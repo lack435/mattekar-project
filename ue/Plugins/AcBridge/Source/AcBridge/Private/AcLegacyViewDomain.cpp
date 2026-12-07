@@ -280,7 +280,7 @@ void UAcLegacyViewDomain::Deinitialize()
 	{
 		Input->PublishLegacyViewControl(false, false, 0u, false);
 	}
-	if (Surface) { Surface->RemoveWidget(); }
+	if (Surface) { Surface->RemoveWidget(); Surface->RemoveEmulationHint(); }
 	delete FrameScratch;
 	FrameScratch = nullptr;
 	delete FrameReadScratch;
@@ -765,6 +765,7 @@ void UAcLegacyViewDomain::ExitPresentation(const FString& Reason,
 		{
 			Emulation->Hide();
 		}
+		if (Surface) { Surface->RemoveEmulationHint(); }
 		bEmulationActive = false;
 		bUiPreviewActive = false;
 		SyncOriginalViewBindings();
@@ -1022,6 +1023,7 @@ void UAcLegacyViewDomain::TickPresentation(const FAcFrameContextV2& Ctx, float D
 				{
 					OriginalViewEnterSink();
 				}
+				if (Surface) { Surface->ArmEmulationHint(Now); } // #7437: the "press G to return" line
 			}
 			else if (Mode != EAcLegacyViewMode::Remastered || !Ctx.bInWorld || Now >= EmulationEntryDeadline)
 			{
@@ -1040,12 +1042,10 @@ void UAcLegacyViewDomain::TickPresentation(const FAcFrameContextV2& Ctx, float D
 		NoteEntryProgress(bEntryPoseWaiting, bSceneReady, Now);
 		if (bEmulationActive)
 		{
+			if (Surface) { Surface->UpdateEmulationHint(Now); }
 			const UAcTeleportGate* Gate = Subsystem->GetDomain<UAcTeleportGate>();
 			const bool bPortalCover = Ctx.bInWorld && Gate && Gate->IsHolding();
-			if (bPortalCover)
-			{
-				SceneLoss.Reset();
-			}
+			if (bPortalCover) { SceneLoss.Reset(); }
 			// A certification freeze keeps no content to wait on: it is ready while in world.
 			const bool bAwaitingContent = !bCertificationFrozen && Emulation->IsAwaitingContent();
 			if (!bPortalCover && SceneLoss.Observe(bSceneReady, bAwaitingContent, Ctx.bInWorld, Now))

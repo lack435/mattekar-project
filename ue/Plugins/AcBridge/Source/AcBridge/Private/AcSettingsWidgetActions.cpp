@@ -8,7 +8,10 @@
 #include "Kit/AcUiCheckBox.h"
 #include "Kit/AcUiSlider.h"
 #include "Kit/AcUiStepper.h"
+#include "MattekarFeedbackSubsystem.h"
 #include "MattekarSettingsSubsystem.h"
+#include "AcBridgeLog.h"
+#include "Engine/GameInstance.h"
 
 /**
  * A drag lands on the row's own step, as its -/+ buttons do. The rows' MouseUsesStep is not enough: it moves in steps
@@ -38,6 +41,22 @@ void UAcSettingsWidget::HandleEditHud()
 	if (EditHud)
 	{
 		EditHud->Begin();
+	}
+}
+void UAcSettingsWidget::HandleOpenFeedback()
+{
+	// #7423: the menu closes first, so the screenshot the window takes shows the game, not the menu.
+	UWorld* World = GetWorld();
+	UGameInstance* GameInstance = GetGameInstance();
+	UMattekarFeedbackSubsystem* Feedback = GameInstance ? GameInstance->GetSubsystem<UMattekarFeedbackSubsystem>() : nullptr;
+	if (SettingsSubsystem)
+	{
+		SettingsSubsystem->CloseSystemMenu();
+	}
+	FText WhyNot;
+	if (World && Feedback && !Feedback->OpenWindow(*World, EAcFeedbackKind::Feedback, FString(), WhyNot))
+	{
+		UE_LOG(LogAcUi, Log, TEXT("Feedback: the window did not open: %s"), *WhyNot.ToString());
 	}
 }
 void UAcSettingsWidget::HandleOpenSettings() { if (SettingsSubsystem) { SettingsSubsystem->OpenSettings(NAME_None, NAME_None, false); } }

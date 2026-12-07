@@ -136,7 +136,9 @@ bool FAcNativeSessionWorker::AnswerChatOffer(uint32 Sequence, bool bEaten, doubl
 	}
 	if (bEaten)
 	{
-		UE_LOG(LogAcNativeDecal, Log, TEXT("A Decal plugin handled the chat line %s"), *Offer->Line);
+		// The line itself stays out of the log: it can carry other players' names and tells, and crash
+		// reports carry the log (#7423).
+		UE_LOG(LogAcNativeDecal, Log, TEXT("A Decal plugin handled a chat line (%d characters)"), Offer->Line.Len());
 	}
 	return true;
 }

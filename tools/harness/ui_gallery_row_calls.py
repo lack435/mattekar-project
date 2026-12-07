@@ -500,6 +500,15 @@ ROW_CALLS = {
         "ac_ui", {"action": "click", "id": "ChatSettings", "widget": "ChatSettingsHideEvades"}, "clicked",
         ({"action": "chat", "op": "color", "value": "player"},), "custom",
         setup=({"action": "click", "id": "ChatSettings", "widget": "ChatSettingsHideZeroDamage"},)),
+    # #7423: the feedback window opened as the System Menu's Feedback opens it, with a developer key on this machine (a
+    # closed port: the rows never send), closed after.
+    ("Feedback", "feedback"): RowCall(
+        "call_tool", _console("ac.Feedback.Open feedback"), "ok", (_console("ac.Feedback.Open close"),), "ok",
+        setup=(_console("ac.Feedback.DevDsn http://gallery@127.0.0.1:9/1"),)),
+    ("Feedback", "bug"): RowCall(
+        "call_tool", _console("ac.Feedback.Open bug The bank door in Holtburg does not open when I use it."), "ok",
+        (_console("ac.Feedback.Open close"),), "ok",
+        setup=(_console("ac.Feedback.DevDsn http://gallery@127.0.0.1:9/1"),)),
     # #4956, the Map's right-click menu and marker dialog, driven by ac.Map.MarkerMenu (a right click at the map's
     # middle) and ac.Ui on its entries. A spot's menu reads Copy coordinates (Item0), Add marker here (Item1), Add
     # marker where I stand; a marker's Edit marker (Item0), Remove marker (Item1).

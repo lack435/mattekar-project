@@ -341,7 +341,7 @@ bool FAcUiHudZonesNarrowRuleTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("at 1600 it slides right, clear of the chat"), Centre(1600.0), 822.0, 0.01);
 	// 1584 is the narrowest the chat and the bottom-right stack (the 362-wide item shortcuts over the menu bar, the
 	// user's call of 2026-11-16) both fit beside the cluster; it was 1531 while the shortcuts were in the cluster and
-	// only the 309-wide menu bar bounded it. 1080p at UI Scale 1.25 (1536) now lifts the chat (accepted).
+	// only the menu bar (309 wide then) bounded it. 1080p at UI Scale 1.25 (1536) now lifts the chat (accepted).
 	const FVector2D Fits(1584.0, 864.0);
 	const FVector2D Lifts(1583.0, 864.0);
 	TestFalse(TEXT("at 1584 the chat stays in its corner"), AcUiHudZones::IsChatLifted(Fits));
@@ -369,7 +369,7 @@ bool FAcUiHudZonesNarrowRuleTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("and clear of the player column above it at 1280x720"),
 		!Overlaps(Reserved(TEXT("Chat"), FVector2D(1280.0, 720.0)), Reserved(TEXT("Effects"), FVector2D(1280.0, 720.0))));
 	// The documented gap: under 1146 the cluster keeps the margin, eating its clearance from the stack; under 1130 it
-	// runs over the item shortcuts and under 1077 over the menu bar.
+	// runs over the item shortcuts and under 1116 over the menu bar (1077 before the stance button widened it, #7432).
 	const auto Hits = [](const TCHAR* Corner, double Width)
 	{
 		const FVector2D View(Width, 720.0);
@@ -380,8 +380,8 @@ bool FAcUiHudZonesNarrowRuleTest::RunTest(const FString& Parameters)
 		FVector2D(1146.0, 720.0)), 384.0, 0.01);
 	TestFalse(TEXT("at 1130 it still clears the item shortcuts"), Hits(TEXT("ItemShortcuts"), 1130.0));
 	TestTrue(TEXT("at 1129 it overlaps them"), Hits(TEXT("ItemShortcuts"), 1129.0));
-	TestFalse(TEXT("at 1077 it still clears the menu bar"), Hits(TEXT("MenuBar"), 1077.0));
-	TestTrue(TEXT("at 1076 it overlaps"), Hits(TEXT("MenuBar"), 1076.0));
+	TestFalse(TEXT("at 1116 it still clears the menu bar"), Hits(TEXT("MenuBar"), 1116.0));
+	TestTrue(TEXT("at 1115 it overlaps"), Hits(TEXT("MenuBar"), 1115.0));
 	TestTrue(TEXT("at 1024 (4:3 at UI Scale 1.5) it overlaps: the documented gap"),
 		Overlaps(Reserved(TEXT("ActionBar"), FVector2D(1024.0, 768.0)), Reserved(TEXT("MenuBar"), FVector2D(1024.0, 768.0))));
 	TestEqual(TEXT("and keeps the viewport's margin"), Reserved(TEXT("ActionBar"), FVector2D(1024.0, 768.0)).Min.X, 24.0, 0.01);

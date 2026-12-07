@@ -542,6 +542,8 @@ private:
 	UFUNCTION() void HandleOpenSettings();
 	UFUNCTION() void HandleEditHud();
 	UFUNCTION() void HandleOpenCredits();
+	/** #7423: close the menu and open the feedback window. */
+	UFUNCTION() void HandleOpenFeedback();
 	UFUNCTION() void HandleReturnToCharacterSelect();
 	UFUNCTION() void HandleQuitDesktop();
 	UFUNCTION() void HandleRetryQuitDesktop();
@@ -731,6 +733,7 @@ private:
 	/** ADR 0046 P5-1: enters Edit HUD mode (closing the menu first); in world only. */
 	UPROPERTY(Transient) TObjectPtr<UAcUiButton> EditHudButton;
 	UPROPERTY(Transient) TObjectPtr<UAcUiButton> CreditsButton;
+	UPROPERTY(Transient) TObjectPtr<UAcUiButton> FeedbackButton;
 	UPROPERTY(Transient) TObjectPtr<UVerticalBox> CreditsPanel;
 	UPROPERTY(Transient) TObjectPtr<UScrollBox> CreditsScroll;
 	UPROPERTY(Transient) TObjectPtr<UVerticalBox> CreditsRows;

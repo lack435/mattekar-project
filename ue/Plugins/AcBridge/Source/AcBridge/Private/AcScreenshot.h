@@ -92,6 +92,10 @@ namespace AcScreenshot
 	bool CaptureGameViewport(UGameViewportClient* Client, const FMode& Mode, const FString& FileStem, FString& OutPath,
 		FString& OutError);
 
+	/** CaptureGameViewport's read alone: the game viewport's pixels (opaque, 8-bit sRGB), written nowhere. */
+	bool CaptureGameViewportPixels(UGameViewportClient* Client, const FMode& Mode, TArray<FColor>& OutPixels,
+		FIntPoint& OutSize, FString& OutError);
+
 	/** A refusal's words, for a caller's error. */
 	FString DescribeGameCaptureRefusal(const TCHAR* Refusal);
 

@@ -389,6 +389,12 @@ bool FAcUiKitTextFieldSearchClearsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("with text, the clear control shows"), Search->IsClearShown());
 	TestTrue(TEXT("in the room the empty field kept for it: the field is no wider (a toolbar would wrap)"),
 		EmptyWidth > 0.0f && FMath::IsNearlyEqual(DesiredWidth(), EmptyWidth, 0.5f));
+	// #7447: nor taller than a field without the control (an Icon button is taller than a line of text: the
+	// Inventory's search grew 10 units with it, and the window lost its grid row at its minimum size).
+	const float SearchHeight = Search->GetCachedWidget().IsValid() ? Search->GetCachedWidget()->GetDesiredSize().Y : -1.0f;
+	const float EntryHeight = Note->GetCachedWidget().IsValid() ? Note->GetCachedWidget()->GetDesiredSize().Y : -2.0f;
+	TestTrue(FString::Printf(TEXT("the clear control leaves the field as tall as an Entry field (%.1f, %.1f)"),
+		SearchHeight, EntryHeight), SearchHeight > 0.0f && FMath::IsNearlyEqual(SearchHeight, EntryHeight, 0.5f));
 	TestTrue(TEXT("and visible to tooling"), Clear && Clear->IsVisible());
 	TestTrue(TEXT("clearing empties it"), Search->ClearSearch() && Search->GetText().IsEmpty());
 	Host.Prepass();

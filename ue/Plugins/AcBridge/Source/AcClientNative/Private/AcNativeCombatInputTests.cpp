@@ -372,6 +372,99 @@ bool FAcNativeAbortAutomaticAttackTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeRepeatInterruptTest, "Mattekar.NativeCore.Combat.RepeatInterrupt",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// #7431: moving off during a repeat cancels it and the repeat stays paused until the next attack; leaving combat during
+// a repeat cancels the attack so the stance change can go, and a stance change that never goes clears at its deadline.
+bool FAcNativeRepeatInterruptTest::RunTest(const FString&)
+{
+	using AcCore::ECombatMode;
+	using EInput = EAcNativeCombatInputKind;
+	constexpr uint64 Repeat = uint64{1} << AC_PLAYER_OPTION_AUTO_REPEAT_ATTACK;
+	for (const ECombatMode Mode : {ECombatMode::Melee, ECombatMode::Missile})
+	{
+		// Starts a repeat and leaves the server's next swing under way, the stance busy with it.
+		const auto StartRepeat = [this, Mode](FStanceAttackFixture& Fixture)
+		{
+			if (!TestTrue(TEXT("physical stance is ready"), Fixture.Initialize(Mode) && Fixture.Confirm(Mode)))
+			{
+				return false;
+			}
+			Fixture.Motion.PendingActionCount = 0;
+			Fixture.Advance(10.0, Repeat);
+			Fixture.Input(EInput::Press, 10.0);
+			Fixture.Advance(10.0, Repeat);
+			Fixture.Input(EInput::Release, 10.1);
+			const bool bSent = !Fixture.Advance(10.5, Repeat).Bytes.empty();
+			const bool bRepeating = Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, 2, 0x01B8}) &&
+				Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, 3, 0x01A7, 0}) &&
+				Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, 4, 0x01B8});
+			Fixture.Motion.PendingActionCount = 1;
+			return TestTrue(TEXT("the first attack goes and the server repeats it"), bSent && bRepeating);
+		};
+
+		FStanceAttackFixture Moved;
+		if (!StartRepeat(Moved))
+		{
+			return false;
+		}
+		// #7443: the bar shows a repeat running (the Repeat Attacks tick pulses) until the move pauses it.
+		TestTrue(TEXT("the bar shows the repeat running"),
+			(Moved.Combat.MakeBar(Mode, 10.9, Repeat, std::nullopt).flags & AC_COMBAT_BAR_REPEATING) != 0);
+		Moved.Combat.AbortAutomaticAttack(TEXT("movement"));
+		TestTrue(TEXT("and not once a move pauses it"),
+			(Moved.Combat.MakeBar(Mode, 10.95, Repeat, std::nullopt).flags & AC_COMBAT_BAR_REPEATING) == 0);
+		TestTrue(TEXT("moving off cancels the repeat"),
+			Moved.Advance(11.0, Repeat).Bytes == AcCore::EncodeCancelAttack(Moved.Sequence));
+		TestTrue(TEXT("the server finishes the cancelled swing"),
+			Moved.ObserveCombatEvent({0xF7B0, Moved.Player, 5, 0x01A7, 0}));
+		Moved.Motion.PendingActionCount = 0;
+		TestTrue(TEXT("the repeat stays paused: nothing more goes"), Moved.Advance(11.5, Repeat).Bytes.empty());
+		TestTrue(TEXT("no repeat meter builds while paused"),
+			(Moved.Combat.MakeBar(Mode, 12.0, Repeat, std::nullopt).flags & AC_COMBAT_BAR_BUILDING) == 0);
+		Moved.Combat.AbortAutomaticAttack(TEXT("movement"));
+		TestTrue(TEXT("moving again with nothing under way sends nothing"), Moved.Advance(12.0, Repeat).Bytes.empty());
+		TestNull(TEXT("the next attack request is accepted"), Moved.Input(EInput::Press, 12.1));
+
+		FStanceAttackFixture Peace;
+		if (!StartRepeat(Peace))
+		{
+			return false;
+		}
+		TestNull(TEXT("leaving combat mid-repeat is accepted"), Peace.Input(EInput::Toggle, 11.0));
+		TestTrue(TEXT("the stance change cancels the attack first"),
+			Peace.Advance(11.0, Repeat).Bytes == AcCore::EncodeCancelAttack(Peace.Sequence));
+		TestTrue(TEXT("the change waits while the swing finishes"), Peace.Advance(11.1, Repeat).Bytes.empty());
+		TestTrue(TEXT("the server finishes the cancelled swing"),
+			Peace.ObserveCombatEvent({0xF7B0, Peace.Player, 5, 0x01A7, 0}));
+		Peace.Motion.PendingActionCount = 0;
+		TestTrue(TEXT("the stance change goes once the stance is ready"), Peace.Advance(11.2, Repeat).Bytes ==
+			AcCore::EncodeChangeCombatMode(Peace.Sequence, static_cast<uint32>(ECombatMode::NonCombat)));
+		TestTrue(TEXT("the server answers with peace"), Peace.Confirm(ECombatMode::NonCombat));
+		TestTrue(TEXT("the answer sends nothing"), Peace.Advance(11.3, Repeat).Bytes.empty());
+		TestTrue(TEXT("no stance change is left pending"), Peace.Combat.GetRequestedMode() == ECombatMode::Unknown);
+		TestTrue(TEXT("a further stance change is accepted"),
+			Peace.Combat.RequestMode(Mode, Peace.World, Peace.Motion, 11.4) == EAcNativeStanceRequest::Accepted);
+		TestTrue(TEXT("and is waiting to go"), Peace.Combat.GetRequestedMode() == Mode);
+
+		FStanceAttackFixture Stuck;
+		if (!StartRepeat(Stuck))
+		{
+			return false;
+		}
+		Stuck.Input(EInput::Toggle, 11.0);
+		Stuck.Advance(11.0, Repeat);
+		TestNotNull(TEXT("a second toggle while one waits is refused"), Stuck.Input(EInput::Toggle, 12.0));
+		// The server never finishes the swing, so the stance never readies for the change.
+		const FAcNativeCombatStep Expired = Stuck.Advance(19.0, Repeat);
+		TestTrue(TEXT("the stance change ends at its deadline with a notice"), Expired.Bytes.empty() && Expired.Notice);
+		TestTrue(TEXT("the deadline clears the pending change"), Stuck.Combat.GetRequestedMode() == ECombatMode::Unknown);
+		TestNull(TEXT("a stance change after the deadline is accepted"), Stuck.Input(EInput::Toggle, 19.1));
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeRepeatAttackPowerTest, "Mattekar.NativeCore.Combat.RepeatAttackPower",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

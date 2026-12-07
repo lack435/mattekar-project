@@ -191,6 +191,7 @@ private:
 	friend class FAcOriginalViewRetailKeysTest;
 	friend class FAcOriginalViewRetailKeysReuseTest;
 	friend class FAcOriginalViewEntryRefusalTest;
+	friend class FAcOriginalViewEmulationHintTest;
 	friend class FAcOriginalViewSessionChoiceTest;
 
 	bool IsEmulatingOriginalView() const { return bEmulationActive || bUiPreviewActive; }
@@ -223,7 +224,10 @@ private:
 	 * the entry did not show, or resolves the Remastered view again after an exit in this tick.
 	 */
 	bool ApplyEntryCameraPose();
-	/** bTeleportHolding: a teleport, portal-space or logoff hold, through which a pending entry waits (#6113). */
+	/**
+	 * bTeleportHolding: a teleport, portal-space or logoff hold. The portal covers the world through it, so a pending
+	 * entry goes ahead without a pose rather than wait the hold out (#7449; the pose may predate the move, #6113).
+	 */
 	bool ApplyEntryCameraPose(UAcCameraDomain& Camera, double Now, bool bTeleportHolding = false);
 	void FinishCameraHandoff(const FAcFrameContextV2& Ctx, bool bEmulationShownAtStart);
 	/** #7157: log why an emulated entry is still waiting, the frame time from its Show to the next frame, and the

@@ -37,4 +37,7 @@ namespace AcBugSnapshot
 	 * naming the account, or one mentioning a password or token.
 	 */
 	TArray<FString> TailLogLines(const FString& LogText, int32 Count, const FString& AccountName);
+
+	/** The last 256 KB of this session's log file, as text; empty when it cannot be read. The feedback report (#7423) reads it too. */
+	FString ReadLogTail();
 }

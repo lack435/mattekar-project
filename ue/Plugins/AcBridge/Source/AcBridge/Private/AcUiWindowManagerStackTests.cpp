@@ -18,6 +18,8 @@
 #include "AcSocialWidget.h"
 #include "AcTradeDomain.h"
 #include "AcUiPanelRegistry.h"
+#include "MattekarFeedbackSubsystem.h"
+#include "Engine/GameInstance.h"
 #include "AcUiWindowManager.h"
 #include "AcUiZBands.h"
 
@@ -407,6 +409,7 @@ bool FAcUiWindowManagerHooksTest::RunTest(const FString& Parameters)
 	NewObject<UAcTradeDomain>()->RegisterWindowHooks(*WindowManager);
 	NewObject<UAcMiniGameDomain>()->RegisterWindowHooks(*WindowManager);
 	NewObject<UAcBookDomain>()->RegisterWindowHooks(*WindowManager);
+	NewObject<UMattekarFeedbackSubsystem>(NewObject<UGameInstance>(GetTransientPackage()))->RegisterWindowHooks(*WindowManager);
 	for (const FAcUiPanelDescriptor& Descriptor : AcUiPanels::GetDescriptors())
 	{
 		if (Descriptor.Tier != EAcUiTier::Window && Descriptor.Tier != EAcUiTier::Contextual)

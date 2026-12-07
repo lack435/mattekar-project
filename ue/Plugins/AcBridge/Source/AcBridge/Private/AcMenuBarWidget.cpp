@@ -3,9 +3,11 @@
 #include "AcBridgeLog.h"
 #include "AcUiHudZones.h"
 #include "Kit/AcUiButton.h"
+#include "Kit/AcUiKitMetrics.h"
 #include "Kit/AcUiKitTypes.h"
 
 #include "Blueprint/WidgetTree.h"
+#include "Components/Image.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/HorizontalBox.h"
@@ -22,6 +24,7 @@
 static const FName GAcMenuBarCharacterId(TEXT("CharacterSheet"));
 /** Where the glyphs are imported from ue/SourceArt/Mattekar/UI/MenuBarIcons (its README). */
 static const TCHAR* const GAcMenuBarGlyphRoot = TEXT("/Game/Mattekar/UI/MenuBarIcons");
+static const FName GAcMenuBarStanceButtonName(TEXT("MenuBarStance"));
 
 UAcMenuBarWidget::UAcMenuBarWidget(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -34,13 +37,14 @@ void UAcMenuBarWidget::SetMenuBarDomain(UAcMenuBarDomain* InDomain)
 	Domain = InDomain;
 }
 
-UTexture2D* UAcMenuBarWidget::LoadGlyph(const FAcMenuBarEntry& Entry)
+/** The glyph T_MenuBar_<Icon>, reporting a missing one once. */
+static UTexture2D* AcMenuBarLoadGlyph(const TCHAR* Icon)
 {
-	if (!Entry.Icon)
+	if (!Icon)
 	{
 		return nullptr;
 	}
-	const FString Name = FString::Printf(TEXT("T_MenuBar_%s"), Entry.Icon);
+	const FString Name = FString::Printf(TEXT("T_MenuBar_%s"), Icon);
 	const FSoftObjectPath Path(FString::Printf(TEXT("%s/%s.%s"), GAcMenuBarGlyphRoot, *Name, *Name));
 	UTexture2D* Texture = Cast<UTexture2D>(Path.TryLoad());
 	if (!Texture)
@@ -54,6 +58,31 @@ UTexture2D* UAcMenuBarWidget::LoadGlyph(const FAcMenuBarEntry& Entry)
 		}
 	}
 	return Texture;
+}
+
+UTexture2D* UAcMenuBarWidget::LoadGlyph(const FAcMenuBarEntry& Entry)
+{
+	return AcMenuBarLoadGlyph(Entry.Icon);
+}
+
+UTexture2D* UAcMenuBarWidget::LoadStanceGlyph(EAcMenuBarStance Stance)
+{
+	switch (Stance)
+	{
+	case EAcMenuBarStance::Melee:
+		return AcMenuBarLoadGlyph(TEXT("StanceMelee"));
+	case EAcMenuBarStance::Missile:
+		return AcMenuBarLoadGlyph(TEXT("StanceMissile"));
+	case EAcMenuBarStance::Magic:
+		return AcMenuBarLoadGlyph(TEXT("StanceMagic"));
+	default:
+		return AcMenuBarLoadGlyph(TEXT("StancePeace"));
+	}
+}
+
+float UAcMenuBarWidget::GetPendingGlyphOpacity()
+{
+	return AcUiKitMetrics::ItemSlotPendingArtAlpha;
 }
 
 TSharedRef<SWidget> UAcMenuBarWidget::RebuildWidget()
@@ -79,30 +108,46 @@ TSharedRef<SWidget> UAcMenuBarWidget::RebuildWidget()
 		}
 		SetHudLayoutRoot(Frame);
 
-		// One row (#2247): eight square buttons a gap apart, filling the zone's width.
+		// One row (#2247): square buttons a gap apart, filling the zone's width; the stance button first, at the
+		// mouse end (#7432), then the panels.
 		UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("MenuBarRow"));
 		Row->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 		Frame->AddChild(Row);
-		const TConstArrayView<FAcMenuBarEntry> Entries = UAcMenuBarDomain::GetEntries();
-		Buttons.Reset();
-		for (int32 Index = 0; Index < Entries.Num(); ++Index)
+		const auto AddCell = [Row](UWidget* Cell, bool bFirst)
 		{
-			if (UHorizontalBoxSlot* CellSlot = Row->AddChildToHorizontalBox(BuildButton(Entries[Index])))
+			if (UHorizontalBoxSlot* CellSlot = Row->AddChildToHorizontalBox(Cell))
 			{
 				CellSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
-				CellSlot->SetPadding(FMargin(Index == 0 ? 0.0f : ButtonGap, 0.0f, 0.0f, 0.0f));
+				CellSlot->SetPadding(FMargin(bFirst ? 0.0f : ButtonGap, 0.0f, 0.0f, 0.0f));
 				CellSlot->SetVerticalAlignment(VAlign_Center);
 			}
+		};
+		UAcUiButton* NewStanceButton = nullptr;
+		AddCell(BuildSquareButton(GAcMenuBarStanceButtonName, NewStanceButton), true);
+		StanceButton = NewStanceButton;
+		StanceGlyphShown.Reset();
+		if (StanceButton)
+		{
+			// Named before its glyph arrives (PaintStance), so the kit never sees a glyph button with nothing to say.
+			StanceButton->SetTooltip(LOCTEXT("StanceUnknown", "Combat mode"), true);
+			StanceButton->SetAccessibleLabel(LOCTEXT("StanceUnknown", "Combat mode"));
+			StanceButton->OnPayloadClicked().AddUObject(this, &UAcMenuBarWidget::HandleStanceClicked);
+		}
+		Buttons.Reset();
+		for (const FAcMenuBarEntry& Entry : UAcMenuBarDomain::GetEntries())
+		{
+			AddCell(BuildButton(Entry), false);
 		}
 	}
 	TSharedRef<SWidget> Built = Super::RebuildWidget();
 	Paint();
+	PaintStance();
 	return Built;
 }
 
-UWidget* UAcMenuBarWidget::BuildButton(const FAcMenuBarEntry& Entry)
+UWidget* UAcMenuBarWidget::BuildSquareButton(FName ButtonName, UAcUiButton*& OutButton)
 {
-	const FString Name = Entry.ButtonName.ToString();
+	const FString Name = ButtonName.ToString();
 	USizeBox* Box = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), *(Name + TEXT("Box")));
 	Box->SetWidthOverride(ButtonSize);
 	Box->SetHeightOverride(ButtonSize);
@@ -111,20 +156,28 @@ UWidget* UAcMenuBarWidget::BuildButton(const FAcMenuBarEntry& Entry)
 	Overlay->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 	Box->AddChild(Overlay);
 
-	// #2247: the panel's glyph on the Compact plate (lit while its panel is open); its name and key are the
-	// tooltip and accessible label (Paint).
-	UAcUiButton* Button = WidgetTree->ConstructWidget<UAcUiButton>(UAcUiButton::StaticClass(), Entry.ButtonName);
+	UAcUiButton* Button = WidgetTree->ConstructWidget<UAcUiButton>(UAcUiButton::StaticClass(), ButtonName);
 	Button->SetRole(EAcUiButtonRole::Compact);
-	Button->SetImageLabel(LoadGlyph(Entry), GlyphSize);
-	// #2318: a "Name (Key)" tooltip fits its words, with no minimum width.
-	Button->SetTooltip(Entry.Label, true);
-	Button->SetAccessibleLabel(Entry.Label);
-	Button->OnPayloadClicked().AddUObject(this, &UAcMenuBarWidget::HandleButtonClicked, Entry.PanelId);
 	if (UOverlaySlot* ButtonSlot = Overlay->AddChildToOverlay(Button))
 	{
 		ButtonSlot->SetHorizontalAlignment(HAlign_Fill);
 		ButtonSlot->SetVerticalAlignment(VAlign_Fill);
 	}
+	OutButton = Button;
+	return Box;
+}
+
+UWidget* UAcMenuBarWidget::BuildButton(const FAcMenuBarEntry& Entry)
+{
+	// #2247: the panel's glyph on the Compact plate (lit while its panel is open); its name and key are the
+	// tooltip and accessible label (Paint).
+	UAcUiButton* Button = nullptr;
+	UWidget* Box = BuildSquareButton(Entry.ButtonName, Button);
+	Button->SetImageLabel(LoadGlyph(Entry), GlyphSize);
+	// #2318: a "Name (Key)" tooltip fits its words, with no minimum width.
+	Button->SetTooltip(Entry.Label, true);
+	Button->SetAccessibleLabel(Entry.Label);
+	Button->OnPayloadClicked().AddUObject(this, &UAcMenuBarWidget::HandleButtonClicked, Entry.PanelId);
 	Buttons.Add(Button);
 	return Box;
 }
@@ -136,6 +189,88 @@ void UAcMenuBarWidget::HandleButtonClicked(UAcUiButton& Button, const FAcUiPaylo
 	if (Domain)
 	{
 		Domain->ToggleFromBar(PanelId);
+	}
+}
+
+void UAcMenuBarWidget::HandleStanceClicked(UAcUiButton& Button, const FAcUiPayload& Payload)
+{
+	(void)Button;
+	(void)Payload;
+	if (Domain)
+	{
+		Domain->ToggleStanceFromBar();
+	}
+}
+
+void UAcMenuBarWidget::ShowStance(const FAcMenuBarStanceState& InStance)
+{
+	Stance = InStance;
+	PaintStance();
+}
+
+void UAcMenuBarWidget::PaintStance()
+{
+	if (!StanceButton)
+	{
+		return;
+	}
+	// The glyph: the stance shown, its texture swapped only on a change (a refresh runs five times a second).
+	if (!StanceGlyphShown.IsSet() || StanceGlyphShown.GetValue() != Stance.Shown)
+	{
+		StanceButton->SetImageLabel(LoadStanceGlyph(Stance.Shown), GlyphSize);
+		StanceGlyphShown = Stance.Shown;
+	}
+	if (UImage* Glyph = StanceButton->GetLabelImage())
+	{
+		const float Opacity = Stance.bPending ? GetPendingGlyphOpacity() : 1.0f;
+		if (!FMath::IsNearlyEqual(Glyph->GetRenderOpacity(), Opacity))
+		{
+			Glyph->SetRenderOpacity(Opacity);
+		}
+	}
+	StanceButton->SetIsEnabled(Stance.bEnabled);
+
+	// Retail's stance names; the key the stance hotkey is bound to; then what a click does.
+	FText Name;
+	switch (Stance.Shown)
+	{
+	case EAcMenuBarStance::Melee:
+		Name = LOCTEXT("StanceMelee", "Melee mode");
+		break;
+	case EAcMenuBarStance::Missile:
+		Name = LOCTEXT("StanceMissile", "Missile mode");
+		break;
+	case EAcMenuBarStance::Magic:
+		Name = LOCTEXT("StanceMagic", "Magic mode");
+		break;
+	default:
+		Name = LOCTEXT("StancePeace", "Peace mode");
+		break;
+	}
+	const FText Key = FText::FromString(Stance.KeyHint);
+	FText Headline;
+	FText Action;
+	if (!Stance.bEnabled)
+	{
+		Headline = LOCTEXT("StanceUnknown", "Combat mode");
+	}
+	else if (Stance.bPending)
+	{
+		Headline = FText::Format(LOCTEXT("StanceChanging", "Changing to {0}..."), Name.ToLower());
+	}
+	else
+	{
+		Headline = Name;
+		Action = Stance.Shown == EAcMenuBarStance::Peace ? LOCTEXT("StanceEnter", "Click to enter combat.")
+			: LOCTEXT("StanceLeave", "Click to return to peace.");
+	}
+	// An unknown stance has nothing to toggle, so it names no key.
+	const FText WithKey = Key.IsEmpty() || !Stance.bEnabled ? Headline : FText::Format(LOCTEXT("StanceWithKey", "{0} ({1})"), Headline, Key);
+	const FText Tooltip = Action.IsEmpty() ? WithKey : FText::Format(LOCTEXT("StanceWithAction", "{0}\n{1}"), WithKey, Action);
+	StanceButton->SetTooltip(Tooltip, true);
+	if (!StanceButton->GetAccessibleLabel().EqualTo(Tooltip))
+	{
+		StanceButton->SetAccessibleLabel(Tooltip);
 	}
 }
 

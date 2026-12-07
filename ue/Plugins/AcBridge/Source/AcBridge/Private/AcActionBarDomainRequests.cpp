@@ -13,6 +13,8 @@
 #include "AcLobbyNativePlayerState.h"
 #include "AcNativePlayerState.h"
 #include "AcNotificationsDomain.h"
+#include "AcPlayerOptionCatalog.h"
+#include "AcSettingsDomain.h"
 #include "AcSpellBarWindows.h"
 #include "AcUiModel.h"
 #include "HAL/PlatformTime.h"
@@ -515,4 +517,26 @@ FText UAcActionBarDomain::PostSpellTabOutcome(uint32 Result, bool bTimedOut) con
 	const FText Text = AcActionBarSpellTabFeedback(Result, bTimedOut);
 	PostFavoriteRefusal(Text);
 	return Text;
+}
+
+bool UAcActionBarDomain::ReadCombatOption(uint32 OptionId, bool& bOutEnabled) const
+{
+	if (TestCombatOptionReader)
+	{
+		return TestCombatOptionReader(OptionId, bOutEnabled);
+	}
+	const UAcSettingsDomain* Settings = Subsystem ? Subsystem->GetDomain<UAcSettingsDomain>() : nullptr;
+	return Settings && Settings->ReadPlayerOption(OptionId, bOutEnabled);
+}
+
+bool UAcActionBarDomain::RequestCombatOption(uint32 OptionId, bool bEnabled)
+{
+	if (TestCombatOptionSender)
+	{
+		return TestCombatOptionSender(OptionId, bEnabled);
+	}
+	// The options screen's own writer, so the screen, the server and this bar agree (as retail's combat panel does).
+	UAcSettingsDomain* Settings = Subsystem ? Subsystem->GetDomain<UAcSettingsDomain>() : nullptr;
+	const FAcPlayerOptionDefinition* Option = AcPlayerOptionCatalog::FindNative(OptionId);
+	return Settings && Option && Settings->RequestGameplayOption(Option->Id, bEnabled);
 }

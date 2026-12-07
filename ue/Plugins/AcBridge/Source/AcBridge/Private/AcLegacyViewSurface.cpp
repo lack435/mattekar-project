@@ -257,13 +257,7 @@ void UAcLegacyViewSurface::UpdateStatusSurface(double NowSeconds)
 	}
 	else if (!bHintHasShown && NowSeconds < HintUntilSeconds)
 	{
-		const UAcBridgeInput* Input = Owner->Subsystem ? Owner->Subsystem->GetInputSource() : nullptr;
-		const FString Binding = Input != nullptr
-			? Input->GetCommittedActionDisplayString(LegacyViewSurfaceToggleAction)
-			: FString();
-		StatusText->SetText(FText::FromString(Binding.IsEmpty()
-			? TEXT("Original View - use the configured toggle to return")
-			: FString::Printf(TEXT("Original View - press %s to return"), *Binding)));
+		StatusText->SetText(FText::FromString(MakeEntryHintText()));
 		StatusText->SetVisibility(EVisibility::HitTestInvisible);
 		bHintDisplayed = true;
 	}
@@ -287,6 +281,101 @@ void UAcLegacyViewSurface::NotifyCertificationFrozen()
 		StatusText->SetVisibility(EVisibility::Collapsed);
 	}
 }
+
+FString UAcLegacyViewSurface::MakeEntryHintText() const
+{
+	const UAcBridgeInput* Input = Owner && Owner->Subsystem ? Owner->Subsystem->GetInputSource() : nullptr;
+	const FString Binding = Input ? Input->GetCommittedActionDisplayString(LegacyViewSurfaceToggleAction) : FString();
+	return Binding.IsEmpty()
+		? FString(TEXT("Original View - set a key for Toggle Original View in Settings to return"))
+		: FString::Printf(TEXT("Original View - press %s to return"), *Binding);
+}
+
+// #7437: how long the emulated Original View's entry hint stays, the last second a fade.
+static constexpr double GAcEmulationHintSeconds = 4.0;
+static constexpr double GAcEmulationHintFadeSeconds = 1.0;
+
+void UAcLegacyViewSurface::ArmEmulationHint(double CutSeconds)
+{
+	RemoveEmulationHint();
+	UGameViewportClient* Viewport = GEngine ? GEngine->GameViewport.Get() : nullptr;
+	if (!Viewport)
+	{
+		return;
+	}
+	EmulationHintRoot = SNew(SOverlay)
+		.Visibility(EVisibility::HitTestInvisible)
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Bottom)
+		.Padding(24.0f)
+		[
+			SAssignNew(EmulationHintText, STextBlock)
+			.Visibility(EVisibility::Collapsed)
+			.ColorAndOpacity(FLinearColor::White)
+			.ShadowOffset(FVector2D(1.0, 1.0))
+		];
+	Viewport->AddViewportWidgetContent(EmulationHintRoot.ToSharedRef(), AcUiZBands::OriginalViewHint);
+	EmulationHintViewport = Viewport;
+	EmulationHintUntilSeconds = CutSeconds + GAcEmulationHintSeconds;
+	UpdateEmulationHint(CutSeconds);
+}
+
+void UAcLegacyViewSurface::UpdateEmulationHint(double NowSeconds)
+{
+	if (!EmulationHintText.IsValid())
+	{
+		return;
+	}
+	const double Remaining = EmulationHintUntilSeconds - NowSeconds;
+	if (Remaining <= 0.0)
+	{
+		RemoveEmulationHint();
+		return;
+	}
+	// #3775: the clean feed keeps the hint off a take, as it does the client frame's status line.
+	if (Owner && (Owner->bCertificationFrozen || Owner->ShouldHideClientUi()))
+	{
+		EmulationHintText->SetVisibility(EVisibility::Collapsed);
+		return;
+	}
+	// Read the binding each tick, so a key the player rebinds while it shows is the one it names.
+	EmulationHintText->SetText(FText::FromString(MakeEntryHintText()));
+	EmulationHintText->SetRenderOpacity(static_cast<float>(FMath::Clamp(Remaining / GAcEmulationHintFadeSeconds, 0.0, 1.0)));
+	EmulationHintText->SetVisibility(EVisibility::HitTestInvisible);
+}
+
+void UAcLegacyViewSurface::RemoveEmulationHint()
+{
+	if (EmulationHintRoot.IsValid())
+	{
+		if (UGameViewportClient* Viewport = EmulationHintViewport.Get())
+		{
+			Viewport->RemoveViewportWidgetContent(EmulationHintRoot.ToSharedRef());
+		}
+	}
+	EmulationHintRoot.Reset();
+	EmulationHintText.Reset();
+	EmulationHintViewport.Reset();
+	EmulationHintUntilSeconds = 0.0;
+}
+
+#if WITH_DEV_AUTOMATION_TESTS
+bool UAcLegacyViewSurface::IsEmulationHintShown() const
+{
+	return EmulationHintText.IsValid() && EmulationHintText->GetVisibility() != EVisibility::Collapsed;
+}
+
+FString UAcLegacyViewSurface::GetEmulationHintText() const
+{
+	return EmulationHintText.IsValid() ? EmulationHintText->GetText().ToString() : FString();
+}
+
+float UAcLegacyViewSurface::GetEmulationHintOpacity() const
+{
+	return EmulationHintText.IsValid() ? EmulationHintText->GetRenderOpacity() : 0.0f;
+}
+#endif
 
 void UAcLegacyViewSurface::ArmEntryHint(double CutSeconds)
 {

@@ -82,6 +82,8 @@ namespace AcUiZBands
 	constexpr int32 OriginalView = 1100;
 	/** #5387: retail's own UI, hosted natively over Original View's frame (UMG). */
 	constexpr int32 RetailUi = 1110;
+	/** #7437: the emulated Original View's "press G to return" line (raw Slate), over retail's UI. */
+	constexpr int32 OriginalViewHint = 1125;
 	/** Decal's own overlay over Original View on the native backend, drawn as over retail (its UI included). */
 	constexpr int32 DecalOverOriginalView = 1130;
 	/** Screen Brightness maps the composed Original View inside the game viewport. */
@@ -182,7 +184,9 @@ namespace AcUiZBands
 	static_assert(KitMenu < CreatureReview, "raw tools above an open kit menu");
 	static_assert(CreatureReview < OriginalView, "Original View above creature review");
 	static_assert(OriginalView < HostedUmg(RetailUi), "retail's UI over Original View's frame");
-	static_assert(HostedUmg(RetailUi) < DecalOverOriginalView && DecalOverOriginalView < HostedUmg(PreWorld),
+	static_assert(HostedUmg(RetailUi) < OriginalViewHint && OriginalViewHint < DecalOverOriginalView,
+		"the entry hint over retail's UI, under Decal");
+	static_assert(HostedUmg(RetailUi) < DecalOverOriginalView &&DecalOverOriginalView < HostedUmg(PreWorld),
 		"Decal over retail's UI, under the shells");
 	static_assert(HostedUmg(PreWorld) < HostedUmg(Lobby), "the lobby above the pre-world");
 	static_assert(HostedUmg(Lobby) < HostedUmg(SystemMenu), "System Menu above the lobby");

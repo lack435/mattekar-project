@@ -210,18 +210,32 @@ void FAcNativeSessionWorker::ApplyMovementInput(const FAcNativeMovementInput& In
 	const uint32 Pressed = Held & ~HeldMovementButtons;
 	HeldMovementButtons = Held;
 	StopLatchButtons &= Held;
-	if (Pressed & (AC_IN_FORWARD | AC_IN_BACKWARD))
+	const bool bNewForwardMovement = (Pressed & (AC_IN_FORWARD | AC_IN_BACKWARD)) != 0;
+	if (bNewForwardMovement)
 	{
 		// Retail's HandleNewForwardMovement: a new forward or backward press ends autorun.
 		SetPlayerAutorun(false);
 	}
+	const bool bWasAutorun = bAppliedAutorun;
 	AppliedMovementInput = Input;
 	bAppliedAutorun = IsAutorunActive();
 	AppliedPluginMotion = Decal ? Decal->GetPluginMotion() : 0u;
 	StopLatchPluginButtons &= AppliedPluginMotion;
 	bReapplyMovement = false;
+	const bool bWasServerControlled = PlayerMovement.GetSnapshot().bServerControlled;
 	const AcCore::EPlayerMovementInputResult Result = PlayerMovement.ApplyInput(ToCoreMovementInput(Input,
 		Held & ~StopLatchButtons, bAppliedAutorun, AppliedPluginMotion & ~StopLatchPluginButtons), Time);
+	// Retail's HandleNewForwardMovement and TakeControlFromServer both abort the automatic attack: running off, or
+	// taking the character back from a server turn, cancels the attack and pauses the repeat, which would otherwise
+	// turn the player back to the target for its next shot (#7431).
+	if (bNewForwardMovement || (bAppliedAutorun && !bWasAutorun))
+	{
+		Combat.AbortAutomaticAttack(TEXT("movement"));
+	}
+	else if (bWasServerControlled && !PlayerMovement.GetSnapshot().bServerControlled)
+	{
+		Combat.AbortAutomaticAttack(TEXT("took_control"));
+	}
 	if (Result == AcCore::EPlayerMovementInputResult::JumpBlockedByBurden)
 	{
 		FString Notice;

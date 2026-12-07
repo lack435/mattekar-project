@@ -22,6 +22,8 @@ class UMattekarCursorSubsystem;
 class UAcSpellDragOperation;
 class UAcUiTabStrip;
 class UAcUiButton;
+class UAcUiCheckBox;
+struct FAcUiPayload;
 class UAcUiContextMenu;
 class UAcSpellBarWindows;
 class UBorder;
@@ -242,6 +244,7 @@ protected:
 private:
 	friend class FAcActionBarSpellTabsTest;
 	friend class FAcActionBarEmptyTabTest;
+	friend class FAcActionBarCombatOptionsTest;
 	friend class FAcActionBarScrollTest;
 	friend class FAcActionBarTabSwitchHeightTest;
 	friend class FAcActionBarSlotPitchTest;
@@ -379,6 +382,15 @@ private:
 	UFUNCTION() void HandleMediumReleased();
 	UFUNCTION() void HandleLowPressed();
 	UFUNCTION() void HandleLowReleased();
+	/**
+	 * #7443 (AcActionBarCombatOptions.cpp): retail's combat ticks (Repeat Attacks, Auto Target, Keep in View) at the
+	 * combat header's right. Each shows its player option and a click changes it through the options screen's writer;
+	 * the asked value shows until the option reports it (or a few seconds pass). Repeat Attacks pulses while a repeat
+	 * runs.
+	 */
+	void BuildCombatOptions(UHorizontalBox& Header);
+	void RefreshCombatOptions(double NowSeconds);
+	void HandleCombatOptionChanged(UAcUiCheckBox& CheckBox, bool bChecked, const FAcUiPayload& Payload);
 
 	/** The frame: as wide as the spell pane, or the combat pane's 720 in melee and missile stance (#2528 S2). */
 	UPROPERTY(Transient) TObjectPtr<USizeBox> ActionBarFrame = nullptr;
@@ -417,6 +429,16 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UButton> HighButton;
 	UPROPERTY(Transient) TObjectPtr<UButton> MediumButton;
 	UPROPERTY(Transient) TObjectPtr<UButton> LowButton;
+	UPROPERTY(Transient) TArray<TObjectPtr<UAcUiCheckBox>> CombatOptionChecks;
+	struct FCombatOptionPending
+	{
+		bool bPending = false;
+		bool bRequested = false;
+		double UntilSeconds = 0.0;
+	};
+	TArray<FCombatOptionPending> CombatOptionPending;
+	/** The last combat bar showed a repeat running (the Repeat Attacks tick pulses). */
+	bool bCombatRepeating = false;
 	UPROPERTY(Transient) TObjectPtr<UAcUiModel> BoundModel;
 	UPROPERTY(Transient) TObjectPtr<UAcActionBarDomain> ActionBarDomain;
 	UPROPERTY(Transient) TArray<TObjectPtr<UAcActionBarSlotWidget>> SlotWidgets;

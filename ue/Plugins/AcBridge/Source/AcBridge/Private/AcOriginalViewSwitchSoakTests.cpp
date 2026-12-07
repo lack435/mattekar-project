@@ -46,6 +46,7 @@ namespace AcOriginalViewSwitchSoak
 	constexpr double TeleportStartSeconds = 15.0;
 	constexpr double TeleportHoldSeconds = 60.0;
 	constexpr int32 HoldToggleFrames = 15;      // a toggle this often while the hold lasts
+	constexpr double MinHoldSecondsForShow = 2.0; // a hold this long has time for an entry to show in it (#7449)
 	constexpr double LoginSeconds = 180.0;
 
 	enum class EPhase : uint8
@@ -76,6 +77,8 @@ namespace AcOriginalViewSwitchSoak
 		FVector WalkStart{FVector::ZeroVector};
 		int32 Teleports = 0;
 		int32 HoldToggles = 0;
+		bool bOriginalInHold = false;
+		double HoldSeconds = 0.0;
 		double PhaseStartSeconds = 0.0;
 		bool bLoginSent = false;
 		bool bFailed = false;
@@ -333,6 +336,7 @@ bool FAcOriginalViewSwitchSoakTest::RunTest(const FString& Parameters)
 			GEngine->Exec(World, State->Teleports == 0
 				? TEXT("ac.Native.Say @telepoi Holtburg") : TEXT("ac.Native.Say @telepoi Shoushi"));
 			State->HoldToggles = 0;
+			State->bOriginalInHold = false;
 			Enter(EPhase::TeleportWait);
 			return false;
 
@@ -352,6 +356,8 @@ bool FAcOriginalViewSwitchSoakTest::RunTest(const FString& Parameters)
 		case EPhase::TeleportHold:
 			if (Gate->IsHolding())
 			{
+				// #7449: Original View shows in portal space, not only after the arrival.
+				State->bOriginalInHold = State->bOriginalInHold || bOriginal;
 				// The first held frame switches too, so even a short hold takes one.
 				if ((State->Frames - 1) % HoldToggleFrames == 0 && PressToggle(*Legacy))
 				{
@@ -364,6 +370,7 @@ bool FAcOriginalViewSwitchSoakTest::RunTest(const FString& Parameters)
 				}
 				return false;
 			}
+			State->HoldSeconds = Elapsed;
 			Enter(EPhase::TeleportArrive);
 			return false;
 
@@ -385,6 +392,11 @@ bool FAcOriginalViewSwitchSoakTest::RunTest(const FString& Parameters)
 			}
 			TestTrue(FString::Printf(TEXT("teleport %d: a switch was accepted in its hold"), State->Teleports + 1),
 				State->HoldToggles > 0);
+			if (State->HoldSeconds >= MinHoldSecondsForShow)
+			{
+				TestTrue(FString::Printf(TEXT("teleport %d: Original View showed in portal space (%.1f s hold)"),
+					State->Teleports + 1, State->HoldSeconds), State->bOriginalInHold);
+			}
 			CheckSettledView(*FString::Printf(TEXT("teleport %d (%d toggles in the hold)"), State->Teleports + 1,
 				State->HoldToggles));
 			AddInfo(FString::Printf(TEXT("teleport %d settled after %d switches in its hold"), State->Teleports + 1,

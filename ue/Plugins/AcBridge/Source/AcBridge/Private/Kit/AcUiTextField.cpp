@@ -11,6 +11,7 @@
 #include "Internationalization/Internationalization.h"
 #include "Input/Reply.h"
 #include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
@@ -155,12 +156,37 @@ TSharedRef<SWidget> UAcUiTextField::RebuildWidget()
 			];
 		if (ClearButton != nullptr)
 		{
+			// #7447: the control never makes the field taller than its text: it reaches into the field's own
+			// vertical inset and is held to the text's height plus that inset (an Icon button is taller than a
+			// line, and a Search field grew 10 units with it, which cost the Inventory its grid row at its minimum).
+			const TAttribute<FMargin> ClearPadding = MakeAttributeLambda([WeakThis]()
+			{
+				const UAcUiTextField* Field = WeakThis.Get();
+				const FMargin Inset = Field != nullptr ? Field->GetWidgetStyle().Padding : FMargin(0.0f);
+				return FMargin(0.0f, -Inset.Top, 0.0f, -Inset.Bottom);
+			});
+			const TWeakPtr<SWidget> WeakContent = BoxContent;
 			Row->AddSlot()
 				.AutoWidth()
 				.VAlign(VAlign_Center)
+				.Padding(ClearPadding)
 				[
-					// Its visibility is its own (GetClearVisibility), so tooling sees what the player sees.
-					ClearButton->TakeWidget()
+					SNew(SBox)
+					.MaxDesiredHeight(MakeAttributeLambda([WeakThis, WeakContent]() -> FOptionalSize
+					{
+						const UAcUiTextField* Field = WeakThis.Get();
+						const TSharedPtr<SWidget> Content = WeakContent.Pin();
+						if (Field == nullptr || !Content.IsValid())
+						{
+							return FOptionalSize();
+						}
+						const FMargin Inset = Field->GetWidgetStyle().Padding;
+						return FOptionalSize(static_cast<float>(Content->GetDesiredSize().Y) + Inset.Top + Inset.Bottom);
+					}))
+					[
+						// Its visibility is its own (GetClearVisibility), so tooling sees what the player sees.
+						ClearButton->TakeWidget()
+					]
 				];
 		}
 		MyEditableTextBlock->SetContent(

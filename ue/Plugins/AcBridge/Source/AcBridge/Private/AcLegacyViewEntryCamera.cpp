@@ -51,10 +51,12 @@ bool UAcLegacyViewDomain::ApplyEntryCameraPose(UAcCameraDomain& Camera, double N
 {
 	if (bTeleportHolding)
 	{
-		// The pose the camera holds may be from before the player was moved: the entry waits out the hold (its own
-		// deadline still applies) and takes the viewer's pose from after it. The hold does not count against the cap.
+		// #7449: the portal composite covers the world through the hold (Classic's tunnel once Original View shows),
+		// so the entry does not wait for a pose: waiting out the hold outlived the entry's deadline. The pose the
+		// camera holds may be from before the player was moved, so none is applied; once shown, the camera follows
+		// the native viewer every frame and the arrival reveals Original View's own destination frame.
 		EntryPoseWaitStartSeconds = 0.0;
-		return false;
+		return true;
 	}
 	const UAcCameraDomain::EOriginalViewEntryPose Pose = Camera.GetOriginalViewEntryPose();
 	if (EmulationEntryRequestFrame == GFrameCounter && Pose != UAcCameraDomain::EOriginalViewEntryPose::Ready)

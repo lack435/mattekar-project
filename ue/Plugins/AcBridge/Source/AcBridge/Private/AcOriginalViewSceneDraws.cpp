@@ -251,9 +251,10 @@ void AppendOriginalViewGeometry(const UStaticMesh& Mesh, const FTransform& Trans
 			Draw.Blend = EBlend::Alpha;
 			Draw.AlphaReference = 0;
 		}
-		// Static programs include flames and glow cards with additive RGB surfaces.
-		const bool bStaticAdditive = Particle && Particle->bStaticParticle && Draw.Blend == EBlend::Additive;
-		if (Particle && Draw.Blend != EBlend::AdditiveAlpha && Draw.Blend != EBlend::Alpha && !bStaticAdditive)
+		// Retail draws an additive-alone particle surface ONE/ONE (re/wire/original-view-rendering.md): static flames
+		// and glow cards, and the scripted ones too -- a Life Stone attune's sparks, hit impacts (#7429, #7430).
+		const bool bAdditiveParticle = Particle && Draw.Blend == EBlend::Additive;
+		if (Particle && Draw.Blend != EBlend::AdditiveAlpha && Draw.Blend != EBlend::Alpha && !bAdditiveParticle)
 		{
 			if (Report)
 			{
@@ -325,7 +326,7 @@ void AppendOriginalViewGeometry(const UStaticMesh& Mesh, const FTransform& Trans
 			// The sky pass supplies full ambient through its own draw layer.
 			Draw.bParticle = true;
 			Draw.bWriteDepth = false;
-			if (Draw.Blend == EBlend::AdditiveAlpha || bStaticAdditive)
+			if (Draw.Blend == EBlend::AdditiveAlpha || bAdditiveParticle)
 			{
 				Draw.Fog = EFogSource::Disabled;
 			}

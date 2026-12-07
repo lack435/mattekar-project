@@ -117,7 +117,7 @@ static void RetireRowWidgets(UWidgetTree& Tree, const UPanelWidget& Rows)
 void UAcSettingsWidget::ResetFocusLists()
 {
 	FocusControls.Reset();
-	FocusButtons = {ResumeButton, SettingsButton, EditHudButton, ReturnButton, QuitButton,
+	FocusButtons = {ResumeButton, SettingsButton, EditHudButton, FeedbackButton, ReturnButton, QuitButton,
 		RetryQuitButton, ResumeAfterQuitButton, ExitAnywayButton,
 		InterfaceButton, PresentationButton, GraphicsButton, ControlsButton,
 		AccessibilityButton, AudioButton, GameplayButton,

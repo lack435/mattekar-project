@@ -183,10 +183,11 @@ namespace AcScreenshot
 		return true;
 	}
 
-	bool CaptureGameViewport(UGameViewportClient* Client, const FMode& Mode, const FString& FileStem, FString& OutPath,
-		FString& OutError)
+	bool CaptureGameViewportPixels(UGameViewportClient* Client, const FMode& Mode, TArray<FColor>& OutPixels,
+		FIntPoint& OutSize, FString& OutError)
 	{
-		OutPath.Reset();
+		OutPixels.Reset();
+		OutSize = FIntPoint::ZeroValue;
 		OutError.Reset();
 		if (const TCHAR* Refusal = FindGameCaptureRefusal(Client))
 		{
@@ -234,6 +235,21 @@ namespace AcScreenshot
 		for (FColor& Pixel : Bitmap)
 		{
 			Pixel.A = 255;
+		}
+		OutPixels = MoveTemp(Bitmap);
+		OutSize = Size;
+		return true;
+	}
+
+	bool CaptureGameViewport(UGameViewportClient* Client, const FMode& Mode, const FString& FileStem, FString& OutPath,
+		FString& OutError)
+	{
+		OutPath.Reset();
+		TArray<FColor> Bitmap;
+		FIntPoint Size = FIntPoint::ZeroValue;
+		if (!CaptureGameViewportPixels(Client, Mode, Bitmap, Size, OutError))
+		{
+			return false;
 		}
 		FString Path = FileStem;
 		FScreenshotRequest::CreateViewportScreenShotFilename(Path);

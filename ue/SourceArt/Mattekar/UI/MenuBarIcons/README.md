@@ -1,8 +1,10 @@
 # HUD menu-bar glyphs
 
-The eight MIT-licensed, project-authored white-on-transparent glyphs of the HUD menu bar
+The MIT-licensed, project-authored white-on-transparent glyphs of the HUD menu bar
 (#2247; Edit HUD #2304): Inventory, Character, Magic, Social, Journal, Map, Edit HUD (a window
-pane with a four-way move arrow) and System (the Mask M monogram).
+pane with a four-way move arrow) and System (the Mask M monogram), and the combat stance
+button's four states (#7432): StancePeace (a dove), StanceMelee (crossed swords), StanceMissile
+(a bow) and StanceMagic (an open hand under a spark).
 They are promoted from the `menu-bar-icons` source in mattekar-art-lab; `provenance.json`
 records their source routing, revision and SHA-256 digests, and
 `python -m tools.interface_art.menu_bar_icons` checks the bytes against it. Editable

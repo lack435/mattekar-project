@@ -50,6 +50,74 @@ safely. On the next launch the front door asks once whether to send those dumps,
 `process=mattekarhost` or `frontdoor`, and deletes them whatever the answer. Setup and
 datpipe report nothing: they run rarely, mostly during install, and show their own errors.
 
+## Player feedback
+
+Players send feedback and bug reports from the game, with no account anywhere (#7423).
+`UMattekarFeedbackSubsystem` posts one Sentry envelope per report to the project's User
+Feedback: the player's message, a kind tag (`feedback` or `bug`), release and environment as
+crash reports carry them, build, backend, view, quality, resolution, GPU, Windows version, and
+the player's landblock and cell. A bug can carry a redacted excerpt of the game log (the last
+400 lines, at most 64 KB) and a screenshot (JPEG, at most 1 MB) the player chose to attach.
+The request runs on the HTTP module's own thread; the log is read and redacted off the game
+thread.
+
+**The key.** `ue/Config/DefaultEngine.ini` `[Mattekar.Feedback]` `Dsn` is the public DSN of a
+Sentry client key used for feedback only; while it is empty the game hides the feature. It is
+set. The Sentry setup in the `mattekar` project, for a new or rotated key:
+
+1. Settings > Client Keys: a key named `feedback`, its DSN in `Dsn`. A key of its own can be
+   revoked without touching crash reports. The plan allows no per-key rate limit.
+2. Settings > Security & Privacy: turn on **Prevent Storing of IP Addresses** and keep **Data
+   Scrubber** on. The envelope names no user, but Sentry would otherwise keep the sender's
+   address.
+3. Check the organization's event retention, which the privacy note below states.
+
+Only Shipping reads `Dsn`, and not in an unattended session. A developer build sends only to
+`ac.Feedback.DevDsn`, and only to a capture on the same machine (127.0.0.1 or localhost), so
+editor and agent runs never reach the project. To check a change, run a local capture (any HTTP server that saves the POST body) and in PIE:
+
+```ue-console
+ac.Feedback.DevDsn http://key@127.0.0.1:8765/1
+ac.Feedback.ResetLimits
+ac.Feedback.Send bug The bank door does not open
+```
+
+`AcFeedbackTests.cpp` reads an envelope back the way Sentry does.
+
+**Where players find it.** In the world, the System Menu's **Send Feedback** and the chat
+commands `/feedback` and `/bug` (the rest of the line goes into the message) open the feedback
+window (`UAcFeedbackWidget`). Without a key, or before the player is in the world, the menu
+shows no button and the commands answer in chat that feedback is not available. The window
+takes a screenshot of the game as it was when it opened (the System Menu closes first); the
+player ticks it to attach it (the choice is remembered) and sees a preview. A bug report
+attaches the log excerpt by default, an idea does not. In a developer build,
+`ac.Feedback.Open [bug|feedback] [message]` opens it as the menu does (`close` closes it).
+
+**Redaction.** The log excerpt drops whole lines that could carry a credential, a chat line or
+a console command (the command line; lines naming a password, token or credential; Decal's
+chat; character creation; `Cmd:` lines and `ac.Native.Say`'s own lines, which carry what the
+player said). In the rest it
+replaces the saved accounts' user names and aliases, the saved servers' hosts, the account's
+character names, the Windows user and computer names and the profile folders, any other
+`C:\Users\<name>` path, e-mail addresses and IPv4 and IPv6 addresses. The player's own message
+is sent as written. A new log line must still not print chat text or an account value
+(`docs/crash-triage.md` "Privacy").
+
+**Limits.** A message is 10 to 2000 characters. One report a minute and 25 a day (the day
+turns over at the player's local midnight), kept in `GameUserSettings.ini`
+`[Mattekar.FeedbackHistory]`; a report Sentry refused counts. The key is public and has no rate
+limit of its own, so these and the Sentry plan's quota and spike protection are the caps.
+
+**Privacy note** (the dialog shows it):
+
+> Your report goes to the Mattekar developers through Sentry, the service that also receives
+> crash reports. It includes your message, your game version and basic settings (graphics
+> card, resolution, quality), and where you were in the game world. If you tick the boxes, it
+> also includes a screenshot of the game as it was when you opened this window and a short
+> excerpt of the game's log. Before anything is sent, the excerpt has your account name,
+> character names, password, IP addresses, server addresses, your Windows user name and chat
+> removed. Reports are kept for up to 90 days. Nothing is sent unless you press Send.
+
 ## Release rehearsal
 
 Before a release -- or to learn what a release costs right now -- run the whole thing

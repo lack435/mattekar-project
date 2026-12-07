@@ -58,6 +58,12 @@ public:
 	 */
 	struct FAcUiItemArt SpellArt(int64 IconId, int32 ScarabLevel, int32 Bitfield);
 	bool RequestAttackPower(float Power);
+	/**
+	 * #7443: the combat bar's ticks (retail's Repeat Attacks and Auto Target) are player options. Read one
+	 * as the options screen does (false while it is not known), and change one through the same serialized writer.
+	 */
+	bool ReadCombatOption(uint32 OptionId, bool& bOutEnabled) const;
+	bool RequestCombatOption(uint32 OptionId, bool bEnabled);
 	void SetCombatAttackHeld(int32 Height, bool bHeld);
 	bool IsActionBarPresent() const { return ActionBarWidget != nullptr; }
 	UAcActionBarWidget* GetActionBarWidget() const { return ActionBarWidget; }
@@ -210,6 +216,7 @@ private:
 	friend class FAcSpellBarSlotKeysTest;
 	friend class FAcSpellBarEndowmentTest;
 	friend class FAcSpellBarEndowmentSplitTest;
+	friend class FAcActionBarCombatOptionsTest;
 
 	void EnsureActionBar();
 	void TeardownActionBar();
@@ -317,6 +324,9 @@ private:
 	TFunction<bool(int64)> TestSpellCastSender;
 	/** Tests only (#3209): where an endowment request goes (AcSpellEndowmentOperation, Tab, ItemIid); whether it was sent. */
 	TFunction<bool(uint32, int32, int64)> TestEndowmentSender;
+	/** Tests only (#7443): the combat bar's option values (OptionId; whether known) and where a change goes. */
+	TFunction<bool(uint32, bool&)> TestCombatOptionReader;
+	TFunction<bool(uint32, bool)> TestCombatOptionSender;
 	/** #3209: the caster icon the endowment's art is still waiting for (0: none); the bar is redrawn once it loads. */
 	uint32 PendingEndowmentIconDid = 0;
 	/**

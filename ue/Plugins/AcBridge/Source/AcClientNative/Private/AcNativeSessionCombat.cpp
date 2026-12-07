@@ -48,6 +48,25 @@ uint32 FAcNativeSessionWorker::ReadPhysicalAttackBindingMode() const
 	return static_cast<uint32>(GetPhysicalAttackBindingModeLocked(AcCore::GetPlayerCombatMode(WorldState)));
 }
 
+uint32 FAcNativeSessionWorker::ReadRequestedCombatMode() const
+{
+	using AcCore::ECombatMode;
+	FScopeLock Lock(&UpdateMutex);
+	if (PublishedRequestedCombatMode != ECombatMode::Unknown)
+	{
+		return static_cast<uint32>(PublishedRequestedCombatMode);
+	}
+	// A toggle the worker has not taken from the queue yet is on its way too: to the default stance from peace, else
+	// to peace (FAcNativeCombat::ApplyInput's Toggle).
+	if (GameplayCommands.HasCombatToggle())
+	{
+		const ECombatMode Mode = AcCore::GetPlayerCombatMode(WorldState);
+		return static_cast<uint32>(Mode == ECombatMode::NonCombat ? AcCore::GetDefaultCombatMode(WorldState)
+			: ECombatMode::NonCombat);
+	}
+	return 0u;
+}
+
 EAcNativeGameplayResult FAcNativeSessionWorker::RequestSpellCast(uint32 SpellId)
 {
 	FScopeLock Lock(&UpdateMutex);

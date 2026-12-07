@@ -65,6 +65,11 @@ uint32 FAcNativeSession::ReadPhysicalAttackBindingMode() const
 	return Worker ? Worker->ReadPhysicalAttackBindingMode() : 0u;
 }
 
+uint32 FAcNativeSession::ReadRequestedCombatMode() const
+{
+	return Worker ? Worker->ReadRequestedCombatMode() : 0u;
+}
+
 EAcNativeGameplayResult FAcNativeSession::RequestInventory(const AcCore::FInventoryIntent& Intent, uint64 RequestId)
 {
 	return Worker ? Worker->RequestInventory(Intent, RequestId) : EAcNativeGameplayResult::Unavailable;

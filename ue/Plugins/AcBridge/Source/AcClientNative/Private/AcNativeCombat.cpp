@@ -24,7 +24,7 @@ static FAcNativeCombatStep MakeAttackStep(
 	const AcCore::FTargetedAttack& Attack, ECombatMode Mode, uint32 Sequence, double Now)
 {
 	const bool bMissile = Mode == ECombatMode::Missile;
-	UE_LOG(LogAcNativeCombat, Verbose, TEXT("Attack send kind=%s target=%08x height=%u power=%.3f sequence=%u"),
+	UE_LOG(LogAcNativeCombat, Display, TEXT("Attack sent kind=%s target=%08x height=%u power=%.3f sequence=%u"),
 		bMissile ? TEXT("missile") : TEXT("melee"), Attack.TargetId, Attack.AttackHeight, Attack.Power, Sequence);
 	return {bMissile ? AcCore::EncodeTargetedMissileAttack(Sequence, Attack) :
 		AcCore::EncodeTargetedMeleeAttack(Sequence, Attack), nullptr,
@@ -39,13 +39,17 @@ const TCHAR* FAcNativeCombat::ApplyInput(const FAcNativeCombatInput& Input, cons
 	{
 	case EAcNativeCombatInputKind::Toggle:
 	{
-		if (RequestedMode != ECombatMode::Unknown)
-		{
-			return TEXT("Wait for the current combat mode change.");
-		}
 		const ECombatMode Target = Mode == ECombatMode::NonCombat ? AcCore::GetDefaultCombatMode(World) :
 			ECombatMode::NonCombat;
-		switch (RequestMode(Target, World, Motion, Now))
+		const EAcNativeStanceRequest Result = RequestedMode != ECombatMode::Unknown ? EAcNativeStanceRequest::Pending :
+			RequestMode(Target, World, Motion, Now);
+		if (Result != EAcNativeStanceRequest::Accepted)
+		{
+			UE_LOG(LogAcNativeCombat, Display, TEXT("Stance toggle refused mode=%u target=%u pending=%u result=%u"),
+				static_cast<uint32>(Mode), static_cast<uint32>(Target), static_cast<uint32>(RequestedMode),
+				static_cast<uint32>(Result));
+		}
+		switch (Result)
 		{
 		case EAcNativeStanceRequest::Pending:
 			return TEXT("Wait for the current combat mode change.");
@@ -107,8 +111,11 @@ const TCHAR* FAcNativeCombat::ApplyInput(const FAcNativeCombatInput& Input, cons
 		}
 		return nullptr;
 	case EAcNativeCombatInputKind::Cancel:
-		bCancelPending |= bAttackReplyPending || bAttackInProgress || RepeatMode != ECombatMode::Unknown ||
-			Charge.IsBuilding() || WaitingAttack.has_value();
+		if (bAttackReplyPending || bAttackInProgress || RepeatMode != ECombatMode::Unknown || Charge.IsBuilding() ||
+			WaitingAttack.has_value())
+		{
+			QueueCancel(TEXT("cancel_input"));
+		}
 		ClearAttackInput();
 		return nullptr;
 	}
@@ -139,6 +146,31 @@ void FAcNativeCombat::ClearRepeatAttack()
 	bRepeatPowerPending = false;
 	RepeatCharge.Reset();
 	HeldRepeatCharge = 0.0f;
+}
+
+void FAcNativeCombat::QueueCancel(const TCHAR* Reason)
+{
+	if (!bCancelPending)
+	{
+		bCancelPending = true;
+		CancelReason = Reason;
+	}
+}
+
+void FAcNativeCombat::AbortAutomaticAttack(const TCHAR* Reason)
+{
+	// Retail cancels only an attack the server has or repeats; a build still on the client is left to UseTime, which
+	// restarts it once the stance is ready again.
+	if (!bAttackResponsePending && !bAttackReplyPending && !bAttackInProgress && RepeatMode == ECombatMode::Unknown &&
+		!SliderFollowUp)
+	{
+		return;
+	}
+	UE_LOG(LogAcNativeCombat, Display, TEXT("Attack aborted reason=%s repeat=%d in_progress=%d reply_pending=%d"),
+		Reason, RepeatMode != ECombatMode::Unknown, bAttackInProgress, bAttackReplyPending);
+	QueueCancel(Reason);
+	ClearRepeatAttack();
+	SliderFollowUp.reset();
 }
 
 void FAcNativeCombat::ClearSentAttack()
@@ -173,10 +205,13 @@ EAcNativeStanceRequest FAcNativeCombat::RequestMode(ECombatMode Target, const Ac
 	RequestedMode = Target;
 	bModeSent = false;
 	ModeDeadline = Now + ModeWaitSeconds;
-	UE_LOG(LogAcNativeCombat, Verbose,
-		TEXT("Stance queued mode=%u target=%u available=%d portal=%d pending_actions=%u style=%08x"),
-		static_cast<uint32>(Mode), static_cast<uint32>(Target), Motion.bAvailable, Motion.bInPortal,
-		Motion.PendingActionCount, Motion.Style);
+	UE_LOG(LogAcNativeCombat, Display,
+		TEXT("Stance requested mode=%u target=%u available=%d pending_actions=%u style=%08x"),
+		static_cast<uint32>(Mode), static_cast<uint32>(Target), Motion.bAvailable, Motion.PendingActionCount,
+		Motion.Style);
+	// The attack under way, or its repeat, would hold the stance out of the ready position until the deadline: the
+	// change cancels it, as moving does, and is sent once the server has finished with it (#7431).
+	AbortAutomaticAttack(TEXT("stance_change"));
 	return EAcNativeStanceRequest::Accepted;
 }
 
@@ -191,17 +226,21 @@ FAcNativeCombatStep FAcNativeCombat::Advance(const AcCore::FShadowState& World,
 	const bool bAutoRepeat = (PlayerOptionBits & AutoRepeatAttackOptionMask) != 0;
 	if (RepeatMode != ECombatMode::Unknown && (!bAutoRepeat || Mode != RepeatMode || Motion.bInPortal))
 	{
+		UE_LOG(LogAcNativeCombat, Display, TEXT("Repeat stopped option=%d mode=%u repeat_mode=%u portal=%d"),
+			bAutoRepeat, static_cast<uint32>(Mode), static_cast<uint32>(RepeatMode), Motion.bInPortal);
 		ClearRepeatAttack();
 	}
 	const bool bCancelRepeat = bSelectionChanged && bAutoRepeat &&
 		(bAttackReplyPending || bAttackInProgress || RepeatMode != ECombatMode::Unknown);
 	if (bCancelPending || bCancelRepeat)
 	{
+		const TCHAR* Reason = bCancelPending ? CancelReason : TEXT("selection_changed");
 		bCancelPending = false;
 		ClearRepeatAttack();
 		SliderFollowUp.reset();
 		if (!Motion.bInPortal)
 		{
+			UE_LOG(LogAcNativeCombat, Display, TEXT("Attack cancel sent reason=%s sequence=%u"), Reason, Sequence);
 			return {AcCore::EncodeCancelAttack(Sequence)};
 		}
 	}
@@ -213,20 +252,18 @@ FAcNativeCombatStep FAcNativeCombat::Advance(const AcCore::FShadowState& World,
 	{
 		if (Mode == RequestedMode)
 		{
+			UE_LOG(LogAcNativeCombat, Display, TEXT("Stance confirmed mode=%u"), static_cast<uint32>(Mode));
 			RequestedMode = ECombatMode::Unknown;
 		}
 		else if (Now >= ModeDeadline || Motion.bInPortal ||
 			!AcCore::IsCombatModeCompatible(World, RequestedMode))
 		{
-			if (!bModeSent)
-			{
-				UE_LOG(LogAcNativeCombat, Warning,
-					TEXT("Stance ended before send mode=%u target=%u timed_out=%d available=%d portal=%d "
-						"pending_actions=%u style=%08x forward_ready=%d maneuver_table=%d"),
-					static_cast<uint32>(Mode), static_cast<uint32>(RequestedMode), Now >= ModeDeadline,
-					Motion.bAvailable, Motion.bInPortal, Motion.PendingActionCount, Motion.Style,
-					Motion.bForwardReady, Motion.bHasManeuverTable);
-			}
+			UE_LOG(LogAcNativeCombat, Warning,
+				TEXT("Stance request ended mode=%u target=%u sent=%d timed_out=%d portal=%d available=%d "
+					"pending_actions=%u style=%08x forward_ready=%d maneuver_table=%d"),
+				static_cast<uint32>(Mode), static_cast<uint32>(RequestedMode), bModeSent, Now >= ModeDeadline,
+				Motion.bInPortal, Motion.bAvailable, Motion.PendingActionCount, Motion.Style,
+				Motion.bForwardReady, Motion.bHasManeuverTable);
 			if (WaitingAttack && WaitingAttack->Mode == RequestedMode)
 			{
 				ClearAttackInput();
@@ -237,7 +274,7 @@ FAcNativeCombatStep FAcNativeCombat::Advance(const AcCore::FShadowState& World,
 		else if (!bModeSent && IsCombatMotionReady(Mode, Motion, false))
 		{
 			bModeSent = true;
-			UE_LOG(LogAcNativeCombat, Verbose, TEXT("Stance send mode=%u target=%u sequence=%u"),
+			UE_LOG(LogAcNativeCombat, Display, TEXT("Stance sent mode=%u target=%u sequence=%u"),
 				static_cast<uint32>(Mode), static_cast<uint32>(RequestedMode), Sequence);
 			return {AcCore::EncodeChangeCombatMode(Sequence, static_cast<uint32>(RequestedMode))};
 		}
@@ -431,7 +468,10 @@ void FAcNativeCombat::Observe(const AcCore::FInboundMessage& Message, uint32 Pla
 		// Retail can abort the repeat on a failed completion before selection changes.
 		if (Done && Done->WireStatus)
 		{
-			bCancelPending |= RepeatMode != ECombatMode::Unknown;
+			if (RepeatMode != ECombatMode::Unknown)
+			{
+				QueueCancel(TEXT("failed_completion"));
+			}
 			ClearRepeatAttack();
 		}
 		else
@@ -444,6 +484,8 @@ void FAcNativeCombat::Observe(const AcCore::FInboundMessage& Message, uint32 Pla
 		ClearAttackInput();
 		ClearSentAttack();
 		ClearRepeatAttack();
+		// The server puts the dead player in peace; a stance change still waiting has nothing left to wait for.
+		RequestedMode = ECombatMode::Unknown;
 		break;
 	default:
 		break;
@@ -479,6 +521,8 @@ AcCombatBar FAcNativeCombat::MakeBar(ECombatMode Mode, double Now, uint64 Player
 			(bAttackInProgress ? AC_COMBAT_BAR_ATTACK_IN_PROGRESS : 0) |
 			(bAttackReplyPending ? AC_COMBAT_BAR_SERVER_PENDING : 0) |
 			(bInputHeld ? AC_COMBAT_BAR_REQUEST_HELD : 0) |
+			// #7443: a repeat is armed from its attack's send until it stops or pauses (a move, #7431).
+			(RepeatMode != ECombatMode::Unknown ? AC_COMBAT_BAR_REPEATING : 0) |
 			(bAutoRepeat ? AC_COMBAT_BAR_AUTO_REPEAT_OPTION : 0) |
 			(bUseCharge ? AC_COMBAT_BAR_USE_CHARGE_OPTION : 0);
 	}

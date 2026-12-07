@@ -80,6 +80,54 @@ bool FAcOriginalViewParticleClipmapTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcOriginalViewScriptedAdditiveParticleTest,
+	"Mattekar.OriginalView.Scene.ScriptedAdditiveParticle",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcOriginalViewScriptedAdditiveParticleTest::RunTest(const FString&)
+{
+	// #7429: a Life Stone attune's sparks are an additive-alone surface on a scripted (census) emitter. Retail draws
+	// them ONE/ONE like a static flame card; Original View used to drop every one of them.
+	AcParticleComponentTestPrivate::FScopedParticleWorld Fixture;
+	const FAcRuntimeStaticMeshData Data = AcParticleComponentTestPrivate::MakeCameraFacingQuad(50.0f);
+	FString Error;
+	UStaticMesh* Mesh = FAcRuntimeStaticMesh::CreateTransient(Fixture.GetWorld(), Data,
+		UMaterial::GetDefaultMaterial(MD_Surface), Error);
+	if (!TestNotNull(TEXT("particle card mesh"), Mesh))
+	{
+		AddError(Error);
+		return false;
+	}
+	const auto Resolve = [](int32, FAcRuntimeMaterialBindingData& OutBinding, UTexture2D*&, AcOriginalView::FDraw&)
+	{
+		OutBinding.ColorArgb = 0xFFFFFFFF;
+		OutBinding.SurfaceType = 0x10000u;
+		OutBinding.BlendMode = EAcRuntimeMaterialBlendMode::Additive;
+		return true;
+	};
+	AcOriginalView::FFrameTexturePins TexturePins;
+	for (const bool bStatic : {false, true})
+	{
+		AcOriginalViewScenePrivate::FParticleEmitterDrawReport Report;
+		const AcOriginalViewScenePrivate::FParticleDraw Particle{{}, 0.5f, TexturePins, false, bStatic, &Report};
+		AcOriginalView::FFrame Frame;
+		uint32 Missing = 0;
+		AcOriginalViewScenePrivate::AppendOriginalViewGeometry(*Mesh, FTransform::Identity,
+			FVector::ZeroVector, Frame, Missing, Resolve, nullptr, nullptr, false, &Particle);
+		const TCHAR* const Source = bStatic ? TEXT("static") : TEXT("scripted");
+		if (TestEqual(FString::Printf(TEXT("%s additive card is submitted"), Source), Frame.Draws.Num(), 1))
+		{
+			const AcOriginalView::FDraw& Draw = Frame.Draws[0];
+			TestEqual(FString::Printf(TEXT("%s card blends ONE/ONE"), Source), Draw.Blend, AcOriginalView::EBlend::Additive);
+			TestEqual(FString::Printf(TEXT("%s card is not fogged"), Source), Draw.Fog, AcOriginalView::EFogSource::Disabled);
+			TestFalse(FString::Printf(TEXT("%s card leaves depth untouched"), Source), Draw.bWriteDepth);
+		}
+		TestFalse(FString::Printf(TEXT("%s card reports no blend rejection"), Source),
+			Report.Describe().Contains(TEXT("filtered:")));
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcOriginalViewStaticAlphaDrawTest,
 	"Mattekar.OriginalView.Scene.StaticAlphaLighting",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

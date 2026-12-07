@@ -138,6 +138,11 @@ TConstArrayView<FAcUiPanelDescriptor> AcUiPanels::GetDescriptors()
 		// words are the server's (bServerAuthoredText).
 		{TEXT("Book"), ETier::Window, EZone::ViewportCentre, EControl::CloseOnly, NAME_None, true, false,
 			FVector2D(460.0, 600.0), FVector2D(360.0, 440.0)},
+		// #7423: the feedback window, opened from the System Menu's Feedback, /feedback or /bug (no key) and
+		// centred on screen while the player writes. Sized for the message, the screenshot's preview and the
+		// privacy note; a short frame scrolls.
+		{TEXT("Feedback"), ETier::Window, EZone::ViewportCentre, EControl::CloseOnly, NAME_None, true, false,
+			FVector2D(520.0, 690.0), FVector2D(440.0, 480.0)},
 		// P3-27c: the chat colours, opened from a chat window's log or tab menu (no key), placed in the
 		// window zone's cascade as the other windows are. Not "Chat.Settings": a Chat.<id> panel id is a
 		// chat tab's window.
@@ -253,6 +258,7 @@ FText AcUiPanels::GetDisplayName(FName Id)
 		{TEXT("Barber"), NSLOCTEXT("MattekarPanels", "Barber", "Barber")},
 		{TEXT("MiniGame"), NSLOCTEXT("MattekarPanels", "MiniGame", "Chess")},
 		{TEXT("Book"), NSLOCTEXT("MattekarPanels", "Book", "Book")},
+		{TEXT("Feedback"), NSLOCTEXT("MattekarPanels", "Feedback", "Send Feedback")},
 		{TEXT("ChatSettings"), NSLOCTEXT("MattekarPanels", "ChatSettings", "Chat Settings")},
 		{TEXT("Vendor"), NSLOCTEXT("MattekarPanels", "Vendor", "Vendor")},
 		{TEXT("ExternalContainer"), NSLOCTEXT("MattekarPanels", "ExternalContainer", "Container")},

@@ -42,6 +42,10 @@ public:
 	// Asking for the current or the pending stance is accepted and changes nothing.
 	EAcNativeStanceRequest RequestMode(AcCore::ECombatMode Target, const AcCore::FShadowState& World,
 		const AcCore::FCombatMotionState& Motion, double Now);
+	// Retail's ClientCombatSystem::AbortAutomaticAttack: an attack the server has, or its repeat, is cancelled and the
+	// repeat pauses until the next attack request. New movement, taking control back from the server and a stance
+	// change call it (#7431). Reason names the caller in the log.
+	void AbortAutomaticAttack(const TCHAR* Reason);
 	FAcNativeCombatStep Advance(const AcCore::FShadowState& World, const AcCore::FCombatMotionState& Motion,
 		uint32 Selection, uint64 PlayerOptionBits, uint32 Sequence, double Now);
 	void Observe(const AcCore::FInboundMessage& Message, uint32 PlayerId);
@@ -67,6 +71,7 @@ private:
 
 	void ClearAttackInput();
 	void ClearRepeatAttack();
+	void QueueCancel(const TCHAR* Reason);
 	void ClearSentAttack();
 	bool IsAttackPending() const { return WaitingAttack.has_value() || Charge.IsBuilding(); }
 
@@ -78,6 +83,8 @@ private:
 	// combat mode changes (ClientCombatSystem::SetCombatMode), so a change made in a stance applies at the next one.
 	AcCore::ECombatMode LatchedMode = AcCore::ECombatMode::Unknown;
 	std::optional<FWaitingAttack> WaitingAttack;
+	// Why the pending cancel goes, for the log.
+	const TCHAR* CancelReason = TEXT("");
 	double ModeDeadline = 0.0;
 	double AttackDeadline = 0.0;
 	double ResponseDeadline = 0.0;

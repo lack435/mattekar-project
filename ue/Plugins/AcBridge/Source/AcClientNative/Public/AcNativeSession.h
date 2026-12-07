@@ -97,6 +97,8 @@ public:
 	EAcNativeGameplayResult RequestSpellCast(uint32 SpellId);
 	EAcNativeGameplayResult RequestCombat(const FAcNativeCombatInput& Input);
 	uint32 ReadPhysicalAttackBindingMode() const;
+	/** #7432: the stance a change is on its way to (retail's combat-mode value), 0 while none is pending. */
+	uint32 ReadRequestedCombatMode() const;
 	EAcNativeGameplayResult RequestMovementAction(EAcNativeMovementAction Action);
 	EAcNativeGameplayResult RequestAnimationEmote(uint32 Command);
 	EAcNativeGameplayResult RequestInventory(const AcCore::FInventoryIntent& Intent, uint64 RequestId = 0);

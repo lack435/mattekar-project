@@ -11,7 +11,9 @@
 #include "Kit/AcUiSlider.h"
 #include "Kit/AcUiStepper.h"
 #include "Components/VerticalBox.h"
+#include "MattekarFeedbackSubsystem.h"
 #include "MattekarSettingsSubsystem.h"
+#include "Engine/GameInstance.h"
 
 using AcSettingsWidgetPrivate::CategoryDisplayName;
 
@@ -192,6 +194,15 @@ void UAcSettingsWidget::ShowSystemRoot()
 	{
 		// ADR 0046 P5-1: there is a HUD to edit only in the world.
 		EditHudButton->SetVisibility(bInWorld ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	}
+	if (FeedbackButton)
+	{
+		// #7423: a report is written in the world, and only in a build with a feedback key.
+		const UGameInstance* GameInstance = GetGameInstance();
+		const UMattekarFeedbackSubsystem* Feedback = GameInstance ? GameInstance->GetSubsystem<UMattekarFeedbackSubsystem>() : nullptr;
+		FText WhyNot;
+		FeedbackButton->SetVisibility(Feedback && Feedback->CanOpenWindow(GetWorld(), WhyNot)
+			? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 	}
 	ApplyFrameSizeForMode();
 	ResetStatusPresentation();

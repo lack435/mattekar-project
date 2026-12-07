@@ -418,6 +418,12 @@ uint32 UAcLobbyDomain::ReadNativePhysicalAttackBindingMode() const
 		? Native->Session->ReadPhysicalAttackBindingMode() : 0u;
 }
 
+uint32 UAcLobbyDomain::ReadNativeRequestedCombatMode() const
+{
+	return Native && Native->Session && Phase == EAcLobbyPhase::NativeInWorld
+		? Native->Session->ReadRequestedCombatMode() : 0u;
+}
+
 EAcNativeGameplayResult UAcLobbyDomain::RequestNativeMovementAction(EAcNativeMovementAction Action)
 {
 	return Native && Native->Session && Phase == EAcLobbyPhase::NativeInWorld

@@ -1,11 +1,14 @@
 #include "AcMenuBarDomain.h"
 
+#include "AcBridgeInput.h"
 #include "AcBridgeSubsystem.h"
 #include "AcCharacterDomain.h"
 #include "AcCharacterModel.h"
 #include "AcFrameContext.h"
+#include "AcLobbyDomain.h"
 #include "AcMenuBarWidget.h"
 #include "AcRetailUiDomain.h"
+#include "AcUiModel.h"
 #include "AcUiWindowManager.h"
 
 #include "Engine/Engine.h"
@@ -15,6 +18,24 @@
 #define LOCTEXT_NAMESPACE "MattekarMenuBar"
 
 static const FName GAcMenuBarSystemMenuId(TEXT("SystemMenu"));
+/** #7432: the stance hotkey's action, whose request and binding the stance button shares. */
+static const FName GAcMenuBarStanceAction(TEXT("combat.toggle"));
+
+/** Retail's combat-mode value (1 peace, 2 melee, 4 missile, 8 magic) as a stance; anything else reads as peace. */
+static EAcMenuBarStance AcMenuBarStanceFromRetail(uint32 Mode)
+{
+	switch (Mode)
+	{
+	case 2u:
+		return EAcMenuBarStance::Melee;
+	case 4u:
+		return EAcMenuBarStance::Missile;
+	case 8u:
+		return EAcMenuBarStance::Magic;
+	default:
+		return EAcMenuBarStance::Peace;
+	}
+}
 
 TConstArrayView<FAcMenuBarEntry> UAcMenuBarDomain::GetEntries()
 {
@@ -75,6 +96,22 @@ TArray<FAcMenuBarButtonState> UAcMenuBarDomain::ResolveButtons(const FAcMenuBarR
 	return States;
 }
 
+FAcMenuBarStanceState UAcMenuBarDomain::ResolveStance(const FAcMenuBarStanceReading& Reading)
+{
+	FAcMenuBarStanceState State;
+	State.KeyHint = Reading.KeyHint;
+	State.bEnabled = Reading.bKnown;
+	if (!Reading.bKnown)
+	{
+		return State;
+	}
+	// A change shows where it is going, faded, until the character's own stance arrives there (#7432: the button can
+	// never claim a stance the character has not reached).
+	State.bPending = Reading.RequestedMode != 0u && Reading.RequestedMode != Reading.Mode;
+	State.Shown = AcMenuBarStanceFromRetail(State.bPending ? Reading.RequestedMode : Reading.Mode);
+	return State;
+}
+
 void UAcMenuBarDomain::Initialize(UAcBridgeSubsystem& Owner)
 {
 	Subsystem = &Owner;
@@ -97,6 +134,7 @@ void UAcMenuBarDomain::Deinitialize()
 	TeardownWidget();
 	Subsystem = nullptr;
 	Buttons.Reset();
+	Stance = FAcMenuBarStanceState();
 }
 
 void UAcMenuBarDomain::HandleCharacterChanged()
@@ -150,6 +188,19 @@ bool UAcMenuBarDomain::ToggleFromBar(FName PanelId)
 	return bToggled;
 }
 
+bool UAcMenuBarDomain::ToggleStanceFromBar()
+{
+	Refresh();
+	if (!Stance.bEnabled)
+	{
+		return false;
+	}
+	// The hotkey's own request: a change already on its way is refused there, in the hotkey's words.
+	const bool bTaken = StanceToggleOverride ? StanceToggleOverride() : ToggleStanceLive();
+	Refresh();
+	return bTaken;
+}
+
 void UAcMenuBarDomain::Refresh()
 {
 	SinceRefresh = 0.0;
@@ -161,10 +212,12 @@ void UAcMenuBarDomain::Refresh()
 		return;
 	}
 	Buttons = ResolveButtons(Reading);
+	Stance = ResolveStance(Reading.Stance);
 	SkillCredits = FMath::Max(0, Reading.SkillCredits);
 	if (Widget)
 	{
 		Widget->ShowButtons(Buttons, SkillCredits);
+		Widget->ShowStance(Stance);
 	}
 }
 
@@ -185,7 +238,40 @@ bool UAcMenuBarDomain::ReadLive(FAcMenuBarReading& OutReading) const
 		}
 	}
 	OutReading.SkillCredits = CharacterModel && CharacterModel->IsValid() ? CharacterModel->GetAvailableSkillCredits() : 0;
+	ReadStanceLive(OutReading.Stance);
 	return true;
+}
+
+void UAcMenuBarDomain::ReadStanceLive(FAcMenuBarStanceReading& OutReading) const
+{
+	if (!Subsystem)
+	{
+		return;
+	}
+	// The stance the hotkey path reads (UAcActionBarDomain gives the input layer the same value, #3698).
+	if (const UAcUiModel* Model = Subsystem->GetUiModel())
+	{
+		const FAcUiActionBarState& Bar = Model->GetActionBar();
+		OutReading.bKnown = Bar.bValid;
+		OutReading.Mode = static_cast<uint32>(Bar.CombatMode);
+	}
+	// A native change on its way (none on the retail backend, which publishes no pending stance).
+	if (const UAcLobbyDomain* Lobby = Subsystem->GetDomain<UAcLobbyDomain>())
+	{
+		OutReading.RequestedMode = Lobby->ReadNativeRequestedCombatMode();
+	}
+	if (const UAcBridgeInput* Input = Subsystem->GetInputSource())
+	{
+		OutReading.KeyHint = Input->GetCommittedActionDisplayString(GAcMenuBarStanceAction);
+	}
+}
+
+bool UAcMenuBarDomain::ToggleStanceLive() const
+{
+	// The request the stance hotkey and retail's toolbar stance button send (6 button writes for a click, as the
+	// retail toolbar's; the native backend takes one toggle either way).
+	UAcBridgeInput* Input = Subsystem ? Subsystem->GetInputSource() : nullptr;
+	return Input && Input->RequestCombatToggle(6);
 }
 
 bool UAcMenuBarDomain::ToggleLive(FName PanelId, FAcUiControlOutcome& OutOutcome) const

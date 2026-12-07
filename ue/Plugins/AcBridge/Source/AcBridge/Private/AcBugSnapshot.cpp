@@ -72,7 +72,7 @@ TArray<FString> AcBugSnapshot::TailLogLines(const FString& LogText, int32 Count,
 	return Kept;
 }
 
-static FString ReadLogTail()
+FString AcBugSnapshot::ReadLogTail()
 {
 	const FString Path = FGenericPlatformOutputDevices::GetAbsoluteLogFilename();
 	TUniquePtr<FArchive> Reader(IFileManager::Get().CreateFileReader(*Path, FILEREAD_AllowWrite));

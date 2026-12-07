@@ -7,6 +7,8 @@
 #include "AcChatRetailSurface.h"
 #include "AcRetailUiDomain.h"
 #include "Components/EditableTextBox.h"
+#include "Engine/GameInstance.h"
+#include "MattekarFeedbackSubsystem.h"
 
 bool UAcChatWidget::HandleLocalChatCommand(UEditableTextBox& Entry, const FString& Draft)
 {
@@ -20,6 +22,24 @@ bool UAcChatWidget::HandleLocalChatCommand(UEditableTextBox& Entry, const FStrin
 	if (Words.IsEmpty())
 	{
 		return false;
+	}
+	// #7423: /feedback and /bug open the feedback window, the rest of the line in its text area. Only with a
+	// slash: an @ line is the server's.
+	const bool bFeedback = Words[0].Equals(TEXT("feedback"), ESearchCase::IgnoreCase);
+	const bool bBug = Words[0].Equals(TEXT("bug"), ESearchCase::IgnoreCase);
+	if ((bFeedback || bBug) && Text[0] == TEXT('/'))
+	{
+		UWorld* World = GetWorld();
+		UGameInstance* GameInstance = GetGameInstance();
+		UMattekarFeedbackSubsystem* Feedback = GameInstance ? GameInstance->GetSubsystem<UMattekarFeedbackSubsystem>() : nullptr;
+		Words.RemoveAt(0);
+		FText WhyNot = NSLOCTEXT("MattekarFeedback", "NotAvailable", "Feedback is not available in this version of the game.");
+		if (!World || !Feedback ||
+			!Feedback->OpenWindow(*World, bBug ? EAcFeedbackKind::Bug : EAcFeedbackKind::Feedback, FString::Join(Words, TEXT(" ")), WhyNot))
+		{
+			OwnerDomain->AddLocalCommandText(WhyNot.ToString(), INDEX_NONE, RetailWindow ? FString() : GetShownTabId());
+		}
+		return true;
 	}
 	const bool bClear = Words[0].Equals(TEXT("clear"), ESearchCase::IgnoreCase);
 	const bool bTitle = Words[0].Equals(TEXT("title"), ESearchCase::IgnoreCase);

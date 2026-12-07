@@ -134,4 +134,46 @@ bool FAcLegacyViewCoveredWorldTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// #7437: the emulated Original View (every player's) shows the "press G to return" line at each entry, fades
+// it out over its last second, hides it while the client UI is kept off a take, and takes it down on return.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcOriginalViewEmulationHintTest,
+	"Mattekar.UI.OriginalView.EmulationEntryHint",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcOriginalViewEmulationHintTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	FHudLayoutTestViewport Fixture;
+	UGameViewportClient* const Viewport = Fixture.World->GetGameViewport();
+	TGuardValue<TObjectPtr<UGameViewportClient>> GameViewportGuard(GEngine->GameViewport, Viewport);
+	UAcLegacyViewDomain* const Domain = NewObject<UAcLegacyViewDomain>();
+	UAcLegacyViewSurface* const Surface = NewObject<UAcLegacyViewSurface>(Domain);
+	Surface->Initialize(*Domain);
+
+	Surface->ArmEmulationHint(100.0);
+	TestTrue(TEXT("entry shows the hint"), Surface->IsEmulationHintShown());
+	TestEqual(TEXT("over the viewport"), Fixture.Layer->GetChildren()->Num(), 1);
+	TestEqual(TEXT("with no key bound it says how to get one"), Surface->GetEmulationHintText(),
+		FString(TEXT("Original View - set a key for Toggle Original View in Settings to return")));
+	TestEqual(TEXT("at full strength"), Surface->GetEmulationHintOpacity(), 1.0f);
+
+	Domain->bCertificationFrozen = true;
+	Surface->UpdateEmulationHint(101.0);
+	TestFalse(TEXT("hidden while the client UI is kept off a take"), Surface->IsEmulationHintShown());
+	Domain->bCertificationFrozen = false;
+	Surface->UpdateEmulationHint(103.5);
+	TestTrue(TEXT("shown again after"), Surface->IsEmulationHintShown());
+	TestEqual(TEXT("half faded half a second from its end"), Surface->GetEmulationHintOpacity(), 0.5f, 0.01f);
+
+	Surface->UpdateEmulationHint(104.1);
+	TestFalse(TEXT("gone once it has run"), Surface->IsEmulationHintShown());
+	TestEqual(TEXT("and off the viewport"), Fixture.Layer->GetChildren()->Num(), 0);
+
+	Surface->ArmEmulationHint(200.0);
+	TestTrue(TEXT("the next entry shows it again"), Surface->IsEmulationHintShown());
+	Surface->RemoveEmulationHint();
+	TestEqual(TEXT("the return takes it down"), Fixture.Layer->GetChildren()->Num(), 0);
+	return true;
+}
+
 #endif

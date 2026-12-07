@@ -782,7 +782,8 @@ void FAcLayoutProfileStore::LoadActiveProfile(bool bSeed)
 		FString CharacterDiagnostic;
 		const EAcLayoutLoad CharacterLoad = AcLayoutLoad(GetCharacterPath(Gid), Character, CharacterDiagnostic);
 		bHasCharacter = CharacterLoad == EAcLayoutLoad::Loaded || CharacterLoad == EAcLayoutLoad::Recovered;
-		Diagnostic = FString::Printf(TEXT("account %s, character %08X"), *AccountToken, Gid);
+		// The account token never enters the log: crash reports carry the log (#7423).
+		Diagnostic = FString::Printf(TEXT("account profile, character %08X"), Gid);
 		for (const FString* Part : {&LoadDiagnostic, &CharacterDiagnostic})
 		{
 			if (!Part->IsEmpty())
@@ -863,26 +864,26 @@ void FAcLayoutProfileStore::SeedAccountDefault()
 		FString Error;
 		if (!AcLayoutReadFile(Seed, SeedDocument, Error))
 		{
-			UE_LOG(LogAcUi, Warning, TEXT("Legacy HUD layout seed %s rejected (%s); account %s is not seeded"),
-				*Seed, *Error, *AccountToken);
+			UE_LOG(LogAcUi, Warning, TEXT("Legacy HUD layout seed %s rejected (%s); the account is not seeded"),
+				*Seed, *Error);
 		}
 		else if (!PublishDocument(SeedDocument, GetAccountDefaultPath(), Error))
 		{
 			// No marker: the next activation tries again.
-			UE_LOG(LogAcUi, Warning, TEXT("Account %s default layout could not be seeded: %s"), *AccountToken, *Error);
+			UE_LOG(LogAcUi, Warning, TEXT("The account default layout could not be seeded: %s"), *Error);
 			return;
 		}
 		else
 		{
-			UE_LOG(LogAcUi, Log, TEXT("Account %s default layout seeded from the legacy HUD layout (%d panels)"),
-				*AccountToken, SeedDocument.Panels.Num());
+			UE_LOG(LogAcUi, Log, TEXT("The account default layout was seeded from the legacy HUD layout (%d panels)"),
+				SeedDocument.Panels.Num());
 		}
 	}
 	const FTCHARToUTF8 Text(TEXT("The legacy HUD layout seed was considered for this account; it is never applied again.\n"));
 	if (AcUtil::AcWriteFileAtomically(Marker, TArrayView<const uint8>(
 		reinterpret_cast<const uint8*>(Text.Get()), Text.Length())) != AcUtil::EAcAtomicWriteResult::Written)
 	{
-		UE_LOG(LogAcUi, Warning, TEXT("Account %s seed marker could not be written"), *AccountToken);
+		UE_LOG(LogAcUi, Warning, TEXT("The account seed marker could not be written"));
 	}
 }
 

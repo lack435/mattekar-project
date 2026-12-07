@@ -67,11 +67,16 @@ bool FAcCameraEntryPoseTest::RunTest(const FString& Parameters)
 		70.0f, EAcDepthOfFieldShot::Off, 0.0f, true};
 	TestTrue(TEXT("the viewer's pose is ready"), Camera->GetOriginalViewEntryPose() ==
 		UAcCameraDomain::EOriginalViewEntryPose::Ready);
-	// #6113: a ready pose held through a teleport or logoff hold may be from before the player moved: the entry waits.
+	// #7449: the portal covers the world through a teleport or logoff hold, so a pending entry goes ahead in it (waiting
+	// the hold out outlived the entry's deadline). #6113: a pose held through the hold may predate the move: none is put on.
 	Legacy->bEntryCameraPoseApplied = false;
-	TestFalse(TEXT("a pending entry waits out a teleport hold"), Legacy->ApplyEntryCameraPose(*Camera, 101.5, true));
-	TestFalse(TEXT("however long the hold lasts"), Legacy->ApplyEntryCameraPose(*Camera, 105.0, true));
-	TestFalse(TEXT("applying no pose meanwhile"), Legacy->bEntryCameraPoseApplied);
+	TestTrue(TEXT("a pending entry goes ahead in a teleport hold"), Legacy->ApplyEntryCameraPose(*Camera, 101.5, true));
+	TestFalse(TEXT("applying no pose"), Legacy->bEntryCameraPoseApplied);
+	Camera->bResolvedOriginalViewEntryPose = true;
+	Camera->OriginalViewEntryPose.Reset();
+	TestTrue(TEXT("nor waiting for a viewer that has not answered"), Legacy->ApplyEntryCameraPose(*Camera, 105.0, true));
+	Camera->OriginalViewEntryPose = UAcCameraDomain::FAppliedPose{FVector(-300.0, 0.0, 180.0), OriginalRotation, false,
+		70.0f, EAcDepthOfFieldShot::Off, 0.0f, true};
 
 	// #6113: a warm viewer has the pose before the entry is requested, so the request frame itself is the entry frame.
 	Legacy->EmulationEntryRequestFrame = GFrameCounter;

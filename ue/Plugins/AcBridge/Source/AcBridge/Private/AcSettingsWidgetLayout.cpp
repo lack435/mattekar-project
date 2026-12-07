@@ -197,10 +197,13 @@ void UAcSettingsWidget::BuildLayout(UContentWidget* AuthoredHost)
 		NSLOCTEXT("MattekarSettings", "EditHud", "Edit HUD"));
 	CreditsButton = MakeActionButton(TEXT("SystemCredits"),
 		NSLOCTEXT("MattekarSettings", "Credits", "Credits"));
+	FeedbackButton = MakeActionButton(TEXT("SystemFeedback"),
+		NSLOCTEXT("MattekarSettings", "Feedback", "Send Feedback"));
 	ReturnButton = MakeActionButton(TEXT("SystemReturn"), FText::GetEmpty());
 	QuitButton = MakeActionButton(TEXT("SystemQuit"),
 		NSLOCTEXT("MattekarSettings", "QuitDesktop", "Quit Desktop"), false, true);
-	for (UButton* Button : {ResumeButton, SettingsButton, EditHudButton, CreditsButton, ReturnButton, QuitButton})
+	for (UButton* Button : {ResumeButton, SettingsButton, EditHudButton, CreditsButton, FeedbackButton, ReturnButton,
+		QuitButton})
 	{
 		AddVertical(RootPanel, Button, FMargin(0.0f, 5.0f));
 	}
@@ -240,6 +243,7 @@ void UAcSettingsWidget::BuildLayout(UContentWidget* AuthoredHost)
 	SettingsButton->OnClicked.AddUniqueDynamic(this, &UAcSettingsWidget::HandleOpenSettings);
 	EditHudButton->OnClicked.AddUniqueDynamic(this, &UAcSettingsWidget::HandleEditHud);
 	CreditsButton->OnClicked.AddUniqueDynamic(this, &UAcSettingsWidget::HandleOpenCredits);
+	FeedbackButton->OnClicked.AddUniqueDynamic(this, &UAcSettingsWidget::HandleOpenFeedback);
 	ReturnButton->OnClicked.AddUniqueDynamic(this, &UAcSettingsWidget::HandleReturnToCharacterSelect);
 	QuitButton->OnClicked.AddUniqueDynamic(this, &UAcSettingsWidget::HandleQuitDesktop);
 	SystemStatusText = MakeBody(WidgetTree, TEXT("SystemMenuStatus"), FText::GetEmpty(), true);

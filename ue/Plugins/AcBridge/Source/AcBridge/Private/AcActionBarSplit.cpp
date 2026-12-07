@@ -13,6 +13,8 @@
 #include "AcUiModel.h"
 #include "Components/HorizontalBox.h"
 #include "Components/SizeBox.h"
+#include "Components/VerticalBox.h"
+#include "HAL/PlatformTime.h"
 #include "InputCoreTypes.h"
 #include "Kit/AcUiContextMenu.h"
 #include "Kit/AcUiTabStrip.h"
@@ -344,6 +346,11 @@ void UAcActionBarWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 	if (AreSpellTabsShown() != AppliedLayout.bTabs)
 	{
 		ApplyGridShape();
+	}
+	// #7443: the combat ticks follow the options screen, and Repeat Attacks pulses while a repeat runs.
+	if (CombatPane && CombatPane->IsVisible())
+	{
+		RefreshCombatOptions(FPlatformTime::Seconds());
 	}
 }
 

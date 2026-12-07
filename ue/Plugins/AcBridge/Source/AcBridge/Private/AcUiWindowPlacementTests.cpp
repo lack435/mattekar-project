@@ -122,10 +122,11 @@ bool FAcUiDefaultPlacementTest::RunTest(const FString& Parameters)
 	int32 ContextualRows = 0;
 	for (const FAcUiPanelDescriptor& Descriptor : AcUiPanels::GetDescriptors())
 	{
-		// The Map, the Barber (#2903), the chess board (#3225) and the book (#3987) open centred on screen.
+		// The Map, the Barber (#2903), the chess board (#3225), the book (#3987) and the feedback window (#7423)
+		// open centred on screen.
 		if (Descriptor.Tier == EAcUiTier::Window && Descriptor.Id != FName(TEXT("Map")) &&
 			Descriptor.Id != FName(TEXT("Barber")) && Descriptor.Id != FName(TEXT("MiniGame")) &&
-			Descriptor.Id != FName(TEXT("Book")))
+			Descriptor.Id != FName(TEXT("Book")) && Descriptor.Id != FName(TEXT("Feedback")))
 		{
 			TestEqual(FString::Printf(TEXT("%s opens in the window zone"), *Descriptor.Id.ToString()),
 				static_cast<int32>(Descriptor.DefaultZone), static_cast<int32>(EAcUiZone::WindowBand));

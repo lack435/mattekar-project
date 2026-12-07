@@ -26,6 +26,7 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "HAL/PlatformTime.h"
 #include "Kit/AcUiKitMetrics.h"
 #include "Kit/AcUiKitStyle.h"
 #include "Kit/AcUiTabStrip.h"
@@ -408,6 +409,8 @@ void UAcActionBarWidget::ApplyActionBarView(const FAcUiActionBarState& ActionBar
 		{
 			LowButton->SetBackgroundColor(ActionBar.Combat.AttackHeight == 3 ? Selected : Idle);
 		}
+		bCombatRepeating = ActionBar.Combat.bRepeating;
+		RefreshCombatOptions(FPlatformTime::Seconds());
 	}
 	// #3209: the wielded caster's spell at the row's left (collapsed outside the spell pane).
 	ApplyEndowment(ActionBar);
@@ -737,6 +740,7 @@ TSharedRef<SWidget> UAcActionBarWidget::RebuildWidget()
 			FText::FromString(TEXT("MELEE")), 11,
 			AcTextStyle::Accent());
 		CombatHeader->AddChildToHorizontalBox(CombatModeText);
+		BuildCombatOptions(*CombatHeader);
 
 		UHorizontalBox* CombatBody = WidgetTree->ConstructWidget<UHorizontalBox>(
 			UHorizontalBox::StaticClass(), TEXT("CombatBody"));

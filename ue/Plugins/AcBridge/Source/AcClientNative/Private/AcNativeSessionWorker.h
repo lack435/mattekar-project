@@ -110,6 +110,8 @@ public:
 	bool CopyCombatSnapshot(uint32 ExpectedPlayer, FAcNativeCombatSnapshot& Out) const;
 	EAcNativeGameplayResult RequestCombat(const FAcNativeCombatInput& Input);
 	uint32 ReadPhysicalAttackBindingMode() const;
+	// #7432: the stance a change is on its way to (retail's combat-mode value), 0 while none is pending.
+	uint32 ReadRequestedCombatMode() const;
 	bool CopyComponents(TArray<FAcNativeComponentDefinition>& Out) const;
 	bool CopyPlayerState(uint32& InOutRevision, FAcNativePlayerState& Out) const;
 	EAcNativeGameplayResult RequestPlayerState(const FAcNativePlayerStateCommand& Command);

@@ -145,6 +145,8 @@ public:
 	bool ReadNativeCombatSnapshot(uint32 PlayerId, FAcNativeCombatSnapshot& Out) const;
 	EAcNativeGameplayResult RequestNativeCombat(const FAcNativeCombatInput& Input);
 	uint32 ReadNativePhysicalAttackBindingMode() const;
+	/** #7432: the stance a native change is on its way to (retail's combat-mode value); 0 when none, or not native in world. */
+	uint32 ReadNativeRequestedCombatMode() const;
 	EAcNativeGameplayResult RequestNativeMovementAction(EAcNativeMovementAction Action);
 	EAcNativeGameplayResult RequestNativeSelectionKey(uint32 RetailAction);
 	EAcNativeGameplayResult RequestNativeAnimationEmote(uint32 Command);

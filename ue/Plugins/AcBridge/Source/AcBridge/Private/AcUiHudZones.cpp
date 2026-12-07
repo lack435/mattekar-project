@@ -95,8 +95,11 @@ static const FVector2D GAcZoneJumpBarSize(720.0, 34.0);
  * clears the chat in its corner.
  */
 static constexpr double GAcZoneWindowBandClusterLift = 72.0;
-/** The bottom-right corner: the menu bar, the item shortcuts over it, the world tooltip over them; right-aligned. */
-static const FVector2D GAcZoneMenuBarSize(309.0, 40.0);
+/**
+ * The bottom-right corner: the menu bar, the item shortcuts over it, the world tooltip over them; right-aligned. The menu
+ * bar is nine 36-unit buttons 3 apart since the stance button (#7432).
+ */
+static const FVector2D GAcZoneMenuBarSize(348.0, 40.0);
 static const FVector2D GAcZoneItemShortcutsSize(362.0, 66.0);
 static const FVector2D GAcZoneWorldTooltipSize(309.0, 148.0);
 /**

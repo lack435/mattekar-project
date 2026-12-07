@@ -57,6 +57,13 @@ struct FAcMenuBarTestAccess
 		Domain.Widget = nullptr;
 		Domain.ReadOverride = nullptr;
 		Domain.ToggleOverride = nullptr;
+		Domain.StanceToggleOverride = nullptr;
+	}
+
+	/** #7432: the stance button's request goes to Toggle instead of the input layer. */
+	static void SetStanceToggle(UAcMenuBarDomain& Domain, TFunction<bool()> Toggle)
+	{
+		Domain.StanceToggleOverride = MoveTemp(Toggle);
 	}
 };
 
@@ -76,6 +83,8 @@ namespace AcMenuBarTests
 		UAcUiWindowManager* WindowManager = nullptr;
 		/** Edit HUD reads as open while this domain edits (the registry's EditHud toolbar shows then). */
 		const UAcEditHudDomain* EditHud = nullptr;
+		/** #7432: the stance as the bar reads it (peace, known, by default). */
+		FAcMenuBarStanceReading Stance;
 
 		bool IsOpen(FName Id) const
 		{
@@ -87,12 +96,15 @@ namespace AcMenuBarTests
 			Gate.bInWorld = true;
 			Gate.bShellOpen = false;
 			Gate.bPresentationAllowed = true;
+			Stance.bKnown = true;
+			Stance.Mode = 1u;
 		}
 
 		bool Read(FAcMenuBarReading& Out) const
 		{
 			Out.Gate = Gate;
 			Out.SkillCredits = SkillCredits;
+			Out.Stance = Stance;
 			for (const FAcMenuBarEntry& Entry : UAcMenuBarDomain::GetEntries())
 			{
 				const FAcUiPanelDescriptor* Descriptor = AcUiPanels::FindDescriptor(Entry.PanelId);
@@ -265,6 +277,24 @@ bool FAcMenuBarRegistryTest::RunTest(const FString& Parameters)
 			Texture == UAcMenuBarWidget::LoadGlyph(Entries[Index]) && Texture->GetImportedSize() == FIntPoint(64, 64));
 		TestTrue(FString::Printf(TEXT("%s has no word on it"), Names[Index]), Button->GetLabel().IsEmpty());
 	}
+	// #7432: the stance button, first in the row, a Compact kit button showing its stance's glyph.
+	const UAcUiButton* Stance = Bar.Widget->GetStanceButton();
+	if (TestNotNull(TEXT("the stance button is built"), Stance))
+	{
+		TestEqual(TEXT("under its tooling name"), Stance->GetFName(), FName(TEXT("MenuBarStance")));
+		TestTrue(TEXT("a Compact kit button that takes no keyboard focus"),
+			Stance->GetRole() == EAcUiButtonRole::Compact && !Stance->GetIsFocusable());
+		for (const EAcMenuBarStance Each : {EAcMenuBarStance::Peace, EAcMenuBarStance::Melee, EAcMenuBarStance::Missile,
+			EAcMenuBarStance::Magic})
+		{
+			const UTexture2D* Texture = UAcMenuBarWidget::LoadStanceGlyph(Each);
+			TestTrue(FString::Printf(TEXT("stance %d has its 64 px glyph"), static_cast<int32>(Each)),
+				Texture && Texture->GetImportedSize() == FIntPoint(64, 64));
+		}
+		const UImage* Glyph = Stance->GetLabelImage();
+		TestTrue(TEXT("in peace it shows the peace glyph"), Glyph &&
+			Glyph->GetBrush().GetResourceObject() == UAcMenuBarWidget::LoadStanceGlyph(EAcMenuBarStance::Peace));
+	}
 	TArray<AcUiKitConformance::FFinding> Findings;
 	AcUiKitConformance::Check(*Bar.Widget, Findings);
 	for (const AcUiKitConformance::FFinding& Finding : Findings)
@@ -339,16 +369,22 @@ bool FAcMenuBarFitsZoneTest::RunTest(const FString& Parameters)
 			// One row of square buttons a gap apart, each glyph inside its plate (#2247).
 			const UWidget* Frame = Bar.Widget->GetWidgetFromName(TEXT("MenuBarFrame"));
 			const FBox2D BarRect = Frame ? AbsoluteRect(*Frame) : FBox2D(ForceInit);
-			const UAcUiButton* Previous = nullptr;
+			// The stance button first (#7432), then the panels.
+			TArray<const UAcUiButton*> Row;
+			Row.Add(Bar.Widget->GetStanceButton());
 			for (const FAcMenuBarEntry& Entry : UAcMenuBarDomain::GetEntries())
 			{
-				const UAcUiButton* Button = Bar.Widget->GetButton(Entry.PanelId);
+				Row.Add(Bar.Widget->GetButton(Entry.PanelId));
+			}
+			const UAcUiButton* Previous = nullptr;
+			for (const UAcUiButton* Button : Row)
+			{
 				const UImage* Glyph = Button ? Button->GetLabelImage() : nullptr;
 				if (!TestTrue(Case + TEXT(": the button and its glyph exist"), Button && Glyph))
 				{
 					continue;
 				}
-				const FString What = FString::Printf(TEXT("%s: %s"), *Case, *Entry.ButtonName.ToString());
+				const FString What = FString::Printf(TEXT("%s: %s"), *Case, *Button->GetName());
 				const FBox2D Plate = AbsoluteRect(*Button);
 				const FBox2D Image = AbsoluteRect(*Glyph);
 				const double Pixels = Button->GetCachedGeometry().Scale;
@@ -362,7 +398,11 @@ bool FAcMenuBarFitsZoneTest::RunTest(const FString& Parameters)
 				TestTrue(FString::Printf(TEXT("%s's glyph keeps its size at any Text Scale (%.1fx%.1f)"), *What,
 					Image.GetSize().X / Pixels, Image.GetSize().Y / Pixels),
 					(Image.GetSize() / Pixels).Equals(FVector2D(UAcMenuBarWidget::GlyphSize), 0.5));
-				if (Previous)
+				if (!Previous)
+				{
+					TestTrue(What + TEXT(" starts the bar"), FMath::IsNearlyEqual(Plate.Min.X, BarRect.Min.X, 0.5));
+				}
+				else
 				{
 					const FBox2D Before = AbsoluteRect(*Previous);
 					TestTrue(What + TEXT(" is on the same row as the button before it"), FMath::IsNearlyEqual(Before.Min.Y,
@@ -372,8 +412,14 @@ bool FAcMenuBarFitsZoneTest::RunTest(const FString& Parameters)
 				}
 				Previous = Button;
 			}
+			if (Previous)
+			{
+				TestTrue(Case + TEXT(": the last button ends the bar"),
+					FMath::IsNearlyEqual(AbsoluteRect(*Previous).Max.X, BarRect.Max.X, 0.5));
+			}
 		}
-	}	return true;
+	}
+	return true;
 }
 
 // A click runs its panel's toggle hook exactly once and lights the button; a second click closes it.
@@ -787,6 +833,109 @@ bool FAcMenuBarEditHudTest::RunTest(const FString& Parameters)
 	Bar.Registry.Gate.bShellOpen = true;
 	Bar.Domain->Refresh();
 	TestFalse(TEXT("with the System Menu open it is disabled"), EditHud->GetIsEnabled());
+	return true;
+}
+
+// #7432: the stance button shows the character's stance from the state the hotkey reads, the stance a change goes to
+// (faded) while it is on its way, never one the character has not reached; a click sends the hotkey's request once, and
+// does nothing while the stance is unknown. Its tooltip names the stance and the stance key.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcMenuBarStanceTest,
+	"Mattekar.UI.MenuBar.Stance",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcMenuBarStanceTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcMenuBarTests;
+
+	// Pure: what each reading shows.
+	const auto Resolve = [](bool bKnown, uint32 Mode, uint32 Requested)
+	{
+		FAcMenuBarStanceReading Reading;
+		Reading.bKnown = bKnown;
+		Reading.Mode = Mode;
+		Reading.RequestedMode = Requested;
+		return UAcMenuBarDomain::ResolveStance(Reading);
+	};
+	TestTrue(TEXT("peace"), Resolve(true, 1u, 0u).Shown == EAcMenuBarStance::Peace && !Resolve(true, 1u, 0u).bPending);
+	TestTrue(TEXT("melee"), Resolve(true, 2u, 0u).Shown == EAcMenuBarStance::Melee);
+	TestTrue(TEXT("missile"), Resolve(true, 4u, 0u).Shown == EAcMenuBarStance::Missile);
+	TestTrue(TEXT("magic"), Resolve(true, 8u, 0u).Shown == EAcMenuBarStance::Magic);
+	const FAcMenuBarStanceState Going = Resolve(true, 1u, 2u);
+	TestTrue(TEXT("a change on its way shows where it goes, pending"), Going.Shown == EAcMenuBarStance::Melee && Going.bPending);
+	TestFalse(TEXT("arrived, it is no longer pending"), Resolve(true, 2u, 2u).bPending);
+	const FAcMenuBarStanceState Unknown = Resolve(false, 2u, 2u);
+	TestTrue(TEXT("an unknown stance is disabled peace, never pending"),
+		!Unknown.bEnabled && !Unknown.bPending && Unknown.Shown == EAcMenuBarStance::Peace);
+
+	FBar Bar;
+	UAcUiButton* Stance = Bar.Widget ? Bar.Widget->GetStanceButton() : nullptr;
+	if (!TestNotNull(TEXT("the stance button is built"), Stance))
+	{
+		return false;
+	}
+	int32 Requests = 0;
+	FAcMenuBarTestAccess::SetStanceToggle(*Bar.Domain, [&Requests]() { ++Requests; return true; });
+	Bar.Registry.Stance.KeyHint = TEXT("`");
+	Bar.Domain->Refresh();
+	const auto GlyphTexture = [Stance]()
+	{
+		const UImage* Glyph = Stance->GetLabelImage();
+		return Glyph ? Glyph->GetBrush().GetResourceObject() : nullptr;
+	};
+	const auto GlyphOpacity = [Stance]()
+	{
+		const UImage* Glyph = Stance->GetLabelImage();
+		return Glyph ? Glyph->GetRenderOpacity() : -1.0f;
+	};
+	TestTrue(TEXT("in peace: enabled, the peace glyph at full strength"), Stance->GetIsEnabled() &&
+		GlyphTexture() == UAcMenuBarWidget::LoadStanceGlyph(EAcMenuBarStance::Peace) && GlyphOpacity() == 1.0f);
+	TestEqual(TEXT("its tooltip names the stance, the key and the click"), Stance->GetTooltipText().ToString(),
+		FString(TEXT("Peace mode (`)\nClick to enter combat.")));
+
+	Stance->OnClicked.Broadcast();
+	TestEqual(TEXT("a click sends one request"), Requests, 1);
+	TestTrue(TEXT("and no panel toggled"), Bar.Toggles.IsEmpty());
+
+	// The request is on its way to melee: the melee glyph, faded; the character still in peace.
+	Bar.Registry.Stance.RequestedMode = 2u;
+	Bar.Domain->Refresh();
+	TestTrue(TEXT("pending: the melee glyph, faded"), GlyphTexture() == UAcMenuBarWidget::LoadStanceGlyph(
+		EAcMenuBarStance::Melee) && FMath::IsNearlyEqual(GlyphOpacity(), UAcMenuBarWidget::GetPendingGlyphOpacity()));
+	TestEqual(TEXT("its tooltip says so"), Stance->GetTooltipText().ToString(), FString(TEXT("Changing to melee mode... (`)")));
+
+	// Arrived.
+	Bar.Registry.Stance.Mode = 2u;
+	Bar.Registry.Stance.RequestedMode = 0u;
+	Bar.Domain->Refresh();
+	TestTrue(TEXT("in melee: the melee glyph at full strength"),
+		GlyphTexture() == UAcMenuBarWidget::LoadStanceGlyph(EAcMenuBarStance::Melee) && GlyphOpacity() == 1.0f);
+	TestEqual(TEXT("its tooltip offers peace"), Stance->GetTooltipText().ToString(),
+		FString(TEXT("Melee mode (`)\nClick to return to peace.")));
+
+	// The hotkey (or the server) moves the character to magic while the bar is not looking: the next refresh shows it.
+	Bar.Registry.Stance.Mode = 8u;
+	Bar.Domain->Refresh();
+	TestTrue(TEXT("magic shows at the next refresh"), GlyphTexture() == UAcMenuBarWidget::LoadStanceGlyph(EAcMenuBarStance::Magic));
+	Bar.Registry.Stance.Mode = 4u;
+	Bar.Domain->Refresh();
+	TestTrue(TEXT("and missile"), GlyphTexture() == UAcMenuBarWidget::LoadStanceGlyph(EAcMenuBarStance::Missile));
+
+	// Unbound: no key in the tooltip.
+	Bar.Registry.Stance.KeyHint.Reset();
+	Bar.Domain->Refresh();
+	TestEqual(TEXT("unbound, the tooltip names no key"), Stance->GetTooltipText().ToString(),
+		FString(TEXT("Missile mode\nClick to return to peace.")));
+
+	// Unknown (no character state yet): disabled, and a click sends nothing.
+	Bar.Registry.Stance.bKnown = false;
+	Bar.Registry.Stance.KeyHint = TEXT("`");
+	Bar.Domain->Refresh();
+	TestFalse(TEXT("an unknown stance disables the button"), Stance->GetIsEnabled());
+	TestEqual(TEXT("an unknown stance names no key, even one bound"), Stance->GetTooltipText().ToString(),
+		FString(TEXT("Combat mode")));
+	TestFalse(TEXT("and the domain refuses a click"), Bar.Domain->ToggleStanceFromBar());
+	TestEqual(TEXT("no request went"), Requests, 1);
 	return true;
 }
 

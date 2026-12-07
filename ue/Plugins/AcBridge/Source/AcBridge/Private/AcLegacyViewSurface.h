@@ -81,7 +81,22 @@ public:
 	// Arm the "press <toggle> to return" hint for a few seconds after entry, unless it has shown.
 	void ArmEntryHint(double CutSeconds);
 
+	// #7437: the emulated Original View (every player's since #5749) draws no client frame, so this
+	// surface's own widget never goes up for it. Its entry hint is a line of its own over retail's UI:
+	// armed at each entry, it names the toggle's bound key, fades out, and is hidden while the
+	// cinematic clean feed or a certification freeze is on. Remove takes it down (the return).
+	void ArmEmulationHint(double CutSeconds);
+	void UpdateEmulationHint(double NowSeconds);
+	void RemoveEmulationHint();
+#if WITH_DEV_AUTOMATION_TESTS
+	bool IsEmulationHintShown() const;
+	FString GetEmulationHintText() const;
+	float GetEmulationHintOpacity() const;
+#endif
+
 private:
+	FString MakeEntryHintText() const;
+
 	// The owning domain, read live for the source dimensions, the certification-frozen flag, the
 	// last-accepted clock, and the subsystem (teleport + input binding). A raw back-pointer is safe:
 	// the domain owns this surface by UPROPERTY, so the two are collected together and the domain
@@ -111,4 +126,9 @@ private:
 	// or covered by another status line); only then does its expiry set bHintHasShown.
 	bool bHintDisplayed = false;
 	double HintUntilSeconds = 0.0;
+	// #7437: the emulated Original View's entry hint, on the viewport it was added to.
+	TSharedPtr<SWidget> EmulationHintRoot;
+	TSharedPtr<STextBlock> EmulationHintText;
+	TWeakObjectPtr<UGameViewportClient> EmulationHintViewport;
+	double EmulationHintUntilSeconds = 0.0;
 };

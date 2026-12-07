@@ -427,6 +427,13 @@ STATES = {
         ("custom_warning", {"character": {}}, None),
         ("combat_options", {"character": {}}, None),
     ],
+    # #7423: the feedback window, opened by its rows' own call (SHOWN_BY_CALL: ac.Feedback.Open with a local
+    # developer key, so nothing is sent): the Feedback kind empty, Send off with why; a bug report with a message,
+    # the log check on.
+    "Feedback": [
+        ("feedback", {"character": {}}, None),
+        ("bug", {"character": {}}, None),
+    ],
     # Display-only poses: these never apply audio controls or write recording files.
     "MusicLab": [
         (pose, {"character": {}}, None)
@@ -574,7 +581,7 @@ SHOWN_BY_DATA = ("ActionBar", "ItemShortcuts", "Vitals", "Radar", "Target", "Lin
 
 # Panels the gallery never opens and no fixture shows: the row's own call (ROW_CALLS) shows them, so the
 # row waits for them to be visible after it (the world tooltip's pose).
-SHOWN_BY_CALL = ("WorldTooltip", "EditHud", "EffectPins", "Fellowship")
+SHOWN_BY_CALL = ("WorldTooltip", "EditHud", "EffectPins", "Fellowship", "Feedback")
 
 # The Map rows that add a personal marker: a run with one stages an empty marker file for the
 # editor's account before its PIE and puts the developer's files back after.
