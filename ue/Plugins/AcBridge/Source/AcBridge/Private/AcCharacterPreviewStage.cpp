@@ -88,18 +88,25 @@ void AcCharacterPreview::ConfigureCapture(USceneCaptureComponent2D& Capture)
 	Capture.CaptureSource =
 		ESceneCaptureSource::SCS_FinalColorLDR;
 	Capture.FOVAngle = AC_PREWORLD_PREVIEW_FOV_DEGREES;
-	Capture.ShowFlags.SetAtmosphere(false);
-	Capture.ShowFlags.SetBloom(false);
-	Capture.ShowFlags.SetDirectionalLights(false);
-	Capture.ShowFlags.SetEyeAdaptation(false);
-	// This preview stays at unity exposure even when the world volume owns histogram
-	// bounds/speeds: with EyeAdaptation off, the renderer ignores both bounds and bias.
-	Capture.ShowFlags.SetFog(false);
-	Capture.ShowFlags.SetReflectionEnvironment(false);
-	Capture.ShowFlags.SetSkyLighting(false);
-	Capture.ShowFlags.SetVolumetricFog(false);
-	// Temporal AA's history smears behind a figure that turns under the pointer: FXAA instead.
-	Capture.ShowFlags.SetTemporalAA(false);
+	// The show flags go in as settings, never straight into ShowFlags: every (re)register runs
+	// UpdateShowFlags, which copies the archetype's flags back and re-applies only these settings.
+	// A global re-register (a scalability or custom-depth change mid-session) used to hand the stage
+	// back the world's sun, sky light and eye adaptation, and the doll came out near white (#7463).
+	// With EyeAdaptation off this preview stays at unity exposure even when the world volume owns
+	// histogram bounds/speeds: the renderer ignores both bounds and bias. Temporal AA's history
+	// smears behind a figure that turns under the pointer: FXAA instead.
+	static const TCHAR* const DisabledShowFlags[] = {
+		TEXT("Atmosphere"), TEXT("Bloom"), TEXT("DirectionalLights"), TEXT("EyeAdaptation"), TEXT("Fog"),
+		TEXT("ReflectionEnvironment"), TEXT("SkyLighting"), TEXT("VolumetricFog"), TEXT("TemporalAA")};
+	TArray<FEngineShowFlagsSetting> ShowFlagSettings;
+	ShowFlagSettings.Reserve(UE_ARRAY_COUNT(DisabledShowFlags));
+	for (const TCHAR* const FlagName : DisabledShowFlags)
+	{
+		FEngineShowFlagsSetting& Setting = ShowFlagSettings.AddDefaulted_GetRef();
+		Setting.ShowFlagName = FlagName;
+		Setting.Enabled = false;
+	}
+	Capture.SetShowFlagSettings(ShowFlagSettings);
 	// Own the post-process fields that UAcLightingController's unbound ExposureGradeVolume
 	// sets, so returning to char-select after being in world -- the volume persists and stays
 	// enabled out of world -- cannot pull the world's grade into this SCS_FinalColorLDR
@@ -131,6 +138,24 @@ void AcCharacterPreview::ConfigureCapture(USceneCaptureComponent2D& Capture)
 	Capture.bCaptureOnMovement = false;
 }
 
+/** The stage's lights and its figure share this channel and no other (AcCharacterPreview::LightByStageAlone). */
+static void SetStageLightingChannel(UPrimitiveComponent& Primitive)
+{
+	const FLightingChannels& Channels = Primitive.LightingChannels;
+	if (Channels.bChannel0 || Channels.bChannel1 || !Channels.bChannel2)
+	{
+		Primitive.SetLightingChannels(false, false, true);
+	}
+}
+
+void AcCharacterPreview::LightByStageAlone(AActor& Actor)
+{
+	Actor.ForEachComponent<UPrimitiveComponent>(true, [](UPrimitiveComponent* Primitive)
+	{
+		SetStageLightingChannel(*Primitive);
+	});
+}
+
 static APointLight* SpawnPreviewLight(UWorld& World, const FVector& Location, float Intensity,
 	const FLinearColor& Color)
 {
@@ -138,6 +163,7 @@ static APointLight* SpawnPreviewLight(UWorld& World, const FVector& Location, fl
 	if (Light && Light->PointLightComponent)
 	{
 		UPointLightComponent* Component = Light->PointLightComponent;
+		Component->SetLightingChannels(false, false, true);
 		Component->SetUseInverseSquaredFalloff(false);
 		Component->SetLightFalloffExponent(8.0f);
 		Component->SetIntensity(Intensity);
@@ -458,6 +484,12 @@ void UAcCharacterPreviewStage::Update(UWorld& World, UAcBridgeSubsystem& Subsyst
 		}
 		// A new dress (or a new armour piece) brings the world's shared materials again.
 		IsolateFigureMaterials();
+		// ...and parts that are lit by the world's lights until put on the stage's channel.
+		AcCharacterPreview::LightByStageAlone(*Actor);
+		if (BarberEnvironment)
+		{
+			AcCharacterPreview::LightByStageAlone(*BarberEnvironment);
+		}
 		// The lit copy stands as the figure stands now (its idle moves it).
 		RefreshHighlightPose();
 		CaptureComponent->CaptureScene();

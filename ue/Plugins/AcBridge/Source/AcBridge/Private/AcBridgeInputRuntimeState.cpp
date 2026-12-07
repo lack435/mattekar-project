@@ -24,6 +24,46 @@ static constexpr uint32 NativeMovementDirections = AC_IN_FORWARD | AC_IN_BACKWAR
 	AC_IN_STRAFE_LEFT | AC_IN_STRAFE_RIGHT;
 static constexpr uint32 NativeMovementButtons = NativeMovementDirections | AC_IN_RUN | AC_IN_JUMP;
 
+// The OS's own state of a keyboard key or mouse button; unset where it has none (another platform, a gamepad or touch
+// key, a key with no virtual-key code).
+static TOptional<bool> ReadPhysicalKeyDown(const FKey& Key)
+{
+#if PLATFORM_WINDOWS
+	if (Key.IsGamepadKey() || Key.IsTouch())
+	{
+		return {};
+	}
+	// A key the layout cannot resolve is unknown here, never its raw character code read as a virtual key.
+	uint32 VirtualKey = AcResolveKeyboardVirtualKey(Key);
+	// GetAsyncKeyState reads the physical buttons: a swapped mouse puts the logical left button on the right one.
+	if ((VirtualKey == VK_LBUTTON || VirtualKey == VK_RBUTTON) && ::GetSystemMetrics(SM_SWAPBUTTON) != 0)
+	{
+		VirtualKey = VirtualKey == VK_LBUTTON ? VK_RBUTTON : VK_LBUTTON;
+	}
+	if (VirtualKey != 0u)
+	{
+		return (::GetAsyncKeyState(static_cast<int32>(VirtualKey)) & 0x8000) != 0;
+	}
+#endif
+	return {};
+}
+
+// Whether a key the release gate waits for is still held. PlayerInput's cached state keeps a key down whose release it
+// never saw (the up went to another window after an Alt+Tab, or to a widget), and a gate on that key held every world
+// click and key off until something rebuilt the gate (#7462). Where the OS knows the key's state, that settles it.
+static bool IsGatedKeyStillDown(const APlayerController& PlayerController, const FKey& Key)
+{
+	const TOptional<bool> Physical = ReadPhysicalKeyDown(Key);
+	return Physical.IsSet() ? Physical.GetValue() : PlayerController.IsInputKeyDown(Key);
+}
+
+// Whether the gate should wait for this key: PlayerInput holds it, or the OS does (a key held through a focus change,
+// whose PlayerInput state the deactivation flushed).
+static bool IsKeyHeldForGate(const APlayerController& PlayerController, const FKey& Key)
+{
+	return PlayerController.IsInputKeyDown(Key) || ReadPhysicalKeyDown(Key).Get(false);
+}
+
 bool UAcBridgeInput::HasActionPressed(FName ActionId) const
 {
 	return PressedActions.HasPress(ActionId, GFrameCounter);
@@ -420,7 +460,7 @@ void UAcBridgeInput::BeginPhysicalReleaseGate(const FAcInputBindingSet& NextBind
 					AnalogAxesRequiringNeutral.Add(ChordValue.Key);
 				}
 			}
-			else if (HeldNumPadKeys.Contains(ChordValue.Key) || PC->IsInputKeyDown(ChordValue.Key))
+			else if (HeldNumPadKeys.Contains(ChordValue.Key) || IsKeyHeldForGate(*PC, ChordValue.Key))
 			{
 				KeysRequiringRelease.Add(ChordValue.Key);
 			}
@@ -522,7 +562,7 @@ void UAcBridgeInput::ReconcilePhysicalReleaseGate()
 	}
 	for (auto It = KeysRequiringRelease.CreateIterator(); It; ++It)
 	{
-		if (!PC->IsInputKeyDown(*It) && !(bReleaseOnlyHeldControls && HeldNumPadKeys.Contains(*It)))
+		if (!IsGatedKeyStillDown(*PC, *It) && !(bReleaseOnlyHeldControls && HeldNumPadKeys.Contains(*It)))
 		{
 			It.RemoveCurrent();
 		}
@@ -536,6 +576,41 @@ void UAcBridgeInput::ReconcilePhysicalReleaseGate()
 	}
 	bAwaitingPhysicalRelease = KeysRequiringRelease.Num() > 0 ||
 		AnalogAxesRequiringNeutral.Num() > 0;
+}
+
+FString UAcBridgeInput::DescribeGameplayInputSuppression() const
+{
+	TArray<FString> Reasons;
+	const auto Add = [&Reasons](bool bSet, const TCHAR* Reason)
+	{
+		if (bSet)
+		{
+			Reasons.Add(Reason);
+		}
+	};
+	Add(bModalInputBlocked, TEXT("modal"));
+	Add(bReviewInputBlocked, TEXT("review"));
+	Add(bCinematicInputBlocked, TEXT("cinematic"));
+	Add(bLegacyViewInputBlocked, TEXT("original_view"));
+	Add(bEjectedInputBlocked, TEXT("ejected"));
+	Add(bApplicationInactive, TEXT("application_inactive"));
+	Add(bTextEntryInputBlocked, TEXT("text_entry"));
+	Add(bRetailKeyboardInputBlocked, TEXT("retail_keyboard"));
+	if (bAwaitingPhysicalRelease)
+	{
+		TArray<FString> Keys;
+		for (const FKey& Key : KeysRequiringRelease)
+		{
+			Keys.Add(Key.ToString());
+		}
+		for (const FKey& Axis : AnalogAxesRequiringNeutral)
+		{
+			Keys.Add(Axis.ToString());
+		}
+		Reasons.Add(FString::Printf(TEXT("release_gate%s[%s]"),
+			bReleaseOnlyHeldControls ? TEXT("(held_only)") : TEXT(""), *FString::Join(Keys, TEXT(","))));
+	}
+	return Reasons.IsEmpty() ? FString(TEXT("none")) : FString::Join(Reasons, TEXT(" "));
 }
 
 void UAcBridgeInput::ReconcileActivePhysicalState()

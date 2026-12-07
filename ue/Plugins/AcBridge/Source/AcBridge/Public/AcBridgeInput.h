@@ -410,6 +410,8 @@ private:
 		TConstArrayView<FRuntimeBinding> NativeViewBindings = {});
 	void CarryNativeViewHolds(TConstArrayView<FRuntimeBinding> NextRuntimeBindings);
 	void ReconcilePhysicalReleaseGate();
+	/** What holds gameplay input back right now (the flags and the keys awaiting release), for the log. */
+	FString DescribeGameplayInputSuppression() const;
 	void ReconcileActivePhysicalState();
 	bool IsRuntimeBindingSuppressed(int32 BindingIndex) const;
 	void RecordSuppressedRuntimeControl(int32 BindingIndex);
@@ -638,6 +640,8 @@ private:
 	bool bReleaseOnlyHeldControls = false;
 	bool bApplicationInactive = false;
 	bool bTextEntryInputBlocked = false;
+	/** When a world click dropped for suppression was last logged (rate limit, #7462). */
+	double LastDroppedWorldClickLogSeconds = -1.0e9;
 	bool bWheelOverHud = false;
 	uint64 WheelEventSerial = 0;
 #if WITH_EDITOR

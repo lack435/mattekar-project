@@ -4,6 +4,7 @@
 
 #include "AcBridgeInput.h"
 #include "AcAppFocus.h"
+#include "AcBridgeInputLog.h"
 #include "AcBridgeLog.h"
 #include "AcBridgeSubsystem.h"
 #include "AcHudPanel.h"
@@ -365,8 +366,19 @@ bool UAcBridgeInput::NotifyViewportPointerMove(const FPointerEvent& Event)
 bool UAcBridgeInput::NotifyViewportPointerUp(const FPointerEvent& Event)
 {
 	const bool bWasDragging = OrbitGesture.IsDragging();
-	const bool bOverWorld = !IsGameplayInputSuppressed() && !bMouseLook &&
-		IsMouseOverGameViewport() && !UAcHudPanel::IsPointerOverHud(Event.GetScreenSpacePosition());
+	const bool bPointerOnWorld = IsMouseOverGameViewport() && !UAcHudPanel::IsPointerOverHud(Event.GetScreenSpacePosition());
+	const bool bOverWorld = !IsGameplayInputSuppressed() && !bMouseLook && bPointerOnWorld;
+	if (bPointerOnWorld && IsGameplayInputSuppressed() && Event.GetEffectingButton() == EKeys::LeftMouseButton)
+	{
+		// A world click that selects nothing says why (#7462), at most every few seconds.
+		const double Now = FPlatformTime::Seconds();
+		if (Now - LastDroppedWorldClickLogSeconds >= 5.0)
+		{
+			LastDroppedWorldClickLogSeconds = Now;
+			UE_LOG(LogAcBridgeInput, Log, TEXT("World click dropped: input held back by %s"),
+				*DescribeGameplayInputSuppression());
+		}
+	}
 	const int32 ClickCount = OrbitGesture.End(bOverWorld);
 	bSelectPressed |= ClickCount > 0;
 	bUsePressed |= ClickCount == 2;

@@ -499,6 +499,13 @@ void UAcBridgeInput::NotifyApplicationActivationChanged(bool bActive)
 	if (!bActive)
 	{
 		CurrentModifierKeys = FModifierKeysState();
+		// A key down as the window loses focus (the Alt of an Alt+Tab) is released in another window, which PlayerInput
+		// never hears: it would read down from then on, and the release gate armed on focus regain or world entry would
+		// hold every world click and key back on it (#7462). Let go of everything PlayerInput holds now.
+		if (APlayerController* PC = BoundPC.Get())
+		{
+			PC->FlushPressedKeys();
+		}
 	}
 	ReleaseHeldInput();
 	if (bActive)

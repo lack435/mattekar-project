@@ -189,4 +189,39 @@ bool FAcWorldPickChooseTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcWorldPickTargetedUseTest,
+	"AcBridge.WorldPick.TargetedUse", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FAcWorldPickTargetedUseTest::RunTest(const FString& Parameters)
+{
+	using namespace AcWorldPick;
+	using namespace AcWorldPickTestPrivate;
+	constexpr double Tolerance = 14.0;
+
+	TestTrue(TEXT("a targeted use aimed by the cursor ranks the player first"),
+		RanksSelfFirst(EPurpose::TargetedUse, /*bCursorRay*/ true));
+	TestFalse(TEXT("a targeted use at the screen center (mouse-look) keeps the player last"),
+		RanksSelfFirst(EPurpose::TargetedUse, /*bCursorRay*/ false));
+	TestFalse(TEXT("a click keeps the player last"), RanksSelfFirst(EPurpose::Use, /*bCursorRay*/ true));
+	TestFalse(TEXT("a give pick never ranks the player"), RanksSelfFirst(EPurpose::GiveTarget, /*bCursorRay*/ true));
+	TestTrue(TEXT("a player check always ranks the player first"), RanksSelfFirst(EPurpose::PlayerCheck, /*bCursorRay*/ false));
+
+	// #7464: a healing kit armed, the cursor on the player's torso, a corpse behind the player and a
+	// loot item at its feet within the near-miss tolerance.
+	{
+		const TArray<FCandidate> Candidates = {Exact(400.0), Exact(250.0, true, /*bSelf*/ true), Near(4.0, 260.0)};
+		const FChoice Choice = Choose(Candidates, Tolerance, RanksSelfFirst(EPurpose::TargetedUse, true));
+		TestEqual(TEXT("the kit targets the player under the cursor, not the corpse or loot"), Choice.Index, 1);
+		TestTrue(TEXT("by the self rule"), Choice.Rule == ERule::SelfHit);
+		TestEqual(TEXT("an ordinary click there still selects the corpse"),
+			Choose(Candidates, Tolerance, RanksSelfFirst(EPurpose::Use, true)).Index, 0);
+	}
+	{
+		// The cursor on the corpse itself: the ray misses the player.
+		const TArray<FCandidate> Candidates = {Exact(400.0), Near(9.0, 250.0, true, /*bSelf*/ true), Near(4.0, 260.0)};
+		TestEqual(TEXT("a click on the corpse still targets the corpse"),
+			Choose(Candidates, Tolerance, RanksSelfFirst(EPurpose::TargetedUse, true)).Index, 0);
+	}
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

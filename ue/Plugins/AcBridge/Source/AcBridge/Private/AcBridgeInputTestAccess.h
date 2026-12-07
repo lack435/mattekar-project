@@ -5,6 +5,7 @@
 #include "AcBridgeInput.h"
 #include "AcBridgeInputPreprocessor.h"
 #include "AcLobbyDomain.h"
+#include "GameFramework/PlayerController.h"
 #include "InputActionValue.h"
 #include "InputCoreTypes.h"
 #include "HAL/PlatformTime.h"
@@ -62,6 +63,35 @@ struct FAcBridgeInputTestAccess
 	static void Release(UAcBridgeInput& Input, int32 BindingIndex)
 	{
 		Input.OnCatalogReleased(FInputActionValue(false), BindingIndex);
+	}
+
+	/** Bind to a test world's controller as EnsureBound does, without building mappings. */
+	static void SetBoundPlayerController(UAcBridgeInput& Input, APlayerController* PlayerController)
+	{
+		Input.BoundPC = PlayerController;
+	}
+
+	/** Arm the physical-release gate from the keys the controller holds, as a world entry does. */
+	static void BeginReleaseGate(UAcBridgeInput& Input)
+	{
+		Input.BeginPhysicalReleaseGate(Input.CommittedBindings);
+	}
+
+	/** The per-tick release check. */
+	static void ReconcileReleaseGate(UAcBridgeInput& Input)
+	{
+		Input.ReconcilePhysicalReleaseGate();
+	}
+
+	/** The application losing or regaining OS focus, as Tick notices it (an Alt+Tab). */
+	static void SetApplicationActive(UAcBridgeInput& Input, bool bActive)
+	{
+		Input.NotifyApplicationActivationChanged(bActive);
+	}
+
+	static FString DescribeSuppression(const UAcBridgeInput& Input)
+	{
+		return Input.DescribeGameplayInputSuppression();
 	}
 
 	static void SetNativeLobby(UAcBridgeInput& Input, UAcLobbyDomain& Lobby)

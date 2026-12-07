@@ -13,6 +13,7 @@
 #include "AcRetailUiDomain.h"
 #include "AcRuntimeSkeletalCacheDomain.h"
 #include "AcRuntimeSkeletalMesh.h"
+#include "AcTargetedUseDomain.h"
 #include "AcWorldPick.h"
 #include "Util/AcMeshCollision.h"
 
@@ -404,14 +405,22 @@ static FString DescribeBlocker(const FHitResult& Hit)
 		Component ? *Component->GetName() : TEXT("?"));
 }
 
+AcWorldPick::EPurpose UAcBridgeSubsystem::GetCursorPickPurpose() const
+{
+	// #7464: while an item is armed, the click aims it, and the hover cursor, the world tooltip and the
+	// pick debug display read the same pick, so none of them names an object the click would not take.
+	const UAcTargetedUseDomain* TargetedUse = GetDomain<UAcTargetedUseDomain>();
+	return TargetedUse && TargetedUse->IsArmed() ? AcWorldPick::EPurpose::TargetedUse : AcWorldPick::EPurpose::Use;
+}
+
 uint32 UAcBridgeSubsystem::PickUseTargetUnderCursor(uint32 PlayerObjectId, FAcWorldPickReport* OutReport) const
 {
-	return PickTargetUnderCursor(PlayerObjectId, /*bGiveTargetsOnly*/ false, /*bSelfFirst*/ false, nullptr, OutReport);
+	return PickTargetUnderCursor(PlayerObjectId, GetCursorPickPurpose(), nullptr, OutReport);
 }
 
 uint32 UAcBridgeSubsystem::PickUseTargetAtScreenPosition(uint32 PlayerObjectId, const FVector2D& ScreenPosition) const
 {
-	return PickTargetUnderCursor(PlayerObjectId, /*bGiveTargetsOnly*/ false, /*bSelfFirst*/ false, &ScreenPosition, nullptr);
+	return PickTargetUnderCursor(PlayerObjectId, GetCursorPickPurpose(), &ScreenPosition, nullptr);
 }
 
 static TOptional<FVector2D> OriginalViewPickPoint(const UGameViewportClient& Viewport,
@@ -455,9 +464,10 @@ static TOptional<FVector2D> OriginalViewPickPoint(const UGameViewportClient& Vie
 	return {};
 }
 
-uint32 UAcBridgeSubsystem::PickTargetUnderCursor(uint32 PlayerObjectId, bool bGiveTargetsOnly, bool bSelfFirst,
+uint32 UAcBridgeSubsystem::PickTargetUnderCursor(uint32 PlayerObjectId, AcWorldPick::EPurpose Purpose,
 	const FVector2D* ScreenPosition, FAcWorldPickReport* OutReport) const
 {
+	const bool bGiveTargetsOnly = Purpose == AcWorldPick::EPurpose::GiveTarget;
 	const double StartSeconds = FPlatformTime::Seconds();
 	UWorld* World = GetWorld(); // non-const: the occlusion trace below is a physics query
 	APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
@@ -476,7 +486,8 @@ uint32 UAcBridgeSubsystem::PickTargetUnderCursor(uint32 PlayerObjectId, bool bGi
 			: TOptional<FVector2D>{};
 		const uint32 Hit = Point ? LegacyView->PickEmulatedWorldObject(*Point, [&](uint32 Id)
 		{
-			if (bSelfFirst)
+			// Retail's own pick takes the drawn part under the pointer, so a targeted use needs no extra rule here.
+			if (Purpose == AcWorldPick::EPurpose::PlayerCheck)
 			{
 				// A world-object drop checks the player under the item being dragged.
 				return Id == PlayerObjectId;
@@ -676,7 +687,8 @@ uint32 UAcBridgeSubsystem::PickTargetUnderCursor(uint32 PlayerObjectId, bool bGi
 	{
 		Candidates.Add(Object.Result);
 	}
-	const AcWorldPick::FChoice Choice = AcWorldPick::Choose(Candidates, TolerancePixels, bSelfFirst);
+	const AcWorldPick::FChoice Choice = AcWorldPick::Choose(Candidates, TolerancePixels,
+		AcWorldPick::RanksSelfFirst(Purpose, bHaveRay));
 	const uint32 ChosenId = Choice.Index != INDEX_NONE ? Scored[Choice.Index].Id : 0u;
 	if (ChosenId != 0)
 	{
@@ -786,17 +798,17 @@ uint32 UAcBridgeSubsystem::PickTargetUnderCursor(uint32 PlayerObjectId, bool bGi
 uint32 UAcBridgeSubsystem::PickInventoryGiveTargetUnderCursor(
 	uint32 PlayerObjectId, const FVector2D& ScreenPosition) const
 {
-	return PickTargetUnderCursor(PlayerObjectId, /*bGiveTargetsOnly*/ true, /*bSelfFirst*/ false, &ScreenPosition, nullptr);
+	return PickTargetUnderCursor(PlayerObjectId, AcWorldPick::EPurpose::GiveTarget, &ScreenPosition, nullptr);
 }
 
 uint32 UAcBridgeSubsystem::PickWorldObjectAt(uint32 PlayerObjectId, const FVector2D& ScreenPosition) const
 {
-	return PickTargetUnderCursor(PlayerObjectId, /*bGiveTargetsOnly*/ false, /*bSelfFirst*/ false, &ScreenPosition, nullptr);
+	return PickTargetUnderCursor(PlayerObjectId, AcWorldPick::EPurpose::Use, &ScreenPosition, nullptr);
 }
 
 bool UAcBridgeSubsystem::IsPlayerAt(uint32 PlayerObjectId, const FVector2D& ScreenPosition) const
 {
 	return PlayerObjectId != 0u &&
-		PickTargetUnderCursor(PlayerObjectId, /*bGiveTargetsOnly*/ false, /*bSelfFirst*/ true, &ScreenPosition, nullptr) ==
+		PickTargetUnderCursor(PlayerObjectId, AcWorldPick::EPurpose::PlayerCheck, &ScreenPosition, nullptr) ==
 			PlayerObjectId;
 }

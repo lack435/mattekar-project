@@ -40,6 +40,10 @@ class UAcMagicModel;
 class UAcJournalDomain;
 class UAcJournalModel;
 struct FAcWorldPickReport;
+namespace AcWorldPick
+{
+	enum class EPurpose : uint8;
+}
 
 /**
  * Composition root + frame pump for the AC bridge mirror (ADR 0010): owns the shared-memory
@@ -158,7 +162,9 @@ public:
 
 	/** Internal presentation seam shared by click/use and cursor hover. Returns the AC object id
 	 *  under Mattekar's own cursor ray, or 0 when no mirrored object is pickable. OutReport, when
-	 *  given, receives every object the pick weighed and why (the ac.PickDebug display). */
+	 *  given, receives every object the pick weighed and why (the ac.PickDebug display). While an item
+	 *  is armed for a targeted use (a healing kit), both pick as its click does: the player's own body
+	 *  under the cursor first (#7464). */
 	uint32 PickUseTargetUnderCursor(uint32 PlayerObjectId, FAcWorldPickReport* OutReport = nullptr) const;
 	uint32 PickUseTargetAtScreenPosition(uint32 PlayerObjectId, const FVector2D& ScreenPosition) const;
 	/** Pick a non-self creature/player at an explicit Slate screen position. Drag/drop owns
@@ -212,11 +218,12 @@ private:
 	friend class FAcOriginalViewNativePresentationTest;
 #endif
 
-	/** Shared cursor-ray picker (rules in AcWorldPick.h). Give-only mode weighs only other
-	 * characters; self-first mode ranks a hit on the player ahead of near misses and exact hits
-	 * behind it. */
-	uint32 PickTargetUnderCursor(uint32 PlayerObjectId, bool bGiveTargetsOnly, bool bSelfFirst,
+	/** Shared cursor-ray picker (rules in AcWorldPick.h); Purpose decides which objects count and
+	 * where the player ranks (AcWorldPick::EPurpose). */
+	uint32 PickTargetUnderCursor(uint32 PlayerObjectId, AcWorldPick::EPurpose Purpose,
 		const FVector2D* ScreenPosition, FAcWorldPickReport* OutReport) const;
+	/** The cursor's pick: a targeted use's while an item is armed, else a click's. */
+	AcWorldPick::EPurpose GetCursorPickPurpose() const;
 
 	/** Registered feature domains (ADR 0010): the registration list IS the tick-order contract,
 	 *  and also the dependency order (a domain may only depend on earlier-registered domains).

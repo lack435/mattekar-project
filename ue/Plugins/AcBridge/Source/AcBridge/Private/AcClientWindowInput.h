@@ -29,7 +29,8 @@ struct FAcClientMouseButton
 	uint32 Mask = 0u;
 };
 
-inline uint32 AcMapKeyboardVirtualKey(const FKey& Key)
+// The Windows virtual key for Key, or 0 when the active layout cannot resolve one.
+inline uint32 AcResolveKeyboardVirtualKey(const FKey& Key)
 {
 	if (Key == EKeys::LeftMouseButton) return VK_LBUTTON;
 	if (Key == EKeys::RightMouseButton) return VK_RBUTTON;
@@ -62,9 +63,21 @@ inline uint32 AcMapKeyboardVirtualKey(const FKey& Key)
 		const SHORT Scan = VkKeyScanExW(static_cast<WCHAR>(*CharCode),
 			GetKeyboardLayout(0));
 		if (Scan != -1) return static_cast<uint32>(LOBYTE(Scan));
-		return *CharCode;
 	}
 	return 0u;
+}
+
+// As AcResolveKeyboardVirtualKey, but falls back to the raw character code for a WM_KEYDOWN payload.
+inline uint32 AcMapKeyboardVirtualKey(const FKey& Key)
+{
+	if (const uint32 VirtualKey = AcResolveKeyboardVirtualKey(Key))
+	{
+		return VirtualKey;
+	}
+	const uint32* KeyCode = nullptr;
+	const uint32* CharCode = nullptr;
+	FInputKeyManager::Get().GetCodesFromKey(Key, KeyCode, CharCode);
+	return CharCode ? *CharCode : 0u;
 }
 
 inline uint32 AcMapKeyboardVirtualKey(const FKeyEvent& Event)

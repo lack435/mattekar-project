@@ -199,8 +199,10 @@ void UAcBridgeInput::SynchronizeBridgeEpoch(uint32 BridgeEpoch)
 		bExaminePressed = false;
 	}
 	WriterBridgeEpoch = BridgeEpoch;
-	UE_LOG(LogAcBridgeInput, Log, TEXT("%s epoch %u"),
-		Writer ? TEXT("input writer rebound for bridge") : TEXT("native input observed session"), BridgeEpoch);
+	// The gate this arms holds every world click and key until its keys are released: name them (#7462).
+	UE_LOG(LogAcBridgeInput, Log, TEXT("%s epoch %u; input held back by: %s"),
+		Writer ? TEXT("input writer rebound for bridge") : TEXT("native input observed session"), BridgeEpoch,
+		*DescribeGameplayInputSuppression());
 }
 
 void UAcBridgeInput::Shutdown()
@@ -840,11 +842,14 @@ void UAcBridgeInput::Tick()
 	if (bTextEntryFocused && !bTextEntryInputBlocked)
 	{
 		bTextEntryInputBlocked = true;
+		// The edge that says why world clicks and keys go nowhere (#7462): a text field holds the keyboard.
+		UE_LOG(LogAcBridgeInput, Log, TEXT("Gameplay input paused: a text field has the keyboard"));
 		ReleaseHeldInput();
 	}
 	else if (!bTextEntryFocused && bTextEntryInputBlocked)
 	{
 		bTextEntryInputBlocked = false;
+		UE_LOG(LogAcBridgeInput, Log, TEXT("Gameplay input resumed: no text field has the keyboard"));
 		BeginPhysicalReleaseGate(CommittedBindings);
 	}
 	ReconcilePhysicalReleaseGate();

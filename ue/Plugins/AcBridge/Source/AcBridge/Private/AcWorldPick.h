@@ -115,6 +115,31 @@ namespace AcWorldPick
 	 */
 	FChoice Choose(TConstArrayView<FCandidate> Candidates, double TolerancePixels, bool bSelfFirst = false);
 
+	/** What a pick is for: it decides which objects count and where the player ranks. */
+	enum class EPurpose : uint8
+	{
+		/** A click, use or hover: any object, the player last. */
+		Use,
+		/** An inventory item dropped on another character: other characters only. */
+		GiveTarget,
+		/** "Is the player under the cursor?" (a world object dropped onto the character, #3499). */
+		PlayerCheck,
+		/** #7464: the click that aims an armed targeted item (a healing kit) at an object. */
+		TargetedUse,
+	};
+
+	/**
+	 * Whether the pick ranks a hit on the player ahead of near misses and exact hits behind it (Choose's
+	 * bSelfFirst). A targeted use does when the cursor aims it: the player's own body under the cursor is
+	 * the target (a healing kit on yourself), never the corpse or loot at its feet a click would prefer.
+	 * A screen-center ray (mouse-look) passes through the player almost every time, so there the player
+	 * stays the last resort as for a click.
+	 */
+	inline bool RanksSelfFirst(EPurpose Purpose, bool bCursorRay)
+	{
+		return Purpose == EPurpose::PlayerCheck || (Purpose == EPurpose::TargetedUse && bCursorRay);
+	}
+
 	const TCHAR* RuleName(ERule Rule);
 
 	/** Which geometry stood in for the object. */

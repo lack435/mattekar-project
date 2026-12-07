@@ -42,14 +42,22 @@ namespace AcCharacterPreview
 
 	// The preview's look: final LDR colour, FOV AC_PREWORLD_PREVIEW_FOV_DEGREES, no sky, fog, directional
 	// lights, bloom, eye adaptation, Lumen GI, reflections or temporal AA (FXAA instead: a turning figure
-	// leaves no history smear), exposure and vignette pinned against the world's grade volume. Never
-	// captured every frame: the owner calls CaptureScene when the view changes.
+	// leaves no history smear), exposure and vignette pinned against the world's grade volume. The show
+	// flags are the capture's settings, so they outlive a re-register. Never captured every frame: the
+	// owner calls CaptureScene when the view changes.
 	void ConfigureCapture(USceneCaptureComponent2D& Capture);
 
 	// Spawns whichever of the key, fill and rim point lights around Origin is still null (the camera
-	// stands on +X, looking back at Origin), casting no shadows. A failed spawn leaves that light null.
+	// stands on +X, looking back at Origin), casting no shadows, on the stage's lighting channel alone.
+	// A failed spawn leaves that light null.
 	void SpawnLights(UWorld& World, const FVector& Origin, TObjectPtr<APointLight>& InOutKey,
 		TObjectPtr<APointLight>& InOutFill, TObjectPtr<APointLight>& InOutRim);
+
+	// Puts each of Actor's primitives on the stage's lighting channel alone (channel 2, which the stage
+	// lights share), so no world light reaches the figure. A show flag cannot keep the world's sun and moon
+	// off it: a Shipping build fixes DirectionalLights on, and that lit the packaged doll near white (#7463).
+	// Channel 2's other light, the portal rig's key, is parked kilometres from any stage, beyond its range.
+	void LightByStageAlone(AActor& Actor);
 
 	/** Where a camera looks and how far back it stands (on +X of the look point, looking -X). */
 	struct FView
