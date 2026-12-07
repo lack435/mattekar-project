@@ -145,6 +145,23 @@ bundle and release sizes, download and processor timings, and on-disk sizes (a f
 several hard links counts once). The `install` phase fails when the first-install processor
 takes over 5 minutes, naming its slowest steps (ADR 0055).
 
+**Re-cutting a candidate after a small change** (#7454): `--recut-from <earlier rehearsal>`
+(a folder name under `dist\rehearsal\`) into a new `--out`. The Shipping build, stage, bundle,
+publish, install, gate and launch phases run as always. `publish` first hardlinks the earlier
+candidate's published objects into the new `hosted\`, so it stages only the objects the change
+made new. `rerun`, `update` and `channels` exercise setup, the processor and the release
+format, not the game build: each records an input key in the report (the git trees setup,
+datpipe, the host and front door are built from; the bytes of the bundle's copied processor
+tools and Python; the rehearsal's own modules; the DAT folder and world map), and a re-cut takes
+the earlier candidate's result when the key matches and the phase passed there. `frontdoor`
+plays the game, whose build has inputs outside git, so like `launch` it always runs. The log and
+`report.md` say which phases were reused and from which candidate (through a chain of re-cuts,
+the one that ran it), and why each other keyed phase ran. A code- or ini-only change thus costs
+the Shipping build, the publish of what changed, the install, the launch smoke and `frontdoor`.
+A release's first
+candidate runs in full, without `--recut-from`; a candidate from before #7454 recorded no keys,
+so a re-cut from it runs every phase.
+
 - **publish** publishes the bundle as an ADR 0047 player release into
   `<out>\hosted\player`: content-addressed objects, `release.json` and a signed `stable`
   channel, with the world map the release names staged beside it. It signs with a
@@ -430,7 +447,9 @@ versions\<v>\python\python.exe versions\<v>\tools\rendition\cookless_content_pac
   Local work area (`local-work\`) in one folder every installed version shares.
 - **Portable fingerprints:** export steps are fingerprinted with the version folder, its
   Python, the cache and the DAT folder replaced by placeholders, so a second version
-  reuses every export step unless the DATs, datpipe or a producer input changed.
+  reuses every export step unless the DATs, datpipe or a producer input changed. A Python
+  producer's code is the modules its script imports, compared as syntax trees without
+  docstrings: a comment edit, or an edit to a module it never imports, reruns nothing (#7427).
 - **Identical re-exports keep shared files:** a step that reruns moves each output aside
   (`<name>.export-prior`) and, when the new file is byte-identical, puts the old one back, so
   the installed versions' Local sets keep sharing it with the cache. A failed or interrupted

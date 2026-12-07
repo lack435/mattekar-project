@@ -340,6 +340,14 @@ void UAcSettingsWidget::RefreshAccessibleText()
 			OnOffText(Draft.bHeadphones3D),
 			ChangedText(Draft.bHeadphones3D != Committed.bHeadphones3D)));
 	}
+	if (NormalizeEffectsCheckBox)
+	{
+		SetSettingsAccessibleText(NormalizeEffectsCheckBox, FText::Format(
+			NSLOCTEXT("MattekarSettings", "NormalizeEffectsAccessible",
+				"Even Out Loud Sounds, current {0}{1}, default on. Turns down the original game's loudest sound effects; not in Original View."),
+			OnOffText(Draft.bNormalizeEffects),
+			ChangedText(Draft.bNormalizeEffects != Committed.bNormalizeEffects)));
+	}
 	if (MonoDownmixCheckBox)
 	{
 		SetSettingsAccessibleText(MonoDownmixCheckBox, FText::Format(

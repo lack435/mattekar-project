@@ -645,7 +645,8 @@ bool UMattekarSettingsSubsystem::ValidateDeepLink(
 	{
 		static const TSet<FName> Settings = {NAME_None, TEXT("MattekarEffectsVolume"),
 			TEXT("WorldVolume"), TEXT("AmbienceVolume"), TEXT("WeatherVolume"),
-			TEXT("InterfaceVolume"), TEXT("MusicVolume"), TEXT("AudioFidelity"), TEXT("Headphones3D")};
+			TEXT("InterfaceVolume"), TEXT("MusicVolume"), TEXT("AudioFidelity"), TEXT("Headphones3D"),
+			TEXT("NormalizeEffects")};
 		return Settings.Contains(SettingId);
 	}
 	if (CategoryId == TEXT("Gameplay"))

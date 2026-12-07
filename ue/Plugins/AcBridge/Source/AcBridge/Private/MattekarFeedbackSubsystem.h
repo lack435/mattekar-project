@@ -111,6 +111,8 @@ private:
 	AcFeedback::FSendHistory History;
 	bool bSending = false;
 	FAcFeedbackSendDone PendingDone;
+	/** The Sentry event id of the report on its way, logged with its result (#7455). */
+	FString PendingEventId;
 	TSharedPtr<IHttpRequest, ESPMode::ThreadSafe> Request;
 	/** The window lives in its world's viewport; a world torn down takes it along. */
 	TWeakObjectPtr<UAcFeedbackWidget> Window;

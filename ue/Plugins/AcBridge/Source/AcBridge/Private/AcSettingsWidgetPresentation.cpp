@@ -167,6 +167,8 @@ void UAcSettingsWidget::ClearSettingsRows()
 	ReduceEnvironmentalMotionCheckBox = nullptr;
 	HighContrastCheckBox = nullptr;
 	Headphones3DCheckBox = nullptr;
+	NormalizeEffectsCheckBox = nullptr;
+	NormalizeEffectsValue = nullptr;
 	MonoDownmixCheckBox = nullptr;
 	ReducedDynamicsCheckBox = nullptr;
 	VSyncCheckBox = nullptr;
@@ -696,6 +698,13 @@ void UAcSettingsWidget::RebuildAudioRows()
 		Headphones3DCheckBox), FMargin(0.0f, 8.0f));
 	Headphones3DValue = MakeBody(WidgetTree, TEXT("Headphones3DValue"), FText::GetEmpty());
 	AddVertical(SettingsRows, Headphones3DValue);
+	AddVertical(SettingsRows, MakeToggleRow(TEXT("NormalizeEffects"),
+		NSLOCTEXT("MattekarSettings", "NormalizeEffects", "Even Out Loud Sounds"),
+		NSLOCTEXT("MattekarSettings", "NormalizeEffectsDescription",
+			"Turns down the original game's loudest sound effects so they sit with the rest. Original View keeps them as they were."),
+		NormalizeEffectsCheckBox), FMargin(0.0f, 8.0f));
+	NormalizeEffectsValue = MakeBody(WidgetTree, TEXT("NormalizeEffectsValue"), FText::GetEmpty());
+	AddVertical(SettingsRows, NormalizeEffectsValue);
 }
 
 void UAcSettingsWidget::RebuildGameplayRows()
@@ -915,6 +924,7 @@ void UAcSettingsWidget::RefreshPageRows(const UAcSettingsModel& Model)
 	if (ReduceEnvironmentalMotionCheckBox) { ReduceEnvironmentalMotionCheckBox->SetIsChecked(Draft.bReduceEnvironmentalMotion); }
 	if (HighContrastCheckBox) { HighContrastCheckBox->SetIsChecked(Draft.bHighContrastUi); }
 	if (Headphones3DCheckBox) { Headphones3DCheckBox->SetIsChecked(Draft.bHeadphones3D); }
+	if (NormalizeEffectsCheckBox) { NormalizeEffectsCheckBox->SetIsChecked(Draft.bNormalizeEffects); }
 	if (MonoDownmixCheckBox) { MonoDownmixCheckBox->SetIsChecked(Draft.bMonoDownmix); }
 	if (ReducedDynamicsCheckBox) { ReducedDynamicsCheckBox->SetIsChecked(Draft.bReducedDynamics); }
 	if (VSyncCheckBox) { VSyncCheckBox->SetIsChecked(DraftEngine.bVSync); }
@@ -1022,6 +1032,8 @@ void UAcSettingsWidget::RefreshPageRows(const UAcSettingsModel& Model)
 	{
 		Headphones3DValue->SetColorAndOpacity(FSlateColor(AcTextStyle::TextMuted()));
 	}
+	SetRowValue(NormalizeEffectsValue, OnOffText(Draft.bNormalizeEffects),
+		Draft.bNormalizeEffects != Committed.bNormalizeEffects);
 	SetRowValue(MonoDownmixValue, OnOffText(Draft.bMonoDownmix),
 		Draft.bMonoDownmix != Committed.bMonoDownmix);
 	SetRowValue(ReducedDynamicsValue, OnOffText(Draft.bReducedDynamics),

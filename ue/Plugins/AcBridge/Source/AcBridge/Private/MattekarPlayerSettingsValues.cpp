@@ -255,6 +255,7 @@ void UMattekarPlayerSettings::ResetPlayerFacingDefaults()
 	bHeadphones3D = false;
 	bMonoDownmix = false;
 	bReducedDynamics = false;
+	bNormalizeEffects = true;
 	LookHorizontalSensitivity = 1.0f;
 	LookVerticalSensitivity = 1.0f;
 	bInvertVerticalLook = false;

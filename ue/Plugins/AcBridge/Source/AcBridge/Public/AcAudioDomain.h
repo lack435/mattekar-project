@@ -118,6 +118,8 @@ public:
 	 * Wave DID, emitter, flags and terminal disposition. ac.audio.Events prints it; the scene diff reads it (#7225).
 	 */
 	FString DescribeVoiceHistory(int32 Limit) const;
+	/** One wave's measured loud-part level and the Remastered trim it plays at, or the Limit loudest measured. */
+	FString DescribeLoudness(uint32 Did, int32 Limit) const;
 	/** Reset the bounded live P5 certification counters without disturbing lifetime diagnostics. */
 	void BeginCertificationWindow();
 	/** Drive one ambient and one interface event across the committed live presentation boundary. */
@@ -580,6 +582,10 @@ private:
 	// #1570: Modern headphones (HRTF) mode -- the durable player setting unless ac.audio.Headphones3D
 	// forces it (-1 = setting, 0 = off, 1 = on). Read per spawn; voices already playing keep their mode.
 	bool IsHeadphones3D() const;
+	// The Remastered gain that turns a loud retail wave down toward the corpus level: the durable Even Out Loud
+	// Sounds setting unless ac.audio.NormalizeEffects forces it (-1 = setting, 0 = off, 1 = on). Unity when it is
+	// off or the wave was never measured. Original View never calls it.
+	float FindRemasteredLoudnessTrim(uint32 Did) const;
 	// Faithful spawn: dry presentation (client_pan/client_gain applied directly, no Modern spatialization/
 	// attenuation/occlusion), admitted through the section-8 rotating-cursor ring (retail voice set). Same
 	// ESpawnResult accounting as SpawnBusVoice (Played/DeviceDeclined/PolicyCulled). CategoryVolume scales the
@@ -679,6 +685,9 @@ private:
 	// PCM is rendition-independent) and re-consume its budget. Strong refs, so a runtime wave built
 	// once survives GC and every transition; keyed by DID (stable for the configured archive).
 	UPROPERTY(Transient) TMap<int32, TObjectPtr<USoundWave>> RuntimeResidentWaves;
+	// Each runtime retail wave's loud-part level (AcAudioLoudness), measured once when the wave is built and
+	// kept beside RuntimeResidentWaves. A wave with no entry (a cooked wave) plays untrimmed.
+	TMap<int32, float> RetailWaveActiveLevelDb;
 
 	// The configured ACWV archive + its representative-route provenance (installed-set when an
 	// accepted Local set lists it, else self-contained from the archive hash). Reason stored as the

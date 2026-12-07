@@ -279,7 +279,8 @@ bool FAcSettingsAudioSectionsTest::RunTest(const FString& Parameters)
 		{TEXT("AudioVolumeHeading"), TEXT("VOLUME"), {TEXT("EffectsVolumeSlider"), TEXT("WorldVolumeSlider"),
 			TEXT("AmbienceVolumeSlider"), TEXT("WeatherVolumeSlider"), TEXT("InterfaceVolumeSlider"),
 			TEXT("MusicVolumeSlider")}},
-		{TEXT("AudioPlaybackHeading"), TEXT("PLAYBACK"), {TEXT("AudioFidelityChoice"), TEXT("Headphones3DCheck")}},
+		{TEXT("AudioPlaybackHeading"), TEXT("PLAYBACK"), {TEXT("AudioFidelityChoice"), TEXT("Headphones3DCheck"),
+			TEXT("NormalizeEffectsCheck")}},
 	}, true);
 	return true;
 }

@@ -100,6 +100,7 @@ void UAcSettingsWidget::HandleReduceFlashesChanged(bool bChecked) { if (!Shell.b
 void UAcSettingsWidget::HandleReduceEnvironmentalMotionChanged(bool bChecked) { if (!Shell.bRefreshing && SettingsSubsystem) { SettingsSubsystem->SetDraftReduceEnvironmentalMotion(bChecked); } }
 void UAcSettingsWidget::HandleHighContrastChanged(bool bChecked) { if (!Shell.bRefreshing && SettingsSubsystem) { SettingsSubsystem->SetDraftHighContrastUi(bChecked); } }
 void UAcSettingsWidget::HandleHeadphones3DChanged(bool bChecked) { if (!Shell.bRefreshing && SettingsSubsystem) { SettingsSubsystem->SetDraftHeadphones3D(bChecked); } }
+void UAcSettingsWidget::HandleNormalizeEffectsChanged(bool bChecked) { if (!Shell.bRefreshing && SettingsSubsystem) { SettingsSubsystem->SetDraftNormalizeEffects(bChecked); } }
 void UAcSettingsWidget::HandleMonoDownmixChanged(bool bChecked) { if (!Shell.bRefreshing && SettingsSubsystem) { SettingsSubsystem->SetDraftMonoDownmix(bChecked); } }
 void UAcSettingsWidget::HandleReducedDynamicsChanged(bool bChecked) { if (!Shell.bRefreshing && SettingsSubsystem) { SettingsSubsystem->SetDraftReducedDynamics(bChecked); } }
 void UAcSettingsWidget::HandleVSyncChanged(bool bChecked) { if (!Shell.bRefreshing && SettingsSubsystem) { SettingsSubsystem->SetDraftVSync(bChecked); } }

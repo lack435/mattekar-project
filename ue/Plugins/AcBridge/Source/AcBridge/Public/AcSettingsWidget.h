@@ -610,6 +610,7 @@ private:
 	UFUNCTION() void HandleReduceEnvironmentalMotionChanged(bool bChecked);
 	UFUNCTION() void HandleHighContrastChanged(bool bChecked);
 	UFUNCTION() void HandleHeadphones3DChanged(bool bChecked);
+	UFUNCTION() void HandleNormalizeEffectsChanged(bool bChecked);
 	UFUNCTION() void HandleMonoDownmixChanged(bool bChecked);
 	UFUNCTION() void HandleReducedDynamicsChanged(bool bChecked);
 	UFUNCTION() void HandleVSyncChanged(bool bChecked);
@@ -796,6 +797,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAcUiCheckBox> ReduceEnvironmentalMotionCheckBox;
 	UPROPERTY(Transient) TObjectPtr<UAcUiCheckBox> HighContrastCheckBox;
 	UPROPERTY(Transient) TObjectPtr<UAcUiCheckBox> Headphones3DCheckBox;
+	UPROPERTY(Transient) TObjectPtr<UAcUiCheckBox> NormalizeEffectsCheckBox = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiCheckBox> MonoDownmixCheckBox;
 	UPROPERTY(Transient) TObjectPtr<UAcUiCheckBox> ReducedDynamicsCheckBox;
 	UPROPERTY(Transient) TObjectPtr<UAcUiCheckBox> VSyncCheckBox;
@@ -826,6 +828,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> InterfaceVolumeValue;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> MusicVolumeValue;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> Headphones3DValue;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> NormalizeEffectsValue = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> MonoDownmixValue;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> ReducedDynamicsValue;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> ReduceFlashesValue;

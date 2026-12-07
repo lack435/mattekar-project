@@ -311,6 +311,7 @@ bool UAcSettingsWidget::FocusDeepLinkedSetting(FName SettingId)
 	else if (SettingId == TEXT("TextScale")) { Target = TextScaleSlider; }
 	else if (SettingId == TEXT("HighContrastUi")) { Target = HighContrastCheckBox; }
 	else if (SettingId == TEXT("Headphones3D")) { Target = Headphones3DCheckBox; }
+	else if (SettingId == TEXT("NormalizeEffects")) { Target = NormalizeEffectsCheckBox; }
 	else if (SettingId == TEXT("MonoDownmix")) { Target = MonoDownmixCheckBox; }
 	else if (SettingId == TEXT("ReducedDynamics")) { Target = ReducedDynamicsCheckBox; }
 	else if (SettingId == TEXT("MattekarEffectsVolume")) { Target = EffectsVolumeSlider; }

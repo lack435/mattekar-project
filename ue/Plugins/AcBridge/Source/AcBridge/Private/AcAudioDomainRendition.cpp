@@ -10,6 +10,7 @@
 #include "AcAudioDomain.h"
 
 #include "AcSoundRegistry.h"
+#include "AcAudioLoudness.h"
 #include "AcRuntimeContentArchive.h" // ADR 0033 P3: FAcRuntimeContentArchive (sound record reader)
 #include "AcRuntimeSound.h"          // ADR 0033 P3: FAcRuntimeSound::Decode + UAcRuntimeSoundWave
 #include "MattekarRenditionSubsystem.h"
@@ -490,6 +491,7 @@ void UAcAudioDomain::ConfigureRuntimeSoundArchive()
 	RuntimeSoundArchiveBytes = 0;
 	FailedRuntimeWaveRoutes.Reset();
 	RuntimeResidentWaves.Reset();
+	RetailWaveActiveLevelDb.Reset();
 	RuntimeSoundBudgetBytes = MAX_uint64;
 	FString BudgetText;
 	if (FParse::Value(FCommandLine::Get(), TEXT("AcRuntimeContentBudgetBytes="), BudgetText))
@@ -671,6 +673,9 @@ UAcRuntimeSoundWave* UAcAudioDomain::ResolveRuntimeWaveArchive(
 	}
 	UAcRuntimeSoundWave* Wave = NewObject<UAcRuntimeSoundWave>(this);
 	Wave->InitializeFromRuntimeData(Data);
+	// One pass over PCM already in memory (the whole corpus is about 58 MB, built during the prewarm).
+	RetailWaveActiveLevelDb.Add(static_cast<int32>(Did),
+		AcAudioLoudness::MeasureActiveLevelDb(Data.Pcm, Data.NumChannels, Data.SampleRate));
 	RuntimeSoundBudgetRemaining -= StoredBytes;
 	++RuntimeWavesBuilt;
 	return Wave;

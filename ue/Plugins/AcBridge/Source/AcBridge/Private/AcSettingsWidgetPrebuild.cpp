@@ -103,6 +103,7 @@ void UAcSettingsWidget::BuildPageWidgets(FName Category)
 	if (ReduceEnvironmentalMotionCheckBox) { ReduceEnvironmentalMotionCheckBox->OnCheckStateChanged.AddUniqueDynamic(this, &UAcSettingsWidget::HandleReduceEnvironmentalMotionChanged); }
 	if (HighContrastCheckBox) { HighContrastCheckBox->OnCheckStateChanged.AddUniqueDynamic(this, &UAcSettingsWidget::HandleHighContrastChanged); }
 	if (Headphones3DCheckBox) { Headphones3DCheckBox->OnCheckStateChanged.AddUniqueDynamic(this, &UAcSettingsWidget::HandleHeadphones3DChanged); }
+	if (NormalizeEffectsCheckBox) { NormalizeEffectsCheckBox->OnCheckStateChanged.AddUniqueDynamic(this, &UAcSettingsWidget::HandleNormalizeEffectsChanged); }
 	if (MonoDownmixCheckBox) { MonoDownmixCheckBox->OnCheckStateChanged.AddUniqueDynamic(this, &UAcSettingsWidget::HandleMonoDownmixChanged); }
 	if (ReducedDynamicsCheckBox) { ReducedDynamicsCheckBox->OnCheckStateChanged.AddUniqueDynamic(this, &UAcSettingsWidget::HandleReducedDynamicsChanged); }
 	if (VSyncCheckBox) { VSyncCheckBox->OnCheckStateChanged.AddUniqueDynamic(this, &UAcSettingsWidget::HandleVSyncChanged); }

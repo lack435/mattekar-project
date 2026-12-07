@@ -219,6 +219,10 @@ static FString AcToolsetSettingsDraftValueAction(UMattekarSettingsSubsystem& Set
 	{
 		Settings.SetDraftHeadphones3D(Value >= 0.5f);
 	}
+	else if (Normalized == TEXT("normalize_effects"))
+	{
+		Settings.SetDraftNormalizeEffects(Value >= 0.5f);
+	}
 	else if (Normalized == TEXT("mono_downmix"))
 	{
 		Settings.SetDraftMonoDownmix(Value >= 0.5f);

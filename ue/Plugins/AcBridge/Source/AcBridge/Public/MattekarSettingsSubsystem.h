@@ -230,6 +230,7 @@ public:
 	void SetDraftMusicVolume(float Value);
 	void SetDraftAudioFidelity(EAcAudioFidelity Value);
 	void SetDraftHeadphones3D(bool bValue);
+	void SetDraftNormalizeEffects(bool bValue);
 	void SetDraftMonoDownmix(bool bValue);
 	void SetDraftReducedDynamics(bool bValue);
 	UFUNCTION(BlueprintCallable, Category = "Mattekar|Settings")

@@ -9,6 +9,7 @@
 #include "AcNativePresentationAudit.h"
 #include "AcWeatherSoundBank.h" // AcWeatherAudio::IsReplacedRetailWeather
 #include "AcAudioWorldPlacement.h"
+#include "AcAudioLoudness.h"
 
 #include "AcBridgeSubsystem.h" // Subsystem->GetLastAcceptedFrameIndex (consumer age)
 #include "AcBridgeReader.h"
@@ -20,6 +21,7 @@
 
 #include "Dom/JsonObject.h"
 #include "Misc/DateTime.h"
+#include "Misc/Parse.h" // FParse::HexNumber (ac.audio.Loudness)
 #include "Serialization/JsonSerializer.h"
 #include "Sound/SoundWave.h"
 #include "Sound/SoundClass.h"
@@ -33,6 +35,36 @@
 
 #include "ac_bridge_protocol.h" // AC_SOUND_* flags (Modern placement) + FAcSoundVoice scalar fields
 #include "MattekarPlayerSettings.h"
+
+static TAutoConsoleVariable<int32> CVarAudioNormalizeEffects(
+	TEXT("ac.audio.NormalizeEffects"), -1,
+	TEXT("Turn loud retail waves down toward the corpus level in Remastered: -1 = player setting, 0 = off, 1 = on. "
+	     "Original View never applies it. Applies to voices that start after the change."),
+	ECVF_Default);
+static TAutoConsoleVariable<float> CVarAudioNormalizeThresholdDb(
+	TEXT("ac.audio.NormalizeThresholdDb"), -10.0f,
+	TEXT("Loud-part level (dBFS) above which a retail wave is turned down; the corpus median is about -11."),
+	ECVF_Default);
+static TAutoConsoleVariable<float> CVarAudioNormalizeMaxCutDb(
+	TEXT("ac.audio.NormalizeMaxCutDb"), 9.0f,
+	TEXT("The deepest cut (dB) a loud retail wave takes."),
+	ECVF_Default);
+
+float UAcAudioDomain::FindRemasteredLoudnessTrim(uint32 Did) const
+{
+	const int32 Override = CVarAudioNormalizeEffects.GetValueOnGameThread();
+	bool bEnabled = Override != 0;
+	if (Override < 0)
+	{
+		const UMattekarPlayerSettings* const Settings = UMattekarPlayerSettings::Get();
+		bEnabled = Settings && Settings->GetNormalizeEffects();
+	}
+	const float* const LevelDb = bEnabled ? RetailWaveActiveLevelDb.Find(static_cast<int32>(Did)) : nullptr;
+	return LevelDb
+		? AcAudioLoudness::ComputeTrimGain(*LevelDb, CVarAudioNormalizeThresholdDb.GetValueOnGameThread(),
+			CVarAudioNormalizeMaxCutDb.GetValueOnGameThread())
+		: 1.0f;
+}
 
 // #5954: the volume category an Original View voice plays under, as Remastered's World, Ambience and Interface buses
 // are: the audio settings' interface volume for the client's interface sounds, its ambience volume for the ambient path,
@@ -235,6 +267,44 @@ static FAutoConsoleCommandWithWorldArgsAndOutputDevice AudioVoiceEventsCommand(
 			Output.Log(Audio ? *Audio->DescribeVoiceHistory(Limit) : TEXT("audio_voice_events unavailable"));
 		}));
 
+FString UAcAudioDomain::DescribeLoudness(uint32 Did, int32 Limit) const
+{
+	TArray<TPair<int32, float>> Rows;
+	for (const TPair<int32, float>& Entry : RetailWaveActiveLevelDb)
+	{
+		if (Did == 0u || Entry.Key == static_cast<int32>(Did))
+		{
+			Rows.Emplace(Entry.Key, Entry.Value);
+		}
+	}
+	Rows.Sort([](const TPair<int32, float>& A, const TPair<int32, float>& B) { return A.Value > B.Value; });
+	FString Output = FString::Printf(TEXT("audio_loudness measured=%d"), RetailWaveActiveLevelDb.Num());
+	for (int32 Index = 0; Index < Rows.Num() && Index < Limit; ++Index)
+	{
+		const float Trim = FindRemasteredLoudnessTrim(static_cast<uint32>(Rows[Index].Key));
+		Output += FString::Printf(TEXT("\n  0x%08X level=%.1f dBFS trim=%.1f dB"), static_cast<uint32>(Rows[Index].Key),
+			Rows[Index].Value, 20.0f * FMath::LogX(10.0f, FMath::Max(Trim, 1.0e-6f)));
+	}
+	return Output;
+}
+
+static FAutoConsoleCommandWithWorldArgsAndOutputDevice AudioLoudnessCommand(
+	TEXT("ac.audio.Loudness"),
+	TEXT("Measured retail wave levels and their Remastered trim: ac.audio.Loudness [WaveDid] (default: the 16 loudest)."),
+	FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateLambda(
+		[](const TArray<FString>& Args, UWorld* World, FOutputDevice& Output)
+		{
+			UAcBridgeSubsystem* Bridge = World ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
+			const UAcAudioDomain* Audio = Bridge ? Bridge->GetDomain<UAcAudioDomain>() : nullptr;
+			if (Args.Num() > 1)
+			{
+				Output.Log(TEXT("Usage: ac.audio.Loudness [WaveDid]"));
+				return;
+			}
+			const uint32 Did = Args.Num() == 1 ? FParse::HexNumber(*Args[0]) : 0u; // hex, 0x optional
+			Output.Log(Audio ? *Audio->DescribeLoudness(Did, Did != 0u ? 1 : 16) : TEXT("audio_loudness unavailable"));
+		}));
+
 UAcAudioDomain::EVoiceDisposition UAcAudioDomain::RouteVoice(
 	const FAcSoundVoice& Voice, const FAcFrameContextV2& Ctx)
 {
@@ -336,6 +406,9 @@ UAcAudioDomain::EVoiceDisposition UAcAudioDomain::RouteVoice(
 
 	const FName BusName(bNativeAmbience ? TEXT("Ambience") : TEXT("World"));
 	USoundClass* const Bus = GetBusClass(BusName);
+	// Remastered only, Faithful fidelity included: the Original View voice returned above.
+	const float LoudnessTrim = FindRemasteredLoudnessTrim(Voice.SoundId);
+	const float ClientLevel = AcFaithfulMix::GainToLinear(Voice.ClientGain) * LoudnessTrim;
 
 	// PR-E: the Faithful model (ADR sec 8) replays the client's own dry 2D mix (client_pan/client_gain),
 	// admitted through the section-8 rotating-cursor ring -- INDEPENDENT of the Modern emitter/center
@@ -345,7 +418,8 @@ UAcAudioDomain::EVoiceDisposition UAcAudioDomain::RouteVoice(
 	if (!bNativeAmbience && IsFaithful())
 	{
 		const bool bIs3D = (Voice.Flags & AC_SOUND_3D) != 0u;
-		switch (SpawnFaithfulVoice(World, Wave, Bus, Voice.Priority, Voice.ClientPan, Voice.ClientGain, bIs3D, Voice.SoundId))
+		switch (SpawnFaithfulVoice(World, Wave, Bus, Voice.Priority, Voice.ClientPan, Voice.ClientGain, bIs3D, Voice.SoundId,
+			LoudnessTrim))
 		{
 		case ESpawnResult::Played:         ++VoicesRendered; return EVoiceDisposition::FaithfulPlayed;
 		case ESpawnResult::DeviceDeclined: ++DeviceDropped;   return EVoiceDisposition::FaithfulDeviceDeclined;
@@ -372,7 +446,7 @@ UAcAudioDomain::EVoiceDisposition UAcAudioDomain::RouteVoice(
 		// device-declined spawn (audio off / playback disallowed / CreateComponent null / failed to start)
 		// is a device drop (rv-708-4 #1); a concurrency cull is a POLICY drop (PR-D) -- never loss.
 		switch (SpawnBusVoice(World, Wave, Bus, BusName, EBusVoiceMix::Flat, FVector::ZeroVector,
-			Voice.Priority, AcFaithfulMix::GainToLinear(Voice.ClientGain), /*bIsUiSound=*/false,
+			Voice.Priority, ClientLevel, /*bIsUiSound=*/false,
 			/*ClientPan=*/0, /*bIs3D=*/false, /*SoundId=*/0u, Class))
 		{
 		case ESpawnResult::Played:         ++VoicesCenter; ++VoicesRendered; return EVoiceDisposition::CenterPlayed;
@@ -385,7 +459,7 @@ UAcAudioDomain::EVoiceDisposition UAcAudioDomain::RouteVoice(
 	{
 		const bool bIs3D = (Voice.Flags & AC_SOUND_3D) != 0u;
 		switch (SpawnBusVoice(World, Wave, Bus, BusName, EBusVoiceMix::ClientResolved, FVector::ZeroVector,
-			Voice.Priority, AcFaithfulMix::GainToLinear(Voice.ClientGain), /*bIsUiSound=*/false,
+			Voice.Priority, ClientLevel, /*bIsUiSound=*/false,
 			Voice.ClientPan, bIs3D, Voice.SoundId, Class))
 		{
 		case ESpawnResult::Played:         ++VoicesClientResolved; ++VoicesRendered; return EVoiceDisposition::ClientResolvedPlayed;
@@ -406,7 +480,7 @@ UAcAudioDomain::EVoiceDisposition UAcAudioDomain::RouteVoice(
 	const bool bPlayerFocus = Voice.ObjectId == Ctx.PlayerGuid ||
 		(PlayerTargetId != 0u && Voice.ObjectId == PlayerTargetId);
 	switch (SpawnBusVoice(World, Wave, Bus, BusName, EBusVoiceMix::ClientLevel,
-		Placement.Location, Voice.Priority, AcFaithfulMix::GainToLinear(Voice.ClientGain),
+		Placement.Location, Voice.Priority, ClientLevel,
 		/*bIsUiSound=*/false, /*ClientPan=*/0, /*bIs3D=*/false, /*SoundId=*/0u, Class, bPlayerFocus))
 	{
 	case ESpawnResult::Played:

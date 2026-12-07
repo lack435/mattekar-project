@@ -229,7 +229,7 @@ void UAcAudioDomain::UpdateAmbientAudio(const FAcFrameContextV2& Ctx, double Now
 		}
 		const ESpawnResult Result = SpawnBusVoice(
 			Ctx.World, Wave, Bus, FName(TEXT("Ambience")), EBusVoiceMix::Attenuated, Location,
-			Decision.Priority, Decision.Volume);
+			Decision.Priority, Decision.Volume * FindRemasteredLoudnessTrim(Decision.SoundDid));
 		if (Result == ESpawnResult::Played)
 		{
 			++AmbientRendered;

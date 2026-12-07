@@ -113,7 +113,8 @@ bool UAcAudioDomain::PlayInterfaceSound(EAcInterfaceSoundCue Cue)
 		return false;
 	}
 	const ESpawnResult Result = SpawnBusVoice(
-		World, Wave, Bus, FName(TEXT("Interface")), EBusVoiceMix::Flat, FVector::ZeroVector, 1.0f, 1.0f, true);
+		World, Wave, Bus, FName(TEXT("Interface")), EBusVoiceMix::Flat, FVector::ZeroVector, 1.0f,
+		FindRemasteredLoudnessTrim(Did), true);
 	FAcSoundVoice Voice{};
 	Voice.Flags = AC_SOUND_INTERFACE | AC_SOUND_FROM_CENTER;
 	Voice.SoundId = Did;

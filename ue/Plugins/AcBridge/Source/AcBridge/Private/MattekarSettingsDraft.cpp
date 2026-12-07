@@ -348,6 +348,14 @@ void UMattekarSettingsSubsystem::SetDraftHeadphones3D(bool bValue)
 	ApplyPreviewValues();
 }
 
+void UMattekarSettingsSubsystem::SetDraftNormalizeEffects(bool bValue)
+{
+	if (SettingsModel == nullptr || bDisplayConfirmationPending) { return; }
+	SettingsModel->EditDraft().bNormalizeEffects = bValue;
+	SettingsModel->RefreshDirty();
+	ApplyPreviewValues();
+}
+
 void UMattekarSettingsSubsystem::SetDraftMonoDownmix(bool bValue)
 {
 	if (SettingsModel == nullptr || bDisplayConfirmationPending) { return; }

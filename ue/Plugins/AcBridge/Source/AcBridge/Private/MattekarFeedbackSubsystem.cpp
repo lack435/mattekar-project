@@ -242,9 +242,12 @@ void UMattekarFeedbackSubsystem::Send(const FAcFeedbackDraft& Draft, FAcFeedback
 	AcFeedback::FRedactor Redactor = Draft.bIncludeLog ? MakeRedactor() : AcFeedback::FRedactor();
 	bSending = true;
 	PendingDone = MoveTemp(OnDone);
+	// #7455: the id is chosen here and logged with the result, so a report can be found in Sentry by it.
+	PendingEventId = AcFeedback::NewEventId();
 	const TWeakObjectPtr<UMattekarFeedbackSubsystem> WeakThis(this);
 	UE::Tasks::Launch(UE_SOURCE_LOCATION,
-		[WeakThis, Dsn, Report = MoveTemp(Report), Redactor = MoveTemp(Redactor), bIncludeLog = Draft.bIncludeLog]() mutable
+		[WeakThis, Dsn, Report = MoveTemp(Report), Redactor = MoveTemp(Redactor), bIncludeLog = Draft.bIncludeLog,
+			EventId = PendingEventId]() mutable
 		{
 			if (bIncludeLog)
 			{
@@ -254,7 +257,7 @@ void UMattekarFeedbackSubsystem::Send(const FAcFeedbackDraft& Draft, FAcFeedback
 				Log.Bytes.Append(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length());
 				Report.Attachments.Add(MoveTemp(Log));
 			}
-			TArray<uint8> Envelope = AcFeedback::BuildEnvelope(Report, AcFeedback::NewEventId(), NowUnix());
+			TArray<uint8> Envelope = AcFeedback::BuildEnvelope(Report, EventId, NowUnix());
 			AsyncTask(ENamedThreads::GameThread, [WeakThis, Dsn, Envelope = MoveTemp(Envelope)]() mutable
 			{
 				UMattekarFeedbackSubsystem* This = WeakThis.Get();
@@ -308,7 +311,10 @@ void UMattekarFeedbackSubsystem::Finish(const EAcFeedbackSendResult Result, cons
 	bSending = false;
 	FAcFeedbackSendDone Done = MoveTemp(PendingDone);
 	PendingDone.Unbind();
-	UE_LOG(LogAcUi, Log, TEXT("Feedback: %s"), Result == EAcFeedbackSendResult::Sent ? TEXT("report sent") : TEXT("report not sent"));
+	const FString EventId = MoveTemp(PendingEventId);
+	PendingEventId.Reset();
+	UE_LOG(LogAcUi, Log, TEXT("Feedback: %s (event %s)"),
+		Result == EAcFeedbackSendResult::Sent ? TEXT("report sent") : TEXT("report not sent"), *EventId);
 	Done.ExecuteIfBound(Result);
 }
 

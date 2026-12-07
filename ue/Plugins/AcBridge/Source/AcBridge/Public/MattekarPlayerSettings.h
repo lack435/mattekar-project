@@ -331,6 +331,7 @@ public:
 	bool GetHeadphones3D() const { return bHeadphones3D; }
 	bool GetMonoDownmix() const { return bMonoDownmix; }
 	bool GetReducedDynamics() const { return bReducedDynamics; }
+	bool GetNormalizeEffects() const { return bNormalizeEffects; }
 	float GetLookHorizontalSensitivity() const { return LookHorizontalSensitivity; }
 	float GetLookVerticalSensitivity() const { return LookVerticalSensitivity; }
 	bool GetInvertVerticalLook() const { return bInvertVerticalLook; }
@@ -399,6 +400,7 @@ public:
 	void SetHeadphones3D(bool bValue) { bHeadphones3D = bValue; }
 	void SetMonoDownmix(bool bValue) { bMonoDownmix = bValue; }
 	void SetReducedDynamics(bool bValue) { bReducedDynamics = bValue; }
+	void SetNormalizeEffects(bool bValue) { bNormalizeEffects = bValue; }
 	void SetLookHorizontalSensitivity(float Value) { LookHorizontalSensitivity = Value; }
 	void SetLookVerticalSensitivity(float Value) { LookVerticalSensitivity = Value; }
 	void SetInvertVerticalLook(bool bValue) { bInvertVerticalLook = bValue; }
@@ -612,6 +614,11 @@ private:
 
 	UPROPERTY(Config)
 	bool bReducedDynamics = false;
+
+	// Turn the loudest retail waves down toward the corpus level in Remastered (never Original
+	// View). On by default. Additive to schema v7; a profile written before it loads the default.
+	UPROPERTY(Config)
+	bool bNormalizeEffects = true;
 
 	UPROPERTY(Config)
 	float LookHorizontalSensitivity = 1.0f;

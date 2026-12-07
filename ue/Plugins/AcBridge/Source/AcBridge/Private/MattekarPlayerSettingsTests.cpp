@@ -559,6 +559,7 @@ bool FMattekarPresentationAdditiveMigrationTest::RunTest(const FString& Paramete
 	Settings->SetHeadphones3D(true);
 	Settings->SetMonoDownmix(true);
 	Settings->SetReducedDynamics(true);
+	Settings->SetNormalizeEffects(false);
 	Settings->SetLookHorizontalSensitivity(2.25f);
 	Settings->SetLookVerticalSensitivity(2.5f);
 	Settings->SetInvertVerticalLook(true);
@@ -587,6 +588,7 @@ bool FMattekarPresentationAdditiveMigrationTest::RunTest(const FString& Paramete
 	TestTrue(TEXT("headphones 3D survives"), Settings->GetHeadphones3D());
 	TestTrue(TEXT("mono survives"), Settings->GetMonoDownmix());
 	TestTrue(TEXT("reduced dynamics survives"), Settings->GetReducedDynamics());
+	TestFalse(TEXT("loud-sound evening survives"), Settings->GetNormalizeEffects());
 	TestEqual(TEXT("horizontal look survives"), Settings->GetLookHorizontalSensitivity(), 2.25f);
 	TestEqual(TEXT("vertical look survives"), Settings->GetLookVerticalSensitivity(), 2.5f);
 	TestTrue(TEXT("invert look survives"), Settings->GetInvertVerticalLook());

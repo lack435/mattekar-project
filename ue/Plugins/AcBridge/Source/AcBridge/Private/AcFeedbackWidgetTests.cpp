@@ -17,8 +17,13 @@
 #include "Blueprint/WidgetTree.h"
 #include "Engine/GameInstance.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
+#include "Internationalization/Regex.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/OutputDeviceRedirector.h"
+#include "Misc/ScopeLock.h"
+#include "UObject/StrongObjectPtr.h"
 
 #include "AcHudLayoutTestViewport.h"
 
@@ -327,6 +332,115 @@ bool FAcFeedbackEncodeScreenshotTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a JPEG"), Shot.Jpeg.Num() > 2 && Shot.Jpeg[0] == 0xFF && Shot.Jpeg[1] == 0xD8);
 	TestTrue(TEXT("under the screenshot cap"), Shot.Jpeg.Num() <= AcFeedback::MaximumScreenshotBytes);
 	TestFalse(TEXT("an empty frame does not"), AcFeedback::EncodeScreenshot({}, FIntPoint(0, 0), Shot));
+	return true;
+}
+
+namespace AcFeedbackWidgetTests
+{
+	// Keeps the game log's "Feedback: report ..." lines.
+	class FFeedbackLogCapture final : public FOutputDevice
+	{
+	public:
+		FFeedbackLogCapture() { GLog->AddOutputDevice(this); }
+		~FFeedbackLogCapture() override { GLog->RemoveOutputDevice(this); }
+
+		void Serialize(const TCHAR* Text, ELogVerbosity::Type, const FName&) override
+		{
+			const FString Line(Text);
+			if (Line.StartsWith(TEXT("Feedback: report")))
+			{
+				FScopeLock Lock(&Guard);
+				Lines.Add(Line);
+			}
+		}
+
+		TArray<FString> GetLines()
+		{
+			FScopeLock Lock(&Guard);
+			return Lines;
+		}
+
+	private:
+		FCriticalSection Guard;
+		TArray<FString> Lines;
+	};
+
+	struct FSendState
+	{
+		TStrongObjectPtr<UGameInstance> GameInstance;
+		TStrongObjectPtr<UMattekarFeedbackSubsystem> Feedback;
+		FFeedbackLogCapture Log;
+		IConsoleVariable* DevKey = nullptr;
+		FString SavedKey;
+		TOptional<EAcFeedbackSendResult> Result;
+		double Deadline = 0.0;
+
+		~FSendState()
+		{
+			if (DevKey)
+			{
+				DevKey->Set(*SavedKey, ECVF_SetByCode);
+			}
+		}
+	};
+}
+
+// #7455: a send logs the Sentry event id it went as, with its result, so a report can be found by it. Sent to a
+// port on this machine nothing listens on, the report fails, and the failure names the id too.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcFeedbackLogsEventIdTest,
+	"Mattekar.Feedback.LogsTheEventId",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcFeedbackLogsEventIdTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcFeedbackWidgetTests;
+	const TSharedRef<FSendState> State = MakeShared<FSendState>();
+	State->DevKey = IConsoleManager::Get().FindConsoleVariable(TEXT("ac.Feedback.DevDsn"));
+	if (!TestNotNull(TEXT("a developer build has the local key"), State->DevKey))
+	{
+		return false;
+	}
+	State->SavedKey = State->DevKey->GetString();
+	State->DevKey->Set(LocalKey, ECVF_SetByCode);
+	State->GameInstance.Reset(NewObject<UGameInstance>(GetTransientPackage()));
+	State->Feedback.Reset(NewObject<UMattekarFeedbackSubsystem>(State->GameInstance.Get()));
+	State->Feedback->DetachSettingsForTesting();
+
+	FAcFeedbackDraft Draft;
+	Draft.Message = TEXT("Automation test of the feedback event id.");
+	const TWeakPtr<FSendState> Weak = State;
+	State->Feedback->Send(Draft, FAcFeedbackSendDone::CreateLambda([Weak](const EAcFeedbackSendResult Result)
+	{
+		if (const TSharedPtr<FSendState> Pinned = Weak.Pin())
+		{
+			Pinned->Result = Result;
+		}
+	}));
+	State->Deadline = FPlatformTime::Seconds() + 30.0;
+	AddCommand(new FFunctionLatentCommand([this, State]()
+	{
+		// The log may reach its devices a little after the send's answer.
+		const bool bDone = State->Result.IsSet() && State->Log.GetLines().Num() > 0;
+		if (!bDone && FPlatformTime::Seconds() < State->Deadline)
+		{
+			return false;
+		}
+		if (!TestTrue(TEXT("the send ended"), State->Result.IsSet()))
+		{
+			return true;
+		}
+		TestNotEqual(TEXT("nothing listens there"), State->Result.GetValue(), EAcFeedbackSendResult::Sent);
+		const TArray<FString> Lines = State->Log.GetLines();
+		if (!TestEqual(TEXT("one result line"), Lines.Num(), 1))
+		{
+			return true;
+		}
+		const FRegexPattern Pattern(TEXT("^Feedback: report not sent \\(event [0-9a-f]{32}\\)$"));
+		FRegexMatcher Matcher(Pattern, Lines[0]);
+		TestTrue(FString::Printf(TEXT("the line names the event id: '%s'"), *Lines[0]), Matcher.FindNext());
+		return true;
+	}));
 	return true;
 }
 

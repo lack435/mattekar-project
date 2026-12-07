@@ -6,6 +6,7 @@ the fingerprints that do (_portable_command, _step_fingerprint) stay there."""
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import os
@@ -17,8 +18,9 @@ EXPORT_CACHE_SCHEMA = 1
 
 
 
-def _hash_paths(paths, *, root=None):
-    """Hash file contents plus stable names; directories recursively include every regular file."""
+def _hash_paths(paths, *, root=None, skip_python=False):
+    """Hash file contents plus stable names; directories recursively include every regular file
+    (with skip_python, every one but Python source: _python_closure_fingerprint covers that)."""
     files = []
     for value in paths:
         path = Path(value)
@@ -26,9 +28,11 @@ def _hash_paths(paths, *, root=None):
             files.extend(candidate for candidate in path.rglob("*")
                          if candidate.is_file()
                          and "__pycache__" not in candidate.parts
-                         and candidate.suffix.lower() != ".pyc")
+                         and candidate.suffix.lower() != ".pyc"
+                         and not (skip_python and candidate.suffix.lower() == ".py"))
         elif path.is_file():
-            files.append(path)
+            if not (skip_python and path.suffix.lower() == ".py"):
+                files.append(path)
         else:
             raise FileNotFoundError(f"cache fingerprint input missing: {path}")
     files = sorted(set(files), key=lambda value: str(value).replace("\\", "/").encode("utf-8"))
@@ -48,6 +52,96 @@ def _hash_paths(paths, *, root=None):
         with path.open("rb") as handle:
             while chunk := handle.read(1024 * 1024):
                 digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _module_files(module, search_roots):
+    """The source files importing `module` (dotted) executes: each package's __init__.py on the
+    way and the module itself, from the first search root that has it. Empty outside the roots
+    (the standard library, site-packages): those are fingerprinted by the Python version."""
+    parts = module.split(".")
+    for search_root in search_roots:
+        files = []
+        for depth in range(1, len(parts) + 1):
+            base = Path(search_root).joinpath(*parts[:depth])
+            if (base / "__init__.py").is_file():
+                files.append(base / "__init__.py")
+            elif depth == len(parts) and base.with_suffix(".py").is_file():
+                files.append(base.with_suffix(".py"))
+            elif not base.is_dir():
+                break
+        if files:
+            return files
+    return []
+
+
+def _python_import_closure(script, *, root):
+    """Every Python source file under `root` that `script` can run: the script and, transitively,
+    each module named by an import statement anywhere in a file (a lazy import in a function
+    too). The producers import by name only (no importlib), which is what this follows."""
+    script = Path(script).resolve()
+    root = Path(root).resolve()
+    # sys.path as the producers run: the script's folder, the root, and tools/ (which pipeline
+    # modules put on it to import its files top-level).
+    search_roots = (script.parent, root, root / "tools")
+    seen = set()
+    pending = [script]
+    while pending:
+        path = pending.pop()
+        if path in seen:
+            continue
+        seen.add(path)
+        tree = ast.parse(path.read_bytes(), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                modules = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                if node.level:
+                    package = path.parent
+                    for _ in range(node.level - 1):
+                        package = package.parent
+                    try:
+                        prefix = ".".join(package.relative_to(root).parts)
+                    except ValueError:
+                        continue
+                    base = ".".join(part for part in (prefix, node.module or "") if part)
+                else:
+                    base = node.module
+                # `from package import name` may name a submodule or an attribute: follow both.
+                modules = [base] + [f"{base}.{alias.name}" for alias in node.names if alias.name != "*"]
+            else:
+                continue
+            for module in modules:
+                pending.extend(file.resolve() for file in _module_files(module, search_roots))
+    return sorted(seen)
+
+
+def _strip_docstrings(tree):
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            body = node.body
+            if (body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant)
+                    and isinstance(body[0].value.value, str)):
+                node.body = body[1:] or [ast.Pass()]
+    return tree
+
+
+def _python_closure_fingerprint(script, *, root):
+    """Fingerprint the code a Python producer runs (#7427): only the modules it imports, each as
+    its syntax tree without docstrings, so a comment, docstring or layout edit, or an edit to a
+    module beside it that it never imports, does not make the export redo the step. The Python
+    version is fingerprinted beside this (the tree's shape depends on it)."""
+    digest = hashlib.sha256()
+    root = Path(root).resolve()
+    for path in _python_import_closure(script, root=root):
+        try:
+            name = path.relative_to(root).as_posix()
+        except ValueError:
+            name = path.name
+        tree = _strip_docstrings(ast.parse(path.read_bytes(), filename=str(path)))
+        for part in (name.encode("utf-8"), ast.dump(tree).encode("utf-8")):
+            digest.update(len(part).to_bytes(8, "little"))
+            digest.update(part)
     return digest.hexdigest()
 
 

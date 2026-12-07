@@ -24,7 +24,8 @@ struct FAcVolcanicGroundEnvelope;
  * as far as retail drew the card (#3724); a volcano's cards (the world streamer's volcanic ground
  * envelopes, outside the Aerlinthe island study) keep a light over
  * the crater and are scaled up into a broad haze round its rim. An outdoor fixture's halo gets none.
- * While ac.GlowCards shows the retail cards (F6), this gives way.
+ * A card on a world portal's spot was the portal's halo: it gives way while the portal stands there
+ * (UAcWorldPortalComponent::IsNear). While ac.GlowCards shows the retail cards (F6), this gives way.
  */
 UCLASS()
 class UAcGlowCardLightComponent final : public UActorComponent
@@ -102,4 +103,8 @@ private:
 	 *  in view, and until when (world seconds) it keeps checking while its room is placed. */
 	bool bFixtureChecked = false;
 	double FixtureCheckUntilSeconds = -1.;
+	/** Standing on a world portal's spot (the portal's halo, which its own effect stands in for), as of
+	 *  the last ask, and when (world seconds) it asks again. */
+	bool bOnPortal = false;
+	double NextPortalCheckSeconds = 0.;
 };

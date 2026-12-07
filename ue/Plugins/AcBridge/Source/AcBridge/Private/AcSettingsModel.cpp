@@ -61,6 +61,7 @@ FMattekarLocalSettingsValues FMattekarLocalSettingsValues::FromSettings(
 	Values.bHeadphones3D = Settings.GetHeadphones3D();
 	Values.bMonoDownmix = Settings.GetMonoDownmix();
 	Values.bReducedDynamics = Settings.GetReducedDynamics();
+	Values.bNormalizeEffects = Settings.GetNormalizeEffects();
 	Values.LookHorizontalSensitivity = Settings.GetLookHorizontalSensitivity();
 	Values.LookVerticalSensitivity = Settings.GetLookVerticalSensitivity();
 	Values.bInvertVerticalLook = Settings.GetInvertVerticalLook();
@@ -125,6 +126,7 @@ void FMattekarLocalSettingsValues::ApplyTo(UMattekarPlayerSettings& Settings) co
 	Settings.SetHeadphones3D(bHeadphones3D);
 	Settings.SetMonoDownmix(bMonoDownmix);
 	Settings.SetReducedDynamics(bReducedDynamics);
+	Settings.SetNormalizeEffects(bNormalizeEffects);
 	Settings.SetLookHorizontalSensitivity(LookHorizontalSensitivity);
 	Settings.SetLookVerticalSensitivity(LookVerticalSensitivity);
 	Settings.SetInvertVerticalLook(bInvertVerticalLook);
@@ -306,6 +308,7 @@ bool FMattekarLocalSettingsValues::Equals(
 		bHeadphones3D == Other.bHeadphones3D &&
 		bMonoDownmix == Other.bMonoDownmix &&
 		bReducedDynamics == Other.bReducedDynamics &&
+		bNormalizeEffects == Other.bNormalizeEffects &&
 		FMath::IsNearlyEqual(LookHorizontalSensitivity, Other.LookHorizontalSensitivity) &&
 		FMath::IsNearlyEqual(LookVerticalSensitivity, Other.LookVerticalSensitivity) &&
 		bInvertVerticalLook == Other.bInvertVerticalLook &&

@@ -58,7 +58,7 @@ from tools.rendition import meshrep_cache_v1 as meshrep_cache  # noqa: E402
 from tools.rendition import process_speed, production_pack_v1 as production  # noqa: E402
 from tools.rendition.cookless_export_cache_v1 import (  # noqa: E402  (re-exported)
     EXPORT_CACHE_SCHEMA, _evict_cache_entry, _export_step_dependencies, _hash_paths, _load_export_cache,
-    _output_stats, _prior_path, _same_bytes, _set_aside_outputs, _settle_priors, _write_export_cache)
+    _output_stats, _python_closure_fingerprint, _prior_path, _same_bytes, _set_aside_outputs, _settle_priors, _write_export_cache)
 
 UPROJECT = str(REPO / "ue" / "Mattekar.uproject")
 CONTENT_ACASSETS = REPO / "ue" / "Content" / "AcAssets"
@@ -90,6 +90,9 @@ class ExportStep:
     command: tuple[str, ...]
     outputs: tuple[Path, ...]
     inputs: tuple[Path, ...] = ()
+    # A Python producer (uses_datpipe=False): its entry script, whose import closure is the code
+    # fingerprinted, and the data files it reads (Python source under them is not hashed raw).
+    producer_script: Path | None = None
     producer_inputs: tuple[Path, ...] = ()
     uses_datpipe: bool = True
     # Some legacy exporters also write undeclared diagnostic GLTF sidecars. Name an earlier step when
@@ -147,13 +150,14 @@ def cookless_export_steps(dat, loose_root, source_dir):
     sd = str(source_dir)
     shared_corpora = [loose_root / "runtime-bound-mesh-corpus.accontent",
                       loose_root / "runtime-particle-meshes.accontent"]
-    def step(label, command, outputs, *, inputs=(), producer_inputs=(), uses_datpipe=True,
-             after=(), previous_output=None, previous_output_args=(), version=1):
+    def step(label, command, outputs, *, inputs=(), producer_script=None, producer_inputs=(),
+             uses_datpipe=True, after=(), previous_output=None, previous_output_args=(), version=1):
         return ExportStep(
             label=label,
             command=tuple(str(value) for value in command),
             outputs=tuple(Path(value) for value in outputs),
             inputs=tuple(Path(value) for value in inputs),
+            producer_script=Path(producer_script) if producer_script is not None else None,
             producer_inputs=tuple(Path(value) for value in producer_inputs),
             uses_datpipe=uses_datpipe,
             after=tuple(after),
@@ -183,12 +187,8 @@ def cookless_export_steps(dat, loose_root, source_dir):
              [water_output / "water_index.acwb", water_output / "water_masks.acwm",
               water_output / "water_surface_registry.acwr", water_output / "water_tiles.acwt",
               water_output / "reconstruction_report_v1.json"],
-               inputs=[water_source],
-               producer_inputs=[water_script.parent,
-                                REPO / "tools" / "rendition" / "strict_json.py",
-                                REPO / "tools" / "rendition" / "catalog_v1.py",
-                                REPO / "tools" / "rendition" / "catalog_model_v1.py",
-                                REPO / "tests" / "water" / "p0",
+               inputs=[water_source], producer_script=water_script,
+               producer_inputs=[REPO / "tests" / "water" / "p0",
                               REPO / "tests" / "water" / "p1" / "classifier_overrides_v2.json",
                               REPO / "tests" / "presentation" / "p0" / "references"
                                      / "water-beach-fort-reference.json"],
@@ -213,15 +213,18 @@ def cookless_export_steps(dat, loose_root, source_dir):
                        water_output / "water_masks.acwm",
                        loose_root / "biome_scenery_footprints_v1.acbf",
                         loose_root / "terrain_control.bin"],
+               producer_script=biome_script,
+               # tools/biome for its data (data/, the outcrop recipes); its code is the closure.
                producer_inputs=[biome_script.parent,
-                                REPO / "tools" / "water" / "contracts_v1.py",
-                                REPO / "tools" / "rendition" / "strict_json.py",
-                                REPO / "tools" / "rendition" / "catalog_v1.py",
-                                REPO / "tools" / "rendition" / "catalog_model_v1.py",
                                 REPO / "tests" / "biome" / "p0" / "contracts_v1",
                               REPO / "tests" / "water" / "p0",
                               REPO / "tests" / "presentation" / "p0" / "references"
-                                     / "water-beach-fort-reference.json"],
+                                     / "water-beach-fort-reference.json",
+                              # The volcanic relief meshes the outcrop and wall builders fit
+                              # (the bundle carries exactly these, make_product_bundle).
+                              *(REPO / "ue" / "SourceArt" / "Mattekar" / "Rendition" / "Biome"
+                                / "R3" / "VolcanicFractureRelief" / f"volcanic-fracture-{name}.mesh.json"
+                                for name in ("crown", "flakes", "ribbon", "shelf", "split"))],
              uses_datpipe=False),
         # --- the long runtime corpora (.accontent) ---
         step("runtime restored textures", dp(["export-runtime-restored-textures", "--out", lr]),
@@ -383,6 +386,11 @@ def _step_fingerprint(step, dat_fingerprint, datpipe_fingerprint):
     inputs_fingerprint = _hash_paths(step.inputs, root=REPO) if step.inputs else None
     if step.uses_datpipe:
         producer_fingerprint = datpipe_fingerprint
+    elif step.producer_script is not None:
+        producer_fingerprint = {
+            "code": _python_closure_fingerprint(step.producer_script, root=REPO),
+            "data": _hash_paths(step.producer_inputs, root=REPO, skip_python=True),
+        }
     else:
         producer_fingerprint = _hash_paths(step.producer_inputs, root=REPO)
     model = {

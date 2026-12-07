@@ -442,18 +442,62 @@ class CooklessInstallV1Tests(unittest.TestCase):
             self.assertIn(pack.REPO / "tests" / "water" / "p0", water.producer_inputs)
             self.assertIn(pack.REPO / "tests" / "biome" / "p0" / "contracts_v1",
                           biome.producer_inputs)
-            self.assertIn(pack.REPO / "tools" / "rendition" / "strict_json.py",
-                          water.producer_inputs)
-            self.assertIn(pack.REPO / "tools" / "rendition" / "catalog_v1.py",
-                          water.producer_inputs)
-            self.assertIn(pack.REPO / "tools" / "rendition" / "catalog_model_v1.py",
-                          water.producer_inputs)
-            self.assertIn(pack.REPO / "tools" / "water" / "contracts_v1.py",
-                          biome.producer_inputs)
-            self.assertIn(pack.REPO / "tools" / "rendition" / "catalog_v1.py",
-                          biome.producer_inputs)
-            self.assertIn(pack.REPO / "tools" / "rendition" / "catalog_model_v1.py",
-                          biome.producer_inputs)
+            # The Python producers' code is their import closure, which reaches the shared modules.
+            from tools.rendition.cookless_export_cache_v1 import _python_import_closure
+            for producer, module in ((water, "tools/rendition/catalog_v1.py"),
+                                     (biome, "tools/water/contracts_v1.py")):
+                self.assertIn((pack.REPO / module).resolve(),
+                              _python_import_closure(producer.producer_script, root=pack.REPO))
+
+    def test_python_producer_fingerprint_follows_what_changes_its_output(self):
+        """#7427: a Python producer's step reruns for a code or data change it runs on, not for a
+        comment or docstring edit, or an edit to a module beside it that it never imports."""
+        from tools.rendition import cookless_content_pack_v1 as pack
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            package = root / "tools" / "fake"
+            package.mkdir(parents=True)
+            (root / "tools" / "__init__.py").write_text("", encoding="ascii")
+            (package / "__init__.py").write_text("", encoding="ascii")
+            script = package / "produce.py"
+            script.write_text("from tools.fake import shared\n\ndef main():\n"
+                              "    from . import lazy\n    return shared.SCALE\n", encoding="ascii")
+            shared = package / "shared.py"
+            shared.write_text('"""Shared."""\nSCALE = 2  # the factor\n', encoding="ascii")
+            (package / "lazy.py").write_text("OFFSET = 1\n", encoding="ascii")
+            unrelated = package / "preview.py"
+            unrelated.write_text("WIDTH = 640\n", encoding="ascii")
+            table = package / "table.json"
+            table.write_text("{}", encoding="ascii")
+            output = root / "out.bin"
+            cache = root / "cache.json"
+            step = pack.ExportStep("python producer", ("python", str(script)), (output,),
+                                   producer_script=script, producer_inputs=(package,),
+                                   uses_datpipe=False)
+            calls = []
+
+            def run(label, command, timings):
+                calls.append(label)
+                output.write_bytes(b"out")
+                return True
+
+            def export():
+                self.assertTrue(pack._run_cached_export_steps(
+                    [step], cache, "dat-v1", "datpipe-v1", []))
+                return len(calls)
+
+            with mock.patch.object(pack, "REPO", root), \
+                    mock.patch.object(pack, "_run", side_effect=run):
+                self.assertEqual(export(), 1)
+                shared.write_text('"""Shared, reworded."""\n\n# moved\nSCALE = 2\n', encoding="ascii")
+                unrelated.write_text("WIDTH = 1280\n", encoding="ascii")
+                self.assertEqual(export(), 1, "comment, docstring or unimported-module edit")
+                shared.write_text("SCALE = 3\n", encoding="ascii")
+                self.assertEqual(export(), 2, "code the producer imports")
+                (package / "lazy.py").write_text("OFFSET = 2\n", encoding="ascii")
+                self.assertEqual(export(), 3, "a module it imports lazily")
+                table.write_text('{"a": 1}', encoding="ascii")
+                self.assertEqual(export(), 4, "data beside it")
 
     def test_export_cache_hits_and_invalidates_inputs_or_missing_outputs(self):
         from tools.rendition import cookless_content_pack_v1 as pack

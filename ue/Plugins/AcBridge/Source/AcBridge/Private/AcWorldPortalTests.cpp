@@ -4,6 +4,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/SceneComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Engine/Texture2D.h"
 #include "Engine/SkeletalMesh.h"
@@ -166,5 +167,37 @@ bool FAcWorldPortalLifecycleTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Gameplay collision is unchanged"), Source->GetCollisionEnabled(), ECollisionEnabled::QueryOnly);
 	World->DestroyWorld(false);
 	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcWorldPortalNearTest, "Mattekar.Rendering.WorldPortal.Near",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// A glow card on a portal's spot gives way to the portal's effect (MATTEKAR-7): it asks whether one
+// stands there, in its own world, for as long as the portal does.
+bool FAcWorldPortalNearTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	UWorld* Other = UWorld::CreateWorld(EWorldType::Game, false);
+	ON_SCOPE_EXIT
+	{
+		World->DestroyWorld(false);
+		Other->DestroyWorld(false);
+	};
+	AActor* Actor = World->SpawnActor<AActor>();
+	USceneComponent* Root = NewObject<USceneComponent>(Actor);
+	Actor->SetRootComponent(Root);
+	Root->RegisterComponent();
+	Actor->SetActorLocation(FVector(1000, 0, 0));
+	const FVector OnSpot(1003, 4, 7);
+	TestFalse(TEXT("No portal yet"), UAcWorldPortalComponent::IsNear(*World, OnSpot, 30.f));
+	UAcWorldPortalComponent* Portal = NewObject<UAcWorldPortalComponent>(Actor);
+	Actor->AddInstanceComponent(Portal);
+	Portal->RegisterComponent();
+	TestTrue(TEXT("A card on the portal's spot"), UAcWorldPortalComponent::IsNear(*World, OnSpot, 30.f));
+	TestFalse(TEXT("A card a step off the spot"), UAcWorldPortalComponent::IsNear(*World, FVector(1060, 0, 0), 30.f));
+	TestFalse(TEXT("The same spot in another world"), UAcWorldPortalComponent::IsNear(*Other, OnSpot, 30.f));
+	Portal->DestroyComponent();
+	TestFalse(TEXT("A portal that has gone"), UAcWorldPortalComponent::IsNear(*World, OnSpot, 30.f));
+	return !HasAnyErrors();
 }
 #endif

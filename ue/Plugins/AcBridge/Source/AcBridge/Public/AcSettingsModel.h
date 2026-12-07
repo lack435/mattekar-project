@@ -137,6 +137,8 @@ struct ACBRIDGE_API FMattekarLocalSettingsValues
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Settings")
 	bool bReducedDynamics = false;
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Settings")
+	bool bNormalizeEffects = true;
+	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Settings")
 	float LookHorizontalSensitivity = 1.0f;
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Settings")
 	float LookVerticalSensitivity = 1.0f;

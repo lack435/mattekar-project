@@ -21,6 +21,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "MattekarRenditionSubsystem.h"
 #include "Misc/ScopeExit.h"
+#include "UObject/UObjectIterator.h"
 
 static const FSoftObjectPath WorldPortalMaterialPath(
 	TEXT("/Game/Mattekar/RuntimeContent/Effects/WorldPortal/M_AcWorldPortal.M_AcWorldPortal"));
@@ -76,6 +77,22 @@ bool UAcWorldPortalComponent::IsPortalLight(const ULightComponent& Light)
 {
 	const AActor* Owner = Light.GetOwner();
 	return Owner && Owner->FindComponentByClass<UAcWorldPortalComponent>();
+}
+
+bool UAcWorldPortalComponent::IsNear(const UWorld& World, const FVector& Location, float RadiusCm)
+{
+	const double RadiusSquared = FMath::Square(static_cast<double>(RadiusCm));
+	for (TObjectIterator<UAcWorldPortalComponent> It; It; ++It)
+	{
+		const UAcWorldPortalComponent* Portal = *It;
+		const AActor* Owner = Portal->GetOwner();
+		if (Owner && Portal->GetWorld() == &World && Portal->IsRegistered() && !Portal->IsBeingDestroyed() &&
+			FVector::DistSquared(Owner->GetActorLocation(), Location) <= RadiusSquared)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 UAcWorldPortalComponent::UAcWorldPortalComponent()
