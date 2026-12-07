@@ -1,0 +1,72 @@
+{
+  "asset_id": "herb-wormwood",
+  "authored_revision": 1,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_desert_broad_strokes.py",
+    "export_collection": "AUTHORED_EXPORT",
+    "object": "SM_HerbWormwood",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Wormwood",
+  "export": {
+    "format": "glb",
+    "relative_path": "exports/desert-broad-strokes/herb-wormwood.glb",
+    "sha256": "a4fda71c571f35a0bd2ad5e1461aad68359cb89bc95b9864c8f800b1cd1319b0"
+  },
+  "geometry": {
+    "bounds": {
+      "max_m": [
+        0.3671982,
+        0.3227794,
+        0.527
+      ],
+      "min_m": [
+        -0.3339344,
+        -0.3679939,
+        0.0018626
+      ],
+      "size_m": [
+        0.7011326,
+        0.6907733,
+        0.5251374
+      ]
+    },
+    "layer": "Micro",
+    "pivot_convention": "bottom-centered",
+    "placement_note": "Low collisionless presentation accent; no retail anchor.",
+    "triangles": 3668,
+    "vertices": 7028,
+    "wind_color_attribute": "COLOR_0",
+    "wind_color_channel": "A"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "relative_path": "exports/desert-broad-strokes/herb-wormwood.mesh.json",
+    "schema": "mattekar.authored-static-mesh.v1",
+    "sha256": "636de4f709d6628c16e5fcc9a3a7a74a0235f8676ea6718cadd0cfdd1435b582"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "Original geometry and vertex colors from written art direction. No retail pixels, geometry, textures or extracted measurements are generation inputs.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "Broad-strokes desert candidate, not final density or material calibration. Decorative only; no harvesting or gameplay."
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/desert-broad-strokes/desert-broad-strokes.blend",
+    "scripts/blender/generate_temperate_forest_kit.py",
+    "scripts/blender/generate_desert_broad_strokes.py",
+    "scripts/blender/generate_temperate_spell_botanicals.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "integrated"
+}

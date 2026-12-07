@@ -1,0 +1,208 @@
+# ---- Build output (C++ / MSBuild) ----
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+Win32/
+*.obj
+*.ilk
+*.pdb
+*.exp
+*.lib
+*.dll
+*.exe
+# include tilith mcp
+!tools/tilth/tilth.exe
+# include the cross-model review mcp server
+!tools/cross-review/cross-review.exe
+# include the Codex image-generation mcp server
+!tools/codex-imagegen/codex-imagegen.exe
+# codex-imagegen's default scratch output (images expire with their session)
+generated-images/
+# keep the original client out of the repo if anyone copies it in
+acclient.exe
+acclient.pdb
+
+# ---- Visual Studio / Rider ----
+.vs/
+.idea/
+# Codex local state is ignored except for shared project configuration and hooks.
+.codex/*
+!.codex/config.toml
+!.codex/hooks.json
+*.user
+*.suo
+*.VC.db
+*.VC.VC.opendb
+
+# ---- Unreal Engine project ----
+# Generated build output anywhere under ue/ (project and plugins).
+ue/**/Binaries/
+ue/**/Intermediate/
+ue/Binaries/
+# ue/Build is generated output EXCEPT the checked-in packaged-game icon
+# (Build/Windows/Application.ico -- UBT bakes it into the game exe at package time).
+ue/Build/*
+!ue/Build/Windows/
+ue/Build/Windows/*
+!ue/Build/Windows/Application.ico
+ue/DerivedDataCache/
+ue/Intermediate/
+# ue/Saved is generated, EXCEPT the checked-in project-scoped UBT config
+# (Saved/UnrealBuildTool/BuildConfiguration.xml -- disables UBA repo-wide).
+ue/Saved/*
+!ue/Saved/UnrealBuildTool/
+ue/Saved/UnrealBuildTool/*
+!ue/Saved/UnrealBuildTool/BuildConfiguration.xml
+ue/.vs/
+*.VC.db
+# keep config, content, and source; ignore the generated solution + VS component config
+ue/*.sln
+ue/*.slnx
+ue/.vsconfig
+
+# ---- Python (re/tools) ----
+__pycache__/
+*.pyc
+
+# ---- .NET (datpipe / mcp if C#) ----
+[Bb]in/
+[Oo]bj/
+*.nupkg
+
+# ---- datpipe exported assets (generated from the user's own DATs) ----
+datpipe/out*/
+
+# ---- UE assets imported from the user's own DATs (large, regenerated via
+#      ue/Tools/import_assets.py from datpipe output) ----
+ue/Content/AcAssets/
+# Temporary art auditions are not shipped runtime packages.
+ue/Content/Mattekar/ArtPreview/
+# Private, unpromoted crystalline-pillar editor audition; never a shipping dependency.
+ue/Content/Developers/Codex/VolcanicPillarStudy/
+ue/Content/Developers/DeadwoodPreview/
+ue/Content/Developers/HoltburgRoadDepth/
+ue/Content/Developers/HoltburgArrivalRoadDepth/
+
+# ---- generated rendition activation state (recreated every editor/game run; the
+#      bootstrap holds install.lock for the process lifetime -- see docs/packaging.md).
+#      Base/BaseProof/Biome are committed pack content; Local/ and install.lock are not. ----
+ue/Content/Mattekar/Rendition/install.lock
+ue/Content/Mattekar/Rendition/Local/
+# ---- shipped meshrep cache (~490 MB of .mkrep distance fields / Lumen cards written by
+#      AcBridgeEditor.AcMeshRepPrecompute; staged and bound at package time -- issue #1182) ----
+ue/Content/Mattekar/Rendition/MeshRepCache/
+ue/Content/Mattekar/Rendition/BiomeCoverage/
+ue/Content/Mattekar/Rendition/BiomeFamilyDressing/
+ue/Content/Mattekar/Rendition/BiomeGroundFields/
+ue/Content/Mattekar/Rendition/BiomeTownWear/
+ue/Content/Mattekar/Rendition/BiomeCanyon/
+ue/Content/Mattekar/Rendition/BiomeTundra/
+ue/Content/Mattekar/Rendition/.tundra-*/
+ue/Content/Mattekar/Rendition/BiomeObsidian/
+ue/Content/Mattekar/Rendition/BiomeWetland/
+ue/Content/Mattekar/Rendition/BiomeDesertCoast/
+ue/Content/Mattekar/Rendition/BiomeBarrenMountains/
+ue/Content/Mattekar/Rendition/.obsidian-*/
+ue/Content/Mattekar/Rendition/.canyon-*/
+# The tier bakes assemble each chunk in a sibling scratch directory and remove it at the end.
+ue/Content/Mattekar/Rendition/.BiomeCoverage.bake.tmp/
+ue/Content/Mattekar/Rendition/.BiomeFamilyDressing.bake.tmp/
+
+# ---- Node (mcp if TypeScript) ----
+node_modules/
+dist/
+*.tsbuildinfo
+
+# ---- engine fork submodule working tree (huge; fetched at build time) ----
+engine/
+
+# ---- third-party rendering plugins (ADR 0042, issue #1147) ----
+# NVIDIA DLSS / Streamline are licence-gated (RTX SDK EULA): each developer installs their
+# own download via `setup.bat --nvidia-zip` / tools/third_party_plugins.py. Never committed.
+ue/Plugins/third_party/NVIDIA/
+# The AMD FSR plugin SOURCE is tracked; its signed FidelityFX DLLs (plus the redistribution
+# notice that must travel with them) are fetched from AMD's FidelityFX SDK repo into this one folder. Installer
+# stamps are never committed.
+ue/Plugins/third_party/AMD/FSR/Source/fidelityfx-sdk/Kits/FidelityFX/signedbin/
+ue/Plugins/third_party/**/.provisioned.json
+# (The installer stages both trees under dist/third_party/staging -- gitignored with dist/
+# and outside ue/Plugins so the engine never mounts a half-built plugin -- then swaps.)
+
+# ---- ADR 0009: self-contained toolchain caches at the repo root (all gitignored) ----
+# /ACE       optional ACE server clone, read only by mcp/gen_ace_commands.py
+# /dat       DAT cache (copied from the retail install; immune to the live-client lock)
+# /re-tools  opt-in RE toolchain: cvdump, Ghidra, x64dbg, portable JDK (--with-re)
+/ACE/
+/dat/
+/re-tools/
+/art-tools/
+
+# ---- OS / misc ----
+Thumbs.db
+.DS_Store
+*.log
+
+# editor-generated config cruft (AndroidFileServer token etc.); commit intentional config explicitly.
+# DefaultInput.ini is not listed: it selects Enhanced Input, and a packaged build stages it into its
+# pak, so it is tracked like any other file.
+ue/Config/DefaultEngine.ini
+ue/Config/DefaultEditor.ini
+
+# Generated export output at the repo root (datpipe --out ../out/...).
+/out/
+
+# Cursor-cert (ADR 0024 C1c-2) run artifacts: JSON/JUnit bundles from cursor_certify /
+# the CI replay step and the MCP tool's per-run dirs. Regenerable, never committed.
+/test-results/
+
+# Frida harness event logs (AC_*_LOG default paths).
+re/tools/frida/*_log.txt
+# Raw probe captures. Per-run artifacts -- the iids and values never reproduce, so the
+# findings live in re/offsets/*.md and the capture itself is scratch.
+re/tools/frida/*_capture.json
+# Raw message corpora contain live session traffic.
+*.amcr
+*.env
+
+# ADR 0027 P3: learned-model weights are no longer used by the EPX recipe; never commit them
+tools/interface_art/models/
+
+# Local Base pak copy for dev publishing -- generated artifact, never committed
+ue/Content/Paks/
+
+# Local skill-eval scratch (skill-creator harness artifacts -- never committed)
+.claude/skills/*-eval/
+# Generated by UBT from the exact independent SourceArt creature payloads.
+ue/Content/Mattekar/CreaturePayloads/
+# Generated by UBT from the Remastered item payloads in SourceArt.
+ue/Content/Mattekar/ItemPayloads/
+# Generated by UBT from the promoted worn payloads in SourceArt (ADR 0056).
+ue/Content/Mattekar/WornPayloads/
+# Generated by UBT from the wide Olthoi room recipe payload in SourceArt.
+ue/Content/Mattekar/OlthoiWideRooms/
+# Generated by UBT from the promoted CC0 instrument bank in SourceArt.
+ue/Content/Mattekar/Audio/Music/
+# Generated by UBT from the tracked weather and Sho gate bell recordings in SourceArt.
+ue/Content/Mattekar/Audio/Weather/
+ue/Content/Mattekar/Audio/ShoGateBells/
+# The music bank recordings are fetched from the art-lab LFS store by the hashes in its
+# tracked manifest.json (ADR 0048; py -m tools.music.fetch_bank).
+ue/SourceArt/Mattekar/Audio/Music/*.wav
+ue/SourceArt/Mattekar/Audio/Music/*.part
+# The Remastered item icon textures are fetched from the art-lab LFS store by the hashes in the tracked
+# provenance.json (ADR 0051; py -m tools.interface_art.fetch_item_icons). The payload PNGs beside it are
+# regenerated by promotion from the art-lab finals it names, and only the import reads them.
+ue/Content/Mattekar/UI/RemasteredItemIcons/*.uasset
+ue/Content/Mattekar/UI/RemasteredItemIcons/*.part
+ue/SourceArt/Mattekar/UI/RemasteredItemIcons/*.png
+# The Remastered item payloads are fetched from the art-lab LFS store by the hashes in the tracked
+# Items/manifest.json (ADR 0052; py -m tools.items.fetch_payloads); registrations.json stays tracked.
+ue/SourceArt/Mattekar/Items/*/
+# The promoted worn payloads, the same way (ADR 0056 section 7; py -m tools.garments.fetch_payloads).
+ue/SourceArt/Mattekar/Worn/*/
+# BuildCookRun -createreleaseversion output and the DLC cooks of mods (tools/ui_mod_pak.py).
+ue/Releases/
+ue/Mods/*/Saved/

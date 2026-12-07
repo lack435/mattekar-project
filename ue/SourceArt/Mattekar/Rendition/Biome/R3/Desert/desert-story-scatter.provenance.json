@@ -1,0 +1,70 @@
+{
+  "asset_id": "desert-story-scatter",
+  "authored_revision": 3,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_desert_kit.py",
+    "export_collection": "AUTHORED_EXPORT",
+    "object": "SM_Desert_StoryScatter_A",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Desert Story Scatter",
+  "export": {
+    "format": "glb",
+    "relative_path": "exports/desert-kit/desert-story-scatter.glb",
+    "sha256": "5563dc5fe81d10990d8dca49733a564bbba8d441b21416f10a906c1a484d947a"
+  },
+  "geometry": {
+    "bounds": {
+      "max_m": [
+        1.37244,
+        0.9839181,
+        0.079
+      ],
+      "min_m": [
+        -1.4939749,
+        -1.0099081,
+        0.003
+      ],
+      "size_m": [
+        2.8664149,
+        1.9938262,
+        0.076
+      ]
+    },
+    "layer": "Micro",
+    "pivot_convention": "bottom-centered",
+    "placement_note": "Cracked earth, salt crust, bone fragments, and dry palm litter; no collision.",
+    "triangles": 178,
+    "vertices": 241,
+    "wind_color_attribute": "COLOR_0",
+    "wind_color_channel": "A"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "relative_path": "exports/desert-kit/desert-story-scatter.mesh.json",
+    "schema": "mattekar.authored-static-mesh.v1",
+    "sha256": "c43fc3fa4350e4d29b93f7a189b922d610a4254417b1e69f117e4ae07a813a6e"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "Clean-room authored after human review of retail silhouette, scale family, palette, and material language only. The generator reads no retail geometry, pixels, textures, or reference-tree files.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "R3 clean-room desert payload selected for bounded Mattekar provider integration."
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/desert-kit/desert-kit.blend",
+    "scripts/blender/generate_desert_kit.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "integrated"
+}

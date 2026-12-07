@@ -1,0 +1,17 @@
+{
+  "schema": "mattekar.product.item-icon-required-dids.v1",
+  "cases": [
+    {
+      "name": "layered_sword",
+      "underlay": "0x060029C3",
+      "base": "0x060029C7",
+      "overlay": "0x060029C4"
+    },
+    {
+      "name": "base_only_stack",
+      "underlay": null,
+      "base": "0x060029C2",
+      "overlay": null
+    }
+  ]
+}

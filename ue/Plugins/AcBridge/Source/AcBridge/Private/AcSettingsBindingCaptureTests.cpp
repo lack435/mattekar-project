@@ -1,0 +1,342 @@
+#include "AcSettingsWidget.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "AcInputActionCatalog.h"
+#include "AcSettingsBindingButton.h"
+#include "AcSettingsModel.h"
+#include "AcUiSlateTestHost.h"
+#include "AcUiPointerTestWindow.h"
+#include "Kit/AcUiButton.h"
+#include "MattekarSettingsSubsystem.h"
+
+#include "Blueprint/WidgetTree.h"
+#include "Engine/GameInstance.h"
+#include "Framework/Application/SlateApplication.h"
+#include "InputCoreTypes.h"
+#include "Misc/App.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+
+#include "AcHudLayoutTestViewport.h"
+#include "AcSettingsWidgetTestAccess.h"
+
+// #2637: Settings > Controls' binding capture takes every key, Delete and Backspace too (retail's spell-selection
+// keys are Delete, Page Down and End, #2590 PR6), so clearing is an explicit control: the capture prompt's Clear, or
+// Delete or Backspace on a binding button that holds the keyboard outside a capture. Escape still cancels.
+
+namespace AcSettingsBindingCaptureTests
+{
+	const FName SelectPrevious(TEXT("spell.select_previous"));
+	const FName SelectNext(TEXT("spell.select_next"));
+	const FName SlotKey(TEXT("spell_bar.1.1"));
+
+	/** The System Menu on Controls, its settings model holding the default bindings and a writable binding scope. */
+	struct FShell
+	{
+		FHudLayoutTestViewport Viewport;
+		UAcSettingsWidget* Widget = nullptr;
+		UMattekarSettingsSubsystem* Settings = nullptr;
+		UAcSettingsModel* Model = nullptr;
+
+		explicit FShell(FAutomationTestBase& Test)
+		{
+			Test.AddExpectedMessage(TEXT("is not a valid local player"), ELogVerbosity::Error,
+				EAutomationExpectedMessageFlags::Contains, -1, false);
+			Widget = CreateWidget<UAcSettingsWidget>(Viewport.World, UAcSettingsWidget::StaticClass());
+			if (Widget == nullptr)
+			{
+				return;
+			}
+			FAcSettingsWidgetTestAccess::Initialize(*Widget);
+			UGameInstance* GameInstance = NewObject<UGameInstance>();
+			Settings = NewObject<UMattekarSettingsSubsystem>(GameInstance);
+			Model = NewObject<UAcSettingsModel>(Settings);
+			Model->SetCommitted(FMattekarLocalSettingsValues{});
+			FAcInputBindingSet Defaults;
+			Defaults.ResetToDefaults();
+			Model->SetBindingsCommitted(Defaults);
+			FAcSettingsWidgetTestAccess::SetSubsystemModel(*Settings, Model);
+			FAcSettingsWidgetTestAccess::SetBindingsWritable(*Settings);
+			Widget->SetSettingsSubsystem(Settings);
+			Widget->ShowSettings(false, TEXT("Controls"));
+		}
+
+		~FShell()
+		{
+			if (Widget != nullptr)
+			{
+				FAcSettingsWidgetTestAccess::SetSubsystemModel(*Settings, nullptr);
+				Widget->SetSettingsSubsystem(nullptr);
+			}
+		}
+
+		/** The draft chord of Action's keyboard and mouse primary binding ("<none>" when unbound). */
+		FString Draft(FName Action) const
+		{
+			const FAcInputChord* Chord = Model->GetDraftBindings().Find(
+				Action, EAcInputBindingDevice::KeyboardMouse, EAcInputBindingSlot::Primary);
+			return Chord != nullptr && Chord->IsValid() ? Chord->ToDisplayString() : FString(TEXT("<none>"));
+		}
+
+		/** Capture Action's keyboard and mouse primary binding from Key, as the shell's preview sees it. */
+		void Capture(FName Action, const FKey& Key) const
+		{
+			Widget->BeginBindingCapture(Action, EAcInputBindingDevice::KeyboardMouse, EAcInputBindingSlot::Primary);
+			FAcSettingsWidgetTestAccess::PreviewKey(*Widget, Key);
+		}
+
+		UAcUiButton* Button(const TCHAR* Name) const
+		{
+			return Cast<UAcUiButton>(Widget->WidgetTree->FindWidget(Name));
+		}
+
+		/** Action's keyboard and mouse primary binding button on the page. */
+		UAcSettingsBindingButton* Binding(FName Action) const
+		{
+			UAcSettingsBindingButton* Found = nullptr;
+			Widget->WidgetTree->ForEachWidget([&Found, Action](UWidget* Child)
+			{
+				UAcSettingsBindingButton* Candidate = Cast<UAcSettingsBindingButton>(Child);
+				if (Candidate != nullptr && Candidate->GetActionId() == Action &&
+					Candidate->GetDevice() == EAcInputBindingDevice::KeyboardMouse &&
+					Candidate->GetBindingSlot() == EAcInputBindingSlot::Primary)
+				{
+					Found = Candidate;
+				}
+			});
+			return Found;
+		}
+	};
+
+	/** How a binding of Key alone reads (as Draft reports it). */
+	FString Display(const FKey& Key)
+	{
+		FAcInputChord Chord;
+		Chord.Key = Key;
+		return Chord.ToDisplayString();
+	}
+
+	/** A key no default binding uses, so a capture of it lands without a conflict. */
+	FKey UnusedKey(const UAcSettingsModel& Model)
+	{
+		for (const FKey& Key : {EKeys::F7, EKeys::F8, EKeys::F9, EKeys::F10, EKeys::NumPadSeven, EKeys::NumPadNine})
+		{
+			const bool bUsed = Model.GetDraftBindings().Entries.ContainsByPredicate(
+				[&Key](const FAcInputBindingEntry& Entry) { return Entry.Chord.IsValid() && Entry.Chord.Key == Key; });
+			if (!bUsed)
+			{
+				return Key;
+			}
+		}
+		return FKey();
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcSettingsBindingCaptureDeleteTest,
+	"Mattekar.UI.Settings.Bindings.CaptureTakesDeleteAndClearClears",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+/**
+ * Select Previous Spell rebound, then captured back to Delete; Backspace binds too; Escape cancels and changes
+ * nothing; the prompt's Clear clears; a key already in use still asks to Replace (Clear hidden there).
+ */
+bool FAcSettingsBindingCaptureDeleteTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcSettingsBindingCaptureTests;
+	FShell Shell(*this);
+	if (!TestNotNull(TEXT("the Settings shell is built"), Shell.Widget))
+	{
+		return false;
+	}
+	TestEqual(TEXT("Select Previous Spell starts on Delete"), Shell.Draft(SelectPrevious), Display(EKeys::Delete));
+	const FKey Other = UnusedKey(*Shell.Model);
+	if (!TestTrue(TEXT("a key no default uses"), Other.IsValid()))
+	{
+		return false;
+	}
+
+	// Rebound away from Delete, then captured back to it: Delete is a key like any other.
+	Shell.Capture(SelectPrevious, Other);
+	TestEqual(TEXT("rebound to another key"), Shell.Draft(SelectPrevious), Display(Other));
+	Shell.Capture(SelectPrevious, EKeys::Delete);
+	TestEqual(TEXT("Delete captured binds Delete"), Shell.Draft(SelectPrevious), Display(EKeys::Delete));
+	TestFalse(TEXT("the capture ended"), FAcSettingsWidgetTestAccess::IsCapturingBinding(*Shell.Widget));
+	Shell.Capture(SlotKey, EKeys::BackSpace);
+	TestEqual(TEXT("Backspace captured binds Backspace"), Shell.Draft(SlotKey),
+		Display(EKeys::BackSpace));
+
+	// Escape cancels: the binding is unchanged and the capture is over.
+	Shell.Capture(SelectPrevious, EKeys::Escape);
+	TestFalse(TEXT("Escape ends the capture"), FAcSettingsWidgetTestAccess::IsCapturingBinding(*Shell.Widget));
+	TestEqual(TEXT("Escape changes nothing"), Shell.Draft(SelectPrevious), Display(EKeys::Delete));
+
+	// The prompt's Clear: shown while a capture waits, it clears the binding being captured.
+	Shell.Widget->BeginBindingCapture(SelectPrevious, EAcInputBindingDevice::KeyboardMouse,
+		EAcInputBindingSlot::Primary);
+	UAcUiButton* Clear = Shell.Button(TEXT("ClearBinding"));
+	if (!TestNotNull(TEXT("the capture prompt has Clear"), Clear))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Clear shows while the capture waits"), Clear->GetVisibility() == ESlateVisibility::Visible);
+	// The prompt is the page's footer, not a row: it shows however far down the captured row is.
+	UWidget* Prompt = Shell.Widget->WidgetTree->FindWidget(TEXT("BindingConflictPanel"));
+	UWidget* Rows = FAcSettingsWidgetTestAccess::Rows(*Shell.Widget);
+	TestTrue(TEXT("the prompt sits outside the scrolled rows"), Prompt != nullptr && Rows != nullptr &&
+		!Prompt->IsChildOf(Rows));
+	Clear->OnClicked.Broadcast();
+	TestEqual(TEXT("Clear clears the binding"), Shell.Draft(SelectPrevious), FString(TEXT("<none>")));
+	TestFalse(TEXT("and ends the capture"), FAcSettingsWidgetTestAccess::IsCapturingBinding(*Shell.Widget));
+	TestTrue(TEXT("the draft is dirty until Apply"), Shell.Model->IsDirty() ||
+		!Shell.Model->GetDraftBindings().Equals(Shell.Model->GetCommittedBindings()));
+	Shell.Capture(SelectPrevious, EKeys::Delete);
+	TestEqual(TEXT("a cleared binding takes Delete back"), Shell.Draft(SelectPrevious), Display(EKeys::Delete));
+
+	// A key in use asks first: Replace shows, Clear does not, and Replace moves it.
+	Shell.Capture(SelectPrevious, EKeys::PageDown);
+	TestEqual(TEXT("a conflict changes nothing yet"), Shell.Draft(SelectPrevious), Display(EKeys::Delete));
+	UAcUiButton* Replace = Shell.Button(TEXT("ReplaceBinding"));
+	Clear = Shell.Button(TEXT("ClearBinding"));
+	if (!TestNotNull(TEXT("the conflict prompt has Replace"), Replace) || !TestNotNull(TEXT("and Clear"), Clear))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Replace shows on a conflict"), Replace->GetVisibility() == ESlateVisibility::Visible);
+	TestFalse(TEXT("Clear does not"), Clear->GetVisibility() == ESlateVisibility::Visible);
+	Replace->OnClicked.Broadcast();
+	TestEqual(TEXT("Replace binds the key"), Shell.Draft(SelectPrevious), Display(EKeys::PageDown));
+	TestEqual(TEXT("and clears it from the other action"), Shell.Draft(SelectNext), FString(TEXT("<none>")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcSettingsBindingShortLabelTest,
+	"Mattekar.UI.Settings.Bindings.ButtonsShowShortKeyNames",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+/**
+ * #3718: a binding button's label is the key's short words, so a long key name is not shrunk to fit the column; its
+ * tooltip (its accessible label) still names the key in full.
+ */
+bool FAcSettingsBindingShortLabelTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcSettingsBindingCaptureTests;
+	FShell Shell(*this);
+	if (!TestNotNull(TEXT("the Settings shell is built"), Shell.Widget))
+	{
+		return false;
+	}
+	const FName Zoom(TEXT("camera.zoom"));
+	UAcSettingsBindingButton* Binding = Shell.Binding(Zoom);
+	if (!TestNotNull(TEXT("Camera Zoom's Key 1 button"), Binding))
+	{
+		return false;
+	}
+	TestEqual(TEXT("Camera Zoom starts on the wheel"), Shell.Draft(Zoom), Display(EKeys::MouseWheelAxis));
+	TestEqual(TEXT("its button reads Wheel"), Binding->GetLabel().ToString(), FString(TEXT("Wheel")));
+	TestTrue(TEXT("its tooltip names the key in full"),
+		Binding->GetAccessibleLabel().ToString().Contains(Display(EKeys::MouseWheelAxis)));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcSettingsBindingPromptPressTest,
+	"Mattekar.UI.Settings.Bindings.PromptButtonsTakeTheirPress",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+/** While a capture waits, a press on the prompt's Clear is Clear's (never a binding); a press elsewhere binds. */
+bool FAcSettingsBindingPromptPressTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcSettingsBindingCaptureTests;
+	if (!FSlateApplication::IsInitialized() || !FApp::CanEverRender())
+	{
+		AddWarning(TEXT("No renderer: the painted checks are skipped"));
+		return true;
+	}
+	FShell Shell(*this);
+	if (!TestNotNull(TEXT("the Settings shell is built"), Shell.Widget))
+	{
+		return false;
+	}
+	AcUiPointerTests::FUiPointerTestWindow Window(Shell.Widget->TakeWidget(), FIntPoint(1920, 1080));
+	ON_SCOPE_EXIT { static_cast<UWidget*>(Shell.Widget)->ReleaseSlateResources(true); };
+	Shell.Widget->BeginBindingCapture(SelectPrevious, EAcInputBindingDevice::KeyboardMouse,
+		EAcInputBindingSlot::Primary);
+	Window.Paint();
+	Window.Paint();
+	Window.Paint();
+	const UAcUiButton* Clear = Shell.Button(TEXT("ClearBinding"));
+	if (!TestNotNull(TEXT("the capture prompt has Clear"), Clear) ||
+		!TestTrue(TEXT("Clear is painted"), Clear->GetCachedWidget().IsValid()))
+	{
+		return false;
+	}
+	const FVector2D Centre = AcUiPointerTests::UiPointerTestCentre(*Clear->GetCachedWidget());
+	TestTrue(FString::Printf(TEXT("Clear is scrolled into the window (%s)"), *Centre.ToString()),
+		Centre.Y > 0.0 && Centre.Y < 1080.0);
+	TestFalse(TEXT("a press on Clear is left to Clear"),
+		FAcSettingsWidgetTestAccess::PreviewPress(*Shell.Widget, EKeys::LeftMouseButton, Centre));
+	TestTrue(TEXT("the capture still waits"), FAcSettingsWidgetTestAccess::IsCapturingBinding(*Shell.Widget));
+	TestEqual(TEXT("and the binding is unchanged"), Shell.Draft(SelectPrevious), Display(EKeys::Delete));
+	// (The middle button is mouse-look's alone, #3699, so the press is the left button's.)
+	TestTrue(TEXT("a press elsewhere is the capture's"), FAcSettingsWidgetTestAccess::PreviewPress(
+		*Shell.Widget, EKeys::LeftMouseButton, FVector2D(4.0, 4.0)));
+	TestFalse(TEXT("which ends it"), FAcSettingsWidgetTestAccess::IsCapturingBinding(*Shell.Widget));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcSettingsBindingKeyboardClearTest,
+	"Mattekar.UI.Settings.Bindings.KeyboardClearsAndCapturesDelete",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+/**
+ * The keyboard's path, through Slate: Delete on a focused binding button clears it; Enter on it starts a capture, in
+ * which Delete binds Delete.
+ */
+bool FAcSettingsBindingKeyboardClearTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcSettingsBindingCaptureTests;
+	if (!FSlateApplication::IsInitialized())
+	{
+		AddWarning(TEXT("No Slate application: the focus checks are skipped"));
+		return true;
+	}
+	FShell Shell(*this);
+	if (!TestNotNull(TEXT("the Settings shell is built"), Shell.Widget))
+	{
+		return false;
+	}
+	FAcUiSlateTestHost Host(Shell.Widget->TakeWidget(), FVector2D(1920.0, 1080.0));
+	ON_SCOPE_EXIT { static_cast<UWidget*>(Shell.Widget)->ReleaseSlateResources(true); };
+	Host.Prepass();
+	UAcSettingsBindingButton* Binding = Shell.Binding(SelectPrevious);
+	if (!TestNotNull(TEXT("Select Previous Spell's Key 1 button"), Binding))
+	{
+		return false;
+	}
+	Binding->SetKeyboardFocus();
+	Host.Prepass();
+	TestTrue(TEXT("the binding button holds the keyboard"), Binding->HasKeyboardFocus());
+	FAcUiSlateTestHost::PressKey(EKeys::Delete);
+	TestEqual(TEXT("Delete on the focused button clears it"), Shell.Draft(SelectPrevious), FString(TEXT("<none>")));
+	TestFalse(TEXT("without starting a capture"), FAcSettingsWidgetTestAccess::IsCapturingBinding(*Shell.Widget));
+
+	// The rebuild after a change hands the keyboard back to the same binding's new button.
+	Host.Prepass();
+	Binding = Shell.Binding(SelectPrevious);
+	if (!TestNotNull(TEXT("the button after the rebuild"), Binding))
+	{
+		return false;
+	}
+	TestTrue(TEXT("which holds the keyboard again"), Binding->HasKeyboardFocus());
+	FAcUiSlateTestHost::PressEnter();
+	TestTrue(TEXT("Enter on it starts a capture"), FAcSettingsWidgetTestAccess::IsCapturingBinding(*Shell.Widget));
+	FAcUiSlateTestHost::PressKey(EKeys::Delete);
+	TestEqual(TEXT("in which Delete binds Delete"), Shell.Draft(SelectPrevious), Display(EKeys::Delete));
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

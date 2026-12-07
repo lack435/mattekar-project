@@ -1,0 +1,6 @@
+{
+  "key_id": "4b5ca51672c3f9b310561aaa316b0ee5426b9e87cbac014b14e3949ee869b353",
+  "pointer": "{\n  \"channel\": \"stable\",\n  \"published\": \"2026-09-26T12:00:00Z\",\n  \"rehearsal\": true,\n  \"release_sha256\": \"258ada571462c243545fc8b47c237ea6ccff804a49dcb783a30027263c54f976\",\n  \"updater\": \"fda0989e61db984705c360ae9cf178a6e2ced5aa5f9e017da5196d78948b28e7\",\n  \"version\": \"2026.09.26.1\"\n}\n",
+  "schema": "mattekar.player-channel.v1",
+  "signature": "MEYCIQDOsYrfZY5Jxi+KaUNN9N41/9U056gSPEQ0JCCyU+SZAwIhAJ8Jv6+ozufNEpWlegVbcHT6K9xOuYjw1XdquscpGQg0"
+}

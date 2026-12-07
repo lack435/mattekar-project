@@ -1,0 +1,72 @@
+{
+  "asset_id": "desert-mineral-fragments",
+  "authored_revision": 1,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_desert_corner.py",
+    "export_collection": "AUTHORED_EXPORT",
+    "object": "SM_DesertMineralFragments",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Mineral fragments",
+  "export": {
+    "format": "glb",
+    "relative_path": "exports/desert-corner/desert-mineral-fragments.glb",
+    "sha256": "ac56d15292a203d868b959b045079519e68ffbf32ffa896258ed36b3a484a3f5"
+  },
+  "geometry": {
+    "bounds": {
+      "max_m": [
+        0.3737789,
+        0.36703,
+        0.0606939
+      ],
+      "min_m": [
+        -0.5219901,
+        -0.2990092,
+        0.002
+      ],
+      "size_m": [
+        0.895769,
+        0.6660392,
+        0.0586939
+      ]
+    },
+    "layer": "Micro",
+    "pivot_convention": "bottom-centered",
+    "placement_note": "Low ochre, pale quartz and rusty chips; tiny dull turquoise inclusion. Collisionless decorative dressing only.",
+    "triangles": 240,
+    "vertices": 157,
+    "wind_color_attribute": "COLOR_0",
+    "wind_color_channel": "A"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "relative_path": "exports/desert-corner/desert-mineral-fragments.mesh.json",
+    "schema": "mattekar.authored-static-mesh.v1",
+    "sha256": "17dc50774dfb639dc4c2f62fa82a98ee9fa40ca17ce1fec901de5de50305acd9"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "Original geometry and vertex colors from written botanical/mineral art direction. No retail or mockup pixels, geometry, textures, reference paths or extracted measurements are generator inputs.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "Selected for bounded desert-corner integration; live art evaluation remains separate from geometry validation. No mature resin trees, harvesting or gameplay behavior."
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/desert-corner/desert-corner.blend",
+    "scripts/blender/generate_temperate_forest_kit.py",
+    "scripts/blender/generate_desert_corner.py",
+    "scripts/blender/generate_temperate_spell_botanicals.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "integrated"
+}

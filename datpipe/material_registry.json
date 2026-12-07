@@ -1,0 +1,215 @@
+{
+  "schema_version": 1,
+  "kind": "Mattekar authored physical material identity registry",
+  "unknown_policy": "Neutral",
+  "profiles": {
+    "Neutral": {
+      "physical_family": "Neutral",
+      "porosity": 0.45,
+      "wet_darkening": 0.76,
+      "wet_roughness": 0.52,
+      "wet_specular": 0.50,
+      "snow_retention": 0.68
+    },
+    "Fabric": {
+      "physical_family": "Fabric",
+      "porosity": 0.92,
+      "wet_darkening": 0.35,
+      "wet_roughness": 0.85,
+      "wet_specular": 0.03,
+      "snow_retention": 0.95
+    },
+    "Leather": {
+      "physical_family": "Leather",
+      "porosity": 0.35,
+      "wet_darkening": 0.68,
+      "wet_roughness": 0.48,
+      "wet_specular": 0.55,
+      "snow_retention": 0.55
+    },
+    "Metal": {
+      "physical_family": "Metal",
+      "porosity": 0.0,
+      "wet_darkening": 0.84,
+      "wet_roughness": 0.10,
+      "wet_specular": 0.95,
+      "snow_retention": 0.28
+    },
+    "Stone": {
+      "physical_family": "Stone",
+      "porosity": 0.05,
+      "wet_darkening": 0.62,
+      "wet_roughness": 0.32,
+      "wet_specular": 0.72,
+      "snow_retention": 0.65
+    },
+    "Wood": {
+      "physical_family": "Wood",
+      "porosity": 0.35,
+      "wet_darkening": 0.58,
+      "wet_roughness": 0.44,
+      "wet_specular": 0.55,
+      "snow_retention": 0.62
+    },
+    "Ceramic": {
+      "physical_family": "Ceramic",
+      "porosity": 0.0,
+      "wet_darkening": 0.92,
+      "wet_roughness": 0.20,
+      "wet_specular": 0.82,
+      "snow_retention": 0.28
+    },
+    "Gem": {
+      "physical_family": "Gem",
+      "porosity": 0.0,
+      "wet_darkening": 0.98,
+      "wet_roughness": 0.08,
+      "wet_specular": 1.0,
+      "snow_retention": 0.10
+    },
+    "Organic": {
+      "physical_family": "Organic",
+      "porosity": 0.65,
+      "wet_darkening": 0.62,
+      "wet_roughness": 0.58,
+      "wet_specular": 0.35,
+      "snow_retention": 0.78
+    }
+  },
+  "client_material_groups": [
+    {
+      "values": [1, 2],
+      "physical_family": "Ceramic",
+      "weather_profile": "Ceramic",
+      "provenance": "ClientMaterialType",
+      "confidence": "Authoritative"
+    },
+    {
+      "values": [3, 4, 5, 6, 7, 8],
+      "physical_family": "Fabric",
+      "weather_profile": "Fabric",
+      "provenance": "ClientMaterialType",
+      "confidence": "Authoritative"
+    },
+    {
+      "range": [9, 50],
+      "physical_family": "Gem",
+      "weather_profile": "Gem",
+      "provenance": "ClientMaterialType",
+      "confidence": "Authoritative"
+    },
+    {
+      "values": [51],
+      "physical_family": "Organic",
+      "weather_profile": "Organic",
+      "provenance": "ClientMaterialType",
+      "confidence": "Authoritative"
+    },
+    {
+      "range": [52, 55],
+      "physical_family": "Leather",
+      "weather_profile": "Leather",
+      "provenance": "ClientMaterialType",
+      "confidence": "Authoritative"
+    },
+    {
+      "range": [56, 64],
+      "physical_family": "Metal",
+      "weather_profile": "Metal",
+      "provenance": "ClientMaterialType",
+      "confidence": "Authoritative"
+    },
+    {
+      "range": [65, 71],
+      "physical_family": "Stone",
+      "weather_profile": "Stone",
+      "provenance": "ClientMaterialType",
+      "confidence": "Authoritative"
+    },
+    {
+      "range": [72, 77],
+      "physical_family": "Wood",
+      "weather_profile": "Wood",
+      "provenance": "ClientMaterialType",
+      "confidence": "Authoritative"
+    }
+  ],
+  "surfaces": {
+    "0x080001A5": {
+      "physical_family": "Stone",
+      "weather_profile": "Stone",
+      "provenance": "AuthoredSurface",
+      "confidence": "High",
+      "evidence": "Audited masonry surface used by representative structures."
+    },
+    "0x080001C8": {
+      "physical_family": "Wood",
+      "weather_profile": "Wood",
+      "provenance": "AuthoredSurface",
+      "confidence": "High",
+      "evidence": "Audited plank surface used by representative scenery."
+    },
+    "0x080001C9": {
+      "physical_family": "Wood",
+      "weather_profile": "Wood",
+      "provenance": "AuthoredSurface",
+      "confidence": "High",
+      "evidence": "Audited companion plank surface."
+    },
+    "0x080006E8": {
+      "physical_family": "Wood",
+      "weather_profile": "Wood",
+      "provenance": "AuthoredSurface",
+      "confidence": "High",
+      "evidence": "Audited structural plank surface."
+    },
+    "0x08000742": {
+      "physical_family": "Organic",
+      "weather_profile": "Organic",
+      "provenance": "AuthoredSurface",
+      "confidence": "High",
+      "evidence": "Audited thatch surface."
+    }
+  },
+  "slot_overrides": [
+    {
+      "gfx_did": "0x010019A5",
+      "surface_did": "0x08000D13",
+      "physical_family": "Fabric",
+      "weather_profile": "Fabric",
+      "provenance": "AuthoredSlotOverride",
+      "confidence": "High",
+      "evidence": "Audited fabric banner slot on a mixed wood-and-fabric object."
+    }
+  ],
+  "representative_matrix": [
+    {
+      "name": "cloth_banner_slot",
+      "gfx_did": "0x010019A5",
+      "surface_did": "0x08000D13",
+      "expected_family": "Fabric",
+      "expected_provenance": "AuthoredSlotOverride"
+    },
+    {
+      "name": "metal_item",
+      "material_type": 64,
+      "surface_did": "0x080001C8",
+      "expected_family": "Metal",
+      "expected_provenance": "ClientMaterialType"
+    },
+    {
+      "name": "stone_building",
+      "gfx_did": "0x0100082E",
+      "surface_did": "0x080001A5",
+      "expected_family": "Stone",
+      "expected_provenance": "AuthoredSurface"
+    },
+    {
+      "name": "wood_scenery",
+      "gfx_did": "0x010019A5",
+      "surface_did": "0x080001C8",
+      "expected_family": "Wood",
+      "expected_provenance": "AuthoredSurface"
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "_comment": "Cooked packages allowed over tools/release_budget.py's PACKAGE_BUDGET_BYTES (#3510), each capped at bytes it may not grow past. This list only shrinks: remove an entry once its package is within budget (the check fails until you do). Adding an entry or raising a cap is a deliberate exception -- prefer making the asset smaller. A package's header drifts by about a KB between cooks, so keep a cap well clear of its measured size (#3556).",
+  "packages": {
+    "Content/Mattekar/Rendition/WorldArt/Gharundim/Arcanum25E3/SM_exterior": 44040192,
+    "Content/Mattekar/Rendition/WorldArt/Gharundim/Bazaar/SM_BazaarExterior": 261095424,
+    "Content/Mattekar/Rendition/WorldArt/Gharundim/BuildingF38/SM_Exterior": 145752064,
+    "Content/Mattekar/Rendition/WorldArt/Gharundim/Smith/SM_Exterior": 157286400,
+    "Content/Mattekar/Rendition/WorldArt/Gharundim/Terrace/SM_TerraceExterior": 80740352,
+    "Content/Mattekar/Rendition/WorldArt/Gharundim/TowerHouse25E6/SM_exterior": 46137344,
+    "Content/Mattekar/Rendition/WorldArt/SharedFortifications/SM_01001117": 58720256,
+    "Content/Mattekar/Rendition/WorldArt/SharedFortifications/SM_01001161": 70254592,
+    "Content/Mattekar/Rendition/WorldArt/Sho/Fletcher/SM_exterior": 81788928,
+    "Content/Mattekar/Rendition/WorldArt/Sho/Scribe/SM_exterior": 90177536,
+    "Content/Mattekar/Rendition/WorldArt/Sho/Smith/SM_exterior": 47185920,
+    "Content/Mattekar/Rendition/WorldArt/Sho/Trader/SM_exterior": 50331648,
+    "Content/Mattekar/Rendition/WorldArt/TemperateBroadleaf/temperate-wind-broadleaf/StaticMeshes/temperate-wind-broadleaf": 49283072,
+    "Content/Mattekar/Rendition/WorldArt/TemperateCorner/temperate-small-twin-broadleaf/StaticMeshes/temperate-small-twin-broadleaf": 61865984,
+    "Content/Mattekar/Rendition/WorldArt/TemperateCorner/temperate-twin-trunk-broadleaf/StaticMeshes/temperate-twin-trunk-broadleaf": 97517568,
+    "Content/Mattekar/Rendition/WorldArt/TemperateWind/temperate-wind-conifer/StaticMeshes/temperate-wind-conifer": 81788928
+  }
+}

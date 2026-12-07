@@ -1,0 +1,188 @@
+{
+  "schema": "mattekar.spell-projectiles.v1",
+  "looks": [
+    {
+      "name": "forcebolt",
+      "system": "/Game/Mattekar/RuntimeContent/Effects/SpellProjectiles/NS_AcSpellForcebolt.NS_AcSpellForcebolt",
+      "impact_system": "/Game/Mattekar/RuntimeContent/Effects/SpellProjectiles/NS_AcSpellForceboltImpact.NS_AcSpellForceboltImpact",
+      "colour": "#F2E6A8",
+      "projectiles": [1667, 7264, 20975],
+      "setups": ["0x020003F3"],
+      "flight": {
+        "0x3200017E": 0,
+        "0x3200017F": 0.5,
+        "0x32000180": 1,
+        "0x320001A8": 0,
+        "0x320001A9": 0.5,
+        "0x320001AA": 1
+      },
+      "impact": {
+        "0x32000156": 0,
+        "0x32000157": 0.5,
+        "0x32000158": 1
+      }
+    },
+    {
+      "name": "whirlingblade",
+      "system": "/Game/Mattekar/RuntimeContent/Effects/SpellProjectiles/NS_AcSpellWhirlingBlade.NS_AcSpellWhirlingBlade",
+      "impact_system": "/Game/Mattekar/RuntimeContent/Effects/SpellProjectiles/NS_AcSpellWhirlingBladeImpact.NS_AcSpellWhirlingBladeImpact",
+      "colour": "#FFD25A",
+      "projectiles": [1636, 7268, 20979],
+      "setups": ["0x020003FC"],
+      "flight": {
+        "0x320001A2": 0,
+        "0x320001A3": 0.5,
+        "0x320001A4": 1,
+        "0x320001A5": 0,
+        "0x320001A6": 0.5,
+        "0x320001A7": 1
+      },
+      "impact": {
+        "0x32000187": 0,
+        "0x32000188": 0.5,
+        "0x32000189": 1,
+        "0x3200018A": 0,
+        "0x3200018B": 0.5,
+        "0x3200018C": 1
+      }
+    },
+    {
+      "name": "shockwave",
+      "system": "/Game/Mattekar/RuntimeContent/Effects/SpellProjectiles/NS_AcSpellShockwave.NS_AcSpellShockwave",
+      "impact_system": "/Game/Mattekar/RuntimeContent/Effects/SpellProjectiles/NS_AcSpellShockwaveImpact.NS_AcSpellShockwaveImpact",
+      "colour": "#E6E2D8",
+      "projectiles": [1634, 7267, 20978],
+      "setups": ["0x020003FA"],
+      "flight": {
+        "0x3200017E": 0,
+        "0x3200017F": 0.5,
+        "0x32000180": 1,
+        "0x320001A8": 0,
+        "0x320001A9": 0.5,
+        "0x320001AA": 1
+      },
+      "impact": {
+        "0x32000156": 0,
+        "0x32000157": 0.5,
+        "0x32000158": 1
+      }
+    },
+    {
+      "name": "acidbolt",
+      "system": "/Game/Mattekar/RuntimeContent/Effects/SpellProjectiles/NS_AcSpellAcidbolt.NS_AcSpellAcidbolt",
+      "impact_system": "/Game/Mattekar/RuntimeContent/Effects/SpellProjectiles/NS_AcSpellAcidboltImpact.NS_AcSpellAcidboltImpact",
+      "colour": "#38FF40",
+      "projectiles": [
+        1633,
+        7262,
+        20973
+      ],
+      "setups": [
+        "0x020003F6"
+      ],
+      "flight": {
+        "0x3200018D": 0,
+        "0x3200018E": 0.5,
+        "0x3200018F": 1
+      },
+      "impact": {
+        "0x32000162": 0,
+        "0x32000163": 0.5,
+        "0x32000164": 1
+      }
+    },
+    {
+      "name": "firebolt",
+      "system": "/Game/Mattekar/RuntimeContent/Effects/SpellProjectiles/NS_AcSpellFirebolt.NS_AcSpellFirebolt",
+      "impact_system": "/Game/Mattekar/RuntimeContent/Effects/SpellProjectiles/NS_AcSpellFireboltImpact.NS_AcSpellFireboltImpact",
+      "colour": "#FF7A1F",
+      "projectiles": [
+        1499,
+        7263,
+        7270,
+        7277,
+        7302,
+        9520,
+        20974
+      ],
+      "setups": [
+        "0x0200040D",
+        "0x02000881"
+      ],
+      "flight": {
+        "0x3200001A": 0,
+        "0x3200001B": 1,
+        "0x3200001C": 0.5,
+        "0x3200019D": 0,
+        "0x3200019E": 1,
+        "0x3200038B": 0.5,
+        "0x320004BB": 1,
+        "0x320005E3": 0,
+        "0x320005E4": 0.5,
+        "0x320005E5": 1
+      },
+      "impact": {
+        "0x32000174": 0,
+        "0x32000175": 0.5,
+        "0x32000176": 1,
+        "0x32000177": 0,
+        "0x32000178": 0.5,
+        "0x32000179": 1
+      }
+    },
+    {
+      "name": "frostbolt",
+      "system": "/Game/Mattekar/RuntimeContent/Effects/SpellProjectiles/NS_AcSpellFrostbolt.NS_AcSpellFrostbolt",
+      "impact_system": "/Game/Mattekar/RuntimeContent/Effects/SpellProjectiles/NS_AcSpellFrostboltImpact.NS_AcSpellFrostboltImpact",
+      "colour": "#8FD8FF",
+      "projectiles": [
+        1503,
+        7265,
+        20976
+      ],
+      "setups": [
+        "0x020003F4"
+      ],
+      "flight": {
+        "0x3200017A": 0,
+        "0x3200017B": 0.5,
+        "0x3200017C": 1,
+        "0x3200019F": 0,
+        "0x320001A0": 0.5,
+        "0x320001A1": 1,
+        "0x3200027D": 1
+      },
+      "impact": {
+        "0x3200014A": 0,
+        "0x3200014B": 0.5,
+        "0x3200014C": 1
+      }
+    },
+    {
+      "name": "lightningbolt",
+      "system": "/Game/Mattekar/RuntimeContent/Effects/SpellProjectiles/NS_AcSpellLightningbolt.NS_AcSpellLightningbolt",
+      "impact_system": "/Game/Mattekar/RuntimeContent/Effects/SpellProjectiles/NS_AcSpellLightningboltImpact.NS_AcSpellLightningboltImpact",
+      "colour": "#B07BFF",
+      "projectiles": [
+        1635,
+        7266,
+        20977
+      ],
+      "setups": [
+        "0x020003F0"
+      ],
+      "flight": {
+        "0x3200012D": 0,
+        "0x3200012E": 0,
+        "0x32000193": 0,
+        "0x32000194": 0.5,
+        "0x32000195": 1
+      },
+      "impact": {
+        "0x3200016E": 0,
+        "0x3200016F": 0.5,
+        "0x32000170": 1
+      }
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "omitted_species": [
+    "species/dry-tuft",
+    "species/fern-clump",
+    "species/glassy-shard",
+    "species/hardy-shrub",
+    "species/reed-clump",
+    "species/snow-grass-tip",
+    "species/wet-litter"
+  ],
+  "records": [
+    {
+      "cast_shadow": false,
+      "lod_policy": "source-static",
+      "setup_did": "0x020003E0",
+      "species_key": "species/desert-pebble"
+    },
+    {
+      "cast_shadow": false,
+      "lod_policy": "source-static",
+      "setup_did": "0x020003E3",
+      "species_key": "species/obsidian-chip"
+    },
+    {
+      "cast_shadow": true,
+      "lod_policy": "source-static",
+      "setup_did": "0x02001292",
+      "species_key": "species/grass-blade"
+    }
+  ],
+  "revision": 1,
+  "schema": "mattekar.biome-species-bindings.v1",
+  "source": "visible retail Micro dressing; species without a suitable small static Setup are Remastered-only"
+}

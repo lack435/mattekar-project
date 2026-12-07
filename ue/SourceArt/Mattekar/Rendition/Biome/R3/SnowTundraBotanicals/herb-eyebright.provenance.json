@@ -1,0 +1,73 @@
+{
+  "asset_id": "herb-eyebright",
+  "authored_revision": 1,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_snow_tundra_botanicals.py",
+    "export_collection": "AUTHORED_EXPORT",
+    "object": "SM_HerbEyebright",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Eyebright",
+  "export": {
+    "format": "glb",
+    "relative_path": "exports/snow-tundra-botanicals/herb-eyebright.glb",
+    "sha256": "5c238598e63e34c0479c5fee5bf74abe49e3fc71835fb1d8f473902b20ca29e4"
+  },
+  "geometry": {
+    "bounds": {
+      "max_m": [
+        0.2462499,
+        0.1648661,
+        0.2396812
+      ],
+      "min_m": [
+        -0.2464986,
+        -0.1309285,
+        0.0036334
+      ],
+      "size_m": [
+        0.4927485,
+        0.2957946,
+        0.2360477
+      ]
+    },
+    "layer": "Micro",
+    "pivot_convention": "bottom-centered",
+    "placement_note": "Low collisionless alpine spell-component plant.",
+    "triangles": 564,
+    "vertices": 601,
+    "wind_color_attribute": "COLOR_0",
+    "wind_color_channel": "A"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "relative_path": "exports/snow-tundra-botanicals/herb-eyebright.mesh.json",
+    "schema": "mattekar.authored-static-mesh.v1",
+    "sha256": "797cc8ef77643314e40bbd12a7233357a9e4e4d0c7148550ffe8ba198d7cbf07"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "Original geometry and vertex colors from written art direction. The retail component sheet supplies names and lore context only; no reference pixels, geometry, textures or extracted measurements are inputs.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "Selected for bounded snow/tundra lore trial; not final art acceptance. Decorative only; no harvesting, inventory, spell-system, collision, or navigation behavior."
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/snow-tundra-botanicals/snow-tundra-botanicals.blend",
+    "scripts/blender/generate_snow_tundra_botanicals.py",
+    "scripts/blender/generate_temperate_forest_kit.py",
+    "scripts/blender/generate_temperate_spell_botanicals.py",
+    "scripts/blender/generate_snow_tundra_corner.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "integrated"
+}

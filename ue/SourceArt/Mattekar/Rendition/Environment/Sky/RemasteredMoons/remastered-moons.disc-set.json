@@ -1,0 +1,111 @@
+{
+  "authored_revision": 2,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "clean_room_note": "Written art direction and deterministic procedural fields sampled on the sphere only. The retail discs were viewed by a human reviewer to describe each moon's identity (palette family and the placement of its landmark features, given below in disc coordinates); no reference pixels, crops, extracted palettes, or measured reference features are generator inputs. The discs are unshaded albedo: the product lights them at runtime.",
+  "disc": {
+    "mask": "albedo alpha (feathered rim)",
+    "resolution": 2048,
+    "shading": "unshaded albedo; the product lights the disc at runtime",
+    "uv_convention": "u right, v down as seen from the sky origin; disc inscribed in the square"
+  },
+  "discs": [
+    {
+      "asset_id": "rezarel-remastered-disc",
+      "display_name": "Rez'arel, the red moon",
+      "gfx_did": "0x01001F67",
+      "maps": [
+        {
+          "relative_path": "source/assets/remastered-moons/maps/rezarel-remastered-disc-albedo.png",
+          "resolution": [
+            2048,
+            2048
+          ],
+          "role": "albedo",
+          "sha256": "fba05a32d04e39367f5e9b39da247e8f2f1d22d61967a060ee990272b7c901cc",
+          "wrap": "clamp"
+        },
+        {
+          "relative_path": "source/assets/remastered-moons/maps/rezarel-remastered-disc-surface.png",
+          "resolution": [
+            2048,
+            2048
+          ],
+          "role": "surface",
+          "sha256": "98626202b947e40fbda06cc9a5986744181e2c43708d2b1025b5cd775fbc2b76",
+          "wrap": "clamp"
+        }
+      ]
+    },
+    {
+      "asset_id": "albarel-remastered-disc",
+      "display_name": "Alb'arel, the pale moon",
+      "gfx_did": "0x01001F6A",
+      "maps": [
+        {
+          "relative_path": "source/assets/remastered-moons/maps/albarel-remastered-disc-albedo.png",
+          "resolution": [
+            2048,
+            2048
+          ],
+          "role": "albedo",
+          "sha256": "ef39bb0da8f0f3bfd8e49c53318b44f8c36ed9f22742f1f712bfea38b92980d7",
+          "wrap": "clamp"
+        },
+        {
+          "relative_path": "source/assets/remastered-moons/maps/albarel-remastered-disc-surface.png",
+          "resolution": [
+            2048,
+            2048
+          ],
+          "role": "surface",
+          "sha256": "005ba5ee4e49ae76848459ed9140042a6cf959a879ab7b17706adb70ee99bdc4",
+          "wrap": "clamp"
+        },
+        {
+          "relative_path": "source/assets/remastered-moons/maps/albarel-remastered-disc-storm.png",
+          "resolution": [
+            1024,
+            1024
+          ],
+          "role": "storm",
+          "sha256": "08100a4a09c985ac17ba8e6453413c15787e74bef94690ab727d3273c680fcfd",
+          "wrap": "clamp"
+        }
+      ],
+      "storm": {
+        "eye": [
+          0.14,
+          0.3
+        ],
+        "resolution": 1024,
+        "sheet_radius": 0.95
+      }
+    }
+  ],
+  "display_name": "Remastered moon discs",
+  "provenance": "ProjectAuthored",
+  "schema": "mattekar.authored-celestial-disc-set.v1",
+  "set_id": "remastered-moons",
+  "source_identity": {
+    "blend_sha256": "985b96c5ba8df7a4bb123cec119f4c6bfaeaa8f7d0387d76a08f37924538acab",
+    "generator_sha256": "c0a708e9f662e55c85a78f0587bf1e84b366d0e31e9ca4cd331ec5d0340f0877",
+    "helper_sha256": {
+      "generate_temperate_forest_kit.py": "be7d56ac7f838d68e8e0f98ad7e4f95d68eb89c0dce29a80ead54abd60bf212e"
+    },
+    "recipe_id": "mattekar-remastered-moons-v2",
+    "recipe_sha256": "5261ac5bb0e9816b325183e64186c9b756c7ea7add162062737053f8efeb8cce"
+  },
+  "spdx_license": "MIT",
+  "storm_sheet": {
+    "animation": "the product projects the sheet around a drifting centre and spins it with differential rotation",
+    "frame": "tangent plane at the storm eye: x right, y up, spanning +-sheet_radius disc radii; RGB cloud colour, A density"
+  },
+  "surface_channels": {
+    "a": "disc_mask",
+    "b": "feature_mask",
+    "g": "atmosphere_haze",
+    "r": "height"
+  }
+}

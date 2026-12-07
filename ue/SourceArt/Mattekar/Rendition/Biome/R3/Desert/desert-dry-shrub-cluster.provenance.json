@@ -1,0 +1,70 @@
+{
+  "asset_id": "desert-dry-shrub-cluster",
+  "authored_revision": 3,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_desert_kit.py",
+    "export_collection": "AUTHORED_EXPORT",
+    "object": "SM_Desert_DryShrubCluster_A",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Dry Shrub Cluster",
+  "export": {
+    "format": "glb",
+    "relative_path": "exports/desert-kit/desert-dry-shrub-cluster.glb",
+    "sha256": "be8a1bced7bff755a385412d983f36e8264287c63518ce032383b52860e99d69"
+  },
+  "geometry": {
+    "bounds": {
+      "max_m": [
+        0.9444871,
+        0.990172,
+        0.6379626
+      ],
+      "min_m": [
+        -0.9053692,
+        -0.4887427,
+        0.004
+      ],
+      "size_m": [
+        1.8498563,
+        1.4789147,
+        0.6339626
+      ]
+    },
+    "layer": "Micro",
+    "pivot_convention": "bottom-centered",
+    "placement_note": "Open thorn-scrub silhouette below obstacle scale; no collision.",
+    "triangles": 232,
+    "vertices": 440,
+    "wind_color_attribute": "COLOR_0",
+    "wind_color_channel": "A"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "relative_path": "exports/desert-kit/desert-dry-shrub-cluster.mesh.json",
+    "schema": "mattekar.authored-static-mesh.v1",
+    "sha256": "8a113ac637e56862bc0ed3be0b15b5842434c99f209db84d3c3e0143cbbbb48e"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "Clean-room authored after human review of retail silhouette, scale family, palette, and material language only. The generator reads no retail geometry, pixels, textures, or reference-tree files.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "R3 clean-room desert payload selected for bounded Mattekar provider integration."
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/desert-kit/desert-kit.blend",
+    "scripts/blender/generate_desert_kit.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "integrated"
+}

@@ -1,0 +1,1583 @@
+{
+  "version": 5,
+  "replacements": [
+    {
+      "setup_id": "0x02000486",
+      "directory": "mattekar"
+    },
+    {
+      "setup_id": "0x02000AAC",
+      "directory": "olthoi-worker"
+    },
+    {
+      "setup_id": "0x02000AAC",
+      "directory": "olthoi-infested-drone",
+      "weenie_class_id": 24270,
+      "corpse_appearance": "7402944919a0e623121b945f1b7996f6bd6fcb92",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000AAC",
+      "directory": "olthoi-infested",
+      "weenie_class_id": 10910,
+      "corpse_appearance": "55961b031a4487b0dffdb50bdb592a0ad49dbacd",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000AAC",
+      "directory": "olthoi-infested",
+      "weenie_class_id": 10911,
+      "corpse_appearance": "55961b031a4487b0dffdb50bdb592a0ad49dbacd",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000AAC",
+      "directory": "olthoi-slasher",
+      "weenie_class_id": 31007,
+      "corpse_appearance": "4e44bd6ba8680f60a36436fd6d6a4eb661909412",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000AAC",
+      "directory": "olthoi-slasher",
+      "weenie_class_id": 24271,
+      "corpse_appearance": "4e44bd6ba8680f60a36436fd6d6a4eb661909412",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000AAC",
+      "directory": "olthoi-slasher",
+      "weenie_class_id": 24272,
+      "corpse_appearance": "4e44bd6ba8680f60a36436fd6d6a4eb661909412",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000AAC",
+      "directory": "olthoi-slasher",
+      "weenie_class_id": 35150,
+      "corpse_appearance": "4e44bd6ba8680f60a36436fd6d6a4eb661909412",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000AAC",
+      "directory": "olthoi-slasher",
+      "weenie_class_id": 87830,
+      "corpse_appearance": "4e44bd6ba8680f60a36436fd6d6a4eb661909412",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000AAC",
+      "directory": "olthoi-slayer",
+      "weenie_class_id": 31008,
+      "corpse_appearance": "5f8aef7b1baced303b1e71e272de5d7ddd6c2b7d",
+      "corpse_scale": 1.100000023841858
+    },
+    {
+      "setup_id": "0x02000AAC",
+      "directory": "olthoi-slayer",
+      "weenie_class_id": 35146,
+      "corpse_appearance": "5f8aef7b1baced303b1e71e272de5d7ddd6c2b7d",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000AAC",
+      "directory": "olthoi-slayer",
+      "weenie_class_id": 29331,
+      "corpse_appearance": "5f8aef7b1baced303b1e71e272de5d7ddd6c2b7d",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000AAA",
+      "directory": "olthoi-soldier"
+    },
+    {
+      "setup_id": "0x02000AAA",
+      "directory": "olthoi-legionary",
+      "weenie_class_id": 25750,
+      "corpse_appearance": "5e1297d5321c019a11b88937761da85d09d9e9fe",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000AAA",
+      "directory": "olthoi-soldier-infested",
+      "weenie_class_id": 10908,
+      "corpse_appearance": "2847cf8117984cb256eeae5de9fe86fae8842849",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000AAA",
+      "directory": "olthoi-legionary",
+      "weenie_class_id": 11481,
+      "corpse_appearance": "5e1297d5321c019a11b88937761da85d09d9e9fe",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000AAA",
+      "directory": "olthoi-legionary",
+      "weenie_class_id": 11695,
+      "corpse_appearance": "5e1297d5321c019a11b88937761da85d09d9e9fe",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000AAA",
+      "directory": "olthoi-legionary",
+      "weenie_class_id": 11728,
+      "corpse_appearance": "5e1297d5321c019a11b88937761da85d09d9e9fe",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000AAA",
+      "directory": "olthoi-legionary",
+      "weenie_class_id": 25751,
+      "corpse_appearance": "5e1297d5321c019a11b88937761da85d09d9e9fe",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000AAA",
+      "directory": "olthoi-legionary",
+      "weenie_class_id": 24302,
+      "corpse_appearance": "5e1297d5321c019a11b88937761da85d09d9e9fe",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000AAA",
+      "directory": "olthoi-soldier-infested",
+      "weenie_class_id": 10909,
+      "corpse_appearance": "2847cf8117984cb256eeae5de9fe86fae8842849",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000197",
+      "directory": "undead"
+    },
+    {
+      "setup_id": "0x020007DD",
+      "directory": "drudge"
+    },
+    {
+      "setup_id": "0x02000E08",
+      "directory": "banderling"
+    },
+    {
+      "setup_id": "0x02000E08",
+      "directory": "banderling-vest",
+      "weenie_class_id": 7085,
+      "corpse_appearance": "fd463f55865e22f40c49f57aa79417185fab91fc",
+      "corpse_scale": 1.2999999523162842
+    },
+    {
+      "setup_id": "0x02000E08",
+      "directory": "banderling-vest",
+      "weenie_class_id": 1669,
+      "corpse_appearance": "fd463f55865e22f40c49f57aa79417185fab91fc",
+      "corpse_scale": 1.2999999523162842
+    },
+    {
+      "setup_id": "0x02000E08",
+      "directory": "banderling-vest",
+      "weenie_class_id": 7345,
+      "corpse_appearance": "fd463f55865e22f40c49f57aa79417185fab91fc",
+      "corpse_scale": 1.25
+    },
+    {
+      "setup_id": "0x02000E08",
+      "directory": "banderling-vest",
+      "weenie_class_id": 35343,
+      "corpse_appearance": "fd463f55865e22f40c49f57aa79417185fab91fc",
+      "corpse_scale": 1.600000023841858
+    },
+    {
+      "setup_id": "0x02000E08",
+      "directory": "banderling-vest",
+      "weenie_class_id": 937,
+      "corpse_appearance": "664e5fb69862f011bfa095e31685f7128b03f684",
+      "corpse_scale": 1.2999999523162842
+    },
+    {
+      "setup_id": "0x02000E08",
+      "directory": "banderling-vest",
+      "weenie_class_id": 1497,
+      "corpse_appearance": "664e5fb69862f011bfa095e31685f7128b03f684",
+      "corpse_scale": 1.399999976158142
+    },
+    {
+      "setup_id": "0x02000E08",
+      "directory": "banderling-vest",
+      "weenie_class_id": 30635,
+      "corpse_appearance": "455df270ae80d38dedcae0a118fcfa9198afa2c5",
+      "corpse_scale": 1.2999999523162842
+    },
+    {
+      "setup_id": "0x02000E08",
+      "directory": "banderling-vest",
+      "weenie_class_id": 30636,
+      "corpse_appearance": "455df270ae80d38dedcae0a118fcfa9198afa2c5",
+      "corpse_scale": 1.2999999523162842
+    },
+    {
+      "setup_id": "0x02000E08",
+      "directory": "banderling-vest",
+      "weenie_class_id": 30637,
+      "corpse_appearance": "455df270ae80d38dedcae0a118fcfa9198afa2c5",
+      "corpse_scale": 1.2999999523162842
+    },
+    {
+      "setup_id": "0x02000E08",
+      "directory": "banderling-armour",
+      "weenie_class_id": 27487,
+      "corpse_appearance": "6374d74c878e2dbfd8eb8a9dd80089d780326a84",
+      "corpse_scale": 1.2999999523162842
+    },
+    {
+      "setup_id": "0x02000E08",
+      "directory": "banderling-armour",
+      "weenie_class_id": 72955,
+      "corpse_appearance": "6374d74c878e2dbfd8eb8a9dd80089d780326a84",
+      "corpse_scale": 1.2999999523162842
+    },
+    {
+      "setup_id": "0x02000E08",
+      "directory": "banderling-armour",
+      "weenie_class_id": 36820,
+      "corpse_appearance": "679393c3a56ee07bbe0cb511172c785e16751b13",
+      "corpse_scale": 1.2999999523162842
+    },
+    {
+      "setup_id": "0x02000E08",
+      "directory": "banderling-armour",
+      "weenie_class_id": 25568,
+      "corpse_appearance": "6f3b9cb6c46977934a0d1da05a0be10cff1e764e",
+      "corpse_scale": 1.5
+    },
+    {
+      "setup_id": "0x02000E08",
+      "directory": "banderling-armour",
+      "weenie_class_id": 8258,
+      "corpse_appearance": "27faeb8708b1bf50da4cf852013fb5c0404371c7",
+      "corpse_scale": 1.7000000476837158
+    },
+    {
+      "setup_id": "0x02000E08",
+      "directory": "banderling-armour",
+      "weenie_class_id": 30898,
+      "corpse_appearance": "e32ef76f7519019f51d60cff6632b493d7470d45",
+      "corpse_scale": 1.2999999523162842
+    },
+    {
+      "setup_id": "0x02000E08",
+      "directory": "banderling-armour",
+      "weenie_class_id": 5658,
+      "corpse_appearance": "27faeb8708b1bf50da4cf852013fb5c0404371c7",
+      "corpse_scale": 1.7000000476837158
+    },
+    {
+      "setup_id": "0x02000E08",
+      "directory": "banderling-armour",
+      "weenie_class_id": 1356,
+      "corpse_appearance": "27faeb8708b1bf50da4cf852013fb5c0404371c7",
+      "corpse_scale": 1.7000000476837158
+    },
+    {
+      "setup_id": "0x02000E08",
+      "directory": "banderling-armour",
+      "weenie_class_id": 35341,
+      "corpse_appearance": "6f3b9cb6c46977934a0d1da05a0be10cff1e764e",
+      "corpse_scale": 1.5
+    },
+    {
+      "setup_id": "0x02000E08",
+      "directory": "banderling-armour",
+      "weenie_class_id": 43488,
+      "corpse_appearance": "6374d74c878e2dbfd8eb8a9dd80089d780326a84",
+      "corpse_scale": 1.2999999523162842
+    },
+    {
+      "setup_id": "0x02000E08",
+      "directory": "banderling-armour",
+      "weenie_class_id": 7333,
+      "corpse_appearance": "e32ef76f7519019f51d60cff6632b493d7470d45",
+      "corpse_scale": 1.2999999523162842
+    },
+    {
+      "setup_id": "0x02000E08",
+      "directory": "banderling-armour",
+      "weenie_class_id": 35342,
+      "corpse_appearance": "6f3b9cb6c46977934a0d1da05a0be10cff1e764e",
+      "corpse_scale": 1.5
+    },
+    {
+      "setup_id": "0x02000E08",
+      "directory": "banderling-armour",
+      "weenie_class_id": 36817,
+      "corpse_appearance": "6374d74c878e2dbfd8eb8a9dd80089d780326a84",
+      "corpse_scale": 1.2999999523162842
+    },
+    {
+      "setup_id": "0x02000E08",
+      "directory": "banderling-armour",
+      "weenie_class_id": 184,
+      "corpse_appearance": "27faeb8708b1bf50da4cf852013fb5c0404371c7",
+      "corpse_scale": 1.7000000476837158
+    },
+    {
+      "setup_id": "0x02000E08",
+      "directory": "banderling-armour",
+      "weenie_class_id": 35338,
+      "corpse_appearance": "6f3b9cb6c46977934a0d1da05a0be10cff1e764e",
+      "corpse_scale": 1.5
+    },
+    {
+      "setup_id": "0x02000E08",
+      "directory": "banderling-armour",
+      "weenie_class_id": 43485,
+      "corpse_appearance": "679393c3a56ee07bbe0cb511172c785e16751b13",
+      "corpse_scale": 1.2999999523162842
+    },
+    {
+      "setup_id": "0x02000E08",
+      "directory": "banderling-armour",
+      "weenie_class_id": 7088,
+      "corpse_appearance": "e32ef76f7519019f51d60cff6632b493d7470d45",
+      "corpse_scale": 1.2999999523162842
+    },
+    {
+      "setup_id": "0x02000E08",
+      "directory": "banderling-armour",
+      "weenie_class_id": 23479,
+      "corpse_appearance": "679393c3a56ee07bbe0cb511172c785e16751b13",
+      "corpse_scale": 1.2999999523162842
+    },
+    {
+      "setup_id": "0x02000E08",
+      "directory": "banderling-armour",
+      "weenie_class_id": 43165,
+      "corpse_appearance": "6374d74c878e2dbfd8eb8a9dd80089d780326a84",
+      "corpse_scale": 1.2999999523162842
+    },
+    {
+      "setup_id": "0x02000E08",
+      "directory": "banderling-armour",
+      "weenie_class_id": 36816,
+      "corpse_appearance": "6374d74c878e2dbfd8eb8a9dd80089d780326a84",
+      "corpse_scale": 1.2999999523162842
+    },
+    {
+      "setup_id": "0x02000E08",
+      "directory": "banderling-armour",
+      "weenie_class_id": 25562,
+      "corpse_appearance": "6f3b9cb6c46977934a0d1da05a0be10cff1e764e",
+      "corpse_scale": 1.5
+    },
+    {
+      "setup_id": "0x02000E08",
+      "directory": "banderling-armour",
+      "weenie_class_id": 24274,
+      "corpse_appearance": "6374d74c878e2dbfd8eb8a9dd80089d780326a84",
+      "corpse_scale": 1.2999999523162842
+    },
+    {
+      "setup_id": "0x02000041",
+      "directory": "virindi"
+    },
+    {
+      "setup_id": "0x020009F6",
+      "directory": "virindi"
+    },
+    {
+      "setup_id": "0x02001A8B",
+      "directory": "virindi"
+    },
+    {
+      "setup_id": "0x020009F6",
+      "directory": null,
+      "weenie_class_id": 36037,
+      "corpse_appearance": "3aac40c9770ac712d2d8656079adb1719b7e2f65",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x020009F6",
+      "directory": null,
+      "weenie_class_id": 36038,
+      "corpse_appearance": "3aac40c9770ac712d2d8656079adb1719b7e2f65",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x020009F6",
+      "directory": null,
+      "weenie_class_id": 36039,
+      "corpse_appearance": "3aac40c9770ac712d2d8656079adb1719b7e2f65",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x020009F6",
+      "directory": null,
+      "weenie_class_id": 36040,
+      "corpse_appearance": "3aac40c9770ac712d2d8656079adb1719b7e2f65",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x020009F6",
+      "directory": null,
+      "weenie_class_id": 36041,
+      "corpse_appearance": "3aac40c9770ac712d2d8656079adb1719b7e2f65",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x020009F6",
+      "directory": null,
+      "weenie_class_id": 36042,
+      "corpse_appearance": "3aac40c9770ac712d2d8656079adb1719b7e2f65",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000F47",
+      "directory": "virindi-ornate"
+    },
+    {
+      "setup_id": "0x0200173A",
+      "directory": "virindi-ornate-shadow"
+    },
+    {
+      "setup_id": "0x0200173B",
+      "directory": "virindi-shadow"
+    },
+    {
+      "setup_id": "0x0200173C",
+      "directory": "virindi-shadow"
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker"
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-long-tusk",
+      "weenie_class_id": 1627,
+      "corpse_appearance": "94a42262ade4a39b80663e002381efe4cd7e38ca",
+      "corpse_scale": 1.100000023841858
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-long-tusk",
+      "weenie_class_id": 22589,
+      "corpse_appearance": "70c9497b629975aa3745dbb6f7c96519aaf8e401",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-long-tusk",
+      "weenie_class_id": 22585,
+      "corpse_appearance": "94a42262ade4a39b80663e002381efe4cd7e38ca",
+      "corpse_scale": 1.100000023841858
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-long-tusk",
+      "weenie_class_id": 5599,
+      "corpse_appearance": "70c9497b629975aa3745dbb6f7c96519aaf8e401",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-long-tusk",
+      "weenie_class_id": 22588,
+      "corpse_appearance": "70c9497b629975aa3745dbb6f7c96519aaf8e401",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-long-tusk",
+      "weenie_class_id": 236,
+      "corpse_appearance": "70c9497b629975aa3745dbb6f7c96519aaf8e401",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-long-tusk",
+      "weenie_class_id": 22584,
+      "corpse_appearance": "94a42262ade4a39b80663e002381efe4cd7e38ca",
+      "corpse_scale": 1.100000023841858
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-long-tusk",
+      "weenie_class_id": 27310,
+      "corpse_appearance": "1ee979ee60cbd6350c77cf7a39a3d005bb90313b",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-spiked",
+      "weenie_class_id": 7184,
+      "corpse_appearance": "71242a202e331aed7305ef68d94de58b58661166",
+      "corpse_scale": 1.2000000476837158
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-spiked",
+      "weenie_class_id": 8544,
+      "corpse_appearance": "71242a202e331aed7305ef68d94de58b58661166",
+      "corpse_scale": 1.2000000476837158
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-spiked",
+      "weenie_class_id": 10810,
+      "corpse_appearance": "82dfc8c3d22b254e23ade459f8e3d35097ba0197",
+      "corpse_scale": 1.2000000476837158
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-spiked",
+      "weenie_class_id": 10811,
+      "corpse_appearance": "82dfc8c3d22b254e23ade459f8e3d35097ba0197",
+      "corpse_scale": 1.2000000476837158
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-spiked",
+      "weenie_class_id": 11540,
+      "corpse_appearance": "71242a202e331aed7305ef68d94de58b58661166",
+      "corpse_scale": 1.2000000476837158
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-spiked",
+      "weenie_class_id": 11541,
+      "corpse_appearance": "71242a202e331aed7305ef68d94de58b58661166",
+      "corpse_scale": 1.2000000476837158
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-spiked",
+      "weenie_class_id": 16916,
+      "corpse_appearance": "82dfc8c3d22b254e23ade459f8e3d35097ba0197",
+      "corpse_scale": 1.2000000476837158
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-spiked",
+      "weenie_class_id": 21526,
+      "corpse_appearance": "82dfc8c3d22b254e23ade459f8e3d35097ba0197",
+      "corpse_scale": 1.2000000476837158
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-spiked",
+      "weenie_class_id": 22519,
+      "corpse_appearance": "fe3446909f47530216582506f351032dc50034b2",
+      "corpse_scale": 0.8999999761581421
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-spiked",
+      "weenie_class_id": 22522,
+      "corpse_appearance": "71242a202e331aed7305ef68d94de58b58661166",
+      "corpse_scale": 0.4000000059604645
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-spiked",
+      "weenie_class_id": 22594,
+      "corpse_appearance": "fe3446909f47530216582506f351032dc50034b2",
+      "corpse_scale": 0.8999999761581421
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-spiked",
+      "weenie_class_id": 22595,
+      "corpse_appearance": "fe3446909f47530216582506f351032dc50034b2",
+      "corpse_scale": 0.8999999761581421
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-spiked",
+      "weenie_class_id": 22599,
+      "corpse_appearance": "82dfc8c3d22b254e23ade459f8e3d35097ba0197",
+      "corpse_scale": 1.2000000476837158
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-spiked",
+      "weenie_class_id": 22602,
+      "corpse_appearance": "71242a202e331aed7305ef68d94de58b58661166",
+      "corpse_scale": 1.2000000476837158
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-spiked",
+      "weenie_class_id": 22603,
+      "corpse_appearance": "71242a202e331aed7305ef68d94de58b58661166",
+      "corpse_scale": 1.2000000476837158
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-spiked",
+      "weenie_class_id": 22607,
+      "corpse_appearance": "71242a202e331aed7305ef68d94de58b58661166",
+      "corpse_scale": 0.4000000059604645
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-spiked",
+      "weenie_class_id": 22610,
+      "corpse_appearance": "71242a202e331aed7305ef68d94de58b58661166",
+      "corpse_scale": 1.2000000476837158
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-spiked",
+      "weenie_class_id": 22611,
+      "corpse_appearance": "71242a202e331aed7305ef68d94de58b58661166",
+      "corpse_scale": 1.2000000476837158
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-spiked",
+      "weenie_class_id": 22612,
+      "corpse_appearance": "71242a202e331aed7305ef68d94de58b58661166",
+      "corpse_scale": 1.2000000476837158
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-spiked",
+      "weenie_class_id": 22613,
+      "corpse_appearance": "71242a202e331aed7305ef68d94de58b58661166",
+      "corpse_scale": 1.2000000476837158
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-plate",
+      "weenie_class_id": 1629,
+      "corpse_appearance": "de9d74ef9ba8cce1a85d7b945d15fb9d839e3782",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-plate",
+      "weenie_class_id": 21525,
+      "corpse_appearance": "de9d74ef9ba8cce1a85d7b945d15fb9d839e3782",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-plate",
+      "weenie_class_id": 22520,
+      "corpse_appearance": "2ad77a013977e4ac2b5a6417f7a43d14b8cdc2be",
+      "corpse_scale": 0.8999999761581421
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-plate",
+      "weenie_class_id": 22523,
+      "corpse_appearance": "de9d74ef9ba8cce1a85d7b945d15fb9d839e3782",
+      "corpse_scale": 0.4000000059604645
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-plate",
+      "weenie_class_id": 22592,
+      "corpse_appearance": "de9d74ef9ba8cce1a85d7b945d15fb9d839e3782",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-plate",
+      "weenie_class_id": 22593,
+      "corpse_appearance": "de9d74ef9ba8cce1a85d7b945d15fb9d839e3782",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-plate",
+      "weenie_class_id": 22600,
+      "corpse_appearance": "2ad77a013977e4ac2b5a6417f7a43d14b8cdc2be",
+      "corpse_scale": 0.8999999761581421
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-plate",
+      "weenie_class_id": 22601,
+      "corpse_appearance": "2ad77a013977e4ac2b5a6417f7a43d14b8cdc2be",
+      "corpse_scale": 0.8999999761581421
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-plate",
+      "weenie_class_id": 22608,
+      "corpse_appearance": "de9d74ef9ba8cce1a85d7b945d15fb9d839e3782",
+      "corpse_scale": 0.4000000059604645
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-plate",
+      "weenie_class_id": 27312,
+      "corpse_appearance": "de9d74ef9ba8cce1a85d7b945d15fb9d839e3782",
+      "corpse_scale": 1.5
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-plate",
+      "weenie_class_id": 30883,
+      "corpse_appearance": "de9d74ef9ba8cce1a85d7b945d15fb9d839e3782",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-harness",
+      "weenie_class_id": 235,
+      "corpse_appearance": "9e455251f477dec124c6a3beb5ce4d63496f4d87",
+      "corpse_scale": 1.100000023841858
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-harness",
+      "weenie_class_id": 1628,
+      "corpse_appearance": "f1c6046845416fe36b2ad41d4ad0d496e97f743b",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-harness",
+      "weenie_class_id": 5600,
+      "corpse_appearance": "d57d31ad527df32ba5c54a035f3746797f83e86a",
+      "corpse_scale": 1.100000023841858
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-harness",
+      "weenie_class_id": 11624,
+      "corpse_appearance": "f1c6046845416fe36b2ad41d4ad0d496e97f743b",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-harness",
+      "weenie_class_id": 22518,
+      "corpse_appearance": "59ed1f921e370db368fd4a198b4cefa651e3007c",
+      "corpse_scale": 1.5
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-harness",
+      "weenie_class_id": 22586,
+      "corpse_appearance": "59ed1f921e370db368fd4a198b4cefa651e3007c",
+      "corpse_scale": 1.2999999523162842
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-harness",
+      "weenie_class_id": 22587,
+      "corpse_appearance": "59ed1f921e370db368fd4a198b4cefa651e3007c",
+      "corpse_scale": 1.5
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-harness",
+      "weenie_class_id": 22590,
+      "corpse_appearance": "9e455251f477dec124c6a3beb5ce4d63496f4d87",
+      "corpse_scale": 1.100000023841858
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-harness",
+      "weenie_class_id": 22591,
+      "corpse_appearance": "9e455251f477dec124c6a3beb5ce4d63496f4d87",
+      "corpse_scale": 1.100000023841858
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-harness",
+      "weenie_class_id": 22604,
+      "corpse_appearance": "f1c6046845416fe36b2ad41d4ad0d496e97f743b",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-harness",
+      "weenie_class_id": 22605,
+      "corpse_appearance": "f1c6046845416fe36b2ad41d4ad0d496e97f743b",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-harness",
+      "weenie_class_id": 27509,
+      "corpse_appearance": "59ed1f921e370db368fd4a198b4cefa651e3007c",
+      "corpse_scale": 1.100000023841858
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-harness",
+      "weenie_class_id": 73196,
+      "corpse_appearance": "59ed1f921e370db368fd4a198b4cefa651e3007c",
+      "corpse_scale": 1.5
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-chest",
+      "weenie_class_id": 22053,
+      "corpse_appearance": "2da98f46821178c0ecbce551eb9968728592bcc8",
+      "corpse_scale": 1.5
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-chest",
+      "weenie_class_id": 22517,
+      "corpse_appearance": "d26c3629728f3ee58b29f9e0fd10e30d81105486",
+      "corpse_scale": 1.5
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-chest",
+      "weenie_class_id": 22521,
+      "corpse_appearance": "2da98f46821178c0ecbce551eb9968728592bcc8",
+      "corpse_scale": 0.4000000059604645
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-chest",
+      "weenie_class_id": 22581,
+      "corpse_appearance": "d26c3629728f3ee58b29f9e0fd10e30d81105486",
+      "corpse_scale": 1.5
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-chest",
+      "weenie_class_id": 22582,
+      "corpse_appearance": "2da98f46821178c0ecbce551eb9968728592bcc8",
+      "corpse_scale": 1.5
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-chest",
+      "weenie_class_id": 22583,
+      "corpse_appearance": "2da98f46821178c0ecbce551eb9968728592bcc8",
+      "corpse_scale": 1.5
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-chest",
+      "weenie_class_id": 22606,
+      "corpse_appearance": "2da98f46821178c0ecbce551eb9968728592bcc8",
+      "corpse_scale": 0.4000000059604645
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-chest",
+      "weenie_class_id": 22903,
+      "corpse_appearance": "129666ed9c8f8cfe01cc3b301a5858b03744ed48",
+      "corpse_scale": 1.7000000476837158
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-chest",
+      "weenie_class_id": 27508,
+      "corpse_appearance": "d26c3629728f3ee58b29f9e0fd10e30d81105486",
+      "corpse_scale": 1.100000023841858
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-chest",
+      "weenie_class_id": 27800,
+      "corpse_appearance": "9f9d60eacea2d018241b440ff649d9c94db56416",
+      "corpse_scale": 1.5
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-chest",
+      "weenie_class_id": 31313,
+      "corpse_appearance": "d26c3629728f3ee58b29f9e0fd10e30d81105486",
+      "corpse_scale": 1.2999999523162842
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-chest",
+      "weenie_class_id": 31422,
+      "corpse_appearance": "d26c3629728f3ee58b29f9e0fd10e30d81105486",
+      "corpse_scale": 1.2999999523162842
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-chest",
+      "weenie_class_id": 35160,
+      "corpse_appearance": "d26c3629728f3ee58b29f9e0fd10e30d81105486",
+      "corpse_scale": 1.5
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-chest",
+      "weenie_class_id": 35161,
+      "corpse_appearance": "d26c3629728f3ee58b29f9e0fd10e30d81105486",
+      "corpse_scale": 1.2999999523162842
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-chest",
+      "weenie_class_id": 35939,
+      "corpse_appearance": "d26c3629728f3ee58b29f9e0fd10e30d81105486",
+      "corpse_scale": 1.2999999523162842
+    },
+    {
+      "setup_id": "0x02000964",
+      "directory": "tusker-chest",
+      "weenie_class_id": 73195,
+      "corpse_appearance": "2da98f46821178c0ecbce551eb9968728592bcc8",
+      "corpse_scale": 1.5
+    },
+    {
+      "setup_id": "0x0200003D",
+      "directory": "rat"
+    },
+    {
+      "setup_id": "0x02000ECE",
+      "directory": "rat"
+    },
+    {
+      "setup_id": "0x0200003D",
+      "directory": "rat-diseased",
+      "weenie_class_id": 49586,
+      "corpse_appearance": "0014fde80fc771cdf30213593bc62d5119256c07",
+      "corpse_scale": 3.0
+    },
+    {
+      "setup_id": "0x0200003D",
+      "directory": "rat-diseased",
+      "weenie_class_id": 1405,
+      "corpse_appearance": "0014fde80fc771cdf30213593bc62d5119256c07",
+      "corpse_scale": 3.0
+    },
+    {
+      "setup_id": "0x0200003D",
+      "directory": "rat-diseased",
+      "weenie_class_id": 1624,
+      "corpse_appearance": "0014fde80fc771cdf30213593bc62d5119256c07",
+      "corpse_scale": 3.0
+    },
+    {
+      "setup_id": "0x0200003D",
+      "directory": "rat-diseased",
+      "weenie_class_id": 8222,
+      "corpse_appearance": "0014fde80fc771cdf30213593bc62d5119256c07",
+      "corpse_scale": 3.0
+    },
+    {
+      "setup_id": "0x0200003D",
+      "directory": "rat-diseased",
+      "weenie_class_id": 35100,
+      "corpse_appearance": "0323722318182a0bc047f2a294e8f39daf7f42a6",
+      "corpse_scale": 3.0
+    },
+    {
+      "setup_id": "0x0200003D",
+      "directory": "rat-diseased",
+      "weenie_class_id": 37456,
+      "corpse_appearance": "0323722318182a0bc047f2a294e8f39daf7f42a6",
+      "corpse_scale": 3.0
+    },
+    {
+      "setup_id": "0x0200003D",
+      "directory": "rat-diseased",
+      "weenie_class_id": 43166,
+      "corpse_appearance": "0323722318182a0bc047f2a294e8f39daf7f42a6",
+      "corpse_scale": 3.0
+    },
+    {
+      "setup_id": "0x0200003D",
+      "directory": "rat-diseased",
+      "weenie_class_id": 37606,
+      "corpse_appearance": "8979d400037fed7e82873a552e242f0fc5ac5de0",
+      "corpse_scale": 3.0
+    },
+    {
+      "setup_id": "0x0200003D",
+      "directory": "rat-diseased",
+      "weenie_class_id": 25879,
+      "corpse_appearance": "8979d400037fed7e82873a552e242f0fc5ac5de0",
+      "corpse_scale": 3.0
+    },
+    {
+      "setup_id": "0x0200003D",
+      "directory": "rat-diseased",
+      "weenie_class_id": 46408,
+      "corpse_appearance": "0323722318182a0bc047f2a294e8f39daf7f42a6",
+      "corpse_scale": 3.0
+    },
+    {
+      "setup_id": "0x0200003D",
+      "directory": "rat-diseased",
+      "weenie_class_id": 25877,
+      "corpse_appearance": "0323722318182a0bc047f2a294e8f39daf7f42a6",
+      "corpse_scale": 3.0
+    },
+    {
+      "setup_id": "0x0200003D",
+      "directory": "rat-diseased",
+      "weenie_class_id": 46433,
+      "corpse_appearance": "0323722318182a0bc047f2a294e8f39daf7f42a6",
+      "corpse_scale": 3.5
+    },
+    {
+      "setup_id": "0x0200003D",
+      "directory": "rat-diseased",
+      "weenie_class_id": 24310,
+      "corpse_appearance": "a0009389e76ae3fc6c8a482f6fc2f4dc77623678",
+      "corpse_scale": 3.0
+    },
+    {
+      "setup_id": "0x0200003D",
+      "directory": "rat-diseased",
+      "weenie_class_id": 25847,
+      "corpse_appearance": "efb10b9196db607424220ee30c7306e48af69576",
+      "corpse_scale": 3.0
+    },
+    {
+      "setup_id": "0x0200003D",
+      "directory": "rat-diseased",
+      "weenie_class_id": 25878,
+      "corpse_appearance": "afcb5fdff49c22d0fb311bd13d2cdf89e06e22ef",
+      "corpse_scale": 3.0
+    },
+    {
+      "setup_id": "0x0200003D",
+      "directory": "rat-diseased",
+      "weenie_class_id": 36172,
+      "corpse_appearance": "5c930ad328415647e678c50b05e762f9d8c5d7cc",
+      "corpse_scale": 3.0
+    },
+    {
+      "setup_id": "0x0200003D",
+      "directory": "rat-diseased",
+      "weenie_class_id": 7107,
+      "corpse_appearance": "61ee15980c75ff6e8296c6c49019c2d14b219d0e",
+      "corpse_scale": 3.0
+    },
+    {
+      "setup_id": "0x0200003D",
+      "directory": "rat-diseased",
+      "weenie_class_id": 37604,
+      "corpse_appearance": "8979d400037fed7e82873a552e242f0fc5ac5de0",
+      "corpse_scale": 2.0
+    },
+    {
+      "setup_id": "0x02000AA9",
+      "directory": "olthoi-noble"
+    },
+    {
+      "setup_id": "0x02000C53",
+      "directory": "olthoi-noble-hollow"
+    },
+    {
+      "setup_id": "0x02001121",
+      "directory": "phyntos-wasp"
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian"
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": null,
+      "weenie_class_id": 1618,
+      "corpse_appearance": "84f2937b8b5d79dfac4b9e62f98cd47496b16a85",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": null,
+      "weenie_class_id": 7552,
+      "corpse_appearance": "84f2937b8b5d79dfac4b9e62f98cd47496b16a85",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": null,
+      "weenie_class_id": 8139,
+      "corpse_appearance": "84f2937b8b5d79dfac4b9e62f98cd47496b16a85",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": null,
+      "weenie_class_id": 24940,
+      "corpse_appearance": "84f2937b8b5d79dfac4b9e62f98cd47496b16a85",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": null,
+      "weenie_class_id": 12273,
+      "corpse_appearance": "84f2937b8b5d79dfac4b9e62f98cd47496b16a85",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": null,
+      "weenie_class_id": 24955,
+      "corpse_appearance": "170049ef709cb600fd73fc7948b93872712da1a6",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": null,
+      "weenie_class_id": 24954,
+      "corpse_appearance": "170049ef709cb600fd73fc7948b93872712da1a6",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": null,
+      "weenie_class_id": 11996,
+      "corpse_appearance": "aa4d98b2c3af51441dac4444620efc68eb634ed8",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": null,
+      "weenie_class_id": 25493,
+      "corpse_appearance": "84f2937b8b5d79dfac4b9e62f98cd47496b16a85",
+      "corpse_scale": 0.8999999761581421
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": null,
+      "weenie_class_id": 31011,
+      "corpse_appearance": "308ad2c6aa4d430992768a6a9fd839ad3888e249",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": null,
+      "weenie_class_id": 31220,
+      "corpse_appearance": "308ad2c6aa4d430992768a6a9fd839ad3888e249",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": null,
+      "weenie_class_id": 24942,
+      "corpse_appearance": "308ad2c6aa4d430992768a6a9fd839ad3888e249",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": null,
+      "weenie_class_id": 206,
+      "corpse_appearance": "308ad2c6aa4d430992768a6a9fd839ad3888e249",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": null,
+      "weenie_class_id": 7554,
+      "corpse_appearance": "308ad2c6aa4d430992768a6a9fd839ad3888e249",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": null,
+      "weenie_class_id": 8141,
+      "corpse_appearance": "308ad2c6aa4d430992768a6a9fd839ad3888e249",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": null,
+      "weenie_class_id": 29348,
+      "corpse_appearance": "308ad2c6aa4d430992768a6a9fd839ad3888e249",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": null,
+      "weenie_class_id": 35132,
+      "corpse_appearance": "308ad2c6aa4d430992768a6a9fd839ad3888e249",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": null,
+      "weenie_class_id": 29349,
+      "corpse_appearance": "308ad2c6aa4d430992768a6a9fd839ad3888e249",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": null,
+      "weenie_class_id": 35134,
+      "corpse_appearance": "308ad2c6aa4d430992768a6a9fd839ad3888e249",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": null,
+      "weenie_class_id": 1617,
+      "corpse_appearance": "195e86eb1366ac4db7bfa445153f31c78e1db438",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": null,
+      "weenie_class_id": 7550,
+      "corpse_appearance": "195e86eb1366ac4db7bfa445153f31c78e1db438",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": null,
+      "weenie_class_id": 8143,
+      "corpse_appearance": "195e86eb1366ac4db7bfa445153f31c78e1db438",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": null,
+      "weenie_class_id": 24939,
+      "corpse_appearance": "195e86eb1366ac4db7bfa445153f31c78e1db438",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": null,
+      "weenie_class_id": 24943,
+      "corpse_appearance": "9e421c3067b7f3e687453138a0224da2d7ad8305",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": null,
+      "weenie_class_id": 205,
+      "corpse_appearance": "9e421c3067b7f3e687453138a0224da2d7ad8305",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": null,
+      "weenie_class_id": 7555,
+      "corpse_appearance": "9e421c3067b7f3e687453138a0224da2d7ad8305",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": null,
+      "weenie_class_id": 8142,
+      "corpse_appearance": "9e421c3067b7f3e687453138a0224da2d7ad8305",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": null,
+      "weenie_class_id": 30824,
+      "corpse_appearance": "8c22d4b03bce17253ff0e1210aef4b508caaad1e",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": null,
+      "weenie_class_id": 30825,
+      "corpse_appearance": "8c22d4b03bce17253ff0e1210aef4b508caaad1e",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": null,
+      "weenie_class_id": 30827,
+      "corpse_appearance": "75aceb668dd20a4bc092f1e878b55f5764cb3e05",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": null,
+      "weenie_class_id": 30828,
+      "corpse_appearance": "75aceb668dd20a4bc092f1e878b55f5764cb3e05",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": null,
+      "weenie_class_id": 31970,
+      "corpse_appearance": "8c22d4b03bce17253ff0e1210aef4b508caaad1e",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": null,
+      "weenie_class_id": 27475,
+      "corpse_appearance": "2c513f149e737ec4063fc1d37aee9beabc4b4bbf",
+      "corpse_scale": 0.8999999761581421
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-laigus",
+      "weenie_class_id": 5,
+      "corpse_appearance": "ca0bd5d2be9eefe3163366678d7760efdf17c321",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-laigus",
+      "weenie_class_id": 7553,
+      "corpse_appearance": "ca0bd5d2be9eefe3163366678d7760efdf17c321",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-laigus",
+      "weenie_class_id": 8140,
+      "corpse_appearance": "ca0bd5d2be9eefe3163366678d7760efdf17c321",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-helm",
+      "weenie_class_id": 9396,
+      "corpse_appearance": "3dfb4c84d054a0e8530ac7a5a732f28620c2de5b",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-laigus",
+      "weenie_class_id": 9422,
+      "corpse_appearance": "0e8a8984e17c9facc24f5db08d2f14691d4a7274",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-laigus",
+      "weenie_class_id": 9423,
+      "corpse_appearance": "0e8a8984e17c9facc24f5db08d2f14691d4a7274",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-laigus",
+      "weenie_class_id": 9424,
+      "corpse_appearance": "0e8a8984e17c9facc24f5db08d2f14691d4a7274",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-helm",
+      "weenie_class_id": 24284,
+      "corpse_appearance": "addbf146fd8f49c65b2e65db7e722de9de1061a6",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-helm",
+      "weenie_class_id": 24285,
+      "corpse_appearance": "addbf146fd8f49c65b2e65db7e722de9de1061a6",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-helm",
+      "weenie_class_id": 24286,
+      "corpse_appearance": "5cdff328c282e0080312c2f4887b5a36f5ffe27a",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-helm",
+      "weenie_class_id": 24495,
+      "corpse_appearance": "addbf146fd8f49c65b2e65db7e722de9de1061a6",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-laigus",
+      "weenie_class_id": 24590,
+      "corpse_appearance": "5bd1aa8281277b6a676490857ecaf39cef305b1b",
+      "corpse_scale": 0.800000011920929
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-helm",
+      "weenie_class_id": 24596,
+      "corpse_appearance": "8068f10d4c1626821c90511d627339a12ae3c62b",
+      "corpse_scale": 1.2000000476837158
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-laigus",
+      "weenie_class_id": 24941,
+      "corpse_appearance": "ca0bd5d2be9eefe3163366678d7760efdf17c321",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-helm",
+      "weenie_class_id": 24951,
+      "corpse_appearance": "5cdff328c282e0080312c2f4887b5a36f5ffe27a",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-helm",
+      "weenie_class_id": 27460,
+      "corpse_appearance": "3dfb4c84d054a0e8530ac7a5a732f28620c2de5b",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-helm",
+      "weenie_class_id": 27498,
+      "corpse_appearance": "addbf146fd8f49c65b2e65db7e722de9de1061a6",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-helm",
+      "weenie_class_id": 27499,
+      "corpse_appearance": "5cdff328c282e0080312c2f4887b5a36f5ffe27a",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-helm",
+      "weenie_class_id": 30706,
+      "corpse_appearance": "addbf146fd8f49c65b2e65db7e722de9de1061a6",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-helm",
+      "weenie_class_id": 30707,
+      "corpse_appearance": "addbf146fd8f49c65b2e65db7e722de9de1061a6",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-helm",
+      "weenie_class_id": 30708,
+      "corpse_appearance": "addbf146fd8f49c65b2e65db7e722de9de1061a6",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-helm",
+      "weenie_class_id": 30709,
+      "corpse_appearance": "addbf146fd8f49c65b2e65db7e722de9de1061a6",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-helm",
+      "weenie_class_id": 31002,
+      "corpse_appearance": "5cdff328c282e0080312c2f4887b5a36f5ffe27a",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-helm",
+      "weenie_class_id": 31003,
+      "corpse_appearance": "5cdff328c282e0080312c2f4887b5a36f5ffe27a",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-helm",
+      "weenie_class_id": 31004,
+      "corpse_appearance": "5cdff328c282e0080312c2f4887b5a36f5ffe27a",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-helm",
+      "weenie_class_id": 35133,
+      "corpse_appearance": "addbf146fd8f49c65b2e65db7e722de9de1061a6",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-helm",
+      "weenie_class_id": 35305,
+      "corpse_appearance": "5cdff328c282e0080312c2f4887b5a36f5ffe27a",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-helm",
+      "weenie_class_id": 35306,
+      "corpse_appearance": "5cdff328c282e0080312c2f4887b5a36f5ffe27a",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-helm",
+      "weenie_class_id": 35482,
+      "corpse_appearance": "5cdff328c282e0080312c2f4887b5a36f5ffe27a",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-helm",
+      "weenie_class_id": 36644,
+      "corpse_appearance": "5cdff328c282e0080312c2f4887b5a36f5ffe27a",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-helm",
+      "weenie_class_id": 36835,
+      "corpse_appearance": "addbf146fd8f49c65b2e65db7e722de9de1061a6",
+      "corpse_scale": 1.2000000476837158
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-helm",
+      "weenie_class_id": 36836,
+      "corpse_appearance": "addbf146fd8f49c65b2e65db7e722de9de1061a6",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-helm",
+      "weenie_class_id": 36837,
+      "corpse_appearance": "addbf146fd8f49c65b2e65db7e722de9de1061a6",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-helm",
+      "weenie_class_id": 36839,
+      "corpse_appearance": "5cdff328c282e0080312c2f4887b5a36f5ffe27a",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-helm",
+      "weenie_class_id": 38954,
+      "corpse_appearance": "addbf146fd8f49c65b2e65db7e722de9de1061a6",
+      "corpse_scale": 1.2000000476837158
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-helm",
+      "weenie_class_id": 38985,
+      "corpse_appearance": "addbf146fd8f49c65b2e65db7e722de9de1061a6",
+      "corpse_scale": 1.2000000476837158
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-helm",
+      "weenie_class_id": 88189,
+      "corpse_appearance": "35cf676869b66189f440936cdeb1830ba0800a48",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-helm",
+      "weenie_class_id": 88190,
+      "corpse_appearance": "5cdff328c282e0080312c2f4887b5a36f5ffe27a",
+      "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x02000A0B",
+      "directory": "lugian-helm",
+      "weenie_class_id": 88191,
+      "corpse_appearance": "35cf676869b66189f440936cdeb1830ba0800a48",
+      "corpse_scale": 1.0
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+<Project>
+  <!-- The .NET runtime a self-contained publish carries is mostly MIT, with parts under the .NET
+       Library License and the Windows SDK License (TERMS.md, licenses/components.json). Its own
+       LICENSE and THIRD-PARTY-NOTICES travel with it: this resolves them from the runtime packs
+       the publish actually ships (@(ShippedRuntimeNotice), with the pack in %(Pack)) and copies
+       them to <publish>\licenses\dotnet\<pack>\. A framework-dependent build ships none.
+       Imported by wizard/ACSetupWizard.csproj (which also embeds them) and datpipe/datpipe.csproj. -->
+  <Target Name="ResolveShippedRuntimeNotices" AfterTargets="ResolveRuntimePackAssets">
+    <ItemGroup>
+      <!-- Only the packs whose files are shipped: the SDK also resolves packs (ASP.NET Core) for
+           frameworks the app does not reference. -->
+      <_ShippedRuntimePackId Include="@(RuntimePackAsset->'%(NuGetPackageId)'->Distinct())" />
+      <_UnshippedRuntimePack Include="@(ResolvedRuntimePack)" Exclude="@(_ShippedRuntimePackId)" />
+      <_ShippedRuntimePack Include="@(ResolvedRuntimePack)" Exclude="@(_UnshippedRuntimePack)" />
+      <_RuntimeNoticeCandidate Include="%(_ShippedRuntimePack.PackageDirectory)\LICENSE.TXT;%(_ShippedRuntimePack.PackageDirectory)\LICENSE;%(_ShippedRuntimePack.PackageDirectory)\THIRD-PARTY-NOTICES.TXT">
+        <Pack>%(_ShippedRuntimePack.Identity)</Pack>
+      </_RuntimeNoticeCandidate>
+      <ShippedRuntimeNotice Include="@(_RuntimeNoticeCandidate)" Condition="Exists('%(_RuntimeNoticeCandidate.FullPath)')" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="PublishRuntimeNotices" AfterTargets="Publish" Condition="'@(ShippedRuntimeNotice)' != ''">
+    <Copy SourceFiles="@(ShippedRuntimeNotice)"
+          DestinationFiles="@(ShippedRuntimeNotice->'$(PublishDir)licenses\dotnet\%(Pack)\%(Filename)%(Extension)')" />
+  </Target>
+</Project>

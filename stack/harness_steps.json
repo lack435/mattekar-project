@@ -1,0 +1,20 @@
+[
+  ["unittests", ["-B", "-m", "tools.harness.parallel"]],
+  ["public_export_tests", ["-B", "-m", "unittest", "discover", "-s", "tools/public_export", "-p", "test_*.py"]],
+  ["public_export_guard", ["-B", "tools/public_export/guard.py", "--working-tree"]],
+  ["hook_tests", ["-B", "-m", "unittest", "discover", "-s", "tools/hooks", "-p", "test_*.py"]],
+  ["proxy_tests", ["-B", "ue/Scripts/mcp-unreal-proxy/test_shell_replacements.py"]],
+  ["proxy_launch_tests", ["-B", "ue/Scripts/mcp-unreal-proxy/test_unattended_launch.py"]],
+  ["replay_fixture", [
+    "-B", "tools/harness/replay_fixture.py", "tools/harness/fixtures/synthetic-original-view.json",
+    "--require-in-world", "--min-frames", "2", "--combat-target", "--require-channels", "--require-mirror-transitions", "--require-activation"
+  ]],
+  ["lighting_probe", [
+    "-B", "tools/harness/lighting_probe.py", "--fixture", "tools/harness/fixtures/synthetic-original-view.json",
+    "--baseline", "tools/harness/fixtures/lighting-baseline.json"
+  ]],
+  ["cursor_cert_replay", [
+    "-B", "tools/harness/cursor_cert_runner.py", "--replay", "tools/harness/fixtures/cursor-cert/stance-pass.journal.json",
+    "--junit", "test-results/cursor-cert.xml"
+  ]]
+]

@@ -1,0 +1,72 @@
+{
+  "asset_id": "tundra-scree-cluster",
+  "authored_revision": 4,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_snow_tundra_scree.py",
+    "export_collection": "AUTHORED_EXPORT",
+    "object": "SM_TundraScreeCluster",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Broken bedrock crown",
+  "export": {
+    "format": "glb",
+    "relative_path": "exports/snow-tundra-scree/tundra-scree-cluster.glb",
+    "sha256": "f63f2443fff93d9acf4868fcfc4d1b7ce4b9861e8390632a55bece733d742621"
+  },
+  "geometry": {
+    "bounds": {
+      "max_m": [
+        2.4882929,
+        1.7091007,
+        0.66
+      ],
+      "min_m": [
+        -2.5912533,
+        -1.7109693,
+        0.002
+      ],
+      "size_m": [
+        5.0795462,
+        3.4200701,
+        0.658
+      ]
+    },
+    "layer": "Micro",
+    "pivot_convention": "bottom-centered",
+    "placement_note": "Partly buried collisionless terrain-scale bedrock cap.",
+    "triangles": 264,
+    "vertices": 154,
+    "wind_color_attribute": "COLOR_0",
+    "wind_color_channel": "A"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "relative_path": "exports/snow-tundra-scree/tundra-scree-cluster.mesh.json",
+    "schema": "mattekar.authored-static-mesh.v1",
+    "sha256": "7b05ff8a2bc1ed2fcdafa3b81858280b7b53368da7afa67a147d3cbc2461e61f"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "Original geometry and vertex colors from written art direction. No reference pixels, geometry, textures or extracted measurements are inputs.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "Selected for the bounded snow/tundra bedrock-cap composition proof; not final art acceptance. Decorative only; no gameplay, collision, or opaque ground sheet."
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/snow-tundra-scree/snow-tundra-scree.blend",
+    "scripts/blender/generate_snow_tundra_scree.py",
+    "scripts/blender/generate_temperate_forest_kit.py",
+    "scripts/blender/generate_snow_tundra_corner.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "integrated"
+}

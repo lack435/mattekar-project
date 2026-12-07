@@ -1,0 +1,52 @@
+{
+  "file_count": 6,
+  "files": [
+    {
+      "path": "game/Mattekar/Content/copy.bin",
+      "sha256": "81840229e2ba4084513bee4eb198b67075cd3fb7febe30a26371593b3722dae6",
+      "size": 3072,
+      "stored": "raw",
+      "stored_size": 3072
+    },
+    {
+      "path": "game/Mattekar/Content/notes.bin",
+      "sha256": "81840229e2ba4084513bee4eb198b67075cd3fb7febe30a26371593b3722dae6",
+      "size": 3072,
+      "stored": "raw",
+      "stored_size": 3072
+    },
+    {
+      "path": "game/MattekarHost.exe",
+      "sha256": "d97e55f629608c0c387c13b9a634386ece35054bfb7af21ee92f2374d3fc5130",
+      "size": 3077,
+      "stored": "raw",
+      "stored_size": 3077
+    },
+    {
+      "path": "setup/Mattekar.exe",
+      "sha256": "2ac64b34386972b267fa74114f72ad2dbf55d88513a1fc9e670031ee9a4cc6ab",
+      "size": 3083,
+      "stored": "raw",
+      "stored_size": 3083
+    },
+    {
+      "path": "setup/MattekarSetup.exe",
+      "sha256": "d0ae5491df23fce286b9029b0cde65aa52307b256fcce206e62e84f776785762",
+      "size": 3078,
+      "stored": "raw",
+      "stored_size": 3078
+    },
+    {
+      "path": "tools/rendition/cookless_content_pack_v1.py",
+      "sha256": "059103b29fd849cd0164c977ef98dc1ba1d862cc522d82b01400d44cdac24e2c",
+      "size": 14,
+      "stored": "raw",
+      "stored_size": 14
+    }
+  ],
+  "map_manifest": "https://maps.example.test/world-map/manifest.json",
+  "rehearsal": true,
+  "schema": "mattekar.player-release.v2",
+  "size_bytes": 15396,
+  "version": "2026.09.26.1"
+}

@@ -1,0 +1,72 @@
+{
+  "asset_id": "desert-seedhead-grass",
+  "authored_revision": 1,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_desert_broad_strokes.py",
+    "export_collection": "AUTHORED_EXPORT",
+    "object": "SM_DesertSeedheadGrass",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Seed-head tussock",
+  "export": {
+    "format": "glb",
+    "relative_path": "exports/desert-broad-strokes/desert-seedhead-grass.glb",
+    "sha256": "9e56fb6a567afefa9662fd2f968397f7af71842c4cf1f16241ef3c919cb7a8b9"
+  },
+  "geometry": {
+    "bounds": {
+      "max_m": [
+        0.3774933,
+        0.4061231,
+        0.7998766
+      ],
+      "min_m": [
+        -0.4533349,
+        -0.3793264,
+        0.0020827
+      ],
+      "size_m": [
+        0.8308282,
+        0.7854495,
+        0.797794
+      ]
+    },
+    "layer": "Micro",
+    "pivot_convention": "bottom-centered",
+    "placement_note": "Low collisionless presentation accent; no retail anchor.",
+    "triangles": 2088,
+    "vertices": 2098,
+    "wind_color_attribute": "COLOR_0",
+    "wind_color_channel": "A"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "relative_path": "exports/desert-broad-strokes/desert-seedhead-grass.mesh.json",
+    "schema": "mattekar.authored-static-mesh.v1",
+    "sha256": "e7a5e888a05929af3dc6c43faedd3d12d40613d9a9d80b43edc2ac9abb36764f"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "Original geometry and vertex colors from written art direction. No retail pixels, geometry, textures or extracted measurements are generation inputs.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "Broad-strokes desert candidate, not final density or material calibration. Decorative only; no harvesting or gameplay."
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/desert-broad-strokes/desert-broad-strokes.blend",
+    "scripts/blender/generate_temperate_forest_kit.py",
+    "scripts/blender/generate_desert_broad_strokes.py",
+    "scripts/blender/generate_temperate_spell_botanicals.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "integrated"
+}

@@ -1,0 +1,33 @@
+{
+  "artifact_table_sha256": "baae0b92f2865f5534fc90bf87eb57dd6e79933e3b41368f8d4fa1107186af2c",
+  "catalog_bytes": 1264,
+  "catalog_schema": 1e0,
+  "catalog_sha256": "25ba4ce36ec8e53378e38da8e1217e7dada977533a8c5dd6a6cc818c9fbd3dd8",
+  "content_contract_max": 1,
+  "content_contract_min": 1,
+  "counts": {
+    "bundles": 2,
+    "compatibility": 1,
+    "composite_preimages": 0,
+    "coverage": 2,
+    "dependencies": 1,
+    "keys": 4,
+    "members": 2,
+    "path_refs": 2,
+    "records": 2,
+    "strings": 10
+  },
+  "envelope_core_hash": "e632cc7983e1623a81289543462b8da501e199e87f6d3b4185ba4414e3c7b7e1",
+  "pack_content_id": "4e41284b8c910be7908ce84e06ea0498bb4b404817b9229413aa38beb6b8edf1",
+  "pack_id": "fixture-pack",
+  "producer_id": "mattekar-tools",
+  "producer_version": "1.0.0",
+  "provenance": {
+    "clean_room": 0,
+    "derived_dat": 2,
+    "direct_dat": 0,
+    "project_authored": 0
+  },
+  "role": 2,
+  "schema": "mattekar.rendition-pack.v1"
+}

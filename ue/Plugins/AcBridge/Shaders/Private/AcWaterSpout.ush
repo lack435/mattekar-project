@@ -1,0 +1,375 @@
+// Mattekar contained-water kit: a fountain's spout (GH #4206; docs/contained-water.md).
+// The moving water over a vessel that names a spout: a narrow jet thrown straight up from a
+// nozzle, parting into streams that arc outward and fall back into the vessel, a small crown of
+// splashes where each stream lands, and a faint mist at the top. Materials reach these from
+// Custom nodes with the include path /Plugin/AcBridge/Private/AcWaterSpout.ush
+// (ue/Tools/build_contained_water.py); UAcContainedWaterComponent draws them.
+//
+// It is water, not particles:
+// - Each stream is one continuous thread, a ribbon of short segments laid along its path by the
+//   vertex shader. Leaving the nozzle it is smooth; as it flies it swells and necks, and past the
+//   top it has parted into beads, as a real jet does. The swelling is a pattern carried by the
+//   water (it depends on when each bit of water left the nozzle), so it travels along the thread
+//   at the water's own speed. A bead is a drop of a set size, not a share of the gap to the next:
+//   where the water is slow they crowd into a lumpy string, and falling they draw apart.
+// - The motion is plain ballistics at real scale: water leaves the nozzle fast enough to reach
+//   the jet's height, and each stream leans just enough to come down inside the band the vessel's
+//   fall names (AcContainedWater.ush draws the rings there). The pump is not steady: how hard and
+//   which way each bit of water was thrown wanders a little, so the streams ripple and the whole
+//   umbrella breathes.
+// - A stream thrown nearly straight up turns over at the top in a hairpin a few centimetres
+//   across. The ribbon has to get round it: its segments crowd there, and it is never wider than
+//   the hairpin is tight (so the thread does not thicken where the water slows, though real water
+//   would).
+// - Threads and beads are shaded as clear water: a round surface (the ribbon is drawn as a tube,
+//   a bead as a drop) that is mostly see-through and takes sharp highlights from the room's lights.
+// All positions are cm from the nozzle. Every clock here wraps with the material's (Loop seconds),
+// and everything that counts along it is wrapped to match, so nothing jumps when it does.
+
+#pragma once
+
+static const float AcSpoutPi = 3.14159265;
+static const float AcSpoutGravity = 981;
+// A thread runs a little past where its stream meets the water, so no gust of the pump leaves it short.
+static const float AcSpoutOverrun = 1.08;
+// The share of a thread's segments laid on the way up; the rest come down. Both crowd toward the top.
+static const float AcSpoutRiseShare = .42;
+// A stream lands at least this far across its band: one that fell nearer the middle would turn
+// over tighter at the top than the ribbon is wide.
+static const float AcSpoutNearest = .5;
+// How much the pump's throw wanders (a share of the launch speed), and how far a stream's heading
+// swings (radians): together for every stream, and each on its own. The three paces (wanders a
+// second) each fit the clock a whole number of times.
+static const float AcSpoutSurge = .03;
+static const float AcSpoutOwnSurge = .025;
+static const float AcSpoutSwing = .05;
+static const float3 AcSpoutWanderPace = float3(1.3, 2.7, 1.9);
+// How many swells a second leave the nozzle on each thread: each becomes one bead.
+static const float AcSpoutBeadRate = 42;
+// Where along its flight (0..1) a thread starts to part into beads, and where it has.
+static const float2 AcSpoutBreak = float2(.2, .5);
+// A bead is this many times as wide as the thread it formed from, and this much longer than wide.
+static const float AcSpoutBeadSwell = 1.5;
+static const float AcSpoutBeadLong = 1.3;
+// A ribbon looked at this nearly end on (the sine of the angle between the view and its flow)
+// starts to narrow: about one degree.
+static const float AcSpoutEndOn = .02;
+// A splash droplet's hop under real gravity: how long it lasts (s), how fast it leaves the water up
+// and out (cm/s), and how long a streak it is drawn as (the distance it travels in this many
+// seconds).
+static const float AcSpoutSplashLife = .24;
+static const float2 AcSpoutSplashOut = float2(14, 44);
+static const float2 AcSpoutSplashUp = float2(60, 135);
+static const float AcSpoutStreakSeconds = .008;
+
+float AcSpoutHash(float Index, float Seed)
+{
+	return frac(sin(Index * 127.1 + Seed * 311.7) * 43758.5453);
+}
+
+// Count wrapped into 0..Period, for counts that run along the wrapping clock.
+float AcSpoutWrap(float Count, float Period)
+{
+	return Count - Period * floor(Count / Period);
+}
+
+// Smooth wandering between -1 and 1, repeating every Period steps of At.
+float AcSpoutWander(float At, float Period, float Seed)
+{
+	float Cell = floor(At);
+	float Blend = frac(At);
+	Blend = Blend * Blend * (3 - 2 * Blend);
+	return lerp(AcSpoutHash(AcSpoutWrap(Cell, Period), Seed), AcSpoutHash(AcSpoutWrap(Cell + 1, Period), Seed), Blend) * 2 - 1;
+}
+
+float3 AcSpoutUnit(float3 Vector)
+{
+	return Vector / max(length(Vector), 1e-4);
+}
+
+// A ribbon's side where it runs Along: across the flow and across the view, and one long. Looked
+// at straight along the flow there is no such side, and no steady stand-in either: round that line
+// of sight the side turns a full turn, so any side of full length has to jump somewhere near it.
+// It shortens to nothing there instead. The ribbon narrows to a point where its own length is
+// already foreshortened to one, and on the way nothing snaps or folds but what the view itself
+// turns over.
+float3 AcSpoutSide(float3 Along, float3 ToCamera)
+{
+	float3 Side = cross(Along, ToCamera);
+	return Side / max(length(Side), AcSpoutEndOn);
+}
+
+// One stream of the spout as the pump throws it on average: which way it leans (Heading), how
+// fast it leaves the nozzle (Launch, cm/s up), how fast it drifts outward (Drift, cm/s) and how
+// long its water flies before it lands (Flight, s). JetHeight is how high the jet rises over the
+// nozzle, Fall how far the nozzle stands over the water, and Band the two distances from the
+// vessel's middle its water lands between. Key seeds everything else about the stream.
+void AcSpoutStream(float Stream, float Streams, float JetHeight, float Fall, float2 Band, float Seed,
+	out float2 Heading, out float Launch, out float Drift, out float Flight, out float Key)
+{
+	Key = Stream * 17.3 + Seed;
+	// Evenly round the nozzle, each a little off its place.
+	float Turn = (Stream + .5 + (AcSpoutHash(1, Key) - .5) * .8) / Streams * 2 * AcSpoutPi;
+	Heading = float2(cos(Turn), sin(Turn));
+	float Height = JetHeight * lerp(.93, 1.03, AcSpoutHash(3, Key));
+	Launch = sqrt(2 * AcSpoutGravity * Height);
+	Flight = Launch / AcSpoutGravity + sqrt(2 * (Height + Fall) / AcSpoutGravity);
+	Drift = lerp(lerp(Band.x, Band.y, AcSpoutNearest), Band.y, AcSpoutHash(4, Key)) / Flight;
+}
+
+// Where water is Age seconds after it left the nozzle, and how fast it is going.
+float3 AcSpoutAt(float Age, float2 Heading, float Launch, float Drift)
+{
+	return float3(Heading * (Drift * Age), Launch * Age - .5 * AcSpoutGravity * Age * Age);
+}
+
+float3 AcSpoutVelocity(float Age, float2 Heading, float Launch, float Drift)
+{
+	return float3(Heading * Drift, Launch - AcSpoutGravity * Age);
+}
+
+// One segment of a stream's thread. Stream and Segment say which (they come with the instance);
+// the plane's two ends stand at the segment's two ends, so the segments join into one ribbon
+// turned to face the camera. Width is the thread's own, across (cm): the ribbon is cut wider, to
+// hold the beads. Right and Along are the ribbon's frame there; Flow is (flight 0..1, when this
+// water left the nozzle, the stream's key) and Pace (cm between one swell and the next there, the
+// thread's radius in cm, the clock's Loop).
+void AcSpoutThread(float Stream, float Segment, float Segments, float Time, float Loop, float3 CameraWorld, float3 Anchor,
+	float3 VertexWorld, float2 Local, float JetHeight, float Fall, float2 Band, float Streams, float Width, float Seed,
+	out float3 Offset, out float3 Right, out float3 Along, out float3 Flow, out float3 Pace)
+{
+	float2 Heading;
+	float Launch, Drift, Flight, Key;
+	AcSpoutStream(Stream, max(Streams, 1), JetHeight, Fall, Band, Seed, Heading, Launch, Drift, Flight, Key);
+	// How far along the thread this end stands, nozzle to water. The segments crowd toward the
+	// top, where the path turns over: each way, the time left to the top falls off as a square.
+	float Reach = (Segment + Local.y / 100 + .5) / max(Segments, 1);
+	float Top = Launch / AcSpoutGravity;
+	float Up = 1 - saturate(Reach / AcSpoutRiseShare);
+	float Down = saturate((Reach - AcSpoutRiseShare) / (1 - AcSpoutRiseShare));
+	float Age = Reach < AcSpoutRiseShare ? Top * (1 - Up * Up) : Top + (Flight * AcSpoutOverrun - Top) * Down * Down;
+	// This bit of water left the nozzle then, thrown as the pump threw at that moment.
+	float Born = Time - Age;
+	float3 Steps = Born * AcSpoutWanderPace;
+	float3 Turns = Loop * AcSpoutWanderPace;
+	float Throw = 1 + AcSpoutSurge * AcSpoutWander(Steps.x, Turns.x, Seed) + AcSpoutOwnSurge * AcSpoutWander(Steps.y, Turns.y, Key);
+	float Swing = AcSpoutSwing * AcSpoutWander(Steps.z, Turns.z, Key + 5.3);
+	float2 Thrown = normalize(Heading + float2(-Heading.y, Heading.x) * Swing);
+	float3 At = AcSpoutAt(Age, Thrown, Launch * Throw, Drift * Throw);
+	// It ends in the water: what would run on below the surface lies just under it instead, where
+	// the surface hides it (a basin on a pedestal has open air under its bowl).
+	At.z = max(At.z, -Fall - 1.5);
+	float3 Velocity = AcSpoutVelocity(Age, Thrown, Launch * Throw, Drift * Throw);
+	float Speed = max(length(Velocity), 1);
+	Along = Velocity / Speed;
+	Right = AcSpoutSide(Along, normalize(CameraWorld - (Anchor + At)));
+	float Radius = Width * .5;
+	Offset = Anchor + At + Right * (Local.x / 50 * Radius * AcSpoutBeadSwell) - VertexWorld;
+	Flow = float3(Age / Flight, Born, Key);
+	Pace = float3(Speed / AcSpoutBeadRate, Radius, Loop);
+}
+
+// The thread's shape at a pixel of its ribbon: Across runs -1..1 over the ribbon's width. Normal is
+// the round surface's there (world space), Cover how much of the pixel it fills, and Rim how near
+// the pixel is to its outline (0 facing the camera, 1 at the edge).
+void AcSpoutThreadSurface(float Across, float3 Flow, float3 Pace, float3 Right, float3 Along, float3 ToCamera,
+	out float3 Normal, out float Cover, out float Rim)
+{
+	float Parted = smoothstep(AcSpoutBreak.x, AcSpoutBreak.y, Flow.x);
+	float Swells = Flow.y * AcSpoutBeadRate + AcSpoutHash(7, Flow.z);
+	float Phase = frac(Swells);
+	// No two beads alike: each is its own size, so a parted thread is no string of matched pearls.
+	float Each = lerp(.65, 1, AcSpoutHash(AcSpoutWrap(floor(Swells), Pace.z * AcSpoutBeadRate), Flow.z + 3.1));
+	// A bead is a drop of its own size, this far (in its half lengths) from its middle along the flow.
+	float Swollen = AcSpoutBeadSwell * Each;
+	float Along01 = (Phase - .5) * Pace.x / max(Pace.y * Swollen * AcSpoutBeadLong, 1e-3);
+	// Whole, the thread swells and necks a little; parted, each swell has drawn up into a bead.
+	float Whole = 1 + .2 * sin(Phase * 2 * AcSpoutPi);
+	float Bead = sqrt(saturate(1 - Along01 * Along01)) * Swollen;
+	float Radius = lerp(Whole, Bead, Parted) / AcSpoutBeadSwell;
+	float X = Across / max(Radius, 1e-3);
+	float Inside = saturate(1 - X * X);
+	Cover = smoothstep(0, .3, Inside) * step(.02, Radius);
+	float Facing = sqrt(Inside);
+	Rim = 1 - Facing;
+	// A bead's two ends face along the flow.
+	float Tilt = Parted * clamp(Along01, -1, 1) * .7;
+	Normal = AcSpoutUnit(AcSpoutUnit(Right) * clamp(X, -1, 1) + AcSpoutUnit(Along) * Tilt + ToCamera * max(Facing, .12));
+}
+
+// One splash droplet: where a stream lands, small drops hop up and out of the water. Every
+// instance of an instanced plane is one, placed from its per-instance random. Size is its width
+// (cm) and Force how hard the water throws it (1 for a spout's thin streams; a pour's rope lands
+// harder). Life is how long its hop is shown over (s; it fits the clock a whole number of times):
+// AcSpoutSplashLife shows it as it happens, longer shows the same arc slowed, as a splash seen
+// close reads better than at its true speed. Right and Up are its frame, and Varying (age 0..1
+// of its hop, 0, 0).
+void AcSpoutSplash(float InstanceRandom, float Time, float Loop, float3 CameraWorld, float3 Anchor, float3 VertexWorld,
+	float2 Local, float JetHeight, float Fall, float2 Band, float Streams, float Size, float Force, float Life, float Seed,
+	out float3 Offset, out float3 Right, out float3 Up, out float3 Varying)
+{
+	float Pick = InstanceRandom * max(Streams, 1);
+	float Stream = min(floor(Pick), max(Streams, 1) - 1);
+	float2 Heading;
+	float Launch, Drift, Flight, Key;
+	AcSpoutStream(Stream, max(Streams, 1), JetHeight, Fall, Band, Seed, Heading, Launch, Drift, Flight, Key);
+	float Bead = frac(Pick) * 997 + Key;
+	float Shown = max(Life, AcSpoutSplashLife);
+	float Clock = Time / Shown + AcSpoutHash(5, Bead);
+	// The hop's own time, however slowly it is shown; a slowed drop's streak is as much shorter.
+	float Age = frac(Clock) * AcSpoutSplashLife;
+	float Earlier = max(0, Age - AcSpoutStreakSeconds * AcSpoutSplashLife / Shown);
+	float Hop = Bead + AcSpoutWrap(floor(Clock), Loop / Shown) * 7.31;
+	float Angle = AcSpoutHash(8, Hop) * 2 * AcSpoutPi;
+	float3 Kick = float3(float2(cos(Angle), sin(Angle)) * lerp(AcSpoutSplashOut.x, AcSpoutSplashOut.y, AcSpoutHash(9, Hop)),
+		lerp(AcSpoutSplashUp.x, AcSpoutSplashUp.y, AcSpoutHash(10, Hop))) * Force;
+	float3 Landing = AcSpoutAt(Flight, Heading, Launch, Drift);
+	float3 Now = Landing + Kick * Age - float3(0, 0, .5 * AcSpoutGravity * Age * Age);
+	float3 Before = Landing + Kick * Earlier - float3(0, 0, .5 * AcSpoutGravity * Earlier * Earlier);
+	// Drawn as a small camera-facing drop, drawn out along its own motion.
+	float3 ToCamera = normalize(CameraWorld - (Anchor + Now));
+	float3 Motion = Now - Before;
+	float3 Drawn = Motion - ToCamera * dot(Motion, ToCamera);
+	float Streak = length(Drawn);
+	Up = Streak > .01 ? Drawn / Streak : float3(0, 0, 1);
+	Right = AcSpoutSide(Up, ToCamera);
+	float Scale = Size * lerp(.5, 1.1, AcSpoutHash(7, Hop));
+	float2 Corner = Local / 100;
+	Offset = Anchor + Now + Right * Corner.x * Scale + Up * Corner.y * (Scale + Streak) - VertexWorld;
+	Varying = float3(Age / AcSpoutSplashLife, 0, 0);
+}
+
+// A splash droplet's shape at a pixel of its plane (Corner -50..50): a drop, as the thread's beads are.
+void AcSpoutSplashSurface(float2 Corner, float3 Varying, float3 Right, float3 Up, float3 ToCamera,
+	out float3 Normal, out float Cover, out float Rim)
+{
+	float2 Q = Corner / 50;
+	float Inside = saturate(1 - dot(Q, Q));
+	// It forms as it leaves the water and is gone as it falls back.
+	Cover = smoothstep(0, .3, Inside) * smoothstep(0, .08, Varying.x) * (1 - smoothstep(.85, 1, Varying.x));
+	float Facing = sqrt(Inside);
+	Rim = 1 - Facing;
+	Normal = AcSpoutUnit(AcSpoutUnit(Right) * Q.x + AcSpoutUnit(Up) * Q.y + ToCamera * max(Facing, .12));
+}
+
+// What clear water gives the material at a pixel of a thread, a bead or a drop. Coverage is how
+// much of what is behind it the pixel hides (little facing the camera, more at the outline, where
+// the light's path through it is long); Body is what it scatters back, already scaled by that
+// (these materials add their light over the scene); Shine is how strongly it mirrors, and is
+// nothing where there is no water.
+void AcSpoutWater(float Cover, float Rim, float Strength, float3 Tint, out float Coverage, out float3 Body, out float Shine)
+{
+	Coverage = Cover * lerp(.18, .58, Rim * Rim) * saturate(Strength);
+	Body = Tint * Coverage;
+	Shine = Cover * saturate(Strength);
+}
+
+// The jet's own card: a narrow sheet standing on the nozzle, turned about the vertical to face the
+// camera, Height tall and Width wide at the nozzle (it spreads as it rises). Mist above one half
+// draws the mist instead: a round card facing the camera, Width across, centred Height over the
+// nozzle. Mist above one and a half lays that round card flat instead, Height over the nozzle:
+// churned water lying on a surface (a card facing the camera there is cut by the surface in a
+// hard line).
+void AcSpoutCard(float3 CameraWorld, float3 Anchor, float3 VertexWorld, float2 Local, float Height, float Width, float Mist,
+	out float3 Offset)
+{
+	float2 Corner = Local / 100;
+	float3 ToCamera = normalize(CameraWorld - Anchor);
+	float3 Right = AcSpoutSide(float3(0, 0, 1), ToCamera);
+	float3 Placed;
+	if (Mist > 1.5)
+	{
+		Placed = Anchor + float3(Corner * Width, Height);
+	}
+	else if (Mist > .5)
+	{
+		float3 Up = cross(ToCamera, Right);
+		Placed = Anchor + float3(0, 0, Height) + (Right * Corner.x + Up * Corner.y) * Width;
+	}
+	else
+	{
+		float Rise = Corner.y + .5;
+		Placed = Anchor + float3(0, 0, Rise * Height) + Right * (Corner.x * Width * lerp(.8, 1.25, Rise));
+	}
+	Offset = Placed - VertexWorld;
+}
+
+// Rate (radians per second) times Time, with the rate rounded to whole turns of the clock's Loop.
+float AcSpoutTurn(float Rate, float Time, float Loop)
+{
+	return Time * round(Rate * Loop / (2 * AcSpoutPi)) * (2 * AcSpoutPi / Loop);
+}
+
+// The card's coverage. The jet is the white of water full of air: solid at the nozzle and streaked
+// with what rises through it, thinning out where it parts into streams; the mist is a soft, slowly
+// churning blot.
+float AcSpoutCardOpacity(float2 Corner, float Time, float Loop, float Mist, float Seed)
+{
+	float2 Q = Corner / 50;
+	if (Mist > .5)
+	{
+		float Round = saturate(1 - dot(Q, Q));
+		float Churn = .7 + .3 * sin(Q.x * 3.1 + AcSpoutTurn(.9, Time, Loop) + Seed) * sin(Q.y * 2.7 - AcSpoutTurn(.7, Time, Loop) + Seed * 1.7);
+		return Round * Round * Churn;
+	}
+	float Rise = Q.y * .5 + .5;
+	float Across = saturate(1 - Q.x * Q.x);
+	float Streaks = .62 + .38 * sin(Q.x * 9 + 1.3 * sin(Rise * 14 - AcSpoutTurn(16, Time, Loop) + Seed));
+	return Across * Across * Streaks * smoothstep(0, .04, Rise) * (1 - smoothstep(.55, 1, Rise));
+}
+
+// A pour: water that runs out of a mouth and falls into its vessel as one rope (a wall fountain's
+// carved face over its basin). It is drawn as the spout's threads are, with the same surface. The
+// first stream is the rope's body, which stays whole all the way down; the others are thin strands
+// that ride round it and have parted into beads by the time they reach the water.
+
+// Falling water speeds up, so the same water passes through a smaller section: an unbroken stream
+// thins as one over the square root of its speed. The rope thins by this share of that (all of it
+// leaves a thread a few millimetres wide at the water, which reads as a leak, not a fountain).
+static const float AcPourThin = .4;
+// A strand rides this far out from the rope's middle (in the rope's radii), is this wide (in the
+// rope's widths), and turns round the rope this fast as the water carries it (radians a second).
+static const float AcPourStrandOut = .6;
+static const float AcPourStrandWide = .4;
+static const float AcPourTwist = 7;
+// How far toward parting (AcSpoutBreak's scale) the body and a strand have come at the water.
+static const float2 AcPourParting = float2(.2, .62);
+
+// One segment of one stream of a pour. Stream and Segment say which, as AcSpoutThread's do. Throw
+// is the water's velocity as it leaves the mouth (cm/s, world), Fall how far the mouth stands over
+// the water (cm) and Width the rope's width at the mouth (cm). The outputs are AcSpoutThread's.
+void AcPourThread(float Stream, float Segment, float Segments, float Time, float Loop, float3 CameraWorld, float3 Anchor,
+	float3 VertexWorld, float2 Local, float3 Throw, float Fall, float Width, float Seed,
+	out float3 Offset, out float3 Right, out float3 Along, out float3 Flow, out float3 Pace)
+{
+	float Key = Stream * 17.3 + Seed;
+	float Flight = (Throw.z + sqrt(Throw.z * Throw.z + 2 * AcSpoutGravity * max(Fall, 0))) / AcSpoutGravity;
+	// The water speeds up as it falls: equal lengths of thread are equal steps of the square of its age.
+	float Reach = (Segment + Local.y / 100 + .5) / max(Segments, 1);
+	float Age = Flight * AcSpoutOverrun * sqrt(Reach);
+	// This bit of water left the mouth then. The source is not steady: it ran a little harder or
+	// softer at that moment, and a little to one side.
+	float Born = Time - Age;
+	float3 Steps = Born * AcSpoutWanderPace;
+	float3 Turns = Loop * AcSpoutWanderPace;
+	float Run = 1 + AcSpoutSurge * AcSpoutWander(Steps.x, Turns.x, Seed);
+	float Level = length(Throw.xy);
+	float3 Aside = Level > .01 ? float3(-Throw.y, Throw.x, 0) / Level : float3(1, 0, 0);
+	float3 Thrown = (Throw + Aside * (Level * AcSpoutSwing * AcSpoutWander(Steps.z, Turns.z, Seed + 5.3))) * Run;
+	float3 At = Thrown * Age - float3(0, 0, .5 * AcSpoutGravity * Age * Age);
+	// It ends in the water, as a spout's thread does.
+	At.z = max(At.z, -Fall - 1.5);
+	float3 Velocity = Thrown - float3(0, 0, AcSpoutGravity * Age);
+	float Speed = max(length(Velocity), 1);
+	Along = Velocity / Speed;
+	float Radius = Width * .5 * lerp(1, sqrt(saturate(max(length(Throw), 1) / Speed)), AcPourThin);
+	// A strand stands off the rope's middle, turning round it as its water falls.
+	float Strand = step(.5, Stream);
+	float Angle = AcSpoutHash(2, Key) * 2 * AcSpoutPi + AcSpoutTurn(AcPourTwist, Born, Loop);
+	At += (Aside * cos(Angle) + AcSpoutUnit(cross(Along, Aside)) * sin(Angle)) * (Radius * AcPourStrandOut * Strand);
+	Radius *= lerp(1, AcPourStrandWide, Strand);
+	Right = AcSpoutSide(Along, normalize(CameraWorld - (Anchor + At)));
+	Offset = Anchor + At + Right * (Local.x / 50 * Radius * AcSpoutBeadSwell) - VertexWorld;
+	Flow = float3(saturate(Age / Flight) * lerp(AcPourParting.x, AcPourParting.y, Strand), Born, Key);
+	Pace = float3(Speed / AcSpoutBeadRate, Radius, Loop);
+}

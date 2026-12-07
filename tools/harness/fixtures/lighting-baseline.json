@@ -1,0 +1,39 @@
+{
+  "metrics": {
+    "ambient_color_b": {
+      "max": 85.0,
+      "min": 85.0
+    },
+    "ambient_color_g": {
+      "max": 68.0,
+      "min": 68.0
+    },
+    "ambient_color_r": {
+      "max": 51.0,
+      "min": 51.0
+    },
+    "ambient_level": {
+      "max": 0.35,
+      "min": 0.35
+    },
+    "sun_color_b": {
+      "max": 204.0,
+      "min": 204.0
+    },
+    "sun_color_g": {
+      "max": 238.0,
+      "min": 238.0
+    },
+    "sun_color_r": {
+      "max": 255.0,
+      "min": 255.0
+    },
+    "sun_intensity": {
+      "max": 0.6164414002968976,
+      "min": 0.6164414002968976
+    }
+  },
+        "protocol_version": 198,
+  "samples": 2,
+  "schema": "mattekar.ac1bridge.lighting-baseline.v1"
+}

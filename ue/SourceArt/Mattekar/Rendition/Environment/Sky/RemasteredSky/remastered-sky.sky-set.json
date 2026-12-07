@@ -1,0 +1,73 @@
+{
+  "authored_revision": 1,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "clean_room_note": "Written art direction and deterministic procedural fields sampled on the sphere only. No retail star layer, sky texture, photograph, star catalogue or survey image is an input; magnitude counts and colour mixtures are generic naked-eye statistics written by hand. Auberean's sky has no named stars: nothing here is placed to form a figure, asterism or constellation, and the Crimson Stars of another world's sky are deliberately absent.",
+  "display_name": "Remastered night sky of Auberean",
+  "dust": {
+    "encoding": "8-bit sRGB RGB, display-referred, drawn additively over the night sky",
+    "projection": "equirect in the sky frame: lon = atan2(y, x), lat = asin(z); u = lon / 2pi + 0.5 wrapped into [0,1); v = 0.5 - lat / pi (v = 0 at the zenith +z); pixel (i, j) covers u in [i/W, (i+1)/W), v in [j/H, (j+1)/H]",
+    "relative_path": "source/assets/remastered-sky/remastered-sky-dust.png",
+    "resolution": [
+      4096,
+      2048
+    ],
+    "role": "dust",
+    "sha256": "68ef0276af6cc9ef4670cb9ef10c3ab68074acaae9129bd53b6680ed3986b362",
+    "wrap": "u repeat, v clamp"
+  },
+  "frame": {
+    "galactic_core": [
+      0.433013,
+      -0.5,
+      0.75
+    ],
+    "galactic_longitude_90": [
+      0.649519,
+      0.75,
+      0.125
+    ],
+    "galactic_pole": [
+      -0.625,
+      0.433013,
+      0.649519
+    ],
+    "night_theta_deg": [
+      -36.0,
+      97.0
+    ],
+    "rotation": "the product rotates the whole sky by theta = 360 deg * day_fraction about +y (north), in the sun's sense: east (1,0,0) moves to (cos theta, 0, sin theta), i.e. it rises",
+    "sky_frame": "AC world axes at sky rotation 0: x = east, y = north, z = up (right-handed)"
+  },
+  "payloads": [
+    {
+      "relative_path": "source/assets/remastered-sky/remastered-sky-stars.json",
+      "role": "stars",
+      "sha256": "443048d1491a7eaac55949877385f0ba2618a60e405ef0ef550e37297bdd5d25"
+    },
+    {
+      "relative_path": "source/assets/remastered-sky/remastered-sky-dust.png",
+      "role": "dust",
+      "sha256": "68ef0276af6cc9ef4670cb9ef10c3ab68074acaae9129bd53b6680ed3986b362"
+    }
+  ],
+  "provenance": "ProjectAuthored",
+  "schema": "mattekar.authored-celestial-sky-set.v1",
+  "set_id": "remastered-sky",
+  "source_identity": {
+    "generator_sha256": "599d1b6c2bd4d8065d6c9e26030c3af92d96cd199c8b6a767a2ca855f8f0a90b",
+    "recipe_id": "mattekar-remastered-sky-v1",
+    "recipe_sha256": "245d649d95dd171f314783fc394cfb46872b5de0d1a2efc81d6a7f6215e41333"
+  },
+  "spdx_license": "MIT",
+  "stars": {
+    "count": 8000,
+    "magnitude_limit": 6.3,
+    "record": "[x, y, z, flux, r, g, b, seed]: unit vector in the sky frame; flux 1 = magnitude 0; linear rgb with max channel 1; seed in [0,1) for twinkle phase; sorted by flux descending",
+    "relative_path": "source/assets/remastered-sky/remastered-sky-stars.json",
+    "role": "stars",
+    "schema": "mattekar.remastered-sky-stars.v1",
+    "sha256": "443048d1491a7eaac55949877385f0ba2618a60e405ef0ef550e37297bdd5d25"
+  }
+}

@@ -1,0 +1,969 @@
+# UI mods: authoring, packaging, and player installation
+
+Status: mods work end to end (ADR 0050). Authors cook a mod against a release's published mod
+kit; players drop it into `%LocalAppData%\Mattekar\Mods\`, where the host checks it and
+passes it to the game, and setup lists it. This page is the technical reference. Start with
+the guides in [modding/](modding/README.md): [Installing UI mods](modding/getting-started-players.md)
+for players and [Making a UI mod](modding/getting-started-authors.md) for authors.
+
+## The contract mods build against
+
+- **API surface:** `UAcUiModel` (the versioned Blueprint mod API,
+  [AcUiModel.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/AcUiModel.h)).
+  `UiModelVersion` (in `AcUiModel.h`) is its version; the surface is additive-only (delegates,
+  getters, and actions are added, never renumbered or removed). Mods should call
+  `GetUiModelVersion()` and degrade gracefully if the running build is older
+  than what they need.
+- **Panel base:** every mod widget MUST derive from `UAcHudPanel`
+  ([AcHudPanel.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/AcHudPanel.h)).
+  `UAcUiModDomain` refuses (warn + skip) any configured class that does not.
+  `UAcHudPanel::GetUiModel()` is the one way in; there is no raw memory or
+  protocol surface exposed to mods.
+- **Layout on the first paint (#2475):** a `UAcHudPanel` lays itself out on the paint that
+  shows a change: on its first paint, when shown again, when its canvas or a resizable frame
+  changes size, and after `RequestLayoutSettle()` (C++). The pass gives each visible
+  `AutoWrapText` text block with no wrap width of its own (a kit composite's own text too) and
+  each wrap box that wraps at its allotted width the width it is arranged at, so text wraps on
+  its first frame instead of a frame late, and gives the window frame its width for the
+  footer. A C++ panel calls `RequestLayoutSettle()` after it rebuilds what it shows, and
+  `KeepScrollBarRoom(ScrollBox)` for a list that can switch between fitting and overflowing, so
+  its content keeps one width. A C++ panel that sizes part of its layout from its own geometry
+  (a grid's columns, empty slots, a height cap) overrides `NativeSettleMeasure()` and reads
+  this paint's geometry with `FindSettleGeometry(Widget, Geometry)`, never the last paint's in
+  `NativeTick`. `ac.UiLayoutSettle 0` turns the pass off (diagnostic).
+- **Two integration shapes:**
+  1. **Extension widgets** (new panels) load through `UAcUiModDomain`'s
+     config-driven `ModWidgetClasses` array. The window manager presents them
+     (`UAcUiWindowManager::Present`) in the shared mod band
+     (`AcUiZBands::ModHud`, z 50; `ModHudEdit`, z 460, in Edit HUD mode): above
+     every first-party HUD element, below every window with the HUD locked and above
+     them (with the edited HUD) while editing. Mod panels share that one z,
+     so a later-loaded mod paints above an earlier one where they overlap.
+     **Panel ids:** a mod panel's id (`HudPanelId`, or its class name) is its
+     layout persistence key and its `ac_ui` id. An extension whose id is a
+     registered first-party id (`Inventory`, `Vitals`, ...) is logged and keyed
+     `Mod.<id>` instead, so it never takes over that panel's saved layout or
+     registry entry. Other ids are first come, first served: pick one unique to
+     your mod. To replace a first-party panel, use a replacement skin (below),
+     which keeps the first-party id.
+     A panel that overrides `NativeOnPreviewMouseButtonDown` must call `Super`
+     first: the base class raises a pressed window to the front there.
+     **Mod windows:** an extension whose widget tree holds a window frame (the kit's
+     `UAcUiWindowFrame`, below) is a window, not a HUD extension: the window manager
+     presents it in the window band, where it stacks and comes to the front when pressed;
+     it is always movable by its title bar (the HUD lock does not apply); Escape and the
+     frame's close control collapse it (`SetVisibility(Collapsed)`). The collapse is the only
+     close: watch `OnVisibilityChanged`, or bind the frame's `OnCloseClicked` for your own
+     close logic (it fires before the collapse). It opens at the default window placement,
+     not where the designer put it: in the window band between the HUD columns, cascaded from
+     the windows already open, and placed again whenever the viewport changes size until the
+     player moves it; the player's drag is then saved to their layout profile.
+  2. **Replacement skins** for first-party panels go through the owning domain's
+     config class seam instead: subclass the native widget the seam names and set the
+     seam in its Game config section (`[/Script/AcBridge.<Class>]`). A class that does
+     not load, or is not a subclass of the native widget, falls back to the native one.
+     Every first-party seam:
+     - `UAcTargetHudDomain::HudWidgetClass` (`UAcTargetHudWidget`),
+       `UAcVitalsDomain::HudWidgetClass` (`UAcVitalsWidget`), `UAcRadarDomain::RadarWidgetClass`
+       (`UAcRadarWidget`) and `UAcActionBarDomain::ActionBarWidgetClass` (`UAcActionBarWidget`):
+       a skin authors its own tree and binds the widget's `BindWidgetOptional` names (in its
+       header). No skin ships (ADR 0046 P4-2): each seam is empty, so the native widget is the
+       default. The target HUD's names are `NameText`, `HealthBar`, `ExamineButton`,
+       `AppraisalDetailsPanel` (shown only with an appraisal of the selection; keep it
+       hit-testable for its own controls) and `AppraisalDetailsText` (the Details lines as plain
+       text); a plate named `InnerPanel` is painted from the theme.
+     - `UAcChatDomain::ChatWidgetClass` (`UAcChatWidget`): binding names, with the Chat
+       tabs rule below.
+     - `UAcInventoryDomain::InventoryWidgetClass` (`UAcInventoryWidget`) and
+       `UAcCharacterDomain::CharacterSheetWidgetClass` (`UAcCharacterSheetWidget`): windows
+       on the kit. The native build owns the tree and honours no binding names; it builds
+       only into an empty tree, so a subclass leaves the tree empty and adds behaviour
+       around it.
+     - `UMattekarMapSubsystem::MapWindowClass` (`UAcMapWindow`): the Map, below.
+     - `UMattekarSettingsSubsystem::SettingsWidgetClass` (`UAcSettingsWidget`; shipped
+       `WBP_AcSettings`): the native layout builds into an empty tree or into an authored
+       tree's `MattekarSettingsContent` named slot; a full authored tree is used only when
+       the class returns true from `SupportsAuthoredPresentation`, else it is logged and
+       replaced by the native layout (Settings is not on the kit yet, ADR 0046 Phasing).
+
+     Leave `HudPanelId` as the
+     native class sets it: the id places the skin in its band, the window stack,
+     Escape and its saved layout. A skin that changes it is presented in the mod
+     band as an unregistered panel (logged `has no HUD row or window row`). The id also
+     places a HUD skin by its zone (ADR 0046 section 4, P4): while the panel is at its
+     authored place, its frame's canvas slot takes the zone's anchor, alignment and offset
+     for the viewport (its size and auto-size stay the skin's), so where the designer put
+     the frame does not hold; the player's own move, saved in their layout, does. A skin
+     whose frame slot stretches (anchors that are not one point) keeps its own slot.
+     **Chat tabs (ADR 0046 P3):** Chat's tabs are generic, each with its filters, and the
+     native build owns Chat's tab strip: a Chat skin's `ChatTab`, `CombatTab`,
+     `ChatTabLabel`, `CombatTabLabel` and `WindowTitle` are no longer bound (they stay in the
+     skin's tree and do nothing). A skin may bind `ChatTabs`, a `UAcUiTabStrip`, which Chat then
+     fills with its tabs; without one it shows no tabs. Chat's other binding names
+     (`ChatLogText`, `ChatEntry`, `ChatScroll`, `DetachedCloseButton`) are unchanged. The native
+     log draws each line in its kind's `chat.*` colour (P3-27c); a skin's `ChatLogText` shows the
+     same lines joined in one block, uncoloured, and its speakers' names do not act (P4-8: a name
+     acts on the native log's own line blocks), so they show without the native log's brackets (#2319).
+     **Map (ADR 0046 P3-25):** the Map's seam is `UMattekarMapSubsystem::MapWindowClass`
+     (config `[/Script/AcBridge.MattekarMapSubsystem]`), a subclass of `UAcMapWindow`. The native
+     build owns the Map's tree on the kit, and no binding names are honoured: a skin that authors
+     its own tree is refused (logged) and the native Map opens instead. A subclass that leaves the
+     tree to the native build may add behaviour around it.
+- **Theme:** colours come from `UAcUiThemeLibrary` by token name, gated on
+  `GetThemeSchemaVersion()` (see "Theme colours" below).
+- **Kit (ADR 0046):** designer widgets under the **Mattekar** palette category. The kit
+  left `Experimental` at the end of P3 (ADR 0046 "Kit exit"), and its reflected surface is
+  now a promise to mod authors: the designer properties, the Blueprint-callable functions and
+  Blueprint events, the kit's enums and structs, and the class, property and control names
+  and behaviour this document describes change only additively. A property, function, event,
+  enum value or struct field is added, never renamed, repurposed or removed. C++-only members
+  are outside the promise and may change, because a mod is content-only (no native code): the
+  tab strip's drag gestures, `UAcUiListRow::MakeHeader`, `ColumnWidth`, `ArrangePlainRow` and
+  `SetDragProvider`,
+  `UAcUiPage::MakeText` and `MakeRule`, and every other member a Blueprint cannot reach (a
+  plain `UFUNCTION()` callback included): the promise covers `BlueprintCallable` and
+  `BlueprintPure` functions, Blueprint events and assignable delegates, and editable or
+  Blueprint-visible properties. Two classes stay `Experimental` on their own, each until a PR of
+  its own lifts it: `UAcUiContextMenu` (its items, opening and choice are C++ only so far),
+  `UAcUiColorWheel` (one consumer so far, Chat Settings) and `UAcUiLevelColumn` (one consumer so far, the Map's
+  dungeon view). A kit class added later starts
+  `Experimental` too. `Mattekar.UI.Kit.NotExperimental` holds the list.
+  - `UAcUiWindowFrame` ([Kit/AcUiWindowFrame.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiWindowFrame.h)),
+    "Window Frame (Mattekar)": the standard window frame. Its content is the window's body.
+    `Title` (a fixed title, set in the display face; never a runtime name), `bShowClose`,
+    and its own tab strip (`GetTabStrip()`). It paints the panel fill with a horn double
+    rule under the title and, when its panel is resizable, a resize grip. A `UAcHudPanel`
+    adopts the first frame in its widget tree: the panel then gets no Edit HUD name bar (an
+    unframed panel gets one in Edit HUD: its display name on a horn plate above its frame,
+    `HudDragHandle`, with the `HudElementSettings` button beside it; a panel that binds its
+    own `HudDragHandle`, a `BindWidgetOptional` on `UAcHudPanel`, keeps it and still gets
+    the settings button), drags by the frame's title bar (not its close control or tabs), and the close control closes it
+    through the window manager. Put the frame inside the panel's movable root (the one
+    child of its full-viewport canvas). The close control is a `UAcUiButton` in the Icon
+    role named `WindowClose`, which reads "Close <title>" to a screen reader and in its
+    tooltip. `SetStatus(Text, Tone)` shows a status line under the body (a short sentence:
+    counts, or why a list is empty), coloured by its `EAcUiTone`; empty text hides it.
+    Use it instead of a status text block of the window's own. `SetStatusTooltip(Text)`
+    gives the line a tooltip with the exact values it rounds ("Unassigned XP: 1,250,000");
+    the line takes the pointer only while it has one. Its `HeaderActions` named slot
+    (`SetHeaderActions`, or the slot in the designer) holds the window's own controls for the
+    title row, left of the close control (the Inventory's settings): one widget, a button or a box
+      of them. A press on it is its own, never a drag of the window, and it belongs to the panel's
+    widget tree, so audio, conformance and tooling reach its controls by their plain names. Its
+    `FooterActions` named slot (`SetFooterActions`) does the same for the footer (the Vendor's
+    Clear and Buy): right of the status line and clear of the resize grip, never wider than the
+    footer; with no status it takes the footer's width, its content kept to the right (a kit
+    confirmation asking there wraps its question in it). With neither a status nor actions the
+    footer takes no room.
+    `SetDockedEdges(Seams, bDrawsSeamLine)` (ADR 0046 P3 docking; the window manager sets it on a
+    docked pair, and a mod window never needs to): each `FAcUiFrameSeam` is a span of one side
+    (`EAcUiFrameSide`, from and to in local layout units) that another frame shares. Every corner
+    a span reaches is square; with `bDrawsSeamLine` the frame keeps its hairline along the span
+    (the host's, the one line between the two), without it the fill runs to the edge there (the
+    guest's). No seams, the default, is a window standing alone. `SetDockTarget(Target)` and
+    `ClearDockTarget()` (P3-17b; the window manager sets it too): while a window being dragged would
+    dock to this frame if released, a 3-unit bar in `color.selectionEdge` along `Target`'s span.
+  - `UAcUiButton` ([Kit/AcUiButton.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiButton.h)),
+    "Button (Mattekar)": a `UButton` that paints itself from the theme by role
+    (`EAcUiButtonRole`: `Secondary` for an ordinary action, `Primary` for the window's
+    affirmative action, `Destructive`, `Ghost` for a quiet action with no plate at rest,
+    `Icon` for a glyph-only control with no plate at rest (a window's close), `Compact` for a
+    small plated glyph control: a stepper's "-" and "+", paging arrows, `Swatch` (#2156) for a
+    colour to pick: no label, the button's content is the colour (a well you set with `SetContent`),
+    inset 2 units in a ring that is the `button.edge` hairline at rest and a solid `color.accent`
+    ring while toggled, the colour chosen; it needs an accessible label as a glyph does). `SetLabel` gives it its
+    label (a short sentence-case verb, or one glyph for `Icon` and `Compact`);
+    `SetAccessibleLabel` sets what a screen reader says and its tooltip, and an `Icon` or
+    `Compact` button needs one (a button shown without it logs a warning). A plain tooltip keeps a
+    220-unit minimum width. A C++ caller calls `SetTooltip(Text, bFitsText)` for a tooltip whose words differ
+    from the accessible label (the menu bar's "Map (M)" while a screen reader hears "Map (M), open") and,
+    with `bFitsText`, a panel that fits its words (`UAcTooltipWidget::ApplyFitToText` does that for any
+    widget); `SetAccessibleLabelWithoutTooltip(Text)` sets what a screen reader says and shows no tooltip
+    (#2397: Settings' word buttons, whose tooltip would only repeat the row; a `SetTooltip` still shows,
+    and it survives a rebuild). The label is one line:
+    given less room than it wants (a long label, Text Scale 1.5, a narrow window) it scales down
+    uniformly to fit its button, and never wraps, clips, elides or grows it; a label that fits paints
+    at its own size, so the button asks for its label's full size. `GetContentSlot` holds that fit
+    box, not the label; `GetLabelText` is the label. Add no wrap or fit of your own. The fit fills
+    the slot's padded room and centres the label there, so padding set on that slot (room kept for a
+    mark beside the label) leaves the label centred in the room that is left (#2225). C++ only:
+    `SetImageLabel(Texture, Size)` (#2247) labels an `Icon` or `Compact` button with an image glyph in
+    place of its text (the menu bar's authored icons): a white-on-transparent texture drawn Size x Size
+    units, centred inside the role's padding, tinted by the button's foreground (`color.text` at rest,
+    the role's muted colour disabled) and in `color.accent` while toggled, at every Text Scale;
+    `GetLabelImage` is that image, and a null texture returns the text label.
+    `SetToggled(bool)` / `IsToggled()` (#2038) show a button as on, for a mode it switches (the
+    Map's Follow while the map follows you): an `Icon` or `Compact` button is lit on the
+    active-toggle plate (`color.accentPlate`, a `color.accent` edge, `color.accentStrong` under the
+    pointer, the glyph in `color.text`) in both contrasts, and a disabled one paints as its role. A
+    word role keeps its paint (use a check box or tab strip for a word toggle). A click does not
+    toggle it: set it from your window's state. Say the state in the accessible label too ("Following
+    your position"); the plate is not announced. A button never toggled paints as before.
+    The plated roles read on a vellum page as on a panel; keep `Ghost` and `Icon` buttons off a page.
+    `SetPayload` attaches an `FAcUiPayload` (`Key`, `Id`, `Aux`, `Text`), which every click
+    carries back in `OnClickedPayload(Button, Payload)` (`OnClicked` still fires), so one
+    handler serves a row of buttons. Name it `<Window><Control>` (`MagicNext`): tooling finds
+    it by that name. It never takes keyboard focus, so neither Space nor Enter presses it --
+  unless it is built shell-focusable (`SetShellFocusable(true)` before it is built; refused after,
+  with a warning), which only the shells do (the pre-world, the System Menu and Settings): then it takes the keyboard (Enter and Space
+  press it), draws the shell focus edge (its own plate's edge, 2 px `color.text`) while it holds
+  it, sets its label at the shell's text size (a word button on the shell's larger plate), and owns `UButton`'s single-cast `OnReceivedFocus`
+  and `OnLostFocus`. C++ only: `SetShellFocusable(true, Surface)` sets its label and glyph on that text surface (#2397:
+  the System Menu and Settings keep their 13 pt `Settings` surface; the one-argument form is `Shell`). A window never sets
+  it (`Kit.Conformance` flags `shell_focusable_in_window`).
+  - `UAcUiTextField` ([Kit/AcUiTextField.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiTextField.h)),
+    "Text Field (Mattekar)": a single-line `UEditableTextBox` that paints itself from the theme
+    (the well `control.fieldFill` with a 1 px `control.fieldEdge`, a 2 px `color.accent` edge
+    while it holds the keyboard, text in `color.text`). `SetPlaceholder` sets the prompt it shows
+    while empty, in `control.placeholder` (sentence case, "Search learned spells"); leave the
+    engine's hint text empty. `SetRole` (`EAcUiTextFieldRole`): `Entry` for free text, `Search`
+    for a filter over the window's list, `Numeric` for a whole number (it refuses anything but
+    digits and digit grouping, right-aligned). Unlike the other kit controls it takes keyboard focus: typing is text
+    entry, which Enter and Escape hand back to the game (Escape keeps the text, except in a `Search`
+    field with text, whose first Escape empties it and keeps the keyboard). A `Search` field shows a
+    clear control (an x, a kit `Icon` button, `<Field>/Clear` to tooling) at its end while it has text;
+    it and `ClearSearch()` empty the field and fire `OnTextChanged`, so the window's filter follows. The window's
+    search key (`ui.window_search`, Ctrl+F by default) focuses the first shown `Search` field in
+    the window's widget tree, unless the panel overrides `HasSearchField`/`FocusSearchField`
+    (Magic does, to show its Spellbook tab first). Name it `<Window><Control>` (`MagicSearch`).
+    `SetSurface(Vellum)` paints it for a vellum page (`UAcUiPage`) from the `document` tokens: a
+    well a shade darker than `document.ground` with a `document.rule` edge, `document.link` while
+    it holds the keyboard, `document.ink` text and a `document.inkMuted` placeholder.
+  - `UAcUiTextArea` ([Kit/AcUiTextArea.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiTextArea.h)),
+    "Text Area (Mattekar)": a multi-line `UMultiLineEditableTextBox` for notes, painted from the
+    theme as the text field is (the same well, edges and text, and the kit's list scroll bar) and
+    wrapping by default. It takes keyboard focus like the text field and Escape hands the
+    keyboard back with the text kept, but Enter inserts a new line. `SetSurface(Vellum)` paints it
+    for a vellum page, as the text field. Name it `<Window><Control>` (`JournalNotes`).
+  - `UAcUiStepper` ([Kit/AcUiStepper.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiStepper.h)),
+    "Stepper (Mattekar)": a whole number between two bounds. `SetRange(Minimum, Maximum)`,
+    `SetValue` (clamped, no event), `GetValue` (what the field shows now, typed or not, clamped;
+    an empty field is the minimum), `Step(Delta)`, and `OnValueChanged(Stepper, Value)`, fired by
+    a step or a typed value committed (Enter, or the field losing the keyboard), which then reads
+    back clamped. The field shows the value grouped as an item slot's count is ("12,345"), and a
+    typed value reads with or without the separators. A Numeric text field sits between two `Compact` buttons, "-" and "+"; the one
+    that would pass a bound is off at it. `SetSurface(Vellum)` paints its field for a vellum page. `SetValueName` names what it counts ("days"), which the
+    buttons' accessible labels and tooltips say ("Increase days"). The field takes the keyboard;
+    the buttons never do. Its controls are its own: tooling reaches `<Stepper>/Decrease`,
+    `<Stepper>/Value` and `<Stepper>/Increase` (`JournalTimerDays/Increase`). `SetMode(Choice)`
+  (build time) makes it step through a list the window owns instead: the choice's name
+  (`SetChoiceText`) sits between "<" and ">", an arrow only asks to move
+  (`OnStepRequested(Stepper, Direction)`, -1 or +1, with the stepper's `SetPayload`) and never
+  changes what it shows (the window sets the value the game confirms), `SetStepsAvailable` turns
+  off an arrow with nowhere to go, the arrows say "Previous {name}" and "Next {name}", and there is
+  no field (`Value` is the name's text block). A handler may rebind the stepper, or take it out of
+  its panel and add it back, inside its own click. `SetShellFocusable` (build time; the shells
+  only) builds its arrows shell-focusable and sets a choice's name at the shell's text size; C++ only,
+  `SetShellFocusable(true, Surface)` sets them on that text surface (#2397). C++ only, `BuildControls()`
+  creates its arrows (and field or name) without building its Slate, for a window that needs them first
+  (#2511).
+  - `UAcUiCurrency` ([Kit/AcUiCurrency.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiCurrency.h)),
+    "Currency (Mattekar)": an amount of money. `SetAmount` (shown grouped by the culture, its
+    sign kept: `UAcUiCurrency::FormatAmount`), `SetIcon` (the currency's own item art, 16 layout
+    units after the amount, which Text Scale leaves alone), `SetUnitLabel` (muted text after the
+    amount while there is no icon: "pyreals"), `SetCurrencyName` (its tooltip: "Pyreals") and
+    `SetTone` (the number's colour: a total the player cannot pay reads `Warning`). It takes no
+    clicks. Name it `<Window><Control>` (`VendorPurse`).
+  - `UAcUiLevelFrame` ([Kit/AcUiLevelFrame.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiLevelFrame.h)),
+    "Level Frame (Mattekar)", Experimental: a creature's or player's level in retail's framed box, a muted
+    "Level" caption over the number in strong horn on the inset plate in a 1 px horn edge. `SetLevel` (grouped:
+    `UAcUiLevelFrame::FormatLevel`; 0 or less collapses it, so an owner sets what it knows), `SetUnknown` ("???" in
+    muted text, for something that has a level not known yet) and `SetFrameSize`
+    (`EAcUiLevelFrameSize`: `Regular`, the target frame's header, or `Compact`, a tooltip's title line). It takes no
+    clicks. Name it `<Window><Control>` (`TargetLevel`).
+  - `UAcUiLevelColumn` ([Kit/AcUiLevelColumn.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiLevelColumn.h)),
+    "Level Column (Mattekar)", Experimental (its levels and choice are C++ only so far; one consumer, the Map's
+    dungeon view, ADR 0058): an elevator column of levels, highest at the top. `SetLevels(Count, Selected, Marked)`
+    builds one pooled kit button per level, `Level0`, `Level1`, ... from the top, showing "1", "2", ...;
+    the selected level is lit (a toggled Compact button: the accent plate in a horn edge), the others are Ghost
+    buttons (no plate until the pointer is over one), and the marked level (where the player stands) has a red
+    `color.negative` dot at its leading edge and says "Level 3 of 8, where you are" in its accessible label. A click raises
+    `OnLevelChosen` with the level's index; the window decides what to show. It never takes the keyboard. Name it
+    `<Window><Control>` (`MapDungeonLevels`).
+  - `AcUiKitTypes.h` ([Kit/AcUiKitTypes.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiKitTypes.h))
+    holds the shared types: `FAcUiPayload`, `EAcUiButtonRole`, `EAcUiTone` (`Normal`,
+    `Muted`, `Positive`, `Warning`, `Negative`: body text, muted text and the three status
+    colours; `Accent`: something selected or in force, such as an active spell, in
+    `color.accent`), `EAcUiTextFieldRole`, `EAcUiTabStripStyle`, `EAcUiLevelFrameSize`, `FAcUiListColumn` with
+    `EAcUiCellKind`, `EAcUiStateKind`, `EAcUiClaim`, `EAcUiSurface` (`Panel`, the default,
+    or `Vellum`: what a control is drawn on), and `EAcUiVital` (`Health`, `Stamina`, `Mana`).
+  - `UAcUiTabStrip` ([Kit/AcUiTabStrip.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiTabStrip.h)),
+    "Tab Strip (Mattekar)": `SetLabels`, `SetSelectedIndex` (no event), `SelectTab`, and
+    `OnTabSelected(TabIndex)`, fired by a click. The selected tab is marked in horn. A frame's
+    strip is its subobject, not a designer variable, so bind its event in the graph (on
+    Construct: `GetTabStrip`, then bind `OnTabSelected`), not from the Events panel.
+    `SetLabels` keeps the buttons of the tabs that stay, and is safe from an `OnTabSelected`
+    handler (tab counts): the change lands once the click returns. `SetStyle`
+    (`EAcUiTabStripStyle`): `Tabs` (the default, a frame's page tabs) or `Segmented`, for a
+    filter or a mode inside a page: joined segments on one track (`button.tabFill` with a
+    `button.edge` hairline), labels in the functional face, the selected segment on the
+    `color.selection` plate with a 2 px `color.selectionEdge` edge. Use a segmented strip
+    instead of a row of buttons plus a "Showing: ..." line: the selected segment says it.
+    A strip short of room never elides, reorders or clips a tab: page tabs keep their full
+    padding while they fit on one line, then compress their padding and gaps, then wrap whole
+    tabs onto more lines, in order. A wrapped strip takes height from the window's body, so
+    give a window with long tab labels room to grow (a resizable frame). A segmented strip is
+    one control and never wraps: it asks for its whole one-line width, so give it the room (a
+    menu or a row that sizes to its content does); given more than that (a menu widened by a
+    longer line), its segments share the width equally. `SetTabCount(Index,
+    Count)` shows a count beside a tab's label (a list's length; `-1`, the default, shows none),
+    and `SetTabAlert(Index, bAlert)` a small mark in the notification red (the `Negative`
+    tone's colour) while the tab wants the player's attention, such as an incoming request.
+    Both are safe from an `OnTabSelected` handler. Two C++-only tab gestures (Chat's tabs use
+    them): `OnTabContextRequested()` (tab index, screen point) is a right press on a tab, handled
+    (no selection, no press, nothing captured) only while something listens; with
+    `SetTabsDraggable(true)`, a tab pressed and moved 12 units is a drag: `OnTabDragStarted()`
+    (tab index, where it was pressed), `OnTabDragMoved()` (tab index, pointer) on every move after,
+    and then exactly one of `OnTabDragReleased()` (tab index, release point, the gap on this strip
+    it was released over or `INDEX_NONE` off it) or `OnTabDragCancelled()` (tab index; the mouse
+    capture was taken away). The dragged tab is dimmed until it ends, and a drag never selects.
+    `IsPointOnStrip` says whether a screen point is on the strip; `FindInsertIndex` (0 before the
+    first tab ... the tab count after the last, wrapped lines read line by line) where a drop there
+    lands; `UpdateInsertMarker` / `ClearInsertMarker` show or hide the 2-unit insert bar (horn) in
+    that gap (P3-27c). Windows that are groups of tabs (Chat's and the split spell bar's; C++ only, #2590) build on three kit
+    pieces: `AcUiTabGroups` ([Kit/AcUiTabGroups.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiTabGroups.h):
+    the gap a moved tab lands in and each window's main tab after an edit), `IAcUiTabGroupWindow` (a window's
+    strip as the drag sees it; `IsMovedByMainTab` false makes its first tab drag alone, as the spell bar's does) and `FAcUiTabGroupDrag` (a tab dragged off into its own window, onto another
+    strip, or a main tab moving its whole window, driven by these drag events), with `UAcHudPanel`'s window
+    follow (`BeginDragPreview` ... `CancelWindowDrag`) moving the window. For something dragged over a tab (C++ only, #2196: a spell over a spell-bar
+    tab number), `FindTabAt` names the tab under a screen point (or `INDEX_NONE`) and
+    `SetTabDropVerdict(Index, EAcUiItemSlotDrop)` rings that one tab, 2 px, in horn for `Accept` or
+    `Into` and in the notification red for `Reject` (`None` clears it); the owner decides the verdict.
+    Its tabs never take keyboard focus unless the strip is built
+    shell-focusable (`SetShellFocusable(true)`, C++ only, before it is built; refused after, with
+    a warning), which only the pre-world shell does: then each tab takes the keyboard (Enter and
+    Space select it as a click does), draws the shell focus edge (2 px `color.text`) while it
+    holds it, and sets its text at the shell's size. The strip adds no arrow keys; its owner
+    moves the focus. A window never sets it (conformance flags `shell_focusable_in_window`).
+  - `UAcUiListRow` ([Kit/AcUiListRow.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiListRow.h)),
+    "List Row (Mattekar)": a row of a list, in columns. `SetColumns` takes `FAcUiListColumn`s
+    (`FixedWidth` in layout units, which grows with Text Scale for a text, number or currency
+    column, or zero to share the rest by `FillWeight`; `Align`; `bEllipsis`; `Kind`: `Text`,
+    `Number`, `Icon`, `Currency` or `Item`). `SetCells` sets each column's text, `SetCellIcon` an
+    icon column's texture (null clears it), `SetCellCurrency(Column, Amount, Icon)` a currency
+    column's grouped amount with its currency's icon after it (`SetCellText` there shows text, a
+    reason there is no price, with no icon), `SetCellItem(Column, Art, bFavorite, bProtected)` an
+    item column's art on a kit item slot at 32 units (the row's own control, `<Row>/Item`, taking
+    no pointer; `GetCellItemSlot` reaches it, for a count), `SetCellSwatch(Column, Color)` an icon column's colour
+    swatch in a 1 px `control.fieldEdge` hairline instead of a picture (a colour setting's row; set it
+    again after a contrast change), `SetCellTone` a cell's `EAcUiTone`,
+    `SetRowTooltip` its tooltip. An idle row is
+    the raised plate in a 1 px muted hairline; `SetSelected` marks the window's choice with the
+    selection plate and a 2 px selection edge; `SetUnavailable` mutes its text (it still selects). A click carries its payload
+    (`OnClickedPayload(Row, Payload)`), and it never takes keyboard focus. A left double-click
+    carries it too (`OnDoubleClickedPayload`): while something listens it is the row's (one click,
+    then the double-click, never a second click); a row nobody listens to takes it as a second
+    click, as a plain button does. In C++, `OnPayloadHovered()` and `OnPayloadUnhovered()` carry
+    the payload as the pointer enters and leaves the row (the Vendor appraises the goods a player
+    reads). `SetActionCursor(true)` asks for the action cursor while the
+    pointer is over a row that acts when used (a vendor's goods). `SetDragProvider` (C++) lets
+    the row start a UMG drag and drop (the Magic window's learned spells drag onto the action
+    bar); unbound, the default, the row never drags. Pool rows by slot:
+    name them `<Window><List>Row<n>` (`MagicSpellRow0`), keep them, and rebind their cells,
+    payload, tooltip and selection when the list changes; the payload says which data a row
+    shows. `UAcUiListRow::MakeHeader(Tree, Name, Columns, Labels)` builds the column header
+    (muted captions over a rule, taking no clicks), and `UAcUiListRow::ColumnWidth(Columns,
+    Index, RowWidth)` tells a plain row container (one holding a stepper or a remove button,
+    which a row may not) where each column falls, so it lines up under the same header;
+    `UAcUiListRow::ArrangePlainRow(Row, Columns, Cells)` lays such a container out in those columns
+    (a fixed column's cell is a `USizeBox`, given the column's width; call it again after a Text
+    Scale change). A cell
+    with an ellipsis that is too narrow for its text is reported `elided` by the text check,
+    not as overflow.
+  - `UAcUiItemSlot` ([Kit/AcUiItemSlot.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiItemSlot.h)),
+    "Item Slot (Mattekar)": one square tile that shows an item's art (`SetArt` with an
+    `FAcUiItemArt`: its type's backdrop, the magical effect as a flat texture or a rim material,
+    underlay, base and overlay; `bMissingBase` shows a diagnostic mark) or nothing (`ClearArt`: an
+    empty slot, a `color.panelInset` well in a 1 px `slot.emptyEdge`; the well, its edge and the
+    state rings sit on whole physical pixels, so an edge is the same width everywhere at a fractional
+    UI Scale: 1 unit rounds to a whole number of pixels, at least one). `SetEmptyArt(Texture)` gives
+    an empty slot art of its own in the item's place instead of the well (the paper doll's places
+    show retail's slot-type underlays), on whole pixels, the inset margin left clear; a filled or
+    locked slot ignores it, `ClearArt` keeps it, null brings the well back. It paints every state inside
+    the tile and nothing around it, so tiles abut on a zero-gap grid: at rest a filled slot is its
+    art alone. `SetTileSize` (32, 48 or 64 on a grid) and `SetArtInset` (a margin, 2 in a 36 cell
+    of 32 px art); `SetCount` (a stack's count, outlined in `slot.keyline`, shortened to fit:
+    "25k"; below 0 none). Counts fit the allotted tile at its rendered scale on one line;
+    if even the shortest count is too wide, only its font size is reduced. `SetMarks(bFavorite, bProtected)` (a star and a padlock on keyline
+    discs), `SetFullness(Ratio, Tone)` (a container's bar over the art's trailing edge; below 0
+    none), `SetKeyLabel(Text)` (the key that uses the slot, "1" or "Ctrl+1", in its top-left corner in
+     `color.accent` outlined in `slot.keyline`, its face shrunk until the whole chord fits the tile on one
+     line; empty shows none; `ClearArt` keeps it, so an empty slot still shows its key),
+     `SetCooldown(Ratio, RemainingSeconds)` (a `color.panelInset` scrim over `Ratio` of the art from the
+     bottom with the whole seconds left, rounded up, in its centre; a ratio of 0 or less, or `ClearArt`,
+     hides it; `GetCooldownRatio` reads it back), `SetCooldownEdge` (`EAcUiItemSlotCooldownEdge`: `Bottom`,
+     the default, or `Top`, the scrim coming down from the art's top, as a pinned effect drains; `ClearArt`
+     keeps it), `SetCooldownGreyed` (the cooldown's share drawn as `SetDesaturated` draws the whole art, in
+     greys and lightly darkened, in place of the scrim, the rest in colour, so a full share looks exactly like
+     `SetDesaturated`, as a pinned effect drains; the scrim where the material is missing; off by default,
+     `ClearArt` keeps it; `IsCooldownGreyed` reads it back), `FAcUiItemArt::BackdropColor` (a flat fill under the art
+     where it has no `Backdrop` texture; first-party spell art passes retail's level bubble as `Backdrop` instead, #2334; clear, the default,
+     draws none), `SetLabel` (a list row: the tile at its leading end, the label beside it, the states over
+    the row). States: `SetSelected` (a 2 px `color.selectionEdge` ring inside the edge with a 1 px
+    `slot.keyline` inside it), `SetOpen` (a container whose contents show: the gold ring alone),
+    `SetCheckMark` (`EAcUiItemSlotCheck`: selection mode's corner mark, hollow or checked),
+    `SetPending` (its art faded while a request runs), `SetDimmed` (its art faded by the window's own rule, as salvaging dims another material; the pointer still reaches it), `SetStagedMark(bStaged, Art)` (the item set aside for a trade, as on the vendor's sell list: `Art`, retail's sell-state overlay, over the item's art at full strength even while dimmed, else the kit's `color.positive` wedge in the art's leading top corner; never on an empty slot, cleared by `ClearArt`; `IsStagedMarked`, `GetStagedMarkArt`), `SetDesaturated` (the item not in effect now, as an inactive effect pin: its art in greys and lightly darkened at full opacity, through the kit's `M_ItemDesaturate` material, faded as `SetDimmed` where that is missing; the pointer still reaches it), `SetDropFeedback(Drop, DropArt)` (`EAcUiItemSlotDrop`:
+    `Accept`, the gold ring over `slot.acceptWash`; `Into`, the same with an arrow; `Reject`, a
+    `color.negative` ring over `slot.rejectScrim` -- or, for these three, `DropArt` drawn over the
+    item in their place (first-party windows pass retail's verdict art; High Contrast keeps the
+    ring under it); `InsertBefore` and `InsertAfter`, a
+    `color.accent` bar on its leading or trailing edge; `Legal`, a 2 px gold ring with no keyline or wash), `SetLocked` (a
+    place not open to items: empty, a dimmed well under a `color.textMuted` padlock; filled, a
+    `color.warning` ring with its keyline, below a drop verdict or the selection), and under the
+    pointer a `slot.hoverWash` (not on an empty or pending slot), where a filled slot also takes the
+    action cursor. A click, a double-click and a right-button press carry its payload
+    (`OnSlotClicked`, `OnSlotDoubleClicked`, `OnSlotRightPressed` with the screen point); an empty
+    slot takes no press. `SetDragProvider` builds the drag a press starts (its source is the user
+    widget the slot is built in), and `SetDropHandler` takes a drop (false leaves it to the
+    slot's parents). It never takes keyboard focus. Pool slots by place (`InventoryEmpty0`); inside
+    a composite the slot is that composite's control: the Inventory's item widgets reach theirs as
+    `<Item>/Slot` (`InventoryItem3/Slot`).
+  - `UAcUiContextMenu` ([Kit/AcUiContextMenu.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiContextMenu.h)),
+    "Context Menu (Mattekar)", still `Experimental`: a menu a window opens at the pointer (`OpenAt`,
+    `OpenAtCursor`: an item's right-click) or under one of its controls (`OpenBelow(Anchor, bAlignRight)`). Put it in the window's
+    tree as a zero-size anchor (collapsed while closed): the walks that bind interface audio, check
+    conformance and read the text reach its entries through it, and tooling names them
+    `<Menu>/Item<n>` (`InventoryItemMenu/Item0`). While open its plate (`color.panel` in a 1 px
+    `color.accent` edge) shows above every window on the game viewport's overlay, at the viewport's
+    UI Scale, beside its anchor and kept inside the viewport, and it counts as HUD for the pointer.
+    `SetItems` takes `FAcUiMenuItem`s (a sentence-case label, the payload a choice carries,
+    `bEnabled` and a `DisabledReason` shown as its tooltip, a button role -- Ghost, or Destructive only
+    for what cannot be undone -- and `bSeparatorBefore` for a rule starting a group); they are pooled
+    Ghost kit buttons `Item0..N`; their text and rows follow Text Scale, and the menu sizes to
+    its widest row up to the viewport width (the kit label-fit rule handles narrower space).
+    Or `SetContent` shows the
+    window's own controls (a settings panel), which become the menu's (`InventorySettingsMenu/InventoryIconSize/Tab0`).
+    A choice closes the menu, then fires `OnItemChosen(Menu, Payload)`; it also closes on a press
+    anywhere outside it and its opener, on Escape before any window's own step, when another kit
+    menu opens, and through `Close`; `OnClosed` fires once each time. One kit menu is open at a
+    time (`GetOpenMenu`). It never takes keyboard focus.
+  - `UAcUiVitalMeter` ([Kit/AcUiVitalMeter.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiVitalMeter.h)),
+    "Vital Meter (Mattekar)": a thin meter for one vital of someone a window lists (a fellow).
+    `SetVital` (`EAcUiVital`) picks its fill, `meter.health`, `meter.stamina` or `meter.mana`,
+    on a `control.trackFill` track in a 1 px `control.fieldEdge` edge, so an empty meter still
+    shows where it is. `SetValues(Current, Maximum)` fills their share (nothing while the maximum
+    is 0). It takes no clicks: put it under a list row, not in one. Name it by slot
+    (`SocialFellowHealth0`).
+  - `UAcUiColorWheel` ([Kit/AcUiColorWheel.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiColorWheel.h)),
+    "Color Wheel (Mattekar)", still `Experimental`: a colour picker. A disc of hue (around it, red to
+    the right) and saturation (out from its centre), drawn from the engine's colour-wheel picture darkened to the
+    value, beside a strip of value (full at the top). A left press on either picks the colour under
+    the pointer and follows it while held; `OnColorChanged(Wheel, Color, bCommitted)` fires as it
+    moves (not committed) and once more when the press ends (committed). The pointer is never
+    hidden, scaled or moved. `SetColor`/`GetColor` take an opaque sRGB `FColor`; a grey or black
+    keeps the hue shown. The selector is a 2 px `color.text` ring with a 1 px `slot.keyline` ring
+    inside it; the disc and strip have a `control.fieldEdge` hairline. It never takes keyboard
+    focus: pair it with a kit text field for "#rrggbb" (the keyboard's and tooling's way in). The
+    HSV mapping is pure (`HsvFromColor`, `ColorFromHsv`, `DiscOffsetFromHsv`, `HsvFromDiscOffset`).
+    Name it `<Window><Control>` (`ChatSettingsWheel`).
+  - `UAcUiCheckBox` ([Kit/AcUiCheckBox.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiCheckBox.h)),
+    "Check Box (Mattekar)": a `UCheckBox` that paints itself from the control tokens (a
+    `control.checkFill` box with a horn edge, lifted to `control.checkHoverFill` under the
+    pointer, and a check mark in `control.markEdge` when checked) and owns its label
+    (`SetLabel`, body text). `SetPayload` attaches an `FAcUiPayload`, which every change carries
+    in `OnCheckChangedPayload(CheckBox, bIsChecked, Payload)`. It never takes keyboard focus, so
+    Space never toggles it in-world. Its label fills the width beside the box, so a long label set
+    to wrap (`GetLabelText()`, `SetAutoWrapText`) wraps at the row's width. Name it
+    `<Window><Control>` (`MagicSchool1`). `SetBoxSize` (`EAcUiCheckBoxSize`, also designer-editable)
+    picks the box: `Regular` (16 units, the default) or `Large` (24, its corners, edges and check mark
+    scaled with it; Settings' rows use it beside their stepper arrows); Text Scale leaves both alone.
+    `SetShellFocusable` (build time; the shells only, C++ only) makes it take the keyboard and draw the
+    shell focus edge just outside itself.
+  - `UAcUiSlider` ([Kit/AcUiSlider.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiSlider.h)),
+    "Slider (Mattekar)", Experimental (its first consumer is Settings): a `USlider` that paints itself
+    from the theme (a `control.trackFill` track in a horn edge, `control.trackDisabledFill` when off,
+    and a `color.accent` thumb in a `control.markEdge` rim, lifted under the pointer) and repaints on a
+    High Contrast, Text Scale or theme change. The rest is `USlider`'s: `SetMinValue`, `SetMaxValue`,
+    `SetStepSize`, `SetValue`, `OnValueChanged`, and `OnMouseCaptureBegin`/`OnMouseCaptureEnd` for a
+    drag's start and end. It never takes keyboard focus; `SetShellFocusable` (build time; the shells
+    only, C++ only) makes it take the keyboard and draw the shell focus edge. Show its value in a text
+    readout beside it. Name it `<Window><Control>` (`UiScaleSlider`).
+  - `UAcUiStateBlock` ([Kit/AcUiStateBlock.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiStateBlock.h)),
+    "State Block (Mattekar)": what a list or page shows when it has nothing to show, instead of
+    a "0 items" line. `SetState(Kind, Title, Detail)` (`EAcUiStateKind`: `Empty`, `Loading`,
+    `Unavailable`, `Error`, which colours the title and the short rule over it), and
+    `SetAction(Label, Payload)` for an optional kit button under the text (an empty label
+    removes it), whose click reaches `OnActionClicked(Block, Payload)`. The action is the
+    block's own control: tooling reaches it as `<Block>/Action` (`MagicSpellState/Action`).
+    `SetSurface(Vellum)` paints it for a vellum page: `document.ink` under a `document.rule` for
+    `Empty`, muted ink for `Loading`, and `document.link` for `Unavailable` and `Error` (the HUD's
+    warning and negative colours do not read on vellum). Its title and detail wrap to its width on the
+    paint that shows it inside a HUD panel (the panel's settle pass reaches them through the C++-only
+    `ForEachWrappingText`).
+  - `UAcUiSection` ([Kit/AcUiSection.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiSection.h)),
+    "Section (Mattekar)": a collapsible section of a list, a header over its content (one
+    widget: the section's rows). The header reads as a heading, not another row: a chevron and
+    `SetTitle` in horn (`color.accent`, as Settings' section headings; sentence case, the
+    functional face), `SetCount` muted and grouped after it (`-1`, the default, shows none), and
+    a 1-unit horn rule across the section under the header, collapsed or not. Give a section more
+    room above it than the rule leaves below. A header click expands or collapses the section and fires
+    `OnExpansionChanged(Section, bExpanded, Payload)`; `Toggle()` does the same. `SetExpanded`
+    restores a state the window keeps (a saved preference, a search that opens a section with
+    matches) with no event, and `SetPayload`'s `Key` names the section for the window. A
+    collapsed section collapses its content, so tooling reports what is inside `no_geometry`
+    until it is expanded. The header is the section's own control, a `Ghost` kit button that
+    reads "Trained (1,234), expanded" to a screen reader and in its tooltip: tooling reaches it as
+    `<Section>/Header` (`CharacterSectionSkillsTrained/Header`). Name a section
+    `<Window>Section<Name>` and keep it: a window that rebuilds its content re-adds the same
+    sections.
+  - `UAcUiPage` ([Kit/AcUiPage.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiPage.h)),
+    "Page (Mattekar)": a vellum page, the one light surface in a dark interface (ADR 0046
+    section 3): journal pages, contract text and the pre-world's lore. A `UBorder` that paints its ground
+    (`document.ground`) in a 1 px `document.rule` edge and pads its one child; it passes the
+    pointer through to its window. Everything on it paints from the `document` tokens: kit
+    fields, text areas, steppers and state blocks take `SetSurface(Vellum)`, and its own words
+    come from `UAcUiPage::MakeText(Tree, Name, Text, Role, bMuted, bWrap, Surface)`, in
+    `document.ink` (or `document.inkMuted` for captions and units), repainted by role on a
+    contrast or theme change. `Surface` defaults to the HUD (a window's page); the pre-world
+    passes `Shell`. The `Lore` role sets prose, on the HUD a step larger than the HUD's own.
+    `UAcUiPage::MakeRule(Tree,
+    Name)` draws a `document.rule` hairline across it between its parts.
+  - `UAcUiConfirmation` ([Kit/AcUiConfirmation.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiConfirmation.h)),
+    "Confirmation (Mattekar)": the inline confirmation. Its content is the control that asks
+    (an Abandon button, a row of actions). `Ask(Question, ConfirmLabel, ConfirmRole, Payload,
+    Claim)` puts the question in the content's place, on a raised plate with a horn edge, with
+    two buttons: Confirm (labelled with the action, "Abandon", in its role: `Destructive` for
+    what cannot be undone) and Cancel (`SetCancelLabel`, "Cancel" by default). The answer puts
+    the content back and fires `OnConfirmed` or `OnDismissed` with the question's payload.
+    `EAcUiClaim::Confirmation` (the default) claims the keyboard for the prompt while it asks:
+    Enter confirms, Escape dismisses it before anything else, and every other key (Space too)
+    reaches the game; a claim asked for while the player types is granted when the typing ends.
+    `EAcUiClaim::None` leaves the keyboard alone (an invite that must not take Enter from chat),
+    so only a click answers it. Either way the window's Escape dismisses a pending question
+    before the window closes, and closing the window dismisses it. Its buttons never take
+    keyboard focus. Asked inside a scroll box, it scrolls the nearest one it is in the least that
+    shows the whole question and both answers once they are laid out (a question asked at the fold
+    is taller than the control it replaces). The prompt is its own (`IAcUiKitChrome`): tooling reaches
+    `<Confirmation>/Confirm`, `<Confirmation>/Cancel` and `<Confirmation>/Question`
+    (`JournalAbandonPrompt/Confirm`). Name it `<Window><Action>Prompt`.
+    `AskQuantity(Question, ConfirmLabel, Minimum, Maximum, Value, ValueName, ...)` asks for a
+    quantity ("Drop how many Pyreals?"): a stepper sits between the question and the buttons,
+    and the answer's handler reads `GetQuantity()`; tooling reaches it as `<Confirmation>/Quantity`.
+    `Reword(Question)` (C++ only) changes a pending question's words and nothing else (a name
+    that arrived after it was asked: "Take how many Pyreal?" becomes "... Pyreals?").
+  - `UAcUiDropdown` ([Kit/AcUiDropdown.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiDropdown.h)),
+    "Dropdown (Mattekar)": a choice of one option from a short list (a sort order, a filter).
+    `SetOptions` takes keyed options (`FAcUiDropdownOption`: `Key`, `Label`), so the window acts
+    on keys and relabelling changes nothing; `SetSelectedKey` shows one without an event, and
+    `OnKeyChanged(Dropdown, Key)` fires only for the player's pick (`SelectKey` picks as the
+    player does, for a test). Re-setting the key it shows, or the same options, leaves an open list
+    open, so a window may re-assert both on every refresh (#2467); showing another key closes it.
+    The closed box paints as a `Secondary` button with its arrow; the
+    open list's chosen row sits on the selection plate. `SetAccessibleLabel` ("Sort items") is
+    also its tooltip. While any dropdown's list is open no kit tooltip shows (its own included).
+    It never takes keyboard focus. `ac_ui` does not pick from an open list.
+  - `UAcUiRichTooltip` ([Kit/AcUiRichTooltip.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiRichTooltip.h)),
+    "Rich Tooltip (Mattekar)": a tooltip's body laid out from an `FAcUiRichTooltipContent`: a
+    title, subtitles, section headings, label-and-value rows (the value in its `EAcUiTone`, and
+    an optional small icon before the label: `AddRow(Label, Value, Tone, Texture)`, a spell's
+    icon), wrapping notes (a note may set words apart in the accent, as a key's name is on an item
+  slot: the line's `Emphasis`, `AddNote(Text, Tone, Emphasis)`, "Ctrl" in "Hold Ctrl for more
+  detail.") and rules (`AddTitle(...).AddRow(Label, Value)`). A line of badges stands in for
+  words (`AddBadges`, line kind `Badges`), at the line's end: each `FAcUiRichTooltipBadge` is `Layers` of
+  white textures drawn over each other, each tinted with its `ColorToken`'s theme colour (none: `color.text`),
+  at 20 units (`AcUiKitMetrics::RichTooltipBadgeSize`). Its `Label` is never drawn, but screen readers and
+  `ToText` read it (the world tooltip's portal badges: a violet portal under a red strike beside a hand or an
+  arrow). `AddColumnBreak()`
+    starts another column beside the one before for content too tall for one (a second break starts
+    a third) (each column is at most as wide
+    as a one-column tooltip; a break never leads, never doubles, and drops a rule just before
+    it; `ToText` skips it). To give a widget one, call
+    `UAcTooltipWidget::ApplyRich(Widget, Provider)`: the shared tooltip surface asks the provider
+    for content when the widget is hovered, and a few times a second while it stays shown, so
+    data that arrives meanwhile appears (the Inventory's item details). `UAcTooltipWidget::GetText`
+    reads its words, and `ac_ui tooltip` renders it. No tooltip shows while a drag is in progress
+    (the drag carries its own picture and hint). A provider may read
+    `UAcTooltipWidget::IsFullDetailHeld()` (Ctrl held, or `ac_ui tooltip full_detail:true`) to show
+    more; the surface asks it again at once when Ctrl is pressed or released (the Inventory's item
+    tooltips add each spell's description). A C++ window that places one in a frame of a set width
+    calls `SetFillsWidth(true)`: one column fills the frame, the lines wrap at its width, and a row's
+    label and value share it, each wrapping in its half (the target frame's Details, 320 wide at
+    every Text Scale). A C++ provider fitting tall content to the screen (#2238; the Inventory's
+    item tooltips) reads `UAcTooltipWidget::GetRichTooltipRoom(Source)` (the viewport in layout units
+    less the panel's padding and a margin), measures with `UAcUiRichTooltip::MeasureLineHeight` (a
+    line's height at a column measure, wrapped as Slate wraps it), `GetDefaultColumnWidth` and
+    `GetColumnSpacing`, may narrow every column with `FAcUiRichTooltipContent::ColumnMeasure` (before
+    Text Scale; 0 is the kit's 360), and may cut a note at a word with `ShortenNote(Text, MaxLines,
+    Width)`, which ends it in "...". These are C++ only.
+  - `IAcUiKitChrome` ([Kit/AcUiKitChrome.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiKitChrome.h)):
+    a composite that owns controls outside the panel's widget tree (the frame's title, close
+    control, status line and tabs; a tab strip's tabs; a section's header) lists them through `ForEachKitControl` and
+    finds one by name through `FindKitControl`. Interface audio binds those controls, conformance
+    checks them, and tooling clicks them by name. **Qualified names:** a control inside a
+    composite is `<Composite>/<Control>`, one segment per composite level, resolved left to right
+    (`MagicEffectFilter/Tab2` is the third segment of Magic's effect filter strip). The window
+    frame is the exception: its own controls keep their plain names, so `WindowClose` and `Tab0`
+    always mean the frame's, never a standalone strip's `Tab0`. Interface audio: a kit button,
+    list row, item slot, tab or slider binds its own press or release cue when it is built, however
+    late its panel adds it; a plain `UButton` or `USlider` has the cue only when it is in the panel
+    as the panel is constructed (no panel walks its tree per tick).
+  - `AcUiKitGlyphs` ([Kit/AcUiKitGlyphs.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiKitGlyphs.h)):
+    C++ only, glyph labels for a `Compact` or `Icon` button beyond the stepper's own "<", ">", "-" and "+":
+    `SetStepDown(Button)` and `SetStepUp(Button)` (#2228) label it with a down or an up arrow, the stepper's ">"
+    or "<" turned a quarter clockwise, for lowering or raising a value a step (the creator's Skills page). They
+    match the stepper's arrows at every Text Scale; the button still needs its accessible label. Glyphs are only
+    ever added.
+  - `FAcUiDeferredRebuild` ([Kit/AcUiDeferredRebuild.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiDeferredRebuild.h)):
+    not a widget, a window's guard for a rebuild that takes pooled widgets out of a panel and
+    adds them back. Taking a widget out releases its Slate handles, and while Slate routes a
+    click, drop or key the event's widget path still holds its tree, so a widget added back from
+    inside its own event reuses that tree and never repaints its text or style again (#1928).
+    Start the rebuild with `if (ContentRebuild.DeferWhileRoutingInput(*this, [this]() {
+    RebuildContent(); })) { return; }`: outside input it rebuilds at once, and inside it the
+    rebuild runs once on the next tick. Keep the helper a member of the window. A window that
+    builds fresh widgets each time, or updates its pooled ones in place, needs none.
+  - All of them repaint on a High Contrast, Text Scale or theme change, and none but the text
+    field, the text area and a stepper's field take keyboard focus (a button or stepper built
+    shell-focusable for the pre-world is the one exception; a window never builds one).
+- **Failure policy:** mods are optional extensions. A missing or invalid entry
+  logs a warning and is skipped; it never breaks the first-party HUDs and there
+  is no native fallback for an extension widget. `ac.UiMods 0` disables the
+  loader entirely.
+
+## Theme colours
+
+Mods read the UI theme so their panels match the first-party ones, including the
+player's High Contrast setting. This is a second versioned surface beside `UAcUiModel`
+(the theme is not UI-model state, so `UiModelVersion` does not change with it).
+
+- **API:** `UAcUiThemeLibrary`
+  ([AcUiThemeLibrary.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/AcUiThemeLibrary.h)),
+  under **Mattekar > Theme** in the Blueprint palette (`Category = "Mattekar|Theme"`):
+  - `GetThemeColor(Token, Fallback)` (pure): the token's colour, as a linear
+    `FLinearColor` ready for a UMG tint, in the variant High Contrast selects. An unknown
+    token returns `Fallback` and logs once.
+  - `GetThemeFont(Role, Surface, Size)` (pure): the font a first-party text role uses on a
+    surface (`Shell`, `Settings`, `Hud`), from the theme's faces at the player's Text Scale;
+    `Size` 0 is the role's own size there. Roles: `Title`, `Brand`, `Heading`, `Identity`,
+    `Body`, `Lore`, `Caption`, `Button`, `Badge`, `WindowTitle`, `Tab`. An unknown name logs
+    once and uses `Body` or `Hud`. Read it again when the panel is rebuilt.
+  - `GetThemeSchemaVersion()` (pure): the schema version (`AcUiTheme.h`
+    `SchemaVersion`). Gate on it before using a token added after version 1 (marked (2)
+    to (11) below).
+- **What is contract:** the token names, what each token is for, and the schema version.
+  A token's meaning is the comment on its field in
+  [AcUiTheme.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/AcUiTheme.h); those comments
+  are normative. Token values are not contract: they are the look, and they change (the
+  shipped look is the Ink Codex: dark ink panels, vellum text, horn gold for selected and
+  active state). Read the colour, never hard-code it.
+- **Meanings are roles.** Where a more specific token exists for a use, it takes that use
+  and the general token covers the rest; a later version may add a more specific token
+  that narrows a general one, which is not a repurposing. Uses named after "today:" in
+  the comments are examples of first-party screens, not contract.
+- **Additive only:** tokens are added, never renamed, removed, or repurposed; a new token
+  bumps the schema version.
+- **Legibility:** the shipped values keep every text colour at 4.5:1 or more, and every
+  indicator (the selection edge, button outlines, a text field's edge) at 3:1 or more, against
+  the panel drawn over white (a window over snow in daylight), in both variants, and a text
+  field's placeholder at 4.5:1 on `control.fieldFill`; on a vellum page, `document.ink`,
+  `document.inkMuted` and `document.link` hold 4.5:1 on `document.ground` and
+  `document.rule` 3:1; `color.selectionEdge` and `color.negative` stand 3:1 on `slot.keyline`
+  and `color.text` 4.5:1, and `slot.emptyEdge` 3:1 against the panel and `color.panelInset`; every
+  `chat.*` colour holds 4.5:1 on the chat log's ground (`color.panelInset` at 0.92) and 3:1 on
+  `color.textHighlight`, which stands 1.4:1 against that ground, and every
+  `damage.*` colour 4.5:1 on a floating number's outline (black at 0.85), and `color.portal` and
+  `color.lifestone` 3:1 against the panel; in
+  high contrast the
+  `selection` plate stands 2:1 against `panel` and `panelInset` (its edge carries the
+  3:1) and `accentPlate`, which has no edge, 3:1. Red never marks a close control. Text
+  a mod draws on `color.panel` in a text colour meets the same bar.
+- **Tokens** are `<group>.<field>`, the same names the file uses; (2), (3), (4), (5), (6), (7), (8), (9),
+  (10) and (11) mark tokens added in those schema versions (the Ink Codex and faces, the text field, the
+  vellum pages, the item slot, the chat colours, the damage types, a page's selection, a log's selected
+  text, portal violet, lifestone blue); the rest are
+  version 1:
+  - `color.`: `backdrop`, `scrim`, `panel`, `panelInset`, `panelRaised`, `panelDanger`,
+    `panelPositive`, `accent`, `accentStrong`, `accentPlate`, `text`, `textMuted`, `lore`,
+    `warning`, `positive`, `negative`, `info`, `selection`, `selectionEdge` (2), `textHighlight` (9: the
+    plate behind text selected to copy on a dark log, Chat's selection; a cool blue), `portal` (10: the
+    violet a portal glows in, for a portal drawn as a glyph), `lifestone` (11: the blue a lifestone's crystal glows
+    in, for a lifestone drawn as a glyph). The two
+    plates differ by use: `accentPlate` marks emphasis (the active tab of a small tab
+    strip, a featured action); `selection` marks the selected item (a selected row or the
+    active tab of a list-and-detail view, a value track's fill) and a control that opens
+    or confirms a choice (inventory settings, transfer confirm), and is outlined 2 px in
+    `selectionEdge`, which carries the selected state's contrast; an idle row's 1 px
+    hairline is muted text, never that gold. Every text colour a row draws (muted,
+    accent, and status text) stays at 4.5:1 on `selection`, hovered too: in the normal
+    variant it is a deep plate, darker than an idle row; in high contrast it is a
+    mid-dark amber about 2:1 above the panel, low enough that the status colours stay
+    saturated (debuffs read red, warnings orange) and still hold 4.5:1 on it.
+    The two plates are never one colour.
+  - `meter.`: `health`, `stamina`, `mana`, `powerTrack` (2; the attack-power track's fill)
+  - `button.`: `fill`, `primaryFill`, `compactFill`, `destructiveFill`,
+    `destructiveEdge`, `tabFill`, `tabSelectedFill`, `disabledFill`, `focusTint`,
+    `rowFill`, `rowSelectedFill`, `rowUnavailableFill`, `edge` (2; an ordinary action's
+    hairline outline). `tabSelectedFill`, `rowFill`, `rowSelectedFill` and
+    `rowUnavailableFill` stay in the schema (additive only) but are no longer drawn: the
+    pre-world's page tabs and roster rows paint the kit's selectable plate from the `color`
+    group; `tabFill` still paints a segmented strip's track.
+  - `control.`: `trackFill`, `trackDisabledFill`, `checkFill`, `checkHoverFill`,
+    `fieldFill`, `markEdge`, `placeholder` (3; the prompt an empty text field shows, quieter
+    than typed text), `fieldEdge` (3; a text field's 1 px edge at rest; a focused field's edge
+    is `color.accent`)
+  - `document.` (4): what a vellum page (`UAcUiPage`) and everything on it is painted with;
+    the page is the one light surface in a dark interface (journal pages, contract text).
+    `ground` (the page, opaque, and the well of a field on it), `ink` (text on the page and
+    typed text), `inkMuted` (captions, units, placeholders), `rule` (the page's edge, rules
+    between its parts, a field's edge at rest), `link` (the page's one accent: a link, the
+    edge of the field that holds the keyboard, a page's warning), `selection` (8; the place on a
+    page the player has picked something up from, washed toward it under the thing held so it reads
+    in the margin left round it: the Chess board's held piece). Never draw the HUD's text
+    colours on a page, or these on the panel.
+  - `slot.` (5): an item slot's states (`UAcUiItemSlot`), drawn inside its tile over the item's
+    art. `keyline` (the dark line that keeps a mark legible on any art: inside a selected or
+    dropped-on slot's ring, round its count, a check mark's tick and rim, the marks' discs, a
+    fullness bar's edge), `hoverWash` (over a filled slot's art under the pointer), `acceptWash`
+    (over a slot a drag would land on or go into), `rejectScrim` (over a slot a drag cannot land
+    on), `emptyEdge` (an empty slot's 1 px edge round its `color.panelInset` well).
+  - `chat.` (6): the colour of each kind of chat line on the chat log's ground, retail's chat
+    colours by default: `speech`, `tell` (received, sent and admin tells), `system` (the game's
+    own lines without a more specific token, and Mattekar's notification lines), `advancement`,
+    `systemEvent` and `refusal` (the system lines retail colours apart), `magic`,
+    `combatOutgoing`, `combatIncoming`, `emote`, `spellcasting`, `fellowship`, `allegiance`,
+    `general`, `trade`, `lfg`, `roleplay`, `society`, `channel` (the other channels),
+    `appraisal`, `help` (command errors and help).
+  - `damage.` (7): the colour of a floating combat number you deal, by its damage type:
+    `slashing`, `piercing`, `bludgeoning`, `fire`, `cold`, `acid`, `lightning` (retail's electric),
+    `nether`, and `unknown` (no type, a mixed one, or a spell hit whose type is not published yet:
+    plain text's colour). A crit keeps `color.accentStrong`.
+  - `face.` (2): `display`, `prose`, `functional` (a face id: `roboto`, the engine's font;
+    `firaSans`, the default functional face; `imFellEnglishSc`; `ebGaramond`; each slot
+    takes only some, below), and `robotoSizeScale`, `firaSansSizeScale` (0.5 to 2: the
+    size multiplier while that face is the functional one and draws; a functional face
+    whose file is missing draws Roboto at `robotoSizeScale`). The display face sets window
+    titles, tabs, the wordmark, and shell titles and headings, only at an effective size
+    (size x Text Scale) of 12 or more, below which the functional face is used; the prose
+    face sets lore and character names; the functional face sets everything read
+    mid-play. Read them through `GetThemeFont`, not `GetThemeColor`.
+- **Theme changes:** the engine subsystem `UAcUiThemeEvents`
+  ([AcUiThemeEvents.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/AcUiThemeEvents.h);
+  Blueprint: **Get Engine Subsystem**, then bind `OnThemeChanged`) fires after every
+  repaint: a theme applied or reloaded (an overlay, a `theme.json` edit,
+  `ac.Ui.PanelOpacity`), and a High Contrast or Text Scale change. A panel that painted
+  from `GetThemeColor` or `GetThemeFont` at construction re-reads them there.
+  `GetChangeCount()` counts the changes, for a panel that polls instead. A listener that
+  changes the theme itself (a reload) is not called back into: that change folds into one
+  more broadcast, and no more. C++ listeners use `OnThemeChangedNative()`.
+- **Not yet:** metric tokens.
+
+**The file** is `ue/Content/Mattekar/UI/Theme/theme.json` (a plain data file, not a
+uasset, staged into the game's pak with `codex_palette.json`, the generated brand
+palette, by `DirectoriesToAlwaysStageAsUFS` in
+`DefaultGame.ini`). It is the shipped look, not a mod drop-in:
+
+```json
+{"schema": "mattekar.ui.theme", "version": 5,
+ "color": {"panel": {"normal": "hoof@0.92", "highContrast": "#0d0a07@0.98"}},
+ "button": {"fill": "#3a2d20"}}
+```
+
+- Groups and fields are nested objects keyed by lowerCamel names, never dotted keys. A
+  colour field is `{"normal": ref, "highContrast": ref}` (either may be left out) or one
+  `ref` for both variants. A `face` field is a plain string (a face id) or number (a size
+  scale), with no contrast variant: `"face": {"functional": "roboto"}`. Each slot takes
+  only some faces, so a runtime name is never set in small caps: `display` takes any face,
+  `prose` takes `ebGaramond`, `roboto` or `firaSans`, and `functional` takes `roboto` or
+  `firaSans`. A face outside its slot's set, an id the build does not ship (unknown, or
+  retired by a later build), or an out-of-range scale is rejected for that field alone,
+  like a bad colour; so a size-scale field for a face a build no longer ships is harmless.
+- A reference is `#rrggbb`, `#rrggbbaa`, a palette name from `codex_palette.json` (its
+  `colors` and `tints`, such as `horn` or `fur_shade`), or any of those followed by
+  `@<alpha>` (a decimal from 0 to 1 that replaces the alpha). Hex and palette colours are
+  sRGB; the theme converts them to linear once.
+- A missing field or variant keeps its built-in value (the C++ defaults in
+  [AcUiTheme.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/AcUiTheme.h)). A malformed
+  reference or unknown palette name is rejected for that field alone, which keeps its
+  built-in value, with a `Theme: <file> <token> (<variant>) '<value>' rejected` warning.
+  An unknown key is ignored with a warning. A file that is not JSON, has the wrong
+  `schema`, or has no `version` of 1 or more is ignored whole.
+- A file with a higher `version` than the build reads loads the keys the build knows; the
+  keys it does not know are expected there, so they are logged without a warning. A file with
+  a lower `version` (1 or 2) loads the same way: the tokens it predates keep their built-in
+  values.
+- `ac.Ui theme reload` re-reads both files and repaints every registered widget without a
+  restart (fonts included, so the functional face can be switched live); `ac.Ui theme
+  dump` (or `ac_ui` `action=theme op=dump`) prints every colour token's reference and
+  resolved sRGB value, and the `face` group under `faces`.
+
+### Theme overlays
+
+A mod reskins every surface, with no layout work, by shipping a **theme overlay**: a
+`UAcUiThemeOverlay` data asset
+([AcUiThemeOverlay.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/AcUiThemeOverlay.h);
+in the editor, **Miscellaneous > Data Asset**, then **Mattekar UI Theme Overlay**). A
+loose JSON file is not an overlay: a content-only mod cannot stage one.
+
+- **What it holds:**
+  - `SchemaVersion`: the theme schema it was written for.
+  - `Colors`: a colour token (`color.accent`, `button.fill`: the `<group>.<field>`
+    names above) to `{Normal, HighContrast}` references in the theme file's grammar.
+    **An empty variant sets nothing**, so the value beneath it stays.
+  - `Faces`: a face field (`face.display`, `face.firaSansSizeScale`) to a face id, or a
+    size scale written as a number. The same slot rules apply as in the file, so an
+    overlay can only choose faces the build ships; it cannot bring a typeface.
+- **Registering it:** the mod declares it under `+ThemeOverlays=` in its own
+  `Config/Default<Name>.ini` (section A step 4). For development, the explicit list in
+  config still works (the shipped list is empty):
+
+  ```
+  [/Script/AcBridge.AcUiThemeSettings]
+  +ThemeOverlays=/MyUiMod/UI/DA_MyTheme.DA_MyTheme
+  ```
+
+  In the editor that list is **Project Settings > Mattekar UI Theme**, but a change there
+  saves to `DefaultGame.ini`, the shipped config: do not commit an entry.
+- **Merge order:** per token and variant, the built-in defaults, then `theme.json`, then
+  each installed mod's declared overlays (mods by name), then the explicit list (the last
+  wins; a path named twice merges once, at its first place), then `ac.Ui.PanelOpacity`
+  (which still sets the panel's alpha).
+- **Mistakes cost one value:**
+  - A value an overlay gets wrong (a malformed reference, an unknown palette name, a face
+    outside its slot) is rejected for that token and variant alone. It keeps the value
+    beneath it, and is reported as `<token> (<variant>) [<overlay path>]`.
+  - An unknown token is ignored. That is a warning, or only a note when the overlay's
+    `SchemaVersion` is newer than the build's (a token the build predates).
+  - An overlay with a `SchemaVersion` below 1 is left out whole.
+  - A listed path that does not load as an overlay is left out and reported as
+    `<path>: <why>`.
+- **Legibility is a warning, not a rejection.** An overlay that pushes a shipped pair
+  below its rule (text 4.5:1; edges, meters, check marks and high-contrast state plates
+  3:1 or 2:1; measured as `Mattekar.UI.Theme.Legibility` measures its token pairs) still
+  applies. The theme logs `Theme: legibility: <colour> (<variant>) on
+  <ground> is <r>:1 (needs <n>) [<overlay path>]` and lists it under `warnings`.
+- **When it loads:** the list is read at the theme's load points, never while painting:
+  - engine start;
+  - `ac.Ui theme reload` or `ac_ui` `op=reload`;
+  - an edit to the settings list or to an overlay in effect (in the editor).
+- **Turning mods off:** `ac.UiMods 0` leaves the list out, as it leaves out the mod
+  widgets. Set it, then reload the theme, to see the base theme.
+- **Seeing what won:** `ac_ui` `op=dump` names each token variant's `source`
+  (`built-in`, `theme.json`, or the overlay's path), the face fields' `face_sources`, the
+  `overlays` merged in order, the `rejected` values, the legibility `warnings`, and
+  `mods_enabled`.
+- **Trying one without config** (development builds only): `ac_ui` `action=theme
+  op=overlay value=<object path>` merges that overlay after the listed ones for the
+  session. It applies whatever `ac.UiMods` says, is never saved, and ends with play;
+  `value=none` clears it.
+- **The sample:** `/AcSampleUiMod/UI/DA_AcSampleThemeOverlay` is a verdigris accent
+  (`color.accent`, `color.accentStrong`, `color.selectionEdge`) that keeps the legibility
+  rules. It is an authoring reference, not listed in shipped config, and is regenerated
+  by the `AcBridgeEditor.AcThemeOverlaySampleGen` commandlet.
+- **Packaging:** an overlay ships in its mod's pak like a mod widget (below). In a packaged
+  build the sample overlay reaches the first-party windows, `ac.UiMods 0` and a reload
+  leave it out, and an unloadable path is a `Theme: overlay <path>: did not load; left
+  out` warning (#1715).
+
+## A) Authoring a mod (developer) -- works in editor/PIE
+
+Mod authoring happens inside the Mattekar UE project (there is no standalone mod SDK;
+one would ship AcBridge headers/binaries against an installed-engine build):
+
+1. Create a CONTENT-ONLY plugin under `ue/Mods/<Name>/`, shaped like
+   [`ue/Mods/AcSampleUiMod`](../ue/Mods/AcSampleUiMod/AcSampleUiMod.uplugin):
+   `"CanContainContent": true`, `"Modules": []` (no native code -- this is what
+   keeps future sandboxing tractable), and a plugin dependency on `AcBridge`.
+   A plugin in `Mods/` is enabled by default, so it needs no `Mattekar.uproject` entry, and
+   its cook stages exactly the folder a player installs. The sample alone is
+   `"EnabledByDefault": false` and enabled by `MattekarEditor.Target.cs` instead: it lives
+   in this repo, and a plugin the shipped game's build enables is one the packaged game
+   decides about itself, so a player's `Mods/` copy of it would never load.
+2. In the editor, create a Widget Blueprint parented to `AcHudPanel` (extension)
+   or to the specific native panel class (replacement).
+3. Bind only to the versioned surface: `GetUiModel()`, gate on
+   `GetUiModelVersion()`, subscribe `OnSelectionChanged` / `OnCombatHit` /
+   `OnAppraisal` / `OnChatMessage` / `OnSystemMessage` (v12: a line the game itself
+   showed, in its own words, `bScreen` when retail also shows it centre-screen; display
+   text only, never parse it; v13: a room line's speaker, `SpeakerStart`/`SpeakerLength` in
+   `Text`, `SpeakerIid` (the sender's object id since protocol v120, 0 when unknown) and `SpeakerName`;
+   v14: a hit's `Vital`, `Stamina` or `Mana` for a magic drain, else `Health`), read the getters (`GetSelection`,
+   `GetLastAppraisal`, `GetRecentCombatHits`, `GetRecentChatMessages`,
+   `GetRadar`, `GetActionBar`; v15: its `Endowment`, a wielded caster's built-in spell and the tabs whose
+   selection it is), and
+   drive actions only through the gated wrappers (`Select` / `Examine` /
+   `ExamineSelected` / `SendChat`).
+4. Declare what it contributes in `ue/Mods/<Name>/Config/Default<Name>.ini` (ADR 0050
+   section 3); an installed mod registers itself from it, so a player edits no ini:
+
+   ```
+   [UiMod]
+   MinUiModelVersion=14
+   +WidgetClasses=/MyUiMod/UI/WBP_MyThing.WBP_MyThing_C
+   +ThemeOverlays=/MyUiMod/UI/DA_MyTheme.DA_MyTheme
+   ```
+
+   A mod whose `MinUiModelVersion` is above the build's `UiModelVersion` contributes
+   nothing, with a `LogAcUi` warning. The editor does not register a `ue/Mods` plugin from
+   it, so PIE does not always show the sample.
+5. Verify in PIE (or an editor-attached live session): list the class under
+   `[/Script/AcBridge.AcUiModDomain]` as `+ModWidgetClasses=` in local config (the shipped
+   default is empty; do not commit an entry). The widget appears once in-world; the
+   editor-toolset `GetMirrorStatus` reports it under the UI-mod fields.
+
+**Packaging the mod.** A packaged build never cooks a mod (it reaches the mod only
+through runtime soft loads), so a mod is its own pak: a UAT DLC cook based on a release's
+mod kit, which keeps the base's packages out of it.
+
+1. Download the mod kit of the release you target, published beside it at
+   `https://download.mattekar.ac/player/releases/<version>/modkit.zip` (the version is in an
+   install's `current.json`). It holds that release's `AssetRegistry.bin` and `Metadata/`
+   (about 28 MB) and a `modkit.json` naming the engine that cooked it. A mod cooked against
+   one release keeps loading in later ones until a class or asset it uses is removed or
+   renamed, or the engine changes (then the host skips it until it is cooked again; ADR 0050
+   section 5).
+2. `py tools/ui_mod_pak.py cook ue/Mods/<Name>/<Name>.uplugin --kit modkit.zip` checks the
+   kit's engine against your checkout's (a mod cooked by another engine is skipped by the
+   host), unpacks it as release data `ue/Releases/Kit-<hash>/`, and runs the DLC cook
+   (`BuildCookRun -DLCName=<Name> -BasedOnReleaseVersion=Kit-<hash> -VersionCookedContent`).
+   `--release <name>` cooks against release data already under `ue/Releases/` instead (a
+   local `-createreleaseversion` package, [packaging.md](packaging.md)). Versioned (tagged) properties are not optional: an unversioned
+   mod crashed a later build whose classes gained a property, at startup (ADR 0050). It
+   stages `ue/Mods/<Name>/Saved/StagedBuilds/Windows/Mattekar/Mods/<Name>/`: the
+   descriptor and `Content/Paks/Windows/<Name>Mattekar-Windows.pak` with its IoStore
+   `.utoc`/`.ucas`. The sample cooks to two packages, its widget and its overlay.
+
+## B) Installing a mod (player)
+
+The installed folder is the distributable mod (ADR 0050 section 1): the descriptor,
+enabled and stamped with the cooking engine's `EngineVersion`; the mod's
+`Config/Default<Name>.ini`, loose (the game reads it before the mod's paks mount); and
+`Content/Paks/Windows/`.
+
+1. `py tools/ui_mod_pak.py install ue/Mods/<Name>/<Name>.uplugin --root <install root>`
+   writes `<install root>/Mods/<Name>/`, the per-player folder a player install keeps
+   across updates (`%LocalAppData%\Mattekar\Mods\`); a player unzipping a mod there gets
+   the same. At launch the host passes each mod it accepts to the game as
+   `-PLUGIN="<install root>\Mods\<Name>\<Name>.uplugin"` (`Mounting External plugin <Name>`
+   in the game's log) and logs, in `MattekarHost.log`, `mods: loading <Name>` or
+   `mods: skipped <Name>: <why>`. It skips a mod whose descriptor does not parse, declares a
+   module, disables itself, names another engine version than the build's, or takes the
+   name of a plugin the build ships (the release writes those to `shipped_plugins.json`
+   beside the host; without that file no mod loads). `-nomods` on the launcher's command
+   line starts the game without any, once; setup's **Your mods** page (linked from Welcome
+   on an install and from the done page) lists each installed mod with what the last launch
+   did with it (from `MattekarHost.log`), opens the Mods folder, and has **Load mods when
+   Mattekar starts**, saved as `update.json`'s `"mods"`, which the host also obeys
+   (`mods: turned off in setup`). `--game <game root>` writes `<game root>/Mattekar/Mods/<Name>/`
+   instead, which a packaged game scans by itself (`Mounting Mod plugin <Name>`): a
+   developer stage's shortcut. A `_P` pak dropped in `Content/Paks/` would mount files, but
+   the game would never register the mod's `/<Name>/` content root.
+2. Launch. The mod registers itself from its declaration: the overlay applies at engine
+   start; once in-world the domain soft-loads each class, checks its ancestry and presents
+   the widget. `ac.UiMods 0` drops the widgets at once and the overlays on the next theme
+   reload. A missing class is a `LogAcUiMod` warning (`mod class <path> did not load;
+   skipping`), a missing overlay a `LogAcUi` one, and the rest still loads.
+
+A developer can still list classes and overlays explicitly, in
+`<game root>/Mattekar/Config/UserGame.ini` for a packaged game (merged after the declared
+ones). Not `Saved/Config/Windows/Game.ini`: a packaged game loads that file but did not
+apply these sections from it, and rewrote it without them on exit (only Epic's
+`SectionsToSave` survive there).
+
+## Open work (mod distribution)
+
+ADR 0050 (accepted) is implemented: versioned cooks and self-declared mods, the host's Mods
+scan and `-nomods`, the published mod kit and `cook --kit`, and setup's mods page. Still
+open:
+
+- An authoring SDK that does not require the full Mattekar project, and signing or
+  provenance for downloaded mods.

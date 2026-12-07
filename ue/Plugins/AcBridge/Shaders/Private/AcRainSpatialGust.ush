@@ -1,0 +1,31 @@
+#ifndef AC_RAIN_SPATIAL_GUST_USH
+#define AC_RAIN_SPATIAL_GUST_USH
+
+#include "/Plugin/AcBridge/Private/AcWindField.ush"
+
+// The broad emitter has a fixed 0.6 s lifetime and no drag. Reconstruct its
+// launch point, then sample the gust there at birth rather than at the field anchor.
+float3 AcRainSpatialOffset(float3 WorldPos, float3 ParticlePos, float RelativeAge,
+    float Time, float3 Origin, float3 CurrentVelocity, float3 PrevailingVelocity, float Enabled,
+    float2 PhaseOffset)
+{
+    if (Enabled < 0.5 || length(CurrentVelocity) < 1.0) return float3(0, 0, 0);
+    float Age = saturate(RelativeAge) * 0.6;
+    float3 Spawn = ParticlePos - CurrentVelocity * Age;
+    float Strength = saturate(length(PrevailingVelocity.xy) / 1200.0);
+    float2 Direction = PrevailingVelocity.xy / max(length(PrevailingVelocity.xy), 0.0001);
+    float2 Absolute = Spawn.xy + Origin.xy;
+    float Along = dot(Absolute, Direction) + PhaseOffset.x;
+    float Across = dot(Absolute, float2(-Direction.y, Direction.x)) + PhaseOffset.y;
+    float Scale = AcWindRainScale(Along, Across, Time - Age, Strength);
+    float3 LocalVelocity = float3(PrevailingVelocity.xy * Scale, PrevailingVelocity.z);
+    // Rotate the whole sprite onto its new trajectory as well as moving its center.
+    float3 From = normalize(CurrentVelocity);
+    float3 To = normalize(LocalVelocity);
+    float3 Axis = cross(From, To);
+    float3 Vertex = WorldPos - ParticlePos;
+    float3 Rotation = cross(Axis, Vertex) + cross(Axis, cross(Axis, Vertex)) / max(1.0 + dot(From, To), 0.001);
+    return (LocalVelocity - CurrentVelocity) * Age + Rotation;
+}
+
+#endif

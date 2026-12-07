@@ -1,0 +1,13 @@
+{
+  "active_checksum": "6474eb187511d3dac0f111f5b0b1ead8eff84ac7db9b1a9cde416ac31f675c15",
+  "commit_generation": "5",
+  "content_id": "30fc7f81557f72cda29e8cfdf8ce055ebd9cb19842d5852527f9aae6fd8987da",
+  "install_record_path": "Sets/30fc7f81557f72cda29e8cfdf8ce055ebd9cb19842d5852527f9aae6fd8987da/install.json",
+  "install_record_sha256": "9b19da516508d3b6ed21bdbcb235676770ee4a797f77ccea916bd0b8148b177e",
+  "pack_id": "local-pack",
+  "previous_content_id": null,
+  "previous_generation": null,
+  "record_version": 1,
+  "schema": "mattekar.rendition-active.v1",
+  "set_relative_path": "Sets/30fc7f81557f72cda29e8cfdf8ce055ebd9cb19842d5852527f9aae6fd8987da"
+}

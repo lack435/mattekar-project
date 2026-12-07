@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "description": "Canonical live lighting scenes. Retail-derived captures stay private under ue/Saved; this file commits only scene intent and repeatable travel/capture identifiers.",
+  "render_fixed": {
+    "resolution": [1280, 720],
+    "rhi": "d3d12",
+    "global_illumination": "lumen",
+    "reflections": "lumen",
+    "shadow_method": "cascaded_shadow_maps",
+    "screen_percentage": 100,
+    "automatic_eye_adaptation": false,
+    "analysis_crop_norm": [0.18, 0.20, 0.82, 0.72],
+    "notes": "Capture acclient first without moving or turning, then launch the Mattekar mirror against that same live frame. Outdoor phases use AC-authored GameTime/CRegionDesc lighting through set_client_lighting_phase; do not substitute synthetic RGB overrides."
+  },
+  "scenes": [
+    {
+      "id": "holtburg_midday",
+      "capture_name": "holtburg_midday",
+      "location": "Holtburg",
+      "environment": "outdoor",
+      "travel": {"method": "ace_command", "command": "@telepoi Holtburg"},
+      "expected_player": {"cell": "0xA9B40019", "position": [84.0, 7.1, 94.005], "rotation_wxyz": [0.9969, 0.0, 0.0, -0.0785]},
+      "time_target": "midday",
+      "time_control": {"method": "client_authored_phase", "phase": 0.5625},
+      "intent": "Bright without washout; sky, terrain, roofs, and foliage retain detail; strong modern shadows remain readable."
+    },
+    {
+      "id": "holtburg_transition",
+      "capture_name": "holtburg_transition",
+      "location": "Holtburg",
+      "environment": "outdoor",
+      "travel": {"method": "ace_command", "command": "@telepoi Holtburg"},
+      "expected_player": {"cell": "0xA9B40019", "position": [84.0, 7.1, 94.005], "rotation_wxyz": [0.9969, 0.0, 0.0, -0.0785]},
+      "time_target": "dawn_or_dusk",
+      "time_control": {"method": "client_authored_phase", "phase": 0.88},
+      "intent": "Preserve AC's warm transition and directionality while keeping shadowed facades readable."
+    },
+    {
+      "id": "holtburg_night",
+      "capture_name": "holtburg_night",
+      "location": "Holtburg",
+      "environment": "outdoor",
+      "travel": {"method": "ace_command", "command": "@telepoi Holtburg"},
+      "expected_player": {"cell": "0xA9B40019", "position": [84.0, 7.1, 94.005], "rotation_wxyz": [0.9969, 0.0, 0.0, -0.0785]},
+      "time_target": "night",
+      "time_control": {"method": "client_authored_phase", "phase": 0.0625},
+      "intent": "Clearly nighttime but fully navigable; nearby objects remain legible and local emitters visibly affect their surroundings."
+    },
+    {
+      "id": "town_portal_network",
+      "capture_name": "town_portal_network",
+      "location": "Town Portal Network",
+      "environment": "dungeon",
+      "travel": {"method": "ace_command", "command": "@teleloc 0x00070143 70.0 -60.0 0.005 0.0 0.0 0.0 -1.0"},
+      "expected_player": {"cell": "0x00070143", "position": [70.0, -60.0, 0.005], "rotation_wxyz": [0.0, 0.0, 0.0, -1.0]},
+      "time_target": "not_applicable",
+      "intent": "Atmospheric colored pools of light with readable paths, portals, and architecture."
+    },
+    {
+      "id": "marketplace",
+      "capture_name": "marketplace",
+      "location": "Marketplace",
+      "environment": "dungeon",
+      "travel": {"method": "ace_command", "command": "@teleloc 0x016C01BC 49.206 -31.935 0.005"},
+      "expected_player": {"cell": "0x016C01BC", "position": [49.206, -31.935, 0.005], "rotation_wxyz": [1.0, 0.0, 0.0, 0.0]},
+      "time_target": "not_applicable",
+      "intent": "Intentionally bright and easy to navigate without blown emissives or flat white surfaces."
+    },
+    {
+      "id": "arwic_mines",
+      "capture_name": "arwic_mines",
+      "location": "Arwic Mines",
+      "environment": "dungeon",
+      "travel": {"method": "ace_command", "command": "@teleloc 0x01EF03DD 67.5 -69.8 0.005 -0.7071 0.0 0.0 -0.7071"},
+      "expected_player": {"cell": "0x01EF03DD", "position": [67.5, -69.8, 0.005], "rotation_wxyz": [-0.7071, 0.0, 0.0, -0.7071]},
+      "time_target": "not_applicable",
+      "intent": "The dark reference: moody, but paths, geometry, and nearby hazards remain readable and local lights remain meaningful."
+    }
+  ]
+}

@@ -1,0 +1,70 @@
+#pragma once
+
+#include "AcCore/AcCoreApi.h"
+#include "AcCore/AcMotionMessages.h"
+
+#include <cstdint>
+#include <optional>
+
+namespace AcCore
+{
+	class FShadowState;
+
+	/** The keyboard selection keys retail's CPlayerSystem::OnAction takes, by retail input action. */
+	enum class ESelectionKey : uint32_t
+	{
+		PreviousSelection = 0x1000002Eu,
+		ClosestCompassItem = 0x1000002Fu,
+		PreviousCompassItem = 0x10000030u,
+		NextCompassItem = 0x10000031u,
+		ClosestItem = 0x10000032u,
+		PreviousItem = 0x10000033u,
+		NextItem = 0x10000034u,
+		ClosestMonster = 0x10000035u,
+		PreviousMonster = 0x10000036u,
+		NextMonster = 0x10000037u,
+		LastAttacker = 0x10000038u,
+		ClosestPlayer = 0x10000039u,
+		PreviousPlayer = 0x1000003Au,
+		NextPlayer = 0x1000003Bu,
+		PreviousFellow = 0x1000003Cu,
+		NextFellow = 0x1000003Du,
+	};
+
+	AC_CORE_API bool IsSelectionKey(uint32_t RetailAction);
+
+	struct FSelectionKeyContext
+	{
+		/** Where the player stands (its cell picks the radar radius: 75 m outdoors, 25 m inside). */
+		FObjectPosition Player;
+		uint32_t Selection = 0;
+		/** Retail's one-slot history (SetSelectedObject keeps the object it replaces). */
+		uint32_t PreviousSelection = 0;
+	};
+
+	/** What a selection key selects (#5765): the object, 0 to clear the selection, or nothing to leave it (retail
+	 *  says nothing when no object qualifies). Candidates are what retail's CPlayerSystem::SelectNext
+	 *  walks: placed objects of the key's kind within the radar radius, ordered by 2D distance plus 1.2 times the
+	 *  height difference, then by id; Next steps farther and wraps to the closest, Previous steps nearer and wraps
+	 *  to the farthest. */
+	AC_CORE_API std::optional<uint32_t> FindSelectionKeyTarget(const FShadowState& World, ESelectionKey Key,
+		const FSelectionKeyContext& Context);
+
+	/** A recent, still-present attacker takes precedence over the Closest Monster search. */
+	AC_CORE_API std::optional<uint32_t> FindCombatAutoTarget(const FShadowState& World,
+		const FSelectionKeyContext& Context, bool bRecentAttack);
+
+	/** Timer for a selected world object's range registration. The owner supplies the current draw latch. */
+	class AC_CORE_API FSelectionRangeCheck final
+	{
+	public:
+		void Register(const FObjectPosition& Player, double Now);
+		bool IsRegistered() const { return Radius > 0.0f; }
+		bool IsDue(double Now) const { return Now >= NextCheck; }
+		bool ShouldClear(const FObjectPosition& Player, const FObjectPosition& Target, double Now, bool bInView);
+
+	private:
+		float Radius = 0.0f;
+		double NextCheck = 0.0;
+	};
+}

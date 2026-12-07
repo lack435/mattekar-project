@@ -1,0 +1,92 @@
+{
+ "sources": [
+  {
+   "file": "Freesound/167034__soundrecorder7__light-rain.wav",
+   "sha256": "33429154b0bed03045b911bb3fbd2408f3c38e5d0e13105c7736a44e9657db61",
+   "bytes": 4643726,
+   "retrieved": "2026-10-09",
+   "page": "https://freesound.org/people/soundrecorder7/sounds/167034/",
+   "author": "soundrecorder7",
+   "title": "Light Rain",
+   "license": "CC0-1.0",
+   "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "license_verified": "2026-10-09"
+  },
+  {
+   "file": "Freesound/446753__bluedelta__heavy-thunder-strike-no-rain-quadro.wav",
+   "sha256": "781ae3c9d4c7af1fef27864ddadb416103d80ff7464961ab16f1795361948c44",
+   "bytes": 35713480,
+   "retrieved": "2026-10-09",
+   "page": "https://freesound.org/people/BlueDelta/sounds/446753/",
+   "author": "BlueDelta",
+   "title": "Heavy Thunder Strike - no Rain - QUADRO.wav",
+   "license": "CC0-1.0",
+   "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "license_verified": "2026-10-09"
+  },
+  {
+   "file": "Freesound/399656__bajko__sfx_thunder-blast.wav",
+   "sha256": "02892354e7b07ac154d926011db37febbab2e09c8c8a47b4b0aa40887157eae0",
+   "bytes": 4988570,
+   "retrieved": "2026-10-09",
+   "page": "https://freesound.org/people/bajko/sounds/399656/",
+   "author": "bajko",
+   "title": "sfx_thunder blast.wav",
+   "license": "CC0-1.0",
+   "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "license_verified": "2026-10-09"
+  },
+  {
+   "file": "Freesound/194364__dave-welsh__thunder-clap-owb-ky-441x16.wav",
+   "sha256": "6495a690de50ee7c7b2021fc4914cecea3305e2025b782b70824aab5b5ffe37b",
+   "bytes": 13421238,
+   "retrieved": "2026-10-09",
+   "page": "https://freesound.org/people/Dave%20Welsh/sounds/194364/",
+   "author": "Dave Welsh",
+   "title": "Thunder Clap OWB KY 441x16.wav",
+   "license": "CC0-1.0",
+   "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "license_verified": "2026-10-09"
+  }
+ ],
+ "outputs": [
+  {
+   "file": "rain.wav",
+   "role": "rain",
+   "source": "Freesound/167034__soundrecorder7__light-rain.wav",
+   "source_sha256": "33429154b0bed03045b911bb3fbd2408f3c38e5d0e13105c7736a44e9657db61",
+   "changes": "trimmed to 0.5-26.0 s, DC removed, high-passed at 100 Hz, resampled to 32000 Hz 16-bit mono, looped with a 2.0 s equal-power crossfade and leveled",
+   "sha256": "b71445050fa81e42e43aaf9dccf357191667afeb9d8f16b710248ac73be8ce4b",
+   "bytes": 1504044
+  },
+  {
+   "file": "thunder_near_1.wav",
+   "role": "thunder_near",
+   "source": "Freesound/446753__bluedelta__heavy-thunder-strike-no-rain-quadro.wav",
+   "source_sha256": "781ae3c9d4c7af1fef27864ddadb416103d80ff7464961ab16f1795361948c44",
+   "changes": "trimmed to 1.2-17.0 s, DC removed, resampled to 24000 Hz 16-bit stereo, faded in over 0.005 s and out over 5.0 s and peak-normalized",
+   "sha256": "0a6a2f514320c244cd31ff310a915b28c7d73b6fd6bfb916989ae6082888b3ad",
+   "bytes": 1516844
+  },
+  {
+   "file": "thunder_near_2.wav",
+   "role": "thunder_near",
+   "source": "Freesound/399656__bajko__sfx_thunder-blast.wav",
+   "source_sha256": "02892354e7b07ac154d926011db37febbab2e09c8c8a47b4b0aa40887157eae0",
+   "changes": "trimmed to 0.0-11.0 s, DC removed, resampled to 24000 Hz 16-bit stereo, faded in over 0.005 s and out over 3.0 s and peak-normalized",
+   "sha256": "3c1eb2c2d987e97f0cfbeb7e0e813abfe7dbdc7df899f3ee3076ca74035b2498",
+   "bytes": 1056044
+  },
+  {
+   "file": "thunder_far_1.wav",
+   "role": "thunder_far",
+   "source": "Freesound/194364__dave-welsh__thunder-clap-owb-ky-441x16.wav",
+   "source_sha256": "6495a690de50ee7c7b2021fc4914cecea3305e2025b782b70824aab5b5ffe37b",
+   "changes": "trimmed to 18.0-33.0 s, DC removed, high-passed at 60 Hz, resampled to 24000 Hz 16-bit stereo, faded in over 0.600 s and out over 5.0 s and peak-normalized",
+   "sha256": "d6e60df501297403be5c17b12654ebaaeee56527cba05af2656a787de8bd9dc6",
+   "bytes": 1440044
+  }
+ ],
+ "recipe_sha256": "a6fe26f40c00beb15bcd87218340a5d7123ccdb99dc7b61db2c62d9c8e406c27",
+ "script_sha256": "e812fa6b2c685b52906fad9ed324f534c848cde672dd15b4c92ef75db6fbbe70"
+}

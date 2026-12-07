@@ -1,0 +1,73 @@
+{
+  "asset_id": "desert-saltbush",
+  "authored_revision": 1,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_desert_understory.py",
+    "export_collection": "AUTHORED_EXPORT",
+    "object": "SM_DesertSaltbush",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Low saltbush",
+  "export": {
+    "format": "glb",
+    "relative_path": "exports/desert-understory/desert-saltbush.glb",
+    "sha256": "e578cef0291ebee833412c4d04de6ac3cf4d73d520e311ded08a55d88d1973fc"
+  },
+  "geometry": {
+    "bounds": {
+      "max_m": [
+        0.33053,
+        0.3181107,
+        0.4808559
+      ],
+      "min_m": [
+        -0.3071457,
+        -0.3175488,
+        0.0039413
+      ],
+      "size_m": [
+        0.6376757,
+        0.6356595,
+        0.4769146
+      ]
+    },
+    "layer": "Micro",
+    "pivot_convention": "bottom-centered",
+    "placement_note": "Low collisionless accent; no retail anchor.",
+    "triangles": 4560,
+    "vertices": 3930,
+    "wind_color_attribute": "COLOR_0",
+    "wind_color_channel": "A"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "relative_path": "exports/desert-understory/desert-saltbush.mesh.json",
+    "schema": "mattekar.authored-static-mesh.v1",
+    "sha256": "b7e2a5a3fa78c779d867cf818db0e1dc79aad2d5d749b2dbca0ec05d215a3591"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "Original geometry and vertex colors from written art direction. No retail pixels, geometry, textures or extracted measurements are generation inputs.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "Desert understory variety trial; not final density/material calibration. Decorative only; no harvesting or gameplay."
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/desert-understory/desert-understory.blend",
+    "scripts/blender/generate_desert_understory.py",
+    "scripts/blender/generate_temperate_forest_kit.py",
+    "scripts/blender/generate_temperate_spell_botanicals.py",
+    "scripts/blender/generate_desert_broad_strokes.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "integrated"
+}

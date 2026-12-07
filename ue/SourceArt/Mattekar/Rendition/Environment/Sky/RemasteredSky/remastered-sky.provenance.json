@@ -1,0 +1,61 @@
+{
+  "asset_id": "remastered-sky",
+  "authored_revision": 1,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": null,
+    "export_collection": null,
+    "version": "unused"
+  },
+  "display_name": "Remastered night sky of Auberean",
+  "export": {
+    "format": "celestial-sky-set",
+    "relative_path": "source/assets/remastered-sky/remastered-sky.sky-set.json",
+    "sha256": "c8b5a6cc2423c8126aa05087e5d0a29f4a03e7f37b70a588d9fc9342d184ce0a"
+  },
+  "generator": {
+    "entry_script": "scripts/build_remastered_sky.py",
+    "runtime": "Python 3 with numpy and Pillow"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "EnvironmentCelestialSky"
+  },
+  "payloads": [
+    {
+      "relative_path": "source/assets/remastered-sky/remastered-sky-stars.json",
+      "role": "stars",
+      "sha256": "443048d1491a7eaac55949877385f0ba2618a60e405ef0ef550e37297bdd5d25"
+    },
+    {
+      "relative_path": "source/assets/remastered-sky/remastered-sky-dust.png",
+      "role": "dust",
+      "sha256": "68ef0276af6cc9ef4670cb9ef10c3ab68074acaae9129bd53b6680ed3986b362"
+    }
+  ],
+  "promotion": {
+    "relative_path": "source/assets/remastered-sky/remastered-sky.sky-set.json",
+    "schema": "mattekar.authored-celestial-sky-set.v1",
+    "sha256": "c8b5a6cc2423c8126aa05087e5d0a29f4a03e7f37b70a588d9fc9342d184ce0a"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "A natural naked-eye star field with a galactic dust band, lightly tinted violet and teal for Dereth. Written art direction and deterministic procedural fields sampled on the sphere only. No retail star layer, sky texture, photograph, star catalogue or survey image is an input; magnitude counts and colour mixtures are generic naked-eye statistics written by hand. Auberean's sky has no named stars: nothing here is placed to form a figure, asterism or constellation, and the Crimson Stars of another world's sky are deliberately absent.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "Revision-1 Remastered night sky (Mattekar #1832): star catalogue and dust band for the product's rotating sky. Not final art acceptance.",
+    "previews": [
+      "previews/remastered-sky/remastered-sky-sheet.png"
+    ]
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/remastered-sky/remastered-sky.recipe.json",
+    "scripts/build_remastered_sky.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "candidate"
+}

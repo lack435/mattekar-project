@@ -1,0 +1,53 @@
+{
+  "schema": "mattekar.brand.palette",
+  "version": 1,
+  "colors": [
+    {
+      "name": "snowfield",
+      "hex": "#efe5cf",
+      "role": "Page ground (vellum)"
+    },
+    {
+      "name": "fur",
+      "hex": "#f6eedb",
+      "role": "Panels, emblem fur"
+    },
+    {
+      "name": "hoof",
+      "hex": "#2a2017",
+      "role": "Ink: text, outlines, dark splash ground"
+    },
+    {
+      "name": "hide",
+      "hex": "#5a4630",
+      "role": "Captions, secondary text"
+    },
+    {
+      "name": "horn",
+      "hex": "#c9a86a",
+      "role": "Gilt rules, horns"
+    },
+    {
+      "name": "eye",
+      "hex": "#8e2a1e",
+      "role": "Links and the single accent"
+    }
+  ],
+  "tints": [
+    {
+      "name": "fur_shade",
+      "hex": "#d6c8a8",
+      "role": "Emblem-only tint: fur shade"
+    },
+    {
+      "name": "hoof_sheen",
+      "hex": "#6b6056",
+      "role": "Emblem-only tint: hoof sheen"
+    },
+    {
+      "name": "eye_glint",
+      "hex": "#e0662c",
+      "role": "Emblem tint: eye glint, also the monogram's eyes"
+    }
+  ]
+}

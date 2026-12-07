@@ -1,0 +1,43 @@
+#ifndef AC_SNOW_WEATHER_INCLUDED
+#define AC_SNOW_WEATHER_INCLUDED
+
+#ifdef __cplusplus
+#define AC_SNOW_INLINE inline
+#else
+#define AC_SNOW_INLINE
+#endif
+
+// Scalar-only presentation rules shared by the weather domain, material and tests.
+AC_SNOW_INLINE float AcSnowClamp01(float Value)
+{
+	return Value < 0.0f ? 0.0f : (Value > 1.0f ? 1.0f : Value);
+}
+
+AC_SNOW_INLINE float AcSnowIntensity(float Precipitation, bool Storm)
+{
+	// Ordinary precipitation is light snow; storm-capable weather can reach a blizzard.
+	return AcSnowClamp01(Precipitation) * (Storm ? 1.0f : 0.55f);
+}
+
+AC_SNOW_INLINE float AcSnowLayerDensity(float Intensity, float Quality, float Layer)
+{
+	float Snow = AcSnowClamp01(Intensity);
+	return AcSnowClamp01(Snow * Snow * Snow * Quality - Layer);
+}
+
+AC_SNOW_INLINE float AcSnowWindStrength(float Intensity)
+{
+	float Snow = AcSnowClamp01(Intensity);
+	return 0.08f + 0.92f * Snow * Snow * Snow * Snow;
+}
+
+AC_SNOW_INLINE float AcSnowFlakeVisibility(float Random, float Density)
+{
+	// A stable rank removes whole flakes, with a narrow fade as weather changes.
+	// Zero hides every flake; full density retains the accepted blizzard exactly.
+	float Fade = AcSnowClamp01((Density - Random * 0.98f) / 0.02f);
+	return Fade * Fade * (3.0f - 2.0f * Fade);
+}
+
+#undef AC_SNOW_INLINE
+#endif

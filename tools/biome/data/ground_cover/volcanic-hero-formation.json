@@ -1,0 +1,21 @@
+{
+  "schema": "mattekar.ground-cover-region.v1",
+  "id": "volcanic-hero-formation",
+  "priority": 100,
+  "reason": "The approved volcanic fracture formation stays a prop (ADR 0049 P4); the world relief formations and wall clusters keep clear of it, so none overlaps its 12 m footprint.",
+  "revision": 1,
+  "review": "pending: P4a; visual acceptance when the formation's blocks leave the curated path (P4b)",
+  "layers": [
+    {
+      "id": "formation-clearance",
+      "shapes": [
+        {"kind": "ellipse", "center": [3569893, 4588777], "radii": [2400, 2400]}
+      ],
+      "feather_cm": 800,
+      "operations": [
+        {"channel": "kit/volcanic-relief.density", "op": "set", "value": 0.0},
+        {"channel": "kit/volcanic-wall.density", "op": "set", "value": 0.0}
+      ]
+    }
+  ]
+}

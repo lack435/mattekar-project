@@ -1,0 +1,73 @@
+{
+  "asset_id": "desert-ironstone-chips",
+  "authored_revision": 1,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_desert_understory.py",
+    "export_collection": "AUTHORED_EXPORT",
+    "object": "SM_DesertIronstoneChips",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Dark ironstone chips",
+  "export": {
+    "format": "glb",
+    "relative_path": "exports/desert-understory/desert-ironstone-chips.glb",
+    "sha256": "d55e06a3a0ff86da1772295841ba3f9f8bff3d296673d1781e20fc1c37a71996"
+  },
+  "geometry": {
+    "bounds": {
+      "max_m": [
+        0.5450297,
+        0.3638379,
+        0.0445147
+      ],
+      "min_m": [
+        -0.414877,
+        -0.3468685,
+        0.003
+      ],
+      "size_m": [
+        0.9599067,
+        0.7107065,
+        0.0415147
+      ]
+    },
+    "layer": "Micro",
+    "pivot_convention": "bottom-centered",
+    "placement_note": "Low collisionless accent; no retail anchor.",
+    "triangles": 1564,
+    "vertices": 828,
+    "wind_color_attribute": "COLOR_0",
+    "wind_color_channel": "A"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "relative_path": "exports/desert-understory/desert-ironstone-chips.mesh.json",
+    "schema": "mattekar.authored-static-mesh.v1",
+    "sha256": "ab4c35ba36adf81304f5b60e4c8a5682029167d1d10e4bc533c1979e34f8b19e"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "Original geometry and vertex colors from written art direction. No retail pixels, geometry, textures or extracted measurements are generation inputs.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "Desert understory variety trial; not final density/material calibration. Decorative only; no harvesting or gameplay."
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/desert-understory/desert-understory.blend",
+    "scripts/blender/generate_desert_understory.py",
+    "scripts/blender/generate_temperate_forest_kit.py",
+    "scripts/blender/generate_temperate_spell_botanicals.py",
+    "scripts/blender/generate_desert_broad_strokes.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "integrated"
+}

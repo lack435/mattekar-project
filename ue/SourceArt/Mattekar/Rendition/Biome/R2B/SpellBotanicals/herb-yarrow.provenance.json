@@ -1,0 +1,71 @@
+{
+  "asset_id": "herb-yarrow",
+  "authored_revision": 1,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_temperate_spell_botanicals.py",
+    "export_collection": "AUTHORED_EXPORT",
+    "object": "SM_HerbYarrow",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Yarrow",
+  "export": {
+    "format": "glb",
+    "relative_path": "exports/temperate-spell-botanicals/herb-yarrow.glb",
+    "sha256": "ffc3869387ac3aeb57443f22f21be194d5013ee423d8599a595747b8bfbd0999"
+  },
+  "geometry": {
+    "bounds": {
+      "max_m": [
+        0.2314639,
+        0.2134333,
+        0.8028663
+      ],
+      "min_m": [
+        -0.2327011,
+        -0.2329745,
+        0.0035543
+      ],
+      "size_m": [
+        0.464165,
+        0.4464078,
+        0.799312
+      ]
+    },
+    "layer": "Micro",
+    "pivot_convention": "bottom-centered",
+    "placement_note": "Open dry glade; cream flower plates and feather leaves. Decorative only; no pickup or collision.",
+    "triangles": 1750,
+    "vertices": 2270,
+    "wind_color_attribute": "COLOR_0",
+    "wind_color_channel": "A"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "relative_path": "exports/temperate-spell-botanicals/herb-yarrow.mesh.json",
+    "schema": "mattekar.authored-static-mesh.v1",
+    "sha256": "c7c099748e13582882335d79c5795b371d438d82c9919ea845fcac1193e8b083"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "Original geometric construction from written botanical art direction. User-supplied item icons are inspiration only; no image pixels, retail geometry, textures or reference paths are generator inputs.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "Bounded AEAD botanical trial; not accepted biome-wide. Ginseng root remains underground. Fantasy species are original interpretations."
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/temperate-spell-botanicals/temperate-spell-botanicals.blend",
+    "scripts/blender/generate_temperate_forest_kit.py",
+    "scripts/blender/generate_temperate_spell_botanicals.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "integrated"
+}

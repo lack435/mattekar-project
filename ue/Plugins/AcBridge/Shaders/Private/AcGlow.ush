@@ -1,0 +1,138 @@
+// Glowing air in place of retail's glow cards (UAcGlowCardLightComponent). Retail's cards were
+// additive sprites: they washed a room in their colour without hiding anything, but cut into the
+// geometry and turned with the camera. A glow sphere keeps the additive wash and is a true volume:
+// each pixel gathers the glow along its view ray through the sphere, cut off at the scene behind,
+// so it meets floors and walls smoothly and holds still as the camera moves.
+// Materials reach it from Custom nodes with the include path /Plugin/AcBridge/Private/AcGlow.ush
+// (ue/Tools/build_glow_sphere.py).
+
+#pragma once
+
+float AcGlowHash(float3 P)
+{
+	return frac(sin(dot(P, float3(127.1, 311.7, 74.7))) * 43758.5453);
+}
+
+// Smooth value noise, 0..1.
+float AcGlowNoise(float3 P)
+{
+	float3 I = floor(P), F = frac(P);
+	F = F * F * (3 - 2 * F);
+	float A = lerp(lerp(AcGlowHash(I), AcGlowHash(I + float3(1, 0, 0)), F.x),
+		lerp(AcGlowHash(I + float3(0, 1, 0)), AcGlowHash(I + float3(1, 1, 0)), F.x), F.y);
+	float B = lerp(lerp(AcGlowHash(I + float3(0, 0, 1)), AcGlowHash(I + float3(1, 0, 1)), F.x),
+		lerp(AcGlowHash(I + float3(0, 1, 1)), AcGlowHash(I + float3(1, 1, 1)), F.x), F.y);
+	return lerp(A, B, F.z);
+}
+
+// The glow a view ray gathers through a sphere at Center (all cm, world space), from the camera
+// to Pixel and on, stopped at the scene (SceneDepth along the view's Forward). The air's density
+// falls from 1 at the middle to 0 at the edge as 1 - d^2/R^2, integrated exactly along the chord,
+// and is 1 for a ray straight through the middle. Drifting noise, sampled midway through what the
+// ray sees, keeps the haze moving; Drift is its clock (seconds times the drift rate).
+float AcGlowSphere(float3 Camera, float3 Pixel, float3 Center, float Radius, float SceneDepth, float3 Forward,
+	float Drift, float Seed)
+{
+	float3 Dir = normalize(Pixel - Camera);
+	float3 ToCenter = Center - Camera;
+	float Along = dot(ToCenter, Dir);
+	float R2 = max(1, Radius * Radius);
+	float B2 = max(0, dot(ToCenter, ToCenter) - Along * Along);
+	if (B2 >= R2) { return 0; }
+	float Half = sqrt(R2 - B2);
+	float SceneT = SceneDepth / max(.001, dot(Dir, Forward));
+	// The chord from where the ray enters (or the camera, inside) to where it leaves (or meets the
+	// scene), measured from the ray's closest approach to the middle.
+	float S0 = max(Along - Half, 0) - Along;
+	float S1 = min(Along + Half, SceneT) - Along;
+	if (S1 <= S0) { return 0; }
+	float Integral = (S1 - S0) * (1 - B2 / R2) - (S1 * S1 * S1 - S0 * S0 * S0) / (3 * R2);
+	float Glow = Integral / (4 * sqrt(R2) / 3);
+	float3 Mid = Camera + Dir * (Along + (S0 + S1) * .5);
+	float3 P = (Mid - Center) / sqrt(R2) * 1.8 + float3(Seed * 3.1, Seed * 5.7, 0);
+	float Noise = AcGlowNoise(P + float3(Drift * .21, -Drift * .13, -Drift * .31)) * .65 +
+		AcGlowNoise(P * 2.3 + float3(5.3, -Drift * .47, Drift * .23)) * .35;
+	return Glow * (.4 + 1.2 * Noise);
+}
+
+// How dark a darkness card makes what a view ray sees through it, for retail's darkness cards
+// (UAcGlowCardLightComponent): 1 through its middle with the scene well behind it. Retail's card was
+// a billboard sprite that darkened whatever was seen through it, so this is that sprite: a disc at
+// Center (all cm, world space), Radius across, falling off as 1 - d^2/R^2 from its middle, facing the
+// camera's position as retail's billboard did (not the screen: a card off to the side or under the
+// camera stands oblique at its own distance, mostly behind the floor and walls nearer than it, #4657),
+// hidden behind whatever stands nearer the camera than it does and fading in softly just behind that
+// (where a sprite would cut into a floor or wall). Retail drew the card only where its cell shows:
+// from inside the card's cell (the box BoxMin..BoxMax) the whole disc counts, and from anywhere else
+// only a ray that reaches the cell before the scene does, through its openings, so a card in a
+// shaft's mouth darkens the view up through the mouth and never the room under it. The caller turns
+// it into how much light gets through.
+float AcDarkVolume(float3 Camera, float3 Pixel, float3 Center, float Radius, float3 BoxMin, float3 BoxMax,
+	float SceneDepth, float3 Forward)
+{
+	float3 Dir = normalize(Pixel - Camera);
+	float3 ToCard = Center - Camera;
+	float Distance2 = dot(ToCard, ToCard);
+	float Toward = dot(Dir, ToCard);
+	float Facing = dot(Dir, Forward);
+	if (Distance2 < 1 || Toward <= 0 || Facing <= .001) { return 0; }
+	// Where the ray meets the sprite's plane (through Center, facing the camera), and how far that is
+	// from its middle.
+	float CardT = Distance2 / Toward;
+	float3 OnCard = Camera + Dir * CardT;
+	float R2 = max(1, Radius * Radius);
+	float D2 = dot(OnCard - Center, OnCard - Center);
+	if (D2 >= R2) { return 0; }
+	// A little slack round the cell, for a camera standing on its floor or in its mouth.
+	float Slack = 50;
+	float SceneT = SceneDepth / Facing;
+	if (any(Camera < BoxMin - Slack) || any(Camera > BoxMax + Slack))
+	{
+		// Where the ray is inside the cell (the slab test), with no axis divided by zero.
+		float3 SafeDir = (step(0, Dir) * 2 - 1) * max(abs(Dir), 1e-6);
+		float3 T0 = (BoxMin - Slack - Camera) / SafeDir;
+		float3 T1 = (BoxMax + Slack - Camera) / SafeDir;
+		float3 Near = min(T0, T1);
+		float3 Far = max(T0, T1);
+		float BoxIn = max(max(Near.x, Near.y), Near.z);
+		float BoxOut = min(min(Far.x, Far.y), Far.z);
+		if (BoxIn > BoxOut || BoxIn > SceneT || BoxOut < 0) { return 0; }
+	}
+	float Behind = saturate((SceneT - CardT) / max(1, .25 * sqrt(R2)));
+	return (1 - D2 / R2) * Behind;
+}
+
+// The same glowing air in a lens: a sphere of Radius squashed along world up to Flatness of its
+// height, for retail's haze cards (AcParticleHazeCard.h), whose flat horizontal sheets this gives
+// a body, so a sheet seen edge-on stays a soft layer instead of vanishing or drawing as a streak.
+// Gathered in the lens's own space, where it is a sphere, so it reads alike from every side.
+float AcGlowLens(float3 Camera, float3 Pixel, float3 Center, float Radius, float Flatness, float SceneDepth,
+	float3 Forward, float Drift, float Seed)
+{
+	float3 Squash = float3(1, 1, 1 / max(.05, Flatness));
+	float3 Ray = normalize(Pixel - Camera);
+	float SceneWorldT = SceneDepth / max(.001, dot(Ray, Forward));
+	float3 Step = Ray * Squash;
+	float StepLength = length(Step);
+	float3 Dir = Step / StepLength;
+	float3 ToCenter = (Center - Camera) * Squash;
+	float Along = dot(ToCenter, Dir);
+	float R2 = max(1, Radius * Radius);
+	float B2 = max(0, dot(ToCenter, ToCenter) - Along * Along);
+	if (B2 >= R2) { return 0; }
+	float Half = sqrt(R2 - B2);
+	float SceneT = SceneWorldT * StepLength;
+	float S0 = max(Along - Half, 0) - Along;
+	float S1 = min(Along + Half, SceneT) - Along;
+	if (S1 <= S0) { return 0; }
+	float Integral = (S1 - S0) * (1 - B2 / R2) - (S1 * S1 * S1 - S0 * S0 * S0) / (3 * R2);
+	float Glow = Integral / (4 * sqrt(R2) / 3);
+	float3 Mid = Dir * (Along + (S0 + S1) * .5) - ToCenter;
+	// A lens fades toward its rim faster than a glow sphere (the gathered glow raised to a power), so
+	// overlapping lenses merge into one haze instead of reading as shapes, and drifting noise breaks
+	// it into thicker and thinner patches.
+	float3 P = Mid / sqrt(R2) * float3(1.4, 1.4, 1.0) + float3(Seed * 3.1, Seed * 5.7, Seed * 1.3);
+	float Noise = AcGlowNoise(P + float3(Drift * .21, -Drift * .13, -Drift * .05)) * .6 +
+		AcGlowNoise(P * 2.7 + float3(5.3, -Drift * .37, Drift * .11)) * .4;
+	return pow(saturate(Glow), 1.7) * lerp(.1, 1.5, smoothstep(.2, .8, Noise));
+}

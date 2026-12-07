@@ -1,0 +1,237 @@
+# Normalize text to LF in the repo; let Windows tooling check out CRLF as needed.
+* text=auto eol=lf
+# Windows/VS project & solution files stay CRLF.
+*.vcxproj   text eol=crlf
+*.vcxproj.filters text eol=crlf
+*.sln       text eol=crlf
+# Treat known binaries as binary (belt-and-suspenders; most are gitignored).
+*.dll binary
+*.exe binary
+*.pdb binary
+*.dat binary
+*.png binary
+*.uasset binary
+*.umap binary
+*.glb binary
+# Exact accepted urn payload bytes; authored world-art binaries use LFS below.
+ue/SourceArt/Mattekar/Rendition/WorldArt/Sho/GlazedUrn/** -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/Sho/GlazedUrn/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/Docks/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/OakDoors/*-oak-door.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/ChimneyFlues/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/CrystalPlatforms/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/Sho/WallScrolls/** -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/Sho/WallScrolls/*.mesh.json filter=lfs -diff merge=lfs -text
+# Gharu'ndim authored source and saved runtime bundle.
+ue/SourceArt/Mattekar/Rendition/WorldArt/Gharundim/** -text
+# Promoted dungeon kits retain source bytes and saved graph/mesh packages.
+ue/SourceArt/Mattekar/Rendition/WorldArt/Dungeons/** -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/Dungeons/OlthoiHive/Meshes/*.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/Dungeons/OlthoiWideRoomSpines/wall_*.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/Dungeons/OlthoiWideRoomSpines/floor_growth.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/Dungeons/OlthoiWideRooms/*.bin filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/Dungeons/OlthoiTunnel/Meshes/*.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/Dungeons/OlthoiTunnelCrossing/Meshes/*.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/Dungeons/OlthoiTunnelTransitions/Meshes/*.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/Dungeons/OlthoiAcidBasin/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/Dungeons/OlthoiAcidGeyser/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/Dungeons/OlthoiHiveDripstone/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/Dungeons/OlthoiHiveEgg/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/Dungeons/OlthoiGroundClaws/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/Dungeons/OlthoiMembraneDoor/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/Dungeons/OlthoiTunnelFloor/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/Dungeons/OlthoiGallery/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/Dungeons/OlthoiCeiling/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/Dungeons/AcademyRug/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/Dungeons/AcademyWorldMap/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/Dungeons/DrudgeCitadel/Meshes/*.mesh.bin filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/Dungeons/TombOfTheDead/Meshes/*.mesh.bin filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/Dungeons/TombOfTheDead/Passage/Meshes/*.mesh.bin filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/Dungeons/TombOfTheDead/Fitted/Meshes/*.mesh.bin filter=lfs -diff merge=lfs -text
+# Small prepared CC0 runtime files stay plain Git for the public snapshot exporter.
+# Full source recordings and listening previews use LFS in art-lab.
+ue/SourceArt/Mattekar/Audio/Music/*.wav binary
+ue/SourceArt/Mattekar/Audio/Music/*.json -text
+# The weather recordings are a few MB of prepared CC0 PCM, tracked directly (issue #2851).
+ue/SourceArt/Mattekar/Audio/Weather/*.wav binary
+ue/SourceArt/Mattekar/Audio/ShoGateBells/*.wav binary
+ue/SourceArt/Mattekar/Creatures/*/mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Creatures/*/lod*/mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Creatures/*/*.png filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Creatures/*/*.dds filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Creatures/*/textures.json -text
+ue/SourceArt/Mattekar/Creatures/*/mesh.bin filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Creatures/*/meshes.json -text
+# Authored parameter bytes participate in provenance hashes; never normalize them.
+ue/SourceArt/Mattekar/Creatures/*/grips.json -text
+ue/SourceArt/Mattekar/Creatures/*/fit.json -text
+ue/SourceArt/Mattekar/Creatures/*/bones.json -text
+ue/SourceArt/Mattekar/Creatures/*/palette.json -text
+ue/SourceArt/Mattekar/Creatures/*/fx.json -text
+ue/SourceArt/Mattekar/Creatures/*/lods.json -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/VolcanicCrystallinePillars/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/VolcanicDeadwood/*.mesh.json filter=lfs -diff merge=lfs -text
+# Large generated mesh payloads: keep code-review captures focused on the code that
+# writes or reads them; reviewers can inspect the JSON tree.
+ue/SourceArt/**/*.mesh.json -diff
+ue/SourceArt/Mattekar/Rendition/WorldArt/SandEntrance/** -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/SandEntrance/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/AncientHeads/** -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/SanctuaryTablet/** -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/SanctuaryTablet/*.mesh.json filter=lfs -diff merge=lfs -text
+# Promoted bytes must retain the source-art digest across Windows/Linux checkouts.
+ue/SourceArt/Mattekar/Rendition/Biome/R3/HoltburgGroundCover/*.json -text
+# Vendored third-party plugin source (ADR 0042): upstream content is kept as shipped except
+# that text files take the repo's LF line endings (the `text=auto eol=lf` rule above; the
+# vendoring script writes LF so the working tree matches the index). The repo's whitespace
+# rules do not apply to them, and GitHub folds them as vendored.
+ue/Plugins/third_party/** -whitespace linguist-vendored
+# Third-party licence texts the player bundle ships (licenses/components.json): kept verbatim,
+# like the vendored source above.
+licenses/third_party/** -whitespace linguist-vendored
+ue/SourceArt/Mattekar/Rendition/WorldArt/TemperateWind/temperate-wind-conifer.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/TemperateBroadleaf/temperate-wind-broadleaf.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/TemperateBroadleaf/temperate-wind-broadleaf-lod1.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/TemperateBroadleaf/temperate-wind-broadleaf-lod2.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/TemperateBroadleaf/temperate-wind-broadleaf-lod3.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/TemperateBroadleaf/temperate-wind-broadleaf-lod4.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/TemperateCorner/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/AcademyFern/** -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/AcademyFern/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/ForestTallFern/** -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/ForestTallFern/*.mesh.json filter=lfs -diff merge=lfs -text
+# Plain git, not LFS: the placement-limit test reads the clumps' mesh payloads in CI.
+ue/SourceArt/Mattekar/Rendition/WorldArt/ForestFernClump/** -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/DesertCacti/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/DesertShrubs/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/LifeStone/** -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/LifeStone/*.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/LifeStone/provenance.json !filter diff !merge -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/holtburg-fixtures.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/holtburg-common-props.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/Props/*.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/Props/provenance.json !filter diff !merge text eol=lf
+ue/SourceArt/Mattekar/Rendition/Holtburg/Arcanum/** -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/Arcanum/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/CragstoneArcanum/** -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/CragstoneArcanum/architecture.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/Town/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/AluvianStoneTrim/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/AluvianSmithTrim/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/AluvianFletcherTrim/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/AluvianMageTrim/** -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/AluvianMageTrim/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/AluvianStoreQuoins/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/Town/AdvocateMemorial/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/CottageProps/** -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/CottageProps/*.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/CottageProps/provenance.json !filter diff !merge -text
+# Workshop payloads are generated geometry; preserve exact export bytes in LFS.
+ue/SourceArt/Mattekar/Rendition/Holtburg/TableVessels/** -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/TableVessels/pewter-cup.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/TableVessels/green-bottle.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/WaterTub/** -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/WaterTub/water-tub.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/LockpickForge/** -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/LockpickForge/lockpick-forge.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/SalvagingForge/** -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/SalvagingForge/salvaging-forge.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/AlchemyForge/** -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/AlchemyForge/alchemy-forge.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/TowerHouse/** -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/TowerHouse/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/TownRemaster/** -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/TownRemaster/Props/*.json filter=lfs -diff merge=lfs -text
+# A signed release: its bytes are hashed and signed, so never normalize them.
+wizard/tests/fixtures/player-release/** -text
+# Fishing-shack payload hashes cover exact promoted bytes; large inputs use LFS.
+ue/SourceArt/Mattekar/Rendition/Holtburg/TraderShack/** -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/TraderShack/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/FishingProps/** -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/FishingProps/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/ShackGear/** -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/ShackGear/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/ShackTools/** -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/ShackTools/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/CanvasPavilion/** -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/CanvasPavilion/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/SharedFortifications/** -text
+
+# Authored Cragstone structure deliveries and rebuild inputs.
+ue/SourceArt/Mattekar/Rendition/WorldArt/CragstoneStructures/** -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/CragstoneStructures/**/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/SanctuaryWatchtower/** -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/SanctuaryWatchtower/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/SanctuaryDropWatchtower/** -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/SanctuaryDropWatchtower/*.mesh.json filter=lfs -diff merge=lfs -text
+
+# The shared sandstone manifest hashes exact public payload bytes.
+ue/SourceArt/Mattekar/Rendition/WorldArt/DesertSandstone/** -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/DesertSandstone/*.mesh.json filter=lfs -diff merge=lfs -text
+
+# Preserve marker payload digests and store generated geometry/runtime assets in LFS.
+ue/SourceArt/Mattekar/Rendition/WorldArt/SettlementPortalMarker/** -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/SettlementPortalMarker/*.mesh.json filter=lfs -diff merge=lfs -text
+
+# Preserve the palm manifest's exact payload bytes and LFS runtime meshes.
+ue/SourceArt/Mattekar/Rendition/WorldArt/BeachPalm/** -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/BeachPalm/*.mesh.json filter=lfs -diff merge=lfs -text
+
+# Flame-pillar payloads retain exact source hashes.
+ue/SourceArt/Mattekar/Rendition/WorldArt/FlamePillar/** -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/FlamePillar/*.mesh.json filter=lfs -diff merge=lfs -text
+
+# Exact menhir payload bytes and authored runtime assets.
+ue/SourceArt/Mattekar/Rendition/WorldArt/AncientMenhirs/** -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/AncientMenhirs/*.mesh.json filter=lfs -diff merge=lfs -text
+
+# Exact authored inn payload bytes and saved runtime mesh.
+ue/SourceArt/Mattekar/Rendition/WorldArt/Sho/Inn/** -text
+
+# Authored World Art and Holtburg rendition art is private (tools/public_export excludes both
+# trees) and its binaries are large, so every binary art file under them is LFS (ADR 0053)
+# by default; a new family needs no line here. Family blocks above add only
+# byte-exact `-text` rules and LFS for large mesh/payload JSON. tools/check_large_files.py
+# fails a commit that lands one of these as a plain blob.
+ue/SourceArt/Mattekar/Rendition/WorldArt/**/*.fbx filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/**/*.glb filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/**/*.gltf filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/**/*.png filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/**/*.jpg filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/**/*.tga filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/**/*.exr filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/**/*.uasset filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/**/*.umap filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/**/*.fbx filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/**/*.glb filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/**/*.gltf filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/**/*.png filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/**/*.jpg filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/**/*.tga filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/**/*.exr filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/**/*.uasset filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/Holtburg/**/*.umap filter=lfs -diff merge=lfs -text
+ue/Content/Mattekar/Rendition/WorldArt/**/*.fbx filter=lfs -diff merge=lfs -text
+ue/Content/Mattekar/Rendition/WorldArt/**/*.glb filter=lfs -diff merge=lfs -text
+ue/Content/Mattekar/Rendition/WorldArt/**/*.gltf filter=lfs -diff merge=lfs -text
+ue/Content/Mattekar/Rendition/WorldArt/**/*.png filter=lfs -diff merge=lfs -text
+ue/Content/Mattekar/Rendition/WorldArt/**/*.jpg filter=lfs -diff merge=lfs -text
+ue/Content/Mattekar/Rendition/WorldArt/**/*.tga filter=lfs -diff merge=lfs -text
+ue/Content/Mattekar/Rendition/WorldArt/**/*.exr filter=lfs -diff merge=lfs -text
+ue/Content/Mattekar/Rendition/WorldArt/**/*.uasset filter=lfs -diff merge=lfs -text
+ue/Content/Mattekar/Rendition/WorldArt/**/*.umap filter=lfs -diff merge=lfs -text
+ue/Content/Mattekar/Rendition/Holtburg/**/*.fbx filter=lfs -diff merge=lfs -text
+ue/Content/Mattekar/Rendition/Holtburg/**/*.glb filter=lfs -diff merge=lfs -text
+ue/Content/Mattekar/Rendition/Holtburg/**/*.gltf filter=lfs -diff merge=lfs -text
+ue/Content/Mattekar/Rendition/Holtburg/**/*.png filter=lfs -diff merge=lfs -text
+ue/Content/Mattekar/Rendition/Holtburg/**/*.jpg filter=lfs -diff merge=lfs -text
+ue/Content/Mattekar/Rendition/Holtburg/**/*.tga filter=lfs -diff merge=lfs -text
+ue/Content/Mattekar/Rendition/Holtburg/**/*.exr filter=lfs -diff merge=lfs -text
+ue/Content/Mattekar/Rendition/Holtburg/**/*.uasset filter=lfs -diff merge=lfs -text
+ue/Content/Mattekar/Rendition/Holtburg/**/*.umap filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/Dungeons/MossGarden/modules.mesh.json filter=lfs diff=lfs merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/Dungeons/SanctuaryEarthen/trial.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/GrayBoulders/*.mesh.json filter=lfs diff=lfs merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/FarmedPines/*.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/Sho/FoldingScreen/*.mesh.json filter=lfs diff=lfs merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/Sho/LowTable/*.mesh.json filter=lfs diff=lfs merge=lfs -text

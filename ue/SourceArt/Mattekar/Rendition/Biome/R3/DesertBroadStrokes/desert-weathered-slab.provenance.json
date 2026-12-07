@@ -1,0 +1,72 @@
+{
+  "asset_id": "desert-weathered-slab",
+  "authored_revision": 1,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_desert_broad_strokes.py",
+    "export_collection": "AUTHORED_EXPORT",
+    "object": "SM_DesertWeatheredSlab",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Weathered sandstone",
+  "export": {
+    "format": "glb",
+    "relative_path": "exports/desert-broad-strokes/desert-weathered-slab.glb",
+    "sha256": "f5cc39ea0657ce220105caf81978056aa06c1e7d8a97b659289f39262e25a89e"
+  },
+  "geometry": {
+    "bounds": {
+      "max_m": [
+        0.6088803,
+        0.4319944,
+        0.164
+      ],
+      "min_m": [
+        -0.5920885,
+        -0.3291128,
+        0.003
+      ],
+      "size_m": [
+        1.2009687,
+        0.7611072,
+        0.161
+      ]
+    },
+    "layer": "Micro",
+    "pivot_convention": "bottom-centered",
+    "placement_note": "Low collisionless presentation accent; no retail anchor.",
+    "triangles": 214,
+    "vertices": 128,
+    "wind_color_attribute": "COLOR_0",
+    "wind_color_channel": "A"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "relative_path": "exports/desert-broad-strokes/desert-weathered-slab.mesh.json",
+    "schema": "mattekar.authored-static-mesh.v1",
+    "sha256": "9e7cf50f30fbe42612f4de62dc54f9d9becc24f28a964f307fcb9e4e80b72653"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "Original geometry and vertex colors from written art direction. No retail pixels, geometry, textures or extracted measurements are generation inputs.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "Broad-strokes desert candidate, not final density or material calibration. Decorative only; no harvesting or gameplay."
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/desert-broad-strokes/desert-broad-strokes.blend",
+    "scripts/blender/generate_temperate_forest_kit.py",
+    "scripts/blender/generate_desert_broad_strokes.py",
+    "scripts/blender/generate_temperate_spell_botanicals.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "integrated"
+}

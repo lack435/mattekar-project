@@ -1,0 +1,71 @@
+{
+  "asset_id": "holtburg-creeping-weed",
+  "authored_revision": 1,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_holtburg_ground_cover.py",
+    "export_collection": "AUTHORED_EXPORT",
+    "object": "SM_HoltburgCreepingWeed",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Creeping broadleaf",
+  "export": {
+    "format": "glb",
+    "relative_path": "exports/holtburg-ground-cover/holtburg-creeping-weed.glb",
+    "sha256": "cbf75294f7588eccf4c91b9799d3a4652dc33c2a0770ca815fb1e18c837bce94"
+  },
+  "geometry": {
+    "bounds": {
+      "max_m": [
+        0.229018,
+        0.291533,
+        0.0917924
+      ],
+      "min_m": [
+        -0.2458286,
+        -0.1961529,
+        0.012
+      ],
+      "size_m": [
+        0.4748466,
+        0.4876859,
+        0.0797924
+      ]
+    },
+    "layer": "Micro",
+    "pivot_convention": "bottom-centered",
+    "placement_note": "Low permeable ground cover.",
+    "triangles": 1050,
+    "vertices": 1029,
+    "wind_color_attribute": "COLOR_0",
+    "wind_color_channel": "A"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "relative_path": "exports/holtburg-ground-cover/holtburg-creeping-weed.mesh.json",
+    "schema": "mattekar.authored-static-mesh.v1",
+    "sha256": "c8d4c671f3cd441462e054c8bb44e3288456dab047f83e05fb7412ec8d01882a"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "Original geometry and vertex colors from written art direction. No reference imagery, geometry, textures or measurements are export inputs.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "Accepted by the user for the Holtburg scene and automatic integration; existing authored geometry retained."
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/holtburg-ground-cover/holtburg-ground-cover.blend",
+    "scripts/blender/generate_holtburg_ground_cover.py",
+    "scripts/blender/generate_temperate_forest_kit.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "integrated"
+}

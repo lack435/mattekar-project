@@ -1,0 +1,309 @@
+#pragma once
+
+#include "Containers/Array.h"
+#include "Containers/UnrealString.h"
+#include "HAL/Platform.h"
+#include "Math/MathFwd.h"
+#include "Misc/Optional.h"
+#include "Templates/SharedPointer.h"
+
+// The native session's value types: what callers pass to and read from FAcNativeSession (AcNativeSession.h). A file
+// that only names these includes this header, so a change to the session's methods does not rebuild it.
+
+enum class EAcNativeSelectionViewEvent : uint8
+{
+	Frame,
+	WorldProbe,
+	Exit,
+};
+
+class FAcNativeSessionWorker;
+class FAcNativePresentationAudit;
+struct FAcNativeTeleportState
+{
+	uint32 Sequence = 0;
+	uint32 DestinationCell = 0;
+	bool bActive = false;
+	bool bLogoffVisualRequested = false;
+};
+
+struct FAcNativeAttackRequestSnapshot
+{
+	uint32 TargetId = 0;
+	uint32 Sequence = 0;
+	uint32 Height = 0;
+	float Power = 0.0f;
+	bool bMissile = false;
+	double SentAtSeconds = 0.0;
+};
+
+struct FAcNativeCombatSnapshot
+{
+	FAcNativeAttackRequestSnapshot LastAttack;
+	uint32 MoveToTarget = 0;
+	bool bMoveToActive = false;
+	bool bServerControlled = false;
+	bool bAttackInProgress = false;
+	bool bAwaitingAttackReply = false;
+};
+
+struct FAcNativeUiEvent;
+struct FAcNativeAppraisal;
+using FAcNativeAppraisalRef = TSharedRef<const FAcNativeAppraisal>;
+struct FAcNativeOriginalViewFrame;
+struct FAcNativeViewerControls;
+struct AcBridgeFrame;
+struct AcScriptEvents;
+struct FAcNativeParticleEvent;
+struct AcScriptTypeEvents;
+struct AcSoundEvents;
+struct AcNameplateFrame;
+struct AcTranslucencyFrame;
+struct AcAnimationPartFrame;
+struct AcInventorySnapshot;
+struct AcExternalContainerSnapshot;
+struct AcCombatBar;
+struct FAcNativeSpellbook;
+struct FAcNativeCharacterData;
+struct FAcNativeContracts;
+struct FAcNativeTitleSnapshot;
+struct FAcNativeCharacterAdvanceRequest;
+struct FAcNativeCharacterAdvanceResult;
+struct FAcNativeBookSnapshot;
+struct FAcNativeBookCommand;
+struct FAcNativeInscriptionCommand;
+struct FAcNativeInscriptionResult;
+struct FAcNativeHousingProfile;
+struct FAcNativeHousingState;
+struct FAcNativeHousingAccess;
+struct FAcNativeHousingPayment;
+struct FAcNativeHousingManagement;
+struct FAcNativeHousingResult;
+struct FAcNativeSpellFavorites;
+struct FAcNativePlayerState;
+struct FAcNativeComponentDefinition;
+struct FAcNativePlayerStateCommand;
+struct AcVendorSnapshot;
+struct AcTradeSession;
+struct AcMiniGameSession;
+struct AcMiniGameRequest;
+struct AcVitals;
+struct AcSelectionIndicator;
+struct AcLinkStatusSnapshot;
+struct AcSelectionUse;
+struct AcSelectionMana;
+struct FAcNativeServerDialogSnapshot;
+struct AcBarberRequest;
+struct FAcNativeBarberState;
+struct AcCraftingOperationResult;
+struct FAcNativeSalvagePanel;
+struct FAcNativeSalvageCommand;
+struct FAcNativeCraftingPrompt;
+struct FAcNativeConfirmationAnswer;
+struct FAcNativeSocialCommand;
+struct FAcNativeSocialSnapshot;
+struct FAcNativeVendorCommand;
+struct FAcNativeVendorStageView;
+struct FAcNativeVendorStageEdit;
+struct FAcNativeTradeCommand;
+namespace AcCore { struct FInventoryIntent; struct FCharacterCreation; struct FObjectPosition; struct FTransitionPosition; }
+
+enum class EAcNativeSessionPhase : uint8
+{
+	Connecting,
+	CharacterList,
+	Entering,
+	InWorld,
+	ReturningToCharacterList,
+	Closing,
+	Closed,
+	Failed
+};
+
+enum class EAcNativeSessionError : uint8
+{
+	None,
+	Socket,
+	Authentication,
+	LoginTimeout,
+	DatNegotiation = 5, // Keep the diagnostic error numbers stable.
+	Character,
+	EnterTimeout,
+	ConnectionLost,
+	LogoffTimeout,
+	AccountBooted,
+	AccountBanned
+};
+
+enum class EAcNativeGameplayResult : uint8
+{
+	Queued,
+	Unavailable,
+	Unsupported,
+	InvalidText,
+	Busy,
+	ChatRoomUnavailable,
+	BusyCasting
+};
+
+/** The metadata chat type in the Turbine envelope. The current room ID comes from the server. */
+enum class EAcNativeChatRoom : uint8
+{
+	None = 0,
+	Allegiance = 1,
+	General = 2,
+	Trade = 3,
+	LookingForGroup = 4,
+	Roleplay = 5,
+	Society = 6,
+	Olthoi = 10
+};
+
+enum class EAcNativeEmote : uint8
+{
+	None,
+	Text,
+	Soul,
+};
+
+struct FAcNativeGameplayText
+{
+	FString Text;
+	FString SpeakerName;
+	uint32 SpeakerId = 0;
+	uint32 TargetId = 0;
+	uint32 ChatType = 0;
+	uint32 SecretFlags = 0;
+	int32 SpeakerStart = INDEX_NONE;
+	bool bSpeech = false;
+	bool bDirect = false;
+	bool bScreen = false;
+	bool bChannelBroadcast = false;
+	// #5868: HearRangedSpeech, heard only within SpeechRange of its speaker.
+	bool bRangedSpeech = false;
+	float SpeechRange = 0.0f;
+	EAcNativeEmote Emote = EAcNativeEmote::None;
+};
+
+struct FAcNativeGameplayStatus
+{
+	int32 PendingCommands = 0;
+	uint32 LastActionSequence = 0;
+	uint32 ForceCorrections = 0;
+	float LastServerDistance = 0.0f;
+	float MaximumServerDistance = 0.0f;
+	bool bCoreMovement = false;
+};
+
+struct FAcNativeMovementInput
+{
+	uint32 Buttons = 0;
+	TOptional<float> Heading;
+	bool bEnabled = false;
+	// Keyboard input supplies the held modifier. Autopilot supplies the effective gait.
+	bool bButtonsUseRunModifier = false;
+	float TurnSpeed = 1.0f;
+	// Physical direction presses that began and ended before the held mask was published.
+	uint32 TapButtons = 0;
+	bool bTapRun = false;
+};
+
+/** #5767, #5771: the movement keys that act once when pressed, as retail's command interpreter takes them. */
+enum class EAcNativeMovementAction : uint8
+{
+	ToggleAutorun,
+	Stop,
+	Ready,
+	Crouch,
+	ToggleSit,
+	Sleep,
+	InHeadTurnLeft,
+	InHeadTurnRight
+};
+
+enum class EAcNativeCombatInputKind : uint8
+{
+	Toggle,
+	Power,
+	Press,
+	Release,
+	Cancel
+};
+
+/** What the native world knows of one object, for the world-name query (#5706). */
+struct FAcNativeWorldName
+{
+	FString Name;
+	uint32 ItemType = 0;
+	uint32 StackSize = 0;
+	uint32 MaxStackSize = 0;
+	uint32 IconId = 0;
+	uint32 UnderlayIconId = 0;
+	uint32 OverlayIconId = 0;
+	uint32 DescriptionFlags = 0;
+	uint32 Wcid = 0;
+};
+
+struct FAcNativeCombatInput
+{
+	EAcNativeCombatInputKind Kind = EAcNativeCombatInputKind::Toggle;
+	uint32 Height = 0;
+	float Power = 0.0f;
+	double StanceAttackPressedAt = 0.0;
+};
+
+struct FAcNativeInventoryResult
+{
+	uint64 RequestId = 0;
+	uint32 State = 0;
+	uint32 Error = 0;
+	uint32 ServerError = 0;
+	uint32 VendorGeneration = 0;
+};
+
+struct FAcNativeInventorySplitPlacement
+{
+	uint64 RequestId = 0;
+	uint32 ItemId = 0;
+	double Deadline = 0.0;
+};
+
+struct FAcNativeCharacter
+{
+	uint32 Id = 0;
+	FString Name;
+	uint32 GreyedSeconds = 0;
+	bool bDeleted = false;
+
+	bool IsRestorable() const { return Id && !bDeleted && GreyedSeconds != 0; }
+};
+
+struct FAcNativeSessionUpdate
+{
+	EAcNativeSessionPhase Phase = EAcNativeSessionPhase::Connecting;
+	EAcNativeSessionError Error = EAcNativeSessionError::None;
+	FString ErrorText;
+	FString WorldName;
+	TArray<FAcNativeCharacter> Characters;
+	uint32 AllowedCharacters = 0;
+	uint32 ActiveCharacterId = 0;
+	uint32 LastPlayedCharacterId = 0;
+	// Advances for each completed entry, even if the game thread misses the intermediate roster.
+	uint64 WorldEntrySequence = 0;
+	uint64 Revision = 0;
+	// Acknowledged placements, keyed by request while the item description can still arrive.
+	TArray<FAcNativeInventorySplitPlacement> InventorySplitPlacements;
+	bool bLogoffConfirmed = false;
+	bool bHasThroneOfDestiny = false;
+	struct FCharacterMutationResult
+	{
+		enum class EState : uint8 { None, Pending, Succeeded, Rejected, Indeterminate };
+		uint32 RequestId = 0;
+		EState State = EState::None;
+		uint32 ServerResult = 0;
+		uint32 CharacterId = 0;
+		FString Message;
+	} Creation;
+	FCharacterMutationResult Deletion;
+	FCharacterMutationResult Restoration;
+};

@@ -1,0 +1,1015 @@
+{
+  "schema": "mattekar.third-party.v1",
+  "components": [
+    {
+      "id": "mattekar",
+      "own": true,
+      "name": "Mattekar",
+      "shipped": [
+        "game/MattekarHost.exe",
+        "game/DecalHost/MattekarPlugins.exe",
+        "game/DecalHost/MattekarPluginsNative.dll",
+        "game/DecalHost/MattekarPluginsManaged.dll",
+        "game/DecalHost/compat/Decal.dll",
+        "game/DecalHost/compat/Inject.dll",
+        "wizard/MattekarSetup.exe",
+        "wizard/MattekarSetup.dll",
+        "wizard/Mattekar.exe",
+        "datpipe/datpipe.exe"
+      ]
+    },
+    {
+      "id": "unreal-engine",
+      "name": "Unreal Engine",
+      "by": "Epic Games, Inc.",
+      "use": "The game runtime",
+      "licence": "Unreal Engine End User License Agreement",
+      "url": "https://www.unrealengine.com/eula/unreal",
+      "shipped": [
+        "game/Mattekar.exe",
+        "game/Mattekar/Binaries/Win64/Mattekar-Win64-Shipping.exe",
+        "game/Engine/Binaries/Win64/CrashReportClient.exe"
+      ],
+      "required": true,
+      "notices": [
+        "bundle:game/NOTICES.txt"
+      ],
+      "statement": [
+        "Mattekar uses Unreal{registered} Engine. Unreal{registered} is a trademark or registered trademark of Epic Games, Inc. in the United States of America and elsewhere.",
+        "Unreal{registered} Engine, Copyright 1998 {dash} {year}, Epic Games, Inc. All rights reserved."
+      ]
+    },
+    {
+      "id": "nvidia-rtx-sdk",
+      "name": "NVIDIA DLSS, DLSS Frame Generation and Reflex (NVIDIA RTX SDK and Streamline)",
+      "by": "NVIDIA Corporation",
+      "use": "Upscaling, frame generation and latency reduction on NVIDIA graphics cards",
+      "licence": "NVIDIA RTX SDKs License; the Streamline SDK under the MIT License",
+      "shipped": [
+        "game/Mattekar/Plugins/third_party/NVIDIA/*.dll"
+      ],
+      "notices": [
+        "repo:ue/Plugins/third_party/NVIDIA/DLSS/Source/ThirdParty/NGX/LICENSE.txt",
+        "repo:licenses/third_party/streamline/Streamline-license.txt",
+        "repo:licenses/third_party/streamline/Streamline-3rd-party-licenses.md"
+      ],
+      "statement": [
+        "NVIDIA, NVIDIA RTX and DLSS are trademarks and/or registered trademarks of NVIDIA Corporation in the U.S. and other countries."
+      ],
+      "game_plugin": "DLSS"
+    },
+    {
+      "id": "amd-fidelityfx",
+      "name": "AMD FidelityFX SDK (FSR)",
+      "by": "Advanced Micro Devices, Inc.",
+      "use": "Upscaling and frame generation",
+      "licence": "AMD FidelityFX SDK binary redistribution licence",
+      "shipped": [
+        "game/Mattekar/Plugins/third_party/AMD/*.dll"
+      ],
+      "notices": [
+        "repo:ue/Plugins/third_party/AMD/FSR/Source/fidelityfx-sdk/LICENSE-FidelityFX-SDK.md"
+      ],
+      "statement": [
+        "AMD, FidelityFX and FSR are trademarks of Advanced Micro Devices, Inc."
+      ],
+      "game_plugin": "FSR"
+    },
+    {
+      "id": "amd-fsr-plugin",
+      "name": "AMD FSR Unreal Engine plugin",
+      "by": "Advanced Micro Devices, Inc.",
+      "use": "Connects FSR to Unreal Engine; built into the game",
+      "licence": "MIT License",
+      "shipped": "always",
+      "notices": [
+        "repo:ue/Plugins/third_party/AMD/FSR/LICENSE.txt"
+      ]
+    },
+    {
+      "id": "hash-without-sine",
+      "name": "Hash without Sine",
+      "by": "David Hoskins",
+      "use": "Arithmetic hashes in Mattekar's procedural material shaders",
+      "licence": "MIT License",
+      "shipped": "always",
+      "notices": [
+        "repo:licenses/third_party/hash-without-sine/LICENSE"
+      ]
+    },
+    {
+      "id": "dbghelp",
+      "name": "Debugging Tools for Windows (dbghelp.dll)",
+      "by": "Microsoft Corporation",
+      "use": "Helps turn a crash into a useful report; it comes with Unreal Engine",
+      "licence": "Windows SDK License",
+      "url": "https://learn.microsoft.com/legal/windows-sdk/license",
+      "shipped": [
+        "game/Engine/Binaries/ThirdParty/DbgHelp/*.dll"
+      ]
+    },
+    {
+      "id": "dotnet",
+      "name": "Microsoft .NET",
+      "by": "Microsoft Corporation and the .NET Foundation",
+      "use": "The runtime setup and datpipe run on",
+      "licence": "MIT License, with parts under the .NET Library License and the Windows SDK License",
+      "url": "https://github.com/dotnet/core/blob/main/license-information-windows.md",
+      "shipped": [
+        "datpipe/datpipe.exe",
+        "wizard/*.dll",
+        "wizard/*.exe"
+      ],
+      "required": true,
+      "packages": [
+        "Microsoft.Win32.SystemEvents",
+        "System.Drawing.Common"
+      ],
+      "notices": [
+        "bundle:datpipe/licenses/dotnet",
+        "bundle:wizard/licenses/dotnet"
+      ],
+      "statement": [
+        "coreclr.dll, the runtime inside a single-file program (datpipe.exe), and WPF's PresentationNative_cor3.dll, vcruntime140_cor3.dll and wpfgfx_cor3.dll are under the .NET Library License (https://dotnet.microsoft.com/dotnet_library_license.htm). D3DCompiler_47_cor3.dll is under the Windows SDK License (https://learn.microsoft.com/legal/windows-sdk/license). The rest is under the MIT License."
+      ]
+    },
+    {
+      "id": "clipper2",
+      "name": "Clipper2",
+      "by": "Angus Johnson",
+      "use": "Polygon clipping in datpipe",
+      "licence": "Boost Software License 1.0",
+      "shipped": [
+        "datpipe/datpipe.exe"
+      ],
+      "packages": [
+        "Clipper2"
+      ],
+      "notices": [
+        "repo:licenses/third_party/clipper2/License.txt"
+      ]
+    },
+    {
+      "id": "libtessdotnet",
+      "name": "LibTessDotNet",
+      "by": "Remi Gillig, after the SGI tessellator by Silicon Graphics, Inc.",
+      "use": "Polygon tessellation in datpipe",
+      "licence": "SGI Free Software License B 2.0",
+      "shipped": [
+        "datpipe/datpipe.exe"
+      ],
+      "packages": [
+        "LibTessDotNet"
+      ],
+      "notices": [
+        "repo:licenses/third_party/libtessdotnet/LICENSE.txt"
+      ]
+    },
+    {
+      "id": "nlayer",
+      "name": "NLayer",
+      "by": "Mark Heath, Andrew Ward and contributors",
+      "use": "MP3 decoding in datpipe",
+      "licence": "MIT License",
+      "shipped": [
+        "datpipe/datpipe.exe"
+      ],
+      "packages": [
+        "NLayer"
+      ],
+      "notices": [
+        "repo:licenses/third_party/nlayer/LICENSE"
+      ]
+    },
+    {
+      "id": "python",
+      "name": "Python",
+      "by": "the Python Software Foundation",
+      "use": "Runs the content processor",
+      "licence": "Python Software Foundation License, with the licences of the libraries it includes",
+      "shipped": [
+        "python/*"
+      ],
+      "required": true,
+      "notices": [
+        "bundle:python/LICENSE.txt"
+      ]
+    },
+    {
+      "id": "fonts",
+      "name": "IM Fell English, EB Garamond and Fira Sans",
+      "by": "Igino Marini; the EB Garamond Project Authors; the Mozilla Foundation and Telefonica S.A.",
+      "use": "The game's and setup's typefaces",
+      "licence": "SIL Open Font License 1.1",
+      "shipped": "always",
+      "notices": [
+        "bundle:licenses/fonts"
+      ]
+    },
+    {
+      "id": "world-map-places",
+      "name": "World map place names",
+      "by": "the Asheron's Call Community Wiki's contributors",
+      "use": "The place names and positions on the world map",
+      "licence": "CC BY-SA",
+      "url": "https://www.fandom.com/licensing",
+      "shipped": "always",
+      "statement": [
+        "Compiled with reference to the Asheron's Call Community Wiki's Ingame Map page (https://asheron.fandom.com/wiki/Ingame_Map)."
+      ]
+    },
+    {
+      "id": "dungeon-names",
+      "name": "Dungeon names",
+      "by": "the Asheron's Call Community Preservation Project's wiki contributors",
+      "use": "The names of dungeons on the map",
+      "licence": "CC BY-SA 3.0",
+      "url": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "shipped": "always",
+      "statement": [
+        "Dungeon names are taken from the Asheron's Call Community Preservation Project's wiki (its dungeon lists and dungeon pages), with thanks to its contributors."
+      ]
+    },
+    {
+      "id": "versilian-music-samples",
+      "name": "VSCO 2 Community Edition and VCSL",
+      "by": "Versilian Studios LLC and contributors",
+      "use": "Recorded instruments for the adaptive music score",
+      "licence": "CC0 1.0 Universal",
+      "url": "https://versilian-studios.com/vsco-community/",
+      "shipped": "always",
+      "notices": [
+        "repo:licenses/third_party/music/VSCO-2-CE-LICENSE.txt",
+        "repo:licenses/third_party/music/VCSL-LICENSE.txt"
+      ]
+    },
+    {
+      "id": "freepats-music-samples",
+      "name": "FreePats instruments",
+      "by": "FreePats project contributors (freepats.zenvoid.org)",
+      "use": "Spanish classical guitar for the friendly interior score; button accordion and hang for the coast; bagpipe drones for the acid elementals; struck glass for the Obsidian Plains",
+      "licence": "CC0 1.0 Universal",
+      "url": "https://freepats.zenvoid.org/",
+      "shipped": "always",
+      "notices": [
+        "repo:licenses/third_party/music/FreePats-LICENSE.txt"
+      ]
+    },
+    {
+      "id": "karoryfer-music-samples",
+      "name": "Karoryfer Samples instruments",
+      "by": "Karoryfer Lecolds (D. Smolken) and the bigcat cello's player, Kamila Borowiak",
+      "use": "Solo cello calls for the dungeon score; the Sneakybass double bass for the coast; the Bear Sax baritone for the fire elementals; the Osiris piano for the Obsidian Plains; the war tuba for Aerlinthe; the Bear Sax for Aphus Lassel",
+      "licence": "CC0 1.0 Universal",
+      "url": "https://www.karoryfer.com/",
+      "shipped": "always",
+      "notices": [
+        "repo:licenses/third_party/music/Karoryfer-LICENSE.txt"
+      ]
+    },
+    {
+      "id": "jlearman-steel-drum-samples",
+      "name": "Steel drum recordings",
+      "by": "jlearman (sfzinstruments/jlearman.SteelDrum)",
+      "use": "Steel pan notes for the Vesayen Isles (bundled ahead of their score)",
+      "licence": "The Unlicense (public domain dedication; credited though no attribution is required)",
+      "url": "https://github.com/sfzinstruments/jlearman.SteelDrum",
+      "shipped": "always",
+      "notices": [
+        "repo:licenses/third_party/music/jlearman-SteelDrum-LICENSE.txt"
+      ]
+    },
+    {
+      "id": "hammondman-oud-samples",
+      "name": "Oud recordings",
+      "by": "hammondman on Freesound",
+      "use": "Oud notes for the desert music score",
+      "licence": "CC0 1.0 Universal",
+      "url": "https://freesound.org/people/hammondman/",
+      "shipped": "always",
+      "notices": [
+        "repo:licenses/third_party/music/Freesound-LICENSE.txt",
+        "repo:licenses/third_party/music/VCSL-LICENSE.txt"
+      ]
+    },
+    {
+      "id": "rgoldkind-musical-saw-samples",
+      "name": "Musical saw recordings",
+      "by": "Rgoldkind on Freesound",
+      "use": "Musical saw tones for the Snowman creature cue",
+      "licence": "CC BY 4.0 (one recording) and CC0 1.0 Universal",
+      "url": "https://freesound.org/people/Rgoldkind/",
+      "shipped": "always",
+      "statement": [
+        "\"sing 10.aif\" by Rgoldkind, https://freesound.org/people/Rgoldkind/sounds/321272/, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/); converted to mono, trimmed, normalized and faded, and played transposed."
+      ],
+      "notices": [
+        "repo:licenses/third_party/music/Rgoldkind-LICENSE.txt",
+        "repo:licenses/third_party/music/CC-BY-4.0-LEGALCODE.txt",
+        "repo:ue/SourceArt/Mattekar/Audio/Music/CREDITS.md"
+      ]
+    },
+    {
+      "id": "freesound-weather-recordings",
+      "name": "Weather recordings",
+      "by": "soundrecorder7, BlueDelta, bajko and Dave Welsh on Freesound",
+      "use": "The rain bed and the thunder takes",
+      "licence": "CC0 1.0 Universal",
+      "url": "https://freesound.org/",
+      "shipped": "always",
+      "notices": [
+        "repo:licenses/third_party/weather/Freesound-LICENSE.txt",
+        "repo:ue/SourceArt/Mattekar/Audio/Weather/CREDITS.md"
+      ]
+    },
+    {
+      "id": "vcsl-sho-gate-bells",
+      "name": "Sho gate bell recordings",
+      "by": "Versilian Studios LLC and contributors",
+      "use": "The wind-rung bronze bells on the Sho ceremonial gate (VCSL hand bells)",
+      "licence": "CC0 1.0 Universal",
+      "url": "https://versilian-studios.com/vcsl/",
+      "shipped": "always",
+      "notices": [
+        "repo:licenses/third_party/music/VCSL-LICENSE.txt",
+        "repo:ue/SourceArt/Mattekar/Audio/ShoGateBells/CREDITS.md"
+      ]
+    }
+  ],
+  "engine_modules": [
+    {
+      "module": "AgilitySDK",
+      "library": "DirectX 12 Agility SDK 1.618.5",
+      "licence": "Microsoft DirectX Agility SDK licence + MIT (d3dx12 headers)",
+      "files": [
+        "AgilitySDK_v1.618.5.license",
+        "D3D12-Headers_License.txt"
+      ],
+      "none_reason": null,
+      "note": "Staged D3D12Core.dll/d3d12SDKLayers.dll are 1.618.5.0; Include/d3dx12 (MIT, Microsoft) inline helpers are compiled into D3D12RHI. d3d12SDKLayers.dll (debug layer) is also staged.",
+      "shipped": [
+        "game/Mattekar/Binaries/Win64/D3D12/*.dll",
+        "game/Engine/Binaries/Win64/D3D12/*.dll"
+      ]
+    },
+    {
+      "module": "AMD_AGS",
+      "library": "AMD GPU Services (AGS) 6.0.1",
+      "licence": "MIT",
+      "files": [],
+      "none_reason": null,
+      "note": "amd_ags_x64_2017_MD.lib statically linked (agsInit in exe); licence only at ThirdParty/AMD/AMD_AGS/LICENSE.txt; tps Eula https://github.com/GPUOpen-LibrariesAndSDKs/AGS_SDK/blob/master/ags_lib/LICENSE.txt",
+      "notices": [
+        "engine:Engine/Source/ThirdParty/AMD/AMD_AGS/LICENSE.txt"
+      ]
+    },
+    {
+      "module": "AtomicQueue",
+      "library": "atomic_queue (max0x7ba) commit c4d2bba",
+      "licence": "MIT",
+      "files": [
+        "AtomicQueue_License.txt"
+      ],
+      "none_reason": null,
+      "note": "Header-only; used by Core (TaskConcurrencyLimiter, WindowsPlatformTLS) and UdpMessaging."
+    },
+    {
+      "module": "BLAKE3",
+      "library": "BLAKE3 1.3.1",
+      "licence": "CC0-1.0 OR Apache-2.0",
+      "files": [
+        "Blake3_License.txt"
+      ],
+      "none_reason": null,
+      "note": "Build.cs links BLAKE3/1.3.1/lib/Win64/Release/BLAKE3.lib into Core."
+    },
+    {
+      "module": "CUDAHeader",
+      "library": "NVIDIA CUDA driver API header (cuda.h)",
+      "licence": "NVIDIA CUDA EULA",
+      "files": [],
+      "none_reason": "not-shipped",
+      "note": "cuda.h holds only types and prototypes (no inline code); the CUDA module loads nvcuda.dll from the NVIDIA driver at runtime, and nothing is staged."
+    },
+    {
+      "module": "DirectML",
+      "library": "DirectML 1.15.4 (+ bundled GSL 4.0.0, half 1.12.0, zstd 1.5.0)",
+      "licence": "Microsoft DirectML licence (+ MIT, MIT, BSD-3-Clause)",
+      "files": [
+        "DirectML_v1.15.4.license",
+        "microsoft-gsl_v4.0.0.LICENSE",
+        "half_v1.12.0.LICENSE",
+        "facebook_zstd_v1.5.0.LICENSE"
+      ],
+      "none_reason": null,
+      "note": "Staged DirectML.dll is 1.15.4 (the folder .tps says 1.15.2); GSL is confirmed by gsl::narrowing_error RTTI; googletest 1.11.0 is test-only and does not ship.",
+      "shipped": [
+        "game/Mattekar/Binaries/Win64/DML/*.dll"
+      ]
+    },
+    {
+      "module": "DirectSound",
+      "library": "DirectSound import libs",
+      "licence": "Microsoft DirectX SDK EULA",
+      "files": [],
+      "none_reason": "platform-sdk",
+      "note": "dsound.lib/dxguid.lib import libs; dsound.dll is an OS component."
+    },
+    {
+      "module": "DirectX",
+      "library": "June 2010 DirectX SDK + DXGI headers",
+      "licence": "Microsoft DirectX SDK EULA",
+      "files": [],
+      "none_reason": "platform-sdk",
+      "note": "Header-only include dir of DirectX/Windows SDK declarations; D3D12 MIT headers/d3dx12 helpers are attributed under AgilitySDK."
+    },
+    {
+      "module": "DistributedBuildInterface",
+      "library": "DistributedBuildInterface (Engine/Source/Developer)",
+      "licence": "Epic proprietary",
+      "files": [],
+      "none_reason": "epic",
+      "note": "Epic header ('Copyright Epic Games, Inc.'), only an include-path module for Engine."
+    },
+    {
+      "module": "Draco",
+      "library": "Google Draco 1.5.6",
+      "licence": "Apache-2.0",
+      "files": [],
+      "none_reason": null,
+      "note": "draco.lib linked into GLTFCore (USE_DRACO_LIBRARY=1, exe has 'Draco file.'); there is no .tps and no licence file (https://github.com/google/draco/blob/1.5.6/LICENSE).",
+      "notices": [
+        "repo:licenses/third_party/draco/LICENSE"
+      ]
+    },
+    {
+      "module": "DX11",
+      "library": "Direct3D 11 / DXGI / DirectInput import libs",
+      "licence": "Microsoft DirectX / Windows SDK",
+      "files": [],
+      "none_reason": "platform-sdk",
+      "note": "dxgi/d3d11/dxguid/dinput8/xapobase .lib from DirectX SDK; d3d11.dll is an OS component."
+    },
+    {
+      "module": "DX11Audio",
+      "library": "DirectX audio libs (dxguid, xapobase)",
+      "licence": "Microsoft DirectX SDK EULA",
+      "files": [],
+      "none_reason": "platform-sdk",
+      "note": "dxguid.lib/xapobase.lib from the June 2010 DirectX SDK lib dir; no third-party code."
+    },
+    {
+      "module": "DX12",
+      "library": "D3D12 import libs + d3dx12residency.h (DirectX-Graphics-Samples)",
+      "licence": "MIT (residency helper); import libs Windows SDK",
+      "files": [
+        "DirectXGraphicssamples_License.txt"
+      ],
+      "none_reason": null,
+      "note": "D3D12RHI includes D3DX12/include/d3dx12residency.h (MIT, inline code) because ENABLE_RESIDENCY_MANAGEMENT=1 on Windows; dxgi/d3d12/dxguid .lib are OS import libs."
+    },
+    {
+      "module": "Eigen",
+      "library": "Eigen 3.4.0",
+      "licence": "MPL-2.0 (EIGEN_MPL2_ONLY)",
+      "files": [
+        "Eigen_v3.4.0.license"
+      ],
+      "none_reason": null,
+      "note": "Macros.h 3.4.0; header-only, used by Chaos, AnimGraphRuntime and others. MPL-2.0 also needs a source-availability statement."
+    },
+    {
+      "module": "Embree",
+      "library": "Intel Embree 4.3.3",
+      "licence": "Apache-2.0",
+      "files": [
+        "Embree_License.txt"
+      ],
+      "none_reason": null,
+      "note": "embree4.dll staged from Deploy/embree-4.3.3; licence file is versioned v4.3.3.",
+      "shipped": [
+        "game/Mattekar/Binaries/Win64/embree*.dll"
+      ]
+    },
+    {
+      "module": "FreeType2",
+      "library": "FreeType 2.14.1",
+      "licence": "FreeType License (FTL)",
+      "files": [
+        "Freetype2.14.1_License.TXT"
+      ],
+      "none_reason": null,
+      "note": "Win64 uses FreeType2-2.14.1 freetype.lib; FTL requires a credit in the documentation."
+    },
+    {
+      "module": "GuidelinesSupportLibrary",
+      "library": "Microsoft GSL 4.0.0 + fix 1144 (GSL-1144)",
+      "licence": "MIT",
+      "files": [
+        "GSL_Guidelines_Support_Library_v4.license"
+      ],
+      "none_reason": null,
+      "note": "Header-only; Core publicly includes gsl/pointers (GSLNotNull.h), so template code is in the exe; file names version '4.0.0 + bug fix (1144)'."
+    },
+    {
+      "module": "HarfBuzz",
+      "library": "HarfBuzz 2.4.0",
+      "licence": "Old MIT",
+      "files": [
+        "HarfBuzz_2-4-0_License.txt"
+      ],
+      "none_reason": null,
+      "note": "Win64 uses harfbuzz-2.4.0/lib (not ICU78); UE's BuildForUE excludes hb-ucdn, so HarfBuzz_UCDN_License.txt is not needed."
+    },
+    {
+      "module": "ICU",
+      "library": "ICU4C 64.1",
+      "licence": "Unicode-DFS-2016 / ICU licence",
+      "files": [
+        "ICU_64-1_License.txt"
+      ],
+      "none_reason": null,
+      "note": "Windows uses icu4c-64_1 static icu.lib (WITH_ICU_V64=1); exe references icudt64."
+    },
+    {
+      "module": "Imath",
+      "library": "Imath 3.2.2",
+      "licence": "BSD-3-Clause",
+      "files": [
+        "Imath_LICENSE.txt"
+      ],
+      "none_reason": null,
+      "note": "Deploy/Imath-3.2.2 static Imath-3_2.lib; licence file is versioned v3.2.2."
+    },
+    {
+      "module": "IntelExtensionsFramework",
+      "library": "Intel Graphics Extensions SDK (igdext64.lib)",
+      "licence": "MIT",
+      "files": [],
+      "none_reason": null,
+      "note": "igdext64.lib statically linked (INTC_ strings in exe); MIT text only in igdext.h (Copyright 2025 Intel); tps LicenseFolder IntelExtensionsFramework.txt does not exist; tps Eula 'Included in the header file.'",
+      "notices": [
+        "repo:licenses/third_party/intel-graphics-extensions/LICENSE"
+      ]
+    },
+    {
+      "module": "IntelISPC",
+      "library": "Intel ISPC compiler (build-time) + stdlib builtins",
+      "licence": "BSD-3-Clause",
+      "files": [
+        "ISPC_License.txt"
+      ],
+      "none_reason": null,
+      "note": "Module only defines INTEL_ISPC; ISPC runs at build time but its BSD stdlib/builtins are compiled into the ISPC kernels linked into Engine/Chaos/Niagara."
+    },
+    {
+      "module": "IntelTBB",
+      "library": "oneTBB 2022.3.0",
+      "licence": "Apache-2.0",
+      "files": [
+        "oneTBB_LICENSE.txt"
+      ],
+      "none_reason": null,
+      "note": "tbb12.dll + tbbmalloc.dll staged from Deploy/oneTBB-2022.3.0; licence file is versioned v2022.3.0.",
+      "shipped": [
+        "game/Mattekar/Binaries/Win64/tbb*.dll",
+        "game/Engine/Binaries/Win64/tbb*.dll"
+      ]
+    },
+    {
+      "module": "IntelVTune",
+      "library": "Intel ITT API (VTune-2023 libittnotify)",
+      "licence": "BSD-3-Clause OR GPL-2.0",
+      "files": [],
+      "none_reason": "not-shipped",
+      "note": "Only used in VTuneExternalProfiler.cpp under UE_EXTERNAL_PROFILING_ENABLED = !UE_BUILD_SHIPPING; no ittnotify/__itt_ strings in the Shipping exe, so the static lib contributes nothing."
+    },
+    {
+      "module": "libcurl",
+      "library": "libcurl 8.15.0",
+      "licence": "curl (MIT-style)",
+      "files": [
+        "libcurl_v8.15.0.license"
+      ],
+      "none_reason": null,
+      "note": "Build.cs LibCurlPath libcurl/8.15.0; static libcurl.lib (bUseXCurl off)."
+    },
+    {
+      "module": "LibJpegTurbo",
+      "library": "libjpeg-turbo 3.0.0",
+      "licence": "IJG + BSD-3-Clause + Zlib",
+      "files": [
+        "libjpeg-turbo_License.txt"
+      ],
+      "none_reason": null,
+      "note": "turbojpeg-static.lib from 3.0.0; exe has 'libjpeg-turbo version 3.0.0'; file already contains the IJG attribution sentence."
+    },
+    {
+      "module": "libOpus",
+      "library": "Opus 1.3.1 (opus-1.3.1-12)",
+      "licence": "BSD-3-Clause",
+      "files": [
+        "Opus_License.txt"
+      ],
+      "none_reason": null,
+      "note": "Links opus.lib/opus_sse41.lib from opus-1.3.1-12; the opus-1.1 speex_resampler.lib is linked but nothing calls speex_resampler_*, so no Speex notice is needed."
+    },
+    {
+      "module": "libpas",
+      "library": "libpas (WebKit, forked at f137908f) with Epic changes",
+      "licence": "BSD-2-Clause",
+      "files": [],
+      "none_reason": null,
+      "note": "libpas.lib linked into Core (pas_heap strings in exe); Apple BSD-2 text is only in source headers; tps Eula https://opensource.org/license/bsd-2-clause/ ; no file in Licenses.",
+      "notices": [
+        "repo:licenses/third_party/libpas/LICENSE"
+      ]
+    },
+    {
+      "module": "LibTiff",
+      "library": "libtiff 4.2.0",
+      "licence": "libtiff (BSD-like)",
+      "files": [
+        "LibTiff_License.txt"
+      ],
+      "none_reason": null,
+      "note": "tiffvers.h 'LIBTIFF, Version 4.2.0'; tiff.lib linked into ImageWrapper (LIBTIFF strings in exe)."
+    },
+    {
+      "module": "LibVpx",
+      "library": "libvpx 1.14.1",
+      "licence": "BSD-3-Clause (+ patent grant)",
+      "files": [],
+      "none_reason": null,
+      "note": "libvpx.lib linked into WebMMedia (exe has 'WebM Project VP9 Decoder v1.14.1'); tps LicenseFolder libvpx_License.txt does not exist; tps Eula https://github.com/webmproject/libvpx/blob/master/LICENSE",
+      "notices": [
+        "repo:licenses/third_party/libvpx/LICENSE",
+        "repo:licenses/third_party/libvpx/PATENTS"
+      ]
+    },
+    {
+      "module": "LibWebM",
+      "library": "libwebm 1.0.0.27",
+      "licence": "BSD-3-Clause",
+      "files": [],
+      "none_reason": null,
+      "note": "libwebm.lib linked into WebMMedia (mkvparser in exe); tps LicenseFolder libwebm_License.txt does not exist; tps Eula https://github.com/webmproject/libwebm/blob/master/LICENSE.TXT",
+      "notices": [
+        "repo:licenses/third_party/libwebm/LICENSE.TXT",
+        "repo:licenses/third_party/libwebm/PATENTS.TXT"
+      ]
+    },
+    {
+      "module": "libWebSockets",
+      "library": "libwebsockets 3.0.0",
+      "licence": "LGPL-2.1 with static-link exception / MIT",
+      "files": [],
+      "none_reason": "not-shipped",
+      "note": "Only HttpNetworkReplayStreaming links websockets_static.lib and its source never calls lws_*; no libwebsockets/lws strings in the exe, so no objects are pulled in. If ever used, libwebsockets_notice.txt is needed."
+    },
+    {
+      "module": "MaterialX",
+      "library": "MaterialX 1.39.4",
+      "licence": "Apache-2.0",
+      "files": [],
+      "none_reason": "not-shipped",
+      "note": "Only an include-path module of InterchangeCommon, and its MaterialX headers are behind #if WITH_EDITOR; no MaterialX libs or runtime files in the Shipping receipt."
+    },
+    {
+      "module": "MikkTSpace",
+      "library": "MikkTSpace (Morten S. Mikkelsen)",
+      "licence": "Zlib",
+      "files": [
+        "MikkTSpace_License.txt"
+      ],
+      "none_reason": null,
+      "note": "MikkTSpace.lib linked by Static/SkeletalMeshDescription and GeometryAlgorithms."
+    },
+    {
+      "module": "mimalloc",
+      "library": "mimalloc 2.0.0",
+      "licence": "MIT",
+      "files": [
+        "mimalloc_License.txt"
+      ],
+      "none_reason": null,
+      "note": "Core compiles mimalloc/2.0.0/src/static.c (PLATFORM_BUILDS_MIMALLOC=1 on Win64); file text matches 2.0.0 LICENSE (2019 Microsoft, Daan Leijen)."
+    },
+    {
+      "module": "MsQuic",
+      "library": "MsQuic 2.2.0 (msquic.dll) with quictls OpenSSL 1.1.1t+quic",
+      "licence": "MIT (+ OpenSSL/SSLeay)",
+      "files": [
+        "MsQuic_License.txt",
+        "OpenSSL_License.txt"
+      ],
+      "none_reason": null,
+      "note": "msquic.dll 2.2.0.359654 staged; it statically embeds 'OpenSSL 1.1.1t+quic', so the OpenSSL notice applies too.",
+      "shipped": [
+        "game/Engine/Binaries/ThirdParty/MsQuic/*.dll"
+      ]
+    },
+    {
+      "module": "nghttp2",
+      "library": "nghttp2 1.64.0",
+      "licence": "MIT",
+      "files": [
+        "nghttp2_v1.64.0.license"
+      ],
+      "none_reason": null,
+      "note": "nghttp2/1.64.0 static lib pulled in by libcurl."
+    },
+    {
+      "module": "NGX",
+      "library": "NVIDIA NGX / DLSS SDK (nvngx_dlss/dlssd 310.9.1)",
+      "licence": "NVIDIA RTX SDKs licence",
+      "files": [],
+      "none_reason": "component",
+      "note": "nvsdk_ngx_d.lib linked and nvngx_dlss.dll/nvngx_dlssd.dll staged; the licence is only in ue/Plugins/third_party/NVIDIA/DLSS/Source/ThirdParty/NGX/LICENSE.txt. NGX.tps has no Eula. Also requires NVIDIA/DLSS attribution in splash/credits.",
+      "covered_by": "nvidia-rtx-sdk"
+    },
+    {
+      "module": "NNEOnnxruntime",
+      "library": "ONNX Runtime 1.24.1 (Microsoft.ML.OnnxRuntime.DirectML)",
+      "licence": "MIT (+ bundled Apache-2.0/BSD/MIT components)",
+      "files": [
+        "Onnxruntime_v1.24.1.license",
+        "ONNXRuntime_v1.20.license",
+        "abseil-cpp_vort.1.24.1.license",
+        "protobuf_vort.1.24.1.license",
+        "re2_vort.1.24.1.license",
+        "flatbuffers_vort.1.24.1.license",
+        "cpuinfo_vort.1.24.1.license",
+        "json_vort.1.24.1.license",
+        "SafeInt_vort.1.24.1.license",
+        "wil_vort.1.24.1.license",
+        "Microsoft GSL_vort.1.24.1.license",
+        "Eigen_vort.1.24.1.license",
+        "date_vort.1.24.1.license",
+        "Boost_vort.1.24.1.license",
+        "MurmurHash3_vort.1.24.1.license",
+        "Scikit-learn_vort.1.24.1.license",
+        "Caffe2_vort.1.24.1.license",
+        "Caffe_vort.1.24.1.license",
+        "Tensorflow_vort.1.24.1.license",
+        "Microsoft Cognitive Toolkit (CNTK)_vort.1.24.1.license",
+        "NumPy License_vort.1.24.1.license",
+        "G3log _ Asynchronous logger with Dynamic Sinks_vort.1.24.1.license",
+        "The LLVM Compiler Infrastructure_vort.1.24.1.license"
+      ],
+      "none_reason": null,
+      "note": "onnxruntime.dll staged. Onnxruntime_v1.24.1.license actually holds the ONNX Apache text, so ORT's MIT text comes from ONNXRuntime_v1.20.license. Test/python/other-EP components are left out.",
+      "shipped": [
+        "game/Engine/Plugins/NNE/NNERuntimeORT/Binaries/ThirdParty/Onnxruntime/*.dll"
+      ]
+    },
+    {
+      "module": "NVAftermath",
+      "library": "NVIDIA Nsight Aftermath SDK 2025.5.0.251114 (lib 2.26)",
+      "licence": "NVIDIA SDK licence (+ MIT nlohmann-json, Apache-2.0 exhibit)",
+      "files": [
+        "NVIDIA Aftermath SDK_v2025.5.0.251114 (a5c10ac5-23d6-4a87-9630-a522f9e02023).license"
+      ],
+      "none_reason": null,
+      "note": "GFSDK_Aftermath_Lib.x64.dll (2.26.0.0) staged. The versioned file has only a header and no licence text; the real terms are in ThirdParty/NVIDIA/NVaftermath/LICENSE.",
+      "notices": [
+        "engine:Engine/Source/ThirdParty/NVIDIA/NVaftermath/LICENSE"
+      ],
+      "shipped": [
+        "game/Engine/Binaries/ThirdParty/NVIDIA/NVaftermath/*.dll"
+      ]
+    },
+    {
+      "module": "NVAPI",
+      "library": "NVIDIA NVAPI R570",
+      "licence": "MIT",
+      "files": [
+        "NVAPI_vR570.license"
+      ],
+      "none_reason": null,
+      "note": "nvapi64.lib linked; nvapi.h SPDX MIT (2019-2024 NVIDIA), matching NVAPI_vR570.tps (supersedes older custom Aftermath_NVAPI_License.txt)."
+    },
+    {
+      "module": "OodleDataCompression",
+      "library": "Oodle Data 2.9.16",
+      "licence": "Epic proprietary (Epic Games Tools)",
+      "files": [],
+      "none_reason": "epic",
+      "note": "Sdks/2.9.16 oodle2.h: '(C) Copyright 1994-2026 Epic Games Tools LLC'; no .tps."
+    },
+    {
+      "module": "OpenGL",
+      "library": "Khronos OpenGL 4.1 headers + opengl32.lib",
+      "licence": "Khronos (MIT-style)",
+      "files": [
+        "OpenGL4.1_License.txt"
+      ],
+      "none_reason": null,
+      "note": "OpenGLDrv is in the exe; headers are declarations only and opengl32.dll is an OS component, so shipping this notice is optional but harmless."
+    },
+    {
+      "module": "OpenSSL",
+      "library": "OpenSSL 1.1.1t",
+      "licence": "OpenSSL + SSLeay (dual)",
+      "files": [
+        "OpenSSL_License.txt"
+      ],
+      "none_reason": null,
+      "note": "OpenSSL/1.1.1t libssl/libcrypto static; exe contains 'OpenSSL 1.1.1t'; 1.1.1 still uses the OpenSSL/SSLeay text, not Apache-2.0."
+    },
+    {
+      "module": "RapidJSON",
+      "library": "RapidJSON 1.1.0",
+      "licence": "MIT",
+      "files": [
+        "RapidJSON_v1.1.0.LICENSE"
+      ],
+      "none_reason": null,
+      "note": "Header-only; Json module (RapidJsonUtils.cpp, JsonConversion.cpp) compiles it."
+    },
+    {
+      "module": "Shaders",
+      "library": "Engine/Shaders (Epic) with third-party shader snippets",
+      "licence": "Epic + Apache-2.0 (Bend SSS) + ACES licence",
+      "files": [
+        "ACES_v1.3_LICENSE.txt",
+        "Academy Color Encoding System Core Transforms_v2.0.license",
+        "Sony Bend Screen Space Shadows.LICENSE",
+        "Sony Bend Screen Space Shadows_edit.LICENSE"
+      ],
+      "none_reason": null,
+      "note": "C++ only gets Epic headers (Public/Shared); cooked global shaders embed ACES (TonemapCommon) and Bend SSS (ScreenSpaceShadows.usf). SMAA, ShaderFastLibs and webgl-noise (MIT) tps have no file; glint needs Substrate (off), GGX is mobile-only.",
+      "notices": [
+        "repo:licenses/third_party/unreal-shaders/SeparableSSS.txt",
+        "repo:licenses/third_party/unreal-shaders/SMAA.txt",
+        "repo:licenses/third_party/unreal-shaders/ShaderFastLibs.txt",
+        "repo:licenses/third_party/unreal-shaders/HaltonUtilities.txt",
+        "repo:licenses/third_party/unreal-shaders/GlintThirdParty.txt",
+        "repo:licenses/third_party/unreal-shaders/MobileGGX.txt",
+        "repo:licenses/third_party/unreal-shaders/Apache-2.0.txt",
+        "repo:licenses/third_party/webgl-noise/LICENSE"
+      ]
+    },
+    {
+      "module": "stb_image_resize2",
+      "library": "stb_image_resize2 v2.18",
+      "licence": "MIT OR Unlicense (public domain)",
+      "files": [],
+      "none_reason": null,
+      "note": "ImageCore.cpp defines STB_IMAGE_RESIZE_IMPLEMENTATION; licence only in module dir (stb_image_resize2.h.LICENSE), none in Licenses; tps Eula 'MIT License' (https://github.com/nothings/stb/blob/master/LICENSE). Public-domain option needs no notice.",
+      "notices": [
+        "engine:Engine/Source/ThirdParty/stb_image_resize/stb_image_resize2.h.LICENSE"
+      ]
+    },
+    {
+      "module": "Streamline",
+      "library": "NVIDIA Streamline 2.14.1 (+ DLSS-G / DeepDVC / Reflex / PCL)",
+      "licence": "MIT (Streamline SDK) + NVIDIA RTX SDKs licence (DLSS-G, DeepDVC)",
+      "files": [],
+      "none_reason": "component",
+      "note": "sl.*.dll (2.14.1) plus nvngx_dlssg.dll/nvngx_deepdvc.dll staged; Streamline.tps has no Eula and there is no file in Licenses (MIT header in include/sl.h; RTX SDK terms in the DLSS plugin LICENSE.txt).",
+      "covered_by": "nvidia-rtx-sdk"
+    },
+    {
+      "module": "UEJpegComp",
+      "library": "UEJpegComp (uejpeg)",
+      "licence": "Epic proprietary",
+      "files": [],
+      "none_reason": "epic",
+      "note": "uejpeg.h '// Copyright Epic Games, Inc.'; built on Oodle; embeds stb_image.h, which is dual public-domain/MIT, so no notice is required."
+    },
+    {
+      "module": "UElibPNG",
+      "library": "libpng 1.6.44",
+      "licence": "libpng License v2",
+      "files": [
+        "libPNG_v1.6.44_License.txt"
+      ],
+      "none_reason": null,
+      "note": "Build.cs LibPNGVersion libPNG-1.6.44; static libpng.lib."
+    },
+    {
+      "module": "UEOgg",
+      "library": "libogg 1.2.2",
+      "licence": "BSD-3-Clause (Xiph)",
+      "files": [
+        "OggVorbis1.2.0_License.txt"
+      ],
+      "none_reason": null,
+      "note": "libogg_64.dll staged from libogg-1.2.2; OggVorbis.tps points to this file (libOgg_v1.3.5 file is the wrong version).",
+      "shipped": [
+        "game/Engine/Binaries/ThirdParty/Ogg/*.dll"
+      ]
+    },
+    {
+      "module": "UEOpenAPV",
+      "library": "OpenAPV 0.2.0.1",
+      "licence": "BSD-3-Clause",
+      "files": [
+        "OpenAPV_vv0.2.0.1.license"
+      ],
+      "none_reason": null,
+      "note": "oapv.lib linked into ApvMedia; tps and licence both v0.2.0.1."
+    },
+    {
+      "module": "UEOpenExr",
+      "library": "OpenEXR 3.4.3 (+ internal libdeflate, OpenJPH 0.24.5)",
+      "licence": "BSD-3-Clause (+ MIT libdeflate, BSD-2-Clause OpenJPH)",
+      "files": [
+        "OpenEXR_License.txt"
+      ],
+      "none_reason": null,
+      "note": "Links openexr-3.4.3 libs + openjph.0.24.lib (exe: 'OpenJPH Ver 0.24.5'); OpenEXRCore embeds external/deflate. No licence file exists for libdeflate or OpenJPH.",
+      "notices": [
+        "engine:Engine/Source/ThirdParty/OpenEXR/openexr-3.4.3/external/deflate/COPYING",
+        "repo:licenses/third_party/openjph/LICENSE"
+      ]
+    },
+    {
+      "module": "Vorbis",
+      "library": "libvorbis 1.3.2",
+      "licence": "BSD-3-Clause (Xiph) (+ aoTuV BSD)",
+      "files": [
+        "OggVorbis1.2.0_License.txt",
+        "VorbisQualityImprovements_License.txt"
+      ],
+      "none_reason": null,
+      "note": "libvorbis_64.dll vendor 'Xiph.Org libVorbis 1.3.2'; Vorbis.tps redirects to OggVorbis.tps, and VorbisQualityImprovements.tps (aoTuV + Xiph 2002-2008) sits in the same dir.",
+      "shipped": [
+        "game/Engine/Binaries/ThirdParty/Vorbis/*.dll"
+      ]
+    },
+    {
+      "module": "VorbisFile",
+      "library": "libvorbisfile 1.3.2",
+      "licence": "BSD-3-Clause (Xiph) (+ aoTuV BSD)",
+      "files": [
+        "OggVorbis1.2.0_License.txt",
+        "VorbisQualityImprovements_License.txt"
+      ],
+      "none_reason": null,
+      "note": "libvorbisfile_64.dll staged from libvorbis-1.3.2 (same package and .tps files as Vorbis)."
+    },
+    {
+      "module": "Vulkan",
+      "library": "Vulkan-Headers 1.4.341 + Vulkan Profiles (LunarG/Valve)",
+      "licence": "Apache-2.0 (Khronos headers also MIT)",
+      "files": [
+        "vulkan_headers_vdf60f03.license",
+        "Vulkan_License.txt"
+      ],
+      "none_reason": null,
+      "note": "VulkanRHI compiles vulkan_profiles_ue.h (6.6k lines Apache-2.0 code); vulkan-1.dll is the driver loader (not staged); VMA not used. Neither file has the full Apache-2.0 text (oneTBB/Embree files do)."
+    },
+    {
+      "module": "WinHttp",
+      "library": "WinHTTP (Windows SDK)",
+      "licence": "Windows SDK",
+      "files": [],
+      "none_reason": "platform-sdk",
+      "note": "Only adds the winhttp.lib system import lib; winhttp.dll is an OS component."
+    },
+    {
+      "module": "XAudio2_9",
+      "library": "XAudio 2.9 redistributable (xaudio2_9redist.dll 1.0.0.1)",
+      "licence": "Microsoft XAudio2 Redist licence",
+      "files": [],
+      "none_reason": null,
+      "note": "xaudio2_9redist.dll is staged (RuntimeDependency) besides the xaudio2.lib import lib; there is no .tps or licence file (Eula: Microsoft.XAudio2.Redist NuGet licence).",
+      "notices": [
+        "repo:licenses/third_party/xaudio2/LICENSE.txt"
+      ],
+      "shipped": [
+        "game/Engine/Binaries/ThirdParty/Windows/XAudio2_9/*.dll"
+      ]
+    },
+    {
+      "module": "XInput",
+      "library": "XInput (DirectX SDK import lib)",
+      "licence": "Microsoft DirectX SDK EULA",
+      "files": [],
+      "none_reason": "platform-sdk",
+      "note": "Links DirectX/Lib/x64/XInput.lib and delay-loads XInput1_4.dll (OS component); no third-party code shipped."
+    },
+    {
+      "module": "xxhash",
+      "library": "xxHash 0.8.0",
+      "licence": "BSD-2-Clause",
+      "files": [
+        "xxHash_License.txt"
+      ],
+      "none_reason": null,
+      "note": "xxhash.h XXH_VERSION 0.8.0; implementation compiled into Core (private dep)."
+    },
+    {
+      "module": "zlib",
+      "library": "zlib 1.3",
+      "licence": "Zlib",
+      "files": [
+        "Zlib_License.txt"
+      ],
+      "none_reason": null,
+      "note": "zlib/1.3 zlibstatic.lib; exe contains 'inflate 1.3'; Zlib_License.txt is the zlib.h 1.3 (Aug 2023) notice."
+    }
+  ]
+}

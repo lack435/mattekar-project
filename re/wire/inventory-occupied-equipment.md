@@ -1,0 +1,8 @@
+# Dropping onto occupied equipment
+
+Stock Original View controls exercised these drops with Decal disabled and confirmed the resulting server placements.
+
+- An occupied necklace (`0x00008000`), trinket (`0x04000000`), or unlocked Aetheria slot (blue `0x10000000` measured) accepts a replacement. Stock sent two distinct `0x0019` requests for the old item to player pack position zero and received two `0x0022` confirmations before sending `0x001A` for the incoming item at the full slot mask. `0x0023` confirmed the same mask. Native uses one stow and waits for its confirmation before retrying the original slot. It reports the move once. The normal container-capacity checks apply before submission.
+- A pack Arrow stack of seven dropped onto a worn Arrow stack of 47 sent `0x0054` with the source object, worn destination object and amount seven. The server removed the source (`0x0024`), and the original destination stayed worn (`0x00800000`) with 54 arrows. Native submits the merge through its ordinary stack transfer path and uses server updates for both stacks. Stock also printed a busy notice during the completed merge. Native reports busy only when the request is blocked.
+- With a Shortbow equipped, dropping Quarrels on the occupied ammunition slot reports `Cannot be used with Shortbow`. Both stacks stay in place and no packet is sent. The planner compares the incoming ammunition type to the equipped launcher's required type before attempting to merge.
+- Dropping a Chainmail Hauberk (`0x00001E00`) on the shoulder over the worn Leather Pauldrons (`0x00000800`) reports `You must remove your Leather Pauldrons to wear that`. Both placements stay unchanged and no packet is sent.

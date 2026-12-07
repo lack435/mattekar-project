@@ -1,0 +1,40 @@
+#ifndef AC_CLIMATE_GUST_INCLUDED
+#define AC_CLIMATE_GUST_INCLUDED
+
+#include "AcWindField.ush"
+
+// Bounded displacement whose time derivative surges with the shared gust drive.
+// Do not multiply instantaneous gust velocity by particle age: that moves an
+// older particle's entire trajectory whenever the wind changes.
+#ifdef __cplusplus
+#define AC_CLIMATE_INLINE inline
+#else
+#define AC_CLIMATE_INLINE
+#endif
+AC_CLIMATE_INLINE float AcClimateGustDisplacement(float Along, float Across,
+    float Time, float Strength, bool Crosswind)
+{
+    Strength = AcWindClamp(Strength);
+    float Storm = AcWindClamp((Strength - 0.9f) * 10.0f);
+    Storm = Storm * Storm * (3.0f - 2.0f * Storm);
+    float Phase = AcWindPhase(Along, Time) + 0.25f * AcWindSin(Across * 0.001f);
+    Phase += Storm * (AcWindStormPhase(Along, Across, Time) - Phase);
+    if (Crosswind)
+        return Strength * (0.25f + 0.15f * Storm) * AcWindSin(Phase + Across * 0.0017f);
+    // Integral of Drive - its mean (3/8), scaled to a convenient unit amplitude.
+    return Strength * (AcWindSin(Phase + 1.5707963f) + 0.125f * AcWindSin(2.0f * Phase));
+}
+// Snow keeps the prevailing flow through broad eight-second swells. It shares
+// Weather's transported coordinates but deliberately omits temperate storm recoil.
+AC_CLIMATE_INLINE float AcSnowGustDisplacement(float Along, float Across,
+    float Time, float Strength, bool Crosswind)
+{
+    Strength = AcWindClamp(Strength);
+    if (Crosswind)
+        return Strength * 0.45f * AcWindSnowCross(Along, Across, Time);
+    float Phase = AcWindSnowPhase(Along, Across, Time);
+    // A second harmonic shapes the surge and lull without a reversing impulse.
+    return Strength * (AcWindSin(Phase) + 0.15f * AcWindSin(2.0f * Phase));
+}
+#undef AC_CLIMATE_INLINE
+#endif

@@ -1,0 +1,25 @@
+{
+  "name": "Northern Direlands canyon",
+  "coordinate_order": "signed east, signed north",
+  "boundary": [
+    [-97.8, -16.6],
+    [-75.7, -24.5],
+    [-55.7, -29.1],
+    [-53.9, -12.9],
+    [-46.3, 20.6],
+    [-97.8, 27.4]
+  ],
+  "north_headland_between_points_5_and_6": [
+    [-68.0, 23.465243],
+    [-69.35, 25.05],
+    [-73.35, 25.05],
+    [-75.0, 24.389515]
+  ],
+  "inside_feather_m": 72,
+  "southeast_transition": {
+    "center_point": 3,
+    "inside_feather_m": 960,
+    "full_width_for_m": 1400,
+    "taper_to_default_by_m": 4300
+  }
+}

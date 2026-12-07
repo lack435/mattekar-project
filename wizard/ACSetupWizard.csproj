@@ -1,0 +1,70 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- ADR 0004 "Setup app": the setup wizard, a THIN C#/WPF front-end over the headless
+       cookless/default and cooked/compatibility processors. It never links ACE code or the pipeline;
+       it launches the processor as a subprocess and parses its [ACPACK] progress
+       markers. MIT-licensed (repo default). -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Player-facing branding (ADR 0007): Mattekar exe name + icon. The internal
+         namespace/csproj stay ACSetupWizard (out of scope per the ADR). -->
+    <AssemblyName>MattekarSetup</AssemblyName>
+    <RootNamespace>ACSetupWizard</RootNamespace>
+    <ApplicationIcon>Assets\mattekar.ico</ApplicationIcon>
+    <Product>Mattekar</Product>
+    <AssemblyTitle>Mattekar Setup</AssemblyTitle>
+
+    <!-- Zero-warnings gate (CI + local): this project builds clean, so fail on any warning. -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="tests\**\*.cs" />
+  </ItemGroup>
+
+  <!-- The Codex look (assets/brand/README.md), from the brand's own files rather than copies:
+       the palette the in-game theme also reads, the faces the game ships, and their licences
+       (setup shows them, since the setup players download is one exe), with the player terms
+       setup asks the player to agree to. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\assets\brand\codex_palette.json" LogicalName="codex_palette.json" />
+    <EmbeddedResource Include="..\TERMS.md" LogicalName="TERMS.md" />
+    <EmbeddedResource Include="..\LICENSE" LogicalName="LICENSE" />
+    <EmbeddedResource Include="..\assets\fonts\IMFellEnglish-OFL.txt" LogicalName="IMFellEnglish-OFL.txt" />
+    <EmbeddedResource Include="..\assets\fonts\FiraSans-OFL.txt" LogicalName="FiraSans-OFL.txt" />
+    <Resource Include="..\assets\fonts\IMFellEnglishSC-Regular.ttf" Link="Fonts\IMFellEnglishSC-Regular.ttf" />
+    <Resource Include="..\assets\fonts\IMFellEnglish-Italic.ttf" Link="Fonts\IMFellEnglish-Italic.ttf" />
+    <Resource Include="..\assets\fonts\FiraSans-Regular.ttf" Link="Fonts\FiraSans-Regular.ttf" />
+    <Resource Include="..\assets\fonts\FiraSans-Medium.ttf" Link="Fonts\FiraSans-Medium.ttf" />
+    <Resource Include="Assets\emblem.png" />
+  </ItemGroup>
+
+  <!-- A self-contained publish carries the .NET runtime, so it also carries that runtime's own
+       licence and third-party notices (tools/msbuild/RuntimeNotices.targets resolves them from
+       the packs being published). The one-exe setup has nowhere beside it to put them, so they
+       are embedded too, for the Licences dialog (CodexDialog.LicenceText). -->
+  <Import Project="..\tools\msbuild\RuntimeNotices.targets" />
+  <Target Name="EmbedRuntimeNotices" AfterTargets="ResolveShippedRuntimeNotices" BeforeTargets="PrepareResources">
+    <ItemGroup>
+      <EmbeddedResource Include="@(ShippedRuntimeNotice)"
+                        LogicalName="runtime/%(ShippedRuntimeNotice.Pack)/%(ShippedRuntimeNotice.Filename)%(ShippedRuntimeNotice.Extension)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- The setup players download has its release channel built in (ADR 0047):
+       `player_release.py setup-package` publishes it with -p:SetupChannelUrl=<url>, so the
+       source names no host. Other builds (a release's own setup\) carry none. -->
+  <ItemGroup Condition="'$(SetupChannelUrl)' != ''">
+    <AssemblyMetadata Include="SetupChannel" Value="$(SetupChannelUrl)" />
+  </ItemGroup>
+  <!-- The first-install download, in GB, of the release the channel named at packaging time
+       (-p:SetupDownloadGB); the welcome page shows it instead of its built-in figure. -->
+  <ItemGroup Condition="'$(SetupDownloadGB)' != ''">
+    <AssemblyMetadata Include="SetupDownloadGB" Value="$(SetupDownloadGB)" />
+  </ItemGroup>
+
+</Project>

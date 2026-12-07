@@ -1,0 +1,900 @@
+{
+  "acceptance": {
+    "acwm_contract_fixture_sha256": "c1da4fc1d8fc5ee6e745fa83c98cf5426feecdb5daa5edc72350bf6af28a4565",
+    "composed_p0_status": "accepted",
+    "decision": "accepted-p0-contract-and-reference-closeout",
+    "production_generation_status": "not-implemented-until-p1",
+    "scope": "binary registry/index/tile/mask contracts and proof fixtures"
+  },
+  "artifact_contract": {
+    "alignment_bytes": 8,
+    "directory_entry_bytes": 64,
+    "endianness": "little",
+    "header_bytes": 208,
+    "major": 1,
+    "minor": 0,
+    "required_section_flag": 1,
+    "schema_revision": 1
+  },
+  "artifacts": {
+    "ACWB": {
+      "bytes": 4840,
+      "path": "water_index.acwb",
+      "section_rows": [
+        {
+          "bytes": 1600,
+          "count": 8,
+          "kind": 1,
+          "name": "bodies",
+          "record_bytes": 200,
+          "sha256": "6d460314173e4d3416bb9de355da5b0e5a2f95937762a920b3534041c60e5cf6"
+        },
+        {
+          "bytes": 1056,
+          "count": 6,
+          "kind": 2,
+          "name": "ownership_regions",
+          "record_bytes": 176,
+          "sha256": "367c8e344b0711fb063211a0c6a081575181111e362adc63de834391b3613264"
+        },
+        {
+          "bytes": 912,
+          "count": 6,
+          "kind": 3,
+          "name": "tile_index",
+          "record_bytes": 152,
+          "sha256": "660d9f1bfb49a39497faa1e6faf841ee2394c3b855039c91390fff743514d55a"
+        },
+        {
+          "bytes": 104,
+          "count": 1,
+          "kind": 4,
+          "name": "adjacency",
+          "record_bytes": 104,
+          "sha256": "64b40909ba0e43fd4e10d5326dcadb27b51dc9158ad70bffbb91e8daad85663a"
+        },
+        {
+          "bytes": 640,
+          "count": 8,
+          "kind": 5,
+          "name": "coverage",
+          "record_bytes": 80,
+          "sha256": "e51998a9bf20aebfa45ed886ce02f462a17856b55a7ca3d3115291d939ece910"
+        }
+      ],
+      "sha256": "05d67dafcad5f277cee35a6f6295f4cfc41c6569d1afbabe0be43c5e64e69cd2"
+    },
+    "ACWM": {
+      "bytes": 6000,
+      "path": "water_masks.acwm",
+      "section_rows": [
+        {
+          "bytes": 1056,
+          "count": 6,
+          "kind": 1,
+          "name": "mask_metadata",
+          "record_bytes": 176,
+          "sha256": "e03e3df24b172932637b95c103859cbd6cf1939dfd402f48f54a0b4aa2a1ade7"
+        },
+        {
+          "bytes": 4608,
+          "count": 96,
+          "kind": 2,
+          "name": "samples",
+          "record_bytes": 48,
+          "sha256": "bde7a26d3a83c952f960c6e99203af9742c2852c8bb83a4915e3a895022d0dc3"
+        }
+      ],
+      "sha256": "c1da4fc1d8fc5ee6e745fa83c98cf5426feecdb5daa5edc72350bf6af28a4565"
+    },
+    "ACWR": {
+      "bytes": 139564,
+      "path": "water_surface_registry.acwr",
+      "section_rows": [
+        {
+          "bytes": 21400,
+          "count": 840,
+          "kind": 1,
+          "name": "semantic_keys",
+          "record_bytes": 0,
+          "sha256": "5096a778f3fa3eb341ac422a74b37b79d2a90444958c21c61b544f4ff98ce8a3"
+        },
+        {
+          "bytes": 117600,
+          "count": 840,
+          "kind": 2,
+          "name": "registry_entries",
+          "record_bytes": 140,
+          "sha256": "aea4f79e7408b00958ba4f4486f86e04de0e12e6d260300f386ba4ed63e3fd4d"
+        },
+        {
+          "bytes": 164,
+          "count": 1,
+          "kind": 3,
+          "name": "reviewed_overrides",
+          "record_bytes": 164,
+          "sha256": "ac77ed89f47c0c2e5826547527c4fdefdd364ab6451f291affd221f7735fae22"
+        }
+      ],
+      "sha256": "9aa2196105abc716ae5cdd0e67356fd8ba750afbd79fa7b5371304e0348dffe6"
+    },
+    "ACWT": {
+      "bytes": 3856,
+      "path": "water_tiles.acwt",
+      "section_rows": [
+        {
+          "bytes": 1104,
+          "count": 6,
+          "kind": 1,
+          "name": "tile_metadata",
+          "record_bytes": 184,
+          "sha256": "00f201d4a2f3e0b70c155c776ae5a9f346f3f81aba5b851f8b1e7a91091ec621"
+        },
+        {
+          "bytes": 768,
+          "count": 24,
+          "kind": 2,
+          "name": "vertices",
+          "record_bytes": 32,
+          "sha256": "3633e8a186c2354a93f4c0630ab037dc288ead82acce65462deea4efb8ee401b"
+        },
+        {
+          "bytes": 192,
+          "count": 12,
+          "kind": 3,
+          "name": "triangles",
+          "record_bytes": 16,
+          "sha256": "c2ed065fe399114aec3ba51ce02d41df59161b52afe1afc8bbf34810e327de42"
+        },
+        {
+          "bytes": 1248,
+          "count": 24,
+          "kind": 4,
+          "name": "seam_vertices",
+          "record_bytes": 52,
+          "sha256": "bb997e70a03bea952227eb963e06a6c1242cbf48e81dbd52bf7d133d0fa92e04"
+        },
+        {
+          "bytes": 16,
+          "count": 1,
+          "kind": 5,
+          "name": "flow_vectors",
+          "record_bytes": 16,
+          "sha256": "ac6c3470e11b7cd57cb8333726eea05d527f7923d2c9d319b8090593aa2bfef9"
+        }
+      ],
+      "sha256": "d286c2cfa15cc257241c4aedaef2a0bd3eaa51b95e7338437ac442d296ccc937"
+    }
+  },
+  "bundle_contract": {
+    "artifact_group": "WaterReconstructionV1",
+    "base_registry_kind": "WaterSurfaceRegistry",
+    "local_paths": [
+      "payload/environment/water/water_index.bin",
+      "payload/environment/water/water_tiles.bin",
+      "payload/environment/water/water_masks.bin"
+    ],
+    "registry_path": "payload/environment/water/water_surface_registry.bin",
+    "required_capabilities": [
+      "WaterSurfaceRegistry",
+      "WaterSurfaceResponseV1"
+    ],
+    "required_participants": [
+      "water.terrain_ownership",
+      "water.dedicated_surface"
+    ],
+    "semantic_key_kinds": [
+      "WaterBody",
+      "WaterOwnershipRegion",
+      "WaterTile",
+      "WaterRoute"
+    ]
+  },
+  "classifier_config": {
+    "component_seed": "lowest-binary-source-sample-key",
+    "connectivity": "four-neighbor",
+    "history_expiry_successful_generations": 16,
+    "maximum_history_entries": 65536,
+    "ownership_region_landblock_side": 1,
+    "revision": 1,
+    "unknown_policy": "existing-owner-unsupported"
+  },
+  "coverage_denominators": {
+    "enhanced": [
+      "eligible bodies",
+      "required streamed tiles",
+      "complete routes",
+      "fallback routes",
+      "quarantined routes",
+      "unsupported routes",
+      "geometry",
+      "mask",
+      "material",
+      "shoreline",
+      "flow",
+      "reflection",
+      "interaction",
+      "underwater",
+      "reviewed overrides"
+    ],
+    "source": [
+      "valid ACWM samples",
+      "weighted area cm2",
+      "shoreline length cm",
+      "managed regions",
+      "existing-owner unsupported bodies",
+      "failed regions",
+      "holes and missing samples"
+    ]
+  },
+  "fixture_summary": {
+    "adjacency_count": 1,
+    "body_count": 8,
+    "body_rows": [
+      {
+        "body_id": "1b7690a5145b5d2413b57d05bab0e1251626b57102de8b2d9b22d58e8d0bb0b3",
+        "class": "POND_POOL",
+        "region_count": 1,
+        "route_capability": "DEDICATED_ELIGIBLE"
+      },
+      {
+        "body_id": "1b96868f46908d9e4c69b8d21601a12bcdb1c1977cf45e0a9021e5efadaf3625",
+        "class": "LAKE",
+        "region_count": 1,
+        "route_capability": "DEDICATED_ELIGIBLE"
+      },
+      {
+        "body_id": "4f2542a6c87248370f164537506dc1d4ec3a6fe3e418845924a2fe66f16dfab5",
+        "class": "INTERIOR",
+        "region_count": 0,
+        "route_capability": "EXISTING_OWNER_ONLY"
+      },
+      {
+        "body_id": "51fe60534b8b86ada8dd0483666de63004cbdb8f2877cad67f359755021fa1ed",
+        "class": "SPECIAL_FLUID",
+        "region_count": 0,
+        "route_capability": "EXISTING_OWNER_ONLY"
+      },
+      {
+        "body_id": "541560578a64cb6762af82396ac2b31c408331d964075449c69c0bad4dc5e352",
+        "class": "OCEAN_COASTAL",
+        "region_count": 2,
+        "route_capability": "DEDICATED_ELIGIBLE"
+      },
+      {
+        "body_id": "55aba8bd896dee30ac329a70fbe7189ab9e1417effe106ebf833753910b44ae1",
+        "class": "WETLAND_SHALLOW",
+        "region_count": 1,
+        "route_capability": "DEDICATED_ELIGIBLE"
+      },
+      {
+        "body_id": "5edb81a8bdc3f072d8cdff9e8c1f2eb5401ee81dcb28985ede67841452fea069",
+        "class": "UNKNOWN",
+        "region_count": 0,
+        "route_capability": "EXISTING_OWNER_ONLY"
+      },
+      {
+        "body_id": "ace61916f48084afc8edccd1a77a36f465b49dda88644009a413b6da861cdd1d",
+        "class": "RIVER_STREAM",
+        "region_count": 1,
+        "route_capability": "DEDICATED_ELIGIBLE"
+      }
+    ],
+    "managed_region_count": 6,
+    "managed_tile_count": 6,
+    "mask_sample_count": 96,
+    "provenance": "synthetic-contract-vectors-no-source-coverage",
+    "region_rows": [
+      {
+        "body_id": "1b7690a5145b5d2413b57d05bab0e1251626b57102de8b2d9b22d58e8d0bb0b3",
+        "region_id": "b79018860115f96f3164f450003f4125b125588ac5aeece7fea8e1617ec75e3b",
+        "sample_count": 16,
+        "tile_count": 1
+      },
+      {
+        "body_id": "1b96868f46908d9e4c69b8d21601a12bcdb1c1977cf45e0a9021e5efadaf3625",
+        "region_id": "95ab25bc649f2ee991c0cbf0636a58018312cc69abdb7bc6b710c08c8047dd62",
+        "sample_count": 16,
+        "tile_count": 1
+      },
+      {
+        "body_id": "541560578a64cb6762af82396ac2b31c408331d964075449c69c0bad4dc5e352",
+        "region_id": "76e4b2ded0ea3eb61cdc969361a4e005c7cb1531a950c0a0c79a8d869307b779",
+        "sample_count": 16,
+        "tile_count": 1
+      },
+      {
+        "body_id": "541560578a64cb6762af82396ac2b31c408331d964075449c69c0bad4dc5e352",
+        "region_id": "ebf1223f2ac194e6859df7cb1a0d1339a037db1ba02da26328dbef9427825ae6",
+        "sample_count": 16,
+        "tile_count": 1
+      },
+      {
+        "body_id": "55aba8bd896dee30ac329a70fbe7189ab9e1417effe106ebf833753910b44ae1",
+        "region_id": "f85f71d44398846c32ee73e5871f4ceb6f800177315e5118dad22e5006d97b73",
+        "sample_count": 16,
+        "tile_count": 1
+      },
+      {
+        "body_id": "ace61916f48084afc8edccd1a77a36f465b49dda88644009a413b6da861cdd1d",
+        "region_id": "aa14cec762f52d06e9dc10e4980159241e9d07273032061acb786d09f813f11e",
+        "sample_count": 16,
+        "tile_count": 1
+      }
+    ],
+    "tile_rows": [
+      {
+        "region_id": "b79018860115f96f3164f450003f4125b125588ac5aeece7fea8e1617ec75e3b",
+        "tile_id": "3659663671138336efd0279e50a912838764b5e48f8836740f44746ced2e41f2",
+        "triangle_count": 2,
+        "vertex_count": 4
+      },
+      {
+        "region_id": "95ab25bc649f2ee991c0cbf0636a58018312cc69abdb7bc6b710c08c8047dd62",
+        "tile_id": "a6945a1ed04416778756ec4aba0ed354584bca51ac6077eaa8530132920d3ad1",
+        "triangle_count": 2,
+        "vertex_count": 4
+      },
+      {
+        "region_id": "76e4b2ded0ea3eb61cdc969361a4e005c7cb1531a950c0a0c79a8d869307b779",
+        "tile_id": "ce044a7dfab41a958b1db2eef0b16da57ae750cddd8062338ee9a685f75eb815",
+        "triangle_count": 2,
+        "vertex_count": 4
+      },
+      {
+        "region_id": "ebf1223f2ac194e6859df7cb1a0d1339a037db1ba02da26328dbef9427825ae6",
+        "tile_id": "5cfa725c84d9924849690d14101aab6052c8cd3f64fc8fb4ff16108c8eb15292",
+        "triangle_count": 2,
+        "vertex_count": 4
+      },
+      {
+        "region_id": "f85f71d44398846c32ee73e5871f4ceb6f800177315e5118dad22e5006d97b73",
+        "tile_id": "070c10050e4ea03f7e0fef59ebff1077921a1529cc696441c23e29237cba0482",
+        "triangle_count": 2,
+        "vertex_count": 4
+      },
+      {
+        "region_id": "aa14cec762f52d06e9dc10e4980159241e9d07273032061acb786d09f813f11e",
+        "tile_id": "7b040ee89e5cfb74a9ed0ec6b9f844a6bf4e32f0b601482a1c6864ff0c270137",
+        "triangle_count": 2,
+        "vertex_count": 4
+      }
+    ],
+    "validated": {
+      "body_count": 8,
+      "region_count": 6,
+      "registry_entry_count": 840,
+      "sample_count": 96,
+      "tile_count": 6
+    }
+  },
+  "identities": {
+    "classifier_sha256": "d6ac370c34b34899102cb8c4e89d1d596ff45fd55c04f6822d8657b94b7a9ab3",
+    "mesher_sha256": "db18076b67fd2bcbd77bd67249aaea68f28924365c534b4fe69620e48adf26d3",
+    "recipe_sha256": "d357c4d54d923c65593975ad0431bacd58fa135036849a1c59db5798a314c077",
+    "registry_sha256": "9aa2196105abc716ae5cdd0e67356fd8ba750afbd79fa7b5371304e0348dffe6",
+    "source_corpus_sha256": "088fd0ce1849294bb2e119b5d27f682230e1ccf38c69685bb4f40c4cb897a789"
+  },
+  "identity_contract": {
+    "body": "SHA256-domain(MattekarWaterBodyV1,source,registry,classifier,seed,component)",
+    "canonical_order": "body-id,region-id,tile-id,then-sample-key-within-region",
+    "history_expiry_successful_generations": 16,
+    "history_fixture": {
+      "current_generation": 100,
+      "expired_count": 1,
+      "retained_count": 1,
+      "retained_old_ids": [
+        "cb72a0b6c19ee6b6c4cd1debc1d54443c0e4e746221b3b700146e75414ba787d"
+      ]
+    },
+    "maximum_history_entries": 65536,
+    "region": "SHA256-domain(MattekarWaterRegionV1,body-id,x-i32,y-i32,mesher,recipe)",
+    "tile": "SHA256-domain(MattekarWaterTileV1,region-id,x-i32,y-i32,mesher,recipe)"
+  },
+  "limits": {
+    "artifact_file_bytes": 536870912,
+    "artifact_section_count": 32,
+    "artifact_section_records": 16777216,
+    "generation_wall_seconds": 1800,
+    "maximum_async_bytes": 268435456,
+    "maximum_async_reads": 64,
+    "maximum_bodies": 65536,
+    "maximum_components": 256,
+    "maximum_game_thread_commit_microseconds_per_frame": 2000,
+    "maximum_interaction_field_cells": 16777216,
+    "maximum_material_instances": 256,
+    "maximum_mesh_triangles_per_tile": 131072,
+    "maximum_mesh_vertices_per_tile": 65536,
+    "maximum_ownership_regions": 262144,
+    "maximum_pending_tiles": 64,
+    "maximum_reflection_allocations": 1,
+    "maximum_resident_regions": 256,
+    "maximum_resident_tiles": 256,
+    "maximum_staging_memory_bytes": 536870912,
+    "maximum_stream_lru_bytes": 1073741824,
+    "maximum_tiles": 262144,
+    "maximum_tiles_per_region": 1,
+    "semantic_key_bytes": 255,
+    "status": "frozen-p1-admission-caps; production observations are a P1 acceptance gate",
+    "terrain_restore_ack_deadline_ms": 250,
+    "underwater_uncertainty_lower_bound_cm": 25,
+    "water_field_side_texels": 256,
+    "water_stamp_capacity": 4096
+  },
+  "manifest_identity_sha256": "06b67b28302e04f7e6f4149febf636c972e270a16d392b38a0feeba00bda8765",
+  "mesher_config": {
+    "coordinate_unit": "centimeter-i32",
+    "maximum_rms_error_cm": 0,
+    "maximum_vertical_error_cm": 0,
+    "p0_base_surface": "SourceSurface-only",
+    "revision": 1,
+    "seam_order": "seam-key-then-position",
+    "source_and_base_z": "centimeter-i32-round-half-away-from-zero",
+    "triangle_order": "canonical-vertex-tuple"
+  },
+  "numeric_contract": {
+    "base_surface": {
+      "maximum_rms_error_cm": 0,
+      "maximum_vertical_error_cm": 0,
+      "p0_route": "SourceSurface-only"
+    },
+    "coverage": {
+      "base_water": "255-blend",
+      "both_water": 255,
+      "neither_water": 0,
+      "overlay_water": "blend",
+      "range": [
+        0,
+        255
+      ]
+    },
+    "fixed_point": {
+      "coordinates": "i32 centimeters",
+      "flow": "signed Q16.16 centimeters-per-second",
+      "normal": "signed normalized i16 octahedral",
+      "rounding": "half-away-from-zero; negative-zero-is-zero"
+    },
+    "grid": {
+      "border_halo_texels": 1,
+      "control_resolution": 128,
+      "edge_rule": "half-open; lower source key owns exact boundary",
+      "interpolation": "same two-triangle split as TerrainBaker",
+      "iso_boundary": "128/255"
+    },
+    "proof_vectors": {
+      "normal": [
+        {
+          "encoded": [
+            0,
+            0
+          ],
+          "error_millidegrees": 0,
+          "source": [
+            "0.0",
+            "0.0",
+            "1.0"
+          ]
+        },
+        {
+          "encoded": [
+            32767,
+            0
+          ],
+          "error_millidegrees": 0,
+          "source": [
+            "1.0",
+            "0.0",
+            "0.0"
+          ]
+        },
+        {
+          "encoded": [
+            0,
+            32767
+          ],
+          "error_millidegrees": 0,
+          "source": [
+            "0.0",
+            "1.0",
+            "0.0"
+          ]
+        },
+        {
+          "encoded": [
+            5461,
+            10922
+          ],
+          "error_millidegrees": 2,
+          "source": [
+            "1.0",
+            "2.0",
+            "3.0"
+          ]
+        }
+      ],
+      "rounding": [
+        {
+          "input": "-2.5",
+          "result": "-3"
+        },
+        {
+          "input": "-1.5",
+          "result": "-2"
+        },
+        {
+          "input": "-0.5",
+          "result": "-1"
+        },
+        {
+          "input": "-0.0",
+          "result": "0"
+        },
+        {
+          "input": "0.0",
+          "result": "0"
+        },
+        {
+          "input": "0.5",
+          "result": "1"
+        },
+        {
+          "input": "1.5",
+          "result": "2"
+        },
+        {
+          "input": "2.5",
+          "result": "3"
+        }
+      ]
+    },
+    "shore": {
+      "bank_band_centimeters": 2400,
+      "distance": "signed i32 centimeters; positive inside",
+      "route_boundary_band_centimeters": 2400
+    }
+  },
+  "ownership_contract": {
+    "acwm_runtime_owner_bits": "not-serialized; generation-tagged runtime binding only",
+    "coverage_report_partitions": [
+      "dry",
+      "TerrainClassic",
+      "DedicatedRestored",
+      "DedicatedRemastered",
+      "missing"
+    ],
+    "emergency_revoke": {
+      "allocation_after_commit": "forbidden",
+      "maximum_handles_per_committed_region": 1,
+      "operations": [
+        "non-failing-hide",
+        "release-exact-generation"
+      ],
+      "terrain_restore_ack_deadline_ms": 250
+    },
+    "forced_outcomes": [
+      "Unrealizing",
+      "AckTimeout",
+      "WorldGone"
+    ],
+    "normal_transitions": [
+      "SeamToSource",
+      "SeamToDedicated"
+    ],
+    "unsupported_route": "ExistingOwnerUnsupported-without-owner-bit"
+  },
+  "recipe_config": {
+    "bank_band_centimeters": 2400,
+    "control_resolution": 128,
+    "coverage_range": [
+      0,
+      255
+    ],
+    "flow_confidence_millionths": 750000,
+    "iso_boundary": [
+      128,
+      255
+    ],
+    "missing_flow": "zero",
+    "normal_encoding": "signed-i16-octahedral",
+    "normal_maximum_angular_error_millidegrees": 100,
+    "revision": 1,
+    "route_boundary_band_centimeters": 2400,
+    "shore_distance": "signed-centimeters-positive-inside"
+  },
+  "record_contract": {
+    "adjacency": {
+      "bytes": 104,
+      "fields": [
+        "region_a",
+        "region_b",
+        "seam_outcome",
+        "direction",
+        "reserved16",
+        "flags",
+        "seam_sha256"
+      ]
+    },
+    "body": {
+      "bytes": 200,
+      "fields": [
+        "body_id",
+        "component_sha256",
+        "component_seed",
+        "body_class",
+        "evidence_class",
+        "route_capability",
+        "current_owner",
+        "flags",
+        "valid_sample_count",
+        "weighted_area_cm2",
+        "shoreline_length_cm",
+        "minimum_source_z_cm",
+        "maximum_source_z_cm",
+        "maximum_error_cm",
+        "shore_fade_cm",
+        "source_surface_sha256",
+        "base_contract_sha256",
+        "first_region",
+        "region_count"
+      ]
+    },
+    "coverage": {
+      "bytes": 80,
+      "fields": [
+        "body_id",
+        "valid_sample_count",
+        "missing_sample_count",
+        "weighted_area_cm2",
+        "shoreline_length_cm",
+        "managed_region_count",
+        "reserved_existing_owner_region_count",
+        "failed_region_count",
+        "reserved"
+      ]
+    },
+    "flow_vector": {
+      "bytes": 16,
+      "fields": [
+        "x_q16_16_cmps",
+        "y_q16_16_cmps",
+        "confidence_ppm",
+        "flags"
+      ]
+    },
+    "mask_metadata": {
+      "bytes": 176,
+      "fields": [
+        "region_id",
+        "body_id",
+        "tile_id",
+        "source_landblock",
+        "grid_side",
+        "validity_revision",
+        "first_sample",
+        "minimum_x_cm",
+        "minimum_y_cm",
+        "maximum_x_cm",
+        "maximum_y_cm",
+        "sample_count",
+        "iso_low",
+        "iso_high",
+        "bank_band_cm",
+        "samples_sha256"
+      ]
+    },
+    "mask_sample": {
+      "bytes": 48,
+      "fields": [
+        "sample_key",
+        "x",
+        "y",
+        "valid",
+        "coverage",
+        "bank",
+        "route_boundary",
+        "shore_distance_cm",
+        "body_index",
+        "region_index",
+        "tile_index",
+        "coverage_disposition",
+        "base_z_cm",
+        "reserved0",
+        "reserved1"
+      ]
+    },
+    "ownership_region": {
+      "bytes": 176,
+      "fields": [
+        "region_id",
+        "body_id",
+        "region_x",
+        "region_y",
+        "source_landblock",
+        "source_owner_partition",
+        "first_tile",
+        "tile_count",
+        "mask_index",
+        "coverage_disposition",
+        "valid_sample_count",
+        "weighted_area_cm2",
+        "source_sha256",
+        "mask_sha256"
+      ]
+    },
+    "registry_entry": {
+      "bytes": 140,
+      "fields": [
+        "semantic_key_index",
+        "semantic_key_sha256",
+        "key_kind",
+        "disposition",
+        "special_fluid",
+        "route_capability",
+        "source_id",
+        "authority_sha256",
+        "reason_sha256",
+        "review_sha256"
+      ]
+    },
+    "registry_override": {
+      "bytes": 164,
+      "fields": [
+        "scope_sha256",
+        "component_sha256",
+        "source_class",
+        "target_class",
+        "evidence_class",
+        "enabled",
+        "authority_sha256",
+        "reason_sha256",
+        "review_sha256"
+      ]
+    },
+    "seam_vertex": {
+      "bytes": 52,
+      "fields": [
+        "seam_key",
+        "x_cm",
+        "y_cm",
+        "z_cm",
+        "tile_id"
+      ]
+    },
+    "tile_index": {
+      "bytes": 152,
+      "fields": [
+        "tile_id",
+        "region_id",
+        "tile_x",
+        "tile_y",
+        "metadata_index",
+        "vertex_count",
+        "triangle_count",
+        "first_sample",
+        "source_sha256",
+        "mask_sha256"
+      ]
+    },
+    "tile_metadata": {
+      "bytes": 184,
+      "fields": [
+        "tile_id",
+        "region_id",
+        "minimum_x_cm",
+        "minimum_y_cm",
+        "minimum_z_cm",
+        "maximum_x_cm",
+        "maximum_y_cm",
+        "maximum_z_cm",
+        "first_vertex",
+        "vertex_count",
+        "first_triangle",
+        "triangle_count",
+        "first_seam",
+        "seam_count",
+        "first_flow",
+        "flow_count",
+        "vertices_sha256",
+        "triangles_sha256"
+      ]
+    },
+    "triangle": {
+      "bytes": 16,
+      "fields": [
+        "vertex_a",
+        "vertex_b",
+        "vertex_c",
+        "material",
+        "flags"
+      ]
+    },
+    "vertex": {
+      "bytes": 32,
+      "fields": [
+        "seam_key",
+        "x_cm",
+        "y_cm",
+        "source_z_cm",
+        "base_z_cm",
+        "normal_oct_x",
+        "normal_oct_y",
+        "flags"
+      ]
+    }
+  },
+  "reference_matrix": [
+    {
+      "claim": "one rainy Classic/Original View exterior shoreline pair",
+      "evidence_path": "tests/presentation/p0/references/water-beach-fort-reference.json",
+      "id": "beach-fort-ocean-shore-rain",
+      "status": "accepted-existing-reference"
+    },
+    {
+      "claim": "lava-like, magical, missing-surface, and NotFluid fail closed",
+      "evidence_path": "water_surface_registry.acwr",
+      "id": "registry-negative-fixtures",
+      "status": "accepted-binary-contract-fixture"
+    }
+  ],
+  "registry_summary": {
+    "all_dispositions": {
+      "NotFluid": 1,
+      "OrdinaryWater": 1,
+      "SpecialFluid": 0,
+      "Unknown": 838
+    },
+    "entry_count": 840,
+    "envcell_surface_dispositions": {
+      "NotFluid": 0,
+      "OrdinaryWater": 0,
+      "SpecialFluid": 0,
+      "Unknown": 804
+    },
+    "envcell_surface_entry_count": 804,
+    "key_count": 840,
+    "override_count": 1,
+    "synthetic_dispositions": {
+      "NotFluid": 1,
+      "OrdinaryWater": 0,
+      "SpecialFluid": 0,
+      "Unknown": 3
+    },
+    "terrain_dispositions": {
+      "NotFluid": 0,
+      "OrdinaryWater": 1,
+      "SpecialFluid": 0,
+      "Unknown": 31
+    }
+  },
+  "schema": "mattekar.water-contracts.v1",
+  "seam_contract": {
+    "forced_outcomes": [
+      "Unrealizing",
+      "AckTimeout",
+      "WorldGone"
+    ],
+    "mixed_owner_base": "Dedicated tapers to exact SourceSurfaceZ at boundary",
+    "normal_outcomes": [
+      "SeamToSource",
+      "SeamToDedicated"
+    ],
+    "position_continuity": "C0 except counted forced outcomes",
+    "same_owner_base": "shared untapered BaseSurfaceZ",
+    "vertex_identity": "seam-key then quantized x/y/z centimeters"
+  },
+  "source_inventory": {
+    "path": "tests/water/p0/source_inventory_v1.json",
+    "report_identity_sha256": "42f6f610bd6212b23a64c0dafe07c89efdcb813109feae83df1ae10665de240c",
+    "source_identity_sha256": "088fd0ce1849294bb2e119b5d27f682230e1ccf38c69685bb4f40c4cb897a789"
+  },
+  "source_measurements": {
+    "component_count": 21,
+    "largest_component_sample_count": 3236,
+    "maximum_adjacent_elevation_delta_mm": 28000,
+    "maximum_component_height_samples": 275,
+    "maximum_component_width_samples": 243,
+    "mixed_source_cell_count": 4102,
+    "source_landblock_count": 65025,
+    "type_0x10_unique_sample_count": 7755
+  }
+}

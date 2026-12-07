@@ -1,0 +1,19 @@
+Musical saw recordings by Rgoldkind on Freesound (pack 18023), used by the adaptive music
+score's Snowman creature cue. Each source page's license was verified 2026-10-04.
+
+Creative Commons Attribution 4.0 International (CC BY 4.0); attribution required:
+License: https://creativecommons.org/licenses/by/4.0/
+Legal code: CC-BY-4.0-LEGALCODE.txt beside this file, the canonical text from
+https://creativecommons.org/licenses/by/4.0/legalcode.txt
+
+"sing 10.aif" by Rgoldkind: https://freesound.org/people/Rgoldkind/sounds/321272/
+
+Creative Commons 0 (CC0 1.0); no attribution required, credited as a courtesy:
+License: https://creativecommons.org/publicdomain/zero/1.0/
+
+"sing 5.aif" by Rgoldkind: https://freesound.org/people/Rgoldkind/sounds/323575/
+
+Changes: each recording is converted to mono 16-bit PCM (channels averaged), with DC
+removal, leading-silence trim, peak normalization and short edge fades. The game may play a
+recording transposed and corrects its tuning. CREDITS.md beside this file credits every
+recording in the score.

@@ -1,0 +1,55 @@
+{
+  "schema": "mattekar.art-asset.v1",
+  "asset_id": "portal-restriction-glyphs",
+  "display_name": "Portal restriction glyphs",
+  "authored_revision": 2,
+  "source_revision": "d747f30a38745d623f502d765864851b2bce15f3",
+  "status": "candidate",
+  "provenance": "ProjectAuthored",
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "spdx_license": "MIT",
+  "source_files": [
+    "source/assets/portal-restriction-glyphs/sheets/portal-restriction-v4.png",
+    "scripts/ui/build_portal_restriction_glyphs.py",
+    "scripts/ui/build_menu_bar_icons.py"
+  ],
+  "reference_notes": "Original Ink Codex glyphs from written art direction: a hand holding a portal (no summon) and an arrow sweeping back into a portal (no recall), each as three layers the HUD tints from its theme: the portal (color.portal), the motif (color.text) and a strike across the portal alone (color.negative). No retail image inputs. Only the 64 px exports are promoted: the tooltip draws them mipmapped at 20 units.",
+  "resolution": 64,
+  "textures": [
+    {
+      "name": "NoSummonPortal",
+      "file": "no_summon_portal_64.png",
+      "sha256": "623b511c24fc573e2d8171e61397db3ce6784661ef3a13395e62f569abbebd94"
+    },
+    {
+      "name": "NoSummonMotif",
+      "file": "no_summon_motif_64.png",
+      "sha256": "c2b405f5b67cbd2a61a7791f8201e8fb8f28f7906b11549b8bbb3e1912f98baa"
+    },
+    {
+      "name": "NoSummonStrike",
+      "file": "no_summon_strike_64.png",
+      "sha256": "69d38b69ad7a8334a10d22ed16df5508a297fd1bc4c3945bc02ab432e556112d"
+    },
+    {
+      "name": "NoRecallPortal",
+      "file": "no_recall_portal_64.png",
+      "sha256": "beb168aca1f204d6ede9531c91fb25b6da7da0b15bc28db5fc39685462bf100a"
+    },
+    {
+      "name": "NoRecallMotif",
+      "file": "no_recall_motif_64.png",
+      "sha256": "3515b7970b03ffb3d4e6973e16fcca2e39efd6137f9c9b7b0d71a680128ef34b"
+    },
+    {
+      "name": "NoRecallStrike",
+      "file": "no_recall_strike_64.png",
+      "sha256": "220de75f2f3dad1e7d4fed5f0fdffbdd5c6fa34a0283a936e6763909c85a0080"
+    }
+  ],
+  "review": {
+    "notes": "Concepts chosen by the user (the hand and the return arrow); revision 2 after the user's review: the bar crosses the portal alone and the portal is violet. Awaiting in-game visual approval."
+  }
+}

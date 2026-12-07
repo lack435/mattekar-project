@@ -1,0 +1,325 @@
+{
+  "schema_version": 1,
+  "variants": [
+    {
+      "family": "runtime_surface",
+      "tier": "off",
+      "tier_index": 0,
+      "source": "/Game/Mattekar/RuntimeContent/M_RuntimeContentSurface.M_RuntimeContentSurface",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfaceRuntimeSurface_Off.MI_AcSurfaceRuntimeSurface_Off",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "runtime_surface",
+      "tier": "low",
+      "tier_index": 1,
+      "source": "/Game/Mattekar/RuntimeContent/M_RuntimeContentSurface.M_RuntimeContentSurface",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfaceRuntimeSurface_Low.MI_AcSurfaceRuntimeSurface_Low",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "runtime_surface",
+      "tier": "high",
+      "tier_index": 2,
+      "source": "/Game/Mattekar/RuntimeContent/M_RuntimeContentSurface.M_RuntimeContentSurface",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfaceRuntimeSurface_High.MI_AcSurfaceRuntimeSurface_High",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "runtime_surface",
+      "tier": "ultra",
+      "tier_index": 3,
+      "source": "/Game/Mattekar/RuntimeContent/M_RuntimeContentSurface.M_RuntimeContentSurface",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfaceRuntimeSurface_Ultra.MI_AcSurfaceRuntimeSurface_Ultra",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "runtime_opaque",
+      "tier": "off",
+      "tier_index": 0,
+      "source": "/Game/Mattekar/RuntimeContent/M_RuntimeContentOpaque.M_RuntimeContentOpaque",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfaceRuntimeOpaque_Off.MI_AcSurfaceRuntimeOpaque_Off",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "runtime_opaque",
+      "tier": "low",
+      "tier_index": 1,
+      "source": "/Game/Mattekar/RuntimeContent/M_RuntimeContentOpaque.M_RuntimeContentOpaque",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfaceRuntimeOpaque_Low.MI_AcSurfaceRuntimeOpaque_Low",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "runtime_opaque",
+      "tier": "high",
+      "tier_index": 2,
+      "source": "/Game/Mattekar/RuntimeContent/M_RuntimeContentOpaque.M_RuntimeContentOpaque",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfaceRuntimeOpaque_High.MI_AcSurfaceRuntimeOpaque_High",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "runtime_opaque",
+      "tier": "ultra",
+      "tier_index": 3,
+      "source": "/Game/Mattekar/RuntimeContent/M_RuntimeContentOpaque.M_RuntimeContentOpaque",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfaceRuntimeOpaque_Ultra.MI_AcSurfaceRuntimeOpaque_Ultra",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "terrain",
+      "tier": "off",
+      "tier_index": 0,
+      "source": "/Game/Mattekar/RuntimeContent/M_AcTerrainSplat.M_AcTerrainSplat",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfaceTerrain_Off.MI_AcSurfaceTerrain_Off",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "terrain",
+      "tier": "low",
+      "tier_index": 1,
+      "source": "/Game/Mattekar/RuntimeContent/M_AcTerrainSplat.M_AcTerrainSplat",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfaceTerrain_Low.MI_AcSurfaceTerrain_Low",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "terrain",
+      "tier": "high",
+      "tier_index": 2,
+      "source": "/Game/Mattekar/RuntimeContent/M_AcTerrainSplat.M_AcTerrainSplat",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfaceTerrain_High.MI_AcSurfaceTerrain_High",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "terrain",
+      "tier": "ultra",
+      "tier_index": 3,
+      "source": "/Game/Mattekar/RuntimeContent/M_AcTerrainSplat.M_AcTerrainSplat",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfaceTerrain_Ultra.MI_AcSurfaceTerrain_Ultra",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "opaque",
+      "tier": "off",
+      "tier_index": 0,
+      "source": "/Game/Mattekar/RuntimeContent/M_AcSurfaceOpaque.M_AcSurfaceOpaque",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfaceOpaque_Off.MI_AcSurfaceOpaque_Off",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "opaque",
+      "tier": "low",
+      "tier_index": 1,
+      "source": "/Game/Mattekar/RuntimeContent/M_AcSurfaceOpaque.M_AcSurfaceOpaque",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfaceOpaque_Low.MI_AcSurfaceOpaque_Low",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "opaque",
+      "tier": "high",
+      "tier_index": 2,
+      "source": "/Game/Mattekar/RuntimeContent/M_AcSurfaceOpaque.M_AcSurfaceOpaque",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfaceOpaque_High.MI_AcSurfaceOpaque_High",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "opaque",
+      "tier": "ultra",
+      "tier_index": 3,
+      "source": "/Game/Mattekar/RuntimeContent/M_AcSurfaceOpaque.M_AcSurfaceOpaque",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfaceOpaque_Ultra.MI_AcSurfaceOpaque_Ultra",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "mask",
+      "tier": "off",
+      "tier_index": 0,
+      "source": "/Game/Mattekar/RuntimeContent/M_AcSurfaceMask.M_AcSurfaceMask",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfaceMask_Off.MI_AcSurfaceMask_Off",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "mask",
+      "tier": "low",
+      "tier_index": 1,
+      "source": "/Game/Mattekar/RuntimeContent/M_AcSurfaceMask.M_AcSurfaceMask",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfaceMask_Low.MI_AcSurfaceMask_Low",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "mask",
+      "tier": "high",
+      "tier_index": 2,
+      "source": "/Game/Mattekar/RuntimeContent/M_AcSurfaceMask.M_AcSurfaceMask",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfaceMask_High.MI_AcSurfaceMask_High",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "mask",
+      "tier": "ultra",
+      "tier_index": 3,
+      "source": "/Game/Mattekar/RuntimeContent/M_AcSurfaceMask.M_AcSurfaceMask",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfaceMask_Ultra.MI_AcSurfaceMask_Ultra",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "blend",
+      "tier": "off",
+      "tier_index": 0,
+      "source": "/Game/Mattekar/RuntimeContent/M_AcSurfaceBlend.M_AcSurfaceBlend",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfaceBlend_Off.MI_AcSurfaceBlend_Off",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "blend",
+      "tier": "low",
+      "tier_index": 1,
+      "source": "/Game/Mattekar/RuntimeContent/M_AcSurfaceBlend.M_AcSurfaceBlend",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfaceBlend_Low.MI_AcSurfaceBlend_Low",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "blend",
+      "tier": "high",
+      "tier_index": 2,
+      "source": "/Game/Mattekar/RuntimeContent/M_AcSurfaceBlend.M_AcSurfaceBlend",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfaceBlend_High.MI_AcSurfaceBlend_High",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "blend",
+      "tier": "ultra",
+      "tier_index": 3,
+      "source": "/Game/Mattekar/RuntimeContent/M_AcSurfaceBlend.M_AcSurfaceBlend",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfaceBlend_Ultra.MI_AcSurfaceBlend_Ultra",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "override",
+      "tier": "off",
+      "tier_index": 0,
+      "source": "/Game/Mattekar/RuntimeContent/M_AcOverride.M_AcOverride",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfaceOverride_Off.MI_AcSurfaceOverride_Off",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "override",
+      "tier": "low",
+      "tier_index": 1,
+      "source": "/Game/Mattekar/RuntimeContent/M_AcOverride.M_AcOverride",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfaceOverride_Low.MI_AcSurfaceOverride_Low",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "override",
+      "tier": "high",
+      "tier_index": 2,
+      "source": "/Game/Mattekar/RuntimeContent/M_AcOverride.M_AcOverride",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfaceOverride_High.MI_AcSurfaceOverride_High",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "override",
+      "tier": "ultra",
+      "tier_index": 3,
+      "source": "/Game/Mattekar/RuntimeContent/M_AcOverride.M_AcOverride",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfaceOverride_Ultra.MI_AcSurfaceOverride_Ultra",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "palette",
+      "tier": "off",
+      "tier_index": 0,
+      "source": "/Game/Mattekar/RuntimeContent/M_AcPaletteLUT.M_AcPaletteLUT",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfacePalette_Off.MI_AcSurfacePalette_Off",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "palette",
+      "tier": "low",
+      "tier_index": 1,
+      "source": "/Game/Mattekar/RuntimeContent/M_AcPaletteLUT.M_AcPaletteLUT",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfacePalette_Low.MI_AcSurfacePalette_Low",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "palette",
+      "tier": "high",
+      "tier_index": 2,
+      "source": "/Game/Mattekar/RuntimeContent/M_AcPaletteLUT.M_AcPaletteLUT",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfacePalette_High.MI_AcSurfacePalette_High",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "palette",
+      "tier": "ultra",
+      "tier_index": 3,
+      "source": "/Game/Mattekar/RuntimeContent/M_AcPaletteLUT.M_AcPaletteLUT",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfacePalette_Ultra.MI_AcSurfacePalette_Ultra",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "palette_dissolve",
+      "tier": "off",
+      "tier_index": 0,
+      "source": "/Game/Mattekar/RuntimeContent/M_AcPaletteLutDissolve.M_AcPaletteLutDissolve",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfacePaletteDissolve_Off.MI_AcSurfacePaletteDissolve_Off",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "palette_dissolve",
+      "tier": "low",
+      "tier_index": 1,
+      "source": "/Game/Mattekar/RuntimeContent/M_AcPaletteLutDissolve.M_AcPaletteLutDissolve",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfacePaletteDissolve_Low.MI_AcSurfacePaletteDissolve_Low",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "palette_dissolve",
+      "tier": "high",
+      "tier_index": 2,
+      "source": "/Game/Mattekar/RuntimeContent/M_AcPaletteLutDissolve.M_AcPaletteLutDissolve",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfacePaletteDissolve_High.MI_AcSurfacePaletteDissolve_High",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "palette_dissolve",
+      "tier": "ultra",
+      "tier_index": 3,
+      "source": "/Game/Mattekar/RuntimeContent/M_AcPaletteLutDissolve.M_AcPaletteLutDissolve",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfacePaletteDissolve_Ultra.MI_AcSurfacePaletteDissolve_Ultra",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "body_dissolve",
+      "tier": "off",
+      "tier_index": 0,
+      "source": "/Game/Mattekar/RuntimeContent/M_AcBodyDissolve.M_AcBodyDissolve",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfaceBodyDissolve_Off.MI_AcSurfaceBodyDissolve_Off",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "body_dissolve",
+      "tier": "low",
+      "tier_index": 1,
+      "source": "/Game/Mattekar/RuntimeContent/M_AcBodyDissolve.M_AcBodyDissolve",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfaceBodyDissolve_Low.MI_AcSurfaceBodyDissolve_Low",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "body_dissolve",
+      "tier": "high",
+      "tier_index": 2,
+      "source": "/Game/Mattekar/RuntimeContent/M_AcBodyDissolve.M_AcBodyDissolve",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfaceBodyDissolve_High.MI_AcSurfaceBodyDissolve_High",
+      "class": "MaterialInstanceConstant"
+    },
+    {
+      "family": "body_dissolve",
+      "tier": "ultra",
+      "tier_index": 3,
+      "source": "/Game/Mattekar/RuntimeContent/M_AcBodyDissolve.M_AcBodyDissolve",
+      "path": "/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfaceBodyDissolve_Ultra.MI_AcSurfaceBodyDissolve_Ultra",
+      "class": "MaterialInstanceConstant"
+    }
+  ]
+}

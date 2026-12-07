@@ -1,0 +1,379 @@
+{
+  "schema": "mattekar.spell-auras.v1",
+  "looks": [
+    {
+      "name": "attribup",
+      "family": "Attrib Up",
+      "system": "/Game/Mattekar/RuntimeContent/Effects/SpellAuras/NS_AcSpellAttribup.NS_AcSpellAttribup",
+      "sheen": "/Game/Mattekar/RuntimeContent/Effects/SpellAuras/M_AcSpellAttribupSheen.M_AcSpellAttribupSheen",
+      "types": [
+        "AttribUpBlue",
+        "AttribUpGreen",
+        "AttribUpOrange",
+        "AttribUpPurple",
+        "AttribUpRed",
+        "AttribUpYellow"
+      ],
+      "scripts": {
+        "0x3300002B": {
+          "level": 0.5,
+          "tint": "#41B1FF"
+        },
+        "0x3300002C": {
+          "level": 1,
+          "tint": "#41B1FF"
+        },
+        "0x33000034": {
+          "level": 0.5,
+          "tint": "#39FF2D"
+        },
+        "0x33000035": {
+          "level": 1,
+          "tint": "#39FF2D"
+        },
+        "0x3300003A": {
+          "level": 0.5,
+          "tint": "#FFA42A"
+        },
+        "0x3300003B": {
+          "level": 1,
+          "tint": "#FFA42A"
+        },
+        "0x33000040": {
+          "level": 0.5,
+          "tint": "#DC2BFF"
+        },
+        "0x33000041": {
+          "level": 1,
+          "tint": "#DC2BFF"
+        },
+        "0x33000046": {
+          "level": 0.5,
+          "tint": "#FF4B21"
+        },
+        "0x33000047": {
+          "level": 1,
+          "tint": "#FF4B21"
+        },
+        "0x3300004F": {
+          "level": 0.5,
+          "tint": "#F2FF2A"
+        },
+        "0x33000050": {
+          "level": 1,
+          "tint": "#F2FF2A"
+        },
+        "0x33000076": {
+          "level": 0,
+          "tint": "#41B1FF"
+        },
+        "0x33000077": {
+          "level": 0,
+          "tint": "#39FF2D"
+        },
+        "0x33000078": {
+          "level": 0,
+          "tint": "#FFA42A"
+        },
+        "0x33000079": {
+          "level": 0,
+          "tint": "#DC2BFF"
+        },
+        "0x3300007A": {
+          "level": 0,
+          "tint": "#FF4B21"
+        },
+        "0x3300007B": {
+          "level": 0,
+          "tint": "#F2FF2A"
+        }
+      }
+    },
+    {
+      "name": "attribdown",
+      "family": "Attrib Down",
+      "system": "/Game/Mattekar/RuntimeContent/Effects/SpellAuras/NS_AcSpellAttribdown.NS_AcSpellAttribdown",
+      "sheen": "/Game/Mattekar/RuntimeContent/Effects/SpellAuras/M_AcSpellAttribdownSheen.M_AcSpellAttribdownSheen",
+      "types": [
+        "AttribDownBlue",
+        "AttribDownGreen",
+        "AttribDownOrange",
+        "AttribDownPurple",
+        "AttribDownRed",
+        "AttribDownYellow"
+      ],
+      "scripts": {
+        "0x33000027": {
+          "level": 0,
+          "tint": "#41B1FF"
+        },
+        "0x33000028": {
+          "level": 0.5,
+          "tint": "#41B1FF"
+        },
+        "0x33000029": {
+          "level": 1,
+          "tint": "#41B1FF"
+        },
+        "0x33000030": {
+          "level": 0,
+          "tint": "#39FF2D"
+        },
+        "0x33000031": {
+          "level": 0.5,
+          "tint": "#39FF2D"
+        },
+        "0x33000032": {
+          "level": 1,
+          "tint": "#39FF2D"
+        },
+        "0x33000036": {
+          "level": 0,
+          "tint": "#FFA42A"
+        },
+        "0x33000037": {
+          "level": 0.5,
+          "tint": "#FFA42A"
+        },
+        "0x33000038": {
+          "level": 1,
+          "tint": "#FFA42A"
+        },
+        "0x3300003C": {
+          "level": 0,
+          "tint": "#DC2BFF"
+        },
+        "0x3300003D": {
+          "level": 0.5,
+          "tint": "#DC2BFF"
+        },
+        "0x3300003E": {
+          "level": 1,
+          "tint": "#DC2BFF"
+        },
+        "0x33000042": {
+          "level": 0,
+          "tint": "#FF4B21"
+        },
+        "0x33000043": {
+          "level": 0.5,
+          "tint": "#FF4B21"
+        },
+        "0x33000044": {
+          "level": 1,
+          "tint": "#FF4B21"
+        },
+        "0x3300004B": {
+          "level": 0,
+          "tint": "#F2FF2A"
+        },
+        "0x3300004C": {
+          "level": 0.5,
+          "tint": "#F2FF2A"
+        },
+        "0x3300004D": {
+          "level": 1,
+          "tint": "#F2FF2A"
+        }
+      }
+    },
+    {
+      "name": "shieldup",
+      "family": "Shield Up",
+      "system": "/Game/Mattekar/RuntimeContent/Effects/SpellAuras/NS_AcSpellShieldup.NS_AcSpellShieldup",
+      "sheen": "/Game/Mattekar/RuntimeContent/Effects/SpellAuras/M_AcSpellShieldupSheen.M_AcSpellShieldupSheen",
+      "types": [
+        "ShieldUpBlue",
+        "ShieldUpGreen",
+        "ShieldUpGrey",
+        "ShieldUpOrange",
+        "ShieldUpPurple",
+        "ShieldUpRed",
+        "ShieldUpYellow"
+      ],
+      "scripts": {
+        "0x33000676": {
+          "level": 1,
+          "tint": "#0C43FF",
+          "tint2": "#3ABEFF",
+          "accent": "#C07EFF",
+          "drift": 30
+        },
+        "0x3300067C": {
+          "level": 1,
+          "tint": "#0C43FF",
+          "tint2": "#3ABEFF",
+          "accent": "#C07EFF",
+          "drift": 30
+        },
+        "0x3300067F": {
+          "level": 1,
+          "tint": "#FF9005",
+          "tint2": "#FFB63A"
+        },
+        "0x33000684": {
+          "level": 1,
+          "tint": "#FFF521",
+          "tint2": "#F4FF7B"
+        },
+        "0x33000685": {
+          "level": 1,
+          "tint": "#A808FF",
+          "tint2": "#C73AFF",
+          "drift": 32
+        },
+        "0x33000686": {
+          "level": 1,
+          "tint": "#8AFF04",
+          "tint2": "#69FF3A",
+          "accent": "#FF9933",
+          "drift": 32
+        },
+        "0x33000688": {
+          "level": 1,
+          "tint": "#8AFF04",
+          "tint2": "#69FF3A",
+          "accent": "#FF9933",
+          "drift": 32
+        },
+        "0x3300068B": {
+          "level": 1,
+          "tint": "#FF1E1A",
+          "tint2": "#FF3A4B"
+        },
+        "0x3300068F": {
+          "level": 1,
+          "tint": "#353535",
+          "blend": "over",
+          "tint2": "#FFFCFC"
+        },
+        "0x33000691": {
+          "level": 1,
+          "tint": "#FF9005",
+          "tint2": "#FFB63A"
+        },
+        "0x33000693": {
+          "level": 1,
+          "tint": "#353535",
+          "blend": "over",
+          "tint2": "#FFFCFC"
+        },
+        "0x33000694": {
+          "level": 1,
+          "tint": "#A808FF",
+          "tint2": "#C73AFF",
+          "drift": 32
+        },
+        "0x3300069A": {
+          "level": 1,
+          "tint": "#FFF521",
+          "tint2": "#F4FF7B"
+        },
+        "0x3300069E": {
+          "level": 1,
+          "tint": "#FF1E1A",
+          "tint2": "#FF3A4B"
+        }
+      }
+    },
+    {
+      "name": "shielddown",
+      "family": "Shield Down",
+      "system": "/Game/Mattekar/RuntimeContent/Effects/SpellAuras/NS_AcSpellShielddown.NS_AcSpellShielddown",
+      "sheen": "/Game/Mattekar/RuntimeContent/Effects/SpellAuras/M_AcSpellShielddownSheen.M_AcSpellShielddownSheen",
+      "types": [
+        "ShieldDownBlue",
+        "ShieldDownGreen",
+        "ShieldDownGrey",
+        "ShieldDownOrange",
+        "ShieldDownPurple",
+        "ShieldDownRed",
+        "ShieldDownYellow"
+      ],
+      "scripts": {
+        "0x3300067D": {
+          "level": 1,
+          "tint": "#0C43FF",
+          "tint2": "#3ABEFF",
+          "accent": "#C07EFF",
+          "drift": 30
+        },
+        "0x3300067E": {
+          "level": 1,
+          "tint": "#FF1E1A",
+          "tint2": "#FF3A4B"
+        },
+        "0x33000680": {
+          "level": 1,
+          "tint": "#0C43FF",
+          "tint2": "#3ABEFF",
+          "accent": "#C07EFF",
+          "drift": 30
+        },
+        "0x33000687": {
+          "level": 1,
+          "tint": "#353535",
+          "blend": "over",
+          "tint2": "#FFFCFC"
+        },
+        "0x3300068A": {
+          "level": 1,
+          "tint": "#8AFF04",
+          "tint2": "#69FF3A",
+          "accent": "#FF9933",
+          "drift": 32
+        },
+        "0x3300068C": {
+          "level": 1,
+          "tint": "#FF1E1A",
+          "tint2": "#FF3A4B"
+        },
+        "0x33000692": {
+          "level": 1,
+          "tint": "#8AFF04",
+          "tint2": "#69FF3A",
+          "accent": "#FF9933",
+          "drift": 32
+        },
+        "0x33000696": {
+          "level": 1,
+          "tint": "#A808FF",
+          "tint2": "#C73AFF",
+          "drift": 32
+        },
+        "0x33000697": {
+          "level": 1,
+          "tint": "#FF9005",
+          "tint2": "#FFB63A"
+        },
+        "0x33000698": {
+          "level": 1,
+          "tint": "#353535",
+          "blend": "over",
+          "tint2": "#FFFCFC"
+        },
+        "0x33000699": {
+          "level": 1,
+          "tint": "#FF9005",
+          "tint2": "#FFB63A"
+        },
+        "0x3300069B": {
+          "level": 1,
+          "tint": "#A808FF",
+          "tint2": "#C73AFF",
+          "drift": 32
+        },
+        "0x3300069C": {
+          "level": 1,
+          "tint": "#FFF521",
+          "tint2": "#F4FF7B"
+        },
+        "0x3300069D": {
+          "level": 1,
+          "tint": "#FFF521",
+          "tint2": "#F4FF7B"
+        }
+      }
+    }
+  ]
+}

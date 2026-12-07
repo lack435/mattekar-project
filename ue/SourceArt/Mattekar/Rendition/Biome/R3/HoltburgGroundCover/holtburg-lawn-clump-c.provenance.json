@@ -1,0 +1,43 @@
+{
+  "schema": "mattekar.art-asset.v1",
+  "asset_id": "holtburg-lawn-clump-c",
+  "authored_revision": 1,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "spdx_license": "MIT",
+  "provenance": "ProjectAuthored",
+  "status": "integrated",
+  "source_files": [
+    "source/assets/holtburg-grass-clump-study/build.py"
+  ],
+  "geometry": {
+    "bounds": {
+      "min_m": [
+        -0.5049177946356161,
+        -0.510264734101328,
+        0.003
+      ],
+      "max_m": [
+        0.439820098393314,
+        0.436185074550808,
+        0.38417270003843457
+      ]
+    },
+    "vertices": 645,
+    "triangles": 490
+  },
+  "integration": {
+    "generated_collision": "None",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "schema": "mattekar.authored-static-mesh.v1",
+    "relative_path": "exports/holtburg-lawn-clumps/holtburg-lawn-clump-c.mesh.json",
+    "sha256": "d46507c08f85ffeb19c2e1767df55da264a3908bf4c55087b5b162b52374c898"
+  },
+  "review": {
+    "collision_policy": "NoCollision",
+    "notes": "Revision 1 (issue #1604): medium tuft with yellow flower heads; a presentation-only lawn clump drawn from a clustered subset of the Holtburg town fine-grass roots, never a gameplay obstacle."
+  }
+}

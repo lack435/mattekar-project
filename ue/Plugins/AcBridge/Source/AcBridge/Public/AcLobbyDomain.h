@@ -1,0 +1,358 @@
+#pragma once
+
+#include "AcDomain.h"
+#include "AcLobbyDirectory.h"
+#include "AcLobbyStore.h"
+#include "Kit/AcUiKitTypes.h"
+#include "Math/MathFwd.h"
+#include "Templates/Function.h"
+#include "AcLobbyDomain.generated.h"
+
+class FAcLobbyLink;
+class UWorld;
+class UAcBridgeSubsystem;
+class UAcLobbyScreen;
+struct FAcLobbyMessage;
+struct FAcNativeLobbySession;
+class FAcNativeSession;
+struct FAcNativeOriginalViewFrame;
+struct FAcNativeViewerControls;
+struct FAcNativeSessionUpdate;
+struct FAcNativeTeleportState;
+struct FAcNativeGameplayStatus;
+struct FAcNativeUiEvent;
+enum class EAcNativeChatRoom : uint8;
+struct FAcNativeInventoryResult;
+struct FAcNativeCombatInput;
+enum class EAcNativeMovementAction : uint8;
+struct FAcNativeCharacterData;
+struct FAcNativeBookSnapshot;
+struct FAcNativeBookCommand;
+struct FAcNativeInscriptionCommand;
+struct FAcNativeInscriptionResult;
+struct FAcNativeAppraisal;
+struct FAcNativeSpellFavorites;
+struct FAcNativeCombatSnapshot;
+struct FAcNativePlayerState;
+struct AcVendorSnapshot;
+struct AcTradeSession;
+struct AcVitals;
+struct AcScriptEvents;
+struct FAcNativeParticleEvent;
+class FAcNativePresentationAudit;
+enum class EAcNativeSelectionViewEvent : uint8;
+struct AcScriptTypeEvents;
+struct AcSoundEvents;
+struct AcSelectionUse;
+struct AcSelectionMana;
+struct FAcNativeConfirmationAnswer;
+struct FAcNativeVendorCommand;
+struct FAcNativeVendorStageView;
+struct FAcNativeVendorStageEdit;
+struct FAcNativeTradeCommand;
+struct AcCombatBar;
+struct AcInventorySnapshot;
+struct AcExternalContainerSnapshot;
+namespace AcCore { struct FInventoryIntent; struct FCharacterCreation; struct FObjectPosition; struct FTransitionPosition; }
+enum class EAcNativeGameplayResult : uint8;
+
+/** Where the lobby's login stands (ADR 0054). */
+enum class EAcLobbyPhase : uint8
+{
+	/** Not lobby mode (a launcher start): the domain does nothing. */
+	Inactive,
+	/** Opening the host's pipe. */
+	Connecting,
+	/** The pipe is open; the host's HELLO has not come yet. */
+	Waiting,
+	/** Ready for a login. */
+	Idle,
+	/** A login was sent; the host reports its progress. */
+	LoggingIn,
+	/** The host's READY: the bridge publishes, character select takes over. */
+	Ready,
+	/** The client is closing (the player asked, or it exited); the host's CLIENT_CLOSED is awaited. */
+	ClientEnding,
+	/** The host is gone, or speaks another link version: nothing can log in. */
+	HostLost,
+	/** The dev preview (ac.Lobby.Preview): no host, Play is off. */
+	Preview,
+	/** The native session has completed the world login. */
+	NativeInWorld,
+};
+
+/**
+ * ADR 0054: the built-in server lobby. Active only when the host started UE with -MattekarLobby=<pipe>
+ * (or in the dev preview); otherwise it costs one branch a frame. It owns the pipe link, the saved
+ * servers and accounts (lobby.json, the Credential Manager), the community directory, and the lobby
+ * screen, shown while no client is up. A READY sets the account scope (AcLocalSettingsScope::SetAccountScope)
+ * before the bridge may connect (AllowsBridgeConnect), and character select (UAcPreWorldDomain) takes over.
+ *
+ * It ticks in the subsystem's bridge-independent prefix (UAcBridgeSubsystem::TickProviderPrefix), since the
+ * lobby is up exactly while there is no frame to dispatch. Registered before UAcPreWorldDomain, which asks it.
+ */
+UCLASS()
+class ACBRIDGE_API UAcLobbyDomain final : public UAcDomain
+{
+	GENERATED_BODY()
+
+public:
+	DECLARE_MULTICAST_DELEGATE(FAcLobbyChanged);
+
+	virtual void Initialize(UAcBridgeSubsystem& Owner) override;
+	virtual void Deinitialize() override;
+	virtual void TickDomain(const FAcFrameContextV2& Ctx, float Dt) override;
+
+	/** The launch owns the built-in lobby. */
+	bool IsLobbyMode() const { return IsNativeBackend() || !PipeName.IsEmpty(); }
+	bool IsNativeBackend() const { return Native.IsValid(); }
+	/** The process launch arguments can fix the backend for every world in this process. */
+	static TOptional<bool> GetNativeBackendLaunchOverride();
+	static bool IsNativeBackendRequested();
+	/** Wait for and reap any native sessions left finishing graceful logoff in the background (module/engine exit). */
+	static void DrainRetiringNativeSessions();
+	const FAcNativeSessionUpdate* GetNativeUpdate() const;
+	/** Poll any newer native session phase immediately (e.g. when the world source clears mid-tick). */
+	bool SyncNativeSession();
+	/** The native session while a native character is in world, else null: the per-concern native
+	 * headers (AcLobbyNativeHousing.h, AcLobbyNativeCrafting.h) go through this. The Epoch form also needs the session still
+	 * in the world entry that Epoch named. */
+	const FAcNativeSession* FindNativeInWorldSession() const;
+	FAcNativeSession* FindNativeInWorldSession();
+	const FAcNativeSession* FindNativeInWorldSession(uint32 Epoch) const;
+	FAcNativeSession* FindNativeInWorldSession(uint32 Epoch);
+	uint32 GetNativeSessionEpoch() const;
+	void SetNativeViewer(uint16 TeleportStamp, uint32 ViewGeneration, const FAcNativeViewerControls* Controls,
+		uint64 RequestFrame) const;
+	bool RequestNativeCharacterCreation(const AcCore::FCharacterCreation& Choice, uint32& OutRequestId);
+	bool RequestNativeCharacterDeletion(uint32 CharacterId, const FString& ConfirmedName, uint64 ExpectedRevision, uint32& OutRequestId);
+	bool RequestNativeCharacterRestore(uint32 CharacterId, uint64 ExpectedRevision, uint32& OutRequestId);
+	/** The native session's local Decal endpoint while a character is in world, else empty. */
+	FString GetNativeDecalEndpoint() const;
+	uint32 CopyNativeWorldFrame(struct AcBridgeFrame& Out, uint16& OutTeleportStamp,
+		struct AcNameplateFrame* OutNameplates = nullptr, FAcNativeOriginalViewFrame* OutOriginalView = nullptr,
+		struct AcTranslucencyFrame* OutTranslucency = nullptr,
+		struct AcAttachmentFrame* OutAttachments = nullptr, struct AcAnimationPartFrame* OutParts = nullptr,
+		uint32* OutSoundSequence = nullptr) const;
+	void ObserveNativeFramePublished(uint32 Epoch) const;
+	uint32 CopyNativeTeleport(FAcNativeTeleportState& Out) const;
+	bool RequestNativeTeleportReady(uint32 Epoch, uint32 Sequence, uint32 DestinationCell);
+	bool RequestNativeLogoffCovered(uint32 Epoch);
+	bool CopyNativeVitals(AcVitals& Out) const;
+	bool CopyNativeCharacter(uint32& InOutRevision, FAcNativeCharacterData& Out) const;
+	bool CopyNativeInventory(uint32& InOutRevision, AcInventorySnapshot& Out) const;
+	bool ReadNativeCombatBar(uint32& InOutRevision, uint32& OutMode, AcCombatBar& Out, FAcNativeSpellFavorites& OutFavorites) const;
+	bool ReadNativeCombatSnapshot(uint32 PlayerId, FAcNativeCombatSnapshot& Out) const;
+	EAcNativeGameplayResult RequestNativeCombat(const FAcNativeCombatInput& Input);
+	uint32 ReadNativePhysicalAttackBindingMode() const;
+	EAcNativeGameplayResult RequestNativeMovementAction(EAcNativeMovementAction Action);
+	EAcNativeGameplayResult RequestNativeSelectionKey(uint32 RetailAction);
+	EAcNativeGameplayResult RequestNativeAnimationEmote(uint32 Command);
+	EAcNativeGameplayResult RequestNativeSpellCast(uint32 SpellId);
+	bool CopyNativeBook(uint32& InOutRevision, FAcNativeBookSnapshot& Out) const;
+	bool RequestNativeBook(uint32 Epoch, FAcNativeBookCommand Command, uint32& OutRequest);
+	bool CopyNativeAppraisals(uint32& InOutRevision, TArray<TSharedRef<const FAcNativeAppraisal>>& Out) const;
+	bool RequestNativeInscription(uint32 Epoch, FAcNativeInscriptionCommand Command, uint32& OutSequence);
+	bool CopyNativeInscriptionResult(FAcNativeInscriptionResult& Out) const;
+	bool CopyNativeVendor(uint32& InOutRevision, AcVendorSnapshot& Out) const;
+	bool CopyNativeVendorStage(uint32 Epoch, FAcNativeVendorStageView& InOut) const;
+	uint64 EditNativeVendorStage(uint32 Epoch, const FAcNativeVendorStageEdit& Edit);
+	bool CopyNativeExternalContainer(uint32& InOutRevision, AcExternalContainerSnapshot& Out) const;
+	bool CopyNativeTrade(uint32& InOutRevision, AcTradeSession& Out, uint32& OutCompletionCount) const;
+	/** #7113: AC_TARGET_QUERY_COMPATIBLE or _INCOMPATIBLE for the native source over TargetId, else _UNAVAILABLE. */
+	uint32 QueryNativeUseTarget(uint32 SourceId, uint32 TargetId) const;
+	EAcNativeGameplayResult AnswerNativeConfirmation(const FAcNativeConfirmationAnswer& Answer, uint32 Epoch);
+	bool IsNativeOtherPlayer(uint32 ObjectId) const;
+	EAcNativeGameplayResult RequestNativeVendor(const FAcNativeVendorCommand& Command, uint32 Epoch);
+	EAcNativeGameplayResult RequestNativeTrade(const FAcNativeTradeCommand& Command, uint32 Epoch);
+	EAcNativeGameplayResult RequestNativeInventory(const AcCore::FInventoryIntent& Intent, uint64 RequestId);
+	bool TakeNativeInventoryResult(FAcNativeInventoryResult& Out);
+	EAcNativeGameplayResult RequestNativeAppraise(uint32 ObjectId, bool bBackground = false);
+	void SetNativeSelection(uint32 ObjectId);
+	void ObserveNativeSelectionView(uint32 Epoch, EAcNativeSelectionViewEvent Event,
+		TFunctionRef<bool(uint32)> WasDrawn) const;
+	/** The native session's answer to a world-name query for Iid (#5706), as the bridge's ack carries it. */
+	bool QueryNativeWorldName(uint32 Iid, struct FAcWorldNameAckState& Out) const;
+	/** The native session's Vivid Targeting Indicator inputs (#5672), when they changed. */
+	bool CopyNativeSelectionIndicator(uint32& InOutRevision, struct AcSelectionIndicator& Out) const;
+	/** The native session's link sample (#5677), when it changed. */
+	bool CopyNativeLinkStatus(uint32& InOutRevision, struct AcLinkStatusSnapshot& Out) const;
+	bool ReadNativeSelection(uint32& InOutRevision, uint32& OutObjectId, FString& OutName, AcSelectionUse& OutUse,
+		bool& bOutHealthValid, float& OutHealthFraction, AcSelectionMana& OutMana, uint32& OutCastFlags) const;
+	EAcNativeGameplayResult RequestNativeChatCommand(const FString& Command);
+	double GetLastNativePlayerCommandSeconds() const;
+	double GetLastNativeAdminTargetSeconds() const;
+	TOptional<bool> GetNativeRoomChatEligibility(EAcNativeChatRoom Room) const;
+	bool RequestNativeChatLinkClick(uint32 Id, const FString& Text);
+	FAcNativeGameplayStatus GetNativeGameplayStatus() const;
+	void SetNativeMovementInput(const struct FAcNativeMovementInput& Input);
+	void ReadNativeUiEvents(uint32& InOutLastSeq, TArray<FAcNativeUiEvent>& Out, uint32& OutDropped) const;
+	/** #5818: the native session's script rings, as the bridge publishes them; false out of world. */
+	bool CopyNativeScriptEvents(AcScriptEvents& Out) const;
+	bool ReadNativeParticleEvents(uint64 ThroughSequence, uint64& InOutSequence, TArray<FAcNativeParticleEvent>& Out, uint32& OutDropped) const;
+	TSharedPtr<FAcNativePresentationAudit, ESPMode::ThreadSafe> GetNativePresentationAudit() const;
+	bool CopyNativeScriptTypeEvents(AcScriptTypeEvents& Out) const;
+	/** #5819: the native session's sound ring, as the bridge publishes it; false out of world. */
+	bool CopyNativeSoundEvents(AcSoundEvents& Out) const;
+	void SetNativeOriginalViewSoundListener(uint32 Epoch, const AcCore::FObjectPosition& Listener);
+	bool RequestNativeEnter(uint32 CharacterId);
+	bool RequestNativeCharacterLogoff();
+	bool RequestNativeQuit();
+#if !UE_BUILD_SHIPPING
+	/** Developer login using the existing ADR 0019 resolution. */
+	bool PlayDeveloperProfile();
+#endif
+	/** Lobby mode or the dev preview: the lobby's screen and state exist. */
+	bool IsActive() const { return Phase != EAcLobbyPhase::Inactive; }
+	bool IsPreview() const { return bPreview; }
+	EAcLobbyPhase GetPhase() const { return Phase; }
+	/** False only in lobby mode before a login's READY: the bridge must not map a section first. */
+	bool AllowsBridgeConnect() const;
+	/** The status line: the host's words (STATUS, FAILED, CLIENT_CLOSED) or the lobby's own. */
+	const FText& GetStatusText() const { return StatusText; }
+	EAcUiTone GetStatusTone() const { return StatusTone; }
+	/** A login is under way (the status line animates and Play is off). */
+	bool IsBusy() const;
+
+	const FAcLobbyState& GetState() const { return State; }
+	/** The account name of the last login this lobby started (it keys the spell formulas); empty for none. */
+	const FString& GetLoginAccountName() const { return LoginAccountName; }
+	bool HasSavedPassword(const FString& AccountId) const { return AccountsWithPassword.Contains(AccountId); }
+	/** Add (an empty Id) or update a saved server; returns its id, or empty with OutError. */
+	FString SaveServer(const FAcLobbyServer& Server, FText& OutError);
+	/** False when there is no such server or the change could not be saved (nothing changed). */
+	bool RemoveServer(const FString& ServerId);
+	/** Add an account and store its password; returns its id, or empty with OutError. */
+	FString AddAccount(const FString& Alias, const FString& UserName, FString& Password, FText& OutError);
+	/** Change an account's alias and user name, and its password when Password is not empty. */
+	bool UpdateAccount(const FString& AccountId, const FString& Alias, const FString& UserName, FString& Password,
+		FText& OutError);
+	/** Forget an account and delete its password; false (nothing changed) when it could not be saved. */
+	bool RemoveAccount(const FString& AccountId);
+	void SetLastSelection(const FString& ServerId, const FString& AccountId);
+
+	const TArray<FAcLobbyDirectoryEntry>& GetDirectory() const { return Directory; }
+	const FText& GetDirectoryStatus() const { return DirectoryStatus; }
+	bool IsDirectoryLoading() const { return bDirectoryLoading; }
+	/** Fetch the community list again (the cache stays until a good copy arrives). */
+	void RefreshDirectory();
+	/** Copy a directory entry into the saved servers (or find the saved one with its endpoint); its id. */
+	FString AddDirectoryServer(int32 DirectoryIndex);
+
+	/**
+	 * Decal is installed here (AcLobbyStore::FindDecalInject), as found when the lobby's state was loaded, and on
+	 * the native backend this install also carries the Decal plugin host (FAcNativeDecalSidecar, #5875).
+	 */
+	bool IsDecalInstalled() const { return bDecalInstalled && (!IsNativeBackend() || bDecalHostInstalled); }
+	/** Decal is installed but this install has no plugin host for the native backend. */
+	bool IsDecalHostMissing() const { return bDecalInstalled && IsNativeBackend() && !bDecalHostInstalled; }
+	static bool IsNativeDecalHostInstalled();
+	/** The player's Load Decal choice (lobby.json); a login asks for Decal only while Decal is also installed. */
+	bool IsLoadDecalChosen() const { return State.bLoadDecal; }
+	/** Save the Load Decal choice; false (nothing changed, the status line says why) when it could not be saved. */
+	bool SetLoadDecal(bool bLoad);
+
+	/** Whether Play would go now for this server and account, and why not. */
+	bool CanPlay(const FString& ServerId, const FString& AccountId, FText& OutReason) const;
+	/** Send the login: the account's password is read, encoded and scrubbed here. */
+	bool RequestPlay(const FString& ServerId, const FString& AccountId);
+	/**
+	 * Character select's "Server list", or Cancel during a login: the host closes the client gracefully
+	 * (CLOSE_CLIENT), then answers CLIENT_CLOSED (or FAILED for a cancelled login) once it has exited.
+	 */
+	bool RequestCloseClient();
+	/** Quit Mattekar (the dev preview just closes). */
+	void RequestQuit();
+
+	/** The dev preview without a host (ac.Lobby.Preview): bSample shows sample servers saved under Saved/. */
+	void SetPreview(bool bOn, bool bSample);
+	/** Preview only: show a status as the host would (bError: a FAILED). */
+	void SetPreviewStatus(const FText& Text, bool bError, bool bBusy);
+
+	/**
+	 * Development: enter lobby mode on a running host's pipe, as -MattekarLobby=<pipe> does at startup
+	 * (ac.Lobby.Attach; an editor launch takes no arguments). False when already in lobby mode or the name is not
+	 * a lobby pipe.
+	 */
+	bool AttachToHost(const FString& InPipeName);
+	/** Tooling: set a screen text field (ac.Lobby.Type); false with no screen or no such field. */
+	bool SetScreenFieldText(const FString& FieldName, const FString& Text);
+	/** Tooling: show a page of the screen (0 Play, 1 Browse servers, 2 My servers, 3 Accounts); false with no screen. */
+	bool ShowScreenPage(int32 PageIndex);
+
+	FAcLobbyChanged& OnChanged() { return Changed; }
+	bool IsScreenPresent() const { return Screen != nullptr; }
+
+	/** Tests: a lobby over this folder, as if the host had started it (no pipe is opened). */
+	void InitializeForTests(const FString& InStoreDirectory);
+	/** Tests: hand the domain a host message as the pipe would. */
+	void HandleMessageForTests(const FAcLobbyMessage& Message);
+
+private:
+	friend struct FAcNativeDecalChoiceTestAccess;
+	friend class FAcNativeLobbyGameplayCaptureTest;
+	friend class FAcNativeLogoutWorldSourceSyncTest;
+	friend class FAcLoginLobbyOptionsScenarioTest;
+
+	/** Lobby mode on this pipe (a valid lobby pipe name): the store, the link, and Connecting. */
+	void EnterLobbyMode(const FString& InPipeName);
+	void EnterNativeLobby();
+	void LeaveNativeLobby();
+	void TickNative();
+	void UpdateScreenAndGameplayInput();
+	/** ADR 0060 switches the native worker reads: pushed each frame, so a settings or Original View change is live. */
+	void ApplyNativeModernBehaviours(const UWorld* World);
+	void ApplyNativeDecalChoice();
+	/** bOpenDecalEndpoint: Decal is installed; the saved Load Decal choice decides the host at world entry. */
+	bool StartNative(const FString& Host, uint16 Port, const FString& Account, FString& Password,
+		bool bOpenDecalEndpoint);
+	bool CloseNative();
+	void LoadStore();
+	bool SaveStore();
+	/** Save after a change; on a failed write put State back to Before and say so in OutError. */
+	bool CommitStore(const FAcLobbyState& Before, FText& OutError);
+	void PumpLink();
+	void HandleMessage(const FAcLobbyMessage& Message);
+	void TrackBridge();
+	void SetStatus(const FText& Text, EAcUiTone Tone);
+	void LoseHost(const FText& Text);
+	bool ShouldShowScreen() const;
+	void EnsureScreen();
+	void TeardownScreen();
+	void LoadDirectoryCache(const FText& Reason);
+	void HandleDirectoryResponse(bool bSucceeded, int32 ResponseCode, const FString& Body);
+	void Broadcast() { Changed.Broadcast(); }
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAcBridgeSubsystem> Subsystem = nullptr;
+	UPROPERTY(Transient)
+	TObjectPtr<UAcLobbyScreen> Screen = nullptr;
+
+	TSharedPtr<FAcLobbyLink> Link;
+	TSharedPtr<FAcNativeLobbySession> Native;
+	FString PipeName;
+	FString StoreDirectory;
+	FAcLobbyState State;
+	FString LoginAccountName;
+	TSet<FString> AccountsWithPassword;
+	TArray<FAcLobbyDirectoryEntry> Directory;
+	FText DirectoryStatus;
+	FText StatusText;
+	EAcUiTone StatusTone = EAcUiTone::Muted;
+	EAcLobbyPhase Phase = EAcLobbyPhase::Inactive;
+	double ConnectDeadlineSeconds = 0.0;
+	bool bGameplayInputRestored = false;
+	/** The reader was connected since this login's READY (its loss is the client going away). */
+	bool bConnectedSinceReady = false;
+	/** The reader's connection as last seen (a change refreshes the screen). */
+	bool bReaderConnected = false;
+	/** The player cancelled the login in progress: its FAILED is not shown as an error. */
+	bool bCancelRequested = false;
+	bool bDirectoryLoading = false;
+	bool bDirectoryRequested = false;
+	bool bPreview = false;
+	bool bPreviewBusy = false;
+	bool bDecalInstalled = false;
+	bool bDecalHostInstalled = false;
+	FAcLobbyChanged Changed;
+};

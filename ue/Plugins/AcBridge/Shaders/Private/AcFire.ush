@@ -1,0 +1,548 @@
+// Mattekar fire kit (GH #3558; docs/fire.md). Every remastered fire draws from these
+// functions; a family is only its parameters (fuel footprint, flame height, seed).
+// Materials reach them from Custom nodes with the include path
+// /Plugin/AcBridge/Private/AcFire.ush (ue/Tools/build_fire_kit.py).
+//
+// Motion is physical and scale-aware:
+// - Gas rises at v(z) = 2 sqrt(z in m) m/s. Sampling noise at the travel time
+//   tau(z) = 2 sqrt(z) / 2 minus Time makes every feature accelerate and stretch as it
+//   climbs. Embers ride the same updraft.
+// - The flame puffs at f ~= 1.5 / sqrt(D in m) Hz, a wave travelling up with the gas.
+// - The flame volume repeats exactly every loop: its noise lattice is periodic along
+//   the advected axis and every rate is rounded to whole periods (no cross-fade, which
+//   would halve contrast and soften the flame).
+// - Wind bends what burns and what it sheds (#3913): the flame curves over from a stiff base,
+//   and smoke and embers curve further on the same heading. The gust fronts plants feel
+//   (AcWindField.ush) push them too: a flame surges as one passes, and a plume takes it at the
+//   fire and carries it up the column. No wind leaves every shape as it was.
+
+#pragma once
+
+#include "/Plugin/AcBridge/Private/AcWindField.ush"
+
+static const float AcFirePi = 3.14159265;
+
+// A gust front's force is about 1 at a strong front's peak; this is the most any fire makes of one.
+static const float AcFireGustLimit = 1.2;
+// How far a flame's tip stands downwind at full wind strength between fronts, as a share of the
+// flame's height, and how much of that again a front's full force adds.
+static const float AcFireFlameLean = .28;
+static const float AcFireFlameGust = .5;
+// A flame's lean stops growing this far up, in flame heights. UAcFireComponent widens the volume's
+// box to hold the lean: its BoxLeanShare is AcFireFlameLean * (1 + AcFireFlameGust * AcFireGustLimit)
+// * AcFireFlameLeanReach squared.
+static const float AcFireFlameLeanReach = 1.1;
+// How far smoke and embers stand downwind at full wind strength between fronts, per cm of the
+// column's height, and how much of that again a front's full force adds.
+static const float AcFireSmokeLean = .7;
+static const float AcFireSmokeGust = .7;
+// The curve of that lean up the column: nearly straight up at the fire, then bending over.
+static const float AcFireSmokeCurve = 1.6;
+// Seconds a gust takes to climb an ember's column; a smoke card's plume takes its own life.
+static const float AcFireEmberGustClimb = 4;
+
+// The wind a fire feels, from MPC_AcWeather (BiomeWind's XY, the heading scaled by its 0..1
+// strength). Exposure is 0 where it does not reach the fire (UAcFireComponent), and reduced
+// environmental motion keeps a quarter, as the weapon effects do.
+float2 AcFireWind(float2 Wind, float Reduced, float Exposure)
+{
+	return Wind * lerp(1, .25, Reduced) * Exposure;
+}
+
+// The gust force at Absolute (cm, rebase-stable) at Time: the fronts every plant spring feels, from
+// what MPC_AcWeather carries, as AcWindGust::Force reads them on the CPU. 0 between fronts.
+float AcFireGustAt(float2 Wind, float2 PhaseOffset, float Snow, float3 Absolute, float Time)
+{
+	return AcWindGustAt(Wind, PhaseOffset, Snow, Absolute.xy, Time);
+}
+
+// The wind a flame feels now: the steady wind, surging with the front passing the fire. Reduced
+// environmental motion keeps the lean's quarter and drops the surge.
+float2 AcFireFlameWind(float2 Wind, float Reduced, float Exposure, float2 PhaseOffset, float Snow, float3 Absolute, float Time)
+{
+	float Gust = min(AcFireGustAt(Wind, PhaseOffset, Snow, Absolute, Time), AcFireGustLimit);
+	return AcFireWind(Wind, Reduced, Exposure) * (1 + AcFireFlameGust * Gust * (1 - saturate(Reduced)));
+}
+
+// The wind a fire feels with a passing spell's wake laid over it (#4951): Wake is MF_AcWindWake's push at the fire,
+// the air's force (about 1 at a strong wake's peak). The wake is the projectile's own air, so it reaches a sheltered
+// fire too. Reduced environmental motion drops it, and the whole never leans further than the strongest gust does,
+// which is all the flame volume's box holds.
+float2 AcFireWakeWind(float2 FireWind, float2 Wake, float Reduced)
+{
+	float2 Wind = FireWind + Wake * (1 - saturate(Reduced));
+	float Most = 1 + AcFireFlameGust * AcFireGustLimit;
+	float Size = length(Wind);
+	return Size > Most ? Wind * (Most / Size) : Wind;
+}
+
+// The gust force at the bottom, middle and top of a column that takes Climb seconds to carry it up.
+float3 AcFireGustsUp(float2 Wind, float Reduced, float2 PhaseOffset, float Snow, float3 Absolute, float Time, float Climb)
+{
+	return min(float3(AcFireGustAt(Wind, PhaseOffset, Snow, Absolute, Time),
+		AcFireGustAt(Wind, PhaseOffset, Snow, Absolute, Time - Climb * .5),
+		AcFireGustAt(Wind, PhaseOffset, Snow, Absolute, Time - Climb)), AcFireGustLimit) * (1 - saturate(Reduced));
+}
+
+// How much a column's lean is pushed At (0..1) of the way up it, from AcFireGustsUp.
+float AcFireColumnPush(float3 Gusts, float At)
+{
+	float Up = saturate(At) * 2;
+	return 1 + AcFireSmokeGust * (Up < 1 ? lerp(Gusts.x, Gusts.y, Up) : lerp(Gusts.y, Gusts.z, Up - 1));
+}
+
+// How far (cm) wind moves a flame Height above the fuel, for a tip FlameLean (cm) downwind.
+float2 AcFireFlameDisplacement(float2 FlameLean, float Height, float FlameHeight)
+{
+	float Up = clamp(Height / max(1, FlameHeight), 0, AcFireFlameLeanReach);
+	return FlameLean * Up * Up;
+}
+
+// A flame's tip lean (cm) in the volume box's own frame, which turns with its fixture.
+float2 AcFireFlameLeanInBox(float2 Wind, float FlameHeight, float BoxYawCos, float BoxYawSin)
+{
+	float2 Lean = Wind * AcFireFlameLean * FlameHeight;
+	return float2(BoxYawCos * Lean.x + BoxYawSin * Lean.y, BoxYawCos * Lean.y - BoxYawSin * Lean.x);
+}
+
+// Temperature (0..1) to emitted colour: dark red edge, saturated orange body,
+// yellow, a white-yellow core. Linear, before exposure.
+float3 AcFireGlow(float Temperature)
+{
+	float3 Colour = lerp(float3(.35, .015, .0), float3(1.6, .32, .02), smoothstep(0, .35, Temperature));
+	Colour = lerp(Colour, float3(3.2, 1.6, .28), smoothstep(.35, .7, Temperature));
+	return lerp(Colour, float3(4.6, 3.3, 1.5), smoothstep(.7, 1, Temperature));
+}
+
+// A magic fire's colour (#3855): the warm glow remapped onto Tint.rgb by Tint.a (0 leaves it warm).
+// Its brightness is kept, so the flame's form and heat read the same; the body takes the hue and
+// only the hottest core pales a little toward white in that hue rather than to yellow.
+float3 AcFireTint(float3 Warm, float4 Tint)
+{
+	if (Tint.a <= 0) { return Warm; }
+	float Luma = dot(Warm, float3(.2126, .7152, .0722));
+	float3 Hue = Tint.rgb / max(.001, dot(Tint.rgb, float3(.2126, .7152, .0722)));
+	float3 Coloured = lerp(Hue * Luma, (Hue * .6 + .4) * Luma, smoothstep(2.6, 4.4, Luma));
+	return lerp(Warm, Coloured, saturate(Tint.a));
+}
+
+float3 AcFireHash3(float3 P, float Seed)
+{
+	P = float3(dot(P, float3(127.1, 311.7, 74.7)), dot(P, float3(269.5, 183.3, 246.1)),
+		dot(P, float3(113.5, 271.9, 124.6)));
+	return frac(sin(P + Seed * 17.13) * 43758.5453) * 2 - 1;
+}
+
+// Gradient noise, periodic with Period cells along z.
+float AcFireNoise(float3 P, float Period, float Seed)
+{
+	float3 I = floor(P), F = frac(P);
+	float3 U = F * F * F * (F * (F * 6 - 15) + 10);
+	float Z0 = I.z - Period * floor(I.z / Period);
+	float Z1 = Z0 + 1 - Period * floor((Z0 + 1) / Period);
+	float N000 = dot(AcFireHash3(float3(I.xy, Z0), Seed), F);
+	float N100 = dot(AcFireHash3(float3(I.x + 1, I.y, Z0), Seed), F - float3(1, 0, 0));
+	float N010 = dot(AcFireHash3(float3(I.x, I.y + 1, Z0), Seed), F - float3(0, 1, 0));
+	float N110 = dot(AcFireHash3(float3(I.x + 1, I.y + 1, Z0), Seed), F - float3(1, 1, 0));
+	float N001 = dot(AcFireHash3(float3(I.xy, Z1), Seed), F - float3(0, 0, 1));
+	float N101 = dot(AcFireHash3(float3(I.x + 1, I.y, Z1), Seed), F - float3(1, 0, 1));
+	float N011 = dot(AcFireHash3(float3(I.x, I.y + 1, Z1), Seed), F - float3(0, 1, 1));
+	float N111 = dot(AcFireHash3(float3(I.x + 1, I.y + 1, Z1), Seed), F - float3(1, 1, 1));
+	return lerp(lerp(lerp(N000, N100, U.x), lerp(N010, N110, U.x), U.y),
+		lerp(lerp(N001, N101, U.x), lerp(N011, N111, U.x), U.y), U.z);
+}
+
+// One octave in the advected frame: across in cells, along the travel time scaled to
+// cells and moved at a rate rounded so the octave repeats exactly every Loop seconds.
+float AcFireOctave(float2 Across, float Tau, float Time, float CellsPerSecond, float Period, float Loop, float Seed)
+{
+	float Rate = max(1, round(CellsPerSecond * Loop / Period)) * Period / Loop;
+	return AcFireNoise(float3(Across, Tau * CellsPerSecond - Time * Rate), Period, Seed);
+}
+
+// The flame field at P (cm, the fuel's centre at the origin): (density, temperature).
+float2 AcFireSample(float3 P, float Time, float2 Footprint, float Height, float Loop, float Seed, float2 FlameLean)
+{
+	P.xy -= AcFireFlameDisplacement(FlameLean, P.z, Height);
+	float Tau = sqrt(max(P.z, .05) * .01);       // seconds of travel from the fuel
+	float H = P.z / Height;
+	float2 Radii = Footprint * .5;
+	float Width = min(Footprint.x, Footprint.y);
+	float Radius = Width * .5;
+	// Small flames carry fewer, relatively larger tongues: two across a torch, five
+	// across a brazier. A cell is 2.5 times as long as wide at the mid-flame speed and
+	// stretches as the gas speeds up.
+	float Across = clamp(1.6 + Width / 30, 1.6, 5.5) / Width;
+	// A candle-sized flame (up to 4 cm across, gone by 6) is a teardrop: narrow where it
+	// wraps the wick, widest a quarter of the way up, then tapering to its tip. It is calm
+	// too: its gas rises and puffs at a little over half the rate a fire its width would.
+	float Teardrop = 1 - saturate((Width - 4) / 2);
+	float Calm = lerp(1, .55, Teardrop);
+	float AlongRate = 200 * sqrt(Height * .005) * Across / 2.5 * Calm;
+	// Empty-space skip before any noise: beyond the tapered footprint plus the furthest
+	// the warp can push gas, or above the tallest puff, nothing burns.
+	float Taper = max(.15, 1 - .55 * H);
+	Taper = lerp(Taper, max(.15, min(.4 + 2.2 * H, 1.15 - H)), Teardrop);
+	if (H < -.02 || H > 1.5 || length(P.xy / Radii) > Taper + (.15 + .55 * saturate(H)) * .8)
+	{
+		return 0;
+	}
+	float Twist = sin(2 * AcFirePi * (Time / Loop) + H * 2.3) * .35 * H;
+	float C = cos(Twist), S = sin(Twist);
+	float2 Q = float2(C * P.x - S * P.y, S * P.x + C * P.y);
+	float2 Warp = float2(AcFireOctave(Q * Across * .35 + 31, Tau, Time, AlongRate * .35, 8, Loop, Seed),
+		AcFireOctave(Q * Across * .35 + 77, Tau, Time, AlongRate * .35, 8, Loop, Seed));
+	Q += Warp * Radius * (.15 + H * .55);
+	float2 X = Q * Across;
+	float PuffHz = max(1, round(1.5 / sqrt(Width * .01) * Calm * Loop)) / Loop;
+	float Puff = sin(2 * AcFirePi * PuffHz * (Time - Tau));
+	// Solid at the fuel's centre; noise carves it into tongues further out and up. The
+	// ceiling rides on the warp so tongue tops end raggedly, never on a plane.
+	float R = length(Q / (Radii * Taper));
+	float Ceiling = 1 + (Puff * .15 + Warp.x * .45) * (.15 + .85 * saturate((Width - 3) / 20));
+	float Envelope = saturate(1 - R * R) * (1 - smoothstep(0, Ceiling, H));
+	if (Envelope <= 0)
+	{
+		return 0;
+	}
+	// A ridged octave's zero set is a sheet: flame reads as thin curling sheets.
+	float Broad = AcFireOctave(X, Tau, Time, AlongRate, 16, Loop, Seed);
+	float Sheet = .5 - abs(AcFireOctave(X * 2.03 + 11, Tau, Time, AlongRate * 2.03, 32, Loop, Seed)) * 2;
+	float Fine = AcFireOctave(X * 4.11 + 23, Tau, Time, AlongRate * 4.11, 64, Loop, Seed);
+	// Small flames are nearly laminar: fine structure and erosion fade out below
+	// about half a metre of fire.
+	float Rough = saturate((Width - 6) / 50);
+	float Field = Envelope - .5 + (Broad * .58 + Sheet * (.16 + .16 * Rough) + Fine * .18 * Rough) * 1.1;
+	// Tip separation: erosion bites harder the higher the gas has risen.
+	float Erosion = AcFireOctave(X * 7.3 + 5, Tau, Time, AlongRate * 7.3, 128, Loop, Seed);
+	Field -= saturate(H - .4) * (.2 + Erosion * .45) * (.3 + .7 * Rough);
+	float Clean = 1 - saturate((Width - 2) / 10);
+	float Density = smoothstep(0, .05, Field) * smoothstep(-1, 2, P.z);
+	float Temperature = saturate(Field * 1.6 + Clean * .55) * saturate(1 - H * .55 * (1 - Clean * .6));
+	return float2(Density, Temperature);
+}
+
+// The flame volume: the field integrated through its box proxy. Local and CameraLocal
+// are in the cube's own -50..50 frame; Size is the box's extent (cm), its base at the
+// fuel. Scene depth ends the march at fuel and scenery.
+void AcFireVolume(float3 Local, float3 CameraLocal, float3 Size, float SceneDepth, float PixelDepth, float Facing,
+	float Time, float2 Footprint, float Height, float Loop, float Seed, float Heat, float2 FlameLean, out float3 Glow,
+	out float Opacity)
+{
+	float3 Eye = CameraLocal * Size / 100;
+	float3 Here = Local * Size / 100;
+	float3 Lower = -Size * .5, Upper = Size * .5;
+	bool bInside = all(Eye > Lower) && all(Eye < Upper);
+	clip((bInside ? -Facing : Facing) - .5);
+	float3 Ray = normalize(Here - Eye);
+	float3 SafeRay = lerp(float3(-1, -1, -1), float3(1, 1, 1), step(0, Ray)) * max(abs(Ray), .00001);
+	float3 T0 = (Lower - Eye) / SafeRay, T1 = (Upper - Eye) / SafeRay;
+	float3 Entry = min(T0, T1), Leave = max(T0, T1);
+	float Near = max(0, max(Entry.x, max(Entry.y, Entry.z)));
+	float Far = min(min(Leave.x, min(Leave.y, Leave.z)), length(Here - Eye) * SceneDepth / max(.001, PixelDepth));
+	float Span = max(0, Far - Near);
+	// Something stands in front of the box's entry: nothing to march. The material draws without a depth test, so
+	// this is what keeps an occluded box face clear (and skips its samples).
+	Glow = 0;
+	Opacity = 0;
+	if (Span <= 0) { return; }
+	float Width = min(Footprint.x, Footprint.y);
+	// About twenty-four samples across the fire, whatever its size: at fourteen, looking down into a
+	// broad fire showed its samples as stacked slices.
+	int Steps = (int)clamp(ceil(Span / (Width / 24)), 12, 80);
+	float StepLength = Span / Steps;
+	float3 Origin = Eye + Ray * Near + float3(0, 0, Size.z * .5);
+	float Clean = 1 - saturate((Width - 2) / 10);
+	// Every pixel's samples start a little off the step's centre, changing each frame, to break up
+	// what slicing remains; a full step of jitter read as a "noisy dither".
+	float Jitter = .5 + .6 * (frac(sin(dot(Here, float3(12.9898, 78.233, 37.719)) + frac(Time * 7.31) * 113.17) * 43758.5453) - .5);
+	float Transmittance = 1;
+	float3 Radiance = 0;
+	[loop] for (int Index = 0; Index < 80; Index++)
+	{
+		if (Index >= Steps) { break; }
+		float3 P = Origin + Ray * ((Index + Jitter) * StepLength);
+		float2 Value = AcFireSample(P, Time, Footprint, Height, Loop, Seed, FlameLean);
+		if (Value.x > .001)
+		{
+			// Optical depth scales with the fire: a torch reads as solid as a bonfire.
+			float Absorption = 1 - exp(-Value.x * StepLength * 2.5 / Width);
+			// Small clean flames burn blue where air meets fuel at the base.
+			float Blue = Clean * .75 * (1 - smoothstep(.02, .13, P.z / Height));
+			Radiance += Transmittance * Absorption * lerp(AcFireGlow(saturate(Value.y * Heat)), float3(.25, .35, 1.1), Blue);
+			Transmittance *= 1 - Absorption;
+			if (Transmittance < .01) { break; }
+		}
+	}
+	Opacity = 1 - Transmittance;
+	Glow = Radiance / max(.001, Opacity);
+}
+
+// A card standing at Anchor (its bottom centre), turned about the vertical to face the
+// camera and sized Width x Height; Local is the engine plane's -50..50 vertex.
+float3 AcFireBillboardOffset(float3 CameraWorld, float3 Anchor, float3 VertexWorld, float2 Local, float Width, float Height)
+{
+	float3 ToCamera = CameraWorld - Anchor;
+	float3 Right = normalize(float3(-ToCamera.y, ToCamera.x, 0) + float3(1e-4, 0, 0));
+	float3 Placed = Anchor + Right * (Local.x / 100) * Width + float3(0, 0, (Local.y / 100 + .5) * Height);
+	return Placed - VertexWorld;
+}
+
+// A tongue card: a billboard that follows its flame's lean, its base and top each moved as far as
+// the flame is at that height. BaseHeight is the card's base above the fuel.
+float3 AcFireTongueOffset(float3 CameraWorld, float3 Anchor, float3 VertexWorld, float2 Local, float Width, float Height,
+	float BaseHeight, float FlameHeight, float2 Wind)
+{
+	float Up = BaseHeight + (Local.y / 100 + .5) * Height;
+	return AcFireBillboardOffset(CameraWorld, Anchor, VertexWorld, Local, Width, Height) +
+		float3(AcFireFlameDisplacement(Wind * AcFireFlameLean * FlameHeight, Up, FlameHeight), 0);
+}
+
+// A smoke card, with room for its plume to bend (AcFireSmoke draws the bend, so shearing the card
+// never shows): widened toward what the wind blows across the view. What it blows along the view
+// leans the card toward or away from the camera, so the plume stands where it really is. Only the
+// horizontal moves, so the card still ends where UAcFireComponent fitted it under the ceiling.
+// With no wind this is AcFireBillboardOffset. Bend: (cm blown across the view at the top between
+// fronts, card width). Room is left for the strongest gust.
+void AcFireSmokeCard(float3 CameraWorld, float3 Anchor, float3 VertexWorld, float2 Local, float Width, float Height,
+	float2 Wind, float3 Gusts, out float3 Offset, out float3 Bend)
+{
+	float3 ToCamera = CameraWorld - Anchor;
+	float2 Toward = normalize(ToCamera.xy + float2(1e-4, 0));
+	float3 Right = normalize(float3(-ToCamera.y, ToCamera.x, 0) + float3(1e-4, 0, 0));
+	float2 Lean = Wind * AcFireSmokeLean * Height;
+	float Across = dot(Lean, Right.xy);
+	float Room = Across * (1 + AcFireSmokeGust * AcFireGustLimit);
+	float Steepest = AcFireSmokeCurve * Room / max(1, Height);
+	float CardWidth = Width * sqrt(1 + Steepest * Steepest) + abs(Room);
+	float S = Local.y / 100 + .5;
+	float3 Placed = Anchor + Right * (Local.x / 100 * CardWidth + Room * .5) +
+		float3(Toward * dot(Lean, Toward) * S * AcFireColumnPush(Gusts, S), S * Height);
+	Offset = Placed - VertexWorld;
+	Bend = float3(Across, CardWidth, 0);
+}
+
+// A smoke card's own across-the-column coordinate (-.5 to .5 across Width) once its plume bends with the
+// wind: measured from the bent centre and across its direction, so the plume keeps its thickness
+// and its wisps run along the curve. A gust travels up the plume. With no wind this is Local.x / 100.
+float AcFireSmokeAcross(float2 Local, float Width, float Height, float3 Bend, float3 Gusts)
+{
+	float S = saturate(Local.y / 100 + .5);
+	float Across = Bend.x * AcFireColumnPush(Gusts, S);
+	float Centre = Across * pow(S, AcFireSmokeCurve);
+	float Slope = AcFireSmokeCurve * Across * pow(S, AcFireSmokeCurve - 1) / max(1, Height);
+	float Room = Bend.x * (1 + AcFireSmokeGust * AcFireGustLimit);
+	return (Local.x / 100 * Bend.y + Room * .5 - Centre) / (Width * sqrt(1 + Slope * Slope));
+}
+
+// A simulated tongue card: the 8 x 8 flipbook (R temperature, G density) with
+// motion-vector frame blending (motion RG 0.5 = still, +-MotionScale cell UV per
+// frame). Froude scaling: a card L times smaller than the 64 cm simulation plays
+// sqrt(L) times faster. The base fades in where the card rises out of the volume.
+void AcFireTongue(Texture2D Fire, SamplerState FireSampler, Texture2D Motion, SamplerState MotionSampler, float2 Local,
+	float Time, float Width, float Phase, float MotionScale, float BaseFade, float Heat, out float3 Glow, out float Opacity)
+{
+	const float Frames = 64, Columns = 8, SimulatedWidth = 64, SimulatedFps = 20;
+	float U = Local.x / 100 + .5, S = Local.y / 100 + .5;
+	float2 CellUv = float2(U, 1 - S);
+	float Speed = sqrt(SimulatedWidth / max(1, Width));
+	float Frame = frac(Time * Speed * SimulatedFps / Frames + Phase) * Frames;
+	float F0 = floor(Frame), Blend = Frame - F0, F1 = fmod(F0 + 1, Frames);
+	float2 Cell0 = float2(fmod(F0, Columns), floor(F0 / Columns));
+	float2 Cell1 = float2(fmod(F1, Columns), floor(F1 / Columns));
+	float2 CellSize = 1 / Columns;
+	float2 M0 = Texture2DSample(Motion, MotionSampler, (Cell0 + CellUv) * CellSize).rg * 2 - 1;
+	float2 M1 = Texture2DSample(Motion, MotionSampler, (Cell1 + CellUv) * CellSize).rg * 2 - 1;
+	float2 A = Texture2DSample(Fire, FireSampler, (Cell0 + saturate(CellUv - M0 * Blend * MotionScale)) * CellSize).rg;
+	float2 B = Texture2DSample(Fire, FireSampler, (Cell1 + saturate(CellUv + M1 * (1 - Blend) * MotionScale)) * CellSize).rg;
+	float2 Data = lerp(A, B, Blend);
+	Glow = AcFireGlow(saturate(Data.r * Heat));
+	Opacity = saturate(Data.g) * smoothstep(0, max(.001, BaseFade), S);
+}
+
+float AcFireHash(float N, float Seed)
+{
+	return frac(sin(N * 12.9898 + Seed * 78.233) * 43758.5453);
+}
+
+// An ember's position (cm from the fuel base) after Seconds of flight on the updraft:
+// sqrt(z) grows linearly in time, and it wanders more the higher it climbs.
+float3 AcFireEmberAt(float Seconds, float Seed, float2 Start, float Z0, float Lift, float Width, float Height)
+{
+	float Root = sqrt(Z0) + Lift * Seconds;
+	float Z = Root * Root * 100;
+	float High = saturate((Z - Z0 * 100) / max(1, Height * 2));
+	float2 Wander = float2(sin(Seconds * lerp(2.1, 4.3, AcFireHash(7, Seed)) + AcFireHash(8, Seed) * 6.28),
+		cos(Seconds * lerp(1.7, 3.9, AcFireHash(9, Seed)) + AcFireHash(10, Seed) * 6.28));
+	float2 Drift = float2(AcFireHash(11, Seed) - .5, AcFireHash(12, Seed) - .5);
+	return float3(Start + Wander * Width * (.03 + .2 * High) + Drift * Width * .6 * High, Z);
+}
+
+// One ember of a swarm: every instance of the fire's instanced plane sits on the fuel
+// base and this places it from its per-instance random. The steady stream is born in
+// small irregular clusters; Pop > .5 instead throws the crackle: a log pops at irregular
+// intervals and launches a burst of larger sparks on ballistic arcs. Share thins the
+// swarm; an ember dies at the ceiling. Varying: (age, twinkle, alive).
+void AcFireEmber(float InstanceRandom, float Time, float3 CameraWorld, float3 Anchor, float3 VertexWorld, float2 Local,
+	float Width, float Depth, float Height, float Size, float Share, float Rise, float Ceiling, float Pop,
+	float PopPeriod, float PopChance, float FireSeed, float2 Wind, float3 Gusts, out float3 Offset, out float3 Varying)
+{
+	float Seed = InstanceRandom * 997;
+	float3 Now, Before;
+	float Age, Life, EmberSeed;
+	if (Pop < .5)
+	{
+		float Group = floor(InstanceRandom * 16) + FireSeed * 31;
+		Life = lerp(1.1, 2.6, AcFireHash(1, Group)) * sqrt(max(Height, 10) / 100) * 1.6 / max(.2, Rise);
+		float Clock = Time / Life + AcFireHash(2, Group);
+		float GroupDraw = Group + floor(Clock) * 7.31;
+		float Angle = AcFireHash(3, GroupDraw) * 6.2832, Radius = sqrt(AcFireHash(4, GroupDraw)) * .38;
+		float2 Centre = float2(cos(Angle), sin(Angle)) * Radius * float2(Width, Depth);
+		float Z0 = lerp(.1, .6, AcFireHash(5, GroupDraw));
+		EmberSeed = Seed + floor(Clock) * 7.31;
+		Age = saturate(frac(Clock) - AcFireHash(17, EmberSeed) * .08 / Life);
+		float2 Start = Centre + (float2(AcFireHash(3, EmberSeed), AcFireHash(4, EmberSeed)) - .5) * Width * .08;
+		float StartZ = (Z0 + (AcFireHash(5, EmberSeed) - .5) * .1) * Height * .01;
+		float Lift = lerp(.75, 1.3, AcFireHash(6, EmberSeed)) * Rise;
+		float Seconds = Age * Life;
+		Now = AcFireEmberAt(Seconds, EmberSeed, Start, StartZ, Lift, Width, Height);
+		Before = AcFireEmberAt(max(0, Seconds - .035), EmberSeed, Start, StartZ, Lift, Width, Height);
+	}
+	else
+	{
+		// A slow wobble keeps the pops from ticking like a metronome (the clock's rate
+		// never drops below zero, so they still come in order).
+		float PopClock = Time / PopPeriod + FireSeed * 3.7 + .3 * sin(Time * .41 + FireSeed);
+		float PopIndex = floor(PopClock);
+		float PopSeed = PopIndex * 13.1 + FireSeed;
+		float Happens = step(AcFireHash(1, PopSeed), PopChance);
+		float2 Origin = (float2(AcFireHash(2, PopSeed), AcFireHash(3, PopSeed)) - .5) * float2(Width, Depth) * .5;
+		EmberSeed = Seed + PopIndex * 7.31;
+		Life = lerp(.45, 1.2, AcFireHash(4, EmberSeed));
+		float Seconds = frac(PopClock) * PopPeriod;
+		Age = saturate(Seconds / Life);
+		float Angle = AcFireHash(5, EmberSeed) * 6.2832;
+		float3 Launch = float3(float2(cos(Angle), sin(Angle)) * lerp(60, 240, AcFireHash(6, EmberSeed)),
+			lerp(220, 520, AcFireHash(7, EmberSeed)));
+		const float Drag = 1.6;
+		const float3 Gravity = float3(0, 0, -600);
+		float T = min(Seconds, Life), TPrevious = max(0, T - .05);
+		float3 Start = float3(Origin, Height * .12);
+		Now = Start + Launch * (1 - exp(-Drag * T)) / Drag + Gravity * T * T * .5;
+		Before = Start + Launch * (1 - exp(-Drag * TPrevious)) / Drag + Gravity * TPrevious * TPrevious * .5;
+		Life *= Happens;
+	}
+	// It rides the same bending column as the smoke, so its streak bends with it.
+	float Column = max(1, min(Ceiling, 400));
+	float2 Lean = Wind * AcFireSmokeLean * AcFireColumnPush(Gusts, Now.z / Column);
+	Now.xy += Lean * max(0, Now.z) * pow(saturate(Now.z / Column), AcFireSmokeCurve - 1);
+	Before.xy += Lean * max(0, Before.z) * pow(saturate(Before.z / Column), AcFireSmokeCurve - 1);
+	// Drawn as a small camera-facing streak along its own motion.
+	float3 ToCamera = normalize(CameraWorld - (Anchor + Now));
+	float3 Motion = Now - Before;
+	float3 Along = Motion - ToCamera * dot(Motion, ToCamera);
+	float Streak = length(Along);
+	float3 Up = Streak > .01 ? Along / Streak : float3(0, 0, 1);
+	float3 Right = normalize(cross(Up, ToCamera) + float3(1e-5, 0, 0));
+	float Scale = lerp(.5, 1.4, AcFireHash(13, EmberSeed)) * Size * (1 - Age * .5) * (Pop > .5 ? 1.6 : 1);
+	float2 Corner = Local / 100;
+	float3 Placed = Anchor + Now + Right * Corner.x * Scale + Up * Corner.y * (Scale + Streak);
+	float Alive = step(AcFireHash(16, EmberSeed), Share) * step(Age, .985) * step(Now.z, Ceiling) * step(.01, Life);
+	Offset = lerp(Anchor + Now, Placed, Alive) - VertexWorld;
+	Varying = float3(Age, .55 + .45 * sin(Time * lerp(9, 23, AcFireHash(14, EmberSeed)) + AcFireHash(15, EmberSeed) * 6.28), Alive);
+}
+
+float3 AcFireEmberGlow(float2 Local, float3 Varying)
+{
+	float2 Q = Local / 50;
+	float Dot = pow(saturate(1 - dot(Q, Q)), 2);
+	float Age = Varying.x;
+	float Heat = saturate(1 - Age * 1.05);
+	float3 Colour = lerp(float3(.6, .03, .0), float3(2.4, .55, .05), smoothstep(0, .5, Heat));
+	Colour = lerp(Colour, float3(4, 2.6, .8), smoothstep(.6, 1, Heat));
+	float Fade = smoothstep(0, .06, Age) * (1 - smoothstep(.75, 1, Age));
+	return Colour * Dot * Fade * Varying.y * Varying.z;
+}
+
+float AcFireValueNoise(float2 P)
+{
+	float2 I = floor(P), F = frac(P);
+	F = F * F * (3 - 2 * F);
+	float A = frac(sin(dot(I, float2(127.1, 311.7))) * 43758.5453);
+	float B = frac(sin(dot(I + float2(1, 0), float2(127.1, 311.7))) * 43758.5453);
+	float C = frac(sin(dot(I + float2(0, 1), float2(127.1, 311.7))) * 43758.5453);
+	float D = frac(sin(dot(I + 1, float2(127.1, 311.7))) * 43758.5453);
+	return lerp(lerp(A, B, F.x), lerp(C, D, F.x), F.y);
+}
+
+float AcFireFractal2(float2 P)
+{
+	return AcFireValueNoise(P) * .5 + AcFireValueNoise(P * 2.03 + 17) * .3 + AcFireValueNoise(P * 4.1 + 31) * .2;
+}
+
+// A smoke column card: advected noise in a plume that widens and sways as it rises,
+// thinning out before the ceiling (the haze carries it from there). Firelit from below:
+// warm where it leaves the flame, a light warm grey above (never black).
+void AcFireSmoke(float2 Local, float Time, float Speed, float Phase, float Density, float Width, float Height, float3 Bend,
+	float3 Gusts, out float3 Glow, out float Opacity)
+{
+	float U = AcFireSmokeAcross(Local, Width, Height, Bend, Gusts), S = Local.y / 100 + .5;
+	float Rise = Time * Speed + Phase * 13;
+	float Sway = (AcFireFractal2(float2(S * 1.5 - Rise * .35, Phase * 7)) - .5) * .9 * S;
+	float Plume = exp(-pow((U - Sway) / (.14 + .34 * S), 2));
+	float2 Flow = float2(U * 3 / (.4 + S) + Phase * 5, S * 2.4 - Rise);
+	float2 Warp = float2(AcFireFractal2(Flow * .7 + 3), AcFireFractal2(Flow * .7 + 9)) - .5;
+	float Wisps = smoothstep(.36, .86, AcFireFractal2(Flow + Warp * 1.6));
+	// Gone by .92: UAcFireComponent sizes each card so that point meets the ceiling (SmokeVisibleShare).
+	float Fade = smoothstep(0, .2, S) * (1 - smoothstep(.45, .92, S));
+	Opacity = saturate(Plume * Wisps * Fade * Density);
+	Glow = lerp(float3(.75, .3, .08), float3(.22, .16, .115), smoothstep(0, .4, S));
+}
+
+// One puff of a fire burst (the fire geyser 0x020006A7, #3708), drawn on the game's own
+// particle card. The puffs overlap up the column, so each is only a soft window onto one
+// flame field sampled in the world: together they read as a single rolling column, white-hot
+// leaving the vent, orange as it climbs and swells, torn dark red at its edges, and smoke
+// where it dies. Local is the card's -1..1 frame (+y up), World its pixel (cm), Age the
+// puff's life (0..1). Vent (0..1) is a dungeon vent's burst rather than a chimney's: superheated gas
+// forced out of the rock, a narrower jet that stays white-hot well up the column and thins to a faint
+// warm shimmer instead of rolling on as a dark smoke head.
+void AcFireBurst(float2 Local, float3 World, float Time, float Age, float Vent, out float3 Glow, out float Opacity)
+{
+	// The field rises at about the burst's own speed and churns as it goes.
+	float3 P = World / float3(55, 55, 80) - float3(0, 0, Time * 4.5);
+	float2 Flow = float2(P.x + P.y * .7, P.z);
+	float2 Warp = float2(AcFireFractal2(Flow * .8 + 3 + Time * .3), AcFireFractal2(Flow * .8 + 11 - Time * .3)) - .5;
+	float Billow = AcFireFractal2(Flow * 1.7 + Warp * 2.2);
+	float Tear = AcFireFractal2(Flow * 3.9 + Warp * 3 + 17);
+	// A soft window, taller than wide, so neighbouring puffs blend into one column; a vent's is a jet.
+	float R = length(Local / lerp(float2(.62, .9), float2(.5, .95), Vent));
+	float Window = exp(-R * R * 2.4) * (1 - smoothstep(.85, 1, max(abs(Local.x), abs(Local.y))));
+	// The column thins and tears as it climbs, and burns out toward the end of a puff's life.
+	float Fire = saturate((Window * (1.35 - Age * lerp(.45, .3, Vent)) - (1 - Billow) * (.45 + Age * .5) - Tear * Age * .3) * 2.2) *
+		(1 - smoothstep(lerp(.55, .65, Vent), .9, Age));
+	float Temperature = saturate((lerp(1.05, 1.35, Vent) - Age * lerp(.95, .7, Vent)) * (.65 + Billow * .55) - (1 - Window) * .35);
+	// Where the fire burns out it rolls on as smoke: billowing, dark, warm where the flame lights it
+	// from below, gone as the puff dies. A vent's gas only shimmers on, faint and warm.
+	float Billows = AcFireFractal2(Flow * 1.1 - Warp * 1.4 + 29);
+	float Smoke = saturate((Window * 1.25 - (1 - Billows) * .7) * 1.8) * smoothstep(.35, .75, Age) *
+		(1 - smoothstep(.85, 1, Age)) * lerp(.8, .15, Vent);
+	float3 SmokeGlow = lerp(lerp(float3(.3, .1, .035), float3(.7, .28, .08), Vent),
+		lerp(float3(.055, .045, .04), float3(.3, .18, .1), Vent), smoothstep(.5, .85, Age));
+	// The flame in front of its own smoke; a vent's core burns brighter still.
+	Opacity = saturate(Fire + Smoke * (1 - Fire));
+	Glow = (AcFireGlow(Temperature) * (1 + Vent * .6 * Temperature) * Fire + SmokeGlow * Smoke * (1 - Fire)) / max(.001, Opacity);
+}
+
+// Smoke pooled under the ceiling: a horizontal disc of polar noise drifting outward.
+void AcFireHaze(float2 Local, float Time, float Speed, float Density, out float3 Glow, out float Opacity)
+{
+	float2 Q = Local / 50;
+	float R = length(Q);
+	float Around = atan2(Q.y, Q.x) / (2 * AcFirePi) + .5;
+	float2 Flow = float2(Around * 9, R * 3 - Time * Speed);
+	float Swirl = AcFireValueNoise(Flow) * .6 + AcFireValueNoise(Flow * 2.1 + 7) * .4;
+	float Pool = exp(-R * R * 2.2) * (1 - smoothstep(.75, 1, R));
+	Opacity = saturate(Pool * (.45 + Swirl * .75) * Density);
+	Glow = lerp(float3(.45, .2, .07), float3(.14, .12, .1), smoothstep(0, .55, R));
+}

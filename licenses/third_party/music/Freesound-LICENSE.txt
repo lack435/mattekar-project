@@ -1,0 +1,11 @@
+Oud recordings by hammondman, published 2012-12-30 on Freesound.
+Each source page displays Creative Commons 0 (CC0-1.0), verified 2026-10-02.
+License: https://creativecommons.org/publicdomain/zero/1.0/
+Legal code: https://creativecommons.org/publicdomain/zero/1.0/legalcode
+
+g2.wav: https://freesound.org/people/hammondman/sounds/172682/
+a2.wav: https://freesound.org/people/hammondman/sounds/172683/
+c3.wav: https://freesound.org/people/hammondman/sounds/172684/
+
+Original WAVs are preserved in the private art repository. Shipped copies are mono PCM16,
+with DC removal, leading-silence trim, peak normalization and short edge fades.

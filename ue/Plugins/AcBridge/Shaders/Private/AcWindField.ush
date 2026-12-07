@@ -1,0 +1,411 @@
+#ifndef AC_WIND_FIELD_INCLUDED
+#define AC_WIND_FIELD_INCLUDED
+
+// Shared by foliage HLSL and Weather's CPU rain sampling. Coordinates are cm;
+// Time is world game time, matching the material Time expression.
+#ifdef __cplusplus
+#define AC_WIND_INLINE inline
+using AcWindUint = unsigned int;
+AC_WIND_INLINE float AcWindSin(float X) { return std::sin(X); }
+AC_WIND_INLINE float AcWindCos(float X) { return std::cos(X); }
+AC_WIND_INLINE float AcWindExp(float X) { return std::exp(X); }
+AC_WIND_INLINE float AcWindSqrt(float X) { return std::sqrt(X); }
+AC_WIND_INLINE float AcWindCeil(float X) { return std::ceil(X); }
+AC_WIND_INLINE AcWindUint AcWindToUint(float X) { return static_cast<AcWindUint>(static_cast<int>(X)); }
+#else
+#define AC_WIND_INLINE
+#define AcWindUint uint
+float AcWindSin(float X) { return sin(X); }
+float AcWindCos(float X) { return cos(X); }
+float AcWindExp(float X) { return exp(X); }
+float AcWindSqrt(float X) { return sqrt(X); }
+float AcWindCeil(float X) { return ceil(X); }
+AcWindUint AcWindToUint(float X) { return uint(int(X)); }
+#endif
+
+AC_WIND_INLINE float AcWindClamp(float X) { return X < 0.0f ? 0.0f : (X > 1.0f ? 1.0f : X); }
+AC_WIND_INLINE float AcWindPhase(float Along, float Time)
+{
+    return Along * (6.2831853f / 3600.0f) - Time * (6.2831853f / 3.0f);
+}
+AC_WIND_INLINE float AcWindStormPhase(float Along, float Across, float Time)
+{
+    return AcWindPhase(Along, Time) + 0.65f * AcWindSin(Along * 0.00073f - Time * 0.71f + Across * 0.0011f);
+}
+// One eight-second snow front for both particle displacement and plant pressure.
+AC_WIND_INLINE float AcWindSnowPhase(float Along, float Across, float Time)
+{
+    return Along * 0.0008726646f - Time * 0.7853982f + 0.18f * AcWindSin(Across * 0.0008f);
+}
+AC_WIND_INLINE float AcWindSnowDrive(float Along, float Across, float Time)
+{
+    // Pressure peaks with the forward velocity of the snow displacement, not
+    // its maximum offset. Always positive: plants ease back but never recoil upwind.
+    float Phase = AcWindSnowPhase(Along, Across, Time);
+    return 0.72f - 0.32f * (AcWindSin(Phase + 1.5707963f) +
+        0.3f * AcWindSin(2.0f * Phase + 1.5707963f));
+}
+AC_WIND_INLINE float AcWindSnowCross(float Along, float Across, float Time)
+{
+    return AcWindSin(Along * 0.0006f + Across * 0.001f - Time * 0.9f);
+}
+AC_WIND_INLINE float AcWindDrive(float Phase)
+{
+    float Wave = AcWindClamp(0.5f + 0.5f * AcWindSin(Phase));
+    return Wave * Wave;
+}
+AC_WIND_INLINE float AcWindRecoil(float Phase)
+{
+    float Wave = AcWindClamp(0.5f + 0.5f * AcWindSin(Phase + 1.65f));
+    float Squared = Wave * Wave;
+    float Fourth = Squared * Squared;
+    return Fourth * Fourth * Squared;
+}
+AC_WIND_INLINE float AcWindRainScale(float Along, float Across, float Time, float Strength)
+{
+    float Gust = AcWindDrive(AcWindPhase(Along, Time) + 0.25f * AcWindSin(Across * 0.001f));
+    float StormPhase = AcWindStormPhase(Along, Across, Time);
+    float Storm = AcWindClamp((Strength - 0.9f) * 10.0f);
+    Storm = Storm * Storm * (3.0f - 2.0f * Storm);
+    float BreezeScale = 0.9f + (0.8f / 3.0f) * Gust;
+    float StormScale = 0.9f + 0.32f * AcWindDrive(StormPhase) - 0.1f * AcWindRecoil(StormPhase);
+    return BreezeScale + (StormScale - BreezeScale) * Storm;
+}
+
+// ---- Plant springs -----------------------------------------------------------------------------
+// A gust front is a line where AcWindPhase crosses a multiple of 2 pi; one passes a fixed spot every
+// AC_WIND_GUST_PERIOD seconds. Its force on a plant peaks AC_WIND_GUST_RISE seconds after it arrives,
+// then decays. Each plant is a damped spring: the steady wind holds its lean and every front adds a
+// push it rises with, springs back from and rings down after. Nothing here pulls a plant upwind.
+#define AC_WIND_GUST_PERIOD 3.0f
+#define AC_WIND_GUST_RISE 0.5f
+
+/** The phase the plant springs read: fronts gently warped across the wind, more irregular in a storm (0 to 1). */
+AC_WIND_INLINE float AcWindGustFieldPhase(float Along, float Across, float Time, float Storm)
+{
+    float Phase = AcWindPhase(Along, Time) + 0.25f * AcWindSin(Across * 0.001f);
+    if (Storm > 0.0f)
+    {
+        Phase += Storm * 0.65f * AcWindSin(Along * 0.00073f - Time * 0.71f + Across * 0.0011f);
+    }
+    return Phase;
+}
+
+/** One front's strength, 0.15 to 1, hashed from its index so a strong gust stays strong as it travels. */
+AC_WIND_INLINE float AcWindFrontStrength(float Front)
+{
+    // PCG hash: integer arithmetic, so the CPU and the GPU agree exactly.
+    AcWindUint State = AcWindToUint(Front) * 747796405u + 2891336453u;
+    AcWindUint Word = ((State >> ((State >> 28u) + 4u)) ^ State) * 277803737u;
+    Word = (Word >> 22u) ^ Word;
+    float Unit = float(Word) * (1.0f / 4294967295.0f);
+    // Mostly modest gusts, with an occasional strong one.
+    return 0.15f + 0.85f * Unit * Unit;
+}
+
+/** A push's force Tau seconds after it arrived, peaking Rise seconds in: 0 at arrival, 1 at the peak. */
+AC_WIND_INLINE float AcWindGustPulseRise(float Tau, float Rise)
+{
+    if (Tau <= 0.0f)
+    {
+        return 0.0f;
+    }
+    float B = 1.0f / Rise;
+    return 2.7182818f * B * Tau * AcWindExp(-B * Tau);
+}
+
+/** A front's force Tau seconds after it arrived: 0 at arrival, 1 at the peak. */
+AC_WIND_INLINE float AcWindGustPulse(float Tau)
+{
+    return AcWindGustPulseRise(Tau, AC_WIND_GUST_RISE);
+}
+
+/**
+ * A plant spring's extra lean Tau seconds after a push arrived that peaks Rise seconds in, as a fraction of
+ * its peak force: the exact response of x'' + 2 Zeta W x' + W^2 x = W^2 AcWindGustPulseRise(t, Rise), at rest
+ * when the push arrives. Hz is the plant's natural frequency; Zeta its damping ratio (below 1).
+ */
+AC_WIND_INLINE float AcWindSpringPulseRise(float Tau, float Hz, float Zeta, float Rise)
+{
+    if (Tau <= 0.0f)
+    {
+        return 0.0f;
+    }
+    float B = 1.0f / Rise;
+    float W = 6.2831853f * Hz;
+    float Wd = W * AcWindSqrt(1.0f - Zeta * Zeta);
+    // Partial fractions of W^2 / ((s + B)^2 (s^2 + 2 Zeta W s + W^2)).
+    float Q = B * B - 2.0f * Zeta * W * B + W * W;
+    float Slope = 2.0f * Zeta * W - 2.0f * B;
+    float Double = W * W / Q;
+    float Single = -W * W * Slope / (Q * Q);
+    float Sine = (B * Single - Double - Zeta * W * Single) / Wd;
+    float Lean = (Single + Double * Tau) * AcWindExp(-B * Tau)
+        + AcWindExp(-Zeta * W * Tau) * (Sine * AcWindSin(Wd * Tau) - Single * AcWindCos(Wd * Tau));
+    return 2.7182818f * B * Lean;
+}
+
+/** A plant spring's extra lean Tau seconds after one gust front arrived (AcWindSpringPulseRise at the front's rise). */
+AC_WIND_INLINE float AcWindSpringPulse(float Tau, float Hz, float Zeta)
+{
+    return AcWindSpringPulseRise(Tau, Hz, Zeta, AC_WIND_GUST_RISE);
+}
+
+/** A brush gives the same damped spring an initial velocity; zero at contact, then recoil and rest. */
+AC_WIND_INLINE float AcWindSpringImpulse(float Tau, float Hz, float Zeta)
+{
+    if (Tau <= 0.0f)
+    {
+        return 0.0f;
+    }
+    float W = 6.2831853f * Hz;
+    float Damped = AcWindSqrt(1.0f - Zeta * Zeta);
+    return AcWindExp(-Zeta * W * Tau) * AcWindSin(W * Damped * Tau) / Damped;
+}
+
+/**
+ * A plant's extra lean from the fronts that have passed it: Phase is AcWindPhase at the plant (it falls
+ * 2 pi per period), Delay lags the plant behind the front, and StrongFronts (0 to 1, the storm) lifts
+ * the weaker fronts' strengths.
+ */
+AC_WIND_INLINE float AcWindSpringGust(float Phase, float Hz, float Zeta, float Delay, float StrongFronts)
+{
+    float Fronts = Phase * (1.0f / 6.2831853f);
+    float Latest = AcWindCeil(Fronts);
+    float Tau = (Latest - Fronts) * AC_WIND_GUST_PERIOD - Delay;
+    float Lean = 0.0f;
+    // Three fronts keep a slow tree's ring-down continuous as the oldest drops out; a stiff spring has
+    // settled within two.
+    float Back = AcWindExp(-Zeta * 6.2831853f * Hz * 2.0f * AC_WIND_GUST_PERIOD) > 0.002f ? 3.0f : 2.0f;
+    for (float Index = 0.0f; Index < Back; Index += 1.0f)
+    {
+        float Strength = AcWindFrontStrength(Latest + Index);
+        Strength += StrongFronts * (0.5f - 0.5f * Strength);
+        Lean += Strength * AcWindSpringPulse(Tau + Index * AC_WIND_GUST_PERIOD, Hz, Zeta);
+    }
+    return Lean;
+}
+
+/** The gust force at a spot, for display: the same fronts and strengths the springs feel. */
+AC_WIND_INLINE float AcWindGustForce(float Phase, float StrongFronts)
+{
+    float Fronts = Phase * (1.0f / 6.2831853f);
+    float Latest = AcWindCeil(Fronts);
+    float Tau = (Latest - Fronts) * AC_WIND_GUST_PERIOD;
+    float Force = 0.0f;
+    for (float Index = 0.0f; Index < 2.0f; Index += 1.0f)
+    {
+        float Strength = AcWindFrontStrength(Latest + Index);
+        Strength += StrongFronts * (0.5f - 0.5f * Strength);
+        Force += Strength * AcWindGustPulse(Tau + Index * AC_WIND_GUST_PERIOD);
+    }
+    return Force;
+}
+
+/**
+ * How far the fronts' strengths are lifted toward strong (the StrongFronts argument): a windy day
+ * (StrongWind, 0 to 1 by strength 0.9) brings some strong fronts, a storm (0 to 1 above 0.9) more.
+ */
+AC_WIND_INLINE float AcWindStrongFronts(float StrongWind, float Storm)
+{
+    return AcWindClamp(0.4f * StrongWind + 0.6f * Storm);
+}
+
+/** A plant's natural frequency from its archetype (grass 0.25, herbs 0.6, ferns 1), unless set. */
+AC_WIND_INLINE float AcWindSpringHz(float SpringHz, float Archetype)
+{
+    return SpringHz > 0.0f ? SpringHz : 1.8f - 1.0f * AcWindClamp(Archetype);
+}
+
+/** Damping falls with frequency: stiff grass settles at once, a slow bough rings a little. */
+AC_WIND_INLINE float AcWindSpringDamping(float Hz)
+{
+    float Zeta = 0.12f + 0.22f * Hz;
+    return Zeta < 0.2f ? 0.2f : (Zeta > 0.5f ? 0.5f : Zeta);
+}
+
+// ---- Hanging bells -----------------------------------------------------------------------------
+// A rigid bell swings from its pivot across the wind and its clapper lags inside it (the Sho gate,
+// bell-wind.hlsl). The material draws both; the CPU derives the clapper's strikes from the same values
+// (AcShoGateBells, #3452). Strength is the 0..1 wind strength, Along/Across the pivot's gust coordinates
+// and Reduced the reduced-motion amount, which stills both.
+
+AC_WIND_INLINE float AcWindSmoothStep(float Edge0, float Edge1, float X)
+{
+    float T = AcWindClamp((X - Edge0) / (Edge1 - Edge0));
+    return T * T * (3.0f - 2.0f * T);
+}
+
+/** The pendulum length, cm, from the bell's hanging pivot and its clapper pivot heights. */
+AC_WIND_INLINE float AcWindBellLength(float PivotZ, float ClapperPivotZ)
+{
+    float Length = PivotZ - ClapperPivotZ + 10.0f;
+    return Length < 20.0f ? 20.0f : Length;
+}
+
+/** The clapper's swing relative to the bell (radians) at which it meets the shell and the drawing stops it. */
+AC_WIND_INLINE float AcWindClapperContact()
+{
+    return 0.22f;
+}
+
+/** The bell's swing about its pivot, radians: a breeze barely moves it, full storm wind throws it. */
+AC_WIND_INLINE float AcWindBellAngle(float Strength, float Along, float Across, float Time, float SnowWind,
+    float Reduced, float LengthCm)
+{
+    float Storm = AcWindSmoothStep(0.9f, 1.0f, Strength);
+    float Phase = AcWindGustFieldPhase(Along, Across, Time, Storm);
+    float Strong = AcWindStrongFronts(AcWindClamp(Strength / 0.9f), Storm);
+    float Frequency = AcWindSqrt(980.0f / LengthCm);
+    float Response = AcWindSpringGust(Phase, Frequency / 6.2831853f, 0.22f, 0.0f, Strong);
+    Response = Response + (AcWindSnowDrive(Along, Across, Time) - Response) * AcWindClamp(SnowWind);
+    float StormGain = AcWindSmoothStep(0.65f, 1.0f, Strength);
+    float Calm = 0.03f + 0.12f * Response;
+    float Drive = Calm + (0.16f + 0.68f * Response - Calm) * StormGain;
+    float Angle = Drive * Strength * (1.0f - AcWindClamp(Reduced));
+    return Angle < -0.6f ? -0.6f : (Angle > 0.6f ? 0.6f : Angle);
+}
+
+/**
+ * The clapper's swing relative to the bell, radians, before the shell stops it at +-AcWindClapperContact: an
+ * 18 cm pendulum that trails the gust a little and is held back by the bell's own swing.
+ */
+AC_WIND_INLINE float AcWindClapperSwing(float Strength, float Along, float Across, float Time, float Reduced,
+    float BellAngle)
+{
+    float Storm = AcWindSmoothStep(0.9f, 1.0f, Strength);
+    float Phase = AcWindGustFieldPhase(Along, Across, Time, Storm);
+    float Strong = AcWindStrongFronts(AcWindClamp(Strength / 0.9f), Storm);
+    float Clapper = AcWindSpringGust(Phase, AcWindSqrt(980.0f / 18.0f) / 6.2831853f, 0.18f, 0.16f, Strong);
+    float StormGain = AcWindSmoothStep(0.65f, 1.0f, Strength);
+    float Gain = 0.14f + 0.2f * StormGain;
+    return Gain * Clapper * Strength * (1.0f - AcWindClamp(Reduced)) - 0.65f * BellAngle;
+}
+
+// ---- Spell wakes (#4951) -----------------------------------------------------------------------
+// A projectile in flight stirs the air along its path. A wake is one straight stretch of a flight: its start
+// was passed StartAge seconds ago and its end EndAge seconds ago (the projectile itself, 0, while it flies on).
+// The air at a spot is struck as the projectile passes nearest it, a moment later the further off the spot
+// stands, and pushes once: a plant feels it through its own spring, so grass snaps back, a fern sways and a
+// bough rings, and the air itself (fire, water, smoke) as its force. Strength is about a strong front's push
+// at the path; it falls to nothing ReachCm off it. Height counts beyond the first two metres (a bolt flies at
+// chest height over uneven ground), so a bolt flying high leaves the grass in the weather's wind alone. The push runs along the flight, swung out from the path by Spread (0 to 1: a
+// pressure ring pushes outward). UAcSpellWakeDomain writes the wakes into MPC_AcWeather (AcWindWake.h).
+#ifdef __cplusplus
+#define AC_WIND_OUT(Type) Type&
+#else
+#define AC_WIND_OUT(Type) out Type
+#endif
+// Seconds from the push's arrival to its peak: sharper than a gust front's, as the projectile flies past.
+#define AC_WIND_WAKE_RISE 0.15f
+// How fast the push spreads out from the path, cm/s.
+#define AC_WIND_WAKE_SPREAD_CM_PER_S 1500.0f
+// Height between a spot and the path that still counts as level with it, cm: a bolt in flight over uneven ground.
+#define AC_WIND_WAKE_LOW_CM 200.0f
+
+/**
+ * One wake's push at a spot (world cm, the same space as its ends), XY: a plant spring's lean at Hz (above 0;
+ * damped as its gusts are) or, with Hz 0, the air's force. Zero out of reach, before the projectile reaches the
+ * spot and once the push has rung down.
+ */
+AC_WIND_INLINE void AcWindWakePush(float SpotX, float SpotY, float SpotZ,
+    float StartX, float StartY, float StartZ, float StartAge,
+    float EndX, float EndY, float EndZ, float EndAge,
+    float Strength, float ReachCm, float Spread, float Hz,
+    AC_WIND_OUT(float) OutX, AC_WIND_OUT(float) OutY)
+{
+    OutX = 0.0f;
+    OutY = 0.0f;
+    if (!(Strength > 0.0f) || !(ReachCm > 0.0f))
+    {
+        return;
+    }
+    float PathX = EndX - StartX;
+    float PathY = EndY - StartY;
+    float PathZ = EndZ - StartZ;
+    float FromX = SpotX - StartX;
+    float FromY = SpotY - StartY;
+    float FromZ = SpotZ - StartZ;
+    float LengthSquared = PathX * PathX + PathY * PathY + PathZ * PathZ;
+    // How far along the stretch the spot's nearest point lies, 0 to 1.
+    float Along = LengthSquared > 1.0f ? AcWindClamp((FromX * PathX + FromY * PathY + FromZ * PathZ) / LengthSquared) : 0.0f;
+    // From that point out to the spot.
+    float OutwardX = FromX - PathX * Along;
+    float OutwardY = FromY - PathY * Along;
+    float OutwardZ = FromZ - PathZ * Along;
+    // A bolt flies at about chest height, aimed at a body: up to AC_WIND_WAKE_LOW_CM above (or below) a spot it
+    // counts as passing at the spot's own height, and only height beyond that carries it out of reach.
+    float Lift = OutwardZ < 0.0f ? -OutwardZ : OutwardZ;
+    Lift = Lift > AC_WIND_WAKE_LOW_CM ? Lift - AC_WIND_WAKE_LOW_CM : 0.0f;
+    float Distance = AcWindSqrt(OutwardX * OutwardX + OutwardY * OutwardY + Lift * Lift);
+    if (Distance >= ReachCm)
+    {
+        return;
+    }
+    float Tau = StartAge + (EndAge - StartAge) * Along - Distance * (1.0f / AC_WIND_WAKE_SPREAD_CM_PER_S);
+    float Response = Hz > 0.0f
+        ? AcWindSpringPulseRise(Tau, Hz, AcWindSpringDamping(Hz), AC_WIND_WAKE_RISE)
+        : AcWindGustPulseRise(Tau, AC_WIND_WAKE_RISE);
+    float Push = Strength * (1.0f - AcWindSmoothStep(0.0f, ReachCm, Distance)) * Response;
+    float Flat = AcWindSqrt(PathX * PathX + PathY * PathY);
+    float Side = AcWindSqrt(OutwardX * OutwardX + OutwardY * OutwardY);
+    float Share = AcWindClamp(Spread);
+    float WayX = (Flat > 1.0f ? PathX / Flat : 0.0f) * (1.0f - Share) + (Side > 1.0f ? OutwardX / Side : 0.0f) * Share;
+    float WayY = (Flat > 1.0f ? PathY / Flat : 0.0f) * (1.0f - Share) + (Side > 1.0f ? OutwardY / Side : 0.0f) * Share;
+    float Way = AcWindSqrt(WayX * WayX + WayY * WayY);
+    // Right on a flight straight up or down there is no way to push.
+    if (Way < 0.0001f)
+    {
+        return;
+    }
+    OutX = WayX / Way * Push;
+    OutY = WayY / Way * Push;
+}
+
+#ifndef __cplusplus
+/**
+ * One MPC_AcWeather wake slot's push at Spot (world cm): WindWake (start, its age), WindWakeEnd (end, its age) and
+ * WindWakeShape (strength, reach cm, spread; strength 0 is an empty slot). Hz as AcWindWakePush.
+ */
+float2 AcWindWakeSlot(float3 Spot, float4 Start, float4 End, float4 Shape, float Hz)
+{
+    float X = 0.0f;
+    float Y = 0.0f;
+    [branch] if (Shape.x > 0.0f)
+    {
+        AcWindWakePush(Spot.x, Spot.y, Spot.z, Start.x, Start.y, Start.z, Start.w, End.x, End.y, End.z, End.w,
+            Shape.x, Shape.y, Shape.z, Hz, X, Y);
+    }
+    return float2(X, Y);
+}
+#endif
+
+#ifndef __cplusplus
+/**
+ * The gust force at Absolute (cm, rebase-stable XY) at Time, from what MPC_AcWeather carries (BiomeWind's XY,
+ * WindPhaseOffset's XY, SnowWindBlend): the fronts every plant spring feels, as AcWindGust::Force reads them on
+ * the CPU. 0 between fronts, about 1 at a strong front's peak. Fire and contained water both answer it.
+ */
+float AcWindGustAt(float2 Wind, float2 PhaseOffset, float Snow, float2 Absolute, float Time)
+{
+    float Size = length(Wind);
+    if (Size < 0.0001f) { return 0.0f; }
+    float2 Direction = Wind / Size;
+    float Along = dot(Absolute, Direction) + PhaseOffset.x;
+    float Across = dot(Absolute, float2(-Direction.y, Direction.x)) + PhaseOffset.y;
+    float Amount = saturate(Size);
+    float Storm = smoothstep(0.9f, 1.0f, Amount);
+    float Strong = AcWindStrongFronts(smoothstep(0.2f, 0.9f, Amount), Storm);
+    float Gust = AcWindGustForce(AcWindGustFieldPhase(Along, Across, Time, Storm), Strong);
+    return lerp(Gust, AcWindSnowDrive(Along, Across, Time), saturate(Snow));
+}
+#endif
+
+#undef AC_WIND_GUST_PERIOD
+#undef AC_WIND_GUST_RISE
+#undef AC_WIND_WAKE_RISE
+#undef AC_WIND_WAKE_SPREAD_CM_PER_S
+#undef AC_WIND_WAKE_LOW_CM
+#undef AC_WIND_OUT
+#undef AC_WIND_INLINE
+#endif

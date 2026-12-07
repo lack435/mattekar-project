@@ -1,0 +1,238 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using ACSetupWizard;
+
+internal static partial class Program
+{
+    // Setup's windows lay out against the brand palette and theme. A colour renamed in
+    // assets/brand/codex_palette.json, or a style a window names that Theme.xaml lacks, fails here
+    // rather than as a broken window in front of a player.
+    private static Task SetupScreensLayOut() => OnUiThread(() =>
+    {
+        using TestDirectory root = new();
+        foreach ((string name, Window window) in SetupScreens(root.Path))
+        {
+            Size size = LayOut(window);
+            True(size.Width > 0 && size.Height > 0, $"{name} lays out");
+        }
+        Contains("SIL Open Font License", CodexDialog.LicenceText(), "the faces' licence");
+        Contains("MIT License", CodexDialog.LicenceText(), "Mattekar's licence");
+
+        // A root too long for the release says why and what to do, not "something went wrong".
+        MainWindow refused = new(new StartOptions { Root = root.Path });
+        refused.FinishRun(2, RootTooLongProblem);
+        Equal("Setup cannot install here", refused.DoneTitle.Text, "the refusal's title");
+        Equal(RootTooLongProblem, refused.DoneText.Text, "the refusal's text");
+        refused.FinishRun(2);
+        Equal("Something went wrong", refused.DoneTitle.Text, "any other failure");
+    });
+
+    /// <summary>What setup says for a 113-character root and release 2026.09.28.6 with long paths off.</summary>
+    private static string RootTooLongProblem => InstallPathLimit.Problem(
+        @"D:\Users\player\Documents\My Games\Asheron's Call community builds\Mattekar test installs\September 2026\Mattekar",
+        FsrVersion, [FsrPath], longPathsEnabled: false)!;
+
+    // Install needs the player's agreement to the terms (#1806), on both install pages.
+    private static Task InstallNeedsTheTerms() => OnUiThread(() =>
+    {
+        using TestDirectory root = new();
+        MainWindow window = new(new StartOptions { Root = root.Path });
+        False(window.NextBtn.IsEnabled, "Install before agreeing");
+        window.AgreeBox.IsChecked = true;
+        True(window.NextBtn.IsEnabled, "Install once agreed");
+        window.Show(1);
+        window.DatBox.Text = root.Path;                  // no .dat files there
+        False(window.NextBtn.IsEnabled, "agreed, but no game files");
+        window.AgreeBox.IsChecked = false;
+        window.FinishRun(0);
+        True(window.NextBtn.IsEnabled, "Close needs no agreement");
+    });
+
+    // A game folder with the DATs alone (a copy of the DATs) installs with nothing more to set: player
+    // builds run native, with no acclient.exe (#6607).
+    private static Task GameFolderWithoutClientInstallsWithoutANote() => OnUiThread(() =>
+    {
+        using TestDirectory root = new();
+        string datsOnly = GameFolder(root.Path, "dats-only");
+
+        MainWindow window = new(new StartOptions { Root = root.Path });
+        window.AgreeBox.IsChecked = true;
+        window.Show(1);
+        window.DatBox.Text = datsOnly;
+        True(window.NextBtn.IsEnabled, "a folder without the client installs");
+        Equal("Found the game files.", window.DatStatus.Text, "no client note");
+        window.FinishRun(0);
+        False(window.DoneNote.Text.Contains(PlayerLayout.HostConfigName), "no note on the done page");
+    });
+
+    /// <summary>A game folder with setup's four DATs.</summary>
+    private static string GameFolder(string parent, string name)
+    {
+        string folder = Path.Combine(parent, name);
+        Directory.CreateDirectory(folder);
+        foreach (string file in new[] { "client_portal.dat", "client_cell_1.dat", "client_highres.dat",
+                                        "client_local_English.dat" })
+        {
+            File.WriteAllBytes(Path.Combine(folder, file), [0]);
+        }
+        return folder;
+    }
+
+    /// <summary>`render-screens &lt;dir&gt;`: every setup screen as a PNG (2x), drawn offscreen with no
+    /// window shown, for reviewing the look against assets/brand/README.md.</summary>
+    private static async Task<int> RenderSetupScreens(string directory)
+    {
+        await OnUiThread(() =>
+        {
+            Directory.CreateDirectory(directory);
+            using TestDirectory root = new();
+            foreach ((string name, Window window) in SetupScreens(root.Path))
+            {
+                string path = Path.Combine(directory, name + ".png");
+                Render(window, path);
+                Console.WriteLine(path);
+            }
+        });
+        return 0;
+    }
+
+    /// <summary>Every page of the setup window and every dialog, in a representative state.</summary>
+    private static IEnumerable<(string Name, Window Window)> SetupScreens(string root)
+    {
+        MainWindow Page(string? dat = null) => new(new StartOptions { Root = root, DatDir = dat });
+
+        yield return ("01-welcome", Page());
+        MainWindow missing = Page(FindRepoRoot());   // a folder, but no .dat files: the error state
+        missing.Show(1);
+        yield return ("02-game-files-missing", missing);
+        string dats = GameFolder(root, "dats");
+        MainWindow custom = Page(dats);
+        custom.Show(1);
+        yield return ("03-game-files", custom);
+
+        MainWindow running = Page();
+        running.Show(2);
+        running.PhaseText.Text = "Step 3 of 5: reading the game's models and textures";
+        running.Bar.Value = 42;
+        running.EtaText.Text = "Very rough time remaining: about 3 min";
+        yield return ("04-installing", running);
+        MainWindow details = Page();
+        details.Show(2);
+        details.PhaseText.Text = "Downloading Mattekar: 8,112 of 19,080 files (905 of 2,081 MB)";
+        details.Bar.Value = 43;
+        details.DetailsBtn.Content = "Hide details";
+        details.LogBox.Visibility = Visibility.Visible;
+        details.LogBox.Text = string.Join("\n", Enumerable.Range(1, 12).Select(
+            index => $"[wizard] download: {index * 700:N0} of 19,080 files ({index * 76}/2081 MB)"));
+        yield return ("05-installing-details", details);
+        MainWindow updating = Page();
+        updating.ShowUpdating("2026.10.02.1");
+        updating.PhaseText.Text = "Step 4 of 5: installing the content";
+        updating.Bar.Value = 71;
+        updating.EtaText.Text = "Very rough time remaining: under a minute";
+        yield return ("06-updating", updating);
+
+        foreach ((string name, int code) in new[] { ("07-done", 0), ("08-stopped", -1), ("09-failed", 1) })
+        {
+            MainWindow done = Page();
+            done.FinishRun(code);
+            yield return (name, done);
+        }
+        MainWindow refused = Page();
+        refused.FinishRun(2, RootTooLongProblem);
+        yield return ("09b-root-too-long", refused);
+
+        string installed = Path.Combine(root, "installed");
+        Directory.CreateDirectory(installed);
+        ModsRoot(installed, ["AcSampleUiMod", "Compass", "OldRadar"],
+            "[host] mods: loading AcSampleUiMod",
+            "[host] mods: skipped OldRadar: it was cooked by engine 5.7.4; this build is 5.8.3");
+        MainWindow mods = new(new StartOptions { Root = installed });
+        mods.ShowMods();
+        yield return ("07c-mods", mods);
+
+        yield return ("10-update-prompt", new UpdatePrompt("2026.09.27.1", "2026.10.02.1"));
+        yield return ("11-switch-prompt", new UpdatePrompt("2026.10.02.3", "2026.09.30.1", "stable", "beta"));
+        yield return ("12-stop-setup", MainWindow.StopDialog(null));
+        yield return ("13-game-not-found", MainWindow.GameNotFoundDialog("Folder not found."));
+        yield return ("14-update-not-finished", MainWindow.UpdateNotFinishedDialog(
+            "2026.10.02.1", "2026.09.27.1", "it did not finish (code 1).", root));
+        yield return ("14b-update-root-too-long", MainWindow.UpdateNotFinishedDialog(
+            "2026.10.02.1", "2026.09.27.1", RootTooLongProblem, root));
+        yield return ("14c-newer-setup-needed", MainWindow.NewerSetupNeededDialog("2026.09.27.1",
+            new NewerSetupNeededException(PlayerRelease.NewerSetupNeeded("2026.10.02.1")).Message));
+        yield return ("15-terms-and-licences", CodexDialog.TermsAndLicences());
+        yield return ("16-uninstall-prompt", new UninstallPrompt(PlayerLayout.DefaultRoot, hasSettings: true));
+        yield return ("17-uninstalling", new UninstallProgress());
+        yield return ("18-uninstalled", UninstallCommand.ResultDialog(PlayerLayout.DefaultRoot, [], [], settingsKept: true));
+        yield return ("19-uninstalled-with-leftovers", UninstallCommand.ResultDialog(
+            PlayerLayout.DefaultRoot, [Path.Combine(PlayerLayout.DefaultRoot, "versions", "2026.09.29.1", "game", "install.lock")],
+            [Path.Combine(PlayerLayout.DefaultRoot, "notes.txt")], settingsKept: false));
+    }
+
+    /// <summary>Lays a window's content out at the size the window would give it; returns that size.</summary>
+    private static Size LayOut(Window window)
+    {
+        FrameworkElement content = (FrameworkElement)window.Content;
+        double width = double.IsNaN(window.Width) ? 640 : window.Width - 16;
+        double height = window.SizeToContent == SizeToContent.Height ? double.PositiveInfinity : window.Height - 39;
+        content.Measure(new Size(width, height));
+        Size size = new(width, double.IsInfinity(height) ? content.DesiredSize.Height : height);
+        content.Arrange(new Rect(size));
+        content.UpdateLayout();
+        return size;
+    }
+
+    private static void Render(Window window, string path)
+    {
+        Size size = LayOut(window);
+        const double scale = 2;   // by rendering at 192 dpi
+        DrawingVisual page = new();
+        using (DrawingContext drawing = page.RenderOpen())
+        {
+            drawing.DrawRectangle(window.Background, null, new Rect(size));
+            // The window's own area, not the painted content's bounds (margins stay margins).
+            VisualBrush content = new((Visual)window.Content)
+            {
+                ViewboxUnits = BrushMappingMode.Absolute,
+                Viewbox = new Rect(size),
+                Stretch = Stretch.None,
+            };
+            drawing.DrawRectangle(content, null, new Rect(size));
+        }
+        RenderTargetBitmap bitmap = new((int)(size.Width * scale), (int)(size.Height * scale), 96 * scale,
+                                        96 * scale, PixelFormats.Pbgra32);
+        bitmap.Render(page);
+        PngBitmapEncoder encoder = new();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using FileStream stream = File.Create(path);
+        encoder.Save(stream);
+    }
+
+    /// <summary>Runs WPF work on a fresh STA thread under setup's own App (its theme resources).</summary>
+    private static Task OnUiThread(Action work)
+    {
+        TaskCompletionSource done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Thread thread = new(() =>
+        {
+            try
+            {
+                if (Application.Current is null)
+                {
+                    new App().InitializeComponent();
+                }
+                work();
+                done.SetResult();
+            }
+            catch (Exception exception)
+            {
+                done.SetException(exception);
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        return done.Task;
+    }
+}

@@ -1,0 +1,72 @@
+{
+  "asset_id": "tundra-juniper-mat",
+  "authored_revision": 7,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_snow_tundra_corner.py",
+    "export_collection": "AUTHORED_EXPORT",
+    "object": "SM_TundraJuniperMat",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Low juniper mat",
+  "export": {
+    "format": "glb",
+    "relative_path": "exports/snow-tundra-corner/tundra-juniper-mat.glb",
+    "sha256": "36572ba892e8a8cdc74c42717eaf2c8ff4a012d2fe01afdebcc1b33ce3c124d8"
+  },
+  "geometry": {
+    "bounds": {
+      "max_m": [
+        1.0444781,
+        0.6973551,
+        0.270968
+      ],
+      "min_m": [
+        -0.7850237,
+        -0.6140329,
+        0.0032575
+      ],
+      "size_m": [
+        1.8295017,
+        1.311388,
+        0.2677106
+      ]
+    },
+    "layer": "Micro",
+    "pivot_convention": "bottom-centered",
+    "placement_note": "Low collisionless alpine accent.",
+    "triangles": 3688,
+    "vertices": 3490,
+    "wind_color_attribute": "COLOR_0",
+    "wind_color_channel": "A"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "relative_path": "exports/snow-tundra-corner/tundra-juniper-mat.mesh.json",
+    "schema": "mattekar.authored-static-mesh.v1",
+    "sha256": "2ba01c1d827c93ba7f3230cb122a8e8427bc5239ff16e248a573f44fbaa193d6"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "Original geometry and vertex colors from written art direction. No reference pixels, geometry, textures or extracted measurements are inputs.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "Selected for bounded snow/tundra provider trial; not final art acceptance. Decorative only; no gameplay or permanent snow painted onto the assets."
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/snow-tundra-corner/snow-tundra-corner.blend",
+    "scripts/blender/generate_snow_tundra_corner.py",
+    "scripts/blender/generate_temperate_forest_kit.py",
+    "scripts/blender/generate_temperate_spell_botanicals.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "integrated"
+}

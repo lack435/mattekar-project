@@ -1,0 +1,165 @@
+{
+  "about": "Resolver cases for the prefab light slots (#2927), run by both the C++ resolver (AcPrefabLightSlotsTests.cpp) and the offline inventory (tools/lighting/prefab_light_inventory.py) so the two cannot drift. Each case gives a room in the slot table's own schema, the light sources and prop boxes already in the copy (prefab-local cm), and the expected state of every slot plus the resolved light count.",
+  "cases": [
+    {
+      "name": "a rotated oil lamp yields to light at its wicks and lights at an uncovered mount",
+      "room": {"name": "elbow", "cells": ["0x00010000"], "minimum": 2, "slots": [
+        {"id": "near", "kind": "oil_lamp", "location": [0, 0, 150], "yaw": 90, "covers_cm": 10},
+        {"id": "far", "kind": "oil_lamp", "priority": 1, "location": [300, 0, 150]}
+      ]},
+      "lights": [[-28, 0, 208]],
+      "props": [],
+      "expected": {"near": "suppressed", "far": "lit"},
+      "light_count": 2
+    },
+    {
+      "name": "a native-lit room claims its connected cells without added fixtures",
+      "room": {"name": "loft", "cells": ["0x00010000", "0x00010001"], "minimum": 3, "slots": []},
+      "lights": [[-300, 0, 250], [0, 300, 250], [300, 0, 250]],
+      "props": [],
+      "expected": {},
+      "light_count": 3
+    },
+    {
+      "name": "an empty room lights its slots in priority order up to the minimum",
+      "room": {"name": "r", "cells": ["0x00010000"], "minimum": 3, "slots": [
+        {"id": "c", "kind": "fixture", "setup": "0x020001BD", "priority": 2, "location": [-300, 0, 300]},
+        {"id": "a", "kind": "wall_torch", "priority": 0, "location": [0, 0, 150]},
+        {"id": "b", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [300, 0, 300]}
+      ]},
+      "lights": [],
+      "props": [],
+      "expected": {"c": "lit", "a": "lit", "b": "lit"},
+      "light_count": 3
+    },
+    {
+      "name": "lights the copy already has stand in for slots",
+      "room": {"name": "r", "cells": ["0x00010000"], "minimum": 3, "slots": [
+        {"id": "a", "kind": "wall_torch", "priority": 0, "location": [0, 0, 150]},
+        {"id": "b", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [300, 0, 300]},
+        {"id": "c", "kind": "fixture", "setup": "0x020001BD", "priority": 2, "location": [-300, 0, 300]}
+      ]},
+      "lights": [[1000, 1000, 0], [1000, -1000, 0]],
+      "props": [],
+      "expected": {"a": "lit", "b": "not_needed", "c": "not_needed"},
+      "light_count": 3
+    },
+    {
+      "name": "a light on a slot's spot suppresses that slot and the next one lights",
+      "room": {"name": "r", "cells": ["0x00010000"], "minimum": 3, "slots": [
+        {"id": "a", "kind": "wall_torch", "priority": 0, "location": [0, 0, 150]},
+        {"id": "b", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [300, 0, 300]},
+        {"id": "c", "kind": "fixture", "setup": "0x020001BD", "priority": 2, "location": [-300, 0, 300]}
+      ]},
+      "lights": [[310, 20, 290]],
+      "props": [],
+      "expected": {"a": "lit", "b": "suppressed", "c": "lit"},
+      "light_count": 3
+    },
+    {
+      "name": "a prop in a rotated slot's clearance blocks it and the room comes up short",
+      "room": {"name": "r", "cells": ["0x00010000"], "minimum": 3, "slots": [
+        {"id": "a", "kind": "wall_torch", "priority": 0, "location": [0, 0, 150], "yaw": 90},
+        {"id": "b", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [300, 0, 300]},
+        {"id": "c", "kind": "fixture", "setup": "0x020001BD", "priority": 2, "location": [-300, 0, 300]}
+      ]},
+      "lights": [],
+      "props": [{"min": [-60, -10, 140], "max": [-30, 10, 200]}],
+      "expected": {"a": "blocked", "b": "lit", "c": "lit"},
+      "light_count": 2
+    },
+    {
+      "name": "a prop beside the clearance and a flat rug inside it block nothing",
+      "room": {"name": "r", "cells": ["0x00010000"], "minimum": 1, "slots": [
+        {"id": "a", "kind": "wall_torch", "priority": 0, "location": [0, 0, 150]}
+      ]},
+      "lights": [],
+      "props": [{"min": [30, 0, 140], "max": [60, 40, 200]}, {"min": [-50, -50, 148], "max": [50, 50, 152]}],
+      "expected": {"a": "lit"},
+      "light_count": 1
+    },
+    {
+      "name": "a required slot ignores the count and suppression but defers to props",
+      "room": {"name": "r", "cells": ["0x00010000"], "minimum": 0, "slots": [
+        {"id": "keep", "kind": "wall_torch", "priority": 5, "location": [0, 500, 150], "required": true},
+        {"id": "gone", "kind": "wall_torch", "priority": 0, "location": [0, -500, 150], "required": true},
+        {"id": "fill", "kind": "wall_torch", "priority": 1, "location": [500, 0, 150]}
+      ]},
+      "lights": [[0, 528, 208]],
+      "props": [{"min": [-10, -490, 140], "max": [10, -470, 220]}],
+      "expected": {"keep": "lit", "gone": "blocked", "fill": "not_needed"},
+      "light_count": 2
+    },
+    {
+      "name": "equal priorities resolve by id",
+      "room": {"name": "r", "cells": ["0x00010000"], "minimum": 1, "slots": [
+        {"id": "zeta", "kind": "fixture", "setup": "0x020001BD", "priority": 0, "location": [0, 0, 300]},
+        {"id": "mu", "kind": "fixture", "setup": "0x020001BD", "priority": 0, "location": [400, 0, 300]}
+      ]},
+      "lights": [],
+      "props": [],
+      "expected": {"zeta": "not_needed", "mu": "lit"},
+      "light_count": 1
+    },
+    {
+      "name": "covers_cm and an explicit clearance override the kind's defaults",
+      "room": {"name": "r", "cells": ["0x00010000"], "minimum": 3, "slots": [
+        {"id": "near", "kind": "fixture", "setup": "0x020001BD", "priority": 0, "location": [0, 0, 300], "covers_cm": 20},
+        {"id": "wide", "kind": "fixture", "setup": "0x02000081", "priority": 1, "location": [500, 0, 600],
+         "clearance": {"min": [-100, -100, -30], "max": [100, 100, 180]}}
+      ]},
+      "lights": [[50, 0, 300]],
+      "props": [{"min": [580, -10, 700], "max": [620, 10, 760]}],
+      "expected": {"near": "lit", "wide": "blocked"},
+      "light_count": 2
+    },
+    {
+      "name": "a gloomy copy lights only its gloomy slots, to the gloomy minimum, even past a required one",
+      "gloomy": true,
+      "room": {"name": "r", "cells": ["0x00010000"], "minimum": 3, "gloomy_minimum": 1, "slots": [
+        {"id": "chandelier", "kind": "fixture", "setup": "0x02000081", "priority": 0, "location": [0, 0, 600], "required": true},
+        {"id": "torch-a", "kind": "wall_torch", "priority": 1, "location": [300, 0, 150], "gloomy": true},
+        {"id": "torch-b", "kind": "wall_torch", "priority": 2, "location": [-300, 0, 150], "gloomy": true}
+      ]},
+      "lights": [],
+      "props": [],
+      "expected": {"chandelier": "not_needed", "torch-a": "lit", "torch-b": "not_needed"},
+      "light_count": 1
+    },
+    {
+      "name": "a lived copy of the same room ignores the gloomy marks",
+      "room": {"name": "r", "cells": ["0x00010000"], "minimum": 3, "gloomy_minimum": 1, "slots": [
+        {"id": "chandelier", "kind": "fixture", "setup": "0x02000081", "priority": 0, "location": [0, 0, 600], "required": true},
+        {"id": "torch-a", "kind": "wall_torch", "priority": 1, "location": [300, 0, 150], "gloomy": true},
+        {"id": "torch-b", "kind": "wall_torch", "priority": 2, "location": [-300, 0, 150], "gloomy": true}
+      ]},
+      "lights": [],
+      "props": [],
+      "expected": {"chandelier": "lit", "torch-a": "lit", "torch-b": "lit"},
+      "light_count": 3
+    },
+    {
+      "name": "architecture placed as a static never blocks, a stair-sized prop does",
+      "room": {"name": "r", "cells": ["0x00010000"], "minimum": 2, "slots": [
+        {"id": "in-shell", "kind": "fixture", "setup": "0x020001BC", "priority": 0, "location": [0, 0, 230]},
+        {"id": "on-stair", "kind": "fixture", "setup": "0x020001BC", "priority": 1, "location": [600, 0, 230]}
+      ]},
+      "lights": [],
+      "props": [{"min": [-400, -400, 0], "max": [400, 400, 1560]}, {"min": [500, -100, 0], "max": [1050, 100, 480]}],
+      "expected": {"in-shell": "lit", "on-stair": "blocked"},
+      "light_count": 1
+    },
+    {
+      "name": "a gloomy copy of a room that marks no gloomy slots may light any of them",
+      "gloomy": true,
+      "room": {"name": "r", "cells": ["0x00010000"], "minimum": 2, "slots": [
+        {"id": "a", "kind": "wall_torch", "priority": 0, "location": [300, 0, 150]},
+        {"id": "b", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-300, 0, 300]}
+      ]},
+      "lights": [],
+      "props": [],
+      "expected": {"a": "lit", "b": "lit"},
+      "light_count": 2
+    }
+  ]
+}

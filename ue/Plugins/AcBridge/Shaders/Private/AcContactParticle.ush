@@ -1,0 +1,256 @@
+#ifndef AC_CONTACT_PARTICLE_INCLUDED
+#define AC_CONTACT_PARTICLE_INCLUDED
+
+// Procedural sprite shapes for footstep contact bursts (M_AcContactSprite). The emitter picks
+// the shape through Dynamic Parameter X; every shape is soft-edged so no sprite reads as a
+// flat disc, and each particle's random seed varies its silhouette.
+//   0 puff    - billowing dust/snow/ash with a noisy edge and a darker underside
+//   1 droplet - thin velocity-aligned water droplet with a bright core
+//   2 ripple  - ground-aligned expanding ring pair
+//   3 leaf    - tumbling leaf silhouette with a midrib
+//   4 grit    - small irregular clump or grain
+//   5 powder  - granular snow spray: fine bright specks over a thin haze, no billow
+//   6 glint   - twinkling ice-crystal sparkle
+//   7 wet grit - a mud clod that reflects the sky, so wet mud reads on dark ground
+//   8 mud water - a droplet of silty water, lighter than the mud it comes off
+//   9 ember    - a flickering live ember (self-lit; the emitter supplies the hot colour)
+
+float AcContactHash(float2 P)
+{
+	P = frac(P * float2(123.34, 456.21));
+	P += dot(P, P + 45.32);
+	return frac(P.x * P.y);
+}
+
+float AcContactNoise(float2 P)
+{
+	float2 I = floor(P);
+	float2 F = frac(P);
+	float2 U = F * F * (3.0 - 2.0 * F);
+	float A = AcContactHash(I);
+	float B = AcContactHash(I + float2(1.0, 0.0));
+	float C = AcContactHash(I + float2(0.0, 1.0));
+	float D = AcContactHash(I + float2(1.0, 1.0));
+	return lerp(lerp(A, B, U.x), lerp(C, D, U.x), U.y);
+}
+
+float AcContactFbm(float2 P)
+{
+	float Sum = 0.0;
+	float Amplitude = 0.5;
+	for (int Octave = 0; Octave < 3; ++Octave)
+	{
+		Sum += Amplitude * AcContactNoise(P);
+		P = P * 2.03 + 17.1;
+		Amplitude *= 0.5;
+	}
+	return Sum / 0.875;
+}
+
+float2 AcContactRotate(float2 Q, float Angle)
+{
+	float S, C;
+	sincos(Angle, S, C);
+	return float2(C * Q.x - S * Q.y, S * Q.x + C * Q.y);
+}
+
+float4 AcContactPuff(float2 Q, float Seed, float3 Tint)
+{
+	float2 R = AcContactRotate(Q, Seed * 6.2831);
+	float N = AcContactFbm(R * 2.6 + Seed * 31.7);
+	// The noise carves a billowing silhouette while the core stays dense; the final falloff
+	// only softens what the carve leaves, so the edge reads as cloud lobes, not a blurred disc.
+	float Body = saturate(1.0 - length(Q));
+	float Density = saturate((N * 1.25 + Body * 0.9 - 0.85) * 2.2) * smoothstep(0.0, 0.35, Body);
+	// Lit from above: the underside (+V) reads denser and darker.
+	float Shade = lerp(1.1, 0.72, saturate(Q.y * 0.5 + 0.5));
+	return float4(Tint * Shade, Density);
+}
+
+float4 AcContactDroplet(float2 Q, float3 Tint)
+{
+	float Along = abs(Q.y);
+	float Width = 0.6 * sqrt(saturate(1.0 - Along * Along));
+	float Across = abs(Q.x) / max(Width, 0.001);
+	float Body = saturate(1.0 - Across);
+	Body *= Body;
+	float Core = saturate(1.0 - Across * 1.8) * saturate(1.0 - Along * 1.3);
+	// Water reads by its highlight: push the core toward white so a streak survives against
+	// bright ground and temporal AA. Dark tints keep their colour with only a small wet glint.
+	float Lightness = saturate(dot(Tint, float3(0.3, 0.59, 0.11)) * 1.4);
+	float3 Color = lerp(Tint * 1.15, float3(1.0, 1.0, 1.0), (0.1 + 0.6 * Lightness) * Core);
+	return float4(Color, Body * (0.7 + 0.3 * Core));
+}
+
+float4 AcContactRipple(float2 Q, float Seed, float3 Tint)
+{
+	float R = length(Q);
+	float Wobble = (AcContactNoise(AcContactRotate(Q, Seed * 6.2831) * 3.0 + Seed * 11.0) - 0.5) * 0.06;
+	float Outer = exp(-pow((R - 0.8 + Wobble) / 0.07, 2.0));
+	float Inner = 0.45 * exp(-pow((R - 0.52 + Wobble) / 0.055, 2.0));
+	float Edge = saturate((1.0 - R) * 12.0);
+	return float4(lerp(Tint, float3(1.0, 1.0, 1.0), 0.1), (Outer + 0.8 * Inner) * Edge);
+}
+
+float4 AcContactLeaf(float2 Q, float Seed, float Time)
+{
+	// Squash across the blade with a per-leaf flip so a camera-facing sprite reads as a leaf
+	// tumbling through 3D; the back face is duller.
+	float Flip = cos(Time * (5.0 + 6.0 * Seed) + Seed * 40.0);
+	float2 P = float2(Q.x / max(abs(Flip), 0.25), Q.y);
+	float Along = P.y;
+	float Half = 0.42 * pow(saturate(1.0 - Along * Along), 0.7) * (1.0 - 0.25 * Along);
+	float Blade = saturate((Half - abs(P.x)) * 18.0) * step(Along, 0.9);
+	float Stem = saturate((0.035 - abs(P.x)) * 40.0) * step(0.78, Along) * step(Along, 1.0);
+	float Rib = 1.0 - 0.35 * saturate((0.03 - abs(P.x)) * 40.0);
+	float3 Brown = float3(0.42, 0.26, 0.09);
+	float3 Ochre = float3(0.62, 0.44, 0.14);
+	float3 Faded = float3(0.34, 0.36, 0.12);
+	float3 Hue = lerp(Brown, Ochre, frac(Seed * 7.13));
+	Hue = lerp(Hue, Faded, step(0.72, frac(Seed * 3.71)));
+	float Face = Flip < 0.0 ? 0.78 : 1.0;
+	return float4(Hue * Rib * Face, max(Blade, Stem));
+}
+
+// Clumps and grains read by their shaded underside, which is what separates a white snow
+// clump from the white snow it came off: lit on top, cool and darker underneath.
+static const float3 AcContactCoolUnderside = float3(0.55, 0.62, 0.78);
+static const float3 AcContactWarmUnderside = float3(0.5, 0.42, 0.36);
+
+float3 AcContactUndersideShade(float2 Q, float3 Tint, float3 Under)
+{
+	float Amount = pow(saturate(Q.y * 0.5 + 0.5), 1.5);
+	return lerp(Tint * 1.05, Tint * Under, Amount);
+}
+
+// Lumpy clump silhouette alpha.
+float AcContactClumpAlpha(float2 Q, float Seed)
+{
+	float2 R = AcContactRotate(Q, Seed * 6.2831);
+	float Lumpy = length(R * float2(1.0, 1.35)) *
+		(0.85 + 0.3 * AcContactNoise(R * 2.5 + Seed * 9.0));
+	return saturate((1.0 - Lumpy) * 5.0);
+}
+
+float4 AcContactGrit(float2 Q, float Seed, float3 Tint)
+{
+	return float4(AcContactUndersideShade(Q, Tint, AcContactCoolUnderside) *
+		lerp(0.8, 1.05, frac(Seed * 5.3)), AcContactClumpAlpha(Q, Seed));
+}
+
+float4 AcContactWetGrit(float2 Q, float Seed, float3 Tint)
+{
+	// A dark brown clod (warm underside, not snow's cool one) carrying a wet film. Mud matches
+	// the ground it comes off in tone, so what separates it is the gloss: a crisp band of sky
+	// reflection along the upper edge and a sharp specular glint, over a body that stays mud.
+	float Alpha = AcContactClumpAlpha(Q, Seed);
+	float3 Color = AcContactUndersideShade(Q, Tint, AcContactWarmUnderside) *
+		lerp(0.85, 1.05, frac(Seed * 5.3));
+	float Top = saturate(-Q.y * 1.4 - 0.15);
+	Color = lerp(Color, float3(0.45, 0.47, 0.5), 0.55 * Top * Top);
+	float Spot = saturate(1.0 - length(Q - float2(-0.2, -0.32)) / 0.2);
+	Spot *= Spot;
+	Color = lerp(Color, float3(1.0, 0.97, 0.92), 0.9 * Spot);
+	return float4(Color, Alpha);
+}
+
+float4 AcContactMudWater(float2 Q, float3 Tint)
+{
+	// Silty water is lighter than wet mud and, being water, carries a bright highlight along
+	// its core, so the spray reads as a splash where the clods alone would blend in.
+	float3 Silt = saturate(Tint * 4.0 + float3(0.08, 0.08, 0.08));
+	float Along = abs(Q.y);
+	float Width = 0.6 * sqrt(saturate(1.0 - Along * Along));
+	float Across = abs(Q.x) / max(Width, 0.001);
+	float Body = saturate(1.0 - Across);
+	Body *= Body;
+	float Core = saturate(1.0 - Across * 1.6) * saturate(1.0 - Along * 1.2);
+	float3 Color = lerp(Silt, float3(0.92, 0.9, 0.86), 0.5 * Core);
+	return float4(Color, Body * (0.75 + 0.25 * Core));
+}
+
+float4 AcContactPowder(float2 Q, float Seed, float3 Tint)
+{
+	// Kicked snow is grains, not smoke: a thin haze carries dense bright specks.
+	float2 R = AcContactRotate(Q, Seed * 6.2831);
+	float Body = saturate(1.0 - length(Q));
+	Body *= Body;
+	float Grain = AcContactNoise(R * 9.0 + Seed * 17.0);
+	float Specks = smoothstep(0.55, 0.8, Grain);
+	float Density = Body * (0.4 + 0.8 * Specks);
+	return float4(AcContactUndersideShade(Q, Tint, AcContactCoolUnderside) *
+		lerp(0.92, 1.12, Specks), saturate(Density));
+}
+
+float4 AcContactGlint(float2 Q, float Seed, float Time, float3 Tint)
+{
+	float R = length(Q);
+	float Core = exp(-R * R * 18.0);
+	float2 A = abs(AcContactRotate(Q, Seed * 3.14159));
+	float Rays = exp(-A.x * 30.0) * exp(-A.y * 3.0) + exp(-A.y * 30.0) * exp(-A.x * 3.0);
+	float Twinkle = 0.55 + 0.45 * sin(Time * 25.0 + Seed * 60.0);
+	return float4(lerp(Tint, float3(1.0, 1.0, 1.0), 0.6), saturate((Core + 0.5 * Rays) * Twinkle));
+}
+
+float4 AcContactEmber(float2 Q, float Seed, float Time, float3 Tint)
+{
+	float R2 = dot(Q, Q);
+	// The sprite is mostly glow: a small hot core inside a soft halo that carries the ember at
+	// follow-camera distance, where the core alone is under a pixel.
+	float Core = exp(-R2 * 14.0);
+	float Halo = exp(-R2 * 5.0) * 0.5;
+	float Flicker = 0.7 + 0.3 * sin(Time * 18.0 + Seed * 40.0);
+	return float4(Tint * (0.6 + 1.4 * Core), saturate((Core * 1.3 + Halo) * Flicker));
+}
+
+float4 AcContactSprite(float2 UV, float Shape, float Seed, float Time, float4 Tint,
+	float IntersectionFade)
+{
+	float2 Q = UV * 2.0 - 1.0;
+	float4 Result;
+	if (Shape < 0.5)
+	{
+		Result = AcContactPuff(Q, Seed, Tint.rgb);
+	}
+	else if (Shape < 1.5)
+	{
+		Result = AcContactDroplet(Q, Tint.rgb);
+	}
+	else if (Shape < 2.5)
+	{
+		// A ripple lies on the ground it would otherwise fade into.
+		Result = AcContactRipple(Q, Seed, Tint.rgb);
+		IntersectionFade = 1.0;
+	}
+	else if (Shape < 3.5)
+	{
+		Result = AcContactLeaf(Q, Seed, Time);
+	}
+	else if (Shape < 4.5)
+	{
+		Result = AcContactGrit(Q, Seed, Tint.rgb);
+	}
+	else if (Shape < 5.5)
+	{
+		Result = AcContactPowder(Q, Seed, Tint.rgb);
+	}
+	else if (Shape < 6.5)
+	{
+		Result = AcContactGlint(Q, Seed, Time, Tint.rgb);
+	}
+	else if (Shape < 7.5)
+	{
+		Result = AcContactWetGrit(Q, Seed, Tint.rgb);
+	}
+	else if (Shape < 8.5)
+	{
+		Result = AcContactMudWater(Q, Tint.rgb);
+	}
+	else
+	{
+		Result = AcContactEmber(Q, Seed, Time, Tint.rgb);
+	}
+	return float4(Result.rgb, saturate(Result.a * Tint.a * IntersectionFade));
+}
+
+#endif

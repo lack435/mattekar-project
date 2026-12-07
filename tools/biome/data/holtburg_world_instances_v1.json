@@ -1,0 +1,2128 @@
+{
+ "schema": "mattekar.town-world-instances.v1",
+ "word": "0xA9B4",
+ "units": "AC landblock-local metres; cell is the low 16 bits of obj_Cell_Id",
+ "provenance": "ACEmulator/ACE-World-16PY-Patches master d8a541f3c15d14c35c67da9fe6b0c986b616676e Database/Patches/6 LandBlockExtendedData/A9B4.sql (supersedes ACE-World-16PY master 8bcf8f5f3f71dde51c9ebdbacdaf553dd8308aa5); class names from AC-ACCPP/Content-Tracking main 2a7b86e37ee113276de88eacfae8581b65adbb30 weenielist.csv",
+ "instances": [
+  {
+   "guid": "0x7A9B4000",
+   "wcid": 412,
+   "name": "Door",
+   "class_name": "door-aluvian-house",
+   "kind": "door",
+   "cell": 256,
+   "pos_m": [
+    84.1029,
+    131.542,
+    66.0
+   ],
+   "rot": [
+    -0.707107,
+    0.0,
+    0.0,
+    -0.707107
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4001",
+   "wcid": 143,
+   "name": "Chest",
+   "class_name": "chest",
+   "kind": "container",
+   "cell": 261,
+   "pos_m": [
+    78.1179,
+    136.892,
+    69.5
+   ],
+   "rot": [
+    -0.999994,
+    0.0,
+    0.0,
+    -0.003491
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4002",
+   "wcid": 143,
+   "name": "Chest",
+   "class_name": "chest",
+   "kind": "container",
+   "cell": 270,
+   "pos_m": [
+    74.3679,
+    123.867,
+    66.0
+   ],
+   "rot": [
+    -0.25038,
+    0.0,
+    0.0,
+    -0.968148
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4003",
+   "wcid": 412,
+   "name": "Door",
+   "class_name": "door-aluvian-house",
+   "kind": "door",
+   "cell": 0,
+   "pos_m": [
+    73.0729,
+    131.542,
+    66.0
+   ],
+   "rot": [
+    0.707107,
+    0.0,
+    0.0,
+    -0.707107
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4004",
+   "wcid": 143,
+   "name": "Chest",
+   "class_name": "chest",
+   "kind": "container",
+   "cell": 273,
+   "pos_m": [
+    35.2318,
+    162.404,
+    66.0125
+   ],
+   "rot": [
+    0.923879,
+    0.0,
+    0.0,
+    -0.382684
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4005",
+   "wcid": 412,
+   "name": "Door",
+   "class_name": "door-aluvian-house",
+   "kind": "door",
+   "cell": 0,
+   "pos_m": [
+    27.7346,
+    155.735,
+    66.0
+   ],
+   "rot": [
+    0.923879,
+    0.0,
+    0.0,
+    -0.382684
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4006",
+   "wcid": 412,
+   "name": "Door",
+   "class_name": "door-aluvian-house",
+   "kind": "door",
+   "cell": 0,
+   "pos_m": [
+    33.6743,
+    155.629,
+    66.0
+   ],
+   "rot": [
+    0.92388,
+    0.0,
+    0.0,
+    0.382683
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4007",
+   "wcid": 143,
+   "name": "Chest",
+   "class_name": "chest",
+   "kind": "container",
+   "cell": 279,
+   "pos_m": [
+    159.049,
+    130.662,
+    66.01
+   ],
+   "rot": [
+    -0.383489,
+    0.0,
+    0.0,
+    0.923546
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4008",
+   "wcid": 143,
+   "name": "Chest",
+   "class_name": "chest",
+   "kind": "container",
+   "cell": 283,
+   "pos_m": [
+    153.983,
+    129.552,
+    69.01
+   ],
+   "rot": [
+    0.381878,
+    0.0,
+    0.0,
+    0.924213
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4009",
+   "wcid": 412,
+   "name": "Door",
+   "class_name": "door-aluvian-house",
+   "kind": "door",
+   "cell": 0,
+   "pos_m": [
+    148.525,
+    131.611,
+    66.0
+   ],
+   "rot": [
+    -0.924213,
+    0.0,
+    0.0,
+    0.381878
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B400A",
+   "wcid": 412,
+   "name": "Door",
+   "class_name": "door-aluvian-house",
+   "kind": "door",
+   "cell": 0,
+   "pos_m": [
+    159.73,
+    133.93,
+    66.0
+   ],
+   "rot": [
+    0.381878,
+    0.0,
+    0.0,
+    0.924213
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B400B",
+   "wcid": 143,
+   "name": "Chest",
+   "class_name": "chest",
+   "kind": "container",
+   "cell": 291,
+   "pos_m": [
+    106.57,
+    132.413,
+    69.04
+   ],
+   "rot": [
+    0.171929,
+    0.0,
+    0.0,
+    -0.985109
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B400C",
+   "wcid": 412,
+   "name": "Door",
+   "class_name": "door-aluvian-house",
+   "kind": "door",
+   "cell": 0,
+   "pos_m": [
+    104.16,
+    141.17,
+    66.0
+   ],
+   "rot": [
+    0.0,
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B400D",
+   "wcid": 412,
+   "name": "Door",
+   "class_name": "door-aluvian-house",
+   "kind": "door",
+   "cell": 0,
+   "pos_m": [
+    110.72,
+    133.43,
+    66.0
+   ],
+   "rot": [
+    -0.710799,
+    0.0,
+    0.0,
+    -0.703395
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B400E",
+   "wcid": 143,
+   "name": "Chest",
+   "class_name": "chest",
+   "kind": "container",
+   "cell": 302,
+   "pos_m": [
+    58.975,
+    138.605,
+    69.055
+   ],
+   "rot": [
+    0.764359,
+    0.0,
+    0.0,
+    -0.644791
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B400F",
+   "wcid": 412,
+   "name": "Door",
+   "class_name": "door-aluvian-house",
+   "kind": "door",
+   "cell": 0,
+   "pos_m": [
+    57.3,
+    139.91,
+    66.01
+   ],
+   "rot": [
+    0.0,
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4010",
+   "wcid": 412,
+   "name": "Door",
+   "class_name": "door-aluvian-house",
+   "kind": "door",
+   "cell": 0,
+   "pos_m": [
+    52.805,
+    134.955,
+    65.995
+   ],
+   "rot": [
+    0.707107,
+    0.0,
+    0.0,
+    -0.707107
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4011",
+   "wcid": 412,
+   "name": "Door",
+   "class_name": "door-aluvian-house",
+   "kind": "door",
+   "cell": 0,
+   "pos_m": [
+    54.255,
+    133.605,
+    68.995
+   ],
+   "rot": [
+    0.0,
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4012",
+   "wcid": 412,
+   "name": "Door",
+   "class_name": "door-aluvian-house",
+   "kind": "door",
+   "cell": 0,
+   "pos_m": [
+    55.29,
+    137.31,
+    69.0
+   ],
+   "rot": [
+    0.707107,
+    0.0,
+    0.0,
+    -0.707107
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4013",
+   "wcid": 143,
+   "name": "Chest",
+   "class_name": "chest",
+   "kind": "container",
+   "cell": 331,
+   "pos_m": [
+    135.71,
+    9.88,
+    97.02
+   ],
+   "rot": [
+    0.0,
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4014",
+   "wcid": 143,
+   "name": "Chest",
+   "class_name": "chest",
+   "kind": "container",
+   "cell": 331,
+   "pos_m": [
+    132.5,
+    9.95,
+    97.02
+   ],
+   "rot": [
+    0.0,
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4015",
+   "wcid": 412,
+   "name": "Door",
+   "class_name": "door-aluvian-house",
+   "kind": "door",
+   "cell": 0,
+   "pos_m": [
+    132.56,
+    17.115,
+    94.0
+   ],
+   "rot": [
+    0.0,
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4016",
+   "wcid": 412,
+   "name": "Door",
+   "class_name": "door-aluvian-house",
+   "kind": "door",
+   "cell": 0,
+   "pos_m": [
+    136.29,
+    5.155,
+    94.0
+   ],
+   "rot": [
+    0.707107,
+    0.0,
+    0.0,
+    -0.707107
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4017",
+   "wcid": 412,
+   "name": "Door",
+   "class_name": "door-aluvian-house",
+   "kind": "door",
+   "cell": 340,
+   "pos_m": [
+    104.06,
+    30.99,
+    94.025
+   ],
+   "rot": [
+    1.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4018",
+   "wcid": 412,
+   "name": "Door",
+   "class_name": "door-aluvian-house",
+   "kind": "door",
+   "cell": 340,
+   "pos_m": [
+    110.935,
+    30.99,
+    94.0
+   ],
+   "rot": [
+    1.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4019",
+   "wcid": 412,
+   "name": "Door",
+   "class_name": "door-aluvian-house",
+   "kind": "door",
+   "cell": 341,
+   "pos_m": [
+    107.51,
+    31.515,
+    94.0
+   ],
+   "rot": [
+    0.0,
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B401A",
+   "wcid": 412,
+   "name": "Door",
+   "class_name": "door-aluvian-house",
+   "kind": "door",
+   "cell": 0,
+   "pos_m": [
+    97.49,
+    36.0,
+    94.0
+   ],
+   "rot": [
+    0.707107,
+    0.0,
+    0.0,
+    -0.707107
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B401B",
+   "wcid": 412,
+   "name": "Door",
+   "class_name": "door-aluvian-house",
+   "kind": "door",
+   "cell": 0,
+   "pos_m": [
+    118.51,
+    36.0,
+    94.0
+   ],
+   "rot": [
+    -0.707107,
+    0.0,
+    0.0,
+    -0.707107
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B401C",
+   "wcid": 412,
+   "name": "Door",
+   "class_name": "door-aluvian-house",
+   "kind": "door",
+   "cell": 0,
+   "pos_m": [
+    107.51,
+    41.015,
+    97.5
+   ],
+   "rot": [
+    0.0,
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B401D",
+   "wcid": 143,
+   "name": "Chest",
+   "class_name": "chest",
+   "kind": "container",
+   "cell": 362,
+   "pos_m": [
+    75.8177,
+    38.3856,
+    94.0125
+   ],
+   "rot": [
+    0.927836,
+    0.0,
+    0.0,
+    0.372988
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B401E",
+   "wcid": 412,
+   "name": "Door",
+   "class_name": "door-aluvian-house",
+   "kind": "door",
+   "cell": 0,
+   "pos_m": [
+    75.7347,
+    33.7347,
+    94.0
+   ],
+   "rot": [
+    0.92388,
+    0.0,
+    0.0,
+    -0.382683
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B401F",
+   "wcid": 412,
+   "name": "Door",
+   "class_name": "door-aluvian-house",
+   "kind": "door",
+   "cell": 0,
+   "pos_m": [
+    81.6744,
+    33.6286,
+    94.0
+   ],
+   "rot": [
+    0.923879,
+    0.0,
+    0.0,
+    0.382684
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4020",
+   "wcid": 716,
+   "name": "Monyra the Jeweler",
+   "class_name": "holtburgjeweler",
+   "kind": "npc",
+   "cell": 279,
+   "pos_m": [
+    157.19,
+    135.298,
+    66.12
+   ],
+   "rot": [
+    0.972978,
+    0.0,
+    0.0,
+    0.230899
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4021",
+   "wcid": 718,
+   "name": "Shopkeeper Renald the Elder",
+   "class_name": "holtburgshopkeep",
+   "kind": "npc",
+   "cell": 321,
+   "pos_m": [
+    139.234,
+    18.3293,
+    94.005
+   ],
+   "rot": [
+    0.987067,
+    0.0,
+    0.0,
+    -0.160311
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4022",
+   "wcid": 710,
+   "name": "Barkeeper Wilomine",
+   "class_name": "holtburgbarkeeper",
+   "kind": "npc",
+   "cell": 341,
+   "pos_m": [
+    108.766,
+    34.9263,
+    94.08
+   ],
+   "rot": [
+    0.724172,
+    0.0,
+    0.0,
+    -0.68962
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4023",
+   "wcid": 717,
+   "name": "Scribe Renald the Younger",
+   "class_name": "holtburgscribe",
+   "kind": "npc",
+   "cell": 319,
+   "pos_m": [
+    131.4,
+    12.24,
+    94.005
+   ],
+   "rot": [
+    1.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4024",
+   "wcid": 714,
+   "name": "Fispur Ansel the Grocer",
+   "class_name": "holtburggrocer",
+   "kind": "npc",
+   "cell": 362,
+   "pos_m": [
+    78.9714,
+    38.5313,
+    94.005
+   ],
+   "rot": [
+    0.999925,
+    0.0,
+    0.0,
+    0.012217
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4025",
+   "wcid": 719,
+   "name": "Ecutha the Tailor",
+   "class_name": "holtburgtailor",
+   "kind": "npc",
+   "cell": 298,
+   "pos_m": [
+    56.52,
+    132.0,
+    66.12
+   ],
+   "rot": [
+    -0.999994,
+    0.0,
+    0.0,
+    0.003492
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4026",
+   "wcid": 712,
+   "name": "Sedor Wystan the Blacksmith",
+   "class_name": "holtburgblacksmith",
+   "kind": "npc",
+   "cell": 256,
+   "pos_m": [
+    87.48,
+    131.04,
+    66.005
+   ],
+   "rot": [
+    0.920164,
+    0.0,
+    0.0,
+    0.391534
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4027",
+   "wcid": 715,
+   "name": "Thelnoth Cort the Healer",
+   "class_name": "holtburghealer",
+   "kind": "npc",
+   "cell": 273,
+   "pos_m": [
+    30.0196,
+    159.683,
+    66.005
+   ],
+   "rot": [
+    0.997503,
+    0.0,
+    0.0,
+    0.070627
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4028",
+   "wcid": 713,
+   "name": "Sontella Dagroff the Bowyer",
+   "class_name": "holtburgbowyer",
+   "kind": "npc",
+   "cell": 289,
+   "pos_m": [
+    100.56,
+    135.6,
+    66.12
+   ],
+   "rot": [
+    0.746783,
+    0.0,
+    0.0,
+    -0.665067
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4029",
+   "wcid": 704,
+   "name": "The Taut String",
+   "class_name": "holtburgbowyersign",
+   "kind": "sign",
+   "cell": 0,
+   "pos_m": [
+    111.294,
+    131.409,
+    66.12
+   ],
+   "rot": [
+    0.713862,
+    0.0,
+    0.0,
+    0.700287
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B402A",
+   "wcid": 709,
+   "name": "Ecutha's Raiments",
+   "class_name": "holtburgtailorsign",
+   "kind": "sign",
+   "cell": 0,
+   "pos_m": [
+    55.7352,
+    140.704,
+    66.12
+   ],
+   "rot": [
+    0.000873,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B402B",
+   "wcid": 705,
+   "name": "Fispur's Foodstuffs",
+   "class_name": "holtburggrocersign",
+   "kind": "sign",
+   "cell": 0,
+   "pos_m": [
+    83.0935,
+    34.4459,
+    94.08
+   ],
+   "rot": [
+    0.926529,
+    0.0,
+    0.0,
+    0.376224
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B402C",
+   "wcid": 706,
+   "name": "Thelnoth's Remedies",
+   "class_name": "holtburghealersign",
+   "kind": "sign",
+   "cell": 0,
+   "pos_m": [
+    36.5961,
+    157.826,
+    66.12
+   ],
+   "rot": [
+    0.920845,
+    0.0,
+    0.0,
+    0.389928
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B402D",
+   "wcid": 708,
+   "name": "Helm and Shield",
+   "class_name": "holtburgpubsign",
+   "kind": "sign",
+   "cell": 0,
+   "pos_m": [
+    119.146,
+    37.3987,
+    94.08
+   ],
+   "rot": [
+    0.709571,
+    0.0,
+    0.0,
+    0.704634
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B402E",
+   "wcid": 707,
+   "name": "Monyra's Jewels",
+   "class_name": "holtburgjewelersign",
+   "kind": "sign",
+   "cell": 0,
+   "pos_m": [
+    145.9,
+    132.545,
+    66.12
+   ],
+   "rot": [
+    0.896003,
+    0.0,
+    0.0,
+    -0.444049
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B402F",
+   "wcid": 385,
+   "name": "Cow Generator",
+   "class_name": "cow-generator",
+   "kind": "generator",
+   "cell": 0,
+   "pos_m": [
+    111.6,
+    158.04,
+    66.0
+   ],
+   "rot": [
+    1.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4032",
+   "wcid": 5033,
+   "name": "Flinrala Ryndmad",
+   "class_name": "holtburgflinrala",
+   "kind": "npc",
+   "cell": 361,
+   "pos_m": [
+    103.072,
+    45.6977,
+    94.005
+   ],
+   "rot": [
+    0.196955,
+    0.0,
+    0.0,
+    -0.980413
+   ],
+   "link_child": true
+  },
+  {
+   "guid": "0x7A9B4033",
+   "wcid": 2304,
+   "name": "Archmage Cindrue",
+   "class_name": "holtburgarchmage",
+   "kind": "npc",
+   "cell": 283,
+   "pos_m": [
+    152.347,
+    132.546,
+    69.005
+   ],
+   "rot": [
+    -0.375336,
+    0.0,
+    0.0,
+    -0.926889
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4034",
+   "wcid": 4769,
+   "name": "Collector Aluvian Gen",
+   "class_name": "collectoraluviangen",
+   "kind": "generator",
+   "cell": 0,
+   "pos_m": [
+    87.2695,
+    156.115,
+    66.005
+   ],
+   "rot": [
+    -0.402981,
+    0.0,
+    0.0,
+    0.915208
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4035",
+   "wcid": 921,
+   "name": "Holtburg",
+   "class_name": "holtburgsign",
+   "kind": "sign",
+   "cell": 0,
+   "pos_m": [
+    94.597,
+    156.033,
+    66.005
+   ],
+   "rot": [
+    1.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4036",
+   "wcid": 174,
+   "name": "Well",
+   "class_name": "well",
+   "kind": "well",
+   "cell": 0,
+   "pos_m": [
+    90.12,
+    157.8,
+    66.0
+   ],
+   "rot": [
+    1.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4037",
+   "wcid": 8377,
+   "name": "Beer Keg",
+   "class_name": "beerkeg",
+   "kind": "container",
+   "cell": 348,
+   "pos_m": [
+    109.733,
+    32.9863,
+    95.0349
+   ],
+   "rot": [
+    -0.713101,
+    0.0,
+    0.0,
+    -0.701061
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4038",
+   "wcid": 12050,
+   "name": "Agent of the Arcanum",
+   "class_name": "agentwritrefuge_xp",
+   "kind": "npc",
+   "cell": 370,
+   "pos_m": [
+    163.152,
+    5.80392,
+    94.005
+   ],
+   "rot": [
+    0.978524,
+    0.0,
+    0.0,
+    0.206132
+   ],
+   "link_child": true
+  },
+  {
+   "guid": "0x7A9B4039",
+   "wcid": 7923,
+   "name": "Linkable Monster Generator ( 3 Min.)",
+   "class_name": "linkmonstergen3minutes",
+   "kind": "generator",
+   "cell": 370,
+   "pos_m": [
+    163.283,
+    7.1682,
+    94.005
+   ],
+   "rot": [
+    -0.185739,
+    0.0,
+    0.0,
+    0.982599
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B403A",
+   "wcid": 412,
+   "name": "Door",
+   "class_name": "door-aluvian-house",
+   "kind": "door",
+   "cell": 368,
+   "pos_m": [
+    155.429,
+    15.8632,
+    94.0
+   ],
+   "rot": [
+    0.0,
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B403B",
+   "wcid": 12304,
+   "name": "Agent of the Arcanum ",
+   "class_name": "arcanumagentsign",
+   "kind": "sign",
+   "cell": 0,
+   "pos_m": [
+    150.459,
+    17.8832,
+    94.005
+   ],
+   "rot": [
+    0.330031,
+    0.0,
+    0.0,
+    -0.94397
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B403C",
+   "wcid": 7923,
+   "name": "Linkable Monster Generator ( 3 Min.)",
+   "class_name": "linkmonstergen3minutes",
+   "kind": "generator",
+   "cell": 0,
+   "pos_m": [
+    60.9059,
+    153.535,
+    66.005
+   ],
+   "rot": [
+    -0.981916,
+    0.0,
+    0.0,
+    0.189318
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4041",
+   "wcid": 14930,
+   "name": "Wedding Planner",
+   "class_name": "plannerwedding",
+   "kind": "npc",
+   "cell": 370,
+   "pos_m": [
+    163.045,
+    8.72678,
+    94.005
+   ],
+   "rot": [
+    -0.465144,
+    0.0,
+    0.0,
+    -0.885235
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4044",
+   "wcid": 16919,
+   "name": "Pedestal Weak Spot",
+   "class_name": "doorpedestal",
+   "kind": "decor",
+   "cell": 0,
+   "pos_m": [
+    60.916,
+    156.505,
+    66.0
+   ],
+   "rot": [
+    -0.696382,
+    0.0,
+    0.0,
+    -0.717671
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4047",
+   "wcid": 19457,
+   "name": "Fireworks Generator",
+   "class_name": "fireworksgen",
+   "kind": "generator",
+   "cell": 0,
+   "pos_m": [
+    65.366,
+    156.432,
+    73.0
+   ],
+   "rot": [
+    0.017051,
+    0.0,
+    0.0,
+    -0.999855
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B404A",
+   "wcid": 19717,
+   "name": "Mannikin Foundry Portal",
+   "class_name": "portallowstatuedungeonnorestrict",
+   "kind": "portal",
+   "cell": 374,
+   "pos_m": [
+    78.9654,
+    156.997,
+    60.805
+   ],
+   "rot": [
+    -0.698103,
+    0.0,
+    0.0,
+    0.715998
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B404B",
+   "wcid": 19196,
+   "name": "Nullified Statue of a Drudge",
+   "class_name": "statuedrudgenull",
+   "kind": "decor",
+   "cell": 0,
+   "pos_m": [
+    65.2771,
+    156.796,
+    72.8123
+   ],
+   "rot": [
+    -0.007741,
+    0.0,
+    0.0,
+    0.99997
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B404D",
+   "wcid": 23631,
+   "name": "April 2003 Raining Mad Cows Gen",
+   "class_name": "eventmadcowgen",
+   "kind": "generator",
+   "cell": 0,
+   "pos_m": [
+    90.708,
+    89.886,
+    173.259
+   ],
+   "rot": [
+    -0.089292,
+    0.0,
+    0.0,
+    -0.996006
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B404E",
+   "wcid": 9423,
+   "name": "Novedion the Gem Seller",
+   "class_name": "rithwiclugiangemseller",
+   "kind": "npc",
+   "cell": 0,
+   "pos_m": [
+    124.794,
+    31.5153,
+    94.01
+   ],
+   "rot": [
+    -0.090662,
+    0.0,
+    0.0,
+    -0.995882
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B404F",
+   "wcid": 509,
+   "name": "Life Stone",
+   "class_name": "lifestone",
+   "kind": "lifestone",
+   "cell": 0,
+   "pos_m": [
+    81.3304,
+    11.7974,
+    94.005
+   ],
+   "rot": [
+    0.839091,
+    0.0,
+    0.0,
+    -0.543991
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4050",
+   "wcid": 27547,
+   "name": "Bind Stone",
+   "class_name": "bindstone",
+   "kind": "bindstone",
+   "cell": 0,
+   "pos_m": [
+    144.989,
+    41.5477,
+    94.005
+   ],
+   "rot": [
+    -0.419254,
+    0.0,
+    0.0,
+    0.907869
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4051",
+   "wcid": 6096,
+   "name": "Holtburg Meeting Hall Portal",
+   "class_name": "portalallegiancehallholtburg",
+   "kind": "portal",
+   "cell": 378,
+   "pos_m": [
+    159.225,
+    39.0226,
+    96.005
+   ],
+   "rot": [
+    0.941122,
+    0.0,
+    0.0,
+    -0.338067
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4052",
+   "wcid": 7923,
+   "name": "Linkable Monster Generator ( 3 Min.)",
+   "class_name": "linkmonstergen3minutes",
+   "kind": "generator",
+   "cell": 0,
+   "pos_m": [
+    91.8298,
+    23.3139,
+    94.005
+   ],
+   "rot": [
+    -0.361835,
+    0.0,
+    0.0,
+    -0.932242
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4053",
+   "wcid": 27740,
+   "name": "Apprentice Alchemist",
+   "class_name": "collectoralchemyalunewbie",
+   "kind": "npc",
+   "cell": 333,
+   "pos_m": [
+    139.637,
+    8.1292,
+    97.005
+   ],
+   "rot": [
+    -0.850506,
+    0.0,
+    0.0,
+    -0.525965
+   ],
+   "link_child": true
+  },
+  {
+   "guid": "0x7A9B405B",
+   "wcid": 11960,
+   "name": "Destroyed Portal to Redspire",
+   "class_name": "portalredspire_xp",
+   "kind": "portal",
+   "cell": 0,
+   "pos_m": [
+    27.325,
+    137.487,
+    66.5
+   ],
+   "rot": [
+    -0.793566,
+    0.0,
+    0.0,
+    -0.608485
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B405C",
+   "wcid": 5035,
+   "name": "Worcer",
+   "class_name": "holtburgworcer",
+   "kind": "npc",
+   "cell": 361,
+   "pos_m": [
+    107.673,
+    46.0672,
+    94.005
+   ],
+   "rot": [
+    0.049673,
+    0.0,
+    0.0,
+    0.998766
+   ],
+   "link_child": true
+  },
+  {
+   "guid": "0x7A9B405E",
+   "wcid": 30479,
+   "name": "Alfrin",
+   "class_name": "holtburgalfrin",
+   "kind": "npc",
+   "cell": 361,
+   "pos_m": [
+    108.557,
+    45.203,
+    94.005
+   ],
+   "rot": [
+    0.662905,
+    0.0,
+    0.0,
+    0.748703
+   ],
+   "link_child": true
+  },
+  {
+   "guid": "0x7A9B4061",
+   "wcid": 30465,
+   "name": "Alchemy Forge",
+   "class_name": "craftingforgealchemy",
+   "kind": "forge",
+   "cell": 0,
+   "pos_m": [
+    141.557,
+    141.424,
+    66.005
+   ],
+   "rot": [
+    -0.374607,
+    0.0,
+    0.0,
+    -0.927184
+   ],
+   "link_child": true
+  },
+  {
+   "guid": "0x7A9B4062",
+   "wcid": 30467,
+   "name": "Fletching Forge",
+   "class_name": "craftingforgefletching",
+   "kind": "forge",
+   "cell": 0,
+   "pos_m": [
+    104.71,
+    130.18,
+    66.005
+   ],
+   "rot": [
+    1.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "link_child": true
+  },
+  {
+   "guid": "0x7A9B4063",
+   "wcid": 30466,
+   "name": "Cooking Forge",
+   "class_name": "craftingforgecooking",
+   "kind": "forge",
+   "cell": 0,
+   "pos_m": [
+    91.519,
+    37.745,
+    94.005
+   ],
+   "rot": [
+    0.0,
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "link_child": true
+  },
+  {
+   "guid": "0x7A9B4064",
+   "wcid": 30460,
+   "name": "Lockpick Forge",
+   "class_name": "craftingforgelockpick",
+   "kind": "forge",
+   "cell": 0,
+   "pos_m": [
+    122.227,
+    11.9506,
+    94.005
+   ],
+   "rot": [
+    0.707107,
+    0.0,
+    0.0,
+    -0.707107
+   ],
+   "link_child": true
+  },
+  {
+   "guid": "0x7A9B4065",
+   "wcid": 30461,
+   "name": "Salvaging Forge",
+   "class_name": "craftingforgesalvaging",
+   "kind": "forge",
+   "cell": 0,
+   "pos_m": [
+    68.113,
+    131.614,
+    66.005
+   ],
+   "rot": [
+    0.991445,
+    0.0,
+    0.0,
+    -0.130526
+   ],
+   "link_child": true
+  },
+  {
+   "guid": "0x7A9B406B",
+   "wcid": 30696,
+   "name": "Tirenia",
+   "class_name": "royalguardtirenia",
+   "kind": "npc",
+   "cell": 0,
+   "pos_m": [
+    101.926,
+    20.4117,
+    94.005
+   ],
+   "rot": [
+    -0.549961,
+    0.0,
+    0.0,
+    -0.83519
+   ],
+   "link_child": true
+  },
+  {
+   "guid": "0x7A9B406C",
+   "wcid": 7924,
+   "name": "Linkable Monster Generator ( 5 Min.)",
+   "class_name": "linkmonstergen5minutes",
+   "kind": "generator",
+   "cell": 0,
+   "pos_m": [
+    102.483,
+    19.116,
+    94.005
+   ],
+   "rot": [
+    -0.549961,
+    0.0,
+    0.0,
+    -0.83519
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B406D",
+   "wcid": 33970,
+   "name": "Dwennon",
+   "class_name": "dwennon",
+   "kind": "npc",
+   "cell": 30,
+   "pos_m": [
+    72.993,
+    138.441,
+    66.005
+   ],
+   "rot": [
+    -0.999961,
+    0.0,
+    0.0,
+    -0.008833
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B406E",
+   "wcid": 28856,
+   "name": "Renald the Eldest",
+   "class_name": "holtburgrenaldeldest",
+   "kind": "npc",
+   "cell": 41,
+   "pos_m": [
+    128.52,
+    4.95478,
+    94.005
+   ],
+   "rot": [
+    0.320192,
+    0.0,
+    0.0,
+    -0.947353
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4072",
+   "wcid": 33609,
+   "name": "Aluvian Pathwarden Chest",
+   "class_name": "aluvianpathwardenchest",
+   "kind": "container",
+   "cell": 34,
+   "pos_m": [
+    99.0,
+    29.5,
+    94.0
+   ],
+   "rot": [
+    1.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4073",
+   "wcid": 44895,
+   "name": "Alcott",
+   "class_name": "alcott",
+   "kind": "npc",
+   "cell": 25,
+   "pos_m": [
+    83.3001,
+    14.0365,
+    94.005
+   ],
+   "rot": [
+    0.861654,
+    0.0,
+    0.0,
+    -0.507496
+   ],
+   "link_child": true
+  },
+  {
+   "guid": "0x7A9B4074",
+   "wcid": 33596,
+   "name": "Pathwarden Thorolf",
+   "class_name": "pathwardenthorolf",
+   "kind": "npc",
+   "cell": 34,
+   "pos_m": [
+    97.0,
+    27.0,
+    94.005
+   ],
+   "rot": [
+    0.168471,
+    0.0,
+    0.0,
+    -0.985707
+   ],
+   "link_child": true
+  },
+  {
+   "guid": "0x7A9B4075",
+   "wcid": 44891,
+   "name": "Buckminster",
+   "class_name": "buckminster",
+   "kind": "npc",
+   "cell": 355,
+   "pos_m": [
+    104.414,
+    35.1944,
+    94.005
+   ],
+   "rot": [
+    0.999624,
+    0.0,
+    0.0,
+    -0.027431
+   ],
+   "link_child": true
+  },
+  {
+   "guid": "0x7A9B4076",
+   "wcid": 42428,
+   "name": "Ianto",
+   "class_name": "ianto",
+   "kind": "npc",
+   "cell": 298,
+   "pos_m": [
+    60.0283,
+    137.915,
+    66.005
+   ],
+   "rot": [
+    -0.557963,
+    0.0,
+    0.0,
+    -0.829866
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4077",
+   "wcid": 49518,
+   "name": "Asenala",
+   "class_name": "asenala",
+   "kind": "npc",
+   "cell": 283,
+   "pos_m": [
+    155.743,
+    129.897,
+    69.0058
+   ],
+   "rot": [
+    -0.926086,
+    0.0,
+    0.0,
+    -0.377311
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4078",
+   "wcid": 80022,
+   "name": "Pumpkin Buffer Generator",
+   "class_name": "pumpkinbuffergenerator",
+   "kind": "generator",
+   "cell": 25,
+   "pos_m": [
+    78.0959,
+    1.6759,
+    94.005
+   ],
+   "rot": [
+    -0.957382,
+    0.0,
+    0.0,
+    0.288825
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4080",
+   "wcid": 43065,
+   "name": "Portal to Town Network",
+   "class_name": "portaltotownnetwork",
+   "kind": "portal",
+   "cell": 3,
+   "pos_m": [
+    14.3926,
+    55.6124,
+    78.198
+   ],
+   "rot": [
+    0.658662,
+    0.0,
+    0.0,
+    -0.752439
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B4081",
+   "wcid": 42720,
+   "name": "Ealdred",
+   "class_name": "ealdred",
+   "kind": "npc",
+   "cell": 295,
+   "pos_m": [
+    54.1394,
+    136.119,
+    66.005
+   ],
+   "rot": [
+    0.5249,
+    0.0,
+    0.0,
+    -0.851164
+   ],
+   "link_child": true
+  },
+  {
+   "guid": "0x7A9B4082",
+   "wcid": 80225,
+   "name": "Holiday Planner Generator",
+   "class_name": "holidayplannergenerator",
+   "kind": "generator",
+   "cell": 354,
+   "pos_m": [
+    113.198,
+    32.3968,
+    94.005
+   ],
+   "rot": [
+    -0.925914,
+    0.0,
+    0.0,
+    0.377735
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B46A5",
+   "wcid": 1154,
+   "name": "Linkable Monster Generator",
+   "class_name": "linkmonstergen",
+   "kind": "generator",
+   "cell": 34,
+   "pos_m": [
+    112.238,
+    46.3802,
+    94.0
+   ],
+   "rot": [
+    -0.999987,
+    0.0,
+    0.0,
+    0.005026
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B46A6",
+   "wcid": 39748,
+   "name": "Exploration Marker",
+   "class_name": "explorationmarker",
+   "kind": "decor",
+   "cell": 34,
+   "pos_m": [
+    112.238,
+    46.3802,
+    94.0
+   ],
+   "rot": [
+    -0.999987,
+    0.0,
+    0.0,
+    0.005026
+   ],
+   "link_child": true
+  },
+  {
+   "guid": "0x7A9B46A7",
+   "wcid": 1154,
+   "name": "Linkable Monster Generator",
+   "class_name": "linkmonstergen",
+   "kind": "generator",
+   "cell": 34,
+   "pos_m": [
+    114.644,
+    46.356,
+    94.005
+   ],
+   "rot": [
+    0.192584,
+    0.0,
+    0.0,
+    -0.981281
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B46A8",
+   "wcid": 39746,
+   "name": "Sean the Speedy",
+   "class_name": "seanthespeedy",
+   "kind": "npc",
+   "cell": 34,
+   "pos_m": [
+    114.644,
+    46.356,
+    94.005
+   ],
+   "rot": [
+    0.192584,
+    0.0,
+    0.0,
+    -0.981281
+   ],
+   "link_child": true
+  },
+  {
+   "guid": "0x7A9B46A9",
+   "wcid": 44186,
+   "name": "Contract Broker",
+   "class_name": "contractbroker",
+   "kind": "npc",
+   "cell": 354,
+   "pos_m": [
+    114.234,
+    35.0181,
+    94.005
+   ],
+   "rot": [
+    -0.641117,
+    0.0,
+    0.0,
+    -0.767443
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B46AA",
+   "wcid": 44190,
+   "name": "Gawain Cooper",
+   "class_name": "gawaincooper",
+   "kind": "npc",
+   "cell": 354,
+   "pos_m": [
+    113.846,
+    33.048,
+    94.005
+   ],
+   "rot": [
+    -0.839277,
+    0.0,
+    0.0,
+    -0.543704
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B46AB",
+   "wcid": 32085,
+   "name": "Arcanum Refurbisher",
+   "class_name": "arcanumrefurbisher",
+   "kind": "npc",
+   "cell": 370,
+   "pos_m": [
+    159.717,
+    5.48342,
+    94.005
+   ],
+   "rot": [
+    0.899383,
+    0.0,
+    0.0,
+    -0.437162
+   ],
+   "link_child": true
+  },
+  {
+   "guid": "0x7A9B46AC",
+   "wcid": 42736,
+   "name": "Tailor's Apprentice",
+   "class_name": "tailorsapprentice",
+   "kind": "npc",
+   "cell": 298,
+   "pos_m": [
+    61.1951,
+    135.937,
+    66.005
+   ],
+   "rot": [
+    -0.730577,
+    0.0,
+    0.0,
+    -0.68283
+   ],
+   "link_child": true
+  },
+  {
+   "guid": "0x7A9B46AD",
+   "wcid": 39983,
+   "name": "Rand, Game Hunter",
+   "class_name": "",
+   "kind": "unknown",
+   "cell": 50,
+   "pos_m": [
+    154.569,
+    36.2015,
+    96.005
+   ],
+   "rot": [
+    0.052418,
+    0.0,
+    0.0,
+    -0.998625
+   ],
+   "link_child": true
+  },
+  {
+   "guid": "0x7A9B46AE",
+   "wcid": 37518,
+   "name": "Royal Guard",
+   "class_name": "",
+   "kind": "unknown",
+   "cell": 33,
+   "pos_m": [
+    115.251,
+    6.48831,
+    94.005
+   ],
+   "rot": [
+    -0.86921,
+    0.0,
+    0.0,
+    -0.494442
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B46AF",
+   "wcid": 37518,
+   "name": "Royal Guard",
+   "class_name": "",
+   "kind": "unknown",
+   "cell": 5,
+   "pos_m": [
+    9.89043,
+    114.139,
+    66.9818
+   ],
+   "rot": [
+    0.707137,
+    0.0,
+    0.0,
+    0.707076
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B46B0",
+   "wcid": 37518,
+   "name": "Royal Guard",
+   "class_name": "",
+   "kind": "unknown",
+   "cell": 61,
+   "pos_m": [
+    176.73,
+    106.375,
+    65.2775
+   ],
+   "rot": [
+    0.643583,
+    0.0,
+    0.0,
+    -0.765377
+   ],
+   "link_child": false
+  },
+  {
+   "guid": "0x7A9B46B1",
+   "wcid": 40526,
+   "name": "Bottle",
+   "class_name": "",
+   "kind": "unknown",
+   "cell": 341,
+   "pos_m": [
+    108.273,
+    39.4582,
+    94.0
+   ],
+   "rot": [
+    0.085621,
+    0.0,
+    0.0,
+    -0.996328
+   ],
+   "link_child": false
+  }
+ ]
+}

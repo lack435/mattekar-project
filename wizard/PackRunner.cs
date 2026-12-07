@@ -1,0 +1,121 @@
+using System.Diagnostics;
+using System.IO;
+using System.Text.RegularExpressions;
+
+namespace ACSetupWizard;
+
+/// <summary>One parsed [ACPACK] marker from the processor's stdout.</summary>
+public sealed record PackMark(int Phase, int Total, string Step, string Status, double Elapsed);
+
+/// <summary>
+/// Drives the sole cookless content processor and surfaces its [ACPACK] phase markers
+/// + raw log lines as events. The wizard is a THIN front-end (ADR 0004):
+/// all pipeline logic lives in the processor; this class only launches, parses, and
+/// kills. Marker contract:
+///   [ACPACK] phase=&lt;i&gt;/&lt;n&gt; step=&lt;s&gt; status=start|ok|fail elapsed=&lt;sec&gt;
+/// </summary>
+public sealed class PackRunner
+{
+    private static readonly Regex MarkRx = new(
+        @"^\[ACPACK\] phase=(\d+)/(\d+) step=(\S+) status=(start|ok|fail) elapsed=(\d+)",
+        RegexOptions.Compiled);
+
+    /// <summary>Cookless in-place ETA from the 2026-09-26 release rehearsal (a first install:
+    /// about four minutes). Completed markers self-correct.</summary>
+    public static readonly IReadOnlyDictionary<string, double> CooklessExpectedSeconds =
+        new Dictionary<string, double>
+    {
+        ["validate"] = 5, ["base"] = 15, ["export"] = 210, ["place"] = 25,
+    };
+
+    public event Action<PackMark>? Marker;
+    public event Action<string>? Line;
+
+    private Process? _proc;
+
+    /// <summary>Resolve the single DAT-to-Local content processor.</summary>
+    public static string ProcessorScript(string toolsDir)
+    {
+        toolsDir = Path.GetFullPath(toolsDir);
+        return Path.Combine(toolsDir, "rendition", "cookless_content_pack_v1.py");
+    }
+
+    /// <summary>Run the processor on an ADR 0047 version folder where it stands
+    /// (--in-place), with the DAT export and Local work in the shared cache folder. Returns its
+    /// exit code (0/1/2, or -1 on cancel). The caller keeps the durable log (Line).</summary>
+    public async Task<int> RunInPlaceAsync(string pythonExe, string toolsDir, string datDir,
+                                           string cacheDir, CancellationToken ct)
+    {
+        // Absolutize before setting WorkingDirectory: a relative tools path would
+        // otherwise re-resolve against the new cwd and double the prefix.
+        toolsDir = Path.GetFullPath(toolsDir);
+        var psi = new ProcessStartInfo
+        {
+            FileName = pythonExe,
+            WorkingDirectory = Path.GetDirectoryName(toolsDir) ?? toolsDir,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+        };
+        psi.ArgumentList.Add(ProcessorScript(toolsDir));
+        psi.ArgumentList.Add("--dat"); psi.ArgumentList.Add(datDir);
+        psi.ArgumentList.Add("--in-place");
+        psi.ArgumentList.Add("--cache"); psi.ArgumentList.Add(cacheDir);
+        // The embeddable CPython reads no environment settings, but a developer's py launcher
+        // would; unbuffered keeps the markers live either way.
+        psi.Environment["PYTHONUNBUFFERED"] = "1";
+
+        _proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
+        _proc.OutputDataReceived += (_, a) => { if (a.Data is not null) OnLine(a.Data); };
+        _proc.ErrorDataReceived += (_, a) => { if (a.Data is not null) OnLine(a.Data); };
+
+        _proc.Start();
+        _proc.BeginOutputReadLine();
+        _proc.BeginErrorReadLine();
+
+        using var reg = ct.Register(Kill);
+        await _proc.WaitForExitAsync(CancellationToken.None);
+        // WaitForExit(): the async reads may still hold the last lines.
+        _proc.WaitForExit();
+        int rc = ct.IsCancellationRequested ? -1 : _proc.ExitCode;
+        Line?.Invoke($"[wizard] processor exit: {rc}");
+        return rc;
+    }
+
+    private void OnLine(string line)
+    {
+        Line?.Invoke(line);
+        var m = MarkRx.Match(line);
+        if (m.Success)
+        {
+            Marker?.Invoke(new PackMark(
+                int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value),
+                m.Groups[3].Value, m.Groups[4].Value, double.Parse(m.Groups[5].Value)));
+        }
+    }
+
+    /// <summary>Kill the processor and its children (the editor commandlet / UAT tree).
+    /// taskkill /T walks the process tree -- Process.Kill(true) misses grandchildren
+    /// spawned through cmd/bat shims.</summary>
+    public void Kill()
+    {
+        try
+        {
+            if (_proc is { HasExited: false })
+            {
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = "taskkill",
+                    Arguments = $"/PID {_proc.Id} /T /F",
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                })?.WaitForExit(10_000);
+            }
+        }
+        catch (Exception)
+        {
+            // Best effort; the exit path reports -1 regardless.
+        }
+    }
+}

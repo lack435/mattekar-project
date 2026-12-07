@@ -1,0 +1,73 @@
+#ifndef AC_PRECISION_FIELD_INCLUDED
+#define AC_PRECISION_FIELD_INCLUDED
+
+// Procedural material detail that stays exact far from the origin. AC coordinates reach ~49 km,
+// where a float resolves only to about half a centimetre (#3953, #3975). Hash a bounded coordinate
+// (an object frame, AcPrecisionField::AddObjectFrameCm), or use the AcWorld* functions on a custom
+// node's LWC input, never a float absolute position.
+//
+// Arithmetic only: a sin hash (frac(sin(dot(P, ...)) * 43758.5453)) loses its range reduction
+// as the argument grows and degrades into patterns. These are David Hoskins' "Hash without
+// Sine" (MIT; see NOTICE.md), well conditioned for lattice coordinates up to about 1e5.
+
+float AcHash13(float3 P)
+{
+	P = frac(P * 0.1031);
+	P += dot(P, P.zyx + 31.32);
+	return frac((P.x + P.y) * P.z);
+}
+
+float3 AcHash33(float3 P)
+{
+	P = frac(P * float3(0.1031, 0.1030, 0.0973));
+	P += dot(P, P.yxz + 33.33);
+	return frac((P.xxy + P.yxx) * P.zyx);
+}
+
+// Smooth value noise anchored to absolute world position, exact at any coordinate. PositionCm is a
+// custom node's LWC input (precision_field.add_world_position_cm, masked to XY): the cell index and
+// fraction are taken at large-world precision, and the index wraps every 4096 cells so the hash
+// stays well conditioned. OffsetCells moves the field (a drift); Seed decorrelates octaves.
+float AcWorldValueNoise2(FWSVector2 PositionCm, float CellCm, float2 OffsetCells, float Seed)
+{
+	const float Period = 4096.0;
+	FWSVector2 Units = WSAdd(WSMultiply(PositionCm, float2(1.0 / CellCm, 1.0 / CellCm)), WSPromote(OffsetCells));
+	float2 F = WSFracDemote(Units);
+	// floor(Units) mod Period, exact: the scaled integer's fraction times a power of two.
+	float2 C = fmod(round(WSFracDemote(WSMultiplyByPow2(WSFloor(Units), 1.0 / Period)) * Period), Period);
+	float2 C1 = fmod(C + 1.0, Period);
+	F = F * F * (3.0 - 2.0 * F);
+	float H00 = AcHash13(float3(C.x, C.y, Seed));
+	float H10 = AcHash13(float3(C1.x, C.y, Seed));
+	float H01 = AcHash13(float3(C.x, C1.y, Seed));
+	float H11 = AcHash13(float3(C1.x, C1.y, Seed));
+	return lerp(lerp(H00, H10, F.x), lerp(H01, H11, F.x), F.y);
+}
+
+float AcWorldValueNoise2(FWSVector2 PositionCm, float CellCm, float Seed)
+{
+	return AcWorldValueNoise2(PositionCm, CellCm, float2(0.0, 0.0), Seed);
+}
+
+// The 3D counterpart, for fields that vary with height too. CellsPerCm is a frequency per axis (so
+// a field can be anisotropic) and OffsetCells shifts it; both apply at large-world precision.
+float AcWorldValueNoise3(FWSVector3 PositionCm, float3 CellsPerCm, float3 OffsetCells, float Seed)
+{
+	const float Period = 4096.0;
+	FWSVector3 Units = WSAdd(WSMultiply(PositionCm, CellsPerCm), WSPromote(OffsetCells));
+	float3 F = WSFracDemote(Units);
+	float3 C = fmod(round(WSFracDemote(WSMultiplyByPow2(WSFloor(Units), 1.0 / Period)) * Period), Period);
+	float3 C1 = fmod(C + 1.0, Period);
+	F = F * F * (3.0 - 2.0 * F);
+	// Seed moves the lookup to an unrelated part of the hash domain (inputs stay below ~3e4 for
+	// seeds up to 20).
+	const float3 S = Seed * float3(409.0, 821.0, 1229.0);
+	float H000 = AcHash13(float3(C.x, C.y, C.z) + S), H100 = AcHash13(float3(C1.x, C.y, C.z) + S);
+	float H010 = AcHash13(float3(C.x, C1.y, C.z) + S), H110 = AcHash13(float3(C1.x, C1.y, C.z) + S);
+	float H001 = AcHash13(float3(C.x, C.y, C1.z) + S), H101 = AcHash13(float3(C1.x, C.y, C1.z) + S);
+	float H011 = AcHash13(float3(C.x, C1.y, C1.z) + S), H111 = AcHash13(float3(C1.x, C1.y, C1.z) + S);
+	return lerp(lerp(lerp(H000, H100, F.x), lerp(H010, H110, F.x), F.y),
+	            lerp(lerp(H001, H101, F.x), lerp(H011, H111, F.x), F.y), F.z);
+}
+
+#endif

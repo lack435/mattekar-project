@@ -1,0 +1,334 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "AcDomain.h"
+#include "AcCoveredWorldRendering.h"
+#include "AcTeleportGate.generated.h"
+
+class UAcBridgeSubsystem;
+class UAcWorldStreamer;
+class UAcObjectMirror;
+class UAcAssetLibrary;
+class UAcBiomeDressingDomain;
+class UAcCharacterPresentationDomain;
+class UStaticMeshComponent;
+class UInstancedStaticMeshComponent;
+class UPostProcessComponent;
+class UMaterialInstanceDynamic;
+class USceneCaptureComponent2D;
+class UTextureRenderTarget2D;
+class UGameViewportClient;
+class AAcPortalRig;
+class SWidget;
+struct FSlateBrush;
+struct FAcTeleportState;
+struct FAcPreWorldSnapshotState;
+
+/**
+ * Portal-space load-handshake domain (ADR 0012 P1). While the bridge withholds the client's
+ * load-complete ack after a teleport (AcTeleport.AC_TP_ACTIVE), this domain holds a plain
+ * black camera fade so the player never sees the destination pop in, and it tells the bridge
+ * when to release the ack: once UAcWorldStreamer reports the full destination-centered window realized,
+ * it publishes readiness (UAcBridgeSubsystem::PublishStreamReady -> AcInput.ue_ready_*). It
+ * reveals the world when the bridge clears AC_TP_ACTIVE (the server's teleport lock lifts),
+ * with a UE-side max-hold backstop so a stall can never leave the screen black.
+ *
+ * P2 (2026-07-12) replaces the plain black fade with the reproduced portal-space visual. Following
+ * retail (a fullscreen CreatureMode viewport composited over the black-cleared buffer --
+ * re/chorizite/portal-space-render.md), the wormhole is rendered by a SceneCapture2D that sees ONLY
+ * the tunnel funnel (the RE-dumped mesh, visible-in-scene-capture-only) over black, into a render
+ * target; a full-screen HitTestInvisible Slate image draws that RT in the viewport UI pass. Keeping
+ * the composite out of the world is essential: an unbound post-process would also run inside the
+ * SceneCapture and feed PortalRT back into itself. This is camera-INDEPENDENT: the capture looks down
+ * a fixed funnel regardless of the third-person camera. The two captured retail texture layers fill
+ * the tunnel's outer/inner mesh subsets, while an instanced purple particle cloud dissolves and
+ * reforms a simple player silhouette. Swirl U/V scroll supplies the travel motion while the
+ * retail-matched geometry/camera transform stays fixed. Missing assets fall back to the P1 black
+ * camera fade. Registered last (ADR 0010) so it can query the world streamer's state.
+ */
+UCLASS()
+class ACBRIDGE_API UAcTeleportGate : public UAcDomain
+{
+	GENERATED_BODY()
+
+public:
+	/** True while the transition surface owns presentation for a live load. */
+	bool IsHolding() const { return bHolding; }
+#if WITH_DEV_AUTOMATION_TESTS
+	bool OwnsRetailPortalSurface(const SWidget& Widget) const;
+#endif
+	/**
+	 * How many reference frames of loading work each frame does while the hold covers the world: the
+	 * Frame Rate Limit's scale (AcHoldPacing) while holding, 1 otherwise. Domains that tick before the
+	 * gate read last frame's hold, which is one frame late at the hold's edges.
+	 */
+	double GetHoldBudgetScale() const;
+	/** Transition holds begun since the gate started; a script waits for one newer than it saw (ac.Teleport.Status). */
+	int32 GetHoldsBegun() const { return HoldsBegun; }
+	/** Retained across the world teardown until the logout visual hands off to the roster. */
+	bool IsPreWorldPresentationPending() const { return bObservedWorldSession; }
+	/** True once the destination satisfies the exact ACK-release readiness predicate. */
+	bool IsDestinationReady() const { return bDestinationReady; }
+	/** Requests the streamer's portal window for an entry that has no transport hold. */
+	bool IsStreamingNativeWorldEntry(uint32 NativeEpoch, uint32 Landblock) const
+	{
+		return bHolding && bWorldEntryHold && !bSawActive && NativeEpoch != 0 &&
+			NativeEpoch == LastNativeWorldEntryEpoch && Landblock == DestLandblock;
+	}
+	/**
+	 * True while the opaque portal tunnel is held on screen and no collapse/reveal has begun -- the phase
+	 * during which the portal-space loop should sound. This is a pure VISUAL-hold predicate. Whether the
+	 * client has already left portal space (and so stopped dispatching the loop -- the tail to fill) is
+	 * read FRESH from the teleport channel by the audio domain, NOT from this gate's mirrored client-mode
+	 * state: the audio domain ticks before this gate, so a stale mirror could let a fill overlap the
+	 * client's own dispatch on a chained re-entry (issue #1502).
+	 */
+	bool IsHoldingPortalSpaceVisual() const
+	{
+		return bHolding && bPortalActive && !bWorldExitHold
+			&& !bInboundExitPlaying && !bRevealing && !bVisualCompleteAwaitingRelease;
+	}
+	/**
+	 * True while the logout tunnel is on screen, from the world's collapse until the character list
+	 * replaces it (#7338). It outlives the world: the session is gone before the tunnel hands off, so
+	 * this is the portal-space loop's signal on the way out, as IsHoldingPortalSpaceVisual is on the way in.
+	 */
+	bool IsHoldingWorldExitPortalVisual() const
+	{
+		return bHolding && bPortalActive && bWorldExitHold;
+	}
+	/**
+	 * Make the next teleport's hold a fast one, for a survey tool (the Dungeon Atlas): a black cover with no
+	 * portal visual, no minimum hold and no wait for the client's own portal exit, lifted as soon as the player
+	 * is at the destination and it has streamed; the bridge also cuts the client's own portal timers (v167
+	 * ue_fast_portal). The ack gate is unchanged. StartCellId is the player's full cell before the teleport (0
+	 * when unknown): within one landblock, the player leaving it is what says the teleport happened. A hold
+	 * that begins more than a few seconds later is an ordinary one; a fast hold whose player does not arrive
+	 * within a few seconds becomes one. Called while a fast hold runs (the next stop before this one showed),
+	 * it retargets it.
+	 */
+	void RequestFastHold(uint32 DestinationCellId, uint32 StartCellId);
+
+	//~ UAcDomain
+	virtual void Initialize(UAcBridgeSubsystem& Owner) override;
+	virtual void Deinitialize() override;
+	virtual void TickDomain(const FAcFrameContextV2& Ctx, float Dt) override;
+	virtual void OnBridgeLost() override;
+
+private:
+	bool AreDestinationAssetsReady();
+	uint8 LastReadinessMask = MAX_uint8;
+	double LastReadinessHoldStart = 0.0;
+	friend class FAcPortalWorldRenderingTest;
+	friend class FAcPortalLogoutLifecycleTest;
+	friend class FAcNativeLogoutWorldSourceSyncTest;
+	friend class FAcPortalRenditionSwitchTest;
+	friend class FAcLoginLobbyEntryScenarioTest;
+	void TrackWorldExit(const FAcFrameContextV2& Ctx, const FAcTeleportState& Teleport);
+	bool IsNativeReturningToRoster() const;
+	bool IsWorldExitSnapshot(const FAcPreWorldSnapshotState& Snapshot);
+	void ConfirmWorldExit(double Now);
+	bool AdvanceWorldExitVisual(class UWorld* World, double Now);
+	bool ShouldSuspendCoveredWorld(bool bEligible, double NowSeconds);
+	double LastCoveredWorldRenderSeconds = 0.0;
+	void SetCoveredWorldRenderingSuspended(bool bSuspend);
+	void StartHoldFade(class UWorld* World);
+	void RevealFade(class UWorld* World);
+	// Dispatch the portal exit interface cue at most once per transition. The cue leads the visible
+	// collapse (issue #1496): the fixed cosmetic exit calls this at collapse-start, and the
+	// stale-timed, black-fade, and world-entry release paths call it as their reveal begins, so it
+	// fires exactly once however the transition resolves.
+	void DispatchTeleportExitCueOnce();
+	void LogTunnelPerf(double NowSeconds, const TCHAR* Reason);
+	void ResetState();
+
+	// --- TickDomain phases, called in this order ---
+	/** Filter login's one-frame in-world flaps; bOutWorldEntry is true on a witnessed out-of-world -> in-world frame. */
+	void TrackOutOfWorldFrames(const FAcFrameContextV2& Ctx, bool& bOutWorldEntry);
+	/** DEV ac.Portal.DebugHold static portal; bOutHandled is true when it owns this tick (TickDomain returns). */
+	void TickDebugHold(class UWorld* World, bool& bOutHandled);
+	/** Mirror acclient's live exit warp from a successful teleport read; report its rising edge. */
+	void MirrorClientWarp(const FAcTeleportState& T, bool& bOutClientWarpStarted);
+	/** Track the player landblock; bOutJump is true on a reposition of more than one landblock. */
+	void TrackPlayerLandblock(const FAcFrameContextV2& Ctx, bool& bOutJump);
+	/** Begin (or re-arm) a transition hold: reset per-transition state and show the portal or black fade. */
+	void BeginTransitionHold(class UWorld* World, const FAcFrameContextV2& Ctx, const FAcTeleportState& T,
+		bool bJump, bool bNewActive, bool bWorldEntry, bool bWorldExitWarp, bool bClientWarpStarted);
+	/** Adopt the bridge's published destination while it withholds; a change returns a fixed exit to the tunnel. */
+	void RefineDestination(const FAcTeleportState& T, uint32 NativeEntryCellId);
+	/** Evaluate the destination-readiness predicate (min-hold floor + assets); bOutAssetsReady is the asset half. */
+	void UpdateDestinationReadiness(double Now, bool bNativeArrived, bool& bOutAssetsReady);
+	/** Accumulate the variable-duration tunnel frame-time sample. */
+	void SampleTunnelFrame(float Dt);
+	/** Latch native/fallback exit intent and start the fixed inbound exit. */
+	void UpdateExitIntent(const FAcTeleportState& T, double Now, bool bClientWarpStarted,
+		bool bClientExitedEdge, bool bAssetsReady);
+	/** Publish ue_ready once the bridge is withholding, the destination is ready, and the visual allows control. */
+	void PublishDestinationReadyIfAllowed(const FAcTeleportState& Teleport);
+	/** Resolve the hold's release edge: restore control, begin the portal reveal, or hand off to the black fade. */
+	void TickHoldRelease(class UWorld* World, const FAcTeleportState& T, bool bClientExitedEdge);
+
+	// --- P2 portal visual (fullscreen SceneCapture + Slate composite) ---
+	/** Keep the capture and viewport image mounted for the current Effects rendition.
+	 *  Returns false when its assets are unavailable. */
+	bool EnsurePortalSpawned(class UWorld* World);
+	void ReleasePortalVisual();
+	/** Drive travel, dissolve particles, composite opacity, and the exit radial distortion.
+	 *  Warp 0 = undistorted; 1 = the extreme ~180-deg-FOV stretch the exit ramps out of. */
+	void UpdatePortal(class UWorld* World, float Alpha, float Warp = 0.0f);
+	// UpdatePortal stages, called in this order.
+	/** Aspect-correct FOV, exposure and the off-axis spin of the capture eye; returns the spin angle (rad). */
+	float UpdatePortalCaptureView(USceneCaptureComponent2D* CaptureComp, double Now) const;
+	/** Isolated-channel lighting for the tunnel mesh and its key light. */
+	void UpdatePortalTunnelLighting(const AAcPortalRig& Rig, UStaticMeshComponent* TunnelComp) const;
+	/** Remastered exterior-sky formation parameters on the backdrop material. */
+	void UpdatePortalSky(const AAcPortalRig& Rig, double Now, float CaptureSpinRad, const FQuat& BaseQ,
+		const FVector& DesiredCenter, float Scale) const;
+	/** Classic player-dissolve particle instance transforms. */
+	void UpdatePortalDissolveParticles(UInstancedStaticMeshComponent* DissolveComp, float Alpha, double Now) const;
+	/** Advance the visual without depending on a successful shared-memory read. Returns true when a
+	 *  reveal completed and ended the hold. */
+	bool AdvancePortalVisual(class UWorld* World);
+	/** Destroy the actor + viewport widget and clear component/MID/RT refs. */
+	void DespawnPortal();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAcBridgeSubsystem> Subsystem;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAcWorldStreamer> Streamer;
+
+	// The object mirror, cached at Initialize -- consulted alongside Streamer so the portal-space hold
+	// waits for the destination's mirrored objects (NPCs: mesh + anims resident) too, not just its
+	// terrain/scenery (ADR 0014 P2c). Registered before this domain, so non-null here.
+	UPROPERTY(Transient)
+	TObjectPtr<UAcObjectMirror> Mirror;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAcAssetLibrary> Assets;
+
+	/** Added Meso is allowed to lag only while the Biome domain has hidden it. */
+	UPROPERTY(Transient)
+	TObjectPtr<UAcBiomeDressingDomain> BiomeDressing;
+
+	/** The destination's Restored Characters outfits (issue #2722) finish rounding before reveal. */
+	UPROPERTY(Transient)
+	TObjectPtr<UAcCharacterPresentationDomain> Characters = nullptr;
+
+	// The spawned transient rig (AAcPortalRig) holding the capture + tunnel + particle components (null
+	// when not showing). Parked ~5 km up so the funnel never appears in the player's main view; its
+	// co-located SceneCapture renders it via a show-only list into PortalRT, which the gate composites
+	// fullscreen. The rig owns the components as a proper archetype; the gate fills the per-transition
+	// asset-dependent bits (meshes, materials, RT, dissolve instances, show-only list, warp blendable).
+	TWeakObjectPtr<AAcPortalRig> PortalRig;
+	UPROPERTY(Transient)
+	TObjectPtr<UTextureRenderTarget2D> PortalRT;
+	TWeakObjectPtr<UGameViewportClient> PortalViewport;
+	FAcCoveredWorldRendering CoveredWorldRendering;
+	TSharedPtr<SWidget> PortalWidget;
+	TSharedPtr<FSlateBrush> PortalBrush;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> CompositeMID;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> WarpMID;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> DissolveMID;
+	TArray<FVector> DissolveBaseLocations;
+	TArray<FVector> DissolveScatterOffsets;
+	TArray<float> DissolvePhases;
+	TArray<float> DissolveScales;
+
+	bool   bPortalActive = false;    // showing the mesh visual (vs the fallback black fade)
+	bool   bPortalReplacementPending = false; // the active hold lost its capture during a rendition change
+	uint8 MountedPortalRendition = 0; // valid while PortalRig is mounted
+	bool   bPortalTunnelAuthored = false; // authored bore imports along -Y; PortalTunnelBaseRotation turns it to capture +X
+	bool   bRevealing = false;       // synchronized portal/world FOV warp back to player control
+	bool   bDebugWarpActive = false; // DEV: DebugWarp is previewing the exit radial warp statically; gates
+	                                 // the WORLD post-process warp on outside a real reveal
+	double RevealStartSeconds = 0.0;
+	double PortalFirstVisibleSeconds = 0.0; // one-shot entry clock; starts after hidden capture setup
+
+	// acclient's own hidden exit distortion, mirrored from the bridge each tick
+	// (AC_TP_CLIENT_WARP / client_warp). For inbound travel its rising edge is an exit-intent signal,
+	// not Mattekar's visual schedule: variable load time belongs in the ordinary moving tunnel, then UE
+	// plays one fixed cosmetic collapse/reveal after both sides are ready. Logout also owns its
+	// visual clock so native teardown cannot truncate the reversed world -> portal animation.
+	bool   bClientWarpValid = false;
+	float  ClientWarp = 0.0f;
+	bool   bClientModeValid = false; // latest non-lapped v53 creature-mode validity
+	bool   bClientInPortalSpace = false; // latest valid v53 creature-mode level
+	bool   bSawClientWarp = false;   // the native arc was observed; used by logout and stale/fail-safe paths
+	bool   bInboundExitRequested = false; // fresh native intent, or the bounded missing-intent fallback
+	float  MaxClientWarp = 0.0f;     // per-hold peak, used by the inbound fallback release
+	bool   bWorldExitPortalPhase = false; // fixed logout clock has cut from the world to the portal
+	bool   bObservedWorldSession = false;
+	bool   bWorldExitConfirmed = false;
+	uint32 NativeWorldExitEpoch = 0;
+	uint32 LastNativeWorldEntryEpoch = 0;
+	double WorldExitPortalStartSeconds = 0.0;
+	bool   bInboundExitPlaying = false; // fixed-duration portal collapse + world reveal is running
+	bool   bVisualCompleteAwaitingRelease = false; // visual ended; logical hold still gates the native ACK
+	double InboundExitStartSeconds = 0.0;
+	bool   bExitCueDispatched = false; // the exit cue fired for this transition (latched so it leads the collapse once)
+
+	bool   bHolding = false;      // a transition is on-screen (fade held black)
+	int32  HoldsBegun = 0;        // BeginTransitionHold calls; never reset, so a teleport's own hold is told apart
+	bool   bReadySent = false;    // we published ue_ready for this transition's destination
+	bool   bDestinationReady = false; // terrain, scenery, actors, and actor appearance are all realized
+	double DestinationReadyStartSeconds = 0.0; // begins the bounded missing-intent grace
+	bool   bWorldEntryHold = false;   // hold began on a witnessed char-select/loading -> in-world edge
+	bool   bWorldExitHold = false;    // hold began on an idle client-warp edge (logout has no teleport msg)
+	bool   bSawActive = false;    // the bridge confirmed it is withholding (AC_TP_ACTIVE seen);
+	                              // reveal on its falling edge -- covers ready AND fail-safe release
+	bool   bSawClientExited = false; // AC_TP_CLIENT_EXITED is a LEVEL held for the rest of the hold. Latch
+	                                 // it so only a fresh rising edge can serve as late inbound exit intent.
+	bool   bFastHold = false;     // RequestFastHold: black cover, lifted once the player is at FastCell's block
+	uint32 FastCell = 0;          // the full cell a fast hold teleports to
+	uint32 FastStartCell = 0;     // the player's full cell before it (0 unknown)
+	double FastSinceSeconds = 0.0; // when the fast hold began waiting for this target
+	bool   bFastRequestPending = false; // a request not yet taken by a hold
+	uint32 FastRequestCell = 0;
+	uint32 FastRequestStartCell = 0;
+	double FastRequestSeconds = 0.0;
+	uint32 LastPlayerCell = 0;    // the presentation frame's full player cell, with LastLandblock
+	bool   bPlayerCellFresh = false; // this tick's frame read the player's cell (LastPlayerCell is current)
+	/** The player stands in the fast target's landblock, and the teleport has visibly moved them there. */
+	bool IsFastDestinationConfirmed() const;
+	// The fast hold's teleport is still held by the bridge (the cover can lift long before): the client's
+	// fixed portal timers are cut (v167 ue_fast_portal) until the bridge releases it.
+	bool   bFastTeleportLive = false;
+	bool   bFastPortalPublished = false; // the ue_fast_portal level last written
+	bool   bFastPortalKnown = false;     // false until written once on this connection (shmem can outlive us)
+	/** Hold ue_fast_portal up from a fast request until the bridge releases its teleport. */
+	void PublishFastPortal(bool bHaveTeleport, const FAcTeleportState& Teleport, double Now);
+	uint32 DestLandblock = 0;
+	uint32 DestCellId = 0;
+	bool   bDestIndoors = false;
+	double HoldStartSeconds = 0.0;
+	uint32 TunnelFrameCount = 0;     // variable-duration portal-tunnel performance sample
+	uint32 TunnelFramesBelow30 = 0;
+	uint32 TunnelFramesBelow45 = 0;
+	double TunnelFrameSeconds = 0.0;
+	double TunnelWorstFrameSeconds = 0.0;
+	double TunnelPerfStartSeconds = 0.0;
+	double TunnelWallSeconds = 0.0;
+	bool   bTunnelPerfFrozen = false;
+	bool   bTunnelPerfLogged = false;
+
+	// Teleport-seq edge latch (mirrors the bridge one-shot channels): the first observation
+	// only records the seq so an in-progress transition present at attach never starts a
+	// phantom hold; a later change begins a real one.
+	uint32 LastTeleportSeq = 0;
+	bool   bSeqInit = false;
+
+	// Frame-to-frame landblock tracking, so the fade can start on the reposition jump (before
+	// the client's ack) rather than only when the bridge starts withholding -- hides the pop-in.
+	uint32 LastLandblock = 0;
+	bool   bHaveLastLandblock = false;
+	bool   bWarpStateInit = false; // suppress a phantom outbound edge when attaching mid-warp
+	// Unlike the per-transition fields above, this survives OnBridgeLost at the first out-of-world frame. Remembering that such a frame was actually observed lets
+	// the next in-world frame play portal space for character-select -> world, without showing a phantom
+	// transition when UE merely attaches to a client that was already in-world.
+	bool   bObservedOutOfWorld = false;
+	uint32 ConsecutiveOutOfWorldFrames = 0;
+};

@@ -1,0 +1,224 @@
+#include "AcPreWorldNativeCreation.h"
+
+#include "Containers/StringConv.h"
+#include "HAL/PlatformTime.h"
+
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
+
+static int32 NativeCreationIndex(int32 Index, size_t Count)
+{
+	return Index >= 0 && static_cast<size_t>(Index) < Count ? Index : 0;
+}
+
+bool FAcPreWorldNativeCreation::Open(const FString& Directory, bool bAllowExpansion)
+{
+	Rules.bAllowHeritageFourAndSanamar = bAllowExpansion;
+	if (!Portal.Open(std::filesystem::path(*Directory) / "client_portal.dat") ||
+		!AcCore::LoadCharacterGenerationTables(Portal, Tables) || Tables.CharacterGeneration.Heritages.empty())
+	{
+		return false;
+	}
+	Generation = FPlatformTime::Cycles64();
+	if (!Generation)
+	{
+		Generation = 1;
+	}
+	Choice.Heritage = Tables.CharacterGeneration.Heritages.begin()->first;
+	Choice.Gender = 1;
+	Choice.Template = 0;
+	Choice.SkinShade = 0.5;
+	Choice.HairShade = 0.5;
+	if (!Refit(Choice, true, true))
+	{
+		return false;
+	}
+	StateGeneration = 1;
+	BuildCatalog();
+	return true;
+}
+
+bool FAcPreWorldNativeCreation::Refit(AcCore::FCharacterCreation& InOutChoice, bool bResetBuild,
+	bool bResetStartingArea) const
+{
+	const AcCore::FCreationHeritage* Heritage = Tables.FindHeritage(InOutChoice.Heritage);
+	if (!Heritage || Heritage->Genders.empty() || (InOutChoice.Heritage == 4 && !Rules.bAllowHeritageFourAndSanamar))
+	{
+		return false;
+	}
+	if (!Tables.FindGender(InOutChoice.Heritage, InOutChoice.Gender))
+	{
+		InOutChoice.Gender = Heritage->Genders.begin()->first;
+	}
+	const AcCore::FCreationGender& Gender = *Tables.FindGender(InOutChoice.Heritage, InOutChoice.Gender);
+	if (bResetBuild)
+	{
+		// The fitter maps an inherited profession to the Olthoi/Acid template.
+		// Preserve -1 only when the player actually selected a custom build.
+		if (!AcCore::ApplyCharacterCreationTemplate(Tables, InOutChoice))
+		{
+			return false;
+		}
+	}
+	InOutChoice.Eyes = NativeCreationIndex(InOutChoice.Eyes, Gender.Eyes.size());
+	InOutChoice.Nose = NativeCreationIndex(InOutChoice.Nose, Gender.Noses.size());
+	InOutChoice.Mouth = NativeCreationIndex(InOutChoice.Mouth, Gender.Mouths.size());
+	InOutChoice.HairStyle = NativeCreationIndex(InOutChoice.HairStyle, Gender.HairStyles.size());
+	InOutChoice.HairColor = NativeCreationIndex(InOutChoice.HairColor, Gender.HairPaletteSetIds.size());
+	InOutChoice.EyeColor = NativeCreationIndex(InOutChoice.EyeColor, Gender.EyePaletteIds.size());
+	const auto RefitClothing = [&](AcCore::FCreationClothing& Clothing,
+		const std::vector<AcCore::FCreationClothingStyle>& Styles, bool bOptional)
+	{
+		if (bOptional && Clothing.Style == -1)
+		{
+			return true;
+		}
+		Clothing.Style = NativeCreationIndex(Clothing.Style, Styles.size());
+		if (Styles.empty())
+		{
+			return false;
+		}
+		const auto Found = Tables.ClothingPaletteTemplates.find(Styles[Clothing.Style].ClothingTableId);
+		if (Found == Tables.ClothingPaletteTemplates.end() || Found->second.empty())
+		{
+			return false;
+		}
+		if (std::find(Found->second.begin(), Found->second.end(), Clothing.PaletteTemplateId) == Found->second.end())
+		{
+			const auto Offered = std::find_if(Gender.ClothingColors.begin(), Gender.ClothingColors.end(), [&](uint32 Key)
+			{
+				return std::find(Found->second.begin(), Found->second.end(), Key) != Found->second.end();
+			});
+			if (Offered == Gender.ClothingColors.end())
+			{
+				return false;
+			}
+			Clothing.PaletteTemplateId = *Offered;
+		}
+		return true;
+	};
+	if (!RefitClothing(InOutChoice.Headgear, Gender.Headgear, true) ||
+		!RefitClothing(InOutChoice.Shirt, Gender.Shirts, false) ||
+		!RefitClothing(InOutChoice.Trousers, Gender.Trousers, false) ||
+		!RefitClothing(InOutChoice.Footwear, Gender.Footwear, false))
+	{
+		return false;
+	}
+	if (InOutChoice.StartingArea >= Tables.CharacterGeneration.StartingAreas.size() ||
+		(!Rules.bAllowHeritageFourAndSanamar &&
+		 Tables.CharacterGeneration.StartingAreas[InOutChoice.StartingArea].Name == "Sanamar") || bResetStartingArea)
+	{
+		const auto Area = std::find_if(Heritage->PrimaryStartingAreas.begin(), Heritage->PrimaryStartingAreas.end(), [&](int32 Id)
+		{
+			return Id >= 0 && static_cast<size_t>(Id) < Tables.CharacterGeneration.StartingAreas.size() &&
+				(Rules.bAllowHeritageFourAndSanamar || Tables.CharacterGeneration.StartingAreas[Id].Name != "Sanamar");
+		});
+		if (Area == Heritage->PrimaryStartingAreas.end())
+		{
+			return false;
+		}
+		InOutChoice.StartingArea = static_cast<uint32>(*Area);
+	}
+	return true;
+}
+
+bool FAcPreWorldNativeCreation::Apply(const AcPreWorldCreationProposal& Proposal, bool bChooseProfession)
+{
+	if (Proposal.schema != AC_PREWORLD_CREATION_PROPOSAL_SCHEMA ||
+		(static_cast<uint64>(Proposal.catalog_generation_hi) << 32 | Proposal.catalog_generation_lo) != Generation ||
+		Proposal.skill_count > AC_PREWORLD_CREATION_MAX_SKILLS)
+	{
+		return false;
+	}
+	AcCore::FCharacterCreation Next = Choice;
+	Next.Heritage = Proposal.heritage_key;
+	Next.Gender = Proposal.gender_key;
+	if (bChooseProfession)
+	{
+		Next.Template = Proposal.template_index;
+	}
+	Next.StartingArea = Proposal.start_area;
+	Next.Eyes = Proposal.eyes_index;
+	Next.Nose = Proposal.nose_index;
+	Next.Mouth = Proposal.mouth_index;
+	Next.HairColor = Proposal.hair_color_index;
+	Next.EyeColor = Proposal.eye_color_index;
+	Next.HairStyle = Proposal.hair_style_index;
+	Next.SkinShade = Proposal.skin_shade;
+	Next.HairShade = Proposal.hair_shade;
+	const AcCore::FCreationGender* Gender = Tables.FindGender(Next.Heritage, Next.Gender);
+	if (!Gender)
+	{
+		return false;
+	}
+	const auto SetClothing = [&](AcCore::FCreationClothing& Clothing, int32 Style, int32 Color, float Shade)
+	{
+		Clothing.Style = Style;
+		Clothing.Shade = Shade;
+		Clothing.PaletteTemplateId = Color >= 0 && static_cast<size_t>(Color) < Gender->ClothingColors.size() ?
+			Gender->ClothingColors[Color] : 0;
+	};
+	SetClothing(Next.Headgear, Proposal.headgear_style_index, Proposal.headgear_color_index, Proposal.headgear_shade);
+	SetClothing(Next.Shirt, Proposal.shirt_style_index, Proposal.shirt_color_index, Proposal.shirt_shade);
+	SetClothing(Next.Trousers, Proposal.trousers_style_index, Proposal.trousers_color_index, Proposal.trousers_shade);
+	SetClothing(Next.Footwear, Proposal.footwear_style_index, Proposal.footwear_color_index, Proposal.footwear_shade);
+	for (size_t Index = 0; Index < Next.Attributes.size(); ++Index)
+	{
+		Next.Attributes[Index] = static_cast<int32>(Proposal.attributes[Index]);
+	}
+	Next.Skills.clear();
+	for (uint32 Index = 0; Index < Proposal.skill_count; ++Index)
+	{
+		Next.Skills.push_back(static_cast<AcCore::ECreationSkill>(Proposal.skill_levels[Index]));
+	}
+	const bool bHeritageChanged = Next.Heritage != Choice.Heritage;
+	const bool bResetBuild = bHeritageChanged || bChooseProfession;
+	if (!Refit(Next, bResetBuild, bHeritageChanged))
+	{
+		return false;
+	}
+	Next.Name = "Preview";
+	for (double Shade : {Next.SkinShade, Next.HairShade, Next.Headgear.Shade, Next.Shirt.Shade, Next.Trousers.Shade, Next.Footwear.Shade})
+	{
+		if (!std::isfinite(Shade))
+		{
+			return false;
+		}
+	}
+	if (AcCore::ValidateCharacterCreation(Tables, Next, Rules) != AcCore::ECharacterCreationError::None)
+	{
+		return false;
+	}
+	if (!bResetBuild && (Next.Attributes != Choice.Attributes || Next.Skills != Choice.Skills))
+	{
+		Next.Template = AcCore::FitCharacterCreationTemplate(Tables, Next);
+	}
+	Choice = std::move(Next);
+	++StateGeneration;
+	return true;
+}
+
+bool FAcPreWorldNativeCreation::BuildSubmission(const AcPreWorldCreationProposal& Proposal,
+	AcCore::FCharacterCreation& OutChoice, FString& OutReason) const
+{
+	size_t Length = 0;
+	while (Length < sizeof(Proposal.requested_name) && Proposal.requested_name[Length])
+	{
+		++Length;
+	}
+	if (Length == sizeof(Proposal.requested_name))
+	{
+		OutReason = TEXT("Enter a valid character name of at most 32 letters and separators.");
+		return false;
+	}
+	OutChoice = Choice;
+	OutChoice.Name = AcCore::FormatCharacterCreationName(std::string_view(Proposal.requested_name, Length));
+	OutChoice.Template = AcCore::FitCharacterCreationTemplate(Tables, OutChoice);
+	if (AcCore::ValidateCharacterCreation(Tables, OutChoice, Rules) != AcCore::ECharacterCreationError::None)
+	{
+		OutReason = TEXT("The name or character choices are invalid. Review them and try again.");
+		return false;
+	}
+	return true;
+}

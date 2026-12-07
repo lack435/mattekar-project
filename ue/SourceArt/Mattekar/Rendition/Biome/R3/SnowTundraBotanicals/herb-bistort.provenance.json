@@ -1,0 +1,73 @@
+{
+  "asset_id": "herb-bistort",
+  "authored_revision": 1,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_snow_tundra_botanicals.py",
+    "export_collection": "AUTHORED_EXPORT",
+    "object": "SM_HerbBistort",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Bistort",
+  "export": {
+    "format": "glb",
+    "relative_path": "exports/snow-tundra-botanicals/herb-bistort.glb",
+    "sha256": "48e2a21679782cd23908d9c455b8e2b1dedd2d84228bdc506904f71463f335a4"
+  },
+  "geometry": {
+    "bounds": {
+      "max_m": [
+        0.2482526,
+        0.233122,
+        0.5621217
+      ],
+      "min_m": [
+        -0.2630274,
+        -0.1866717,
+        0.004
+      ],
+      "size_m": [
+        0.51128,
+        0.4197937,
+        0.5581217
+      ]
+    },
+    "layer": "Micro",
+    "pivot_convention": "bottom-centered",
+    "placement_note": "Low collisionless alpine spell-component plant.",
+    "triangles": 592,
+    "vertices": 985,
+    "wind_color_attribute": "COLOR_0",
+    "wind_color_channel": "A"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "relative_path": "exports/snow-tundra-botanicals/herb-bistort.mesh.json",
+    "schema": "mattekar.authored-static-mesh.v1",
+    "sha256": "709b9c9f3ddaaa4190dcc9269cae1d2b8b4c90a5193b1eecfaf23a0e816e9e0a"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "Original geometry and vertex colors from written art direction. The retail component sheet supplies names and lore context only; no reference pixels, geometry, textures or extracted measurements are inputs.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "Selected for bounded snow/tundra lore trial; not final art acceptance. Decorative only; no harvesting, inventory, spell-system, collision, or navigation behavior."
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/snow-tundra-botanicals/snow-tundra-botanicals.blend",
+    "scripts/blender/generate_snow_tundra_botanicals.py",
+    "scripts/blender/generate_temperate_forest_kit.py",
+    "scripts/blender/generate_temperate_spell_botanicals.py",
+    "scripts/blender/generate_snow_tundra_corner.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "integrated"
+}

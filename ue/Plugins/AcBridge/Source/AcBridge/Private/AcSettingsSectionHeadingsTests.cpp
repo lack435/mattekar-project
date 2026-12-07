@@ -1,0 +1,462 @@
+#include "AcSettingsWidget.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "AcSettingsModel.h"
+#include "Kit/AcUiButton.h"
+#include "Kit/AcUiCheckBox.h"
+#include "Kit/AcUiStepper.h"
+#include "MattekarModernBehaviours.h"
+#include "MattekarSettingsSubsystem.h"
+
+#include "Blueprint/WidgetTree.h"
+#include "Components/TextBlock.h"
+#include "Components/VerticalBox.h"
+#include "Engine/GameInstance.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+
+#include "AcHudLayoutTestViewport.h"
+#include "AcSettingsWidgetTestAccess.h"
+
+THIRD_PARTY_INCLUDES_START
+#include "ac_bridge_protocol.h"
+THIRD_PARTY_INCLUDES_END
+
+// #2534 (review 28): Settings pages group their rows under plain section headings, as Graphics' ADVANCED QUALITY.
+// Each test reads a built page's rows in order and checks which heading each row's control sits under.
+
+namespace AcSettingsSectionHeadingsTests
+{
+	/** One expected section: its heading's widget name and words, and controls that must sit under it. */
+	struct FSection
+	{
+		const TCHAR* Heading;
+		const TCHAR* Title;
+		TArray<const TCHAR*> Controls;
+	};
+
+	/** A page's rows split at its headings: the heading's name ("" before the first) and every widget name under it. */
+	struct FGroup
+	{
+		FString Heading;
+		FString Title;
+		TSet<FString> Names;
+	};
+
+	static TArray<FGroup> GroupRows(const UVerticalBox& Rows, const TArray<FSection>& Expected)
+	{
+		TSet<FString> Headings;
+		for (const FSection& Section : Expected)
+		{
+			Headings.Add(Section.Heading);
+		}
+		TArray<FGroup> Groups;
+		Groups.AddDefaulted();
+		for (int32 Index = 0; Index < Rows.GetChildrenCount(); ++Index)
+		{
+			UWidget* Row = Rows.GetChildAt(Index);
+			if (Row == nullptr)
+			{
+				continue;
+			}
+			if (Headings.Contains(Row->GetName()))
+			{
+				FGroup& Group = Groups.AddDefaulted_GetRef();
+				Group.Heading = Row->GetName();
+				if (const UTextBlock* Text = Cast<UTextBlock>(Row))
+				{
+					Group.Title = Text->GetText().ToString();
+				}
+				continue;
+			}
+			TArray<UWidget*> Under;
+			UWidgetTree::GetChildWidgets(Row, Under);
+			Under.Add(Row);
+			for (const UWidget* Widget : Under)
+			{
+				if (Widget != nullptr)
+				{
+					Groups.Last().Names.Add(Widget->GetName());
+				}
+			}
+		}
+		return Groups;
+	}
+
+	/** The page's sections are Expected, in order, each with its controls; bLeadAllowed lets a notice sit above them. */
+	static void ExpectSections(FAutomationTestBase& Test, const TCHAR* Page, const UVerticalBox* Rows,
+		const TArray<FSection>& Expected, bool bLeadAllowed)
+	{
+		if (!Test.TestNotNull(FString::Printf(TEXT("%s: the page is built"), Page), Rows))
+		{
+			return;
+		}
+		const TArray<FGroup> Groups = GroupRows(*Rows, Expected);
+		if (!bLeadAllowed)
+		{
+			Test.TestEqual(FString::Printf(TEXT("%s: nothing sits above the first heading"), Page),
+				Groups[0].Names.Num(), 0);
+		}
+		TArray<FString> Order;
+		for (int32 Index = 1; Index < Groups.Num(); ++Index)
+		{
+			Order.Add(Groups[Index].Heading);
+		}
+		TArray<FString> ExpectedOrder;
+		for (const FSection& Section : Expected)
+		{
+			ExpectedOrder.Add(Section.Heading);
+		}
+		if (!Test.TestEqual(FString::Printf(TEXT("%s: the headings, in order"), Page),
+			FString::Join(Order, TEXT(", ")), FString::Join(ExpectedOrder, TEXT(", "))))
+		{
+			return;
+		}
+		for (int32 Index = 0; Index < Expected.Num(); ++Index)
+		{
+			const FSection& Section = Expected[Index];
+			const FGroup& Group = Groups[Index + 1];
+			Test.TestEqual(FString::Printf(TEXT("%s: %s reads"), Page, Section.Heading), Group.Title,
+				FString(Section.Title));
+			for (const TCHAR* Control : Section.Controls)
+			{
+				Test.TestTrue(FString::Printf(TEXT("%s: %s is under %s"), Page, Control, Section.Heading),
+					Group.Names.Contains(Control));
+			}
+		}
+	}
+
+	/** The System Menu with a settings model (every page's rows read one), torn down by the caller's scope. */
+	struct FShell
+	{
+		FHudLayoutTestViewport Viewport;
+		UAcSettingsWidget* Widget = nullptr;
+		UMattekarSettingsSubsystem* Settings = nullptr;
+		UAcSettingsModel* Model = nullptr;
+
+		explicit FShell(FAutomationTestBase& Test)
+		{
+			Test.AddExpectedMessage(TEXT("is not a valid local player"), ELogVerbosity::Error,
+				EAutomationExpectedMessageFlags::Contains, -1, false);
+			Widget = CreateWidget<UAcSettingsWidget>(Viewport.World, UAcSettingsWidget::StaticClass());
+			if (Widget == nullptr)
+			{
+				return;
+			}
+			FAcSettingsWidgetTestAccess::Initialize(*Widget);
+			UGameInstance* GameInstance = NewObject<UGameInstance>();
+			Settings = NewObject<UMattekarSettingsSubsystem>(GameInstance);
+			Model = NewObject<UAcSettingsModel>(Settings);
+			Model->SetCommitted(FMattekarLocalSettingsValues{});
+			FAcSettingsWidgetTestAccess::SetSubsystemModel(*Settings, Model);
+			Widget->SetSettingsSubsystem(Settings);
+		}
+
+		~FShell()
+		{
+			if (Widget != nullptr)
+			{
+				FAcSettingsWidgetTestAccess::SetSubsystemModel(*Settings, nullptr);
+				Widget->SetSettingsSubsystem(nullptr);
+			}
+		}
+	};
+
+	static uint64 SupportedBits()
+	{
+		return (static_cast<uint64>(AC_PLAYER_OPTION_SUPPORTED_HI) << 32) | AC_PLAYER_OPTION_SUPPORTED_LO;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcSettingsInterfaceSectionsTest,
+	"Mattekar.UI.Settings.Sections.Interface",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+/** Interface: General, Nameplates, Combat Text, HUD Layout and Experimental (#2345, last), each over its rows. */
+bool FAcSettingsInterfaceSectionsTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcSettingsSectionHeadingsTests;
+	FShell Shell(*this);
+	if (!TestNotNull(TEXT("the Settings shell is built"), Shell.Widget))
+	{
+		return false;
+	}
+	Shell.Widget->ShowSettings(false, TEXT("Interface"));
+	ExpectSections(*this, TEXT("Interface"), FAcSettingsWidgetTestAccess::Rows(*Shell.Widget), {
+		{TEXT("InterfaceGeneralHeading"), TEXT("GENERAL"), {TEXT("UiScaleSlider"), TEXT("WorldTooltipAnchorChoice"),
+			TEXT("ItemTooltipComparisonCheck"), TEXT("DungeonMapRevealAllCheck"), TEXT("LowHealthWarningCheck"), TEXT("LowHealthWarningThresholdSlider")}},
+		{TEXT("NameplatesHeading"), TEXT("NAMEPLATES"), {TEXT("NameplateHostilesCheck"), TEXT("NameplatePlayersCheck"),
+			TEXT("NameplateNpcsCheck"), TEXT("NameplateVisibilityChoice"), TEXT("NameplateDistanceSlider")}},
+		{TEXT("CombatTextHeading"), TEXT("COMBAT TEXT"), {TEXT("FloatingCombatTextChoice"),
+			TEXT("FloatingCombatTextMissesCheck"), TEXT("FloatingCombatTextHideSelfEvadesCheck"),
+			TEXT("FloatingCombatTextHideNoDamageTakenCheck"), TEXT("FloatingCombatTextHideSelfResistsCheck"),
+			TEXT("FloatingCombatTextHideTargetEvadesCheck"), TEXT("FloatingCombatTextHideNoDamageDealtCheck"),
+			TEXT("FloatingCombatTextHideTargetResistsCheck")}},
+		{TEXT("LayoutProfileHeading"), TEXT("HUD LAYOUT"), {TEXT("EditHudRow"), TEXT("ResetHudLayout"),
+			TEXT("RevertLayout"), TEXT("SaveDefaultLayout"), TEXT("CopyLayout"), TEXT("CopyLayoutSource")}},
+		{TEXT("ExperimentalHeading"), TEXT("EXPERIMENTAL"), {TEXT("NameplateEstimatedEffectsChoice")}},
+	}, false);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcSettingsEstimatedEffectsRowTest,
+	"Mattekar.UI.Settings.EstimatedEffects.DefaultOffAndSteps",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+/**
+ * #2345: Estimated Effects on Nameplates is Off by default and steps through My Casts to All Observed (S2), where
+ * the next arrow is off, and back.
+ */
+bool FAcSettingsEstimatedEffectsRowTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcSettingsSectionHeadingsTests;
+	TestTrue(TEXT("the settings' default is Off"), FMattekarLocalSettingsValues{}.NameplateEstimatedEffects == EAcNameplateEstimatedEffects::Off);
+	FShell Shell(*this);
+	if (!TestNotNull(TEXT("the Settings shell is built"), Shell.Widget))
+	{
+		return false;
+	}
+	Shell.Widget->ShowSettings(false, TEXT("Interface"));
+	const auto FindStepper = [&Shell]() -> UAcUiStepper*
+	{
+		TArray<UWidget*> Widgets;
+		UWidgetTree::GetChildWidgets(FAcSettingsWidgetTestAccess::Rows(*Shell.Widget), Widgets);
+		for (UWidget* Widget : Widgets)
+		{
+			if (Widget && Widget->GetFName() == TEXT("NameplateEstimatedEffectsChoice"))
+			{
+				return Cast<UAcUiStepper>(Widget);
+			}
+		}
+		return nullptr;
+	};
+	UAcUiStepper* Stepper = FindStepper();
+	if (!TestNotNull(TEXT("the row's stepper"), Stepper))
+	{
+		return false;
+	}
+	const auto Expect = [this, Stepper](const TCHAR* What, const TCHAR* Value, bool bPrevious, bool bNext)
+	{
+		TestTrue(FString::Printf(TEXT("%s: shows %s"), What, Value), Stepper->GetChoiceText().ToString().StartsWith(Value));
+		TestEqual(FString::Printf(TEXT("%s: previous arrow"), What), Stepper->GetDecreaseButton()->GetIsEnabled(), bPrevious);
+		TestEqual(FString::Printf(TEXT("%s: next arrow"), What), Stepper->GetIncreaseButton()->GetIsEnabled(), bNext);
+	};
+	Expect(TEXT("default"), TEXT("Off"), false, true);
+	Shell.Settings->AdjustDraftChoice(TEXT("NameplateEstimatedEffects"), 1);
+	FAcSettingsWidgetTestAccess::RefreshFromModel(*Shell.Widget);
+	TestTrue(TEXT("next: My Casts"), Shell.Model->GetDraft().NameplateEstimatedEffects == EAcNameplateEstimatedEffects::MyCasts);
+	Expect(TEXT("My Casts"), TEXT("My Casts"), true, true);
+	Shell.Settings->AdjustDraftChoice(TEXT("NameplateEstimatedEffects"), 1);
+	FAcSettingsWidgetTestAccess::RefreshFromModel(*Shell.Widget);
+	TestTrue(TEXT("next: All Observed"), Shell.Model->GetDraft().NameplateEstimatedEffects == EAcNameplateEstimatedEffects::AllObserved);
+	Expect(TEXT("All Observed"), TEXT("All Observed"), true, false);
+	Shell.Settings->AdjustDraftChoice(TEXT("NameplateEstimatedEffects"), 1);
+	TestTrue(TEXT("All Observed is the last"), Shell.Model->GetDraft().NameplateEstimatedEffects == EAcNameplateEstimatedEffects::AllObserved);
+	Shell.Settings->AdjustDraftChoice(TEXT("NameplateEstimatedEffects"), -2);
+	TestTrue(TEXT("back to Off"), Shell.Model->GetDraft().NameplateEstimatedEffects == EAcNameplateEstimatedEffects::Off);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcSettingsAudioSectionsTest,
+	"Mattekar.UI.Settings.Sections.Audio",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+/** Audio: its Original View notice, then Volume and Playback over their rows. */
+bool FAcSettingsAudioSectionsTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcSettingsSectionHeadingsTests;
+	FShell Shell(*this);
+	if (!TestNotNull(TEXT("the Settings shell is built"), Shell.Widget))
+	{
+		return false;
+	}
+	Shell.Widget->ShowSettings(false, TEXT("Audio"));
+	ExpectSections(*this, TEXT("Audio"), FAcSettingsWidgetTestAccess::Rows(*Shell.Widget), {
+		{TEXT("AudioVolumeHeading"), TEXT("VOLUME"), {TEXT("EffectsVolumeSlider"), TEXT("WorldVolumeSlider"),
+			TEXT("AmbienceVolumeSlider"), TEXT("WeatherVolumeSlider"), TEXT("InterfaceVolumeSlider"),
+			TEXT("MusicVolumeSlider")}},
+		{TEXT("AudioPlaybackHeading"), TEXT("PLAYBACK"), {TEXT("AudioFidelityChoice"), TEXT("Headphones3DCheck")}},
+	}, true);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcSettingsGameplaySectionsTest,
+	"Mattekar.UI.Settings.Sections.Gameplay",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+/**
+ * Gameplay: Appearance, Social, Fellowship, Radar and Targeting, Crafting and Chat over the client's options; a section with no option
+ * the client offers has no heading.
+ */
+bool FAcSettingsGameplaySectionsTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcSettingsSectionHeadingsTests;
+	FShell Shell(*this);
+	if (!TestNotNull(TEXT("the Settings shell is built"), Shell.Widget))
+	{
+		return false;
+	}
+	Shell.Model->SetGameplaySnapshot(7u, 3u, 0x50000016u, 11u, SupportedBits(), 0u, 0u);
+	Shell.Widget->ShowSettings(false, TEXT("Gameplay"));
+	ExpectSections(*this, TEXT("Gameplay"), FAcSettingsWidgetTestAccess::Rows(*Shell.Widget), {
+		{TEXT("GameplaySection8Heading"), TEXT("APPEARANCE"), {TEXT("gameplay_show_helmCheck"),
+			TEXT("gameplay_show_cloakCheck")}},
+		{TEXT("GameplaySection0Heading"), TEXT("SOCIAL"), {TEXT("gameplay_accept_allegiance_requestsCheck"),
+			TEXT("gameplay_accept_trade_requestsCheck"), TEXT("gameplay_appear_offlineCheck")}},
+		{TEXT("GameplaySection1Heading"), TEXT("FELLOWSHIP"), {TEXT("gameplay_accept_fellowship_requestsCheck"),
+			TEXT("gameplay_auto_accept_fellowship_requestsCheck"), TEXT("gameplay_fellowship_share_xpCheck"),
+			TEXT("gameplay_fellowship_share_lootCheck")}},
+		{TEXT("GameplaySection2Heading"), TEXT("RADAR AND TARGETING"), {TEXT("gameplay_coordinates_on_radarCheck"),
+			TEXT("gameplay_vivid_targeting_indicatorCheck")}},
+		{TEXT("GameplaySection3Heading"), TEXT("CRAFTING"), {TEXT("gameplay_use_craft_success_dialogCheck"),
+			TEXT("gameplay_salvage_multipleCheck")}},
+		{TEXT("GameplaySection4Heading"), TEXT("CHAT"), {TEXT("gameplay_display_chat_timestampsCheck")}},
+	}, false);
+
+	// Only option 14 offered: one section, one heading.
+	Shell.Model->SetGameplaySnapshot(7u, 3u, 0x50000016u, 12u,
+		uint64{1} << AC_PLAYER_OPTION_VIVID_TARGETING_INDICATOR, 0u, 0u);
+	FAcSettingsWidgetTestAccess::RebuildRows(*Shell.Widget);
+	ExpectSections(*this, TEXT("Gameplay, one option"), FAcSettingsWidgetTestAccess::Rows(*Shell.Widget), {
+		{TEXT("GameplaySection2Heading"), TEXT("RADAR AND TARGETING"),
+			{TEXT("gameplay_vivid_targeting_indicatorCheck")}},
+	}, false);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcSettingsControlsSectionsTest,
+	"Mattekar.UI.Settings.Sections.Controls",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+/**
+ * #2590 PR6: Controls' 96 spell bar slot keys sit under a heading per spell tab, twelve rows each, the first with its
+ * note; the other bindings stay above them.
+ */
+bool FAcSettingsControlsSectionsTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcSettingsSectionHeadingsTests;
+	FShell Shell(*this);
+	if (!TestNotNull(TEXT("the Settings shell is built"), Shell.Widget))
+	{
+		return false;
+	}
+	Shell.Widget->ShowSettings(false, TEXT("Controls"));
+	TArray<FSection> Expected;
+	TArray<FString> Names;
+	for (int32 Tab = 1; Tab <= 8; ++Tab)
+	{
+		Names.Add(FString::Printf(TEXT("SpellBarKeysHeading%d"), Tab));
+	}
+	TArray<FString> Rows;
+	TArray<FString> Titles;
+	for (int32 Tab = 1; Tab <= 8; ++Tab)
+	{
+		Titles.Add(FString::Printf(TEXT("SPELL TAB %d KEYS"), Tab));
+		for (int32 Slot = 1; Slot <= 12; ++Slot)
+		{
+			Rows.Add(FString::Printf(TEXT("BindingRow_spell_bar_%d_%d"), Tab, Slot));
+		}
+	}
+	for (int32 Tab = 0; Tab < 8; ++Tab)
+	{
+		FSection& Section = Expected.AddDefaulted_GetRef();
+		Section.Heading = *Names[Tab];
+		Section.Title = *Titles[Tab];
+		for (int32 Slot = 0; Slot < 12; ++Slot)
+		{
+			Section.Controls.Add(*Rows[Tab * 12 + Slot]);
+		}
+		if (Tab == 0)
+		{
+			Section.Controls.Add(TEXT("SpellBarKeysNote"));
+		}
+	}
+	ExpectSections(*this, TEXT("Controls"), FAcSettingsWidgetTestAccess::Rows(*Shell.Widget), Expected, true);
+	const TArray<FGroup> Groups = GroupRows(*FAcSettingsWidgetTestAccess::Rows(*Shell.Widget), Expected);
+	TestTrue(TEXT("Controls: the other bindings stay above the slot keys"), Groups[0].Names.Contains(
+		TEXT("BindingRow_action_bar_1")) && Groups[0].Names.Contains(TEXT("BindingRow_spell_cast_selected")));
+	TestTrue(TEXT("Controls: the last tab holds exactly its twelve"), Groups.Last().Names.Contains(
+		TEXT("BindingRow_spell_bar_8_12")) && !Groups.Last().Names.Contains(TEXT("BindingRow_spell_bar_7_12")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcSettingsModernBehaviourSectionTest,
+	"Mattekar.UI.Settings.Sections.ModernBehaviour",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// ADR 0060: Gameplay ends with a Modern Behaviour group, a check box per registered behaviour, absent when none is.
+bool FAcSettingsModernBehaviourSectionTest::RunTest(const FString& Parameters)
+{
+	using namespace AcSettingsSectionHeadingsTests;
+	const FName Id(TEXT("gameplay.modern.test_alpha"));
+	{
+		FShell Shell(*this);
+		if (!TestNotNull(TEXT("the Settings shell is built"), Shell.Widget))
+		{
+			return false;
+		}
+		const MattekarModernBehaviours::FScopedRegistryForTest Registry({});
+		Shell.Model->SetGameplaySnapshot(7u, 3u, 0x50000016u, 11u, SupportedBits(), 0u, 0u);
+		Shell.Widget->ShowSettings(false, TEXT("Gameplay"));
+		TArray<UWidget*> Built;
+		UWidgetTree::GetChildWidgets(FAcSettingsWidgetTestAccess::Rows(*Shell.Widget), Built);
+		TestFalse(TEXT("no group when no behaviour is registered"), Built.ContainsByPredicate([](const UWidget* Widget)
+		{
+			return Widget && Widget->GetName() == TEXT("GameplayModernHeading");
+		}));
+	}
+
+	FShell Shell(*this);
+	if (!TestNotNull(TEXT("the Settings shell is built"), Shell.Widget))
+	{
+		return false;
+	}
+	const MattekarModernBehaviours::FScopedRegistryForTest Registry({{Id, TEXT("TestAlpha"),
+		FText::FromString(TEXT("Alpha")), FText::FromString(TEXT("Alpha."))}});
+	Shell.Model->SetCommitted(FMattekarLocalSettingsValues{});
+	Shell.Model->SetGameplaySnapshot(7u, 3u, 0x50000016u, 11u, SupportedBits(), 0u, 0u);
+	Shell.Widget->ShowSettings(false, TEXT("Gameplay"));
+	UVerticalBox* Rows = FAcSettingsWidgetTestAccess::Rows(*Shell.Widget);
+	if (!TestNotNull(TEXT("the page is built"), Rows))
+	{
+		return false;
+	}
+	const TArray<FGroup> Groups = GroupRows(*Rows, {{TEXT("GameplayModernHeading"), TEXT("MODERN BEHAVIOUR"), {}}});
+	TestEqual(TEXT("the group is last"), Groups.Last().Heading, FString(TEXT("GameplayModernHeading")));
+	TestEqual(TEXT("the group's heading"), Groups.Last().Title, FString(TEXT("MODERN BEHAVIOUR")));
+	TestTrue(TEXT("the behaviour's row is under it"), Groups.Last().Names.Contains(TEXT("gameplay_modern_test_alphaCheck")));
+
+	UAcUiCheckBox* CheckBox = nullptr;
+	TArray<UWidget*> Built;
+	UWidgetTree::GetChildWidgets(Rows, Built);
+	for (UWidget* Widget : Built)
+	{
+		if (Widget && Widget->GetName() == TEXT("gameplay_modern_test_alphaCheck"))
+		{
+			CheckBox = Cast<UAcUiCheckBox>(Widget);
+		}
+	}
+	if (!TestNotNull(TEXT("the row's check box"), CheckBox))
+	{
+		return false;
+	}
+	FAcSettingsWidgetTestAccess::RefreshFromModel(*Shell.Widget);
+	TestTrue(TEXT("a fresh switch is ticked"), CheckBox->IsChecked());
+	// As a click does: the box changes, then tells its handlers.
+	CheckBox->SetIsChecked(false);
+	CheckBox->OnPayloadCheckChanged().Broadcast(*CheckBox, false, CheckBox->GetPayload());
+	TestFalse(TEXT("clearing the box clears the draft"), MattekarModernBehaviours::IsTicked(
+		Shell.Model->GetDraft().ModernSettings, Id));
+	TestTrue(TEXT("the draft is dirty until Apply"), Shell.Model->IsDirty());
+	FAcSettingsWidgetTestAccess::RefreshFromModel(*Shell.Widget);
+	TestFalse(TEXT("the row shows the draft"), CheckBox->IsChecked());
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

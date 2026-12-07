@@ -1,0 +1,125 @@
+#include "/Engine/Public/Platform.ush"
+
+struct FOriginalVertex
+{
+	float3 CameraRelativePosition;
+	float3 Normal;
+	float2 TextureCoordinate;
+	float3 PrelitDiffuse;
+};
+
+StructuredBuffer<FOriginalVertex> Vertices;
+float4x4 ViewProjection;
+float3 LightDirection;
+float3 LightColor;
+float3 Ambient;
+float2 FogRangeCentimeters;
+float MaterialDiffuse;
+float MaterialEmissive;
+uint QuantizeDiffuse;
+uint UsePrelitDiffuse;
+uint DrawBackdrop;
+uint FirstVertex;
+
+Texture2D SurfaceTexture;
+SamplerState SurfaceSampler;
+float3 FogColor;
+float3 MaterialColor;
+float MaterialOpacity;
+float AlphaReference;
+float TextureMipBias;
+float2 TextureScale;
+uint RecoverSourceAlpha;
+uint QuantizeAlpha;
+uint CoverageOutput;
+uint DistanceFieldText;
+uint DistanceFieldTextFromRed;
+StructuredBuffer<uint2> PortalWindows;
+StructuredBuffer<float4> PortalEdges;
+float2 InverseViewportSize;
+uint FirstPortalWindow;
+uint PortalWindowCount;
+
+struct FOriginalVaryings
+{
+	float4 Position : SV_Position;
+	float3 Diffuse : COLOR0;
+	float2 TextureCoordinate : TEXCOORD0;
+	float FogVisibility : TEXCOORD1;
+};
+
+FOriginalVaryings MainVS(uint Index : SV_VertexID)
+{
+	FOriginalVaryings Output;
+	if (DrawBackdrop != 0)
+	{
+		Output.Position = float4(Index == 2 ? 3 : -1, Index == 1 ? 3 : -1, 0, 1);
+		Output.Diffuse = 1;
+		Output.TextureCoordinate = 0;
+		Output.FogVisibility = 1;
+		return Output;
+	}
+	FOriginalVertex Vertex = Vertices[FirstVertex + Index];
+	Output.Position = mul(float4(Vertex.CameraRelativePosition, 1), ViewProjection);
+	Output.TextureCoordinate = Vertex.TextureCoordinate;
+	Output.Diffuse = saturate(Ambient + MaterialEmissive +
+		LightColor * max(0, dot(Vertex.Normal, LightDirection)) * MaterialDiffuse);
+	if (UsePrelitDiffuse != 0)
+	{
+		Output.Diffuse = saturate(Vertex.PrelitDiffuse);
+	}
+	if (QuantizeDiffuse != 0)
+	{
+		Output.Diffuse = floor(Output.Diffuse * 255.0) / 255.0;
+	}
+	Output.FogVisibility = 1;
+	if (FogRangeCentimeters.y > FogRangeCentimeters.x)
+	{
+		Output.FogVisibility = saturate((FogRangeCentimeters.y - length(Vertex.CameraRelativePosition))
+			/ (FogRangeCentimeters.y - FogRangeCentimeters.x));
+	}
+	return Output;
+}
+
+bool IsInsidePortalWindows(float2 Pixel)
+{
+	const float2 Point = Pixel * InverseViewportSize * float2(2, -2) + float2(-1, 1);
+	for (uint Window = 0; Window < PortalWindowCount; ++Window)
+	{
+		const uint2 Range = PortalWindows[FirstPortalWindow + Window];
+		bool Inside = true;
+		for (uint Edge = 0; Edge < Range.y && Inside; ++Edge)
+		{
+			Inside = dot(PortalEdges[Range.x + Edge].xyz, float3(Point, 1)) >= 0;
+		}
+		if (Inside)
+		{
+			return true;
+		}
+	}
+	return PortalWindowCount == 0;
+}
+
+float4 MainPS(FOriginalVaryings Input) : SV_Target0
+{
+	clip(IsInsidePortalWindows(Input.Position.xy) ? 1 : -1);
+	float4 Surface = SurfaceTexture.SampleBias(SurfaceSampler, Input.TextureCoordinate * TextureScale, TextureMipBias);
+	if (DistanceFieldText != 0)
+	{
+		const float Distance = DistanceFieldTextFromRed != 0 ? Surface.r : Surface.a;
+		const float EdgeWidth = max(0.001, 0.5 * fwidth(Distance));
+		const float GlyphAlpha = smoothstep(0.5 - EdgeWidth, 0.5 + EdgeWidth, Distance) * MaterialOpacity;
+		const float3 GlyphColor = lerp(FogColor, MaterialColor, Input.FogVisibility);
+		return float4(GlyphColor, GlyphAlpha);
+	}
+	float Alpha = (RecoverSourceAlpha != 0 ? 1.0 - Surface.a : Surface.a) * MaterialOpacity;
+	if (QuantizeAlpha != 0)
+	{
+		Alpha = round(Alpha * 255.0) / 255.0;
+	}
+	clip(Alpha * 255.0 - AlphaReference);
+	// Coverage is written after the retail alpha test; inverse-alpha draws use the usual source-over blend here.
+	Alpha = CoverageOutput == 1 ? 1.0 : CoverageOutput == 2 ? 1.0 - Alpha : Alpha;
+	float3 Color = lerp(FogColor, Surface.rgb * MaterialColor * Input.Diffuse, Input.FogVisibility);
+	return float4(Color, Alpha);
+}

@@ -1,0 +1,18 @@
+#pragma once
+
+// Declare private bootstrap parser types with the canonical public shapes. The
+// implementation clone uses distinct symbol names so monolithic Shipping links do
+// not collide with the ordinary MattekarRendition module.
+#define FMattekarRenditionCatalog FMattekarBootstrapRenditionCatalog
+#define FMattekarRenditionRecords FMattekarBootstrapRenditionRecords
+#define FMattekarRenditionAuthorityPolicySummary FMattekarBootstrapRenditionAuthorityPolicySummary
+#define FMattekarRepresentationPlannerV1 FMattekarBootstrapRepresentationPlannerV1
+#define FMattekarRepresentationPolicyV1 FMattekarBootstrapRepresentationPolicyV1
+#define FMattekarRendererCapabilityV1 FMattekarBootstrapRendererCapabilityV1
+#include "../../MattekarRendition/Public/MattekarRenditionCatalog.h"
+#undef FMattekarRendererCapabilityV1
+#undef FMattekarRepresentationPolicyV1
+#undef FMattekarRepresentationPlannerV1
+#undef FMattekarRenditionAuthorityPolicySummary
+#undef FMattekarRenditionRecords
+#undef FMattekarRenditionCatalog

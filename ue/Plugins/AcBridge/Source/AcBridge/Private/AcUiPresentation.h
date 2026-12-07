@@ -1,0 +1,57 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Misc/Optional.h"
+#include "Templates/Function.h"
+
+/**
+ * The presentation settings every painter reads (ADR 0046 P3): High Contrast and Text Scale.
+ * Each read takes the session override first, then the player's saved setting.
+ *
+ * The session override exists for the UI tooling (`ac_ui theme op=contrast|text_scale|ui_scale`), so a
+ * capture can show both variants without touching the player's settings. It is never saved: the
+ * Settings model keeps reading UMattekarPlayerSettings, a Settings apply clears the override, and
+ * so does the window manager's shutdown at the end of a play session.
+ */
+namespace AcUiPresentation
+{
+	/** The effective values at one moment: what the painted widgets were painted from. */
+	struct FSnapshot
+	{
+		float TextScale = 1.0f;
+		bool bHighContrast = false;
+	};
+
+	bool IsHighContrast();
+	float GetTextScale();
+	FSnapshot Capture();
+
+	/** Repaint every registered widget if the effective values now differ from Previous. */
+	void RefreshIfChanged(const FSnapshot& Previous);
+
+	/** Set (or with no value, stop) one part of the override, then repaint if that changed anything. */
+	void SetHighContrastOverride(TOptional<bool> Value);
+	void SetTextScaleOverride(TOptional<float> Value);
+	TOptional<bool> GetHighContrastOverride();
+	TOptional<float> GetTextScaleOverride();
+
+	/**
+	 * ADR 0046 P3 tooling (`ac_ui theme op=ui_scale`): the UI Scale in effect (the game layer's
+	 * ApplicationScale), and a session override of it for captures, set in memory only and never
+	 * saved. Its end (no value, a Settings apply, ClearSessionOverride) puts back the scale that was
+	 * in effect before it.
+	 */
+	float GetUiScale();
+	void SetUiScaleOverride(TOptional<float> Value);
+	TOptional<float> GetUiScaleOverride();
+
+	/** Drop every part (the UI Scale too) and repaint from the values in effect before. */
+	void ClearSessionOverride();
+
+	/**
+	 * A Settings apply or preview: the session override ends, Apply writes the player's values,
+	 * and every registered widget repaints from what was on screen (the effective values, which
+	 * the override may have set) to the player's new values.
+	 */
+	void ApplyPlayerSettings(TFunctionRef<void()> Apply);
+}

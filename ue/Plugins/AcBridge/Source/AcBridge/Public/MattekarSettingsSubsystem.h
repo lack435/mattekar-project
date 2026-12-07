@@ -1,0 +1,470 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "AcSettingsModel.h"
+#include "AcInputBindingStore.h"
+#include "AcUpscalerPolicy.h"
+#include "AudioDeviceHandle.h"
+#include "Containers/Ticker.h"
+#include "Subsystems/GameInstanceSubsystem.h"
+#include "UObject/SoftObjectPtr.h"
+#include "MattekarSettingsSubsystem.generated.h"
+
+class UAcSettingsWidget;
+class UAcBridgeInput;
+class UAcBridgeSubsystem;
+class UGameViewportClient;
+class UWorld;
+class APlayerController;
+class USoundClass;
+class USoundMix;
+class USoundSubmix;
+class UAcAudioAccessibilityPreset;
+class FAcSettingsInputPreprocessor;
+class FAcUiFocusGuard;
+class SWidget;
+class UAcUiWindowManager;
+struct FAcUiEscapeStep;
+enum class EMattekarRenditionCause : uint8;
+namespace AcKeybindPresetPrompt
+{
+	enum class EAnswer : uint8;
+}
+struct FMattekarRenditionRequestVector;
+
+/** What the last UMattekarSettingsSubsystem::HandleEscape did (ADR 0046 P1 tooling). */
+enum class EAcEscapeOutcome : uint8
+{
+	None,
+	/** A registered surface or a window dismissed itself (or its Close hook closed it). */
+	Surface,
+	/** A Slate drag-drop was in progress: Escape was left to Slate, which cancels it. */
+	DragDropPassed,
+	/** An open menu or popup was dismissed. */
+	MenusDismissed,
+	/** The open System Menu took the key. */
+	SystemMenuHandled,
+	/** Nothing consumed it, so the System Menu opened. */
+	SystemMenuOpened,
+	/** Nothing consumed it and the System Menu could not open. */
+	SystemMenuNotOpened,
+};
+
+/** Bridge-independent owner of the system shell and local settings transaction. */
+UCLASS(Config = Game, DefaultConfig)
+class ACBRIDGE_API UMattekarSettingsSubsystem final : public UGameInstanceSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	UMattekarSettingsSubsystem();
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
+	/** Running game's view choice; never written to settings or a layout profile. */
+	bool IsOriginalViewSelectedForSession() const { return bOriginalViewSelectedForSession; }
+	void SetOriginalViewSelectedForSession(bool bOriginal) { bOriginalViewSelectedForSession = bOriginal; }
+
+	UFUNCTION(BlueprintPure, Category = "Mattekar|Settings")
+	UAcSettingsModel* GetSettingsModel() const { return SettingsModel; }
+
+	/**
+	 * Typed deep link used by the roster and future window-local settings controls.
+	 * bDirectEntry means the settings page was opened as its own destination (a deep link
+	 * or a pre-world entry), so Escape closes the whole menu; the in-world system menu
+	 * passes false so its own Settings button returns to the menu root instead.
+	 * A None CategoryId is a general open: it shows the page last shown this session
+	 * (Interface the first time, #2974); a named category is a deep link and keeps it.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Mattekar|Settings")
+	bool OpenSettings(FName CategoryId, FName SettingId, bool bDirectEntry = true);
+
+	/** Open or close the bridge-independent system shell. */
+	UFUNCTION(BlueprintCallable, Category = "Mattekar|Settings")
+	bool OpenSystemMenu();
+	UFUNCTION(BlueprintCallable, Category = "Mattekar|Settings")
+	void CloseSystemMenu();
+	/** The system menu, on its Credits page (#1809). */
+	UFUNCTION(BlueprintCallable, Category = "Mattekar|Settings")
+	bool OpenCredits();
+	bool HandleEscape();
+	bool IsSystemMenuOpen() const { return SettingsWidget != nullptr; }
+	bool IsSettingsPageOpen() const;
+	FString GetResolvedWidgetClassPath() const;
+	bool IsUsingNativeFallback() const;
+	bool IsShellBoundToCurrentWorld() const;
+	bool IsAudioRoutingBoundToCurrentWorld() const;
+	bool HasSettingsCertificationLayout() const;
+	bool IsSettingsCertificationLayoutContainedInSafeZone() const;
+	bool AreSettingsCertificationActionsVisible() const;
+	FVector2D GetSettingsCertificationLocalSize() const;
+	int32 GetSettingsCertificationFocusableControlCount() const;
+	int32 GetSettingsCertificationAccessibleControlCount() const;
+	FString GetSettingsCertificationFocusedControl() const;
+	uint32 GetSettingsAccessibilityAnnouncementSerial() const;
+	FText GetLastSettingsAccessibilityAnnouncement() const;
+
+	/**
+	 * Ordered weak registry of the non-window surfaces plain Escape tries before the windows
+	 * (chat entry, pre-world). Windows are not registered: the window manager derives their
+	 * Escape order from its stack (ADR 0046 section 7).
+	 */
+	void RegisterEscapeDismissable(UObject* Surface);
+	void UnregisterEscapeDismissable(UObject* Surface);
+	/** ADR 0046 P1 tooling: the live registered surfaces, the one Escape tries first at [0]. */
+	void GetEscapeConsumersTopFirst(TArray<UObject*>& OutConsumers) const;
+	/**
+	 * The order Escape tries things now (AcUiEscape::BuildEscapePlan), and the registered
+	 * surfaces its Surface steps index. HandleEscape walks it; the panel snapshot reports it.
+	 */
+	void BuildEscapePlan(TArray<FAcUiEscapeStep>& OutSteps, TArray<UObject*>& OutSurfaces) const;
+	/** ADR 0046 P1 tooling: the last Escape's outcome; OutSurface is the consumer for Surface. */
+	EAcEscapeOutcome GetLastEscapeOutcome(UObject*& OutSurface) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Mattekar|Settings")
+	bool ApplyDraft();
+	UFUNCTION(BlueprintCallable, Category = "Mattekar|Settings")
+	void CancelDraft();
+	UFUNCTION(BlueprintCallable, Category = "Mattekar|Settings")
+	void ResetDraftToDefaults();
+	/**
+	 * Schedule the hardware benchmark; when it finishes the draft's Overall Quality holds
+	 * the tier it recommends for this PC, for the player to review and apply. The
+	 * benchmark blocks for several seconds, so it runs a couple of frames later, once the
+	 * "measuring" status has been drawn. False when the draft cannot change now.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Mattekar|Settings")
+	bool DetectRecommendedGraphics();
+	bool IsGraphicsDetectionPending() const { return DetectBenchmarkFrame != 0; }
+
+	UFUNCTION(BlueprintCallable, Category = "Mattekar|Settings")
+	/**
+	 * Hold the live preview while a control is being dragged, then apply once on
+	 * release. UI Scale and Text Scale both change the geometry of the very row being
+	 * dragged: previewing per value change moved the slider out from under the cursor,
+	 * which produced another value change, which moved it again. The draft still tracks
+	 * the drag, so the numeric readout stays live -- only the runtime apply waits.
+	 */
+	void SetPreviewSuspended(bool bSuspended);
+	bool IsPreviewSuspended() const { return bPreviewSuspended; }
+	void SetDraftUiScale(float Value);
+	void SetDraftSurfaceDetailEnabled(bool bValue);
+	void SetDraftAutoExposureEnabled(bool bValue);
+	void SetDraftDepthOfFieldEnabled(bool bValue);
+	/** #1961: the Brightness exposure offset in stops, clamped; previews at once. */
+	void SetDraftBrightnessEV(float Value);
+	/**
+	 * True while the draft equals the committed values and nothing is pending (no display
+	 * confirmation, no gameplay apply, no System Menu): the first-run brightness calibration
+	 * only opens, and only answers, then.
+	 */
+	bool IsDraftSettled() const;
+	/**
+	 * #1961 part 2: the first-run calibration's answer. Continue saves BrightnessEV; both mark
+	 * the calibration answered. Saves through ApplyDraft. False, saving nothing, when the draft
+	 * is not settled or the save fails.
+	 */
+	bool AnswerBrightnessCalibration(bool bContinue, float BrightnessEV);
+	/**
+	 * #3699: the first-run keybind prompt's answer. Modern or Classic becomes the machine's preset and the account's
+	 * bindings; Keep leaves both. Each marks the prompt answered. Saves through ApplyDraft. False, saving nothing,
+	 * when the draft is not settled or the save fails.
+	 */
+	bool AnswerKeybindPreset(AcKeybindPresetPrompt::EAnswer Answer);
+	/** #3700: the prompt's Import: the keymap's bindings (Imported) for the account, the Classic preset for the machine. */
+	bool AnswerKeybindPreset(AcKeybindPresetPrompt::EAnswer Answer, const FAcInputBindingSet& Imported);
+	/** #3699: Settings > Controls' Reset to Modern / Reset to Classic: the preset's bindings in the draft. */
+	void ResetDraftBindingsToPreset(EAcInputPreset Preset);
+	/**
+	 * #3700: Settings > Controls' import of a retail keymap (AcRetailKeymap): its bindings in the draft, for Apply to
+	 * keep, and what was imported and skipped on the status line. A file that cannot be imported changes nothing and
+	 * says why. True when the draft took the import.
+	 */
+	bool ImportKeymapIntoDraft(const FString& Path);
+	bool SetDraftPresentationProfile(EMattekarPresentationProfile Value);
+	bool SetDraftRendition(FName SettingId, EMattekarRendition Value);
+	void SetDraftReduceEnvironmentalMotion(bool bValue);
+	/**
+	 * Retired by ADR 0046 P5-1 (#2304, the user's Q3(a)): the value is still kept and saved, but nothing locks
+	 * or unlocks the HUD by it any more (Edit HUD mode does). Kept so the additive Blueprint API never shrinks.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Mattekar|Settings")
+	void SetDraftHudLayoutLocked(bool bValue);
+	UFUNCTION(BlueprintCallable, Category = "Mattekar|Settings")
+	void SetDraftReduceLightningFlashes(bool bValue);
+	/** #2341 S2: interface.floating_combat_text_misses. Like the world tooltip, it waits for Apply. */
+	void SetDraftFloatingCombatTextMisses(bool bValue);
+	/** The item tooltip's "Compared with" section (off by default). It waits for Apply too. */
+	void SetDraftItemTooltipComparison(bool bValue);
+	/** ADR 0060: tick or clear a registered Modern Behaviour box in the draft. */
+	void SetDraftModernBehaviour(FName Id, bool bTicked);
+	void SetDraftDungeonMapRevealAll(bool bValue);
+	/** The Map's settings menu changed Reveal Whole Dungeon Maps: Settings takes it as committed (UAcSettingsModel). */
+	void AdoptDungeonMapRevealAll(bool bValue);
+	/** #2409: the three filters for numbers on you (evades, hits for nothing, resists). They wait for Apply. */
+	void SetDraftFloatingCombatTextHideSelfEvades(bool bValue);
+	void SetDraftFloatingCombatTextHideNoDamageTaken(bool bValue);
+	void SetDraftFloatingCombatTextHideSelfResists(bool bValue);
+	void SetDraftFloatingCombatTextHideTargetEvades(bool bValue);
+	void SetDraftFloatingCombatTextHideNoDamageDealt(bool bValue);
+	void SetDraftFloatingCombatTextHideTargetResists(bool bValue);
+	/** #2340: the nameplate rows (who, when, how far). Like the floating combat text, they wait for Apply. */
+	void SetDraftNameplateHostiles(bool bValue);
+	void SetDraftNameplatePlayers(bool bValue);
+	void SetDraftNameplateNpcs(bool bValue);
+	void SetDraftNameplateDistance(float Value);
+	/** #2400: the low-health warning and its threshold (percent). They wait for Apply too. */
+	void SetDraftLowHealthWarning(bool bValue);
+	void SetDraftLowHealthWarningThreshold(float Value);
+	UFUNCTION(BlueprintCallable, Category = "Mattekar|Settings")
+	void SetDraftTextScale(float Value);
+	UFUNCTION(BlueprintCallable, Category = "Mattekar|Settings")
+	void SetDraftCursorSizePercent(int32 Value);
+	UFUNCTION(BlueprintCallable, Category = "Mattekar|Settings")
+	void SetDraftHighContrastUi(bool bValue);
+	UFUNCTION(BlueprintCallable, Category = "Mattekar|Settings")
+	void SetDraftMattekarEffectsVolume(float Value);
+	void SetDraftWorldVolume(float Value);
+	void SetDraftAmbienceVolume(float Value);
+	void SetDraftWeatherVolume(float Value);
+	void SetDraftInterfaceVolume(float Value);
+	void SetDraftMusicVolume(float Value);
+	void SetDraftAudioFidelity(EAcAudioFidelity Value);
+	void SetDraftHeadphones3D(bool bValue);
+	void SetDraftMonoDownmix(bool bValue);
+	void SetDraftReducedDynamics(bool bValue);
+	UFUNCTION(BlueprintCallable, Category = "Mattekar|Settings")
+	void SetDraftVSync(bool bValue);
+	/** The Original View Options page's display rows: a mode (0 Fullscreen, 1 Borderless, 2 Windowed) and a size. */
+	void SetDraftDisplayMode(int32 Value);
+	void SetDraftResolution(FIntPoint Value);
+	UFUNCTION(BlueprintCallable, Category = "Mattekar|Settings")
+	void SetDraftFrameRateLimit(float Value);
+	UFUNCTION(BlueprintCallable, Category = "Mattekar|Settings")
+	void SetDraftBackgroundFrameRateLimit(float Value);
+	UFUNCTION(BlueprintCallable, Category = "Mattekar|Settings")
+	void SetDraftResolutionScale(float Value);
+	void SetDraftLookHorizontalSensitivity(float Value);
+	void SetDraftLookVerticalSensitivity(float Value);
+	void SetDraftInvertVerticalLook(bool bValue);
+	// Sets the size and previews it, for Original View's Options page; the Settings page's choice row steps it and
+	// waits for Apply.
+	void SetDraftOriginalViewChatFontSize(EAcChatFontSize Value);
+	bool SetDraftGameplayOption(FName SettingId, bool bValue);
+	bool TrySetDraftBinding(FName ActionId, EAcInputBindingDevice Device,
+		EAcInputBindingSlot Slot, const FAcInputChord& Chord,
+		FName& OutConflictAction, EAcInputBindingDevice& OutConflictDevice,
+		EAcInputBindingSlot& OutConflictSlot);
+	bool ReplaceDraftBinding(FName ActionId, EAcInputBindingDevice Device,
+		EAcInputBindingSlot Slot, const FAcInputChord& Chord);
+	FString DescribeResolvedBindings() const;
+	const FAcLocalAccountScope& GetAccountBindingScope() const
+	{
+		return InputBindingStore.GetScope();
+	}
+	UFUNCTION(BlueprintCallable, Category = "Mattekar|Settings")
+	void AdjustDraftChoice(FName SettingId, int32 Delta);
+	UFUNCTION(BlueprintCallable, Category = "Mattekar|Settings")
+	bool ConfirmDisplayChanges();
+	UFUNCTION(BlueprintCallable, Category = "Mattekar|Settings")
+	bool RevertDisplayChanges();
+	UFUNCTION(BlueprintPure, Category = "Mattekar|Settings")
+	bool IsDisplayConfirmationPending() const { return bDisplayConfirmationPending; }
+	UFUNCTION(BlueprintPure, Category = "Mattekar|Settings")
+	int32 GetDisplayConfirmationSecondsRemaining() const;
+	const TArray<FIntPoint>& GetAvailableResolutions() const { return AvailableResolutions; }
+	UFUNCTION(BlueprintCallable, Category = "Mattekar|Settings")
+	bool ResetHudLayout();
+	/**
+	 * ADR 0042: what the installed upscaler / latency / frame-generation plugins can do here.
+	 * Nothing is queried before engine-loop init completes, so until then this is the empty
+	 * default (every vendor feature reads unsupported).
+	 */
+	const AcUpscalerPolicy::FAvailability& GetUpscalerAvailability();
+	/** The upscaler a request resolves to here (never Auto). */
+	EAcUpscaler ResolveUpscaler(EAcUpscaler Requested);
+	/**
+	 * What a draft would run on this machine: upscaler, frame-generation level, and what the
+	 * plugins force in consequence (Reflex on, VSync off). The menu shows this, not the raw
+	 * draft, so a row says what Apply will do.
+	 */
+	AcUpscalerPolicy::FResolved ResolveDraft(const FMattekarLocalSettingsValues& Local,
+		const FMattekarEngineSettingsValues& Engine);
+	/** What the last runtime apply left active. */
+	const AcUpscalerPolicy::FResolved& GetEffectivePolicy() const { return EffectivePolicy; }
+	/** The upscaler the last runtime apply left active. */
+	EAcUpscaler GetEffectiveUpscaler() const { return EffectivePolicy.Upscaler; }
+
+#if WITH_DEV_AUTOMATION_TESTS
+	using FBeforeRenditionRequestForProof = TFunction<void(
+		const FMattekarRenditionRequestVector&, EMattekarRenditionCause)>;
+	/** One-shot observer at the durable-save -> rendition-request boundary. */
+	void SetBeforeRenditionRequestForProof(FBeforeRenditionRequestForProof Observer)
+	{
+		BeforeRenditionRequestForProof = MoveTemp(Observer);
+	}
+#endif
+
+	UFUNCTION(BlueprintCallable, Category = "Mattekar|Settings")
+	void RequestReturnToCharacterSelect();
+	UFUNCTION(BlueprintCallable, Category = "Mattekar|Settings")
+	void RequestQuitDesktop();
+	UFUNCTION(BlueprintCallable, Category = "Mattekar|Settings")
+	void RetryQuitDesktop();
+	UFUNCTION(BlueprintCallable, Category = "Mattekar|Settings")
+	void ResumeAfterQuitFailure();
+	UFUNCTION(BlueprintCallable, Category = "Mattekar|Settings")
+	void ExitAnyway();
+	/** Called by the pre-world owner after its accepted shutdown loses the client. */
+	void CompleteGracefulClientShutdown();
+	bool IsQuitRecoveryPending() const;
+	FText GetQuitStatusText() const;
+	bool IsLiveHideModeHost() const;
+#if WITH_EDITOR
+	void SimulateQuitFailureForVerification();
+#endif
+
+	/** Dedicated class for every Unreal-authored effect in ADR 0021's audio scope. */
+	USoundClass* GetMattekarEffectsSoundClass();
+
+private:
+	bool bOriginalViewSelectedForSession = false;
+#if WITH_DEV_AUTOMATION_TESTS
+	friend class FMattekarSettingsUntouchedProfileTest;
+	friend struct FAcSettingsWidgetTestAccess;
+#endif
+	/** ADR 0046 section 5: convert [Mattekar.HudLayout] into the layout-profile seed, once. */
+	void MigrateLegacyHudLayout();
+	void BeginGameplayApplyPlanIfNeeded();
+	bool TickCore(float DeltaTime);
+	void SetShellInputBlocked(bool bBlocked);
+	void BindWindowCloseDelegate();
+	bool HandleWindowCloseRequested();
+	void HandleApplicationActivationChanged(bool bActive);
+	void HandleWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);
+	void BeginQuit(bool bFromWindowClose);
+	void EnterQuitRecovery(const FText& ExactState);
+	void ExitWithUnavailableClientWarning(const FText& ExactState);
+	void RequestApplicationExit();
+	static bool TryDismissRegisteredSurface(UObject* Surface);
+	UAcUiWindowManager* FindEscapeWindowManager() const;
+	void ApplyPreviewValues();
+	void ApplyValuesAndRuntime(const FMattekarLocalSettingsValues& Values);
+	void ApplyRuntimeValues();
+	/** The committed values the bridge's domains take: water quality, Surface Detail, Character Detail. */
+	static void ApplyBridgeRuntimeValues(UAcBridgeSubsystem& Bridge);
+	void ApplyUpscalerPolicy();
+	/** Engine init finished (plugins initialised): take the availability query and apply. */
+	void HandleEngineLoopInitComplete();
+	/** Cycle the Frame Generation row; false when the row is disabled on this machine. */
+	bool AdjustDraftFrameGeneration(int32 Delta);
+	void ApplyInputRuntimeValues(class UAcBridgeInput* Input);
+	void InitializeEngineModel();
+	/** Benchmark and commit the recommended tier once, on a fresh engine profile. */
+	void RunFirstRunBenchmark();
+	/** The deferred half of DetectRecommendedGraphics. */
+	void RunDetectBenchmark();
+	class UMattekarGameUserSettings* GetEngineSettings() const;
+	void RefreshAvailableResolutions();
+	bool CommitDraftValues(
+		const FMattekarLocalSettingsValues& DesiredLocal,
+		const FMattekarEngineSettingsValues& DesiredEngine);
+	bool BeginDisplayConfirmation(
+		const FMattekarEngineSettingsValues& DesiredEngine);
+	void RollbackDisplayTransaction(const FText& Status);
+	/** Returns true when this call already reapplied mix values after a world/mix transition. */
+	bool EnsureAudioRouting();
+	void ReleaseAudioBindings();
+	void ApplyAudioMixValues();
+	void ReconcileWorldBindings();
+	/** Sets World's shell-modal and modal-input flags to whether the System Menu is open there (#3381). */
+	void ReconcileShellInputOwnership(UWorld* World);
+	void SetShellInputBlockedForWorld(UWorld* World, bool bBlocked);
+	bool ValidateDeepLink(FName& CategoryId, FName& SettingId) const;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAcSettingsModel> SettingsModel;
+	UPROPERTY(Transient)
+	TObjectPtr<UAcSettingsWidget> SettingsWidget;
+	/**
+	 * #2425: the System Menu the last close took off the viewport, kept so the next open in the same world and for the
+	 * same player shows it again instead of building its tree anew (ClosedSettingsWorld is that world).
+	 */
+	UPROPERTY(Transient)
+	TObjectPtr<UAcSettingsWidget> ClosedSettingsWidget = nullptr;
+	TWeakObjectPtr<UWorld> ClosedSettingsWorld;
+	UPROPERTY(Transient)
+	TObjectPtr<USoundClass> EffectsSoundClass;
+	UPROPERTY(Transient)
+	TObjectPtr<USoundMix> EffectsSoundMix;
+	UPROPERTY(Transient)
+	TMap<FName, TObjectPtr<USoundClass>> AudioBusSoundClasses;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<USoundSubmix>> AccessibilitySubmixes;
+	UPROPERTY(Transient)
+	TObjectPtr<UAcAudioAccessibilityPreset> AudioAccessibilityPreset;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Presentation")
+	TSoftClassPtr<UAcSettingsWidget> SettingsWidgetClass;
+
+	FTSTicker::FDelegateHandle CoreTicker;
+	FDelegateHandle ActivationChangedHandle;
+	FDelegateHandle WorldCleanupHandle;
+	FDelegateHandle EngineInitHandle;
+	/** ADR 0054: the lobby's login changed the account scope; the bindings are that account's. */
+	FDelegateHandle AccountScopeChangedHandle;
+	void HandleAccountScopeChanged();
+	TSharedPtr<FAcSettingsInputPreprocessor> ShellInputPreprocessor;
+	/** ADR 0046 focus policy: returns HUD-held keyboard focus to gameplay; Tab never navigates. */
+	TSharedPtr<FAcUiFocusGuard> FocusGuard;
+	TWeakObjectPtr<APlayerController> CapturedPlayerController;
+	TWeakObjectPtr<UGameViewportClient> CapturedViewport;
+	TWeakObjectPtr<UWorld> ShellWorld;
+	TWeakObjectPtr<UWorld> AudioWorld;
+	// The device the Effects mix and the accessibility chain are bound on (AcUtil::AcNoAudioDevice
+	// while unbound); it can differ from AudioWorld's current device, so it is tracked on its own.
+	Audio::FDeviceId AudioDeviceId = static_cast<Audio::FDeviceId>(INDEX_NONE);
+	TWeakObjectPtr<UWorld> ObservedWorld;
+	TWeakObjectPtr<UAcBridgeInput> AppliedInputSource;
+	TWeakPtr<SWidget> CapturedKeyboardFocus;
+	TWeakObjectPtr<UGameViewportClient> WindowCloseViewport;
+	TArray<TWeakObjectPtr<UObject>> EscapeDismissables;
+	TWeakObjectPtr<UObject> LastEscapeSurface;
+	EAcEscapeOutcome LastEscapeOutcome = EAcEscapeOutcome::None;
+	TArray<FIntPoint> AvailableResolutions;
+	AcUpscalerPolicy::FAvailability UpscalerAvailability;
+	AcUpscalerPolicy::FResolved EffectivePolicy;
+	bool bUpscalerAvailabilityQueried = false;
+	double QuitDeadlineSeconds = 0.0;
+	double DisplayConfirmationDeadlineSeconds = 0.0;
+	int32 DisplayPreviewPromptStatusSerial = 0;
+	FText QuitStatusText;
+	bool bQuitWaitingForPreWorld = false;
+	bool bShutdownRequestPublished = false;
+	bool bQuitRecoveryPending = false;
+	bool bQuitFromWindowClose = false;
+	bool bAllowWindowClose = false;
+	bool bWindowCloseBound = false;
+	bool bAudioMixPushed = false;
+	bool bAudioAccessibilityBound = false;
+	bool bAudioRoutingAssetsResolved = false;
+	bool bAudioAccessibilitySettingsApplied = false;
+	bool bAppliedMonoDownmix = false;
+	bool bAppliedReducedDynamics = false;
+	bool bEngineClassChecked = false;
+	bool bEngineModelInitialized = false;
+	bool bFirstRunBenchmarkPending = false;
+	/** GFrameCounter when Detect was requested; 0 when none is pending. */
+	uint64 DetectBenchmarkFrame = 0;
+	bool bDisplayConfirmationPending = false;
+	bool bPreviewSuspended = false;
+	/**
+	 * A draft preview is on the runtime: the player settings and runtime differ from the committed values
+	 * until a commit, rollback or Cancel re-applies them. Cancel skips that re-apply when it is false (#2502).
+	 */
+	bool bDraftPreviewApplied = false;
+	bool bApplyingPreview = false;
+#if WITH_DEV_AUTOMATION_TESTS
+	FBeforeRenditionRequestForProof BeforeRenditionRequestForProof;
+#endif
+	FAcInputBindingStore InputBindingStore;
+};

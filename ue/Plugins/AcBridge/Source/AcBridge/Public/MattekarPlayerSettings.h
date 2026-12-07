@@ -1,0 +1,658 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "MattekarModernBehaviours.h"
+#include "UObject/Object.h"
+#include "MattekarPlayerSettings.generated.h"
+
+class UMattekarGameUserSettings;
+enum class EAcInputPreset : uint8;
+
+UENUM(BlueprintType)
+enum class EAcWeatherQuality : uint8
+{
+	Off,
+	Low,
+	High,
+	Ultra
+};
+
+/** Machine-local density policy for ADR 0030 biome dressing. Values are serialized. */
+UENUM(BlueprintType)
+enum class EAcBiomeDressingQuality : uint8
+{
+	Off,
+	Low,
+	Medium,
+	High,
+	Ultra
+};
+
+/** #1961: which tuned night is in effect. Moody is the tuned darker night (the cvar defaults);
+ *  Bright keeps the world readable at night. Values are serialized. */
+UENUM(BlueprintType)
+enum class EAcNightMode : uint8
+{
+	Moody,
+	Bright
+};
+
+/** Machine-local water presentation quality. Values are serialized. */
+UENUM(BlueprintType)
+enum class EAcWaterQuality : uint8
+{
+	Low,
+	Medium,
+	High,
+	Ultra
+};
+
+/** Machine-local character detail (#4534): how many triangles remastered creatures, players and NPCs may draw
+ *  together, how soon they step down a level, and how far their measured LOD floors relax. Values are serialized. */
+UENUM(BlueprintType)
+enum class EAcCharacterDetail : uint8
+{
+	Low,
+	Medium,
+	High,
+	Ultra
+};
+
+UENUM(BlueprintType)
+enum class EAcAudioFidelity : uint8
+{
+	Modern,
+	Faithful
+};
+
+/**
+ * Which temporal upscaler reconstructs the frame (ADR 0042). Auto resolves to the best one
+ * this machine supports: DLSS, then FSR, then the engine's TSR. An explicit vendor choice the
+ * machine cannot honour falls back the same way. Values are serialized; never reorder them.
+ */
+UENUM(BlueprintType)
+enum class EAcUpscaler : uint8
+{
+	Auto = 0,
+	DLSS = 1,
+	FSR = 2,
+	TSR = 3
+};
+
+/** NVIDIA Reflex low-latency mode (ADR 0042). A no-op where Reflex is unsupported. */
+UENUM(BlueprintType)
+enum class EAcLowLatencyMode : uint8
+{
+	Off = 0,
+	On = 1,
+	Boost = 2
+};
+
+/**
+ * DLSS Frame Generation level (ADR 0042 stage 3): how many frames are presented per rendered
+ * frame while DLSS reconstructs. Persisted separately from the FSR level so switching
+ * upscalers and back keeps each vendor's choice. A level the GPU cannot generate resolves to
+ * the highest it can. Values are serialized; never reorder them.
+ */
+UENUM(BlueprintType)
+enum class EAcDlssFrameGeneration : uint8
+{
+	Off = 0,
+	X2 = 1,
+	X3 = 2,
+	X4 = 3
+};
+
+/** FSR frame interpolation (ADR 0042 stage 3): one generated frame per rendered frame. */
+UENUM(BlueprintType)
+enum class EAcFsrFrameGeneration : uint8
+{
+	Off = 0,
+	On = 1
+};
+
+/**
+ * #2209 (ADR 0046 P4, WT-1): where the world tooltip (the name of what is under the pointer) shows.
+ * Bottom Right is its HUD zone above the menu bar; At Cursor follows the pointer; Off is retail's
+ * ShowTooltips off. Values are serialized; never reorder them.
+ */
+UENUM(BlueprintType)
+enum class EAcWorldTooltipAnchor : uint8
+{
+	BottomRight = 0,
+	AtCursor = 1,
+	Off = 2
+};
+
+/** Original View chat log sizes, in the order of the retail preference. */
+UENUM(BlueprintType)
+enum class EAcChatFontSize : uint8
+{
+	Tiny = 0,
+	Small = 1,
+	Medium = 2,
+	Large = 3,
+	ExtraLarge = 4
+};
+
+/**
+ * #2341 S2: which floating combat numbers show. Outgoing is what the player does to others, Incoming
+ * what others do to the player (hidden in first person whatever this says). Values are serialized;
+ * never reorder them.
+ */
+UENUM(BlueprintType)
+enum class EAcFloatingCombatText : uint8
+{
+	Both = 0,
+	OutgoingOnly = 1,
+	IncomingOnly = 2,
+	Off = 3
+};
+
+/**
+ * #2340: when a wanted nameplate shows. Line of Sight and Hurt (the default, the user's 2) needs both a
+ * clear sight line from the camera and known health under full; the others relax one or both. The
+ * selected target's plate ignores it. Values are serialized; never reorder them.
+ */
+UENUM(BlueprintType)
+enum class EAcNameplateVisibility : uint8
+{
+	LineOfSightAndHurt = 0,
+	LineOfSight = 1,
+	WhenHurt = 2,
+	Always = 3
+};
+
+/**
+ * #2345 (Settings > Interface > Experimental): estimated effects on nameplates. My Casts estimates what the player's
+ * own spells put on a creature (from the Magic line and the DAT duration); All Observed adds guesses from the spell
+ * effects seen on creatures (S2; on players only harmful ones). Values are serialized; never reorder them.
+ */
+UENUM(BlueprintType)
+enum class EAcNameplateEstimatedEffects : uint8
+{
+	Off = 0,
+	MyCasts = 1,
+	AllObserved = 2
+};
+
+/** Stable serialized presentation intent. Values are additive; never reorder them. */
+UENUM(BlueprintType)
+enum class EMattekarRendition : uint8
+{
+	Classic = 0,
+	Restored = 1,
+	Remastered = 2
+};
+
+/** Derived profile label and named-profile batch action. Custom is never serialized. */
+UENUM(BlueprintType)
+enum class EMattekarPresentationProfile : uint8
+{
+	Classic = 0,
+	Restored = 1,
+	Remastered = 2,
+	Custom = 3
+};
+
+/** Closed schema-v5 origin marker. This is written only to the generated user layer. */
+UENUM()
+enum class EMattekarProfileOriginV1 : uint8
+{
+	FreshV5 = 0,
+	MigratedPreV5 = 1
+};
+
+/** Every rendition child of a genuinely fresh profile, and Reset to Defaults, starts here
+ * (Remastered, ADR 0027 section 3). Existing profiles keep
+ * their committed children. Families without Remastered content fall downward when resolved. */
+inline constexpr EMattekarRendition MattekarFreshProfileRendition = EMattekarRendition::Remastered;
+
+/** The eight durable rendition-family requests that derive Presentation Profile. */
+USTRUCT(BlueprintType)
+struct ACBRIDGE_API FMattekarRenditionSelection
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Presentation")
+	EMattekarRendition WorldArt = MattekarFreshProfileRendition;
+	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Presentation")
+	EMattekarRendition Characters = MattekarFreshProfileRendition;
+	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Presentation")
+	EMattekarRendition Animation = MattekarFreshProfileRendition;
+	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Presentation")
+	EMattekarRendition Effects = MattekarFreshProfileRendition;
+	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Presentation")
+	EMattekarRendition InterfaceArt = MattekarFreshProfileRendition;
+	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Presentation")
+	EMattekarRendition AudioSources = MattekarFreshProfileRendition;
+	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Presentation")
+	EMattekarRendition Environment = MattekarFreshProfileRendition;
+	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Presentation")
+	EMattekarRendition Water = MattekarFreshProfileRendition;
+
+	static FMattekarRenditionSelection Uniform(EMattekarRendition Rendition);
+	EMattekarPresentationProfile DeriveProfile() const;
+	bool operator==(const FMattekarRenditionSelection& Other) const;
+};
+
+/** Mattekar-owned machine-local settings. Never stores client-authoritative values. */
+UCLASS(Config = MattekarUser)
+class ACBRIDGE_API UMattekarPlayerSettings final : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	static constexpr int32 CurrentSchemaVersion = 7;
+
+	/** Non-null validated values. Before the subsystem loads, class defaults are returned. */
+	static UMattekarPlayerSettings* Get();
+	/** Load the custom branch, migrate legacy owners once, and validate all values. */
+	static bool LoadAndMigrate(FString& OutError, FString& OutWarning);
+	/** Generated per-user MattekarUser.ini path, or empty if the branch cannot load. */
+	static const FString& GetUserConfigFilename();
+	/** Flush shared sections while restoring the last persisted schema-v5 profile fields. */
+	static bool FlushUserConfig(FString& OutError);
+	/** Serialize and atomically publish both settings owners as one durable pair. */
+	static bool CommitCurrentPair(
+		UMattekarGameUserSettings& EngineSettings,
+		FString& OutError);
+	static bool IsMigrationCompleted();
+#if WITH_DEV_AUTOMATION_TESTS
+	/** Re-read MattekarUser.ini after a test published it directly: re-probes the file and reloads
+	 *  it into GConfig, so the next LoadAndMigrate classifies what is on disk (#4537). */
+	static bool ReloadUserLayerForProof();
+	/** Read and validate the complete schema-v5 durable user layer for proof code. */
+	static bool ReadUserLayerForProof(
+		const FString& Filename,
+		FMattekarRenditionSelection& OutRenditions,
+		EMattekarProfileOriginV1& OutOrigin);
+#endif
+
+	bool SaveValidated(FString& OutError);
+	void ValidateValues();
+	void ResetPlayerFacingDefaults();
+	FMattekarRenditionSelection GetRenditionSelection() const;
+	void SetRenditionSelection(const FMattekarRenditionSelection& Value);
+	EMattekarPresentationProfile GetDerivedPresentationProfile() const;
+	/** Batch-write one named profile. Returns false for Custom without changing a child. */
+	bool ApplyNamedPresentationProfile(EMattekarPresentationProfile Profile);
+
+	EAcWeatherQuality GetWeatherQuality() const { return WeatherQuality; }
+	bool GetSurfaceDetailEnabled() const { return bSurfaceDetailEnabled; }
+	bool GetAutoExposureEnabled() const { return bAutoExposureEnabled; }
+	bool GetDepthOfFieldEnabled() const { return bDepthOfFieldEnabled; }
+	float GetBrightnessEV() const { return BrightnessEV; }
+	EAcNightMode GetNightMode() const { return NightMode; }
+	bool IsBrightnessCalibrated() const { return bBrightnessCalibrated; }
+	bool IsKeybindPresetChosen() const { return bKeybindPresetChosen; }
+	/** #3699: the preset an account with no saved bindings starts from (an unknown value is Modern). */
+	EAcInputPreset GetDefaultKeybindPreset() const;
+	EAcBiomeDressingQuality GetBiomeDressingQuality() const { return BiomeDressingQuality; }
+	EAcWaterQuality GetWaterQuality() const { return WaterQuality; }
+	EAcCharacterDetail GetCharacterDetail() const { return CharacterDetail; }
+	EAcUpscaler GetUpscaler() const { return Upscaler; }
+	EAcLowLatencyMode GetLowLatencyMode() const { return LowLatencyMode; }
+	EAcDlssFrameGeneration GetDlssFrameGeneration() const { return DlssFrameGeneration; }
+	EAcFsrFrameGeneration GetFsrFrameGeneration() const { return FsrFrameGeneration; }
+	bool GetReduceLightningFlashes() const { return bReduceLightningFlashes; }
+	float GetUiScale() const { return UiScale; }
+	bool GetHudLayoutLocked() const { return bHudLayoutLocked; }
+	EAcWorldTooltipAnchor GetWorldTooltipAnchor() const { return WorldTooltipAnchor; }
+	EAcChatFontSize GetOriginalViewChatFontSize() const { return OriginalViewChatFontSize; }
+	bool GetItemTooltipComparison() const { return bItemTooltipComparison; }
+	bool GetDungeonMapRevealAll() const { return bDungeonMapRevealAll; }
+	EAcFloatingCombatText GetFloatingCombatText() const { return FloatingCombatText; }
+	bool GetFloatingCombatTextMisses() const { return bFloatingCombatTextMisses; }
+	bool GetFloatingCombatTextHideSelfEvades() const { return bFloatingCombatTextHideSelfEvades; }
+	bool GetFloatingCombatTextHideNoDamageTaken() const { return bFloatingCombatTextHideNoDamageTaken; }
+	bool GetFloatingCombatTextHideSelfResists() const { return bFloatingCombatTextHideSelfResists; }
+	bool GetFloatingCombatTextHideTargetEvades() const { return bFloatingCombatTextHideTargetEvades; }
+	bool GetFloatingCombatTextHideNoDamageDealt() const { return bFloatingCombatTextHideNoDamageDealt; }
+	bool GetFloatingCombatTextHideTargetResists() const { return bFloatingCombatTextHideTargetResists; }
+	bool GetNameplateHostiles() const { return bNameplateHostiles; }
+	bool GetNameplatePlayers() const { return bNameplatePlayers; }
+	bool GetNameplateNpcs() const { return bNameplateNpcs; }
+	EAcNameplateVisibility GetNameplateVisibility() const { return NameplateVisibility; }
+	float GetNameplateDistance() const { return NameplateDistance; }
+	EAcNameplateEstimatedEffects GetNameplateEstimatedEffects() const { return NameplateEstimatedEffects; }
+	bool GetLowHealthWarning() const { return bLowHealthWarning; }
+	float GetLowHealthWarningThreshold() const { return LowHealthWarningThreshold; }
+	float GetTextScale() const { return TextScale; }
+	int32 GetCursorSizePercent() const { return CursorSizePercent; }
+	bool GetHighContrastUi() const { return bHighContrastUi; }
+	float GetMattekarEffectsVolume() const { return MattekarEffectsVolume; }
+	float GetWorldVolume() const { return WorldVolume; }
+	float GetAmbienceVolume() const { return AmbienceVolume; }
+	float GetWeatherVolume() const { return WeatherVolume; }
+	float GetInterfaceVolume() const { return InterfaceVolume; }
+	float GetMusicVolume() const { return MusicVolume; }
+	EAcAudioFidelity GetAudioFidelity() const { return AudioFidelity; }
+	bool GetHeadphones3D() const { return bHeadphones3D; }
+	bool GetMonoDownmix() const { return bMonoDownmix; }
+	bool GetReducedDynamics() const { return bReducedDynamics; }
+	float GetLookHorizontalSensitivity() const { return LookHorizontalSensitivity; }
+	float GetLookVerticalSensitivity() const { return LookVerticalSensitivity; }
+	bool GetInvertVerticalLook() const { return bInvertVerticalLook; }
+	EMattekarRendition GetWorldArtRendition() const { return WorldArtRendition; }
+	EMattekarRendition GetCharactersRendition() const { return CharactersRendition; }
+	EMattekarRendition GetAnimationRendition() const { return AnimationRendition; }
+	EMattekarRendition GetEffectsRendition() const { return EffectsRendition; }
+	EMattekarRendition GetInterfaceArtRendition() const { return InterfaceArtRendition; }
+	EMattekarRendition GetAudioSourcesRendition() const { return AudioSourcesRendition; }
+	EMattekarRendition GetEnvironmentRendition() const { return EnvironmentRendition; }
+	EMattekarRendition GetWaterRendition() const { return WaterRendition; }
+	bool GetReduceEnvironmentalMotion() const { return bReduceEnvironmentalMotion; }
+	EMattekarProfileOriginV1 GetProfileOrigin() const { return ProfileOriginV1; }
+	/** ADR 0060: each behaviour's stored box; one with no entry is ticked (MattekarModernBehaviours::IsTicked). */
+	const FMattekarModernSettings& GetModernSettings() const { return ModernSettings; }
+
+	void SetWeatherQuality(EAcWeatherQuality Value) { WeatherQuality = Value; }
+	void SetSurfaceDetailEnabled(bool bValue) { bSurfaceDetailEnabled = bValue; }
+	void SetAutoExposureEnabled(bool bValue) { bAutoExposureEnabled = bValue; }
+	void SetDepthOfFieldEnabled(bool bValue) { bDepthOfFieldEnabled = bValue; }
+	void SetBrightnessEV(float Value) { BrightnessEV = Value; }
+	void SetNightMode(EAcNightMode Value) { NightMode = Value; }
+	void SetBrightnessCalibrated(bool bValue) { bBrightnessCalibrated = bValue; }
+	void SetKeybindPresetChosen(bool bValue) { bKeybindPresetChosen = bValue; }
+	void SetDefaultKeybindPreset(EAcInputPreset Value);
+	void SetBiomeDressingQuality(EAcBiomeDressingQuality Value) { BiomeDressingQuality = Value; }
+	void SetWaterQuality(EAcWaterQuality Value) { WaterQuality = Value; }
+	void SetCharacterDetail(EAcCharacterDetail Value) { CharacterDetail = Value; }
+	void SetUpscaler(EAcUpscaler Value) { Upscaler = Value; }
+	void SetLowLatencyMode(EAcLowLatencyMode Value) { LowLatencyMode = Value; }
+	void SetDlssFrameGeneration(EAcDlssFrameGeneration Value) { DlssFrameGeneration = Value; }
+	void SetFsrFrameGeneration(EAcFsrFrameGeneration Value) { FsrFrameGeneration = Value; }
+	void SetReduceLightningFlashes(bool bValue) { bReduceLightningFlashes = bValue; }
+	void SetUiScale(float Value) { UiScale = Value; }
+	void SetHudLayoutLocked(bool bValue) { bHudLayoutLocked = bValue; }
+	void SetWorldTooltipAnchor(EAcWorldTooltipAnchor Value) { WorldTooltipAnchor = Value; }
+	void SetOriginalViewChatFontSize(EAcChatFontSize Value) { OriginalViewChatFontSize = Value; }
+	void SetItemTooltipComparison(bool bValue) { bItemTooltipComparison = bValue; }
+	void SetDungeonMapRevealAll(bool bValue) { bDungeonMapRevealAll = bValue; }
+	void SetFloatingCombatText(EAcFloatingCombatText Value) { FloatingCombatText = Value; }
+	void SetFloatingCombatTextMisses(bool bValue) { bFloatingCombatTextMisses = bValue; }
+	void SetFloatingCombatTextHideSelfEvades(bool bValue) { bFloatingCombatTextHideSelfEvades = bValue; }
+	void SetFloatingCombatTextHideNoDamageTaken(bool bValue) { bFloatingCombatTextHideNoDamageTaken = bValue; }
+	void SetFloatingCombatTextHideSelfResists(bool bValue) { bFloatingCombatTextHideSelfResists = bValue; }
+	void SetFloatingCombatTextHideTargetEvades(bool bValue) { bFloatingCombatTextHideTargetEvades = bValue; }
+	void SetFloatingCombatTextHideNoDamageDealt(bool bValue) { bFloatingCombatTextHideNoDamageDealt = bValue; }
+	void SetFloatingCombatTextHideTargetResists(bool bValue) { bFloatingCombatTextHideTargetResists = bValue; }
+	void SetNameplateHostiles(bool bValue) { bNameplateHostiles = bValue; }
+	void SetNameplatePlayers(bool bValue) { bNameplatePlayers = bValue; }
+	void SetNameplateNpcs(bool bValue) { bNameplateNpcs = bValue; }
+	void SetNameplateVisibility(EAcNameplateVisibility Value) { NameplateVisibility = Value; }
+	void SetNameplateDistance(float Value) { NameplateDistance = Value; }
+	void SetNameplateEstimatedEffects(EAcNameplateEstimatedEffects Value) { NameplateEstimatedEffects = Value; }
+	void SetLowHealthWarning(bool bValue) { bLowHealthWarning = bValue; }
+	void SetLowHealthWarningThreshold(float Value) { LowHealthWarningThreshold = Value; }
+	void SetTextScale(float Value) { TextScale = Value; }
+	void SetCursorSizePercent(int32 Value) { CursorSizePercent = Value; }
+	void SetHighContrastUi(bool bValue) { bHighContrastUi = bValue; }
+	void SetMattekarEffectsVolume(float Value) { MattekarEffectsVolume = Value; }
+	void SetWorldVolume(float Value) { WorldVolume = Value; }
+	void SetAmbienceVolume(float Value) { AmbienceVolume = Value; }
+	void SetWeatherVolume(float Value) { WeatherVolume = Value; }
+	void SetInterfaceVolume(float Value) { InterfaceVolume = Value; }
+	void SetMusicVolume(float Value) { MusicVolume = Value; }
+	void SetAudioFidelity(EAcAudioFidelity Value) { AudioFidelity = Value; }
+	void SetHeadphones3D(bool bValue) { bHeadphones3D = bValue; }
+	void SetMonoDownmix(bool bValue) { bMonoDownmix = bValue; }
+	void SetReducedDynamics(bool bValue) { bReducedDynamics = bValue; }
+	void SetLookHorizontalSensitivity(float Value) { LookHorizontalSensitivity = Value; }
+	void SetLookVerticalSensitivity(float Value) { LookVerticalSensitivity = Value; }
+	void SetInvertVerticalLook(bool bValue) { bInvertVerticalLook = bValue; }
+	void SetWorldArtRendition(EMattekarRendition Value) { WorldArtRendition = Value; }
+	void SetCharactersRendition(EMattekarRendition Value) { CharactersRendition = Value; }
+	void SetAnimationRendition(EMattekarRendition Value) { AnimationRendition = Value; }
+	void SetEffectsRendition(EMattekarRendition Value) { EffectsRendition = Value; }
+	void SetInterfaceArtRendition(EMattekarRendition Value) { InterfaceArtRendition = Value; }
+	void SetAudioSourcesRendition(EMattekarRendition Value) { AudioSourcesRendition = Value; }
+	void SetEnvironmentRendition(EMattekarRendition Value) { EnvironmentRendition = Value; }
+	void SetWaterRendition(EMattekarRendition Value) { WaterRendition = Value; }
+	void SetReduceEnvironmentalMotion(bool bValue) { bReduceEnvironmentalMotion = bValue; }
+	/** Apply broadcasts MattekarModernBehaviours::OnSettingsChanged once the change has saved. */
+	void SetModernSettings(const FMattekarModernSettings& Value);
+
+private:
+	UPROPERTY(Config)
+	int32 SettingsSchemaVersion = CurrentSchemaVersion;
+
+	UPROPERTY(Config)
+	EAcWeatherQuality WeatherQuality = EAcWeatherQuality::High;
+
+	UPROPERTY(Config)
+	bool bSurfaceDetailEnabled = true;
+
+	// Additive to schema v7: older profiles use the default until the player changes it.
+	UPROPERTY(Config)
+	bool bAutoExposureEnabled = true;
+
+	// The follow camera's depth of field (AcDepthOfField). Additive to schema v7 like the one above.
+	UPROPERTY(Config)
+	bool bDepthOfFieldEnabled = true;
+
+	// #1961, additive to schema v7 like the one above. Brightness is a scene exposure offset in
+	// stops (AcSceneExposure), 0 = neutral; night mode picks which tuned night is in effect.
+	UPROPERTY(Config)
+	float BrightnessEV = 0.0f;
+
+	UPROPERTY(Config)
+	EAcNightMode NightMode = EAcNightMode::Moody;
+	// #1961 part 2, additive to schema v7: set once the player answers the first-run brightness
+	// calibration at character select (Continue or Skip). Not a player-facing value, so it is not
+	// in FMattekarLocalSettingsValues and ResetPlayerFacingDefaults keeps it.
+	UPROPERTY(Config)
+	bool bBrightnessCalibrated = false;
+	// #3699, additive to schema v7 like the calibration flag: set once the player answers the first-run keybind
+	// prompt at character select, which also sets the machine-wide preset below. Neither is a player-facing value,
+	// and ResetPlayerFacingDefaults keeps both (the account's bindings are not in this object).
+	UPROPERTY(Config)
+	bool bKeybindPresetChosen = false;
+	/** EAcInputPreset's value (0 Modern, 1 Classic): the bindings an account with none saved starts from. */
+	UPROPERTY(Config)
+	uint8 DefaultKeybindPreset = 0;
+
+	UPROPERTY(Config)
+	EAcBiomeDressingQuality BiomeDressingQuality = EAcBiomeDressingQuality::High;
+
+	UPROPERTY(Config)
+	EAcWaterQuality WaterQuality = EAcWaterQuality::High;
+
+	// #4534, additive to schema v7 and a durable key like the two above (always written). A profile written
+	// before it takes the tier of its committed Overall Quality (High when Custom) on load, not the default.
+	UPROPERTY(Config)
+	EAcCharacterDetail CharacterDetail = EAcCharacterDetail::High;
+
+	// ADR 0042 stage 2. Both are additive to schema v7: a profile written before them loads
+	// the class defaults, and the default layer elides them until the player changes them.
+	UPROPERTY(Config)
+	EAcUpscaler Upscaler = EAcUpscaler::Auto;
+
+	UPROPERTY(Config)
+	EAcLowLatencyMode LowLatencyMode = EAcLowLatencyMode::On;
+
+	// ADR 0042 stage 3, additive to schema v7 like the two above. One level per vendor: the
+	// Frame Generation row edits the one for the upscaler that will run, and the other keeps
+	// its value for when the player switches back. Off by default: generated frames add
+	// latency and are an opt-in.
+	UPROPERTY(Config)
+	EAcDlssFrameGeneration DlssFrameGeneration = EAcDlssFrameGeneration::Off;
+
+	UPROPERTY(Config)
+	EAcFsrFrameGeneration FsrFrameGeneration = EAcFsrFrameGeneration::Off;
+
+	UPROPERTY(Config)
+	bool bReduceLightningFlashes = false;
+
+	UPROPERTY(Config)
+	float UiScale = 1.0f;
+
+	/**
+	 * interface.hud_layout_locked, retired by ADR 0046 P5-1 (#2304, the user's Q3(a)): still read and written
+	 * so a profile round-trips unchanged, but ignored (the HUD unlocks only in Edit HUD mode).
+	 */
+	UPROPERTY(Config)
+	bool bHudLayoutLocked = true;
+
+	// #2209, additive to schema v7: a profile written before it shows the tooltip at Bottom Right.
+	UPROPERTY(Config)
+	EAcWorldTooltipAnchor WorldTooltipAnchor = EAcWorldTooltipAnchor::BottomRight;
+
+	UPROPERTY(Config)
+	EAcChatFontSize OriginalViewChatFontSize = EAcChatFontSize::Small;
+
+	// Additive (the user's call of 2026-11-16: too much for a new player): an item tooltip's "Compared with" section,
+	// off by default, so a profile written before the key shows none.
+	UPROPERTY(Config)
+	bool bItemTooltipComparison = false;
+
+	// ADR 0058, additive: dungeon maps show every cell instead of only what the character explored,
+	// off by default, so a profile written before the key reveals as you explore.
+	UPROPERTY(Config)
+	bool bDungeonMapRevealAll = false;
+
+	// #2341 S2, additive: a profile written before these keys shows both directions and misses.
+	UPROPERTY(Config)
+	EAcFloatingCombatText FloatingCombatText = EAcFloatingCombatText::Both;
+
+	UPROPERTY(Config)
+	bool bFloatingCombatTextMisses = true;
+
+	// #2409, additive: a profile written before these keys hides none of your evades, hits on you for nothing
+	// or your resists (all off, today's look; the player opts in).
+	UPROPERTY(Config)
+	bool bFloatingCombatTextHideSelfEvades = false;
+
+	UPROPERTY(Config)
+	bool bFloatingCombatTextHideNoDamageTaken = false;
+
+	UPROPERTY(Config)
+	bool bFloatingCombatTextHideSelfResists = false;
+
+	// #7374, additive: the same three filters over your target (its evades, your hits on it for nothing, its
+	// resists); a profile written before these keys hides none of them.
+	UPROPERTY(Config)
+	bool bFloatingCombatTextHideTargetEvades = false;
+
+	UPROPERTY(Config)
+	bool bFloatingCombatTextHideNoDamageDealt = false;
+
+	UPROPERTY(Config)
+	bool bFloatingCombatTextHideTargetResists = false;
+
+	// #2340, additive: a profile written before these keys shows hostiles' plates only, in line of sight
+	// and hurt, out to 40 m.
+	UPROPERTY(Config)
+	bool bNameplateHostiles = true;
+
+	UPROPERTY(Config)
+	bool bNameplatePlayers = false;
+
+	UPROPERTY(Config)
+	bool bNameplateNpcs = false;
+
+	UPROPERTY(Config)
+	EAcNameplateVisibility NameplateVisibility = EAcNameplateVisibility::LineOfSightAndHurt;
+
+	/** Meters, FMattekarLocalSettingsValues::MinNameplateDistance to MaxNameplateDistance. */
+	UPROPERTY(Config)
+	float NameplateDistance = 40.0f;
+
+	// #2345, additive: a profile written before the key shows no estimated effects.
+	UPROPERTY(Config)
+	EAcNameplateEstimatedEffects NameplateEstimatedEffects = EAcNameplateEstimatedEffects::Off;
+
+	// #2400, additive: a profile written before these keys warns under half health.
+	UPROPERTY(Config)
+	bool bLowHealthWarning = true;
+
+	/** Percent of max health, FMattekarLocalSettingsValues::MinLowHealthWarningThreshold to Max. */
+	UPROPERTY(Config)
+	float LowHealthWarningThreshold = 50.0f;
+
+	UPROPERTY(Config)
+	float TextScale = 1.0f;
+
+	UPROPERTY(Config)
+	int32 CursorSizePercent = 100;
+
+	UPROPERTY(Config)
+	bool bHighContrastUi = false;
+
+	UPROPERTY(Config)
+	float MattekarEffectsVolume = 1.0f;
+
+	UPROPERTY(Config)
+	float WorldVolume = 1.0f;
+
+	UPROPERTY(Config)
+	float AmbienceVolume = 0.25f;
+
+	UPROPERTY(Config)
+	float WeatherVolume = 1.0f;
+
+	UPROPERTY(Config)
+	float InterfaceVolume = 1.0f;
+
+	UPROPERTY(Config)
+	float MusicVolume = 1.0f;
+
+	UPROPERTY(Config)
+	EAcAudioFidelity AudioFidelity = EAcAudioFidelity::Modern;
+
+	// #1570: Modern-only HRTF (binaural) spatialization for headphone listeners. Off by default: on
+	// speakers the head filtering colours the sound. Additive to schema v7; a profile written before
+	// it loads the default.
+	UPROPERTY(Config)
+	bool bHeadphones3D = false;
+
+	UPROPERTY(Config)
+	bool bMonoDownmix = false;
+
+	UPROPERTY(Config)
+	bool bReducedDynamics = false;
+
+	UPROPERTY(Config)
+	float LookHorizontalSensitivity = 1.0f;
+
+	UPROPERTY(Config)
+	float LookVerticalSensitivity = 1.0f;
+
+	UPROPERTY(Config)
+	bool bInvertVerticalLook = false;
+
+	UPROPERTY(Config)
+	EMattekarRendition WorldArtRendition = MattekarFreshProfileRendition;
+
+	UPROPERTY(Config)
+	EMattekarRendition CharactersRendition = MattekarFreshProfileRendition;
+
+	UPROPERTY(Config)
+	EMattekarRendition AnimationRendition = MattekarFreshProfileRendition;
+
+	UPROPERTY(Config)
+	EMattekarRendition EffectsRendition = MattekarFreshProfileRendition;
+
+	UPROPERTY(Config)
+	EMattekarRendition InterfaceArtRendition = MattekarFreshProfileRendition;
+
+	UPROPERTY(Config)
+	EMattekarRendition AudioSourcesRendition = MattekarFreshProfileRendition;
+
+	UPROPERTY(Config)
+	EMattekarRendition EnvironmentRendition = MattekarFreshProfileRendition;
+
+	UPROPERTY(Config)
+	EMattekarRendition WaterRendition = MattekarFreshProfileRendition;
+
+	UPROPERTY(Config)
+	bool bReduceEnvironmentalMotion = false;
+
+	UPROPERTY(Config)
+	EMattekarProfileOriginV1 ProfileOriginV1 = EMattekarProfileOriginV1::FreshV5;
+
+	// ADR 0060, not a UPROPERTY: the owner reads and writes them as `Modern.<Key>` keys in this section
+	// (MattekarModernBehaviours::ReadFromConfig / WriteToConfig), one per registered behaviour.
+	FMattekarModernSettings ModernSettings;
+};

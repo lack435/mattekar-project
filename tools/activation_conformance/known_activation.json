@@ -1,0 +1,18 @@
+{
+  "kind": "representative cookless activation source identities",
+  "note": "Representative DAT setup/table/raw-clip identities, not frozen clip counts. The runtime must retain the full source clip for forward, reverse, and held retail cursors.",
+  "setups": {
+    "0x020019FF": {
+      "motion_table": "0x09000202", "raw_animation": "0x03000C20",
+      "note": "dungeon door: forward/reverse swing and endpoint holds"
+    },
+    "0x0200007C": {
+      "motion_table": "0x09000004", "raw_animation": "0x030003A2",
+      "note": "chest: forward/reverse swing and endpoint holds"
+    },
+    "0x0200004D": {
+      "motion_table": "0x09000015", "raw_animation": "0x03000236",
+      "note": "cycles-only device: running loop and stopped hold"
+    }
+  }
+}

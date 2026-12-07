@@ -1,0 +1,235 @@
+#include "AcPreWorldDomain.h"
+
+#include "AcBridgeSubsystem.h"
+#include "AcLobbyDomain.h"
+#include "AcNativeSessionTypes.h"
+#include "AcPreWorldNativeCreation.h"
+#include "AcRetailRosterScreen.h"
+#include "AcRetailCreationScreen.h"
+#include "AcTeleportGate.h"
+
+THIRD_PARTY_INCLUDES_START
+#include "ac_bridge_protocol.h"
+THIRD_PARTY_INCLUDES_END
+
+void UAcPreWorldDomain::TickNative(const FAcNativeSessionUpdate* Update, float Dt)
+{
+	if (!Update)
+	{
+		bPreferRetailRoster = false;
+		if (NativeRevision)
+		{
+			NativeRevision = 0;
+			NativeCreation.Reset();
+			NativeCreationRequestId = 0;
+			NativeDeletionRequestId = 0;
+			NativeRestoreRequestId = 0;
+			CreationDraft.Reset();
+			PendingOperation = {};
+			Model->SetTransportState(false, EAcPreWorldPresentationMode::Disconnected, FString(), false);
+			Model->SetOperationState(EAcPreWorldOperationStatus::Idle, FString());
+		}
+		TeardownRetailRosterScreen();
+		TeardownScreen();
+		TeardownPreview();
+		return;
+	}
+
+	if (NativeRevision != Update->Revision)
+	{
+		NativeRevision = Update->Revision;
+		switch (Update->Phase)
+		{
+		case EAcNativeSessionPhase::CharacterList:
+		{
+			const bool bRestoring = NativeRestoreRequestId && Update->Restoration.RequestId == NativeRestoreRequestId;
+			const bool bDeleting = NativeDeletionRequestId && Update->Deletion.RequestId == NativeDeletionRequestId;
+			if (bRestoring || bDeleting)
+			{
+				using EResult = FAcNativeSessionUpdate::FCharacterMutationResult::EState;
+				const FAcNativeSessionUpdate::FCharacterMutationResult& Mutation =
+					bRestoring ? Update->Restoration : Update->Deletion;
+				uint32& RequestId = bRestoring ? NativeRestoreRequestId : NativeDeletionRequestId;
+				ApplyNativeRoster(*Update, static_cast<uint32>(Model->GetSelectedGid()));
+				const EResult Result = Mutation.State;
+				if (Result == EResult::Pending)
+				{
+					Model->SetOperationState(EAcPreWorldOperationStatus::Pending,
+						bRestoring ? TEXT("Restoring your character...") : TEXT("Deleting your character..."));
+				}
+				else
+				{
+					PendingOperation = {};
+					if (Result != EResult::Indeterminate)
+					{
+						RequestId = 0;
+					}
+					Model->SetOperationState(Result == EResult::Succeeded ? EAcPreWorldOperationStatus::Succeeded :
+						Result == EResult::Indeterminate ? EAcPreWorldOperationStatus::Indeterminate :
+						EAcPreWorldOperationStatus::Rejected, Mutation.Message);
+				}
+			}
+			else if (!NativeCreation)
+			{
+				const uint32 SelectedId = static_cast<uint32>(Model->GetSelectedGid());
+				ApplyNativeRoster(*Update, SelectedId ? SelectedId : Update->LastPlayedCharacterId);
+				Model->SetOperationState(EAcPreWorldOperationStatus::Idle, FString());
+			}
+			else if (NativeCreationRequestId && Update->Creation.RequestId == NativeCreationRequestId &&
+				Update->Creation.State != FAcNativeSessionUpdate::FCharacterMutationResult::EState::Pending)
+			{
+				using EResult = FAcNativeSessionUpdate::FCharacterMutationResult::EState;
+				PendingOperation = {};
+				if (Update->Creation.State == EResult::Succeeded)
+				{
+					NativeCreation.Reset();
+					NativeCreationRequestId = 0;
+					CreationDraft.Reset();
+					Model->ClearCreationDraft();
+					ApplyNativeRoster(*Update, Update->Creation.CharacterId);
+					Model->SetOperationState(EAcPreWorldOperationStatus::Succeeded, Update->Creation.Message);
+				}
+				else
+				{
+					const bool bUnknown = Update->Creation.State == EResult::Indeterminate;
+					if (!bUnknown)
+					{
+						NativeCreationRequestId = 0;
+					}
+					Model->SetOperationState(bUnknown ? EAcPreWorldOperationStatus::Indeterminate :
+						EAcPreWorldOperationStatus::Rejected, Update->Creation.Message);
+				}
+			}
+			break;
+		}
+		case EAcNativeSessionPhase::Entering:
+			Model->SetTransportState(true, EAcPreWorldPresentationMode::Entering, TEXT("Entering the world..."), true);
+			break;
+		case EAcNativeSessionPhase::ReturningToCharacterList:
+			Model->SetTransportState(true, EAcPreWorldPresentationMode::Entering, TEXT("Returning to Character Select..."), false);
+			break;
+		case EAcNativeSessionPhase::InWorld:
+			Model->ReplaceSnapshot(0, NativeRevision, AC_PREWORLD_MODE_IN_WORLD, 0, 0, 0, false, {});
+			Model->SetOperationState(EAcPreWorldOperationStatus::Succeeded, FString());
+			break;
+		default:
+			Model->SetTransportState(false, EAcPreWorldPresentationMode::Disconnected, FString(), false);
+			break;
+		}
+	}
+	const UAcTeleportGate* Portal = Subsystem ? Subsystem->GetDomain<UAcTeleportGate>() : nullptr;
+	if (Update->Phase != EAcNativeSessionPhase::CharacterList)
+	{
+		bPreferRetailRoster = false;
+	}
+	if (bPreferRetailRoster && Model->GetMode() == EAcPreWorldPresentationMode::Creating &&
+		(!Portal || !Portal->IsPreWorldPresentationPending()) && EnsureRetailCreationScreen())
+	{
+		RetailCreationScreen->PresentCreation();
+	}
+	else if (bPreferRetailRoster && Model->GetMode() == EAcPreWorldPresentationMode::CharacterList &&
+		(!Portal || !Portal->IsPreWorldPresentationPending()) && EnsureRetailRosterScreen())
+	{
+		RetailRosterScreen->PresentRoster(&Update->WorldName);
+	}
+	else if ((!Portal || !Portal->IsPreWorldPresentationPending()) &&
+		(Update->Phase == EAcNativeSessionPhase::CharacterList || Update->Phase == EAcNativeSessionPhase::Entering ||
+			Update->Phase == EAcNativeSessionPhase::ReturningToCharacterList))
+	{
+		TeardownRetailRosterScreen();
+		EnsureScreen();
+	}
+	else
+	{
+		TeardownRetailRosterScreen();
+		TeardownScreen();
+	}
+	if (NativeCreation && Model->GetMode() == EAcPreWorldPresentationMode::Creating)
+	{
+		if (bCreationDraftAppliedThisTick)
+		{
+			bCreationDraftAppliedThisTick = false;
+			CreationDraft.OnApplied(Model->GetCreationState().Echo);
+			Model->OnPreWorldChanged.Broadcast();
+		}
+		CreationDraft.ReplayQueued(Model->GetCreationCatalog(), Model->GetCreationState());
+		PumpCreationDraft(true);
+		PumpQueuedCreationAction();
+		UpdatePreview(Dt);
+	}
+	else
+	{
+		TeardownPreview();
+	}
+}
+
+void UAcPreWorldDomain::ApplyNativeRoster(const FAcNativeSessionUpdate& Update, uint32 DesiredId, bool bCreating)
+{
+	TArray<FAcPreWorldIdentityValue> Values;
+	Values.Reserve(Update.Characters.Num());
+	uint32 FirstEligible = 0;
+	uint32 FirstRestorable = 0;
+	uint32 SelectedId = 0;
+	uint32 Active = 0;
+	for (const FAcNativeCharacter& Character : Update.Characters)
+	{
+		Active += !Character.bDeleted;
+		FAcPreWorldIdentityValue& Value = Values.AddDefaulted_GetRef();
+		Value.Gid = Character.Id;
+		Value.RawName = Character.Name;
+		Value.DisplayName = Character.Name;
+		Value.RosterOrder = Values.Num() - 1;
+		Value.GreyedSeconds = static_cast<int32>(FMath::Min(Character.GreyedSeconds, static_cast<uint32>(MAX_int32)));
+		Value.bDeletedSet = Character.bDeleted;
+		Value.bSoftDeleted = Character.bDeleted || Character.GreyedSeconds != 0;
+		Value.bEnterEligible = Character.Id && !Character.bDeleted && Character.GreyedSeconds == 0;
+		Value.bDeleteEligible = Value.bEnterEligible;
+		Value.bRestoreEligible = Character.IsRestorable();
+		if (Value.bEnterEligible)
+		{
+			FirstEligible = FirstEligible ? FirstEligible : Character.Id;
+		}
+		if (Value.bRestoreEligible && !FirstRestorable)
+		{
+			FirstRestorable = Character.Id;
+		}
+		if (Character.Id == DesiredId && (Value.bEnterEligible || Value.bRestoreEligible))
+		{
+			SelectedId = DesiredId;
+		}
+	}
+	using EResult = FAcNativeSessionUpdate::FCharacterMutationResult::EState;
+	const bool bMutationPending = Update.Creation.State == EResult::Pending || Update.Creation.State == EResult::Indeterminate ||
+		Update.Deletion.State == EResult::Pending || Update.Deletion.State == EResult::Indeterminate ||
+		Update.Restoration.State == EResult::Pending || Update.Restoration.State == EResult::Indeterminate;
+	const uint32 Availability = bMutationPending ? 0u : AC_PREWORLD_AVAILABLE_DELETE |
+		(Active < Update.AllowedCharacters ? AC_PREWORLD_AVAILABLE_CREATE : 0u);
+	const uint32 FallbackId = FirstEligible ? FirstEligible : FirstRestorable;
+	Model->ReplaceSnapshot(Lobby->GetNativeSessionEpoch(), NativeRevision,
+		bCreating ? AC_PREWORLD_MODE_CREATING : AC_PREWORLD_MODE_CHARACTER_LIST, Availability,
+		SelectedId ? SelectedId : FallbackId, Update.AllowedCharacters, false, MoveTemp(Values));
+}
+
+bool UAcPreWorldDomain::CanRestoreSelectedCharacter() const
+{
+	FAcPreWorldIdentityValue Identity;
+	return Lobby && Lobby->IsNativeBackend() && Model && Model->IsValid() && !Model->IsStale() &&
+		Model->GetMode() == EAcPreWorldPresentationMode::CharacterList &&
+		Model->GetBridgeEpoch() != 0 && Model->GetBridgeEpoch() == Lobby->GetNativeSessionEpoch() &&
+		Model->GetGeneration() > 0 && !NativeRestoreRequestId && !PendingOperation.bActive &&
+		Model->GetOperationStatus() != EAcPreWorldOperationStatus::Pending &&
+		Model->GetOperationStatus() != EAcPreWorldOperationStatus::Indeterminate &&
+		Model->FindIdentity(Model->GetSelectedGid(), Identity) && Identity.bRestoreEligible;
+}
+
+bool UAcPreWorldDomain::RequestRestoreSelectedCharacter()
+{
+	if (!CanRestoreSelectedCharacter() ||
+		!Lobby->RequestNativeCharacterRestore(static_cast<uint32>(Model->GetSelectedGid()),
+			static_cast<uint64>(Model->GetGeneration()), NativeRestoreRequestId))
+	{
+		return false;
+	}
+	Model->SetOperationState(EAcPreWorldOperationStatus::Pending, TEXT("Restoring your character..."));
+	return true;
+}

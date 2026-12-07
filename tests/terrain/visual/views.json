@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "description": "Deterministic UE terrain visual-oracle views (conformance STAGE T5). Each view fixes every render input so a capture is reproducible: camera transform + FOV, resolution, sun direction/intensity, exposure, scalability, RHI, world origin, and streaming settle time. Temporal jitter, motion blur, clouds, particles, and UI are disabled. Three passes are captured per view: a height/wireframe diagnostic, a flat terrain-type/control diagnostic, and a lit beauty render. Diagnostic passes compare EXACTLY (byte SHA-256 of the deterministic render); the beauty render compares against a private, env-supplied baseline within a documented perceptual threshold. No retail-derived beauty images are committed -- see tests/terrain/README.md for the one-time record command.",
+  "render_fixed": {
+    "resolution": [1280, 720],
+    "rhi": "d3d12",
+    "scalability": {
+      "sg.ViewDistanceQuality": 3,
+      "sg.ShadowQuality": 3,
+      "sg.GlobalIlluminationQuality": 3,
+      "sg.ReflectionQuality": 3,
+      "sg.PostProcessQuality": 3,
+      "sg.TextureQuality": 3,
+      "sg.EffectsQuality": 3,
+      "sg.FoliageQuality": 3
+    },
+    "determinism_cvars": {
+      "r.AntiAliasingMethod": 0,
+      "r.TemporalAA.Upsampling": 0,
+      "r.MotionBlurQuality": 0,
+      "r.VolumetricCloud": 0,
+      "r.Fog": 0,
+      "r.SkyAtmosphere": 1,
+      "r.ScreenPercentage": 100,
+      "r.Streaming.FramesForFullUpdate": 0,
+      "ac.Clouds": 0,
+      "ac.ExposureEV": -4
+    },
+    "hidden_showflags": ["MotionBlur", "TemporalAA", "VolumetricFog", "Particles", "HMDDistortion", "Bloom"],
+    "sun": {"pitch_deg": -55.0, "yaw_deg": 45.0, "intensity_lux": 80.0, "note": "fixed noon-ish oracle light, intentionally independent of the runtime ac.SunLux calibration"},
+    "world_origin": [0, 0, 0],
+    "streaming_settle_seconds": 3.0
+  },
+  "views": [
+    {
+      "name": "holtburg_center_overhead",
+      "center_word": "0xA9B4",
+      "radius": 1,
+      "reason": "The anchor neighbourhood, framed from an overhead 3/4 angle so the 3x3 heightmesh + control texturing + seams are all visible.",
+      "camera": {
+        "relative_to": "center_landblock_origin_m",
+        "offset_m": [96.0, 96.0, 220.0],
+        "pitch_deg": -55.0,
+        "yaw_deg": 225.0,
+        "fov_deg": 70.0
+      },
+      "passes": ["height_wire", "flat_control", "lit_beauty"]
+    },
+    {
+      "name": "high_variance_cliff_side",
+      "center_word": "0x0106",
+      "radius": 1,
+      "reason": "The maximum-variance cliff, framed side-on so normals + collision silhouette are prominent.",
+      "camera": {
+        "relative_to": "center_landblock_origin_m",
+        "offset_m": [96.0, -140.0, 90.0],
+        "pitch_deg": -18.0,
+        "yaw_deg": 90.0,
+        "fov_deg": 65.0
+      },
+      "passes": ["height_wire", "flat_control", "lit_beauty"]
+    },
+    {
+      "name": "road_boundary_top",
+      "center_word": "0x869F",
+      "radius": 1,
+      "reason": "A road crossing the east landblock seam, framed top-down so road continuity across the boundary is checkable in the flat control pass.",
+      "camera": {
+        "relative_to": "center_landblock_origin_m",
+        "offset_m": [96.0, 96.0, 300.0],
+        "pitch_deg": -89.0,
+        "yaw_deg": 0.0,
+        "fov_deg": 60.0
+      },
+      "passes": ["height_wire", "flat_control", "lit_beauty"]
+    }
+  ],
+  "compare": {
+    "diagnostic_passes": ["height_wire", "flat_control"],
+    "diagnostic_mode": "exact_sha256",
+    "beauty_pass": "lit_beauty",
+    "beauty_mode": "perceptual_mean_abs_diff",
+    "beauty_threshold": 0.02,
+    "beauty_baseline_env": "AC_TERRAIN_VIS_BASELINE"
+  }
+}

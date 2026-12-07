@@ -1,0 +1,72 @@
+{
+  "asset_id": "desert-quartz-cluster",
+  "authored_revision": 1,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_desert_broad_strokes.py",
+    "export_collection": "AUTHORED_EXPORT",
+    "object": "SM_DesertQuartzCluster",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Quartz-bearing rubble",
+  "export": {
+    "format": "glb",
+    "relative_path": "exports/desert-broad-strokes/desert-quartz-cluster.glb",
+    "sha256": "6df85569475899ce0ef34bdf7b2340fde6f4965f3ec8cb43c289b09f35ea99ae"
+  },
+  "geometry": {
+    "bounds": {
+      "max_m": [
+        0.5501504,
+        0.3447238,
+        0.285
+      ],
+      "min_m": [
+        -0.5385231,
+        -0.4176542,
+        0.003
+      ],
+      "size_m": [
+        1.0886735,
+        0.762378,
+        0.282
+      ]
+    },
+    "layer": "Micro",
+    "pivot_convention": "bottom-centered",
+    "placement_note": "Low collisionless presentation accent; no retail anchor.",
+    "triangles": 584,
+    "vertices": 320,
+    "wind_color_attribute": "COLOR_0",
+    "wind_color_channel": "A"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "relative_path": "exports/desert-broad-strokes/desert-quartz-cluster.mesh.json",
+    "schema": "mattekar.authored-static-mesh.v1",
+    "sha256": "8f71aebbdc2e36fc0bd0eae7e3dd399b1b86cc3c7b09a18e0416c3d655a381e8"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "Original geometry and vertex colors from written art direction. No retail pixels, geometry, textures or extracted measurements are generation inputs.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "Broad-strokes desert candidate, not final density or material calibration. Decorative only; no harvesting or gameplay."
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/desert-broad-strokes/desert-broad-strokes.blend",
+    "scripts/blender/generate_temperate_forest_kit.py",
+    "scripts/blender/generate_desert_broad_strokes.py",
+    "scripts/blender/generate_temperate_spell_botanicals.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "integrated"
+}

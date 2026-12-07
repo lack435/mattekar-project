@@ -1,0 +1,570 @@
+{
+  "acceptance": {
+    "composed_p0_status": "accepted",
+    "decision": "accepted-p0-contract-and-source-baseline",
+    "production_generation_status": "not-implemented-until-p1",
+    "scope": "byte-exact contracts, synthetic proof prototypes, fail-empty rules, accepted ACWM binding, and admission caps"
+  },
+  "artifacts": {
+    "ACBD": {
+      "bytes": 1424,
+      "path": "biome_dressing.acbd",
+      "section_rows": [
+        {
+          "bytes": 176,
+          "count": 2,
+          "kind": 1,
+          "name": "blocks",
+          "record_bytes": 88,
+          "sha256": "534e656aa9eed159f8b4193e2a8c6a30ffd695b7a99f3fb889151728cce41dd2"
+        },
+        {
+          "bytes": 432,
+          "count": 2,
+          "kind": 2,
+          "name": "placements",
+          "record_bytes": 216,
+          "sha256": "4c8af042d141a3b3e66b0cbfb822cb6dfe558bbf3b90d1621a7b799ab3224886"
+        },
+        {
+          "bytes": 156,
+          "count": 3,
+          "kind": 3,
+          "name": "semantic_keys",
+          "record_bytes": 0,
+          "sha256": "f911812611a95c93ed3fec479799b4fd02cc7fe220a2f9e33adc63762b75c3a4"
+        },
+        {
+          "bytes": 64,
+          "count": 2,
+          "kind": 4,
+          "name": "coverage",
+          "record_bytes": 32,
+          "sha256": "d3bea3daf05cb5dd87795857a5946c74b619a57cca32ec520c9e630f4cf0aed6"
+        }
+      ],
+      "sha256": "ae941339f476220f9472a02a4be402312eb5de9e793bd19a3cff1f5caf22b3d8"
+    },
+    "ACBO": {
+      "bytes": 593,
+      "path": "dynamic_bounds.acbo",
+      "record_count": 2,
+      "sha256": "2c2389a547e57745eaa1952ae90a9bf915509d631f31ca48797e85ff74cbe0a7"
+    },
+    "ACBR": {
+      "bytes": 1056,
+      "path": "semantic_clearance_registry.acbr",
+      "section_rows": [
+        {
+          "bytes": 105,
+          "count": 2,
+          "kind": 1,
+          "name": "semantic_keys",
+          "record_bytes": 0,
+          "sha256": "c7d0eb79fc5aced7996e167a4b6ea396e34f89de637503e1bef098d30a43d8df"
+        },
+        {
+          "bytes": 208,
+          "count": 2,
+          "kind": 2,
+          "name": "clearance_entries",
+          "record_bytes": 104,
+          "sha256": "c5aa9c056dd6b3b5cbf83bfe4e70ac2b67d0e7458679d4c6a24956d78c891a7d"
+        },
+        {
+          "bytes": 144,
+          "count": 2,
+          "kind": 3,
+          "name": "clearance_primitives",
+          "record_bytes": 72,
+          "sha256": "9931ad94d3286248b8caef6dcd95266f99f7dd6fe2c767344c3a20a7f6d45d68"
+        },
+        {
+          "bytes": 0,
+          "count": 0,
+          "kind": 4,
+          "name": "convex_points",
+          "record_bytes": 16,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "sha256": "f550666d873aec80cc350a88ea35c19991ef1eba64c256d3e440776131eee4fa"
+    },
+    "ACBX": {
+      "bytes": 2568,
+      "path": "biome_exclusions.acbx",
+      "section_rows": [
+        {
+          "bytes": 264,
+          "count": 3,
+          "kind": 1,
+          "name": "blocks",
+          "record_bytes": 88,
+          "sha256": "e176a8dd39655be4f472c21f2e7f7d8afa68cf2f41088d2a807ae38ea5e2d0cb"
+        },
+        {
+          "bytes": 92,
+          "count": 1,
+          "kind": 2,
+          "name": "zones",
+          "record_bytes": 92,
+          "sha256": "18e8001d53c01d76691a9cbd82defd2607618f15ccd9c12815ad9ed146e3d54e"
+        },
+        {
+          "bytes": 252,
+          "count": 3,
+          "kind": 3,
+          "name": "masks",
+          "record_bytes": 84,
+          "sha256": "81ae3bede9e2e8c181f8a8a0c8c57023fabc0d6674cacafadc7d6296b175f366"
+        },
+        {
+          "bytes": 120,
+          "count": 5,
+          "kind": 4,
+          "name": "cells",
+          "record_bytes": 24,
+          "sha256": "86e3dff75422a6c30485b64c823f6a7f291090f4f1412ab693bbec1217caadb9"
+        },
+        {
+          "bytes": 1056,
+          "count": 24,
+          "kind": 5,
+          "name": "neighbors",
+          "record_bytes": 44,
+          "sha256": "02a26d903f814cd3916a6b50d37e84665790077632800b97be7e0e670c36a438"
+        },
+        {
+          "bytes": 51,
+          "count": 1,
+          "kind": 6,
+          "name": "semantic_keys",
+          "record_bytes": 0,
+          "sha256": "24024872af564397577b591434dbea19f6a0242619f5b87a648c4f96864fc4ad"
+        }
+      ],
+      "sha256": "ab770e2e8a2b7b1b2069f5c739798ff149fd0b116e58e07cfb6c0339480da667"
+    }
+  },
+  "binary_contract": {
+    "acbo_header_bytes": 192,
+    "common_alignment_bytes": 8,
+    "common_directory_entry_bytes": 64,
+    "common_header_bytes": 336,
+    "endianness": "little",
+    "major": 1,
+    "minor": 0,
+    "record_contract": {
+      "ACBO_RECORD": {
+        "bytes": 152,
+        "fields": [
+          "key_index",
+          "key_digest",
+          "bound_id",
+          "center_x_cm",
+          "center_y_cm",
+          "center_z_cm",
+          "endpoint_a_x_cm",
+          "endpoint_a_y_cm",
+          "endpoint_b_x_cm",
+          "endpoint_b_y_cm",
+          "minimum_z_cm",
+          "maximum_z_cm",
+          "radius_cm",
+          "shape",
+          "source_mesh_sha256",
+          "producer_revision",
+          "review_revision"
+        ]
+      },
+      "CLEARANCE_ENTRY": {
+        "bytes": 104,
+        "fields": [
+          "key_index",
+          "key_digest",
+          "disposition",
+          "class_flags",
+          "minimum_z_cm",
+          "maximum_z_cm",
+          "clearance_cm",
+          "primitive_start",
+          "primitive_count",
+          "source_revision",
+          "review_revision",
+          "entry_digest"
+        ]
+      },
+      "CLEARANCE_PRIMITIVE": {
+        "bytes": 72,
+        "fields": [
+          "entry_index",
+          "shape",
+          "a_x_cm",
+          "a_y_cm",
+          "b_x_cm",
+          "b_y_cm",
+          "minimum_z_cm",
+          "maximum_z_cm",
+          "radius_cm",
+          "point_count",
+          "digest"
+        ]
+      },
+      "COVERAGE_RECORD": {
+        "bytes": 32,
+        "fields": [
+          "landblock",
+          "candidate_count",
+          "exclusion_rejected_count",
+          "accepted_micro_count",
+          "accepted_meso_count",
+          "deliberately_sparse_count",
+          "failed_count",
+          "reserved"
+        ]
+      },
+      "DRESSING_BLOCK": {
+        "bytes": 88,
+        "fields": [
+          "landblock",
+          "status",
+          "block_id",
+          "placement_start",
+          "placement_count",
+          "coverage_index",
+          "flags",
+          "block_digest"
+        ]
+      },
+      "EXCLUSION_BLOCK": {
+        "bytes": 88,
+        "fields": [
+          "landblock",
+          "status",
+          "block_id",
+          "zone_start",
+          "zone_count",
+          "mask_start",
+          "mask_count",
+          "block_digest"
+        ]
+      },
+      "EXCLUSION_CELL": {
+        "bytes": 24,
+        "fields": [
+          "landblock",
+          "x",
+          "y",
+          "zone_index",
+          "exclusion_bits",
+          "water_coverage",
+          "flags"
+        ]
+      },
+      "EXCLUSION_MASK": {
+        "bytes": 84,
+        "fields": [
+          "landblock",
+          "mask_class",
+          "disposition",
+          "source_digest",
+          "cell_start",
+          "cell_count",
+          "mask_digest"
+        ]
+      },
+      "EXCLUSION_NEIGHBOR": {
+        "bytes": 44,
+        "fields": [
+          "center_landblock",
+          "neighbor_landblock",
+          "status",
+          "source_digest"
+        ]
+      },
+      "EXCLUSION_ZONE": {
+        "bytes": 92,
+        "fields": [
+          "landblock",
+          "zone_id",
+          "profile_key_index",
+          "profile_revision",
+          "cell_digest",
+          "cell_start",
+          "cell_count",
+          "status",
+          "flags"
+        ]
+      },
+      "PLACEMENT_RECORD": {
+        "bytes": 216,
+        "fields": [
+          "source_digest",
+          "zone_id",
+          "landblock",
+          "layer",
+          "candidate_cell_x",
+          "candidate_cell_y",
+          "stratum",
+          "reserved0",
+          "local_salt",
+          "profile_key_index",
+          "species_key_index",
+          "local_x_cm",
+          "local_y_cm",
+          "local_z_cm",
+          "scale_q16_16",
+          "yaw_turn_i16",
+          "pitch_turn_i16",
+          "roll_turn_i16",
+          "reserved1",
+          "profile_revision",
+          "recipe_id",
+          "recipe_revision",
+          "source_producer_revision",
+          "schema_revision",
+          "placement_key",
+          "quality_rank",
+          "response_class",
+          "flags"
+        ]
+      },
+      "PRIMITIVE_POINT": {
+        "bytes": 16,
+        "fields": [
+          "primitive_index",
+          "ordinal",
+          "x_cm",
+          "y_cm"
+        ]
+      }
+    },
+    "schema_revision": 1
+  },
+  "bindings": {
+    "acwm": {
+      "artifact_path": "tests/water/p0/contracts_v1/water_masks.acwm",
+      "artifact_sha256": "c1da4fc1d8fc5ee6e745fa83c98cf5426feecdb5daa5edc72350bf6af28a4565",
+      "owner": "ADR0031",
+      "recipe_sha256": "d357c4d54d923c65593975ad0431bacd58fa135036849a1c59db5798a314c077",
+      "role": "WaterOwnershipMask"
+    }
+  },
+  "classifier_config": {
+    "cell_edges": "half-open-lexicographically-lower-owner",
+    "connectivity": "four-neighbor-equal-profile-class",
+    "envcell_policy": "v1-all-interiors-excluded",
+    "grid": "terrain-control-cell",
+    "member_cell_order": "landblock-then-y-then-x",
+    "revision": 1,
+    "unknown_policy": "Unclassified-no-added-placement",
+    "water_dependency": "c1da4fc1d8fc5ee6e745fa83c98cf5426feecdb5daa5edc72350bf6af28a4565"
+  },
+  "config_identities": {
+    "classifier_sha256": "dbdf02b6f96e028868c16f19ac37158f2e9a65828b72e6f49ef33d731ac028ab",
+    "producer_sha256": "8db649660b8edc11f8d8a755d92f1349a98455691a3c7c61a53e707aee4d8a5f",
+    "recipe_sha256": "03574a2f4c93d42df86b0d000e7c427d67d0ee4ab025b8d4cca369483f632771"
+  },
+  "coverage_denominators": {
+    "added_dressing": [
+      "eligible-exterior-landblocks",
+      "classified",
+      "deliberately-sparse",
+      "explicitly-excluded",
+      "unclassified",
+      "failed",
+      "generated-candidates",
+      "exclusion-rejected",
+      "accepted-micro",
+      "accepted-meso",
+      "quality-visible",
+      "complete-bundles",
+      "fallback-bundles",
+      "quarantined",
+      "missing-bundles"
+    ],
+    "original_scenery": [
+      "source-model-identities",
+      "expected-retail-placements",
+      "eligible-response",
+      "realized",
+      "omitted",
+      "placeholder",
+      "material-unprepared",
+      "response-certified",
+      "representative-landscapes"
+    ]
+  },
+  "exclusion_contract": {
+    "classes": [
+      "road",
+      "static",
+      "bridge-building",
+      "door-gate",
+      "portal-arrival",
+      "lifestone-transition",
+      "use-select",
+      "landmark",
+      "terrain-hole",
+      "water",
+      "unsafe-bank",
+      "special-fluid",
+      "world-boundary"
+    ],
+    "dynamic_unknown": "bounded-circle-or-hide-complete-landblock-Meso",
+    "envcell_policy": "v1-all-interiors-excluded",
+    "missing_core_dependency": "ExclusionIncomplete-fail-whole-block-empty",
+    "neighbor_closure": "eight-block-Moore-ring-or-explicit-WorldBoundary",
+    "unknown_semantic": "broad-keepout-omit-Meso-only-nonobscuring-Micro-may-remain",
+    "world_boundary_landblock_sentinel": 4294967295
+  },
+  "fixture_summary": {
+    "acbd_placement_count": 2,
+    "acbo_record_count": 2,
+    "acbr_entry_count": 2,
+    "acbx_block_count": 3,
+    "acbx_cell_count": 5,
+    "complete_landblock": "0x0F5A",
+    "edge_world_boundary_landblock": "0x0000",
+    "failed_empty_landblock": "0x0F5B",
+    "meso_prototype_count": 1,
+    "micro_prototype_count": 1,
+    "zone_id_sha256": "50824a1bea978577600bd5e6a62f413a88fb6050a97458609d2ef7d3860cbf2e"
+  },
+  "hism_contract": {
+    "channels": [
+      "SurfaceSnowHistory",
+      "SurfaceSnowHistoryMode",
+      "Variation01"
+    ],
+    "collision": "NoCollision-no-overlap-no-navigation-no-gameplay-traces",
+    "custom_data_floats": 3,
+    "group_order": "layer,species-semantic-key,mesh-candidate,material-candidate,response-archetype,lod-policy",
+    "instance_order": "placement-key-ascending",
+    "runtime_owner": "none-in-P0-synthetic-prototype",
+    "schema": "ACBD-HISM-v1"
+  },
+  "limits": {
+    "artifact_file_bytes": 536870912,
+    "maximum_acbd_acbx_resident_bytes": 536870912,
+    "maximum_active_landblocks": 256,
+    "maximum_added_draw_calls_per_landblock": 128,
+    "maximum_added_draw_calls_resident": 32768,
+    "maximum_added_hism_components_resident": 32768,
+    "maximum_added_instances_per_landblock": 65536,
+    "maximum_added_instances_resident": 2000000,
+    "maximum_commit_microseconds": 200,
+    "maximum_component_groups_per_landblock": 128,
+    "maximum_contact_demand_per_frame": 512,
+    "maximum_contact_stamps": 4096,
+    "maximum_cull_updates_per_frame": 4096,
+    "maximum_dormant_cpu_microseconds": 30,
+    "maximum_dormant_gpu_microseconds": 30,
+    "maximum_dynamic_objects_per_frame": 128,
+    "maximum_dynamic_placements_per_frame": 4096,
+    "maximum_dynamic_queries_per_frame": 512,
+    "maximum_generation_seconds": 1800,
+    "maximum_hidden_build_instances_per_frame": 4096,
+    "maximum_meso_history_entries": 32768,
+    "maximum_micro_history_groups": 8192,
+    "maximum_pending_async_bytes": 268435456,
+    "maximum_pending_async_reads": 64,
+    "maximum_retained_off_index_bytes": 67108864,
+    "maximum_staged_generations": 2,
+    "maximum_unknown_object_radius_cm": 2400,
+    "retail_surface_history_entries_unchanged": 16384
+  },
+  "manifest_identity_sha256": "6a6fd8d1a420559a9816faa7906c65b75c3f5b4e0ea5a56224f7feb502b98b77",
+  "numeric_contract": {
+    "coordinates": "signed-i32-centimeters-round-half-away-from-zero",
+    "negative_zero": "canonical-zero",
+    "nonfinite": "reject-before-quantization",
+    "quality_optional_counts": {
+      "High": "ceil(optional*0.75)",
+      "Low": "ceil(optional*0.25)-Micro-only",
+      "Medium": "ceil(optional-Micro*0.50),ceil(optional-Meso*0.25)",
+      "Ultra": "all"
+    },
+    "quality_rank": "sha256-domain-big-endian-unsigned-256",
+    "scale": "unsigned-Q16.16-inclusive-bounded",
+    "turns": "wrap-minus-half-inclusive-to-half-exclusive-signed-i16-1-over-32768"
+  },
+  "pack_contract": {
+    "base": {
+      "ACBR": "payload/environment/biome/semantic_clearance_registry.bin",
+      "profiles": "ProjectAuthored-mattekar"
+    },
+    "group": "BiomeDressingV1",
+    "local": {
+      "ACBD": "payload/environment/biome/biome_dressing.bin",
+      "ACBO": "payload/environment/biome/dynamic_bounds.bin",
+      "ACBX": "payload/environment/biome/biome_exclusions.bin",
+      "ACWM": "WaterOwnershipMask-owned-by-ADR0031"
+    },
+    "participant": "environment.biome_dressing",
+    "provides": [
+      "BiomeClearanceRegistry",
+      "BiomeDynamicBounds",
+      "BiomePlacementSet",
+      "WaterOwnershipMask"
+    ]
+  },
+  "producer_config": {
+    "determinism": "canonical-builder-with-explicit-artifact-row-order",
+    "proof_scope": "semantic-key-catalog-input-order-independent",
+    "revision": 1,
+    "runtime_ownership": "none-in-P0-proof-fixtures",
+    "source_producer": "datpipe-biome-v1"
+  },
+  "prototype_contract": {
+    "coverage_claimed": false,
+    "kind": "synthetic-data-contract-only",
+    "meso": "species/fern-clump",
+    "micro": "species/grass-blade",
+    "runtime_components": 0,
+    "runtime_ownership_landed": false
+  },
+  "recipe_config": {
+    "candidate_order": "landblock-zone-id-bytes-ascending-layer-species-placement-key",
+    "coordinate_unit": "signed-i32-centimeters-round-half-away-from-zero",
+    "exclusion_first": true,
+    "neighbor_ring": "eight-block-Moore",
+    "revision": 1,
+    "rotation": "signed-i16-turns-wrap-minus-half-to-half",
+    "scale": "unsigned-Q16.16-round-half-away-from-zero"
+  },
+  "runtime_contract": {
+    "added_dressing_owner": "UAcBiomeDressingDomain-when-P1-implements",
+    "artifact_generation": [
+      "Local PackContentId",
+      "ACBD SHA-256",
+      "ACBX SHA-256",
+      "bound ACWM SHA-256",
+      "bound ACBO SHA-256"
+    ],
+    "block_states": [
+      "NotRequested",
+      "Preparing",
+      "Committed",
+      "FailedEmpty",
+      "ExclusionIncomplete",
+      "CulledPending",
+      "Unrealizing"
+    ],
+    "missing_environment": "neutral-response",
+    "original_scenery_owner": "UAcWorldStreamer-unchanged",
+    "reveal_status": [
+      "Ready",
+      "RevealWithMesoHidden",
+      "Invalid"
+    ],
+    "surface_response_handle": [
+      "artifact generation",
+      "stream generation",
+      "presentation generation",
+      "environment-state generation",
+      "registration serial"
+    ]
+  },
+  "schema": "mattekar.biome-contracts.v1"
+}

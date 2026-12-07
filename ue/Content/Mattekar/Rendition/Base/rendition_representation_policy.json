@@ -1,0 +1,72 @@
+{
+  "content_contract_revision": 8,
+  "exact": [
+    {
+      "family": 0,
+      "preference": 1,
+      "rendition": 0,
+      "target_key": {
+        "identity": {
+          "did32": 33554433
+        },
+        "kind": 0,
+        "namespace": 0
+      }
+    },
+    {
+      "family": 1,
+      "preference": 1,
+      "rendition": 0,
+      "target_key": {
+        "identity": {
+          "did32": 33554433
+        },
+        "kind": 0,
+        "namespace": 0
+      }
+    },
+    {
+      "family": 5,
+      "preference": 1,
+      "rendition": 0,
+      "target_key": {
+        "identity": {
+          "did32": 167772162
+        },
+        "kind": 6,
+        "namespace": 0
+      }
+    }
+  ],
+  "schema": "mattekar.representation-policy.v1",
+  "scopes": [
+    {
+      "family": 0,
+      "namespace": 0,
+      "preference": 1,
+      "rendition": 0,
+      "semantic_kind": 0
+    },
+    {
+      "family": 1,
+      "namespace": 0,
+      "preference": 1,
+      "rendition": 0,
+      "semantic_kind": 0
+    },
+    {
+      "family": 0,
+      "namespace": 0,
+      "preference": 1,
+      "rendition": 0,
+      "semantic_kind": 1
+    },
+    {
+      "family": 5,
+      "namespace": 0,
+      "preference": 1,
+      "rendition": 0,
+      "semantic_kind": 6
+    }
+  ]
+}

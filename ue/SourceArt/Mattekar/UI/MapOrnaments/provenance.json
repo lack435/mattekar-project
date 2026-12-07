@@ -1,0 +1,41 @@
+{
+  "schema": "mattekar.art-asset.v1",
+  "asset_id": "map-ornaments",
+  "display_name": "Map dungeon page ornaments",
+  "authored_revision": 1,
+  "source_revision": "15a1864b98149bcba11170001e9a2f8e15a8e0d3",
+  "status": "candidate",
+  "provenance": "ProjectAuthored",
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "spdx_license": "MIT",
+  "source_files": [
+    "source/assets/map-ornaments/sheets/compass-rose-v1.png",
+    "source/assets/map-ornaments/sheets/title-banner-v1.png",
+    "scripts/ui/build_map_ornaments.py"
+  ],
+  "reference_notes": "Generated ink drawings (no retail inputs) of a compass rose and an empty ribbon banner after the concept the user approved; each an ink layer (document.ink) and an enclosed-fill layer (the page's ground), white on alpha, with no lettering.",
+  "textures": [
+    {
+      "name": "RoseInk",
+      "file": "map_rose_ink_256.png",
+      "sha256": "924ca80a2c7e0c88914dd6de4ba68d2c58bdf69ce71858a43a3db134e5350adf"
+    },
+    {
+      "name": "RoseFill",
+      "file": "map_rose_fill_256.png",
+      "sha256": "5f12382f559933688b98b1273dc4b9f85613e4d17efd62693083a867b41f5fab"
+    },
+    {
+      "name": "BannerInk",
+      "file": "map_banner_ink_1024.png",
+      "sha256": "572c2e55d9e903a0e8ecc500cf66f1e45d43fc090d0a53ab406a8722478268a2"
+    },
+    {
+      "name": "BannerFill",
+      "file": "map_banner_fill_1024.png",
+      "sha256": "cca1fcc0f76a593602665ed93101f68aa426e2dfde9b353f4ac2ae9638335595"
+    }
+  ]
+}

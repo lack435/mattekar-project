@@ -1,0 +1,834 @@
+#include "AcDungeonLightRules.h"
+
+#include "AcDrudgeCitadel.h"
+#include "AcDrudgeGallery.h"
+#include "AcDrudgeHall.h"
+#include "AcWallTorchComponent.h"
+#include "AcWorldStreamerTypes.h"
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+
+static constexpr const TCHAR* AcDungeonLightRulesSchema = TEXT("mattekar.dungeon-light-rules.v1");
+
+/** Every key of Object is one of Allowed: a misspelt field is an error, not a silent default. */
+static bool AcOnlyKeys(const FJsonObject& Object, std::initializer_list<const TCHAR*> Allowed, const FString& Where, FString& OutError)
+{
+	for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : Object.Values)
+	{
+		bool bKnown = false;
+		for (const TCHAR* Key : Allowed) { bKnown |= Pair.Key == Key; }
+		if (!bKnown)
+		{
+			OutError = FString::Printf(TEXT("%s: unknown field %s"), *Where, *Pair.Key);
+			return false;
+		}
+	}
+	return true;
+}
+
+/** An optional number of at least Minimum (exclusive when bAboveMinimum); absent keeps OutValue. */
+static bool AcReadNumber(const FJsonObject& Object, const TCHAR* Field, double Minimum, bool bAboveMinimum, double& OutValue,
+	const FString& Where, FString& OutError)
+{
+	const TSharedPtr<FJsonValue> Value = Object.TryGetField(Field);
+	if (!Value) { return true; }
+	double Number = 0.0;
+	if (Value->Type != EJson::Number || !Value->TryGetNumber(Number) || !FMath::IsFinite(Number) ||
+		(bAboveMinimum ? Number <= Minimum : Number < Minimum))
+	{
+		OutError = FString::Printf(TEXT("%s: %s must be a number %s %g"), *Where, Field, bAboveMinimum ? TEXT("above") : TEXT("of at least"), Minimum);
+		return false;
+	}
+	OutValue = Number;
+	return true;
+}
+
+/** An optional boolean, by its JSON type (the string "false" is no boolean). */
+static bool AcReadBool(const FJsonObject& Object, const TCHAR* Field, bool& OutValue, const FString& Where, FString& OutError)
+{
+	const TSharedPtr<FJsonValue> Value = Object.TryGetField(Field);
+	if (!Value) { return true; }
+	if (Value->Type != EJson::Boolean)
+	{
+		OutError = FString::Printf(TEXT("%s: %s must be true or false"), *Where, Field);
+		return false;
+	}
+	OutValue = Value->AsBool();
+	return true;
+}
+
+static bool AcOptionalObject(const FJsonObject& Object, const TCHAR* Field, const TSharedPtr<FJsonObject>*& OutValue,
+	const FString& Where, FString& OutError);
+
+/** A slot's fields are the slot table's; a rule that places its slot itself takes no location or yaw. */
+static bool AcSlotKeys(const FJsonObject& Slot, bool bPlaced, const FString& Where, FString& OutError)
+{
+	const bool bKnown = bPlaced
+		? AcOnlyKeys(Slot, {TEXT("id"), TEXT("kind"), TEXT("priority"), TEXT("location"), TEXT("yaw"), TEXT("setup"), TEXT("clearance"),
+			TEXT("covers_cm"), TEXT("covers_chandelier_cm"), TEXT("required"), TEXT("gloomy"), TEXT("rock"), TEXT("broad_chandelier"),
+			TEXT("chain")}, Where, OutError)
+		: AcOnlyKeys(Slot, {TEXT("id"), TEXT("kind"), TEXT("priority"), TEXT("setup"), TEXT("clearance"), TEXT("covers_cm"),
+			TEXT("covers_chandelier_cm"), TEXT("required"), TEXT("gloomy"), TEXT("rock"), TEXT("broad_chandelier"), TEXT("chain")},
+			Where, OutError);
+	const TSharedPtr<FJsonObject>* Clearance = nullptr;
+	return bKnown && AcOptionalObject(Slot, TEXT("clearance"), Clearance, Where, OutError) &&
+		(!Clearance || AcOnlyKeys(**Clearance, {TEXT("min"), TEXT("max")}, Where + TEXT(".clearance"), OutError));
+}
+
+/** An optional object field: absent is fine, present must be an object. */
+static bool AcOptionalObject(const FJsonObject& Object, const TCHAR* Field, const TSharedPtr<FJsonObject>*& OutValue,
+	const FString& Where, FString& OutError)
+{
+	OutValue = nullptr;
+	if (!Object.HasField(Field)) { return true; }
+	if (!Object.TryGetObjectField(Field, OutValue))
+	{
+		OutError = FString::Printf(TEXT("%s: %s must be an object"), *Where, Field);
+		return false;
+	}
+	return true;
+}
+
+/** A rule's "slot": a slot the rule places itself (no location), of the kind the rule needs. */
+static bool AcReadRuleSlot(const FJsonObject& Part, EAcLightSlotKind Kind, const FString& Where, FAcLightSlot& OutSlot, FString& OutError)
+{
+	const TSharedPtr<FJsonObject>* Slot = nullptr;
+	if (!Part.TryGetObjectField(TEXT("slot"), Slot))
+	{
+		OutError = FString::Printf(TEXT("%s: needs a slot"), *Where);
+		return false;
+	}
+	if ((*Slot)->HasField(TEXT("location")) || (*Slot)->HasField(TEXT("yaw")))
+	{
+		OutError = FString::Printf(TEXT("%s: the rule places its slot; it takes no location or yaw"), *Where);
+		return false;
+	}
+	if (!AcSlotKeys(**Slot, /*bPlaced*/ false, Where + TEXT(".slot"), OutError)) { return false; }
+	if (!AcPrefabLightSlots::ReadSlot(**Slot, OutSlot, OutError, /*bNeedsLocation*/ false))
+	{
+		OutError = FString::Printf(TEXT("%s: %s"), *Where, *OutError);
+		return false;
+	}
+	if (OutSlot.Kind != Kind)
+	{
+		OutError = FString::Printf(TEXT("%s: the slot must be a %s"), *Where, Kind == EAcLightSlotKind::Fixture ? TEXT("fixture") : TEXT("wall_torch"));
+		return false;
+	}
+	return true;
+}
+
+static bool AcReadHall(const FJsonObject& Object, const FString& Where, AcDungeonLightRules::FRule& OutRule, FString& OutError)
+{
+	if (!AcOnlyKeys(Object, {TEXT("id"), TEXT("selector"), TEXT("visible_lights_only"), TEXT("fixture"), TEXT("torch")}, Where, OutError))
+	{
+		return false;
+	}
+	const TSharedPtr<FJsonObject>* Fixture = nullptr;
+	const TSharedPtr<FJsonObject>* Torch = nullptr;
+	if (!AcOptionalObject(Object, TEXT("fixture"), Fixture, Where, OutError) || !AcOptionalObject(Object, TEXT("torch"), Torch, Where, OutError))
+	{
+		return false;
+	}
+	if (Fixture)
+	{
+		const FString Part = Where + TEXT(".fixture");
+		FAcLightSlot Slot;
+		AcDrudgeHall::FHangingRule& Hanging = OutRule.Hanging;
+		const TSharedPtr<FJsonObject>* Tall = nullptr;
+		if (!AcOnlyKeys(**Fixture, {TEXT("slot"), TEXT("clear_radius_m"), TEXT("standing_m"), TEXT("travel_m"), TEXT("meetings"), TEXT("open_bays"),
+				TEXT("tall_bays")}, Part, OutError) || !AcOptionalObject(**Fixture, TEXT("tall_bays"), Tall, Part, OutError) ||
+			!AcReadRuleSlot(**Fixture, EAcLightSlotKind::Fixture, Part, Slot, OutError) ||
+			!AcReadNumber(**Fixture, TEXT("clear_radius_m"), 0.0, true, Hanging.ClearRadius, Part, OutError) ||
+			!AcReadNumber(**Fixture, TEXT("standing_m"), 0.0, true, Hanging.Standing, Part, OutError) ||
+			!AcReadNumber(**Fixture, TEXT("travel_m"), 0.0, false, Hanging.Travel, Part, OutError) ||
+			!AcReadBool(**Fixture, TEXT("meetings"), Hanging.bMeetings, Part, OutError) ||
+			!AcReadBool(**Fixture, TEXT("open_bays"), Hanging.bOpenBays, Part, OutError))
+		{
+			return false;
+		}
+		// The fixture hangs on the chain its slot names, and the rule clears the ceiling for that chain.
+		Hanging.Chain = Slot.Chain;
+		OutRule.Fixture = Slot;
+		if (Tall)
+		{
+			const FString TallPart = Part + TEXT(".tall_bays");
+			FAcLightSlot TallSlot;
+			AcDrudgeHall::FTallBayRule& TallRule = OutRule.TallBayRule;
+			double TallSpacing = TallRule.Spacing;
+			if (!AcOnlyKeys(**Tall, {TEXT("slot"), TEXT("min_height_m"), TEXT("spacing")}, TallPart, OutError) ||
+				!AcReadRuleSlot(**Tall, EAcLightSlotKind::Fixture, TallPart, TallSlot, OutError) ||
+				!AcReadNumber(**Tall, TEXT("min_height_m"), 0.0, true, TallRule.MinHeight, TallPart, OutError) ||
+				!AcReadNumber(**Tall, TEXT("spacing"), 1.0, false, TallSpacing, TallPart, OutError))
+			{
+				return false;
+			}
+			if (TallSpacing != 1.0 && TallSpacing != 2.0)
+			{
+				OutError = FString::Printf(TEXT("%s: spacing is 1 (every cell) or 2 (every other cell)"), *TallPart);
+				return false;
+			}
+			TallRule.Spacing = static_cast<int32>(TallSpacing);
+			TallRule.Chain = TallSlot.Chain;
+			OutRule.TallBay = TallSlot;
+		}
+	}
+	if (Torch)
+	{
+		const FString Part = Where + TEXT(".torch");
+		FAcLightSlot Slot;
+		AcDrudgeHall::FTorchRule& Rule = OutRule.TorchRule;
+		double Spacing = Rule.Spacing;
+		if (!AcOnlyKeys(**Torch, {TEXT("slot"), TEXT("height_m"), TEXT("clearance_m"), TEXT("standoff_m"), TEXT("spacing"), TEXT("hand_off"),
+				TEXT("row_search_m"), TEXT("row_covers_m"), TEXT("skip_lit_above"), TEXT("doorway_flank_m")}, Part, OutError) ||
+			!AcReadRuleSlot(**Torch, EAcLightSlotKind::WallTorch, Part, Slot, OutError) ||
+			!AcReadNumber(**Torch, TEXT("height_m"), 0.0, true, Rule.Height, Part, OutError) ||
+			!AcReadNumber(**Torch, TEXT("clearance_m"), 0.0, false, Rule.Clearance, Part, OutError) ||
+			!AcReadNumber(**Torch, TEXT("standoff_m"), 0.0, false, Rule.StandOff, Part, OutError) ||
+			!AcReadNumber(**Torch, TEXT("spacing"), 1.0, false, Spacing, Part, OutError) ||
+			!AcReadBool(**Torch, TEXT("hand_off"), Rule.bHandOff, Part, OutError) ||
+			!AcReadNumber(**Torch, TEXT("row_search_m"), 0.0, false, Rule.RowSearch, Part, OutError) ||
+			!AcReadNumber(**Torch, TEXT("row_covers_m"), 0.0, false, Rule.RowCovers, Part, OutError) ||
+			!AcReadNumber(**Torch, TEXT("doorway_flank_m"), 0.0, false, Rule.DoorwayFlank, Part, OutError) ||
+			!AcReadBool(**Torch, TEXT("skip_lit_above"), OutRule.bSkipLitAbove, Part, OutError))
+		{
+			return false;
+		}
+		if (Spacing != 1.0 && Spacing != 2.0)
+		{
+			OutError = FString::Printf(TEXT("%s: spacing is 1 (every cell) or 2 (every other cell)"), *Part);
+			return false;
+		}
+		Rule.Spacing = static_cast<int32>(Spacing);
+		OutRule.Torch = Slot;
+	}
+	if (!OutRule.Fixture && !OutRule.Torch)
+	{
+		OutError = FString::Printf(TEXT("%s: a hall rule needs a fixture, a torch or both"), *Where);
+		return false;
+	}
+	return true;
+}
+
+/** A room of placed slots lit to its minimum: the corner passage (which may move a slot onto an inner corner) and the room. */
+static bool AcReadSlotRoom(const FJsonObject& Object, const FString& Where, bool bInnerCorner, AcDungeonLightRules::FRule& OutRule,
+	FString& OutError)
+{
+	const TArray<TSharedPtr<FJsonValue>>* Slots = nullptr;
+	double Minimum = OutRule.Minimum;
+	const bool bKnown = bInnerCorner
+		? AcOnlyKeys(Object, {TEXT("id"), TEXT("selector"), TEXT("visible_lights_only"), TEXT("minimum"), TEXT("slots"), TEXT("inner_corner")}, Where, OutError)
+		: AcOnlyKeys(Object, {TEXT("id"), TEXT("selector"), TEXT("visible_lights_only"), TEXT("minimum"), TEXT("slots")}, Where, OutError);
+	if (!bKnown || !AcReadNumber(Object, TEXT("minimum"), 0.0, false, Minimum, Where, OutError))
+	{
+		return false;
+	}
+	if (!Object.TryGetArrayField(TEXT("slots"), Slots) || Slots->IsEmpty())
+	{
+		OutError = FString::Printf(TEXT("%s: needs slots"), *Where);
+		return false;
+	}
+	OutRule.Minimum = FMath::FloorToInt32(Minimum);
+	for (const TSharedPtr<FJsonValue>& Value : *Slots)
+	{
+		const TSharedPtr<FJsonObject>* SlotObject = nullptr;
+		FAcLightSlot Slot;
+		if (!Value->TryGetObject(SlotObject))
+		{
+			OutError = FString::Printf(TEXT("%s: a slot must be an object"), *Where);
+			return false;
+		}
+		if (!AcSlotKeys(**SlotObject, /*bPlaced*/ true, Where + TEXT(".slots"), OutError)) { return false; }
+		if (!AcPrefabLightSlots::ReadSlot(**SlotObject, Slot, OutError))
+		{
+			OutError = FString::Printf(TEXT("%s: %s"), *Where, *OutError);
+			return false;
+		}
+		if (OutRule.Slots.ContainsByPredicate([&Slot](const FAcLightSlot& Other) { return Other.Id == Slot.Id; }))
+		{
+			OutError = FString::Printf(TEXT("%s: slot %s twice"), *Where, *Slot.Id);
+			return false;
+		}
+		OutRule.Slots.Add(Slot);
+	}
+	const TSharedPtr<FJsonObject>* Inner = nullptr;
+	if (!AcOptionalObject(Object, TEXT("inner_corner"), Inner, Where, OutError)) { return false; }
+	if (Inner)
+	{
+		const FString Part = Where + TEXT(".inner_corner");
+		const TArray<TSharedPtr<FJsonValue>>* Offset = nullptr;
+		if (!AcOnlyKeys(**Inner, {TEXT("slot"), TEXT("offset")}, Part, OutError)) { return false; }
+		if (!(*Inner)->TryGetStringField(TEXT("slot"), OutRule.InnerCornerSlot) ||
+			!OutRule.Slots.ContainsByPredicate([&OutRule](const FAcLightSlot& Slot) { return Slot.Id == OutRule.InnerCornerSlot; }) ||
+			!(*Inner)->TryGetArrayField(TEXT("offset"), Offset) || Offset->Num() != 3)
+		{
+			OutError = FString::Printf(TEXT("%s: needs one of the rule's slots and an offset of three numbers"), *Part);
+			return false;
+		}
+		for (int32 Axis = 0; Axis < 3; ++Axis)
+		{
+			double Value = 0.0;
+			if (!(*Offset)[Axis]->TryGetNumber(Value) || !FMath::IsFinite(Value))
+			{
+				OutError = FString::Printf(TEXT("%s: the offset must be three numbers"), *Part);
+				return false;
+			}
+			OutRule.InnerCornerOffset[Axis] = Value;
+		}
+	}
+	return true;
+}
+
+static bool AcReadFinishRoom(const FJsonObject& Object, const FString& Set, const FString& Where, AcDungeonLightRules::FRule& OutRule,
+	FString& OutError)
+{
+	const TArray<TSharedPtr<FJsonValue>>* Slots = nullptr;
+	if (!AcOnlyKeys(Object, {TEXT("id"), TEXT("selector"), TEXT("finish_cells"), TEXT("minimum"), TEXT("gloomy_minimum"), TEXT("exposure"),
+			TEXT("slots"), TEXT("visible_lights_only")}, Where, OutError))
+	{
+		return false;
+	}
+	if (!Object.HasField(TEXT("finish_cells")))
+	{
+		OutError = FString::Printf(TEXT("%s: a finish room needs finish_cells"), *Where);
+		return false;
+	}
+	if (Object.TryGetArrayField(TEXT("slots"), Slots))
+	{
+		for (const TSharedPtr<FJsonValue>& Value : *Slots)
+		{
+			const TSharedPtr<FJsonObject>* Slot = nullptr;
+			if (Value->TryGetObject(Slot) && !AcSlotKeys(**Slot, /*bPlaced*/ true, Where + TEXT(".slots"), OutError)) { return false; }
+		}
+	}
+	if (!AcPrefabLightSlots::ReadRoom(Object, Set, OutRule.Id, OutRule.Room, OutError)) { return false; }
+	// A bare light marker (a light with nothing to draw) does not light a dungeon room for the eye, so by default it
+	// does not meet the room's minimum either (#4618), as with the rule rooms.
+	OutRule.Room.bVisibleLightsOnly = OutRule.bVisibleLightsOnly;
+	return true;
+}
+
+TArray<FAcLightRoom> AcDungeonLightRules::FinishRooms(const FRuleSet& Rules)
+{
+	TArray<FAcLightRoom> Rooms;
+	for (const FRule& Rule : Rules.Rules)
+	{
+		if (Rule.Selector == ESelector::FinishRoom) { Rooms.Add(Rule.Room); }
+	}
+	return Rooms;
+}
+
+/** The doorway rule's slots: placed in the doorway's frame (a location), turned to look out of the face (no yaw). */
+static bool AcReadDoorways(const FJsonObject& Object, const FString& Where, AcDungeonLightRules::FRule& OutRule, FString& OutError)
+{
+	const TArray<TSharedPtr<FJsonValue>>* Slots = nullptr;
+	if (!AcOnlyKeys(Object, {TEXT("id"), TEXT("selector"), TEXT("visible_lights_only"), TEXT("slots")}, Where, OutError))
+	{
+		return false;
+	}
+	if (!Object.TryGetArrayField(TEXT("slots"), Slots) || Slots->IsEmpty())
+	{
+		OutError = FString::Printf(TEXT("%s: needs slots"), *Where);
+		return false;
+	}
+	for (const TSharedPtr<FJsonValue>& Value : *Slots)
+	{
+		const TSharedPtr<FJsonObject>* SlotObject = nullptr;
+		FAcLightSlot Slot;
+		if (!Value->TryGetObject(SlotObject))
+		{
+			OutError = FString::Printf(TEXT("%s: a slot must be an object"), *Where);
+			return false;
+		}
+		if ((*SlotObject)->HasField(TEXT("yaw")))
+		{
+			OutError = FString::Printf(TEXT("%s: a doorway slot looks out of the face; it takes no yaw"), *Where);
+			return false;
+		}
+		if (!AcSlotKeys(**SlotObject, /*bPlaced*/ true, Where + TEXT(".slots"), OutError)) { return false; }
+		if (!AcPrefabLightSlots::ReadSlot(**SlotObject, Slot, OutError))
+		{
+			OutError = FString::Printf(TEXT("%s: %s"), *Where, *OutError);
+			return false;
+		}
+		if (OutRule.Slots.ContainsByPredicate([&Slot](const FAcLightSlot& Other) { return Other.Id == Slot.Id; }))
+		{
+			OutError = FString::Printf(TEXT("%s: slot %s twice"), *Where, *Slot.Id);
+			return false;
+		}
+		OutRule.Slots.Add(Slot);
+	}
+	return true;
+}
+
+bool AcDungeonLightRules::Parse(const FString& Json, FRuleSet& OutRules, FString& OutError)
+{
+	OutRules.Rules.Reset();
+	OutRules.bRetailLightsFirst = false;
+	if (Json.TrimStartAndEnd().IsEmpty()) { return true; }
+	TSharedPtr<FJsonObject> Root;
+	const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Json);
+	FString Schema;
+	if (!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid() || !Root->TryGetStringField(TEXT("schema"), Schema) ||
+		Schema != AcDungeonLightRulesSchema)
+	{
+		OutError = FString::Printf(TEXT("not %s light rules"), AcDungeonLightRulesSchema);
+		return false;
+	}
+	const TArray<TSharedPtr<FJsonValue>>* Rules = nullptr;
+	if (!AcOnlyKeys(*Root, {TEXT("schema"), TEXT("rules"), TEXT("retail_lights_first")}, TEXT("lighting"), OutError) ||
+		!AcReadBool(*Root, TEXT("retail_lights_first"), OutRules.bRetailLightsFirst, TEXT("lighting"), OutError)) { return false; }
+	if (!Root->TryGetArrayField(TEXT("rules"), Rules))
+	{
+		OutError = TEXT("lighting: needs rules");
+		return false;
+	}
+	for (const TSharedPtr<FJsonValue>& Value : *Rules)
+	{
+		const TSharedPtr<FJsonObject>* Object = nullptr;
+		FRule Rule;
+		FString Selector;
+		if (!Value->TryGetObject(Object) || !(*Object)->TryGetStringField(TEXT("id"), Rule.Id) || Rule.Id.IsEmpty() ||
+			!(*Object)->TryGetStringField(TEXT("selector"), Selector))
+		{
+			OutError = TEXT("lighting: a rule needs an id and a selector");
+			return false;
+		}
+		const FString Where = TEXT("rule ") + Rule.Id;
+		if (OutRules.Rules.ContainsByPredicate([&Rule](const FRule& Other) { return Other.Id == Rule.Id; }))
+		{
+			OutError = FString::Printf(TEXT("%s: the id is used twice"), *Where);
+			return false;
+		}
+		if (!AcReadBool(**Object, TEXT("visible_lights_only"), Rule.bVisibleLightsOnly, Where, OutError)) { return false; }
+		if (Selector == TEXT("finish_room"))
+		{
+			Rule.Selector = ESelector::FinishRoom;
+			if (!AcReadFinishRoom(**Object, OutRules.Name, Where, Rule, OutError)) { return false; }
+			Rule.Room.bRetailLightsFirst = OutRules.bRetailLightsFirst;
+			OutRules.Rules.Add(MoveTemp(Rule));
+			continue;
+		}
+		if (Selector == TEXT("stone_timber_hall"))
+		{
+			Rule.Selector = ESelector::StoneTimberHall;
+			if (!AcReadHall(**Object, Where, Rule, OutError)) { return false; }
+		}
+		else if (Selector == TEXT("stone_timber_corner_passage"))
+		{
+			Rule.Selector = ESelector::StoneTimberCornerPassage;
+			if (!AcReadSlotRoom(**Object, Where, /*bInnerCorner*/ true, Rule, OutError)) { return false; }
+		}
+		else if (Selector == TEXT("stone_timber_room_doorways"))
+		{
+			Rule.Selector = ESelector::StoneTimberRoomDoorways;
+			if (!AcReadDoorways(**Object, Where, Rule, OutError)) { return false; }
+		}
+		else if (Selector == TEXT("stone_timber_room"))
+		{
+			Rule.Selector = ESelector::StoneTimberRoom;
+			if (!AcReadSlotRoom(**Object, Where, /*bInnerCorner*/ false, Rule, OutError)) { return false; }
+		}
+		else
+		{
+			OutError = FString::Printf(TEXT("%s: unknown selector %s"), *Where, *Selector);
+			return false;
+		}
+		OutRules.Rules.Add(MoveTemp(Rule));
+	}
+	return true;
+}
+
+/** Every cell the anchor opens onto. */
+static void AcPortalReach(const FAcEnvCell& Cell, TArray<uint16>& OutReach)
+{
+	for (const FAcEnvCellPortal& Portal : Cell.Portals)
+	{
+		if (Portal.OtherCell != 0xFFFF) { OutReach.AddUnique(Portal.OtherCell); }
+	}
+}
+
+// In a three-bay wall with brazier-lit corners (017F0166), both corner
+// torches stand down. Give the intervening wall its own normal torch mount.
+static bool AcIsWallBetweenBraziers(const FAcEnvCell& Cell, TFunctionRef<const FAcEnvCell*(uint16)> FindCell)
+{
+	if (Cell.ShapeKey != 0x00D80000) { return false; }
+	int32 BrazierCorners = 0;
+	for (const FAcEnvCellPortal& Portal : Cell.Portals)
+	{
+		const FAcEnvCell* Corner = FindCell(Portal.OtherCell);
+		if (Corner && Corner->ShapeKey == 0x00940000 && Corner->Surfaces == Cell.Surfaces &&
+			Corner->Statics.ContainsByPredicate([](const FAcScenePlacement& Prop) { return Prop.ModelId == 0x02000627; }))
+		{
+			++BrazierCorners;
+		}
+	}
+	return BrazierCorners == 2;
+}
+
+// The tall three-bay hall has lamps on its upper storey, but its walking floor needs its own row.
+static bool AcIsThreeBayHallFloor(const FAcEnvCell& Cell, TFunctionRef<const FAcEnvCell*(uint16)> FindCell)
+{
+	constexpr uint32 MiddleShape = 0x00BD0000;
+	constexpr uint32 EndShape = 0x00440000;
+	const FAcEnvCell* Middle = &Cell;
+	if (Cell.ShapeKey == EndShape)
+	{
+		Middle = nullptr;
+		for (const FAcEnvCellPortal& Portal : Cell.Portals)
+		{
+			const FAcEnvCell* Other = FindCell(Portal.OtherCell);
+			if (Other && Other->ShapeKey == MiddleShape && FMath::IsNearlyEqual(Other->AcPos.Z, Cell.AcPos.Z))
+			{
+				Middle = Other;
+				break;
+			}
+		}
+	}
+	if (!Middle || Middle->ShapeKey != MiddleShape) { return false; }
+	TSet<uint16> Ends;
+	for (const FAcEnvCellPortal& Portal : Middle->Portals)
+	{
+		const FAcEnvCell* Other = FindCell(Portal.OtherCell);
+		if (Other && Other->ShapeKey == EndShape && FMath::IsNearlyEqual(Other->AcPos.Z, Middle->AcPos.Z) &&
+			AcDrudgeHall::FloorSlots(*Other))
+		{
+			Ends.Add(Portal.OtherCell);
+		}
+	}
+	return Ends.Num() == 2 && AcDrudgeHall::FloorSlots(*Middle);
+}
+
+static void AcGenerateHall(const FString& Set, const AcDungeonLightRules::FRule& Rule, const FAcEnvCell& Cell,
+	TFunctionRef<const FAcEnvCell*(uint16)> FindCell, TFunctionRef<bool(const FAcEnvCell&)> IsLit,
+	TArray<AcDungeonLightRules::FRuleRoom>& OutRooms)
+{
+	// One light per cell: the hanging fixture first, so a meeting's owner takes no torch as well.
+	FAcLightSlot Slot;
+	TArray<FAcLightSlot> MoreTorches;
+	TArray<FTransform> More;
+	FVector Hang{FVector::ZeroVector};
+	AcDrudgeHall::FTorchRule TorchRule = Rule.TorchRule;
+	bool bLightWalkingLevel = false;
+	if (Rule.Torch && AcIsWallBetweenBraziers(Cell, FindCell)) { TorchRule.Spacing = 1; }
+	AcDrudgeHall::FHangingRule Hanging = Rule.Hanging;
+	// A meeting owned by a diagonal arch mouth has its walking floor in the same six-metre storey as its cap.
+	const FAcEnvCell* CentreCap = Rule.Fixture && Hanging.bOpenBays ? AcDrudgeHall::ShortChandelierCap(Cell, FindCell) : nullptr;
+	if (CentreCap || (Rule.Fixture && AcDrudgeGallery::IsDiagonalMouth(Cell))) { Hanging.Chain = EAcChandelierChain::Short; }
+	if (Rule.Fixture && AcDrudgeHall::ChandelierMount(Cell, FindCell, Hanging, Hang, CentreCap))
+	{
+		Slot = *Rule.Fixture;
+		Slot.Chain = Hanging.Chain;
+		Slot.Mount = FTransform(Hang);
+	}
+	else if (FTransform Mount{FTransform::Identity}; Rule.Torch && AcDrudgeHall::TorchMount(Cell, FindCell, TorchRule, Mount, &More))
+	{
+		const bool bLitAbove = Rule.bSkipLitAbove && Cell.Portals.ContainsByPredicate([&](const FAcEnvCellPortal& Portal)
+		{
+			const FAcEnvCell* Above = Portal.OtherCell != 0xFFFF ? FindCell(Portal.OtherCell) : nullptr;
+			return Above && Above->AcPos.Equals(Cell.AcPos + FVector(0, 0, 6), .05) && IsLit(*Above);
+		});
+		bLightWalkingLevel = bLitAbove && AcIsThreeBayHallFloor(Cell, FindCell);
+		if (!bLitAbove || bLightWalkingLevel)
+		{
+			Slot = *Rule.Torch;
+			Slot.Mount = Mount;
+			// A cell alone on its level lights each of its whole walls.
+			for (int32 Index = 0; Index < More.Num(); ++Index)
+			{
+				FAcLightSlot& Other = MoreTorches.Add_GetRef(*Rule.Torch);
+				Other.Id = FString::Printf(TEXT("%s-%d"), *Rule.Torch->Id, Index + 2);
+				Other.Mount = More[Index];
+			}
+		}
+	}
+	else
+	{
+		Slot.Id.Reset();
+	}
+	// Over a floor open several storeys up, a fixture hangs from the ceiling far above too: the cell's light at hand
+	// leaves the bay over it dark.
+	FAcLightSlot TallSlot;
+	EAcChandelierChain TallChain = Rule.TallBayRule.Chain;
+	if (FVector TallHang{FVector::ZeroVector}; Rule.TallBay && AcDrudgeHall::TallBayMount(Cell, FindCell, Rule.Hanging, Rule.TallBayRule, TallHang, TallChain))
+	{
+		TallSlot = *Rule.TallBay;
+		TallSlot.Chain = TallChain;
+		TallSlot.Mount = FTransform(TallHang);
+	}
+	// A floor doorway in a lower hall wall takes a torch beside it, unless the cell's own torch already stands by it.
+	const bool bBridgeDeck = Rule.Torch && AcDrudgeHall::IsRaisedHallBridge(Cell, FindCell);
+	if (Rule.Torch)
+	{
+		TArray<FTransform> Flanks;
+		AcDrudgeHall::FTorchRule DoorTorch = Rule.TorchRule;
+		// The rope bridge rails meet the wall at 2.3 m from the door centre. Leave room for the mounting plate.
+		if (bBridgeDeck && DoorTorch.DoorwayFlank > 0.0) { DoorTorch.DoorwayFlank = FMath::Max(DoorTorch.DoorwayFlank, 3.65); }
+		AcDrudgeHall::DoorwayTorchMounts(Cell, FindCell, DoorTorch, Flanks, bBridgeDeck);
+		for (const FTransform& Flank : Flanks)
+		{
+			const bool bNearOwn = (!Slot.Id.IsEmpty() && FVector::Dist(Slot.Mount.GetLocation(), Flank.GetLocation()) < 400.0) ||
+				MoreTorches.ContainsByPredicate([&Flank](const FAcLightSlot& Other) { return FVector::Dist(Other.Mount.GetLocation(), Flank.GetLocation()) < 400.0; });
+			if (bNearOwn) { continue; }
+			FAcLightSlot& Door = MoreTorches.Add_GetRef(*Rule.Torch);
+			Door.Id = FString::Printf(TEXT("%s-door-%d"), *Rule.Torch->Id, MoreTorches.Num());
+			Door.Mount = Flank;
+		}
+	}
+	if (Slot.Id.IsEmpty() && TallSlot.Id.IsEmpty() && MoreTorches.IsEmpty())
+	{
+		return;
+	}
+	AcDungeonLightRules::FRuleRoom& Out = OutRooms.AddDefaulted_GetRef();
+	Out.Key = Set + TEXT("/") + Rule.Id;
+	Out.Room.Prefab = Set;
+	Out.Room.Name = Rule.Id;
+	// Every slot that is neither stood down nor blocked lights: a hall cell has no minimum to meet, only its rule.
+	Out.Room.Minimum = TNumericLimits<int32>::Max();
+	if (!Slot.Id.IsEmpty()) { Out.Room.Slots.Add(Slot); }
+	Out.Room.Slots.Append(MoreTorches);
+	if (!TallSlot.Id.IsEmpty()) { Out.Room.Slots.Add(TallSlot); }
+	Out.bVisibleLightsOnly = Rule.bVisibleLightsOnly;
+	AcPortalReach(Cell, Out.Reach);
+	Out.LightReach = Out.Reach;
+	if (bBridgeDeck)
+	{
+		// Lights behind closed doors or below the bridge cannot light its walking surface.
+		Out.LightReach.RemoveAll([&](uint16 Index)
+		{
+			const FAcEnvCell* Other = FindCell(Index);
+			return !Other || !FMath::IsNearlyEqual(Other->AcPos.Z, Cell.AcPos.Z, .05) || !AcDrudgeHall::IsRaisedHallBridge(*Other, FindCell);
+		});
+	}
+	if (bLightWalkingLevel)
+	{
+		// Upper-storey lamp bases sit within the ordinary stand-down radius, well below their flames.
+		// Keep their props in reach, but count lights on the walking level for these wall mounts.
+		Out.LightReach.RemoveAll([&](uint16 Index)
+		{
+			const FAcEnvCell* Other = FindCell(Index);
+			return Other && Other->AcPos.Z > Cell.AcPos.Z + .05;
+		});
+	}
+}
+
+static void AcGenerateCornerPassage(const FString& Set, const AcDungeonLightRules::FRule& Rule, const FAcEnvCell& Cell,
+	TFunctionRef<const FAcEnvCell*(uint16)> FindCell, TArray<AcDungeonLightRules::FRuleRoom>& OutRooms)
+{
+	const TOptional<uint16> Branch = AcDrudgeCitadel::CornerPassageBranch(Cell, FindCell);
+	if (!Branch) { return; }
+	AcDungeonLightRules::FRuleRoom& Out = OutRooms.AddDefaulted_GetRef();
+	Out.Key = Set + TEXT("/") + Rule.Id;
+	Out.Room.Prefab = Set;
+	Out.Room.Name = Rule.Id;
+	Out.Room.Minimum = Rule.Minimum;
+	Out.Room.Slots = Rule.Slots;
+	// On the elbow that carries the flags across a double turn, the sconce moves one passage width onto the return.
+	if (!Rule.InnerCornerSlot.IsEmpty() && AcDrudgeCitadel::UsesInnerCornerTorch(Cell, FindCell))
+	{
+		for (FAcLightSlot& Slot : Out.Room.Slots)
+		{
+			if (Slot.Id == Rule.InnerCornerSlot) { Slot.Mount.AddToTranslation(Rule.InnerCornerOffset); }
+		}
+	}
+	Out.bVisibleLightsOnly = Rule.bVisibleLightsOnly;
+	Out.Reach.Add(*Branch);
+	AcPortalReach(Cell, Out.Reach);
+	// Its minimum is the passage's own: only its two cells' lights count toward it.
+	Out.LightReach = {*Branch};
+}
+
+static void AcGenerateRoom(const FString& Set, const AcDungeonLightRules::FRule& Rule, const FAcEnvCell& Cell,
+	TFunctionRef<const FAcEnvCell*(uint16)> FindCell, TArray<AcDungeonLightRules::FRuleRoom>& OutRooms)
+{
+	if (AcDrudgeCitadel::LinedRoomShell(Cell, FindCell).IsNone()) { return; }
+	AcDungeonLightRules::FRuleRoom& Out = OutRooms.AddDefaulted_GetRef();
+	Out.Key = Set + TEXT("/") + Rule.Id;
+	Out.Room.Prefab = Set;
+	Out.Room.Name = Rule.Id;
+	Out.Room.Minimum = Rule.Minimum;
+	Out.Room.Slots = Rule.Slots;
+	Out.bVisibleLightsOnly = Rule.bVisibleLightsOnly;
+	AcPortalReach(Cell, Out.Reach);
+	// Its minimum is the room's own: a light in its roof or a doorway mouth counts, one in the hall outside does not.
+	Out.LightReach = AcDrudgeCitadel::LinedRoomParts(Cell, FindCell);
+}
+
+/** A point in the landblock's frame (AC metres) as a mount in Cell's frame (UE centimetres), and back. */
+static FVector AcBlockToSlot(const FAcEnvCell& Cell, const FVector& Block)
+{
+	const FVector Local = Cell.AcRot.GetNormalized().UnrotateVector(Block - Cell.AcPos);
+	return FVector(Local.X * 100.0, -Local.Y * 100.0, Local.Z * 100.0);
+}
+
+/** A torch looking along +Y that faces Out (a horizontal AC direction in the cell's frame): its yaw in UE's frame. */
+static double AcYawFacing(const FVector& Out)
+{
+	return FMath::RadiansToDegrees(FMath::Atan2(-Out.X, -Out.Y));
+}
+
+static void AcGenerateHallDoorways(const AcDungeonLightRules::FRuleSet& Rules, const AcDungeonLightRules::FRule& Rule,
+	const FAcEnvCell& Cell, TFunctionRef<const FAcEnvCell*(uint16)> FindCell, TArray<AcDungeonLightRules::FRuleRoom>& OutRooms)
+{
+	if (!AcDrudgeHall::IsLowerHallFloor(Cell))
+	{
+		return;
+	}
+	// This cell's own hall torch may stand on the same face: a doorway slot that near it stays out. Its mount, not whether
+	// it lights: under a lit upper bay the face is lit from above, and the slot stays out the same in every survey.
+	TArray<FVector> HallTorches;
+	for (const AcDungeonLightRules::FRule& Other : Rules.Rules)
+	{
+		if (Other.Selector == AcDungeonLightRules::ESelector::StoneTimberHall)
+		{
+			TArray<AcDungeonLightRules::FRuleRoom> HallRooms;
+			AcGenerateHall(Rules.Name, Other, Cell, FindCell, [](const FAcEnvCell&) { return false; }, HallRooms);
+			for (const AcDungeonLightRules::FRuleRoom& Hall : HallRooms)
+			{
+				for (const FAcLightSlot& Slot : Hall.Room.Slots)
+				{
+					HallTorches.Add(Slot.Mount.GetLocation());
+				}
+			}
+		}
+	}
+	const FQuat CellTurn = Cell.AcRot.GetNormalized();
+	auto IsThisCell = [&Cell](const FAcEnvCell* Other) { return Other && Other->ShapeKey == Cell.ShapeKey && Other->AcPos.Equals(Cell.AcPos, .01); };
+	TArray<FAcLightSlot> Slots;
+	TArray<const FAcEnvCell*> Seen;
+	for (const FAcEnvCellPortal& Portal : Cell.Portals)
+	{
+		const FAcEnvCell* Mouth = Portal.OtherCell != 0xFFFF ? FindCell(Portal.OtherCell) : nullptr;
+		if (!Mouth)
+		{
+			continue;
+		}
+		for (const FAcEnvCellPortal& Inner : Mouth->Portals)
+		{
+			const FAcEnvCell* Room = Inner.OtherCell != 0xFFFF ? FindCell(Inner.OtherCell) : nullptr;
+			if (!Room || IsThisCell(Room) || Seen.Contains(Room))
+			{
+				continue;
+			}
+			Seen.Add(Room);
+			for (const AcDrudgeCitadel::FRoomDoorway& Doorway : AcDrudgeCitadel::LinedRoomDoorways(*Room, FindCell))
+			{
+				if (Doorway.Mouth != Portal.OtherCell || !IsThisCell(FindCell(Doorway.Outside)))
+				{
+					continue;
+				}
+				// The doorway's frame, in the room's: X along the face (to the left looking out), Y out of it, Z up from the floor.
+				const FQuat RoomTurn = Room->AcRot.GetNormalized();
+				const FVector Along(-Doorway.Outward.Y, Doorway.Outward.X, 0.0);
+				const FVector Out = CellTurn.UnrotateVector(RoomTurn.RotateVector(Doorway.Outward));
+				const TCHAR* Side = Out.X > 0.5 ? TEXT("e") : Out.X < -0.5 ? TEXT("w") : Out.Y > 0.5 ? TEXT("n") : TEXT("s");
+				// Retail's own torches flanking this doorway, in its frame (metres; Y from the face to the setup's pivot).
+				TArray<FVector, TInlineAllocator<4>> Flanks;
+				auto FindFlanks = [&](const FAcEnvCell& Holder)
+				{
+					for (const FAcScenePlacement& Static : Holder.Statics)
+					{
+						if (!UAcWallTorchComponent::IsWallTorchSetup(Static.ModelId)) { continue; }
+						const FVector Local = RoomTurn.UnrotateVector(Static.AcPos - Room->AcPos);
+						const FVector Frame(FVector::DotProduct(Local, Along), FVector::DotProduct(Local, Doorway.Outward) - Doorway.Face, Local.Z);
+						if (Frame.Y > -0.1 && Frame.Y < 0.6 && FMath::Abs(Frame.X) > 1.5 && FMath::Abs(Frame.X) < 5.0 && Frame.Z > 0.5 && Frame.Z < 5.0)
+						{
+							Flanks.Add(Frame);
+						}
+					}
+				};
+				FindFlanks(Cell);
+				for (const FAcEnvCellPortal& Near : Cell.Portals)
+				{
+					const FAcEnvCell* Other = Near.OtherCell != 0xFFFF ? FindCell(Near.OtherCell) : nullptr;
+					if (Other && Other != Room) { FindFlanks(*Other); }
+				}
+				const bool bLeftLit = Flanks.ContainsByPredicate([](const FVector& Flank) { return Flank.X > 0.0; });
+				const bool bRightLit = Flanks.ContainsByPredicate([](const FVector& Flank) { return Flank.X < 0.0; });
+				if (bLeftLit && bRightLit)
+				{
+					continue;
+				}
+				// A doorway retail lights on one side takes its pair's twin on the other, mirrored across the doorway: the
+				// rule's own pair would stand beside retail's torch at another height and spacing. The kit seats its plate
+				// 17.25 cm behind a retail torch's pivot (UAcWallTorchComponent::MountOffset).
+				struct FPlacement
+				{
+					FAcLightSlot Template;
+					FVector Doorframe = FVector::ZeroVector;
+					FString Id;
+				};
+				TArray<FPlacement, TInlineAllocator<2>> Placements;
+				if (bLeftLit || bRightLit)
+				{
+					const FVector& Retail = Flanks[0];
+					FPlacement Twin{Rule.Slots[0], FVector(-Retail.X, Retail.Y + UAcWallTorchComponent::MountOffset().Y / 100.0, Retail.Z),
+						Rule.Slots[0].Id + TEXT("-twin")};
+					// Its twin burns twice the offset away: it must not stand the mirror down.
+					Twin.Template.CoversCm = FMath::Min(Twin.Template.CoversCm, float(FMath::Abs(Retail.X) * 2.0 * 100.0 * 0.8));
+					Placements.Add(MoveTemp(Twin));
+				}
+				else
+				{
+					for (const FAcLightSlot& Template : Rule.Slots)
+					{
+						Placements.Add({Template, Template.Mount.GetLocation() / 100.0, Template.Id});
+					}
+				}
+				for (const FPlacement& Placement : Placements)
+				{
+					const FAcLightSlot& Template = Placement.Template;
+					const FVector& Doorframe = Placement.Doorframe;
+					const FVector InRoom = Doorway.Outward * (Doorway.Face + Doorframe.Y) + Along * Doorframe.X + FVector(0, 0, Doorframe.Z);
+					FAcLightSlot Slot = Template;
+					Slot.Id = Placement.Id + TEXT("-") + Side;
+					Slot.Mount = FTransform(FRotator(0.0, AcYawFacing(Out), 0.0), AcBlockToSlot(Cell, Room->AcPos + RoomTurn.RotateVector(InRoom)));
+					const double Keep = FMath::Max(double(Template.CoversCm), 100.0);
+					if (!HallTorches.ContainsByPredicate([&Slot, Keep](const FVector& Torch) { return FVector::Dist(Torch, Slot.Mount.GetLocation()) < Keep; }) &&
+						!Slots.ContainsByPredicate([&Slot](const FAcLightSlot& Placed) { return Placed.Id == Slot.Id; }))
+					{
+						Slots.Add(MoveTemp(Slot));
+					}
+				}
+			}
+		}
+	}
+	if (Slots.IsEmpty())
+	{
+		return;
+	}
+	AcDungeonLightRules::FRuleRoom& Out = OutRooms.AddDefaulted_GetRef();
+	Out.Key = Rules.Name + TEXT("/") + Rule.Id;
+	Out.Room.Prefab = Rules.Name;
+	Out.Room.Name = Rule.Id;
+	// Every slot that is neither stood down nor blocked lights, as a hall's torches do. The room behind the face is not in
+	// reach: its own torches stand behind the wall.
+	Out.Room.Minimum = TNumericLimits<int32>::Max();
+	Out.Room.Slots = MoveTemp(Slots);
+	Out.bVisibleLightsOnly = Rule.bVisibleLightsOnly;
+	AcPortalReach(Cell, Out.Reach);
+	Out.LightReach = Out.Reach;
+}
+
+void AcDungeonLightRules::Generate(const FRuleSet& Rules, const FAcEnvCell& Cell, TFunctionRef<const FAcEnvCell*(uint16)> FindCell,
+	TFunctionRef<bool(const FAcEnvCell&)> IsLit, TArray<FRuleRoom>& OutRooms)
+{
+	const int32 FirstRoom = OutRooms.Num();
+	for (const FRule& Rule : Rules.Rules)
+	{
+		switch (Rule.Selector)
+		{
+		case ESelector::StoneTimberHall: AcGenerateHall(Rules.Name, Rule, Cell, FindCell, IsLit, OutRooms); break;
+		case ESelector::StoneTimberCornerPassage: AcGenerateCornerPassage(Rules.Name, Rule, Cell, FindCell, OutRooms); break;
+		case ESelector::StoneTimberRoom: AcGenerateRoom(Rules.Name, Rule, Cell, FindCell, OutRooms); break;
+		case ESelector::StoneTimberRoomDoorways: AcGenerateHallDoorways(Rules, Rule, Cell, FindCell, OutRooms); break;
+		// A finish room is the slot table's to place (FinishRooms).
+		case ESelector::FinishRoom: break;
+		}
+	}
+	for (int32 Index = FirstRoom; Index < OutRooms.Num(); ++Index)
+	{
+		OutRooms[Index].Room.bRetailLightsFirst = Rules.bRetailLightsFirst;
+	}
+}

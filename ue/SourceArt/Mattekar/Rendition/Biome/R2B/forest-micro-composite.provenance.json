@@ -1,0 +1,70 @@
+{
+  "asset_id": "forest-micro-composite",
+  "authored_revision": 11,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_temperate_forest_kit.py",
+    "export_collection": "AUTHORED_EXPORT",
+    "object": "SM_Forest_MicroComposite_A",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Forest Ground Mosaic",
+  "export": {
+    "format": "glb",
+    "relative_path": "exports/temperate-forest-kit/forest-micro-composite.glb",
+    "sha256": "e536897a45e3e1aba2faec80aadbe8bf8c77f69d84e1ae7814de248d9d29ae78"
+  },
+  "geometry": {
+    "bounds": {
+      "max_m": [
+        2.2197013,
+        1.891591,
+        0.4368838
+      ],
+      "min_m": [
+        -2.0113897,
+        -1.9383007,
+        0.0031
+      ],
+      "size_m": [
+        4.231091,
+        3.8298917,
+        0.4337838
+      ]
+    },
+    "layer": "Micro",
+    "pivot_convention": "bottom-centered",
+    "placement_note": "Provider-ready cell-scale grass carpet with irregular bare pockets and sparse litter, stone, and twig accents; no collision.",
+    "triangles": 2200,
+    "vertices": 3516,
+    "wind_color_attribute": "COLOR_0",
+    "wind_color_channel": "A"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "relative_path": "exports/temperate-forest-kit/forest-micro-composite.mesh.json",
+    "schema": "mattekar.authored-static-mesh.v1",
+    "sha256": "f326af1f73af70db0327f23a207b5f5fddf0e3197f5fd21fccad0c8a196ab737"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "Clean-room authored after human review of retail silhouette, scale family, palette, and material language only. The generator reads no retail geometry, pixels, textures, or reference-tree files.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "R2B clean-room payload selected for Mattekar provider integration."
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/temperate-forest-kit/temperate-forest-kit.blend",
+    "scripts/blender/generate_temperate_forest_kit.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "integrated"
+}

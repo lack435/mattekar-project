@@ -1,0 +1,6 @@
+{
+  "weather_mpc": "/Game/Mattekar/RuntimeContent/MPC_AcWeather.MPC_AcWeather",
+  "biome_motion_mpc": "/Game/Mattekar/RuntimeContent/MPC_AcWeather.MPC_AcWeather",
+  "snow_accumulation_material": "/Game/Mattekar/RuntimeContent/M_AcSnowAccumulate.M_AcSnowAccumulate",
+  "snow_shell_material": "/Game/Mattekar/RuntimeContent/M_AcSnowShell.M_AcSnowShell"
+}

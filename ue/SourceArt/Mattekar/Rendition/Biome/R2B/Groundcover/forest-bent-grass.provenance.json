@@ -1,0 +1,71 @@
+{
+  "asset_id": "forest-bent-grass",
+  "authored_revision": 1,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_temperate_groundcover.py",
+    "export_collection": "AUTHORED_EXPORT",
+    "object": "SM_ForestBentGrass",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Bent Meadow Grass",
+  "export": {
+    "format": "glb",
+    "relative_path": "exports/temperate-groundcover/forest-bent-grass.glb",
+    "sha256": "227c28ba446f68008861534ada46a74d2d545eeae8dba9cd9ede2e4275affed4"
+  },
+  "geometry": {
+    "bounds": {
+      "max_m": [
+        0.6879972,
+        0.7084637,
+        0.3851805
+      ],
+      "min_m": [
+        -0.5265996,
+        -0.5394208,
+        0.006
+      ],
+      "size_m": [
+        1.2145969,
+        1.2478845,
+        0.3791805
+      ]
+    },
+    "layer": "Micro",
+    "pivot_convention": "bottom-centered",
+    "placement_note": "Low curved blades with area-distributed roots; collisionless compact coverage variant.",
+    "triangles": 300,
+    "vertices": 420,
+    "wind_color_attribute": "COLOR_0",
+    "wind_color_channel": "A"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "relative_path": "exports/temperate-groundcover/forest-bent-grass.mesh.json",
+    "schema": "mattekar.authored-static-mesh.v1",
+    "sha256": "fcbaccf8d96e7ac6f47ad7dfdd4cb524e2128e89339b6eadbcae8d070b5b2a37"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "Original geometric construction; no retail inputs, geometry, pixels, or textures are read.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "Selected for bounded beautiful-corner integration; production acceptance and paired repository review remain pending."
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/temperate-groundcover/temperate-groundcover.blend",
+    "scripts/blender/generate_temperate_forest_kit.py",
+    "scripts/blender/generate_temperate_groundcover.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "integrated"
+}

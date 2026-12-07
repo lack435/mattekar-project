@@ -1,0 +1,15 @@
+{
+  "content_contract_revision": 8,
+  "exact": [],
+  "schema": "mattekar.representation-policy.v1",
+  "scopes": [
+    {
+      "family": 0,
+      "namespace": 0,
+      "preference": 1,
+      "rendition": 0,
+      "semantic_kind": 0
+    }
+  ],
+  "unexpected": true
+}

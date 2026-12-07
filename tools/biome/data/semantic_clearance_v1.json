@@ -1,0 +1,24 @@
+{
+  "entries": [
+    {
+      "class_flags": 0,
+      "clearance_cm": 2400,
+      "disposition": "unknown",
+      "key": "semantic/unknown",
+      "maximum_z_cm": 100000,
+      "minimum_z_cm": 0,
+      "primitive": {
+        "center_x_cm": 0,
+        "center_y_cm": 0,
+        "radius_cm": 2400,
+        "shape": "circle"
+      },
+      "review_revision": 1,
+      "source_revision": 1
+    }
+  ],
+  "limitation": "P1A proves source-mesh static clearances and the fail-closed unknown policy; exact door portal lifestone use-select and landmark semantic rows remain unavailable",
+  "revision": 1,
+  "schema": "mattekar.biome-semantic-clearance.v1",
+  "unknown_disposition": "broad-keepout-omit-meso"
+}

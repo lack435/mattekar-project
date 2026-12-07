@@ -1,0 +1,51 @@
+{
+  "schema": "mattekar.creature-effects.v1",
+  "looks": [
+    {
+      "name": "virindiglints",
+      "creature": "Virindi glints on the mask and hooks (setups' default scripts 0x33000A85, 0x33000DB3): dropped",
+      "system": "",
+      "tint": "#FFFFFF",
+      "height_cm": 210,
+      "radius_cm": 60,
+      "setups": {
+        "0x020009F6": ["0x320005C1", "0x320005C5"],
+        "0x02000F47": ["0x32000751", "0x32000752"]
+      }
+    },
+    {
+      "name": "virindidreamfire",
+      "creature": "Virindi Dreamslayer's setup (default script 0x330012CC): the hem dissolving into blue dream-fire",
+      "system": "/Game/Mattekar/RuntimeContent/Effects/Creatures/NS_AcCreatureVirindiDreamfire.NS_AcCreatureVirindiDreamfire",
+      "tint": "#3C5CFF",
+      "height_cm": 210,
+      "radius_cm": 60,
+      "setups": {
+        "0x02001A8B": ["0x320005C1", "0x320005C5", "0x32000A12", "0x32000A13"]
+      }
+    },
+    {
+      "name": "virindishadowsmoke",
+      "creature": "Shadow-touched Virindi (default scripts 0x33001171, 0x33001172): darkness leaking from the hem",
+      "system": "/Game/Mattekar/RuntimeContent/Effects/Creatures/NS_AcCreatureVirindiShadowSmoke.NS_AcCreatureVirindiShadowSmoke",
+      "tint": "#5B2D8C",
+      "height_cm": 210,
+      "radius_cm": 60,
+      "setups": {
+        "0x0200173A": ["0x32000751", "0x32000752", "0x32000975", "0x32000977", "0x32000978"],
+        "0x0200173B": ["0x32000751", "0x32000752", "0x32000975", "0x32000977", "0x32000978"]
+      }
+    },
+    {
+      "name": "virindivoidhem",
+      "creature": "Virindi Protector, Claude the Dark Archmage (default script 0x33001173): a smouldering void-fire hem",
+      "system": "/Game/Mattekar/RuntimeContent/Effects/Creatures/NS_AcCreatureVirindiVoidHem.NS_AcCreatureVirindiVoidHem",
+      "tint": "#C02BD8",
+      "height_cm": 210,
+      "radius_cm": 60,
+      "setups": {
+        "0x0200173C": ["0x32000751", "0x32000977", "0x3200092D", "0x3200095D", "0x32000979", "0x3200097A", "0x3200097B"]
+      }
+    }
+  ]
+}

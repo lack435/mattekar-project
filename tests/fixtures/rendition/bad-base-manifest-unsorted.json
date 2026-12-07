@@ -1,0 +1,48 @@
+{
+  "base_content_id": "0b79b71ad7b66576ed4103c570249dbc8324f04702d639341382305ca8814564",
+  "base_pack_id": "base-pack",
+  "catalog": {
+    "bytes": 1264,
+    "name": "rendition_catalog.bin",
+    "sha256": "25ba4ce36ec8e53378e38da8e1217e7dada977533a8c5dd6a6cc818c9fbd3dd8"
+  },
+  "containers": [
+    {
+      "bytes": 3,
+      "name": "Mattekar-Windows.pak",
+      "sha256": "43729710aeaf3be1874292ea05bfa12ecc622373ed9fc2cdc08c93119faeca23"
+    },
+    {
+      "bytes": 4,
+      "name": "Mattekar-Windows.utoc",
+      "sha256": "ee770a0026107742d8e51445f946726d0b985b3f420ccd65ee012f903132c023"
+    },
+    {
+      "bytes": 4,
+      "name": "Mattekar-Windows.ucas",
+      "sha256": "ff18caf8c6163d794ad6731aa322d33c9fce5414ac08a4db7b595109f9dd3592"
+    }
+  ],
+  "content_contract_max": 10,
+  "content_contract_min": 1,
+  "content_contract_revision": 7,
+  "envelope": {
+    "bytes": 956,
+    "name": "rendition_pack.json",
+    "sha256": "8c50e978c646967d6c050f834d603670ab260cb16bbde2da17bd4128df31cda7"
+  },
+  "loose": [
+    {
+      "bytes": 542,
+      "name": "rendition_authority.json",
+      "sha256": "d12c9c05a828c806562f9fdbe3739ae6b6e4bf3795a39966f29abc6c0bc7f2d0"
+    },
+    {
+      "bytes": 5,
+      "name": "Content/BaseThing.uasset",
+      "sha256": "5de94d691ae3039a3f5d362fea9a35964fe0cc4ae44a6a84266d3614755c69b2"
+    }
+  ],
+  "manifest_checksum": "70265626d32080b2b2853b6c2b7ba42bb922a182a5ed46d4b2ff5bb92589d7a8",
+  "schema": "mattekar.rendition-manifest.v1"
+}

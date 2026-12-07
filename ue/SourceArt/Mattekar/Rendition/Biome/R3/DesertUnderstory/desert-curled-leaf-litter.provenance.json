@@ -1,0 +1,73 @@
+{
+  "asset_id": "desert-curled-leaf-litter",
+  "authored_revision": 1,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_desert_understory.py",
+    "export_collection": "AUTHORED_EXPORT",
+    "object": "SM_DesertCurledLeafLitter",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Curled leaf litter",
+  "export": {
+    "format": "glb",
+    "relative_path": "exports/desert-understory/desert-curled-leaf-litter.glb",
+    "sha256": "1139668d6f0c8cf9a1078aa45269e6b9a0e0ad8a8347bc780771092452a0a233"
+  },
+  "geometry": {
+    "bounds": {
+      "max_m": [
+        0.4809835,
+        0.4174317,
+        0.0659879
+      ],
+      "min_m": [
+        -0.3917674,
+        -0.4196985,
+        0.004
+      ],
+      "size_m": [
+        0.8727509,
+        0.8371302,
+        0.0619879
+      ]
+    },
+    "layer": "Micro",
+    "pivot_convention": "bottom-centered",
+    "placement_note": "Low collisionless accent; no retail anchor.",
+    "triangles": 624,
+    "vertices": 546,
+    "wind_color_attribute": "COLOR_0",
+    "wind_color_channel": "A"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "relative_path": "exports/desert-understory/desert-curled-leaf-litter.mesh.json",
+    "schema": "mattekar.authored-static-mesh.v1",
+    "sha256": "1d1b82024a684712de42c9e70f8583ce5e19e57c92649647067a73974649f790"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "Original geometry and vertex colors from written art direction. No retail pixels, geometry, textures or extracted measurements are generation inputs.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "Desert understory variety trial; not final density/material calibration. Decorative only; no harvesting or gameplay."
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/desert-understory/desert-understory.blend",
+    "scripts/blender/generate_desert_understory.py",
+    "scripts/blender/generate_temperate_forest_kit.py",
+    "scripts/blender/generate_temperate_spell_botanicals.py",
+    "scripts/blender/generate_desert_broad_strokes.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "integrated"
+}

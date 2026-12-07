@@ -1,0 +1,70 @@
+{
+  "asset_id": "desert-micro-composite",
+  "authored_revision": 3,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_desert_kit.py",
+    "export_collection": "AUTHORED_EXPORT",
+    "object": "SM_Desert_MicroComposite_A",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Desert Mineral Mosaic",
+  "export": {
+    "format": "glb",
+    "relative_path": "exports/desert-kit/desert-micro-composite.glb",
+    "sha256": "94aac41048e3b8fe8767a9b7b42da060634bae054677042d0c2a92756495c577"
+  },
+  "geometry": {
+    "bounds": {
+      "max_m": [
+        1.7675357,
+        1.4790571,
+        0.173126
+      ],
+      "min_m": [
+        -2.1461558,
+        -1.5046268,
+        0.00168
+      ],
+      "size_m": [
+        3.9136915,
+        2.9836838,
+        0.171446
+      ]
+    },
+    "layer": "Micro",
+    "pivot_convention": "bottom-centered",
+    "placement_note": "Sparse pebbles, mineral plates, dead grass, and wind debris with exposed sand channels; no collision.",
+    "triangles": 552,
+    "vertices": 578,
+    "wind_color_attribute": "COLOR_0",
+    "wind_color_channel": "A"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "relative_path": "exports/desert-kit/desert-micro-composite.mesh.json",
+    "schema": "mattekar.authored-static-mesh.v1",
+    "sha256": "d3595456d87812347b9768b146b627d2416923a5f73f51912f5a68bc2eb55e22"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "Clean-room authored after human review of retail silhouette, scale family, palette, and material language only. The generator reads no retail geometry, pixels, textures, or reference-tree files.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "R3 clean-room desert payload selected for bounded Mattekar provider integration."
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/desert-kit/desert-kit.blend",
+    "scripts/blender/generate_desert_kit.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "integrated"
+}

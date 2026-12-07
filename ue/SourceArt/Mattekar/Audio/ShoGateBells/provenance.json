@@ -1,0 +1,87 @@
+{
+ "sources": [
+  {
+   "file": "VCSL/HB_1.wav",
+   "catalog_path": "Idiophones/Struck Idiophones/Hand Bells, Nepalese/HB_1.wav",
+   "git_blob": "97591ad05c27b2c9bd103170bc4f957d2b8d5d92",
+   "sha256": "46e19962db5cb9b339f22609f1c529cd187249c36f3bcd05d4002179c403c222",
+   "bytes": 793402,
+   "retrieved": "2026-10-24",
+   "revision": "c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e",
+   "upstream": "https://github.com/sgossner/VCSL",
+   "author": "Versilian Studios LLC and contributors",
+   "license": "CC0-1.0",
+   "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "license_verified": "2026-10-24"
+  },
+  {
+   "file": "VCSL/HB_2.wav",
+   "catalog_path": "Idiophones/Struck Idiophones/Hand Bells, Nepalese/HB_2.wav",
+   "git_blob": "f868c3fbb14b53adf733e4dff505f057b433fc25",
+   "sha256": "e201ef095eac406a1bd5a9ec774229b57f40407d633e6dbeed53c67ebb973d56",
+   "bytes": 335938,
+   "retrieved": "2026-10-24",
+   "revision": "c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e",
+   "upstream": "https://github.com/sgossner/VCSL",
+   "author": "Versilian Studios LLC and contributors",
+   "license": "CC0-1.0",
+   "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "license_verified": "2026-10-24"
+  },
+  {
+   "file": "VCSL/HB_3.wav",
+   "catalog_path": "Idiophones/Struck Idiophones/Hand Bells, Nepalese/HB_3.wav",
+   "git_blob": "298fb36d32c2b230cd75fb442c5392effd65b218",
+   "sha256": "9824e5aafb07085913231fe4f574561e92b02ba44bcd4a105783b857c1ca2f71",
+   "bytes": 593506,
+   "retrieved": "2026-10-24",
+   "revision": "c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e",
+   "upstream": "https://github.com/sgossner/VCSL",
+   "author": "Versilian Studios LLC and contributors",
+   "license": "CC0-1.0",
+   "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "license_verified": "2026-10-24"
+  }
+ ],
+ "outputs": [
+  {
+   "file": "bell_0_1.wav",
+   "role": "bell_0",
+   "source": "VCSL/HB_1.wav",
+   "source_sha256": "46e19962db5cb9b339f22609f1c529cd187249c36f3bcd05d4002179c403c222",
+   "changes": "left channel, DC removed, pitch x0.630 resampled to 32000 Hz 16-bit mono, ended 60 dB below its peak with a squared 30% fade, leveled to -20 dB RMS over its first 0.5 s",
+   "sha256": "1443609d425489b12cfda976ecb4a123bbcb1deb4d1d6f49735f700eb9f1ce00",
+   "bytes": 190444
+  },
+  {
+   "file": "bell_0_2.wav",
+   "role": "bell_0",
+   "source": "VCSL/HB_2.wav",
+   "source_sha256": "e201ef095eac406a1bd5a9ec774229b57f40407d633e6dbeed53c67ebb973d56",
+   "changes": "left channel, DC removed, pitch x0.730 resampled to 32000 Hz 16-bit mono, ended 60 dB below its peak with a squared 30% fade, leveled to -20 dB RMS over its first 0.5 s",
+   "sha256": "8b668e3675897c49de6bca3597e8f4ba6ec5366610d6d7ede976801cf53ec043",
+   "bytes": 84252
+  },
+  {
+   "file": "bell_1_1.wav",
+   "role": "bell_1",
+   "source": "VCSL/HB_2.wav",
+   "source_sha256": "e201ef095eac406a1bd5a9ec774229b57f40407d633e6dbeed53c67ebb973d56",
+   "changes": "left channel, DC removed, pitch x0.862 resampled to 32000 Hz 16-bit mono, ended 60 dB below its peak with a squared 30% fade, leveled to -20 dB RMS over its first 0.5 s",
+   "sha256": "96448b7c3ada84b227f4b9268fd46e430e68fd041dcc62fd7364a7925d9d8254",
+   "bytes": 71474
+  },
+  {
+   "file": "bell_1_2.wav",
+   "role": "bell_1",
+   "source": "VCSL/HB_3.wav",
+   "source_sha256": "9824e5aafb07085913231fe4f574561e92b02ba44bcd4a105783b857c1ca2f71",
+   "changes": "left channel, DC removed, pitch x1.145 resampled to 32000 Hz 16-bit mono, ended 60 dB below its peak with a squared 30% fade, leveled to -20 dB RMS over its first 0.5 s",
+   "sha256": "e5e018da9fd76d020740e8a93982709d9160ec79f28f1245b4959be2c6b23d47",
+   "bytes": 121968
+  }
+ ],
+ "recipe_sha256": "4e083ed4d531e236941537bd52024cd39a75e78cec92a625c1295bff0ea7befc",
+ "script_sha256": "70c30e986b7759180c0a01224c08c8124cf71cfcde10f59cc12ebd823be9d855",
+ "source_revision": "5fac1c5a0111920811b8eb894a9a41ae8d9bebc7"
+}

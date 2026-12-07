@@ -1,0 +1,338 @@
+#include "AcCragstoneStructures.h"
+#include "AcTownDecorationAssets.h"
+#include "AcHoltburgPresentationComponent.h"
+#include "AcHilltopTorchLayout.h"
+#include "AcHilltopTorchesComponent.h"
+#include "AcRuntimeSkeletalMesh.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Animation/SkeletalMeshActor.h"
+#include "Engine/Engine.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#include "StaticMeshResources.h"
+
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCragstoneAnimatedSurfaceTest, "Mattekar.Cragstone.AnimatedSurfaceIdentity",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcCragstoneAnimatedSurfaceTest::RunTest(const FString& Parameters)
+{
+	FAcRuntimeSkeletalMeshData Data;
+	FAcRuntimeSkeletalBone Root;
+	Root.Name = TEXT("Root");
+	Data.Bones.Add(Root);
+	for (const FVector3f& Position : {FVector3f(0, 0, 0), FVector3f(100, 0, 0), FVector3f(0, 100, 0)})
+	{
+		FAcRuntimeSkinnedVertex Vertex;
+		Vertex.Position = Position;
+		Data.Vertices.Add(Vertex);
+	}
+	Data.Indices = {0, 1, 2, 0, 2, 1};
+	FAcRuntimeSkeletalMeshSection Wood;
+	Wood.SurfaceId = 0x080007DA;
+	Wood.IndexCount = 3;
+	Data.Sections.Add(Wood);
+	FAcRuntimeSkeletalMeshSection Stone;
+	Stone.SurfaceId = 0x080007DF;
+	Stone.FirstIndex = 3;
+	Stone.IndexCount = 3;
+	Stone.MaterialIndex = 1;
+	Data.Sections.Add(Stone);
+	USkeleton* Skeleton = nullptr;
+	FString Error;
+	USkeletalMesh* Mesh = FAcRuntimeSkeletalMesh::Build(Data, Skeleton, Error);
+	if (!TestNotNull(*Error, Mesh)) { return false; }
+	TestEqual(TEXT("Animated wood keeps its native surface name"), Mesh->GetMaterials()[0].MaterialSlotName, FName(TEXT("surface_0x080007DA")));
+	TestEqual(TEXT("Animated grindstone is identified independently of slot order"), Mesh->GetMaterials()[1].MaterialSlotName, FName(TEXT("surface_0x080007DF")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcHilltopTorchesTest, "Mattekar.Cragstone.ConditionalTorches",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcHilltopTorchesTest::RunTest(const FString& Parameters)
+{
+	uint8 Previous = 0;
+	TestEqual(TEXT("First empty scan waits for streaming"), AcHilltopTorchLayout::StableMask(15, Previous), uint8(0));
+	TestEqual(TEXT("Second empty scan enables four mounts"), AcHilltopTorchLayout::StableMask(15, Previous), uint8(15));
+	TestEqual(TEXT("Late obstruction withdraws immediately"), AcHilltopTorchLayout::StableMask(14, Previous), uint8(14));
+	TestEqual(TEXT("Removal must settle again"), AcHilltopTorchLayout::StableMask(15, Previous), uint8(14));
+	TestEqual(TEXT("Stable removal restores only the cleared mount"), AcHilltopTorchLayout::StableMask(15, Previous), uint8(15));
+	TestEqual(TEXT("Existing light withdraws all"), AcHilltopTorchLayout::StableMask(0, Previous), uint8(0));
+	TestEqual(TEXT("Exact shape routes globally"), AcCragstoneStructures::FamilyFor(0x03F40000), AcCragstoneStructures::EFamily::Hilltop);
+	TestEqual(TEXT("Adjacent unrelated shape is not admitted"), AcCragstoneStructures::FamilyFor(0x03F40005), AcCragstoneStructures::EFamily::None);
+
+	UWorld::InitializationValues Initialization;
+	Initialization.AllowAudioPlayback(false).RequiresHitProxies(false).CreatePhysicsScene(false)
+		.CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).SetTransactional(false).CreateFXSystem(false);
+	UWorld* World = UWorld::CreateWorld(EWorldType::EditorPreview, false, NAME_None, nullptr,
+		true, ERHIFeatureLevel::Num, &Initialization);
+	if (!TestNotNull(TEXT("isolated occupancy world"), World)) { return false; }
+	GEngine->CreateNewWorldContext(World->WorldType).SetCurrentWorld(World);
+	ON_SCOPE_EXIT { GEngine->DestroyWorldContext(World); World->DestroyWorld(false); };
+	AActor* RoomActor = World->SpawnActor<AActor>();
+	UStaticMeshComponent* Room = NewObject<UStaticMeshComponent>(RoomActor);
+	RoomActor->SetRootComponent(Room);
+	Room->SetMobility(EComponentMobility::Movable);
+	Room->RegisterComponent();
+	// Nonzero translation and rotation exercise another placement and rebased coordinates.
+	RoomActor->SetActorTransform(FTransform(FRotator(0, 90, 0), FVector(7000, -8000, 500)));
+	UAcHilltopTorchesComponent* Torches = NewObject<UAcHilltopTorchesComponent>(RoomActor);
+	Torches->Source = Room;
+	TestEqual(TEXT("Unlit empty room has all candidates"), Torches->Scan(), uint8(15));
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	if (!TestNotNull(TEXT("obstacle mesh"), Cube)) { return false; }
+	AActor* Obstacle = World->SpawnActor<AActor>();
+	UStaticMeshComponent* Furniture = NewObject<UStaticMeshComponent>(Obstacle);
+	Obstacle->SetRootComponent(Furniture);
+	Furniture->SetMobility(EComponentMobility::Movable);
+	Furniture->SetStaticMesh(Cube);
+	Furniture->RegisterComponent();
+	Furniture->SetWorldLocation(Room->GetComponentTransform().TransformPosition(FVector(-576, -1000, -400)));
+	TestEqual(TEXT("Rotated room tests wall-local furniture clearance"), Torches->Scan(), uint8(14));
+	Obstacle->SetActorHiddenInGame(true);
+	TestEqual(TEXT("Hidden furniture does not reserve a mount"), Torches->Scan(), uint8(15));
+	ASkeletalMeshActor* Character = World->SpawnActor<ASkeletalMeshActor>();
+	Character->Tags.Add(TEXT("AcCharacterMover"));
+	Character->GetSkeletalMeshComponent()->SetMobility(EComponentMobility::Movable);
+	Character->SetActorLocation(Room->GetComponentTransform().TransformPosition(FVector(-576, -1000, -400)));
+	UStaticMeshComponent* Equipment = NewObject<UStaticMeshComponent>(Character);
+	Equipment->SetMobility(EComponentMobility::Movable);
+	Equipment->SetupAttachment(Character->GetRootComponent());
+	Equipment->SetStaticMesh(Cube);
+	Equipment->RegisterComponent();
+	UPointLightComponent* CarriedLight = NewObject<UPointLightComponent>(Character);
+	CarriedLight->SetMobility(EComponentMobility::Movable);
+	CarriedLight->SetupAttachment(Character->GetRootComponent());
+	CarriedLight->RegisterComponent();
+	TestEqual(TEXT("Passing character and carried light leave furniture admission unchanged"), Torches->Scan(), uint8(15));
+	AActor* BatchActor = World->SpawnActor<AActor>();
+	UInstancedStaticMeshComponent* Instances = NewObject<UInstancedStaticMeshComponent>(BatchActor);
+	BatchActor->SetRootComponent(Instances);
+	Instances->SetStaticMesh(Cube);
+	Instances->RegisterComponent();
+	Instances->AddInstance(FTransform(Room->GetComponentTransform().TransformPosition(FVector(-900, -1000, -400))), true);
+	Instances->AddInstance(FTransform(Room->GetComponentTransform().TransformPosition(FVector(900, -1000, -400))), true);
+	TestEqual(TEXT("Combined landblock bounds do not count as occupied room"), Torches->Scan(), uint8(15));
+	Instances->AddInstance(FTransform(Room->GetComponentTransform().TransformPosition(FVector(576, -1800, -400))), true);
+	TestEqual(TEXT("One actual in-room instance reserves its mount"), Torches->Scan(), uint8(7));
+	AActor* Marker = World->SpawnActor<AActor>();
+	UPointLightComponent* Light = NewObject<UPointLightComponent>(Marker);
+	Marker->SetRootComponent(Light);
+	Light->RegisterComponent();
+	Light->SetWorldLocation(Room->GetComponentTransform().TransformPosition(FVector(0, -1200, -300)));
+	Light->SetVisibility(false);
+	TestEqual(TEXT("Invisible native light helper reserves the whole basement"), Torches->Scan(), uint8(0));
+	Light->SetWorldLocation(Room->GetComponentTransform().TransformPosition(FVector(0, -1200, 300)));
+	TestEqual(TEXT("A light above the basement does not suppress it"), Torches->Scan(), uint8(7));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCragstoneSavedArtTest, "Mattekar.Cragstone.SavedBundles",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcCragstoneSavedArtTest::RunTest(const FString& Parameters)
+{
+	for (AcCragstoneStructures::EFamily Family : {AcCragstoneStructures::EFamily::Tent,
+		AcCragstoneStructures::EFamily::Windmill, AcCragstoneStructures::EFamily::Hilltop,
+		AcCragstoneStructures::EFamily::Shelter, AcCragstoneStructures::EFamily::Tower})
+	{
+		for (const FSoftObjectPath& Path : AcCragstoneStructures::AssetPaths(Family))
+		{
+			UObject* Asset = Path.TryLoad();
+			if (!TestNotNull(*Path.ToString(), Asset)) { continue; }
+			if (UStaticMesh* Mesh = Cast<UStaticMesh>(Asset); Mesh && Path.ToString().Contains(TEXT("CragstoneStructures")))
+			{
+				TestTrue(TEXT("Saved authored LODs"), Mesh->GetNumLODs() >= 3);
+				TestEqual(TEXT("One finish per batch"), Mesh->GetStaticMaterials().Num(), 1);
+				TestNotNull(TEXT("Saved finish dependency"), Mesh->GetMaterial(0));
+			}
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcSharedSanctuaryExteriorTest, "Mattekar.Cragstone.SharedSanctuaryExterior",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcSharedSanctuaryExteriorTest::RunTest(const FString& Parameters)
+{
+	TestEqual(TEXT("Shelter preloads the hilltop bundle"), AcCragstoneStructures::FamilyFor(0x0100107D), AcCragstoneStructures::EFamily::Hilltop);
+	TestTrue(TEXT("Shelter uses the exterior route"), AcCragstoneStructures::IsExterior(0x0100107D));
+	TestTrue(TEXT("Shelter receives exterior weather"), AcCragstoneStructures::HasWeather(0x0100107D));
+	TestEqual(TEXT("Shelter basement stays native"), AcCragstoneStructures::FamilyFor(0x03DF0002), AcCragstoneStructures::EFamily::None);
+	TestEqual(TEXT("Shelter upper room uses its fitted bundle"), AcCragstoneStructures::FamilyFor(0x03DF0003), AcCragstoneStructures::EFamily::Shelter);
+	UStaticMesh* Exterior = LoadObject<UStaticMesh>(nullptr,
+		TEXT("/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Hilltop/SM_exterior.SM_exterior"));
+	UStaticMesh* Native = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	if (!TestNotNull(TEXT("Shared saved exterior"), Exterior) || !TestNotNull(TEXT("Native stand-in"), Native)) { return false; }
+	UWorld::InitializationValues Initialization;
+	Initialization.AllowAudioPlayback(false).RequiresHitProxies(false).CreatePhysicsScene(false)
+		.CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).SetTransactional(false).CreateFXSystem(false);
+	UWorld* World = UWorld::CreateWorld(EWorldType::EditorPreview, false, NAME_None, nullptr,
+		true, ERHIFeatureLevel::Num, &Initialization);
+	if (!TestNotNull(TEXT("Isolated exterior world"), World)) { return false; }
+	GEngine->CreateNewWorldContext(World->WorldType).SetCurrentWorld(World);
+	ON_SCOPE_EXIT { GEngine->DestroyWorldContext(World); World->DestroyWorld(false); };
+	for (uint32 Identity : {0x010011C0u, 0x0100107Du})
+	{
+		AActor* Owner = World->SpawnActor<AActor>();
+		UStaticMeshComponent* Source = NewObject<UStaticMeshComponent>(Owner);
+		Owner->SetRootComponent(Source);
+		Source->SetMobility(EComponentMobility::Movable);
+		Source->SetStaticMesh(Native);
+		Source->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+		Source->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+		Source->RegisterComponent();
+		Owner->SetActorTransform(FTransform(FRotator(0, 137, 0), FVector(7000, -8000, 500)));
+		const TArray<UStaticMeshComponent*> Pieces = AcCragstoneStructures::Attach(*Source, Identity);
+		if (!TestEqual(TEXT("One exterior replacement"), Pieces.Num(), 1)) { return false; }
+		TestTrue(TEXT("Both identities reuse the saved mesh"), Pieces[0]->GetStaticMesh() == Exterior);
+		TestTrue(TEXT("Replacement follows the rotated native pivot"), Pieces[0]->GetComponentTransform().Equals(Source->GetComponentTransform()));
+		TestTrue(TEXT("Repeat admission adds nothing"), AcCragstoneStructures::Attach(*Source, Identity).IsEmpty());
+		UAcHoltburgPresentationComponent* Presentation = Owner->FindComponentByClass<UAcHoltburgPresentationComponent>();
+		if (!TestNotNull(TEXT("Presentation owner"), Presentation)) { return false; }
+		Presentation->Present(true);
+		TestFalse(TEXT("Remastered hides the native shell"), Source->IsVisible());
+		TestTrue(TEXT("Remastered draws the shared exterior"), Pieces[0]->IsVisible());
+		TestTrue(TEXT("Native mesh remains intact"), Source->GetStaticMesh() == Native);
+		TestEqual(TEXT("Native pawn collision stays intact"), Source->GetCollisionResponseToChannel(ECC_Pawn), ECR_Block);
+		Presentation->Present(false);
+		TestTrue(TEXT("Classic restores the native shell"), Source->IsVisible());
+		TestFalse(TEXT("Classic hides the authored exterior"), Pieces[0]->IsVisible());
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcEmpyreanShelterTest, "Mattekar.Cragstone.EmpyreanShelter",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcEmpyreanShelterTest::RunTest(const FString& Parameters)
+{
+	using AcCragstoneStructures::EFamily;
+	TestEqual(TEXT("Unrelated basement excluded"), AcCragstoneStructures::FamilyFor(0x03DF0002), EFamily::None);
+	TestEqual(TEXT("Separate crown effect excluded"), AcCragstoneStructures::FamilyFor(0x020005BB), EFamily::None);
+	TestTrue(TEXT("Sentinel uses globally prepared shelter assets"), AcTownDecorationAssets::RequiredSets(0x1234, 0x0200039B)
+		.Contains(AcTownDecorationAssets::ESet::EmpyreanShelter));
+	TestTrue(TEXT("Outdoor ruins carry weather"), AcCragstoneStructures::HasWeather(0x02000411));
+	TestTrue(TEXT("Courtyard pillars preload globally"), AcTownDecorationAssets::RequiredSets(0xBEEF, 0x02000413)
+		.Contains(AcTownDecorationAssets::ESet::EmpyreanShelter));
+	TestTrue(TEXT("Courtyard pillars receive exterior weather"), AcCragstoneStructures::HasWeather(0x02000413));
+	TestTrue(TEXT("Portal pillars preload globally"), AcTownDecorationAssets::RequiredSets(0xBEEF, 0x02000410)
+		.Contains(AcTownDecorationAssets::ESet::EmpyreanShelter));
+	TestTrue(TEXT("Portal pillars receive exterior weather"), AcCragstoneStructures::HasWeather(0x02000410));
+	for (uint32 Identity : {0x02000414u, 0x02000416u})
+	{
+		TestTrue(TEXT("Pillar variations preload globally"), AcTownDecorationAssets::RequiredSets(0xBEEF, Identity)
+			.Contains(AcTownDecorationAssets::ESet::EmpyreanShelter));
+		TestTrue(TEXT("Pillar variations receive exterior weather"), AcCragstoneStructures::HasWeather(Identity));
+	}
+	TestTrue(TEXT("Tapered pedestals preload globally"), AcTownDecorationAssets::RequiredSets(0xBEEF, 0x02000248)
+		.Contains(AcTownDecorationAssets::ESet::EmpyreanShelter));
+	TestTrue(TEXT("Tapered pedestals receive exterior weather"), AcCragstoneStructures::HasWeather(0x02000248));
+	for (uint32 Identity : {0x0200024Bu, 0x01000B53u, 0x0200024Cu})
+	{
+		TestTrue(TEXT("Sanctuary ruin additions preload globally"), AcTownDecorationAssets::RequiredSets(0xBEEF, Identity)
+			.Contains(AcTownDecorationAssets::ESet::EmpyreanShelter));
+		TestTrue(TEXT("Sanctuary ruin additions receive exterior weather"), AcCragstoneStructures::HasWeather(Identity));
+	}
+	TestFalse(TEXT("Stair cells stay dry"), AcCragstoneStructures::HasWeather(0x03DF0001));
+	for (const FSoftObjectPath& Path : AcCragstoneStructures::AssetPaths(EFamily::Shelter))
+	{
+		UObject* Asset = Path.TryLoad();
+		if (!TestNotNull(*Path.ToString(), Asset)) { return false; }
+		if (UStaticMesh* Mesh = Cast<UStaticMesh>(Asset))
+		{
+			const FStaticMeshRenderData* Render = Mesh->GetRenderData();
+			if (!TestNotNull(TEXT("Saved render data"), Render)) { return false; }
+			if (!TestEqual(TEXT("Four authored LODs"), Render->LODResources.Num(), 4)) { return false; }
+			TestTrue(TEXT("Near mesh stays within the delivery budget"), Render->LODResources[0].GetNumTriangles() <= 25000);
+			for (int32 Level = 1; Level < 4; ++Level)
+			{
+				TestTrue(TEXT("Geometry reduces at each distance"), Render->LODResources[Level].GetNumTriangles() <
+					Render->LODResources[Level - 1].GetNumTriangles());
+				TestEqual(TEXT("One material section at every distance"), Render->LODResources[Level].Sections.Num(), 1);
+			}
+		}
+	}
+	UStaticMesh* Native = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	if (!TestNotNull(TEXT("Native stand-in"), Native)) { return false; }
+	UWorld::InitializationValues Initialization;
+	Initialization.AllowAudioPlayback(false).RequiresHitProxies(false).CreatePhysicsScene(false)
+		.CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).SetTransactional(false).CreateFXSystem(false);
+	UWorld* World = UWorld::CreateWorld(EWorldType::EditorPreview, false, NAME_None, nullptr,
+		true, ERHIFeatureLevel::Num, &Initialization);
+	if (!TestNotNull(TEXT("Isolated shelter world"), World)) { return false; }
+	GEngine->CreateNewWorldContext(World->WorldType).SetCurrentWorld(World);
+	ON_SCOPE_EXIT { GEngine->DestroyWorldContext(World); World->DestroyWorld(false); };
+	for (uint32 Identity : {0x0200039Bu, 0x02000395u, 0x02000413u, 0x02000410u, 0x02000414u, 0x02000416u, 0x02000248u,
+		0x0200024Bu, 0x01000B53u, 0x0200024Cu, 0x03DF0003u, 0x03DF0001u, 0x03DF0002u})
+	{
+		AActor* Owner = World->SpawnActor<AActor>();
+		UStaticMeshComponent* Source = NewObject<UStaticMeshComponent>(Owner);
+		Owner->SetRootComponent(Source);
+		Source->SetMobility(EComponentMobility::Movable);
+		Source->SetStaticMesh(Native);
+		Source->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+		Source->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+		Source->RegisterComponent();
+		Owner->SetActorTransform(FTransform(FRotator(0, 137, 0), FVector(3000000, -2300000, 2600)));
+		UMaterialInterface* Original = Source->GetMaterial(0);
+		const TCHAR* RuinName = Identity == 0x0200024B ? TEXT("SM_short_support") :
+			Identity == 0x01000B53 ? TEXT("SM_capital") : Identity == 0x0200024C ? TEXT("SM_fallen_support") : nullptr;
+		UStaticMesh* RuinMesh = nullptr;
+		if (RuinName)
+		{
+			const FString Path = FString(TEXT("/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/RuinAssemblies/")) + RuinName;
+			RuinMesh = AcTownDecorationAssets::Resolve<UStaticMesh>(Path);
+			if (!TestNotNull(TEXT("Expected saved ruin piece"), RuinMesh)) { return false; }
+			UMaterialInterface* Finish = RuinMesh->GetMaterial(0);
+			RuinMesh->SetMaterial(0, nullptr);
+			const TArray<UStaticMeshComponent*> Incomplete = AcCragstoneStructures::Attach(*Source, Identity);
+			RuinMesh->SetMaterial(0, Finish);
+			TestTrue(TEXT("Incomplete ruin bundle leaves native presentation intact"),
+				Incomplete.IsEmpty() && Source->IsVisible() && Source->GetMaterial(0) == Original);
+		}
+		const TArray<UStaticMeshComponent*> Pieces = AcCragstoneStructures::Attach(*Source, Identity);
+		UAcHoltburgPresentationComponent* Presentation = Owner->FindComponentByClass<UAcHoltburgPresentationComponent>();
+		if (Identity == 0x03DF0002)
+		{
+			TestTrue(TEXT("Basement has no authored component"), Presentation == nullptr && Pieces.IsEmpty());
+			TestTrue(TEXT("Basement material unchanged"), Source->GetMaterial(0) == Original);
+			continue;
+		}
+		if (!TestNotNull(TEXT("Saved presentation owner"), Presentation)) { return false; }
+		Presentation->Present(true);
+		if (Identity == 0x03DF0001)
+		{
+			TestTrue(TEXT("Stairs retain their native geometry"), Pieces.IsEmpty() && Source->IsVisible());
+			TestTrue(TEXT("Stairs receive the sanctuary finish"), Source->GetMaterial(0) != Original);
+		}
+		else
+		{
+			if (!TestEqual(TEXT("One saved mesh per owner"), Pieces.Num(), 1)) { return false; }
+			if (RuinMesh)
+			{
+				TestTrue(TEXT("Each ruin identity receives its own accepted mesh"), Pieces[0]->GetStaticMesh() == RuinMesh);
+			}
+			TestTrue(TEXT("Far rotated placement retains local fit"), Pieces[0]->GetComponentTransform().Equals(Source->GetComponentTransform()));
+			TestTrue(TEXT("Authored presentation replaces visible native geometry"), !Source->IsVisible() && Pieces[0]->IsVisible());
+		}
+		TestTrue(TEXT("Native mesh and pawn collision preserved"), Source->GetStaticMesh() == Native &&
+			Source->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Block);
+		TestTrue(TEXT("Repeated attachment is idempotent"), AcCragstoneStructures::Attach(*Source, Identity).IsEmpty());
+		Presentation->Present(false);
+		TestTrue(TEXT("Classic restores the native presentation"), Source->IsVisible() && Source->GetMaterial(0) == Original);
+	}
+	return true;
+}
+
+#endif

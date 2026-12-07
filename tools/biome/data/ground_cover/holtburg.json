@@ -1,0 +1,69 @@
+{
+  "schema": "mattekar.ground-cover-region.v1",
+  "id": "holtburg",
+  "priority": 100,
+  "reason": "Holtburg's character over the world recipe and its town care (ADR 0049 P3, #2484): the common's close-kept lawn, a fuller meadow with accents through the town, the arrival drifts across the A9B3 edge, and the hillside scrub islands. Town care already keeps the ground short around every building; these layers add what is Holtburg's own.",
+  "revision": 5,
+  "review": "accepted 2026-10-06: the owner signed off the town look (#2708, #2715), not final; more foliage will follow as the project grows. The common's tint and clutter are the town lawn defaults; its height 2 stays its own",
+  "layers": [
+    {
+      "id": "town-meadow",
+      "origin": {"landblock": "0xA9B4"},
+      "shapes": [
+        {"kind": "polygon", "points": [[3200, -3600], [16200, -3600], [17400, 6000], [16000, 19800], [3600, 19800], [2800, 9000]]}
+      ],
+      "feather_cm": 2400,
+      "wobble": {"amplitude_cm": 700, "scale_cm": 3000},
+      "operations": [
+        {"channel": "kit/temperate-meadow.density", "op": "multiply", "value": 2.0},
+        {"channel": "kit/temperate-meadow.olive_share", "op": "set", "value": 150},
+        {"channel": "kit/temperate-meadow-accent.density", "op": "multiply", "value": 3.0},
+        {"channel": "kit/temperate-lawn.clump_share", "op": "set", "value": 0.22}
+      ]
+    },
+    {
+      "id": "common-lawn",
+      "origin": {"landblock": "0xA9B4"},
+      "shapes": [
+        {"kind": "ellipse", "center": [9400, 16400], "radii": [5200, 2800]}
+      ],
+      "feather_cm": 1600,
+      "operations": [
+        {"channel": "kit/temperate-lawn.density", "op": "set", "value": 0.7},
+        {"channel": "kit/temperate-lawn.height", "op": "set", "value": 2.0},
+        {"channel": "coverage.density", "op": "multiply", "value": 0.5},
+        {"channel": "coverage.height", "op": "multiply", "value": 0.7},
+        {"channel": "kit/temperate-meadow.tint", "op": "add", "value": -0.25},
+        {"channel": "coverage.tint", "op": "add", "value": -0.15}
+      ]
+    },
+    {
+      "id": "arrival-drifts",
+      "origin": {"landblock": "0xA9B4"},
+      "shapes": [
+        {"kind": "rectangle", "min": [6300, -3700], "max": [14600, 3800]}
+      ],
+      "feather_cm": 1200,
+      "pattern": {"scale_cm": 1200, "low": 0.3, "high": 0.75},
+      "operations": [
+        {"channel": "kit/temperate-meadow-accent.density", "op": "multiply", "value": 4.0},
+        {"channel": "kit/temperate-meadow-accent.dry_grass_share", "op": "set", "value": 60}
+      ]
+    },
+    {
+      "id": "hill-islands",
+      "origin": {"landblock": "0xA9B4"},
+      "shapes": [
+        {"kind": "ellipse", "center": [6200, 9000], "radii": [2100, 1400]},
+        {"kind": "ellipse", "center": [10000, 5300], "radii": [2200, 850]},
+        {"kind": "ellipse", "center": [13500, 9600], "radii": [1500, 1950]}
+      ],
+      "feather_cm": 1000,
+      "operations": [
+        {"channel": "kit/temperate-meadow-accent.density", "op": "multiply", "value": 6.0},
+        {"channel": "kit/temperate-meadow-accent.scrub_share", "op": "set", "value": 150},
+        {"channel": "kit/temperate-meadow-accent.clover_share", "op": "set", "value": 80}
+      ]
+    }
+  ]
+}

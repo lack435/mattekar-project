@@ -1,0 +1,291 @@
+#include "AcNativeExternalContainer.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "AcCore/AcShadowState.h"
+#include "AcNativeInventory.h"
+#include "Misc/AutomationTest.h"
+
+#include <initializer_list>
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeExternalContainerTest,
+	"Mattekar.NativeCore.Gameplay.ExternalContainer",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeExternalContainerTest::RunTest(const FString& Parameters)
+{
+	constexpr uint32 Player = 0x50001234;
+	constexpr uint32 Root = 0x80002000;
+	constexpr uint32 OtherRoot = 0x80002001;
+	constexpr uint32 Pack = 0x80002002;
+	constexpr uint32 Stored = 0x80002003;
+	constexpr uint32 First = 0x80002006;
+	constexpr uint32 Second = 0x80002004;
+	constexpr uint32 Nested = 0x80002005;
+	constexpr uint32 StorageClassId = 143;
+	AcCore::FShadowState World;
+	FAcNativeExternalContainer Session;
+	Session.SetHouseStorageClassId(StorageClassId);
+	AcCore::FInboundMessage Message{};
+	uint32 InventoryRevision = 0;
+	uint32 Revision = 0;
+	const TUniquePtr<AcExternalContainerSnapshot> Snapshot = MakeUnique<AcExternalContainerSnapshot>();
+	const AcExternalContainerSnapshotHeader& Header = Snapshot->header;
+	const auto Apply = [this, &World, &Session, &Message, &InventoryRevision](std::initializer_list<uint32> Words)
+	{
+		if (TestTrue(TEXT("the fixture decodes"), World.Consume(reinterpret_cast<const uint8*>(Words.begin()),
+			Words.size() * sizeof(uint32), Message) == AcCore::EInboundDecode::Decoded))
+		{
+			Session.Observe(World, Message);
+			++InventoryRevision;
+		}
+	};
+	const auto Copy = [&]() { return Session.Copy(World, InventoryRevision, Revision, *Snapshot); };
+	const auto CreateItem = [&](uint32 Id)
+	{
+		Apply({0xF745, Id, 0x11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10000001, 0x100, 0});
+	};
+	Apply({0xF7B0, Player, 1, 0x13, 0, 1, 0, Player, 0, 0, 0, 0, 0});
+	Apply({0xF745, Player, 0x11, 0, 0, 0, 0, 0, 0, 0, 0x16, 0, 0, 0x10, 8, 0x00010178, 0});
+	for (const uint32 Id : {Root, OtherRoot})
+	{
+		const uint32 ClassId = Id == Root ? StorageClassId : StorageClassId + 1;
+		Apply({0xF745, Id, 0x11, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0x10220000u | ClassId, 0x200, 5, 0xFFFF});
+	}
+	Apply({0xF745, Pack, 0x11, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0x200, 1, 10});
+	Apply({0xF7B0, Player, 2, 0x22, Pack, Player, 0, 1});
+	Session.BeginUse(World, Pack, false, 5.0);
+	Apply({0xF7B0, Player, 3, 0x196, Pack, 0});
+	TestTrue(TEXT("an owned pack stays in the player inventory"), Copy() && !Header.external_flags);
+
+	Session.BeginUse(World, Root, false, 5.0);
+	TestTrue(TEXT("the sent ground use exposes only an approach"), Copy() &&
+		Header.external_flags == AC_EXTERNAL_CONTAINER_OPENING && Header.requested_iid == Root && !Header.flags);
+	const uint32 OpenGeneration = Header.session_generation;
+	Apply({0xF7B0, Player + 1, 4, 0x196, Root, 0});
+	Apply({0xF7B0, Player, 5, 0x196, OtherRoot, 0});
+	Apply({0xF7B0, Player, 6, 0x1C7, 0});
+	TestFalse(TEXT("foreign lists and successful UseDone leave the approach pending"), Copy());
+	Apply({0xF7B0, Player, 7, 0x196, Root, 3, First, 0, Pack, 1, Second, 0});
+	Apply({0xF7B0, Player, 8, 0x196, Pack, 1, Nested, 0});
+	TestTrue(TEXT("ViewContents opens but missing descriptions leave the graph incomplete"), Copy() &&
+		Header.flags == (AC_INVENTORY_SNAPSHOT_VALID | AC_INVENTORY_SNAPSHOT_UNSUPPORTED_STATE) &&
+		Header.session_generation == OpenGeneration && Header.node_count == 4);
+	CreateItem(First);
+	CreateItem(Second);
+	CreateItem(Nested);
+	if (TestTrue(TEXT("late descriptions complete the same session"), Copy() && Header.node_count == 4))
+	{
+		TestEqual(TEXT("unlimited item capacity"), Header.item_capacity, MAX_uint32);
+		TestEqual(TEXT("unlimited pack capacity"), Header.container_capacity, MAX_uint32);
+		TestEqual(TEXT("root icon data id"), Header.base_icon_did, 0x06001022u);
+		TestEqual(TEXT("root weenie class"), Header.wcid, StorageClassId);
+		TestEqual(TEXT("the resolved class marks house storage"), Header.external_flags,
+			static_cast<uint32>(AC_EXTERNAL_CONTAINER_ACTIVE | AC_EXTERNAL_CONTAINER_HOUSE_STORAGE));
+		TestEqual(TEXT("direct slots in the two namespaces"), Header.direct_count, 3u);
+		TestEqual(TEXT("recursive slot count"), Header.recursive_count, 1u);
+		TestTrue(TEXT("wire order wins over iid order"), Snapshot->nodes[0].iid == First &&
+			Snapshot->nodes[1].iid == Second && Snapshot->nodes[1].ordinal == 1);
+		TestTrue(TEXT("packs have their own ordinals and children"), Snapshot->nodes[2].iid == Pack &&
+			Snapshot->nodes[2].slot_kind == AC_INVENTORY_SLOT_CONTAINER && Snapshot->nodes[2].ordinal == 0 &&
+			Snapshot->nodes[3].iid == Nested && Snapshot->nodes[3].parent_iid == Pack &&
+			Snapshot->nodes[3].parent_kind == AC_INVENTORY_PARENT_CONTAINER && Snapshot->nodes[3].depth == 1);
+		TestTrue(TEXT("the first complete snapshot keeps its root and session"),
+			(Header.flags & AC_INVENTORY_SNAPSHOT_COMPLETE) && Header.root_iid == Root &&
+			Header.session_generation == OpenGeneration);
+	}
+	CreateItem(0x80003000);
+	TestFalse(TEXT("an unrelated world update does not republish the pane"), Copy());
+	const auto Take = AcCore::PlanInventoryAction(World, {AcCore::EInventoryIntent::PickUp, First}, Session.GetOpenId());
+	TestTrue(TEXT("preferred Take routes the external item to the player"), Take.Type == AcCore::EInventoryActionType::PutInContainer);
+	Apply({0xF7B0, Player, 9, 0x22, First, Player, 0, 0});
+	TestTrue(TEXT("the Take shrinks the same session and closes the ordinal gap"), Copy() &&
+		Header.session_generation == OpenGeneration && Header.node_count == 3 &&
+		Snapshot->nodes[0].iid == Second && Snapshot->nodes[0].ordinal == 0);
+	CreateItem(Stored);
+	Apply({0xF7B0, Player, 10, 0x22, Stored, Root, 1, 0});
+	TestTrue(TEXT("Store reuses the last item ordinal without reordering the prior item or pack"), Copy() &&
+		Header.node_count == 4 && Snapshot->nodes[0].iid == Second && Snapshot->nodes[1].iid == Stored &&
+		Snapshot->nodes[1].ordinal == 1 && Snapshot->nodes[2].iid == Pack && Snapshot->nodes[2].ordinal == 0);
+
+	const auto Close = AcCore::PlanInventoryAction(World, {AcCore::EInventoryIntent::CloseContainer, Root}, Session.GetOpenId());
+	TestTrue(TEXT("Close uses the same root again"), Close.Type == AcCore::EInventoryActionType::Use);
+	Session.BeginUse(World, Root, true, 7.0);
+	Apply({0xF7B0, Player, 11, 0x1C7, 0});
+	TestFalse(TEXT("successful UseDone does not confirm a close"),
+		AcMatchNativeInventoryResponse(Message, Player, Root, Close, true).bComplete);
+	Apply({0xF7B0, Player, 12, 0x52, Root});
+	TestTrue(TEXT("only a matching close notice confirms Close"),
+		AcMatchNativeInventoryResponse(Message, Player, Root, Close, true).bComplete);
+	TestTrue(TEXT("the user close is terminal for its session"), Copy() &&
+		Header.close_reason == AC_EXTERNAL_CLOSE_USER && Header.root_iid == Root && !Header.node_count &&
+		Header.session_generation == OpenGeneration);
+
+	Session.BeginUse(World, Root, false, 6.0);
+	Apply({0xF7B0, Player, 13, 0x196, Root, 0});
+	Session.BeginUse(World, OtherRoot, false, 7.0);
+	Apply({0xF7B0, Player, 14, 0x196, OtherRoot, 0});
+	Apply({0xF7B0, Player, 15, 0x52, Root});
+	TestTrue(TEXT("the old close cannot clear the new empty root"), Copy() && Header.root_iid == OtherRoot &&
+		Header.session_generation > OpenGeneration && Header.external_flags == AC_EXTERNAL_CONTAINER_ACTIVE &&
+		(Header.flags & AC_INVENTORY_SNAPSHOT_COMPLETE) && !Header.node_count);
+	Apply({0xF7B0, Player, 16, 0x52, OtherRoot});
+	TestTrue(TEXT("a server close ends its own session"), Copy() && Header.close_reason == AC_EXTERNAL_CLOSE_SERVER);
+	Session.BeginUse(World, Root, false, 8.0);
+	Session.ExpireOpen(8.0);
+	Apply({0xF7B0, Player, 17, 0x196, Root, 0});
+	TestTrue(TEXT("an expired approach cannot reopen from an old list"), Copy() && !Header.external_flags);
+
+	// #6481: walking out of range closes the window and owes the server the closing Use, unless the player's own
+	// close already sent it (a second could reopen the container).
+	Session.BeginUse(World, OtherRoot, false, 9.0);
+	Apply({0xF7B0, Player, 18, 0x196, OtherRoot, 0});
+	TestTrue(TEXT("a range close sends the closing Use"), Session.CloseForRange());
+	TestTrue(TEXT("and ends the session for range"), Copy() && Header.close_reason == AC_EXTERNAL_CLOSE_RANGE);
+	Session.BeginUse(World, OtherRoot, false, 10.0);
+	Apply({0xF7B0, Player, 19, 0x196, OtherRoot, 0});
+	Session.BeginUse(World, OtherRoot, true, 11.0);
+	TestFalse(TEXT("a range close during the player's own close sends nothing more"), Session.CloseForRange());
+	TestTrue(TEXT("but still closes"), Copy() && !Session.GetOpenId() && Header.close_reason == AC_EXTERNAL_CLOSE_RANGE);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeHouseHookPlacementTest,
+	"Mattekar.NativeCore.Gameplay.HouseHookPlacement",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeHouseHookPlacementTest::RunTest(const FString& Parameters)
+{
+	using namespace AcCore;
+	constexpr uint32 Player = 0x50001234;
+	constexpr uint32 Hook = 0x80002000;
+	constexpr uint32 Furnishing = 0x80002001;
+	constexpr uint32 WrongHookType = 0x80002002;
+	constexpr uint32 WrongItemType = 0x80002003;
+	constexpr uint32 SecondFurnishing = 0x80002004;
+	constexpr uint32 HookFields = (1u << 1) | (1u << 25) | (1u << 28) | (1u << 29);
+	constexpr uint32 FurnishingType = 0x80u;
+	constexpr uint32 FloorHookType = 0x1u;
+	AcCore::FShadowState World;
+	FAcNativeExternalContainer External;
+	FInboundMessage Message{};
+	const auto Apply = [this, &World, &External, &Message](std::initializer_list<uint32> Words)
+	{
+		if (TestTrue(TEXT("the hook fixture decodes"), World.Consume(
+			reinterpret_cast<const uint8*>(Words.begin()), Words.size() * sizeof(uint32), Message) == EInboundDecode::Decoded))
+		{
+			External.Observe(World, Message);
+		}
+	};
+	Apply({0xF7B0, Player, 1, 0x13, 0, 1, 0, Player, 0, 0, 0, 0, 0});
+	Apply({0xF745, Player, 0x11, 0, 0, 0, 0, 0, 0, 0, 0x16, 0, 0, 0x10, 8, 0x00010178, 0});
+	// The one-byte item capacity precedes the owner, item-type mask, and u16 hook type.
+	Apply({0xF745, Hook, 0x11, 0, 0, 0, 0, 0, 0, 0, HookFields, 0, 0, 0x200, 1,
+		1u | (Player << 8), (Player >> 24) | (FurnishingType << 8), FloorHookType << 8});
+	const auto CreateItem = [&](uint32 Id, uint32 ItemType, uint32 HookType)
+	{
+		Apply({0xF745, Id, 0x11, 0, 0, 0, 0, 0, 0, 0, 1u << 28, 0, 0, ItemType, 0, HookType});
+		Apply({0xF7B0, Player, 2, 0x22, Id, Player, Id - Furnishing, 0});
+	};
+	CreateItem(Furnishing, FurnishingType, FloorHookType);
+	CreateItem(WrongHookType, FurnishingType, 0x2);
+	CreateItem(WrongItemType, 0x1000, FloorHookType);
+	CreateItem(SecondFurnishing, FurnishingType, FloorHookType);
+	const auto Plan = [&](uint32 Item)
+	{
+		return PlanInventoryAction(World, {EInventoryIntent::PlaceOnHook, Item, Hook, Hook}, External.GetOpenId());
+	};
+	TestTrue(TEXT("placing requires an open hook"), Plan(Furnishing).Refusal == EInventoryRefusal::InvalidDestination);
+	External.BeginUse(World, Hook, false, 5.0);
+	Apply({0xF7B0, Player, 3, 0x196, Hook, 0});
+	uint32 Revision = 0;
+	const TUniquePtr<AcExternalContainerSnapshot> Snapshot = MakeUnique<AcExternalContainerSnapshot>();
+	TestTrue(TEXT("public hook fields identify an open hook without a storage mapping"),
+		External.Copy(World, 0, Revision, *Snapshot) &&
+		Snapshot->header.external_flags == (AC_EXTERNAL_CONTAINER_ACTIVE | AC_EXTERNAL_CONTAINER_HOUSE_HOOK));
+	TestTrue(TEXT("ordinary Move cannot bypass the hook-only placement path"),
+		PlanInventoryAction(World, {EInventoryIntent::Move, Furnishing, Hook, Hook}, External.GetOpenId()).Refusal ==
+			EInventoryRefusal::Unsupported);
+	TestTrue(TEXT("a furnishing must match both hook masks"),
+		Plan(WrongHookType).Refusal == EInventoryRefusal::HookIncompatible &&
+		Plan(WrongItemType).Refusal == EInventoryRefusal::HookIncompatible);
+	const FInventoryDecision Place = Plan(Furnishing);
+	const FPutInContainer* Placement = std::get_if<FPutInContainer>(&Place.Payload);
+	TestTrue(TEXT("Place selects the open hook and item slot zero"), Place.Type == EInventoryActionType::PutInContainer &&
+		Placement && Placement->ItemId == Furnishing && Placement->ContainerId == Hook && Placement->Slot == 0);
+	TestTrue(TEXT("planning Place leaves the item owned"), World.IsItemOwned(Furnishing));
+	Apply({0xF7B0, Player, 4, 0x22, Furnishing, Hook, 0, 0});
+	TestTrue(TEXT("the matching server move confirms Place"), AcMatchNativeInventoryResponse(
+		Message, Player, Furnishing, Place, false).bComplete && !World.IsItemOwned(Furnishing));
+	TestTrue(TEXT("a second Place cannot overwrite the occupied hook"),
+		Plan(SecondFurnishing).Refusal == EInventoryRefusal::ContainerFull);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeInventoryFailureTest,
+	"Mattekar.NativeCore.Gameplay.InventoryFailure",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeInventoryFailureTest::RunTest(const FString& Parameters)
+{
+	constexpr uint32 Player = 0x50001234;
+	constexpr uint32 Item = 0x80002000;
+	constexpr uint32 Container = 0x80002001;
+	const AcCore::FInventoryDecision Move{AcCore::EInventoryRefusal::None,
+		AcCore::EInventoryActionType::PutInContainer, AcCore::FPutInContainer{Item, Container, 0}};
+	AcCore::FShadowState World;
+	AcCore::FInboundMessage Message{};
+	const auto Match = [&](std::initializer_list<uint32> Words)
+	{
+		TestTrue(TEXT("the server response decodes"), World.Consume(reinterpret_cast<const uint8*>(Words.begin()),
+			Words.size() * sizeof(uint32), Message) == AcCore::EInboundDecode::Decoded);
+		return AcMatchNativeInventoryResponse(Message, Player, Item, Move, false);
+	};
+	const FAcNativeInventoryCompletion ZeroFailure = Match({0xF7B0, Player, 1, 0xA0, Item, 0});
+	TestTrue(TEXT("InventoryFailure with no numeric detail still fails"),
+		ZeroFailure.bComplete && ZeroFailure.HasFailed());
+	TestEqual(TEXT("the raw zero server code is preserved"), ZeroFailure.Error, 0u);
+	const FAcNativeInventoryCompletion NamedFailure = Match({0xF7B0, Player, 2, 0xA0, Item, 123});
+	TestTrue(TEXT("a detailed refusal fails and preserves its code"),
+		NamedFailure.bComplete && NamedFailure.HasFailed() && NamedFailure.Error == 123);
+	TestFalse(TEXT("another item's refusal does not finish this move"),
+		Match({0xF7B0, Player, 3, 0xA0, Item + 1, 0}).bComplete);
+	TestTrue(TEXT("a request-wide refusal with no item still fails"),
+		Match({0xF7B0, Player, 4, 0xA0, 0, 0}).HasFailed());
+	const FAcNativeInventoryCompletion Success = Match({0xF7B0, Player, 5, 0x22, Item, Container, 0, 0});
+	TestTrue(TEXT("a matching Put completes successfully"), Success.bComplete && !Success.HasFailed());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeEquippedGiveTest,
+	"Mattekar.NativeCore.Gameplay.EquippedGive",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// #7049: ACE answers the give of a whole equipped item with its dequip and then the item's placement in the
+// recipient's inventory, never an inventory removal, so the placement must finish the give.
+bool FAcNativeEquippedGiveTest::RunTest(const FString& Parameters)
+{
+	constexpr uint32 Player = 0x50001234;
+	constexpr uint32 Recipient = 0x50005678;
+	constexpr uint32 Item = 0x80002000;
+	const AcCore::FInventoryDecision Give{AcCore::EInventoryRefusal::None,
+		AcCore::EInventoryActionType::Give, AcCore::FGiveItem{Recipient, Item, 2}};
+	AcCore::FShadowState World;
+	AcCore::FInboundMessage Message{};
+	const auto Match = [&](std::initializer_list<uint32> Words)
+	{
+		TestTrue(TEXT("the server response decodes"), World.Consume(reinterpret_cast<const uint8*>(Words.begin()),
+			Words.size() * sizeof(uint32), Message) == AcCore::EInboundDecode::Decoded);
+		return AcMatchNativeInventoryResponse(Message, Player, Item, Give, false);
+	};
+	TestFalse(TEXT("the item placed in another container does not finish the give"),
+		Match({0xF7B0, Player, 1, 0x22, Item, Recipient + 1, 0, 0}).bComplete);
+	TestFalse(TEXT("another item placed with the recipient does not finish the give"),
+		Match({0xF7B0, Player, 2, 0x22, Item + 1, Recipient, 0, 0}).bComplete);
+	const FAcNativeInventoryCompletion Placed = Match({0xF7B0, Player, 3, 0x22, Item, Recipient, 0, 0});
+	TestTrue(TEXT("the item placed with the recipient finishes the give successfully"),
+		Placed.bComplete && !Placed.HasFailed());
+	return true;
+}
+
+#endif

@@ -1,0 +1,36 @@
+{
+ "schema": "mattekar.celestial-discs.v1",
+ "set_id": "remastered-moons",
+ "authored_revision": 2,
+ "bundle_sha256": "6a9cbb484fba3c356d6dfd15922eafad845ed5e1326efe63d91de5deaa6a7df2",
+ "content_root": "/Game/Mattekar/Rendition/Sky/Authored",
+ "discs": {
+  "albarel-remastered-disc": {
+   "gfx_did": "0x01001F6A",
+   "authored_revision": 2,
+   "maps": {
+    "storm_eye": [
+     0.14,
+     0.3
+    ],
+    "storm_sheet_radius": 0.95,
+    "albedo": "/Game/Mattekar/Rendition/Sky/Authored/albarel-remastered-disc-albedo.albarel-remastered-disc-albedo",
+    "albedo_sha256": "ef39bb0da8f0f3bfd8e49c53318b44f8c36ed9f22742f1f712bfea38b92980d7",
+    "storm": "/Game/Mattekar/Rendition/Sky/Authored/albarel-remastered-disc-storm.albarel-remastered-disc-storm",
+    "storm_sha256": "08100a4a09c985ac17ba8e6453413c15787e74bef94690ab727d3273c680fcfd",
+    "surface": "/Game/Mattekar/Rendition/Sky/Authored/albarel-remastered-disc-surface.albarel-remastered-disc-surface",
+    "surface_sha256": "005ba5ee4e49ae76848459ed9140042a6cf959a879ab7b17706adb70ee99bdc4"
+   }
+  },
+  "rezarel-remastered-disc": {
+   "gfx_did": "0x01001F67",
+   "authored_revision": 2,
+   "maps": {
+    "albedo": "/Game/Mattekar/Rendition/Sky/Authored/rezarel-remastered-disc-albedo.rezarel-remastered-disc-albedo",
+    "albedo_sha256": "fba05a32d04e39367f5e9b39da247e8f2f1d22d61967a060ee990272b7c901cc",
+    "surface": "/Game/Mattekar/Rendition/Sky/Authored/rezarel-remastered-disc-surface.rezarel-remastered-disc-surface",
+    "surface_sha256": "98626202b947e40fbda06cc9a5986744181e2c43708d2b1025b5cd775fbc2b76"
+   }
+  }
+ }
+}

@@ -1,0 +1,91 @@
+{
+  "center_source_evidence": {
+    "building_source_present": true,
+    "road_source_present": true,
+    "static_source_present": true,
+    "witness_rows": [
+      {
+        "building_clearance_cell_count": 0,
+        "building_clearance_mask_hex": "0x0000000000000000",
+        "building_footprint_cell_count": 0,
+        "building_footprint_mask_hex": "0x0000000000000000",
+        "complete": true,
+        "exclusion_cell_count": 18,
+        "exclusion_mask_hex": "0x0000030303033E3E",
+        "landblock": "0x0101",
+        "road_clearance_cell_count": 18,
+        "road_clearance_mask_hex": "0x0000030303033E3E",
+        "road_source_cell_count": 5,
+        "road_source_mask_hex": "0x000000010100001C",
+        "static_footprint_cell_count": 0,
+        "static_footprint_mask_hex": "0x0000000000000000"
+      },
+      {
+        "building_clearance_cell_count": 38,
+        "building_clearance_mask_hex": "0x0F1F1F1F1F1F1F0F",
+        "building_footprint_cell_count": 18,
+        "building_footprint_mask_hex": "0x06060E07070E0600",
+        "complete": true,
+        "exclusion_cell_count": 38,
+        "exclusion_mask_hex": "0x0F1F1F1F1F1F1F0F",
+        "landblock": "0x20BF",
+        "road_clearance_cell_count": 0,
+        "road_clearance_mask_hex": "0x0000000000000000",
+        "road_source_cell_count": 0,
+        "road_source_mask_hex": "0x0000000000000000",
+        "static_footprint_cell_count": 18,
+        "static_footprint_mask_hex": "0x06060E07070E0600"
+      },
+      {
+        "building_clearance_cell_count": 6,
+        "building_clearance_mask_hex": "0x0000030303000000",
+        "building_footprint_cell_count": 1,
+        "building_footprint_mask_hex": "0x0000000100000000",
+        "complete": true,
+        "exclusion_cell_count": 6,
+        "exclusion_mask_hex": "0x0000030303000000",
+        "landblock": "0x22BF",
+        "road_clearance_cell_count": 0,
+        "road_clearance_mask_hex": "0x0000000000000000",
+        "road_source_cell_count": 0,
+        "road_source_mask_hex": "0x0000000000000000",
+        "static_footprint_cell_count": 2,
+        "static_footprint_mask_hex": "0x0000000102000000"
+      }
+    ]
+  },
+  "projection_policy": {
+    "building_dilation_cells": 1,
+    "maximum_placement_xy_reach_meters": 168,
+    "road_dilation_cells": 1,
+    "static_dilation_cells": 0
+  },
+  "retail_source": {
+    "building_placement_row_count": 15,
+    "input_sha256": "f6610ea33c071069c8375fb9ba88e8696adc8f09186a29c4b8917f3e2f95e0de",
+    "placement_projection_row_count": 35,
+    "producer_revision": "adr-0030-p1b-retail-clearance-source-evidence-current-tree-v1",
+    "source_block_count": 24,
+    "static_object_row_count": 20
+  },
+  "revision": 1,
+  "schema": "mattekar.biome-p1b-offline-closeout-case.v1",
+  "semantic_boundary": {
+    "exact_source_claims": [
+      "LandblockInfo.Buildings identifies a placement as bridge/building class",
+      "LandblockInfo.Objects identifies an exact static placement but no gameplay class",
+      "BuildInfo.Portals identifies structural apertures/interior links only"
+    ],
+    "review_required_before_exact_acbr": [
+      "door",
+      "gate",
+      "portal-arrival",
+      "lifestone",
+      "transition",
+      "use-select",
+      "landmark"
+    ],
+    "structural_portal_is_not_gameplay_portal": true,
+    "unknown_policy": "unreviewed static identities remain Unknown; no name or behavior is inferred"
+  }
+}

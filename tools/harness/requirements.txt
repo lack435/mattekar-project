@@ -1,0 +1,34 @@
+# Dependencies for the offline Python test harness (tools/harness). Installed automatically on a
+# fresh clone by tools/bootstrap.py (via install_python_deps) and by the CI "Linux checks"
+# job -- there is no manual step. Pinned for reproducibility; both ship prebuilt binary wheels for
+# Linux and Windows, so no C compiler or grammar build is needed.
+#
+# tree-sitter powers the source-hygiene guard's function-length rule (test_source_hygiene_guard.py):
+# fast C++ and C# grammars with no preprocessor/includes/compilation, so they read function extents
+# exactly without the false positives a text heuristic hits on strings/comments/raw-strings. Both
+# ship prebuilt wheels for Linux and Windows. The pre-commit hook's --staged mode does not use these
+# function-length rules (only the line-based structural checks), so a commit needs no tree-sitter.
+tree-sitter==0.26.0
+tree-sitter-cpp==0.23.4
+tree-sitter-c-sharp==0.23.1
+
+# cryptography signs and verifies player release channels (tools/player_release.py, ADR 0047);
+# test_player_release.py self-skips without it.
+cryptography==50.0.0
+
+# numpy powers the audio conformance compare (audio_conformance.py treats it as optional at
+# runtime, but the compare tests in test_audio_conformance.py self-skip without it, so the
+# Linux job installs this file before the harness suite).
+numpy==2.5.2
+
+# Pillow backs the icon, item, prop and sign pipelines, the LOD capture, the review sheet and
+# the content recipe restores; the brand build (test_make_brand_assets.py, test_render_edit.py)
+# also needs fonttools and resvg-py. Their tests self-skip without them, so before these pins no
+# CI ran them and only a developer machine (tools/bootstrap.py installs all three) could break
+# them (#4676).
+Pillow==12.3.0
+fonttools==4.66.0
+resvg-py==0.5.0
+
+# Exercise the real MCP schemas/transport used by the replaceable worker.
+mcp==1.29.0

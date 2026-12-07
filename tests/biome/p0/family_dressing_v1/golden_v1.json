@@ -1,0 +1,27 @@
+{
+  "artifact": "golden_v1.acbk",
+  "file_sha256": "3f1c1f5374e14c7cb0c246b9e34693c4c520d2062efd766ea936b88d673dbf4e",
+  "first_placement_key": "89865f373dddcdba7b432e03f24cfd3f9217c2af6e2ebc490618bac77f7e392c",
+  "first_record": {
+    "kit": "kit/temperate-fine-base",
+    "scale_x4096": 4504,
+    "species": "species/grass-blade",
+    "x_cm": 1447,
+    "y_cm": 8072,
+    "yaw_turn_i16": -15752,
+    "z_cm": -120
+  },
+  "landblock": "0xA0A0",
+  "record_count": 2,
+  "schema": "mattekar.biome-family-dressing-golden.v1",
+  "second_record": {
+    "kit": "kit/desert-fine",
+    "scale_x4096": 3072,
+    "species": "species/desert-pebble",
+    "x_cm": 9000,
+    "y_cm": 9000,
+    "yaw_turn_i16": 100,
+    "z_cm": 201
+  },
+  "temperate_zone_id": "1d15e7d92d4e1e06ce1d78872b7158e44230b4760132742bff4501e912343e5e"
+}

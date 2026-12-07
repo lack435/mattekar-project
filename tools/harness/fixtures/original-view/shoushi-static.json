@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "move": "keyframes",
+  "anchor": {"kind": "world"},
+  "keyframes": [
+    {
+      "t": 0,
+      "camera_absolute_cm": [4194380, -1641320, 2330],
+      "rotation_pitch_yaw_roll": [-10, 0, 0],
+      "fov_degrees": 80
+    }
+  ]
+}

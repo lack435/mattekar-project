@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Icon Review</title>
+<style>
+:root {
+	--bg: #24242a; --panel: #2e2e36; --line: #44444e; --text: #e4e4e8; --dim: #9a9aa6;
+	--ok: #8fd18f; --change: #f0b860; --new: #6fb6ff; --accent: #c9a0ff;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, sans-serif; }
+header { position: sticky; top: 0; z-index: 2; background: var(--panel); border-bottom: 1px solid var(--line);
+	padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+header h1 { font-size: 16px; margin: 0 8px 0 0; }
+#counts { color: var(--dim); }
+.spacer { flex: 1; }
+button { background: #3a3a44; color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+	padding: 5px 10px; font: inherit; cursor: pointer; }
+button:hover { border-color: var(--dim); }
+button.on { border-color: var(--accent); color: var(--accent); }
+button.primary { background: #5a4a7a; border-color: var(--accent); }
+#status { width: 100%; color: var(--dim); min-height: 1.4em; }
+#status.error { color: #ff8080; }
+main { padding: 16px; display: grid; grid-template-columns: repeat(auto-fill, minmax(660px, 1fr)); gap: 14px; }
+@media (max-width: 700px) { main { grid-template-columns: 1fr; } }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+.card.verdict-ok { border-color: var(--ok); }
+.card.verdict-change { border-color: var(--change); }
+.card.is-new { box-shadow: 0 0 0 2px var(--new); }
+.head { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.did { font-family: ui-monospace, monospace; font-weight: 600; }
+.names { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.chip { font-size: 12px; border-radius: 10px; padding: 0 7px; border: 1px solid var(--line); }
+.chip.flag { color: var(--change); border-color: var(--change); }
+.chip.new { color: var(--new); border-color: var(--new); cursor: pointer; }
+.chip.accepted { color: var(--ok); border-color: var(--ok); }
+.tiles { display: flex; gap: 8px; align-items: flex-end; overflow-x: auto; margin: 8px 0 4px; }
+.tiles figure { margin: 0; text-align: center; color: var(--dim); font-size: 11px; }
+.tiles img { display: block; image-rendering: auto; background: #606064; }
+.tiles img.pixel { image-rendering: pixelated; }
+.object { color: var(--dim); font-size: 12px; margin-bottom: 6px; }
+.versions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 6px; font-size: 12px; color: var(--dim); }
+.versions img { width: 48px; height: 48px; border: 2px solid transparent; border-radius: 4px; cursor: pointer; }
+.versions img.current { border-color: var(--dim); }
+.versions img.picked { border-color: var(--accent); }
+.controls { display: flex; gap: 6px; align-items: flex-start; }
+.controls textarea { flex: 1; min-height: 38px; resize: vertical; background: #1e1e24; color: var(--text);
+	border: 1px solid var(--line); border-radius: 6px; padding: 6px; font: inherit; }
+.sent { font-size: 12px; margin-top: 6px; color: var(--dim); }
+.sent b { color: var(--text); font-weight: 500; }
+.sent .revised { color: var(--new); }
+.reopen { margin-bottom: 6px; }
+.hidden { display: none; }
+</style>
+</head>
+<body>
+<header>
+	<h1 id="title">Icon review</h1>
+	<span id="counts"></span>
+	<span class="spacer"></span>
+	<span id="filters"></span>
+	<button id="seenAll" type="button">Mark all seen</button>
+	<button id="restOk" type="button">Mark the rest ok</button>
+	<button id="notify" type="button">Notify me</button>
+	<button id="submit" type="button" class="primary">Submit</button>
+	<div id="status"></div>
+</header>
+<main id="cards"></main>
+<script>
+"use strict";
+const POLL_MS = 5000;
+// "To review" hides what is settled: an icon accepted into the batch, or one whose latest sent verdict was ok
+// for the revision now showing and that has no unsent mark. An approved icon that gets a new revision comes back.
+const FILTERS = [["review", "To review"], ["all", "All"], ["open", "Not reviewed"], ["change", "To change"],
+	["new", "New"], ["flagged", "Flagged"]];
+let batchName = "";
+let icons = [];
+let feedback = [];
+let drafts = {};
+let seen = {};
+let filter = "review";
+let lastNewCount = 0;
+const cards = new Map();
+
+function storageKey(kind) { return "iconreview:" + batchName + ":" + kind; }
+function load(kind) {
+	try { return JSON.parse(localStorage.getItem(storageKey(kind)) || "{}"); } catch (error) { return {}; }
+}
+function store(kind, value) {
+	try { localStorage.setItem(storageKey(kind), JSON.stringify(value)); } catch (error) { /* drafts only live in memory */ }
+}
+function setStatus(text, isError) {
+	const status = document.getElementById("status");
+	status.textContent = text;
+	status.className = isError ? "error" : "";
+}
+function el(tag, className, text) {
+	const node = document.createElement(tag);
+	if (className) { node.className = className; }
+	if (text !== undefined) { node.textContent = text; }
+	return node;
+}
+function sentEntry(did) {
+	return feedback.find(entry => entry.did === did);
+}
+function isApproved(icon) {
+	const entry = sentEntry(icon.did);
+	return Boolean(entry && entry.verdict === "ok" && entry.seen === icon.stamp && !draftFor(icon.did).verdict);
+}
+// An accepted icon the reviewer has taken back out (a change drafted on it, or sent on its current revision) is open
+// again until the agent acts on it.
+function isReopened(icon) {
+	const entry = sentEntry(icon.did);
+	return Boolean(icon.accepted && (draftFor(icon.did).verdict === "change"
+		|| (entry && entry.reopens && entry.seen === icon.stamp)));
+}
+function isSettled(icon) { return (icon.accepted && !isReopened(icon)) || isApproved(icon); }
+function isNew(icon) { return Boolean(icon.stamp) && seen[icon.did] !== undefined && seen[icon.did] !== icon.stamp; }
+function markSeen(did) {
+	const icon = iconFor(did);
+	if (icon && icon.stamp && seen[did] !== icon.stamp) {
+		seen[did] = icon.stamp;
+		store("seen", seen);
+		if (drafts[did] && drafts[did].verdict) { drafts[did].stamp = icon.stamp; saveDrafts(); }
+		refreshAll();
+	}
+}
+function draftFor(did) { return drafts[did] || (drafts[did] = { verdict: "", note: "", version: "", stamp: "" }); }
+function iconFor(did) { return icons.find(item => item.did === did); }
+// A draft names the revision on screen when it was last edited, so a note written before a newer revision
+// arrived is still sent as a note about the earlier one.
+function editDraft(did) {
+	const current = draftFor(did);
+	current.stamp = iconFor(did).stamp;
+	return current;
+}
+function saveDrafts() { store("drafts", drafts); }
+
+function buildCard(icon) {
+	const card = el("section", "card");
+	const head = el("div", "head");
+	head.append(el("span", "did", icon.did));
+	const chips = el("span");
+	head.append(chips);
+	card.append(head, el("div", "names", icon.names.join(", ")));
+	const tiles = el("div", "tiles");
+	const tileImages = {};
+	for (const [kind, label, size] of [["retail", "retail x4", 128], ["remaster", "remaster", 150], ["s32", "@32", 32],
+		["s48", "@48", 48], ["magical", "magical", 96], ["fire", "fire", 96]]) {
+		const figure = el("figure");
+		const image = el("img", kind === "retail" ? "pixel" : "");
+		image.width = size;
+		image.height = size;
+		image.alt = label;
+		// Only the cards near the view are asked for: a batch of hundreds of icons would otherwise queue thousands
+		// of tile renders at once on the single review server.
+		image.loading = "lazy";
+		figure.append(image, el("figcaption", "", label));
+		tiles.append(figure);
+		tileImages[kind] = image;
+	}
+	// A derived icon shows the remaster it was made from: the reviewer confirms it is that object recoloured.
+	const masterFigure = el("figure", "hidden");
+	const masterImage = el("img");
+	masterImage.loading = "lazy";
+	masterImage.width = masterImage.height = 96;
+	masterImage.alt = "derived from";
+	const masterCaption = el("figcaption", "", "derived from");
+	masterFigure.append(masterImage, masterCaption);
+	tiles.append(masterFigure);
+	card.append(tiles, el("div", "object", icon.object));
+	const versionsRow = el("div", "versions");
+	card.append(versionsRow);
+	// An icon accepted into the batch keeps its note box behind Reopen (#4172): a note on it takes it back out of
+	// the accepted set, so the agent acts on it like any other change.
+	const reopenButton = el("button", "reopen", "Reopen with a note");
+	reopenButton.type = "button";
+	card.append(reopenButton);
+	const controls = el("div", "controls");
+	const okButton = el("button", "", "OK");
+	const changeButton = el("button", "", "Needs change");
+	okButton.type = changeButton.type = "button";
+	const note = el("textarea");
+	note.placeholder = "What should change? (in your own words)";
+	controls.append(okButton, changeButton, note);
+	card.append(controls);
+	const sent = el("div", "sent");
+	card.append(sent);
+
+	const draft = draftFor(icon.did);
+	note.value = draft.note;
+	okButton.addEventListener("click", () => {
+		const current = editDraft(icon.did);
+		current.verdict = current.verdict === "ok" ? "" : "ok";
+		saveDrafts(); markSeen(icon.did); refreshCard(icon.did);
+	});
+	changeButton.addEventListener("click", () => {
+		const current = editDraft(icon.did);
+		current.verdict = current.verdict === "change" ? "" : "change";
+		saveDrafts(); markSeen(icon.did); refreshCard(icon.did); note.focus();
+	});
+	note.addEventListener("input", () => {
+		const current = editDraft(icon.did);
+		current.note = note.value;
+		if (note.value.trim()) { current.verdict = "change"; }
+		saveDrafts(); refreshCard(icon.did);
+	});
+	note.addEventListener("focus", () => markSeen(icon.did));
+	reopenButton.addEventListener("click", () => {
+		const parts = cards.get(icon.did);
+		if (isOpen(iconFor(icon.did), parts)) {  // Keep accepted: drop whatever was drafted against it
+			parts.reopening = false;
+			delete drafts[icon.did];
+			note.value = "";
+			saveDrafts();
+			refreshAll();
+		} else {
+			parts.reopening = true;
+			refreshCard(icon.did);
+			note.focus();
+		}
+	});
+	cards.set(icon.did, { card, chips, tileImages, masterFigure, masterImage, masterCaption, versionsRow, reopenButton,
+		controls, okButton, changeButton, note, sent, versionKey: "", reopening: false });
+	return card;
+}
+
+// An icon's note box shows unless it is accepted and not being reopened.
+function isOpen(icon, parts) { return !icon.accepted || parts.reopening || draftFor(icon.did).verdict === "change"; }
+
+function refreshCard(did) {
+	const icon = iconFor(did);
+	const parts = cards.get(did);
+	if (!icon || !parts) { return; }
+	const draft = draftFor(did);
+	const fresh = isNew(icon);
+	parts.card.className = "card" + (draft.verdict ? " verdict-" + draft.verdict : "") + (fresh ? " is-new" : "");
+	parts.chips.replaceChildren();
+	if (icon.accepted) { parts.chips.append(el("span", "chip accepted", "accepted")); }
+	if (fresh) {
+		const chip = el("span", "chip new", "new revision");
+		chip.title = "Click to mark seen";
+		chip.addEventListener("click", () => markSeen(did));
+		parts.chips.append(chip);
+	}
+	if (icon.derive_from) { parts.chips.append(el("span", "chip", "from " + icon.derive_from)); }
+	for (const flag of icon.flags) { parts.chips.append(el("span", "chip flag", flag)); }
+	parts.masterFigure.classList.toggle("hidden", !icon.derive_from || !icon.stamp);
+	if (icon.derive_from && icon.stamp) {
+		const source = "/master/" + did + "?v=" + encodeURIComponent(icon.derive_from + "_" + icon.stamp);
+		if (parts.masterImage.getAttribute("src") !== source) { parts.masterImage.src = source; }
+		parts.masterCaption.textContent = "from " + icon.derive_from.slice(4);
+	}
+	parts.tileImages.retail.src = "/tile/" + did + "/retail";
+	for (const kind of ["remaster", "s32", "s48", "magical", "fire"]) {
+		const image = parts.tileImages[kind];
+		if (icon.stamp) {
+			const source = "/tile/" + did + "/" + kind + "?v=" + encodeURIComponent(icon.stamp);
+			if (image.getAttribute("src") !== source) { image.src = source; }
+			image.classList.remove("hidden");
+		} else {
+			image.classList.add("hidden");
+		}
+	}
+	const versionKey = icon.versions.join("|") + "#" + icon.concept + "#" + draft.version;
+	if (versionKey !== parts.versionKey) {
+		parts.versionKey = versionKey;
+		parts.versionsRow.replaceChildren();
+		if (icon.versions.length > 1) {
+			parts.versionsRow.append(el("span", "", "versions (click one to use it instead):"));
+			icon.versions.forEach((name, index) => {
+				const thumb = el("img", (name === icon.concept ? "current" : "") + (name === draft.version ? " picked" : ""));
+				thumb.src = "/version/" + did + "/" + name;
+				thumb.alt = "version " + (index + 1);
+				thumb.title = name + (name === icon.concept ? " (current)" : "");
+				thumb.loading = "lazy";
+				thumb.addEventListener("click", () => {
+					const current = editDraft(did);
+					current.version = current.version === name || name === icon.concept ? "" : name;
+					if (current.version) { current.verdict = "change"; }
+					saveDrafts(); refreshCard(did);
+				});
+				parts.versionsRow.append(thumb);
+			});
+		}
+	}
+	parts.okButton.classList.toggle("on", draft.verdict === "ok");
+	// Nothing to accept before the icon has a final, nor once it is accepted.
+	parts.okButton.classList.toggle("hidden", !icon.stamp || icon.accepted);
+	parts.changeButton.classList.toggle("on", draft.verdict === "change");
+	const open = isOpen(icon, parts);
+	parts.controls.classList.toggle("hidden", !open);
+	parts.reopenButton.classList.toggle("hidden", !icon.accepted);
+	parts.reopenButton.classList.toggle("on", icon.accepted && open);
+	parts.reopenButton.textContent = icon.accepted && open ? "Keep accepted" : "Reopen with a note";
+	const entry = sentEntry(did);
+	parts.sent.replaceChildren();
+	if (draft.verdict && draft.stamp && draft.stamp !== icon.stamp) {
+		parts.sent.append(el("div", "revised", "Your unsent mark is for an earlier revision; it is sent as that "
+			+ "unless you change it or mark this one seen."));
+	}
+	if (entry) {
+		const said = entry.verdict === "ok" ? "ok" : (entry.note || "use " + entry.version);
+		parts.sent.append("Sent in round " + entry.round + ": ", el("b", "", said), " ");
+		if (entry.verdict === "change") {
+			parts.sent.append(el("span", entry.seen !== icon.stamp ? "revised" : "",
+				entry.seen !== icon.stamp ? "(revised since)" : "(waiting for a revision)"));
+		}
+	}
+	const visible = filter === "all" || (filter === "review" && !isSettled(icon)) || (filter === "open" && !draft.verdict && !icon.accepted && !entry)
+		|| (filter === "change" && (draft.verdict === "change" || (entry && entry.verdict === "change" && entry.seen === icon.stamp)))
+		|| (filter === "new" && fresh) || (filter === "flagged" && icon.flags.length > 0);
+	parts.card.classList.toggle("hidden", !visible);
+}
+
+function refreshAll() {
+	for (const icon of icons) { refreshCard(icon.did); }
+	const marked = icons.filter(icon => draftFor(icon.did).verdict);
+	const newCount = icons.filter(isNew).length;
+	document.getElementById("counts").textContent = icons.length + " icons, " + icons.filter(isSettled).length
+		+ " approved, " + marked.length + " marked, "
+		+ marked.filter(icon => drafts[icon.did].verdict === "change").length + " to change, " + newCount + " new";
+	document.title = (newCount ? "(" + newCount + " new) " : "") + batchName + " review";
+	if (newCount > lastNewCount && document.hidden && window.Notification && Notification.permission === "granted") {
+		new Notification(batchName + ": " + newCount + " new revision" + (newCount === 1 ? "" : "s"));
+	}
+	lastNewCount = newCount;
+}
+
+async function poll() {
+	try {
+		const response = await fetch("/state", { cache: "no-store" });
+		if (!response.ok) { throw new Error((await response.json()).error); }
+		const data = await response.json();
+		if (!batchName) {
+			batchName = data.batch;
+			document.getElementById("title").textContent = batchName + " review";
+			drafts = load("drafts");
+			seen = load("seen");
+		}
+		icons = data.icons;
+		feedback = data.feedback;
+		for (const icon of icons) {
+			// An ok marked before the icon was accepted has been acted on; only a change can reopen it.
+			if (icon.accepted && drafts[icon.did] && drafts[icon.did].verdict === "ok") { delete drafts[icon.did]; }
+			if (seen[icon.did] === undefined && icon.stamp) { seen[icon.did] = icon.stamp; }
+			if (!cards.has(icon.did)) { document.getElementById("cards").append(buildCard(icon)); }
+		}
+		store("seen", seen);
+		saveDrafts();
+		refreshAll();
+	} catch (error) {
+		setStatus("Cannot reach the review server: " + error.message, true);
+	}
+}
+
+async function submit() {
+	// A change on an accepted icon is sent (it reopens it); an ok on one would say nothing new.
+	const entries = icons.filter(icon => {
+		const verdict = draftFor(icon.did).verdict;
+		return verdict && (!icon.accepted || verdict === "change");
+	}).map(icon => ({
+		did: icon.did, verdict: drafts[icon.did].verdict, note: drafts[icon.did].note.trim(),
+		version: drafts[icon.did].version, seen: drafts[icon.did].stamp || icon.stamp,
+	}));
+	if (!entries.length) { setStatus("Nothing to send: mark an icon ok or describe a change.", true); return; }
+	try {
+		const response = await fetch("/feedback", {
+			method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ icons: entries }),
+		});
+		const data = await response.json();
+		if (!response.ok) { throw new Error(data.error); }
+		for (const entry of entries) {
+			delete drafts[entry.did];
+			const parts = cards.get(entry.did);
+			if (parts) { parts.note.value = ""; parts.reopening = false; }
+		}
+		saveDrafts();
+		await poll();
+		setStatus("Sent round " + data.round + " (" + entries.length + " icons) at " + new Date().toLocaleTimeString() + ".");
+	} catch (error) {
+		setStatus("Not sent: " + error.message, true);
+	}
+}
+
+const filterBar = document.getElementById("filters");
+for (const [key, label] of FILTERS) {
+	const button = el("button", key === filter ? "on" : "", label);
+	button.type = "button";
+	button.addEventListener("click", () => {
+		filter = key;
+		for (const other of filterBar.children) { other.classList.toggle("on", other === button); }
+		refreshAll();
+	});
+	filterBar.append(button);
+}
+document.getElementById("submit").addEventListener("click", submit);
+document.getElementById("seenAll").addEventListener("click", () => {
+	for (const icon of icons) { if (icon.stamp) { seen[icon.did] = icon.stamp; } }
+	store("seen", seen);
+	refreshAll();
+});
+document.getElementById("restOk").addEventListener("click", () => {
+	for (const icon of icons) {
+		const entry = sentEntry(icon.did);
+		const waiting = entry && entry.verdict === "change" && entry.seen === icon.stamp;
+		if (!isSettled(icon) && icon.stamp && !draftFor(icon.did).verdict && !waiting) { editDraft(icon.did).verdict = "ok"; }
+	}
+	saveDrafts();
+	refreshAll();
+});
+document.getElementById("notify").addEventListener("click", async () => {
+	if (!window.Notification) { setStatus("This browser has no notifications; the tab title shows the count.", true); return; }
+	setStatus("Notifications: " + await Notification.requestPermission());
+});
+// The next poll starts POLL_MS after the last one answered, never beside it: on a busy server overlapping polls
+// queued behind each other and the page stopped loading.
+async function pollLoop() {
+	await poll();
+	setTimeout(pollLoop, POLL_MS);
+}
+pollLoop();
+</script>
+</body>
+</html>

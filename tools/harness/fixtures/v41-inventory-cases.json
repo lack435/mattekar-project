@@ -1,0 +1,29 @@
+{
+  "graph_cases": [
+    {"name": "empty", "recipe": "empty", "expected_valid": true},
+    {"name": "ordinary", "recipe": "ordinary", "expected_valid": true},
+    {"name": "over_300", "recipe": "flat", "count": 301, "expected_valid": true},
+    {"name": "maximum_retail", "recipe": "maximum_retail", "expected_valid": true},
+    {"name": "nested_depth_16", "recipe": "nested", "depth": 16, "expected_valid": true},
+    {"name": "cycle", "recipe": "cycle", "expected_valid": false},
+    {"name": "duplicate", "recipe": "duplicate", "expected_valid": false},
+    {"name": "overflow", "recipe": "flat", "count": 2305, "expected_valid": false},
+    {"name": "missing_parent", "recipe": "missing_parent", "expected_valid": false},
+    {"name": "unterminated_name", "recipe": "unterminated_name", "expected_valid": false}
+  ],
+  "operation_cases": [
+    {"name": "ordinary", "recipe": "ordinary", "terminals": [1001]},
+    {"name": "timeout", "recipe": "timeout", "terminals": [1001]},
+    {"name": "relog", "recipe": "relog", "terminals": [1001]},
+    {"name": "interleaved_foreign", "recipe": "interleaved_foreign", "terminals": [1001]},
+    {"name": "coalescing_attempt", "recipe": "coalescing", "terminals": [1001]},
+    {"name": "stale_replay", "recipe": "stale_replay", "terminals": [1001]},
+    {"name": "wrapped_sequence", "recipe": "wrapped", "terminals": [1001]},
+    {"name": "reload_before_dispatch", "recipe": "reload_before_dispatch", "terminals": [1001]},
+    {"name": "reload_awaiting_response", "recipe": "reload_awaiting", "terminals": [1001]},
+    {"name": "reload_after_terminal", "recipe": "reload_after_terminal", "terminals": [1001]},
+    {"name": "reload_after_ack", "recipe": "reload_after_ack", "terminals": [1001]},
+    {"name": "result_backpressure", "recipe": "backpressure", "terminals": []},
+    {"name": "foreign_native", "recipe": "foreign", "terminals": []}
+  ]
+}

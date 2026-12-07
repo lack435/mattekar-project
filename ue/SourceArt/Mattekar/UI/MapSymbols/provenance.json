@@ -1,0 +1,81 @@
+{
+  "schema": "mattekar.art-asset.v1",
+  "asset_id": "map-symbols",
+  "display_name": "World map location symbols",
+  "authored_revision": 1,
+  "source_revision": "95f3ca84b3dae07fa226b6d37657bbaaca0698b7",
+  "status": "candidate",
+  "provenance": "ProjectAuthored",
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "spdx_license": "MIT",
+  "source_files": [
+    "source/assets/map-symbols/sheets/symbols-v2.png",
+    "source/assets/map-symbols/sheets/vendor-pouch-v1.png",
+    "scripts/ui/build_map_symbols.py"
+  ],
+  "reference_notes": "Generated watercolour-and-ink map symbols (no retail inputs): a sheet of twelve in one style and a plainer vendor pouch in the same style; the portal's swirl recoloured to violet by the script.",
+  "textures": [
+    {
+      "name": "City",
+      "file": "map_symbol_city_128.png",
+      "sha256": "c8381d7fe0bd88e2f65183aeb142e1c06b035a1e961a399fef5751fa1d3a677f"
+    },
+    {
+      "name": "Outpost",
+      "file": "map_symbol_outpost_128.png",
+      "sha256": "a8babe6e094fdff3886db3b809ad0a7e9a262799361c7fac4e0c18f2d484f5b4"
+    },
+    {
+      "name": "Portal",
+      "file": "map_symbol_portal_128.png",
+      "sha256": "ccc747dbfc6b4e764b0a2998cf3159e3aa160233fbd72256f7b58590de7f2cee"
+    },
+    {
+      "name": "Landmark",
+      "file": "map_symbol_landmark_128.png",
+      "sha256": "bdb5f581d1e500d4fe67732c67356e109796e65f6a51e7c0bca13a1cb983c585"
+    },
+    {
+      "name": "Lifestone",
+      "file": "map_symbol_lifestone_128.png",
+      "sha256": "f3f8150137bb58a84f57aac8b73ae9c56d715f0864f6d5f6a47216916bc2b92a"
+    },
+    {
+      "name": "Vendor",
+      "file": "map_symbol_vendor_128.png",
+      "sha256": "50d369200beeea2c1ee849f29e12b82586eea19982a091fbf3e48944f0fbce3b"
+    },
+    {
+      "name": "Dungeon",
+      "file": "map_symbol_dungeon_128.png",
+      "sha256": "369659991a67a00474ff258fed975c7fd44399d2e4edaa61d38a61bf8f5bcfd8"
+    },
+    {
+      "name": "Settlement",
+      "file": "map_symbol_settlement_128.png",
+      "sha256": "e2683a51713b662f25e81b0f9a31d13e37c62238dfa1b0499543aebf98896a08"
+    },
+    {
+      "name": "Pin",
+      "file": "map_symbol_pin_128.png",
+      "sha256": "3aeccdd20cdaee34d2ed9b7596751f34b6c2e9199cdbb281e0936f3cb70e871d"
+    },
+    {
+      "name": "Star",
+      "file": "map_symbol_star_128.png",
+      "sha256": "d9f769335392d4278826887bae46c4ae64479efeb6cebb146ea71b6f0112fc45"
+    },
+    {
+      "name": "Waypoint",
+      "file": "map_symbol_waypoint_128.png",
+      "sha256": "c8e3289e207eed77e1b81720985b9668d1a86cfeb56906d98840b1159b491b6d"
+    },
+    {
+      "name": "Group",
+      "file": "map_symbol_group_128.png",
+      "sha256": "e01306f150b1cf719440f6a06f4f28785d9327058b623d8b87654711935aaadf"
+    }
+  ]
+}

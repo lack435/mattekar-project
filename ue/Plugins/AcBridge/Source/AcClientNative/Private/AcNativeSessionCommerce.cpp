@@ -1,0 +1,287 @@
+#include "AcNativeSessionWorker.h"
+
+#include "AcNativeSession.h"
+#include "Misc/ScopeLock.h"
+
+static constexpr double TradeResponseSeconds = 3.0;
+/** Retail's trade window closes when the partner is farther than this (gmSecureTradeUI's range check). */
+static constexpr double TradeRangeMeters = 5.0;
+
+bool FAcNativeSessionWorker::CopyExternalContainer(uint32& InOutRevision, AcExternalContainerSnapshot& Out) const
+{
+	FScopeLock Lock(&UpdateMutex);
+	return Update.Phase == EAcNativeSessionPhase::InWorld &&
+		ExternalContainer.Copy(WorldState, InventoryRevision, InOutRevision, Out);
+}
+
+bool FAcNativeSessionWorker::CopyVendor(uint32& InOutRevision, AcVendorSnapshot& Out) const
+{
+	FScopeLock Lock(&UpdateMutex);
+	if (Vendor.Revision == InOutRevision || Update.Phase != EAcNativeSessionPhase::InWorld)
+	{
+		return false;
+	}
+	AcProjectNativeVendor(WorldState, Vendor, Out);
+	InOutRevision = Vendor.Revision;
+	return true;
+}
+
+bool FAcNativeSessionWorker::CopyTrade(uint32& InOutRevision, AcTradeSession& Out, uint32& OutCompletionCount) const
+{
+	FScopeLock Lock(&UpdateMutex);
+	if (Trade.Revision == InOutRevision || Update.Phase != EAcNativeSessionPhase::InWorld)
+	{
+		return false;
+	}
+	AcProjectNativeTrade(WorldState, Trade, Out);
+	OutCompletionCount = Trade.CompletionCount;
+	InOutRevision = Trade.Revision;
+	return true;
+}
+
+bool FAcNativeSessionWorker::IsOtherPlayer(uint32 ObjectId) const
+{
+	FScopeLock Lock(&UpdateMutex);
+	return Update.Phase == EAcNativeSessionPhase::InWorld && AcCore::IsOtherPlayer(WorldState, ObjectId);
+}
+
+EAcNativeGameplayResult FAcNativeSessionWorker::RequestVendor(const FAcNativeVendorCommand& Command)
+{
+	FScopeLock Lock(&UpdateMutex);
+	if (bCloseRequested.load() || Update.Phase != EAcNativeSessionPhase::InWorld)
+	{
+		return EAcNativeGameplayResult::Unavailable;
+	}
+	if (Command.StageRevision && !MatchesVendorStageLocked(Command))
+	{
+		return EAcNativeGameplayResult::Unavailable;
+	}
+	if (IsInventoryBusyLocked())
+	{
+		return EAcNativeGameplayResult::Busy;
+	}
+	const EAcNativeGameplayResult Result = GameplayCommands.Enqueue(Command);
+	if (Result == EAcNativeGameplayResult::Queued)
+	{
+		HoldInventoryLocked();
+	}
+	return Result;
+}
+
+EAcNativeGameplayResult FAcNativeSessionWorker::RequestTrade(const FAcNativeTradeCommand& Command)
+{
+	FScopeLock Lock(&UpdateMutex);
+	if (bCloseRequested.load() || Update.Phase != EAcNativeSessionPhase::InWorld)
+	{
+		return EAcNativeGameplayResult::Unavailable;
+	}
+	if (Trade.bQueued)
+	{
+		return EAcNativeGameplayResult::Busy;
+	}
+	const EAcNativeGameplayResult Result = GameplayCommands.Enqueue(Command);
+	Trade.bQueued = Result == EAcNativeGameplayResult::Queued;
+	return Result;
+}
+
+void FAcNativeSessionWorker::SendVendor(const FAcNativeVendorCommand& Command, double Now)
+{
+	ReleaseUseAwaitingDone();
+	PendingInventoryRequestId = Command.RequestId;
+	const uint32 VendorId = Command.Order.VendorId;
+	bool bCurrentStage = true;
+	if (Command.StageRevision)
+	{
+		// A queued Buy Now can fail this recheck, so retain its stage reference before validation.
+		PendingStagedVendor = Command;
+		FScopeLock Lock(&UpdateMutex);
+		bCurrentStage = MatchesVendorStageLocked(Command);
+	}
+	if (!bCurrentStage || !VendorId || VendorId != Vendor.Id || Vendor.Generation != Command.SessionGeneration ||
+		Combat.IsAttacking())
+	{
+		FinishInventory(AC_INVENTORY_OPERATION_FAILED, AC_INVENTORY_ERROR_NATIVE_REJECTED, 0,
+			TEXT("The vendor transaction is no longer available."));
+		return;
+	}
+	if (Command.bClose)
+	{
+		{
+			FScopeLock Lock(&UpdateMutex);
+			AcCloseNativeVendor(WorldState, Vendor, AC_VENDOR_CLOSE_USER);
+			if (SelectedObjectId && !FindSelectionDescriptionLocked(SelectedObjectId))
+			{
+				ChangeSelectionLocked(0);
+			}
+		}
+		RecordDecalVendorClose(VendorId);
+		FinishInventory(AC_INVENTORY_OPERATION_SUCCEEDED, AC_INVENTORY_ERROR_NONE, 0);
+		return;
+	}
+	const AcCore::EVendorRefusal Refusal = AcCore::CheckVendorOrder(WorldState, Command.Order,
+		Command.Quote, Command.bSell, Command.bAllowEmptyOrder);
+	if (Refusal != AcCore::EVendorRefusal::None)
+	{
+		FinishInventory(AC_INVENTORY_OPERATION_FAILED, AC_INVENTORY_ERROR_NATIVE_REJECTED, 0,
+			AcNativeVendorRefusalText(Refusal));
+		return;
+	}
+	const auto Type = Command.bSell ? AcCore::EInventoryActionType::Sell : AcCore::EInventoryActionType::Buy;
+	const uint32 Sequence = LastActionSequence.load() + 1u;
+	std::vector<uint8> Bytes = AcCore::EncodeInventoryAction(Sequence, Type, Command.Order);
+	if (Bytes.empty())
+	{
+		FinishInventory(AC_INVENTORY_OPERATION_FAILED, AC_INVENTORY_ERROR_NATIVE_REJECTED, 0,
+			TEXT("That vendor order could not be encoded."));
+		return;
+	}
+	PendingInventory = {AcCore::EInventoryRefusal::None, Type, Command.Order};
+	PendingInventoryItem = VendorId;
+	InventoryDeadline = Now + InventoryResponseSeconds;
+	const bool bSent = !bCloseRequested.load() && Send(GameQueue, std::move(Bytes));
+	if (bSent)
+	{
+		LastActionSequence.store(Sequence);
+	}
+	if (Command.bSell && Command.bAllowEmptyOrder && Command.Order.Items.empty())
+	{
+		// Stock sends an empty sell but receives no VendorInfo: no item transfer needs an acknowledgement.
+		FinishInventory(bSent ? AC_INVENTORY_OPERATION_SUCCEEDED : AC_INVENTORY_OPERATION_FAILED,
+			bSent ? AC_INVENTORY_ERROR_NONE : AC_INVENTORY_ERROR_NATIVE_NOT_READY, 0);
+	}
+}
+
+void FAcNativeSessionWorker::TickApproachRanges(double Now)
+{
+	// re/wire/approach-bound-windows.md: check the approach-bound windows once a second while they are open.
+	uint32 LeftVendor = 0;
+	uint32 LeftContainer = 0;
+	bool bLeftTrade = false;
+	{
+		FScopeLock Lock(&UpdateMutex);
+		if (Update.Phase != EAcNativeSessionPhase::InWorld)
+		{
+			return;
+		}
+		if (VendorRange.HasLeft(Vendor.Id, AcNativeUseRadius(WorldState, Vendor.Id), WorldState, PlayerMovement,
+			MovementSnapshot, Now))
+		{
+			// The client's own close, as the player's (ClientUISystem::CloseVendor): nothing goes to the server.
+			LeftVendor = Vendor.Id;
+			AcCloseNativeVendor(WorldState, Vendor, AC_VENDOR_CLOSE_RANGE);
+			if (SelectedObjectId && !FindSelectionDescriptionLocked(SelectedObjectId))
+			{
+				ChangeSelectionLocked(0);
+			}
+		}
+		const uint32 ContainerId = ExternalContainer.GetOpenId();
+		if (ExternalContainerRange.HasLeft(ContainerId, AcNativeUseRadius(WorldState, ContainerId), WorldState,
+			PlayerMovement, MovementSnapshot, Now))
+		{
+			// A close the player already asked for has sent its Use: a second one could reopen the container.
+			LeftContainer = ExternalContainer.CloseForRange() ? ContainerId : 0;
+		}
+		bLeftTrade = TradeRange.HasLeft(WorldState.GetTrade().PartnerId, TradeRangeMeters, WorldState, PlayerMovement,
+			MovementSnapshot, Now);
+		Book.CheckRange(WorldState, PlayerMovement, MovementSnapshot, Now);
+	}
+	if (LeftVendor)
+	{
+		RecordDecalVendorClose(LeftVendor);
+	}
+	if (LeftContainer)
+	{
+		// Retail's close uses the container again, which the server takes as the end of viewing it.
+		const uint32 Sequence = LastActionSequence.load() + 1u;
+		SendGameAction(Sequence, AcCore::EncodeInventoryAction(Sequence, AcCore::EInventoryActionType::Use, LeftContainer));
+	}
+	if (bLeftTrade)
+	{
+		// Retail ends the negotiation (ClientTradeSystem::CloseTradeNegotiations); the server's close follows.
+		const uint32 Sequence = LastActionSequence.load() + 1u;
+		SendGameAction(Sequence, AcCore::EncodeInventoryAction(Sequence, AcCore::EInventoryActionType::CloseTrade, {}));
+	}
+}
+
+void FAcNativeSessionWorker::SendTrade(const FAcNativeTradeCommand& Command, double Now)
+{
+	using AcCore::ETradeIntent;
+	using AcCore::ETradeRefusal;
+	ETradeRefusal Refusal = ETradeRefusal::UnknownOperation;
+	bool bSent = false;
+	if (Trade.bRequiresClose && Command.Operation != AC_TRADE_OP_CLOSE)
+	{
+		Refusal = ETradeRefusal::ResponseTimeout;
+	}
+	else if (Command.Operation >= AC_TRADE_OP_OPEN && Command.Operation <= AC_TRADE_OP_CLOSE)
+	{
+		const auto Intent = static_cast<ETradeIntent>(Command.Operation - AC_TRADE_OP_OPEN);
+		const AcCore::FTradeDecision Choice = AcCore::PlanTradeAction(WorldState, Intent, Command.TargetId,
+			Command.SessionGeneration, AC_TRADE_MAX_ITEMS);
+		Refusal = Choice.Refusal;
+		if (Refusal == ETradeRefusal::None)
+		{
+			const uint32 Sequence = LastActionSequence.load() + 1u;
+			std::vector<uint8> Bytes = AcCore::EncodeInventoryAction(Sequence, Choice.Type, Choice.Payload);
+			bSent = !Bytes.empty() && !bCloseRequested.load() && Send(GameQueue, std::move(Bytes));
+			if (bSent)
+			{
+				LastActionSequence.store(Sequence);
+			}
+			else
+			{
+				Refusal = ETradeRefusal::Unavailable;
+			}
+		}
+	}
+	FScopeLock Lock(&UpdateMutex);
+	if (bSent)
+	{
+		Trade.Pending = Command;
+		Trade.Deadline = Now + TradeResponseSeconds;
+	}
+	else
+	{
+		AcResolveNativeTrade(Trade, Command, Refusal);
+	}
+}
+
+bool FAcNativeSession::CopyVendor(uint32& InOutRevision, AcVendorSnapshot& Out) const
+{
+	return Worker && Worker->CopyVendor(InOutRevision, Out);
+}
+
+bool FAcNativeSession::CopyVendorStage(FAcNativeVendorStageView& InOut) const
+{
+	return Worker && Worker->CopyVendorStage(InOut);
+}
+
+uint64 FAcNativeSession::EditVendorStage(const FAcNativeVendorStageEdit& Edit)
+{
+	return Worker ? Worker->EditVendorStage(Edit) : 0;
+}
+
+bool FAcNativeSession::CopyExternalContainer(uint32& InOutRevision, AcExternalContainerSnapshot& Out) const
+{
+	return Worker && Worker->CopyExternalContainer(InOutRevision, Out);
+}
+
+bool FAcNativeSession::CopyTrade(uint32& InOutRevision, AcTradeSession& Out, uint32& OutCompletionCount) const
+{
+	return Worker && Worker->CopyTrade(InOutRevision, Out, OutCompletionCount);
+}
+
+bool FAcNativeSession::IsOtherPlayer(uint32 ObjectId) const
+{
+	return Worker && Worker->IsOtherPlayer(ObjectId);
+}
+
+EAcNativeGameplayResult FAcNativeSession::RequestVendor(const FAcNativeVendorCommand& Command)
+{
+	return Worker ? Worker->RequestVendor(Command) : EAcNativeGameplayResult::Unavailable;
+}
+
+EAcNativeGameplayResult FAcNativeSession::RequestTrade(const FAcNativeTradeCommand& Command)
+{
+	return Worker ? Worker->RequestTrade(Command) : EAcNativeGameplayResult::Unavailable;
+}

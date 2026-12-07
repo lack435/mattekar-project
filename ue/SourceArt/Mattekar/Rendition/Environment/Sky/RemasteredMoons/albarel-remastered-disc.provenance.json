@@ -1,0 +1,84 @@
+{
+  "asset_id": "albarel-remastered-disc",
+  "authored_revision": 2,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_remastered_moons.py",
+    "export_collection": "AUTHORED_MATERIAL",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Alb'arel, the pale moon",
+  "export": {
+    "format": "png-celestial-disc-set",
+    "relative_path": "source/assets/remastered-moons/remastered-moons.disc-set.json",
+    "sha256": "6a9cbb484fba3c356d6dfd15922eafad845ed5e1326efe63d91de5deaa6a7df2"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "EnvironmentCelestialDisc"
+  },
+  "promotion": {
+    "relative_path": "source/assets/remastered-moons/remastered-moons.disc-set.json",
+    "schema": "mattekar.authored-celestial-disc-set.v1",
+    "sha256": "6a9cbb484fba3c356d6dfd15922eafad845ed5e1326efe63d91de5deaa6a7df2"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "An ochre and olive-yellow world, greyer toward the left limb, with darker highlands, canyon streaks and faint cratering, under one enormous white cyclone: long fibrous cloud streamers enter from the left limb, run across the upper middle and wrap clockwise into a small dark eye right of centre, with grey undersides. The storm is a separate sheet the product spins and drifts. Landmarks: a small ringed target crater lower centre-right, a dark crater lower left, a dark scar streak in the lower left quadrant. Reads pale ochre with a great white swirl at 9.9 degrees of sky. Written art direction and deterministic procedural fields sampled on the sphere only. The retail discs were viewed by a human reviewer to describe each moon's identity (palette family and the placement of its landmark features, given below in disc coordinates); no reference pixels, crops, extracted palettes, or measured reference features are generator inputs. The discs are unshaded albedo: the product lights them at runtime.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "Revision-1 Remastered disc: unshaded albedo for the product's sun-lit moon quad (Mattekar #1478). Not final art acceptance.",
+    "previews": [
+      "previews/remastered-moons/remastered-moons-sheet.png"
+    ]
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/remastered-moons/remastered-moons.blend",
+    "source/assets/remastered-moons/remastered-moons.recipe.json",
+    "scripts/blender/generate_remastered_moons.py",
+    "scripts/blender/generate_temperate_forest_kit.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "candidate",
+  "texture_set": {
+    "gfx_did": "0x01001F6A",
+    "maps": [
+      {
+        "relative_path": "source/assets/remastered-moons/maps/albarel-remastered-disc-albedo.png",
+        "resolution": [
+          2048,
+          2048
+        ],
+        "role": "albedo",
+        "sha256": "ef39bb0da8f0f3bfd8e49c53318b44f8c36ed9f22742f1f712bfea38b92980d7",
+        "wrap": "clamp"
+      },
+      {
+        "relative_path": "source/assets/remastered-moons/maps/albarel-remastered-disc-surface.png",
+        "resolution": [
+          2048,
+          2048
+        ],
+        "role": "surface",
+        "sha256": "005ba5ee4e49ae76848459ed9140042a6cf959a879ab7b17706adb70ee99bdc4",
+        "wrap": "clamp"
+      },
+      {
+        "relative_path": "source/assets/remastered-moons/maps/albarel-remastered-disc-storm.png",
+        "resolution": [
+          1024,
+          1024
+        ],
+        "role": "storm",
+        "sha256": "08100a4a09c985ac17ba8e6453413c15787e74bef94690ab727d3273c680fcfd",
+        "wrap": "clamp"
+      }
+    ],
+    "resolution": 2048
+  }
+}

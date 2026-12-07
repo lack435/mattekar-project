@@ -1,0 +1,1552 @@
+{
+  "schema": "mattekar.character.definitions.v1",
+  "version": 1,
+  "primaries": [
+    {
+      "id": 1,
+      "name": "Strength",
+      "description": "Physical power and carrying capacity."
+    },
+    {
+      "id": 2,
+      "name": "Endurance",
+      "description": "Health, stamina, and physical resilience."
+    },
+    {
+      "id": 3,
+      "name": "Quickness",
+      "description": "Speed and quickness-governed skills."
+    },
+    {
+      "id": 4,
+      "name": "Coordination",
+      "description": "Accuracy and coordination-governed skills."
+    },
+    {
+      "id": 5,
+      "name": "Focus",
+      "description": "Mental aptitude and focus-governed skills."
+    },
+    {
+      "id": 6,
+      "name": "Self",
+      "description": "Willpower, mana, and self-governed skills."
+    }
+  ],
+  "vitals": [
+    {
+      "id": 1,
+      "name": "Health",
+      "description": "Current and maximum health."
+    },
+    {
+      "id": 3,
+      "name": "Stamina",
+      "description": "Current and maximum stamina."
+    },
+    {
+      "id": 5,
+      "name": "Mana",
+      "description": "Current and maximum mana."
+    }
+  ],
+  "skills": [
+    {
+      "id": 1,
+      "name": "Axe",
+      "description": "",
+      "active": true,
+      "category": 0,
+      "trained_cost": 0,
+      "specialized_cost": 0,
+      "minimum_class": 0,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 1,
+        "z": 3,
+        "attribute1": 1,
+        "attribute2": 4
+      }
+    },
+    {
+      "id": 2,
+      "name": "Bow",
+      "description": "",
+      "active": true,
+      "category": 0,
+      "trained_cost": 0,
+      "specialized_cost": 0,
+      "minimum_class": 0,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 0,
+        "z": 2,
+        "attribute1": 4,
+        "attribute2": 0
+      }
+    },
+    {
+      "id": 3,
+      "name": "Crossbow",
+      "description": "",
+      "active": true,
+      "category": 0,
+      "trained_cost": 0,
+      "specialized_cost": 0,
+      "minimum_class": 0,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 0,
+        "z": 2,
+        "attribute1": 4,
+        "attribute2": 0
+      }
+    },
+    {
+      "id": 4,
+      "name": "Dagger",
+      "description": "",
+      "active": true,
+      "category": 0,
+      "trained_cost": 0,
+      "specialized_cost": 0,
+      "minimum_class": 0,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 1,
+        "z": 3,
+        "attribute1": 3,
+        "attribute2": 4
+      }
+    },
+    {
+      "id": 5,
+      "name": "Mace",
+      "description": "",
+      "active": true,
+      "category": 0,
+      "trained_cost": 0,
+      "specialized_cost": 0,
+      "minimum_class": 0,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 1,
+        "z": 3,
+        "attribute1": 1,
+        "attribute2": 4
+      }
+    },
+    {
+      "id": 6,
+      "name": "Melee Defense",
+      "description": "Helps you evade melee (hand-to-hand) attacks.",
+      "active": true,
+      "category": 1,
+      "trained_cost": 10,
+      "specialized_cost": 20,
+      "minimum_class": 1,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 1,
+        "z": 3,
+        "attribute1": 3,
+        "attribute2": 4
+      }
+    },
+    {
+      "id": 7,
+      "name": "Missile Defense",
+      "description": "Helps you avoid damage in missile (long-range) combat.",
+      "active": true,
+      "category": 1,
+      "trained_cost": 6,
+      "specialized_cost": 10,
+      "minimum_class": 1,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 1,
+        "z": 5,
+        "attribute1": 3,
+        "attribute2": 4
+      }
+    },
+    {
+      "id": 8,
+      "name": "Sling",
+      "description": "Unavailable in this client build.",
+      "active": false,
+      "category": 0,
+      "trained_cost": 0,
+      "specialized_cost": 0,
+      "minimum_class": 0,
+      "formula": null
+    },
+    {
+      "id": 9,
+      "name": "Spear",
+      "description": "",
+      "active": true,
+      "category": 0,
+      "trained_cost": 0,
+      "specialized_cost": 0,
+      "minimum_class": 0,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 1,
+        "z": 3,
+        "attribute1": 1,
+        "attribute2": 4
+      }
+    },
+    {
+      "id": 10,
+      "name": "Staff",
+      "description": "",
+      "active": true,
+      "category": 0,
+      "trained_cost": 0,
+      "specialized_cost": 0,
+      "minimum_class": 0,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 1,
+        "z": 3,
+        "attribute1": 1,
+        "attribute2": 4
+      }
+    },
+    {
+      "id": 11,
+      "name": "Sword",
+      "description": "",
+      "active": true,
+      "category": 0,
+      "trained_cost": 0,
+      "specialized_cost": 0,
+      "minimum_class": 0,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 1,
+        "z": 3,
+        "attribute1": 1,
+        "attribute2": 4
+      }
+    },
+    {
+      "id": 12,
+      "name": "Thrown Weapon",
+      "description": "",
+      "active": true,
+      "category": 0,
+      "trained_cost": 0,
+      "specialized_cost": 0,
+      "minimum_class": 0,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 0,
+        "z": 2,
+        "attribute1": 4,
+        "attribute2": 0
+      }
+    },
+    {
+      "id": 13,
+      "name": "Unarmed Combat",
+      "description": "",
+      "active": true,
+      "category": 0,
+      "trained_cost": 0,
+      "specialized_cost": 0,
+      "minimum_class": 0,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 1,
+        "z": 3,
+        "attribute1": 1,
+        "attribute2": 4
+      }
+    },
+    {
+      "id": 14,
+      "name": "Arcane Lore",
+      "description": "Allows you to activate the magical power of certain weapons and armor.",
+      "active": true,
+      "category": 3,
+      "trained_cost": 4,
+      "specialized_cost": 6,
+      "minimum_class": 1,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 0,
+        "z": 3,
+        "attribute1": 5,
+        "attribute2": 0
+      }
+    },
+    {
+      "id": 15,
+      "name": "Magic Defense",
+      "description": "Helps you resist magic from spells and magic items.",
+      "active": true,
+      "category": 3,
+      "trained_cost": 0,
+      "specialized_cost": 12,
+      "minimum_class": 1,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 1,
+        "z": 7,
+        "attribute1": 6,
+        "attribute2": 5
+      }
+    },
+    {
+      "id": 16,
+      "name": "Mana Conversion",
+      "description": "Reduces the Mana consumed by spells and magic items.",
+      "active": true,
+      "category": 3,
+      "trained_cost": 6,
+      "specialized_cost": 12,
+      "minimum_class": 2,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 1,
+        "z": 6,
+        "attribute1": 5,
+        "attribute2": 6
+      }
+    },
+    {
+      "id": 17,
+      "name": "Spellcraft",
+      "description": "Unavailable in this client build.",
+      "active": false,
+      "category": 0,
+      "trained_cost": 0,
+      "specialized_cost": 0,
+      "minimum_class": 0,
+      "formula": null
+    },
+    {
+      "id": 18,
+      "name": "Item Tinkering",
+      "description": "Lets you improve many items (including trinkets, armor and weapons) in certain basic ways.",
+      "active": true,
+      "category": 2,
+      "trained_cost": 2,
+      "specialized_cost": 1001,
+      "minimum_class": 1,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 1,
+        "z": 2,
+        "attribute1": 5,
+        "attribute2": 4
+      }
+    },
+    {
+      "id": 19,
+      "name": "Assess Person",
+      "description": "Allows you to discern the attributes of humans. Reduces extra damage when Deception triggers Sneak Attack damage.",
+      "active": true,
+      "category": 2,
+      "trained_cost": 2,
+      "specialized_cost": 4,
+      "minimum_class": 1,
+      "formula": {
+        "w": 0,
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "attribute1": 5,
+        "attribute2": 0
+      }
+    },
+    {
+      "id": 20,
+      "name": "Deception",
+      "description": "Helps prevent others from determining your attributes. Gives a chance to trigger Sneak Attack damage from the front.",
+      "active": true,
+      "category": 2,
+      "trained_cost": 4,
+      "specialized_cost": 6,
+      "minimum_class": 1,
+      "formula": {
+        "w": 0,
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "attribute1": 5,
+        "attribute2": 0
+      }
+    },
+    {
+      "id": 21,
+      "name": "Healing",
+      "description": "Helps you heal injuries on yourself and others.",
+      "active": true,
+      "category": 2,
+      "trained_cost": 6,
+      "specialized_cost": 10,
+      "minimum_class": 2,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 1,
+        "z": 3,
+        "attribute1": 5,
+        "attribute2": 4
+      }
+    },
+    {
+      "id": 22,
+      "name": "Jump",
+      "description": "Helps you jump higher and fall farther without taking damage.",
+      "active": true,
+      "category": 2,
+      "trained_cost": 0,
+      "specialized_cost": 4,
+      "minimum_class": 1,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 1,
+        "z": 2,
+        "attribute1": 1,
+        "attribute2": 4
+      }
+    },
+    {
+      "id": 23,
+      "name": "Lockpick",
+      "description": "Lets you analyze locks and pick them open.",
+      "active": true,
+      "category": 2,
+      "trained_cost": 6,
+      "specialized_cost": 10,
+      "minimum_class": 2,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 1,
+        "z": 3,
+        "attribute1": 4,
+        "attribute2": 5
+      }
+    },
+    {
+      "id": 24,
+      "name": "Run",
+      "description": "Helps you run faster and jump farther.",
+      "active": true,
+      "category": 2,
+      "trained_cost": 0,
+      "specialized_cost": 4,
+      "minimum_class": 1,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 0,
+        "z": 1,
+        "attribute1": 3,
+        "attribute2": 0
+      }
+    },
+    {
+      "id": 25,
+      "name": "Awareness",
+      "description": "Unavailable in this client build.",
+      "active": false,
+      "category": 0,
+      "trained_cost": 0,
+      "specialized_cost": 0,
+      "minimum_class": 0,
+      "formula": null
+    },
+    {
+      "id": 26,
+      "name": "Arms and Armor Repair",
+      "description": "Unavailable in this client build.",
+      "active": false,
+      "category": 0,
+      "trained_cost": 0,
+      "specialized_cost": 0,
+      "minimum_class": 0,
+      "formula": null
+    },
+    {
+      "id": 27,
+      "name": "Assess Creature",
+      "description": "Allows you to discern the attributes of creatures.",
+      "active": true,
+      "category": 2,
+      "trained_cost": 4,
+      "specialized_cost": 6,
+      "minimum_class": 1,
+      "formula": {
+        "w": 0,
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "attribute1": 5,
+        "attribute2": 0
+      }
+    },
+    {
+      "id": 28,
+      "name": "Weapon Tinkering",
+      "description": "Lets you improve the properties of weapons.",
+      "active": true,
+      "category": 2,
+      "trained_cost": 4,
+      "specialized_cost": 1003,
+      "minimum_class": 1,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 1,
+        "z": 2,
+        "attribute1": 5,
+        "attribute2": 1
+      }
+    },
+    {
+      "id": 29,
+      "name": "Armor Tinkering",
+      "description": "Lets you improve the properties of armor.",
+      "active": true,
+      "category": 2,
+      "trained_cost": 4,
+      "specialized_cost": 1003,
+      "minimum_class": 1,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 1,
+        "z": 2,
+        "attribute1": 5,
+        "attribute2": 2
+      }
+    },
+    {
+      "id": 30,
+      "name": "Magic Item Tinkering",
+      "description": "Lets you add magical properties to weapons and armor.",
+      "active": true,
+      "category": 2,
+      "trained_cost": 4,
+      "specialized_cost": 1003,
+      "minimum_class": 1,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 0,
+        "z": 1,
+        "attribute1": 5,
+        "attribute2": 0
+      }
+    },
+    {
+      "id": 31,
+      "name": "Creature Enchantment",
+      "description": "Allows you to cast spells that affect a creature\u0027s abilities.",
+      "active": true,
+      "category": 3,
+      "trained_cost": 8,
+      "specialized_cost": 16,
+      "minimum_class": 2,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 1,
+        "z": 4,
+        "attribute1": 5,
+        "attribute2": 6
+      }
+    },
+    {
+      "id": 32,
+      "name": "Item Enchantment",
+      "description": "Allows you to cast spells that affect an item\u0027s properties.",
+      "active": true,
+      "category": 3,
+      "trained_cost": 8,
+      "specialized_cost": 16,
+      "minimum_class": 2,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 1,
+        "z": 4,
+        "attribute1": 5,
+        "attribute2": 6
+      }
+    },
+    {
+      "id": 33,
+      "name": "Life Magic",
+      "description": "Allows you to transfer vital energy and cast magical protections and vulnerabilities.",
+      "active": true,
+      "category": 3,
+      "trained_cost": 12,
+      "specialized_cost": 20,
+      "minimum_class": 2,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 1,
+        "z": 4,
+        "attribute1": 5,
+        "attribute2": 6
+      }
+    },
+    {
+      "id": 34,
+      "name": "War Magic",
+      "description": "Lets you cast spells that damage creatures.",
+      "active": true,
+      "category": 3,
+      "trained_cost": 16,
+      "specialized_cost": 28,
+      "minimum_class": 2,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 1,
+        "z": 4,
+        "attribute1": 5,
+        "attribute2": 6
+      }
+    },
+    {
+      "id": 35,
+      "name": "Leadership",
+      "description": "Affects the experience gained from your vassals.",
+      "active": true,
+      "category": 2,
+      "trained_cost": 4,
+      "specialized_cost": 6,
+      "minimum_class": 1,
+      "formula": {
+        "w": 0,
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "attribute1": 2,
+        "attribute2": 0
+      }
+    },
+    {
+      "id": 36,
+      "name": "Loyalty",
+      "description": "Affects experience given to your patron in an allegiance.",
+      "active": true,
+      "category": 2,
+      "trained_cost": 0,
+      "specialized_cost": 2,
+      "minimum_class": 1,
+      "formula": {
+        "w": 0,
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "attribute1": 2,
+        "attribute2": 0
+      }
+    },
+    {
+      "id": 37,
+      "name": "Fletching",
+      "description": "Lets you make and modify arrows and quarrels.",
+      "active": true,
+      "category": 2,
+      "trained_cost": 4,
+      "specialized_cost": 8,
+      "minimum_class": 2,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 1,
+        "z": 3,
+        "attribute1": 4,
+        "attribute2": 5
+      }
+    },
+    {
+      "id": 38,
+      "name": "Alchemy",
+      "description": "Lets you prepare gem components, potions and oils.",
+      "active": true,
+      "category": 2,
+      "trained_cost": 6,
+      "specialized_cost": 12,
+      "minimum_class": 2,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 1,
+        "z": 3,
+        "attribute1": 4,
+        "attribute2": 5
+      }
+    },
+    {
+      "id": 39,
+      "name": "Cooking",
+      "description": "Lets you make and modify foodstuffs.",
+      "active": true,
+      "category": 2,
+      "trained_cost": 4,
+      "specialized_cost": 8,
+      "minimum_class": 2,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 1,
+        "z": 3,
+        "attribute1": 4,
+        "attribute2": 5
+      }
+    },
+    {
+      "id": 40,
+      "name": "Salvaging",
+      "description": "Lets you salvage materials from loot items.",
+      "active": true,
+      "category": 2,
+      "trained_cost": 0,
+      "specialized_cost": 999,
+      "minimum_class": 1,
+      "formula": {
+        "w": 0,
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "attribute1": 4,
+        "attribute2": 0
+      }
+    },
+    {
+      "id": 41,
+      "name": "Two Handed Combat",
+      "description": "Helps you wield all two handed weapons.",
+      "active": true,
+      "category": 1,
+      "trained_cost": 8,
+      "specialized_cost": 16,
+      "minimum_class": 1,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 1,
+        "z": 3,
+        "attribute1": 1,
+        "attribute2": 4
+      }
+    },
+    {
+      "id": 42,
+      "name": "Gearcraft",
+      "description": "Unavailable in this client build.",
+      "active": false,
+      "category": 0,
+      "trained_cost": 0,
+      "specialized_cost": 0,
+      "minimum_class": 0,
+      "formula": null
+    },
+    {
+      "id": 43,
+      "name": "Void Magic",
+      "description": "Lets you cast nether spells that damage and curse creatures.",
+      "active": true,
+      "category": 3,
+      "trained_cost": 16,
+      "specialized_cost": 28,
+      "minimum_class": 2,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 1,
+        "z": 4,
+        "attribute1": 5,
+        "attribute2": 6
+      }
+    },
+    {
+      "id": 44,
+      "name": "Heavy Weapons",
+      "description": "Helps you wield heavy one handed melee weapons.",
+      "active": true,
+      "category": 1,
+      "trained_cost": 6,
+      "specialized_cost": 12,
+      "minimum_class": 1,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 1,
+        "z": 3,
+        "attribute1": 1,
+        "attribute2": 4
+      }
+    },
+    {
+      "id": 45,
+      "name": "Light Weapons",
+      "description": "Helps you wield light one handed melee weapons. Also helps you punch and kick.",
+      "active": true,
+      "category": 1,
+      "trained_cost": 4,
+      "specialized_cost": 8,
+      "minimum_class": 1,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 1,
+        "z": 3,
+        "attribute1": 1,
+        "attribute2": 4
+      }
+    },
+    {
+      "id": 46,
+      "name": "Finesse Weapons",
+      "description": "Helps you wield finesse style melee weapons.",
+      "active": true,
+      "category": 1,
+      "trained_cost": 4,
+      "specialized_cost": 8,
+      "minimum_class": 1,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 1,
+        "z": 3,
+        "attribute1": 3,
+        "attribute2": 4
+      }
+    },
+    {
+      "id": 47,
+      "name": "Missile Weapons",
+      "description": "Helps you fire missile weapons such as bows, crossbows and thrown weapons.",
+      "active": true,
+      "category": 1,
+      "trained_cost": 6,
+      "specialized_cost": 12,
+      "minimum_class": 1,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 0,
+        "z": 2,
+        "attribute1": 4,
+        "attribute2": 0
+      }
+    },
+    {
+      "id": 48,
+      "name": "Shield",
+      "description": "Helps you wield shields.",
+      "active": true,
+      "category": 1,
+      "trained_cost": 2,
+      "specialized_cost": 4,
+      "minimum_class": 1,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 1,
+        "z": 2,
+        "attribute1": 1,
+        "attribute2": 4
+      }
+    },
+    {
+      "id": 49,
+      "name": "Dual Wield",
+      "description": "You can fight with one handed melee weapons in your off hand.",
+      "active": true,
+      "category": 1,
+      "trained_cost": 2,
+      "specialized_cost": 4,
+      "minimum_class": 1,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 1,
+        "z": 3,
+        "attribute1": 4,
+        "attribute2": 4
+      }
+    },
+    {
+      "id": 50,
+      "name": "Recklessness",
+      "description": "Set your power bar near the center to both deal and receive more damage from non-critical hits.",
+      "active": true,
+      "category": 1,
+      "trained_cost": 4,
+      "specialized_cost": 6,
+      "minimum_class": 2,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 1,
+        "z": 3,
+        "attribute1": 1,
+        "attribute2": 3
+      }
+    },
+    {
+      "id": 51,
+      "name": "Sneak Attack",
+      "description": "Lets your melee, missile and magic attacks do more damage from behind.",
+      "active": true,
+      "category": 1,
+      "trained_cost": 4,
+      "specialized_cost": 6,
+      "minimum_class": 2,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 1,
+        "z": 3,
+        "attribute1": 4,
+        "attribute2": 3
+      }
+    },
+    {
+      "id": 52,
+      "name": "Dirty Fighting",
+      "description": "Melee and missile attacks weaken opponents. High reduces attacks and weakens heals, low reduces defenses, and medium causes bleeds.",
+      "active": true,
+      "category": 1,
+      "trained_cost": 2,
+      "specialized_cost": 4,
+      "minimum_class": 2,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 1,
+        "z": 3,
+        "attribute1": 1,
+        "attribute2": 4
+      }
+    },
+    {
+      "id": 53,
+      "name": "Challenge",
+      "description": "Unavailable in this client build.",
+      "active": false,
+      "category": 0,
+      "trained_cost": 0,
+      "specialized_cost": 0,
+      "minimum_class": 0,
+      "formula": null
+    },
+    {
+      "id": 54,
+      "name": "Summoning",
+      "description": "Allows you to summon creatures to attack your foes.",
+      "active": true,
+      "category": 1,
+      "trained_cost": 8,
+      "specialized_cost": 12,
+      "minimum_class": 2,
+      "formula": {
+        "w": 0,
+        "x": 1,
+        "y": 1,
+        "z": 3,
+        "attribute1": 2,
+        "attribute2": 6
+      }
+    }
+  ],
+  "augmentations": [
+    {
+      "id": 1,
+      "name": "Reinforcement of the Lugians",
+      "description": "\u002B5 Strength per rank.",
+      "category": "Attributes",
+      "maximum_rank": 10
+    },
+    {
+      "id": 2,
+      "name": "Bleeargh\u0027s Fortitude",
+      "description": "\u002B5 Endurance per rank.",
+      "category": "Attributes",
+      "maximum_rank": 10
+    },
+    {
+      "id": 3,
+      "name": "Oswald\u0027s Enhancement",
+      "description": "\u002B5 Coordination per rank.",
+      "category": "Attributes",
+      "maximum_rank": 10
+    },
+    {
+      "id": 4,
+      "name": "Siraluun\u0027s Blessing",
+      "description": "\u002B5 Quickness per rank.",
+      "category": "Attributes",
+      "maximum_rank": 10
+    },
+    {
+      "id": 5,
+      "name": "Enduring Calm",
+      "description": "\u002B5 Focus per rank.",
+      "category": "Attributes",
+      "maximum_rank": 10
+    },
+    {
+      "id": 6,
+      "name": "Steadfast Will",
+      "description": "\u002B5 Self per rank.",
+      "category": "Attributes",
+      "maximum_rank": 10
+    },
+    {
+      "id": 7,
+      "name": "Ciandra\u0027s Essence",
+      "description": "Specializes Salvaging without a skill-credit cost.",
+      "category": "Skills",
+      "maximum_rank": 1
+    },
+    {
+      "id": 8,
+      "name": "Yoshi\u0027s Essence",
+      "description": "Specializes Item Tinkering without a skill-credit cost.",
+      "category": "Skills",
+      "maximum_rank": 1
+    },
+    {
+      "id": 9,
+      "name": "Jibril\u0027s Essence",
+      "description": "Specializes Armor Tinkering without a skill-credit cost.",
+      "category": "Skills",
+      "maximum_rank": 1
+    },
+    {
+      "id": 10,
+      "name": "Celdiseth\u0027s Essence",
+      "description": "Specializes Magic Item Tinkering without a skill-credit cost.",
+      "category": "Skills",
+      "maximum_rank": 1
+    },
+    {
+      "id": 11,
+      "name": "Koga\u0027s Essence",
+      "description": "Specializes Weapon Tinkering without a skill-credit cost.",
+      "category": "Skills",
+      "maximum_rank": 1
+    },
+    {
+      "id": 12,
+      "name": "Shadow of the Seventh Mule",
+      "description": "Adds one pack slot.",
+      "category": "Inventory",
+      "maximum_rank": 1
+    },
+    {
+      "id": 13,
+      "name": "Might of the Seventh Mule",
+      "description": "Increases carrying capacity per rank.",
+      "category": "Inventory",
+      "maximum_rank": 5
+    },
+    {
+      "id": 14,
+      "name": "Clutch of the Miser",
+      "description": "Reduces item loss on death per rank.",
+      "category": "Death",
+      "maximum_rank": 3
+    },
+    {
+      "id": 15,
+      "name": "Enduring Enchantment",
+      "description": "Retains spells through death.",
+      "category": "Death",
+      "maximum_rank": 1
+    },
+    {
+      "id": 16,
+      "name": "Critical Protection",
+      "description": "Adds a chance to nullify critical damage.",
+      "category": "Combat",
+      "maximum_rank": 1
+    },
+    {
+      "id": 17,
+      "name": "Quick Learner",
+      "description": "Increases experience earned from defeating creatures.",
+      "category": "Experience",
+      "maximum_rank": 1
+    },
+    {
+      "id": 18,
+      "name": "Ciandra\u0027s Fortune",
+      "description": "Increases salvaged material output per rank.",
+      "category": "Crafting",
+      "maximum_rank": 4
+    },
+    {
+      "id": 19,
+      "name": "Charmed Smith",
+      "description": "Increases the chance of a successful imbue.",
+      "category": "Crafting",
+      "maximum_rank": 1
+    },
+    {
+      "id": 20,
+      "name": "Innate Renewal",
+      "description": "Improves vital regeneration per rank.",
+      "category": "Vitals",
+      "maximum_rank": 2
+    },
+    {
+      "id": 21,
+      "name": "Archmage\u0027s Endurance",
+      "description": "Increases spell duration per rank.",
+      "category": "Magic",
+      "maximum_rank": 5
+    },
+    {
+      "id": 22,
+      "name": "Enhancement of the Blade Turner",
+      "description": "Reduces slash damage.",
+      "category": "Resistances",
+      "maximum_rank": 2
+    },
+    {
+      "id": 23,
+      "name": "Enhancement of the Arrow Turner",
+      "description": "Reduces pierce damage.",
+      "category": "Resistances",
+      "maximum_rank": 2
+    },
+    {
+      "id": 24,
+      "name": "Enhancement of the Mace Turner",
+      "description": "Reduces bludgeon damage.",
+      "category": "Resistances",
+      "maximum_rank": 2
+    },
+    {
+      "id": 25,
+      "name": "Caustic Enhancement",
+      "description": "Reduces acid damage.",
+      "category": "Resistances",
+      "maximum_rank": 2
+    },
+    {
+      "id": 26,
+      "name": "Fiery Enhancement",
+      "description": "Reduces fire damage.",
+      "category": "Resistances",
+      "maximum_rank": 2
+    },
+    {
+      "id": 27,
+      "name": "Icy Enhancement",
+      "description": "Reduces cold damage.",
+      "category": "Resistances",
+      "maximum_rank": 2
+    },
+    {
+      "id": 28,
+      "name": "Storm\u0027s Enhancement",
+      "description": "Reduces lightning damage.",
+      "category": "Resistances",
+      "maximum_rank": 2
+    },
+    {
+      "id": 29,
+      "name": "Infused Creature Magic",
+      "description": "Removes the Creature Enchantment focus requirement.",
+      "category": "Magic",
+      "maximum_rank": 1
+    },
+    {
+      "id": 30,
+      "name": "Infused Item Magic",
+      "description": "Removes the Item Enchantment focus requirement.",
+      "category": "Magic",
+      "maximum_rank": 1
+    },
+    {
+      "id": 31,
+      "name": "Infused Life Magic",
+      "description": "Removes the Life Magic focus requirement.",
+      "category": "Magic",
+      "maximum_rank": 1
+    },
+    {
+      "id": 32,
+      "name": "Infused War Magic",
+      "description": "Removes the War Magic focus requirement.",
+      "category": "Magic",
+      "maximum_rank": 1
+    },
+    {
+      "id": 33,
+      "name": "Eye of the Remorseless",
+      "description": "Increases critical hit chance.",
+      "category": "Combat",
+      "maximum_rank": 1
+    },
+    {
+      "id": 34,
+      "name": "Hand of the Remorseless",
+      "description": "Increases critical hit damage.",
+      "category": "Combat",
+      "maximum_rank": 1
+    },
+    {
+      "id": 35,
+      "name": "Master of the Steel Circle",
+      "description": "\u002B10 to melee weapon skills.",
+      "category": "Skills",
+      "maximum_rank": 1
+    },
+    {
+      "id": 36,
+      "name": "Master of the Focused Eye",
+      "description": "\u002B10 to missile weapon skills.",
+      "category": "Skills",
+      "maximum_rank": 1
+    },
+    {
+      "id": 37,
+      "name": "Master of the Five Fold Path",
+      "description": "\u002B10 to magic skills.",
+      "category": "Skills",
+      "maximum_rank": 1
+    },
+    {
+      "id": 38,
+      "name": "Frenzy of the Slayer",
+      "description": "Increases damage rating.",
+      "category": "Combat",
+      "maximum_rank": 1
+    },
+    {
+      "id": 39,
+      "name": "Iron Skin of the Invincible",
+      "description": "Increases damage resistance rating.",
+      "category": "Combat",
+      "maximum_rank": 1
+    },
+    {
+      "id": 40,
+      "name": "Jack of All Trades",
+      "description": "\u002B5 to all skills.",
+      "category": "Skills",
+      "maximum_rank": 1
+    },
+    {
+      "id": 42,
+      "name": "Infused Void Magic",
+      "description": "Removes the Void Magic focus requirement.",
+      "category": "Magic",
+      "maximum_rank": 1
+    }
+  ],
+  "level_thresholds": [
+    "0",
+    "0",
+    "1000",
+    "2777",
+    "5697",
+    "10248",
+    "17031",
+    "26784",
+    "40391",
+    "58895",
+    "83511",
+    "115645",
+    "156898",
+    "209088",
+    "274259",
+    "354692",
+    "452925",
+    "571762",
+    "714286",
+    "883872",
+    "1084206",
+    "1319289",
+    "1593459",
+    "1911400",
+    "2278153",
+    "2699136",
+    "3180153",
+    "3727407",
+    "4347513",
+    "5047517",
+    "5834900",
+    "6717600",
+    "7704021",
+    "8803044",
+    "10024047",
+    "11376914",
+    "12872048",
+    "14520384",
+    "16333408",
+    "18323161",
+    "20502261",
+    "22883912",
+    "25481915",
+    "28310688",
+    "31385275",
+    "34721359",
+    "38335275",
+    "42244029",
+    "46465302",
+    "51017472",
+    "55919623",
+    "61191556",
+    "66853809",
+    "72927666",
+    "79435170",
+    "86399136",
+    "93843170",
+    "101791673",
+    "110269863",
+    "119303784",
+    "128920317",
+    "139147200",
+    "150013037",
+    "161547311",
+    "173780397",
+    "186743581",
+    "200469064",
+    "214989984",
+    "230340425",
+    "246555428",
+    "263671011",
+    "281724178",
+    "300752932",
+    "320796288",
+    "341894292",
+    "364088025",
+    "387419625",
+    "411932296",
+    "437670319",
+    "464679072",
+    "493005039",
+    "522695823",
+    "553800159",
+    "586367933",
+    "620450186",
+    "656099136",
+    "693368187",
+    "732311940",
+    "772986213",
+    "815448050",
+    "859755734",
+    "905968800",
+    "954148054",
+    "1004355577",
+    "1056654747",
+    "1111110248",
+    "1167788081",
+    "1226755584",
+    "1288081441",
+    "1351835695",
+    "1418089761",
+    "1486916445",
+    "1558389948",
+    "1632585888",
+    "1709581309",
+    "1789454692",
+    "1872285975",
+    "1958156562",
+    "2047149336",
+    "2139348672",
+    "2234840456",
+    "2333712089",
+    "2436052509",
+    "2541952200",
+    "2651503203",
+    "2764799136",
+    "2881935203",
+    "3003008207",
+    "3128116563",
+    "3257360317",
+    "3390841150",
+    "3528662400",
+    "3670929071",
+    "3817747844",
+    "3969227097",
+    "4125476914",
+    "4286609098",
+    "4452737184",
+    "4623976457",
+    "4800443961",
+    "4982258511",
+    "5169540711",
+    "5362412965",
+    "5560999488",
+    "5765426325",
+    "5975821358",
+    "6192314325",
+    "6415036828",
+    "6644122352",
+    "6879706272",
+    "7121925872",
+    "7370920356",
+    "7626830859",
+    "7889800466",
+    "8159974219",
+    "8437499136",
+    "8722524219",
+    "9015200473",
+    "9315680913",
+    "9624120583",
+    "9940676567",
+    "10265508000",
+    "10598776087",
+    "10940644110",
+    "11291277447",
+    "11650843580",
+    "12019512114",
+    "12397454784",
+    "12784845474",
+    "13181860228",
+    "13588677261",
+    "14005476978",
+    "14432441981",
+    "14869757088",
+    "15317609341",
+    "15776188025",
+    "16245684675",
+    "16726293095",
+    "17218209369",
+    "17721631872",
+    "18236761289",
+    "18763800622",
+    "19302955209",
+    "19854432732",
+    "20418443236",
+    "20995199136",
+    "21584915236",
+    "22187808740",
+    "22804099263",
+    "23434008850",
+    "24077761983",
+    "24735585600",
+    "25407709103",
+    "26094364377",
+    "26795785797",
+    "27512210247",
+    "28243877131",
+    "28991028384",
+    "29753908491",
+    "30532764494",
+    "31327846011",
+    "32139405244",
+    "32967696998",
+    "33812978688",
+    "34675510358",
+    "35555554692",
+    "36453377025",
+    "37369245362",
+    "38303430385",
+    "39256205472",
+    "40227846705",
+    "41218632889",
+    "42228845559",
+    "43258768999",
+    "44308690253",
+    "45378899136",
+    "46469688253",
+    "47581353006",
+    "48714191613",
+    "49868505116",
+    "51044597400",
+    "52242775200",
+    "53463348120",
+    "54706628644",
+    "55972932147",
+    "57262576914",
+    "58575884147",
+    "59913177984",
+    "61274785507",
+    "62661036761",
+    "64072264761",
+    "65508805511",
+    "66970998015",
+    "68459184288",
+    "69973709375",
+    "71514921358",
+    "73083171375",
+    "74678813628",
+    "76302205402",
+    "77953707072",
+    "79633682122",
+    "81342497156",
+    "83080521909",
+    "84848129266",
+    "86645695269",
+    "88473599136",
+    "90332223269",
+    "92221953273",
+    "94143177963",
+    "96096289383",
+    "98081682817",
+    "100099756800",
+    "102150913137",
+    "104235556910",
+    "106354096497",
+    "108506943580",
+    "110694513164",
+    "112917223584",
+    "115175496524",
+    "117469757028",
+    "119800433511",
+    "122167957778",
+    "124572765031",
+    "127015293888",
+    "129495986391",
+    "132015288025",
+    "134573647725",
+    "137171517895",
+    "139809354419",
+    "142487616672",
+    "145206767539",
+    "147967273422",
+    "150769604259",
+    "153614233532",
+    "156501638286",
+    "159432299136",
+    "162406700286",
+    "165425329540",
+    "168488678313",
+    "171597241650",
+    "174751518233",
+    "177952010400",
+    "181199224153",
+    "184493669177",
+    "187835858847",
+    "191226310247"
+  ]
+}

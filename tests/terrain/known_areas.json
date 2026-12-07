@@ -1,0 +1,1288 @@
+{
+  "schema_version": 1,
+  "description": "Terrain Known-Good Conformance v1 (ADR 0003). Each area pins a landblock neighbourhood as a deterministic structural contract across DAT records, the staged export blobs, and the runtime mesh/control math. Landblock IDs were discovered MECHANICALLY from DAT + control-blob characteristics (tools/terrain_conformance discovery), never guessed. Structural baselines under each `baseline` key are filled by `terrain-proof --record` and verified by `terrain-proof --check`. Expected values are re-derived from raw CellLandblock records + the documented runtime math -- NOT by hashing the runtime output under test (see the conformance spec's baseline rule).",
+  "grid": {
+    "note": "The cell DAT is a complete 255x255 landblock grid (0..254 in X and Y); every interior neighbour exists, so the missing-neighbour clamp path is exercised ONLY by world-edge areas (X or Y in {0,254}).",
+    "landblock_count": 65025
+  },
+  "areas": [
+    {
+      "name": "holtburg_center",
+      "center_word": "0xA9B4",
+      "radius": 1,
+      "reason": "The historical anchor region (ADR 0003): the original 15x15 baked region was centred here (minLbX=162, minLbY=173; centre = 162+7,173+7 = 0xA9,0xB4). Holtburg town landblock with static objects; the canonical 3x3 conformance neighbourhood.",
+      "source_dat_fingerprint": {
+        "file": "client_cell_1.dat",
+        "size": 348127232,
+        "sample_sha256": "292bd072a3bd542ebce5dc8ddbe1afdf9e2da416517c70dcfd30948e66cc0237"
+      },
+      "source_commit": "7cb9bb33070b",
+      "actw_version": 1,
+      "actc_version": 3,
+      "control_res": 128,
+      "vertex_dim": 9,
+      "landblock_count": 65025,
+      "block_meters": 192.0,
+      "baseline": {
+        "center_word": "0xA9B4",
+        "landblock": [
+          169,
+          180
+        ],
+        "radius": 1,
+        "actw": {
+          "provenance": "dat",
+          "record_sha256": "4443f34007f613464f26d693fecfa945de7d79c27204be9c7e82771492b96923",
+          "height_min": 15,
+          "height_max": 48,
+          "distinct_types": [
+            1,
+            3,
+            9,
+            14
+          ],
+          "road_vertices": 17,
+          "has_objects": true,
+          "export_matches_dat": true
+        },
+        "geometry": {
+          "provenance": "dat+math",
+          "vertex_count": 81,
+          "triangle_count": 128,
+          "positions_sha256": "1af5062a390bc19af3584104817ba0f4df81c4c0ad9f563dcb5dd577792c76d2",
+          "uvs_sha256": "6109b29b5bd9eb5163f1121e30bd71e2915f122fe2ee2112dc4932199b91032e",
+          "normals_sha256": "7261a845cf826b72cff6ef0d3143bca5a94a8c1f7ff32c5fc3dfaf1855ce751e",
+          "topology_sha256": "d2aaaba86f4b917bf58057431f67cc9077387c191a90c0796c4ccebc5bedf6bc",
+          "split_bitmap_sha256": "54e77538a647cae1b43910f08c3e0997bfc26e4637eebdeb94cb196f80888cba",
+          "edges": {
+            "west": [
+              45,
+              42,
+              39,
+              39,
+              35,
+              33,
+              29,
+              25,
+              20
+            ],
+            "east": [
+              48,
+              45,
+              41,
+              36,
+              32,
+              32,
+              32,
+              24,
+              15
+            ],
+            "south": [
+              45,
+              45,
+              45,
+              47,
+              47,
+              47,
+              47,
+              47,
+              48
+            ],
+            "north": [
+              20,
+              23,
+              25,
+              25,
+              25,
+              24,
+              24,
+              20,
+              15
+            ]
+          }
+        },
+        "seams": [
+          {
+            "neighbor": "0xAAB4",
+            "this_edge": "east",
+            "neighbor_edge": "west",
+            "equal": true
+          },
+          {
+            "neighbor": "0xA9B5",
+            "this_edge": "north",
+            "neighbor_edge": "south",
+            "equal": true
+          }
+        ],
+        "control": {
+          "provenance": "export",
+          "kind": 1,
+          "res": 128,
+          "bytes_per_texel": 2,
+          "uniform_island": false,
+          "idx_sha256": "9db23b3a57da79f71a76a3b8a0f39e43d69ba95c29cd0c9370e4f56a475119c9",
+          "wt_sha256": "1feebe3ceeca68cc1d20f09f8e279ed1f1072ca4b8b355873f152d6e8475415f",
+          "idx_base_types": [
+            1,
+            3,
+            9,
+            14
+          ],
+          "padded_res": 130,
+          "padded_idx_sha256": "8b43242690acb6ee13e9fd0a98715a74c9437e79db2273148a371ec69490b427",
+          "padded_wt_sha256": "52d3d03d4219a78d4765512cb724884651ee1040b0fdfd7a9f2ef40a23490cbc",
+          "gutter_orientation_ok": true,
+          "uv_params": {
+            "control_scale": [
+              5.1282051282051286e-05,
+              -5.1282051282051286e-05
+            ],
+            "control_offset": [
+              -166.3923076923077,
+              -177.22307692307692
+            ],
+            "control_texel": [
+              0.007692307692307693,
+              0.007692307692307693
+            ]
+          }
+        },
+        "placement": {
+          "provenance": "math",
+          "at_origin": [
+            3244800.0,
+            -3456000.0,
+            0.0
+          ],
+          "rebase_shift": [
+            3244800,
+            -3456000,
+            0
+          ],
+          "after_rebase": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rebase_invariant": true
+        }
+      }
+    },
+    {
+      "name": "uniform_kind0_grass",
+      "center_word": "0x7A92",
+      "radius": 1,
+      "reason": "A v3 kind-0 UNIFORM control record (single grass type 1, no blend/road) -- exercises the runtime's 1x1-clamped-texture fast path and the uniform-island neighbour check. Interior (122,146).",
+      "source_dat_fingerprint": {
+        "file": "client_cell_1.dat",
+        "size": 348127232,
+        "sample_sha256": "292bd072a3bd542ebce5dc8ddbe1afdf9e2da416517c70dcfd30948e66cc0237"
+      },
+      "source_commit": "7cb9bb33070b",
+      "actw_version": 1,
+      "actc_version": 3,
+      "control_res": 128,
+      "vertex_dim": 9,
+      "landblock_count": 65025,
+      "block_meters": 192.0,
+      "baseline": {
+        "center_word": "0x7A92",
+        "landblock": [
+          122,
+          146
+        ],
+        "radius": 1,
+        "actw": {
+          "provenance": "dat",
+          "record_sha256": "6c68dfa6c82f3686930b9a7d4fb9bad0275e3dd6461195b35c14eee65f23697b",
+          "height_min": 43,
+          "height_max": 58,
+          "distinct_types": [
+            1
+          ],
+          "road_vertices": 0,
+          "has_objects": false,
+          "export_matches_dat": true
+        },
+        "geometry": {
+          "provenance": "dat+math",
+          "vertex_count": 81,
+          "triangle_count": 128,
+          "positions_sha256": "991f9e40bf673fc8c32be4dbf82911a9f554a557d1ad9cb982618ba46b8bcef9",
+          "uvs_sha256": "6109b29b5bd9eb5163f1121e30bd71e2915f122fe2ee2112dc4932199b91032e",
+          "normals_sha256": "68caddf6e0bcfed9bac70f46879bd5bbde8d0ad11d7e2dbb74364e286ad31aec",
+          "topology_sha256": "2fcf58c4ef75e9c8afff85d2f5e2c22a62f7d4402ba481fa859f39e2c47fc3e8",
+          "split_bitmap_sha256": "61f47a83f8e2832a73314461816d541d61bba4f6b564fcc3fe7a92287c1dd2d3",
+          "edges": {
+            "west": [
+              58,
+              54,
+              52,
+              49,
+              49,
+              46,
+              45,
+              44,
+              43
+            ],
+            "east": [
+              53,
+              52,
+              50,
+              48,
+              47,
+              47,
+              47,
+              47,
+              49
+            ],
+            "south": [
+              58,
+              53,
+              49,
+              46,
+              46,
+              46,
+              47,
+              49,
+              53
+            ],
+            "north": [
+              43,
+              46,
+              46,
+              46,
+              46,
+              45,
+              46,
+              47,
+              49
+            ]
+          }
+        },
+        "seams": [
+          {
+            "neighbor": "0x7B92",
+            "this_edge": "east",
+            "neighbor_edge": "west",
+            "equal": true
+          },
+          {
+            "neighbor": "0x7A93",
+            "this_edge": "north",
+            "neighbor_edge": "south",
+            "equal": true
+          }
+        ],
+        "control": {
+          "provenance": "export",
+          "kind": 0,
+          "res": 128,
+          "bytes_per_texel": 2,
+          "uniform_island": false,
+          "idx_sha256": "bfa5a24faa8ddf576edcc46f4f05e2459ee4a383b8dc14ff7dba0056b9c59ed0",
+          "wt_sha256": "c35020473aed1b4642cd726cad727b63fff2824ad68cedd7ffb73c7cbd890479",
+          "idx_base_types": [
+            1
+          ],
+          "padded_res": 130,
+          "padded_idx_sha256": "0309ac5d67698876588198deabbd7bb6bdd51193dd08b1a963bcf60c1657f141",
+          "padded_wt_sha256": "60c21324bf08f401cd2f53aea873ea10db9b7863cefd2515c720338a75139de4",
+          "gutter_orientation_ok": true,
+          "uv_params": {
+            "control_scale": [
+              5.1282051282051286e-05,
+              -5.1282051282051286e-05
+            ],
+            "control_offset": [
+              -120.11538461538461,
+              -143.74615384615385
+            ],
+            "control_texel": [
+              0.007692307692307693,
+              0.007692307692307693
+            ]
+          }
+        },
+        "placement": {
+          "provenance": "math",
+          "at_origin": [
+            2342400.0,
+            -2803200.0,
+            0.0
+          ],
+          "rebase_shift": [
+            2342400,
+            -2803200,
+            0
+          ],
+          "after_rebase": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rebase_invariant": true
+        }
+      }
+    },
+    {
+      "name": "mixed_kind1_varied",
+      "center_word": "0x283B",
+      "radius": 1,
+      "reason": "A v3 kind-1 ZLIB control record with 5 distinct base terrain types and high height variance (hvar 129) -- exercises zlib inflate, multi-type idx planes, and non-trivial normals. Interior (40,59).",
+      "source_dat_fingerprint": {
+        "file": "client_cell_1.dat",
+        "size": 348127232,
+        "sample_sha256": "292bd072a3bd542ebce5dc8ddbe1afdf9e2da416517c70dcfd30948e66cc0237"
+      },
+      "source_commit": "7cb9bb33070b",
+      "actw_version": 1,
+      "actc_version": 3,
+      "control_res": 128,
+      "vertex_dim": 9,
+      "landblock_count": 65025,
+      "block_meters": 192.0,
+      "baseline": {
+        "center_word": "0x283B",
+        "landblock": [
+          40,
+          59
+        ],
+        "radius": 1,
+        "actw": {
+          "provenance": "dat",
+          "record_sha256": "d37819168715e6b1bfb2625a50ff45867746f5aad0f7d3d2e197989d811dcbbd",
+          "height_min": 0,
+          "height_max": 129,
+          "distinct_types": [
+            5,
+            6,
+            7,
+            9,
+            17
+          ],
+          "road_vertices": 0,
+          "has_objects": false,
+          "export_matches_dat": true
+        },
+        "geometry": {
+          "provenance": "dat+math",
+          "vertex_count": 81,
+          "triangle_count": 128,
+          "positions_sha256": "9fa4caa76e52d0f6eeafd5dc128f74d0f310a92d00ae03fea94c0c171150dd5e",
+          "uvs_sha256": "6109b29b5bd9eb5163f1121e30bd71e2915f122fe2ee2112dc4932199b91032e",
+          "normals_sha256": "9b381db2153d2b9ac2bedce3c1c1cfb9f98499a87aee051be032a6e7f12a818a",
+          "topology_sha256": "28ead7d73de37a537d3a11c9077d0045160201f8becaed0dcb6452be61ddbee2",
+          "split_bitmap_sha256": "00af4ac3e3708cd4fbd2c4ded6093e444df1905c55668db3486bfcc32cd800ba",
+          "edges": {
+            "west": [
+              110,
+              96,
+              68,
+              36,
+              0,
+              0,
+              0,
+              0,
+              36
+            ],
+            "east": [
+              124,
+              84,
+              55,
+              27,
+              18,
+              15,
+              19,
+              30,
+              24
+            ],
+            "south": [
+              110,
+              112,
+              112,
+              117,
+              121,
+              123,
+              127,
+              126,
+              124
+            ],
+            "north": [
+              36,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              6,
+              24
+            ]
+          }
+        },
+        "seams": [
+          {
+            "neighbor": "0x293B",
+            "this_edge": "east",
+            "neighbor_edge": "west",
+            "equal": true
+          },
+          {
+            "neighbor": "0x283C",
+            "this_edge": "north",
+            "neighbor_edge": "south",
+            "equal": true
+          }
+        ],
+        "control": {
+          "provenance": "export",
+          "kind": 1,
+          "res": 128,
+          "bytes_per_texel": 2,
+          "uniform_island": false,
+          "idx_sha256": "6554b3b47e7da88046de49ad87c50618ab59c3d82a82d029640c4ca999933557",
+          "wt_sha256": "34c8916602c10dac008227327adc9effefe5748744c627f47a64047dde7a84d5",
+          "idx_base_types": [
+            5,
+            6,
+            7,
+            9,
+            17
+          ],
+          "padded_res": 130,
+          "padded_idx_sha256": "4366e021da3f6cb9f6bd02d01a9d7be90180e38c745dac5a68ed9a25ee568bf3",
+          "padded_wt_sha256": "226fbe9d0a62d722b9c3e9adc3a513ed3c5b981594b129fee281d3716c33d641",
+          "gutter_orientation_ok": true,
+          "uv_params": {
+            "control_scale": [
+              5.1282051282051286e-05,
+              -5.1282051282051286e-05
+            ],
+            "control_offset": [
+              -39.37692307692308,
+              -58.08461538461539
+            ],
+            "control_texel": [
+              0.007692307692307693,
+              0.007692307692307693
+            ]
+          }
+        },
+        "placement": {
+          "provenance": "math",
+          "at_origin": [
+            768000.0,
+            -1132800.0,
+            0.0
+          ],
+          "rebase_shift": [
+            768000,
+            -1132800,
+            0
+          ],
+          "after_rebase": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rebase_invariant": true
+        }
+      }
+    },
+    {
+      "name": "road_boundary_crossing",
+      "center_word": "0x869F",
+      "radius": 1,
+      "reason": "A road that crosses a landblock boundary: >=3 shared road vertices on the seam with the east neighbour. Guards road-alpha wt.G continuity across block edges (the padded-gutter path). Interior (134,159).",
+      "source_dat_fingerprint": {
+        "file": "client_cell_1.dat",
+        "size": 348127232,
+        "sample_sha256": "292bd072a3bd542ebce5dc8ddbe1afdf9e2da416517c70dcfd30948e66cc0237"
+      },
+      "source_commit": "7cb9bb33070b",
+      "actw_version": 1,
+      "actc_version": 3,
+      "control_res": 128,
+      "vertex_dim": 9,
+      "landblock_count": 65025,
+      "block_meters": 192.0,
+      "baseline": {
+        "center_word": "0x869F",
+        "landblock": [
+          134,
+          159
+        ],
+        "radius": 1,
+        "actw": {
+          "provenance": "dat",
+          "record_sha256": "1ece3f97156919c12c2cfdb4f9a432435cb414e19e43eb908f06669e818fc783",
+          "height_min": 47,
+          "height_max": 65,
+          "distinct_types": [
+            3,
+            9
+          ],
+          "road_vertices": 6,
+          "has_objects": false,
+          "export_matches_dat": true
+        },
+        "geometry": {
+          "provenance": "dat+math",
+          "vertex_count": 81,
+          "triangle_count": 128,
+          "positions_sha256": "9e86a25bcd345f36005f39d9f5cf6269ea625c6da77d88291b06d6555417343c",
+          "uvs_sha256": "6109b29b5bd9eb5163f1121e30bd71e2915f122fe2ee2112dc4932199b91032e",
+          "normals_sha256": "081ac79320d92226d3d8150b4e85b2a9a41a6beac6ec29ec62b0ed1bc0bc7f5f",
+          "topology_sha256": "0e0b8d118cd453733af4c29469925d6f8bf77f011b2630d3c4a44406c8c33972",
+          "split_bitmap_sha256": "0d10a597cd5b2d71fa9a105a4214c4e0cd5a1b05be65b324b8e4a8ece40b0223",
+          "edges": {
+            "west": [
+              65,
+              64,
+              63,
+              61,
+              58,
+              56,
+              53,
+              51,
+              50
+            ],
+            "east": [
+              57,
+              55,
+              54,
+              52,
+              51,
+              50,
+              49,
+              49,
+              49
+            ],
+            "south": [
+              65,
+              64,
+              63,
+              62,
+              60,
+              58,
+              57,
+              57,
+              57
+            ],
+            "north": [
+              50,
+              49,
+              48,
+              47,
+              47,
+              47,
+              47,
+              47,
+              49
+            ]
+          }
+        },
+        "seams": [
+          {
+            "neighbor": "0x879F",
+            "this_edge": "east",
+            "neighbor_edge": "west",
+            "equal": true
+          },
+          {
+            "neighbor": "0x86A0",
+            "this_edge": "north",
+            "neighbor_edge": "south",
+            "equal": true
+          }
+        ],
+        "control": {
+          "provenance": "export",
+          "kind": 1,
+          "res": 128,
+          "bytes_per_texel": 2,
+          "uniform_island": false,
+          "idx_sha256": "105c31597f107ad0f3a21770e162fe51227edacaaca05e1d9ffa06b8dd52057a",
+          "wt_sha256": "7561aed2cb60944151836e147f087f67b10906f9ef4ddf2ff88d3e886973c44e",
+          "idx_base_types": [
+            3,
+            9
+          ],
+          "padded_res": 130,
+          "padded_idx_sha256": "8d6fc93a0ff3f23353127c62deb8f43160987baff973459c48ad8b12e7574994",
+          "padded_wt_sha256": "a954fd3178c0d37e7f4320bacc8efd3503e61474a8994c928e1c71585a096114",
+          "gutter_orientation_ok": true,
+          "uv_params": {
+            "control_scale": [
+              5.1282051282051286e-05,
+              -5.1282051282051286e-05
+            ],
+            "control_offset": [
+              -131.93076923076924,
+              -156.54615384615386
+            ],
+            "control_texel": [
+              0.007692307692307693,
+              0.007692307692307693
+            ]
+          }
+        },
+        "placement": {
+          "provenance": "math",
+          "at_origin": [
+            2572800.0,
+            -3052800.0,
+            0.0
+          ],
+          "rebase_shift": [
+            2572800,
+            -3052800,
+            0
+          ],
+          "after_rebase": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rebase_invariant": true
+        }
+      }
+    },
+    {
+      "name": "high_variance_cliff",
+      "center_word": "0x0106",
+      "radius": 1,
+      "reason": "The global maximum height variance in Dereth (hvar 204) -- a cliff. Stresses seam-aware normals and heightmesh collision. Near the west world edge (1,6) with a real interior neighbourhood.",
+      "source_dat_fingerprint": {
+        "file": "client_cell_1.dat",
+        "size": 348127232,
+        "sample_sha256": "292bd072a3bd542ebce5dc8ddbe1afdf9e2da416517c70dcfd30948e66cc0237"
+      },
+      "source_commit": "7cb9bb33070b",
+      "actw_version": 1,
+      "actc_version": 3,
+      "control_res": 128,
+      "vertex_dim": 9,
+      "landblock_count": 65025,
+      "block_meters": 192.0,
+      "baseline": {
+        "center_word": "0x0106",
+        "landblock": [
+          1,
+          6
+        ],
+        "radius": 1,
+        "actw": {
+          "provenance": "dat",
+          "record_sha256": "b8fee24f135dacca12f41d966026d32cbff4384051914b03910bc930cbceae8f",
+          "height_min": 0,
+          "height_max": 204,
+          "distinct_types": [
+            6,
+            10,
+            20
+          ],
+          "road_vertices": 0,
+          "has_objects": true,
+          "export_matches_dat": true
+        },
+        "geometry": {
+          "provenance": "dat+math",
+          "vertex_count": 81,
+          "triangle_count": 128,
+          "positions_sha256": "b911dd8a130472f3a05e280e05cd141716dd5fc915f6d3a09427aa52ef44c21d",
+          "uvs_sha256": "6109b29b5bd9eb5163f1121e30bd71e2915f122fe2ee2112dc4932199b91032e",
+          "normals_sha256": "b049e769ef95223b073b8e3047765f85bad4cf8bc72406a114beb0a632cee432",
+          "topology_sha256": "ad1dedef6b63dcec13c42b7d378a54ea0f6920b39570d6e401c73bb5d298d48c",
+          "split_bitmap_sha256": "6d8f99e13191f0ee0e7bf29b46d0791d141003b5539217a45330c0af22d71eca",
+          "edges": {
+            "west": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "east": [
+              168,
+              204,
+              204,
+              200,
+              188,
+              173,
+              153,
+              122,
+              113
+            ],
+            "south": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              11,
+              32,
+              63,
+              168
+            ],
+            "north": [
+              0,
+              0,
+              4,
+              31,
+              204,
+              204,
+              182,
+              124,
+              113
+            ]
+          }
+        },
+        "seams": [
+          {
+            "neighbor": "0x0206",
+            "this_edge": "east",
+            "neighbor_edge": "west",
+            "equal": true
+          },
+          {
+            "neighbor": "0x0107",
+            "this_edge": "north",
+            "neighbor_edge": "south",
+            "equal": true
+          }
+        ],
+        "control": {
+          "provenance": "export",
+          "kind": 1,
+          "res": 128,
+          "bytes_per_texel": 2,
+          "uniform_island": false,
+          "idx_sha256": "018cb813bba31002b7efa7e2f4c4b1527e20d4bb5ce3d0b51ae402a7d144f6da",
+          "wt_sha256": "5757c7c0073565e9ce32c29bcd2122e7d030bd21aa5110dbf414381858498d4a",
+          "idx_base_types": [
+            6,
+            10,
+            20
+          ],
+          "padded_res": 130,
+          "padded_idx_sha256": "7f2e10b8b8dca43b26e83eb792ce5778cc30f771618c10cca784146a77140611",
+          "padded_wt_sha256": "36020bfa8273c41af5204cf93013ac3b5471f8b15c67d508299da3de93cca6ff",
+          "gutter_orientation_ok": true,
+          "uv_params": {
+            "control_scale": [
+              5.1282051282051286e-05,
+              -5.1282051282051286e-05
+            ],
+            "control_offset": [
+              -0.976923076923077,
+              -5.9
+            ],
+            "control_texel": [
+              0.007692307692307693,
+              0.007692307692307693
+            ]
+          }
+        },
+        "placement": {
+          "provenance": "math",
+          "at_origin": [
+            19200.0,
+            -115200.0,
+            0.0
+          ],
+          "rebase_shift": [
+            19200,
+            -115200,
+            0
+          ],
+          "after_rebase": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rebase_invariant": true
+        }
+      }
+    },
+    {
+      "name": "coast_water_transition",
+      "center_word": "0x99C1",
+      "radius": 1,
+      "reason": "A coast/water transition: the control idx plane mixes the water type (0x10) with land types within one block. Guards the water/land boundary in the control decode. Interior (153,193).",
+      "source_dat_fingerprint": {
+        "file": "client_cell_1.dat",
+        "size": 348127232,
+        "sample_sha256": "292bd072a3bd542ebce5dc8ddbe1afdf9e2da416517c70dcfd30948e66cc0237"
+      },
+      "source_commit": "7cb9bb33070b",
+      "actw_version": 1,
+      "actc_version": 3,
+      "control_res": 128,
+      "vertex_dim": 9,
+      "landblock_count": 65025,
+      "block_meters": 192.0,
+      "baseline": {
+        "center_word": "0x99C1",
+        "landblock": [
+          153,
+          193
+        ],
+        "radius": 1,
+        "actw": {
+          "provenance": "dat",
+          "record_sha256": "33c4f3d0520e3134273759fe9c77a11305f2a03e8cb7508286e9be025a911963",
+          "height_min": 14,
+          "height_max": 45,
+          "distinct_types": [
+            5,
+            9,
+            16,
+            17,
+            21
+          ],
+          "road_vertices": 0,
+          "has_objects": false,
+          "export_matches_dat": true
+        },
+        "geometry": {
+          "provenance": "dat+math",
+          "vertex_count": 81,
+          "triangle_count": 128,
+          "positions_sha256": "1bd8eb85e2a5075b24372352365b2ff7c3546fa607e4fbf4dc25fcd2d8b20e95",
+          "uvs_sha256": "6109b29b5bd9eb5163f1121e30bd71e2915f122fe2ee2112dc4932199b91032e",
+          "normals_sha256": "ea36a26901897c768e439b7ccf4221aec2437f93d91c9530f7dda235a60cafe2",
+          "topology_sha256": "77e03d4be264e458bda0d47bf90031b78f3c08c46b094e7703badfe9fbe8b8d8",
+          "split_bitmap_sha256": "73dd4bdf7434f03f52e9ec4dc86c91bd6538e1a08ae7a57d1deaec621642794b",
+          "edges": {
+            "west": [
+              20,
+              17,
+              14,
+              14,
+              14,
+              14,
+              14,
+              14,
+              19
+            ],
+            "east": [
+              45,
+              40,
+              33,
+              26,
+              19,
+              14,
+              14,
+              14,
+              14
+            ],
+            "south": [
+              20,
+              18,
+              18,
+              19,
+              22,
+              28,
+              34,
+              40,
+              45
+            ],
+            "north": [
+              19,
+              17,
+              14,
+              14,
+              14,
+              14,
+              14,
+              14,
+              14
+            ]
+          }
+        },
+        "seams": [
+          {
+            "neighbor": "0x9AC1",
+            "this_edge": "east",
+            "neighbor_edge": "west",
+            "equal": true
+          },
+          {
+            "neighbor": "0x99C2",
+            "this_edge": "north",
+            "neighbor_edge": "south",
+            "equal": true
+          }
+        ],
+        "control": {
+          "provenance": "export",
+          "kind": 1,
+          "res": 128,
+          "bytes_per_texel": 2,
+          "uniform_island": false,
+          "idx_sha256": "d72f6ff2e621429b5be69fbd9ab019e53cf6b9f6943d2ca89577da76fe91f483",
+          "wt_sha256": "e771bba7081a4b1d9a60ae93490e1d0f0fdf0e3f925e3e41d0ae6d2cd8da6974",
+          "idx_base_types": [
+            5,
+            9,
+            16,
+            17,
+            21
+          ],
+          "padded_res": 130,
+          "padded_idx_sha256": "9437efc3300b186d2190608a7cf9de55da85a18f05eb91db4d4f58d281d75df2",
+          "padded_wt_sha256": "185f8f2e42d999e59ab558964e8dc3639d072eae214d39fb14d4e8948b5234b6",
+          "gutter_orientation_ok": true,
+          "uv_params": {
+            "control_scale": [
+              5.1282051282051286e-05,
+              -5.1282051282051286e-05
+            ],
+            "control_offset": [
+              -150.63846153846154,
+              -190.02307692307693
+            ],
+            "control_texel": [
+              0.007692307692307693,
+              0.007692307692307693
+            ]
+          }
+        },
+        "placement": {
+          "provenance": "math",
+          "at_origin": [
+            2937600.0,
+            -3705600.0,
+            0.0
+          ],
+          "rebase_shift": [
+            2937600,
+            -3705600,
+            0
+          ],
+          "after_rebase": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rebase_invariant": true
+        }
+      }
+    },
+    {
+      "name": "distant_rebase",
+      "center_word": "0xFEFE",
+      "radius": 0,
+      "reason": "The furthest world corner (254,254 = ~49 km from origin) for world-origin rebasing invariance -- placement math must be exact and shift-invariant this far out (CSM shadow precision motivated rebasing; ADR 0003). ALSO a uniform-island control block on the grid boundary: 5 of its 8 in-bounds-by-<=255 neighbours are absent (coord 255 in a 0..254 grid), so it exercises the runtime's `N == nullptr` -> still-an-island path (the 1x1 control fast path).",
+      "source_dat_fingerprint": {
+        "file": "client_cell_1.dat",
+        "size": 348127232,
+        "sample_sha256": "292bd072a3bd542ebce5dc8ddbe1afdf9e2da416517c70dcfd30948e66cc0237"
+      },
+      "source_commit": "7cb9bb33070b",
+      "actw_version": 1,
+      "actc_version": 3,
+      "control_res": 128,
+      "vertex_dim": 9,
+      "landblock_count": 65025,
+      "block_meters": 192.0,
+      "baseline": {
+        "center_word": "0xFEFE",
+        "landblock": [
+          254,
+          254
+        ],
+        "radius": 0,
+        "actw": {
+          "provenance": "dat",
+          "record_sha256": "12a3fdd1efc9e0db24a71ca536d64a329de27c4a8a850a37bc92426ab5153fa1",
+          "height_min": 0,
+          "height_max": 0,
+          "distinct_types": [
+            20
+          ],
+          "road_vertices": 0,
+          "has_objects": false,
+          "export_matches_dat": true
+        },
+        "geometry": {
+          "provenance": "dat+math",
+          "vertex_count": 81,
+          "triangle_count": 128,
+          "positions_sha256": "3c052cb0eb68cf1843e086d94351243813f6a113e8617c3e1b721684a46812c3",
+          "uvs_sha256": "6109b29b5bd9eb5163f1121e30bd71e2915f122fe2ee2112dc4932199b91032e",
+          "normals_sha256": "fee304f510e06f78ed091ae70cd164ba948eebb82c8a3248c5bd69f7bcc2775a",
+          "topology_sha256": "5c91bc285fa43a76e85eb546880acf17f13d8a57413264a600176ba3fef6fa41",
+          "split_bitmap_sha256": "fc3f799a971eafbb0112967bb2583655b7a04905b787e0db9b5a81bafc63acc8",
+          "edges": {
+            "west": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "east": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "south": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "north": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        },
+        "seams": [],
+        "control": {
+          "provenance": "export",
+          "kind": 0,
+          "res": 128,
+          "bytes_per_texel": 2,
+          "uniform_island": true,
+          "idx_sha256": "4fb197676f8c88e4c527a59e5ac51e483fcb09399635e3dc542288e9c93ec87e",
+          "wt_sha256": "c35020473aed1b4642cd726cad727b63fff2824ad68cedd7ffb73c7cbd890479",
+          "idx_base_types": [
+            20
+          ],
+          "fast_path": "uniform_1x1",
+          "uniform_bytes": [
+            20,
+            20,
+            0,
+            0
+          ],
+          "uv_params": {
+            "control_scale": [
+              5.208333333333334e-05,
+              -5.208333333333334e-05
+            ],
+            "control_offset": [
+              -254.0,
+              -254.0
+            ],
+            "control_texel": [
+              1.0,
+              1.0
+            ]
+          }
+        },
+        "placement": {
+          "provenance": "math",
+          "at_origin": [
+            4876800.0,
+            -4876800.0,
+            0.0
+          ],
+          "rebase_shift": [
+            4876800,
+            -4876800,
+            0
+          ],
+          "after_rebase": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rebase_invariant": true
+        }
+      }
+    },
+    {
+      "name": "world_edge_clamp",
+      "center_word": "0x0A00",
+      "radius": 1,
+      "reason": "A world-edge landblock on the Y=0 boundary with real terrain (hvar 28): its south neighbours (Y=-1) do not exist, so the runtime's missing-neighbour one-sided-normal + own-edge-gutter clamp fallback is exercised here (the only category that hits it in a full grid).",
+      "source_dat_fingerprint": {
+        "file": "client_cell_1.dat",
+        "size": 348127232,
+        "sample_sha256": "292bd072a3bd542ebce5dc8ddbe1afdf9e2da416517c70dcfd30948e66cc0237"
+      },
+      "source_commit": "7cb9bb33070b",
+      "actw_version": 1,
+      "actc_version": 3,
+      "control_res": 128,
+      "vertex_dim": 9,
+      "landblock_count": 65025,
+      "block_meters": 192.0,
+      "baseline": {
+        "center_word": "0x0A00",
+        "landblock": [
+          10,
+          0
+        ],
+        "radius": 1,
+        "actw": {
+          "provenance": "dat",
+          "record_sha256": "5c18b71019fca11514d8da328feeb9b5110337ece981265ab7583e3161659c66",
+          "height_min": 0,
+          "height_max": 28,
+          "distinct_types": [
+            6,
+            10,
+            20
+          ],
+          "road_vertices": 0,
+          "has_objects": false,
+          "export_matches_dat": true
+        },
+        "geometry": {
+          "provenance": "dat+math",
+          "vertex_count": 81,
+          "triangle_count": 128,
+          "positions_sha256": "e6d7a683be2ef6891ba48816600d00550d356c8459f2dbc19836f9c9d864c982",
+          "uvs_sha256": "6109b29b5bd9eb5163f1121e30bd71e2915f122fe2ee2112dc4932199b91032e",
+          "normals_sha256": "a5162fc9afb9b7512875744dc0e79a54551b6fd7c5537e6a30ad616571b1df48",
+          "topology_sha256": "79f6ac5c4e6228b9b3184622c87a886a8b31c7f8b2217ca4f6e79df3a0d67d85",
+          "split_bitmap_sha256": "ffef3b05956020f71bd38eee9822850d67ed5d10e15d8cf494592b15e2a453ca",
+          "edges": {
+            "west": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "east": [
+              28,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "south": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              21,
+              24,
+              28
+            ],
+            "north": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        },
+        "seams": [
+          {
+            "neighbor": "0x0B00",
+            "this_edge": "east",
+            "neighbor_edge": "west",
+            "equal": true
+          },
+          {
+            "neighbor": "0x0A01",
+            "this_edge": "north",
+            "neighbor_edge": "south",
+            "equal": true
+          }
+        ],
+        "control": {
+          "provenance": "export",
+          "kind": 1,
+          "res": 128,
+          "bytes_per_texel": 2,
+          "uniform_island": false,
+          "idx_sha256": "6f00f0f3d1203015a59965f9519a0f9e6b682c3222e9fd24e114ee3d883731e3",
+          "wt_sha256": "41e97a29df6a2c41a3f09de9adecc727422a9037e8aa80fa3db299f82d26bfbd",
+          "idx_base_types": [
+            6,
+            10,
+            20
+          ],
+          "padded_res": 130,
+          "padded_idx_sha256": "abba759dafe1fb56382b38ef036bc518e8aa75cb49f4e39f366b6ab79266a394",
+          "padded_wt_sha256": "7ed4733d215bf96fcc5702655a6744e6d01f32d77cd70980749da944763dc450",
+          "gutter_orientation_ok": true,
+          "uv_params": {
+            "control_scale": [
+              5.1282051282051286e-05,
+              -5.1282051282051286e-05
+            ],
+            "control_offset": [
+              -9.838461538461539,
+              0.007692307692307693
+            ],
+            "control_texel": [
+              0.007692307692307693,
+              0.007692307692307693
+            ]
+          }
+        },
+        "placement": {
+          "provenance": "math",
+          "at_origin": [
+            192000.0,
+            -0.0,
+            0.0
+          ],
+          "rebase_shift": [
+            192000,
+            0,
+            0
+          ],
+          "after_rebase": [
+            0.0,
+            -0.0,
+            0.0
+          ],
+          "rebase_invariant": true
+        }
+      }
+    }
+  ]
+}

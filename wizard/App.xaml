@@ -1,0 +1,9 @@
+<Application x:Class="ACSetupWizard.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Startup is done in code-behind so CLI args (dev/test overrides, auto mode) can
+         be parsed before the window shows. -->
+    <Application.Resources>
+        <ResourceDictionary Source="Theme.xaml"/>
+    </Application.Resources>
+</Application>

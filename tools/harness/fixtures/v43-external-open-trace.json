@@ -1,0 +1,11 @@
+{
+  "description": "Sanitized live callback order for one external-container open",
+  "events": [
+    {"event": "approach", "iid": "root"},
+    {"event": "cancel_approach"},
+    {"event": "notice_enter", "iid": "root", "receiver": "notice_receiver"},
+    {"event": "setter_return", "iid": "root", "receiver": "external_ui", "committed_iid": "root"},
+    {"event": "notice_return"},
+    {"event": "close", "iid": "root"}
+  ]
+}

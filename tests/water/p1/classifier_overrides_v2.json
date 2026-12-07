@@ -1,0 +1,15 @@
+{
+  "authority": "ADR 0031 P5A reviewed whole-world classifier override selection; overrides resolve ambiguous bodies only, all other bodies come from the frozen geometric classifier",
+  "overrides": [
+    {
+      "class": "OceanCoastal",
+      "reason": "P0 component 0 is the large flat coastal body; type_0x10_missing_edge_count is 0 corpus-wide so Ocean vs Lake is not separable by geometry (design 2). Reviewed as Ocean/coastal; the frozen classifier would otherwise default it to Lake.",
+      "review_evidence": "ADR 0031 P5A reviewed override; tests/water/p0/references/classic_reference_matrix_v1.json:lake-component-00 supplies candidate scene evidence only",
+      "sample_count": 3236,
+      "seed_x": 1219,
+      "seed_y": 1547
+    }
+  ],
+  "schema": "mattekar.water-classifier-overrides.v2",
+  "source_identity_sha256": "088fd0ce1849294bb2e119b5d27f682230e1ccf38c69685bb4f40c4cb897a789"
+}

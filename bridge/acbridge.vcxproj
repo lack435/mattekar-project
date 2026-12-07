@@ -1,0 +1,351 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|Win32">
+      <Configuration>Debug</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|Win32">
+      <Configuration>Release</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{1F6E2A3B-7C4D-4E9A-9B21-AC1BR1DGE001}</ProjectGuid>
+    <RootNamespace>acbridge</RootNamespace>
+    <!-- x86 only: this DLL is injected into the 32-bit acclient.exe. -->
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <UseDebugLibraries Condition="'$(Configuration)'=='Debug'">true</UseDebugLibraries>
+    <UseDebugLibraries Condition="'$(Configuration)'=='Release'">false</UseDebugLibraries>
+    <CharacterSet>Unicode</CharacterSet>
+    <!-- Default to v143 (VS 2022); fall back to v145 when the v143 toolset is not installed
+         (VS 2026 ships v145 only). Override with /p:PlatformToolset=... to pin a toolset. -->
+    <PlatformToolset>v143</PlatformToolset>
+    <PlatformToolset Condition="!Exists('$(VCTargetsPath)\Platforms\$(Platform)\PlatformToolsets\v143')">v145</PlatformToolset>
+    <TargetName>acbridge</TargetName>
+  </PropertyGroup>
+
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\shared\include;$(ProjectDir)third_party\minhook\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <WarningLevel>Level4</WarningLevel>
+      <!-- Zero-warnings gate (CI + local): our code compiles clean at /W4, so treat any
+           warning as an error. Vendored third_party\minhook is exempted per-file below. -->
+      <TreatWarningAsError>true</TreatWarningAsError>
+      <Optimization Condition="'$(Configuration)'=='Release'">MaxSpeed</Optimization>
+      <RuntimeLibrary Condition="'$(Configuration)'=='Release'">MultiThreaded</RuntimeLibrary>
+      <RuntimeLibrary Condition="'$(Configuration)'=='Debug'">MultiThreadedDebug</RuntimeLibrary>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <!-- ole32: D3DService COM interception. imm32: Original View IME payload replay. -->
+      <AdditionalDependencies>ole32.lib;imm32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+
+  <ItemGroup>
+    <ClCompile Include="src\dllmain.cpp" />
+    <ClCompile Include="src\present_hook.cpp" />
+    <ClCompile Include="src\object_walk.cpp" />
+    <ClCompile Include="src\object_walk_environment.cpp" />
+    <ClCompile Include="src\object_walk_inventory.cpp" />
+    <ClCompile Include="src\object_walk_map_player.cpp" />
+    <ClCompile Include="src\object_walk_external.cpp" />
+    <ClCompile Include="src\object_walk_vendor.cpp" />
+    <ClCompile Include="src\object_walk_vitals.cpp" />
+    <ClCompile Include="src\object_walk_selection.cpp" />
+    <ClCompile Include="src\animation_part_capture.cpp" />
+    <ClCompile Include="src\nameplate_capture.cpp" />
+    <ClCompile Include="src\radar_capture.cpp" />
+    <ClCompile Include="src\selection_indicator.cpp" />
+    <ClCompile Include="src\action_bar_capture.cpp" />
+    <ClCompile Include="src\texmap_hook.cpp" />
+    <ClCompile Include="src\playscript_hook.cpp" />
+    <ClCompile Include="src\message_tap.cpp" />
+    <ClCompile Include="src\particle_capture.cpp" />
+    <ClCompile Include="src\particle_cell_capture.cpp" />
+    <ClCompile Include="src\particle_policy.cpp" />
+    <ClCompile Include="src\weather_capture.cpp" />
+    <ClCompile Include="src\sound_hook.cpp" />
+    <ClCompile Include="src\sound_egress.cpp" />
+    <ClCompile Include="src\sound_control.cpp" />
+    <ClCompile Include="src\overlay_capture.cpp" />
+    <ClCompile Include="src\legacy_frame_capture.cpp" />
+    <ClCompile Include="src\legacy_input.cpp" />
+    <ClCompile Include="src\cursor_cert.cpp" />
+    <ClCompile Include="src\d3dservice_hook.cpp" />
+    <ClCompile Include="src\input_apply.cpp" />
+    <ClCompile Include="src\client_capture.cpp" />
+    <ClCompile Include="src\client_lighting_phase.cpp" />
+    <ClCompile Include="src\client_weather.cpp" />
+    <ClCompile Include="src\device_rebuild.cpp" />
+    <ClCompile Include="src\display_reset_guard.cpp" />
+    <ClCompile Include="src\palette_restore.cpp" />
+    <ClCompile Include="src\retail_camera.cpp" />
+    <ClCompile Include="src\inventory_operation.cpp" />
+    <ClCompile Include="src\inventory_operation_hooks.cpp" />
+    <ClCompile Include="src\inventory_operation_dispatch.cpp" />
+    <ClCompile Include="src\crafting_capture.cpp" />
+    <ClCompile Include="src\character_buff_split.cpp" />
+    <ClCompile Include="src\character_capture.cpp" />
+    <ClCompile Include="src\character_operation.cpp" />
+    <ClCompile Include="src\preworld_capture.cpp" />
+    <ClCompile Include="src\preworld_capture_roster.cpp" />
+    <ClCompile Include="src\preworld_capture_proposal.cpp" />
+    <ClCompile Include="src\preworld_capture_creation_ui.cpp" />
+    <ClCompile Include="src\preworld_creation.cpp" />
+    <ClCompile Include="src\item_shortcut.cpp" />
+    <ClCompile Include="src\player_options.cpp" />
+    <ClCompile Include="src\spellbook.cpp" />
+    <ClCompile Include="src\retail_ui_layout.cpp" />
+    <ClCompile Include="src\social_capture.cpp" />
+    <ClCompile Include="src\social_capture_operations.cpp" />
+    <ClCompile Include="src\social_capture_gather.cpp" />
+    <ClCompile Include="src\client_dialog.cpp" />
+    <ClCompile Include="src\server_dialog.cpp" />
+    <ClCompile Include="src\barber_capture.cpp" />
+    <ClCompile Include="src\trade_capture.cpp" />
+    <ClCompile Include="src\spell_endowment.cpp" />
+    <ClCompile Include="src\minigame_capture.cpp" />
+    <ClCompile Include="src\book_capture.cpp" />
+    <ClCompile Include="src\inscription_capture.cpp" />
+    <ClCompile Include="src\moveto_watchdog.cpp" />
+    <ClCompile Include="src\magic_capture.cpp" />
+    <ClCompile Include="src\journal_capture.cpp" />
+    <ClCompile Include="src\title_capture.cpp" />
+    <ClCompile Include="src\housing_capture.cpp" />
+    <ClCompile Include="src\housing_capture_readers.cpp" />
+    <ClCompile Include="src\housing_capture_actions.cpp" />
+    <ClCompile Include="src\housing_capture_management.cpp" />
+    <ClCompile Include="src\link_status.cpp" />
+    <ClCompile Include="src\external_container_capture.cpp" />
+    <ClCompile Include="src\vendor_capture.cpp" />
+    <ClCompile Include="src\loadcomplete_hook.cpp" />
+    <ClCompile Include="src\portal_fast_hook.cpp" />
+    <ClCompile Include="src\spell_hit_target.cpp" />
+    <ClCompile Include="src\ui_events_hook.cpp" />
+    <ClCompile Include="src\examine_text_capture.cpp" />
+    <ClCompile Include="src\ui_events_hook_appraisal.cpp" />
+    <ClCompile Include="src\background_appraisal.cpp" />
+    <ClCompile Include="src\world_name_query.cpp" />
+    <ClCompile Include="src\retail_action.cpp" />
+    <ClCompile Include="src\lighting_apply.cpp" />
+    <ClCompile Include="src\idle_guard.cpp" />
+    <ClCompile Include="src\fps_unthrottle.cpp" />
+    <ClCompile Include="src\pointer_align_fix.cpp" />
+    <ClCompile Include="src\client_display.cpp" />
+    <ClCompile Include="src\dialog_log.cpp" />
+    <ClCompile Include="src\client_performance.cpp" />
+    <ClCompile Include="src\window_hide.cpp" />
+    <ClCompile Include="src\render_bypass.cpp" />
+    <ClCompile Include="src\sim_view_substitute.cpp" />
+    <ClCompile Include="src\gpu_priority.cpp" />
+    <ClCompile Include="src\unload_diag.cpp" />
+    <ClCompile Include="src\diag_log.cpp" />
+    <ClCompile Include="src\exit_watch.cpp" />
+    <!-- Vendored MinHook (third_party, ASCII/warning exempt per CLAUDE.md): silence its
+         W4 diagnostics and do NOT treat them as errors, so the /WX gate applies to our
+         code only. Keep these overrides if MinHook is ever updated. -->
+    <ClCompile Include="third_party\minhook\src\buffer.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <TreatWarningAsError>false</TreatWarningAsError>
+    </ClCompile>
+    <ClCompile Include="third_party\minhook\src\hook.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <TreatWarningAsError>false</TreatWarningAsError>
+    </ClCompile>
+    <ClCompile Include="third_party\minhook\src\trampoline.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <TreatWarningAsError>false</TreatWarningAsError>
+    </ClCompile>
+    <ClCompile Include="third_party\minhook\src\hde\hde32.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <TreatWarningAsError>false</TreatWarningAsError>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="..\shared\include\ac_bridge_protocol.h" />
+    <ClInclude Include="src\examine_text_capture.h" />
+    <ClInclude Include="src\examine_text_policy.h" />
+    <ClInclude Include="src\item_use_capture.h" />
+    <ClInclude Include="src\hook_profile.h" />
+    <ClInclude Include="src\item_lines_capture.h" />
+    <ClInclude Include="src\cursor_cert.h" />
+    <ClInclude Include="src\client_module.h" />
+    <ClInclude Include="src\present_hook.h" />
+    <ClInclude Include="src\unload_diag.h" />
+    <ClInclude Include="src\diag_log.h" />
+    <ClInclude Include="src\diag_ring.h" />
+    <ClInclude Include="src\exit_watch.h" />
+    <ClInclude Include="src\object_walk.h" />
+    <ClInclude Include="src\object_walk_internal.h" />
+    <ClInclude Include="src\nameplate_capture.h" />
+    <ClInclude Include="src\nameplate_policy.h" />
+    <ClInclude Include="src\radar_capture.h" />
+    <ClInclude Include="src\selection_indicator.h" />
+    <ClInclude Include="src\action_bar_capture.h" />
+    <ClInclude Include="src\texmap_hook.h" />
+    <ClInclude Include="src\playscript_hook.h" />
+    <ClInclude Include="src\message_tap.h" />
+    <ClInclude Include="src\particle_capture.h" />
+    <ClInclude Include="src\particle_cell_capture.h" />
+    <ClInclude Include="src\particle_capture_state.h" />
+    <ClInclude Include="src\particle_policy.h" />
+    <ClInclude Include="src\sound_hook.h" />
+    <ClInclude Include="src\sound_egress.h" />
+    <ClInclude Include="src\sound_control.h" />
+    <ClInclude Include="src\audio_mode_policy.h" />
+    <ClInclude Include="src\overlay_capture.h" />
+    <ClInclude Include="src\overlay_publish_policy.h" />
+    <ClInclude Include="src\overlay_capture_policy.h" />
+    <ClInclude Include="src\legacy_frame_capture.h" />
+    <ClInclude Include="src\legacy_input.h" />
+    <ClInclude Include="src\d3dservice_hook.h" />
+    <ClInclude Include="src\d3dservice_slot_policy.h" />
+    <ClInclude Include="src\input_apply.h" />
+    <ClInclude Include="src\client_capture.h" />
+    <ClInclude Include="src\client_lighting_phase.h" />
+    <ClInclude Include="src\client_weather.h" />
+    <ClInclude Include="src\client_weather_policy.h" />
+    <ClInclude Include="src\device_rebuild.h" />
+    <ClInclude Include="src\device_rebuild_policy.h" />
+    <ClInclude Include="src\display_reset_guard.h" />
+    <ClInclude Include="src\palette_restore.h" />
+    <ClInclude Include="src\display_reset_policy.h" />
+    <ClInclude Include="src\retail_camera.h" />
+    <ClInclude Include="src\retail_camera_policy.h" />
+    <ClInclude Include="src\inventory_operation.h" />
+    <ClInclude Include="src\character_buff_split.h" />
+    <ClInclude Include="src\character_buff_split_policy.h" />
+    <ClInclude Include="src\character_capture.h" />
+    <ClInclude Include="src\character_recovery.h" />
+    <ClInclude Include="src\character_skill_base_policy.h" />
+    <ClInclude Include="src\item_shortcut.h" />
+    <ClInclude Include="src\player_options.h" />
+    <ClInclude Include="src\retail_ui_layout.h" />
+    <ClInclude Include="src\player_option_channel.h" />
+    <ClInclude Include="src\social_capture.h" />
+    <ClInclude Include="src\client_dialog.h" />
+    <ClInclude Include="src\server_dialog.h" />
+    <ClInclude Include="..\shared\include\ac_server_dialog_policy.h" />
+    <ClInclude Include="src\barber_capture.h" />
+    <ClInclude Include="src\barber_policy.h" />
+    <ClInclude Include="src\trade_capture.h" />
+    <ClInclude Include="src\trade_policy.h" />
+    <ClInclude Include="src\spell_endowment.h" />
+    <ClInclude Include="src\spell_endowment_policy.h" />
+    <ClInclude Include="src\minigame_capture.h" />
+    <ClInclude Include="src\minigame_policy.h" />
+    <ClInclude Include="src\book_capture.h" />
+    <ClInclude Include="src\book_policy.h" />
+    <ClInclude Include="src\inscription_capture.h" />
+    <ClInclude Include="src\inscription_policy.h" />
+    <ClInclude Include="src\moveto_watchdog.h" />
+    <ClInclude Include="src\moveto_watchdog_policy.h" />
+    <ClInclude Include="src\title_capture.h" />
+    <ClInclude Include="src\housing_capture.h" />
+    <ClInclude Include="src\legacy_pstring.h" />
+    <ClInclude Include="src\link_status.h" />
+    <ClInclude Include="src\link_status_policy.h" />
+    <ClInclude Include="src\social_channel.h" />
+    <ClInclude Include="src\external_container_capture.h" />
+    <ClInclude Include="src\external_container_close_policy.h" />
+    <ClInclude Include="src\vendor_capture.h" />
+    <ClInclude Include="src\loadcomplete_hook.h" />
+    <ClInclude Include="src\portal_fast_hook.h" />
+    <ClInclude Include="src\script_type_ring.h" />
+    <ClInclude Include="src\spell_hit_target.h" />
+    <ClInclude Include="src\ui_events_hook.h" />
+    <ClInclude Include="src\selection_mana_policy.h" />
+    <ClInclude Include="src\background_appraisal.h" />
+    <ClInclude Include="src\appraisal_channel.h" />
+    <ClInclude Include="src\world_name_channel.h" />
+    <ClInclude Include="src\world_name_query.h" />
+    <ClInclude Include="src\retail_action.h" />
+    <ClInclude Include="src\retail_action_channel.h" />
+    <ClInclude Include="src\animation_emote_channel.h" />
+    <ClInclude Include="src\magic_cast_channel.h" />
+    <ClInclude Include="src\spell_selection_channel.h" />
+    <ClInclude Include="src\favorite_spell_cast_channel.h" />
+    <ClInclude Include="src\lighting_apply.h" />
+    <ClInclude Include="src\idle_guard.h" />
+    <ClInclude Include="src\fps_unthrottle.h" />
+    <ClInclude Include="src\pointer_align_fix.h" />
+    <ClInclude Include="src\client_display.h" />
+    <ClInclude Include="src\dialog_log.h" />
+    <ClInclude Include="src\client_display_policy.h" />
+    <ClInclude Include="src\client_performance.h" />
+    <ClInclude Include="src\client_performance_policy.h" />
+    <ClInclude Include="src\client_ui_hide_policy.h" />
+    <ClInclude Include="src\window_hide.h" />
+    <ClInclude Include="src\render_bypass.h" />
+    <ClInclude Include="src\sim_view_substitute.h" />
+    <ClInclude Include="src\gpu_priority.h" />
+    <ClInclude Include="src\render_mode_policy.h" />
+    <ClInclude Include="src\load_gate_policy.h" />
+    <ClInclude Include="..\shared\include\ac_cursor_cert_producer.h" />
+    <ClInclude Include="..\shared\include\ac_journal_policy.h" />
+    <ClInclude Include="..\shared\include\ac_legacy_frame_policy.h" />
+    <ClInclude Include="..\shared\include\ac_legacy_input_policy.h" />
+    <ClInclude Include="..\shared\include\ac_vendor_pricing.h" />
+    <ClInclude Include="src\action_bar_policy.h" />
+    <ClInclude Include="src\animation_part_capture.h" />
+    <ClInclude Include="..\shared\include\ac_animation_part_policy.h" />
+    <ClInclude Include="src\attachment_policy.h" />
+    <ClInclude Include="src\character_operation.h" />
+    <ClInclude Include="src\character_operation_policy.h" />
+    <ClInclude Include="src\chat_command_wire.h" />
+    <ClInclude Include="..\shared\include\combat_text_wire.h" />
+    <ClInclude Include="src\crafting_capture.h" />
+    <ClInclude Include="src\crafting_operation_policy.h" />
+    <ClInclude Include="src\creature_appraisal_policy.h" />
+    <ClInclude Include="src\decal_reload_policy.h" />
+    <ClInclude Include="src\draw_suppression.h" />
+    <ClInclude Include="..\shared\include\ac_solid_fixture.h" />
+    <ClInclude Include="src\hidden_client_policy.h" />
+    <ClInclude Include="src\housing_access_policy.h" />
+    <ClInclude Include="src\housing_capture_internal.h" />
+    <ClInclude Include="src\housing_profile_policy.h" />
+    <ClInclude Include="src\inventory_operation_internal.h" />
+    <ClInclude Include="src\inventory_operation_policy.h" />
+    <ClInclude Include="..\shared\include\inventory_player_traits_policy.h" />
+    <ClInclude Include="src\item_detail_extras.h" />
+    <ClInclude Include="src\item_examine_capture.h" />
+    <ClInclude Include="src\journal_capture.h" />
+    <ClInclude Include="src\magic_capture.h" />
+    <ClInclude Include="src\magic_capture_policy.h" />
+    <ClInclude Include="..\shared\include\magic_combat_text.h" />
+    <ClInclude Include="src\material_source.h" />
+    <ClInclude Include="src\object_table.h" />
+    <ClInclude Include="src\particle_visual_state.h" />
+    <ClInclude Include="src\playback_seq.h" />
+    <ClInclude Include="src\preworld_capture.h" />
+    <ClInclude Include="src\preworld_capture_internal.h" />
+    <ClInclude Include="src\preworld_creation.h" />
+    <ClInclude Include="src\preworld_creation_echo_reader.h" />
+    <ClInclude Include="src\preworld_creation_mutation_policy.h" />
+    <ClInclude Include="src\preworld_creation_policy.h" />
+    <ClInclude Include="src\preworld_deletion_policy.h" />
+    <ClInclude Include="src\preworld_publication_policy.h" />
+    <ClInclude Include="src\preworld_recovery.h" />
+    <ClInclude Include="src\session_logoff_channel.h" />
+    <ClInclude Include="src\social_capture_internal.h" />
+    <ClInclude Include="src\spell_favorite_channel.h" />
+    <ClInclude Include="src\system_text_wire.h" />
+    <ClInclude Include="src\ui_events_hook_internal.h" />
+    <ClInclude Include="src\vital_text.h" />
+    <ClInclude Include="src\weather_capture.h" />
+  </ItemGroup>
+
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

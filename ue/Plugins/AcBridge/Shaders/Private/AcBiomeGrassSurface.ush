@@ -1,0 +1,31 @@
+#ifndef AC_BIOME_GRASS_SURFACE_INCLUDED
+#define AC_BIOME_GRASS_SURFACE_INCLUDED
+
+float3 AcBiomeGrassSurface(float3 ExistingColor, float3 ExistingNormal,
+	float2 UV, float Tip, float Grass, out float3 BladeNormal)
+{
+	BladeNormal = ExistingNormal;
+	if (Grass < 0.5)
+	{
+		return ExistingColor;
+	}
+
+	float Height = saturate(Tip);
+	// Alpha is root-to-tip; UV0 is mesh-XY projected. Recover the transverse
+	// axis on each blade instead of assuming its UV chart follows blade length.
+	float2 Across = ddx(UV) * ddy(Height) - ddy(UV) * ddx(Height);
+	Across /= max(length(Across), 1e-8);
+	float Phase = dot(UV, Across) * 210.0;
+	float DetailFade = 1.0 - smoothstep(1.0, 3.5, abs(fwidth(Phase)));
+	float Fibers = lerp(0.5, 0.5 + 0.5 * cos(Phase), DetailFade);
+	float Pigment = 0.42 * lerp(0.55, 1.0, smoothstep(0.02, 0.65, Height));
+	float Luminance = dot(ExistingColor, float3(0.2126, 0.7152, 0.0722));
+	float3 Color = lerp(ExistingColor, Luminance * float3(0.90, 1.02, 0.78), 0.06);
+	Color *= Pigment * lerp(0.75, 1.0, Fibers);
+	float3 DryTip = Color * float3(1.06, 0.98, 0.84);
+	Color = lerp(Color, DryTip, smoothstep(0.86, 1.0, Height) * 0.18);
+	BladeNormal = normalize(ExistingNormal + float3(Across * (sin(Phase) * 0.08 * DetailFade), 0));
+	return Color;
+}
+
+#endif

@@ -1,0 +1,139 @@
+{
+  "_README": [
+    "Single source of truth for every third-party binary committed to this repo.",
+    "The blanket *.exe rule in .gitignore is negated per binary; each negation must",
+    "have an entry here. Verified by tools/check_vendored_binaries.py (a CI job and",
+    "the git pre-commit hook), so a binary swapped without a manifest edit -- or a",
+    "manifest edited without swapping the binary -- fails the gate instead of",
+    "drifting silently. Do not hand-edit sha256/size: replace the binary, then run",
+    "  python tools/check_vendored_binaries.py --update <path>",
+    "Fields: path (repo-relative, forward slashes), version, upstream (the release",
+    "the asset came from), asset (the downloaded file name), sha256 (lowercase),",
+    "size (bytes), notes (optional, one line).",
+    "",
+    "'provisioned' pins third-party inputs that are NOT committed but must be byte-identical on",
+    "every machine (ADR 0042; tools/third_party_plugins.py installs them). kind is one of:",
+    "  vendored-source     the upstream package a tracked tree was vendored FROM (provenance);",
+    "  fetched             downloaded from `url` at bootstrap into `install_dir` (gitignored);",
+    "  developer-supplied  licence-gated: each developer downloads `asset` from `upstream`",
+    "                      and installs it locally; never committed, never rehosted.",
+    "The checker validates this section's shape only; presence is verified by the installer.",
+    "Re-pin with: py tools/third_party_plugins.py pin <id> <file>."
+  ],
+  "provisioned": [
+    {
+      "id": "amd-fsr-plugin-source",
+      "kind": "vendored-source",
+      "version": "4.1.1",
+      "upstream": "https://gpuopen.com/learn/ue-fsr4/",
+      "asset": "UE-FSR-4_1_1.zip",
+      "sha256": "9ce745e25c4b86bbc0974258045690c9c80d4e524cd48359e20005528ee722c5",
+      "size": 2007843138,
+      "install_dir": "ue/Plugins/third_party/AMD/FSR",
+      "notes": "MIT plugin source (FSR-580 = UE 5.8), vendored trimmed: no Binaries/Win64, Intermediate, or SDK docs media; the signed DLLs are the fetched entry below. Rebuild the tree with `vendor-fsr`."
+    },
+    {
+      "id": "amd-fsr-fidelityfx-signedbin",
+      "kind": "fetched-files",
+      "version": "4.1.1",
+      "upstream": "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/tree/v2.3.0/Kits/FidelityFX/signedbin",
+      "asset": "FidelityFX-SDK-v2.3.0-signedbin",
+      "base_url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/v2.3.0/Kits/FidelityFX/signedbin/",
+      "sha256": "feea746bdc1489420446e59aeb89a2faece861d3c63bc2a9a0125ae020a5b457",
+      "size": 83458168,
+      "install_dir": "ue/Plugins/third_party/AMD/FSR/Source/fidelityfx-sdk/Kits/FidelityFX/signedbin",
+      "files": [
+        {
+          "name": "amd_fidelityfx_denoiser_dx12.dll",
+          "sha256": "48f1e5888ba6a0a3d59a98b9751e37c392b0f7b8c223d0082d5c1f40642879d3",
+          "size": 13782280
+        },
+        {
+          "name": "amd_fidelityfx_framegeneration_dx12.dll",
+          "sha256": "02297beedd285e822d3a64f314cf00faf378dcec0edc47ff0c4dd71b3a8c2f18",
+          "size": 40085776
+        },
+        {
+          "name": "amd_fidelityfx_loader_dx12.dll",
+          "sha256": "e2d85aa05a9bd9ed8b38935fdf5199372cca6f74c12015143bb6f945ee1608aa",
+          "size": 26376
+        },
+        {
+          "name": "amd_fidelityfx_loader_dx12.lib",
+          "sha256": "01d76ff0ae9db6dbb335a765991cc14cda207d2597803d9df983dc14ab504902",
+          "size": 2880
+        },
+        {
+          "name": "amd_fidelityfx_radiancecache_dx12.dll",
+          "sha256": "256db18d924c8cd38923d04e3ecd210695d3f0f796b240eab9663ad4d54e31a0",
+          "size": 798992
+        },
+        {
+          "name": "amd_fidelityfx_upscaler_dx12.dll",
+          "sha256": "d0dcccc74a43c44ba435b7a369b456e0970d8a4464e4bd683119b374f2c9fb46",
+          "size": 28761864
+        }
+      ],
+      "notes": "AMD FidelityFX SDK signed DLLs + loader .lib, binary-redistributable under AMD's notice (installed beside them from the tracked ue/Plugins/third_party/AMD/FSR/Source/fidelityfx-sdk/LICENSE-FidelityFX-SDK.md). Fetched file by file from AMD's own FidelityFX SDK repository at the release tag whose signedbin is byte-identical to the one the UE-FSR plugin package (version above) ships. Re-pin with `py tools/third_party_plugins.py pin-fsr <tag> --fsr-zip <UE-FSR package>`."
+    },
+    {
+      "id": "nvidia-dlss-streamline-plugins",
+      "kind": "developer-supplied",
+      "version": "8.8.0 (DLSS SR 310.9.1, Streamline 2.14.1, UE 5.8)",
+      "upstream": "https://developer.nvidia.com/rtx/dlss/get-started",
+      "asset": "2026.09.15_UE5.8_DLSS4.5Plugin_v8.8.0.zip",
+      "sha256": "05830ba47e5a34c402702db127d5876e024c52583f34f69582a6c6cf68e76e0a",
+      "size": 848527275,
+      "install_dir": "ue/Plugins/third_party/NVIDIA",
+      "plugins": [
+        "DLSS",
+        "StreamlineNGXCommon",
+        "StreamlineCore",
+        "StreamlineReflex",
+        "StreamlineDLSSG"
+      ],
+      "notes": "NVIDIA RTX SDK EULA (shipped in the package): redistributing the plugin source/SDK in source form is not permitted, so this public repo never commits or rehosts the package -- `install-nvidia` installs a developer's own download. The EULA does allow the SDK's redistributable runtime components in object code as incorporated into an application, subject to its distribution requirements (release checklist in ue/Plugins/third_party/README.md); that is the project's reading, not legal advice."
+    },
+    {
+      "id": "sentry-cli",
+      "kind": "fetched",
+      "version": "3.8.2",
+      "upstream": "https://github.com/getsentry/sentry-cli/releases/tag/3.8.2",
+      "asset": "sentry-cli-Windows-x86_64.exe",
+      "url": "https://github.com/getsentry/sentry-cli/releases/download/3.8.2/sentry-cli-Windows-x86_64.exe",
+      "sha256": "50009f23c49d6e9ff7624204c7035855303b49c5e326708ee783c1fdf783ac83",
+      "size": 13362176,
+      "install_dir": "dist/third_party/sentry-cli",
+      "notes": "Uploads release symbols (tools/release_symbols.py); fetched on first upload, release machines only."
+    }
+  ],
+  "binaries": [
+    {
+      "path": "tools/tilth/tilth.exe",
+      "version": "v0.9.0-lack.16",
+      "upstream": "https://github.com/lack435/tilth/releases/tag/v0.9.0-lack.16",
+      "asset": "tilth-x86_64-pc-windows-msvc.zip",
+      "sha256": "983f8716b379eb04572a5b149f222dd40113b00cf57411d5e28a6788db84df62",
+      "size": 37790720,
+      "notes": "Code-intelligence MCP server, built from the lack435 fork (C++ type support). Windows-only by design. Release archive: 5119181 bytes, SHA-256 d684d430ebfdcaa085ac3592a551d857894635fa8d0189190aea1d02d75d7630. See tools/tilth/README.md."
+    },
+    {
+      "path": "tools/cross-review/cross-review.exe",
+      "version": "v0.28.3",
+      "upstream": "https://github.com/lack435/simple-cross-model-review/releases/tag/v0.28.3",
+      "asset": "cross-review.exe",
+      "sha256": "028c73995452a187a496ff86cd00112fc5610ad3321d113e4b1f2b443aed4006",
+      "size": 3215872,
+      "notes": "Cross-model review MCP server. See tools/cross-review/README.md. On upgrade also refresh tools/cross-review/review-preamble.md and consult-preamble.md against src/prompt.rs DEFAULT_PREAMBLE / DEFAULT_CONSULT_PREAMBLE: they replace the built-ins and carry the repo Proportionality section."
+    },
+    {
+      "path": "tools/codex-imagegen/codex-imagegen.exe",
+      "version": "v0.1.0",
+      "upstream": "https://github.com/lack435/claude-codex-imagegen/releases/tag/v0.1.0",
+      "asset": "codex-imagegen.exe",
+      "sha256": "a59c883abde529d836a6d1e5fbf874f10dfd573d1d66d04d67394100243c82ad",
+      "size": 1379328,
+      "notes": "Image-generation MCP server for Claude Code over the local Codex CLI (built by upstream CI from d33591b57b0611ab2c1d3539b38dfaa23de290ce). See tools/codex-imagegen/README.md."
+    }
+  ]
+}

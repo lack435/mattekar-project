@@ -1,0 +1,46 @@
+{
+  "accepted_contract_max": 10,
+  "accepted_contract_min": 1,
+  "accepted_contract_revision": 8,
+  "built_against_base_content_id": "cae662172fd450bb0cd710a769079c05bfc5d8e35efa6576edc7d0377afdd4a2",
+  "catalog": {
+    "bytes": 1264,
+    "name": "rendition_catalog.bin",
+    "sha256": "25ba4ce36ec8e53378e38da8e1217e7dada977533a8c5dd6a6cc818c9fbd3dd8"
+  },
+  "commit_generation": 5,
+  "containers": [],
+  "corpus_id": "6b17b8fcc411a533c822a5117e33cf73fa6766739d7d36ac86dc4bea883af4fe",
+  "envelope": {
+    "bytes": 957,
+    "name": "rendition_pack.json",
+    "sha256": "074a06e1f4e5f9f8fe077538a649b3495e8e905f269f9dd855002ef6421e368f"
+  },
+  "install_record_checksum": "5700ca460e58874ee4308f5572dff1dabf36a34d01630bdffc7c004a0c16370d",
+  "local_content_id": "cc79f462c1aa0272e5d2f575833f515e18a27a85bc61e296fe27df15810164a9",
+  "local_pack_id": "local-pack",
+  "loose": [
+    {
+      "bytes": 5,
+      "name": "AcAssets/thing.uasset",
+      "sha256": "5de94d691ae3039a3f5d362fea9a35964fe0cc4ae44a6a84266d3614755c69b2"
+    }
+  ],
+  "producer_id": "mattekar-tools",
+  "producer_version": "1.0.0",
+  "record_version": 1,
+  "required_capabilities": [
+    {
+      "capability_id": "45e84635bc4803c5cc5d456c798a13d37a7fd184f76b012b01c01676d5ce46c0",
+      "capability_key": {
+        "identity": {
+          "project_slug": "base-cap"
+        },
+        "kind": 0,
+        "namespace": 5
+      }
+    }
+  ],
+  "schema": "mattekar.rendition-install.v1",
+  "state": 1
+}

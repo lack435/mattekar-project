@@ -1,0 +1,329 @@
+using System.Diagnostics;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using ACSetupWizard;
+using Microsoft.Win32;
+
+internal static partial class Program
+{
+    private const string OldVersion = "2026.09.28.1";
+    private const string NewVersion = "2026.09.29.1";
+
+    /// <summary>An installed root as setup leaves it: two versions whose Local sets hardlink a
+    /// sealed file from cache\, a read-only file, a junction out of the install, the front door (and a
+    /// set-aside one), current.json, update.json, the logs, and the player's Saved\ and
+    /// MattekarHost.cfg.</summary>
+    private static void FakeInstall(string root, string outside)
+    {
+        string cached = Path.Combine(PlayerLayout.CacheDirectory(root), "AcAssets", "corpus", "a.bin");
+        Directory.CreateDirectory(Path.GetDirectoryName(cached)!);
+        File.WriteAllBytes(cached, [1, 2, 3]);
+        foreach (string version in new[] { OldVersion, NewVersion })
+        {
+            string versionDir = PlayerLayout.VersionDirectory(root, version);
+            string local = Path.Combine(versionDir, "game", "Mattekar", "Content", "Mattekar", "Rendition", "Local", "Sets", "s");
+            Directory.CreateDirectory(local);
+            ChannelInstaller.LinkOrCopy(cached, Path.Combine(local, "a.bin"));
+            Directory.CreateDirectory(Path.Combine(versionDir, "setup"));
+            File.WriteAllBytes(Path.Combine(versionDir, "setup", "MattekarSetup.exe"), [4]);
+            File.WriteAllBytes(Path.Combine(versionDir, "game", "install.lock"), []);
+            PlayerLayout.WriteReleaseManifest(root, version, [5]);
+        }
+        True(LinkCount(cached) == 3, "the cache file and both Local sets are one file");
+        Seal(cached);
+        string readOnly = Path.Combine(PlayerLayout.VersionDirectory(root, NewVersion), "game", "read-only.txt");
+        File.WriteAllBytes(readOnly, [6]);
+        File.SetAttributes(readOnly, FileAttributes.ReadOnly);
+        Junction(Path.Combine(PlayerLayout.VersionDirectory(root, NewVersion), "game", "linked"), outside);
+
+        File.WriteAllBytes(Path.Combine(root, PlayerLayout.FrontDoorName), [7]);
+        File.WriteAllBytes(Path.Combine(root, PlayerLayout.FrontDoorName + ".old-0123"), [7]);
+        PlayerLayout.WriteCurrent(root, "beta", NewVersion, OldVersion);
+        PlayerLayout.RecordChannel(root, new Uri("https://cdn.example.test/player/"), "beta", null, root);
+        File.WriteAllText(Path.Combine(root, PlayerLayout.LogFileName), "log");
+        File.WriteAllText(Path.Combine(root, "update-check.log"), "log");
+        File.WriteAllText(Path.Combine(root, "frontdoor.log"), "log");
+        Directory.CreateDirectory(Path.Combine(root, "Saved", "Config"));
+        File.WriteAllText(Path.Combine(root, "Saved", "Config", "Game.ini"), "[settings]");
+        File.WriteAllText(Path.Combine(root, PlayerLayout.HostConfigName), "hide=1\n");
+    }
+
+    /// <summary>Seal a file as Local-set activation does (tools/rendition/activation_v1.py): an
+    /// Everyone entry that denies write and append data, through every name of the file.</summary>
+    private static void Seal(string path)
+    {
+        FileInfo file = new(path);
+        FileSecurity security = file.GetAccessControl();
+        security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.WorldSid, null),
+                                                        FileSystemRights.WriteData | FileSystemRights.AppendData,
+                                                        AccessControlType.Deny));
+        file.SetAccessControl(security);
+        Throws<UnauthorizedAccessException>(() => File.OpenWrite(path).Dispose());
+    }
+
+    private static void Junction(string link, string target)
+    {
+        using Process junction = Process.Start(new ProcessStartInfo("cmd.exe", ["/c", "mklink", "/J", link, target])
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true,
+        })!;
+        junction.WaitForExit();
+        Equal(0, junction.ExitCode, "junction created");
+    }
+
+    /// <summary>An uninstall entry under a scratch HKCU key, never the real Apps &amp; Features list,
+    /// and a Start-menu shortcut in a scratch folder, never the real Start menu.</summary>
+    private sealed class TestRegistry : IDisposable
+    {
+        private readonly TestDirectory _programs = new();
+
+        public string Parent { get; } = $@"Software\Mattekar\WizardTests\{Guid.NewGuid():N}";
+        public UninstallEntry Entry => new(Parent);
+        public StartMenuShortcut Shortcut => new(_programs.Path);
+
+        public void Dispose()
+        {
+            _programs.Dispose();
+            Registry.CurrentUser.DeleteSubKeyTree(Parent, throwOnMissingSubKey: false);
+            using RegistryKey? tests = Registry.CurrentUser.OpenSubKey(@"Software\Mattekar\WizardTests");
+            if (tests is not null && tests.SubKeyCount == 0 && tests.ValueCount == 0)
+            {
+                Registry.CurrentUser.DeleteSubKey(@"Software\Mattekar\WizardTests", throwOnMissingSubKey: false);
+            }
+        }
+    }
+
+    private static string[] Everything(string root) =>
+        Directory.EnumerateFileSystemEntries(root, "*", new EnumerationOptions
+        {
+            RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint,
+        }).Select(path => Path.GetRelativePath(root, path)).Order(StringComparer.OrdinalIgnoreCase).ToArray();
+
+    // The Apps & Features entry: written for the committed version, refreshed by an update, removed
+    // by the uninstaller; a redirected parent keeps rehearsals out of the real list.
+    private static Task UninstallEntryIsWrittenUpdatedAndRemoved()
+    {
+        using TestDirectory root = new();
+        using TestRegistry registry = new();
+        UninstallEntry entry = registry.Entry;
+        Directory.CreateDirectory(PlayerLayout.CacheDirectory(root.Path));
+        File.WriteAllBytes(Path.Combine(PlayerLayout.CacheDirectory(root.Path), "x.bin"), new byte[4096]);
+
+        Equal(null, entry.TryRegister(root.Path, OldVersion, 1 << 20), "registered");
+        string setup = Path.Combine(PlayerLayout.VersionDirectory(root.Path, OldVersion), "setup", "MattekarSetup.exe");
+        Equal($"\"{setup}\" --uninstall --root \"{root.Path}\"", entry.Read(root.Path, "UninstallString"),
+              "the uninstaller is the version's own setup");
+        Equal($"\"{setup}\" --uninstall --root \"{root.Path}\" --quiet", entry.Read(root.Path, "QuietUninstallString"),
+              "the quiet uninstaller");
+        Equal(OldVersion, entry.Read(root.Path, "DisplayVersion"), "version");
+        Equal(root.Path, entry.Read(root.Path, "InstallLocation"), "install location");
+        Equal(Path.Combine(root.Path, PlayerLayout.FrontDoorName), entry.Read(root.Path, "DisplayIcon"), "the front door's icon");
+        Equal(((1 << 20) + 4096) / 1024, entry.Read(root.Path, "EstimatedSize"), "release plus cache, in KiB");
+        Equal(1, entry.Read(root.Path, "NoModify"), "no modify");
+        Contains("Mattekar (", (string)entry.Read(root.Path, "DisplayName")!, "a non-default root names itself");
+        object? installed = entry.Read(root.Path, "InstallDate");
+
+        Equal(null, entry.TryRegister(root.Path, NewVersion, 2 << 20), "an update registers again");
+        Equal(NewVersion, entry.Read(root.Path, "DisplayVersion"), "the version follows the update");
+        Contains(NewVersion, (string)entry.Read(root.Path, "UninstallString")!, "and the uninstaller");
+        Equal(installed, entry.Read(root.Path, "InstallDate"), "the install date stays");
+
+        Equal("Mattekar", UninstallEntry.KeyName(PlayerLayout.DefaultRoot), "the default root's key");
+        Equal("Mattekar", UninstallEntry.KeyName(PlayerLayout.DefaultRoot + "\\"), "however it is spelled");
+        string other = UninstallEntry.KeyName(root.Path);
+        True(other.StartsWith("Mattekar-", StringComparison.Ordinal) && other.Length == 17, "another root's key");
+        Equal(other, UninstallEntry.KeyName(root.Path.ToUpperInvariant()), "stable for the same root");
+        using (RegistryKey? key = Registry.CurrentUser.OpenSubKey($@"{registry.Parent}\{other}"))
+        {
+            True(key is not null, "written under the given parent");
+        }
+
+        string? previous = Environment.GetEnvironmentVariable(UninstallEntry.ParentVariable);
+        try
+        {
+            Environment.SetEnvironmentVariable(UninstallEntry.ParentVariable, registry.Parent);
+            Equal(NewVersion, UninstallEntry.ForThisUser().Read(root.Path, "DisplayVersion"), "the variable redirects");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(UninstallEntry.ParentVariable, previous);
+        }
+        Throws<ArgumentException>(() => new UninstallEntry(@"HKEY_LOCAL_MACHINE\Software"));
+
+        entry.Remove(root.Path);
+        Equal(null, entry.Read(root.Path, "DisplayVersion"), "removed");
+        entry.Remove(root.Path);   // twice is fine
+        return Task.CompletedTask;
+    }
+
+    // Nothing is removed while setup, a program from the install, or an open lease holds it.
+    private static Task UninstallRefusesWhileInUse()
+    {
+        using TestDirectory root = new();
+        using TestDirectory outside = new();
+        using TestRegistry registry = new();
+        FakeInstall(root.Path, outside.Path);
+        registry.Entry.Write(root.Path, NewVersion, "setup.exe", 1);
+        string[] before = Everything(root.Path);
+        List<string> log = new();
+
+        using (FileStream setupRunning = PlayerLayout.Lock(root.Path))
+        {
+            UninstallResult result = Uninstaller.Remove(root.Path, true, registry.Entry, registry.Shortcut, null, log.Add);
+            Contains("setup is running", result.Refusal ?? "", "a running setup");
+        }
+        // The runtime's shared install lease in the previous version (a game still running from it).
+        string lease = Path.Combine(PlayerLayout.VersionDirectory(root.Path, OldVersion), "game", "install.lock");
+        using (FileStream running = new(lease, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
+        {
+            UninstallResult result = Uninstaller.Remove(root.Path, true, registry.Entry, registry.Shortcut, null, log.Add);
+            Contains($"Mattekar {OldVersion} is in use", result.Refusal ?? "", "an open lease");
+        }
+        // A program running from the install (here a copy of ping standing in for the host).
+        string host = Path.Combine(PlayerLayout.VersionDirectory(root.Path, NewVersion), "game", PlayerLayout.HostName);
+        File.Copy(Path.Combine(Environment.SystemDirectory, "PING.EXE"), host);
+        using (Process process = Process.Start(new ProcessStartInfo(host, ["-n", "60", "127.0.0.1"])
+               { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true })!)
+        {
+            try
+            {
+                string why = Uninstaller.WhyNot(root.Path) ?? "";
+                Contains($"{PlayerLayout.HostName} (process {process.Id})", why, "names what runs");
+                Contains("Close it first", Uninstaller.Remove(root.Path, true, registry.Entry, registry.Shortcut, null,
+                                                              log.Add).Refusal ?? "", "refused");
+            }
+            finally
+            {
+                process.Kill();
+                process.WaitForExit();
+            }
+        }
+        File.Delete(host);
+        Equal(string.Join("|", before), string.Join("|", Everything(root.Path)), "nothing was removed or moved");
+        Equal(NewVersion, registry.Entry.Read(root.Path, "DisplayVersion"), "the entry stays");
+        Contains("no Mattekar install", Uninstaller.WhyNot(outside.Path) ?? "", "a folder that is not an install");
+        // A folder that happens to have versions\ and cache\ of its own (a home folder) is not one either.
+        Directory.CreateDirectory(Path.Combine(outside.Path, "versions", "notes"));
+        Directory.CreateDirectory(Path.Combine(outside.Path, "cache"));
+        Contains("no Mattekar install", Uninstaller.Remove(outside.Path, true, registry.Entry, registry.Shortcut, null,
+                                                           log.Add).Refusal ?? "", "refused");
+        True(Directory.Exists(Path.Combine(outside.Path, "versions", "notes"))
+             && Directory.Exists(Path.Combine(outside.Path, "cache")), "and untouched");
+
+        True(Uninstaller.Remove(root.Path, true, registry.Entry, registry.Shortcut, null, log.Add).Complete, "removed once nothing runs");
+        return Task.CompletedTask;
+    }
+
+    // Everything Mattekar put there goes -- sealed, hardlinked, read-only files included, and a
+    // junction without its target -- while the player's settings stay unless asked, and what is not
+    // Mattekar's is never touched.
+    private static Task UninstallRemovesTheInstall()
+    {
+        using TestDirectory outside = new();
+        File.WriteAllText(Path.Combine(outside.Path, "sentinel.txt"), "not Mattekar's");
+
+        using (TestDirectory root = new())
+        using (TestRegistry registry = new())
+        {
+            FakeInstall(root.Path, outside.Path);
+            File.WriteAllText(Path.Combine(root.Path, "notes.txt"), "the player's own file");
+            registry.Entry.Write(root.Path, NewVersion, "setup.exe", 1);
+            UninstallResult kept = Uninstaller.Remove(root.Path, false, registry.Entry, registry.Shortcut, null, _ => { });
+            True(kept.Complete, $"removed: {string.Join(", ", kept.Left)}");
+            True(kept.SettingsKept, "settings kept");
+            Equal(string.Join("|", ["MattekarHost.cfg", "notes.txt", "Saved", @"Saved\Config", @"Saved\Config\Game.ini"]),
+                  string.Join("|", Everything(root.Path)), "only the settings and the player's own file stay");
+            Equal(Path.Combine(root.Path, "notes.txt"), string.Join("|", kept.Foreign), "the foreign file is reported");
+            Equal(null, registry.Entry.Read(root.Path, "DisplayVersion"), "the entry is gone");
+        }
+        True(File.Exists(Path.Combine(outside.Path, "sentinel.txt")), "the junction was removed, not followed");
+
+        using (TestDirectory root = new())
+        using (TestRegistry registry = new())
+        {
+            FakeInstall(root.Path, outside.Path);
+            // Saved\ as a junction out of the install (a player who moved it): the link goes, not its target.
+            Directory.Delete(Path.Combine(root.Path, "Saved"), recursive: true);
+            Junction(Path.Combine(root.Path, "Saved"), outside.Path);
+            UninstallResult all = Uninstaller.Remove(root.Path, true, registry.Entry, registry.Shortcut, null, _ => { });
+            True(all.Complete && !all.SettingsKept, "everything removed");
+            False(Directory.Exists(root.Path), "the root itself is gone");
+        }
+        True(File.Exists(Path.Combine(outside.Path, "sentinel.txt")), "still not followed");
+        return Task.CompletedTask;
+    }
+
+    // The Start-menu shortcut (ADR 0054) starts the install's front door and goes with the install;
+    // one the player pointed somewhere else stays.
+    private static Task UninstallRemovesOnlyItsOwnShortcut()
+    {
+        using TestDirectory outside = new();
+        using (TestDirectory root = new())
+        using (TestRegistry registry = new())
+        {
+            FakeInstall(root.Path, outside.Path);
+            registry.Shortcut.Write(root.Path);
+            Equal(Path.Combine(root.Path, PlayerLayout.FrontDoorName), registry.Shortcut.Target(), "starts the front door");
+            True(Uninstaller.Remove(root.Path, true, registry.Entry, registry.Shortcut, null, _ => { }).Complete, "removed");
+            False(File.Exists(registry.Shortcut.LinkPath), "the shortcut went with the install");
+        }
+        using (TestDirectory root = new())
+        using (TestRegistry registry = new())
+        {
+            FakeInstall(root.Path, outside.Path);
+            registry.Shortcut.Write(outside.Path);   // the player repointed it
+            True(Uninstaller.Remove(root.Path, true, registry.Entry, registry.Shortcut, null, _ => { }).Complete, "removed");
+            Equal(Path.Combine(outside.Path, PlayerLayout.FrontDoorName), registry.Shortcut.Target(), "the repointed shortcut stays");
+        }
+        return Task.CompletedTask;
+    }
+
+    // Run from a version's own setup (as Apps & Features does), the uninstaller removes everything
+    // but its own folder, which a hidden cmd removes once it exits -- then versions\ and the root,
+    // each only if empty.
+    private static async Task UninstallRemovesItsOwnFolderAfterExit()
+    {
+        using TestDirectory outside = new();
+        using TestDirectory root = new();
+        using TestRegistry registry = new();
+        FakeInstall(root.Path, outside.Path);
+        string setup = Path.Combine(PlayerLayout.VersionDirectory(root.Path, NewVersion), "setup");
+        UninstallResult result;
+        Process? cleanup;
+        // The running setup's image: open, so it cannot be removed until "setup exits".
+        using (FileStream running = new(Path.Combine(setup, "MattekarSetup.exe"), FileMode.Open, FileAccess.Read,
+                                        FileShare.Read))
+        {
+            result = Uninstaller.Remove(root.Path, false, registry.Entry, registry.Shortcut, setup, _ => { });
+            True(result.Complete, $"removed: {string.Join(", ", result.Left)}");
+            Equal(setup, result.Pending, "its own folder is pending");
+            Equal(string.Join("|", ["MattekarHost.cfg", "Saved", @"Saved\Config", @"Saved\Config\Game.ini", "versions",
+                                     $@"versions\{NewVersion}", $@"versions\{NewVersion}\setup",
+                                     $@"versions\{NewVersion}\setup\MattekarSetup.exe"]),
+                  string.Join("|", Everything(root.Path)), "only its own folder and the settings are left");
+            cleanup = Uninstaller.RemoveAfterExit(setup, root.Path);
+            True(cleanup is not null, "the removal is scheduled");
+            await Task.Delay(TimeSpan.FromSeconds(2));
+            True(File.Exists(Path.Combine(setup, "MattekarSetup.exe")), "not while it runs");
+        }
+        using (cleanup)
+        {
+            True(cleanup!.WaitForExit(TimeSpan.FromSeconds(90)), "the cleanup finishes");
+        }
+        Equal(string.Join("|", ["MattekarHost.cfg", "Saved", @"Saved\Config", @"Saved\Config\Game.ini"]),
+              string.Join("|", Everything(root.Path)), "its folder and the empty versions\\ went; the settings stay");
+
+        // With the settings gone too, the root goes with the last folder.
+        File.Delete(Path.Combine(root.Path, PlayerLayout.HostConfigName));
+        Directory.Delete(Path.Combine(root.Path, "Saved"), recursive: true);
+        Directory.CreateDirectory(setup);
+        File.WriteAllBytes(Path.Combine(setup, "MattekarSetup.exe"), [1]);
+        using (Process last = Uninstaller.RemoveAfterExit(setup, root.Path)!)
+        {
+            True(last.WaitForExit(TimeSpan.FromSeconds(90)), "the cleanup finishes");
+        }
+        False(Directory.Exists(root.Path), "the root is gone");
+        Equal(null, Uninstaller.RemoveAfterExit(Path.Combine(root.Path, "100%", "setup"), root.Path),
+              "a path cmd would expand is left alone");
+    }
+}

@@ -1,0 +1,49 @@
+name: Public CI
+
+# The public repository's CI. It is committed in the private source repository too, where
+# the job's `if` keeps it inert: the job runs only in lack435/mattekar-project. Once that
+# repository is public, a fork's PR runs in its context too, so it is checked. The
+# source repository runs ci.yml on self-hosted runners, which must never run fork PRs, so
+# ci.yml is never published and this file is the only workflow the public repository gets.
+#
+# GitHub-hosted Linux only. tools/public_ci.py is the whole check list (byte-level gates,
+# the Python suites, fixture replays, a syntax check of the Frida probes). The Win32
+# bridge, the UE Win64 target and setup need MSVC, the engine fork and retail DATs, so
+# they are not covered here; maintainers build them privately when importing a PR.
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Portable checks
+    if: ${{ github.repository == 'lack435/mattekar-project' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install harness Python dependencies
+        run: python -m pip install --quiet -r tools/harness/requirements.txt
+
+      - name: Run the public checks
+        run: python -B tools/public_ci.py

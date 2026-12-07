@@ -1,0 +1,243 @@
+#pragma once
+
+// Pure presentation math for the ADR 0015 weather-lighting overlay. Keep this
+// independent of UE types so compile-time checks cover the values composed by
+// UAcWeatherDomain and applied by UAcLightingController.
+namespace AcWeatherMath
+{
+	// Transport the directional field around a nearby absolute-world anchor.
+	// With unchanged direction this is zero even if the player moves or rebases.
+	constexpr double WindPhaseCorrection(double AnchorX, double AnchorY,
+		double PreviousX, double PreviousY, double CurrentX, double CurrentY)
+	{
+		return AnchorX * (PreviousX - CurrentX) + AnchorY * (PreviousY - CurrentY);
+	}
+
+	constexpr float WindTransitionSeconds(float ForcedStrength, float TargetStrength,
+		float CurrentStrength, float DirectionDot)
+	{
+		return ForcedStrength < 0.0f && TargetStrength < CurrentStrength && DirectionDot > 0.0f
+			? 18.0f : 3.0f;
+	}
+	static_assert(WindTransitionSeconds(-1, 0.35f, 1, 0.35f) == 18, "clearing eases over several gusts");
+	static_assert(WindTransitionSeconds(-1, 1, 0.35f, 0.35f) == 3, "storm builds promptly");
+	static_assert(WindTransitionSeconds(0, 0, 1, 0) == 3, "explicit calm remains responsive");
+	static_assert(WindTransitionSeconds(0.35f, 0.35f, 1, 0.35f) == 3, "strength overrides remain responsive");
+	static_assert(WindTransitionSeconds(-1, 0.35f, 1, -0.35f) == 3, "reversal remains responsive");
+	static_assert(WindTransitionSeconds(-1, 0.35f, 1, 0) == 3, "perpendicular turn is not subsidence");
+
+	constexpr float Clamp01(float Value)
+	{
+		return Value < 0.0f ? 0.0f : (Value > 1.0f ? 1.0f : Value);
+	}
+
+	constexpr float CloudShadow(float Coverage, float RainIntensity, bool bStorm)
+	{
+		return Clamp01(Coverage * 0.28f + RainIntensity * 0.22f + (bStorm ? 0.12f : 0.0f));
+	}
+
+	// The time-of-day haze layer (day or night anchor) blended into the weather fog: Haze is
+	// the fraction of the combined density the haze adds over the weather fog.
+	constexpr float HazeFogStart(float WeatherStart, float HazeStart, float HazeDensity, float Haze)
+	{
+		return HazeDensity > 0.0f ? WeatherStart + (HazeStart - WeatherStart) * Clamp01(Haze) : WeatherStart;
+	}
+
+	// Beyond the High 15x15-landblock ground window (~2.2 km corner) and its horizon ring, but
+	// before the 3-7 km cloud base and 200 km moon sprites. A 100 km cutoff
+	// spared the moon discs while still blacking out the clouds below them. The live cutoff
+	// follows the ground window (AcGroundWindow::SkyFogCutoffCm): this one, or past a larger ring.
+	inline constexpr float SkyFogCutoffCm = 250000.0f;
+
+	// The client's fog_far is where its fog turns opaque, not where fog ends: a UE cutoff
+	// there would leave every ridge between fog_far and the ground window unfogged.
+	// Cut the weather fog off only past the ground window, so the sky stays clear.
+	constexpr float WeatherFogCutoff(float FogFarCm, bool bFloorActive, float SkyCutoffCm = SkyFogCutoffCm)
+	{
+		return FogFarCm > 0.0f || bFloorActive ? (FogFarCm > SkyCutoffCm ? FogFarCm : SkyCutoffCm) : 0.0f;
+	}
+	static_assert(WeatherFogCutoff(110000, false) == SkyFogCutoffCm, "rain fog covers ridges past fog_far");
+	static_assert(WeatherFogCutoff(400000, false) == 400000, "a fog_far past the ground window keeps it");
+	static_assert(WeatherFogCutoff(0, true) == SkyFogCutoffCm, "a rain/overcast floor keeps the sky clear");
+	static_assert(WeatherFogCutoff(0, false) == 0, "no weather fog leaves no cutoff");
+
+	constexpr float HazeFogCutoff(float WeatherCutoff, float HazeDensity, float Haze, float ClimateHaze,
+		float SkyCutoffCm = SkyFogCutoffCm)
+	{
+		return ClimateHaze > 0.001f ? 0.0f :
+			(WeatherCutoff > 0.0f ? WeatherCutoff + (SkyCutoffCm - WeatherCutoff) * Clamp01(Haze) :
+				(HazeDensity > 0.0f && Haze > 0.0f ? SkyCutoffCm : 0.0f));
+	}
+	static_assert(HazeFogStart(3500, 20000, 0, 0) == 3500, "disabled night haze retains weather start");
+	static_assert(HazeFogStart(3500, 20000, 0.04f, 1) == 20000, "clear night protects nearby gameplay");
+	static_assert(HazeFogStart(3500, 20000, 0.04f, 0.999f) > 19980,
+		"weather onset does not jump the night boundary toward the camera");
+	static_assert(HazeFogStart(3500, 20000, 0.04f, 0) == 3500, "dominant weather retains its near start");
+	static_assert(HazeFogStart(20000, 3500, 0.04f, 0) == 20000, "a dormant haze anchor leaves the weather start");
+	static_assert(HazeFogCutoff(0, 0.04f, 0, 0) == 0, "a dormant haze anchor leaves the weather cutoff");
+	static_assert(HazeFogCutoff(110000, 0.04f, 1, 0) == 250000,
+		"night haze excludes sky even when rain fog is present");
+	static_assert(HazeFogCutoff(110000, 0.04f, 0, 0) == 110000,
+		"weather-dominant dusk/dawn retains its cutoff without a jump");
+	static_assert(HazeFogCutoff(110000, 0.04f, 0.5f, 0) == 180000, "mixed fog interpolates the cutoff");
+	static_assert(HazeFogCutoff(110000, 0, 0, 0) == 110000, "disabled night haze retains weather cutoff");
+	static_assert(HazeFogCutoff(110000, 0.04f, 1, 1) == 0, "snow and climate haze retain sky coverage");
+
+	constexpr float SnowStormAtmosphere(float SnowIntensity)
+	{
+		const float Heavy = Clamp01((SnowIntensity - 0.5f) * 2.0f);
+		return Heavy * Heavy * (3.0f - 2.0f * Heavy);
+	}
+	static_assert(SnowStormAtmosphere(0.0f) == 0.0f, "other precipitation leaves the sky unchanged");
+	static_assert(SnowStormAtmosphere(0.4f) == 0.0f, "light snowfall retains the ordinary sky");
+	static_assert(SnowStormAtmosphere(0.75f) == 0.5f, "heavy snow builds the overcast gradually");
+	static_assert(SnowStormAtmosphere(1.0f) == 1.0f, "full snowfall reaches the blizzard atmosphere");
+
+	constexpr float CloudTravelScale(float Strength)
+	{
+		// Multiplied by the wind vector: final speed follows strength squared.
+		return 40000.0f * Clamp01(Strength);
+	}
+
+	constexpr float CloudStormBreakup(float RainIntensity, bool bStorm)
+	{
+		return bStorm ? 0.45f * Clamp01(RainIntensity) : 0.0f;
+	}
+
+	static_assert(CloudTravelScale(0.0f) == 0.0f, "calm clouds stop");
+	static_assert(CloudTravelScale(1.0f) == 40000.0f, "accepted heavy storm speed");
+	static_assert(CloudTravelScale(0.5f) * 0.5f == 10000.0f, "lighter wind slows cloud travel");
+	static_assert(CloudStormBreakup(1.0f, false) == 0.0f, "ordinary rain retains authored coverage");
+	static_assert(CloudStormBreakup(1.0f, true) == 0.45f, "storm retains accepted openings");
+
+	constexpr float SkylightMultiplier(float CloudShadowAmount)
+	{
+		return 1.0f - Clamp01(CloudShadowAmount) * 0.24f;
+	}
+
+	constexpr float SunDesaturation(float Coverage, float RainIntensity)
+	{
+		return Clamp01(Coverage * 0.18f + RainIntensity * 0.32f);
+	}
+
+	constexpr float ExposureOffset(float Coverage, float RainIntensity, bool bStorm)
+	{
+		return -(Coverage * 0.08f + RainIntensity * 0.14f + (bStorm ? 0.08f : 0.0f));
+	}
+
+	constexpr float ColorGradeWeight(float Coverage, float RainIntensity)
+	{
+		return Clamp01(Coverage * 0.12f + RainIntensity * 0.18f);
+	}
+
+	constexpr float LightningExposure(float Envelope, bool bReduced)
+	{
+		return Clamp01(Envelope) * (bReduced ? 0.35f : 1.15f);
+	}
+
+	constexpr float ThunderDelaySeconds(float DistanceMeters)
+	{
+		return DistanceMeters <= 0.0f ? 0.0f : DistanceMeters / 343.0f;
+	}
+
+	constexpr unsigned int Mix32(unsigned int Value)
+	{
+		Value ^= Value >> 16;
+		Value *= 0x7feb352du;
+		Value ^= Value >> 15;
+		Value *= 0x846ca68bu;
+		return Value ^ (Value >> 16);
+	}
+
+	constexpr float LightningUnit(unsigned int WeatherEpoch, unsigned int EventIndex, unsigned int Salt)
+	{
+		return static_cast<float>(Mix32(WeatherEpoch ^ (EventIndex * 0x9e3779b9u) ^ Salt) & 0x00ffffffu) /
+			static_cast<float>(0x01000000u);
+	}
+
+	constexpr float LightningIntervalSeconds(unsigned int WeatherEpoch, unsigned int EventIndex)
+	{
+		return 8.0f + LightningUnit(WeatherEpoch, EventIndex, 0x494e5456u) * 14.0f;
+	}
+
+	constexpr float LightningDistanceMeters(unsigned int WeatherEpoch, unsigned int EventIndex)
+	{
+		return 300.0f + LightningUnit(WeatherEpoch, EventIndex, 0x44495354u) * 1100.0f;
+	}
+
+	static_assert(CloudShadow(0.0f, 0.0f, false) == 0.0f, "clear weather leaves sunlight unchanged");
+	static_assert(SkylightMultiplier(0.0f) == 1.0f, "clear weather leaves ambient unchanged");
+	static_assert(LightningExposure(1.0f, true) == 0.35f, "reduced flashes stay within the ADR limit");
+	static_assert(LightningExposure(0.0f, false) == 0.0f, "idle lightning has no exposure contribution");
+	static_assert(ThunderDelaySeconds(343.0f) == 1.0f, "thunder delay follows the speed of sound");
+	static_assert(LightningIntervalSeconds(17u, 0u) == LightningIntervalSeconds(17u, 0u),
+		"the first deadline repeats exactly for an epoch");
+	static_assert(LightningIntervalSeconds(17u, 1u) == LightningIntervalSeconds(17u, 1u),
+		"subsequent deadlines repeat exactly for an epoch and event index");
+	static_assert(LightningIntervalSeconds(17u, 0u) != LightningIntervalSeconds(17u, 1u),
+		"event indices produce a sequence rather than one repeated interval");
+	static_assert(LightningDistanceMeters(17u, 0u) >= 300.0f && LightningDistanceMeters(17u, 0u) < 1400.0f,
+		"deterministic bolt distance stays within the authored range");
+
+	// The one breeze of every enclosed cell, whatever the weather outside. Each cycle holds the
+	// last heading, then swings to the next one at a hashed moment, so the turns come irregularly.
+	inline constexpr double DungeonBreezeCycleSeconds = 60.0;
+	inline constexpr double DungeonBreezeSwingSeconds = 20.0;
+	// A storm outside eases into the breeze this fast, not over a weather subsidence's 18 seconds.
+	inline constexpr float DungeonBreezeResponseSeconds = 3.0f;
+
+	struct FDungeonBreeze
+	{
+		float HeadingDegrees = 0.0f;
+		float Strength = 0.0f;
+	};
+
+	constexpr double DungeonBreezeUnit(long long Cycle, unsigned int Salt)
+	{
+		return static_cast<double>(Mix32(static_cast<unsigned int>(Cycle) * 0x9e3779b9u ^ Salt) & 0x00ffffffu) /
+			static_cast<double>(0x01000000u);
+	}
+
+	// Stepping by about the golden angle never repeats a look and always turns far enough to read
+	// as a change. Unwrapped, so a swing is a plain interpolation that never passes through calm.
+	constexpr double DungeonBreezeHeading(long long Cycle)
+	{
+		return static_cast<double>(Cycle) * 137.5 + (DungeonBreezeUnit(Cycle, 0x48454144u) - 0.5) * 60.0;
+	}
+
+	// Strength wanders a sixth either side of Centre, so 0.3 stays within 0.25 to 0.35.
+	constexpr double DungeonBreezeStrength(long long Cycle, float Centre)
+	{
+		return Centre * (1.0 + (DungeonBreezeUnit(Cycle, 0x42524545u) * 2.0 - 1.0) / 6.0);
+	}
+
+	constexpr FDungeonBreeze DungeonBreeze(double Seconds, float Centre)
+	{
+		const double Clock = Seconds > 0.0 ? Seconds : 0.0;
+		const long long Cycle = static_cast<long long>(Clock / DungeonBreezeCycleSeconds);
+		const double Start = DungeonBreezeUnit(Cycle, 0x54494d45u) * (DungeonBreezeCycleSeconds - DungeonBreezeSwingSeconds);
+		const double Into = Clock - static_cast<double>(Cycle) * DungeonBreezeCycleSeconds;
+		const double Raw = (Into - Start) / DungeonBreezeSwingSeconds;
+		const double Linear = Raw < 0.0 ? 0.0 : (Raw > 1.0 ? 1.0 : Raw);
+		const double Swing = Linear * Linear * (3.0 - 2.0 * Linear);
+		const double Heading = DungeonBreezeHeading(Cycle - 1) +
+			(DungeonBreezeHeading(Cycle) - DungeonBreezeHeading(Cycle - 1)) * Swing;
+		const double Strength = DungeonBreezeStrength(Cycle - 1, Centre) +
+			(DungeonBreezeStrength(Cycle, Centre) - DungeonBreezeStrength(Cycle - 1, Centre)) * Swing;
+		const double Turns = static_cast<double>(static_cast<long long>(Heading / 360.0)) - (Heading < 0.0 ? 1.0 : 0.0);
+		return {static_cast<float>(Heading - Turns * 360.0), static_cast<float>(Strength)};
+	}
+	static_assert(DungeonBreeze(59.999, 0.3f).HeadingDegrees - DungeonBreeze(60.0, 0.3f).HeadingDegrees < 0.01f &&
+		DungeonBreeze(60.0, 0.3f).HeadingDegrees - DungeonBreeze(59.999, 0.3f).HeadingDegrees < 0.01f,
+		"a cycle ends on the heading the next one starts from");
+	static_assert(DungeonBreezeHeading(1) - DungeonBreezeHeading(0) >= 77.0 &&
+		DungeonBreezeHeading(2) - DungeonBreezeHeading(1) >= 77.0 &&
+		DungeonBreezeHeading(3) - DungeonBreezeHeading(2) >= 77.0, "every swing turns far enough to read");
+	static_assert(DungeonBreeze(0.0, 0.3f).HeadingDegrees >= 0.0f && DungeonBreeze(0.0, 0.3f).HeadingDegrees < 360.0f &&
+		DungeonBreeze(100000.0, 0.3f).HeadingDegrees >= 0.0f && DungeonBreeze(100000.0, 0.3f).HeadingDegrees < 360.0f,
+		"the heading stays a heading however long the session runs");
+	static_assert(DungeonBreeze(1234.0, 0.3f).Strength >= 0.25f && DungeonBreeze(1234.0, 0.3f).Strength <= 0.35f,
+		"the breeze stays about its centre");
+	static_assert(DungeonBreeze(1234.0, 0.0f).Strength == 0.0f, "a zero centre is still air");
+	static_assert(DungeonBreeze(-5.0, 0.3f).Strength >= 0.25f, "a clock before zero still has a breeze");
+}

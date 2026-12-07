@@ -1,0 +1,349 @@
+// Mattekar contained-water kit (GH #4180; docs/contained-water.md). Every vessel that holds
+// water (a tub, a well, a trough, a fountain basin) draws its surface from these functions; a
+// vessel is only its opening, its depth and the colour of what holds the water. The material
+// reaches them from a Custom node with the include path /Plugin/AcBridge/Private/AcContainedWater.ush
+// (ue/Tools/build_contained_water.py).
+//
+// The surface is opaque and lit, as the dedicated water surface is (M_AcWaterSurface): physical
+// water's specular, a sharp roughness, and a base colour that is what shows through the water.
+// Its shape is all in the normal:
+// - A calm ripple that is always there, scaled to the vessel: a few long, slow bands.
+// - A wind ruffle where the sky is open: short ripples running downwind in drifting patches,
+//   rising with the gust fronts the plants and fires feel (AcWindField.ush).
+// - Rain rings where the sky is open: each drop a ring that spreads and dies, as many as it rains.
+// - Falling water, where a vessel names a fall (a fountain's spout): drop rings where it lands
+//   and rings spreading outward from there, whatever the sky does.
+// Everything is laid out in the vessel's own frame, in cm from the middle of its opening.
+
+#pragma once
+
+#include "/Plugin/AcBridge/Private/AcWindField.ush"
+
+static const float AcWaterPi = 3.14159265;
+
+// What water takes out of light per cm (red first), and what deep water sends back: the
+// dedicated water surface's deep albedo in hue, at a third of its strength, since a vessel's walls
+// keep most of the light out of the water under them (a sunlit well must not glow).
+static const float3 AcWaterAbsorb = float3(.014, .009, .008);
+static const float3 AcWaterDeep = float3(.006, .028, .042) * .3;
+// A wet lining under water sends back this share of what it does dry. The surface is lit as one
+// sheet, and a pale sheet in the sun reads as paint, not as water: the lining only tints it.
+static const float AcWaterWetLining = .25;
+// Smooth water's roughness, the dedicated water surface's (ac.water.RoughnessOverride).
+static const float AcWaterRoughness = .1;
+// Within this share of the opening's half width of its outline, the wall shows through thin water.
+static const float AcWaterWallBand = .16;
+
+// The calm ripple's three bands: wavelength as a share of the opening's half width, kept inside
+// what reads as water at any size (cm), and the steepest slope each adds.
+static const float3 AcWaterCalmShare = float3(.95, .55, .31);
+static const float3 AcWaterCalmShortest = float3(6, 4, 2.5);
+static const float3 AcWaterCalmLongest = float3(60, 34, 19);
+static const float3 AcWaterCalmSlope = float3(.020, .014, .009);
+// How fast a calm band travels, as a share of a free ripple's speed: still water barely moves.
+static const float AcWaterCalmPace = .18;
+// Under a roof the air is still: the calm ripple keeps this share.
+static const float AcWaterShelteredCalm = .6;
+
+// The wind ruffle's three bands (cm), their headings off the wind (radians), the steepest slope
+// each adds at full wind strength, and their pace as a share of a free ripple's.
+static const float3 AcWaterRuffleLength = float3(5.2, 3.4, 2.3);
+static const float3 AcWaterRuffleHeading = float3(-.42, .12, .5);
+static const float3 AcWaterRuffleSlope = float3(.05, .04, .03);
+static const float AcWaterRufflePace = .3;
+// How much of the steady ruffle a gust front's full force adds again.
+static const float AcWaterRuffleGust = .8;
+
+// A rain ring: how long it lives (s), how fast it spreads (cm/s), its ripple's length (cm) and the
+// steepest slope it makes. Drops land on a lattice of this cell (cm), one per cell per life at
+// most, on two lattices half a life apart.
+static const float AcWaterRingLife = .8;
+static const float AcWaterRingSpeed = 17;
+static const float AcWaterRingLength = 2.4;
+static const float AcWaterRingSlope = .22;
+static const float AcWaterRingCell = 14;
+
+// Falling water: the two trains of rings that spread from where it lands (cm long, at this pace
+// of a free ripple's), the steepest slope each adds at full strength, how far past the landing
+// band they carry, as a share of the opening's half width, and how much the churn roughens it.
+static const float2 AcWaterFallLength = float2(9, 5.5);
+static const float2 AcWaterFallSlope = float2(.045, .03);
+static const float AcWaterFallPace = .45;
+static const float AcWaterFallCarry = .55;
+static const float AcWaterFallRoughness = .1;
+
+// Signed distance (cm) from P to the opening's outline, negative inside: an octagon (Ellipse above
+// two and a half), a hexagon (above one and a half), an ellipse (above one half) or a box with
+// rounded corners, all by their half extents. The hexagon has a point at each end of X and flat
+// sides across Y: its half extents are the distances to a point and to a flat side. The octagon has
+// flat sides across X and Y, HalfExtent.x off the middle.
+float AcContainedWaterEdge(float2 P, float2 HalfExtent, float Corner, float Ellipse)
+{
+	if (Ellipse > 2.5)
+	{
+		float2 Across = abs(P);
+		return max(max(Across.x, Across.y), (Across.x + Across.y) * .70710678) - HalfExtent.x;
+	}
+	if (Ellipse > 1.5)
+	{
+		// The farthest of its side lines: exact inside and along the sides, close past the corners.
+		float2 Across = abs(P);
+		float2 Slant = float2(HalfExtent.y, .5 * HalfExtent.x);
+		return max(Across.y - HalfExtent.y, (dot(Across, Slant) - HalfExtent.x * HalfExtent.y) / length(Slant));
+	}
+	if (Ellipse > .5)
+	{
+		// First order: exact on a circle, and close near the outline of any ellipse a vessel has.
+		float2 Unit = P / HalfExtent;
+		float Reach = length(Unit);
+		return Reach < 1e-4 ? -min(HalfExtent.x, HalfExtent.y) : (Reach - 1) * Reach / length(Unit / HalfExtent);
+	}
+	float Radius = min(Corner, min(HalfExtent.x, HalfExtent.y));
+	float2 Outside = abs(P) - HalfExtent + Radius;
+	return length(max(Outside, 0)) + min(max(Outside.x, Outside.y), 0) - Radius;
+}
+
+// Rate (radians per second) times Time, with the rate rounded to whole turns of the clock's Loop
+// (s), so nothing jumps where the clock wraps.
+float AcWaterTurn(float Rate, float Time, float Loop)
+{
+	return Time * round(Rate * Loop / (2 * AcWaterPi)) * (2 * AcWaterPi / Loop);
+}
+
+// A free ripple's angular rate for its wavelength (cm): deep-water gravity waves.
+float AcWaterFreeRate(float Length)
+{
+	return sqrt(981 * 2 * AcWaterPi / Length);
+}
+
+float3 AcWaterHash(float3 Value)
+{
+	Value = frac(Value * float3(.1031, .1030, .0973));
+	Value += dot(Value, Value.yxz + 33.33);
+	return frac((Value.xxy + Value.yxx) * Value.zyx);
+}
+
+// One travelling band's slope at P: Length (cm) along Heading, at most Slope steep. A band finer
+// than the pixels drawing it fades out (Footprint is cm per pixel); Lost collects what faded, which
+// the surface shows as roughness instead.
+float2 AcWaterBand(float2 P, float2 Heading, float Length, float Slope, float Turn, float Footprint, inout float Lost)
+{
+	float Kept = saturate(2 - 4 * Footprint / Length);
+	Lost += Slope * (1 - Kept);
+	return Heading * (Slope * Kept * cos(dot(P, Heading) * (2 * AcWaterPi / Length) - Turn));
+}
+
+// The ripple still water always carries. Size is the opening's smaller half extent (cm); Amount
+// scales it (shelter, reduced motion).
+float2 AcWaterCalm(float2 P, float Size, float Time, float Loop, float Seed, float Amount, float Footprint, inout float Lost)
+{
+	// A slow warp keeps three bands from reading as a fixed lattice.
+	float2 Warped = P + Size * .12 * float2(
+		sin(P.y * (2.1 / Size) + AcWaterTurn(.23, Time, Loop) + Seed),
+		sin(P.x * (1.7 / Size) - AcWaterTurn(.17, Time, Loop) + Seed * 1.7));
+	float3 Length = clamp(Size * AcWaterCalmShare, AcWaterCalmShortest, AcWaterCalmLongest);
+	float2 Slope = 0;
+	for (int Band = 0; Band < 3; ++Band)
+	{
+		// Each placement turns its bands its own way, a golden angle apart.
+		float Angle = Seed * 2.399 + Band * 2.05;
+		Slope += AcWaterBand(Warped, float2(cos(Angle), sin(Angle)), Length[Band], AcWaterCalmSlope[Band] * Amount,
+			AcWaterTurn(AcWaterCalmPace * AcWaterFreeRate(Length[Band]), Time, Loop) + Seed * (Band + 1), Footprint, Lost);
+	}
+	return Slope;
+}
+
+// The wind's ruffle: Wind is its heading in the vessel's frame scaled by how hard it blows there
+// (0..1 and a little over in a gust). Ruffle returns how much of it this spot carries.
+float2 AcWaterRuffle(float2 P, float2 Wind, float Time, float Loop, float Seed, float Footprint, inout float Lost, out float Ruffle)
+{
+	Ruffle = 0;
+	float Strength = length(Wind);
+	if (Strength < .001) { return 0; }
+	float2 Downwind = Wind / Strength;
+	float Along = dot(P, Downwind);
+	float Across = dot(P, float2(-Downwind.y, Downwind.x));
+	// Cat's paws: the ruffle comes in patches that drift downwind.
+	float Patch = .55 + .45 * sin(Along * .11 - AcWaterTurn(1.3, Time, Loop) + 1.6 * sin(Across * .09 + Seed));
+	Ruffle = Strength * Patch;
+	float2 Slope = 0;
+	for (int Band = 0; Band < 3; ++Band)
+	{
+		float Sine, Cosine;
+		sincos(AcWaterRuffleHeading[Band], Sine, Cosine);
+		float2 Heading = float2(Downwind.x * Cosine - Downwind.y * Sine, Downwind.x * Sine + Downwind.y * Cosine);
+		Slope += AcWaterBand(P, Heading, AcWaterRuffleLength[Band], AcWaterRuffleSlope[Band] * Ruffle,
+			AcWaterTurn(AcWaterRufflePace * AcWaterFreeRate(AcWaterRuffleLength[Band]), Time, Loop) + Seed * (Band + 2),
+			Footprint, Lost);
+	}
+	return Slope;
+}
+
+// Drop rings: Share (0..1) is the share of drops that fall. A drop that would strike the rim makes
+// no ring; a ring stops where the opening does. Band keeps the drops to those landing between its
+// two distances (cm) from Middle; a zero band takes them anywhere (rain).
+float2 AcWaterDrops(float2 P, float2 HalfExtent, float Corner, float Ellipse, float Time, float Share, float Seed, float2 Band,
+	float2 Middle)
+{
+	float2 Slope = 0;
+	for (int Lattice = 0; Lattice < 2; ++Lattice)
+	{
+		float Lives = Time / AcWaterRingLife + Lattice * .5;
+		float Life = floor(Lives);
+		float Age = (Lives - Life) * AcWaterRingLife;
+		float Fade = 1 - Age / AcWaterRingLife;
+		float2 Shift = Lattice * float2(7.3, 4.1);
+		float2 Home = floor((P + Shift) / AcWaterRingCell);
+		// A ring spreads less than one cell in its life, so the cells around P's hold every ring that reaches it.
+		for (int Y = -1; Y <= 1; ++Y)
+		{
+			for (int X = -1; X <= 1; ++X)
+			{
+				float2 Cell = Home + float2(X, Y);
+				float3 Chance = AcWaterHash(float3(Cell, Life + Lattice * 31.7 + Seed));
+				float2 Drop = (Cell + .15 + .7 * Chance.xy) * AcWaterRingCell - Shift;
+				if (Chance.z > Share || AcContainedWaterEdge(Drop, HalfExtent, Corner, Ellipse) > -1) { continue; }
+				float Out = length(Drop - Middle);
+				if (Band.y > 0 && (Out < Band.x || Out > Band.y)) { continue; }
+				float2 Offset = P - Drop;
+				float Distance = length(Offset);
+				float Behind = Distance - AcWaterRingSpeed * Age;
+				float Ring = exp(-Behind * Behind / (AcWaterRingLength * AcWaterRingLength)) * Fade * Fade * smoothstep(0, .06, Age);
+				// Drops differ: some rings stand half as steep as others.
+				float Weight = .5 + .5 * frac(Chance.z * 37.7);
+				Slope += Offset / max(Distance, .01) * (Ring * Weight * AcWaterRingSlope * cos(Behind * (2 * AcWaterPi / AcWaterRingLength)));
+			}
+		}
+	}
+	return Slope;
+}
+
+// Falling water (a spout's, or a pour's): Fall is the band it lands in, from Fall.x to Fall.y cm
+// from Middle (where it comes down: the middle of the opening for a jet, off it for a pour), and
+// Fall.z how hard it falls (0..1). Drops ring where they land and two trains of rings spread
+// outward from the band, dying toward the walls. Churn returns how much of it this spot carries,
+// for the roughness.
+float2 AcWaterFall(float2 P, float2 HalfExtent, float Corner, float Ellipse, float3 Fall, float2 Middle, float Size,
+	float Time, float Loop, float Seed, float Footprint, inout float Lost, out float Churn)
+{
+	float2 From = P - Middle;
+	float Out = length(From);
+	// Full in the landing band, dying beyond it.
+	float Reach = exp(-max(Out - Fall.y, 0) / (AcWaterFallCarry * Size)) * smoothstep(0, Fall.x + 1, Out);
+	Churn = Fall.z * Reach;
+	float Kept = saturate(2 - 4 * Footprint / AcWaterRingLength);
+	// A second sequence of drops from the rain's: its own seed, and close on every cell holds one.
+	float2 Slope = AcWaterDrops(P, HalfExtent, Corner, Ellipse, Time, .85 * Fall.z, Seed + 53.1, Fall.xy, Middle) * Kept;
+	Lost += .06 * Fall.z * (1 - Kept);
+	float2 Outward = From / max(Out, .01);
+	for (int Train = 0; Train < 2; ++Train)
+	{
+		Slope += AcWaterBand(From, Outward, AcWaterFallLength[Train], AcWaterFallSlope[Train] * Churn,
+			AcWaterTurn(AcWaterFallPace * AcWaterFreeRate(AcWaterFallLength[Train]), Time, Loop) + Seed * (Train + 3),
+			Footprint, Lost);
+	}
+	return Slope;
+}
+
+// The gust force at the vessel, from what MPC_AcWeather carries: 0 between fronts, about 1 at a
+// strong front's peak. Absolute is the vessel's rebase-stable position (cm).
+float AcWaterGust(float2 Wind, float2 PhaseOffset, float Snow, float2 Absolute, float Time)
+{
+	return min(AcWindGustAt(Wind, PhaseOffset, Snow, Absolute, Time), 1.2);
+}
+
+// The whole surface at P. Edge is AcContainedWaterEdge there. Lining is the colour of what holds
+// the water and Depth how deep it stands (cm); CosView is the cosine between the view and straight
+// up. WindHeading is the wind's heading in the vessel's frame (any length), WindStrength its 0..1
+// strength and Gust AcWaterGust. Exposure is how much of the sky stands open over the water (0..1):
+// wind and rain reach it by that share. Fall.xyz and FallAt.xy are AcWaterFall's band and its Middle
+// (a zero Fall where nothing falls in); where two mouths pour in (Fall.w is 2), the same band lies
+// round FallAt.zw too. Reduced is reduced environmental motion. Wake is a passing spell's wake over the water
+// (#4951; MF_AcWindWake, the air's force) in the vessel's frame: it ruffles the water as a front does, open sky or
+// not, as it is the projectile's own air. Normal is in the vessel's frame.
+void AcContainedWater(float2 P, float2 HalfExtent, float Corner, float Ellipse, float Edge, float3 Lining, float Depth,
+	float CosView, float Time, float Loop, float2 WindHeading, float WindStrength, float Gust, float2 Wake, float Reduced,
+	float Rain, float Exposure, float4 Fall, float4 FallAt, float Seed, out float3 Normal, out float3 BaseColor,
+	out float Roughness)
+{
+	float Size = min(HalfExtent.x, HalfExtent.y);
+	float Footprint = length(fwidth(P));
+	float Still = saturate(Reduced);
+	float Open = saturate(Exposure);
+	float Lost = 0;
+	float2 Slope = AcWaterCalm(P, Size, Time, Loop, Seed, lerp(AcWaterShelteredCalm, 1, Open) * lerp(1, .5, Still), Footprint, Lost);
+
+	// Reduced motion keeps a quarter of the ruffle and drops the gusts, as fire does.
+	float Blow = saturate(WindStrength) * Open * lerp(1, .25, Still) * (1 + AcWaterRuffleGust * Gust * (1 - Still));
+	float HeadingLength = length(WindHeading);
+	float Ruffle = 0;
+	float2 Air = (HeadingLength > 1e-5 ? WindHeading / HeadingLength * Blow : 0) + Wake * AcWaterRuffleGust * (1 - Still);
+	Slope += AcWaterRuffle(P, Air, Time, Loop, Seed, Footprint, Lost, Ruffle);
+
+	float Falling = saturate(Rain * 1.1) * Open;
+	if (Falling > .001)
+	{
+		// Rings finer than the pixels would only sparkle: they fade like any other band.
+		float Kept = saturate(2 - 4 * Footprint / AcWaterRingLength);
+		Slope += AcWaterDrops(P, HalfExtent, Corner, Ellipse, Time, Falling, Seed, 0, 0) * Kept;
+		Lost += .06 * Falling * (1 - Kept);
+	}
+	float Churn = 0;
+	if (Fall.z > .001)
+	{
+		// Reduced motion keeps half of it: the water still falls.
+		float3 Band = float3(Fall.xy, Fall.z * lerp(1, .5, Still));
+		Slope += AcWaterFall(P, HalfExtent, Corner, Ellipse, Band, FallAt.xy, Size, Time, Loop, Seed, Footprint, Lost, Churn);
+		if (Fall.w > 1.5)
+		{
+			float Other = 0;
+			Slope += AcWaterFall(P, HalfExtent, Corner, Ellipse, Band, FallAt.zw, Size, Time, Loop, Seed + 17.3, Footprint, Lost, Other);
+			Churn = max(Churn, Other);
+		}
+	}
+	Normal = normalize(float3(-Slope, 1));
+
+	// What shows through: light goes down to the lining and comes back up along the view, bent
+	// into the water. Against the wall the water is thin, so the wall shows.
+	float Thin = smoothstep(-AcWaterWallBand * Size, 0, Edge);
+	float Deep = Depth * lerp(1, .25, Thin);
+	float CosWet = sqrt(1 - (1 - CosView * CosView) / 1.777);
+	float3 Through = exp(-AcWaterAbsorb * Deep * (1 + 1 / CosWet));
+	BaseColor = Lining * AcWaterWetLining * Through + AcWaterDeep * (1 - Through);
+	Roughness = saturate(AcWaterRoughness + 2.5 * Lost + .1 * Ruffle + .06 * Falling + AcWaterFallRoughness * Churn);
+}
+
+// Clear water (a vessel's bClear) is drawn thin translucent: the floor under it shows through, and
+// the water filters it, as real water takes red out of the light first, so the floor reads blue
+// under any light. Lit by a warm room, light the water scattered back read grey: the room had no
+// blue to give it (user: "isn't very blue"). How much of the floor it hides (Cover) goes by the path
+// the light runs down and back up through the water, thinner by the wall as the depth tint is;
+// past that, the surface mirrors more and shows less the flatter it is seen (Schlick, water's 0.02).
+static const float AcWaterClearBody = .015;
+// The filter: at this depth (cm) and more the floor takes this share of the lining's cast.
+static const float AcWaterClearCastDepth = 20;
+static const float AcWaterClearCast = .6;
+
+float AcContainedWaterCover(float2 HalfExtent, float Edge, float Depth, float CosView)
+{
+	float Size = min(HalfExtent.x, HalfExtent.y);
+	float Thin = smoothstep(-AcWaterWallBand * Size, 0, Edge);
+	float Deep = Depth * lerp(1, .25, Thin);
+	float CosWet = sqrt(1 - (1 - CosView * CosView) / 1.777);
+	float Body = 1 - exp(-AcWaterClearBody * Deep * (1 + 1 / CosWet));
+	float Mirror = .02 + .98 * pow(1 - saturate(CosView), 5);
+	return saturate(Body + (1 - Body) * Mirror);
+}
+
+// Clear water's cover and the filter it lays over the floor (Transmit), with the opaque surface's
+// BaseColor as the light its body scatters. Mask is the opening: outside it the water hides and
+// filters nothing.
+void AcContainedWaterClear(float2 HalfExtent, float Edge, float3 Lining, float Depth, float CosView, float Mask,
+	out float Cover, out float3 Transmit)
+{
+	float Size = min(HalfExtent.x, HalfExtent.y);
+	float Deep = Depth * lerp(1, .25, smoothstep(-AcWaterWallBand * Size, 0, Edge));
+	float3 Cast = Lining / max(max(Lining.r, Lining.g), max(Lining.b, 1e-3));
+	Cover = AcContainedWaterCover(HalfExtent, Edge, Depth, CosView) * Mask;
+	Transmit = lerp(1, Cast, AcWaterClearCast * saturate(Deep / AcWaterClearCastDepth) * Mask);
+}

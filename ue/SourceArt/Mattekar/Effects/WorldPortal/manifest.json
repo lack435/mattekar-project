@@ -1,0 +1,8 @@
+{
+  "asset": "remastered-world-portals",
+  "revision": 20,
+  "license": "MIT",
+  "files": {
+    "portal.hlsl": "e730a57f83059bf7c0b8fdcb9fe37df66e00be0d3e4fc95e06d175641eaba5a7"
+  }
+}

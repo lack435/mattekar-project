@@ -1,0 +1,33 @@
+{
+  "schema": "mattekar.comparison-camera.v1",
+  "name": "snow-tundra-target-v1",
+  "target_reference": "codex-clipboard-1e96d0ee-a622-4451-9dc7-113f64e79dcf.png",
+  "player": {
+    "cell": "0xA9240031",
+    "position_ac": [160.71, 22.076, 305.365],
+    "rotation_wxyz": [-0.4456, 0.0, 0.0, -0.8952],
+    "restore_command": "@teleloc 0xA9240031 160.710 22.076 305.365 -0.4456 0 0 -0.8952"
+  },
+  "camera": {
+    "pitch_degrees": -18.814955,
+    "arm_length_cm": 1200.0,
+    "shoulder": 0,
+    "horizontal_fov_degrees": 105.0
+  },
+  "comparison": {
+    "particles": false,
+    "console_commands": [
+      "ac.CameraPitchOverride -18.814955",
+      "ac.CameraArmOverrideCm 1200",
+      "ac.CameraShoulder 0",
+      "ac.CameraFOV 105",
+      "ShowFlag.Particles 0"
+    ],
+    "release_console_commands": [
+      "ac.CameraPitchOverride -1000",
+      "ac.CameraArmOverrideCm -1",
+      "ac.CameraShoulder -2",
+      "ShowFlag.Particles 1"
+    ]
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "schema": "mattekar.art-asset.v1",
+  "asset_id": "map-vellum",
+  "display_name": "Map dungeon page vellum layers",
+  "authored_revision": 1,
+  "source_revision": "f6804ed9386e794858e2baa8e1e393029a5d509b",
+  "status": "candidate",
+  "provenance": "ProjectAuthored",
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "spdx_license": "MIT",
+  "source_files": [
+    "source/assets/map-vellum/sheets/fibre-v1.png",
+    "source/assets/map-vellum/sheets/edge-v1.png",
+    "scripts/ui/build_map_vellum.py"
+  ],
+  "reference_notes": "Generated vellum material sheets (no retail inputs), reduced to white-on-alpha layers the Map tints with the theme's document rule colour: a seamless fibre tile and an aged-edge overlay drawn as a box with fixed corners.",
+  "textures": [
+    {
+      "name": "Fibre",
+      "file": "map_vellum_fibre_512.png",
+      "address": "wrap",
+      "sha256": "5cf447a69a514708ae82216aee04443f08819f8bf81df07f6385d4747dd643fb"
+    },
+    {
+      "name": "Edge",
+      "file": "map_vellum_edge_1024.png",
+      "sha256": "bfac08de64f205d88409e34ab2a40e11c5ff5105720411ffeb4386abd3d8fa7a"
+    }
+  ]
+}

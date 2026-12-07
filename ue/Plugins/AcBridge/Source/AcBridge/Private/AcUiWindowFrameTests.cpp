@@ -1,0 +1,916 @@
+#include "AcHudPanel.h"
+#include "AcLayoutProfileStore.h"
+#include "AcLocalSettingsScope.h"
+#include "AcMagicWidget.h"
+#include "AcJumpBar.h"
+#include "AcTextStyle.h"
+#include "AcTooltipWidget.h"
+#include "AcUiEscape.h"
+#include "AcUiPresentation.h"
+#include "AcUiWindowManager.h"
+#include "AcUiZBands.h"
+#include "Kit/AcUiButton.h"
+#include "Kit/AcUiTabStrip.h"
+#include "Kit/AcUiWindowFrame.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Blueprint/WidgetTree.h"
+#include "Components/Border.h"
+#include "Components/Button.h"
+#include "Components/SizeBox.h"
+#include "Components/TextBlock.h"
+#include "Components/WidgetSwitcher.h"
+#include "Framework/Application/SlateApplication.h"
+#include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
+#include "InputCoreTypes.h"
+#include "Misc/App.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/Guid.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+
+#include "AcHudLayoutTestViewport.h"
+#include "Kit/AcUiKitButton.h"
+#include "Kit/SAcUiWindowFrame.h"
+
+// ADR 0046 P2 S12: the window frame and tab strip, adopted by Magic's chrome. The tests present
+// Magic on a game viewport overlay the test owns (FHudLayoutTestViewport) and paint it offscreen
+// (FWidgetRenderer) where they need real geometry or pixels; the presses call the panel's own
+// input handlers, as Slate would. The live checks drive the same paths with ac_ui click and drag.
+
+namespace
+{
+	constexpr int32 GFramePaintWidth = 1920;
+	constexpr int32 GFramePaintHeight = 1080;
+
+	/** Pixels of one offscreen paint of the owned overlay, or none without a renderer. */
+	struct FFramePaint
+	{
+		TArray<FColor> Pixels;
+
+		bool IsValid() const { return Pixels.Num() == GFramePaintWidth * GFramePaintHeight; }
+		FColor At(int32 X, int32 Y) const
+		{
+			X = FMath::Clamp(X, 0, GFramePaintWidth - 1);
+			Y = FMath::Clamp(Y, 0, GFramePaintHeight - 1);
+			return Pixels[Y * GFramePaintWidth + X];
+		}
+	};
+
+	/** Paint the overlay once, as a frame in play would; every shown panel then has real geometry. */
+	FFramePaint PaintFrameOverlay(const FHudLayoutTestViewport& Viewport, bool bReadPixels)
+	{
+		FFramePaint Paint;
+		PaintHudLayoutTestViewport(Viewport, FIntPoint(GFramePaintWidth, GFramePaintHeight),
+			bReadPixels ? &Paint.Pixels : nullptr);
+		return Paint;
+	}
+
+	/** Force ac.HudLayoutUnlocked for one test and put the player's value back. */
+	struct FScopedHudLayoutLock
+	{
+		IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(TEXT("ac.HudLayoutUnlocked"));
+		int32 Prior = Variable != nullptr ? Variable->GetInt() : -1;
+		EConsoleVariableFlags SetBy = Variable != nullptr
+			? static_cast<EConsoleVariableFlags>(Variable->GetFlags() & ECVF_SetByMask) : ECVF_SetByCode;
+
+		explicit FScopedHudLayoutLock(int32 Value)
+		{
+			if (Variable != nullptr)
+			{
+				Variable->Set(Value, SetBy);
+			}
+		}
+		~FScopedHudLayoutLock()
+		{
+			if (Variable != nullptr)
+			{
+				Variable->Set(Prior, SetBy);
+			}
+		}
+	};
+
+	FVector2D WidgetCentre(const UWidget& Widget)
+	{
+		const FGeometry& Geometry = Widget.GetCachedGeometry();
+		return FVector2D(Geometry.LocalToAbsolute(FVector2D(Geometry.GetLocalSize()) * 0.5));
+	}
+
+	FPointerEvent LeftButtonEvent(const FVector2D& Position, bool bDown, bool bMove = false)
+	{
+		TSet<FKey> Pressed;
+		if (bDown)
+		{
+			Pressed.Add(EKeys::LeftMouseButton);
+		}
+		return FPointerEvent(0, 0, Position, Position, Pressed, bMove ? EKeys::Invalid : EKeys::LeftMouseButton,
+			0.0f, FModifierKeysState());
+	}
+
+	/** A red that means danger: red clearly above both green and blue (8-bit, as painted). */
+	bool IsDangerRed(const FColor& Color)
+	{
+		return Color.R - FMath::Max(Color.G, Color.B) > 60;
+	}
+
+	bool IsLinearRed(const FLinearColor& Color)
+	{
+		return IsDangerRed(Color.ToFColor(true));
+	}
+
+	/**
+	 * Expected as the offscreen target reads back: Slate writes the colour's sRGB bytes, and the
+	 * gamma-corrected render target encodes them to sRGB once more.
+	 */
+	FColor AsReadBack(const FLinearColor& Expected)
+	{
+		const FColor Srgb = Expected.ToFColor(true);
+		return FLinearColor(Srgb.R / 255.0f, Srgb.G / 255.0f, Srgb.B / 255.0f, 1.0f).ToFColor(true);
+	}
+
+	bool NearlyPainted(const FColor& Painted, const FLinearColor& Expected, int32 Tolerance)
+	{
+		const FColor Want = AsReadBack(Expected);
+		return FMath::Abs(Painted.R - Want.R) <= Tolerance && FMath::Abs(Painted.G - Want.G) <= Tolerance &&
+			FMath::Abs(Painted.B - Want.B) <= Tolerance;
+	}
+}
+
+// Magic adopts the frame: nothing is injected into it, and it reports the title bar as its handle.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcUiWindowFrameAdoptionTest,
+	"Mattekar.UI.WindowFrame.Adoption",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcUiWindowFrameAdoptionTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	// Injection does not depend on the lock; unlocked is where it would show.
+	FScopedHudLayoutLock Lock(1);
+	FHudLayoutTestViewport Viewport;
+	UAcUiWindowManager* WindowManager = NewObject<UAcUiWindowManager>();
+	UAcMagicWidget* Magic = CreateWidget<UAcMagicWidget>(Viewport.World, UAcMagicWidget::StaticClass());
+	if (!TestNotNull(TEXT("the magic window is created"), Magic))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { Magic->RemoveFromParent(); };
+	TestTrue(TEXT("Magic is presented"), WindowManager->Present(Magic));
+	Magic->SetMagicOpen(true);
+	UAcUiWindowFrame* Frame = Magic->GetWindowFrame();
+	if (!TestNotNull(TEXT("Magic adopts its window frame"), Frame))
+	{
+		return false;
+	}
+	for (const TCHAR* Injected : {TEXT("HudLayoutOverlay"), TEXT("HudDragHandle"), TEXT("HudResizeHandle")})
+	{
+		TestNull(FString::Printf(TEXT("a framed panel has no injected %s"), Injected),
+			Magic->WidgetTree->FindWidget(Injected));
+	}
+	const FAcHudPanelDiagnostics Diagnostics = Magic->GetHudPanelDiagnostics();
+	TestTrue(TEXT("a framed window is always movable"), Diagnostics.bAlwaysMovable);
+	TestFalse(TEXT("and paints no name strip over its title"), Diagnostics.bPaintsNameStrip);
+	TestEqual(TEXT("its drag handle is its own title bar"), static_cast<int32>(Magic->MeasureLayoutFacts().DragHandle.Kind),
+		static_cast<int32>(EAcHudDragHandleKind::PanelOwned));
+	TestEqual(TEXT("the frame carries the window's fixed title"), Frame->GetTitle().ToString(), FString(TEXT("Magic")));
+	TestEqual(TEXT("and Magic's two tabs"), Frame->GetTabStrip()->GetTabCount(), 2);
+	// Kit controls never take the keyboard.
+	TestFalse(TEXT("the close control is not focusable"), Frame->GetCloseButton()->GetIsFocusable());
+	for (int32 Index = 0; Index < Frame->GetTabStrip()->GetTabCount(); ++Index)
+	{
+		const UButton* Tab = Frame->GetTabStrip()->GetTabButton(Index);
+		TestTrue(FString::Printf(TEXT("tab %d is built and not focusable"), Index), Tab != nullptr && !Tab->GetIsFocusable());
+	}
+	TestTrue(TEXT("tooling finds the close control by name"), Frame->FindKitControl(TEXT("WindowClose")) == Frame->GetCloseButton());
+	TestTrue(TEXT("and each tab"), Frame->FindKitControl(TEXT("Tab1")) == Frame->GetTabStrip()->GetTabButton(1));
+	return true;
+}
+
+// With the HUD locked a framed window still drags by its title bar; a press on its close control
+// or a tab is theirs. An unframed window keeps following the lock (ADR 0046 section 5).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcUiWindowFrameTitleDragTest,
+	"Mattekar.UI.WindowFrame.TitleDrag",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcUiWindowFrameTitleDragTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	if (!FApp::CanEverRender())
+	{
+		AddWarning(TEXT("No renderer: the painted frame checks are skipped"));
+		return true;
+	}
+	FScopedHudLayoutLock Lock(0);
+	FHudLayoutTestViewport Viewport;
+	UAcUiWindowManager* WindowManager = NewObject<UAcUiWindowManager>();
+	UAcMagicWidget* Magic = CreateWidget<UAcMagicWidget>(Viewport.World, UAcMagicWidget::StaticClass());
+	UAcJumpBarWidget* JumpBar = CreateWidget<UAcJumpBarWidget>(Viewport.World, UAcJumpBarWidget::StaticClass());
+	if (!TestTrue(TEXT("the window and the jump bar are created"), Magic && JumpBar))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		Magic->RemoveFromParent();
+		JumpBar->RemoveFromParent();
+	};
+	WindowManager->Present(Magic);
+	WindowManager->Present(JumpBar);
+	Magic->SetMagicOpen(true);
+	// A charging jump bar shows while the HUD is locked.
+	JumpBar->SetChargeState(true, 0.5f);
+	PaintFrameOverlay(Viewport, false);
+	UAcHudPanel* Panel = Magic;
+	UAcUiWindowFrame* Frame = Magic->GetWindowFrame();
+	FVector2D Title;
+	if (!TestTrue(TEXT("the frame is laid out with a title bar to drag"), Frame && Frame->FindTitleDragPoint(Title)))
+	{
+		return false;
+	}
+	const FVector2D Close = WidgetCentre(*Frame->GetCloseButton());
+	const FVector2D Tab = WidgetCentre(*Frame->GetTabStrip()->GetTabButton(1));
+	TestTrue(TEXT("with the HUD locked the title bar is a drag handle"), Panel->IsLayoutDragHandleHit(Title));
+	TestFalse(TEXT("the close control is not"), Panel->IsLayoutDragHandleHit(Close));
+	TestFalse(TEXT("nor is a tab"), Panel->IsLayoutDragHandleHit(Tab));
+
+	const FGeometry& Geometry = Magic->GetCachedGeometry();
+	for (const TPair<const TCHAR*, FVector2D>& Press : {TPair<const TCHAR*, FVector2D>(TEXT("close control"), Close),
+		TPair<const TCHAR*, FVector2D>(TEXT("tab"), Tab)})
+	{
+		const FReply Reply = Panel->NativeOnPreviewMouseButtonDown(Geometry, LeftButtonEvent(Press.Value, true));
+		TestFalse(FString::Printf(TEXT("a press on the %s passes through to it"), Press.Key), Reply.IsEventHandled());
+		TestFalse(FString::Printf(TEXT("a press on the %s starts no drag"), Press.Key),
+			Magic->GetHudPanelDiagnostics().bInteractionActive);
+	}
+
+	const FAcHudPanelLayoutFacts Before = Magic->MeasureLayoutFacts();
+	if (!TestTrue(TEXT("the frame has a live rect"), Before.bHasLiveRect))
+	{
+		return false;
+	}
+	const FVector2D Delta(-60.0, 40.0);
+	const FReply Pressed = Panel->NativeOnPreviewMouseButtonDown(Geometry, LeftButtonEvent(Title, true));
+	TestTrue(TEXT("a press on the title bar is the frame's"), Pressed.IsEventHandled());
+	TestTrue(TEXT("and starts a drag"), Magic->GetHudPanelDiagnostics().bInteractionActive);
+	Panel->NativeOnMouseMove(Geometry, LeftButtonEvent(Title + Delta, true, true));
+	Panel->NativeOnMouseButtonUp(Geometry, LeftButtonEvent(Title + Delta, false));
+	TestFalse(TEXT("the release ends it"), Magic->GetHudPanelDiagnostics().bInteractionActive);
+	const FAcHudPanelLayoutFacts After = Magic->MeasureLayoutFacts();
+	const FVector2D Expected = (Before.LiveRectLocal.GetCenter() + Delta) / Before.LiveParentSize;
+	TestTrue(TEXT("the window moved with the pointer"), After.bHasSavedAnchor &&
+		After.SavedAnchor.Equals(Expected, 0.002));
+
+	// The jump bar, a HUD element with no frame, follows the HUD lock: while it is locked the bar
+	// cannot be dragged (every window has adopted the frame).
+	TestTrue(TEXT("the charging jump bar is shown"), JumpBar->IsVisible());
+	FVector2D BarHandle;
+	TSharedPtr<SWidget> BarTarget;
+	float Scale = 0.0f;
+	JumpBar->FindLayoutDragPoint(BarHandle, BarTarget, Scale);
+	TestFalse(TEXT("an unframed HUD element follows the HUD lock"), JumpBar->GetHudPanelDiagnostics().bAlwaysMovable ||
+		JumpBar->IsLayoutDragHandleHit(BarHandle));
+	return true;
+}
+
+// The close control closes the window through the window manager's close, which Escape also
+// reaches once a window has nothing of its own to dismiss: the owner's
+// Close hook for a registered window, a collapse for a framed mod window.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcUiWindowFrameCloseTest,
+	"Mattekar.UI.WindowFrame.CloseThroughWindowManager",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcUiWindowFrameCloseTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	FHudLayoutTestViewport Viewport;
+	UAcUiWindowManager* WindowManager = NewObject<UAcUiWindowManager>();
+	UAcMagicWidget* Magic = CreateWidget<UAcMagicWidget>(Viewport.World, UAcMagicWidget::StaticClass());
+	UAcMagicWidget* ModWindow = CreateWidget<UAcMagicWidget>(Viewport.World, UAcMagicWidget::StaticClass());
+	if (!TestTrue(TEXT("the windows are created"), Magic && ModWindow))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		Magic->RemoveFromParent();
+		ModWindow->RemoveFromParent();
+	};
+	int32 CloseCalls = 0;
+	FAcUiWindowHooks Hooks;
+	Hooks.Close = [Magic, &CloseCalls](FAcUiControlOutcome& Outcome)
+	{
+		++CloseCalls;
+		Magic->SetMagicOpen(false);
+		Outcome.Via = TEXT("test close hook");
+		return true;
+	};
+	WindowManager->RegisterWindowHooks(TEXT("Magic"), MoveTemp(Hooks));
+	WindowManager->Present(Magic);
+	Magic->SetMagicOpen(true);
+	TestEqual(TEXT("the open window is stacked"), WindowManager->GetStackIndex(Magic), 0);
+	Magic->GetWindowFrame()->GetCloseButton()->OnClicked.Broadcast();
+	TestEqual(TEXT("the close control runs the window's Close hook once"), CloseCalls, 1);
+	TestFalse(TEXT("the window closed"), Magic->IsMagicOpen() || Magic->IsVisible());
+	TestEqual(TEXT("and left the stack"), WindowManager->GetStackIndex(Magic), INDEX_NONE);
+	TArray<FAcUiEscapeWindow> EscapeWindows;
+	WindowManager->DescribeEscapeWindows(EscapeWindows);
+	TestTrue(TEXT("and Escape no longer reaches it"), EscapeWindows.IsEmpty());
+
+	// A mod panel that carries the frame under a first-party id: keyed Mod.<id>, tier Window.
+	AddExpectedMessage(TEXT("uses a first-party panel id"), EAutomationExpectedMessageFlags::Contains, 1);
+	TestTrue(TEXT("the mod window is presented"), WindowManager->Present(ModWindow, EAcUiPresentSource::ModExtension));
+	TestEqual(TEXT("under the mod id rule"), ModWindow->GetHudPanelId(), FName(TEXT("Mod.Magic")));
+	ModWindow->SetMagicOpen(true);
+	TestEqual(TEXT("a framed mod window stacks"), WindowManager->GetStackIndex(ModWindow), 0);
+	WindowManager->ApplyStack();
+	TestEqual(TEXT("in the window band"), ReadPanelHostZOrder(*Viewport.Layer, *ModWindow),
+		AcUiZBands::HostedUmg(AcUiZBands::WindowZ(0)));
+	TestTrue(TEXT("and is always movable"), ModWindow->GetHudPanelDiagnostics().bAlwaysMovable);
+	WindowManager->DescribeEscapeWindows(EscapeWindows);
+	TestTrue(TEXT("Escape reaches it"), EscapeWindows.Num() == 1 && EscapeWindows[0].bHasCloseHook);
+	ModWindow->GetWindowFrame()->GetCloseButton()->OnClicked.Broadcast();
+	TestFalse(TEXT("its close control collapses it"), ModWindow->IsVisible());
+	TestEqual(TEXT("and it leaves the stack"), WindowManager->GetStackIndex(ModWindow), INDEX_NONE);
+	return true;
+}
+
+// A click on a tab switches Magic's page and repaints the strip's horn selected state; a tab the
+// window shows itself (a hook, the search shortcut) is marked on the strip too.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcUiWindowFrameTabsTest,
+	"Mattekar.UI.WindowFrame.Tabs",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcUiWindowFrameTabsTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	FHudLayoutTestViewport Viewport;
+	UAcUiWindowManager* WindowManager = NewObject<UAcUiWindowManager>();
+	UAcMagicWidget* Magic = CreateWidget<UAcMagicWidget>(Viewport.World, UAcMagicWidget::StaticClass());
+	if (!TestNotNull(TEXT("the magic window is created"), Magic))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { Magic->RemoveFromParent(); };
+	WindowManager->Present(Magic);
+	Magic->SetMagicOpen(true);
+	UAcUiTabStrip* Strip = Magic->GetWindowFrame()->GetTabStrip();
+	const UWidgetSwitcher* Pages = Cast<UWidgetSwitcher>(Magic->WidgetTree->FindWidget(TEXT("MagicSwitcher")));
+	if (!TestTrue(TEXT("Magic has its pages and a two-tab strip"), Pages && Strip->GetTabCount() == 2))
+	{
+		return false;
+	}
+	const auto TabPaint = [Strip](int32 Index, FLinearColor& OutLabel, FLinearColor& OutRule)
+	{
+		const UAcUiKitButton* Tab = Cast<UAcUiKitButton>(Strip->GetTabButton(Index));
+		OutLabel = Tab ? Tab->GetLabelText()->GetColorAndOpacity().GetSpecifiedColor() : FLinearColor::Black;
+		OutRule = Tab ? Tab->GetSelectedRule()->GetBrushColor() : FLinearColor::Black;
+	};
+	const auto ExpectSelected = [this, &TabPaint](int32 Selected, const TCHAR* When)
+	{
+		const FLinearColor Horn = AcTextStyle::Color(AcTextStyle::EAcPaletteRole::Accent);
+		const FLinearColor Muted = AcTextStyle::Color(AcTextStyle::EAcPaletteRole::TextMuted);
+		for (int32 Index = 0; Index < 2; ++Index)
+		{
+			FLinearColor Label;
+			FLinearColor Rule;
+			TabPaint(Index, Label, Rule);
+			const bool bSelected = Index == Selected;
+			TestEqual(FString::Printf(TEXT("%s: tab %d's label"), When, Index), Label, bSelected ? Horn : Muted);
+			TestEqual(FString::Printf(TEXT("%s: tab %d's rule"), When, Index), Rule,
+				bSelected ? Horn : FLinearColor::Transparent);
+		}
+	};
+	TestEqual(TEXT("the spellbook shows first"), Pages->GetActiveWidgetIndex(), 0);
+	ExpectSelected(0, TEXT("at open"));
+
+	Strip->GetTabButton(1)->OnClicked.Broadcast();
+	TestEqual(TEXT("a click on Effects selects it"), Strip->GetSelectedIndex(), 1);
+	TestEqual(TEXT("and Magic shows its effects page"), Pages->GetActiveWidgetIndex(), 1);
+	ExpectSelected(1, TEXT("after the click"));
+
+	Magic->SetActiveTabForVerification(0);
+	TestEqual(TEXT("a tab Magic shows itself"), Pages->GetActiveWidgetIndex(), 0);
+	ExpectSelected(0, TEXT("after Magic changed tab"));
+	return true;
+}
+
+// The frame paints with theme tokens in both contrast variants, and its close control (the kit's
+// Icon role) is never red.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcUiWindowFramePaintTest,
+	"Mattekar.UI.WindowFrame.PaintsThemeTokens",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcUiWindowFramePaintTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using AcTextStyle::EAcPaletteRole;
+	for (const bool bHighContrast : {false, true})
+	{
+		const TCHAR* Variant = bHighContrast ? TEXT("high contrast") : TEXT("normal");
+		const FAcUiWindowFramePaint Paint = UAcUiWindowFrame::ResolvePaint(bHighContrast);
+		const auto Token = [bHighContrast](EAcPaletteRole Role) { return AcTextStyle::PaletteColor(Role, bHighContrast); };
+		TestEqual(FString::Printf(TEXT("%s: the fill is the panel"), Variant), Paint.Fill, Token(EAcPaletteRole::Panel));
+		TestEqual(FString::Printf(TEXT("%s: the double rule is horn"), Variant), Paint.Rule, Token(EAcPaletteRole::Accent));
+		TestEqual(FString::Printf(TEXT("%s: the title is body text"), Variant), Paint.Title, Token(EAcPaletteRole::Text));
+		TestEqual(FString::Printf(TEXT("%s: the close glyph rests muted"), Variant), Paint.CloseGlyph,
+			Token(EAcPaletteRole::TextMuted));
+		TestEqual(FString::Printf(TEXT("%s: and hovers as body text"), Variant), Paint.CloseGlyphHovered,
+			Token(EAcPaletteRole::Text));
+		TestEqual(FString::Printf(TEXT("%s: on the raised plate"), Variant), Paint.CloseHoverFill,
+			Token(EAcPaletteRole::PanelRaised));
+		for (const FLinearColor& Close : {Paint.CloseGlyph, Paint.CloseGlyphHovered, Paint.CloseHoverFill})
+		{
+			TestFalse(FString::Printf(TEXT("%s: no part of the close control is red"), Variant), IsLinearRed(Close));
+		}
+	}
+	TestTrue(TEXT("the red check detects the danger panel"),
+		IsLinearRed(AcTextStyle::PaletteColor(EAcPaletteRole::PanelDanger, false)) ||
+		IsLinearRed(AcTextStyle::PaletteColor(EAcPaletteRole::Negative, false)));
+	if (!FApp::CanEverRender())
+	{
+		AddWarning(TEXT("No renderer: the painted frame checks are skipped"));
+		return true;
+	}
+
+	// Painted: the rule under the title is horn, the close glyph is not red, and a contrast
+	// toggle repaints the frame (OnPresentationRefresh). Each variant is painted under the session
+	// contrast override, never the player's setting, and the override is put back afterwards.
+	const TOptional<bool> PriorOverride = AcUiPresentation::GetHighContrastOverride();
+	ON_SCOPE_EXIT { AcUiPresentation::SetHighContrastOverride(PriorOverride); };
+	FHudLayoutTestViewport Viewport;
+	UAcUiWindowManager* WindowManager = NewObject<UAcUiWindowManager>();
+	UAcMagicWidget* Magic = CreateWidget<UAcMagicWidget>(Viewport.World, UAcMagicWidget::StaticClass());
+	if (!TestNotNull(TEXT("the magic window is created"), Magic))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { Magic->RemoveFromParent(); };
+	WindowManager->Present(Magic);
+	Magic->SetMagicOpen(true);
+	UAcUiWindowFrame* Frame = Magic->GetWindowFrame();
+	for (const bool bHighContrast : {false, true})
+	{
+		const TCHAR* Variant = bHighContrast ? TEXT("high contrast") : TEXT("normal");
+		AcUiPresentation::SetHighContrastOverride(bHighContrast);
+		const FFramePaint Painted = PaintFrameOverlay(Viewport, true);
+		if (!TestTrue(FString::Printf(TEXT("%s: the overlay is read back"), Variant), Painted.IsValid()))
+		{
+			return false;
+		}
+		const FSlateRect TitleBar = Frame->GetTitleBarRect();
+		// The first line of the double rule sits 2 units under the title row, on a whole pixel.
+		const float TitleRow = TitleBar.GetSize().Y - 7.0f;
+		const int32 RuleY = FMath::RoundToInt(TitleBar.Top + FMath::FloorToFloat(TitleRow + 2.0f));
+		const int32 RuleX = FMath::RoundToInt((TitleBar.Left + TitleBar.Right) * 0.5f);
+		const FColor Rule = Painted.At(RuleX, RuleY);
+		const FLinearColor Horn = AcTextStyle::PaletteColor(EAcPaletteRole::Accent, bHighContrast);
+		TestTrue(FString::Printf(TEXT("%s: the rule under the title paints horn (painted %s, horn %s)"), Variant,
+			*Rule.ToHex(), *AsReadBack(Horn).ToHex()), NearlyPainted(Rule, Horn, 12));
+		const FGeometry& CloseGeometry = Frame->GetCloseButton()->GetCachedGeometry();
+		const FVector2D CloseMin = FVector2D(CloseGeometry.GetAbsolutePosition());
+		const FVector2D CloseMax = CloseMin + FVector2D(CloseGeometry.GetAbsoluteSize());
+		int32 RedPixels = 0;
+		int32 Sampled = 0;
+		for (int32 Y = FMath::FloorToInt(CloseMin.Y); Y < FMath::CeilToInt(CloseMax.Y); ++Y)
+		{
+			for (int32 X = FMath::FloorToInt(CloseMin.X); X < FMath::CeilToInt(CloseMax.X); ++X)
+			{
+				RedPixels += IsDangerRed(Painted.At(X, Y)) ? 1 : 0;
+				++Sampled;
+			}
+		}
+		TestTrue(FString::Printf(TEXT("%s: the close control is painted"), Variant), Sampled > 0);
+		TestEqual(FString::Printf(TEXT("%s: and no pixel of it is red"), Variant), RedPixels, 0);
+		// The close control is a kit button in the Icon role, repainted with the frame.
+		const UAcUiButton* CloseButton = Frame->GetCloseButton();
+		const FAcUiWindowFramePaint Expected = UAcUiWindowFrame::ResolvePaint(bHighContrast);
+		TestTrue(FString::Printf(TEXT("%s: the close control is an Icon-role kit button"), Variant),
+			CloseButton->GetRole() == EAcUiButtonRole::Icon);
+		TestEqual(FString::Printf(TEXT("%s: its glyph rests in the frame's close colour"), Variant),
+			CloseButton->GetStyle().NormalForeground.GetSpecifiedColor(), Expected.CloseGlyph);
+		TestEqual(FString::Printf(TEXT("%s: and lifts under the pointer"), Variant),
+			CloseButton->GetStyle().HoveredForeground.GetSpecifiedColor(), Expected.CloseGlyphHovered);
+		TestEqual(FString::Printf(TEXT("%s: onto the raised plate"), Variant),
+			CloseButton->GetStyle().Hovered.TintColor.GetSpecifiedColor(), Expected.CloseHoverFill);
+	}
+	return true;
+}
+
+// ADR 0046 P3-17a docking seams: a guest's frame leaves its hairline out along the span it shares
+// with its host (the fill runs to the edge there) and squares the corner the span reaches, while its
+// other sides keep the hairline and an untouched corner stays round; a host keeps its hairline along
+// the seam (the one line between the two), its corners there square. Both contrasts.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcUiWindowFrameDockSeamsTest,
+	"Mattekar.UI.WindowFrame.DockSeams",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcUiWindowFrameDockSeamsTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	if (!FApp::CanEverRender())
+	{
+		AddWarning(TEXT("No renderer: the painted seam checks are skipped"));
+		return true;
+	}
+	const TOptional<bool> PriorOverride = AcUiPresentation::GetHighContrastOverride();
+	ON_SCOPE_EXIT { AcUiPresentation::SetHighContrastOverride(PriorOverride); };
+	FHudLayoutTestViewport Viewport;
+	UAcUiWindowManager* WindowManager = NewObject<UAcUiWindowManager>();
+	UAcMagicWidget* Magic = CreateWidget<UAcMagicWidget>(Viewport.World, UAcMagicWidget::StaticClass());
+	if (!TestNotNull(TEXT("the magic window is created"), Magic))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { Magic->RemoveFromParent(); };
+	WindowManager->Present(Magic);
+	Magic->SetMagicOpen(true);
+	// On whole pixels: the 540x650 frame's top-left at (700, 24).
+	FAcLayoutEntry Entry;
+	Entry.bHasAnchor = true;
+	Entry.Anchor = FVector2D(970.0 / GFramePaintWidth, 349.0 / GFramePaintHeight);
+	Magic->ApplyLayoutEntry(&Entry);
+	UAcUiWindowFrame* Frame = Magic->GetWindowFrame();
+	const auto Distance = [](const FColor& A, const FColor& B)
+	{
+		return FMath::Max3(FMath::Abs(A.R - B.R), FMath::Abs(A.G - B.G), FMath::Abs(A.B - B.B));
+	};
+	for (const bool bHighContrast : {false, true})
+	{
+		const TCHAR* Variant = bHighContrast ? TEXT("high contrast") : TEXT("normal");
+		AcUiPresentation::SetHighContrastOverride(bHighContrast);
+		// A guest: its top shares [100, 540] with a host above it.
+		Frame->SetDockedEdges({FAcUiFrameSeam{EAcUiFrameSide::Top, 100.0f, 540.0f}}, false);
+		PaintFrameOverlay(Viewport, false);
+		const FFramePaint Guest = PaintFrameOverlay(Viewport, true);
+		if (!TestTrue(FString::Printf(TEXT("%s: the overlay is read back"), Variant), Guest.IsValid()))
+		{
+			return false;
+		}
+		const FVector2D Min = FVector2D(Frame->GetCachedGeometry().GetAbsolutePosition());
+		const FVector2D Size = FVector2D(Frame->GetCachedGeometry().GetAbsoluteSize());
+		if (!TestTrue(FString::Printf(TEXT("%s: the frame is at (700, 24), 540x650 (%s %s)"), Variant, *Min.ToString(),
+			*Size.ToString()), Min.Equals(FVector2D(700.0, 24.0), 0.01) && Size.Equals(FVector2D(540.0, 650.0), 0.01)))
+		{
+			return false;
+		}
+		const FColor Background = Guest.At(100, 100);
+		TestTrue(FString::Printf(TEXT("%s: along the seam the top row is the fill"), Variant),
+			Distance(Guest.At(1000, 24), Guest.At(1000, 27)) <= 3);
+		TestTrue(FString::Printf(TEXT("%s: the top keeps its hairline off the seam"), Variant),
+			Distance(Guest.At(750, 24), Guest.At(750, 27)) > 6);
+		TestTrue(FString::Printf(TEXT("%s: the left side keeps its hairline"), Variant),
+			Distance(Guest.At(700, 300), Guest.At(703, 300)) > 6);
+		TestTrue(FString::Printf(TEXT("%s: the corner the seam reaches is square"), Variant),
+			Distance(Guest.At(1239, 24), Background) > Distance(Guest.At(700, 24), Background));
+		// A host: its whole bottom is the seam, and it draws the line there.
+		Frame->SetDockedEdges({FAcUiFrameSeam{EAcUiFrameSide::Bottom, 0.0f, 540.0f}}, true);
+		const FFramePaint Host = PaintFrameOverlay(Viewport, true);
+		TestTrue(FString::Printf(TEXT("%s: the host keeps its hairline along the seam"), Variant),
+			Distance(Host.At(900, 673), Host.At(900, 670)) > 6);
+		TestTrue(FString::Printf(TEXT("%s: its seam corners are square"), Variant),
+			Distance(Host.At(700, 673), Background) > Distance(Host.At(700, 24), Background) &&
+			Distance(Host.At(1239, 673), Background) > Distance(Host.At(1239, 24), Background));
+		Frame->SetDockedEdges({}, true);
+	}
+	return true;
+}
+
+// The status line under the body: hidden and taking no room while empty, coloured by its tone, and
+// repainted when the contrast changes. Painted under the session contrast override, never the
+// player's setting.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcUiWindowFrameFooterStatusTest,
+	"Mattekar.UI.WindowFrame.FooterStatusTone",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcUiWindowFrameFooterStatusTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using AcTextStyle::EAcPaletteRole;
+	const TOptional<bool> PriorOverride = AcUiPresentation::GetHighContrastOverride();
+	ON_SCOPE_EXIT { AcUiPresentation::SetHighContrastOverride(PriorOverride); };
+	AcUiPresentation::SetHighContrastOverride(false);
+	UAcUiWindowFrame* Frame = NewObject<UAcUiWindowFrame>(GetTransientPackage());
+	Frame->SetTitle(FText::FromString(TEXT("Test")));
+	// A status set before the frame is built shows once it is.
+	Frame->SetStatus(FText::FromString(TEXT("12 learned spells")), EAcUiTone::Muted);
+	const TSharedRef<SWidget> Slate = Frame->TakeWidget();
+	ON_SCOPE_EXIT { Frame->ReleaseSlateResources(true); };
+	const UTextBlock* Status = Cast<UTextBlock>(Frame->FindKitControl(TEXT("WindowStatus")));
+	if (!TestNotNull(TEXT("tooling finds the status line by name"), Status))
+	{
+		return false;
+	}
+	const auto Colour = [Status]() { return Status->GetColorAndOpacity().GetSpecifiedColor(); };
+	const auto Height = [&Slate]()
+	{
+		Slate->SlatePrepass(1.0f);
+		return Slate->GetDesiredSize().Y;
+	};
+	TestEqual(TEXT("the status shows its text"), Status->GetText().ToString(), FString(TEXT("12 learned spells")));
+	TestTrue(TEXT("and is shown"), Status->GetVisibility() != ESlateVisibility::Collapsed);
+	const double Shown = Height();
+
+	Frame->SetStatus(FText::GetEmpty());
+	TestTrue(TEXT("an empty status hides the line"), Status->GetVisibility() == ESlateVisibility::Collapsed);
+	const double Empty = Height();
+	TestTrue(FString::Printf(TEXT("and it takes no room (%.1f units with a status, %.1f without)"), Shown, Empty),
+		Empty < Shown);
+
+	const TPair<EAcUiTone, EAcPaletteRole> Tones[] = {
+		{EAcUiTone::Normal, EAcPaletteRole::Text}, {EAcUiTone::Muted, EAcPaletteRole::TextMuted},
+		{EAcUiTone::Positive, EAcPaletteRole::Positive}, {EAcUiTone::Warning, EAcPaletteRole::Warning},
+		{EAcUiTone::Negative, EAcPaletteRole::Negative},
+	};
+	for (const TPair<EAcUiTone, EAcPaletteRole>& Tone : Tones)
+	{
+		Frame->SetStatus(FText::FromString(TEXT("Status")), Tone.Key);
+		TestEqual(FString::Printf(TEXT("tone %d paints its colour"), static_cast<int32>(Tone.Key)), Colour(),
+			AcTextStyle::PaletteColor(Tone.Value, false));
+		TestTrue(FString::Printf(TEXT("tone %d reports itself"), static_cast<int32>(Tone.Key)),
+			Frame->GetStatusTone() == Tone.Key);
+	}
+
+	Frame->SetStatus(FText::FromString(TEXT("Magic data is unavailable.")), EAcUiTone::Warning);
+	AcUiPresentation::SetHighContrastOverride(true);
+	TestEqual(TEXT("a contrast change repaints the status in its tone"), Colour(),
+		AcTextStyle::PaletteColor(EAcPaletteRole::Warning, true));
+	AcUiPresentation::SetHighContrastOverride(false);
+	TestEqual(TEXT("and back"), Colour(), AcTextStyle::PaletteColor(EAcPaletteRole::Warning, false));
+	return true;
+}
+
+// ADR 0046 P3-22 kit: the status line's tooltip gives the exact values a short line rounds. The line
+// takes the pointer only while it has one (else a press there reaches the frame), and an empty status
+// shows neither.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcUiWindowFrameStatusTooltipTest,
+	"Mattekar.UI.WindowFrame.StatusTooltip",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcUiWindowFrameStatusTooltipTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	UAcUiWindowFrame* Frame = NewObject<UAcUiWindowFrame>(GetTransientPackage());
+	Frame->SetStatus(FText::FromString(TEXT("Level 12 | 1.2M unassigned XP")));
+	const TSharedRef<SWidget> Slate = Frame->TakeWidget();
+	ON_SCOPE_EXIT { Frame->ReleaseSlateResources(true); };
+	const UTextBlock* Status = Cast<UTextBlock>(Frame->FindKitControl(TEXT("WindowStatus")));
+	if (!TestNotNull(TEXT("tooling finds the status line by name"), Status))
+	{
+		return false;
+	}
+	TestTrue(TEXT("without a tooltip the line passes the pointer through"),
+		Status->GetVisibility() == ESlateVisibility::HitTestInvisible);
+	TestTrue(TEXT("and has no tooltip"), UAcTooltipWidget::GetText(Status).IsEmpty());
+
+	Frame->SetStatusTooltip(FText::FromString(TEXT("Unassigned XP: 1,234,567")));
+	TestEqual(TEXT("the frame reports its tooltip"), Frame->GetStatusTooltip().ToString(),
+		FString(TEXT("Unassigned XP: 1,234,567")));
+	TestTrue(TEXT("with a tooltip the line takes the pointer"), Status->GetVisibility() == ESlateVisibility::Visible);
+	TestEqual(TEXT("and shows the exact values"), UAcTooltipWidget::GetText(Status).ToString(),
+		FString(TEXT("Unassigned XP: 1,234,567")));
+
+	Frame->SetStatus(FText::GetEmpty());
+	TestTrue(TEXT("an empty status hides the line"), Status->GetVisibility() == ESlateVisibility::Collapsed);
+	TestTrue(TEXT("and its tooltip"), UAcTooltipWidget::GetText(Status).IsEmpty());
+
+	Frame->SetStatus(FText::FromString(TEXT("Level 12")));
+	Frame->SetStatusTooltip(FText::GetEmpty());
+	TestTrue(TEXT("clearing the tooltip passes the pointer through again"),
+		Status->GetVisibility() == ESlateVisibility::HitTestInvisible && UAcTooltipWidget::GetText(Status).IsEmpty());
+	return true;
+}
+
+// A press on the title bar raises the window; only a press that travels becomes a move. A click
+// in place (the natural way to raise a window), a press that barely moves, and a drag the capture
+// cancels all leave the default placement and write nothing; a real drag writes the profile.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcUiWindowFrameTitleClickTest,
+	"Mattekar.UI.WindowFrame.TitleClickKeepsPlacement",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcUiWindowFrameTitleClickTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	if (!FApp::CanEverRender())
+	{
+		AddWarning(TEXT("No renderer: the title press checks are skipped"));
+		return true;
+	}
+	FScopedHudLayoutLock Lock(0);
+	const FString Root = FPaths::Combine(FPaths::AutomationTransientDir(), TEXT("WindowFrameTitleClick"),
+		FGuid::NewGuid().ToString(EGuidFormats::Digits));
+	ON_SCOPE_EXIT { IFileManager::Get().DeleteDirectory(*Root, false, true); };
+	FHudLayoutTestViewport Viewport;
+	UAcUiWindowManager* WindowManager = NewObject<UAcUiWindowManager>();
+	FAcLayoutProfileStore& Profiles = WindowManager->GetLayoutProfiles();
+	Profiles.SetRoot(Root);
+	FAcLocalAccountScope Scope;
+	Scope.Token = TEXT("v1-00000000000000cc");
+	Scope.bWritable = true;
+	WindowManager->ActivateLayoutProfile(Scope, 0x50000002u);
+	ON_SCOPE_EXIT { Profiles.Deactivate(); };
+	UAcMagicWidget* Magic = CreateWidget<UAcMagicWidget>(Viewport.World, UAcMagicWidget::StaticClass());
+	if (!TestTrue(TEXT("the profile is active and Magic is created"), Profiles.IsActive() && Magic != nullptr))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { Magic->RemoveFromParent(); };
+	WindowManager->Present(Magic);
+	Magic->SetMagicOpen(true);
+	Magic->NativeTick(FGeometry::MakeRoot(FVector2D(GFramePaintWidth, GFramePaintHeight), FSlateLayoutTransform()), 0.0f);
+	PaintFrameOverlay(Viewport, false);
+	PaintFrameOverlay(Viewport, false);
+	const FAcHudPanelLayoutFacts Placed = Magic->MeasureLayoutFacts();
+	FVector2D Title;
+	if (!TestEqual(TEXT("Magic opens at its default placement"), Placed.DefaultPlacementCascade, 0) ||
+		!TestTrue(TEXT("with a title bar to press"), Magic->GetWindowFrame()->FindTitleDragPoint(Title)))
+	{
+		return false;
+	}
+	UAcHudPanel* Panel = Magic;
+	const FGeometry& Geometry = Magic->GetCachedGeometry();
+	const auto ExpectUnmoved = [this, Magic, &Profiles, &Placed](const TCHAR* When)
+	{
+		const FAcHudPanelLayoutFacts Facts = Magic->MeasureLayoutFacts();
+		TestFalse(FString::Printf(TEXT("%s: the interaction ended"), When), Magic->GetHudPanelDiagnostics().bInteractionActive);
+		TestEqual(FString::Printf(TEXT("%s: the window keeps its default placement"), When),
+			Facts.DefaultPlacementCascade, Placed.DefaultPlacementCascade);
+		TestTrue(FString::Printf(TEXT("%s: and its place"), When), Facts.bHasSavedAnchor &&
+			Facts.SavedAnchor.Equals(Placed.SavedAnchor, 0.0001));
+		TestNull(FString::Printf(TEXT("%s: nothing is written to the profile"), When), Profiles.Find(TEXT("Magic")));
+		TestFalse(FString::Printf(TEXT("%s: and no write is pending"), When), Profiles.HasPendingWrite());
+	};
+
+	TestTrue(TEXT("a press on the title bar is the frame's"),
+		Panel->NativeOnPreviewMouseButtonDown(Geometry, LeftButtonEvent(Title, true)).IsEventHandled());
+	Panel->NativeOnMouseButtonUp(Geometry, LeftButtonEvent(Title, false));
+	ExpectUnmoved(TEXT("a click in place"));
+
+	// Short of the drag distance (Slate's, 5 units by default): still a click.
+	const FVector2D Nudge(2.0, 1.0);
+	Panel->NativeOnPreviewMouseButtonDown(Geometry, LeftButtonEvent(Title, true));
+	Panel->NativeOnMouseMove(Geometry, LeftButtonEvent(Title + Nudge, true, true));
+	Panel->NativeOnMouseButtonUp(Geometry, LeftButtonEvent(Title + Nudge, false));
+	ExpectUnmoved(TEXT("a press that barely moves"));
+
+	// A drag that loses the capture goes back, and the window follows its default placement again.
+	const FVector2D Delta(-60.0, 40.0);
+	Panel->NativeOnPreviewMouseButtonDown(Geometry, LeftButtonEvent(Title, true));
+	Panel->NativeOnMouseMove(Geometry, LeftButtonEvent(Title + Delta, true, true));
+	TestEqual(TEXT("while it moves the window has left its default placement"),
+		Magic->MeasureLayoutFacts().DefaultPlacementCascade, INDEX_NONE);
+	Panel->NativeOnMouseCaptureLost(FCaptureLostEvent(0, 0));
+	ExpectUnmoved(TEXT("a drag the capture cancelled"));
+
+	// A real drag is the player placing the window: it leaves the default placement and is saved.
+	Panel->NativeOnPreviewMouseButtonDown(Geometry, LeftButtonEvent(Title, true));
+	Panel->NativeOnMouseMove(Geometry, LeftButtonEvent(Title + Delta, true, true));
+	Panel->NativeOnMouseButtonUp(Geometry, LeftButtonEvent(Title + Delta, false));
+	TestEqual(TEXT("a drag leaves the default placement"), Magic->MeasureLayoutFacts().DefaultPlacementCascade, INDEX_NONE);
+	const FAcLayoutEntry* Entry = Profiles.Find(TEXT("Magic"));
+	TestTrue(TEXT("and writes the dragged place to the profile"), Entry != nullptr && Entry->bHasAnchor &&
+		Entry->Anchor.Equals(Magic->MeasureLayoutFacts().SavedAnchor, 0.0001));
+	TestTrue(TEXT("with a write pending"), Profiles.HasPendingWrite());
+	return true;
+}
+
+// The frame draws a resize grip when its panel has a resizable root; a press on the grip resizes
+// the window (with the HUD locked, as the title drags it) and never starts a title drag.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcUiWindowFrameResizeGripTest,
+	"Mattekar.UI.WindowFrame.ResizeGrip",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcUiWindowFrameResizeGripTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	if (!FApp::CanEverRender())
+	{
+		AddWarning(TEXT("No renderer: the resize grip checks are skipped"));
+		return true;
+	}
+	FScopedHudLayoutLock Lock(0);
+	FHudLayoutTestViewport Viewport;
+	UAcUiWindowManager* WindowManager = NewObject<UAcUiWindowManager>();
+	UAcMagicWidget* Magic = CreateWidget<UAcMagicWidget>(Viewport.World, UAcMagicWidget::StaticClass());
+	if (!TestNotNull(TEXT("the magic window is created"), Magic))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { Magic->RemoveFromParent(); };
+	// The grip's members are the base panel's (this test is its friend).
+	UAcHudPanel* Panel = Magic;
+	WindowManager->Present(Magic);
+	Magic->SetMagicOpen(true);
+	PaintFrameOverlay(Viewport, false);
+	UAcUiWindowFrame* Frame = Magic->GetWindowFrame();
+	USizeBox* LayoutRoot = Cast<USizeBox>(Magic->WidgetTree->FindWidget(TEXT("MagicFrame")));
+	if (!TestTrue(TEXT("Magic is framed in its size box"), Frame != nullptr && LayoutRoot != nullptr))
+	{
+		return false;
+	}
+	const auto GripCentre = [Frame]()
+	{
+		const FGeometry& Geometry = Frame->GetCachedGeometry();
+		const float Half = SAcUiWindowFrame::GripSize * 0.5f;
+		return FVector2D(Geometry.LocalToAbsolute(FVector2D(Geometry.GetLocalSize()) - FVector2D(Half, Half)));
+	};
+	// Magic declares its frame's size box resizable, from its registry row (ADR 0046 P3-05).
+	TestTrue(TEXT("the window is resizable"), Magic->GetHudPanelDiagnostics().bResizable);
+	TArray<FColor> Pixels;
+	if (!TestTrue(TEXT("the overlay is read back"),
+		PaintHudLayoutTestViewport(Viewport, FIntPoint(GFramePaintWidth, GFramePaintHeight), &Pixels) &&
+		Pixels.Num() == GFramePaintWidth * GFramePaintHeight))
+	{
+		return false;
+	}
+	const FVector2D Grip = GripCentre();
+	TestTrue(TEXT("the grip is a resize handle"), Panel->IsResizeHandleHit(Grip));
+	TestFalse(TEXT("and not a title drag"), Panel->IsLayoutDragHandleHit(Grip));
+	// The longest stroke crosses 10 units in from the corner; the fill beside it is bare.
+	const FGeometry& FrameGeometry = Frame->GetCachedGeometry();
+	const FVector2D Size = FVector2D(FrameGeometry.GetLocalSize());
+	const auto PixelAt = [&Pixels, &FrameGeometry](const FVector2D& Local)
+	{
+		const FVector2D At = FVector2D(FrameGeometry.LocalToAbsolute(Local));
+		const int32 X = FMath::Clamp(FMath::FloorToInt(At.X), 0, GFramePaintWidth - 1);
+		const int32 Y = FMath::Clamp(FMath::FloorToInt(At.Y), 0, GFramePaintHeight - 1);
+		return Pixels[Y * GFramePaintWidth + X];
+	};
+	const FColor Stroke = PixelAt(Size - FVector2D(10.0, 10.0));
+	const FColor Fill = PixelAt(Size - FVector2D(24.0, 3.0));
+	TestTrue(FString::Printf(TEXT("the frame paints the grip (stroke %s, fill %s)"), *Stroke.ToHex(), *Fill.ToHex()),
+		FMath::Abs(Stroke.R - Fill.R) + FMath::Abs(Stroke.G - Fill.G) + FMath::Abs(Stroke.B - Fill.B) > 30);
+
+	const FVector2D StartSize(LayoutRoot->GetWidthOverride(), LayoutRoot->GetHeightOverride());
+	const FGeometry& Geometry = Magic->GetCachedGeometry();
+	TestTrue(TEXT("with the HUD locked a press on the grip is the frame's"),
+		Panel->NativeOnPreviewMouseButtonDown(Geometry, LeftButtonEvent(Grip, true)).IsEventHandled());
+	TestTrue(TEXT("and resizes, not drags"), Panel->bResizingLayout && !Panel->bDraggingLayout);
+	const FVector2D Delta(40.0, 30.0);
+	Panel->NativeOnMouseMove(Geometry, LeftButtonEvent(Grip + Delta, true, true));
+	Panel->NativeOnMouseButtonUp(Geometry, LeftButtonEvent(Grip + Delta, false));
+	TestFalse(TEXT("the release ends it"), Magic->GetHudPanelDiagnostics().bInteractionActive);
+	TestTrue(FString::Printf(TEXT("the window grew with the pointer (%.1f x %.1f)"),
+		LayoutRoot->GetWidthOverride(), LayoutRoot->GetHeightOverride()),
+		FMath::IsNearlyEqual(LayoutRoot->GetWidthOverride(), static_cast<float>(StartSize.X + Delta.X), 0.5f) &&
+		FMath::IsNearlyEqual(LayoutRoot->GetHeightOverride(), static_cast<float>(StartSize.Y + Delta.Y), 0.5f));
+	return true;
+}
+
+// Relabelling keeps the tabs that stay (their buttons, and what is bound to them); dropped tabs go,
+// and a tab added again is a new button under its tooling name.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcUiTabStripRelabelTest,
+	"Mattekar.UI.WindowFrame.TabStripRelabel",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcUiTabStripRelabelTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	UAcUiTabStrip* Strip = NewObject<UAcUiTabStrip>();
+	const auto Labels = [](std::initializer_list<const TCHAR*> Names)
+	{
+		TArray<FText> Out;
+		for (const TCHAR* Name : Names)
+		{
+			Out.Add(FText::FromString(Name));
+		}
+		return Out;
+	};
+	Strip->SetLabels(Labels({TEXT("One"), TEXT("Two"), TEXT("Three")}));
+	TSharedRef<SWidget> Slate = Strip->TakeWidget();
+	ON_SCOPE_EXIT { Strip->ReleaseSlateResources(true); };
+	UButton* const First = Strip->GetTabButton(0);
+	UButton* const Second = Strip->GetTabButton(1);
+	UButton* const Third = Strip->GetTabButton(2);
+	if (!TestTrue(TEXT("the strip builds a button per tab"), First && Second && Third))
+	{
+		return false;
+	}
+	const auto LabelOf = [Strip](int32 Index)
+	{
+		const UAcUiKitButton* Tab = Cast<UAcUiKitButton>(Strip->GetTabButton(Index));
+		return Tab != nullptr ? Tab->GetLabelText()->GetText().ToString() : FString();
+	};
+
+	Strip->SetLabels(Labels({TEXT("One (3)"), TEXT("Two"), TEXT("Three")}));
+	TestTrue(TEXT("a relabel keeps every button"), Strip->GetTabButton(0) == First &&
+		Strip->GetTabButton(1) == Second && Strip->GetTabButton(2) == Third);
+	TestEqual(TEXT("and shows the new label"), LabelOf(0), FString(TEXT("One (3)")));
+
+	Strip->SelectTab(2);
+	Strip->SetLabels(Labels({TEXT("One"), TEXT("Two")}));
+	TestTrue(TEXT("dropping a tab keeps the others"), Strip->GetTabCount() == 2 &&
+		Strip->GetTabButton(0) == First && Strip->GetTabButton(1) == Second && Strip->GetTabButton(2) == nullptr);
+	TestEqual(TEXT("a selection past the tabs goes to the first"), Strip->GetSelectedIndex(), 0);
+	TestTrue(TEXT("the dropped button left the strip and gave up its tooling name"),
+		Third->GetOuter() != Strip && Third->GetFName() != FName(TEXT("Tab2")));
+
+	Strip->SetLabels(Labels({TEXT("One"), TEXT("Two"), TEXT("Four")}));
+	UButton* const Added = Strip->GetTabButton(2);
+	TestTrue(TEXT("a tab added again is a new button"), Added != nullptr && Added != Third);
+	TestEqual(TEXT("under its tooling name"), Added != nullptr ? Added->GetFName() : NAME_None, FName(TEXT("Tab2")));
+	TestFalse(TEXT("and never takes the keyboard"), Added != nullptr && Added->GetIsFocusable());
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

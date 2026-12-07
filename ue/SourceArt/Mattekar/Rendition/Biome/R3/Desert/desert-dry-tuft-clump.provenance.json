@@ -1,0 +1,70 @@
+{
+  "asset_id": "desert-dry-tuft-clump",
+  "authored_revision": 3,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_desert_kit.py",
+    "export_collection": "AUTHORED_EXPORT",
+    "object": "SM_Desert_DryTuftClump_A",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Dry Tuft Clump",
+  "export": {
+    "format": "glb",
+    "relative_path": "exports/desert-kit/desert-dry-tuft-clump.glb",
+    "sha256": "8864058420bdd816245e5c173bf52b8e06d2fe3063118eec9369c6f07f8e258b"
+  },
+  "geometry": {
+    "bounds": {
+      "max_m": [
+        0.8426564,
+        0.9087588,
+        0.5835996
+      ],
+      "min_m": [
+        -1.0028116,
+        -0.6994541,
+        0.004
+      ],
+      "size_m": [
+        1.8454679,
+        1.6082128,
+        0.5795996
+      ]
+    },
+    "layer": "Meso",
+    "pivot_convention": "bottom-centered",
+    "placement_note": "Low open dry-grass accent below obstacle scale; no collision.",
+    "triangles": 174,
+    "vertices": 290,
+    "wind_color_attribute": "COLOR_0",
+    "wind_color_channel": "A"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "relative_path": "exports/desert-kit/desert-dry-tuft-clump.mesh.json",
+    "schema": "mattekar.authored-static-mesh.v1",
+    "sha256": "4d5e9c0f68e86218e6d5685aa75b990204a3a064b53c38ab206f2d6cdda06ff3"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "Clean-room authored after human review of retail silhouette, scale family, palette, and material language only. The generator reads no retail geometry, pixels, textures, or reference-tree files.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "R3 clean-room desert payload selected for bounded Mattekar provider integration."
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/desert-kit/desert-kit.blend",
+    "scripts/blender/generate_desert_kit.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "integrated"
+}

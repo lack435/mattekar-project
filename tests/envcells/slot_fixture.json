@@ -1,0 +1,453 @@
+{
+ "_comment": "Golden fixture for envcell material-slot mapping. Provenance: datpipe export-envcells (whole world), regenerated name-keyed. primitive_order = glTF material/primitive order; name_to_index = envcell_shapes.json slot map (material slot name -> surface index into a cell's Surfaces list). Guards the invariant that retexture is keyed by slot NAME, so it is invariant under UE Interchange's alphabetical slot reordering. See README.md.",
+ "shapes": {
+  "0x00020000": {
+   "primitive_order": [
+    "surface_0x08000144",
+    "surface_0x08000145",
+    "surface_0x080000DD",
+    "surface_0x08000034"
+   ],
+   "name_to_index": {
+    "surface_0x08000144": 0,
+    "surface_0x08000145": 1,
+    "surface_0x080000DD": 2,
+    "surface_0x08000034": 3
+   }
+  },
+  "0x00030000": {
+   "primitive_order": [
+    "surface_0x0800018F",
+    "surface_0x08000189",
+    "surface_0x080000DD",
+    "surface_0x08000034"
+   ],
+   "name_to_index": {
+    "surface_0x0800018F": 0,
+    "surface_0x08000189": 1,
+    "surface_0x080000DD": 2,
+    "surface_0x08000034": 3
+   }
+  },
+  "0x00090000": {
+   "primitive_order": [
+    "surface_0x08000116",
+    "surface_0x08000034",
+    "surface_0x080000DD"
+   ],
+   "name_to_index": {
+    "surface_0x08000116": 0,
+    "surface_0x08000034": 1,
+    "surface_0x080000DD": 2
+   }
+  },
+  "0x000C0000": {
+   "primitive_order": [
+    "surface_0x08000144",
+    "surface_0x08000145",
+    "surface_0x08000034",
+    "surface_0x080000DD"
+   ],
+   "name_to_index": {
+    "surface_0x08000144": 0,
+    "surface_0x08000145": 1,
+    "surface_0x08000034": 2,
+    "surface_0x080000DD": 3
+   }
+  },
+  "0x000D0000": {
+   "primitive_order": [
+    "surface_0x0800018F",
+    "surface_0x08000189",
+    "surface_0x08000034",
+    "surface_0x080000DD"
+   ],
+   "name_to_index": {
+    "surface_0x0800018F": 0,
+    "surface_0x08000189": 1,
+    "surface_0x08000034": 2,
+    "surface_0x080000DD": 3
+   }
+  },
+  "0x00130000": {
+   "primitive_order": [
+    "surface_0x08000241",
+    "surface_0x08000034",
+    "surface_0x080000DD"
+   ],
+   "name_to_index": {
+    "surface_0x08000241": 0,
+    "surface_0x08000034": 1,
+    "surface_0x080000DD": 2
+   }
+  },
+  "0x00160000": {
+   "primitive_order": [
+    "surface_0x08000484",
+    "surface_0x0800048B",
+    "surface_0x080000DD",
+    "surface_0x08000034"
+   ],
+   "name_to_index": {
+    "surface_0x08000484": 0,
+    "surface_0x0800048B": 1,
+    "surface_0x080000DD": 2,
+    "surface_0x08000034": 3
+   }
+  },
+  "0x001C0000": {
+   "primitive_order": [
+    "surface_0x0800048F",
+    "surface_0x080000DD",
+    "surface_0x08000034"
+   ],
+   "name_to_index": {
+    "surface_0x0800048F": 0,
+    "surface_0x080000DD": 1,
+    "surface_0x08000034": 2
+   }
+  },
+  "0x001F0000": {
+   "primitive_order": [
+    "surface_0x08001328",
+    "surface_0x0800025A",
+    "surface_0x080000DD",
+    "surface_0x08000034"
+   ],
+   "name_to_index": {
+    "surface_0x08001328": 0,
+    "surface_0x0800025A": 1,
+    "surface_0x080000DD": 2,
+    "surface_0x08000034": 3
+   }
+  },
+  "0x00250000": {
+   "primitive_order": [
+    "surface_0x08000149",
+    "surface_0x080000DD",
+    "surface_0x08000034"
+   ],
+   "name_to_index": {
+    "surface_0x08000149": 0,
+    "surface_0x080000DD": 1,
+    "surface_0x08000034": 2
+   }
+  },
+  "0x00310000": {
+   "primitive_order": [
+    "surface_0x0800018E",
+    "surface_0x0800011F",
+    "surface_0x080000DD",
+    "surface_0x08000034"
+   ],
+   "name_to_index": {
+    "surface_0x0800018E": 0,
+    "surface_0x0800011F": 1,
+    "surface_0x080000DD": 2,
+    "surface_0x08000034": 3
+   }
+  },
+  "0x00370000": {
+   "primitive_order": [
+    "surface_0x080003CD",
+    "surface_0x080000DD",
+    "surface_0x08000034"
+   ],
+   "name_to_index": {
+    "surface_0x080003CD": 0,
+    "surface_0x080000DD": 1,
+    "surface_0x08000034": 2
+   }
+  },
+  "0x003A0000": {
+   "primitive_order": [
+    "surface_0x08000144",
+    "surface_0x08000145",
+    "surface_0x080000DD",
+    "surface_0x08000034"
+   ],
+   "name_to_index": {
+    "surface_0x08000144": 0,
+    "surface_0x08000145": 1,
+    "surface_0x080000DD": 2,
+    "surface_0x08000034": 3
+   }
+  },
+  "0x003B0000": {
+   "primitive_order": [
+    "surface_0x08000419",
+    "surface_0x0800041A",
+    "surface_0x080000DD",
+    "surface_0x08000034"
+   ],
+   "name_to_index": {
+    "surface_0x08000419": 0,
+    "surface_0x0800041A": 1,
+    "surface_0x080000DD": 2,
+    "surface_0x08000034": 3
+   }
+  },
+  "0x00410000": {
+   "primitive_order": [
+    "surface_0x0800037B",
+    "surface_0x080000DD",
+    "surface_0x08000034"
+   ],
+   "name_to_index": {
+    "surface_0x0800037B": 0,
+    "surface_0x080000DD": 1,
+    "surface_0x08000034": 2
+   }
+  },
+  "0x00440000": {
+   "primitive_order": [
+    "surface_0x080000DC",
+    "surface_0x080000DA",
+    "surface_0x08000034"
+   ],
+   "name_to_index": {
+    "surface_0x080000DC": 0,
+    "surface_0x080000DA": 1,
+    "surface_0x08000034": 2
+   }
+  },
+  "0x00450000": {
+   "primitive_order": [
+    "surface_0x080000E0",
+    "surface_0x080000E1",
+    "surface_0x08000034"
+   ],
+   "name_to_index": {
+    "surface_0x080000E0": 0,
+    "surface_0x080000E1": 1,
+    "surface_0x08000034": 2
+   }
+  },
+  "0x00460003": {
+   "primitive_order": [
+    "surface_0x0800025B",
+    "surface_0x0800025A",
+    "surface_0x080000DD"
+   ],
+   "name_to_index": {
+    "surface_0x0800025B": 1,
+    "surface_0x0800025A": 3,
+    "surface_0x080000DD": 4
+   }
+  },
+  "0x00460004": {
+   "primitive_order": [
+    "surface_0x0800025B",
+    "surface_0x0800025A",
+    "surface_0x080000DD"
+   ],
+   "name_to_index": {
+    "surface_0x0800025B": 1,
+    "surface_0x0800025A": 3,
+    "surface_0x080000DD": 4
+   }
+  },
+  "0x00460005": {
+   "primitive_order": [
+    "surface_0x0800025B",
+    "surface_0x0800025A",
+    "surface_0x080000DD"
+   ],
+   "name_to_index": {
+    "surface_0x0800025B": 1,
+    "surface_0x0800025A": 3,
+    "surface_0x080000DD": 4
+   }
+  },
+  "0x00460000": {
+   "primitive_order": [
+    "surface_0x0800025A",
+    "surface_0x0800025B"
+   ],
+   "name_to_index": {
+    "surface_0x0800025A": 0,
+    "surface_0x0800025B": 1
+   }
+  },
+  "0x00460001": {
+   "primitive_order": [
+    "surface_0x0800025A",
+    "surface_0x0800025B",
+    "surface_0x080004F4"
+   ],
+   "name_to_index": {
+    "surface_0x0800025A": 0,
+    "surface_0x0800025B": 1,
+    "surface_0x080004F4": 2
+   }
+  },
+  "0x00460002": {
+   "primitive_order": [
+    "surface_0x0800025A",
+    "surface_0x0800025B"
+   ],
+   "name_to_index": {
+    "surface_0x0800025A": 0,
+    "surface_0x0800025B": 1
+   }
+  },
+  "0x00480000": {
+   "primitive_order": [
+    "surface_0x0800011F",
+    "surface_0x08000484"
+   ],
+   "name_to_index": {
+    "surface_0x0800011F": 0,
+    "surface_0x08000484": 1
+   }
+  },
+  "0x004A0000": {
+   "primitive_order": [
+    "surface_0x0800011F",
+    "surface_0x0800018C"
+   ],
+   "name_to_index": {
+    "surface_0x0800011F": 0,
+    "surface_0x0800018C": 1
+   }
+  },
+  "0x004E0000": {
+   "primitive_order": [
+    "surface_0x0800016F",
+    "surface_0x08000175"
+   ],
+   "name_to_index": {
+    "surface_0x0800016F": 0,
+    "surface_0x08000175": 1
+   }
+  },
+  "0x00510000": {
+   "primitive_order": [
+    "surface_0x08000389",
+    "surface_0x0800038B"
+   ],
+   "name_to_index": {
+    "surface_0x08000389": 0,
+    "surface_0x0800038B": 1
+   }
+  },
+  "0x00670000": {
+   "primitive_order": [
+    "surface_0x080002DB",
+    "surface_0x080002DD"
+   ],
+   "name_to_index": {
+    "surface_0x080002DB": 0,
+    "surface_0x080002DD": 1
+   }
+  },
+  "0x029F0000": {
+   "primitive_order": [
+    "surface_0x08000264",
+    "surface_0x0800016C",
+    "surface_0x08000267",
+    "surface_0x08000266",
+    "surface_0x08000139",
+    "surface_0x080000DD"
+   ],
+   "name_to_index": {
+    "surface_0x08000264": 0,
+    "surface_0x0800016C": 1,
+    "surface_0x08000267": 2,
+    "surface_0x08000266": 3,
+    "surface_0x08000139": 4,
+    "surface_0x080000DD": 5
+   }
+  },
+  "0x029F0001": {
+   "primitive_order": [
+    "surface_0x08000264",
+    "surface_0x0800016C",
+    "surface_0x08000267",
+    "surface_0x08000266",
+    "surface_0x08000139",
+    "surface_0x080000DD"
+   ],
+   "name_to_index": {
+    "surface_0x08000264": 0,
+    "surface_0x0800016C": 1,
+    "surface_0x08000267": 2,
+    "surface_0x08000266": 3,
+    "surface_0x08000139": 4,
+    "surface_0x080000DD": 5
+   }
+  },
+  "0x029F0002": {
+   "primitive_order": [
+    "surface_0x08000264",
+    "surface_0x0800016C",
+    "surface_0x08000267",
+    "surface_0x08000266",
+    "surface_0x08000139",
+    "surface_0x080000DD"
+   ],
+   "name_to_index": {
+    "surface_0x08000264": 0,
+    "surface_0x0800016C": 1,
+    "surface_0x08000267": 2,
+    "surface_0x08000266": 3,
+    "surface_0x08000139": 4,
+    "surface_0x080000DD": 5
+   }
+  },
+  "0x02A00000": {
+   "primitive_order": [
+    "surface_0x0800011B",
+    "surface_0x08000188",
+    "surface_0x08000119",
+    "surface_0x0800018D",
+    "surface_0x08000139",
+    "surface_0x080000DD"
+   ],
+   "name_to_index": {
+    "surface_0x0800011B": 0,
+    "surface_0x08000188": 1,
+    "surface_0x08000119": 2,
+    "surface_0x0800018D": 3,
+    "surface_0x08000139": 4,
+    "surface_0x080000DD": 5
+   }
+  },
+  "0x02A00001": {
+   "primitive_order": [
+    "surface_0x0800011B",
+    "surface_0x08000188",
+    "surface_0x08000119",
+    "surface_0x0800018D",
+    "surface_0x08000139",
+    "surface_0x080000DD"
+   ],
+   "name_to_index": {
+    "surface_0x0800011B": 0,
+    "surface_0x08000188": 1,
+    "surface_0x08000119": 2,
+    "surface_0x0800018D": 3,
+    "surface_0x08000139": 4,
+    "surface_0x080000DD": 5
+   }
+  },
+  "0x02A00002": {
+   "primitive_order": [
+    "surface_0x0800011B",
+    "surface_0x08000188",
+    "surface_0x08000119",
+    "surface_0x0800018D",
+    "surface_0x08000139",
+    "surface_0x080000DD"
+   ],
+   "name_to_index": {
+    "surface_0x0800011B": 0,
+    "surface_0x08000188": 1,
+    "surface_0x08000119": 2,
+    "surface_0x0800018D": 3,
+    "surface_0x08000139": 4,
+    "surface_0x080000DD": 5
+   }
+  }
+ }
+}

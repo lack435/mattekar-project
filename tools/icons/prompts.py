@@ -1,0 +1,142 @@
+"""Imagegen prompts for Remastered item icons: one fixed art direction plus a short per-icon object line.
+
+The art direction was settled in the style-set round (16 icons across armour, weapons, jewellery, books,
+gems, herbs and bottles). What each clause is for:
+
+- "tiny renders of the game's own 3D item models ... grounded, low-fantasy" -- without it the model draws
+  generic high-fantasy icons (it put Celtic knotwork on a plain mottled ring).
+- "simple, clean forms" -- an earlier "chunky forms" thickened every thin object (spear, ring, bracelet).
+- "stair-stepped edges are pixels, not shape; isolated dark pixels are artifacts" -- the model copied a key's
+  pixel steps as geometry and built a notch from black pixels at a knife's tip.
+- No colour words in the object line: colour comes from the reference, and where the two disagreed the model
+  followed the words (a pale drumstick came out roasted). Remaining drift is corrected in post.py.
+- An explicit orientation for anything whose up is not obvious from its silhouette: a pair of gauntlets came
+  out upside down, and the checks cannot see that (checks.py, structure).
+
+References, in order: the retail icon enlarged smoothly (images.soft_reference), the retail style sheet
+(RETAIL_STYLE_BOARD, built from the player's DATs and never committed), and, once approved icons exist, a sheet
+of approved remasters (the gold set) so later batches match them.
+
+An icon's spec is a small object in its batch manifest:
+
+    {"object": "a pair of blue studded gauntlets standing upright side by side",
+     "orientation": "the fingers point up and the open cuffs are at the bottom",
+     "opening": "the hole of the ring",
+     "notes": "the grip is wrapped in red cord bands"}
+
+Only ``object`` is required.
+
+A spell batch (manifest ``kind: spell``) draws spell icons: painted emblems rather than renders of 3D items, so it has its own art direction and retail style sheet (RETAIL_SPELL_STYLE_BOARD); the object line names
+the emblem. Its icons are what spell scrolls carry, so they are remastered before the scrolls, and a scroll can take
+its spell's remastered icon as a reference (build's reference).
+"""
+
+# The retail icons on the style sheet: a spread of categories, none of them icons being remastered from it.
+RETAIL_STYLE_BOARD = (
+    '0x060014AA', '0x06001369', '0x060014C0', '0x060016CC', '0x060027C0', '0x060026C1', '0x060019F7', '0x06005BFC',
+    '0x0600605D', '0x06005A6E', '0x06001786', '0x06001C5E', '0x060017E5', '0x060018A3', '0x06005C4E', '0x06002A13',
+)
+
+# The spell style sheet: emblems of every kind (weapons, figures, hearts, elements, void), none of them a scroll.
+RETAIL_SPELL_STYLE_BOARD = (
+    '0x06001369', '0x06001370', '0x06001377', '0x0600137E', '0x06001382', '0x06001388', '0x060013B1', '0x060013C1',
+    '0x06001CF4', '0x06001D79', '0x06002559', '0x06002726', '0x06002917', '0x060029B2', '0x06003426', '0x06006E62',
+)
+
+FIELDS = ('object', 'orientation', 'opening', 'notes')
+KINDS = ('item', 'spell')
+
+_REFERENCES = (
+    "Remaster one inventory icon from Asheron's Call (1999). The FIRST reference image is the original 32x32 icon, "
+    "enlarged and softened: redraw exactly that object. It is a tiny low-resolution image: its stair-stepped and "
+    "blurry edges are pixels, not shape, and isolated dark or black pixels are shading artifacts, not notches, holes "
+    "or extra parts -- read it for the object's design, proportions, pose and colours, and draw clean straight edges "
+    "and smooth curves. The SECOND reference image is a sheet of other original icons from the same game, for style "
+    "only -- do not draw anything from it.")
+
+_GOLD = (
+    " The THIRD reference image is a sheet of icons already remastered in the approved style: match their rendering, "
+    "materials, lighting and outline, but do not draw anything from it.")
+
+_DIRECTION = (
+    "Art direction (Asheron's Call remastered): the original icons are tiny renders of the game's own 3D item "
+    "models -- grounded, low-fantasy, functional objects with simple, clean forms and believable worn materials "
+    "(forged iron and steel, leather, cloth, wood, bone, glass, gemstones); strong dyed colours set against dark, "
+    "muted values. Remastered means: the same object as the original artists would render it today at high "
+    "resolution -- same design, same level of ornament, same colours and colour placement as the first reference -- "
+    "with crisp modern materials and lighting. Keep the original's proportions: thin parts stay thin (blades, shafts, "
+    "bands, strings, rims), long parts stay long; do not thicken or shorten anything, and keep small details the "
+    "original shows (small stones, bands, studs). It is NOT generic high-fantasy or mobile-game art: add no "
+    "filigree, knotwork, runes, trim, borders, extra colours, sparkle, glow, gloss or exaggerated proportions that "
+    "the original does not show. Soft key light from the upper left, matte to satin finish, overall value as dark as "
+    "the original.")
+
+_SPELL_REFERENCES = (
+    "Remaster one spell icon from Asheron's Call (1999). The FIRST reference image is the original 32x32 icon, "
+    "enlarged and softened: repaint exactly that emblem. It is a tiny low-resolution image: its stair-stepped and "
+    "blurry edges are pixels, not shape, and isolated dark or black pixels are shading artifacts, not notches, holes "
+    "or extra parts -- read it for the emblem's design, proportions, pose and colours, and paint clean straight edges "
+    "and smooth curves. The SECOND reference image is a sheet of other original spell icons from the same game, for "
+    "style only -- do not draw anything from it.")
+
+_SPELL_DIRECTION = (
+    "Art direction (Asheron's Call remastered): the original spell icons are small painted emblems of what the spell "
+    "does -- a heart, a shield, a figure, a weapon, a bolt or swirl of an element -- in bold, saturated colours. "
+    "Remastered means: the same emblem as the original artists would paint it today at high resolution -- same "
+    "design, same colours and colour placement, same outline -- with crisp, clean shading and edges. Keep the original's "
+    "proportions: thin parts stay thin, and keep small details the original shows. It is NOT generic high-fantasy "
+    "or mobile-game art: add no filigree, runes, borders, extra colours, sparkle, glow, gloss or photographic "
+    "detail that the original does not show. It must read clearly at a glance on a spell bar.")
+
+_SPELL_PRESENTATION = (
+    "Presentation: the emblem alone, in the same pose, orientation and position as the original, filling the square "
+    "as much as the original does; crisp silhouette with the original's outline and no pale rim or halo round it; the "
+    "background exactly as in the original -- fully transparent where the original's is transparent, and any opening that passes right through "
+    "the emblem{opening} stays fully transparent; no shadow, no extra border, no text. It must still read as the "
+    "original when shrunk to 32x32.")
+
+# What refine and edit ask to keep of the background and outline, by kind. Each names the transparent background:
+# a refine that only said "the background as it is" came back opaque.
+KEEP = {'item': 'the fully transparent background and the thin dark outline',
+        'spell': "the fully transparent background around the emblem and the original's outline"}
+
+_PRESENTATION = (
+    "Presentation: the object alone, in the same pose, orientation and position as the original, filling the "
+    "square as much as the original does; crisp silhouette with a thin dark outline; fully transparent background, "
+    "and any opening that passes right through the object{opening} stays fully transparent; no shadow, no border, "
+    "no text. It must still read as the original when shrunk to 32x32.")
+
+
+_REFERENCE = (
+    " The {ordinal} reference image is the remastered icon of the symbol this icon shows small (a scroll shows its "
+    "spell's emblem): paint that symbol as it is drawn there, in its shapes and colours, at the size and place the "
+    "first reference shows it.")
+
+
+def reference_sentence(ordinal):
+    """What the reference icon is, named by its place among the images given (THIRD, FOURTH; SECOND on a refine)."""
+    return _REFERENCE.format(ordinal=ordinal).strip()
+
+
+def build(spec, gold=False, kind='item', reference=False):
+    """The imagegen prompt for one icon; gold says a sheet of approved remasters is the third reference, kind is the
+    batch's (item or spell), and reference that the remastered icon of the symbol it shows comes last."""
+    if kind not in KINDS:
+        raise ValueError(f'unknown icon kind {kind!r}: one of {", ".join(KINDS)}')
+    unknown = sorted(set(spec) - set(FIELDS))
+    if unknown:
+        raise ValueError(f'unknown icon spec fields: {", ".join(unknown)}')
+    if not spec.get('object'):
+        raise ValueError('icon spec needs an object')
+    subject = f"Object: {spec['object'].rstrip('.')}."
+    if spec.get('orientation'):
+        subject += (f" ORIENTATION (important): {spec['orientation'].rstrip('.')}, exactly as in the first "
+                    "reference.")
+    if spec.get('notes'):
+        subject += f" {spec['notes'].rstrip('.')}."
+    opening = f" ({spec['opening']})" if spec.get('opening') else ''
+    spell = kind == 'spell'
+    symbol = ' ' + reference_sentence('FOURTH' if gold else 'THIRD') if reference else ''
+    return '\n\n'.join(((_SPELL_REFERENCES if spell else _REFERENCES) + (_GOLD if gold else '') + symbol, subject,
+                        _SPELL_DIRECTION if spell else _DIRECTION,
+                        (_SPELL_PRESENTATION if spell else _PRESENTATION).format(opening=opening)))

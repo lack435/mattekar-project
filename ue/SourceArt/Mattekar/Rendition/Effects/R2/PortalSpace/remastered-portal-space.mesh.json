@@ -1,0 +1,37 @@
+{
+  "asset_id": "remastered-portal-space",
+  "authored_revision": 7,
+  "bounds_m": {
+    "max_m": [
+      36.063923,
+      39.680664,
+      4.281805
+    ],
+    "min_m": [
+      -4.251585,
+      -40.377953,
+      -5.026826
+    ],
+    "size_m": [
+      40.315507,
+      80.058617,
+      9.30863
+    ]
+  },
+  "material_groups": [
+    "distant_membrane",
+    "middle_flow",
+    "near_ribbons",
+    "focal_throat"
+  ],
+  "recipe_id": "mattekar-remastered-portal-space-v1",
+  "schema": "mattekar.portal-space-greybox.v1",
+  "source_identity": {
+    "blend_sha256": "7f2dca539d247ef243e22b6876fcb6a63051fcc4c9af561e27b5cee0a4613ab6",
+    "generator_sha256": "0ddd645709428d9b1404947b03a7383abe4fa08e2f9c86e5d150675ea4548b6f",
+    "glb_sha256": "9b0851d7dffae2137dfb60cbef20ad4687ab5150fdd3de8f12cf6e9fe3c1d86c"
+  },
+  "spdx_license": "MIT",
+  "triangles": 62048,
+  "vertices": 31868
+}

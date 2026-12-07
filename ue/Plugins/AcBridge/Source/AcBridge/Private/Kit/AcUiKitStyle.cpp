@@ -1,0 +1,824 @@
+#include "Kit/AcUiKitStyle.h"
+
+#include "AcTextStyle.h"
+#include "AcUiTheme.h"
+#include "Kit/AcUiKitMetrics.h"
+
+#include "Brushes/SlateImageBrush.h"
+#include "Misc/Paths.h"
+
+// Named, not anonymous: a unity build puts this file beside others with helpers of these names.
+namespace AcUiKitStyleDetail
+{
+	FLinearColor ScaleRgb(const FLinearColor& Color, float Scale)
+	{
+		return FLinearColor(Color.R * Scale, Color.G * Scale, Color.B * Scale, Color.A);
+	}
+
+	FLinearColor WithAlpha(const FLinearColor& Color, float Alpha)
+	{
+		return FLinearColor(Color.R, Color.G, Color.B, FMath::Clamp(Alpha, 0.0f, 1.0f));
+	}
+
+	/** A rounded plate in Fill with an EdgeWidth outline in Edge; nothing at all when both are clear. */
+	FSlateBrush MakePlate(const FLinearColor& Fill, const FLinearColor& Edge,
+		float EdgeWidth = AcUiKitMetrics::ButtonEdgeWidth, float Radius = AcUiKitMetrics::ButtonRadius)
+	{
+		FSlateBrush Brush;
+		if (Fill.A <= 0.0f && Edge.A <= 0.0f)
+		{
+			Brush.DrawAs = ESlateBrushDrawType::NoDrawType;
+			return Brush;
+		}
+		Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
+		Brush.TintColor = FSlateColor(Fill);
+		Brush.OutlineSettings.Color = FSlateColor(Edge);
+		Brush.OutlineSettings.Width = Edge.A > 0.0f ? EdgeWidth : 0.0f;
+		Brush.OutlineSettings.CornerRadii = FVector4(Radius, Radius, Radius, Radius);
+		Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
+		return Brush;
+	}
+
+	/** A check box's box: a square plate Size units across, its radius and EdgeWidth scaled from the Regular box's. */
+	FSlateBrush MakeCheckBoxPlate(const FLinearColor& Fill, const FLinearColor& Edge, float EdgeWidth, float Size)
+	{
+		const float Scale = Size / AcUiKitMetrics::CheckBoxSize;
+		FSlateBrush Brush = MakePlate(Fill, Edge, EdgeWidth * Scale, AcUiKitMetrics::CheckBoxRadius * Scale);
+		Brush.ImageSize = FVector2D(Size, Size);
+		return Brush;
+	}
+
+	FSlateBrush MakeNoPlate()
+	{
+		FSlateBrush Brush;
+		Brush.DrawAs = ESlateBrushDrawType::NoDrawType;
+		return Brush;
+	}
+}
+
+namespace AcUiKitStyle
+{
+	using AcTextStyle::EAcPaletteRole;
+	using AcUiKitStyleDetail::MakePlate;
+	using AcUiKitStyleDetail::ScaleRgb;
+	using AcUiKitStyleDetail::WithAlpha;
+
+	FButtonPaint ResolveButton(EAcUiButtonRole Role, bool bHighContrast, bool bToggled)
+	{
+		if (Role == EAcUiButtonRole::Swatch)
+		{
+			// The colour is the button's content; the plate shows only as the ring around it. At rest the
+			// button.edge hairline, the raised plate under the pointer; the colour chosen (toggled) sits in a
+			// solid horn ring (color.accent, 3:1 beside the panel), strengthening under the pointer.
+			const auto Palette = [bHighContrast](EAcPaletteRole InRole)
+			{
+				return AcTextStyle::PaletteColor(InRole, bHighContrast);
+			};
+			FButtonPaint Paint;
+			Paint.Label = Palette(EAcPaletteRole::Text);
+			Paint.LabelHovered = Paint.Label;
+			Paint.LabelDisabled = Palette(EAcPaletteRole::TextMuted);
+			Paint.Edge = AcUiTheme::Get().Get(TEXT("button.edge"), bHighContrast);
+			if (bToggled)
+			{
+				Paint.Fill = Palette(EAcPaletteRole::Accent);
+				Paint.HoverFill = Paint.Fill;
+				Paint.PressedFill = ScaleRgb(Paint.Fill, AcUiKitMetrics::PressedFillScale);
+				Paint.Edge = Palette(EAcPaletteRole::Accent);
+				Paint.HoverEdge = Palette(EAcPaletteRole::AccentStrong);
+			}
+			else
+			{
+				const FLinearColor Raised = Palette(EAcPaletteRole::PanelRaised);
+				Paint.HoverFill = Raised;
+				Paint.PressedFill = ScaleRgb(Raised, AcUiKitMetrics::GhostPressedScale);
+				Paint.HoverEdge = WithAlpha(Paint.Edge, Paint.Edge.A * AcUiKitMetrics::HoverEdgeScale);
+			}
+			Paint.DisabledEdge = WithAlpha(Paint.Edge, Paint.Edge.A * AcUiKitMetrics::DisabledEdgeScale);
+			return Paint;
+		}
+		if (bToggled && (Role == EAcUiButtonRole::Icon || Role == EAcUiButtonRole::Compact))
+		{
+			// The active-toggle plate (color.accentPlate marks an active toggle) with a horn edge, which
+			// carries the 3:1 where the plate alone is too close to the panel; the glyph in body text.
+			// Brightening the plate under the pointer would drop the glyph under 4.5:1, so the plate
+			// stays and the edge strengthens; pressed darkens it as the plated roles do. Disabled is
+			// the role's own paint: an unavailable control shows no state.
+			FButtonPaint Paint = ResolveButton(Role, bHighContrast, false);
+			const auto Palette = [bHighContrast](EAcPaletteRole InRole)
+			{
+				return AcTextStyle::PaletteColor(InRole, bHighContrast);
+			};
+			Paint.Fill = Palette(EAcPaletteRole::AccentPlate);
+			Paint.HoverFill = Paint.Fill;
+			Paint.PressedFill = ScaleRgb(Paint.Fill, AcUiKitMetrics::PressedFillScale);
+			Paint.Edge = Palette(EAcPaletteRole::Accent);
+			Paint.HoverEdge = Palette(EAcPaletteRole::AccentStrong);
+			Paint.Label = Palette(EAcPaletteRole::Text);
+			Paint.LabelHovered = Paint.Label;
+			return Paint;
+		}
+		const FAcUiResolvedTheme& Theme = AcUiTheme::Get();
+		const auto Token = [&Theme, bHighContrast](const TCHAR* Name) { return Theme.Get(Name, bHighContrast); };
+		const auto Palette = [bHighContrast](EAcPaletteRole InRole)
+		{
+			return AcTextStyle::PaletteColor(InRole, bHighContrast);
+		};
+		FButtonPaint Paint;
+		Paint.Label = Palette(EAcPaletteRole::Text);
+		Paint.LabelHovered = Paint.Label;
+		Paint.LabelDisabled = Palette(EAcPaletteRole::TextMuted);
+		if (Role == EAcUiButtonRole::Ghost || Role == EAcUiButtonRole::Icon)
+		{
+			// No plate at rest; the raised plate under the pointer, a step darker while pressed.
+			// The Icon role is the frame's close control: a muted glyph that lifts to body text
+			// under the pointer, and never red (closing a window is not dangerous).
+			const FLinearColor Raised = Palette(EAcPaletteRole::PanelRaised);
+			Paint.HoverFill = Raised;
+			Paint.PressedFill = ScaleRgb(Raised, AcUiKitMetrics::GhostPressedScale);
+			if (Role == EAcUiButtonRole::Icon)
+			{
+				Paint.Label = Palette(EAcPaletteRole::TextMuted);
+			}
+			return Paint;
+		}
+		// The plated roles: a hovered plate brightens and its outline strengthens, a pressed one
+		// darkens, and a disabled one is the disabled fill with a faint outline and a muted label.
+		switch (Role)
+		{
+		case EAcUiButtonRole::Primary:
+			Paint.Fill = Token(TEXT("button.primaryFill"));
+			Paint.Edge = WithAlpha(Palette(EAcPaletteRole::Accent), 0.75f);
+			break;
+		case EAcUiButtonRole::Compact:
+			Paint.Fill = Token(TEXT("button.compactFill"));
+			Paint.Edge = Token(TEXT("button.edge"));
+			break;
+		case EAcUiButtonRole::Destructive:
+			Paint.Fill = Token(TEXT("button.destructiveFill"));
+			Paint.Edge = Token(TEXT("button.destructiveEdge"));
+			break;
+		case EAcUiButtonRole::Secondary:
+		default:
+			Paint.Fill = Token(TEXT("button.fill"));
+			Paint.Edge = Token(TEXT("button.edge"));
+			break;
+		}
+		Paint.HoverFill = ScaleRgb(Paint.Fill, AcUiKitMetrics::HoverFillScale);
+		Paint.PressedFill = ScaleRgb(Paint.Fill, AcUiKitMetrics::PressedFillScale);
+		Paint.DisabledFill = Token(TEXT("button.disabledFill"));
+		Paint.HoverEdge = WithAlpha(Paint.Edge, Paint.Edge.A * AcUiKitMetrics::HoverEdgeScale);
+		Paint.DisabledEdge = WithAlpha(Paint.Edge, Paint.Edge.A * AcUiKitMetrics::DisabledEdgeScale);
+		return Paint;
+	}
+
+	FButtonStyle MakeButtonStyle(const FButtonPaint& Paint, EAcUiButtonRole Role)
+	{
+		FButtonStyle Style;
+		Style.SetNormal(MakePlate(Paint.Fill, Paint.Edge));
+		Style.SetHovered(MakePlate(Paint.HoverFill, Paint.HoverEdge));
+		Style.SetPressed(MakePlate(Paint.PressedFill, Paint.HoverEdge));
+		Style.SetDisabled(MakePlate(Paint.DisabledFill, Paint.DisabledEdge));
+		Style.SetNormalForeground(FSlateColor(Paint.Label));
+		Style.SetHoveredForeground(FSlateColor(Paint.LabelHovered));
+		Style.SetPressedForeground(FSlateColor(Paint.LabelHovered));
+		Style.SetDisabledForeground(FSlateColor(Paint.LabelDisabled));
+		using namespace AcUiKitMetrics;
+		const FMargin Padding = Role == EAcUiButtonRole::Swatch
+			? FMargin(SwatchInset)
+			: Role == EAcUiButtonRole::Icon
+			? FMargin(IconPaddingX, IconPaddingTop, IconPaddingX, IconPaddingBottom)
+			: Role == EAcUiButtonRole::Compact
+			? FMargin(CompactPaddingX, CompactPaddingTop, CompactPaddingX, CompactPaddingBottom)
+			: FMargin(ButtonPaddingX, ButtonPaddingY);
+		Style.SetNormalPadding(Padding);
+		Style.SetPressedPadding(Padding);
+		return Style;
+	}
+
+	FLinearColor ToneColor(EAcUiTone Tone, bool bHighContrast)
+	{
+		switch (Tone)
+		{
+		case EAcUiTone::Muted: return AcTextStyle::PaletteColor(EAcPaletteRole::TextMuted, bHighContrast);
+		case EAcUiTone::Positive: return AcTextStyle::PaletteColor(EAcPaletteRole::Positive, bHighContrast);
+		case EAcUiTone::Warning: return AcTextStyle::PaletteColor(EAcPaletteRole::Warning, bHighContrast);
+		case EAcUiTone::Negative: return AcTextStyle::PaletteColor(EAcPaletteRole::Negative, bHighContrast);
+		case EAcUiTone::Accent: return AcTextStyle::PaletteColor(EAcPaletteRole::Accent, bHighContrast);
+		case EAcUiTone::Normal:
+		default: return AcTextStyle::PaletteColor(EAcPaletteRole::Text, bHighContrast);
+		}
+	}
+
+	FTextFieldPaint ResolveTextField(bool bHighContrast, EAcUiSurface Surface)
+	{
+		const FAcUiResolvedTheme& Theme = AcUiTheme::Get();
+		FTextFieldPaint Paint;
+		if (Surface == EAcUiSurface::Vellum)
+		{
+			const auto Document = [bHighContrast](EAcPaletteRole Role) { return AcTextStyle::PaletteColor(Role, bHighContrast); };
+			const FLinearColor Ground = Document(EAcPaletteRole::DocumentGround);
+			Paint.Text = Document(EAcPaletteRole::DocumentInk);
+			Paint.Fill = FMath::Lerp(Ground, Paint.Text, AcUiKitMetrics::VellumWellInkMix);
+			Paint.Fill.A = 1.0f;
+			Paint.Edge = Document(EAcPaletteRole::DocumentRule);
+			Paint.FocusEdge = Document(EAcPaletteRole::DocumentLink);
+			Paint.HoverEdge = FMath::Lerp(Paint.Edge, Paint.FocusEdge, AcUiKitMetrics::FieldHoverEdgeMix);
+			Paint.Placeholder = Document(EAcPaletteRole::DocumentInkMuted);
+			Paint.TextSelection = FMath::Lerp(Ground, Paint.Edge, AcUiKitMetrics::VellumSelectionRuleMix);
+			Paint.TextSelection.A = 1.0f;
+			return Paint;
+		}
+		Paint.Fill = Theme.Get(TEXT("control.fieldFill"), bHighContrast);
+		Paint.Edge = Theme.Get(TEXT("control.fieldEdge"), bHighContrast);
+		Paint.FocusEdge = AcTextStyle::PaletteColor(EAcPaletteRole::Accent, bHighContrast);
+		Paint.HoverEdge = FMath::Lerp(Paint.Edge, Paint.FocusEdge, AcUiKitMetrics::FieldHoverEdgeMix);
+		Paint.Text = AcTextStyle::PaletteColor(EAcPaletteRole::Text, bHighContrast);
+		Paint.Placeholder = Theme.Get(TEXT("control.placeholder"), bHighContrast);
+		Paint.TextSelection = AcTextStyle::PaletteColor(EAcPaletteRole::Selection, bHighContrast);
+		return Paint;
+	}
+
+	FEditableTextBoxStyle MakeTextFieldStyle(const FTextFieldPaint& Paint, const FSlateFontInfo& Font)
+	{
+		FEditableTextBoxStyle Style;
+		Style.SetBackgroundImageNormal(MakePlate(Paint.Fill, Paint.Edge, AcUiKitMetrics::FieldEdgeWidth));
+		Style.SetBackgroundImageHovered(MakePlate(Paint.Fill, Paint.HoverEdge, AcUiKitMetrics::FieldEdgeWidth));
+		Style.SetBackgroundImageFocused(MakePlate(Paint.Fill, Paint.FocusEdge, AcUiKitMetrics::FieldFocusEdgeWidth));
+		Style.SetBackgroundImageReadOnly(MakePlate(Paint.Fill,
+			WithAlpha(Paint.Edge, Paint.Edge.A * AcUiKitMetrics::DisabledEdgeScale), AcUiKitMetrics::FieldEdgeWidth));
+		Style.SetTextStyle(FTextBlockStyle()
+			.SetFont(Font)
+			.SetColorAndOpacity(FSlateColor(Paint.Text))
+			.SetSelectedBackgroundColor(FSlateColor(Paint.TextSelection)));
+		// The brushes carry the colours; nothing tints them again.
+		Style.SetBackgroundColor(FSlateColor(FLinearColor::White));
+		Style.SetForegroundColor(FSlateColor(Paint.Text));
+		Style.SetFocusedForegroundColor(FSlateColor(Paint.Text));
+		Style.SetReadOnlyForegroundColor(FSlateColor(Paint.Text));
+		Style.SetPadding(FMargin(AcUiKitMetrics::FieldPaddingX, AcUiKitMetrics::FieldPaddingY));
+		return Style;
+	}
+
+	FSegmentPaint ResolveSegments(bool bHighContrast)
+	{
+		const FAcUiResolvedTheme& Theme = AcUiTheme::Get();
+		const auto Palette = [bHighContrast](EAcPaletteRole InRole)
+		{
+			return AcTextStyle::PaletteColor(InRole, bHighContrast);
+		};
+		FSegmentPaint Paint;
+		Paint.Track = Theme.Get(TEXT("button.tabFill"), bHighContrast);
+		Paint.TrackEdge = Theme.Get(TEXT("button.edge"), bHighContrast);
+		Paint.Label = Palette(EAcPaletteRole::TextMuted);
+		Paint.HoverFill = Palette(EAcPaletteRole::PanelRaised);
+		Paint.SelectedFill = Palette(EAcPaletteRole::Selection);
+		Paint.SelectedEdge = Theme.Get(TEXT("color.selectionEdge"), bHighContrast);
+		Paint.SelectedLabel = Palette(EAcPaletteRole::Text);
+		return Paint;
+	}
+
+	FSlateBrush MakeSegmentTrack(const FSegmentPaint& Paint)
+	{
+		return MakePlate(Paint.Track, Paint.TrackEdge);
+	}
+
+	FButtonStyle MakeSegmentStyle(const FSegmentPaint& Paint, bool bSelected)
+	{
+		FButtonStyle Style;
+		if (bSelected)
+		{
+			// The selected segment keeps its plate under the pointer: a click there changes nothing.
+			const FSlateBrush Selected = MakePlate(Paint.SelectedFill, Paint.SelectedEdge,
+				AcUiKitMetrics::SelectedEdgeWidth);
+			Style.SetNormal(Selected);
+			Style.SetHovered(Selected);
+			Style.SetPressed(Selected);
+		}
+		else
+		{
+			Style.SetNormal(MakePlate(FLinearColor::Transparent, FLinearColor::Transparent));
+			Style.SetHovered(MakePlate(Paint.HoverFill, FLinearColor::Transparent));
+			Style.SetPressed(MakePlate(ScaleRgb(Paint.HoverFill, AcUiKitMetrics::GhostPressedScale),
+				FLinearColor::Transparent));
+		}
+		Style.SetDisabled(MakePlate(FLinearColor::Transparent, FLinearColor::Transparent));
+		const FMargin Padding(AcUiKitMetrics::SegmentPaddingX, AcUiKitMetrics::SegmentPaddingY);
+		Style.SetNormalPadding(Padding);
+		Style.SetPressedPadding(Padding);
+		return Style;
+	}
+
+	FListRowPaint ResolveListRow(bool bSelected, bool bHighContrast)
+	{
+		using namespace AcUiKitMetrics;
+		const FLinearColor Muted = AcTextStyle::PaletteColor(EAcPaletteRole::TextMuted, bHighContrast);
+		FListRowPaint Paint;
+		Paint.Fill = AcTextStyle::PaletteColor(bSelected ? EAcPaletteRole::Selection : EAcPaletteRole::PanelRaised,
+			bHighContrast);
+		Paint.Edge = bSelected ? AcUiTheme::Get().Get(TEXT("color.selectionEdge"), bHighContrast)
+			: WithAlpha(Muted, ListRowEdgeAlpha);
+		Paint.HoverEdge = bSelected ? AcTextStyle::PaletteColor(EAcPaletteRole::Text, bHighContrast)
+			: WithAlpha(Muted, ListRowHoverEdgeAlpha);
+		Paint.PressedEdge = bSelected ? Paint.Edge : WithAlpha(Muted, ListRowPressedEdgeAlpha);
+		// In high contrast a selected plate holds still under the pointer and while pressed.
+		const bool bPlateHolds = bSelected && bHighContrast;
+		Paint.HoverFill = ScaleRgb(Paint.Fill, bPlateHolds ? 1.0f : ListRowHoverScale);
+		Paint.PressedFill = ScaleRgb(Paint.Fill, bPlateHolds ? 1.0f : ListRowPressedScale);
+		Paint.EdgeWidth = bSelected ? SelectedEdgeWidth : ListRowEdgeWidth;
+		return Paint;
+	}
+
+	void ApplyListRowPlates(const FListRowPaint& Paint, FButtonStyle& Style)
+	{
+		const float Radius = AcUiKitMetrics::ListRowRadius;
+		Style.SetNormal(MakePlate(Paint.Fill, Paint.Edge, Paint.EdgeWidth, Radius));
+		Style.SetHovered(MakePlate(Paint.HoverFill, Paint.HoverEdge, Paint.EdgeWidth, Radius));
+		Style.SetPressed(MakePlate(Paint.PressedFill, Paint.PressedEdge, Paint.EdgeWidth, Radius));
+	}
+
+	FButtonStyle MakeListRowStyle(const FListRowPaint& Paint)
+	{
+		FButtonStyle Style;
+		ApplyListRowPlates(Paint, Style);
+		// A disabled row keeps its plate; Slate's disabled effect dims it.
+		Style.SetDisabled(Style.Normal);
+		const FMargin Padding(AcUiKitMetrics::ListRowPaddingX, AcUiKitMetrics::ListRowPaddingY);
+		Style.SetNormalPadding(Padding);
+		Style.SetPressedPadding(Padding);
+		return Style;
+	}
+
+	FLinearColor ListHeaderLabel(bool bHighContrast)
+	{
+		return AcTextStyle::PaletteColor(EAcPaletteRole::TextMuted, bHighContrast);
+	}
+
+	FLinearColor ListHeaderRule(bool bHighContrast)
+	{
+		return WithAlpha(AcTextStyle::PaletteColor(EAcPaletteRole::TextMuted, bHighContrast),
+			AcUiKitMetrics::ListHeaderRuleAlpha);
+	}
+
+	FCheckBoxPaint ResolveCheckBox(bool bHighContrast)
+	{
+		const FAcUiResolvedTheme& Theme = AcUiTheme::Get();
+		const FLinearColor Accent = AcTextStyle::PaletteColor(EAcPaletteRole::Accent, bHighContrast);
+		FCheckBoxPaint Paint;
+		Paint.BoxFill = Theme.Get(TEXT("control.checkFill"), bHighContrast);
+		Paint.BoxEdge = WithAlpha(Accent, AcUiKitMetrics::CheckBoxEdgeAlpha);
+		Paint.BoxHoverFill = Theme.Get(TEXT("control.checkHoverFill"), bHighContrast);
+		Paint.BoxHoverEdge = Accent;
+		Paint.Mark = Theme.Get(TEXT("control.markEdge"), bHighContrast);
+		Paint.Label = AcTextStyle::PaletteColor(EAcPaletteRole::Text, bHighContrast);
+		return Paint;
+	}
+
+	float CheckBoxBoxSize(EAcUiCheckBoxSize Size)
+	{
+		return Size == EAcUiCheckBoxSize::Large ? AcUiKitMetrics::CheckBoxLargeSize : AcUiKitMetrics::CheckBoxSize;
+	}
+
+	FCheckBoxStyle MakeCheckBoxStyle(const FCheckBoxPaint& Paint, EAcUiCheckBoxSize BoxSize)
+	{
+		using namespace AcUiKitMetrics;
+		using AcUiKitStyleDetail::MakeCheckBoxPlate;
+		const float Side = CheckBoxBoxSize(BoxSize);
+		const FSlateBrush Box = MakeCheckBoxPlate(Paint.BoxFill, Paint.BoxEdge, CheckBoxEdgeWidth, Side);
+		const FSlateBrush BoxHovered = MakeCheckBoxPlate(Paint.BoxHoverFill, Paint.BoxHoverEdge, CheckBoxHoverEdgeWidth,
+			Side);
+		// The engine's white check glyph (the one its own Slate styles draw), tinted; nothing
+		// over the box while unchecked. Both are the box's size, so the box stays that size and
+		// the mark scales with it.
+		const FVector2D Size(Side, Side);
+		const FSlateImageBrush Mark(FPaths::EngineContentDir() / TEXT("Slate/Common/Check.png"), Size,
+			FSlateColor(Paint.Mark));
+		FSlateBrush None = AcUiKitStyleDetail::MakeNoPlate();
+		None.ImageSize = Size;
+		FCheckBoxStyle Style;
+		Style.SetCheckBoxType(ESlateCheckBoxType::CheckBox);
+		Style.SetBackgroundImage(Box);
+		Style.SetBackgroundHoveredImage(BoxHovered);
+		Style.SetBackgroundPressedImage(BoxHovered);
+		Style.SetUncheckedImage(None);
+		Style.SetUncheckedHoveredImage(None);
+		Style.SetUncheckedPressedImage(None);
+		Style.SetCheckedImage(Mark);
+		Style.SetCheckedHoveredImage(Mark);
+		Style.SetCheckedPressedImage(Mark);
+		// Nothing sets a mixed state; were one set, it reads as unchecked.
+		Style.SetUndeterminedImage(None);
+		Style.SetUndeterminedHoveredImage(None);
+		Style.SetUndeterminedPressedImage(None);
+		// The mark is drawn in the foreground colour times its own: keep that white.
+		const FSlateColor White(FLinearColor::White);
+		Style.SetForegroundColor(White);
+		Style.SetHoveredForegroundColor(White);
+		Style.SetPressedForegroundColor(White);
+		Style.SetCheckedForegroundColor(White);
+		Style.SetCheckedHoveredForegroundColor(White);
+		Style.SetCheckedPressedForegroundColor(White);
+		Style.SetUndeterminedForegroundColor(White);
+		Style.SetPadding(FMargin(CheckBoxLabelGap, 0.0f, 0.0f, 0.0f));
+		return Style;
+	}
+
+	FSliderPaint ResolveSlider(bool bHighContrast)
+	{
+		using namespace AcUiKitMetrics;
+		const FAcUiResolvedTheme& Theme = AcUiTheme::Get();
+		const FLinearColor Accent = AcTextStyle::PaletteColor(EAcPaletteRole::Accent, bHighContrast);
+		FSliderPaint Paint;
+		Paint.Track = Theme.Get(TEXT("control.trackFill"), bHighContrast);
+		Paint.TrackEdge = WithAlpha(Accent, SliderTrackEdgeAlpha);
+		Paint.TrackHover = ScaleRgb(Paint.Track, SliderTrackHoverScale);
+		Paint.TrackHoverEdge = WithAlpha(Accent, SliderTrackHoverEdgeAlpha);
+		Paint.TrackDisabled = Theme.Get(TEXT("control.trackDisabledFill"), bHighContrast);
+		Paint.TrackDisabledEdge = WithAlpha(Accent, SliderTrackDisabledEdgeAlpha);
+		Paint.Thumb = Accent;
+		Paint.ThumbHover = ScaleRgb(Accent, SliderThumbHoverScale);
+		Paint.ThumbEdge = Theme.Get(TEXT("control.markEdge"), bHighContrast);
+		Paint.ThumbDisabled = AcTextStyle::PaletteColor(EAcPaletteRole::TextMuted, bHighContrast);
+		return Paint;
+	}
+
+	FSliderStyle MakeSliderStyle(const FSliderPaint& Paint)
+	{
+		using namespace AcUiKitMetrics;
+		const auto Sized = [](FSlateBrush Brush, float Width, float Height)
+		{
+			Brush.ImageSize = FVector2D(Width, Height);
+			return Brush;
+		};
+		const auto Track = [&Sized](const FLinearColor& Fill, const FLinearColor& Edge)
+		{
+			return Sized(MakePlate(Fill, Edge, SliderEdgeWidth, SliderTrackRadius), SliderTrackBrushSize,
+				SliderTrackBrushSize);
+		};
+		const float HoverWidth = SliderThumbWidth + SliderThumbHoverGrowth;
+		const float HoverHeight = SliderThumbHeight + SliderThumbHoverGrowth;
+		FSliderStyle Style;
+		Style.SetNormalBarImage(Track(Paint.Track, Paint.TrackEdge));
+		Style.SetHoveredBarImage(Track(Paint.TrackHover, Paint.TrackHoverEdge));
+		Style.SetDisabledBarImage(Track(Paint.TrackDisabled, Paint.TrackDisabledEdge));
+		Style.SetNormalThumbImage(Sized(MakePlate(Paint.Thumb, Paint.ThumbEdge, SliderEdgeWidth, SliderThumbRadius),
+			SliderThumbWidth, SliderThumbHeight));
+		Style.SetHoveredThumbImage(Sized(MakePlate(Paint.ThumbHover, Paint.ThumbEdge, SliderEdgeWidth,
+			SliderThumbRadius), HoverWidth, HoverHeight));
+		Style.SetDisabledThumbImage(Sized(MakePlate(Paint.ThumbDisabled, FLinearColor::Transparent, 0.0f,
+			SliderThumbRadius), SliderThumbWidth, SliderThumbHeight));
+		Style.SetBarThickness(SliderTrackThickness);
+		return Style;
+	}
+
+	FScrollBarStyle MakeScrollBarStyle(bool bHighContrast, EAcUiSurface Surface)
+	{
+		const bool bVellum = Surface == EAcUiSurface::Vellum;
+		const FLinearColor Muted = AcTextStyle::PaletteColor(bVellum ? EAcPaletteRole::DocumentInkMuted
+			: EAcPaletteRole::TextMuted, bHighContrast);
+		const float Radius = AcUiKitMetrics::ListScrollBarThickness * 0.5f;
+		// No size either: the bar's end slots are images, which take their brush's size even when
+		// it draws nothing, and the default 32 would widen a text area's bar to 32 units.
+		FSlateBrush None = AcUiKitStyleDetail::MakeNoPlate();
+		None.ImageSize = FVector2D::ZeroVector;
+		const auto Thumb = [Radius](const FLinearColor& Fill)
+		{
+			return MakePlate(Fill, FLinearColor::Transparent, 0.0f, Radius);
+		};
+		FScrollBarStyle Style;
+		Style.SetVerticalBackgroundImage(None);
+		Style.SetHorizontalBackgroundImage(None);
+		Style.SetVerticalTopSlotImage(None);
+		Style.SetVerticalBottomSlotImage(None);
+		Style.SetHorizontalTopSlotImage(None);
+		Style.SetHorizontalBottomSlotImage(None);
+		Style.SetNormalThumbImage(Thumb(WithAlpha(Muted, AcUiKitMetrics::ListRowEdgeAlpha)));
+		Style.SetHoveredThumbImage(Thumb(Muted));
+		Style.SetDraggedThumbImage(Thumb(AcTextStyle::PaletteColor(bVellum ? EAcPaletteRole::DocumentLink
+			: EAcPaletteRole::Accent, bHighContrast)));
+		Style.SetThickness(AcUiKitMetrics::ListScrollBarThickness);
+		return Style;
+	}
+
+	FStateBlockPaint ResolveStateBlock(EAcUiStateKind Kind, bool bHighContrast, EAcUiSurface Surface)
+	{
+		const auto Palette = [bHighContrast](EAcPaletteRole Role) { return AcTextStyle::PaletteColor(Role, bHighContrast); };
+		FStateBlockPaint Paint;
+		if (Surface == EAcUiSurface::Vellum)
+		{
+			Paint.Detail = Palette(EAcPaletteRole::DocumentInkMuted);
+			switch (Kind)
+			{
+			case EAcUiStateKind::Loading:
+				Paint.Title = Paint.Detail;
+				Paint.Rule = Paint.Detail;
+				break;
+			case EAcUiStateKind::Unavailable:
+			case EAcUiStateKind::Error:
+				Paint.Title = Palette(EAcPaletteRole::DocumentLink);
+				Paint.Rule = Paint.Title;
+				break;
+			case EAcUiStateKind::Empty:
+			default:
+				Paint.Title = Palette(EAcPaletteRole::DocumentInk);
+				Paint.Rule = Palette(EAcPaletteRole::DocumentRule);
+				break;
+			}
+			return Paint;
+		}
+		Paint.Detail = Palette(EAcPaletteRole::TextMuted);
+		switch (Kind)
+		{
+		case EAcUiStateKind::Loading:
+			Paint.Title = Palette(EAcPaletteRole::TextMuted);
+			Paint.Rule = Paint.Title;
+			break;
+		case EAcUiStateKind::Unavailable:
+			Paint.Title = Palette(EAcPaletteRole::Warning);
+			Paint.Rule = Paint.Title;
+			break;
+		case EAcUiStateKind::Error:
+			Paint.Title = Palette(EAcPaletteRole::Negative);
+			Paint.Rule = Paint.Title;
+			break;
+		case EAcUiStateKind::Empty:
+		default:
+			// Nothing is wrong: a body-text title under a quiet horn rule.
+			Paint.Title = Palette(EAcPaletteRole::Text);
+			Paint.Rule = WithAlpha(Palette(EAcPaletteRole::Accent), 0.7f);
+			break;
+		}
+		return Paint;
+	}
+
+	FLevelFramePaint ResolveLevelFrame(bool bHighContrast)
+	{
+		FLevelFramePaint Paint;
+		Paint.Plate = AcTextStyle::PaletteColor(EAcPaletteRole::PanelInset, bHighContrast);
+		Paint.Edge = AcTextStyle::PaletteColor(EAcPaletteRole::Accent, bHighContrast);
+		Paint.Caption = AcTextStyle::PaletteColor(EAcPaletteRole::TextMuted, bHighContrast);
+		Paint.Number = AcTextStyle::PaletteColor(EAcPaletteRole::AccentStrong, bHighContrast);
+		return Paint;
+	}
+
+	FSlateBrush MakeLevelFramePlate(const FLevelFramePaint& Paint)
+	{
+		return MakePlate(Paint.Plate, Paint.Edge, AcUiKitMetrics::LevelFrameEdgeWidth, 0.0f);
+	}
+
+	FConfirmationPaint ResolveConfirmation(bool bHighContrast)
+	{
+		FConfirmationPaint Paint;
+		Paint.Plate = AcTextStyle::PaletteColor(EAcPaletteRole::PanelRaised, bHighContrast);
+		Paint.Edge = AcTextStyle::PaletteColor(EAcPaletteRole::Accent, bHighContrast);
+		Paint.Question = AcTextStyle::PaletteColor(EAcPaletteRole::Text, bHighContrast);
+		return Paint;
+	}
+
+	FSlateBrush MakeConfirmationPlate(const FConfirmationPaint& Paint)
+	{
+		return MakePlate(Paint.Plate, Paint.Edge);
+	}
+
+	FSectionPaint ResolveSection(bool bHighContrast)
+	{
+		FSectionPaint Paint;
+		Paint.Glyph = AcTextStyle::PaletteColor(EAcPaletteRole::Accent, bHighContrast);
+		Paint.Title = AcTextStyle::PaletteColor(EAcPaletteRole::Accent, bHighContrast);
+		Paint.Count = AcTextStyle::PaletteColor(EAcPaletteRole::TextMuted, bHighContrast);
+		Paint.Rule = AcTextStyle::PaletteColor(EAcPaletteRole::Accent, bHighContrast);
+		Paint.Rule.A *= AcUiKitMetrics::SectionRuleAlpha;
+		return Paint;
+	}
+
+	FComboBoxStyle MakeDropdownStyle(const FComboBoxStyle& Base, bool bHighContrast)
+	{
+		const FButtonPaint Button = ResolveButton(EAcUiButtonRole::Secondary, bHighContrast);
+		FComboBoxStyle Style = Base;
+		FComboButtonStyle& Combo = Style.ComboButtonStyle;
+		// The box's own padding is the dropdown's content padding, not a button's.
+		FButtonStyle Plates = MakeButtonStyle(Button, EAcUiButtonRole::Secondary);
+		Plates.SetNormalPadding(FMargin(0.0f));
+		Plates.SetPressedPadding(FMargin(0.0f));
+		Combo.SetButtonStyle(Plates);
+		Combo.DownArrowImage.TintColor = FSlateColor(Button.Label);
+		const FLinearColor Raised = AcTextStyle::PaletteColor(EAcPaletteRole::PanelRaised, bHighContrast);
+		Combo.SetMenuBorderBrush(MakePlate(Raised, Button.Edge));
+		Combo.SetMenuBorderPadding(FMargin(AcUiKitMetrics::DropdownMenuPadding));
+		return Style;
+	}
+
+	FTableRowStyle MakeDropdownRowStyle(const FTableRowStyle& Base, bool bHighContrast)
+	{
+		const FListRowPaint Row = ResolveListRow(false, bHighContrast);
+		const FListRowPaint Chosen = ResolveListRow(true, bHighContrast);
+		const float Radius = AcUiKitMetrics::ListRowRadius;
+		const FSlateBrush Rest = MakePlate(Row.Fill, FLinearColor::Transparent, 0.0f, Radius);
+		const FSlateBrush Hover = MakePlate(Row.HoverFill, Row.HoverEdge, Row.EdgeWidth, Radius);
+		const FSlateBrush Selected = MakePlate(Chosen.Fill, Chosen.Edge, Chosen.EdgeWidth, Radius);
+		const FSlateBrush SelectedHover = MakePlate(Chosen.HoverFill, Chosen.HoverEdge, Chosen.EdgeWidth, Radius);
+		const FSlateColor Text(AcTextStyle::PaletteColor(EAcPaletteRole::Text, bHighContrast));
+		FTableRowStyle Style = Base;
+		Style.SetEvenRowBackgroundBrush(Rest).SetOddRowBackgroundBrush(Rest)
+			.SetEvenRowBackgroundHoveredBrush(Hover).SetOddRowBackgroundHoveredBrush(Hover)
+			.SetActiveBrush(Selected).SetInactiveBrush(Selected)
+			.SetActiveHoveredBrush(SelectedHover).SetInactiveHoveredBrush(SelectedHover)
+			.SetActiveHighlightedBrush(Selected).SetInactiveHighlightedBrush(Selected)
+			.SetTextColor(Text).SetSelectedTextColor(Text);
+		return Style;
+	}
+
+	FPagePaint ResolvePage(bool bHighContrast)
+	{
+		FPagePaint Paint;
+		Paint.Ground = AcTextStyle::PaletteColor(EAcPaletteRole::DocumentGround, bHighContrast);
+		Paint.Edge = AcTextStyle::PaletteColor(EAcPaletteRole::DocumentRule, bHighContrast);
+		return Paint;
+	}
+
+	FSlateBrush MakePagePlate(const FPagePaint& Paint)
+	{
+		return MakePlate(Paint.Ground, Paint.Edge, AcUiKitMetrics::PageEdgeWidth, AcUiKitMetrics::PageRadius);
+	}
+
+	FVitalMeterPaint ResolveVitalMeter(EAcUiVital Vital, bool bHighContrast)
+	{
+		const FAcUiResolvedTheme& Theme = AcUiTheme::Get();
+		FVitalMeterPaint Paint;
+		Paint.Fill = Theme.Get(Vital == EAcUiVital::Stamina ? TEXT("meter.stamina")
+			: Vital == EAcUiVital::Mana ? TEXT("meter.mana") : TEXT("meter.health"), bHighContrast);
+		Paint.Track = Theme.Get(TEXT("control.trackFill"), bHighContrast);
+		Paint.Edge = Theme.Get(TEXT("control.fieldEdge"), bHighContrast);
+		return Paint;
+	}
+
+	FProgressBarStyle MakeVitalMeterStyle(const FVitalMeterPaint& Paint)
+	{
+		using namespace AcUiKitMetrics;
+		FSlateBrush Track = MakePlate(Paint.Track, Paint.Edge, VitalMeterEdgeWidth, VitalMeterRadius);
+		Track.ImageSize = FVector2D(VitalMeterHeight, VitalMeterHeight);
+		FSlateBrush Fill = MakePlate(Paint.Fill, FLinearColor::Transparent, 0.0f, VitalMeterRadius);
+		Fill.ImageSize = Track.ImageSize;
+		FProgressBarStyle Style;
+		Style.SetBackgroundImage(Track);
+		Style.SetFillImage(Fill);
+		Style.SetMarqueeImage(Fill);
+		Style.SetEnableFillAnimation(false);
+		return Style;
+	}
+
+	FItemSlotPaint ResolveItemSlotPaint(const FItemSlotState& State, bool bHighContrast)
+	{
+		const FAcUiResolvedTheme& Theme = AcUiTheme::Get();
+		const auto Token = [&Theme, bHighContrast](const TCHAR* Name) { return Theme.Get(Name, bHighContrast); };
+		FItemSlotPaint Paint;
+		Paint.Keyline = Token(TEXT("slot.keyline"));
+		Paint.Count = Token(TEXT("color.text"));
+		Paint.Star = Token(TEXT("color.accent"));
+		Paint.Padlock = Token(TEXT("color.text"));
+		Paint.KeyLabel = Token(TEXT("color.accent"));
+		const FLinearColor Inset = Token(TEXT("color.panelInset"));
+		Paint.CooldownScrim = WithAlpha(Inset, AcUiKitMetrics::ItemSlotCooldownScrimAlpha);
+		Paint.CooldownText = Token(TEXT("color.text"));
+		Paint.StagedMark = Token(TEXT("color.positive"));
+		Paint.Throbber = Token(TEXT("color.text"));
+		const FLinearColor Gold = Token(TEXT("color.selectionEdge"));
+		if (State.bEmpty)
+		{
+			Paint.Well = Token(TEXT("color.panelInset"));
+			Paint.WellEdge = Token(TEXT("slot.emptyEdge"));
+			if (State.bLocked)
+			{
+				// A place not open to items: the well dimmed, a padlock on it.
+				Paint.Well = WithAlpha(Paint.Well, Paint.Well.A * AcUiKitMetrics::ItemSlotLockedAlpha);
+				Paint.WellEdge = WithAlpha(Paint.WellEdge, Paint.WellEdge.A * AcUiKitMetrics::ItemSlotLockedAlpha);
+				Paint.LockGlyph = Token(TEXT("color.textMuted"));
+			}
+		}
+		else if (State.bPending)
+		{
+			// The request's own item: faded, and the pointer does not lift it.
+			Paint.ArtAlpha = AcUiKitMetrics::ItemSlotPendingArtAlpha;
+		}
+		else if (State.bHovered)
+		{
+			Paint.Wash = Token(TEXT("slot.hoverWash"));
+		}
+		if (!State.bEmpty && State.bDimmed)
+		{
+			// Not for the task at hand (another material while salvaging): faded as a pending item is, but
+			// the pointer still reaches it (hover, click, drag).
+			Paint.ArtAlpha = FMath::Min(Paint.ArtAlpha, AcUiKitMetrics::ItemSlotDimmedArtAlpha);
+		}
+		// One ring, the strongest state's: a drag's verdict, then the selection, then an open container.
+		const auto SetRing = [&Paint](const FLinearColor& Color, float Width, bool bKeyline)
+		{
+			Paint.Ring = Color;
+			Paint.RingWidth = Width;
+			Paint.RingKeyline = bKeyline ? Paint.Keyline : FLinearColor::Transparent;
+		};
+		// Verdict art (retail's ring, arrow or slash) is the verdict: the kit's marks step aside, but High
+		// Contrast keeps the verdict's ring under it.
+		const bool bArtVerdict = State.bDropArt && (State.Drop == EAcUiItemSlotDrop::Accept ||
+			State.Drop == EAcUiItemSlotDrop::Into || State.Drop == EAcUiItemSlotDrop::Reject);
+		if (bArtVerdict)
+		{
+			// Nothing tints the item under the art (the pointer is over the target, so no hover wash).
+			Paint.Wash = FLinearColor::Transparent;
+			if (bHighContrast)
+			{
+				SetRing(State.Drop == EAcUiItemSlotDrop::Reject ? Token(TEXT("color.negative")) : Gold,
+					AcUiKitMetrics::SelectedEdgeWidth, true);
+			}
+		}
+		else
+		{
+			switch (State.Drop)
+			{
+			case EAcUiItemSlotDrop::Reject:
+				Paint.Wash = Token(TEXT("slot.rejectScrim"));
+				SetRing(Token(TEXT("color.negative")), AcUiKitMetrics::SelectedEdgeWidth, true);
+				break;
+			case EAcUiItemSlotDrop::Accept:
+			case EAcUiItemSlotDrop::Into:
+				Paint.Wash = Token(TEXT("slot.acceptWash"));
+				SetRing(Gold, AcUiKitMetrics::SelectedEdgeWidth, true);
+				Paint.bIntoArrow = State.Drop == EAcUiItemSlotDrop::Into;
+				break;
+			case EAcUiItemSlotDrop::Legal:
+				SetRing(Gold, AcUiKitMetrics::ItemSlotLegalRingWidth, false);
+				break;
+			case EAcUiItemSlotDrop::InsertBefore:
+			case EAcUiItemSlotDrop::InsertAfter:
+				Paint.InsertBar = Token(TEXT("color.accent"));
+				Paint.bInsertAfter = State.Drop == EAcUiItemSlotDrop::InsertAfter;
+				break;
+			default:
+				break;
+			}
+		}
+		if (Paint.RingWidth <= 0.0f && State.bSelected)
+		{
+			SetRing(Gold, AcUiKitMetrics::SelectedEdgeWidth, true);
+		}
+		else if (Paint.RingWidth <= 0.0f && State.bLocked && !State.bEmpty)
+		{
+			// An item in a place not open to it (a sigil slot locked again): a warning ring.
+			SetRing(Token(TEXT("color.warning")), AcUiKitMetrics::SelectedEdgeWidth, true);
+		}
+		else if (Paint.RingWidth <= 0.0f && State.bOpen)
+		{
+			SetRing(Gold, AcUiKitMetrics::SelectedEdgeWidth, false);
+		}
+		if (State.Check == EAcUiItemSlotCheck::Hollow)
+		{
+			Paint.CheckFill = WithAlpha(Paint.Keyline, AcUiKitMetrics::ItemSlotHollowCheckAlpha);
+			Paint.CheckRim = Gold;
+		}
+		else if (State.Check == EAcUiItemSlotCheck::Checked)
+		{
+			Paint.CheckFill = Gold;
+			Paint.CheckRim = Paint.Keyline;
+			Paint.CheckTick = Paint.Keyline;
+		}
+		return Paint;
+	}
+
+	FLinearColor ShellFocusEdge(bool bHighContrast)
+	{
+		return AcTextStyle::PaletteColor(EAcPaletteRole::Text, bHighContrast);
+	}
+
+	void ApplyShellFocusEdge(FButtonStyle& Style, bool bHighContrast)
+	{
+		const FLinearColor Edge = ShellFocusEdge(bHighContrast);
+		const auto EdgeOf = [&Edge](const FSlateBrush& Plate)
+		{
+			FSlateBrush Brush = Plate;
+			if (Brush.DrawAs != ESlateBrushDrawType::RoundedBox)
+			{
+				// No plate at rest (Ghost) or a flat one: a rounded plate keeps its fill, clear when none.
+				Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
+				if (Plate.DrawAs == ESlateBrushDrawType::NoDrawType)
+				{
+					Brush.TintColor = FSlateColor(FLinearColor::Transparent);
+				}
+				Brush.OutlineSettings.CornerRadii = FVector4(AcUiKitMetrics::ButtonRadius, AcUiKitMetrics::ButtonRadius,
+					AcUiKitMetrics::ButtonRadius, AcUiKitMetrics::ButtonRadius);
+				Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
+			}
+			Brush.OutlineSettings.Color = FSlateColor(Edge);
+			Brush.OutlineSettings.Width = AcUiKitMetrics::ShellFocusEdgeWidth;
+			return Brush;
+		};
+		Style.SetNormal(EdgeOf(Style.Normal));
+		Style.SetHovered(EdgeOf(Style.Hovered));
+		Style.SetPressed(EdgeOf(Style.Pressed));
+	}
+
+	FSlateBrush MakeShellFocusOutline(bool bHighContrast)
+	{
+		return MakePlate(FLinearColor::Transparent, ShellFocusEdge(bHighContrast), AcUiKitMetrics::ShellFocusEdgeWidth,
+			AcUiKitMetrics::ShellFocusOutsetRadius);
+	}
+}

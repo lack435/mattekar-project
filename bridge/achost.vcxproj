@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|Win32">
+      <Configuration>Debug</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|Win32">
+      <Configuration>Release</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{1F6E2A3B-7C4D-4E9A-9B21-AC1B0D6E0003}</ProjectGuid>
+    <RootNamespace>achost</RootNamespace>
+    <!-- x86 to match the bridge tool family; it shells out to acinject.exe and
+         reads the ABI-identical shared section, so arch is not load-bearing. -->
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries Condition="'$(Configuration)'=='Debug'">true</UseDebugLibraries>
+    <UseDebugLibraries Condition="'$(Configuration)'=='Release'">false</UseDebugLibraries>
+    <CharacterSet>Unicode</CharacterSet>
+    <!-- Default to v143 (VS 2022); fall back to v145 when the v143 toolset is not installed
+         (VS 2026 ships v145 only). Override with /p:PlatformToolset=... to pin a toolset. -->
+    <PlatformToolset>v143</PlatformToolset>
+    <PlatformToolset Condition="!Exists('$(VCTargetsPath)\Platforms\$(Platform)\PlatformToolsets\v143')">v145</PlatformToolset>
+    <!-- The player-visible name (#1751): Task Manager, firewall prompts and launchers show it.
+         The project and its sources keep the achost name. -->
+    <TargetName>MattekarHost</TargetName>
+  </PropertyGroup>
+
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\shared\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <WarningLevel>Level4</WarningLevel>
+      <!-- Zero-warnings gate (CI + local): this code compiles clean at /W4. -->
+      <TreatWarningAsError>true</TreatWarningAsError>
+      <Optimization Condition="'$(Configuration)'=='Release'">MaxSpeed</Optimization>
+      <RuntimeLibrary Condition="'$(Configuration)'=='Release'">MultiThreaded</RuntimeLibrary>
+      <RuntimeLibrary Condition="'$(Configuration)'=='Debug'">MultiThreadedDebug</RuntimeLibrary>
+    </ClCompile>
+    <Link>
+      <SubSystem>Console</SubSystem>
+    </Link>
+    <ResourceCompile>
+      <!-- tools\achost.rc names the game's icon, which the brand build writes here. -->
+      <AdditionalIncludeDirectories>$(MSBuildThisFileDirectory)..\ue\Build\Windows;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+  </ItemDefinitionGroup>
+
+  <ItemGroup>
+    <ClCompile Include="tools\achost.cpp" />
+    <ClCompile Include="tools\achost_lobby.cpp" />
+    <ClCompile Include="tools\achost_native.cpp" />
+    <ClCompile Include="tools\achost_teardown.cpp" />
+    <ClCompile Include="tools\thwarg_filter.cpp" />
+    <ClCompile Include="tools\crash_report.cpp" />
+    <ClCompile Include="tools\crash_dump.cpp" />
+    <ClCompile Include="tools\lobby_pipe.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="..\shared\include\ac_bridge_protocol.h" />
+    <ClInclude Include="tools\achost_internal.h" />
+    <ClInclude Include="tools\thwarg_filter.h" />
+    <ClInclude Include="tools\rodat.h" />
+    <ClInclude Include="tools\host_config.h" />
+    <ClInclude Include="tools\crash_report.h" />
+    <ClInclude Include="tools\crash_report_offer.h" />
+    <ClInclude Include="tools\crash_dump.h" />
+    <ClInclude Include="tools\mod_scan.h" />
+    <ClInclude Include="tools\host_log.h" />
+    <ClInclude Include="tools\host_startup.h" />
+    <ClInclude Include="tools\front_door.h" />
+    <ClInclude Include="tools\host_windows.h" />
+    <ClInclude Include="tools\decal_inject.h" />
+    <ClInclude Include="tools\lobby_login.h" />
+    <ClInclude Include="tools\lobby_pipe.h" />
+    <ClInclude Include="..\shared\include\ac_lobby_link.h" />
+    <ClInclude Include="src\hidden_client_policy.h" />
+    <ClInclude Include="src\intro_skip_policy.h" />
+    <ClInclude Include="src\windowed_policy.h" />
+    <ClInclude Include="tools\achost_launch.h" />
+    <ClInclude Include="tools\display_wait.h" />
+    <ClInclude Include="tools\hidden_start_patch.h" />
+    <ClInclude Include="tools\intro_skip.h" />
+    <ClInclude Include="tools\windowed_patch.h" />
+    <ClInclude Include="tools\import_inject.h" />
+    <ClInclude Include="tools\loader_client.h" />
+    <ClInclude Include="tools\multi_client_patch.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="tools\achost.rc" />
+  </ItemGroup>
+
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

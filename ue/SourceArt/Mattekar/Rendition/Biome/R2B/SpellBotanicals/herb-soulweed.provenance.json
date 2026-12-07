@@ -1,0 +1,71 @@
+{
+  "asset_id": "herb-soulweed",
+  "authored_revision": 1,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_temperate_spell_botanicals.py",
+    "export_collection": "AUTHORED_EXPORT",
+    "object": "SM_HerbSoulweed",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Soulweed",
+  "export": {
+    "format": "glb",
+    "relative_path": "exports/temperate-spell-botanicals/herb-soulweed.glb",
+    "sha256": "a0b8a882013eb5c2c98cfa54c8c29db9075336f69bba257599073992f561e859"
+  },
+  "geometry": {
+    "bounds": {
+      "max_m": [
+        0.2436171,
+        0.2034486,
+        0.5965
+      ],
+      "min_m": [
+        -0.242709,
+        -0.2440977,
+        0.0044495
+      ],
+      "size_m": [
+        0.4863261,
+        0.4475463,
+        0.5920505
+      ]
+    },
+    "layer": "Micro",
+    "pivot_convention": "bottom-centered",
+    "placement_note": "Invented rare shade herb; purple branching fronds with pale curled tips, no glow. Decorative only; no pickup or collision.",
+    "triangles": 2080,
+    "vertices": 1660,
+    "wind_color_attribute": "COLOR_0",
+    "wind_color_channel": "A"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "relative_path": "exports/temperate-spell-botanicals/herb-soulweed.mesh.json",
+    "schema": "mattekar.authored-static-mesh.v1",
+    "sha256": "e9bd6d85010a8f882fcdf53de81bffb0b6e1e3d46df1c2d2fe3edadd8b04e52f"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "Original geometric construction from written botanical art direction. User-supplied item icons are inspiration only; no image pixels, retail geometry, textures or reference paths are generator inputs.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "Bounded AEAD botanical trial; not accepted biome-wide. Ginseng root remains underground. Fantasy species are original interpretations."
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/temperate-spell-botanicals/temperate-spell-botanicals.blend",
+    "scripts/blender/generate_temperate_forest_kit.py",
+    "scripts/blender/generate_temperate_spell_botanicals.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "integrated"
+}

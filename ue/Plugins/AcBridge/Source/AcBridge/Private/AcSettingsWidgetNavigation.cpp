@@ -1,0 +1,437 @@
+#include "AcSettingsWidget.h"
+
+#include "AcSettingsWidgetHelpers.h"
+#include "AcBrightnessCalibrationLayer.h"
+#include "AcBridgeSubsystem.h"
+#include "AcSettingsModel.h"
+#include "Kit/AcUiButton.h"
+#include "Kit/AcUiCheckBox.h"
+#include "Components/ScrollBox.h"
+#include "Components/TextBlock.h"
+#include "Kit/AcUiSlider.h"
+#include "Kit/AcUiStepper.h"
+#include "Components/VerticalBox.h"
+#include "MattekarSettingsSubsystem.h"
+
+using AcSettingsWidgetPrivate::CategoryDisplayName;
+
+void UAcSettingsWidget::SetCategory(FName CategoryId)
+{
+	if (BindingCapture.bActive || BindingCapture.PendingConflictChord.IsValid())
+	{
+		CancelBindingCapture();
+	}
+	const bool bOtherPage = Shell.ActiveCategory != CategoryId;
+	if (bOtherPage)
+	{
+		RememberPageScroll();
+	}
+	Shell.ActiveCategory = CategoryId;
+	if (SettingsSubsystem != nullptr && SettingsSubsystem->GetSettingsModel() != nullptr)
+	{
+		TGuardValue<bool> Switching(Shell.bSwitchingPage, true);
+		SettingsSubsystem->GetSettingsModel()->SetDeepLink(CategoryId, NAME_None);
+	}
+	// #2509: a page shown before in this menu shows its kept rows.
+	ShowSettingsPage();
+	// #2591 (replacing #2561's top on every switch): every page shares one scroll box, so a switched-to page shows at
+	// its own kept offset (the top on its first show), not at the last page's. Before this frame's paint, so the page
+	// never shows at another offset first. A click on the page shown keeps its place.
+	if (bOtherPage)
+	{
+		RestorePageScroll();
+	}
+	AnnounceAccessibility(FText::Format(
+		NSLOCTEXT("MattekarSettings", "CategoryAnnouncement", "{0} settings"),
+		CategoryDisplayName(CategoryId)));
+}
+
+bool UAcSettingsWidget::IsGameplayPageStale() const
+{
+	const UAcSettingsModel* Model = SettingsSubsystem != nullptr ? SettingsSubsystem->GetSettingsModel() : nullptr;
+	return Model != nullptr && SettingsPageRows.Contains(TEXT("Gameplay")) &&
+		Model->IsGameplayAvailable() == GameplayCheckBoxes.IsEmpty();
+}
+
+void UAcSettingsWidget::DetachSettingsPages()
+{
+	// #2511: a page built ahead but not in the tree yet lets its rows' Slate go too, and is built again when shown.
+	for (TPair<FName, FSettingsPage>& Kept : SettingsPageCache)
+	{
+		Kept.Value.WarmedRows = 0;
+		UVerticalBox* Rows = SettingsPageRows.FindRef(Kept.Key);
+		if (Rows != nullptr && Rows->GetParent() != SettingsPages)
+		{
+			// Through UVisual, where it is public (the box's own override is protected).
+			static_cast<UVisual*>(Rows)->ReleaseSlateResources(true);
+		}
+	}
+	if (SettingsPages != nullptr)
+	{
+		SettingsPages->ClearChildren();
+	}
+	SettingsRows = nullptr;
+	ResetFocusLists();
+}
+
+void UAcSettingsWidget::RememberPageScroll()
+{
+	if (!Shell.bShowingSettings || !SettingsScroll)
+	{
+		return;
+	}
+	FSettingsPage* Page = SettingsPageCache.Find(Shell.ActiveCategory);
+	if (!Page || SettingsRows != SettingsPageRows.FindRef(Shell.ActiveCategory))
+	{
+		return;
+	}
+	// The scroll box keeps the offset asked of it, which may be past a page that got shorter; it paints held to its end.
+	Page->ScrollOffset = FMath::Clamp(SettingsScroll->GetScrollOffset(), 0.0f, SettingsScroll->GetScrollOffsetOfEnd());
+}
+
+void UAcSettingsWidget::RestorePageScroll()
+{
+	if (!SettingsScroll)
+	{
+		return;
+	}
+	const FSettingsPage* Page = SettingsPageCache.Find(Shell.ActiveCategory);
+	// Kept on the UMG box too, so a scroll box whose Slate is built after this (a reopen) starts there as well.
+	SettingsScroll->SetScrollOffset(Page ? Page->ScrollOffset : 0.0f);
+}
+
+void UAcSettingsWidget::ShowSettingsPage()
+{
+	if (SettingsPages == nullptr)
+	{
+		return;
+	}
+	// A layout question belongs to the page it was asked on: a page switch answers it no, as the rebuild that went
+	// with every switch did. The answer hands focus back to the asking button, on the page going away, so the shown
+	// page's category takes it instead.
+	if (DismissLayoutPrompts())
+	{
+		FocusActiveCategoryButton();
+	}
+	if (Shell.ActiveCategory == TEXT("Gameplay") && IsGameplayPageStale())
+	{
+		ClearSettingsRows();
+	}
+	// #2511: the frame that shows a page builds no other page ahead.
+	Prebuild.bPageShownThisFrame = true;
+	if (!SettingsPageCache.Contains(Shell.ActiveCategory) || !SettingsPageRows.FindRef(Shell.ActiveCategory))
+	{
+		// Not built ahead yet (shown soon after the menu opened, or rebuilt): its widgets now.
+		BuildPageWidgets(Shell.ActiveCategory);
+	}
+	FinishPageBuiltAhead(Shell.ActiveCategory);
+	const FSettingsPage* Page = SettingsPageCache.Find(Shell.ActiveCategory);
+	UVerticalBox* Rows = SettingsPageRows.FindRef(Shell.ActiveCategory);
+	if (Rows == nullptr || Page == nullptr)
+	{
+		return;
+	}
+	if (Rows->GetParent() != SettingsPages)
+	{
+		// Into the tree, which builds what is left of its Slate (all of it for a page built just now, or kept over a
+		// close; none of its rows' for one built ahead).
+		SettingsPages->AddChild(Rows);
+	}
+	for (int32 Index = 0; Index < SettingsPages->GetChildrenCount(); ++Index)
+	{
+		if (UWidget* Other = SettingsPages->GetChildAt(Index))
+		{
+			Other->SetVisibility(Other == Rows ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+		}
+	}
+	SettingsRows = Rows;
+	if (SettingsTitle) { SettingsTitle->SetText(Page->Title); }
+	ResetFocusLists();
+	for (const TWeakObjectPtr<UButton>& Button : Page->FocusButtons)
+	{
+		if (UButton* Shown = Button.Get()) { FocusButtons.Add(Shown); }
+	}
+	for (const TWeakObjectPtr<UWidget>& Control : Page->FocusControls)
+	{
+		if (UWidget* Shown = Control.Get()) { FocusControls.Add(Shown); }
+	}
+	// The frame may have changed width since the page last showed (a UI Scale change, a resize); the page's values
+	// may have changed in the model.
+	ApplyRowWrapWidths();
+	RefreshFromModel();
+}
+
+void UAcSettingsWidget::ShowSystemRoot()
+{
+	if (BindingCapture.bActive || BindingCapture.PendingConflictChord.IsValid())
+	{
+		CancelBindingCapture();
+	}
+	if (IsBrightnessCalibrationOpen())
+	{
+		BrightnessCalibration->Answer(false);
+	}
+	RememberPageScroll();
+	Shell.bShowingSettings = false;
+	Shell.bDirectSettingsEntry = false;
+	Shell.bShowingCredits = false;
+	if (RootPanel) { RootPanel->SetVisibility(ESlateVisibility::Visible); }
+	if (SettingsPanel) { SettingsPanel->SetVisibility(ESlateVisibility::Collapsed); }
+	if (CreditsPanel) { CreditsPanel->SetVisibility(ESlateVisibility::Collapsed); }
+	const UAcBridgeSubsystem* Bridge = GetWorld() != nullptr
+		? GetWorld()->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
+	const bool bInWorld = Bridge != nullptr && Bridge->WasLastFrameInWorld();
+	if (ReturnButton)
+	{
+		const FText Label = NSLOCTEXT("MattekarSettings", "ReturnCharacterSelect", "Return to Character Select");
+		ReturnButton->SetLabel(Label);
+		ReturnButton->SetAccessibleLabelWithoutTooltip(Label);
+		ReturnButton->SetVisibility(bInWorld ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	}
+	if (EditHudButton)
+	{
+		// ADR 0046 P5-1: there is a HUD to edit only in the world.
+		EditHudButton->SetVisibility(bInWorld ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	}
+	ApplyFrameSizeForMode();
+	ResetStatusPresentation();
+	if (ResumeButton) { ResumeButton->SetKeyboardFocus(); }
+	AnnounceAccessibility(NSLOCTEXT(
+		"MattekarSettings", "SystemMenuAnnouncement", "System menu"));
+	if (!Shell.bUsesNativeLayout) { RefreshAuthoredPresentation(); }
+}
+
+void UAcSettingsWidget::FocusInitialControl()
+{
+	if (!Shell.bUsesNativeLayout)
+	{
+		FocusAuthoredPresentation();
+		return;
+	}
+	if (Shell.bShowingSettings)
+	{
+		const FName SettingId = SettingsSubsystem != nullptr &&
+			SettingsSubsystem->GetSettingsModel() != nullptr
+				? SettingsSubsystem->GetSettingsModel()->GetSelectedSetting() : NAME_None;
+		if (FocusDeepLinkedSetting(SettingId))
+		{
+			return;
+		}
+		UButton* CategoryButton = Shell.ActiveCategory == TEXT("Presentation")
+			? PresentationButton : Shell.ActiveCategory == TEXT("Graphics")
+			? GraphicsButton : Shell.ActiveCategory == TEXT("Controls")
+			? ControlsButton : Shell.ActiveCategory == TEXT("Accessibility")
+			? AccessibilityButton : Shell.ActiveCategory == TEXT("Audio")
+				? AudioButton : Shell.ActiveCategory == TEXT("Gameplay")
+					? GameplayButton : InterfaceButton;
+		if (CategoryButton != nullptr) { CategoryButton->SetKeyboardFocus(); }
+		return;
+	}
+	if (Shell.bShowingCredits && CreditsBackButton != nullptr)
+	{
+		CreditsBackButton->SetKeyboardFocus();
+		return;
+	}
+	if (ResumeButton != nullptr) { ResumeButton->SetKeyboardFocus(); }
+}
+
+void UAcSettingsWidget::ShowSettings(bool bDirectEntry, FName CategoryId)
+{
+	if (IsBrightnessCalibrationOpen())
+	{
+		BrightnessCalibration->Answer(false);
+	}
+	// A deep link while a page shows leaves that page.
+	RememberPageScroll();
+	Shell.bShowingSettings = true;
+	Shell.bShowingCredits = false;
+	Shell.bDirectSettingsEntry = bDirectEntry;
+	Shell.ActiveCategory = CategoryId.IsNone() ? FName(TEXT("Interface")) : CategoryId;
+	if (RootPanel) { RootPanel->SetVisibility(ESlateVisibility::Collapsed); }
+	if (SettingsPanel) { SettingsPanel->SetVisibility(ESlateVisibility::Visible); }
+	if (CreditsPanel) { CreditsPanel->SetVisibility(ESlateVisibility::Collapsed); }
+	// #2468: a first open sizes the card from the viewport, not a frame later from its painted room.
+	SeedFrameRoom();
+	ApplyFrameSizeForMode();
+	ResetStatusPresentation();
+	ShowSettingsPage();
+	// #2591 (replacing #2425's top on every entry): the page shows where it was when it last went, kept over a menu
+	// close (the top for a page not shown before, or not shown when the pages were rebuilt, or in a new world), before
+	// the first paint.
+	RestorePageScroll();
+	if (!Shell.bUsesNativeLayout) { RefreshAuthoredPresentation(); }
+	AnnounceAccessibility(FText::Format(
+		NSLOCTEXT("MattekarSettings", "CategoryAnnouncement", "{0} settings"),
+		CategoryDisplayName(Shell.ActiveCategory)));
+	const FName SettingId = SettingsSubsystem != nullptr &&
+		SettingsSubsystem->GetSettingsModel() != nullptr
+			? SettingsSubsystem->GetSettingsModel()->GetSelectedSetting() : NAME_None;
+	if (FocusDeepLinkedSetting(SettingId))
+	{
+		return;
+	}
+	FocusActiveCategoryButton();
+}
+
+void UAcSettingsWidget::FocusActiveCategoryButton()
+{
+	UButton* CategoryButton = Shell.ActiveCategory == TEXT("Presentation") ? PresentationButton
+		: Shell.ActiveCategory == TEXT("Graphics") ? GraphicsButton
+		: Shell.ActiveCategory == TEXT("Controls") ? ControlsButton
+		: Shell.ActiveCategory == TEXT("Accessibility") ? AccessibilityButton
+		: Shell.ActiveCategory == TEXT("Audio") ? AudioButton
+		: Shell.ActiveCategory == TEXT("Gameplay") ? GameplayButton : InterfaceButton;
+	if (CategoryButton) { CategoryButton->SetKeyboardFocus(); }
+}
+
+bool UAcSettingsWidget::FocusDeepLinkedSetting(FName SettingId)
+{
+	UWidget* Target = nullptr;
+	if (SettingId == TEXT("UiScale")) { Target = UiScaleSlider; }
+	else if (SettingId == TEXT("ResetHudLayout")) { Target = ResetHudButton; }
+	else if (SettingId == TEXT("DetectRecommendedGraphics")) { Target = DetectGraphicsButton; }
+	else if (SettingId == TEXT("ResetBindingsModern")) { Target = ResetBindingsModernButton; }
+	else if (SettingId == TEXT("ResetBindingsClassic")) { Target = ResetBindingsClassicButton; }
+	else if (SettingId == TEXT("ImportKeymap")) { Target = ImportKeymapButton; }
+	else if (SettingId == TEXT("CalibrateBrightness")) { Target = CalibrateBrightnessButton; }
+	else if (SettingId == TEXT("ReduceLightningFlashes")) { Target = ReduceFlashesCheckBox; }
+	else if (SettingId == TEXT("ReduceEnvironmentalMotion")) { Target = ReduceEnvironmentalMotionCheckBox; }
+	else if (SettingId == TEXT("accessibility.reduce_environmental_motion")) { Target = ReduceEnvironmentalMotionCheckBox; }
+	else if (SettingId == TEXT("TextScale")) { Target = TextScaleSlider; }
+	else if (SettingId == TEXT("HighContrastUi")) { Target = HighContrastCheckBox; }
+	else if (SettingId == TEXT("Headphones3D")) { Target = Headphones3DCheckBox; }
+	else if (SettingId == TEXT("MonoDownmix")) { Target = MonoDownmixCheckBox; }
+	else if (SettingId == TEXT("ReducedDynamics")) { Target = ReducedDynamicsCheckBox; }
+	else if (SettingId == TEXT("MattekarEffectsVolume")) { Target = EffectsVolumeSlider; }
+	else if (SettingId == TEXT("WorldVolume")) { Target = WorldVolumeSlider; }
+	else if (SettingId == TEXT("AmbienceVolume")) { Target = AmbienceVolumeSlider; }
+	else if (SettingId == TEXT("WeatherVolume")) { Target = WeatherVolumeSlider; }
+	else if (SettingId == TEXT("InterfaceVolume")) { Target = InterfaceVolumeSlider; }
+	else if (SettingId == TEXT("MusicVolume")) { Target = MusicVolumeSlider; }
+	else if (SettingId == TEXT("FloatingCombatTextMisses")) { Target = FloatingCombatTextMissesCheckBox; }
+	else if (SettingId == TEXT("FloatingCombatTextHideSelfEvades")) { Target = FloatingCombatTextHideSelfEvadesCheckBox; }
+	else if (SettingId == TEXT("FloatingCombatTextHideNoDamageTaken")) { Target = FloatingCombatTextHideNoDamageTakenCheckBox; }
+	else if (SettingId == TEXT("FloatingCombatTextHideSelfResists")) { Target = FloatingCombatTextHideSelfResistsCheckBox; }
+	else if (SettingId == TEXT("FloatingCombatTextHideTargetEvades")) { Target = FloatingCombatTextHideTargetEvadesCheckBox; }
+	else if (SettingId == TEXT("FloatingCombatTextHideNoDamageDealt")) { Target = FloatingCombatTextHideNoDamageDealtCheckBox; }
+	else if (SettingId == TEXT("FloatingCombatTextHideTargetResists")) { Target = FloatingCombatTextHideTargetResistsCheckBox; }
+	else if (SettingId == TEXT("NameplateHostiles")) { Target = NameplateHostilesCheckBox; }
+	else if (SettingId == TEXT("NameplatePlayers")) { Target = NameplatePlayersCheckBox; }
+	else if (SettingId == TEXT("NameplateNpcs")) { Target = NameplateNpcsCheckBox; }
+	else if (SettingId == TEXT("NameplateDistance")) { Target = NameplateDistanceSlider; }
+	else if (SettingId == TEXT("LowHealthWarning")) { Target = LowHealthWarningCheckBox; }
+	else if (SettingId == TEXT("ItemTooltipComparison")) { Target = ItemTooltipComparisonCheckBox; }
+	else if (SettingId == TEXT("DungeonMapRevealAll")) { Target = DungeonMapRevealAllCheckBox; }
+	else if (SettingId == TEXT("LowHealthWarningThreshold")) { Target = LowHealthWarningThresholdSlider; }
+	else if (SettingId == TEXT("AudioFidelity") || SettingId == TEXT("WorldTooltipAnchor") ||
+		SettingId == TEXT("FloatingCombatText") || SettingId == TEXT("NameplateVisibility") ||
+		SettingId == TEXT("NameplateEstimatedEffects") || SettingId == TEXT("OriginalViewChatFontSize"))
+	{
+		if (TObjectPtr<UAcUiStepper>* Choice = ChoiceSteppers.Find(SettingId); Choice != nullptr && *Choice != nullptr)
+		{
+			Target = (*Choice)->GetIncreaseButton();
+		}
+	}
+	else if (SettingId == TEXT("VSync")) { Target = VSyncCheckBox; }
+	else if (SettingId == TEXT("SurfaceDetail")) { Target = SurfaceDetailCheckBox; }
+	else if (SettingId == TEXT("AutoExposure")) { Target = AutoExposureCheckBox; }
+	else if (SettingId == TEXT("DepthOfField")) { Target = DepthOfFieldCheckBox; }
+	else if (SettingId == TEXT("Brightness")) { Target = BrightnessSlider; }
+	else if (SettingId == TEXT("FrameRateLimit")) { Target = FrameRateSlider; }
+	else if (SettingId == TEXT("BackgroundFrameRateLimit")) { Target = BackgroundFrameRateSlider; }
+	else if (SettingId == TEXT("ResolutionScale")) { Target = ResolutionScaleSlider; }
+	else if (SettingId == TEXT("LookHorizontal")) { Target = LookHorizontalSlider; }
+	else if (SettingId == TEXT("LookVertical")) { Target = LookVerticalSlider; }
+	else if (SettingId == TEXT("InvertVerticalLook")) { Target = InvertVerticalCheckBox; }
+	else if (TObjectPtr<UAcUiCheckBox>* Gameplay = GameplayCheckBoxes.Find(SettingId))
+	{
+		Target = Gameplay->Get();
+	}
+	else if (TObjectPtr<UAcUiCheckBox>* Modern = ModernBehaviourCheckBoxes.Find(SettingId))
+	{
+		Target = Modern->Get();
+	}
+	else if (TObjectPtr<UAcUiStepper>* Choice = ChoiceSteppers.Find(SettingId); Choice != nullptr && *Choice != nullptr)
+	{
+		Target = (*Choice)->GetDecreaseButton();
+	}
+	if (Target == nullptr)
+	{
+		for (UAcSettingsBindingButton* Button : BindingButtons)
+		{
+			if (Button != nullptr && Button->GetActionId() == SettingId &&
+				Button->GetDevice() == EAcInputBindingDevice::KeyboardMouse &&
+				Button->GetBindingSlot() == EAcInputBindingSlot::Primary)
+			{
+				Target = Button;
+				break;
+			}
+		}
+	}
+	if (Target == nullptr)
+	{
+		return false;
+	}
+	Target->SetKeyboardFocus();
+	if (SettingsScroll != nullptr)
+	{
+		SettingsScroll->ScrollWidgetIntoView(
+			Target, false, EDescendantScrollDestination::Center);
+	}
+#if WITH_ACCESSIBILITY
+	const FText FocusedAccessibleText = Target->TakeWidget()->GetAccessibleText();
+	if (!FocusedAccessibleText.IsEmpty())
+	{
+		AnnounceAccessibility(FocusedAccessibleText);
+	}
+#endif
+	return true;
+}
+
+bool UAcSettingsWidget::HandleShellEscape()
+{
+	if (BindingCapture.bActive || BindingCapture.PendingConflictChord.IsValid())
+	{
+		CancelBindingCapture(NSLOCTEXT(
+			"MattekarSettings", "BindingChangeCancelled", "Binding change cancelled."));
+		return true;
+	}
+	// #2440: Escape on the brightness calibration is Cancel: back to the page, the draft as it was.
+	if (IsBrightnessCalibrationOpen())
+	{
+		BrightnessCalibration->Answer(false);
+		return true;
+	}
+	// ADR 0046 section 7: a pending question (a layout profile action's) is answered no before the page goes.
+	if (DismissLayoutPrompts())
+	{
+		return true;
+	}
+	// A page of the system menu, like Settings entered from it: Escape goes back to the menu.
+	if (Shell.bShowingCredits)
+	{
+		ShowSystemRoot();
+		return true;
+	}
+	if (Shell.bShowingSettings)
+	{
+		if (SettingsSubsystem) { SettingsSubsystem->CancelDraft(); }
+		// Only the subsystem can close the menu; without one (the preview world, #2327)
+		// Escape steps back to the menu root instead.
+		if (Shell.bDirectSettingsEntry && SettingsSubsystem)
+		{
+			SettingsSubsystem->CloseSystemMenu();
+		}
+		else
+		{
+			ShowSystemRoot();
+		}
+		return true;
+	}
+	if (SettingsSubsystem)
+	{
+		SettingsSubsystem->CloseSystemMenu();
+		return true;
+	}
+	return false;
+}

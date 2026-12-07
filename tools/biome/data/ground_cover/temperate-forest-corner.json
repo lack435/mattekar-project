@@ -1,0 +1,21 @@
+{
+  "schema": "mattekar.ground-cover-region.v1",
+  "id": "temperate-forest-corner",
+  "priority": 100,
+  "reason": "The temperate corner's forest floor around 0xAEAD as a recipe (ADR 0049 P4): fern, moss-rock, mushroom, twig and herb colonies over its 3x3 accent trial, each colony opening the meadow around it. The hand-placed accents and the hero camera's view window are not kept; the colony rule now covers the whole trial.",
+  "revision": 1,
+  "review": "pending: re-expressed in P4a; visual acceptance when the corner leaves the curated path (P4b)",
+  "layers": [
+    {
+      "id": "forest-accents",
+      "origin": {"landblock": "0xADAC"},
+      "shapes": [
+        {"kind": "rectangle", "min": [0, 0], "max": [57600, 57600]}
+      ],
+      "feather_cm": 2400,
+      "operations": [
+        {"channel": "kit/temperate-forest-accent.density", "op": "set", "value": 1.0}
+      ]
+    }
+  ]
+}

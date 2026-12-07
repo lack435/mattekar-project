@@ -1,0 +1,146 @@
+#ifndef AC_CLIMATE_PARTICLE_INCLUDED
+#define AC_CLIMATE_PARTICLE_INCLUDED
+
+#include "/Plugin/AcBridge/Private/AcClimateGust.ush"
+
+float AcSnowBranchDistance(float2 Point, float2 Start, float2 End)
+{
+	float2 Segment = End - Start;
+	float Along = saturate(dot(Point - Start, Segment) / dot(Segment, Segment));
+	return length(Point - Start - Along * Segment);
+}
+
+float3 AcClimateGustOffset(float3 ParticlePos, float3 Origin, float2 Wind,
+	float2 PhaseOffset, float Time, float Family)
+{
+	float Strength = length(Wind);
+	if (Family < 0.5 || Strength < 0.0001) return float3(0, 0, 0);
+	float2 Direction = Wind / Strength;
+	float2 Cross = float2(-Direction.y, Direction.x);
+	float2 Absolute = ParticlePos.xy + Origin.xy;
+	float Along = dot(Absolute, Direction) + PhaseOffset.x;
+	float Across = dot(Absolute, Cross) + PhaseOffset.y;
+	if (Family > 2.5)
+	{
+		float Forward = AcSnowGustDisplacement(Along, Across, Time, Strength, false);
+		float Side = AcSnowGustDisplacement(Along, Across, Time, Strength, true);
+		return float3(300.0 * Direction * Forward + 120.0 * Cross * Side, 0);
+	}
+	float Amplitude = Family < 1.5 ? 220.0 : 130.0;
+	float Forward = AcClimateGustDisplacement(Along, Across, Time, Strength, false);
+	float Side = AcClimateGustDisplacement(Along, Across, Time, Strength, true);
+	return float3(Amplitude * (Direction * Forward + Cross * Side), 0);
+}
+
+// Individual bounded flutter rides on top of the broad wind field. Seeds stay
+// fixed for each flake, so nearby crystals never share a synchronized orbit.
+float3 AcSnowFlakeFlutter(float2 Wind, float Random, float Time)
+{
+	float Strength = length(Wind);
+	float2 Direction = Strength > 0.0001 ? Wind / Strength : float2(1, 0);
+	float2 Cross = float2(-Direction.y, Direction.x);
+	float3 Seed = frac(sin(Random * float3(127.1, 269.5, 419.2)
+		+ float3(17.3, 73.1, 31.7)) * 43758.5453);
+	float3 Phase = Seed * 6.283185;
+	float Side = lerp(45.0, 110.0, Seed.x) * sin(Time * lerp(0.9, 1.8, Seed.y) + Phase.x);
+	Side += 18.0 * sin(Time * lerp(2.1, 3.2, Seed.z) + Phase.y);
+	float Forward = lerp(20.0, 50.0, Seed.y) * sin(Time * lerp(0.7, 1.4, Seed.z) + Phase.z);
+	float Lift = lerp(12.0, 30.0, Seed.z) * sin(Time * lerp(1.0, 1.7, Seed.x) + Phase.y);
+	return float3(Direction * Forward + Cross * Side, Lift);
+}
+
+// Rotate the actual card about its particle center, not just its UV pattern.
+// The two-sided crystal can now turn edge-on around world Z while gently tipping.
+float3 AcSnowFlakeTumble(float3 VertexOffset, float Random, float Time)
+{
+	float2 Seed = frac(sin(Random * float2(157.7, 311.9) + float2(43.1, 91.7)) * 43758.5453);
+	float Yaw = Seed.x * 6.283185 + Time * lerp(0.45, 0.9, Seed.y) * (Seed.x < 0.5 ? -1.0 : 1.0);
+	float Tilt = 0.65 * sin(Time * lerp(0.6, 1.2, Seed.x) + Seed.y * 6.283185);
+	float3 Rotated = float3(VertexOffset.x,
+		VertexOffset.y * cos(Tilt) - VertexOffset.z * sin(Tilt),
+		VertexOffset.y * sin(Tilt) + VertexOffset.z * cos(Tilt));
+	Rotated.xy = float2(Rotated.x * cos(Yaw) - Rotated.y * sin(Yaw),
+		Rotated.x * sin(Yaw) + Rotated.y * cos(Yaw));
+	return Rotated - VertexOffset;
+}
+
+// Presentation profiles: dust=1, ash=2, snow=3. Contacts retain family zero.
+// Weather owns the family and the prevailing velocity.
+float AcClimateParticleOpacity(float2 UV, float Family, float Random, float Time, float ViewDepth)
+{
+	float2 q = UV * 2.0 - 1.0;
+	float Phase = Random * 6.283185;
+	float NearFade = smoothstep(100.0, 350.0, ViewDepth);
+	if (Family > 2.5)
+	{
+		// Stable per-particle choices: four original crystal families, independent
+		// apparent size and slow spin in either direction. Never reseed with time.
+		float Variant = floor(min(Random, 0.99999) * 4.0);
+		float SizeSeed = frac(sin(Random * 127.1 + 31.7) * 43758.5453);
+		float SpinSeed = frac(sin(Random * 269.5 + 73.1) * 22578.1459);
+		q /= lerp(0.65, 1.0, SizeSeed);
+		float Radius = length(q);
+		// This is snow's only spin owner. A nonzero floor keeps every crystal
+		// visibly turning despite its sixfold symmetry (about 40-70 degrees/s).
+		float Spin = lerp(0.70, 1.22, frac(SpinSeed * 2.0)) * (SpinSeed < 0.5 ? -1.0 : 1.0);
+		float Angle = atan2(q.y, q.x) + Phase + Time * Spin;
+		float Sector = frac(Angle / 1.04719755 + 0.5) * 1.04719755 - 0.52359878;
+		float2 Arm = float2(cos(Sector), abs(sin(Sector))) * Radius;
+		float Width = lerp(0.045, 0.065, Random);
+		float Distance = AcSnowBranchDistance(Arm, float2(0, 0), float2(0.88, 0)) - Width;
+		if (Variant < 0.5)
+		{
+			// The accepted double-branched crystal.
+			Distance = min(Distance, AcSnowBranchDistance(Arm, float2(0.30, 0), float2(0.53, 0.23)) - Width * 0.75);
+			Distance = min(Distance, AcSnowBranchDistance(Arm, float2(0.57, 0), float2(0.75, 0.18)) - Width * 0.65);
+		}
+		else if (Variant < 1.5)
+		{
+			// A fernlike crystal with three shorter branch pairs per arm.
+			Distance = min(Distance, AcSnowBranchDistance(Arm, float2(0.22, 0), float2(0.39, 0.17)) - Width * 0.65);
+			Distance = min(Distance, AcSnowBranchDistance(Arm, float2(0.43, 0), float2(0.62, 0.19)) - Width * 0.65);
+			Distance = min(Distance, AcSnowBranchDistance(Arm, float2(0.66, 0), float2(0.80, 0.14)) - Width * 0.60);
+		}
+		else if (Variant < 2.5)
+		{
+			// Hexagonal hub with open spokes and small forked outer tips.
+			Distance = min(Distance, abs(Arm.x - 0.28) - Width * 0.8);
+			Distance = min(Distance, AcSnowBranchDistance(Arm, float2(0.62, 0), float2(0.80, 0.18)) - Width * 0.8);
+		}
+		else
+		{
+			// Broad stellar branches: a compact diamond on each of the six arms.
+			float Diamond = (abs(Arm.x - 0.48) + Arm.y * 1.5 - 0.24) / 1.802776;
+			Distance = min(Distance, Diamond);
+		}
+		Distance = min(Distance, Radius - 0.12);
+		float Footprint = max(length(ddx(q)), length(ddy(q)));
+		float Softness = max(0.012, Footprint * 0.65);
+		float Crystal = 1.0 - smoothstep(-Softness, Softness, Distance);
+		// Unresolved branches become a low-opacity soft flake, preserving coverage
+		// without sending subpixel needles into the temporal reconstruction.
+		float FarFlake = 0.38 * (1.0 - smoothstep(0.20, 0.90, Radius));
+		float Shape = lerp(Crystal, FarFlake, smoothstep(0.10, 0.30, Footprint));
+		float Tumble = 0.90 + 0.10 * sin(Time * (0.65 + Random * 0.25) + Phase);
+		return Shape * Tumble * lerp(0.80, 1.0, Random) * NearFade;
+	}
+	if (Family < 1.5)
+	{
+		// A soft, broken veil: low-frequency lobes avoid a hard elliptical outline,
+		// and fine variation stays low contrast to remain stable under TSR.
+		float2 p = q + 0.12 * float2(sin(q.y * 5.0 + Time * 0.35 + Phase), sin(q.x * 4.0 - Time * 0.25 + Phase));
+		float Body = pow(saturate(1.0 - dot(p, p)), 2.5);
+		float Wisps = 0.55 + 0.22 * sin(q.x * 7.0 + q.y * 3.0 + Time * 0.3 + Phase)
+			+ 0.13 * sin(q.x * 13.0 - q.y * 8.0 - Time * 0.2 + Phase);
+		return Body * saturate(Wisps) * NearFade;
+	}
+	// Irregular torn flakes, with gradual opacity change as each flake tumbles.
+	float Radius = length(q);
+	float Angle = atan2(q.y, q.x);
+	float Edge = 0.68 + 0.12 * sin(Angle * 3.0 + 0.7) + 0.08 * cos(Angle * 5.0);
+	float Shape = 1.0 - smoothstep(Edge - 0.12, Edge, Radius);
+	float Tumble = 0.55 + 0.45 * pow(sin(Time * 2.5 + Phase), 2.0);
+	return Shape * Tumble * NearFade;
+}
+
+#endif

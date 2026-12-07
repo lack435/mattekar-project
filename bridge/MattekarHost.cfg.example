@@ -1,0 +1,85 @@
+# MattekarHost.cfg -- optional config for MattekarHost.exe, the client host (ADR 0006 P2/P3).
+# Where the host reads it:
+#   - a player install: copy this file to the install root as
+#     %LocalAppData%\Mattekar\MattekarHost.cfg (beside Mattekar.exe and current.json). Every
+#     installed version reads that one file, so updates keep your settings. A copy in
+#     versions\<version>\game\ is not read.
+#   - anywhere else (a developer's bridge\Release): next to MattekarHost.exe.
+# The first line of MattekarHost.log (beside MattekarHost.exe) names the file the host read,
+# or the path it looked for. All keys are optional; the defaults below match a normal install.
+# Lines starting with # are comments.
+# The command line the host is given (by the Mattekar.exe front door, or you) is forwarded
+# verbatim to the real client -- only these swallow settings come from this file.
+
+# Backend (ADR 0059): native (the default) or retail. A player install runs native only
+# (#6607): backend=retail there is ignored, and MattekarHost.log says so. Every key below
+# except mattekar= is for the retail backend, which only a developer's bridge\Release runs.
+#backend=native
+
+# Path to the real client, used as given (a missing file stops the launch with a message).
+# Unset: acclient.exe in the game folder chosen in setup (the install root's update.json), so
+# the client reads the DATs Mattekar was built from; if that folder has no acclient.exe the
+# launch stops with a message -- set this line then. With no folder recorded (outside a
+# player install), the standard retail install below. MattekarHost.log names the client it
+# chose and why.
+#acclient=C:\Turbine\Asheron's Call\acclient.exe
+
+# Bridge DLL and native injector. Default: next to MattekarHost.exe. These two and mattekar=
+# below are developer overrides: leave them unset in a player install, where this file applies
+# to every installed version and each version's host must use its own bridge and game.
+#bridge=acbridge.dll
+#injector=acinject.exe
+#boot_dll=acbridge_boot.dll
+
+# Loader launch (#3127, default 0 = off). When 1, the host starts a copy of acclient.exe
+# (acclient_mattekar.exe, generated once beside the original) that statically imports
+# acbridge_boot.dll, so the Windows loader brings the bridge and Decal in -- the host makes
+# no remote memory writes and starts no remote threads. The original acclient.exe is never
+# modified, so plain retail launches are unaffected; the copy and the boot DLL are written
+# into the game folder, so that folder must be writable. Off by default: the standard
+# injection path above remains the default. Set to 1 to use it.
+#loader_launch=0
+
+# Hide the client window so only the modern app is visible (default 1).
+#hide=1
+
+# By default the host forces "-rodat on" onto the forwarded client command line so
+# acclient opens the .dat files READ-ONLY. This is required for Decal coexistence:
+# with "-rodat off" acclient holds the dats read-write, which collides with Decal's
+# decaldat.dll and makes Decal's cDatLibrary::load throw ("Failed loading portal dat
+# ... Unknown exception"). ThwargLauncher's published server profiles default rodat
+# off, so without this a Thwarg -> Mattekar -> acclient launch would still hit the bug.
+# Set to 1 ONLY for a server that genuinely needs client DAT patching (which requires
+# writable dats). Default 0 (the host forces -rodat on).
+#allow_writable_dats=0
+
+# Diagnostic-only legacy auto-entry by character-screen coordinate (default 0).
+# The supported product path leaves this disabled and uses Mattekar's
+# client-authored roster selection and entry. enter_click is consulted only when
+# autoenter=1.
+#autoenter=0
+#enter_click=341,385
+
+# The player-facing UE client, launched as soon as the versioned bridge mapping is
+# connected so it owns character selection as well as the in-world render. If
+# unset, the host auto-detects a sibling Mattekar.exe (then AC.exe) next to
+# MattekarHost.exe; if none is found it runs headless (view via the UE editor's PIE
+# during development). The host monitors both processes: closing the UE client
+# gracefully closes the hidden acclient, and vice versa. ("ue" is accepted as an
+# alias for this key.)
+#mattekar=C:\path\to\Mattekar.exe
+
+# ThwargLauncher ADVANCED-mode coexistence (default off). NOT needed in the default
+# simple-launch mode, which leaves Mattekar alone. Only turn this on if you run
+# ThwargLauncher in advanced mode with ThwargFilter registered: it makes the host
+# emit ThwargFilter-compatible heartbeat/launch-response files so ThwargLauncher
+# does not spawn duplicates and shows the character as online.
+#
+# Pre-world character selection can exceed the launcher's normal login timeout.
+# Advanced mode is therefore enabled only when ThwargLauncher's
+# NeverKillClients=true has been confirmed and the matching acknowledgement below
+# is set. thwarg_server MUST match the ThwargLauncher server-profile name exactly;
+# the account/character are taken from the login args.
+#thwarg_heartbeat=0
+#thwarg_never_kill_clients_confirmed=0
+#thwarg_server=My Server Name

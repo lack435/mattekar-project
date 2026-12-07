@@ -1,0 +1,76 @@
+{
+  "asset_id": "volcanic-fracture-shelf",
+  "authored_revision": 1,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_volcanic_fracture_relief.py",
+    "export_collection": "AUTHORED_EXPORT",
+    "object": "SM_VolcanicFractureShelf",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Volcanic Fracture Shelf",
+  "export": {
+    "format": "glb",
+    "relative_path": "exports/volcanic-fracture-relief/volcanic-fracture-shelf.glb",
+    "sha256": "7a3a8347fa4ea22ae0bb5372c1f946698883c0d36c5b80c1b9a2315f1e3d612a"
+  },
+  "geometry": {
+    "bounds": {
+      "max_m": [
+        2.3867335,
+        1.2668866,
+        0.3195021
+      ],
+      "min_m": [
+        -2.4254146,
+        -1.1837289,
+        -0.075
+      ],
+      "size_m": [
+        4.8121481,
+        2.4506155,
+        0.3945021
+      ]
+    },
+    "layer": "Micro",
+    "pivot_convention": "bottom-centered",
+    "placement_note": "Shallow visual relief, partly buried; retail terrain collision unchanged. Minor character clipping accepted.",
+    "triangles": 1006,
+    "vertices": 547,
+    "wind_color_attribute": "COLOR_0",
+    "wind_color_channel": "A"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "AddedPresentationDressing"
+  },
+  "preview_import": {
+    "format": "fbx",
+    "relative_path": "exports/volcanic-fracture-relief/volcanic-fracture-shelf.fbx",
+    "sha256": "fa98909e1903835f342542b50449e2d2d765efc9441cb53be4451451c8044a4c"
+  },
+  "promotion": {
+    "relative_path": "exports/volcanic-fracture-relief/volcanic-fracture-shelf.mesh.json",
+    "schema": "mattekar.authored-static-mesh.v1",
+    "sha256": "cca2751f80c6bbedc29ac1a4f4d24e3fb6bfba25d642d6b1dc216574f7237c7f"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "Original geometry from written direction; no reference files or retail data are inputs.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "Approved shallow collisionless foreground forms; integrated through the bounded Environment dressing owner."
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/volcanic-fracture-relief/volcanic-fracture-relief.blend",
+    "scripts/blender/generate_volcanic_fracture_relief.py",
+    "scripts/blender/generate_temperate_forest_kit.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "integrated"
+}

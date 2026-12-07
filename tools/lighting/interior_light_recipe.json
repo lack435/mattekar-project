@@ -1,0 +1,88 @@
+{
+  "schema": "mattekar.interior-light-recipe.v1",
+  "about": "The tunable rules of the interior light pass (tools/lighting/interior_light_pass.py, #3091). Edit, then regenerate: py tools\\lighting\\interior_light_pass.py --art-lab <art-lab checkout>. Areas are square metres of a room's main floor, heights centimetres above it. A room's minimum is its standing floor (the part of the main floor with nothing of the building lower than headroom_cm over it, so an attic's low eaves add nothing) over density_m2_per_light, at least 1, at most maximum_minimum; a gloomy copy (interior_light_moods_v1.json) counts to gloom_factor of that. A tall room (a tower) also lights its height: a tier of one wall light every tiers.spacing_cm over a wall light's own height, while it stays tiers.below_ceiling_cm under the ceiling (the ceiling's median height over the floor), mounted as much as tiers.slack_cm lower where it must; the tiers count on top of that minimum, lived in or gloomy, and rank right after the room's first light. A building's heritage is the one whose signature native lamps (heritages.*.lamps) its copies carry most; it chooses the kits: a hanging chandelier (a large room with a high enough ceiling) or lantern (a medium room), and a wall lantern, each only if the heritage has one. A building of no listed heritage, and every below-grade (a room's floor under the terrain there, in most copies) or natural (most of its surfaces are cavern ones) room, lights wall torches only, as does every room of a family caves lists (a building cave, whose rock is not a dungeon's cavern tileset); a cave's torches are held from the rock (rock: no backplate, the arm driven into the stone), and so are the wall torches of a family rock lists (walls of rock, stone or ice that lean), its count unchanged. kit_torches are the wall torches an authored kit mounts itself (AcCastleFortifications::TorchMounts on a static's model, AcCragstoneStructures::TorchMounts on a cell's shape; yaw and location in that model's or cell's UE frame, cm): their flames are lights a copy's room already has, as at runtime, so they count toward its minimum and stand in for the slots near them (#3640). A family torches lists lights wall torches only, at its full count, whatever its heritage (a fortification tower). A family unlit lists gets no generated light (a creature's skull, a small tent). Otherwise a lived copy lights the heritage's lights, and the room also gets wall torches, ranked after every lantern, the only slots a gloomy copy lights. A spot the furniture blocks (by the runtime's rule) in more than walls.max_cover_share of the room's copies is not used; spare_wall_slots extra wall slots let a copy whose furniture blocks one still reach its minimum. Every light's kit must fit in the room (its clearance meets no face of it) and stay under the building's roof (a retail cell often stands taller than the shell's roof over it); under a low sloped roof a wall light mounts lower, down to its kit's min_height_cm; a wall light mounts on a wall, not a slope, and keeps 60 cm open over every floor, step, ramp or ledge of the building under it (its own cell's or a neighbour's), mounting higher (by up to 100 cm) over a ramp; a station where it never fits is not used. room_overrides are hand rules for one room design, keyed by any of its cell shapes (0xEEEECCCC, as the slot table lists them): lights sets its count in every copy, lived in or gloomy, and the pass still places its slots. legacy_torches are the torch kits older code placed by cell shape: a generated room keeps each as a required slot, and the older owner then defers to the table.",
+  "density_m2_per_light": 90,
+  "maximum_minimum": 3,
+  "headroom_cm": 180,
+  "minimum_floor_m2": 4,
+  "gloom_factor": 0.5,
+  "spare_wall_slots": 1,
+  "same_level_cm": 50,
+  "below_grade_margin_m": 0.5,
+  "natural_surface_share": 0.6,
+  "open_air_ceiling_share": 0.5,
+  "medium_room_m2": 25,
+  "large_room_m2": 70,
+  "tiers": {"spacing_cm": 450, "slack_cm": 100, "below_ceiling_cm": 100},
+  "torch": {"kind": "wall_torch", "height_cm": 160, "min_height_cm": 110, "off_wall_cm": 0},
+  "heritages": {
+    "aluvian": {
+      "lamps": ["0x020001BC", "0x020001BD", "0x020001BE", "0x02000081"],
+      "chandelier": {"setup": "0x02000081", "below_ceiling_cm": 180, "min_ceiling_cm": 420,
+                     "clearance": {"min": [-100, -90, -30], "max": [100, 90, 180]}},
+      "lantern": {"setup": "0x020001BD", "below_ceiling_cm": 5, "max_ceiling_cm": 450},
+      "wall_lantern": {"kind": "fixture", "setup": "0x020001BC", "height_cm": 230, "min_height_cm": 150, "off_wall_cm": 30}
+    },
+    "gharundim": {
+      "lamps": ["0x02000372", "0x02000719", "0x0200032E"],
+      "lantern": {"setup": "0x0200032E", "below_ceiling_cm": 60, "max_ceiling_cm": 450,
+                  "clearance": {"min": [-21, -21, -5], "max": [21, 21, 58]}},
+      "wall_lantern": {"kind": "fixture", "setup": "0x02000372", "height_cm": 235, "min_height_cm": 180, "off_wall_cm": 30}
+    }
+  },
+  "walls": {"station_cm": 50, "end_clearance_cm": 40, "opening_clearance_cm": 90, "max_cover_share": 0.25,
+            "min_spacing_cm": 250, "min_height_cm": 200},
+  "caves": {
+    "0x03F2": {"note": "gharundim_cave (exterior 0x010011A9): a cave lights torches only, its entrance room too"}
+  },
+  "rock": {
+    "0x03E5": {"note": "a masonry ruin whose rooms lean"},
+    "0x0401": {"note": "an igloo: walls of ice"},
+    "0x041C": {"note": "fieldstone dungeon passage"},
+    "0x046B": {"note": "mossy rock tunnels (landblock 1203)"},
+    "0x046E": {"note": "mossy rock tunnels (landblock 1203)"},
+    "0x0469": {"note": "mossy rock tunnels (landblock 1203)"},
+    "0x047A": {"note": "mossy rock tunnels (landblock 1203)"},
+    "0x0481": {"note": "mossy rock tunnels (landblock 1203)"},
+    "0x047B": {"note": "mossy rock tunnels (landblock 1203)"},
+    "0x0485": {"note": "mossy rock tunnels (landblock 1203)"},
+    "0x048A": {"note": "mossy rock tunnels (landblock 1203)"},
+    "0x048C": {"note": "mossy rock tunnels (landblock 1203)"},
+    "0x050C": {"note": "a sandstone hall whose walls lean in about 10 deg"},
+    "0x05A9": {"note": "a rock dome"},
+    "0x0611": {"note": "fieldstone dungeon passage"},
+    "0x0615": {"note": "fieldstone dungeon passage"}
+  },
+  "kit_torches": {
+    "statics": {"0x01002D1C": [{"yaw": 0, "location": [0, 29.5, -405]}, {"yaw": 90, "location": [-29.5, 0, -120]}]},
+    "cells": {
+      "0x03E10000": [{"yaw": -90, "location": [-309.5, 0, 149]}],
+      "0x03E20015": [{"yaw": 180, "location": [-220, 334, 175], "inward_normal": [0, -1, -0.22283981808994442]}]
+    }
+  },
+  "torches": {
+    "0x03E6": {"note": "a fortification tower (AcSharedFortifications): wall torches, not lanterns (#3640)"},
+    "0x03EB": {"note": "a fortification tower (AcSharedFortifications): wall torches, not lanterns (#3640)"}
+  },
+  "unlit": {
+    "0x0468": {"note": "a giant creature's skull: no light inside it"},
+    "0x04FD": {"note": "a woven-root house: its own lamp lights every copy, and roots hold no torch"},
+    "0x0531": {"note": "a small cloth tent"},
+    "0x059A": {"note": "a small hide hut"},
+    "0x059B": {"note": "a small canvas camp tent"},
+    "0x059D": {"note": "a round red-stone portal chamber (room-0000, 168 m2; also 0x05B3, 0x05B4): its walls stand outside the shell roof, so no wall light fits, and the portal's glow lights it (#3117); its other rooms are passages too small to light"},
+    "0x05B3": {"note": "the portal chamber of 0x059D (#3117)"},
+    "0x05B4": {"note": "the portal chamber of 0x059D (#3117)"},
+    "0x0637": {"note": "a small canvas camp tent"}
+  },
+  "room_overrides": {
+    "0x034F0004": {"lights": 1, "note": "the blacksmith's barn (Holtburg, Colier and 11 more): one light, lived in or gloomy"}
+  },
+  "legacy_torches": [
+    {"shape": "0x04C60005", "location": [-210, -397.5, -240], "yaw": 0},
+    {"shape": "0x04C70005", "location": [380, 285.1, -190], "yaw": 180},
+    {"shape": "0x033D0009", "location": [-136, 0.1, -190], "yaw": 180},
+    {"shape": "0x033D0004", "location": [-922, -760.1, 155], "yaw": 0},
+    {"shape": "0x034F0004", "location": [201.5, 1050.1, 180], "yaw": 180}
+  ]
+}

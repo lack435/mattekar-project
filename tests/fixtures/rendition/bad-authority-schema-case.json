@@ -1,0 +1,28 @@
+{
+  "content_contract_revision": 7,
+  "exact_overrides": [
+    {
+      "family": 0,
+      "mode": 3,
+      "rendition": 2,
+      "target_key": {
+        "identity": {
+          "did32": 33554510
+        },
+        "kind": 0,
+        "namespace": 0
+      }
+    }
+  ],
+  "policy_checksum": "774671bef47f7e5ceed0da9dae533c914af712670efcfc94279f9dc946788bc2",
+  "schema": "MATTEKAR.RENDITION-AUTHORITY.V1",
+  "scope_defaults": [
+    {
+      "family": 0,
+      "kind": null,
+      "mode": 2,
+      "namespace": 5,
+      "rendition": 2
+    }
+  ]
+}

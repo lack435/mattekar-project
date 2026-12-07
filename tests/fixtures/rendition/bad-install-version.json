@@ -1,0 +1,62 @@
+{
+  "accepted_contract_max": 10,
+  "accepted_contract_min": 1,
+  "accepted_contract_revision": 7,
+  "built_against_base_content_id": "cae662172fd450bb0cd710a769079c05bfc5d8e35efa6576edc7d0377afdd4a2",
+  "catalog": {
+    "bytes": 1264,
+    "name": "rendition_catalog.bin",
+    "sha256": "25ba4ce36ec8e53378e38da8e1217e7dada977533a8c5dd6a6cc818c9fbd3dd8"
+  },
+  "commit_generation": 5,
+  "containers": [
+    {
+      "bytes": 3,
+      "name": "pakchunk1-Windows.pak",
+      "sha256": "43729710aeaf3be1874292ea05bfa12ecc622373ed9fc2cdc08c93119faeca23"
+    },
+    {
+      "bytes": 4,
+      "name": "pakchunk1-Windows.utoc",
+      "sha256": "ee770a0026107742d8e51445f946726d0b985b3f420ccd65ee012f903132c023"
+    },
+    {
+      "bytes": 4,
+      "name": "pakchunk1-Windows.ucas",
+      "sha256": "ff18caf8c6163d794ad6731aa322d33c9fce5414ac08a4db7b595109f9dd3592"
+    }
+  ],
+  "corpus_id": "6b17b8fcc411a533c822a5117e33cf73fa6766739d7d36ac86dc4bea883af4fe",
+  "envelope": {
+    "bytes": 957,
+    "name": "rendition_pack.json",
+    "sha256": "c09e18c994b71737ab22a9beddab10497397ca0a60d220d28729ce2d26db294f"
+  },
+  "install_record_checksum": "7dd206d7189e14c1844e441d4df6f0ece581fa9fc8ac5629eafd2d5e1b1b3e56",
+  "local_content_id": "30fc7f81557f72cda29e8cfdf8ce055ebd9cb19842d5852527f9aae6fd8987da",
+  "local_pack_id": "local-pack",
+  "loose": [
+    {
+      "bytes": 5,
+      "name": "AcAssets/thing.uasset",
+      "sha256": "5de94d691ae3039a3f5d362fea9a35964fe0cc4ae44a6a84266d3614755c69b2"
+    }
+  ],
+  "producer_id": "mattekar-tools",
+  "producer_version": "1.0.0",
+  "record_version": 2,
+  "required_capabilities": [
+    {
+      "capability_id": "45e84635bc4803c5cc5d456c798a13d37a7fd184f76b012b01c01676d5ce46c0",
+      "capability_key": {
+        "identity": {
+          "project_slug": "base-cap"
+        },
+        "kind": 0,
+        "namespace": 5
+      }
+    }
+  ],
+  "schema": "mattekar.rendition-install.v1",
+  "state": 1
+}

@@ -1,0 +1,47 @@
+{
+  "schema": "mattekar.art-asset.v1",
+  "asset_id": "remastered-drop-marks",
+  "display_name": "Remastered drag feedback marks",
+  "authored_revision": 1,
+  "status": "candidate",
+  "provenance": "ProjectAuthored",
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "spdx_license": "MIT",
+  "source_files": [
+    "source/assets/remastered-drop-marks/marks.json",
+    "scripts/ui/export_drop_marks.py"
+  ],
+  "reference_notes": "Original geometric symbols based on written semantic art direction: green accept ring, red refuse ring and slash, green downward arrow and green shortcut plus. No retail image inputs.",
+  "resolution": 256,
+  "textures": [
+    {
+      "name": "accept",
+      "did": "060011F9",
+      "file": "accept.png",
+      "sha256": "d665f4c904558749736f13845349b2463b99c328eb18aeaddee5d99699da3a0f"
+    },
+    {
+      "name": "refuse",
+      "did": "060011F8",
+      "file": "refuse.png",
+      "sha256": "65a7e686ee243e28e38b3a283cc009f3c5af8654df84e2140a6373b47f8733e8"
+    },
+    {
+      "name": "drop-in",
+      "did": "060011F7",
+      "file": "drop-in.png",
+      "sha256": "840252059f72fcc0e12c9938de0d737ffeef93815bc2ac1e0a5a67a6d9d54f88"
+    },
+    {
+      "name": "shortcut-plus",
+      "did": "060011FA",
+      "file": "shortcut-plus.png",
+      "sha256": "e8dac354a727f8978ec7425e67f1e3c74932093b15d4d32b403eaebc709ef9b5"
+    }
+  ],
+  "review": {
+    "notes": "Candidate for Mattekar #1957; awaiting in-game visual approval."
+  }
+}

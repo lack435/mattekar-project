@@ -1,0 +1,3485 @@
+{
+  "schema": "mattekar.dungeon-names.v1",
+  "licence": "CC BY-SA 3.0",
+  "source": "Asheron's Call Community Preservation Project wiki (dungeon list tables and Dungeon Summary infoboxes); seed cells where ACE-World-16PY-Patches portals land, and hand seeds (cells of the player's DATs matched to the wiki) where no portal tells a landblock's dungeons apart",
+  "entries": [
+    {
+      "landblock": "0x0001",
+      "name": "Remote Empyrean Vault"
+    },
+    {
+      "landblock": "0x0002",
+      "name": "Viamontian Garrison"
+    },
+    {
+      "landblock": "0x0003",
+      "name": "Niffis Fighting Pits"
+    },
+    {
+      "landblock": "0x0004",
+      "name": "Northern Power Forge"
+    },
+    {
+      "landblock": "0x0005",
+      "name": "Southern Power Forge"
+    },
+    {
+      "landblock": "0x0006",
+      "name": "Western Power Forge"
+    },
+    {
+      "landblock": "0x0008",
+      "name": "Weakened Royal Vault"
+    },
+    {
+      "landblock": "0x0008",
+      "name": "Defiled Temple Lower Wing",
+      "cells": [
+        356
+      ]
+    },
+    {
+      "landblock": "0x0009",
+      "name": "Defiled Temple Upper Wing"
+    },
+    {
+      "landblock": "0x000A",
+      "name": "Defiled Temple Asylum"
+    },
+    {
+      "landblock": "0x000B",
+      "name": "Banderling Shrine"
+    },
+    {
+      "landblock": "0x000C",
+      "name": "Weakened Vault Sewers"
+    },
+    {
+      "landblock": "0x000D",
+      "name": "Secured Vault Sewers"
+    },
+    {
+      "landblock": "0x000E",
+      "name": "Reinforced Vault Sewers"
+    },
+    {
+      "landblock": "0x000F",
+      "name": "Fortified Vault Sewers"
+    },
+    {
+      "landblock": "0x0010",
+      "name": "War Room"
+    },
+    {
+      "landblock": "0x0011",
+      "name": "Weakened Royal Vault"
+    },
+    {
+      "landblock": "0x0012",
+      "name": "Secured Royal Vault"
+    },
+    {
+      "landblock": "0x0013",
+      "name": "Reinforced Royal Vault"
+    },
+    {
+      "landblock": "0x0014",
+      "name": "Fortified Royal Vault"
+    },
+    {
+      "landblock": "0x0015",
+      "name": "Banished Assembly"
+    },
+    {
+      "landblock": "0x0016",
+      "name": "Ravaged Cathedral"
+    },
+    {
+      "landblock": "0x0017",
+      "name": "Vile Sanctuary"
+    },
+    {
+      "landblock": "0x0018",
+      "name": "Copper Legion Keep"
+    },
+    {
+      "landblock": "0x0019",
+      "name": "Gold Legion Keep"
+    },
+    {
+      "landblock": "0x001A",
+      "name": "Platinum Legion Keep"
+    },
+    {
+      "landblock": "0x001B",
+      "name": "Silver Legion Keep"
+    },
+    {
+      "landblock": "0x001C",
+      "name": "Lugian Ice Tunnels"
+    },
+    {
+      "landblock": "0x001D",
+      "name": "Ruschk Icehold"
+    },
+    {
+      "landblock": "0x001E",
+      "name": "Viamontian Royal Prison"
+    },
+    {
+      "landblock": "0x001F",
+      "name": "Eater Pit"
+    },
+    {
+      "landblock": "0x0020",
+      "name": "Heart of Madness"
+    },
+    {
+      "landblock": "0x0021",
+      "name": "Hall of Karlun"
+    },
+    {
+      "landblock": "0x0022",
+      "name": "Cannibal Caverns"
+    },
+    {
+      "landblock": "0x0023",
+      "name": "Sezzherei's Lair"
+    },
+    {
+      "landblock": "0x0029",
+      "name": "Thrungus Hole"
+    },
+    {
+      "landblock": "0x002A",
+      "name": "Path of the Blind"
+    },
+    {
+      "landblock": "0x002B",
+      "name": "Egg Orchard East"
+    },
+    {
+      "landblock": "0x002B",
+      "name": "Egg Orchard",
+      "cells": [
+        881
+      ]
+    },
+    {
+      "landblock": "0x002C",
+      "name": "Forgotten Chasm"
+    },
+    {
+      "landblock": "0x002D",
+      "name": "Dark Design"
+    },
+    {
+      "landblock": "0x002E",
+      "name": "Feeding Tubes"
+    },
+    {
+      "landblock": "0x002F",
+      "name": "Tursh Dungeon"
+    },
+    {
+      "landblock": "0x0030",
+      "name": "Renegade Incursion"
+    },
+    {
+      "landblock": "0x0031",
+      "name": "Creepy Canyons"
+    },
+    {
+      "landblock": "0x0033",
+      "name": "Coral Caves"
+    },
+    {
+      "landblock": "0x0033",
+      "name": "Coral Caves",
+      "cells": [
+        978
+      ]
+    },
+    {
+      "landblock": "0x0033",
+      "name": "Icy Hideout",
+      "cells": [
+        1039
+      ]
+    },
+    {
+      "landblock": "0x0035",
+      "name": "Lost Coastal Archive"
+    },
+    {
+      "landblock": "0x0036",
+      "name": "Lost Desert Archive"
+    },
+    {
+      "landblock": "0x0037",
+      "name": "Frozen Cenotaph"
+    },
+    {
+      "landblock": "0x0038",
+      "name": "Crypt of Adhorix"
+    },
+    {
+      "landblock": "0x0038",
+      "name": "Crypt of Adhorix",
+      "cells": [
+        756
+      ]
+    },
+    {
+      "landblock": "0x0038",
+      "name": "Font of the Eternal Harvester",
+      "cells": [
+        645
+      ]
+    },
+    {
+      "landblock": "0x0039",
+      "name": "Hagra's Holdfast"
+    },
+    {
+      "landblock": "0x003B",
+      "name": "Gateway of Lurza"
+    },
+    {
+      "landblock": "0x003B",
+      "name": "Gateway of Dmesne",
+      "cells": [
+        543
+      ]
+    },
+    {
+      "landblock": "0x003B",
+      "name": "Gateways of Lurza and Shemza",
+      "cells": [
+        256
+      ]
+    },
+    {
+      "landblock": "0x003E",
+      "name": "Breached Hive"
+    },
+    {
+      "landblock": "0x0040",
+      "name": "Master Alizari's Dig"
+    },
+    {
+      "landblock": "0x0041",
+      "name": "Mistress Halmera's Dig"
+    },
+    {
+      "landblock": "0x0042",
+      "name": "Mistress Gabille's Dig"
+    },
+    {
+      "landblock": "0x0043",
+      "name": "Master Vaserio's Dig"
+    },
+    {
+      "landblock": "0x0044",
+      "name": "Collegium Occultus"
+    },
+    {
+      "landblock": "0x0045",
+      "name": "Temple of Stirring Shadows"
+    },
+    {
+      "landblock": "0x0046",
+      "name": "Yanshi Lower Undermine"
+    },
+    {
+      "landblock": "0x0046",
+      "name": "Yanshi Lower Undermine",
+      "cells": [
+        270
+      ]
+    },
+    {
+      "landblock": "0x0046",
+      "name": "Yanshi Upper Undermine",
+      "cells": [
+        578
+      ]
+    },
+    {
+      "landblock": "0x0047",
+      "name": "Repository"
+    },
+    {
+      "landblock": "0x0048",
+      "name": "Dardante's Keep"
+    },
+    {
+      "landblock": "0x0048",
+      "name": "Dardante's Keep",
+      "cells": [
+        1492
+      ]
+    },
+    {
+      "landblock": "0x0048",
+      "name": "Viamontian Direlands Mine",
+      "cells": [
+        816
+      ]
+    },
+    {
+      "landblock": "0x0048",
+      "name": "Viamontian Esper Mine",
+      "cells": [
+        1306
+      ]
+    },
+    {
+      "landblock": "0x0049",
+      "name": "Camp Entemarre"
+    },
+    {
+      "landblock": "0x004A",
+      "name": "Creepy Chambers"
+    },
+    {
+      "landblock": "0x004C",
+      "name": "Mukkir Nest Boss Room"
+    },
+    {
+      "landblock": "0x004D",
+      "name": "Vault of Eternal Slumber"
+    },
+    {
+      "landblock": "0x004D",
+      "name": "Eastern Temple Catacombs",
+      "cells": [
+        1765
+      ]
+    },
+    {
+      "landblock": "0x004D",
+      "name": "Western Temple Catacombs",
+      "cells": [
+        1766
+      ]
+    },
+    {
+      "landblock": "0x004E",
+      "name": "Northern Temple Catacombs"
+    },
+    {
+      "landblock": "0x0050",
+      "name": "Realaidain Northern Vault"
+    },
+    {
+      "landblock": "0x0052",
+      "name": "Silyun Chapterhouse"
+    },
+    {
+      "landblock": "0x0053",
+      "name": "Shade Iron Mine"
+    },
+    {
+      "landblock": "0x0055",
+      "name": "Back Tunnels"
+    },
+    {
+      "landblock": "0x0056",
+      "name": "Augmentation Realm Main Level"
+    },
+    {
+      "landblock": "0x0058",
+      "name": "Viamont Staging Portal (Low)"
+    },
+    {
+      "landblock": "0x0059",
+      "name": "Viamont Staging Portal (Mid)"
+    },
+    {
+      "landblock": "0x005A",
+      "name": "Viamont Staging Portal (High)"
+    },
+    {
+      "landblock": "0x005B",
+      "name": "Ulgrim's Bookcase"
+    },
+    {
+      "landblock": "0x005C",
+      "name": "Ulgrim's Mysterious Hatch"
+    },
+    {
+      "landblock": "0x0065",
+      "name": "Thrungal Den"
+    },
+    {
+      "landblock": "0x0068",
+      "name": "Viamontian Laboratory"
+    },
+    {
+      "landblock": "0x006D",
+      "name": "Augmentation Realm Higher Level"
+    },
+    {
+      "landblock": "0x006D",
+      "name": "Augmentation Realm Upper Level",
+      "cells": [
+        1043
+      ]
+    },
+    {
+      "landblock": "0x006E",
+      "name": "Empyrean Workshop"
+    },
+    {
+      "landblock": "0x006F",
+      "name": "Atlan's Laboratory"
+    },
+    {
+      "landblock": "0x0071",
+      "name": "Dericost Vault"
+    },
+    {
+      "landblock": "0x007C",
+      "name": "Soul Hunter's Lair"
+    },
+    {
+      "landblock": "0x007D",
+      "name": "Augmentation Realm Lower Level"
+    },
+    {
+      "landblock": "0x007E",
+      "name": "Black Spear Temple Upper Levels"
+    },
+    {
+      "landblock": "0x007F",
+      "name": "Binding Realm"
+    },
+    {
+      "landblock": "0x007F",
+      "name": "Binding Realm",
+      "cells": [
+        437
+      ]
+    },
+    {
+      "landblock": "0x007F",
+      "name": "Dardante's Workshop",
+      "cells": [
+        747
+      ]
+    },
+    {
+      "landblock": "0x007F",
+      "name": "Summoning Chamber",
+      "cells": [
+        394
+      ]
+    },
+    {
+      "landblock": "0x0080",
+      "name": "Rossu Morta Chapterhouse"
+    },
+    {
+      "landblock": "0x0081",
+      "name": "Whispering Blade Chapterhouse"
+    },
+    {
+      "landblock": "0x0082",
+      "name": "Assassins' Hideout"
+    },
+    {
+      "landblock": "0x0083",
+      "name": "Pheraion's Sanctum"
+    },
+    {
+      "landblock": "0x0084",
+      "name": "Black Spear Summoning Chamber"
+    },
+    {
+      "landblock": "0x0085",
+      "name": "Altar Nest"
+    },
+    {
+      "landblock": "0x0086",
+      "name": "Strange Swamp Temple"
+    },
+    {
+      "landblock": "0x0088",
+      "name": "Deeper Catacombs (Paradox)"
+    },
+    {
+      "landblock": "0x0089",
+      "name": "Cells of the Black Book"
+    },
+    {
+      "landblock": "0x008A",
+      "name": "Dark Monolith Caverns"
+    },
+    {
+      "landblock": "0x008B",
+      "name": "Ancient Masonry"
+    },
+    {
+      "landblock": "0x008D",
+      "name": "Shadow Breach"
+    },
+    {
+      "landblock": "0x0096",
+      "name": "Insatiable Vault"
+    },
+    {
+      "landblock": "0x0097",
+      "name": "Son of Pooky's Den"
+    },
+    {
+      "landblock": "0x0099",
+      "name": "The Black Totem Gateway"
+    },
+    {
+      "landblock": "0x009B",
+      "name": "Crypt of Crimson Night"
+    },
+    {
+      "landblock": "0x009E",
+      "name": "Tanada House of Water"
+    },
+    {
+      "landblock": "0x00A4",
+      "name": "Hidden Laboratory"
+    },
+    {
+      "landblock": "0x00A7",
+      "name": "Ithaenc Quiddity Seed"
+    },
+    {
+      "landblock": "0x00B5",
+      "name": "Mosswart Worship Cavern"
+    },
+    {
+      "landblock": "0x00B7",
+      "name": "Celestial Hand Stronghold"
+    },
+    {
+      "landblock": "0x00B8",
+      "name": "Eldrytch Web Gauntlet"
+    },
+    {
+      "landblock": "0x00B8",
+      "name": "Eldrytch Web Stronghold",
+      "cells": [
+        660
+      ]
+    },
+    {
+      "landblock": "0x00B9",
+      "name": "Radiant Blood Stronghold"
+    },
+    {
+      "landblock": "0x00BA",
+      "name": "Corrupted Catacombs"
+    },
+    {
+      "landblock": "0x00C1",
+      "name": "Blighted Rank Moarsman Tunnels"
+    },
+    {
+      "landblock": "0x00C3",
+      "name": "Blighted Putrid Moarsman Tunnels"
+    },
+    {
+      "landblock": "0x00CC",
+      "name": "Renegade Fortress"
+    },
+    {
+      "landblock": "0x00CF",
+      "name": "The Dark Spiral"
+    },
+    {
+      "landblock": "0x00D0",
+      "name": "Ringleader's Chambers"
+    },
+    {
+      "landblock": "0x00D0",
+      "name": "Ringleader's Chambers",
+      "cells": [
+        256
+      ]
+    },
+    {
+      "landblock": "0x00D0",
+      "name": "Sawato Bandit's Hideout",
+      "cells": [
+        272
+      ]
+    },
+    {
+      "landblock": "0x00D1",
+      "name": "Ancient Caves"
+    },
+    {
+      "landblock": "0x00D1",
+      "name": "Ancient Caves",
+      "cells": [
+        3730
+      ]
+    },
+    {
+      "landblock": "0x00D1",
+      "name": "Deeper Caves",
+      "cells": [
+        2503
+      ]
+    },
+    {
+      "landblock": "0x00D1",
+      "name": "Deepest Caves",
+      "cells": [
+        695
+      ]
+    },
+    {
+      "landblock": "0x00DC",
+      "name": "Moarsmen Priory"
+    },
+    {
+      "landblock": "0x00E2",
+      "name": "Inner Burial Chamber"
+    },
+    {
+      "landblock": "0x00E2",
+      "name": "Ruschk Burial Mound",
+      "cells": [
+        762
+      ]
+    },
+    {
+      "landblock": "0x00E3",
+      "name": "Sclavus Umbral Forge"
+    },
+    {
+      "landblock": "0x00EB",
+      "name": "Ancient Cloister"
+    },
+    {
+      "landblock": "0x00EE",
+      "name": "Drudge Fort Cave"
+    },
+    {
+      "landblock": "0x00F0",
+      "name": "Sanctum of Xik Minru"
+    },
+    {
+      "landblock": "0x00F0",
+      "name": "Sanctum of Xik Minru",
+      "cells": [
+        434
+      ]
+    },
+    {
+      "landblock": "0x00F0",
+      "name": "Temple of Xik Minru",
+      "cells": [
+        323
+      ]
+    },
+    {
+      "landblock": "0x00F1",
+      "name": "Nightmare Gate"
+    },
+    {
+      "landblock": "0x00F2",
+      "name": "Qin Xikit's Hidden Crown"
+    },
+    {
+      "landblock": "0x00F3",
+      "name": "Qin Xikit's Receiving Chamber"
+    },
+    {
+      "landblock": "0x00F4",
+      "name": "Center of Kivik Lir's Temple"
+    },
+    {
+      "landblock": "0x00F5",
+      "name": "Center of Izji Qo's Temple"
+    },
+    {
+      "landblock": "0x00F6",
+      "name": "Center of Ixir Zi's Temple"
+    },
+    {
+      "landblock": "0x00F7",
+      "name": "Center of Hizk Ri's Temple"
+    },
+    {
+      "landblock": "0x00F8",
+      "name": "Center of Liazk Itzi's Temple"
+    },
+    {
+      "landblock": "0x00F9",
+      "name": "Qin Xikit's Antechamber"
+    },
+    {
+      "landblock": "0x00FA",
+      "name": "Depth's of Kivik Lir's Temple"
+    },
+    {
+      "landblock": "0x00FB",
+      "name": "Depth's of Izji Qo's Temple"
+    },
+    {
+      "landblock": "0x00FC",
+      "name": "Depth's of Ixir Zi's Temple"
+    },
+    {
+      "landblock": "0x00FD",
+      "name": "Depth's of Hizk Ri's Temple"
+    },
+    {
+      "landblock": "0x00FE",
+      "name": "Depth's of Liazk Itzi's Temple"
+    },
+    {
+      "landblock": "0x0100",
+      "name": "Murk Warrens"
+    },
+    {
+      "landblock": "0x0101",
+      "name": "Murk Warrens (Zaikhal)"
+    },
+    {
+      "landblock": "0x0105",
+      "name": "Black Spawn Den"
+    },
+    {
+      "landblock": "0x0106",
+      "name": "Setab's Barracks"
+    },
+    {
+      "landblock": "0x0107",
+      "name": "Nor's Folly"
+    },
+    {
+      "landblock": "0x0108",
+      "name": "Cursed Swamp"
+    },
+    {
+      "landblock": "0x0109",
+      "name": "Dungeon of Corpses"
+    },
+    {
+      "landblock": "0x010A",
+      "name": "Black Dominion"
+    },
+    {
+      "landblock": "0x010B",
+      "name": "Asuger Temple"
+    },
+    {
+      "landblock": "0x010C",
+      "name": "Mysterious Tunnels"
+    },
+    {
+      "landblock": "0x0110",
+      "name": "Nexus"
+    },
+    {
+      "landblock": "0x0112",
+      "name": "Lyceum Training Grounds"
+    },
+    {
+      "landblock": "0x0113",
+      "name": "Amiantos Bethel"
+    },
+    {
+      "landblock": "0x0114",
+      "name": "Sultry Hovel"
+    },
+    {
+      "landblock": "0x0116",
+      "name": "Tenkarrdun Foundry"
+    },
+    {
+      "landblock": "0x0117",
+      "name": "Serac Vault"
+    },
+    {
+      "landblock": "0x0118",
+      "name": "Drudge Hovel"
+    },
+    {
+      "landblock": "0x0119",
+      "name": "Amperehelion Vault"
+    },
+    {
+      "landblock": "0x011A",
+      "name": "Incunabula Vault"
+    },
+    {
+      "landblock": "0x011B",
+      "name": "Jahannan Vault"
+    },
+    {
+      "landblock": "0x011C",
+      "name": "Mountain Fortress"
+    },
+    {
+      "landblock": "0x0136",
+      "name": "Empyrean Foundry"
+    },
+    {
+      "landblock": "0x0137",
+      "name": "Artifex Vault"
+    },
+    {
+      "landblock": "0x0138",
+      "name": "Lost City of Frore"
+    },
+    {
+      "landblock": "0x0139",
+      "name": "Mage Academy"
+    },
+    {
+      "landblock": "0x013B",
+      "name": "Folthid Cellar"
+    },
+    {
+      "landblock": "0x013C",
+      "name": "Underground Forest"
+    },
+    {
+      "landblock": "0x013D",
+      "name": "Forbidden Crypts"
+    },
+    {
+      "landblock": "0x013E",
+      "name": "Burial Temple"
+    },
+    {
+      "landblock": "0x013F",
+      "name": "Saadia's Retreat"
+    },
+    {
+      "landblock": "0x0140",
+      "name": "Virindi Fort"
+    },
+    {
+      "landblock": "0x0141",
+      "name": "Enkindled Souls"
+    },
+    {
+      "landblock": "0x0142",
+      "name": "Recovered Temple"
+    },
+    {
+      "landblock": "0x0143",
+      "name": "Phyntos Menace"
+    },
+    {
+      "landblock": "0x0144",
+      "name": "Darkened Halls"
+    },
+    {
+      "landblock": "0x0145",
+      "name": "Bone Lair"
+    },
+    {
+      "landblock": "0x0146",
+      "name": "Mount Lethe Magma Tubes"
+    },
+    {
+      "landblock": "0x0147",
+      "name": "Mount Naipenset Caverns"
+    },
+    {
+      "landblock": "0x0148",
+      "name": "A Small Ruin"
+    },
+    {
+      "landblock": "0x0149",
+      "name": "Thieves' Galleries"
+    },
+    {
+      "landblock": "0x014A",
+      "name": "Mysterious Cave"
+    },
+    {
+      "landblock": "0x014B",
+      "name": "Winthura's Garden"
+    },
+    {
+      "landblock": "0x014C",
+      "name": "Nevius Passage"
+    },
+    {
+      "landblock": "0x014D",
+      "name": "Damp Caverns"
+    },
+    {
+      "landblock": "0x014E",
+      "name": "Smugglers Hideaway"
+    },
+    {
+      "landblock": "0x014F",
+      "name": "Dungeon Maggreth"
+    },
+    {
+      "landblock": "0x0151",
+      "name": "Forgotten Temple"
+    },
+    {
+      "landblock": "0x0152",
+      "name": "Ruined Cave Outpost"
+    },
+    {
+      "landblock": "0x0153",
+      "name": "Shreth Hive"
+    },
+    {
+      "landblock": "0x0154",
+      "name": "Stone Cathedral"
+    },
+    {
+      "landblock": "0x0155",
+      "name": "Musansayn's Vaults"
+    },
+    {
+      "landblock": "0x0156",
+      "name": "Sea Temple Catacombs"
+    },
+    {
+      "landblock": "0x0157",
+      "name": "Under Cove Crypt"
+    },
+    {
+      "landblock": "0x0158",
+      "name": "Lytaway Dungeon"
+    },
+    {
+      "landblock": "0x0159",
+      "name": "Abandoned Shops"
+    },
+    {
+      "landblock": "0x015A",
+      "name": "Dry Well"
+    },
+    {
+      "landblock": "0x015B",
+      "name": "Unfinished Temple"
+    },
+    {
+      "landblock": "0x015C",
+      "name": "Nanto Rat Lair"
+    },
+    {
+      "landblock": "0x015D",
+      "name": "Mountain Cavern"
+    },
+    {
+      "landblock": "0x015E",
+      "name": "Impious Temple"
+    },
+    {
+      "landblock": "0x015F",
+      "name": "Dericost Ruin"
+    },
+    {
+      "landblock": "0x0160",
+      "name": "Secrets of Ixir Zi's Temple"
+    },
+    {
+      "landblock": "0x0160",
+      "name": "Secrets of Hizk Ri's Temple",
+      "cells": [
+        776
+      ]
+    },
+    {
+      "landblock": "0x0160",
+      "name": "Secrets of Ixir Zi's Temple",
+      "cells": [
+        770
+      ]
+    },
+    {
+      "landblock": "0x0160",
+      "name": "Secrets of Izji Qo's Temple",
+      "cells": [
+        572
+      ]
+    },
+    {
+      "landblock": "0x0160",
+      "name": "Secrets of Kivik Lir's Temple",
+      "cells": [
+        306,
+        486
+      ]
+    },
+    {
+      "landblock": "0x0160",
+      "name": "Secrets of Liazk Itzi's Temple",
+      "cells": [
+        492,
+        506
+      ]
+    },
+    {
+      "landblock": "0x0160",
+      "name": "Secrets of Qin Xikit's Temple",
+      "cells": [
+        256
+      ]
+    },
+    {
+      "landblock": "0x0161",
+      "name": "Empyrean Garrison"
+    },
+    {
+      "landblock": "0x0162",
+      "name": "Cave of Alabree"
+    },
+    {
+      "landblock": "0x0163",
+      "name": "Holtburg Redoubt"
+    },
+    {
+      "landblock": "0x0164",
+      "name": "Lost Distillery"
+    },
+    {
+      "landblock": "0x0165",
+      "name": "Old Warehouse"
+    },
+    {
+      "landblock": "0x0166",
+      "name": "Deserted Ruin"
+    },
+    {
+      "landblock": "0x0167",
+      "name": "Desert Ruin"
+    },
+    {
+      "landblock": "0x0168",
+      "name": "Water Temple"
+    },
+    {
+      "landblock": "0x0169",
+      "name": "Mattekar Cave"
+    },
+    {
+      "landblock": "0x016B",
+      "name": "Ixir Zi's Temple"
+    },
+    {
+      "landblock": "0x016D",
+      "name": "Izji Qo's Temple"
+    },
+    {
+      "landblock": "0x016D",
+      "name": "Izji Qo's Crypt",
+      "cells": [
+        325
+      ]
+    },
+    {
+      "landblock": "0x0170",
+      "name": "Izji Qo's Trials"
+    },
+    {
+      "landblock": "0x0173",
+      "name": "Izji Qo's Defenders"
+    },
+    {
+      "landblock": "0x0175",
+      "name": "Muggy Font"
+    },
+    {
+      "landblock": "0x0176",
+      "name": "Humid Font"
+    },
+    {
+      "landblock": "0x0177",
+      "name": "Mossy Cave"
+    },
+    {
+      "landblock": "0x0178",
+      "name": "Dark Mosswart Halls"
+    },
+    {
+      "landblock": "0x0179",
+      "name": "Umbral Hall"
+    },
+    {
+      "landblock": "0x017A",
+      "name": "Banderling Hovel"
+    },
+    {
+      "landblock": "0x017B",
+      "name": "Watery Grotto"
+    },
+    {
+      "landblock": "0x017C",
+      "name": "King Toad Idol"
+    },
+    {
+      "landblock": "0x017D",
+      "name": "Burun Hold"
+    },
+    {
+      "landblock": "0x017E",
+      "name": "Underway"
+    },
+    {
+      "landblock": "0x017F",
+      "name": "Halls"
+    },
+    {
+      "landblock": "0x0180",
+      "name": "Tunnels"
+    },
+    {
+      "landblock": "0x0181",
+      "name": "Dungeon Nye"
+    },
+    {
+      "landblock": "0x0182",
+      "name": "Desert Mine"
+    },
+    {
+      "landblock": "0x0183",
+      "name": "Dungeon Binar"
+    },
+    {
+      "landblock": "0x0184",
+      "name": "Dungeon Mei"
+    },
+    {
+      "landblock": "0x0185",
+      "name": "Daiklos Dungeon"
+    },
+    {
+      "landblock": "0x0186",
+      "name": "Sclavus Keep"
+    },
+    {
+      "landblock": "0x0187",
+      "name": "A Ruin (Arwic)"
+    },
+    {
+      "landblock": "0x0188",
+      "name": "Mines of Despair"
+    },
+    {
+      "landblock": "0x0189",
+      "name": "Grievous Vault"
+    },
+    {
+      "landblock": "0x018B",
+      "name": "A Cave"
+    },
+    {
+      "landblock": "0x018C",
+      "name": "Crater Lair"
+    },
+    {
+      "landblock": "0x018D",
+      "name": "Olthoi Tunnels"
+    },
+    {
+      "landblock": "0x018E",
+      "name": "Abayar's Laboratory"
+    },
+    {
+      "landblock": "0x018F",
+      "name": "Carved Cave"
+    },
+    {
+      "landblock": "0x0190",
+      "name": "Old Mine"
+    },
+    {
+      "landblock": "0x0191",
+      "name": "Mountain Sewer"
+    },
+    {
+      "landblock": "0x0192",
+      "name": "Mountain Halls"
+    },
+    {
+      "landblock": "0x0193",
+      "name": "Greater K'nath Lair"
+    },
+    {
+      "landblock": "0x0193",
+      "name": "Greater K'nath Lair",
+      "cells": [
+        391
+      ]
+    },
+    {
+      "landblock": "0x0193",
+      "name": "K'nath Lair",
+      "cells": [
+        337
+      ]
+    },
+    {
+      "landblock": "0x0194",
+      "name": "Ruined Empyrean Vault"
+    },
+    {
+      "landblock": "0x0195",
+      "name": "Xi Ru's Chapel"
+    },
+    {
+      "landblock": "0x0195",
+      "name": "Xi Ru's Chapel",
+      "cells": [
+        735
+      ]
+    },
+    {
+      "landblock": "0x0195",
+      "name": "Xi Ru's Library",
+      "cells": [
+        522
+      ]
+    },
+    {
+      "landblock": "0x0196",
+      "name": "Xi Ru's Crypt"
+    },
+    {
+      "landblock": "0x0196",
+      "name": "Xi Ru's Crypt",
+      "cells": [
+        573
+      ]
+    },
+    {
+      "landblock": "0x0196",
+      "name": "Xi Ru's Remembrance",
+      "cells": [
+        738
+      ]
+    },
+    {
+      "landblock": "0x0197",
+      "name": "Marauder's Lair"
+    },
+    {
+      "landblock": "0x0198",
+      "name": "Steamy Font"
+    },
+    {
+      "landblock": "0x0199",
+      "name": "Abayar's Study"
+    },
+    {
+      "landblock": "0x019A",
+      "name": "Crater Caves Dungeon"
+    },
+    {
+      "landblock": "0x019B",
+      "name": "Lightless Catacombs"
+    },
+    {
+      "landblock": "0x019C",
+      "name": "Swamp Temple (Wai Jhou)"
+    },
+    {
+      "landblock": "0x019D",
+      "name": "Simple Tower"
+    },
+    {
+      "landblock": "0x019E",
+      "name": "Drudge Hideout"
+    },
+    {
+      "landblock": "0x019F",
+      "name": "Tumerok Post"
+    },
+    {
+      "landblock": "0x01A0",
+      "name": "Tumerok Dungeon"
+    },
+    {
+      "landblock": "0x01A1",
+      "name": "Tumerok Base"
+    },
+    {
+      "landblock": "0x01A2",
+      "name": "Swamp Temple (Yanshi)"
+    },
+    {
+      "landblock": "0x01A3",
+      "name": "The Pit"
+    },
+    {
+      "landblock": "0x01A4",
+      "name": "Mite Tunnels"
+    },
+    {
+      "landblock": "0x01A5",
+      "name": "Inner Dungeon"
+    },
+    {
+      "landblock": "0x01A6",
+      "name": "Disaster Maze"
+    },
+    {
+      "landblock": "0x01A7",
+      "name": "Crater Pathway"
+    },
+    {
+      "landblock": "0x01A8",
+      "name": "Abandoned Arena"
+    },
+    {
+      "landblock": "0x01A9",
+      "name": "Ancient Lighthouse"
+    },
+    {
+      "landblock": "0x01AA",
+      "name": "Lair of Death"
+    },
+    {
+      "landblock": "0x01AB",
+      "name": "Forking Trail"
+    },
+    {
+      "landblock": "0x01AC",
+      "name": "Adventurer's Haven"
+    },
+    {
+      "landblock": "0x01AD",
+      "name": "Dungeon Gallery Tower"
+    },
+    {
+      "landblock": "0x01AE",
+      "name": "Colier Mine"
+    },
+    {
+      "landblock": "0x01AF",
+      "name": "Lakeside Lair"
+    },
+    {
+      "landblock": "0x01B0",
+      "name": "Seaside Lair"
+    },
+    {
+      "landblock": "0x01B1",
+      "name": "Lost Garden Ruins"
+    },
+    {
+      "landblock": "0x01B2",
+      "name": "Web Maze"
+    },
+    {
+      "landblock": "0x01B3",
+      "name": "Dungeon Fern"
+    },
+    {
+      "landblock": "0x01B4",
+      "name": "Golem Burial Ground"
+    },
+    {
+      "landblock": "0x01B5",
+      "name": "Rocky Crypt"
+    },
+    {
+      "landblock": "0x01B6",
+      "name": "Dungeon Muddy"
+    },
+    {
+      "landblock": "0x01B7",
+      "name": "Braid Mansion Ruin"
+    },
+    {
+      "landblock": "0x01B8",
+      "name": "A Ruin (Rithwic)"
+    },
+    {
+      "landblock": "0x01B9",
+      "name": "A Ruin (Samsur)"
+    },
+    {
+      "landblock": "0x01BA",
+      "name": "Dungeon of Tatters"
+    },
+    {
+      "landblock": "0x01BB",
+      "name": "Thief Trail"
+    },
+    {
+      "landblock": "0x01BC",
+      "name": "Tumerok Chamber"
+    },
+    {
+      "landblock": "0x01BD",
+      "name": "Cave (47.8S 83.7W)"
+    },
+    {
+      "landblock": "0x01BE",
+      "name": "Tumerok Fortress"
+    },
+    {
+      "landblock": "0x01BF",
+      "name": "Tumerok Outpost"
+    },
+    {
+      "landblock": "0x01C0",
+      "name": "Small Complex"
+    },
+    {
+      "landblock": "0x01C1",
+      "name": "Tumerok Mine"
+    },
+    {
+      "landblock": "0x01C2",
+      "name": "Witshire Dungeon"
+    },
+    {
+      "landblock": "0x01C3",
+      "name": "Trialos"
+    },
+    {
+      "landblock": "0x01C4",
+      "name": "Thasali"
+    },
+    {
+      "landblock": "0x01C5",
+      "name": "Swamp Ruin"
+    },
+    {
+      "landblock": "0x01C6",
+      "name": "Hunter's Leap"
+    },
+    {
+      "landblock": "0x01C7",
+      "name": "Lugian Outpost"
+    },
+    {
+      "landblock": "0x01C8",
+      "name": "Lugian Post"
+    },
+    {
+      "landblock": "0x01C9",
+      "name": "Abandoned Mine"
+    },
+    {
+      "landblock": "0x01CA",
+      "name": "Hebian-to Sewers"
+    },
+    {
+      "landblock": "0x01CB",
+      "name": "Penguin Cave Hatchery"
+    },
+    {
+      "landblock": "0x01CC",
+      "name": "Halls of the Helm"
+    },
+    {
+      "landblock": "0x01CE",
+      "name": "Halls of the Lost Light"
+    },
+    {
+      "landblock": "0x01CF",
+      "name": "Eastham Sewer"
+    },
+    {
+      "landblock": "0x01D0",
+      "name": "Yanshi Tunnels"
+    },
+    {
+      "landblock": "0x01D1",
+      "name": "Balmy Font"
+    },
+    {
+      "landblock": "0x01D2",
+      "name": "Mountain Keep"
+    },
+    {
+      "landblock": "0x01D3",
+      "name": "Zabool Tower Base"
+    },
+    {
+      "landblock": "0x01D4",
+      "name": "Bellig Tower Base"
+    },
+    {
+      "landblock": "0x01D4",
+      "name": "Bellig Tower",
+      "cells": [
+        433
+      ]
+    },
+    {
+      "landblock": "0x01D4",
+      "name": "Bellig Tower Base",
+      "cells": [
+        277
+      ]
+    },
+    {
+      "landblock": "0x01D5",
+      "name": "Syliph Tower"
+    },
+    {
+      "landblock": "0x01D6",
+      "name": "Alfreth Dungeon"
+    },
+    {
+      "landblock": "0x01D7",
+      "name": "Sylsfear Dungeon"
+    },
+    {
+      "landblock": "0x01D8",
+      "name": "A Drudge Nest (Rithwic)"
+    },
+    {
+      "landblock": "0x01D9",
+      "name": "A Red Rat Lair"
+    },
+    {
+      "landblock": "0x01DA",
+      "name": "A Ruin (Yanshi)"
+    },
+    {
+      "landblock": "0x01DB",
+      "name": "Moss Chamber (NPC Room)"
+    },
+    {
+      "landblock": "0x01DB",
+      "name": "Moss Chamber",
+      "cells": [
+        476
+      ]
+    },
+    {
+      "landblock": "0x01DC",
+      "name": "A Drudge Nest (Hebian-To)"
+    },
+    {
+      "landblock": "0x01DD",
+      "name": "A Red Rat Lair"
+    },
+    {
+      "landblock": "0x01DD",
+      "name": "A Rat Nest",
+      "cells": [
+        351
+      ]
+    },
+    {
+      "landblock": "0x01DE",
+      "name": "A Ruin (Mayoi)"
+    },
+    {
+      "landblock": "0x01DF",
+      "name": "A Mosswart Nest"
+    },
+    {
+      "landblock": "0x01E0",
+      "name": "A Ruin (Holtburg)"
+    },
+    {
+      "landblock": "0x01E0",
+      "name": "Banderling Ruin",
+      "cells": [
+        289
+      ]
+    },
+    {
+      "landblock": "0x01E1",
+      "name": "Thieves' Den"
+    },
+    {
+      "landblock": "0x01E2",
+      "name": "Bandit Castle Prison"
+    },
+    {
+      "landblock": "0x01E3",
+      "name": "Glenden Wood Dungeon"
+    },
+    {
+      "landblock": "0x01E4",
+      "name": "Commander's Quarters"
+    },
+    {
+      "landblock": "0x01E4",
+      "name": "Commander's Quarters",
+      "cells": [
+        343
+      ]
+    },
+    {
+      "landblock": "0x01E4",
+      "name": "North Glenden Prison",
+      "cells": [
+        510
+      ]
+    },
+    {
+      "landblock": "0x01E5",
+      "name": "Green Mire Grave"
+    },
+    {
+      "landblock": "0x01E6",
+      "name": "Small Icecave"
+    },
+    {
+      "landblock": "0x01E7",
+      "name": "A Small Cave"
+    },
+    {
+      "landblock": "0x01E8",
+      "name": "Dungeon Manor"
+    },
+    {
+      "landblock": "0x01EA",
+      "name": "Old Talisman"
+    },
+    {
+      "landblock": "0x01EB",
+      "name": "Lola's Den"
+    },
+    {
+      "landblock": "0x01EC",
+      "name": "Defiled Temple Middle Wing"
+    },
+    {
+      "landblock": "0x01ED",
+      "name": "Dungeon of Shadows"
+    },
+    {
+      "landblock": "0x01EF",
+      "name": "Arwic Mines"
+    },
+    {
+      "landblock": "0x01F0",
+      "name": "Hizk Ri's Temple"
+    },
+    {
+      "landblock": "0x01F1",
+      "name": "Cave"
+    },
+    {
+      "landblock": "0x01F2",
+      "name": "Kivik Lir's Temple"
+    },
+    {
+      "landblock": "0x01F3",
+      "name": "Tomb of the Dead"
+    },
+    {
+      "landblock": "0x01F5",
+      "name": "Aerfalle Keep"
+    },
+    {
+      "landblock": "0x01F6",
+      "name": "Holtburg Dungeon"
+    },
+    {
+      "landblock": "0x01F7",
+      "name": "Shoushi Grotto"
+    },
+    {
+      "landblock": "0x01F8",
+      "name": "Mite Maze"
+    },
+    {
+      "landblock": "0x01F9",
+      "name": "Accursed Halls"
+    },
+    {
+      "landblock": "0x01FA",
+      "name": "Crypt of Ashen Tears"
+    },
+    {
+      "landblock": "0x01FB",
+      "name": "Yaraq Tunnels"
+    },
+    {
+      "landblock": "0x01FC",
+      "name": "ReedShark Lair"
+    },
+    {
+      "landblock": "0x01FD",
+      "name": "Trothyr's Rest"
+    },
+    {
+      "landblock": "0x01FE",
+      "name": "Small Empyrean Vault"
+    },
+    {
+      "landblock": "0x0272",
+      "name": "Temple of Kivik Lir"
+    },
+    {
+      "landblock": "0x0272",
+      "name": "Crypt of Kivik Lir",
+      "cells": [
+        404
+      ]
+    },
+    {
+      "landblock": "0x0275",
+      "name": "Haven of Kivik Lir"
+    },
+    {
+      "landblock": "0x0276",
+      "name": "Arena of Kivik Lir"
+    },
+    {
+      "landblock": "0x0276",
+      "name": "Trials of Kivik Lir",
+      "cells": [
+        529,
+        533,
+        537
+      ]
+    },
+    {
+      "landblock": "0x0277",
+      "name": "Gallery of Kivik Lir"
+    },
+    {
+      "landblock": "0x0278",
+      "name": "Burun Fortress: Central Mound"
+    },
+    {
+      "landblock": "0x0279",
+      "name": "Burun Fortress: SW Mound"
+    },
+    {
+      "landblock": "0x027A",
+      "name": "Burun Fortress: NE Mound"
+    },
+    {
+      "landblock": "0x027B",
+      "name": "Burun Fortress: NW Mound"
+    },
+    {
+      "landblock": "0x027C",
+      "name": "Ancient Empyrean Grotto"
+    },
+    {
+      "landblock": "0x027D",
+      "name": "Lair of the Eviscerators"
+    },
+    {
+      "landblock": "0x027E",
+      "name": "Martinate Holding"
+    },
+    {
+      "landblock": "0x027F",
+      "name": "East Fork Dam Hive"
+    },
+    {
+      "landblock": "0x0280",
+      "name": "Burun Fortress: SE Mound"
+    },
+    {
+      "landblock": "0x0282",
+      "name": "An Olthoi Soldier Nest"
+    },
+    {
+      "landblock": "0x0283",
+      "name": "The Dark Lair"
+    },
+    {
+      "landblock": "0x0284",
+      "name": "Abandoned Tumerok Site"
+    },
+    {
+      "landblock": "0x0285",
+      "name": "Wasteland Hive"
+    },
+    {
+      "landblock": "0x0286",
+      "name": "Tumerok Cave"
+    },
+    {
+      "landblock": "0x0287",
+      "name": "Aun Papileona's Shrine to Raeta"
+    },
+    {
+      "landblock": "0x0288",
+      "name": "Royal Hive"
+    },
+    {
+      "landblock": "0x0289",
+      "name": "Tiny Hive"
+    },
+    {
+      "landblock": "0x028A",
+      "name": "Small Hive"
+    },
+    {
+      "landblock": "0x028B",
+      "name": "Simple Hive"
+    },
+    {
+      "landblock": "0x028C",
+      "name": "Shallow Hive"
+    },
+    {
+      "landblock": "0x028D",
+      "name": "New Hive"
+    },
+    {
+      "landblock": "0x028E",
+      "name": "Palenqual's Cavern"
+    },
+    {
+      "landblock": "0x028F",
+      "name": "Swamp Gardens"
+    },
+    {
+      "landblock": "0x0290",
+      "name": "Stable Rift"
+    },
+    {
+      "landblock": "0x0292",
+      "name": "Tumerok Cavern"
+    },
+    {
+      "landblock": "0x0293",
+      "name": "Habitat"
+    },
+    {
+      "landblock": "0x0294",
+      "name": "Director's Private Chambers"
+    },
+    {
+      "landblock": "0x0295",
+      "name": "Inculcation Cells"
+    },
+    {
+      "landblock": "0x0296",
+      "name": "Southern Black Claw Dungeon"
+    },
+    {
+      "landblock": "0x0297",
+      "name": "Northern Black Claw Dungeon"
+    },
+    {
+      "landblock": "0x0298",
+      "name": "Land Bridge Staging Complex"
+    },
+    {
+      "landblock": "0x0299",
+      "name": "Larry's Garden"
+    },
+    {
+      "landblock": "0x029A",
+      "name": "The Envoy's Chamber"
+    },
+    {
+      "landblock": "0x029B",
+      "name": "Gredaline Consulate"
+    },
+    {
+      "landblock": "0x029C",
+      "name": "Linvak Tukal Entryway"
+    },
+    {
+      "landblock": "0x029D",
+      "name": "Large Mnemosyne Collection Site"
+    },
+    {
+      "landblock": "0x029D",
+      "name": "Large Mnemosyne Collection Site",
+      "cells": [
+        268
+      ]
+    },
+    {
+      "landblock": "0x029D",
+      "name": "Small Mnemosyne Collection Site",
+      "cells": [
+        262
+      ]
+    },
+    {
+      "landblock": "0x029E",
+      "name": "Aerbax Laboratory (Main)"
+    },
+    {
+      "landblock": "0x029F",
+      "name": "Aerbax Laboratory (Haven)"
+    },
+    {
+      "landblock": "0x02A0",
+      "name": "Sand Shallow"
+    },
+    {
+      "landblock": "0x02A1",
+      "name": "Panopticon"
+    },
+    {
+      "landblock": "0x02A4",
+      "name": "South Tumerok Vanguard Outpost"
+    },
+    {
+      "landblock": "0x02A5",
+      "name": "North Tumerok Vanguard Outpost"
+    },
+    {
+      "landblock": "0x02A9",
+      "name": "Hieromancers' Halls"
+    },
+    {
+      "landblock": "0x02AA",
+      "name": "Desert March"
+    },
+    {
+      "landblock": "0x02AB",
+      "name": "Beyond the Mines of Despair"
+    },
+    {
+      "landblock": "0x02AC",
+      "name": "Lower Empyrean Mausoleum"
+    },
+    {
+      "landblock": "0x02AC",
+      "name": "Lower Empyrean Mausoleum",
+      "cells": [
+        751
+      ]
+    },
+    {
+      "landblock": "0x02AC",
+      "name": "Upper Empyrean Mausoleum",
+      "cells": [
+        740
+      ]
+    },
+    {
+      "landblock": "0x02AD",
+      "name": "Empyrean Cloister"
+    },
+    {
+      "landblock": "0x02AE",
+      "name": "Chakron Gate"
+    },
+    {
+      "landblock": "0x02AF",
+      "name": "Lower Chakron Flux"
+    },
+    {
+      "landblock": "0x02AF",
+      "name": "Lower Chakron Flux",
+      "cells": [
+        837
+      ]
+    },
+    {
+      "landblock": "0x02AF",
+      "name": "Upper Chakron Flux",
+      "cells": [
+        776
+      ]
+    },
+    {
+      "landblock": "0x02B0",
+      "name": "Sepulcher of the Hopeslayer"
+    },
+    {
+      "landblock": "0x02B1",
+      "name": "Shade Stronghold"
+    },
+    {
+      "landblock": "0x02B1",
+      "name": "Shade Stronghold",
+      "cells": [
+        630
+      ]
+    },
+    {
+      "landblock": "0x02B1",
+      "name": "Upper Shade Stronghold",
+      "cells": [
+        309,
+        616
+      ]
+    },
+    {
+      "landblock": "0x02B2",
+      "name": "Lower Heart of Darkness"
+    },
+    {
+      "landblock": "0x02B2",
+      "name": "Lower Heart of Darkness",
+      "cells": [
+        507
+      ]
+    },
+    {
+      "landblock": "0x02B2",
+      "name": "Upper Heart of Darkness",
+      "cells": [
+        593
+      ]
+    },
+    {
+      "landblock": "0x02B3",
+      "name": "Moars Laboratory"
+    },
+    {
+      "landblock": "0x02B4",
+      "name": "A Mosswart Hideout"
+    },
+    {
+      "landblock": "0x02B5",
+      "name": "Moarsmen Spawning Grounds"
+    },
+    {
+      "landblock": "0x02B6",
+      "name": "Idol Spawning Grounds"
+    },
+    {
+      "landblock": "0x02B7",
+      "name": "Catacombs of Ithaenc"
+    },
+    {
+      "landblock": "0x02B8",
+      "name": "Rumuba's Hidey-Hole"
+    },
+    {
+      "landblock": "0x02B9",
+      "name": "Moist Hovel"
+    },
+    {
+      "landblock": "0x02BA",
+      "name": "Moars"
+    },
+    {
+      "landblock": "0x02BB",
+      "name": "Jungle Shadows"
+    },
+    {
+      "landblock": "0x02BC",
+      "name": "Mosswart Nest"
+    },
+    {
+      "landblock": "0x02BD",
+      "name": "Small Ruin"
+    },
+    {
+      "landblock": "0x02BF",
+      "name": "Small Temple"
+    },
+    {
+      "landblock": "0x02C1",
+      "name": "Mud Cave"
+    },
+    {
+      "landblock": "0x02C2",
+      "name": "Moarsmen Muck"
+    },
+    {
+      "landblock": "0x02C3",
+      "name": "Slithis Pit"
+    },
+    {
+      "landblock": "0x02C4",
+      "name": "Moarsmen Hideout"
+    },
+    {
+      "landblock": "0x02C5",
+      "name": "Treacherous Tunnels"
+    },
+    {
+      "landblock": "0x02C6",
+      "name": "Lightless Tunnels"
+    },
+    {
+      "landblock": "0x02C7",
+      "name": "Tumideon Fortress"
+    },
+    {
+      "landblock": "0x02C8",
+      "name": "Banderling Conquest Dungeon"
+    },
+    {
+      "landblock": "0x02C9",
+      "name": "Sotiris Dungeon"
+    },
+    {
+      "landblock": "0x02CA",
+      "name": "Mosswart Maze"
+    },
+    {
+      "landblock": "0x02CB",
+      "name": "The Floating City (Bar)"
+    },
+    {
+      "landblock": "0x02CC",
+      "name": "The Floating City (Museum)"
+    },
+    {
+      "landblock": "0x02CD",
+      "name": "The Floating City (Tunnels)"
+    },
+    {
+      "landblock": "0x02CE",
+      "name": "The Floating City (Construction Area)"
+    },
+    {
+      "landblock": "0x02CF",
+      "name": "The Floating City (Skyway)"
+    },
+    {
+      "landblock": "0x02D0",
+      "name": "The Floating City (Lost Chamber)"
+    },
+    {
+      "landblock": "0x02D1",
+      "name": "The Floating City (Banderling Area)"
+    },
+    {
+      "landblock": "0x02D1",
+      "name": "The Floating City",
+      "cells": [
+        293,
+        494,
+        507,
+        530
+      ]
+    },
+    {
+      "landblock": "0x02D2",
+      "name": "Uninhabited Area"
+    },
+    {
+      "landblock": "0x02D4",
+      "name": "Abhorrent Vault"
+    },
+    {
+      "landblock": "0x02D5",
+      "name": "Waterfall Cave"
+    },
+    {
+      "landblock": "0x02D6",
+      "name": "Hidden City"
+    },
+    {
+      "landblock": "0x02D7",
+      "name": "Shendolain Chamber"
+    },
+    {
+      "landblock": "0x02D8",
+      "name": "Qin Xikit's Temple"
+    },
+    {
+      "landblock": "0x02D9",
+      "name": "Liazk Itzi's Temple"
+    },
+    {
+      "landblock": "0x02DA",
+      "name": "Fenmalain Chamber"
+    },
+    {
+      "landblock": "0x02DB",
+      "name": "Fenmalain Vestibule"
+    },
+    {
+      "landblock": "0x02DC",
+      "name": "Caulnalain Vestibule"
+    },
+    {
+      "landblock": "0x02DD",
+      "name": "Penguin Den"
+    },
+    {
+      "landblock": "0x02DE",
+      "name": "Ruschk Iceberg"
+    },
+    {
+      "landblock": "0x02DF",
+      "name": "Caulnalain Chamber"
+    },
+    {
+      "landblock": "0x02E0",
+      "name": "Shendolain Vestibule"
+    },
+    {
+      "landblock": "0x02E1",
+      "name": "Golem Sanctum"
+    },
+    {
+      "landblock": "0x02E2",
+      "name": "Arena (NPK)"
+    },
+    {
+      "landblock": "0x02E2",
+      "name": "Arena",
+      "cells": [
+        419
+      ]
+    },
+    {
+      "landblock": "0x02E3",
+      "name": "Arena (PK)"
+    },
+    {
+      "landblock": "0x02E4",
+      "name": "Humid Hovel"
+    },
+    {
+      "landblock": "0x02E5",
+      "name": "Krau Li's Labyrinth"
+    },
+    {
+      "landblock": "0x02E6",
+      "name": "Catacombs of the Forgotten"
+    },
+    {
+      "landblock": "0x02E7",
+      "name": "Lugian Excavations"
+    },
+    {
+      "landblock": "0x02E8",
+      "name": "Lugian Quarry"
+    },
+    {
+      "landblock": "0x02E9",
+      "name": "Lugian Mines"
+    },
+    {
+      "landblock": "0x02EA",
+      "name": "Ishaq's Cellar"
+    },
+    {
+      "landblock": "0x02EB",
+      "name": "Viamontian Torture Chamber"
+    },
+    {
+      "landblock": "0x02EC",
+      "name": "Coral Tunnels"
+    },
+    {
+      "landblock": "0x02ED",
+      "name": "Aerlinthe Lower Reservoir"
+    },
+    {
+      "landblock": "0x02EE",
+      "name": "Aerlinthe Reservoir"
+    },
+    {
+      "landblock": "0x02EF",
+      "name": "Acolyte Towers"
+    },
+    {
+      "landblock": "0x02F0",
+      "name": "Hills Citadel"
+    },
+    {
+      "landblock": "0x02F1",
+      "name": "Ridge Citadel"
+    },
+    {
+      "landblock": "0x02F2",
+      "name": "Wilderness Citadel"
+    },
+    {
+      "landblock": "0x02F3",
+      "name": "Halls of Metos"
+    },
+    {
+      "landblock": "0x02F6",
+      "name": "Sclavus Cathedral (Ayan Baqur)"
+    },
+    {
+      "landblock": "0x02F7",
+      "name": "Sclavus Cathedral (West Dires)"
+    },
+    {
+      "landblock": "0x02F8",
+      "name": "Burun Cathedral"
+    },
+    {
+      "landblock": "0x02FB",
+      "name": "Olthoi Horde Nest - Colier"
+    },
+    {
+      "landblock": "0x02FC",
+      "name": "Olthoi Horde Nest - Mountain Keep"
+    },
+    {
+      "landblock": "0x02FD",
+      "name": "Olthoi Horde Nest - Bandit Castle"
+    },
+    {
+      "landblock": "0x02FE",
+      "name": "Frozen Library"
+    },
+    {
+      "landblock": "0x039B",
+      "name": "Steaming Hovel"
+    },
+    {
+      "landblock": "0x039C",
+      "name": "Hollow Lair near Lytelthorpe"
+    },
+    {
+      "landblock": "0x039D",
+      "name": "Ravenous Vault"
+    },
+    {
+      "landblock": "0x039E",
+      "name": "Seat of the New Singularity"
+    },
+    {
+      "landblock": "0x039F",
+      "name": "Singular Obsidian Repository"
+    },
+    {
+      "landblock": "0x03A0",
+      "name": "Singular Chorizite Repository"
+    },
+    {
+      "landblock": "0x03A1",
+      "name": "Singular Pyreal Repository"
+    },
+    {
+      "landblock": "0x03A2",
+      "name": "Southern Infiltrator Keep"
+    },
+    {
+      "landblock": "0x03A3",
+      "name": "Northern Infiltrator Keep"
+    },
+    {
+      "landblock": "0x03A4",
+      "name": "The Asteliary"
+    },
+    {
+      "landblock": "0x03A5",
+      "name": "Undead Temple"
+    },
+    {
+      "landblock": "0x03A6",
+      "name": "North Fork Dam Hive"
+    },
+    {
+      "landblock": "0x03A7",
+      "name": "Mount Elyrii Hive"
+    },
+    {
+      "landblock": "0x03FE",
+      "name": "Mossy Cave (Shoushi)"
+    },
+    {
+      "landblock": "0x1568",
+      "name": "Direlands Subway"
+    },
+    {
+      "landblock": "0x1A8E",
+      "name": "Inner Stronghold"
+    },
+    {
+      "landblock": "0x1A8E",
+      "name": "Inner Stronghold",
+      "cells": [
+        610
+      ]
+    },
+    {
+      "landblock": "0x1A8E",
+      "name": "Shadow Lugian Stronghold",
+      "cells": [
+        809
+      ]
+    },
+    {
+      "landblock": "0x2842",
+      "name": "Apostate Citadel Barracks"
+    },
+    {
+      "landblock": "0x33F4",
+      "name": "The Frozen Cave"
+    },
+    {
+      "landblock": "0x3960",
+      "name": "Apostate Excavation"
+    },
+    {
+      "landblock": "0x3FB1",
+      "name": "Reaving Facility"
+    },
+    {
+      "landblock": "0x40D8",
+      "name": "Cave of the Escaped Thief"
+    },
+    {
+      "landblock": "0x462D",
+      "name": "Mhoire Castle Courtyard"
+    },
+    {
+      "landblock": "0x5269",
+      "name": "Wedding Trials Dungeon"
+    },
+    {
+      "landblock": "0x526E",
+      "name": "Empyrean Acid Propylaeum"
+    },
+    {
+      "landblock": "0x5270",
+      "name": "Empyrean Fire Propylaeum"
+    },
+    {
+      "landblock": "0x5272",
+      "name": "Empyrean Ice Propylaeum"
+    },
+    {
+      "landblock": "0x5274",
+      "name": "Lower Empyrean Lightning Cistern"
+    },
+    {
+      "landblock": "0x5274",
+      "name": "Empyrean Lightning Propylaeum",
+      "cells": [
+        331
+      ]
+    },
+    {
+      "landblock": "0x5275",
+      "name": "Farmer's Basement"
+    },
+    {
+      "landblock": "0x5276",
+      "name": "Hall of Hollows"
+    },
+    {
+      "landblock": "0x536A",
+      "name": "Hidden Dungeon"
+    },
+    {
+      "landblock": "0x536B",
+      "name": "Convergent Median"
+    },
+    {
+      "landblock": "0x536C",
+      "name": "Malignant Tabernacle"
+    },
+    {
+      "landblock": "0x536D",
+      "name": "Nuhmudira's Dungeon"
+    },
+    {
+      "landblock": "0x536E",
+      "name": "Venemous Nidus"
+    },
+    {
+      "landblock": "0x5447",
+      "name": "Colossus Foundary"
+    },
+    {
+      "landblock": "0x5456",
+      "name": "Grievver Caves"
+    },
+    {
+      "landblock": "0x5457",
+      "name": "Colossus Foundry"
+    },
+    {
+      "landblock": "0x5458",
+      "name": "Mammet Foundry"
+    },
+    {
+      "landblock": "0x5459",
+      "name": "Effigy Foundry"
+    },
+    {
+      "landblock": "0x545A",
+      "name": "Mannikin Foundry"
+    },
+    {
+      "landblock": "0x545B",
+      "name": "Arcanum Research Facility"
+    },
+    {
+      "landblock": "0x545C",
+      "name": "Arcanum Storehouse Lower Level"
+    },
+    {
+      "landblock": "0x545C",
+      "name": "Arcanum Storehouse",
+      "cells": [
+        1659
+      ]
+    },
+    {
+      "landblock": "0x545C",
+      "name": "Arcanum Storehouse Upper Level",
+      "cells": [
+        1665
+      ]
+    },
+    {
+      "landblock": "0x545D",
+      "name": "The Callous Heart"
+    },
+    {
+      "landblock": "0x545E",
+      "name": "Fathomless Chasm"
+    },
+    {
+      "landblock": "0x545E",
+      "name": "Fathomless Chasm",
+      "cells": [
+        477
+      ]
+    },
+    {
+      "landblock": "0x545E",
+      "name": "Fathomless Chasm Devex",
+      "cells": [
+        661
+      ]
+    },
+    {
+      "landblock": "0x545F",
+      "name": "Fathomless Chasm Clough"
+    },
+    {
+      "landblock": "0x545F",
+      "name": "Fathomless Chasm Clough",
+      "cells": [
+        648
+      ]
+    },
+    {
+      "landblock": "0x545F",
+      "name": "Fathomless Chasm Plummet",
+      "cells": [
+        651
+      ]
+    },
+    {
+      "landblock": "0x5460",
+      "name": "Fathomless Chasm Abyss"
+    },
+    {
+      "landblock": "0x5460",
+      "name": "Fathomless Chasm Abyss",
+      "cells": [
+        841
+      ]
+    },
+    {
+      "landblock": "0x5460",
+      "name": "Fathomless Chasm Descent",
+      "cells": [
+        839
+      ]
+    },
+    {
+      "landblock": "0x5462",
+      "name": "Gelidite Library: Oubliette"
+    },
+    {
+      "landblock": "0x5463",
+      "name": "Gelidite Library: Labyrinth"
+    },
+    {
+      "landblock": "0x5464",
+      "name": "Gelidite Library"
+    },
+    {
+      "landblock": "0x5465",
+      "name": "Sanctum Residential Halls"
+    },
+    {
+      "landblock": "0x5643",
+      "name": "Gromnie Clan Training Camp"
+    },
+    {
+      "landblock": "0x5644",
+      "name": "Mask Clan Training Camp"
+    },
+    {
+      "landblock": "0x5645",
+      "name": "Abandoned Armory"
+    },
+    {
+      "landblock": "0x5646",
+      "name": "An Archive"
+    },
+    {
+      "landblock": "0x5647",
+      "name": "Tower Base Dungeon"
+    },
+    {
+      "landblock": "0x5648",
+      "name": "Misty Mine"
+    },
+    {
+      "landblock": "0x5649",
+      "name": "Dark Tree Crystal Mine"
+    },
+    {
+      "landblock": "0x564A",
+      "name": "Spirit Cell"
+    },
+    {
+      "landblock": "0x564B",
+      "name": "Crystal Mine Extreme"
+    },
+    {
+      "landblock": "0x564C",
+      "name": "Crystal Mine High"
+    },
+    {
+      "landblock": "0x564D",
+      "name": "Crystal Mine Mid"
+    },
+    {
+      "landblock": "0x564E",
+      "name": "Crystal Mine Low"
+    },
+    {
+      "landblock": "0x564F",
+      "name": "Crystal Mine New Isparians"
+    },
+    {
+      "landblock": "0x5650",
+      "name": "Victory Residential Halls"
+    },
+    {
+      "landblock": "0x5651",
+      "name": "Frest Greelving's Dungeon"
+    },
+    {
+      "landblock": "0x5653",
+      "name": "Citadel Library"
+    },
+    {
+      "landblock": "0x5654",
+      "name": "Gaerlan's Inner Sanctum"
+    },
+    {
+      "landblock": "0x565E",
+      "name": "Oriel Residential Halls"
+    },
+    {
+      "landblock": "0x565F",
+      "name": "Elemental Sanctum"
+    },
+    {
+      "landblock": "0x5660",
+      "name": "Martine's Retreat"
+    },
+    {
+      "landblock": "0x5661",
+      "name": "Atrium Residential Halls"
+    },
+    {
+      "landblock": "0x5743",
+      "name": "Frost Guardian Lair"
+    },
+    {
+      "landblock": "0x5744",
+      "name": "Proving Grounds Extreme"
+    },
+    {
+      "landblock": "0x5744",
+      "name": "Proving Grounds Low",
+      "cells": [
+        416,
+        423,
+        469,
+        489
+      ]
+    },
+    {
+      "landblock": "0x5745",
+      "name": "Icy Demise"
+    },
+    {
+      "landblock": "0x5746",
+      "name": "Lightning Ziggurat"
+    },
+    {
+      "landblock": "0x5748",
+      "name": "Tusker Burrow"
+    },
+    {
+      "landblock": "0x5749",
+      "name": "Tusker Lodge"
+    },
+    {
+      "landblock": "0x574A",
+      "name": "Warehouse"
+    },
+    {
+      "landblock": "0x574B",
+      "name": "Warehouse (ransacked)"
+    },
+    {
+      "landblock": "0x574C",
+      "name": "Warehouse Annex Mine"
+    },
+    {
+      "landblock": "0x574D",
+      "name": "Deeper Catacombs"
+    },
+    {
+      "landblock": "0x574E",
+      "name": "Deeper Catacombs (Olthoi Horde Nest - Bandit Castle)"
+    },
+    {
+      "landblock": "0x574F",
+      "name": "Deeper Catacombs (Olthoi Horde Nest - Colier)"
+    },
+    {
+      "landblock": "0x5750",
+      "name": "Deeper Catacombs (Olthoi Horde Nest - Mountain Keep)"
+    },
+    {
+      "landblock": "0x5751",
+      "name": "Deeper Catacombs (Crater Lair)"
+    },
+    {
+      "landblock": "0x5752",
+      "name": "Deeper Catacombs (Olthoi Tunnels)"
+    },
+    {
+      "landblock": "0x5753",
+      "name": "Deeper Catacombs (Lair of Death)"
+    },
+    {
+      "landblock": "0x5764",
+      "name": "Entry to the Oubliette of Mhoire Castle"
+    },
+    {
+      "landblock": "0x5765",
+      "name": "The Lost Ruins"
+    },
+    {
+      "landblock": "0x5772",
+      "name": "Olthoi Brood Hive"
+    },
+    {
+      "landblock": "0x5774",
+      "name": "Secret Putiputi Place"
+    },
+    {
+      "landblock": "0x5777",
+      "name": "Falcon Clan Training Camp"
+    },
+    {
+      "landblock": "0x5778",
+      "name": "Serpent Clan Training Camp"
+    },
+    {
+      "landblock": "0x5779",
+      "name": "Shreth Clan Training Camp"
+    },
+    {
+      "landblock": "0x577A",
+      "name": "Reedshark Clan Training Camp"
+    },
+    {
+      "landblock": "0x5843",
+      "name": "Fire Guardian Lair"
+    },
+    {
+      "landblock": "0x5848",
+      "name": "Tusker Freehold"
+    },
+    {
+      "landblock": "0x5849",
+      "name": "Tusker Assault"
+    },
+    {
+      "landblock": "0x584B",
+      "name": "Olthoi Brood Hive"
+    },
+    {
+      "landblock": "0x584E",
+      "name": "The Serpent Burial Grounds"
+    },
+    {
+      "landblock": "0x5862",
+      "name": "Count Phainor's Tomb"
+    },
+    {
+      "landblock": "0x5864",
+      "name": "The Samurai Hausu"
+    },
+    {
+      "landblock": "0x5865",
+      "name": "Stinging Corner"
+    },
+    {
+      "landblock": "0x5867",
+      "name": "Virindi Edifice"
+    },
+    {
+      "landblock": "0x5876",
+      "name": "Rynthid Foundry"
+    },
+    {
+      "landblock": "0x5877",
+      "name": "Fear Factory"
+    },
+    {
+      "landblock": "0x5879",
+      "name": "Path of Rage"
+    },
+    {
+      "landblock": "0x5943",
+      "name": "Acid Guardian Lair"
+    },
+    {
+      "landblock": "0x5948",
+      "name": "Tusker Armory"
+    },
+    {
+      "landblock": "0x5949",
+      "name": "Tusker Lacuna"
+    },
+    {
+      "landblock": "0x594A",
+      "name": "Chapel of Mowen"
+    },
+    {
+      "landblock": "0x594B",
+      "name": "Aerbax's Holding"
+    },
+    {
+      "landblock": "0x594C",
+      "name": "Gerent's Compound"
+    },
+    {
+      "landblock": "0x594D",
+      "name": "Ancient Temple"
+    },
+    {
+      "landblock": "0x5951",
+      "name": "Presk's Bunker"
+    },
+    {
+      "landblock": "0x5952",
+      "name": "Bah'Ktar's Tower"
+    },
+    {
+      "landblock": "0x595E",
+      "name": "Charged Niche"
+    },
+    {
+      "landblock": "0x5A43",
+      "name": "The Lightning Guardian Lair"
+    },
+    {
+      "landblock": "0x5A46",
+      "name": "Frost Ziggurat"
+    },
+    {
+      "landblock": "0x5A48",
+      "name": "Tusker Barracks"
+    },
+    {
+      "landblock": "0x5A49",
+      "name": "Tusker Honeycombs"
+    },
+    {
+      "landblock": "0x5A4A",
+      "name": "Tusker Pits"
+    },
+    {
+      "landblock": "0x5B42",
+      "name": "Virindi Complex"
+    },
+    {
+      "landblock": "0x5B43",
+      "name": "Olthoi Arcade (North)"
+    },
+    {
+      "landblock": "0x5B44",
+      "name": "Olthoi Arcade Central"
+    },
+    {
+      "landblock": "0x5B46",
+      "name": "Tusker Cave"
+    },
+    {
+      "landblock": "0x5B47",
+      "name": "Tusker Habitat"
+    },
+    {
+      "landblock": "0x5B48",
+      "name": "Tusker Holding"
+    },
+    {
+      "landblock": "0x5B49",
+      "name": "Plated Rifts"
+    },
+    {
+      "landblock": "0x5B4A",
+      "name": "Tusker Quarters"
+    },
+    {
+      "landblock": "0x5C43",
+      "name": "Tusker Cavern"
+    },
+    {
+      "landblock": "0x5C44",
+      "name": "Tusker Encampments"
+    },
+    {
+      "landblock": "0x5C45",
+      "name": "Tusker Abode"
+    },
+    {
+      "landblock": "0x5C46",
+      "name": "Tusker Gauntlet"
+    },
+    {
+      "landblock": "0x5C47",
+      "name": "Tusker Grotto"
+    },
+    {
+      "landblock": "0x5C48",
+      "name": "Rampage Bluff"
+    },
+    {
+      "landblock": "0x5C49",
+      "name": "Tusker Retreat"
+    },
+    {
+      "landblock": "0x5C4A",
+      "name": "Tusker Temple (0.7N 68.1W)"
+    },
+    {
+      "landblock": "0x5C4C",
+      "name": "Hizk Ri's Temple"
+    },
+    {
+      "landblock": "0x5C4C",
+      "name": "Hizk Ri's Crypt",
+      "cells": [
+        932
+      ]
+    },
+    {
+      "landblock": "0x5C4F",
+      "name": "Hizk Ri's Well of Tears"
+    },
+    {
+      "landblock": "0x5D43",
+      "name": "Tusker Temple (59.8N 28.4E)"
+    },
+    {
+      "landblock": "0x5D44",
+      "name": "Tusker Temple (10.5S 65.6E)"
+    },
+    {
+      "landblock": "0x5D45",
+      "name": "Tusker Tunnels"
+    },
+    {
+      "landblock": "0x5D46",
+      "name": "Vengeance Caverns"
+    },
+    {
+      "landblock": "0x5D47",
+      "name": "Temple of Enlightenment"
+    },
+    {
+      "landblock": "0x5D48",
+      "name": "Temple of Forgetfulness"
+    },
+    {
+      "landblock": "0x5D49",
+      "name": "Olthoi Arcade (South)"
+    },
+    {
+      "landblock": "0x5D4A",
+      "name": "Olthoi Chasm"
+    },
+    {
+      "landblock": "0x5D4B",
+      "name": "Shallow Olthoi Chasm"
+    },
+    {
+      "landblock": "0x5D4C",
+      "name": "Deep Olthoi Chasm"
+    },
+    {
+      "landblock": "0x5D4D",
+      "name": "Cavernous Olthoi Chasm"
+    },
+    {
+      "landblock": "0x5D4E",
+      "name": "Abyssal Olthoi Chasm"
+    },
+    {
+      "landblock": "0x5E44",
+      "name": "Tusker Food Storage"
+    },
+    {
+      "landblock": "0x5E45",
+      "name": "Black Death Catacombs"
+    },
+    {
+      "landblock": "0x5E46",
+      "name": "Catacombs of Opposition"
+    },
+    {
+      "landblock": "0x5E47",
+      "name": "Asheron's Sanctum"
+    },
+    {
+      "landblock": "0x5E48",
+      "name": "Olthoi Brood Hive"
+    },
+    {
+      "landblock": "0x5E49",
+      "name": "Olthoi Brood Hive"
+    },
+    {
+      "landblock": "0x5E4C",
+      "name": "Bandit Hideout"
+    },
+    {
+      "landblock": "0x5E4D",
+      "name": "Bandit Hideout Prison"
+    },
+    {
+      "landblock": "0x5F43",
+      "name": "Legend of the Tusker King"
+    },
+    {
+      "landblock": "0x5F44",
+      "name": "Idol of Wishes"
+    },
+    {
+      "landblock": "0x5F44",
+      "name": "Idol of Wishes",
+      "cells": [
+        332
+      ]
+    },
+    {
+      "landblock": "0x5F44",
+      "name": "Throne of the Tusker King",
+      "cells": [
+        423
+      ]
+    },
+    {
+      "landblock": "0x5F45",
+      "name": "Fir Tree"
+    },
+    {
+      "landblock": "0x5F45",
+      "name": "Eagle's Sight",
+      "cells": [
+        286
+      ]
+    },
+    {
+      "landblock": "0x5F45",
+      "name": "Trial of the Vagabond",
+      "cells": [
+        270,
+        271,
+        280,
+        309,
+        312,
+        313
+      ]
+    },
+    {
+      "landblock": "0x5F46",
+      "name": "Heart of Innocence"
+    },
+    {
+      "landblock": "0x5F47",
+      "name": "Elemental Caverns"
+    },
+    {
+      "landblock": "0x5F48",
+      "name": "Hidden Cavern"
+    },
+    {
+      "landblock": "0x5F4B",
+      "name": "Hizk Ri's Test"
+    },
+    {
+      "landblock": "0x5F4E",
+      "name": "Hizk Ri's Sewers"
+    },
+    {
+      "landblock": "0x5F51",
+      "name": "Patriarch Zixki"
+    },
+    {
+      "landblock": "0x6043",
+      "name": "Tusker Warrior's Lair"
+    },
+    {
+      "landblock": "0x6044",
+      "name": "Behind the Waterfall"
+    },
+    {
+      "landblock": "0x6045",
+      "name": "Caul Asylum"
+    },
+    {
+      "landblock": "0x6046",
+      "name": "Caul Sanatorium"
+    },
+    {
+      "landblock": "0x6046",
+      "name": "Caul Athenaeum",
+      "cells": [
+        259
+      ]
+    },
+    {
+      "landblock": "0x6047",
+      "name": "Caul Sanatorium"
+    },
+    {
+      "landblock": "0x6048",
+      "name": "Aerbax's Antechamber"
+    },
+    {
+      "landblock": "0x6049",
+      "name": "Renegade Garrison"
+    },
+    {
+      "landblock": "0x604A",
+      "name": "Sclavus Temple"
+    },
+    {
+      "landblock": "0x6143",
+      "name": "Ulgrim's Basement"
+    },
+    {
+      "landblock": "0x6144",
+      "name": "Lower Corridor"
+    },
+    {
+      "landblock": "0x6145",
+      "name": "Matron Hive West"
+    },
+    {
+      "landblock": "0x6146",
+      "name": "Matron Hive East"
+    },
+    {
+      "landblock": "0x6147",
+      "name": "Mountain Citadel"
+    },
+    {
+      "landblock": "0x6148",
+      "name": "Desert Citadel"
+    },
+    {
+      "landblock": "0x6149",
+      "name": "Crystal Mine"
+    },
+    {
+      "landblock": "0x614A",
+      "name": "Lair of the Ancient Queen"
+    },
+    {
+      "landblock": "0x614B",
+      "name": "Drudge Fight"
+    },
+    {
+      "landblock": "0x614C",
+      "name": "Resting Place"
+    },
+    {
+      "landblock": "0x6243",
+      "name": "Antechamber of Liazk Itzi"
+    },
+    {
+      "landblock": "0x6243",
+      "name": "Antechamber of Liazk Itzi",
+      "cells": [
+        1446
+      ]
+    },
+    {
+      "landblock": "0x6243",
+      "name": "Lair of Liazk Itzi",
+      "cells": [
+        256,
+        264,
+        500,
+        508
+      ]
+    },
+    {
+      "landblock": "0x6244",
+      "name": "Liazk Itzi Guardians"
+    },
+    {
+      "landblock": "0x6244",
+      "name": "Liazk Itzi Guardians",
+      "cells": [
+        256,
+        265
+      ]
+    },
+    {
+      "landblock": "0x6244",
+      "name": "Liazk Itzi's Offering Room",
+      "cells": [
+        1940,
+        2105
+      ]
+    },
+    {
+      "landblock": "0x6246",
+      "name": "Halls of Liazk Itzi"
+    },
+    {
+      "landblock": "0x6246",
+      "name": "Liazk Itzi's Crypt",
+      "cells": [
+        1484
+      ]
+    },
+    {
+      "landblock": "0x6247",
+      "name": "Burun Burrow"
+    },
+    {
+      "landblock": "0x6248",
+      "name": "Renegade Fortress"
+    },
+    {
+      "landblock": "0x6249",
+      "name": "Renegade Stronghold (Lytelthorpe)"
+    },
+    {
+      "landblock": "0x624A",
+      "name": "Burun Cavern"
+    },
+    {
+      "landblock": "0x6343",
+      "name": "Barracks"
+    },
+    {
+      "landblock": "0x6344",
+      "name": "Knorr Trials"
+    },
+    {
+      "landblock": "0x6345",
+      "name": "Subterannean Farm"
+    },
+    {
+      "landblock": "0x6346",
+      "name": "Matron Hive South"
+    },
+    {
+      "landblock": "0x6347",
+      "name": "Matron Hive North"
+    },
+    {
+      "landblock": "0x6348",
+      "name": "Caliginous Bethel"
+    },
+    {
+      "landblock": "0x6349",
+      "name": "Oubliette"
+    },
+    {
+      "landblock": "0x634A",
+      "name": "Lair of The Homunculus"
+    },
+    {
+      "landblock": "0x634B",
+      "name": "Sunken Mere"
+    },
+    {
+      "landblock": "0x634C",
+      "name": "Tainted Grotto"
+    },
+    {
+      "landblock": "0x6443",
+      "name": "Research Chamber"
+    },
+    {
+      "landblock": "0x6444",
+      "name": "Seat of Knorr"
+    },
+    {
+      "landblock": "0x6445",
+      "name": "Forge"
+    },
+    {
+      "landblock": "0x6446",
+      "name": "Tunnels to the Harbinger (Vincadi)"
+    },
+    {
+      "landblock": "0x6447",
+      "name": "Tunnels to the Harbinger (Issk)"
+    },
+    {
+      "landblock": "0x6448",
+      "name": "Mount Ingot"
+    },
+    {
+      "landblock": "0x6449",
+      "name": "Dragon's Power"
+    },
+    {
+      "landblock": "0x6449",
+      "name": "Dragon's Power",
+      "cells": [
+        419
+      ]
+    },
+    {
+      "landblock": "0x6449",
+      "name": "Firebird's Splendor",
+      "cells": [
+        721
+      ]
+    },
+    {
+      "landblock": "0x6449",
+      "name": "Unicorn's Grace",
+      "cells": [
+        632
+      ]
+    },
+    {
+      "landblock": "0x644A",
+      "name": "Decrepit Tower"
+    },
+    {
+      "landblock": "0x6545",
+      "name": "Blackmire Temple"
+    },
+    {
+      "landblock": "0x6545",
+      "name": "Crypt of Kixkti Xri",
+      "cells": [
+        517,
+        557,
+        603
+      ]
+    },
+    {
+      "landblock": "0x6546",
+      "name": "Hall of the Arbiter"
+    },
+    {
+      "landblock": "0x6547",
+      "name": "Hall of the Temple Guardians"
+    },
+    {
+      "landblock": "0x6548",
+      "name": "The Orphanage"
+    },
+    {
+      "landblock": "0x6549",
+      "name": "Renegade Stronghold (Stonehold)"
+    },
+    {
+      "landblock": "0x654A",
+      "name": "Renegade Stronghold (Tufa)"
+    },
+    {
+      "landblock": "0x654B",
+      "name": "Renegade Stronghold (Shoushi)"
+    },
+    {
+      "landblock": "0x6651",
+      "name": "Hoshino Tower"
+    },
+    {
+      "landblock": "0x6678",
+      "name": "Olthoi Warrior Nest"
+    },
+    {
+      "landblock": "0x6679",
+      "name": "Crumbling Empyrean Mansion"
+    },
+    {
+      "landblock": "0x667A",
+      "name": "Mutilator Tunnels"
+    },
+    {
+      "landblock": "0x7204",
+      "name": "Training Academy"
+    },
+    {
+      "landblock": "0x79E9",
+      "name": "Bloodstone Crystal Stockpile"
+    },
+    {
+      "landblock": "0x7E02",
+      "name": "Summoning Cave"
+    },
+    {
+      "landblock": "0x8852",
+      "name": "Gear Knight Excavation"
+    },
+    {
+      "landblock": "0x88D2",
+      "name": "Tanada House of Earth"
+    },
+    {
+      "landblock": "0x8903",
+      "name": "Acid Elemental Plane"
+    },
+    {
+      "landblock": "0x8904",
+      "name": "Empyrean Facility"
+    },
+    {
+      "landblock": "0x8C03",
+      "name": "Mhoire Castle"
+    },
+    {
+      "landblock": "0x934B",
+      "name": "Xarabydun Lifestone"
+    },
+    {
+      "landblock": "0xB070",
+      "name": "The Granite Quarry"
+    },
+    {
+      "landblock": "0xC4B4",
+      "name": "Ward Guardian Cave"
+    },
+    {
+      "landblock": "0xC7B7",
+      "name": "Sealed Olthoi Passage"
+    },
+    {
+      "landblock": "0xDC58",
+      "name": "Small Fledgling Mukkir Nest"
+    },
+    {
+      "landblock": "0xEB1D",
+      "name": "Mosswart Holding"
+    },
+    {
+      "landblock": "0xF784",
+      "name": "Tusker Emporium"
+    },
+    {
+      "landblock": "0xF838",
+      "name": "Moarsman Prison"
+    },
+    {
+      "landblock": "0xF930",
+      "name": "The Hive"
+    }
+  ]
+}

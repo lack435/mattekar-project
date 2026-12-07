@@ -1,0 +1,198 @@
+#include "AcNotificationsDomain.h"
+
+#include "AcBridgeSubsystem.h"
+#include "AcFrameContext.h"
+#include "AcLegacyViewDomain.h"
+#include "AcNotificationsWidget.h"
+#include "AcOriginalViewUiAppearance.h"
+#include "AcRetailUiDomain.h"
+#include "AcUiModel.h"
+#include "AcUiWindowManager.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
+
+void UAcNotificationsDomain::Initialize(UAcBridgeSubsystem& Owner)
+{
+	Subsystem = &Owner;
+	UiModel = Owner.GetUiModel();
+	if (UiModel != nullptr)
+	{
+		UiModel->OnSystemMessage.AddUniqueDynamic(this, &UAcNotificationsDomain::HandleSystemMessage);
+	}
+}
+
+void UAcNotificationsDomain::Deinitialize()
+{
+	if (UiModel != nullptr)
+	{
+		UiModel->OnSystemMessage.RemoveDynamic(this, &UAcNotificationsDomain::HandleSystemMessage);
+	}
+	UiModel = nullptr;
+	TeardownWidget();
+	Stack.Clear();
+	ClearRetailNotices();
+	Subsystem = nullptr;
+}
+
+void UAcNotificationsDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
+{
+	if (!Ctx.bInWorld)
+	{
+		Stack.ClearWorldLines();
+		ClearRetailNotices();
+	}
+	else
+	{
+		RetailStack.Tick(Dt);
+		PresentRetailNotices();
+	}
+	Stack.Tick(Dt);
+	if (!Ctx.bInWorld && Stack.IsEmpty())
+	{
+		TeardownWidget();
+		return;
+	}
+	if (Stack.IsEmpty() && Widget == nullptr)
+	{
+		return;
+	}
+	EnsureWidget();
+	if (Widget != nullptr)
+	{
+		Widget->ShowLines(Stack.GetLines());
+	}
+}
+
+void UAcNotificationsDomain::OnBridgeLost()
+{
+	Stack.ClearWorldLines();
+	ClearRetailNotices();
+	TeardownWidget();
+}
+
+void UAcNotificationsDomain::Post(const FText& Text, EAcNotificationSeverity Severity, bool bShowOutsideWorld)
+{
+	FAcNotificationLine Line;
+	Line.Text = Text;
+	Line.Source = EAcNotificationSource::Mattekar;
+	Line.Severity = Severity;
+	Line.bShowOutsideWorld = bShowOutsideWorld;
+	Stack.Push(MoveTemp(Line));
+	Posted.Broadcast(Text);
+}
+
+bool UAcNotificationsDomain::ShapeGameLine(const FAcUiSystemMessage& Message, FText& OutText)
+{
+	// The game's own words, unchanged (F6b Q2). A later filter or reword goes here.
+	OutText = FText::FromString(Message.Text);
+	return !Message.Text.IsEmpty();
+}
+
+void UAcNotificationsDomain::AddGameLine(const FAcUiSystemMessage& Message)
+{
+	FText Text;
+	if (!Message.bScreen || !ShapeGameLine(Message, Text))
+	{
+		return;
+	}
+	FAcNotificationLine Line;
+	Line.Text = MoveTemp(Text);
+	Line.Source = EAcNotificationSource::Game;
+	Line.ChatType = Message.ChatType;
+	if (Message.ChatType == 0x1A)
+	{
+		RetailStack.Push(Line);
+	}
+	Stack.Push(MoveTemp(Line));
+}
+
+void UAcNotificationsDomain::HandleSystemMessage(const FAcUiSystemMessage& Message)
+{
+	AddGameLine(Message);
+}
+
+void UAcNotificationsDomain::PresentRetailNotices()
+{
+	UAcRetailUiDomain* Host = Subsystem ? Subsystem->GetDomain<UAcRetailUiDomain>() : nullptr;
+	if (!Host)
+	{
+		return;
+	}
+	const UAcLegacyViewDomain* Legacy = Subsystem->GetDomain<UAcLegacyViewDomain>();
+	if (!Legacy || !Legacy->IsRetailUiHosted() || RetailStack.IsEmpty())
+	{
+		Host->SetScreenNotices(nullptr);
+		return;
+	}
+	if (!RetailWindow)
+	{
+		RetailWindow = Legacy->GetNativeUiPreviewAppearance()->CreateRetailWindow(0x21000011, 0x10000048);
+	}
+	if (RetailWindow)
+	{
+		// The viewport's gmSpewBoxUI, re/wire/ui-screen-notices.md.
+		TArray<FAcRetailListRow> Rows;
+		for (const FAcNotificationLine& Line : RetailStack.GetLines())
+		{
+			FAcRetailListRow& Row = Rows.AddDefaulted_GetRef();
+			Row.TemplateKey = 0x1000004A;
+			Row.Fields.Add({0x1000004A, Line.Text.ToString(), 0xFFFFFF00u, {}});
+		}
+		RetailWindow->SetLayoutList(0x10000049, 0x21000011, Rows, INDEX_NONE);
+		Host->SetScreenNotices(&RetailWindow->GetBrush());
+	}
+}
+
+void UAcNotificationsDomain::ClearRetailNotices()
+{
+	RetailStack.Clear();
+	if (UAcRetailUiDomain* Host = Subsystem ? Subsystem->GetDomain<UAcRetailUiDomain>() : nullptr)
+	{
+		Host->SetScreenNotices(nullptr);
+	}
+	RetailWindow.Reset();
+}
+
+void UAcNotificationsDomain::EnsureWidget()
+{
+	if (Widget != nullptr)
+	{
+		return;
+	}
+	UWorld* World = Subsystem != nullptr ? Subsystem->GetWorld() : nullptr;
+	if (World == nullptr || GEngine == nullptr || GEngine->GameViewport == nullptr)
+	{
+		return;
+	}
+	Widget = CreateWidget<UAcNotificationsWidget>(World, UAcNotificationsWidget::StaticClass());
+	if (Widget != nullptr)
+	{
+		Widget->ShowLines(Stack.GetLines());
+		UAcUiWindowManager::PresentIn(Subsystem, Widget);
+	}
+}
+
+void UAcNotificationsDomain::TeardownWidget()
+{
+	if (Widget != nullptr)
+	{
+		Widget->RemoveFromParent();
+		Widget = nullptr;
+	}
+}
+
+// Live checks and captures: a Mattekar line on the centre-screen stack (the lines expire in seconds).
+static FAutoConsoleCommandWithWorldAndArgs GNotificationsPostCmd(
+	TEXT("ac.Notifications.Post"),
+	TEXT("Live check: show a line centre-screen. Args: <text...>."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		UAcBridgeSubsystem* Bridge = World != nullptr ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
+		UAcNotificationsDomain* Domain = Bridge != nullptr ? Bridge->GetDomain<UAcNotificationsDomain>() : nullptr;
+		if (Domain != nullptr && !Args.IsEmpty())
+		{
+			Domain->Post(FText::FromString(FString::Join(Args, TEXT(" "))));
+		}
+	}));

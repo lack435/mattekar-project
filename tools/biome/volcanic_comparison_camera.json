@@ -1,0 +1,23 @@
+{
+  "schema": "mattekar.comparison-camera.v1",
+  "name": "volcanic-beautiful-corner-v1",
+  "target_reference": "volcanic-beautiful-corner-source-v1.png",
+  "player": {
+    "cell": "0xB9EE0040",
+    "position_ac": [178.933, 191.775, 203.772],
+    "rotation_wxyz": [-0.8654, 0.0, 0.0, -0.5011],
+    "restore_command": "@teleloc 0xB9EE0040 178.933 191.775 203.772 -0.8654 0 0 -0.5011"
+  },
+  "camera": {
+    "pitch_degrees": -23.504917,
+    "arm_length_cm": 1200.0,
+    "shoulder": 0,
+    "horizontal_fov_degrees": 105.0
+  },
+  "capture": {
+    "mode": "viewport",
+    "source_path": "ue/Saved/Screenshots/WindowsEditor/volcanic_beautiful_corner_source_v1.png",
+    "ue_world_location_cm": [82447.724228, -89429.498545, 21043.891762],
+    "ue_world_rotation_degrees": [-23.504917, -150.142343, 0.0]
+  }
+}

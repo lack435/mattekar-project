@@ -1,0 +1,118 @@
+{
+  "bundle_count": 77259,
+  "bundle_family_mask_counts": {
+    "0x01": 23127,
+    "0x02": 28013,
+    "0x06": 1080,
+    "0x08": 679,
+    "0x10": 23571,
+    "0x20": 786,
+    "0x40": 3
+  },
+  "catalog_bytes": 80837915,
+  "catalog_sha256": "1ca001e5ae6b27d4e9ec9146d53dde9358b6d797343d6a820d2ceb1402b73b3f",
+  "cross_family_bundle_count": 1080,
+  "deduplicated_source_reference_count": 0,
+  "emitted_record_count": 186641,
+  "expected_class_counts": {
+    "/Script/Engine.AnimSequence": 109382,
+    "/Script/Engine.MaterialInterface": 7234,
+    "/Script/Engine.MaterialParameterCollection": 2,
+    "/Script/Engine.SkeletalMesh": 1080,
+    "/Script/Engine.SoundWave": 786,
+    "/Script/Engine.StaticMesh": 38776,
+    "/Script/Engine.Texture2D": 29380,
+    "/Script/Engine.Texture2DArray": 1
+  },
+  "key_shape_counts": {
+    "ac_composite/animation/animation": 109382,
+    "ac_composite/gfx_obj/world_art": 3369,
+    "ac_composite/ui_art/interface_art": 316,
+    "ac_portal/gfx_obj/characters": 15318,
+    "ac_portal/gfx_obj/effects": 335,
+    "ac_portal/icon/interface_art": 23255,
+    "ac_portal/setup/characters": 1080,
+    "ac_portal/setup/world_art": 19753,
+    "ac_portal/surface/characters": 7221,
+    "ac_portal/texture/characters": 5471,
+    "ac_portal/texture/effects": 334,
+    "ac_portal/wave/audio_sources": 786,
+    "mattekar/effect/effects": 7,
+    "mattekar/gfx_obj/effects": 1,
+    "mattekar/surface/characters": 3,
+    "mattekar/surface/environment": 3,
+    "mattekar/surface/world_art": 2,
+    "mattekar/texture/effects": 2,
+    "mattekar/texture/world_art": 3
+  },
+  "pack_content_id": "da8f9ee6cd7e0891042c17187406af21fe64ea03d673fa3f827314085acba263",
+  "path_reference_count": 186641,
+  "per_manifest": {
+    "cursor_assets.json": {
+      "emitted_records": 272,
+      "source_path_references": 272
+    },
+    "envcell_meshes.json": {
+      "emitted_records": 3144,
+      "source_path_references": 3144
+    },
+    "gfx_meshes.json": {
+      "emitted_records": 15318,
+      "source_path_references": 15318
+    },
+    "item_icon_assets.json": {
+      "emitted_records": 22978,
+      "source_path_references": 22978
+    },
+    "landblock_meshes.json": {
+      "emitted_records": 225,
+      "source_path_references": 225
+    },
+    "override_assets.json": {
+      "emitted_records": 7222,
+      "source_path_references": 7222
+    },
+    "palette_assets.json": {
+      "emitted_records": 5473,
+      "source_path_references": 5473
+    },
+    "particle_assets.json": {
+      "emitted_records": 671,
+      "source_path_references": 671
+    },
+    "portalspace_assets.json": {
+      "emitted_records": 8,
+      "source_path_references": 8
+    },
+    "preworld_art.json": {
+      "emitted_records": 44,
+      "source_path_references": 44
+    },
+    "setup_meshes.json": {
+      "emitted_records": 19753,
+      "source_path_references": 19753
+    },
+    "setup_skeletal.json": {
+      "emitted_records": 110462,
+      "source_path_references": 110462
+    },
+    "sound_assets.json": {
+      "emitted_records": 786,
+      "source_path_references": 786
+    },
+    "spell_icon_assets.json": {
+      "emitted_records": 277,
+      "source_path_references": 277
+    },
+    "surface_assets.json": {
+      "emitted_records": 3,
+      "source_path_references": 3
+    },
+    "terrain_splat.json": {
+      "emitted_records": 5,
+      "source_path_references": 5
+    }
+  },
+  "schema": "mattekar.classic-catalog-parity.v1",
+  "source_path_reference_count": 186641
+}

@@ -1,0 +1,71 @@
+{
+  "asset_id": "forest-dense-grass",
+  "authored_revision": 2,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_temperate_corner_accents.py",
+    "export_collection": "AUTHORED_EXPORT",
+    "object": "SM_ForestDenseGrass",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Dense irregular grass stand",
+  "export": {
+    "format": "glb",
+    "relative_path": "exports/temperate-corner-accents/forest-dense-grass.glb",
+    "sha256": "594591e3dc559b02be16834fe2c62a031a6a016b35b235974fd727e47b038ebb"
+  },
+  "geometry": {
+    "bounds": {
+      "max_m": [
+        0.7914134,
+        0.8325173,
+        0.6385523
+      ],
+      "min_m": [
+        -0.8689829,
+        -0.8570335,
+        0.006
+      ],
+      "size_m": [
+        1.6603963,
+        1.6895508,
+        0.6325523
+      ]
+    },
+    "layer": "Micro",
+    "pivot_convention": "bottom-centered",
+    "placement_note": "Collisionless woodland accent; footprint and terrain support checked during placement.",
+    "triangles": 540,
+    "vertices": 900,
+    "wind_color_attribute": "COLOR_0",
+    "wind_color_channel": "A"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "relative_path": "exports/temperate-corner-accents/forest-dense-grass.mesh.json",
+    "schema": "mattekar.authored-static-mesh.v1",
+    "sha256": "f9ee1e1b164d5ab8e3b8f03e6172c6b482f635899a1e47c97ce8004ffd2f7266"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "Original geometric construction. No retail geometry, pixels, textures or reference paths are read.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "Bounded AEAD visual trial; not an accepted production art baseline."
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/temperate-corner-accents/temperate-corner-accents.blend",
+    "scripts/blender/generate_temperate_forest_kit.py",
+    "scripts/blender/generate_temperate_corner_accents.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "integrated"
+}

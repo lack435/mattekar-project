@@ -1,0 +1,73 @@
+{
+  "asset_id": "tundra-willow-thicket",
+  "authored_revision": 5,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_snow_tundra_shrub.py",
+    "export_collection": "AUTHORED_EXPORT",
+    "object": "SM_TundraWillowThicket",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Willow thicket",
+  "export": {
+    "format": "glb",
+    "relative_path": "exports/snow-tundra-shrub/tundra-willow-thicket.glb",
+    "sha256": "ce8d4ea2f563f16d411bfab19ef3db3f4076860fc8724ada0472a5f229b47e4e"
+  },
+  "geometry": {
+    "bounds": {
+      "max_m": [
+        1.2578481,
+        0.7829727,
+        0.415406
+      ],
+      "min_m": [
+        -1.0700438,
+        -0.6682748,
+        -0.0025472
+      ],
+      "size_m": [
+        2.3278919,
+        1.4512475,
+        0.4179531
+      ]
+    },
+    "layer": "Micro",
+    "pivot_convention": "bottom-centered",
+    "placement_note": "Broad collisionless wind-combed tundra shrub.",
+    "triangles": 5376,
+    "vertices": 3360,
+    "wind_color_attribute": "COLOR_0",
+    "wind_color_channel": "A"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "relative_path": "exports/snow-tundra-shrub/tundra-willow-thicket.mesh.json",
+    "schema": "mattekar.authored-static-mesh.v1",
+    "sha256": "55dca6e0e4e7d71f504aa4ac1fdb372e2d990271c3fd31e882510616beddc40b"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "Original geometry and vertex colors from written silhouette direction. The supplied crops identify the need for broad low shrub masses only; no pixels, geometry, textures, palette samples or extracted measurements are production inputs.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "Selected for bounded snow/tundra composition trial; not final art acceptance. Decorative only; no collision, navigation, harvesting or gameplay behavior."
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/snow-tundra-shrub/snow-tundra-shrub.blend",
+    "scripts/blender/generate_snow_tundra_shrub.py",
+    "scripts/blender/generate_temperate_forest_kit.py",
+    "scripts/blender/generate_temperate_spell_botanicals.py",
+    "scripts/blender/generate_snow_tundra_corner.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "integrated"
+}

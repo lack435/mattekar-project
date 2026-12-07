@@ -1,0 +1,48 @@
+#!/bin/sh
+# Repo pre-commit guard. Runs the checks that inspect what is about to be committed:
+#
+#   * ASCII-only     -- blocks non-ASCII bytes in in-scope code and doc files (index).
+#   * Vendored bins  -- blocks a vendored binary whose bytes no longer match
+#                       tools/vendored-binaries.json (and any tracked
+#                       executable missing from it) (index).
+#   * Large files    -- blocks a plain blob at an LFS path, and any other plain blob
+#                       over 8 MiB that is not a pinned vendored binary (index).
+#   * Source hygiene -- the ratcheting guard's --staged gate: the line-based
+#                       structural rules (file size, file-scope `using namespace`,
+#                       multi-UCLASS headers) applied to the STAGED snapshot of the
+#                       files in this commit. Reads index blobs, needs no tree-sitter,
+#                       and blocks a new/grown violation. The function-length rules
+#                       (tree-sitter, whole-tree) stay in CI and verify_lint.
+#
+# Install with: python tools/install_hooks.py (or copy this file to
+# .git/hooks/pre-commit). Bypass once with --no-verify.
+#
+# Picks an interpreter: prefer the Windows 'py' launcher, else python3/python.
+if command -v py >/dev/null 2>&1; then
+    PY="py -3"
+elif command -v python3 >/dev/null 2>&1; then
+    PY=python3
+else
+    PY=python
+fi
+
+# Resolve repo root so the hook works regardless of the cwd git invokes it from.
+ROOT=$(git rev-parse --show-toplevel)
+
+# Run both unconditionally -- no short-circuit -- so one commit attempt reports
+# every problem instead of making you fix them one round-trip at a time.
+# $PY is intentionally unquoted: it may be the two words "py -3".
+STATUS=0
+$PY "$ROOT/tools/check_ascii.py" --staged || STATUS=1
+$PY "$ROOT/tools/check_vendored_binaries.py" --staged || STATUS=1
+$PY "$ROOT/tools/check_large_files.py" >/dev/null || STATUS=1
+# Source-hygiene guard (--staged): quiet on success, prints its report only when it fails.
+# It lives with the harness, so a checkout without tools/harness skips it.
+HYGIENE="$ROOT/tools/harness/test_source_hygiene_guard.py"
+if [ -f "$HYGIENE" ]; then
+    HYGIENE_OUT=$($PY "$HYGIENE" --staged 2>&1) || {
+        printf '%s\n' "$HYGIENE_OUT"
+        STATUS=1
+    }
+fi
+exit $STATUS

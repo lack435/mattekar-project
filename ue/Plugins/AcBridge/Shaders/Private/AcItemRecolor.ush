@@ -1,0 +1,166 @@
+// The loot recolour of a Remastered item, worn piece or garment (ADR 0045, #4408), drawn by the PBR masters
+// (ue/Tools/build_creature_pilot_material.py) over the payload's baked maps. AcItemRecolor.cpp builds the inputs and
+// mirrors these functions on the CPU (AcItemRecolor::ShiftHue, ApplyPalette); a change here changes both.
+//
+// Three layers, each off unless its switch is set, so a creature or an unrecoloured item pays one uniform branch:
+// - the surface swap: a weenie's texture overrides move a surface's look onto another (#3254); RecolorSwap holds, per
+//   payload pixel, the UV of the pixel it draws instead, and every map is sampled there;
+// - the alias hue shift (#3291): RecolorHue holds, per payload pixel, 1 + the entry of RecolorHueTable (base hue,
+//   variant hue, in degrees) its surface takes; pixels of the base hue turn to the variant's;
+// - the palette tint: RecolorRegions holds, per region texel, up to two entries of RecolorPalette (1 + entry, scaled
+//   by RecolorIndexScale) and the first's weight; RecolorPalette holds per entry what the live palette does to the
+//   default colour, as RGB (the colour added at the authored luminance) and A (the share of the authored colour kept).
+
+#ifndef AC_ITEM_RECOLOR_INCLUDED
+#define AC_ITEM_RECOLOR_INCLUDED
+
+int2 AcRecolorTexel(float2 Uv, uint Width, uint Height)
+{
+	return clamp(int2(floor(Uv * float2(Width, Height))), int2(0, 0), int2(int(Width) - 1, int(Height) - 1));
+}
+
+float2 AcItemRecolorUv(float2 Uv, Texture2D Swap, float On)
+{
+	[branch] if (On <= 0)
+	{
+		return Uv;
+	}
+	uint Width, Height;
+	Swap.GetDimensions(Width, Height);
+	const int2 Texel = AcRecolorTexel(Uv, Width, Height);
+	// The pixel's own offset inside its texel keeps the filtering between neighbours that move together.
+	const float2 Offset = (Uv * float2(Width, Height) - (float2(Texel) + 0.5)) / float2(Width, Height);
+	return Swap.Load(int3(Texel, 0)).rg + Offset;
+}
+
+float AcRecolorSrgbChannel(float Linear)
+{
+	return Linear <= 0.0031308 ? Linear * 12.92 : 1.055 * pow(Linear, 1.0 / 2.4) - 0.055;
+}
+
+float AcRecolorLinearChannel(float Srgb)
+{
+	return Srgb <= 0.04045 ? Srgb / 12.92 : pow((Srgb + 0.055) / 1.055, 2.4);
+}
+
+// FLinearColor::LinearRGBToHSV: hue in degrees, saturation, value.
+float3 AcRecolorHsv(float3 Rgb)
+{
+	const float Max = max(Rgb.r, max(Rgb.g, Rgb.b));
+	const float Min = min(Rgb.r, min(Rgb.g, Rgb.b));
+	const float Range = Max - Min;
+	float Hue = 0;
+	if (Range > 0)
+	{
+		Hue = Max == Rgb.r ? fmod((Rgb.g - Rgb.b) / Range * 60.0 + 360.0, 360.0)
+			: Max == Rgb.g ? (Rgb.b - Rgb.r) / Range * 60.0 + 120.0
+			: (Rgb.r - Rgb.g) / Range * 60.0 + 240.0;
+	}
+	return float3(Hue, Max == 0 ? 0 : Range / Max, Max);
+}
+
+// FLinearColor::HSVToLinearRGB.
+float3 AcRecolorRgb(float3 Hsv)
+{
+	const float Hue = Hsv.x;
+	const float Saturation = Hsv.y;
+	const float Value = Hsv.z;
+	const float HueDiv = Hue / 60.0;
+	const float SwatchIndex = floor(HueDiv);
+	const float Fraction = HueDiv - SwatchIndex;
+	const float A = (1.0 - Saturation) * Value;
+	const float B = (1.0 - Saturation * Fraction) * Value;
+	const float C = (1.0 - Saturation * (1.0 - Fraction)) * Value;
+	const int Swatch = int(SwatchIndex) % 6;
+	return Swatch == 0 ? float3(Value, C, A)
+		: Swatch == 1 ? float3(B, Value, A)
+		: Swatch == 2 ? float3(A, Value, C)
+		: Swatch == 3 ? float3(A, B, Value)
+		: Swatch == 4 ? float3(C, A, Value)
+		: float3(Value, A, B);
+}
+
+// FMath::FindDeltaAngleDegrees: To - From, wrapped into [-180, 180].
+float AcRecolorDeltaDegrees(float From, float To)
+{
+	float Delta = To - From;
+	Delta = fmod(Delta, 360.0);
+	if (Delta > 180.0)
+	{
+		Delta -= 360.0;
+	}
+	else if (Delta < -180.0)
+	{
+		Delta += 360.0;
+	}
+	return Delta;
+}
+
+float3 AcItemRecolorHue(float3 Base, float2 SourceUv, Texture2D Hue, Texture2D HueTable)
+{
+	uint Width, Height;
+	Hue.GetDimensions(Width, Height);
+	const int Entry = int(round(Hue.Load(int3(AcRecolorTexel(SourceUv, Width, Height), 0)).r * 255.0)) - 1;
+	if (Entry < 0)
+	{
+		return Base;
+	}
+	const float2 Hues = HueTable.Load(int3(Entry, 0, 0)).rg;
+	// The shift works in the sRGB values the payload was painted in, as AcItemRecolor::ShiftHue does.
+	const float3 Srgb = saturate(float3(AcRecolorSrgbChannel(Base.r), AcRecolorSrgbChannel(Base.g),
+		AcRecolorSrgbChannel(Base.b)));
+	const float3 Hsv = AcRecolorHsv(Srgb);
+	const float FromBase = abs(AcRecolorDeltaDegrees(Hsv.x, Hues.x));
+	const float Weight = (1.0 - smoothstep(30.0, 60.0, FromBase)) * smoothstep(0.08, 0.2, Hsv.y);
+	if (Weight <= 0)
+	{
+		return Base;
+	}
+	const float3 Shifted = float3(fmod(Hsv.x + AcRecolorDeltaDegrees(Hues.x, Hues.y) + 360.0, 360.0), Hsv.y, Hsv.z);
+	const float3 Result = saturate(lerp(Srgb, AcRecolorRgb(Shifted), Weight));
+	return float3(AcRecolorLinearChannel(Result.r), AcRecolorLinearChannel(Result.g), AcRecolorLinearChannel(Result.b));
+}
+
+float3 AcItemRecolorPalette(float3 Base, float2 Uv, Texture2D Regions, Texture2D Palette, float IndexScale)
+{
+	uint Width, Height;
+	Regions.GetDimensions(Width, Height);
+	const float4 Texel = Regions.Load(int3(AcRecolorTexel(Uv, Width, Height), 0));
+	const int First = int(round(Texel.r * IndexScale)) - 1;
+	if (First < 0)
+	{
+		return Base;
+	}
+	const int Second = int(round(Texel.g * IndexScale)) - 1;
+	float4 Transform = Palette.Load(int3(First, 0, 0));
+	if (Second >= 0)
+	{
+		Transform = lerp(Palette.Load(int3(Second, 0, 0)), Transform, Texel.b);
+	}
+	// The working colour space's luminance, as FLinearColor::GetLuminance takes it on the CPU.
+	float3 Color = Base * Transform.a + Transform.rgb * Luminance(Base);
+	// Past full brightness, scale the colour down rather than clip each channel, so a strong tint keeps its hue.
+	const float Brightest = max(Color.r, max(Color.g, Color.b));
+	if (Brightest > 1.0)
+	{
+		Color /= Brightest;
+	}
+	return saturate(Color);
+}
+
+float3 AcItemRecolor(float3 Base, float2 Uv, float2 SourceUv, Texture2D Hue, Texture2D HueTable, float HueOn,
+	Texture2D Regions, Texture2D Palette, float PaletteOn, float IndexScale)
+{
+	float3 Color = Base;
+	[branch] if (HueOn > 0)
+	{
+		Color = AcItemRecolorHue(Color, SourceUv, Hue, HueTable);
+	}
+	[branch] if (PaletteOn > 0)
+	{
+		Color = AcItemRecolorPalette(Color, Uv, Regions, Palette, IndexScale);
+	}
+	return Color;
+}
+
+#endif

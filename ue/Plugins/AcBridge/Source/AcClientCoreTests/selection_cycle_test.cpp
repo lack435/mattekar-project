@@ -1,0 +1,302 @@
+#include "AcCore/AcLoginMessages.h"
+#include "AcCore/AcSelectionCycle.h"
+#include "AcCore/AcShadowState.h"
+
+#include <cassert>
+#include <cstring>
+#include <optional>
+#include <vector>
+
+// Retail's keyboard selection keys (#5765) over a placed scene: which objects each key's kind takes, the
+// distance order, Next and Previous wrapping, the radar radius, and the last attacker.
+
+using AcCore::ESelectionKey;
+using AcCore::FindSelectionKeyTarget;
+using AcCore::FSelectionKeyContext;
+
+static constexpr uint32_t Player = 0x50000001u;
+static constexpr uint32_t Cell = 0xA9B40001u;
+static constexpr uint32_t CreatureType = 0x10u;
+static constexpr uint32_t Attackable = 0x10u;
+static constexpr uint32_t PlayerFlag = 0x8u;
+
+static void PutU8(std::vector<uint8_t>& Bytes, uint8_t Value)
+{
+	Bytes.push_back(Value);
+}
+
+static void PutU16(std::vector<uint8_t>& Bytes, uint16_t Value)
+{
+	Bytes.push_back(static_cast<uint8_t>(Value));
+	Bytes.push_back(static_cast<uint8_t>(Value >> 8));
+}
+
+static void PutU32(std::vector<uint8_t>& Bytes, uint32_t Value)
+{
+	for (uint32_t Shift = 0; Shift < 32; Shift += 8)
+	{
+		Bytes.push_back(static_cast<uint8_t>(Value >> Shift));
+	}
+}
+
+static void PutF32(std::vector<uint8_t>& Bytes, float Value)
+{
+	uint32_t Word = 0;
+	std::memcpy(&Word, &Value, sizeof(Word));
+	PutU32(Bytes, Word);
+}
+
+static void Pad(std::vector<uint8_t>& Bytes)
+{
+	while (Bytes.size() % 4u)
+	{
+		Bytes.push_back(0);
+	}
+}
+
+struct FScene
+{
+	AcCore::FShadowState World;
+
+	void Consume(const std::vector<uint8_t>& Bytes)
+	{
+		AcCore::FInboundMessage Message;
+		assert(World.Consume(Bytes.data(), Bytes.size(), Message) == AcCore::EInboundDecode::Decoded);
+	}
+
+	/** A placed object X metres east of the player's spot (10, 10, 0) in the player's landblock. */
+	void Place(uint32_t Id, float East, uint32_t ItemType, uint32_t Flags, uint8_t Radar, uint32_t Wielder = 0)
+	{
+		std::vector<uint8_t> Bytes;
+		PutU32(Bytes, 0xF745u);
+		PutU32(Bytes, Id);
+		Bytes.insert(Bytes.end(), {0x11, 0, 0, 0});
+		PutU32(Bytes, 1u << 15); // HasPosition
+		PutU32(Bytes, 0);
+		PutU32(Bytes, Cell);
+		for (const float Value : {10.0f + East, 10.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f})
+		{
+			PutF32(Bytes, Value);
+		}
+		for (int32_t Index = 0; Index < 9; ++Index)
+		{
+			PutU16(Bytes, 0);
+		}
+		Pad(Bytes);
+		const uint32_t Mask = (Wielder ? 1u << 15 : 0u) | (Radar ? 1u << 23 : 0u);
+		PutU32(Bytes, Mask);
+		PutU16(Bytes, 0); // empty name
+		Pad(Bytes);
+		PutU16(Bytes, 0x321);
+		PutU16(Bytes, 0x345);
+		PutU32(Bytes, ItemType);
+		PutU32(Bytes, Flags);
+		if (Wielder)
+		{
+			PutU32(Bytes, Wielder);
+		}
+		if (Radar)
+		{
+			PutU8(Bytes, Radar);
+		}
+		Pad(Bytes);
+		Consume(Bytes);
+	}
+
+	/** A fellowship full update naming these members, in this order. */
+	void Fellowship(std::initializer_list<uint32_t> Members)
+	{
+		std::vector<uint8_t> Bytes;
+		for (const uint32_t Word : {0xF7B0u, Player, 2u, 0x2BEu})
+		{
+			PutU32(Bytes, Word);
+		}
+		PutU32(Bytes, 0x00200000u | static_cast<uint32_t>(Members.size()));
+		for (const uint32_t Member : Members)
+		{
+			PutU32(Bytes, Member);
+			for (int32_t Field = 0; Field < 10; ++Field)
+			{
+				PutU32(Bytes, 0);
+			}
+			PutU16(Bytes, 0); // empty name
+			Pad(Bytes);
+		}
+		PutU16(Bytes, 0); // empty fellowship name
+		Pad(Bytes);
+		for (const uint32_t Word : {Player, 1u, 0u, 0u, 0u, 0x00100000u})
+		{
+			PutU32(Bytes, Word);
+		}
+		Consume(Bytes);
+	}
+
+	void SetAttacker(uint32_t Id)
+	{
+		std::vector<uint8_t> Bytes;
+		PutU32(Bytes, 0x02D9u);
+		PutU8(Bytes, 1);
+		PutU32(Bytes, 0xBu);
+		PutU32(Bytes, Id);
+		Consume(Bytes);
+	}
+};
+
+static void VerifySelectionRange()
+{
+	AcCore::FObjectPosition Outdoors{};
+	Outdoors.CellId = Cell;
+	Outdoors.Origin.X = 160.0f;
+	AcCore::FObjectPosition Target{};
+	Target.CellId = Cell + 0x01000000u;
+	Target.Origin.X = 43.0f; // 192 + 43 - 160 = 75 metres across the east block edge.
+	Target.Origin.Z = 90.0f;
+
+	AcCore::FSelectionRangeCheck Range;
+	Range.Register(Outdoors, 10.0);
+	assert(!Range.ShouldClear(Outdoors, Target, 11.0, false));
+	Target.Origin.X += 0.125f;
+	assert(!Range.ShouldClear(Outdoors, Target, 11.9, false));
+	assert(!Range.ShouldClear(Outdoors, Target, 12.0, true));
+	assert(Range.ShouldClear(Outdoors, Target, 13.0, false));
+	assert(!Range.ShouldClear(Outdoors, Target, 14.0, false));
+
+	AcCore::FObjectPosition Indoors = Outdoors;
+	Indoors.CellId = (Cell & 0xFFFF0000u) | 0x0100u;
+	Target.CellId = Indoors.CellId;
+	Target.Origin.X = 185.0f;
+	Range.Register(Indoors, 20.0);
+	assert(!Range.ShouldClear(Indoors, Target, 21.0, false));
+	Target.Origin.X += 0.125f;
+	// The out-of-range visible check re-registers against the player's new outdoor cell.
+	assert(!Range.ShouldClear(Outdoors, Target, 22.0, true));
+	assert(!Range.ShouldClear(Outdoors, Target, 23.0, false));
+	Range.Register(Indoors, 24.0);
+	assert(Range.ShouldClear(Indoors, Target, 25.0, false));
+}
+
+int main()
+{
+	VerifySelectionRange();
+	constexpr uint32_t Near = 0x80000001u;
+	constexpr uint32_t Middle = 0x80000002u;
+	constexpr uint32_t Far = 0x80000003u;
+	constexpr uint32_t Edge = 0x80000004u;
+	constexpr uint32_t OutOfRange = 0x80000005u;
+	constexpr uint32_t Hidden = 0x80000006u;
+	constexpr uint32_t Townsfolk = 0x80000007u;
+	constexpr uint32_t Vendor = 0x80000008u;
+	constexpr uint32_t OtherPlayer = 0x50000002u;
+	constexpr uint32_t Item = 0x80000009u;
+	constexpr uint32_t Wielded = 0x8000000Au;
+	constexpr uint32_t Portal = 0x8000000Bu;
+	constexpr uint32_t Rival = 0x50000003u;
+
+	FScene Scene;
+	{
+		std::vector<uint8_t> Bytes;
+		PutU32(Bytes, AcCore::CreatePlayerMessageType);
+		PutU32(Bytes, Player);
+		Scene.Consume(Bytes);
+	}
+	Scene.Consume([] {
+		std::vector<uint8_t> Bytes;
+		for (const uint32_t Word : {0xF7B0u, Player, 1u, 0x13u, 0u, 1u, 0u, Player, 0u, 0u, 0u, 0u, 0u})
+		{
+			PutU32(Bytes, Word);
+		}
+		return Bytes;
+	}());
+	Scene.Place(Player, 0.0f, CreatureType, PlayerFlag, 4);
+	Scene.Place(Near, 5.0f, CreatureType, Attackable, 4);
+	Scene.Place(Middle, 10.0f, CreatureType, Attackable, 4);
+	Scene.Place(Far, 20.0f, CreatureType, Attackable, 4);
+	Scene.Place(Edge, 30.0f, CreatureType, Attackable, 4);
+	Scene.Place(OutOfRange, 80.0f, CreatureType, Attackable, 4);
+	Scene.Place(Hidden, 3.0f, CreatureType, Attackable | 0x80u, 4);
+	Scene.Place(Townsfolk, 2.0f, CreatureType, 0, 4);
+	Scene.Place(Vendor, 4.0f, CreatureType, Attackable | 0x200u, 4);
+	Scene.Place(OtherPlayer, 7.0f, CreatureType, PlayerFlag, 4);
+	// A free player-killer: attackable, so a monster too, until the fellowship takes it.
+	Scene.Place(Rival, 12.0f, CreatureType, PlayerFlag | 0x200000u, 4);
+	Scene.Place(Item, 6.0f, 1, 0, 0);
+	Scene.Place(Wielded, 3.0f, 1, 0, 0, OtherPlayer);
+	Scene.Place(Portal, 35.0f, 0x10000, 0x40000, 0);
+
+	FSelectionKeyContext Context;
+	Context.Player.CellId = Cell;
+	Context.Player.Origin = {10.0f, 10.0f, 0.0f};
+	const auto Key = [&](ESelectionKey Pressed, uint32_t Selection) -> std::optional<uint32_t>
+	{
+		Context.Selection = Selection;
+		return FindSelectionKeyTarget(Scene.World, Pressed, Context);
+	};
+
+	// Monsters: attackable creatures on the radar, no vendor, the hidden one left out, ordered by distance.
+	assert(Key(ESelectionKey::ClosestMonster, 0) == Near);
+	assert(Key(ESelectionKey::ClosestMonster, Far) == Near);
+	assert(Key(ESelectionKey::NextMonster, Near) == Middle);
+	assert(Key(ESelectionKey::NextMonster, Far) == Edge);
+	assert(Key(ESelectionKey::NextMonster, Edge) == Near); // wraps to the closest
+	assert(Key(ESelectionKey::PreviousMonster, Middle) == Near);
+	assert(Key(ESelectionKey::PreviousMonster, Near) == Edge); // wraps to the farthest
+	// From an object of another kind, by its distance.
+	assert(Key(ESelectionKey::NextMonster, OtherPlayer) == Middle);
+	// With nothing selected, Next starts from the far end and Previous from the near one.
+	assert(Key(ESelectionKey::NextMonster, 0) == Edge);
+	assert(Key(ESelectionKey::PreviousMonster, 0) == Near);
+	// Nothing selected: the previous selection is where the cycle stands.
+	Context.PreviousSelection = Near;
+	assert(Key(ESelectionKey::NextMonster, 0) == Middle);
+	Context.PreviousSelection = 0;
+
+	assert(Key(ESelectionKey::NextMonster, Middle) == Rival);
+
+	// Players, whether attackable or not; Next wraps.
+	assert(Key(ESelectionKey::ClosestPlayer, 0) == OtherPlayer);
+	assert(Key(ESelectionKey::NextPlayer, OtherPlayer) == Rival);
+	assert(Key(ESelectionKey::NextPlayer, Rival) == OtherPlayer);
+
+	// Items: radar-less objects nobody wields, and the portal.
+	assert(Key(ESelectionKey::ClosestItem, 0) == Item);
+	assert(Key(ESelectionKey::NextItem, Item) == Portal);
+
+	// The compass outside combat takes anything the radar shows: the townsfolk is nearest.
+	assert(Key(ESelectionKey::ClosestCompassItem, 0) == Townsfolk);
+
+	// Inside, the radar reaches 25 metres: the edge monster drops out.
+	Context.Player.CellId = (Cell & 0xFFFF0000u) | 0x0100u;
+	assert(Key(ESelectionKey::NextMonster, Far) == Near);
+	Context.Player.CellId = Cell;
+
+	// The last attacker, while within the radar radius.
+	assert(!Key(ESelectionKey::LastAttacker, 0));
+	Scene.SetAttacker(Middle);
+	assert(Key(ESelectionKey::LastAttacker, 0) == Middle);
+	Scene.SetAttacker(OutOfRange);
+	assert(!Key(ESelectionKey::LastAttacker, 0));
+	assert(AcCore::FindCombatAutoTarget(Scene.World, Context, true) == OutOfRange);
+	assert(AcCore::FindCombatAutoTarget(Scene.World, Context, false) == Near);
+	Scene.SetAttacker(0x8000FFFFu);
+	assert(AcCore::FindCombatAutoTarget(Scene.World, Context, true) == Near);
+
+	// The previous selection, while the world holds it; fellows need a fellowship.
+	Context.PreviousSelection = Far;
+	assert(Key(ESelectionKey::PreviousSelection, Near) == Far);
+	Context.PreviousSelection = 0x8000FFFFu;
+	assert(!Key(ESelectionKey::PreviousSelection, Near));
+	assert(!Key(ESelectionKey::NextFellow, Near));
+
+	// A full fellowship update: its members cycle in roster order, wrapping, from anything else from the first (or
+	// last); a fellow is no longer a monster.
+	Scene.Fellowship({Rival, Player});
+	assert(Key(ESelectionKey::NextFellow, Near) == Rival);
+	assert(Key(ESelectionKey::NextFellow, Rival) == Player);
+	assert(Key(ESelectionKey::NextFellow, Player) == Rival);
+	assert(Key(ESelectionKey::PreviousFellow, Near) == Player);
+	assert(Key(ESelectionKey::PreviousFellow, Rival) == Player);
+	Context.PreviousSelection = 0;
+	assert(Key(ESelectionKey::NextMonster, Middle) == Far);
+	assert(AcCore::IsSelectionKey(0x10000035u) && !AcCore::IsSelectionKey(0x1000003Eu));
+	return 0;
+}

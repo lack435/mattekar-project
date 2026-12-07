@@ -1,0 +1,664 @@
+#include "AcNativeCombat.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "AcCore/AcPlayerStateActions.h"
+#include "AcCore/AcShadowState.h"
+#include "Misc/AutomationTest.h"
+
+#include <initializer_list>
+
+namespace
+{
+	struct FStanceAttackFixture
+	{
+		static constexpr uint32 Player = 0x50001234u;
+		static constexpr uint32 Target = 0x80004322u;
+		static constexpr uint32 Sequence = 4u;
+		AcCore::FShadowState World;
+		FAcNativeCombat Combat;
+		AcCore::FCombatMotionState Motion{0x8000003Du, true, false, true, 0, true};
+		uint32 Selection = Target;
+
+		bool Apply(std::initializer_list<uint32> Words)
+		{
+			AcCore::FInboundMessage Message;
+			return World.Consume(reinterpret_cast<const uint8*>(Words.begin()), Words.size() * sizeof(uint32), Message) ==
+				AcCore::EInboundDecode::Decoded;
+		}
+
+		bool Initialize(AcCore::ECombatMode InitialWeaponMode = AcCore::ECombatMode::Melee)
+		{
+			if (!Apply({0xF7B0, Player, 1, 0x13, 0, 1, 0, Player, 0, 0, 0, 0, 0}) ||
+				!Apply({0xF745, Player, 0x11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10, 8}) ||
+				!Apply({0xF745, Target, 0x11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10, 0x14}))
+			{
+				return false;
+			}
+			if (InitialWeaponMode == AcCore::ECombatMode::Missile)
+			{
+				constexpr uint32 Bow = 0x80004321u;
+				return Apply({0xF745, Bow, 0x11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x100, 0}) &&
+					Apply({0xF7B0, Player, 2, 0x23, Bow, 1u << 22});
+			}
+			return true;
+		}
+
+		bool Confirm(AcCore::ECombatMode Mode)
+		{
+			const uint8 Bytes[] = {0xCD, 0x02, 0, 0, 1, 0x28, 0, 0, 0, static_cast<uint8>(Mode), 0, 0, 0};
+			AcCore::FInboundMessage Message;
+			if (World.Consume(Bytes, sizeof(Bytes), Message) != AcCore::EInboundDecode::Decoded)
+			{
+				return false;
+			}
+			Motion.Style = Mode == AcCore::ECombatMode::Missile ? 0x8000003Fu : 0x8000003Eu;
+			Motion.PendingActionCount = 1;
+			return AcCore::GetPlayerCombatMode(World) == Mode;
+		}
+
+		const TCHAR* Input(EAcNativeCombatInputKind Kind, double Now)
+		{
+			return Combat.ApplyInput({Kind, AC_ATK_HEIGHT_LOW}, World, Motion, Selection, Now);
+		}
+
+		FAcNativeCombatStep Advance(double Now, uint64 Options = 0)
+		{
+			return Combat.Advance(World, Motion, Selection, Options, Sequence, Now);
+		}
+
+		bool SendMeleeAttack()
+		{
+			if (!Initialize() || !Confirm(AcCore::ECombatMode::Melee))
+			{
+				return false;
+			}
+			Motion.PendingActionCount = 0;
+			Advance(10.0);
+			if (Input(EAcNativeCombatInputKind::Press, 10.0))
+			{
+				return false;
+			}
+			Advance(10.0);
+			Input(EAcNativeCombatInputKind::Release, 10.1);
+			return Advance(10.6).Bytes == AcCore::EncodeTargetedMeleeAttack(Sequence,
+				{Target, AC_ATK_HEIGHT_LOW, 0.5f});
+		}
+
+		bool ObserveCombatEvent(std::initializer_list<uint32> Words)
+		{
+			AcCore::FInboundMessage Message;
+			if (World.Consume(reinterpret_cast<const uint8*>(Words.begin()), Words.size() * sizeof(uint32), Message) !=
+				AcCore::EInboundDecode::Decoded)
+			{
+				return false;
+			}
+			Combat.Observe(Message, Player);
+			return true;
+		}
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeStanceAttackInputTest, "Mattekar.NativeCore.Combat.StanceAttackInput",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeStanceAttackInputTest::RunTest(const FString&)
+{
+	using AcCore::ECombatMode;
+	using EInput = EAcNativeCombatInputKind;
+	for (const ECombatMode Mode : {ECombatMode::Melee, ECombatMode::Missile})
+	{
+		FStanceAttackFixture Fixture;
+		if (!TestTrue(TEXT("combat fixture is populated"), Fixture.Initialize(Mode)))
+		{
+			return false;
+		}
+		if (Mode == ECombatMode::Melee)
+		{
+			TestNull(TEXT("stance key requests melee"), Fixture.Input(EInput::Toggle, 10.0));
+		}
+		else
+		{
+			TestTrue(TEXT("missile stance is requested for the wielded bow"),
+				Fixture.Combat.RequestMode(Mode, Fixture.World, Fixture.Motion, 10.0) == EAcNativeStanceRequest::Accepted);
+		}
+		TestNull(TEXT("same-frame attack edge is retained"), Fixture.Input(EInput::Press, 10.0));
+		TestTrue(TEXT("only the stance request is sent before confirmation"),
+			Fixture.Advance(10.0).Bytes == AcCore::EncodeChangeCombatMode(Fixture.Sequence, static_cast<uint32>(Mode)));
+		TestNull(TEXT("release before the stance confirms is accepted"), Fixture.Input(EInput::Release, 10.02));
+		TestTrue(TEXT("the charge deadline cannot send before confirmation"), Fixture.Advance(10.6).Bytes.empty());
+		if (!TestTrue(TEXT("server confirms the physical stance"), Fixture.Confirm(Mode)))
+		{
+			return false;
+		}
+		const AcCore::FTargetedAttack Attack{Fixture.Target, AC_ATK_HEIGHT_LOW, 0.5f};
+		const std::vector<uint8> Expected = Mode == ECombatMode::Melee
+			? AcCore::EncodeTargetedMeleeAttack(Fixture.Sequence, Attack)
+			: AcCore::EncodeTargetedMissileAttack(Fixture.Sequence, Attack);
+		if (Mode == ECombatMode::Missile)
+		{
+			Fixture.Motion.bForwardReady = false;
+			TestTrue(TEXT("the missile attack waits for forward readiness"), Fixture.Advance(10.605).Bytes.empty());
+			Fixture.Motion.bForwardReady = true;
+		}
+		TestTrue(TEXT("confirmation sends the mature attack once, with the original target and height"),
+			Fixture.Advance(10.61).Bytes == Expected);
+		TestTrue(TEXT("the released attack does not send twice"), Fixture.Advance(10.7).Bytes.empty());
+	}
+
+	FStanceAttackFixture BeforeCharge;
+	if (!TestTrue(TEXT("early confirmation fixture is populated"), BeforeCharge.Initialize()))
+	{
+		return false;
+	}
+	BeforeCharge.Input(EInput::Toggle, 10.0);
+	BeforeCharge.Advance(10.0);
+	TestTrue(TEXT("server confirms before the charge is mature"), BeforeCharge.Confirm(ECombatMode::Melee));
+	BeforeCharge.Advance(10.1);
+	TestNull(TEXT("an already sampled early press can arrive after the mode confirmation"),
+		BeforeCharge.Combat.ApplyInput({EInput::Press, AC_ATK_HEIGHT_LOW, 0.0f, 10.04},
+			BeforeCharge.World, BeforeCharge.Motion, BeforeCharge.Selection, 10.11));
+	BeforeCharge.Input(EInput::Release, 10.12);
+	TestTrue(TEXT("confirmation does not bypass the normal charge time"), BeforeCharge.Advance(10.2).Bytes.empty());
+	TestTrue(TEXT("charge is still short before the original press deadline"), BeforeCharge.Advance(10.53).Bytes.empty());
+	TestTrue(TEXT("charge matures from the press rather than stance confirmation"),
+		BeforeCharge.Advance(10.55).Bytes == AcCore::EncodeTargetedMeleeAttack(BeforeCharge.Sequence,
+			{BeforeCharge.Target, AC_ATK_HEIGHT_LOW, 0.5f}));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeStanceAttackInvalidationTest, "Mattekar.NativeCore.Combat.StanceAttackInvalidation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeStanceAttackInvalidationTest::RunTest(const FString&)
+{
+	using AcCore::ECombatMode;
+	using EInput = EAcNativeCombatInputKind;
+	FStanceAttackFixture LostTarget;
+	if (!TestTrue(TEXT("target loss fixture is populated"), LostTarget.Initialize()))
+	{
+		return false;
+	}
+	TestNotNull(TEXT("peace without a pending physical stance still refuses attack"), LostTarget.Input(EInput::Press, 10.0));
+	LostTarget.Input(EInput::Toggle, 10.0);
+	LostTarget.Input(EInput::Press, 10.0);
+	LostTarget.Advance(10.0);
+	LostTarget.Selection = 0;
+	const FAcNativeCombatStep Lost = LostTarget.Advance(10.2);
+	TestTrue(TEXT("a lost target invalidates the input while stance is pending"), Lost.Bytes.empty() && Lost.Notice);
+	LostTarget.Selection = LostTarget.Target;
+	TestTrue(TEXT("late stance confirmation is still received"), LostTarget.Confirm(ECombatMode::Melee));
+	TestTrue(TEXT("reselecting does not replay the invalidated input"), LostTarget.Advance(11.0).Bytes.empty());
+
+	FStanceAttackFixture Unconfirmed;
+	if (!TestTrue(TEXT("stance timeout fixture is populated"), Unconfirmed.Initialize()))
+	{
+		return false;
+	}
+	Unconfirmed.Input(EInput::Toggle, 20.0);
+	Unconfirmed.Input(EInput::Press, 20.0);
+	Unconfirmed.Input(EInput::Release, 20.02);
+	Unconfirmed.Advance(20.0);
+	const FAcNativeCombatStep Failed = Unconfirmed.Advance(28.0);
+	TestTrue(TEXT("the stance deadline discards the buffered attack"), Failed.Bytes.empty() && Failed.Notice);
+	TestTrue(TEXT("a late confirmation remains a valid server update"), Unconfirmed.Confirm(ECombatMode::Melee));
+	TestTrue(TEXT("late confirmation cannot start the expired attack"), Unconfirmed.Advance(29.0).Bytes.empty());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeAdvancedCombatLatchTest, "Mattekar.NativeCore.Combat.AdvancedCombatLatch",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeAdvancedCombatLatchTest::RunTest(const FString&)
+{
+	using AcCore::ECombatMode;
+	using EInput = EAcNativeCombatInputKind;
+	constexpr uint64 Advanced = uint64{1} << AcCore::AdvancedCombatInterfaceOptionId;
+	FStanceAttackFixture Fixture;
+	if (!TestTrue(TEXT("latch fixture is populated"), Fixture.Initialize()))
+	{
+		return false;
+	}
+	Fixture.Selection = 0;
+	Fixture.Input(EInput::Toggle, 10.0);
+	Fixture.Advance(10.0);
+	if (!TestTrue(TEXT("server confirms melee"), Fixture.Confirm(ECombatMode::Melee)))
+	{
+		return false;
+	}
+	// The session observes the mode before it handles input, so a press on the tick the mode change arrives reads the
+	// new stance's latch rather than the one taken in peace.
+	Fixture.Combat.ObserveCombatMode(ECombatMode::Melee, Advanced);
+	TestNull(TEXT("an advanced press without a target is accepted in the new stance"), Fixture.Input(EInput::Press, 10.1));
+	Fixture.Input(EInput::Release, 10.2);
+	Fixture.Combat.ObserveCombatMode(ECombatMode::Melee, 0);
+	TestNull(TEXT("turning the option off within the stance keeps the latch until the next mode change"),
+		Fixture.Input(EInput::Press, 10.3));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeMeleeApproachReplyTest, "Mattekar.NativeCore.Combat.MeleeApproachReply",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeMeleeApproachReplyTest::RunTest(const FString&)
+{
+	using AcCore::ECombatMode;
+	using EInput = EAcNativeCombatInputKind;
+	FStanceAttackFixture Approach;
+	FStanceAttackFixture Unanswered;
+	if (!TestTrue(TEXT("the matched approach fixture sends an attack"), Approach.SendMeleeAttack()) ||
+		!TestTrue(TEXT("the unmatched approach fixture sends an attack"), Unanswered.SendMeleeAttack()))
+	{
+		return false;
+	}
+
+	Approach.Combat.ObserveMoveToObject(Approach.Target);
+	Unanswered.Combat.ObserveMoveToObject(Unanswered.Target + 1);
+	TestNotNull(TEXT("movement to another target leaves the request timeout armed"), Unanswered.Advance(25.7).Notice);
+	TestNull(TEXT("the unanswered request timeout releases input"), Unanswered.Input(EInput::Press, 25.8));
+
+	TestNull(TEXT("the accepted approach is still waiting at sixty seconds"), Approach.Advance(70.6).Notice);
+	const AcCombatBar Pending = Approach.Combat.MakeBar(ECombatMode::Melee, 70.6, 0, std::nullopt);
+	TestTrue(TEXT("the approach holds the reply flag"), (Pending.flags & AC_COMBAT_BAR_SERVER_PENDING) != 0);
+	TestFalse(TEXT("the approach does not start a swing"), Approach.Combat.IsAttacking());
+	TestNotNull(TEXT("the accepted approach blocks a duplicate manual request"), Approach.Input(EInput::Press, 70.7));
+	TestTrue(TEXT("server acknowledges the swing"), Approach.ObserveCombatEvent({0xF7B0, Approach.Player, 2, 0x01B8}));
+	TestNull(TEXT("a commenced swing is governed by the server"), Approach.Advance(70.8).Notice);
+	TestTrue(TEXT("the swing is active"), Approach.Combat.IsAttacking());
+	TestTrue(TEXT("server completes the swing"),
+		Approach.ObserveCombatEvent({0xF7B0, Approach.Player, 3, 0x01A7, 0}));
+	TestNull(TEXT("completion allows a new attack"), Approach.Input(EInput::Press, 70.9));
+
+	FStanceAttackFixture Cancelled;
+	if (!TestTrue(TEXT("the cancelled approach fixture sends an attack"), Cancelled.SendMeleeAttack()))
+	{
+		return false;
+	}
+	Cancelled.Combat.ObserveMoveToObject(Cancelled.Target);
+	constexpr uint64 Repeat = uint64{1} << AC_PLAYER_OPTION_AUTO_REPEAT_ATTACK;
+	const FAcNativeCombatStep Cancel = Cancelled.Combat.Advance(Cancelled.World, Cancelled.Motion, 0,
+		Repeat, Cancelled.Sequence, 27.0);
+	TestTrue(TEXT("retargeting cancels an acknowledged approach"), Cancel.Bytes == AcCore::EncodeCancelAttack(Cancelled.Sequence));
+	TestTrue(TEXT("the server finishes the cancelled approach"),
+		Cancelled.ObserveCombatEvent({0xF7B0, Cancelled.Player, 2, 0x01A7, 0x36}));
+	TestTrue(TEXT("the cancellation does not send twice"), Cancelled.Advance(27.1).Bytes.empty());
+	TestNull(TEXT("the cancelled approach releases input"), Cancelled.Input(EInput::Press, 27.2));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativePluginAttackRequestTest, "Mattekar.NativeCore.Combat.PluginAttackRequest",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativePluginAttackRequestTest::RunTest(const FString&)
+{
+	using EInput = EAcNativeCombatInputKind;
+	// A Decal plugin's melee request (#7033): requested power, press with a height, and an immediate release.
+	// Begin and End are separate session requests, so a combat step may run between them or not.
+	for (const bool bStepBetween : {false, true})
+	{
+		FStanceAttackFixture Fixture;
+		if (!TestTrue(TEXT("melee fixture initializes"), Fixture.Initialize() && Fixture.Confirm(AcCore::ECombatMode::Melee)))
+		{
+			return false;
+		}
+		Fixture.Motion.PendingActionCount = 0;
+		Fixture.Advance(10.0);
+		const auto Apply = [&Fixture](EInput Kind, uint32 Height, float Power)
+		{
+			return Fixture.Combat.ApplyInput({Kind, Height, Power}, Fixture.World, Fixture.Motion, Fixture.Selection, 10.0);
+		};
+		TestNull(TEXT("the requested power applies"), Apply(EInput::Power, 0, 0.8f));
+		TestNull(TEXT("the press is accepted"), Apply(EInput::Press, AC_ATK_HEIGHT_MEDIUM, 0.0f));
+		if (bStepBetween)
+		{
+			TestTrue(TEXT("a step between the requests starts the build"), Fixture.Advance(10.0).Bytes.empty());
+		}
+		TestNull(TEXT("the immediate release is accepted"), Apply(EInput::Release, 0, 0.0f));
+		TestTrue(TEXT("the step after the release sends nothing yet"), Fixture.Advance(10.0).Bytes.empty());
+		TestTrue(TEXT("nothing goes before the charge reaches the requested power"), Fixture.Advance(10.7).Bytes.empty());
+		TestTrue(TEXT("the attack goes once at the pressed height and requested power"),
+			Fixture.Advance(10.85).Bytes == AcCore::EncodeTargetedMeleeAttack(Fixture.Sequence,
+				{Fixture.Target, AC_ATK_HEIGHT_MEDIUM, 0.8f}));
+		TestTrue(TEXT("it does not send twice"), Fixture.Advance(11.0).Bytes.empty());
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeAbortAutomaticAttackTest, "Mattekar.NativeCore.Combat.AbortAutomaticAttack",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeAbortAutomaticAttackTest::RunTest(const FString&)
+{
+	using EInput = EAcNativeCombatInputKind;
+	FStanceAttackFixture Idle;
+	Idle.Input(EInput::Cancel, 10.0);
+	TestTrue(TEXT("idle cancellation emits nothing"), Idle.Advance(10.0).Bytes.empty());
+	for (const bool bBuild : {false, true})
+	{
+		FStanceAttackFixture Pending;
+		if (!TestTrue(TEXT("pending fixture initializes"), Pending.Initialize()
+			&& Pending.Confirm(AcCore::ECombatMode::Melee)))
+		{
+			return false;
+		}
+		Pending.Motion.PendingActionCount = 0;
+		Pending.Input(EInput::Press, 10.0);
+		if (bBuild)
+		{
+			Pending.Advance(10.0);
+		}
+		Pending.Input(EInput::Cancel, 10.1);
+		Pending.Input(EInput::Cancel, 10.1);
+		TestTrue(TEXT("waiting and building abort exactly once"),
+			Pending.Advance(10.1).Bytes == AcCore::EncodeCancelAttack(Pending.Sequence));
+		TestTrue(TEXT("aborted input cannot mature later"), Pending.Advance(11.0).Bytes.empty());
+	}
+	for (const bool bCommenced : {false, true})
+	{
+		FStanceAttackFixture Sent;
+		if (!TestTrue(TEXT("sent attack fixture initializes"), Sent.SendMeleeAttack()))
+		{
+			return false;
+		}
+		if (bCommenced)
+		{
+			TestTrue(TEXT("server commences the attack"), Sent.ObserveCombatEvent({0xF7B0, Sent.Player, 2, 0x01B8}));
+		}
+		Sent.Input(EInput::Cancel, 10.7);
+		TestTrue(TEXT("pending reply and active swing use ordinary cancellation"),
+			Sent.Advance(10.7).Bytes == AcCore::EncodeCancelAttack(Sent.Sequence));
+		TestTrue(TEXT("cancellation is not sent twice"), Sent.Advance(10.8).Bytes.empty());
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeRepeatAttackPowerTest, "Mattekar.NativeCore.Combat.RepeatAttackPower",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeRepeatAttackPowerTest::RunTest(const FString&)
+{
+	using AcCore::ECombatMode;
+	using EInput = EAcNativeCombatInputKind;
+	constexpr uint64 Repeat = uint64{1} << AC_PLAYER_OPTION_AUTO_REPEAT_ATTACK;
+
+	for (const ECombatMode Mode : {ECombatMode::Melee, ECombatMode::Missile})
+	{
+		FStanceAttackFixture Fixture;
+		if (!TestTrue(TEXT("physical stance is ready"), Fixture.Initialize(Mode) && Fixture.Confirm(Mode)))
+		{
+			return false;
+		}
+		Fixture.Motion.PendingActionCount = 0;
+		const auto ExpectedAttack = [&Fixture, Mode](float Power)
+		{
+			const AcCore::FTargetedAttack Attack{Fixture.Target, AC_ATK_HEIGHT_LOW, Power};
+			return Mode == ECombatMode::Melee ? AcCore::EncodeTargetedMeleeAttack(Fixture.Sequence, Attack) :
+				AcCore::EncodeTargetedMissileAttack(Fixture.Sequence, Attack);
+		};
+		const auto Bar = [&Fixture, Mode](double Now)
+		{
+			return Fixture.Combat.MakeBar(Mode, Now, Repeat, std::nullopt);
+		};
+
+		Fixture.Advance(10.0, Repeat);
+		TestNull(TEXT("initial press is accepted"), Fixture.Input(EInput::Press, 10.0));
+		Fixture.Advance(10.0, Repeat);
+		Fixture.Input(EInput::Release, 10.1);
+		TestTrue(TEXT("manual request uses the starting power"),
+			Fixture.Advance(10.5, Repeat).Bytes == ExpectedAttack(0.5f));
+		TestTrue(TEXT("initial swing commences"),
+			Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, 2, 0x01B8}));
+		TestTrue(TEXT("initial swing completes"),
+			Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, 3, 0x01A7, 0}));
+		TestTrue(TEXT("unchanged power needs no new request"), Fixture.Advance(11.0, Repeat).Bytes.empty());
+		TestEqual(TEXT("repeat meter resets at completion"), Bar(11.0).charge_power, 0.0f);
+		TestTrue(TEXT("repeat uses the standard combat meter"),
+			Bar(11.25).power_bar_mode == AC_POWER_BAR_COMBAT && (Bar(11.25).flags & AC_COMBAT_BAR_BUILDING) != 0);
+		TestEqual(TEXT("repeat meter builds before the next swing"), Bar(11.25).charge_power, 0.25f);
+
+		TestTrue(TEXT("server commences its queued swing"),
+			Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, 4, 0x01B8}));
+		Fixture.Advance(11.25, Repeat);
+		TestEqual(TEXT("meter holds the level reached at commence"), Bar(11.5).charge_power, 0.25f);
+		Fixture.Combat.ApplyInput({EInput::Power, 0, 0.75f}, Fixture.World, Fixture.Motion, Fixture.Selection, 11.5);
+		TestTrue(TEXT("a slider edit during a swing sends nothing"), Fixture.Advance(11.5, Repeat).Bytes.empty());
+		TestTrue(TEXT("queued swing completes"),
+			Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, 5, 0x01A7, 0}));
+		Fixture.Motion.bAvailable = false;
+		TestTrue(TEXT("completion waits for transient motion unavailability"), Fixture.Advance(12.0, Repeat).Bytes.empty());
+		TestEqual(TEXT("repeat meter restarts while the update waits"), Bar(12.0).charge_power, 0.0f);
+		Fixture.Motion.bAvailable = true;
+		TestTrue(TEXT("readiness sends the pending power at the existing target, height and stance"),
+			Fixture.Advance(12.25, Repeat).Bytes == ExpectedAttack(0.75f));
+		TestFalse(TEXT("a power update adds no manual reply wait"), Fixture.Combat.IsAwaitingAttackReply());
+		TestEqual(TEXT("retry preserves the meter build already in progress"), Bar(12.25).charge_power, 0.25f);
+		TestTrue(TEXT("the same slider change sends once"), Fixture.Advance(12.5, Repeat).Bytes.empty());
+		TestEqual(TEXT("updated repeat builds to the new power"), Bar(12.75).charge_power, 0.75f);
+
+		Fixture.Combat.ApplyInput({EInput::Power, 0, 0.25f}, Fixture.World, Fixture.Motion, Fixture.Selection, 12.8);
+		Fixture.Motion.bAvailable = false;
+		TestTrue(TEXT("next successful completion enters the retry path"),
+			Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, 6, 0x01A7, 0}));
+		TestTrue(TEXT("the changed power still waits"), Fixture.Advance(12.8, Repeat).Bytes.empty());
+		TestTrue(TEXT("server refuses the repeat"),
+			Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, 7, 0x01A7, 0x36}));
+		Fixture.Motion.bAvailable = true;
+		TestTrue(TEXT("failed completion cancels the repeat instead of resending"),
+			Fixture.Advance(12.9, Repeat).Bytes == AcCore::EncodeCancelAttack(Fixture.Sequence));
+		TestEqual(TEXT("cancellation clears the repeat meter"), Bar(12.9).charge_power, 0.0f);
+		TestTrue(TEXT("cancelled repeat sends nothing on later ticks"), Fixture.Advance(13.0, Repeat).Bytes.empty());
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeHoldChargeTest, "Mattekar.NativeCore.Combat.HoldChargesPastSlider",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// #7147: held past the slider, the attack goes at the charge reached when the key comes up (retail's release takes
+// max(charge, slider)), followed at once by the same request at the slider's power, as retail's release sends it.
+bool FAcNativeHoldChargeTest::RunTest(const FString&)
+{
+	using AcCore::ECombatMode;
+	using EInput = EAcNativeCombatInputKind;
+	constexpr uint64 Repeat = uint64{1} << AC_PLAYER_OPTION_AUTO_REPEAT_ATTACK;
+
+	for (const ECombatMode Mode : {ECombatMode::Melee, ECombatMode::Missile})
+	{
+		for (const uint64 Options : {uint64{0}, Repeat})
+		{
+			FStanceAttackFixture Fixture;
+			if (!TestTrue(TEXT("physical stance is ready"), Fixture.Initialize(Mode) && Fixture.Confirm(Mode)))
+			{
+				return false;
+			}
+			Fixture.Motion.PendingActionCount = 0;
+			const auto ExpectedAttack = [&Fixture, Mode](float Power)
+			{
+				const AcCore::FTargetedAttack Attack{Fixture.Target, AC_ATK_HEIGHT_LOW, Power};
+				return Mode == ECombatMode::Melee ? AcCore::EncodeTargetedMeleeAttack(Fixture.Sequence, Attack) :
+					AcCore::EncodeTargetedMissileAttack(Fixture.Sequence, Attack);
+			};
+			Fixture.Combat.ApplyInput({EInput::Power, 0, 0.25f}, Fixture.World, Fixture.Motion, Fixture.Selection, 10.0);
+			Fixture.Advance(10.0, Options);
+			TestNull(TEXT("the press is accepted"), Fixture.Input(EInput::Press, 10.0));
+			Fixture.Advance(10.0, Options);
+			TestTrue(TEXT("nothing goes while the key is held past the slider"), Fixture.Advance(10.7, Options).Bytes.empty());
+			TestEqual(TEXT("the meter climbs past the slider"),
+				Fixture.Combat.MakeBar(Mode, 10.7, Options, std::nullopt).charge_power, 0.7f, 0.001f);
+			Fixture.Input(EInput::Release, 10.7);
+			TestTrue(TEXT("the release goes at the charge reached, not the slider"),
+				Fixture.Advance(10.75, Options).Bytes == ExpectedAttack(0.7f));
+			// Retail follows it at once with the slider's power, which the server queues for a repeat.
+			TestTrue(TEXT("the same request follows at the slider's power"),
+				Fixture.Advance(10.8, Options).Bytes == ExpectedAttack(0.25f));
+			TestTrue(TEXT("the follow-up goes once"), Fixture.Advance(10.85, Options).Bytes.empty());
+			TestTrue(TEXT("the swing commences"), Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, 2, 0x01B8}));
+			TestTrue(TEXT("the swing completes"), Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, 3, 0x01A7, 0}));
+			TestTrue(TEXT("the repeat needs no refresh: the server already has the slider's power"),
+				Fixture.Advance(11.5, Options).Bytes.empty());
+		}
+	}
+
+	// A new selection between the charged send and its follow-up cancels the attack under auto-repeat; the follow-up
+	// must not then go to the old target.
+	FStanceAttackFixture Fixture;
+	if (!TestTrue(TEXT("melee stance is ready"), Fixture.Initialize(ECombatMode::Melee) &&
+		Fixture.Confirm(ECombatMode::Melee)))
+	{
+		return false;
+	}
+	Fixture.Motion.PendingActionCount = 0;
+	Fixture.Combat.ApplyInput({EInput::Power, 0, 0.25f}, Fixture.World, Fixture.Motion, Fixture.Selection, 10.0);
+	Fixture.Advance(10.0, Repeat);
+	TestNull(TEXT("the retarget press is accepted"), Fixture.Input(EInput::Press, 10.0));
+	Fixture.Advance(10.0, Repeat);
+	Fixture.Input(EInput::Release, 10.7);
+	TestTrue(TEXT("the charged attack goes"), Fixture.Advance(10.75, Repeat).Bytes ==
+		AcCore::EncodeTargetedMeleeAttack(Fixture.Sequence, {Fixture.Target, AC_ATK_HEIGHT_LOW, 0.7f}));
+	Fixture.Selection = 0;
+	TestTrue(TEXT("the new selection cancels the attack"),
+		Fixture.Advance(10.8, Repeat).Bytes == AcCore::EncodeCancelAttack(Fixture.Sequence));
+	TestTrue(TEXT("no follow-up goes after the cancel"), Fixture.Advance(10.85, Repeat).Bytes.empty());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeRepeatHoldChargeTest, "Mattekar.NativeCore.Combat.RepeatHoldChargesPastSlider",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// #7147: a press during an auto-repeat is kept, as retail's StartAttackRequest keeps it, and charges past the slider
+// until the key comes up. A shot that leaves the ready position mid-build cancels the repeat and restarts the build
+// once the server is done (retail's UseTime), so a held key holds missile repeats. The release, its slider follow-up
+// and the repeats after it go at the height of the key pressed, as retail's do.
+bool FAcNativeRepeatHoldChargeTest::RunTest(const FString&)
+{
+	using AcCore::ECombatMode;
+	using EInput = EAcNativeCombatInputKind;
+	constexpr uint64 Repeat = uint64{1} << AC_PLAYER_OPTION_AUTO_REPEAT_ATTACK;
+
+	for (const ECombatMode Mode : {ECombatMode::Melee, ECombatMode::Missile})
+	{
+		FStanceAttackFixture Fixture;
+		if (!TestTrue(TEXT("physical stance is ready"), Fixture.Initialize(Mode) && Fixture.Confirm(Mode)))
+		{
+			return false;
+		}
+		Fixture.Motion.PendingActionCount = 0;
+		const auto ExpectedAttack = [&Fixture, Mode](float Power, uint32 Height)
+		{
+			const AcCore::FTargetedAttack Attack{Fixture.Target, Height, Power};
+			return Mode == ECombatMode::Melee ? AcCore::EncodeTargetedMeleeAttack(Fixture.Sequence, Attack) :
+				AcCore::EncodeTargetedMissileAttack(Fixture.Sequence, Attack);
+		};
+		const auto Press = [&Fixture](uint32 Height, double Now)
+		{
+			return Fixture.Combat.ApplyInput({EInput::Press, Height}, Fixture.World, Fixture.Motion, Fixture.Selection, Now);
+		};
+		const auto Bar = [&Fixture, Mode](double Now)
+		{
+			return Fixture.Combat.MakeBar(Mode, Now, Repeat, std::nullopt);
+		};
+		constexpr uint32 Medium = AC_ATK_HEIGHT_MEDIUM;
+		constexpr uint32 Low = AC_ATK_HEIGHT_LOW;
+		Fixture.Combat.ApplyInput({EInput::Power, 0, 0.25f}, Fixture.World, Fixture.Motion, Fixture.Selection, 10.0);
+		Fixture.Advance(10.0, Repeat);
+		TestNull(TEXT("the first press is accepted"), Press(Medium, 10.0));
+		Fixture.Advance(10.0, Repeat);
+		Fixture.Input(EInput::Release, 10.1);
+		TestTrue(TEXT("the first attack goes at the slider"),
+			Fixture.Advance(10.5, Repeat).Bytes == ExpectedAttack(0.25f, Medium));
+		TestTrue(TEXT("the first swing commences"), Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, 2, 0x01B8}));
+		TestNull(TEXT("a press during the client's own swing is kept"), Press(Medium, 10.6));
+		TestTrue(TEXT("it waits for the swing to finish"), Fixture.Advance(10.9, Repeat).Bytes.empty());
+		TestEqual(TEXT("no build before the swing is done"), Bar(10.9).charge_power, 0.0f);
+		Fixture.Input(EInput::Release, 10.95);
+		const FAcNativeCombatStep LateWait = Fixture.Advance(27.0, Repeat);
+		TestTrue(TEXT("a kept press outlasts the attack deadline while the swing runs"),
+			LateWait.Bytes.empty() && !LateWait.Notice);
+		TestTrue(TEXT("the first swing completes late"),
+			Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, 3, 0x01A7, 0}));
+		// Released short of the slider before it could build: it charges to the slider and goes at the slider.
+		Fixture.Advance(27.0, Repeat);
+		TestTrue(TEXT("the kept press goes at the slider"),
+			Fixture.Advance(27.3, Repeat).Bytes == ExpectedAttack(0.25f, Medium));
+		TestTrue(TEXT("its swing commences"), Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, 4, 0x01B8}));
+		TestTrue(TEXT("its swing completes into the repeat"),
+			Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, 5, 0x01A7, 0}));
+		TestTrue(TEXT("the repeat sends nothing"), Fixture.Advance(27.5, Repeat).Bytes.empty());
+
+		TestTrue(TEXT("the server commences a repeat swing"), Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, 6, 0x01B8}));
+		TestNull(TEXT("a low press during a medium repeat swing is accepted"), Press(Low, 27.6));
+		TestTrue(TEXT("the build starts at once: the repeat is the server's"), Fixture.Advance(27.6, Repeat).Bytes.empty());
+		double Start = 27.6;
+		if (Mode == ECombatMode::Missile)
+		{
+			// The server's next shot takes the bow out of the ready position while the key is held.
+			Fixture.Motion.bForwardReady = false;
+			TestTrue(TEXT("a shot during the build cancels the repeat"),
+				Fixture.Advance(27.8, Repeat).Bytes == AcCore::EncodeCancelAttack(Fixture.Sequence));
+			Fixture.Motion.bForwardReady = true;
+			TestTrue(TEXT("the rebuild waits for the cancel's completion"), Fixture.Advance(27.9, Repeat).Bytes.empty());
+			TestEqual(TEXT("the meter restarts"), Bar(27.9).charge_power, 0.0f);
+			TestTrue(TEXT("the server finishes the cancelled shot"),
+				Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, 7, 0x01A7, 0x36}));
+			TestTrue(TEXT("the cancel leaves no second cancel"), Fixture.Advance(28.0, Repeat).Bytes.empty());
+			Start = 28.0;
+		}
+		else
+		{
+			TestTrue(TEXT("the repeat swing completes"), Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, 7, 0x01A7, 0}));
+			TestTrue(TEXT("a held key sends no slider refresh"), Fixture.Advance(28.0, Repeat).Bytes.empty());
+		}
+		TestTrue(TEXT("nothing goes while held"), Fixture.Advance(Start + 0.7, Repeat).Bytes.empty());
+		TestEqual(TEXT("the meter climbs past the slider"), Bar(Start + 0.7).charge_power, 0.7f, 0.001f);
+		Fixture.Input(EInput::Release, Start + 0.7);
+		TestTrue(TEXT("the release goes at the charge reached and the pressed key's height"),
+			Fixture.Advance(Start + 0.75, Repeat).Bytes == ExpectedAttack(0.7f, Low));
+		TestTrue(TEXT("the slider's power follows at the new height"),
+			Fixture.Advance(Start + 0.8, Repeat).Bytes == ExpectedAttack(0.25f, Low));
+		TestTrue(TEXT("the follow-up goes once"), Fixture.Advance(Start + 0.85, Repeat).Bytes.empty());
+
+		// The repeats carry on low: a slider change between them resends at the new height.
+		TestTrue(TEXT("a low repeat commences"), Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, 8, 0x01B8}));
+		TestTrue(TEXT("a low repeat completes"), Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, 9, 0x01A7, 0}));
+		Fixture.Combat.ApplyInput({EInput::Power, 0, 0.5f}, Fixture.World, Fixture.Motion, Fixture.Selection, Start + 1.0);
+		TestTrue(TEXT("the repeat's slider resend keeps the new height"),
+			Fixture.Advance(Start + 1.0, Repeat).Bytes == ExpectedAttack(0.5f, Low));
+	}
+
+	// A repeat cancel the server never answers holds the kept press back only until its own wait is over.
+	FStanceAttackFixture Fixture;
+	if (!TestTrue(TEXT("missile stance is ready"), Fixture.Initialize(ECombatMode::Missile) &&
+		Fixture.Confirm(ECombatMode::Missile)))
+	{
+		return false;
+	}
+	Fixture.Motion.PendingActionCount = 0;
+	Fixture.Combat.ApplyInput({EInput::Power, 0, 0.25f}, Fixture.World, Fixture.Motion, Fixture.Selection, 10.0);
+	Fixture.Advance(10.0, Repeat);
+	Fixture.Input(EInput::Press, 10.0);
+	Fixture.Advance(10.0, Repeat);
+	Fixture.Input(EInput::Release, 10.1);
+	TestFalse(TEXT("the first shot goes"), Fixture.Advance(10.5, Repeat).Bytes.empty());
+	TestTrue(TEXT("the first shot commences"), Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, 2, 0x01B8}));
+	TestTrue(TEXT("the first shot completes into the repeat"),
+		Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, 3, 0x01A7, 0}));
+	Fixture.Advance(10.6, Repeat);
+	TestNull(TEXT("a press during the repeat is accepted"), Fixture.Input(EInput::Press, 10.7));
+	Fixture.Advance(10.7, Repeat);
+	Fixture.Motion.bForwardReady = false;
+	TestTrue(TEXT("leaving the ready position cancels the repeat"),
+		Fixture.Advance(10.8, Repeat).Bytes == AcCore::EncodeCancelAttack(Fixture.Sequence));
+	Fixture.Motion.bForwardReady = true;
+	const FAcNativeCombatStep Held = Fixture.Advance(20.0, Repeat);
+	TestTrue(TEXT("the press waits for the cancel's answer"), Held.Bytes.empty() && !Held.Notice);
+	TestEqual(TEXT("no build while the cancel is unanswered"),
+		Fixture.Combat.MakeBar(ECombatMode::Missile, 20.0, Repeat, std::nullopt).charge_power, 0.0f);
+	const FAcNativeCombatStep Released = Fixture.Advance(26.0, Repeat);
+	TestTrue(TEXT("past the cancel's wait the press builds"), Released.Bytes.empty() && !Released.Notice);
+	Fixture.Input(EInput::Release, 26.7);
+	TestTrue(TEXT("and goes at the charge reached"), Fixture.Advance(26.75, Repeat).Bytes ==
+		AcCore::EncodeTargetedMissileAttack(Fixture.Sequence, {Fixture.Target, AC_ATK_HEIGHT_LOW, 0.7f}));
+	return true;
+}
+
+#endif

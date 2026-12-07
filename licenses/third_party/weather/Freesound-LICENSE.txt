@@ -1,0 +1,14 @@
+Weather recordings from Freesound. Each source page displays Creative Commons 0 (CC0-1.0),
+verified 2026-10-09.
+License: https://creativecommons.org/publicdomain/zero/1.0/
+Legal code: https://creativecommons.org/publicdomain/zero/1.0/legalcode
+
+rain.wav: "Light Rain" by soundrecorder7, https://freesound.org/people/soundrecorder7/sounds/167034/
+thunder_near_1.wav: "Heavy Thunder Strike - no Rain - QUADRO.wav" by BlueDelta,
+  https://freesound.org/people/BlueDelta/sounds/446753/
+thunder_near_2.wav: "sfx_thunder blast.wav" by bajko, https://freesound.org/people/bajko/sounds/399656/
+thunder_far_1.wav: "Thunder Clap OWB KY 441x16.wav" by Dave Welsh,
+  https://freesound.org/people/Dave%20Welsh/sounds/194364/
+
+Original recordings are preserved in the private art repository. Shipped copies are PCM16,
+trimmed, filtered, resampled, faded or looped, and leveled.

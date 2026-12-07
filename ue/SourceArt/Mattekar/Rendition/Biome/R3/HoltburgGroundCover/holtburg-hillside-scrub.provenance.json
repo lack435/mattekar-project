@@ -1,0 +1,71 @@
+{
+  "asset_id": "holtburg-hillside-scrub",
+  "authored_revision": 1,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_holtburg_hillside_scrub.py",
+    "export_collection": "AUTHORED_EXPORT",
+    "object": "SM_HoltburgHillsideScrub",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Low leafy hillside scrub",
+  "export": {
+    "format": "glb",
+    "relative_path": "exports/holtburg-hillside-scrub/holtburg-hillside-scrub.glb",
+    "sha256": "0ccb91fa8af94ca3597789465329da1f0e9647a08cdb976781c9460090798818"
+  },
+  "geometry": {
+    "bounds": {
+      "max_m": [
+        0.8454964,
+        0.803818,
+        0.6798509
+      ],
+      "min_m": [
+        -1.0256646,
+        -0.971731,
+        0.008
+      ],
+      "size_m": [
+        1.871161,
+        1.7755491,
+        0.6718509
+      ]
+    },
+    "layer": "Meso",
+    "pivot_convention": "bottom-centered",
+    "placement_note": "Open folded leaves on thin stems, without a trunk or solid core.",
+    "triangles": 1280,
+    "vertices": 1696,
+    "wind_color_attribute": "COLOR_0",
+    "wind_color_channel": "A"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "relative_path": "exports/holtburg-hillside-scrub/holtburg-hillside-scrub.mesh.json",
+    "schema": "mattekar.authored-static-mesh.v1",
+    "sha256": "4936b61a08e59a68257a67621434b2e54bf2d076d767b3ca9a661816bce04475"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "Original folded leaves and thin stem construction; no reference inputs.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "Accepted by the user for the Holtburg scene and automatic integration; existing authored geometry retained."
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/holtburg-hillside-scrub/holtburg-hillside-scrub.blend",
+    "scripts/blender/generate_temperate_forest_kit.py",
+    "scripts/blender/generate_holtburg_hillside_scrub.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "integrated"
+}

@@ -1,0 +1,52 @@
+{
+  "entries": [
+    {
+      "class_flags": 52,
+      "clearance_cm": 2400,
+      "disposition": "exact",
+      "key": "setup/0x020001b3",
+      "maximum_z_cm": 600,
+      "minimum_z_cm": -100,
+      "primitives": [{"center_x_cm": 0, "center_y_cm": 0, "radius_cm": 500, "shape": "circle"}],
+      "review_revision": 1,
+      "source_revision": 1
+    },
+    {
+      "class_flags": 104,
+      "clearance_cm": 2400,
+      "disposition": "exact",
+      "key": "setup/0x020002ee",
+      "maximum_z_cm": 800,
+      "minimum_z_cm": -100,
+      "primitives": [{"center_x_cm": 0, "center_y_cm": 0, "radius_cm": 500, "shape": "circle"}],
+      "review_revision": 1,
+      "source_revision": 1
+    },
+    {
+      "class_flags": 33,
+      "clearance_cm": 2400,
+      "disposition": "exact",
+      "key": "setup/0x020019ff",
+      "maximum_z_cm": 350,
+      "minimum_z_cm": -50,
+      "primitives": [{"a_x_cm": -600, "a_y_cm": 0, "b_x_cm": 600, "b_y_cm": 0, "radius_cm": 250, "shape": "capsule"}],
+      "review_revision": 1,
+      "source_revision": 1
+    },
+    {
+      "class_flags": 0,
+      "clearance_cm": 2400,
+      "disposition": "unknown",
+      "key": "semantic/unknown",
+      "maximum_z_cm": 100000,
+      "minimum_z_cm": 0,
+      "primitive": {"center_x_cm": 0, "center_y_cm": 0, "radius_cm": 2400, "shape": "circle"},
+      "review_revision": 1,
+      "source_revision": 1
+    }
+  ],
+  "limitation": "Reviewed live identities cover representative door, Town Network portal, and lifestone use/select witnesses; unreviewed gameplay identities remain fail-closed Unknown",
+  "revision": 1,
+  "schema": "mattekar.biome-semantic-clearance.v1",
+  "unknown_disposition": "broad-keepout-omit-meso"
+}

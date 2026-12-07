@@ -1,0 +1,115 @@
+using System.Windows;
+
+namespace ACSetupWizard;
+
+/// <summary>
+/// Entry point. Parses CLI overrides before showing the window:
+///   --dat &lt;dir&gt;        pre-fill the AC install / DAT folder
+///   --root &lt;dir&gt;       install root (default: %LocalAppData%\Mattekar)
+///   --channel &lt;url|stable|beta&gt;  channel to install from: a URL, or a channel on the usual
+///                      host (default: update.json's channel, else the one built into the setup
+///                      players download)
+///   --trust-key &lt;file&gt; release public key (DER or base64); accepted only for a loopback
+///                      channel -- the release rehearsal's throwaway key
+///   --map-manifest &lt;path|url&gt;  world-map delivery manifest (default: the release's)
+///   --map-catalog &lt;path|url&gt;   supported-source manifest catalog
+///   --map-import &lt;dir&gt;         offline volume folder for that manifest
+///   --auto             headless: install and exit with its code (0 ok / 1 step failed /
+///                      2 bad or untrusted input, or refused before download: install root too
+///                      long, not enough disk space). Used for e2e testing and
+///                      scripted installs.
+///   --accept-terms     agree to the player terms (TERMS.md); --auto requires it, as the window
+///                      requires its checkbox
+///   --check-update     the launch-time check the Mattekar.exe front door runs: offer a newer
+///                      release on the player's channel and install it if accepted; exits 10 when
+///                      current.json changed (to a newer release, or an older one after a channel
+///                      switch), else 0 (play what is installed).
+///                      The root defaults to the one this setup copy lives in.
+///   --apply-update &lt;version&gt;  what --check-update runs once the player accepts: the offered
+///                      release's own setup, staged under &lt;root&gt;\updater\ (#3771), applies the
+///                      update to that version if the channel still offers it, without asking;
+///                      same exit codes. Frozen: every setup ever shipped starts it this way, with
+///                      --root (and --auto when headless).
+///   --uninstall       remove the install (what Apps &amp; Features runs): asks first, refuses while
+///                      Mattekar runs, keeps Saved\ and MattekarHost.cfg unless the player says otherwise.
+///                      The root defaults to the one this setup copy lives in. Exits 0 removed, 1 some
+///                      files could not be removed, 2 refused, 3 cancelled.
+///   --quiet            with --uninstall: ask nothing, keep the player's settings
+///   --remove-settings  with --uninstall --quiet: remove Saved\ and MattekarHost.cfg too
+/// </summary>
+public partial class App : Application
+{
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+
+        var opts = new StartOptions();
+        for (int i = 0; i < e.Args.Length; i++)
+        {
+            switch (e.Args[i])
+            {
+                case "--dat" when i + 1 < e.Args.Length: opts.DatDir = e.Args[++i]; break;
+                case "--root" when i + 1 < e.Args.Length: opts.Root = e.Args[++i]; break;
+                case "--channel" when i + 1 < e.Args.Length: opts.ChannelUrl = e.Args[++i]; break;
+                case "--trust-key" when i + 1 < e.Args.Length: opts.TrustKeyPath = e.Args[++i]; break;
+                case "--map-manifest" when i + 1 < e.Args.Length: opts.MapManifestPathOrUrl = e.Args[++i]; break;
+                case "--map-catalog" when i + 1 < e.Args.Length: opts.MapCatalogPathOrUrl = e.Args[++i]; break;
+                case "--map-import" when i + 1 < e.Args.Length: opts.MapImportDir = e.Args[++i]; break;
+                case "--auto": opts.Auto = true; break;
+                case "--accept-terms": opts.AcceptTerms = true; break;
+                case "--check-update": opts.CheckUpdate = true; break;
+                case UpdateHandoff.ApplyUpdateOption when i + 1 < e.Args.Length: opts.ApplyUpdate = e.Args[++i]; break;
+                case "--uninstall": opts.Uninstall = true; break;
+                case "--quiet": opts.Quiet = true; break;
+                case "--remove-settings": opts.RemoveSettings = true; break;
+            }
+        }
+
+        if (opts.Uninstall)
+        {
+            // Dialogs only (none with --quiet); the command decides when to exit.
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            UninstallCommand.Run(opts);
+            return;
+        }
+        var win = new MainWindow(opts);
+        if (opts.CheckUpdate || opts.ApplyUpdate is not null)
+        {
+            // No window unless an update is accepted; the check decides when to exit.
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            win.RunCheckUpdate();
+        }
+        else if (opts.Auto)
+        {
+            // Headless: never show the window; MainWindow drives the run and calls
+            // Shutdown(exitCode) when the pipeline finishes. The default ShutdownMode
+            // (OnLastWindowClose) would exit IMMEDIATELY here -- no window ever opens
+            // and OnStartup returns before the async run completes, orphaning the
+            // spawned processor -- so shutdown must be explicit-only in this mode.
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            win.RunAuto();
+        }
+        else
+        {
+            win.Show();
+        }
+    }
+}
+
+public sealed class StartOptions
+{
+    public string? DatDir;
+    public string? Root;                // --root: the ADR 0047 install root
+    public string? ChannelUrl;          // --channel: <base>/channels/<channel>.json
+    public string? TrustKeyPath;        // --trust-key: loopback-only release public key
+    public string? MapManifestPathOrUrl; // --map-manifest: world-map transport manifest
+    public string? MapCatalogPathOrUrl;  // --map-catalog: supported-source manifest catalog
+    public string? MapImportDir;         // --map-import: fixed-name offline volume directory
+    public bool Auto;
+    public bool AcceptTerms;            // --accept-terms: the player terms, agreed for a headless install
+    public bool CheckUpdate;
+    public string? ApplyUpdate;         // --apply-update: the version a handed-over update applies
+    public bool Uninstall;              // --uninstall: remove the install (Apps & Features runs it)
+    public bool Quiet;                  // --quiet: an uninstall that asks nothing
+    public bool RemoveSettings;         // --remove-settings: a quiet uninstall also removes Saved\ and the cfg
+}

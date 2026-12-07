@@ -1,0 +1,72 @@
+{
+  "asset_id": "herb-damiana",
+  "authored_revision": 1,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_desert_corner.py",
+    "export_collection": "AUTHORED_EXPORT",
+    "object": "SM_HerbDamiana",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Damiana",
+  "export": {
+    "format": "glb",
+    "relative_path": "exports/desert-corner/herb-damiana.glb",
+    "sha256": "41317a70349b646b35452b089b983e15c0acb98295754d9549afb7b01bff63b7"
+  },
+  "geometry": {
+    "bounds": {
+      "max_m": [
+        0.226552,
+        0.2377691,
+        0.5281338
+      ],
+      "min_m": [
+        -0.292792,
+        -0.243526,
+        0.0020956
+      ],
+      "size_m": [
+        0.519344,
+        0.4812951,
+        0.5260382
+      ]
+    },
+    "layer": "Micro",
+    "pivot_convention": "bottom-centered",
+    "placement_note": "Low branched shrub, small toothed leaves and yellow flowers. Collisionless decorative dressing only.",
+    "triangles": 2252,
+    "vertices": 1933,
+    "wind_color_attribute": "COLOR_0",
+    "wind_color_channel": "A"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "relative_path": "exports/desert-corner/herb-damiana.mesh.json",
+    "schema": "mattekar.authored-static-mesh.v1",
+    "sha256": "343dca29ec5a7b05623040728e3b826118f3dcee7728c507f2ccedcc4a7256e9"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "Original geometry and vertex colors from written botanical/mineral art direction. No retail or mockup pixels, geometry, textures, reference paths or extracted measurements are generator inputs.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "Selected for bounded desert-corner integration; live art evaluation remains separate from geometry validation. No mature resin trees, harvesting or gameplay behavior."
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/desert-corner/desert-corner.blend",
+    "scripts/blender/generate_temperate_forest_kit.py",
+    "scripts/blender/generate_desert_corner.py",
+    "scripts/blender/generate_temperate_spell_botanicals.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "integrated"
+}

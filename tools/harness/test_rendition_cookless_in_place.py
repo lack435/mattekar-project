@@ -1,0 +1,220 @@
+"""ADR 0047 P0 content processor modes (tools/rendition/cookless_content_pack_v1.py):
+--in-place processes a version folder's own game\\ without copying it and never changes a file
+the release installed; --cache moves the generated export state to a folder shared by versions;
+the export fingerprint is the same whichever folder a version lives in."""
+
+import contextlib
+import io
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from tools.rendition import classic_runtime_policy_v1 as classic_runtime_policy
+from tools.rendition import cookless_content_pack_v1 as pack
+from tools.rendition import cookless_install_v1
+from tools.rendition import authority_v1 as authority
+from tools.rendition import base_manifest_v1 as base_manifest
+from tools.rendition import representation_plan_v1 as representation
+
+
+def _cache_globals():
+    """Restore the module's cache paths after a test rebinds them."""
+    return mock.patch.multiple(pack, CACHE_ROOT=pack.CACHE_ROOT, CONTENT_ACASSETS=pack.CONTENT_ACASSETS,
+                               EXPORT_SOURCE_DIR=pack.EXPORT_SOURCE_DIR,
+                               EXPORT_CACHE_PATH=pack.EXPORT_CACHE_PATH)
+
+
+class InPlaceTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name).resolve()
+        self.game = self.root / "versions" / "2026.09.26.1" / "game"
+        self.base = self.game / "Mattekar" / "Content" / "Mattekar" / "Rendition" / "Base"
+        self.base.mkdir(parents=True)
+        (self.base / "rendition_manifest.json").write_text("{}\n", encoding="ascii")
+        self.cache = self.root / "cache"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_main(self, prepare_effect=None, tiers_match=True):
+        output = io.StringIO()
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(_cache_globals())
+            stack.enter_context(mock.patch.object(pack, "base_game_source", return_value=self.game))
+            stack.enter_context(mock.patch.object(pack, "validate", return_value=True))
+            copier = stack.enter_context(mock.patch.object(pack, "install_base_game"))
+            stack.enter_context(mock.patch.object(pack, "_installed_tier_matches_bundle",
+                                                  return_value=tiers_match))
+            stack.enter_context(mock.patch.object(pack.production, "RUNTIME_LOOSE_FILES", ()))
+            stack.enter_context(mock.patch.object(pack, "stage_envcell_slot_map",
+                                                  return_value=self.root / "envcell.json"))
+            stack.enter_context(mock.patch.object(pack.manifests, "stage_particle_playback_manifests",
+                                                  return_value=()))
+            stack.enter_context(mock.patch.object(pack.classic_runtime_policy, "scope_runtime_base"))
+            stack.enter_context(mock.patch.object(pack.cookless_install_v1, "prepare_content_root",
+                                                  side_effect=AssertionError("in place never publishes")))
+            prepare = stack.enter_context(mock.patch.object(
+                pack.cookless_install_v1, "activate_in_place", return_value="content-id",
+                side_effect=prepare_effect))
+            with contextlib.redirect_stdout(output):
+                code = pack.main(["--dat", str(self.root / "dat"), "--in-place",
+                                  "--cache", str(self.cache), "--skip-export"])
+        return code, output.getvalue(), prepare, copier
+
+    def test_processes_the_release_where_it_stands_with_a_shared_cache(self):
+        code, output, prepare, copier = self.run_main()
+        self.assertEqual(code, 0, output)
+        copier.assert_not_called()  # nothing is copied in place
+        for marker in ("phase=1/3 step=validate status=ok", "phase=2/3 step=base status=ok",
+                       "phase=3/3 step=place status=ok"):
+            self.assertIn(marker, output)
+        # No Base is published: the release's Base is activated as installed; the scoped Base it
+        # is checked against lives in the cache.
+        prepare.assert_called_once_with(pack.REPO, self.game / "Mattekar" / "Content",
+                                        self.cache / "scoped-base", cache_root=self.cache)
+
+    def test_fails_if_a_release_file_changed_anyway(self):
+        def rewrite_base(*_args, **_kwargs):
+            (self.base / "rendition_manifest.json").write_text('{"changed": 1}\n', encoding="ascii")
+            return "content-id"
+
+        code, output, _prepare, _copier = self.run_main(prepare_effect=rewrite_base)
+        self.assertEqual(code, 1)
+        self.assertIn("changed the release's Base files", output)
+        self.assertIn("step=place status=fail", output)
+
+    def test_refuses_a_release_whose_tiers_do_not_match_its_base(self):
+        code, output, prepare, _copier = self.run_main(tiers_match=False)
+        self.assertEqual(code, 2)
+        self.assertIn("does not match its Base", output)
+        prepare.assert_not_called()
+
+
+class ActivateInPlaceTests(unittest.TestCase):
+    NAMES = (base_manifest.CATALOG_NAME, authority.SIDECAR_NAME, representation.SIDECAR_NAME)
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name).resolve()
+        self.content = root / "game" / "Mattekar" / "Content"
+        self.base = self.content / "Mattekar" / "Rendition" / "Base"
+        self.scoped = root / "cache" / "scoped-base"
+        for folder in (self.base, self.scoped):
+            folder.mkdir(parents=True)
+            for name in self.NAMES:
+                (folder / name).write_bytes(name.encode("ascii"))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_activates_the_installed_base_without_publishing(self):
+        with mock.patch.object(cookless_install_v1.production, "validated_base_content_id",
+                               return_value="base-id") as validated,                 mock.patch.object(cookless_install_v1.production, "publish_base_identity",
+                                  side_effect=AssertionError("never publishes")),                 mock.patch.object(cookless_install_v1, "_prepare_local_set",
+                                  return_value="content") as local:
+            self.assertEqual(cookless_install_v1.activate_in_place(
+                Path("repo"), self.content, self.scoped, cache_root=Path("cache")), "content")
+        validated.assert_called_once_with(self.base)
+        local.assert_called_once_with(Path("repo"), self.content, "base-id", cache_root=Path("cache"))
+
+    def test_a_base_that_is_not_the_scoped_one_fails_before_anything_changes(self):
+        (self.scoped / representation.SIDECAR_NAME).write_bytes(b"another policy")
+        before = {path.name: path.read_bytes() for path in self.base.iterdir()}
+        with mock.patch.object(cookless_install_v1, "_prepare_local_set") as local,                 self.assertRaisesRegex(cookless_install_v1.production.ProductionPackError,
+                                       "not the scoped runtime Base"):
+            cookless_install_v1.activate_in_place(Path("repo"), self.content, self.scoped)
+        local.assert_not_called()
+        self.assertEqual({path.name: path.read_bytes() for path in self.base.iterdir()}, before)
+
+
+class CacheAndFingerprintTests(unittest.TestCase):
+    def test_a_different_python_misses_steps_that_run_on_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            producer = Path(tmp) / "producer.py"
+            producer.write_bytes(b"print(1)")
+
+            def fingerprint(uses_datpipe: bool, version: str) -> str:
+                step = pack.ExportStep(label="s", command=("x",), outputs=(), inputs=(),
+                                       producer_inputs=(producer,), uses_datpipe=uses_datpipe)
+                with mock.patch.object(sys, "version", version):
+                    return pack._step_fingerprint(step, "dat", "datpipe")
+
+            self.assertNotEqual(fingerprint(False, "3.12.10"), fingerprint(False, "3.13.0"))
+            self.assertEqual(fingerprint(True, "3.12.10"), fingerprint(True, "3.13.0"))
+
+    def test_cache_moves_the_generated_export_state(self):
+        with tempfile.TemporaryDirectory() as tmp, _cache_globals():
+            cache = Path(tmp).resolve()
+            pack.configure_cache(cache)
+            self.assertEqual(pack.CONTENT_ACASSETS, cache / "AcAssets")
+            self.assertEqual(pack.EXPORT_SOURCE_DIR, cache / "export-source")
+            self.assertEqual(pack.EXPORT_CACHE_PATH, cache / "export-cache-v1.json")
+
+    def test_local_assembly_reads_and_works_in_the_cache(self):
+        seen = {}
+
+        class Stop(Exception):
+            pass
+
+        def catalog(path, loose_root):
+            seen["catalog"] = path
+            seen["catalog_loose"] = loose_root
+            raise Stop
+
+        def loose(path):
+            seen["loose"] = path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp)
+            with mock.patch.object(cookless_install_v1, "build_combined_catalog", side_effect=catalog), \
+                    mock.patch.object(cookless_install_v1.production, "require_runtime_loose_files",
+                                      side_effect=loose), self.assertRaises(Stop):
+                cookless_install_v1._prepare_local_set(Path(tmp) / "repo", Path(tmp) / "content", "b",
+                                                       cache_root=cache)
+        self.assertEqual(seen["catalog"], cache / "local-work" / "rendition_catalog.bin")
+        self.assertEqual(seen["loose"], cache / "AcAssets")
+        # The catalog is built from the same checked loose set.
+        self.assertEqual(seen["catalog_loose"], cache / "AcAssets")
+
+    def test_the_export_fingerprint_does_not_depend_on_where_a_version_lives(self):
+        def portable_steps(root: Path):
+            with _cache_globals(), mock.patch.object(pack, "REPO", root / "versions" / "v"), \
+                    mock.patch.object(pack, "DATPIPE_PUBLISHED", root / "versions" / "v" / "datpipe" / "datpipe.exe"), \
+                    mock.patch.object(sys, "executable", str(root / "versions" / "v" / "python" / "python.exe")):
+                pack.configure_cache(root / "cache")
+                steps = pack.cookless_export_steps(root / "dats", pack.CONTENT_ACASSETS,
+                                                   pack.EXPORT_SOURCE_DIR)
+                return [pack._portable_command(step.command) for step in steps]
+
+        with tempfile.TemporaryDirectory() as first, tempfile.TemporaryDirectory() as second:
+            a, b = portable_steps(Path(first)), portable_steps(Path(second))
+        self.assertEqual(a, b)
+        flat = " ".join(" ".join(command) for command in a)
+        self.assertIn("{loose}", flat)
+        self.assertIn("{dat}", flat)
+        self.assertNotIn(first, flat)
+
+
+class ScopedBaseTests(unittest.TestCase):
+    def test_scoped_runtime_base_is_the_authored_metadata_with_the_classic_policy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            authored, scoped = Path(tmp) / "authored", Path(tmp) / "scoped"
+            authored.mkdir()
+            (authored / base_manifest.CATALOG_NAME).write_bytes(b"catalog")
+            (authored / authority.SIDECAR_NAME).write_bytes(b"authority")
+            (authored / representation.SIDECAR_NAME).write_bytes(b"authored policy")
+            classic_runtime_policy.scope_runtime_base(authored, scoped)
+            self.assertEqual((scoped / base_manifest.CATALOG_NAME).read_bytes(), b"catalog")
+            self.assertEqual((scoped / authority.SIDECAR_NAME).read_bytes(), b"authority")
+            self.assertEqual((scoped / representation.SIDECAR_NAME).read_bytes(),
+                             classic_runtime_policy.canonical_bytes())
+            (authored / authority.SIDECAR_NAME).unlink()
+            with self.assertRaises(FileNotFoundError):
+                classic_runtime_policy.scope_runtime_base(authored, Path(tmp) / "other")
+
+
+if __name__ == "__main__":
+    unittest.main()

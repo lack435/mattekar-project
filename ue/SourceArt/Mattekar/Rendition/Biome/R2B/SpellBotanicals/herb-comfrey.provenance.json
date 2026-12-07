@@ -1,0 +1,71 @@
+{
+  "asset_id": "herb-comfrey",
+  "authored_revision": 1,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_temperate_spell_botanicals.py",
+    "export_collection": "AUTHORED_EXPORT",
+    "object": "SM_HerbComfrey",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Comfrey",
+  "export": {
+    "format": "glb",
+    "relative_path": "exports/temperate-spell-botanicals/herb-comfrey.glb",
+    "sha256": "82b89219a8791447ac59254b647bab894aafafde8423b66b7a7406a6eddebdbe"
+  },
+  "geometry": {
+    "bounds": {
+      "max_m": [
+        0.3762862,
+        0.2997936,
+        0.6944287
+      ],
+      "min_m": [
+        -0.3498564,
+        -0.3986105,
+        0.0129466
+      ],
+      "size_m": [
+        0.7261426,
+        0.6984041,
+        0.6814821
+      ]
+    },
+    "layer": "Micro",
+    "pivot_convention": "bottom-centered",
+    "placement_note": "Moist woodland margin; broad leaves and drooping purple bells. Decorative only; no pickup or collision.",
+    "triangles": 1104,
+    "vertices": 786,
+    "wind_color_attribute": "COLOR_0",
+    "wind_color_channel": "A"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "relative_path": "exports/temperate-spell-botanicals/herb-comfrey.mesh.json",
+    "schema": "mattekar.authored-static-mesh.v1",
+    "sha256": "8b0e244c38a111ad6b2ddb962c1973199347f8af6c64b6083c5f01d3f401677f"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "Original geometric construction from written botanical art direction. User-supplied item icons are inspiration only; no image pixels, retail geometry, textures or reference paths are generator inputs.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "Bounded AEAD botanical trial; not accepted biome-wide. Ginseng root remains underground. Fantasy species are original interpretations."
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/temperate-spell-botanicals/temperate-spell-botanicals.blend",
+    "scripts/blender/generate_temperate_forest_kit.py",
+    "scripts/blender/generate_temperate_spell_botanicals.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "integrated"
+}

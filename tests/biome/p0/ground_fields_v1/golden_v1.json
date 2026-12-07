@@ -1,0 +1,76 @@
+{
+  "blocks": [
+    "0xA8B4",
+    "0xA9B4"
+  ],
+  "channels": 40,
+  "file_sha256": "3d66aa5f4b8b1b1aecdace9723d7eb726900729c7d4a1745b0a2c9d48b4a0e5b",
+  "samples": [
+    {
+      "channel": "coverage.density",
+      "value": 1.0,
+      "x_cm": 3225700,
+      "y_cm": 3463000
+    },
+    {
+      "channel": "coverage.density",
+      "value": 1.7958984374999993,
+      "x_cm": 3240650,
+      "y_cm": 3463010
+    },
+    {
+      "channel": "coverage.density",
+      "value": 2.5,
+      "x_cm": 3244799,
+      "y_cm": 3463123
+    },
+    {
+      "channel": "coverage.density",
+      "value": 2.5,
+      "x_cm": 3244800,
+      "y_cm": 3463123
+    },
+    {
+      "channel": "coverage.density",
+      "value": 2.5,
+      "x_cm": 3247750,
+      "y_cm": 3465999
+    },
+    {
+      "channel": "kit/temperate-meadow.height",
+      "value": 0.5,
+      "x_cm": 3246034,
+      "y_cm": 3461678
+    },
+    {
+      "channel": "kit/temperate-meadow.height",
+      "value": 0.6977674696180555,
+      "x_cm": 3241600,
+      "y_cm": 3458000
+    },
+    {
+      "channel": "coverage.height",
+      "value": 1.5,
+      "x_cm": 3246034,
+      "y_cm": 3461678
+    },
+    {
+      "channel": "coverage.height",
+      "value": 1.0,
+      "x_cm": 3259800,
+      "y_cm": 3471000
+    },
+    {
+      "channel": "coverage.scale",
+      "value": 1.0,
+      "x_cm": 3246034,
+      "y_cm": 3461678
+    },
+    {
+      "channel": "coverage.density",
+      "value": 1.0,
+      "x_cm": 307200,
+      "y_cm": 307200
+    }
+  ]
+}

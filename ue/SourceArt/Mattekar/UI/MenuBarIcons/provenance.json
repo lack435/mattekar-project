@@ -1,0 +1,67 @@
+{
+  "schema": "mattekar.art-asset.v1",
+  "asset_id": "menu-bar-icons",
+  "display_name": "HUD menu-bar glyphs",
+  "authored_revision": 2,
+  "source_revision": "14456d16d7ff982f295320bcd77fc2cf58f23364",
+  "status": "candidate",
+  "provenance": "ProjectAuthored",
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "spdx_license": "MIT",
+  "source_files": [
+    "source/assets/menu-bar-icons/sheets/menu-icons-v3.png",
+    "source/assets/menu-bar-icons/sheets/journal-v2.png",
+    "source/assets/menu-bar-icons/sheets/edithud-v1.png",
+    "source/assets/menu-bar-icons/mask-m-monogram.svg",
+    "scripts/ui/build_menu_bar_icons.py"
+  ],
+  "reference_notes": "Original Ink Codex glyphs from written art direction; Edit HUD (#2304, candidate E1) is a window pane with a four-way move arrow; System is the product's own Mask M monogram. No retail image inputs. Only the 64 px exports are promoted: the HUD draws them mipmapped at 24 units, so the 32 px exports and the SVGs are not runtime payloads.",
+  "resolution": 64,
+  "textures": [
+    {
+      "name": "Inventory",
+      "file": "inventory_64.png",
+      "sha256": "8e42b3479f46887cc76153862d6091ce4fd56c877e49b535a37a2f4acda0299b"
+    },
+    {
+      "name": "Character",
+      "file": "character_64.png",
+      "sha256": "a9066e5efdaff9211a94bb032e61fbb9aece89334715573b60b909ffe8770449"
+    },
+    {
+      "name": "Magic",
+      "file": "magic_64.png",
+      "sha256": "b227866953364c3ae8c6894d7a773d1c60e9b9f53856524d3697ed8d6a37488f"
+    },
+    {
+      "name": "Social",
+      "file": "social_64.png",
+      "sha256": "8860c1debf7e8bc80caf8aa8cc9a6472edc30c0d8fbeb49c407bd157e27b1daa"
+    },
+    {
+      "name": "Journal",
+      "file": "journal_64.png",
+      "sha256": "bace47738f98b98fc6e377f1db6ec6aa16fc941979a5677e9f5ed370709dd580"
+    },
+    {
+      "name": "Map",
+      "file": "map_64.png",
+      "sha256": "f443b77c3e5911df690562beb2f22da5863609189dd8b509a4e83b8ee059deaf"
+    },
+    {
+      "name": "EditHud",
+      "file": "edithud_64.png",
+      "sha256": "b7153084241d9f276a55fb19b36a78ed323e82cc18be7ffec666ad74705ffbd2"
+    },
+    {
+      "name": "System",
+      "file": "system_64.png",
+      "sha256": "377d8df1c58a7454a5bc327646ab663938b5e721d75930a6cd04334af067a4c9"
+    }
+  ],
+  "review": {
+    "notes": "Set approved by the user in draft review (#2247); Edit HUD approved as E1 (#2304, art-lab PR #103); awaiting in-game visual approval."
+  }
+}

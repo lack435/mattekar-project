@@ -1,0 +1,3546 @@
+{
+  "schema": "mattekar.cursor-win32-fingerprints.v1",
+  "algorithm": "GetIconInfo/GetDIBits-top-down+ac-fnv1a64-v1",
+  "provenance": "Generated from runtime ACTX BGRA8 mip0 through the FWindowsCursor bitmap path; artwork not redistributed.",
+  "source_identity": "7e06c27b39dfb0ce6df1e138626b45dff6dfb8fa1c7d7b76e12ceaedc07177a5",
+  "bindings_digest": "6a3c50a37648c440190a02421a085e856b925a0166e074fe8ba2006a674ceed9",
+  "variant_count": 272,
+  "variants": [
+    {
+      "mapping": "busy_action",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 100,
+      "width": 20,
+      "height": 28,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "2c4e75389557df3c762c14d0e1bd57320ca1c3dd7204397df411943408889efa",
+      "win32_fingerprint": "0x8A9739258A5F231B"
+    },
+    {
+      "mapping": "busy_action",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 125,
+      "width": 25,
+      "height": 35,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "9dcbc1fcf8694f3fa1e8a4c115da548dff666c00d3eed35ca05b106526bf9fc1",
+      "win32_fingerprint": "0x250BE107D8799522"
+    },
+    {
+      "mapping": "busy_action",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 150,
+      "width": 30,
+      "height": 42,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "b858b57ba5857e30c5f4f4f869105ab00149c362d752094e5c72c8e8d416603d",
+      "win32_fingerprint": "0x4E9D2C0397E258EE"
+    },
+    {
+      "mapping": "busy_action",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 200,
+      "width": 40,
+      "height": 56,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "3a1f87cfffe1432e9dcbb319e38584d767eae05d3764d42dcede4c4226877afc",
+      "win32_fingerprint": "0x20F4265E9666D21E"
+    },
+    {
+      "mapping": "busy_action",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 100,
+      "width": 25,
+      "height": 35,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "9dcbc1fcf8694f3fa1e8a4c115da548dff666c00d3eed35ca05b106526bf9fc1",
+      "win32_fingerprint": "0x250BE107D8799522"
+    },
+    {
+      "mapping": "busy_action",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 125,
+      "width": 31,
+      "height": 44,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "73b02fe98750e4bbe0f99a95421dc0a067b9647eee3e8b47d849b528fb4dcb9e",
+      "win32_fingerprint": "0x038B4D185514E939"
+    },
+    {
+      "mapping": "busy_action",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 150,
+      "width": 38,
+      "height": 53,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "ee8d07781e47cd2831298f59da6cad2397c4dba52dca18a3cd1bc9b9d579af10",
+      "win32_fingerprint": "0xC2AE276BD454F230"
+    },
+    {
+      "mapping": "busy_action",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 200,
+      "width": 50,
+      "height": 70,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "c8191c94af7f8c1dcb32e48c2cf650e32a2c9d0378539f0a5fa5069dfe32cc79",
+      "win32_fingerprint": "0xDB1D96ABBD3EE836"
+    },
+    {
+      "mapping": "busy_action",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 100,
+      "width": 30,
+      "height": 42,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "b858b57ba5857e30c5f4f4f869105ab00149c362d752094e5c72c8e8d416603d",
+      "win32_fingerprint": "0x4E9D2C0397E258EE"
+    },
+    {
+      "mapping": "busy_action",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 125,
+      "width": 38,
+      "height": 53,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "ee8d07781e47cd2831298f59da6cad2397c4dba52dca18a3cd1bc9b9d579af10",
+      "win32_fingerprint": "0xC2AE276BD454F230"
+    },
+    {
+      "mapping": "busy_action",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 150,
+      "width": 45,
+      "height": 63,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "f93a33bf5f14f99b4c84d8bc1488869b7d2f6936a4074f2110f8dbe9a4dd0cbc",
+      "win32_fingerprint": "0x0D5D4F245AE7FD54"
+    },
+    {
+      "mapping": "busy_action",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 200,
+      "width": 60,
+      "height": 84,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "a3f40b8152bf157321020e2101e9abebc155ff2c6869d52677031a2d3b0f9ec8",
+      "win32_fingerprint": "0xEB634762D37384F8"
+    },
+    {
+      "mapping": "busy_action",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 100,
+      "width": 40,
+      "height": 56,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "3a1f87cfffe1432e9dcbb319e38584d767eae05d3764d42dcede4c4226877afc",
+      "win32_fingerprint": "0x20F4265E9666D21E"
+    },
+    {
+      "mapping": "busy_action",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 125,
+      "width": 50,
+      "height": 70,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "c8191c94af7f8c1dcb32e48c2cf650e32a2c9d0378539f0a5fa5069dfe32cc79",
+      "win32_fingerprint": "0xDB1D96ABBD3EE836"
+    },
+    {
+      "mapping": "busy_action",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 150,
+      "width": 60,
+      "height": 84,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "a3f40b8152bf157321020e2101e9abebc155ff2c6869d52677031a2d3b0f9ec8",
+      "win32_fingerprint": "0xEB634762D37384F8"
+    },
+    {
+      "mapping": "busy_action",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 200,
+      "width": 80,
+      "height": 112,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "40394d533cf4e7e70fbf86aba818cc65694e2f07c7215e2a6ee54079fcdc5a27",
+      "win32_fingerprint": "0x6488B5712F63A0CD"
+    },
+    {
+      "mapping": "busy_arrow",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 100,
+      "width": 20,
+      "height": 28,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "a36c6ba7661ec1bd7ff7e0627295e64b940f8edf6d073477e1c1bd931be1b9ad",
+      "win32_fingerprint": "0x1057FCB7FE2C8EC3"
+    },
+    {
+      "mapping": "busy_arrow",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 125,
+      "width": 25,
+      "height": 35,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "fa59ceb3d7912a32215c8991011b3195c3c6c779808883cf132940588effb470",
+      "win32_fingerprint": "0x6E57D2733D0ACF71"
+    },
+    {
+      "mapping": "busy_arrow",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 150,
+      "width": 30,
+      "height": 42,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "bc1f4b5b3d24dcfc1d7c3b57d727aa57346c6a51bd7a4765f3c590bbd1012ffa",
+      "win32_fingerprint": "0x6D0C9E37ABBB76AA"
+    },
+    {
+      "mapping": "busy_arrow",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 200,
+      "width": 40,
+      "height": 56,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "7fa425368e82f0f1ee914dd1fdbccab949bcecf400094c480caafbf9d9607f2a",
+      "win32_fingerprint": "0x45BE9937DA866C26"
+    },
+    {
+      "mapping": "busy_arrow",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 100,
+      "width": 25,
+      "height": 35,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "fa59ceb3d7912a32215c8991011b3195c3c6c779808883cf132940588effb470",
+      "win32_fingerprint": "0x6E57D2733D0ACF71"
+    },
+    {
+      "mapping": "busy_arrow",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 125,
+      "width": 31,
+      "height": 44,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "8594207b2cb4762ddc3ca2e5f58fc3e2d2e4bb553a70efa30ae97e95454974ea",
+      "win32_fingerprint": "0xA6B896504BC49AE5"
+    },
+    {
+      "mapping": "busy_arrow",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 150,
+      "width": 38,
+      "height": 53,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "29a3ba492b9d0cfeee4ab11256beee72f9a0767b17f1d30325f18bffce9f7b3e",
+      "win32_fingerprint": "0xF262892083B7EC95"
+    },
+    {
+      "mapping": "busy_arrow",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 200,
+      "width": 50,
+      "height": 70,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "b2e6bb9d30e4da54db45b3b8077999e3527eca3928a3cb86596d4401ea8a193a",
+      "win32_fingerprint": "0x149428FB19FA7A98"
+    },
+    {
+      "mapping": "busy_arrow",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 100,
+      "width": 30,
+      "height": 42,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "bc1f4b5b3d24dcfc1d7c3b57d727aa57346c6a51bd7a4765f3c590bbd1012ffa",
+      "win32_fingerprint": "0x6D0C9E37ABBB76AA"
+    },
+    {
+      "mapping": "busy_arrow",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 125,
+      "width": 38,
+      "height": 53,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "29a3ba492b9d0cfeee4ab11256beee72f9a0767b17f1d30325f18bffce9f7b3e",
+      "win32_fingerprint": "0xF262892083B7EC95"
+    },
+    {
+      "mapping": "busy_arrow",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 150,
+      "width": 45,
+      "height": 63,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "b37e592928432a58c7ef2f7c3f0d6ea46f2fd889932f1dc74fe00439b6fb8345",
+      "win32_fingerprint": "0x7731EDC5B294361A"
+    },
+    {
+      "mapping": "busy_arrow",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 200,
+      "width": 60,
+      "height": 84,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "f4f02032f10f85844bdffc20022cb535608391bb81c63aec094980fc944831a0",
+      "win32_fingerprint": "0xB2D2F9FC0794AC7F"
+    },
+    {
+      "mapping": "busy_arrow",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 100,
+      "width": 40,
+      "height": 56,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "7fa425368e82f0f1ee914dd1fdbccab949bcecf400094c480caafbf9d9607f2a",
+      "win32_fingerprint": "0x45BE9937DA866C26"
+    },
+    {
+      "mapping": "busy_arrow",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 125,
+      "width": 50,
+      "height": 70,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "b2e6bb9d30e4da54db45b3b8077999e3527eca3928a3cb86596d4401ea8a193a",
+      "win32_fingerprint": "0x149428FB19FA7A98"
+    },
+    {
+      "mapping": "busy_arrow",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 150,
+      "width": 60,
+      "height": 84,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "f4f02032f10f85844bdffc20022cb535608391bb81c63aec094980fc944831a0",
+      "win32_fingerprint": "0xB2D2F9FC0794AC7F"
+    },
+    {
+      "mapping": "busy_arrow",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 200,
+      "width": 80,
+      "height": 112,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "f5902c0516a74c7419e5675637c4a1fa334cce7bd747f0f566ef7d6f87589dd4",
+      "win32_fingerprint": "0x830F01627B43F593"
+    },
+    {
+      "mapping": "combat_action",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 100,
+      "width": 15,
+      "height": 28,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "a36db164466385d89e1851ae28e9af1237a42b4e88b593336e338d2197986eac",
+      "win32_fingerprint": "0x4AEB55FFDA189901"
+    },
+    {
+      "mapping": "combat_action",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 125,
+      "width": 19,
+      "height": 35,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "a1ab7277a63fb12f619514e83463301dcb0220ed8a1ec074919d526813f0fc1c",
+      "win32_fingerprint": "0x07B229C34F7ADB90"
+    },
+    {
+      "mapping": "combat_action",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 150,
+      "width": 23,
+      "height": 42,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "e3368cd9692d0a524015afde5337b2b97763a90a81925819dc3334c72b859c4d",
+      "win32_fingerprint": "0x064E2A99C76363BE"
+    },
+    {
+      "mapping": "combat_action",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 200,
+      "width": 30,
+      "height": 56,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "07915ad48ebc4b870c08bf8846f33ae2a7c2755929459522f237ce4c860edac4",
+      "win32_fingerprint": "0x1259B24424A9DC57"
+    },
+    {
+      "mapping": "combat_action",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 100,
+      "width": 19,
+      "height": 35,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "a1ab7277a63fb12f619514e83463301dcb0220ed8a1ec074919d526813f0fc1c",
+      "win32_fingerprint": "0x07B229C34F7ADB90"
+    },
+    {
+      "mapping": "combat_action",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 125,
+      "width": 23,
+      "height": 44,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "e2997b0011586ed158a212363c121233803076ac09ef2e1d97274d12aa45daba",
+      "win32_fingerprint": "0x2C20D6DF73A310FB"
+    },
+    {
+      "mapping": "combat_action",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 150,
+      "width": 28,
+      "height": 53,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "240f78319887322bbf1c137e32ad200024d85a15528639853106aaf9dcb64430",
+      "win32_fingerprint": "0x42BF3C4063792C13"
+    },
+    {
+      "mapping": "combat_action",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 200,
+      "width": 38,
+      "height": 70,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "6393aee14d19822f46d21093977d51b6110588e1526e130f3ff9f4585d26cd16",
+      "win32_fingerprint": "0x63069EEA0BEDB252"
+    },
+    {
+      "mapping": "combat_action",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 100,
+      "width": 23,
+      "height": 42,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "e3368cd9692d0a524015afde5337b2b97763a90a81925819dc3334c72b859c4d",
+      "win32_fingerprint": "0x064E2A99C76363BE"
+    },
+    {
+      "mapping": "combat_action",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 125,
+      "width": 28,
+      "height": 53,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "240f78319887322bbf1c137e32ad200024d85a15528639853106aaf9dcb64430",
+      "win32_fingerprint": "0x42BF3C4063792C13"
+    },
+    {
+      "mapping": "combat_action",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 150,
+      "width": 34,
+      "height": 63,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "a33d7e51feff0411ce6fc5abd3f381170e11111c163380a305e293c0f7a9df47",
+      "win32_fingerprint": "0x57D1A681E4BA66F1"
+    },
+    {
+      "mapping": "combat_action",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 200,
+      "width": 45,
+      "height": 84,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "730a6a65e0b05388155589553bf13fdc563427484fa85f1e8f66032d7dd7e161",
+      "win32_fingerprint": "0xDC263059A8D56140"
+    },
+    {
+      "mapping": "combat_action",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 100,
+      "width": 30,
+      "height": 56,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "07915ad48ebc4b870c08bf8846f33ae2a7c2755929459522f237ce4c860edac4",
+      "win32_fingerprint": "0x1259B24424A9DC57"
+    },
+    {
+      "mapping": "combat_action",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 125,
+      "width": 38,
+      "height": 70,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "6393aee14d19822f46d21093977d51b6110588e1526e130f3ff9f4585d26cd16",
+      "win32_fingerprint": "0x63069EEA0BEDB252"
+    },
+    {
+      "mapping": "combat_action",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 150,
+      "width": 45,
+      "height": 84,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "730a6a65e0b05388155589553bf13fdc563427484fa85f1e8f66032d7dd7e161",
+      "win32_fingerprint": "0xDC263059A8D56140"
+    },
+    {
+      "mapping": "combat_action",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 200,
+      "width": 60,
+      "height": 112,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "77e03c4c64f577d4823b8d17c4c01adcf4a5002be9483b60b43e23c694f5e6fb",
+      "win32_fingerprint": "0x24135C945D3740D7"
+    },
+    {
+      "mapping": "combat_arrow",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 100,
+      "width": 15,
+      "height": 28,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "14d6244c7af8551281c1f53043793f2bf613877443cece4e1a342fa673823338",
+      "win32_fingerprint": "0x4214D82E4CCD7898"
+    },
+    {
+      "mapping": "combat_arrow",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 125,
+      "width": 19,
+      "height": 35,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "9667f8e74b69666c3928f5c1655a3ae83b8668ac30fdd7cb223acaac083460e3",
+      "win32_fingerprint": "0x034144E89479DC5B"
+    },
+    {
+      "mapping": "combat_arrow",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 150,
+      "width": 23,
+      "height": 42,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "ad9bb5845dbe92591c5831665708bfd54a6f12af84a138d54e5c7500a8fa4b57",
+      "win32_fingerprint": "0x456BDC98F3D800C9"
+    },
+    {
+      "mapping": "combat_arrow",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 200,
+      "width": 30,
+      "height": 56,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "a1f4436dfc5bf1a68ed9e33a0fb78d8094ef1322ae88e2df109ccd3e289b1c3e",
+      "win32_fingerprint": "0x2A47700CAC38CEBF"
+    },
+    {
+      "mapping": "combat_arrow",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 100,
+      "width": 19,
+      "height": 35,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "9667f8e74b69666c3928f5c1655a3ae83b8668ac30fdd7cb223acaac083460e3",
+      "win32_fingerprint": "0x034144E89479DC5B"
+    },
+    {
+      "mapping": "combat_arrow",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 125,
+      "width": 23,
+      "height": 44,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "1fba6bed703a7751b84660478f02c59e48c0629ad327f2e94da15194558cff12",
+      "win32_fingerprint": "0xC1470652B3378F82"
+    },
+    {
+      "mapping": "combat_arrow",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 150,
+      "width": 28,
+      "height": 53,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "854bf5c89182c2ffef6add5bd0f67a701f68220bfabc7b0dd9a861d01649031f",
+      "win32_fingerprint": "0x520985BF195A0F54"
+    },
+    {
+      "mapping": "combat_arrow",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 200,
+      "width": 38,
+      "height": 70,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "0c4534b0a165dd9c60eea27b539bd1cc5b6bbc40ca4c1b59cea27b2022619eb6",
+      "win32_fingerprint": "0xD800EFEE3B45E22C"
+    },
+    {
+      "mapping": "combat_arrow",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 100,
+      "width": 23,
+      "height": 42,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "ad9bb5845dbe92591c5831665708bfd54a6f12af84a138d54e5c7500a8fa4b57",
+      "win32_fingerprint": "0x456BDC98F3D800C9"
+    },
+    {
+      "mapping": "combat_arrow",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 125,
+      "width": 28,
+      "height": 53,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "854bf5c89182c2ffef6add5bd0f67a701f68220bfabc7b0dd9a861d01649031f",
+      "win32_fingerprint": "0x520985BF195A0F54"
+    },
+    {
+      "mapping": "combat_arrow",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 150,
+      "width": 34,
+      "height": 63,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "23586252baaac1a3becb3e4be18095f28cd853ee84ca838480ef9ade071a1053",
+      "win32_fingerprint": "0x2A5F8770D1CCF611"
+    },
+    {
+      "mapping": "combat_arrow",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 200,
+      "width": 45,
+      "height": 84,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "7f2a085fee5aaf3cad74e64d4549a0f5f0b098a664b966115756ae12d5199f2f",
+      "win32_fingerprint": "0x627952ED495574E1"
+    },
+    {
+      "mapping": "combat_arrow",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 100,
+      "width": 30,
+      "height": 56,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "a1f4436dfc5bf1a68ed9e33a0fb78d8094ef1322ae88e2df109ccd3e289b1c3e",
+      "win32_fingerprint": "0x2A47700CAC38CEBF"
+    },
+    {
+      "mapping": "combat_arrow",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 125,
+      "width": 38,
+      "height": 70,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "0c4534b0a165dd9c60eea27b539bd1cc5b6bbc40ca4c1b59cea27b2022619eb6",
+      "win32_fingerprint": "0xD800EFEE3B45E22C"
+    },
+    {
+      "mapping": "combat_arrow",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 150,
+      "width": 45,
+      "height": 84,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "7f2a085fee5aaf3cad74e64d4549a0f5f0b098a664b966115756ae12d5199f2f",
+      "win32_fingerprint": "0x627952ED495574E1"
+    },
+    {
+      "mapping": "combat_arrow",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 200,
+      "width": 60,
+      "height": 112,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "2fb5b89487b867817273d453fe0fc7dfe0e85ca34e682da7dae48c06d4a3958b",
+      "win32_fingerprint": "0x98786768222141F7"
+    },
+    {
+      "mapping": "default_action",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 100,
+      "width": 15,
+      "height": 28,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "d609d087d034fc4d7d8a978d019c38104e21fb315ff28a111ea9174725da5f50",
+      "win32_fingerprint": "0x3E13A14DF22F5A8C"
+    },
+    {
+      "mapping": "default_action",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 125,
+      "width": 19,
+      "height": 35,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "55e92c9b38dc68b4a03ef1bd3fca5232e893d40491b1140b6f748ae395cd2f1a",
+      "win32_fingerprint": "0xE0BE90B3B82CC796"
+    },
+    {
+      "mapping": "default_action",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 150,
+      "width": 23,
+      "height": 42,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "a56fa15cc36e2b12da57a93d09b9a64de924be09eb983bbe12fdc6aead2c6a5d",
+      "win32_fingerprint": "0x8EC959B2FB71D3C6"
+    },
+    {
+      "mapping": "default_action",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 200,
+      "width": 30,
+      "height": 56,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "86cf7e3c7fd502004c2e4a4a79579ea4eb903980d8a0f9996179fa29568e0aaa",
+      "win32_fingerprint": "0xD7D18FC6EEEA4FDF"
+    },
+    {
+      "mapping": "default_action",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 100,
+      "width": 19,
+      "height": 35,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "55e92c9b38dc68b4a03ef1bd3fca5232e893d40491b1140b6f748ae395cd2f1a",
+      "win32_fingerprint": "0xE0BE90B3B82CC796"
+    },
+    {
+      "mapping": "default_action",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 125,
+      "width": 23,
+      "height": 44,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "613e20ce7ff06a029b0745adbf0e6c1550e90d50600b79f2281372988741245b",
+      "win32_fingerprint": "0xEF8BFA0CE4FB98B9"
+    },
+    {
+      "mapping": "default_action",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 150,
+      "width": 28,
+      "height": 53,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "4ab45ec547841a047074093e570355d4765e46d90499353f54a3813caf5bd3c8",
+      "win32_fingerprint": "0x515F1C5CB7FF2DFE"
+    },
+    {
+      "mapping": "default_action",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 200,
+      "width": 38,
+      "height": 70,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "b50ffc56a7d472eda055c0d7a005e21359ec7ed0d2d101af3e3071f6ae1995aa",
+      "win32_fingerprint": "0x6999BA04A167F3A4"
+    },
+    {
+      "mapping": "default_action",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 100,
+      "width": 23,
+      "height": 42,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "a56fa15cc36e2b12da57a93d09b9a64de924be09eb983bbe12fdc6aead2c6a5d",
+      "win32_fingerprint": "0x8EC959B2FB71D3C6"
+    },
+    {
+      "mapping": "default_action",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 125,
+      "width": 28,
+      "height": 53,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "4ab45ec547841a047074093e570355d4765e46d90499353f54a3813caf5bd3c8",
+      "win32_fingerprint": "0x515F1C5CB7FF2DFE"
+    },
+    {
+      "mapping": "default_action",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 150,
+      "width": 34,
+      "height": 63,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "60b99f0d773373281e4472d3e21a4d7fc57ca9182fc769f0dfcf7281abddae73",
+      "win32_fingerprint": "0x472632DB2CCB4EA9"
+    },
+    {
+      "mapping": "default_action",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 200,
+      "width": 45,
+      "height": 84,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "9d0e9a16c84b5fda5778256bb3b5a3086fec18ad4a26e88554baea97d05d60d9",
+      "win32_fingerprint": "0x2B439EF631665DEA"
+    },
+    {
+      "mapping": "default_action",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 100,
+      "width": 30,
+      "height": 56,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "86cf7e3c7fd502004c2e4a4a79579ea4eb903980d8a0f9996179fa29568e0aaa",
+      "win32_fingerprint": "0xD7D18FC6EEEA4FDF"
+    },
+    {
+      "mapping": "default_action",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 125,
+      "width": 38,
+      "height": 70,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "b50ffc56a7d472eda055c0d7a005e21359ec7ed0d2d101af3e3071f6ae1995aa",
+      "win32_fingerprint": "0x6999BA04A167F3A4"
+    },
+    {
+      "mapping": "default_action",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 150,
+      "width": 45,
+      "height": 84,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "9d0e9a16c84b5fda5778256bb3b5a3086fec18ad4a26e88554baea97d05d60d9",
+      "win32_fingerprint": "0x2B439EF631665DEA"
+    },
+    {
+      "mapping": "default_action",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 200,
+      "width": 60,
+      "height": 112,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "65aaf8fcf18ea2994605d1d5886e4badb24ca66feacd32d02c510df9b1e9f50b",
+      "win32_fingerprint": "0xCF8F03C8D738C7A7"
+    },
+    {
+      "mapping": "default_arrow",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 100,
+      "width": 15,
+      "height": 28,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "dcdd1db68c81521dd4a9d48ba279304941dca4e6c070e6fbccfaa1bff663b5aa",
+      "win32_fingerprint": "0xA27EC7554911A4DB"
+    },
+    {
+      "mapping": "default_arrow",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 125,
+      "width": 19,
+      "height": 35,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "53e6c8baf69444c2a620ea766bafa76a2b93382ecbb2908524ff97c04ff5a077",
+      "win32_fingerprint": "0x71908F284646E2FF"
+    },
+    {
+      "mapping": "default_arrow",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 150,
+      "width": 23,
+      "height": 42,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "d0c8755e0e0ed691570c2b81240285dc014d5413f4bae91e00916a2d73f2504d",
+      "win32_fingerprint": "0x3FCA6B59CC940AD5"
+    },
+    {
+      "mapping": "default_arrow",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 200,
+      "width": 30,
+      "height": 56,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "6240927165a9210a89ac51b2be03f8d19792b9d95dad57a44126bdccc2cd7309",
+      "win32_fingerprint": "0x6B11267BD2B9D1A8"
+    },
+    {
+      "mapping": "default_arrow",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 100,
+      "width": 19,
+      "height": 35,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "53e6c8baf69444c2a620ea766bafa76a2b93382ecbb2908524ff97c04ff5a077",
+      "win32_fingerprint": "0x71908F284646E2FF"
+    },
+    {
+      "mapping": "default_arrow",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 125,
+      "width": 23,
+      "height": 44,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "633c126005a6d8cc17c80df9c41a9eba7dc4feb08abc3b78b801bb2f012291a7",
+      "win32_fingerprint": "0x0F82ECC6992D0096"
+    },
+    {
+      "mapping": "default_arrow",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 150,
+      "width": 28,
+      "height": 53,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "00c9173cc6d6c5d1d30a65ae5a582ed5d660e8bf38a5c6a7e77bbaf9b0295514",
+      "win32_fingerprint": "0xA6E4DD32759732E1"
+    },
+    {
+      "mapping": "default_arrow",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 200,
+      "width": 38,
+      "height": 70,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "6a689050222e1056fe57d8b6ecf6f073dd4b1c10dab42a525a44154c7dd4137f",
+      "win32_fingerprint": "0x307DD8FC58DA8F17"
+    },
+    {
+      "mapping": "default_arrow",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 100,
+      "width": 23,
+      "height": 42,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "d0c8755e0e0ed691570c2b81240285dc014d5413f4bae91e00916a2d73f2504d",
+      "win32_fingerprint": "0x3FCA6B59CC940AD5"
+    },
+    {
+      "mapping": "default_arrow",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 125,
+      "width": 28,
+      "height": 53,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "00c9173cc6d6c5d1d30a65ae5a582ed5d660e8bf38a5c6a7e77bbaf9b0295514",
+      "win32_fingerprint": "0xA6E4DD32759732E1"
+    },
+    {
+      "mapping": "default_arrow",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 150,
+      "width": 34,
+      "height": 63,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "b6f1a73ea76f40a3c65e845434d02b22ed68763e8c73f5e0337c3a07cc442f16",
+      "win32_fingerprint": "0x17074B47734ED4E8"
+    },
+    {
+      "mapping": "default_arrow",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 200,
+      "width": 45,
+      "height": 84,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "20e888bc55d243ae6a631f785f7af225dd1e6c8c2c75bda0a347dd80a2eee05d",
+      "win32_fingerprint": "0x5A47E7DDC22B7FA9"
+    },
+    {
+      "mapping": "default_arrow",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 100,
+      "width": 30,
+      "height": 56,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "6240927165a9210a89ac51b2be03f8d19792b9d95dad57a44126bdccc2cd7309",
+      "win32_fingerprint": "0x6B11267BD2B9D1A8"
+    },
+    {
+      "mapping": "default_arrow",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 125,
+      "width": 38,
+      "height": 70,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "6a689050222e1056fe57d8b6ecf6f073dd4b1c10dab42a525a44154c7dd4137f",
+      "win32_fingerprint": "0x307DD8FC58DA8F17"
+    },
+    {
+      "mapping": "default_arrow",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 150,
+      "width": 45,
+      "height": 84,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "20e888bc55d243ae6a631f785f7af225dd1e6c8c2c75bda0a347dd80a2eee05d",
+      "win32_fingerprint": "0x5A47E7DDC22B7FA9"
+    },
+    {
+      "mapping": "default_arrow",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 200,
+      "width": 60,
+      "height": 112,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "29623d234970cd32de7946a420e09a35184e537d6deaf4ec6e23624ec50503df",
+      "win32_fingerprint": "0x819AF5B4EFCBA6B7"
+    },
+    {
+      "mapping": "drag",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 100,
+      "width": 32,
+      "height": 32,
+      "hotspot": [
+        16,
+        16
+      ],
+      "source_actx_sha256": "9613fe58b8fa6b2508809dc975754ecb660a829b30d01e544e08bdcec238544f",
+      "win32_fingerprint": "0x188730DAC10F811C"
+    },
+    {
+      "mapping": "drag",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 125,
+      "width": 40,
+      "height": 40,
+      "hotspot": [
+        20,
+        20
+      ],
+      "source_actx_sha256": "e78c83e7865f96ed161c080b7f8dec139f8eb457733f23dffc1e8eaf64ab3afc",
+      "win32_fingerprint": "0x1B9BF54A679ACDEE"
+    },
+    {
+      "mapping": "drag",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 150,
+      "width": 48,
+      "height": 48,
+      "hotspot": [
+        24,
+        24
+      ],
+      "source_actx_sha256": "883f7ed9abc14357628466ce7ac3ff4381e1a6fa91b8de2e9b0fd4f1a772952d",
+      "win32_fingerprint": "0xC84EDE09C06A47FE"
+    },
+    {
+      "mapping": "drag",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 200,
+      "width": 64,
+      "height": 64,
+      "hotspot": [
+        32,
+        32
+      ],
+      "source_actx_sha256": "dee895b04b50009276d3276debd000167a6b5589936bc5d0850e1650037eb5b2",
+      "win32_fingerprint": "0x31FC07391A41EF6F"
+    },
+    {
+      "mapping": "drag",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 100,
+      "width": 40,
+      "height": 40,
+      "hotspot": [
+        20,
+        20
+      ],
+      "source_actx_sha256": "e78c83e7865f96ed161c080b7f8dec139f8eb457733f23dffc1e8eaf64ab3afc",
+      "win32_fingerprint": "0x1B9BF54A679ACDEE"
+    },
+    {
+      "mapping": "drag",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 125,
+      "width": 50,
+      "height": 50,
+      "hotspot": [
+        25,
+        25
+      ],
+      "source_actx_sha256": "9fef0d4b5f9d340b047020b5897182f32cd1dbf2c917e4dc843621cd0a287f5a",
+      "win32_fingerprint": "0x4B87BD42C5BF48FC"
+    },
+    {
+      "mapping": "drag",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 150,
+      "width": 60,
+      "height": 60,
+      "hotspot": [
+        30,
+        30
+      ],
+      "source_actx_sha256": "d9c5f852dbc7836703e5d8578f558372ac3b024ae78c5a180f5000321caca771",
+      "win32_fingerprint": "0x6080FE582B98AC82"
+    },
+    {
+      "mapping": "drag",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 200,
+      "width": 80,
+      "height": 80,
+      "hotspot": [
+        40,
+        40
+      ],
+      "source_actx_sha256": "d27e64c6b44d6992d42b18b25b5f35a2ecb7a4544317ec068bedf14ffac04f07",
+      "win32_fingerprint": "0xA4CC1E3D9B08FB9B"
+    },
+    {
+      "mapping": "drag",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 100,
+      "width": 48,
+      "height": 48,
+      "hotspot": [
+        24,
+        24
+      ],
+      "source_actx_sha256": "883f7ed9abc14357628466ce7ac3ff4381e1a6fa91b8de2e9b0fd4f1a772952d",
+      "win32_fingerprint": "0xC84EDE09C06A47FE"
+    },
+    {
+      "mapping": "drag",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 125,
+      "width": 60,
+      "height": 60,
+      "hotspot": [
+        30,
+        30
+      ],
+      "source_actx_sha256": "d9c5f852dbc7836703e5d8578f558372ac3b024ae78c5a180f5000321caca771",
+      "win32_fingerprint": "0x6080FE582B98AC82"
+    },
+    {
+      "mapping": "drag",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 150,
+      "width": 72,
+      "height": 72,
+      "hotspot": [
+        36,
+        36
+      ],
+      "source_actx_sha256": "03a085cddf78826adf36de14364c41b21ea4ed52df6056c5acb2d8ab300ad3fa",
+      "win32_fingerprint": "0xC463AF830E66A955"
+    },
+    {
+      "mapping": "drag",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 200,
+      "width": 96,
+      "height": 96,
+      "hotspot": [
+        48,
+        48
+      ],
+      "source_actx_sha256": "cc24ca3505cbe54f098b144dc670806cf2575d48b5a0d11dafeeb4c76b8af469",
+      "win32_fingerprint": "0x85B9E63547ECCAF4"
+    },
+    {
+      "mapping": "drag",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 100,
+      "width": 64,
+      "height": 64,
+      "hotspot": [
+        32,
+        32
+      ],
+      "source_actx_sha256": "dee895b04b50009276d3276debd000167a6b5589936bc5d0850e1650037eb5b2",
+      "win32_fingerprint": "0x31FC07391A41EF6F"
+    },
+    {
+      "mapping": "drag",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 125,
+      "width": 80,
+      "height": 80,
+      "hotspot": [
+        40,
+        40
+      ],
+      "source_actx_sha256": "d27e64c6b44d6992d42b18b25b5f35a2ecb7a4544317ec068bedf14ffac04f07",
+      "win32_fingerprint": "0xA4CC1E3D9B08FB9B"
+    },
+    {
+      "mapping": "drag",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 150,
+      "width": 96,
+      "height": 96,
+      "hotspot": [
+        48,
+        48
+      ],
+      "source_actx_sha256": "cc24ca3505cbe54f098b144dc670806cf2575d48b5a0d11dafeeb4c76b8af469",
+      "win32_fingerprint": "0x85B9E63547ECCAF4"
+    },
+    {
+      "mapping": "drag",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 200,
+      "width": 128,
+      "height": 128,
+      "hotspot": [
+        64,
+        64
+      ],
+      "source_actx_sha256": "72e0259a9d7ee9807cf43cd0eb545f4b6909ac7dda2e9ec8668816614cfccf8c",
+      "win32_fingerprint": "0xD781FA4E5A61A934"
+    },
+    {
+      "mapping": "resize_horizontal",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 100,
+      "width": 32,
+      "height": 32,
+      "hotspot": [
+        16,
+        16
+      ],
+      "source_actx_sha256": "a3d3100c589dc572a97f1f045c18ee4cbd8311a9f53d06a1cb2f30fb0a3189f1",
+      "win32_fingerprint": "0xB4E331229F83F7F9"
+    },
+    {
+      "mapping": "resize_horizontal",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 125,
+      "width": 40,
+      "height": 40,
+      "hotspot": [
+        20,
+        20
+      ],
+      "source_actx_sha256": "925c530aa10378b6199dbae73fabafc8a3291e8dd4ee9fbb35043870a95385c2",
+      "win32_fingerprint": "0x1711C1553FC1CD4D"
+    },
+    {
+      "mapping": "resize_horizontal",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 150,
+      "width": 48,
+      "height": 48,
+      "hotspot": [
+        24,
+        24
+      ],
+      "source_actx_sha256": "7882d16e3da01a873324067266d3c3b2f1bbd8b326da3e319a34296de8e7345a",
+      "win32_fingerprint": "0xA782C863852EA6DE"
+    },
+    {
+      "mapping": "resize_horizontal",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 200,
+      "width": 64,
+      "height": 64,
+      "hotspot": [
+        32,
+        32
+      ],
+      "source_actx_sha256": "a20fff00bf56d4b94784741b99605a8c9fc07bf9e4381d73dcfab679bd929fd9",
+      "win32_fingerprint": "0xF2C9A729EB1E5E9F"
+    },
+    {
+      "mapping": "resize_horizontal",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 100,
+      "width": 40,
+      "height": 40,
+      "hotspot": [
+        20,
+        20
+      ],
+      "source_actx_sha256": "925c530aa10378b6199dbae73fabafc8a3291e8dd4ee9fbb35043870a95385c2",
+      "win32_fingerprint": "0x1711C1553FC1CD4D"
+    },
+    {
+      "mapping": "resize_horizontal",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 125,
+      "width": 50,
+      "height": 50,
+      "hotspot": [
+        25,
+        25
+      ],
+      "source_actx_sha256": "eb5c21ff94a8c6c83a6d140a00ba0c4e4d7ac3f0528616591a729070e2456448",
+      "win32_fingerprint": "0x8506547F978B56D8"
+    },
+    {
+      "mapping": "resize_horizontal",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 150,
+      "width": 60,
+      "height": 60,
+      "hotspot": [
+        30,
+        30
+      ],
+      "source_actx_sha256": "40ce0fe509ed39ccbf0f7f61e409caeca73506adb6f0ad532fa5f4ee6c95a00f",
+      "win32_fingerprint": "0x9885F409A717738E"
+    },
+    {
+      "mapping": "resize_horizontal",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 200,
+      "width": 80,
+      "height": 80,
+      "hotspot": [
+        40,
+        40
+      ],
+      "source_actx_sha256": "cb03400a8b9f1ed04e7468d07d6a4369d4d4ce38c2bf5ff297507b3ad844a596",
+      "win32_fingerprint": "0x68A39E3025B6D3F3"
+    },
+    {
+      "mapping": "resize_horizontal",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 100,
+      "width": 48,
+      "height": 48,
+      "hotspot": [
+        24,
+        24
+      ],
+      "source_actx_sha256": "7882d16e3da01a873324067266d3c3b2f1bbd8b326da3e319a34296de8e7345a",
+      "win32_fingerprint": "0xA782C863852EA6DE"
+    },
+    {
+      "mapping": "resize_horizontal",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 125,
+      "width": 60,
+      "height": 60,
+      "hotspot": [
+        30,
+        30
+      ],
+      "source_actx_sha256": "40ce0fe509ed39ccbf0f7f61e409caeca73506adb6f0ad532fa5f4ee6c95a00f",
+      "win32_fingerprint": "0x9885F409A717738E"
+    },
+    {
+      "mapping": "resize_horizontal",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 150,
+      "width": 72,
+      "height": 72,
+      "hotspot": [
+        36,
+        36
+      ],
+      "source_actx_sha256": "857e279da460864c813b20887e01661876b082de885a15b74bc7c7edf3be2240",
+      "win32_fingerprint": "0x4A7C5276F13DC592"
+    },
+    {
+      "mapping": "resize_horizontal",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 200,
+      "width": 96,
+      "height": 96,
+      "hotspot": [
+        48,
+        48
+      ],
+      "source_actx_sha256": "015a7eb93102f87e4c1796d89c50b394323ee28b07738f070e77401f456e3410",
+      "win32_fingerprint": "0xF50321116E44DA05"
+    },
+    {
+      "mapping": "resize_horizontal",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 100,
+      "width": 64,
+      "height": 64,
+      "hotspot": [
+        32,
+        32
+      ],
+      "source_actx_sha256": "a20fff00bf56d4b94784741b99605a8c9fc07bf9e4381d73dcfab679bd929fd9",
+      "win32_fingerprint": "0xF2C9A729EB1E5E9F"
+    },
+    {
+      "mapping": "resize_horizontal",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 125,
+      "width": 80,
+      "height": 80,
+      "hotspot": [
+        40,
+        40
+      ],
+      "source_actx_sha256": "cb03400a8b9f1ed04e7468d07d6a4369d4d4ce38c2bf5ff297507b3ad844a596",
+      "win32_fingerprint": "0x68A39E3025B6D3F3"
+    },
+    {
+      "mapping": "resize_horizontal",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 150,
+      "width": 96,
+      "height": 96,
+      "hotspot": [
+        48,
+        48
+      ],
+      "source_actx_sha256": "015a7eb93102f87e4c1796d89c50b394323ee28b07738f070e77401f456e3410",
+      "win32_fingerprint": "0xF50321116E44DA05"
+    },
+    {
+      "mapping": "resize_horizontal",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 200,
+      "width": 128,
+      "height": 128,
+      "hotspot": [
+        64,
+        64
+      ],
+      "source_actx_sha256": "7360a659d53be70f975b5bcd0fa3d5264b618ad4b263ee7f104a123c0253d887",
+      "win32_fingerprint": "0xBAFC8EEFB72419F4"
+    },
+    {
+      "mapping": "resize_nesw",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 100,
+      "width": 32,
+      "height": 32,
+      "hotspot": [
+        16,
+        16
+      ],
+      "source_actx_sha256": "60038423266a61cda8e8df2b7943387cbe238f9994e76f84358f550cac79d23f",
+      "win32_fingerprint": "0x1A81AEFBEC396F49"
+    },
+    {
+      "mapping": "resize_nesw",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 125,
+      "width": 40,
+      "height": 40,
+      "hotspot": [
+        20,
+        20
+      ],
+      "source_actx_sha256": "4cf3f52ef7bf2de199d4bfb4e6eb9c4d19deeea6381b6091d926a024b81ca54b",
+      "win32_fingerprint": "0x81A0087F01B22E56"
+    },
+    {
+      "mapping": "resize_nesw",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 150,
+      "width": 48,
+      "height": 48,
+      "hotspot": [
+        24,
+        24
+      ],
+      "source_actx_sha256": "16f824b7babbae39360103fa57003b4c068ed90a8e14dd3b0908f59a776164a6",
+      "win32_fingerprint": "0x79300CF6D3B61FCE"
+    },
+    {
+      "mapping": "resize_nesw",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 200,
+      "width": 64,
+      "height": 64,
+      "hotspot": [
+        32,
+        32
+      ],
+      "source_actx_sha256": "7180d9a4b244867733e1473271c9c666f1bda8647aafb48a6e4397d40d3b236d",
+      "win32_fingerprint": "0x59DCBFCF4787B112"
+    },
+    {
+      "mapping": "resize_nesw",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 100,
+      "width": 40,
+      "height": 40,
+      "hotspot": [
+        20,
+        20
+      ],
+      "source_actx_sha256": "4cf3f52ef7bf2de199d4bfb4e6eb9c4d19deeea6381b6091d926a024b81ca54b",
+      "win32_fingerprint": "0x81A0087F01B22E56"
+    },
+    {
+      "mapping": "resize_nesw",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 125,
+      "width": 50,
+      "height": 50,
+      "hotspot": [
+        25,
+        25
+      ],
+      "source_actx_sha256": "ebe30976af8788d2b0ca2a631fe5c4b4c6a21d1c5794fae079fec74671b4811a",
+      "win32_fingerprint": "0x7DC9473FC14D8CA2"
+    },
+    {
+      "mapping": "resize_nesw",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 150,
+      "width": 60,
+      "height": 60,
+      "hotspot": [
+        30,
+        30
+      ],
+      "source_actx_sha256": "c1ae13b143e35e8f9cdad8da4d4cea699275b6a3bbdd5127b3a47c9f8e62deaa",
+      "win32_fingerprint": "0x23E228C40ACD7B11"
+    },
+    {
+      "mapping": "resize_nesw",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 200,
+      "width": 80,
+      "height": 80,
+      "hotspot": [
+        40,
+        40
+      ],
+      "source_actx_sha256": "9f60ec49813b190363731e1ac398656b7cc75c8bad2aba9bf03b4e1bf49d27b6",
+      "win32_fingerprint": "0x4DB4474C86F8CF62"
+    },
+    {
+      "mapping": "resize_nesw",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 100,
+      "width": 48,
+      "height": 48,
+      "hotspot": [
+        24,
+        24
+      ],
+      "source_actx_sha256": "16f824b7babbae39360103fa57003b4c068ed90a8e14dd3b0908f59a776164a6",
+      "win32_fingerprint": "0x79300CF6D3B61FCE"
+    },
+    {
+      "mapping": "resize_nesw",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 125,
+      "width": 60,
+      "height": 60,
+      "hotspot": [
+        30,
+        30
+      ],
+      "source_actx_sha256": "c1ae13b143e35e8f9cdad8da4d4cea699275b6a3bbdd5127b3a47c9f8e62deaa",
+      "win32_fingerprint": "0x23E228C40ACD7B11"
+    },
+    {
+      "mapping": "resize_nesw",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 150,
+      "width": 72,
+      "height": 72,
+      "hotspot": [
+        36,
+        36
+      ],
+      "source_actx_sha256": "8afc933cc88fe562734e98bb91f40c07c815a6549b4d9557bb6f4d770cde993d",
+      "win32_fingerprint": "0x2C15B7DA4B111FE4"
+    },
+    {
+      "mapping": "resize_nesw",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 200,
+      "width": 96,
+      "height": 96,
+      "hotspot": [
+        48,
+        48
+      ],
+      "source_actx_sha256": "b3077a15cd51451f8dcfc0497185413ebb1c269e55be0121cca4df0b82644a85",
+      "win32_fingerprint": "0x559DDB5372C911AA"
+    },
+    {
+      "mapping": "resize_nesw",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 100,
+      "width": 64,
+      "height": 64,
+      "hotspot": [
+        32,
+        32
+      ],
+      "source_actx_sha256": "7180d9a4b244867733e1473271c9c666f1bda8647aafb48a6e4397d40d3b236d",
+      "win32_fingerprint": "0x59DCBFCF4787B112"
+    },
+    {
+      "mapping": "resize_nesw",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 125,
+      "width": 80,
+      "height": 80,
+      "hotspot": [
+        40,
+        40
+      ],
+      "source_actx_sha256": "9f60ec49813b190363731e1ac398656b7cc75c8bad2aba9bf03b4e1bf49d27b6",
+      "win32_fingerprint": "0x4DB4474C86F8CF62"
+    },
+    {
+      "mapping": "resize_nesw",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 150,
+      "width": 96,
+      "height": 96,
+      "hotspot": [
+        48,
+        48
+      ],
+      "source_actx_sha256": "b3077a15cd51451f8dcfc0497185413ebb1c269e55be0121cca4df0b82644a85",
+      "win32_fingerprint": "0x559DDB5372C911AA"
+    },
+    {
+      "mapping": "resize_nesw",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 200,
+      "width": 128,
+      "height": 128,
+      "hotspot": [
+        64,
+        64
+      ],
+      "source_actx_sha256": "4525aaa55ffbe7bccad0dc0fab49a1d7cb0c6b1683d9408f665ed8110f64561d",
+      "win32_fingerprint": "0x40B30F5E9EC358CA"
+    },
+    {
+      "mapping": "resize_nwse",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 100,
+      "width": 32,
+      "height": 32,
+      "hotspot": [
+        16,
+        16
+      ],
+      "source_actx_sha256": "4d2f6f93f544c953dd2787ab4e0168444ee7c8e4b441b6e8f3c9e428d0b6ba4e",
+      "win32_fingerprint": "0x6C930535CF318FC1"
+    },
+    {
+      "mapping": "resize_nwse",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 125,
+      "width": 40,
+      "height": 40,
+      "hotspot": [
+        20,
+        20
+      ],
+      "source_actx_sha256": "185a88b03fbeed5c7d615c578c8278071bcd21706c8c1f5c07d3742b6b9b4208",
+      "win32_fingerprint": "0x2417236B815EE25D"
+    },
+    {
+      "mapping": "resize_nwse",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 150,
+      "width": 48,
+      "height": 48,
+      "hotspot": [
+        24,
+        24
+      ],
+      "source_actx_sha256": "b409cda07907b3713e880d5f9567cdf60d55a1f159a084258433e9289d2a775f",
+      "win32_fingerprint": "0xDB9332A35A3CC2DC"
+    },
+    {
+      "mapping": "resize_nwse",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 200,
+      "width": 64,
+      "height": 64,
+      "hotspot": [
+        32,
+        32
+      ],
+      "source_actx_sha256": "392b69f4c5ca8a4e304bb32f61afe1a70791e694780e230834741197dcd71617",
+      "win32_fingerprint": "0x81734DCD1D65E777"
+    },
+    {
+      "mapping": "resize_nwse",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 100,
+      "width": 40,
+      "height": 40,
+      "hotspot": [
+        20,
+        20
+      ],
+      "source_actx_sha256": "185a88b03fbeed5c7d615c578c8278071bcd21706c8c1f5c07d3742b6b9b4208",
+      "win32_fingerprint": "0x2417236B815EE25D"
+    },
+    {
+      "mapping": "resize_nwse",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 125,
+      "width": 50,
+      "height": 50,
+      "hotspot": [
+        25,
+        25
+      ],
+      "source_actx_sha256": "c189526aeeaa2cc3ab6cfd1c3d878d051ee4c4c580693516f9c0d7040fd028a5",
+      "win32_fingerprint": "0x00EF7230F28B8FE1"
+    },
+    {
+      "mapping": "resize_nwse",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 150,
+      "width": 60,
+      "height": 60,
+      "hotspot": [
+        30,
+        30
+      ],
+      "source_actx_sha256": "a2fb65379bad7848e840b96ea4a35a8e96646fed6f9fb772387f05086f93a9f8",
+      "win32_fingerprint": "0x309602C99860265D"
+    },
+    {
+      "mapping": "resize_nwse",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 200,
+      "width": 80,
+      "height": 80,
+      "hotspot": [
+        40,
+        40
+      ],
+      "source_actx_sha256": "bbf9e8da60569960037a8280763d68af188626c7def55898430dd26c15f1c921",
+      "win32_fingerprint": "0x1A438E3A11F4FEC7"
+    },
+    {
+      "mapping": "resize_nwse",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 100,
+      "width": 48,
+      "height": 48,
+      "hotspot": [
+        24,
+        24
+      ],
+      "source_actx_sha256": "b409cda07907b3713e880d5f9567cdf60d55a1f159a084258433e9289d2a775f",
+      "win32_fingerprint": "0xDB9332A35A3CC2DC"
+    },
+    {
+      "mapping": "resize_nwse",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 125,
+      "width": 60,
+      "height": 60,
+      "hotspot": [
+        30,
+        30
+      ],
+      "source_actx_sha256": "a2fb65379bad7848e840b96ea4a35a8e96646fed6f9fb772387f05086f93a9f8",
+      "win32_fingerprint": "0x309602C99860265D"
+    },
+    {
+      "mapping": "resize_nwse",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 150,
+      "width": 72,
+      "height": 72,
+      "hotspot": [
+        36,
+        36
+      ],
+      "source_actx_sha256": "4e280347ff529668e16d0b30e831fd2febd02d2bec4de7eaab33bf82e3abed65",
+      "win32_fingerprint": "0x077A51BC8C5CC24D"
+    },
+    {
+      "mapping": "resize_nwse",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 200,
+      "width": 96,
+      "height": 96,
+      "hotspot": [
+        48,
+        48
+      ],
+      "source_actx_sha256": "e87d12b201bbd5810aff1c6e003314f0ecfb0e38bcbd04a1464f74fca6d1a498",
+      "win32_fingerprint": "0x094DC0ED7115DBB1"
+    },
+    {
+      "mapping": "resize_nwse",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 100,
+      "width": 64,
+      "height": 64,
+      "hotspot": [
+        32,
+        32
+      ],
+      "source_actx_sha256": "392b69f4c5ca8a4e304bb32f61afe1a70791e694780e230834741197dcd71617",
+      "win32_fingerprint": "0x81734DCD1D65E777"
+    },
+    {
+      "mapping": "resize_nwse",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 125,
+      "width": 80,
+      "height": 80,
+      "hotspot": [
+        40,
+        40
+      ],
+      "source_actx_sha256": "bbf9e8da60569960037a8280763d68af188626c7def55898430dd26c15f1c921",
+      "win32_fingerprint": "0x1A438E3A11F4FEC7"
+    },
+    {
+      "mapping": "resize_nwse",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 150,
+      "width": 96,
+      "height": 96,
+      "hotspot": [
+        48,
+        48
+      ],
+      "source_actx_sha256": "e87d12b201bbd5810aff1c6e003314f0ecfb0e38bcbd04a1464f74fca6d1a498",
+      "win32_fingerprint": "0x094DC0ED7115DBB1"
+    },
+    {
+      "mapping": "resize_nwse",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 200,
+      "width": 128,
+      "height": 128,
+      "hotspot": [
+        64,
+        64
+      ],
+      "source_actx_sha256": "6577a6c8478ba5ae9ab887b531c1881a80da5b1f29884db910c668fa469085f3",
+      "win32_fingerprint": "0xE7968356EE209054"
+    },
+    {
+      "mapping": "resize_vertical",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 100,
+      "width": 32,
+      "height": 32,
+      "hotspot": [
+        16,
+        16
+      ],
+      "source_actx_sha256": "2a9c640a3d73848e970ca080235e1addcdc362f234929c4c1060130831fdc815",
+      "win32_fingerprint": "0xDFB21D5DD3CEB845"
+    },
+    {
+      "mapping": "resize_vertical",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 125,
+      "width": 40,
+      "height": 40,
+      "hotspot": [
+        20,
+        20
+      ],
+      "source_actx_sha256": "a55a42da93bc13103cb7cae63de6124be2e3373dc7e22812dc62509cbb3584fb",
+      "win32_fingerprint": "0x200B2EEB6D33C877"
+    },
+    {
+      "mapping": "resize_vertical",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 150,
+      "width": 48,
+      "height": 48,
+      "hotspot": [
+        24,
+        24
+      ],
+      "source_actx_sha256": "099b45a11f715362f3056c7a49339f176b99115d3dfa9162b1cf131c12b9accf",
+      "win32_fingerprint": "0x2C3527C97B445CF6"
+    },
+    {
+      "mapping": "resize_vertical",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 200,
+      "width": 64,
+      "height": 64,
+      "hotspot": [
+        32,
+        32
+      ],
+      "source_actx_sha256": "2960f0132beb4441ab1202200b698614e0f36330cb39276318db2b8e02c8a36b",
+      "win32_fingerprint": "0x3C59E123E760BC7F"
+    },
+    {
+      "mapping": "resize_vertical",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 100,
+      "width": 40,
+      "height": 40,
+      "hotspot": [
+        20,
+        20
+      ],
+      "source_actx_sha256": "a55a42da93bc13103cb7cae63de6124be2e3373dc7e22812dc62509cbb3584fb",
+      "win32_fingerprint": "0x200B2EEB6D33C877"
+    },
+    {
+      "mapping": "resize_vertical",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 125,
+      "width": 50,
+      "height": 50,
+      "hotspot": [
+        25,
+        25
+      ],
+      "source_actx_sha256": "dccd73a71751eb56a95151799722d8f3b0b2313cd05fc92d731bc954ee7926ed",
+      "win32_fingerprint": "0x6F66286928908E65"
+    },
+    {
+      "mapping": "resize_vertical",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 150,
+      "width": 60,
+      "height": 60,
+      "hotspot": [
+        30,
+        30
+      ],
+      "source_actx_sha256": "677f50516685263d2ccba02f6618aa7a78fca518e8c70971f3e617dbbc8c2b66",
+      "win32_fingerprint": "0xD72677E93BEBFCD9"
+    },
+    {
+      "mapping": "resize_vertical",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 200,
+      "width": 80,
+      "height": 80,
+      "hotspot": [
+        40,
+        40
+      ],
+      "source_actx_sha256": "3ad482bb2d9936a3bf8eb494fce912f8485f854330d413ec893a82e62f676140",
+      "win32_fingerprint": "0x8EBEBDD04D6FBCF7"
+    },
+    {
+      "mapping": "resize_vertical",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 100,
+      "width": 48,
+      "height": 48,
+      "hotspot": [
+        24,
+        24
+      ],
+      "source_actx_sha256": "099b45a11f715362f3056c7a49339f176b99115d3dfa9162b1cf131c12b9accf",
+      "win32_fingerprint": "0x2C3527C97B445CF6"
+    },
+    {
+      "mapping": "resize_vertical",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 125,
+      "width": 60,
+      "height": 60,
+      "hotspot": [
+        30,
+        30
+      ],
+      "source_actx_sha256": "677f50516685263d2ccba02f6618aa7a78fca518e8c70971f3e617dbbc8c2b66",
+      "win32_fingerprint": "0xD72677E93BEBFCD9"
+    },
+    {
+      "mapping": "resize_vertical",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 150,
+      "width": 72,
+      "height": 72,
+      "hotspot": [
+        36,
+        36
+      ],
+      "source_actx_sha256": "416a26fc98d364accdcc08f21c060c178b941165d05e5a3e73c72e34f819315c",
+      "win32_fingerprint": "0xC27942D11FEBA94E"
+    },
+    {
+      "mapping": "resize_vertical",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 200,
+      "width": 96,
+      "height": 96,
+      "hotspot": [
+        48,
+        48
+      ],
+      "source_actx_sha256": "b8fe5e6cdd47717d1f92e931080400f83c126f0653d714fb62d7e63775f30a26",
+      "win32_fingerprint": "0xA7A56EF670266EA9"
+    },
+    {
+      "mapping": "resize_vertical",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 100,
+      "width": 64,
+      "height": 64,
+      "hotspot": [
+        32,
+        32
+      ],
+      "source_actx_sha256": "2960f0132beb4441ab1202200b698614e0f36330cb39276318db2b8e02c8a36b",
+      "win32_fingerprint": "0x3C59E123E760BC7F"
+    },
+    {
+      "mapping": "resize_vertical",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 125,
+      "width": 80,
+      "height": 80,
+      "hotspot": [
+        40,
+        40
+      ],
+      "source_actx_sha256": "3ad482bb2d9936a3bf8eb494fce912f8485f854330d413ec893a82e62f676140",
+      "win32_fingerprint": "0x8EBEBDD04D6FBCF7"
+    },
+    {
+      "mapping": "resize_vertical",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 150,
+      "width": 96,
+      "height": 96,
+      "hotspot": [
+        48,
+        48
+      ],
+      "source_actx_sha256": "b8fe5e6cdd47717d1f92e931080400f83c126f0653d714fb62d7e63775f30a26",
+      "win32_fingerprint": "0xA7A56EF670266EA9"
+    },
+    {
+      "mapping": "resize_vertical",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 200,
+      "width": 128,
+      "height": 128,
+      "hotspot": [
+        64,
+        64
+      ],
+      "source_actx_sha256": "a79129aa1851d45e2298173d52b0d887bb3cbc07c3ccd5ce5611a479ba706a7a",
+      "win32_fingerprint": "0x15D05642C48E3634"
+    },
+    {
+      "mapping": "spell_action",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 100,
+      "width": 15,
+      "height": 28,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "162cc4bc79e64df2eb5173a2c0bbd2ccf5e7c72828ea42e93c3866369afae492",
+      "win32_fingerprint": "0x7DDC81ED8B919DAD"
+    },
+    {
+      "mapping": "spell_action",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 125,
+      "width": 19,
+      "height": 35,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "3877132ccdbf0b4d974a9ebf52361eb6718d977384f8074092ff4c80eda79dbc",
+      "win32_fingerprint": "0xB0C73A977F5CE150"
+    },
+    {
+      "mapping": "spell_action",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 150,
+      "width": 23,
+      "height": 42,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "31713413d6d036ac8f3d2dcafcc1e6601722cfd7157dd5a2ab262486d632dff0",
+      "win32_fingerprint": "0xB33199C3F75DEA72"
+    },
+    {
+      "mapping": "spell_action",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 200,
+      "width": 30,
+      "height": 56,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "78bf50ec59b3f6dadaa3b310f1fddf1d8398258f72d34ef0e248bc0c2b63e770",
+      "win32_fingerprint": "0xBB8D0ED7BC2F7507"
+    },
+    {
+      "mapping": "spell_action",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 100,
+      "width": 19,
+      "height": 35,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "3877132ccdbf0b4d974a9ebf52361eb6718d977384f8074092ff4c80eda79dbc",
+      "win32_fingerprint": "0xB0C73A977F5CE150"
+    },
+    {
+      "mapping": "spell_action",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 125,
+      "width": 23,
+      "height": 44,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "b33a0d41fd372015361496458a9482f605c11a24dad9d1dd77ebe6adfe44c7bd",
+      "win32_fingerprint": "0xE1502C4C6CB05B20"
+    },
+    {
+      "mapping": "spell_action",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 150,
+      "width": 28,
+      "height": 53,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "0cf91e5c1b0667c48a722d58f737ecd4ed454737978acb1510488242f3ee2547",
+      "win32_fingerprint": "0x240133E2450C951F"
+    },
+    {
+      "mapping": "spell_action",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 200,
+      "width": 38,
+      "height": 70,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "30264b9e989274059daa41093d47b897ca1ca9a9ead761fad4831666e0cb9c6d",
+      "win32_fingerprint": "0x428F59212717DF2A"
+    },
+    {
+      "mapping": "spell_action",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 100,
+      "width": 23,
+      "height": 42,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "31713413d6d036ac8f3d2dcafcc1e6601722cfd7157dd5a2ab262486d632dff0",
+      "win32_fingerprint": "0xB33199C3F75DEA72"
+    },
+    {
+      "mapping": "spell_action",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 125,
+      "width": 28,
+      "height": 53,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "0cf91e5c1b0667c48a722d58f737ecd4ed454737978acb1510488242f3ee2547",
+      "win32_fingerprint": "0x240133E2450C951F"
+    },
+    {
+      "mapping": "spell_action",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 150,
+      "width": 34,
+      "height": 63,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "b266bea2110353d52efa13c5125a3e77721586934d0d8fb8696b9159e7bce1cb",
+      "win32_fingerprint": "0xF2F246793DF3D2B8"
+    },
+    {
+      "mapping": "spell_action",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 200,
+      "width": 45,
+      "height": 84,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "54a4c18e78aed19cb8bfdade2a8c9eac9ebb452468edf3973677d30d8cf21f19",
+      "win32_fingerprint": "0xA707469C659BBE8F"
+    },
+    {
+      "mapping": "spell_action",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 100,
+      "width": 30,
+      "height": 56,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "78bf50ec59b3f6dadaa3b310f1fddf1d8398258f72d34ef0e248bc0c2b63e770",
+      "win32_fingerprint": "0xBB8D0ED7BC2F7507"
+    },
+    {
+      "mapping": "spell_action",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 125,
+      "width": 38,
+      "height": 70,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "30264b9e989274059daa41093d47b897ca1ca9a9ead761fad4831666e0cb9c6d",
+      "win32_fingerprint": "0x428F59212717DF2A"
+    },
+    {
+      "mapping": "spell_action",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 150,
+      "width": 45,
+      "height": 84,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "54a4c18e78aed19cb8bfdade2a8c9eac9ebb452468edf3973677d30d8cf21f19",
+      "win32_fingerprint": "0xA707469C659BBE8F"
+    },
+    {
+      "mapping": "spell_action",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 200,
+      "width": 60,
+      "height": 112,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "d23af731f8bff6bef5f57575da101aec647c9a83dfd1285d864ade0ab5ff3074",
+      "win32_fingerprint": "0xC741B18AD484B8F7"
+    },
+    {
+      "mapping": "spell_arrow",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 100,
+      "width": 15,
+      "height": 28,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "3b089a597f0710c94d7b66f16c40d4edbc2ffc26366e0697e655bc358996a999",
+      "win32_fingerprint": "0xFB1E84A9307E9F78"
+    },
+    {
+      "mapping": "spell_arrow",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 125,
+      "width": 19,
+      "height": 35,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "4c78c746c443a5651b45d1f46b112aa3e44700cd970dfcf982a5f6e2cb756010",
+      "win32_fingerprint": "0x763EDF133A10F2F4"
+    },
+    {
+      "mapping": "spell_arrow",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 150,
+      "width": 23,
+      "height": 42,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "b69d8a6a6f0ba8366ececa4f1b5334784aa7caabe87977a99b567256e1e3e623",
+      "win32_fingerprint": "0xA78AFDA76131EAC4"
+    },
+    {
+      "mapping": "spell_arrow",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 200,
+      "width": 30,
+      "height": 56,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "52f28a8adaefd939ff8b547b69c9f9c0bb24de32fafb68f1ae0f6f629e6fca58",
+      "win32_fingerprint": "0xB6B1402770589CD9"
+    },
+    {
+      "mapping": "spell_arrow",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 100,
+      "width": 19,
+      "height": 35,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "4c78c746c443a5651b45d1f46b112aa3e44700cd970dfcf982a5f6e2cb756010",
+      "win32_fingerprint": "0x763EDF133A10F2F4"
+    },
+    {
+      "mapping": "spell_arrow",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 125,
+      "width": 23,
+      "height": 44,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "95c7ab5ca7750b301dc3e6867a36b6ff6fc19ff93e245fc0b4ad306420f35faa",
+      "win32_fingerprint": "0xEF5AB3F1B8D97084"
+    },
+    {
+      "mapping": "spell_arrow",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 150,
+      "width": 28,
+      "height": 53,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "30180797d3f05cdb489e19d5e14f275f626482dd18b9c396f4ab9e4e77d368c0",
+      "win32_fingerprint": "0x302DA490C69805B8"
+    },
+    {
+      "mapping": "spell_arrow",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 200,
+      "width": 38,
+      "height": 70,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "f241ffb86c694715f0b060051ed919a1371596bf69b70af49acd824c8e0b925f",
+      "win32_fingerprint": "0x39E042D6C94A68D1"
+    },
+    {
+      "mapping": "spell_arrow",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 100,
+      "width": 23,
+      "height": 42,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "b69d8a6a6f0ba8366ececa4f1b5334784aa7caabe87977a99b567256e1e3e623",
+      "win32_fingerprint": "0xA78AFDA76131EAC4"
+    },
+    {
+      "mapping": "spell_arrow",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 125,
+      "width": 28,
+      "height": 53,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "30180797d3f05cdb489e19d5e14f275f626482dd18b9c396f4ab9e4e77d368c0",
+      "win32_fingerprint": "0x302DA490C69805B8"
+    },
+    {
+      "mapping": "spell_arrow",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 150,
+      "width": 34,
+      "height": 63,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "8fa484b559f16c68553527e628675306e8667d5b7f7a446fe4f598fe42f4b1f7",
+      "win32_fingerprint": "0xC36E14FDA2007EC0"
+    },
+    {
+      "mapping": "spell_arrow",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 200,
+      "width": 45,
+      "height": 84,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "511b8b438756164419dd571db88849fd3ff75e15fb4aea0925ba01010eca1314",
+      "win32_fingerprint": "0xE638A186B45F070B"
+    },
+    {
+      "mapping": "spell_arrow",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 100,
+      "width": 30,
+      "height": 56,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "52f28a8adaefd939ff8b547b69c9f9c0bb24de32fafb68f1ae0f6f629e6fca58",
+      "win32_fingerprint": "0xB6B1402770589CD9"
+    },
+    {
+      "mapping": "spell_arrow",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 125,
+      "width": 38,
+      "height": 70,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "f241ffb86c694715f0b060051ed919a1371596bf69b70af49acd824c8e0b925f",
+      "win32_fingerprint": "0x39E042D6C94A68D1"
+    },
+    {
+      "mapping": "spell_arrow",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 150,
+      "width": 45,
+      "height": 84,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "511b8b438756164419dd571db88849fd3ff75e15fb4aea0925ba01010eca1314",
+      "win32_fingerprint": "0xE638A186B45F070B"
+    },
+    {
+      "mapping": "spell_arrow",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 200,
+      "width": 60,
+      "height": 112,
+      "hotspot": [
+        0,
+        0
+      ],
+      "source_actx_sha256": "c346e0a8023eb8f1ee6815aba730dc26d4c7634dc79f04bb24d548f9cd6f4ec7",
+      "win32_fingerprint": "0x0DA1BE9C7EB6BDDB"
+    },
+    {
+      "mapping": "target_compatible",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 100,
+      "width": 32,
+      "height": 32,
+      "hotspot": [
+        16,
+        16
+      ],
+      "source_actx_sha256": "80edd1a7c24f257af731603017124ceb4dcf5cccc8ea314d4d6b8e0ac06a740e",
+      "win32_fingerprint": "0x18569B6338F60AFC"
+    },
+    {
+      "mapping": "target_compatible",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 125,
+      "width": 40,
+      "height": 40,
+      "hotspot": [
+        20,
+        20
+      ],
+      "source_actx_sha256": "130ac4a756ca9245ae75f0c7ad6c51b28ab16c48ff8f9d22d777543019aca623",
+      "win32_fingerprint": "0x06AA41581829EC1F"
+    },
+    {
+      "mapping": "target_compatible",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 150,
+      "width": 48,
+      "height": 48,
+      "hotspot": [
+        24,
+        24
+      ],
+      "source_actx_sha256": "7e9a3dda79002bfe31b5293068d33084ac27ffe1d34142f88ef19761e406f2c9",
+      "win32_fingerprint": "0xD9FCA9D8320E5AA4"
+    },
+    {
+      "mapping": "target_compatible",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 200,
+      "width": 64,
+      "height": 64,
+      "hotspot": [
+        32,
+        32
+      ],
+      "source_actx_sha256": "f2e4b649b536ae5cf4c356ccc036e5aa1ee1229930d0b85bbdb46e2813c0738f",
+      "win32_fingerprint": "0x36C8914F1C7D1A1F"
+    },
+    {
+      "mapping": "target_compatible",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 100,
+      "width": 40,
+      "height": 40,
+      "hotspot": [
+        20,
+        20
+      ],
+      "source_actx_sha256": "130ac4a756ca9245ae75f0c7ad6c51b28ab16c48ff8f9d22d777543019aca623",
+      "win32_fingerprint": "0x06AA41581829EC1F"
+    },
+    {
+      "mapping": "target_compatible",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 125,
+      "width": 50,
+      "height": 50,
+      "hotspot": [
+        25,
+        25
+      ],
+      "source_actx_sha256": "f431815e5930dd8e840167fb49c7e70ee5437007b58de96fc2a4f5243f291d14",
+      "win32_fingerprint": "0x1306048B54B0AE98"
+    },
+    {
+      "mapping": "target_compatible",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 150,
+      "width": 60,
+      "height": 60,
+      "hotspot": [
+        30,
+        30
+      ],
+      "source_actx_sha256": "3b3c3372d14b022ef9d84deb242fbea568c100371f1cbc297c04edd359b54100",
+      "win32_fingerprint": "0xCBEA29D573D48C4D"
+    },
+    {
+      "mapping": "target_compatible",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 200,
+      "width": 80,
+      "height": 80,
+      "hotspot": [
+        40,
+        40
+      ],
+      "source_actx_sha256": "f5156d3a274bb9c97674a6902d1320fbc6863d88a59a81a975a0a65281bdd813",
+      "win32_fingerprint": "0x8C5A731DD954B79A"
+    },
+    {
+      "mapping": "target_compatible",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 100,
+      "width": 48,
+      "height": 48,
+      "hotspot": [
+        24,
+        24
+      ],
+      "source_actx_sha256": "7e9a3dda79002bfe31b5293068d33084ac27ffe1d34142f88ef19761e406f2c9",
+      "win32_fingerprint": "0xD9FCA9D8320E5AA4"
+    },
+    {
+      "mapping": "target_compatible",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 125,
+      "width": 60,
+      "height": 60,
+      "hotspot": [
+        30,
+        30
+      ],
+      "source_actx_sha256": "3b3c3372d14b022ef9d84deb242fbea568c100371f1cbc297c04edd359b54100",
+      "win32_fingerprint": "0xCBEA29D573D48C4D"
+    },
+    {
+      "mapping": "target_compatible",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 150,
+      "width": 72,
+      "height": 72,
+      "hotspot": [
+        36,
+        36
+      ],
+      "source_actx_sha256": "42d5c3540664ab3e31c0ada9ce57229dfa6a250ae91f5fe16ad0f4ea03b23826",
+      "win32_fingerprint": "0xA8E9B35A7BD86D74"
+    },
+    {
+      "mapping": "target_compatible",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 200,
+      "width": 96,
+      "height": 96,
+      "hotspot": [
+        48,
+        48
+      ],
+      "source_actx_sha256": "0777b1f50e031327a65365e02c1f02752d10adc1513b0dcf275dadf9ceb40b8e",
+      "win32_fingerprint": "0x8CB3741AD2F7FBB8"
+    },
+    {
+      "mapping": "target_compatible",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 100,
+      "width": 64,
+      "height": 64,
+      "hotspot": [
+        32,
+        32
+      ],
+      "source_actx_sha256": "f2e4b649b536ae5cf4c356ccc036e5aa1ee1229930d0b85bbdb46e2813c0738f",
+      "win32_fingerprint": "0x36C8914F1C7D1A1F"
+    },
+    {
+      "mapping": "target_compatible",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 125,
+      "width": 80,
+      "height": 80,
+      "hotspot": [
+        40,
+        40
+      ],
+      "source_actx_sha256": "f5156d3a274bb9c97674a6902d1320fbc6863d88a59a81a975a0a65281bdd813",
+      "win32_fingerprint": "0x8C5A731DD954B79A"
+    },
+    {
+      "mapping": "target_compatible",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 150,
+      "width": 96,
+      "height": 96,
+      "hotspot": [
+        48,
+        48
+      ],
+      "source_actx_sha256": "0777b1f50e031327a65365e02c1f02752d10adc1513b0dcf275dadf9ceb40b8e",
+      "win32_fingerprint": "0x8CB3741AD2F7FBB8"
+    },
+    {
+      "mapping": "target_compatible",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 200,
+      "width": 128,
+      "height": 128,
+      "hotspot": [
+        64,
+        64
+      ],
+      "source_actx_sha256": "60134291d507e464e2266d5c73e268eb04f90984b96406a4736a5b31ebd3838a",
+      "win32_fingerprint": "0xDC3A39A2B5089104"
+    },
+    {
+      "mapping": "target_none",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 100,
+      "width": 28,
+      "height": 28,
+      "hotspot": [
+        14,
+        14
+      ],
+      "source_actx_sha256": "a5c4f9c5f107db7d64fb34c15c6f42d90e6d38008ebf54edf7d31819f544ecbb",
+      "win32_fingerprint": "0xD2C68FCE9DE6BC40"
+    },
+    {
+      "mapping": "target_none",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 125,
+      "width": 35,
+      "height": 35,
+      "hotspot": [
+        18,
+        18
+      ],
+      "source_actx_sha256": "4cc872126b35498574c25ec201953dc81bc6db28490b0927ede25a7095dafdf1",
+      "win32_fingerprint": "0xC784A2A8B6C57FF6"
+    },
+    {
+      "mapping": "target_none",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 150,
+      "width": 42,
+      "height": 42,
+      "hotspot": [
+        21,
+        21
+      ],
+      "source_actx_sha256": "a1d85e52bff395173a943ff795af00ed5af85d087f57453cf5eb2429636b2d46",
+      "win32_fingerprint": "0xBE4C08A81520360E"
+    },
+    {
+      "mapping": "target_none",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 200,
+      "width": 56,
+      "height": 56,
+      "hotspot": [
+        28,
+        28
+      ],
+      "source_actx_sha256": "1e5e52f5e6de1bb2f24930a01b652cc6fa0c989377ffccd67f11fa76aab5efa8",
+      "win32_fingerprint": "0x0FD266635C4CEA7F"
+    },
+    {
+      "mapping": "target_none",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 100,
+      "width": 35,
+      "height": 35,
+      "hotspot": [
+        18,
+        18
+      ],
+      "source_actx_sha256": "4cc872126b35498574c25ec201953dc81bc6db28490b0927ede25a7095dafdf1",
+      "win32_fingerprint": "0xC784A2A8B6C57FF6"
+    },
+    {
+      "mapping": "target_none",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 125,
+      "width": 44,
+      "height": 44,
+      "hotspot": [
+        22,
+        22
+      ],
+      "source_actx_sha256": "948545ce0342a1ec7e1e2e7c224abf7bf68bcbb0b4810489ddc475ff06d5a6bb",
+      "win32_fingerprint": "0x4D8FA32DBDAC0DC0"
+    },
+    {
+      "mapping": "target_none",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 150,
+      "width": 53,
+      "height": 53,
+      "hotspot": [
+        26,
+        26
+      ],
+      "source_actx_sha256": "f36850fc77868c3fb41809e1eea86f5f07cc4e031c82ca9da04240d875aa1f79",
+      "win32_fingerprint": "0x02ECD5F0A84EFC96"
+    },
+    {
+      "mapping": "target_none",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 200,
+      "width": 70,
+      "height": 70,
+      "hotspot": [
+        35,
+        35
+      ],
+      "source_actx_sha256": "96277250cdcdcd2445418f7d32ea0c19db622627eb3e92019b100bb48921a10d",
+      "win32_fingerprint": "0x10A3212F792190A6"
+    },
+    {
+      "mapping": "target_none",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 100,
+      "width": 42,
+      "height": 42,
+      "hotspot": [
+        21,
+        21
+      ],
+      "source_actx_sha256": "a1d85e52bff395173a943ff795af00ed5af85d087f57453cf5eb2429636b2d46",
+      "win32_fingerprint": "0xBE4C08A81520360E"
+    },
+    {
+      "mapping": "target_none",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 125,
+      "width": 53,
+      "height": 53,
+      "hotspot": [
+        26,
+        26
+      ],
+      "source_actx_sha256": "f36850fc77868c3fb41809e1eea86f5f07cc4e031c82ca9da04240d875aa1f79",
+      "win32_fingerprint": "0x02ECD5F0A84EFC96"
+    },
+    {
+      "mapping": "target_none",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 150,
+      "width": 63,
+      "height": 63,
+      "hotspot": [
+        32,
+        32
+      ],
+      "source_actx_sha256": "2e4589423419374bf279aa4b444d9a430e028cd66f5af36c6ccaaa96c164be9d",
+      "win32_fingerprint": "0x26B16CCD59574499"
+    },
+    {
+      "mapping": "target_none",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 200,
+      "width": 84,
+      "height": 84,
+      "hotspot": [
+        42,
+        42
+      ],
+      "source_actx_sha256": "9099aad97634c105177cdc444b10259e0c9f32d01fc60e5da08b5c73438f7aed",
+      "win32_fingerprint": "0x9EFB2292558B8D82"
+    },
+    {
+      "mapping": "target_none",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 100,
+      "width": 56,
+      "height": 56,
+      "hotspot": [
+        28,
+        28
+      ],
+      "source_actx_sha256": "1e5e52f5e6de1bb2f24930a01b652cc6fa0c989377ffccd67f11fa76aab5efa8",
+      "win32_fingerprint": "0x0FD266635C4CEA7F"
+    },
+    {
+      "mapping": "target_none",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 125,
+      "width": 70,
+      "height": 70,
+      "hotspot": [
+        35,
+        35
+      ],
+      "source_actx_sha256": "96277250cdcdcd2445418f7d32ea0c19db622627eb3e92019b100bb48921a10d",
+      "win32_fingerprint": "0x10A3212F792190A6"
+    },
+    {
+      "mapping": "target_none",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 150,
+      "width": 84,
+      "height": 84,
+      "hotspot": [
+        42,
+        42
+      ],
+      "source_actx_sha256": "9099aad97634c105177cdc444b10259e0c9f32d01fc60e5da08b5c73438f7aed",
+      "win32_fingerprint": "0x9EFB2292558B8D82"
+    },
+    {
+      "mapping": "target_none",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 200,
+      "width": 112,
+      "height": 112,
+      "hotspot": [
+        56,
+        56
+      ],
+      "source_actx_sha256": "eb21f5f4ddb99ee06c5422a75ce54c5b484ad8a34d22c97ac0eb4fe088eae1dc",
+      "win32_fingerprint": "0xCA137275D04F4A46"
+    },
+    {
+      "mapping": "target_unavailable",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 100,
+      "width": 32,
+      "height": 32,
+      "hotspot": [
+        16,
+        16
+      ],
+      "source_actx_sha256": "a1f40fa1004b24c1f29e77dc5d34eb5fc89e3dd618c505a51d684ca4d1480893",
+      "win32_fingerprint": "0x70B065BBB7CD0F9C"
+    },
+    {
+      "mapping": "target_unavailable",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 125,
+      "width": 40,
+      "height": 40,
+      "hotspot": [
+        20,
+        20
+      ],
+      "source_actx_sha256": "d467c8c7a121a72c130e635a6766984ed17d3fafc3d04d197ba9db0acc2b53a7",
+      "win32_fingerprint": "0xE106547345C91B8A"
+    },
+    {
+      "mapping": "target_unavailable",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 150,
+      "width": 48,
+      "height": 48,
+      "hotspot": [
+        24,
+        24
+      ],
+      "source_actx_sha256": "b3fd84c82e356cdad315e1f181ee6ee05f01dee146f83a1c9c94b265ddc76af5",
+      "win32_fingerprint": "0xF8113A362F8F21AD"
+    },
+    {
+      "mapping": "target_unavailable",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 200,
+      "width": 64,
+      "height": 64,
+      "hotspot": [
+        32,
+        32
+      ],
+      "source_actx_sha256": "f47cf43d8332b5d3ad0451383994653aafd76c016ab2159d7eb1f58a1c60c264",
+      "win32_fingerprint": "0x58420C759B67BD40"
+    },
+    {
+      "mapping": "target_unavailable",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 100,
+      "width": 40,
+      "height": 40,
+      "hotspot": [
+        20,
+        20
+      ],
+      "source_actx_sha256": "d467c8c7a121a72c130e635a6766984ed17d3fafc3d04d197ba9db0acc2b53a7",
+      "win32_fingerprint": "0xE106547345C91B8A"
+    },
+    {
+      "mapping": "target_unavailable",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 125,
+      "width": 50,
+      "height": 50,
+      "hotspot": [
+        25,
+        25
+      ],
+      "source_actx_sha256": "1ecb05ae2fa08abe4b19208507d4bbaef5b008fb620a620854fde91eb52ae677",
+      "win32_fingerprint": "0xBCFD9AD4106A785C"
+    },
+    {
+      "mapping": "target_unavailable",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 150,
+      "width": 60,
+      "height": 60,
+      "hotspot": [
+        30,
+        30
+      ],
+      "source_actx_sha256": "d899958a9240b59fedd702ab56900d76d6a05dae55843235614cf538fcfa3d77",
+      "win32_fingerprint": "0x9BDC614E7DEAB241"
+    },
+    {
+      "mapping": "target_unavailable",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 200,
+      "width": 80,
+      "height": 80,
+      "hotspot": [
+        40,
+        40
+      ],
+      "source_actx_sha256": "0a04ec2563c5521852f138b80918f28da0050797b3ca20b7f37bae42cce169ef",
+      "win32_fingerprint": "0x54DF43297E3C7AAA"
+    },
+    {
+      "mapping": "target_unavailable",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 100,
+      "width": 48,
+      "height": 48,
+      "hotspot": [
+        24,
+        24
+      ],
+      "source_actx_sha256": "b3fd84c82e356cdad315e1f181ee6ee05f01dee146f83a1c9c94b265ddc76af5",
+      "win32_fingerprint": "0xF8113A362F8F21AD"
+    },
+    {
+      "mapping": "target_unavailable",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 125,
+      "width": 60,
+      "height": 60,
+      "hotspot": [
+        30,
+        30
+      ],
+      "source_actx_sha256": "d899958a9240b59fedd702ab56900d76d6a05dae55843235614cf538fcfa3d77",
+      "win32_fingerprint": "0x9BDC614E7DEAB241"
+    },
+    {
+      "mapping": "target_unavailable",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 150,
+      "width": 72,
+      "height": 72,
+      "hotspot": [
+        36,
+        36
+      ],
+      "source_actx_sha256": "db01d7a692d6fe5fcf034432bbeec15300c739b3c2c78b2f434f23d86a0c0e33",
+      "win32_fingerprint": "0xE4F16A4FA150CF33"
+    },
+    {
+      "mapping": "target_unavailable",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 200,
+      "width": 96,
+      "height": 96,
+      "hotspot": [
+        48,
+        48
+      ],
+      "source_actx_sha256": "b5da3d94b23eaa87bf2e09156a78a60b32d058dc624b378c29213d57d4619b90",
+      "win32_fingerprint": "0x311DFB7FF1BB9E23"
+    },
+    {
+      "mapping": "target_unavailable",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 100,
+      "width": 64,
+      "height": 64,
+      "hotspot": [
+        32,
+        32
+      ],
+      "source_actx_sha256": "f47cf43d8332b5d3ad0451383994653aafd76c016ab2159d7eb1f58a1c60c264",
+      "win32_fingerprint": "0x58420C759B67BD40"
+    },
+    {
+      "mapping": "target_unavailable",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 125,
+      "width": 80,
+      "height": 80,
+      "hotspot": [
+        40,
+        40
+      ],
+      "source_actx_sha256": "0a04ec2563c5521852f138b80918f28da0050797b3ca20b7f37bae42cce169ef",
+      "win32_fingerprint": "0x54DF43297E3C7AAA"
+    },
+    {
+      "mapping": "target_unavailable",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 150,
+      "width": 96,
+      "height": 96,
+      "hotspot": [
+        48,
+        48
+      ],
+      "source_actx_sha256": "b5da3d94b23eaa87bf2e09156a78a60b32d058dc624b378c29213d57d4619b90",
+      "win32_fingerprint": "0x311DFB7FF1BB9E23"
+    },
+    {
+      "mapping": "target_unavailable",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 200,
+      "width": 128,
+      "height": 128,
+      "hotspot": [
+        64,
+        64
+      ],
+      "source_actx_sha256": "d880e989aa8d2ea8d3fe1ab66e0adfe4e3fe4c228903dfd63b49970349b18cb3",
+      "win32_fingerprint": "0x650E56EB0CD49F51"
+    },
+    {
+      "mapping": "text",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 100,
+      "width": 15,
+      "height": 24,
+      "hotspot": [
+        7,
+        11
+      ],
+      "source_actx_sha256": "02f88201175ff66eca1ad7f8c3e3b8702e14ae38da1a47150ad3779c1b9b1b4c",
+      "win32_fingerprint": "0x9A78A9E303529842"
+    },
+    {
+      "mapping": "text",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 125,
+      "width": 19,
+      "height": 30,
+      "hotspot": [
+        9,
+        14
+      ],
+      "source_actx_sha256": "917bc891fcebfafcde3f8785d14c4a4df1d1c30183f5717404e914e7c5cf2a78",
+      "win32_fingerprint": "0xDA2DC0CBDA485BD2"
+    },
+    {
+      "mapping": "text",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 150,
+      "width": 23,
+      "height": 36,
+      "hotspot": [
+        11,
+        17
+      ],
+      "source_actx_sha256": "3445eafdd93b8be9bebaa6af57edba37ee6889c0d186ac143d0681bb76a704ad",
+      "win32_fingerprint": "0x5D7543F82A9AA745"
+    },
+    {
+      "mapping": "text",
+      "platform_dpi": 96,
+      "accessibility_scale_percent": 200,
+      "width": 30,
+      "height": 48,
+      "hotspot": [
+        14,
+        22
+      ],
+      "source_actx_sha256": "d2c3f388c4521a1160b80fba01e6640d21dca830b60d595844047af41ec5a14f",
+      "win32_fingerprint": "0x6BCF32D94E517E2F"
+    },
+    {
+      "mapping": "text",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 100,
+      "width": 19,
+      "height": 30,
+      "hotspot": [
+        9,
+        14
+      ],
+      "source_actx_sha256": "917bc891fcebfafcde3f8785d14c4a4df1d1c30183f5717404e914e7c5cf2a78",
+      "win32_fingerprint": "0xDA2DC0CBDA485BD2"
+    },
+    {
+      "mapping": "text",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 125,
+      "width": 23,
+      "height": 38,
+      "hotspot": [
+        11,
+        17
+      ],
+      "source_actx_sha256": "888b11e795ec7a27f1594074e1f6dbf58a0b981f446782e322fd5ff4006c593e",
+      "win32_fingerprint": "0x00AE33C7DDCF217A"
+    },
+    {
+      "mapping": "text",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 150,
+      "width": 28,
+      "height": 45,
+      "hotspot": [
+        13,
+        21
+      ],
+      "source_actx_sha256": "c1fb0841c76d8862dc401b9ea36ac4eaee8998f183f74f5d0e78007d11a9cc36",
+      "win32_fingerprint": "0x61CEC8F9AEFF6B4D"
+    },
+    {
+      "mapping": "text",
+      "platform_dpi": 120,
+      "accessibility_scale_percent": 200,
+      "width": 38,
+      "height": 60,
+      "hotspot": [
+        18,
+        28
+      ],
+      "source_actx_sha256": "5702f824a29f632c689d033605fd7bd785cfbfdef4883c256f013747f08aa001",
+      "win32_fingerprint": "0xBE670408D40D434A"
+    },
+    {
+      "mapping": "text",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 100,
+      "width": 23,
+      "height": 36,
+      "hotspot": [
+        11,
+        17
+      ],
+      "source_actx_sha256": "3445eafdd93b8be9bebaa6af57edba37ee6889c0d186ac143d0681bb76a704ad",
+      "win32_fingerprint": "0x5D7543F82A9AA745"
+    },
+    {
+      "mapping": "text",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 125,
+      "width": 28,
+      "height": 45,
+      "hotspot": [
+        13,
+        21
+      ],
+      "source_actx_sha256": "c1fb0841c76d8862dc401b9ea36ac4eaee8998f183f74f5d0e78007d11a9cc36",
+      "win32_fingerprint": "0x61CEC8F9AEFF6B4D"
+    },
+    {
+      "mapping": "text",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 150,
+      "width": 34,
+      "height": 54,
+      "hotspot": [
+        16,
+        25
+      ],
+      "source_actx_sha256": "8260afbb22eeb382444ad53c842eab49e9512bd6fcf18fbb555651413de79e0c",
+      "win32_fingerprint": "0x31D4824D0FE7C5D4"
+    },
+    {
+      "mapping": "text",
+      "platform_dpi": 144,
+      "accessibility_scale_percent": 200,
+      "width": 45,
+      "height": 72,
+      "hotspot": [
+        21,
+        33
+      ],
+      "source_actx_sha256": "8390d5137632779ad83606b4f1a612c60bc7206e909c9950226bab76ae55d68e",
+      "win32_fingerprint": "0x5CA411E727490F65"
+    },
+    {
+      "mapping": "text",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 100,
+      "width": 30,
+      "height": 48,
+      "hotspot": [
+        14,
+        22
+      ],
+      "source_actx_sha256": "d2c3f388c4521a1160b80fba01e6640d21dca830b60d595844047af41ec5a14f",
+      "win32_fingerprint": "0x6BCF32D94E517E2F"
+    },
+    {
+      "mapping": "text",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 125,
+      "width": 38,
+      "height": 60,
+      "hotspot": [
+        18,
+        28
+      ],
+      "source_actx_sha256": "5702f824a29f632c689d033605fd7bd785cfbfdef4883c256f013747f08aa001",
+      "win32_fingerprint": "0xBE670408D40D434A"
+    },
+    {
+      "mapping": "text",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 150,
+      "width": 45,
+      "height": 72,
+      "hotspot": [
+        21,
+        33
+      ],
+      "source_actx_sha256": "8390d5137632779ad83606b4f1a612c60bc7206e909c9950226bab76ae55d68e",
+      "win32_fingerprint": "0x5CA411E727490F65"
+    },
+    {
+      "mapping": "text",
+      "platform_dpi": 192,
+      "accessibility_scale_percent": 200,
+      "width": 60,
+      "height": 96,
+      "hotspot": [
+        28,
+        44
+      ],
+      "source_actx_sha256": "de8967ccf052488e30c542b64a8d0a53145297691fac4b89e2119857ec7fbf3a",
+      "win32_fingerprint": "0x6B6C26A15054467A"
+    }
+  ]
+}

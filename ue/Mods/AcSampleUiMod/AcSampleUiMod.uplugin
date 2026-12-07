@@ -1,0 +1,19 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.1",
+	"FriendlyName": "AC Sample UI Mod",
+	"Description": "Sample user-content UI mod (ADR 0013 P2): a Blueprint widget that binds to the versioned UAcUiModel API through the config-driven mod loader. Content-only -- exactly the shape a downloadable mod ships as (pak or plugin).",
+	"Category": "AsheronsCall",
+	"CreatedBy": "mod author (sample)",
+	"CanContainContent": true,
+	"EnabledByDefault": false,
+	"Installed": false,
+	"Modules": [],
+	"Plugins": [
+		{
+			"Name": "AcBridge",
+			"Enabled": true
+		}
+	]
+}

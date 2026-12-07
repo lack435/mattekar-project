@@ -1,0 +1,91 @@
+{
+  "asset_id": "remastered-portal-space",
+  "authored_revision": 7,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_remastered_portal_space.py",
+    "export_collection": "AUTHORED_EXPORT",
+    "object": "SM_RemasteredPortalSpace_Prototype",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Remastered Portal Space",
+  "export": {
+    "format": "glb",
+    "identity_path": "exports/remastered-portal-space/remastered-portal-space.mesh.json",
+    "identity_sha256": "af5e3c45284babcd4625157e8b6c4e46b66bc8985eee506e0465476997452ceb",
+    "relative_path": "exports/remastered-portal-space/remastered-portal-space.glb",
+    "sha256": "9b0851d7dffae2137dfb60cbef20ad4687ab5150fdd3de8f12cf6e9fe3c1d86c"
+  },
+  "geometry": {
+    "bounds": {
+      "max_m": [
+        36.063923,
+        39.680664,
+        4.281805
+      ],
+      "min_m": [
+        -4.251585,
+        -40.377953,
+        -5.026826
+      ],
+      "size_m": [
+        40.315507,
+        80.058617,
+        9.30863
+      ]
+    },
+    "material_groups": [
+      "distant_membrane",
+      "middle_flow",
+      "near_ribbons",
+      "focal_throat"
+    ],
+    "pivot_convention": "camera-origin looping passage with positive Y mouth tangent",
+    "placement_note": "Presentation-only portal-space tunnel; no world placement or collision.",
+    "triangles": 62048,
+    "vertices": 31868
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "EffectsPortalSpacePrototype"
+  },
+  "previews": {
+    "motion": {
+      "relative_path": "previews/remastered-portal-space/remastered-portal-space-motion-strip.png",
+      "sha256": "8ebbe84a387872e4751505d810ed577697ae294af0a1b491a7572855486a0ba7"
+    },
+    "still": {
+      "relative_path": "previews/remastered-portal-space/remastered-portal-space-still.png",
+      "sha256": "39fd9c820b2f737359235aed67b527a488c069df75ac4786c396eeb516dcb1c9"
+    }
+  },
+  "promotion": {
+    "format": "glb",
+    "relative_path": "exports/remastered-portal-space/remastered-portal-space.glb",
+    "sha256": "9b0851d7dffae2137dfb60cbef20ad4687ab5150fdd3de8f12cf6e9fe3c1d86c"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "Original geometric and material construction guided by human review of the retail portal-space identity only. The generator reads no reference files, pixels, geometry, textures, palette samples, or extracted measurements.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "User accepted revision-7's elongated loop with a longer readable passage before the turn, together with the product wall flow, strikes, fissures, pass-by particles, and collapse choreography. Blender previews show source composition, not the product shader."
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/remastered-portal-space/remastered-portal-space.blend",
+    "scripts/blender/generate_remastered_portal_space.py",
+    "scripts/build_remastered_portal_space.py"
+  ],
+  "source_identity": {
+    "blend_sha256": "7f2dca539d247ef243e22b6876fcb6a63051fcc4c9af561e27b5cee0a4613ab6",
+    "generator_sha256": "0ddd645709428d9b1404947b03a7383abe4fa08e2f9c86e5d150675ea4548b6f",
+    "recipe_id": "mattekar-remastered-portal-space-v1"
+  },
+  "spdx_license": "MIT",
+  "status": "accepted"
+}

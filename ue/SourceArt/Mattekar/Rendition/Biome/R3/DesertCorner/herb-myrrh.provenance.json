@@ -1,0 +1,72 @@
+{
+  "asset_id": "herb-myrrh",
+  "authored_revision": 1,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_desert_corner.py",
+    "export_collection": "AUTHORED_EXPORT",
+    "object": "SM_HerbMyrrh",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Young myrrh",
+  "export": {
+    "format": "glb",
+    "relative_path": "exports/desert-corner/herb-myrrh.glb",
+    "sha256": "415b5cab4325aa94fad6df397c8210502e53b4d63bb9a4cfe8ea8193682c25b2"
+  },
+  "geometry": {
+    "bounds": {
+      "max_m": [
+        0.2535628,
+        0.2763089,
+        0.587369
+      ],
+      "min_m": [
+        -0.2475163,
+        -0.2804278,
+        0.0007262
+      ],
+      "size_m": [
+        0.5010791,
+        0.5567366,
+        0.5866429
+      ]
+    },
+    "layer": "Micro",
+    "pivot_convention": "bottom-centered",
+    "placement_note": "Sparse twiggy young plant; not a mature resin-source tree. Collisionless decorative dressing only.",
+    "triangles": 1248,
+    "vertices": 996,
+    "wind_color_attribute": "COLOR_0",
+    "wind_color_channel": "A"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "relative_path": "exports/desert-corner/herb-myrrh.mesh.json",
+    "schema": "mattekar.authored-static-mesh.v1",
+    "sha256": "e72f191a9d2cc1cab666154887c09fe519b02bee068e71d5c3a763bbcd16457d"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "Original geometry and vertex colors from written botanical/mineral art direction. No retail or mockup pixels, geometry, textures, reference paths or extracted measurements are generator inputs.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "Selected for bounded desert-corner integration; live art evaluation remains separate from geometry validation. No mature resin trees, harvesting or gameplay behavior."
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/desert-corner/desert-corner.blend",
+    "scripts/blender/generate_temperate_forest_kit.py",
+    "scripts/blender/generate_desert_corner.py",
+    "scripts/blender/generate_temperate_spell_botanicals.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "integrated"
+}

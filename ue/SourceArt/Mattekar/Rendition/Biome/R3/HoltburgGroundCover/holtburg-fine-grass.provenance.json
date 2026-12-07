@@ -1,0 +1,43 @@
+{
+  "schema": "mattekar.art-asset.v1",
+  "asset_id": "holtburg-fine-grass",
+  "authored_revision": 3,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "spdx_license": "MIT",
+  "provenance": "ProjectAuthored",
+  "status": "integrated",
+  "source_files": [
+    "source/assets/holtburg-grass-budget-study/build.py"
+  ],
+  "geometry": {
+    "bounds": {
+      "min_m": [
+        -0.45312177345704485,
+        -0.5129977702544901,
+        0.004
+      ],
+      "max_m": [
+        0.4588854640743112,
+        0.42884807774824807,
+        0.11300228779409
+      ]
+    },
+    "vertices": 660,
+    "triangles": 440
+  },
+  "integration": {
+    "generated_collision": "None",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "schema": "mattekar.authored-static-mesh.v1",
+    "relative_path": "exports/holtburg-grass-budget-study/promoted/holtburg-fine-grass.mesh.json",
+    "sha256": "42053782b574851eb02aebf0c3092d0bf5434163d25c6fbd8d117a0b2bf10243"
+  },
+  "review": {
+    "collision_policy": "NoCollision",
+    "notes": "Revision 3 (issue #1604): the budget study's turf-mid-olive carpet, 110 evenly rooted, mostly upright blades on three cross-sections in the photographic turf's olive and straw; judged in-game over the revision 2 town turf with the lawn clumps, at about the accepted cost. Retains the existing placement envelope."
+  }
+}

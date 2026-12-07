@@ -1,0 +1,151 @@
+{
+  "comment": "Hand corrections to dungeon_names.py's choices: \"0xLLLL\": \"Name\" replaces, null drops. 0x526C and 0x8B02: the wiki captions describe a picture, not a place. 0x6047: its caption names the place inside a sentence. 0x7E02: no list row names it; its page is the Summoning Cave (its caption describes the picture). 0x8C03: no list row names it and its caption is a route note; it is Mhoire Castle (64.7S 45.2W). ignore_names and ignore_patterns are never a dungeon's name: the quests and walkthrough steps the wiki's dungeon lists name beside a dungeon, and its misspellings and disambiguated titles of one (ADR 0058 section 5). 0x0100: one area the wiki names twice, by the town each entrance is near. seeds place a shared landblock's dungeons no portal tells apart, by the cells of each area (from the player's DATs: the cells joined to each other), matched to the wiki from what it says each holds: a High Matriarch's crypt is the 18-cell area with her sarcophagus; a dungeon the wiki lists in level tiers is the area built once per tier; the Secrets temples by the puzzle each walkthrough describes; the three Gateways by the crystal each ends at (Lurza's and Shemza's share one area).",
+  "overrides": {
+    "0x0100": "Murk Warrens",
+    "0x526C": null,
+    "0x6047": "Caul Sanatorium",
+    "0x7E02": "Summoning Cave",
+    "0x8B02": null,
+    "0x8C03": "Mhoire Castle"
+  },
+  "ignore_names": [
+    "A Small Victory",
+    "Assault",
+    "Augmentation Gems",
+    "Bleeargh's Gratitude",
+    "Blood Drinker VI",
+    "Burun Kings",
+    "Clutch of Kings (Browerk)",
+    "Coordination Self VI",
+    "Corrupted Sovereigns",
+    "Daiklos",
+    "Deeper Catacombs (Black Death Catacombs)",
+    "Defender VI",
+    "Down Twisting Paths",
+    "Drudge Aviator",
+    "Friend and Foe",
+    "From the Darkness Born",
+    "Heart of Woe",
+    "Hidden",
+    "Hidden Vein",
+    "Launch",
+    "Lonely In The World",
+    "Mammet Foundary",
+    "Manakin Foundary",
+    "Manakin Foundry",
+    "Mossy Cave (Yanshi)",
+    "Mukkir Orb",
+    "On Bended Knee",
+    "Pillars Made of Sand",
+    "Release",
+    "Reprisals",
+    "The Iron Coast",
+    "Through Sacrifice Strength",
+    "Tibri's Fire Spear",
+    "Treaties in Stone",
+    "Tricks and Treats",
+    "Triumph Against the Trials",
+    "Tursh Totem Quest",
+    "Umbral Halls",
+    "Under Cover of Night"
+  ],
+  "ignore_patterns": [
+    "^King \\d+ ",
+    " Quest$"
+  ],
+  "seeds": {
+    "0x003B": {
+      "Gateway of Dmesne": [
+        "0x021F"
+      ],
+      "Gateways of Lurza and Shemza": [
+        "0x0100"
+      ]
+    },
+    "0x00D0": {
+      "Ringleader's Chambers": [
+        "0x0100"
+      ],
+      "Sawato Bandit's Hideout": [
+        "0x0110"
+      ]
+    },
+    "0x0160": {
+      "Secrets of Hizk Ri's Temple": [
+        "0x0308"
+      ],
+      "Secrets of Ixir Zi's Temple": [
+        "0x0302"
+      ],
+      "Secrets of Izji Qo's Temple": [
+        "0x023C"
+      ],
+      "Secrets of Kivik Lir's Temple": [
+        "0x0132",
+        "0x01E6"
+      ],
+      "Secrets of Liazk Itzi's Temple": [
+        "0x01EC",
+        "0x01FA"
+      ],
+      "Secrets of Qin Xikit's Temple": [
+        "0x0100"
+      ]
+    },
+    "0x016D": {
+      "Izji Qo's Crypt": [
+        "0x0145"
+      ]
+    },
+    "0x0272": {
+      "Crypt of Kivik Lir": [
+        "0x0194"
+      ]
+    },
+    "0x0276": {
+      "Trials of Kivik Lir": [
+        "0x0211",
+        "0x0215",
+        "0x0219"
+      ]
+    },
+    "0x5C4C": {
+      "Hizk Ri's Crypt": [
+        "0x03A4"
+      ]
+    },
+    "0x6243": {
+      "Antechamber of Liazk Itzi": [
+        "0x05A6"
+      ],
+      "Lair of Liazk Itzi": [
+        "0x0100",
+        "0x0108",
+        "0x01F4",
+        "0x01FC"
+      ]
+    },
+    "0x6244": {
+      "Liazk Itzi Guardians": [
+        "0x0100",
+        "0x0109"
+      ],
+      "Liazk Itzi's Offering Room": [
+        "0x0794",
+        "0x0839"
+      ]
+    },
+    "0x6246": {
+      "Liazk Itzi's Crypt": [
+        "0x05CC"
+      ]
+    },
+    "0x6545": {
+      "Crypt of Kixkti Xri": [
+        "0x0205",
+        "0x022D",
+        "0x025B"
+      ]
+    }
+  }
+}

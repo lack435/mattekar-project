@@ -1,0 +1,43 @@
+{
+  "schema": "mattekar.art-asset.v1",
+  "asset_id": "holtburg-dry-grass",
+  "authored_revision": 2,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "spdx_license": "MIT",
+  "provenance": "ProjectAuthored",
+  "status": "integrated",
+  "source_files": [
+    "source/assets/holtburg-grass-shape-study/build.py"
+  ],
+  "geometry": {
+    "bounds": {
+      "min_m": [
+        -0.3033442722022864,
+        -0.3909063708968531,
+        0.004
+      ],
+      "max_m": [
+        0.3501530314411945,
+        0.3142533887003923,
+        0.15393801243527572
+      ]
+    },
+    "vertices": 1104,
+    "triangles": 920
+  },
+  "integration": {
+    "generated_collision": "None",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "schema": "mattekar.authored-static-mesh.v1",
+    "relative_path": "exports/holtburg-dry-grass/holtburg-dry-grass.mesh.json",
+    "sha256": "617875ff7fe0168f5a8f10e12c36aed2161774dc8d45aed780a23f2313ec7e3b"
+  },
+  "review": {
+    "collision_policy": "NoCollision",
+    "notes": "Approved curved grass/straw study, retaining existing placement envelope."
+  }
+}

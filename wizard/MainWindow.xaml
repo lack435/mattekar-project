@@ -1,0 +1,225 @@
+<Window x:Class="ACSetupWizard.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:c="clr-namespace:ACSetupWizard"
+        xmlns:sys="clr-namespace:System;assembly=System.Runtime"
+        Title="Mattekar Setup" Style="{StaticResource Codex.Window}"
+        Width="800" Height="540" WindowStartupLocation="CenterScreen" ResizeMode="CanMinimize">
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="248"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- The ink sidebar, after the splash: gilt double rule, the emblem on a vellum plate, the
+             wordmark and its tagline. -->
+        <Border Background="{c:Codex hoof}">
+            <Border Margin="10" BorderBrush="{c:Codex horn}" BorderThickness="1.5">
+                <Border Margin="3" BorderBrush="{c:Codex horn}" BorderThickness="0.75">
+                    <DockPanel Margin="18,24,18,14">
+                        <Button x:Name="LicencesLink" DockPanel.Dock="Bottom" Content="Terms and licences"
+                                Style="{StaticResource Codex.InkLinkButton}" Click="OnTerms"/>
+                        <!-- centred like a cover, a little above the middle -->
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,0,40">
+                            <Border Background="{c:Codex snowfield}" BorderBrush="{c:Codex horn}"
+                                    BorderThickness="1.5" Padding="3">
+                                <Border BorderBrush="{c:Codex hoof}" BorderThickness="0.75" Padding="12,18">
+                                    <Image Source="/MattekarSetup;component/Assets/emblem.png" Height="118"
+                                           RenderOptions.BitmapScalingMode="HighQuality"/>
+                                </Border>
+                            </Border>
+                            <!-- "Project" rides over the wordmark as a small-caps kicker in the eye's red
+                                 (its glint, as on the splash: the eye itself is too dark on ink), set letter
+                                 by letter for the website's wide tracking, so the mark still reads Mattekar. -->
+                            <ItemsControl HorizontalAlignment="Center" Margin="0,18,0,0" Focusable="False"
+                                          IsTabStop="False" AutomationProperties.Name="Project">
+                                <ItemsControl.ItemsSource>
+                                    <sys:String>Project</sys:String>
+                                </ItemsControl.ItemsSource>
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Orientation="Horizontal"/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding}" FontFamily="{StaticResource Codex.DisplayFace}"
+                                                   FontSize="14" Foreground="{c:Codex eye_glint}" Margin="2,0"
+                                                   TextOptions.TextFormattingMode="Ideal"/>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock Text="Mattekar" FontFamily="{StaticResource Codex.DisplayFace}" FontSize="42"
+                                       Foreground="{c:Codex snowfield}" HorizontalAlignment="Center"
+                                       TextOptions.TextFormattingMode="Ideal" Margin="0,-2,0,0"/>
+                            <Grid Margin="10,4,10,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Height="1.2" Background="{c:Codex horn}" VerticalAlignment="Center"/>
+                                <Path Grid.Column="1" Style="{StaticResource Codex.Diamond}" Margin="8,0"
+                                      VerticalAlignment="Center"/>
+                                <Border Grid.Column="2" Height="1.2" Background="{c:Codex horn}"
+                                        VerticalAlignment="Center"/>
+                            </Grid>
+                            <TextBlock Text="Asheron's Call remastered" FontFamily="{StaticResource Codex.ItalicFace}"
+                                       FontStyle="Italic" FontSize="17" Foreground="{c:Codex horn}"
+                                       TextWrapping="Wrap" TextAlignment="Center" Margin="0,12,0,0"
+                                       TextOptions.TextFormattingMode="Ideal"/>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+            </Border>
+        </Border>
+
+        <DockPanel Grid.Column="1">
+            <!-- The page's actions, on a fur band under a gilt hairline. -->
+            <Border DockPanel.Dock="Bottom" Background="{c:Codex fur}" BorderBrush="{c:Codex horn}"
+                    BorderThickness="0,1,0,0" Padding="32,12">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button x:Name="BackBtn" Content="Back" Margin="0,0,10,0" Click="OnBack"/>
+                        <Button x:Name="NextBtn" Content="Install" Style="{StaticResource Codex.PrimaryButton}"
+                                IsDefault="True" Click="OnNext"/>
+                    </StackPanel>
+                    <!-- Installing needs the player's agreement to TERMS.md (#1806). -->
+                    <StackPanel x:Name="AgreeRow" Orientation="Horizontal" VerticalAlignment="Center">
+                        <CheckBox x:Name="AgreeBox" Content="I agree to the terms" VerticalAlignment="Center"
+                                  Checked="OnAgreeChanged" Unchecked="OnAgreeChanged"/>
+                        <Button Style="{StaticResource Codex.LinkButton}" Content="Read them" Margin="12,0,0,0"
+                                VerticalAlignment="Center" Click="OnTerms"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <Grid Margin="32,24,32,16">
+                <!-- step 0: welcome; Install is the Typical install, the link is Custom -->
+                <StackPanel x:Name="StepWelcome">
+                    <TextBlock Style="{StaticResource Codex.Heading}" Text="Welcome"/>
+                    <Border Style="{StaticResource Codex.Rule}"/>
+                    <TextBlock Style="{StaticResource Codex.Body}">
+                        Setup installs Mattekar and builds its content from your own copy of
+                        Asheron's Call. Nothing from the original game is downloaded or shared:
+                        your game files stay on this computer.
+                    </TextBlock>
+                    <TextBlock Style="{StaticResource Codex.Label}" Margin="0,14,0,4" Text="You will need"/>
+                    <!-- The download line is replaced at start-up with the size setup-package measured
+                         from the hosted release (MainWindow.DownloadNeedIndex). -->
+                    <ItemsControl x:Name="NeedsList" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel Margin="0,3">
+                                    <Path DockPanel.Dock="Left" Style="{StaticResource Codex.Diamond}"
+                                          Margin="2,6,10,0" VerticalAlignment="Top"/>
+                                    <TextBlock Text="{Binding}" TextWrapping="Wrap"/>
+                                </DockPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                        <sys:String>Your Asheron's Call folder, the one with the .dat files</sys:String>
+                        <sys:String>About 25 GB of free disk space</sys:String>
+                        <sys:String>An internet connection for a download of about 12 GB</sys:String>
+                        <sys:String>About ten minutes</sys:String>
+                    </ItemsControl>
+                    <TextBlock x:Name="TypicalHint" Style="{StaticResource Codex.Caption}" Margin="0,16,0,0"/>
+                    <Button Style="{StaticResource Codex.LinkButton}" Margin="0,12,0,0" Click="OnCustom"
+                            Content="Use a different game folder, or the beta channel"/>
+                    <!-- Only for an existing install: its mods (ADR 0050). -->
+                    <Button x:Name="WelcomeModsLink" Style="{StaticResource Codex.LinkButton}" Margin="0,8,0,0"
+                            Content="Your mods" Visibility="Collapsed" Click="OnMods"/>
+                </StackPanel>
+
+                <!-- step 1: locate the DATs and pick the channel (Custom) -->
+                <StackPanel x:Name="StepDats" Visibility="Collapsed">
+                    <TextBlock Style="{StaticResource Codex.Heading}" Text="Your game files"/>
+                    <Border Style="{StaticResource Codex.Rule}"/>
+                    <TextBlock Style="{StaticResource Codex.Body}" Margin="0,0,0,10"
+                               Text="Choose the folder that holds Asheron's Call's .dat files. It is usually C:\Turbine\Asheron's Call."/>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Browse..." Margin="8,0,0,0" Click="OnBrowseDat"/>
+                        <TextBox x:Name="DatBox" TextChanged="OnDatChanged" VerticalContentAlignment="Center"/>
+                    </DockPanel>
+                    <TextBlock x:Name="DatStatus" Margin="0,8,0,0" TextWrapping="Wrap"/>
+                    <TextBlock Style="{StaticResource Codex.Label}" Margin="0,24,0,8" Text="Release channel"/>
+                    <RadioButton x:Name="StableChannel" GroupName="Channel" IsChecked="True"
+                                 Content="Stable (recommended)"/>
+                    <RadioButton x:Name="BetaChannel" GroupName="Channel" Margin="0,8,0,0"
+                                 Content="Beta: new builds first, which may be less polished"/>
+                    <TextBlock Style="{StaticResource Codex.Caption}" Margin="24,6,0,0"
+                               Text="You can switch later by running setup again. Leaving beta offers the stable build the next time you start Mattekar."/>
+                </StackPanel>
+
+                <!-- step 2: download and build (also the launch-time update) -->
+                <StackPanel x:Name="StepRun" Visibility="Collapsed">
+                    <TextBlock x:Name="RunHeading" Style="{StaticResource Codex.Heading}" Text="Installing Mattekar"/>
+                    <Border Style="{StaticResource Codex.Rule}"/>
+                    <TextBlock x:Name="RunIntro" Style="{StaticResource Codex.Body}" Margin="0,0,0,20"
+                               Text="Setup downloads Mattekar, then builds its content from your game files. You can leave it running and use the computer for other things."/>
+                    <TextBlock x:Name="PhaseText" Style="{StaticResource Codex.Label}" Margin="0,0,0,8" Text=" "/>
+                    <ProgressBar x:Name="Bar" Minimum="0" Maximum="100"/>
+                    <TextBlock x:Name="EtaText" Style="{StaticResource Codex.Caption}" Margin="0,6,0,0" Text=" "/>
+                    <Button x:Name="DetailsBtn" Style="{StaticResource Codex.LinkButton}" Margin="0,18,0,0"
+                            Content="Show details" Click="OnDetails"/>
+                    <TextBox x:Name="LogBox" Height="140" Margin="0,8,0,0" IsReadOnly="True" Visibility="Collapsed"
+                             VerticalScrollBarVisibility="Auto" TextWrapping="Wrap"
+                             FontFamily="Consolas" FontSize="11"/>
+                </StackPanel>
+
+                <!-- step 3: done -->
+                <StackPanel x:Name="StepDone" Visibility="Collapsed">
+                    <TextBlock x:Name="DoneTitle" Style="{StaticResource Codex.Heading}" Text="Ready to play"/>
+                    <Border Style="{StaticResource Codex.Rule}"/>
+                    <TextBlock x:Name="DoneText" Style="{StaticResource Codex.Body}"/>
+                    <DockPanel x:Name="FrontDoorRow" Margin="0,12,0,0" Visibility="Collapsed">
+                        <Button x:Name="CopyBtn" DockPanel.Dock="Right" Content="Copy" Margin="8,0,0,0"
+                                Click="OnCopyFrontDoor"/>
+                        <TextBox x:Name="FrontDoorBox" IsReadOnly="True" FontFamily="Consolas"
+                                 VerticalContentAlignment="Center"/>
+                    </DockPanel>
+                    <TextBlock x:Name="DoneNote" Style="{StaticResource Codex.Caption}" Margin="0,16,0,0"/>
+                    <Button x:Name="ShowLogBtn" Style="{StaticResource Codex.LinkButton}" Margin="0,16,0,0"
+                            Content="Show the log" Visibility="Collapsed" Click="OnShowLog"/>
+                    <Button x:Name="DoneModsLink" Style="{StaticResource Codex.LinkButton}" Margin="0,12,0,0"
+                            Content="Your mods" Visibility="Collapsed" Click="OnMods"/>
+                </StackPanel>
+
+                <!-- the player's UI mods (ADR 0050): what is installed, the folder, and the toggle the
+                     host reads from update.json ("mods") -->
+                <StackPanel x:Name="StepMods" Visibility="Collapsed">
+                    <TextBlock Style="{StaticResource Codex.Heading}" Text="Your mods"/>
+                    <Border Style="{StaticResource Codex.Rule}"/>
+                    <TextBlock Style="{StaticResource Codex.Body}">
+                        Mods add panels and colour themes to Mattekar's interface. Put each mod's folder
+                        in the Mods folder; Mattekar loads it the next time it starts, and updates keep it.
+                    </TextBlock>
+                    <TextBlock x:Name="NoModsText" Style="{StaticResource Codex.Caption}" Margin="0,14,0,0"
+                               Text="No mods are installed."/>
+                    <ScrollViewer MaxHeight="150" Margin="0,10,0,0" VerticalScrollBarVisibility="Auto">
+                        <ItemsControl x:Name="ModList" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel Margin="0,3">
+                                        <Path DockPanel.Dock="Left" Style="{StaticResource Codex.Diamond}"
+                                              Margin="2,6,10,0" VerticalAlignment="Top"/>
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource Codex.Label}" Text="{Binding Name}"/>
+                                            <TextBlock Style="{StaticResource Codex.Caption}" Text="{Binding Status}"
+                                                       TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                    <Button x:Name="OpenModsBtn" Content="Open the Mods folder" HorizontalAlignment="Left"
+                            Margin="0,14,0,0" Click="OnOpenMods"/>
+                    <CheckBox x:Name="LoadModsBox" Content="Load mods when Mattekar starts" Margin="0,18,0,0"
+                              Checked="OnLoadModsChanged" Unchecked="OnLoadModsChanged"/>
+                    <TextBlock Style="{StaticResource Codex.Caption}" Margin="24,6,0,0" TextWrapping="Wrap"
+                               Text="If a mod stops Mattekar from starting, untick this. Adding -nomods to your launcher's arguments skips them for one start."/>
+                </StackPanel>
+            </Grid>
+        </DockPanel>
+    </Grid>
+</Window>

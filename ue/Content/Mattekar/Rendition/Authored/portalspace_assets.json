@@ -1,0 +1,17 @@
+{
+  "schema": "mattekar.effects.portal-space-assets.v2",
+  "setup_did": 33555206,
+  "backdrop_master": "/Game/Mattekar/RuntimeContent/M_AcPortalBackdrop.M_AcPortalBackdrop",
+  "composite_master": "/Game/Mattekar/RuntimeContent/M_AcPortalComposite.M_AcPortalComposite",
+  "warp_master": "/Game/Mattekar/RuntimeContent/M_AcPortalWarp.M_AcPortalWarp",
+  "dissolve_master": "/Game/Mattekar/RuntimeContent/M_AcPortalDissolve.M_AcPortalDissolve",
+  "renditions": {
+    "remastered": {
+      "tunnel_mesh": "/Game/Mattekar/RuntimeContent/Effects/PortalSpace/SM_RemasteredPortalSpace_Prototype.SM_RemasteredPortalSpace_Prototype",
+      "backdrop_master": "/Game/Mattekar/RuntimeContent/M_AcPortalBackdrop.M_AcPortalBackdrop",
+      "composite_master": "/Game/Mattekar/RuntimeContent/M_AcPortalComposite.M_AcPortalComposite",
+      "warp_master": "/Game/Mattekar/RuntimeContent/M_AcPortalWarp.M_AcPortalWarp",
+      "dissolve_master": "/Game/Mattekar/RuntimeContent/M_AcPortalDissolve.M_AcPortalDissolve"
+    }
+  }
+}

@@ -1,0 +1,71 @@
+{
+  "asset_id": "forest-moss-rock",
+  "authored_revision": 2,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_temperate_corner_accents.py",
+    "export_collection": "AUTHORED_EXPORT",
+    "object": "SM_ForestMossRock",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Low mossy fieldstone",
+  "export": {
+    "format": "glb",
+    "relative_path": "exports/temperate-corner-accents/forest-moss-rock.glb",
+    "sha256": "c9527a0824ee0362fd357a2cefa7153c8bad0269a10671ce465eb13effd52f2a"
+  },
+  "geometry": {
+    "bounds": {
+      "max_m": [
+        0.63,
+        0.507284,
+        0.4783052
+      ],
+      "min_m": [
+        -0.602583,
+        -0.5086265,
+        0.003
+      ],
+      "size_m": [
+        1.232583,
+        1.0159105,
+        0.4753052
+      ]
+    },
+    "layer": "Micro",
+    "pivot_convention": "bottom-centered",
+    "placement_note": "Collisionless woodland accent; footprint and terrain support checked during placement.",
+    "triangles": 86,
+    "vertices": 45,
+    "wind_color_attribute": "COLOR_0",
+    "wind_color_channel": "A"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "relative_path": "exports/temperate-corner-accents/forest-moss-rock.mesh.json",
+    "schema": "mattekar.authored-static-mesh.v1",
+    "sha256": "42fb580aa6d4b608cb1149141e70bad8a6f0ca5535be01de380df0d33e201b6e"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "Original geometric construction. No retail geometry, pixels, textures or reference paths are read.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "Bounded AEAD visual trial; not an accepted production art baseline."
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/temperate-corner-accents/temperate-corner-accents.blend",
+    "scripts/blender/generate_temperate_forest_kit.py",
+    "scripts/blender/generate_temperate_corner_accents.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "integrated"
+}

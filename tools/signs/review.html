@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign Review</title>
+<style>
+:root {
+	--bg: #24242a; --panel: #2e2e36; --line: #44444e; --text: #e4e4e8; --dim: #9a9aa6;
+	--ok: #8fd18f; --change: #f0b860; --new: #6fb6ff; --accent: #c9a0ff;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, sans-serif; }
+header { position: sticky; top: 0; z-index: 2; background: var(--panel); border-bottom: 1px solid var(--line);
+	padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+header h1 { font-size: 16px; margin: 0 8px 0 0; }
+#counts { color: var(--dim); }
+.spacer { flex: 1; }
+button { background: #3a3a44; color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+	padding: 5px 10px; font: inherit; cursor: pointer; }
+button:hover { border-color: var(--dim); }
+button.on { border-color: var(--accent); color: var(--accent); }
+button.primary { background: #5a4a7a; border-color: var(--accent); }
+#status { width: 100%; color: var(--dim); min-height: 1.4em; }
+#status.error { color: #ff8080; }
+main { padding: 16px; display: grid; grid-template-columns: repeat(auto-fill, minmax(900px, 1fr)); gap: 14px; }
+@media (max-width: 940px) { main { grid-template-columns: 1fr; } }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+.card.verdict-ok { border-color: var(--ok); }
+.card.verdict-change { border-color: var(--change); }
+.card.is-new { box-shadow: 0 0 0 2px var(--new); }
+.head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.town { font-size: 16px; font-weight: 600; }
+.surface { font-family: ui-monospace, monospace; color: var(--dim); }
+.chip { font-size: 12px; border-radius: 10px; padding: 0 7px; border: 1px solid var(--line); }
+.chip.new { color: var(--new); border-color: var(--new); cursor: pointer; }
+.chip.accepted { color: var(--ok); border-color: var(--ok); }
+.tiles { display: flex; gap: 12px; align-items: flex-start; margin: 8px 0 4px; overflow-x: auto; }
+.tiles figure { margin: 0; text-align: center; color: var(--dim); font-size: 12px; }
+.tiles a { display: block; }
+.tiles img { display: block; max-width: 420px; max-height: 420px; background: #606064; }
+.subject { color: var(--dim); font-size: 12px; margin-bottom: 6px; }
+.versions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 6px; font-size: 12px; color: var(--dim); }
+.versions img { height: 72px; border: 2px solid transparent; border-radius: 4px; cursor: pointer; }
+.versions img.current { border-color: var(--dim); }
+.versions img.picked { border-color: var(--accent); }
+.controls { display: flex; gap: 6px; align-items: flex-start; }
+.controls textarea { flex: 1; min-height: 38px; resize: vertical; background: #1e1e24; color: var(--text);
+	border: 1px solid var(--line); border-radius: 6px; padding: 6px; font: inherit; }
+.sent { font-size: 12px; margin-top: 6px; color: var(--dim); }
+.sent b { color: var(--text); font-weight: 500; }
+.sent .revised { color: var(--new); }
+.hidden { display: none; }
+</style>
+</head>
+<body>
+<header>
+	<h1 id="title">Sign review</h1>
+	<span id="counts"></span>
+	<span class="spacer"></span>
+	<span id="filters"></span>
+	<button id="restOk" type="button">Mark the rest ok</button>
+	<button id="submit" type="button" class="primary">Submit</button>
+	<div id="status"></div>
+</header>
+<main id="cards"></main>
+<script>
+"use strict";
+const POLL_MS = 5000;
+// "To review" hides what is settled: a sign accepted into the batch, or one whose latest sent verdict was ok for
+// the revision now showing and that has no unsent mark. An approved sign that gets a new revision comes back.
+const FILTERS = [["review", "To review"], ["all", "All"], ["change", "To change"], ["new", "New"]];
+let batchName = "";
+let signs = [];
+let feedback = [];
+let drafts = {};
+let seen = {};
+let filter = "review";
+const cards = new Map();
+
+function storageKey(kind) { return "signreview:" + batchName + ":" + kind; }
+function load(kind) {
+	try { return JSON.parse(localStorage.getItem(storageKey(kind)) || "{}"); } catch (error) { return {}; }
+}
+function store(kind, value) {
+	try { localStorage.setItem(storageKey(kind), JSON.stringify(value)); } catch (error) { /* memory only */ }
+}
+function setStatus(text, isError) {
+	const status = document.getElementById("status");
+	status.textContent = text;
+	status.className = isError ? "error" : "";
+}
+function el(tag, className, text) {
+	const node = document.createElement(tag);
+	if (className) { node.className = className; }
+	if (text !== undefined) { node.textContent = text; }
+	return node;
+}
+function signFor(surface) { return signs.find(item => item.surface === surface); }
+function sentEntry(surface) { return feedback.find(entry => entry.surface === surface); }
+function draftFor(surface) { return drafts[surface] || (drafts[surface] = { verdict: "", note: "", version: "", stamp: "" }); }
+function editDraft(surface) { const draft = draftFor(surface); draft.stamp = signFor(surface).stamp; return draft; }
+function saveDrafts() { store("drafts", drafts); }
+function isApproved(sign) {
+	const entry = sentEntry(sign.surface);
+	return Boolean(entry && entry.verdict === "ok" && entry.seen === sign.stamp && !draftFor(sign.surface).verdict);
+}
+function isSettled(sign) { return sign.accepted || isApproved(sign); }
+function isNew(sign) { return Boolean(sign.stamp) && seen[sign.surface] !== undefined && seen[sign.surface] !== sign.stamp; }
+function markSeen(surface) {
+	const sign = signFor(surface);
+	if (sign && sign.stamp && seen[surface] !== sign.stamp) {
+		seen[surface] = sign.stamp;
+		store("seen", seen);
+		refreshAll();
+	}
+}
+
+function figure(label) {
+	const fig = el("figure");
+	const link = el("a");
+	link.target = "_blank";
+	link.title = "Open full size";
+	const image = el("img");
+	image.alt = label;
+	link.append(image);
+	fig.append(link, el("figcaption", "", label));
+	return { fig, link, image };
+}
+
+function buildCard(sign) {
+	const card = el("section", "card");
+	const head = el("div", "head");
+	const chips = el("span");
+	head.append(el("span", "town", sign.town), el("span", "chip", sign.culture), el("span", "surface", sign.surface), chips);
+	const tiles = el("div", "tiles");
+	const retail = figure("retail");
+	const remaster = figure("remaster");
+	tiles.append(retail.fig, remaster.fig);
+	const subject = el("div", "subject", sign.subject + (sign.lettering ? '  -- lettering "' + sign.lettering + '"' : ""));
+	const versionsRow = el("div", "versions");
+	const controls = el("div", "controls");
+	const okButton = el("button", "", "OK");
+	const changeButton = el("button", "", "Needs change");
+	okButton.type = changeButton.type = "button";
+	const note = el("textarea");
+	note.placeholder = "What should change? (in your own words)";
+	controls.append(okButton, changeButton, note);
+	const sent = el("div", "sent");
+	card.append(head, tiles, subject, versionsRow, controls, sent);
+
+	note.value = draftFor(sign.surface).note;
+	okButton.addEventListener("click", () => {
+		const draft = editDraft(sign.surface);
+		draft.verdict = draft.verdict === "ok" ? "" : "ok";
+		saveDrafts(); markSeen(sign.surface); refreshCard(sign.surface);
+	});
+	changeButton.addEventListener("click", () => {
+		const draft = editDraft(sign.surface);
+		draft.verdict = draft.verdict === "change" ? "" : "change";
+		saveDrafts(); markSeen(sign.surface); refreshCard(sign.surface); note.focus();
+	});
+	note.addEventListener("input", () => {
+		const draft = editDraft(sign.surface);
+		draft.note = note.value;
+		if (note.value.trim()) { draft.verdict = "change"; }
+		saveDrafts(); refreshCard(sign.surface);
+	});
+	note.addEventListener("focus", () => markSeen(sign.surface));
+	cards.set(sign.surface, { card, chips, retail, remaster, versionsRow, controls, okButton, changeButton, note, sent, versionKey: "" });
+	return card;
+}
+
+function refreshCard(surface) {
+	const sign = signFor(surface);
+	const parts = cards.get(surface);
+	if (!sign || !parts) { return; }
+	const draft = draftFor(surface);
+	const fresh = isNew(sign);
+	parts.card.className = "card" + (draft.verdict ? " verdict-" + draft.verdict : "") + (fresh ? " is-new" : "");
+	parts.chips.replaceChildren();
+	if (sign.accepted) { parts.chips.append(el("span", "chip accepted", "accepted")); }
+	if (fresh) {
+		const chip = el("span", "chip new", "new revision");
+		chip.title = "Click to mark seen";
+		chip.addEventListener("click", () => markSeen(surface));
+		parts.chips.append(chip);
+	}
+	parts.retail.image.src = "/tile/" + surface + "/retail";
+	parts.retail.link.href = "/tile/" + surface + "/retail-full";
+	if (sign.stamp) {
+		const version = "?v=" + encodeURIComponent(sign.stamp);
+		const source = "/tile/" + surface + "/remaster" + version;
+		if (parts.remaster.image.getAttribute("src") !== source) { parts.remaster.image.src = source; }
+		parts.remaster.link.href = "/tile/" + surface + "/remaster-full" + version;
+	}
+	parts.remaster.fig.classList.toggle("hidden", !sign.stamp);
+	const versionKey = sign.versions.join("|") + "#" + sign.concept + "#" + draft.version;
+	if (versionKey !== parts.versionKey) {
+		parts.versionKey = versionKey;
+		parts.versionsRow.replaceChildren();
+		if (sign.versions.length > 1) {
+			parts.versionsRow.append(el("span", "", "versions (click one to use it instead):"));
+			sign.versions.forEach((name, index) => {
+				const thumb = el("img", (name === sign.concept ? "current" : "") + (name === draft.version ? " picked" : ""));
+				thumb.src = "/version/" + surface + "/" + name;
+				thumb.alt = "version " + (index + 1);
+				thumb.title = name + (name === sign.concept ? " (current)" : "");
+				thumb.addEventListener("click", () => {
+					const current = editDraft(surface);
+					current.version = current.version === name || name === sign.concept ? "" : name;
+					if (current.version) { current.verdict = "change"; }
+					saveDrafts(); refreshCard(surface);
+				});
+				parts.versionsRow.append(thumb);
+			});
+		}
+	}
+	parts.okButton.classList.toggle("on", draft.verdict === "ok");
+	parts.okButton.classList.toggle("hidden", !sign.stamp);
+	parts.changeButton.classList.toggle("on", draft.verdict === "change");
+	parts.controls.classList.toggle("hidden", sign.accepted);
+	const entry = sentEntry(surface);
+	parts.sent.replaceChildren();
+	if (draft.verdict && draft.stamp && draft.stamp !== sign.stamp) {
+		parts.sent.append(el("div", "revised", "Your unsent mark is for an earlier revision; it is sent as that "
+			+ "unless you change it or mark this one seen."));
+	}
+	if (entry) {
+		const said = entry.verdict === "ok" ? "ok" : (entry.note || "use " + entry.version);
+		parts.sent.append("Sent in round " + entry.round + ": ", el("b", "", said), " ");
+		if (entry.verdict === "change") {
+			parts.sent.append(el("span", entry.seen !== sign.stamp ? "revised" : "",
+				entry.seen !== sign.stamp ? "(revised since)" : "(waiting for a revision)"));
+		}
+	}
+	const visible = filter === "all" || (filter === "review" && !isSettled(sign))
+		|| (filter === "change" && (draft.verdict === "change" || (entry && entry.verdict === "change" && entry.seen === sign.stamp)))
+		|| (filter === "new" && fresh);
+	parts.card.classList.toggle("hidden", !visible);
+}
+
+function refreshAll() {
+	for (const sign of signs) { refreshCard(sign.surface); }
+	const marked = signs.filter(sign => draftFor(sign.surface).verdict);
+	const newCount = signs.filter(isNew).length;
+	document.getElementById("counts").textContent = signs.length + " signs, " + signs.filter(isSettled).length
+		+ " approved, " + marked.length + " marked, "
+		+ marked.filter(sign => drafts[sign.surface].verdict === "change").length + " to change, " + newCount + " new";
+	document.title = (newCount ? "(" + newCount + " new) " : "") + batchName + " review";
+}
+
+async function poll() {
+	try {
+		const response = await fetch("/state", { cache: "no-store" });
+		if (!response.ok) { throw new Error((await response.json()).error); }
+		const data = await response.json();
+		if (!batchName) {
+			batchName = data.batch;
+			document.getElementById("title").textContent = batchName + " review";
+			drafts = load("drafts");
+			seen = load("seen");
+		}
+		signs = data.signs;
+		feedback = data.feedback;
+		for (const sign of signs) {
+			if (seen[sign.surface] === undefined && sign.stamp) { seen[sign.surface] = sign.stamp; }
+			if (!cards.has(sign.surface)) { document.getElementById("cards").append(buildCard(sign)); }
+		}
+		store("seen", seen);
+		refreshAll();
+	} catch (error) {
+		setStatus("Cannot reach the review server: " + error.message, true);
+	}
+}
+
+async function submit() {
+	const entries = signs.filter(sign => draftFor(sign.surface).verdict && !sign.accepted).map(sign => ({
+		surface: sign.surface, verdict: drafts[sign.surface].verdict, note: drafts[sign.surface].note.trim(),
+		version: drafts[sign.surface].version, seen: drafts[sign.surface].stamp || sign.stamp,
+	}));
+	if (!entries.length) { setStatus("Nothing to send: mark a sign ok or describe a change.", true); return; }
+	try {
+		const response = await fetch("/feedback", {
+			method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ signs: entries }),
+		});
+		const data = await response.json();
+		if (!response.ok) { throw new Error(data.error); }
+		for (const entry of entries) {
+			delete drafts[entry.surface];
+			const parts = cards.get(entry.surface);
+			if (parts) { parts.note.value = ""; }
+		}
+		saveDrafts();
+		await poll();
+		setStatus("Sent round " + data.round + " (" + entries.length + " signs) at " + new Date().toLocaleTimeString() + ".");
+	} catch (error) {
+		setStatus("Not sent: " + error.message, true);
+	}
+}
+
+const filterBar = document.getElementById("filters");
+for (const [key, label] of FILTERS) {
+	const button = el("button", key === filter ? "on" : "", label);
+	button.type = "button";
+	button.addEventListener("click", () => {
+		filter = key;
+		for (const other of filterBar.children) { other.classList.toggle("on", other === button); }
+		refreshAll();
+	});
+	filterBar.append(button);
+}
+document.getElementById("submit").addEventListener("click", submit);
+document.getElementById("restOk").addEventListener("click", () => {
+	for (const sign of signs) {
+		const entry = sentEntry(sign.surface);
+		const waiting = entry && entry.verdict === "change" && entry.seen === sign.stamp;
+		if (!isSettled(sign) && sign.stamp && !draftFor(sign.surface).verdict && !waiting) { editDraft(sign.surface).verdict = "ok"; }
+	}
+	saveDrafts();
+	refreshAll();
+});
+poll();
+setInterval(poll, POLL_MS);
+</script>
+</body>
+</html>

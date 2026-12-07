@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "pages": [
+    {
+      "page": 1,
+      "label": "Errand",
+      "title": "Synthetic drudge hideout",
+      "notes": "The synthetic drudges camp in the hills north of the synthetic keep.\nBring a sturdy shield and a few healing kits.",
+      "timer_running": false,
+      "timer_end_utc": 0,
+      "days": 1,
+      "hours": 6,
+      "minutes": 30,
+      "location_set": true,
+      "east_west": 33.6,
+      "north_south": 42.1
+    },
+    {
+      "page": 2,
+      "label": "Cooldown",
+      "title": "Synthetic contract cooldown",
+      "notes": "The timer has run out: the contract can be taken again.",
+      "timer_running": true,
+      "timer_end_utc": 1,
+      "days": 0,
+      "hours": 20,
+      "minutes": 0,
+      "location_set": false,
+      "east_west": 0,
+      "north_south": 0
+    },
+    {
+      "page": 3,
+      "label": "",
+      "title": "Synthetic shopping list",
+      "notes": "Peas, mana stones, healing kits.",
+      "timer_running": false,
+      "timer_end_utc": 0,
+      "days": 0,
+      "hours": 0,
+      "minutes": 0,
+      "location_set": false,
+      "east_west": 0,
+      "north_south": 0
+    },
+    {
+      "page": 4,
+      "label": "A synthetic label long enough to be cut off",
+      "title": "A synthetic page title long enough that the page list has to cut it off with an ellipsis",
+      "notes": "",
+      "timer_running": false,
+      "timer_end_utc": 0,
+      "days": 3650,
+      "hours": 23,
+      "minutes": 59,
+      "location_set": false,
+      "east_west": 0,
+      "north_south": 0
+    }
+  ]
+}

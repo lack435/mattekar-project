@@ -1,0 +1,105 @@
+#pragma once
+
+#include "AcCore/AcCombatGameplay.h"
+#include "AcNativeSessionTypes.h"
+#include "ac_bridge_protocol.h"
+
+#include <string_view>
+
+namespace AcCore { struct FInboundMessage; }
+
+struct FAcNativeCombatFeedback;
+
+inline constexpr uint32 AcNativeMagicChatType = 7;
+FString AcDecodeNativeCombatNarrowText(std::string_view Text);
+bool AcProjectNativeCombatFeedback(const AcCore::FInboundMessage& Message, uint32 PlayerId,
+	FAcNativeCombatFeedback& Out);
+bool AcParseNativeMagicCombatFeedback(const FAcNativeGameplayText& Text, FAcNativeCombatFeedback& Out);
+
+struct FAcNativeCombatStep
+{
+	std::vector<uint8> Bytes;
+	const TCHAR* Notice = nullptr;
+	FAcNativeAttackRequestSnapshot Attack{};
+};
+
+enum class EAcNativeStanceRequest : uint8
+{
+	Accepted,
+	// Another stance change is still waiting for the server.
+	Pending,
+	InPortal,
+	// The player's mode is unknown, or what they hold cannot enter the mode.
+	Incompatible
+};
+
+class FAcNativeCombat final
+{
+public:
+	const TCHAR* ApplyInput(const FAcNativeCombatInput& Input, const AcCore::FShadowState& World,
+		const AcCore::FCombatMotionState& Motion, uint32 Selection, double Now);
+	// Asks the server for a stance, as the stance toggle does; Advance sends it once motion allows.
+	// Asking for the current or the pending stance is accepted and changes nothing.
+	EAcNativeStanceRequest RequestMode(AcCore::ECombatMode Target, const AcCore::FShadowState& World,
+		const AcCore::FCombatMotionState& Motion, double Now);
+	FAcNativeCombatStep Advance(const AcCore::FShadowState& World, const AcCore::FCombatMotionState& Motion,
+		uint32 Selection, uint64 PlayerOptionBits, uint32 Sequence, double Now);
+	void Observe(const AcCore::FInboundMessage& Message, uint32 PlayerId);
+	void ObserveMoveToObject(uint32 TargetId);
+	AcCombatBar MakeBar(AcCore::ECombatMode Mode, double Now, uint64 PlayerOptionBits,
+		std::optional<float> JumpCharge) const;
+	bool IsAttacking() const { return bAttackInProgress; }
+	bool IsAwaitingAttackReply() const { return bAttackReplyPending; }
+	AcCore::ECombatMode GetRequestedMode() const { return RequestedMode; }
+	// Latches player option 12 when the combat mode has changed since the last call, as retail does at
+	// ClientCombatSystem::SetCombatMode. Advance calls it; call it before ApplyInput too, so input handled on the tick
+	// a mode change arrives reads the new stance's latch.
+	void ObserveCombatMode(AcCore::ECombatMode Mode, uint64 PlayerOptionBits);
+
+private:
+	struct FWaitingAttack
+	{
+		uint32 TargetId = 0;
+		uint32 Height = 0;
+		AcCore::ECombatMode Mode = AcCore::ECombatMode::Unknown;
+		std::optional<double> PressedDuringStanceChange;
+	};
+
+	void ClearAttackInput();
+	void ClearRepeatAttack();
+	void ClearSentAttack();
+	bool IsAttackPending() const { return WaitingAttack.has_value() || Charge.IsBuilding(); }
+
+	AcCore::FAttackCharge Charge;
+	AcCore::FAttackCharge RepeatCharge;
+	AcCore::ECombatMode RequestedMode = AcCore::ECombatMode::Unknown;
+	AcCore::ECombatMode RepeatMode = AcCore::ECombatMode::Unknown;
+	// The stance the advanced combat interface was last latched in: retail reads player option 12 only when the
+	// combat mode changes (ClientCombatSystem::SetCombatMode), so a change made in a stance applies at the next one.
+	AcCore::ECombatMode LatchedMode = AcCore::ECombatMode::Unknown;
+	std::optional<FWaitingAttack> WaitingAttack;
+	double ModeDeadline = 0.0;
+	double AttackDeadline = 0.0;
+	double ResponseDeadline = 0.0;
+	float DesiredPower = 0.5f;
+	float HeldRepeatCharge = 0.0f;
+	AcCore::FTargetedAttack LastAttack{};
+	AcCore::ECombatMode LastAttackMode = AcCore::ECombatMode::Unknown;
+	// A standard release charged past the slider is followed by the same request at the slider's power (#7147).
+	std::optional<AcCore::FTargetedAttack> SliderFollowUp;
+	uint32 AttackHeight = AC_ATK_HEIGHT_MEDIUM;
+	uint32 ObservedSelection = 0;
+	uint32 UnansweredAttackTarget = 0;
+	bool bModeSent = false;
+	bool bAdvancedCombat = false;
+	bool bInputHeld = false;
+	bool bAttackReplyPending = false;
+	bool bAttackInProgress = false;
+	// An attack or repeat cancel this client sent stays open until its AttackDone (retail's
+	// attackServerResponsePending). A press builds only once it clears. The server's own repeat swings leave it clear,
+	// so a press during a repeat charges at once (#7147).
+	bool bAttackResponsePending = false;
+	bool bRepeatCompletionPending = false;
+	bool bRepeatPowerPending = false;
+	bool bCancelPending = false;
+};

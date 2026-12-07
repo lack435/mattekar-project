@@ -1,0 +1,86 @@
+{
+  "schema": "mattekar.presentation.reference-matrix.v2",
+  "family": "presentation.water",
+  "matrix_id": "water-beach-fort-shoreline-rain-midday",
+  "conditions": {
+    "scene": "Beach Fort exterior shoreline at 76.4N, 49.0W with the Classic terrain-water surface directly ahead",
+    "camera": "Live authoritative stationary player and heading state with renderer-native third-person projection; Mattekar Classic FOV 90 deg",
+    "resolution": "1024x768",
+    "graphics_quality": "Original View retail-native; Mattekar Ultra with all sg groups 3 and r.ScreenPercentage 100",
+    "capture_protocol": "2026-08-10 live bridge v63 fixed-resolution pair: in-process D3D9 EndScene capture then standalone -game MCP ac_screenshot ui",
+    "lighting": "AC-authored phase 0.5625 applied through GameTime, CRegionDesc, and LScape immediately before the Original View capture and mirrored live",
+    "weather": "Original View client-authored rain epoch 1 at intensity 0.95 and cloud coverage 0.9; Mattekar complete forced-rain preset; no rain-ring parity claim"
+  },
+  "session": {
+    "id": "water-beach-fort-rain-midday-2026-08-10-v63",
+    "captured_on": "2026-08-10",
+    "protocol_version": 63,
+    "player_id": "0x50000012",
+    "player_setup_id": "0x0200004E",
+    "cell_id": "0x42DE0010",
+    "player_position": [25.0, 170.0, -0.095],
+    "player_rotation": [1.0, 0.0, 0.0, 0.0],
+    "lighting_phase": 0.5625,
+    "capture_order": ["original_view", "classic"],
+    "scope_families": ["presentation.water"],
+    "classic_weather_cvars": {
+      "ac.weather.Enabled": 1,
+      "ac.weather.Quality": 3,
+      "ac.weather.TransitionSeconds": 0.1,
+      "ac.weather.ForceState": 2,
+      "ac.weather.ForcePrecipitation": 1,
+      "ac.weather.ForceIntensity": 1.0,
+      "ac.weather.surface.ForceWetness": 1,
+      "ac.weather.surface.ForceSnow": 0,
+      "ac.weather.surface.ForceSnowClimate": 0,
+      "ac.weather.surface.ResetSnowHistory": 1
+    },
+    "classic_scalability": {
+      "sg.ViewDistanceQuality": 3,
+      "sg.AntiAliasingQuality": 3,
+      "sg.ShadowQuality": 3,
+      "sg.GlobalIlluminationQuality": 3,
+      "sg.ReflectionQuality": 3,
+      "sg.PostProcessQuality": 3,
+      "sg.TextureQuality": 3,
+      "sg.EffectsQuality": 3,
+      "sg.FoliageQuality": 3,
+      "sg.ShadingQuality": 3,
+      "r.ScreenPercentage": 100
+    }
+  },
+  "original_view": [
+    {
+      "id": "water-beach-fort-original-view-rain-midday",
+      "artifact": "tests/presentation/p0/references/water-beach-fort-original.png",
+      "sha256": "d351bcf18917f4de78d595f38847e93c1724fbe8b24e23f2d349afbb1aabe0a9",
+      "media_type": "image/png",
+      "width": 1024,
+      "height": 768,
+      "renderer": "original-view",
+      "provenance": {
+        "session_id": "water-beach-fort-rain-midday-2026-08-10-v63",
+        "capture_method": "ac-bridge.capture_client_frame",
+        "authority": "acclient.exe D3D9 EndScene backbuffer at the live Beach Fort shoreline",
+        "settings": "retail-native terrain water and client-authored rain with AC lighting phase 0.5625"
+      }
+    }
+  ],
+  "classic": [
+    {
+      "id": "water-beach-fort-mattekar-classic-rain-midday",
+      "artifact": "tests/presentation/p0/references/water-beach-fort-classic.png",
+      "sha256": "22ef36aed8a433617fe4ad75781da7ae9500f89e0f838c9c03653a939f40fc55",
+      "media_type": "image/png",
+      "width": 1024,
+      "height": 768,
+      "renderer": "mattekar-classic",
+      "provenance": {
+        "session_id": "water-beach-fort-rain-midday-2026-08-10-v63",
+        "capture_method": "standalone -game MCP ac_screenshot ui",
+        "authority": "same client-authored cell and player mirrored through bridge v63 into TerrainClassic water; one shoreline frame does not prove body, shore, flow, rain-ring, teleport, or rebase coverage",
+        "settings": "forced-rain preset, all scalability groups 3, r.ScreenPercentage 100, and FOV 90 deg"
+      }
+    }
+  ]
+}

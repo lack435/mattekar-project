@@ -1,0 +1,73 @@
+{
+  "schema": "mattekar.spell-casting.v1",
+  "system": "/Game/Mattekar/RuntimeContent/Effects/SpellCasting/NS_AcSpellWindup.NS_AcSpellWindup",
+  "edge_tints": {
+    "white": "#3D8BFF",
+    "purple": "#FF40E0"
+  },
+  "animations": {
+    "0x030005A0": 75,
+    "0x03000848": 75
+  },
+  "hands": [
+    "0x32000109"
+  ],
+  "stages": {
+    "0x32000117": {
+      "stage": 1,
+      "set": "purple"
+    },
+    "0x32000118": {
+      "stage": 7,
+      "set": "purple"
+    },
+    "0x3200011E": {
+      "stage": 1,
+      "set": "white"
+    },
+    "0x32000120": {
+      "stage": 3,
+      "set": "white"
+    },
+    "0x32000122": {
+      "stage": 6,
+      "set": "white"
+    },
+    "0x32000123": {
+      "stage": 7,
+      "set": "white"
+    },
+    "0x32000125": {
+      "stage": 8,
+      "set": "white"
+    },
+    "0x32000127": {
+      "stage": 7,
+      "set": "white"
+    },
+    "0x32000128": {
+      "stage": 1,
+      "set": "white"
+    },
+    "0x320005A3": {
+      "stage": 1,
+      "set": "purple"
+    },
+    "0x320005A4": {
+      "stage": 3,
+      "set": "purple"
+    },
+    "0x320005A5": {
+      "stage": 6,
+      "set": "purple"
+    },
+    "0x320005A6": {
+      "stage": 7,
+      "set": "purple"
+    },
+    "0x320005A7": {
+      "stage": 8,
+      "set": "purple"
+    }
+  }
+}

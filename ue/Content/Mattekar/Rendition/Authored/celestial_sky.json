@@ -1,0 +1,12 @@
+{
+ "schema": "mattekar.celestial-sky.v1",
+ "set_id": "remastered-sky",
+ "authored_revision": 1,
+ "bundle_sha256": "c8b5a6cc2423c8126aa05087e5d0a29f4a03e7f37b70a588d9fc9342d184ce0a",
+ "content_root": "/Game/Mattekar/Rendition/Sky/Authored",
+ "dust": "/Game/Mattekar/Rendition/Sky/Authored/remastered-sky-dust.remastered-sky-dust",
+ "dust_sha256": "68ef0276af6cc9ef4670cb9ef10c3ab68074acaae9129bd53b6680ed3986b362",
+ "stars": "remastered_sky_stars.json",
+ "stars_sha256": "443048d1491a7eaac55949877385f0ba2618a60e405ef0ef550e37297bdd5d25",
+ "star_count": 8000
+}

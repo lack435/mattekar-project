@@ -1,0 +1,701 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "AcInputActionCatalog.h"
+#include "AcCameraOrbit.h"
+#include "AcRetailUserPreferences.h"
+#include "Engine/EngineBaseTypes.h"
+#include "Containers/Ticker.h"
+#include "Engine/World.h"
+#include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+#include "UObject/Object.h"
+#include "AcBridgeInput.generated.h"
+
+class UInputAction;
+class UInputMappingContext;
+class APlayerController;
+class UGameViewportClient;
+class UAcLobbyDomain;
+struct FInputActionValue;
+struct FAcNativeCombatInput;
+enum class EAcNativeMovementAction : uint8;
+class FAcBridgeInputWriter;
+class FAcGameInputPreprocessor;
+class FAcOriginalViewKeymap;
+namespace AcCore { struct FInventoryIntent; }
+
+DECLARE_MULTICAST_DELEGATE_OneParam(FAcExamineRequested, uint32 /* ObjectId */);
+
+/**
+ * #3490: a left press held on the world has just moved past the camera-orbit threshold; true when the
+ * owner started a drag of the object pressed on instead (the camera then does not orbit). Given where
+ * the press went down and the move that crossed.
+ */
+DECLARE_DELEGATE_RetVal_TwoParams(bool, FAcWorldDragStarter, const FVector2D& /*PressPosition*/, const struct FPointerEvent& /*Event*/);
+
+/**
+ * UE-side input source for the bridge. Creates Enhanced Input actions + a mapping
+ * context in C++ (no content assets needed -- the default PlayerController already
+ * uses an EnhancedInputComponent), binds movement keys, accumulates a held-button
+ * bitfield (AcInputButtons), and publishes it to the bridge shared memory every tick.
+ *
+ * Driven by UAcBridgeSubsystem: it owns one of these, calls Tick() each frame. Binding
+ * happens lazily once a local PlayerController exists (PIE/standalone). While unbound
+ * (e.g. before play) it publishes nothing, so the original client keeps input control.
+ */
+UCLASS()
+class ACBRIDGE_API UAcBridgeInput : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	void Init(UAcLobbyDomain* InNativeLobby = nullptr);
+	void Shutdown();
+
+	/** Set the world to find the local PlayerController in. */
+	void SetWorld(UWorld* InWorld) { World = InWorld; }
+
+	/** Bind (once a PlayerController exists) and publish the current button state. */
+	void Tick();
+	/** Native Decal's plugin-origin window keys; already offered to its sinks. Never enters Slate. Returns whether a
+	 *  press asked for a UI action (a panel key), which the UI domains take later this frame (#7090). */
+	bool ApplyDecalKey(uint32 Message, uint32 VirtualKey, uint32 LParam);
+	void ReleaseDecalKeys();
+	/** Rebind the RW mapping when the reader observes a different bridge instance. */
+	void SynchronizeBridgeEpoch(uint32 BridgeEpoch);
+
+	//~ WoW mouse-look state, consumed by the subsystem's camera.
+	/** True while the right mouse button is held (UE owns the camera). */
+	bool IsMouseLook() const { return bMouseLook; }
+	bool IsMouseLookTurning() const { return bMouseLook && (!bUseNativeOriginalViewCamera || bOriginalViewMouseTurning); }
+	bool IsCameraOrbitDragging() const { return OrbitGesture.IsDragging(); }
+	/** A left press on the world is held: the next moves may start an orbit (ac_ui refuses). */
+	bool IsCameraOrbitHeld() const { return OrbitGesture.IsHeld(); }
+	/** Consume presentation-only yaw; vertical-only rotation also restarts the idle timer. */
+	bool ConsumeCameraOrbitRotation(float& OutYawDelta);
+	/** UE-owned camera pitch (degrees) during mouse-look. */
+	static constexpr float DefaultPitchDeg = -15.0f;
+	static constexpr float DefaultArmLengthCm = 600.0f;
+	float GetCameraPitchDeg() const;
+	/** UE-owned camera arm length (cm); scroll-wheel zoom (stays third-person). */
+	float GetCameraArmLengthCm() const;
+	EAcCameraView GetCameraView() const { return bUseNativeOriginalViewCamera ? OriginalViewCamera.GetView() : CameraView; }
+	const FAcOriginalViewCameraControls& GetOriginalViewCamera() const { return OriginalViewCamera; }
+	bool HandleOriginalViewWheel(const FKey& Key);
+	/** -1 = left shoulder, 0 = centered, +1 = right shoulder. V cycles the views. */
+	int32 GetCameraShoulderSide() const { return CameraShoulderSide; }
+	/** #6065: a bug snapshot's camera pose, restored: the view, its tilt, the follow distance and the shoulder. */
+	void RestoreCameraPose(EAcCameraView View, float Pitch, float ArmLength, int32 ShoulderSide,
+		const FAcOriginalViewViewpoint* OriginalViewBase = nullptr);
+	/** #6065: turn the camera's free orbit by DeltaDeg, as a drag would (presentation only). */
+	void AddCameraOrbitYaw(float DeltaDeg);
+	/** #3698: true once after the view-default key: the camera's free orbit returns behind the character. */
+	bool ConsumeCameraRecenter();
+	/** The character heading (AC degrees) UE is commanding this frame. */
+	float GetHeadingDeg() const { return HeadingDeg; }
+	/** Subsystem feeds the live character heading (AC degrees) so RMB-press seeds without a snap. */
+	void SetCharacterHeadingDeg(float Deg) { CharHeadingDeg = Deg; bHaveCharHeading = true; }
+	/**
+	 * #3698: the character's combat mode (one EAcInputCombatModes bit; Peace until one is read), fed each frame by the
+	 * action bar domain. A key's mode-specific bindings run only in their modes and win there (WinsKeyPress).
+	 */
+	void SetCombatMode(EAcInputCombatModes Mode);
+	EAcInputCombatModes GetCombatMode() const { return CurrentCombatMode; }
+
+	//~ Object commands (retail AC gestures). The input layer only latches the player's
+	//~ intent; the subsystem -- which owns the mirrored-actor map -- picks the target
+	//~ under the cursor and calls SendObjectCommand:
+	//~   single LMB click        -> select   (click empty world = deselect)
+	//~   LMB double-click / F    -> use      (open door, pull lever, talk to NPC ...)
+	//~   RMB click without drag  -> examine  (identify/appraise; RMB drag stays mouse-look)
+	/** True once per use intent (F / double-click); clears the latch. */
+	bool ConsumeUsePressed() { const bool b = bUsePressed; bUsePressed = false; return b; }
+	/**
+	 * A pointer double-click's second click is latched (select and use together, without clearing them):
+	 * target mode's check for a pick's trailing click. The F key latches use alone.
+	 */
+	bool IsDoubleClickPressed() const { return bUsePressed && bSelectPressed; }
+	/** True once per select intent (single click on the viewport); clears the latch. */
+	bool ConsumeSelectPressed() { const bool b = bSelectPressed; bSelectPressed = false; return b; }
+	/** True once per examine intent (RMB click without drag); clears the latch. */
+	bool ConsumeExaminePressed() { const bool b = bExaminePressed; bExaminePressed = false; return b; }
+	/** Publish a one-shot object command (AcUseVerb) for an AC object id to the bridge. */
+	void SendObjectCommand(uint32 Verb, uint32 ObjectId, bool bOriginalViewToolbarUse = false);
+	/**
+	 * #5403: the examines the player asked for (every Examine path sends the examine verb here), as retail's
+	 * examination window records the object it waits on (RecvNotice_ExamineObject): how many have been sent this
+	 * session, and the last one's object. A background appraisal never comes this way.
+	 */
+	uint32 GetExamineRequestCount() const { return ExamineRequestCount; }
+	uint32 GetLastExamineIid() const { return LastExamineIid; }
+	FAcExamineRequested& OnExamineRequested() { return ExamineRequested; }
+
+	/** Request a character animation emote supported by the active gameplay backend. */
+	UFUNCTION(BlueprintCallable, Category = "Mattekar|Input")
+	bool RequestAnimationEmote(int64 MotionId);
+
+	/**
+	 * Request a one-shot spell cast by AC spell id (v26). Returns false for id 0 or an
+	 * out-of-range value; a valid nonzero id is published to the bridge, which calls the
+	 * client's own CastSpell once. The spell is NOT hard-coded here -- callers (a Blueprint,
+	 * a debug key binding, a quickbar widget) supply the id. The server accepts the cast
+	 * only from a settled MAGIC stance; this surface only requests the cast, it does not
+	 * manage stance.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Mattekar|Input")
+	bool RequestSpellCast(int64 SpellId);
+
+	/** Select an active-tab favorite through the client's own spell submenu (v34). */
+	UFUNCTION(BlueprintCallable, Category = "Mattekar|Input")
+	bool RequestSpellSelection(int64 SpellId);
+	/** Select an active-tab favorite and cast only if the client accepts that selection. */
+	UFUNCTION(BlueprintCallable, Category = "Mattekar|Input")
+	bool RequestFavoriteSpellCast(int64 SpellId);
+
+	/** Pulse the production combat/peace toggle (AC_IN_COMBAT_TOGGLE) for a few frames, so the
+	 *  bridge fires ToggleCombatMode once. The cursor-cert harness's non-frida stance stimulus
+	 *  (ADR 0024 C1d-A); driven from the ac.Combat.Toggle console command. */
+	bool RequestCombatToggle(int32 Frames);
+
+	/** Publish a desired melee/missile slider value; the next client snapshot is authority. */
+	bool RequestAttackPower(float Power);
+	/** Set/clear the held retail attack-height button intent (height 1/2/3); the attack keys hold it too. */
+	void SetCombatAttackHeld(int32 Height, bool bHeld);
+	bool RequestChatCommand(const FString& Command);
+	/** A click on a chat link (<Tell:IIDString:id:text>) for the Decal plugins; native sessions only. */
+	bool RequestChatLinkClick(uint32 Id, const FString& Text);
+
+	/**
+	 * Return the character to the pre-world character-select screen (Shift+Esc, v54).
+	 * Asks the client for its OWN deferred logoff -- the same routine its idle timer uses --
+	 * so the UDP session stays up and the pre-world snapshot drives the UE screen change.
+	 * Returns false only when the channel could not be published (no bridge / version
+	 * mismatch); a published request can still be declined by the client (e.g. one is
+	 * already in flight).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Mattekar|Input")
+	bool RequestLogoff();
+	/** Publish ADR 0022 producer heartbeat/request through the existing writer owner;
+	 * bHideClientUi asks the bridge for the client's frame without its own UI (v155). */
+	bool PublishLegacyViewControl(bool bConsumerReady, bool bRequested,
+		uint32 RequestSeq, bool bHideClientUi);
+	/** Publish the game viewport's size, from which the bridge sizes the hidden client (#2836). */
+	bool PublishClientDisplaySize(uint32 Width, uint32 Height);
+	/** Publish the retail camera override request (v142, #2892 P3); see
+	 * FAcBridgeInputWriter::WriteRetailCameraRequest. */
+	bool PublishRetailCameraRequest(bool bEnabled, uint32 CellId, const float Origin[3],
+		const float Rotation[4], float VerticalFov);
+
+	/** Internal ADR 0017 domain seam; never exposed to Blueprint/raw mods. */
+	FAcBridgeInputWriter* GetWriter() const { return Writer; }
+
+	/** Publish that UE finished streaming a teleport destination landblock (v27, ADR 0012),
+	 *  releasing the bridge's withheld load-complete ack. Fire once per teleport on readiness. */
+	void PublishStreamReady(uint32 Landblock);
+	/** Hold the v167 fast-portal level for a survey teleport; false when the write did not happen. */
+	bool SetFastPortal(bool bEnabled);
+
+	//~ Called by the Slate preprocessor on raw RMB down/up, BEFORE the viewport routes
+	//~ the event (Enhanced Input fires too late -- after mouse capture is acquired).
+	/** Hide/show the cursor for RMB mouse-look; hidden-at-capture selects the raw-input path. */
+	void SetLookCursorHidden(bool bHidden);
+	/** True when the cursor is over the game viewport (so RMB on editor/UI chrome is ignored). */
+	bool IsMouseOverGameViewport() const;
+	/** #6683: this press belongs to a Decal window, so world input leaves it alone (as over a native HUD). */
+	bool IsPressOverDecalWindow(const struct FPointerEvent& Event) const;
+	/** LMB selects on release unless the gesture crosses the camera-orbit threshold. */
+	void NotifyViewportPointerDown(const struct FPointerEvent& Event);
+	bool NotifyViewportPointerMove(const struct FPointerEvent& Event);
+	bool NotifyViewportPointerUp(const struct FPointerEvent& Event);
+	/** #3490: who may turn a world press's drag into a drag of the object under it (unbind: none). */
+	void SetWorldDragStarter(const FAcWorldDragStarter& Starter) { WorldDragStarter = Starter; }
+	/**
+	 * #2430: where the wheel event Slate is about to route is, from the preprocessor (which runs first for every
+	 * wheel event). A wheel over Mattekar UI (anything UAcHudPanel::IsPointerOverHud counts, the rule a press
+	 * follows) never acts in the world, even when the UI under it leaves it unhandled (a scroll box at its end):
+	 * the game viewport client drops it as it arrives (IsWheelKeyOverHud), so each event keeps its own place.
+	 */
+	void NotifyWheelPointer(const struct FPointerEvent& Event);
+	/** Whether the latest wheel event was over Mattekar UI. */
+	bool IsWheelOverHud() const { return bWheelOverHud; }
+	/** Wheel events the preprocessor has judged (tooling: whether an event reached it at all). */
+	uint64 GetWheelEventSerialForDiagnostics() const { return WheelEventSerial; }
+	/** Key is a mouse-wheel key and the wheel event being routed is over Mattekar UI: the world must not see it. */
+	bool IsWheelKeyOverHud(const FKey& Key) const;
+	/** Shift+backtick (console) / Shift+Esc (logoff). True == consumed, so the plain-key
+	 *  gameplay bind underneath never sees the press. */
+	bool TryHandleShellChord(const struct FKeyEvent& Event);
+	/** Publish neutral state and suppress gameplay intent until the modal shell closes. */
+	void SetModalInputBlocked(bool bBlocked);
+	/** Original View's keyboard dialog has its own modal lifetime and still allows view switching. */
+	void SetRetailKeyboardInputBlocked(bool bBlocked);
+	/** Independent suppression while the authored-creature review panel is open. */
+	void SetReviewInputBlocked(bool bBlocked);
+	/** #3699: a viewport handed back to gameplay (a modal or chat closing) captures on the right button only while
+	 *  that button is Mouse Look. */
+	static void RestoreGameplayMouseCapture(UGameViewportClient& Viewport);
+	/**
+	 * Independent suppression while the cinematic free camera flies (ac.Cine.Free): WASD/QE and the mouse
+	 * move the camera, so they must not also move the character or the follow camera.
+	 */
+	void SetCinematicInputBlocked(bool bBlocked);
+	/** Scripted movement for the character autopilot (marketing capture, #2892 P2): while set, each
+	 * tick publishes these AcInputButtons (with mouse-look at HeadingDeg, AC degrees, when bSteer) in
+	 * place of the player's input, through any gameplay suppression (the cinematic free camera blocks
+	 * the keyboard, and capture runs without focus). AttackHeight goes with AC_IN_ATTACK. Clear hands
+	 * the character back. */
+	void SetAutopilotCommand(uint32 InButtons, bool bInSteer, float InHeadingDeg, uint32 InAttackHeight);
+	void ClearAutopilotCommand();
+	bool IsAutopilotActive() const { return bAutopilot; }
+	/** The buttons the autopilot command holds now (a tool that set one checks it still owns it). */
+	uint32 GetAutopilotButtons() const { return AutopilotButtons; }
+	/** Independent presentation-exclusive suppression; never clears a settings modal. */
+	void SetLegacyViewInputBlocked(bool bBlocked);
+	/**
+	 * #2808: the PIE viewport is ejected (F8), so the editor camera owns the mouse and keyboard. The ejected
+	 * editor viewport reuses the game's SViewport widget, so without this the world-pointer gestures (LMB orbit,
+	 * RMB look cursor, select/examine) and the shell chords would still claim input meant for the editor camera.
+	 */
+	void SetEjectedInputBlocked(bool bBlocked);
+	/** Track physical key transitions consumed by Original View's exclusive preprocessor. */
+	bool NotifyLegacyViewPhysicalKey(const FKey& Key, bool bDown,
+		const FModifierKeysState& Modifiers);
+	/**
+	 * #4014: whether retail's keyboard focus is in one of its own text fields (chat entry, a book
+	 * page; CInputManager text mode). While it is, Original View claims no movement keys, so every
+	 * key reaches the field, and any movement already held stops (a charged jump at its Space-up).
+	 */
+	void SetLegacyViewClientTextMode(bool bTextMode);
+	/**
+	 * Apply the committed account binding set through a quiescent atomic context rebuild. While Original View's keys
+	 * are live the set is kept, not applied, and comes back when Original View ends.
+	 */
+	bool ApplyCommittedBindings(const FAcInputBindingSet& Bindings);
+	/**
+	 * While active, the user's Original View keymap replaces their Remastered keyboard bindings.
+	 * Switching back restores the last ApplyCommittedBindings set.
+	 */
+	void SetOriginalViewBindingsActive(bool bActive, bool bUseNativeCamera = false);
+	bool AreOriginalViewBindingsActive() const { return bOriginalViewBindings; }
+	bool CopyOriginalViewKeymap(FAcOriginalViewKeymap& OutKeymap) const;
+	bool ApplyOriginalViewKeymap(const FAcOriginalViewKeymap& Keymap, FString& OutError);
+	/** Preview/commit machine-local look multipliers without rebuilding mappings. */
+	void SetLookSettings(float HorizontalSensitivity, float VerticalSensitivity,
+		bool bInvertVertical);
+	/** Central one-shot route used by UI/gameplay domains instead of polling hard-coded keys. */
+	bool ConsumeActionPressed(FName ActionId, double* OutSourceSeconds = nullptr);
+	bool HasActionPressed(FName ActionId) const;
+	/** Some action's committed keyboard binding is exactly Chord (its key and every modifier). */
+	bool HasExactCommittedChord(const FAcInputChord& Chord) const;
+	/**
+	 * The keyboard is another owner's: a modal shell (Settings, a rebind capture), the review panel, the
+	 * cinematic free camera or the legacy view or the ejected editor camera holds it, or the application is
+	 * inactive (the chat start keys, review C9-3, stand aside).
+	 */
+	bool IsKeyboardOwnedElsewhere() const
+	{
+		return bRetailKeyboardInputBlocked || bModalInputBlocked || bReviewInputBlocked || bCinematicInputBlocked ||
+			bLegacyViewInputBlocked || bEjectedInputBlocked || bApplicationInactive;
+	}
+	/** Match an exclusive-mode key event against the current committed action binding. */
+	bool MatchesCommittedAction(FName ActionId, const struct FKeyEvent& Event) const;
+	/** Player-facing label for the first committed chord, or an empty string if unbound. */
+	FString GetCommittedActionDisplayString(FName ActionId) const;
+	/** Moves at every write of the committed binding set: a label read from it is stale once this changes. */
+	uint64 GetCommittedBindingsGeneration() const { return CommittedBindingsGeneration; }
+	/**
+	 * The key that uses slot Number of a numbered action ("action_bar", 3 -> action_bar.3), in a slot's short
+	 * words (FAcInputChord::ToShortDisplayString: "3", "Ctrl+3", "MMB"); empty when it is unbound or there is no
+	 * such action (action_bar has .1 to .9, item_shortcut .1 to .18).
+	 */
+	FText GetSlotHotkeyLabel(const TCHAR* ActionPrefix, int32 Number) const;
+	/** ActionId's key as a slot's corner shows it (short words, as GetSlotHotkeyLabel); empty when it is unbound. */
+	FText GetSlotKeyLabel(FName ActionId) const;
+	/** Focus changes enter the same physical-release gate as a mapping rebuild. */
+	void NotifyApplicationActivationChanged(bool bActive);
+	void NotifyModifierKeysChanged(const FModifierKeysState& Modifiers)
+	{
+		CurrentModifierKeys = Modifiers;
+	}
+	void NotifyPhysicalKeyReleased(const FKey& Key);
+	/** Record a physical key-down, including Options modifiers for deferred Enhanced Input dispatch. */
+	void NotifyPhysicalKeyPressed(const FKey& Key, bool bIsRepeat = false);
+	void NotifyAnalogInput(const FKey& Key, float Value);
+	const FAcInputBindingSet& GetCommittedBindingsForDiagnostics() const { return CommittedBindings; }
+	int32 GetDigitalReleaseGateCountForDiagnostics() const { return KeysRequiringRelease.Num(); }
+	int32 GetAnalogReleaseGateCountForDiagnostics() const { return AnalogAxesRequiringNeutral.Num(); }
+	FName GetLastActivatedActionForDiagnostics() const { return LastActivatedActionId; }
+	uint64 GetActionActivationSerialForDiagnostics() const { return ActionActivationSerial; }
+	FName GetLastConsumedActionForDiagnostics() const { return LastConsumedActionId; }
+	uint64 GetActionConsumptionSerialForDiagnostics() const { return ActionConsumptionSerial; }
+	uint64 GetStaleActionPressDropsForDiagnostics() const
+	{
+		return PressedActions.GetStaleDropCount();
+	}
+#if WITH_EDITOR
+	void SetDiagnosticPlatformFocusOverride(bool bEnabled)
+	{
+		bDiagnosticPlatformFocusOverride = bEnabled;
+		if (bEnabled) { NotifyApplicationActivationChanged(true); }
+	}
+	bool SetDiagnosticOriginalViewMouseLook(bool bHeld);
+	bool QueueDiagnosticOriginalViewMouse(const FVector2f& Counts);
+#endif
+	bool IsModalInputBlocked() const { return bModalInputBlocked; }
+	/** The application lost OS focus; gameplay keys are dropped until it returns. */
+	bool IsApplicationInactive() const { return bApplicationInactive; }
+	bool IsGameplayInputSuppressed() const
+	{
+		return bRetailKeyboardInputBlocked || IsGameplayInputSuppressedOutsideRetailKeyboard();
+	}
+	/** Read-only live-proof diagnostic; never use this to mutate input state. */
+	uint32 GetHeldButtonMaskForDiagnostics() const { return ButtonMask; }
+	bool UsesNativeGameplayInput() const { return NativeLobby.IsValid(); }
+	bool RequestNativeInventory(const struct FAcInventoryOperationRequest& Request, bool bMergeFromGround = false);
+	bool RequestNativeEndowmentCast(uint32 ItemId, uint32 SpellId);
+	bool RequestNativeVendor(const struct FAcInventoryOperationRequest& Request, uint64 StageRevision = 0,
+		bool bWholeStageSide = false);
+	bool CopyNativeVendorStage(uint32 Epoch, struct FAcNativeVendorStageView& InOut) const;
+	uint64 EditNativeVendorStage(uint32 Epoch, const struct FAcNativeVendorStageEdit& Edit);
+	bool RequestNativeTrade(uint32 Epoch, uint32 SessionGeneration, uint32 Operation, uint32 TargetId, uint32 Sequence);
+	bool TakeNativeInventoryResult(struct FAcNativeInventoryResult& Out);
+	void GetNativeGameplayStatusForDiagnostics(int32& OutPendingCommands, uint32& OutLastActionSequence,
+		bool& bOutCoreMovement, float& OutLastServerDistance, float& OutMaximumServerDistance,
+		uint32& OutForceCorrections) const;
+
+private:
+	struct FRuntimeBinding;
+
+	uint32 GetNativeSelectedObjectId() const;
+	void RequestNativeObjectUse(uint32 ObjectId, bool bOriginalViewToolbarUse = false);
+	bool SubmitNativeInventoryIntent(const AcCore::FInventoryIntent& Intent, uint64 RequestId);
+	void RequestSelectedNativeItem(bool bPickUp);
+	void RequestSelectedNativeShortcut();
+	friend class FAcCreatureReviewEditsTest;
+	friend class FAcEjectedInputTest;
+	friend class FAcNativeViewHeldInputTest;
+	friend class FAcGameInputPreprocessor;
+	friend class UMattekarGameViewportClient;
+	friend struct FAcBridgeInputTestAccess;
+	bool RefuseUnsupportedNativeGameplay();
+	void PostNativeInputRefusal(const FText& Message) const;
+	bool EnsureBound();
+	/** The action's first committed chord (keyboard and mouse before gamepad, primary before secondary); null when unbound. */
+	const FAcInputChord* FindFirstCommittedChord(FName ActionId) const;
+	/** Validated: a set ValidateAndRepair has already run on (#6113: the switch paid for it twice). */
+	bool RebuildMappings(const FAcInputBindingSet& Validated, bool bNativeViewSwitch = false);
+	enum class EBindingUpdateReason : uint8
+	{
+		SettingsCommit,
+		OriginalViewKeymap,
+		NativeViewSwitch,
+	};
+	/** Make Bindings the live set (the rebuild ApplyCommittedBindings asks for, whoever's set it is). */
+	bool CommitBindings(const FAcInputBindingSet& Bindings,
+		EBindingUpdateReason Reason = EBindingUpdateReason::SettingsCommit);
+	void ResetBindings();
+	/** Drop held input when Enhanced Input loses the key or when a view switch changes its action. */
+	void ReleaseHeldInput(uint32 RetainedNativeMovement = 0, bool bRetainNativeAttack = false);
+	void PublishLegacyViewMovementInput();
+	void ReconcileLegacyViewMovementPhysicalState();
+	void ApplyCursorMode(APlayerController* PC);
+	bool IsGameTextEntryFocused() const;
+	bool IsGameplayInputSuppressedOutsideRetailKeyboard() const
+	{
+		return bModalInputBlocked || bReviewInputBlocked || bCinematicInputBlocked || bLegacyViewInputBlocked ||
+			bEjectedInputBlocked || (bAwaitingPhysicalRelease && !bReleaseOnlyHeldControls) ||
+			bApplicationInactive || bTextEntryInputBlocked;
+	}
+	void BeginPhysicalReleaseGate(const FAcInputBindingSet& NextBindings,
+		TConstArrayView<FRuntimeBinding> NativeViewBindings = {});
+	void CarryNativeViewHolds(TConstArrayView<FRuntimeBinding> NextRuntimeBindings);
+	void ReconcilePhysicalReleaseGate();
+	void ReconcileActivePhysicalState();
+	bool IsRuntimeBindingSuppressed(int32 BindingIndex) const;
+	void RecordSuppressedRuntimeControl(int32 BindingIndex);
+	bool RuntimeBindingModifiersMatch(int32 BindingIndex) const;
+	bool RuntimeBindingModifiersMatch(const FRuntimeBinding& Candidate,
+		TConstArrayView<FRuntimeBinding> Candidates, const FModifierKeysState& Modifiers,
+		TOptional<EAcInputCombatModes> ResolvedAttackMode = {}) const;
+	EAcInputCombatModes ReadPhysicalAttackBindingMode() const;
+	bool ShouldDeferStanceBinding(const FRuntimeBinding& Binding) const;
+	void DispatchDeferredStanceBindings();
+	void DispatchCatalogStarted(const FInputActionValue& Value, int32 BindingIndex, const FModifierKeysState& Modifiers,
+		TOptional<EAcInputCombatModes> ResolvedAttackMode = {});
+	void OnCatalogStarted(const FInputActionValue& Value, int32 BindingIndex);
+	void OnCatalogTriggered(const FInputActionValue& Value, int32 BindingIndex);
+	void OnCatalogReleased(const FInputActionValue& Value, int32 BindingIndex);
+	void DispatchCatalogReleased(const FInputActionValue& Value, int32 BindingIndex);
+	void RecomputeBridgeButton(uint32 Bit);
+	struct FNativeMovementTap
+	{
+		uint32 Buttons = 0;
+		bool bRunModifier = false;
+	};
+	void RecordNativeMovementKey(const FKey& Key, EInputEvent Event, bool bAcceptGameplay);
+	void ClearNativeMovementTaps();
+	FNativeMovementTap TakeNativeMovementTaps();
+	bool DispatchNativeBinding(const FRuntimeBinding& Runtime, bool bDecal);
+	bool DispatchCameraBinding(FName ActionId);
+	bool DispatchOriginalViewCameraAdjustment(FName ActionId, bool bPressed);
+	void BuildDecalBindings(const FAcOriginalViewKeymap& Keymap);
+	void RecomputeDecalButtons();
+	uint32 TakeDecalMovementButtons();
+	/** One attack source (bRequestedAttackHeld or bAttackKeyHeld) held or let go; AC_IN_ATTACK while either holds. */
+	void SetAttackSourceHeld(bool& bOutSourceHeld, int32 Height, bool bHeld);
+	bool RequestNativeCombat(const FAcNativeCombatInput& Input);
+	/** #5767, #5771: Autorun, Stop and the posture keys, which the native session takes once per press. */
+	bool RequestNativeMovementAction(FName ActionId);
+	/** #5765: retail's keyboard selection keys, which the native session cycles over its own world. */
+	void RequestNativeSelectionKey(uint32 RetailAction);
+	bool RequestNativeAnimationEmoteAction(FName ActionId);
+	bool RequestNativeSpellCast(int64 SpellId);
+	void HandleInputDeviceConnectionChanged(EInputDeviceConnectionState NewState,
+		FPlatformUserId PlatformUserId, FInputDeviceId InputDeviceId);
+	void OnLookPressed(const FInputActionValue& Value);
+	void OnLookReleased(const FInputActionValue& Value);
+	void OnUsePressed(const FInputActionValue& Value);
+	void OnMouseMove(const FInputActionValue& Value);
+	bool UsesOriginalViewMouseSamples() const
+	{
+		return bUseNativeOriginalViewCamera && (CameraView == EAcCameraView::Follow || CameraView == EAcCameraView::FirstPerson);
+	}
+	void PollOriginalViewMouse(double Now, double FrameSeconds);
+	void ApplyOriginalViewMouseSample(const FVector2f& Counts, double Now, double FrameSeconds);
+	uint32 GetOriginalViewMouseTurnButtons(float& OutTurnSpeed) const;
+	void OnZoom(const FInputActionValue& Value);
+	void OnShoulderPressed(const FInputActionValue& Value);
+	/** #3698: the held camera keys' turn, tilt and zoom this tick. */
+	void ApplyHeldCameraKeys(float DeltaSeconds);
+	void RefreshOriginalViewAlternateArrows();
+	void RequestOriginalViewHeadingStep(EAcCameraRotation Direction);
+	void PollOriginalViewCameraPreferences();
+	/** #5943: retail's alternate camera key (CameraActivateAlternateMode) is held: the arrows turn the camera. */
+	bool IsAlternateCameraHeld() const;
+	/** #5943: lets go of whatever the arrow keys hold when the alternate camera key takes them. */
+	void ReleaseArrowKeyBindings();
+	/** #5943: the alternate camera key let go, an arrow still down presses its own binding again. */
+	void ResumeHeldArrowKeyBindings();
+	bool IsArrowKeyHeld(const FKey& Key) const;
+	/** #3698: the view-default and look-down camera keys. */
+	void ResetCameraView();
+	void LookDown();
+	/** #3713: the first-person and map-mode keys: enter View, or leave it when it shows. */
+	void ToggleCameraView(EAcCameraView View);
+	/** #3713: back to the follow view at the tilt it had before first person or map mode. */
+	void LeaveCameraView();
+	/** The wheel's and held move keys' zoom (positive = out). Out of first person leaves it; either way leaves map mode. */
+	void ZoomCamera(float DeltaCm);
+	/** The mouse's and keys' tilt limits: first person looks further up. */
+	float ClampCameraPitch(float Pitch) const;
+	void CancelCameraOrbitGesture();
+	void ReleaseCameraOrbitCapture();
+	/** The viewport's high-precision capture for a gesture (a left-button orbit, a button look); false without one. */
+	bool AcquireGestureCapture(const FPointerEvent* Event);
+	void BeginOriginalViewAlternateLook();
+	void EndOriginalViewAlternateLook();
+	/** #3699: Key is one of camera.look's committed mouse buttons. */
+	bool IsMouseLookButton(const FKey& Key) const;
+	/** #3699: the viewport captures on the right button only while it is mouse-look. */
+	void ApplyLookCaptureMode(APlayerController& PC);
+	EMouseCaptureMode GetGameplayMouseCaptureMode() const;
+	/** #3699: mouse-look on a button other than the right one, from the preprocessor's press and release. */
+	void BeginButtonLook(const FPointerEvent& Event);
+	void EndButtonLook(const FKey& Button);
+	/** #3699: with mouse-look off the right button, a right click without a drag examines. */
+	void BeginExamineClick();
+	void NotifyExamineClickMove(const FPointerEvent& Event);
+	void EndExamineClick();
+	/** The cursor subsystem of the bound PlayerController's game instance (else the world's); may be null. */
+	class UMattekarCursorSubsystem* FindCursorSubsystem() const;
+	/** Hold the hidden 'input.ejected' cursor lease exactly while ejected; retries until the subsystem exists. */
+	void ReconcileEjectedCursorLease();
+
+	TWeakObjectPtr<UWorld> World;
+
+	/** The PlayerController we bound to; if it changes (repossess/travel) we re-bind. */
+	TWeakObjectPtr<APlayerController> BoundPC;
+	bool bWarnedNoEIC = false;
+
+	/** Runtime-created mapping context + actions (kept referenced so they aren't GC'd). */
+	UPROPERTY(Transient)
+	TObjectPtr<UInputMappingContext> Mapping;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UInputAction>> Actions;
+
+	struct FRuntimeBinding
+	{
+		FName ActionId;
+		FAcInputChord Chord;
+		EAcInputContext Context = EAcInputContext::Gameplay;
+		EAcInputCombatModes CombatModes = EAcInputCombatModes::Any;
+		EAcInputValueType ValueType = EAcInputValueType::Digital;
+		uint32 BridgeButtonBit = 0;
+		uint32 RetailAction = 0;
+		uint32 RetailInputMap = 0;
+	};
+	TArray<FRuntimeBinding> RuntimeBindings;
+	TArray<FRuntimeBinding> DecalBindings;
+	TSet<int32> ActiveDecalBindings;
+	TSet<uint32> DecalKeys;
+	uint32 DecalButtonMask = 0;
+	uint32 PublishedDecalButtonMask = 0;
+	TArray<uint32> DecalMovementTransitions;
+	TSet<int32> ActiveRuntimeBindings;
+	struct FDeferredStancePress
+	{
+		uint64 Frame = 0;
+		int32 BindingIndex = INDEX_NONE;
+		FModifierKeysState Modifiers;
+		bool bReleased = false;
+	};
+	TArray<FDeferredStancePress, TInlineAllocator<4>> DeferredStancePresses;
+	FKey StanceToggleKey;
+	uint64 StanceToggleFrame = 0;
+	FAcInputPressBuffer PressedActions;
+	TMap<FKey, FNativeMovementTap> UnpublishedNativeMovementKeys;
+	TSet<FKey> NativeRunModifierKeys;
+	TSet<FKey> NativeAlternateCameraKeys;
+	FNativeMovementTap NativeMovementTaps;
+	FName LastActivatedActionId;
+	FName LastConsumedActionId;
+	uint64 ActionActivationSerial = 0;
+	uint64 ActionConsumptionSerial = 0;
+	/** The live set: the player's, or Original View's while bOriginalViewBindings. */
+	FAcInputBindingSet CommittedBindings;
+	uint64 CommittedBindingsGeneration = 0;
+	/** #5940: the player's set, held while Original View's keys are live. */
+	FAcInputBindingSet PlayerBindings;
+	TSharedPtr<const FAcOriginalViewKeymap> OriginalViewKeymap;
+	/**
+	 * #6113: Original View's keymap as last loaded or saved, and the set it projects from OriginalViewProjectionSource
+	 * (the player's set), kept across view switches so an entry reads the config and projects only after a change.
+	 */
+	TSharedPtr<const FAcOriginalViewKeymap> SavedOriginalViewKeymap;
+	FAcInputBindingSet OriginalViewProjectionSource;
+	FAcInputBindingSet OriginalViewProjection;
+	bool bOriginalViewProjectionValid = false;
+	bool bOriginalViewBindings = false;
+	bool bUseNativeOriginalViewCamera = false;
+	FAcOriginalViewCameraControls OriginalViewCamera;
+	FAcRetailPreferenceReader OriginalViewControlPreferences;
+	float OriginalViewAdjustmentSpeed = 40.0f;
+	bool bOriginalViewMouseTurning = false;
+	bool bOriginalViewInvertMouseLook = false;
+	float OriginalViewMouseSensitivity = 0.25f;
+	float OriginalViewMouseSmoothing = 0.0f;
+	FAcOriginalViewMouseInput OriginalViewMouseInput;
+	bool bOriginalViewAlternateLook = false;
+#if WITH_EDITOR
+	bool bDiagnosticOriginalViewMouseLook = false;
+#endif
+	TSet<FKey> KeysRequiringRelease;
+	/** #5943: the arrow keys physically down, which the held alternate camera key reads. */
+	TSet<FKey> HeldArrowKeys;
+	uint32 OriginalViewAlternateArrowMask = 0;
+	/** Digital numpad holds dispatched before the viewport; never inferred from its key state. */
+	TSet<FKey> HeldNumPadKeys;
+	static bool IsNumPadKey(const FKey& Key);
+	bool HandleNumPadKeyDown(const FKeyEvent& Event);
+	TSet<FKey> AnalogAxesRequiringNeutral;
+	TSet<FKey> LegacyViewReleasedKeys;
+	TSet<FKey> LegacyViewHeldMovementKeys;
+	TSet<FKey> LegacyViewRestoredMovementKeys;
+	TMap<FKey, uint32> LegacyViewMovementBitsByKey;
+	uint32 LegacyViewMovementButtonMask = 0u;
+	FModifierKeysState CurrentModifierKeys;
+	struct FOptionsKeyPress
+	{
+		FModifierKeysState Modifiers;
+		uint64 Frame = 0;
+	};
+	TMap<FKey, FOptionsKeyPress> OptionsKeyPresses;
+	EAcInputCombatModes CurrentCombatMode = EAcInputCombatModes::Peace;
+
+	/** Held-button bitfield (AcInputButtons), maintained by the press/release handlers. */
+	uint32 ButtonMask = 0;
+	uint32 CombatAttackHeight = 2;
+	/** #3698: the attack held by a request (SetCombatAttackHeld) and by an attack key; see SetAttackSourceHeld. */
+	bool bRequestedAttackHeld = false;
+	bool bAttackKeyHeld = false;
+	bool bDecalAttackHeld = false;
+	bool bBound = false;
+	bool bModalInputBlocked = false;
+	bool bRetailKeyboardInputBlocked = false;
+	bool bReviewInputBlocked = false;
+	bool bCinematicInputBlocked = false;
+	bool bAutopilot = false;
+	uint32 AutopilotButtons = 0;
+	bool bAutopilotSteer = false;
+	float AutopilotHeadingDeg = 0.0f;
+	uint32 AutopilotAttackHeight = 2;
+	bool bLegacyViewInputBlocked = false;
+	bool bLegacyViewClientTextMode = false;
+	bool bEjectedInputBlocked = false;
+	bool bEjectedCursorLeaseHeld = false;
+	bool bAwaitingPhysicalRelease = false;
+	bool bReleaseOnlyHeldControls = false;
+	bool bApplicationInactive = false;
+	bool bTextEntryInputBlocked = false;
+	bool bWheelOverHud = false;
+	uint64 WheelEventSerial = 0;
+#if WITH_EDITOR
+	bool bDiagnosticPlatformFocusOverride = false;
+	/** #2808 diagnostic: the ejected editor camera's yaw last frame (and whose), to log a one-frame snap. */
+	float LastEjectedViewYawDeg = 0.0f;
+	const class FLevelEditorViewportClient* LastEjectedViewClient = nullptr;
+	/** Core ticker: follow PIE eject/possess into SetEjectedInputBlocked, and log an ejected camera's yaw snap. */
+	bool UpdateEjectedViewport(float DeltaTime);
+	FTSTicker::FDelegateHandle EjectedViewportTicker;
+#endif
+	float LookHorizontalSensitivity = 1.0f;
+	float LookVerticalSensitivity = 1.0f;
+	bool bInvertVerticalLook = false;
+
+	//~ Mouse-look (WoW right-mouse). bMouseLook while RMB held; HeadingDeg is the
+	//~ character yaw UE commands (seeded from the live char heading on RMB-press, then
+	//~ accumulated from mouse-X); PitchDeg is the UE-owned camera pitch from mouse-Y.
+	bool  bMouseLook = false;
+	/** #3699: the buttons a button look is held on (BeginButtonLook); none for the right button's look. */
+	TArray<FKey, TInlineAllocator<2>> HeldLookButtons;
+	bool bExamineClickHeld = false;
+	float ExamineClickTravel = 0.0f;
+	float HeadingDeg = 0.0f;
+	float PitchDeg = DefaultPitchDeg;
+	float ArmLengthCm = DefaultArmLengthCm; // wider third-person composition; scroll wheel remains authoritative
+	bool bCameraRecenterRequested = false;
+	EAcCameraView CameraView = EAcCameraView::Follow;
+	float FollowPitchDeg = DefaultPitchDeg; // the follow view's tilt while first person or map mode shows
+	int32 CameraShoulderSide = 0;   // centered -> right -> left, cycled with V
+	float CharHeadingDeg = 0.0f;
+	bool  bHaveCharHeading = false; // a live character heading has been fed at least once
+
+	//~ Object-command intents, consumed by the subsystem's pick.
+	bool   bUsePressed = false;     // F / LMB double-click
+	bool   bSelectPressed = false;  // LMB release below the drag threshold (use also selects)
+	bool   bExaminePressed = false; // RMB released without a meaningful look drag
+	void PublishExamineRequest(uint32 ObjectId);
+	FAcExamineRequested ExamineRequested;
+	uint32 ExamineRequestCount = 0;
+	uint32 LastExamineIid = 0;
+	FAcCameraOrbitGesture OrbitGesture;
+	FAcWorldDragStarter WorldDragStarter;
+	TWeakPtr<class SViewport> OrbitCapturedViewport;
+	float PendingOrbitYawDelta = 0.0f;
+	bool bOrbitRotated = false;
+
+	//~ RMB click-vs-drag: mouse-look deltas accumulated over the current RMB hold. A
+	//~ release with (near) zero accumulated motion is a CLICK -> examine, not a look.
+	float LookDragAccum = 0.0f;
+
+	/** Slate input preprocessor: raw RMB down/up ahead of viewport capture, plus the
+	 *  modifier chords (Shift+backtick console, Shift+Esc logoff) it consumes. */
+	TSharedPtr<FAcGameInputPreprocessor> GamePreprocessor;
+	FDelegateHandle InputDeviceConnectionHandle;
+
+	/** Exactly one gameplay backend belongs to this input source. */
+	TWeakObjectPtr<UAcLobbyDomain> NativeLobby;
+	FAcBridgeInputWriter* Writer = nullptr;
+	uint32 WriterBridgeEpoch = 0u;
+};

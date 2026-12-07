@@ -1,0 +1,427 @@
+{
+  "note": "Product-owned measured bounds and surface identities. No source triangles, UVs or pixels.",
+  "parts": [
+    {
+      "center": [
+        -600.0,
+        -0.0,
+        450.0
+      ],
+      "extent": [
+        350.0,
+        450.0,
+        450.0
+      ],
+      "slots": [
+        "surface_0x0800032A",
+        "surface_0x08000371",
+        "surface_0x080006E8",
+        "surface_0x080007E3"
+      ]
+    },
+    {
+      "center": [
+        -345.0,
+        475.0,
+        125.0
+      ],
+      "extent": [
+        95.0,
+        25.0,
+        125.0
+      ],
+      "slots": [
+        "surface_0x0800032A",
+        "surface_0x08000371"
+      ]
+    },
+    {
+      "center": [
+        345.0,
+        475.0,
+        125.0
+      ],
+      "extent": [
+        95.0,
+        25.0,
+        125.0
+      ],
+      "slots": [
+        "surface_0x0800032A",
+        "surface_0x08000371"
+      ]
+    },
+    {
+      "center": [
+        -0.0,
+        475.0,
+        125.0
+      ],
+      "extent": [
+        95.0,
+        25.0,
+        125.0
+      ],
+      "slots": [
+        "surface_0x0800032A",
+        "surface_0x08000371"
+      ]
+    },
+    {
+      "center": [
+        -0.0,
+        675.0,
+        155.0
+      ],
+      "extent": [
+        440.0,
+        175.0,
+        155.0
+      ],
+      "slots": [
+        "surface_0x0800032A",
+        "surface_0x08000371",
+        "surface_0x080006E8",
+        "surface_0x080007E2"
+      ]
+    },
+    {
+      "center": [
+        220.0,
+        970.0,
+        330.0
+      ],
+      "extent": [
+        220.0,
+        80.0,
+        20.0
+      ],
+      "slots": [
+        "surface_0x080006E8"
+      ]
+    },
+    {
+      "center": [
+        -0.0,
+        970.0,
+        155.0
+      ],
+      "extent": [
+        440.0,
+        80.0,
+        155.0
+      ],
+      "slots": [
+        "surface_0x0800032A",
+        "surface_0x08000371",
+        "surface_0x080006E8",
+        "surface_0x080007E2"
+      ]
+    },
+    {
+      "center": [
+        0.0,
+        0.0,
+        155.0
+      ],
+      "extent": [
+        200.0,
+        450.0,
+        155.0
+      ],
+      "slots": [
+        "surface_0x0800032A",
+        "surface_0x08000371",
+        "surface_0x080006E8"
+      ]
+    },
+    {
+      "center": [
+        -0.0,
+        775.0,
+        625.0
+      ],
+      "extent": [
+        440.0,
+        275.0,
+        275.0
+      ],
+      "slots": [
+        "surface_0x0800032A",
+        "surface_0x080006E8",
+        "surface_0x080007E3"
+      ]
+    },
+    {
+      "center": [
+        470.0,
+        970.0,
+        155.0
+      ],
+      "extent": [
+        30.0,
+        80.0,
+        155.0
+      ],
+      "slots": [
+        "surface_0x0800032A",
+        "surface_0x08000371",
+        "surface_0x080006E8"
+      ]
+    },
+    {
+      "center": [
+        775.0,
+        750.0,
+        155.0
+      ],
+      "extent": [
+        275.0,
+        300.0,
+        155.0
+      ],
+      "slots": [
+        "surface_0x0800032A",
+        "surface_0x08000371",
+        "surface_0x080006E8",
+        "surface_0x080007E4"
+      ]
+    },
+    {
+      "center": [
+        -345.0,
+        870.0,
+        155.0
+      ],
+      "extent": [
+        95.0,
+        20.0,
+        155.0
+      ],
+      "slots": [
+        "surface_0x0800032A",
+        "surface_0x08000371",
+        "surface_0x080006E8"
+      ]
+    },
+    {
+      "center": [
+        225.0,
+        0.0,
+        190.0
+      ],
+      "extent": [
+        25.0,
+        400.0,
+        90.0
+      ],
+      "slots": [
+        "surface_0x08000371",
+        "surface_0x080006E7"
+      ]
+    },
+    {
+      "center": [
+        0.0,
+        -475.0,
+        475.0
+      ],
+      "extent": [
+        95.0,
+        25.0,
+        125.0
+      ],
+      "slots": [
+        "surface_0x0800032A",
+        "surface_0x080006E8"
+      ]
+    },
+    {
+      "center": [
+        225.0,
+        0.0,
+        500.0
+      ],
+      "extent": [
+        25.0,
+        419.5,
+        150.0
+      ],
+      "slots": [
+        "surface_0x0800032A",
+        "surface_0x080006E8"
+      ]
+    },
+    {
+      "center": [
+        -225.0,
+        -0.0,
+        500.0
+      ],
+      "extent": [
+        25.0,
+        419.5,
+        150.0
+      ],
+      "slots": [
+        "surface_0x0800032A",
+        "surface_0x080006E8"
+      ]
+    },
+    {
+      "center": [
+        -0.0,
+        475.0,
+        475.0
+      ],
+      "extent": [
+        95.0,
+        25.0,
+        125.0
+      ],
+      "slots": [
+        "surface_0x0800032A",
+        "surface_0x080006E8"
+      ]
+    },
+    {
+      "center": [
+        1075.0,
+        0.0,
+        125.0
+      ],
+      "extent": [
+        25.0,
+        95.0,
+        125.0
+      ],
+      "slots": [
+        "surface_0x0800032A",
+        "surface_0x08000371",
+        "surface_0x080006E8"
+      ]
+    },
+    {
+      "center": [
+        -225.0,
+        -0.0,
+        190.0
+      ],
+      "extent": [
+        25.0,
+        400.0,
+        90.0
+      ],
+      "slots": [
+        "surface_0x08000371",
+        "surface_0x080006E7"
+      ]
+    },
+    {
+      "center": [
+        650.0,
+        0.0,
+        450.0
+      ],
+      "extent": [
+        400.0,
+        450.0,
+        450.0
+      ],
+      "slots": [
+        "surface_0x0800032A",
+        "surface_0x08000371",
+        "surface_0x080006E8",
+        "surface_0x080007E3"
+      ]
+    },
+    {
+      "center": [
+        -975.0,
+        -0.0,
+        125.0
+      ],
+      "extent": [
+        25.0,
+        95.0,
+        125.0
+      ],
+      "slots": [
+        "surface_0x0800032A",
+        "surface_0x08000371",
+        "surface_0x080006E8"
+      ]
+    },
+    {
+      "center": [
+        0.0,
+        0.0,
+        625.0
+      ],
+      "extent": [
+        200.0,
+        450.0,
+        275.0
+      ],
+      "slots": [
+        "surface_0x0800032A",
+        "surface_0x080006E8",
+        "surface_0x0800074E",
+        "surface_0x080007E3",
+        "surface_0x080007E5"
+      ]
+    },
+    {
+      "center": [
+        345.0,
+        -475.0,
+        155.0
+      ],
+      "extent": [
+        95.0,
+        25.0,
+        155.0
+      ],
+      "slots": [
+        "surface_0x0800032A",
+        "surface_0x08000371",
+        "surface_0x080006E8"
+      ]
+    },
+    {
+      "center": [
+        -550.0,
+        -475.0,
+        155.0
+      ],
+      "extent": [
+        300.0,
+        25.0,
+        155.0
+      ],
+      "slots": [
+        "surface_0x0800032A",
+        "surface_0x08000371",
+        "surface_0x080006E8"
+      ]
+    },
+    {
+      "center": [
+        -205.0,
+        -787.5,
+        155.0
+      ],
+      "extent": [
+        645.0,
+        287.5,
+        155.0
+      ],
+      "slots": [
+        "surface_0x0800032A",
+        "surface_0x08000371",
+        "surface_0x080006E8",
+        "surface_0x080007E4"
+      ]
+    }
+  ]
+}

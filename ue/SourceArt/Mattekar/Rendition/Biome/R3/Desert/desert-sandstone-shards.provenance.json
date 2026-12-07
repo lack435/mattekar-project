@@ -1,0 +1,70 @@
+{
+  "asset_id": "desert-sandstone-shards",
+  "authored_revision": 3,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_desert_kit.py",
+    "export_collection": "AUTHORED_EXPORT",
+    "object": "SM_Desert_SandstoneShards_A",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Sandstone Shards",
+  "export": {
+    "format": "glb",
+    "relative_path": "exports/desert-kit/desert-sandstone-shards.glb",
+    "sha256": "9e3f0b9cb8583327ec7d2bada76a7c0734b743bf4884cfddca260c8dde186949"
+  },
+  "geometry": {
+    "bounds": {
+      "max_m": [
+        1.3850732,
+        0.9897434,
+        0.614
+      ],
+      "min_m": [
+        -1.4993775,
+        -0.487012,
+        0.004
+      ],
+      "size_m": [
+        2.8844507,
+        1.4767554,
+        0.61
+      ]
+    },
+    "layer": "Micro",
+    "pivot_convention": "bottom-centered",
+    "placement_note": "Half-buried wind-cut fins kept low enough to remain presentation dressing; no collision.",
+    "triangles": 236,
+    "vertices": 162,
+    "wind_color_attribute": "COLOR_0",
+    "wind_color_channel": "A"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "relative_path": "exports/desert-kit/desert-sandstone-shards.mesh.json",
+    "schema": "mattekar.authored-static-mesh.v1",
+    "sha256": "0509b9f2c6848aa265b8718c9bc8cc8bbf40c481ae48851cc517b14aeb887bb2"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "Clean-room authored after human review of retail silhouette, scale family, palette, and material language only. The generator reads no retail geometry, pixels, textures, or reference-tree files.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "R3 clean-room desert payload selected for bounded Mattekar provider integration."
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/desert-kit/desert-kit.blend",
+    "scripts/blender/generate_desert_kit.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "integrated"
+}

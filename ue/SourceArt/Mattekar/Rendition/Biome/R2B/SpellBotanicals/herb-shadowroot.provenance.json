@@ -1,0 +1,71 @@
+{
+  "asset_id": "herb-shadowroot",
+  "authored_revision": 1,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_temperate_spell_botanicals.py",
+    "export_collection": "AUTHORED_EXPORT",
+    "object": "SM_HerbShadowroot",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Shadowroot",
+  "export": {
+    "format": "glb",
+    "relative_path": "exports/temperate-spell-botanicals/herb-shadowroot.glb",
+    "sha256": "3070cfded44c95255ba6da09a9a2935722cbc2407de2600ed4af98e228ff5f98"
+  },
+  "geometry": {
+    "bounds": {
+      "max_m": [
+        0.3196482,
+        0.2609541,
+        0.5910053
+      ],
+      "min_m": [
+        -0.3004792,
+        -0.3387692,
+        0.0059797
+      ],
+      "size_m": [
+        0.6201274,
+        0.5997233,
+        0.5850256
+      ]
+    },
+    "layer": "Micro",
+    "pivot_convention": "bottom-centered",
+    "placement_note": "Invented shade herb; swept indigo leaves and dusky violet hanging pods. Decorative only; no pickup or collision.",
+    "triangles": 456,
+    "vertices": 357,
+    "wind_color_attribute": "COLOR_0",
+    "wind_color_channel": "A"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "relative_path": "exports/temperate-spell-botanicals/herb-shadowroot.mesh.json",
+    "schema": "mattekar.authored-static-mesh.v1",
+    "sha256": "24e18a76248887eb2c18dff3f2e95d37e534d65d796ad5f7cff27c926e924a53"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "Original geometric construction from written botanical art direction. User-supplied item icons are inspiration only; no image pixels, retail geometry, textures or reference paths are generator inputs.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "Bounded AEAD botanical trial; not accepted biome-wide. Ginseng root remains underground. Fantasy species are original interpretations."
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/temperate-spell-botanicals/temperate-spell-botanicals.blend",
+    "scripts/blender/generate_temperate_forest_kit.py",
+    "scripts/blender/generate_temperate_spell_botanicals.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "integrated"
+}

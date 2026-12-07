@@ -1,0 +1,70 @@
+{
+  "asset_id": "forest-short-grass",
+  "authored_revision": 11,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_temperate_forest_kit.py",
+    "export_collection": "AUTHORED_EXPORT",
+    "object": "SM_Forest_ShortGrass_A",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Short Forest Grass",
+  "export": {
+    "format": "glb",
+    "relative_path": "exports/temperate-forest-kit/forest-short-grass.glb",
+    "sha256": "206d23712bfa7a57d5fda92ae697d4af46be044f9bb744444fa6965fbadad898"
+  },
+  "geometry": {
+    "bounds": {
+      "max_m": [
+        0.7230628,
+        0.831673,
+        0.6195589
+      ],
+      "min_m": [
+        -0.8435991,
+        -0.8141899,
+        0.006
+      ],
+      "size_m": [
+        1.5666619,
+        1.6458629,
+        0.6135589
+      ]
+    },
+    "layer": "Micro",
+    "pivot_convention": "bottom-centered",
+    "placement_note": "Low-profile general forest-floor coverage; no collision.",
+    "triangles": 216,
+    "vertices": 360,
+    "wind_color_attribute": "COLOR_0",
+    "wind_color_channel": "A"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "relative_path": "exports/temperate-forest-kit/forest-short-grass.mesh.json",
+    "schema": "mattekar.authored-static-mesh.v1",
+    "sha256": "10dc7a3bb166fd978cc5b17391e9ad73975ff8b7932717cf8eba75c89d99200d"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "Clean-room authored after human review of retail silhouette, scale family, palette, and material language only. The generator reads no retail geometry, pixels, textures, or reference-tree files.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "R2B clean-room payload selected for Mattekar provider integration."
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/temperate-forest-kit/temperate-forest-kit.blend",
+    "scripts/blender/generate_temperate_forest_kit.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "integrated"
+}

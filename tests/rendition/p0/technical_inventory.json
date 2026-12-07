@@ -1,0 +1,1432 @@
+{
+  "files": [
+    {
+      "bytes": 166953,
+      "classification": "producer-input-or-evidence",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 294,
+        "array_elements": 916,
+        "hex_member_count": 42,
+        "max_array_elements": 272,
+        "max_depth": 5,
+        "max_object_members": 43,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 64,
+        "object_count": 690,
+        "object_members": 4591,
+        "object_path_count": 0,
+        "scalar_count": 4524
+      },
+      "path": "authoring/cursor_catalog.json",
+      "runtime_owners": [],
+      "sha256": "8c11300baec5f7f17fb7750efc9da2f26d1192d8077bc70238bec15c0215966a"
+    },
+    {
+      "bytes": 304955,
+      "classification": "runtime-semantic-input",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 0,
+        "array_elements": 0,
+        "hex_member_count": 2870,
+        "max_array_elements": 0,
+        "max_depth": 4,
+        "max_object_members": 2870,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 128,
+        "object_count": 2872,
+        "object_members": 9878,
+        "object_path_count": 0,
+        "scalar_count": 7007
+      },
+      "path": "authoring/envcell_shapes.json",
+      "runtime_owners": [
+        "UAcAssetLibrary"
+      ],
+      "sha256": "dc3a8cd18081ccd6da9ed0a410213c03c1b9b8de12a2074e3198dcbd22f0c7d9"
+    },
+    {
+      "bytes": 1012533,
+      "classification": "producer-input-or-evidence",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 1,
+        "array_elements": 0,
+        "hex_member_count": 22978,
+        "max_array_elements": 0,
+        "max_depth": 3,
+        "max_object_members": 22978,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 44,
+        "object_count": 4,
+        "object_members": 23035,
+        "object_path_count": 0,
+        "scalar_count": 23031
+      },
+      "path": "authoring/item_icons.json",
+      "runtime_owners": [],
+      "sha256": "0085b7a7c425956cb24a49f0159289d3fd31562755394802566586b3dbc0dcc5"
+    },
+    {
+      "bytes": 785,
+      "classification": "coverage-evidence",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 0,
+        "array_elements": 0,
+        "hex_member_count": 0,
+        "max_array_elements": 0,
+        "max_depth": 2,
+        "max_object_members": 17,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 86,
+        "object_count": 1,
+        "object_members": 17,
+        "object_path_count": 0,
+        "scalar_count": 17
+      },
+      "path": "authoring/landblock_coverage.json",
+      "runtime_owners": [
+        "UAcWorldStreamer"
+      ],
+      "sha256": "d25cbcfac01d40457b7c13069e2f3c2f97024663b1b993baf6d8cc782035eca2"
+    },
+    {
+      "bytes": 233685,
+      "classification": "runtime-semantic-input",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 1426,
+        "array_elements": 7048,
+        "hex_member_count": 1,
+        "max_array_elements": 123,
+        "max_depth": 8,
+        "max_object_members": 8,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 98,
+        "object_count": 530,
+        "object_members": 2611,
+        "object_path_count": 0,
+        "scalar_count": 7704
+      },
+      "path": "authoring/landblock_envcells.json",
+      "runtime_owners": [
+        "UAcWorldStreamer"
+      ],
+      "sha256": "c4f4d6e9f23d8c571bd5e8df488a00cdb5a1d0779bfe98cf1f4c72426e680e84"
+    },
+    {
+      "bytes": 1048075,
+      "classification": "producer-input-or-evidence",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 0,
+        "array_elements": 0,
+        "hex_member_count": 5935,
+        "max_array_elements": 0,
+        "max_depth": 4,
+        "max_object_members": 5935,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 24,
+        "object_count": 5937,
+        "object_members": 41549,
+        "object_path_count": 0,
+        "scalar_count": 35613
+      },
+      "path": "authoring/manifest.json",
+      "runtime_owners": [],
+      "sha256": "195761661650c2f13b425ef502d99dc068d2a79039e581bf83f1d417be2eded2"
+    },
+    {
+      "bytes": 23441,
+      "classification": "runtime-semantic-input",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 29,
+        "array_elements": 58,
+        "hex_member_count": 35,
+        "max_array_elements": 13,
+        "max_depth": 6,
+        "max_object_members": 35,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 1264,
+        "object_count": 35,
+        "object_members": 302,
+        "object_path_count": 0,
+        "scalar_count": 297
+      },
+      "path": "authoring/preworld_art.json",
+      "runtime_owners": [
+        "UAcPreWorldArt"
+      ],
+      "sha256": "f7b06f53ac07a665ee2bd94374014315388ff5562dbb1cbd180f67355b906065"
+    },
+    {
+      "bytes": 5760703,
+      "classification": "runtime-semantic-input",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 26651,
+        "array_elements": 110401,
+        "hex_member_count": 2302,
+        "max_array_elements": 204,
+        "max_depth": 6,
+        "max_object_members": 2111,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 17,
+        "object_count": 4282,
+        "object_members": 146321,
+        "object_path_count": 0,
+        "scalar_count": 225790
+      },
+      "path": "authoring/script_particles.json",
+      "runtime_owners": [
+        "UAcAssetLibrary"
+      ],
+      "sha256": "11a9713a2f2e72edca0da0c54c38b99e47693e0983372b72abb392ec6bf313ef"
+    },
+    {
+      "bytes": 248025,
+      "classification": "runtime-semantic-input",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 2432,
+        "array_elements": 6688,
+        "hex_member_count": 608,
+        "max_array_elements": 4,
+        "max_depth": 6,
+        "max_object_members": 608,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 112,
+        "object_count": 610,
+        "object_members": 4868,
+        "object_path_count": 0,
+        "scalar_count": 8515
+      },
+      "path": "authoring/setup_lights.json",
+      "runtime_owners": [
+        "UAcAssetLibrary"
+      ],
+      "sha256": "812d98f1db64c0250b27b3f61790d0a26eabd17cee53bdbdb2b89794093ec530"
+    },
+    {
+      "bytes": 877625,
+      "classification": "runtime-semantic-input",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 0,
+        "array_elements": 0,
+        "hex_member_count": 22434,
+        "max_array_elements": 0,
+        "max_depth": 4,
+        "max_object_members": 5813,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 83,
+        "object_count": 5815,
+        "object_members": 22437,
+        "object_path_count": 0,
+        "scalar_count": 16623
+      },
+      "path": "authoring/setup_overrides.json",
+      "runtime_owners": [
+        "UAcAssetLibrary"
+      ],
+      "sha256": "7dad92b7cec4d757763aa066ccc9fbafe6b539893d6e267c2c9b56a52ccc0212"
+    },
+    {
+      "bytes": 11063862,
+      "classification": "runtime-semantic-input",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 48255,
+        "array_elements": 207954,
+        "hex_member_count": 2318,
+        "max_array_elements": 204,
+        "max_depth": 6,
+        "max_object_members": 2043,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 17,
+        "object_count": 7980,
+        "object_members": 273265,
+        "object_path_count": 0,
+        "scalar_count": 424985
+      },
+      "path": "authoring/setup_particles.json",
+      "runtime_owners": [
+        "UAcAssetLibrary"
+      ],
+      "sha256": "dbb7d60ccb0da28ceee0adf66c76b1752339341749a267ecc871ddd0d24099e6"
+    },
+    {
+      "bytes": 382064,
+      "classification": "runtime-semantic-input",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 0,
+        "array_elements": 0,
+        "hex_member_count": 2535,
+        "max_array_elements": 0,
+        "max_depth": 4,
+        "max_object_members": 2535,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 81,
+        "object_count": 2537,
+        "object_members": 18063,
+        "object_path_count": 0,
+        "scalar_count": 15527
+      },
+      "path": "authoring/setup_placements.json",
+      "runtime_owners": [
+        "UAcAssetLibrary"
+      ],
+      "sha256": "97349a2ac97980f8c34f603ee33af96f9b813ef718dddba5ade2f0a3d067ff26"
+    },
+    {
+      "bytes": 2094294,
+      "classification": "runtime-semantic-input",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 0,
+        "array_elements": 0,
+        "hex_member_count": 5814,
+        "max_array_elements": 0,
+        "max_depth": 5,
+        "max_object_members": 5814,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 75,
+        "object_count": 23060,
+        "object_members": 57550,
+        "object_path_count": 0,
+        "scalar_count": 34491
+      },
+      "path": "authoring/setup_surface_slots.json",
+      "runtime_owners": [
+        "UAcAssetLibrary"
+      ],
+      "sha256": "aa4e697b939ed65a1f8f096748aa78fa88fb7e670c6e48704971482eaf45d1b5"
+    },
+    {
+      "bytes": 476079,
+      "classification": "producer-input-or-evidence",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 0,
+        "array_elements": 0,
+        "hex_member_count": 786,
+        "max_array_elements": 0,
+        "max_depth": 4,
+        "max_object_members": 786,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 64,
+        "object_count": 788,
+        "object_members": 13380,
+        "object_path_count": 0,
+        "scalar_count": 12593
+      },
+      "path": "authoring/sound_manifest.json",
+      "runtime_owners": [],
+      "sha256": "0b64d78684e3688aaa2d1bcd72f9538267fe36d0a3d7a63a094a1c7b41852180"
+    },
+    {
+      "bytes": 219309,
+      "classification": "producer-input-or-evidence",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 1,
+        "array_elements": 0,
+        "hex_member_count": 6543,
+        "max_array_elements": 0,
+        "max_depth": 3,
+        "max_object_members": 6266,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 39,
+        "object_count": 3,
+        "object_members": 6554,
+        "object_path_count": 0,
+        "scalar_count": 6551
+      },
+      "path": "authoring/spell_icons.json",
+      "runtime_owners": [],
+      "sha256": "1d906e1a232ce10292cc7062e563da31040dd12b2a95848d474057237464cee4"
+    },
+    {
+      "bytes": 2856231,
+      "classification": "runtime-semantic-input",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 2,
+        "array_elements": 6,
+        "hex_member_count": 6152,
+        "max_array_elements": 5,
+        "max_depth": 4,
+        "max_object_members": 6152,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 74,
+        "object_count": 6245,
+        "object_members": 92756,
+        "object_path_count": 0,
+        "scalar_count": 86516
+      },
+      "path": "authoring/surface_response.json",
+      "runtime_owners": [
+        "UAcAssetLibrary"
+      ],
+      "sha256": "f600716a35e09e8bb1fe9634c2635ca5a7887e8db7675af88876722d1c7e5e71"
+    },
+    {
+      "bytes": 1237,
+      "classification": "coverage-evidence",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 1,
+        "array_elements": 4,
+        "hex_member_count": 0,
+        "max_array_elements": 4,
+        "max_depth": 4,
+        "max_object_members": 11,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 45,
+        "object_count": 5,
+        "object_members": 35,
+        "object_path_count": 0,
+        "scalar_count": 34
+      },
+      "path": "authoring/surface_response_coverage.json",
+      "runtime_owners": [],
+      "sha256": "1e3ea10c9af913dc9c4a3783f797ea4eecbd4a47334eacd22695bad704ca6980"
+    },
+    {
+      "bytes": 712,
+      "classification": "producer-input-or-evidence",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 1,
+        "array_elements": 33,
+        "hex_member_count": 0,
+        "max_array_elements": 33,
+        "max_depth": 3,
+        "max_object_members": 6,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 50,
+        "object_count": 2,
+        "object_members": 10,
+        "object_path_count": 0,
+        "scalar_count": 41
+      },
+      "path": "authoring/terrain_manifest.json",
+      "runtime_owners": [],
+      "sha256": "7dca38d4d843a20eefdddbfbe946f45b6e983de196b3537071a161ca47e61225"
+    },
+    {
+      "bytes": 850,
+      "classification": "runtime-semantic-input",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 0,
+        "array_elements": 0,
+        "hex_member_count": 0,
+        "max_array_elements": 0,
+        "max_depth": 3,
+        "max_object_members": 12,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 64,
+        "object_count": 2,
+        "object_members": 23,
+        "object_path_count": 0,
+        "scalar_count": 22
+      },
+      "path": "authoring/terrain_world.json",
+      "runtime_owners": [
+        "UAcWorldStreamer"
+      ],
+      "sha256": "e7ba335f848c5625f7565b1043f19765e61b37224cf20203945f8597473695ba"
+    },
+    {
+      "bytes": 20153,
+      "classification": "runtime-semantic-input",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 82,
+        "array_elements": 376,
+        "hex_member_count": 0,
+        "max_array_elements": 32,
+        "max_depth": 5,
+        "max_object_members": 13,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 20,
+        "object_count": 53,
+        "object_members": 427,
+        "object_path_count": 0,
+        "scalar_count": 669
+      },
+      "path": "authoring/weather_profiles.json",
+      "runtime_owners": [
+        "UAcAssetLibrary"
+      ],
+      "sha256": "d884deb85080d9fde2f821efaa079c7a22a1ba3a29e9859112d559e4bc861cff"
+    },
+    {
+      "bytes": 785,
+      "classification": "coverage-evidence",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 0,
+        "array_elements": 0,
+        "hex_member_count": 0,
+        "max_array_elements": 0,
+        "max_depth": 2,
+        "max_object_members": 17,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 86,
+        "object_count": 1,
+        "object_members": 17,
+        "object_path_count": 0,
+        "scalar_count": 17
+      },
+      "path": "runtime/landblock_coverage.json",
+      "runtime_owners": [
+        "UAcWorldStreamer"
+      ],
+      "sha256": "d25cbcfac01d40457b7c13069e2f3c2f97024663b1b993baf6d8cc782035eca2"
+    },
+    {
+      "bytes": 496471,
+      "classification": "coverage-evidence",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 1411,
+        "array_elements": 3461,
+        "hex_member_count": 0,
+        "max_array_elements": 1024,
+        "max_depth": 6,
+        "max_object_members": 24,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 28,
+        "object_count": 1828,
+        "object_members": 15221,
+        "object_path_count": 0,
+        "scalar_count": 15444
+      },
+      "path": "runtime/manifests/ambient_coverage.json",
+      "runtime_owners": [],
+      "sha256": "327c04bb0dd2d09458df8ba4f32d17edf7ab2a43bec633e753c348d83ea88901"
+    },
+    {
+      "bytes": 532873,
+      "classification": "runtime-semantic-input",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 1447,
+        "array_elements": 3461,
+        "hex_member_count": 0,
+        "max_array_elements": 1024,
+        "max_depth": 8,
+        "max_object_members": 21,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 27,
+        "object_count": 1828,
+        "object_members": 15255,
+        "object_path_count": 0,
+        "scalar_count": 15442
+      },
+      "path": "runtime/manifests/ambient_profiles.json",
+      "runtime_owners": [
+        "UAcAudioDomain"
+      ],
+      "sha256": "616178315e4b81754a08d157ae7cbfdeb4715c0c907c036a667f93f500d23c90"
+    },
+    {
+      "bytes": 4956,
+      "classification": "producer-input-or-evidence",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 0,
+        "array_elements": 0,
+        "hex_member_count": 0,
+        "max_array_elements": 0,
+        "max_depth": 4,
+        "max_object_members": 32,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 61,
+        "object_count": 34,
+        "object_members": 144,
+        "object_path_count": 0,
+        "scalar_count": 111
+      },
+      "path": "runtime/manifests/audio-interface-catalog-v1.json",
+      "runtime_owners": [],
+      "sha256": "9e494d9cf05001a3132d8393fc0cebf2cec6d73cb36106b4c28618aa97e142dd"
+    },
+    {
+      "bytes": 124079,
+      "classification": "payload-catalog-input",
+      "logical_payload_rows": 272,
+      "metrics": {
+        "array_count": 273,
+        "array_elements": 816,
+        "hex_member_count": 0,
+        "max_array_elements": 272,
+        "max_depth": 5,
+        "max_object_members": 12,
+        "max_object_path_bytes": 79,
+        "max_string_bytes": 79,
+        "object_count": 273,
+        "object_members": 3268,
+        "object_path_count": 272,
+        "scalar_count": 3539
+      },
+      "path": "runtime/manifests/cursor_assets.json",
+      "runtime_owners": [
+        "UMattekarCursorSubsystem"
+      ],
+      "sha256": "4140b4f3e380a5b37ce7814084b4c1162fc84d38ddc739b1d30aaf5fb2f1abe3"
+    },
+    {
+      "bytes": 188643,
+      "classification": "producer-checkpoint",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 0,
+        "array_elements": 0,
+        "hex_member_count": 3144,
+        "max_array_elements": 0,
+        "max_depth": 2,
+        "max_object_members": 3144,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 40,
+        "object_count": 1,
+        "object_members": 3144,
+        "object_path_count": 0,
+        "scalar_count": 3144
+      },
+      "path": "runtime/manifests/envcell_meshes.hashes.json",
+      "runtime_owners": [],
+      "sha256": "87f278f48a2d7d05d8e4201a6aa21558cb91786598c96722796227157baa10e2"
+    },
+    {
+      "bytes": 386715,
+      "classification": "payload-catalog-input",
+      "logical_payload_rows": 3144,
+      "metrics": {
+        "array_count": 0,
+        "array_elements": 0,
+        "hex_member_count": 3144,
+        "max_array_elements": 0,
+        "max_depth": 2,
+        "max_object_members": 3144,
+        "max_object_path_bytes": 103,
+        "max_string_bytes": 103,
+        "object_count": 1,
+        "object_members": 3144,
+        "object_path_count": 3144,
+        "scalar_count": 3144
+      },
+      "path": "runtime/manifests/envcell_meshes.json",
+      "runtime_owners": [
+        "UAcAssetLibrary"
+      ],
+      "sha256": "d9873aaeb47d3da8f728caff2d0d7c4e2323c820e7a573ccaab9f7c204fef666"
+    },
+    {
+      "bytes": 272441,
+      "classification": "runtime-semantic-input",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 0,
+        "array_elements": 0,
+        "hex_member_count": 2870,
+        "max_array_elements": 0,
+        "max_depth": 4,
+        "max_object_members": 2870,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 128,
+        "object_count": 2872,
+        "object_members": 9878,
+        "object_path_count": 0,
+        "scalar_count": 7007
+      },
+      "path": "runtime/manifests/envcell_shapes.json",
+      "runtime_owners": [
+        "UAcAssetLibrary"
+      ],
+      "sha256": "4ae7a5d44379c8f0a851de80336068aab588051f37b76c478fdda743bcf40d33"
+    },
+    {
+      "bytes": 919083,
+      "classification": "producer-checkpoint",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 0,
+        "array_elements": 0,
+        "hex_member_count": 15318,
+        "max_array_elements": 0,
+        "max_depth": 2,
+        "max_object_members": 15318,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 40,
+        "object_count": 1,
+        "object_members": 15318,
+        "object_path_count": 0,
+        "scalar_count": 15318
+      },
+      "path": "runtime/manifests/gfx_meshes.hashes.json",
+      "runtime_owners": [],
+      "sha256": "0bee90afd2078054011833404e437477a0ea5c62de2e0f3fcda27593557c1e54"
+    },
+    {
+      "bytes": 11262790,
+      "classification": "payload-catalog-input",
+      "logical_payload_rows": 15318,
+      "metrics": {
+        "array_count": 0,
+        "array_elements": 0,
+        "hex_member_count": 44891,
+        "max_array_elements": 0,
+        "max_depth": 6,
+        "max_object_members": 15318,
+        "max_object_path_bytes": 103,
+        "max_string_bytes": 103,
+        "object_count": 109414,
+        "object_members": 269090,
+        "object_path_count": 15318,
+        "scalar_count": 159677
+      },
+      "path": "runtime/manifests/gfx_meshes.json",
+      "runtime_owners": [
+        "UAcAssetLibrary"
+      ],
+      "sha256": "45fdb61c97bb0447a898097972c8e2d5573f875a9dc745926f07efd88c481a46"
+    },
+    {
+      "bytes": 16556,
+      "classification": "coverage-evidence",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 100,
+        "array_elements": 103,
+        "hex_member_count": 0,
+        "max_array_elements": 32,
+        "max_depth": 6,
+        "max_object_members": 18,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 49,
+        "object_count": 68,
+        "object_members": 458,
+        "object_path_count": 0,
+        "scalar_count": 394
+      },
+      "path": "runtime/manifests/interface_coverage.json",
+      "runtime_owners": [],
+      "sha256": "2514ff7cb90e7ff58c8cbe82c8dcc59b4b172182b72c7054b1818a23795c5f4f"
+    },
+    {
+      "bytes": 1516700,
+      "classification": "payload-catalog-input",
+      "logical_payload_rows": 22978,
+      "metrics": {
+        "array_count": 1,
+        "array_elements": 0,
+        "hex_member_count": 22978,
+        "max_array_elements": 0,
+        "max_depth": 3,
+        "max_object_members": 22978,
+        "max_object_path_bytes": 45,
+        "max_string_bytes": 45,
+        "object_count": 2,
+        "object_members": 22982,
+        "object_path_count": 22978,
+        "scalar_count": 22980
+      },
+      "path": "runtime/manifests/item_icon_assets.json",
+      "runtime_owners": [
+        "UAcInventoryDomain"
+      ],
+      "sha256": "1b3512df7f7d99e16d1f7124b1bbf29c4f3722c209d6e3e73c818f4238da2a38"
+    },
+    {
+      "bytes": 169923,
+      "classification": "runtime-semantic-input",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 1426,
+        "array_elements": 7048,
+        "hex_member_count": 1,
+        "max_array_elements": 123,
+        "max_depth": 8,
+        "max_object_members": 8,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 98,
+        "object_count": 530,
+        "object_members": 2611,
+        "object_path_count": 0,
+        "scalar_count": 7704
+      },
+      "path": "runtime/manifests/landblock_envcells.json",
+      "runtime_owners": [
+        "UAcWorldStreamer"
+      ],
+      "sha256": "47a44a08667b01afbbf8d299379c022eb7d43ab3b3bb6064a5b038a6bd5b348e"
+    },
+    {
+      "bytes": 12603,
+      "classification": "producer-checkpoint",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 0,
+        "array_elements": 0,
+        "hex_member_count": 225,
+        "max_array_elements": 0,
+        "max_depth": 2,
+        "max_object_members": 225,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 40,
+        "object_count": 1,
+        "object_members": 225,
+        "object_path_count": 0,
+        "scalar_count": 225
+      },
+      "path": "runtime/manifests/landblock_meshes.hashes.json",
+      "runtime_owners": [],
+      "sha256": "fc7aa069f5d478ff555601ec07029c4319dccc2cc8f773b7c09b849ee843a866"
+    },
+    {
+      "bytes": 20478,
+      "classification": "payload-catalog-input",
+      "logical_payload_rows": 225,
+      "metrics": {
+        "array_count": 0,
+        "array_elements": 0,
+        "hex_member_count": 225,
+        "max_array_elements": 0,
+        "max_depth": 2,
+        "max_object_members": 225,
+        "max_object_path_bytes": 75,
+        "max_string_bytes": 75,
+        "object_count": 1,
+        "object_members": 225,
+        "object_path_count": 225,
+        "scalar_count": 225
+      },
+      "path": "runtime/manifests/landblock_meshes.json",
+      "runtime_owners": [
+        "UAcAssetLibrary"
+      ],
+      "sha256": "e4d05f9394e9b484ad21b1993a858d83c021ea23680d6beae911e8ebbff8081b"
+    },
+    {
+      "bytes": 455002,
+      "classification": "payload-catalog-input",
+      "logical_payload_rows": 7222,
+      "metrics": {
+        "array_count": 0,
+        "array_elements": 0,
+        "hex_member_count": 7221,
+        "max_array_elements": 0,
+        "max_depth": 3,
+        "max_object_members": 7221,
+        "max_object_path_bytes": 42,
+        "max_string_bytes": 42,
+        "object_count": 2,
+        "object_members": 7223,
+        "object_path_count": 7222,
+        "scalar_count": 7222
+      },
+      "path": "runtime/manifests/override_assets.json",
+      "runtime_owners": [
+        "UAcAssetLibrary"
+      ],
+      "sha256": "050005c33e0eb49ae0d3a56d17984f4f13b05ece08938c0823c146bf7c447255"
+    },
+    {
+      "bytes": 842429,
+      "classification": "payload-catalog-input",
+      "logical_payload_rows": 5473,
+      "metrics": {
+        "array_count": 0,
+        "array_elements": 0,
+        "hex_member_count": 12692,
+        "max_array_elements": 0,
+        "max_depth": 4,
+        "max_object_members": 7221,
+        "max_object_path_bytes": 60,
+        "max_string_bytes": 125,
+        "object_count": 5474,
+        "object_members": 23640,
+        "object_path_count": 5473,
+        "scalar_count": 18167
+      },
+      "path": "runtime/manifests/palette_assets.json",
+      "runtime_owners": [
+        "UAcAssetLibrary"
+      ],
+      "sha256": "942189079a9638ed704cc67d0a9bac4b051dc7171a26578ac2566d142ebed8f5"
+    },
+    {
+      "bytes": 80959,
+      "classification": "payload-catalog-input",
+      "logical_payload_rows": 671,
+      "metrics": {
+        "array_count": 0,
+        "array_elements": 0,
+        "hex_member_count": 335,
+        "max_array_elements": 0,
+        "max_depth": 4,
+        "max_object_members": 335,
+        "max_object_path_bytes": 99,
+        "max_string_bytes": 99,
+        "object_count": 337,
+        "object_members": 1677,
+        "object_path_count": 671,
+        "scalar_count": 1341
+      },
+      "path": "runtime/manifests/particle_assets.json",
+      "runtime_owners": [
+        "UAcAssetLibrary"
+      ],
+      "sha256": "342aafac9ae0e85fee94222cb4cee0eafc2e6d937b5246ec79a2f1c30b56cb3a"
+    },
+    {
+      "bytes": 1003,
+      "classification": "producer-checkpoint",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 0,
+        "array_elements": 0,
+        "hex_member_count": 0,
+        "max_array_elements": 0,
+        "max_depth": 2,
+        "max_object_members": 17,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 64,
+        "object_count": 1,
+        "object_members": 17,
+        "object_path_count": 0,
+        "scalar_count": 17
+      },
+      "path": "runtime/manifests/pass.hashes.json",
+      "runtime_owners": [],
+      "sha256": "d08f186a41df4c2b3d47abbf937f23c01afde9802dec3a357ed7c60a13c7421f"
+    },
+    {
+      "bytes": 607,
+      "classification": "payload-catalog-input",
+      "logical_payload_rows": 8,
+      "metrics": {
+        "array_count": 0,
+        "array_elements": 0,
+        "hex_member_count": 0,
+        "max_array_elements": 0,
+        "max_depth": 2,
+        "max_object_members": 8,
+        "max_object_path_bytes": 60,
+        "max_string_bytes": 60,
+        "object_count": 1,
+        "object_members": 8,
+        "object_path_count": 8,
+        "scalar_count": 8
+      },
+      "path": "runtime/manifests/portalspace_assets.json",
+      "runtime_owners": [
+        "UAcAssetLibrary",
+        "UAcTeleportGate"
+      ],
+      "sha256": "712b4097bf924142b3a2cee43ff7504442643aeea49b032c1796ed25b648c083"
+    },
+    {
+      "bytes": 22126,
+      "classification": "payload-catalog-input",
+      "logical_payload_rows": 44,
+      "metrics": {
+        "array_count": 28,
+        "array_elements": 58,
+        "hex_member_count": 0,
+        "max_array_elements": 13,
+        "max_depth": 6,
+        "max_object_members": 10,
+        "max_object_path_bytes": 44,
+        "max_string_bytes": 1264,
+        "object_count": 34,
+        "object_members": 264,
+        "object_path_count": 44,
+        "scalar_count": 261
+      },
+      "path": "runtime/manifests/preworld_art.json",
+      "runtime_owners": [
+        "UAcPreWorldArt"
+      ],
+      "sha256": "ec67789c68a98dd5f0be2183ab1a75b7f0bb53e76713e081289a09920693895b"
+    },
+    {
+      "bytes": 4513961,
+      "classification": "runtime-semantic-input",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 26651,
+        "array_elements": 110401,
+        "hex_member_count": 2302,
+        "max_array_elements": 204,
+        "max_depth": 6,
+        "max_object_members": 2111,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 17,
+        "object_count": 4282,
+        "object_members": 146321,
+        "object_path_count": 0,
+        "scalar_count": 225790
+      },
+      "path": "runtime/manifests/script_particles.json",
+      "runtime_owners": [
+        "UAcAssetLibrary"
+      ],
+      "sha256": "0f68e1c33703bb8dc60931923f91eb9d75ae4d0d25514fd4ea81ad2239eaa5ab"
+    },
+    {
+      "bytes": 187215,
+      "classification": "runtime-semantic-input",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 2432,
+        "array_elements": 6688,
+        "hex_member_count": 608,
+        "max_array_elements": 4,
+        "max_depth": 6,
+        "max_object_members": 608,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 112,
+        "object_count": 610,
+        "object_members": 4868,
+        "object_path_count": 0,
+        "scalar_count": 8515
+      },
+      "path": "runtime/manifests/setup_lights.json",
+      "runtime_owners": [
+        "UAcAssetLibrary"
+      ],
+      "sha256": "de4ee437eb674675be52ae9455d17425c474c5ad646462c998fe32bfeef212cb"
+    },
+    {
+      "bytes": 1244449,
+      "classification": "producer-checkpoint",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 0,
+        "array_elements": 0,
+        "hex_member_count": 19984,
+        "max_array_elements": 0,
+        "max_depth": 2,
+        "max_object_members": 19984,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 40,
+        "object_count": 1,
+        "object_members": 19984,
+        "object_path_count": 0,
+        "scalar_count": 19984
+      },
+      "path": "runtime/manifests/setup_meshes.hashes.json",
+      "runtime_owners": [],
+      "sha256": "0d480efd2dad1e8c4ac3f23e89bcd9da2c966ebad1126a199414968722d7df09"
+    },
+    {
+      "bytes": 2504951,
+      "classification": "payload-catalog-input",
+      "logical_payload_rows": 19753,
+      "metrics": {
+        "array_count": 0,
+        "array_elements": 0,
+        "hex_member_count": 19753,
+        "max_array_elements": 0,
+        "max_depth": 2,
+        "max_object_members": 19753,
+        "max_object_path_bytes": 115,
+        "max_string_bytes": 115,
+        "object_count": 1,
+        "object_members": 19753,
+        "object_path_count": 19753,
+        "scalar_count": 19753
+      },
+      "path": "runtime/manifests/setup_meshes.json",
+      "runtime_owners": [
+        "UAcAssetLibrary"
+      ],
+      "sha256": "aa68f00b182e1054240cee2efb534aab75334987a23ad61a3ec3166afc6a0250"
+    },
+    {
+      "bytes": 804496,
+      "classification": "runtime-semantic-input",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 0,
+        "array_elements": 0,
+        "hex_member_count": 22434,
+        "max_array_elements": 0,
+        "max_depth": 4,
+        "max_object_members": 5813,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 83,
+        "object_count": 5815,
+        "object_members": 22437,
+        "object_path_count": 0,
+        "scalar_count": 16623
+      },
+      "path": "runtime/manifests/setup_overrides.json",
+      "runtime_owners": [
+        "UAcAssetLibrary"
+      ],
+      "sha256": "be46d044cb8d1aa4d8395f78c96ac6531cf6417bb4882a3b4d92e5dbc661066b"
+    },
+    {
+      "bytes": 8731462,
+      "classification": "runtime-semantic-input",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 48255,
+        "array_elements": 207954,
+        "hex_member_count": 2318,
+        "max_array_elements": 204,
+        "max_depth": 6,
+        "max_object_members": 2043,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 17,
+        "object_count": 7980,
+        "object_members": 273265,
+        "object_path_count": 0,
+        "scalar_count": 424985
+      },
+      "path": "runtime/manifests/setup_particles.json",
+      "runtime_owners": [
+        "UAcAssetLibrary"
+      ],
+      "sha256": "c6d23465bb19bfc63c7eba13efd0c3090cc2a583b0ee7bd3ab7bd556a3ece796"
+    },
+    {
+      "bytes": 2558552,
+      "classification": "runtime-semantic-input",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 34830,
+        "array_elements": 114800,
+        "hex_member_count": 5935,
+        "max_array_elements": 81,
+        "max_depth": 6,
+        "max_object_members": 5935,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 37,
+        "object_count": 5937,
+        "object_members": 17809,
+        "object_path_count": 0,
+        "scalar_count": 91843
+      },
+      "path": "runtime/manifests/setup_parts.json",
+      "runtime_owners": [
+        "UAcAssetLibrary"
+      ],
+      "sha256": "b54bea874fd57cebe3bc9c30aebf6ccc9b6ea5f160d9808538a7066e19df111a"
+    },
+    {
+      "bytes": 325325,
+      "classification": "runtime-semantic-input",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 0,
+        "array_elements": 0,
+        "hex_member_count": 2535,
+        "max_array_elements": 0,
+        "max_depth": 4,
+        "max_object_members": 2535,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 81,
+        "object_count": 2537,
+        "object_members": 18063,
+        "object_path_count": 0,
+        "scalar_count": 15527
+      },
+      "path": "runtime/manifests/setup_placements.json",
+      "runtime_owners": [
+        "UAcAssetLibrary"
+      ],
+      "sha256": "8746f136bd2ea12c0073a291835eb0baf03a3826b392dc4b02bf293ac635df04"
+    },
+    {
+      "bytes": 65080,
+      "classification": "producer-checkpoint",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 0,
+        "array_elements": 0,
+        "hex_member_count": 1103,
+        "max_array_elements": 0,
+        "max_depth": 2,
+        "max_object_members": 1103,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 40,
+        "object_count": 1,
+        "object_members": 1103,
+        "object_path_count": 0,
+        "scalar_count": 1103
+      },
+      "path": "runtime/manifests/setup_skeletal.hashes.json",
+      "runtime_owners": [],
+      "sha256": "30198faaf5d463246e3dea7c322494b27e05f5468c7ae164baa9e5945ead4c4e"
+    },
+    {
+      "bytes": 60581571,
+      "classification": "payload-catalog-input",
+      "logical_payload_rows": 110462,
+      "metrics": {
+        "array_count": 524945,
+        "array_elements": 2317707,
+        "hex_member_count": 102445,
+        "max_array_elements": 44,
+        "max_depth": 8,
+        "max_object_members": 1080,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 63,
+        "object_count": 90666,
+        "object_members": 3215466,
+        "object_path_count": 0,
+        "scalar_count": 4917563
+      },
+      "path": "runtime/manifests/setup_skeletal.json",
+      "runtime_owners": [
+        "UAcAssetLibrary"
+      ],
+      "sha256": "cad8295d795a49c9711c74192de0e5b5c5b6f2e6a4432b3d70ad8552e8ab84c9"
+    },
+    {
+      "bytes": 1829607,
+      "classification": "runtime-semantic-input",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 0,
+        "array_elements": 0,
+        "hex_member_count": 5814,
+        "max_array_elements": 0,
+        "max_depth": 5,
+        "max_object_members": 5814,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 75,
+        "object_count": 23060,
+        "object_members": 57550,
+        "object_path_count": 0,
+        "scalar_count": 34491
+      },
+      "path": "runtime/manifests/setup_surface_slots.json",
+      "runtime_owners": [
+        "UAcAssetLibrary"
+      ],
+      "sha256": "e0a551531518e31c3b97ab63b3056d37832c89ad470445ba31f86f577adef363"
+    },
+    {
+      "bytes": 47324,
+      "classification": "payload-catalog-input",
+      "logical_payload_rows": 786,
+      "metrics": {
+        "array_count": 1,
+        "array_elements": 0,
+        "hex_member_count": 786,
+        "max_array_elements": 0,
+        "max_depth": 3,
+        "max_object_members": 786,
+        "max_object_path_bytes": 39,
+        "max_string_bytes": 59,
+        "object_count": 2,
+        "object_members": 790,
+        "object_path_count": 786,
+        "scalar_count": 788
+      },
+      "path": "runtime/manifests/sound_assets.json",
+      "runtime_owners": [
+        "UAcSoundRegistry"
+      ],
+      "sha256": "811da6c9bd2eeaacba1c4c3e6dca9fb8d6b8502f8dcf8341bc11a66e49cbfc1b"
+    },
+    {
+      "bytes": 18682,
+      "classification": "payload-catalog-input",
+      "logical_payload_rows": 277,
+      "metrics": {
+        "array_count": 0,
+        "array_elements": 0,
+        "hex_member_count": 277,
+        "max_array_elements": 0,
+        "max_depth": 3,
+        "max_object_members": 277,
+        "max_object_path_bytes": 46,
+        "max_string_bytes": 46,
+        "object_count": 2,
+        "object_members": 280,
+        "object_path_count": 277,
+        "scalar_count": 279
+      },
+      "path": "runtime/manifests/spell_icon_assets.json",
+      "runtime_owners": [
+        "UAcActionBarDomain"
+      ],
+      "sha256": "c112256dfddfbb47a62fcdded7f0d0c48b035a2093be07d2525f94051c75168e"
+    },
+    {
+      "bytes": 225,
+      "classification": "payload-catalog-input",
+      "logical_payload_rows": 3,
+      "metrics": {
+        "array_count": 0,
+        "array_elements": 0,
+        "hex_member_count": 0,
+        "max_array_elements": 0,
+        "max_depth": 2,
+        "max_object_members": 3,
+        "max_object_path_bytes": 52,
+        "max_string_bytes": 52,
+        "object_count": 1,
+        "object_members": 3,
+        "object_path_count": 3,
+        "scalar_count": 3
+      },
+      "path": "runtime/manifests/surface_assets.json",
+      "runtime_owners": [
+        "UAcAssetLibrary"
+      ],
+      "sha256": "330ff31a87fb6579547018c79935348673bf115e05ba74307a47f45be43620ef"
+    },
+    {
+      "bytes": 2571739,
+      "classification": "runtime-semantic-input",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 2,
+        "array_elements": 6,
+        "hex_member_count": 6152,
+        "max_array_elements": 5,
+        "max_depth": 4,
+        "max_object_members": 6152,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 74,
+        "object_count": 6245,
+        "object_members": 92756,
+        "object_path_count": 0,
+        "scalar_count": 86516
+      },
+      "path": "runtime/manifests/surface_response.json",
+      "runtime_owners": [
+        "UAcAssetLibrary"
+      ],
+      "sha256": "84a76b189c2f00add7e853bebad0381c6618ae196653d1480d4100f92c0a5b5f"
+    },
+    {
+      "bytes": 1137,
+      "classification": "coverage-evidence",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 1,
+        "array_elements": 4,
+        "hex_member_count": 0,
+        "max_array_elements": 4,
+        "max_depth": 4,
+        "max_object_members": 11,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 45,
+        "object_count": 5,
+        "object_members": 35,
+        "object_path_count": 0,
+        "scalar_count": 34
+      },
+      "path": "runtime/manifests/surface_response_coverage.json",
+      "runtime_owners": [],
+      "sha256": "9fc58ecc342cc76f876d55f2c558fee20422fe55fd8305761df4220ac37080a1"
+    },
+    {
+      "bytes": 5460,
+      "classification": "payload-catalog-input",
+      "logical_payload_rows": 5,
+      "metrics": {
+        "array_count": 1,
+        "array_elements": 32,
+        "hex_member_count": 0,
+        "max_array_elements": 32,
+        "max_depth": 4,
+        "max_object_members": 6,
+        "max_object_path_bytes": 65,
+        "max_string_bytes": 65,
+        "object_count": 34,
+        "object_members": 171,
+        "object_path_count": 5,
+        "scalar_count": 169
+      },
+      "path": "runtime/manifests/terrain_splat.json",
+      "runtime_owners": [
+        "UAcAssetLibrary"
+      ],
+      "sha256": "e26f462653c1cf77b2c1c7d9813d32bcaf8030bef3dd224b7ce8a13bfac955ea"
+    },
+    {
+      "bytes": 17140,
+      "classification": "runtime-semantic-input",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 82,
+        "array_elements": 376,
+        "hex_member_count": 0,
+        "max_array_elements": 32,
+        "max_depth": 5,
+        "max_object_members": 13,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 20,
+        "object_count": 53,
+        "object_members": 427,
+        "object_path_count": 0,
+        "scalar_count": 669
+      },
+      "path": "runtime/manifests/weather_profiles.json",
+      "runtime_owners": [
+        "UAcAssetLibrary"
+      ],
+      "sha256": "e1ebb2e1a5be6661c233debaeabade8fcdb1e8177a2b31a9661560052a15f8c7"
+    },
+    {
+      "bytes": 850,
+      "classification": "runtime-semantic-input",
+      "logical_payload_rows": 0,
+      "metrics": {
+        "array_count": 0,
+        "array_elements": 0,
+        "hex_member_count": 0,
+        "max_array_elements": 0,
+        "max_depth": 3,
+        "max_object_members": 12,
+        "max_object_path_bytes": 0,
+        "max_string_bytes": 64,
+        "object_count": 2,
+        "object_members": 23,
+        "object_path_count": 0,
+        "scalar_count": 22
+      },
+      "path": "runtime/terrain_world.json",
+      "runtime_owners": [
+        "UAcWorldStreamer"
+      ],
+      "sha256": "e7ba335f848c5625f7565b1043f19765e61b37224cf20203945f8597473695ba"
+    }
+  ],
+  "schema": "mattekar.rendition-technical-inventory.v1",
+  "source_corpus_id": "06232d64923b15a253fdec177317f35634979d40a809c683a41cb4d8c0f1f10e",
+  "summary": {
+    "file_count": 60,
+    "logical_payload_rows": 186641,
+    "metrics": {
+      "array_count": 721061,
+      "array_elements": 3106399,
+      "hex_member_count": 386843,
+      "max_array_elements": 1024,
+      "max_depth": 8,
+      "max_object_members": 22978,
+      "max_object_path_bytes": 115,
+      "max_string_bytes": 1264,
+      "object_count": 331389,
+      "object_members": 5002585,
+      "object_path_count": 76179,
+      "scalar_count": 7056594
+    },
+    "total_bytes": 130128019
+  }
+}

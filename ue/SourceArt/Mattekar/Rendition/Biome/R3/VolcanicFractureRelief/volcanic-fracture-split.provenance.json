@@ -1,0 +1,76 @@
+{
+  "asset_id": "volcanic-fracture-split",
+  "authored_revision": 1,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_volcanic_fracture_transitions.py",
+    "export_collection": "AUTHORED_EXPORT",
+    "object": "SM_VolcanicFractureSplit",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Volcanic Fracture Split",
+  "export": {
+    "format": "glb",
+    "relative_path": "exports/volcanic-fracture-transitions/volcanic-fracture-split.glb",
+    "sha256": "e9aba439c0a1e68f91badaa2af6093e0a9fe53851f070b52931db7613c3dd8e2"
+  },
+  "geometry": {
+    "bounds": {
+      "max_m": [
+        1.6322285,
+        1.1904987,
+        0.2774957
+      ],
+      "min_m": [
+        -1.766728,
+        -1.0143163,
+        -0.075
+      ],
+      "size_m": [
+        3.3989565,
+        2.204815,
+        0.3524957
+      ]
+    },
+    "layer": "Micro",
+    "pivot_convention": "bottom-centered",
+    "placement_note": "Shallow visual relief, partly buried; retail terrain collision unchanged. Minor character clipping accepted.",
+    "triangles": 662,
+    "vertices": 359,
+    "wind_color_attribute": "COLOR_0",
+    "wind_color_channel": "A"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "AddedPresentationDressing"
+  },
+  "preview_import": {
+    "format": "fbx",
+    "relative_path": "exports/volcanic-fracture-transitions/volcanic-fracture-split.fbx",
+    "sha256": "2a5281863ee9d10b9e5dc45d7bf32b4e2273a793d01dcce9c049c300248c6292"
+  },
+  "promotion": {
+    "relative_path": "exports/volcanic-fracture-transitions/volcanic-fracture-split.mesh.json",
+    "schema": "mattekar.authored-static-mesh.v1",
+    "sha256": "7d978bb967bc966805f587e9a76ee544e50812f8d0c9266d0aa114777e3eea41"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "Original geometry from written direction; no reference files or retail data are inputs.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "Approved shallow collisionless foreground forms; integrated through the bounded Environment dressing owner."
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/volcanic-fracture-transitions/volcanic-fracture-transitions.blend",
+    "scripts/blender/generate_volcanic_fracture_transitions.py",
+    "scripts/blender/generate_temperate_forest_kit.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "integrated"
+}

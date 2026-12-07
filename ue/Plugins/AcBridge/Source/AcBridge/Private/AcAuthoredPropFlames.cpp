@@ -1,0 +1,189 @@
+#include "AcAuthoredPropComponent.h"
+
+#include "AcAuthoredPropPolicy.h"
+#include "AcEffectsDomain.h"
+#include "AcFireComponent.h"
+#include "AcFireProfiles.h"
+#include "AcParticles.h"
+#include "AcLightingController.h"
+#include "AcSetupLightService.h"
+#include "AcTownDecorationAssets.h"
+#include "AcParticlePresentation.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "GameFramework/Actor.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "Util/AcMeshGeometry.h"
+
+void UAcAuthoredPropComponent::UpdateFortFixture(bool bEnabled)
+{
+	if (!AcAuthoredProp::IsFortFixture(AcAuthoredProp::Role(Identity))) { return; }
+	// The native fixture owns indoor eligibility and lighting; its light's intensity carries the
+	// exterior night schedule (#3010), so a lamp dark by day hides its flame. Only replace its
+	// visible flame when both presentation families request it.
+	bool bLit = false;
+	TInlineComponentArray<UPointLightComponent*> SourceLights(GetOwner());
+	for (const UPointLightComponent* Light : SourceLights)
+	{
+		bLit |= Light->IsVisible() && !Light->bHiddenInGame && Light->Intensity > 0.f;
+	}
+	// A server fort torch (the torch levers, whose light the server never lights) burns while retail's flame would, and
+	// that flame, drawn only as native rows, gives way to the kit's as a placed one's program does (#4615).
+	const UAcEffectsDomain* NativeFlames = FindNativeFlames();
+	if (NativeFlames) { bLit |= NativeFlames->DrawsNativeRows(MirrorObjectId); }
+	ReplaceRetailFlames(bEnabled && NativeFlames && Parts.Num() == 4);
+	const bool bFlameVisible = bEnabled && bLit;
+	if (Parts.Num() == 4) { Parts[3]->SetVisibility(bFlameVisible); }
+	for (UMaterialInstanceDynamic* Material : HeatMaterials)
+	{
+		if (Material) { Material->SetScalarParameterValue(TEXT("HeatEnabled"), bFlameVisible ? 1.f : 0.f); }
+	}
+}
+
+void UAcAuthoredPropComponent::UpdateLamp()
+{
+	if (AcAuthoredProp::Role(Identity) != AcAuthoredProp::ERole::WallLantern) { return; }
+	// Both Effects modes already have native fixture lighting. Follow that light (its
+	// visibility, flicker and the exterior night schedule, #3010) without adding to it.
+	// Retail's light point is the top of its lantern, which can sit inside an authored
+	// ceiling (the general store's north wing, #3080), so the light comes from the flame.
+	const UStaticMeshComponent* Flame = Parts.Num() == 5 ? Parts[4] : nullptr;
+	float Intensity = 0.f;
+	TInlineComponentArray<UPointLightComponent*> SourceLights(GetOwner());
+	const FVector FlameCentre = Flame ? AcUtil::DrawnGeometryBox(*Flame).GetCenter() : FVector::ZeroVector;
+	for (UPointLightComponent* Light : SourceLights)
+	{
+		if (Flame && !Light->GetComponentLocation().Equals(FlameCentre, 0.1))
+		{
+			NativeLightLocations.FindOrAdd(Light, Light->GetRelativeLocation());
+			Light->SetWorldLocation(FlameCentre);
+		}
+		if (Light->IsVisible() && !Light->bHiddenInGame)
+		{ Intensity = FMath::Max(Intensity, Light->Intensity); }
+	}
+	const float Glow = AcAuthoredProp::LampGlow(Intensity, UAcLightingController::GetGlowGain());
+	for (UStaticMeshComponent* Part : Parts) { Part->SetCustomPrimitiveDataFloat(0, Glow); }
+}
+
+void UAcAuthoredPropComponent::AddChandelierFlames(UStaticMeshComponent& Fuel)
+{
+	FlameCups = NewObject<UInstancedStaticMeshComponent>(GetOwner());
+	GetOwner()->AddInstanceComponent(FlameCups);
+	FlameCups->SetupAttachment(&Fuel);
+	FlameCups->SetMobility(EComponentMobility::Movable);
+	FlameCups->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	FlameCups->SetCanEverAffectNavigation(false);
+	FlameCups->SetVisibility(false);
+	FlameCups->RegisterComponent();
+	for (const auto& Cup : AcFire::ChandelierCups)
+	{
+		FlameCups->AddInstance(FTransform(FVector(Cup[0], Cup[1], 0)), false);
+	}
+	UAcFireComponent::ReplaceFlame(*FlameCups, AcFire::Chandelier());
+}
+
+void UAcAuthoredPropComponent::UpdateFlames(bool bEnabled)
+{
+	// With the fire kit the cups burn in place of the retail flames (this chandelier's own
+	// emitters, under its source), lit while they are and in view; the program keeps simulating
+	// them, as it does for every replaced fixture flame. A chandelier whose flames come from
+	// elsewhere (a building's own GfxObj) keeps the authored retail flame below.
+	if (FlameCups)
+	{
+		bool bLit = false;
+		bool bOwnFlames = false;
+		FVector Camera = FVector::ZeroVector;
+		bool bCamera = false;
+		TInlineComponentArray<UAcParticleComponent*> Emitters(GetOwner());
+		for (UAcParticleComponent* Emitter : Emitters)
+		{
+			if (!Source || !Emitter->IsAttachedTo(Source)) { continue; }
+			if (!bOwnFlames) { bCamera = UAcParticleComponent::SampleViewCamera(GetWorld(), Camera); }
+			bOwnFlames = true;
+			bLit |= Emitter->IsLit() && bCamera && !Emitter->IsBeyondViewDistance(Camera);
+			Emitter->SetPresentationReplaced(bEnabled);
+		}
+		// A server chandelier (a housing decoration) draws its flames as native rows once the client's census owns
+		// them: the cups follow those, and they give way to the cups (#4615).
+		const UAcEffectsDomain* NativeFlames = FindNativeFlames();
+		if (NativeFlames)
+		{
+			bOwnFlames = true;
+			bLit |= NativeFlames->DrawsNativeRows(MirrorObjectId);
+		}
+		ReplaceRetailFlames(bEnabled && NativeFlames);
+		FlameCups->SetVisibility(bEnabled && bLit);
+		if (bOwnFlames) { return; }
+	}
+	if (!bEnabled)
+	{
+		for (const TWeakObjectPtr<UAcParticlePrimitive>& Particle : FlamePrimitives)
+		{
+			if (Particle.IsValid()) { Particle->SetPresentationMaterial(nullptr); }
+		}
+		FlamePrimitives.Reset();
+		FlameMaterials.Reset();
+		return;
+	}
+	if (AcAuthoredProp::Role(Identity) != AcAuthoredProp::ERole::Chandelier) { return; }
+	// Only this exact setup's own flame surface. No world scan, new emitters,
+	// texture export, or mutation of the native shared particle materials.
+	TInlineComponentArray<UAcParticlePrimitive*> Particles(GetOwner());
+	for (UAcParticlePrimitive* Particle : Particles)
+	{
+		const UStaticMesh* Mesh = Particle->GetStaticMesh();
+		const UMaterialInterface* Original = Particle->GetMaterial(0);
+		if (!Mesh || !Original || Mesh->GetStaticMaterials().Num() != 1 ||
+			Mesh->GetStaticMaterials()[0].MaterialSlotName != TEXT("surface_0x08000143")) { continue; }
+		UTexture* Texture = nullptr;
+		if (!Original->GetTextureParameterValue(FMaterialParameterInfo(TEXT("BaseColor")), Texture) || !Texture) { continue; }
+		UMaterialInstanceDynamic* Material = nullptr;
+		for (UMaterialInstanceDynamic* Candidate : FlameMaterials)
+		{
+			if (Candidate->K2_GetTextureParameterValue(TEXT("BaseColor")) == Texture) { Material = Candidate; break; }
+		}
+		if (!Material)
+		{
+			UMaterialInterface* Base = AcTownDecorationAssets::Resolve<UMaterialInterface>(
+				TEXT("/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/M_ChandelierFlame.M_ChandelierFlame"));
+			if (!Base) { return; }
+			Material = UMaterialInstanceDynamic::Create(Base, this);
+			Material->SetTextureParameterValue(TEXT("BaseColor"), Texture);
+			FlameMaterials.Add(Material);
+		}
+		Particle->SetPresentationMaterial(Material);
+		FlamePrimitives.AddUnique(Particle);
+	}
+	FlamePrimitives.RemoveAll([](const TWeakObjectPtr<UAcParticlePrimitive>& Particle) { return !Particle.IsValid(); });
+}
+
+void UAcAuthoredPropComponent::UpdateHangingLantern(bool bEnabled)
+{
+	if (AcAuthoredProp::Role(Identity) != AcAuthoredProp::ERole::GharundimHangingLantern) { return; }
+	// Retail supplies glowing panes but no setup light. The shared service owns exposure,
+	// flicker, radius and intensity policy; this overlay owns only its lifetime and visibility.
+	if (bEnabled && Lights.IsEmpty() && Source)
+	{
+		HangingLanternService = NewObject<UAcSetupLightService>(this);
+		UPointLightComponent* Light = NewObject<UPointLightComponent>(GetOwner());
+		GetOwner()->AddInstanceComponent(Light);
+		Light->SetupAttachment(Source);
+		Light->SetMobility(EComponentMobility::Movable);
+		Light->SetRelativeLocation(FVector(0, 0, 20));
+		Light->SetVisibility(false);
+		Light->ComponentTags.Add(TEXT("MattekarGharundimHangingLantern"));
+		// Retail hangs some outside (#3768): those take the outdoor policy.
+		HangingLanternService->RegisterAuthoredLight(*Light, FLinearColor(1.f, .76f, .45f),
+			UAcSetupLightService::IsOutdoorPlacement(*GetOwner()));
+		Light->RegisterComponent();
+		Lights.Add(Light);
+	}
+	for (UPointLightComponent* Light : Lights) { Light->SetVisibility(bEnabled); }
+	if (HangingLanternService) { HangingLanternService->UpdateSpawnedLights(); }
+	const float Intensity = bEnabled && !Lights.IsEmpty() ? Lights[0]->Intensity : 0.f;
+	const float Glow = .25f * AcAuthoredProp::LampGlow(Intensity, UAcLightingController::GetGlowGain());
+	for (UStaticMeshComponent* Part : Parts) { Part->SetCustomPrimitiveDataFloat(0, Glow); }
+}

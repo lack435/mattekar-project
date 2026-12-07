@@ -1,0 +1,20 @@
+{
+ "sounds": [
+  {
+   "file": "bell_0_1.wav",
+   "role": "bell_0"
+  },
+  {
+   "file": "bell_0_2.wav",
+   "role": "bell_0"
+  },
+  {
+   "file": "bell_1_1.wav",
+   "role": "bell_1"
+  },
+  {
+   "file": "bell_1_2.wav",
+   "role": "bell_1"
+  }
+ ]
+}

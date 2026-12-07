@@ -1,0 +1,43 @@
+{
+  "schema": "mattekar.art-asset.v1",
+  "asset_id": "holtburg-lawn-clump-a",
+  "authored_revision": 1,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "spdx_license": "MIT",
+  "provenance": "ProjectAuthored",
+  "status": "integrated",
+  "source_files": [
+    "source/assets/holtburg-grass-clump-study/build.py"
+  ],
+  "geometry": {
+    "bounds": {
+      "min_m": [
+        -0.5764040573917759,
+        -0.5519543705905205,
+        0.003
+      ],
+      "max_m": [
+        0.5823910174622757,
+        0.5657345671140358,
+        0.24320531584521865
+      ]
+    },
+    "vertices": 720,
+    "triangles": 540
+  },
+  "integration": {
+    "generated_collision": "None",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "schema": "mattekar.authored-static-mesh.v1",
+    "relative_path": "exports/holtburg-lawn-clumps/holtburg-lawn-clump-a.mesh.json",
+    "sha256": "d911ff918088533eb305499ab700823742663ed3a1f62bb4f1bb252d7f525d34"
+  },
+  "review": {
+    "collision_policy": "NoCollision",
+    "notes": "Revision 1 (issue #1604): broad low tuft of darker olive blades with a shaded core; a presentation-only lawn clump drawn from a clustered subset of the Holtburg town fine-grass roots, never a gameplay obstacle."
+  }
+}

@@ -1,0 +1,486 @@
+#include "AcNativeCombat.h"
+
+#include "AcCore/AcPlayerStateActions.h"
+#include "AcCore/AcShadowState.h"
+#include "Logging/LogMacros.h"
+#include "Math/UnrealMathUtility.h"
+
+using AcCore::ECombatMode;
+
+DEFINE_LOG_CATEGORY_STATIC(LogAcNativeCombat, Log, All);
+
+static constexpr double ModeWaitSeconds = 8.0;
+static constexpr double AttackWaitSeconds = 15.0;
+static constexpr uint64 AutoRepeatAttackOptionMask = uint64{1} << AC_PLAYER_OPTION_AUTO_REPEAT_ATTACK;
+static constexpr uint64 AdvancedCombatOptionMask = uint64{1} << AcCore::AdvancedCombatInterfaceOptionId;
+static const TCHAR* const NoTargetNotice = TEXT("You must select a valid combat target before attacking.");
+
+static bool IsPhysicalCombat(ECombatMode Mode)
+{
+	return Mode == ECombatMode::Melee || Mode == ECombatMode::Missile;
+}
+
+static FAcNativeCombatStep MakeAttackStep(
+	const AcCore::FTargetedAttack& Attack, ECombatMode Mode, uint32 Sequence, double Now)
+{
+	const bool bMissile = Mode == ECombatMode::Missile;
+	UE_LOG(LogAcNativeCombat, Verbose, TEXT("Attack send kind=%s target=%08x height=%u power=%.3f sequence=%u"),
+		bMissile ? TEXT("missile") : TEXT("melee"), Attack.TargetId, Attack.AttackHeight, Attack.Power, Sequence);
+	return {bMissile ? AcCore::EncodeTargetedMissileAttack(Sequence, Attack) :
+		AcCore::EncodeTargetedMeleeAttack(Sequence, Attack), nullptr,
+		{Attack.TargetId, Sequence, Attack.AttackHeight, Attack.Power, bMissile, Now}};
+}
+
+const TCHAR* FAcNativeCombat::ApplyInput(const FAcNativeCombatInput& Input, const AcCore::FShadowState& World,
+	const AcCore::FCombatMotionState& Motion, uint32 Selection, double Now)
+{
+	const ECombatMode Mode = AcCore::GetPlayerCombatMode(World);
+	switch (Input.Kind)
+	{
+	case EAcNativeCombatInputKind::Toggle:
+	{
+		if (RequestedMode != ECombatMode::Unknown)
+		{
+			return TEXT("Wait for the current combat mode change.");
+		}
+		const ECombatMode Target = Mode == ECombatMode::NonCombat ? AcCore::GetDefaultCombatMode(World) :
+			ECombatMode::NonCombat;
+		switch (RequestMode(Target, World, Motion, Now))
+		{
+		case EAcNativeStanceRequest::Pending:
+			return TEXT("Wait for the current combat mode change.");
+		case EAcNativeStanceRequest::InPortal:
+			return TEXT("You cannot change combat mode in portal space.");
+		case EAcNativeStanceRequest::Incompatible:
+			return TEXT("You cannot enter that combat mode with the items you are holding.");
+		default:
+			return nullptr;
+		}
+	}
+	case EAcNativeCombatInputKind::Power:
+		if (FMath::IsFinite(Input.Power) && Input.Power >= 0.0f && Input.Power <= 1.0f)
+		{
+			DesiredPower = Input.Power;
+		}
+		return nullptr;
+	case EAcNativeCombatInputKind::Press:
+	{
+		const ECombatMode AttackMode = RequestedMode == ECombatMode::Unknown ? Mode : RequestedMode;
+		if (!IsPhysicalCombat(AttackMode) || Motion.bInPortal)
+		{
+			return TEXT("Enter melee or missile combat mode before attacking.");
+		}
+		// A press during a commenced swing is kept and builds once the swing is done with, as retail's
+		// StartAttackRequest does; under auto-repeat that is how a held key charges a repeat past the slider (#7147).
+		if (bAttackReplyPending || IsAttackPending())
+		{
+			UE_LOG(LogAcNativeCombat, Verbose, TEXT("Attack press refused reply_pending=%d building=%d waiting=%d"),
+				bAttackReplyPending, Charge.IsBuilding(), WaitingAttack.has_value());
+			return TEXT("Wait for the current attack to finish.");
+		}
+		// The advanced interface builds without a target and picks one when the attack goes
+		// (ClientCombatSystem::StartAttackRequest skips the check, ExecuteAttack makes it).
+		const uint32 Target = AcCore::ResolveCombatTarget(World, Selection);
+		if ((!Target && !bAdvancedCombat) || Input.Height < AC_ATK_HEIGHT_HIGH || Input.Height > AC_ATK_HEIGHT_LOW)
+		{
+			return NoTargetNotice;
+		}
+		AttackHeight = Input.Height;
+		std::optional<double> PressedDuringStanceChange;
+		if (Input.StanceAttackPressedAt > 0.0 || RequestedMode != ECombatMode::Unknown)
+		{
+			PressedDuringStanceChange = Input.StanceAttackPressedAt > 0.0 ? Input.StanceAttackPressedAt : Now;
+		}
+		WaitingAttack = FWaitingAttack{Target, Input.Height, AttackMode, PressedDuringStanceChange};
+		AttackDeadline = Now + AttackWaitSeconds;
+		bInputHeld = true;
+		return nullptr;
+	}
+	case EAcNativeCombatInputKind::Release:
+		bInputHeld = false;
+		Charge.Release(Now);
+		// An advanced attack released before the stance was ready to build goes nowhere: retail executes it at
+		// once and the stance refuses it (EndAttackRequest, ExecuteAttack).
+		if (bAdvancedCombat)
+		{
+			WaitingAttack.reset();
+		}
+		return nullptr;
+	case EAcNativeCombatInputKind::Cancel:
+		bCancelPending |= bAttackReplyPending || bAttackInProgress || RepeatMode != ECombatMode::Unknown ||
+			Charge.IsBuilding() || WaitingAttack.has_value();
+		ClearAttackInput();
+		return nullptr;
+	}
+	return nullptr;
+}
+
+void FAcNativeCombat::ObserveCombatMode(ECombatMode Mode, uint64 PlayerOptionBits)
+{
+	if (Mode != LatchedMode)
+	{
+		LatchedMode = Mode;
+		bAdvancedCombat = (PlayerOptionBits & AdvancedCombatOptionMask) != 0;
+	}
+}
+
+void FAcNativeCombat::ClearAttackInput()
+{
+	WaitingAttack.reset();
+	Charge.Reset();
+	SliderFollowUp.reset();
+	bInputHeld = false;
+}
+
+void FAcNativeCombat::ClearRepeatAttack()
+{
+	RepeatMode = ECombatMode::Unknown;
+	bRepeatCompletionPending = false;
+	bRepeatPowerPending = false;
+	RepeatCharge.Reset();
+	HeldRepeatCharge = 0.0f;
+}
+
+void FAcNativeCombat::ClearSentAttack()
+{
+	UnansweredAttackTarget = 0;
+	bAttackReplyPending = false;
+	bAttackInProgress = false;
+	bAttackResponsePending = false;
+	SliderFollowUp.reset();
+}
+
+EAcNativeStanceRequest FAcNativeCombat::RequestMode(ECombatMode Target, const AcCore::FShadowState& World,
+	const AcCore::FCombatMotionState& Motion, double Now)
+{
+	if (RequestedMode != ECombatMode::Unknown)
+	{
+		return RequestedMode == Target ? EAcNativeStanceRequest::Accepted : EAcNativeStanceRequest::Pending;
+	}
+	const ECombatMode Mode = AcCore::GetPlayerCombatMode(World);
+	if (Mode == Target)
+	{
+		return EAcNativeStanceRequest::Accepted;
+	}
+	if (Motion.bInPortal)
+	{
+		return EAcNativeStanceRequest::InPortal;
+	}
+	if (Mode == ECombatMode::Unknown || !AcCore::IsCombatModeCompatible(World, Target))
+	{
+		return EAcNativeStanceRequest::Incompatible;
+	}
+	RequestedMode = Target;
+	bModeSent = false;
+	ModeDeadline = Now + ModeWaitSeconds;
+	UE_LOG(LogAcNativeCombat, Verbose,
+		TEXT("Stance queued mode=%u target=%u available=%d portal=%d pending_actions=%u style=%08x"),
+		static_cast<uint32>(Mode), static_cast<uint32>(Target), Motion.bAvailable, Motion.bInPortal,
+		Motion.PendingActionCount, Motion.Style);
+	return EAcNativeStanceRequest::Accepted;
+}
+
+FAcNativeCombatStep FAcNativeCombat::Advance(const AcCore::FShadowState& World,
+	const AcCore::FCombatMotionState& Motion, uint32 Selection, uint64 PlayerOptionBits, uint32 Sequence, double Now)
+{
+	using AcCore::IsCombatMotionReady;
+	const ECombatMode Mode = AcCore::GetPlayerCombatMode(World);
+	ObserveCombatMode(Mode, PlayerOptionBits);
+	const bool bSelectionChanged = ObservedSelection != Selection;
+	ObservedSelection = Selection;
+	const bool bAutoRepeat = (PlayerOptionBits & AutoRepeatAttackOptionMask) != 0;
+	if (RepeatMode != ECombatMode::Unknown && (!bAutoRepeat || Mode != RepeatMode || Motion.bInPortal))
+	{
+		ClearRepeatAttack();
+	}
+	const bool bCancelRepeat = bSelectionChanged && bAutoRepeat &&
+		(bAttackReplyPending || bAttackInProgress || RepeatMode != ECombatMode::Unknown);
+	if (bCancelPending || bCancelRepeat)
+	{
+		bCancelPending = false;
+		ClearRepeatAttack();
+		SliderFollowUp.reset();
+		if (!Motion.bInPortal)
+		{
+			return {AcCore::EncodeCancelAttack(Sequence)};
+		}
+	}
+	if (Motion.bInPortal || (Mode != ECombatMode::Unknown && !IsPhysicalCombat(Mode)))
+	{
+		ClearSentAttack();
+	}
+	if (RequestedMode != ECombatMode::Unknown)
+	{
+		if (Mode == RequestedMode)
+		{
+			RequestedMode = ECombatMode::Unknown;
+		}
+		else if (Now >= ModeDeadline || Motion.bInPortal ||
+			!AcCore::IsCombatModeCompatible(World, RequestedMode))
+		{
+			if (!bModeSent)
+			{
+				UE_LOG(LogAcNativeCombat, Warning,
+					TEXT("Stance ended before send mode=%u target=%u timed_out=%d available=%d portal=%d "
+						"pending_actions=%u style=%08x forward_ready=%d maneuver_table=%d"),
+					static_cast<uint32>(Mode), static_cast<uint32>(RequestedMode), Now >= ModeDeadline,
+					Motion.bAvailable, Motion.bInPortal, Motion.PendingActionCount, Motion.Style,
+					Motion.bForwardReady, Motion.bHasManeuverTable);
+			}
+			if (WaitingAttack && WaitingAttack->Mode == RequestedMode)
+			{
+				ClearAttackInput();
+			}
+			RequestedMode = ECombatMode::Unknown;
+			return {{}, TEXT("The combat mode change was not confirmed.")};
+		}
+		else if (!bModeSent && IsCombatMotionReady(Mode, Motion, false))
+		{
+			bModeSent = true;
+			UE_LOG(LogAcNativeCombat, Verbose, TEXT("Stance send mode=%u target=%u sequence=%u"),
+				static_cast<uint32>(Mode), static_cast<uint32>(RequestedMode), Sequence);
+			return {AcCore::EncodeChangeCombatMode(Sequence, static_cast<uint32>(RequestedMode))};
+		}
+	}
+	if (UnansweredAttackTarget && Now >= AttackDeadline)
+	{
+		ClearSentAttack();
+		ClearRepeatAttack();
+		return {{}, TEXT("The server did not finish the attack.")};
+	}
+	if (SliderFollowUp)
+	{
+		// Retail follows a release charged past the slider with the same request at the slider's power
+		// (ClientCombatSystem::EndAttackRequest): the server queues it, so a repeat goes at the slider (#7147).
+		const AcCore::FTargetedAttack FollowUp = *SliderFollowUp;
+		SliderFollowUp.reset();
+		if (IsPhysicalCombat(Mode) && Mode == LastAttackMode)
+		{
+			LastAttack.Power = FollowUp.Power;
+			return MakeAttackStep(FollowUp, Mode, Sequence, Now);
+		}
+	}
+	if (bAttackInProgress && RepeatCharge.IsBuilding())
+	{
+		HeldRepeatCharge = FMath::Min(RepeatCharge.GetLevel(Now), LastAttack.Power);
+		RepeatCharge.Reset();
+	}
+	if (bRepeatCompletionPending || bRepeatPowerPending)
+	{
+		const bool bCompleted = bRepeatCompletionPending;
+		bRepeatCompletionPending = false;
+		// The server queues the next swing. Retail starts a new meter build at
+		// completion. A changed power can wait for motion readiness between swings.
+		if (!bAdvancedCombat && !IsAttackPending() &&
+			RequestedMode == ECombatMode::Unknown && IsCombatModeCompatible(World, Mode) &&
+			AcCore::ResolveCombatTarget(World, Selection) == LastAttack.TargetId)
+		{
+			if (bCompleted && !bAttackInProgress)
+			{
+				RepeatCharge.Begin(LastAttack.TargetId, LastAttack.AttackHeight, Motion.Style, Now);
+			}
+			bRepeatPowerPending = LastAttack.Power != DesiredPower;
+			if (bRepeatPowerPending && !bAttackInProgress && IsCombatMotionReady(Mode, Motion, true))
+			{
+				bRepeatPowerPending = false;
+				LastAttack.Power = DesiredPower;
+				return MakeAttackStep(LastAttack, Mode, Sequence, Now);
+			}
+		}
+		else
+		{
+			bRepeatPowerPending = false;
+		}
+	}
+	if (!IsAttackPending())
+	{
+		return {};
+	}
+	const uint32 Target = WaitingAttack ? WaitingAttack->TargetId : Charge.GetTarget();
+	const ECombatMode AttackMode = WaitingAttack ? WaitingAttack->Mode : Mode;
+	const ECombatMode NextMode = RequestedMode == ECombatMode::Unknown ? Mode : RequestedMode;
+	// The advanced interface takes its target when the attack goes, so a new selection meanwhile loses nothing.
+	const bool bTargetLost = !bAdvancedCombat && AcCore::ResolveCombatTarget(World, Selection) != Target;
+	// A cancel the server never finishes stops holding the press back once its own wait is over.
+	if (bAttackResponsePending && !bAttackReplyPending && !bAttackInProgress && Now >= ResponseDeadline)
+	{
+		bAttackResponsePending = false;
+	}
+	// The deadline bounds the wait for a ready stance; a build already under way lasts as long as it is held, and a
+	// press kept behind a swing waits for that swing's AttackDone however long it takes, its wait starting after.
+	if (WaitingAttack && bAttackResponsePending)
+	{
+		AttackDeadline = Now + AttackWaitSeconds;
+	}
+	if (!IsPhysicalCombat(AttackMode) || AttackMode != NextMode || Motion.bInPortal ||
+		!AcCore::IsCombatModeCompatible(World, AttackMode) || bTargetLost ||
+		(Now >= AttackDeadline && !Charge.IsBuilding()))
+	{
+		ClearAttackInput();
+		return {{}, TEXT("The attack could not be completed with the current target or stance.")};
+	}
+	if (RequestedMode != ECombatMode::Unknown)
+	{
+		return {};
+	}
+	if (!IsCombatMotionReady(Mode, Motion, true))
+	{
+		// Retail's UseTime: a build that loses the ready position starts over once ready again, and with auto-repeat on
+		// it cancels the server's repeat, so the held key holds the shots until it comes up (#7147). The rebuild waits
+		// for the cancel's AttackDone: a request the server queues before then is dropped with the cancelled swing.
+		if (Charge.IsBuilding())
+		{
+			WaitingAttack = FWaitingAttack{Charge.GetTarget(), Charge.GetHeight(), Mode, std::nullopt};
+			Charge.Reset();
+			AttackDeadline = Now + AttackWaitSeconds;
+			if (bAutoRepeat)
+			{
+				UE_LOG(LogAcNativeCombat, Verbose, TEXT("Attack build left the ready position: cancelling the repeat"));
+				ClearRepeatAttack();
+				bAttackResponsePending = true;
+				ResponseDeadline = Now + AttackWaitSeconds;
+				return {AcCore::EncodeCancelAttack(Sequence)};
+			}
+		}
+		return {};
+	}
+	if (WaitingAttack && bAttackResponsePending)
+	{
+		return {};
+	}
+	if (WaitingAttack)
+	{
+		// A manual build replaces the repeat meter (retail turns the automatic build into the manual one).
+		RepeatCharge.Reset();
+		HeldRepeatCharge = 0.0f;
+		// An attack pressed while entering the stance charges from the press, even if already released; one released
+		// before the stance was ready releases no charge, so it goes at the slider's power.
+		const double PressedAt = WaitingAttack->PressedDuringStanceChange.value_or(Now);
+		Charge.Begin(Target, WaitingAttack->Height, Motion.Style, PressedAt);
+		WaitingAttack.reset();
+		if (!bInputHeld)
+		{
+			Charge.Release(PressedAt);
+		}
+	}
+	// Ordinary: the attack goes once released and charged to the slider's power. Advanced: on release, at the charge
+	// reached, to whatever is selected then (ClientCombatSystem::EndAttackRequest, ExecuteAttack).
+	std::optional<AcCore::FTargetedAttack> Attack =
+		bAdvancedCombat ? Charge.TakeReleased() : Charge.TakeReady(Now, DesiredPower);
+	if (!Attack)
+	{
+		return {};
+	}
+	if (bAdvancedCombat)
+	{
+		Attack->TargetId = AcCore::ResolveCombatTarget(World, Selection);
+	}
+	if (!Attack->TargetId)
+	{
+		bInputHeld = false;
+		return {{}, NoTargetNotice};
+	}
+	AttackDeadline = Now + AttackWaitSeconds;
+	UnansweredAttackTarget = Attack->TargetId;
+	bAttackReplyPending = true;
+	bAttackResponsePending = true;
+	ResponseDeadline = Now + AttackWaitSeconds;
+	ClearRepeatAttack();
+	RepeatMode = bAutoRepeat ? Mode : ECombatMode::Unknown;
+	LastAttack = *Attack;
+	LastAttackMode = Mode;
+	if (!bAdvancedCombat && Attack->Power > DesiredPower)
+	{
+		SliderFollowUp = AcCore::FTargetedAttack{Attack->TargetId, Attack->AttackHeight, DesiredPower};
+	}
+	return MakeAttackStep(*Attack, Mode, Sequence, Now);
+}
+
+void FAcNativeCombat::ObserveMoveToObject(uint32 TargetId)
+{
+	// The server is handling this request. Keep the pending bar up until its combat event.
+	if (UnansweredAttackTarget == TargetId)
+	{
+		UnansweredAttackTarget = 0;
+	}
+}
+
+void FAcNativeCombat::Observe(const AcCore::FInboundMessage& Message, uint32 PlayerId)
+{
+	const auto* Event = std::get_if<AcCore::FMagicCombatEvent>(&Message.Payload);
+	if (!Event || (Event->Envelope && Event->Envelope->ObjectId != PlayerId))
+	{
+		return;
+	}
+	using AcCore::EMagicCombatEventType;
+	switch (Event->Type)
+	{
+	case EMagicCombatEventType::CommenceAttack:
+		UE_LOG(LogAcNativeCombat, Verbose, TEXT("Attack commenced repeat=%d held=%d"),
+			RepeatMode != ECombatMode::Unknown, bInputHeld);
+		UnansweredAttackTarget = 0;
+		bAttackReplyPending = false;
+		bAttackInProgress = true;
+		break;
+	case EMagicCombatEventType::AttackDone:
+	{
+		const auto* Done = std::get_if<AcCore::FAttackDone>(&Event->Payload);
+		UE_LOG(LogAcNativeCombat, Verbose, TEXT("Attack done status=%u repeat=%d held=%d"),
+			Done ? Done->WireStatus : 0u, RepeatMode != ECombatMode::Unknown, bInputHeld);
+		ClearSentAttack();
+		// Retail can abort the repeat on a failed completion before selection changes.
+		if (Done && Done->WireStatus)
+		{
+			bCancelPending |= RepeatMode != ECombatMode::Unknown;
+			ClearRepeatAttack();
+		}
+		else
+		{
+			bRepeatCompletionPending = RepeatMode != ECombatMode::Unknown;
+		}
+		break;
+	}
+	case EMagicCombatEventType::PlayerDeath:
+		ClearAttackInput();
+		ClearSentAttack();
+		ClearRepeatAttack();
+		break;
+	default:
+		break;
+	}
+}
+
+AcCombatBar FAcNativeCombat::MakeBar(ECombatMode Mode, double Now, uint64 PlayerOptionBits,
+	std::optional<float> JumpCharge) const
+{
+	AcCombatBar Bar{};
+	if (JumpCharge)
+	{
+		Bar.power_bar_mode = AC_POWER_BAR_JUMP;
+		Bar.charge_power = *JumpCharge;
+		Bar.flags = AC_COMBAT_BAR_BUILDING | AC_COMBAT_BAR_REQUEST_HELD;
+	}
+	else if (IsPhysicalCombat(Mode))
+	{
+		Bar.attack_height = AttackHeight;
+		// The advanced interface carries an attack on the separate power bar from its build until the server is done
+		// with it, the meter holding the released power meanwhile (AttemptStartBuildingAttack, HandleCommenceAttackEvent).
+		const bool bAdvancedAttack = bAdvancedCombat && (Charge.IsBuilding() || bAttackReplyPending || bAttackInProgress);
+		Bar.power_bar_mode = bAdvancedAttack ? AC_POWER_BAR_ADVANCED_COMBAT : AC_POWER_BAR_COMBAT;
+		Bar.desired_power = DesiredPower;
+		const float RepeatLevel = RepeatCharge.IsBuilding() ?
+			FMath::Min(RepeatCharge.GetLevel(Now), LastAttack.Power) : HeldRepeatCharge;
+		const bool bManualCharge = Charge.IsBuilding();
+		Bar.charge_power = bManualCharge ? Charge.GetLevel(Now) : (bAdvancedAttack ? LastAttack.Power : RepeatLevel);
+		Bar.requested_power = DesiredPower;
+		const bool bAutoRepeat = (PlayerOptionBits & AutoRepeatAttackOptionMask) != 0;
+		const bool bUseCharge = (PlayerOptionBits & (uint64{1} << AcCore::UseCombatChargeOptionId)) != 0;
+		Bar.flags = ((bManualCharge || RepeatCharge.IsBuilding()) ? AC_COMBAT_BAR_BUILDING : 0) |
+			(bAttackInProgress ? AC_COMBAT_BAR_ATTACK_IN_PROGRESS : 0) |
+			(bAttackReplyPending ? AC_COMBAT_BAR_SERVER_PENDING : 0) |
+			(bInputHeld ? AC_COMBAT_BAR_REQUEST_HELD : 0) |
+			(bAutoRepeat ? AC_COMBAT_BAR_AUTO_REPEAT_OPTION : 0) |
+			(bUseCharge ? AC_COMBAT_BAR_USE_CHARGE_OPTION : 0);
+	}
+	return Bar;
+}

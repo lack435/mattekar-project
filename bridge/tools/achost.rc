@@ -1,0 +1,33 @@
+// The host's icon and file description (#1751). Task Manager, firewall prompts and launchers'
+// process lists show versions\<v>\game\MattekarHost.exe by this description, so it names the game
+// and wears its icon, like the front door (front_door.rc): ue/Build/Windows/Application.ico,
+// written by tools/make_brand_assets.py; achost.vcxproj puts its folder on the resource path.
+#include <windows.h>
+
+1 ICON "Application.ico"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION 1,0,0,0
+ PRODUCTVERSION 1,0,0,0
+ FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+ FILEFLAGS 0
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+ FILESUBTYPE VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "FileDescription", "Mattekar Host"
+            VALUE "InternalName", "MattekarHost"
+            VALUE "LegalCopyright", "Copyright (c) 2026 Dan Wellman. MIT License."
+            VALUE "OriginalFilename", "MattekarHost.exe"
+            VALUE "ProductName", "Mattekar"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

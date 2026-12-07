@@ -1,0 +1,3116 @@
+{
+ "set": "tomb-of-the-dead-01f3",
+ "contexts": {
+  "000ba1c779d6": {
+   "shape": "01950003",
+   "drawn": "0:0800016F 1:0800045C 2:0800045B",
+   "cell": "0096012F",
+   "context_cells": 6,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T16:56:22+00:00"
+  },
+  "010092a768c1": {
+   "shape": "01000003",
+   "drawn": "0:080004EB 1:080004EA 2:0800016F 3:0800045B",
+   "cell": "006E03A2",
+   "context_cells": 13,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T22:45:54+00:00"
+  },
+  "016974b0df43": {
+   "shape": "01830002",
+   "drawn": "0:0800016F 1:0800045B 2:080004EA 3:080004EB",
+   "cell": "00F102C2",
+   "context_cells": 3,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-29T03:15:05+00:00"
+  },
+  "025601294e65": {
+   "shape": "011A0000",
+   "drawn": "0:0800045B 1:0800016F 2:080004EB 3:080004EA",
+   "cell": "004702B6",
+   "context_cells": 16,
+   "by": "panel",
+   "at": "2026-11-28T16:56:05+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | "
+  },
+  "02a8de049798": {
+   "shape": "02E10004",
+   "drawn": "5:080004AC 6:080004AD",
+   "cell": "634901D3",
+   "context_cells": 8,
+   "by": "panel",
+   "at": "2026-11-29T03:15:05+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | "
+  },
+  "0592c350008b": {
+   "shape": "01250001",
+   "drawn": "0:080004EB 1:080004EA 2:0800016F 3:0800045B",
+   "cell": "00F101C2",
+   "context_cells": 8,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T00:42:44+00:00"
+  },
+  "05fd7d6872f2": {
+   "shape": "011A0000",
+   "drawn": "0:0800045B 1:0800016F 2:080004EB 3:080004EA",
+   "cell": "006E02EF",
+   "context_cells": 7,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-28T16:56:05+00:00"
+  },
+  "0637b899ebba": {
+   "shape": "01250000",
+   "drawn": "0:080004EB 1:080004EA 2:0800016F 3:0800045B",
+   "cell": "00F101C1",
+   "context_cells": 61,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-28T00:42:42+00:00"
+  },
+  "067a3d97e017": {
+   "shape": "009E0002",
+   "drawn": "1:0800045C 2:08000174",
+   "cell": "004702A1",
+   "context_cells": 6,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-29T03:15:05+00:00"
+  },
+  "08edcf76115f": {
+   "shape": "00950000",
+   "drawn": "0:080004AE 1:0800045B",
+   "cell": "019401C8",
+   "context_cells": 14,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T16:09:40+00:00"
+  },
+  "096c8fc09630": {
+   "shape": "02C70000",
+   "drawn": "0:080004AD 1:080004AD",
+   "cell": "00D801D5",
+   "context_cells": 4,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T00:17:01+00:00"
+  },
+  "096caefb7f20": {
+   "shape": "02E30000",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:080004AD 4:080004AC",
+   "cell": "634901FA",
+   "context_cells": 1,
+   "agent": [
+    "fit",
+    "lit"
+   ],
+   "by": "agent",
+   "at": "2026-11-29T01:58:10+00:00"
+  },
+  "0a2bb113381b": {
+   "shape": "00650000",
+   "drawn": "0:08000174",
+   "cell": "604B0339",
+   "context_cells": 3,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T21:54:40+00:00"
+  },
+  "0a4c3faa1698": {
+   "shape": "02EC0001",
+   "drawn": "0:080004AD 1:080004AC 4:080004EB 5:080004EA 6:0800016F",
+   "cell": "006E0561",
+   "context_cells": 1,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T05:54:11+00:00"
+  },
+  "0bfaa9c1572d": {
+   "shape": "009E0000",
+   "drawn": "0:0800016F 1:0800045C",
+   "cell": "0047029F",
+   "context_cells": 6,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-29T03:15:05+00:00"
+  },
+  "0dbe7a51b0b6": {
+   "shape": "01150001",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "5463019D",
+   "context_cells": 9,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T00:43:32+00:00"
+  },
+  "0ec76bed803a": {
+   "shape": "00EE0000",
+   "drawn": "0:080004EB 1:080004EA 2:0800016F 3:0800045B",
+   "cell": "013D0204",
+   "context_cells": 6,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-27T04:44:33+00:00"
+  },
+  "0f922c070d39": {
+   "shape": "00FE0001",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "027D0168",
+   "context_cells": 6,
+   "by": "panel",
+   "at": "2026-11-28T23:28:08+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | "
+  },
+  "0ff932825978": {
+   "shape": "00FF0001",
+   "drawn": "0:0800045B 1:0800016F 2:080004EA 3:080004EB",
+   "cell": "006E0395",
+   "context_cells": 52,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T02:55:48+00:00"
+  },
+  "102450323896": {
+   "shape": "00530000",
+   "drawn": "0:08000174 1:0800045C",
+   "cell": "00F102EE",
+   "context_cells": 1,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-27T22:05:20+00:00"
+  },
+  "10a2eed9c44f": {
+   "shape": "00CC0000",
+   "drawn": "0:0800045B 1:080004AE",
+   "cell": "006E052B",
+   "context_cells": 2,
+   "review": "approved",
+   "reason": "",
+   "outcome": "native | dark | ",
+   "by": "panel",
+   "at": "2026-11-29T06:49:36+00:00"
+  },
+  "124f8e3bc18e": {
+   "shape": "01110000",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "01F30268",
+   "context_cells": 1,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-26T06:32:07+00:00"
+  },
+  "12b3c9ddc236": {
+   "shape": "009E0002",
+   "drawn": "1:0800045C 2:08000174",
+   "cell": "00F104F1",
+   "context_cells": 17,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-29T03:15:05+00:00"
+  },
+  "12da3f7e0beb": {
+   "shape": "01050003",
+   "drawn": "2:0800045C 3:0800016F 8:080004AD",
+   "cell": "00470311",
+   "context_cells": 11,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T04:06:58+00:00"
+  },
+  "12f1279b91e6": {
+   "shape": "00F00000",
+   "drawn": "0:080004EB 1:080004EA 2:0800016F 3:0800045B",
+   "cell": "00D80108",
+   "context_cells": 10,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-28T00:08:41+00:00"
+  },
+  "134619cbb115": {
+   "shape": "00CA0000",
+   "drawn": "0:0800045B",
+   "cell": "01F3024F",
+   "context_cells": 3,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-26T02:58:21+00:00"
+  },
+  "14c9c127f7de": {
+   "shape": "02EC0003",
+   "drawn": "0:080004AD 4:080004EB 5:080004EA 6:0800016F",
+   "cell": "006E055B",
+   "context_cells": 2,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T05:54:10+00:00"
+  },
+  "14f4ad100010": {
+   "shape": "009E0001",
+   "drawn": "1:0800045C 2:08000174",
+   "cell": "8B0401BE",
+   "context_cells": 3,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-29T03:15:05+00:00"
+  },
+  "191212e6226d": {
+   "shape": "00450000",
+   "drawn": "0:080004AE 1:0800045B",
+   "cell": "00D80249",
+   "context_cells": 3,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T05:18:22+00:00"
+  },
+  "197d6f20070e": {
+   "shape": "01110000",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "01F30208",
+   "context_cells": 1,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-26T06:32:07+00:00"
+  },
+  "1b34909aecae": {
+   "shape": "01100000",
+   "drawn": "0:080004EB 1:080004EA 2:0800016F 3:0800045B",
+   "cell": "004702BE",
+   "context_cells": 15,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-28T00:08:31+00:00"
+  },
+  "1d3ae3646355": {
+   "shape": "01050002",
+   "drawn": "2:0800045C 3:0800016F 8:080004AD",
+   "cell": "00D80146",
+   "context_cells": 6,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T04:07:01+00:00"
+  },
+  "1ed85746e94c": {
+   "shape": "01710001",
+   "drawn": "0:080004EB 1:080004EA 2:0800016F 3:0800045B",
+   "cell": "006E02E1",
+   "context_cells": 3,
+   "by": "panel",
+   "at": "2026-11-29T03:39:07+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "native | dark | "
+  },
+  "1fc810eda8b4": {
+   "shape": "01100000",
+   "drawn": "0:080004EB 1:080004EA 2:0800016F 3:0800045B",
+   "cell": "006E02CC",
+   "context_cells": 9,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-28T00:08:34+00:00"
+  },
+  "2086541f0904": {
+   "shape": "029F0001",
+   "drawn": "0:0800016F 1:0800045B 2:080004EA 3:080004EB",
+   "cell": "006E0586",
+   "context_cells": 8,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T05:30:22+00:00"
+  },
+  "23eea0555ceb": {
+   "shape": "01710001",
+   "drawn": "0:080004EB 1:080004EA 2:0800016F 3:0800045B",
+   "cell": "006E02DF",
+   "context_cells": 1,
+   "by": "panel",
+   "at": "2026-11-29T03:39:07+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "native | dark | "
+  },
+  "25469eb38185": {
+   "shape": "00CA0000",
+   "drawn": "0:0800045B",
+   "cell": "01F30249",
+   "context_cells": 7,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-26T02:57:02+00:00"
+  },
+  "25e51d67d201": {
+   "shape": "01920000",
+   "drawn": "0:0800016F 1:0800045C 2:0800045B",
+   "cell": "00960105",
+   "context_cells": 2,
+   "by": "panel",
+   "at": "2026-11-28T16:56:05+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | "
+  },
+  "274d7a5b425f": {
+   "shape": "01110000",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "01F301DB",
+   "context_cells": 1,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-26T06:32:07+00:00"
+  },
+  "27bce2b8abcf": {
+   "shape": "00BE0000",
+   "drawn": "0:080004AE 1:0800045B",
+   "cell": "00AB0202",
+   "context_cells": 18,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T21:54:12+00:00"
+  },
+  "285d1974298a": {
+   "shape": "01110001",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "01F301E9",
+   "context_cells": 1,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-26T16:37:49+00:00"
+  },
+  "292ad77c1950": {
+   "shape": "01030002",
+   "drawn": "2:0800045C 3:0800016F 8:080004AD",
+   "cell": "00D801BC",
+   "context_cells": 8,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T05:19:15+00:00"
+  },
+  "29b008100250": {
+   "shape": "01010003",
+   "drawn": "2:0800045C 3:0800016F 8:080004AD",
+   "cell": "00D80155",
+   "context_cells": 6,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T05:22:04+00:00"
+  },
+  "29fa2d5fbb2f": {
+   "shape": "01110001",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "01F301CF",
+   "context_cells": 6,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-26T16:36:58+00:00"
+  },
+  "2ace76f0e11d": {
+   "shape": "00CA0000",
+   "drawn": "0:0800045B",
+   "cell": "01F30221",
+   "context_cells": 1,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-26T02:58:21+00:00"
+  },
+  "2be42a13bbe3": {
+   "shape": "01910000",
+   "drawn": "0:0800016F 1:0800045C 2:0800045B",
+   "cell": "0096014D",
+   "context_cells": 3,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T17:58:33+00:00"
+  },
+  "2cd3e5bde372": {
+   "shape": "00630000",
+   "drawn": "0:080004AE 1:0800045B",
+   "cell": "01E10175",
+   "context_cells": 5,
+   "by": "panel",
+   "at": "2026-11-29T03:39:22+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | "
+  },
+  "2cf50696c1dc": {
+   "shape": "01050001",
+   "drawn": "5:0800045B 6:080004AC 7:0800045B",
+   "cell": "0047030F",
+   "context_cells": 36,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T04:07:07+00:00"
+  },
+  "2e44664beccb": {
+   "shape": "02EC0000",
+   "drawn": "0:080004AD 1:080004AC",
+   "cell": "006E0558",
+   "context_cells": 2,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T05:54:10+00:00"
+  },
+  "2ec6f07afa05": {
+   "shape": "02E30001",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:080004AD 4:080004AC",
+   "cell": "634901F3",
+   "context_cells": 2,
+   "agent": [
+    "fit",
+    "lit"
+   ],
+   "by": "agent",
+   "at": "2026-11-29T01:58:10+00:00"
+  },
+  "2f75449829e5": {
+   "shape": "00D90000",
+   "drawn": "0:080004AE 1:0800045B",
+   "cell": "0047035B",
+   "context_cells": 11,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T20:19:35+00:00"
+  },
+  "318f3b823a62": {
+   "shape": "00650000",
+   "drawn": "0:08000174",
+   "cell": "00D8012E",
+   "context_cells": 2,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-28T00:42:56+00:00"
+  },
+  "324d76f1801a": {
+   "shape": "00130000",
+   "drawn": "0:080004AE",
+   "cell": "00D8019B",
+   "context_cells": 1,
+   "agent": [
+    "lit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T05:21:01+00:00"
+  },
+  "344904f51823": {
+   "shape": "010E0001",
+   "drawn": "0:080004EB 1:080004EA 2:0800016F 3:0800045B",
+   "cell": "006E0333",
+   "context_cells": 6,
+   "review": "approved",
+   "reason": "",
+   "outcome": "native | dark | ",
+   "by": "panel",
+   "at": "2026-11-29T06:14:54+00:00"
+  },
+  "34584efa936d": {
+   "shape": "01000002",
+   "drawn": "0:080004EB 1:080004EA 2:0800016F 3:0800045B",
+   "cell": "54630273",
+   "context_cells": 6,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T22:45:57+00:00"
+  },
+  "35a0b7cd5a97": {
+   "shape": "00660000",
+   "drawn": "0:0800045B",
+   "cell": "0047035E",
+   "context_cells": 8,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-29T03:56:19+00:00"
+  },
+  "36786d2ca2b1": {
+   "shape": "01C90000",
+   "drawn": "0:0800045C 1:08000174",
+   "cell": "5D4A01C1",
+   "context_cells": 4,
+   "agent": [
+    "fit",
+    "lit"
+   ],
+   "by": "agent",
+   "at": "2026-11-29T03:47:10+00:00"
+  },
+  "379bb444674d": {
+   "shape": "017F0003",
+   "drawn": "5:080004EA 6:080004EB 7:0800045B 8:0800016F",
+   "cell": "027D017A",
+   "context_cells": 6,
+   "by": "panel",
+   "at": "2026-11-28T00:43:14+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | "
+  },
+  "38ec63446dfa": {
+   "shape": "02A70008",
+   "drawn": "1:080004EB",
+   "cell": "006E059B",
+   "context_cells": 6,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T05:30:24+00:00"
+  },
+  "3b156297061d": {
+   "shape": "00CA0000",
+   "drawn": "0:0800045B",
+   "cell": "01F30287",
+   "context_cells": 1,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-26T02:58:21+00:00"
+  },
+  "3b4f4268fbe9": {
+   "shape": "01810003",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "027D01A0",
+   "context_cells": 8,
+   "by": "panel",
+   "at": "2026-11-29T03:39:07+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "native | lit | "
+  },
+  "3bf7c07c3130": {
+   "shape": "01110001",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "01F3013A",
+   "context_cells": 2,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-26T16:37:49+00:00"
+  },
+  "3d8e52c53268": {
+   "shape": "00FE0002",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "006E0406",
+   "context_cells": 24,
+   "by": "panel",
+   "at": "2026-11-28T23:28:13+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | "
+  },
+  "3e3b8ddf94bf": {
+   "shape": "010E0001",
+   "drawn": "0:080004EB 1:080004EA 2:0800016F 3:0800045B",
+   "cell": "016101E7",
+   "context_cells": 2,
+   "review": "approved",
+   "reason": "",
+   "outcome": "native | dark | ",
+   "by": "panel",
+   "at": "2026-11-29T06:14:56+00:00"
+  },
+  "3f6acc922b50": {
+   "shape": "01110001",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "01F301E6",
+   "context_cells": 1,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-26T16:37:49+00:00"
+  },
+  "3fa249870caa": {
+   "shape": "01110000",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "004702A7",
+   "context_cells": 33,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-27T16:05:37+00:00"
+  },
+  "401a68758020": {
+   "shape": "00CA0000",
+   "drawn": "0:0800045B",
+   "cell": "01F3024C",
+   "context_cells": 10,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-26T02:56:53+00:00"
+  },
+  "40a8d64200e9": {
+   "shape": "01000001",
+   "drawn": "0:080004EB 1:080004EA 2:0800016F 3:0800045B",
+   "cell": "00470314",
+   "context_cells": 8,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T22:45:46+00:00"
+  },
+  "41b09e033e65": {
+   "shape": "02A70004",
+   "drawn": "1:080004EB",
+   "cell": "006E0597",
+   "context_cells": 6,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T05:30:24+00:00"
+  },
+  "41da33764468": {
+   "shape": "03070000",
+   "drawn": "0:0800045C 1:08000174",
+   "cell": "006E056A",
+   "context_cells": 1,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T05:30:21+00:00"
+  },
+  "427156368798": {
+   "shape": "00640000",
+   "drawn": "0:080004AE",
+   "cell": "01E1013A",
+   "context_cells": 5,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T22:45:36+00:00"
+  },
+  "42feed967acc": {
+   "shape": "01050002",
+   "drawn": "2:0800045C 3:0800016F 8:080004AD",
+   "cell": "00470310",
+   "context_cells": 8,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T04:07:05+00:00"
+  },
+  "44fef88ee334": {
+   "shape": "01110001",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "01F30274",
+   "context_cells": 1,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-26T16:37:49+00:00"
+  },
+  "4523767b52f4": {
+   "shape": "00A00000",
+   "drawn": "0:080004AE",
+   "cell": "01A30262",
+   "context_cells": 6,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T20:42:05+00:00"
+  },
+  "4539885ba6c3": {
+   "shape": "029F0002",
+   "drawn": "0:0800016F 1:0800045B 2:080004EA 3:080004EB",
+   "cell": "006E0587",
+   "context_cells": 8,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T05:30:22+00:00"
+  },
+  "4559770fb4e6": {
+   "shape": "01830003",
+   "drawn": "0:0800016F 1:0800045B 2:080004EA 3:080004EB",
+   "cell": "00F102E0",
+   "context_cells": 3,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-29T03:15:05+00:00"
+  },
+  "459b6d05a6c3": {
+   "shape": "02A70000",
+   "drawn": "0:080004EA 1:080004EB",
+   "cell": "006E0593",
+   "context_cells": 1,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T05:30:23+00:00"
+  },
+  "45be184d5c1c": {
+   "shape": "01830001",
+   "drawn": "0:0800016F 1:0800045B 2:080004EA 3:080004EB",
+   "cell": "00F102DE",
+   "context_cells": 5,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-29T03:15:05+00:00"
+  },
+  "47b86522bf11": {
+   "shape": "00EE0000",
+   "drawn": "0:080004EB 1:080004EA 2:0800016F 3:0800045B",
+   "cell": "006E0334",
+   "context_cells": 12,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-27T04:44:27+00:00"
+  },
+  "4ca12a65373a": {
+   "shape": "00550000",
+   "drawn": "0:080004AE",
+   "cell": "01E10142",
+   "context_cells": 3,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-27T22:05:20+00:00"
+  },
+  "4cb8b93cbc73": {
+   "shape": "01130000",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "01E1011A",
+   "context_cells": 10,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T22:46:06+00:00"
+  },
+  "4dabf500aced": {
+   "shape": "011A0002",
+   "drawn": "0:0800045B 1:0800016F 2:080004EB 3:080004EA",
+   "cell": "006E02F4",
+   "context_cells": 3,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-28T16:56:05+00:00"
+  },
+  "4e3974b1885c": {
+   "shape": "01110000",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "01F301D0",
+   "context_cells": 6,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-26T06:31:37+00:00"
+  },
+  "4e41a2e1002f": {
+   "shape": "01040002",
+   "drawn": "2:0800045C 3:0800016F 8:080004AD",
+   "cell": "00D8013F",
+   "context_cells": 6,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T00:43:46+00:00"
+  },
+  "503126ed8afc": {
+   "shape": "01110000",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "01F301EC",
+   "context_cells": 1,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-26T06:32:07+00:00"
+  },
+  "524fc21d090e": {
+   "shape": "01110000",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "01F301AA",
+   "context_cells": 1,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-26T06:32:07+00:00"
+  },
+  "525b529f323a": {
+   "shape": "02EC0001",
+   "drawn": "0:080004AD 1:080004AC 4:080004EB 5:080004EA 6:0800016F",
+   "cell": "006E0559",
+   "context_cells": 1,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T05:54:10+00:00"
+  },
+  "52797c924d2b": {
+   "shape": "01930000",
+   "drawn": "0:0800016F 1:0800045C 2:0800045B",
+   "cell": "00960123",
+   "context_cells": 2,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T01:12:56+00:00"
+  },
+  "542795eeb8da": {
+   "shape": "02EC0002",
+   "drawn": "0:080004AD 1:080004AC",
+   "cell": "006E055A",
+   "context_cells": 2,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T05:54:10+00:00"
+  },
+  "5462cc567b9b": {
+   "shape": "01110001",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "01F30129",
+   "context_cells": 3,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-26T16:37:19+00:00"
+  },
+  "548cf658198c": {
+   "shape": "000D0000",
+   "drawn": "0:080004AE 1:0800045B",
+   "cell": "006E037A",
+   "context_cells": 1,
+   "agent": [
+    "fit",
+    "lit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T00:56:46+00:00"
+  },
+  "54b18a0c44f6": {
+   "shape": "01920000",
+   "drawn": "0:0800016F 1:0800045C 2:0800045B",
+   "cell": "00960106",
+   "context_cells": 2,
+   "by": "panel",
+   "at": "2026-11-28T16:56:05+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | "
+  },
+  "553add71d7da": {
+   "shape": "01130000",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "006E03C0",
+   "context_cells": 5,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T22:53:39+00:00"
+  },
+  "5561a2c280be": {
+   "shape": "01910004",
+   "drawn": "0:0800016F 1:0800045C 2:0800045B",
+   "cell": "00AB01AD",
+   "context_cells": 8,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T17:58:54+00:00"
+  },
+  "558c7bf3e49e": {
+   "shape": "02C80000",
+   "drawn": "0:080004AD 1:080004AD",
+   "cell": "00D8020F",
+   "context_cells": 6,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-29T03:15:05+00:00"
+  },
+  "55e32a9e7acb": {
+   "shape": "017F0001",
+   "drawn": "2:080004EA 3:080004EB",
+   "cell": "00F101D8",
+   "context_cells": 41,
+   "by": "panel",
+   "at": "2026-11-28T00:42:56+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | "
+  },
+  "57fa37b5826e": {
+   "shape": "01910000",
+   "drawn": "0:0800016F 1:0800045C 2:0800045B",
+   "cell": "00AB0193",
+   "context_cells": 8,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T17:58:29+00:00"
+  },
+  "596cc99576bb": {
+   "shape": "01910001",
+   "drawn": "0:0800016F 1:0800045C 2:0800045B",
+   "cell": "00AB0194",
+   "context_cells": 3,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T17:58:39+00:00"
+  },
+  "5a95851045d1": {
+   "shape": "02C80000",
+   "drawn": "0:080004AD 1:080004AD",
+   "cell": "00F102FD",
+   "context_cells": 6,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-29T03:15:05+00:00"
+  },
+  "5af2dbabcfbf": {
+   "shape": "00FE0005",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "006E0409",
+   "context_cells": 24,
+   "by": "panel",
+   "at": "2026-11-28T23:28:20+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | "
+  },
+  "5be559e474d0": {
+   "shape": "02A70002",
+   "drawn": "1:080004EB",
+   "cell": "006E0595",
+   "context_cells": 6,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T05:30:23+00:00"
+  },
+  "5cd704aa521b": {
+   "shape": "00F00000",
+   "drawn": "0:080004EB 1:080004EA 2:0800016F 3:0800045B",
+   "cell": "006E0539",
+   "context_cells": 10,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-28T00:08:37+00:00"
+  },
+  "5db454f486f5": {
+   "shape": "02A70005",
+   "drawn": "0:080004EA 1:080004EB",
+   "cell": "006E0598",
+   "context_cells": 1,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T05:30:24+00:00"
+  },
+  "5db70f67daec": {
+   "shape": "008A0000",
+   "drawn": "0:08000174 1:0800045C",
+   "cell": "006E02BF",
+   "context_cells": 1,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark (slot blocked by a prop) | ",
+   "by": "panel",
+   "at": "2026-11-29T05:37:10+00:00"
+  },
+  "5de7dd306c2f": {
+   "shape": "003A0000",
+   "drawn": "0:08000174 1:0800045C",
+   "cell": "01F50139",
+   "context_cells": 1,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T00:17:01+00:00"
+  },
+  "5e924a4d5500": {
+   "shape": "016E0000",
+   "drawn": "0:08000174 1:0800045C",
+   "cell": "0047031E",
+   "context_cells": 6,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T20:40:42+00:00"
+  },
+  "60467b32e6c9": {
+   "shape": "016F0000",
+   "drawn": "0:080004AE 1:0800045B",
+   "cell": "0047035A",
+   "context_cells": 17,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T05:22:18+00:00"
+  },
+  "616dfe8458bc": {
+   "shape": "01810003",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "027D01A4",
+   "context_cells": 6,
+   "by": "panel",
+   "at": "2026-11-29T03:39:07+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "native | dark | "
+  },
+  "64669010207d": {
+   "shape": "00CA0000",
+   "drawn": "0:0800045B",
+   "cell": "01F3022C",
+   "context_cells": 1,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-26T02:58:21+00:00"
+  },
+  "661b4294eebf": {
+   "shape": "02E30000",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:080004AD 4:080004AC",
+   "cell": "634901F2",
+   "context_cells": 1,
+   "agent": [
+    "fit",
+    "lit"
+   ],
+   "by": "agent",
+   "at": "2026-11-29T01:58:10+00:00"
+  },
+  "66427deaa6e8": {
+   "shape": "01040003",
+   "drawn": "2:0800045C 3:0800016F 8:080004AD",
+   "cell": "00D8022B",
+   "context_cells": 9,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T00:43:53+00:00"
+  },
+  "69f05b8cd253": {
+   "shape": "01030002",
+   "drawn": "2:0800045C 3:0800016F 8:080004AD",
+   "cell": "006E057E",
+   "context_cells": 14,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T05:10:33+00:00"
+  },
+  "6a2c6e923262": {
+   "shape": "01110000",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "01F3011B",
+   "context_cells": 1,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-26T06:32:07+00:00"
+  },
+  "6bd8c179a7dd": {
+   "shape": "01250001",
+   "drawn": "0:080004EB 1:080004EA 2:0800016F 3:0800045B",
+   "cell": "00F101D2",
+   "context_cells": 8,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T00:42:51+00:00"
+  },
+  "6c0d251da601": {
+   "shape": "017F0000",
+   "drawn": "0:0800045B 1:0800016F 2:080004EA 3:080004EB",
+   "cell": "00F101D7",
+   "context_cells": 41,
+   "by": "panel",
+   "at": "2026-11-28T00:42:56+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | "
+  },
+  "6c62707ab02c": {
+   "shape": "00E40000",
+   "drawn": "0:080004AE",
+   "cell": "00AB011A",
+   "context_cells": 6,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T21:54:23+00:00"
+  },
+  "6c8ae904335b": {
+   "shape": "016D0000",
+   "drawn": "0:0800045B",
+   "cell": "011501E0",
+   "context_cells": 16,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T01:08:51+00:00"
+  },
+  "6e0ab6c75fa3": {
+   "shape": "01950001",
+   "drawn": "0:0800016F 1:0800045C 2:0800045B",
+   "cell": "0096010D",
+   "context_cells": 4,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T16:56:18+00:00"
+  },
+  "6f4cdb0c8259": {
+   "shape": "01700000",
+   "drawn": "0:080004AE",
+   "cell": "01F3023A",
+   "context_cells": 4,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-29T05:36:33+00:00"
+  },
+  "6fcd57c218d5": {
+   "shape": "00EC0002",
+   "drawn": "0:0800016F 1:080004EA 2:080004EB 3:0800045B",
+   "cell": "00F1045D",
+   "context_cells": 17,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T20:41:22+00:00"
+  },
+  "704136e572ca": {
+   "shape": "016D0000",
+   "drawn": "0:0800045B",
+   "cell": "006E0379",
+   "context_cells": 22,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T01:08:23+00:00"
+  },
+  "7142d641b7ed": {
+   "shape": "02EC0004",
+   "drawn": "0:080004AD 4:080004EB 5:080004EA 6:0800016F",
+   "cell": "006E055C",
+   "context_cells": 2,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T05:54:11+00:00"
+  },
+  "74602f00d981": {
+   "shape": "01010002",
+   "drawn": "2:0800045C 3:0800016F 8:080004AD",
+   "cell": "01450105",
+   "context_cells": 6,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T05:21:52+00:00"
+  },
+  "746c081d1b07": {
+   "shape": "01110001",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "01F30147",
+   "context_cells": 1,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-26T16:37:49+00:00"
+  },
+  "746d2c82ee21": {
+   "shape": "00BE0000",
+   "drawn": "0:080004AE 1:0800045B",
+   "cell": "00AB0201",
+   "context_cells": 4,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T21:54:17+00:00"
+  },
+  "747685b1166b": {
+   "shape": "007D0000",
+   "drawn": "0:08000174 1:0800045C",
+   "cell": "54640166",
+   "context_cells": 2,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-29T03:15:05+00:00"
+  },
+  "74bf6df9ef33": {
+   "shape": "01110000",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "01F30148",
+   "context_cells": 2,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-26T06:32:07+00:00"
+  },
+  "772c307f9563": {
+   "shape": "016F0000",
+   "drawn": "0:080004AE 1:0800045B",
+   "cell": "006E0584",
+   "context_cells": 2,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T05:22:23+00:00"
+  },
+  "77b6b12ebf89": {
+   "shape": "00CA0000",
+   "drawn": "0:0800045B",
+   "cell": "01F30243",
+   "context_cells": 6,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-26T02:58:21+00:00"
+  },
+  "79c99de024c8": {
+   "shape": "029F0003",
+   "drawn": "0:0800016F",
+   "cell": "006E05A1",
+   "context_cells": 5,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T05:30:24+00:00"
+  },
+  "7d3413b6d8b0": {
+   "shape": "02E60001",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F",
+   "cell": "006E04EC",
+   "context_cells": 7,
+   "by": "panel",
+   "at": "2026-11-29T03:15:11+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | "
+  },
+  "7e2ab60c1ac1": {
+   "shape": "029F0000",
+   "drawn": "0:0800016F 1:0800045B 2:080004EA 3:080004EB",
+   "cell": "006E0585",
+   "context_cells": 3,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T05:30:22+00:00"
+  },
+  "80861c29b657": {
+   "shape": "010E0000",
+   "drawn": "0:080004EB 1:080004EA 2:0800016F 3:0800045B",
+   "cell": "02AC0229",
+   "context_cells": 2,
+   "review": "approved",
+   "reason": "",
+   "outcome": "native | dark | ",
+   "by": "panel",
+   "at": "2026-11-29T06:14:47+00:00"
+  },
+  "832623ed2476": {
+   "shape": "00630000",
+   "drawn": "0:080004AE 1:0800045B",
+   "cell": "02CD0171",
+   "context_cells": 5,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-29T03:39:27+00:00"
+  },
+  "8363a5e00477": {
+   "shape": "02A70007",
+   "drawn": "1:080004EB",
+   "cell": "006E059A",
+   "context_cells": 6,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T05:30:24+00:00"
+  },
+  "83a37bef9c1f": {
+   "shape": "01130002",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "546301E0",
+   "context_cells": 11,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T22:53:42+00:00"
+  },
+  "83f5c95ab17b": {
+   "shape": "01700000",
+   "drawn": "0:080004AE",
+   "cell": "01F30222",
+   "context_cells": 4,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-29T05:36:30+00:00"
+  },
+  "8507d9b2b9ac": {
+   "shape": "029F0008",
+   "drawn": "3:080004EB",
+   "cell": "006E058D",
+   "context_cells": 8,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T05:30:22+00:00"
+  },
+  "85a52b83f73c": {
+   "shape": "01910004",
+   "drawn": "0:0800016F 1:0800045C 2:0800045B",
+   "cell": "00960134",
+   "context_cells": 3,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T17:58:56+00:00"
+  },
+  "86e0708109b3": {
+   "shape": "02E10000",
+   "drawn": "0:080004EB 1:080004EA 2:0800016F",
+   "cell": "634901D4",
+   "context_cells": 8,
+   "by": "panel",
+   "at": "2026-11-29T03:15:05+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | "
+  },
+  "87469daaf854": {
+   "shape": "017F0004",
+   "drawn": "0:0800045B 1:0800016F 2:080004EA 3:080004EB",
+   "cell": "00F10293",
+   "context_cells": 6,
+   "by": "panel",
+   "at": "2026-11-28T00:43:14+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | "
+  },
+  "88fc01de3e0f": {
+   "shape": "00FF0000",
+   "drawn": "0:0800045B 1:0800016F 2:080004EA 3:080004EB",
+   "cell": "00470322",
+   "context_cells": 78,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T02:55:35+00:00"
+  },
+  "896a3e6f2d96": {
+   "shape": "01110001",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "01F3011C",
+   "context_cells": 6,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-26T16:36:35+00:00"
+  },
+  "89b566f5b66e": {
+   "shape": "02E90000",
+   "drawn": "0:080004AC 1:080004EB 2:080004EA 3:0800016F 4:080004AD",
+   "cell": "634901CB",
+   "context_cells": 2,
+   "agent": [
+    "fit",
+    "lit"
+   ],
+   "by": "agent",
+   "at": "2026-11-29T01:58:10+00:00"
+  },
+  "89c2c04be5bf": {
+   "shape": "01000001",
+   "drawn": "0:080004EB 1:080004EA 2:0800016F 3:0800045B",
+   "cell": "006E03A0",
+   "context_cells": 11,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T22:45:41+00:00"
+  },
+  "8b52f3082c87": {
+   "shape": "00440000",
+   "drawn": "0:08000174 1:0800045C",
+   "cell": "013D0297",
+   "context_cells": 3,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-29T03:15:05+00:00"
+  },
+  "8ca10eb20031": {
+   "shape": "01910002",
+   "drawn": "0:0800016F 1:0800045C 2:0800045B",
+   "cell": "00AB0195",
+   "context_cells": 8,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T17:58:49+00:00"
+  },
+  "8dbc656d9ac9": {
+   "shape": "01960000",
+   "drawn": "0:0800016F 1:0800045C 2:0800045B",
+   "cell": "00960126",
+   "context_cells": 18,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T20:30:14+00:00"
+  },
+  "8e67d8d513fd": {
+   "shape": "017F0003",
+   "drawn": "5:080004EA 6:080004EB 7:0800045B 8:0800016F",
+   "cell": "027D01D5",
+   "context_cells": 6,
+   "by": "panel",
+   "at": "2026-11-28T00:43:14+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | "
+  },
+  "8eaee71af0f7": {
+   "shape": "01100001",
+   "drawn": "0:080004EB 1:080004EA 2:0800016F 3:0800045B",
+   "cell": "00F103FD",
+   "context_cells": 21,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T20:23:21+00:00"
+  },
+  "8f52e7dd9611": {
+   "shape": "00D80000",
+   "drawn": "0:08000174 1:0800045C",
+   "cell": "0194019A",
+   "context_cells": 4,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-27T04:44:04+00:00"
+  },
+  "901681366908": {
+   "shape": "00FE0003",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "006E0407",
+   "context_cells": 24,
+   "by": "panel",
+   "at": "2026-11-28T23:28:15+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | "
+  },
+  "909b7025cb1d": {
+   "shape": "02E10000",
+   "drawn": "0:080004EB 1:080004EA 2:0800016F",
+   "cell": "634901CF",
+   "context_cells": 8,
+   "by": "panel",
+   "at": "2026-11-29T03:15:05+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | "
+  },
+  "9106a91ff1b1": {
+   "shape": "01070000",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "006E03AB",
+   "context_cells": 12,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-27T02:55:35+00:00"
+  },
+  "91cd82b353c3": {
+   "shape": "01110000",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "01F30120",
+   "context_cells": 6,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-26T02:58:52+00:00"
+  },
+  "91e5eccdf096": {
+   "shape": "00EC0001",
+   "drawn": "0:0800016F 1:080004EA 2:080004EB 3:0800045B",
+   "cell": "0185012A",
+   "context_cells": 13,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T20:41:04+00:00"
+  },
+  "9348bd71eb14": {
+   "shape": "01960002",
+   "drawn": "0:0800016F 1:0800045C 2:0800045B",
+   "cell": "0096010B",
+   "context_cells": 16,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T20:30:43+00:00"
+  },
+  "938a2fbfe2bb": {
+   "shape": "01100001",
+   "drawn": "0:080004EB 1:080004EA 2:0800016F 3:0800045B",
+   "cell": "00D801A3",
+   "context_cells": 10,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T20:29:44+00:00"
+  },
+  "9522b17fe12b": {
+   "shape": "01050003",
+   "drawn": "2:0800045C 3:0800016F 8:080004AD",
+   "cell": "00D80236",
+   "context_cells": 4,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T03:21:58+00:00"
+  },
+  "95d49bafef1d": {
+   "shape": "011A0001",
+   "drawn": "0:0800045B 1:0800016F 2:080004EB 3:080004EA",
+   "cell": "006E0307",
+   "context_cells": 4,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-28T16:56:05+00:00"
+  },
+  "97234c3b15fe": {
+   "shape": "00E40000",
+   "drawn": "0:080004AE",
+   "cell": "011501D9",
+   "context_cells": 7,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T21:54:21+00:00"
+  },
+  "97b5a4676900": {
+   "shape": "00CA0000",
+   "drawn": "0:0800045B",
+   "cell": "01F3020B",
+   "context_cells": 2,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-26T02:58:21+00:00"
+  },
+  "98e5f4b54819": {
+   "shape": "01130002",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "0145017B",
+   "context_cells": 5,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T22:53:46+00:00"
+  },
+  "99aeb095f08d": {
+   "shape": "01110001",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "01F301D1",
+   "context_cells": 3,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-26T16:37:29+00:00"
+  },
+  "99bb0921712f": {
+   "shape": "029F0007",
+   "drawn": "3:080004EB",
+   "cell": "006E058C",
+   "context_cells": 8,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T05:30:22+00:00"
+  },
+  "99c72d115c20": {
+   "shape": "01110001",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "01F3012D",
+   "context_cells": 2,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-26T16:37:49+00:00"
+  },
+  "9b04c65bff09": {
+   "shape": "01110001",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "01F30264",
+   "context_cells": 1,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-26T16:37:49+00:00"
+  },
+  "9b1603342ac8": {
+   "shape": "01110000",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "01F3014D",
+   "context_cells": 2,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-26T06:32:07+00:00"
+  },
+  "9b200b5e8246": {
+   "shape": "00EC0001",
+   "drawn": "0:0800016F 1:080004EA 2:080004EB 3:0800045B",
+   "cell": "00F10228",
+   "context_cells": 9,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T20:41:11+00:00"
+  },
+  "9b6ff3fdce89": {
+   "shape": "02E60002",
+   "drawn": "4:080004AD 5:080004AC",
+   "cell": "006E04ED",
+   "context_cells": 7,
+   "by": "panel",
+   "at": "2026-11-29T03:15:11+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit by its room | "
+  },
+  "9c596427189c": {
+   "shape": "01010004",
+   "drawn": "2:0800045C 3:0800016F 8:080004AD",
+   "cell": "00D80156",
+   "context_cells": 2,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T05:22:12+00:00"
+  },
+  "9de0c9f3a5e4": {
+   "shape": "01150000",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "54630167",
+   "context_cells": 10,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T00:43:20+00:00"
+  },
+  "9e7cbc1f51f1": {
+   "shape": "01830001",
+   "drawn": "0:0800016F 1:0800045B 2:080004EA 3:080004EB",
+   "cell": "0145012E",
+   "context_cells": 4,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-29T03:15:05+00:00"
+  },
+  "9e840e162e3e": {
+   "shape": "00B20000",
+   "drawn": "0:08000174 1:0800045C",
+   "cell": "00D80112",
+   "context_cells": 2,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T00:17:01+00:00"
+  },
+  "9f34612a4dce": {
+   "shape": "017F0004",
+   "drawn": "0:0800045B 1:0800016F 2:080004EA 3:080004EB",
+   "cell": "027D0172",
+   "context_cells": 4,
+   "by": "panel",
+   "at": "2026-11-28T00:43:14+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | "
+  },
+  "9f4e90133dab": {
+   "shape": "02E10002",
+   "drawn": "0:080004EB 1:080004EA 2:0800016F",
+   "cell": "634901D1",
+   "context_cells": 8,
+   "by": "panel",
+   "at": "2026-11-29T03:15:05+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | "
+  },
+  "a08fbcb6892e": {
+   "shape": "00CA0000",
+   "drawn": "0:0800045B",
+   "cell": "01F30259",
+   "context_cells": 2,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-26T02:58:21+00:00"
+  },
+  "a1a996ea1d28": {
+   "shape": "00FF0002",
+   "drawn": "0:0800045B 1:0800016F 2:080004EA 3:080004EB",
+   "cell": "00470324",
+   "context_cells": 329,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-27T02:55:51+00:00"
+  },
+  "a3966e6dc78e": {
+   "shape": "01810002",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "027D019F",
+   "context_cells": 6,
+   "by": "panel",
+   "at": "2026-11-29T03:39:07+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "native | lit | "
+  },
+  "a4b6ff21ef51": {
+   "shape": "00940000",
+   "drawn": "0:08000174 1:0800045C",
+   "cell": "01A30311",
+   "context_cells": 10,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-27T04:44:09+00:00"
+  },
+  "a4bf162234a5": {
+   "shape": "01010004",
+   "drawn": "2:0800045C 3:0800016F 8:080004AD",
+   "cell": "01A30251",
+   "context_cells": 3,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T05:22:10+00:00"
+  },
+  "a4e48bc2405d": {
+   "shape": "02E10001",
+   "drawn": "0:080004EB 1:080004EA 2:0800016F 5:080004AC 6:080004AD",
+   "cell": "634901DF",
+   "context_cells": 2,
+   "by": "panel",
+   "at": "2026-11-29T03:15:05+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | "
+  },
+  "a57004fa07ba": {
+   "shape": "016E0000",
+   "drawn": "0:08000174 1:0800045C",
+   "cell": "00D8013A",
+   "context_cells": 8,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T20:40:35+00:00"
+  },
+  "a710a7cbf947": {
+   "shape": "00CA0000",
+   "drawn": "0:0800045B",
+   "cell": "01F30236",
+   "context_cells": 1,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-26T02:58:21+00:00"
+  },
+  "a7aac0c445a4": {
+   "shape": "057E0000",
+   "drawn": "0:080004AE",
+   "cell": "006E037C",
+   "context_cells": 2,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-29T05:36:38+00:00"
+  },
+  "a8871faece8f": {
+   "shape": "00FE0004",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "006E0408",
+   "context_cells": 24,
+   "by": "panel",
+   "at": "2026-11-28T23:28:18+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | "
+  },
+  "aad262755834": {
+   "shape": "00CA0000",
+   "drawn": "0:0800045B",
+   "cell": "01F30244",
+   "context_cells": 2,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-26T02:58:21+00:00"
+  },
+  "ab4ec8e6878e": {
+   "shape": "010E0000",
+   "drawn": "0:080004EB 1:080004EA 2:0800016F 3:0800045B",
+   "cell": "006E0332",
+   "context_cells": 1,
+   "review": "approved",
+   "reason": "",
+   "outcome": "native | dark | ",
+   "by": "panel",
+   "at": "2026-11-29T06:14:50+00:00"
+  },
+  "ab678db1adac": {
+   "shape": "00FF0001",
+   "drawn": "0:0800045B 1:0800016F 2:080004EA 3:080004EB",
+   "cell": "00470329",
+   "context_cells": 77,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T02:55:43+00:00"
+  },
+  "abb338452cb0": {
+   "shape": "01250002",
+   "drawn": "0:080004EB 1:080004EA 2:0800016F 3:0800045B",
+   "cell": "00F101E6",
+   "context_cells": 11,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T00:42:51+00:00"
+  },
+  "abf73f9e7559": {
+   "shape": "01810000",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "027D019D",
+   "context_cells": 18,
+   "by": "panel",
+   "at": "2026-11-29T03:39:07+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "native | dark | "
+  },
+  "ac83eb947012": {
+   "shape": "02E20000",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:080004AD 4:080004AC",
+   "cell": "634901C9",
+   "context_cells": 4,
+   "by": "panel",
+   "at": "2026-11-29T03:15:05+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | "
+  },
+  "ac94c36a4ba2": {
+   "shape": "01830002",
+   "drawn": "0:0800016F 1:0800045B 2:080004EA 3:080004EB",
+   "cell": "02CD010C",
+   "context_cells": 10,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-29T03:15:05+00:00"
+  },
+  "ad1bbf510477": {
+   "shape": "00D80000",
+   "drawn": "0:08000174 1:0800045C",
+   "cell": "01D7013B",
+   "context_cells": 9,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-27T03:26:45+00:00"
+  },
+  "aea11224817a": {
+   "shape": "01960000",
+   "drawn": "0:0800016F 1:0800045C 2:0800045B",
+   "cell": "00AB0111",
+   "context_cells": 17,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T20:30:29+00:00"
+  },
+  "aee88f7adce2": {
+   "shape": "00CA0000",
+   "drawn": "0:0800045B",
+   "cell": "00AB014B",
+   "context_cells": 2098,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T02:38:58+00:00"
+  },
+  "b08935273a58": {
+   "shape": "00FF0000",
+   "drawn": "0:0800045B 1:0800016F 2:080004EA 3:080004EB",
+   "cell": "006E0390",
+   "context_cells": 50,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T02:55:40+00:00"
+  },
+  "b29d8540ba89": {
+   "shape": "05980004",
+   "drawn": "2:0800016F 6:0800045B 8:080004EB 9:080004EA",
+   "cell": "604B0167",
+   "context_cells": 7,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-29T03:15:05+00:00"
+  },
+  "b2b467fdff95": {
+   "shape": "01930000",
+   "drawn": "0:0800016F 1:0800045C 2:0800045B",
+   "cell": "0096011D",
+   "context_cells": 2,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T01:12:56+00:00"
+  },
+  "b31191e33699": {
+   "shape": "011A0001",
+   "drawn": "0:0800045B 1:0800016F 2:080004EB 3:080004EA",
+   "cell": "004702B7",
+   "context_cells": 15,
+   "by": "panel",
+   "at": "2026-11-28T16:56:05+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | "
+  },
+  "b35a8f5f3ba6": {
+   "shape": "02A70003",
+   "drawn": "1:080004EB",
+   "cell": "006E0596",
+   "context_cells": 6,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T05:30:23+00:00"
+  },
+  "b38b80001fe8": {
+   "shape": "01810001",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "027D01A6",
+   "context_cells": 2,
+   "by": "panel",
+   "at": "2026-11-29T03:39:07+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "native | dark | "
+  },
+  "b425966a9fc2": {
+   "shape": "009E0000",
+   "drawn": "0:0800016F 1:0800045C",
+   "cell": "00F104EF",
+   "context_cells": 17,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-29T03:15:05+00:00"
+  },
+  "b46daed505c2": {
+   "shape": "01110000",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "01F3012C",
+   "context_cells": 4,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-26T06:31:53+00:00"
+  },
+  "b794c310c9a5": {
+   "shape": "01150000",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "006E03BC",
+   "context_cells": 4,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T00:43:25+00:00"
+  },
+  "b877c5439d62": {
+   "shape": "029F0000",
+   "drawn": "0:0800016F 1:0800045B 2:080004EA 3:080004EB",
+   "cell": "006E059E",
+   "context_cells": 1,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T05:30:24+00:00"
+  },
+  "b91a0cc907ca": {
+   "shape": "01930001",
+   "drawn": "0:0800016F 1:0800045C 2:0800045B",
+   "cell": "0096011E",
+   "context_cells": 2,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T01:12:56+00:00"
+  },
+  "b9b5b9f9a3e3": {
+   "shape": "00FE0001",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "00F101FF",
+   "context_cells": 5,
+   "by": "panel",
+   "at": "2026-11-28T23:28:11+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | "
+  },
+  "bab686979a38": {
+   "shape": "00CB0000",
+   "drawn": "0:0800045C 1:08000174",
+   "cell": "604B010D",
+   "context_cells": 4,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T22:00:25+00:00"
+  },
+  "bad6f0de4e19": {
+   "shape": "02E10003",
+   "drawn": "5:080004AC 6:080004AD",
+   "cell": "634901D7",
+   "context_cells": 8,
+   "by": "panel",
+   "at": "2026-11-29T03:15:05+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | "
+  },
+  "bb1d815ce16a": {
+   "shape": "00640000",
+   "drawn": "0:080004AE",
+   "cell": "019401FB",
+   "context_cells": 9,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T22:00:56+00:00"
+  },
+  "be27a18b95b4": {
+   "shape": "00950000",
+   "drawn": "0:080004AE 1:0800045B",
+   "cell": "01870153",
+   "context_cells": 11,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T16:10:11+00:00"
+  },
+  "be85ff39ee5a": {
+   "shape": "00940000",
+   "drawn": "0:08000174 1:0800045C",
+   "cell": "00AB015C",
+   "context_cells": 6,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-27T04:44:19+00:00"
+  },
+  "bee9f7a2ffb0": {
+   "shape": "003A0000",
+   "drawn": "0:08000174 1:0800045C",
+   "cell": "00D80111",
+   "context_cells": 4,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T00:17:01+00:00"
+  },
+  "bffa5a231f73": {
+   "shape": "01810001",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "027D019E",
+   "context_cells": 8,
+   "by": "panel",
+   "at": "2026-11-29T03:39:07+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "native | dark | "
+  },
+  "c0ad4e67ca9f": {
+   "shape": "02E10001",
+   "drawn": "0:080004EB 1:080004EA 2:0800016F 5:080004AC 6:080004AD",
+   "cell": "63490204",
+   "context_cells": 6,
+   "by": "panel",
+   "at": "2026-11-29T03:15:05+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | "
+  },
+  "c18e0cf08d8a": {
+   "shape": "02C90000",
+   "drawn": "0:080004AD 1:080004AD",
+   "cell": "00D801D7",
+   "context_cells": 2,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T00:17:01+00:00"
+  },
+  "c234161e91d2": {
+   "shape": "00CA0000",
+   "drawn": "0:0800045B",
+   "cell": "01F30217",
+   "context_cells": 1,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-26T02:58:21+00:00"
+  },
+  "c2af375d0fdc": {
+   "shape": "029F0006",
+   "drawn": "3:080004EB",
+   "cell": "006E058B",
+   "context_cells": 8,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T05:30:22+00:00"
+  },
+  "c31cc93e1852": {
+   "shape": "01040002",
+   "drawn": "2:0800045C 3:0800016F 8:080004AD",
+   "cell": "01A3028D",
+   "context_cells": 3,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T00:43:46+00:00"
+  },
+  "c4729c0b9b26": {
+   "shape": "00D90000",
+   "drawn": "0:080004AE 1:0800045B",
+   "cell": "01850165",
+   "context_cells": 23,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T20:19:28+00:00"
+  },
+  "c4c61699a54e": {
+   "shape": "01030001",
+   "drawn": "5:0800045B 6:080004AC 7:0800045B",
+   "cell": "0047039D",
+   "context_cells": 136,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-27T05:10:27+00:00"
+  },
+  "c52ffa958018": {
+   "shape": "01910002",
+   "drawn": "0:0800016F 1:0800045C 2:0800045B",
+   "cell": "00AB019A",
+   "context_cells": 3,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T17:58:51+00:00"
+  },
+  "c5cefc88f7b2": {
+   "shape": "01950000",
+   "drawn": "0:0800016F 1:0800045C 2:0800045B",
+   "cell": "00AB017D",
+   "context_cells": 6,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T16:56:16+00:00"
+  },
+  "c62cd118b6d2": {
+   "shape": "01910001",
+   "drawn": "0:0800016F 1:0800045C 2:0800045B",
+   "cell": "00AB0199",
+   "context_cells": 8,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T17:58:36+00:00"
+  },
+  "c6479179802b": {
+   "shape": "02E20000",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:080004AD 4:080004AC",
+   "cell": "634901CA",
+   "context_cells": 4,
+   "by": "panel",
+   "at": "2026-11-29T03:15:05+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | "
+  },
+  "c8ff4913153d": {
+   "shape": "01150001",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "019D012F",
+   "context_cells": 6,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T00:43:32+00:00"
+  },
+  "c983387460e0": {
+   "shape": "01110001",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "01F30149",
+   "context_cells": 1,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-26T16:37:49+00:00"
+  },
+  "c98797af4ab1": {
+   "shape": "02A70006",
+   "drawn": "1:080004EB",
+   "cell": "006E0599",
+   "context_cells": 6,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T05:30:24+00:00"
+  },
+  "c999652858f4": {
+   "shape": "01260001",
+   "drawn": "0:0800016F 1:0800045B 2:080004EA 3:080004EB",
+   "cell": "027D01F1",
+   "context_cells": 7,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-29T03:15:05+00:00"
+  },
+  "ca4eb986be12": {
+   "shape": "01960002",
+   "drawn": "0:0800016F 1:0800045C 2:0800045B",
+   "cell": "00AB0117",
+   "context_cells": 17,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T20:30:40+00:00"
+  },
+  "cc13b37e03d2": {
+   "shape": "02E30001",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:080004AD 4:080004AC",
+   "cell": "634901FB",
+   "context_cells": 1,
+   "agent": [
+    "fit",
+    "lit"
+   ],
+   "by": "agent",
+   "at": "2026-11-29T01:58:10+00:00"
+  },
+  "cc9ce822b669": {
+   "shape": "029F000A",
+   "drawn": "3:080004EB",
+   "cell": "006E058F",
+   "context_cells": 8,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T05:30:23+00:00"
+  },
+  "ccc18a30513a": {
+   "shape": "017F0002",
+   "drawn": "2:080004EA 3:080004EB",
+   "cell": "00F101D9",
+   "context_cells": 41,
+   "by": "panel",
+   "at": "2026-11-28T00:42:56+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | "
+  },
+  "ce06a39e4bd0": {
+   "shape": "00FE0006",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "027D0199",
+   "context_cells": 6,
+   "by": "panel",
+   "at": "2026-11-28T23:28:25+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | "
+  },
+  "ce808d916849": {
+   "shape": "02E10004",
+   "drawn": "5:080004AC 6:080004AD",
+   "cell": "634901E7",
+   "context_cells": 3,
+   "by": "panel",
+   "at": "2026-11-29T03:15:05+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | "
+  },
+  "cf21420c49e8": {
+   "shape": "00FE0006",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "006E040A",
+   "context_cells": 5,
+   "by": "panel",
+   "at": "2026-11-28T23:28:23+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | "
+  },
+  "cf3b595429a7": {
+   "shape": "029F000B",
+   "drawn": "3:080004EB",
+   "cell": "006E0590",
+   "context_cells": 8,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T05:30:23+00:00"
+  },
+  "d1fe570977b2": {
+   "shape": "00CC0000",
+   "drawn": "0:0800045B 1:080004AE",
+   "cell": "00F1053C",
+   "context_cells": 2,
+   "review": "approved",
+   "reason": "",
+   "outcome": "native | dark | ",
+   "by": "panel",
+   "at": "2026-11-29T06:49:42+00:00"
+  },
+  "d39b8f3eb61c": {
+   "shape": "01C90000",
+   "drawn": "0:0800045C 1:08000174",
+   "cell": "5D4C0285",
+   "context_cells": 2,
+   "agent": [
+    "fit",
+    "lit"
+   ],
+   "by": "agent",
+   "at": "2026-11-29T03:47:10+00:00"
+  },
+  "d3f58d23f42c": {
+   "shape": "02EC0005",
+   "drawn": "0:080004AD 1:080004AC 4:080004EB 5:080004EA 6:0800016F",
+   "cell": "006E055D",
+   "context_cells": 2,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T05:54:11+00:00"
+  },
+  "d4c9630abd5f": {
+   "shape": "01010003",
+   "drawn": "2:0800045C 3:0800016F 8:080004AD",
+   "cell": "01A30230",
+   "context_cells": 6,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T05:22:07+00:00"
+  },
+  "d57b3ab89564": {
+   "shape": "01080000",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "00F1053E",
+   "context_cells": 5,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-27T16:10:20+00:00"
+  },
+  "d71793fd2058": {
+   "shape": "01950000",
+   "drawn": "0:0800016F 1:0800045C 2:0800045B",
+   "cell": "00960112",
+   "context_cells": 6,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T16:56:12+00:00"
+  },
+  "d7416ca8d229": {
+   "shape": "01290000",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "00F101C4",
+   "context_cells": 4,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-28T00:42:56+00:00"
+  },
+  "d8cbef2c0a67": {
+   "shape": "057E0000",
+   "drawn": "0:080004AE",
+   "cell": "006E0382",
+   "context_cells": 2,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-29T05:36:41+00:00"
+  },
+  "d8e9c7981596": {
+   "shape": "01950003",
+   "drawn": "0:0800016F 1:0800045C 2:0800045B",
+   "cell": "00AB0184",
+   "context_cells": 6,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T16:56:26+00:00"
+  },
+  "d9658b08c9ea": {
+   "shape": "01030000",
+   "drawn": "0:080004AC 1:080004AC 2:0800045C 3:0800016F",
+   "cell": "0047039C",
+   "context_cells": 136,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-27T05:10:24+00:00"
+  },
+  "da47235d9a7a": {
+   "shape": "01110000",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "01F30271",
+   "context_cells": 1,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-26T06:32:07+00:00"
+  },
+  "da4fa927b1b6": {
+   "shape": "01110001",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "01F3012F",
+   "context_cells": 1,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-26T16:37:49+00:00"
+  },
+  "de6099c15d3d": {
+   "shape": "00FE0000",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "006E0404",
+   "context_cells": 24,
+   "by": "panel",
+   "at": "2026-11-28T23:28:06+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | "
+  },
+  "dfc37660e4c6": {
+   "shape": "011A0002",
+   "drawn": "0:0800045B 1:0800016F 2:080004EB 3:080004EA",
+   "cell": "006E0313",
+   "context_cells": 11,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-28T16:56:05+00:00"
+  },
+  "e027a8da3335": {
+   "shape": "01950001",
+   "drawn": "0:0800016F 1:0800045C 2:0800045B",
+   "cell": "00960120",
+   "context_cells": 3,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T16:56:20+00:00"
+  },
+  "e3ee3d63ede2": {
+   "shape": "01000002",
+   "drawn": "0:080004EB 1:080004EA 2:0800016F 3:0800045B",
+   "cell": "006E03A1",
+   "context_cells": 13,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-27T22:45:49+00:00"
+  },
+  "e40c80dc5844": {
+   "shape": "01070000",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "006E034B",
+   "context_cells": 20,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-27T02:55:35+00:00"
+  },
+  "e4bdc955e41a": {
+   "shape": "02E50000",
+   "drawn": "0:080004AC 1:080004EB 2:080004EA 3:0800016F 4:080004AD",
+   "cell": "6349022C",
+   "context_cells": 1,
+   "agent": [
+    "fit",
+    "lit"
+   ],
+   "by": "agent",
+   "at": "2026-11-29T01:58:10+00:00"
+  },
+  "e9a4115b98ce": {
+   "shape": "01810002",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "027D01A7",
+   "context_cells": 6,
+   "by": "panel",
+   "at": "2026-11-29T03:39:07+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "native | lit | "
+  },
+  "ea3048c37ade": {
+   "shape": "01010002",
+   "drawn": "2:0800045C 3:0800016F 8:080004AD",
+   "cell": "018501E2",
+   "context_cells": 4,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T05:22:01+00:00"
+  },
+  "ec0e377c5aa2": {
+   "shape": "01930001",
+   "drawn": "0:0800016F 1:0800045C 2:0800045B",
+   "cell": "00960124",
+   "context_cells": 2,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T01:12:57+00:00"
+  },
+  "edc6702fd0b8": {
+   "shape": "012A0000",
+   "drawn": "0:080004EA 1:0800016F 2:0800045B 3:080004EB",
+   "cell": "00F10280",
+   "context_cells": 4,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-29T03:39:07+00:00"
+  },
+  "edd3bd869a2f": {
+   "shape": "029F0009",
+   "drawn": "3:080004EB",
+   "cell": "006E058E",
+   "context_cells": 8,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T05:30:22+00:00"
+  },
+  "ef95cd5d9401": {
+   "shape": "01250002",
+   "drawn": "0:080004EB 1:080004EA 2:0800016F 3:0800045B",
+   "cell": "00F101C3",
+   "context_cells": 8,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T00:42:51+00:00"
+  },
+  "f06d1fd134de": {
+   "shape": "00660000",
+   "drawn": "0:0800045B",
+   "cell": "019401DC",
+   "context_cells": 2,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-29T03:56:27+00:00"
+  },
+  "f0f3cbc05d44": {
+   "shape": "01080000",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "00D801DB",
+   "context_cells": 11,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-27T16:10:16+00:00"
+  },
+  "f10fe2d5eb4e": {
+   "shape": "00530000",
+   "drawn": "0:08000174 1:0800045C",
+   "cell": "01E1012A",
+   "context_cells": 3,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-27T22:05:20+00:00"
+  },
+  "f3a6090475b1": {
+   "shape": "02E10002",
+   "drawn": "0:080004EB 1:080004EA 2:0800016F",
+   "cell": "634901E5",
+   "context_cells": 3,
+   "by": "panel",
+   "at": "2026-11-29T03:15:05+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | "
+  },
+  "f3fd7515e9d6": {
+   "shape": "01830003",
+   "drawn": "0:0800016F 1:0800045B 2:080004EA 3:080004EB",
+   "cell": "02CD0112",
+   "context_cells": 6,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-29T03:15:05+00:00"
+  },
+  "f54e6ce267ab": {
+   "shape": "012A0000",
+   "drawn": "0:080004EA 1:0800016F 2:0800045B 3:080004EB",
+   "cell": "00F10264",
+   "context_cells": 3,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-29T03:39:07+00:00"
+  },
+  "f68adcdaf4bc": {
+   "shape": "00450000",
+   "drawn": "0:080004AE 1:0800045B",
+   "cell": "00D80267",
+   "context_cells": 4,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T05:18:19+00:00"
+  },
+  "f6cb32619810": {
+   "shape": "009E0001",
+   "drawn": "1:0800045C 2:08000174",
+   "cell": "8B0401C3",
+   "context_cells": 3,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-29T03:15:05+00:00"
+  },
+  "f89b8564cca1": {
+   "shape": "02E10003",
+   "drawn": "5:080004AC 6:080004AD",
+   "cell": "634901D2",
+   "context_cells": 8,
+   "by": "panel",
+   "at": "2026-11-29T03:15:05+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | "
+  },
+  "f978c29cdd4d": {
+   "shape": "02DF0000",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:080004AC 4:080004AD",
+   "cell": "634901F8",
+   "context_cells": 2,
+   "by": "panel",
+   "at": "2026-11-29T05:36:36+00:00",
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | "
+  },
+  "f9c32ccfae32": {
+   "shape": "01110001",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "01F30209",
+   "context_cells": 1,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-26T16:37:49+00:00"
+  },
+  "f9ce8a511621": {
+   "shape": "01830000",
+   "drawn": "0:0800016F 1:0800045B 2:080004EA 3:080004EB",
+   "cell": "00F102C0",
+   "context_cells": 25,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-29T03:15:05+00:00"
+  },
+  "fa2981ad89cb": {
+   "shape": "01260000",
+   "drawn": "0:0800016F 1:0800045B 2:080004EA 3:080004EB",
+   "cell": "00F1023D",
+   "context_cells": 19,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-29T03:15:05+00:00"
+  },
+  "fa78260f0859": {
+   "shape": "01040003",
+   "drawn": "2:0800045C 3:0800016F 8:080004AD",
+   "cell": "00D801B6",
+   "context_cells": 3,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-28T00:43:53+00:00"
+  },
+  "fafebf37ac66": {
+   "shape": "00CA0000",
+   "drawn": "0:0800045B",
+   "cell": "01F3025B",
+   "context_cells": 1,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-26T02:58:21+00:00"
+  },
+  "fb969c2e92c0": {
+   "shape": "02A70001",
+   "drawn": "0:080004EA 1:080004EB 3:0800045B 4:0800016F",
+   "cell": "006E0594",
+   "context_cells": 1,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T05:30:23+00:00"
+  },
+  "fccaae28338e": {
+   "shape": "00CA0000",
+   "drawn": "0:0800045B",
+   "cell": "01F30216",
+   "context_cells": 3,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-26T02:58:21+00:00"
+  },
+  "fd0953849522": {
+   "shape": "05980004",
+   "drawn": "2:0800016F 6:0800045B 8:080004EB 9:080004EA",
+   "cell": "604B02B1",
+   "context_cells": 8,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | dark | ",
+   "by": "panel",
+   "at": "2026-11-29T03:15:05+00:00"
+  },
+  "fd6e896aeb33": {
+   "shape": "01290000",
+   "drawn": "0:080004EA 1:080004EB 2:0800016F 3:0800045B",
+   "cell": "00F101B2",
+   "context_cells": 5,
+   "review": "approved",
+   "reason": "",
+   "outcome": "dressed | lit | ",
+   "by": "panel",
+   "at": "2026-11-28T00:42:56+00:00"
+  },
+  "fd91d12d5e1d": {
+   "shape": "00B20000",
+   "drawn": "0:08000174 1:0800045C",
+   "cell": "013D0251",
+   "context_cells": 1,
+   "agent": [
+    "fit"
+   ],
+   "by": "agent",
+   "at": "2026-11-28T00:17:01+00:00"
+  }
+ }
+}

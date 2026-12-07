@@ -1,0 +1,71 @@
+{
+  "asset_id": "forest-mushrooms",
+  "authored_revision": 2,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_temperate_corner_accents.py",
+    "export_collection": "AUTHORED_EXPORT",
+    "object": "SM_ForestMushrooms",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Ochre woodland mushrooms",
+  "export": {
+    "format": "glb",
+    "relative_path": "exports/temperate-corner-accents/forest-mushrooms.glb",
+    "sha256": "1bbea5b3df0dccba5f153535a750248425c5abd679ae2766ef5ef55febdd63cc"
+  },
+  "geometry": {
+    "bounds": {
+      "max_m": [
+        0.23,
+        0.2302127,
+        0.3488
+      ],
+      "min_m": [
+        -0.2304253,
+        -0.2306378,
+        0.003
+      ],
+      "size_m": [
+        0.4604253,
+        0.4608505,
+        0.3458
+      ]
+    },
+    "layer": "Micro",
+    "pivot_convention": "bottom-centered",
+    "placement_note": "Collisionless woodland accent; footprint and terrain support checked during placement.",
+    "triangles": 118,
+    "vertices": 73,
+    "wind_color_attribute": "COLOR_0",
+    "wind_color_channel": "A"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "relative_path": "exports/temperate-corner-accents/forest-mushrooms.mesh.json",
+    "schema": "mattekar.authored-static-mesh.v1",
+    "sha256": "522219b9d72640df36a55eb948aea6ea2ca29047c848486f034f4f54c344ef29"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "Original geometric construction. No retail geometry, pixels, textures or reference paths are read.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "Bounded AEAD visual trial; not an accepted production art baseline."
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/temperate-corner-accents/temperate-corner-accents.blend",
+    "scripts/blender/generate_temperate_forest_kit.py",
+    "scripts/blender/generate_temperate_corner_accents.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "integrated"
+}

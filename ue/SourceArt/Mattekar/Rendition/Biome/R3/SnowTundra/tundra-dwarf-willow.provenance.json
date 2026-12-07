@@ -1,0 +1,72 @@
+{
+  "asset_id": "tundra-dwarf-willow",
+  "authored_revision": 7,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_snow_tundra_corner.py",
+    "export_collection": "AUTHORED_EXPORT",
+    "object": "SM_TundraDwarfWillow",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Dwarf willow",
+  "export": {
+    "format": "glb",
+    "relative_path": "exports/snow-tundra-corner/tundra-dwarf-willow.glb",
+    "sha256": "9d2355edc8aad5855f2d4db744d46a5cf6e536804e908e0a0c2382114f0d76a1"
+  },
+  "geometry": {
+    "bounds": {
+      "max_m": [
+        0.3797654,
+        0.3459197,
+        0.5150009
+      ],
+      "min_m": [
+        -0.3761415,
+        -0.3616495,
+        0.0050674
+      ],
+      "size_m": [
+        0.7559069,
+        0.7075692,
+        0.5099336
+      ]
+    },
+    "layer": "Micro",
+    "pivot_convention": "bottom-centered",
+    "placement_note": "Low collisionless alpine accent.",
+    "triangles": 960,
+    "vertices": 660,
+    "wind_color_attribute": "COLOR_0",
+    "wind_color_channel": "A"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "relative_path": "exports/snow-tundra-corner/tundra-dwarf-willow.mesh.json",
+    "schema": "mattekar.authored-static-mesh.v1",
+    "sha256": "539015caf0e53e871b59acc19bcc0eadc656ec7874282001b21b6e2067bc51b6"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "Original geometry and vertex colors from written art direction. No reference pixels, geometry, textures or extracted measurements are inputs.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "Selected for bounded snow/tundra provider trial; not final art acceptance. Decorative only; no gameplay or permanent snow painted onto the assets."
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/snow-tundra-corner/snow-tundra-corner.blend",
+    "scripts/blender/generate_snow_tundra_corner.py",
+    "scripts/blender/generate_temperate_forest_kit.py",
+    "scripts/blender/generate_temperate_spell_botanicals.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "integrated"
+}

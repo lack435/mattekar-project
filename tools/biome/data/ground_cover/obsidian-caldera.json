@@ -1,0 +1,49 @@
+{
+  "schema": "mattekar.ground-cover-region.v1",
+  "id": "obsidian-caldera",
+  "priority": 100,
+  "reason": "The obsidian caldera's north wall as a recipe (ADR 0049 P4): the outcrop field's shelf-led plate clusters over the approved composition, with the world wall kept back to leave it breathing room, and clear ground around the eight authored ledge formations, which stay props.",
+  "revision": 1,
+  "review": "pending: re-expressed in P4a; visual acceptance when the caldera leaves the curated path (P4b)",
+  "layers": [
+    {
+      "id": "outcrop-field",
+      "shapes": [
+        {"kind": "ellipse", "center": [3557600, 4632100], "radii": [6400, 4800]}
+      ],
+      "feather_cm": 1000,
+      "operations": [
+        {"channel": "kit/volcanic-outcrop-field.density", "op": "set", "value": 1.0}
+      ]
+    },
+    {
+      "id": "wall-breathing-room",
+      "shapes": [
+        {"kind": "ellipse", "center": [3557600, 4632100], "radii": [7700, 6400]}
+      ],
+      "feather_cm": 800,
+      "operations": [
+        {"channel": "kit/volcanic-wall.density", "op": "set", "value": 0.0}
+      ]
+    },
+    {
+      "id": "ledges",
+      "shapes": [
+        {"kind": "ellipse", "center": [3550412, 4648429], "radii": [1200, 1200]},
+        {"kind": "ellipse", "center": [3558734, 4632844], "radii": [1200, 1200]},
+        {"kind": "ellipse", "center": [3535604, 4643822], "radii": [1200, 1200]},
+        {"kind": "ellipse", "center": [3561377, 4651069], "radii": [1200, 1200]},
+        {"kind": "ellipse", "center": [3544601, 4655737], "radii": [1200, 1200]},
+        {"kind": "ellipse", "center": [3542109, 4642747], "radii": [1200, 1200]},
+        {"kind": "ellipse", "center": [3567582, 4650950], "radii": [1200, 1200]},
+        {"kind": "ellipse", "center": [3553511, 4649033], "radii": [1200, 1200]}
+      ],
+      "feather_cm": 800,
+      "operations": [
+        {"channel": "kit/volcanic-wall.density", "op": "set", "value": 0.0},
+        {"channel": "kit/volcanic-outcrop-field.density", "op": "set", "value": 0.0},
+        {"channel": "kit/volcanic-relief.density", "op": "set", "value": 0.0}
+      ]
+    }
+  ]
+}

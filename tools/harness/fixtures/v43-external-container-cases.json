@@ -1,0 +1,25 @@
+{
+  "session_cases": [
+    {"name": "inactive", "recipe": "inactive", "expected_valid": true},
+    {"name": "opening", "recipe": "opening", "expected_valid": true},
+    {"name": "active_empty", "recipe": "empty", "expected_valid": true},
+    {"name": "corpse", "recipe": "corpse", "expected_valid": true},
+    {"name": "nested_bag", "recipe": "nested", "expected_valid": true},
+    {"name": "user_close", "recipe": "closed", "reason": 1, "expected_valid": true},
+    {"name": "range_close", "recipe": "closed", "reason": 2, "expected_valid": true},
+    {"name": "server_close", "recipe": "closed", "reason": 3, "expected_valid": true},
+    {"name": "player_epoch_close", "recipe": "closed", "reason": 4, "expected_valid": true},
+    {"name": "duplicate", "recipe": "duplicate", "expected_valid": false},
+    {"name": "missing_parent", "recipe": "missing_parent", "expected_valid": false},
+    {"name": "cycle", "recipe": "cycle", "expected_valid": false},
+    {"name": "overflow", "recipe": "overflow", "expected_valid": false},
+    {"name": "direct_overflow", "recipe": "direct_overflow", "expected_valid": false},
+    {"name": "zero_player", "recipe": "zero_player", "expected_valid": false},
+    {"name": "zero_epoch", "recipe": "zero_epoch", "expected_valid": false},
+    {"name": "depth_overflow", "recipe": "depth_overflow", "expected_valid": false},
+    {"name": "bad_ordinal", "recipe": "bad_ordinal", "expected_valid": false},
+    {"name": "unterminated_root", "recipe": "unterminated_root", "expected_valid": false},
+    {"name": "unterminated_name", "recipe": "unterminated_name", "expected_valid": false},
+    {"name": "bad_terminal", "recipe": "bad_terminal", "expected_valid": false}
+  ]
+}

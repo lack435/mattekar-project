@@ -1,0 +1,188 @@
+---
+title: Making a UI mod
+description: Build, test and package a Mattekar interface mod -- a new panel, a colour theme, or both.
+audience: mod authors
+---
+
+# Making a UI mod
+
+A Mattekar UI mod is a small Unreal Engine content plugin. It can add **panels** to the
+player's screen, built in the editor's widget designer, and **theme overlays** that recolour
+every window. A mod carries no native code: its panels' behaviour is Blueprint logic, and it
+sees the game only through Mattekar's versioned interface API. To install mods instead, see [Installing UI mods](getting-started-players.md).
+
+The repository includes a working example, `ue/Mods/AcSampleUiMod`: a panel that shows the
+interface API's version, and a green-blue theme. This guide makes a mod called `CompassPlus`;
+use your own name throughout.
+
+## What you need
+
+- **Windows** and a machine that can build Unreal Engine 5 (a lot of disk space and time on
+  the first build).
+- **The Mattekar source**, set up with `setup.bat` as
+  [docs/setup.md](https://github.com/lack435/mattekar-project/blob/main/docs/setup.md)
+  describes. That builds the engine and the editor. The engine is a fork of Epic's, so your
+  GitHub account must be linked to Epic Games first; setup.md says how.
+- **Mattekar installed** with Mattekar Setup, to try your mod the way players will.
+- To test a panel in the editor with live game data, a running game server and client
+  ([docs/running.md](https://github.com/lack435/mattekar-project/blob/main/docs/running.md)).
+  Theme overlays don't need one.
+
+There is no separate mod SDK yet: you author inside the Mattekar project.
+
+## 1. Create the mod
+
+Make a folder `ue/Mods/CompassPlus/` with a descriptor `CompassPlus.uplugin`:
+
+```json
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "Compass Plus",
+	"Description": "A bigger compass for Mattekar.",
+	"Category": "Mattekar UI mod",
+	"CreatedBy": "Your name",
+	"CanContainContent": true,
+	"Modules": [],
+	"Plugins": [
+		{ "Name": "AcBridge", "Enabled": true }
+	]
+}
+```
+
+- **The folder name, the file name and the mod's name are the same**, and they become your
+  content path (`/CompassPlus/...`).
+- **Pick a name nobody else uses.** A mod named like any plugin Mattekar ships is refused; a
+  short prefix of your own (`ZedCompassPlus`) keeps you clear.
+- **Keep `"Modules": []`.** A mod with a native code module is refused; Blueprint logic is
+  fine.
+- Leave out `EnabledByDefault`. The sample sets it to `false` only to keep itself out of
+  Mattekar's own builds; the packaging step enables every mod it packages.
+
+Start the editor and the mod appears in the Content Browser under its name.
+
+## 2. Make a panel
+
+1. In the Content Browser, create a **Widget Blueprint** in your mod's `UI` folder and pick
+   **AcHudPanel** as its parent class. Every mod panel must derive from it; Mattekar skips
+   any other class.
+2. Design it in the widget designer. Mattekar's own styled controls are under the
+   **Mattekar** palette category.
+3. In the graph, get the game's data from **Get Ui Model**. That's the only way in:
+   - **Gate on Get Ui Model Version.** The API only grows, and a newer Mattekar never removes
+     what you use.
+   - **Subscribe to events** such as **On Selection Changed**, **On Combat Hit**,
+     **On Chat Message**.
+   - **Read** getters such as **Get Selection** and **Get Radar**.
+   - **Act** only through the provided actions (**Select**, **Examine**, **Send Chat**).
+
+The full list of events, getters and actions, with the version each arrived in, is in
+[The contract mods build against](https://github.com/lack435/mattekar-project/blob/main/docs/ui-mods.md#the-contract-mods-build-against).
+
+## 3. Make a theme (optional)
+
+Create a **Data Asset** of class **Mattekar UI Theme Overlay** in your mod. Under **Colors**,
+map theme tokens (`color.accent`, `button.fill`, and so on) to colours (`#rrggbb`, a palette
+name, or `base@alpha`), each with a normal and a high-contrast value. Leave a value empty to
+keep Mattekar's.
+
+- **A wrong value costs only that value:** Mattekar keeps its own colour for that token.
+- **Legibility is checked:** if a colour pair falls below the readability rules, Mattekar
+  warns but still applies it. Check yours.
+
+The tokens and rules are in
+[Theme overlays](https://github.com/lack435/mattekar-project/blob/main/docs/ui-mods.md#theme-overlays).
+
+## 4. Declare what the mod adds
+
+Create `ue/Mods/CompassPlus/Config/DefaultCompassPlus.ini`. Mattekar reads this file to
+register your mod, so players never edit a settings file:
+
+```ini
+[UiMod]
+MinUiModelVersion=14
++WidgetClasses=/CompassPlus/UI/WBP_Compass.WBP_Compass_C
++ThemeOverlays=/CompassPlus/UI/DA_CompassTheme.DA_CompassTheme
+```
+
+- **`MinUiModelVersion`** is the lowest interface API version your mod needs. An older
+  Mattekar skips the mod's additions with a warning.
+- **Paths** are the asset path plus `.AssetName`; a widget class adds `_C`. List only what
+  you made.
+
+## 5. Try it in the editor
+
+The editor doesn't load mods from their declarations, so it never shows the sample by
+surprise. To see yours while you work, list it in `ue/Config/DefaultGame.ini` on your own
+machine, and don't share or commit that change:
+
+```ini
+[/Script/AcBridge.AcUiModDomain]
++ModWidgetClasses=/CompassPlus/UI/WBP_Compass.WBP_Compass_C
+
+[/Script/AcBridge.AcUiThemeSettings]
++ThemeOverlays=/CompassPlus/UI/DA_CompassTheme.DA_CompassTheme
+```
+
+Theme overlays apply as soon as the editor starts. Panels appear in Play-In-Editor once a
+character is in the world.
+
+## 6. Get the mod kit for your target release
+
+A mod is built against the Mattekar release players run. Each release publishes a **mod
+kit**, a zip of a few megabytes:
+
+```
+https://download.mattekar.ac/player/releases/VERSION/modkit.zip
+```
+
+`VERSION` looks like `2026.10.06.1`. Your own install's version is in
+`%LocalAppData%\Mattekar\current.json`. Build against the oldest release you want to
+support: a mod keeps working in later releases until something it uses is removed or
+renamed, or Mattekar moves to a new engine version.
+
+## 7. Build and package
+
+Building uses the Development editor (`MattekarEditor Win64 Development`); build it once if
+you've only used another configuration. Then, from the repository folder:
+
+```
+py tools\ui_mod_pak.py cook ue\Mods\CompassPlus\CompassPlus.uplugin --kit C:\Downloads\modkit.zip
+mkdir C:\ModRelease
+py tools\ui_mod_pak.py install ue\Mods\CompassPlus\CompassPlus.uplugin --root C:\ModRelease
+```
+
+`--root` must be an existing folder (any empty one will do).
+
+- **`cook`** checks that the kit matches your engine, then builds the mod. A kit from a
+  different engine is refused, since players' Mattekar would refuse the mod too.
+- **`install --root`** writes the finished mod to `C:\ModRelease\Mods\CompassPlus\`: its
+  descriptor, its config file and its packaged content.
+
+Zip **that `CompassPlus` folder**, and that zip is what you share.
+
+## 8. Test it like a player
+
+Install straight into your own Mattekar and start it:
+
+```
+py tools\ui_mod_pak.py install ue\Mods\CompassPlus\CompassPlus.uplugin --root %LocalAppData%\Mattekar
+```
+
+Then run Mattekar Setup and choose **Your mods**. It should say **Loaded the last time
+Mattekar started**. If it doesn't, it shows the reason, and
+[Installing UI mods](getting-started-players.md#when-a-mod-doesnt-load) explains each one.
+
+## Before you share it
+
+- [ ] The folder, the `.uplugin` and the mod have the same, distinctive name.
+- [ ] `"Modules": []`, and the descriptor doesn't disable the mod.
+- [ ] `Config/DefaultCompassPlus.ini` lists every panel and theme, with `MinUiModelVersion`
+      set to what you use.
+- [ ] Built with `--kit` against the oldest release you support.
+- [ ] Tested from a fresh `install --root`, with **Your mods** showing it loaded.
+- [ ] Your theme still reads well with High Contrast on.
+
+When a new Mattekar release moves to a newer engine, download its kit, build again and
+share the new zip.

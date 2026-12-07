@@ -1,0 +1,288 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Blueprint/UserWidget.h"
+#include "AcUiModel.h" // FAcUiSelection + UAcUiModel (the mod API this HUD binds to)
+#include "AcHudPanel.h"
+#include "Kit/AcUiRichTooltip.h"
+#include "Misc/Optional.h"
+#include "AcTargetHud.generated.h"
+
+class UBorder;
+class UTextBlock;
+class UProgressBar;
+class UButton;
+class UWidget;
+class UCanvasPanelSlot;
+class USizeBox;
+class UAcUiButton;
+class UAcUiLevelFrame;
+class UAcUiSection;
+class UAcUiInventoryModel;
+class UAcMagicModel;
+struct FAcUiInventoryDetail;
+struct FAcWorldNameEntry;
+struct FAcUiPayload;
+
+/**
+ * ADR 0046 P4 (#2211): the target frame's decisions, pure so they are tested without a viewport
+ * (Mattekar.UI.TargetHud.*). UAcTargetHudDomain and UAcTargetHudWidget apply them.
+ */
+namespace AcTargetHud
+{
+	/**
+	 * The frame's leading-edge accent for the object Iid: its radar pip's accent when it is a radar contact
+	 * (UAcUiModel::ContactAccentColor), else horn gold (color.accent: an inventory item, an object past the
+	 * radar's range); unset when Iid is not the model's valid selection (nothing to accent).
+	 */
+	TOptional<FLinearColor> ResolveAccent(const UAcUiModel& Model, int64 Iid);
+
+	/** #3173: what the Details say while the player's Examine has no answer and no appraisal of the selection is known. */
+	enum class EDetailsWait : uint8
+	{
+		/** Not waiting: the Details show the selection's appraisal, or nothing. */
+		None,
+		/** The Examine was sent and its answer has not come. */
+		Appraising,
+		/** The answer did not come in time (the server did not answer, or the request never left). */
+		NoAnswer,
+	};
+
+	/**
+	 * Whether the frame's Details section is expanded, kept for the session only (never saved). It starts
+	 * collapsed and changes only by the player's header click, or by their Examine click for the selection
+	 * shown, which expands it at once (#3173, as retail's Examine opens its panel on the click) and waits for
+	 * the answer. An appraisal never opens or closes it by itself (the Inventory's background appraisal, the
+	 * world tooltip's, the answer to an Examine the player has since collapsed).
+	 */
+	struct FDetailsState
+	{
+		/** The selection changed to Iid: a wait for another object's answer ends. */
+		void OnSelection(int64 Iid);
+		/**
+		 * The player clicked Examine with Iid selected, at Now (seconds): the section expands and waits for the
+		 * answer. False (nothing changes) when Iid is not the selection shown.
+		 */
+		bool OnExamine(int64 Iid, double Now);
+		/** An appraisal for Iid arrived. True when it answers the player's Examine (the wait ends). */
+		bool OnAppraisal(int64 Iid);
+		/** The time is Now: true when the answer's deadline just passed (the wait reads no answer). */
+		bool OnTick(double Now);
+		/** The player clicked the section's header. */
+		void OnHeaderToggled(bool bInExpanded) { bExpanded = bInExpanded; }
+
+		bool IsExpanded() const { return bExpanded; }
+		EDetailsWait GetWait() const { return Wait; }
+
+	private:
+		int64 ShownIid = 0;
+		int64 ExamineIid = 0;
+		double AnswerDeadline = 0.0;
+		EDetailsWait Wait = EDetailsWait::None;
+		bool bExpanded = false;
+	};
+
+	/**
+	 * #2290: what the frame's Take offers for a ground stack of StackCount (0: not a ground stack): part of
+	 * it, from 1 to all but one (the whole stack is an ordinary pickup), starting at half.
+	 */
+	struct FGroundTakeOffer
+	{
+		bool bOffered = false;
+		int32 Maximum = 0;
+		int32 Initial = 0;
+	};
+	FGroundTakeOffer MakeGroundTakeOffer(int32 StackCount);
+
+	/**
+	 * #6566: how a title writes its numbers. Grouped by the locale ("2,370": the target frame, and retail's
+	 * examination window, which writes the count with thousands commas) or Plain, retail's toolbar "%d" ("2370").
+	 */
+	enum class ETitleDigits : uint8
+	{
+		Grouped,
+		Plain,
+	};
+
+	/**
+	 * #2299: the frame's title, as retail's toolbar names its selection (gmToolbarUI::HandleSelectionChanged,
+	 * RVA 0xC0010: "%d %hs", the stack's count and its NAME_APPROPRIATE name, for a stack of more than one).
+	 * "25 Pyreals" when the client's name for the object (QueriedName, the world-name query's) comes with a
+	 * count above one; otherwise SelectionName, the selection channel's.
+	 *
+	 * #2301: a coin stack the player owns (OwnedCoinTotal above 0: the player's coin total) reads retail's
+	 * "%d %hs (of %d)" (RVA 0x3B58B8), whatever its count: "2,370 Pyreals (of 5,120)", "1 Pyreal (of 1)",
+	 * the singular SelectionName for one, QueriedName (the plural) for more; with no plural yet, as above.
+	 * Digits says how both numbers are written ("2370 Pyreals (of 5120)" when Plain).
+	 */
+	FText MakeTitle(const FString& SelectionName, const FString& QueriedName, int32 StackCount, int64 OwnedCoinTotal,
+		ETitleDigits Digits = ETitleDigits::Grouped);
+	/**
+	 * #2301: the frame's title for the selection Iid (SelectionName, the selection channel's) from the
+	 * world-name query's Entry for it (null: none) and the player's Inventory (null: none): MakeTitle with
+	 * the query's name and count, or, for a Pyreal stack the Inventory holds, its count there and the
+	 * player's coin total.
+	 */
+	FText MakeSelectionTitle(const FString& SelectionName, const FAcWorldNameEntry* Entry,
+		const UAcUiInventoryModel* Inventory, int64 Iid, ETitleDigits Digits = ETitleDigits::Grouped);
+}
+
+/**
+ * The target/selection HUD (ADR 0013 P1; ADR 0046 P4, #2211): the selected object's name with a
+ * leading-edge accent in its radar pip's colour (horn gold off the radar; a stack's title is its count and
+ * plural name, "25 Pyreals", #2299), its health, an Examine action,
+ * a Take action for part of a stack on the ground (#2290: the Inventory opens and asks how many, then
+ * takes that many into a pack), and a collapsed Details section holding the appraisal's full detail as rich tooltip lines
+ * (for an item, everything retail's examine panel shows: AcTargetAppraisalContent). Hidden
+ * (collapsed) while nothing is validly selected. The native build is the default; a skin subclass may
+ * BindWidget the named parts (NameText, HealthBar, ExamineButton, AppraisalDetailsPanel,
+ * AppraisalDetailsText) and restyle them, and RebuildWidget builds the native tree only into an empty one.
+ */
+UCLASS(Blueprintable)
+class ACBRIDGE_API UAcTargetHudWidget : public UAcHudPanel
+{
+	GENERATED_BODY()
+	/** Automation tests bind the models the bridge subsystem would (Private/AcTargetHudTestAccess.h). */
+	friend struct FAcTargetHudWidgetTestAccess;
+
+public:
+	/** Sets the panel id, which UAcUiWindowManager::Present reads before construction. */
+	UAcTargetHudWidget(const FObjectInitializer& ObjectInitializer);
+	//~ UUserWidget
+	virtual void NativeConstruct() override;
+	virtual void NativeDestruct() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+
+	/** The leading-edge accent (UAcTargetHudDomain pushes it each frame); repaints only on a change. */
+	void SetAccent(const TOptional<FLinearColor>& Accent);
+	/** What the Details section shows now (empty while no matching appraisal is shown). */
+	const FAcUiRichTooltipContent& GetDetailsContent() const { return DetailsContent; }
+	/** The level the header's framed box shows (0: none: no matching appraisal said, or not a creature). */
+	int32 GetShownLevel() const;
+	/** The header's framed box shows "???": the selection is a creature or player whose level is not known yet. */
+	bool IsShowingUnknownLevel() const;
+
+protected:
+	/** Build a functional default tree (target summary + Examine + appraisal) without an asset. */
+	virtual TSharedRef<SWidget> RebuildWidget() override;
+
+private:
+	/** Bound to UAcUiModel::OnSelectionChanged (must be UFUNCTION for a dynamic delegate). */
+	UFUNCTION()
+	void HandleSelectionChanged(const FAcUiSelection& Selection);
+
+	/** Bound to UAcUiModel::OnAppraisal. */
+	UFUNCTION()
+	void HandleAppraisal(const FAcUiAppraisal& Appraisal);
+
+	/** Bound to the Examine button. */
+	UFUNCTION()
+	void HandleExamineClicked();
+
+	/** Bound to the inventory model's OnDetailChanged: the selection's detail record refreshes the section. */
+	UFUNCTION()
+	void HandleDetailChanged(const FAcUiInventoryDetail& Detail);
+
+	/** Bound to the Magic model: a spell's name arriving refreshes the section. */
+	UFUNCTION()
+	void HandleMagicChanged();
+
+	void HandleDetailsExpansionChanged(UAcUiSection& Section, bool bExpanded, const FAcUiPayload& Payload);
+
+	/** #2290: Take has the Inventory ask how many of the selected ground stack. */
+	UFUNCTION()
+	void HandleTakeClicked();
+	/** #2290: the selected ground stack's count as the world tooltip's name query knows it (0: none). */
+	int32 FindSelectedGroundStackCount() const;
+	/** #2290: show Take only for a ground stack of more than one. */
+	void RefreshTake();
+	/** #3019: Trade asks the server to open a trade with the selected player. */
+	UFUNCTION()
+	void HandleTradeClicked();
+	/** #3019: the selection is another player the client has in range (its nameplate roster's player bit). */
+	bool IsSelectedOtherPlayer() const;
+	/** #3019: show Trade only for another player, while no trade is open. */
+	void RefreshTrade();
+	/** #2299: the title (MakeTitle) from the selection and the name query's entry for it; sets it on a change. */
+	void RefreshTitle();
+	/** The header's level box: the known level, "???" for a creature or player still unknown, else none. */
+	void RefreshLevel();
+
+	/** Push a selection snapshot into the widgets + panel visibility. */
+	void ApplySelection(const FAcUiSelection& Selection);
+	/** Show a matching structured appraisal, or collapse the details panel. */
+	void ApplyAppraisal(const FAcUiAppraisal& Appraisal);
+	void PaintAccent();
+	/**
+	 * Keep the details' height within the room above the world tooltip's zone (it scrolls past that), from the paint
+	 * that shows a change (#2475 S2, UAcHudPanel::NativeSettleMeasure).
+	 */
+	bool NativeSettleMeasure() override;
+	/** Where the details' top was laid out by the last settle pass, in the panel's layout units (an Edit HUD move asks again). */
+	double DetailsTop = 0.0;
+	/** The spell-icon residency the details were built at: a spell's authored icon that lands later rebuilds them. */
+	uint64 DetailsSpellIconGeneration = 0;
+
+	/** Selected object's name. BindWidgetOptional: a designer asset may supply a styled TextBlock;
+	 *  otherwise RebuildWidget constructs one into this pointer. */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> NameText;
+
+	/** Target health fill [0,1]. BindWidgetOptional, same fallback as NameText. */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UProgressBar> HealthBar;
+
+	/** Requests a fresh appraisal for the selected iid (the native build's is a kit button, TargetExamine). */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UButton> ExamineButton;
+
+	/** Shown only with an appraisal matching the selection; the native build's is the Details section. */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> AppraisalDetailsPanel;
+
+	/** A skin's appraisal text (the Details lines as plain text, FAcUiRichTooltipContent::ToText). */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> AppraisalDetailsText;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAcUiSection> DetailsSection = nullptr;
+	UPROPERTY(Transient)
+	TObjectPtr<USizeBox> DetailsBox = nullptr;
+	UPROPERTY(Transient)
+	TObjectPtr<UAcUiRichTooltip> DetailsBody = nullptr;
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> AccentBar = nullptr;
+	/** #2290 (native build only): Take, beside Examine. */
+	UPROPERTY(Transient)
+	TObjectPtr<UAcUiButton> TakeButton = nullptr;
+	/** Native build only: the level in retail's framed box at the name's end (TargetLevel). */
+	UPROPERTY(Transient)
+	TObjectPtr<UAcUiLevelFrame> LevelFrame = nullptr;
+	/** #3019 (native build only): Trade, beside Examine, for another player. */
+	UPROPERTY(Transient)
+	TObjectPtr<UAcUiButton> TradeButton = nullptr;
+
+	/** Model whose selection/appraisal delegates are bound (cached for symmetric unbinding). */
+	UPROPERTY(Transient)
+	TObjectPtr<UAcUiModel> BoundModel;
+	UPROPERTY(Transient)
+	TObjectPtr<UAcUiInventoryModel> BoundInventoryModel = nullptr;
+	UPROPERTY(Transient)
+	TObjectPtr<UAcMagicModel> BoundMagicModel = nullptr;
+
+	/** Selection currently rendered; appraisal responses are iid-correlated against it. */
+	FAcUiSelection DisplayedSelection;
+	FAcUiRichTooltipContent DetailsContent;
+	TOptional<FLinearColor> AccentColor;
+	/** The Details section's session state. */
+	AcTargetHud::FDetailsState DetailsState;
+
+	/**
+	 * Guards the one-time palette registration of the bound parts. RebuildWidget can run again
+	 * on a viewport Z-order transition; RegisterText appends, so re-registering the persistent
+	 * NameText/AppraisalDetailsText each time would grow the style registry.
+	 */
+	bool bBoundPartsRegistered = false;
+	/** ADR 0046 P5-1: Edit HUD shows the frame as a placeholder while nothing is selected. */
+	FDelegateHandle EditHudChangedHandle;
+};

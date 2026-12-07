@@ -1,0 +1,9 @@
+#pragma once
+#include "CoreTypes.h"
+class AActor;
+class UInstancedStaticMeshComponent;
+UInstancedStaticMeshComponent* AddHoltburgCommonStones(AActor& Owner, uint32 Word, bool bVisible);
+UInstancedStaticMeshComponent* AddHoltburgContact(AActor& Owner, uint32 Word, bool bGrass);
+// The stones are built on a hidden staging actor with their camera body prepared but its query off,
+// so they cannot stop the camera before they draw (#2804). Turn the query on when the actor reveals.
+void RevealHoltburgStoneCamera(AActor& Owner);

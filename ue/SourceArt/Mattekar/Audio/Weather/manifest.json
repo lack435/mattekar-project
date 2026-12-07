@@ -1,0 +1,20 @@
+{
+ "sounds": [
+  {
+   "file": "rain.wav",
+   "role": "rain"
+  },
+  {
+   "file": "thunder_near_1.wav",
+   "role": "thunder_near"
+  },
+  {
+   "file": "thunder_near_2.wav",
+   "role": "thunder_near"
+  },
+  {
+   "file": "thunder_far_1.wav",
+   "role": "thunder_far"
+  }
+ ]
+}

@@ -1,0 +1,291 @@
+#ifndef AC_WATER_WAKE_INCLUDED
+#define AC_WATER_WAKE_INCLUDED
+
+// Issue #1581 wading wake, drawn INTO the dedicated water surface (M_AcWaterSurface, built by
+// ue/Tools/import_assets_water.py) as a normal perturbation plus foam. Nothing here moves a
+// vertex: the surface mesh has one vertex per 24 m cell, so the wake cannot live in geometry, and
+// because it is shaded on the surface's own pixels it can never float above or sink under it.
+//
+// UAcWaterDomain (FAcWaterWadingWakeV1) binds, per MID of the water regions near the player:
+//   Body   = (x, y, z world-origin-relative cm of the waterline at the body, body radius cm);
+//            radius 0 = no wake on this MID.
+//   Motion = (heading x, heading y, body speed cm/s, churn intensity 0..1).
+//   Shape  = (crumb lifetime s, ring speed cm/s, depth 0..1, fastest live speed cm/s -- the body
+//            now or any crumb still alive, which sizes the reach).
+//   Crumbs = where the body has been: (x, y world-origin-relative cm, birth time on the water
+//            clock, strength 0..1); strength 0 = empty slot.
+// Every crumb is a ring expanding from where the body was; dropped along the path, the rings
+// interfere into the V wake behind a moving body (half-angle asin(ring speed / body speed)) and
+// follow its turns; the churned foam is a band through consecutive crumbs up to the body, which
+// stays where it was churned and thins out as it ages. Standing still the runtime drops a crumb now and then: a gentle ring.
+
+#define AC_WATER_WAKE_CRUMBS 12
+
+// Lattice-cell gradient from an integer hash (pcg2d): no frac-sin banding, no visible period.
+float2 AcWaterWakeGradient(float2 Cell)
+{
+	uint2 V = asuint(int2(Cell)) * 1664525u + 1013904223u;
+	V.x += V.y * 1664525u;
+	V.y += V.x * 1664525u;
+	V ^= V >> 16u;
+	V.x += V.y * 1664525u;
+	V.y += V.x * 1664525u;
+	V ^= V >> 16u;
+	float Angle = float(V.x ^ V.y) * (6.2831853 / 4294967296.0);
+	return float2(cos(Angle), sin(Angle));
+}
+
+// Gradient (Perlin) noise, roughly -0.7..0.7. Unlike value noise it has no bright/dark lattice
+// points, so the square cell grid does not show through.
+float AcWaterWakeGradientNoise(float2 P)
+{
+	float2 C = floor(P);
+	float2 F = P - C;
+	float2 U = F * F * F * (F * (F * 6.0 - 15.0) + 10.0);
+	float N00 = dot(AcWaterWakeGradient(C), F);
+	float N10 = dot(AcWaterWakeGradient(C + float2(1.0, 0.0)), F - float2(1.0, 0.0));
+	float N01 = dot(AcWaterWakeGradient(C + float2(0.0, 1.0)), F - float2(0.0, 1.0));
+	float N11 = dot(AcWaterWakeGradient(C + float2(1.0, 1.0)), F - float2(1.0, 1.0));
+	return lerp(lerp(N00, N10, U.x), lerp(N01, N11, U.x), U.y);
+}
+
+float2 AcWaterWakeRotate(float2 P, float Angle)
+{
+	float S = sin(Angle);
+	float C = cos(Angle);
+	return float2(C * P.x - S * P.y, S * P.x + C * P.y);
+}
+
+// The foam lace, 0..1 around 0.5: three octaves of gradient noise, each rotated off the others'
+// grid at a non-integer size ratio, over a slow low-frequency warp, so a large sheet of foam
+// never reads as a tiled pattern. P is world-origin-relative cm; drifts slowly with the clock.
+float AcWaterWakeLace(float2 P, float Clock)
+{
+	float2 Warp = float2(
+		AcWaterWakeGradientNoise(P * 0.0071 + float2(3.1, Clock * 0.05)),
+		AcWaterWakeGradientNoise(P * 0.0071 + float2(-Clock * 0.04, 7.7)));
+	P += Warp * 60.0;
+	float N = 0.55 * AcWaterWakeGradientNoise(AcWaterWakeRotate(P, 0.47) * 0.035 +
+	                                          float2(Clock * 0.12, -Clock * 0.09))
+	        + 0.30 * AcWaterWakeGradientNoise(AcWaterWakeRotate(P, 1.93) * 0.083 +
+	                                          float2(-Clock * 0.21, Clock * 0.16))
+	        + 0.15 * AcWaterWakeGradientNoise(AcWaterWakeRotate(P, 3.31) * 0.197 +
+	                                          float2(Clock * 0.3, Clock * 0.23));
+	return saturate(0.5 + 0.9 * N);
+}
+
+// --- Foam tuning --------------------------------------------------------------------------------
+// Iterate live: edit, then `recompileshaders material M_AcWaterSurface` in the editor console.
+//
+// How white the foam is where there IS foam (0..1). Does not change how much of the water is
+// covered -- that is COVERAGE.
+#define AC_WATER_WAKE_FOAM_OPACITY 0.95
+// How much of the churned area carries foam: scales the churn density everywhere (bow collar,
+// trail, ring crests). Higher = more of the band is foam and it holds together longer; lower =
+// sparser lace that breaks up sooner.
+#define AC_WATER_WAKE_FOAM_COVERAGE 0.45
+// Edge softness of each foam patch against the lace noise: small = crisp islands with hard holes,
+// large = soft, milky patches.
+#define AC_WATER_WAKE_FOAM_SOFTNESS 0.5
+// Size of the foam patches (the lace noise scale): higher = smaller, busier patches.
+#define AC_WATER_WAKE_FOAM_PATCH_SCALE 0.8
+// How fast the churn dies away, per second of age; deeper water holds it longer by DEPTH_HOLD.
+#define AC_WATER_WAKE_FOAM_DECAY 0.8
+#define AC_WATER_WAKE_FOAM_DEPTH_HOLD 0.5
+// How much the churn thins as the band fans out: 0 = spreading keeps it as dense, 1 = the same
+// foam spread over the wider band (thins in proportion to the widening).
+#define AC_WATER_WAKE_FOAM_DILUTION 0.35
+
+// Foam coverage from a churn density (0..1) and a lace noise (0..1): dense churn is nearly solid,
+// and as it thins only the lace peaks survive, spread over the whole patch.
+float AcWaterWakeFoamFromDensity(float Density, float Lace)
+{
+	return saturate((Lace + Density * AC_WATER_WAKE_FOAM_COVERAGE - 1.0) /
+		AC_WATER_WAKE_FOAM_SOFTNESS);
+}
+
+// A crumb's .w packs whole tens of cm/s of the body's speed when it was dropped with its
+// strength * 0.99 in the fraction (UAcWaterDomain's binding); 0 is an empty slot.
+float AcWaterWakeCrumbStrength(float W) { return saturate(frac(W) / 0.99); }
+float AcWaterWakeCrumbSpeed(float W) { return floor(W) * 10.0; }
+float AcWaterWakePackCrumb(float Strength, float Speed)
+{
+	return floor(max(Speed, 0.0) / 10.0) + saturate(Strength) * 0.99;
+}
+
+// ----------------------------------------------------------------------------------------------
+
+// A faster body throws a bigger wave: the ring spreads at a share of the body's speed (never
+// slower than the calm ripple speed), so the V behind it keeps its angle at any speed, and the
+// churned band widens with it. Keep both shares <= 1: UAcWaterDomain chooses which water regions
+// to bind from a reach that assumes they are (WadingWakeReachCm).
+#define AC_WATER_WAKE_RING_SPEED_SHARE 0.45
+#define AC_WATER_WAKE_FOAM_SPREAD_SHARE 0.48
+#define AC_WATER_WAKE_FOAM_SPREAD_MIN 45.0
+
+// Returns the foam (0..1) and adds the wake's height-field gradient (dh/dx, dh/dy, unitless) to
+// InOutGrad; the caller turns the gradient into the tangent-space normal.
+float AcWaterWadingWake(float3 P, float Clock, float4 Body, float4 Motion, float4 Shape,
+	float4 Crumbs[AC_WATER_WAKE_CRUMBS], inout float2 InOutGrad)
+{
+	float R = Body.w;
+	if (R <= 1.0)
+	{
+		return 0.0;
+	}
+	float Life = max(Shape.x, 0.1);
+	float RingSpeed = Shape.y;
+	float Depth01 = saturate(Shape.z);
+	// Everything the wake can reach: the oldest ring around the farthest crumb.
+	float2 Q = P.xy - Body.xy;
+	float Speed = max(Motion.z, 0.0);
+	// Sized by the fastest live speed, not the body's current one: after a run stops, the crumbs
+	// it dropped keep their run-sized rings and trail until they fade.
+	float ReachSpeed = max(Speed, Shape.w);
+	float Reach = R + max(RingSpeed, AC_WATER_WAKE_RING_SPEED_SHARE * ReachSpeed) * Life +
+		ReachSpeed * Life +
+		max(AC_WATER_WAKE_FOAM_SPREAD_MIN, AC_WATER_WAKE_FOAM_SPREAD_SHARE * ReachSpeed) * Life + 150.0;
+	if (dot(Q, Q) > Reach * Reach || abs(P.z - Body.z) > 250.0)
+	{
+		return 0.0;
+	}
+
+	float Foam = 0.0;
+	float2 Grad = float2(0.0, 0.0);
+
+	// Churned water breaks into patches that boil slowly in place (world-anchored). Kept coarse
+	// and slow on purpose: thresholding fine, fast noise makes ageing foam crawl and flicker.
+	float Lace = AcWaterWakeLace(P.xy * AC_WATER_WAKE_FOAM_PATCH_SCALE, Clock);
+
+	// --- Bow: a collar of churn piled against the body, heaviest ahead and at the sides. ---
+	float I = saturate(Motion.w);
+	float2 Dir = Motion.xy;
+	if (I > 0.0)
+	{
+		float r = max(length(Q), 1e-3);
+		float2 Radial = Q / r;
+		float Ahead = dot(Radial, Dir);
+		float Front = 0.35 + 0.65 * saturate(0.5 + 0.5 * Ahead);
+		float Outer = R * 1.2 + 10.0 + 30.0 * I;
+		float Collar = smoothstep(R * 0.5, R * 0.9, r) * (1.0 - smoothstep(R * 1.0, Outer, r));
+		Foam = max(Foam, AcWaterWakeFoamFromDensity(1.2 * I * Collar * Front, Lace));
+		// The bow wave itself: a crest standing just off the body, pushed out ahead.
+		float CrestR = R * 1.1 + 10.0 * I;
+		float W = R * 0.35 + 8.0;
+		float U = (r - CrestR) / W;
+		float HeightCm = 8.0 * I * Front * exp(-U * U);
+		Grad += Radial * (-2.0 * U / W) * HeightCm;
+	}
+
+	// --- Crumbs: expanding rings from where the body has been. ---
+	float NewestBirth = -1e9;
+	int Newest = -1;
+	for (int i = 0; i < AC_WATER_WAKE_CRUMBS; i++)
+	{
+		float4 Crumb = Crumbs[i];
+		float Strength = AcWaterWakeCrumbStrength(Crumb.w);
+		float Age = Clock - Crumb.z;
+		if (Strength <= 0.0 || Age < 0.0 || Age >= Life)
+		{
+			continue;
+		}
+		if (Crumb.z > NewestBirth)
+		{
+			NewestBirth = Crumb.z;
+			Newest = i;
+		}
+		float2 D = P.xy - Crumb.xy;
+		float r = length(D);
+		float Fade = 1.0 - Age / Life;
+		Fade *= Fade;
+		float CrumbRingSpeed = max(RingSpeed,
+			AC_WATER_WAKE_RING_SPEED_SHARE * AcWaterWakeCrumbSpeed(Crumb.w));
+		float Rho = R * 0.6 + CrumbRingSpeed * Age;
+		// A short packet of ripples riding the ring front, spreading as it travels; faster
+		// (bigger) waves are longer.
+		float Scale = sqrt(CrumbRingSpeed / max(RingSpeed, 1.0));
+		float Width = (10.0 + 14.0 * Age) * Scale;
+		float U = r - Rho;
+		if (abs(U) < 3.0 * Width)
+		{
+			float Env = exp(-(U * U) / (Width * Width));
+			float Lambda = (24.0 + 10.0 * Age) * Scale;
+			float K = 6.2831853 / Lambda;
+			// Ripple height in cm; energy spreads over a growing circumference.
+			float AmpCm = 4.0 * Strength * Fade * sqrt(saturate((R * 0.6 + 20.0) / (Rho + 20.0)));
+			float2 Radial = D / max(r, 1e-3);
+			Grad += Radial * (-K * sin(K * U)) * Env * AmpCm;
+			// A young ring front carries a thin broken line of foam, so the V reads from above.
+			float Crest = Env * saturate(cos(K * U)) * exp(-Age * 2.5);
+			Foam = max(Foam, AcWaterWakeFoamFromDensity(0.55 * Strength * Crest, Lace));
+		}
+	}
+
+	// --- Churned trail: one continuous band through consecutive crumbs, up to the body. ---
+	// Slot i+1 is the next crumb dropped after slot i unless the buffer wrapped or the body
+	// paused (a gap longer than MaxGapSeconds) or jumped (a segment longer than MaxSegmentCm).
+	const float MaxGapSeconds = 0.4;
+	// Generous: a crumb every ~0.17 s is 1.7 m apart at 10 m/s, and a real teleport resets the
+	// crumbs on the CPU anyway. (150 cm here dropped the whole trail of a fast runner.)
+	const float MaxSegmentCm = 800.0;
+	for (int j = 0; j < AC_WATER_WAKE_CRUMBS; j++)
+	{
+		float4 A = Crumbs[j];
+		float4 B;
+		if (j == Newest)
+		{
+			// The newest crumb joins the body while it is still moving.
+			if (Motion.z <= 15.0 || Clock - A.z > MaxGapSeconds)
+			{
+				continue;
+			}
+			B = float4(Body.xy, Clock,
+				AcWaterWakePackCrumb(max(I, AcWaterWakeCrumbStrength(A.w)), Speed));
+		}
+		else
+		{
+			B = Crumbs[(j + 1) % AC_WATER_WAKE_CRUMBS];
+			if (B.w <= 0.0 || B.z <= A.z || B.z - A.z > MaxGapSeconds)
+			{
+				continue;
+			}
+		}
+		if (A.w <= 0.0 || Clock - A.z >= Life)
+		{
+			continue;
+		}
+		float2 AB = B.xy - A.xy;
+		float Len2 = dot(AB, AB);
+		if (Len2 > MaxSegmentCm * MaxSegmentCm)
+		{
+			continue;
+		}
+		float T = saturate(dot(P.xy - A.xy, AB) / max(Len2, 1e-3));
+		float Dist = length(P.xy - (A.xy + AB * T));
+		float Age = max(Clock - lerp(A.z, B.z, T), 0.0);
+		// The churn fans out behind the body at a share of the speed it was churned at, so a
+		// runner's wake widens over distance instead of hanging as a contrail; the same foam
+		// over a wider band thins a little, and the band keeps a soft but full-width edge so
+		// the lace spreads with it rather than retreating to the centre line.
+		float SegmentSpeed = lerp(AcWaterWakeCrumbSpeed(A.w), AcWaterWakeCrumbSpeed(B.w), T);
+		float SpreadRate = max(AC_WATER_WAKE_FOAM_SPREAD_MIN,
+			AC_WATER_WAKE_FOAM_SPREAD_SHARE * SegmentSpeed);
+		float Half0 = R * 0.85;
+		float Half = Half0 + SpreadRate * Age;
+		if (Dist >= Half)
+		{
+			continue;
+		}
+		float Fade = saturate(1.0 - Age / Life);
+		float Density = lerp(AcWaterWakeCrumbStrength(A.w), AcWaterWakeCrumbStrength(B.w), T) *
+			exp(-Age * max(AC_WATER_WAKE_FOAM_DECAY - AC_WATER_WAKE_FOAM_DEPTH_HOLD * Depth01, 0.0)) * Fade *
+			lerp(1.0, Half0 / Half, AC_WATER_WAKE_FOAM_DILUTION) *
+			(1.0 - smoothstep(0.5, 1.0, Dist / Half));
+		Foam = max(Foam, AcWaterWakeFoamFromDensity(1.3 * Density, Lace));
+	}
+
+	InOutGrad += Grad;
+	return saturate(Foam) * AC_WATER_WAKE_FOAM_OPACITY;
+}
+
+#endif

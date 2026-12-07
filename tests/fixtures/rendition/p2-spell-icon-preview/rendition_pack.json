@@ -1,0 +1,34 @@
+{
+  "artifact_table_sha256": "baae0b92f2865f5534fc90bf87eb57dd6e79933e3b41368f8d4fa1107186af2c",
+  "catalog_bytes": 1036,
+  "catalog_schema": 2,
+  "catalog_sha256": "d7d4c265ffbf4e8af40a69ca4fcecb483342241de7d4e13d61d6782639d86cdb",
+  "content_contract_max": 8,
+  "content_contract_min": 8,
+  "counts": {
+    "bundles": 1,
+    "compatibility": 0,
+    "composite_preimages": 0,
+    "coverage": 1,
+    "dependencies": 0,
+    "keys": 2,
+    "members": 1,
+    "path_refs": 1,
+    "records": 1,
+    "representations": 1,
+    "strings": 6
+  },
+  "envelope_core_hash": "a0705c69f3c9f4b9e816367f257a6cbc2a3241764612b376011d3f91242b1042",
+  "pack_content_id": "572599a2771505b445560dd69e974795d0aafa7198861344853c65b81846ed1a",
+  "pack_id": "p2-spell-icon-preview",
+  "producer_id": "mattekar-tools",
+  "producer_version": "1.0.0",
+  "provenance": {
+    "clean_room": 0,
+    "derived_dat": 1,
+    "direct_dat": 0,
+    "project_authored": 0
+  },
+  "role": 2,
+  "schema": "mattekar.rendition-pack.v2"
+}

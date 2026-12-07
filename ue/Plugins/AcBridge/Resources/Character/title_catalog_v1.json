@@ -1,0 +1,3491 @@
+{
+  "schema": "mattekar.character.titles.v1",
+  "source_mapper": "0x22000041",
+  "source_strings": "0x2300000E",
+  "titles": [
+    {
+      "id": 1,
+      "name": "Adventurer"
+    },
+    {
+      "id": 2,
+      "name": "Archer"
+    },
+    {
+      "id": 3,
+      "name": "Blademaster"
+    },
+    {
+      "id": 4,
+      "name": "Enchanter"
+    },
+    {
+      "id": 5,
+      "name": "Life Mage"
+    },
+    {
+      "id": 6,
+      "name": "Sorcerer"
+    },
+    {
+      "id": 7,
+      "name": "Vagabond"
+    },
+    {
+      "id": 8,
+      "name": "Warrior"
+    },
+    {
+      "id": 9,
+      "name": "Bow Hunter"
+    },
+    {
+      "id": 10,
+      "name": "Life Caster"
+    },
+    {
+      "id": 11,
+      "name": "Soldier"
+    },
+    {
+      "id": 12,
+      "name": "Swashbuckler"
+    },
+    {
+      "id": 13,
+      "name": "War Mage"
+    },
+    {
+      "id": 14,
+      "name": "Wayfarer"
+    },
+    {
+      "id": 15,
+      "name": "Abhorrent Warrior"
+    },
+    {
+      "id": 16,
+      "name": "Alchemist"
+    },
+    {
+      "id": 17,
+      "name": "Annihilator"
+    },
+    {
+      "id": 18,
+      "name": "Apothecary"
+    },
+    {
+      "id": 19,
+      "name": "Arctic Adventurer"
+    },
+    {
+      "id": 20,
+      "name": "Arctic Mattekar Annihilator"
+    },
+    {
+      "id": 21,
+      "name": "Artifex"
+    },
+    {
+      "id": 22,
+      "name": "Axe Warrior"
+    },
+    {
+      "id": 23,
+      "name": "Ballisteer"
+    },
+    {
+      "id": 24,
+      "name": "Bane of the Remoran"
+    },
+    {
+      "id": 25,
+      "name": "Blood Shreth Butcher"
+    },
+    {
+      "id": 26,
+      "name": "Bloodletter"
+    },
+    {
+      "id": 27,
+      "name": "Broodu Killer"
+    },
+    {
+      "id": 28,
+      "name": "Browerk Killer"
+    },
+    {
+      "id": 29,
+      "name": "Bug Butcher"
+    },
+    {
+      "id": 30,
+      "name": "Bugstomper"
+    },
+    {
+      "id": 31,
+      "name": "Bunny Master"
+    },
+    {
+      "id": 32,
+      "name": "Carenzi Slayer"
+    },
+    {
+      "id": 33,
+      "name": "Chain Breaker"
+    },
+    {
+      "id": 34,
+      "name": "Champion of Dereth"
+    },
+    {
+      "id": 35,
+      "name": "Champion of Sanamar"
+    },
+    {
+      "id": 36,
+      "name": "Champion of Silyun"
+    },
+    {
+      "id": 37,
+      "name": "Chef"
+    },
+    {
+      "id": 38,
+      "name": "Creature Adept"
+    },
+    {
+      "id": 39,
+      "name": "Dagger Fighter"
+    },
+    {
+      "id": 40,
+      "name": "Deadeye"
+    },
+    {
+      "id": 41,
+      "name": "Deathcap Defeater"
+    },
+    {
+      "id": 42,
+      "name": "Defender of Dereth"
+    },
+    {
+      "id": 43,
+      "name": "Deliverer"
+    },
+    {
+      "id": 44,
+      "name": "Diplomat"
+    },
+    {
+      "id": 45,
+      "name": "Dire Mattekar Dispatcher"
+    },
+    {
+      "id": 46,
+      "name": "Duelist"
+    },
+    {
+      "id": 47,
+      "name": "Ebon Gromnie Eradicator"
+    },
+    {
+      "id": 48,
+      "name": "Engorged Scourge"
+    },
+    {
+      "id": 49,
+      "name": "Evoker"
+    },
+    {
+      "id": 50,
+      "name": "Explorer"
+    },
+    {
+      "id": 51,
+      "name": "Exterminator"
+    },
+    {
+      "id": 52,
+      "name": "Fisherman"
+    },
+    {
+      "id": 53,
+      "name": "Fletcher"
+    },
+    {
+      "id": 54,
+      "name": "Floeshark Flogger"
+    },
+    {
+      "id": 55,
+      "name": "Friend of Sanamar"
+    },
+    {
+      "id": 56,
+      "name": "Friend of Silyun"
+    },
+    {
+      "id": 57,
+      "name": "Gaerlan Slayer"
+    },
+    {
+      "id": 58,
+      "name": "Gardener Weeder"
+    },
+    {
+      "id": 59,
+      "name": "Glenden Wood Knight"
+    },
+    {
+      "id": 60,
+      "name": "Glenden Wood Militia"
+    },
+    {
+      "id": 61,
+      "name": "Golden God"
+    },
+    {
+      "id": 62,
+      "name": "Grave Robber"
+    },
+    {
+      "id": 63,
+      "name": "Guardian of Dereth"
+    },
+    {
+      "id": 64,
+      "name": "Gumshoe"
+    },
+    {
+      "id": 65,
+      "name": "Guppy Master"
+    },
+    {
+      "id": 66,
+      "name": "Heart Ripper"
+    },
+    {
+      "id": 67,
+      "name": "Hero of Dereth"
+    },
+    {
+      "id": 68,
+      "name": "Hero of Sanamar"
+    },
+    {
+      "id": 69,
+      "name": "Hero of Silyun"
+    },
+    {
+      "id": 70,
+      "name": "Honorary Snowman"
+    },
+    {
+      "id": 71,
+      "name": "Honorary Windreave"
+    },
+    {
+      "id": 72,
+      "name": "Hunter"
+    },
+    {
+      "id": 73,
+      "name": "Impaler"
+    },
+    {
+      "id": 74,
+      "name": "Insatiable Slayer"
+    },
+    {
+      "id": 75,
+      "name": "Invader\u0027s Bane"
+    },
+    {
+      "id": 76,
+      "name": "Iron Chef"
+    },
+    {
+      "id": 77,
+      "name": "Iron-Spined Chittick Immolator"
+    },
+    {
+      "id": 78,
+      "name": "Item Adept"
+    },
+    {
+      "id": 79,
+      "name": "Keeper of Dereth"
+    },
+    {
+      "id": 80,
+      "name": "Keerik Killer"
+    },
+    {
+      "id": 81,
+      "name": "Kingslayer"
+    },
+    {
+      "id": 82,
+      "name": "Kiree Killer"
+    },
+    {
+      "id": 83,
+      "name": "K\u0027nath An\u0027dras Assassinator"
+    },
+    {
+      "id": 84,
+      "name": "Lakeman"
+    },
+    {
+      "id": 85,
+      "name": "Life Adept"
+    },
+    {
+      "id": 86,
+      "name": "Lightbringer"
+    },
+    {
+      "id": 87,
+      "name": "Mace Warrior"
+    },
+    {
+      "id": 88,
+      "name": "Man-At-Arms Thrasher"
+    },
+    {
+      "id": 89,
+      "name": "Master Fletcher"
+    },
+    {
+      "id": 90,
+      "name": "Master of Slaughter"
+    },
+    {
+      "id": 91,
+      "name": "Master of Staves"
+    },
+    {
+      "id": 92,
+      "name": "Miner"
+    },
+    {
+      "id": 93,
+      "name": "Moarsman Defiler"
+    },
+    {
+      "id": 94,
+      "name": "Morale Smasher"
+    },
+    {
+      "id": 95,
+      "name": "Mosswart Worshipper Whipper"
+    },
+    {
+      "id": 96,
+      "name": "Mottled Carenzi Mauler"
+    },
+    {
+      "id": 97,
+      "name": "Mud Slinger"
+    },
+    {
+      "id": 98,
+      "name": "Naughty Skeleton Snuffer"
+    },
+    {
+      "id": 99,
+      "name": "Olthoi Ripper Reducer"
+    },
+    {
+      "id": 100,
+      "name": "Paragon of Death"
+    },
+    {
+      "id": 101,
+      "name": "Philanthropist"
+    },
+    {
+      "id": 102,
+      "name": "Plate Armoredillo Punisher"
+    },
+    {
+      "id": 103,
+      "name": "Platinum Prowler"
+    },
+    {
+      "id": 104,
+      "name": "Polar Ursuin Pounder"
+    },
+    {
+      "id": 105,
+      "name": "Polardillo Pummeler"
+    },
+    {
+      "id": 106,
+      "name": "Pond Scum"
+    },
+    {
+      "id": 107,
+      "name": "Pro Fisherman"
+    },
+    {
+      "id": 108,
+      "name": "Projectilist"
+    },
+    {
+      "id": 109,
+      "name": "Pugilist"
+    },
+    {
+      "id": 110,
+      "name": "Queenslayer"
+    },
+    {
+      "id": 111,
+      "name": "Ravenous Killer"
+    },
+    {
+      "id": 112,
+      "name": "Red Fury"
+    },
+    {
+      "id": 113,
+      "name": "Reeshan Killer"
+    },
+    {
+      "id": 114,
+      "name": "Rehir Killer"
+    },
+    {
+      "id": 115,
+      "name": "Repugnant Eater Ripper"
+    },
+    {
+      "id": 116,
+      "name": "Resistance Fighter"
+    },
+    {
+      "id": 117,
+      "name": "Resistance Recruit"
+    },
+    {
+      "id": 118,
+      "name": "Servant of The Deep"
+    },
+    {
+      "id": 119,
+      "name": "Sezzherei Slayer"
+    },
+    {
+      "id": 120,
+      "name": "Shadow Stalker"
+    },
+    {
+      "id": 121,
+      "name": "Shallows Shark Nemesis"
+    },
+    {
+      "id": 122,
+      "name": "Sharpshooter"
+    },
+    {
+      "id": 123,
+      "name": "Shellfish Hater"
+    },
+    {
+      "id": 124,
+      "name": "Shield of Glenden"
+    },
+    {
+      "id": 125,
+      "name": "Shredder"
+    },
+    {
+      "id": 126,
+      "name": "Silver Serf"
+    },
+    {
+      "id": 127,
+      "name": "Siraluun Slasher"
+    },
+    {
+      "id": 128,
+      "name": "Skipper"
+    },
+    {
+      "id": 129,
+      "name": "Skullcrusher"
+    },
+    {
+      "id": 130,
+      "name": "Skullsplitter"
+    },
+    {
+      "id": 131,
+      "name": "Slicer"
+    },
+    {
+      "id": 132,
+      "name": "Sniper"
+    },
+    {
+      "id": 133,
+      "name": "Soldier Slaughterer"
+    },
+    {
+      "id": 134,
+      "name": "Spear Warrior"
+    },
+    {
+      "id": 135,
+      "name": "Spring Cleaner"
+    },
+    {
+      "id": 136,
+      "name": "Staff Warrior"
+    },
+    {
+      "id": 137,
+      "name": "Stonebreaker"
+    },
+    {
+      "id": 138,
+      "name": "Sureshot"
+    },
+    {
+      "id": 139,
+      "name": "Swordfighter"
+    },
+    {
+      "id": 140,
+      "name": "Theurgist"
+    },
+    {
+      "id": 141,
+      "name": "Thrungus Reaper"
+    },
+    {
+      "id": 142,
+      "name": "Timberman"
+    },
+    {
+      "id": 143,
+      "name": "Tracker"
+    },
+    {
+      "id": 144,
+      "name": "Trapper"
+    },
+    {
+      "id": 145,
+      "name": "Tukora Lieutenant Trouncer"
+    },
+    {
+      "id": 146,
+      "name": "Unarmed Brawler"
+    },
+    {
+      "id": 147,
+      "name": "Violator Grievver Vetoer"
+    },
+    {
+      "id": 148,
+      "name": "Voracious Flayer"
+    },
+    {
+      "id": 149,
+      "name": "Voracious Hunter"
+    },
+    {
+      "id": 150,
+      "name": "War Adept"
+    },
+    {
+      "id": 151,
+      "name": "Warden of Dereth"
+    },
+    {
+      "id": 152,
+      "name": "Warlock"
+    },
+    {
+      "id": 153,
+      "name": "Warlord of Dereth"
+    },
+    {
+      "id": 154,
+      "name": "Warrior Vanquisher"
+    },
+    {
+      "id": 155,
+      "name": "Wicked Skeleton Walloper"
+    },
+    {
+      "id": 156,
+      "name": "Windreave Stalker"
+    },
+    {
+      "id": 157,
+      "name": "Worker Obliterator"
+    },
+    {
+      "id": 158,
+      "name": "Dryreach Militia"
+    },
+    {
+      "id": 159,
+      "name": "Honorary Shadow Hunter"
+    },
+    {
+      "id": 160,
+      "name": "Perforated Knight"
+    },
+    {
+      "id": 162,
+      "name": "Pest Control"
+    },
+    {
+      "id": 163,
+      "name": "Rat Reaper"
+    },
+    {
+      "id": 164,
+      "name": "Nymph Maniac"
+    },
+    {
+      "id": 165,
+      "name": "$imiu$"
+    },
+    {
+      "id": 166,
+      "name": "2nd Place Lore- Quiz Night"
+    },
+    {
+      "id": 167,
+      "name": "AC Veteran"
+    },
+    {
+      "id": 168,
+      "name": "Ain\u0027t afraid of no ghost!"
+    },
+    {
+      "id": 169,
+      "name": "Ain\u0027t afraid of no ghost"
+    },
+    {
+      "id": 170,
+      "name": "Ain\u0027t afraid of no ghost..mwahaha!"
+    },
+    {
+      "id": 171,
+      "name": "Ankle Biter"
+    },
+    {
+      "id": 172,
+      "name": "Annoying Furry Talking Animal"
+    },
+    {
+      "id": 173,
+      "name": "Archer Assassin"
+    },
+    {
+      "id": 174,
+      "name": "Archmage"
+    },
+    {
+      "id": 175,
+      "name": "Asheron\u0027s Call God"
+    },
+    {
+      "id": 176,
+      "name": "Avatar of Kain"
+    },
+    {
+      "id": 177,
+      "name": "Azure Assailant"
+    },
+    {
+      "id": 178,
+      "name": "Baby Bunny Master"
+    },
+    {
+      "id": 179,
+      "name": "Baron Oddity"
+    },
+    {
+      "id": 180,
+      "name": "Beginning of the End"
+    },
+    {
+      "id": 181,
+      "name": "Best Melee in DT"
+    },
+    {
+      "id": 182,
+      "name": "Big Block"
+    },
+    {
+      "id": 183,
+      "name": "Big Rocx"
+    },
+    {
+      "id": 184,
+      "name": "Blood"
+    },
+    {
+      "id": 185,
+      "name": "Bounty Hunter"
+    },
+    {
+      "id": 186,
+      "name": "British Tootsie"
+    },
+    {
+      "id": 187,
+      "name": "Bug Bait"
+    },
+    {
+      "id": 188,
+      "name": "Bunny Killer"
+    },
+    {
+      "id": 189,
+      "name": "Carebear Stare"
+    },
+    {
+      "id": 190,
+      "name": "Certified Ganksta"
+    },
+    {
+      "id": 191,
+      "name": "Chicken Nugget"
+    },
+    {
+      "id": 192,
+      "name": "Chicken Select"
+    },
+    {
+      "id": 193,
+      "name": "Chimaera\u0027s Champion"
+    },
+    {
+      "id": 194,
+      "name": "Co-Monarch of TheChosen"
+    },
+    {
+      "id": 195,
+      "name": "Containment Unit"
+    },
+    {
+      "id": 196,
+      "name": "Coolest Title Ever!"
+    },
+    {
+      "id": 197,
+      "name": "Corrosive Soul"
+    },
+    {
+      "id": 198,
+      "name": "Cow Killer"
+    },
+    {
+      "id": 199,
+      "name": "Cowboy"
+    },
+    {
+      "id": 200,
+      "name": "Crystal Lord King"
+    },
+    {
+      "id": 201,
+      "name": "Cuddly Kitten \u003E^..^\u003C"
+    },
+    {
+      "id": 202,
+      "name": "Curmudgeon\u0027s Friend"
+    },
+    {
+      "id": 203,
+      "name": "Cursed Adventurer"
+    },
+    {
+      "id": 204,
+      "name": "Dagger Master"
+    },
+    {
+      "id": 205,
+      "name": "Dark Sword Lady"
+    },
+    {
+      "id": 206,
+      "name": "Darktides Finest"
+    },
+    {
+      "id": 207,
+      "name": "Darktides Most Wanted"
+    },
+    {
+      "id": 208,
+      "name": "Dead Meat"
+    },
+    {
+      "id": 209,
+      "name": "Deadly Eggburt"
+    },
+    {
+      "id": 210,
+      "name": "Death by Default"
+    },
+    {
+      "id": 211,
+      "name": "Death by Pumpkin"
+    },
+    {
+      "id": 212,
+      "name": "Death by Sappho"
+    },
+    {
+      "id": 213,
+      "name": "Death Specialist"
+    },
+    {
+      "id": 214,
+      "name": "Defender of Mr. P"
+    },
+    {
+      "id": 215,
+      "name": "Dereth\u0027s Gladiator"
+    },
+    {
+      "id": 216,
+      "name": "Dereth\u0027s Master Dodger"
+    },
+    {
+      "id": 217,
+      "name": "Dev Evader"
+    },
+    {
+      "id": 218,
+      "name": "Dev Killer"
+    },
+    {
+      "id": 219,
+      "name": "Dev Slayer"
+    },
+    {
+      "id": 220,
+      "name": "Double Fashion King"
+    },
+    {
+      "id": 221,
+      "name": "Double Golem Killer"
+    },
+    {
+      "id": 222,
+      "name": "Double Survival Champion"
+    },
+    {
+      "id": 223,
+      "name": "Dude of DOOM!"
+    },
+    {
+      "id": 224,
+      "name": "Ecto Cooler"
+    },
+    {
+      "id": 225,
+      "name": "Ecto-Cooler"
+    },
+    {
+      "id": 226,
+      "name": "Envoy Slayer"
+    },
+    {
+      "id": 227,
+      "name": "Escapee Killer"
+    },
+    {
+      "id": 228,
+      "name": "Evil Toothfairy"
+    },
+    {
+      "id": 229,
+      "name": "Fancy Title"
+    },
+    {
+      "id": 230,
+      "name": "Fashion King"
+    },
+    {
+      "id": 231,
+      "name": "Fashion Penguin King"
+    },
+    {
+      "id": 232,
+      "name": "Fashion Queen"
+    },
+    {
+      "id": 233,
+      "name": "Fashion Victim"
+    },
+    {
+      "id": 234,
+      "name": "Fearless Fighter"
+    },
+    {
+      "id": 235,
+      "name": "Flag Boy"
+    },
+    {
+      "id": 236,
+      "name": "Frelorn Slayer"
+    },
+    {
+      "id": 237,
+      "name": "Friend to Mr. P"
+    },
+    {
+      "id": 238,
+      "name": "Gangsta Style"
+    },
+    {
+      "id": 239,
+      "name": "Gangster"
+    },
+    {
+      "id": 240,
+      "name": "Ghostbuster"
+    },
+    {
+      "id": 241,
+      "name": "Gimp"
+    },
+    {
+      "id": 242,
+      "name": "Gimp Goddess"
+    },
+    {
+      "id": 243,
+      "name": "Gimpy Mage of Might"
+    },
+    {
+      "id": 244,
+      "name": "Gladiator Champion"
+    },
+    {
+      "id": 245,
+      "name": "Glowing Archer"
+    },
+    {
+      "id": 246,
+      "name": "God of the Swordsman"
+    },
+    {
+      "id": 247,
+      "name": "Golem Killer"
+    },
+    {
+      "id": 248,
+      "name": "Golem Slayer"
+    },
+    {
+      "id": 249,
+      "name": "Great Pookie Slayer"
+    },
+    {
+      "id": 250,
+      "name": "Guardian Angel"
+    },
+    {
+      "id": 251,
+      "name": "Guardian of Arwic"
+    },
+    {
+      "id": 252,
+      "name": "Hamster Herder"
+    },
+    {
+      "id": 253,
+      "name": "Hamster Vitae"
+    },
+    {
+      "id": 254,
+      "name": "Have Bunnie\u0027s Will Travel"
+    },
+    {
+      "id": 255,
+      "name": "Have Trike Will Babble"
+    },
+    {
+      "id": 256,
+      "name": "Hide and Seek Specialist"
+    },
+    {
+      "id": 257,
+      "name": "Hollywood Bud"
+    },
+    {
+      "id": 258,
+      "name": "Holtburg Survival Champion"
+    },
+    {
+      "id": 259,
+      "name": "Holtburg\u0027s Survivor Champion"
+    },
+    {
+      "id": 260,
+      "name": "Honorary Pink Eep"
+    },
+    {
+      "id": 261,
+      "name": "Hungry Hungry Hippo"
+    },
+    {
+      "id": 262,
+      "name": "Husband of Lynnie"
+    },
+    {
+      "id": 263,
+      "name": "Husbands Healer"
+    },
+    {
+      "id": 264,
+      "name": "I am Big []D [] []\\/[] []D [] []\\[]"
+    },
+    {
+      "id": 265,
+      "name": "I liked dying!"
+    },
+    {
+      "id": 266,
+      "name": "Jessica \u003C3"
+    },
+    {
+      "id": 267,
+      "name": "King of all that is Pumpkin"
+    },
+    {
+      "id": 268,
+      "name": "King of Caul"
+    },
+    {
+      "id": 269,
+      "name": "King of Darktide"
+    },
+    {
+      "id": 270,
+      "name": "King of Pierce Diggys"
+    },
+    {
+      "id": 271,
+      "name": "Knight Rider"
+    },
+    {
+      "id": 272,
+      "name": "Lady of the Four Towers"
+    },
+    {
+      "id": 273,
+      "name": "Lange Gang"
+    },
+    {
+      "id": 274,
+      "name": "Level Master"
+    },
+    {
+      "id": 275,
+      "name": "Leviathan"
+    },
+    {
+      "id": 276,
+      "name": "Leviathan Slayer"
+    },
+    {
+      "id": 277,
+      "name": "Libe Events Manager"
+    },
+    {
+      "id": 278,
+      "name": "Life Preserver"
+    },
+    {
+      "id": 279,
+      "name": "Live Event Coordinator"
+    },
+    {
+      "id": 280,
+      "name": "Live Events Manager"
+    },
+    {
+      "id": 281,
+      "name": "Live Op Coordinator"
+    },
+    {
+      "id": 282,
+      "name": "Lore- 2nd Place"
+    },
+    {
+      "id": 283,
+      "name": "Lore 2nd Place Quiz Night"
+    },
+    {
+      "id": 284,
+      "name": "Lore Champion - Quiz Night"
+    },
+    {
+      "id": 285,
+      "name": "Lore Champion Quiz Night"
+    },
+    {
+      "id": 286,
+      "name": "Lore Master"
+    },
+    {
+      "id": 287,
+      "name": "Lore Master  Quiz Night"
+    },
+    {
+      "id": 288,
+      "name": "Lore Master - Quiz Night"
+    },
+    {
+      "id": 289,
+      "name": "Lore Master 2nd Place"
+    },
+    {
+      "id": 290,
+      "name": "Lore Master of Staves"
+    },
+    {
+      "id": 291,
+      "name": "Lots of Vitae"
+    },
+    {
+      "id": 292,
+      "name": "Lucky Lady"
+    },
+    {
+      "id": 293,
+      "name": "Mad Cow Slayer"
+    },
+    {
+      "id": 294,
+      "name": "Mages Assitant"
+    },
+    {
+      "id": 295,
+      "name": "Master Tinkerer"
+    },
+    {
+      "id": 296,
+      "name": "Mayor of Ayan Baqur"
+    },
+    {
+      "id": 297,
+      "name": "Minty Fresh"
+    },
+    {
+      "id": 298,
+      "name": "Misunderstood Pengy"
+    },
+    {
+      "id": 299,
+      "name": "Mom"
+    },
+    {
+      "id": 300,
+      "name": "Mommy Pengy"
+    },
+    {
+      "id": 301,
+      "name": "Mosswart Ally"
+    },
+    {
+      "id": 302,
+      "name": "Mr. Nice Guy"
+    },
+    {
+      "id": 303,
+      "name": "Murderer"
+    },
+    {
+      "id": 304,
+      "name": "Murderer !"
+    },
+    {
+      "id": 305,
+      "name": "Newby Title"
+    },
+    {
+      "id": 306,
+      "name": "Nice Blue Lady"
+    },
+    {
+      "id": 307,
+      "name": "Number one draft pick"
+    },
+    {
+      "id": 308,
+      "name": "Old School"
+    },
+    {
+      "id": 309,
+      "name": "Paradox Slayer"
+    },
+    {
+      "id": 310,
+      "name": "Patron Saint of the Lifestone"
+    },
+    {
+      "id": 311,
+      "name": "Peacebear"
+    },
+    {
+      "id": 312,
+      "name": "Penguin Killer"
+    },
+    {
+      "id": 313,
+      "name": "Pig Farmer"
+    },
+    {
+      "id": 314,
+      "name": "Pink Bunny Killer"
+    },
+    {
+      "id": 315,
+      "name": "Pink Bunny Master"
+    },
+    {
+      "id": 316,
+      "name": "Pink Goddess"
+    },
+    {
+      "id": 317,
+      "name": "Pink Lady"
+    },
+    {
+      "id": 318,
+      "name": "PK Queen"
+    },
+    {
+      "id": 319,
+      "name": "Playa Killa King"
+    },
+    {
+      "id": 320,
+      "name": "Pokemon Slayer"
+    },
+    {
+      "id": 321,
+      "name": "Pretty Pumpkin"
+    },
+    {
+      "id": 322,
+      "name": "Prisoner"
+    },
+    {
+      "id": 323,
+      "name": "Protector of the Cheese"
+    },
+    {
+      "id": 324,
+      "name": "Proton Pack"
+    },
+    {
+      "id": 325,
+      "name": "Pumpkin Slayer"
+    },
+    {
+      "id": 326,
+      "name": "Pumpkin Stalker"
+    },
+    {
+      "id": 327,
+      "name": "Purple Pengy"
+    },
+    {
+      "id": 328,
+      "name": "Pwner of Newbs"
+    },
+    {
+      "id": 329,
+      "name": "Queen of Brats"
+    },
+    {
+      "id": 330,
+      "name": "Queens Crafter"
+    },
+    {
+      "id": 331,
+      "name": "Queen\u0027s Crafter"
+    },
+    {
+      "id": 332,
+      "name": "Queen\u0027s Pack Rat"
+    },
+    {
+      "id": 333,
+      "name": "Queen\u0027s Packrat"
+    },
+    {
+      "id": 334,
+      "name": "Queen\u0027s Tinker"
+    },
+    {
+      "id": 335,
+      "name": "Rawr!"
+    },
+    {
+      "id": 336,
+      "name": "Rayne\u0027s Mage Pet"
+    },
+    {
+      "id": 337,
+      "name": "Reggae Renegade"
+    },
+    {
+      "id": 338,
+      "name": "Ring Bearer"
+    },
+    {
+      "id": 339,
+      "name": "Ring ring ring.....Bananaphone"
+    },
+    {
+      "id": 340,
+      "name": "Road Kill"
+    },
+    {
+      "id": 341,
+      "name": "Rolling Death Destroyer"
+    },
+    {
+      "id": 342,
+      "name": "Royal Chef"
+    },
+    {
+      "id": 343,
+      "name": "Royal Cook"
+    },
+    {
+      "id": 344,
+      "name": "Rugged"
+    },
+    {
+      "id": 345,
+      "name": "Sanitation Engineer"
+    },
+    {
+      "id": 346,
+      "name": "Scarecrow Slayer"
+    },
+    {
+      "id": 347,
+      "name": "Scary Pumkpkin Dominator"
+    },
+    {
+      "id": 348,
+      "name": "Scary Pumpkin Slayer"
+    },
+    {
+      "id": 349,
+      "name": "Sentinal"
+    },
+    {
+      "id": 350,
+      "name": "Sentry"
+    },
+    {
+      "id": 351,
+      "name": "Shadow Child"
+    },
+    {
+      "id": 352,
+      "name": "Shadow Hunter"
+    },
+    {
+      "id": 353,
+      "name": "Shadow Slayer"
+    },
+    {
+      "id": 354,
+      "name": "Slayer of the Great Pookie"
+    },
+    {
+      "id": 355,
+      "name": "Slimer"
+    },
+    {
+      "id": 356,
+      "name": "Snazzy Dresser"
+    },
+    {
+      "id": 357,
+      "name": "Soul Man"
+    },
+    {
+      "id": 358,
+      "name": "Spooky Title"
+    },
+    {
+      "id": 359,
+      "name": "Staff Masta"
+    },
+    {
+      "id": 360,
+      "name": "Staypuffed Mallow Girl"
+    },
+    {
+      "id": 361,
+      "name": "Super Gimped Adventurer"
+    },
+    {
+      "id": 362,
+      "name": "Supercalifragilisticexpialidocious"
+    },
+    {
+      "id": 363,
+      "name": "Superman"
+    },
+    {
+      "id": 364,
+      "name": "Survivor Champion"
+    },
+    {
+      "id": 365,
+      "name": "Sword Scholar"
+    },
+    {
+      "id": 366,
+      "name": "Teh Newb"
+    },
+    {
+      "id": 367,
+      "name": "Teh Saint"
+    },
+    {
+      "id": 368,
+      "name": "Testing Guy"
+    },
+    {
+      "id": 369,
+      "name": "The Bait"
+    },
+    {
+      "id": 370,
+      "name": "The Chosen King"
+    },
+    {
+      "id": 371,
+      "name": "The Come Back Kid"
+    },
+    {
+      "id": 372,
+      "name": "The Forgotten"
+    },
+    {
+      "id": 373,
+      "name": "The Gimped"
+    },
+    {
+      "id": 374,
+      "name": "The Great and Powerful"
+    },
+    {
+      "id": 375,
+      "name": "The Half-Fox"
+    },
+    {
+      "id": 376,
+      "name": "The Noob"
+    },
+    {
+      "id": 377,
+      "name": "The Purple Fez"
+    },
+    {
+      "id": 378,
+      "name": "The Pwnerer"
+    },
+    {
+      "id": 379,
+      "name": "The Unknown Pk"
+    },
+    {
+      "id": 380,
+      "name": "Thunder Chicken Slayer"
+    },
+    {
+      "id": 381,
+      "name": "TM Killer"
+    },
+    {
+      "id": 382,
+      "name": "Tough Guy"
+    },
+    {
+      "id": 383,
+      "name": "Tradesman of Auberean"
+    },
+    {
+      "id": 384,
+      "name": "Treasure Hunter"
+    },
+    {
+      "id": 385,
+      "name": "Tremendous Monouga Master"
+    },
+    {
+      "id": 386,
+      "name": "Triple Golem Killer"
+    },
+    {
+      "id": 387,
+      "name": "Turbine Slayer"
+    },
+    {
+      "id": 388,
+      "name": "Twins of Terror"
+    },
+    {
+      "id": 389,
+      "name": "Uberest Noob on Frostfell"
+    },
+    {
+      "id": 390,
+      "name": "Underworld-Thugg"
+    },
+    {
+      "id": 391,
+      "name": "Viamontian Slayer"
+    },
+    {
+      "id": 392,
+      "name": "Vitae King"
+    },
+    {
+      "id": 393,
+      "name": "Vitae Vixen"
+    },
+    {
+      "id": 394,
+      "name": "Vixen of Vitae"
+    },
+    {
+      "id": 395,
+      "name": "Wabbit Bait"
+    },
+    {
+      "id": 396,
+      "name": "Wabbit Killer"
+    },
+    {
+      "id": 397,
+      "name": "Wandering Fool"
+    },
+    {
+      "id": 398,
+      "name": "Warden\u0027s Assistant"
+    },
+    {
+      "id": 399,
+      "name": "Wardens Thug"
+    },
+    {
+      "id": 400,
+      "name": "Wimp"
+    },
+    {
+      "id": 401,
+      "name": "Wolfpack Crafter"
+    },
+    {
+      "id": 402,
+      "name": "Wonder Woman"
+    },
+    {
+      "id": 403,
+      "name": "Ya got served"
+    },
+    {
+      "id": 404,
+      "name": "GIMP"
+    },
+    {
+      "id": 405,
+      "name": "Wardens Assistant"
+    },
+    {
+      "id": 406,
+      "name": "Supreme Bunny Master"
+    },
+    {
+      "id": 407,
+      "name": "Guardian of the Dark"
+    },
+    {
+      "id": 408,
+      "name": "April\u0027s Fool"
+    },
+    {
+      "id": 409,
+      "name": "Ulgrim\u0027s Eep"
+    },
+    {
+      "id": 410,
+      "name": "Mukkir Masher"
+    },
+    {
+      "id": 411,
+      "name": "Harbinger\u0027s Bane"
+    },
+    {
+      "id": 412,
+      "name": "Master of the Elements"
+    },
+    {
+      "id": 413,
+      "name": "Killcrane\u0027s Ally"
+    },
+    {
+      "id": 414,
+      "name": "Apprentice Shadow Hunter"
+    },
+    {
+      "id": 415,
+      "name": "Squire of the Golden Flame"
+    },
+    {
+      "id": 416,
+      "name": "Knight of the Golden Flame"
+    },
+    {
+      "id": 417,
+      "name": "Knight of the Whispering Blade"
+    },
+    {
+      "id": 418,
+      "name": "The Black Spear"
+    },
+    {
+      "id": 420,
+      "name": "Carraida\u0027s Avenger"
+    },
+    {
+      "id": 421,
+      "name": "Paragon of the Whispering Blade"
+    },
+    {
+      "id": 422,
+      "name": "Paragon of the Rossu Morta"
+    },
+    {
+      "id": 423,
+      "name": "Chosen of Varicci"
+    },
+    {
+      "id": 424,
+      "name": "Chosen of Elysa"
+    },
+    {
+      "id": 425,
+      "name": "Small Mukkir Squasher"
+    },
+    {
+      "id": 426,
+      "name": "Blood Warrior"
+    },
+    {
+      "id": 427,
+      "name": "Strategist"
+    },
+    {
+      "id": 428,
+      "name": "War Beast"
+    },
+    {
+      "id": 429,
+      "name": "Champion of Daemal"
+    },
+    {
+      "id": 430,
+      "name": "Hero of the Golden Flame"
+    },
+    {
+      "id": 431,
+      "name": "Slayer of the Black Spear"
+    },
+    {
+      "id": 433,
+      "name": "Obviously Bored"
+    },
+    {
+      "id": 434,
+      "name": "Zefir Zapper"
+    },
+    {
+      "id": 435,
+      "name": "Tusker Blight"
+    },
+    {
+      "id": 436,
+      "name": "Elemental Eradicator"
+    },
+    {
+      "id": 437,
+      "name": "Expert Banished Hunter"
+    },
+    {
+      "id": 438,
+      "name": "Expert Fallen Hunter"
+    },
+    {
+      "id": 439,
+      "name": "Elite Head Hunter"
+    },
+    {
+      "id": 440,
+      "name": "Friend of the Frostglaive"
+    },
+    {
+      "id": 441,
+      "name": "Squire of New Viamont"
+    },
+    {
+      "id": 442,
+      "name": "Reanimator"
+    },
+    {
+      "id": 443,
+      "name": "Zombie Incursion Survivor"
+    },
+    {
+      "id": 444,
+      "name": "Ulgrim\u0027s Drinking Buddy"
+    },
+    {
+      "id": 445,
+      "name": "Master of the Porcelain Altar"
+    },
+    {
+      "id": 446,
+      "name": "Master of the Mystical Mug"
+    },
+    {
+      "id": 447,
+      "name": "Colosseum Champion"
+    },
+    {
+      "id": 448,
+      "name": "Titan"
+    },
+    {
+      "id": 449,
+      "name": "Colossus"
+    },
+    {
+      "id": 450,
+      "name": "Master Gladiator"
+    },
+    {
+      "id": 451,
+      "name": "Fearless"
+    },
+    {
+      "id": 452,
+      "name": "Lord of the Arena"
+    },
+    {
+      "id": 453,
+      "name": "Ring Master"
+    },
+    {
+      "id": 454,
+      "name": "Pit Fighter"
+    },
+    {
+      "id": 455,
+      "name": "Myrmidon"
+    },
+    {
+      "id": 456,
+      "name": "Hostile Combatant"
+    },
+    {
+      "id": 457,
+      "name": "Survivalist"
+    },
+    {
+      "id": 458,
+      "name": "Warrior of the Seventh Circle"
+    },
+    {
+      "id": 459,
+      "name": "Gladiator"
+    },
+    {
+      "id": 460,
+      "name": "Contender"
+    },
+    {
+      "id": 461,
+      "name": "Drudge Dread"
+    },
+    {
+      "id": 462,
+      "name": "Arena Custodian"
+    },
+    {
+      "id": 463,
+      "name": "Arena Rat"
+    },
+    {
+      "id": 464,
+      "name": "Scrapper"
+    },
+    {
+      "id": 465,
+      "name": "Champion of Stone"
+    },
+    {
+      "id": 466,
+      "name": "Champion of Sickles"
+    },
+    {
+      "id": 467,
+      "name": "Champion of the Wild"
+    },
+    {
+      "id": 468,
+      "name": "Champion of the Hive"
+    },
+    {
+      "id": 469,
+      "name": "Champion of Assassins"
+    },
+    {
+      "id": 470,
+      "name": "Immortal Champion"
+    },
+    {
+      "id": 471,
+      "name": "Ruuk Ally"
+    },
+    {
+      "id": 472,
+      "name": "Seeker of Asheron"
+    },
+    {
+      "id": 473,
+      "name": "Seeker of Torgluuk"
+    },
+    {
+      "id": 474,
+      "name": "Portal Ritualist"
+    },
+    {
+      "id": 475,
+      "name": "Ranger Ruuk"
+    },
+    {
+      "id": 476,
+      "name": "Basher Slasher"
+    },
+    {
+      "id": 477,
+      "name": "Guruk Hunter"
+    },
+    {
+      "id": 478,
+      "name": "Dead Eye for the Colossi"
+    },
+    {
+      "id": 479,
+      "name": "Fiendish Huntsman"
+    },
+    {
+      "id": 480,
+      "name": "Monster Killer"
+    },
+    {
+      "id": 481,
+      "name": "Bosh Bosh Kibosh"
+    },
+    {
+      "id": 482,
+      "name": "Mushroom Collector"
+    },
+    {
+      "id": 483,
+      "name": "Fungal Farmer"
+    },
+    {
+      "id": 484,
+      "name": "Mushroom Man"
+    },
+    {
+      "id": 485,
+      "name": "Fungi"
+    },
+    {
+      "id": 486,
+      "name": "Mushroom King"
+    },
+    {
+      "id": 487,
+      "name": "Thrungamandius"
+    },
+    {
+      "id": 488,
+      "name": "Initiate of the Blade"
+    },
+    {
+      "id": 489,
+      "name": "Torgluuk\u0027s Liberator"
+    },
+    {
+      "id": 490,
+      "name": "Burun Liberator"
+    },
+    {
+      "id": 491,
+      "name": "Asheron\u0027s Savior"
+    },
+    {
+      "id": 492,
+      "name": "Asheron\u0027s Defender"
+    },
+    {
+      "id": 494,
+      "name": "Fuzzy Bunny Slayer"
+    },
+    {
+      "id": 495,
+      "name": "Moar Hunter"
+    },
+    {
+      "id": 496,
+      "name": "Spiketooth Slayer"
+    },
+    {
+      "id": 497,
+      "name": "Tower Guardian Architect"
+    },
+    {
+      "id": 498,
+      "name": "Artisan of the Flame and Light"
+    },
+    {
+      "id": 499,
+      "name": "Guardian of the Tower"
+    },
+    {
+      "id": 500,
+      "name": "Cragstone Militia"
+    },
+    {
+      "id": 501,
+      "name": "Cragstone Knight"
+    },
+    {
+      "id": 502,
+      "name": "Guardian of Cragstone"
+    },
+    {
+      "id": 503,
+      "name": "Knight of the Windmill"
+    },
+    {
+      "id": 504,
+      "name": "Hero of House Mhoire"
+    },
+    {
+      "id": 505,
+      "name": "Lady Tairla\u0027s Champion"
+    },
+    {
+      "id": 506,
+      "name": "Royal Investigator"
+    },
+    {
+      "id": 507,
+      "name": "Wanga Fighter"
+    },
+    {
+      "id": 508,
+      "name": "Hoogan\u0027s Hero"
+    },
+    {
+      "id": 509,
+      "name": "Cragstone Firefighter"
+    },
+    {
+      "id": 511,
+      "name": "Stalker Stalker"
+    },
+    {
+      "id": 512,
+      "name": "Ravenous"
+    },
+    {
+      "id": 513,
+      "name": "Altered Hunter"
+    },
+    {
+      "id": 514,
+      "name": "Augmented Hunter"
+    },
+    {
+      "id": 515,
+      "name": "Drudge Doom"
+    },
+    {
+      "id": 516,
+      "name": "Defender of Kryst"
+    },
+    {
+      "id": 517,
+      "name": "Paradox-touched Queenslayer"
+    },
+    {
+      "id": 518,
+      "name": "Amelia\u0027s Caretaker"
+    },
+    {
+      "id": 519,
+      "name": "Prodigal Tusker Slayer"
+    },
+    {
+      "id": 520,
+      "name": "Mudmouth\u0027s Bane"
+    },
+    {
+      "id": 521,
+      "name": "Oolutanga\u0027s Bane"
+    },
+    {
+      "id": 522,
+      "name": "Prodigal Shadow Slayer"
+    },
+    {
+      "id": 523,
+      "name": "Prodigal Harbinger Slayer"
+    },
+    {
+      "id": 524,
+      "name": "Blood Seeker"
+    },
+    {
+      "id": 525,
+      "name": "Storm Rider"
+    },
+    {
+      "id": 526,
+      "name": "Meddler"
+    },
+    {
+      "id": 527,
+      "name": "Vile Betrayer"
+    },
+    {
+      "id": 528,
+      "name": "Spy"
+    },
+    {
+      "id": 529,
+      "name": "Slithis Slayer"
+    },
+    {
+      "id": 530,
+      "name": "Chosen of the Rift"
+    },
+    {
+      "id": 531,
+      "name": "Rift Shifter"
+    },
+    {
+      "id": 532,
+      "name": "Rift Walker"
+    },
+    {
+      "id": 533,
+      "name": "Reef Builder"
+    },
+    {
+      "id": 534,
+      "name": "Reef Breaker"
+    },
+    {
+      "id": 535,
+      "name": "Crypt Rat"
+    },
+    {
+      "id": 536,
+      "name": "Grave Stalker"
+    },
+    {
+      "id": 537,
+      "name": "Bone Breaker"
+    },
+    {
+      "id": 538,
+      "name": "Crypt Creeper"
+    },
+    {
+      "id": 539,
+      "name": "Tomb Raider"
+    },
+    {
+      "id": 540,
+      "name": "Follower of the Vine"
+    },
+    {
+      "id": 541,
+      "name": "Harvester"
+    },
+    {
+      "id": 542,
+      "name": "Harvester Harvester"
+    },
+    {
+      "id": 543,
+      "name": "Harvester Harvester Harvester"
+    },
+    {
+      "id": 544,
+      "name": "Pumpkin Throne Usurper"
+    },
+    {
+      "id": 545,
+      "name": "Death Knight"
+    },
+    {
+      "id": 547,
+      "name": "Tracker Guardian"
+    },
+    {
+      "id": 548,
+      "name": "Dojiro Sangi\u0027s Savior"
+    },
+    {
+      "id": 549,
+      "name": "Master of the Hunt"
+    },
+    {
+      "id": 550,
+      "name": "Initiate of the Hunt"
+    },
+    {
+      "id": 551,
+      "name": "Apprentice of the Hunt"
+    },
+    {
+      "id": 552,
+      "name": "Disciple of the Hunt"
+    },
+    {
+      "id": 553,
+      "name": "Seeker of the Hunt"
+    },
+    {
+      "id": 554,
+      "name": "Champion of the Hunt"
+    },
+    {
+      "id": 555,
+      "name": "Guardian of Linvak Tukal"
+    },
+    {
+      "id": 556,
+      "name": "Unwitting Participant"
+    },
+    {
+      "id": 557,
+      "name": "Friend of Rheaga"
+    },
+    {
+      "id": 558,
+      "name": "Slayer of Rheaga"
+    },
+    {
+      "id": 559,
+      "name": "Protector of the Past"
+    },
+    {
+      "id": 560,
+      "name": "Warrior of the Past"
+    },
+    {
+      "id": 561,
+      "name": "Anthropologist"
+    },
+    {
+      "id": 562,
+      "name": "Gold Farmer"
+    },
+    {
+      "id": 563,
+      "name": "Third Eye Blinder"
+    },
+    {
+      "id": 564,
+      "name": "Dire Drudge Decapitator"
+    },
+    {
+      "id": 565,
+      "name": "Renegade Hunter"
+    },
+    {
+      "id": 566,
+      "name": "Banderling Bully"
+    },
+    {
+      "id": 567,
+      "name": "Xenophobic"
+    },
+    {
+      "id": 568,
+      "name": "Shadow Sunderer"
+    },
+    {
+      "id": 569,
+      "name": "Dire Huntsman"
+    },
+    {
+      "id": 570,
+      "name": "Game Warden"
+    },
+    {
+      "id": 571,
+      "name": "Honorary Rea of the Aun"
+    },
+    {
+      "id": 572,
+      "name": "Hope of the Past"
+    },
+    {
+      "id": 573,
+      "name": "Beacon of Hope"
+    },
+    {
+      "id": 574,
+      "name": "Aerbax\u0027s Bane"
+    },
+    {
+      "id": 575,
+      "name": "Aerbax Slayer"
+    },
+    {
+      "id": 576,
+      "name": "Jester\u0027s Emancipator"
+    },
+    {
+      "id": 577,
+      "name": "Jester\u0027s Fool"
+    },
+    {
+      "id": 578,
+      "name": "Jester\u0027s Accomplice"
+    },
+    {
+      "id": 579,
+      "name": "Honorary Burun Scout"
+    },
+    {
+      "id": 580,
+      "name": "Marble Wrangler"
+    },
+    {
+      "id": 581,
+      "name": "Secret Keeper"
+    },
+    {
+      "id": 582,
+      "name": "Jester\u0027s Little Helper"
+    },
+    {
+      "id": 583,
+      "name": "Hard to Kill"
+    },
+    {
+      "id": 584,
+      "name": "Expendable"
+    },
+    {
+      "id": 585,
+      "name": "Novice of the Sea"
+    },
+    {
+      "id": 586,
+      "name": "Acolyte of the Sea"
+    },
+    {
+      "id": 587,
+      "name": "Minister of the Sea"
+    },
+    {
+      "id": 588,
+      "name": "Defender of the Sea"
+    },
+    {
+      "id": 589,
+      "name": "Champion of the Sea"
+    },
+    {
+      "id": 590,
+      "name": "Master of the Sea"
+    },
+    {
+      "id": 591,
+      "name": "Defeater of the Blight"
+    },
+    {
+      "id": 592,
+      "name": "Champion of the Aerlinthe Node"
+    },
+    {
+      "id": 593,
+      "name": "Champion of the A\u0027mun Node"
+    },
+    {
+      "id": 594,
+      "name": "Champion of the Esper Node"
+    },
+    {
+      "id": 595,
+      "name": "Champion of the Halaetan Node"
+    },
+    {
+      "id": 596,
+      "name": "Champion of the Linvak Node"
+    },
+    {
+      "id": 597,
+      "name": "Champion of the Obsidian Node"
+    },
+    {
+      "id": 599,
+      "name": "Ulgrim\u0027s Happy Hundredth"
+    },
+    {
+      "id": 600,
+      "name": "Plucker of Eyes"
+    },
+    {
+      "id": 601,
+      "name": "Warden of the Burning Wood"
+    },
+    {
+      "id": 602,
+      "name": "Tough Tough"
+    },
+    {
+      "id": 603,
+      "name": "Archaeologist"
+    },
+    {
+      "id": 604,
+      "name": "Hero of Woe"
+    },
+    {
+      "id": 605,
+      "name": "Defender of Silyun"
+    },
+    {
+      "id": 606,
+      "name": "Memorial Champion"
+    },
+    {
+      "id": 607,
+      "name": "Thane of Colier"
+    },
+    {
+      "id": 608,
+      "name": "Guardian of the Keep"
+    },
+    {
+      "id": 609,
+      "name": "Warrior of the Crater Lake"
+    },
+    {
+      "id": 611,
+      "name": "Arwician"
+    },
+    {
+      "id": 612,
+      "name": "Desert Warrior"
+    },
+    {
+      "id": 613,
+      "name": "Mayoi Protector"
+    },
+    {
+      "id": 614,
+      "name": "Stone Collector"
+    },
+    {
+      "id": 615,
+      "name": "Rock Star"
+    },
+    {
+      "id": 616,
+      "name": "Rock Hound"
+    },
+    {
+      "id": 617,
+      "name": "Warrior of Woe"
+    },
+    {
+      "id": 618,
+      "name": "Has way too much time"
+    },
+    {
+      "id": 619,
+      "name": "Champion Immemorial"
+    },
+    {
+      "id": 620,
+      "name": "Colier Miner"
+    },
+    {
+      "id": 621,
+      "name": "Legionnaire"
+    },
+    {
+      "id": 622,
+      "name": "Volcanologist"
+    },
+    {
+      "id": 623,
+      "name": "Hilltop Defender"
+    },
+    {
+      "id": 624,
+      "name": "Arwic Noble"
+    },
+    {
+      "id": 625,
+      "name": "Zharalim"
+    },
+    {
+      "id": 626,
+      "name": "Samurai"
+    },
+    {
+      "id": 627,
+      "name": "Guardian in the Patriarch Raids"
+    },
+    {
+      "id": 628,
+      "name": "Warden in the Patriarch Raids"
+    },
+    {
+      "id": 629,
+      "name": "Hero of the Patriarch Raids"
+    },
+    {
+      "id": 630,
+      "name": "Marked by the Patriarchs"
+    },
+    {
+      "id": 637,
+      "name": "Cathedrals Champion"
+    },
+    {
+      "id": 638,
+      "name": "Asheron\u0027s Militia"
+    },
+    {
+      "id": 639,
+      "name": "Minik Ra\u0027s Bane"
+    },
+    {
+      "id": 640,
+      "name": "Kazyk Ri\u0027s Bane"
+    },
+    {
+      "id": 641,
+      "name": "Nivinizk\u0027s Bane"
+    },
+    {
+      "id": 642,
+      "name": "Minik Ra\u0027s Nemesis"
+    },
+    {
+      "id": 643,
+      "name": "Kazyk Ri\u0027s Nemesis"
+    },
+    {
+      "id": 644,
+      "name": "Nivinizk\u0027s Nemesis"
+    },
+    {
+      "id": 645,
+      "name": "Auberean\u0027s Sentinel"
+    },
+    {
+      "id": 646,
+      "name": "Dereth\u0027s Elite"
+    },
+    {
+      "id": 647,
+      "name": "Defender of the Deru"
+    },
+    {
+      "id": 648,
+      "name": "Bane of the Blessed"
+    },
+    {
+      "id": 649,
+      "name": "Negotiator"
+    },
+    {
+      "id": 650,
+      "name": "Bane of the Blight"
+    },
+    {
+      "id": 651,
+      "name": "Gifted"
+    },
+    {
+      "id": 652,
+      "name": "Seasonal Seeker"
+    },
+    {
+      "id": 653,
+      "name": "Amateur Explorer"
+    },
+    {
+      "id": 654,
+      "name": "Experienced Explorer"
+    },
+    {
+      "id": 655,
+      "name": "Adept Explorer"
+    },
+    {
+      "id": 656,
+      "name": "Master Explorer"
+    },
+    {
+      "id": 657,
+      "name": "Elite Explorer"
+    },
+    {
+      "id": 658,
+      "name": "Mountain Climber"
+    },
+    {
+      "id": 659,
+      "name": "Daredevil"
+    },
+    {
+      "id": 660,
+      "name": "Sky Diver"
+    },
+    {
+      "id": 661,
+      "name": "Spelunker"
+    },
+    {
+      "id": 662,
+      "name": "Party-Goer"
+    },
+    {
+      "id": 663,
+      "name": "Crater Crasher"
+    },
+    {
+      "id": 664,
+      "name": "Tactical Aid"
+    },
+    {
+      "id": 665,
+      "name": "True Tactician"
+    },
+    {
+      "id": 666,
+      "name": "Tactical Fantastical"
+    },
+    {
+      "id": 667,
+      "name": "Fire of the Tanada"
+    },
+    {
+      "id": 668,
+      "name": "Crystalline Adventurer"
+    },
+    {
+      "id": 669,
+      "name": "Wisp Whipper"
+    },
+    {
+      "id": 670,
+      "name": "Burning Soul"
+    },
+    {
+      "id": 671,
+      "name": "Frozen Fighter"
+    },
+    {
+      "id": 672,
+      "name": "Dedicated"
+    },
+    {
+      "id": 673,
+      "name": "Assassin"
+    },
+    {
+      "id": 674,
+      "name": "Death Dealer"
+    },
+    {
+      "id": 675,
+      "name": "Bridge Jumper"
+    },
+    {
+      "id": 676,
+      "name": "Sure Step"
+    },
+    {
+      "id": 677,
+      "name": "Player Slayer"
+    },
+    {
+      "id": 678,
+      "name": "Bathed in Blood"
+    },
+    {
+      "id": 679,
+      "name": "I Am Darktide"
+    },
+    {
+      "id": 680,
+      "name": "Darkness in the Light"
+    },
+    {
+      "id": 681,
+      "name": "Beginning\u0027s End"
+    },
+    {
+      "id": 682,
+      "name": "Nexus Crawler"
+    },
+    {
+      "id": 683,
+      "name": "Selfless Soul"
+    },
+    {
+      "id": 684,
+      "name": "Timeless Adventurer"
+    },
+    {
+      "id": 685,
+      "name": "Virindi Informer"
+    },
+    {
+      "id": 686,
+      "name": "No Cage Can Hold Me"
+    },
+    {
+      "id": 687,
+      "name": "All for One"
+    },
+    {
+      "id": 688,
+      "name": "One for All"
+    },
+    {
+      "id": 689,
+      "name": "Jack-O\u0027-All Trades"
+    },
+    {
+      "id": 690,
+      "name": "Knight of the Northeast Tower"
+    },
+    {
+      "id": 691,
+      "name": "Knight of the Northwest Tower"
+    },
+    {
+      "id": 692,
+      "name": "Knight of the Southeast Tower"
+    },
+    {
+      "id": 693,
+      "name": "Knight of the Southwest Tower"
+    },
+    {
+      "id": 694,
+      "name": "Knight of the Mhoire Throne"
+    },
+    {
+      "id": 695,
+      "name": "Historian of the Mhoire Throne"
+    },
+    {
+      "id": 696,
+      "name": "Champion of House Mhoire"
+    },
+    {
+      "id": 697,
+      "name": "Swordbearer of House Mhoire"
+    },
+    {
+      "id": 698,
+      "name": "Archmage of House Mhoire"
+    },
+    {
+      "id": 699,
+      "name": "Seeker of Castle Mhoire"
+    },
+    {
+      "id": 700,
+      "name": "Steward of Castle Mhoire"
+    },
+    {
+      "id": 701,
+      "name": "Golden Gear Crafter"
+    },
+    {
+      "id": 702,
+      "name": "Ally of the Gold Primus"
+    },
+    {
+      "id": 703,
+      "name": "Gear Knight Assassin"
+    },
+    {
+      "id": 704,
+      "name": "Gear Knight Recruiter"
+    },
+    {
+      "id": 705,
+      "name": "Gear Knight Emissary"
+    },
+    {
+      "id": 706,
+      "name": "Menhir Seeker"
+    },
+    {
+      "id": 707,
+      "name": "Mana Field Finder"
+    },
+    {
+      "id": 708,
+      "name": "Assistant\u0027s Assistant"
+    },
+    {
+      "id": 709,
+      "name": "Arcanum Adventurer"
+    },
+    {
+      "id": 710,
+      "name": "Gear Knight Defender"
+    },
+    {
+      "id": 711,
+      "name": "Soldier of the Queen"
+    },
+    {
+      "id": 712,
+      "name": "Spitter of the Queen"
+    },
+    {
+      "id": 713,
+      "name": "Bloodstone Hunter"
+    },
+    {
+      "id": 714,
+      "name": "Guiding Light"
+    },
+    {
+      "id": 715,
+      "name": "Clouded Soul"
+    },
+    {
+      "id": 716,
+      "name": "Undercover of Darkness"
+    },
+    {
+      "id": 717,
+      "name": "Brought to Light"
+    },
+    {
+      "id": 719,
+      "name": "Illuminating the Shadows"
+    },
+    {
+      "id": 720,
+      "name": "Exploring Archaeologist"
+    },
+    {
+      "id": 721,
+      "name": "Contract Killer"
+    },
+    {
+      "id": 722,
+      "name": "Shadow Puppet"
+    },
+    {
+      "id": 723,
+      "name": "Hopebringer"
+    },
+    {
+      "id": 724,
+      "name": "In the Dark"
+    },
+    {
+      "id": 726,
+      "name": "Searching the Shadows"
+    },
+    {
+      "id": 727,
+      "name": "Shadow Soldier"
+    },
+    {
+      "id": 728,
+      "name": "Bright Knight"
+    },
+    {
+      "id": 729,
+      "name": "Merciful Killer"
+    },
+    {
+      "id": 730,
+      "name": "Soul Siphon"
+    },
+    {
+      "id": 731,
+      "name": "The Tou-Tou Terror"
+    },
+    {
+      "id": 732,
+      "name": "Double Agent"
+    },
+    {
+      "id": 733,
+      "name": "Duleing with the Dark"
+    },
+    {
+      "id": 734,
+      "name": "Creature of Chaos"
+    },
+    {
+      "id": 735,
+      "name": "Conspirator"
+    },
+    {
+      "id": 736,
+      "name": "Hero of the Night"
+    },
+    {
+      "id": 737,
+      "name": "Master of the Twisted Word"
+    },
+    {
+      "id": 738,
+      "name": "The Nightmare Lord"
+    },
+    {
+      "id": 739,
+      "name": "The Nightmare Mage"
+    },
+    {
+      "id": 740,
+      "name": "The Twisted Weaver"
+    },
+    {
+      "id": 741,
+      "name": "Lord of Dark Dreams"
+    },
+    {
+      "id": 743,
+      "name": "The Dark Dreamwalker"
+    },
+    {
+      "id": 745,
+      "name": "The Dreamslayer"
+    },
+    {
+      "id": 746,
+      "name": "The Nightmare Stalker"
+    },
+    {
+      "id": 748,
+      "name": "The Thought Spiral"
+    },
+    {
+      "id": 751,
+      "name": "Master of the Oubliette"
+    },
+    {
+      "id": 753,
+      "name": "The Restless"
+    },
+    {
+      "id": 754,
+      "name": "Fiery Spirit"
+    },
+    {
+      "id": 755,
+      "name": "Icy Veins"
+    },
+    {
+      "id": 756,
+      "name": "Shocking Disposition"
+    },
+    {
+      "id": 757,
+      "name": "Acidic Soul"
+    },
+    {
+      "id": 758,
+      "name": "Grounded Morals"
+    },
+    {
+      "id": 759,
+      "name": "Darkened Heart"
+    },
+    {
+      "id": 760,
+      "name": "The True Emperor"
+    },
+    {
+      "id": 761,
+      "name": "Bearer of Darkness"
+    },
+    {
+      "id": 763,
+      "name": "Healer Ritualist"
+    },
+    {
+      "id": 764,
+      "name": "Vanquisher of the Titan"
+    },
+    {
+      "id": 765,
+      "name": "Derethian Newbie"
+    },
+    {
+      "id": 766,
+      "name": "Novice Wanderer"
+    },
+    {
+      "id": 767,
+      "name": "Notable Citizen"
+    },
+    {
+      "id": 768,
+      "name": "Adept Adventurer"
+    },
+    {
+      "id": 769,
+      "name": "Intrepid Explorer"
+    },
+    {
+      "id": 770,
+      "name": "Supreme Soldier"
+    },
+    {
+      "id": 771,
+      "name": "Epic Warrior"
+    },
+    {
+      "id": 772,
+      "name": "Paragon of New Aluvia"
+    },
+    {
+      "id": 773,
+      "name": "An Auberean Legend"
+    },
+    {
+      "id": 774,
+      "name": "Heretic"
+    },
+    {
+      "id": 775,
+      "name": "Captain"
+    },
+    {
+      "id": 776,
+      "name": "Pet Savior"
+    },
+    {
+      "id": 777,
+      "name": "Avalanche Avoider"
+    },
+    {
+      "id": 778,
+      "name": "Liberator of Uziz"
+    },
+    {
+      "id": 779,
+      "name": "Out of Tune"
+    },
+    {
+      "id": 780,
+      "name": "Hive Queenslayer"
+    },
+    {
+      "id": 781,
+      "name": "Eviscerator Decimator"
+    },
+    {
+      "id": 782,
+      "name": "Ultimate Warrior"
+    },
+    {
+      "id": 783,
+      "name": "Stone Cold Killer"
+    },
+    {
+      "id": 784,
+      "name": "Queller of Rage"
+    },
+    {
+      "id": 785,
+      "name": "Ender of Torment"
+    },
+    {
+      "id": 786,
+      "name": "Controller of Emotions"
+    },
+    {
+      "id": 787,
+      "name": "Rynthid Ravager"
+    },
+    {
+      "id": 788,
+      "name": "Lothus Servitor"
+    },
+    {
+      "id": 789,
+      "name": "Ally of the Lothus"
+    },
+    {
+      "id": 790,
+      "name": "Ally of the Council"
+    },
+    {
+      "id": 791,
+      "name": "Emotional Wreck"
+    },
+    {
+      "id": 792,
+      "name": "Minion Marauder"
+    },
+    {
+      "id": 793,
+      "name": "Rynthid Wrecker"
+    },
+    {
+      "id": 794,
+      "name": "Mender of the Rift"
+    },
+    {
+      "id": 795,
+      "name": "Rage Quitter"
+    },
+    {
+      "id": 796,
+      "name": "Sorcerer Slayer"
+    },
+    {
+      "id": 797,
+      "name": "Night Owl"
+    },
+    {
+      "id": 798,
+      "name": "Purifier"
+    },
+    {
+      "id": 799,
+      "name": "Fan of Asheron"
+    },
+    {
+      "id": 800,
+      "name": "Asheron\u0027s #1 Fan"
+    },
+    {
+      "id": 801,
+      "name": "Shutterbug"
+    },
+    {
+      "id": 802,
+      "name": "The Focused"
+    },
+    {
+      "id": 803,
+      "name": "Dereth Recruiter"
+    },
+    {
+      "id": 804,
+      "name": "Fowl Follower"
+    },
+    {
+      "id": 805,
+      "name": "Follower of Asheron"
+    },
+    {
+      "id": 806,
+      "name": "Follows Directions"
+    },
+    {
+      "id": 807,
+      "name": "Can\u0027t Follow Directions"
+    },
+    {
+      "id": 808,
+      "name": "Likes Asheron"
+    },
+    {
+      "id": 809,
+      "name": "Likes Getting Titles"
+    },
+    {
+      "id": 810,
+      "name": "Likes Where This Is Going"
+    },
+    {
+      "id": 811,
+      "name": "Likes Ulgrim"
+    },
+    {
+      "id": 812,
+      "name": "Likable"
+    },
+    {
+      "id": 813,
+      "name": "Captivating"
+    },
+    {
+      "id": 814,
+      "name": "Master of Ceremony"
+    },
+    {
+      "id": 815,
+      "name": "Road Warrior"
+    },
+    {
+      "id": 816,
+      "name": "Thriller"
+    },
+    {
+      "id": 817,
+      "name": "Haunts Your Dreams"
+    },
+    {
+      "id": 818,
+      "name": "Asheron\u0027s Collect Caller"
+    },
+    {
+      "id": 819,
+      "name": "The Inquisitive"
+    },
+    {
+      "id": 820,
+      "name": "Portal Stormer"
+    },
+    {
+      "id": 821,
+      "name": "Bringer of Pain"
+    },
+    {
+      "id": 822,
+      "name": "Harbinger of Madness"
+    },
+    {
+      "id": 823,
+      "name": "Marked by Luck"
+    },
+    {
+      "id": 824,
+      "name": "Marked by Fate"
+    },
+    {
+      "id": 825,
+      "name": "Marked by Fame"
+    },
+    {
+      "id": 826,
+      "name": "Marked by Glamour"
+    },
+    {
+      "id": 827,
+      "name": "Marked by Bacon"
+    },
+    {
+      "id": 828,
+      "name": "Puzzlemaster"
+    },
+    {
+      "id": 829,
+      "name": "Riddle Ravager"
+    },
+    {
+      "id": 830,
+      "name": "The Cool Kids Club"
+    },
+    {
+      "id": 831,
+      "name": "Epic Win"
+    },
+    {
+      "id": 832,
+      "name": "Epic Fail"
+    },
+    {
+      "id": 833,
+      "name": "Always Picked First"
+    },
+    {
+      "id": 834,
+      "name": "Always Picked Last"
+    },
+    {
+      "id": 835,
+      "name": "Forever Alone"
+    },
+    {
+      "id": 836,
+      "name": "99 Problems, Olthoi Ate 1"
+    },
+    {
+      "id": 837,
+      "name": "Hungry for Moar"
+    },
+    {
+      "id": 838,
+      "name": "I Can Haz Title Nao"
+    },
+    {
+      "id": 839,
+      "name": "Snowbunny"
+    },
+    {
+      "id": 840,
+      "name": "Cold as Ice"
+    },
+    {
+      "id": 841,
+      "name": "Penguin Plunge"
+    },
+    {
+      "id": 842,
+      "name": "Flower Sniffer"
+    },
+    {
+      "id": 843,
+      "name": "Springs Into Action"
+    },
+    {
+      "id": 844,
+      "name": "Heats Things Up"
+    },
+    {
+      "id": 845,
+      "name": "Cruel Summer"
+    },
+    {
+      "id": 846,
+      "name": "Hot in the City"
+    },
+    {
+      "id": 847,
+      "name": "Runs Through Sprinklers"
+    },
+    {
+      "id": 848,
+      "name": "The Knowledgeable"
+    },
+    {
+      "id": 849,
+      "name": "Well Trained"
+    },
+    {
+      "id": 850,
+      "name": "Pumpkin Lord"
+    },
+    {
+      "id": 851,
+      "name": "Haunted"
+    },
+    {
+      "id": 852,
+      "name": "Possessed"
+    },
+    {
+      "id": 853,
+      "name": "Doomsayer"
+    },
+    {
+      "id": 854,
+      "name": "Accursed"
+    },
+    {
+      "id": 855,
+      "name": "Cold Turkey"
+    },
+    {
+      "id": 856,
+      "name": "Jive Turkey"
+    },
+    {
+      "id": 857,
+      "name": "Present Protector"
+    },
+    {
+      "id": 858,
+      "name": "Holly Jolly Helper"
+    },
+    {
+      "id": 859,
+      "name": "Loss Prevention"
+    },
+    {
+      "id": 860,
+      "name": "Gift Gopher"
+    },
+    {
+      "id": 861,
+      "name": "Holiday Hero"
+    },
+    {
+      "id": 862,
+      "name": "Crown Of the Deru"
+    },
+    {
+      "id": 863,
+      "name": "Viridian Dreamer"
+    },
+    {
+      "id": 864,
+      "name": "Viridian Lord"
+    },
+    {
+      "id": 865,
+      "name": "Viridian Knight"
+    },
+    {
+      "id": 866,
+      "name": "Viridian Stalker"
+    },
+    {
+      "id": 867,
+      "name": "Viridian Slayer"
+    },
+    {
+      "id": 868,
+      "name": "Viridian Purifier"
+    },
+    {
+      "id": 869,
+      "name": "Knight Of Thorns"
+    },
+    {
+      "id": 870,
+      "name": "Hunter Of Thorns"
+    },
+    {
+      "id": 871,
+      "name": "Mage Of Thorns"
+    },
+    {
+      "id": 872,
+      "name": "Thornstalker"
+    },
+    {
+      "id": 873,
+      "name": "Champion Of The Viridian Tree"
+    },
+    {
+      "id": 874,
+      "name": "Corruptor Of The Root"
+    },
+    {
+      "id": 875,
+      "name": "Killer Among Shadows"
+    },
+    {
+      "id": 876,
+      "name": "Servant Of The Vile"
+    },
+    {
+      "id": 877,
+      "name": "Knight Of Corrupted Amber"
+    },
+    {
+      "id": 878,
+      "name": "Gauntlet Champion"
+    },
+    {
+      "id": 879,
+      "name": "Bloodthirsty"
+    },
+    {
+      "id": 880,
+      "name": "Gauntlet Gladiator"
+    },
+    {
+      "id": 881,
+      "name": "Wily Warrior"
+    },
+    {
+      "id": 882,
+      "name": "Soldier of Fortune"
+    },
+    {
+      "id": 883,
+      "name": "Society Savage"
+    },
+    {
+      "id": 884,
+      "name": "Coin Collector"
+    },
+    {
+      "id": 885,
+      "name": "Brutal Barbarian"
+    },
+    {
+      "id": 886,
+      "name": "Idolized"
+    },
+    {
+      "id": 887,
+      "name": "Master of Puppets"
+    },
+    {
+      "id": 888,
+      "name": "Titan Slayer"
+    },
+    {
+      "id": 889,
+      "name": "Awakened"
+    },
+    {
+      "id": 890,
+      "name": "Enlightened"
+    },
+    {
+      "id": 891,
+      "name": "Illuminated"
+    },
+    {
+      "id": 892,
+      "name": "Transcended"
+    },
+    {
+      "id": 893,
+      "name": "Cosmic Conscious"
+    },
+    {
+      "id": 894,
+      "name": "Last Man Standing"
+    }
+  ]
+}

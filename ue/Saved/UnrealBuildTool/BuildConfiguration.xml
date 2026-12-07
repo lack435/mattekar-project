@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Configuration xmlns="https://www.unrealengine.com/BuildConfiguration">
+  <!-- PROJECT-SCOPED UBT config, CHECKED IN (gitignore has an exception for this
+       file; the rest of ue/Saved/ stays ignored). UBT reads
+       [project]/Saved/UnrealBuildTool/BuildConfiguration.xml whenever it is
+       invoked with a -project= argument, so this applies on every machine and
+       worktree.
+
+       bDisableWaitOnMem=true: the real parallelism lever on this engine. UE 5.8
+       removed ParallelExecutor/LocalExecutor outright; ExecutorFactory now
+       returns UBAExecutor unconditionally (the RemoteExecutorPriority names
+       XGE/SNDBS/FASTBuild are not installed here), and bAllowUBAExecutor only
+       toggles UBA detouring, it does NOT select a different executor. So the
+       old "disable UBA to get ParallelExecutor" plan is impossible on 5.8; do
+       not add bAllowUBAExecutor back expecting it to help.
+
+       What actually under-parallelized was UBA's runtime memory gate: it waits
+       on available commit before spawning each process, and commit-charge
+       pressure (e.g. a leaking svchost holding tens of GB of private commit,
+       independent of physical-free) made it serialize to ~1 cl.exe even after
+       UBT reported "Executing up to 12 processes". bDisableWaitOnMem turns that
+       runtime wait off so builds hold their parallelism under commit pressure.
+       Tradeoff: on a genuinely memory-starved machine UBA will no longer back
+       off before spawning, so this assumes a dedicated dev box with commit
+       headroom (12 cores x the 1.5 GB/action init budget is well under this
+       machine's commit limit). The init-time cap in
+       Utils.GetMaxActionsToExecuteInParallel still applies. See
+       tools/commit_charge.py (the build preflight) and docs/building-ue.md.
+
+       SourceFileWorkingSet Provider=None: stop UBT from spawning
+       `git status` probes on the (huge) engine repo to compute the
+       adaptive-unity working set. Those git.exe probes intermittently hang as
+       zombies. UBT creates the provider unconditionally in BuildMode, BEFORE
+       target rules are read, so bUseAdaptiveUnityBuild=false in Target.cs
+       (which we also set, to keep the unity assembly deterministic) does not
+       prevent the probe; only this static XmlConfig does. -->
+  <SourceFileWorkingSet>
+    <Provider>None</Provider>
+  </SourceFileWorkingSet>
+  <UnrealBuildAccelerator>
+    <bDisableWaitOnMem>true</bDisableWaitOnMem>
+  </UnrealBuildAccelerator>
+  <!-- MSVC selection: "Latest" is a UBT WindowsCompilerChannel keyword (Latest/Preview/
+       Experimental/Any) that picks the newest installed toolchain (preferring the
+       release channel; a Preview-only machine falls back to its Preview toolchain)
+       while still excluding UBT's banned list (14.40-14.43 etc.: banned installs get an Error
+       and sort last in SelectToolChain; if only banned ones exist UBT throws). Project
+       scope is highest-precedence XmlConfig, so this also outranks any stale user-scope
+       pin in AppData (a banned 14.42 AppData pin once broke all builds here; see
+       msvc-pin-precedence). "Latest" instead of an exact pin keeps this file portable:
+       no machine needs one specific MSVC build installed. -->
+  <WindowsPlatform>
+    <CompilerVersion>Latest</CompilerVersion>
+  </WindowsPlatform>
+</Configuration>

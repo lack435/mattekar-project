@@ -1,0 +1,72 @@
+{
+  "asset_id": "desert-wind-grass",
+  "authored_revision": 1,
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "blender": {
+    "entry_script": "scripts/blender/generate_desert_corner.py",
+    "export_collection": "AUTHORED_EXPORT",
+    "object": "SM_DesertWindGrass",
+    "pinned_version": "5.2.1",
+    "version": "5.2.1 LTS"
+  },
+  "display_name": "Wind grass",
+  "export": {
+    "format": "glb",
+    "relative_path": "exports/desert-corner/desert-wind-grass.glb",
+    "sha256": "2438806748d3be9b8631819ecf37217b40974e95966727239c39161690c11438"
+  },
+  "geometry": {
+    "bounds": {
+      "max_m": [
+        0.4595765,
+        0.3668852,
+        0.4633124
+      ],
+      "min_m": [
+        -0.394571,
+        -0.307217,
+        0.002
+      ],
+      "size_m": [
+        0.8541475,
+        0.6741022,
+        0.4613124
+      ]
+    },
+    "layer": "Micro",
+    "pivot_convention": "bottom-centered",
+    "placement_note": "Bent straw blades with distributed roots and open gaps. Collisionless decorative dressing only.",
+    "triangles": 896,
+    "vertices": 1120,
+    "wind_color_attribute": "COLOR_0",
+    "wind_color_channel": "A"
+  },
+  "integration": {
+    "generated_collision": "None",
+    "retail_collision_policy": "NoRetailAnchor",
+    "role": "AddedPresentationDressing"
+  },
+  "promotion": {
+    "relative_path": "exports/desert-corner/desert-wind-grass.mesh.json",
+    "schema": "mattekar.authored-static-mesh.v1",
+    "sha256": "5a17fc0214203b223d1b526ba2d5d8154371bbeebd4e429b05473d0c38b95a15"
+  },
+  "provenance": "ProjectAuthored",
+  "reference_notes": "Original geometry and vertex colors from written botanical/mineral art direction. No retail or mockup pixels, geometry, textures, reference paths or extracted measurements are generator inputs.",
+  "review": {
+    "bounds_checked": true,
+    "collision_policy": "NoCollision",
+    "notes": "Selected for bounded desert-corner integration; live art evaluation remains separate from geometry validation. No mature resin trees, harvesting or gameplay behavior."
+  },
+  "schema": "mattekar.art-asset.v1",
+  "source_files": [
+    "source/assets/desert-corner/desert-corner.blend",
+    "scripts/blender/generate_temperate_forest_kit.py",
+    "scripts/blender/generate_desert_corner.py",
+    "scripts/blender/generate_temperate_spell_botanicals.py"
+  ],
+  "spdx_license": "MIT",
+  "status": "integrated"
+}

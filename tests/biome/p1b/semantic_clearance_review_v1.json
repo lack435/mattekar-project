@@ -1,0 +1,142 @@
+{
+  "entries": [
+    {
+      "class_flags": 0,
+      "clearance_cm": 2400,
+      "disposition": "unknown",
+      "key": "semantic/unknown",
+      "maximum_z_cm": 100000,
+      "minimum_z_cm": 0,
+      "primitive": {
+        "center_x_cm": 0,
+        "center_y_cm": 0,
+        "radius_cm": 2400,
+        "shape": "circle"
+      },
+      "review_revision": 1,
+      "source_revision": 1
+    },
+    {
+      "class_flags": 33,
+      "clearance_cm": 200,
+      "disposition": "exact",
+      "key": "fixture/setup/0x02000001/door-use-select",
+      "maximum_z_cm": 400,
+      "minimum_z_cm": -100,
+      "primitives": [
+        {
+          "a_x_cm": -75,
+          "a_y_cm": 0,
+          "b_x_cm": 75,
+          "b_y_cm": 0,
+          "radius_cm": 100,
+          "shape": "capsule"
+        }
+      ],
+      "review_revision": 1,
+      "source_revision": 1
+    },
+    {
+      "class_flags": 20,
+      "clearance_cm": 800,
+      "disposition": "exact",
+      "key": "fixture/setup/0x02000002/portal-arrival-transition",
+      "maximum_z_cm": 500,
+      "minimum_z_cm": -200,
+      "primitives": [
+        {
+          "center_x_cm": 0,
+          "center_y_cm": 0,
+          "radius_cm": 300,
+          "shape": "circle"
+        },
+        {
+          "a_x_cm": -100,
+          "a_y_cm": 0,
+          "b_x_cm": 100,
+          "b_y_cm": 0,
+          "radius_cm": 150,
+          "shape": "capsule"
+        }
+      ],
+      "review_revision": 1,
+      "source_revision": 1
+    },
+    {
+      "class_flags": 64,
+      "clearance_cm": 1200,
+      "disposition": "exact",
+      "key": "fixture/static/0x02000003/landmark",
+      "maximum_z_cm": 2000,
+      "minimum_z_cm": -100,
+      "primitives": [
+        {
+          "points": [
+            {
+              "x_cm": -400,
+              "y_cm": -300
+            },
+            {
+              "x_cm": 400,
+              "y_cm": -300
+            },
+            {
+              "x_cm": 500,
+              "y_cm": 200
+            },
+            {
+              "x_cm": 0,
+              "y_cm": 500
+            },
+            {
+              "x_cm": -500,
+              "y_cm": 200
+            }
+          ],
+          "radius_cm": 1,
+          "shape": "convex-polygon"
+        }
+      ],
+      "review_revision": 1,
+      "source_revision": 1
+    },
+    {
+      "class_flags": 128,
+      "clearance_cm": 400,
+      "disposition": "exact",
+      "key": "fixture/setup/0x02000004/bridge-building",
+      "maximum_z_cm": 1200,
+      "minimum_z_cm": -200,
+      "primitives": [
+        {
+          "points": [
+            {
+              "x_cm": -600,
+              "y_cm": -200
+            },
+            {
+              "x_cm": 600,
+              "y_cm": -200
+            },
+            {
+              "x_cm": 600,
+              "y_cm": 200
+            },
+            {
+              "x_cm": -600,
+              "y_cm": 200
+            }
+          ],
+          "radius_cm": 1,
+          "shape": "convex-polygon"
+        }
+      ],
+      "review_revision": 1,
+      "source_revision": 1
+    }
+  ],
+  "limitation": "Synthetic reviewed contract cases only; no retail setup, static, portal, lifestone, use-select, or landmark identity is claimed.",
+  "revision": 1,
+  "schema": "mattekar.biome-semantic-clearance.v1",
+  "unknown_disposition": "broad-keepout-omit-meso"
+}
