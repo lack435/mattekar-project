@@ -3,6 +3,7 @@
 // appraised again.
 
 #include "AcBackgroundAppraisal.h"
+#include "AcInventoryTestAccess.h"
 #include "AcUiInventoryModel.h"
 #include "ac_bridge_protocol.h"
 #include "Misc/AutomationTest.h"
@@ -252,7 +253,7 @@ bool FAcBackgroundAppraisalAckTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("the answer completes it"), Queue.IsInFlight(Bread));
 
 	// An ack that never comes, and an answer that never comes, each count against the item; after
-	// MaxAttempts it is left to an explicit Inspect, which lets the queue try again.
+	// MaxAttempts it is given up for a while (#7488), or until an explicit Inspect of it.
 	Focus.SelectedIid = Axe;
 	double Now = 10.0;
 	for (int32 Attempt = 0; Attempt < FAcBackgroundAppraisalQueue::MaxAttempts; ++Attempt)
@@ -274,7 +275,10 @@ bool FAcBackgroundAppraisalAckTest::RunTest(const FString& Parameters)
 	}
 	Queue.Next(*Model, OpenGate(), Focus, Now, Iid);
 	TestNotEqual(TEXT("an item that never answers is left alone"), Iid, Axe);
-	Queue.ForgetUnanswered();
+	// #7488: an Inspect of another item retries only that one.
+	Queue.ForgetUnanswered(Bread);
+	TestTrue(TEXT("an Inspect of another item leaves it given up"), Queue.IsGivenUp(Axe, Now));
+	Queue.ForgetUnanswered(Axe);
 	Queue.Next(*Model, OpenGate(), Focus, Now + 10.0, Iid);
 	TestEqual(TEXT("an explicit Inspect lets it be tried again"), Iid, Axe);
 
@@ -293,6 +297,71 @@ bool FAcBackgroundAppraisalAckTest::RunTest(const FString& Parameters)
 		Queue.NoteSent(Axe, 50u + Attempt, Now);
 		Queue.NoteAck(50u + Attempt, Attempt % 2 == 0 ? AC_APPRAISAL_ACK_NOT_IN_WORLD : AC_APPRAISAL_ACK_DEFERRED, Now);
 	}
+	return true;
+}
+
+// #7488: a lagging server is no verdict on an item. A hovered owned item given up on is asked again after a wait that
+// grows with each miss, or at once when the player points at it afresh.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcBackgroundAppraisalGiveUpRetryTest,
+	"Mattekar.Inventory.BackgroundAppraisal.GiveUpRetry",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcBackgroundAppraisalGiveUpRetryTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcBackgroundAppraisalTest;
+	UAcUiInventoryModel* Model = MakeModel();
+	for (const int64 Known : {Sword, Wand, Axe, Sack, Gem})
+	{
+		MarkAppraised(*Model, Known, 1.0f);
+	}
+	FAcBackgroundAppraisalQueue Queue;
+	const FAcBackgroundAppraisalFocus Focus = ShownFocus();
+	int64 Iid = 0;
+	double Now = 10.0;
+	const auto Miss = [&Queue, &Now]()
+	{
+		Queue.NoteQueued(Bread, Now);
+		Now += FAcBackgroundAppraisalQueue::AnswerTimeoutSeconds;
+		Queue.Tick(Now);
+	};
+
+	Queue.SetHovered(Bread, Now);
+	Now += FAcBackgroundAppraisalQueue::HoverDelaySeconds;
+	for (int32 Attempt = 0; Attempt < FAcBackgroundAppraisalQueue::MaxAttempts; ++Attempt)
+	{
+		Now += FAcBackgroundAppraisalQueue::SpacingSeconds;
+		Queue.Next(*Model, OpenGate(), Focus, Now, Iid);
+		TestEqual(TEXT("the hovered item is asked for"), Iid, Bread);
+		Miss();
+	}
+	const double GivenUpAt = Now;
+	TestTrue(TEXT("unanswered twice, it is given up"), Queue.IsGivenUp(Bread, Now));
+	Queue.Next(*Model, OpenGate(), Focus, Now + 1.0, Iid);
+	TestEqual(TEXT("so a still hover does not ask again at once"), Iid, static_cast<int64>(0));
+	Now = GivenUpAt + FAcBackgroundAppraisalQueue::GiveUpRetrySeconds;
+	TestFalse(TEXT("but only for a while"), Queue.IsGivenUp(Bread, Now));
+	Queue.Next(*Model, OpenGate(), Focus, Now, Iid);
+	TestEqual(TEXT("after the wait it is asked for again"), Iid, Bread);
+	Miss();
+	TestTrue(TEXT("a further miss waits longer"),
+		Queue.IsGivenUp(Bread, Now + FAcBackgroundAppraisalQueue::GiveUpRetrySeconds));
+	TestFalse(TEXT("doubled"), Queue.IsGivenUp(Bread, Now + 2.0 * FAcBackgroundAppraisalQueue::GiveUpRetrySeconds));
+	for (int32 Attempt = 0; Attempt < 9; ++Attempt)
+	{
+		Queue.NoteQueued(Bread, Now);
+		Queue.Tick(Now + FAcBackgroundAppraisalQueue::AnswerTimeoutSeconds);
+	}
+	Now += FAcBackgroundAppraisalQueue::AnswerTimeoutSeconds;
+	TestFalse(TEXT("the wait is capped"), Queue.IsGivenUp(Bread, Now + FAcBackgroundAppraisalQueue::GiveUpRetryMaxSeconds));
+
+	// A fresh hover of the owned item (it has an Inspect, but the player reads its tooltip) asks again at once.
+	TestTrue(TEXT("given up"), Queue.IsGivenUp(Bread, Now));
+	Queue.ClearHovered(Bread);
+	Queue.SetHovered(Bread, Now);
+	TestFalse(TEXT("a fresh hover forgets the misses"), Queue.IsGivenUp(Bread, Now));
+	Queue.Next(*Model, OpenGate(), Focus, Now + FAcBackgroundAppraisalQueue::HoverDelaySeconds, Iid);
+	TestEqual(TEXT("and asks"), Iid, Bread);
 	return true;
 }
 
@@ -350,7 +419,8 @@ bool FAcBackgroundAppraisalNativeQueueTest::RunTest(const FString& Parameters)
 	Queue.NoteQueued(Iid, PortalSent);
 	Queue.Tick(PortalSent + FAcBackgroundAppraisalQueue::AnswerTimeoutSeconds);
 	TestFalse(TEXT("native queue is released after an unanswered portal request"), Queue.IsInFlight(Portal));
-	TestFalse(TEXT("one unanswered portal request leaves a retry"), Queue.IsGivenUp(Portal));
+	TestFalse(TEXT("one unanswered portal request leaves a retry"),
+		Queue.IsGivenUp(Portal, PortalSent + FAcBackgroundAppraisalQueue::AnswerTimeoutSeconds));
 	return true;
 }
 
@@ -514,11 +584,12 @@ bool FAcBackgroundAppraisalVendorGoodsTest::RunTest(const FString& Parameters)
 		Now += FAcBackgroundAppraisalQueue::AnswerTimeoutSeconds + 0.1;
 		Queue.Tick(Now);
 	}
-	TestTrue(TEXT("unanswered goods are given up"), Queue.IsGivenUp(Goods));
+	TestTrue(TEXT("unanswered goods are given up"), Queue.IsGivenUp(Goods, Now));
 	Queue.Next(*Model, OpenGate(), Focus, Now + 1.0, Iid);
 	TestEqual(TEXT("and not asked again"), Iid, static_cast<int64>(0));
-	Queue.ForgetUnanswered(Goods);
-	Queue.Next(*Model, OpenGate(), Focus, Now + 2.0, Iid);
+	Queue.ClearHovered(Goods);
+	Queue.SetHovered(Goods, Now + 2.0);
+	Queue.Next(*Model, OpenGate(), Focus, Now + 2.0 + FAcBackgroundAppraisalQueue::HoverDelaySeconds, Iid);
 	TestEqual(TEXT("until a fresh hover forgets it"), Iid, Goods);
 
 	MarkAppraised(*Model, Goods, 11.0f);
@@ -694,8 +765,10 @@ bool FAcBackgroundAppraisalWorldCreatureTest::RunTest(const FString& Parameters)
 		Queue.Tick(Now);
 		Now += FAcBackgroundAppraisalQueue::SpacingSeconds;
 	}
-	TestFalse(TEXT("given up after its attempts"), Queue.IsWorldWanted(Banderling));
-	TestFalse(TEXT("no object is wanted"), Queue.IsWorldWanted(0));
+	TestFalse(TEXT("given up after its attempts"), Queue.IsWorldWanted(Banderling, Now));
+	TestFalse(TEXT("no object is wanted"), Queue.IsWorldWanted(0, Now));
+	TestTrue(TEXT("#7488: and asked again after the wait"),
+		Queue.IsWorldWanted(Banderling, Now + FAcBackgroundAppraisalQueue::GiveUpRetrySeconds));
 	return true;
 }
 
@@ -752,6 +825,34 @@ bool FAcBackgroundAppraisalClosedWindowTest::RunTest(const FString& Parameters)
 		Cycle(Queue, *Model, Focus, 50.0 + FAcBackgroundAppraisalQueue::SpacingSeconds, 3u), Sword);
 	TestEqual(TEXT("then the vendor's sell candidate"),
 		Cycle(Queue, *Model, Focus, 50.0 + 2.0 * FAcBackgroundAppraisalQueue::SpacingSeconds, 4u), Bread);
+	return true;
+}
+
+// #7488: an inventory request whose result never comes stops holding background appraisal after a deadline; one that
+// is still making progress (a new request each step) keeps holding it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcInventoryWorkOverrunTest,
+	"Mattekar.Inventory.BackgroundAppraisal.WorkOverrun",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcInventoryWorkOverrunTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	UAcInventoryDomain* Domain = NewObject<UAcInventoryDomain>();
+	UAcUiInventoryModel& Model = FAcInventoryDomainTestAccess::EnsureModel(*Domain);
+	constexpr double Limit = FAcBackgroundAppraisalQueue::OperationPendingHoldLimitSeconds;
+	Model.MarkOperationSubmitted(7u, AC_INVENTORY_ACTION_USE, 30u, {});
+	TestFalse(TEXT("a fresh request holds"), FAcInventoryDomainTestAccess::HasInventoryWorkOverrun(*Domain, 100.0));
+	TestFalse(TEXT("still within the limit"),
+		FAcInventoryDomainTestAccess::HasInventoryWorkOverrun(*Domain, 100.0 + Limit - 1.0));
+	Model.MarkOperationSubmitted(8u, AC_INVENTORY_ACTION_USE, 31u, {});
+	TestFalse(TEXT("a new request restarts the clock"),
+		FAcInventoryDomainTestAccess::HasInventoryWorkOverrun(*Domain, 100.0 + Limit + 1.0));
+	TestFalse(TEXT("which runs from the new request"),
+		FAcInventoryDomainTestAccess::HasInventoryWorkOverrun(*Domain, 100.0 + 2.0 * Limit));
+	AddExpectedMessagePlain(TEXT("background appraisal no longer waits"), ELogVerbosity::Warning,
+		EAutomationExpectedMessageFlags::Contains, 1);
+	TestTrue(TEXT("a request with no result past the limit no longer holds"),
+		FAcInventoryDomainTestAccess::HasInventoryWorkOverrun(*Domain, 100.0 + 2.0 * Limit + 2.0));
 	return true;
 }
 

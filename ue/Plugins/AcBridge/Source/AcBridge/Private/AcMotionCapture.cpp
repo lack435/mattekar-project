@@ -54,6 +54,8 @@ static const TCHAR* PathStateName(EAcServerPathState State)
 		return TEXT("sticky");
 	case EAcServerPathState::Chasing:
 		return TEXT("chasing");
+	case EAcServerPathState::RejoinHold:
+		return TEXT("rejoin_hold");
 	default:
 		return TEXT("off");
 	}

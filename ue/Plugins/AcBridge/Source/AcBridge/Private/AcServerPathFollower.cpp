@@ -14,7 +14,18 @@ void FAcServerPathFollower::Observe(const FVector& Position, const FQuat& Rotati
 		Points.Last().Rotation = Rotation;
 		return;
 	}
-	if ((LastState == EAcServerPathState::Sticky || !Lean.IsNearlyZero()) && LastDrawn)
+	if (bOnSimulation && LastDrawn && Tuning.RejoinHoldSeconds > 0.0)
+	{
+		// #7412: the server speaks again after a quiet attack. ACE held the creature still and now bursts it along,
+		// often from behind the body the client's sticky pull carried on with the target: stand where the body is
+		// until the server's path passes it, rather than step back onto it.
+		bRejoinHold = true;
+		RejoinAnchor = *LastDrawn;
+		RejoinAnchorRotation = LastDrawnRotation;
+		RejoinSinceSeconds = ArrivalSeconds;
+		Lean = FVector::ZeroVector;
+	}
+	else if ((LastState == EAcServerPathState::Sticky || !Lean.IsNearlyZero()) && LastDrawn && !bRejoinHold)
 	{
 		// Drawn off the path during an attack: start the next leg from where the body is, so it does not go back
 		// to the stale point first.
@@ -24,6 +35,10 @@ void FAcServerPathFollower::Observe(const FVector& Position, const FQuat& Rotati
 	}
 	bOnSimulation = false;
 	Points.Add({Position, Rotation, ArrivalSeconds});
+	if (bRejoinHold && HasPathReachedHold())
+	{
+		EndRejoinHold(ArrivalSeconds - Tuning.BufferSeconds, Tuning);
+	}
 	const double Oldest = ArrivalSeconds - Tuning.HistorySeconds;
 	int32 Stale = 0;
 	while (Stale < Points.Num() - 1 && Points[Stale + 1].Seconds <= Oldest)
@@ -31,6 +46,36 @@ void FAcServerPathFollower::Observe(const FVector& Position, const FQuat& Rotati
 		++Stale;
 	}
 	Points.RemoveAt(0, Stale);
+}
+
+bool FAcServerPathFollower::HasPathReachedHold() const
+{
+	if (Points.Num() < 2)
+	{
+		return false;
+	}
+	// The server's heading is its newest step (from where it sat through the attack, on the first position after it).
+	const FVector Newest = Points.Last().Position;
+	const FVector Heading(Newest.X - Points[Points.Num() - 2].Position.X, Newest.Y - Points[Points.Num() - 2].Position.Y,
+		0.0);
+	if (Heading.Size() < 1.0)
+	{
+		return false; // standing: no heading to judge by yet
+	}
+	const FVector Ahead(RejoinAnchor.X - Newest.X, RejoinAnchor.Y - Newest.Y, 0.0);
+	return (Ahead | Heading) <= 0.0;
+}
+
+void FAcServerPathFollower::EndRejoinHold(double AnchorSeconds, const FAcServerPathTuning& Tuning)
+{
+	bRejoinHold = false;
+	// Drop the buffered positions behind the body: the next leg runs from where it stands to the newest position, over
+	// a buffer's time (a newest position already older than that is reached a buffer from now, not extrapolated past).
+	FPoint Newest = Points.Last();
+	Newest.Seconds = FMath::Max(Newest.Seconds, AnchorSeconds + FMath::Max(Tuning.BufferSeconds, 0.05));
+	Points.Reset();
+	Points.Add({RejoinAnchor, RejoinAnchorRotation, AnchorSeconds});
+	Points.Add(Newest);
 }
 
 FQuat FAcServerPathFollower::Face(const FAcServerPathPose& Pose, double NowSeconds, const FAcServerPathTuning& Tuning,
@@ -177,6 +222,11 @@ TOptional<FAcServerPathPose> FAcServerPathFollower::Sample(double NowSeconds, co
 		return {};
 	}
 	const double Time = NowSeconds - Tuning.BufferSeconds;
+	if (bRejoinHold && NowSeconds - RejoinSinceSeconds > Tuning.RejoinHoldSeconds)
+	{
+		// #7412: the server's path never came past the body: follow it from where the body stands, as before the hold.
+		EndRejoinHold(Time, Tuning);
+	}
 	EAcServerPathState State = EAcServerPathState::Holding;
 	FAcServerPathPose Pose = PathAt(Time, Tuning, State);
 	// #7283 (b): where the path goes next, for the legs: the drawn time lags the newest position by the buffer, so the
@@ -198,8 +248,11 @@ TOptional<FAcServerPathPose> FAcServerPathFollower::Sample(double NowSeconds, co
 	{
 		bOnSimulation = true;
 	}
-	else if (bSticky && StickyTargetLocation && OvershootsTarget(*StickyTargetLocation, Simulated, Pose.Location, Tuning))
+	else if (!bRejoinHold && bSticky && StickyTargetLocation &&
+		OvershootsTarget(*StickyTargetLocation, Simulated, Pose.Location, Tuning))
 	{
+		// Not while a rejoin holds the body: it already stands where the simulation left it, never following the burst
+		// out, and judged from that ahead-of-path pose a point still behind it read as past the target (#7412).
 		// #7283: ACE moves a monster waiting to swing in one burst when the swing fires, from a stale view of its target,
 		// and the burst can land metres past a target that has run on. The client's sticky pull already has it in reach:
 		// following the burst out for StaleSeconds and then back to the simulation drew metres out and back.
@@ -220,6 +273,7 @@ TOptional<FAcServerPathPose> FAcServerPathFollower::Sample(double NowSeconds, co
 	RecentTargets.RemoveAt(0, ExpiredTargets);
 	if (bOnSimulation)
 	{
+		bRejoinHold = false; // quiet again before the path passed: back on the simulation, held from there next time
 		// Stays on the simulation between swings too: going back to the stale point on each was the shuffle.
 		FVector Wanted(Simulated.X, Simulated.Y, 0.0);
 		State = EAcServerPathState::OnSimulation;
@@ -241,6 +295,17 @@ TOptional<FAcServerPathPose> FAcServerPathFollower::Sample(double NowSeconds, co
 			}
 		}
 		WantedLean = FVector(Wanted.X - Pose.Location.X, Wanted.Y - Pose.Location.Y, 0.0);
+	}
+	else if (bRejoinHold)
+	{
+		// #7412: stand where the body was when the server spoke again, until its path passes it (Observe) or the hold
+		// times out (above).
+		Pose.Location = RejoinAnchor;
+		Pose.Rotation = RejoinAnchorRotation;
+		PathVelocity = FVector::ZeroVector;
+		WantedLean = FVector::ZeroVector;
+		Lean = FVector::ZeroVector;
+		State = EAcServerPathState::RejoinHold;
 	}
 	else if (bSticky)
 	{

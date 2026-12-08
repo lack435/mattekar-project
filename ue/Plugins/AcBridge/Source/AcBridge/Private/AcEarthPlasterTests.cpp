@@ -11,6 +11,7 @@
 #include "Math/UnrealMathUtility.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "AcSavedMeshSlotTestHelpers.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcEarthPlasterTest, "Mattekar.WorldStream.EarthPlasterTransition",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -142,8 +143,8 @@ bool FAcEarthPlasterTest::RunTest(const FString&)
 	if (TestNotNull(TEXT("saved collar"), Collar))
 	{
 		UMaterialInterface* Stone = Collar->GetMaterial(0);
-		ON_SCOPE_EXIT { Collar->SetMaterial(0, Stone); };
-		Collar->SetMaterial(0, nullptr);
+		ON_SCOPE_EXIT { SetSavedMeshSlot(*Collar, 0, Stone); };
+		SetSavedMeshSlot(*Collar, 0, nullptr);
 		UStaticMeshComponent* Shell = SpawnShell();
 		TestFalse(TEXT("an incomplete collar preserves the complete native bundle"), AcEarthTunnel::Attach(*Shell, Cell, Slots, FindCell));
 		TestTrue(TEXT("no source materials hidden on failed admission"), Shell->GetMaterial(0) == Original);

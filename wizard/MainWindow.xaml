@@ -146,6 +146,8 @@
                                  Content="Stable (recommended)"/>
                     <RadioButton x:Name="BetaChannel" GroupName="Channel" Margin="0,8,0,0"
                                  Content="Beta: new builds first, which may be less polished"/>
+                    <RadioButton x:Name="TestChannel" GroupName="Channel" Margin="0,8,0,0" Visibility="Collapsed"
+                                 Content="Test: builds before beta, for testers"/>
                     <TextBlock Style="{StaticResource Codex.Caption}" Margin="24,6,0,0"
                                Text="You can switch later by running setup again. Leaving beta offers the stable build the next time you start Mattekar."/>
                 </StackPanel>

@@ -227,7 +227,7 @@ void UAcVendorWidget::HandleRowHovered(UAcUiListRow& Row, const FAcUiPayload& Pa
 	if (Domain != nullptr && Payload.Id > 0)
 	{
 		HoveredIid = Payload.Id;
-		Domain->NoteItemHoveredWithoutInspect(HoveredIid, true);
+		Domain->NoteItemHovered(HoveredIid, true);
 	}
 }
 
@@ -237,7 +237,7 @@ void UAcVendorWidget::HandleRowUnhovered(UAcUiListRow& Row, const FAcUiPayload& 
 	(void)Payload;
 	if (Domain != nullptr && HoveredIid != 0)
 	{
-		Domain->NoteItemHoveredWithoutInspect(HoveredIid, false);
+		Domain->NoteItemHovered(HoveredIid, false);
 	}
 	HoveredIid = 0;
 }

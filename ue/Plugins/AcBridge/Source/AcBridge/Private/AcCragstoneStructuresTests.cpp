@@ -17,6 +17,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "StaticMeshResources.h"
+#include "AcSavedMeshSlotTestHelpers.h"
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
@@ -295,9 +296,9 @@ bool FAcEmpyreanShelterTest::RunTest(const FString& Parameters)
 			RuinMesh = AcTownDecorationAssets::Resolve<UStaticMesh>(Path);
 			if (!TestNotNull(TEXT("Expected saved ruin piece"), RuinMesh)) { return false; }
 			UMaterialInterface* Finish = RuinMesh->GetMaterial(0);
-			RuinMesh->SetMaterial(0, nullptr);
+			SetSavedMeshSlot(*RuinMesh, 0, nullptr);
 			const TArray<UStaticMeshComponent*> Incomplete = AcCragstoneStructures::Attach(*Source, Identity);
-			RuinMesh->SetMaterial(0, Finish);
+			SetSavedMeshSlot(*RuinMesh, 0, Finish);
 			TestTrue(TEXT("Incomplete ruin bundle leaves native presentation intact"),
 				Incomplete.IsEmpty() && Source->IsVisible() && Source->GetMaterial(0) == Original);
 		}

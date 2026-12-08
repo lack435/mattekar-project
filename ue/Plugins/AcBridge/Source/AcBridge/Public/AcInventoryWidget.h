@@ -107,7 +107,8 @@ public:
 	virtual bool DismissForEscape() override;
 	void SelectContainer(int64 ContainerIid);
 	void SelectItem(int64 Iid);
-	void SelectItemFromInput(int64 Iid, bool bCtrlDown, bool bShiftDown);
+	/** A click chose Iid: true when it made a single selection (no selection mode), one the game selects too (#7487). */
+	bool SelectItemFromInput(int64 Iid, bool bCtrlDown, bool bShiftDown);
 	/** The items a drag from Iid carries: the selection when Iid is in it, else Iid alone (selection mode stays as it was). */
 	TArray<int64> PrepareOwnedItemDrag(int64 Iid);
 	/**

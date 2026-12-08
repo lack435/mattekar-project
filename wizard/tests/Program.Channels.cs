@@ -31,6 +31,26 @@ internal static partial class Program
               ChannelInstaller.ResolveChannelUrl(null, null, root.Path), "update.json's host");
         using TestDirectory empty = new();
         Throws<InvalidDataException>(() => ChannelInstaller.ResolveChannelUrl(null, null, empty.Path));
+
+        // The unlisted test channel (#7479): a test setup installs from test, its Custom page starts
+        // on test, and a test install keeps following test when setup runs again.
+        const string testSetup = "https://cdn.example.test/player/channels/test.json";
+        using TestDirectory fresh = new();
+        Equal("stable", ChannelInstaller.StartingChannel(fresh.Path, packaged), "a stable setup starts on stable");
+        Equal("test", ChannelInstaller.StartingChannel(fresh.Path, testSetup), "a test setup starts on test");
+        Equal(testSetup, ChannelInstaller.ResolveChannelUrl(null, testSetup, fresh.Path), "a first install from a test setup");
+        PlayerLayout.RecordChannel(fresh.Path, new Uri("https://cdn.example.test/player/"), "test", null);
+        Equal("test", PlayerLayout.ReadUpdateSettings(fresh.Path)?.Channel, "update.json keeps test");
+        Equal("test", ChannelInstaller.StartingChannel(fresh.Path, packaged), "a test install starts on test");
+        Equal(testSetup, ChannelInstaller.ResolveChannelUrl(null, null, fresh.Path), "a test install updates from test");
+        True(ChannelInstaller.OffersTestChannel(fresh.Path, packaged), "a test install is offered test");
+
+        // A test setup over a beta install: starts on beta, but Test is offered so a tester can move it.
+        using TestDirectory onBeta = new();
+        PlayerLayout.RecordChannel(onBeta.Path, new Uri("https://cdn.example.test/player/"), "beta", null);
+        Equal("beta", ChannelInstaller.StartingChannel(onBeta.Path, testSetup), "a beta install starts on beta");
+        True(ChannelInstaller.OffersTestChannel(onBeta.Path, testSetup), "a test setup offers test over beta");
+        False(ChannelInstaller.OffersTestChannel(onBeta.Path, packaged), "a stable setup over beta never shows test");
         return Task.CompletedTask;
     }
 

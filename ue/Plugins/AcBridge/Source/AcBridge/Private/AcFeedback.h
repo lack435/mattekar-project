@@ -23,6 +23,8 @@ namespace AcFeedback
 {
 	inline constexpr int32 MinimumMessageLength = 10;
 	inline constexpr int32 MaximumMessageLength = 2000;
+	/** The optional way to reach the player (an e-mail address, a Discord or Reddit name). */
+	inline constexpr int32 MaximumContactLength = 100;
 	/** The redacted log excerpt: at most this many of the log's last lines, and this many characters. */
 	inline constexpr int32 MaximumLogLines = 400;
 	inline constexpr int32 MaximumLogCharacters = 64 * 1024;
@@ -55,6 +57,11 @@ namespace AcFeedback
 	/** Empty when the message may be sent, else what the player must change. */
 	FText ValidateMessage(const FString& Message);
 
+	/** The contact as it is sent: trimmed, cut to MaximumContactLength. */
+	FString NormalizeContact(const FString& Contact);
+	/** Contact reads as an e-mail address (Sentry's contact_email); anything else is a name or handle. */
+	bool IsEmailAddress(const FString& Contact);
+
 	/**
 	 * Replaces what must not leave the machine in a log: the values it was given (account and character
 	 * names, server hosts, the Windows user and computer names and folders) wherever they stand as whole
@@ -71,6 +78,13 @@ namespace AcFeedback
 		TArray<FString> RedactLog(const FString& LogText) const;
 		/** Whether a raw log line is dropped whole rather than redacted. */
 		static bool ShouldDropLine(const FString& Line);
+		/**
+		 * A Decal plugin host line (LogAcDecalHost) rebuilt from only what a report uses: a plugin or service that failed
+		 * to start (name, CLSID, HRESULT, exception type, a missing assembly), an exception's type, a plugin's start, and
+		 * the host's fixed status lines with their numbers. Nothing the host passed through is kept: false for anything
+		 * else (a plugin's own output, a stack frame, an exception's message).
+		 */
+		static bool SummarizeDecalHostLine(const FString& Line, FString& OutSummary);
 
 	private:
 		/** Longest first, so a folder is replaced before the user name inside it. */
@@ -105,6 +119,8 @@ namespace AcFeedback
 	{
 		EAcFeedbackKind Kind = EAcFeedbackKind::Feedback;
 		FString Message;
+		/** How the player may be reached, as they wrote it; empty when they gave none. */
+		FString Contact;
 		/** mattekar@<version>; empty for a developer build. */
 		FString Release;
 		FString Environment;
@@ -133,4 +149,24 @@ namespace AcFeedback
 
 	/** The Sentry envelope: a feedback item, then one attachment item per attachment. */
 	TArray<uint8> BuildEnvelope(const FReport& Report, const FString& EventId, int64 NowUnix);
+
+	/**
+	 * #7489: a report that could not be sent, as the player keeps it (report.txt and the clipboard): the kind, the
+	 * message, how to reach them, the version and the machine, every tag, and the attachments saved beside it.
+	 */
+	FString FormatReportText(const FReport& Report, const FString& EventId);
+
+	/** The longest new-issue link opened; GitHub refuses one much past 8 KB. */
+	inline constexpr int32 MaximumIssueUrlLength = 7000;
+
+	/**
+	 * #7489: NewIssueUrl (a GitHub repository's .../issues/new) with a title and body filled in from Report, for a
+	 * player whose report could not reach Sentry. The issue is public: it carries the message, the version, the
+	 * machine and the tags, never the contact or the attachments. A message too long for the link is cut short and
+	 * says so. Empty when NewIssueUrl is not an https link.
+	 */
+	FString BuildIssueUrl(const FString& NewIssueUrl, const FReport& Report);
+
+	/** Text percent-encoded as UTF-8 for a URL query value: everything but A-Z a-z 0-9 - _ . ~ is escaped. */
+	FString EncodeQueryValue(const FString& Text);
 }

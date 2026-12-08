@@ -358,15 +358,24 @@ void UAcInventoryItemWidget::HandleTileClicked(UAcUiItemSlot& TileSlot, const FA
 		IconDomain->SelectOtherItem(Item.Iid);
 		return;
 	}
+	bool bSelectForGameplay = false;
 	if (Owner != nullptr && DollIndex >= 0)
 	{
 		// A worn item is chosen on its own: it never joins a selection of the packs' items.
 		Owner->SelectItem(Item.Iid);
+		bSelectForGameplay = true;
 	}
 	else if (Owner != nullptr)
 	{
 		const FModifierKeysState Modifiers = FSlateApplication::Get().GetModifierKeys();
-		Owner->SelectItemFromInput(Item.Iid, Modifiers.IsControlDown(), Modifiers.IsShiftDown());
+		bSelectForGameplay = Owner->SelectItemFromInput(Item.Iid, Modifiers.IsControlDown(), Modifiers.IsShiftDown());
+	}
+	// #7487: a single chosen item is the game's selection too (the target frame, its Examine and the toolbar follow
+	// it), as retail's click and Original View's pack page select it; a bulk selection changes nothing in game.
+	UAcInventoryDomain* Domain = Owner != nullptr ? Owner->GetInventoryDomain() : nullptr;
+	if (bSelectForGameplay && Domain != nullptr && Item.Iid > 0)
+	{
+		Domain->SelectOtherItem(Item.Iid);
 	}
 }
 
@@ -443,7 +452,7 @@ void UAcInventoryItemWidget::HandleTileHovered(UAcUiItemSlot& TileSlot, const FA
 		// in the strip keeps its own tooltip, what it holds, so it asks for none.)
 		HoveredIid = Item.Iid;
 		bHoveredWithoutInspect = true;
-		IconDomain->NoteItemHoveredWithoutInspect(HoveredIid, true);
+		IconDomain->NoteItemHovered(HoveredIid, true);
 	}
 }
 
@@ -457,7 +466,7 @@ void UAcInventoryItemWidget::HandleTileUnhovered(UAcUiItemSlot& TileSlot, const 
 	}
 	if (bHoveredWithoutInspect && IconDomain != nullptr && HoveredIid != 0)
 	{
-		IconDomain->NoteItemHoveredWithoutInspect(HoveredIid, false);
+		IconDomain->NoteItemHovered(HoveredIid, false);
 	}
 	else if (Owner != nullptr && HoveredIid != 0)
 	{

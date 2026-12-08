@@ -352,10 +352,11 @@ void UAcInventoryWidget::SelectItem(int64 Iid)
 	RefreshSelectionPresentation();
 }
 
-void UAcInventoryWidget::SelectItemFromInput(
+bool UAcInventoryWidget::SelectItemFromInput(
 	int64 Iid, bool bCtrlDown, bool bShiftDown)
 {
 	SelectedItemIid = Iid;
+	bool bSingle = false;
 	if (bShiftDown && SelectionAnchorIid != 0 && BoundModel != nullptr)
 	{
 		bSelectionMode = true;
@@ -402,8 +403,10 @@ void UAcInventoryWidget::SelectItemFromInput(
 	else
 	{
 		SelectionAnchorIid = Iid;
+		bSingle = true;
 	}
 	RefreshSelectionPresentation();
+	return bSingle;
 }
 
 TArray<int64> UAcInventoryWidget::GetBulkSelectionArray() const

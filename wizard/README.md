@@ -101,7 +101,7 @@ CLI (all optional; used by the rehearsal, tests and scripted installs):
 --root <dir>         install root (default: %LocalAppData%\Mattekar). Without Windows long
                      paths (LongPathsEnabled), a root too long for the release's longest path
                      (the Local set excepted) is refused before download, exit 2
---channel <url|stable|beta>  a channel URL (<base>/channels/<stable|beta>.json; HTTPS, or HTTP
+--channel <url|stable|beta|test>  a channel URL (<base>/channels/<stable|beta|test>.json; HTTPS, or HTTP
                      on loopback), or just the channel on the usual host. Default: the channel
                      the install is on (update.json), else the one built into the setup
                      players download

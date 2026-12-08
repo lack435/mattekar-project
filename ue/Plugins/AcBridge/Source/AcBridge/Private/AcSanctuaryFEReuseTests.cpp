@@ -13,6 +13,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "AcSavedMeshSlotTestHelpers.h"
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
@@ -113,9 +114,9 @@ bool FAcSanctuaryFEReuseTest::RunTest(const FString&)
 		for (UPointLightComponent* Light : Lights) { TestFalse(TEXT("Classic hides the added light"), Light->IsVisible()); }
 	}
 	UMaterialInterface* Finish = Upper->GetMaterial(0);
-	Upper->SetMaterial(0, nullptr);
+	SetSavedMeshSlot(*Upper, 0, nullptr);
 	TestTrue(TEXT("Incomplete shared mesh does not count a phantom torch"), AcCragstoneStructures::ShownTorchMounts(0x03E20015).IsEmpty());
-	Upper->SetMaterial(0, Finish);
+	SetSavedMeshSlot(*Upper, 0, Finish);
 	return !HasAnyErrors();
 }
 #endif

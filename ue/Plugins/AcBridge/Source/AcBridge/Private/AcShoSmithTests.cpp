@@ -12,6 +12,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
 #include "StaticMeshResources.h"
+#include "AcSavedMeshSlotTestHelpers.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcShoSmithTest,
 	"Mattekar.Rendering.ShoSmith.SavedBundleAndRestoration",
@@ -126,10 +127,10 @@ bool FAcShoSmithTest::RunTest(const FString& Parameters)
 	const FTransform Pose(FRotator(0, 37, 0), FVector(7100, -6500, 1500), FVector(1.2));
 	Source->SetWorldTransform(Pose);
 	UMaterialInterface* Saved = Exterior->GetMaterial(0);
-	Exterior->SetMaterial(0, nullptr);
+	SetSavedMeshSlot(*Exterior, 0, nullptr);
 	AcShoSmith::AttachExterior(*Source, AcShoSmith::ExteriorId);
 	TestNull(TEXT("Incomplete bundle retains native presentation"), Actor->FindComponentByClass<UAcHoltburgPresentationComponent>());
-	Exterior->SetMaterial(0, Saved);
+	SetSavedMeshSlot(*Exterior, 0, Saved);
 	AcShoSmith::AttachExterior(*Source, AcShoSmith::ExteriorId);
 	AcShoSmith::AttachExterior(*Source, AcShoSmith::ExteriorId);
 	UAcHoltburgPresentationComponent* Owner = Actor->FindComponentByClass<UAcHoltburgPresentationComponent>();
@@ -163,10 +164,10 @@ bool FAcShoSmithTest::RunTest(const FString& Parameters)
 		RoomSource->RegisterComponent();
 		RoomSource->SetWorldTransform(Pose);
 		UMaterialInterface* Finish = Room->GetMaterial(0);
-		Room->SetMaterial(0, nullptr);
+		SetSavedMeshSlot(*Room, 0, nullptr);
 		AcShoSmith::AttachRoom(*RoomSource, 0x03620007);
 		TestNull(TEXT("Incomplete room keeps all native slots"), RoomActor->FindComponentByClass<UAcHoltburgPresentationComponent>());
-		Room->SetMaterial(0, Finish);
+		SetSavedMeshSlot(*Room, 0, Finish);
 		AcShoSmith::AttachRoom(*RoomSource, 0x03620007);
 		AcShoSmith::AttachRoom(*RoomSource, 0x03620007);
 		UAcHoltburgPresentationComponent* RoomOwner = RoomActor->FindComponentByClass<UAcHoltburgPresentationComponent>();

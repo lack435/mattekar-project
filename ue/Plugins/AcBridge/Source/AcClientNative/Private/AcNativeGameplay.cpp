@@ -755,6 +755,29 @@ void FAcNativeGameplayQueue::Close()
 	bAdminCommandSent = false;
 }
 
+bool AcIsNativeAdminCommandText(FStringView Text)
+{
+	// #7488: ACE's Player-level commands (mcp/ace_commands.json, access_level 0). Any player may send them and none
+	// acts on the last-appraised object. tools/harness/test_ace_commands.py mirrors this list against the catalog. Every other verb may be an admin command, so it holds the target; a typo holds it too, harmlessly.
+	static constexpr const TCHAR* PlayerVerbs[] = {
+		TEXT("acecommands"), TEXT("acehelp"), TEXT("aceversion"), TEXT("castmeter"), TEXT("config"),
+		TEXT("debugcast"), TEXT("fixbusy"), TEXT("fixcast"), TEXT("house-select"), TEXT("myquests"),
+		TEXT("objsend"), TEXT("passwd"), TEXT("pop"), TEXT("reportbug"),
+	};
+	if (Text.Len() < 2 || Text[0] != TEXT('@'))
+	{
+		return false;
+	}
+	int32 VerbEnd = 1;
+	while (VerbEnd < Text.Len() && Text[VerbEnd] != TEXT(' '))
+	{
+		++VerbEnd;
+	}
+	const FStringView Verb = Text.Mid(1, VerbEnd - 1);
+	return !Verb.IsEmpty() &&
+		!Algo::AnyOf(PlayerVerbs, [Verb](const TCHAR* Name) { return Verb.Equals(Name, ESearchCase::IgnoreCase); });
+}
+
 EAcNativeGameplayResult FAcNativeGameplayQueue::Enqueue(FAcNativeGameplayCommand Command)
 {
 	if (!bOpen)
@@ -770,11 +793,11 @@ EAcNativeGameplayResult FAcNativeGameplayQueue::Enqueue(FAcNativeGameplayCommand
 	{
 		NotePlayerCommand();
 	}
-	// An admin command goes to the server as chat text that starts with '@'.
+	// An admin command goes to the server as chat text that starts with '@' ('/' is converted to '@' on parse).
 	const FAcNativeChatCommand* Chat = std::get_if<FAcNativeChatCommand>(&Command);
 	const bool bAdminCommand = Chat && Chat->Room == EAcNativeChatRoom::None &&
 		Chat->GroupChannel == EAcNativeGroupChatChannel::None && Chat->Recipient.IsEmpty() && !Chat->Local &&
-		Chat->Text.StartsWith(TEXT("@"));
+		AcIsNativeAdminCommandText(Chat->Text);
 	bAdminCommandSent |= bAdminCommand;
 	if (bAdminCommand || (Appraise && !Appraise->bBackground && bAdminCommandSent))
 	{

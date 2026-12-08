@@ -11,6 +11,7 @@
 #include "GameFramework/Actor.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "AcSavedMeshSlotTestHelpers.h"
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcInlandFortressTest, "Mattekar.Cragstone.InlandFortress",
@@ -70,11 +71,11 @@ bool FAcInlandFortressTest::RunTest(const FString& Parameters)
 		TEXT("/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/InlandFortress/SM_shaft_062F0001.SM_shaft_062F0001"));
 	if (!TestNotNull(TEXT("Cross-owner dependency"), Dependency)) { return false; }
 	UMaterialInterface* OriginalFinish = Dependency->GetMaterial(0);
-	ON_SCOPE_EXIT { Dependency->SetMaterial(0, OriginalFinish); };
-	Dependency->SetMaterial(0, nullptr);
+	ON_SCOPE_EXIT { SetSavedMeshSlot(*Dependency, 0, OriginalFinish); };
+	SetSavedMeshSlot(*Dependency, 0, nullptr);
 	TestTrue(TEXT("Incomplete bundle refuses canopy"), AcCragstoneStructures::Attach(*Source, 0x010041F2).IsEmpty());
 	TestTrue(TEXT("Rejected source visible and unclaimed"), Source->IsVisible() && !Source->ComponentHasTag(TEXT("CragstoneAuthoredBound")));
-	Dependency->SetMaterial(0, OriginalFinish);
+	SetSavedMeshSlot(*Dependency, 0, OriginalFinish);
 	const TArray<UStaticMeshComponent*> Pieces = AcCragstoneStructures::Attach(*Source, 0x010041F2);
 	if (!TestEqual(TEXT("Complete canopy attaches"), Pieces.Num(), 1)) { return false; }
 	UAcHoltburgPresentationComponent* Presentation = Owner->FindComponentByClass<UAcHoltburgPresentationComponent>();

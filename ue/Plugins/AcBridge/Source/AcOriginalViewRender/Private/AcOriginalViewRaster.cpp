@@ -97,7 +97,7 @@ static FRHISamplerState* OriginalViewSampler(const AcOriginalView::FDraw& Draw,
 	{
 		return TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	}
-	if (Draw.bParticle || Draw.bClampTexture || Draw.bRetailClipmapSampling || Draw.SkyLayer == ESkyLayer::Dome ||
+	if (Draw.bClampTexture || Draw.bRetailClipmapSampling || Draw.SkyLayer == ESkyLayer::Dome ||
 		(Draw.bTerrain && !Draw.bTerrainWrap))
 	{
 		return OriginalViewSamplerForAddress<AM_Clamp>(Filtering);

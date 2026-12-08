@@ -14,6 +14,7 @@ class UAcBridgeSubsystem;
 class UAcLobbyScreen;
 struct FAcLobbyMessage;
 struct FAcNativeLobbySession;
+class FAcNativeDecalSidecar;
 class FAcNativeSession;
 struct FAcNativeOriginalViewFrame;
 struct FAcNativeViewerControls;
@@ -253,6 +254,14 @@ public:
 	bool IsLoadDecalChosen() const { return State.bLoadDecal; }
 	/** Save the Load Decal choice; false (nothing changed, the status line says why) when it could not be saved. */
 	bool SetLoadDecal(bool bLoad);
+	/**
+	 * Decal's state as a feedback report tags it: "off" (Load Decal not chosen), "not_installed", "host_missing" (the
+	 * native backend with no plugin host in this install), "manual" (a developer's own host), "running" or
+	 * "not_running" (the native plugin host), or "on" (the retail client loads Decal itself).
+	 */
+	FString GetDecalReportState() const;
+	/** The Decal plugins and services the native plugin host reported failing to start this login, by name. */
+	TArray<FString> GetDecalFailedComponents() const;
 
 	/** Whether Play would go now for this server and account, and why not. */
 	bool CanPlay(const FString& ServerId, const FString& AccountId, FText& OutReason) const;
@@ -305,6 +314,8 @@ private:
 	/** ADR 0060 switches the native worker reads: pushed each frame, so a settings or Original View change is live. */
 	void ApplyNativeModernBehaviours(const UWorld* World);
 	void ApplyNativeDecalChoice();
+	/** The native login's Decal plugin host (null off the native backend); bOutManual when a developer attaches their own. */
+	const FAcNativeDecalSidecar* GetNativeDecalHost(bool& bOutManual) const;
 	/** bOpenDecalEndpoint: Decal is installed; the saved Load Decal choice decides the host at world entry. */
 	bool StartNative(const FString& Host, uint16 Port, const FString& Account, FString& Password,
 		bool bOpenDecalEndpoint);

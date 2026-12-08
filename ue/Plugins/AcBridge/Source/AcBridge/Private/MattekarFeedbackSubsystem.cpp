@@ -20,8 +20,11 @@
 #include "Engine/World.h"
 #include "GameFramework/GameUserSettings.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "HAL/PlatformProcess.h"
 #include "HttpModule.h"
+#include "Misc/FileHelper.h"
 #include "Interfaces/IHttpResponse.h"
 #include "Misc/App.h"
 #include "Misc/Char.h"
@@ -173,6 +176,19 @@ void UMattekarFeedbackSubsystem::FillReport(AcFeedback::FReport& Report) const
 	const UAcBridgeSubsystem* Bridge = World ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
 	const UAcLobbyDomain* Lobby = Bridge ? Bridge->GetDomain<UAcLobbyDomain>() : nullptr;
 	Report.Tags.Emplace(TEXT("backend"), Lobby && Lobby->IsNativeBackend() ? TEXT("native") : TEXT("retail"));
+	// Decal in tags too, which come even when the player leaves the log out: whether it was asked for and its plugin
+	// host ran, and what the host said failed to load (Decal plugin and service names, never the player's).
+	if (Lobby)
+	{
+		Report.Tags.Emplace(TEXT("decal"), Lobby->GetDecalReportState());
+		const TArray<FString> Failed = Lobby->GetDecalFailedComponents();
+		if (!Failed.IsEmpty())
+		{
+			// The names come from the registry, which a player could have edited: redacted as the log is. Sentry keeps
+			// a tag value up to 200 characters.
+			Report.Tags.Emplace(TEXT("decal_failed"), MakeRedactor().Redact(FString::Join(Failed, TEXT(", "))).Left(200));
+		}
+	}
 	const UAcLegacyViewDomain* LegacyView = Bridge ? Bridge->GetDomain<UAcLegacyViewDomain>() : nullptr;
 	Report.Tags.Emplace(TEXT("view"), LegacyView && LegacyView->GetMode() != EAcLegacyViewMode::Remastered
 		? TEXT("original") : TEXT("remastered"));
@@ -234,12 +250,18 @@ void UMattekarFeedbackSubsystem::Send(const FAcFeedbackDraft& Draft, FAcFeedback
 	AcFeedback::FReport Report;
 	Report.Kind = Draft.Kind;
 	Report.Message = Draft.Message;
+	Report.Contact = Draft.Contact;
 	FillReport(Report);
 	if (Draft.ScreenshotJpeg.Num() > 0)
 	{
 		Report.Attachments.Add({TEXT("screenshot.jpg"), TEXT("image/jpeg"), Draft.ScreenshotJpeg});
 	}
+	// What the player left out, so a report with no attachment reads as their choice, not as one lost on the way.
+	Report.Tags.Emplace(TEXT("screenshot"), Draft.ScreenshotJpeg.Num() > 0 ? TEXT("attached")
+		: Screenshot.IsSet() ? TEXT("declined") : TEXT("unavailable"));
+	Report.Tags.Emplace(TEXT("log"), Draft.bIncludeLog ? TEXT("attached") : TEXT("declined"));
 	AcFeedback::FRedactor Redactor = Draft.bIncludeLog ? MakeRedactor() : AcFeedback::FRedactor();
+	ForgetUnsentReport();
 	bSending = true;
 	PendingDone = MoveTemp(OnDone);
 	// #7455: the id is chosen here and logged with the result, so a report can be found in Sentry by it.
@@ -258,13 +280,17 @@ void UMattekarFeedbackSubsystem::Send(const FAcFeedbackDraft& Draft, FAcFeedback
 				Report.Attachments.Add(MoveTemp(Log));
 			}
 			TArray<uint8> Envelope = AcFeedback::BuildEnvelope(Report, EventId, NowUnix());
-			AsyncTask(ENamedThreads::GameThread, [WeakThis, Dsn, Envelope = MoveTemp(Envelope)]() mutable
+			AsyncTask(ENamedThreads::GameThread, [WeakThis, Dsn, Envelope = MoveTemp(Envelope), Report = MoveTemp(Report),
+				EventId]() mutable
 			{
 				UMattekarFeedbackSubsystem* This = WeakThis.Get();
 				if (!This)
 				{
 					return;
 				}
+				// #7489: held until it is sent, so a player whose send fails can keep it or post it another way.
+				This->UnsentReport = MoveTemp(Report);
+				This->UnsentEventId = EventId;
 				if (Envelope.Num() > AcFeedback::MaximumEnvelopeBytes)
 				{
 					This->Finish(EAcFeedbackSendResult::TooLarge, false);
@@ -278,7 +304,7 @@ void UMattekarFeedbackSubsystem::Send(const FAcFeedbackDraft& Draft, FAcFeedback
 				This->Request->SetTimeout(30.0f);
 				This->Request->SetContent(MoveTemp(Envelope));
 				This->Request->OnProcessRequestComplete().BindWeakLambda(This,
-					[This](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+					[This](FHttpRequestPtr Sent, FHttpResponsePtr Response, bool bConnected)
 					{
 						const int32 Code = Response.IsValid() ? Response->GetResponseCode() : 0;
 						if (bConnected && Code >= 200 && Code < 300)
@@ -287,12 +313,18 @@ void UMattekarFeedbackSubsystem::Send(const FAcFeedbackDraft& Draft, FAcFeedback
 						}
 						else
 						{
-							UE_LOG(LogAcUi, Log, TEXT("Feedback: the report was not accepted (HTTP %d)"), Code);
+							// #7489: with no answer, how it failed and after how long tell a blocked host or a refused
+							// certificate (ConnectionError, quickly) from a slow upload (TimedOut at the limit). HTTP's
+							// own warning above this line has libcurl's error.
+							UE_LOG(LogAcUi, Log, TEXT("Feedback: the report was not accepted (HTTP %d, %s after %.1f s)"), Code,
+								Sent.IsValid() ? LexToString(Sent->GetFailureReason()) : TEXT("no request"),
+								Sent.IsValid() ? Sent->GetElapsedTime() : 0.0f);
 							This->Finish(Code > 0 ? EAcFeedbackSendResult::Refused : EAcFeedbackSendResult::NetworkError, Code > 0);
 						}
 					});
 				if (!This->Request->ProcessRequest())
 				{
+					UE_LOG(LogAcUi, Log, TEXT("Feedback: the report could not be started"));
 					This->Finish(EAcFeedbackSendResult::NetworkError, false);
 				}
 			});
@@ -309,6 +341,10 @@ void UMattekarFeedbackSubsystem::Finish(const EAcFeedbackSendResult Result, cons
 	}
 	Request.Reset();
 	bSending = false;
+	if (Result == EAcFeedbackSendResult::Sent)
+	{
+		ForgetUnsentReport();
+	}
 	FAcFeedbackSendDone Done = MoveTemp(PendingDone);
 	PendingDone.Unbind();
 	const FString EventId = MoveTemp(PendingEventId);
@@ -330,7 +366,8 @@ void UMattekarFeedbackSubsystem::LoadHistory()
 		LexFromString(History.DayIndex, *Value);
 	}
 	GConfig->GetInt(HistorySection, TEXT("SendsToday"), History.SendsToday, GGameUserSettingsIni);
-	GConfig->GetBool(HistorySection, TEXT("AttachScreenshot"), bAttachScreenshot, GGameUserSettingsIni);
+	GConfig->GetString(HistorySection, TEXT("Contact"), RememberedContact, GGameUserSettingsIni);
+	RememberedContact = AcFeedback::NormalizeContact(RememberedContact);
 }
 
 void UMattekarFeedbackSubsystem::SaveHistory() const
@@ -351,18 +388,27 @@ void UMattekarFeedbackSubsystem::ResetLimitsForDevelopment()
 	SaveHistory();
 }
 
-void UMattekarFeedbackSubsystem::RememberScreenshotChoice(const bool bAttach)
+void UMattekarFeedbackSubsystem::RememberContact(const FString& Contact)
 {
-	if (bAttachScreenshot == bAttach)
+	// A report sent with the field emptied forgets it: the player took it back.
+	const FString Normalized = AcFeedback::NormalizeContact(Contact);
+	if (RememberedContact == Normalized)
 	{
 		return;
 	}
-	bAttachScreenshot = bAttach;
+	RememberedContact = Normalized;
 	if (bSettingsDetached)
 	{
 		return;
 	}
-	GConfig->SetBool(HistorySection, TEXT("AttachScreenshot"), bAttachScreenshot, GGameUserSettingsIni);
+	if (RememberedContact.IsEmpty())
+	{
+		GConfig->RemoveKey(HistorySection, TEXT("Contact"), GGameUserSettingsIni);
+	}
+	else
+	{
+		GConfig->SetString(HistorySection, TEXT("Contact"), *RememberedContact, GGameUserSettingsIni);
+	}
 	GConfig->Flush(false, GGameUserSettingsIni);
 }
 
@@ -488,14 +534,116 @@ void UMattekarFeedbackSubsystem::CloseWindow()
 	}
 	Window.Reset();
 	Screenshot.Reset();
+	// A send still on its way keeps its report until it ends: sent, or failed with its window gone, it is forgotten.
+	if (!bSending)
+	{
+		ForgetUnsentReport();
+	}
+}
+
+void UMattekarFeedbackSubsystem::ForgetUnsentReport()
+{
+	UnsentReport.Reset();
+	UnsentEventId.Reset();
+	UnsentFolder.Reset();
+}
+
+FString UMattekarFeedbackSubsystem::GetIssueUrl() const
+{
+	if (!IssueUrlOverride.IsEmpty())
+	{
+		return IssueUrlOverride;
+	}
+	FString Url;
+	GConfig->GetString(FeedbackSection, TEXT("IssueUrl"), Url, GEngineIni);
+	return Url;
+}
+
+bool UMattekarFeedbackSubsystem::CanOpenIssue() const
+{
+	return HasUnsentReport() && !AcFeedback::BuildIssueUrl(GetIssueUrl(), UnsentReport.GetValue()).IsEmpty();
+}
+
+bool UMattekarFeedbackSubsystem::WriteUnsentReport(const FString& Folder, FString& OutText) const
+{
+	if (!UnsentReport.IsSet() || !IFileManager::Get().MakeDirectory(*Folder, true))
+	{
+		return false;
+	}
+	OutText = AcFeedback::FormatReportText(UnsentReport.GetValue(), UnsentEventId);
+	if (!FFileHelper::SaveStringToFile(OutText, *FPaths::Combine(Folder, TEXT("report.txt")),
+		FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+	{
+		return false;
+	}
+	for (const AcFeedback::FAttachment& Attachment : UnsentReport->Attachments)
+	{
+		// The names are the game's own (screenshot.jpg, mattekar-log.txt), never the player's.
+		if (!FFileHelper::SaveArrayToFile(Attachment.Bytes, *FPaths::Combine(Folder, Attachment.FileName)))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+bool UMattekarFeedbackSubsystem::SaveUnsentReport(FString& OutFolder)
+{
+	if (!HasUnsentReport())
+	{
+		return false;
+	}
+	FString Text;
+	if (UnsentFolder.IsEmpty())
+	{
+		const FString Folder = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Feedback"),
+			FDateTime::Now().ToString(TEXT("%Y-%m-%d_%H-%M-%S"))));
+		if (!WriteUnsentReport(Folder, Text))
+		{
+			UE_LOG(LogAcUi, Warning, TEXT("Feedback: the unsent report could not be saved in %s"), *Folder);
+			return false;
+		}
+		UnsentFolder = Folder;
+		UE_LOG(LogAcUi, Log, TEXT("Feedback: the unsent report (event %s) was saved in %s"), *UnsentEventId, *Folder);
+	}
+	else
+	{
+		Text = AcFeedback::FormatReportText(UnsentReport.GetValue(), UnsentEventId);
+	}
+	FPlatformApplicationMisc::ClipboardCopy(*Text);
+	FPlatformProcess::ExploreFolder(*UnsentFolder);
+	OutFolder = UnsentFolder;
+	return true;
+}
+
+bool UMattekarFeedbackSubsystem::OpenIssueForUnsentReport(bool& bOutSaved)
+{
+	bOutSaved = false;
+	if (!CanOpenIssue())
+	{
+		return false;
+	}
+	const FString Url = AcFeedback::BuildIssueUrl(GetIssueUrl(), UnsentReport.GetValue());
+	FString Folder;
+	// The issue page opens even when the files could not be written: its text needs none of them.
+	bOutSaved = SaveUnsentReport(Folder);
+	FString Error;
+	FPlatformProcess::LaunchURL(*Url, nullptr, &Error);
+	if (!Error.IsEmpty())
+	{
+		UE_LOG(LogAcUi, Warning, TEXT("Feedback: the issue page could not be opened (%s)"), *Error);
+		return false;
+	}
+	return true;
 }
 
 void UMattekarFeedbackSubsystem::SendFromWindow(const EAcFeedbackKind Kind, const FString& Message,
-	const bool bAttachScreenshotNow, const bool bIncludeLog)
+	const FString& Contact, const bool bAttachScreenshotNow, const bool bIncludeLog)
 {
 	FAcFeedbackDraft Draft;
 	Draft.Kind = Kind;
 	Draft.Message = Message;
+	Draft.Contact = AcFeedback::NormalizeContact(Contact);
 	Draft.bIncludeLog = bIncludeLog;
 	if (bAttachScreenshotNow && Screenshot.IsSet())
 	{
@@ -504,12 +652,16 @@ void UMattekarFeedbackSubsystem::SendFromWindow(const EAcFeedbackKind Kind, cons
 	const TWeakObjectPtr<UMattekarFeedbackSubsystem> Weak(this);
 	// The window that sent: closed and opened again meanwhile, the new one is another draft the answer must not touch.
 	const TWeakObjectPtr<UAcFeedbackWidget> Sender = Window;
-	Send(Draft, FAcFeedbackSendDone::CreateLambda([Weak, Sender](const EAcFeedbackSendResult Result)
+	Send(Draft, FAcFeedbackSendDone::CreateLambda([Weak, Sender, SentContact = Draft.Contact](const EAcFeedbackSendResult Result)
 	{
 		UMattekarFeedbackSubsystem* This = Weak.Get();
 		if (!This)
 		{
 			return;
+		}
+		if (Result == EAcFeedbackSendResult::Sent)
+		{
+			This->RememberContact(SentContact);
 		}
 		UAcFeedbackWidget* StillOpen = Sender.IsValid() && This->Window.Get() == Sender.Get() ? Sender.Get() : nullptr;
 		if (Result != EAcFeedbackSendResult::Sent)
@@ -517,6 +669,11 @@ void UMattekarFeedbackSubsystem::SendFromWindow(const EAcFeedbackKind Kind, cons
 			if (StillOpen)
 			{
 				StillOpen->ShowSendResult(Result);
+			}
+			else
+			{
+				// #7489: the window that sent closed meanwhile, so nothing can offer the report: it is not kept.
+				This->ForgetUnsentReport();
 			}
 			return;
 		}
@@ -541,6 +698,13 @@ void UMattekarFeedbackSubsystem::SetScreenshotForTesting(const AcFeedback::FScre
 	{
 		Screenshot = *Shot;
 	}
+}
+
+void UMattekarFeedbackSubsystem::SetUnsentReportForTesting(const AcFeedback::FReport& Report, const FString& EventId)
+{
+	ForgetUnsentReport();
+	UnsentReport = Report;
+	UnsentEventId = EventId;
 }
 #endif
 

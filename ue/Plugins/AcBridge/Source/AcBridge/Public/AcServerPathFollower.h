@@ -72,6 +72,13 @@ struct FAcServerPathTuning
 	 * wrong way (a solo capture backed up 4.8 m when the server spoke again). Kept for tuning (ac.Crowd.ServerPath.*).
 	 */
 	bool bChaseQuietTarget = false;
+	/**
+	 * #7412 rejoin hold: when the server speaks again after a quiet attack (OnSimulation) and its path comes toward a
+	 * body drawn ahead of it (the client's sticky pull ran on with the target while ACE held the creature still), the
+	 * body stands until the server's path passes it, then follows on from where it stands, so it never steps back. It
+	 * gives up after this long and follows the path as before (seconds; 0 turns the hold off).
+	 */
+	double RejoinHoldSeconds = 1.5;
 	/** The drawn facing turns no faster than this (deg/s), so a heading change is a turn, never a snap. */
 	double MaxTurnRate = 720.0;
 	/** Only a move of at least TurnMoveDistance (cm) over TurnMoveSeconds turns the body to face along it. */
@@ -98,6 +105,7 @@ enum class EAcServerPathState : uint8
 	Sticky,        // stuck to a target: on the server's path, leaning toward the sticky pull, facing the target
 	OnSimulation,  // the server went quiet through an attack: eased onto the simulation until it sends a position
 	Chasing,       // the server went quiet through an attack and the simulation stands out of reach: runs at the target
+	RejoinHold,    // the server spoke again behind the body: it stands until the server's path passes it (#7412)
 };
 
 /** Where and how to draw the body on the server's path. Rotation is in UE's frame. */
@@ -183,6 +191,10 @@ private:
 	/** The drawn facing: the target while stuck, the motion just after, else the server's; turn-rate limited. */
 	FQuat Face(const FAcServerPathPose& Pose, double NowSeconds, const FAcServerPathTuning& Tuning,
 		const FQuat& SimulatedRotation);
+	/** Whether the newest server position has reached the held body along the server's heading (#7412). */
+	bool HasPathReachedHold() const;
+	/** Ends a rejoin hold: the path restarts at the held body at AnchorSeconds and runs on to the newest position. */
+	void EndRejoinHold(double AnchorSeconds, const FAcServerPathTuning& Tuning);
 
 	struct FPoint
 	{
@@ -213,6 +225,11 @@ private:
 	/** The path's velocity from the last drawn time to the tuning's PathLookaheadSeconds ahead, before leans and caps (cm/s). */
 	FVector PathVelocity{FVector::ZeroVector};
 	bool bOnSimulation = false;
+	/** #7412: standing at RejoinAnchor since RejoinSinceSeconds until the server's path passes it. */
+	bool bRejoinHold = false;
+	FVector RejoinAnchor{FVector::ZeroVector};
+	FQuat RejoinAnchorRotation{FQuat::Identity};
+	double RejoinSinceSeconds = 0.0;
 	double RunSpeed = 0.0;
 	/** How fast the body was drawn over the last frame (cm/s), for MaxAcceleration. */
 	double LastDrawnSpeed = 0.0;

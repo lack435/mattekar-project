@@ -10,6 +10,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
 #include "StaticMeshResources.h"
+#include "AcSavedMeshSlotTestHelpers.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcShoFencesTest,
 	"Mattekar.Rendering.ShoFences.SavedVariantsAndRestoration",
@@ -102,12 +103,12 @@ bool FAcShoFencesTest::RunTest(const FString& Parameters)
 		if (Identity == AcShoFences::Straight)
 		{
 			UMaterialInterface* BellFinish = BellMesh->GetMaterial(0);
-			BellMesh->SetMaterial(0, nullptr);
+			SetSavedMeshSlot(*BellMesh, 0, nullptr);
 			AcShoFences::Attach(*Source, AcShoFences::Gateway);
 			TestNull(TEXT("Missing decoration keeps the whole gateway native"), Actor->FindComponentByClass<UAcHoltburgPresentationComponent>());
 			AcShoFences::Attach(*Source, AcShoFences::Straight);
 			TestNotNull(TEXT("Missing gateway decoration does not prevent an independent wall"), Actor->FindComponentByClass<UAcHoltburgPresentationComponent>());
-			BellMesh->SetMaterial(0, BellFinish);
+			SetSavedMeshSlot(*BellMesh, 0, BellFinish);
 		}
 		AcShoFences::Attach(*Source, Identity);
 		AcShoFences::Attach(*Source, Identity);

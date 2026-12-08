@@ -1,4 +1,5 @@
 #include "AcTargetHud.h"
+#include "AcBridgeLog.h"
 #include "AcBridgeSubsystem.h"
 #include "AcEditHudDomain.h"
 #include "AcInventoryDomain.h"
@@ -6,16 +7,18 @@
 #include "AcInventoryHelpers.h"
 #include "AcMagicDomain.h"
 #include "AcMagicModel.h"
+#include "AcPlayerOptionCatalog.h"
+#include "AcSettingsDomain.h"
 #include "AcTargetAppraisalContent.h"
 #include "AcTextStyle.h"
 #include "AcUiHudZones.h"
 #include "AcUiInventoryModel.h"
 #include "AcVendorWidgetParts.h"
 #include "AcWorldTooltipDomain.h"
+#include "MattekarPlayerSettings.h"
 #include "Kit/AcUiButton.h"
 #include "Kit/AcUiKitMetrics.h"
 #include "Kit/AcUiLevelFrame.h"
-#include "Kit/AcUiSection.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
@@ -27,12 +30,15 @@
 #include "Components/ProgressBar.h"
 #include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
+#include "Components/SizeBoxSlot.h"
 #include "Components/Spacer.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "HAL/PlatformTime.h"
+#include "UObject/SoftObjectPath.h"
 
 #define LOCTEXT_NAMESPACE "MattekarTargetHud"
 
@@ -42,13 +48,16 @@ static constexpr float GAcTargetFrameWidth = 320.0f;
 static constexpr float GAcTargetAccentWidth = 3.0f;
 /** The gap between the name and the level's framed box; the name keeps the same room on its other side. */
 static constexpr float GAcTargetLevelGap = 6.0f;
-/**
- * What the Details lines are given when no room at all is left above the world tooltip's zone (a frame the
- * player placed low, or a layout that short): one line that scrolls. Otherwise they get exactly that room.
- */
-static constexpr float GAcTargetDetailsMinHeight = 24.0f;
-/** The gap kept above the world tooltip's zone. */
+/** The gap the Details keep above the world tooltip's zone, and above the viewport's bottom edge. */
 static constexpr float GAcTargetDetailsClearance = 8.0f;
+/**
+ * #7487: the Examine glyph, a magnifier before the name as retail's examine button (the HUD glyph set,
+ * ue/SourceArt/Mattekar/UI/MenuBarIcons), drawn this many layout units square.
+ */
+static const TCHAR* const GAcTargetExamineGlyphPath = TEXT("/Game/Mattekar/UI/MenuBarIcons/T_MenuBar_Examine.T_MenuBar_Examine");
+static constexpr float GAcTargetExamineGlyphSize = 24.0f;
+/** #7487: the Details' close, the window frame's multiplication-sign glyph. */
+static constexpr TCHAR GAcTargetCloseGlyph = static_cast<TCHAR>(0x00D7);
 /** #3173: how long the Details say "Appraising..." before they say no answer came (an answer takes well under one). */
 static constexpr double GAcTargetExamineAnswerSeconds = 8.0;
 
@@ -111,6 +120,21 @@ bool AcTargetHud::FDetailsState::OnTick(double Now)
 	// The answer may still come late (OnAppraisal ends the wait then); until it does, say none came.
 	Wait = EDetailsWait::NoAnswer;
 	return true;
+}
+
+float AcTargetHud::ComputeDetailsRoom(double DetailsTop, double DetailsLeft, double DetailsRight, double ViewportHeight,
+	const FBox2D& TooltipZone)
+{
+	double Bottom = ViewportHeight - GAcTargetDetailsClearance;
+	// Only Details that would run into the tooltip's zone stop above it: they span its columns and start above
+	// its top. Beside it, or already below its top, they take the room to the bottom edge.
+	const bool bSpansTooltip = TooltipZone.bIsValid && DetailsLeft < TooltipZone.Max.X && DetailsRight > TooltipZone.Min.X;
+	if (bSpansTooltip && DetailsTop < TooltipZone.Min.Y)
+	{
+		Bottom = FMath::Min(Bottom, TooltipZone.Min.Y - GAcTargetDetailsClearance);
+	}
+	// Short of a few lines they overlap what is below (the world tooltip draws over the frame).
+	return FMath::Max(static_cast<float>(Bottom - DetailsTop), MinimumDetailsHeight);
 }
 
 AcTargetHud::FGroundTakeOffer AcTargetHud::MakeGroundTakeOffer(int32 StackCount)
@@ -217,10 +241,9 @@ void UAcTargetHudWidget::NativeConstruct()
 	{
 		ExamineButton->OnClicked.AddUniqueDynamic(this, &UAcTargetHudWidget::HandleExamineClicked);
 	}
-	if (DetailsSection != nullptr)
+	if (DetailsCloseButton != nullptr)
 	{
-		DetailsSection->OnSectionExpansionChanged().RemoveAll(this);
-		DetailsSection->OnSectionExpansionChanged().AddUObject(this, &UAcTargetHudWidget::HandleDetailsExpansionChanged);
+		DetailsCloseButton->OnClicked.AddUniqueDynamic(this, &UAcTargetHudWidget::HandleDetailsCloseClicked);
 	}
 	if (TakeButton != nullptr)
 	{
@@ -276,9 +299,9 @@ void UAcTargetHudWidget::NativeDestruct()
 	{
 		ExamineButton->OnClicked.RemoveDynamic(this, &UAcTargetHudWidget::HandleExamineClicked);
 	}
-	if (DetailsSection != nullptr)
+	if (DetailsCloseButton != nullptr)
 	{
-		DetailsSection->OnSectionExpansionChanged().RemoveAll(this);
+		DetailsCloseButton->OnClicked.RemoveDynamic(this, &UAcTargetHudWidget::HandleDetailsCloseClicked);
 	}
 	if (TakeButton != nullptr)
 	{
@@ -294,12 +317,15 @@ void UAcTargetHudWidget::NativeDestruct()
 void UAcTargetHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
-	// The frame moved with no change of size (an Edit HUD drag): the details' room changes with its top.
-	if (DetailsBox && DetailsSection && DetailsSection->IsContentShown())
+	// The frame moved with no change of size (an Edit HUD drag): the details' room changes with its place.
+	if (DetailsBox && AreDetailsShown())
 	{
 		const FGeometry& Painted = DetailsBox->GetCachedGeometry();
-		if (!Painted.GetLocalSize().IsNearlyZero() &&
-			!FMath::IsNearlyEqual(MyGeometry.AbsoluteToLocal(Painted.GetAbsolutePosition()).Y, DetailsTop, 0.5))
+		const FVector2D PaintedAt = MyGeometry.AbsoluteToLocal(Painted.GetAbsolutePosition());
+		// Or the world tooltip moved into or out of its corner (its anchor or Display World Tooltips changed).
+		if ((!Painted.GetLocalSize().IsNearlyZero() &&
+			(!FMath::IsNearlyEqual(PaintedAt.Y, DetailsTop, 0.5) || !FMath::IsNearlyEqual(PaintedAt.X, DetailsLeft, 0.5))) ||
+			IsWorldTooltipInCorner() != bSettledClearOfTooltip)
 		{
 			RequestLayoutSettle();
 		}
@@ -325,6 +351,7 @@ void UAcTargetHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 	}
 	RefreshTake();
 	RefreshTrade();
+	RefreshActionsRow();
 	RefreshTitle();
 	// Whether the selection is a creature is this tick's frame's (the world tooltip domain's record).
 	RefreshLevel();
@@ -383,6 +410,22 @@ void UAcTargetHudWidget::RefreshTrade()
 	if (TradeButton->GetVisibility() != Wanted)
 	{
 		TradeButton->SetVisibility(Wanted);
+	}
+}
+
+void UAcTargetHudWidget::RefreshActionsRow()
+{
+	if (ActionsRow == nullptr)
+	{
+		return;
+	}
+	const bool bOffered = (TakeButton && TakeButton->GetVisibility() != ESlateVisibility::Collapsed) ||
+		(TradeButton && TradeButton->GetVisibility() != ESlateVisibility::Collapsed);
+	const ESlateVisibility Wanted = bOffered ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed;
+	if (ActionsRow->GetVisibility() != Wanted)
+	{
+		ActionsRow->SetVisibility(Wanted);
+		RequestLayoutSettle();
 	}
 }
 
@@ -478,7 +521,7 @@ void UAcTargetHudWidget::HandleExamineClicked()
 	// appraisal shows now (the fresh answer refreshes it), else "Appraising..." until the answer lands.
 	if (DetailsState.OnExamine(DisplayedSelection.SelectedIid, FPlatformTime::Seconds()))
 	{
-		// #2475: the Details open by themselves (SetExpanded broadcasts no toggle); their next paint lays them out.
+		// #2475: the Details open by themselves; their next paint lays them out.
 		RequestLayoutSettle();
 	}
 	BoundModel->ExamineSelected();
@@ -501,10 +544,33 @@ void UAcTargetHudWidget::HandleMagicChanged()
 	}
 }
 
-void UAcTargetHudWidget::HandleDetailsExpansionChanged(UAcUiSection& Section, bool bExpanded, const FAcUiPayload& Payload)
+void UAcTargetHudWidget::HandleDetailsCloseClicked()
 {
-	DetailsState.OnHeaderToggled(bExpanded);
+	DetailsState.OnCloseClicked();
+	ApplyAppraisal(BoundModel ? BoundModel->GetLastAppraisal() : FAcUiAppraisal());
 	RequestLayoutSettle();
+}
+
+bool UAcTargetHudWidget::IsWorldTooltipInCorner() const
+{
+	if (UMattekarPlayerSettings::Get()->GetWorldTooltipAnchor() != EAcWorldTooltipAnchor::BottomRight)
+	{
+		return false;
+	}
+	// The world tooltip domain hides the tooltip with the player option off (AcWorldTooltipDomain's tick).
+	bool bDisplayWorldTooltips = true;
+	const UWorld* World = GetWorld();
+	const UAcBridgeSubsystem* Subsystem = World ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
+	if (const UAcSettingsDomain* Settings = Subsystem ? Subsystem->GetDomain<UAcSettingsDomain>() : nullptr)
+	{
+		Settings->ReadPlayerOption(AcPlayerOptionCatalog::DisplayWorldTooltipsOptionId, bDisplayWorldTooltips);
+	}
+	return bDisplayWorldTooltips;
+}
+
+bool UAcTargetHudWidget::AreDetailsShown() const
+{
+	return AppraisalDetailsPanel != nullptr && AppraisalDetailsPanel->GetVisibility() != ESlateVisibility::Collapsed;
 }
 
 void UAcTargetHudWidget::ApplySelection(const FAcUiSelection& Selection)
@@ -514,6 +580,7 @@ void UAcTargetHudWidget::ApplySelection(const FAcUiSelection& Selection)
 	{
 		RequestLayoutSettle();
 	}
+	const int64 PreviousIid = DisplayedSelection.SelectedIid;
 	DisplayedSelection = Selection;
 	// Present nothing unless there is a valid, real target (UNKNOWN or empty selection = hidden).
 	const bool bShow = Selection.bValid && Selection.bHasTarget;
@@ -556,6 +623,13 @@ void UAcTargetHudWidget::ApplySelection(const FAcUiSelection& Selection)
 	if (ExamineButton != nullptr)
 	{
 		ExamineButton->SetIsEnabled(Selection.SelectedIid > 0 && Selection.SelectedIid <= 0xFFFFFFFFll);
+	}
+	// #7487: open Details stay open and follow the selection: a new target is examined as the player's click would
+	// (its known appraisal at once, else "Appraising..." until the answer lands).
+	if (BoundModel != nullptr && DetailsState.IsExpanded() && Selection.SelectedIid != PreviousIid &&
+		DetailsState.OnExamine(Selection.SelectedIid, FPlatformTime::Seconds()))
+	{
+		BoundModel->Examine(Selection.SelectedIid);
 	}
 	ApplyAppraisal(BoundModel != nullptr ? BoundModel->GetLastAppraisal() : FAcUiAppraisal());
 }
@@ -608,9 +682,10 @@ void UAcTargetHudWidget::RefreshLevel()
 	}
 	if (UHorizontalBoxSlot* NameSlot = NameText != nullptr ? Cast<UHorizontalBoxSlot>(NameText->Slot) : nullptr)
 	{
-		// The name keeps the box's room on its leading side too, so it stays centred on the frame.
-		const float Room = LevelFrame->IsShowingLevel() ? AcUiKitMetrics::LevelFrameMinWidth + GAcTargetLevelGap : 0.0f;
-		NameSlot->SetPadding(FMargin(Room, 0.0f, 0.0f, 0.0f));
+		// #7487: the Examine glyph takes the box's room before the name, so with no box shown the name keeps that
+		// room after it too, and stays centred on the frame.
+		const float Room = LevelFrame->IsShowingLevel() ? 0.0f : AcUiKitMetrics::LevelFrameMinWidth + GAcTargetLevelGap;
+		NameSlot->SetPadding(FMargin(0.0f, 0.0f, Room, 0.0f));
 	}
 	RequestLayoutSettle();
 }
@@ -644,7 +719,8 @@ void UAcTargetHudWidget::ApplyAppraisal(const FAcUiAppraisal& Appraisal)
 		// #3173: the player's Examine of the selection, with nothing known of it yet (the wait is the selection's).
 		Content = AcTargetAppraisalContent::BuildWait(DetailsState.GetWait());
 	}
-	const bool bShowDetails = !Content.IsEmpty();
+	// #7487: the Details show only while the player has them open (Examine opens them, their close closes them).
+	const bool bShowDetails = !Content.IsEmpty() && DetailsState.IsExpanded();
 	RefreshLevel();
 	if (Content != DetailsContent)
 	{
@@ -658,17 +734,17 @@ void UAcTargetHudWidget::ApplyAppraisal(const FAcUiAppraisal& Appraisal)
 	}
 	if (AppraisalDetailsPanel != nullptr)
 	{
-		// SelfHitTestInvisible: the native build's section header (and a skin's own controls) take clicks.
-		AppraisalDetailsPanel->SetVisibility(bShowDetails
-			? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+		// SelfHitTestInvisible: the native build's close (and a skin's own controls) take clicks.
+		const ESlateVisibility Wanted = bShowDetails ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed;
+		if (AppraisalDetailsPanel->GetVisibility() != Wanted)
+		{
+			AppraisalDetailsPanel->SetVisibility(Wanted);
+			RequestLayoutSettle();
+		}
 	}
 	if (AppraisalDetailsText != nullptr)
 	{
 		AppraisalDetailsText->SetText(bShowDetails ? DetailsContent.ToText() : FText::GetEmpty());
-	}
-	if (DetailsSection != nullptr && DetailsSection->IsExpanded() != DetailsState.IsExpanded())
-	{
-		DetailsSection->SetExpanded(DetailsState.IsExpanded());
 	}
 }
 
@@ -676,27 +752,38 @@ bool UAcTargetHudWidget::NativeSettleMeasure()
 {
 	FGeometry Root;
 	FGeometry Box;
-	if (!DetailsBox || !DetailsSection || !DetailsSection->IsContentShown() ||
+	if (!DetailsBox || !AreDetailsShown() ||
 		!WidgetTree || !WidgetTree->RootWidget || !FindSettleGeometry(*WidgetTree->RootWidget, Root) ||
 		!FindSettleGeometry(*DetailsBox, Box))
 	{
 		return false;
 	}
 	const FVector2D Viewport(Root.GetLocalSize());
-	FBox2D TooltipZone(ForceInit);
-	if (Viewport.X <= 1.0 || Viewport.Y <= 1.0 ||
-		!AcUiHudZones::FindReservedRect(TEXT("WorldTooltip"), Viewport, TooltipZone))
+	if (Viewport.X <= 1.0 || Viewport.Y <= 1.0)
 	{
 		return false;
+	}
+	// #7487: the world tooltip's corner is avoided only while it shows there (Bottom Right, world tooltips on); At
+	// Cursor, Off and the option off leave the whole height to the Details.
+	bSettledClearOfTooltip = IsWorldTooltipInCorner();
+	FBox2D TooltipZone(ForceInit);
+	if (!bSettledClearOfTooltip || !AcUiHudZones::FindReservedRect(TEXT("WorldTooltip"), Viewport, TooltipZone))
+	{
+		TooltipZone = FBox2D(ForceInit);
 	}
 	// The lines wrap at the body's width in this paint, not their last paint's (a frame late).
 	FGeometry BodyGeometry;
 	bool bChanged = DetailsBody && FindSettleGeometry(*DetailsBody, BodyGeometry) &&
 		DetailsBody->SetFillWidth(static_cast<float>(BodyGeometry.GetLocalSize().X));
-	DetailsTop = Root.AbsoluteToLocal(Box.GetAbsolutePosition()).Y;
-	// Exactly the room left above the world tooltip's zone; with none left at all, one scrolling line.
-	const float Available = static_cast<float>(TooltipZone.Min.Y - GAcTargetDetailsClearance - DetailsTop);
-	const float Room = Available > 0.0f ? Available : GAcTargetDetailsMinHeight;
+	const FVector2D TopLeft = Root.AbsoluteToLocal(Box.GetAbsolutePosition());
+	DetailsTop = TopLeft.Y;
+	DetailsLeft = TopLeft.X;
+	// The columns are the whole plate's, its close glyph included, so the tooltip never covers the close.
+	FGeometry Plate;
+	const FGeometry& Columns = AppraisalDetailsPanel && FindSettleGeometry(*AppraisalDetailsPanel, Plate) ? Plate : Box;
+	const double ColumnsLeft = Root.AbsoluteToLocal(Columns.GetAbsolutePosition()).X;
+	const double ColumnsRight = Root.AbsoluteToLocal(Columns.GetAbsolutePosition() + Columns.GetAbsoluteSize()).X;
+	const float Room = AcTargetHud::ComputeDetailsRoom(DetailsTop, ColumnsLeft, ColumnsRight, Viewport.Y, TooltipZone);
 	if (!FMath::IsNearlyEqual(DetailsBox->GetMaxDesiredHeight(), Room, 0.5f))
 	{
 		DetailsBox->SetMaxDesiredHeight(Room);
@@ -754,12 +841,49 @@ TSharedRef<SWidget> UAcTargetHudWidget::RebuildWidget()
 			StackSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 		}
 
-		// The name, centred, and the level in retail's framed box at its end (collapsed while unknown).
+		// #7487: Examine as retail's, a magnifier glyph before the name; the name centred; the level in retail's
+		// framed box at its end (collapsed while unknown). The glyph's box is the level box's width, so the name
+		// stays centred on the frame.
 		UHorizontalBox* Header = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("TargetHeader"));
 		Header->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 		if (UVerticalBoxSlot* HeaderSlot = Stack->AddChildToVerticalBox(Header))
 		{
 			HeaderSlot->SetHorizontalAlignment(HAlign_Fill);
+		}
+		USizeBox* ExamineBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("TargetExamineBox"));
+		ExamineBox->SetWidthOverride(AcUiKitMetrics::LevelFrameMinWidth);
+		ExamineBox->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		if (UHorizontalBoxSlot* ExamineSlot = Header->AddChildToHorizontalBox(ExamineBox))
+		{
+			ExamineSlot->SetVerticalAlignment(VAlign_Center);
+			ExamineSlot->SetPadding(FMargin(0.0f, 0.0f, GAcTargetLevelGap, 0.0f));
+		}
+		UAcUiButton* Examine = WidgetTree->ConstructWidget<UAcUiButton>(UAcUiButton::StaticClass(), TEXT("TargetExamine"));
+		Examine->SetRole(EAcUiButtonRole::Compact);
+		Examine->SetAccessibleLabel(LOCTEXT("Examine", "Examine"));
+		if (UTexture2D* Glyph = Cast<UTexture2D>(FSoftObjectPath(GAcTargetExamineGlyphPath).TryLoad()))
+		{
+			Examine->SetImageLabel(Glyph, GAcTargetExamineGlyphSize);
+		}
+		else
+		{
+			// Without its glyph the button still works, labelled in words.
+			static bool bReported = false;
+			if (!bReported)
+			{
+				bReported = true;
+				UE_LOG(LogAcUi, Warning, TEXT("TargetHud: the Examine glyph %s did not load; Examine shows its word"),
+					GAcTargetExamineGlyphPath);
+			}
+			Examine->SetRole(EAcUiButtonRole::Secondary);
+			Examine->SetLabel(LOCTEXT("Examine", "Examine"));
+		}
+		ExamineButton = Examine;
+		ExamineBox->AddChild(Examine);
+		if (USizeBoxSlot* ExamineButtonSlot = Cast<USizeBoxSlot>(Examine->Slot))
+		{
+			ExamineButtonSlot->SetHorizontalAlignment(HAlign_Left);
+			ExamineButtonSlot->SetVerticalAlignment(VAlign_Center);
 		}
 		NameText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("TargetName"));
 		NameText->SetJustification(ETextJustify::Center);
@@ -769,6 +893,8 @@ TSharedRef<SWidget> UAcTargetHudWidget::RebuildWidget()
 		{
 			NameSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 			NameSlot->SetVerticalAlignment(VAlign_Center);
+			// No level box yet: the name keeps the glyph's room after it (RefreshLevel).
+			NameSlot->SetPadding(FMargin(0.0f, 0.0f, AcUiKitMetrics::LevelFrameMinWidth + GAcTargetLevelGap, 0.0f));
 		}
 		LevelFrame = WidgetTree->ConstructWidget<UAcUiLevelFrame>(UAcUiLevelFrame::StaticClass(), TEXT("TargetLevel"));
 		if (UHorizontalBoxSlot* LevelSlot = Header->AddChildToHorizontalBox(LevelFrame))
@@ -791,9 +917,11 @@ TSharedRef<SWidget> UAcTargetHudWidget::RebuildWidget()
 		HealthBar->SetVisibility(ESlateVisibility::HitTestInvisible);
 		BarFrame->AddChild(HealthBar);
 
-		// The actions, centred: Examine, and Take for part of a ground stack (#2290).
+		// The actions, centred: Take for part of a ground stack (#2290) and Trade (#3019); the row takes room only
+		// while one is offered (#7487: Examine is the header's glyph).
 		UHorizontalBox* Actions = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("TargetActions"));
-		Actions->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		Actions->SetVisibility(ESlateVisibility::Collapsed);
+		ActionsRow = Actions;
 		if (UVerticalBoxSlot* ActionsSlot = Stack->AddChildToVerticalBox(Actions))
 		{
 			ActionsSlot->SetPadding(FMargin(0.0f, 6.0f, 0.0f, 0.0f));
@@ -808,19 +936,11 @@ TSharedRef<SWidget> UAcTargetHudWidget::RebuildWidget()
 			}
 		};
 		AddSpacer(TEXT("TargetActionsLead"));
-		UAcUiButton* Examine = WidgetTree->ConstructWidget<UAcUiButton>(UAcUiButton::StaticClass(), TEXT("TargetExamine"));
-		Examine->SetRole(EAcUiButtonRole::Secondary);
-		Examine->SetLabel(LOCTEXT("Examine", "Examine"));
-		ExamineButton = Examine;
-		Actions->AddChildToHorizontalBox(Examine);
 		TakeButton = WidgetTree->ConstructWidget<UAcUiButton>(UAcUiButton::StaticClass(), TEXT("TargetTake"));
 		TakeButton->SetRole(EAcUiButtonRole::Secondary);
 		TakeButton->SetLabel(LOCTEXT("Take", "Take Some"));
 		TakeButton->SetVisibility(ESlateVisibility::Collapsed);
-		if (UHorizontalBoxSlot* TakeSlot = Actions->AddChildToHorizontalBox(TakeButton))
-		{
-			TakeSlot->SetPadding(FMargin(6.0f, 0.0f, 0.0f, 0.0f));
-		}
+		Actions->AddChildToHorizontalBox(TakeButton);
 		// #3019: Trade, for another player.
 		TradeButton = WidgetTree->ConstructWidget<UAcUiButton>(UAcUiButton::StaticClass(), TEXT("TargetTrade"));
 		TradeButton->SetRole(EAcUiButtonRole::Secondary);
@@ -833,27 +953,38 @@ TSharedRef<SWidget> UAcTargetHudWidget::RebuildWidget()
 		}
 		AddSpacer(TEXT("TargetActionsTrail"));
 
-		// The appraisal's full detail, collapsed until the player opens it or clicks Examine (#2211, #3173).
-		DetailsSection = WidgetTree->ConstructWidget<UAcUiSection>(UAcUiSection::StaticClass(), TEXT("TargetSectionAppraisal"));
-		DetailsSection->SetTitle(LOCTEXT("Details", "Details"));
-		DetailsSection->SetExpanded(false);
-		DetailsSection->SetVisibility(ESlateVisibility::Collapsed);
-		AppraisalDetailsPanel = DetailsSection;
-		if (UVerticalBoxSlot* DetailsSlot = Stack->AddChildToVerticalBox(DetailsSection))
+		// The appraisal's full detail, hidden until the player clicks Examine (#2211, #3173); #7487: no header row,
+		// a close glyph in the plate's top-right corner, beside the lines.
+		UBorder* DetailsPlate = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("TargetDetailsPlate"));
+		DetailsPlate->SetPadding(FMargin(8.0f, 6.0f, 4.0f, 6.0f));
+		DetailsPlate->SetVisibility(ESlateVisibility::Collapsed);
+		AppraisalDetailsPanel = DetailsPlate;
+		if (UVerticalBoxSlot* DetailsSlot = Stack->AddChildToVerticalBox(DetailsPlate))
 		{
-			DetailsSlot->SetPadding(FMargin(0.0f, 4.0f, 0.0f, 0.0f));
+			DetailsSlot->SetPadding(FMargin(0.0f, 6.0f, 0.0f, 0.0f));
 			DetailsSlot->SetHorizontalAlignment(HAlign_Fill);
 		}
 
-		UBorder* DetailsPlate = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("TargetDetailsPlate"));
-		DetailsPlate->SetPadding(FMargin(8.0f, 6.0f));
-		DetailsPlate->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-		AcTextStyle::RegisterBrushColor(DetailsPlate, AcTextStyle::EAcPaletteRole::PanelInset, 0.92f);
-		DetailsSection->SetContent(DetailsPlate);
+		UHorizontalBox* DetailsRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("TargetDetailsRow"));
+		DetailsRow->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		DetailsPlate->SetContent(DetailsRow);
 
 		DetailsBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("TargetDetailsBox"));
 		DetailsBox->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-		DetailsPlate->SetContent(DetailsBox);
+		if (UHorizontalBoxSlot* BoxSlot = DetailsRow->AddChildToHorizontalBox(DetailsBox))
+		{
+			BoxSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		}
+
+		DetailsCloseButton = WidgetTree->ConstructWidget<UAcUiButton>(UAcUiButton::StaticClass(), TEXT("TargetDetailsClose"));
+		DetailsCloseButton->SetRole(EAcUiButtonRole::Icon);
+		DetailsCloseButton->SetLabel(FText::FromString(FString::Chr(GAcTargetCloseGlyph)));
+		DetailsCloseButton->SetAccessibleLabel(LOCTEXT("CloseDetails", "Close details"));
+		if (UHorizontalBoxSlot* CloseSlot = DetailsRow->AddChildToHorizontalBox(DetailsCloseButton))
+		{
+			CloseSlot->SetVerticalAlignment(VAlign_Top);
+			CloseSlot->SetPadding(FMargin(2.0f, 0.0f, 0.0f, 0.0f));
+		}
 
 		UScrollBox* DetailsScroll = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("TargetDetailsScroll"));
 		DetailsScroll->SetConsumeMouseWheel(EConsumeMouseWheel::WhenScrollingPossible);

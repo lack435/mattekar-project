@@ -11,6 +11,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "StaticMeshResources.h"
+#include "AcSavedMeshSlotTestHelpers.h"
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcSandEntranceScopeTest, "Mattekar.WorldArt.SandEntrance.Scope",
@@ -90,9 +91,9 @@ bool FAcSandEntrancePresentationTest::RunTest(const FString&)
 			UStaticMesh* Detail = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Mattekar/Rendition/WorldArt/SandEntrance/SM_bank_detail.SM_bank_detail"));
 			if (!TestNotNull(TEXT("Saved curved relief"), Detail)) { return false; }
 			UMaterialInterface* Finish = Detail->GetMaterial(0);
-			Detail->SetMaterial(0, nullptr);
+			SetSavedMeshSlot(*Detail, 0, nullptr);
 			const bool bMissing = AcSandEntrance::Attach(*Source, Identity, &Surfaces);
-			Detail->SetMaterial(0, Finish);
+			SetSavedMeshSlot(*Detail, 0, Finish);
 			TestFalse(TEXT("Incomplete bundle remains native and retryable"), bMissing);
 			TestFalse(TEXT("Failed attachment does not claim source"), Source->ComponentHasTag(TEXT("MattekarSandEntranceBound")));
 			UAcSandEntranceKit* Kit = LoadObject<UAcSandEntranceKit>(nullptr, TEXT("/Game/Mattekar/Rendition/WorldArt/SandEntrance/DA_Entrance.DA_Entrance"));

@@ -58,6 +58,13 @@ Feedback: the player's message, a kind tag (`feedback` or `bug`), release and en
 crash reports carry them, build, backend, view, quality, resolution, GPU, Windows version, and
 the player's landblock and cell. A bug can carry a redacted excerpt of the game log (the last
 400 lines, at most 64 KB) and a screenshot (JPEG, at most 1 MB) the player chose to attach.
+Tags that come whatever the player attaches: `screenshot` and `log` (`attached`, `declined`, or
+for the screenshot `unavailable` when none could be taken), `decal` (`off`, `not_installed`,
+`host_missing`, `manual`, `running`, `not_running`, or `on` on retail), `decal_failed` (the
+Decal plugins and services the native plugin host said failed to start), and `contact` (`yes`
+or `no`). The player may give a way to reach them (an e-mail address, a Discord or Reddit name,
+at most 100 characters): an address goes in the feedback's `contact_email`, anything else in its
+`name`, and a sent one is kept in `[Mattekar.FeedbackHistory]` `Contact` for the next report.
 The request runs on the HTTP module's own thread; the log is read and redacted off the game
 thread.
 
@@ -84,19 +91,46 @@ ac.Feedback.Send bug The bank door does not open
 
 `AcFeedbackTests.cpp` reads an envelope back the way Sentry does.
 
+**When a report cannot be sent (#7489).** A report Sentry never answered (a blocked host, a
+refused certificate, a timeout), refused or too large stays in memory until the next send or
+the window closes. The window then offers **Save report**, which writes `report.txt`,
+`screenshot.jpg` and `mattekar-log.txt` (whichever the player attached) to
+`Saved/Feedback/<date_time>/` (`%LOCALAPPDATA%\Mattekar\Saved` in a release), copies
+`report.txt`'s text and opens the folder; and **Post on GitHub**, which saves the same way,
+then opens `[Mattekar.Feedback]` `IssueUrl` (the public repository's new-issue page) with a
+title and body filled in: the message (cut to keep the link under 7000 characters), the version,
+Windows, graphics card and tags. The issue never carries the contact or the attachments; the
+button is hidden while `IssueUrl` is empty. When Sentry could not be reached, the window names
+the usual culprits: an ad blocker, a network filter such as Pi-hole, a firewall, or antivirus
+web protection. The game's TLS uses the engine's own CA bundle, not the Windows certificate
+store, so an antivirus that re-signs HTTPS breaks it even where a browser works. The log then
+has `Feedback: the report was not accepted (HTTP 0, <reason> after <seconds> s)`, with
+libcurl's own error in the `LogHttp` warning just before it.
+
 **Where players find it.** In the world, the System Menu's **Send Feedback** and the chat
 commands `/feedback` and `/bug` (the rest of the line goes into the message) open the feedback
 window (`UAcFeedbackWidget`). Without a key, or before the player is in the world, the menu
 shows no button and the commands answer in chat that feedback is not available. The window
-takes a screenshot of the game as it was when it opened (the System Menu closes first); the
-player ticks it to attach it (the choice is remembered) and sees a preview. A bug report
-attaches the log excerpt by default, an idea does not. In a developer build,
+takes a screenshot of the game as it was when it opened (the System Menu closes first) and
+previews it while it is ticked. A bug report starts with the screenshot and the log excerpt
+ticked, an idea with neither; the player may change either, and the next report starts from
+the same defaults again (nothing is remembered). A bug report going without the
+screenshot (when one was taken) or the log warns, in the warning tone, that it may not be
+fixable without them. In a developer build,
 `ac.Feedback.Open [bug|feedback] [message]` opens it as the menu does (`close` closes it).
 
 **Redaction.** The log excerpt drops whole lines that could carry a credential, a chat line or
-a console command (the command line; lines naming a password, token or credential; Decal's
-chat; character creation; `Cmd:` lines and `ac.Native.Say`'s own lines, which carry what the
-player said). In the rest it
+a console command (the command line; lines naming a password, token or credential; character
+creation; `Cmd:` lines and `ac.Native.Say`'s own lines, which carry what the player said). Of
+the Decal plugin host's lines (`LogAcDecalHost`), whose pipe also carries whatever its plugins
+print, it passes nothing through: each kept line is rebuilt from only what a report uses, and
+anything else is dropped (`FRedactor::SummarizeDecalHostLine`). That is a plugin or service
+that failed to start (its name, CLSID, HRESULT, the exception's type and, for an assembly that
+would not load, its name and version), an inner or host exception's type, a plugin's start by
+name, and the host's fixed status lines with the numbers after them. Exception messages, stack
+traces, paths and a plugin's own output are never collected: a report needs to know what failed,
+not to filter whatever a plugin wrote. The `decal_failed` tag's names are redacted as below.
+In the rest it
 replaces the saved accounts' user names and aliases, the saved servers' hosts, the account's
 character names, the Windows user and computer names and the profile folders, any other
 `C:\Users\<name>` path, e-mail addresses and IPv4 and IPv6 addresses. The player's own message
@@ -112,11 +146,14 @@ limit of its own, so these and the Sentry plan's quota and spike protection are 
 
 > Your report goes to the Mattekar developers through Sentry, the service that also receives
 > crash reports. It includes your message, your game version and basic settings (graphics
-> card, resolution, quality), and where you were in the game world. If you tick the boxes, it
-> also includes a screenshot of the game as it was when you opened this window and a short
-> excerpt of the game's log. Before anything is sent, the excerpt has your account name,
-> character names, password, IP addresses, server addresses, your Windows user name and chat
-> removed. Reports are kept for up to 90 days. Nothing is sent unless you press Send.
+> card, resolution, quality), whether you load Decal and which Decal plugins failed to load,
+> and where you were in the game world. With the boxes ticked (a bug report ticks them for you),
+> it also includes a screenshot of
+> the game as it was when you opened this window and a short excerpt of the game's log. Before
+> anything is sent, the excerpt has your account name, character names, password, IP
+> addresses, server addresses, your Windows user name and chat removed. If you say how to reach
+> you, that is sent too, and kept on this computer for your next report. Reports are kept for
+> up to 90 days. Nothing is sent unless you press Send.
 
 ## Release rehearsal
 
@@ -263,7 +300,7 @@ avoids re-reading them.
 A real release uses the same tool, uploads to the release host and signs with the key in
 the Credential Manager. The release host is `https://download.mattekar.ac`, an R2 bucket behind its
 custom domain; the tools default to it, and players' channels are
-`https://download.mattekar.ac/player/channels/<stable|beta>.json`. The apex `mattekar.ac` is
+`https://download.mattekar.ac/player/channels/<stable|beta|test>.json`. The apex `mattekar.ac` is
 the project website, never a release host. The maintainer's ordered
 procedure, from candidate commit to announcement (with roll-forward and emergency stop), is
 `docs/release-runbook.md`, kept with the private publishing tools.

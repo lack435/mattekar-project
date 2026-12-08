@@ -198,7 +198,11 @@ texture alpha by diffuse material alpha. The device keeps world fog and
 LESS depth testing, disables both depth writes and alpha testing, and
 culls clockwise faces. The sampler clamps both axes with anisotropy 16
 and linear magnification and mip interpolation. It uses the 64x64
-A8R8G8B8 image at 0x060038AF. Keep these alpha-over cards in world depth
+A8R8G8B8 image at 0x060038AF. Its UVs span the unit square. A hit
+splatter's card (GfxObj 0x010014E3's single triangle) spans U 0.69 to
+2.31 and V 0.90 to 1.90 and shows its blob only under wrap; Original View
+clamps a card inside one tile and wraps one that leaves it, the rule it
+uses for placed clip-maps (#7430). Keep these alpha-over cards in world depth
 order within their cell. Additive portal cards use the same depth test
 with fog suppressed, and are occluded by their room shell.
 

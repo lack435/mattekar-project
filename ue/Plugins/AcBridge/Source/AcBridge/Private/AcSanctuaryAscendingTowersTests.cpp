@@ -12,6 +12,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "StaticMeshResources.h"
+#include "AcSavedMeshSlotTestHelpers.h"
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcAscendingTowersTest, "Mattekar.Cragstone.AscendingTowers",
@@ -97,13 +98,13 @@ bool FAcAscendingTowersTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	UMaterialInterface* OriginalFinish = Dependency->GetMaterial(0);
-	ON_SCOPE_EXIT { Dependency->SetMaterial(0, OriginalFinish); };
-	Dependency->SetMaterial(0, nullptr);
+	ON_SCOPE_EXIT { SetSavedMeshSlot(*Dependency, 0, OriginalFinish); };
+	SetSavedMeshSlot(*Dependency, 0, nullptr);
 	UStaticMeshComponent* Rejected = MakeSource();
 	TestTrue(TEXT("Incomplete room retains native exterior"), AcCragstoneStructures::Attach(*Rejected, 0x01002D37).IsEmpty());
 	TestTrue(TEXT("Rejected source stays visible and unclaimed"), Rejected->IsVisible() &&
 		!Rejected->ComponentHasTag(TEXT("CragstoneAuthoredBound")));
-	Dependency->SetMaterial(0, OriginalFinish);
+	SetSavedMeshSlot(*Dependency, 0, OriginalFinish);
 	const uint32 Identities[] = {0x01002D37, 0x01002D38, 0x01002D39, 0x02000EA7, 0x05570000};
 	int32 AttachedCount = 0;
 	for (uint32 Identity : Identities)

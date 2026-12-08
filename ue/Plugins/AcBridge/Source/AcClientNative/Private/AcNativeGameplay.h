@@ -17,6 +17,7 @@
 #include "AcCore/AcCombatGameplay.h"
 #include "AcCore/AcComponentRestock.h"
 #include "AcCore/AcPlayerStateActions.h"
+#include "Containers/StringFwd.h"
 #include "Misc/Optional.h"
 #include "ac_bridge_protocol.h"
 
@@ -194,6 +195,13 @@ bool AcProjectNativeTradeCloseNotice(const AcCore::FInboundMessage& Message, uin
 const AcCore::FDatChatPose* AcTakeNativeChatPose(const AcCore::FDatChatPoseTable& Table, FString& InOutText,
 	std::string_view& OutMotionName);
 
+/**
+ * #7488: chat text the server takes as a command that may act on its last-appraised object: an '@' command that is
+ * not one of ACE's Player-level commands (@pop, @config, ...). Commands the client handles itself (@ls, @mp, @house
+ * recall, ...) never reach the server as text, so they are never asked about.
+ */
+bool AcIsNativeAdminCommandText(FStringView Text);
+
 /** The session serializes access and owns the lifetime of the queue. */
 class FAcNativeGameplayQueue final
 {
@@ -206,8 +214,9 @@ public:
 	void NotePlayerCommand();
 	double GetLastPlayerCommandSeconds() const { return LastPlayerCommandSeconds; }
 	/**
-	 * When the server's last-appraised object last mattered: an admin command ('@'), which may act on it, or, once
-	 * one has been sent in this world, a foreground appraisal, which picks it for the next one. 0 for never.
+	 * When the server's last-appraised object last mattered: an admin command (AcIsNativeAdminCommandText), which may
+	 * act on it, or, once one has been sent in this world, a foreground appraisal, which picks it for the next one.
+	 * 0 for never.
 	 */
 	double GetLastAdminTargetSeconds() const { return LastAdminTargetSeconds; }
 	int32 Num() const { return Pending.Num(); }

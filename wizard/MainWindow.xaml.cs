@@ -87,8 +87,14 @@ public partial class MainWindow : Window
             NeedsList.Items[DownloadNeedIndex] = $"An internet connection for a download of about {gigabytes} GB";
         }
         Show(WelcomeStep);
-        // The channel the player is on (update.json) is the Custom page's starting choice.
-        BetaChannel.IsChecked = PlayerLayout.ReadUpdateSettings(Root)?.Channel == "beta";
+        // The channel the player is on (update.json), else setup's own, is the Custom page's
+        // starting choice. Test is unlisted: offered only to a test install or a test setup.
+        string? packagedChannelUrl = ChannelInstaller.PackagedChannelUrl();
+        string startingChannel = ChannelInstaller.StartingChannel(Root, packagedChannelUrl);
+        BetaChannel.IsChecked = startingChannel == "beta";
+        TestChannel.IsChecked = startingChannel == PlayerRelease.TestChannel;
+        TestChannel.Visibility = ChannelInstaller.OffersTestChannel(Root, packagedChannelUrl)
+            ? Visibility.Visible : Visibility.Collapsed;
 
         _runner.Marker += m => Dispatcher.Invoke(() => OnMarker(m));
         _runner.Line += l => Dispatcher.Invoke(() => Log(l));
@@ -472,7 +478,8 @@ public partial class MainWindow : Window
         {
             case WelcomeStep: OnTypical(sender, e); break;   // Install on Welcome is the Typical install
             case DatsStep:
-                _channelChoice = BetaChannel.IsChecked == true ? "beta" : "stable";
+                _channelChoice = TestChannel.IsChecked == true ? PlayerRelease.TestChannel
+                    : BetaChannel.IsChecked == true ? "beta" : "stable";
                 Show(RunStep);
                 await StartRun();
                 break;

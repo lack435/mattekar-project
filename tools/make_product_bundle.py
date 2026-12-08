@@ -41,6 +41,10 @@ from tools.rendition import production_pack_v1 as production  # noqa: E402
 DEFAULT_PYTHON_VERSION = "3.12.10"
 OWNED_COMPONENTS = ("engine", "ue", "game", "datpipe", "python", "tools", "re", "wizard",
                     "licenses", "NOTICE.md", "SOURCE.txt")
+# How the bundle publishes datpipe (self-contained single file). tools/check_datpipe_reproducible.py
+# publishes the same way, since the player's export cache keys on these bytes (#7471).
+DATPIPE_PUBLISH_OPTIONS = ("-c", "Release", "-r", "win-x64", "--self-contained", "true",
+                           "-p:PublishSingleFile=true", "-v", "quiet", "--nologo")
 # Third-party licence texts the packaged game needs beside it (NOTICE.md lists them): the
 # OFL text of every face the game ships.
 BUNDLED_FONT_LICENCE_DIR = os.path.join("licenses", "fonts")
@@ -939,10 +943,8 @@ def build(out: str | None = None, python_version: str = DEFAULT_PYTHON_VERSION,
                   mattekar_source, os.path.join(out, MOD_KIT_NAME))
 
     p.log("product: packaged datpipe...")
-    p.run(["dotnet", "publish", os.path.join(repo, "datpipe"), "-c", "Release", "-r", "win-x64",
-           "--self-contained", "true", "-p:PublishSingleFile=true",
-           "-o", os.path.join(out, "datpipe"),
-           "-v", "quiet", "--nologo"])
+    p.run(["dotnet", "publish", os.path.join(repo, "datpipe"), *DATPIPE_PUBLISH_OPTIONS,
+           "-o", os.path.join(out, "datpipe")])
     _require_same_revision("Mattekar", mattekar_commit,
                            _clean_repository_revision(p.REPO, "Mattekar"))
     for path in glob.glob(os.path.join(out, "datpipe", "*.pdb")):

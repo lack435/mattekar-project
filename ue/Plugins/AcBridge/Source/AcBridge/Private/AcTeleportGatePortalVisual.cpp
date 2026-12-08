@@ -27,6 +27,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/PostProcessComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "AcCameraDomain.h"
@@ -484,9 +485,11 @@ bool UAcTeleportGate::EnsurePortalSpawned(UWorld* World)
 	Rig->Capture->ShowOnlyComponents.Add(Rig->Dissolve);
 
 	// The rig's unbound world post-process drives the reveal warp; attach the runtime MID as its
-	// blendable (weight stays 0 until reveal). PortalRT can't self-feed because the capture disables
-	// post-process MATERIALS (AAcPortalRig), not because it is frozen -- the exit keeps it live.
+	// blendable (weight stays 0 until reveal). PortalRT can't self-feed because the capture neutralises
+	// that warp in its own view (AAcPortalRig::KeepWorldWarpOutOfCapture), not because it is frozen --
+	// the exit keeps it live.
 	Rig->WorldWarp->Settings.AddBlendable(WarpMID, 1.0f);
+	Rig->KeepWorldWarpOutOfCapture(*WarpMID->Parent);
 
 	// Retail composites its CreatureMode viewport during the UI pass. Mirror that shape directly:
 	// draw the RT as a hit-test-invisible full-screen Slate image over the world and its overlays and
@@ -658,8 +661,8 @@ void UAcTeleportGate::UpdatePortal(UWorld* World, float Alpha, float Warp)
 	if (PostProcessComp != nullptr)
 	{
 		// Logout is the reverse source handoff: distort the still-visible world from 0->1, cut to the
-		// portal at the client's peak, then let the portal unwarp 1->0. The capture ignores post-process
-		// materials, so enabling WorldWarp before the cut cannot double-warp the portal source.
+		// portal at the client's peak, then let the portal unwarp 1->0. The capture neutralises WorldWarp
+		// in its own view, so enabling it before the cut cannot double-warp the portal source.
 		const bool bWarpLogoutWorld = bWorldExitHold && !bWorldExitPortalPhase &&
 			(bClientWarpValid || NativeWorldExitEpoch);
 		if (WarpStrength > 0.0f && (bRevealing || bInboundExitPlaying || bDebugWarpActive || bWarpLogoutWorld))
@@ -735,9 +738,6 @@ float UAcTeleportGate::UpdatePortalCaptureView(USceneCaptureComponent2D* Capture
 	float CaptureSpinRad = 0.0f;
 	if (CaptureComp != nullptr)
 	{
-		CaptureComp->ShowFlags.SetLighting(true);
-		// The authored tunnel and sky are emissive/unlit. Classic still needs its channel-2 key.
-		CaptureComp->ShowFlags.SetDirectLighting(!bPortalTunnelAuthored);
 		// Live Remastered exposure trim (re-applied each tick so ac.Portal.RemasteredEV tunes under
 		// DebugHold without a re-teleport). The rig owns AutoExposureBias; drive it here for the authored
 		// funnel only and hold Classic (native DAT) at its original EV 0 baseline.
@@ -812,6 +812,12 @@ void UAcTeleportGate::UpdatePortalTunnelLighting(const AAcPortalRig& Rig, UStati
 		}
 		Rig.AimKeyLight(TunnelComp->Bounds.Origin, FVector(PortalLightDir.R, PortalLightDir.G, PortalLightDir.B),
 			PortalLightIntensity);
+	}
+	// The authored tunnel and sky are emissive/unlit; Classic needs its channel-2 key. The key goes out
+	// rather than the capture's DirectLighting show flag, which a Shipping build fixes on (#7468).
+	if (Rig.KeyLight)
+	{
+		Rig.KeyLight->SetVisibility(!bPortalTunnelAuthored);
 	}
 }
 

@@ -12,6 +12,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "AcSavedMeshSlotTestHelpers.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcSanctuaryLowInteriorTest,
 	"Mattekar.Cragstone.SanctuaryLowInterior",
@@ -85,9 +86,9 @@ bool FAcSanctuaryLowInteriorTest::RunTest(const FString&)
 		if (Expected)
 		{
 			UMaterialInterface* Finish = Expected->GetMaterial(0);
-			Expected->SetMaterial(0, nullptr);
+			SetSavedMeshSlot(*Expected, 0, nullptr);
 			const TArray<UStaticMeshComponent*> Missing = AcCragstoneStructures::Attach(*Source, Identity, &Surfaces);
-			Expected->SetMaterial(0, Finish);
+			SetSavedMeshSlot(*Expected, 0, Finish);
 			TestTrue(TEXT("Incomplete saved room stays native and retryable"), Missing.IsEmpty() &&
 				!Source->ComponentHasTag(TEXT("CragstoneAuthoredBound")) && Source->GetMaterial(0) == Original);
 		}

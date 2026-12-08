@@ -59,6 +59,8 @@ struct FAcInventoryDomainTestAccess
 		return Domain.bMattekarInventoryOpen || Domain.bRetailInventoryOpen;
 	}
 	static void ApplyComponentRestocks(UAcInventoryDomain& Domain) { Domain.ApplyComponentRestocks(); }
+	/** #7488: whether pending inventory work has stopped holding the background appraisal queue at Now. */
+	static bool HasInventoryWorkOverrun(UAcInventoryDomain& Domain, double Now) { return Domain.HasInventoryWorkOverrun(Now); }
 	static void ReadInventory(UAcInventoryDomain& Domain, FAcBridgeReader& Reader)
 	{
 		Domain.TickInventorySnapshot(&Reader);

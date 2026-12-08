@@ -148,14 +148,52 @@ void FAcNativeDecalSidecar::DrainOutput()
 	}
 }
 
-void FAcNativeDecalSidecar::LogLine(const FString& Line) const
+void FAcNativeDecalSidecar::LogLine(const FString& Line)
 {
 	FString Trimmed = Line;
 	Trimmed.TrimEndInline();
-	if (!Trimmed.IsEmpty())
+	if (Trimmed.IsEmpty())
 	{
-		UE_LOG(LogAcDecalHost, Log, TEXT("%s"), *Trimmed);
+		return;
 	}
+	UE_LOG(LogAcDecalHost, Log, TEXT("%s"), *Trimmed);
+	// A feedback report names what failed to load (UMattekarFeedbackSubsystem's decal_failed tag).
+	FString Name;
+	if (ParseFailedComponent(Trimmed, Name))
+	{
+		FailedComponents.AddUnique(MoveTemp(Name));
+	}
+}
+
+bool FAcNativeDecalSidecar::ParseFailedComponent(const FString& Line, FString& OutName)
+{
+	static const FString Failed(TEXT("}: failed to start ("));
+	FString Rest;
+	if (Line.StartsWith(TEXT("plugin "), ESearchCase::CaseSensitive))
+	{
+		Rest = Line.Mid(7);
+	}
+	else if (Line.StartsWith(TEXT("service "), ESearchCase::CaseSensitive))
+	{
+		Rest = Line.Mid(8);
+	}
+	else
+	{
+		return false;
+	}
+	const int32 End = Rest.Find(Failed, ESearchCase::CaseSensitive);
+	if (End == INDEX_NONE)
+	{
+		return false;
+	}
+	// The clsid's opening brace before the failure: a name may itself hold braces.
+	const int32 Brace = Rest.Find(TEXT(" {"), ESearchCase::CaseSensitive, ESearchDir::FromEnd, End);
+	if (Brace <= 0)
+	{
+		return false;
+	}
+	OutName = Rest.Left(Brace).TrimStartAndEnd();
+	return !OutName.IsEmpty();
 }
 
 void FAcNativeDecalSidecar::Reap()

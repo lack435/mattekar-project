@@ -10,6 +10,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
 #include "StaticMeshResources.h"
+#include "AcSavedMeshSlotTestHelpers.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcGharundimArcanumTest,
 	"Mattekar.Rendering.GharundimArcanum.SavedBundleAndRestoration",
@@ -115,10 +116,10 @@ bool FAcGharundimArcanumTest::RunTest(const FString& Parameters)
 	// A missing finish must keep the whole native presentation, including doors.
 	UStaticMesh* Exterior = AcTownDecorationAssets::Resolve<UStaticMesh>(FString(AcGharundimArcanum::AssetRoot) + TEXT("SM_exterior"));
 	UMaterialInterface* Saved = Exterior->GetMaterial(0);
-	Exterior->SetMaterial(0, nullptr);
+	SetSavedMeshSlot(*Exterior, 0, nullptr);
 	AcGharundimArcanum::AttachRoom(*Source, 0x04F80001, Slots, Surfaces);
 	TestNull(TEXT("Incomplete bundle retains native door lining"), Actor->FindComponentByClass<UAcHoltburgPresentationComponent>());
-	Exterior->SetMaterial(0, Saved);
+	SetSavedMeshSlot(*Exterior, 0, Saved);
 	AcGharundimArcanum::AttachRoom(*Source, 0x04F80001, Slots, Surfaces);
 	AcGharundimArcanum::AttachRoom(*Source, 0x04F80001, Slots, Surfaces);
 	if (UAcHoltburgPresentationComponent* Owner = Actor->FindComponentByClass<UAcHoltburgPresentationComponent>())

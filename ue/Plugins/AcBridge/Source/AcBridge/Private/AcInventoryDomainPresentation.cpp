@@ -900,8 +900,9 @@ bool UAcInventoryDomain::RequestItemDetails(int64 Iid)
 	PendingDetailEpoch = Model->GetPlayerEpoch();
 	PendingDetailIid = Iid;
 	PendingDetailDeadline = FPlatformTime::Seconds() + 10.0;
-	// ADR 0046 P3-14b: an explicit Inspect also retries what the background queue gave up on.
-	BackgroundAppraisal.ForgetUnanswered();
+	// ADR 0046 P3-14b: an explicit Inspect also lets the background queue ask about this item again (#7488: this
+	// item alone).
+	BackgroundAppraisal.ForgetUnanswered(Iid);
 	// (3) Broadcast Pending MERGED onto the existing record, preserving BOTH channels' cached
 	//     fields so cached comparison keeps showing during the re-fetch (invariant 11). Never write
 	//     Text -- the failure/waiting banners are rendered locally by the widget.

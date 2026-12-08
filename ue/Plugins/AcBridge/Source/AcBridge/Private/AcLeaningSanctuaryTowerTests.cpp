@@ -11,6 +11,7 @@
 #include "Misc/ScopeExit.h"
 #include "StaticMeshResources.h"
 #include "UObject/Package.h"
+#include "AcSavedMeshSlotTestHelpers.h"
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
@@ -123,8 +124,8 @@ bool FAcLeaningSanctuaryTowerTest::RunTest(const FString& Parameters)
 	UStaticMesh* Incomplete = Meshes.Last();
 	UMaterialInterface* Finish = Incomplete->GetMaterial(0);
 	const bool bWasDirty = Incomplete->GetOutermost()->IsDirty();
-	ON_SCOPE_EXIT { Incomplete->SetMaterial(0, Finish); Incomplete->GetOutermost()->SetDirtyFlag(bWasDirty); };
-	Incomplete->SetMaterial(0, nullptr);
+	ON_SCOPE_EXIT { SetSavedMeshSlot(*Incomplete, 0, Finish); Incomplete->GetOutermost()->SetDirtyFlag(bWasDirty); };
+	SetSavedMeshSlot(*Incomplete, 0, nullptr);
 	UStaticMeshComponent* Fallback = MakeSource();
 	TestTrue(TEXT("Incomplete bundle keeps native shell"), AcCragstoneStructures::Attach(*Fallback, 0x01001777).IsEmpty() &&
 		Fallback->IsVisible() && Fallback->GetMaterial(0) == Original);

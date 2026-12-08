@@ -103,9 +103,16 @@ namespace AcOriginalViewScenePrivate
 		double ViewDepth = 0.0;
 		bool bStaticParticle = false;
 		int32 ReportIndex = INDEX_NONE;
+		// A census row's owner and creating script, named when Original View drops it.
+		uint32 OwnerId = 0;
+		uint32 ScriptId = 0;
+		uint32 InfoId = 0;
 	};
 
 	FVector3f OriginalViewPackedColor(uint32 Argb);
+
+	/** Logs, rate-limited, why a script-driven emitter's particles left the Original View frame. */
+	void NoteDroppedScriptParticles(const TCHAR* Reason, uint32 OwnerId, uint32 ScriptId, uint32 InfoId, uint32 GfxId);
 
 	void AppendOriginalViewGeometry(const UStaticMesh& Mesh, const FTransform& Transform,
 		const FVector& Camera, AcOriginalView::FFrame& OutFrame, uint32& OutMissingDraws,

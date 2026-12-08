@@ -92,8 +92,30 @@ public:
 	static constexpr double EnchantmentRefreshSeconds = 60.0;
 	/** Wait after the bridge sent nothing through no fault of the item (no player, an MCP hold). */
 	static constexpr double RefusedRetrySeconds = 5.0;
-	/** Unanswered attempts before an item is left to an explicit Inspect. */
+	/**
+	 * Unanswered attempts before an item is given up for a while (#7488: a lagging server is no verdict on the item):
+	 * it is asked again after GiveUpRetrySeconds, doubling with each further miss up to GiveUpRetryMaxSeconds, or
+	 * at once on a fresh hover or an Inspect of it.
+	 */
 	static constexpr int32 MaxAttempts = 2;
+	static constexpr double GiveUpRetrySeconds = 15.0;
+	static constexpr double GiveUpRetryMaxSeconds = 120.0;
+	/**
+	 * #7488: inventory work pending this long without a new request no longer holds the queue: a result lost on the
+	 * way would otherwise hold it, and every hover with it, until the next login. Longer than any operation's own
+	 * deadline (the bridge's 30 s confirmation).
+	 */
+	static constexpr double OperationPendingHoldLimitSeconds = 45.0;
+	/** #7488: a hovered item kept waiting this long by the gate is logged with the reason. */
+	static constexpr double LongHoldLogSeconds = 10.0;
+
+	/** The hold's name, for the log. */
+	static const TCHAR* HoldName(EAcBackgroundAppraisalHold Hold);
+	/**
+	 * A hold that can last (the gate's, not the queue's own spacing or one request in flight): a hovered item
+	 * waiting on it is "waiting", not "appraising".
+	 */
+	static bool IsGateHold(EAcBackgroundAppraisalHold Hold);
 
 	/** The first reason the gate holds the queue back, in the order listed; None when open. */
 	static EAcBackgroundAppraisalHold GateHold(const FAcBackgroundAppraisalGate& Gate);
@@ -110,20 +132,17 @@ public:
 
 	/** Forget everything (a new player identity). */
 	void Reset();
-	/** The item under the pointer, 0 for none. The hover delay runs from the first call with an item. */
+	/**
+	 * The item under the pointer, 0 for none. The hover delay runs from the first call with an item. A fresh hover
+	 * (#7488: any item, owned or not) forgets the item's unanswered attempts: the player is reading it now.
+	 */
 	void SetHovered(int64 Iid, double Now);
 	/** The pointer left Iid (a no-op when another item is hovered by now). */
 	void ClearHovered(int64 Iid);
-	/** Retry the items left to an explicit Inspect (the player asked for one). */
-	void ForgetUnanswered();
-	/** Retry Iid alone (#2321, #2325: a fresh hover of an item with no Inspect, a vendor's or a container's). */
-	void ForgetUnanswered(int64 Iid) { UnansweredAttempts.Remove(Iid); }
-	/** Iid went unanswered MaxAttempts times: the queue asks no more until it is forgotten. */
-	bool IsGivenUp(int64 Iid) const
-	{
-		const int32* Attempts = UnansweredAttempts.Find(Iid);
-		return Attempts != nullptr && *Attempts >= MaxAttempts;
-	}
+	/** Retry Iid at once (an explicit Inspect of it, or a fresh hover). */
+	void ForgetUnanswered(int64 Iid) { Unanswered.Remove(Iid); }
+	/** Iid went unanswered MaxAttempts times or more and its retry time has not come: the queue does not ask. */
+	bool IsGivenUp(int64 Iid, double Now) const;
 	/**
 	 * Decide this tick. With None and OutIid nonzero, send an appraisal for OutIid now and report it
 	 * with NoteSent; with None and OutIid 0 there is nothing to do.
@@ -143,12 +162,14 @@ public:
 	/** Give up on a request whose ack or answer is overdue. */
 	void Tick(double Now);
 
+	/** The item under the pointer (0: none), dwelling or not. */
+	int64 GetHoveredIid() const { return HoveredIid; }
 	bool IsInFlight(int64 Iid) const { return Stage != EStage::Idle && Iid != 0 && InFlightIid == Iid; }
 	/**
 	 * A world creature (FAcBackgroundAppraisalFocus::WorldIid) may be asked about: not in flight nor given up. The
 	 * caller passes only one whose level is unknown (UAcUiModel keeps every creature answer, a failed one too).
 	 */
-	bool IsWorldWanted(int64 Iid) const;
+	bool IsWorldWanted(int64 Iid, double Now) const;
 	/** The sequence whose ack is awaited, 0 when none is. */
 	uint32 GetAwaitedAckSeq() const { return Stage == EStage::AwaitingAck ? InFlightSeq : 0u; }
 
@@ -184,5 +205,11 @@ private:
 	double NextSubmissionSeconds = 0.0;
 	int64 HoveredIid = 0;
 	double HoverSinceSeconds = 0.0;
-	TMap<int64, int32> UnansweredAttempts;
+	struct FUnanswered
+	{
+		int32 Attempts = 0;
+		/** From MaxAttempts on: when the item may be asked about again. */
+		double RetryAfterSeconds = 0.0;
+	};
+	TMap<int64, FUnanswered> Unanswered;
 };

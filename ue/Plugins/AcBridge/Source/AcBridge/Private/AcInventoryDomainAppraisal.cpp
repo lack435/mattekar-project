@@ -5,6 +5,7 @@
 #include "AcInventoryDomain.h"
 
 #include "AcBridgeInput.h"
+#include "AcBridgeLog.h"
 #include "AcBridgeInputWriter.h"
 #include "AcBridgeSubsystem.h"
 #include "AcExternalContainerWidget.h"
@@ -37,13 +38,14 @@ void UAcInventoryDomain::NoteItemHovered(int64 Iid, bool bHovered)
 	}
 }
 
-void UAcInventoryDomain::NoteItemHoveredWithoutInspect(int64 Iid, bool bHovered)
+bool UAcInventoryDomain::IsDetailRequestAbandoned(int64 Iid) const
 {
-	if (bHovered)
-	{
-		BackgroundAppraisal.ForgetUnanswered(Iid);
-	}
-	NoteItemHovered(Iid, bHovered);
+	return BackgroundAppraisal.IsGivenUp(Iid, GetWorldSeconds());
+}
+
+bool UAcInventoryDomain::IsDetailRequestWaiting(int64 Iid) const
+{
+	return Iid > 0 && !IsDetailRequestPending(Iid) && FAcBackgroundAppraisalQueue::IsGateHold(BackgroundAppraisalHold);
 }
 
 bool UAcInventoryDomain::IsInventoryWorkPending() const
@@ -70,6 +72,56 @@ bool UAcInventoryDomain::IsItemWindowShown() const
 	return Trade != nullptr && Trade->IsWindowEffectivelyShown();
 }
 
+bool UAcInventoryDomain::HasInventoryWorkOverrun(double Now)
+{
+	// #7488: a request that never gets its result would hold the queue until the next login. The clock restarts
+	// with each new request, so a long workflow (a bulk move, Loot All) that keeps making progress still holds it.
+	const int64 RequestId = Model != nullptr ? Model->GetPendingRequestId() : 0;
+	if (InventoryWorkPendingSinceSeconds <= 0.0 || RequestId != InventoryWorkPendingRequestId)
+	{
+		InventoryWorkPendingSinceSeconds = Now;
+		InventoryWorkPendingRequestId = RequestId;
+		bInventoryWorkOverrunLogged = false;
+		return false;
+	}
+	if (Now - InventoryWorkPendingSinceSeconds < FAcBackgroundAppraisalQueue::OperationPendingHoldLimitSeconds)
+	{
+		return false;
+	}
+	if (!bInventoryWorkOverrunLogged)
+	{
+		bInventoryWorkOverrunLogged = true;
+		UE_LOG(LogAcInventory, Warning,
+			TEXT("Inventory work has been pending for %.0f s with no new request (request %lld, detail %lld): "
+				"background appraisal no longer waits for it."),
+			Now - InventoryWorkPendingSinceSeconds, RequestId, PendingDetailIid);
+	}
+	return true;
+}
+
+void UAcInventoryDomain::NoteBackgroundAppraisalHold(EAcBackgroundAppraisalHold Hold, double Now)
+{
+	if (Hold != BackgroundAppraisalHold)
+	{
+		UE_LOG(LogAcInventory, VeryVerbose, TEXT("Background appraisal hold: %s -> %s"),
+			FAcBackgroundAppraisalQueue::HoldName(BackgroundAppraisalHold), FAcBackgroundAppraisalQueue::HoldName(Hold));
+		BackgroundAppraisalHold = Hold;
+		BackgroundAppraisalHoldSinceSeconds = Now;
+		bBackgroundAppraisalLongHoldLogged = false;
+		return;
+	}
+	// #7488: a player's report of a hover that never resolves needs the reason in a default log.
+	if (!bBackgroundAppraisalLongHoldLogged && FAcBackgroundAppraisalQueue::IsGateHold(Hold) &&
+		Now - BackgroundAppraisalHoldSinceSeconds >= FAcBackgroundAppraisalQueue::LongHoldLogSeconds &&
+		BackgroundAppraisal.GetHoveredIid() != 0)
+	{
+		bBackgroundAppraisalLongHoldLogged = true;
+		UE_LOG(LogAcInventory, Log, TEXT("Background appraisal held by %s for %.0f s with item 0x%08llX hovered."),
+			FAcBackgroundAppraisalQueue::HoldName(Hold), Now - BackgroundAppraisalHoldSinceSeconds,
+			static_cast<uint64>(BackgroundAppraisal.GetHoveredIid()));
+	}
+}
+
 void UAcInventoryDomain::TickBackgroundAppraisal(FAcBridgeInputWriter* Writer, const FAcFrameContextV2& Ctx)
 {
 	UAcLobbyDomain* Lobby = Subsystem ? Subsystem->GetDomain<UAcLobbyDomain>() : nullptr;
@@ -83,6 +135,10 @@ void UAcInventoryDomain::TickBackgroundAppraisal(FAcBridgeInputWriter* Writer, c
 	{
 		BackgroundAppraisal.Reset();
 		BackgroundAppraisalEpoch = Model->GetPlayerEpoch();
+		BackgroundAppraisalHold = EAcBackgroundAppraisalHold::None;
+		bBackgroundAppraisalLongHoldLogged = false;
+		InventoryWorkPendingSinceSeconds = 0.0;
+		bInventoryWorkOverrunLogged = false;
 	}
 	// A hover only counts while a window that shows it is up (the Inventory, the Vendor's rows, #2321,
 	// the loot window's slots, #2325, or the Trade window's, #3019): a window that closes under the
@@ -106,7 +162,12 @@ void UAcInventoryDomain::TickBackgroundAppraisal(FAcBridgeInputWriter* Writer, c
 	Gate.bSnapshotComplete = Model->IsValid() && Model->IsComplete() && (!NativeLobby || Ctx.bInWorld);
 	const UAcBridgeInput* Input = Subsystem != nullptr ? Subsystem->GetInputSource() : nullptr;
 	Gate.bInputDisabled = Input == nullptr || Input->IsGameplayInputSuppressed();
-	Gate.bOperationPending = IsInventoryWorkPending();
+	const bool bWorkPending = IsInventoryWorkPending();
+	Gate.bOperationPending = bWorkPending && !HasInventoryWorkOverrun(Now);
+	if (!bWorkPending)
+	{
+		InventoryWorkPendingSinceSeconds = 0.0;
+	}
 	const double LastCommand = NativeLobby ? NativeLobby->GetLastNativePlayerCommandSeconds() : Writer->GetLastCommandSeconds();
 	if (LastCommand > 0.0)
 	{
@@ -126,12 +187,13 @@ void UAcInventoryDomain::TickBackgroundAppraisal(FAcBridgeInputWriter* Writer, c
 	if (const UAcWorldTooltipDomain* WorldTooltip = Subsystem != nullptr ? Subsystem->GetDomain<UAcWorldTooltipDomain>() : nullptr)
 	{
 		Focus.WorldIid = static_cast<int64>(WorldTooltip->FindLevelWantedIid(Ctx.PlayerGuid, Ctx.Frame,
-			[this](uint32 Iid) { return BackgroundAppraisal.IsWorldWanted(static_cast<int64>(Iid)); }));
+			[this, Now](uint32 Iid) { return BackgroundAppraisal.IsWorldWanted(static_cast<int64>(Iid), Now); }));
 	}
 
 	int64 Iid = 0;
-	if (BackgroundAppraisal.Next(*Model, Gate, Focus, Now, Iid) != EAcBackgroundAppraisalHold::None ||
-		Iid <= 0 || Iid > 0xFFFFFFFFll)
+	const EAcBackgroundAppraisalHold Hold = BackgroundAppraisal.Next(*Model, Gate, Focus, Now, Iid);
+	NoteBackgroundAppraisalHold(Hold, Now);
+	if (Hold != EAcBackgroundAppraisalHold::None || Iid <= 0 || Iid > 0xFFFFFFFFll)
 	{
 		return;
 	}

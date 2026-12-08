@@ -31,6 +31,12 @@ struct FAcTargetHudWidgetTestAccess
 	{
 		Hud.HandleExamineClicked();
 	}
+
+	/** #7487: the player clicks the Details' close glyph. */
+	static void ClickCloseDetails(UAcTargetHudWidget& Hud)
+	{
+		Hud.HandleDetailsCloseClicked();
+	}
 };
 
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -10,6 +10,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
 #include "StaticMeshResources.h"
+#include "AcSavedMeshSlotTestHelpers.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcGharundimTowerHouseTest,
 	"Mattekar.Rendering.GharundimTowerHouse.SavedBundleAndRestoration",
@@ -87,10 +88,10 @@ bool FAcGharundimTowerHouseTest::RunTest(const FString& Parameters)
 	AcGharundimTowerHouse::AttachRoom(*Source, 0x04F80002, Slots, Surfaces);
 	TestNull(TEXT("Other Arcanum rooms stay untouched"), Actor->FindComponentByClass<UAcHoltburgPresentationComponent>());
 	UMaterialInterface* Saved = Exterior->GetMaterial(0);
-	Exterior->SetMaterial(0, nullptr);
+	SetSavedMeshSlot(*Exterior, 0, nullptr);
 	AcGharundimTowerHouse::AttachRoom(*Source, 0x04F90002, Slots, Surfaces);
 	TestNull(TEXT("Incomplete saved bundle retains all native presentation"), Actor->FindComponentByClass<UAcHoltburgPresentationComponent>());
-	Exterior->SetMaterial(0, Saved);
+	SetSavedMeshSlot(*Exterior, 0, Saved);
 	AcGharundimTowerHouse::AttachRoom(*Source, 0x04F90002, Slots, Surfaces);
 	AcGharundimTowerHouse::AttachRoom(*Source, 0x04F90002, Slots, Surfaces);
 	if (UAcHoltburgPresentationComponent* Owner = Actor->FindComponentByClass<UAcHoltburgPresentationComponent>())

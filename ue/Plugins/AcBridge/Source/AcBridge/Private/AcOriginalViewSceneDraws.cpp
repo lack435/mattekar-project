@@ -3,6 +3,7 @@
 #include "AcOriginalViewPicking.h"
 
 #include "AcAssetLibrary.h"
+#include "AcBridgeLog.h"
 #include "AcBridgeReader.h"
 #include "AcEffectsDomain.h"
 #include "AcFrameContext.h"
@@ -77,6 +78,30 @@ void AppendUnexpectedFrameAssets(TConstArrayView<FString> Unresolved, TConstArra
 	}
 }
 #endif
+
+void NoteDroppedScriptParticles(const TCHAR* Reason, uint32 OwnerId, uint32 ScriptId, uint32 InfoId, uint32 GfxId)
+{
+	// A shipped build has no console for ReportObject, so its log names the drop (#7430). One
+	// line per reason every ten seconds; the rest are counted into the next line.
+	struct FReasonLog
+	{
+		double LastSeconds = -1.0e9;
+		uint32 Suppressed = 0;
+	};
+	// Each reason is a string literal, so its address names it.
+	static TMap<UPTRINT, FReasonLog> Logs;
+	FReasonLog& Log = Logs.FindOrAdd(reinterpret_cast<UPTRINT>(Reason));
+	const double Now = FPlatformTime::Seconds();
+	if (Now - Log.LastSeconds < 10.0)
+	{
+		++Log.Suppressed;
+		return;
+	}
+	UE_LOG(LogAcBridge, Log, TEXT("Original View dropped script particles (%s): owner=%08X script=%08X info=%08X gfx=%08X, %u more since the last report"),
+		Reason, OwnerId, ScriptId, InfoId, GfxId, Log.Suppressed);
+	Log.LastSeconds = Now;
+	Log.Suppressed = 0;
+}
 
 FVector3f OriginalViewPackedColor(uint32 Argb)
 {
@@ -325,6 +350,8 @@ void AppendOriginalViewGeometry(const UStaticMesh& Mesh, const FTransform& Trans
 			// World cards use the ambient, directional light and authored luminosity.
 			// The sky pass supplies full ambient through its own draw layer.
 			Draw.bParticle = true;
+			// A card that spans one texture tile clamps at its edges, as the measured Flame Bolt impact does.
+			Draw.bClampTexture = true;
 			Draw.bWriteDepth = false;
 			if (Draw.Blend == EBlend::AdditiveAlpha || bAdditiveParticle)
 			{
@@ -352,8 +379,10 @@ void AppendOriginalViewGeometry(const UStaticMesh& Mesh, const FTransform& Trans
 			Vertex.Normal = FVector3f(Transform.TransformVectorNoScale(
 				FVector(Attributes.VertexTangentZ(Index))).GetSafeNormal());
 			Vertex.TextureCoordinate = Attributes.GetVertexUV(Index, 0);
-			// Placed clip-map sections with tiled UVs use the wrapping sampler.
-			if (bUsesPlacedClipmap && Draw.bClampTexture &&
+			// Placed clip-map sections and particle cards with tiled UVs use the wrapping sampler. A hit
+			// splatter's triangle (GfxObj 0x010014E3) spans U 0.69..2.31 and samples only edge texels when
+			// clamped (#7430).
+			if ((bUsesPlacedClipmap || Particle) && Draw.bClampTexture &&
 				(!FMath::IsWithinInclusive(Vertex.TextureCoordinate.X, 0.0f, 1.0f) ||
 				 !FMath::IsWithinInclusive(Vertex.TextureCoordinate.Y, 0.0f, 1.0f)))
 			{
@@ -713,6 +742,11 @@ void CollectOriginalViewCensusParticles(const FAcNativeParticleState& Census,
 			if (!(Emitter.Range.flags & AC_PARTICLE_VISUAL_CHILD_CELL_PRESENT))
 			{
 				if (Entry) { Entry->Reject(TEXT("culled: emitter cell unavailable"), Emitter.Census.occupied_count); }
+				if (Emitter.ScriptId && Emitter.Census.occupied_count)
+				{
+					NoteDroppedScriptParticles(TEXT("emitter cell unavailable"), Owner.Key, Emitter.ScriptId,
+						Emitter.Census.info_id, 0);
+				}
 				continue;
 			}
 			const FVector ChildOrigin = FAcNativeParticleState::ChildOrigin(Emitter.Range, WorldOrigin);
@@ -743,6 +777,11 @@ void CollectOriginalViewCensusParticles(const FAcNativeParticleState& Census,
 				if (!Policy)
 				{
 					if (Entry) { Entry->Reject(TEXT("filtered: missing particle policy")); }
+					if (Emitter.ScriptId)
+					{
+						NoteDroppedScriptParticles(TEXT("missing particle policy"), Owner.Key, Emitter.ScriptId,
+							Emitter.Census.info_id, State.base_gfx_id);
+					}
 					continue;
 				}
 				const FVector SortCenter(State.root_sort_center.x, State.root_sort_center.y, State.root_sort_center.z);
@@ -756,6 +795,9 @@ void CollectOriginalViewCensusParticles(const FAcNativeParticleState& Census,
 						++Entry->AdmittedSlots;
 					}
 					Placement.ReportIndex = ReportIndex;
+					Placement.OwnerId = Owner.Key;
+					Placement.ScriptId = Emitter.ScriptId;
+					Placement.InfoId = Emitter.Census.info_id;
 					OutByCell.FindOrAdd(State.cell_id).Add(Placement);
 				}
 				else if (Entry)
@@ -780,6 +822,32 @@ TMap<uint32, TArray<FOriginalViewParticlePlacement>> CollectOriginalViewCellPart
 		CollectOriginalViewCensusParticles(Census,
 			[&Assets](uint32 GfxId) { return Assets.FindParticleDrawPolicy(GfxId); }, Context.World->OriginLocation,
 			Effects.GetParticleViewSettings(), Camera, IsVisibleCell, ByCell, Report, bRooms);
+	}
+	else
+	{
+		// Only a present owner's script-created emitter counts here; an animation hook's emitter has ScriptId 0.
+		for (const TPair<uint32, FAcNativeParticleOwner>& Owner : Census.GetOwners())
+		{
+			if (!Owner.Value.bPresent)
+			{
+				continue;
+			}
+			const TPair<uint32, FAcNativeParticleEmitter>* Scripted = nullptr;
+			for (const TPair<uint32, FAcNativeParticleEmitter>& Pair : Owner.Value.Emitters)
+			{
+				if (Pair.Value.ScriptId != 0)
+				{
+					Scripted = &Pair;
+					break;
+				}
+			}
+			if (Scripted)
+			{
+				NoteDroppedScriptParticles(TEXT("census frame not retained"), Owner.Key, Scripted->Value.ScriptId,
+					Scripted->Value.Census.info_id, 0);
+				break;
+			}
+		}
 	}
 	if (Context.Reader && Context.Reader->IsNative())
 	{
@@ -825,7 +893,13 @@ uint32 AppendOriginalViewParticles(UAcRuntimeContentCacheDomain& Cache,
 		const UStaticMesh* Mesh = ResolveOriginalViewMesh(Cache, Particle.Model, Particle.Variant, OutPending, OutMissing);
 		if (!Mesh)
 		{
-			if (Entry) { Entry->Reject(OutPending > PendingBefore ? TEXT("filtered: mesh pending") : TEXT("filtered: mesh unavailable")); }
+			const bool bPending = OutPending > PendingBefore;
+			if (Entry) { Entry->Reject(bPending ? TEXT("filtered: mesh pending") : TEXT("filtered: mesh unavailable")); }
+			if (Particle.ScriptId && !bPending)
+			{
+				NoteDroppedScriptParticles(TEXT("mesh unavailable"), Particle.OwnerId, Particle.ScriptId,
+					Particle.InfoId, Particle.Model);
+			}
 			continue;
 		}
 		const FParticleDraw Draw{Windows, Particle.Opacity, OutTextures, bSky, Particle.bStaticParticle, Entry};
@@ -868,6 +942,11 @@ uint32 AppendOriginalViewParticles(UAcRuntimeContentCacheDomain& Cache,
 		if (Entry)
 		{
 			Entry->SubmittedSections += static_cast<uint32>(Frame.Draws.Num() - FirstDraw);
+		}
+		if (Particle.ScriptId && Frame.Draws.Num() == FirstDraw)
+		{
+			NoteDroppedScriptParticles(TEXT("no drawable section: surface, texture or blend"), Particle.OwnerId,
+				Particle.ScriptId, Particle.InfoId, Particle.Model);
 		}
 #if WITH_DEV_AUTOMATION_TESTS
 		AuditDrawnMeshArchive(Archive.Get(), Particle.Model, Particle.Variant, FirstDraw, Frame);

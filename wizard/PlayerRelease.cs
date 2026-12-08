@@ -51,7 +51,11 @@ public static class PlayerRelease
     /// <summary>Frozen (#3771): every setup ever shipped reads this document to hand an update to
     /// the offered release's own setup, so its shape never changes.</summary>
     public const string UpdaterSchema = "mattekar.player-updater.v1";
-    public static readonly IReadOnlyList<string> Channels = ["stable", "beta"];
+    /// <summary>`test` (#7479) is unlisted: the maintainer and testers install it with a setup built
+    /// for it, and promote moves beta to a release it has served. A setup from before it refuses it,
+    /// which is harmless: only a test setup or a newer release's setup ever records it.</summary>
+    public static readonly IReadOnlyList<string> Channels = ["stable", "beta", "test"];
+    public const string TestChannel = "test";
 
     /// <summary>The release signing key's SubjectPublicKeyInfo (base64), as
     /// `py tools\player_release.py keygen` printed it on 2026-09-27 (key id 9f2abe7fab860cea...). The

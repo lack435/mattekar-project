@@ -17,6 +17,9 @@ struct FMattekarSettingsBootstrapStatus
 	TOptional<uint64> NextCommitGeneration;
 	/** Most recent phase-committed recovery or process-local pair, for provenance and proof. */
 	TOptional<FMattekarSettingsApplyRecord> LastCommittedPair;
+	/** CommitPair calls this process has made, committed or not: what a settings write by this
+	 *  process looks like to the test isolation, as against one by another editor (#7470). */
+	uint64 CommitAttempts = 0;
 };
 
 /** Early recovery authority and monotonic commit-generation owner for the settings pair. */

@@ -1,8 +1,10 @@
 #include "AcFeedback.h"
+#include "AcNativeDecalSidecar.h"
 
 #include "Dom/JsonObject.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/Parse.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 
@@ -16,7 +18,24 @@ static const TCHAR* const FixtureLog =
 	TEXT("[2026.12.06-10.11.13:000][  1]LogAcUi: Lobby: connecting to play.example.org (10.0.0.42:9000)\n")
 	TEXT("[2026.12.06-10.11.13:001][  1]LogAcUi: Lobby: account Tester7 ready; Tester7x is someone else\n")
 	TEXT("[2026.12.06-10.11.14:000][  2]LogAcNativeSession: Entered the world as Sir Bob of Holtburg\n")
-	TEXT("[2026.12.06-10.11.14:001][  2]LogAcNativeDecal: A Decal plugin handled the chat line Hello Sir Bob\n")
+	TEXT("[2026.12.06-10.11.14:001][  2]LogAcNativeDecal: A Decal plugin handled a chat line (13 characters)\n")
+	TEXT("[2026.12.06-10.11.14:001][  2]LogAcDecalHost: Warning: This install has no Decal plugin host, so Decal plugins won't load.\n")
+	TEXT("[2026.12.06-10.11.14:001][  2]LogAcDecalHost: Started the Decal plugin host (pid 4242) for endpoint Mattekar-Sir Bob.\n")
+	TEXT("[2026.12.06-10.11.14:001][  2]LogAcDecalHost: plugin VirindiTank: Initialize\n")
+	TEXT("[2026.12.06-10.11.14:001][  2]LogAcDecalHost: service Virindi View Service {DBAC9286-B38D-4570-961F-D4D9349AE3D4}: failed to start (0x80070002); skipped, the others still start. System.IO.FileNotFoundException: Could not load file or assembly 'Microsoft.DirectX.Direct3D, Version=1.0.2902.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35' or one of its dependencies. Friend, meet at noon\n")
+	TEXT("[2026.12.06-10.11.14:001][  2]LogAcDecalHost: service {AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE} {AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE}: failed to start (0x80004002); skipped, the others still start. System.InvalidCastException: Friend\n")
+	TEXT("[2026.12.06-10.11.14:001][  2]LogAcDecalHost: plugin Chat Echo {11111111-2222-3333-4444-555555555555}: failed to start (0x80004005); skipped, the others still start. System.InvalidOperationException: Could not load file or assembly 'Friend.Noon, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null' or one of its dependencies.\n")
+	TEXT("[2026.12.06-10.11.14:001][  2]LogAcDecalHost:    at VirindiViewService.Bootstrap.Initialize()\n")
+	TEXT("[2026.12.06-10.11.14:001][  2]LogAcDecalHost:    at Decal.Adapter.CoreManager.Init(Int32 flags, String name) in C:\\src\\Core.cs:line 42\n")
+	TEXT("[2026.12.06-10.11.14:001][  2]LogAcDecalHost:  ---> System.Runtime.InteropServices.COMException (0x80040154): Friend left\n")
+	TEXT("[2026.12.06-10.11.14:001][  2]LogAcDecalHost:    at noon by the Holtburg well, bring the pie\n")
+	TEXT("[2026.12.06-10.11.14:001][  2]LogAcDecalHost:    --- End of inner exception stack trace ---\n")
+	TEXT("[2026.12.06-10.11.14:001][  2]LogAcDecalHost: Warning: plugin timer exception: System.NullReferenceException: tell Friend hi\n")
+	TEXT("[2026.12.06-10.11.14:001][  2]LogAcDecalHost: [VTank] Hello Sir Bob, meet at the bank\n")
+	TEXT("[2026.12.06-10.11.14:001][  2]LogAcDecalHost:    at the Holtburg bank tomorrow, say hi\n")
+	TEXT("[2026.12.06-10.11.14:001][  2]LogAcDecalHost: plugin window shown in front of the game: [Form] 'Chat with Friend' 0x1\n")
+	TEXT("[2026.12.06-10.11.14:001][  2]LogAcDecalHost: plugin dialog watch failed: Friend said hi\n")
+	TEXT("[2026.12.06-10.11.14:001][  2]LogAcDecalHost: Could not reach Friend\n")
 	TEXT("[2026.12.06-10.11.14:002][  2]Cmd: ac.Native.Say /tell Friend meet me at the bank\n")
 	TEXT("[2026.12.06-10.11.14:003][  2]LogAcUi: Lobby: the account's password could not be saved\n")
 	TEXT("[2026.12.06-10.11.14:004][  2]LogAcUi: ac.Native.Say: sent: /tell Friend see you at the bank\n")
@@ -41,7 +60,35 @@ bool FAcFeedbackRedactLogTest::RunTest(const FString& Parameters)
 	const TArray<FString> Lines = Redactor.RedactLog(FixtureLog);
 	const FString Text = FString::Join(Lines, TEXT("\n"));
 
-	TestEqual(TEXT("the command line, the chat line, the console command, the Say result and the password line are dropped"), Lines.Num(), 8);
+	TestEqual(TEXT("the command line, a plugin's own output, the console command, the Say result and the password line are dropped"),
+		Lines.Num(), 17);
+	TestTrue(TEXT("the native Decal line, which never carries chat text, stays"),
+		Text.Contains(TEXT("LogAcNativeDecal: A Decal plugin handled a chat line (13 characters)")));
+	// Decal host lines are rebuilt from what a report uses; nothing else the host's pipe carried is kept.
+	TestTrue(TEXT("a missing plugin host stays"),
+		Text.Contains(TEXT("LogAcDecalHost: Warning: This install has no Decal plugin host")));
+	TestTrue(TEXT("the host's start keeps its pid, not its endpoint"),
+		Text.Contains(TEXT("LogAcDecalHost: Started the Decal plugin host (pid 4242)\n")));
+	TestFalse(TEXT("no endpoint"), Text.Contains(TEXT("endpoint")));
+	TestTrue(TEXT("a plugin's start stays, by name"), Text.Contains(TEXT("LogAcDecalHost: plugin VirindiTank: Initialize")));
+	TestTrue(TEXT("a failed service keeps its name, CLSID, HRESULT, exception type and missing assembly"),
+		Text.Contains(TEXT("LogAcDecalHost: service Virindi View Service {DBAC9286-B38D-4570-961F-D4D9349AE3D4}: failed to start ")
+			TEXT("(0x80070002) System.IO.FileNotFoundException, missing Microsoft.DirectX.Direct3D 1.0.2902.0\n")));
+	TestTrue(TEXT("a service with no display name, logged by its CLSID, stays"),
+		Text.Contains(TEXT("service {AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE} {AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE}: failed to start ")
+			TEXT("(0x80004002) System.InvalidCastException\n")));
+	TestTrue(TEXT("a message that only mentions an assembly names none: the type is not a load failure"),
+		Text.Contains(TEXT("plugin Chat Echo {11111111-2222-3333-4444-555555555555}: failed to start (0x80004005) ")
+			TEXT("System.InvalidOperationException\n")));
+	TestTrue(TEXT("an inner exception keeps its type and HRESULT"),
+		Text.Contains(TEXT("LogAcDecalHost:  ---> System.Runtime.InteropServices.COMException (0x80040154)\n")));
+	TestTrue(TEXT("a plugin's timer exception keeps its type"),
+		Text.Contains(TEXT("LogAcDecalHost: Warning: plugin timer exception: System.NullReferenceException\n")));
+	for (const TCHAR* Gone : {TEXT("Friend"), TEXT("noon"), TEXT("Holtburg well"), TEXT("Holtburg bank"), TEXT("VirindiViewService."),
+		TEXT("Core.cs"), TEXT("End of inner exception"), TEXT("[VTank]"), TEXT("Culture="), TEXT("won't load")})
+	{
+		TestFalse(FString::Printf(TEXT("no %s: stack frames, messages and plugin output go"), Gone), Text.Contains(Gone));
+	}
 	for (const TCHAR* Gone : {TEXT("hunter22"), TEXT("Jane Doe"), TEXT("JaneD"), TEXT("JANES-PC"), TEXT("play.example.org"),
 		TEXT("10.0.0.42"), TEXT("Tester7 "), TEXT("Sir Bob"), TEXT("Hello"), TEXT("meet me"), TEXT("fe80"),
 		TEXT("jane.doe@example.com"), TEXT("Other"), TEXT("see you"), TEXT("2001:")})
@@ -221,6 +268,93 @@ bool FAcFeedbackEnvelopeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// The player's contact rides in Sentry's feedback context: an address as contact_email, a handle as name; a tag says
+// whether there is one, never what it is.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcFeedbackContactTest,
+	"Mattekar.Feedback.CarriesTheContact",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcFeedbackContactTest::RunTest(const FString& Parameters)
+{
+	const auto Build = [](const TCHAR* Contact, TSharedPtr<FJsonObject>& OutFeedback, TSharedPtr<FJsonObject>& OutTags)
+	{
+		AcFeedback::FReport Report;
+		Report.Message = TEXT("The bank door does not open.");
+		Report.Contact = Contact;
+		TSharedPtr<FJsonObject> Header;
+		TArray<TPair<TSharedPtr<FJsonObject>, TArray<uint8>>> Items;
+		if (!ReadEnvelope(AcFeedback::BuildEnvelope(Report, AcFeedback::NewEventId(), 1796558400), Header, Items) || Items.IsEmpty())
+		{
+			return false;
+		}
+		const FUTF8ToTCHAR EventText(reinterpret_cast<const ANSICHAR*>(Items[0].Value.GetData()), Items[0].Value.Num());
+		TSharedPtr<FJsonObject> Event;
+		if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(FString(EventText.Length(), EventText.Get())), Event) ||
+			!Event.IsValid())
+		{
+			return false;
+		}
+		OutFeedback = Event->GetObjectField(TEXT("contexts"))->GetObjectField(TEXT("feedback"));
+		OutTags = Event->GetObjectField(TEXT("tags"));
+		return OutFeedback.IsValid() && OutTags.IsValid();
+	};
+	TSharedPtr<FJsonObject> Feedback;
+	TSharedPtr<FJsonObject> Tags;
+	if (!TestTrue(TEXT("an address reads back"), Build(TEXT("  jane.doe@example.com "), Feedback, Tags)))
+	{
+		return false;
+	}
+	TestEqual(TEXT("an address is the contact e-mail, trimmed"), Feedback->GetStringField(TEXT("contact_email")),
+		FString(TEXT("jane.doe@example.com")));
+	TestFalse(TEXT("and not a name"), Feedback->HasField(TEXT("name")));
+	TestEqual(TEXT("the tag says there is one"), Tags->GetStringField(TEXT("contact")), FString(TEXT("yes")));
+
+	if (!TestTrue(TEXT("a handle reads back"), Build(TEXT("Discord: jane#1234\nor u/jane"), Feedback, Tags)))
+	{
+		return false;
+	}
+	TestEqual(TEXT("a handle is the name, on one line"), Feedback->GetStringField(TEXT("name")),
+		FString(TEXT("Discord: jane#1234 or u/jane")));
+	TestFalse(TEXT("and not an e-mail"), Feedback->HasField(TEXT("contact_email")));
+
+	if (!TestTrue(TEXT("no contact reads back"), Build(TEXT("   "), Feedback, Tags)))
+	{
+		return false;
+	}
+	TestFalse(TEXT("none, no e-mail"), Feedback->HasField(TEXT("contact_email")));
+	TestFalse(TEXT("none, no name"), Feedback->HasField(TEXT("name")));
+	TestEqual(TEXT("the tag says there is none"), Tags->GetStringField(TEXT("contact")), FString(TEXT("no")));
+
+	TestEqual(TEXT("a long contact is cut"), AcFeedback::NormalizeContact(FString::ChrN(300, TEXT('a'))).Len(),
+		AcFeedback::MaximumContactLength);
+	TestFalse(TEXT("an address with text around it is a name"), AcFeedback::IsEmailAddress(TEXT("mail jane@example.com")));
+	TestFalse(TEXT("an at-sign handle is a name"), AcFeedback::IsEmailAddress(TEXT("@jane")));
+	return true;
+}
+
+// The plugin host's failure lines name what failed (tools/decal_plugin_host PluginLifecycle.cs AnnounceFailure).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcFeedbackDecalFailureLineTest,
+	"Mattekar.Feedback.ReadsDecalFailures",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcFeedbackDecalFailureLineTest::RunTest(const FString& Parameters)
+{
+	FString Name;
+	TestTrue(TEXT("a service"), FAcNativeDecalSidecar::ParseFailedComponent(TEXT("service Virindi View Service "
+		"{DBAC9286-B38D-4570-961F-D4D9349AE3D4}: failed to start (0x80070002); skipped, the others still start. "
+		"System.IO.FileNotFoundException: {x}: failed to start (0x1)"), Name));
+	TestEqual(TEXT("named"), Name, FString(TEXT("Virindi View Service")));
+	TestTrue(TEXT("a plugin with braces in its name"), FAcNativeDecalSidecar::ParseFailedComponent(TEXT("plugin Tank {v2} "
+		"{642F1F48-16BE-48BF-B1D4-286652C4533E}: failed to start (0x80004005); skipped."), Name));
+	TestEqual(TEXT("named whole"), Name, FString(TEXT("Tank {v2}")));
+	for (const TCHAR* Other : {TEXT("plugin Virindi Tank: Initialize"), TEXT("plugin stop failed; dropped: x"),
+		TEXT("audit service {DBAC9286-B38D-4570-961F-D4D9349AE3D4}: Initialize"), TEXT("[VTank] plugin x {y}: failed to start (")})
+	{
+		TestFalse(FString::Printf(TEXT("not a failure: '%s'"), Other), FAcNativeDecalSidecar::ParseFailedComponent(Other, Name));
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcFeedbackLimitsTest,
 	"Mattekar.Feedback.LimitsSends",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -262,6 +396,114 @@ bool FAcFeedbackLimitsTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("a short message is refused"), AcFeedback::ValidateMessage(TEXT(" short ")).IsEmpty());
 	TestFalse(TEXT("a long message is refused"), AcFeedback::ValidateMessage(FString::ChrN(AcFeedback::MaximumMessageLength + 1, TEXT('a'))).IsEmpty());
 	TestTrue(TEXT("a plain message goes"), AcFeedback::ValidateMessage(TEXT("The bank door does not open.")).IsEmpty());
+	return true;
+}
+
+// A query value read back as a browser would: %XX bytes, then UTF-8.
+static FString DecodeQueryValue(const FString& Encoded)
+{
+	TArray<uint8> Bytes;
+	for (int32 Index = 0; Index < Encoded.Len(); ++Index)
+	{
+		if (Encoded[Index] == TEXT('%') && Index + 2 < Encoded.Len())
+		{
+			Bytes.Add(static_cast<uint8>(FParse::HexNumber(*Encoded.Mid(Index + 1, 2))));
+			Index += 2;
+		}
+		else
+		{
+			Bytes.Add(static_cast<uint8>(Encoded[Index]));
+		}
+	}
+	const FUTF8ToTCHAR Text(reinterpret_cast<const UTF8CHAR*>(Bytes.GetData()), Bytes.Num());
+	return FString(Text.Length(), Text.Get());
+}
+
+static FString QueryValue(const FString& Url, const FString& Name)
+{
+	FString Query;
+	Url.Split(TEXT("?"), nullptr, &Query);
+	TArray<FString> Pairs;
+	Query.ParseIntoArray(Pairs, TEXT("&"));
+	for (const FString& Pair : Pairs)
+	{
+		FString Key;
+		FString Value;
+		if (Pair.Split(TEXT("="), &Key, &Value) && Key == Name)
+		{
+			return DecodeQueryValue(Value);
+		}
+	}
+	return FString();
+}
+
+// #7489: a report that could not reach Sentry, as the player keeps it and as a public GitHub issue: the issue carries
+// the message and the machine, never the contact or the attachments, and always fits in a link.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcFeedbackUnsentReportTest,
+	"Mattekar.Feedback.UnsentReport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcFeedbackUnsentReportTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	const FString NewIssue = TEXT("https://github.com/example/game/issues/new");
+	AcFeedback::FReport Report;
+	Report.Kind = EAcFeedbackKind::Bug;
+	Report.Message = TEXT("  The bank door does not open.\nIt did yesterday & today it's 100% stuck.  ");
+	Report.Contact = TEXT("jane@example.com");
+	Report.Release = TEXT("mattekar@1.4.2");
+	Report.Environment = TEXT("beta");
+	Report.OsVersion = TEXT("10.0.26100");
+	Report.GpuName = TEXT("Example GPU 4080");
+	Report.Tags.Emplace(TEXT("landblock"), TEXT("0xA9B4"));
+	Report.Tags.Emplace(TEXT("screenshot"), TEXT("attached"));
+	Report.Tags.Emplace(TEXT("log"), TEXT("attached"));
+	Report.Attachments.Add({TEXT("screenshot.jpg"), TEXT("image/jpeg"), {0xFF, 0xD8}});
+
+	const FString Text = AcFeedback::FormatReportText(Report, TEXT("0123456789abcdef0123456789abcdef"));
+	TestTrue(TEXT("the saved report names its kind"), Text.StartsWith(TEXT("Mattekar Bug report")));
+	TestTrue(TEXT("its id"), Text.Contains(TEXT("0123456789abcdef0123456789abcdef")));
+	TestTrue(TEXT("the version"), Text.Contains(TEXT("mattekar@1.4.2 (beta)")));
+	TestTrue(TEXT("the message, trimmed"), Text.Contains(TEXT("\nThe bank door does not open.\nIt did yesterday")));
+	TestTrue(TEXT("the contact, which stays on this computer"), Text.Contains(TEXT("Contact: jane@example.com")));
+	TestTrue(TEXT("every tag"), Text.Contains(TEXT("landblock: 0xA9B4")));
+	TestTrue(TEXT("what was saved beside it"), Text.Contains(TEXT("Attached: screenshot.jpg")));
+
+	const FString Url = AcFeedback::BuildIssueUrl(NewIssue, Report);
+	TestTrue(TEXT("the issue link opens the new-issue page"), Url.StartsWith(NewIssue + TEXT("?title=")));
+	TestTrue(TEXT("and fits"), Url.Len() <= AcFeedback::MaximumIssueUrlLength);
+	TestFalse(TEXT("nothing unescaped breaks the query"), Url.Mid(NewIssue.Len() + 1).Contains(TEXT(" ")) ||
+		Url.Mid(NewIssue.Len() + 1).Contains(TEXT("\n")));
+	TestEqual(TEXT("the title is the kind and the first line"), QueryValue(Url, TEXT("title")),
+		FString(TEXT("Bug report: The bank door does not open.")));
+	const FString Body = QueryValue(Url, TEXT("body"));
+	TestTrue(TEXT("the body has the whole message, & and % intact"),
+		Body.StartsWith(TEXT("The bank door does not open.\nIt did yesterday & today it's 100% stuck.")));
+	TestTrue(TEXT("and the machine"), Body.Contains(TEXT("Graphics card: Example GPU 4080")) && Body.Contains(TEXT("landblock: 0xA9B4")));
+	TestFalse(TEXT("never the contact"), Body.Contains(TEXT("jane@example.com")));
+	TestFalse(TEXT("nor a claim of attachments it does not carry"), Body.Contains(TEXT("screenshot: attached")));
+
+	// The longest message, in a script that encodes to nine bytes a letter, is cut to fit and says so.
+	Report.Message = FString::ChrN(AcFeedback::MaximumMessageLength, TEXT('\x6587'));
+	const FString Long = AcFeedback::BuildIssueUrl(NewIssue, Report);
+	TestTrue(FString::Printf(TEXT("a long message still fits (%d)"), Long.Len()), Long.Len() <= AcFeedback::MaximumIssueUrlLength);
+	const FString LongBody = QueryValue(Long, TEXT("body"));
+	TestTrue(TEXT("it says it was cut"), LongBody.Contains(TEXT("cut short")));
+	TestTrue(TEXT("and keeps what it can"), LongBody.StartsWith(FString::ChrN(100, TEXT('\x6587'))));
+	TestTrue(TEXT("the title is cut to a line"), QueryValue(Long, TEXT("title")).EndsWith(TEXT("...")));
+	// A surrogate pair (an emoji) is never split, so the link decodes to valid text.
+	Report.Message = FString::ChrN(5, TEXT('a'));
+	while (Report.Message.Len() + 2 <= AcFeedback::MaximumMessageLength)
+	{
+		Report.Message += TEXT("\xD83D\xDE00");
+	}
+	const FString Emoji = AcFeedback::BuildIssueUrl(NewIssue, Report);
+	TestTrue(TEXT("an emoji message fits"), Emoji.Len() <= AcFeedback::MaximumIssueUrlLength);
+	TestFalse(TEXT("and has no broken character"), Emoji.Contains(TEXT("%EF%BF%BD")) || Emoji.Contains(TEXT("%3F")));
+
+	TestEqual(TEXT("only an https page"), AcFeedback::BuildIssueUrl(TEXT("http://example.com/new"), Report), FString());
+	TestEqual(TEXT("with no query of its own"), AcFeedback::BuildIssueUrl(NewIssue + TEXT("?x=1"), Report), FString());
+	TestEqual(TEXT("and none configured"), AcFeedback::BuildIssueUrl(FString(), Report), FString());
 	return true;
 }
 

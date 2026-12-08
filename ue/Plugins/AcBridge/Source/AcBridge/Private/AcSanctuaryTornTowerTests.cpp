@@ -10,6 +10,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "StaticMeshResources.h"
+#include "AcSavedMeshSlotTestHelpers.h"
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcTornTowerTest, "Mattekar.Cragstone.TornTower",
@@ -68,13 +69,13 @@ bool FAcTornTowerTest::RunTest(const FString& Parameters)
 		TEXT("/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/TornTower/SM_0100361D_fracture.SM_0100361D_fracture"));
 	if (!TestNotNull(TEXT("Cross-owner dependency"), Dependency)) { return false; }
 	UMaterialInterface* OriginalFinish = Dependency->GetMaterial(0);
-	ON_SCOPE_EXIT { Dependency->SetMaterial(0, OriginalFinish); };
-	Dependency->SetMaterial(0, nullptr);
+	ON_SCOPE_EXIT { SetSavedMeshSlot(*Dependency, 0, OriginalFinish); };
+	SetSavedMeshSlot(*Dependency, 0, nullptr);
 	UStaticMeshComponent* Rejected = MakeSource();
 	TestTrue(TEXT("Incomplete floating fragment keeps core native"), AcCragstoneStructures::Attach(*Rejected, 0x01003933).IsEmpty());
 	TestTrue(TEXT("Rejected core stays visible and unclaimed"), Rejected->IsVisible() &&
 		!Rejected->ComponentHasTag(TEXT("CragstoneAuthoredBound")));
-	Dependency->SetMaterial(0, OriginalFinish);
+	SetSavedMeshSlot(*Dependency, 0, OriginalFinish);
 	const uint32 Identities[] = {0x01003933, 0x01003931, 0x01003932, 0x0100361B, 0x0100361C, 0x0100361D};
 	int32 AttachedCount = 0;
 	for (uint32 Identity : Identities)

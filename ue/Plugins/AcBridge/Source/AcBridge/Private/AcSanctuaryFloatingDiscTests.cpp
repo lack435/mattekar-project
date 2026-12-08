@@ -10,6 +10,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "StaticMeshResources.h"
+#include "AcSavedMeshSlotTestHelpers.h"
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
@@ -75,9 +76,9 @@ bool FAcSanctuaryFloatingDiscTest::RunTest(const FString& Parameters)
 		for (UStaticMesh* Mesh : Meshes)
 		{
 			UMaterialInterface* Finish = Mesh->GetMaterial(0);
-			Mesh->SetMaterial(0, nullptr);
+			SetSavedMeshSlot(*Mesh, 0, nullptr);
 			const TArray<UStaticMeshComponent*> Incomplete = AcCragstoneStructures::Attach(*Source, Identity);
-			Mesh->SetMaterial(0, Finish);
+			SetSavedMeshSlot(*Mesh, 0, Finish);
 			TestTrue(TEXT("Incomplete bundle falls back atomically"), Incomplete.IsEmpty() && Source->IsVisible() &&
 				!Source->ComponentHasTag(TEXT("CragstoneAuthoredBound")));
 		}

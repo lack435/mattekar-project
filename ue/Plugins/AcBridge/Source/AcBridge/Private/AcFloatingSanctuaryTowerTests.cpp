@@ -9,6 +9,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "StaticMeshResources.h"
+#include "AcSavedMeshSlotTestHelpers.h"
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
@@ -100,8 +101,8 @@ bool FAcFloatingSanctuaryTowerTest::RunTest(const FString& Parameters)
 	// A missing finish must retain the entire native presentation, not a partial tower.
 	UStaticMesh* Incomplete = Meshes.Last();
 	UMaterialInterface* Finish = Incomplete->GetMaterial(0);
-	ON_SCOPE_EXIT { Incomplete->SetMaterial(0, Finish); };
-	Incomplete->SetMaterial(0, nullptr);
+	ON_SCOPE_EXIT { SetSavedMeshSlot(*Incomplete, 0, Finish); };
+	SetSavedMeshSlot(*Incomplete, 0, nullptr);
 	UStaticMeshComponent* Fallback = MakeSource();
 	TestTrue(TEXT("Incomplete bundle keeps the native shell"), AcCragstoneStructures::Attach(*Fallback, 0x01001776).IsEmpty() &&
 		Fallback->IsVisible() && Fallback->GetMaterial(0) == Original);

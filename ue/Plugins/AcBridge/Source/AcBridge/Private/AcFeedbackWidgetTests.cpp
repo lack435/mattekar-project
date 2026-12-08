@@ -13,11 +13,16 @@
 #include "Kit/AcUiKitChrome.h"
 #include "Kit/AcUiTabStrip.h"
 #include "Kit/AcUiTextArea.h"
+#include "Kit/AcUiTextField.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Engine/GameInstance.h"
+#include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Guid.h"
+#include "Misc/Paths.h"
 #include "Internationalization/Regex.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
@@ -152,8 +157,8 @@ bool FAcFeedbackWidgetSendStatesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// The screenshot check is off with no picture; with one it shows its preview while ticked, and the choice is kept
-// for the next window.
+// The screenshot check is off with no picture; with one it shows its preview while ticked. It starts ticked for a bug
+// report and unticked for an idea, in every new window, whatever the player chose last time.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcFeedbackWidgetScreenshotTest,
 	"Mattekar.UI.Feedback.ScreenshotPreview",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -175,23 +180,68 @@ bool FAcFeedbackWidgetScreenshotTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	TestTrue(TEXT("a picture enables the check"), Check.GetIsEnabled());
-	TestFalse(TEXT("off until the player ticks it"), Fixture.Window->IsScreenshotAttached());
+	TestFalse(TEXT("an idea starts without it"), Fixture.Window->IsScreenshotAttached());
 	TestFalse(TEXT("the preview waits for the tick"), Preview->IsVisible());
 	Fixture.SetCheck(Check, true);
 	TestTrue(TEXT("ticked, it is attached"), Fixture.Window->IsScreenshotAttached());
 	TestTrue(TEXT("and previewed"), Preview->IsVisible());
-	TestTrue(TEXT("the choice is remembered"), Fixture.Feedback->WantsScreenshot());
+	Fixture.SetCheck(Check, false);
+	TestFalse(TEXT("unticked, the preview goes"), Preview->IsVisible());
+	Fixture.Window->GetKindStrip()->OnTabSelected.Broadcast(1);
+	TestTrue(TEXT("a bug report ticks it"), Fixture.Window->IsScreenshotAttached());
+	TestTrue(TEXT("and shows its preview"), Preview->IsVisible());
 	{
-		// The next window starts ticked.
+		// A new bug report starts ticked even though the player unticked it last time.
 		UAcFeedbackWidget* Next = CreateWidget<UAcFeedbackWidget>(Fixture.Viewport.World, UAcFeedbackWidget::StaticClass());
 		Next->SetFeedback(Fixture.Feedback);
 		Fixture.WindowManager->Present(Next);
-		Next->Begin(EAcFeedbackKind::Feedback, FString());
-		TestTrue(TEXT("a new window starts with the remembered choice"), Next->IsScreenshotAttached());
+		Next->Begin(EAcFeedbackKind::Bug, FString());
+		TestTrue(TEXT("a new bug report starts with the screenshot"), Next->IsScreenshotAttached());
 		Next->RemoveFromParent();
 	}
-	Fixture.SetCheck(Check, false);
-	TestFalse(TEXT("unticked, the preview goes"), Preview->IsVisible());
+	return true;
+}
+
+// A bug report going without the screenshot or the log warns that it may not be fixable without them; an idea never
+// does, and a screenshot that couldn't be taken is not the player's to attach. The contact field gives what was typed.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcFeedbackWidgetAttachWarningTest,
+	"Mattekar.UI.Feedback.AttachWarning",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcFeedbackWidgetAttachWarningTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcFeedbackWidgetTests;
+	{
+		FFeedbackFixture Fixture(true, true);
+		UAcUiCheckBox& Screenshot = *Fixture.Window->GetScreenshotCheck();
+		UAcUiCheckBox& Log = *Fixture.Window->GetLogCheck();
+		TestFalse(TEXT("an idea never warns"), Fixture.Window->IsAttachWarningShown());
+		Fixture.Window->GetKindStrip()->OnTabSelected.Broadcast(1);
+		TestFalse(TEXT("a bug report starts with both attached, no warning"), Fixture.Window->IsAttachWarningShown());
+		Fixture.SetCheck(Screenshot, false);
+		TestTrue(TEXT("a bug report without its screenshot warns"),
+			Fixture.Window->GetAttachWarningText().ToString().StartsWith(TEXT("Without a screenshot")));
+		Fixture.SetCheck(Screenshot, true);
+		TestFalse(TEXT("with both attached again, no warning"), Fixture.Window->IsAttachWarningShown());
+		Fixture.SetCheck(Log, false);
+		TestTrue(TEXT("the log unticked warns"),
+			Fixture.Window->GetAttachWarningText().ToString().StartsWith(TEXT("Without the log")));
+		Fixture.SetCheck(Screenshot, false);
+		TestTrue(TEXT("both unticked names both"),
+			Fixture.Window->GetAttachWarningText().ToString().Contains(TEXT("the screenshot and the log")));
+		Fixture.Window->GetKindStrip()->OnTabSelected.Broadcast(0);
+		TestFalse(TEXT("back to an idea, no warning"), Fixture.Window->IsAttachWarningShown());
+
+		TestEqual(TEXT("the contact starts empty"), Fixture.Window->GetContact(), FString());
+		Fixture.Window->GetContactField()->SetText(FText::FromString(TEXT("u/jane")));
+		TestEqual(TEXT("the contact is what was typed"), Fixture.Window->GetContact(), FString(TEXT("u/jane")));
+	}
+	{
+		FFeedbackFixture Fixture(true, false);
+		Fixture.Window->Begin(EAcFeedbackKind::Bug, FString());
+		TestFalse(TEXT("no screenshot could be taken and the log is on: no warning"), Fixture.Window->IsAttachWarningShown());
+	}
 	return true;
 }
 
@@ -223,7 +273,7 @@ bool FAcUiKitConformanceFeedbackTest::RunTest(const FString& Parameters)
 	Fixture.Window->Begin(EAcFeedbackKind::Bug, FString());
 	Report(TEXT("a bug report with a screenshot"));
 	for (const TCHAR* Expected : {TEXT("FeedbackKind"), TEXT("FeedbackMessage"), TEXT("FeedbackAttachScreenshot"),
-		TEXT("FeedbackAttachLog"), TEXT("FeedbackSend"), TEXT("FeedbackCancel"), TEXT("WindowClose")})
+		TEXT("FeedbackAttachLog"), TEXT("FeedbackContact"), TEXT("FeedbackSend"), TEXT("FeedbackCancel"), TEXT("WindowClose")})
 	{
 		TestTrue(FString::Printf(TEXT("the conformance walk reaches %s"), Expected), Walked.Contains(Expected));
 	}
@@ -270,6 +320,65 @@ bool FAcFeedbackTextCheckCleanTest::RunTest(const FString& Parameters)
 	Check(TEXT("a bug report with a screenshot"));
 	Fixture.Window->ShowSendResult(EAcFeedbackSendResult::Refused);
 	Check(TEXT("a refused report"));
+	return true;
+}
+
+// #7489: a send that failed with its report kept offers to save it or post it on GitHub; the blocked-host case says
+// what may be blocking it. Nothing kept, a new send or a new window takes the offer away; with no issue page
+// configured only Save is offered. The report saves to a folder with its attachments.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcFeedbackWidgetFallbackTest,
+	"Mattekar.UI.Feedback.Fallback",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcFeedbackWidgetFallbackTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcFeedbackWidgetTests;
+	FFeedbackFixture Fixture;
+	Fixture.Type(TEXT("The bank door does not open."));
+	Fixture.Window->ShowSendResult(EAcFeedbackSendResult::NetworkError);
+	TestFalse(TEXT("nothing kept, nothing offered"), Fixture.Window->IsFallbackShown());
+
+	AcFeedback::FReport Report;
+	Report.Kind = EAcFeedbackKind::Bug;
+	Report.Message = TEXT("The bank door does not open.");
+	Report.Attachments.Add({TEXT("screenshot.jpg"), TEXT("image/jpeg"), {0xFF, 0xD8, 0xFF, 0xD9}});
+	Report.Attachments.Add({TEXT("mattekar-log.txt"), TEXT("text/plain"), {'o', 'k', '\n'}});
+	Fixture.Feedback->SetUnsentReportForTesting(Report, TEXT("0123456789abcdef0123456789abcdef"));
+	Fixture.Feedback->SetIssueUrlForTesting(TEXT("https://github.com/example/game/issues/new"));
+	Fixture.Window->ShowSendResult(EAcFeedbackSendResult::NetworkError);
+	TestTrue(TEXT("a report that could not reach the service is offered"), Fixture.Window->IsFallbackShown());
+	TestTrue(TEXT("with what may block it"), Fixture.Window->GetFallbackText().ToString().Contains(TEXT("ad blocker")));
+	TestTrue(TEXT("the status line says it could not be reached"),
+		Fixture.Window->GetStatusText().ToString().StartsWith(TEXT("Couldn't reach")));
+	TestTrue(TEXT("Save is offered"), Fixture.Window->GetSaveReportButton()->IsVisible());
+	TestTrue(TEXT("and GitHub"), Fixture.Window->GetPostIssueButton()->IsVisible());
+
+	Fixture.Window->ShowSendResult(EAcFeedbackSendResult::Refused);
+	TestTrue(TEXT("a refused report is offered too"), Fixture.Window->IsFallbackShown());
+	TestFalse(TEXT("without blaming a blocker"), Fixture.Window->GetFallbackText().ToString().Contains(TEXT("ad blocker")));
+
+	Fixture.Feedback->SetIssueUrlForTesting(TEXT("http://not-https.example/new"));
+	Fixture.Window->Refresh();
+	TestTrue(TEXT("with no usable issue page, Save stays"), Fixture.Window->GetSaveReportButton()->IsVisible());
+	TestFalse(TEXT("and GitHub goes"), Fixture.Window->GetPostIssueButton()->IsVisible());
+
+	const FString Folder = FPaths::Combine(FPaths::AutomationTransientDir(), TEXT("FeedbackUnsent"), FGuid::NewGuid().ToString());
+	FString Text;
+	TestTrue(TEXT("the report writes"), Fixture.Feedback->WriteUnsentReport(Folder, Text));
+	FString Saved;
+	TestTrue(TEXT("report.txt is its text"), FFileHelper::LoadFileToString(Saved, *FPaths::Combine(Folder, TEXT("report.txt"))) &&
+		Saved == Text && Saved.Contains(TEXT("The bank door does not open.")));
+	TestEqual(TEXT("the screenshot beside it"), IFileManager::Get().FileSize(*FPaths::Combine(Folder, TEXT("screenshot.jpg"))), int64{4});
+	TestEqual(TEXT("and the log"), IFileManager::Get().FileSize(*FPaths::Combine(Folder, TEXT("mattekar-log.txt"))), int64{3});
+	IFileManager::Get().DeleteDirectory(*Folder, false, true);
+
+	Fixture.Window->Begin(EAcFeedbackKind::Bug, FString());
+	TestFalse(TEXT("a new report takes the offer away"), Fixture.Window->IsFallbackShown());
+	Fixture.Window->ShowSendResult(EAcFeedbackSendResult::NetworkError);
+	TestTrue(TEXT("offered again"), Fixture.Window->IsFallbackShown());
+	Fixture.Feedback->CloseWindow();
+	TestFalse(TEXT("closing the window forgets the report"), Fixture.Feedback->HasUnsentReport());
 	return true;
 }
 
@@ -431,6 +540,8 @@ bool FAcFeedbackLogsEventIdTest::RunTest(const FString& Parameters)
 			return true;
 		}
 		TestNotEqual(TEXT("nothing listens there"), State->Result.GetValue(), EAcFeedbackSendResult::Sent);
+		// #7489: the report that did not go is kept for the player to save or post.
+		TestTrue(TEXT("the unsent report is kept"), State->Feedback->HasUnsentReport());
 		const TArray<FString> Lines = State->Log.GetLines();
 		if (!TestEqual(TEXT("one result line"), Lines.Num(), 1))
 		{

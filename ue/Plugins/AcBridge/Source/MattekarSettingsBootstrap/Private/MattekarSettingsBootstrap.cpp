@@ -1,5 +1,6 @@
 #include "MattekarSettingsBootstrap.h"
 
+#include "MattekarSettingsTestIsolation.h"
 #include "MattekarSwapchainProviderArbiter.h"
 
 #include "Misc/ConfigCacheIni.h"
@@ -251,6 +252,7 @@ bool FMattekarSettingsBootstrap::CommitPair(
 	OutRecord = {};
 	OutError.Reset();
 	OutFailure = EMattekarSettingsApplyFailure::Unavailable;
+	++BootstrapStatus.CommitAttempts;
 	if (!BootstrapStatus.bAvailable || !BootstrapStatus.NextCommitGeneration.IsSet())
 	{
 		OutError = BootstrapStatus.Error.IsEmpty()
@@ -327,10 +329,16 @@ public:
 		// Before the vendor RHI modules (PostSplashScreen) register their swapchain providers and the
 		// pre-init game window takes one of them (ADR 0042 stage 4).
 		FMattekarSwapchainProviderArbiter::Install();
+#if WITH_DEV_AUTOMATION_TESTS
+		FMattekarSettingsTestIsolation::Install();
+#endif
 	}
 
 	virtual void ShutdownModule() override
 	{
+#if WITH_DEV_AUTOMATION_TESTS
+		FMattekarSettingsTestIsolation::Uninstall();
+#endif
 		FMattekarSwapchainProviderArbiter::Shutdown();
 	}
 };

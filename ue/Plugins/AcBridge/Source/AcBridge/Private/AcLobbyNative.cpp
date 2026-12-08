@@ -325,6 +325,12 @@ FString UAcLobbyDomain::GetNativeDecalEndpoint() const
 		? Native->Session->GetDecalEndpoint() : FString();
 }
 
+const FAcNativeDecalSidecar* UAcLobbyDomain::GetNativeDecalHost(bool& bOutManual) const
+{
+	bOutManual = Native && Native->bManualDecalHost;
+	return Native ? &Native->DecalHost : nullptr;
+}
+
 uint32 UAcLobbyDomain::CopyNativeWorldFrame(AcBridgeFrame& Out, uint16& OutTeleportStamp,
 	AcNameplateFrame* OutNameplates, FAcNativeOriginalViewFrame* OutOriginalView, AcTranslucencyFrame* OutTranslucency,
 	AcAttachmentFrame* OutAttachments, AcAnimationPartFrame* OutParts, uint32* OutSoundSequence) const

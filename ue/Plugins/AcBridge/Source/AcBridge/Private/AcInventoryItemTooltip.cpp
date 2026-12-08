@@ -630,8 +630,12 @@ FAcUiRichTooltipContent UAcInventoryWidget::BuildTooltipFor(const FAcUiInventory
 			}
 			else if (!bHaveDetail || Detail.AppraisalState != EAcUiInventoryDetailState::Known)
 			{
+				// #7488: "Appraising..." only while a request is on its way or about to go, never while the queue
+				// waits on something else (an operation, a command just issued).
 				StatusLines.AddNote(Domain != nullptr && Domain->IsDetailRequestAbandoned(Iid)
 					? LOCTEXT("VendorAppraiseUnanswered", "The appraisal didn't come back. Point at it again to retry.")
+					: Domain != nullptr && Domain->IsDetailRequestWaiting(Iid)
+					? LOCTEXT("AppraiseWaiting", "Waiting to appraise...")
 					: LOCTEXT("Appraising", "Appraising..."), EAcUiTone::Muted);
 			}
 		}

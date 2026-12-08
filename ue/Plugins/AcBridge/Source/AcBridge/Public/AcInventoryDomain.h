@@ -633,7 +633,7 @@ public:
 	 * staged one with the client's examine, which also selects it).
 	 */
 	void ExamineItem(int64 Iid);
-	/** #7127: selects an item that is not the player's (a loot window's), as the client's select does. */
+	/** Selects an item as the client's select does: a loot window's (#7127), or the player's own a click chose (#7487). */
 	void SelectOtherItem(int64 Iid);
 	// ADR 0017 P9b2: the single in-flight explicit detail request (0 if none). In-flight is tracked
 	// here, NOT by a record's overall State.
@@ -644,20 +644,21 @@ public:
 		return (PendingDetailIid != 0 && PendingDetailIid == Iid) || BackgroundAppraisal.IsInFlight(Iid);
 	}
 	/**
-	 * #2321: the background appraisal of Iid went unanswered and was given up (a fresh hover retries an
-	 * item with no Inspect: a vendor's goods, a container's item).
+	 * #2321: the background appraisal of Iid went unanswered and is given up for now (#7488: it is retried later,
+	 * or at once on a fresh hover).
 	 */
-	bool IsDetailRequestAbandoned(int64 Iid) const { return BackgroundAppraisal.IsGivenUp(Iid); }
+	bool IsDetailRequestAbandoned(int64 Iid) const;
 	/**
-	 * ADR 0046 P3-14b: the pointer entered (bHovered) or left an owned item's slot. The background
-	 * appraisal queue takes the hovered item first, once the hover delay has passed.
+	 * #7488: the background queue is held by the gate (an operation pending, a command just issued, an admin
+	 * command's target, ...), so an appraisal of Iid, not in flight, waits; it is not being appraised.
+	 */
+	bool IsDetailRequestWaiting(int64 Iid) const;
+	/**
+	 * ADR 0046 P3-14b: the pointer entered (bHovered) or left an item's slot or row (an owned item's, #2321 a
+	 * vendor's goods, #2325 a loot window's, #3019 a trade partner's). The background appraisal queue takes the
+	 * hovered item first, once the hover delay has passed; a fresh hover retries one it gave up on (#7488).
 	 */
 	void NoteItemHovered(int64 Iid, bool bHovered);
-	/**
-	 * #2321: as NoteItemHovered, for an item with no Inspect (a Vendor row, #2325 a loot window's slot):
-	 * a fresh hover also retries an appraisal the background queue gave up on.
-	 */
-	void NoteItemHoveredWithoutInspect(int64 Iid, bool bHovered);
 	// ADR 0017 P9b2: the widget's current selection, for the ADR 0011 mirror's comparison sample.
 	// Defined in the .cpp because it dereferences the widget (only forward-declared here).
 	int64 GetSelectedItemIid() const;
@@ -1034,6 +1035,10 @@ private:
 	void TickBackgroundAppraisal(class FAcBridgeInputWriter* Writer, const struct FAcFrameContextV2& Ctx);
 	/** Anything the background appraisal must wait for: an operation, a workflow, an Inspect. */
 	bool IsInventoryWorkPending() const;
+	/** #7488: inventory work has pended past OperationPendingHoldLimitSeconds with no new request (logs it once). */
+	bool HasInventoryWorkOverrun(double Now);
+	/** #7488: keeps what held the background queue this tick, and logs a long hold of a hovered item. */
+	void NoteBackgroundAppraisalHold(EAcBackgroundAppraisalHold Hold, double Now);
 	/**
 	 * A window that shows items' detail is on screen (open, and not hidden with the HUD): the Inventory, the Vendor,
 	 * the loot window or the Trade window. Only
@@ -1201,6 +1206,17 @@ private:
 	uint32 RetailHoveredStackWant = 0u;
 	/** The player epoch the background queue's state belongs to. */
 	uint32 BackgroundAppraisalEpoch = 0u;
+	/** #7488: what held the background queue on the last tick, and since when (world seconds), for the log and tooltip. */
+	EAcBackgroundAppraisalHold BackgroundAppraisalHold = EAcBackgroundAppraisalHold::None;
+	double BackgroundAppraisalHoldSinceSeconds = 0.0;
+	bool bBackgroundAppraisalLongHoldLogged = false;
+	/**
+	 * #7488: since when (world seconds, 0: none) inventory work has been pending with no new request, the request
+	 * it was pending on, and whether its overrun was logged.
+	 */
+	double InventoryWorkPendingSinceSeconds = 0.0;
+	int64 InventoryWorkPendingRequestId = 0;
+	bool bInventoryWorkOverrunLogged = false;
 	uint32 LastInventorySeq = ~0u;
 	FAcInventoryBurdenState LastInventoryBurden;
 	uint32 LastExternalSeq = ~0u;

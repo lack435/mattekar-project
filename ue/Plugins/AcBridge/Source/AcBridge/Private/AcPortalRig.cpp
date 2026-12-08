@@ -6,6 +6,8 @@
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/PostProcessComponent.h"
 #include "Components/PointLightComponent.h"
+#include "AcCaptureShowFlags.h"
+#include "Materials/MaterialInstanceDynamic.h"
 
 // The component hierarchy + all the STATIC capture config live here as an archetype. Everything that
 // depends on loaded assets, the viewport size, or a per-transition MID is deferred to the gate
@@ -66,26 +68,17 @@ AAcPortalRig::AAcPortalRig()
 	Capture->CustomNearClippingPlane = 0.21f;
 	Capture->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
 	Capture->bAlwaysPersistRenderingState = true; // keep render state alive for every-frame capture
-	Capture->ShowFlags.SetAtmosphere(false);
-	Capture->ShowFlags.SetFog(false);
-	Capture->ShowFlags.SetVolumetricFog(false);
-	Capture->ShowFlags.SetCloud(false);
-	Capture->ShowFlags.SetSkyLighting(false);
-	// This isolated render island has no shadow casters or indirect/reflection lighting. Do not
-	// spend the loading frame's GPU budget on world lighting features for a second camera.
-	Capture->ShowFlags.SetDynamicShadows(false);
-	Capture->ShowFlags.SetGlobalIllumination(false);
-	Capture->ShowFlags.SetLumenGlobalIllumination(false);
-	Capture->ShowFlags.SetLumenReflections(false);
-	Capture->ShowFlags.SetAmbientOcclusion(false);
-	Capture->ShowFlags.SetDistanceFieldAO(false);
-	Capture->ShowFlags.SetReflectionEnvironment(false);
-	Capture->ShowFlags.SetScreenSpaceReflections(false);
-	// The portal capture must ignore post-process MATERIALS. The exit keeps this capture LIVE (the tunnel
-	// geometry collapses in 3D), and AAcPortalRig::WorldWarp is an UNBOUND blendable -- without this it
-	// would also run inside the capture and double-warp the portal on top of the world. Blendables off;
-	// the tonemapper still runs, so SCS_FinalColorLDR output is unchanged.
-	Capture->ShowFlags.SetPostProcessMaterial(false);
+	// No sky, fog or clouds. This isolated render island has no shadow casters or indirect/reflection
+	// lighting either: do not spend the loading frame's GPU budget on world lighting features for a
+	// second camera. Settings, not ShowFlags, so they outlive a re-register (AcSetCaptureShowFlags).
+	static const FAcCaptureShowFlag DisabledShowFlags[] = {
+		{TEXT("Atmosphere")}, {TEXT("Fog")}, {TEXT("VolumetricFog")}, {TEXT("Cloud")}, {TEXT("SkyLighting")},
+		{TEXT("DynamicShadows")}, {TEXT("GlobalIllumination")}, {TEXT("LumenGlobalIllumination")},
+		{TEXT("LumenReflections")}, {TEXT("AmbientOcclusion")}, {TEXT("DistanceFieldAO")},
+		{TEXT("ReflectionEnvironment")}, {TEXT("ScreenSpaceReflections")}};
+	AcSetCaptureShowFlags(*Capture, DisabledShowFlags);
+	// The unbound WorldWarp blendable reaches this capture too; KeepWorldWarpOutOfCapture neutralises it
+	// there. (The PostProcessMaterial show flag cannot: a Shipping build fixes it on.)
 	// Clamp auto-exposure to unity so the native DAT surfaces stay stable against the black
 	// background. This reproduces the capture's ORIGINAL post-process EXACTLY -- histogram
 	// auto-exposure with the adaptation target pinned to 1.0, physical-camera exposure applied,
@@ -144,9 +137,9 @@ AAcPortalRig::AAcPortalRig()
 	KeyLight->LightingChannels.bChannel2 = true;
 
 	// World half of the reveal warp. Weight-zero until reveal. Self-feed (this unbound blendable running
-	// INSIDE the portal capture and warping PortalRT into itself) is prevented by the capture's
-	// ShowFlags.SetPostProcessMaterial(false) above -- NOT by freezing the capture, which the exit used to
-	// do and no longer can: the collapse is a live geometry animation.
+	// INSIDE the portal capture and warping PortalRT into itself) is prevented by
+	// KeepWorldWarpOutOfCapture -- NOT by freezing the capture, which the exit used to do and no longer
+	// can: the collapse is a live geometry animation.
 	WorldWarp = CreateDefaultSubobject<UPostProcessComponent>(TEXT("PortalWorldWarp"));
 	WorldWarp->SetupAttachment(Root);
 	WorldWarp->SetMobility(EComponentMobility::Movable);
@@ -165,4 +158,23 @@ void AAcPortalRig::AimKeyLight(const FVector& Center, const FVector& TowardLight
 	const double DistanceM = KeyLightDistanceCm / 100.0;
 	const double Window = FMath::Square(1.0 - FMath::Square(FMath::Square(KeyLightDistanceCm / KeyLightRangeCm)));
 	KeyLight->SetIntensity(static_cast<float>(FMath::Max(0.0f, Lux) * DistanceM * DistanceM / Window));
+}
+
+void AAcPortalRig::KeepWorldWarpOutOfCapture(UMaterialInterface& WarpMaterial)
+{
+	// The capture blends its own post-process settings over the world's, and a blendable instance of the
+	// same material is interpolated into the world's at its weight (UMaterialInterface::
+	// OverrideBlendableSettings): at weight one, the capture's warp parameters are exactly these, the
+	// world's untouched. With no world warp this is one identity pass. The parameters are the ones
+	// UAcTeleportGate::UpdatePortal drives.
+	UMaterialInstanceDynamic* Neutral = UMaterialInstanceDynamic::Create(&WarpMaterial, this);
+	if (!Neutral || !Capture)
+	{
+		return;
+	}
+	Neutral->SetScalarParameterValue(TEXT("Warp"), 0.0f);
+	Neutral->SetScalarParameterValue(TEXT("WarpStrength"), 0.0f);
+	Neutral->SetVectorParameterValue(TEXT("EjectionMotion"), FLinearColor::Transparent);
+	Neutral->SetVectorParameterValue(TEXT("Landing"), FLinearColor::Transparent);
+	Capture->PostProcessSettings.AddBlendable(Neutral, 1.0f);
 }

@@ -12,6 +12,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "AcSavedMeshSlotTestHelpers.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcShoTowerTest, "Mattekar.Rendering.ShoTower.SavedBundleAndRestoration",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -81,10 +82,10 @@ bool FAcShoTowerTest::RunTest(const FString& Parameters)
 			AcShoTower::AttachExterior(*Source, Identity);
 			AcShoTower::AttachRoom(*Source, Identity, Pose);
 		};
-		Saved->SetMaterial(0, nullptr);
+		SetSavedMeshSlot(*Saved, 0, nullptr);
 		Attach();
 		TestNull(TEXT("Incomplete bundle leaves native visible"), Actor->FindComponentByClass<UAcHoltburgPresentationComponent>());
-		Saved->SetMaterial(0, Finish);
+		SetSavedMeshSlot(*Saved, 0, Finish);
 		Attach();
 		Attach();
 		UAcHoltburgPresentationComponent* Owner = Actor->FindComponentByClass<UAcHoltburgPresentationComponent>();

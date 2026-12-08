@@ -17,7 +17,7 @@ class UCanvasPanelSlot;
 class USizeBox;
 class UAcUiButton;
 class UAcUiLevelFrame;
-class UAcUiSection;
+class UHorizontalBox;
 class UAcUiInventoryModel;
 class UAcMagicModel;
 struct FAcUiInventoryDetail;
@@ -49,11 +49,12 @@ namespace AcTargetHud
 	};
 
 	/**
-	 * Whether the frame's Details section is expanded, kept for the session only (never saved). It starts
-	 * collapsed and changes only by the player's header click, or by their Examine click for the selection
-	 * shown, which expands it at once (#3173, as retail's Examine opens its panel on the click) and waits for
-	 * the answer. An appraisal never opens or closes it by itself (the Inventory's background appraisal, the
-	 * world tooltip's, the answer to an Examine the player has since collapsed).
+	 * Whether the frame's Details are open, kept for the session only (never saved). They start closed and
+	 * change only by the player's Examine click for the selection shown, which opens them at once (#3173, as
+	 * retail's Examine opens its panel on the click) and waits for the answer, or by their close click (#7487:
+	 * the Details have no header to fold them). Open, they follow the selection: the widget examines each new
+	 * target (OnExamine) until the player closes them (#7487). An appraisal never opens or closes them by itself
+	 * (the Inventory's background appraisal, the world tooltip's, the answer to an Examine the player has since closed).
 	 */
 	struct FDetailsState
 	{
@@ -68,8 +69,8 @@ namespace AcTargetHud
 		bool OnAppraisal(int64 Iid);
 		/** The time is Now: true when the answer's deadline just passed (the wait reads no answer). */
 		bool OnTick(double Now);
-		/** The player clicked the section's header. */
-		void OnHeaderToggled(bool bInExpanded) { bExpanded = bInExpanded; }
+		/** The player clicked the Details' close. */
+		void OnCloseClicked() { bExpanded = false; }
 
 		bool IsExpanded() const { return bExpanded; }
 		EDetailsWait GetWait() const { return Wait; }
@@ -93,6 +94,18 @@ namespace AcTargetHud
 		int32 Initial = 0;
 	};
 	FGroundTakeOffer MakeGroundTakeOffer(int32 StackCount);
+
+	/**
+	 * #7487: the height the Details may take, in layout units, for Details whose top is at DetailsTop and which span
+	 * DetailsLeft to DetailsRight, in a viewport ViewportHeight tall whose world tooltip reserves TooltipZone. They run
+	 * down to the viewport's bottom margin, or stop above the tooltip's zone only when they would cross it (they
+	 * span its columns and start above it); never under a few lines (MinimumDetailsHeight), however little room is
+	 * left: then they overlap what is below, the world tooltip drawing over them.
+	 */
+	float ComputeDetailsRoom(double DetailsTop, double DetailsLeft, double DetailsRight, double ViewportHeight,
+		const FBox2D& TooltipZone);
+	/** #7487: the least height ComputeDetailsRoom gives the Details (about seven lines at Text Scale 1.0). */
+	inline constexpr float MinimumDetailsHeight = 120.0f;
 
 	/**
 	 * #6566: how a title writes its numbers. Grouped by the locale ("2,370": the target frame, and retail's
@@ -130,10 +143,11 @@ namespace AcTargetHud
 /**
  * The target/selection HUD (ADR 0013 P1; ADR 0046 P4, #2211): the selected object's name with a
  * leading-edge accent in its radar pip's colour (horn gold off the radar; a stack's title is its count and
- * plural name, "25 Pyreals", #2299), its health, an Examine action,
- * a Take action for part of a stack on the ground (#2290: the Inventory opens and asks how many, then
- * takes that many into a pack), and a collapsed Details section holding the appraisal's full detail as rich tooltip lines
- * (for an item, everything retail's examine panel shows: AcTargetAppraisalContent). Hidden
+ * plural name, "25 Pyreals", #2299), its health, an Examine action (#7487: a magnifier glyph before the name,
+ * as retail's), a Take action for part of a stack on the ground (#2290: the Inventory opens and asks how many,
+ * then takes that many into a pack), and the Details Examine opens, holding the appraisal's full detail as rich
+ * tooltip lines (for an item, everything retail's examine panel shows: AcTargetAppraisalContent), with a close
+ * glyph in their corner. Hidden
  * (collapsed) while nothing is validly selected. The native build is the default; a skin subclass may
  * BindWidget the named parts (NameText, HealthBar, ExamineButton, AppraisalDetailsPanel,
  * AppraisalDetailsText) and restyle them, and RebuildWidget builds the native tree only into an empty one.
@@ -187,7 +201,9 @@ private:
 	UFUNCTION()
 	void HandleMagicChanged();
 
-	void HandleDetailsExpansionChanged(UAcUiSection& Section, bool bExpanded, const FAcUiPayload& Payload);
+	/** #7487: the Details' close glyph closes them. */
+	UFUNCTION()
+	void HandleDetailsCloseClicked();
 
 	/** #2290: Take has the Inventory ask how many of the selected ground stack. */
 	UFUNCTION()
@@ -203,6 +219,8 @@ private:
 	bool IsSelectedOtherPlayer() const;
 	/** #3019: show Trade only for another player, while no trade is open. */
 	void RefreshTrade();
+	/** #7487: the Take / Trade row takes room only while one of them is offered. */
+	void RefreshActionsRow();
 	/** #2299: the title (MakeTitle) from the selection and the name query's entry for it; sets it on a change. */
 	void RefreshTitle();
 	/** The header's level box: the known level, "???" for a creature or player still unknown, else none. */
@@ -214,12 +232,19 @@ private:
 	void ApplyAppraisal(const FAcUiAppraisal& Appraisal);
 	void PaintAccent();
 	/**
-	 * Keep the details' height within the room above the world tooltip's zone (it scrolls past that), from the paint
-	 * that shows a change (#2475 S2, UAcHudPanel::NativeSettleMeasure).
+	 * Keep the details' height within AcTargetHud::ComputeDetailsRoom (they scroll past that), from the paint that
+	 * shows a change (#2475 S2, UAcHudPanel::NativeSettleMeasure).
 	 */
 	bool NativeSettleMeasure() override;
-	/** Where the details' top was laid out by the last settle pass, in the panel's layout units (an Edit HUD move asks again). */
+	/** Where the details' top and left were laid out by the last settle pass, in layout units (an Edit HUD move asks again). */
 	double DetailsTop = 0.0;
+	double DetailsLeft = 0.0;
+	/** Whether the last settle pass kept the Details clear of the world tooltip's zone (IsWorldTooltipInCorner then). */
+	bool bSettledClearOfTooltip = false;
+	/** Whether the Details are shown now (open, with lines to show). */
+	bool AreDetailsShown() const;
+	/** #7487: whether the world tooltip shows in its bottom-right zone (anchored there, and world tooltips on). */
+	bool IsWorldTooltipInCorner() const;
 	/** The spell-icon residency the details were built at: a spell's authored icon that lands later rebuilds them. */
 	uint64 DetailsSpellIconGeneration = 0;
 
@@ -232,11 +257,11 @@ private:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UProgressBar> HealthBar;
 
-	/** Requests a fresh appraisal for the selected iid (the native build's is a kit button, TargetExamine). */
+	/** Opens the Details and requests a fresh appraisal for the selected iid (the native build's is a kit button, TargetExamine). */
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UButton> ExamineButton;
 
-	/** Shown only with an appraisal matching the selection; the native build's is the Details section. */
+	/** Shown only while the Details are open with an appraisal matching the selection; the native build's is the Details plate. */
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UWidget> AppraisalDetailsPanel;
 
@@ -244,8 +269,12 @@ private:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> AppraisalDetailsText;
 
+	/** #7487 (native build only): the close glyph in the Details' top-right corner (TargetDetailsClose). */
 	UPROPERTY(Transient)
-	TObjectPtr<UAcUiSection> DetailsSection = nullptr;
+	TObjectPtr<UAcUiButton> DetailsCloseButton = nullptr;
+	/** #7487 (native build only): the Take / Trade row, collapsed while neither is offered. */
+	UPROPERTY(Transient)
+	TObjectPtr<UHorizontalBox> ActionsRow = nullptr;
 	UPROPERTY(Transient)
 	TObjectPtr<USizeBox> DetailsBox = nullptr;
 	UPROPERTY(Transient)
@@ -255,7 +284,7 @@ private:
 	/** #2290 (native build only): Take, beside Examine. */
 	UPROPERTY(Transient)
 	TObjectPtr<UAcUiButton> TakeButton = nullptr;
-	/** Native build only: the level in retail's framed box at the name's end (TargetLevel). */
+	/** Native build only: the level in retail's framed box at the name's end (TargetLevel); the Examine glyph balances it before the name. */
 	UPROPERTY(Transient)
 	TObjectPtr<UAcUiLevelFrame> LevelFrame = nullptr;
 	/** #3019 (native build only): Trade, beside Examine, for another player. */

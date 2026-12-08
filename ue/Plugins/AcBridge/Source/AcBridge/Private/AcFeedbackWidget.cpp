@@ -9,6 +9,7 @@
 #include "Kit/AcUiKitMetrics.h"
 #include "Kit/AcUiTabStrip.h"
 #include "Kit/AcUiTextArea.h"
+#include "Kit/AcUiTextField.h"
 #include "Kit/AcUiWindowFrame.h"
 
 #include "Blueprint/WidgetTree.h"
@@ -42,11 +43,28 @@ static FText PrivacyNote()
 {
 	return LOCTEXT("Privacy",
 		"Your report goes to the Mattekar developers through Sentry, the service that also receives crash reports. "
-		"It includes your message, your game version and basic settings (graphics card, resolution, quality), and "
-		"where you were in the game world. If you tick the boxes, it also includes a screenshot of the game as it was "
-		"when you opened this window and a short excerpt of the game's log. Before anything is sent, the excerpt has "
-		"your account name, character names, password, IP addresses, server addresses, your Windows user name and "
-		"chat removed. Reports are kept for up to 90 days. Nothing is sent unless you press Send.");
+		"It includes your message, your game version and basic settings (graphics card, resolution, quality), whether "
+		"you load Decal and which Decal plugins failed to load, and where you were in the game world. With the "
+		"boxes ticked (a bug report ticks them for you), it also includes a screenshot of the game as it was when you opened this window and a short excerpt of "
+		"the game's log. Before anything is sent, the excerpt has your account name, character names, password, IP "
+		"addresses, server addresses, your Windows user name and chat removed. If you say how to reach you, that is "
+		"sent too, and kept on this computer for your next report. Reports are kept for up to 90 days. Nothing is sent "
+		"unless you press Send.");
+}
+
+// A bug report without what we need to find it: the screenshot (when one could be taken) or the log.
+static FText AttachWarning(const bool bScreenshotMissing, const bool bLogMissing)
+{
+	if (bScreenshotMissing && bLogMissing)
+	{
+		return LOCTEXT("AttachWarningBoth",
+			"Without the screenshot and the log, we may not be able to find and fix this problem.");
+	}
+	if (bLogMissing)
+	{
+		return LOCTEXT("AttachWarningLog", "Without the log, we may not be able to find and fix this problem.");
+	}
+	return LOCTEXT("AttachWarningScreenshot", "Without a screenshot, we may not be able to find and fix this problem.");
 }
 
 static UTextBlock* MakeWindowText(UWidgetTree& Tree, const TCHAR* Name, const FText& Text, AcTextStyle::EAcTextRole Role,
@@ -104,7 +122,7 @@ TSharedRef<SWidget> UAcFeedbackWidget::RebuildWidget()
 		WindowChrome->SetTitle(LOCTEXT("WindowTitle", "Send Feedback"));
 		Frame->AddChild(WindowChrome);
 
-		UScrollBox* Scroll = Tree.ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("FeedbackScroll"));
+		Scroll = Tree.ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("FeedbackScroll"));
 		Scroll->SetScrollbarThickness(FVector2D(AcUiKitMetrics::ListScrollBarThickness));
 		WindowChrome->AddChild(Scroll);
 		UVerticalBox* Stack = Tree.ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("FeedbackStack"));
@@ -147,10 +165,63 @@ TSharedRef<SWidget> UAcFeedbackWidget::RebuildWidget()
 		LogCheck->SetLabel(LOCTEXT("AttachLog", "Attach part of the game's log"));
 		LogCheck->SetToolTipText(LOCTEXT("AttachLogTooltip",
 			"The last few hundred lines, with names, addresses and chat removed. It helps us find what went wrong."));
+		LogCheck->OnPayloadCheckChanged().AddUObject(this, &UAcFeedbackWidget::HandleLogChanged);
 		AddRow(*Stack, LogCheck);
+		AttachWarningText = MakeWindowText(Tree, TEXT("FeedbackAttachWarning"), FText::GetEmpty(),
+			AcTextStyle::EAcTextRole::Caption, false);
+		AcTextStyle::RegisterTextColor(AttachWarningText, AcTextStyle::EAcPaletteRole::Warning);
+		AttachWarningText->SetVisibility(ESlateVisibility::Collapsed);
+		AddRow(*Stack, AttachWarningText, 4.0f);
 
-		PrivacyText = MakeWindowText(Tree, TEXT("FeedbackPrivacy"), PrivacyNote(), AcTextStyle::EAcTextRole::Caption, true);
+		ContactLabel = MakeWindowText(Tree, TEXT("FeedbackContactLabel"),
+			LOCTEXT("ContactLabel", "May we contact you about this? (optional)"), AcTextStyle::EAcTextRole::Body, false);
+		AddRow(*Stack, ContactLabel, 14.0f);
+		ContactField = Tree.ConstructWidget<UAcUiTextField>(UAcUiTextField::StaticClass(), TEXT("FeedbackContact"));
+		ContactField->SetPlaceholder(LOCTEXT("ContactPlaceholder", "Email, Discord or Reddit name"));
+		ContactField->SetToolTipText(LOCTEXT("ContactTooltip",
+			"Only if you'd like us to ask you more or tell you when it's fixed. Leave it empty to stay anonymous."));
+		if (Feedback)
+		{
+			ContactField->SetText(FText::FromString(Feedback->GetRememberedContact()));
+		}
+		AddRow(*Stack, ContactField, 4.0f);
+
+		PrivacyText =MakeWindowText(Tree, TEXT("FeedbackPrivacy"), PrivacyNote(), AcTextStyle::EAcTextRole::Caption, true);
 		AddRow(*Stack, PrivacyText, 14.0f);
+
+		// #7489: shown only after a send failed, at the foot of the window where the scroll brings it.
+		UVerticalBox* Fallback = Tree.ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("FeedbackFallback"));
+		FallbackText = MakeWindowText(Tree, TEXT("FeedbackFallbackText"), FText::GetEmpty(), AcTextStyle::EAcTextRole::Body, false);
+		AddRow(*Fallback, FallbackText, 0.0f);
+		UHorizontalBox* FallbackActions = Tree.ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(),
+			TEXT("FeedbackFallbackActions"));
+		SaveReportButton = Tree.ConstructWidget<UAcUiButton>(UAcUiButton::StaticClass(), TEXT("FeedbackSaveReport"));
+		SaveReportButton->SetRole(EAcUiButtonRole::Secondary);
+		SaveReportButton->SetLabel(LOCTEXT("SaveReport", "Save report"));
+		SaveReportButton->SetTooltip(LOCTEXT("SaveReportTooltip",
+			"Saves your report, with its screenshot and log, in a folder on this computer and opens it. The report's text "
+			"is copied too, so you can paste it anywhere, such as Discord."), true);
+		SaveReportButton->OnPayloadClicked().AddUObject(this, &UAcFeedbackWidget::HandleSaveReportClicked);
+		if (UHorizontalBoxSlot* SaveSlot = FallbackActions->AddChildToHorizontalBox(SaveReportButton))
+		{
+			SaveSlot->SetPadding(FMargin(0.0f, 0.0f, AcUiKitMetrics::ConfirmationButtonGap, 0.0f));
+			SaveSlot->SetVerticalAlignment(VAlign_Center);
+		}
+		PostIssueButton = Tree.ConstructWidget<UAcUiButton>(UAcUiButton::StaticClass(), TEXT("FeedbackPostIssue"));
+		PostIssueButton->SetRole(EAcUiButtonRole::Secondary);
+		PostIssueButton->SetLabel(LOCTEXT("PostIssue", "Post on GitHub"));
+		PostIssueButton->SetTooltip(LOCTEXT("PostIssueTooltip",
+			"Opens a new issue on Mattekar's public GitHub page in your browser, with your message filled in. Anyone can "
+			"read it. Your screenshot and log are saved on this computer too, for you to add if you choose."), true);
+		PostIssueButton->OnPayloadClicked().AddUObject(this, &UAcFeedbackWidget::HandlePostIssueClicked);
+		if (UHorizontalBoxSlot* PostSlot = FallbackActions->AddChildToHorizontalBox(PostIssueButton))
+		{
+			PostSlot->SetVerticalAlignment(VAlign_Center);
+		}
+		AddRow(*Fallback, FallbackActions, 8.0f);
+		Fallback->SetVisibility(ESlateVisibility::Collapsed);
+		FallbackBox = Fallback;
+		AddRow(*Stack, Fallback, 14.0f);
 
 		UHorizontalBox* Actions = Tree.ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("FeedbackFooterActions"));
 		CancelButton = Tree.ConstructWidget<UAcUiButton>(UAcUiButton::StaticClass(), TEXT("FeedbackCancel"));
@@ -217,6 +288,8 @@ void UAcFeedbackWidget::Begin(const EAcFeedbackKind InKind, const FString& Messa
 		MessageArea->SetText(FText::FromString(Message.Left(AcFeedback::MaximumMessageLength)));
 	}
 	Status = FText::GetEmpty();
+	StatusTone = EAcUiTone::Warning;
+	bFallbackOffered = false;
 	ApplyKind();
 	Refresh();
 }
@@ -242,9 +315,40 @@ void UAcFeedbackWidget::ApplyKind()
 	PromptText->SetText(bBug
 		? LOCTEXT("PromptBug", "What happened, and what did you expect to happen?")
 		: LOCTEXT("PromptFeedback", "What would you like to tell us?"));
-	// A bug report needs the log far more often than an idea does.
+	// A bug report needs the log and the screenshot far more often than an idea does: both start ticked for a bug
+	// (the player may untick them) and unticked for an idea. A screenshot that couldn't be taken stays off.
 	LogCheck->SetIsChecked(bBug);
+	if (ScreenshotCheck)
+	{
+		const bool bShotTaken = Feedback && Feedback->GetScreenshot();
+		ScreenshotCheck->SetIsChecked(bBug && bShotTaken);
+	}
+	ApplyPreview();
 	RequestLayoutSettle();
+}
+
+void UAcFeedbackWidget::ApplyAttachWarning()
+{
+	if (!AttachWarningText)
+	{
+		return;
+	}
+	// Only a bug report, and only for what the player could have attached: no warning for a screenshot that
+	// couldn't be taken.
+	const bool bBug = Kind == EAcFeedbackKind::Bug;
+	const bool bScreenshotMissing = bBug && ScreenshotCheck && ScreenshotCheck->GetIsEnabled() && !ScreenshotCheck->IsChecked();
+	const bool bLogMissing = bBug && !IsLogAttached();
+	const bool bShow = bScreenshotMissing || bLogMissing;
+	if (bShow)
+	{
+		AttachWarningText->SetText(AttachWarning(bScreenshotMissing, bLogMissing));
+	}
+	const ESlateVisibility WarningVisibility = bShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed;
+	if (AttachWarningText->GetVisibility() != WarningVisibility)
+	{
+		AttachWarningText->SetVisibility(WarningVisibility);
+		RequestLayoutSettle();
+	}
 }
 
 void UAcFeedbackWidget::ApplyPreview()
@@ -263,8 +367,7 @@ void UAcFeedbackWidget::ApplyPreview()
 	}
 	if (Shot && !PreviewTexture)
 	{
-		// A fresh window starts with the player's last screenshot choice; later passes keep what they ticked.
-		ScreenshotCheck->SetIsChecked(Feedback->WantsScreenshot());
+		// ApplyKind sets whether it starts ticked; this only renders the preview.
 		PreviewTexture = FImageUtils::CreateTexture2DFromImage(FImageView(Shot->Pixels.GetData(), Shot->Size.X, Shot->Size.Y));
 		if (PreviewTexture)
 		{
@@ -281,6 +384,7 @@ void UAcFeedbackWidget::ApplyPreview()
 		PreviewBox->SetVisibility(PreviewVisibility);
 		RequestLayoutSettle();
 	}
+	ApplyAttachWarning();
 }
 
 void UAcFeedbackWidget::ApplySendState()
@@ -329,13 +433,41 @@ void UAcFeedbackWidget::ApplySendState()
 	}
 	else
 	{
-		WindowChrome->SetStatus(Status, EAcUiTone::Warning);
+		WindowChrome->SetStatus(Status, StatusTone);
+	}
+	ApplyFallback();
+}
+
+void UAcFeedbackWidget::ApplyFallback()
+{
+	if (!FallbackBox || !PostIssueButton)
+	{
+		return;
+	}
+	const bool bShow = bFallbackOffered && Feedback && Feedback->HasUnsentReport();
+	const ESlateVisibility BoxVisibility = bShow ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed;
+	// The issue page is offered only where one is configured.
+	const ESlateVisibility PostVisibility = bShow && Feedback->CanOpenIssue() ? ESlateVisibility::Visible
+		: ESlateVisibility::Collapsed;
+	if (PostIssueButton->GetVisibility() != PostVisibility)
+	{
+		PostIssueButton->SetVisibility(PostVisibility);
+	}
+	if (FallbackBox->GetVisibility() != BoxVisibility)
+	{
+		FallbackBox->SetVisibility(BoxVisibility);
+		RequestLayoutSettle();
+		if (bShow && Scroll)
+		{
+			Scroll->ScrollToEnd();
+		}
 	}
 }
 
 void UAcFeedbackWidget::SetStatus(const FText& Text, const EAcUiTone Tone)
 {
 	Status = Text;
+	StatusTone = Tone;
 	if (WindowChrome)
 	{
 		WindowChrome->SetStatus(Text, Tone);
@@ -368,11 +500,74 @@ void UAcFeedbackWidget::ShowSendResult(const EAcFeedbackSendResult Result)
 		Text = LOCTEXT("Refused", "The report service didn't take your report. Try again later.");
 		break;
 	case EAcFeedbackSendResult::NetworkError:
-		Text = LOCTEXT("NetworkError", "Couldn't reach the report service. Check your connection and try again.");
+		Text = LOCTEXT("NetworkError", "Couldn't reach the report service.");
 		break;
 	}
 	Status = Text;
+	StatusTone = EAcUiTone::Warning;
+	// #7489: a report built but not taken is the player's to keep or post another way.
+	bFallbackOffered = Result == EAcFeedbackSendResult::NetworkError || Result == EAcFeedbackSendResult::Refused ||
+		Result == EAcFeedbackSendResult::TooLarge;
+	if (FallbackText)
+	{
+		FallbackText->SetText(Result == EAcFeedbackSendResult::NetworkError
+			? LOCTEXT("FallbackBlocked",
+				"Something on this computer or network may be blocking it: an ad blocker, a filter on your network such as "
+				"Pi-hole, a firewall, or your antivirus's web protection. You can try again, or keep your report and send "
+				"it another way.")
+			: LOCTEXT("FallbackOther", "You can keep your report and send it another way."));
+	}
 	ApplySendState();
+}
+
+bool UAcFeedbackWidget::IsFallbackShown() const
+{
+	return FallbackBox && FallbackBox->GetVisibility() != ESlateVisibility::Collapsed;
+}
+
+FText UAcFeedbackWidget::GetFallbackText() const
+{
+	return IsFallbackShown() && FallbackText ? FallbackText->GetText() : FText::GetEmpty();
+}
+
+void UAcFeedbackWidget::HandleSaveReportClicked(UAcUiButton& Button, const FAcUiPayload& Payload)
+{
+	(void)Button;
+	(void)Payload;
+	FString Folder;
+	if (Feedback && Feedback->SaveUnsentReport(Folder))
+	{
+		SetStatus(LOCTEXT("Saved", "Your report is saved in the folder that opened, and its text is copied."), EAcUiTone::Muted);
+	}
+	else
+	{
+		SetStatus(LOCTEXT("NotSaved", "Your report couldn't be saved."), EAcUiTone::Warning);
+	}
+}
+
+void UAcFeedbackWidget::HandlePostIssueClicked(UAcUiButton& Button, const FAcUiPayload& Payload)
+{
+	(void)Button;
+	(void)Payload;
+	bool bSaved = false;
+	if (Feedback && Feedback->OpenIssueForUnsentReport(bSaved))
+	{
+		if (bSaved)
+		{
+			SetStatus(LOCTEXT("IssueOpened",
+				"GitHub opened in your browser. Your screenshot and log are in the folder that opened, to add if you choose."),
+				EAcUiTone::Muted);
+		}
+		else
+		{
+			SetStatus(LOCTEXT("IssueOpenedNotSaved",
+				"GitHub opened in your browser, but your screenshot and log couldn't be saved."), EAcUiTone::Warning);
+		}
+	}
+	else
+	{
+		SetStatus(LOCTEXT("IssueNotOpened", "Your browser couldn't be opened. Try Save report instead."), EAcUiTone::Warning);
+	}
 }
 
 FString UAcFeedbackWidget::GetMessage() const
@@ -388,6 +583,21 @@ bool UAcFeedbackWidget::IsScreenshotAttached() const
 bool UAcFeedbackWidget::IsLogAttached() const
 {
 	return LogCheck && LogCheck->IsChecked();
+}
+
+FString UAcFeedbackWidget::GetContact() const
+{
+	return ContactField ? ContactField->GetText().ToString() : FString();
+}
+
+bool UAcFeedbackWidget::IsAttachWarningShown() const
+{
+	return AttachWarningText && AttachWarningText->GetVisibility() != ESlateVisibility::Collapsed;
+}
+
+FText UAcFeedbackWidget::GetAttachWarningText() const
+{
+	return IsAttachWarningShown() ? AttachWarningText->GetText() : FText::GetEmpty();
 }
 
 FText UAcFeedbackWidget::GetStatusText() const
@@ -416,11 +626,16 @@ void UAcFeedbackWidget::HandleScreenshotChanged(UAcUiCheckBox& CheckBox, const b
 {
 	(void)CheckBox;
 	(void)Payload;
-	if (Feedback)
-	{
-		Feedback->RememberScreenshotChoice(bChecked);
-	}
+	(void)bChecked;
 	ApplyPreview();
+}
+
+void UAcFeedbackWidget::HandleLogChanged(UAcUiCheckBox& CheckBox, const bool bChecked, const FAcUiPayload& Payload)
+{
+	(void)CheckBox;
+	(void)bChecked;
+	(void)Payload;
+	ApplyAttachWarning();
 }
 
 void UAcFeedbackWidget::HandleSendClicked(UAcUiButton& Button, const FAcUiPayload& Payload)
@@ -432,7 +647,9 @@ void UAcFeedbackWidget::HandleSendClicked(UAcUiButton& Button, const FAcUiPayloa
 		return;
 	}
 	Status = FText::GetEmpty();
-	Feedback->SendFromWindow(Kind, GetMessage(), IsScreenshotAttached(), IsLogAttached());
+	StatusTone = EAcUiTone::Warning;
+	bFallbackOffered = false;
+	Feedback->SendFromWindow(Kind, GetMessage(), GetContact(), IsScreenshotAttached(), IsLogAttached());
 	ApplySendState();
 }
 

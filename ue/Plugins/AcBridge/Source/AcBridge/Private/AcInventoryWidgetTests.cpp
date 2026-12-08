@@ -392,6 +392,49 @@ bool FAcInventoryEscapeOrderTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// #7487: a click on one pack item selects it in game too (the target frame and its Examine follow it), as retail's
+// click does; a Ctrl click that starts a bulk selection selects nothing in game.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcInventoryClickSelectsInGameTest,
+	"Mattekar.UI.Inventory.ClickSelectsInGame",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcInventoryClickSelectsInGameTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcInventoryWidgetTests;
+	FHudLayoutTestViewport Viewport;
+	UAcInventoryDomain* Domain = nullptr;
+	UAcUiWindowManager* WindowManager = nullptr;
+	UAcInventoryWidget* Inventory = OpenInventory(*this, Viewport, Domain, WindowManager);
+	if (Inventory == nullptr)
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { Inventory->RemoveFromParent(); };
+	TArray<TPair<uint32, uint32>> Commands;
+	FAcInventoryDomainTestAccess::RecordObjectCommands(*Domain, Commands);
+	constexpr int64 KitIid = 0x80000041;
+	Publish(*Domain->GetModel(), {MakeItem(0x80000040, TEXT("Pyreal"), PlayerIid, 0, 40),
+		MakeItem(KitIid, TEXT("Healing Kit"), PlayerIid, 1)});
+	const TObjectPtr<UAcInventoryItemWidget>* KitWidget = FAcInventoryWidgetTestAccess::Items(*Inventory).FindByPredicate(
+		[](const TObjectPtr<UAcInventoryItemWidget>& Widget) { return Widget && Widget->GetItemIid() == KitIid; });
+	UAcUiItemSlot* Tile = nullptr;
+	if (KitWidget != nullptr && *KitWidget != nullptr)
+	{
+		(*KitWidget)->ForEachKitControl([&Tile](UWidget& Control) { Tile = Tile ? Tile : Cast<UAcUiItemSlot>(&Control); });
+	}
+	if (!TestNotNull(TEXT("the healing kit has its tile"), Tile))
+	{
+		return false;
+	}
+	Tile->OnSlotClicked().Broadcast(*Tile, Tile->GetPayload());
+	TestTrue(TEXT("a click selects the item in game"), Commands.Num() == 1 &&
+		Commands[0].Key == static_cast<uint32>(AC_USE_VERB_SELECT) && Commands[0].Value == static_cast<uint32>(KitIid));
+	TestFalse(TEXT("a Ctrl click starts a bulk selection, no single one"), Inventory->SelectItemFromInput(KitIid, true, false));
+	TestTrue(TEXT("selecting"), FAcInventoryWidgetTestAccess::IsSelectionMode(*Inventory));
+	return true;
+}
+
 // Giving a stack with nobody to give it to says so at once, rather than asking how many first.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcInventoryGiveNeedsTargetTest,
 	"Mattekar.UI.Inventory.GiveNeedsTarget",

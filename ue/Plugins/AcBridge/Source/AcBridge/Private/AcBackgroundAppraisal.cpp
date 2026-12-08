@@ -3,6 +3,7 @@
 #include "AcBackgroundAppraisal.h"
 
 #include "AcUiInventoryModel.h"
+#include "Math/UnrealMathUtility.h"
 #include "ac_bridge_protocol.h"
 
 EAcBackgroundAppraisalHold FAcBackgroundAppraisalQueue::GateHold(const FAcBackgroundAppraisalGate& Gate)
@@ -28,6 +29,28 @@ EAcBackgroundAppraisalHold FAcBackgroundAppraisalQueue::GateHold(const FAcBackgr
 		return EAcBackgroundAppraisalHold::AdminTarget;
 	}
 	return EAcBackgroundAppraisalHold::None;
+}
+
+const TCHAR* FAcBackgroundAppraisalQueue::HoldName(EAcBackgroundAppraisalHold Hold)
+{
+	switch (Hold)
+	{
+	case EAcBackgroundAppraisalHold::None: return TEXT("None");
+	case EAcBackgroundAppraisalHold::InFlight: return TEXT("InFlight");
+	case EAcBackgroundAppraisalHold::IncompleteSnapshot: return TEXT("IncompleteSnapshot");
+	case EAcBackgroundAppraisalHold::InputDisabled: return TEXT("InputDisabled");
+	case EAcBackgroundAppraisalHold::OperationPending: return TEXT("OperationPending");
+	case EAcBackgroundAppraisalHold::PlayerCommand: return TEXT("PlayerCommand");
+	case EAcBackgroundAppraisalHold::AdminTarget: return TEXT("AdminTarget");
+	case EAcBackgroundAppraisalHold::Pacing: return TEXT("Pacing");
+	}
+	return TEXT("Unknown");
+}
+
+bool FAcBackgroundAppraisalQueue::IsGateHold(EAcBackgroundAppraisalHold Hold)
+{
+	return Hold != EAcBackgroundAppraisalHold::None && Hold != EAcBackgroundAppraisalHold::InFlight &&
+		Hold != EAcBackgroundAppraisalHold::Pacing;
 }
 
 bool FAcBackgroundAppraisalQueue::NeedsAppraisal(const FAcUiInventoryDetail* Detail)
@@ -76,6 +99,8 @@ void FAcBackgroundAppraisalQueue::SetHovered(int64 Iid, double Now)
 	{
 		HoveredIid = Iid;
 		HoverSinceSeconds = Now;
+		// #7488: a fresh hover is the player asking again, whether or not the item has an Inspect.
+		Unanswered.Remove(Iid);
 	}
 }
 
@@ -87,9 +112,10 @@ void FAcBackgroundAppraisalQueue::ClearHovered(int64 Iid)
 	}
 }
 
-void FAcBackgroundAppraisalQueue::ForgetUnanswered()
+bool FAcBackgroundAppraisalQueue::IsGivenUp(int64 Iid, double Now) const
 {
-	UnansweredAttempts.Reset();
+	const FUnanswered* Entry = Unanswered.Find(Iid);
+	return Entry != nullptr && Entry->Attempts >= MaxAttempts && Now < Entry->RetryAfterSeconds;
 }
 
 int64 FAcBackgroundAppraisalQueue::GetDwellingHoveredIid(double Now) const
@@ -104,7 +130,7 @@ bool FAcBackgroundAppraisalQueue::IsWanted(const UAcUiInventoryModel& Model, int
 	{
 		return false;
 	}
-	if (const int32* Attempts = UnansweredAttempts.Find(Iid); Attempts != nullptr && *Attempts >= MaxAttempts)
+	if (IsGivenUp(Iid, Now))
 	{
 		return false;
 	}
@@ -224,7 +250,7 @@ EAcBackgroundAppraisalHold FAcBackgroundAppraisalQueue::Next(const UAcUiInventor
 	{
 		return EAcBackgroundAppraisalHold::Pacing;
 	}
-	if (IsWorldWanted(Focus.WorldIid))
+	if (IsWorldWanted(Focus.WorldIid, Now))
 	{
 		OutIid = Focus.WorldIid;
 		return EAcBackgroundAppraisalHold::None;
@@ -289,14 +315,14 @@ void FAcBackgroundAppraisalQueue::NoteAck(uint32 Seq, uint32 Result, double Now)
 	}
 }
 
-bool FAcBackgroundAppraisalQueue::IsWorldWanted(int64 Iid) const
+bool FAcBackgroundAppraisalQueue::IsWorldWanted(int64 Iid, double Now) const
 {
-	return Iid > 0 && !IsInFlight(Iid) && !IsGivenUp(Iid);
+	return Iid > 0 && !IsInFlight(Iid) && !IsGivenUp(Iid, Now);
 }
 
 void FAcBackgroundAppraisalQueue::NoteAppraisal(int64 Iid, double Now)
 {
-	UnansweredAttempts.Remove(Iid);
+	Unanswered.Remove(Iid);
 	if (Stage != EStage::Idle && Iid == InFlightIid)
 	{
 		Finish(EOutcome::Answered, Now);
@@ -315,7 +341,15 @@ void FAcBackgroundAppraisalQueue::Finish(EOutcome Outcome, double Now)
 {
 	if (Outcome == EOutcome::Unanswered)
 	{
-		++UnansweredAttempts.FindOrAdd(InFlightIid);
+		// #7488: given up for a while, never for good: the wait doubles with each miss past MaxAttempts.
+		FUnanswered& Entry = Unanswered.FindOrAdd(InFlightIid);
+		++Entry.Attempts;
+		if (Entry.Attempts >= MaxAttempts)
+		{
+			const int32 Doublings = FMath::Min(Entry.Attempts - MaxAttempts, 8);
+			Entry.RetryAfterSeconds = Now + FMath::Min(GiveUpRetrySeconds * static_cast<double>(1 << Doublings),
+				GiveUpRetryMaxSeconds);
+		}
 	}
 	Stage = EStage::Idle;
 	InFlightIid = 0;

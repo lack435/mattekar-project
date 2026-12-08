@@ -416,6 +416,9 @@ namespace
 		int32 Issued = 0;
 		bool bAwaiting = false;
 		bool bSettled = false;
+		// ui: each frame is captured in-process, scene plus Slate, as ac.Screenshot ui does. Original View
+		// draws its world in the Slate layer, so a viewport burst of it is black.
+		bool bUi = false;
 		double IssuedAt = 0.0;
 		FString Stem;
 		TArray<FString> ExpectedFiles;
@@ -458,6 +461,27 @@ namespace
 				GBurst.Issued, GBurst.Count, *GBurst.Stem);
 			AbortBurst();
 			return false;
+		}
+		if (GBurst.bUi)
+		{
+			if (GBurst.Issued >= GBurst.Count)
+			{
+				UE_LOG(LogAcBridge, Display, TEXT("ac.ScreenshotBurst done: %d frames -> %s_NN"), GBurst.Count, *GBurst.Stem);
+				ResetBurst();
+				return false;
+			}
+			FString Path;
+			FString Error;
+			if (!AcScreenshot::CaptureGameViewport(GEngine->GameViewport.Get(), *AcScreenshot::FindMode(TEXT("ui")),
+				FString::Printf(TEXT("%s_%02d"), *GBurst.Stem, GBurst.Issued), Path, Error))
+			{
+				UE_LOG(LogAcBridge, Warning, TEXT("ac.ScreenshotBurst aborted: frame %d refused: %s -> %s_NN"),
+					GBurst.Issued, *Error, *GBurst.Stem);
+				ResetBurst();
+				return false;
+			}
+			++GBurst.Issued;
+			return true;
 		}
 		if (GBurst.bAwaiting)
 		{
@@ -522,8 +546,9 @@ namespace
 
 	FAutoConsoleCommand GAcScreenshotBurstCmd(
 		TEXT("ac.ScreenshotBurst"),
-		TEXT("ac.ScreenshotBurst [count] [interval_seconds] [stem] -- capture count viewport "
-			"frames at least interval_seconds apart as <stem>_NN.png (defaults 16, 0.25, ac_burst)."),
+		TEXT("ac.ScreenshotBurst [count] [interval_seconds] [stem] [viewport|ui] -- capture count "
+			"frames at least interval_seconds apart as <stem>_NN.png (defaults 16, 0.25, ac_burst, viewport). "
+			"ui captures the scene with the Slate layer, where Original View draws."),
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 		{
 			AbortBurst();  // a new burst replaces any running one, outstanding request included
@@ -534,6 +559,7 @@ namespace
 			// <stem>_NN paths (and the delete above them) stay inside Saved/Screenshots.
 			GBurst.Stem = AcScreenshot::SanitizeFileStem(
 				Args.Num() > 2 ? Args[2] : FString(TEXT("ac_burst")));
+			GBurst.bUi = Args.Num() > 3 && Args[3].Equals(TEXT("ui"), ESearchCase::IgnoreCase);
 			GBurst.Processed = FScreenshotRequest::OnScreenshotRequestProcessed().AddLambda([]()
 			{
 				GBurst.bAwaiting = false;

@@ -1,5 +1,6 @@
 #include "AcCaptureBackground.h"
 
+#include "AcCaptureShowFlags.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Engine/TextureRenderTarget2D.h"
@@ -141,9 +142,10 @@ bool AcSetNeutralCaptureSource(USceneCaptureComponent2D& Capture, UTextureRender
 	// Without lighting the view is the unlit view mode, which also turns exposure off (IsAutoExposureDebugMode);
 	// without the tonemapper the final colour is only gamma encoded (BuildCommonPermutationDomain), by the target's
 	// display gamma: 2.2 for an 8-bit target, whose sRGB write then encodes it a second time and washes the colour
-	// out toward white. A display gamma of 1 leaves the one encoding to the target.
-	Capture.ShowFlags.SetLighting(false);
-	Capture.ShowFlags.SetTonemapper(!bTranslucent);
+	// out toward white. A display gamma of 1 leaves the one encoding to the target. (A Shipping build fixes the
+	// tonemapper on; these captures are editor and development tooling.)
+	const FAcCaptureShowFlag NeutralFlags[] = {{TEXT("Lighting"), false}, {TEXT("Tonemapper"), !bTranslucent}};
+	AcSetCaptureShowFlags(Capture, NeutralFlags);
 	Capture.CaptureSource = bTranslucent ? SCS_FinalColorLDR : SCS_BaseColor;
 	if (bTranslucent)
 	{

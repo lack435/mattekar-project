@@ -34,6 +34,8 @@ struct FAcFeedbackDraft
 {
 	EAcFeedbackKind Kind = EAcFeedbackKind::Feedback;
 	FString Message;
+	/** How the player may be reached (optional): an e-mail address, a Discord or Reddit name. */
+	FString Contact;
 	bool bIncludeLog = false;
 	/** A JPEG the player chose to attach; empty for none. */
 	TArray<uint8> ScreenshotJpeg;
@@ -82,28 +84,55 @@ public:
 	UAcFeedbackWidget* GetWindow() const { return Window.Get(); }
 	/** The screenshot taken when the window opened, or null (none could be taken). */
 	const AcFeedback::FScreenshot* GetScreenshot() const { return Screenshot.IsSet() ? &Screenshot.GetValue() : nullptr; }
-	/** Whether the player last chose to attach a screenshot (off until they do). */
-	bool WantsScreenshot() const { return bAttachScreenshot; }
-	void RememberScreenshotChoice(bool bAttach);
-	/** The window's Send: the window shows how it ended; a report sent closes it and says so. */
-	void SendFromWindow(EAcFeedbackKind Kind, const FString& Message, bool bAttachScreenshotNow, bool bIncludeLog);
+	/** The contact the player last sent with a report (empty until they give one), for the next window. */
+	const FString& GetRememberedContact() const { return RememberedContact; }
+	/** The window's Send: the window shows how it ended; a report sent closes it, says so and remembers Contact. */
+	void SendFromWindow(EAcFeedbackKind Kind, const FString& Message, const FString& Contact, bool bAttachScreenshotNow,
+		bool bIncludeLog);
 	/** The window's Close hook (OpenWindow registers it on the world's window manager). */
 	void RegisterWindowHooks(UAcUiWindowManager& WindowManager);
+
+	/**
+	 * #7489: the last report did not reach Sentry (it could not be reached, or refused or was too large) and is still
+	 * held, attachments and all, for the player to keep or post another way. The next send or the window closing
+	 * forgets it.
+	 */
+	bool HasUnsentReport() const { return UnsentReport.IsSet() && !bSending; }
+	/**
+	 * Save the unsent report in a folder of its own under the game's Saved/Feedback (report.txt and its attachments),
+	 * put report.txt's text on the clipboard and open the folder. Saved once: a second call opens the same folder.
+	 * False when there is nothing to save or it could not be written.
+	 */
+	bool SaveUnsentReport(FString& OutFolder);
+	/** A public issue page is configured ([Mattekar.Feedback] IssueUrl) for an unsent report to go to. */
+	bool CanOpenIssue() const;
+	/**
+	 * Save the unsent report (so its screenshot and log are at hand), then open a new issue with its text filled in.
+	 * False when the page could not be opened; bOutSaved says whether the files were written.
+	 */
+	bool OpenIssueForUnsentReport(bool& bOutSaved);
+	/** Write the unsent report's files into Folder; OutText is report.txt's text. */
+	bool WriteUnsentReport(const FString& Folder, FString& OutText) const;
 
 #if WITH_DEV_AUTOMATION_TESTS
 	/** A subsystem a test made: it reads and writes no settings file. */
 	void DetachSettingsForTesting() { bSettingsDetached = true; }
 	void SetScreenshotForTesting(const AcFeedback::FScreenshot* Shot);
 	void SetHistoryForTesting(const AcFeedback::FSendHistory& InHistory) { History = InHistory; }
+	void SetUnsentReportForTesting(const AcFeedback::FReport& Report, const FString& EventId);
+	void SetIssueUrlForTesting(const FString& Url) { IssueUrlOverride = Url; }
 #endif
 
 private:
 	bool ResolveDsn(AcFeedback::FDsn& OutDsn) const;
+	FString GetIssueUrl() const;
+	void ForgetUnsentReport();
 	AcFeedback::FRedactor MakeRedactor() const;
 	void FillReport(AcFeedback::FReport& Report) const;
 	void Finish(EAcFeedbackSendResult Result, bool bReachedServer);
 	void LoadHistory();
 	void SaveHistory() const;
+	void RememberContact(const FString& Contact);
 	void TakeScreenshot(UWorld& World);
 	/** A world torn down takes the window shown in it along (PIE's end, a travel). */
 	void HandleWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);
@@ -118,7 +147,14 @@ private:
 	TWeakObjectPtr<UAcFeedbackWidget> Window;
 	TWeakObjectPtr<UAcUiWindowManager> HookedWindowManager;
 	TOptional<AcFeedback::FScreenshot> Screenshot;
-	bool bAttachScreenshot = false;
+	FString RememberedContact;
+	/** #7489: the report on its way, kept until it is sent; then the one that was not. */
+	TOptional<AcFeedback::FReport> UnsentReport;
+	FString UnsentEventId;
+	/** Where the unsent report was saved, once it was. */
+	FString UnsentFolder;
+	/** A test's issue page instead of the configured one. */
+	FString IssueUrlOverride;
 	bool bSettingsDetached = false;
 	FDelegateHandle WorldCleanupHandle;
 };

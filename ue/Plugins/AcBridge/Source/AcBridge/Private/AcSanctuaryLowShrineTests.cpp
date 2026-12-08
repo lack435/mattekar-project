@@ -9,6 +9,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "AcSavedMeshSlotTestHelpers.h"
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
@@ -53,9 +54,9 @@ bool FAcSanctuaryLowShrineTest::RunTest(const FString&)
 		Owner->SetActorTransform(FTransform(FRotator(0, 137, 0), FVector(3000000, -2300000, 7000)));
 		UMaterialInterface* Original = Source->GetMaterial(0);
 		UMaterialInterface* Finish = Mesh->GetMaterial(0);
-		Mesh->SetMaterial(0, nullptr);
+		SetSavedMeshSlot(*Mesh, 0, nullptr);
 		const TArray<UStaticMeshComponent*> Missing = AcCragstoneStructures::Attach(*Source, ExteriorIdentity);
-		Mesh->SetMaterial(0, Finish);
+		SetSavedMeshSlot(*Mesh, 0, Finish);
 		TestTrue(TEXT("Missing finish preserves native and permits retry"), Missing.IsEmpty() && Source->IsVisible() &&
 			!Source->ComponentHasTag(TEXT("CragstoneAuthoredBound")));
 		const TArray<UStaticMeshComponent*> Pieces = AcCragstoneStructures::Attach(*Source, ExteriorIdentity);

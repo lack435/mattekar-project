@@ -10,6 +10,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "StaticMeshResources.h"
+#include "AcSavedMeshSlotTestHelpers.h"
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
@@ -71,9 +72,9 @@ bool FAcSanctuaryFloatingBridgesTest::RunTest(const FString& Parameters)
 		Owner->SetActorTransform(FTransform(FRotator(0, 137, 0), FVector(3000000, -2300000, 7000)));
 		UMaterialInterface* Original = Source->GetMaterial(0);
 		UMaterialInterface* Finish = Expected->GetMaterial(0);
-		Expected->SetMaterial(0, nullptr);
+		SetSavedMeshSlot(*Expected, 0, nullptr);
 		const TArray<UStaticMeshComponent*> Missing = AcCragstoneStructures::Attach(*Source, Identity);
-		Expected->SetMaterial(0, Finish);
+		SetSavedMeshSlot(*Expected, 0, Finish);
 		TestTrue(TEXT("Incomplete bridge stays native and retryable"), Missing.IsEmpty() && Source->IsVisible() &&
 			!Source->ComponentHasTag(TEXT("CragstoneAuthoredBound")));
 		const TArray<UStaticMeshComponent*> Pieces = AcCragstoneStructures::Attach(*Source, Identity);

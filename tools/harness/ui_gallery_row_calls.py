@@ -509,6 +509,15 @@ ROW_CALLS = {
         "call_tool", _console("ac.Feedback.Open bug The bank door in Holtburg does not open when I use it."), "ok",
         (_console("ac.Feedback.Open close"),), "ok",
         setup=(_console("ac.Feedback.DevDsn http://gallery@127.0.0.1:9/1"),)),
+    # #7489: Send pressed against that closed port: the report cannot reach the service, and the window offers to save
+    # it or post it on GitHub (the configured IssueUrl, which every build reads). Nothing is pressed after Send.
+    ("Feedback", "send_failed"): RowCall(
+        "call_tool", _console("ac.Feedback.Open bug The bank door in Holtburg does not open when I use it."), "ok",
+        (_console("ac.Feedback.Open close"),), "ok",
+        setup=(_console("ac.Feedback.DevDsn http://gallery@127.0.0.1:9/1"), _console("ac.Feedback.ResetLimits")),
+        then=(_console("ac.Ui click Feedback FeedbackSend"),),
+        # The window's text is the player's (ac_ui text skips it); a scroll to Save is refused while it is hidden.
+        wait=("ac_ui", {"action": "scroll", "id": "Feedback", "widget": "FeedbackSaveReport"}, "scrolled")),
     # #4956, the Map's right-click menu and marker dialog, driven by ac.Map.MarkerMenu (a right click at the map's
     # middle) and ac.Ui on its entries. A spot's menu reads Copy coordinates (Item0), Add marker here (Item1), Add
     # marker where I stand; a marker's Edit marker (Item0), Remove marker (Item1).

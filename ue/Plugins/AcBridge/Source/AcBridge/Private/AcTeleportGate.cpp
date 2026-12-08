@@ -951,8 +951,8 @@ void UAcTeleportGate::TickHoldRelease(UWorld* World, const FAcTeleportState& T, 
 		{
 			// Keep the capture LIVE through the exit: the collapse is a GEOMETRY animation (the tunnel mesh
 			// shrinks away to a point in 3D), so freezing PortalRT here would leave only 2D tricks on a dead
-			// image -- which read as a wipe. The rig disables post-process MATERIALS on the capture, so the
-			// unbound WorldWarp blendable can't double-warp the live portal. Capture the current (normal)
+			// image -- which read as a wipe. The rig neutralises the unbound WorldWarp blendable in the
+			// capture's own view, so it can't double-warp the live portal. Capture the current (normal)
 			// FOV as the ramp target so SetFOV lands back exactly where normal camera control expects it.
 			// (No FOV capture: the exit is a screen-space remap now, so the camera is never touched.)
 			// Exit-sync instrumentation (ADR 0012 P2): stamped with GetTickCount -- the SAME clock the

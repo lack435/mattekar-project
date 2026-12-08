@@ -11,6 +11,7 @@
 #include "Misc/ScopeExit.h"
 #include "StaticMeshResources.h"
 #include "UObject/Package.h"
+#include "AcSavedMeshSlotTestHelpers.h"
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
@@ -97,8 +98,8 @@ bool FAcSanctuaryDropWatchtowerTest::RunTest(const FString& Parameters)
 	UStaticMesh* Incomplete = Meshes.Last();
 	UMaterialInterface* Finish = Incomplete->GetMaterial(0);
 	const bool bWasDirty = Incomplete->GetOutermost()->IsDirty();
-	ON_SCOPE_EXIT { Incomplete->SetMaterial(0, Finish); Incomplete->GetOutermost()->SetDirtyFlag(bWasDirty); };
-	Incomplete->SetMaterial(0, nullptr);
+	ON_SCOPE_EXIT { SetSavedMeshSlot(*Incomplete, 0, Finish); Incomplete->GetOutermost()->SetDirtyFlag(bWasDirty); };
+	SetSavedMeshSlot(*Incomplete, 0, nullptr);
 	UStaticMeshComponent* Fallback = MakeSource();
 	TestTrue(TEXT("Missing basement part keeps the exterior native too"), AcCragstoneStructures::Attach(*Fallback, 0x01003131).IsEmpty() &&
 		Fallback->IsVisible() && !Fallback->ComponentHasTag(TEXT("CragstoneAuthoredBound")));

@@ -349,4 +349,144 @@ bool FAcServerPathFollowerTest::RunTest(const FString&)
 		Slowing.IsSet() && Slowing->Forward < 300.0 && Slowing->Forward > 0.0);
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcServerPathRejoinHoldTest,
+	"Mattekar.Mirror.ServerPathRejoinHold",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcServerPathRejoinHoldTest::RunTest(const FString&)
+{
+	FAcServerPathTuning Tuning;
+	TOptional<FAcServerPathPose> Drawn;
+	// #7412 rejoin hold. ACE holds a creature still at 0 while it waits to swing; the client's sticky pull carries the
+	// simulation on to 600 with the player, and the body is drawn there. Then the server speaks again from behind it.
+	const FVector Pulled600(600.0, 0.0, 0.0);
+	const auto MakeQuietAttack = [&](FAcServerPathFollower& Follower, double& OutNow)
+	{
+		Follower.NoteRunSpeed(500.0);
+		Follower.Observe(FVector::ZeroVector, FQuat::Identity, 1, 200.0, Tuning);
+		Follower.Observe(FVector::ZeroVector, FQuat::Identity, 2, 200.2, Tuning);
+		for (OutNow = 200.3; OutNow < 203.0; OutNow += 1.0 / 60.0)
+		{
+			Follower.SetSticky(true, FVector(750.0, 0.0, 0.0), 7);
+			Follower.Sample(OutNow, Pulled600, Tuning);
+		}
+		Follower.SetSticky(false);
+	};
+	FAcServerPathFollower Rejoin;
+	double RejoinNow = 0.0;
+	MakeQuietAttack(Rejoin, RejoinNow);
+	Drawn = Rejoin.Sample(RejoinNow, Pulled600, Tuning);
+	TestTrue(TEXT("Rejoin: through the quiet attack the body is on the simulation"),
+		Drawn.IsSet() && FMath::IsNearlyEqual(Drawn->Location.X, 600.0, 1.0) &&
+		Rejoin.GetLastState() == EAcServerPathState::OnSimulation);
+	// The server's burst lands at 200, then runs on at 10 m/s: it reaches the body on its third position.
+	const double Resumed = RejoinNow;
+	double RejoinLowest = Drawn->Location.X;
+	double RejoinX = Drawn->Location.X;
+	bool bHeld = true;
+	int32 Count = 3;
+	for (const double ServerX : {200.0, 400.0, 700.0, 900.0})
+	{
+		const double Arrival = Resumed + 0.2 * (Count - 3);
+		Rejoin.Observe(FVector(ServerX, 0.0, 0.0), FQuat::Identity, Count++, Arrival, Tuning);
+		for (double Now = Arrival; Now < Arrival + 0.2 - 1.0e-6; Now += 1.0 / 60.0)
+		{
+			Drawn = Rejoin.Sample(Now, Pulled600, Tuning);
+			if (ServerX < 600.0)
+			{
+				bHeld &= Rejoin.GetLastState() == EAcServerPathState::RejoinHold;
+			}
+			if (Drawn.IsSet())
+			{
+				// Measured backward along +X since the last frame: a step back of any size is the artifact.
+				RejoinLowest = FMath::Min(RejoinLowest, Drawn->Location.X - RejoinX);
+				RejoinX = Drawn->Location.X;
+			}
+		}
+	}
+	TestTrue(TEXT("Rejoin: it stands while the server's path is still behind it"), bHeld);
+	TestTrue(TEXT("Rejoin: it never steps back"), RejoinLowest > -0.01);
+	// It stops there, still reporting its position (a quiet server just after an attack hands back to the simulation).
+	for (double Now = Resumed + 0.8; Now < Resumed + 1.6; Now += 1.0 / 60.0)
+	{
+		if (Now >= Resumed + 0.2 * (Count - 3) - 1.0e-6)
+		{
+			Rejoin.Observe(FVector(900.0, 0.0, 0.0), FQuat::Identity, Count, Now, Tuning);
+			++Count;
+		}
+		Drawn = Rejoin.Sample(Now, Pulled600, Tuning);
+	}
+	TestTrue(TEXT("Rejoin: once the path passes it, it follows the path on"),
+		Drawn.IsSet() && FMath::IsNearlyEqual(Drawn->Location.X, 900.0, 1.0) &&
+		Rejoin.GetLastState() != EAcServerPathState::RejoinHold);
+
+	// Swinging again at a target just behind the held body (550): judged from the held pose, the resumed point at 200
+	// read as past that target and handed the body back to the simulation. The hold keeps it standing.
+	FAcServerPathFollower Swinging;
+	double SwingingNow = 0.0;
+	MakeQuietAttack(Swinging, SwingingNow);
+	Swinging.SetSticky(true, FVector(550.0, 0.0, 0.0), 7);
+	Swinging.Observe(FVector(200.0, 0.0, 0.0), FQuat::Identity, 3, SwingingNow, Tuning);
+	bool bSwingingHeld = true;
+	for (double Now = SwingingNow; Now < SwingingNow + 0.15; Now += 1.0 / 60.0)
+	{
+		Drawn = Swinging.Sample(Now, Pulled600, Tuning);
+		bSwingingHeld &= Drawn.IsSet() && FMath::IsNearlyEqual(Drawn->Location.X, 600.0, 1.0) &&
+			Swinging.GetLastState() == EAcServerPathState::RejoinHold;
+	}
+	TestTrue(TEXT("Rejoin: a swing at a target behind the held body keeps the hold"), bSwingingHeld);
+
+	// The server speaks again already past the body: it follows at once, from where it stands.
+	FAcServerPathFollower Passed;
+	double PassedNow = 0.0;
+	MakeQuietAttack(Passed, PassedNow);
+	Passed.Observe(FVector(800.0, 0.0, 0.0), FQuat::Identity, 3, PassedNow, Tuning);
+	Drawn = Passed.Sample(PassedNow, Pulled600, Tuning);
+	TestTrue(TEXT("Rejoin: a path already past the body is followed at once"),
+		Drawn.IsSet() && FMath::IsNearlyEqual(Drawn->Location.X, 600.0, 1.0) &&
+		Passed.GetLastState() != EAcServerPathState::RejoinHold);
+	Drawn = Passed.Sample(PassedNow + 0.2, Pulled600, Tuning);
+	TestTrue(TEXT("Rejoin: and the body goes on toward it"), Drawn.IsSet() && Drawn->Location.X > 610.0);
+
+	// The server's path stops short of the body and stands there: after the hold times out it goes to the server.
+	FAcServerPathFollower Short400;
+	double ShortNow = 0.0;
+	MakeQuietAttack(Short400, ShortNow);
+	int32 ShortCount = 3;
+	double NextArrival = ShortNow;
+	bool bHeldToTimeout = true;
+	for (double Now = ShortNow; Now < ShortNow + 3.0; Now += 1.0 / 60.0)
+	{
+		if (Now >= NextArrival - 1.0e-6)
+		{
+			Short400.Observe(FVector(400.0, 0.0, 0.0), FQuat::Identity, ShortCount++, Now, Tuning);
+			NextArrival += 0.2;
+		}
+		Drawn = Short400.Sample(Now, Pulled600, Tuning);
+		if (Now < ShortNow + Tuning.RejoinHoldSeconds - 0.02)
+		{
+			bHeldToTimeout &= Drawn.IsSet() && FMath::IsNearlyEqual(Drawn->Location.X, 600.0, 1.0) &&
+				Short400.GetLastState() == EAcServerPathState::RejoinHold;
+		}
+	}
+	TestTrue(TEXT("Rejoin: it holds until the timeout"), bHeldToTimeout);
+	TestTrue(TEXT("Rejoin: then follows the server's path as before"),
+		Drawn.IsSet() && FMath::IsNearlyEqual(Drawn->Location.X, 400.0, 1.0) &&
+		Short400.GetLastState() != EAcServerPathState::RejoinHold);
+
+	// Off (RejoinHoldMs 0), the body steps back onto the server's path as before.
+	FAcServerPathTuning NoHold = Tuning;
+	NoHold.RejoinHoldSeconds = 0.0;
+	FAcServerPathFollower Unheld;
+	double UnheldNow = 0.0;
+	MakeQuietAttack(Unheld, UnheldNow);
+	Unheld.Observe(FVector(200.0, 0.0, 0.0), FQuat::Identity, 3, UnheldNow, NoHold);
+	for (double Now = UnheldNow; Now < UnheldNow + 0.5; Now += 1.0 / 60.0)
+	{
+		Drawn = Unheld.Sample(Now, Pulled600, NoHold);
+	}
+	TestTrue(TEXT("Rejoin off: it steps back toward the server"), Drawn.IsSet() && Drawn->Location.X < 500.0);
+	return true;
+}
 #endif

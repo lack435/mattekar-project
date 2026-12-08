@@ -2,8 +2,8 @@
   "schema": "mattekar.art-asset.v1",
   "asset_id": "menu-bar-icons",
   "display_name": "HUD menu-bar glyphs",
-  "authored_revision": 3,
-  "source_revision": "7fec0ee965333dfb2f7ca5a69a6fc84aac8f0032",
+  "authored_revision": 4,
+  "source_revision": "102240ad7e3c7c6269937506f69768017159e246",
   "status": "candidate",
   "provenance": "ProjectAuthored",
   "authors": [
@@ -15,10 +15,11 @@
     "source/assets/menu-bar-icons/sheets/journal-v2.png",
     "source/assets/menu-bar-icons/sheets/edithud-v1.png",
     "source/assets/menu-bar-icons/sheets/stance-v1.png",
+    "source/assets/menu-bar-icons/sheets/examine-v1.png",
     "source/assets/menu-bar-icons/mask-m-monogram.svg",
     "scripts/ui/build_menu_bar_icons.py"
   ],
-  "reference_notes": "Original Ink Codex glyphs from written art direction; Edit HUD (#2304, candidate E1) is a window pane with a four-way move arrow; System is the product's own Mask M monogram. No retail image inputs. Only the 64 px exports are promoted: the HUD draws them mipmapped at 24 units, so the 32 px exports and the SVGs are not runtime payloads. The combat stance button (#7432) shows one of four more: a dove (peace), crossed swords (melee), a bow (missile) and an open hand under a spark (magic).",
+  "reference_notes": "Original Ink Codex glyphs from written art direction; Edit HUD (#2304, candidate E1) is a window pane with a four-way move arrow; System is the product's own Mask M monogram. No retail image inputs. Only the 64 px exports are promoted: the HUD draws them mipmapped at 24 units, so the 32 px exports and the SVGs are not runtime payloads. The combat stance button (#7432) shows one of four more: a dove (peace), crossed swords (melee), a bow (missile) and an open hand under a spark (magic). The target frame's Examine button (#7487) shows a magnifier with an open lens.",
   "resolution": 64,
   "textures": [
     {
@@ -80,9 +81,14 @@
       "name": "StanceMagic",
       "file": "stancemagic_64.png",
       "sha256": "36a238e34bcb7a62b2767fb1bf8af47d5e3fec65565c4e6d1e59074177aedf38"
+    },
+    {
+      "name": "Examine",
+      "file": "examine_64.png",
+      "sha256": "84abe5d3223c740d1ad9b11b93d98ae054f046f69fad54b6bae34df7fe046d6a"
     }
   ],
   "review": {
-    "notes": "Set approved by the user in draft review (#2247); Edit HUD approved as E1 (#2304, art-lab PR #103); awaiting in-game visual approval. Stance glyphs (#7432) await in-game visual approval."
+    "notes": "Set approved by the user in draft review (#2247); Edit HUD approved as E1 (#2304, art-lab PR #103); awaiting in-game visual approval. Stance glyphs (#7432) await in-game visual approval. The Examine glyph (#7487) was picked by the user from three candidates; it awaits in-game visual approval."
   }
 }

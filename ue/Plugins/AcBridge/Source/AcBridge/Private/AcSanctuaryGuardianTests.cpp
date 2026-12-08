@@ -10,6 +10,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "StaticMeshResources.h"
+#include "AcSavedMeshSlotTestHelpers.h"
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
@@ -74,9 +75,9 @@ bool FAcSanctuaryGuardianTest::RunTest(const FString& Parameters)
 		Source->RegisterComponent();
 		const FTransform NativePlacement(FRotator(0, 137, 0), FVector(3000000, -2300000, 3000), FVector(0.8, 1.1, 1.25));
 		Owner->SetActorTransform(NativePlacement);
-		ExpectedMesh->SetMaterial(0, nullptr);
+		SetSavedMeshSlot(*ExpectedMesh, 0, nullptr);
 		const TArray<UStaticMeshComponent*> Incomplete = AcCragstoneStructures::Attach(*Source, Identity);
-		ExpectedMesh->SetMaterial(0, Finish);
+		SetSavedMeshSlot(*ExpectedMesh, 0, Finish);
 		TestTrue(TEXT("Missing finish leaves native source retryable"), Incomplete.IsEmpty() && Source->IsVisible() &&
 			!Source->ComponentHasTag(TEXT("CragstoneAuthoredBound")));
 		const TArray<UStaticMeshComponent*> Pieces = AcCragstoneStructures::Attach(*Source, Identity);

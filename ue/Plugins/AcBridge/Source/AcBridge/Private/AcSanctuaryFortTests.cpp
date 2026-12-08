@@ -10,6 +10,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "StaticMeshResources.h"
+#include "AcSavedMeshSlotTestHelpers.h"
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
@@ -86,9 +87,9 @@ bool FAcSanctuaryFortTest::RunTest(const FString& Parameters)
 		UStaticMesh* Fault = LoadObject<UStaticMesh>(nullptr, *(FString(TEXT("/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/")) + Variant.FaultPath));
 		if (!TestNotNull(TEXT("Fort part for missing-content check"), Fault)) { return false; }
 		UMaterialInterface* Finish = Fault->GetMaterial(0);
-		Fault->SetMaterial(0, nullptr);
+		SetSavedMeshSlot(*Fault, 0, nullptr);
 		const TArray<UStaticMeshComponent*> Missing = AcCragstoneStructures::Attach(*Source, Identity);
-		Fault->SetMaterial(0, Finish);
+		SetSavedMeshSlot(*Fault, 0, Finish);
 		TestTrue(TEXT("Incomplete bundle stays native and retryable"), Missing.IsEmpty() && Source->IsVisible() &&
 			!Source->ComponentHasTag(TEXT("CragstoneAuthoredBound")));
 		const TArray<UStaticMeshComponent*> Pieces = AcCragstoneStructures::Attach(*Source, Identity);

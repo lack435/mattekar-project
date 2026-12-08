@@ -11,6 +11,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
 #include "StaticMeshResources.h"
+#include "AcSavedMeshSlotTestHelpers.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcShoFletcherTest,
 	"Mattekar.Rendering.ShoFletcher.SavedBundleAndRestoration",
@@ -86,11 +87,11 @@ bool FAcShoFletcherTest::RunTest(const FString& Parameters)
 		const FString Name = Shape == AcShoFletcher::ExteriorId ? TEXT("SM_exterior") : TEXT("SM_room_034D0008");
 		UStaticMesh* Saved = AcTownDecorationAssets::Resolve<UStaticMesh>(FString(AcShoFletcher::AssetRoot) + Name);
 		UMaterialInterface* Finish = Saved->GetMaterial(0);
-		Saved->SetMaterial(0, nullptr);
+		SetSavedMeshSlot(*Saved, 0, nullptr);
 		if (Shape == AcShoFletcher::ExteriorId) { AcShoFletcher::AttachExterior(*Source, Shape); }
 		else { AcShoFletcher::AttachRoom(*Source, Shape); }
 		TestNull(TEXT("Incomplete mesh keeps native presentation"), Actor->FindComponentByClass<UAcHoltburgPresentationComponent>());
-		Saved->SetMaterial(0, Finish);
+		SetSavedMeshSlot(*Saved, 0, Finish);
 		for (int32 Attempt = 0; Attempt < 2; ++Attempt)
 		{
 			if (Shape == AcShoFletcher::ExteriorId) { AcShoFletcher::AttachExterior(*Source, Shape); }

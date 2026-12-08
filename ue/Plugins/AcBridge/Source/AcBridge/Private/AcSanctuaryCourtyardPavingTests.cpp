@@ -8,6 +8,7 @@
 #include "GameFramework/Actor.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "AcSavedMeshSlotTestHelpers.h"
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCourtyardPavingTest, "Mattekar.Cragstone.CourtyardPaving",
@@ -32,7 +33,7 @@ bool FAcCourtyardPavingTest::RunTest(const FString& Parameters)
 	GEngine->CreateNewWorldContext(World->WorldType).SetCurrentWorld(World);
 	ON_SCOPE_EXIT { GEngine->DestroyWorldContext(World); World->DestroyWorld(false); };
 	UMaterialInterface* Finish = Paving->GetMaterial(0);
-	ON_SCOPE_EXIT { Paving->SetMaterial(0, Finish); };
+	ON_SCOPE_EXIT { SetSavedMeshSlot(*Paving, 0, Finish); };
 	for (uint32 Identity : {0x010011C6u, 0x02000429u})
 	{
 		TestTrue(TEXT("Every placement preloads the bundle"), AcTownDecorationAssets::RequiredSets(0x1444, Identity)
@@ -49,11 +50,11 @@ bool FAcCourtyardPavingTest::RunTest(const FString& Parameters)
 		Owner->SetActorTransform(FTransform(FRotator(0, 137, 0), FVector(3000000, -2300000, 2600)));
 		UMaterialInterface* Original = Source->GetMaterial(0);
 		TestTrue(TEXT("Unrelated identity rejected"), AcCragstoneStructures::Attach(*Source, 0x010011C7).IsEmpty());
-		Paving->SetMaterial(0, nullptr);
+		SetSavedMeshSlot(*Paving, 0, nullptr);
 		TestTrue(TEXT("Incomplete bundle rejected"), AcCragstoneStructures::Attach(*Source, Identity).IsEmpty());
 		TestTrue(TEXT("Rejected owner unchanged"), Source->IsVisible() && Source->GetMaterial(0) == Original &&
 			!Source->ComponentHasTag(TEXT("CragstoneAuthoredBound")));
-		Paving->SetMaterial(0, Finish);
+		SetSavedMeshSlot(*Paving, 0, Finish);
 		const TArray<UStaticMeshComponent*> Pieces = AcCragstoneStructures::Attach(*Source, Identity);
 		if (!TestEqual(TEXT("One saved dressing attaches"), Pieces.Num(), 1)) { return false; }
 		UStaticMeshComponent* Piece = Pieces[0];

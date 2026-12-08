@@ -429,10 +429,11 @@ STATES = {
     ],
     # #7423: the feedback window, opened by its rows' own call (SHOWN_BY_CALL: ac.Feedback.Open with a local
     # developer key, so nothing is sent): the Feedback kind empty, Send off with why; a bug report with a message,
-    # the log check on.
+    # the log check on; #7489: a send that could not reach the service, offering to save the report.
     "Feedback": [
         ("feedback", {"character": {}}, None),
         ("bug", {"character": {}}, None),
+        ("send_failed", {"character": {}}, None),
     ],
     # Display-only poses: these never apply audio controls or write recording files.
     "MusicLab": [

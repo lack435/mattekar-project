@@ -42,6 +42,8 @@ static TAutoConsoleVariable<float> CVarAttackRunMargin(TEXT("ac.Crowd.ServerPath
 	TEXT("In a fight, a gap wider than AttackRunM closes at this multiple of the creature's run speed."));
 static TAutoConsoleVariable<bool> CVarChaseQuietTarget(TEXT("ac.Crowd.ServerPath.ChaseQuietTarget"), false,
 	TEXT("In a fight with the server quiet, a creature whose simulation stands out of reach runs after its target (off: ACE holds it still)."));
+static TAutoConsoleVariable<float> CVarRejoinHoldMs(TEXT("ac.Crowd.ServerPath.RejoinHoldMs"), 1500.0f,
+	TEXT("After a quiet attack, a creature drawn ahead of the server's path stands until the path passes it, at most this long (ms; 0 off)."));
 static TAutoConsoleVariable<float> CVarMaxTurnDegPerS(TEXT("ac.Crowd.ServerPath.MaxTurnDegPerS"), 720.0f,
 	TEXT("A drawn creature turns no faster than this (deg/s), so a heading change is a turn, never a snap."));
 static TAutoConsoleVariable<float> CVarTurnMoveMs(TEXT("ac.Crowd.ServerPath.TurnMoveMs"), 500.0f,
@@ -148,6 +150,7 @@ FAcServerPathTuning AcCrowdTuning::GetServerPath()
 	Tuning.AttackRunDistance = Centimetres(CVarAttackRunM);
 	Tuning.AttackRunMargin = FMath::Max(0.1f, CVarAttackRunMargin.GetValueOnGameThread());
 	Tuning.bChaseQuietTarget = CVarChaseQuietTarget.GetValueOnGameThread();
+	Tuning.RejoinHoldSeconds = Seconds(CVarRejoinHoldMs);
 	Tuning.MaxTurnRate = FMath::Max(1.0f, CVarMaxTurnDegPerS.GetValueOnGameThread());
 	Tuning.TurnMoveSeconds = FMath::Max(0.01, Seconds(CVarTurnMoveMs));
 	Tuning.TurnMoveDistance = Centimetres(CVarTurnMoveM);

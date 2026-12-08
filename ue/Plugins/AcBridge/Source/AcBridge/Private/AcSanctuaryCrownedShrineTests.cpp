@@ -10,6 +10,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "StaticMeshResources.h"
+#include "AcSavedMeshSlotTestHelpers.h"
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCrownedShrineTest, "Mattekar.Cragstone.CrownedShrine",
@@ -113,8 +114,8 @@ bool FAcCrownedShrineTest::RunTest(const FString& Parameters)
 		TEXT("/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/CrownedShrine/SM_crown.SM_crown"));
 	if (!TestNotNull(TEXT("Bundle dependency"), Incomplete)) { return false; }
 	UMaterialInterface* CrownFinish = Incomplete->GetMaterial(0);
-	Incomplete->SetMaterial(0, nullptr);
-	ON_SCOPE_EXIT { Incomplete->SetMaterial(0, CrownFinish); };
+	SetSavedMeshSlot(*Incomplete, 0, nullptr);
+	ON_SCOPE_EXIT { SetSavedMeshSlot(*Incomplete, 0, CrownFinish); };
 	UStaticMeshComponent* Rejected = NewObject<UStaticMeshComponent>(Owner);
 	Rejected->SetStaticMesh(Native);
 	Rejected->RegisterComponent();

@@ -6,7 +6,7 @@ namespace ACSetupWizard;
 /// Entry point. Parses CLI overrides before showing the window:
 ///   --dat &lt;dir&gt;        pre-fill the AC install / DAT folder
 ///   --root &lt;dir&gt;       install root (default: %LocalAppData%\Mattekar)
-///   --channel &lt;url|stable|beta&gt;  channel to install from: a URL, or a channel on the usual
+///   --channel &lt;url|stable|beta|test&gt;  channel to install from: a URL, or a channel on the usual
 ///                      host (default: update.json's channel, else the one built into the setup
 ///                      players download)
 ///   --trust-key &lt;file&gt; release public key (DER or base64); accepted only for a loopback

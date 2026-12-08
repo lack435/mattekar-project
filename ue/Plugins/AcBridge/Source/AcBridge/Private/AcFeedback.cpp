@@ -1,6 +1,7 @@
 #include "AcFeedback.h"
 
 #include "Algo/Reverse.h"
+#include "Containers/StringConv.h"
 #include "Dom/JsonObject.h"
 #include "ImageUtils.h"
 #include "Internationalization/Regex.h"
@@ -112,6 +113,20 @@ FText AcFeedback::ValidateMessage(const FString& Message)
 			FText::AsNumber(MaximumMessageLength));
 	}
 	return FText::GetEmpty();
+}
+
+FString AcFeedback::NormalizeContact(const FString& Contact)
+{
+	// One line: a pasted line break would only split what Sentry shows.
+	FString Line = Contact.Replace(TEXT("\r"), TEXT(" ")).Replace(TEXT("\n"), TEXT(" "));
+	return Line.TrimStartAndEnd().Left(MaximumContactLength).TrimEnd();
+}
+
+bool AcFeedback::IsEmailAddress(const FString& Contact)
+{
+	static const FRegexPattern Email(TEXT("^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}$"));
+	FRegexMatcher Matcher(Email, Contact.TrimStartAndEnd());
+	return Matcher.FindNext();
 }
 
 void AcFeedback::FRedactor::Add(const FString& Value, const FString& Placeholder)
@@ -278,10 +293,10 @@ bool AcFeedback::FRedactor::ShouldDropLine(const FString& Line)
 	{
 		return true;
 	}
-	// Chat (a Decal plugin's lines), character creation (the name typed), console commands and ac.Native.Say's
-	// own result line, which both carry what a player said.
-	static const TCHAR* const PrivateCategories[] = {TEXT("LogAcNativeDecal:"), TEXT("LogAcDecalHost:"),
-		TEXT("LogAcNativeCreation:"), TEXT("LogAcNativeCharacterErrors:"), TEXT("Cmd:"), TEXT("ac.Native.Say")};
+	// Character creation (the name typed), console commands and ac.Native.Say's own result line, which both carry
+	// what a player said. LogAcNativeDecal never prints a chat line's text (only its length), so it stays.
+	static const TCHAR* const PrivateCategories[] = {TEXT("LogAcNativeCreation:"), TEXT("LogAcNativeCharacterErrors:"),
+		TEXT("Cmd:"), TEXT("ac.Native.Say")};
 	for (const TCHAR* Category : PrivateCategories)
 	{
 		if (Line.Contains(Category, ESearchCase::CaseSensitive))
@@ -289,6 +304,130 @@ bool AcFeedback::FRedactor::ShouldDropLine(const FString& Line)
 			return true;
 		}
 	}
+	return false;
+}
+
+// An exception's type at the start of Text (with a COM exception's HRESULT) and, for an assembly that would not load,
+// which one and its version: the parts of an exception a report uses. Its message, which the plugin wrote, never goes.
+static FString SummarizeException(const FString& Text)
+{
+	static const FRegexPattern Type(
+		TEXT("^\\s*([A-Za-z_][A-Za-z0-9_.`+]{0,120}(?:Exception|Error))(?: \\((0x[0-9A-Fa-f]{8})\\))?(?=:|$| )"));
+	FRegexMatcher TypeMatcher(Type, Text);
+	if (!TypeMatcher.FindNext())
+	{
+		return FString();
+	}
+	FString Summary = TypeMatcher.GetCaptureGroup(1);
+	const FString HResult = TypeMatcher.GetCaptureGroup(2);
+	if (!HResult.IsEmpty())
+	{
+		Summary += TEXT(" (") + HResult + TEXT(")");
+	}
+	// Only .NET's own load-failure message, word for word, right after a load-failure type: an assembly's dotted name,
+	// four-part version, culture and key token. A message the plugin wrote that merely mentions one does not match.
+	static const FRegexPattern Missing(TEXT("^: Could not load file or assembly '([A-Za-z][A-Za-z0-9_]{0,40}(?:\\.[A-Za-z0-9_]{1,40}){0,8}), ")
+		TEXT("Version=([0-9]{1,5}\\.[0-9]{1,5}\\.[0-9]{1,5}\\.[0-9]{1,5}), Culture=(?:neutral|[a-z]{2}(?:-[A-Z]{2})?), ")
+		TEXT("PublicKeyToken=(?:[0-9a-f]{16}|null)' or one of its dependencies\\."));
+	const FString ExceptionType = TypeMatcher.GetCaptureGroup(1);
+	const bool bLoadFailure = ExceptionType == TEXT("System.IO.FileNotFoundException") ||
+		ExceptionType == TEXT("System.IO.FileLoadException") || ExceptionType == TEXT("System.BadImageFormatException");
+	FRegexMatcher MissingMatcher(Missing, Text.Mid(TypeMatcher.GetMatchEnding()));
+	if (bLoadFailure && MissingMatcher.FindNext())
+	{
+		Summary += FString::Printf(TEXT(", missing %s %s"), *MissingMatcher.GetCaptureGroup(1), *MissingMatcher.GetCaptureGroup(2));
+	}
+	return Summary;
+}
+
+bool AcFeedback::FRedactor::SummarizeDecalHostLine(const FString& Line, FString& OutSummary)
+{
+	static const FString Category(TEXT("LogAcDecalHost: "));
+	const int32 At = Line.Find(Category, ESearchCase::CaseSensitive);
+	check(At != INDEX_NONE);
+	FString Text = Line.Mid(At + Category.Len());
+	FString Verbosity;
+	for (const TCHAR* Level : {TEXT("Warning: "), TEXT("Error: "), TEXT("Display: ")})
+	{
+		if (Text.StartsWith(Level, ESearchCase::CaseSensitive))
+		{
+			Verbosity = Level;
+			Text.RightChopInline(Verbosity.Len());
+			break;
+		}
+	}
+	const FString Head = Line.Left(At + Category.Len()) + Verbosity;
+
+	// A plugin or service that failed to start (PluginLifecycle.cs AnnounceFailure): its name, CLSID and HRESULT, and of
+	// the exception after them only its type and a missing assembly.
+	// A service with no display name goes by its braced CLSID (ServiceLifecycle.cs ServiceName).
+	static const FRegexPattern FailedComponent(TEXT("^((?:plugin|service) ")
+		TEXT("(?:[A-Za-z0-9][A-Za-z0-9 ._()+'-]{0,63}|\\{[0-9A-Fa-f-]{36}\\}) \\{[0-9A-Fa-f-]{36}\\}: failed to start ")
+		TEXT("\\(0x[0-9A-Fa-f]{8}\\))(?:; skipped, the others still start\\. ?)?"));
+	FRegexMatcher FailedMatcher(FailedComponent, Text);
+	if (FailedMatcher.FindNext())
+	{
+		const FString Exception = SummarizeException(Text.Mid(FailedMatcher.GetMatchEnding()));
+		OutSummary = Head + FailedMatcher.GetCaptureGroup(1) + (Exception.IsEmpty() ? FString() : TEXT(" ") + Exception);
+		return true;
+	}
+	// The host's own exceptions (Program.cs, PluginLifecycle.cs) and an inner exception on a line of its own: likewise
+	// only the type. A stack trace's frames are dropped.
+	static const FRegexPattern ExceptionHead(TEXT("^(\\s*---> |plugin stop failed; dropped: |plugin timer exception(?: x[0-9]+)?: |")
+		TEXT("fatal UI-thread exception: |unhandled exception on a plugin thread \\(terminating=(?:True|False)\\): |Shutdown: )"));
+	FRegexMatcher ExceptionMatcher(ExceptionHead, Text);
+	if (ExceptionMatcher.FindNext())
+	{
+		const FString Exception = SummarizeException(Text.Mid(ExceptionMatcher.GetMatchEnding()));
+		if (Exception.IsEmpty())
+		{
+			return false;
+		}
+		OutSummary = Head + ExceptionMatcher.GetCaptureGroup(1) + Exception;
+		return true;
+	}
+	// The host's start of a plugin, filter or service, by its registered name.
+	static const FRegexPattern Started(TEXT("^(plugin [A-Za-z0-9][A-Za-z0-9 ._()+'-]{0,63}: Initialize|")
+		TEXT("audit (service|filter) [A-Za-z0-9{}][A-Za-z0-9 ._()+'{}-]{0,63}: ")
+		TEXT("(Initialize|BeforePlugins|AfterPlugins|activate registered x86 COM class|activate managed type [A-Za-z0-9_.+`]{1,200}))$"));
+	FRegexMatcher StartedMatcher(Started, Text);
+	if (StartedMatcher.FindNext())
+	{
+		OutSummary = Head + Text;
+		return true;
+	}
+	// The game's own lines about the host (AcNativeDecalSidecar.cpp) and the host's fixed status lines
+	// (tools/decal_plugin_host: Program.cs, PluginLifecycle.cs, Bootstrap.cpp, PluginActivation.h, Native.cpp,
+	// HostRendering.h, HostRingPump.h, MessageRingTransport.h, MessageRingReader.h): the fixed text and the numbers right
+	// after it (a pid, an exit code, an HRESULT, ring counters), nothing else (a path, an endpoint, an adapter name).
+	static const TCHAR* const LifecyclePrefixes[] = {TEXT("Started the Decal plugin host (pid "),
+		TEXT("The Decal plugin host exited with code "), TEXT("The Decal plugin host did not exit with the session"),
+		TEXT("This install has no Decal plugin host"), TEXT("Could not create the Decal plugin host's output pipe"),
+		TEXT("Could not create the Decal plugin host's stop event"), TEXT("Could not start the Decal plugin host"),
+		TEXT("Could not locate the Decal sidecar executable"), TEXT("Could not mark the guarded Decal child: "),
+		TEXT("Could not start the Decal sidecar: "), TEXT("Could not prepare the Decal sidecar address range: "),
+		TEXT("plugins: restart for the next character"), TEXT("sidecar pid="), TEXT("the failed-plugin notice was not queued: "),
+		TEXT("CLR host failed: "), TEXT("retail image reservation failed: "), TEXT("managed surrogate activation: "),
+		TEXT("managed surrogate CreateInstance: "), TEXT("native plugin activation: "), TEXT("native IPlugin2.Initialize: "),
+		TEXT("native IPlugin.Initialize: "), TEXT("IDecal.GetD3DDevice: "), TEXT("audit service has no IDecalRender interface"),
+		TEXT("audit service graphics: ChangeHWND, ChangeDirectX, PostReset"), TEXT("no native ring matched the session"),
+		TEXT("no skill formulas from Decal's PortalPath"), TEXT("no identity names from Decal's PortalPath"),
+		TEXT("no Decal markers section for this session"), TEXT("no Decal.dll chat box for plugins: "),
+		TEXT("ring read rejected: status="), TEXT("replay log unavailable"), TEXT("replay log overflow"),
+		TEXT("replay log lapped")};
+	static const FRegexPattern Numbers(TEXT("^(?:[ ,;]*(?:[a-z]{1,16}=)?-?(?:0x[0-9A-Fa-f]{1,16}|[0-9]{1,20}))*\\)?"));
+	for (const TCHAR* Prefix : LifecyclePrefixes)
+	{
+		if (Text.StartsWith(Prefix, ESearchCase::CaseSensitive))
+		{
+			const FString Rest = Text.Mid(FCString::Strlen(Prefix));
+			FRegexMatcher NumbersMatcher(Numbers, Rest);
+			OutSummary = Head + Prefix + (NumbersMatcher.FindNext() ? Rest.Left(NumbersMatcher.GetMatchEnding()) : FString());
+			return true;
+		}
+	}
+	// Anything else on the host's pipe: a plugin's own console output, a window title, a stack frame, a line of a
+	// multi-line exception message.
 	return false;
 }
 
@@ -300,14 +439,26 @@ TArray<FString> AcFeedback::FRedactor::RedactLog(const FString& LogText) const
 	int32 Characters = 0;
 	for (int32 Index = Lines.Num() - 1; Index >= 0 && Kept.Num() < MaximumLogLines; --Index)
 	{
-		const FString& Line = Lines[Index];
-		if (ShouldDropLine(Line))
+		const FString* Line = &Lines[Index];
+		// The Decal plugin host's pipe also carries whatever its plugins print (chat among it). None of it is passed
+		// on: a host line is rebuilt from the parts a report uses, or dropped. The drop rules then judge the rebuilt line
+		// (an assembly's load failure names its PublicKeyToken, which is no credential and is not kept).
+		FString Summary;
+		if (Line->Contains(TEXT("LogAcDecalHost: "), ESearchCase::CaseSensitive))
+		{
+			if (!SummarizeDecalHostLine(*Line, Summary))
+			{
+				continue;
+			}
+			Line = &Summary;
+		}
+		if (ShouldDropLine(*Line))
 		{
 			continue;
 		}
 		// Cut before redacting so a long line costs no more than a short one; redaction only shortens a
 		// value or keeps its length within a few characters.
-		FString Redacted = Redact(Line.Left(MaximumLogLineCharacters));
+		FString Redacted = Redact(Line->Left(MaximumLogLineCharacters));
 		if (Characters + Redacted.Len() + 1 > MaximumLogCharacters)
 		{
 			break;
@@ -447,6 +598,9 @@ TArray<uint8> AcFeedback::BuildEnvelope(const FReport& Report, const FString& Ev
 	Event->SetStringField(TEXT("environment"), Report.Environment.IsEmpty() ? TEXT("development") : *Report.Environment);
 	const TSharedRef<FJsonObject> Tags = MakeShared<FJsonObject>();
 	Tags->SetStringField(TEXT("feedback_kind"), Report.Kind == EAcFeedbackKind::Bug ? TEXT("bug") : TEXT("feedback"));
+	const FString Contact = NormalizeContact(Report.Contact);
+	// Whether the player can be asked more, without the contact itself in an indexed tag.
+	Tags->SetStringField(TEXT("contact"), Contact.IsEmpty() ? TEXT("no") : TEXT("yes"));
 	for (const TPair<FString, FString>& Tag : Report.Tags)
 	{
 		Tags->SetStringField(Tag.Key, Tag.Value);
@@ -456,6 +610,11 @@ TArray<uint8> AcFeedback::BuildEnvelope(const FReport& Report, const FString& Ev
 	const TSharedRef<FJsonObject> Feedback = MakeShared<FJsonObject>();
 	Feedback->SetStringField(TEXT("message"), Report.Message.TrimStartAndEnd().Left(MaximumMessageLength));
 	Feedback->SetStringField(TEXT("source"), TEXT("mattekar-game"));
+	// Sentry's User Feedback shows both fields: an address as the contact e-mail, a Discord or Reddit name as the name.
+	if (!Contact.IsEmpty())
+	{
+		Feedback->SetStringField(IsEmailAddress(Contact) ? TEXT("contact_email") : TEXT("name"), Contact);
+	}
 	Contexts->SetObjectField(TEXT("feedback"), Feedback);
 	if (!Report.OsVersion.IsEmpty())
 	{
@@ -490,4 +649,131 @@ TArray<uint8> AcFeedback::BuildEnvelope(const FReport& Report, const FString& Ev
 		AppendItem(Out, Header, Attachment.Bytes);
 	}
 	return Out;
+}
+
+static const TCHAR* KindLabel(const EAcFeedbackKind Kind)
+{
+	return Kind == EAcFeedbackKind::Bug ? TEXT("Bug report") : TEXT("Feedback");
+}
+
+// The version and machine lines both the saved report and a GitHub issue carry.
+static void AppendMachineLines(const AcFeedback::FReport& Report, TArray<FString>& OutLines)
+{
+	OutLines.Add(FString::Printf(TEXT("Version: %s (%s)"), Report.Release.IsEmpty() ? TEXT("development build") : *Report.Release,
+		Report.Environment.IsEmpty() ? TEXT("development") : *Report.Environment));
+	if (!Report.OsVersion.IsEmpty())
+	{
+		OutLines.Add(FString::Printf(TEXT("Windows: %s"), *Report.OsVersion));
+	}
+	if (!Report.GpuName.IsEmpty())
+	{
+		OutLines.Add(FString::Printf(TEXT("Graphics card: %s"), *Report.GpuName));
+	}
+}
+
+FString AcFeedback::FormatReportText(const FReport& Report, const FString& EventId)
+{
+	TArray<FString> Lines;
+	Lines.Add(FString::Printf(TEXT("Mattekar %s (the game could not send it)"), KindLabel(Report.Kind)));
+	Lines.Add(FString::Printf(TEXT("Report id: %s"), *EventId));
+	AppendMachineLines(Report, Lines);
+	const FString Contact = NormalizeContact(Report.Contact);
+	if (!Contact.IsEmpty())
+	{
+		Lines.Add(FString::Printf(TEXT("Contact: %s"), *Contact));
+	}
+	Lines.Add(FString());
+	Lines.Add(Report.Message.TrimStartAndEnd().Left(MaximumMessageLength));
+	Lines.Add(FString());
+	Lines.Add(TEXT("Details:"));
+	for (const TPair<FString, FString>& Tag : Report.Tags)
+	{
+		Lines.Add(FString::Printf(TEXT("  %s: %s"), *Tag.Key, *Tag.Value));
+	}
+	if (!Report.Attachments.IsEmpty())
+	{
+		TArray<FString> Names;
+		for (const FAttachment& Attachment : Report.Attachments)
+		{
+			Names.Add(Attachment.FileName);
+		}
+		Lines.Add(FString::Printf(TEXT("Attached: %s"), *FString::Join(Names, TEXT(", "))));
+	}
+	return FString::Join(Lines, TEXT("\n")) + TEXT("\n");
+}
+
+FString AcFeedback::EncodeQueryValue(const FString& Text)
+{
+	const FTCHARToUTF8 Utf8(*Text, Text.Len());
+	FString Out;
+	Out.Reserve(Utf8.Length() * 3);
+	for (int32 Index = 0; Index < Utf8.Length(); ++Index)
+	{
+		const uint8 Byte = static_cast<uint8>(Utf8.Get()[Index]);
+		const bool bUnreserved = (Byte >= 'A' && Byte <= 'Z') || (Byte >= 'a' && Byte <= 'z') || (Byte >= '0' && Byte <= '9') ||
+			Byte == '-' || Byte == '_' || Byte == '.' || Byte == '~';
+		if (bUnreserved)
+		{
+			Out.AppendChar(static_cast<TCHAR>(Byte));
+		}
+		else
+		{
+			Out.Appendf(TEXT("%%%02X"), Byte);
+		}
+	}
+	return Out;
+}
+
+// Text cut to at most Length characters, never through a surrogate pair.
+static FString CutText(const FString& Text, int32 Length)
+{
+	Length = FMath::Clamp(Length, 0, Text.Len());
+	if (Length > 0 && Length < Text.Len() && StringConv::IsHighSurrogate(static_cast<uint32>(Text[Length - 1])))
+	{
+		--Length;
+	}
+	return Text.Left(Length);
+}
+
+FString AcFeedback::BuildIssueUrl(const FString& NewIssueUrl, const FReport& Report)
+{
+	if (!NewIssueUrl.StartsWith(TEXT("https://"), ESearchCase::IgnoreCase) || NewIssueUrl.Contains(TEXT("?")))
+	{
+		return FString();
+	}
+	const FString Message = Report.Message.TrimStartAndEnd().Left(MaximumMessageLength);
+	FString FirstLine;
+	Message.Split(TEXT("\n"), &FirstLine, nullptr);
+	FirstLine = (FirstLine.IsEmpty() ? Message : FirstLine).TrimStartAndEnd();
+	const FString Title = FString::Printf(TEXT("%s: %s"), KindLabel(Report.Kind),
+		FirstLine.Len() > 80 ? *(CutText(FirstLine, 77) + TEXT("...")) : *FirstLine);
+
+	TArray<FString> Details;
+	AppendMachineLines(Report, Details);
+	for (const TPair<FString, FString>& Tag : Report.Tags)
+	{
+		// Whether a screenshot or log went with it means nothing here: the issue carries neither.
+		if (Tag.Key != TEXT("screenshot") && Tag.Key != TEXT("log"))
+		{
+			Details.Add(FString::Printf(TEXT("%s: %s"), *Tag.Key, *Tag.Value));
+		}
+	}
+	const FString Footer = TEXT("\n\n---\n```\n") + FString::Join(Details, TEXT("\n")) +
+		TEXT("\n```\n_Written in the game's feedback window, which could not reach the report service._\n");
+	const FString Prefix = NewIssueUrl + TEXT("?title=") + EncodeQueryValue(Title) + TEXT("&body=");
+
+	// The whole message when it fits; else cut until it does (a long non-Latin message encodes to nine bytes a letter).
+	int32 Length = Message.Len();
+	for (;;)
+	{
+		const bool bCut = Length < Message.Len();
+		const FString Body = CutText(Message, Length) +
+			(bCut ? TEXT("\n\n(The message was cut short to fit in the link.)") : TEXT("")) + Footer;
+		const FString Url = Prefix + EncodeQueryValue(Body);
+		if (Url.Len() <= MaximumIssueUrlLength || Length == 0)
+		{
+			return Url;
+		}
+		Length = FMath::Max(0, FMath::Min(Length - 50, Length * 9 / 10));
+	}
 }

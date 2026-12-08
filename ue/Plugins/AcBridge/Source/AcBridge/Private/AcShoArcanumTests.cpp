@@ -12,6 +12,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "StaticMeshResources.h"
+#include "AcSavedMeshSlotTestHelpers.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcShoArcanumTest, "Mattekar.Rendering.ShoArcanum.SavedBundleAndRestoration",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -117,10 +118,10 @@ bool FAcShoArcanumTest::RunTest(const FString& Parameters)
 			AcShoArcanum::AttachExterior(*Source, Identity);
 			AcShoArcanum::AttachRoom(*Source, Identity, Slots, Surfaces, Frame);
 		};
-		Saved->SetMaterial(0, nullptr);
+		SetSavedMeshSlot(*Saved, 0, nullptr);
 		Attach();
 		TestNull(TEXT("Incomplete bundle keeps native presentation"), Actor->FindComponentByClass<UAcHoltburgPresentationComponent>());
-		Saved->SetMaterial(0, Finish);
+		SetSavedMeshSlot(*Saved, 0, Finish);
 		Attach();
 		Attach();
 		UAcHoltburgPresentationComponent* Owner = Actor->FindComponentByClass<UAcHoltburgPresentationComponent>();

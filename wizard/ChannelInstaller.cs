@@ -131,7 +131,7 @@ public sealed partial class ChannelInstaller
     }
 
     /// <summary>The channel URL to install from (ADR 0047 P2). A --channel URL is used as given.
-    /// Otherwise the channel name is the player's choice (--channel stable|beta, or the Custom
+    /// Otherwise the channel name is the player's choice (--channel stable|beta|test, or the Custom
     /// page), else update.json's (the channel they are on), else the packaged channel's; and the
     /// release host is the packaged channel's (<see cref="PackagedChannelUrl"/>), else
     /// update.json's (a version's own setup copy has none built in).</summary>
@@ -160,6 +160,33 @@ public sealed partial class ChannelInstaller
         }
         return ChannelUrl(baseUri, name ?? settings?.Channel ?? packaged?.Channel ?? "stable");
     }
+
+    /// <summary>The Custom page's starting choice: the channel the player is on (update.json), else
+    /// the one this setup was built for, else stable. A test setup starts on test, so a fresh install
+    /// through the Custom page stays on it.</summary>
+    public static string StartingChannel(string? root, string? packagedChannelUrl)
+    {
+        string? current = root is null ? null : PlayerLayout.ReadUpdateSettings(root)?.Channel;
+        if (current is not null)
+        {
+            return current;
+        }
+        try
+        {
+            return string.IsNullOrWhiteSpace(packagedChannelUrl) ? "stable"
+                : ParseChannelUrl(packagedChannelUrl.Trim()).Channel;
+        }
+        catch (InvalidDataException)
+        {
+            return "stable";
+        }
+    }
+
+    /// <summary>Whether the Custom page offers the unlisted test channel: to a test install, or to
+    /// a test setup (also over an existing beta or stable install, so a tester can move it).</summary>
+    public static bool OffersTestChannel(string? root, string? packagedChannelUrl) =>
+        StartingChannel(root, packagedChannelUrl) == PlayerRelease.TestChannel
+        || StartingChannel(null, packagedChannelUrl) == PlayerRelease.TestChannel;
 
     /// <summary>The channel name and the release base URL from a channel URL of the form
     /// &lt;base&gt;/channels/&lt;channel&gt;.json. HTTPS, or HTTP on loopback only.</summary>

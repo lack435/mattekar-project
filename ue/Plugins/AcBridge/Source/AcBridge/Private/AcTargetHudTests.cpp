@@ -14,7 +14,6 @@
 #include "AcVitalsHud.h"
 #include "AcWorldNameQuery.h"
 #include "AcUiWindowManager.h"
-#include "Kit/AcUiSection.h"
 #include "Blueprint/WidgetTree.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
@@ -631,14 +630,14 @@ bool FAcTargetHudExpanderTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("and it stays open"), State.IsExpanded());
 	TestFalse(TEXT("a deadline past an answered Examine changes nothing"), State.OnTick(1000.0));
 
-	State.OnHeaderToggled(false);
-	TestFalse(TEXT("the player's header click closes it"), State.IsExpanded());
+	State.OnCloseClicked();
+	TestFalse(TEXT("the player's close click closes it"), State.IsExpanded());
 	TestFalse(TEXT("a repeat of the answer does not reopen it"), State.OnAppraisal(0x80000002));
 	TestFalse(TEXT("still collapsed"), State.IsExpanded());
 
 	// No answer in time: the wait says so, and a late answer still ends it.
 	State.OnExamine(0x80000002, 200.0);
-	State.OnHeaderToggled(false);
+	State.OnCloseClicked();
 	TestFalse(TEXT("before the deadline nothing changes"), State.OnTick(201.0));
 	TestTrue(TEXT("the deadline passing changes the wait"), State.OnTick(210.0));
 	TestTrue(TEXT("to no answer"), State.GetWait() == EDetailsWait::NoAnswer);
@@ -656,14 +655,14 @@ bool FAcTargetHudExpanderTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("and no deadline passes for it"), State.OnTick(1000.0));
 	TestTrue(TEXT("the click had opened it"), State.IsExpanded());
 
-	State.OnHeaderToggled(false);
+	State.OnCloseClicked();
 	State.OnSelection(0x80000004);
-	TestFalse(TEXT("the player's collapse holds across selections"), State.IsExpanded());
-	State.OnHeaderToggled(true);
+	TestFalse(TEXT("the player's close holds across selections"), State.IsExpanded());
+	State.OnExamine(0x80000004, 350.0);
 	State.OnSelection(0x80000005);
 	TestTrue(TEXT("so does their opening it (for the session)"), State.IsExpanded());
 
-	State.OnHeaderToggled(false);
+	State.OnCloseClicked();
 	TestFalse(TEXT("an Examine of something not shown does nothing"), State.OnExamine(0x80000099, 400.0));
 	TestFalse(TEXT("it stays collapsed"), State.IsExpanded());
 	TestTrue(TEXT("and waits for nothing"), State.GetWait() == EDetailsWait::None);
@@ -695,11 +694,12 @@ bool FAcTargetHudExamineOpensDetailsTest::RunTest(const FString& Parameters)
 	ON_SCOPE_EXIT { Hud->RemoveFromParent(); };
 	NewObject<UAcUiWindowManager>()->Present(Hud);
 	FAcTargetHudWidgetTestAccess::BindModels(*Hud, *Model, *Inventory, *MagicDomain->GetModel());
-	UAcUiSection* Details = Cast<UAcUiSection>(Hud->WidgetTree->FindWidget(TEXT("TargetSectionAppraisal")));
-	if (!TestNotNull(TEXT("the frame has its Details section"), Details))
+	UWidget* Details = Hud->WidgetTree->FindWidget(TEXT("TargetDetailsPlate"));
+	if (!TestNotNull(TEXT("the frame has its Details plate"), Details))
 	{
 		return false;
 	}
+	auto Shown = [Details]() { return Details->GetVisibility() != ESlateVisibility::Collapsed; };
 
 	// The background appraisal already answered for the selection: the click shows its lines at once.
 	FAcUiModelTestAccess::ChangeSelection(*Model, Selected(DrudgeIid));
@@ -708,36 +708,82 @@ bool FAcTargetHudExamineOpensDetailsTest::RunTest(const FString& Parameters)
 	Drudge.CreatureHealth = 42;
 	Drudge.CreatureHealthMax = 55;
 	FAcUiModelTestAccess::ReceiveAppraisal(*Model, Drudge);
-	TestFalse(TEXT("a background appraisal opens nothing"), Details->IsExpanded());
+	TestFalse(TEXT("a background appraisal opens nothing"), Shown());
 	FAcTargetHudWidgetTestAccess::ClickExamine(*Hud);
-	TestTrue(TEXT("the click opens the Details"), Details->IsExpanded());
-	TestTrue(TEXT("shown"), Details->GetVisibility() != ESlateVisibility::Collapsed);
+	TestTrue(TEXT("the click shows the Details"), Shown());
 	TestTrue(TEXT("with the known appraisal's lines"), Hud->GetDetailsContent().ToText().ToString().Contains(TEXT("42 / 55")));
+	// #7487: a second Examine with them open never folds them (it refreshes them).
+	FAcTargetHudWidgetTestAccess::ClickExamine(*Hud);
+	TestTrue(TEXT("Examine again keeps them shown"), Shown());
 
 	// Nothing known yet: the click opens them waiting, and the answer fills them.
-	Details->Toggle();
-	TestFalse(TEXT("the player closes them"), Details->IsExpanded());
+	FAcTargetHudWidgetTestAccess::ClickCloseDetails(*Hud);
+	TestFalse(TEXT("the close glyph hides them"), Shown());
+	FAcUiModelTestAccess::ReceiveAppraisal(*Model, Drudge);
+	TestFalse(TEXT("and an appraisal does not bring them back"), Shown());
 	FAcUiModelTestAccess::ChangeSelection(*Model, Selected(SwordIid));
-	TestTrue(TEXT("a selection with no appraisal shows no Details"), Details->GetVisibility() == ESlateVisibility::Collapsed);
+	TestFalse(TEXT("a selection with no appraisal shows no Details"), Shown());
 	FAcTargetHudWidgetTestAccess::ClickExamine(*Hud);
-	TestTrue(TEXT("the click opens them anyway"), Details->IsExpanded());
-	TestTrue(TEXT("shown"), Details->GetVisibility() != ESlateVisibility::Collapsed);
+	TestTrue(TEXT("the click shows them anyway"), Shown());
 	TestEqual(TEXT("waiting for the answer"), Hud->GetDetailsContent().ToText().ToString(), FString(TEXT("Appraising...")));
 	FAcUiAppraisal Sword = Appraised(SwordIid);
 	Sword.bHasValue = true;
 	Sword.Value = 1500;
 	FAcUiModelTestAccess::ReceiveAppraisal(*Model, Sword);
 	TestTrue(TEXT("the answer's lines replace the wait"), Hud->GetDetailsContent().ToText().ToString().Contains(TEXT("Value")));
-	TestTrue(TEXT("still open"), Details->IsExpanded());
+	TestTrue(TEXT("still shown"), Shown());
 
+	// #7487: open, they stay open and follow the selection: the new target is examined at once.
 	FAcUiModelTestAccess::ChangeSelection(*Model, Selected(DrudgeIid + 10));
-	TestTrue(TEXT("another selection drops the lines"), Hud->GetDetailsContent().IsEmpty());
-	TestTrue(TEXT("and hides the Details until it is examined"), Details->GetVisibility() == ESlateVisibility::Collapsed);
+	TestTrue(TEXT("another selection keeps them shown"), Shown());
+	TestEqual(TEXT("waiting for the new target's answer"), Hud->GetDetailsContent().ToText().ToString(),
+		FString(TEXT("Appraising...")));
+	FAcUiAppraisal Other = Appraised(DrudgeIid + 10);
+	Other.bHasValue = true;
+	Other.Value = 25;
+	FAcUiModelTestAccess::ReceiveAppraisal(*Model, Other);
+	TestTrue(TEXT("whose lines replace the wait"), Hud->GetDetailsContent().ToText().ToString().Contains(TEXT("Value")));
+
+	// Closed, a new selection leaves them closed.
+	FAcTargetHudWidgetTestAccess::ClickCloseDetails(*Hud);
+	FAcUiModelTestAccess::ChangeSelection(*Model, Selected(DrudgeIid));
+	TestFalse(TEXT("a selection after the close opens nothing"), Shown());
 	return true;
 }
 
 // #2299: a stack's title is its count and the client's plural name ("25 Pyreals"), as retail's toolbar
 // names its selection; anything else, or a stack whose client name has not arrived, keeps the selection's.
+// #7487: the Details stop above the world tooltip's zone only when they would run into it, run to the viewport's bottom
+// margin otherwise, and never shrink under a few lines (they overlap what is below, the tooltip drawing over them).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcTargetHudDetailsRoomTest,
+	"Mattekar.UI.TargetHud.DetailsRoom",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcTargetHudDetailsRoomTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using AcTargetHud::ComputeDetailsRoom;
+	using AcTargetHud::MinimumDetailsHeight;
+	// A 1280x720 layout's bottom-right tooltip zone.
+	const FBox2D Tooltip(FVector2D(900.0, 520.0), FVector2D(1272.0, 712.0));
+	const FBox2D NoTooltip(ForceInit);
+
+	TestEqual(TEXT("Details over the tooltip's columns stop above it"),
+		ComputeDetailsRoom(200.0, 1000.0, 1250.0, 720.0, Tooltip), 520.0f - 8.0f - 200.0f);
+	TestEqual(TEXT("Details beside it run to the bottom margin"),
+		ComputeDetailsRoom(200.0, 40.0, 380.0, 720.0, Tooltip), 720.0f - 8.0f - 200.0f);
+	TestEqual(TEXT("one unit of shared column is enough to stop"),
+		ComputeDetailsRoom(200.0, 600.0, 901.0, 720.0, Tooltip), 520.0f - 8.0f - 200.0f);
+	TestEqual(TEXT("Details already below its top do not stop at it"),
+		ComputeDetailsRoom(560.0, 1000.0, 1250.0, 720.0, Tooltip), 720.0f - 8.0f - 560.0f);
+	TestEqual(TEXT("with no tooltip zone (another anchor) they run to the bottom margin"),
+		ComputeDetailsRoom(200.0, 1000.0, 1250.0, 720.0, NoTooltip), 720.0f - 8.0f - 200.0f);
+	TestEqual(TEXT("a frame low on the screen over the tooltip keeps a few lines"),
+		ComputeDetailsRoom(500.0, 1000.0, 1250.0, 720.0, Tooltip), MinimumDetailsHeight);
+	TestTrue(TEXT("a few lines is more than one"), MinimumDetailsHeight >= 100.0f);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcTargetHudStackTitleTest,
 	"Mattekar.UI.TargetHud.StackTitle",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -945,16 +991,11 @@ bool FAcUiSettleTargetHudTest::RunTest(const FString& Parameters)
 	CoatAppraisal.ArmorMods = {1.0f, 1.0f, 1.0f, 0.5f, 1.5f, 1.0f, 1.0f, -0.5f};
 	FAcUiModelTestAccess::ReceiveAppraisal(*Model, CoatAppraisal);
 
-	UAcUiSection* Details = Cast<UAcUiSection>(Hud->WidgetTree->FindWidget(TEXT("TargetSectionAppraisal")));
-	if (!TestNotNull(TEXT("the frame has its Details section"), Details))
-	{
-		return false;
-	}
 	TestTrue(TEXT("the coat's spell and inscription reach the Details"),
 		Hud->GetDetailsContent().ToText().ToString().Contains(TEXT("Direlands gate")));
 	TArray<AcUiSettleTests::FStep> Steps;
 	Steps.Add({TEXT("open with a target selected"), []() {}});
-	Steps.Add({TEXT("open the Details"), [Details]() { Details->Toggle(); }});
+	Steps.Add({TEXT("open the Details"), [Hud]() { FAcTargetHudWidgetTestAccess::ClickExamine(*Hud); }});
 	Steps.Add({TEXT("select another target"), [Model, DrudgeIid]()
 	{
 		FAcUiModelTestAccess::ChangeSelection(*Model, Selected(DrudgeIid));
@@ -970,7 +1011,7 @@ bool FAcUiSettleTargetHudTest::RunTest(const FString& Parameters)
 		Drudge.Level = 12;
 		FAcUiModelTestAccess::ReceiveAppraisal(*Model, Drudge);
 	}});
-	Steps.Add({TEXT("close the Details"), [Details]() { Details->Toggle(); }});
+	Steps.Add({TEXT("close the Details"), [Hud]() { FAcTargetHudWidgetTestAccess::ClickCloseDetails(*Hud); }});
 	AcUiSettleTests::CheckSteps(*this, *Hud, [&]()
 	{
 		PaintHudLayoutTestViewport(Viewport, FIntPoint(1920, 1080));

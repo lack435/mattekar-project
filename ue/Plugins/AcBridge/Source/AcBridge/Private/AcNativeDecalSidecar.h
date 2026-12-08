@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/Optional.h"
@@ -31,11 +32,19 @@ public:
 	void Stop(double Now);
 	bool IsRunning() const { return Process.IsValid(); }
 	bool IsStopping() const { return StopDeadline.IsSet(); }
+	/** The Decal plugins and services this host (and any before it this login) reported failing to start, by name. */
+	const TArray<FString>& GetFailedComponents() const { return FailedComponents; }
+
+	/**
+	 * The name in one of the host's "<plugin|service> <name> {clsid}: failed to start (0x...)" lines
+	 * (tools/decal_plugin_host PluginLifecycle.cs AnnounceFailure); false for any other line.
+	 */
+	static bool ParseFailedComponent(const FString& Line, FString& OutName);
 
 private:
 	friend struct FAcNativeDecalChoiceTestAccess;
 	void DrainOutput();
-	void LogLine(const FString& Line) const;
+	void LogLine(const FString& Line);
 	void Reap();
 	void ClosePipes();
 
@@ -45,4 +54,5 @@ private:
 	void* StopEvent = nullptr;
 	FString PartialLine;
 	TOptional<double> StopDeadline;
+	TArray<FString> FailedComponents;
 };

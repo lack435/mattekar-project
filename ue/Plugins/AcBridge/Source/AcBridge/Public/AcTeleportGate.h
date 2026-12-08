@@ -124,6 +124,7 @@ private:
 	friend class FAcNativeLogoutWorldSourceSyncTest;
 	friend class FAcPortalRenditionSwitchTest;
 	friend class FAcLoginLobbyEntryScenarioTest;
+	friend class FAcPortalAuthoredTunnelKeyLightTest;
 	void TrackWorldExit(const FAcFrameContextV2& Ctx, const FAcTeleportState& Teleport);
 	bool IsNativeReturningToRoster() const;
 	bool IsWorldExitSnapshot(const FAcPreWorldSnapshotState& Snapshot);

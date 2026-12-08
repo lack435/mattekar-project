@@ -649,6 +649,15 @@ bool FAcNativeGameplayQueueTest::RunTest(const FString& Parameters)
 	Queue.Enqueue(FAcNativeChatCommand{TEXT("hello"), {}});
 	TestEqual(TEXT("an appraisal or speech before any admin command does not hold the target"),
 		Queue.GetLastAdminTargetSeconds(), 0.0);
+	// #7488: ACE's Player-level commands cannot act on the target, so they hold nothing, and a later Inspect neither.
+	Queue.Enqueue(FAcNativeChatCommand{TEXT("@pop"), {}});
+	Queue.Enqueue(FAcNativeChatCommand{TEXT("@Config ShowCloaks on"), {}});
+	Queue.Enqueue(FAcNativeAppraiseCommand{3, false});
+	TestEqual(TEXT("a player command and the Inspect after it do not hold the target"),
+		Queue.GetLastAdminTargetSeconds(), 0.0);
+	TestFalse(TEXT("a bare @ is not a command"), AcIsNativeAdminCommandText(TEXT("@")));
+	TestFalse(TEXT("speech is not a command"), AcIsNativeAdminCommandText(TEXT("delete it")));
+	TestTrue(TEXT("an admin command converted from '/' is one"), AcIsNativeAdminCommandText(TEXT("@delete")));
 	Queue.Enqueue(FAcNativeChatCommand{TEXT("@setproperty PropertyInt.Value 1"), {}});
 	const double AdminSeconds = Queue.GetLastAdminTargetSeconds();
 	TestTrue(TEXT("an admin command holds the target"), AdminSeconds > 0.0);

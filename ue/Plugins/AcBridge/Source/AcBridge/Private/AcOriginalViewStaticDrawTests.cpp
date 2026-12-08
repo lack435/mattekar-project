@@ -443,6 +443,54 @@ bool FAcOriginalViewPlacedClipmapAddressTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcOriginalViewParticleAddressTest,
+	"Mattekar.OriginalView.Scene.ParticleAddress",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcOriginalViewParticleAddressTest::RunTest(const FString&)
+{
+	// #7430: a hit splatter's card is one triangle whose authored UVs span U 0.69..2.31 and V 0.90..1.90 (GfxObj
+	// 0x010014E3). Retail wraps them onto the blob; a clamped sampler reads only transparent edge texels, so every
+	// melee and missile impact vanished from Original View. A card inside one tile still clamps at its edges.
+	AcParticleComponentTestPrivate::FScopedParticleWorld Fixture;
+	FAcRuntimeStaticMeshData Data = AcParticleComponentTestPrivate::MakeCameraFacingQuad(50.0f);
+	Data.Vertices[1].Uv = FVector2f(1.0f, 0.0f);
+	Data.Vertices[2].Uv = FVector2f(1.0f, 1.0f);
+	const auto Resolve = [](int32, FAcRuntimeMaterialBindingData& OutBinding, UTexture2D*&, AcOriginalView::FDraw&)
+	{
+		// The splatter's surface 0x08000C51 is Base1ClipMap with Alpha.
+		OutBinding.SurfaceType = 0x104u;
+		OutBinding.BlendMode = EAcRuntimeMaterialBlendMode::Translucent;
+		return true;
+	};
+	AcOriginalView::FFrameTexturePins TexturePins;
+	const auto CheckAddress = [&](const TCHAR* Label, FVector2f LastUv, bool bClamp)
+	{
+		Data.Vertices[3].Uv = LastUv;
+		FString Error;
+		const UStaticMesh* Mesh = FAcRuntimeStaticMesh::CreateTransient(Fixture.GetWorld(), Data,
+			UMaterial::GetDefaultMaterial(MD_Surface), Error);
+		if (!TestNotNull(TEXT("particle card mesh"), Mesh))
+		{
+			AddError(Error);
+			return;
+		}
+		const AcOriginalViewScenePrivate::FParticleDraw Particle{{}, 1.0f, TexturePins};
+		AcOriginalView::FFrame Frame;
+		uint32 Missing = 0;
+		AcOriginalViewScenePrivate::AppendOriginalViewGeometry(*Mesh, FTransform::Identity,
+			FVector::ZeroVector, Frame, Missing, Resolve, nullptr, nullptr, false, &Particle);
+		if (TestEqual(TEXT("particle card submitted"), Frame.Draws.Num(), 1))
+		{
+			TestEqual(Label, Frame.Draws[0].bClampTexture, bClamp);
+		}
+	};
+	CheckAddress(TEXT("a card inside one tile clamps at its edges"), FVector2f(0.0f, 1.0f), true);
+	CheckAddress(TEXT("a card past the tile in U wraps"), FVector2f(2.31f, 1.0f), false);
+	CheckAddress(TEXT("a card past the tile in V wraps"), FVector2f(0.0f, 1.9f), false);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcOriginalViewStaticParticleOrderTest,
 	"Mattekar.OriginalView.Scene.StaticParticleOrder",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

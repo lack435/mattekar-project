@@ -792,6 +792,89 @@ static void CheckNativeRemoteMoveToPublication(const std::filesystem::path& Fold
 	assert(Snapshots.empty());
 }
 
+// #7309: ACE re-sends a run MoveTo to a monster the pack blocks while its server position never moves. With the
+// stall hold (the Modern server-path switch) the client stands it in Ready instead of running it in place, and
+// resumes the MoveTo once the server position moves; without it the client keeps running, as retail does.
+static void CheckServerStallHold(const std::filesystem::path& Folder, uint32_t SetupId, uint32_t CellId, bool bHold)
+{
+	using namespace AcCore;
+	constexpr uint32_t PlayerId = 0x50000001u;
+	constexpr uint32_t BlockedId = 0x80000001u;
+	constexpr uint32_t One = 0x3F800000u;
+	constexpr uint32_t Ten = 0x41200000u;
+	constexpr uint32_t Twelve = 0x41400000u;
+	constexpr uint32_t Twenty = 0x41A00000u;
+	constexpr uint32_t Thirty = 0x41F00000u;
+	constexpr uint32_t IdleMoveTo = 0x003D0007u;
+	constexpr uint32_t MayWalkTowards = 0x201u;
+
+	FShadowState World;
+	FPlayerMovement Player;
+	FRemoteMovement Remotes;
+	assert(Player.Open(Folder));
+	const auto Deliver = [&](std::initializer_list<uint32_t> Words, double Time)
+	{
+		std::vector<uint8_t> Bytes;
+		AppendWords(Bytes, Words);
+		FInboundMessage Message{};
+		assert(World.Consume(Bytes.data(), Bytes.size(), Message, Time) == EInboundDecode::Decoded);
+		Player.Observe(World, Message, Time);
+		Remotes.Observe(World, Message, Time, true);
+	};
+	const auto Create = [&](uint32_t Id, uint32_t X)
+	{
+		Deliver({CreateObjectMessageType, Id, 0x11, PhysicsDescFlags::HasPosition | PhysicsDescFlags::HasSetup,
+			0x400, CellId, X, Ten, 0, One, 0, 0, 0, SetupId, 0, 0, 0, 0, 1, 0, 0, 1, 0x10, 0}, 1.0);
+	};
+	Deliver({CreatePlayerMessageType, PlayerId}, 1.0);
+	Create(PlayerId, Ten);
+	Create(BlockedId, Twelve);
+	assert(Remotes.Open(Folder, Player, World, 1.0));
+	Remotes.SetServerStallHold(bHold);
+	std::vector<FRemoteMovementSnapshot> Snapshots;
+	const auto Movement = [&]() -> FMotionMovement
+	{
+		Remotes.CollectSnapshots(Snapshots);
+		const auto Row = std::find_if(Snapshots.begin(), Snapshots.end(),
+			[BlockedId](const FRemoteMovementSnapshot& Entry) { return Entry.ObjectId == BlockedId; });
+		assert(Row != Snapshots.end() && Row->Movement);
+		return *Row->Movement;
+	};
+	const auto IsMoving = [](const FMotionMovement& Moving)
+	{
+		return Moving.Forward.Command != MotionCommand::Ready || Moving.Turn.Command != 0;
+	};
+	Deliver({UpdateMotionMessageType, BlockedId, 0x00010001u, 0, 0x003D0000u, 2, 3}, 1.0);
+	Player.Advance(World, 1.0);
+	Remotes.Advance(World, 1.0);
+	// A run MoveTo toward a point 20 m off, which the server never lets it reach.
+	Deliver({UpdateMotionMessageType, BlockedId, 0x00020001u, 2, IdleMoveTo, CellId, Thirty, Thirty, 0, MayWalkTowards,
+		One, 0, Ten, One, Ten, 0, One}, 1.0);
+	Player.Advance(World, 1.0);
+	Remotes.Advance(World, 1.0);
+	assert(IsMoving(Movement()));
+	// The server's position stays at the creature's spot, a position every 0.2 s.
+	double Time = 1.0;
+	for (uint32_t Stamp = 1; Stamp <= 4; ++Stamp)
+	{
+		Time += 0.2;
+		Deliver({UpdatePositionMessageType, BlockedId, 0x70, CellId, Twelve, Ten, 0, One, (Stamp << 16) | 1u, 0}, Time);
+		Player.Advance(World, Time);
+		Remotes.Advance(World, Time);
+	}
+	assert(IsMoving(Movement()) == !bHold);
+	if (!bHold)
+	{
+		return;
+	}
+	// The server moves it again: the held MoveTo resumes.
+	Time += 0.2;
+	Deliver({UpdatePositionMessageType, BlockedId, 0x70, CellId, Twenty, Ten, 0, One, (5u << 16) | 1u, 0}, Time);
+	Player.Advance(World, Time);
+	Remotes.Advance(World, Time);
+	assert(IsMoving(Movement()));
+}
+
 static void CheckRemoteGroundMotion(const std::filesystem::path& Folder, uint32_t SetupId, uint32_t CellId,
 	uint32_t RunAnimation, uint32_t FallAnimation)
 {
@@ -1003,6 +1086,8 @@ static void CheckMovementAfterTeleport(const std::filesystem::path& Folder)
 	CheckRemoteStartupStyle(Folder, SetupId, StartCell, WakeLinkAnimation, StyleLinkAnimation, CombatReadyAnimation);
 	CheckRemoteMoveToDispatch(Folder, SetupId, StartCell, TurnAnimation, StyleLinkAnimation, AnimationId);
 	CheckNativeRemoteMoveToPublication(Folder, SetupId, StartCell, TurnAnimation, StyleLinkAnimation);
+	CheckServerStallHold(Folder, SetupId, StartCell, false);
+	CheckServerStallHold(Folder, SetupId, StartCell, true);
 	CheckRemoteGroundMotion(Folder, SetupId, StartCell, AnimationId, FallAnimation);
 	{
 		constexpr uint32_t MissileId = 0x80000001u;

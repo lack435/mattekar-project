@@ -10,6 +10,7 @@ class UInstancedStaticMeshComponent;
 class USceneCaptureComponent2D;
 class UPostProcessComponent;
 class UPointLightComponent;
+class UMaterialInterface;
 
 /**
  * Transient rig actor for the ADR 0012 portal-space visual, spawned per transition by UAcTeleportGate
@@ -66,4 +67,11 @@ public:
 	/** Unbound world post-process for the reveal warp (weight 0 until reveal). */
 	UPROPERTY(VisibleAnywhere, Category = "Portal")
 	TObjectPtr<UPostProcessComponent> WorldWarp;
+
+	/**
+	 * Keeps WorldWarp's WarpMaterial blendable from warping the capture: unbound, it reaches every view,
+	 * and the capture would warp the live portal a second time on top of the composite's own warp. A
+	 * show flag cannot keep it out, since a Shipping build fixes PostProcessMaterial on (#7468).
+	 */
+	void KeepWorldWarpOutOfCapture(UMaterialInterface& WarpMaterial);
 };

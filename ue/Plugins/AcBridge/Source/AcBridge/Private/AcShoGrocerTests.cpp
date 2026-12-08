@@ -12,6 +12,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "AcSavedMeshSlotTestHelpers.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcShoGrocerTest, "Mattekar.Rendering.ShoGrocer.SavedBundleAndRestoration",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -78,10 +79,10 @@ bool FAcShoGrocerTest::RunTest(const FString& Parameters)
 			AcShoGrocer::AttachExterior(*Source, Identity);
 			AcShoGrocer::AttachRoom(*Source, Identity);
 		};
-		Saved->SetMaterial(0, nullptr);
+		SetSavedMeshSlot(*Saved, 0, nullptr);
 		Attach();
 		TestNull(TEXT("Incomplete bundle leaves native visible"), Actor->FindComponentByClass<UAcHoltburgPresentationComponent>());
-		Saved->SetMaterial(0, Finish);
+		SetSavedMeshSlot(*Saved, 0, Finish);
 		Attach();
 		Attach();
 		UAcHoltburgPresentationComponent* Owner = Actor->FindComponentByClass<UAcHoltburgPresentationComponent>();

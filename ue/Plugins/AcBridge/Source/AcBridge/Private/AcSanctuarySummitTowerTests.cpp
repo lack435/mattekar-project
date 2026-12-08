@@ -12,6 +12,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "StaticMeshResources.h"
+#include "AcSavedMeshSlotTestHelpers.h"
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcSummitTowerTest, "Mattekar.Cragstone.SummitTower",
@@ -96,11 +97,11 @@ bool FAcSummitTowerTest::RunTest(const FString& Parameters)
 		TEXT("/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/SummitTower/SM_threshold.SM_threshold"));
 	if (!TestNotNull(TEXT("Bundle dependency"), Dependency)) { return false; }
 	UMaterialInterface* OriginalFinish = Dependency->GetMaterial(0);
-	Dependency->SetMaterial(0, nullptr);
+	SetSavedMeshSlot(*Dependency, 0, nullptr);
 	UStaticMeshComponent* Exterior = MakeSource();
 	TestTrue(TEXT("Incomplete cross-owner bundle retains native exterior"), AcCragstoneStructures::Attach(*Exterior, 0x01003700).IsEmpty());
 	TestFalse(TEXT("Incomplete exterior stays unclaimed"), Exterior->ComponentHasTag(TEXT("CragstoneAuthoredBound")));
-	Dependency->SetMaterial(0, OriginalFinish);
+	SetSavedMeshSlot(*Dependency, 0, OriginalFinish);
 	const TArray<UStaticMeshComponent*> Pieces = AcCragstoneStructures::Attach(*Exterior, 0x01003700);
 	TestEqual(TEXT("Complete retry attaches three exterior meshes"), Pieces.Num(), 3);
 	UAcHoltburgPresentationComponent* Presentation = Exterior->GetOwner()->FindComponentByClass<UAcHoltburgPresentationComponent>();

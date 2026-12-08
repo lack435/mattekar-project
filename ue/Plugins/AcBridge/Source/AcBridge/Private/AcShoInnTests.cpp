@@ -14,6 +14,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
 #include "StaticMeshResources.h"
+#include "AcSavedMeshSlotTestHelpers.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcShoInnTest, "Mattekar.Rendering.ShoInn.SavedBundleAndRestoration",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -91,10 +92,10 @@ bool FAcShoInnTest::RunTest(const FString& Parameters)
 	UMaterialInterface* Original = Source->GetMaterial(0);
 	UStaticMesh* Saved = AcTownDecorationAssets::Resolve<UStaticMesh>(FString(AcShoInn::AssetRoot) + TEXT("SM_exterior"));
 	UMaterialInterface* Finish = Saved->GetMaterial(0);
-	Saved->SetMaterial(0, nullptr);
+	SetSavedMeshSlot(*Saved, 0, nullptr);
 	AcShoInn::AttachExterior(*Source, AcShoInn::ExteriorId);
 	TestNull(TEXT("Incomplete bundle leaves native visible"), Actor->FindComponentByClass<UAcHoltburgPresentationComponent>());
-	Saved->SetMaterial(0, Finish);
+	SetSavedMeshSlot(*Saved, 0, Finish);
 	AcShoInn::AttachExterior(*Source, AcShoInn::ExteriorId);
 	AcShoInn::AttachExterior(*Source, AcShoInn::ExteriorId);
 	if (UAcHoltburgPresentationComponent* Owner = Actor->FindComponentByClass<UAcHoltburgPresentationComponent>())
@@ -114,7 +115,7 @@ bool FAcShoInnTest::RunTest(const FString& Parameters)
 		if (TestNotNull(TEXT("Trader bundle for independent readiness regression"), Trader))
 		{
 			UMaterialInterface* TraderFinish = Trader->GetMaterial(0);
-			Trader->SetMaterial(0, nullptr);
+			SetSavedMeshSlot(*Trader, 0, nullptr);
 			TestFalse(TEXT("Trader bundle is incomplete"), AcShoTrader::IsReady());
 			AActor* CornerActor = World->SpawnActor<AActor>();
 			UStaticMeshComponent* CornerSource = NewObject<UStaticMeshComponent>(CornerActor);
@@ -143,7 +144,7 @@ bool FAcShoInnTest::RunTest(const FString& Parameters)
 			{
 				AddError(TEXT("Inn corner component was not created"));
 			}
-			Trader->SetMaterial(0, TraderFinish);
+			SetSavedMeshSlot(*Trader, 0, TraderFinish);
 		}
 	}
 	else
@@ -161,10 +162,10 @@ bool FAcShoInnTest::RunTest(const FString& Parameters)
 	Room->SetWorldTransform(Pose);
 	UStaticMesh* SavedRoom = AcTownDecorationAssets::Resolve<UStaticMesh>(FString(AcShoInn::AssetRoot) + TEXT("SM_room_03640005"));
 	UMaterialInterface* RoomFinish = SavedRoom->GetMaterial(0);
-	SavedRoom->SetMaterial(0, nullptr);
+	SetSavedMeshSlot(*SavedRoom, 0, nullptr);
 	AcShoInn::AttachRoom(*Room, 0x03640005);
 	TestNull(TEXT("Incomplete room retains native presentation"), RoomActor->FindComponentByClass<UAcHoltburgPresentationComponent>());
-	SavedRoom->SetMaterial(0, RoomFinish);
+	SetSavedMeshSlot(*SavedRoom, 0, RoomFinish);
 	AcShoInn::AttachRoom(*Room, 0x03640008);
 	TestNull(TEXT("Unrelated room is not replaced"), RoomActor->FindComponentByClass<UAcHoltburgPresentationComponent>());
 	AcShoInn::AttachRoom(*Room, 0x03640005);
