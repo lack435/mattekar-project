@@ -279,7 +279,11 @@ void UAcPreWorldScreen::BuildTitleBlock(UVerticalBox* Root)
 		WidgetTree, TEXT("PreWorldTitle"),
 		FText::FromString(TEXT("Choose a character")),
 		AcTextStyle::EAcTextRole::Title);
-	Root->AddChildToVerticalBox(TitleText)->SetPadding(
+	UHorizontalBox* Header = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(),
+		TEXT("PreWorldHeader"));
+	Header->AddChildToHorizontalBox(TitleText)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	BuildStamp = AcPreWorldScreenPrivate::AddBuildStamp(*WidgetTree, *Header, TEXT("PreWorldBuildStamp"));
+	Root->AddChildToVerticalBox(Header)->SetPadding(
 		FMargin(0.0f, 0.0f, 0.0f, 6.0f));
 	AcPreWorldScreenPrivate::SetPreWorldAccessibleText(
 		TitleText, FText::FromString(

@@ -745,7 +745,13 @@ namespace AcHostPrivate {
                   const std::optional<crash_report::ReleaseIdentity>& Release,
                   const std::wstring& ExtraArguments) {
         Log("[host] launching UE client: %s", Utf8(cfg.mattekar).c_str());
-        std::wstring ucmd = L"\"" + cfg.mattekar + L"\"" + ModArguments(InstallRoot, exedir);
+    std::wstring ucmd = L"\"" + cfg.mattekar + L"\"";
+    if (!InstallRoot.empty()) {
+        // UE keeps Saved (including settings, logs and the shader pipeline cache) across
+        // versions in this install's root. The ordinary developer launch keeps UE's default.
+        ucmd += L" -UserDir=\"" + InstallRoot + L"\"";
+    }
+    ucmd += ModArguments(InstallRoot, exedir);
         if (Release) ucmd += crash_report::GameArguments(*Release);
         ucmd += ExtraArguments;
         std::vector<wchar_t> umut(ucmd.begin(), ucmd.end()); umut.push_back(0);
@@ -806,6 +812,7 @@ int wmain() {
     // The game folder chosen in setup is read only in a player install (ADR 0047): a
     // developer's bridge\Release or a bundle's game\ has no install root and no update.json.
     const std::wstring InstallRoot = host_config::InstallRoot(exedir);
+    SetEnvironmentVariableW(host_config::kInstallRootEnvironment, InstallRoot.empty() ? nullptr : InstallRoot.c_str());
     const std::wstring UpdatePath = InstallRoot.empty() ? std::wstring()
         : InstallRoot + L"\\update.json";
     // The release this install runs (its version folder and setup's channel), for crash reports.

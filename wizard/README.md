@@ -98,13 +98,13 @@ CLI (all optional; used by the rehearsal, tests and scripted installs):
 
 ```
 --dat <dir>          pre-fill the AC install / DAT folder
---root <dir>         install root (default: %LocalAppData%\Mattekar). Without Windows long
+--root <dir>         install root (default: %LocalAppData%\Mattekar-<channel>, or the
+                     existing legacy root for its channel). Without Windows long
                      paths (LongPathsEnabled), a root too long for the release's longest path
                      (the Local set excepted) is refused before download, exit 2
 --channel <url|stable|beta|test>  a channel URL (<base>/channels/<stable|beta|test>.json; HTTPS, or HTTP
                      on loopback), or just the channel on the usual host. Default: the channel
-                     the install is on (update.json), else the one built into the setup
-                     players download
+                     of an explicitly targeted install, else the one built into setup
 --trust-key <file>   release public key (SubjectPublicKeyInfo DER or base64); loopback
                      channels only
 --map-manifest <p|url> world-map artifact manifest (default: the release's map_manifest)
@@ -116,20 +116,20 @@ CLI (all optional; used by the rehearsal, tests and scripted installs):
                      long, not enough disk space); needs --accept-terms
 --accept-terms       agree to the player terms (TERMS.md), as the window's checkbox does
 --check-update       the launch-time check the Mattekar.exe front door runs (ADR 0047): offer a
-                     newer release on update.json's channel (or, after a channel change,
-                     a switch to its older one) and install it if accepted; exits
-                     10 when current.json changed (newer, or older after a channel switch),
+                     newer release on the installed channel and install it if accepted; exits
+                     10 when current.json changed,
                      else 0. Offline, slow (3 s),
                      untrusted, skipped or checks-off all exit 0. The root defaults to the one
                      this setup copy lives in (versions\<v>\setup\). MATTEKAR_UPDATE_ANSWER
                      (update / play / skip) answers the prompt without a window.
 --uninstall          remove the install (what Apps & Features runs; ADR 0047 "Uninstall"): asks,
-                     refuses while Mattekar runs, keeps Saved\ and MattekarHost.cfg unless the
-                     player ticks the box. The root defaults to the one this setup copy lives in.
+                     refuses while Mattekar runs, keeps Saved\, Login\ and MattekarHost.cfg unless the
+                     player ticks the box. The root defaults to the installed copy's root or the
+                     packaged channel's root.
                      Exits 0 removed, 1 some files left, 2 refused, 3 cancelled; logs to
-                     %TEMP%\MattekarUninstall.log
+                     %TEMP%\<entry key>Uninstall.log
 --quiet              with --uninstall: no windows; the player's settings are kept
---remove-settings    with --uninstall --quiet: remove Saved\ and MattekarHost.cfg too
+--remove-settings    with --uninstall --quiet: remove Saved\, Login\ and MattekarHost.cfg too
 ```
 
 Every install that commits `current.json` writes the per-user Apps & Features entry (HKCU

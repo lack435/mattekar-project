@@ -378,6 +378,7 @@ private:
 	/** The first-run keybind prompt, a layer over the frame (#3699). */
 	UPROPERTY(Transient) TObjectPtr<UAcKeybindPresetLayer> KeybindPreset = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> TitleText;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> BuildStamp = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> StatusText;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> CapacityText;
 	UPROPERTY(Transient) TObjectPtr<UBorder> Backdrop;

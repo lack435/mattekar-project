@@ -160,7 +160,11 @@ UVerticalBox* UAcLobbyScreen::BuildFrame()
 	UTextBlock* Kicker = AcLobbyText(*WidgetTree, TEXT("LobbyKicker"),
 		NSLOCTEXT("MattekarLobby", "Kicker", "MATTEKAR"), EAcLobbyTextRole::Caption);
 	AcTextStyle::RegisterTextColor(Kicker, AcTextStyle::EAcPaletteRole::Accent);
-	Root->AddChildToVerticalBox(Kicker);
+	UHorizontalBox* Header = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(),
+		TEXT("LobbyHeader"));
+	Header->AddChildToHorizontalBox(Kicker)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	AcPreWorldScreenPrivate::AddBuildStamp(*WidgetTree, *Header, TEXT("LobbyBuildStamp"));
+	Root->AddChildToVerticalBox(Header);
 	Root->AddChildToVerticalBox(AcLobbyText(*WidgetTree, TEXT("LobbyTitle"),
 		NSLOCTEXT("MattekarLobby", "Title", "Choose a server"), EAcLobbyTextRole::Title))
 		->SetPadding(FMargin(0.0f, 2.0f, 0.0f, 6.0f));

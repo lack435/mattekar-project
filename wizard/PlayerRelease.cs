@@ -57,6 +57,8 @@ public static class PlayerRelease
     public static readonly IReadOnlyList<string> Channels = ["stable", "beta", "test"];
     public const string TestChannel = "test";
 
+    public static string ChannelTitle(string channel) => char.ToUpperInvariant(channel[0]) + channel[1..];
+
     /// <summary>The release signing key's SubjectPublicKeyInfo (base64), as
     /// `py tools\player_release.py keygen` printed it on 2026-09-27 (key id 9f2abe7fab860cea...). The
     /// private half is in the maintainer's Credential Manager (Mattekar/release-signing).

@@ -181,7 +181,12 @@ def write_output(
     workers: int = 1,
 ) -> dict[str, Any]:
     started = time.perf_counter()
-    source = read_source(source_path)
+    # Setup exports the player's DATs. The reader still verifies payload integrity,
+    # the extractor and the proof rings, including flagged rows for missing terrain.
+    source = read_source(
+        source_path,
+        expected_stream=None if provider_inputs else _DEFAULT_EXPECTED_SOURCE_STREAM,
+    )
     source_stream_hash = source.data_sha256
     scenery = (
         read_scenery_footprints(scenery_footprints)
@@ -223,7 +228,7 @@ def write_output(
         source.data_sha256, classifier, recipe, producer,
     )
     acbo = build_acbo(source)
-    water_cells, water_hash = read_water_cells(water_path)
+    water_cells, water_hash = read_water_cells(water_path, allow_custom_source=provider_inputs)
     acbx, cell_states, block_status = build_exclusion(
         source, terrain_map, water_cells, acbr, acbo, water_hash,
         classifier, recipe, producer, scenery.masks, scenery.failed_words,

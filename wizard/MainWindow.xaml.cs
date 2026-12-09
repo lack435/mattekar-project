@@ -36,6 +36,9 @@ public partial class MainWindow : Window
     private const int WelcomeStep = 0, DatsStep = 1, RunStep = 2, DoneStep = 3, ModsStep = 4;
 
     private readonly StartOptions _opts;
+    private readonly string? _fixedRoot;
+    private readonly string? _packagedChannel;
+    private readonly string _startingChannel;
     private readonly PackRunner _runner = new();
     private readonly IReadOnlyDictionary<string, double> _expectedSeconds;
     private const string MapStep = "map";
@@ -53,11 +56,12 @@ public partial class MainWindow : Window
     private double _totalSeconds;        // sum of expected for all phases this run
     private bool _processing;            // the bar follows the processor (else the download)
     private byte[]? _trustKey;           // an update: the loopback key update.json recorded
-    private string? _channelChoice;      // Custom: the channel the player picked (else update.json's)
-    private bool _allowOlder;            // a channel switch the player accepted (the only downgrade)
+    private string? _channelChoice;      // Custom: the channel the player picked
+    private string? _installRoot;        // the root resolved for the run on the done page
     private UpdateOffer? _updating;      // the launch-time update being installed (else a setup run)
     private StreamWriter? _checkLog;     // update-check.log while a launch-time check runs
     private string? _refusal;            // why the last run could not install here, for the player
+    private string? _datRefusal;         // a DAT validation failure after the release download
     private int _modsReturn = WelcomeStep;   // the page Back leaves the Mods page for
     private bool _showingMods;           // filling the Mods page: its toggle is not the player's change
     private bool _canPlay;               // the done page follows a finished install: it offers Play now
@@ -73,6 +77,15 @@ public partial class MainWindow : Window
     public MainWindow(StartOptions opts)
     {
         _opts = opts;
+        _fixedRoot = opts.Root ?? PlayerLayout.RootOfVersionSetup(AppContext.BaseDirectory);
+        _packagedChannel = ChannelInstaller.PackagedChannelUrl();
+        _startingChannel = ChannelInstaller.StartingChannel(_fixedRoot, _packagedChannel);
+        if (!string.IsNullOrWhiteSpace(opts.ChannelUrl))
+        {
+            string option = opts.ChannelUrl.Trim();
+            _startingChannel = PlayerRelease.Channels.Contains(option) ? option
+                : ChannelInstaller.StartingChannel(null, option);
+        }
         // The processor's steps, then setup's own world-map step (about 25 s on the 2026-09-27
         // rehearsal, first install or update alike), so the bar is not full while work remains.
         _expectedSeconds = new Dictionary<string, double>(PackRunner.CooklessExpectedSeconds)
@@ -83,29 +96,31 @@ public partial class MainWindow : Window
         _steps.AddRange(new[] { StepWelcome, StepDats, StepRun, StepDone, StepMods });
         // An existing install's mods are one link away (ADR 0050).
         WelcomeModsLink.Visibility = PlayerLayout.CurrentVersion(Root) is null ? Visibility.Collapsed : Visibility.Visible;
-        DatBox.Text = opts.DatDir ?? DefaultDatDir;   // prefill the retail default
-        TypicalHint.Text = $"Install uses the game files in {DefaultDatDir} and installs Mattekar for your "
-                         + $"Windows account, in {Root}.";
+        DatBox.Text = opts.DatDir ?? DatDirectoryFor(Root);
+        TypicalHint.Text = $"Install uses the game files in {DatBox.Text} and installs "
+                         + $"Mattekar ({PlayerRelease.ChannelTitle(_startingChannel)}) in {Root}.";
         // setup-package measures the release its channel names, so the figure follows the release.
         if (ChannelInstaller.PackagedDownloadGigabytes() is int gigabytes)
         {
             NeedsList.Items[DownloadNeedIndex] = $"An internet connection for a download of about {gigabytes} GB";
         }
         Show(WelcomeStep);
-        // The channel the player is on (update.json), else setup's own, is the Custom page's
-        // starting choice. Test is unlisted: offered only to a test install or a test setup.
-        string? packagedChannelUrl = ChannelInstaller.PackagedChannelUrl();
-        string startingChannel = ChannelInstaller.StartingChannel(Root, packagedChannelUrl);
-        BetaChannel.IsChecked = startingChannel == "beta";
-        TestChannel.IsChecked = startingChannel == PlayerRelease.TestChannel;
-        TestChannel.Visibility = ChannelInstaller.OffersTestChannel(Root, packagedChannelUrl)
+        // Test is unlisted. A test setup or an explicit test selection can offer it.
+        BetaChannel.IsChecked = _startingChannel == "beta";
+        TestChannel.IsChecked = _startingChannel == PlayerRelease.TestChannel;
+        TestChannel.Visibility = _startingChannel == PlayerRelease.TestChannel
+            || ChannelInstaller.OffersTestChannel(_fixedRoot, _packagedChannel)
             ? Visibility.Visible : Visibility.Collapsed;
+        ChannelChoicesPanel.IsEnabled = string.IsNullOrWhiteSpace(opts.ChannelUrl);
 
         _runner.Marker += m => Dispatcher.Invoke(() => OnMarker(m));
         _runner.Line += l => Dispatcher.Invoke(() => Log(l));
     }
 
-    private string Root => _opts.Root ?? PlayerLayout.DefaultRoot;
+    private string Root => _installRoot ?? _fixedRoot ?? PlayerLayout.DefaultRootFor(_startingChannel);
+
+    private static string DatDirectoryFor(string root) =>
+        PlayerLayout.ReadUpdateSettings(root)?.DatDirectory ?? DefaultDatDir;
 
     // ---- headless mode (--auto): no window, run and exit with the install's code ----
     public async void RunAuto()
@@ -141,20 +156,19 @@ public partial class MainWindow : Window
 
     // ---- launch-time update (--check-update, run by the Mattekar.exe front door) ----
 
-    /// <summary>Check the player's channel and, when it offers a release (newer, or older as a
-    /// switch after a channel change) and the player accepts, install it -- by handing the update
+    /// <summary>Check the player's channel and, when it offers a newer release and the player
+    /// accepts, install it -- by handing the update
     /// to that release's own setup when its pointer names an updater (#3771). With --apply-update
     /// (the handed-over run) there is no prompt: the named version is applied if still offered.
-    /// Exits 10 when current.json changed (a switch moves it backwards), else 0 -- the
+    /// Exits 10 when current.json changed, else 0 -- the
     /// front door plays whatever current.json then names. Nothing here ever blocks play.</summary>
     public async void RunCheckUpdate()
     {
         int rc = UpdateCheck.PlayCurrentExitCode;
         try
         {
-            string root = _opts.Root ?? PlayerLayout.RootOfVersionSetup(AppContext.BaseDirectory)
-                          ?? PlayerLayout.DefaultRoot;
-            _opts.Root = root;
+            string root = PlayerLayout.RootForInstalledCommand(_fixedRoot);
+            _installRoot = root;
             // A handed-over run adds to the log of the check that handed it over.
             OpenCheckLog(root, append: _opts.ApplyUpdate is not null);
             rc = await CheckUpdateAsync(root, NoteCheck);
@@ -231,9 +245,7 @@ public partial class MainWindow : Window
 
         UpdateAnswer answer = _opts.ApplyUpdate is null ? AskAboutUpdate(offer) : UpdateAnswer.Update;
         note($"answer: {answer}");
-        // Keeping the installed build instead of switching is remembered for that version: the
-        // player is asked again only when the chosen channel has a newer release.
-        if (answer == UpdateAnswer.Skip || (offer.Kind == OfferKind.Switch && answer != UpdateAnswer.Update))
+        if (answer == UpdateAnswer.Skip)
         {
             PlayerLayout.WriteUpdateSettings(root, offer.Settings with { SkippedVersion = offer.Pointer.Version });
         }
@@ -248,7 +260,7 @@ public partial class MainWindow : Window
         if (ValidateDat(DatBox.Text) is string datError)
         {
             note($"cannot update: the game files at {DatBox.Text}: {datError}");
-            ReportUpdateNotApplied(offer, $"your Asheron's Call files were not found at {DatBox.Text}.");
+            await ReportUpdateNotAppliedAsync(offer, $"your Asheron's Call files were not found at {DatBox.Text}.");
             return UpdateCheck.PlayCurrentExitCode;
         }
         // The offered release's own setup applies it (#3771); a release published before updaters
@@ -258,7 +270,6 @@ public partial class MainWindow : Window
             return await HandOffAsync(root, offer, held, note);
         }
         _opts.ChannelUrl = ChannelInstaller.ChannelUrl(offer.BaseUri, offer.Pointer.Channel);
-        _allowOlder = offer.Kind == OfferKind.Switch;
         _trustKey = offer.Settings.TrustKey is null ? null : Convert.FromBase64String(offer.Settings.TrustKey);
         _updating = offer;
         if (!Headless)
@@ -272,14 +283,13 @@ public partial class MainWindow : Window
         _running = false;
         string? now = PlayerLayout.CurrentVersion(root);
         note($"update: exit {installed}; current is {now}");
-        // current.json is the commit point: once it names a different version (newer, or older
-        // after a switch) the update happened, whatever came after it.
+        // current.json is the commit point: once it names a different version the update happened.
         if (now is not null && now != offer.Current)
         {
             return UpdateCheck.UpdatedExitCode;
         }
-        ReportUpdateNotApplied(offer, installed == -1 ? "it was cancelled."
-                                      : _refusal ?? $"it did not finish (code {installed}).");
+        await ReportUpdateNotAppliedAsync(offer, installed == -1 ? "it was cancelled."
+                                                 : _refusal ?? $"it did not finish (code {installed}).");
         return UpdateCheck.PlayCurrentExitCode;
     }
 
@@ -322,8 +332,8 @@ public partial class MainWindow : Window
         catch (Exception exception)
         {
             note($"cannot stage {version}'s setup: {exception.Message}");
-            ReportUpdateNotApplied(offer, _cts.IsCancellationRequested ? "it was cancelled."
-                                          : $"its setup could not be downloaded ({exception.Message}).");
+            await ReportUpdateNotAppliedAsync(offer, _cts.IsCancellationRequested ? "it was cancelled."
+                                                     : $"its setup could not be downloaded ({exception.Message}).");
             return UpdateCheck.PlayCurrentExitCode;
         }
         finally
@@ -367,8 +377,8 @@ public partial class MainWindow : Window
         }
         if (code is not (UpdateCheck.PlayCurrentExitCode or UpdateCheck.UpdatedExitCode))
         {
-            ReportUpdateNotApplied(offer, failure is null ? $"its setup stopped (code {code})."
-                                                          : $"its setup did not start ({failure}).");
+            await ReportUpdateNotAppliedAsync(offer, failure is null ? $"its setup stopped (code {code})."
+                                                                     : $"its setup did not start ({failure}).");
         }
         return UpdateCheck.PlayCurrentExitCode;
     }
@@ -383,9 +393,7 @@ public partial class MainWindow : Window
         {
             return answer;
         }
-        UpdatePrompt prompt = offer.Kind == OfferKind.Switch
-            ? new(offer.Current, offer.Pointer.Version, offer.Settings.Channel, offer.CurrentChannel)
-            : new(offer.Current, offer.Pointer.Version);
+        UpdatePrompt prompt = new(offer.Current, offer.Pointer.Version);
         prompt.ShowDialog();
         return prompt.Answer;
     }
@@ -410,21 +418,24 @@ public partial class MainWindow : Window
         Show(RunStep);
     }
 
-    private void ReportUpdateNotApplied(UpdateOffer offer, string why)
+    private async Task ReportUpdateNotAppliedAsync(UpdateOffer offer, string why)
     {
         if (!Headless)
         {
-            UpdateNotFinishedDialog(offer.Pointer.Version, offer.Current, why, Root).ShowOver(this);
+            if (UpdateNotFinishedDialog(offer.Pointer.Version, offer.Current, why).ShowOver(this) == "yes")
+            {
+                await SupportLogs.SaveAndShowAsync(Root, offer.Pointer.Channel, this);
+            }
         }
     }
 
     // ---- setup's own dialogs (the renderer in wizard/tests draws these too) ----
 
-    internal static CodexDialog UpdateNotFinishedDialog(string version, string current, string why, string root) =>
-        CodexDialog.Message("Mattekar update", "The update did not finish",
+    internal static CodexDialog UpdateNotFinishedDialog(string version, string current, string why) =>
+        CodexDialog.Question("Mattekar update", "The update did not finish",
                             $"Mattekar could not update to {version}: {why} Mattekar {current} starts now, and "
-                            + "the update is offered again next time. The details are in "
-                            + $"{PlayerLayout.LogFileName} in {root}.");
+                            + "the update is offered again next time.",
+                            SupportLogs.ActionText, "Close");
 
     internal static CodexDialog NewerSetupNeededDialog(string current, string why) =>
         CodexDialog.Message("Mattekar update", "A newer setup is needed",
@@ -503,8 +514,7 @@ public partial class MainWindow : Window
         {
             case WelcomeStep: OnTypical(sender, e); break;   // Install on Welcome is the Typical install
             case DatsStep:
-                _channelChoice = TestChannel.IsChecked == true ? PlayerRelease.TestChannel
-                    : BetaChannel.IsChecked == true ? "beta" : "stable";
+                _channelChoice = SelectedChannel;
                 Show(RunStep);
                 await StartRun();
                 break;
@@ -594,15 +604,15 @@ public partial class MainWindow : Window
     // ---- step 0: Typical vs Custom ----
     private async void OnTypical(object s, RoutedEventArgs e)
     {
-        // Typical = the retail default AC install. If it isn't there, fall through to the
-        // Custom picker with an explanation instead of a dead end.
-        if (ValidateDat(DefaultDatDir) is string err)
+        _channelChoice = null;
+        string datDirectory = _opts.DatDir ?? DatDirectoryFor(Root);
+        if (ValidateDat(datDirectory) is string err)
         {
             GameNotFoundDialog(err).ShowOver(this);
             Show(DatsStep);
             return;
         }
-        DatBox.Text = DefaultDatDir;
+        DatBox.Text = datDirectory;
         Show(RunStep);
         await StartRun();
     }
@@ -615,6 +625,8 @@ public partial class MainWindow : Window
     private (string Channel, RadioButton Choice)[] ChannelChoices =>
         [("stable", StableChannel), ("beta", BetaChannel), (PlayerRelease.TestChannel, TestChannel)];
 
+    private string SelectedChannel => ChannelChoices.First(choice => choice.Choice.IsChecked == true).Channel;
+
     /// <summary>Once, when the Custom page first opens: ask the release host which of the offered
     /// channels have a pointer. Best effort: with no host or no answer, every channel stays.</summary>
     private async void OfferPublishedChannels()
@@ -626,7 +638,8 @@ public partial class MainWindow : Window
         _channelsProbed = true;
         try
         {
-            if (ChannelInstaller.ReleaseHost(ChannelInstaller.PackagedChannelUrl(), Root) is not Uri host)
+            if (!string.IsNullOrWhiteSpace(_opts.ChannelUrl)
+                || ChannelInstaller.ReleaseHost(_packagedChannel, Root) is not Uri host)
             {
                 return;
             }
@@ -665,10 +678,6 @@ public partial class MainWindow : Window
         if (!left.Any(choice => choice.IsChecked == true))
         {
             left[0].IsChecked = true;
-        }
-        if (unpublished.Contains("stable"))
-        {
-            ChannelCaption.Text = "You can switch later by running setup again.";
         }
     }
 
@@ -725,13 +734,20 @@ public partial class MainWindow : Window
     /// failed or cancelled run leaves any earlier install exactly as it was.</summary>
     private async Task<int> InstallAsync(CancellationToken ct, FileStream? heldLock = null)
     {
-        string root = Root;
         _refusal = null;
-        using FileStream? rootLock = heldLock is null ? PlayerLayout.Lock(root) : null;
-        OpenRunLog(root);
+        _datRefusal = null;
         try
         {
-            return await InstallLockedAsync(root, ct);
+            string selected = _channelChoice ?? _startingChannel;
+            string channelUrl = ChannelInstaller.ResolveChannelUrl(_opts.ChannelUrl, _packagedChannel, Root, selected);
+            (string channel, Uri baseUri) = ChannelInstaller.ParseChannelUrl(channelUrl);
+            string root = _installRoot ?? _fixedRoot ?? PlayerLayout.DefaultRootFor(channel);
+            _installRoot = root;
+            PlayerLayout.RequireChannel(root, channel);
+            using FileStream? rootLock = heldLock is null ? PlayerLayout.Lock(root) : null;
+            PlayerLayout.RequireChannel(root, channel);
+            OpenRunLog(root);
+            return await InstallLockedAsync(root, channelUrl, baseUri, ct);
         }
         catch (Exception exception)
         {
@@ -747,10 +763,8 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task<int> InstallLockedAsync(string root, CancellationToken ct)
+    private async Task<int> InstallLockedAsync(string root, string channelUrl, Uri baseUri, CancellationToken ct)
     {
-        string channelUrl = ChannelInstaller.ResolveChannelUrl(
-            _opts.ChannelUrl, ChannelInstaller.PackagedChannelUrl(), root, _channelChoice);
         Log($"[wizard] installing Mattekar into {root} from {channelUrl}");
         byte[]? trustKey = _trustKey ?? (_opts.TrustKeyPath is null ? null
             : PlayerRelease.ReadPublicKey(await File.ReadAllBytesAsync(_opts.TrustKeyPath, ct)));
@@ -761,7 +775,6 @@ public partial class MainWindow : Window
             Dispatcher.InvokeAsync(() => OnDownloadProgress(done, total, label));
         installer.Note += line => Dispatcher.InvokeAsync(() => Log($"[wizard] {line}"));
 
-        Uri baseUri = ChannelInstaller.ParseChannelUrl(channelUrl).BaseUri;
         byte[] publicKey = ChannelInstaller.TrustedKey(baseUri, trustKey);
         ReleasePlan plan = await installer.FetchAsync(channelUrl, publicKey, ct);
         string version = plan.Pointer.Version;
@@ -776,14 +789,9 @@ public partial class MainWindow : Window
             + $"{(plan.Pointer.Rehearsal ? ", rehearsal" : "")}): {plan.Release.Files.Count:N0} files, "
             + $"{plan.Release.SizeBytes / (double)(1 << 30):N2} GiB");
         string? current = PlayerLayout.CurrentVersion(root);
-        if (current is not null && PlayerRelease.CompareVersions(version, current) < 0 && !_allowOlder)
+        if (current is not null && PlayerRelease.CompareVersions(version, current) < 0)
         {
-            // Setup never moves a player backwards on its own (ADR 0047). Switching channel is the
-            // one case, and it is asked at launch: record the choice so the check can offer it.
-            PlayerLayout.RecordChannel(root, baseUri, plan.Pointer.Channel, trustKey, DatBox.Text);
-            Log($"[wizard] {current} is installed, newer than {plan.Pointer.Channel}'s {version}; nothing to "
-                + $"change now. You are on the {plan.Pointer.Channel} channel: Mattekar offers {version} (or "
-                + "anything newer) when it next starts.");
+            Log($"[wizard] {current} is installed, newer than {plan.Pointer.Channel}'s {version}; keeping {current}");
             return 0;
         }
         string versionDir = PlayerLayout.VersionDirectory(root, version);
@@ -814,9 +822,10 @@ public partial class MainWindow : Window
             throw new InvalidDataException($"release {version} has no game\\{PlayerLayout.HostName}");
         Dispatcher.Invoke(BeginProcessing);
         int rc = await _runner.RunInPlaceAsync(ResolvePython(tools), tools, DatBox.Text,
-                                               PlayerLayout.CacheDirectory(root), ct);
+            PlayerLayout.CacheDirectory(root), ct, Headless ? null : ConfirmIncompleteDats);
         if (rc != 0)
         {
+            _datRefusal = _runner.DatError;
             return rc;
         }
         string gameDirectory = Path.Combine(versionDir, "game");
@@ -824,7 +833,7 @@ public partial class MainWindow : Window
         string? overlay = MapSourceIdentityProcess.LastServerOverlay(PlayerLayout.CacheDirectory(root));
         var (source, catalog) = await StageWorldSetAsync(installer, plan, publicKey, tools, overlay,
             gameDirectory, previousGame, ct);
-        if (seed is not null && seed.MapManifest == plan.Release.MapManifest)
+        if (_runner.MissingLandblocks == 0 && seed is not null && seed.MapManifest == plan.Release.MapManifest)
         {
             int seededMaps = PlayerLayout.SeedMap(seed.VersionDirectory, versionDir);
             Log($"[wizard] map: linked {seededMaps} staged pair(s) from {seed.Version} (same world map)");
@@ -860,13 +869,21 @@ public partial class MainWindow : Window
         // The Start-menu shortcut starts the front door with no arguments: Mattekar's own server list
         // (ADR 0054). Only the player's root gets it, so a scratch install elsewhere (--root, the
         // release rehearsal) never repoints the player's shortcut.
-        if (string.Equals(Uninstaller.FullRoot(root), Uninstaller.FullRoot(PlayerLayout.DefaultRoot),
-                          StringComparison.OrdinalIgnoreCase))
+        if (PlayerLayout.IsLegacyRoot(root) || PlayerLayout.DefaultRootChannel(root) is not null)
         {
-            StartMenuShortcut shortcut = StartMenuShortcut.ForThisUser();
+            StartMenuShortcut shortcut = StartMenuShortcut.ForThisUser(plan.Pointer.Channel);
             Log(shortcut.TryWrite(root) is string unwritten
                 ? $"[wizard] the Start-menu shortcut was not written: {unwritten} (the next install retries)"
                 : $"[wizard] the Start menu starts Mattekar ({shortcut.LinkPath})");
+            Log(shortcut.TryWriteSupport(root, version) is string supportUnwritten
+                ? $"[wizard] the support shortcut was not written: {supportUnwritten} (the next install retries)"
+                : $"[wizard] the Start menu can save logs for support ({shortcut.SupportLinkPath})");
+            // Keep any existing support shortcut to this root working when its old setup retires.
+            if (PlayerLayout.IsLegacyRoot(root)
+                && StartMenuShortcut.ForThisUser().TryWriteSupport(root, version, onlyIfOwned: true) is string staleSupport)
+            {
+                Log($"[wizard] the legacy support shortcut was not refreshed: {staleSupport}");
+            }
         }
         // Housekeeping after the commit never fails an install that already happened.
         try
@@ -932,6 +949,9 @@ public partial class MainWindow : Window
             (_, _) => UpdateBar(), Dispatcher);
         _tick.Start();
     }
+
+    private bool ConfirmIncompleteDats(int missing) => Dispatcher.Invoke(
+        () => new IncompleteDatsPrompt(missing).ShowOver(this) == "continue");
 
     private void OnMarker(PackMark m)
     {
@@ -1047,11 +1067,13 @@ public partial class MainWindow : Window
         Show(DoneStep);
         FrontDoorRow.Visibility = rc == 0 ? Visibility.Visible : Visibility.Collapsed;
         DoneModsLink.Visibility = rc == 0 ? Visibility.Visible : Visibility.Collapsed;
-        ShowLogBtn.Visibility = rc is 0 or -1 ? Visibility.Collapsed : Visibility.Visible;
+        SaveLogsBtn.Visibility = rc is 0 or -1 ? Visibility.Collapsed : Visibility.Visible;
+        SupportLogsLink.Visibility = rc is 0 or -1 ? Visibility.Visible : Visibility.Collapsed;
         if (rc == 0)
         {
             DoneTitle.Text = "Ready to play";
-            DoneText.Text = "Mattekar is installed. Play now starts it, and later the Start menu does: it opens "
+            string channel = PlayerLayout.CurrentChannel(Root) ?? _startingChannel;
+            DoneText.Text = $"Mattekar ({PlayerRelease.ChannelTitle(channel)}) is installed. Play now opens "
                           + "a list of servers to play on. A launcher (ThwargLauncher, for example) can still start it; set "
                           + "its game client to this program:";
             FrontDoorBox.Text = Path.Combine(Root, PlayerLayout.FrontDoorName);
@@ -1065,19 +1087,24 @@ public partial class MainWindow : Window
                           + "it picks up where it left off.";
             DoneNote.Text = "";
         }
+        else if (_datRefusal is not null)
+        {
+            DoneTitle.Text = "Setup cannot use your Asheron's Call files";
+            DoneText.Text = _datRefusal;
+            DoneNote.Text = "If you contact support, send them the saved logs.";
+        }
         else if (refusal is not null)
         {
             DoneTitle.Text = "Setup cannot install here";
             DoneText.Text = refusal;
-            DoneNote.Text = $"Nothing was downloaded. The log is {PlayerLayout.LogFileName} in {Root}.";
+            DoneNote.Text = "Nothing was downloaded. If you contact support, send them the saved logs.";
         }
         else
         {
             DoneTitle.Text = "Something went wrong";
             DoneText.Text = $"Setup did not finish (code {rc}). Running it again is safe: the work already "
                           + "done is reused.";
-            DoneNote.Text = $"The log is {PlayerLayout.LogFileName} in {Root}. If you ask for help, share its "
-                          + "last lines.";
+            DoneNote.Text = "If you contact support, send them the saved logs.";
         }
     }
 
@@ -1107,19 +1134,18 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnShowLog(object sender, RoutedEventArgs e)
+    private async void OnSaveLogs(object sender, RoutedEventArgs e)
     {
-        string log = Path.Combine(Root, PlayerLayout.LogFileName);
-        ProcessStartInfo explorer = new("explorer.exe", File.Exists(log) ? $"/select,\"{log}\"" : $"\"{Root}\"")
-        {
-            UseShellExecute = false,
-        };
+        SupportLogsLink.IsEnabled = SaveLogsBtn.IsEnabled = false;
         try
         {
-            Process.Start(explorer)?.Dispose();
+            string channel = _step == DatsStep ? SelectedChannel : _channelChoice ?? _startingChannel;
+            string root = _installRoot ?? _fixedRoot ?? PlayerLayout.DefaultRootFor(channel);
+            await SupportLogs.SaveAndShowAsync(root, PlayerLayout.CurrentChannel(root) ?? channel, this);
         }
-        catch (System.ComponentModel.Win32Exception)
+        finally
         {
+            SupportLogsLink.IsEnabled = SaveLogsBtn.IsEnabled = true;
         }
     }
 
@@ -1222,7 +1248,9 @@ public partial class MainWindow : Window
                         WriteMapLog($"[wizard] map: could not keep the previous server pack: {error.Message}");
                     }
                 }
-                if (source != ChannelInstaller.RetailWorldSource)
+                // Sparse DATs can still report the retail iteration. Above, a matching
+                // world map was checked against terrain before bypassing the release map.
+                if (source != ChannelInstaller.RetailWorldSource || _runner.MissingLandblocks != 0)
                 {
                     WriteMapLog("[wizard] map: no matching pack available for this world; setup can continue");
                     return;

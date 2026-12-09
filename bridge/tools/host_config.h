@@ -12,6 +12,8 @@
 
 namespace host_config {
 
+inline constexpr wchar_t kInstallRootEnvironment[] = L"MATTEKAR_INSTALL_ROOT";
+
 inline constexpr wchar_t kConfigName[] = L"MattekarHost.cfg";
 inline constexpr wchar_t kLogName[] = L"MattekarHost.log";
 inline constexpr wchar_t kDefaultClient[] = L"C:\\Turbine\\Asheron's Call\\acclient.exe";

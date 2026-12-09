@@ -99,7 +99,11 @@ def ledge_samples(source):
     formation whose three terrain-fitted ledges have their source blocks. The north-wall
     composition is the world kit kit/volcanic-outcrop-field, and the caldera outcrops the
     world wall kit."""
-    return volcanic_outcrops.replace_samples([], source.blocks)
+    from tools.biome.production_common_v1 import BLOCK_SOURCE_MISSING
+    return volcanic_outcrops.replace_samples([], {
+        word: block for word, block in source.blocks.items()
+        if not block.flags & BLOCK_SOURCE_MISSING
+    })
 
 
 def caldera_block_candidates(block, word, admit_centre, admit_member, centres=None, keep_centre=None):

@@ -6,7 +6,7 @@ using System.Text.Json;
 namespace ACSetupWizard;
 
 /// <summary>
-/// The ADR 0047 install root: %LocalAppData%\Mattekar with the Mattekar.exe front door,
+/// The ADR 0047 install root: %LocalAppData%\Mattekar-<channel> with the Mattekar.exe front door,
 /// current.json (the commit point, written last), versions\ and cache\.
 /// </summary>
 public static class PlayerLayout
@@ -25,6 +25,48 @@ public static class PlayerLayout
 
     public static string DefaultRoot => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Mattekar");
+
+    /// <summary>Reuse the old root for its installed channel so existing launchers and settings
+    /// survive. The optional legacy root lets the installer tests exercise this in a scratch folder.</summary>
+    public static string DefaultRootFor(string channel, string? legacyRoot = null)
+    {
+        legacyRoot ??= DefaultRoot;
+        return RecordedChannel(legacyRoot) == channel ? legacyRoot : ChannelRoot(legacyRoot, channel);
+    }
+
+    internal static string RootForInstalledCommand(string? root)
+    {
+        string? packaged = ChannelInstaller.PackagedChannelUrl();
+        return root ?? RootOfVersionSetup(AppContext.BaseDirectory)
+            ?? (packaged is null ? DefaultRoot : DefaultRootFor(ChannelInstaller.StartingChannel(null, packaged)));
+    }
+
+    private static string ChannelRoot(string legacyRoot, string channel)
+    {
+        if (!PlayerRelease.Channels.Contains(channel))
+        {
+            throw new InvalidDataException($"not a release channel: {channel}");
+        }
+        return Uninstaller.FullRoot(legacyRoot) + "-" + channel;
+    }
+
+    internal static string? RecordedChannel(string root) => CurrentChannel(root) ?? ReadUpdateSettings(root)?.Channel;
+
+    internal static string? DefaultRootChannel(string root) => PlayerRelease.Channels.FirstOrDefault(channel =>
+        string.Equals(Uninstaller.FullRoot(root), ChannelRoot(DefaultRoot, channel), StringComparison.OrdinalIgnoreCase));
+
+    internal static bool IsLegacyRoot(string root) =>
+        string.Equals(Uninstaller.FullRoot(root), DefaultRoot, StringComparison.OrdinalIgnoreCase);
+
+    internal static void RequireChannel(string root, string channel)
+    {
+        string? owner = RecordedChannel(root) ?? DefaultRootChannel(root);
+        if (owner is not null && owner != channel)
+        {
+            throw new SetupRefusalException(
+                $"{root} belongs to Mattekar ({PlayerRelease.ChannelTitle(owner)}). Choose a separate folder for {PlayerRelease.ChannelTitle(channel)}.");
+        }
+    }
 
     public static string VersionDirectory(string root, string version)
     {
@@ -246,7 +288,8 @@ public static class PlayerLayout
     {
         UpdateSettings? earlier = ReadUpdateSettings(root);
         WriteUpdateSettings(root, new UpdateSettings(
-            baseUri.AbsoluteUri, channel, earlier?.Checks ?? true, earlier?.SkippedVersion,
+            baseUri.AbsoluteUri, channel, earlier?.Checks ?? true,
+            earlier?.Channel == channel ? earlier.SkippedVersion : null,
             trustKey is not null && ChannelInstaller.IsLoopback(baseUri) ? Convert.ToBase64String(trustKey) : null,
             datDirectory is null ? earlier?.DatDirectory : Path.GetFullPath(datDirectory),
             earlier?.Mods ?? true));

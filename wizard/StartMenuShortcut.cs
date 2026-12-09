@@ -6,7 +6,7 @@ using System.Text;
 namespace ACSetupWizard;
 
 /// <summary>
-/// The per-user Start-menu shortcut (ADR 0054): Mattekar.lnk in the user's Programs folder starts the
+/// The per-channel Start-menu shortcut (ADR 0054) in the user's Programs folder starts the
 /// front door with no arguments, which opens Mattekar's own server list. Every committed install of
 /// the player's root writes it again; the uninstaller removes it only while it still starts that
 /// root's front door, so a shortcut the player repointed is never deleted.
@@ -16,40 +16,48 @@ public sealed class StartMenuShortcut
     public const string FileName = "Mattekar.lnk";
 
     private readonly string _folder;
+    private readonly string _fileName;
 
     /// <param name="programsFolder">The Start menu's Programs folder (tests pass a scratch one).</param>
-    public StartMenuShortcut(string programsFolder)
+    public StartMenuShortcut(string programsFolder, string? channel = null)
     {
         _folder = programsFolder;
+        _fileName = channel is null ? FileName : $"Mattekar ({PlayerRelease.ChannelTitle(channel)}).lnk";
     }
 
     /// <summary>This user's Start menu.</summary>
-    public static StartMenuShortcut ForThisUser() =>
-        new(Environment.GetFolderPath(Environment.SpecialFolder.Programs));
+    public static StartMenuShortcut ForThisUser(string? channel = null) =>
+        new(Environment.GetFolderPath(Environment.SpecialFolder.Programs), channel);
 
-    public string LinkPath => Path.Combine(_folder, FileName);
+    internal StartMenuShortcut ForChannel(string channel) => new(_folder, channel);
+
+    public string LinkPath => Path.Combine(_folder, _fileName);
+    internal string SupportLinkPath =>
+        Path.Combine(_folder, $"{Path.GetFileNameWithoutExtension(_fileName)} - {SupportLogs.ActionText}.lnk");
 
     private static string FrontDoor(string root) => Path.Combine(Uninstaller.FullRoot(root), PlayerLayout.FrontDoorName);
 
     /// <summary>Write (or refresh) the shortcut to root's front door: no arguments, root as the
     /// working directory, the front door's own icon.</summary>
-    public void Write(string root)
+    public void Write(string root) =>
+        WriteLink(root, LinkPath, FrontDoor(root), "", "Play " + Path.GetFileNameWithoutExtension(_fileName));
+
+    private void WriteLink(string root, string path, string target, string arguments, string description)
     {
         if (string.IsNullOrEmpty(_folder))
         {
             throw new IOException("this user has no Start menu folder");
         }
-        string frontDoor = FrontDoor(root);
         IShellLinkW link = (IShellLinkW)new ShellLink();
         try
         {
-            link.SetPath(frontDoor);
-            link.SetArguments("");
+            link.SetPath(target);
+            link.SetArguments(arguments);
             link.SetWorkingDirectory(Uninstaller.FullRoot(root));
-            link.SetIconLocation(frontDoor, 0);
-            link.SetDescription("Play Mattekar");
+            link.SetIconLocation(FrontDoor(root), 0);
+            link.SetDescription(description);
             Directory.CreateDirectory(_folder);
-            ((IPersistFile)link).Save(LinkPath, true);
+            ((IPersistFile)link).Save(path, true);
         }
         finally
         {
@@ -59,11 +67,23 @@ public sealed class StartMenuShortcut
 
     /// <summary>Write the shortcut; never fails the install (the next commit writes it again).
     /// Returns what went wrong, or null.</summary>
-    public string? TryWrite(string root)
+    public string? TryWrite(string root) => TryWriteLink(() => Write(root));
+
+    internal string? TryWriteSupport(string root, string version, bool onlyIfOwned = false) => TryWriteLink(() =>
+    {
+        if (!onlyIfOwned || SupportStartsInstall(root))
+        {
+            string setup = Path.Combine(PlayerLayout.VersionDirectory(Uninstaller.FullRoot(root), version),
+                                        "setup", "MattekarSetup.exe");
+            WriteLink(root, SupportLinkPath, setup, SupportLogs.Command, SupportLogs.ActionText);
+        }
+    });
+
+    private static string? TryWriteLink(Action write)
     {
         try
         {
-            Write(root);
+            write();
             return null;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
@@ -74,19 +94,23 @@ public sealed class StartMenuShortcut
     }
 
     /// <summary>The program the shortcut starts, or null when there is no shortcut or it cannot be read.</summary>
-    public string? Target()
+    public string? Target() => ReadLink(LinkPath)?.Target;
+
+    private static (string Target, string Arguments)? ReadLink(string path)
     {
-        if (!File.Exists(LinkPath))
+        if (!File.Exists(path))
         {
             return null;
         }
         IShellLinkW link = (IShellLinkW)new ShellLink();
         try
         {
-            ((IPersistFile)link).Load(LinkPath, 0);   // STGM_READ
+            ((IPersistFile)link).Load(path, 0);   // STGM_READ
             StringBuilder target = new(32768);
             link.GetPath(target, target.Capacity, IntPtr.Zero, 0);
-            return target.Length == 0 ? null : target.ToString();
+            StringBuilder arguments = new(32768);
+            link.GetArguments(arguments, arguments.Capacity);
+            return target.Length == 0 ? null : (target.ToString(), arguments.ToString());
         }
         catch (COMException)
         {
@@ -111,6 +135,23 @@ public sealed class StartMenuShortcut
         File.Delete(LinkPath);
         return true;
     }
+
+    internal bool RemoveSupportFor(string root)
+    {
+        if (!SupportStartsInstall(root))
+        {
+            return false;
+        }
+        File.Delete(SupportLinkPath);
+        return true;
+    }
+
+    private bool SupportStartsInstall(string root) =>
+        ReadLink(SupportLinkPath) is { } shortcut
+        && shortcut.Arguments == SupportLogs.Command
+        && Path.GetFileName(shortcut.Target).Equals("MattekarSetup.exe", StringComparison.OrdinalIgnoreCase)
+        && string.Equals(PlayerLayout.RootOfVersionSetup(Path.GetDirectoryName(shortcut.Target)!),
+                         Uninstaller.FullRoot(root), StringComparison.OrdinalIgnoreCase);
 
     [ComImport]
     [Guid("00021401-0000-0000-C000-000000000046")]

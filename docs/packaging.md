@@ -214,7 +214,7 @@ the Shipping build, the publish of what changed, the install, the launch smoke a
 - **install** serves that release on loopback and installs it like a player: a
   standalone `MattekarSetup.exe --auto --accept-terms` installs the stable channel into
   an empty root outside the checkout (`<player-root>\Mattekar`, standing in for
-  `%LocalAppData%\Mattekar`), trusting the throwaway key through the loopback-only
+   `%LocalAppData%\Mattekar-stable`), trusting the throwaway key through the loopback-only
   `--trust-key`. Its Apps & Features entry goes under
   `HKCU\Software\Mattekar\ReleaseRehearsal\Uninstall` (the rehearsal sets
   `MATTEKAR_UNINSTALL_REGISTRY` for every setup it starts), never the player's real list. **gate** runs the release gate on the installed version's `game\`;
@@ -223,12 +223,9 @@ the Shipping build, the publish of what changed, the install, the launch smoke a
 - **update** publishes the same bundle twice more as newer releases and updates to
   each: it fails unless every file is hardlinked from the installed version,
   `current.json` records the previous version, and the second update retires the first.
-- **channels** checks the beta channel through setup and its launch-time check: publish
-  to `beta`; move the install there with `--channel beta` (hardlinked); update on beta;
-  choose stable while ahead of it (only the channel changes); keep the installed build at
-  the switch offer and check it is not asked again; promote beta's first release to
-  stable and take the switch (the older release installs with the beta build as
-  `previous`).
+- **channels** adds an independent beta install beside stable, then applies the
+   beta update promoted locally from test. The check compares stable's install state
+   before and after both operations.
 - **launch** (only when named; needs the ACE server and a vault login profile,
   `--profile` / `--character`) is the packaged render check. It starts the installed game
   through the root's `Mattekar.exe` front door, which starts the version's

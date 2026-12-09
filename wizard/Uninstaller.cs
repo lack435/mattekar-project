@@ -52,7 +52,7 @@ public sealed class UninstallEntry
     public static string KeyName(string root)
     {
         string full = Uninstaller.FullRoot(root);
-        if (string.Equals(full, Uninstaller.FullRoot(PlayerLayout.DefaultRoot), StringComparison.OrdinalIgnoreCase))
+        if (PlayerLayout.IsLegacyRoot(full))
         {
             return DefaultKeyName;
         }
@@ -67,10 +67,12 @@ public sealed class UninstallEntry
     public void Write(string root, string version, string setupPath, long estimatedBytes)
     {
         string full = Uninstaller.FullRoot(root);
-        bool isDefault = KeyName(full) == DefaultKeyName;
+        string? channel = PlayerLayout.CurrentChannel(full) ?? PlayerLayout.DefaultRootChannel(full);
+        string product = channel is null ? "Mattekar" : $"Mattekar ({PlayerRelease.ChannelTitle(channel)})";
         string command = $"{Quote(setupPath)} --uninstall --root {Quote(full)}";
         using RegistryKey key = Registry.CurrentUser.CreateSubKey(KeyPath(full), writable: true);
-        key.SetValue("DisplayName", isDefault ? "Mattekar" : $"Mattekar ({full})");
+        key.SetValue("DisplayName", PlayerLayout.IsLegacyRoot(full) || PlayerLayout.DefaultRootChannel(full) is not null
+            ? product : $"{product} ({full})");
         key.SetValue("DisplayVersion", version);
         key.SetValue("Publisher", "Mattekar");
         key.SetValue("InstallLocation", full);
@@ -178,6 +180,7 @@ public static class Uninstaller
 
     /// <summary>The player's own state at the root: kept unless the player asks to remove it.</summary>
     public const string SavedDirectoryName = "Saved";
+    private const string LobbyDirectoryName = "Login";
 
     public static string FullRoot(string root) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
 
@@ -203,6 +206,7 @@ public static class Uninstaller
     /// <summary>Whether the player has settings at the root that an uninstall would keep.</summary>
     public static bool HasSettings(string root) =>
         Directory.Exists(Path.Combine(root, SavedDirectoryName))
+        || Directory.Exists(Path.Combine(root, LobbyDirectoryName))
         || File.Exists(Path.Combine(root, PlayerLayout.HostConfigName));
 
     /// <summary>Why the install cannot be removed now (with the programs to close), or null.</summary>
@@ -234,6 +238,8 @@ public static class Uninstaller
         string? running = setupDirectory is not null && IsUnder(FullRoot(setupDirectory), root)
             ? FullRoot(setupDirectory) : null;
         List<string> left = new();
+        string? channel;
+        bool keepLegacyChannel;
         using (FileStream? held = PlayerLayout.TryLock(root))
         {
             if (held is null)
@@ -253,6 +259,10 @@ public static class Uninstaller
             {
                 return new UninstallResult(inUse, [], [], false, null);
             }
+            channel = PlayerLayout.RecordedChannel(root) ?? PlayerLayout.DefaultRootChannel(root);
+            // Reinstall the same channel into the old root if there are settings to recover.
+            keepLegacyChannel = !removeSettings && PlayerLayout.IsLegacyRoot(root) && HasSettings(root)
+                && channel is not null && PlayerLayout.ReadUpdateSettings(root)?.Channel == channel;
             // current.json first: from here on the front door reports the install as gone.
             DeleteFile(Path.Combine(root, PlayerLayout.CurrentFileName), left);
             DeleteTree(Path.Combine(root, "versions"), running, left);
@@ -260,7 +270,10 @@ public static class Uninstaller
             DeleteTree(UpdateHandoff.StagingRoot(root), null, left);
             foreach (string name in RootFiles)
             {
-                DeleteFile(Path.Combine(root, name), left);
+                if (!keepLegacyChannel || name != PlayerLayout.UpdateFileName)
+                {
+                    DeleteFile(Path.Combine(root, name), left);
+                }
             }
             foreach (string frontDoor in Directory.EnumerateFiles(root, PlayerLayout.FrontDoorName + "*"))
             {
@@ -274,6 +287,7 @@ public static class Uninstaller
             if (removeSettings)
             {
                 DeleteTree(Path.Combine(root, SavedDirectoryName), null, left);
+                DeleteTree(Path.Combine(root, LobbyDirectoryName), null, left);
                 DeleteFile(Path.Combine(root, PlayerLayout.HostConfigName), left);
             }
         }
@@ -284,7 +298,9 @@ public static class Uninstaller
         {
             string name = Path.GetFileName(other);
             bool kept = !removeSettings && (name.Equals(SavedDirectoryName, StringComparison.OrdinalIgnoreCase)
+                                              || name.Equals(LobbyDirectoryName, StringComparison.OrdinalIgnoreCase)
                                             || name.Equals(PlayerLayout.HostConfigName, StringComparison.OrdinalIgnoreCase));
+            kept |= keepLegacyChannel && name.Equals(PlayerLayout.UpdateFileName, StringComparison.OrdinalIgnoreCase);
             bool pending = running is not null && name.Equals("versions", StringComparison.OrdinalIgnoreCase);
             if (!kept && !pending && !left.Any(path => SamePath(path, other) || IsUnder(path, other)))
             {
@@ -305,17 +321,28 @@ public static class Uninstaller
             left.Add(entry.Describe(root));
         }
         // Only while it still starts this install: one the player repointed is theirs.
-        try
+        void RemoveShortcut(string path, Func<string, bool> remove)
         {
-            if (shortcut.RemoveFor(root))
+            try
             {
-                log($"removed the Start-menu shortcut {shortcut.LinkPath}");
+                if (remove(root))
+                {
+                    log($"removed the Start-menu shortcut {path}");
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                log($"the Start-menu shortcut could not be removed: {exception.Message}");
+                left.Add(path);
             }
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        RemoveShortcut(shortcut.LinkPath, shortcut.RemoveFor);
+        RemoveShortcut(shortcut.SupportLinkPath, shortcut.RemoveSupportFor);
+        if (channel is not null)
         {
-            log($"the Start-menu shortcut could not be removed: {exception.Message}");
-            left.Add(shortcut.LinkPath);
+            StartMenuShortcut channelShortcut = shortcut.ForChannel(channel);
+            RemoveShortcut(channelShortcut.LinkPath, channelShortcut.RemoveFor);
+            RemoveShortcut(channelShortcut.SupportLinkPath, channelShortcut.RemoveSupportFor);
         }
         foreach (string path in left)
         {

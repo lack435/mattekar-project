@@ -18,11 +18,13 @@ public static class UninstallCommand
     public const int Removed = 0, PartlyRemoved = 1, Refused = 2, Cancelled = 3;
 
     /// <summary>In %TEMP%: the install root, where setup usually logs, is what is being removed.</summary>
-    public const string LogFileName = "MattekarUninstall.log";
+    private static string LogPath(string root) =>
+        Path.Combine(Path.GetTempPath(), $"{UninstallEntry.KeyName(root)}Uninstall.log");
 
     public static async void Run(StartOptions options)
     {
         int rc;
+        string root = PlayerLayout.RootForInstalledCommand(options.Root);
         StreamWriter? log = null;
         void Log(string line)
         {
@@ -38,12 +40,13 @@ public static class UninstallCommand
         {
             try
             {
-                log = new StreamWriter(Path.Combine(Path.GetTempPath(), LogFileName), append: false) { AutoFlush = true };
+                root = Uninstaller.FullRoot(root);
+                log = new StreamWriter(LogPath(root), append: false) { AutoFlush = true };
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
             }
-            rc = await RunAsync(options, Log);
+            rc = await RunAsync(options, root, Log);
         }
         catch (Exception exception)
         {
@@ -52,7 +55,7 @@ public static class UninstallCommand
             if (!options.Quiet)
             {
                 CodexDialog.Message("Uninstall Mattekar", "Mattekar was not removed",
-                                    $"{exception.Message} The details are in {LogPath}.").ShowDialog();
+                                    $"{exception.Message} The details are in the uninstall log in %TEMP%.").ShowDialog();
             }
             rc = PartlyRemoved;
         }
@@ -61,12 +64,8 @@ public static class UninstallCommand
         Application.Current.Shutdown(rc);
     }
 
-    private static string LogPath => Path.Combine(Path.GetTempPath(), LogFileName);
-
-    private static async Task<int> RunAsync(StartOptions options, Action<string> log)
+    private static async Task<int> RunAsync(StartOptions options, string root, Action<string> log)
     {
-        string root = Uninstaller.FullRoot(options.Root ?? PlayerLayout.RootOfVersionSetup(AppContext.BaseDirectory)
-                                           ?? PlayerLayout.DefaultRoot);
         // Nothing of this process may hold the install open, its working directory included.
         Environment.CurrentDirectory = Path.GetTempPath();
         UninstallEntry entry = UninstallEntry.ForThisUser();
@@ -164,7 +163,7 @@ public static class UninstallCommand
         return CodexDialog.Message("Uninstall Mattekar", "Some files are still there",
                                    $"Mattekar was removed, but these could not be: {Describe(left)}. Something may "
                                    + "still have them open; restart Windows and delete them by hand. The details are in "
-                                   + $"{LogPath}." + kept + others);
+                                   + $"{LogPath(root)}." + kept + others);
     }
 
     private static string Describe(IReadOnlyList<string> paths) =>

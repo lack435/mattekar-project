@@ -53,6 +53,10 @@ void UAcPreWorldScreen::Refresh()
 	UAcPreWorldModel* Model =
 		Domain != nullptr ? Domain->GetModel() : nullptr;
 	const bool bCreating = Model && Model->GetMode() == EAcPreWorldPresentationMode::Creating;
+	if (BuildStamp)
+	{
+		BuildStamp->SetVisibility(bCreating ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	}
 	if (bWasCreating && !bCreating)
 	{
 		// Creation can select the new character. Let the roster focus that selection.

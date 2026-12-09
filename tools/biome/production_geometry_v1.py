@@ -164,7 +164,7 @@ def _wrapped_position_height(
     if not (0 <= block_x <= 0xFE and 0 <= block_y <= 0xFE):
         return None
     sample_block = blocks.get((block_x << 8) | block_y)
-    if sample_block is None:
+    if sample_block is None or sample_block.flags & BLOCK_SOURCE_MISSING:
         return None
     return _position_height(
         sample_block, x_cm % block_extent_cm, y_cm % block_extent_cm,

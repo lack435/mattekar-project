@@ -175,7 +175,7 @@ public sealed partial class ChannelInstaller
     /// through the Custom page stays on it.</summary>
     public static string StartingChannel(string? root, string? packagedChannelUrl)
     {
-        string? current = root is null ? null : PlayerLayout.ReadUpdateSettings(root)?.Channel;
+        string? current = root is null ? null : PlayerLayout.RecordedChannel(root) ?? PlayerLayout.DefaultRootChannel(root);
         if (current is not null)
         {
             return current;

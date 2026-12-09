@@ -93,6 +93,7 @@ internal static partial class DatReaderSelfTest
             }
 
             Overlay(Check, directory, path, plain);
+            BiomeSourceMissing(Check, directory);
         }
         finally
         {
@@ -104,6 +105,67 @@ internal static partial class DatReaderSelfTest
         Tables(Check);
         Console.WriteLine(failures == 0 ? "dat-reader-self-test: OK" : $"dat-reader-self-test: {failures} failure(s)");
         return failures == 0 ? 0 : 1;
+    }
+
+    private static void BiomeSourceMissing(Action<bool, string> check, string directory)
+    {
+        const uint Center = 0xB8F0;
+        const uint Missing = 0xB8F1;
+        const uint RegionId = 0x13000000;
+        var portal = new SyntheticDat();
+        using var region = new MemoryStream();
+        using (var writer = new BinaryWriter(region, System.Text.Encoding.ASCII, leaveOpen: true))
+        {
+            writer.Write(RegionId);
+            writer.Write(0u); // Region number.
+            writer.Write(3u); // Region version.
+            writer.Write(0u); // Empty region name and alignment.
+            writer.Write(new byte[8 * sizeof(uint) + 256 * sizeof(float)]); // Land definitions and heights.
+            writer.Write(new byte[sizeof(double) + 7 * sizeof(uint)]); // Game time and empty lists.
+            writer.Write(new byte[8 * sizeof(uint)]); // Parts mask, terrain types, land surface and TexMerge.
+        }
+        File.WriteAllBytes(Path.Combine(directory, "client_portal.dat"),
+            portal.Build(portal.Node(entries: new[] { portal.Entry(RegionId, region.ToArray()) })));
+
+        var cell = new SyntheticDat();
+        var entries = new List<SyntheticEntry>();
+        foreach (uint word in BiomeProductionSource.RegionalTargets(0xB7EF, 3))
+        {
+            if (word == Missing)
+            {
+                continue;
+            }
+            uint id = (word << 16) | 0xFFFF;
+            var terrain = new byte[252]; // ID, objects flag, 81 terrain words, 81 heights and alignment.
+            BinaryPrimitives.WriteUInt32LittleEndian(terrain, id);
+            entries.Add(cell.Entry(id, terrain));
+        }
+        File.WriteAllBytes(Path.Combine(directory, "client_cell_1.dat"),
+            cell.Build(cell.Node(entries: entries.ToArray())));
+        Dats.Open(directory, loadCell: true);
+        TextWriter originalError = Console.Error;
+        using var warning = new StringWriter();
+        try
+        {
+            Console.SetError(warning);
+            var (missing, examples) = SetupDatCheck.CountMissingLandblocks(Dats.Cell!);
+            check(missing == 65025 - entries.Count && examples[0] == "0x0000",
+                  "setup counts missing outdoor records in a readable sparse cell DAT");
+            var output = Path.Combine(directory, "biome");
+            check(BiomeProductionSource.Export(output, new[] { Center }) == 0 &&
+                  File.Exists(Path.Combine(output, "biome_production_source_v1.acbs")),
+                  "biome proof export writes its source when a neighbor is absent");
+            using var lines = new StringReader(warning.ToString());
+            string? line = lines.ReadLine();
+            check(line is not null && line.Contains("client_cell_1.dat") && line.Contains("0xB8F1") &&
+                  lines.ReadLine() is null, "biome proof export reports the missing landblock once");
+        }
+        finally
+        {
+            Console.SetError(originalError);
+            Dats.Cell?.Dispose();
+            Dats.Portal.Dispose();
+        }
     }
 
     // #7539: the native client's per-server overlay of records a DAT-patching server sent.

@@ -26,6 +26,8 @@ internal static class BiomeProductionSource
     private const int VertexCount = VertexDimension * VertexDimension;
     private const int BlockRecordBytes = 728;
     private const int BoundRecordBytes = 88;
+    // ACBS block flag mirrored in tools/biome/production_common_v1.py.
+    private const uint SourceMissing = 1u << 1;
     private const int MaximumWorldLandblocks = 255 * 255;
     private const float BlockMeters = 192.0f;
     private const float CellMeters = 24.0f;
@@ -71,7 +73,7 @@ internal static class BiomeProductionSource
     private sealed class BlockSource
     {
         public required uint Word;
-        public required DatLandblock Cell;
+        public DatLandblock? Cell;
         public ulong RoadMask;
         public ulong RawWaterMask;
         public ulong StaticMask;
@@ -125,14 +127,18 @@ internal static class BiomeProductionSource
             : ValidateRegionalTargets(targetWords);
         SortedSet<uint> words = ProofWords(centers);
         var blocks = new SortedDictionary<uint, BlockSource>();
+        var missingWords = new List<uint>();
         foreach (uint word in words)
         {
             uint id = (word << 16) | 0xFFFF;
             if (!cellDat.Contains(id))
             {
-                throw new InvalidDataException($"proof ring landblock 0x{word:X4} is absent");
+                // Keep the ring row so downstream exclusion can fail closed for its dependants.
+                blocks.Add(word, new BlockSource { Word = word, Flags = SourceMissing });
+                missingWords.Add(word);
+                continue;
             }
-            DatLandblock cell = Dats.Cell!.Get<DatLandblock>(id);
+            DatLandblock cell = cellDat.Get<DatLandblock>(id);
             if (cell.Terrain.Count != VertexCount || cell.Height.Count != VertexCount)
             {
                 throw new InvalidDataException($"landblock 0x{word:X4} has invalid dimensions");
@@ -141,10 +147,24 @@ internal static class BiomeProductionSource
             CalculateTerrainMasks(cell, out block.RoadMask, out block.RawWaterMask);
             blocks.Add(word, block);
         }
+        if (missingWords.Count > 0)
+        {
+            const int DisplayLimit = 8;
+            string examples = string.Join(", ", missingWords.Take(DisplayLimit).Select(word => $"0x{word:X4}"));
+            string suffix = missingWords.Count > DisplayLimit ? ", ..." : "";
+            Console.Error.WriteLine(
+                $"Warning: client_cell_1.dat is missing {missingWords.Count} biome proof landblock(s) " +
+                $"({examples}{suffix}); biome dressing will be skipped in affected landblocks.");
+        }
 
         var geometry = new SortedDictionary<uint, ModelGeometry>();
-        foreach (uint word in words)
+        foreach (BlockSource block in blocks.Values)
         {
+            if (block.Cell is null)
+            {
+                continue;
+            }
+            uint word = block.Word;
             List<ScenePlacement> placements = LandblockObjects.ReadLandblock(word) ?? new();
             foreach (ScenePlacement placement in placements)
             {
@@ -161,11 +181,11 @@ internal static class BiomeProductionSource
                 catch (Exception exception) when (
                     exception is InvalidDataException or KeyNotFoundException)
                 {
-                    blocks[word].Flags |= 1u;
-                    blocks[word].StaticMask = ulong.MaxValue;
+                    block.Flags |= 1u;
+                    block.StaticMask = ulong.MaxValue;
                     if (placement.SourceKind == 0)
                     {
-                        blocks[word].BuildingMask = ulong.MaxValue;
+                        block.BuildingMask = ulong.MaxValue;
                     }
                     Console.Error.WriteLine(
                         $"biome source: fail closed 0x{word:X4}/0x{placement.ModelId:X8}: " +
@@ -877,7 +897,7 @@ internal static class BiomeProductionSource
                         continue;
                     }
                     uint targetWord = checked((uint)(((globalX / 8) << 8) | (globalY / 8)));
-                    if (!blocks.TryGetValue(targetWord, out BlockSource? target)) continue;
+                    if (!blocks.TryGetValue(targetWord, out BlockSource? target) || target.Cell is null) continue;
                     int localX = globalX % 8;
                     int localY = globalY % 8;
                     ulong bit = 1UL << (localY * 8 + localX);
@@ -1022,10 +1042,15 @@ internal static class BiomeProductionSource
                 digestWriter.Write(block.Flags);
                 for (int index = 0; index < VertexCount; ++index)
                 {
-                    ushort terrain = block.Cell.Terrain[index];
-                    int heightCentimeters = checked((int)Math.Round(
-                        heightTable[block.Cell.Height[index]] * 100.0,
-                        MidpointRounding.AwayFromZero));
+                    ushort terrain = 0;
+                    int heightCentimeters = 0;
+                    if (block.Cell is DatLandblock cell)
+                    {
+                        terrain = cell.Terrain[index];
+                        heightCentimeters = checked((int)Math.Round(
+                            heightTable[cell.Height[index]] * 100.0,
+                            MidpointRounding.AwayFromZero));
+                    }
                     digestWriter.Write(terrain);
                     digestWriter.Write(heightCentimeters);
                     digestWriter.Write((ushort)0);

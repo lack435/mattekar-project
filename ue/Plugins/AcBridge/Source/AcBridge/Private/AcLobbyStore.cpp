@@ -1,12 +1,14 @@
 #include "AcLobbyStore.h"
 
 #include "AcBridgeLog.h"
+#include "Containers/StringConv.h"
 #include "Dom/JsonObject.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
+#include "Misc/SecureHash.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
@@ -40,6 +42,11 @@ const FAcLobbyAccount* FAcLobbyState::FindAccount(const FString& Id) const
 
 FString AcLobbyStore::DefaultDirectory()
 {
+	const FString InstallRoot = FPlatformMisc::GetEnvironmentVariable(TEXT("MATTEKAR_INSTALL_ROOT"));
+	if (!InstallRoot.IsEmpty())
+	{
+		return FPaths::Combine(InstallRoot, TEXT("Login"));
+	}
 	const FString LocalAppData = FPlatformMisc::GetEnvironmentVariable(TEXT("LOCALAPPDATA"));
 	return LocalAppData.IsEmpty() ? FString() : FPaths::Combine(LocalAppData, TEXT("Mattekar"), TEXT("Login"));
 }
@@ -355,7 +362,18 @@ FString AcLobbyStore::FindDecalInject()
 
 FString AcLobbyCredentials::TargetName(const FString& AccountId)
 {
-	return FString::Printf(TEXT("Mattekar/Login/%s"), *AccountId);
+	FString InstallRoot = FPlatformMisc::GetEnvironmentVariable(TEXT("MATTEKAR_INSTALL_ROOT"));
+	const FString LegacyRoot = FPaths::Combine(FPlatformMisc::GetEnvironmentVariable(TEXT("LOCALAPPDATA")), TEXT("Mattekar"));
+	if (InstallRoot.IsEmpty() || FPaths::IsSamePath(InstallRoot, LegacyRoot))
+	{
+		// Existing players keep the credentials stored for their legacy root.
+		return FString::Printf(TEXT("Mattekar/Login/%s"), *AccountId);
+	}
+	FPaths::NormalizeDirectoryName(InstallRoot);
+	InstallRoot.ToLowerInline();
+	const FTCHARToUTF8 Encoded(*InstallRoot);
+	const FSHAHash InstallHash = FSHA1::HashBuffer(Encoded.Get(), Encoded.Length());
+	return FString::Printf(TEXT("Mattekar/Login/%s/%s"), *InstallHash.ToString(), *AccountId);
 }
 
 void AcLobbyCredentials::Scrub(FString& Secret)

@@ -96,6 +96,9 @@ REQUIRED_DATS = (
     "client_portal.dat", "client_cell_1.dat",
     "client_highres.dat", "client_local_English.dat",
 )
+# The wizard opts in over the environment so it can also launch older processors.
+DAT_PROMPT_ENV = "MATTEKAR_SETUP_DAT_PROMPT"
+AC_INSTALL_GUIDE = "https://emulator.ac/how-to-play/"
 
 
 @dataclass(frozen=True)
@@ -458,7 +461,7 @@ def _step_fingerprint(step, dat_fingerprint, datpipe_fingerprint):
 def _execute_export_step(step, scratch_dir):
     """Run one cache miss without touching shared cache state.
 
-    Returns (succeeded, stats to cache, timings). A successful step whose earlier outputs could
+    Returns (failure reason or None, stats to cache, timings). A successful step whose earlier outputs could
     not all be settled returns no stats: it is left uncached, so its next run settles them."""
     task_timings = []
     previous_dir = None
@@ -476,10 +479,10 @@ def _execute_export_step(step, scratch_dir):
             command.extend(value.format(previous_output=str(preserved))
                            for value in step.previous_output_args)
         if not _run(step.label, command, task_timings):
-            return False, None, task_timings
+            failure = f"exit code {task_timings[-1][2]}" if task_timings else "process failed before reporting an exit code"
+            return failure, None, task_timings
     except OSError as exc:
-        print(f"[cookless] cannot prepare/run {step.label}: {exc}")
-        return False, None, task_timings
+        return f"preparing or running the step: {type(exc).__name__}: {exc}", None, task_timings
     finally:
         if previous_dir is not None:
             previous_dir.cleanup()
@@ -491,45 +494,41 @@ def _execute_export_step(step, scratch_dir):
             settled = _settle_priors(step.label, priors)
             current_stats = _output_stats(step.outputs)
     except Exception as exc:
-        print(f"[cookless] cannot inspect outputs for {step.label}: {exc}")
-        return False, None, task_timings
+        return f"inspecting outputs: {type(exc).__name__}: {exc}", None, task_timings
     if current_stats is None:
         missing = [str(path) for path in step.outputs
                    if not path.is_file() or path.stat().st_size == 0]
-        print(f"[cookless] {step.label} did not produce required outputs: {missing}")
-        return False, None, task_timings
-    return True, current_stats if settled else None, task_timings
+        return f"exit code 0, but did not produce required outputs: {missing}", None, task_timings
+    return None, current_stats if settled else None, task_timings
 
 
 def _run_cached_export_steps(steps, cache_path, dat_fingerprint, datpipe_fingerprint, timings,
-                             *, use_cache=True, max_workers=DEFAULT_EXPORT_WORKERS):
+                             *, use_cache=True, max_workers=DEFAULT_EXPORT_WORKERS, failure_lines=None):
     steps = list(steps)
     if max_workers < 1:
         raise ValueError("max_workers must be at least 1")
     try:
         dependencies = _export_step_dependencies(steps)
     except ValueError as exc:
-        print(f"[cookless] invalid export graph: {exc}")
-        return False
+        return _report_export_failure("resolve export dependencies", exc, failure_lines)
 
     entries = _load_export_cache(cache_path) if use_cache else {}
     if not use_cache:
         try:
             _write_export_cache(cache_path, entries)
         except OSError as exc:
-            print(f"[cookless] cannot clear export cache for forced rebuild: {exc}")
-            return False
+            return _report_export_failure("clear export cache for forced rebuild", exc, failure_lines)
 
     pending = {step.label: step for step in steps}
     completed = set()
     running = {}
-    failed = False
+    failures = []
 
     with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="cookless-export") as executor:
         while pending or running:
             # Preserve declaration order among equally-ready work for stable submission and warm-hit order.
             made_progress = True
-            while not failed and made_progress and len(running) < max_workers:
+            while not failures and made_progress and len(running) < max_workers:
                 made_progress = False
                 for label, step in list(pending.items()):
                     if not dependencies[label].issubset(completed):
@@ -539,11 +538,10 @@ def _run_cached_export_steps(steps, cache_path, dat_fingerprint, datpipe_fingerp
                     try:
                         fingerprint = _step_fingerprint(
                             step, dat_fingerprint, datpipe_fingerprint)
+                        current_stats = _output_stats(step.outputs)
                     except OSError as exc:
-                        print(f"[cookless] cannot fingerprint {step.label}: {exc}")
-                        failed = True
+                        failures.append((step.label, f"checking the export cache: {type(exc).__name__}: {exc}"))
                         break
-                    current_stats = _output_stats(step.outputs)
                     cached = entries.get(step.label)
                     if (use_cache and isinstance(cached, dict)
                             and cached.get("fingerprint") == fingerprint
@@ -554,48 +552,59 @@ def _run_cached_export_steps(steps, cache_path, dat_fingerprint, datpipe_fingerp
                         break
                     # Invalidate before touching outputs. A failed forced rebuild must never leave an old
                     # entry that can make the next normal run skip retrying the failed step.
-                    if not _evict_cache_entry(cache_path, entries, step.label):
-                        failed = True
+                    try:
+                        _evict_cache_entry(cache_path, entries, step.label)
+                    except OSError as exc:
+                        failures.append((step.label, f"invalidating the export cache: {type(exc).__name__}: {exc}"))
                         break
                     future = executor.submit(_execute_export_step, step, Path(cache_path).parent)
                     running[future] = (step, fingerprint)
                     break
 
             if not running:
-                if failed:
-                    return False
-                if pending:
+                if pending and not failures:
                     blocked = ", ".join(
                         f"{label} <- {sorted(dependencies[label] - completed)}"
                         for label in pending)
-                    print(f"[cookless] export dependency cycle or unresolved producer: {blocked}")
-                    return False
+                    return _report_export_failure(
+                        "resolve export dependencies", f"unresolved steps: {blocked}", failure_lines)
                 break
 
             done, _ = wait(running, return_when=FIRST_COMPLETED)
             for future in done:
                 step, fingerprint = running.pop(future)
                 try:
-                    succeeded, current_stats, task_timings = future.result()
+                    failure, current_stats, task_timings = future.result()
                 except Exception as exc:
-                    print(f"[cookless] unexpected worker failure in {step.label}: {exc}")
-                    failed = True
-                    continue
+                    failure, current_stats, task_timings = f"{type(exc).__name__}: {exc}", None, []
                 timings.extend(task_timings)
-                if not succeeded:
-                    failed = True
+                if failure is not None:
+                    failures.append((step.label, failure))
                     continue
                 if current_stats is not None:
                     entries[step.label] = dict(fingerprint=fingerprint, outputs=current_stats, version=step.version)
                     try:
                         _write_export_cache(cache_path, entries)
                     except OSError as exc:
-                        print(f"[cookless] cannot commit export cache entry {step.label!r}: {exc}")
-                        failed = True
+                        failures.append((step.label, f"committing the export cache: {type(exc).__name__}: {exc}"))
                         continue
                 completed.add(step.label)
 
-        return not failed
+    # Report after the other workers finish printing.
+    for label, failure in failures:
+        _report_export_failure(label, failure, failure_lines)
+    return not failures
+
+
+def _report_export_failure(label, failure, failure_lines):
+    if isinstance(failure, Exception):
+        failure = f"{type(failure).__name__}: {failure}"
+    line = f"[cookless] export step failed: {label}: {failure}"
+    if failure_lines is None:
+        print(line, flush=True)
+    else:
+        failure_lines.append(line)
+    return False
 
 
 def _run(label, cmd, timings):
@@ -608,10 +617,98 @@ def _run(label, cmd, timings):
     return returncode == 0
 
 
+def _has_readable_cell_directory(stream):
+    # Mirror the root-node read in datpipe/Dat/DatContainer.cs. The rest of the
+    # directory is left to datpipe, and sparse landblock coverage is valid.
+    stream.seek(0x140)
+    header = stream.read(0x24)
+    payload_size = int.from_bytes(header[4:8], "little", signed=True) - 4
+    if len(header) != 0x24 or int.from_bytes(header[:4], "little") != 0x5442 or payload_size <= 0:
+        return False
+
+    offset = int.from_bytes(header[0x20:0x24], "little")
+    entry_count_offset = 62 * 4
+    node_size = entry_count_offset + 4 + 61 * 24
+    node = bytearray()
+    visited = set()
+    while len(node) < node_size:
+        if not 0 < offset < 0x80000000 or offset in visited:
+            return False
+        visited.add(offset)
+        stream.seek(offset)
+        read_size = 4 + min(payload_size, node_size - len(node))
+        block = stream.read(read_size)
+        if len(block) != read_size:
+            return False
+        offset = int.from_bytes(block[:4], "little")
+        node.extend(block[4:])
+    entry_count = int.from_bytes(node[entry_count_offset:entry_count_offset + 4], "little")
+    return entry_count <= 61
+
+
+def _dat_validation_error(message):
+    print(f"[ACPACK] dat_error {message}", flush=True)
+
+
+def _check_player_dats(dat):
+    """Return missing exterior landblocks, or None for a confirmed unusable DAT."""
+    if not DATPIPE_PUBLISHED.is_file():
+        return 0
+    try:
+        probe = subprocess.run(
+            [str(DATPIPE_PUBLISHED), "--dat", dat, "check-setup-dats"],
+            capture_output=True, text=True, timeout=60,
+        )
+        result = json.loads(probe.stdout)
+        if probe.returncode == 2 and result.get("invalid_file") in REQUIRED_DATS:
+            name = result["invalid_file"]
+            print(f"[cookless] DAT validation for {name}: {result['detail']}", flush=True)
+            _dat_validation_error(f"Setup cannot use {name}. Reinstall Asheron's Call from "
+                                  f"{AC_INSTALL_GUIDE} and run Setup again.")
+            return None
+        if probe.returncode != 0:
+            raise ValueError(probe.stderr.strip() or f"datpipe exited {probe.returncode}")
+        missing = result["missing"]
+        expected = result["expected"]
+        if type(missing) is not int or type(expected) is not int or not 0 <= missing < expected:
+            raise ValueError("invalid landblock census")
+        examples = ", ".join(result["examples"])
+        print(f"[cookless] client_cell_1.dat has {expected - missing:,}/{expected:,} outdoor landblocks; "
+              f"{missing:,} missing" + (f" (examples: {examples})" if examples else ""), flush=True)
+        return missing
+    except (AttributeError, KeyError, OSError, TypeError, ValueError, subprocess.TimeoutExpired) as exc:
+        print(f"[cookless] could not count outdoor landblocks: {exc}", flush=True)
+        return 0
+
+
+def _confirm_incomplete_dats(missing):
+    print(f"[ACPACK] dat_warning {missing}", flush=True)
+    if os.environ.get(DAT_PROMPT_ENV) == "1":
+        confirmed = sys.stdin.readline().strip() == "continue"
+        print(f"[cookless] incomplete DAT warning: {'continued' if confirmed else 'cancelled'}", flush=True)
+        return confirmed
+    print(f"[cookless] Your Asheron's Call files look incomplete ({missing:,} parts of the world are missing). "
+          f"Ground may be missing in those areas. For the best result, reinstall Asheron's Call from "
+          f"{AC_INSTALL_GUIDE} and run Setup again.", flush=True)
+    return True
+
+
 def validate(dat, stage):
     missing = [d for d in REQUIRED_DATS if not (Path(dat) / d).is_file()]
     if missing:
-        print(f"[cookless] DAT folder {dat} is missing: {', '.join(missing)}")
+        _dat_validation_error(f"The Asheron's Call folder is missing {', '.join(missing)}. "
+                              f"Choose another folder or reinstall from {AC_INSTALL_GUIDE}.")
+        return False
+    cell = Path(dat) / "client_cell_1.dat"
+    try:
+        with cell.open("rb") as stream:
+            readable_directory = _has_readable_cell_directory(stream)
+    except OSError:
+        _dat_validation_error(f"Cannot read {cell}. Check that Setup can access this file and try again.")
+        return False
+    if not readable_directory:
+        _dat_validation_error(f"{cell} has a missing or damaged world DAT header or root directory. "
+                              f"Reinstall Asheron's Call from {AC_INSTALL_GUIDE} and run Setup again.")
         return False
     stage = Path(stage)
     if not stage.is_dir():
@@ -636,15 +733,14 @@ def build_game(timings):
     return _run("build Development game (Mattekar)", cmd, timings)
 
 
-def _export_from(dat, timings, *, use_cache, max_workers, select_steps=None):
+def _export_from(dat, timings, *, use_cache, max_workers, select_steps=None, failure_lines=None):
     print("[cookless] === fingerprint DATs + exporters ===", flush=True)
     start = time.monotonic()
     try:
         dat_fingerprint = _dat_content_fingerprint(dat)
         datpipe_fingerprint = _datpipe_binary_fingerprint()
     except (OSError, ValueError) as exc:
-        print(f"[cookless] cannot fingerprint export inputs: {exc}")
-        return False
+        return _report_export_failure("fingerprint DATs + exporters", exc, failure_lines)
     elapsed = time.monotonic() - start
     timings.append(("fingerprint DATs + exporters", elapsed, 0))
     print(f"[cookless] export inputs: {elapsed:6.1f}s "
@@ -654,23 +750,29 @@ def _export_from(dat, timings, *, use_cache, max_workers, select_steps=None):
         try:
             steps = select_steps(steps)
         except ValueError as exc:
-            print(f"[cookless] invalid export graph: {exc}")
-            return False
+            return _report_export_failure("select export steps", exc, failure_lines)
     return _run_cached_export_steps(
         steps, EXPORT_CACHE_PATH, dat_fingerprint, datpipe_fingerprint, timings,
-        use_cache=use_cache, max_workers=max_workers)
+        use_cache=use_cache, max_workers=max_workers, failure_lines=failure_lines)
 
 
-def do_export(dat, timings, *, use_cache=True, max_workers=DEFAULT_EXPORT_WORKERS, select_steps=None):
+def do_export(dat, timings, *, use_cache=True, max_workers=DEFAULT_EXPORT_WORKERS, select_steps=None,
+              failure_lines=None):
     """Run the cookless export. `select_steps` narrows the step list to a subset (a partial export,
     as cookless_missing_exports_v1 runs); a partial export skips the derived pre-world manifest."""
     if DATPIPE_PUBLISHED.is_file():
         print(f"[cookless] using published datpipe: {DATPIPE_PUBLISHED}", flush=True)
-    elif not _run("build datpipe",
-                  ["dotnet", "build", str(REPO / "datpipe"), "-c", "Release"], timings):
-        return False
-    CONTENT_ACASSETS.mkdir(parents=True, exist_ok=True)
-    EXPORT_SOURCE_DIR.mkdir(parents=True, exist_ok=True)
+    else:
+        try:
+            if not _run("build datpipe", ["dotnet", "build", str(REPO / "datpipe"), "-c", "Release"], timings):
+                return _report_export_failure("build datpipe", f"exit code {timings[-1][2]}", failure_lines)
+        except OSError as exc:
+            return _report_export_failure("build datpipe", exc, failure_lines)
+    try:
+        CONTENT_ACASSETS.mkdir(parents=True, exist_ok=True)
+        EXPORT_SOURCE_DIR.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        return _report_export_failure("prepare export directories", exc, failure_lines)
     with contextlib.ExitStack() as stack:
         # A running client holds the DATs open for writing, which datpipe's reader cannot share;
         # then every step reads one private copy (fingerprinted below, so the cache keys match).
@@ -679,18 +781,20 @@ def do_export(dat, timings, *, use_cache=True, max_workers=DEFAULT_EXPORT_WORKER
             readable = stack.enter_context(
                 dat_snapshot.readable_dats(dat, REQUIRED_DATS, EXPORT_SOURCE_DIR.parent))
         except OSError as exc:
-            print(f"[cookless] cannot read the DATs: {exc}")
-            return False
+            return _report_export_failure("read the DATs", exc, failure_lines)
         if readable != Path(dat):
             timings.append(("copy DATs held open", time.monotonic() - start, 0))
         if not _export_from(readable, timings, use_cache=use_cache, max_workers=max_workers,
-                            select_steps=select_steps):
+                            select_steps=select_steps, failure_lines=failure_lines):
             return False
     if select_steps is not None:
         return True
     # Character-creation semantics remain a compact Local manifest. Particle payload paths are no
     # longer synthesized: the runtime derives authorization identities from the raw playback maps.
-    preworld_path = manifests.write_preworld_manifest(EXPORT_SOURCE_DIR, CONTENT_ACASSETS)
+    try:
+        preworld_path = manifests.write_preworld_manifest(EXPORT_SOURCE_DIR, CONTENT_ACASSETS)
+    except (OSError, ValueError) as exc:
+        return _report_export_failure("write pre-world manifest", exc, failure_lines)
     print(f"[cookless] wrote {preworld_path.name}", flush=True)
     return True
 
@@ -1207,6 +1311,9 @@ def main(argv=None):
         if args.out is not None:
             source_stage = base_game_source()
         valid = validate(dat, source_stage)
+        if valid and player:
+            missing = _check_player_dats(dat)
+            valid = missing is not None and (missing == 0 or _confirm_incomplete_dats(missing))
     except (OSError, ValueError) as exc:
         print(f"[cookless] install validation failed: {exc}")
         valid = False
@@ -1271,12 +1378,15 @@ def main(argv=None):
         phase_number += 1
         started = time.monotonic()
         _mark(phase_number, len(phases), "export", "start")
+        failure_lines = []
         exported = do_export(
             dat, timings, use_cache=not args.no_export_cache,
-            max_workers=args.export_workers)
+            max_workers=args.export_workers, failure_lines=failure_lines)
         _mark(phase_number, len(phases), "export", "ok" if exported else "fail",
               time.monotonic() - started)
         if not exported:
+            for line in failure_lines:
+                print(line, flush=True)
             return 1
         _tidy_export_loose_root(dat)
 

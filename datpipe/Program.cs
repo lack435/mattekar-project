@@ -181,6 +181,7 @@ internal static partial class Program
           datpipe [--dat <dir>] find-string <text>                 locate a string in the language dat by content
           datpipe [--dat <dir>] export-landblock <id> [--out <dir>]   export a landblock's terrain heightmesh (needs the client closed)
             datpipe [--dat <dir>] terrain-stats                                     count land landblocks + world extent (scopes the full-world terrain export)
+              datpipe [--dat <dir>] check-setup-dats                                  check the installed DAT directories and count missing outdoor landblocks
             datpipe [--dat <dir>] map-source-identity                               compute ADR 0026 compatibility identity directly from retail records without exports
             datpipe [--dat <dir>] world-source-identity                             print the portal-cell-language iteration tuple
             datpipe [--dat <dir>] map-terrain-identity                              print the normalized map terrain and control digests

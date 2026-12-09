@@ -12,8 +12,10 @@ window with a theme. This page covers installing and managing them. To make one,
 
 ## Before you start
 
-- **Mattekar must be installed** with Mattekar Setup. Mods go into your Mattekar folder,
-  `%LocalAppData%\Mattekar`.
+- **Mattekar must be installed** with Mattekar Setup. Mods go in the folder for the channel
+  you play. New installs use `%LocalAppData%\Mattekar-stable`,
+  `%LocalAppData%\Mattekar-beta` or `%LocalAppData%\Mattekar-test`. Existing installs
+  keep their original folder, usually `%LocalAppData%\Mattekar`.
 - **Only install mods from people you trust.** Mattekar refuses a mod that brings its own
   program code, and checks each one before loading it. A mod's panels can still run their
   own interface logic, though, and mods are not reviewed or signed by the Mattekar project.
@@ -22,12 +24,11 @@ window with a theme. This page covers installing and managing them. To make one,
 
 1. **Download the mod** and unzip it. You get one folder named after the mod, for example
    `CompassPlus`, with a file of the same name inside it: `CompassPlus.uplugin`.
-2. **Open your Mods folder.** Run Mattekar Setup again (the `MattekarSetup.exe` you
-   installed with) and choose **Your mods**, then **Open the Mods folder**. You can also
-   paste `%LocalAppData%\Mattekar\Mods` into File Explorer's address bar. Create the `Mods`
-   folder if it isn't there.
+2. **Open your Mods folder.** Run Mattekar Setup for the channel you play and choose
+   **Your mods**, then **Open the Mods folder**. You can also open `Mods` in that channel's
+   install folder in File Explorer. Create it if it isn't there.
 3. **Move the mod's folder into it,** so you end up with
-   `%LocalAppData%\Mattekar\Mods\CompassPlus\CompassPlus.uplugin`. Don't put the mod's
+   `Mods\CompassPlus\CompassPlus.uplugin` under the install folder. Don't put the mod's
    files straight into `Mods`, and don't nest the folder twice (`Mods\CompassPlus\CompassPlus\`).
 4. **Start Mattekar** as usual. The mod loads when the game starts; its panels appear once
    your character enters the world.
@@ -58,7 +59,7 @@ then remove the mod you added last.
 
 ## Remove a mod
 
-Delete the mod's folder from `%LocalAppData%\Mattekar\Mods`. Nothing else needs undoing.
+Delete the mod's folder from that channel's `Mods` folder.
 
 ## When a mod doesn't load
 
@@ -80,8 +81,8 @@ Some mods also need a newer Mattekar than you have. Those load, but add nothing 
 update Mattekar.
 
 If you ask for help, include the log the reasons come from:
-`%LocalAppData%\Mattekar\versions\<version>\game\MattekarHost.log` (lines starting
-`[host] mods:`). Your current version is the folder `current.json` names in
-`%LocalAppData%\Mattekar`. To watch that log while the game starts, hold **Shift** when you
+`versions\<version>\game\MattekarHost.log` inside the channel's install folder (lines starting
+`[host] mods:`). Your current version is in that folder's `current.json`.
+To watch that log while the game starts, hold **Shift** when you
 launch Mattekar (or add `-console` to the launch): a console window opens beside the game
 and shows each line as it is written.

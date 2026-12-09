@@ -19,12 +19,14 @@ class UImage;
 class UTexture2D;
 class UAcPreWorldArtSubsystem;
 class UAcUiButton;
+class UHorizontalBox;
 class UVerticalBox;
 enum class EAcUiButtonRole : uint8;
 struct FAcPreWorldArtAsset;
 
 namespace AcPreWorldScreenPrivate
 {
+	UTextBlock* AddBuildStamp(UWidgetTree& Tree, UHorizontalBox& Header, FName Name);
 	UTextBlock* MakePreWorldText(UWidgetTree* Tree, FName Name, const FText& Text, int32 Size);
 	void SetPreWorldAccessibleText(UWidget* Widget, const FText& Text);
 

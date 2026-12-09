@@ -33,6 +33,8 @@ internal static partial class Program
             case "terrain-stats":
                 Open(datDir, loadCell: true);
                 return TerrainStats();
+            case "check-setup-dats":
+                return SetupDatCheck.Print(datDir);
             case "map-source-identity":
                 Open(datDir, loadCell: true);
                 return MapSourceIdentity.PrintObservation();

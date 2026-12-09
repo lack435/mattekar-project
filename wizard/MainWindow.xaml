@@ -17,8 +17,12 @@
             <Border Margin="10" BorderBrush="{c:Codex horn}" BorderThickness="1.5">
                 <Border Margin="3" BorderBrush="{c:Codex horn}" BorderThickness="0.75">
                     <DockPanel Margin="18,24,18,14">
-                        <Button x:Name="LicencesLink" DockPanel.Dock="Bottom" Content="Terms and licences"
-                                Style="{StaticResource Codex.InkLinkButton}" Click="OnTerms"/>
+                        <StackPanel DockPanel.Dock="Bottom">
+                            <Button x:Name="SupportLogsLink" Style="{StaticResource Codex.InkLinkButton}"
+                                    Content="Save logs for support" Click="OnSaveLogs" Margin="0,0,0,6"/>
+                            <Button x:Name="LicencesLink" Content="Terms and licences"
+                                    Style="{StaticResource Codex.InkLinkButton}" Click="OnTerms"/>
+                        </StackPanel>
                         <!-- centred like a cover, a little above the middle -->
                         <StackPanel VerticalAlignment="Center" Margin="0,0,0,40">
                             <Border Background="{c:Codex snowfield}" BorderBrush="{c:Codex horn}"
@@ -127,7 +131,7 @@
                     </ItemsControl>
                     <TextBlock x:Name="TypicalHint" Style="{StaticResource Codex.Caption}" Margin="0,16,0,0"/>
                     <Button Style="{StaticResource Codex.LinkButton}" Margin="0,12,0,0" Click="OnCustom"
-                            Content="Use a different game folder, or the beta channel"/>
+                            Content="Choose game files or install another channel"/>
                     <!-- Only for an existing install: its mods (ADR 0050). -->
                     <Button x:Name="WelcomeModsLink" Style="{StaticResource Codex.LinkButton}" Margin="0,8,0,0"
                             Content="Your mods" Visibility="Collapsed" Click="OnMods"/>
@@ -144,17 +148,17 @@
                         <TextBox x:Name="DatBox" TextChanged="OnDatChanged" VerticalContentAlignment="Center"/>
                     </DockPanel>
                     <TextBlock x:Name="DatStatus" Margin="0,8,0,0" TextWrapping="Wrap"/>
-                    <TextBlock Style="{StaticResource Codex.Label}" Margin="0,24,0,8" Text="Release channel"/>
-                    <RadioButton x:Name="StableChannel" GroupName="Channel" IsChecked="True"
-                                 Content="Stable (recommended)"/>
-                    <RadioButton x:Name="BetaChannel" GroupName="Channel" Margin="0,8,0,0"
-                                 Content="Beta: new builds first, which may be less polished"/>
-                    <RadioButton x:Name="TestChannel" GroupName="Channel" Margin="0,8,0,0" Visibility="Collapsed"
-                                 Content="Test: builds before beta, for testers"/>
-                    <!-- A channel with nothing published on the host is not offered (#7494); the
-                         caption's second sentence goes with Stable. -->
-                    <TextBlock x:Name="ChannelCaption" Style="{StaticResource Codex.Caption}" Margin="24,6,0,0"
-                               Text="You can switch later by running setup again. Leaving beta offers the stable build the next time you start Mattekar."/>
+                    <StackPanel x:Name="ChannelChoicesPanel">
+                        <TextBlock Style="{StaticResource Codex.Label}" Margin="0,24,0,8" Text="Release channel"/>
+                        <RadioButton x:Name="StableChannel" GroupName="Channel" IsChecked="True"
+                                     Content="Stable (recommended)"/>
+                        <RadioButton x:Name="BetaChannel" GroupName="Channel" Margin="0,8,0,0"
+                                     Content="Beta: new builds first, which may be less polished"/>
+                        <RadioButton x:Name="TestChannel" GroupName="Channel" Margin="0,8,0,0" Visibility="Collapsed"
+                                     Content="Test: builds before beta, for testers"/>
+                        <TextBlock Style="{StaticResource Codex.Caption}" Margin="24,6,0,0"
+                                   Text="Each channel has its own installation and Start menu shortcut."/>
+                    </StackPanel>
                 </StackPanel>
 
                 <!-- step 2: download and build (also the launch-time update) -->
@@ -185,8 +189,9 @@
                                  VerticalContentAlignment="Center"/>
                     </DockPanel>
                     <TextBlock x:Name="DoneNote" Style="{StaticResource Codex.Caption}" Margin="0,16,0,0"/>
-                    <Button x:Name="ShowLogBtn" Style="{StaticResource Codex.LinkButton}" Margin="0,16,0,0"
-                            Content="Show the log" Visibility="Collapsed" Click="OnShowLog"/>
+                    <Button x:Name="SaveLogsBtn" Style="{StaticResource Codex.PrimaryButton}" Margin="0,16,0,0"
+                            HorizontalAlignment="Left" Content="Save logs for support"
+                            Visibility="Collapsed" Click="OnSaveLogs"/>
                     <Button x:Name="DoneModsLink" Style="{StaticResource Codex.LinkButton}" Margin="0,12,0,0"
                             Content="Your mods" Visibility="Collapsed" Click="OnMods"/>
                 </StackPanel>

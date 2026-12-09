@@ -1,7 +1,7 @@
-// ADR 0047 front door: %LocalAppData%\Mattekar\Mattekar.exe, the one stable path a launcher
+// ADR 0047 front door: <install root>\Mattekar.exe, the stable path a launcher
 // (ThwargLauncher, a shortcut) starts. Unless -noupdate is given or update.json turns checks off,
 // it first runs the current version's setup with --check-update and waits (that may offer and
-// install another release -- newer, or older after a channel switch; any failure there just
+// install a newer release from this channel; any failure there just
 // plays the installed version). Then it reads current.json, starts
 // versions\<version>\game\MattekarHost.exe with the launcher's arguments, waits, and returns the host's
 // exit code. Never logs its arguments, and never passes them to the updater: the login password
@@ -21,6 +21,7 @@
 #include "crash_dump.h"
 #include "../src/client_module.h"
 #include "crash_report_offer.h"
+#include "host_config.h"
 
 #pragma comment(lib, "user32.lib")
 
@@ -223,6 +224,7 @@ int wmain(int argc, wchar_t** argv) {
     // First, while the click or key that started this launch is likely still down.
     const bool bShiftHeld = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
     const std::wstring root = ExecutableDirectory();
+    SetEnvironmentVariableW(host_config::kInstallRootEnvironment, root.c_str());
     _wfopen_s(&g_log, (root + L"\\frontdoor.log").c_str(), L"w");
     DeleteSetAsideFrontDoors(root);
 

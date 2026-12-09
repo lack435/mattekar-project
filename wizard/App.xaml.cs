@@ -5,10 +5,10 @@ namespace ACSetupWizard;
 /// <summary>
 /// Entry point. Parses CLI overrides before showing the window:
 ///   --dat &lt;dir&gt;        pre-fill the AC install / DAT folder
-///   --root &lt;dir&gt;       install root (default: %LocalAppData%\Mattekar)
+///   --root &lt;dir&gt;       install root override (default: %LocalAppData%\Mattekar-&lt;channel&gt;)
 ///   --channel &lt;url|stable|beta|test&gt;  channel to install from: a URL, or a channel on the usual
-///                      host (default: update.json's channel, else the one built into the setup
-///                      players download)
+///                      host (default: the existing install's channel for its own setup or
+///                      --root; otherwise the one built into the downloaded setup)
 ///   --trust-key &lt;file&gt; release public key (DER or base64); accepted only for a loopback
 ///                      channel -- the release rehearsal's throwaway key
 ///   --map-manifest &lt;path|url&gt;  world-map delivery manifest (default: the release's)
@@ -22,8 +22,7 @@ namespace ACSetupWizard;
 ///                      requires its checkbox
 ///   --check-update     the launch-time check the Mattekar.exe front door runs: offer a newer
 ///                      release on the player's channel and install it if accepted; exits 10 when
-///                      current.json changed (to a newer release, or an older one after a channel
-///                      switch), else 0 (play what is installed).
+///                      current.json changed to a newer release, else 0 (play what is installed).
 ///                      The root defaults to the one this setup copy lives in.
 ///   --apply-update &lt;version&gt;  what --check-update runs once the player accepts: the offered
 ///                      release's own setup, staged under &lt;root&gt;\updater\ (#3771), applies the
@@ -32,18 +31,21 @@ namespace ACSetupWizard;
 ///                      --root (and --auto when headless).
 ///   --uninstall       remove the install (what Apps &amp; Features runs): asks first, refuses while
 ///                      Mattekar runs, keeps Saved\ and MattekarHost.cfg unless the player says otherwise.
-///                      The root defaults to the one this setup copy lives in. Exits 0 removed, 1 some
+///                      The root defaults to the installed copy's root or the packaged channel's
+///                      root. Exits 0 removed, 1 some
 ///                      files could not be removed, 2 refused, 3 cancelled.
 ///   --quiet            with --uninstall: ask nothing, keep the player's settings
 ///   --remove-settings  with --uninstall --quiet: remove Saved\ and MattekarHost.cfg too
+///   --save-logs        save a support zip for this install, then show it in Explorer
 /// </summary>
 public partial class App : Application
 {
-    protected override void OnStartup(StartupEventArgs e)
+    protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
 
         var opts = new StartOptions();
+        bool saveLogs = false;
         for (int i = 0; i < e.Args.Length; i++)
         {
             switch (e.Args[i])
@@ -62,9 +64,18 @@ public partial class App : Application
                 case "--uninstall": opts.Uninstall = true; break;
                 case "--quiet": opts.Quiet = true; break;
                 case "--remove-settings": opts.RemoveSettings = true; break;
+                case SupportLogs.Command: saveLogs = true; break;
             }
         }
 
+        if (saveLogs)
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            string root = PlayerLayout.RootForInstalledCommand(opts.Root);
+            bool saved = await SupportLogs.SaveAndShowAsync(root, null, null);
+            Shutdown(saved ? 0 : 1);
+            return;
+        }
         if (opts.Uninstall)
         {
             // Dialogs only (none with --quiet); the command decides when to exit.

@@ -6,6 +6,7 @@ the export fingerprint is the same whichever folder a version lives in."""
 import contextlib
 import hashlib
 import io
+import os
 import sys
 import tempfile
 import unittest
@@ -56,12 +57,16 @@ class InPlaceTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def run_main(self, prepare_effect=None, tiers_match=True):
+    def run_main(self, prepare_effect=None, tiers_match=True, missing_dats=0, answer=None):
         output = io.StringIO()
         with contextlib.ExitStack() as stack:
             stack.enter_context(_cache_globals())
             stack.enter_context(mock.patch.object(pack, "base_game_source", return_value=self.game))
             stack.enter_context(mock.patch.object(pack, "validate", return_value=True))
+            stack.enter_context(mock.patch.object(pack, "_check_player_dats", return_value=missing_dats))
+            if answer is not None:
+                stack.enter_context(mock.patch.dict(os.environ, {pack.DAT_PROMPT_ENV: "1"}))
+                stack.enter_context(mock.patch.object(sys, "stdin", io.StringIO(answer + "\n")))
             copier = stack.enter_context(mock.patch.object(pack, "install_base_game"))
             stack.enter_context(mock.patch.object(pack, "_installed_tier_matches_bundle",
                                                   return_value=tiers_match))
@@ -102,6 +107,19 @@ class InPlaceTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("changed the release's Base files", output)
         self.assertIn("step=place status=fail", output)
+
+    def test_incomplete_dats_pause_in_validation_for_the_wizard(self):
+        code, output, prepare, _copier = self.run_main(missing_dats=12, answer="cancel")
+        self.assertEqual(code, 2)
+        self.assertIn("[ACPACK] dat_warning 12", output)
+        self.assertIn("step=validate status=fail", output)
+        self.assertNotIn("step=base status=start", output)
+        prepare.assert_not_called()
+
+        code, output, prepare, _copier = self.run_main(missing_dats=12, answer="continue")
+        self.assertEqual(code, 0, output)
+        self.assertLess(output.index("[ACPACK] dat_warning 12"), output.index("step=validate status=ok"))
+        prepare.assert_called_once()
 
     def test_refuses_a_release_whose_tiers_do_not_match_its_base(self):
         self.write_base(pack._SHIPPED_TIERS[0][0].SIDECAR_NAME)

@@ -99,6 +99,49 @@ internal static partial class Program
             RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint,
         }).Select(path => Path.GetRelativePath(root, path)).Order(StringComparer.OrdinalIgnoreCase).ToArray();
 
+    private static Task ChannelShellEntriesStaySeparate() => OnUiThread(() =>
+    {
+        using TestDirectory test = new();
+        using TestDirectory beta = new();
+        using TestRegistry registry = new();
+        string testFrontDoor = Path.Combine(test.Path, PlayerLayout.FrontDoorName);
+        string betaFrontDoor = Path.Combine(beta.Path, PlayerLayout.FrontDoorName);
+        File.WriteAllBytes(testFrontDoor, [1]);
+        File.WriteAllBytes(betaFrontDoor, [2]);
+        PlayerLayout.WriteCurrent(test.Path, "test", OldVersion);
+        PlayerLayout.WriteCurrent(beta.Path, "beta", NewVersion);
+        StartMenuShortcut testLink = registry.Shortcut.ForChannel("test");
+        StartMenuShortcut betaLink = registry.Shortcut.ForChannel("beta");
+        testLink.Write(test.Path);
+        betaLink.Write(beta.Path);
+        Equal(testFrontDoor, testLink.Target(), "Test shortcut starts Test");
+        Equal(betaFrontDoor, betaLink.Target(), "Beta shortcut starts Beta");
+        foreach ((string root, string version) in new[] { (test.Path, OldVersion), (beta.Path, NewVersion) })
+        {
+            string setup = Path.Combine(PlayerLayout.VersionDirectory(root, version), "setup");
+            Directory.CreateDirectory(setup);
+            File.WriteAllBytes(Path.Combine(setup, "MattekarSetup.exe"), [3]);
+        }
+        Equal(null, testLink.TryWriteSupport(test.Path, OldVersion), "wrote Test support shortcut");
+        Equal(null, betaLink.TryWriteSupport(beta.Path, NewVersion), "wrote Beta support shortcut");
+        byte[] betaSupport = File.ReadAllBytes(betaLink.SupportLinkPath);
+        UninstallEntry entry = registry.Entry;
+        Equal(null, entry.TryRegister(test.Path, OldVersion, 1), "registered Test");
+        Equal(null, entry.TryRegister(beta.Path, NewVersion, 1), "registered Beta");
+        Contains("Mattekar (Test)", (string)entry.Read(test.Path, "DisplayName")!, "Test display name");
+        Contains("Mattekar (Beta)", (string)entry.Read(beta.Path, "DisplayName")!, "Beta display name");
+
+        True(Uninstaller.Remove(test.Path, false, entry, registry.Shortcut, null, _ => { }).Complete,
+             "Test uninstall completes");
+        Equal(null, testLink.Target(), "Test shortcut is removed");
+        False(File.Exists(testLink.SupportLinkPath), "Test support shortcut is removed");
+        Equal(null, entry.Read(test.Path, "InstallLocation"), "Test uninstall entry is removed");
+        Equal(betaFrontDoor, betaLink.Target(), "Beta shortcut is unchanged");
+        True(File.ReadAllBytes(betaLink.SupportLinkPath).SequenceEqual(betaSupport), "Beta support shortcut is unchanged");
+        Equal(beta.Path, entry.Read(beta.Path, "InstallLocation"), "Beta uninstall entry is unchanged");
+        Equal(NewVersion, PlayerLayout.CurrentVersion(beta.Path), "Beta version is unchanged");
+    });
+
     // The Apps & Features entry: written for the committed version, refreshed by an update, removed
     // by the uninstaller; a redirected parent keeps rehearsals out of the real list.
     private static Task UninstallEntryIsWrittenUpdatedAndRemoved()
@@ -264,16 +307,31 @@ internal static partial class Program
             FakeInstall(root.Path, outside.Path);
             registry.Shortcut.Write(root.Path);
             Equal(Path.Combine(root.Path, PlayerLayout.FrontDoorName), registry.Shortcut.Target(), "starts the front door");
+            Equal(null, registry.Shortcut.TryWriteSupport(root.Path, OldVersion), "support shortcut is written");
+            True(File.Exists(registry.Shortcut.SupportLinkPath), "support shortcut is in Programs");
+            byte[] oldSupport = File.ReadAllBytes(registry.Shortcut.SupportLinkPath);
+            Equal(null, registry.Shortcut.TryWriteSupport(root.Path, NewVersion, onlyIfOwned: true),
+                  "support shortcut can be refreshed");
+            False(oldSupport.SequenceEqual(File.ReadAllBytes(registry.Shortcut.SupportLinkPath)),
+                  "the legacy link was updated before the old setup is retired");
             True(Uninstaller.Remove(root.Path, true, registry.Entry, registry.Shortcut, null, _ => { }).Complete, "removed");
             False(File.Exists(registry.Shortcut.LinkPath), "the shortcut went with the install");
+            False(File.Exists(registry.Shortcut.SupportLinkPath), "the support shortcut went with the install");
         }
         using (TestDirectory root = new())
         using (TestRegistry registry = new())
         {
             FakeInstall(root.Path, outside.Path);
             registry.Shortcut.Write(outside.Path);   // the player repointed it
+            Equal(null, registry.Shortcut.TryWriteSupport(outside.Path, NewVersion), "another install's support shortcut");
+            byte[] otherSupport = File.ReadAllBytes(registry.Shortcut.SupportLinkPath);
+            Equal(null, registry.Shortcut.TryWriteSupport(root.Path, NewVersion, onlyIfOwned: true),
+                  "no refresh needed for a shortcut to another install");
+            True(otherSupport.SequenceEqual(File.ReadAllBytes(registry.Shortcut.SupportLinkPath)),
+                 "the other install's support shortcut is untouched");
             True(Uninstaller.Remove(root.Path, true, registry.Entry, registry.Shortcut, null, _ => { }).Complete, "removed");
             Equal(Path.Combine(outside.Path, PlayerLayout.FrontDoorName), registry.Shortcut.Target(), "the repointed shortcut stays");
+            True(File.Exists(registry.Shortcut.SupportLinkPath), "support shortcut for another install stays");
         }
         return Task.CompletedTask;
     }

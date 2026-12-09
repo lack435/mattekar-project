@@ -74,6 +74,8 @@ BLOCK_SUFFIX = struct.Struct("<QQQQ32sQ")
 BOUND = struct.Struct("<IIiiiiiiiiiII32sI")
 BLOCK_RECORD_BYTES = 728
 BOUND_RECORD_BYTES = 88
+# ACBS block flag mirrored in datpipe/BiomeProductionSource.cs.
+BLOCK_SOURCE_MISSING = 1 << 1
 GRID_SIDE = 8
 CELL_CENTIMETERS = 2400
 PROFILE_REVISION = 1

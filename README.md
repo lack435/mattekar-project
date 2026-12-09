@@ -46,6 +46,9 @@ Players install and update through the Mattekar setup app, which builds the game
 from their own Asheron's Call installation; no Turbine assets are shipped. Player builds are
 in a private beta; a public download will be announced.
 
+To add another release channel, run that channel's current Setup and select the same Asheron's
+Call game files. Each channel has its own Start menu shortcut, settings and updates.
+
 ## Developers
 
 - [docs/setup.md](docs/setup.md) provisions a machine (`setup.bat`; `setup.bat --check`

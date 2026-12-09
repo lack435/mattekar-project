@@ -4,17 +4,37 @@ from pathlib import Path
 import struct
 import tempfile
 import unittest
+from unittest import mock
 from tools.harness import slow_tests
 from tools.biome import contracts_v1 as contracts
 from tools.biome import p1b_offline_closeout_v1 as p1b_closeout
 from tools.biome import production_v1 as production
 from tools.biome import scenery_footprints_v1 as scenery_footprints
+from tools.biome import stage_production_group_v1 as stage
 from tools.harness.biome_production_fixtures import (
     BiomeProductionFixtures, ROOT, P1B_CASE,
 )
 
 
 class BiomeProductionV1Tests(BiomeProductionFixtures, unittest.TestCase):
+    def test_player_stage_publishes_with_a_missing_proof_landblock(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = self.write_source(tmp, missing_word=0xB8F1)
+            water = self.write_water(tmp, source_identity=hashlib.sha256(b"alternate-dat").digest())
+            scenery = self.write_scenery(tmp)
+            control = self.write_terrain_control(tmp)
+            with mock.patch.multiple(
+                production, EXPECTED_EXTRACTOR=hashlib.sha256(b"extractor").digest(),
+                DEFAULT_DRESSING_WORKERS=1,
+            ):
+                output = Path(tmp) / "staged"
+                stage.build(source, water, scenery, output, terrain_control=control)
+            report = json.loads((output / "production_report_v1.json").read_text())
+            status = report["production"]["block_status"]
+            self.assertEqual(status["0xB8F1"], "EXCLUSION_INCOMPLETE")
+            self.assertEqual(status["0xB8F0"], "EXCLUSION_INCOMPLETE")
+            self.assertEqual(status["0x211D"], "COMPLETE")
+
     def test_source_parser_requires_complete_reviewed_rings(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = self.write_source(tmp)

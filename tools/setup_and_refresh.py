@@ -740,7 +740,31 @@ def _clear_engine_refresh_pending():
             "the next refresh may rebuild the engine again.")
 
 
-def sync_engine_checkout():
+class NightlySkip(Exception):
+    """A scheduled refresh should stop cleanly because the checkout is busy."""
+
+
+def require_nightly_idle():
+    """Fail closed before starting nightly work or pulling either checkout."""
+    try:
+        branch = subprocess.run(["git", "branch", "--show-current"], cwd=REPO,
+                                capture_output=True, text=True, check=True, timeout=25).stdout.strip()
+        # The release runbook keeps a detached pin or hotfix branch for the whole cut.
+        if not branch or branch.startswith("release/"):
+            raise NightlySkip("a release may be in progress (detached HEAD or release branch).")
+        if branch != "main":
+            raise NightlySkip(f"the project checkout is on '{branch}'; the nightly requires main.")
+        status = subprocess.run(["git", "status", "--porcelain", "--untracked-files=normal"], cwd=REPO,
+                                capture_output=True, text=True, check=True, timeout=25).stdout
+        if status.strip():
+            raise NightlySkip("the project checkout has local changes.")
+        if cookless_pack._editor_holds_project(strict=True):
+            raise NightlySkip("an editor holds this checkout's Mattekar.uproject.")
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise NightlySkip(f"could not confirm the project checkout is idle ({exc}).") from exc
+
+
+def sync_engine_checkout(*, nightly=False):
     """Fast-forward an existing engine checkout without disturbing local engine work.
 
     Return True when the caller must run the full engine refresh: HEAD advanced now, or
@@ -797,6 +821,8 @@ def sync_engine_checkout():
         log("WARNING: could not determine the engine revision; not syncing engine.")
         return False
 
+    if nightly:
+        require_nightly_idle()
     if run_step(
             f"git pull engine/{ENGINE_BRANCH}",
             ["git", "pull", "--ff-only", "origin", ENGINE_BRANCH], cwd=ENGINE,
@@ -823,24 +849,8 @@ def sync_engine_checkout():
     return advanced or os.path.isfile(ENGINE_REFRESH_PENDING)
 
 
-def sync_checkouts():
-    """Phase 1: bring the project checkout to main and the engine checkout to release.
-
-    Return True when the caller must run the full engine refresh (see sync_engine_checkout).
-
-    The nightly's job is to refresh from MAIN, but a dev session often leaves the checkout on
-    a feature branch overnight. Pulling THAT (the old behavior) fails or -- worse -- exports
-    unmerged WIP into the content library (seen 2026-07-03: the 03:00 run imported a
-    mid-development branch's skeletal roster because the pull failed and the run continued on
-    the checked-out tree). Switch to main first, but ONLY over a CLEAN tree -- never discard
-    uncommitted work; on a dirty tree warn loudly and keep today's continue-with-current-tree
-    behavior so a bootstrap/manual run still works offline.
-
-    Nothing here runs while an editor holds Mattekar.uproject (issue #2721): it keeps project
-    .uasset files and engine content open, so a checkout or pull that rewrites them stops
-    partway and leaves a half checkout (AGENTS.md "Hazards"). The editor is never closed here;
-    the sync waits for a night with the editor closed. Like the reconcile's check, detection is
-    best-effort and a detection error proceeds."""
+def prepare_manual_project_sync():
+    """Keep the manual refresh's advisory editor check and clean-tree switch to main."""
     branch = subprocess.run(["git", "branch", "--show-current"], cwd=REPO,
                             capture_output=True, text=True).stdout.strip()
     if cookless_pack._editor_holds_project():
@@ -856,13 +866,22 @@ def sync_checkouts():
                 "switching to main -- exports will reflect this tree, NOT main.")
         elif run_step("git checkout main", ["git", "checkout", "main"], cwd=REPO) != 0:
             log("WARNING: could not switch to main; exports will reflect the current tree.")
+    return True
+
+
+def sync_checkouts(*, nightly=False):
+    """Sync the project and engine. Return whether the engine needs a full refresh."""
+    if nightly:
+        require_nightly_idle()
+    elif not prepare_manual_project_sync():
+        return False
     if run_step("git pull", ["git", "pull", "--ff-only"], cwd=REPO) != 0:
         log("git pull failed (offline/diverged?); continuing with the current tree.")
 
     # The engine is a separate, gitignored repository. Existing machines must refresh it
     # independently; build_engine.py only clones a missing checkout and otherwise builds the
     # revision already present. Preserve feature branches and tracked local work.
-    return sync_engine_checkout()
+    return sync_engine_checkout(nightly=nightly)
 
 
 def _clean_tracking_checkout(root, branch, *, tracked_only=False):
@@ -962,11 +981,20 @@ def main():
                     help=f"tee console to ue/Saved/Logs/{NIGHTLY_LOG_NAME} (scheduled runs); "
                          f"other runs tee to {LIVE_LOG_NAME}")
     args = ap.parse_args()
-    if not args.check:
+    if not args.check or args.nightly_log:
         _enable_breadcrumb(NIGHTLY_LOG_NAME if args.nightly_log else LIVE_LOG_NAME)
+    try:
+        return refresh(args)
+    except NightlySkip as exc:
+        log(f"Nightly skipped: {exc}")
+        return 0
 
+
+def refresh(args):
     started = datetime.now(timezone.utc)
     log(f"start {started.isoformat()}  (config={args.config}, dat={dat_dir()})")
+    if args.nightly_log:
+        require_nightly_idle()
 
     # --- Deliverable 0: prerequisites ---
     blocking, warnings = check_prereqs(auto_fix=not args.check, config=args.config)
@@ -992,7 +1020,7 @@ def main():
     datpipe_ok = True
 
     # --- phase 1: sync to main (advisory) ---
-    engine_refresh_needed = sync_checkouts()
+    engine_refresh_needed = sync_checkouts(nightly=args.nightly_log)
     fetch_music_bank()   # not counted as a failure: needs a credential, only music depends on it
     fetch_item_icons()   # likewise: without them the inventory shows retail icons
     fetch_item_payloads()  # likewise: without them items draw their retail meshes

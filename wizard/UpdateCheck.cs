@@ -3,19 +3,9 @@ using System.Net.Http;
 
 namespace ACSetupWizard;
 
-/// <summary>What the launch-time prompt offers: a newer release on the player's channel, or --
-/// after they chose another channel whose release is older than theirs (typically leaving beta)
-/// -- a switch to it (ADR 0047: the one case that moves a player backwards, and only if asked).</summary>
-public enum OfferKind
-{
-    Update,
-    Switch,
-}
-
 /// <summary>A release the player can be offered at launch.</summary>
 public sealed record UpdateOffer(string Current, Uri BaseUri, ChannelPointer Pointer, byte[] PublicKey,
-                                 PlayerLayout.UpdateSettings Settings, OfferKind Kind = OfferKind.Update,
-                                 string? CurrentChannel = null);
+                                 PlayerLayout.UpdateSettings Settings);
 
 /// <summary>The outcome of a launch-time check: an offer, or why the player plays what they have.</summary>
 public sealed record UpdateCheckResult(UpdateOffer? Offer, string Reason)
@@ -63,6 +53,13 @@ public static class UpdateCheck
         {
             return new(null, "no installed version (current.json)");
         }
+        // Older setups could record a channel switch in update.json while keeping the installed
+        // release. Keep that release on its own channel. Its next update records the channel again.
+        string channel = PlayerLayout.CurrentChannel(root) ?? PlayerLayout.DefaultRootChannel(root) ?? settings.Channel;
+        if (channel != settings.Channel)
+        {
+            settings = settings with { Channel = channel, SkippedVersion = null };
+        }
         using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(budget);
         try
@@ -74,11 +71,6 @@ public static class UpdateCheck
             (Uri resolvedBase, ChannelPointer pointer) = await installer.FetchPointerAsync(
                 ChannelInstaller.ChannelUrl(baseUri, settings.Channel), publicKey, limit.Token);
             int order = PlayerRelease.CompareVersions(pointer.Version, current);
-            string? currentChannel = PlayerLayout.CurrentChannel(root);
-            // Older is offered only as a switch: the player chose a channel other than the one the
-            // installed build came from. On the same channel, older never happens (pointers only
-            // move forward) and is never offered.
-            bool switching = order < 0 && currentChannel is not null && currentChannel != settings.Channel;
             if (order == 0 && observeWorldSource is not null && settings.DatDirectory is string datDirectory)
             {
                 WorldComponentOffer? offer = await CheckWorldComponentsAsync(installer, resolvedBase, settings.Channel,
@@ -89,21 +81,16 @@ public static class UpdateCheck
                         { ComponentOffer = offer };
                 }
             }
-            if (order == 0 || (order < 0 && !switching))
+            if (order <= 0)
             {
                 return new(null, $"{current} is up to date ({settings.Channel} is at {pointer.Version})");
             }
             if (pointer.Version == settings.SkippedVersion)
             {
-                return new(null, switching ? $"keeping {current}: {settings.Channel} {pointer.Version} was declined"
-                                           : $"{pointer.Version} was skipped");
+                return new(null, $"{pointer.Version} was skipped");
             }
-            return switching
-                ? new(new UpdateOffer(current, resolvedBase, pointer, publicKey, settings, OfferKind.Switch,
-                                      currentChannel), $"{settings.Channel} {pointer.Version} is offered as a switch "
-                                                       + $"({current} is from {currentChannel})")
-                : new(new UpdateOffer(current, resolvedBase, pointer, publicKey, settings, OfferKind.Update,
-                                      currentChannel), $"{pointer.Version} is available");
+            return new(new UpdateOffer(current, resolvedBase, pointer, publicKey, settings),
+                       $"{pointer.Version} is available");
         }
         catch (ChannelNotPublishedException exception)
         {

@@ -22,9 +22,11 @@ internal static partial class Program
 
         // A root too long for the release says why and what to do, not "something went wrong".
         MainWindow refused = new(new StartOptions { Root = root.Path });
+        Equal(Visibility.Visible, refused.SupportLogsLink.Visibility, "welcome offers support logs");
         refused.FinishRun(2, RootTooLongProblem);
         Equal("Setup cannot install here", refused.DoneTitle.Text, "the refusal's title");
         Equal(RootTooLongProblem, refused.DoneText.Text, "the refusal's text");
+        Equal(Visibility.Visible, refused.SaveLogsBtn.Visibility, "refusal offers the support button");
         refused.FinishRun(2);
         Equal("Something went wrong", refused.DoneTitle.Text, "any other failure");
     });
@@ -70,6 +72,8 @@ internal static partial class Program
             window.FinishRun(code, refusal);
             Equal("Close", window.NextBtn.Content as string, $"code {code}: no Play now");
             Equal(Visibility.Collapsed, window.CloseBtn.Visibility, $"code {code}: one Close");
+              Equal(code == -1 ? Visibility.Collapsed : Visibility.Visible,
+                    window.SaveLogsBtn.Visibility, $"code {code}: support button on failure");
         }
     });
 
@@ -182,15 +186,15 @@ internal static partial class Program
 
         yield return ("10-update-prompt", new UpdatePrompt("2026.09.27.1", "2026.10.02.1"));
         yield return ("10b-world-update-prompt", MainWindow.WorldComponentUpdatePrompt());
-        yield return ("11-switch-prompt", new UpdatePrompt("2026.10.02.3", "2026.09.30.1", "stable", "beta"));
         yield return ("12-stop-setup", MainWindow.StopDialog(null));
         yield return ("13-game-not-found", MainWindow.GameNotFoundDialog("Folder not found."));
         yield return ("14-update-not-finished", MainWindow.UpdateNotFinishedDialog(
-            "2026.10.02.1", "2026.09.27.1", "it did not finish (code 1).", root));
+            "2026.10.02.1", "2026.09.27.1", "it did not finish (code 1)."));
         yield return ("14b-update-root-too-long", MainWindow.UpdateNotFinishedDialog(
-            "2026.10.02.1", "2026.09.27.1", RootTooLongProblem, root));
+            "2026.10.02.1", "2026.09.27.1", RootTooLongProblem));
         yield return ("14c-newer-setup-needed", MainWindow.NewerSetupNeededDialog("2026.09.27.1",
             new NewerSetupNeededException(PlayerRelease.NewerSetupNeeded("2026.10.02.1")).Message));
+        yield return ("14d-incomplete-dats", new IncompleteDatsPrompt(1));
         yield return ("15-terms-and-licences", CodexDialog.TermsAndLicences());
         yield return ("16-uninstall-prompt", new UninstallPrompt(PlayerLayout.DefaultRoot, hasSettings: true));
         yield return ("17-uninstalling", new UninstallProgress());

@@ -192,15 +192,9 @@ def _output_stats(outputs):
 
 
 def _evict_cache_entry(cache_path, entries, label):
-    if label not in entries:
-        return True
-    del entries[label]
-    try:
+    if label in entries:
+        del entries[label]
         _write_export_cache(cache_path, entries)
-    except OSError as exc:
-        print(f"[cookless] cannot invalidate export cache entry {label!r}: {exc}")
-        return False
-    return True
 
 
 def _export_step_dependencies(steps):

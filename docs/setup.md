@@ -49,7 +49,9 @@ copies the DATs, builds the bridge/datpipe/wizard, and registers the nightly bel
 see which base-toolchain prereqs (VS + C++ with v143 or newer, .NET 10 SDK, git, gh) you
 still need. `--with-re` adds the RE toolchain + frida; `--skip-engine` iterates without
 the engine build; `--no-nightly` skips the scheduled task and `--nightly-at HH:MM` moves it
-(default 03:00).
+  (default 03:00). The scheduled refresh requires a clean `main` and a closed editor.
+  A detached release pin or `release/` work branch holds off the nightly until the cut is
+  done. The task logs skips in `ue/Saved/Logs/nightly_launcher.log` and exits successfully.
 
 > **Epic gate (the one prereq nothing can auto-check):** the engine fork
 > `lack435/UnrealEngine` is a fork of Epic's UnrealEngine, which GitHub serves only to
@@ -205,8 +207,8 @@ build outputs, so it costs about as much disk as the first one. What has to diff
   from the second checkout; each instance remembers the profile it last selected, falling back
   to the machine-wide active one. A launch refuses an account another checkout has in-world.
 - **Nightly.** Each clone registers its own task; stagger the second
-  (`setup.bat --nightly-at 04:30`) so the two do not build at once. An open editor holds off
-  only its own clone's sync and reconcile.
+  (`setup.bat --nightly-at 04:30`) so the two do not build at once. An editor opened with an
+  absolute project path holds off only that checkout's nightly.
 - **Sibling checkouts.** Sibling repositories such as `mattekar-art-lab` resolve beside the
   clone, in its parent folder, so clone them there too, or point their environment variables
   (`MATTEKAR_ART_LAB`, ...) elsewhere.

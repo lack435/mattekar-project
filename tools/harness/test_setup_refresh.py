@@ -676,6 +676,73 @@ class SyncCheckoutsTests(unittest.TestCase):
         self.assertTrue(engine_synced)
 
 
+class NightlyGuardTests(unittest.TestCase):
+    def run_nightly(self, *, branch="main", status="", editor_probe=(False,), git_error=None):
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary)
+            engine = repo / "engine"
+            (engine / ".git").mkdir(parents=True)
+
+            def git(args, *, cwd, **_kwargs):
+                if git_error is not None:
+                    raise git_error
+                if Path(cwd) == engine:
+                    stdout = {"branch": "release", "status": "", "rev-parse": "abc"}[args[1]]
+                    return mock.Mock(returncode=0, stdout=stdout)
+                return mock.Mock(stdout={"branch": branch, "status": status}[args[1]])
+
+            with mock.patch.object(setup_and_refresh, "REPO", str(repo)), \
+                    mock.patch.object(setup_and_refresh, "ENGINE", str(engine)), \
+                    mock.patch.object(sys, "argv", ["setup_and_refresh.py", "--nightly-log"]), \
+                    mock.patch.object(setup_and_refresh, "_enable_breadcrumb") as breadcrumb, \
+                    mock.patch.object(setup_and_refresh, "log") as log, \
+                    mock.patch.object(setup_and_refresh, "dat_dir", return_value=str(repo / "dat")), \
+                    mock.patch.object(setup_and_refresh, "check_prereqs", return_value=([], [])) as prereqs, \
+                    mock.patch.object(setup_and_refresh, "bridge_dll_locked", return_value=False), \
+                    mock.patch.object(setup_and_refresh, "find_msbuild", return_value=None), \
+                    mock.patch.object(setup_and_refresh.subprocess, "run", side_effect=git), \
+                    mock.patch.object(setup_and_refresh.cookless_pack, "_editor_holds_project",
+                                      side_effect=editor_probe) as probe, \
+                    mock.patch.object(setup_and_refresh, "run_step", return_value=0) as run_step, \
+                    mock.patch.object(setup_and_refresh, "fetch_music_bank") as fetch:
+                self.assertEqual(setup_and_refresh.main(), 0)
+                breadcrumb.assert_called_once_with(setup_and_refresh.NIGHTLY_LOG_NAME)
+                self.assertTrue(all(call.kwargs == {"strict": True} for call in probe.call_args_list))
+                fetch.assert_not_called()
+                return (prereqs.called, [call.args[1] for call in run_step.call_args_list],
+                        log.call_args.args[0])
+
+    def test_nightly_skips_before_prerequisites_when_checkout_is_busy_or_unknown(self):
+        probe_error = subprocess.TimeoutExpired("powershell", 25)
+        git_error = subprocess.CalledProcessError(128, "git")
+        for options, reason in (
+            ({"editor_probe": (True,)}, "an editor holds"),
+            ({"status": "?? local.txt\n"}, "local changes"),
+            ({"branch": ""}, "a release may be in progress"),
+            ({"branch": "release/beta-hotfix"}, "a release may be in progress"),
+            ({"branch": "feature/work"}, "nightly requires main"),
+            ({"editor_probe": (probe_error,)}, "could not confirm"),
+            ({"git_error": git_error}, "could not confirm"),
+        ):
+            with self.subTest(options=options):
+                prereqs, steps, message = self.run_nightly(**options)
+                self.assertFalse(prereqs)
+                self.assertEqual(steps, [])
+                self.assertTrue(message.startswith("Nightly skipped:"))
+                self.assertIn(reason, message)
+
+    def test_nightly_rechecks_editor_before_each_pull(self):
+        for editor_probe, expected_steps in (
+            ((False, True), []),
+            ((False, False, True), [["git", "pull", "--ff-only"]]),
+        ):
+            with self.subTest(editor_probe=editor_probe):
+                prereqs, steps, message = self.run_nightly(editor_probe=editor_probe)
+                self.assertTrue(prereqs)
+                self.assertEqual(steps, expected_steps)
+                self.assertIn("Nightly skipped: an editor holds", message)
+
+
 class ShippingPrewarmTests(unittest.TestCase):
     def prewarm(self, *, editor_open=False, dirty=False, engine_behind=False):
         def git(args, *, cwd, **_kwargs):

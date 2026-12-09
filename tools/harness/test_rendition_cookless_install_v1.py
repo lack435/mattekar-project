@@ -9,6 +9,7 @@ import contextlib
 import hashlib
 import io
 import os
+import struct
 import tempfile
 import threading
 import unittest
@@ -31,6 +32,39 @@ def _counts(result):
     return result.copied, result.kept
 
 class CooklessInstallV1Tests(unittest.TestCase):
+    def test_validation_names_a_cell_dat_with_no_readable_directory(self):
+        from tools.rendition import cookless_content_pack_v1 as pack
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dat = Path(tmp)
+            for name in pack.REQUIRED_DATS:
+                (dat / name).touch()
+            paks = dat / "Mattekar" / "Content" / "Paks"
+            paks.mkdir(parents=True)
+            for name in production.BASE_CONTAINER_FILES:
+                (paks / name).touch()
+
+            # A sparse cell DAT with one landblock and a root spanning two disk blocks.
+            cell = dat / "client_cell_1.dat"
+            data = bytearray(0x1000)
+            struct.pack_into("<III", data, 0x140, 0x5442, 0x400, len(data))
+            struct.pack_into("<I", data, 0x160, 0x400)
+            struct.pack_into("<I", data, 0x400, 0x800)
+            struct.pack_into("<IIIII", data, 0x404 + 62 * 4, 1, 0, 0xB8F0FFFF, 0xC00, 252)
+            struct.pack_into("<I", data, 0xC04, 0xB8F0FFFF)
+            cell.write_bytes(data)
+            self.assertTrue(pack.validate(dat, dat))
+
+            for label, offset in (("bad root offset", 0x160), ("bad chain offset", 0x400)):
+                with self.subTest(label=label):
+                    damaged = bytearray(data)
+                    struct.pack_into("<I", damaged, offset, len(data) - 1)
+                    cell.write_bytes(damaged)
+                    output = io.StringIO()
+                    with contextlib.redirect_stdout(output):
+                        self.assertFalse(pack.validate(dat, dat))
+                    self.assertIn("client_cell_1.dat has a missing or damaged world DAT", output.getvalue())
+
     def test_export_worker_limit_requires_cpu_and_memory_headroom(self):
         from tools.rendition import cookless_content_pack_v1 as pack
 
@@ -708,6 +742,7 @@ class CooklessInstallV1Tests(unittest.TestCase):
                         stream.write(b"corpus")
                     if ending == "interrupted":
                         raise Interrupted()
+                    timings.append((label, 0.01, 7))
                     return False
 
                 if ending == "interrupted":
@@ -1148,12 +1183,15 @@ class CooklessInstallV1Tests(unittest.TestCase):
 
             def run(label, command, timings):
                 self.assertEqual(label, "producer")
-                return False
+                raise FileNotFoundError("exporter missing")
 
-            with mock.patch.object(pack, "_run", side_effect=run) as invoked:
+            output = io.StringIO()
+            with mock.patch.object(pack, "_run", side_effect=run) as invoked, contextlib.redirect_stdout(output):
                 self.assertFalse(pack._run_cached_export_steps(
                     steps, root / "cache.json", "dat-v1", "datpipe-v1", [], max_workers=2))
                 invoked.assert_called_once()
+            self.assertIn("producer: preparing or running the step: FileNotFoundError: exporter missing",
+                          output.getvalue().splitlines()[-1])
             self.assertFalse(dependent.exists())
 
     def test_export_runner_drains_and_caches_inflight_survivors_after_failure(self):
@@ -1170,13 +1208,17 @@ class CooklessInstallV1Tests(unittest.TestCase):
             def run(label, command, timings):
                 rendezvous.wait(2)
                 if label == "failure":
+                    timings.append((label, 0.01, 7))
                     return False
                 (root / f"{label}.bin").write_bytes(label.encode("ascii"))
+                print(f"{label} finished")
                 return True
 
-            with mock.patch.object(pack, "_run", side_effect=run):
+            output = io.StringIO()
+            with mock.patch.object(pack, "_run", side_effect=run), contextlib.redirect_stdout(output):
                 self.assertFalse(pack._run_cached_export_steps(
                     steps, cache, "dat-v1", "datpipe-v1", [], max_workers=3))
+            self.assertEqual(output.getvalue().splitlines()[-1], "[cookless] export step failed: failure: exit code 7")
             entries = pack._load_export_cache(cache)
             self.assertEqual(set(entries), {"survivor-a", "survivor-b"})
             self.assertNotIn("failure", entries)

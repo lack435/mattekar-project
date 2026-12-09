@@ -235,7 +235,9 @@ def load_profiles(path: Path) -> tuple[dict[int, str], dict[str, dict[str, Any]]
     return terrain_map, profiles, _sha(_canonical(document))
 
 
-def read_water_cells(path: Path) -> tuple[WaterCells, bytes]:
+def read_water_cells(
+    path: Path, *, allow_custom_source: bool = False,
+) -> tuple[WaterCells, bytes]:
     from tools.water import contracts_v1 as water_contracts
 
     data = _read_limited(path, water_contracts.MAX_FILE_BYTES)
@@ -244,7 +246,8 @@ def read_water_cells(path: Path) -> tuple[WaterCells, bytes]:
         parsed = water_contracts.parse_artifact(data, "ACWM")
     except water_contracts.ContractError as error:
         raise ProductionError(f"ADR 0031 ACWM is invalid: {error}") from error
-    if parsed.identities.source != bytes.fromhex(water_contracts.EXPECTED_SOURCE_IDENTITY):
+    if (not allow_custom_source and
+            parsed.identities.source != bytes.fromhex(water_contracts.EXPECTED_SOURCE_IDENTITY)):
         _fail("ADR 0031 ACWM belongs to another source corpus")
     metadata = next(section for section in parsed.sections if section.kind == 1)
     samples = next(section for section in parsed.sections if section.kind == 2)

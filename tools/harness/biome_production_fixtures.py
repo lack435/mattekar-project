@@ -80,11 +80,11 @@ class BiomeProductionFixtures:
 
     def write_water(
         self, directory, *, word=None, invalid=False, declared_word=None,
-        wet_coordinate=None, wet_coverage=255, body_index=0,
+        wet_coordinate=None, wet_coverage=255, body_index=0, source_identity=None,
     ):
         path = Path(directory) / "water.acwm"
         identities = water_contracts.Identities(
-            bytes.fromhex(water_contracts.EXPECTED_SOURCE_IDENTITY),
+            source_identity or bytes.fromhex(water_contracts.EXPECTED_SOURCE_IDENTITY),
             hashlib.sha256(b"test-registry").digest(),
             hashlib.sha256(b"test-classifier").digest(),
             hashlib.sha256(b"test-mesher").digest(),
@@ -252,7 +252,7 @@ class BiomeProductionFixtures:
     def source_bytes(
         self, *, omit=None, raw_water_word=None, static_word=None,
         road_word=None, road_bit=1, building_word=None, building_bit=1,
-        terrain_types=None, height_values=None,
+        terrain_types=None, height_values=None, missing_word=None,
     ):
         terrain_types = terrain_types or {}
         height_values = height_values or {}
@@ -260,9 +260,11 @@ class BiomeProductionFixtures:
         for word in self.proof_words():
             if word == omit:
                 continue
-            basis = bytearray(production.BLOCK_PREFIX.pack(word, 0))
-            terrain_type = terrain_types.get(word, 1)
-            heights = height_values.get(word, [100] * 81)
+            missing = word == missing_word
+            basis = bytearray(production.BLOCK_PREFIX.pack(
+                word, production.BLOCK_SOURCE_MISSING if missing else 0))
+            terrain_type = 0 if missing else terrain_types.get(word, 1)
+            heights = (0,) * 81 if missing else height_values.get(word, [100] * 81)
             for height in heights:
                 basis += production.VERTEX.pack(terrain_type << 2, height, 0)
             road = road_bit if word == road_word else 0

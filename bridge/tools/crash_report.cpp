@@ -1,9 +1,11 @@
 // The dialogs and the upload of a crash report (crash_report.h): the host's offer for a crashed
 // legacy client, and the front door's offer for the host's or its own crash dump from an earlier run.
 #include "crash_report_offer.h"
+#include "host_config.h"
 
 #include <windows.h>
 #include <winhttp.h>
+#include <iterator>
 
 #include <string>
 #include <vector>
@@ -103,6 +105,12 @@ static bool IsSent(const DWORD Status) {
 }
 
 std::wstring CrashDirectory() {
+	wchar_t InstallRoot[MAX_PATH * 4] = {};
+	const DWORD Length = GetEnvironmentVariableW(host_config::kInstallRootEnvironment,
+		InstallRoot, static_cast<DWORD>(std::size(InstallRoot)));
+	if (Length > 0 && Length < std::size(InstallRoot)) {
+		return std::wstring(InstallRoot) + L"\\Saved\\Crashes";
+	}
 	wchar_t Profile[MAX_PATH] = {};
 	if (!GetEnvironmentVariableW(L"USERPROFILE", Profile, MAX_PATH)) {
 		return std::wstring();

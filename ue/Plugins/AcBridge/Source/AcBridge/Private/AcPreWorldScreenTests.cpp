@@ -174,7 +174,7 @@ bool FAcPreWorldBuildsRosterAndCreationTest::RunTest(const FString& Parameters)
 		RootWidget != nullptr ? RootWidget->GetName() : FString(), FString(TEXT("PreWorldSafeZone")));
 	TestEqual(TEXT("the title block, the creator's page tabs, the main content, the creator's actions"),
 		ChildNames(*Screen, TEXT("PreWorldRoot")),
-		FString(TEXT("PreWorldTitle,PreWorldTitleRule,PreWorldStatus,PreWorldCapacity,PreWorldCreationNav,")
+		FString(TEXT("PreWorldHeader,PreWorldTitleRule,PreWorldStatus,PreWorldCapacity,PreWorldCreationNav,")
 			TEXT("PreWorldMainContent,PreWorldCreationActions")));
 	TestEqual(TEXT("the controls, then the creation preview, then the brand"),
 		ChildNames(*Screen, TEXT("PreWorldMainContent")),
@@ -243,6 +243,8 @@ bool FAcPreWorldBuildsRosterAndCreationTest::RunTest(const FString& Parameters)
 		FString(TEXT("Selected: Aldric")));
 	TestEqual(TEXT("and the status says what to do"), TextOf(*Screen, TEXT("PreWorldStatus")),
 		FString(TEXT("Select a character, then choose Enter world.")));
+	TestTrue(TEXT("the roster shows the editor's build stamp"),
+		IsShown(*Screen, TEXT("PreWorldBuildStamp")) && TextOf(*Screen, TEXT("PreWorldBuildStamp")) == TEXT("dev"));
 	TestTrue(TEXT("Enter, Create and Delete are available for Aldric"), IsEnabled(*Screen, TEXT("PreWorldEnter")) &&
 		IsEnabled(*Screen, TEXT("PreWorldCreate")) && IsEnabled(*Screen, TEXT("PreWorldDelete")));
 	TestFalse(TEXT("an active character has no Restore action"), IsShown(*Screen, TEXT("PreWorldRestore")));
@@ -311,6 +313,7 @@ bool FAcPreWorldBuildsRosterAndCreationTest::RunTest(const FString& Parameters)
 	OpenCreation(Model);
 	TestEqual(TEXT("the creator has its own title"), TextOf(*Screen, TEXT("PreWorldTitle")),
 		FString(TEXT("Create a character")));
+	TestFalse(TEXT("the build stamp is hidden in the creator"), IsShown(*Screen, TEXT("PreWorldBuildStamp")));
 	TestTrue(TEXT("its pages, preview and actions replace the roster's"), IsShown(*Screen, TEXT("PreWorldCreationNav")) &&
 		IsShown(*Screen, TEXT("PreWorldPreviewColumn")) && IsShown(*Screen, TEXT("PreWorldCreationActions")) &&
 		IsShown(*Screen, TEXT("CreationName")) && !IsShown(*Screen, TEXT("PreWorldActions")) &&

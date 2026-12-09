@@ -19,8 +19,7 @@ using LogFunction = std::function<void(const std::string&)>;
 void OfferClientCrashReport(const ReleaseIdentity& Release, unsigned long ClientPid,
 	const FILETIME& ClientStarted, const std::wstring& Password, const LogFunction& Log);
 
-// %USERPROFILE%\.mattekar\logs, where the bridge and crash_dump.h write dumps; empty without a
-// profile.
+// Saved\Crashes in a player install; %USERPROFILE%\.mattekar\logs for developer/retail runs.
 std::wstring CrashDirectory();
 
 // The front door at launch: when the host or the front door left crash dumps (crash_dump.h) from

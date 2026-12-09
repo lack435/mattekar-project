@@ -1,7 +1,7 @@
 # MattekarHost.cfg -- optional config for MattekarHost.exe, the client host (ADR 0006 P2/P3).
 # Where the host reads it:
 #   - a player install: copy this file to the install root as
-#     %LocalAppData%\Mattekar\MattekarHost.cfg (beside Mattekar.exe and current.json). Every
+#     MattekarHost.cfg (beside that channel's Mattekar.exe and current.json). Every
 #     installed version reads that one file, so updates keep your settings. A copy in
 #     versions\<version>\game\ is not read.
 #   - anywhere else (a developer's bridge\Release): next to MattekarHost.exe.

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Text.RegularExpressions;
 
@@ -19,6 +20,9 @@ public sealed class PackRunner
     private static readonly Regex MarkRx = new(
         @"^\[ACPACK\] phase=(\d+)/(\d+) step=(\S+) status=(start|ok|fail) elapsed=(\d+)",
         RegexOptions.Compiled);
+    private const string ExportFailurePrefix = "[cookless] export step failed: ";
+    private const string DatWarningPrefix = "[ACPACK] dat_warning ";
+    private const string DatErrorPrefix = "[ACPACK] dat_error ";
 
     /// <summary>Cookless in-place ETA from the 2026-09-26 release rehearsal (a first install:
     /// about four minutes). Completed markers self-correct.</summary>
@@ -31,6 +35,8 @@ public sealed class PackRunner
     public event Action<PackMark>? Marker;
     public event Action<string>? Line;
 
+    internal int MissingLandblocks { get; private set; }
+    internal string? DatError { get; private set; }
     private Process? _proc;
 
     /// <summary>Resolve the single DAT-to-Local content processor.</summary>
@@ -44,8 +50,11 @@ public sealed class PackRunner
     /// (--in-place), with the DAT export and Local work in the shared cache folder. Returns its
     /// exit code (0/1/2, or -1 on cancel). The caller keeps the durable log (Line).</summary>
     public async Task<int> RunInPlaceAsync(string pythonExe, string toolsDir, string datDir,
-                                           string cacheDir, CancellationToken ct)
+                                            string cacheDir, CancellationToken ct,
+                                            Func<int, bool>? confirmIncompleteDats = null)
     {
+        MissingLandblocks = 0;
+        DatError = null;
         // Absolutize before setting WorkingDirectory: a relative tools path would
         // otherwise re-resolve against the new cwd and double the prefix.
         toolsDir = Path.GetFullPath(toolsDir);
@@ -56,6 +65,7 @@ public sealed class PackRunner
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
+              RedirectStandardInput = confirmIncompleteDats is not null,
             CreateNoWindow = true,
         };
         psi.ArgumentList.Add(ProcessorScript(toolsDir));
@@ -65,9 +75,51 @@ public sealed class PackRunner
         // The embeddable CPython reads no environment settings, but a developer's py launcher
         // would; unbuffered keeps the markers live either way.
         psi.Environment["PYTHONUNBUFFERED"] = "1";
+        psi.Environment.Remove("MATTEKAR_SETUP_DAT_PROMPT");
+        if (confirmIncompleteDats is not null)
+        {
+            psi.Environment["MATTEKAR_SETUP_DAT_PROMPT"] = "1";
+        }
 
+        List<string> exportFailures = new();
+        bool declinedIncompleteDats = false;
         _proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
-        _proc.OutputDataReceived += (_, a) => { if (a.Data is not null) OnLine(a.Data); };
+        _proc.OutputDataReceived += (_, a) =>
+        {
+            if (a.Data is string line)
+            {
+                if (line.StartsWith(ExportFailurePrefix, StringComparison.Ordinal))
+                {
+                    exportFailures.Add(line);
+                }
+                else
+                {
+                    OnLine(line);
+                    if (line.StartsWith(DatErrorPrefix, StringComparison.Ordinal))
+                    {
+                        DatError = line[DatErrorPrefix.Length..];
+                    }
+                    if (line.StartsWith(DatWarningPrefix, StringComparison.Ordinal)
+                        && int.TryParse(line.AsSpan(DatWarningPrefix.Length), NumberStyles.None,
+                            CultureInfo.InvariantCulture, out int missing) && missing > 0)
+                    {
+                        MissingLandblocks = missing;
+                        if (confirmIncompleteDats is not null)
+                        {
+                            declinedIncompleteDats = ct.IsCancellationRequested || !confirmIncompleteDats(missing);
+                            try
+                            {
+                                _proc.StandardInput.WriteLine(declinedIncompleteDats ? "cancel" : "continue");
+                            }
+                            catch (IOException exception)
+                            {
+                                Line?.Invoke($"[wizard] could not answer the DAT warning: {exception.Message}");
+                            }
+                        }
+                    }
+                }
+            }
+        };
         _proc.ErrorDataReceived += (_, a) => { if (a.Data is not null) OnLine(a.Data); };
 
         _proc.Start();
@@ -78,8 +130,13 @@ public sealed class PackRunner
         await _proc.WaitForExitAsync(CancellationToken.None);
         // WaitForExit(): the async reads may still hold the last lines.
         _proc.WaitForExit();
-        int rc = ct.IsCancellationRequested ? -1 : _proc.ExitCode;
+        int rc = ct.IsCancellationRequested || declinedIncompleteDats ? -1 : _proc.ExitCode;
         Line?.Invoke($"[wizard] processor exit: {rc}");
+        // Keep the actionable details after the generic exit line in setup's log tail.
+        foreach (string failure in exportFailures)
+        {
+            Line?.Invoke(failure);
+        }
         return rc;
     }
 

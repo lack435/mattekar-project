@@ -1,4 +1,5 @@
 using System.Windows;
+using System.IO;
 using ACSetupWizard;
 
 internal static partial class Program
@@ -24,8 +25,6 @@ internal static partial class Program
         PlayerLayout.RecordChannel(root.Path, new Uri("https://cdn.example.test/player/"), "beta", null);
         Equal("https://cdn.example.test/player/channels/beta.json",
               ChannelInstaller.ResolveChannelUrl(null, packaged, root.Path), "update.json's channel");
-        Equal("https://cdn.example.test/player/channels/stable.json",
-              ChannelInstaller.ResolveChannelUrl(null, packaged, root.Path, "stable"), "choosing stable leaves beta");
 
         // A version's own setup copy has no channel built in: update.json names the host.
         Equal("https://cdn.example.test/player/channels/beta.json",
@@ -46,7 +45,7 @@ internal static partial class Program
         Equal(testSetup, ChannelInstaller.ResolveChannelUrl(null, null, fresh.Path), "a test install updates from test");
         True(ChannelInstaller.OffersTestChannel(fresh.Path, packaged), "a test install is offered test");
 
-        // A test setup over a beta install: starts on beta, but Test is offered so a tester can move it.
+        // An explicit beta root keeps its channel even with another setup executable.
         using TestDirectory onBeta = new();
         PlayerLayout.RecordChannel(onBeta.Path, new Uri("https://cdn.example.test/player/"), "beta", null);
         Equal("beta", ChannelInstaller.StartingChannel(onBeta.Path, testSetup), "a beta install starts on beta");
@@ -55,39 +54,44 @@ internal static partial class Program
         return Task.CompletedTask;
     }
 
-    // Leaving beta: the chosen channel's older release is offered as a switch, declining it is
-    // remembered for that version, and a newer release on that channel is offered again.
-    private static async Task LeavingBetaOffersASwitch()
+    private static Task ChannelsOwnTheirRoots()
     {
-        SyntheticRelease stable = new(new Dictionary<string, byte[]> { ["setup/Mattekar.exe"] = [1] }, "2026.09.27.3");
+        using TestDirectory scratch = new();
+        string legacy = Path.Combine(scratch.Path, "Mattekar");
+        string test = PlayerLayout.DefaultRootFor("test", legacy);
+        string stable = PlayerLayout.DefaultRootFor("stable", legacy);
+        string beta = PlayerLayout.DefaultRootFor("beta", legacy);
+        Equal(3, new[] { test, stable, beta }.Distinct().Count(), "fresh channels have separate roots");
+
+        Directory.CreateDirectory(legacy);
+        PlayerLayout.WriteCurrent(legacy, "beta", "2026.09.27.5");
+        PlayerLayout.RecordChannel(legacy, new Uri("http://127.0.0.1/player/"), "stable", null);
+        Equal(legacy, PlayerLayout.DefaultRootFor("beta", legacy), "reuse the legacy root with its settings");
+        Equal(stable, PlayerLayout.DefaultRootFor("stable", legacy), "a pending legacy switch leaves stable separate");
+        Equal(test, PlayerLayout.DefaultRootFor("test", legacy), "test has its own root beside legacy beta");
+        Throws<SetupRefusalException>(() => PlayerLayout.RequireChannel(legacy, "test"));
+        PlayerLayout.RequireChannel(legacy, "beta");
+        return Task.CompletedTask;
+    }
+
+    private static async Task LegacyUpdateFollowsInstalledChannel()
+    {
+        SyntheticRelease beta = new(new Dictionary<string, byte[]> { ["setup/Mattekar.exe"] = [1] },
+                                    "2026.09.27.7", channel: "beta");
         using TestDirectory root = new();
-        using HttpClient http = new(new FixtureHandler(stable.Hosted, "/player/"));
-        Uri loopback = new("http://127.0.0.1/player/");
-        async Task<UpdateCheckResult> Check() =>
-            await UpdateCheck.CheckAsync(root.Path, http, UpdateCheck.Budget, CancellationToken.None);
-
-        // Installed 2026.09.27.5 from beta; the player chose stable, which is at .3.
+        using HttpClient http = new(new FixtureHandler(beta.Hosted, "/player/"));
         PlayerLayout.WriteCurrent(root.Path, "beta", "2026.09.27.5");
-        PlayerLayout.RecordChannel(root.Path, loopback, "stable", stable.PublicKey);
-        UpdateCheckResult offered = await Check();
-        Equal(OfferKind.Switch, offered.Offer?.Kind, "an older release on another channel is a switch");
-        Equal("beta", offered.Offer?.CurrentChannel, "from the channel the build came from");
+        PlayerLayout.WriteUpdateSettings(root.Path, new PlayerLayout.UpdateSettings(
+            "http://127.0.0.1/player/", "stable", true, "2026.09.27.7", Convert.ToBase64String(beta.PublicKey)));
 
-        // Declined (kept): not asked again for that version.
-        PlayerLayout.WriteUpdateSettings(root.Path, PlayerLayout.ReadUpdateSettings(root.Path)! with
-                                         { SkippedVersion = "2026.09.27.3" });
-        UpdateCheckResult kept = await Check();
-        Equal(null, kept.Offer, "a declined switch is not offered again");
-        Contains("declined", kept.Reason, "reason");
+        UpdateCheckResult offered = await UpdateCheck.CheckAsync(root.Path, http, UpdateCheck.Budget, CancellationToken.None);
+        Equal("beta", offered.Offer?.Pointer.Channel, "a stale stable preference cannot switch a beta install");
+        Equal("2026.09.27.7", offered.Offer?.Pointer.Version, "a skip from another channel does not apply");
+        Equal("stable", PlayerLayout.ReadUpdateSettings(root.Path)?.Channel, "checking does not write to disk");
 
-        // The same channel is never offered an older release.
-        PlayerLayout.WriteCurrent(root.Path, "stable", "2026.09.27.5");
-        PlayerLayout.WriteUpdateSettings(root.Path, PlayerLayout.ReadUpdateSettings(root.Path)! with { SkippedVersion = null });
-        Equal(null, (await Check()).Offer, "older on the same channel is never offered");
-
-        // Stable moving ahead of the installed build is a plain update again.
-        PlayerLayout.WriteCurrent(root.Path, "beta", "2026.09.27.2");
-        Equal(OfferKind.Update, (await Check()).Offer?.Kind, "newer is an update, whatever the channel");
+        PlayerLayout.WriteCurrent(root.Path, "beta", "2026.09.27.8");
+        Equal(null, (await UpdateCheck.CheckAsync(root.Path, http, UpdateCheck.Budget, CancellationToken.None)).Offer,
+              "an older build is never offered");
     }
 
     // A host with only beta published (#7494): the Custom page does not offer Stable, choosing it
@@ -135,7 +139,6 @@ internal static partial class Program
             window.HideUnpublishedChannels(unpublished);
             Equal(Visibility.Collapsed, window.StableChannel.Visibility, "Stable is not offered");
             Equal(true, window.BetaChannel.IsChecked, "the choice moves to Beta");
-            False(window.ChannelCaption.Text.Contains("stable build"), "the caption no longer promises stable");
 
             // Nothing published anywhere (a wrong host): the page stays, and the install says why.
             MainWindow empty = new(new StartOptions { Root = fresh.Path });

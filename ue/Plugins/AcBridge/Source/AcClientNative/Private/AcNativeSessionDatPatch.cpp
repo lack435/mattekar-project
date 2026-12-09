@@ -9,7 +9,7 @@
 #include <string>
 
 // #7539: a DAT-patching server (ACE's EnableDATPatching) sends the iterations the client lacks after the
-// interrogation. Native keeps them in a per-server overlay under %LocalAppData%\Mattekar\cache\dat-overlay
+// interrogation. Native keeps them in a per-server overlay under the install's cache\dat-overlay
 // (AcCore/AcDatOverlay.h) instead of writing the player's DATs, and FDatContainer::Open reads through it.
 
 static constexpr uint32 DatPatchClientLanguage = 2u;
@@ -18,15 +18,23 @@ static constexpr uint32 DatPatchProgressInterval = 500u;
 void FAcNativeSessionWorker::OpenDatOverlay()
 {
 	// Before the interrogation, which reports the overlay's iterations, and before any world-entry DAT open.
-	const FString LocalAppData = FPlatformMisc::GetEnvironmentVariable(TEXT("LOCALAPPDATA"));
-	if (LocalAppData.IsEmpty() || DatDirectory.IsEmpty())
+	FString InstallRoot = FPlatformMisc::GetEnvironmentVariable(TEXT("MATTEKAR_INSTALL_ROOT"));
+	if (InstallRoot.IsEmpty())
+	{
+		const FString LocalAppData = FPlatformMisc::GetEnvironmentVariable(TEXT("LOCALAPPDATA"));
+		if (!LocalAppData.IsEmpty())
+		{
+			InstallRoot = LocalAppData / TEXT("Mattekar");
+		}
+	}
+	if (InstallRoot.IsEmpty() || DatDirectory.IsEmpty())
 	{
 		AcCore::DeactivateDatOverlay();
 		UE_LOG(LogAcNativeSession, Warning, TEXT("Native DAT overlay unavailable (no %s); server DAT patches are not kept"),
-			LocalAppData.IsEmpty() ? TEXT("LOCALAPPDATA") : TEXT("DAT directory"));
+			InstallRoot.IsEmpty() ? TEXT("install directory") : TEXT("DAT directory"));
 		return;
 	}
-	const FString Root = FPaths::Combine(LocalAppData, TEXT("Mattekar"), TEXT("cache"), TEXT("dat-overlay"));
+	const FString Root = InstallRoot / TEXT("cache/dat-overlay");
 	const std::string Key = AcCore::MakeDatOverlayServerKey(TCHAR_TO_UTF8(*Host), Port);
 	if (!AcCore::ActivateDatOverlay(std::filesystem::path(*Root), Key, std::filesystem::path(*DatDirectory)))
 	{
