@@ -101,10 +101,13 @@ internal static partial class Program
             "cancelled real-adapter reuse must retain ready staging");
 
         using TestDirectory downloadInstall = new();
+        // Exercise a nested version's game directory near the Windows path limit.
+        string nestedGame = Path.Combine(downloadInstall.Path,
+            new string('r', 150 - downloadInstall.Path.Length - 1));
         using HttpClient downloadHttp = new(new TimeoutThenSuccessHandler(pack, identity));
         MapArtifactDownloader download = new(downloadHttp, _ => long.MaxValue);
         MapArtifactStage downloaded = await download.StageDownloadAsync(
-            manifest, downloadInstall.Path, validator, CancellationToken.None);
+            manifest, nestedGame, new LegacyPathValidator(validator), CancellationToken.None);
         SequenceEqual(pack, await File.ReadAllBytesAsync(downloaded.PackPath),
             "real-validator downloaded pack");
 
@@ -130,6 +133,17 @@ internal static partial class Program
             CancellationToken.None));
         False(Directory.Exists(ReadyPath(corruptInstall.Path, corruptManifest)),
             "confirmed-invalid real-adapter pair must be removed");
+    }
+
+    // Enforce MAX_PATH even on a test machine that has enabled long paths.
+    private sealed class LegacyPathValidator(IMapPairValidator inner) : IMapPairValidator
+    {
+        public Task ValidateAsync(string packPath, string identityPath, CancellationToken cancellationToken)
+        {
+            True(packPath.Length < InstallPathLimit.MaxPath, "map pack fits in a legacy Windows path");
+            True(identityPath.Length < InstallPathLimit.MaxPath, "map identity fits in a legacy Windows path");
+            return inner.ValidateAsync(packPath, identityPath, cancellationToken);
+        }
     }
 
     private static Task MapStageFailureExitCodes()

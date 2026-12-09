@@ -795,6 +795,7 @@ public partial class MainWindow : Window
             return 0;
         }
         string versionDir = PlayerLayout.VersionDirectory(root, version);
+        installer.RequireInstallPathFits(plan, versionDir);
         // A newer release hardlinks every file the installed version already has.
         InstallSeed? seed = current is not null && current != version
             ? ChannelInstaller.LoadSeed(root, current) : null;

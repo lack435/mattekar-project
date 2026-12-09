@@ -22,9 +22,9 @@ public static class InstallPathLimit
 
     private const string LocalSets = "Rendition/Local/Sets/";
 
-    /// <summary>What to tell the player when the release's longest path under root would reach
-    /// MAX_PATH with long paths off; null when it fits or long paths are on. Pure: no disk or
-    /// registry access.</summary>
+    /// <summary>What to tell the player when a release file or generated retail map path would
+    /// reach MAX_PATH with long paths off; null when everything fits or long paths are on.
+    /// Pure: no disk or registry access.</summary>
     public static string? Problem(string root, string version, IEnumerable<string> releasePaths,
                                   bool longPathsEnabled)
     {
@@ -36,9 +36,10 @@ public static class InstallPathLimit
         string trimmed = Path.TrimEndingDirectorySeparator(full);
         // What follows the root: \versions\<version>\<path> (a drive root keeps its own '\').
         int separator = trimmed.EndsWith(Path.DirectorySeparatorChar) ? 0 : 1;
-        int longest = releasePaths.Where(path => !IsLocalSet(path))
-                                  .Select(path => separator + "versions".Length + 1 + version.Length + 1 + path.Length)
-                                  .DefaultIfEmpty(0).Max();
+        int longestFile = releasePaths.Where(path => !IsLocalSet(path))
+                                      .Select(path => path.Length).DefaultIfEmpty(0).Max();
+        int mapPath = Path.Combine("game", MapArtifactDownloader.LongestValidatorRelativePath).Length;
+        int longest = separator + "versions".Length + 1 + version.Length + 1 + Math.Max(longestFile, mapPath);
         if (trimmed.Length + longest < MaxPath)
         {
             return null;

@@ -75,6 +75,10 @@ public sealed class MapArtifactDownloader
     public const string IdentityFileName = "mattekar.identity.json";
     public const string OfflineManifestFileName = "map-artifact-manifest.json";
 
+    // The ready identity is the longest retail map path the Python validator opens.
+    internal static readonly string LongestValidatorRelativePath =
+        Path.Combine(ReadyStagePath("", new string('0', 64)), IdentityFileName);
+
     private const int BufferBytes = 1 << 20;
     private const int MaximumResumeStateBytes = 4096;
     private readonly HttpClient _http;
@@ -577,8 +581,7 @@ public sealed class MapArtifactDownloader
         MapArtifactManifest manifest, string installRoot, IMapPairValidator validator,
         CancellationToken cancellationToken)
     {
-        string stagingRoot = StagingRoot(installRoot, manifest.Pack.Sha256);
-        string readyPath = Path.Combine(stagingRoot, "ready");
+        string readyPath = ReadyStagePath(installRoot, manifest.Pack.Sha256);
         EnsureNoReparsePoints(installRoot, readyPath);
         if (!Directory.Exists(readyPath))
         {
@@ -617,8 +620,7 @@ public sealed class MapArtifactDownloader
         IReadOnlyList<string> identityVolumes, IMapPairValidator validator,
         CancellationToken cancellationToken)
     {
-        string stagingRoot = StagingRoot(installRoot, manifest.Pack.Sha256);
-        string readyPath = Path.Combine(stagingRoot, "ready");
+        string readyPath = ReadyStagePath(installRoot, manifest.Pack.Sha256);
         EnsureNoReparsePoints(installRoot, readyPath);
         if (Directory.Exists(readyPath))
         {
@@ -645,7 +647,10 @@ public sealed class MapArtifactDownloader
             }
         }
 
-        string incomingRoot = Path.Combine(stagingRoot, $"incoming-{Guid.NewGuid():N}");
+        // Keep the incoming pair on the same volume for the atomic rename, while
+        // avoiding a full digest and a transaction ID in paths passed to Python.
+        string incomingRoot = Path.Combine(StagingDirectory(installRoot), $"incoming-{Guid.NewGuid():N}");
+        EnsureNoReparsePoints(installRoot, incomingRoot);
         Directory.CreateDirectory(incomingRoot);
         string incomingPack = Path.Combine(incomingRoot, PackFileName);
         string incomingIdentity = Path.Combine(incomingRoot, IdentityFileName);
@@ -662,7 +667,8 @@ public sealed class MapArtifactDownloader
 
             if (Directory.Exists(readyPath))
             {
-                string oldPath = Path.Combine(stagingRoot, $"replaced-{Guid.NewGuid():N}");
+                string oldPath = Path.Combine(StagingRoot(installRoot, manifest.Pack.Sha256),
+                    $"replaced-{Guid.NewGuid():N}");
                 Directory.Move(readyPath, oldPath);
                 try
                 {
@@ -874,9 +880,14 @@ public sealed class MapArtifactDownloader
         return new DriveInfo(root).AvailableFreeSpace;
     }
 
+    private static string StagingDirectory(string installRoot) =>
+        Path.Combine(installRoot, MapRootDirectoryName, StagingDirectoryName);
+
     private static string StagingRoot(string installRoot, string packSha256) =>
-        Path.Combine(installRoot, MapRootDirectoryName, StagingDirectoryName,
-            packSha256.ToLowerInvariant());
+        Path.Combine(StagingDirectory(installRoot), packSha256.ToLowerInvariant());
+
+    private static string ReadyStagePath(string installRoot, string packSha256) =>
+        Path.Combine(StagingRoot(installRoot, packSha256), "ready");
 
     private static void RequireTrustworthyUrl(Uri uri, string label)
     {

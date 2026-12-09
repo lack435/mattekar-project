@@ -22,16 +22,22 @@ public sealed partial class ChannelInstaller
         // is the player's choice).
         string versionFull = Path.TrimEndingDirectorySeparator(Path.GetFullPath(versionDirectory));
         string versions = Path.GetDirectoryName(versionFull)!;
+        RequireInstallPathFits(plan, versionFull);
+        Directory.CreateDirectory(versions);
+        RequireNoReparsePoint(versions);
+        return DownloadFilesAsync(plan.BaseUri, plan.Release.Files, versionDirectory, workers, ct, seed);
+    }
+
+    internal void RequireInstallPathFits(ReleasePlan plan, string versionDirectory)
+    {
         // Refused before anything is written, so an update that would not fit leaves the installed
         // version as it was.
-        if (InstallPathLimit.Problem(Path.GetDirectoryName(versions)!, Path.GetFileName(versionFull),
+        string versions = Path.GetDirectoryName(versionDirectory)!;
+        if (InstallPathLimit.Problem(Path.GetDirectoryName(versions)!, Path.GetFileName(versionDirectory),
                                      plan.Release.Files.Select(file => file.Path), LongPathsEnabled) is string problem)
         {
             throw new InstallRootTooLongException(problem);
         }
-        Directory.CreateDirectory(versions);
-        RequireNoReparsePoint(versions);
-        return DownloadFilesAsync(plan.BaseUri, plan.Release.Files, versionDirectory, workers, ct, seed);
     }
 
     private async Task<DownloadSummary> DownloadFilesAsync(Uri baseUri, IReadOnlyList<ReleaseFile> files,

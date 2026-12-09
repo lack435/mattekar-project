@@ -180,6 +180,7 @@ internal static partial class Program
             ("map pairs are seeded from the installed version", MapPairsAreSeededFromTheInstalledVersion),
             ("the install root length follows the release", InstallRootLengthFollowsTheRelease),
             ("an update that would not fit fails before download", AnUpdateThatWouldNotFitFailsBeforeDownload),
+            ("a generated map path that would not fit fails before download", GeneratedMapPathWouldNotFitFailsBeforeDownload),
             ("update.json and current.json record channel and previous", UpdateSettingsAndCurrentRecordPreviousAndChannel),
             ("update.json records the game folder as setup writes it", UpdateJsonRecordsTheGameFolderAsWritten),
             ("a game folder without acclient.exe installs without a note", GameFolderWithoutClientInstallsWithoutANote),

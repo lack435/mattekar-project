@@ -237,6 +237,32 @@ internal static partial class Program
         Equal(1, handler.ObjectRequests, "with long paths on the update installs");
     }
 
+    private static async Task GeneratedMapPathWouldNotFitFailsBeforeDownload()
+    {
+        using TestDirectory parent = new();
+        // The version's game folder is 154 characters. Its cached map identity adds
+        // 106, hitting MAX_PATH even though every signed file path fits by itself.
+        string root = Path.Combine(parent.Path, new string('r', 127 - parent.Path.Length - 1));
+        SyntheticRelease release = new(new Dictionary<string, byte[]> { ["game/a.bin"] = PatternBytes(100, 1) },
+                                       "2026.09.26.2");
+        FixtureHandler handler = new(release.Hosted, "/player/");
+        using HttpClient http = new(handler);
+        ChannelInstaller installer = new(http) { LongPathsEnabled = false };
+        ReleasePlan plan = await installer.FetchAsync("https://cdn.example.test/player/channels/stable.json",
+                                                        release.PublicKey, CancellationToken.None);
+        string versionDir = PlayerLayout.VersionDirectory(root, plan.Pointer.Version);
+        InstallRootTooLongException refused = await ThrowsAsync<InstallRootTooLongException>(
+            () => installer.DownloadAsync(plan, versionDir, 2, CancellationToken.None));
+        Contains("Choose a shorter install folder", refused.Message, "the player can correct the folder");
+        Equal(0, handler.ObjectRequests, "nothing downloaded");
+        False(Directory.Exists(versionDir), "no version folder written");
+
+        string shorterRoot = root[..^1];
+        await installer.DownloadAsync(plan, PlayerLayout.VersionDirectory(shorterRoot, plan.Pointer.Version),
+                                      2, CancellationToken.None);
+        Equal(1, handler.ObjectRequests, "one fewer character fits");
+    }
+
     private static async Task<ReleasePlan> InstallAsync(string root, SyntheticRelease release, InstallSeed? seed)
     {
         using HttpClient http = new(new FixtureHandler(release.Hosted, "/player/"));
