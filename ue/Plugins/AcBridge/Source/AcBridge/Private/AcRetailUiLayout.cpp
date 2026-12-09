@@ -19,7 +19,7 @@ static std::optional<int32_t> ToCoreLimit(const TOptional<int32>& Limit)
 }
 
 bool FAcRetailUiLayout::Update(const FSource& Source, const FIntPoint& InScreen,
-	const TArray<FAcOriginalViewWindowPlacement>& Defaults, const FString& Directory)
+	const TArray<FAcOriginalViewWindowPlacement>& Defaults, const FString& Directory, bool bDefaultsChanged)
 {
 	bLocked = Source.bLocked;
 	// The vitals windows show by the option, not by their saved visibility: a change places them again.
@@ -33,6 +33,7 @@ bool FAcRetailUiLayout::Update(const FSource& Source, const FIntPoint& InScreen,
 	const bool bLostDescription = !Source.bHasDescription && bHasOptions;
 	const bool bNewScreen = InScreen != Screen;
 	const bool bNewNames = Source.World != World || Source.Character != Character;
+	const bool bReloadLayout = bNewDescription || bLostDescription || bNewScreen || bNewNames;
 	// A screen size change within the session (ui-layout-state.md, Local layout files): the gameplay root re-anchors each
 	// window from its layout box for the new size (ui-panels.md, Placing elements), and the windows read the module's
 	// boxes again only with the next PlayerDescription. The floating chats (edge modes 0000) keep their current boxes,
@@ -54,18 +55,25 @@ bool FAcRetailUiLayout::Update(const FSource& Source, const FIntPoint& InScreen,
 	const bool bNewOptions = !bNewDescription && bHasOptions && Source.bHasDescription &&
 		Source.OptionsRevision != OptionsRevision;
 	OptionsRevision = Source.OptionsRevision;
-	if (bNewOptions && !bNewScreen && !bNewNames)
-	{
-		Options = Source.Saved ? *Source.Saved : AcCore::FPlayerDescriptionGameplayOptions{};
-		return Place();
-	}
 	if (bNewOptions)
 	{
 		Options = Source.Saved ? *Source.Saved : AcCore::FPlayerDescriptionGameplayOptions{};
 	}
-	if (!bNewDescription && !bLostDescription && !bNewScreen && !bNewNames)
+	if (bReloadLayout || bDefaultsChanged)
 	{
-		return bNewVitals && Place();
+		Windows.clear();
+		for (const FAcOriginalViewWindowPlacement& Default : Defaults)
+		{
+			Windows.push_back({Default.ElementId, Default.WindowId,
+				{Default.Box.Min.X, Default.Box.Min.Y, Default.Box.Max.X, Default.Box.Max.Y}, Default.bShown,
+				{ToCoreLimit(Default.Limits.MinWidth), ToCoreLimit(Default.Limits.MaxWidth),
+				 ToCoreLimit(Default.Limits.MinHeight), ToCoreLimit(Default.Limits.MaxHeight)}});
+		}
+	}
+	if (!bReloadLayout)
+	{
+		// New DAT defaults keep the player module and the current layout file's saved boxes.
+		return (bNewOptions || bNewVitals || bDefaultsChanged) && Place();
 	}
 	// A refused import belongs to its old file identity. Never apply its window IDs to a different file's placements.
 	PendingFileWindows.Reset();
@@ -81,14 +89,6 @@ bool FAcRetailUiLayout::Update(const FSource& Source, const FIntPoint& InScreen,
 	World = Source.World;
 	Character = Source.Character;
 	Screen = InScreen;
-	Windows.clear();
-	for (const FAcOriginalViewWindowPlacement& Default : Defaults)
-	{
-		Windows.push_back({Default.ElementId, Default.WindowId,
-			{Default.Box.Min.X, Default.Box.Min.Y, Default.Box.Max.X, Default.Box.Max.Y}, Default.bShown,
-			{ToCoreLimit(Default.Limits.MinWidth), ToCoreLimit(Default.Limits.MaxWidth),
-			 ToCoreLimit(Default.Limits.MinHeight), ToCoreLimit(Default.Limits.MaxHeight)}});
-	}
 	if (bLostDescription || bNewDescription)
 	{
 		bScreenRelaid = false;

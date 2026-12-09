@@ -6,7 +6,6 @@
 
 class UAcBridgeSubsystem;
 class UAcVitalsWidget;
-class FAcOriginalViewUiLayout;
 
 /** Presentation-only lifecycle owner for the UMG vitals panel. */
 UCLASS(Config = Game, DefaultConfig)
@@ -42,6 +41,5 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAcBridgeSubsystem> Subsystem;
 	UPROPERTY(Transient) TObjectPtr<UAcVitalsWidget> HudWidget;
 	UPROPERTY(Transient) TSubclassOf<UAcVitalsWidget> ResolvedHudClass;
-	TSharedPtr<FAcOriginalViewUiLayout> OriginalViewLayout;
 	bool bHudClassResolved = false;
 };

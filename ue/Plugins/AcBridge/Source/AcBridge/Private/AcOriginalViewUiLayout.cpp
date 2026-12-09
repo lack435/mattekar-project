@@ -1,7 +1,5 @@
 #include "AcOriginalViewUiLayout.h"
 
-#include "AcBridgeLog.h"
-#include "Async/Async.h"
 #include "Dom/JsonObject.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -39,30 +37,4 @@ FString FindOriginalViewDatDirectory(const FString& ProjectDirectory)
 	}
 	return {};
 #endif
-}
-
-FAcOriginalViewUiLayout::FAcOriginalViewUiLayout(uint32 LayoutId)
-	: Pending(Async(EAsyncExecution::ThreadPool,
-		[LayoutId, ProjectDirectory = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir())]()
-			-> TOptional<AcCore::FUiLayoutDat>
-		{
-			const FString Directory = FindOriginalViewDatDirectory(ProjectDirectory);
-			AcCore::FUiLayoutDat Result;
-			if (!Directory.IsEmpty() && AcCore::ReadUiLayoutDat(std::filesystem::path(*Directory), LayoutId, Result))
-			{
-				return MoveTemp(Result);
-			}
-			UE_LOG(LogAcBridge, Warning, TEXT("Original View UI layout 0x%08X unavailable; using native layout."), LayoutId);
-			return {};
-		}))
-{
-}
-
-const AcCore::FUiLayoutDat* FAcOriginalViewUiLayout::GetLayout()
-{
-	if (Pending.IsValid() && Pending.IsReady())
-	{
-		Layout = Pending.Consume();
-	}
-	return Layout.IsSet() ? &Layout.GetValue() : nullptr;
 }

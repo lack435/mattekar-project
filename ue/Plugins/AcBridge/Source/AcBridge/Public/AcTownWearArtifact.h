@@ -2,7 +2,7 @@
 
 #include "AcBiomeDressingArtifact.h"
 
-/** ACBW v2 (ADR 0030 section 15): every town's wear, shipped as the Base BiomeTownWear tier.
+/** ACBW v2 (ADR 0030 section 15): every town's wear, shipped in the world set.
  * It is decoded once by WorldStreamer before either consumer sees a block. */
 class FAcTownWearArtifact
 {
@@ -17,6 +17,7 @@ public:
 	static FString TierFile(const FString& ContentRoot);
 	/** Null with an empty error when no tier is installed; null with an error when it is broken. */
 	static TSharedPtr<const FAcTownWearArtifact> OpenTier(const FString& ContentRoot, FString& OutError);
+	static TSharedPtr<const FAcTownWearArtifact> OpenFile(const FString& Path, FString& OutError);
 	float Sample(uint32 Word, double Xcm, double Ycm) const;
 	const FBlock* Find(uint32 Word) const { return Blocks.Find(Word); }
 	const FAcBiomeDigest& GetIdentity() const { return Identity; }

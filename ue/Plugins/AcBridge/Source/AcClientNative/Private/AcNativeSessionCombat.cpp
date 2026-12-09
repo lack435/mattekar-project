@@ -215,6 +215,11 @@ void FAcNativeSessionWorker::PumpCombat(double Now)
 	if (bSent)
 	{
 		LastActionSequence.store(Sequence);
+		if (Step.SentMode != AcCore::ECombatMode::Unknown)
+		{
+			FScopeLock Lock(&UpdateMutex);
+			AcCore::SetSentPlayerCombatMode(WorldState, Step.SentMode);
+		}
 	}
 	const AcCore::ECombatMode Mode = AcCore::GetPlayerCombatMode(WorldState);
 	const AcCombatBar Bar = Combat.MakeBar(Mode, Now, PlayerOptionBits, PlayerMovement.GetJumpCharge(Now));

@@ -21,6 +21,7 @@
 #include "AcTeleportGate.h"
 #include "AcVegetationWindDomain.h"
 #include "AcWorldStreamer.h"
+#include "AcWorldSet.h"
 #include "MattekarContentBootstrap.h"
 #include "Util/AcFrameMath.h"
 #include "Util/AcManifest.h"
@@ -364,6 +365,40 @@ void UAcBiomeDressingDomain::SetGroundFields(
 	FailedBlocks.Reset();
 }
 
+void UAcBiomeDressingDomain::RefreshWorldSetTiers()
+{
+	const FString& CurrentRoot = AcWorldSet::GetTierRoot();
+	if (WorldTierRoot == CurrentRoot)
+	{
+		return;
+	}
+	WorldTierRoot = CurrentRoot;
+	CompactCoverageArtifact.Reset();
+	FamilyDressingArtifact.Reset();
+	GroundFields.Reset();
+	DestroyAll();
+	FailedBlocks.Reset();
+	if (WorldTierRoot.IsEmpty())
+	{
+		return;
+	}
+	const TWeakObjectPtr<UAcBiomeDressingDomain> WeakOwner(this);
+	Async(EAsyncExecution::ThreadPool, [WeakOwner, Root = WorldTierRoot]()
+	{
+		AcWorldSet::FBiomeTiers Tiers = AcWorldSet::LoadBiomeTiers(Root);
+		AsyncTask(ENamedThreads::GameThread, [WeakOwner, Root, Tiers = MoveTemp(Tiers)]() mutable
+		{
+			UAcBiomeDressingDomain* Owner = WeakOwner.Get();
+			if (Owner && Owner->Artifact && Owner->WorldTierRoot == Root && AcWorldSet::GetTierRoot() == Root)
+			{
+				Owner->CompactCoverageArtifact = MoveTemp(Tiers.Coverage);
+				Owner->FamilyDressingArtifact = MoveTemp(Tiers.Dressing);
+				Owner->SetGroundFields(MoveTemp(Tiers.Fields));
+			}
+		});
+	});
+}
+
 void UAcBiomeDressingDomain::ReloadGroundCoverForAuthoring(
 	TSharedPtr<const FAcBiomeGroundFields, ESPMode::ThreadSafe> InGroundFields)
 {
@@ -617,6 +652,12 @@ void UAcBiomeDressingDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 			ResetMesoState();
 		}
 		return;
+	}
+#if WITH_DEV_AUTOMATION_TESTS
+	if (!bTestArtifactInjected)
+#endif
+	{
+		RefreshWorldSetTiers();
 	}
 	const TSharedPtr<const FAcCoherentPresentationFrameV1, ESPMode::ThreadSafe> Presentation =
 		Ctx.PresentationProvider.GetPresentationFrame();

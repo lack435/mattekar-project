@@ -295,7 +295,9 @@ private:
 	TMap<TObjectPtr<UWidget>, FAcRetailDialogPlacement> Dialogs;
 	/** The gameplay layout's boxes for DefaultsScreen, before any saved state, in retail's drawing order (bottom first). */
 	FIntPoint DefaultsScreen{0, 0};
+	TWeakPtr<const IAcOriginalViewUiAppearance> DefaultsAppearance;
 	TArray<FAcOriginalViewWindowPlacement> Defaults;
+	bool bDefaultsDirty = false;
 	/** The object whose tooltip the host shows, if any. */
 	TWeakObjectPtr<const UObject> TooltipOwner;
 	/** Retail's layout state and the session state it is read from (AcRetailUiDomain.cpp). */

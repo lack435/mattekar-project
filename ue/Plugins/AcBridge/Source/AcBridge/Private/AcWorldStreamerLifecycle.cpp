@@ -260,6 +260,7 @@ void UAcWorldStreamer::OnBridgeLost()
 	TArray<uint32> PendingSceneWords;
 	PendingSceneBuilds.GetKeys(PendingSceneWords);
 	for (const uint32 Word : PendingSceneWords) { CancelPendingSceneObjects(Word); }
+	ClearDatOutdoorCache();
 
 	// Scenery actors (one per landblock, holding HISM components) share the terrain lifecycle.
 	for (TPair<uint32, TWeakObjectPtr<AActor>>& Pair : SceneryActors)

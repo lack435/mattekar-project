@@ -86,11 +86,36 @@ namespace AcCore
 
 	struct FDatGfxObjDrawing
 	{
+		uint32_t Id = 0;
 		std::map<uint16_t, FDatVector> Vertices;
 		std::map<uint16_t, FDatPolygon> Polygons;
 		std::vector<uint16_t> PolygonOrder;
 		std::optional<FDatSphere> DrawingSphere;
 		std::vector<FDatDrawingPortal> Portals;
+	};
+
+	struct FDatVertexDrawing
+	{
+		FDatVector Normal{};
+		std::vector<std::array<float, 2>> Uvs;
+	};
+
+	struct FDatPolygonUvs
+	{
+		std::vector<uint8_t> Positive;
+		std::vector<uint8_t> Negative;
+	};
+
+	struct FDatCellDrawing
+	{
+		std::map<uint16_t, FDatVertexDrawing> Vertices;
+		std::map<uint16_t, FDatPolygonUvs> Polygons;
+	};
+
+	struct FDatGfxObjSurfaceData
+	{
+		std::vector<uint32_t> Surfaces;
+		FDatCellDrawing Drawing;
 	};
 
 	struct FDatCellStruct
@@ -101,6 +126,7 @@ namespace AcCore
 		std::unique_ptr<FDatBspNode> CellBsp;
 		std::map<uint16_t, FDatPolygon> PhysicsPolygons;
 		std::unique_ptr<FDatBspNode> PhysicsBsp;
+		std::unique_ptr<FDatCellDrawing> Drawing;
 	};
 
 	struct FDatEnvironment
@@ -162,6 +188,13 @@ namespace AcCore
 		std::array<uint8_t, 81> Heights{};
 	};
 
+	struct FDatLandBlockInfo
+	{
+		uint32_t Id = 0;
+		std::vector<FDatStaticObject> Statics;
+		std::vector<FDatBuilding> Buildings;
+	};
+
 	struct FDatHoldingLocation
 	{
 		uint32_t PartId = 0;
@@ -197,14 +230,17 @@ namespace AcCore
 	// consumed but omitted from the results.
 	bool DecodeDatGfxObj(const uint8_t* Bytes, size_t Size, FDatGfxObj& OutRecord);
 	AC_CORE_API bool DecodeDatEnvironment(const uint8_t* Bytes, size_t Size, FDatEnvironment& OutRecord);
+	AC_CORE_API bool DecodeDatEnvironmentDrawing(const uint8_t* Bytes, size_t Size, FDatEnvironment& OutRecord);
 	AC_CORE_API bool DecodeDatEnvCell(const uint8_t* Bytes, size_t Size, FDatEnvCell& OutRecord);
-	bool DecodeDatLandBlock(const uint8_t* Bytes, size_t Size, FDatLandBlock& OutRecord);
+	AC_CORE_API bool DecodeDatLandBlockInfo(const uint8_t* Bytes, size_t Size, FDatLandBlockInfo& OutRecord);
+	AC_CORE_API bool DecodeDatLandBlock(const uint8_t* Bytes, size_t Size, FDatLandBlock& OutRecord);
 	AC_CORE_API bool DecodeDatSetup(const uint8_t* Bytes, size_t Size, FDatSetup& OutRecord);
-	AC_CORE_API bool DecodeDatGfxObjDrawing(const uint8_t* Bytes, size_t Size, FDatGfxObjDrawing& OutDrawing);
+	AC_CORE_API bool DecodeDatGfxObjDrawing(const uint8_t* Bytes, size_t Size, FDatGfxObjDrawing& OutDrawing,
+		FDatGfxObjSurfaceData* OutSurfaceData = nullptr);
 	AC_CORE_API bool DecodeDatBuildingEntrances(const uint8_t* Bytes, size_t Size, std::vector<FDatBuilding>& OutBuildings);
 	AC_CORE_API bool DoesDatCellContainPoint(const FDatCellStruct& Cell, FDatVector Point);
 
 	// The height table is a prefix of the version-3 region. Later region fields, such as
 	// weather and scenery, are outside this reader.
-	bool DecodeDatLandHeightTable(const uint8_t* Bytes, size_t Size, std::array<float, 256>& OutHeights);
+	AC_CORE_API bool DecodeDatLandHeightTable(const uint8_t* Bytes, size_t Size, std::array<float, 256>& OutHeights);
 }

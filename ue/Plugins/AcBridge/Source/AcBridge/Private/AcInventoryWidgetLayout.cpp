@@ -216,9 +216,11 @@ bool UAcInventoryWidget::ResolveOriginalViewAppearance(const AcCore::FUiLayoutDa
 	{
 		return false;
 	}
-	if (Layout && !bOriginalViewLayoutResolved)
+	if (Layout && (!bOriginalViewLayoutResolved || OriginalViewLayoutAppearance.Pin() != InOutAppearance))
 	{
 		bOriginalViewLayoutResolved = true;
+		OriginalViewLayoutAppearance = InOutAppearance;
+		OriginalViewPackColumn = INDEX_NONE;
 		// Keys in classic_inventory's element table. Keep the paper doll and item region
 		// together where the descriptor stacks them, with the pack rail on its own side.
 		const AcCore::FUiLayoutElement* Root = FindInventoryElement(Layout->Elements, 0x100001CCu);

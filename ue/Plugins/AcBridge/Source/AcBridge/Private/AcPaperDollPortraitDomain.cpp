@@ -7,6 +7,7 @@
 #include "AcFrameContext.h"
 #include "AcInventoryDomain.h"
 #include "AcInventoryWidget.h"
+#include "AcLegacyViewDomain.h"
 #include "AcOriginalViewPaperDoll.h"
 #include "AcOriginalViewUiAppearance.h"
 #include "AcRuntimeContentCacheDomain.h"
@@ -253,8 +254,10 @@ void UAcPaperDollPortraitDomain::TickRetailDoll(const FAcFrameContextV2& Ctx, UA
 	}
 	FIntRect Viewport{};
 	FAcOriginalViewDollPose Pose{};
-	if (!Model || !Model->IsHeritageKnown() || !Cache || !Widget.FindRetailDollViewport(Viewport) ||
-		!IAcOriginalViewUiAppearance::GetRetail()->FindPaperDollPose(Model->GetHeritageGroup(), Pose))
+	const UAcLegacyViewDomain* Legacy = Subsystem->GetDomain<UAcLegacyViewDomain>();
+	const TSharedPtr<const IAcOriginalViewUiAppearance> Appearance = Legacy ? Legacy->GetNativeUiPreviewAppearance() : nullptr;
+	if (!Model || !Model->IsHeritageKnown() || !Cache || !Appearance || !Widget.FindRetailDollViewport(Viewport) ||
+		!Appearance->FindPaperDollPose(Model->GetHeritageGroup(), Pose))
 	{
 		Widget.SetRetailDollFigure(nullptr, Viewport, this);
 		return;

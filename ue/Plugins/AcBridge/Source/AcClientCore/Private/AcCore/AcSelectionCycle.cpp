@@ -108,15 +108,21 @@ namespace AcCore
 		return std::sqrt(X * X + Y * Y) + std::abs(Z) * 1.2f;
 	}
 
-	static const FShadowObject* FindPlaced(const FShadowState& World, uint32_t Id)
+	static const FShadowObject* FindVisibleObject(const FShadowState& World, uint32_t Id)
 	{
 		const auto Found = World.GetObjects().find(Id);
-		if (Found == World.GetObjects().end() || !Found->second.Description.Physics.Position.CellId)
+		return Found == World.GetObjects().end() || Found->second.VisibilityExpiry ? nullptr : &Found->second;
+	}
+
+	static const FShadowObject* FindPlaced(const FShadowState& World, uint32_t Id)
+	{
+		const FShadowObject* Object = FindVisibleObject(World, Id);
+		if (!Object || !Object->Description.Physics.Position.CellId)
 		{
 			return nullptr;
 		}
 		const auto Item = World.GetItems().find(Id);
-		return Item != World.GetItems().end() && Item->second.ParentId ? nullptr : &Found->second;
+		return Item != World.GetItems().end() && Item->second.ParentId ? nullptr : Object;
 	}
 
 	// ACCWeenieObject::InqShowableOnRadar: ShowMovement, ShowAttacking or ShowAlways.
@@ -309,7 +315,7 @@ namespace AcCore
 		if (bRecentAttack)
 		{
 			const uint32_t Attacker = GetCurrentAttacker(World);
-			if (Attacker && World.GetObjects().count(Attacker))
+			if (Attacker && FindVisibleObject(World, Attacker))
 			{
 				return Attacker;
 			}
@@ -330,7 +336,7 @@ namespace AcCore
 		{
 		case ESelectionKey::PreviousSelection:
 			// Retail selects whatever it held last; an object the world no longer holds cannot be selected here.
-			return Context.PreviousSelection && World.GetObjects().count(Context.PreviousSelection)
+			return Context.PreviousSelection && FindVisibleObject(World, Context.PreviousSelection)
 				? std::optional<uint32_t>{Context.PreviousSelection} : std::nullopt;
 		case ESelectionKey::ClosestCompassItem:
 			return Cycle(World, Context, ECandidateKind::Compass, 0);

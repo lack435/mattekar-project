@@ -20,7 +20,8 @@ class UAcRetailBarberSurface final : public UUserWidget
 	GENERATED_BODY()
 
 public:
-	void Sync(UAcBarberDomain& Domain, UAcRetailUiDomain& Host, const IAcOriginalViewUiAppearance& Appearance);
+	void Sync(UAcBarberDomain& Domain, UAcRetailUiDomain& Host,
+		const TSharedRef<const IAcOriginalViewUiAppearance>& Appearance);
 	void Hide();
 	uint32 GetEnvironmentSetup() const { return EnvironmentSetup; }
 
@@ -49,6 +50,7 @@ private:
 	TWeakObjectPtr<UAcBarberDomain> Barber;
 	TWeakObjectPtr<UAcRetailUiDomain> HostedOn;
 	TSharedPtr<IAcOriginalViewRetailWindow> Window;
+	TWeakPtr<const IAcOriginalViewUiAppearance> WindowAppearance;
 	EAcPreWorldCreationField Feature = EAcPreWorldCreationField::HairStyle;
 	uint32 Rotating = 0;
 	FIntPoint SwatchBody{0, 0};

@@ -144,5 +144,24 @@ namespace AcCoreTest
 		assert(Arrival->Position.Origin.Y == 14.0f);
 		assert(!Find(ReplacedId) || Find(ReplacedId)->Position.CellId != DestinationCell);
 		assert(!Find(DeletedId));
+
+		const uint32_t DistantCell = DestinationCell ^ 0x20000000u;
+		const auto Away = World.UpdateObjectVisibility(DistantCell, 0, 2.0);
+		for (const uint32_t Id : Away.Departed)
+		{
+			Remotes.ForgetObject(World, Id, 2.0);
+		}
+		Remotes.CollectSnapshots(Snapshots);
+		assert(!Find(ArrivingId));
+		const auto Back = World.UpdateObjectVisibility(DestinationCell, 0, 3.0);
+		for (const uint32_t Id : Back.Returned)
+		{
+			FInboundMessage Restore{};
+			Restore.ObjectId = Id;
+			Remotes.Observe(World, Restore, 3.0, true);
+		}
+		Remotes.Advance(World, 3.0);
+		Remotes.CollectSnapshots(Snapshots);
+		assert(Find(ArrivingId) && Find(ArrivingId)->Position.CellId == DestinationCell);
 	}
 }

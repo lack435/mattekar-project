@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AcOriginalViewDatSource.h"
 #include "AcParticleFacing.h"
 #include "AcPresentationFrame.h"
 #include "Containers/Map.h"
@@ -12,6 +13,7 @@
 #include "ac_bridge_protocol.h"
 
 class UAcRuntimeContentCacheDomain;
+class FAcOriginalViewDatSourceTest;
 class UStaticMesh;
 class UTexture2D;
 struct FAcRuntimeMaterialBindingData;
@@ -60,6 +62,11 @@ namespace AcOriginalView
 		FString DescribeSource() const;
 
 	private:
+#if WITH_DEV_AUTOMATION_TESTS
+		friend class ::FAcOriginalViewDatSourceTest;
+#endif
+		void RefreshNativeDatSource(const FDatSource& Source);
+
 		struct FEntityRoot
 		{
 			uint64 ObjectEpoch = 0;
@@ -91,9 +98,10 @@ namespace AcOriginalView
 
 		TUniquePtr<AcOriginalViewEntityFrame> Snapshot;
 		TUniquePtr<AcOriginalViewEntityFrame> Scratch;
-	TUniquePtr<FNativeEntityParts> NativeParts;
-	// Borrowed from the reader for the game-thread draw being assembled.
-	const FAcNativeOriginalViewFrame* NativeFrame = nullptr;
+		FDatSourceTracker DatSourceTracker;
+		TUniquePtr<FNativeEntityParts> NativeParts;
+		// Borrowed from the reader for the game-thread draw being assembled.
+		const FAcNativeOriginalViewFrame* NativeFrame = nullptr;
 		FPresentationSourceEpochV1 SnapshotEpoch;
 		FAcParticleViewSettings Settings{};
 		TMap<uint32, FEntityRoot> Roots;

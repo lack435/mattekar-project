@@ -8,6 +8,7 @@ class UAcBridgeSubsystem;
 class UAcNotificationsWidget;
 class UAcUiModel;
 class IAcOriginalViewRetailWindow;
+class IAcOriginalViewUiAppearance;
 struct FAcUiSystemMessage;
 
 /** A Mattekar line was posted (Post): Chat logs it as a screen line (review C9-2). */
@@ -70,5 +71,6 @@ private:
 	FAcNotificationStack Stack;
 	FAcNotificationStack RetailStack;
 	TSharedPtr<IAcOriginalViewRetailWindow> RetailWindow;
+	TWeakPtr<const IAcOriginalViewUiAppearance> RetailWindowAppearance;
 	FAcOnNotificationPosted Posted;
 };

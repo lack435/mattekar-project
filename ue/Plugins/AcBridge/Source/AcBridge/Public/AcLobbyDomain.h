@@ -204,8 +204,8 @@ public:
 	bool RequestNativeCharacterLogoff();
 	bool RequestNativeQuit();
 #if !UE_BUILD_SHIPPING
-	/** Developer login using the existing ADR 0019 resolution. */
-	bool PlayDeveloperProfile();
+	/** Developer login using the existing ADR 0019 resolution (or an explicit profile label). */
+	bool PlayDeveloperProfile(const FString& RequestedProfile = FString());
 #endif
 	/** Lobby mode or the dev preview: the lobby's screen and state exist. */
 	bool IsActive() const { return Phase != EAcLobbyPhase::Inactive; }

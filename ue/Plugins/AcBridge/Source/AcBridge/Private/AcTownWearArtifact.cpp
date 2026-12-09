@@ -103,8 +103,12 @@ FString FAcTownWearArtifact::TierFile(const FString& ContentRoot)
 
 TSharedPtr<const FAcTownWearArtifact> FAcTownWearArtifact::OpenTier(const FString& ContentRoot, FString& OutError)
 {
+	return OpenFile(TierFile(ContentRoot), OutError);
+}
+
+TSharedPtr<const FAcTownWearArtifact> FAcTownWearArtifact::OpenFile(const FString& Path, FString& OutError)
+{
 	OutError.Reset();
-	const FString Path = TierFile(ContentRoot);
 	if (!IFileManager::Get().FileExists(*Path))
 	{
 		// No tier directory is an install without town wear; a directory without its chunk is

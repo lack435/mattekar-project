@@ -16,7 +16,7 @@ THIRD_PARTY_INCLUDES_END
 
 TSharedPtr<FMattekarMapPack, ESPMode::ThreadSafe> FMattekarMapPack::Load(
 	const FString& PackPath, const FString& IdentityPath, FString& OutError,
-	bool& bOutUnsupported, const TAtomic<bool>* CancelRequested)
+	bool& bOutUnsupported, const TAtomic<bool>* CancelRequested, const FString& ExpectedPackDigest)
 {
 	bOutUnsupported = false;
 	OutError.Reset();
@@ -298,6 +298,7 @@ TSharedPtr<FMattekarMapPack, ESPMode::ThreadSafe> FMattekarMapPack::Load(
 		!MattekarMapRuntimePrivate::ExactNumber(*IdentityPack, TEXT("format"), 2) ||
 		!MattekarMapRuntimePrivate::ExactNumber(*IdentityPack, TEXT("bytes"), static_cast<double>(Size)) ||
 		!(*IdentityPack)->TryGetStringField(TEXT("sha256"), PackSha) || !MattekarMapRuntimePrivate::IsSha256(PackSha) ||
+		(!ExpectedPackDigest.IsEmpty() && PackSha != ExpectedPackDigest) ||
 		!(*IdentityPack)->TryGetStringField(TEXT("manifest_sha256"), IdentityManifestSha) ||
 		!MattekarMapRuntimePrivate::IsSha256(IdentityManifestSha) || IdentityManifestSha != MattekarMapRuntimePrivate::DigestHex(ManifestDigest) ||
 		!Identity->TryGetObjectField(TEXT("runtime"), IdentityRuntime) ||

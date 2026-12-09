@@ -32,6 +32,9 @@ bool FMattekarMapRuntimeTest::RunTest(const FString&)
 	}
 	TestEqual(TEXT("format"), Pack->GetFormat(), 2);
 	TestEqual(TEXT("landblocks"), Pack->GetLandblockCount(), 4);
+	const TSharedPtr<FMattekarMapPack, ESPMode::ThreadSafe> Swapped =
+		FMattekarMapPack::Load(PackPath, IdentityPath, Error, bUnsupported, nullptr, FString::ChrN(64, TEXT('0')));
+	TestFalse(TEXT("an otherwise valid map pair cannot replace the selected generation"), Swapped.IsValid());
 
 	for (int32 Level = 0; Level <= 8; ++Level)
 	{

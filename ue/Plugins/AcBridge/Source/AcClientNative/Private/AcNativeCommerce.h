@@ -33,6 +33,8 @@ const TCHAR* AcNativeVendorRefusalText(AcCore::EVendorRefusal Refusal);
 void AcCloseNativeVendor(AcCore::FShadowState& World, FAcNativeVendorStatus& Vendor, uint32 Reason);
 void AcResolveNativeTrade(FAcNativeTradeStatus& Trade, const FAcNativeTradeCommand& Command,
 	AcCore::ETradeRefusal Refusal);
+void AcRecordNativeTradeSend(AcCore::FShadowState& World, FAcNativeTradeStatus& Trade,
+	const FAcNativeTradeCommand& Command, double Now, double ResponseSeconds);
 void AcExpireNativeTrade(const AcCore::FShadowState& World, FAcNativeTradeStatus& Trade, double Now);
 void AcObserveNativeCommerce(AcCore::FShadowState& World, FAcNativeVendorStatus& Vendor,
 	FAcNativeTradeStatus& Trade, const AcCore::FInboundMessage& Message);

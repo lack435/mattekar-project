@@ -12,6 +12,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace AcCore
 {
@@ -22,6 +23,15 @@ namespace AcCore
 		FInboundMessageType PositionSource;
 		FInboundMessageType MotionSource;
 		uint8_t HouseRestrictionTimestamp = 0;
+		// The description can still receive updates while its landblock is unloaded.
+		std::optional<double> VisibilityExpiry;
+	};
+
+	struct FObjectVisibilityChanges
+	{
+		std::vector<uint32_t> Departed;
+		std::vector<uint32_t> Returned;
+		std::vector<uint32_t> Expired;
 	};
 
 	struct FShadowItem
@@ -120,6 +130,8 @@ namespace AcCore
 			double ReceivedAt = 0.0, const FMessageObserver& Observe = {},
 			FInboundDispatchObservation* DispatchObservation = nullptr);
 		AC_CORE_API void Reset();
+		// Hide objects from unloaded landblocks, then forget them after retail's reentry grace.
+		AC_CORE_API FObjectVisibilityChanges UpdateObjectVisibility(uint32_t PlayerCell, uint32_t OpenContainer, double Now);
 
 		uint32_t GetPlayerId() const { return PlayerId; }
 		const std::map<uint32_t, FShadowObject>& GetObjects() const { return Objects; }
@@ -140,6 +152,13 @@ namespace AcCore
 		bool IsCooldownOrVitae(uint32_t Id) const { return CooldownAndVitaeIds.count(Id) != 0; }
 		const std::optional<FVendorInfo>& GetVendor() const { return Vendor; }
 		AC_CORE_API bool CloseVendor(uint32_t VendorId);
+		// Writes one of the player's integer qualities from the client's own side, as retail keeps a value it set
+		// (ClientCombatSystem::SetCombatMode) until the server's quality changes it. False before the player's
+		// description arrives.
+		AC_CORE_API bool SetLocalPlayerInteger(uint32_t Key, int32_t Value);
+		// Sets local trade acceptance on send, matching retail ClientTradeSystem::AcceptTrade/DeclineTrade:
+		// GDLE notifies only the partner and does not echo AcceptTrade/DeclineTrade back to the sender.
+		AC_CORE_API bool SetLocalTradeAccepted(bool bAccepted);
 		const FShadowTrade& GetTrade() const { return Trade; }
 		const std::optional<std::map<uint32_t, FShadowFriend>>& GetFriends() const { return Friends; }
 		const std::optional<FCharacterTitleTable>& GetTitles() const { return Titles; }
@@ -187,10 +206,13 @@ namespace AcCore
 			FInboundDispatchObservation& Observation);
 		void ReplayDeferredPhysics(uint32_t ObjectId, double ReceivedAt, const FMessageObserver& Observe);
 		void Apply(FInboundMessage& Message, double ReceivedAt, FInboundDispatchObservation* OutObservation = nullptr);
+		void ForgetObject(std::map<uint32_t, FShadowObject>::iterator Object, FInboundMessageType Source);
 		void SetPlayer(uint32_t Id);
 		void SetPlayerDescription(FPlayerDescription& Description, FInboundMessageType Source, double ReceivedAt);
 		void ApplyPosition(uint32_t Id, const FPositionPack& Position, FInboundMessageType Source);
 		void ApplyParent(const FParentEvent& Parent, FInboundMessageType Source);
+		void ApplyHiddenToChildren(uint32_t ParentId, uint32_t OldState, uint32_t NewState);
+		void LeaveParent(FPhysicsDesc& Physics) const;
 		void ApplyPickup(const FPickupEvent& Pickup, FInboundMessageType Source);
 		void ApplyMovement(uint32_t Id, uint16_t Instance, FMovementUpdate& Update, FInboundMessageType Source);
 		void ApplyQuality(const FPrivateQualityUpdate& Update, FInboundMessageType Source);
@@ -213,6 +235,12 @@ namespace AcCore
 
 		uint32_t PlayerId = 0;
 		std::map<uint32_t, FShadowObject> Objects;
+		struct FExpiredObjectInstance
+		{
+			uint16_t Instance = 0;
+			double ForgetAt = 0.0;
+		};
+		std::map<uint32_t, FExpiredObjectInstance> RecentlyExpiredObjects;
 		std::list<FDeferredPhysicsEvent> DeferredPhysics;
 		std::map<uint32_t, FShadowItem> Items;
 		std::optional<FPlayerDescriptionQualities> Qualities;

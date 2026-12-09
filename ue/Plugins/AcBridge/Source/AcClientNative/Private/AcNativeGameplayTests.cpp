@@ -744,6 +744,51 @@ bool FAcNativeRoomChatTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Allegiance uses the stock text category and retains its speaker"),
 		Line.ChatType == 0x12u && Line.SpeakerId == 0x5000002Au &&
 		Line.Text == TEXT("[Allegiance] N says, \"\u03A9\""));
+
+	// Recorded GDLE bare 0x0295 ChatRoomTracker (44 bytes, no 0xF7B0 envelope, rooms 1..10).
+	constexpr uint32 Player = 0x50000005;
+	constexpr uint32 OtherPlayer = 0x50000007;
+	const uint8 BareGdleTracker[] = {
+		0x95, 0x02, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00,
+		0x03, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00,
+		0x06, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00,
+		0x09, 0x00, 0x00, 0x00, 0x0a, 0x00, 0x00, 0x00
+	};
+	AcCore::FShadowState World;
+	AcCore::FInboundMessage DecodedTracker{};
+	AcCore::FChatRoomTracker ObservedRooms{};
+	TestEqual(TEXT("Bare GDLE ChatRoomTracker decodes cleanly"),
+		World.Consume(BareGdleTracker, sizeof(BareGdleTracker), DecodedTracker),
+		AcCore::EInboundDecode::Decoded);
+	TestFalse(TEXT("Bare ChatRoomTracker updates rooms without touching player options"),
+		AcObserveNativeRoomMembership(DecodedTracker, Player, ObservedRooms, &PlayerOptions));
+	TestTrue(TEXT("Bare GDLE ChatRoomTracker populates all ten room IDs"),
+		ObservedRooms.AllegianceRoomId == 1u && ObservedRooms.GeneralRoomId == 2u &&
+		ObservedRooms.TradeRoomId == 3u && ObservedRooms.LookingForGroupRoomId == 4u &&
+		ObservedRooms.RoleplayRoomId == 5u && ObservedRooms.OlthoiRoomId == 6u &&
+		ObservedRooms.SocietyRoomId == 7u && ObservedRooms.CelestialHandRoomId == 8u &&
+		ObservedRooms.EldrytchWebRoomId == 9u && ObservedRooms.RadiantBloodRoomId == 10u);
+
+	const uint32 ForeignWrappedTracker[] = {
+		0xF7B0u, OtherPlayer, 1u, 0x0295u, 91u, 92u, 93u, 94u, 95u, 96u, 97u, 98u, 99u, 100u
+	};
+	TestEqual(TEXT("Enveloped ChatRoomTracker for another character decodes"),
+		World.Consume(reinterpret_cast<const uint8*>(ForeignWrappedTracker),
+			sizeof(ForeignWrappedTracker), DecodedTracker),
+		AcCore::EInboundDecode::Decoded);
+	AcObserveNativeRoomMembership(DecodedTracker, Player, ObservedRooms, &PlayerOptions);
+	TestEqual(TEXT("Another character's enveloped ChatRoomTracker does not overwrite local rooms"),
+		ObservedRooms.GeneralRoomId, 2u);
+
+	const uint32 OwnWrappedTracker[] = {
+		0xF7B0u, Player, 2u, 0x0295u, 11u, 12u, 13u, 14u, 15u, 16u, 17u, 18u, 19u, 20u
+	};
+	TestEqual(TEXT("Enveloped ACE ChatRoomTracker for the local player decodes"),
+		World.Consume(reinterpret_cast<const uint8*>(OwnWrappedTracker),
+			sizeof(OwnWrappedTracker), DecodedTracker),
+		AcCore::EInboundDecode::Decoded);
+	AcObserveNativeRoomMembership(DecodedTracker, Player, ObservedRooms, &PlayerOptions);
+	TestEqual(TEXT("Enveloped ACE ChatRoomTracker updates local rooms"), ObservedRooms.GeneralRoomId, 12u);
 	return true;
 }
 
@@ -878,10 +923,30 @@ bool FAcNativeCommerceRepliesTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("an authoritative close clears the requirement"), Trade.bRequiresClose);
 
 	Apply({0xF7B0, Player, 9, 0x01FD, Player, Partner, 0, 0x40080000});
-	Apply({0xF7B0, Player, 10, 0x0208});
+	const uint32 SecondGeneration = World.GetTrade().Generation;
+	// GDLE does not echo AcceptTrade/DeclineTrade back to the sender; sending updates acceptance locally without
+	// leaving a pending request to time out.
+	Trade.bQueued = true;
+	AcRecordNativeTradeSend(World, Trade, FAcNativeTradeCommand{AC_TRADE_OP_ACCEPT, 0, SecondGeneration, 10}, 10.0, 6.0);
+	TestTrue(TEXT("AcceptTrade sets local acceptance and resolves immediately on send"),
+		!Trade.Pending && !Trade.bQueued && Trade.Request == 10 && Trade.Result == AC_TRADE_RESULT_SENT &&
+		World.GetTrade().bAccepted);
+	AcExpireNativeTrade(World, Trade, 20.0);
+	TestFalse(TEXT("AcceptTrade without a server self-echo does not time out or wedge the trade"),
+		Trade.bRequiresClose);
+	Trade.bQueued = true;
+	AcRecordNativeTradeSend(World, Trade, FAcNativeTradeCommand{AC_TRADE_OP_DECLINE, 0, SecondGeneration, 11}, 20.0, 6.0);
+	TestTrue(TEXT("DeclineTrade clears local acceptance and resolves immediately on send"),
+		!Trade.Pending && !Trade.bQueued && Trade.Request == 11 && Trade.Result == AC_TRADE_RESULT_SENT &&
+		!World.GetTrade().bAccepted);
+	AcRecordNativeTradeSend(World, Trade, FAcNativeTradeCommand{AC_TRADE_OP_ACCEPT, 0, SecondGeneration, 12}, 21.0, 6.0);
+	Apply({0xF7B0, Player, 10, 0x0202, Player}); // ACE self-echo remains idempotent.
+	TestTrue(TEXT("An echoed ACE AcceptTrade keeps local acceptance"), World.GetTrade().bAccepted);
+	Apply({0xF7B0, Player, 11, 0x0208});
+	TestFalse(TEXT("ClearTradeAcceptance clears locally set acceptance"), World.GetTrade().bAccepted);
 	TestEqual(TEXT("a capacity refusal does not publish completion"), Trade.CompletionCount, 0u);
-	Apply({0xF7B0, Player, 11, 0x028A, 0x529});
-	Apply({0xF7B0, Player, 12, 0x0205, Player});
+	Apply({0xF7B0, Player, 12, 0x028A, 0x529});
+	Apply({0xF7B0, Player, 13, 0x0205, Player});
 	TestEqual(TEXT("the bare completion notice survives the following reset"), Trade.CompletionCount, 1u);
 	if (TestEqual(TEXT("Only the local server CloseTrade prints a cancellation"), TradeNotices.Num(), 1))
 	{

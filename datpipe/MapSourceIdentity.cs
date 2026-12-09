@@ -29,7 +29,14 @@ internal static class MapSourceIdentity
         return 0;
     }
 
-    public static Dictionary<string, object> Compute()
+    public static int PrintTerrainIdentity()
+    {
+        var (_, terrain, control) = ComputeTerrain();
+        Console.WriteLine($"{terrain}-{control}");
+        return 0;
+    }
+
+    private static (List<uint> Words, string Terrain, string Control) ComputeTerrain()
     {
         var cellDat = Dats.Cell
             ?? throw new InvalidOperationException("client_cell_1.dat is not loaded");
@@ -53,6 +60,13 @@ internal static class MapSourceIdentity
 
         string terrainDigest = HashTerrainRecords(words, region.LandHeightTable);
         string controlDigest = HashControlRecords(words);
+        return (words, terrainDigest, controlDigest);
+    }
+
+    public static Dictionary<string, object> Compute()
+    {
+        var (words, terrainDigest, controlDigest) = ComputeTerrain();
+        var cellDat = Dats.Cell ?? throw new InvalidOperationException("client_cell_1.dat is not loaded");
         (string placementDigest, int placementBlocks, int placementCount) =
             HashPlacementRecords(cellDat.Ids);
         List<BuildingFootprint> footprints = BuildingFootprints.ReadWorld();
@@ -168,30 +182,52 @@ internal static class MapSourceIdentity
         return Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
     }
 
-    private static (string Digest, int BlockCount, int PlacementCount) HashPlacementRecords(
+    public static int ExportPlacements(string outputDirectory)
+    {
+        var cell = Dats.Cell ?? throw new InvalidOperationException("client_cell_1.dat is not loaded");
+        var blocks = new SortedDictionary<string, List<ScenePlacement>>(StringComparer.Ordinal);
+        foreach (var (word, placements) in ReadMapPlacements(cell.Ids))
+        {
+            blocks.Add($"0x{word:X4}", placements);
+        }
+        Directory.CreateDirectory(outputDirectory);
+        string path = Path.Combine(outputDirectory, "landblock_objects.bin");
+        long bytes = PlacementBin.WriteScene(path, blocks);
+        Console.WriteLine($"map placements: {blocks.Count:N0} landblocks, {bytes:N0} bytes");
+        return 0;
+    }
+
+    private static IEnumerable<(uint Word, List<ScenePlacement> Placements)> ReadMapPlacements(
         IEnumerable<uint> cellFileIds)
     {
-        List<uint> words = cellFileIds
+        var words = cellFileIds
             .Where(key => (key & 0xFFFF) == 0xFFFE)
             .Select(key => key >> 16)
             .Where(word => (word >> 8) <= 254 && (word & 0xFF) <= 254)
-            .OrderBy(word => word)
-            .ToList();
+            .OrderBy(word => word);
+        foreach (uint word in words)
+        {
+            List<ScenePlacement>? placements = LandblockObjects.ReadLandblock(word);
+            if (placements is not null && placements.Count != 0)
+            {
+                ValidatePlacements(word, placements);
+                PlacementBin.AssignStableIds(placements);
+                yield return (word, placements);
+            }
+        }
+    }
+
+    private static (string Digest, int BlockCount, int PlacementCount) HashPlacementRecords(
+        IEnumerable<uint> cellFileIds)
+    {
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         hash.AppendData("ACPL-NORMALIZED-RECORDS-V1\0"u8);
         using MemoryStream payload = new();
         using BinaryWriter writer = new(payload, Encoding.ASCII, leaveOpen: true);
         int blockCount = 0;
         int placementCount = 0;
-        foreach (uint word in words)
+        foreach (var (word, placements) in ReadMapPlacements(cellFileIds))
         {
-            List<ScenePlacement>? placements = LandblockObjects.ReadLandblock(word);
-            if (placements is null || placements.Count == 0)
-            {
-                continue;
-            }
-            ValidatePlacements(word, placements);
-            PlacementBin.AssignStableIds(placements);
             payload.SetLength(0);
             payload.Position = 0;
             foreach (ScenePlacement placement in placements)

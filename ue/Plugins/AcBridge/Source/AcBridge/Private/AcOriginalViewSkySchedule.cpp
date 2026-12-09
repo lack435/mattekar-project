@@ -3,25 +3,20 @@
 #include "AcBridgeLog.h"
 #include "AcCore/AcDatContainer.h"
 #include "AcOriginalViewRaster.h"
-#include "AcOriginalViewUiLayout.h"
-#include "Misc/Paths.h"
 #include "Util/AcFrameMath.h"
 #include "ac_bridge_protocol.h"
-#include <filesystem>
 
 TOptional<AcCore::FRegionDayPhase> AcOriginalView::FSkySchedule::FindDayPhase(const AcBridgeFrame& Source, bool bNative)
 {
 	if (!bLoadAttempted)
 	{
 		bLoadAttempted = true;
-		const FString Directory = FindOriginalViewDatDirectory(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()));
 		AcCore::FDatContainer Portal;
-		bLoaded = !Directory.IsEmpty() && Portal.Open(std::filesystem::path(*Directory) / "client_portal.dat") &&
-			Region.Load(Portal);
+		bLoaded = DatSource.Open(Portal, TEXT("client_portal.dat")) && Region.Load(Portal);
 		if (!bLoaded)
 		{
 			UE_LOG(LogAcBridge, Warning, TEXT("Original View sky schedule unavailable: no region in the portal DAT in '%s'."),
-				*Directory);
+				*DatSource.Directory);
 		}
 	}
 	if (!bLoaded)

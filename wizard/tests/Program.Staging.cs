@@ -173,13 +173,20 @@ internal static partial class Program
         Stopwatch elapsed = Stopwatch.StartNew();
         try
         {
-            await ThrowsAsync<TimeoutException>(() => BoundedProcessRunner.RunAsync(
-                start,
-                maximumStandardOutputCharacters: 1024,
-                maximumStandardErrorCharacters: 1024,
-                maximumDuration: TimeSpan.FromMilliseconds(200),
-                label: "synthetic inherited-pipe helper",
-                cancellationToken: CancellationToken.None));
+            try
+            {
+                await BoundedProcessRunner.RunAsync(start,
+                    maximumStandardOutputCharacters: 1024,
+                    maximumStandardErrorCharacters: 1024,
+                    maximumDuration: TimeSpan.FromMilliseconds(200),
+                    label: "synthetic inherited-pipe helper",
+                    cancellationToken: CancellationToken.None);
+                throw new InvalidOperationException("the process pipe deadline did not expire");
+            }
+            catch (Exception error) when (error is TimeoutException && ChannelInstaller.IsWorldComponentFailure(error))
+            {
+                // The same deadline exception is recoverable when an optional world component uses datpipe.
+            }
             True(elapsed.Elapsed < TimeSpan.FromSeconds(2),
                 "inherited pipe handles must not extend the compiled deadline");
         }

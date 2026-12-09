@@ -45,6 +45,7 @@
 #include "playback_seq.h"
 #include "material_source.h"
 #include "part_identity.h"
+#include "object_placement.h"
 #include "object_table.h"
 #include "particle_capture.h"
 #include "animation_part_capture.h"
@@ -297,7 +298,7 @@ namespace {
                 uint32_t guard = 0;
                 while (node && guard++ < 2000 && count < AC_BRIDGE_MAX_OBJECTS) {
                     uint32_t id = U32(node + N_ID);
-                    uint32_t cell = U32(node + P_CELL);
+                    const uint32_t cell = AcPlacedObjectCell(U32(node + P_CELL), U32(node + P_CELL_LINK));
                     AcObject* o = &g_scratch[count];
                     // g_scratch is reused frame-to-frame. Clear the optional v39 cursor before
                     // attempting the guarded pointer chain so an invalid/transient node cannot

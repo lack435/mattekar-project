@@ -151,6 +151,8 @@ internal static partial class Program
             ("channel signature falls back after platform crypto fails", ChannelSignatureFallsBackAfterCryptoFailure),
             ("release path rule matches the publisher", ReleasePathRuleMatchesPublisher),
             ("channel install downloads verifies and resumes", ChannelInstallDownloadsVerifiesAndResumes),
+            ("world set activation reuses verified files", WorldSetActivationReusesVerifiedFiles),
+            ("server map selects and activates one world", ServerMapSelectsAndActivatesOneWorldAsync),
             ("gzip objects decompress and verify", GzipObjectsDecompressAndVerify),
             ("many small objects run beside the large ones", ManySmallObjectsRunBesideTheLargeOnes),
             ("a failed object mid-run stops the pass and resumes", FailedObjectMidRunStopsThePassAndResumes),

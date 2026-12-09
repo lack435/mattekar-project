@@ -26,6 +26,8 @@ class UTexture2D;
 namespace AcCore
 {
 	struct FSpellBase;
+	struct FUiLayoutDat;
+	struct FUiSurface;
 }
 
 enum class EAcOriginalViewItemArtUse : uint8
@@ -79,6 +81,9 @@ public:
 	virtual FSlateFontInfo ResolveFont(FName Element, const FSlateFontInfo& StockFont) const = 0;
 	/** The installed bitmap font for a FONT enum, or zero if its record is unavailable. */
 	virtual uint32 FindRetailFontId(uint32 FontEnum) const { return 0; }
+	/** The decoded descriptor, valid while this appearance lives. */
+	virtual const AcCore::FUiLayoutDat* FindRetailLayout(uint32 LayoutId) const { return nullptr; }
+	virtual const AcCore::FUiSurface* FindRetailEnumImage(uint32 Category, uint32 Value) const { return nullptr; }
 	/**
 	 * The retail drawing of the window whose root element has RootKey in the layout, or null when this
 	 * appearance keeps the native look.

@@ -40,6 +40,7 @@ public:
 	void Close();
 	bool IsConnected() const { return IsNative() ? NativeEpoch != 0 : Shared != nullptr; }
 	bool IsNative() const { return NativeLobby != nullptr; }
+	const FString* FindNativeDatDirectory() const;
 	/** Capture the in-process session once before dispatching domains on the game thread. */
 	void RefreshNativeFrame(bool bIncludeOriginalViewForEntry);
 	/** The current frame's native player qualities, borrowed on the game thread. */

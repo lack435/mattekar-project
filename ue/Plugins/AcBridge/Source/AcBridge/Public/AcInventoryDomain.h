@@ -16,7 +16,6 @@
 enum class EAcUiItemSlotDrop : uint8;
 enum class EAcNativeVendorStageEdit : uint8;
 
-class FAcOriginalViewUiLayout;
 class UAcBridgeInput;
 struct FAcNativeVendorStageView;
 struct FAcNativeVendorStageEdit;
@@ -1134,7 +1133,6 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAcUiInventoryModel> Model;
 	UPROPERTY(Transient) TObjectPtr<UAcUiModel> UiModel;
 	UPROPERTY(Transient) TObjectPtr<UAcInventoryWidget> InventoryWidget;
-	TSharedPtr<FAcOriginalViewUiLayout> OriginalViewLayout;
 	/** Each view keeps its own open Inventory (#5387): the other view's, kept while this one shows. */
 	bool bInventoryRetailHosted = false;
 	bool bMattekarInventoryOpen = false;

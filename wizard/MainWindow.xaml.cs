@@ -209,11 +209,16 @@ public partial class MainWindow : Window
         {
             // The handed-over run re-checks for itself; the player is already waiting for the update.
             result = await UpdateCheck.CheckAsync(root, http, _opts.ApplyUpdate is null ? UpdateCheck.Budget
-                                                  : ChannelInstaller.StallTimeout, CancellationToken.None);
+                                                  : ChannelInstaller.StallTimeout, CancellationToken.None,
+                                                  checkWorldComponents: _opts.ApplyUpdate is null);
         }
         note(result.Reason);
         if (result.Offer is not UpdateOffer offer)
         {
+            if (result.ComponentOffer is WorldComponentOffer components)
+            {
+                await RunWorldComponentUpdateAsync(root, components, note);
+            }
             return UpdateCheck.PlayCurrentExitCode;
         }
         // The handed-over run applies only the version the player accepted.
@@ -374,16 +379,25 @@ public partial class MainWindow : Window
 
     private UpdateAnswer AskAboutUpdate(UpdateOffer offer)
     {
-        string? preset = Environment.GetEnvironmentVariable(UpdateAnswerVariable);
-        if (!string.IsNullOrEmpty(preset))
+        if (PresetUpdateAnswer() is UpdateAnswer answer)
         {
-            return Enum.TryParse(preset, ignoreCase: true, out UpdateAnswer answer) ? answer : UpdateAnswer.Play;
+            return answer;
         }
         UpdatePrompt prompt = offer.Kind == OfferKind.Switch
             ? new(offer.Current, offer.Pointer.Version, offer.Settings.Channel, offer.CurrentChannel)
             : new(offer.Current, offer.Pointer.Version);
         prompt.ShowDialog();
         return prompt.Answer;
+    }
+
+    private static UpdateAnswer? PresetUpdateAnswer()
+    {
+        string? preset = Environment.GetEnvironmentVariable(UpdateAnswerVariable);
+        if (string.IsNullOrEmpty(preset))
+        {
+            return null;
+        }
+        return Enum.TryParse(preset, ignoreCase: true, out UpdateAnswer answer) ? answer : UpdateAnswer.Play;
     }
 
     /// <summary>The run page as the launch-time update shows it.</summary>
@@ -805,13 +819,18 @@ public partial class MainWindow : Window
         {
             return rc;
         }
+        string gameDirectory = Path.Combine(versionDir, "game");
+        string? previousGame = seed is null ? null : Path.Combine(seed.VersionDirectory, "game");
+        string? overlay = MapSourceIdentityProcess.LastServerOverlay(PlayerLayout.CacheDirectory(root));
+        var (source, catalog) = await StageWorldSetAsync(installer, plan, publicKey, tools, overlay,
+            gameDirectory, previousGame, ct);
         if (seed is not null && seed.MapManifest == plan.Release.MapManifest)
         {
             int seededMaps = PlayerLayout.SeedMap(seed.VersionDirectory, versionDir);
             Log($"[wizard] map: linked {seededMaps} staged pair(s) from {seed.Version} (same world map)");
         }
         Dispatcher.Invoke(BeginMapStep);
-        await StageMapAsync(tools, Path.Combine(versionDir, "game"), plan.Release.MapManifest, ct);
+        await StageMapAsync(tools, gameDirectory, previousGame, plan, installer, source, catalog, overlay, ct);
         Dispatcher.Invoke(EndMapStep);
 
         // Where updates come from (and the DAT folder they rebuild from) is required for the
@@ -877,7 +896,13 @@ public partial class MainWindow : Window
 
     private void CancelRun()
     {
-        if (_running && StopDialog(_updating).ShowOver(this) == "yes")
+        if (!_running)
+        {
+            return;
+        }
+        CodexDialog prompt = _opts.CheckUpdate && _updating is null
+            ? StopWorldComponentUpdateDialog() : StopDialog(_updating);
+        if (prompt.ShowOver(this) == "yes")
         {
             _cts?.Cancel();
         }
@@ -1030,8 +1055,8 @@ public partial class MainWindow : Window
                           + "a list of servers to play on. A launcher (ThwargLauncher, for example) can still start it; set "
                           + "its game client to this program:";
             FrontDoorBox.Text = Path.Combine(Root, PlayerLayout.FrontDoorName);
-            DoneNote.Text = "Each time Mattekar starts it checks for a new version and asks before installing "
-                          + "it. Offline, it just starts.";
+            DoneNote.Text = "When Mattekar starts, it can offer a new version or updated world content. "
+                           + "Offline, it just starts.";
         }
         else if (rc == -1)
         {
@@ -1102,8 +1127,52 @@ public partial class MainWindow : Window
 
     // ---- world map (ADR 0026) inside the version's game folder ----
 
-    private async Task StageMapAsync(
-        string toolsDir, string gameDir, string releaseMapManifest, CancellationToken cancellationToken)
+    private async Task<(string?, IReadOnlyList<WorldComponentEntry>)> StageWorldSetAsync(
+        ChannelInstaller installer, ReleasePlan plan, byte[] publicKey,
+        string toolsDirectory, string? overlay, string gameDirectory, string? previousGameDirectory,
+        CancellationToken ct)
+    {
+        string? identity = null;
+        IReadOnlyList<WorldComponentEntry> catalog = [];
+        try
+        {
+            identity = await MapSourceIdentityProcess.ForToolsDirectory(toolsDirectory)
+                .ComputeWorldSourceAsync(DatBox.Text, overlay, ct);
+            catalog = await installer.FetchWorldComponentsAsync(plan.BaseUri, plan.Pointer.Channel, publicKey, ct);
+            WorldComponentEntry? match = catalog.SingleOrDefault(
+                entry => entry.Kind == "world-set" && entry.SourceIdentity == identity);
+            if (match is not null)
+            {
+                Log($"[wizard] world set: verifying files for DAT iterations {identity}");
+                await installer.StageWorldSetAsync(plan.BaseUri, match, gameDirectory, previousGameDirectory, ct);
+                Log($"[wizard] world set: ready for DAT iterations {identity}");
+                return (identity, catalog);
+            }
+        }
+        catch (Exception exception) when (ChannelInstaller.IsWorldComponentFailure(exception))
+        {
+            Log($"[wizard] world set update unavailable: {exception.Message}");
+        }
+        try
+        {
+            if (identity is not null && await installer.RetainWorldSetAsync(
+                plan.BaseUri, identity, gameDirectory, previousGameDirectory, ct))
+            {
+                Log($"[wizard] world set: kept compatible set for DAT iterations {identity}");
+                return (identity, catalog);
+            }
+        }
+        catch (Exception exception) when (ChannelInstaller.IsWorldComponentFailure(exception))
+        {
+            Log($"[wizard] could not keep the previous world set: {exception.Message}");
+        }
+        Log("[wizard] no compatible world set available; using locally built world data");
+        return (identity, catalog);
+    }
+
+    private async Task StageMapAsync(string toolsDir, string gameDir, string? previousGame,
+        ReleasePlan plan, ChannelInstaller installer, string? source,
+        IReadOnlyList<WorldComponentEntry> catalog, string? overlay, CancellationToken cancellationToken)
     {
         void WriteMapLog(string line) => Dispatcher.Invoke(() => Log(line));
 
@@ -1114,6 +1183,60 @@ public partial class MainWindow : Window
         {
             string validatorScript = Path.Combine(toolsDir, "map", "map_pack.py");
             MapPackProcessValidator validator = new(ResolvePython(toolsDir), validatorScript);
+            bool useChannel = MapArtifactSelector.CanUseReleaseManifestFallback(_opts, AppContext.BaseDirectory);
+            if (useChannel)
+            {
+                Task<(string Terrain, string Control)>? terrainObservation = null;
+                Task<(string Terrain, string Control)> ObserveTerrain() =>
+                    terrainObservation ??= MapSourceIdentityProcess.ForToolsDirectory(toolsDir)
+                        .ComputeMapTerrainAsync(DatBox.Text, overlay, bounded.Token);
+                WorldComponentEntry? match = catalog.SingleOrDefault(
+                    entry => entry.Kind == "world-map" && entry.SourceIdentity == source);
+                if (match is not null)
+                {
+                    try
+                    {
+                        await installer.StageWorldMapAsync(plan.BaseUri, match, gameDir, previousGame,
+                            await ObserveTerrain(), validator, bounded.Token);
+                        WriteMapLog($"[wizard] map: server pack ready for DAT iterations {source}");
+                        return;
+                    }
+                    catch (Exception error) when (ChannelInstaller.IsWorldComponentFailure(error))
+                    {
+                        WriteMapLog($"[wizard] map: server pack update unavailable: {error.Message}");
+                    }
+                }
+                if (source is not null)
+                {
+                    try
+                    {
+                        if (await installer.RetainWorldMapAsync(plan.BaseUri, gameDir, previousGame,
+                            source, ObserveTerrain, validator, bounded.Token))
+                        {
+                            WriteMapLog($"[wizard] map: kept the installed pack for DAT iterations {source}");
+                            return;
+                        }
+                    }
+                    catch (Exception error) when (ChannelInstaller.IsWorldComponentFailure(error))
+                    {
+                        WriteMapLog($"[wizard] map: could not keep the previous server pack: {error.Message}");
+                    }
+                }
+                if (source != ChannelInstaller.RetailWorldSource)
+                {
+                    WriteMapLog("[wizard] map: no matching pack available for this world; setup can continue");
+                    return;
+                }
+            }
+            if (source is null)
+            {
+                throw new InvalidDataException("map setup could not identify the installed DATs");
+            }
+            if (source != ChannelInstaller.RetailWorldSource)
+            {
+                gameDir = ChannelInstaller.WorldMapRoot(gameDir, source);
+                Directory.CreateDirectory(gameDir);
+            }
             using HttpClient http = new() { Timeout = Timeout.InfiniteTimeSpan };
             MapArtifactActivator activator = new(
                 validator, InstalledRuntimeActivation.Instance);
@@ -1124,17 +1247,17 @@ public partial class MainWindow : Window
             }
             // The release names the world map it was published with; explicit map options
             // (development, offline installs) still take precedence.
-            MapArtifactSelector.ApplyReleaseManifestFallback(
-                _opts, AppContext.BaseDirectory, releaseMapManifest);
+            StartOptions mapOptions = useChannel
+                ? new StartOptions { MapManifestPathOrUrl = plan.Release.MapManifest } : _opts;
             MapArtifactSetup setup = new(
                 http,
-                MapSourceIdentityProcess.DeferredForToolsDirectory(toolsDir),
+                MapSourceIdentityProcess.DeferredForToolsDirectory(toolsDir, overlay),
                 validator);
             setup.Progress += (done, total, label) =>
                 WriteMapLog($"[wizard] map: {label} ({done / (1 << 20)}/"
                     + $"{total / (1 << 20)} MB)");
             MapArtifactReady ready = await setup.StageConfiguredAsync(
-                _opts,
+                mapOptions,
                 AppContext.BaseDirectory,
                 DatBox.Text,
                 gameDir,

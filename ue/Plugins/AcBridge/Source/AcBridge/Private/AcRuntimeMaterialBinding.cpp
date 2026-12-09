@@ -1,5 +1,6 @@
 #include "AcRuntimeMaterialBinding.h"
 
+#include "AcCore/AcByteReader.h"
 #include "AcRuntimeContentArchive.h"
 #include "AcRuntimeTexture.h"
 
@@ -192,6 +193,45 @@ bool FAcRuntimeMaterialBinding::Decode(
 	{
 		return AcmbFail(OutError, TEXT("runtime material binding blend mode is non-canonical"));
 	}
+	return true;
+}
+
+bool FAcRuntimeMaterialBinding::DecodeDatSurface(uint32 SurfaceId, TConstArrayView<uint8> Bytes,
+	FAcRuntimeMaterialBindingData& Out)
+{
+	FAcRuntimeMaterialBindingData Data;
+	Data.SurfaceId = SurfaceId;
+	AcCore::FByteReader Reader(Bytes.GetData(), Bytes.Num());
+	Reader.ReadU32(Data.SurfaceType);
+	const uint32 BaseType = Data.SurfaceType & AcmbBaseMask;
+	if (BaseType == AcmbBaseSolid)
+	{
+		Reader.ReadU32(Data.ColorArgb);
+	}
+	else if (BaseType == AcmbBaseImage || BaseType == AcmbBaseClipMap)
+	{
+		Reader.ReadU32(Data.TextureSourceId);
+		Reader.ReadU32(Data.PaletteId);
+		if ((Data.TextureSourceId >> 24) != 0x05 && (Data.TextureSourceId >> 24) != 0x06)
+		{
+			return false;
+		}
+	}
+	else
+	{
+		return false;
+	}
+	Reader.ReadF32(Data.Translucency);
+	Reader.ReadF32(Data.Luminosity);
+	Reader.ReadF32(Data.Diffuse);
+	if (Reader.HasFailed() || Reader.GetRemaining() || !FMath::IsFinite(Data.Translucency) ||
+		!FMath::IsFinite(Data.Luminosity) || !FMath::IsFinite(Data.Diffuse))
+	{
+		return false;
+	}
+	Data.TextureFlags = (Data.SurfaceType & AcmbInvAlpha) != 0 ? AcmbInvertedAlphaTextureFlag : 0;
+	Data.BlendMode = AcmbSelectBlend(Data.SurfaceType, Data.Translucency);
+	Out = Data;
 	return true;
 }
 

@@ -8,13 +8,14 @@
 
 class FJsonObject;
 
-/** Thread-safe immutable native reader/renderer for one fully validated ACMP v1 pair. */
+/** Thread-safe immutable native reader/renderer for one fully validated ACMP pair. */
 class FMattekarMapPack final : public TSharedFromThis<FMattekarMapPack, ESPMode::ThreadSafe>
 {
 public:
 	static TSharedPtr<FMattekarMapPack, ESPMode::ThreadSafe> Load(
 		const FString& PackPath, const FString& IdentityPath, FString& OutError,
-		bool& bOutUnsupported, const TAtomic<bool>* CancelRequested = nullptr);
+		bool& bOutUnsupported, const TAtomic<bool>* CancelRequested = nullptr,
+		const FString& ExpectedPackDigest = FString());
 
 	bool RenderTile(const FMattekarMapTileKey& Key, TArray<FColor>& OutPixels,
 		FString& OutError, const TAtomic<bool>* CancelRequested = nullptr) const;

@@ -532,28 +532,6 @@ class MeshRepCacheIndexTests(unittest.TestCase):
             self.assertEqual(result.current_tiers, ())
             self.assertEqual(sorted(os.listdir(staging)), sorted(os.listdir(source_cache)))
 
-    def test_bundle_refuses_a_cache_from_another_builder(self):
-        from tools import make_product_bundle
-        with tempfile.TemporaryDirectory() as temporary:
-            repo = Path(temporary) / "repo"
-            source_file = repo / meshrep_cache._DISK_CACHE_SOURCE
-            source_file.parent.mkdir(parents=True)
-            source_file.write_text(
-                "constexpr uint32 GMeshRepBuilderVersion = 5;\n"
-                "constexpr uint32 GMeshRepFileVersion = 3;\n", encoding="ascii")
-            out = Path(temporary) / "bundle"
-            cache = meshrep_cache.installed_cache_directory(out / "game" / "Mattekar" / "Content")
-            # No cache: nothing to check. Current marker: accepted. Stale marker: refused.
-            make_product_bundle._require_current_meshrep_cache(str(repo), str(out))
-            make_cache(cache, marker=meshrep_cache.VersionMarker(5, 3))
-            make_product_bundle._require_current_meshrep_cache(str(repo), str(out))
-            make_cache(cache, marker=MARKER)
-            with mock.patch.object(make_product_bundle.p, "die",
-                                   side_effect=SystemExit("died")) as die:
-                with self.assertRaises(SystemExit):
-                    make_product_bundle._require_current_meshrep_cache(str(repo), str(out))
-            self.assertIn("builder v4", die.call_args.args[0])
-
     def test_bundle_ships_the_index_module_and_skips_swap_residue(self):
         from tools import make_product_bundle
         self.assertIn(os.path.join("rendition", "meshrep_cache_v1.py"),

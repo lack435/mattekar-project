@@ -477,6 +477,8 @@ private:
 	TSharedPtr<const FAcBiomeCompactCoverageArtifact, ESPMode::ThreadSafe> CompactCoverageArtifact;
 	TSharedPtr<const FAcBiomeFamilyDressingArtifact, ESPMode::ThreadSafe> FamilyDressingArtifact;
 	TSharedPtr<const FAcBiomeGroundFields, ESPMode::ThreadSafe> GroundFields;
+	FString WorldTierRoot;
+	void RefreshWorldSetTiers();
 	TSharedPtr<IMattekarRenditionParticipant> RenditionParticipant;
 	TUniquePtr<FStreamableManager> StreamableManager;
 	FAcPresentationAssetLoad TownGroundLoad;

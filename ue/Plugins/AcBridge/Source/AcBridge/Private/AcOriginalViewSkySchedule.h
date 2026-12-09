@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AcCore/AcDatRegionLighting.h"
+#include "AcOriginalViewDatSource.h"
 #include "Math/Color.h"
 #include "Math/Vector2D.h"
 #include "Misc/Optional.h"
@@ -24,6 +25,7 @@ namespace AcOriginalView
 	class FSkySchedule final
 	{
 	public:
+		explicit FSkySchedule(const FDatSource& InDatSource) : DatSource(InDatSource) {}
 		void ApplyFog(const AcBridgeFrame& Source, bool bNative, FFrame& OutFrame);
 		TOptional<FCloudLighting> SampleCloud(const AcBridgeFrame& Source, bool bNative, uint32 GfxId);
 		// The region's realized sky rows at the frame's day group and phase.
@@ -38,6 +40,7 @@ namespace AcOriginalView
 
 		TOptional<AcCore::FRegionDayPhase> FindDayPhase(const AcBridgeFrame& Source, bool bNative);
 
+		FDatSource DatSource;
 		AcCore::FDatRegionLighting Region;
 		TOptional<FFog> Current;
 		bool bLoadAttempted = false;

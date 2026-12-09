@@ -5,6 +5,7 @@
 
 #include "AcWorldStreamer.h"
 #include "AcCore/AcDatOverlay.h"
+#include "AcWorldSet.h"
 #include "AcPrefabLightService.h"
 #include "AcDomainProfile.h"
 #include "AcDungeonDressing.h"
@@ -304,6 +305,10 @@ void UAcWorldStreamer::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	{
 		return;
 	}
+	if (WorldTierRoot != AcWorldSet::GetTierRoot())
+	{
+		LoadTownWear();
+	}
 	ReapplyMirroredOccupantLighting(Presentation);
 	// After the object mirror: the prefab light slots count the room's lit server objects.
 	if (PrefabLights) { PrefabLights->Tick(Presentation, FPlatformTime::Seconds()); }
@@ -508,16 +513,16 @@ void UAcWorldStreamer::TickTerrainSystem(FAcWorldStreamerTickState& Tick)
 {
 	using EStg = FAcWorldStreamerTickState;
 	CollectLandblockWindow(Tick.bIndoors, Tick.bHavePlayerLandblock, Tick.PlayerLandblock, Tick.Presentation->SeenLandblocks,
-		[&](uint32 Word) { return WorldTerrain.Contains(Word) || Assets->CanResolveLandblockMesh(Word); },
+		[this](uint32 Word) { return CanRenderOutdoorTerrain(Word); },
 		Tick.DesiredTerrain);
 	for (uint32 Word : Tick.DesiredTerrain)
 	{
-		if (!WorldTerrain.Contains(Word)) { Assets->TouchLandblockMeshResidency(Word); }
+		if (!FindRenderTerrain(Word)) { Assets->TouchLandblockMeshResidency(Word); }
 	}
 	const uint64 TerrainMeshGeneration = Assets->GetContextualMeshGeneration();
 	for (auto It = TerrainActors.CreateIterator(); It; ++It)
 	{
-		if (!Tick.DesiredTerrain.Contains(It.Key()) || WorldTerrain.Contains(It.Key()) ||
+		if (!Tick.DesiredTerrain.Contains(It.Key()) || FindRenderTerrain(It.Key()) ||
 			!ShouldRefreshStreamedSetupBlock(
 				TerrainContextualMeshGenerations.FindRef(It.Key()), TerrainMeshGeneration))
 		{
@@ -610,7 +615,7 @@ void UAcWorldStreamer::TickTerrainSystem(FAcWorldStreamerTickState& Tick)
 			RemoveVolcanicThermalLightCandidates(It.Key());
 			if (AActor* Actor = It.Value().Get())
 			{
-				if (WorldTerrain.Contains(It.Key()))
+				if (FindRenderTerrain(It.Key()))
 				{
 					QueuedTerrainDistanceFieldBytes += GetTerrainDistanceFieldBulkBytes(*Actor);
 				}
@@ -661,8 +666,7 @@ void UAcWorldStreamer::TickSceneSystem(FAcWorldStreamerTickState& Tick)
 		{
 			continue;
 		}
-		const TArray<FAcScenePlacement>* Placements =
-			ResolvePlacementBlock(It.Key(), SceneObjectsBin, LandblockScenePlacements);
+		const TArray<FAcScenePlacement>* Placements = ResolveScenePlacements(It.Key());
 		if (Placements && !PlacementMeshesReady(It.Key(), *Placements))
 		{
 			continue;
@@ -955,7 +959,7 @@ void UAcWorldStreamer::TickEnvCellSystem(FAcWorldStreamerTickState& Tick)
 	{
 		const uint32 FullId = (Word << 16) | CellIdx;
 		AddDesiredCell(FullId, true);
-		if (const FAcEnvCell* C = EnvCellsByCell.Find(FullId))
+		if (const FAcEnvCell* C = FindOrLoadNativeRoomCell(FullId))
 		{
 			for (const int32 VisIdx : C->Visible)
 			{
@@ -1149,7 +1153,11 @@ void UAcWorldStreamer::TickEnvCellSystem(FAcWorldStreamerTickState& Tick)
 			}
 			for (auto C = EnvCellsByCell.CreateIterator(); C; ++C)
 			{
-				if ((C.Key() >> 16) == Word) { C.RemoveCurrent(); }
+				if ((C.Key() >> 16) == Word)
+				{
+					DatRooms.Remove(C.Key());
+					C.RemoveCurrent();
+				}
 			}
 			for (auto C = OverriddenEnvCells.CreateIterator(); C; ++C)
 			{

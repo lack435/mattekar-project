@@ -297,6 +297,16 @@ int main()
 	assert(Key(ESelectionKey::PreviousFellow, Rival) == Player);
 	Context.PreviousSelection = 0;
 	assert(Key(ESelectionKey::NextMonster, Middle) == Far);
+
+	Scene.SetAttacker(Middle);
+	Scene.World.UpdateObjectVisibility(0xDA55001Du, 0, 1.0);
+	assert(Scene.World.GetObjects().count(Middle) == 1);
+	assert(!AcCore::FindCombatAutoTarget(Scene.World, Context, true));
+	assert(!Key(ESelectionKey::ClosestMonster, 0));
+	Context.PreviousSelection = Middle;
+	assert(!Key(ESelectionKey::PreviousSelection, 0));
+	Scene.World.UpdateObjectVisibility(Cell, 0, 2.0);
+	assert(AcCore::FindCombatAutoTarget(Scene.World, Context, true) == Middle);
 	assert(AcCore::IsSelectionKey(0x10000035u) && !AcCore::IsSelectionKey(0x1000003Eu));
 	return 0;
 }

@@ -4,6 +4,7 @@
 #include "AcNativeRadar.h"
 #include "AcCore/AcCombatGameplay.h"
 #include "AcCore/AcDerivedQualities.h"
+#include "AcCore/AcObjectUpdate.h"
 #include "AcCore/AcPlayerMovement.h"
 #include "AcCore/AcRemoteMovement.h"
 #include "AcCore/AcShadowState.h"
@@ -436,7 +437,8 @@ bool AcBuildNativeWorldFrame(const AcCore::FShadowState& State, uint32 PlayerId,
 	for (const auto& [Id, Object] : Objects)
 	{
 		const AcCore::FPhysicsDesc& Physics = Object.Description.Physics;
-		if (!Id || Id == PlayerId || AcGetNativePlacementGate(Physics) != EAcNativeFrameGate::Ready || Physics.Parent.ObjectId)
+		if (!Id || Id == PlayerId || Object.VisibilityExpiry ||
+			AcGetNativePlacementGate(Physics) != EAcNativeFrameGate::Ready || Physics.Parent.ObjectId)
 		{
 			continue;
 		}
@@ -464,6 +466,14 @@ bool AcBuildNativeWorldFrame(const AcCore::FShadowState& State, uint32 PlayerId,
 				Remote->Cursor, Remote->PlaybackGeneration, Placed);
 			// An explicit NoDraw hook or a fully undrawn part list can suppress the object.
 			Placed.flags |= Remote->bHookNoDraw ? AC_OBJ_NODRAW : 0u;
+			if (Remote->HookEthereal)
+			{
+				// A door GDLE opened or closed by motion alone: the camera meets it as the walker does.
+				constexpr uint32 Ethereal = AcCore::ObjectPhysics::Ethereal;
+				const uint32 HookState = *Remote->HookEthereal ? Physics.State | Ethereal : Physics.State & ~Ethereal;
+				Placed.flags = (Placed.flags & ~(AC_OBJ_SOLID | AC_OBJ_IS_MISSILE)) |
+					AcFixtureFlags(HookState, (Placed.flags & AC_OBJ_IS_ITEM) != 0u);
+			}
 			if (Remote->bLightsActive)
 			{
 				Placed.flags |= AC_OBJ_LIGHTS_ACTIVE;

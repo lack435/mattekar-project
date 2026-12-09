@@ -45,6 +45,8 @@ public:
 		const TArray<uint8>& Payload,
 		FAcRuntimeMaterialBindingData& Out,
 		FString& OutError);
+	static bool DecodeDatSurface(uint32 SurfaceId, TConstArrayView<uint8> Bytes,
+		FAcRuntimeMaterialBindingData& Out);
 
 	static bool CreateTransient(
 		const TSharedRef<FAcRuntimeContentArchive, ESPMode::ThreadSafe>& Archive,

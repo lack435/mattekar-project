@@ -92,6 +92,16 @@ namespace AcCore
 	void FShadowState::Dispatch(FInboundMessage& Message, double ReceivedAt, const FMessageObserver& Observe,
 		FInboundDispatchObservation& Observation)
 	{
+		if (const FDeleteObject* Delete = std::get_if<FDeleteObject>(&Message.Payload))
+		{
+			const auto Expired = RecentlyExpiredObjects.find(Delete->ObjectId);
+			if (Expired != RecentlyExpiredObjects.end() && Expired->second.Instance == Delete->InstanceSequence)
+			{
+				// This delete acknowledges an already unloaded instance. Do not defer it against a later reentry.
+				Observation.Disposition = EInboundDisposition::Obsolete;
+				return;
+			}
+		}
 		if (const std::optional<FPhysicsTarget> Target = FindPhysicsTarget(Message))
 		{
 			const EPhysicsReadiness Readiness = GetPhysicsReadiness(*Target);

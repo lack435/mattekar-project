@@ -2,6 +2,7 @@
 
 #include "AcCore/AcDatContainer.h"
 #include "AcCore/AcPhysicsDat.h"
+#include "AcOriginalViewDatSource.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Math/Box2D.h"
@@ -23,6 +24,7 @@ namespace AcOriginalView
 	class FPicking final
 	{
 	public:
+		explicit FPicking(const FDatSource& InDatSource = {}) : DatSource(InDatSource) {}
 		void BeginFrame();
 		void RecordAdmittedPart(const FEntityDraw& Draw, bool bSubmitted);
 		/** InViewBox: where the frame shows in the viewport, as fractions of it (the 3D view's box, #7145). */
@@ -55,6 +57,7 @@ namespace AcOriginalView
 		FBox2D ViewBox = FBox2D(FVector2D::ZeroVector, FVector2D::UnitVector);
 		TArray<FPart> PublishedParts;
 		TArray<FPart> AdmittedParts;
+		FDatSource DatSource;
 		mutable TUniquePtr<AcCore::FDatContainer> Portal;
 		mutable bool bTriedPortal = false;
 		mutable TMap<uint32, TUniquePtr<AcCore::FDatGfxObjDrawing>> Geometry;

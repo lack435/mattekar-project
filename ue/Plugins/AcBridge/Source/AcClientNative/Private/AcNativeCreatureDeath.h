@@ -18,6 +18,11 @@ class FAcNativeCreatureDeath final
 public:
 	void Observe(const AcCore::FShadowState& World, const AcCore::FInboundMessage& Message,
 		std::optional<AcCore::FRemoteCreatureDeathSnapshot> DeletedMotion, double Now);
+	void ForgetObject(uint32 ObjectId)
+	{
+		Bodies.Remove(ObjectId);
+		Corpses.Remove(ObjectId);
+	}
 	void Publish(const AcCore::FShadowState& World,
 		const std::vector<AcCore::FRemoteMovementSnapshot>& Movement, double Now, FAcNativeOriginalViewFrame& Out);
 

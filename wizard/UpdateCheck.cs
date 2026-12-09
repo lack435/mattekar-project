@@ -18,7 +18,13 @@ public sealed record UpdateOffer(string Current, Uri BaseUri, ChannelPointer Poi
                                  string? CurrentChannel = null);
 
 /// <summary>The outcome of a launch-time check: an offer, or why the player plays what they have.</summary>
-public sealed record UpdateCheckResult(UpdateOffer? Offer, string Reason);
+public sealed record UpdateCheckResult(UpdateOffer? Offer, string Reason)
+{
+    internal WorldComponentOffer? ComponentOffer { get; init; }
+}
+
+internal sealed record WorldComponentOffer(string Version, Uri BaseUri, string DatDirectory,
+                                          string SourceIdentity, IReadOnlyList<WorldComponentEntry> Entries);
 
 /// <summary>
 /// ADR 0047 launch-time check (`MattekarSetup --check-update`, run by the front door): decide,
@@ -36,8 +42,12 @@ public static class UpdateCheck
     public const int PlayCurrentExitCode = 0;
     public const int UpdatedExitCode = 10;
 
-    public static async Task<UpdateCheckResult> CheckAsync(string root, HttpClient http, TimeSpan budget,
-                                                           CancellationToken ct)
+    public static Task<UpdateCheckResult> CheckAsync(string root, HttpClient http, TimeSpan budget,
+                                                    CancellationToken ct, bool checkWorldComponents = true) =>
+        CheckAsync(root, http, budget, ct, checkWorldComponents ? ObserveWorldSourceAsync : null);
+
+    internal static async Task<UpdateCheckResult> CheckAsync(string root, HttpClient http, TimeSpan budget,
+        CancellationToken ct, Func<string, string, string?, CancellationToken, Task<string>>? observeWorldSource)
     {
         PlayerLayout.UpdateSettings? settings = PlayerLayout.ReadUpdateSettings(root);
         if (settings is null)
@@ -60,7 +70,8 @@ public static class UpdateCheck
             Uri baseUri = new(settings.BaseUrl, UriKind.Absolute);
             byte[]? recordedKey = settings.TrustKey is null ? null : Convert.FromBase64String(settings.TrustKey);
             byte[] publicKey = ChannelInstaller.TrustedKey(baseUri, recordedKey);
-            (Uri resolvedBase, ChannelPointer pointer) = await new ChannelInstaller(http).FetchPointerAsync(
+            ChannelInstaller installer = new(http);
+            (Uri resolvedBase, ChannelPointer pointer) = await installer.FetchPointerAsync(
                 ChannelInstaller.ChannelUrl(baseUri, settings.Channel), publicKey, limit.Token);
             int order = PlayerRelease.CompareVersions(pointer.Version, current);
             string? currentChannel = PlayerLayout.CurrentChannel(root);
@@ -68,6 +79,16 @@ public static class UpdateCheck
             // installed build came from. On the same channel, older never happens (pointers only
             // move forward) and is never offered.
             bool switching = order < 0 && currentChannel is not null && currentChannel != settings.Channel;
+            if (order == 0 && observeWorldSource is not null && settings.DatDirectory is string datDirectory)
+            {
+                WorldComponentOffer? offer = await CheckWorldComponentsAsync(installer, resolvedBase, settings.Channel,
+                    publicKey, root, current, datDirectory, observeWorldSource, limit.Token).WaitAsync(limit.Token);
+                if (offer is not null)
+                {
+                    return new(null, $"world components are available for DAT iterations {offer.SourceIdentity}")
+                        { ComponentOffer = offer };
+                }
+            }
             if (order == 0 || (order < 0 && !switching))
             {
                 return new(null, $"{current} is up to date ({settings.Channel} is at {pointer.Version})");
@@ -92,10 +113,34 @@ public static class UpdateCheck
         {
             return new(null, $"the update server did not answer within {budget.TotalSeconds:N0} s");
         }
-        catch (Exception exception) when (exception is IOException or InvalidDataException or HttpRequestException
-                                                     or UriFormatException or FormatException)
+        catch (Exception exception) when (ChannelInstaller.IsWorldComponentFailure(exception)
+            || exception is HttpRequestException or System.ComponentModel.Win32Exception)
         {
             return new(null, $"cannot check for updates: {exception.Message}");
         }
     }
+
+    private static async Task<WorldComponentOffer?> CheckWorldComponentsAsync(ChannelInstaller installer,
+        Uri baseUri, string channel, byte[] publicKey, string root, string current, string datDirectory,
+        Func<string, string, string?, CancellationToken, Task<string>> observeWorldSource, CancellationToken ct)
+    {
+        IReadOnlyList<WorldComponentEntry> catalog = await installer.FetchWorldComponentsAsync(
+            baseUri, channel, publicKey, ct);
+        if (catalog.Count == 0)
+        {
+            return null;
+        }
+        string versionDirectory = PlayerLayout.VersionDirectory(root, current);
+        string? overlay = MapSourceIdentityProcess.LastServerOverlay(PlayerLayout.CacheDirectory(root));
+        string source = await observeWorldSource(Path.Combine(versionDirectory, "tools"), datDirectory, overlay, ct);
+        ct.ThrowIfCancellationRequested();
+        string gameDirectory = Path.Combine(versionDirectory, "game");
+        WorldComponentEntry[] changed = catalog.Where(entry => entry.SourceIdentity == source
+            && ChannelInstaller.ReadActiveWorldComponentDigest(gameDirectory, entry) != entry.ManifestSha256).ToArray();
+        return changed.Length == 0 ? null : new(current, baseUri, datDirectory, source, changed);
+    }
+
+    private static Task<string> ObserveWorldSourceAsync(string tools, string datDirectory, string? overlay,
+        CancellationToken ct) => MapSourceIdentityProcess.ForToolsDirectory(tools)
+            .ComputeWorldSourceAsync(datDirectory, overlay, ct);
 }

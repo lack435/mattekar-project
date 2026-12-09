@@ -79,7 +79,7 @@ namespace AcCore
 		PlayerId = World.GetPlayerId();
 		for (const auto& [Id, State] : World.GetObjects())
 		{
-			if (Id && Id != PlayerId)
+			if (Id && Id != PlayerId && !State.VisibilityExpiry)
 			{
 				FActor Actor = MakeActor(State.Description, Time);
 				UpdatePlayback(Actor, false);
@@ -109,14 +109,11 @@ namespace AcCore
 		const auto Description = World.GetObjects().find(Id);
 		if (Description == World.GetObjects().end())
 		{
-			if (const auto Actor = Actors.find(Id); Actor != Actors.end())
-			{
-				Actor->second.Predictor->ClearMoveToTarget();
-			}
-			Actors.erase(Id);
-			RemoveTarget(World, Id, Time);
-			Dat.ObserveObject(Id, nullptr);
-			Player.UpdateCollisionObject(Id, nullptr);
+			ForgetObject(World, Id, Time);
+			return;
+		}
+		if (Description->second.VisibilityExpiry)
+		{
 			return;
 		}
 		const FCreateObject& Object = Description->second.Description;
@@ -153,6 +150,18 @@ namespace AcCore
 		}
 		UpdatePlayback(Actor->second, true);
 		UpdateCollision(Object, *Actor->second.Predictor);
+	}
+
+	void FRemoteMovementScene::ForgetObject(const FShadowState& World, uint32_t Id, double Time)
+	{
+		if (const auto Actor = Actors.find(Id); Actor != Actors.end())
+		{
+			Actor->second.Predictor->ClearMoveToTarget();
+			Actors.erase(Actor);
+		}
+		RemoveTarget(World, Id, Time);
+		Dat.ObserveObject(Id, nullptr);
+		Player.UpdateCollisionObject(Id, nullptr);
 	}
 
 	std::optional<FRemoteMovementSnapshot> FRemoteMovementScene::InitializeCorpsePose(
@@ -390,8 +399,18 @@ namespace AcCore
 		const std::optional<FObjectPosition> Position = Actor.GetCollisionPose();
 		const FObjectPosition* Pose = Position ? &*Position : nullptr;
 		const std::optional<FMotionCursor> Cursor = Actor.GetPlaybackCursor();
-		Dat.ObserveObject(Object.ObjectId, &Object, Pose, Cursor ? &*Cursor : nullptr);
-		Player.UpdateCollisionObject(Object.ObjectId, &Object, Pose, Cursor ? &*Cursor : nullptr);
+		// An Ethereal animation hook (a door opening or closing) changes the state the description carries; only
+		// such an object pays for the copy.
+		const uint32_t State = Actor.ApplyHookState(Object.Physics.State);
+		std::optional<FCreateObject> HookedObject;
+		if (State != Object.Physics.State)
+		{
+			HookedObject.emplace(Object);
+			HookedObject->Physics.State = State;
+		}
+		const FCreateObject& Collider = HookedObject ? *HookedObject : Object;
+		Dat.ObserveObject(Collider.ObjectId, &Collider, Pose, Cursor ? &*Cursor : nullptr);
+		Player.UpdateCollisionObject(Collider.ObjectId, &Collider, Pose, Cursor ? &*Cursor : nullptr);
 	}
 
 	std::optional<FShadowTargetKinematics> FRemoteMovementScene::FindTargetKinematics(uint32_t Id) const
@@ -444,6 +463,14 @@ namespace AcCore
 		if (Scene)
 		{
 			Scene->Observe(World, Message, Time, bAfterPhysics);
+		}
+	}
+
+	void FRemoteMovement::ForgetObject(const FShadowState& World, uint32_t Id, double Time)
+	{
+		if (Scene)
+		{
+			Scene->ForgetObject(World, Id, Time);
 		}
 	}
 

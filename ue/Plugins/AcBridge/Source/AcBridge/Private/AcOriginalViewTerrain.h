@@ -1,5 +1,7 @@
 #pragma once
 
+#include "AcOriginalViewDatSource.h"
+
 #include "Async/Future.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
@@ -85,7 +87,7 @@ namespace AcOriginalView
 		~FTerrainTileGenerator();
 		FTerrainTileGenerator(const FTerrainTileGenerator&) = delete;
 		FTerrainTileGenerator& operator=(const FTerrainTileGenerator&) = delete;
-		bool Open(const FString& DatDirectory);
+		bool Open(const FDatSource& Source);
 		bool Compose(uint32 SurfaceCode, int32 DetailPreference, FTerrainTileLevels& OutLevels);
 		bool LoadDetail(uint32 Slot, FTerrainTileLevels& OutLevels, float& OutTiling) const;
 
@@ -105,7 +107,7 @@ namespace AcOriginalView
 	class FTerrain final
 	{
 	public:
-		FTerrain();
+		explicit FTerrain(const FDatSource& InDatSource = {});
 		~FTerrain();
 		bool HasCoarseTiles() const;
 		void SetTextureDetail(int32 Detail);
@@ -152,6 +154,7 @@ namespace AcOriginalView
 			bool bLoaded = false;
 		};
 
+		FDatSource DatSource;
 		TUniquePtr<FDeveloperTerrainTiles> Developer;
 		TSharedPtr<FTerrainTileGenerator, ESPMode::ThreadSafe> Generator;
 		FDetailTile DetailTiles[static_cast<uint32>(EDetailSurface::Count)]{};

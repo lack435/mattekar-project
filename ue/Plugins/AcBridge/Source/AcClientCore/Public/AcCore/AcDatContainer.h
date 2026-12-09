@@ -40,7 +40,7 @@ namespace AcCore
 		AC_CORE_API bool OpenInstalled(const std::filesystem::path& Path);
 		/** One record of the installed file, found by a directory search instead of indexing the whole file. */
 		AC_CORE_API static bool ReadInstalledRecord(const std::filesystem::path& Path, uint32_t Id,
-			std::vector<uint8_t>& OutBytes);
+			std::vector<uint8_t>& OutBytes, size_t MaxBytes = static_cast<size_t>(-1));
 		const FDatEntry* FindEntry(uint32_t Id) const;
 		std::vector<uint32_t> GetIds() const;
 		/**
@@ -49,7 +49,6 @@ namespace AcCore
 		 */
 		AC_CORE_API bool ReadBytes(uint32_t Id, std::vector<uint8_t>& OutBytes,
 			size_t MaxBytes = static_cast<size_t>(-1)) const;
-
 	private:
 		bool OpenFile(const std::filesystem::path& Path, uint32_t& OutRootOffset);
 		bool ReadAt(uint64_t Offset, uint8_t* OutBytes, size_t Size) const;

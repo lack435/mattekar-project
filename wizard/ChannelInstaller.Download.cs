@@ -15,8 +15,8 @@ public sealed partial class ChannelInstaller
     /// objects are in flight, at most LargeObjectWorkers of them large (largest first), so the
     /// large objects fill the link while the small ones share it (#1940). The first failure
     /// stops the pass and is what it throws.</summary>
-    public async Task<DownloadSummary> DownloadAsync(ReleasePlan plan, string versionDirectory, int workers,
-                                                     CancellationToken ct, InstallSeed? seed = null)
+    public Task<DownloadSummary> DownloadAsync(ReleasePlan plan, string versionDirectory, int workers,
+                                               CancellationToken ct, InstallSeed? seed = null)
     {
         // versions\ and everything under it are setup's own: never a junction (the root itself
         // is the player's choice).
@@ -31,14 +31,20 @@ public sealed partial class ChannelInstaller
         }
         Directory.CreateDirectory(versions);
         RequireNoReparsePoint(versions);
-        Directory.CreateDirectory(versionDirectory);
-        RequireNoReparsePoint(versionDirectory);
-        RemoveTemporaryFiles(versionDirectory, plan.Release);
+        return DownloadFilesAsync(plan.BaseUri, plan.Release.Files, versionDirectory, workers, ct, seed);
+    }
+
+    private async Task<DownloadSummary> DownloadFilesAsync(Uri baseUri, IReadOnlyList<ReleaseFile> files,
+        string destination, int workers, CancellationToken ct, InstallSeed? seed)
+    {
+        Directory.CreateDirectory(destination);
+        RequireNoReparsePoint(destination);
+        RemoveTemporaryFiles(destination, files);
         ConcurrentDictionary<string, bool> checkedFolders = new(StringComparer.OrdinalIgnoreCase);
-        List<IGrouping<string, ReleaseFile>> objects = plan.Release.Files
+        List<IGrouping<string, ReleaseFile>> objects = files
             .GroupBy(file => file.Sha256, StringComparer.Ordinal).ToList();
         ObjectQueue queue = new(objects, LargeObjectWorkers);
-        long total = plan.Release.SizeBytes;
+        long total = files.Sum(file => file.Size);
         long done = 0;
         long lastReport = 0;
         int completed = 0;
@@ -69,8 +75,8 @@ public sealed partial class ChannelInstaller
             List<(string Path, bool Intact)> targets = new();
             foreach (ReleaseFile file in group)
             {
-                string path = TargetPath(versionDirectory, file.Path);
-                CreateParents(versionDirectory, path, checkedFolders);
+                string path = TargetPath(destination, file.Path);
+                CreateParents(destination, path, checkedFolders);
                 bool intact = await HasContentAsync(path, file, token);
                 targets.Add((path, intact));
                 if (intact)
@@ -97,7 +103,7 @@ public sealed partial class ChannelInstaller
             if (source is null && first.Pieced)
             {
                 source = targets[0].Path;
-                PieceTally tally = await AssemblePiecedAsync(plan.BaseUri, first, source, seed, meter,
+                PieceTally tally = await AssemblePiecedAsync(baseUri, first, source, seed, meter,
                                                              bytes =>
                                                              {
                                                                  Interlocked.Add(ref reported, bytes);
@@ -111,7 +117,7 @@ public sealed partial class ChannelInstaller
             else if (source is null)
             {
                 source = targets[0].Path;
-                await DownloadObjectAsync(plan.BaseUri, first, source, meter, token);
+                await DownloadObjectAsync(baseUri, first, source, meter, token);
                 targets[0] = (source, true);
                 Interlocked.Increment(ref fetched);
                 Interlocked.Add(ref fetchedBytes, first.StoredSize);

@@ -9,6 +9,7 @@ class UStaticMeshComponent;
 namespace AcHoltburgInteriors
 {
 	bool IsSharedRoom(uint32 ShapeKey);
+	bool IsRetailRoom(uint32 FullCellId, uint32 ShapeKey);
 	int32 SurfaceKind(uint32 Surface);
 	void AttachCell(UStaticMeshComponent& Mesh, uint32 ShapeKey, const TMap<FName, int32>& Slots, const TArray<uint32>& Surfaces);
 	void AttachStructure(UStaticMeshComponent& Mesh, uint32 SetupId);

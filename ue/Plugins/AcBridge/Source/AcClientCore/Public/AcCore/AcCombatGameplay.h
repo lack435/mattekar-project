@@ -40,6 +40,9 @@ namespace AcCore
 	};
 
 	AC_CORE_API ECombatMode GetPlayerCombatMode(const FShadowState& World);
+	// Retail's ClientCombatSystem::SetCombatMode takes the mode it sends at once and follows the server's CombatMode
+	// quality only when one arrives; a server that answers with the stance motion alone (GDLE) never sends it.
+	AC_CORE_API bool SetSentPlayerCombatMode(FShadowState& World, ECombatMode Mode);
 	AC_CORE_API ECombatMode GetDefaultCombatMode(const FShadowState& World);
 	AC_CORE_API bool IsCombatModeCompatible(const FShadowState& World, ECombatMode Mode);
 	AC_CORE_API bool IsCombatMotionReady(ECombatMode Mode, const FCombatMotionState& Motion, bool bForAttack);

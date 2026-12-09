@@ -125,6 +125,35 @@ public static class PlayerRelease
     internal static ChannelPointer VerifyChannel(byte[] document, byte[] publicKeyDer, string channel,
         Func<ECParameters, byte[], byte[], bool> verifyWithPlatform)
     {
+        string pointerText = VerifySignedPointer(document, publicKeyDer, ChannelSchema, verifyWithPlatform);
+        try
+        {
+            using JsonDocument parsed = JsonDocument.Parse(pointerText);
+            JsonElement pointer = parsed.RootElement;
+            if (pointer.ValueKind != JsonValueKind.Object
+                || StringProperty(pointer, "channel") != channel
+                || !IsSha256(StringProperty(pointer, "release_sha256"))
+                || !pointer.TryGetProperty("rehearsal", out JsonElement rehearsal)
+                || rehearsal.ValueKind is not (JsonValueKind.True or JsonValueKind.False)
+                || !IsVersion(StringProperty(pointer, "version"))
+                || (pointer.TryGetProperty("updater", out _) && !IsSha256(StringProperty(pointer, "updater"))))
+            {
+                throw new InvalidDataException($"the signed pointer is not a valid {channel} pointer");
+            }
+            return new ChannelPointer(
+                channel, StringProperty(pointer, "version")!, StringProperty(pointer, "release_sha256")!,
+                StringProperty(pointer, "published") ?? "", rehearsal.GetBoolean(),
+                StringProperty(pointer, "updater"));
+        }
+        catch (JsonException exception)
+        {
+            throw new InvalidDataException($"the signed pointer is not a valid {channel} pointer", exception);
+        }
+    }
+
+    internal static string VerifySignedPointer(byte[] document, byte[] publicKeyDer, string schema,
+        Func<ECParameters, byte[], byte[], bool>? verifyWithPlatform = null)
+    {
         ECParameters key;
         string pointerText;
         byte[] signature;
@@ -133,7 +162,7 @@ public static class PlayerRelease
             using JsonDocument parsed = JsonDocument.Parse(document);
             JsonElement root = parsed.RootElement;
             if (root.ValueKind != JsonValueKind.Object
-                || StringProperty(root, "schema") != ChannelSchema
+                || StringProperty(root, "schema") != schema
                 || StringProperty(root, "pointer") is not string text
                 || StringProperty(root, "signature") is not string encoded)
             {
@@ -166,31 +195,9 @@ public static class PlayerRelease
             throw new InvalidDataException("the channel signature does not verify");
         }
 
-        ReleaseSignature.RequireValid(key, Encoding.ASCII.GetBytes(pointerText), signature, verifyWithPlatform);
-
-        try
-        {
-            using JsonDocument parsed = JsonDocument.Parse(pointerText);
-            JsonElement pointer = parsed.RootElement;
-            if (pointer.ValueKind != JsonValueKind.Object
-                || StringProperty(pointer, "channel") != channel
-                || !IsSha256(StringProperty(pointer, "release_sha256"))
-                || !pointer.TryGetProperty("rehearsal", out JsonElement rehearsal)
-                || rehearsal.ValueKind is not (JsonValueKind.True or JsonValueKind.False)
-                || !IsVersion(StringProperty(pointer, "version"))
-                || (pointer.TryGetProperty("updater", out _) && !IsSha256(StringProperty(pointer, "updater"))))
-            {
-                throw new InvalidDataException($"the signed pointer is not a valid {channel} pointer");
-            }
-            return new ChannelPointer(
-                channel, StringProperty(pointer, "version")!, StringProperty(pointer, "release_sha256")!,
-                StringProperty(pointer, "published") ?? "", rehearsal.GetBoolean(),
-                StringProperty(pointer, "updater"));
-        }
-        catch (JsonException exception)
-        {
-            throw new InvalidDataException($"the signed pointer is not a valid {channel} pointer", exception);
-        }
+        ReleaseSignature.RequireValid(key, Encoding.ASCII.GetBytes(pointerText), signature,
+            verifyWithPlatform ?? ReleaseSignature.VerifyWithPlatform);
+        return pointerText;
     }
 
     /// <summary>release.json, checked against the signed pointer: its SHA-256, schema and

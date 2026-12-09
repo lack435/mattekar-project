@@ -4,12 +4,12 @@
 #include "AcBridgeReader.h"
 #include "AcBridgeSubsystem.h"
 #include "AcCameraDomain.h"
+#include "AcCore/AcUiArt.h"
 #include "AcFrameContext.h"
 #include "AcLegacyViewDomain.h"
 #include "AcObjectMirror.h"
 #include "AcOriginalViewProjection.h"
-#include "AcOriginalViewRetailArt.h"
-#include "AcOriginalViewUiLayout.h"
+#include "AcOriginalViewUiAppearance.h"
 #include "AcRetailUiDomain.h"
 #include "AcSelectionIndicatorLayout.h"
 #include "Util/AcFrameMath.h"
@@ -25,7 +25,6 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/Optional.h"
-#include "Misc/Paths.h"
 #include "Rendering/DrawElements.h"
 #include "Rendering/SlateRenderer.h"
 #include "SceneView.h"
@@ -123,25 +122,30 @@ protected:
 		bRetail = bUseRetailArt;
 		SetVisibility(EVisibility::HitTestInvisible);
 		ForceVolatile(true); // the target and camera move every frame; never cache the paint
-		if (bRetail)
-		{
-			const FString Directory = FindOriginalViewDatDirectory(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()));
-			RetailArt = FAcRetailUiLibrary::Open(Directory);
-		}
 	}
 
 public:
-	void UpdateRetailTint(const FLinearColor& RadarColor)
+	void UpdateRetailTint(const TSharedPtr<const IAcOriginalViewUiAppearance>& Appearance, const FLinearColor& RadarColor)
 	{
+		if (RetailAppearance.Pin() != Appearance)
+		{
+			RetailAppearance = Appearance;
+			RetailTint.Reset();
+			for (uint32 Index = 0; Index < RetailIndicatorArtCount; ++Index)
+			{
+				RetailBrushes[Index] = FSlateBrush{};
+				RetailTextures[Index].Reset();
+			}
+		}
 		const FLinearColor Tint(RadarColor.R, RadarColor.G, RadarColor.B, 1.0f);
-		if (!RetailArt || (RetailTint.IsSet() && RetailTint.GetValue() == Tint))
+		if (!Appearance || (RetailTint.IsSet() && RetailTint.GetValue() == Tint))
 		{
 			return;
 		}
 		RetailTint = Tint;
 		for (uint32 Index = 0; Index < RetailIndicatorArtCount; ++Index)
 		{
-			UpdateRetailTexture(Index, Tint);
+			UpdateRetailTexture(*Appearance, Index, Tint);
 		}
 	}
 
@@ -211,9 +215,9 @@ public:
 	}
 
 private:
-	void UpdateRetailTexture(uint32 Index, const FLinearColor& Tint)
+	void UpdateRetailTexture(const IAcOriginalViewUiAppearance& Appearance, uint32 Index, const FLinearColor& Tint)
 	{
-		const AcCore::FUiSurface* Surface = RetailArt->FindEnumImage(RetailIndicatorArtCategory, Index + 1);
+		const AcCore::FUiSurface* Surface = Appearance.FindRetailEnumImage(RetailIndicatorArtCategory, Index + 1);
 		const uint32 Size = Index < 4 ? 12 : 24;
 		if (!Surface || Surface->Width != Size || Surface->Height != Size || Surface->Pixels.size() != Size * Size)
 		{
@@ -288,7 +292,7 @@ private:
 
 	TWeakObjectPtr<const UAcSelectionIndicatorDomain> Owner;
 	bool bRetail = false;
-	TSharedPtr<FAcRetailUiLibrary> RetailArt;
+	TWeakPtr<const IAcOriginalViewUiAppearance> RetailAppearance;
 	TOptional<FLinearColor> RetailTint;
 	TStrongObjectPtr<UTexture2D> RetailTextures[RetailIndicatorArtCount];
 	FSlateBrush RetailBrushes[RetailIndicatorArtCount];
@@ -368,7 +372,7 @@ void UAcSelectionIndicatorDomain::UpdateOverlayForView(const UAcLegacyViewDomain
 	EnsureOverlay(bOriginal);
 	if (bOriginal && TargetIid != 0 && Overlay.IsValid())
 	{
-		StaticCastSharedPtr<SAcSelectionIndicator>(Overlay)->UpdateRetailTint(Color);
+		StaticCastSharedPtr<SAcSelectionIndicator>(Overlay)->UpdateRetailTint(View->GetNativeUiPreviewAppearance(), Color);
 	}
 }
 

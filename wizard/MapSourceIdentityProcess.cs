@@ -68,46 +68,22 @@ public sealed class MapSourceIdentityProcess : IMapSourceIdentityProvider
     }
 
     public static IMapSourceIdentityProvider DeferredForToolsDirectory(
-        string toolsDirectory) => new DeferredToolsProvider(toolsDirectory);
+        string toolsDirectory, string? overlayDirectory = null) => new DeferredToolsProvider(toolsDirectory, overlayDirectory);
 
     public async Task<MapSourceObservation> ComputeAsync(
-        string datDirectory, CancellationToken cancellationToken)
+        string datDirectory, CancellationToken cancellationToken) =>
+        await ComputeAsync(datDirectory, null, cancellationToken);
+
+    private async Task<MapSourceObservation> ComputeAsync(
+        string datDirectory, string? overlayDirectory, CancellationToken cancellationToken)
     {
-        if (Path.IsPathFullyQualified(_executable) && !File.Exists(_executable))
-        {
-            throw new FileNotFoundException(
-                "map source identity executable was not found", _executable);
-        }
-        ProcessStartInfo start = new()
-        {
-            FileName = _executable,
-            WorkingDirectory = _workingDirectory,
-        };
-        foreach (string argument in _prefixArguments)
-        {
-            start.ArgumentList.Add(argument);
-        }
-        start.ArgumentList.Add("--dat");
-        start.ArgumentList.Add(Path.GetFullPath(datDirectory));
-        start.ArgumentList.Add("map-source-identity");
-
-        BoundedProcessResult result = await BoundedProcessRunner.RunAsync(
-            start, MaximumObservationCharacters, MaximumDiagnosticCharacters,
-            MaximumDuration, "map source identity", cancellationToken);
-        if (result.ExitCode != 0)
-        {
-            string diagnostic = string.IsNullOrWhiteSpace(result.StandardError)
-                ? result.StandardOutput.Trim()
-                : result.StandardError.Trim();
-            throw new IOException("map source identity failed"
-                + (diagnostic.Length == 0 ? "" : $": {diagnostic}"));
-        }
-
+        string observationJson = await ObserveAsync(datDirectory, "map-source-identity",
+            MaximumDuration, cancellationToken, overlayDirectory);
         MapSourceObservation observation;
         try
         {
             observation = JsonSerializer.Deserialize<MapSourceObservation>(
-                result.StandardOutput,
+                observationJson,
                 new JsonSerializerOptions
                 {
                     MaxDepth = 32,
@@ -129,6 +105,93 @@ public sealed class MapSourceIdentityProcess : IMapSourceIdentityProvider
         return observation;
     }
 
+    internal async Task<string> ComputeWorldSourceAsync(string datDirectory, string? overlayDirectory,
+        CancellationToken cancellationToken)
+    {
+        string identity = (await ObserveAsync(datDirectory, "world-source-identity",
+            TimeSpan.FromSeconds(60), cancellationToken, overlayDirectory)).Trim();
+        if (!WorldSetManifest.IsSourceIdentity(identity))
+        {
+            throw new InvalidDataException("world source identity returned invalid DAT iterations");
+        }
+        return identity;
+    }
+
+    internal async Task<(string Terrain, string Control)> ComputeMapTerrainAsync(
+        string datDirectory, string? overlayDirectory, CancellationToken cancellationToken)
+    {
+        string identity = await ObserveAsync(datDirectory, "map-terrain-identity",
+            MaximumDuration, cancellationToken, overlayDirectory);
+        string[] parts = identity.Trim().Split('-');
+        if (parts.Length != 2 || !parts.All(IsSha256))
+        {
+            throw new InvalidDataException("map terrain identity returned invalid digests");
+        }
+        return (parts[0], parts[1]);
+    }
+
+    private async Task<string> ObserveAsync(string datDirectory, string command,
+        TimeSpan timeout, CancellationToken cancellationToken, string? overlayDirectory = null)
+    {
+        if (Path.IsPathFullyQualified(_executable) && !File.Exists(_executable))
+        {
+            throw new FileNotFoundException("DAT source identity executable was not found", _executable);
+        }
+        ProcessStartInfo start = new()
+        {
+            FileName = _executable,
+            WorkingDirectory = _workingDirectory,
+        };
+        foreach (string argument in _prefixArguments)
+        {
+            start.ArgumentList.Add(argument);
+        }
+        start.ArgumentList.Add("--dat");
+        start.ArgumentList.Add(Path.GetFullPath(datDirectory));
+        if (overlayDirectory is not null)
+        {
+            start.ArgumentList.Add("--dat-overlay");
+            start.ArgumentList.Add(overlayDirectory);
+        }
+        start.ArgumentList.Add(command);
+
+        BoundedProcessResult result = await BoundedProcessRunner.RunAsync(start, MaximumObservationCharacters,
+            MaximumDiagnosticCharacters, timeout, command, cancellationToken);
+        if (result.ExitCode != 0)
+        {
+            string diagnostic = string.IsNullOrWhiteSpace(result.StandardError)
+                ? result.StandardOutput.Trim()
+                : result.StandardError.Trim();
+            throw new IOException($"{command} failed" + (diagnostic.Length == 0 ? "" : $": {diagnostic}"));
+        }
+        return result.StandardOutput;
+    }
+
+    internal static string? LastServerOverlay(string cacheDirectory)
+    {
+        string overlayRoot = Path.Combine(cacheDirectory, "dat-overlay");
+        try
+        {
+            string marker = Path.Combine(overlayRoot, "last-server");
+            if (new FileInfo(marker).Length > 512)
+            {
+                return null;
+            }
+            string server = File.ReadAllText(marker).Trim();
+            if (server.Length == 0 || server.All(character => character == '.')
+                || server.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            {
+                return null;
+            }
+            string directory = Path.Combine(overlayRoot, server);
+            return Directory.Exists(directory) ? directory : null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     internal static bool IsSha256(string value) =>
         value.Length == 64 && value.All(character =>
             character is >= '0' and <= '9' or >= 'a' and <= 'f');
@@ -136,18 +199,20 @@ public sealed class MapSourceIdentityProcess : IMapSourceIdentityProvider
     private sealed class DeferredToolsProvider : IMapSourceIdentityProvider
     {
         private readonly string _toolsDirectory;
+        private readonly string? _overlayDirectory;
         private MapSourceIdentityProcess? _process;
 
-        public DeferredToolsProvider(string toolsDirectory)
+        public DeferredToolsProvider(string toolsDirectory, string? overlayDirectory)
         {
             _toolsDirectory = Path.GetFullPath(toolsDirectory);
+            _overlayDirectory = overlayDirectory;
         }
 
         public Task<MapSourceObservation> ComputeAsync(
             string datDirectory, CancellationToken cancellationToken)
         {
             _process ??= ForToolsDirectory(_toolsDirectory);
-            return _process.ComputeAsync(datDirectory, cancellationToken);
+            return _process.ComputeAsync(datDirectory, _overlayDirectory, cancellationToken);
         }
     }
 }

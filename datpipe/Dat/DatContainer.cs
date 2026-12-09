@@ -49,6 +49,8 @@ internal sealed class DatContainer : IDisposable
     private readonly ConcurrentDictionary<uint, object> Cache = new();
     private readonly SafeFileHandle? OverlayHandle;
     private readonly Dictionary<uint, long> OverlayOffsets = new();
+    private readonly DatEntry? InstalledIterationRecord;
+    private readonly uint HighestAppliedIteration;
 
     private DatContainer(string path, SafeFileHandle handle, string? overlayDirectory)
     {
@@ -71,12 +73,16 @@ internal sealed class DatContainer : IDisposable
         {
             LoadDirectory(rootOffset, depth: 0);
         }
+        if (Entries.TryGetValue(IterationRecordId, out DatEntry iterationRecord))
+        {
+            InstalledIterationRecord = iterationRecord;
+        }
         if (overlayDirectory is not null && File.Exists(DatOverlay.FileFor(overlayDirectory, path)))
         {
             // The client appends to the overlay while it runs; sharing writes lets the export read it then.
             OverlayHandle = File.OpenHandle(DatOverlay.FileFor(overlayDirectory, path), FileMode.Open, FileAccess.Read,
                 FileShare.ReadWrite | FileShare.Delete, FileOptions.RandomAccess);
-            ApplyOverlay(DatOverlay.Read(OverlayHandle));
+            ApplyOverlay(DatOverlay.Read(OverlayHandle, out HighestAppliedIteration));
         }
     }
 
@@ -121,6 +127,21 @@ internal sealed class DatContainer : IDisposable
     /// the iteration, its negation, and 1 on the DATs seen), or 0 when the file has no such record.</summary>
     public int Iteration =>
         TryReadBytes(IterationRecordId) is { Length: >= 4 } record ? BinaryPrimitives.ReadInt32LittleEndian(record) : 0;
+
+    /// <summary>Highest installed or completed patch iteration, matching the native DDD client.</summary>
+    public uint EffectiveIteration
+    {
+        get
+        {
+            if (InstalledIterationRecord is not DatEntry entry)
+            {
+                return HighestAppliedIteration;
+            }
+            byte[] stored = ReadChain(entry.Offset, checked((int)entry.Size));
+            byte[] record = entry.IsCompressed ? Decompress(IterationRecordId, stored) : stored;
+            return Math.Max(DatIterationSet.ReadHighest(record), HighestAppliedIteration);
+        }
+    }
 
     /// <summary>Open a DAT, with the records in <paramref name="overlayDirectory"/>'s overlay for it laid over.</summary>
     public static DatContainer Open(string path, string? overlayDirectory = null)

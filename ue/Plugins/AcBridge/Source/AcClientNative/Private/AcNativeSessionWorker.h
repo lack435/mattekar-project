@@ -82,6 +82,7 @@ public:
 	uint32 Run() override;
 	void Stop() override;
 	bool IsFinished() const { return bFinished.load(); }
+	const FString& GetDatDirectory() const { return DatDirectory; }
 	const AcCore::FClientRuleProfile& GetClientRules() const { return ClientRules; }
 	bool RequestCharacterLogoff();
 	bool RequestEnter(uint32 CharacterId);
@@ -424,6 +425,7 @@ private:
 	void ObserveInventory(const AcCore::FInboundMessage& Message);
 	void ResumeInventoryWield(double Now);
 	void ObserveRemoteMovementLocked(const AcCore::FInboundMessage& Message, double Now, bool bAfterPhysics);
+	void UpdateObjectVisibilityLocked(uint32 PlayerCell, double Now);
 	void AdvanceMovement(double Now, bool bEndBeforeSmartBox);
 	void ApplyMovementInput(const FAcNativeMovementInput& Input, double Time);
 	void ApplyMovementAction(EAcNativeMovementAction Action, double Now);
@@ -679,6 +681,7 @@ private:
 	FAcOriginalViewFollow ViewerFollow; // Transport thread.
 	uint32 AppliedViewerResetSequence = 0; // Transport thread.
 	double MovementSnapshotSeconds = 0.0; // UpdateMutex.
+	double NextObjectVisibilityCheck = 0.0;
 	std::vector<AcCore::FRemoteMovementSnapshot> RemoteMovementSnapshot;
 	mutable FAcNativeCreatureDeath CreatureDeath;
 	std::vector<AcCore::FRemoteObjectAttachment> AttachmentSnapshot;

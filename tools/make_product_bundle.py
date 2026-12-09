@@ -12,6 +12,7 @@ import glob
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -29,11 +30,6 @@ import third_party_notices  # noqa: E402
 from tools.biome import canyon_tier, canyon_tile, obsidian_tier, tundra_tier, wetland_tier  # noqa: E402
 from tools.biome import desert_coast_tier  # noqa: E402
 from tools.biome import barren_mountains_tier  # noqa: E402
-from tools.rendition import biome_coverage_tier_v1 as biome_coverage  # noqa: E402
-from tools.rendition import biome_family_dressing_tier_v1 as biome_family_dressing  # noqa: E402
-from tools.rendition import biome_ground_fields_tier_v1 as biome_ground_fields  # noqa: E402
-from tools.rendition import biome_town_wear_tier_v1 as biome_town_wear  # noqa: E402
-from tools.rendition import meshrep_cache_v1 as meshrep_cache  # noqa: E402
 from tools.rendition import classic_runtime_policy_v1 as classic_runtime_policy  # noqa: E402
 from tools.rendition import production_pack_v1 as production  # noqa: E402
 
@@ -69,14 +65,14 @@ BASE_GAME_EXCLUDE_PATHS = (
 
 # Root-level tools imported by the runtime processor. Package modules are listed
 # separately so the bundle does not inherit unrelated developer utilities.
-BUNDLED_TOOL_FILES = ("content_pipeline_contract.py",)
+BUNDLED_TOOL_FILES = ("commit_charge.py", "content_pipeline_contract.py")
 BUNDLED_TOOL_DIRS = (
     "biome", "map", "terrain_conformance", "water",
 )
 # Maintainer-only tools inside a bundled directory: map publication talks to the project's
 # hosting, is not part of the published source, and no player install runs it.
 BUNDLED_TOOL_DIR_EXCLUDES = {
-    "map": ("publish_map_r2.py", "certify_map_publication_*.py"),
+    "map": ("publish_map_r2.py", "publish_world_map.py", "certify_map_publication_*.py"),
 }
 BUNDLED_TOOL_DATA_FILES = (
     os.path.join("product_data", "audio-interface-catalog-v1.json"),
@@ -250,12 +246,12 @@ def _copy_base_game(staged: str, out: str) -> None:
     exclude_paths = [os.path.join(staged, relative) for relative in BASE_GAME_EXCLUDE_PATHS]
     staged_rendition = os.path.join(staged, "Mattekar", "Content", "Mattekar", "Rendition")
     if os.path.isdir(staged_rendition):
+        world_directories = {tier.DIRECTORY_NAME for tier in production.BASE_TIERS} | {"WorldSets"}
         exclude_paths.extend(
             os.path.join(staged_rendition, name)
             for name in os.listdir(staged_rendition)
-            if name.startswith(".Base") or name.startswith(".MeshRepCache")
-            or name.startswith(".BiomeCoverage") or name.startswith(".BiomeFamilyDressing")
-            or name.startswith(".BiomeGroundFields")
+            if name in world_directories or name.startswith(".Base")
+            or any(name.startswith(f".{directory}.") for directory in world_directories)
         )
     p.copytree_filtered(
         staged, os.path.join(out, "game"), exclude_files=BASE_GAME_EXCLUDE_FILES,
@@ -267,118 +263,8 @@ def _copy_base_game(staged: str, out: str) -> None:
         p.die("base game payload contains retired DAT-derived pakchunk1 files")
 
 
-def _require_current_meshrep_cache(repo: str, out: str) -> None:
-    """Refuse to bundle a shipped meshrep cache authored by another builder version.
-
-    The stage step applies the same check when it mirrors the project cache, but the bundle
-    is assembled from a stage that may predate a builder bump, and a stale tier binds and
-    validates cleanly while the new runtime misses every entry (issue #1182)."""
-    cache = meshrep_cache.installed_cache_directory(
-        Path(out) / "game" / "Mattekar" / "Content")
-    if not os.path.lexists(cache):
-        return
-    try:
-        marker = meshrep_cache.read_version_marker(cache)
-        expected = meshrep_cache.source_versions(Path(repo))
-    except meshrep_cache.MeshRepCacheError as exc:
-        p.die(f"staged meshrep cache cannot be bundled: {exc}")
-    if marker != expected:
-        p.die(
-            f"staged meshrep cache was authored for builder v{marker.builder_version} file "
-            f"v{marker.file_version}; the source compiles builder v{expected.builder_version} "
-            f"file v{expected.file_version}. Re-run AcBridgeEditor.AcMeshRepPrecompute and "
-            "restage before bundling.")
-
-
-def _require_current_biome_coverage(repo: str, out: str) -> None:
-    """Refuse to bundle a biome coverage tier baked for another format, recipe, or chunk side
-    (issue #1295), or against other ground-cover regions (ADR 0049): a stale tier binds and
-    validates cleanly while every chunk open fails or the ground cover lags its regions."""
-    tier = biome_coverage.installed_cache_directory(
-        Path(out) / "game" / "Mattekar" / "Content")
-    if not os.path.lexists(tier):
-        return
-    try:
-        marker = biome_coverage.read_version_marker(tier)
-        expected = biome_coverage.source_versions(Path(repo))
-    except biome_coverage.BiomeCoverageTierError as exc:
-        p.die(f"staged biome coverage tier cannot be bundled: {exc}")
-    if marker != expected:
-        p.die(
-            f"staged biome coverage tier was baked as {marker.describe()}; the producer and "
-            f"regions give {expected.describe()}. Re-run compact_coverage_v1.py --tier and restage.")
-
-
-def _require_current_biome_family_dressing(repo: str, out: str) -> None:
-    """Refuse to bundle a family dressing tier baked for another format, recipe, chunk side or
-    ground-cover regions (issues #1295, #2484), as for the coverage tier."""
-    tier = biome_family_dressing.installed_cache_directory(
-        Path(out) / "game" / "Mattekar" / "Content")
-    if not os.path.lexists(tier):
-        return
-    try:
-        marker = biome_family_dressing.read_version_marker(tier)
-        expected = biome_family_dressing.source_versions(Path(repo))
-    except biome_family_dressing.BiomeFamilyDressingTierError as exc:
-        p.die(f"staged biome family dressing tier cannot be bundled: {exc}")
-    if marker != expected:
-        p.die(
-            f"staged biome family dressing tier was baked as {marker.describe()}; the producer and "
-            f"regions give {expected.describe()}. Re-run family_dressing_v1.py --tier and restage.")
-
-
-def _require_current_biome_ground_fields(repo: str, out: str) -> None:
-    """Refuse to bundle a ground-cover field tier baked for another ACBG format, raster
-    revision or set of ground-cover regions (ADR 0049), as for the coverage tier."""
-    tier = biome_ground_fields.installed_cache_directory(
-        Path(out) / "game" / "Mattekar" / "Content")
-    if not os.path.lexists(tier):
-        return
-    try:
-        marker = biome_ground_fields.read_version_marker(tier)
-        expected = biome_ground_fields.source_versions(Path(repo))
-    except biome_ground_fields.BiomeGroundFieldsTierError as exc:
-        p.die(f"staged biome ground fields tier cannot be bundled: {exc}")
-    if marker != expected:
-        p.die(
-            f"staged biome ground fields tier was baked as {marker.describe()}; the producer and "
-            f"regions give {expected.describe()}. Re-run ground_cover_fields_v1.py --tier and "
-            "restage.")
-
-
-def _require_current_biome_town_wear(repo: str, out: str) -> None:
-    """Refuse to bundle a town wear tier baked for another ACBW format, wear recipe or world
-    town index (issue #2620), as for the coverage tier."""
-    tier = biome_town_wear.installed_cache_directory(
-        Path(out) / "game" / "Mattekar" / "Content")
-    if not os.path.lexists(tier):
-        return
-    from tools.biome import town_wear
-    try:
-        marker = biome_town_wear.read_version_marker(tier)
-        expected = biome_town_wear.source_versions(Path(repo))
-        # The chunk binds the world inputs it was routed from; they must be the repo's current ones.
-        stale = town_wear.stale_inputs(
-            Path(tier) / biome_town_wear.chunk_file_name(0x0000, expected.chunk_side),
-            {key: Path(repo) / value for key, value in town_wear.WORLD_PATHS.items()})
-    except (biome_town_wear.BiomeTownWearTierError, ValueError, OSError) as exc:
-        p.die(f"staged biome town wear tier cannot be bundled: {exc}")
-    if marker != expected:
-        p.die(
-            f"staged biome town wear tier was baked as {marker.describe()}; the producer and "
-            f"town index give {expected.describe()}. Re-run town_wear.py tier and restage.")
-    if stale:
-        p.die(f"staged biome town wear tier was baked from other {', '.join(stale)} inputs than "
-              "the repo's; re-run the refresh's town wear bake and restage.")
-
-
 def _publish_base_identity(repo: str, out: str) -> str:
     """Bind the copied Shipping containers to the loose Base metadata the installer needs."""
-    _require_current_meshrep_cache(repo, out)
-    _require_current_biome_coverage(repo, out)
-    _require_current_biome_family_dressing(repo, out)
-    _require_current_biome_ground_fields(repo, out)
-    _require_current_biome_town_wear(repo, out)
     content_root = os.path.join(out, "game", "Mattekar", "Content")
     # Ship the Base a player installation runs from (the Classic runtime policy in place of the
     # authored one). An in-place (ADR 0047) install only compares its Base against this and
@@ -714,7 +600,7 @@ def shipped_plugins(receipt_path: str) -> dict:
     }
 
 
-def write_mod_kit(source: str, engine_version: str, commit: str, out_zip: str) -> None:
+def _write_mod_kit(out_zip: str | Path, engine_version: str, commit: str, read) -> None:
     """The mod kit (ADR 0050 section 2): the release data a UI mod's DLC cook is based on, and
     modkit.json naming the engine that cooked the release. Deterministic: fixed entry order,
     times and attributes, so the same release data makes the same archive."""
@@ -728,8 +614,11 @@ def write_mod_kit(source: str, engine_version: str, commit: str, out_zip: str) -
             kit.writestr(entry, data)
         add("modkit.json", (json.dumps(info, indent=2) + "\n").encode("ascii"))
         for name in MOD_KIT_FILES:
-            with open(os.path.join(source, *name.split("/")), "rb") as stream:
-                add(name, stream.read())
+            add(name, read(name))
+
+
+def write_mod_kit(source: str, engine_version: str, commit: str, out_zip: str) -> None:
+    _write_mod_kit(out_zip, engine_version, commit, lambda name: (Path(source) / name).read_bytes())
 
 
 def _require_mod_kit_source(repo: str) -> None:
@@ -856,6 +745,12 @@ def _require_size_budget(staged: str) -> None:
           f"{report['packages']:,} packages; within the size budget")
 
 
+def source_record(commit: str, rehearsal: bool = False) -> str:
+    notice = ("REHEARSAL BUILD -- not for distribution. The commit below was not "
+              "verified as published.\n") if rehearsal else ""
+    return f"{notice}Source: {p.MATTEKAR_REPOSITORY_URL} at commit {commit}\n"
+
+
 def build(out: str | None = None, python_version: str = DEFAULT_PYTHON_VERSION,
           python_cache: str | None = None, rehearsal: bool = False) -> str:
     """Assemble the player bundle. `rehearsal` measures a commit that has no published
@@ -952,10 +847,7 @@ def build(out: str | None = None, python_version: str = DEFAULT_PYTHON_VERSION,
         _rm(path)
     shutil.copy2(os.path.join(repo, "datpipe", "README.md"), os.path.join(out, "datpipe", "README.md"))
     with open(os.path.join(out, SOURCE_RECORD), "w", encoding="ascii") as stream:
-        if rehearsal:
-            stream.write("REHEARSAL BUILD -- not for distribution. The commit below was not "
-                         "verified as published.\n")
-        stream.write(f"Source: {p.MATTEKAR_REPOSITORY_URL} at commit {mattekar_source}\n")
+        stream.write(source_record(mattekar_source, rehearsal))
 
     p.log(f"product: embeddable CPython {python_version}...")
     python_zip = os.path.join(python_cache, f"python-{python_version}-embed-amd64.zip")
@@ -987,13 +879,29 @@ def build(out: str | None = None, python_version: str = DEFAULT_PYTHON_VERSION,
 def main() -> None:
     parser = argparse.ArgumentParser(description="Assemble the shippable Mattekar player bundle.")
     parser.add_argument("--out", default=None)
-    parser.add_argument("--python-version", default=DEFAULT_PYTHON_VERSION)
+    parser.add_argument("--python-version", default=None)
     parser.add_argument("--python-cache", default=None)
-    parser.add_argument("--rehearsal", action="store_true",
-                        help="measure an unpublished commit: skip the public source "
-                             "check and mark the bundle unpublishable")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--rehearsal", action="store_true",
+                      help="measure an unpublished commit: skip the public source "
+                           "check and mark the bundle unpublishable")
+    # The source snapshot carries the regular builder without the maintainer release tools.
+    parser.set_defaults(from_rehearsal=None)
+    if (Path(TOOLS_DIR) / "release_reuse.py").is_file():
+        mode.add_argument("--from-rehearsal", type=Path, metavar="FOLDER",
+                          help="reuse a passed Shipping rehearsal of this commit and its inputs")
     args = parser.parse_args()
-    build(args.out, args.python_version, args.python_cache, args.rehearsal)
+    if args.from_rehearsal is not None:
+        if args.python_version or args.python_cache:
+            parser.error("--from-rehearsal copies the rehearsed Python runtime as built")
+        import release_reuse
+        from player_release_format import ReleaseError
+        try:
+            release_reuse.build(args.from_rehearsal, Path(args.out or os.path.join(p.DIST, "product-bundle")))
+        except (ReleaseError, OSError, ValueError, subprocess.CalledProcessError) as exc:
+            p.die(f"cannot reuse the rehearsal: {exc}")
+    else:
+        build(args.out, args.python_version or DEFAULT_PYTHON_VERSION, args.python_cache, args.rehearsal)
 
 
 if __name__ == "__main__":

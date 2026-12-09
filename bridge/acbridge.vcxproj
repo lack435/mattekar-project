@@ -326,6 +326,7 @@
     <ClInclude Include="src\magic_capture_policy.h" />
     <ClInclude Include="..\shared\include\magic_combat_text.h" />
     <ClInclude Include="src\material_source.h" />
+    <ClInclude Include="src\object_placement.h" />
     <ClInclude Include="src\object_table.h" />
     <ClInclude Include="src\particle_visual_state.h" />
     <ClInclude Include="src\playback_seq.h" />

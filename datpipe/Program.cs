@@ -182,6 +182,9 @@ internal static partial class Program
           datpipe [--dat <dir>] export-landblock <id> [--out <dir>]   export a landblock's terrain heightmesh (needs the client closed)
             datpipe [--dat <dir>] terrain-stats                                     count land landblocks + world extent (scopes the full-world terrain export)
             datpipe [--dat <dir>] map-source-identity                               compute ADR 0026 compatibility identity directly from retail records without exports
+            datpipe [--dat <dir>] world-source-identity                             print the portal-cell-language iteration tuple
+            datpipe [--dat <dir>] map-terrain-identity                              print the normalized map terrain and control digests
+            datpipe [--dat <dir>] export-map-placements [--out <dir>]              write the map's static placement records
           datpipe [--dat <dir>] envcell-stats                                     count dungeon/interior EnvCells + unique Environments (scopes the dungeon import, ADR 0003 P3)
           datpipe [--dat <dir>] export-terrain-world [--control-res N=128] [--out <dir>]  emit full-world terrain + per-landblock control blobs the UE runtime streams (ADR 0003)
           datpipe [--dat <dir>] bake-original-view-terrain <block> <radius> <retail preference 0..4> [--legacy-bc1] --out <dir>  bake local Original View comparison tiles

@@ -7,7 +7,6 @@
 #include "AcCore/AcUiLayoutState.h"
 #include "AcInventoryRetailLayout.h"
 #include "AcNativeAllegianceTitles.h"
-#include "AcOriginalViewUiLayout.h"
 #include "AcPaperDollPortrait.h"
 #include "Algo/Compare.h"
 #include "Engine/Texture2D.h"
@@ -15,10 +14,8 @@
 #include "ImageCore.h"
 #include "ImageUtils.h"
 #include "Kit/AcUiItemSlot.h"
-#include "Misc/Paths.h"
 #include "TextureResource.h"
 #include <algorithm>
-#include <filesystem>
 #include <memory>
 #include <string>
 
@@ -64,18 +61,18 @@ static const AcCore::FUiLayoutElement* FindRetailElementById(const AcCore::FUiLa
 	return nullptr;
 }
 
-TSharedPtr<FAcRetailUiLibrary> FAcRetailUiLibrary::Open(const FString& Directory)
+TSharedPtr<FAcRetailUiLibrary> FAcRetailUiLibrary::Open(const AcOriginalView::FDatSource& Source)
 {
-	if (Directory.IsEmpty())
+	if (Source.Directory.IsEmpty())
 	{
 		return nullptr;
 	}
 	TSharedPtr<FAcRetailUiLibrary> Library = MakeShared<FAcRetailUiLibrary>();
-	const std::filesystem::path Root(*Directory);
-	if (!Library->Portal.Open(Root / "client_portal.dat") || !Library->Language.Open(Root / "client_local_English.dat")
+	if (!Source.Open(Library->Portal, TEXT("client_portal.dat")) ||
+		!Source.Open(Library->Language, TEXT("client_local_English.dat"))
 		|| !Library->Portal.ReadBytes(GAcUiMasterPropertyId, Library->PropertyTable))
 	{
-		UE_LOG(LogAcBridge, Warning, TEXT("Original View retail UI art unavailable: the DATs in %s did not open."), *Directory);
+		UE_LOG(LogAcBridge, Warning, TEXT("Original View retail UI art unavailable: the DATs in %s did not open."), *Source.Directory);
 		return nullptr;
 	}
 	return Library;
@@ -1288,6 +1285,9 @@ namespace
 			AllegianceTitles.LoadInstalled(DatDirectory);
 		}
 
+		const AcCore::FUiLayoutDat* FindRetailLayout(uint32 LayoutId) const override { return Library->FindLayout(LayoutId); }
+		const AcCore::FUiSurface* FindRetailEnumImage(uint32 Category, uint32 Value) const override { return Library->FindEnumImage(Category, Value); }
+
 		FAcUiItemArt ResolveItemArt(const FAcUiInventoryItem& Item, EAcOriginalViewItemArtUse Use) const override
 		{
 			return GetDefault()->ResolveItemArt(Item, Use);
@@ -1484,15 +1484,16 @@ namespace
 	};
 }
 
+TSharedRef<const IAcOriginalViewUiAppearance> AcOriginalView::LoadUiAppearance(const FDatSource& Source)
+{
+	const TSharedPtr<FAcRetailUiLibrary> Library = FAcRetailUiLibrary::Open(Source);
+	return Library ? TSharedRef<const IAcOriginalViewUiAppearance>(
+		MakeShared<FRetailOriginalViewUiAppearance>(Library.ToSharedRef(), Source.Directory)) : IAcOriginalViewUiAppearance::GetDefault();
+}
+
 TSharedRef<const IAcOriginalViewUiAppearance> IAcOriginalViewUiAppearance::GetRetail()
 {
-	static TSharedPtr<const IAcOriginalViewUiAppearance> Retail;
-	if (!Retail)
-	{
-		const FString Directory = FindOriginalViewDatDirectory(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()));
-		const TSharedPtr<FAcRetailUiLibrary> Library = FAcRetailUiLibrary::Open(Directory);
-		Retail = Library ? MakeShared<FRetailOriginalViewUiAppearance>(Library.ToSharedRef(), Directory)
-			: TSharedPtr<const IAcOriginalViewUiAppearance>(GetDefault());
-	}
-	return Retail.ToSharedRef();
+	static const TSharedRef<const IAcOriginalViewUiAppearance> Retail =
+		AcOriginalView::LoadUiAppearance(AcOriginalView::FDatSource::Resolve(nullptr));
+	return Retail;
 }

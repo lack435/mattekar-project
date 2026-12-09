@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -673,6 +674,61 @@ class SyncCheckoutsTests(unittest.TestCase):
             editor_open=False, branch="feat/wip", status=" M tools/x.py\n")
         self.assertEqual([["git", "pull", "--ff-only"]], steps)
         self.assertTrue(engine_synced)
+
+
+class ShippingPrewarmTests(unittest.TestCase):
+    def prewarm(self, *, editor_open=False, dirty=False, engine_behind=False):
+        def git(args, *, cwd, **_kwargs):
+            if args[1] == "status":
+                stdout = " M file\n" if dirty and cwd == setup_and_refresh.REPO else ""
+            elif args[1] == "branch":
+                stdout = "main\n" if cwd == setup_and_refresh.REPO else "release\n"
+            else:
+                stdout = "abc\ndef\n" if engine_behind and cwd == setup_and_refresh.ENGINE else "abc\nabc\n"
+            return mock.Mock(stdout=stdout)
+
+        with mock.patch.object(setup_and_refresh.cookless_pack, "_editor_holds_project", return_value=editor_open), \
+                mock.patch.object(setup_and_refresh.subprocess, "run", side_effect=git), \
+                mock.patch.object(setup_and_refresh.run_ubt, "invocation", return_value=(["ubt"], {"UBA": "path"})) as ubt, \
+                mock.patch.object(setup_and_refresh, "run_step", return_value=0) as run_step:
+            setup_and_refresh.prewarm_shipping()
+        return ubt, run_step
+
+    def test_clean_synced_trees_run_only_the_release_build_targets(self):
+        ubt, run_step = self.prewarm()
+        arguments = [call.args[1] for call in ubt.call_args_list]
+        remote_ini = f"-remoteini={os.path.dirname(setup_and_refresh.UPROJECT)}"
+        self.assertEqual(arguments, [
+            ["Mattekar", "Win64", "Shipping", f"-Project={setup_and_refresh.UPROJECT}", remote_ini, "-WaitMutex"],
+            ["BootstrapPackagedGame", "Win64", "Shipping", "-WaitMutex"],
+            ["CrashReportClient", "Win64", "Shipping", remote_ini, "-WaitMutex"],
+        ])
+        self.assertEqual([call.args[1] for call in run_step.call_args_list], [["ubt"]] * 3)
+        self.assertTrue(all(call.kwargs["env"] == {"UBA": "path"} for call in run_step.call_args_list))
+
+    def test_editor_or_unsynced_work_skips_compile(self):
+        for mismatch in ({"editor_open": True}, {"dirty": True}, {"engine_behind": True}):
+            with self.subTest(mismatch=mismatch):
+                ubt, run_step = self.prewarm(**mismatch)
+                ubt.assert_not_called()
+                run_step.assert_not_called()
+
+    def test_the_editor_probe_failing_or_timing_out_skips_prewarm(self):
+        for failure in (subprocess.CalledProcessError(1, "powershell"), subprocess.TimeoutExpired("powershell", 25)):
+            with self.subTest(failure=failure), \
+                    mock.patch.object(setup_and_refresh.cookless_pack.subprocess, "run", side_effect=failure) as probe, \
+                    mock.patch.object(setup_and_refresh.run_ubt, "invocation") as ubt:
+                setup_and_refresh.prewarm_shipping()
+            self.assertTrue(probe.call_args.kwargs["check"])
+            ubt.assert_not_called()
+
+    def test_best_effort_editor_probe_warns_and_proceeds_on_failure(self):
+        failure = subprocess.CalledProcessError(1, "powershell")
+        with mock.patch.object(setup_and_refresh.cookless_pack.subprocess, "run", side_effect=failure) as probe, \
+                mock.patch("builtins.print") as warning:
+            self.assertFalse(setup_and_refresh.cookless_pack._editor_holds_project())
+        self.assertTrue(probe.call_args.kwargs["check"])
+        self.assertIn("could not check for a running editor", warning.call_args.args[0])
 
 
 if __name__ == "__main__":

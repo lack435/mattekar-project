@@ -1,8 +1,13 @@
 #include "AcNativeChatRooms.h"
 
 #include "AcCore/AcByteReader.h"
+#include "AcCore/AcInboundMessages.h"
+#include "AcCore/AcPlayerStateActions.h"
 #include "AcCore/AcTurbineChat.h"
 #include "Containers/StringConv.h"
+
+static constexpr uint32 EnteredChatRoomNotice = 0x051B;
+static constexpr uint32 LeftChatRoomNotice = 0x051C;
 
 namespace
 {
@@ -62,6 +67,41 @@ uint32 AcResolveNativeRoom(const AcCore::FChatRoomTracker& Tracker, EAcNativeCha
 	const bool bEligible = Definition->ListenOption == INDEX_NONE
 		? bOlthoi : (OptionBits & (uint64{1} << Definition->ListenOption)) != 0;
 	return bEligible ? Tracker.*Definition->Id : 0;
+}
+
+bool AcObserveNativeRoomMembership(const AcCore::FInboundMessage& Message, uint32 CharacterId,
+	AcCore::FChatRoomTracker& InOutTracker, AcCore::FPlayerStateActions* PlayerState)
+{
+	if (!CharacterId)
+	{
+		return false;
+	}
+	const AcCore::FCommunicationEvent* Event = std::get_if<AcCore::FCommunicationEvent>(&Message.Payload);
+	if (!Event || (Event->Envelope && Event->Envelope->ObjectId != CharacterId))
+	{
+		return false;
+	}
+	if (const AcCore::FChatRoomTracker* Tracker = std::get_if<AcCore::FChatRoomTracker>(&Event->Payload))
+	{
+		InOutTracker = *Tracker;
+		return false;
+	}
+	if (PlayerState && Event->Type == AcCore::ECommunicationEventType::WeenieErrorWithString)
+	{
+		const AcCore::FCommunicationError& Notice = std::get<AcCore::FCommunicationError>(Event->Payload);
+		if (Notice.ErrorCode == EnteredChatRoomNotice || Notice.ErrorCode == LeftChatRoomNotice)
+		{
+			const FUTF8ToTCHAR Channel(Notice.Text.data(), static_cast<int32>(Notice.Text.size()));
+			const int32 OptionId = AcNativeRoomListenOption(AcFindNativeRoomByName(
+				FStringView(Channel.Get(), Channel.Length())));
+			if (OptionId != INDEX_NONE && PlayerState->ObservePlayerOption(static_cast<uint32>(OptionId),
+				Notice.ErrorCode == EnteredChatRoomNotice))
+			{
+				return true;
+			}
+		}
+	}
+	return false;
 }
 
 static FString FromRoomText(const std::u16string& Text)

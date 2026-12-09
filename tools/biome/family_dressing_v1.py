@@ -765,6 +765,7 @@ def build(
 def build_tier(
     source_path: Path, footprint_path: Path, control_path: Path, tier_directory: Path, *,
     chunk_side: int | None = None, workers: int | None = None, region_directory: Path | None = None,
+    town_index_path: Path | None = None,
 ) -> dict[str, object]:
     """Bake the whole exterior world as the shipped Base tier: one ACBK chunk file per canonical
     `chunk_side` region tiling the 255x255 world, plus the tier version marker, exactly as
@@ -785,7 +786,7 @@ def build_tier(
         if name not in wanted:
             (tier_directory / name).unlink()
     inputs = compact.Inputs(source_path, footprint_path, control_path, region_words(0x0000, WORLD_SIDE),
-                            region_directory)
+                            region_directory, town_index_path)
     reports = []
     pool_size = max(workers or compact.default_worker_count(), 1)
     try:
@@ -794,7 +795,7 @@ def build_tier(
             for index, origin in enumerate(origins):
                 report = _build_region(
                     inputs, scratch, origin_word=origin, side=chunk_side, workers=workers,
-                    write_report=False, pool=(executor, pool_size),
+                    write_report=False, pool=(executor, pool_size), tier_chunk=True,
                 )
                 os.replace(scratch / "biome_family_dressing.acbk",
                            tier_directory / tier.chunk_file_name(origin, chunk_side))
@@ -846,6 +847,7 @@ def _build_region(
     inputs, output: Path, *, origin_word: int, side: int, workers: int | None,
     write_report: bool = True,
     pool: tuple[concurrent.futures.ProcessPoolExecutor, int] | None = None,
+    tier_chunk: bool = False,
 ) -> dict[str, object]:
     """`pool` is a shared (executor, size) from compact.block_pool; without one the region
     starts its own."""
@@ -939,14 +941,18 @@ def _build_region(
         _fail("family dressing artifact exceeds the raw-byte limit")
     recipe = recipe_hash()
     classifier = family.classifier_hash()
+    payload_hash = payload_hasher.digest()
+    source_hash, scenery_hash, terrain_hash = (
+        compact.chunk_digests(entry_bytes, payload_hash) if tier_chunk else
+        (source.data_sha256, scenery.report_sha256, control.identity))
     artifact_identity = _sha(
-        b"MattekarBiomeFamilyDressingArtifactV1\0" + source.data_sha256 + scenery.report_sha256
-        + control.identity + classifier + recipe,
+        b"MattekarBiomeFamilyDressingArtifactV1\0" + source_hash + scenery_hash
+        + terrain_hash + classifier + recipe,
     )
     header = HEADER.pack(
         MAGIC, VERSION, HEADER.size, file_bytes, origin_word, side, len(entries), ENTRY.size,
-        table_offset, len(table), payload_offset, source.data_sha256, scenery.report_sha256,
-        control.identity, classifier, recipe, payload_hasher.digest(),
+        table_offset, len(table), payload_offset, source_hash, scenery_hash,
+        terrain_hash, classifier, recipe, payload_hash,
     )
     temporary = artifact_path.with_suffix(".tmp")
     artifact_hasher = hashlib.sha256()

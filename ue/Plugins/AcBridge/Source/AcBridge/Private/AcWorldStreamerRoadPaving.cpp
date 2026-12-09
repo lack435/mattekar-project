@@ -93,6 +93,10 @@ bool UAcWorldStreamer::GetTerrainGridPositions(uint32 Word, TArray<FVector>& Out
 
 UMaterialInstanceDynamic* UAcWorldStreamer::FindTerrainSplatMid(uint32 Word) const
 {
+	if (UsesDatOutdoors(Word))
+	{
+		return nullptr;
+	}
 	const TWeakObjectPtr<AActor>* Actor = TerrainActors.Find(Word);
 	if (!Actor || !Actor->IsValid()) { return nullptr; }
 	if (const UStaticMeshComponent* Mesh = Cast<UStaticMeshComponent>(Actor->Get()->GetRootComponent()))

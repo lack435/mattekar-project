@@ -21,6 +21,8 @@ struct FAcNativeCombatStep
 	std::vector<uint8> Bytes;
 	const TCHAR* Notice = nullptr;
 	FAcNativeAttackRequestSnapshot Attack{};
+	// The stance Bytes asks for: the client takes it once sent (AcCore::SetSentPlayerCombatMode).
+	AcCore::ECombatMode SentMode = AcCore::ECombatMode::Unknown;
 };
 
 enum class EAcNativeStanceRequest : uint8
@@ -69,6 +71,20 @@ private:
 		std::optional<double> PressedDuringStanceChange;
 	};
 
+	enum class ESliderFollowUpStage : uint8
+	{
+		WaitForPreviousSwing,
+		WaitForChargedSwing,
+		Ready,
+	};
+
+	struct FSliderFollowUp
+	{
+		AcCore::FTargetedAttack Attack{};
+		AcCore::ECombatMode Mode = AcCore::ECombatMode::Unknown;
+		ESliderFollowUpStage Stage = ESliderFollowUpStage::WaitForChargedSwing;
+	};
+
 	void ClearAttackInput();
 	void ClearRepeatAttack();
 	void QueueCancel(const TCHAR* Reason);
@@ -91,9 +107,8 @@ private:
 	float DesiredPower = 0.5f;
 	float HeldRepeatCharge = 0.0f;
 	AcCore::FTargetedAttack LastAttack{};
-	AcCore::ECombatMode LastAttackMode = AcCore::ECombatMode::Unknown;
-	// A standard release charged past the slider is followed by the same request at the slider's power (#7147).
-	std::optional<AcCore::FTargetedAttack> SliderFollowUp;
+	// The melee follow-up waits for the server to start the charged swing.
+	std::optional<FSliderFollowUp> SliderFollowUp;
 	uint32 AttackHeight = AC_ATK_HEIGHT_MEDIUM;
 	uint32 ObservedSelection = 0;
 	uint32 UnansweredAttackTarget = 0;
@@ -102,6 +117,7 @@ private:
 	bool bInputHeld = false;
 	bool bAttackReplyPending = false;
 	bool bAttackInProgress = false;
+	bool bMeleeSwingInProgress = false;
 	// An attack or repeat cancel this client sent stays open until its AttackDone (retail's
 	// attackServerResponsePending). A press builds only once it clears. The server's own repeat swings leave it clear,
 	// so a press during a repeat charges at once (#7147).

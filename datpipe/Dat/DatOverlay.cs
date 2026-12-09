@@ -29,8 +29,9 @@ internal static class DatOverlay
         System.IO.Path.Combine(overlayDirectory, System.IO.Path.GetFileNameWithoutExtension(datPath) + ".ovl");
 
     /// <summary>Every id's last record; empty for a missing, short or foreign file.</summary>
-    public static Dictionary<uint, Record> Read(SafeFileHandle handle)
+    public static Dictionary<uint, Record> Read(SafeFileHandle handle, out uint highestAppliedIteration)
     {
+        highestAppliedIteration = 0;
         var records = new Dictionary<uint, Record>();
         var length = RandomAccess.GetLength(handle);
         var header = new byte[RecordHeaderBytes];
@@ -55,7 +56,11 @@ internal static class DatOverlay
             {
                 break;
             }
-            if (kind != KindIterationApplied)
+            if (kind == KindIterationApplied)
+            {
+                highestAppliedIteration = Math.Max(highestAppliedIteration, iteration);
+            }
+            else
             {
                 records[id] = new Record(payload, size, iteration, compressed != 0, kind == KindPurged);
             }

@@ -680,7 +680,8 @@ class _Inputs:
     with the whole-source classification masks and profiles computed once as well."""
 
     def __init__(self, source_path: Path, footprint_path: Path, control_path: Path,
-                 required_centers: tuple[int, ...], region_directory: Path | None = None):
+                 required_centers: tuple[int, ...], region_directory: Path | None = None,
+                 town_index_path: Path | None = None):
         self.source = production.read_source(
             source_path, expected_stream=None, required_centers=required_centers,
         )
@@ -701,7 +702,7 @@ class _Inputs:
         self.building_cells = production._global_mask_cells(self.source, "building_mask", 0)
         # Town care also measures from the world town index's destinations (issue #2620); the
         # tier markers bind the index read here.
-        self.town_index = town_index.load()
+        self.town_index = town_index.load(town_index_path)
         self.care_destinations = care_destinations(self.source, self.town_index, self.building_cells)
         # ADR 0049: the ground-cover regions the bake reads, rasterized once for every chunk.
         self.fields = ground_fields.load(region_directory)
@@ -738,6 +739,7 @@ def build_tier(
     chunk_side: int | None = None,
     workers: int | None = None,
     region_directory: Path | None = None,
+    town_index_path: Path | None = None,
 ) -> dict[str, object]:
     """Bake the whole exterior world as the shipped Base tier: one chunk file per canonical
     `chunk_side` region tiling the 255x255 world, plus the tier version marker.
@@ -767,7 +769,7 @@ def build_tier(
         if name not in wanted:
             (tier_directory / name).unlink()
     inputs = _Inputs(source_path, footprint_path, control_path, region_words(0x0000, WORLD_SIDE),
-                     region_directory)
+                     region_directory, town_index_path)
     reports = []
     pool_size = max(workers or default_worker_count(), 1)
     try:
@@ -775,7 +777,7 @@ def build_tier(
             for index, origin in enumerate(origins):
                 report = _build_region(
                     inputs, scratch, origin_word=origin, side=chunk_side, workers=workers,
-                    write_report=False, pool=(executor, pool_size),
+                    write_report=False, pool=(executor, pool_size), tier_chunk=True,
                 )
                 os.replace(scratch / "biome_compact_coverage.acbc",
                            tier_directory / tier.chunk_file_name(origin, chunk_side))
@@ -805,6 +807,13 @@ def build_tier(
     return summary
 
 
+def chunk_digests(entries: bytes, payload_digest: bytes) -> tuple[bytes, bytes, bytes]:
+    """Use the realized chunk as its provenance; the set manifest binds whole-world inputs."""
+    basis = _sha(entries + payload_digest)
+    return tuple(_sha(domain + basis) for domain in
+                 (b"WorldSetChunkSourceV1\0", b"WorldSetChunkSceneryV1\0", b"WorldSetChunkTerrainV1\0"))
+
+
 def _build_region(
     inputs: "_Inputs",
     output: Path,
@@ -814,6 +823,7 @@ def _build_region(
     workers: int | None,
     write_report: bool = True,
     pool: tuple[concurrent.futures.ProcessPoolExecutor, int] | None = None,
+    tier_chunk: bool = False,
 ) -> dict[str, object]:
     """`pool` is a shared (executor, size) from block_pool; without one the region starts its own."""
     started = time.perf_counter()
@@ -911,10 +921,12 @@ def _build_region(
     entry_bytes = b"".join(entries)
     payload_offset = HEADER.size + len(entry_bytes)
     payload_hash = payload_hasher.digest()
-    source_hash = source.data_sha256
+    source_hash, scenery_hash, terrain_hash = (
+        chunk_digests(entry_bytes, payload_hash) if tier_chunk else
+        (source.data_sha256, scenery.report_sha256, control.identity))
     artifact_identity = _sha(
         b"MattekarBiomeCompactCoverageArtifactV1\0"
-        + source_hash + scenery.report_sha256 + control.identity
+        + source_hash + scenery_hash + terrain_hash
         + _sha(FORMAT_REVISION.encode("ascii")),
     )
     file_bytes = payload_offset + payload_bytes
@@ -924,7 +936,7 @@ def _build_region(
     header = HEADER.pack(
         MAGIC, VERSION, HEADER.size, file_bytes, origin_word, side, GRID_SIDE,
         len(entries), RECIPE_REVISION, ENTRY.size,
-        payload_offset, source_hash, scenery.report_sha256, control.identity, payload_hash,
+        payload_offset, source_hash, scenery_hash, terrain_hash, payload_hash,
     )
     temporary = artifact_path.with_suffix(".tmp")
     artifact_hasher = hashlib.sha256()

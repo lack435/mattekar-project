@@ -5,6 +5,7 @@
 #include "AcAssetLibrary.h"
 #include "AcBridgeLog.h"
 #include "AcBridgeReader.h"
+#include "AcDatMesh.h"
 #include "AcEffectsDomain.h"
 #include "AcFrameContext.h"
 #include "AcOriginalViewIndoorLighting.h"
@@ -13,6 +14,7 @@
 #include "AcRuntimeContentArchive.h"
 #include "AcRuntimeContentCacheDomain.h"
 #include "AcRuntimeMaterialBinding.h"
+#include "AcWorldStreamer.h"
 #include "Algo/StableSort.h"
 #include "ConvexVolume.h"
 #include "Engine/StaticMesh.h"
@@ -499,9 +501,16 @@ void AppendOriginalViewMesh(UAcRuntimeContentCacheDomain& Cache,
 	uint32& OutPending, uint32& OutMissing, const FOriginalViewRoomLighting* Room,
 	const FSkyDraw* Sky, const FConvexVolume* VisibleFrustum, bool bSceneryArchive,
 	const FOriginalViewObjectTextures* ObjectTextures,
-	const FOriginalViewPlacedTextures* PlacedTextures)
+	const FOriginalViewPlacedTextures* PlacedTextures, UAcWorldStreamer* WorldStreamer)
 {
-	const UStaticMesh* Mesh = ResolveOriginalViewMesh(Cache, Placement.Model, 0, OutPending, OutMissing);
+	const FAcDatMesh* DatMesh = nullptr;
+	if (WorldStreamer && Placement.bDatPlacement && !Cache.ContainsBoundStaticMesh(Placement.Model, 0) &&
+		!Cache.IsStaticMeshEmptyByDesign(Placement.Model, 0))
+	{
+		DatMesh = WorldStreamer->ResolveDatOutdoorMesh(Placement.Model);
+	}
+	const UStaticMesh* Mesh = DatMesh ? DatMesh->GetMesh() :
+		ResolveOriginalViewMesh(Cache, Placement.Model, 0, OutPending, OutMissing);
 	if (!Mesh || (VisibleFrustum && !IsOriginalViewMeshVisible(*Mesh, Placement.Transform, Camera, *VisibleFrustum)))
 	{
 		return;
@@ -515,16 +524,22 @@ void AppendOriginalViewMesh(UAcRuntimeContentCacheDomain& Cache,
 	AppendOriginalViewGeometry(*Mesh, Placement.Transform, Camera, OutFrame, OutMissing,
 		[&](int32 Slot, FAcRuntimeMaterialBindingData& OutBinding, UTexture2D*& OutTexture, AcOriginalView::FDraw& OutDraw)
 		{
-			if (!Cache.FindBoundStaticMeshSurface(Placement.Model, Slot, OutBinding, OutTexture))
+			const bool bResolved = DatMesh ? DatMesh->FindSurface(Slot, OutBinding, OutTexture) :
+				Cache.FindBoundStaticMeshSurface(Placement.Model, Slot, OutBinding, OutTexture);
+			if (!bResolved)
 			{
 				return false;
 			}
 			OutDraw.FixtureObjectId = Placement.ObjectId;
 			// Cull opaque building and room back faces before they claim depth. A
 			// solid underside can overlap the textured room floor at the same height.
-			OutDraw.bCullClockwise = (Placement.bBuilding || Room)
+			OutDraw.bCullClockwise = (Placement.bBuilding || Room || DatMesh)
 				&& OutBinding.BlendMode == EAcRuntimeMaterialBlendMode::Opaque;
-			if (PlacedTextures)
+			if (DatMesh && OutTexture && ObjectTextures)
+			{
+				ObjectTextures->Pins.Pin(*OutTexture);
+			}
+			if (!DatMesh && PlacedTextures)
 			{
 				if (UTexture2D* Clipmap = AcOriginalView::FindPlacedClipmapTexture(Cache, OutBinding,
 					PlacedTextures->bPreferStandardDetail, OutPending))
@@ -534,10 +549,13 @@ void AppendOriginalViewMesh(UAcRuntimeContentCacheDomain& Cache,
 				}
 			}
 			return true;
-		}, Room ? &Lighting : nullptr, Sky, bSceneryArchive, nullptr, ObjectTextures, nullptr,
-		Placement.bBuilding ? &OutFrame.BuildingDetail : nullptr);
+		}, Room ? &Lighting : nullptr, Sky, bSceneryArchive && !DatMesh, nullptr,
+		DatMesh ? nullptr : ObjectTextures, nullptr, Placement.bBuilding ? &OutFrame.BuildingDetail : nullptr);
 #if WITH_DEV_AUTOMATION_TESTS
-	AuditDrawnMeshArchive(Cache.GetArchive().Get(), Placement.Model, 0, DrawCountBefore, OutFrame);
+	if (!DatMesh)
+	{
+		AuditDrawnMeshArchive(Cache.GetArchive().Get(), Placement.Model, 0, DrawCountBefore, OutFrame);
+	}
 #endif
 }
 

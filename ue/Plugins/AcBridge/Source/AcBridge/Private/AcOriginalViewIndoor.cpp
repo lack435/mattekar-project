@@ -1,6 +1,6 @@
 #include "AcOriginalViewIndoor.h"
 #include "AcOriginalViewTerrain.h"
-#include "AcOriginalViewUiLayout.h"
+#include "AcOriginalViewDatSource.h"
 
 #include "AcCore/AcDatContainer.h"
 #include "AcCore/AcDatOverlay.h"
@@ -12,7 +12,6 @@
 #include "Containers/Set.h"
 #include "HAL/CriticalSection.h"
 #include "Misc/CoreMiscDefines.h"
-#include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
 #include "Tasks/Task.h"
 
@@ -170,6 +169,7 @@ public:
 		Unavailable,
 	};
 
+	explicit FSource(const FDatSource& InDatSource) : DatSource(InDatSource) {}
 	~FSource();
 	EOpenState Open();
 	bool Build(uint32 PlayerCell, uint32 ViewerCell, const FVector& AbsoluteCamera, const FMatrix44f& ViewProjection,
@@ -198,6 +198,7 @@ private:
 		AcCore::FDatContainer Portal;
 	};
 
+	FDatSource DatSource;
 	TUniquePtr<FFiles> Files;
 	TFuture<TUniquePtr<FFiles>> PendingFiles;
 	TMap<uint32, TUniquePtr<FDatEnvCell>> Cells;
@@ -206,7 +207,6 @@ private:
 	uint32 CacheBlock = MAX_uint32;
 	uint32 LastViewerCell = 0;
 	uint64 OverlayGeneration = 0;
-	bool bUseWorldDatOverlay = false;
 	bool bTriedOpen = false;
 };
 
@@ -253,15 +253,15 @@ AcOriginalView::FIndoor::FSource::EOpenState AcOriginalView::FIndoor::FSource::O
 	if (!bTriedOpen)
 	{
 		bTriedOpen = true;
-		const FString Dat = FindOriginalViewDatDirectory(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()));
-		if (!Dat.IsEmpty())
+		if (!DatSource.Directory.IsEmpty())
 		{
 			// The job owns its inputs and files so an interrupted entry can release this source.
-			PendingFiles = Async(EAsyncExecution::ThreadPool, [Dat]() -> TUniquePtr<FFiles>
+			PendingFiles = Async(EAsyncExecution::ThreadPool, [Dat = DatSource]() -> TUniquePtr<FFiles>
 			{
 				TUniquePtr<FFiles> Opened = MakeUnique<FFiles>();
-				if (!Opened->Cell.OpenInstalled(*(Dat / TEXT("client_cell_1.dat"))) ||
-					!Opened->Portal.Open(*(Dat / TEXT("client_portal.dat"))))
+				// Streamed records are read by ID in ReadCellRecord, above the installed cell DAT.
+				if (!Opened->Cell.OpenInstalled(*(Dat.Directory / TEXT("client_cell_1.dat"))) ||
+					!Dat.Open(Opened->Portal, TEXT("client_portal.dat")))
 				{
 					return nullptr;
 				}
@@ -282,7 +282,7 @@ AcOriginalView::FIndoor::FSource::EOpenState AcOriginalView::FIndoor::FSource::O
 
 bool AcOriginalView::FIndoor::FSource::ReadCellRecord(uint32 Id, std::vector<uint8>& OutBytes) const
 {
-	if (bUseWorldDatOverlay)
+	if (DatSource.bNative)
 	{
 		const AcCore::EDatOverlayRecord Record = AcCore::ReadWorldDatOverlayRecord(Id, OutBytes);
 		if (Record != AcCore::EDatOverlayRecord::Absent)
@@ -601,16 +601,14 @@ bool AcOriginalView::FIndoor::FSource::Build(uint32 PlayerCell, uint32 ViewerCel
 	const int32 CenterX = FMath::FloorToInt(CameraMeters.X / AcUtil::AcLandblockMeters);
 	const int32 CenterY = FMath::FloorToInt(CameraMeters.Y / AcUtil::AcLandblockMeters);
 	const uint32 CameraBlock = (FMath::Clamp(CenterX, 0, 254) << 8) | FMath::Clamp(CenterY, 0, 254);
-	const bool bNativeOverlay = AcCore::AreWorldDatRequestsEnabled();
-	if (CacheBlock != CameraBlock || bUseWorldDatOverlay != bNativeOverlay)
+	if (CacheBlock != CameraBlock)
 	{
 		CacheBlock = CameraBlock;
 		Cells.Reset();
 		Shapes.Reset();
 		Entrances.Reset();
 	}
-	bUseWorldDatOverlay = bNativeOverlay;
-	if (bUseWorldDatOverlay && AcCore::GetDatOverlayGeneration(AcCore::EDatOverlayFile::Cell) != OverlayGeneration)
+	if (DatSource.bNative && AcCore::GetDatOverlayGeneration(AcCore::EDatOverlayFile::Cell) != OverlayGeneration)
 	{
 		const AcCore::FDatOverlayChanges Changes =
 			AcCore::CollectDatOverlayChanges(AcCore::EDatOverlayFile::Cell, OverlayGeneration);
@@ -663,15 +661,14 @@ bool AcOriginalView::FIndoor::FSource::Build(uint32 PlayerCell, uint32 ViewerCel
 	return true;
 }
 
-AcOriginalView::FIndoor::FIndoor() = default;
+AcOriginalView::FIndoor::FIndoor(const FDatSource& DatSource)
+	: Source(MakeUnique<FSource>(DatSource))
+{
+}
 AcOriginalView::FIndoor::~FIndoor() = default;
 
 void AcOriginalView::FIndoor::Prewarm()
 {
-	if (!Source)
-	{
-		Source = MakeUnique<FSource>();
-	}
 	Source->Open();
 }
 
@@ -679,10 +676,6 @@ bool AcOriginalView::FIndoor::BuildViews(uint32 PlayerCell, uint32 ViewerCell, c
 	const FMatrix44f& ViewProjection, FRoomViews& OutViews)
 {
 	OutViews = {};
-	if (!Source)
-	{
-		Source = MakeUnique<FSource>();
-	}
 	const FSource::EOpenState State = Source->Open();
 	if (State != FSource::EOpenState::Ready)
 	{

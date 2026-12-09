@@ -40,6 +40,9 @@ namespace AcCore
 		// hook has it undrawn, at the last advance.
 		FPartTranslucencySample Translucency;
 		bool bHookNoDraw = false;
+		// Set when an animation's Ethereal hook (a door's open or close, which GDLE sends with no SetState) last
+		// decided the object's ethereal bit; empty while the server's own state stands.
+		std::optional<bool> HookEthereal;
 		bool bLightsActive = false;
 		// #5715: the parts' final poses CPartArray keeps that the world frame carries.
 		FRetainedParts Parts;
@@ -135,6 +138,7 @@ namespace AcCore
 		AC_CORE_API void Reset();
 		AC_CORE_API void Observe(const FShadowState& World, const FInboundMessage& Message,
 			double Time, bool bAfterPhysics);
+		AC_CORE_API void ForgetObject(const FShadowState& World, uint32_t Id, double Time);
 		// Capture the placed corpse's held pose after Observe, even between physics ticks.
 		AC_CORE_API std::optional<FRemoteMovementSnapshot> InitializeCorpsePose(
 			const FShadowState& World, const FInboundMessage& Message, double Time);

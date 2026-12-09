@@ -5,19 +5,33 @@
 
 namespace AcCore
 {
-	bool DecodeDatBuildingEntrances(const uint8_t* Bytes, size_t Size, std::vector<FDatBuilding>& OutBuildings)
+	static bool ReadLandBlockInfo(const uint8_t* Bytes, size_t Size, FDatLandBlockInfo& OutRecord, bool bReadStatics)
 	{
-		OutBuildings.clear();
+		OutRecord = {};
 		FDatReader Reader(Bytes, Size);
-		if ((Reader.U32() & 0xFFFF) != 0xFFFE)
+		FDatLandBlockInfo Record;
+		Record.Id = Reader.U32();
+		if ((Record.Id & 0xFFFF) != 0xFFFE)
 		{
 			return false;
 		}
 		Reader.Skip(4); // EnvCell count.
-		Reader.Skip(Reader.Count(32) * 32); // Landblock stabs.
+		const size_t StaticCount = Reader.Count(32);
+		if (bReadStatics)
+		{
+			Record.Statics.resize(StaticCount);
+			for (FDatStaticObject& Object : Record.Statics)
+			{
+				Object = {Reader.U32(), Reader.Frame()};
+			}
+		}
+		else
+		{
+			Reader.Skip(StaticCount * 32);
+		}
 		const uint32_t Counts = Reader.U32();
-		std::vector<FDatBuilding> Buildings(Reader.Count(Counts & 0xFFFF, 40));
-		for (FDatBuilding& Building : Buildings)
+		Record.Buildings.resize(Reader.Count(Counts & 0xFFFF, 40));
+		for (FDatBuilding& Building : Record.Buildings)
 		{
 			Building.ModelId = Reader.U32();
 			Building.Position = Reader.Frame();
@@ -44,7 +58,24 @@ namespace AcCore
 		{
 			return false;
 		}
-		OutBuildings = std::move(Buildings);
+		OutRecord = std::move(Record);
+		return true;
+	}
+
+	bool DecodeDatLandBlockInfo(const uint8_t* Bytes, size_t Size, FDatLandBlockInfo& OutRecord)
+	{
+		return ReadLandBlockInfo(Bytes, Size, OutRecord, true);
+	}
+
+	bool DecodeDatBuildingEntrances(const uint8_t* Bytes, size_t Size, std::vector<FDatBuilding>& OutBuildings)
+	{
+		FDatLandBlockInfo Record;
+		OutBuildings.clear();
+		if (!ReadLandBlockInfo(Bytes, Size, Record, false))
+		{
+			return false;
+		}
+		OutBuildings = std::move(Record.Buildings);
 		return true;
 	}
 

@@ -865,6 +865,40 @@ def sync_checkouts():
     return sync_engine_checkout()
 
 
+def _clean_tracking_checkout(root, branch, *, tracked_only=False):
+    status = ["git", "status", "--porcelain"]
+    if tracked_only:  # the engine intentionally carries local plugins
+        status.append("--untracked-files=no")
+    for args, expected in ((status, ""), (["git", "branch", "--show-current"], branch)):
+        result = subprocess.run(args, cwd=root, capture_output=True, text=True, check=True)
+        if result.stdout.strip() != expected:
+            return False
+    revisions = subprocess.run(["git", "rev-parse", "HEAD", f"refs/remotes/origin/{branch}"],
+                               cwd=root, capture_output=True, text=True, check=True).stdout.split()
+    return len(revisions) == 2 and revisions[0] == revisions[1]
+
+
+def prewarm_shipping():
+    """Warm the existing Shipping build targets after a successful nightly refresh."""
+    try:
+        if (cookless_pack._editor_holds_project(strict=True) or not _clean_tracking_checkout(REPO, "main")
+                or not _clean_tracking_checkout(ENGINE, ENGINE_BRANCH, tracked_only=True)):
+            log("Shipping prewarm skipped: close the editor and sync the clean project and engine trees.")
+            return
+        project_dir = os.path.dirname(UPROJECT)
+        remote_ini = f"-remoteini={project_dir}"
+        targets = {"Mattekar": [f"-Project={UPROJECT}", remote_ini],
+                   "BootstrapPackagedGame": [], "CrashReportClient": [remote_ini]}
+        for target, options in targets.items():
+            command, env = run_ubt.invocation(REPO, [target, "Win64", "Shipping", *options, "-WaitMutex"],
+                                             runubt=RUNUBT)
+            if run_step(f"prewarm Shipping {target}", command, cwd=REPO, env=env) != 0:
+                log("WARNING: Shipping prewarm failed; the release build will compile what it needs.")
+                return
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        log(f"WARNING: Shipping prewarm skipped ({exc}); the release build will compile what it needs.")
+
+
 def fetch_music_bank():
     """ADR 0048: fetch the recordings the checkout's manifest names that are missing or changed
     (a hash check and no network when the bank is complete). It needs the art repository's
@@ -1008,6 +1042,9 @@ def main():
             failures.append(failed_refresh)
     else:
         log("skipping cookless content reconcile (datpipe build failed).")
+
+    if args.nightly_log and not failures:
+        prewarm_shipping()
 
     # --- summary ---
     dt = (datetime.now(timezone.utc) - started).total_seconds()

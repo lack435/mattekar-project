@@ -168,11 +168,8 @@ namespace
 		return GetCacheDirectory() / CacheFileName(GeometryHash);
 	}
 
-	// Read-only shipped tier (issue #1182). The installed content root is the project Content
-	// tree in every build (FMattekarContentBootstrap::GetInstalledContentRoot); this module does
-	// not depend on the bootstrap, so the path is composed here. The directory sits beside the
-	// Base sidecars (Mattekar/Rendition/Base) rather than inside them: the installer replaces the
-	// Base directory as a unit on every publish, and the cache is ~490 MB it never rewrites.
+	// The world-set selector supplies the shipped cache path. The editor's commandlet also
+	// uses a standalone authoring tier under Content.
 	FString GShippedCacheDirectoryOverride;
 
 	FString GetShippedCacheDirectory()
@@ -184,14 +181,19 @@ namespace
 				return GShippedCacheDirectoryOverride;
 			}
 		}
+#if WITH_EDITOR
 		static const FString Directory =
 			FPaths::ProjectContentDir() / TEXT("Mattekar") / TEXT("Rendition") / TEXT("MeshRepCache");
 		return Directory;
+#else
+		return FString();
+#endif
 	}
 
 	FString GetShippedCacheFilePath(uint64 GeometryHash)
 	{
-		return GetShippedCacheDirectory() / CacheFileName(GeometryHash);
+		const FString Directory = GetShippedCacheDirectory();
+		return Directory.IsEmpty() ? FString() : Directory / CacheFileName(GeometryHash);
 	}
 
 	void DeleteCacheFile(const FString& FilePath, const TCHAR* Reason)
@@ -828,7 +830,8 @@ namespace MattekarMeshRepresentation
 		if (!ReadCacheFile(GeometryHash, LocalPath, /*bMayInvalidate*/ true,
 			LoadedDistanceField, LoadedCards, bHasDistanceField, bHasCards))
 		{
-			if (!ReadCacheFile(GeometryHash, GetShippedCacheFilePath(GeometryHash),
+			const FString ShippedPath = GetShippedCacheFilePath(GeometryHash);
+			if (ShippedPath.IsEmpty() || !ReadCacheFile(GeometryHash, ShippedPath,
 				/*bMayInvalidate*/ false,
 				LoadedDistanceField, LoadedCards, bHasDistanceField, bHasCards))
 			{

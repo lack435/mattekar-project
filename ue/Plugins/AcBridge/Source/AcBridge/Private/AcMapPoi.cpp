@@ -7,6 +7,7 @@
 #include "Dom/JsonObject.h"
 #include "HAL/PlatformFileManager.h"
 #include "Interfaces/IPluginManager.h"
+#include "MattekarMapRuntimeShared.h"
 #include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -376,8 +377,39 @@ FString FAcMapPoiStore::ResolveCanonicalPath(const TCHAR* FileName)
 	return Plugin ? FPaths::Combine(Plugin->GetBaseDir(), TEXT("Resources"), TEXT("Map"), FileName) : FString();
 }
 
-bool FAcMapPoiStore::LoadCanonical(FString& OutError)
+bool FAcMapPoiStore::LoadCanonical(FString& OutError, const FAcMapPoiSource& Source)
 {
+	if (!Source.bUseRetailCatalog)
+	{
+		if (Source.Path.IsEmpty())
+		{
+			return true;
+		}
+		TArray<uint8> ServerBytes;
+		if (!ReadBoundedDocument(Source.Path, ServerBytes, OutError))
+		{
+			return false;
+		}
+		MattekarMapRuntimePrivate::FMapSha256 Hasher;
+		Hasher.Update(ServerBytes.GetData(), ServerBytes.Num());
+		if (MattekarMapRuntimePrivate::FinishHex(Hasher) != Source.Digest)
+		{
+			OutError = TEXT("Server POI failed its SHA-256 check");
+			return false;
+		}
+		TArray<FAcMapPoiOverlayEntry> ServerEntries;
+		if (!ParseDocumentBytes(ServerBytes, false, ServerEntries, RetiredCanonicalIds, OutError))
+		{
+			return false;
+		}
+		CanonicalRecords.Reserve(ServerEntries.Num());
+		for (FAcMapPoiOverlayEntry& Entry : ServerEntries)
+		{
+			CanonicalRecords.Add(MoveTemp(Entry.Record));
+		}
+		return true;
+	}
+
 	TArray<uint8> Bytes;
 	if (!ReadBoundedDocument(ResolveCanonicalPath(TEXT("canonical_pois_v1.json")), Bytes, OutError)) return false;
 	TArray<FAcMapPoiOverlayEntry> Entries;
@@ -423,7 +455,7 @@ bool FAcMapPoiStore::LoadUserCandidate(const FString& Path,
 	return true;
 }
 
-bool FAcMapPoiStore::Load(FString& OutDiagnostic)
+bool FAcMapPoiStore::Load(FString& OutDiagnostic, const FAcMapPoiSource& Source)
 {
 	CanonicalRecords.Reset();
 	RetiredCanonicalIds.Reset();
@@ -434,11 +466,17 @@ bool FAcMapPoiStore::Load(FString& OutDiagnostic)
 	UserPath = bUserWritable ? FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Mattekar"),
 		TEXT("Accounts"), Scope.Token, TEXT("user_pois.json")) : FString();
 	FString Error;
-	if (!LoadCanonical(Error))
+	if (!LoadCanonical(Error, Source))
 	{
 		Diagnostic = FString::Printf(TEXT("Canonical POIs unavailable: %s"), *Error);
 		OutDiagnostic = Diagnostic;
-		return false;
+		if (Source.bUseRetailCatalog)
+		{
+			return false;
+		}
+		UE_LOG(LogAcUi, Warning, TEXT("AC_MAP_POIS %s"), *Diagnostic);
+		RetiredCanonicalIds.Reset();
+		Error.Reset();
 	}
 	if (!bUserWritable)
 	{

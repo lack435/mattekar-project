@@ -194,17 +194,17 @@ takes over 5 minutes, naming its slowest steps (ADR 0055).
 publish, install, gate and launch phases run as always. `publish` first hardlinks the earlier
 candidate's published objects into the new `hosted\`, so it stages only the objects the change
 made new. `rerun`, `update` and `channels` exercise setup, the processor and the release
-format, not the game build: each records an input key in the report (the git trees setup,
-datpipe, the host and front door are built from; the bytes of the bundle's copied processor
-tools and Python; the rehearsal's own modules; the DAT folder and world map), and a re-cut takes
+   format: each records an input key in the report (the git trees and shipped bytes of setup and
+   datpipe; the bundle's processor tools and Python; the rehearsal's own modules and runtime;
+   the DAT/overlay and world map bytes), and a re-cut takes
 the earlier candidate's result when the key matches and the phase passed there. `frontdoor`
 plays the game, whose build has inputs outside git, so like `launch` it always runs. The log and
 `report.md` say which phases were reused and from which candidate (through a chain of re-cuts,
 the one that ran it), and why each other keyed phase ran. A code- or ini-only change thus costs
 the Shipping build, the publish of what changed, the install, the launch smoke and `frontdoor`.
-A release's first
-candidate runs in full, without `--recut-from`; a candidate from before #7454 recorded no keys,
-so a re-cut from it runs every phase.
+   For a release's first candidate, `--reuse-scenarios-from <earlier rehearsal>` offers the same
+   keyed scenario reuse independently of `--reuse-objects-from`. An earlier report without the
+   current input key or a passing result causes that scenario to run fresh.
 
 - **publish** publishes the bundle as an ADR 0047 player release into
   `<out>\hosted\player`: content-addressed objects, `release.json` and a signed `stable`

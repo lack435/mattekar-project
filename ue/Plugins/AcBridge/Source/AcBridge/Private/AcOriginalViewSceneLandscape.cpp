@@ -61,16 +61,20 @@ static FAutoConsoleCommand TraceOriginalViewSkyCommand(
 void UAcWorldStreamer::VisitOriginalViewPlacements(uint32 LandblockWord,
 	TFunctionRef<void(const FAcScenePlacement&, bool)> Visit)
 {
-	if (const TArray<FAcScenePlacement>* Objects =
-		ResolvePlacementBlock(LandblockWord, SceneObjectsBin, LandblockScenePlacements))
+	const bool bDatPlacement = UsesDatOutdoors(LandblockWord);
+	if (const TArray<FAcScenePlacement>* Objects = ResolveScenePlacements(LandblockWord))
 	{
 		for (const FAcScenePlacement& Placement : *Objects)
 		{
-			if (SceneObjectCells.FindCell(LandblockWord, Placement.PlacementId) == 0)
+			if (bDatPlacement || SceneObjectCells.FindCell(LandblockWord, Placement.PlacementId) == 0)
 			{
 				Visit(Placement, false);
 			}
 		}
+	}
+	if (bDatPlacement)
+	{
+		return;
 	}
 	if (const TArray<FAcScenePlacement>* Scenery =
 		ResolvePlacementBlock(LandblockWord, SceneryBin, LandblockScenery))
@@ -167,6 +171,7 @@ static bool AppendOriginalViewLandscape(AcOriginalView::FTerrain& Terrain, AcOri
 		for (int32 Y = FMath::Min(254, PlacementY + PlacementRadius); Y >= FMath::Max(0, PlacementY - PlacementRadius); --Y)
 		{
 			const uint32 Block = static_cast<uint32>((X << 8) | Y);
+			const bool bDatPlacement = Streamer.UsesDatOutdoors(Block);
 			Streamer.VisitOriginalViewPlacements(Block, [&](const FAcScenePlacement& Placement, bool bScenery)
 			{
 				const FTransform Transform = AcUtil::PlacementWorldTransform(Block, Placement, WorldOrigin);
@@ -175,7 +180,8 @@ static bool AppendOriginalViewLandscape(AcOriginalView::FTerrain& Terrain, AcOri
 				constexpr uint32 PlacementSourceShift = 30;
 				const bool bBuilding = !bScenery && Placement.PlacementId != 0 &&
 					(Placement.PlacementId >> PlacementSourceShift) == 0;
-				Placements.Add({Placement.ModelId, Transform, FVector::DotProduct(Forward, Offset), bScenery, bBuilding});
+				Placements.Add({Placement.ModelId, Transform, FVector::DotProduct(Forward, Offset),
+					bScenery, bBuilding, 0, bDatPlacement});
 			});
 		}
 	}
@@ -202,13 +208,13 @@ static bool AppendOriginalViewLandscape(AcOriginalView::FTerrain& Terrain, AcOri
 				Resolved.Model = Draw.Model;
 				Resolved.Transform = Draw.Transform;
 				AcOriginalViewScenePrivate::AppendOriginalViewMesh(Scenery.MeshCache(), Resolved, Camera, Frame,
-					OutPending, OutMissing, nullptr, nullptr, &VisibleFrustum, true, &ObjectTextures);
+					OutPending, OutMissing, nullptr, nullptr, &VisibleFrustum, true, &ObjectTextures, nullptr, &Streamer);
 			}
 		}
 		else
 		{
 			AcOriginalViewScenePrivate::AppendOriginalViewMesh(Cache, Placement, Camera, Frame, OutPending, OutMissing, nullptr, nullptr,
-				&VisibleFrustum, false, &ObjectTextures);
+				&VisibleFrustum, false, &ObjectTextures, nullptr, &Streamer);
 		}
 	}
 	OutStaticDraws += static_cast<uint32>(Frame.Draws.Num() - TerrainDraws);
@@ -279,7 +285,7 @@ void AcOriginalView::FScene::UpdateNativeSkyBackdrop(const AcBridgeFrame& Source
 	const double GameTime = Source.header.lighting.game_time;
 	const double Elapsed = GameTime - NativeSkyGameTime;
 	NativeSkyGameTime = GameTime;
-	if (!SkySchedule.SampleRows(Source, /*bNative=*/true, NativeSkyRows))
+	if (!Dat->SkySchedule.SampleRows(Source, /*bNative=*/true, NativeSkyRows))
 	{
 		NativeCloudScroll.Reset();
 		NativeWeatherScroll.Reset();
@@ -437,7 +443,7 @@ void AcOriginalView::FScene::AppendSky(const FAcFrameContextV2& Context, const F
 			continue;
 		}
 		const TOptional<FCloudLighting> CloudLighting = bCloud
-			? SkySchedule.SampleCloud(Source, bNative, Body.gfx_id) : TOptional<FCloudLighting>();
+			? Dat->SkySchedule.SampleCloud(Source, bNative, Body.gfx_id) : TOptional<FCloudLighting>();
 		const ESkyLayer TranslucentLayer = bStars || CloudLighting.IsSet()
 			? ESkyLayer::LitTranslucent : ESkyLayer::Translucent;
 		const TOptional<float> ScheduledOpacity = Body.transparent >= 0.0f
@@ -643,7 +649,7 @@ bool AcOriginalView::FScene::AppendLandscape(UAcWorldStreamer& Streamer, UAcRunt
 		}
 		RequestedRadius = LandscapeDrawRadius;
 	}
-	if (!AppendOriginalViewLandscape(Terrain, Scenery, Streamer, Cache,
+	if (!AppendOriginalViewLandscape(Dat->Terrain, Scenery, Streamer, Cache,
 		Owner.GetDomain<UAcObjectMirror>(), Context.PresentationFrame(), Origin, Camera, Forward,
 		Frame, RequestedRadius, LandscapeCoverage, TerrainDraws, PendingPlacements, MissingDraws, StaticDraws,
 		OutTexturePins))
@@ -652,7 +658,7 @@ bool AcOriginalView::FScene::AppendLandscape(UAcWorldStreamer& Streamer, UAcRunt
 	}
 	TSet<const AcOriginalViewEntityPart*> AdmittedParts;
 	AcOriginalViewScenePrivate::AppendOriginalViewEntities(Entities, Cache, 0, Camera, OutTexturePins, Frame,
-		AdmittedParts, EntityPending, EntityMissing, EntityDraws, Picking, nullptr, Report);
+		AdmittedParts, EntityPending, EntityMissing, EntityDraws, Dat->Picking, nullptr, Report);
 	const UAcEffectsDomain* Effects = Owner.GetDomain<UAcEffectsDomain>();
 	const UAcAssetLibrary* Assets = Owner.GetDomain<UAcAssetLibrary>();
 	UAcRuntimeContentCacheDomain* ParticleCache = Owner.GetRuntimeParticleCache();

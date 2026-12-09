@@ -41,9 +41,9 @@ public sealed partial class ChannelInstaller
 
     /// <summary>Temporary files an interrupted run left behind (the release's own files are
     /// never touched, whatever their names).</summary>
-    private static void RemoveTemporaryFiles(string versionDirectory, PlayerReleaseManifest release)
+    private static void RemoveTemporaryFiles(string versionDirectory, IReadOnlyList<ReleaseFile> files)
     {
-        HashSet<string> listed = new(release.Files.Select(file => TargetPath(versionDirectory, file.Path)),
+        HashSet<string> listed = new(files.Select(file => TargetPath(versionDirectory, file.Path)),
                                      StringComparer.OrdinalIgnoreCase);
         // Never through a junction: AllDirectories alone would follow one out of the folder.
         EnumerationOptions walk = new()

@@ -84,6 +84,12 @@ namespace AcCore
 		return Mode == Integers.end() ? ECombatMode::NonCombat : static_cast<ECombatMode>(Mode->second);
 	}
 
+	bool SetSentPlayerCombatMode(FShadowState& World, ECombatMode Mode)
+	{
+		return FindObject(World, World.GetPlayerId()) &&
+			World.SetLocalPlayerInteger(CombatModeQuality, static_cast<int32_t>(Mode));
+	}
+
 	ECombatMode GetDefaultCombatMode(const FShadowState& World)
 	{
 		const FShadowObject* Held = nullptr;

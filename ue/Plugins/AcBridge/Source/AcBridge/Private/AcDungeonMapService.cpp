@@ -50,6 +50,21 @@ void UAcDungeonMapService::Observe(const FAcDungeonMapObservation& Observation)
 	RecordExploration(Observation, bWasInEnclosedCell);
 }
 
+void UAcDungeonMapService::SetGeometryRevision(uint64 Revision)
+{
+	if (GeometryRevision == Revision)
+	{
+		return;
+	}
+	GeometryRevision = Revision;
+	Cache.Reset();
+	Current.Reset();
+	GlimpsedArea.Reset();
+	bGlimpsedStale = true;
+	FailedAtSeconds = -1.0;
+	bRequestTaken = false;
+}
+
 void UAcDungeonMapService::RecordExploration(const FAcDungeonMapObservation& Observation, bool bWasInEnclosedCell)
 {
 	if (Observation.bInEnclosedCell && Exploration.MarkVisited(Observation.Landblock, Observation.Cell))
@@ -369,6 +384,7 @@ void UAcDungeonMapService::Build(uint32 Landblock, uint16 StartCell, TArray<TPai
 	}
 	bBuildInFlight = true;
 	bBuildForPreview = bPreviewing;
+	BuildGeometryRevision = GeometryRevision;
 	TWeakObjectPtr<UAcDungeonMapService> WeakThis(this);
 	Builds.RemoveAll([](const TFuture<void>& Task) { return Task.IsReady(); });
 	Builds.Add(Async(EAsyncExecution::ThreadPool,
@@ -412,6 +428,11 @@ void UAcDungeonMapService::FinishBuild(uint32 Landblock, uint16 StartCell, FArea
 		return;
 	}
 	bBuildInFlight = false;
+	if (BuildGeometryRevision != GeometryRevision)
+	{
+		bRequestTaken = false;
+		return;
+	}
 	LastBuildMilliseconds = Milliseconds;
 	if (!Area.IsValid() || Area->Cells.IsEmpty())
 	{

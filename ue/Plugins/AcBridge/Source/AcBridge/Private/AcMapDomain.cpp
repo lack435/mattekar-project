@@ -382,6 +382,10 @@ void UAcMapDomain::FeedDungeonMap(const FAcFrameContextV2& Ctx)
 			Door.Rotation = FQuat(Object.rotation.x, Object.rotation.y, Object.rotation.z, Object.rotation.w);
 		}
 	}
+	if (WorldStreamer)
+	{
+		DungeonMaps->SetGeometryRevision(WorldStreamer->GetDatRoomGeometryRevision());
+	}
 	DungeonMaps->Observe(Observation);
 	ServeDungeonMapBuild(*DungeonMaps);
 }

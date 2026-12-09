@@ -237,8 +237,7 @@ void FAcNativeSessionWorker::SendTrade(const FAcNativeTradeCommand& Command, dou
 	FScopeLock Lock(&UpdateMutex);
 	if (bSent)
 	{
-		Trade.Pending = Command;
-		Trade.Deadline = Now + TradeResponseSeconds;
+		AcRecordNativeTradeSend(WorldState, Trade, Command, Now, TradeResponseSeconds);
 	}
 	else
 	{

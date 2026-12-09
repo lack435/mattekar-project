@@ -76,6 +76,15 @@ void AcOriginalView::FEntities::Load()
 	}
 }
 
+void AcOriginalView::FEntities::RefreshNativeDatSource(const FDatSource& Source)
+{
+	if (DatSourceTracker.Refresh(Source))
+	{
+		NativeParts = MakeUnique<FNativeEntityParts>(Source);
+		PaletteTextures.Reset();
+	}
+}
+
 const FAcParticleDrawPolicy* AcOriginalView::FEntities::FindPolicy(uint32 Mesh)
 {
 	if (const FAcParticleDrawPolicy* Policy = Policies.Find(Mesh))
@@ -176,10 +185,7 @@ void AcOriginalView::FEntities::Prepare(const FAcFrameContextV2& Context,
 			NativeFrame = Context.Reader->ReadNativeOriginalView(World.SourceFrameIndex);
 			if (NativeFrame)
 			{
-				if (!NativeParts)
-				{
-					NativeParts = MakeUnique<FNativeEntityParts>();
-				}
+				RefreshNativeDatSource(FDatSource::Resolve(Context.Reader));
 				NativeParts->Build(*Context.Frame, *NativeFrame, *Scratch, RoomFrame, ExamineObjectId);
 				bSnapshotFresh = true;
 			}

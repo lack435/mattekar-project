@@ -18,8 +18,6 @@ static constexpr double HouseCommandAccessReadSeconds = 1.0;
 static constexpr uint16 TurbineChatQueue = 4;
 static constexpr int32 MaxChatReceipts = 16;
 static constexpr double ChatReceiptSeconds = 15.0;
-static constexpr uint32 EnteredChatRoomNotice = 0x051B;
-static constexpr uint32 LeftChatRoomNotice = 0x051C;
 
 static bool IsOlthoi(const std::optional<AcCore::FPlayerDescriptionQualities>& Qualities)
 {
@@ -245,34 +243,10 @@ void FAcNativeSessionWorker::ObserveTellLocked(const FAcNativeGameplayText& Text
 void FAcNativeSessionWorker::ObserveRoomMembershipLocked(const AcCore::FInboundMessage& Message)
 {
 	const uint32 Character = PlayerId ? PlayerId : SelectedId;
-	if (!Character || Message.ObjectId != Character)
+	if (AcObserveNativeRoomMembership(Message, Character, ChatRooms, PlayerState ? &*PlayerState : nullptr))
 	{
-		return;
-	}
-	const AcCore::FCommunicationEvent* Event = std::get_if<AcCore::FCommunicationEvent>(&Message.Payload);
-	if (!Event)
-	{
-		return;
-	}
-	if (const AcCore::FChatRoomTracker* Tracker = std::get_if<AcCore::FChatRoomTracker>(&Event->Payload))
-	{
-		ChatRooms = *Tracker;
-	}
-	else if (PlayerState && Event->Type == AcCore::ECommunicationEventType::WeenieErrorWithString)
-	{
-		const AcCore::FCommunicationError& Notice = std::get<AcCore::FCommunicationError>(Event->Payload);
-		if (Notice.ErrorCode == EnteredChatRoomNotice || Notice.ErrorCode == LeftChatRoomNotice)
-		{
-			const FUTF8ToTCHAR Channel(Notice.Text.data(), static_cast<int32>(Notice.Text.size()));
-			const int32 OptionId = AcNativeRoomListenOption(AcFindNativeRoomByName(
-				FStringView(Channel.Get(), Channel.Length())));
-			if (OptionId != INDEX_NONE && PlayerState->ObservePlayerOption(static_cast<uint32>(OptionId),
-				Notice.ErrorCode == EnteredChatRoomNotice))
-			{
-				++PlayerStateRevision;
-				++OptionRevision;
-			}
-		}
+		++PlayerStateRevision;
+		++OptionRevision;
 	}
 }
 

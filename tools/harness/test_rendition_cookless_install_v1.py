@@ -31,6 +31,15 @@ def _counts(result):
     return result.copied, result.kept
 
 class CooklessInstallV1Tests(unittest.TestCase):
+    def test_export_worker_limit_requires_cpu_and_memory_headroom(self):
+        from tools.rendition import cookless_content_pack_v1 as pack
+
+        for cpus, available_gib, expected in ((32, 40, 8), (32, 31, 4), (32, 0, 4), (16, 40, 4), (6, 40, 2)):
+            with self.subTest(cpus=cpus, available_gib=available_gib), \
+                    mock.patch.object(pack.os, "cpu_count", return_value=cpus), \
+                    mock.patch.object(pack.commit_charge, "available_worker_memory", return_value=available_gib << 30):
+                self.assertEqual(expected, pack._default_export_workers())
+
     def test_prepare_local_set_uses_fresh_candidate_generation_for_idempotent_activation(self):
         with tempfile.TemporaryDirectory() as temporary:
             repo = Path(temporary).resolve()

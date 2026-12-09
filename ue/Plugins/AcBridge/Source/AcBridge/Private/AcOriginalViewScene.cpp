@@ -119,7 +119,7 @@ static void SetOriginalViewLighting(const AcBridgeFrame& Source, AcOriginalView:
 }
 
 AcOriginalView::FScene::FScene(UAcBridgeSubsystem& InOwner)
-	: Owner(InOwner)
+	: Owner(InOwner), Dat(MakeUnique<FDatResources>(FDatSource{}))
 {
 }
 
@@ -131,6 +131,24 @@ AcOriginalView::FScene::~FScene()
 	{
 		SkyCache->Deinitialize();
 	}
+}
+
+void AcOriginalView::FScene::RefreshDatSource(const FAcBridgeReader* Reader)
+{
+	const FDatSource Source = FDatSource::Resolve(Reader);
+	if (DatSourceTracker.Refresh(Source))
+	{
+		Dat = MakeUnique<FDatResources>(Source);
+		NativeCloudScroll.Reset();
+		NativeSkyGameTime = 0.0;
+		ClearNativeSkyRoots();
+	}
+}
+
+void AcOriginalView::FScene::Prewarm()
+{
+	RefreshDatSource(Owner.GetReader());
+	Dat->Indoor.Prewarm();
 }
 
 UTextureRenderTarget2D* AcOriginalView::FScene::GetReadyTarget() const
@@ -172,7 +190,9 @@ bool AcOriginalView::FScene::Update(const FAcFrameContextV2& Context, const FInt
 	Frame.TextureFiltering = TexturePreferences.Filtering;
 	Frame.EnvironmentMipReduction = static_cast<uint8>(FMath::Max(0, TexturePreferences.EnvironmentDetail - 1));
 	Frame.bMultiPassAlpha = TexturePreferences.bMultiPassAlpha;
-	Terrain.SetTextureDetail(TexturePreferences.LandscapeDetail);
+	const FAcBridgeReader* Reader = Owner.GetReader();
+	RefreshDatSource(Reader);
+	Dat->Terrain.SetTextureDetail(TexturePreferences.LandscapeDetail);
 	const FIntPoint ViewportSize = GameViewport->Viewport->GetSizeXY();
 	// The world renders into the 3D view's box (the SmartBox, #7145), its retail viewport; a capture takes its own size.
 	FIntRect ViewBox(FIntPoint::ZeroValue, ViewportSize);
@@ -203,13 +223,12 @@ bool AcOriginalView::FScene::Update(const FAcFrameContextV2& Context, const FInt
 	const FTranslationMatrix PixelCenterOffset(FVector(1.0 / Frame.Size.X, -1.0 / Frame.Size.Y, 0.0));
 	Frame.ViewProjection = FMatrix44f(CameraToView * Projection.ProjectionMatrix * PixelCenterOffset);
 	SetOriginalViewLighting(*Context.Frame, Frame);
-	const FAcBridgeReader* Reader = Owner.GetReader();
-	SkySchedule.ApplyFog(*Context.Frame, Reader && Reader->IsNative(), Frame);
+	Dat->SkySchedule.ApplyFog(*Context.Frame, Reader && Reader->IsNative(), Frame);
 	Frame.ClearColor = Frame.FogColor;
 	const FVector Camera = CameraActor->GetActorLocation();
 	const FVector Absolute = Camera + FVector(Context.World->OriginLocation);
 	FRoomViews Views;
-	if (!Indoor.BuildViews(Context.PresentationFrame().PlayerCellId, CameraDomain->GetNativeViewerCell(),
+	if (!Dat->Indoor.BuildViews(Context.PresentationFrame().PlayerCellId, CameraDomain->GetNativeViewerCell(),
 		Absolute, Frame.ViewProjection, Views))
 	{
 		LastFailure = TEXT("indoor_views");
@@ -243,7 +262,7 @@ bool AcOriginalView::FScene::Update(const FAcFrameContextV2& Context, const FInt
 	{
 		const auto LoadDetail = [&](EDetailSurface Surface, FDetailTexture& Detail)
 		{
-			if (UTexture2D* Texture = Terrain.FindDetailTexture(Surface, Detail.Tiling); Texture && Texture->GetResource())
+			if (UTexture2D* Texture = Dat->Terrain.FindDetailTexture(Surface, Detail.Tiling); Texture && Texture->GetResource())
 			{
 				Detail.Texture = &Texture->TextureReference;
 				TexturePins.Pin(*Texture);
@@ -277,7 +296,7 @@ bool AcOriginalView::FScene::Update(const FAcFrameContextV2& Context, const FInt
 			}
 		}
 	}
-	Picking.BeginFrame();
+	Dat->Picking.BeginFrame();
 	const AcOriginalViewEntityFog ActorFog = Entities.GetFog();
 	Frame.bActorFogValid = Views.ViewerCell != 0 && (ActorFog.flags & AC_ORIGINAL_VIEW_ENTITY_FOG_VALID) != 0;
 	if (Frame.bActorFogValid && (ActorFog.flags & AC_ORIGINAL_VIEW_ENTITY_FOG_ENABLED) != 0)
@@ -346,7 +365,7 @@ bool AcOriginalView::FScene::Update(const FAcFrameContextV2& Context, const FInt
 	{
 		StaticCastSharedPtr<SAcOriginalViewWorld>(Widget)->SetViewFraction(ViewFraction);
 	}
-	Picking.PublishFrame(Camera, Frame.ViewProjection, Frame.Size, ViewFraction);
+	Dat->Picking.PublishFrame(Camera, Frame.ViewProjection, Frame.Size, ViewFraction);
 #if WITH_DEV_AUTOMATION_TESTS
 	UnexpectedAssets = MoveTemp(Frame.UnexpectedAssets);
 	MeshArchives = MoveTemp(Frame.MeshArchives);
@@ -467,7 +486,7 @@ bool AcOriginalView::FScene::CopyRoomVisibility(uint32& OutViewerCell, TArray<ui
 FAcViewSwitchReadiness AcOriginalView::FScene::GetSwitchReadiness() const
 {
 	const bool bHasLandscape = !ViewerCell || LandscapeWindows != 0;
-	return { bHasLandscape ? Terrain.GetPendingCells() : 0u, PendingPlacements,
+	return { bHasLandscape ? Dat->Terrain.GetPendingCells() : 0u, PendingPlacements,
 		EntityPending, MissingDraws, EntityMissing, bReady };
 }
 #endif
@@ -477,7 +496,8 @@ FString AcOriginalView::FScene::DescribeStaticCoverage() const
 	FString Coverage = FString::Printf(TEXT("static_draws=%u static_pending=%u static_missing=%u room_draws=%u viewer_cell=0x%08X landscape_windows=%u portal_particle_draws=%u room_glow_draws=%u landscape_glow_draws=%u sky_particle_draws=%u outdoor_particle_draws=%u entity_draws=%u entity_pending=%u entity_missing=%u terrain_draws=%u terrain_pending=%u terrain_resident_mb=%lld terrain_source=%s %s"),
 		StaticDraws, PendingPlacements, MissingDraws, RoomDraws, ViewerCell, LandscapeWindows, PortalParticleDraws,
 		RoomGlowDraws, LandscapeGlowDraws, SkyParticleDraws, OutdoorParticleDraws, EntityDraws, EntityPending, EntityMissing,
-		TerrainDraws, Terrain.GetPendingCells(), Terrain.GetResidentBytes() / (1024 * 1024), Terrain.IsGenerated() ? TEXT("generated") : TEXT("developer"),
+		TerrainDraws, Dat->Terrain.GetPendingCells(), Dat->Terrain.GetResidentBytes() / (1024 * 1024),
+		Dat->Terrain.IsGenerated() ? TEXT("generated") : TEXT("developer"),
 		*Entities.DescribeSource());
 #if WITH_EDITOR
 	Coverage += FString::Printf(TEXT(" indoor_local_lights=%u"), LocalLights);

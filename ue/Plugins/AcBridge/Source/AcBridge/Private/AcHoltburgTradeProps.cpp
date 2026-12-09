@@ -1,4 +1,5 @@
 #include "AcHoltburgTradeProps.h"
+#include "AcWorldSet.h"
 #include "AcAuthoredPropPolicy.h"
 #include "AcDungeonAmbientChannels.h"
 #include "AcHoltburgPresentationComponent.h"
@@ -8,7 +9,10 @@
 
 void AcHoltburgTradeProps::Attach(UStaticMeshComponent& Source, uint32 ModelId, uint32 Landblock, bool bInSharedRoom)
 {
-	if (Source.ComponentHasTag(TEXT("HoltburgTradeProp"))) { return; }
+	if (!AcWorldSet::IsRetailWorld() || Source.ComponentHasTag(TEXT("HoltburgTradeProp")))
+	{
+		return;
+	}
 	// A model the global authored-prop policy replaces keeps that one owner.
 	if (AcAuthoredProp::Role(ModelId) != AcAuthoredProp::ERole::None) { return; }
 	for (const FProp& Prop : Props)

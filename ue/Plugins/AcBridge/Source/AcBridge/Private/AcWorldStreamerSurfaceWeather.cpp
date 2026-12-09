@@ -199,6 +199,10 @@ void UAcWorldStreamer::RefreshResidentSurfaceShaderMaterials()
 	// current shader-tier parent individually, carrying its uniform parameters across.
 	for (const TPair<uint32, TWeakObjectPtr<AActor>>& Pair : TerrainActors)
 	{
+		if (UsesDatOutdoorTerrain(Pair.Key))
+		{
+			continue; // The DAT atlas has its own material and no baked control textures.
+		}
 		AActor* Actor = Pair.Value.Get();
 		if (!Actor) { continue; }
 		TInlineComponentArray<UMeshComponent*> Meshes(Actor);

@@ -828,10 +828,11 @@ internal sealed class SyntheticRelease
     public SyntheticRelease(IReadOnlyDictionary<string, byte[]> files, string version = "2026.09.26.2",
                             IReadOnlyDictionary<string, int[]>? pieces = null, string? schema = null,
                             IReadOnlyDictionary<string, string>? wholeSha = null, string? updaterSchema = null,
-                            string updaterEntry = "MattekarSetup.exe", string channel = "stable")
+                            string updaterEntry = "MattekarSetup.exe", string channel = "stable", ECDsa? signingKey = null)
     {
         Version = version;
-        using ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using ECDsa? generatedKey = signingKey is null ? ECDsa.Create(ECCurve.NamedCurves.nistP256) : null;
+        ECDsa key = signingKey ?? generatedKey!;
         PublicKey = key.ExportSubjectPublicKeyInfo();
         List<JsonNode> entries = new();
         foreach ((string path, byte[] body) in files.OrderBy(pair => pair.Key, StringComparer.Ordinal))

@@ -11,6 +11,7 @@
 #include "AcCore/AcUiLayoutDat.h"
 #include "AcCore/AcUiPanel.h"
 #include "AcCore/AcUiStrings.h"
+#include "AcOriginalViewDatSource.h"
 #include "AcOriginalViewUiAppearance.h"
 #include "Containers/Map.h"
 #include "Styling/SlateBrush.h"
@@ -21,6 +22,21 @@
 #include <vector>
 
 class UTexture2D;
+
+namespace AcOriginalView
+{
+	TSharedRef<const IAcOriginalViewUiAppearance> LoadUiAppearance(const FDatSource& Source);
+
+	class FUiAppearanceCache final
+	{
+	public:
+		TSharedRef<const IAcOriginalViewUiAppearance> Resolve(const FDatSource& Source);
+
+	private:
+		FDatSourceTracker DatSource;
+		TSharedPtr<const IAcOriginalViewUiAppearance> Appearance;
+	};
+}
 
 #if WITH_DEV_AUTOMATION_TESTS
 bool AcIsRetailWindowTexture(UObject* Resource);
@@ -34,8 +50,8 @@ AcCore::FUiItemIconSource ToRetailItemIcon(const FAcOriginalViewItemSlot& Slot, 
 class FAcRetailUiLibrary final
 {
 public:
-	/** Opens the portal and English DATs in Directory; null when either does not open. */
-	static TSharedPtr<FAcRetailUiLibrary> Open(const FString& Directory);
+	/** Opens both UI DATs from the selected source. */
+	static TSharedPtr<FAcRetailUiLibrary> Open(const AcOriginalView::FDatSource& Source);
 
 	const AcCore::FUiLayoutDat* FindLayout(uint32 LayoutId);
 	const AcCore::FUiSurface* FindImage(uint32 SurfaceId);

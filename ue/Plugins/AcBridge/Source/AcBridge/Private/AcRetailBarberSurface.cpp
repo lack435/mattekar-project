@@ -96,14 +96,17 @@ TSharedRef<SWidget> UAcRetailBarberSurface::RebuildWidget()
 }
 
 void UAcRetailBarberSurface::Sync(UAcBarberDomain& Domain, UAcRetailUiDomain& Host,
-	const IAcOriginalViewUiAppearance& Appearance)
+	const TSharedRef<const IAcOriginalViewUiAppearance>& Appearance)
 {
 	Barber = &Domain;
-	if (!Window)
+	const bool bRefreshWindow = !Window || WindowAppearance.Pin() != Appearance;
+	if (bRefreshWindow)
 	{
-		Window = Appearance.CreateRetailWindow(BarberLayout, BarberRoot);
+		WindowAppearance = Appearance;
+		Window = Appearance->CreateRetailWindow(BarberLayout, BarberRoot);
 		if (!Window)
 		{
+			Hide();
 			return;
 		}
 		Window->SetVisible(BarberRoot, true);
@@ -112,14 +115,18 @@ void UAcRetailBarberSurface::Sync(UAcBarberDomain& Domain, UAcRetailUiDomain& Ho
 		Window->SetChildGhosted(SkinRow, NextArrow, true);
 		TakeWidget();
 	}
-	RefreshControls(Appearance);
+	RefreshControls(*Appearance);
 	Present();
-	if (!Host.IsHosted(*this))
+	const bool bWasHosted = Host.IsHosted(*this);
+	if (bRefreshWindow || !bWasHosted)
 	{
 		const FVector2D Size = Window->GetBrush().ImageSize;
 		// This is a session window with its own top-left position, not a saved gameplay window.
 		Host.HostDialog(*this, FIntPoint(FMath::RoundToInt32(Size.X), FMath::RoundToInt32(Size.Y)), FIntPoint(20, 20));
 		HostedOn = &Host;
+	}
+	if (!bWasHosted)
+	{
 		for (USizeBox* Box : Blockers)
 		{
 			UAcHudPanel::RegisterRetailPointerBlocker(Box);

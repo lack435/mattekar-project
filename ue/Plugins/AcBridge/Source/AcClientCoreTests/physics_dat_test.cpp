@@ -142,8 +142,17 @@ static void CheckGfxObj()
 		Drawing.DrawingSphere->Center.Z == 3 && Drawing.DrawingSphere->Radius == 4);
 	assert(Drawing.Portals.at(0).PolygonId == 7 && Drawing.Portals.at(0).EntranceIndex == 2);
 	assert(Drawing.Polygons.at(7).PositiveSurface == 3 && Drawing.Vertices.at(0xFFFE).Z == 30.5f);
-	assert(!AcCore::DecodeDatGfxObjDrawing(Record.Bytes.data(), Record.Bytes.size() - 5, Drawing));
+	AcCore::FDatGfxObjSurfaceData SurfaceData{};
+	assert(AcCore::DecodeDatGfxObjDrawing(Record.Bytes.data(), Record.Bytes.size(), Drawing, &SurfaceData));
+	assert(Drawing.Id == 0x01000001);
+	assert((SurfaceData.Surfaces == std::vector<uint32_t>{0x08000001}));
+	assert(SurfaceData.Drawing.Vertices.at(0xFFFE).Normal.Z == 1.0f);
+	assert(SurfaceData.Drawing.Vertices.at(0xFFFE).Uvs.at(0)[1] == 0.75f);
+	assert((SurfaceData.Drawing.Polygons.at(7).Positive == std::vector<uint8_t>{1, 0}));
+	assert(SurfaceData.Drawing.Polygons.at(7).Negative.empty());
+	assert(!AcCore::DecodeDatGfxObjDrawing(Record.Bytes.data(), Record.Bytes.size() - 5, Drawing, &SurfaceData));
 	assert(Drawing.Portals.empty() && Drawing.Polygons.empty());
+	assert(Drawing.Id == 0 && SurfaceData.Surfaces.empty() && SurfaceData.Drawing.Vertices.empty());
 	CheckRecord<FDatGfxObj>(std::move(Record), DecodeDatGfxObj, [](const FDatGfxObj& Value)
 	{
 		assert(Value.Id == 0x01000001 && Value.Flags == 0xB);
@@ -181,9 +190,18 @@ static void CheckEnvironment()
 	Record.Half(7);
 	Record.Half(0);
 	Record.Align();
+	CheckRecord<FDatEnvironment>(Record, AcCore::DecodeDatEnvironmentDrawing, [](const FDatEnvironment& Value)
+	{
+		const AcCore::FDatCellDrawing& Drawing = *Value.Cells.at(15).Drawing;
+		assert(Drawing.Vertices.at(0xFFFE).Normal.Z == 1);
+		assert((Drawing.Vertices.at(0xFFFE).Uvs.at(0) == std::array<float, 2>{0.5f, 0.75f}));
+		assert((Drawing.Polygons.at(7).Positive == std::vector<uint8_t>{1, 0}));
+		assert(Drawing.Polygons.at(7).Negative.empty()); // Shared sides only store positive UV indices.
+	});
 	CheckRecord<FDatEnvironment>(std::move(Record), DecodeDatEnvironment, [](const FDatEnvironment& Value)
 	{
 		const FDatCellStruct& Cell = Value.Cells.at(15);
+		assert(!Cell.Drawing);
 		assert(Cell.Vertices.at(0xFFFE).X == 10.5f && Cell.Portals.at(0) == 7);
 		assert(Cell.Polygons.at(7).Sides == 1 && Cell.PhysicsPolygons.at(7).Sides == 1);
 		assert(Cell.CellBsp->SplittingPlane.Normal.Y == 1 && !Cell.CellBsp->Sphere);
@@ -209,6 +227,12 @@ static void CheckBuildingEntrances()
 	Record.Half(0x0102);
 	Record.Align();
 	Record.Words({0x00020001, 3, 4});
+	CheckRecord<AcCore::FDatLandBlockInfo>(Record, AcCore::DecodeDatLandBlockInfo, [](const AcCore::FDatLandBlockInfo& Info)
+	{
+		assert(Info.Id == 0x1234FFFE && Info.Statics.size() == 1 && Info.Buildings.size() == 1);
+		assert(Info.Statics[0].Id == 0x02000001 && Info.Statics[0].Position.Origin.Z == 3);
+		assert(Info.Buildings[0].ModelId == 0x01000001 && Info.Buildings[0].Position.Origin.Z == 6);
+	});
 	std::vector<AcCore::FDatBuilding> Buildings;
 	assert(AcCore::DecodeDatBuildingEntrances(Record.Bytes.data(), Record.Bytes.size(), Buildings));
 	const AcCore::FDatBuilding& Building = Buildings.at(0);

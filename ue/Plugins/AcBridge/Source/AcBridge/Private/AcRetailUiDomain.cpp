@@ -328,7 +328,8 @@ void UAcRetailUiDomain::ReadLayoutSource(const FAcFrameContextV2& Ctx, const FIn
 	Layout->NamesPlayer = Ctx.PlayerGuid;
 	Layout->WorldName = ANSI_TO_TCHAR(Source.World.c_str());
 	Layout->CharacterName = ANSI_TO_TCHAR(Source.Character.c_str());
-	Layout->Layout.Update(Source, Screen, Defaults, AcRetailKeymap::KeymapDirectory());
+	Layout->Layout.Update(Source, Screen, Defaults, AcRetailKeymap::KeymapDirectory(), bDefaultsDirty);
+	bDefaultsDirty = false;
 	StoreLoadedWindowBoxes();
 }
 
@@ -1247,18 +1248,27 @@ bool UAcRetailUiDomain::FindDecalWindowBox(uint32 ElementId, FIntRect& OutBox) c
 void UAcRetailUiDomain::PlaceWindows(const FAcFrameContextV2* Ctx)
 {
 	const UAcLegacyViewDomain* Legacy = Subsystem ? Subsystem->GetDomain<UAcLegacyViewDomain>() : nullptr;
+	const TSharedPtr<const IAcOriginalViewUiAppearance> Appearance =
+		Legacy ? Legacy->GetNativeUiPreviewAppearance() : nullptr;
+	const bool bAppearanceChanged = DefaultsAppearance.Pin() != Appearance;
 	FIntPoint Screen(0, 0);
 	if (GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport)
 	{
 		Screen = GEngine->GameViewport->Viewport->GetSizeXY();
 	}
-	if (Legacy && Screen != DefaultsScreen && Screen.X > 0 && Screen.Y > 0)
+	if (Appearance && (bAppearanceChanged || Screen != DefaultsScreen) && Screen.X > 0 && Screen.Y > 0)
 	{
+		if (bAppearanceChanged)
+		{
+			ReleaseControls(AcRetailUiWindow::Panels);
+		}
 		// Retail lays its gameplay layout out for the screen in pixels (re/wire/ui-layout-state.md).
-		Defaults = Legacy->GetNativeUiPreviewAppearance()->FindGameplayWindows(Screen);
+		Defaults = Appearance->FindGameplayWindows(Screen);
 		DefaultsScreen = Screen;
+		DefaultsAppearance = Appearance;
+		bDefaultsDirty = true;
 	}
-	if (Ctx && Layout && !Defaults.IsEmpty())
+	if (Ctx && Layout && (bDefaultsDirty || !Defaults.IsEmpty()))
 	{
 		ReadLayoutSource(*Ctx, DefaultsScreen);
 	}
@@ -1266,9 +1276,9 @@ void UAcRetailUiDomain::PlaceWindows(const FAcFrameContextV2* Ctx)
 	{
 		return;
 	}
-	if (Ctx && Layout && Legacy)
+	if (Ctx && Layout && Appearance)
 	{
-		SyncSmartBoxFrame(Ctx->bInWorld, Legacy->GetNativeUiPreviewAppearance());
+		SyncSmartBoxFrame(Ctx->bInWorld, Appearance);
 	}
 	if (TooltipOwner.IsStale())
 	{

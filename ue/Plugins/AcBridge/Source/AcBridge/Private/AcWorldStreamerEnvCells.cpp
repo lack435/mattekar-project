@@ -1,9 +1,5 @@
-// ============================================================================
-// EnvCell streaming: manifest loading, per-cell surface assignment, geometry,
-// and interior static-object spawning.
-// ============================================================================
-
 #include "AcWorldStreamer.h"
+#include "AcDatMesh.h"
 #include "AcWorldTeardownHelpers.h"
 #include "AcSanctuarySpireLightComponent.h"
 #include "AcSpireOrbLightComponent.h"
@@ -538,7 +534,7 @@ bool UAcWorldStreamer::EnsureDungeonCellAssets(const FAcEnvCell& Cell, uint32 Fu
 bool UAcWorldStreamer::AdvanceEnvCell(uint32 FullCellId, double DeadlineSeconds)
 {
 	UWorld* World = Subsystem ? Subsystem->GetWorld() : nullptr;
-	const FAcEnvCell* C = EnvCellsByCell.Find(FullCellId);
+	const FAcEnvCell* C = FindOrLoadNativeRoomCell(FullCellId);
 	if (World == nullptr)
 	{
 		return false; // no world -- retry
@@ -592,13 +588,13 @@ bool UAcWorldStreamer::AdvanceEnvCell(uint32 FullCellId, double DeadlineSeconds)
 		}
 		Pending = &Added;
 	}
-	// A dungeon room dressed by its edges, neighbours and finish rather than its shape (#3398).
+	const FAcDatMesh* DatRoom = ResolveDatRoom(FullCellId, *C);
 	AcFurnishedChamber::FRoomPlan ChamberPlan;
 	const auto FindNeighbor = [this, FullCellId](uint16 Index) -> const FAcEnvCell*
 	{
 		return EnvCellsByCell.Find((FullCellId & 0xFFFF0000u) | Index);
 	};
-	const bool bChamber = AcFurnishedChamber::Plan(*C, FindNeighbor, ChamberPlan) &&
+	const bool bChamber = !DatRoom && AcFurnishedChamber::Plan(*C, FindNeighbor, ChamberPlan) &&
 		!UAcDungeonDressing::RoomUsesGreyMasonry(*C, FindNeighbor);
 	int32 Advanced = 0;
 	if (!Pending->bMeshesReady)
@@ -612,7 +608,7 @@ bool UAcWorldStreamer::AdvanceEnvCell(uint32 FullCellId, double DeadlineSeconds)
 		{
 			++Profile.MeshPasses;
 		}
-		if (!Pending->bShapeMeshChecked)
+		if (!Pending->bShapeMeshChecked && !DatRoom)
 		{
 			bool bShapePending = false;
 			Assets->ResolveEnvCellMesh(C->ShapeKey, &bShapePending);
@@ -776,7 +772,7 @@ bool UAcWorldStreamer::AdvanceEnvCell(uint32 FullCellId, double DeadlineSeconds)
 		const bool bPlaceGeometry = !Geometry;
 		if (bPlaceGeometry)
 		{
-			Geometry = PlaceMesh(Assets->ResolveEnvCellMesh(C->ShapeKey), C->AcPos, C->AcRot,
+			Geometry = PlaceMesh(DatRoom ? DatRoom->GetMesh() : Assets->ResolveEnvCellMesh(C->ShapeKey), C->AcPos, C->AcRot,
 				/*bApplyDepthNudge=*/true);
 			Pending->Actors.Reset();
 			if (Geometry)
@@ -785,7 +781,7 @@ bool UAcWorldStreamer::AdvanceEnvCell(uint32 FullCellId, double DeadlineSeconds)
 			}
 			if (bProfile) { Profile.ShellPlaceSeconds += FPlatformTime::Seconds() - ShellStart; }
 		}
-		if (Geometry)
+		if (Geometry && !DatRoom)
 		{
 			// The shape mesh is baked with one representative surface per slot; retexture it to
 			// THIS cell's tileset (shared per-surface MICs, slot map from envcell_shapes.json).
@@ -869,7 +865,7 @@ bool UAcWorldStreamer::AdvanceEnvCell(uint32 FullCellId, double DeadlineSeconds)
 						AcArcanum::AttachRoom(*Mesh, C->ShapeKey, *Slots, C->Surfaces);
 					}
 				}
-				if (((FullCellId >> 16) == 0xA9B4 || AcHoltburgInteriors::IsSharedRoom(C->ShapeKey)) && bSurfaceBuildingCell)
+				if (bSurfaceBuildingCell && AcHoltburgInteriors::IsRetailRoom(FullCellId, C->ShapeKey))
 				{
 					if (const TMap<FName, int32>* Slots = Assets->EnvCellShapeSlots.Find(C->ShapeKey))
 					{
@@ -990,7 +986,7 @@ bool UAcWorldStreamer::AdvanceEnvCell(uint32 FullCellId, double DeadlineSeconds)
 					bSurfaceBuildingCell && AcHoltburgInteriors::IsSharedRoom(C->ShapeKey));
 				AcCottageInterior::AttachStructure(*Mesh, S.ModelId);
 				if (bSurfaceBuildingCell) { AcGeneralStore::AttachStructure(*Mesh, C->ShapeKey, S.ModelId); }
-				if (((FullCellId >> 16) == 0xA9B4 || AcHoltburgInteriors::IsSharedRoom(C->ShapeKey)) && bSurfaceBuildingCell)
+				if (bSurfaceBuildingCell && AcHoltburgInteriors::IsRetailRoom(FullCellId, C->ShapeKey))
 				{
 					AcHoltburgInteriors::AttachStructure(*Mesh, S.ModelId);
 				}

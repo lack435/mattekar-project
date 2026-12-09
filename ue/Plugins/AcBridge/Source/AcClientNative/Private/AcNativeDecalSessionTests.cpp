@@ -1287,6 +1287,61 @@ bool FAcNativeDecalBusyStateTest::RunTest(const FString&)
 		&& AcNativeDecalBusyState(EInventoryActionType::Sell, true) == EBusyState::Idle);
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeDecalTradeAcceptanceTest,
+	"Mattekar.NativeCore.Gameplay.DecalTradeAcceptance",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeDecalTradeAcceptanceTest::RunTest(const FString&)
+{
+	using Access = FAcNativeDecalSessionTestAccess;
+	using AcDecal::EAction;
+	using AcDecal::EResult;
+	ISocketSubsystem& Sockets = *ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	FUniqueSocket Peer = Sockets.CreateUniqueSocket(NAME_DGram, TEXT("Decal trade peer"), FNetworkProtocolTypes::IPv4);
+	const TSharedRef<FInternetAddr> Address = Sockets.CreateInternetAddr(FNetworkProtocolTypes::IPv4);
+	Address->SetIp(0x7F000001u);
+	Address->SetPort(0);
+	if (!TestTrue(TEXT("loopback peer binds"), Peer && Peer->Bind(*Address) && Peer->SetNonBlocking(true)))
+	{
+		return false;
+	}
+	Peer->GetAddress(*Address);
+	const TSharedRef<FInternetAddr> Destination = Sockets.CreateInternetAddr(FNetworkProtocolTypes::IPv4);
+	TUniquePtr<FAcNativeSessionWorker> Worker = Access::MakeWorker(true);
+	if (!TestTrue(TEXT("native transport and pipe open"),
+		Access::ConnectSalvageTransport(*Worker, *Destination, static_cast<uint16>(Address->GetPort()))))
+	{
+		return false;
+	}
+	constexpr uint32 Partner = 0x50004321;
+	constexpr uint32 Offered = 0x80001251;
+	Access::SalvageInbound(*Worker, {AcCore::CreatePlayerMessageType, Access::Player});
+	Access::SalvageInbound(*Worker, {0xF7B0, Access::Player, 1, 0x0226, 0});
+	Access::SalvageInbound(*Worker, {0xF7B0, Access::Player, 2, 0x01FD, Access::Player, Partner, 0, 0x40080000});
+	Access::SalvageInbound(*Worker, {0xF7B0, Access::Player, 3, 0x0200, Offered, 1, 0});
+
+	uint32 Revision = 0;
+	AcTradeSession Snapshot{};
+	uint32 CompletionCount = 0;
+	TestTrue(TEXT("initial open trade snapshot reads"), Worker->CopyTrade(Revision, Snapshot, CompletionCount));
+	TestEqual(TEXT("trade starts unaccepted"), Snapshot.flags & AC_TRADE_SESSION_ACCEPTED, 0u);
+
+	TestTrue(TEXT("Decal TradeAccept sends and succeeds"),
+		Access::Exchange(*Worker, EAction::TradeAccept, Access::Player, 0) == EResult::Succeeded);
+	TestTrue(TEXT("Decal TradeAccept advances trade revision without server echo"),
+		Worker->CopyTrade(Revision, Snapshot, CompletionCount));
+	TestTrue(TEXT("Decal TradeAccept marks local trade accepted immediately"),
+		(Snapshot.flags & AC_TRADE_SESSION_ACCEPTED) != 0u);
+
+	TestTrue(TEXT("Decal TradeDecline sends and succeeds"),
+		Access::Exchange(*Worker, EAction::TradeDecline, Access::Player, 0) == EResult::Succeeded);
+	TestTrue(TEXT("Decal TradeDecline advances trade revision without server echo"),
+		Worker->CopyTrade(Revision, Snapshot, CompletionCount));
+	TestEqual(TEXT("Decal TradeDecline clears local trade acceptance immediately"),
+		Snapshot.flags & AC_TRADE_SESSION_ACCEPTED, 0u);
+	return true;
+}
 #endif
 
 #endif

@@ -125,6 +125,15 @@ bool FAcRetailUiLayoutTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("the saved position places the radar"), Box(Layout, 0x100006D2u).Box.Min, FIntPoint(880, 10));
 	TestEqual(TEXT("the toolbar is back at its default box"), Box(Layout, 0x10000603u).Box.Min, FIntPoint(714, 668));
 
+	TArray<FAcOriginalViewWindowPlacement> NewDefaults = Defaults;
+	NewDefaults[0].Box = FIntRect(0, 668, 310, 768);
+	NewDefaults[1].Box = FIntRect(0, 0, 120, 140);
+	TestTrue(TEXT("new DAT defaults place windows again"), Layout.Update(Source, Screen, NewDefaults, Directory, true));
+	TestEqual(TEXT("a new DAT layout moves a window using its default"), Box(Layout, 0x10000603u).Box.Min,
+		FIntPoint(0, 668));
+	TestEqual(TEXT("a new DAT layout keeps the saved window position"), Box(Layout, 0x100006D2u).Box.Min,
+		FIntPoint(880, 10));
+
 	// Leaving the world drops the module: the defaults again.
 	Source.bHasDescription = false;
 	Source.Saved = nullptr;

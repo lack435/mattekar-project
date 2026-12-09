@@ -37,6 +37,22 @@ THIRD_PARTY_INCLUDES_END
 static constexpr double AcLobbyConnectTimeoutSeconds = 15.0;
 static const FName AcLobbyCursorLease(TEXT("lobby.screen"));
 
+TOptional<bool> UAcLobbyDomain::GetNativeBackendLaunchOverride()
+{
+	FString Backend;
+	if (FParse::Value(FCommandLine::Get(), TEXT("MattekarBackend="), Backend))
+	{
+		return Backend.Equals(TEXT("native"), ESearchCase::IgnoreCase);
+	}
+	// The retail host's lobby link names the retail backend even without the switch.
+	FString LobbyPipe;
+	if (FParse::Value(FCommandLine::Get(), TEXT("MattekarLobby="), LobbyPipe))
+	{
+		return false;
+	}
+	return {};
+}
+
 /** A pipe name as the host gives it, accepted only in its own form (a bare Mattekar.Lobby.<pid> gets its prefix). */
 static FString AcLobbyNormalizePipe(FString Value)
 {
@@ -1057,11 +1073,12 @@ UAcLobbyDomain* AcFindLobbyDomain(UWorld* World)
 #if !UE_BUILD_SHIPPING
 static FAutoConsoleCommandWithWorldAndArgs GAcNativeLoginCommand(
 	TEXT("ac.Native.Login"),
-	TEXT("Log in from the native lobby with this checkout's developer credentials."),
+	TEXT("Log in from the native lobby with this checkout's developer credentials, or an explicit profile: ac.Native.Login [profile]."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic([](const TArray<FString>& Args, UWorld* World)
 	{
 		UAcLobbyDomain* Lobby = AcFindLobbyDomain(World);
-		if (!Lobby || !Args.IsEmpty() || !Lobby->PlayDeveloperProfile())
+		const FString Profile = Args.Num() == 1 ? Args[0] : FString();
+		if (!Lobby || Args.Num() > 1 || !Lobby->PlayDeveloperProfile(Profile))
 		{
 			UE_LOG(LogAcUi, Warning, TEXT("Native login could not start; check the lobby status."));
 		}

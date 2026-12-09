@@ -42,6 +42,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "tools"))
 
+from tools import commit_charge  # noqa: E402
 from tools.rendition import classic_runtime_policy_v1 as classic_runtime_policy  # noqa: E402
 from tools.content_pipeline_contract import EDITOR_RECONCILE_DEFERRED  # noqa: E402
 from tools.rendition import authority_v1 as authority  # noqa: E402
@@ -78,9 +79,18 @@ CACHE_ROOT: Path | None = None
 DAT_OVERLAY: Path | None = None
 DAT_OVERLAY_ROOT_NAME = "dat-overlay"
 DAT_OVERLAY_MARKER = "last-server"
-# Each datpipe export is already substantial CPU and I/O work. Scale conservatively on smaller
-# developer machines and cap the high-end path so four independent DAT readers cannot grow without bound.
-DEFAULT_EXPORT_WORKERS = max(1, min(4, ((os.cpu_count() or 1) + 3) // 4))
+
+
+def _default_export_workers() -> int:
+    logical_cpus = os.cpu_count() or 1
+    # Eight independent DAT readers helped on a 32-thread Windows host. Limit that path to
+    # machines that also have headroom in both physical RAM and system commit.
+    if logical_cpus >= 32 and commit_charge.available_worker_memory() >= 32 * (1 << 30):
+        return 8
+    return max(1, min(4, (logical_cpus + 3) // 4))
+
+
+DEFAULT_EXPORT_WORKERS = _default_export_workers()
 
 REQUIRED_DATS = (
     "client_portal.dat", "client_cell_1.dat",
@@ -696,6 +706,9 @@ _INSTALL_COPY_EXCLUDED_PREFIXES = (
     "mattekar/content/mattekar/rendition/meshrepcache/",
     "mattekar/content/mattekar/rendition/biomecoverage/",
     "mattekar/content/mattekar/rendition/biomefamilydressing/",
+    "mattekar/content/mattekar/rendition/biomegroundfields/",
+    "mattekar/content/mattekar/rendition/biometownwear/",
+    "mattekar/content/mattekar/rendition/worldsets/",
 )
 _INSTALL_COPY_EXCLUDED_FILES = {
     "mattekar/content/mattekar/rendition/install.lock",
@@ -1048,19 +1061,21 @@ def _command_line_opens_project(command_line: str, uproject: str = UPROJECT) -> 
     return False
 
 
-def _editor_holds_project(uproject: str = UPROJECT) -> bool:
+def _editor_holds_project(uproject: str = UPROJECT, *, strict: bool = False) -> bool:
     """Best-effort: is an editor holding THIS checkout's Mattekar.uproject open? The reconcile
     republishes the Local set on disk; although activation itself fails safely under the runtime lease,
     skip cleanly rather than surface a lock error, and avoid the export work entirely. An editor of
     another checkout on the same machine does not count. On a detection error, proceed (the nightly
-    runs at 03:00 with editors normally closed) but say so."""
+    runs at 03:00 with editors normally closed) but say so. Strict callers require a successful probe."""
+    query = ("$ErrorActionPreference = 'Stop'; Get-CimInstance Win32_Process -Filter \"name like 'UnrealEditor%'\" | ")
+    command_lines = ("ForEach-Object { if (-not $_.CommandLine) { throw 'Editor command line unavailable' }; "
+                     "$_.CommandLine }" if strict else "Select-Object -ExpandProperty CommandLine")
     try:
-        out = subprocess.run(
-            ["powershell", "-NoProfile", "-Command",
-             "Get-CimInstance Win32_Process -Filter \"name like 'UnrealEditor%'\" | "
-             "Select-Object -ExpandProperty CommandLine"],
-            capture_output=True, text=True, timeout=25).stdout
-    except Exception as exc:  # noqa: BLE001 -- detection is advisory; never block the reconcile on it
+        out = subprocess.run(["powershell", "-NoProfile", "-Command", query + command_lines],
+                             capture_output=True, text=True, timeout=25, check=True).stdout
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        if strict:
+            raise
         print(f"[cookless] WARNING: could not check for a running editor ({exc}); proceeding.")
         return False
     return any(_command_line_opens_project(line, uproject) for line in (out or "").splitlines())
@@ -1205,17 +1220,20 @@ def main(argv=None):
         phase_number += 1
         started = time.monotonic()
         _mark(phase_number, len(phases), "base", "start")
-        # The release installed the Base and its tiers where they stand: only prove they are the
-        # ones its Base binds (nothing is copied or staged).
-        broken = [label for tier, label, _error in _SHIPPED_TIERS
-                  if not _installed_tier_matches_bundle(tier, stage, stage)]
-        if broken:
-            print(f"[cookless] the installed release does not match its Base: {', '.join(broken)}")
+        # Older releases still bind their own tiers. A new release has no world tier rows;
+        # the wizard independently installs the optional world set after Local activation.
+        try:
+            manifest = base_manifest.parse((authored_base_root(stage) / base_manifest.MANIFEST_NAME).read_bytes())
+            bound = {row.relative_name for row in manifest.loose}
+            broken = [label for tier, label, _error in _SHIPPED_TIERS
+                      if tier.SIDECAR_NAME in bound and not _installed_tier_matches_bundle(tier, stage, stage)]
+            if broken:
+                raise ValueError(", ".join(broken))
+        except (ValueError, OSError) as exc:
+            print(f"[cookless] the installed release does not match its Base: {exc}")
             _mark(phase_number, len(phases), "base", "fail", time.monotonic() - started)
             return 2
-        current_tiers = tuple(tier for tier, _label, _error in _SHIPPED_TIERS)
-        print("[cookless] Base in place: " + ", ".join(
-            f"{tier.DIRECTORY_NAME} current" for tier in current_tiers), flush=True)
+        print("[cookless] Base in place", flush=True)
         _mark(phase_number, len(phases), "base", "ok", time.monotonic() - started)
     elif args.out is not None:
         phase_number += 1

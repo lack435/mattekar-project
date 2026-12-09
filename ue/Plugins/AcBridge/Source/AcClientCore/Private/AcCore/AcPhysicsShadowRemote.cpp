@@ -140,6 +140,11 @@ namespace AcCore
 		// The carried sequence may be past its NoDraw or SetLight hook. A newer server state supersedes those bits.
 		const bool bKeepPreviousState = !IsNewer(StateStamp, Previous.StateStamp);
 		PartTranslucency.KeepHooksFrom(Previous.PartTranslucency, bKeepPreviousState);
+		if (bKeepPreviousState)
+		{
+			HookEthereal = Previous.HookEthereal;
+			Object.PhysicsFlags = ApplyHookState(Object.PhysicsFlags);
+		}
 		PartPoses.KeepFrom(Previous.PartPoses);
 		if (bHasBeenMissile && !bDescriptionSetsScale)
 		{
@@ -406,6 +411,31 @@ namespace AcCore
 		}
 	}
 
+	void FPhysicsShadowRemote::ApplyAnimationEtherealHooks(const std::vector<FMotionAdvanceEvent>& Events)
+	{
+		// Retail's EtherealHook::Execute calls CPhysicsObj::set_ethereal on the client: a door's open and close
+		// animations make it passable and solid again with no SetState from the server (GDLE sends none; ACE does).
+		for (const FMotionAdvanceEvent& Event : Events)
+		{
+			const FAnimationHookEvent* Hook = std::get_if<FAnimationHookEvent>(&Event);
+			if (Hook && Hook->Hook.Type == EAnimationHookType::Ethereal)
+			{
+				const auto& Bytes = Hook->Hook.Payload;
+				HookEthereal = (Bytes[0] | Bytes[1] | Bytes[2] | Bytes[3]) != 0;
+				Object.PhysicsFlags = ApplyHookState(Object.PhysicsFlags);
+			}
+		}
+	}
+
+	uint32_t FPhysicsShadowRemote::ApplyHookState(uint32_t State) const
+	{
+		if (!HookEthereal)
+		{
+			return State;
+		}
+		return *HookEthereal ? State | ObjectPhysics::Ethereal : State & ~ObjectPhysics::Ethereal;
+	}
+
 	void FPhysicsShadowRemote::AdvanceScaleScripts(double WorldTime)
 	{
 		while (!ScaleHooks.empty() && ScaleHooks.front().Time <= WorldTime)
@@ -425,10 +455,12 @@ namespace AcCore
 		{
 			// Retail's set_state rewrites the no-draw state from the server's word, which the description carries.
 			PartTranslucency.ClearNoDraw();
+			// ...and its ethereal bit, which an animation's Ethereal hook set until then.
+			HookEthereal.reset();
 		}
 		if (!bHasBeenMissile || IsNewer(Physics.Timestamps[2], StateStamp))
 		{
-			Object.PhysicsFlags = Physics.State;
+			Object.PhysicsFlags = ApplyHookState(Physics.State);
 			StateStamp = Physics.Timestamps[2];
 		}
 		Object.bParented = Physics.Parent.ObjectId != 0;
@@ -665,6 +697,7 @@ namespace AcCore
 		Snapshot.Translucency = PartTranslucencyNow;
 		Snapshot.bHookNoDraw = PartTranslucency.IsNoDraw() ||
 			(PartTranslucencyNow.NoDrawParts != 0 && PartTranslucencyNow.NoDrawParts == PartTranslucencyNow.LiveParts);
+		Snapshot.HookEthereal = HookEthereal;
 		Snapshot.bLightsActive = bSetupHasLights && bLightingRequested;
 		Snapshot.GroundPositionStamp = GroundPositionStamp;
 		if (LastGroundServerPosition)
@@ -1116,6 +1149,7 @@ namespace AcCore
 			{
 				const std::vector<FMotionAdvanceEvent> Events = Sequence.Advance(static_cast<float>(Elapsed), FindAnimation);
 				PartTranslucency.Apply(Events, Time);
+				ApplyAnimationEtherealHooks(Events);
 				ApplyAnimationLightHooks(Events);
 				CollectHookSounds(Id, Events, Scene.HookSounds);
 				CollectHookParticles(Id, Instance, Events, Scene.HookParticles);
@@ -1158,6 +1192,7 @@ namespace AcCore
 		LastCollisionPush = Result.CollisionPush;
 		LastCollisionObjectId = Result.CollisionObjectId;
 		PartTranslucency.Apply(Result.MotionEvents, Time);
+		ApplyAnimationEtherealHooks(Result.MotionEvents);
 		CollectHookSounds(Id, Result.MotionEvents, Scene.HookSounds);
 		CollectHookParticles(Id, Instance, Result.MotionEvents, Scene.HookParticles);
 		SampleParts(Time);

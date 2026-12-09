@@ -8,12 +8,19 @@
 #include "AcNativeCharacterData.h"
 #include "AcNativeDatDirectory.h"
 #include "AcNativeOriginalViewFrame.h"
+#include "AcNativeSession.h"
 #include "AcNativeUiEvent.h"
 #include "Math/UnrealMathUtility.h"
 
 THIRD_PARTY_INCLUDES_START
 #include "ac_bridge_protocol.h"
 THIRD_PARTY_INCLUDES_END
+
+const FString* FAcBridgeReader::FindNativeDatDirectory() const
+{
+	const FAcNativeSession* Session = NativeLobby ? NativeLobby->FindNativeInWorldSession() : nullptr;
+	return Session ? &Session->GetDatDirectory() : nullptr;
+}
 
 static bool CanRepresentAppraisalFloat(double Value)
 {

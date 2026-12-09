@@ -107,7 +107,7 @@ class BiomeFamilyDressingTierTests(unittest.TestCase):
 
         pools = []
 
-        def fake_region(inputs, output, *, origin_word, side, workers, write_report, pool):
+        def fake_region(inputs, output, *, origin_word, side, workers, write_report, pool, tier_chunk):
             pools.append(pool[0])
             Path(output).mkdir(parents=True, exist_ok=True)
             (Path(output) / "biome_family_dressing.acbk").write_bytes(b"ACBK" + origin_word.to_bytes(2, "big"))

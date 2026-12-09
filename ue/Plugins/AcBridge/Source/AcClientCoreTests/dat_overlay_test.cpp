@@ -123,6 +123,7 @@ int main()
 	{
 		std::vector<uint8_t> Bytes;
 		assert(FDatContainer::ReadInstalledRecord(PortalPath, 0x06000002u, Bytes) && (Bytes == std::vector<uint8_t>{4, 5}));
+		assert(!FDatContainer::ReadInstalledRecord(PortalPath, 0x06000002u, Bytes, 1) && Bytes.empty());
 		assert(!FDatContainer::ReadInstalledRecord(PortalPath, 0x06000004u, Bytes) && Bytes.empty());
 	}
 
@@ -174,6 +175,14 @@ int main()
 		Last.bCompressed && Last.PackVersion == 3u && Last.Contents == Compressed);
 	Tracker.Receive(Last);
 	assert(Tracker.IsComplete() && Tracker.GetPendingCount() == 0 && Tracker.GetReceivedCount() == 2);
+	{
+		std::vector<uint8_t> Bytes;
+		assert(ReadDatOverlayRecord(EDatOverlayFile::Portal, 0x06000004u, Bytes, 32) == AcCore::EDatOverlayRecord::Available);
+		assert((Bytes == std::vector<uint8_t>{'a', 'b', 'c'}));
+		assert(ReadDatOverlayRecord(EDatOverlayFile::Portal, 0x06000004u, Bytes, 2) == AcCore::EDatOverlayRecord::Invalid && Bytes.empty());
+		assert(ReadDatOverlayRecord(EDatOverlayFile::Portal, 0x06000003u, Bytes, 32) == AcCore::EDatOverlayRecord::Purged);
+		assert(ReadDatOverlayRecord(EDatOverlayFile::Portal, 0x06000002u, Bytes, 32) == AcCore::EDatOverlayRecord::Absent);
+	}
 
 	const auto CheckPatched = [&PortalPath]()
 	{

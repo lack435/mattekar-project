@@ -779,6 +779,56 @@ bool FAcDungeonMapPreviewLateFailureTest::RunTest(const FString& Parameters)
 }
 
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcDungeonMapGeometryRevisionTest, "Mattekar.DungeonMap.GeometryRevision",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcDungeonMapGeometryRevisionTest::RunTest(const FString& Parameters)
+{
+	UAcDungeonMapService* Service = NewObject<UAcDungeonMapService>();
+	FAcDungeonMapObservation Inside;
+	Inside.bInEnclosedCell = true;
+	Inside.Landblock = 0x01E3;
+	Inside.Cell = 0x100;
+	const auto StartBuild = [&]()
+	{
+		Service->Observe(Inside);
+		uint32 Landblock = 0;
+		uint16 Cell = 0;
+		if (!Service->TakeBuildRequest(Landblock, Cell))
+		{
+			return false;
+		}
+		TArray<TPair<uint32, FAcEnvCell>> Cells;
+		Cells.Emplace((Landblock << 16) | Cell, FAcEnvCell{});
+		Service->Build(Landblock, Cell, MoveTemp(Cells));
+		return true;
+	};
+	if (!TestTrue(TEXT("start an area build"), StartBuild()))
+	{
+		return false;
+	}
+	Service->SetGeometryRevision(1);
+	FAcDungeonMapServiceTestAccess::FinishBuilds(*Service);
+	FAcDungeonMapView View;
+	TestFalse(TEXT("completion from prior Portal data is discarded"), Service->GetView(View));
+	if (!TestTrue(TEXT("the current area can rebuild"), StartBuild()))
+	{
+		return false;
+	}
+	FAcDungeonMapServiceTestAccess::FinishBuilds(*Service);
+	TestTrue(TEXT("the area built from current data is shown"), Service->GetView(View));
+	Service->SetGeometryRevision(1);
+	TestTrue(TEXT("the same revision retains the area"), Service->GetView(View));
+	Service->SetGeometryRevision(2);
+	TestFalse(TEXT("new Portal data expires the displayed area"), Service->GetView(View));
+	Service->Observe(Inside);
+	uint32 Landblock = 0;
+	uint16 Cell = 0;
+	TestTrue(TEXT("remaining in the same room requests fresh geometry"), Service->TakeBuildRequest(Landblock, Cell));
+	Service->Shutdown();
+	return true;
+}
+
 // ADR 0058 section 6 (the user's ask of 2026-11-26): the pointer resting on a landmark shows its label -- its name,
 // else its kind, and a portal's destination once examined -- and a personal marker on top of it wins.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcMapDungeonLandmarkLabelTest, "Mattekar.UI.Map.DungeonLandmarkLabel",

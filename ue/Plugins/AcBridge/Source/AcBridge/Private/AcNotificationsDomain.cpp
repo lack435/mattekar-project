@@ -126,9 +126,12 @@ void UAcNotificationsDomain::PresentRetailNotices()
 		Host->SetScreenNotices(nullptr);
 		return;
 	}
-	if (!RetailWindow)
+	const TSharedPtr<const IAcOriginalViewUiAppearance> Appearance = Legacy->GetNativeUiPreviewAppearance();
+	if (!RetailWindow || RetailWindowAppearance.Pin() != Appearance)
 	{
-		RetailWindow = Legacy->GetNativeUiPreviewAppearance()->CreateRetailWindow(0x21000011, 0x10000048);
+		Host->SetScreenNotices(nullptr);
+		RetailWindowAppearance = Appearance;
+		RetailWindow = Appearance->CreateRetailWindow(0x21000011, 0x10000048);
 	}
 	if (RetailWindow)
 	{
@@ -153,6 +156,7 @@ void UAcNotificationsDomain::ClearRetailNotices()
 		Host->SetScreenNotices(nullptr);
 	}
 	RetailWindow.Reset();
+	RetailWindowAppearance.Reset();
 }
 
 void UAcNotificationsDomain::EnsureWidget()

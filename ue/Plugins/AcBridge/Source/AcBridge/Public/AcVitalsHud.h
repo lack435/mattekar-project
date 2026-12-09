@@ -126,6 +126,7 @@ private:
 	TArray<TObjectPtr<USizeBox>> MeterSizes;
 	TOptional<TStaticArray<int32, 3>> OriginalViewColumns;
 	bool bOriginalViewLayoutResolved = false;
+	TWeakPtr<const IAcOriginalViewUiAppearance> OriginalViewLayoutAppearance;
 	TSharedPtr<const IAcOriginalViewUiAppearance> OriginalViewAppearance;
 	/** #5142: the appearance's retail drawing of the Vitals window, when it draws one, and the image showing it. */
 	TSharedPtr<IAcOriginalViewRetailWindow> RetailWindow;

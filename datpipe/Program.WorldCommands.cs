@@ -56,6 +56,9 @@ internal static partial class Program
             case "export-building-footprints":
                 Open(datDir, loadCell: true);
                 return BuildingFootprints.Export(outDir);
+            case "export-map-placements":
+                Open(datDir, loadCell: true);
+                return MapSourceIdentity.ExportPlacements(outDir);
             case "export-envcells":
                 if (rest.Count < 2 && !allBlocks) { Console.Error.WriteLine("usage: datpipe export-envcells <center landblock|cellid> [radius=0] [--out <dir>]  |  export-envcells --all [--out <dir>]"); return 1; }
                 Open(datDir, loadCell: true);

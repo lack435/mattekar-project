@@ -17,6 +17,8 @@ namespace AcCore
 	static constexpr size_t ForcePositionTimestamp = 6;
 	static constexpr size_t DescriptionTimestamp = 7;
 	static constexpr size_t InstanceTimestamp = 8;
+	static constexpr uint32_t NoDrawPhysicsState = 0x20u;
+	static constexpr uint32_t HiddenPhysicsState = 0x4000u;
 	static constexpr uint32_t IntegerStamp = 0x10000u;
 	static constexpr uint32_t FloatStamp = 0x20000u;
 	static constexpr uint32_t PositionStamp = 0x30000u;
@@ -28,6 +30,7 @@ namespace AcCore
 	static constexpr uint32_t StackSizeQuality = 12;
 	static constexpr uint32_t EffectsQuality = 18;
 	static constexpr uint32_t StructureQuality = 92;
+	static constexpr uint32_t ContainerInstanceId = 2;
 
 	template<typename StampType>
 	static bool IsLater(StampType Candidate, StampType Previous)
@@ -152,8 +155,7 @@ namespace AcCore
 		Times[TeleportTimestamp] = Position.TeleportTimestamp;
 		Times[ForcePositionTimestamp] = Position.ForcePositionTimestamp;
 		Physics.Position = {Position.CellId, Position.Origin, Position.Rotation};
-		Physics.Parent = {};
-		Physics.Flags &= ~PhysicsDescFlags::HasParent;
+		LeaveParent(Physics);
 		Physics.Flags |= PhysicsDescFlags::HasPosition;
 		if ((Position.Flags & PositionPackFlags::HasPlacement) != 0)
 		{
@@ -176,11 +178,49 @@ namespace AcCore
 		if (IsLater(Parent.ChildParentEventTimestamp, Physics.Timestamps[PositionTimestamp]))
 		{
 			Physics.Timestamps[PositionTimestamp] = Parent.ChildParentEventTimestamp;
+			LeaveParent(Physics);
 			Physics.Parent = {Parent.ParentId, Parent.ParentLocationId};
 			Physics.AnimationFrameId = Parent.ChildPlacementId;
 			Physics.Flags |= PhysicsDescFlags::HasParent;
 			Child.PositionSource = Source;
+			// Retail's set_parent: an item a hidden object takes is not drawn until it shows again.
+			if ((ParentObject->second.Description.Physics.State & HiddenPhysicsState) != 0u)
+			{
+				Physics.State |= NoDrawPhysicsState;
+			}
 		}
+	}
+
+	void FShadowState::ApplyHiddenToChildren(uint32_t ParentId, uint32_t OldState, uint32_t NewState)
+	{
+		// Retail's set_hidden sets or clears NoDraw on each of the object's children. GDLE relies on it: a player
+		// enters the world hidden with its wielded items NoDraw, and the SetState that shows the player shows them.
+		if (((OldState ^ NewState) & HiddenPhysicsState) == 0u)
+		{
+			return;
+		}
+		const bool bHidden = (NewState & HiddenPhysicsState) != 0u;
+		for (auto& [ChildId, Child] : Objects)
+		{
+			uint32_t& State = Child.Description.Physics.State;
+			if (ChildId != ParentId && Child.Description.Physics.Parent.ObjectId == ParentId)
+			{
+				State = bHidden ? State | NoDrawPhysicsState : State & ~NoDrawPhysicsState;
+			}
+		}
+	}
+
+	void FShadowState::LeaveParent(FPhysicsDesc& Physics) const
+	{
+		// Retail's unset_parent: an item leaving a hidden object is drawn again.
+		if (const auto Parent = Objects.find(Physics.Parent.ObjectId);
+			Physics.Parent.ObjectId && Parent != Objects.end() &&
+			(Parent->second.Description.Physics.State & HiddenPhysicsState) != 0u)
+		{
+			Physics.State &= ~NoDrawPhysicsState;
+		}
+		Physics.Parent = {};
+		Physics.Flags &= ~PhysicsDescFlags::HasParent;
 	}
 
 	void FShadowState::ApplyPickup(const FPickupEvent& Pickup, FInboundMessageType Source)
@@ -196,8 +236,8 @@ namespace AcCore
 			IsLater(Pickup.PickupTimestamp, Physics.Timestamps[PositionTimestamp]))
 		{
 			Physics.Timestamps[PositionTimestamp] = Pickup.PickupTimestamp;
-			Physics.Parent = {};
-			Physics.Flags &= ~(PhysicsDescFlags::HasParent | PhysicsDescFlags::HasPosition);
+			LeaveParent(Physics);
+			Physics.Flags &= ~PhysicsDescFlags::HasPosition;
 			Object.PositionSource = Source;
 		}
 	}
@@ -260,6 +300,7 @@ namespace AcCore
 		}
 		else if (FCreateObject* Create = std::get_if<FCreateObject>(&Message.Payload))
 		{
+			RecentlyExpiredObjects.erase(Id);
 			const auto Found = Objects.find(Id);
 			const uint16_t Instance = Create->Physics.Timestamps[InstanceTimestamp];
 			Message.bCreatedObjectInstance = Found == Objects.end() ||
@@ -281,10 +322,17 @@ namespace AcCore
 				Item.StackSize = Weenie.StackSize;
 				Item.StackSource = Source;
 			}
+			if (!Message.bCreatedObjectInstance)
+			{
+				// Retail's HandleCreateObject sets a known object's state (DoSetState), which shows or hides its children.
+				ApplyHiddenToChildren(Id, Found->second.Description.Physics.State, Create->Physics.State);
+			}
 			const uint8_t HouseRestrictionTimestamp = Message.bCreatedObjectInstance
 				? uint8_t{0} : Found->second.HouseRestrictionTimestamp;
+			const std::optional<double> VisibilityExpiry = Found != Objects.end()
+				? Found->second.VisibilityExpiry : std::nullopt;
 			Objects.insert_or_assign(Id,
-				FShadowObject{std::move(*Create), Source, Source, Source, HouseRestrictionTimestamp});
+				FShadowObject{std::move(*Create), Source, Source, Source, HouseRestrictionTimestamp, VisibilityExpiry});
 		}
 		else if (FObjectDescriptionUpdate* AppearanceUpdate = std::get_if<FObjectDescriptionUpdate>(&Message.Payload))
 		{
@@ -310,14 +358,7 @@ namespace AcCore
 				Found->second.Description.Physics.Timestamps[InstanceTimestamp] == Delete->InstanceSequence)
 			{
 				Message.DeletedObject.emplace(std::move(Found->second.Description));
-				Objects.erase(Found);
-				if (const auto Item = Items.find(Id); Item != Items.end())
-				{
-					Place(Id, 0, false, 0, Source);
-					Items.erase(Item);
-				}
-				QualityTimestamps.erase(Id);
-				ObjectQualityDeltas.erase(Id);
+				ForgetObject(Found, Source);
 			}
 		}
 		else if (const FUpdatePosition* Position = std::get_if<FUpdatePosition>(&Message.Payload))
@@ -351,8 +392,10 @@ namespace AcCore
 					!IsLater(Physics.Timestamps[StateTimestamp], StateUpdate->StateTimestamp))
 				{
 					StateUpdate->ChangedFlags = Physics.State ^ StateUpdate->StateFlags;
+					const uint32_t OldState = Physics.State;
 					Physics.State = StateUpdate->StateFlags;
 					Physics.Timestamps[StateTimestamp] = StateUpdate->StateTimestamp;
+					ApplyHiddenToChildren(Id, OldState, StateUpdate->StateFlags);
 				}
 			}
 		}
@@ -898,8 +941,24 @@ namespace AcCore
 			Properties.DataIds.Entries.insert_or_assign(Delta.Key, std::get<uint32_t>(Delta.Value));
 			break;
 		case EPrivateQualityType::InstanceId:
-			Properties.InstanceIds.Entries.insert_or_assign(Delta.Key, std::get<uint32_t>(Delta.Value));
+		{
+			const uint32_t Value = std::get<uint32_t>(Delta.Value);
+			Properties.InstanceIds.Entries.insert_or_assign(Delta.Key, Value);
+			if (Delta.Key == ContainerInstanceId && Value != 0 && Value != Id)
+			{
+				if (Object != Objects.end())
+				{
+					Object->second.Description.Weenie.ContainerId = Value;
+					Object->second.Description.Weenie.WielderId = 0;
+				}
+				const auto Item = Items.find(Id);
+				if (Item == Items.end() || Item->second.ParentId != Value || Item->second.bWielded)
+				{
+					Place(Id, Value, false, 0, Source);
+				}
+			}
 			break;
+		}
 		case EPrivateQualityType::Position:
 			Properties.Positions.Entries.insert_or_assign(Delta.Key, std::get<FObjectPosition>(Delta.Value));
 			break;
@@ -1021,27 +1080,20 @@ namespace AcCore
 			}
 			break;
 		case Type::Vital:
-			if (Key == 1 || Key == 3 || Key == 5)
-			{
-				const uint32_t Index = (Key - 1) / 2;
-				Attributes.Vitals[Index] = std::get<FPlayerDescriptionVital>(Update.Value);
-				Attributes.WireMask |= 1u << (Index + Attributes.Attributes.size());
-			}
-			break;
 		case Type::VitalLevel:
 			if (Key >= 1 && Key <= 6)
 			{
 				const uint32_t Index = (Key - 1) / 2;
 				FPlayerDescriptionVital& Vital = Attributes.Vitals[Index];
-				const uint32_t Value = std::get<uint32_t>(Update.Value);
-				if (Key % 2 == 0)
+				if (Update.Type == Type::Vital)
 				{
-					Vital.CurrentValue = Value;
+					const FPlayerDescriptionVital& Next = std::get<FPlayerDescriptionVital>(Update.Value);
+					if (Key % 2 == 0) { Vital.CurrentValue = Next.CurrentValue; }
+					else { Vital = Next; }
+					Attributes.WireMask |= 1u << (Index + Attributes.Attributes.size());
 				}
-				else
-				{
-					Vital.Attribute.InitialLevel = Value;
-				}
+				else if (Key % 2 == 0) { Vital.CurrentValue = std::get<uint32_t>(Update.Value); }
+				else { Vital.Attribute.InitialLevel = std::get<uint32_t>(Update.Value); }
 			}
 			break;
 		default:
@@ -1106,6 +1158,19 @@ namespace AcCore
 		return false;
 	}
 
+	void FShadowState::ForgetObject(std::map<uint32_t, FShadowObject>::iterator Object, FInboundMessageType Source)
+	{
+		const uint32_t Id = Object->first;
+		Objects.erase(Object);
+		if (const auto Item = Items.find(Id); Item != Items.end())
+		{
+			Place(Id, 0, false, 0, Source);
+			Items.erase(Item);
+		}
+		QualityTimestamps.erase(Id);
+		ObjectQualityDeltas.erase(Id);
+	}
+
 	bool FShadowState::CloseVendor(uint32_t VendorId)
 	{
 		if (!Vendor || Vendor->VendorId != VendorId)
@@ -1113,6 +1178,26 @@ namespace AcCore
 			return false;
 		}
 		Vendor.reset();
+		return true;
+	}
+
+	bool FShadowState::SetLocalPlayerInteger(uint32_t Key, int32_t Value)
+	{
+		if (!Qualities)
+		{
+			return false;
+		}
+		Qualities->Properties.Integers.Entries.insert_or_assign(Key, Value);
+		return true;
+	}
+
+	bool FShadowState::SetLocalTradeAccepted(bool bAccepted)
+	{
+		if (!Trade.PartnerId)
+		{
+			return false;
+		}
+		Trade.bAccepted = bAccepted;
 		return true;
 	}
 

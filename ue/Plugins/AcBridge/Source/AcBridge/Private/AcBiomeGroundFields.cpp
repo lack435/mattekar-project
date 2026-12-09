@@ -225,8 +225,13 @@ FString FAcBiomeGroundFields::TierFile(const FString& ContentRoot)
 TSharedPtr<const FAcBiomeGroundFields, ESPMode::ThreadSafe> FAcBiomeGroundFields::OpenTier(
 	const FString& ContentRoot, FString& OutError)
 {
+	return OpenFile(TierFile(ContentRoot), OutError);
+}
+
+TSharedPtr<const FAcBiomeGroundFields, ESPMode::ThreadSafe> FAcBiomeGroundFields::OpenFile(
+	const FString& Path, FString& OutError)
+{
 	OutError.Reset();
-	const FString Path = TierFile(ContentRoot);
 	if (!IFileManager::Get().FileExists(*Path))
 	{
 		// No tier directory is a world without regions; a directory without its chunk is a

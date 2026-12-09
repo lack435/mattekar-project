@@ -2,6 +2,7 @@
 
 #include "AcAssetLibrary.h"
 #include "AcBridgeSubsystem.h"
+#include "AcDatMesh.h"
 #include "AcEffectsDomain.h"
 #include "AcFrameContext.h"
 #include "AcOriginalViewIndoorLighting.h"
@@ -58,12 +59,12 @@ bool AcOriginalView::FScene::AppendRooms(const FRoomViews& Views, const FAcFrame
 	{
 		return Views.ViewerCell == 0;
 	}
-	const UAcWorldStreamer* Streamer = Owner.GetDomain<UAcWorldStreamer>();
+	UAcWorldStreamer* Streamer = Owner.GetDomain<UAcWorldStreamer>();
 	UAcRuntimeContentCacheDomain* Cache = Owner.GetDomain<UAcRuntimeContentCacheDomain>();
 	UAcAssetLibrary* Assets = Owner.GetDomain<UAcAssetLibrary>();
 	const TSharedPtr<FAcRuntimeContentArchive, ESPMode::ThreadSafe> Archive = Assets
 		? Assets->GetRuntimeEnvCellArchive() : nullptr;
-	if (!Streamer || !Cache || !Assets || !Archive)
+	if (!Streamer || !Cache || !Assets)
 	{
 		++MissingDraws;
 		return Views.ViewerCell == 0;
@@ -107,9 +108,10 @@ bool AcOriginalView::FScene::AppendRooms(const FRoomViews& Views, const FAcFrame
 			continue;
 		}
 		bool bPending = false;
-		const UStaticMesh* Mesh = Assets->ResolveEnvCellMesh(Data->ShapeKey, &bPending);
-		const TMap<FName, int32>* Slots = Assets->EnvCellShapeSlots.Find(Data->ShapeKey);
-		if (!Mesh || !Slots)
+		const FAcDatMesh* DatRoom = Streamer->ResolveDatRoom(Room.CellId, *Data);
+		const UStaticMesh* Mesh = DatRoom ? DatRoom->GetMesh() : Assets->ResolveEnvCellMesh(Data->ShapeKey, &bPending);
+		const TMap<FName, int32>* Slots = DatRoom ? nullptr : Assets->EnvCellShapeSlots.Find(Data->ShapeKey);
+		if (!Mesh || (!DatRoom && (!Slots || !Archive)))
 		{
 			bPending ? ++PendingPlacements : ++MissingDraws;
 			continue;
@@ -125,14 +127,17 @@ bool AcOriginalView::FScene::AppendRooms(const FRoomViews& Views, const FAcFrame
 			[&](int32 Slot, FAcRuntimeMaterialBindingData& OutBinding, UTexture2D*& OutTexture, FDraw& OutDraw)
 			{
 				const TArray<FStaticMaterial>& Materials = Mesh->GetStaticMaterials();
-				const int32* SurfaceIndex = Materials.IsValidIndex(Slot) ? Slots->Find(Materials[Slot].MaterialSlotName) : nullptr;
-				if (!SurfaceIndex || !Data->Surfaces.IsValidIndex(*SurfaceIndex) || !FindOriginalViewRoomSurface(
-					*Assets, *Archive, RoomSurfaces, Data->Surfaces[*SurfaceIndex], bPreferStandardDetail,
-					OutBinding, OutTexture, OutDraw.bRetailObjectMipLimit))
+				const int32* SurfaceIndex = Slots && Materials.IsValidIndex(Slot) ? Slots->Find(Materials[Slot].MaterialSlotName) : nullptr;
+				const bool bResolved = DatRoom ? DatRoom->FindSurface(Slot, OutBinding, OutTexture) :
+					SurfaceIndex && Data->Surfaces.IsValidIndex(*SurfaceIndex) && FindOriginalViewRoomSurface(
+						*Assets, *Archive, RoomSurfaces, Data->Surfaces[*SurfaceIndex], bPreferStandardDetail,
+						OutBinding, OutTexture, OutDraw.bRetailObjectMipLimit);
+				if (!bResolved)
 				{
 					return false;
 				}
-				OutDraw.bClampTexture = !Assets->ShouldWrapEnvCellTexture(Data->ShapeKey, *SurfaceIndex);
+				OutDraw.bClampTexture = DatRoom ? OutBinding.BlendMode == EAcRuntimeMaterialBlendMode::Masked :
+					!Assets->ShouldWrapEnvCellTexture(Data->ShapeKey, *SurfaceIndex);
 				if (OutFrame.bActorFogValid && Entities.HasFreshSnapshot())
 				{
 					OutDraw.Fog = EFogSource::Actor;
@@ -144,7 +149,10 @@ bool AcOriginalView::FScene::AppendRooms(const FRoomViews& Views, const FAcFrame
 				return true;
 			}, &Lighting, nullptr, false, nullptr, nullptr, nullptr, &OutFrame.EnvironmentDetail);
 #if WITH_DEV_AUTOMATION_TESTS
-		AcOriginalViewScenePrivate::AuditDrawnMeshArchive(Archive.Get(), Data->ShapeKey, 0, Before, OutFrame);
+		if (!DatRoom)
+		{
+			AcOriginalViewScenePrivate::AuditDrawnMeshArchive(Archive.Get(), Data->ShapeKey, 0, Before, OutFrame);
+		}
 #endif
 		const uint32 ShellDraws = static_cast<uint32>(OutFrame.Draws.Num() - Before);
 		RoomDraws += ShellDraws;
@@ -183,7 +191,7 @@ bool AcOriginalView::FScene::AppendRooms(const FRoomViews& Views, const FAcFrame
 		}
 		StaticDraws += static_cast<uint32>(OutFrame.Draws.Num() - Before);
 		AcOriginalViewScenePrivate::AppendOriginalViewEntities(Entities, *Cache, Room.CellId, Camera, OutTexturePins,
-			OutFrame, AdmittedParts, EntityPending, EntityMissing, EntityDraws, Picking, &Lighting, Report);
+			OutFrame, AdmittedParts, EntityPending, EntityMissing, EntityDraws, Dat->Picking, &Lighting, Report);
 		if (const TArray<AcOriginalViewScenePrivate::FOriginalViewParticlePlacement>* Particles = PortalParticles.Find(Room.CellId))
 		{
 			const int32 BeforeParticles = OutFrame.Draws.Num();

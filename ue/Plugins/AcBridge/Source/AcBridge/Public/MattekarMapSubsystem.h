@@ -246,7 +246,8 @@ private:
 	void FinishTile(uint64 Generation, FMattekarMapTileKey Key, TArray<FColor> Pixels,
 		const FString& Error);
 	void TrimCache();
-	FString ResolvePackPath() const;
+	void ReloadForWorld();
+	void HandleWorldSourceChanged();
 	void RebuildPoiFeatures(bool bClearSelection = true);
 	void EnsurePoiFeatures(int32 Level) const;
 	bool ResolvePreferredMarkerPosition(FVector2D& OutNormalized) const;
@@ -264,6 +265,7 @@ private:
 	/** Saves the current character's places and lets them go; what does not save is kept in UnsavedSeenPlaces. */
 	void SetAsideSeenPlaces(double Seconds);
 	FDelegateHandle AccountScopeChangedHandle;
+	FDelegateHandle WorldSourceChangedHandle;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAcMapModel> Model;
@@ -279,6 +281,8 @@ private:
 	FString ResolvedPackPath;
 	FString LastTileDiagnostic;
 	FAcMapPoiStore PoiStore;
+	FAcMapPoiSource ActivePoiSource;
+	FAcMapPoiSource PendingPoiSource;
 	FAcMapMarkerStore MarkerStore;
 	FAcSeenPlaceStore SeenPlaces;
 	/** A character's places whose save failed when it was set aside (a character or account switch), by iid. */

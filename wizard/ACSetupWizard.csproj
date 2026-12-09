@@ -20,6 +20,14 @@
 
     <!-- Zero-warnings gate (CI + local): this project builds clean, so fail on any warning. -->
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+
+    <!-- Match datpipe: a new source revision alone must leave unchanged wizard inputs
+         byte-identical. SOURCE.txt carries the release's source revision. -->
+    <Deterministic>true</Deterministic>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <EnableSourceLink>false</EnableSourceLink>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <PathMap>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '..'))=/_/</PathMap>
   </PropertyGroup>
 
   <ItemGroup>

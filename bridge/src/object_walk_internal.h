@@ -26,6 +26,7 @@ namespace ObjectWalkPrivate {
     const uint32_t HB_MASK = 4, HB_BUCKETS = 12, HB_SIZE = 16;
     const uint32_t N_NEXT = 4, N_ID = 8;        // HashBaseData
     const uint32_t P_CELL = 76, P_QUAT = 80, P_ORIGIN = 132, P_SCALE = 276; // CPhysicsObj
+    const uint32_t P_CELL_LINK = 144;           // CPhysicsObj.cell, re/offsets/struct-layouts.md
     const uint32_t P_STATE = 168;               // CPhysicsObj.state (PhysicsState bitmask)
     // re/chorizite/enums.md PhysicsState. EDGE_SLIDE marks a MOVER (creature / player /
     // projectile -- it slides along walls while moving); STATIC world fixtures never have it.

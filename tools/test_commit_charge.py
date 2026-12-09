@@ -16,6 +16,7 @@ import os
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import commit_charge  # noqa: E402
@@ -29,6 +30,14 @@ class FractionTests(unittest.TestCase):
     def test_zero_limit_is_safe(self) -> None:
         status = commit_charge.CommitStatus(committed_bytes=5, limit_bytes=0)
         self.assertEqual(status.fraction, 0.0)
+
+    def test_worker_memory_uses_the_tighter_physical_or_commit_limit(self) -> None:
+        for physical, commit in ((40, 30), (30, 40)):
+            status = mock.Mock(ullAvailPhys=physical, ullAvailPageFile=commit)
+            with mock.patch.object(commit_charge, "_memory_status", return_value=status):
+                self.assertEqual(commit_charge.available_worker_memory(), 30)
+        with mock.patch.object(commit_charge, "_memory_status", return_value=None):
+            self.assertEqual(commit_charge.available_worker_memory(), 0)
 
 
 class WarningTests(unittest.TestCase):

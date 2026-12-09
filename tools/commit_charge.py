@@ -66,8 +66,7 @@ class _MemoryStatusEx(ctypes.Structure):
     ]
 
 
-def commit_status() -> CommitStatus | None:
-    """Return the current commit charge, or None off Windows / on failure."""
+def _memory_status() -> _MemoryStatusEx | None:
     if not sys.platform.startswith("win"):
         return None
     status = _MemoryStatusEx()
@@ -76,7 +75,19 @@ def commit_status() -> CommitStatus | None:
         ok = ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status))
     except (OSError, AttributeError):
         return None
-    if not ok or status.ullTotalPageFile == 0:
+    return status if ok and status.ullTotalPageFile else None
+
+
+def available_worker_memory() -> int:
+    """Memory available both physically and within Windows' commit limit, or zero if unknown."""
+    status = _memory_status()
+    return min(status.ullAvailPhys, status.ullAvailPageFile) if status is not None else 0
+
+
+def commit_status() -> CommitStatus | None:
+    """Return the current commit charge, or None off Windows / on failure."""
+    status = _memory_status()
+    if status is None:
         return None
     committed = status.ullTotalPageFile - status.ullAvailPageFile
     return CommitStatus(int(committed), int(status.ullTotalPageFile))

@@ -12,6 +12,7 @@
 #include "AcLocalSettingsScope.h"
 #include "ac_bridge_protocol.h"
 #include "AcNativeDatDirectory.h"
+#include "AcWorldSet.h"
 #include "AcNativeCraftingState.h"
 #include "AcNativeDecalSidecar.h"
 #include "AcNativeRenderDegrades.h"
@@ -105,22 +106,6 @@ static void StartDecalHostOnce(FAcNativeLobbySession& Native, bool bWanted, bool
 		Native.DecalHost.Start(Native.Session->GetDecalEndpoint());
 	}
 	Native.Session->SetDecalHostActive(Native.DecalHost.IsRunning());
-}
-
-TOptional<bool> UAcLobbyDomain::GetNativeBackendLaunchOverride()
-{
-	FString Backend;
-	if (FParse::Value(FCommandLine::Get(), TEXT("MattekarBackend="), Backend))
-	{
-		return Backend.Equals(TEXT("native"), ESearchCase::IgnoreCase);
-	}
-	// The retail host's lobby link names the retail backend even without the switch.
-	FString LobbyPipe;
-	if (FParse::Value(FCommandLine::Get(), TEXT("MattekarLobby="), LobbyPipe))
-	{
-		return false;
-	}
-	return {};
 }
 
 bool UAcLobbyDomain::IsNativeBackendRequested()
@@ -956,6 +941,10 @@ bool UAcLobbyDomain::SyncNativeSession()
 	switch (Native->Update.Phase)
 	{
 	case EAcNativeSessionPhase::CharacterList:
+		if (Phase != EAcLobbyPhase::Ready)
+		{
+			AcWorldSet::RefreshSource();
+		}
 		Native->bEnterRequested = false;
 		Native->bDecalHostEntry = false;
 		AcLocalSettingsScope::SetAccountScope(Native->AccountScope);
@@ -1199,9 +1188,10 @@ static bool IsDeveloperProfileLabel(const FString& Label)
 	return true;
 }
 
-static void ReadDeveloperProfileIndex(FString& OutProfile, FString& OutAccount, FString& OutCharacter,
-	FString& OutServer, bool& bOutCheckoutSelected)
+static void ReadDeveloperProfileIndex(const FString& RequestedProfile, FString& OutProfile, FString& OutAccount,
+	FString& OutCharacter, FString& OutServer, bool& bOutCheckoutSelected)
 {
+	bOutCheckoutSelected = !RequestedProfile.IsEmpty();
 	const FString IndexPath = AcLocalSettingsScope::AccountsIndexPath();
 	const int64 Size = IFileManager::Get().FileSize(*IndexPath);
 	FString Text;
@@ -1219,7 +1209,15 @@ static void ReadDeveloperProfileIndex(FString& OutProfile, FString& OutAccount, 
 	const uint32 Instance = AcBridgeInstance::Get();
 	const TSharedPtr<FJsonObject>* ActiveByInstance = nullptr;
 	const TSharedPtr<FJsonObject>* Entry = nullptr;
-	if (Instance && Index->TryGetObjectField(TEXT("active_by_instance"), ActiveByInstance) &&
+	if (!RequestedProfile.IsEmpty())
+	{
+		if (!IsDeveloperProfileLabel(RequestedProfile) || !(*Profiles)->TryGetObjectField(RequestedProfile, Entry))
+		{
+			return;
+		}
+		OutProfile = RequestedProfile;
+	}
+	else if (Instance && Index->TryGetObjectField(TEXT("active_by_instance"), ActiveByInstance) &&
 		(*ActiveByInstance)->TryGetStringField(FString::FromInt(Instance), OutProfile) &&
 		(*Profiles)->TryGetObjectField(OutProfile, Entry))
 	{
@@ -1235,7 +1233,7 @@ static void ReadDeveloperProfileIndex(FString& OutProfile, FString& OutAccount, 
 	(*Entry)->TryGetStringField(TEXT("server"), OutServer);
 }
 
-bool UAcLobbyDomain::PlayDeveloperProfile()
+bool UAcLobbyDomain::PlayDeveloperProfile(const FString& RequestedProfile)
 {
 	if (!IsNativeBackend() || Phase != EAcLobbyPhase::Idle)
 	{
@@ -1246,7 +1244,7 @@ bool UAcLobbyDomain::PlayDeveloperProfile()
 	FString Character;
 	FString Server;
 	bool bCheckoutSelected = false;
-	ReadDeveloperProfileIndex(Profile, Account, Character, Server, bCheckoutSelected);
+	ReadDeveloperProfileIndex(RequestedProfile, Profile, Account, Character, Server, bCheckoutSelected);
 	FString Password;
 	if (!bCheckoutSelected)
 	{

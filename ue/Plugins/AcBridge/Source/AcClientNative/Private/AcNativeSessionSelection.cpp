@@ -7,7 +7,7 @@
 const AcCore::FPublicWeenieDesc* FAcNativeSessionWorker::FindSelectionDescriptionLocked(uint32 ObjectId) const
 {
 	const auto& Objects = WorldState.GetObjects();
-	if (const auto Object = Objects.find(ObjectId); Object != Objects.end())
+	if (const auto Object = Objects.find(ObjectId); Object != Objects.end() && !Object->second.VisibilityExpiry)
 	{
 		return &Object->second.Description.Weenie;
 	}
@@ -212,7 +212,7 @@ void FAcNativeSessionWorker::ApplySelectionKey(uint32 RetailAction)
 	if (const std::optional<uint32> Target = AcCore::FindSelectionKeyTarget(WorldState,
 		static_cast<AcCore::ESelectionKey>(RetailAction), Context))
 	{
-		ChangeSelectionLocked(*Target && WorldState.GetObjects().count(*Target) ? *Target : 0u);
+		ChangeSelectionLocked(*Target && FindSelectionDescriptionLocked(*Target) ? *Target : 0u);
 	}
 }
 

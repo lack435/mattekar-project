@@ -38,6 +38,8 @@ public:
 	 */
 	static TSharedPtr<const FAcBiomeGroundFields, ESPMode::ThreadSafe> OpenTier(
 		const FString& ContentRoot, FString& OutError);
+	static TSharedPtr<const FAcBiomeGroundFields, ESPMode::ThreadSafe> OpenFile(
+		const FString& Path, FString& OutError);
 
 	/** The channel's index, or INDEX_NONE when this artifact does not declare it. */
 	int32 FindChannel(const FString& Name) const;

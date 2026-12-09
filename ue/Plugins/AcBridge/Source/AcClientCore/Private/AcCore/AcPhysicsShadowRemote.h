@@ -75,6 +75,9 @@ namespace AcCore
 		bool IsPlayer() const;
 		void ApplyCreatureSeparation(FObjectUpdateInput& Input) const;
 		void ApplyAnimationLightHooks(const std::vector<FMotionAdvanceEvent>& Events);
+		void ApplyAnimationEtherealHooks(const std::vector<FMotionAdvanceEvent>& Events);
+		/** The physics state with the last Ethereal hook's bit, which holds until the server's next state. */
+		uint32_t ApplyHookState(uint32_t State) const;
 		void StartMovement(const FMovementData& Data, const FShadowState& World, double Time);
 		void AdvanceMovement(const FShadowState& World, double Time);
 		void ApplyMoveTo(const FMoveToStep& Step, const FShadowState& World, double Time);
@@ -133,6 +136,8 @@ namespace AcCore
 		std::optional<FTransitionPosition> LastGroundServerPosition;
 		std::deque<FDatScaleHook> ScaleHooks;
 		std::deque<FDatLightHook> LightHooks;
+		// The last Ethereal animation hook's word, until a newer server state replaces it.
+		std::optional<bool> HookEthereal;
 		// #5673: the animation's TransparentPart, Transparent and NoDraw hooks, sampled at the last advance.
 		FPartTranslucency PartTranslucency;
 		FPartTranslucencySample PartTranslucencyNow;

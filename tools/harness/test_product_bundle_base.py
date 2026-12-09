@@ -53,6 +53,11 @@ class ProductBundleBaseTests(unittest.TestCase):
             stale_release_transaction = stale_base.parent / ".BaseTransaction"
             stale_release_transaction.mkdir()
             (stale_release_transaction / "stale.txt").write_text("stale", encoding="ascii")
+            for directory in ("BiomeCoverage", "BiomeFamilyDressing", "BiomeGroundFields",
+                              "BiomeTownWear", "MeshRepCache", "WorldSets"):
+                legacy = stale_base.parent / directory
+                legacy.mkdir()
+                (legacy / "fixture.bin").write_bytes(b"world component")
 
             make_product_bundle._copy_base_game(str(staged), str(out))
             content_id = make_product_bundle._publish_base_identity(str(repo), str(out))
@@ -67,6 +72,7 @@ class ProductBundleBaseTests(unittest.TestCase):
             self.assertFalse((content_root / "Mattekar" / "Rendition" / "install.lock").exists())
             self.assertFalse((published.parent / ".Base.deadbeef.staging").exists())
             self.assertFalse((published.parent / ".BaseTransaction").exists())
+            self.assertEqual({path.name for path in published.parent.iterdir()}, {"Base"})
             self.assertFalse((content_root / "Paks" / stale_container_restore.name).exists())
             make_product_bundle._bundle_inventory(str(out))
 

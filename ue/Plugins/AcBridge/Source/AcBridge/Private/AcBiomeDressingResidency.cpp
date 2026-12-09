@@ -19,6 +19,13 @@ void UAcBiomeDressingDomain::CollectResidentLandblocks(TSet<uint32>& OutLandbloc
 	{
 		// One change-detected walk shared with the water domain (issue #1269).
 		OutLandblocks = Streamer->GetRealizedExteriorLandblocksCached();
+		for (auto Block = OutLandblocks.CreateIterator(); Block; ++Block)
+		{
+			if (Streamer->UsesDatOutdoors(*Block))
+			{
+				Block.RemoveCurrent();
+			}
+		}
 	}
 }
 

@@ -8,6 +8,7 @@
 // ============================================================================
 
 #include "AcWorldStreamer.h"
+#include "AcWorldSet.h"
 #include "AcCandethMarket.h"
 #include "AcCandethWaylights.h"
 #include "AcGharundimCave.h"
@@ -281,6 +282,10 @@ void UAcWorldStreamer::FinishHoltburgBuilding(UStaticMeshComponent& Source, uint
 	AcCottageInterior::AttachStructure(Source, ModelId);
 	if (AcCottageInterior::AttachExterior(Source, ModelId)) { return; }
 	if (AcGeneralStore::AttachExterior(Source, ModelId)) { return; }
+	if (!AcWorldSet::IsRetailWorld())
+	{
+		return;
+	}
 	UAcHoltburgPresentationComponent::Attach(Source, ModelId, true);
 	// Complete per-building bundles claim their slots before shared finishes.
 	// AddSurface keeps the first owner so generic joinery cannot expose the old
@@ -303,7 +308,7 @@ UMaterialInterface* UAcWorldStreamer::ResolveHoltburgDetailMaterial() const
 
 bool UAcWorldStreamer::RequestHoltburgDetail(UStaticMeshComponent& Source, uint32 ModelId, uint32 Landblock)
 {
-	return HoltburgDetail && HoltburgDetail->Request(*this, Source, ModelId, Landblock);
+	return AcWorldSet::IsRetailWorld() && HoltburgDetail && HoltburgDetail->Request(*this, Source, ModelId, Landblock);
 }
 
 bool UAcHoltburgDetailStreamer::Request(UAcWorldStreamer& Streamer, UStaticMeshComponent& Source,

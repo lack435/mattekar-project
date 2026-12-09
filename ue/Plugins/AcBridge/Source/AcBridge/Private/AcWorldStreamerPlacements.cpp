@@ -6,7 +6,9 @@
 // ============================================================================
 
 #include "AcWorldStreamer.h"
+#include "AcDatMesh.h"
 #include "AcCore/AcDatOverlay.h"
+#include "AcWorldSet.h"
 #include "AcPlankDock.h"
 #include "AcFireComponent.h"
 #include "AcGharundimBazaar.h"
@@ -415,7 +417,7 @@ void UAcWorldStreamer::FindSceneObjectsInCell(uint32 FullCellId, TArray<FAcScene
 {
 	OutStatics.Reset();
 	const uint32 Word = FullCellId >> 16;
-	if (SceneObjectCells.Num() == 0) { return; }
+	if (UsesDatOutdoors(Word) || SceneObjectCells.Num() == 0) { return; }
 	TArray<FAcScenePlacement> Read;
 	const TArray<FAcScenePlacement>* Statics = LandblockScenePlacements.Find(Word);
 	if (!Statics)
@@ -574,40 +576,6 @@ bool UAcWorldStreamer::VisitAllEnvCellBlocks(
 			continue;
 		}
 		Visit(Block.Key, ByCell);
-	}
-	return true;
-}
-
-bool UAcWorldStreamer::ReadEnvCellBlockWithSidecars(uint32 LandblockWord, TMap<uint32, FAcEnvCell>& OutCells) const
-{
-	OutCells.Reset();
-	TArray<TPair<uint16, FAcEnvCell>> Cells;
-	uint32 Declared = 0;
-	if (!ReadEnvCellBlock(LandblockWord, Cells, Declared))
-	{
-		return false;
-	}
-	for (TPair<uint16, FAcEnvCell>& Cell : Cells)
-	{
-		OutCells.Add((LandblockWord << 16) | Cell.Key, MoveTemp(Cell.Value));
-	}
-	EnvCellPortals.FillBlock(LandblockWord, OutCells);
-	return true;
-}
-
-bool UAcWorldStreamer::SnapshotEnvCellBlock(uint32 LandblockWord, TArray<TPair<uint32, FAcEnvCell>>& OutCells) const
-{
-	OutCells.Reset();
-	TMap<uint32, FAcEnvCell> ByCell;
-	if (!EnvCellsBin.IsBacked() || !ReadEnvCellBlockWithSidecars(LandblockWord, ByCell))
-	{
-		return false;
-	}
-	// A fresh map without removals iterates in insertion order: the export's file order.
-	OutCells.Reserve(ByCell.Num());
-	for (TPair<uint32, FAcEnvCell>& Cell : ByCell)
-	{
-		OutCells.Emplace(Cell.Key, MoveTemp(Cell.Value));
 	}
 	return true;
 }
@@ -900,8 +868,7 @@ bool UAcWorldStreamer::TouchStreamedResidencyWindow(const TSet<uint32>& DesiredS
 	bool bComplete = true;
 	for (const uint32 Word : DesiredScene)
 	{
-		if (const TArray<FAcScenePlacement>* Placements =
-				ResolvePlacementBlock(Word, SceneObjectsBin, LandblockScenePlacements))
+		if (const TArray<FAcScenePlacement>* Placements = ResolveScenePlacements(Word))
 		{
 			TouchPlacementMeshResidency(Word, *Placements, SceneDistinctModels);
 		}
@@ -965,8 +932,8 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 	{
 		return false; // no world -- spawned nothing, want a real retry
 	}
-	const TArray<FAcScenePlacement>* Placements =
-		ResolvePlacementBlock(LandblockWord, SceneObjectsBin, LandblockScenePlacements);
+	const TArray<FAcScenePlacement>* Placements = ResolveScenePlacements(LandblockWord);
+	const bool bDatPlacement = UsesDatOutdoors(LandblockWord);
 	if (Placements == nullptr || Placements->Num() == 0)
 	{
 		CancelPendingSceneObjects(LandblockWord);
@@ -1015,7 +982,7 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 			}
 			Assets->ResolveStreamedMesh(Placement.ModelId, &bMeshPending);
 			bMeshPending |= IsDefaultAnimationPending(Placement.ModelId);
-			bMeshPending |= !EnsureTownDecorationAssets(LandblockWord, Placement.ModelId);
+			bMeshPending |= !bDatPlacement && !EnsureTownDecorationAssets(LandblockWord, Placement.ModelId);
 			Pending->bMeshPassSawPending |= bMeshPending;
 			++Advanced;
 		}
@@ -1046,7 +1013,20 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 		{
 			MarkBuildingShell(LandblockWord, P);
 		}
-		UStaticMesh* MeshAsset = Assets->ResolveStreamedMesh(P.ModelId);
+		bool bMeshPending = false;
+		UStaticMesh* MeshAsset = Assets->ResolveStreamedMesh(P.ModelId, bDatPlacement ? &bMeshPending : nullptr);
+		if (!MeshAsset && bMeshPending)
+		{
+			--Pending->NextPlacementIndex;
+			return false;
+		}
+		if (!MeshAsset && bDatPlacement && !Assets->IsSetupMeshEmptyByDesign(P.ModelId))
+		{
+			if (const FAcDatMesh* DatMesh = ResolveDatOutdoorMesh(P.ModelId))
+			{
+				MeshAsset = DatMesh->GetMesh();
+			}
+		}
 
 		// Same AC->UE placement as live objects: world = landblock offset + local pos; C=(x,-y,z)*100;
 		// rotation = AcQuat conjugated by C, i.e. FQuat(x,-y,z,-w).
@@ -1059,7 +1039,7 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 		const FTransform SpawnTransform(Rotation, Location);
 		// A static standing inside a building cell is an interior fixture (it keeps its light by
 		// day); its particles still follow retail's outdoor parent cell below.
-		const uint32 ObjectCell = SceneObjectCells.FindCell(LandblockWord, P.PlacementId);
+		const uint32 ObjectCell = bDatPlacement ? 0 : SceneObjectCells.FindCell(LandblockWord, P.PlacementId);
 		const bool bOutdoor = ObjectCell == 0;
 		// In a surface building's cell the wind does not reach its fire; a dungeon's has its own breeze.
 		bool bCellSeenOutside = false;
@@ -1113,6 +1093,13 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 		// authored lights shine through them (see the EnvCell spawn note).
 		Mesh->bCastShadowAsTwoSided = true;
 		AcWorldStreamerPrivate::TagSourceModel(*Mesh, P.ModelId);
+		if (bDatPlacement)
+		{
+			AcUtil::EnableCameraCollision(Mesh);
+			Mesh->RegisterComponent();
+			Pending->Actors.Add(Actor);
+			continue;
+		}
 		AcSandstoneVariation::BindStatic(*Mesh, P.ModelId, LandblockWord, P.AcPos);
 		AcPlankDock::Bind(*Mesh, P, *Placements);
 		ApplyVolcanicPillarMaterial(Mesh, LandblockWord, P.ModelId);
@@ -1146,7 +1133,10 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 		AcGeneralStore::AttachStairs(*Mesh, P.ModelId);
 		AcGharundimF38::AttachRoofBench(*Mesh, P, *Placements);
 		AcHoltburgTradeProps::Attach(*Mesh, P.ModelId, LandblockWord);
-		UAcHoltburgCommonPropComponent::AttachIfSupported(*Actor, P.ModelId);
+		if (AcWorldSet::IsRetailWorld())
+		{
+			UAcHoltburgCommonPropComponent::AttachIfSupported(*Actor, P.ModelId);
+		}
 		AcTownSigns::Attach(Presented, P.ModelId);
 		// Generated detail for Holtburg shells and shared stores arrives on a later tick;
 		// their dressing then runs with it. Everything else runs now.
@@ -1472,11 +1462,11 @@ bool UAcWorldStreamer::AdvanceScenery(uint32 LandblockWord, double DeadlineSecon
 		++Advanced;
 		if (Batch.NextPlacementIndex == Batch.Placements.Num())
 		{
-            if (AcHoltburgTrees::ReplaceCrown(*Hism, LandblockWord,
-                Assets->GetRequestedWorldArtTerrainRendition()))
-            {
-                ApplySurfaceWeatherMaterials(Hism, LandblockWord, 0.95f, /*SnowBindingClass=*/1);
-            }
+			if (AcWorldSet::IsRetailWorld() && AcHoltburgTrees::ReplaceCrown(*Hism, LandblockWord,
+				Assets->GetRequestedWorldArtTerrainRendition()))
+			{
+				ApplySurfaceWeatherMaterials(Hism, LandblockWord, 0.95f, /*SnowBindingClass=*/1);
+			}
 			// After the crown swap, so the match reads the final mesh and its instance scales.
 			AcInstancedLod::MatchComponentSwaps(*Hism);
 			AcInstancedLod::BuildTree(*Hism);

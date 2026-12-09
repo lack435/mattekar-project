@@ -666,8 +666,8 @@ void UAcMapWindow::Refresh()
 			break;
 		case EMattekarMapAvailability::Unavailable:
 		default:
-			MapState->SetState(EAcUiStateKind::Unavailable, LOCTEXT("UnavailableTitle", "Map not installed"),
-				LOCTEXT("UnavailableDetail", "Run Mattekar setup to add the map."));
+			MapState->SetState(EAcUiStateKind::Unavailable,
+				LOCTEXT("UnavailableTitle", "No world map is installed for this server."), FText::GetEmpty());
 			break;
 		}
 	}

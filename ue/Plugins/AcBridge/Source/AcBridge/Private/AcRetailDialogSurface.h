@@ -69,6 +69,7 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UAcRetailUiDomain> HostedOn = nullptr;
 	TSharedPtr<IAcOriginalViewRetailWindow> Window;
+	const IAcOriginalViewUiAppearance* ShownAppearance = nullptr;
 	uint32 ShownRoot = 0;
 	FString ShownText;
 	bool bPressed = false;

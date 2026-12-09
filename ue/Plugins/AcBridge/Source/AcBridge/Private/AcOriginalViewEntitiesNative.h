@@ -3,6 +3,7 @@
 #include "AcCore/AcDatAnimation.h"
 #include "AcCore/AcDatContainer.h"
 #include "AcNativeOriginalViewFrame.h"
+#include "AcOriginalViewDatSource.h"
 #include "Containers/ArrayView.h"
 #include "Misc/SecureHash.h"
 #include "ac_bridge_protocol.h"
@@ -16,6 +17,7 @@ namespace AcOriginalView
 	class FNativeEntityParts final
 	{
 	public:
+		explicit FNativeEntityParts(const FDatSource& InDatSource = {}) : DatSource(InDatSource) {}
 		struct FPalette
 		{
 			AcPalette Value{};
@@ -44,6 +46,7 @@ namespace AcOriginalView
 		void Append(const AcObject& Object, const FAcNativeOriginalViewAppearance* Appearance,
 			AcOriginalViewEntityFrame& Out, bool bExamine = false);
 
+		FDatSource DatSource;
 		AcCore::FDatContainer Portal;
 		std::map<uint32, AcCore::FDatSetup> Setups;
 		std::map<uint32, AcCore::FDatAnimation> Animations;

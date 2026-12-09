@@ -814,7 +814,7 @@ void UAcBarberDomain::RefreshRetailSurface()
 	}
 	if (RetailSurface)
 	{
-		RetailSurface->Sync(*this, *Host, *Appearance);
+		RetailSurface->Sync(*this, *Host, Appearance.ToSharedRef());
 	}
 }
 

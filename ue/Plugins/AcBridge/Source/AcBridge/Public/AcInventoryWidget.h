@@ -762,6 +762,7 @@ private:
 	int32 OriginalViewPackColumn = INDEX_NONE;
 	float OriginalViewPackGap = 0.0f;
 	bool bOriginalViewLayoutResolved = false;
+	TWeakPtr<const IAcOriginalViewUiAppearance> OriginalViewLayoutAppearance;
 	TSharedPtr<const IAcOriginalViewUiAppearance> OriginalViewAppearance;
 	/** The appearance a closed window takes when it opens (#6113). */
 	TSharedPtr<const IAcOriginalViewUiAppearance> PendingOriginalViewAppearance;

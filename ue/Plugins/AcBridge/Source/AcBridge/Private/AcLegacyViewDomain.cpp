@@ -274,6 +274,7 @@ void UAcLegacyViewDomain::Deinitialize()
 	PendingInputExitReason.Reset();
 	SuspendPresentation(TEXT("deinitialize"));
 	Emulation.Reset();
+	NativeUiArt.Reset();
 	SetPresentationExclusive(false);
 	UnregisterWindowsMessageHandler();
 	if (UAcBridgeInput* Input = Subsystem ? Subsystem->GetInputSource() : nullptr)
@@ -388,18 +389,6 @@ void UAcLegacyViewDomain::CommitEmulatedAudio()
 		Audio->CommitEmulatedPresentation(Mode == EAcLegacyViewMode::Original
 			? EAcAudioPresentation::OriginalView : EAcAudioPresentation::Remastered, ModeGeneration);
 	}
-}
-
-TSharedPtr<const IAcOriginalViewUiAppearance> UAcLegacyViewDomain::GetNativeUiPreviewAppearance() const
-{
-	// Retail's own art from the player's DATs (#5142), or the stock look when they do not load.
-	return UiPreviewAppearance ? UiPreviewAppearance
-		: TSharedPtr<const IAcOriginalViewUiAppearance>(IAcOriginalViewUiAppearance::GetRetail());
-}
-
-void UAcLegacyViewDomain::SetNativeUiPreviewAppearance(TSharedPtr<const IAcOriginalViewUiAppearance> Appearance)
-{
-	UiPreviewAppearance = MoveTemp(Appearance);
 }
 
 bool UAcLegacyViewDomain::RequestEmulationCapture(const FIntPoint& RetailSize)

@@ -167,6 +167,37 @@ bool FAcNativeStanceAttackInputTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeSentStanceWithoutQualityTest, "Mattekar.NativeCore.Combat.SentStanceWithoutQuality",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeSentStanceWithoutQualityTest::RunTest(const FString&)
+{
+	// GDLE answers a stance change with the stance motion alone, never the CombatMode quality ACE sends; retail keeps
+	// the mode it sent, so the attack must go out on the motion without a quality update.
+	using AcCore::ECombatMode;
+	using EInput = EAcNativeCombatInputKind;
+	FStanceAttackFixture Fixture;
+	if (!TestTrue(TEXT("combat fixture is populated"), Fixture.Initialize()))
+	{
+		return false;
+	}
+	Fixture.Input(EInput::Toggle, 10.0);
+	Fixture.Input(EInput::Press, 10.0);
+	const FAcNativeCombatStep Sent = Fixture.Advance(10.0);
+	TestTrue(TEXT("the stance request names the mode it sent"), Sent.SentMode == ECombatMode::Melee);
+	TestTrue(TEXT("the sent mode is kept as the player's mode"), AcCore::SetSentPlayerCombatMode(Fixture.World, Sent.SentMode));
+	TestTrue(TEXT("the player reads as in melee without a quality update"),
+		AcCore::GetPlayerCombatMode(Fixture.World) == ECombatMode::Melee);
+	Fixture.Motion.Style = 0x8000003Eu;
+	Fixture.Motion.PendingActionCount = 1;
+	Fixture.Input(EInput::Release, 10.02);
+	TestTrue(TEXT("the stance motion alone lets the attack send"),
+		Fixture.Advance(10.61).Bytes == AcCore::EncodeTargetedMeleeAttack(Fixture.Sequence,
+			{Fixture.Target, AC_ATK_HEIGHT_LOW, 0.5f}));
+	TestTrue(TEXT("an attack step names no sent mode"), Fixture.Advance(10.7).SentMode == ECombatMode::Unknown);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeStanceAttackInvalidationTest, "Mattekar.NativeCore.Combat.StanceAttackInvalidation",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -547,8 +578,7 @@ bool FAcNativeRepeatAttackPowerTest::RunTest(const FString&)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeHoldChargeTest, "Mattekar.NativeCore.Combat.HoldChargesPastSlider",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-// #7147: held past the slider, the attack goes at the charge reached when the key comes up (retail's release takes
-// max(charge, slider)), followed at once by the same request at the slider's power, as retail's release sends it.
+// A held attack goes at the charge reached on release. A melee repeat restores the slider once the swing starts.
 bool FAcNativeHoldChargeTest::RunTest(const FString&)
 {
 	using AcCore::ECombatMode;
@@ -581,11 +611,31 @@ bool FAcNativeHoldChargeTest::RunTest(const FString&)
 			Fixture.Input(EInput::Release, 10.7);
 			TestTrue(TEXT("the release goes at the charge reached, not the slider"),
 				Fixture.Advance(10.75, Options).Bytes == ExpectedAttack(0.7f));
-			// Retail follows it at once with the slider's power, which the server queues for a repeat.
-			TestTrue(TEXT("the same request follows at the slider's power"),
-				Fixture.Advance(10.8, Options).Bytes == ExpectedAttack(0.25f));
-			TestTrue(TEXT("the follow-up goes once"), Fixture.Advance(10.85, Options).Bytes.empty());
-			TestTrue(TEXT("the swing commences"), Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, 2, 0x01B8}));
+			const FAcNativeCombatStep EarlyFollowUp = Fixture.Advance(10.8, Options);
+			if (Mode == ECombatMode::Melee)
+			{
+				TestTrue(TEXT("the melee follow-up waits for the charged swing"), EarlyFollowUp.Bytes.empty());
+				// ACE's first melee swing sends this motion before AttackDone. Player and target IDs fit the fixture.
+				TestTrue(TEXT("ACE sends a forward swing with its sticky target"), Fixture.ObserveCombatEvent({
+					0xF74C, Fixture.Player, 0x00070002, 3, 0x003C0100, 0x47, 0x0066003C, 0x40000000, 0x40100000,
+					Fixture.Target}));
+				const FAcNativeCombatStep FollowUp = Fixture.Advance(10.85, Options);
+				if (Options == Repeat)
+				{
+					TestTrue(TEXT("the slider follows once the charged swing starts"),
+						FollowUp.Bytes == ExpectedAttack(0.25f));
+				}
+				else
+				{
+					TestTrue(TEXT("a single melee swing needs no slider follow-up"), FollowUp.Bytes.empty());
+				}
+			}
+			else
+			{
+				TestTrue(TEXT("the missile follow-up goes with the charged shot"), EarlyFollowUp.Bytes == ExpectedAttack(0.25f));
+				TestTrue(TEXT("the swing commences"), Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, 2, 0x01B8}));
+			}
+			TestTrue(TEXT("the follow-up goes at most once"), Fixture.Advance(10.9, Options).Bytes.empty());
 			TestTrue(TEXT("the swing completes"), Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, 3, 0x01A7, 0}));
 			TestTrue(TEXT("the repeat needs no refresh: the server already has the slider's power"),
 				Fixture.Advance(11.5, Options).Bytes.empty());
@@ -612,6 +662,68 @@ bool FAcNativeHoldChargeTest::RunTest(const FString&)
 	TestTrue(TEXT("the new selection cancels the attack"),
 		Fixture.Advance(10.8, Repeat).Bytes == AcCore::EncodeCancelAttack(Fixture.Sequence));
 	TestTrue(TEXT("no follow-up goes after the cancel"), Fixture.Advance(10.85, Repeat).Bytes.empty());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeGdleHoldChargeTest, "Mattekar.NativeCore.Combat.GdleHoldChargesPastSlider",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeGdleHoldChargeTest::RunTest(const FString&)
+{
+	using AcCore::ECombatMode;
+	using EInput = EAcNativeCombatInputKind;
+	constexpr uint64 Repeat = uint64{1} << AC_PLAYER_OPTION_AUTO_REPEAT_ATTACK;
+	for (const bool bDuringRepeat : {false, true})
+	{
+		FStanceAttackFixture Fixture;
+		if (!TestTrue(TEXT("melee stance is ready"), Fixture.Initialize() && Fixture.Confirm(ECombatMode::Melee)))
+		{
+			return false;
+		}
+		Fixture.Motion.PendingActionCount = 0;
+		const auto ObserveGdleSwing = [&Fixture]()
+		{
+			// GDLE sends this swing as a one-shot action. Player and target IDs fit the fixture.
+			return Fixture.ObserveCombatEvent({0xF74C, Fixture.Player, 0x00020004, 1, 0x003C0100, 0x81,
+				0x0066003C, 0x07500001, 0x00004005, Fixture.Target});
+		};
+		const auto ObserveGdleDone = [&Fixture](uint32 EventSequence)
+		{
+			// Recorded GDLE AttackDone from a landed melee swing, with fixture recipient and event sequence.
+			return Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, EventSequence, 0x01A7, 0});
+		};
+		if (bDuringRepeat)
+		{
+			Fixture.Advance(8.0, Repeat);
+			TestNull(TEXT("the first press is accepted"), Fixture.Input(EInput::Press, 8.0));
+			Fixture.Advance(8.0, Repeat);
+			Fixture.Input(EInput::Release, 8.1);
+			TestFalse(TEXT("the first slider attack goes"), Fixture.Advance(8.6, Repeat).Bytes.empty());
+			TestTrue(TEXT("the first swing completes"), ObserveGdleDone(0x37));
+			Fixture.Advance(9.0, Repeat);
+			TestTrue(TEXT("GDLE starts an automatic swing without CommenceAttack"), ObserveGdleSwing());
+		}
+		Fixture.Advance(10.0, Repeat);
+		TestNull(TEXT("the charged press is accepted"), Fixture.Input(EInput::Press, 10.0));
+		Fixture.Advance(10.0, Repeat);
+		Fixture.Input(EInput::Release, 10.7);
+		TestTrue(TEXT("the charged attack goes first"), Fixture.Advance(10.75, Repeat).Bytes ==
+			AcCore::EncodeTargetedMeleeAttack(Fixture.Sequence, {Fixture.Target, AC_ATK_HEIGHT_LOW, 0.7f}));
+		if (bDuringRepeat)
+		{
+			TestTrue(TEXT("the automatic swing completes"), ObserveGdleDone(0x38));
+			TestTrue(TEXT("the charged order still awaits its own reply"), Fixture.Combat.IsAwaitingAttackReply());
+			TestTrue(TEXT("the automatic swing does not release the slider follow-up"),
+				Fixture.Advance(10.76, Repeat).Bytes.empty());
+		}
+		TestTrue(TEXT("GDLE sends a swing action while its forward command is Ready"), ObserveGdleSwing());
+		TestTrue(TEXT("a second attack cannot interrupt the charge"), Fixture.Advance(10.8, Repeat).Bytes.empty());
+		TestTrue(TEXT("GDLE completes the charged swing without CommenceAttack"), ObserveGdleDone(0x39));
+		TestFalse(TEXT("the completion clears the reply wait"), Fixture.Combat.IsAwaitingAttackReply());
+		TestTrue(TEXT("auto-repeat returns to the slider after completion"), Fixture.Advance(11.3, Repeat).Bytes ==
+			AcCore::EncodeTargetedMeleeAttack(Fixture.Sequence, {Fixture.Target, AC_ATK_HEIGHT_LOW, 0.5f}));
+		TestTrue(TEXT("the slider is restored once"), Fixture.Advance(11.4, Repeat).Bytes.empty());
+	}
 	return true;
 }
 
@@ -696,23 +808,24 @@ bool FAcNativeRepeatHoldChargeTest::RunTest(const FString&)
 			TestTrue(TEXT("the cancel leaves no second cancel"), Fixture.Advance(28.0, Repeat).Bytes.empty());
 			Start = 28.0;
 		}
-		else
-		{
-			TestTrue(TEXT("the repeat swing completes"), Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, 7, 0x01A7, 0}));
-			TestTrue(TEXT("a held key sends no slider refresh"), Fixture.Advance(28.0, Repeat).Bytes.empty());
-		}
 		TestTrue(TEXT("nothing goes while held"), Fixture.Advance(Start + 0.7, Repeat).Bytes.empty());
 		TestEqual(TEXT("the meter climbs past the slider"), Bar(Start + 0.7).charge_power, 0.7f, 0.001f);
 		Fixture.Input(EInput::Release, Start + 0.7);
 		TestTrue(TEXT("the release goes at the charge reached and the pressed key's height"),
 			Fixture.Advance(Start + 0.75, Repeat).Bytes == ExpectedAttack(0.7f, Low));
+		if (Mode == ECombatMode::Melee)
+		{
+			TestTrue(TEXT("the slider still waits for the charged swing"), Fixture.Advance(Start + 0.76, Repeat).Bytes.empty());
+			TestTrue(TEXT("the earlier repeat completes"), Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, 7, 0x01A7, 0}));
+			TestTrue(TEXT("the earlier repeat sends no slider refresh"), Fixture.Advance(Start + 0.77, Repeat).Bytes.empty());
+			TestTrue(TEXT("the charged swing commences"), Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, 8, 0x01B8}));
+		}
 		TestTrue(TEXT("the slider's power follows at the new height"),
 			Fixture.Advance(Start + 0.8, Repeat).Bytes == ExpectedAttack(0.25f, Low));
 		TestTrue(TEXT("the follow-up goes once"), Fixture.Advance(Start + 0.85, Repeat).Bytes.empty());
 
 		// The repeats carry on low: a slider change between them resends at the new height.
-		TestTrue(TEXT("a low repeat commences"), Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, 8, 0x01B8}));
-		TestTrue(TEXT("a low repeat completes"), Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, 9, 0x01A7, 0}));
+		TestTrue(TEXT("the charged swing completes"), Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, 9, 0x01A7, 0}));
 		Fixture.Combat.ApplyInput({EInput::Power, 0, 0.5f}, Fixture.World, Fixture.Motion, Fixture.Selection, Start + 1.0);
 		TestTrue(TEXT("the repeat's slider resend keeps the new height"),
 			Fixture.Advance(Start + 1.0, Repeat).Bytes == ExpectedAttack(0.5f, Low));

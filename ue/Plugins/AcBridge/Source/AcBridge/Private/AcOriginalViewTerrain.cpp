@@ -4,7 +4,6 @@
 #include "AcCore/AcDatContainer.h"
 #include "AcCore/AcOriginalViewTerrain.h"
 #include "AcOriginalViewRaster.h"
-#include "AcOriginalViewUiLayout.h"
 #include "AcRuntimeTexture.h"
 #include "AcTerrainGroundCoverage.h"
 #include "AcWorldStreamer.h"
@@ -20,7 +19,6 @@
 #include "TextureResource.h"
 #include "Util/AcFrameMath.h"
 #include "Util/AcTerrainMath.h"
-#include <filesystem>
 
 static constexpr int32 OriginalViewCellsPerBlock = 8;
 static constexpr int32 OriginalViewVerticesPerBlockSide = OriginalViewCellsPerBlock + 1;
@@ -222,11 +220,10 @@ struct AcOriginalView::FTerrainTileGenerator::FState
 AcOriginalView::FTerrainTileGenerator::FTerrainTileGenerator() = default;
 AcOriginalView::FTerrainTileGenerator::~FTerrainTileGenerator() = default;
 
-bool AcOriginalView::FTerrainTileGenerator::Open(const FString& DatDirectory)
+bool AcOriginalView::FTerrainTileGenerator::Open(const FDatSource& Source)
 {
 	TUniquePtr<FState> Opened = MakeUnique<FState>();
-	if (DatDirectory.IsEmpty() ||
-		!Opened->Portal.Open(std::filesystem::path(*DatDirectory) / "client_portal.dat") ||
+	if (!Source.Open(Opened->Portal, TEXT("client_portal.dat")) ||
 		!AcCore::LoadDatTexMerge(Opened->Portal, Opened->Merge))
 	{
 		return false;
@@ -272,7 +269,10 @@ bool AcOriginalView::FTerrainTileGenerator::LoadDetail(uint32 Slot, FTerrainTile
 	return true;
 }
 
-AcOriginalView::FTerrain::FTerrain() = default;
+AcOriginalView::FTerrain::FTerrain(const FDatSource& InDatSource)
+	: DatSource(InDatSource)
+{
+}
 
 AcOriginalView::FTerrain::~FTerrain()
 {
@@ -295,7 +295,8 @@ bool AcOriginalView::FTerrain::Open()
 	}
 	bOpenAttempted = true;
 	TUniquePtr<FDeveloperTerrainTiles> Tiles = MakeUnique<FDeveloperTerrainTiles>();
-	if (Tiles->Open(FDeveloperTerrainTiles::DefaultPath()))
+	// The developer bake was composed from retail DATs and can mask native terrain patches.
+	if (!DatSource.bNative && Tiles->Open(FDeveloperTerrainTiles::DefaultPath()))
 	{
 		UE_LOG(LogAcBridge, Log, TEXT("Original View terrain: developer tiles from '%s'."),
 			*FDeveloperTerrainTiles::DefaultPath());
@@ -311,12 +312,11 @@ bool AcOriginalView::FTerrain::OpenGenerator()
 	{
 		return true;
 	}
-	const FString Directory = FindOriginalViewDatDirectory(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()));
 	TSharedPtr<FTerrainTileGenerator, ESPMode::ThreadSafe> Opened = MakeShared<FTerrainTileGenerator, ESPMode::ThreadSafe>();
-	if (!Opened->Open(Directory))
+	if (!Opened->Open(DatSource))
 	{
 		UE_LOG(LogAcBridge, Warning, TEXT("Original View terrain unavailable: no region TexMerge in the portal DAT in '%s'."),
-			*Directory);
+			*DatSource.Directory);
 		return false;
 	}
 	Generator = MoveTemp(Opened);

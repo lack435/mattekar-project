@@ -4,7 +4,9 @@
 #include "AcDungeonMapService.h"
 #include "AcMapAtlas.h"
 #include "AcBridgeLog.h"
+#include "AcInstalledWorldMap.h"
 #include "AcLocalSettingsScope.h"
+#include "AcWorldSet.h"
 
 #include "Async/Async.h"
 #include "Containers/Ticker.h"
@@ -122,7 +124,8 @@ void UMattekarMapSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	DungeonMaps->LoadNames();
 	VisiblePoiCategories = {TEXT("city"), TEXT("outpost"), TEXT("portal_hub"),
 		TEXT("landmark"), TEXT("region"), TEXT("lifestone"), TEXT("vendor"), TEXT("dungeon"), TEXT("settlement")};
-	PoiStore.Load(PoiDiagnostic);
+	ActivePoiSource.bUseRetailCatalog = AcWorldSet::IsRetailWorld();
+	PoiStore.Load(PoiDiagnostic, ActivePoiSource);
 	MarkerStore.Load(MarkerDiagnostic);
 	bUserOptionsBound = true;
 	LoadOptions();
@@ -130,11 +133,13 @@ void UMattekarMapSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Reload();
 	AccountScopeChangedHandle = AcLocalSettingsScope::OnAccountScopeChanged().AddUObject(
 		this, &UMattekarMapSubsystem::HandleAccountScopeChanged);
+	WorldSourceChangedHandle = AcWorldSet::OnSourceChanged().AddUObject(
+		this, &UMattekarMapSubsystem::HandleWorldSourceChanged);
 }
 
 void UMattekarMapSubsystem::HandleAccountScopeChanged()
 {
-	PoiStore.Load(PoiDiagnostic);
+	PoiStore.Load(PoiDiagnostic, ActivePoiSource);
 	MarkerStore.Load(MarkerDiagnostic);
 	// The seen places are the old account's: saved there, and the next sighting loads the new one's.
 	SetAsideSeenPlaces(LastSeenPlacesSaveSeconds);
@@ -147,6 +152,7 @@ void UMattekarMapSubsystem::HandleAccountScopeChanged()
 
 void UMattekarMapSubsystem::Deinitialize()
 {
+	AcWorldSet::OnSourceChanged().Remove(WorldSourceChangedHandle);
 	AcLocalSettingsScope::OnAccountScopeChanged().Remove(AccountScopeChangedHandle);
 	AccountScopeChangedHandle.Reset();
 	CloseMap();
@@ -1119,50 +1125,78 @@ void UMattekarMapSubsystem::SetPresentationAllowed(bool bAllowed)
 	}
 }
 
-FString UMattekarMapSubsystem::ResolvePackPath() const
+static FAcInstalledWorldMap ResolveInstalledWorldMap()
 {
+	const FString& Source = AcWorldSet::GetSourceIdentity();
+	FAcInstalledWorldMap Selection;
+	Selection.PoiSource.bUseRetailCatalog = AcWorldSet::IsRetailWorld();
 	FString Override;
 	if (FParse::Value(FCommandLine::Get(), TEXT("MattekarMapPack="), Override) && !Override.IsEmpty())
 	{
-		return FPaths::ConvertRelativePathToFull(Override);
+		Selection.PackPath = FPaths::ConvertRelativePathToFull(Override);
+		return Selection;
 	}
 	Override = CVarMapPackPath.GetValueOnGameThread();
 	if (!Override.IsEmpty())
 	{
-		return FPaths::ConvertRelativePathToFull(Override);
+		Selection.PackPath = FPaths::ConvertRelativePathToFull(Override);
+		return Selection;
 	}
-	const FString Installed = FPaths::ConvertRelativePathToFull(FPaths::Combine(
-		FPlatformProcess::BaseDir(), TEXT(".."), TEXT(".."), TEXT(".."),
-		TEXT("map"), TEXT("active"), TEXT("mattekar.acmap")));
-	if (FPlatformFileManager::Get().GetPlatformPhysical().FileExists(*Installed))
+	const FString GameDirectory = FPaths::ConvertRelativePathToFull(FPaths::Combine(
+		FPlatformProcess::BaseDir(), TEXT(".."), TEXT(".."), TEXT("..")));
+	Selection = AcFindInstalledWorldMap(GameDirectory, Source);
+	if (!Selection.PackPath.IsEmpty())
 	{
-		return Installed;
+		return Selection;
 	}
-	return FPaths::ConvertRelativePathToFull(FPaths::Combine(
-		FPlatformProcess::BaseDir(), TEXT("map"), TEXT("active"), TEXT("mattekar.acmap")));
+	return AcFindInstalledWorldMap(FPlatformProcess::BaseDir(), Source);
+}
+
+void UMattekarMapSubsystem::HandleWorldSourceChanged()
+{
+	Pack.Reset();
+	TileCache.Reset();
+	ActivePoiSource = FAcMapPoiSource{};
+	ActivePoiSource.bUseRetailCatalog = AcWorldSet::IsRetailWorld();
+	PoiStore.Load(PoiDiagnostic, ActivePoiSource);
+	RebuildPoiFeatures();
+	ReloadForWorld();
 }
 
 void UMattekarMapSubsystem::Reload()
 {
-	if (bShuttingDown || Model == nullptr)
+	if (bShuttingDown || !Model || Model->GetAvailability() == EMattekarMapAvailability::Loading)
 	{
 		return;
 	}
-	if (Model->GetAvailability() == EMattekarMapAvailability::Loading)
+	ReloadForWorld();
+}
+
+void UMattekarMapSubsystem::ReloadForWorld()
+{
+	if (bShuttingDown || !Model)
 	{
 		return;
 	}
 	if (WorkCancellation) WorkCancellation->Store(true);
 	WorkCancellation = MakeShared<TAtomic<bool>, ESPMode::ThreadSafe>(false);
 	const uint64 Generation = ++LoadGeneration;
-	ResolvedPackPath = ResolvePackPath();
+	const FAcInstalledWorldMap Selection = ResolveInstalledWorldMap();
+	PendingPoiSource = Selection.PoiSource;
+	ResolvedPackPath = Selection.PackPath;
+	PendingTiles.Reset();
+	LastTileDiagnostic.Reset();
+	if (ResolvedPackPath.IsEmpty())
+	{
+		Model->SetAvailability(EMattekarMapAvailability::Unavailable,
+			FText::FromString(TEXT("No world map is installed for this server.")));
+		return;
+	}
 	const FString PackPath = ResolvedPackPath;
 	const FString IdentityPath = FPaths::Combine(FPaths::GetPath(PackPath),
 		TEXT("mattekar.identity.json"));
 	UE_LOG(LogAcUi, Display, TEXT("AC_MAP_RUNTIME_LOAD pack=%s identity=%s"),
 		*PackPath, *IdentityPath);
-	PendingTiles.Reset();
-	LastTileDiagnostic.Reset();
 	Model->SetAvailability(EMattekarMapAvailability::Loading,
 		FText::FromString(TEXT("Loading installed map...")));
 	TWeakObjectPtr<UMattekarMapSubsystem> WeakThis(this);
@@ -1171,20 +1205,20 @@ void UMattekarMapSubsystem::Reload()
 	PruneMapCallbacks(State);
 	WorkerTasks.RemoveAll([](const TFuture<void>& Task) { return Task.IsReady(); });
 	WorkerTasks.Add(Async(EAsyncExecution::ThreadPool,
-		[WeakThis, State, Cancellation, Generation, PackPath, IdentityPath]()
+		[WeakThis, State, Cancellation, Generation, PackPath, IdentityPath, PackDigest = Selection.PackDigest]()
 	{
 		FString Error;
 		bool bUnsupported = false;
 		TSharedPtr<FMattekarMapPack, ESPMode::ThreadSafe> Loaded =
 			FMattekarMapPack::Load(PackPath, IdentityPath, Error, bUnsupported,
-				Cancellation.Get());
+				Cancellation.Get(), PackDigest);
 		// A directory generation can switch between opening the pack and its sidecar.
 		// Retry once so that race resolves to either complete generation, never a mixed pair.
 		if (!Loaded && !bUnsupported &&
 			(Error.Contains(TEXT("identity")) || Error.Contains(TEXT("unavailable"))))
 		{
 			Loaded = FMattekarMapPack::Load(PackPath, IdentityPath, Error, bUnsupported,
-				Cancellation.Get());
+				Cancellation.Get(), PackDigest);
 		}
 		FGraphEventRef Callback = FFunctionGraphTask::CreateAndDispatchWhenReady(
 			[WeakThis, Generation, Loaded = MoveTemp(Loaded), Error = MoveTemp(Error), bUnsupported]() mutable
@@ -1225,6 +1259,9 @@ void UMattekarMapSubsystem::FinishLoad(uint64 Generation,
 		return;
 	}
 	Pack = MoveTemp(Loaded);
+	ActivePoiSource = MoveTemp(PendingPoiSource);
+	PoiStore.Load(PoiDiagnostic, ActivePoiSource);
+	RebuildPoiFeatures();
 	TileCache.Reset();
 	LastTileDiagnostic.Reset();
 	Model->SetAvailability(EMattekarMapAvailability::Ready,

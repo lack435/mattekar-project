@@ -34,6 +34,13 @@ struct ACBRIDGE_API FAcMapPoiOverlayEntry
 	FAcMapPoiRecord Record;
 };
 
+struct FAcMapPoiSource
+{
+	bool bUseRetailCatalog = true;
+	FString Path;
+	FString Digest;
+};
+
 /** Bounded canonical catalog plus one deterministic account-scoped user overlay. */
 class ACBRIDGE_API FAcMapPoiStore
 {
@@ -41,7 +48,7 @@ public:
 	static constexpr int64 MaximumDocumentBytes = 5 * 1024 * 1024;
 	static constexpr int32 MaximumRecords = 50000;
 
-	bool Load(FString& OutDiagnostic);
+	bool Load(FString& OutDiagnostic, const FAcMapPoiSource& Source = {});
 	bool ReloadUser(FString& OutDiagnostic);
 	bool ImportUser(const FString& SourcePath, bool bReplace, bool bConfirmed,
 		FString& OutDiagnostic);
@@ -66,7 +73,7 @@ public:
 private:
 	friend struct FAcUiModelTestAccess;
 
-	bool LoadCanonical(FString& OutError);
+	bool LoadCanonical(FString& OutError, const FAcMapPoiSource& Source = {});
 	bool LoadUserCandidate(const FString& Path, TArray<FAcMapPoiOverlayEntry>& OutEntries,
 		FString& OutError, TArray<uint8>* OutValidatedBytes = nullptr) const;
 	bool WriteUserDocument(const TArray<FAcMapPoiOverlayEntry>& Entries,

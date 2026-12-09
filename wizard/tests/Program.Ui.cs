@@ -181,6 +181,7 @@ internal static partial class Program
         yield return ("07c-mods", mods);
 
         yield return ("10-update-prompt", new UpdatePrompt("2026.09.27.1", "2026.10.02.1"));
+        yield return ("10b-world-update-prompt", MainWindow.WorldComponentUpdatePrompt());
         yield return ("11-switch-prompt", new UpdatePrompt("2026.10.02.3", "2026.09.30.1", "stable", "beta"));
         yield return ("12-stop-setup", MainWindow.StopDialog(null));
         yield return ("13-game-not-found", MainWindow.GameNotFoundDialog("Folder not found."));

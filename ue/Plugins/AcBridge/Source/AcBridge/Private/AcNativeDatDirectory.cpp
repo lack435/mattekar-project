@@ -51,14 +51,29 @@ struct FAcInstalledDatDirectory
 	const TCHAR* Source = nullptr;
 };
 
-static FAcInstalledDatDirectory ResolveInstalledDatDirectory(const FString& LocalAppData,
+static FString InstalledSettingsDirectory(const FString& ProjectDirectory, const FString& LocalAppData)
+{
+	FString Project = FPaths::ConvertRelativePathToFull(ProjectDirectory);
+	FPaths::NormalizeDirectoryName(Project);
+	const FString Game = FPaths::GetPath(Project);
+	const FString Version = FPaths::GetPath(Game);
+	const FString Versions = FPaths::GetPath(Version);
+	if (FPaths::GetCleanFilename(Game).Equals(TEXT("game"), ESearchCase::IgnoreCase) &&
+		FPaths::GetCleanFilename(Versions).Equals(TEXT("versions"), ESearchCase::IgnoreCase))
+	{
+		return FPaths::GetPath(Versions);
+	}
+	return LocalAppData.IsEmpty() ? FString() : LocalAppData / TEXT("Mattekar");
+}
+
+static FAcInstalledDatDirectory ResolveInstalledDatDirectory(const FString& SettingsDirectory,
 	TFunctionRef<FString(const TCHAR*, const TCHAR*)> ReadRegistry = ReadNativeDatRegistryPath)
 {
 	FString Text;
 	TSharedPtr<FJsonObject> Settings;
 	FString Directory;
-	if (!LocalAppData.IsEmpty() &&
-		FFileHelper::LoadFileToString(Text, *FPaths::Combine(LocalAppData, TEXT("Mattekar"), TEXT("update.json"))) &&
+	if (!SettingsDirectory.IsEmpty() &&
+		FFileHelper::LoadFileToString(Text, *(SettingsDirectory / TEXT("update.json"))) &&
 		FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Settings) && Settings &&
 		Settings->TryGetStringField(TEXT("dat"), Directory) && !Directory.TrimStartAndEnd().IsEmpty())
 	{
@@ -90,7 +105,8 @@ FString AcResolveNativeDatDirectory()
 	}
 	return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("../dat")));
 #else
-	FAcInstalledDatDirectory Resolved = ResolveInstalledDatDirectory(FPlatformMisc::GetEnvironmentVariable(TEXT("LOCALAPPDATA")));
+	FAcInstalledDatDirectory Resolved = ResolveInstalledDatDirectory(InstalledSettingsDirectory(
+		FPaths::ProjectDir(), FPlatformMisc::GetEnvironmentVariable(TEXT("LOCALAPPDATA"))));
 	UE_LOG(LogAcUi, Log, TEXT("Native DAT directory from %s: %s"), Resolved.Source, *Resolved.Directory);
 	return MoveTemp(Resolved.Directory);
 #endif
@@ -150,16 +166,19 @@ bool FAcNativeDatDirectoryTest::RunTest(const FString&)
 		return false;
 	}
 	TestEqual(TEXT("Setup takes precedence over both registry entries"),
-		ResolveInstalledDatDirectory(Fixture, ReadRegistry).Directory, SetupDirectory);
+		ResolveInstalledDatDirectory(SettingsDirectory, ReadRegistry).Directory, SetupDirectory);
+	TestEqual(TEXT("a side-by-side game reads the settings in its own install root"),
+		InstalledSettingsDirectory(SettingsDirectory / TEXT("versions/2026.12.08.1/game/Mattekar/"), Fixture),
+		FPaths::ConvertRelativePathToFull(SettingsDirectory));
 	TestTrue(TEXT("remove the update settings"), Files.Delete(*SettingsPath));
 	TestEqual(TEXT("Decal takes precedence over the retail install"),
-		ResolveInstalledDatDirectory(Fixture, ReadRegistry).Directory, DecalDirectory);
+		ResolveInstalledDatDirectory(SettingsDirectory, ReadRegistry).Directory, DecalDirectory);
 	DecalDirectory.Reset();
 	TestEqual(TEXT("the retail installer location is used when Decal has no path"),
-		ResolveInstalledDatDirectory(Fixture, ReadRegistry).Directory, InstallDirectory);
+		ResolveInstalledDatDirectory(SettingsDirectory, ReadRegistry).Directory, InstallDirectory);
 	InstallDirectory.Reset();
 	TestEqual(TEXT("the retail default is used when no path was recorded"),
-		ResolveInstalledDatDirectory(Fixture, ReadRegistry).Directory, FString(TEXT("C:/Turbine/Asheron's Call")));
+		ResolveInstalledDatDirectory(SettingsDirectory, ReadRegistry).Directory, FString(TEXT("C:/Turbine/Asheron's Call")));
 
 	const TArray<FString> MissingDats = AcFindMissingNativeDats(SetupDirectory);
 	TestEqual(TEXT("a nonexistent folder is missing both DATs"), MissingDats.Num(), 2);

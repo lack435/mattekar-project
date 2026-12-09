@@ -22,7 +22,7 @@ int32 AcResolveOriginalViewSource(int32 Requested, bool bNativeBackend);
 class UTexture2D;
 struct FKeyEvent;
 struct AcLegacyInputEvent;
-namespace AcOriginalView { class FScene; }
+namespace AcOriginalView { class FScene; class FUiAppearanceCache; }
 
 UENUM()
 enum class EAcLegacyViewMode : uint8
@@ -287,6 +287,7 @@ private:
 #endif
 	FIntPoint EmulationCaptureSize = FIntPoint::ZeroValue;
 	TSharedPtr<const IAcOriginalViewUiAppearance> UiPreviewAppearance;
+	mutable TSharedPtr<AcOriginalView::FUiAppearanceCache> NativeUiArt;
 	bool bEmulationActive = false;
 	// An accepted emulation entry whose scene is still being built. The scene is built only while
 	// entering or active; in Remastered it only opens its indoor DATs ahead of an entry (#7157).

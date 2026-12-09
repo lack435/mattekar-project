@@ -296,7 +296,7 @@ bool FAcOriginalViewDeveloperTerrainFallbackTest::RunTest(const FString&)
 	{
 		return false;
 	}
-	AcOriginalView::FTerrain Terrain;
+	AcOriginalView::FTerrain Terrain({DatDirectory, false});
 	Terrain.Developer = MakeUnique<AcOriginalView::FDeveloperTerrainTiles>();
 	if (!TestTrue(TEXT("open the developer bake"), Terrain.Developer->Open(Path)))
 	{
@@ -341,7 +341,7 @@ bool FAcOriginalViewGeneratedTerrainParityTest::RunTest(const FString&)
 	}
 	AcOriginalView::FTerrainTileGenerator Generator;
 	const FString Directory = FindOriginalViewDatDirectory(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()));
-	if (!Generator.Open(Directory))
+	if (!Generator.Open({Directory, false}))
 	{
 		AddInfo(FString::Printf(TEXT("No installed portal DAT in '%s'; nothing to compare."), *Directory));
 		return true;

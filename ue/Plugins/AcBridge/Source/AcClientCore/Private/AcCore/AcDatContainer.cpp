@@ -87,7 +87,8 @@ namespace AcCore
 		return true;
 	}
 
-	bool FDatContainer::ReadInstalledRecord(const std::filesystem::path& Path, uint32_t Id, std::vector<uint8_t>& OutBytes)
+	bool FDatContainer::ReadInstalledRecord(const std::filesystem::path& Path, uint32_t Id,
+		std::vector<uint8_t>& OutBytes, size_t MaxBytes)
 	{
 		OutBytes.clear();
 		FDatContainer Dat;
@@ -98,7 +99,7 @@ namespace AcCore
 			return false;
 		}
 		Dat.Entries[Id] = Entry;
-		return Dat.ReadBytes(Id, OutBytes);
+		return Dat.ReadBytes(Id, OutBytes, MaxBytes);
 	}
 
 	const FDatEntry* FDatContainer::FindEntry(uint32_t Id) const

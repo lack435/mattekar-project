@@ -1,4 +1,5 @@
 #include "AcHoltburgInteriors.h"
+#include "AcWorldSet.h"
 #include "AcAluvianPlaster.h"
 #include "AcTownDecorationAssets.h"
 #include "AcHoltburgPresentationComponent.h"
@@ -10,6 +11,11 @@
 
 namespace AcHoltburgInteriors
 {
+bool IsRetailRoom(uint32 FullCellId, uint32 ShapeKey)
+{
+	return AcWorldSet::IsRetailWorld() && ((FullCellId >> 16) == 0xA9B4 || IsSharedRoom(ShapeKey));
+}
+
 bool IsSharedRoom(uint32 ShapeKey)
 {
 	switch (ShapeKey >> 16)

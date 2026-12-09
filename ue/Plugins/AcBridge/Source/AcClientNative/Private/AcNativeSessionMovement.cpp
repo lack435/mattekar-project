@@ -259,6 +259,7 @@ void FAcNativeSessionWorker::ResetMovementActions()
 	AppliedMovementInput = {};
 	AppliedTeleportStamp = 0;
 	AppliedServerTakeovers = 0;
+	NextObjectVisibilityCheck = 0.0;
 }
 
 void FAcNativeSessionWorker::ObserveRemoteMovementLocked(const AcCore::FInboundMessage& Message,
@@ -386,6 +387,51 @@ void FAcNativeSessionWorker::AdvanceMovement(double Now, bool bEndBeforeSmartBox
 	PlayHookSounds();
 }
 
+void FAcNativeSessionWorker::UpdateObjectVisibilityLocked(uint32 PlayerCell, double Now)
+{
+	if (!PlayerCell || ((PlayerCell >> 16) == (MovementSnapshot.Position.CellId >> 16) &&
+		Now < NextObjectVisibilityCheck))
+	{
+		return;
+	}
+	// Recheck late positions, closed windows and grace expiry between landblock changes.
+	NextObjectVisibilityCheck = Now + 1.0;
+	const AcCore::FObjectVisibilityChanges Changes =
+		WorldState.UpdateObjectVisibility(PlayerCell, ExternalContainer.GetOpenId(), Now);
+	UE_CLOG(!Changes.Departed.empty() || !Changes.Returned.empty() || !Changes.Expired.empty(),
+		LogAcNativeSession, Verbose, TEXT("Native visibility at cell 0x%08X: %zu departed, %zu returned, %zu expired"),
+		PlayerCell, Changes.Departed.size(), Changes.Returned.size(), Changes.Expired.size());
+	for (const uint32 Id : Changes.Departed)
+	{
+		RemoteMovement.ForgetObject(WorldState, Id, Now);
+		if (SelectedObjectId == Id)
+		{
+			LoseSelectionLocked();
+		}
+		if (PreviousSelectedObjectId == Id)
+		{
+			PreviousSelectedObjectId = 0;
+		}
+	}
+	for (const uint32 Id : Changes.Returned)
+	{
+		AcCore::FInboundMessage Restore{};
+		Restore.ObjectId = Id;
+		RemoteMovement.Observe(WorldState, Restore, Now, true);
+	}
+	for (const uint32 Id : Changes.Expired)
+	{
+		// A corpse can still match its death pose if it returns during the reentry grace.
+		CreatureDeath.ForgetObject(Id);
+		if (const FAcNativeAppraisalRef* Appraisal = RetainedAppraisals.Find(Id))
+		{
+			MagicRevision += (*Appraisal)->HasItemSpells() ? 1u : 0u;
+			RetainedAppraisals.Remove(Id);
+			++AppraisalRevision;
+		}
+	}
+}
+
 void FAcNativeSessionWorker::PumpMovement(double Now)
 {
 	const bool bRanFrame = SmartBoxFrames.Pump(Now,
@@ -402,6 +448,11 @@ void FAcNativeSessionWorker::PumpMovement(double Now)
 	{
 		return;
 	}
+	AcCore::FPlayerMovementSnapshot Movement = PlayerMovement.GetSnapshot();
+	{
+		FScopeLock Lock(&UpdateMutex);
+		UpdateObjectVisibilityLocked(Movement.Position.CellId, Now);
+	}
 	std::vector<AcCore::FRemoteMovementSnapshot> RemoteSnapshot;
 	RemoteMovement.CollectSnapshots(RemoteSnapshot);
 #if WITH_EDITOR
@@ -411,7 +462,6 @@ void FAcNativeSessionWorker::PumpMovement(double Now)
 	AcNativeServerPath::PublishFrame(RemoteMovement, Now);
 	std::vector<AcCore::FRemoteObjectAttachment> Attachments;
 	RemoteMovement.CollectAttachments(WorldState, Attachments);
-	AcCore::FPlayerMovementSnapshot Movement = PlayerMovement.GetSnapshot();
 	TOptional<FAcNativeViewerPose> Viewer = ResolveViewer(Movement, RemoteSnapshot, Now);
 	bool bTeleportComplete = false;
 	{

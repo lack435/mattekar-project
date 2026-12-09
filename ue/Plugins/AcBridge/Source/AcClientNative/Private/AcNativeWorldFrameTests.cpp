@@ -63,6 +63,46 @@ static AcCore::EInboundDecode ConsumeWeenieObject(AcCore::FShadowState& State, u
 	return ConsumeWords(State, Words);
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeLandblockVisibilityTest,
+	"Mattekar.NativeCore.WorldPublication.LandblockVisibility",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeLandblockVisibilityTest::RunTest(const FString&)
+{
+	constexpr uint32 Player = 0x50000001;
+	constexpr uint32 Holtburg = 0xA9B40019;
+	constexpr uint32 Shoushi = 0xDA550019;
+	constexpr uint32 HoltburgNpc = 0x80000001;
+	constexpr uint32 ShoushiNpc = 0x80000002;
+	AcCore::FShadowState State;
+	ConsumeWords(State, {AcCore::CreatePlayerMessageType, Player});
+	ConsumePlacedObject(State, Player, Holtburg);
+	ConsumePlacedObject(State, HoltburgNpc, Holtburg);
+	ConsumePlacedObject(State, ShoushiNpc, Shoushi);
+	TUniquePtr<AcBridgeFrame> Frame = MakeUnique<AcBridgeFrame>();
+	uint16 TeleportStamp = 0;
+	const auto CheckFrame = [&](uint32 Cell, uint32 ExpectedNpc, double Now)
+	{
+		State.UpdateObjectVisibility(Cell, 0, Now);
+		AcCore::FPlayerMovementSnapshot Movement;
+		Movement.ObjectId = Player;
+		Movement.Position.CellId = Cell;
+		TestTrue(TEXT("native world frame publishes"), AcBuildNativeWorldFrame(State, Player, *Frame, TeleportStamp, &Movement));
+		TestEqual(TEXT("only the player and the local NPC publish"), Frame->header.object_count, 2u);
+		if (Frame->header.object_count == 2)
+		{
+			TestEqual(TEXT("the local NPC is the published remote"), Frame->objects[1].object_id, ExpectedNpc);
+		}
+	};
+	CheckFrame(Holtburg, HoltburgNpc, 1.0);
+	CheckFrame(Shoushi, ShoushiNpc, 2.0);
+	CheckFrame(Holtburg, HoltburgNpc, 3.0);
+	CheckFrame(Shoushi, ShoushiNpc, 4.0);
+	CheckFrame(Shoushi, ShoushiNpc, 29.0);
+	TestFalse(TEXT("the old NPC is forgotten once grace expires"), State.GetObjects().count(HoltburgNpc) != 0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeCorpseFirstPoseTest,
 	"Mattekar.NativeCore.WorldPublication.CorpseFirstPose",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -250,7 +290,10 @@ bool FAcNativeCreatureDeathTest::RunTest(const FString& Parameters)
 		FAcNativeOriginalViewFrame View;
 		for (const auto& [Id, Object] : State.GetObjects())
 		{
-			View.ObjectInstances.Add(Id, Object.Description.Physics.Timestamps[8]);
+			if (!Object.VisibilityExpiry)
+			{
+				View.ObjectInstances.Add(Id, Object.Description.Physics.Timestamps[8]);
+			}
 		}
 		Death.Publish(State, Remotes, Time, View);
 		return View;
@@ -261,8 +304,11 @@ bool FAcNativeCreatureDeathTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a stale delete leaves the creature live"), State.GetObjects().count(Creature) == 1);
 	TestTrue(TEXT("a stale delete starts no visual"), Publish(9.9, {}).DyingCreatures.IsEmpty());
 	CreateCorpse(Corpse, 9.95);
+	State.UpdateObjectVisibility(0xDA55001Du, 0, 9.96);
+	TestFalse(TEXT("the unloaded corpse is absent from publication"), Publish(9.97, {}).ObjectInstances.Contains(Corpse));
+	State.UpdateObjectVisibility(Cell, 0, 9.98);
 	const FAcNativeOriginalViewFrame BeforeDelete = Publish(10.0, {Motion});
-	TestTrue(TEXT("a corpse that arrives first waits for its live death animation"), BeforeDelete.HiddenCorpses.Contains(Corpse));
+	TestTrue(TEXT("a quickly returned corpse still matches the live death animation"), BeforeDelete.HiddenCorpses.Contains(Corpse));
 	TestFalse(TEXT("an existing same-setup corpse is still visible"), BeforeDelete.HiddenCorpses.Contains(OldCorpse));
 
 	Receive({AcCore::DeleteObjectMessageType, Creature, 1}, 10.0, Motion);
@@ -373,6 +419,21 @@ bool FAcNativeSolidFixtureTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("a creature slides along walls and is no fixture"), FlagsOf(0x80000003) & Fixture, 0u);
 	TestEqual(TEXT("an item is never solid"), FlagsOf(0x80000004) & Fixture, 0u);
 	TestEqual(TEXT("a missile is a missile, not solid"), FlagsOf(0x80000005) & Fixture, uint32{AC_OBJ_IS_MISSILE});
+
+	// GDLE opens and closes a door by motion alone: the animation's Ethereal hook decides it, not the state.
+	std::vector<AcCore::FRemoteMovementSnapshot> Remote(2);
+	Remote[0].ObjectId = 0x80000001;
+	Remote[0].Instance = 1;
+	Remote[0].Position = {Cell, {1.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 0.0f}};
+	Remote[0].HookEthereal = true;
+	Remote[1].ObjectId = 0x80000002;
+	Remote[1].Instance = 1;
+	Remote[1].Position = {Cell, {2.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 0.0f}};
+	Remote[1].HookEthereal = false;
+	TestTrue(TEXT("native world frame publishes with predictions"),
+		AcBuildNativeWorldFrame(State, Player, *Frame, TeleportStamp, nullptr, &Remote));
+	TestEqual(TEXT("a door its open hook made ethereal is passed through"), FlagsOf(0x80000001) & Fixture, 0u);
+	TestEqual(TEXT("a door its close hook made solid is met"), FlagsOf(0x80000002) & Fixture, uint32{AC_OBJ_SOLID});
 	return true;
 }
 

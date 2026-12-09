@@ -434,13 +434,24 @@ namespace AcCore
 
 	EDatOverlayRecord ReadWorldDatOverlayRecord(uint32_t Id, std::vector<uint8_t>& OutBytes)
 	{
+		return ReadDatOverlayRecord(EDatOverlayFile::Cell, Id, OutBytes, MaximumWorldRecordBytes);
+	}
+
+	EDatOverlayRecord ReadDatOverlayRecord(EDatOverlayFile DatFile, uint32_t Id,
+		std::vector<uint8_t>& OutBytes, size_t MaxBytes)
+	{
 		OutBytes.clear();
+		const size_t FileIndex = ToIndex(DatFile);
+		if (FileIndex >= DatOverlayFileCount)
+		{
+			return EDatOverlayRecord::Absent;
+		}
 		FOverlayRegistry& Registry = GetRegistry();
 		std::vector<uint8_t> Stored;
 		bool bCompressed = false;
 		{
 			std::lock_guard<std::mutex> Lock(Registry.Mutex);
-			const FOverlayFile& File = Registry.Files[CellOverlayIndex];
+			const FOverlayFile& File = Registry.Files[FileIndex];
 			const auto Found = File.Records.find(Id);
 			if (Found == File.Records.end())
 			{
@@ -451,7 +462,7 @@ namespace AcCore
 			{
 				return EDatOverlayRecord::Purged;
 			}
-			if (Record.Size == 0 || Record.Size > MaximumWorldRecordBytes)
+			if (Record.Size == 0 || Record.Size > MaxBytes)
 			{
 				return EDatOverlayRecord::Invalid;
 			}
@@ -471,7 +482,7 @@ namespace AcCore
 		}
 		uint32_t Size = 0;
 		FByteReader Header(Stored.data(), Stored.size());
-		return Header.ReadU32(Size) && Size <= MaximumWorldRecordBytes && InflateDatRecord(Stored, OutBytes)
+		return Header.ReadU32(Size) && Size <= MaxBytes && InflateDatRecord(Stored, OutBytes)
 			? EDatOverlayRecord::Available : EDatOverlayRecord::Invalid;
 	}
 

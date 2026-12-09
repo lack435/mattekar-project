@@ -94,12 +94,77 @@ namespace AcCore::Tests
 	}
 
 	static void CreatePlaced(FShadowState& State, uint32_t Id, uint16_t Instance,
-		const FShadowState::FMessageObserver& Observe = {})
+		const FShadowState::FMessageObserver& Observe = {}, uint32_t Cell = 0xAABB0001)
 	{
 		ConsumePhysics(State, {CreateObjectMessageType, Id, 0x11,
 			PhysicsDescFlags::HasPosition | PhysicsDescFlags::HasSetup, 0,
-			0xAABB0001, 0, 0, 0, 0x3F800000, 0, 0, 0, 0x02000001,
+			Cell, 0, 0, 0, 0x3F800000, 0, 0, 0, 0x02000001,
 			1, 0, 0, 0, Instance, 0, 0, 1, 0x10, 0}, Observe);
+	}
+
+	static void TestLandblockVisibility()
+	{
+		constexpr uint32_t Player = 0x50000001;
+		constexpr uint32_t OldCreature = 0x80000001;
+		constexpr uint32_t Pack = 0x80000002;
+		constexpr uint32_t Packed = 0x80000003;
+		constexpr uint32_t Wielded = 0x80000004;
+		constexpr uint32_t Chest = 0x80000005;
+		constexpr uint32_t ChestItem = 0x80000006;
+		constexpr uint32_t TradeItem = 0x80000007;
+		constexpr uint32_t Attached = 0x80000008;
+		constexpr uint32_t Destination = 0x80000009;
+		constexpr uint32_t PlayerParent = 0x8000000A;
+		constexpr uint32_t PlayerChild = 0x8000000B;
+		constexpr uint32_t Holtburg = 0xA9B40019;
+		constexpr uint32_t Shoushi = 0xDA550019;
+		constexpr uint32_t ShoushiCorner = 0xD5500001;
+		FShadowState State;
+		ConsumePhysics(State, {CreatePlayerMessageType, Player});
+		for (const uint32_t Id :
+			{Player, OldCreature, Pack, Packed, Wielded, Chest, ChestItem, TradeItem, PlayerParent, PlayerChild})
+		{
+			CreatePlaced(State, Id, 1, {}, Holtburg);
+		}
+		CreatePlaced(State, Destination, 1, {}, ShoushiCorner);
+		ConsumePhysics(State, {CreateObjectMessageType, Attached, 0x11, PhysicsDescFlags::HasParent, 0,
+			OldCreature, 1, 0, 0, 0, 0, 1, 0, 0, 1, 0x10, 0});
+		ConsumePhysics(State, {0xF7B0, Player, 1, 0x0022, Pack, Player, 0, 1});
+		ConsumePhysics(State, {0xF7B0, Player, 2, 0x0022, Packed, Pack, 0, 0});
+		ConsumePhysics(State, {0xF7B0, Player, 3, 0x0023, Wielded, 0x00100000});
+		ConsumePhysics(State, {0xF7B0, Player, 4, 0x0022, ChestItem, Chest, 0, 0});
+		ConsumePhysics(State, {0xF7B0, Player, 5, 0x01FD, Player, OldCreature, 0, 0});
+		ConsumePhysics(State, {0xF7B0, Player, 6, 0x0200, TradeItem, 2, 0, 0});
+		ConsumePhysics(State, {ParentEventMessageType, PlayerParent, Player, 9, 0x65, 1 | (4u << 16)});
+		ConsumePhysics(State, {ParentEventMessageType, Player, PlayerChild, 9, 0x65, 1 | (4u << 16)});
+		assert(State.GetTrade().PartnerItems.count(TradeItem));
+
+		const auto Away = State.UpdateObjectVisibility(Shoushi, Chest, 1.0);
+		assert((Away.Departed == std::vector<uint32_t>{OldCreature, Attached}));
+		assert(Away.Expired.empty());
+		for (const uint32_t Id :
+			{Player, Pack, Packed, Wielded, Chest, ChestItem, TradeItem, Destination, PlayerParent, PlayerChild})
+		{
+			assert(!State.GetObjects().at(Id).VisibilityExpiry);
+		}
+		const auto Back = State.UpdateObjectVisibility(Holtburg, Chest, 24.0);
+		assert((Back.Returned == std::vector<uint32_t>{OldCreature, Attached}));
+		assert(Back.Expired.empty());
+
+		State.UpdateObjectVisibility(Shoushi, Chest, 25.0);
+		bool bServerDeleted = false;
+		ConsumePhysics(State, {DeleteObjectMessageType, Attached, 1},
+			[&](const FInboundMessage& Message) { bServerDeleted = Message.DeletedObject.has_value(); });
+		assert(bServerDeleted);
+		assert((State.UpdateObjectVisibility(Shoushi, Chest, 50.0).Expired == std::vector<uint32_t>{OldCreature}));
+		assert(!State.GetObjects().count(OldCreature) && !State.GetObjects().count(Attached));
+		// A late ACE delete after local expiry must not delete a same-stamp create on return.
+		ConsumePhysics(State, {DeleteObjectMessageType, OldCreature, 1});
+		CreatePlaced(State, OldCreature, 1, {}, Holtburg);
+		assert(State.GetObjects().count(OldCreature));
+		assert(State.IsItemOwned(Packed) && State.IsItemOwned(Wielded));
+		assert((State.UpdateObjectVisibility(Shoushi, 0, 51.0).Departed ==
+			std::vector<uint32_t>{OldCreature, Chest, ChestItem}));
 	}
 
 	static void TestDeferredPickup()
@@ -172,6 +237,33 @@ namespace AcCore::Tests
 		const FShadowObject& PickedUp = State.GetObjects().at(Child);
 		assert(PickedUp.PositionSource.Opcode == PickupEventMessageType);
 		assert(!PickedUp.Description.Physics.Parent.ObjectId);
+	}
+
+	static void TestHiddenParentDrawsChildren()
+	{
+		// GDLE enters a player hidden with its wielded items NoDraw; retail's set_hidden shows them with the player.
+		constexpr uint32_t Parent = 0x50000001;
+		constexpr uint32_t Child = 0x80000003;
+		constexpr uint32_t Other = 0x80000004;
+		constexpr uint32_t NoDraw = 0x20;
+		FShadowState State;
+		CreatePlaced(State, Parent, 12);
+		CreatePlaced(State, Child, 3);
+		CreatePlaced(State, Other, 5);
+		const auto StateOf = [&State](uint32_t Id) { return State.GetObjects().at(Id).Description.Physics.State; };
+		ConsumePhysics(State, {SetStateMessageType, Other, NoDraw, 5 | (1u << 16)});
+		ConsumePhysics(State, {SetStateMessageType, Parent, 0x4000, 12 | (1u << 16)});
+		ConsumePhysics(State, {ParentEventMessageType, Parent, Child, 1, 1, 12 | (4u << 16)});
+		assert((StateOf(Child) & NoDraw) != 0); // Taken by a hidden wielder.
+		ConsumePhysics(State, {SetStateMessageType, Parent, 0x400, 12 | (2u << 16)});
+		assert((StateOf(Child) & NoDraw) == 0); // Shown with it.
+		assert((StateOf(Other) & NoDraw) != 0); // Not a child.
+		ConsumePhysics(State, {SetStateMessageType, Parent, 0x4400, 12 | (3u << 16)});
+		assert((StateOf(Child) & NoDraw) != 0);
+		ConsumePhysics(State, {SetStateMessageType, Parent, 0x4408, 12 | (4u << 16)});
+		assert((StateOf(Child) & NoDraw) != 0); // A change that leaves Hidden alone leaves the children alone.
+		ConsumePhysics(State, {PickupEventMessageType, Child, 3 | (5u << 16)});
+		assert((StateOf(Child) & NoDraw) == 0); // Retail's unset_parent: leaving a hidden parent shows it again.
 	}
 
 	static void TestDeferredPhysicsInstances()
@@ -1226,13 +1318,156 @@ namespace AcCore::Tests
 		State.Reset();
 		assert(!State.GetPlayerOptions() && State.GetWorldName() == "World");
 	}
+
+	static void TestPrivateVitalCurrentKeys()
+	{
+		// Recorded GDLE 0x02E7 PrivateUpdateAttribute2nd frames: GDLE sends keys 2/4/6 (current Health/Stamina/Mana)
+		// for live vital updates, damage, regen, death and respawn instead of 0x02E9 PrivateUpdateAttribute2ndLevel.
+		constexpr uint32_t Player = 0x50000005;
+		FShadowState State;
+		FInboundMessage Message{};
+		std::vector<uint8_t> Description;
+		AppendWords(Description, {0xF7B0, Player, 1, 0x0013, 0, 1, 0, Player, 0, 0, 0, 0, 0});
+		assert(State.Consume(Description.data(), Description.size(), Message) == EInboundDecode::Decoded);
+
+		const auto FeedRaw = [&](std::initializer_list<uint8_t> Raw)
+		{
+			const std::vector<uint8_t> Bytes(Raw);
+			assert(State.Consume(Bytes.data(), Bytes.size(), Message) == EInboundDecode::Decoded);
+		};
+
+		// key=2 (CurrentHealth=475000, seq=1), key=4 (CurrentStamina=950000, seq=1), key=6 (CurrentMana=950000, seq=1).
+		FeedRaw({0xe7, 0x02, 0x00, 0x00, 0x01, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+			0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x78, 0x3f, 0x07, 0x00});
+		FeedRaw({0xe7, 0x02, 0x00, 0x00, 0x01, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+			0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf0, 0x7e, 0x0e, 0x00});
+		FeedRaw({0xe7, 0x02, 0x00, 0x00, 0x01, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+			0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf0, 0x7e, 0x0e, 0x00});
+		const FPlayerDescriptionAttributes& Attributes = State.GetQualities()->Attributes;
+		assert(Attributes.Vitals[0].CurrentValue == 475000);
+		assert(Attributes.Vitals[1].CurrentValue == 950000);
+		assert(Attributes.Vitals[2].CurrentValue == 950000);
+		assert((Attributes.WireMask & 0x1C0u) == 0x1C0u);
+
+		// RaiseVital sends key=1 (seq=1, ranks=3, init=5, xp=500, cur=475000); its sequence is independent from key=2 (seq=1).
+		FeedRaw({0xe7, 0x02, 0x00, 0x00, 0x01, 0x01, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00,
+			0x05, 0x00, 0x00, 0x00, 0xf4, 0x01, 0x00, 0x00, 0x78, 0x3f, 0x07, 0x00});
+		assert(Attributes.Vitals[0].Attribute.Ranks == 3);
+		assert(Attributes.Vitals[0].Attribute.InitialLevel == 5);
+		assert(Attributes.Vitals[0].Attribute.PointsSpent == 500);
+		assert(Attributes.Vitals[0].CurrentValue == 475000);
+
+		// Recorded GDLE death (key=2, seq=2, cur=0) carries zeroed attribute fields; even keys update only CurrentValue
+		// so Ranks, InitialLevel and PointsSpent remain intact for maximum vital calculation.
+		FeedRaw({0xe7, 0x02, 0x00, 0x00, 0x02, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+			0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00});
+		assert(Attributes.Vitals[0].CurrentValue == 0);
+		assert(Attributes.Vitals[0].Attribute.Ranks == 3);
+		assert(Attributes.Vitals[0].Attribute.InitialLevel == 5);
+		assert(Attributes.Vitals[0].Attribute.PointsSpent == 500);
+
+		// Regen tick sends key=2 (seq=3, ranks=3, init=0, xp=500, cur=475003) and still preserves InitialLevel.
+		FeedRaw({0xe7, 0x02, 0x00, 0x00, 0x03, 0x02, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00,
+			0x00, 0x00, 0x00, 0x00, 0xf4, 0x01, 0x00, 0x00, 0x7b, 0x3f, 0x07, 0x00});
+		assert(Attributes.Vitals[0].CurrentValue == 475003);
+		assert(Attributes.Vitals[0].Attribute.Ranks == 3);
+		assert(Attributes.Vitals[0].Attribute.InitialLevel == 5);
+		assert(Attributes.Vitals[0].Attribute.PointsSpent == 500);
+
+		// A stale key=2 (seq=1) is ignored after seq=3.
+		FeedRaw({0xe7, 0x02, 0x00, 0x00, 0x01, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+			0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00});
+		assert(Attributes.Vitals[0].CurrentValue == 475003);
+	}
+
+	static void TestTradeContainerUpdateWithoutPutInContainer()
+	{
+		// Recorded GDLE Secure Trade completion: GDLE transfers the received item with 0x02DA UpdateInstanceID
+		// (Key=2 ContainerId) + PickupEvent, without sending 0xF7B0/0x0022 PutInContainer.
+		constexpr uint32_t Player = 0x50000005;
+		constexpr uint32_t Partner = 0x50000007;
+		constexpr uint32_t GivenItem = 0x80001AF9;
+		constexpr uint32_t ReceivedItem = 0x80001B04;
+		constexpr uint32_t SlottedItem = 0x80001EDA;
+		constexpr uint32_t WieldedItem = 0x80001EDB;
+		FShadowState State;
+		FInboundMessage Message{};
+		const auto ApplyWords = [&](std::initializer_list<uint32_t> Words)
+		{
+			std::vector<uint8_t> Bytes;
+			AppendWords(Bytes, Words);
+			assert(State.Consume(Bytes.data(), Bytes.size(), Message) == EInboundDecode::Decoded);
+		};
+		const auto FeedRaw = [&](std::initializer_list<uint8_t> Raw)
+		{
+			const std::vector<uint8_t> Bytes(Raw);
+			assert(State.Consume(Bytes.data(), Bytes.size(), Message) == EInboundDecode::Decoded);
+		};
+
+		ApplyWords({0xF7B0, Player, 1, 0x0013, 0, 1, 0, Player, 0, 0, 0, 0, 0});
+		assert(!State.SetLocalTradeAccepted(true)); // No trade open yet.
+
+		// Player carries GivenItem; Partner carries ReceivedItem (created during AddToTrade with Container=Partner).
+		ApplyWords({0xF745, GivenItem, 0x11, 0, 0, 0, 0, 0, 0, 0, 1u << 14, 0, 0, 8, 0, Player});
+		ApplyWords({0xF745, ReceivedItem, 0x11, 0, 0, 0, 0, 0, 0, 0, 1u << 14, 0, 0, 8, 0, Partner});
+		assert(State.IsItemOwned(GivenItem));
+		assert(!State.IsItemOwned(ReceivedItem));
+
+		// Recorded GDLE RegisterTrade + AddToTrade (both sides).
+		FeedRaw({0xb0, 0xf7, 0x00, 0x00, 0x05, 0x00, 0x00, 0x50, 0x0a, 0x00, 0x00, 0x00, 0xfd, 0x01, 0x00, 0x00,
+			0x05, 0x00, 0x00, 0x50, 0x07, 0x00, 0x00, 0x50, 0xc9, 0x69, 0xb5, 0x5d, 0x4e, 0xa6, 0xc9, 0x41});
+		FeedRaw({0xb0, 0xf7, 0x00, 0x00, 0x05, 0x00, 0x00, 0x50, 0x10, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00,
+			0xf9, 0x1a, 0x00, 0x80, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00});
+		FeedRaw({0xb0, 0xf7, 0x00, 0x00, 0x05, 0x00, 0x00, 0x50, 0x11, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00,
+			0x04, 0x1b, 0x00, 0x80, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00});
+		assert(State.SetLocalTradeAccepted(true) && State.GetTrade().bAccepted);
+		assert(State.SetLocalTradeAccepted(false) && !State.GetTrade().bAccepted);
+		assert(State.SetLocalTradeAccepted(true) && State.GetTrade().bAccepted);
+
+		// Recorded GDLE trade completion: Pickup(Given) + RemoveItem(Given) + 0x02DA(Received->Player) + Pickup(Received) + 0x529 + ResetTrade.
+		FeedRaw({0x4a, 0xf7, 0x00, 0x00, 0xf9, 0x1a, 0x00, 0x80, 0x01, 0x00, 0x01, 0x00});
+		FeedRaw({0xb0, 0xf7, 0x00, 0x00, 0x05, 0x00, 0x00, 0x50, 0x12, 0x00, 0x00, 0x00, 0x24, 0x00, 0x00, 0x00,
+			0xf9, 0x1a, 0x00, 0x80});
+		FeedRaw({0xda, 0x02, 0x00, 0x00, 0x01, 0x04, 0x1b, 0x00, 0x80, 0x02, 0x00, 0x00, 0x00, 0x05, 0x00, 0x00, 0x50});
+		FeedRaw({0x4a, 0xf7, 0x00, 0x00, 0x04, 0x1b, 0x00, 0x80, 0x01, 0x00, 0x01, 0x00});
+		FeedRaw({0xb0, 0xf7, 0x00, 0x00, 0x05, 0x00, 0x00, 0x50, 0x13, 0x00, 0x00, 0x00, 0x8a, 0x02, 0x00, 0x00,
+			0x29, 0x05, 0x00, 0x00});
+		FeedRaw({0xb0, 0xf7, 0x00, 0x00, 0x05, 0x00, 0x00, 0x50, 0x14, 0x00, 0x00, 0x00, 0x05, 0x02, 0x00, 0x00,
+			0x05, 0x00, 0x00, 0x50});
+		assert(!State.IsItemOwned(GivenItem));
+		assert(State.IsItemOwned(ReceivedItem));
+		assert(State.GetItems().at(ReceivedItem).ParentId == Player && !State.GetItems().at(ReceivedItem).bWielded);
+		assert(State.GetObjects().at(ReceivedItem).Description.Weenie.ContainerId == Player);
+		assert(State.GetTrade().SelfItems.empty() && State.GetTrade().PartnerItems.empty() && !State.GetTrade().bAccepted);
+
+		// Recorded GDLE CloseTrade prevents further local acceptance writes.
+		FeedRaw({0xb0, 0xf7, 0x00, 0x00, 0x05, 0x00, 0x00, 0x50, 0x15, 0x00, 0x00, 0x00, 0xff, 0x01, 0x00, 0x00,
+			0x51, 0x00, 0x00, 0x00});
+		assert(!State.SetLocalTradeAccepted(true));
+
+		// When PutInContainer already placed an item in Player, a follow-up 0x02DA keeps its slot, pack flag and source.
+		ApplyWords({0xF7B0, Player, 0x16, 0x0022, SlottedItem, Player, 3, 0});
+		FeedRaw({0xda, 0x02, 0x00, 0x00, 0x01, 0xda, 0x1e, 0x00, 0x80, 0x02, 0x00, 0x00, 0x00, 0x05, 0x00, 0x00, 0x50});
+		const FShadowItem& Slotted = State.GetItems().at(SlottedItem);
+		assert(Slotted.ParentId == Player && Slotted.InventoryOrdinal == 3u && Slotted.IsPackSlot == false &&
+			Slotted.Source.Event == 0x0022u);
+
+		// Clearing ContainerId (Value=0) or a self-parent cycle does not unwield an equipped item.
+		ApplyWords({0xF7B0, Player, 0x17, 0x0023, WieldedItem, 0x00100000});
+		FeedRaw({0xda, 0x02, 0x00, 0x00, 0x02, 0xdb, 0x1e, 0x00, 0x80, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00});
+		FeedRaw({0xda, 0x02, 0x00, 0x00, 0x03, 0xdb, 0x1e, 0x00, 0x80, 0x02, 0x00, 0x00, 0x00, 0xdb, 0x1e, 0x00, 0x80});
+		const FShadowItem& Wielded = State.GetItems().at(WieldedItem);
+		assert(Wielded.ParentId == Player && Wielded.bWielded && Wielded.WieldLocation == 0x00100000u);
+	}
 }
 
 int main()
 {
 	AcCore::Tests::TestPrivateQuality();
+	AcCore::Tests::TestLandblockVisibility();
 	AcCore::Tests::TestDeferredPickup();
 	AcCore::Tests::TestDeferredParent();
+	AcCore::Tests::TestHiddenParentDrawsChildren();
 	AcCore::Tests::TestDeferredPhysicsInstances();
 	AcCore::Tests::TestDeferredPhysicsHalfRange();
 	AcCore::Tests::TestRadarEnvironment();
@@ -1251,4 +1486,6 @@ int main()
 	AcCore::Tests::TestLauncherShieldReplacement();
 	AcCore::Tests::TestPurgePreservesNewCooldownAndVitae();
 	AcCore::Tests::TestKeepsPlayerOptionsAndWorldName();
+	AcCore::Tests::TestPrivateVitalCurrentKeys();
+	AcCore::Tests::TestTradeContainerUpdateWithoutPutInContainer();
 }

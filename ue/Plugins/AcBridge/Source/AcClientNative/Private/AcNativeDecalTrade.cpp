@@ -35,8 +35,19 @@ AcDecal::EResult FAcNativeSessionWorker::SendDecalTradeOperation(const AcDecal::
 		return EResult::Refused;
 	}
 	const uint32 Sequence = LastActionSequence.load() + 1u;
-	return SendGameAction(Sequence, AcCore::EncodeInventoryAction(Sequence, Decision.Type, Decision.Payload))
-		? EResult::Succeeded : EResult::Unavailable;
+	if (!SendGameAction(Sequence, AcCore::EncodeInventoryAction(Sequence, Decision.Type, Decision.Payload)))
+	{
+		return EResult::Unavailable;
+	}
+	if (Intent == AcCore::ETradeIntent::Accept || Intent == AcCore::ETradeIntent::Decline)
+	{
+		FScopeLock Lock(&UpdateMutex);
+		if (WorldState.SetLocalTradeAccepted(Intent == AcCore::ETradeIntent::Accept))
+		{
+			++Trade.Revision;
+		}
+	}
+	return EResult::Succeeded;
 }
 
 AcDecal::EResult FAcNativeSessionWorker::SendDecalTradeAdd(const AcDecal::FRequest& Request)

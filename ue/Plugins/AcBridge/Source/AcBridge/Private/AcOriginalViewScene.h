@@ -102,17 +102,17 @@ namespace AcOriginalView
 		{
 			// An indoor frame without landscape windows leaves the terrain's pending count from an earlier frame.
 			const bool bHasLandscape = !ViewerCell || LandscapeWindows != 0;
-			return {TerrainDraws, bHasLandscape ? Terrain.GetPendingCells() : 0u, StaticDraws, PendingPlacements,
+			return {TerrainDraws, bHasLandscape ? Dat->Terrain.GetPendingCells() : 0u, StaticDraws, PendingPlacements,
 				EntityDraws, EntityPending};
 		}
 		/** Opens what the first frame would otherwise wait for, without building a frame (#7157). */
-		void Prewarm() { Indoor.Prewarm(); }
+		void Prewarm();
 		UTextureRenderTarget2D* GetReadyTarget() const;
-		bool CanPickAt(FVector2D ViewportFraction) const { return bReady && Picking.CanPickAt(ViewportFraction); }
-		bool WasObjectDrawn(uint32 ObjectId) const { return bReady && Picking.WasObjectDrawn(ObjectId); }
+		bool CanPickAt(FVector2D ViewportFraction) const { return bReady && Dat->Picking.CanPickAt(ViewportFraction); }
+		bool WasObjectDrawn(uint32 ObjectId) const { return bReady && Dat->Picking.WasObjectDrawn(ObjectId); }
 		uint32 PickObject(FVector2D ViewportFraction, TFunctionRef<bool(uint32)> IsCandidate) const
 		{
-			return bReady ? Picking.Pick(ViewportFraction, IsCandidate) : 0;
+			return bReady ? Dat->Picking.Pick(ViewportFraction, IsCandidate) : 0;
 		}
 #if WITH_DEV_AUTOMATION_TESTS
 		bool OwnsSurface(const SWidget& Surface) const { return Widget.Get() == &Surface && Target.IsValid(); }
@@ -135,16 +135,25 @@ namespace AcOriginalView
 		void UpdateNativeSkyBackdrop(const AcBridgeFrame& Source);
 		void UpdateNativeSkyRoots(UWorld& World, const FVector& BlockOrigin, const FVector& Camera, bool bWeatherEnabled);
 		void ClearNativeSkyRoots();
+		void RefreshDatSource(const FAcBridgeReader* Reader);
 
+		struct FDatResources
+		{
+			explicit FDatResources(const FDatSource& Source)
+				: Terrain(Source), SkySchedule(Source), Indoor(Source), Picking(Source) {}
+
+			FTerrain Terrain;
+			FSkySchedule SkySchedule;
+			FIndoor Indoor;
+			FPicking Picking;
+		};
 		UAcBridgeSubsystem& Owner;
-		FTerrain Terrain;
-		FSkySchedule SkySchedule;
-		FIndoor Indoor;
+		FDatSourceTracker DatSourceTracker;
+		TUniquePtr<FDatResources> Dat;
 		TMap<uint32, FAcRuntimeMaterialBindingData> RoomSurfaces;
 		TWeakPtr<FAcRuntimeContentArchive, ESPMode::ThreadSafe> RoomArchive;
 		FScenery Scenery;
 		FEntities Entities;
-		FPicking Picking;
 		AcOriginalViewSky SkyBackground{};
 		AcOriginalViewSkyParticleFrame SkyParticles{};
 		// The native backend builds the backdrop from the region's sky rows (#5668).

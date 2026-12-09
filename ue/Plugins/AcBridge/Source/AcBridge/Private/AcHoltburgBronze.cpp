@@ -1,4 +1,5 @@
 #include "AcHoltburgBronze.h"
+#include "AcWorldSet.h"
 #include "AcTownDecorationAssets.h"
 #include "AcHoltburgPresentationComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -22,8 +23,11 @@ static bool IsCompleteBronzeMesh(const UStaticMesh* Mesh)
 
 void AcHoltburgBronze::Attach(UStaticMeshComponent& Source, uint32 ModelOrShape)
 {
-	if (!IsSupported(ModelOrShape) || !Source.GetOwner() || !Source.GetStaticMesh() ||
-		Source.ComponentHasTag(TEXT("BronzeMonumentAttached"))) { return; }
+	if (!AcWorldSet::IsRetailWorld() || !IsSupported(ModelOrShape) || !Source.GetOwner() ||
+		!Source.GetStaticMesh() || Source.ComponentHasTag(TEXT("BronzeMonumentAttached")))
+	{
+		return;
+	}
 	if (ModelOrShape == MemorialId)
 	{
 		UStaticMesh* Memorial = AcTownDecorationAssets::Resolve<UStaticMesh>(MemorialMeshPath);

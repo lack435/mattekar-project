@@ -56,9 +56,15 @@ full build; nothing goes while the key stays down. A quick release short
 of the slider keeps building and sends at the slider power when the
 clock reaches it (UseTime, `0x56CF40`). After a charged send, stock
 sends a second order with the same target and height at the slider at
-once. The server queues each order's power and a repeat swing takes the
-newest, so the first repeat already goes at the slider; without a
-repeat the queued order goes unused. Native sends the same pair (#7147).
+once. ACE queues the latest power for the repeat. On GDLE the immediate
+pair can stall the swing, including when retail sends both orders in one
+datagram (#7591). Native sends the melee charge first. For Repeat Attacks it
+queues the slider on CommenceAttack or on ACE's first melee swing motion,
+which sets a forward command and sticks to its target. GDLE sends a
+one-shot motion action and leaves the forward command Ready. Native
+restores the slider on successful AttackDone in that case. When a charged
+release is sent during a server repeat, the already active swing completes
+before native uses the next swing's reply to restore the slider.
 The requested height is a concrete high, medium or low value. ExecuteAttack
 (`0x56C8C0`) checks the stance again and uses the melee or missile
 GameAction. AbortAutomaticAttack (`0x56BBD0`) sends CancelAttack when

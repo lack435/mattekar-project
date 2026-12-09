@@ -1,6 +1,7 @@
 #include "AcHoltburgPresentationComponent.h"
 
 #include "AcTownDecorationAssets.h"
+#include "AcWorldSet.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -11,7 +12,7 @@ void UAcHoltburgPresentationComponent::AddCottageLantern(UStaticMeshComponent& S
 {
 	// This is dressing for one cottage instance, never part of the shared prefab.
 	AActor* Actor = SourceMesh.GetOwner();
-	if (FullCellId != 0xBA9E0100 || !Actor || !SourceMesh.GetStaticMesh() ||
+	if (!AcWorldSet::IsRetailWorld() || FullCellId != 0xBA9E0100 || !Actor || !SourceMesh.GetStaticMesh() ||
 		SourceMesh.ComponentHasTag(TEXT("CottageInstanceLanternAttached")))
 	{
 		return;

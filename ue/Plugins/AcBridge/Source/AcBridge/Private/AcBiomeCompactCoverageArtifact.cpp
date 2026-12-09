@@ -180,7 +180,7 @@ bool FAcBiomeCompactCoverageArtifact::ReadHeader(
 		OriginX + OutHeader.Side > WorldSide || OriginY + OutHeader.Side > WorldSide ||
 		Grid != GridSide ||
 		OutHeader.BlockCount != static_cast<uint32>(OutHeader.Side) * OutHeader.Side ||
-		Recipe != RecipeRevision || DeclaredEntryBytes != AcbcEntryBytes ||
+		Recipe == 0 || DeclaredEntryBytes != AcbcEntryBytes ||
 		OutHeader.SourceDigest == FAcBiomeDigest{} || OutHeader.SceneryDigest == FAcBiomeDigest{} ||
 		OutHeader.TerrainDigest == FAcBiomeDigest{} ||
 		OutHeader.PayloadOffset !=

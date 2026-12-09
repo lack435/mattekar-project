@@ -415,7 +415,7 @@ void UAcWorldStreamer::SetSnowShellWindow(bool bActive, uint32 CenterWord, int32
 
 void UAcWorldStreamer::EnsureSnowShellForTerrain(uint32 LandblockWord, AActor* Actor)
 {
-	if (!Actor || !Assets || !Assets->SnowShellMaterial) { return; }
+	if (!Actor || !Assets || !Assets->SnowShellMaterial || UsesDatOutdoors(LandblockWord)) { return; }
 	// Issue #1015: generated terrain is a transient UStaticMesh now, so the shell sources the base
 	// triangles from the mesh's CPU-readable render buffers (bAllowCpuAccess on the fast build) and
 	// lives in its OWN UProceduralMeshComponent on the terrain actor (still section 1, so the

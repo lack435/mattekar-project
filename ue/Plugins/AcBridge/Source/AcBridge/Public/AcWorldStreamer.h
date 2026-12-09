@@ -16,6 +16,9 @@
 
 class UAcBridgeSubsystem;
 class UAcAssetLibrary;
+class FAcDatMesh;
+namespace AcCore { struct FDatCellStruct; struct FDatEnvironment; struct FDatOverlayChanges; }
+namespace AcOriginalView { class FTerrainTileGenerator; }
 class UAcObjectMirror;
 class UAcHoltburgDetailStreamer;
 class UAcRoadPavingStreamer;
@@ -150,10 +153,14 @@ public:
 	/** Snapshot the live map's connected area. Pending DDD records defer the snapshot. */
 	bool SnapshotNativeDungeonMap(uint32 LandblockWord, uint16 StartCell,
 		TArray<TPair<uint32, FAcEnvCell>>& OutCells, bool& bOutPending);
+	uint64 GetDatRoomGeometryRevision() const { return DatRoomGeometryRevision; }
+	bool UsesDatOutdoors(uint32 LandblockWord) const;
 	/** Authoring preview: retire every streamed EnvCell; the next ticks build them again, dressed afresh. */
 	void RebuildEnvCells();
 	/** The authored placement record of one cell (landblock-local AC metres), or null. */
 	const FAcEnvCell* FindEnvCellData(uint32 FullCellId) const { return EnvCellsByCell.Find(FullCellId); }
+	/** Native room whose installed presentation is missing or stale. A room may be empty. */
+	const FAcDatMesh* ResolveDatRoom(uint32 FullCellId, const FAcEnvCell& Cell);
 	/** The cell's realized statics of one model (furniture, or a mesh-less light or effects
 	 *  holder), found where they were placed; none while the cell is still building them. */
 	void FindEnvCellStaticActors(uint32 FullCellId, uint32 ModelId, TArray<AActor*>& OutActors) const;
@@ -343,6 +350,7 @@ public:
 	bool GetTerrainVertex(uint32 LandblockWord, int32 VertexX, int32 VertexY, float& OutHeightCm, uint8& OutType) const;
 	uint32 GetOriginalViewSurfaceCode(uint32 LandblockWord, int32 X, int32 Y, int32 Step) const;
 	void VisitOriginalViewPlacements(uint32 LandblockWord, TFunctionRef<void(const FAcScenePlacement&, bool)> Visit);
+	const FAcDatMesh* ResolveDatOutdoorMesh(uint32 ModelId);
 	/** How far visible road paving stands above the client's terrain at a world point in (or beside)
 	 *  an outdoor landblock: the largest stone rise there, and the terrain's world Z under that stone.
 	 *  False where no realized, visible paving reaches the point. Remastered paving stands a few
@@ -832,11 +840,16 @@ private:
 	// IsLandblockRealized so the readiness gate can never drift from what actually gets spawned.
 	bool BlockHasSceneObjects(uint32 LandblockWord) const
 	{
+		if (const FDatOutdoorBlock* Block = DatOutdoorBlocks.Find(LandblockWord))
+		{
+			return !Block->Placements.IsEmpty();
+		}
 		return LandblockScenePlacements.Contains(LandblockWord) || SceneObjectsBin.Table.Contains(LandblockWord);
 	}
 	bool BlockHasScenery(uint32 LandblockWord) const
 	{
-		return LandblockScenery.Contains(LandblockWord) || SceneryBin.Table.Contains(LandblockWord);
+		return !UsesDatOutdoors(LandblockWord) &&
+			(LandblockScenery.Contains(LandblockWord) || SceneryBin.Table.Contains(LandblockWord));
 	}
 	// True if this landblock has any SeenOutside surface-building cells (interiors the overworld
 	// streams from outside). Bin mode reads the ACEC v4 has-buildings table flag (O(1), no parse, so
@@ -866,9 +879,30 @@ private:
 		const FAcPlacementBin& Bin, TMap<uint32, TArray<FAcScenePlacement>>& Cache);
 	void EnsureEnvCellBlockLoaded(uint32 LandblockWord);
 	void RefreshWorldDatOverlay();
+	void RefreshDatRoomPortalOverlay();
+	void InvalidateDatRooms();
 	void RestoreWorldDatEnvCells();
 	void ApplyWorldDatEnvCell(uint32 Id);
 	void SetWorldDatEnvCell(uint32 Id, TOptional<FAcEnvCell> Cell);
+	void RetireWorldDatEnvCellPresentation(uint32 Id);
+	const FString* FindWorldDatDirectory() const;
+	const FAcEnvCell* FindOrLoadNativeRoomCell(uint32 Id);
+	bool RequiresDatRoom(uint32 Id, const FAcEnvCell& Cell) const;
+	const AcCore::FDatCellStruct* FindDatRoomShape(uint32 ShapeKey);
+	void RefreshDatOutdoorOverlay(const AcCore::FDatOverlayChanges& Changes);
+	void ResetDatOutdoors();
+	void ClearDatOutdoorCache();
+	void PrepareDatOutdoorBlock(uint32 Word);
+	bool UsesDatOutdoorTerrain(uint32 Word) const;
+	bool CanRenderOutdoorTerrain(uint32 Word);
+	void RetireDatOutdoorBlock(uint32 Word);
+	void RetireDatOutdoorPlacements(uint32 Word);
+	void InvalidateDatOutdoorMeshes();
+	void RetireDatTerrain(uint32 Word);
+	const TArray<FAcScenePlacement>* ResolveScenePlacements(uint32 Word);
+	const FAcLandblockTerrain* FindRenderTerrain(uint32 Word) const;
+	float RenderTerrainHeight(uint32 Word, int32 X, int32 Y, const FAcLandblockTerrain& Terrain) const;
+	void ApplyDatTerrainMaterial(UStaticMeshComponent& Component, uint32 Word);
 	/** One block's EnvCell records from the bin, keyed by cell index, without touching the resident
 	 *  set. False on an I/O failure; OutDeclared is the block's record count (0: no interiors). */
 	bool ReadEnvCellBlock(uint32 LandblockWord, TArray<TPair<uint16, FAcEnvCell>>& OutCells,
@@ -1155,6 +1189,7 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UTexture2D>> CoverageTextureRoots;
 	TSharedPtr<const FAcTownWearArtifact> TownWear;
+	FString WorldTierRoot;
 	TMap<uint32, UTexture2D*> TownWearTextures;
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UTexture2D>> TownWearTextureRoots;
@@ -1225,9 +1260,26 @@ private:
 	 *  or parsed per landblock from landblock_envcells.bin when bin-backed). */
 	TMap<uint32, FAcEnvCell> EnvCellsByCell;
 	TMap<uint32, TOptional<FAcEnvCell>> OverriddenEnvCells;
+	TMap<uint32, TSharedPtr<FAcDatMesh>> DatRooms;
+	TMap<uint32, TSharedPtr<AcCore::FDatEnvironment>> DatRoomEnvironments;
+	friend class FAcDatRoomPortalRefreshTest;
+	friend class FAcDatOutdoorTerrainTest;
 	uint64 WorldDatOverlayGeneration = 0;
+	uint64 DatRoomPortalOverlayGeneration = 0;
+	uint64 DatRoomGeometryRevision = 0;
 	uint64 PendingDungeonMapGeneration = 0;
 	uint32 PendingDungeonMapStart = 0;
+	struct FDatOutdoorBlock
+	{
+		TOptional<FAcLandblockTerrain> Terrain;
+		TArray<FAcScenePlacement> Placements;
+	};
+	TMap<uint32, FDatOutdoorBlock> DatOutdoorBlocks;
+	TMap<uint32, TSharedPtr<FAcDatMesh>> DatOutdoorMeshes;
+	TSet<uint32> CheckedDatOutdoorBlocks;
+	TSet<uint32> LoggedDatOutdoorBlocks;
+	TArray<float> DatOutdoorHeightTable;
+	TSharedPtr<AcOriginalView::FTerrainTileGenerator> DatOutdoorTiles;
 	/** landblock words currently parsed into EnvCellsByCell (bin mode only; bounds the resident set). */
 	TSet<uint32> LoadedEnvCellBlocks;
 	/** landblock word (0xXXYY) -> the SeenOutside surface-building cell indices in that block. Filled

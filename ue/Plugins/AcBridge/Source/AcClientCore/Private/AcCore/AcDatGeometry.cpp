@@ -14,7 +14,8 @@ namespace AcCore
 			(static_cast<uint32_t>(C) << 8) | static_cast<uint32_t>(D);
 	}
 
-	static bool ReadVertices(FDatReader& Reader, std::map<uint16_t, FDatVector>& OutVertices)
+	static bool ReadVertices(FDatReader& Reader, std::map<uint16_t, FDatVector>& OutVertices,
+		FDatCellDrawing* Drawing = nullptr)
 	{
 		const uint32_t Type = Reader.U32();
 		const size_t Count = Reader.Count(28);
@@ -27,7 +28,20 @@ namespace AcCore
 			const uint16_t Id = Reader.U16();
 			const size_t TextureCount = Reader.U16();
 			OutVertices[Id] = Reader.Vector();
-			Reader.Skip(12 + TextureCount * 8); // Normal and texture coordinates.
+			if (Drawing)
+			{
+				FDatVertexDrawing& Vertex = Drawing->Vertices[Id];
+				Vertex.Normal = Reader.Vector();
+				Vertex.Uvs.resize(Reader.Count(static_cast<uint32_t>(TextureCount), 8));
+				for (std::array<float, 2>& Uv : Vertex.Uvs)
+				{
+					Uv = {Reader.Float(), Reader.Float()};
+				}
+			}
+			else
+			{
+				Reader.Skip(12 + TextureCount * 8);
+			}
 		}
 		return Reader.IsValid();
 	}
@@ -41,8 +55,23 @@ namespace AcCore
 		}
 	}
 
+	static void ReadUvIndices(FDatReader& Reader, size_t Count, std::vector<uint8_t>* OutValues)
+	{
+		if (!OutValues)
+		{
+			Reader.Skip(Count);
+			return;
+		}
+		OutValues->resize(Count);
+		for (uint8_t& Value : *OutValues)
+		{
+			Value = Reader.U8();
+		}
+	}
+
 	static void ReadPolygons(FDatReader& Reader, uint32_t StoredCount,
-		std::map<uint16_t, FDatPolygon>* OutPolygons, std::vector<uint16_t>* OutPolygonOrder = nullptr)
+		std::map<uint16_t, FDatPolygon>* OutPolygons, std::vector<uint16_t>* OutPolygonOrder = nullptr,
+		FDatCellDrawing* Drawing = nullptr)
 	{
 		const size_t Count = Reader.Count(StoredCount, 12);
 		for (size_t Index = 0; Index < Count && Reader.IsValid(); ++Index)
@@ -70,13 +99,14 @@ namespace AcCore
 			{
 				Reader.Skip(PointCount * 2);
 			}
+			FDatPolygonUvs* Uvs = Drawing ? &Drawing->Polygons[Id] : nullptr;
 			if (!(Polygon.Stippling & 4))
 			{
-				Reader.Skip(PointCount);
+				ReadUvIndices(Reader, PointCount, Uvs ? &Uvs->Positive : nullptr);
 			}
 			if (Polygon.Sides == 2 && !(Polygon.Stippling & 8))
 			{
-				Reader.Skip(PointCount);
+				ReadUvIndices(Reader, PointCount, Uvs ? &Uvs->Negative : nullptr);
 			}
 			if (OutPolygons)
 			{
@@ -184,15 +214,29 @@ namespace AcCore
 		return true;
 	}
 
-	static bool ReadGfxObj(const uint8_t* Bytes, size_t Size, FDatGfxObj& OutRecord, FDatGfxObjDrawing* Drawing)
+	static bool ReadGfxObj(const uint8_t* Bytes, size_t Size, FDatGfxObj& OutRecord,
+		FDatGfxObjDrawing* Drawing, FDatGfxObjSurfaceData* SurfaceData = nullptr)
 	{
 		OutRecord = {};
 		FDatReader Reader(Bytes, Size);
 		FDatGfxObj Record{};
 		Record.Id = Reader.U32();
 		Record.Flags = Reader.U32();
-		Reader.Skip(Reader.Count(Reader.PackedCount(), 4) * 4); // Surfaces.
-		if (Record.Id >> 24 != 1 || !ReadVertices(Reader, Record.Vertices))
+		const size_t SurfaceCount = Reader.Count(Reader.PackedCount(), 4);
+		if (SurfaceData)
+		{
+			SurfaceData->Surfaces.resize(SurfaceCount);
+			for (uint32_t& Surface : SurfaceData->Surfaces)
+			{
+				Surface = Reader.U32();
+			}
+		}
+		else
+		{
+			Reader.Skip(SurfaceCount * 4);
+		}
+		FDatCellDrawing* SurfaceDrawing = SurfaceData ? &SurfaceData->Drawing : nullptr;
+		if (Record.Id >> 24 != 1 || !ReadVertices(Reader, Record.Vertices, SurfaceDrawing))
 		{
 			return false;
 		}
@@ -208,7 +252,7 @@ namespace AcCore
 		if (Record.Flags & 2)
 		{
 			ReadPolygons(Reader, Reader.PackedCount(), Drawing ? &Drawing->Polygons : nullptr,
-				Drawing ? &Drawing->PolygonOrder : nullptr);
+				Drawing ? &Drawing->PolygonOrder : nullptr, SurfaceDrawing);
 			if (!ReadBsp(Reader, EBspTree::Drawing, nullptr, 0, Drawing ? &Drawing->Portals : nullptr,
 				Drawing ? &Drawing->DrawingSphere : nullptr))
 			{
@@ -232,17 +276,28 @@ namespace AcCore
 		return ReadGfxObj(Bytes, Size, OutRecord, nullptr);
 	}
 
-	bool DecodeDatGfxObjDrawing(const uint8_t* Bytes, size_t Size, FDatGfxObjDrawing& OutDrawing)
+	bool DecodeDatGfxObjDrawing(const uint8_t* Bytes, size_t Size, FDatGfxObjDrawing& OutDrawing,
+		FDatGfxObjSurfaceData* OutSurfaceData)
 	{
 		OutDrawing = {};
+		if (OutSurfaceData)
+		{
+			*OutSurfaceData = {};
+		}
 		FDatGfxObjDrawing Drawing{};
 		FDatGfxObj Record{};
-		if (!ReadGfxObj(Bytes, Size, Record, &Drawing))
+		FDatGfxObjSurfaceData SurfaceData{};
+		if (!ReadGfxObj(Bytes, Size, Record, &Drawing, OutSurfaceData ? &SurfaceData : nullptr))
 		{
 			return false;
 		}
+		Drawing.Id = Record.Id;
 		Drawing.Vertices = std::move(Record.Vertices);
 		OutDrawing = std::move(Drawing);
+		if (OutSurfaceData)
+		{
+			*OutSurfaceData = std::move(SurfaceData);
+		}
 		return true;
 	}
 
@@ -251,16 +306,20 @@ namespace AcCore
 		return Cell.CellBsp && TransitionGeometry::ContainsPoint(Cell.CellBsp.get(), Point);
 	}
 
-	static bool ReadCellStruct(FDatReader& Reader, FDatCellStruct& OutCell)
+	static bool ReadCellStruct(FDatReader& Reader, FDatCellStruct& OutCell, bool bIncludeDrawing)
 	{
 		const uint32_t PolygonCount = Reader.U32();
 		const uint32_t PhysicsCount = Reader.U32();
 		const uint32_t PortalCount = Reader.U32();
-		if (!ReadVertices(Reader, OutCell.Vertices))
+		if (bIncludeDrawing)
+		{
+			OutCell.Drawing = std::make_unique<FDatCellDrawing>();
+		}
+		if (!ReadVertices(Reader, OutCell.Vertices, OutCell.Drawing.get()))
 		{
 			return false;
 		}
-		ReadPolygons(Reader, PolygonCount, &OutCell.Polygons);
+		ReadPolygons(Reader, PolygonCount, &OutCell.Polygons, nullptr, OutCell.Drawing.get());
 		ReadU16List(Reader, Reader.Count(PortalCount, 2), OutCell.Portals);
 		Reader.Align();
 		if (!ReadBsp(Reader, EBspTree::Cell, &OutCell.CellBsp))
@@ -280,7 +339,7 @@ namespace AcCore
 		return Reader.IsValid();
 	}
 
-	bool DecodeDatEnvironment(const uint8_t* Bytes, size_t Size, FDatEnvironment& OutRecord)
+	static bool ReadEnvironment(const uint8_t* Bytes, size_t Size, FDatEnvironment& OutRecord, bool bIncludeDrawing)
 	{
 		OutRecord = {};
 		FDatReader Reader(Bytes, Size);
@@ -295,7 +354,7 @@ namespace AcCore
 		{
 			const uint32_t CellId = Reader.U32();
 			FDatCellStruct Cell{};
-			if (!ReadCellStruct(Reader, Cell))
+			if (!ReadCellStruct(Reader, Cell, bIncludeDrawing))
 			{
 				return false;
 			}
@@ -307,5 +366,15 @@ namespace AcCore
 		}
 		OutRecord = std::move(Record);
 		return true;
+	}
+
+	bool DecodeDatEnvironment(const uint8_t* Bytes, size_t Size, FDatEnvironment& OutRecord)
+	{
+		return ReadEnvironment(Bytes, Size, OutRecord, false);
+	}
+
+	bool DecodeDatEnvironmentDrawing(const uint8_t* Bytes, size_t Size, FDatEnvironment& OutRecord)
+	{
+		return ReadEnvironment(Bytes, Size, OutRecord, true);
 	}
 }

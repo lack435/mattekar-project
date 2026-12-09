@@ -3,14 +3,25 @@
 #include "AcBiomeArtifactBinary.h"
 #include "AcBridgeLog.h"
 #include "AcWorldStreamerHelpers.h"
-#include "MattekarContentBootstrap.h"
+#include "AcWorldSet.h"
+#include "MattekarMeshRepresentation.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
 void UAcWorldStreamer::LoadTownWear()
 {
 	TownWearZeroTexture = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/Black.Black"));
+	WorldTierRoot = AcWorldSet::GetTierRoot();
+	MattekarMeshRepresentation::SetMeshRepresentationShippedCacheDirectoryOverride(
+		WorldTierRoot.IsEmpty() ? FString() : WorldTierRoot / TEXT("MeshRepCache"));
+	TownWearTextures.Reset();
+	TownWearTextureRoots.Reset();
+	if (WorldTierRoot.IsEmpty())
+	{
+		TownWear.Reset();
+		return;
+	}
 	FString Error;
-	TownWear = FAcTownWearArtifact::OpenTier(FMattekarContentBootstrap::GetInstalledContentRoot(), Error);
+	TownWear = FAcTownWearArtifact::OpenFile(WorldTierRoot / TEXT("BiomeTownWear/acbw_0000_255.acbw"), Error);
 	if (!TownWear)
 	{
 		UE_LOG(LogAcWorldStream, Warning, TEXT("[town wear] no BiomeTownWear tier; terrain and planting neutral: %s"),

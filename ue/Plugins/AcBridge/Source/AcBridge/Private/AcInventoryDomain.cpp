@@ -21,7 +21,7 @@
 #include "AcInventoryWidget.h"
 #include "AcInventoryLootPolicy.h"
 #include "AcLegacyViewDomain.h"
-#include "AcOriginalViewUiLayout.h"
+#include "AcOriginalViewUiAppearance.h"
 #include "AcPaperDollPortraitDomain.h"
 #include "AcTargetedUseDomain.h"
 #include "AcUiInventoryModel.h"
@@ -142,7 +142,6 @@ void UAcInventoryDomain::Deinitialize()
 		Input->SetWorldDragStarter(FAcWorldDragStarter());
 	}
 	TeardownInventory();
-	OriginalViewLayout.Reset();
 	if (UiModel != nullptr)
 	{
 		UiModel->OnAppraisal.RemoveDynamic(this, &UAcInventoryDomain::HandleAppraisal);
@@ -364,10 +363,6 @@ void UAcInventoryDomain::TickInventoryLifecycle(const FAcFrameContextV2& Ctx)
 				InventoryWidget->SetInventoryOpen(bOpenInNextView || bNeedsQuestionFooter);
 				bInventoryRetailHosted = bPreview;
 			}
-			if (bPreview && !OriginalViewLayout)
-			{
-				OriginalViewLayout = MakeShared<FAcOriginalViewUiLayout>(InventoryLayoutId);
-			}
 			if (bPreview)
 			{
 				// Retail titles the window with the character's name as the world gives it.
@@ -375,8 +370,10 @@ void UAcInventoryDomain::TickInventoryLifecycle(const FAcFrameContextV2& Ctx)
 				InventoryWidget->SetOriginalViewPlayerName(
 					Names && Ctx.PlayerGuid != 0u ? Names->FindOwnName(Ctx.PlayerGuid) : FString());
 			}
-			InventoryWidget->StageOriginalViewLayout(bPreview ? OriginalViewLayout->GetLayout() : nullptr,
-				bPreview ? LegacyView->GetNativeUiPreviewAppearance() : nullptr);
+			const TSharedPtr<const IAcOriginalViewUiAppearance> Appearance =
+				bPreview ? LegacyView->GetNativeUiPreviewAppearance() : nullptr;
+			InventoryWidget->StageOriginalViewLayout(Appearance ? Appearance->FindRetailLayout(InventoryLayoutId) : nullptr,
+				Appearance);
 			InventoryWidget->SyncHostedRetailWindow();
 		}
 		HandleToggleKey();

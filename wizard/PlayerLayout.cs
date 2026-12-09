@@ -360,7 +360,7 @@ public static class PlayerLayout
         return retired;
     }
 
-    private static void WriteAtomically(string path, byte[] bytes)
+    internal static void WriteAtomically(string path, byte[] bytes)
     {
         string temporary = path + ".tmp";
         using (FileStream stream = new(temporary, FileMode.Create, FileAccess.Write, FileShare.None))

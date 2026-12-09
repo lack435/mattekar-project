@@ -1,5 +1,6 @@
 #include "AcNativeCombat.h"
 
+#include "AcCore/AcMotionInterpreter.h"
 #include "AcCore/AcPlayerStateActions.h"
 #include "AcCore/AcShadowState.h"
 #include "Logging/LogMacros.h"
@@ -142,6 +143,8 @@ void FAcNativeCombat::ClearAttackInput()
 void FAcNativeCombat::ClearRepeatAttack()
 {
 	RepeatMode = ECombatMode::Unknown;
+	SliderFollowUp.reset();
+	bMeleeSwingInProgress = false;
 	bRepeatCompletionPending = false;
 	bRepeatPowerPending = false;
 	RepeatCharge.Reset();
@@ -170,7 +173,6 @@ void FAcNativeCombat::AbortAutomaticAttack(const TCHAR* Reason)
 		Reason, RepeatMode != ECombatMode::Unknown, bAttackInProgress, bAttackReplyPending);
 	QueueCancel(Reason);
 	ClearRepeatAttack();
-	SliderFollowUp.reset();
 }
 
 void FAcNativeCombat::ClearSentAttack()
@@ -178,6 +180,7 @@ void FAcNativeCombat::ClearSentAttack()
 	UnansweredAttackTarget = 0;
 	bAttackReplyPending = false;
 	bAttackInProgress = false;
+	bMeleeSwingInProgress = false;
 	bAttackResponsePending = false;
 	SliderFollowUp.reset();
 }
@@ -237,7 +240,6 @@ FAcNativeCombatStep FAcNativeCombat::Advance(const AcCore::FShadowState& World,
 		const TCHAR* Reason = bCancelPending ? CancelReason : TEXT("selection_changed");
 		bCancelPending = false;
 		ClearRepeatAttack();
-		SliderFollowUp.reset();
 		if (!Motion.bInPortal)
 		{
 			UE_LOG(LogAcNativeCombat, Display, TEXT("Attack cancel sent reason=%s sequence=%u"), Reason, Sequence);
@@ -276,7 +278,10 @@ FAcNativeCombatStep FAcNativeCombat::Advance(const AcCore::FShadowState& World,
 			bModeSent = true;
 			UE_LOG(LogAcNativeCombat, Display, TEXT("Stance sent mode=%u target=%u sequence=%u"),
 				static_cast<uint32>(Mode), static_cast<uint32>(RequestedMode), Sequence);
-			return {AcCore::EncodeChangeCombatMode(Sequence, static_cast<uint32>(RequestedMode))};
+			FAcNativeCombatStep Step;
+			Step.Bytes = AcCore::EncodeChangeCombatMode(Sequence, static_cast<uint32>(RequestedMode));
+			Step.SentMode = RequestedMode;
+			return Step;
 		}
 	}
 	if (UnansweredAttackTarget && Now >= AttackDeadline)
@@ -285,16 +290,16 @@ FAcNativeCombatStep FAcNativeCombat::Advance(const AcCore::FShadowState& World,
 		ClearRepeatAttack();
 		return {{}, TEXT("The server did not finish the attack.")};
 	}
-	if (SliderFollowUp)
+	if (SliderFollowUp && (SliderFollowUp->Stage == ESliderFollowUpStage::Ready || SliderFollowUp->Mode != Mode))
 	{
-		// Retail follows a release charged past the slider with the same request at the slider's power
-		// (ClientCombatSystem::EndAttackRequest): the server queues it, so a repeat goes at the slider (#7147).
-		const AcCore::FTargetedAttack FollowUp = *SliderFollowUp;
+		// A second melee order before the charged swing can stall it on GDLE (#7591). When we get AttackDone,
+		// the repeat refresh below can restore the slider after completion.
+		const FSliderFollowUp FollowUp = *SliderFollowUp;
 		SliderFollowUp.reset();
-		if (IsPhysicalCombat(Mode) && Mode == LastAttackMode)
+		if (FollowUp.Mode == Mode)
 		{
-			LastAttack.Power = FollowUp.Power;
-			return MakeAttackStep(FollowUp, Mode, Sequence, Now);
+			LastAttack.Power = FollowUp.Attack.Power;
+			return MakeAttackStep(FollowUp.Attack, Mode, Sequence, Now);
 		}
 	}
 	if (bAttackInProgress && RepeatCharge.IsBuilding())
@@ -422,13 +427,23 @@ FAcNativeCombatStep FAcNativeCombat::Advance(const AcCore::FShadowState& World,
 	bAttackReplyPending = true;
 	bAttackResponsePending = true;
 	ResponseDeadline = Now + AttackWaitSeconds;
+	const bool bPreviousSwingInProgress = bAttackInProgress || bMeleeSwingInProgress;
 	ClearRepeatAttack();
 	RepeatMode = bAutoRepeat ? Mode : ECombatMode::Unknown;
 	LastAttack = *Attack;
-	LastAttackMode = Mode;
-	if (!bAdvancedCombat && Attack->Power > DesiredPower)
+	const bool bMissile = Mode == ECombatMode::Missile;
+	if ((bAutoRepeat || bMissile) && !bAdvancedCombat && Attack->Power > DesiredPower)
 	{
-		SliderFollowUp = AcCore::FTargetedAttack{Attack->TargetId, Attack->AttackHeight, DesiredPower};
+		ESliderFollowUpStage Stage = ESliderFollowUpStage::WaitForChargedSwing;
+		if (bMissile)
+		{
+			Stage = ESliderFollowUpStage::Ready;
+		}
+		else if (bPreviousSwingInProgress)
+		{
+			Stage = ESliderFollowUpStage::WaitForPreviousSwing;
+		}
+		SliderFollowUp = FSliderFollowUp{{Attack->TargetId, Attack->AttackHeight, DesiredPower}, Mode, Stage};
 	}
 	return MakeAttackStep(*Attack, Mode, Sequence, Now);
 }
@@ -444,6 +459,25 @@ void FAcNativeCombat::ObserveMoveToObject(uint32 TargetId)
 
 void FAcNativeCombat::Observe(const AcCore::FInboundMessage& Message, uint32 PlayerId)
 {
+	if (RepeatMode == ECombatMode::Melee)
+	{
+		// ACE starts the first swing with a server motion that sticks to the target and runs the swing as the
+		// forward command. GDLE's one-shot action leaves the forward command Ready and uses AttackDone instead.
+		if (const auto* Motion = std::get_if<AcCore::FUpdateMotion>(&Message.Payload);
+			Motion && Motion->ObjectId == PlayerId && Motion->Update.AutonomousMovement == 0)
+		{
+			const auto* Movement = std::get_if<AcCore::FInterpretedMotionState>(&Motion->Update.Movement.Motion);
+			if (Movement && Movement->StickyTargetId == LastAttack.TargetId)
+			{
+				const bool bForwardSwing = Movement->ForwardCommandIndex != static_cast<uint16>(AcCore::MotionCommand::Ready);
+				bMeleeSwingInProgress |= bForwardSwing || !Movement->Actions.empty();
+				if (bForwardSwing && SliderFollowUp && SliderFollowUp->Stage == ESliderFollowUpStage::WaitForChargedSwing)
+				{
+					SliderFollowUp->Stage = ESliderFollowUpStage::Ready;
+				}
+			}
+		}
+	}
 	const auto* Event = std::get_if<AcCore::FMagicCombatEvent>(&Message.Payload);
 	if (!Event || (Event->Envelope && Event->Envelope->ObjectId != PlayerId))
 	{
@@ -455,15 +489,33 @@ void FAcNativeCombat::Observe(const AcCore::FInboundMessage& Message, uint32 Pla
 	case EMagicCombatEventType::CommenceAttack:
 		UE_LOG(LogAcNativeCombat, Verbose, TEXT("Attack commenced repeat=%d held=%d"),
 			RepeatMode != ECombatMode::Unknown, bInputHeld);
+		bAttackInProgress = true;
+		if (SliderFollowUp && SliderFollowUp->Stage == ESliderFollowUpStage::WaitForPreviousSwing)
+		{
+			break;
+		}
 		UnansweredAttackTarget = 0;
 		bAttackReplyPending = false;
-		bAttackInProgress = true;
+		if (SliderFollowUp)
+		{
+			SliderFollowUp->Stage = ESliderFollowUpStage::Ready;
+		}
 		break;
 	case EMagicCombatEventType::AttackDone:
 	{
 		const auto* Done = std::get_if<AcCore::FAttackDone>(&Event->Payload);
 		UE_LOG(LogAcNativeCombat, Verbose, TEXT("Attack done status=%u repeat=%d held=%d"),
 			Done ? Done->WireStatus : 0u, RepeatMode != ECombatMode::Unknown, bInputHeld);
+		if (SliderFollowUp && SliderFollowUp->Stage == ESliderFollowUpStage::WaitForPreviousSwing &&
+			Done && Done->WireStatus == 0)
+		{
+			// The server was already swinging when this charge went out. Keep the pending order and
+			// wait for its own swing or completion before restoring the slider.
+			bAttackInProgress = false;
+			bMeleeSwingInProgress = false;
+			SliderFollowUp->Stage = ESliderFollowUpStage::WaitForChargedSwing;
+			break;
+		}
 		ClearSentAttack();
 		// Retail can abort the repeat on a failed completion before selection changes.
 		if (Done && Done->WireStatus)

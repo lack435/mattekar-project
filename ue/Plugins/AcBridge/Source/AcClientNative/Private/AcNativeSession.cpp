@@ -498,6 +498,11 @@ void FAcNativeSessionWorker::PumpRequests(double Now)
 FAcNativeSession::FAcNativeSession() = default;
 FAcNativeSession::~FAcNativeSession() = default;
 
+const FString& FAcNativeSession::GetDatDirectory() const
+{
+	return Worker->GetDatDirectory();
+}
+
 const AcCore::FClientRuleProfile& FAcNativeSession::GetClientRules() const
 {
 	return Worker ? Worker->GetClientRules() : AcCore::RetailClientRules;

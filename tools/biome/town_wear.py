@@ -271,7 +271,7 @@ class Inputs:
         self.index = town_index.TownIndex(self.paths['index'].read_bytes())
         self.source = production.read_source(self.paths['source'], expected_stream=None, required_centers=())
         self.words = tuple(sorted(words)) if words is not None else town_words(self.source, self.index)
-        if not self.words or any(word not in self.source.blocks for word in self.words):
+        if (not self.words and self.index.blocks) or any(word not in self.source.blocks for word in self.words):
             raise ValueError('town wear scope is empty or outside the world source')
         apertures = json.loads(self.paths['apertures'].read_text('ascii'))
         self.exported = {int(word, 16) for word in apertures.get('words', ())}
@@ -364,7 +364,9 @@ def generate(world_paths, *, words=None, road_threshold_q8=ROAD_THRESHOLD_Q8, wo
     inputs = Inputs(world_paths, words)
     tasks = [inputs.task(word, road_threshold_q8) for word in inputs.words]
     worker_count = min(max(workers or compact.default_worker_count(), 1), len(tasks))
-    if worker_count == 1:
+    if not tasks:
+        results = []
+    elif worker_count == 1:
         control = production.read_terrain_control(inputs.paths['control'])
         results = [_produce(task, control) for task in tasks]
     else:
@@ -373,6 +375,10 @@ def generate(world_paths, *, words=None, road_threshold_q8=ROAD_THRESHOLD_Q8, wo
             results = list(pool.map(_produce, tasks, chunksize=4))
     towns = {word: block for word, block, _report, _preview, _spill in results}
     blocks = merge_spill(towns, results)
+    if not blocks:
+        # A server without a town catalogue produces a neutral tier. ACBW v2 requires
+        # one directory entry; its zero block and all absent blocks sample the same.
+        blocks[min(inputs.source.blocks)] = codec.Block(0)
     data = codec.encode(blocks, inputs.hashes, road_threshold_q8=road_threshold_q8,
                         producer_revision=PRODUCER_REVISION, recipe_revision=RECIPE_REVISION)
     codec.parse(data, expected_words=blocks, expected_world_hashes=inputs.hashes)
@@ -381,7 +387,7 @@ def generate(world_paths, *, words=None, road_threshold_q8=ROAD_THRESHOLD_Q8, wo
         raise ValueError('town wear inputs changed during generation')
     report = {'schema': 'mattekar.town-wear-report.v2', 'producer_revision': PRODUCER_REVISION,
               'recipe_revision': RECIPE_REVISION, 'road_threshold_q8': road_threshold_q8,
-              'towns': len(towns), 'spill_blocks': len(blocks) - len(towns), 'bytes': len(data),
+              'towns': len(towns), 'spill_blocks': len(blocks) - len(towns) if towns else 0, 'bytes': len(data),
               'statuses': {name: sum(block.status == status for block in towns.values())
                            for status, name in enumerate(codec.STATUS_NAMES)},
               'artifact_sha256': hashlib.sha256(data).hexdigest(),

@@ -27,6 +27,7 @@ public:
 	~FAcNativeSession();
 
 	bool Poll(FAcNativeSessionUpdate& InOutUpdate) const;
+	const FString& GetDatDirectory() const;
 	const AcCore::FClientRuleProfile& GetClientRules() const;
 	bool IsCurrentWorldEntry(uint64 WorldEntrySequence) const;
 	void SetViewer(uint64 WorldEntrySequence, uint16 TeleportStamp, uint32 ViewGeneration,

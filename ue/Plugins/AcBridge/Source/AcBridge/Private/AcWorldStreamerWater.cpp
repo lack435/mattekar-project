@@ -374,7 +374,7 @@ bool UAcWorldStreamer::StageWaterOwnershipResources(
 		}
 		UE_LOG(LogAcWorldStream, Verbose,
 			TEXT("shore proximity landblock=0x%08X terrain_record=%d dim=%d cell_m=%.1f grid=%u padded=%d shoreline_texels=%d G[min=%u max=%u nonzero=%lld/%lld] bounds_cm=[%d..%d, %d..%d]"),
-			Binding.BoundLandblock, WorldTerrain.Contains(Binding.BoundLandblock) ? 1 : 0,
+			Binding.BoundLandblock, FindRenderTerrain(Binding.BoundLandblock) ? 1 : 0,
 			WorldVertexDim, WorldCellSizeM, Binding.GridSide, PaddedSide, ShorelineTexels.Num(),
 			static_cast<uint32>(GMin), static_cast<uint32>(GMax), GNonZero,
 			static_cast<int64>(LandProximity.Num()),
@@ -688,7 +688,7 @@ bool UAcWorldStreamer::CollectWaterShorelineTexels(
 	OutTexels.Reset();
 	const int32 Dim = WorldVertexDim;
 	const float CellCm = WorldCellSizeM * 100.0f;
-	if (Dim <= 1 || CellCm <= 0.0f || !WorldTerrain.Contains(Binding.BoundLandblock))
+	if (Dim <= 1 || CellCm <= 0.0f || !FindRenderTerrain(Binding.BoundLandblock))
 	{
 		return false;
 	}
@@ -707,7 +707,7 @@ bool UAcWorldStreamer::CollectWaterShorelineTexels(
 			const int32 NbX = LbX + Dx;
 			const int32 NbY = LbY + Dy;
 			const FAcLandblockTerrain* T = (NbX >= 0 && NbX <= 0xff && NbY >= 0 && NbY <= 0xff)
-				? WorldTerrain.Find((static_cast<uint32>(NbX) << 8) | static_cast<uint32>(NbY))
+				? FindRenderTerrain((static_cast<uint32>(NbX) << 8) | static_cast<uint32>(NbY))
 				: nullptr;
 			if (!T || T->Terrain.Num() != Dim * Dim)
 			{

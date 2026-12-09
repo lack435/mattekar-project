@@ -17,6 +17,7 @@ namespace AcCore
 		void Reset();
 		void Seed(const FShadowState& World, double Time);
 		void Observe(const FShadowState& World, const FInboundMessage& Message, double Time, bool bAfterPhysics = false);
+		void ForgetObject(const FShadowState& World, uint32_t Id, double Time);
 		std::optional<FRemoteMovementSnapshot> InitializeCorpsePose(
 			const FShadowState& World, const FInboundMessage& Message, double Time);
 		bool Prepare(const FShadowState& World);

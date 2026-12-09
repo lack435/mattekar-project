@@ -13,6 +13,7 @@ class UAcAssetLibrary;
 class FAcNativeParticleState;
 class UAcEffectsDomain;
 class UAcRuntimeContentCacheDomain;
+class UAcWorldStreamer;
 class UStaticMesh;
 class UTexture2D;
 struct FAcFrameContextV2;
@@ -62,6 +63,7 @@ namespace AcOriginalViewScenePrivate
 		bool bBuilding = false;
 		// Only server-fixture fallbacks have an object identity; DAT placements keep zero.
 		uint32 ObjectId = 0;
+		bool bDatPlacement = false;
 	};
 
 	struct FOriginalViewRoomLighting
@@ -126,7 +128,7 @@ namespace AcOriginalViewScenePrivate
 		uint32& OutPending, uint32& OutMissing, const FOriginalViewRoomLighting* Room = nullptr,
 		const FSkyDraw* Sky = nullptr, const FConvexVolume* VisibleFrustum = nullptr, bool bSceneryArchive = false,
 		const FOriginalViewObjectTextures* ObjectTextures = nullptr,
-		const FOriginalViewPlacedTextures* PlacedTextures = nullptr);
+		const FOriginalViewPlacedTextures* PlacedTextures = nullptr, UAcWorldStreamer* WorldStreamer = nullptr);
 
 	void AppendOriginalViewServerFixture(const FOriginalViewPlacement& Placement,
 		TArray<FOriginalViewPlacement>& Placements);

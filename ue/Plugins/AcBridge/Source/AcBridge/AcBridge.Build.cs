@@ -99,6 +99,7 @@ public class AcBridge : ModuleRules
 		// engine-pinned OpenSSL implementation directly.
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "OpenSSL");
 		PrivateDependencyModuleNames.Add("ImageCore");
+		PrivateDependencyModuleNames.Add("ImageWrapper");
 		// Independent creature bytes stage as UFS, never as a bound USkeletalMesh.
 		// Both editor and packaged builds obtain them from this checkout's SourceArt.
 		string CreatureSource = Path.GetFullPath(Path.Combine(ModuleDirectory,

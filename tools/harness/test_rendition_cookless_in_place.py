@@ -4,6 +4,7 @@ the release installed; --cache moves the generated export state to a folder shar
 the export fingerprint is the same whichever folder a version lives in."""
 
 import contextlib
+import hashlib
 import io
 import sys
 import tempfile
@@ -15,6 +16,7 @@ from tools.rendition import classic_runtime_policy_v1 as classic_runtime_policy
 from tools.rendition import cookless_content_pack_v1 as pack
 from tools.rendition import cookless_install_v1
 from tools.rendition import authority_v1 as authority
+from tools.rendition import artifact_v1 as artifact
 from tools.rendition import base_manifest_v1 as base_manifest
 from tools.rendition import representation_plan_v1 as representation
 
@@ -33,8 +35,23 @@ class InPlaceTests(unittest.TestCase):
         self.game = self.root / "versions" / "2026.09.26.1" / "game"
         self.base = self.game / "Mattekar" / "Content" / "Mattekar" / "Rendition" / "Base"
         self.base.mkdir(parents=True)
-        (self.base / "rendition_manifest.json").write_text("{}\n", encoding="ascii")
+        self.write_base()
         self.cache = self.root / "cache"
+
+    def write_base(self, *tiers):
+        def slot(name):
+            data = name.encode("ascii")
+            return artifact.ArtifactEntry(name, len(data), hashlib.sha256(data).digest())
+
+        (self.base / base_manifest.CATALOG_NAME).write_bytes(b"test catalog")
+        (self.base / authority.SIDECAR_NAME).write_bytes(b"test authority")
+        base_manifest.BasePackManifest.create(
+            content_contract_revision=9, content_contract_min=9, content_contract_max=9,
+            base_pack_id="test-base", base_content_id=b"b" * 32,
+            envelope=slot(base_manifest.ENVELOPE_NAME), catalog_slot=slot(base_manifest.CATALOG_NAME),
+            containers=tuple(slot(name) for name in pack.production.BASE_CONTAINER_FILES),
+            loose=tuple(slot(name) for name in (authority.SIDECAR_NAME, *tiers)),
+        ).publish(self.base / base_manifest.MANIFEST_NAME)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -87,6 +104,7 @@ class InPlaceTests(unittest.TestCase):
         self.assertIn("step=place status=fail", output)
 
     def test_refuses_a_release_whose_tiers_do_not_match_its_base(self):
+        self.write_base(pack._SHIPPED_TIERS[0][0].SIDECAR_NAME)
         code, output, prepare, _copier = self.run_main(tiers_match=False)
         self.assertEqual(code, 2)
         self.assertIn("does not match its Base", output)

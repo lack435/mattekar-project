@@ -108,6 +108,8 @@ class ACBRIDGE_API UAcDungeonMapService final : public UObject
 
 public:
 	void Observe(const FAcDungeonMapObservation& Observation);
+	/** The native room geometry source changed. Keep exploration and rebuild the area on observation. */
+	void SetGeometryRevision(uint64 Revision);
 
 	/**
 	 * The cell whose area must be built next, once; the caller answers with Build or BuildFailed. One
@@ -221,6 +223,8 @@ private:
 	bool bWanted = false;
 	bool bRequestTaken = false;
 	bool bBuildInFlight = false;
+	uint64 GeometryRevision = 0;
+	uint64 BuildGeometryRevision = 0;
 	/** Set by Shutdown: a build's completion queued to the game thread after it changes nothing. */
 	bool bShutDown = false;
 	uint32 FailedLandblock = 0;

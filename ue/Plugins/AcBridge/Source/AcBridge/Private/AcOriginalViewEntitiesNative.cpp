@@ -2,9 +2,7 @@
 
 #include "AcBridgeLog.h"
 #include "AcCore/AcObjectPalette.h"
-#include "AcOriginalViewUiLayout.h"
 #include "Math/Quat.h"
-#include "Misc/Paths.h"
 
 #include <algorithm>
 
@@ -13,16 +11,12 @@ bool AcOriginalView::FNativeEntityParts::EnsurePortal()
 	if (!bTriedOpen)
 	{
 		bTriedOpen = true;
-		// The player's DAT folder, resolved as every other Original View source resolves it: a packaged
-		// install has no dat/ beside the project (#7368).
-		const FString Directory = FindOriginalViewDatDirectory(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()));
-		const FString Dat = Directory.IsEmpty() ? FString{} : Directory / TEXT("client_portal.dat");
-		bOpened = !Dat.IsEmpty() && Portal.Open(*Dat);
+		bOpened = DatSource.Open(Portal, TEXT("client_portal.dat"));
 		if (!bOpened)
 		{
 			// Without the portal no object's Setup decodes, so Original View draws no server object.
-			UE_LOG(LogAcRuntimeContent, Error, TEXT("Original View entities unavailable: client_portal.dat did not open (%s)"),
-				Dat.IsEmpty() ? TEXT("no DAT folder configured") : *Dat);
+			UE_LOG(LogAcRuntimeContent, Error, TEXT("Original View entities unavailable: client_portal.dat did not open in '%s'"),
+				*DatSource.Directory);
 		}
 	}
 	return bOpened;

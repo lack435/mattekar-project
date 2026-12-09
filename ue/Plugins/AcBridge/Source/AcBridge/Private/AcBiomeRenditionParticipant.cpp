@@ -1,4 +1,5 @@
 #include "AcBiomeDressingDomain.h"
+#include "AcWorldSet.h"
 
 #include "AcBiomeCompactCoverageArtifact.h"
 #include "AcBiomeFamilyDressingArtifact.h"
@@ -46,6 +47,7 @@ namespace
 		TSharedPtr<const FAcBiomeFamilyDressingArtifact, ESPMode::ThreadSafe> FamilyDressing;
 		/** ADR 0049 ground-cover fields; null when the tier is absent (every channel neutral). */
 		TSharedPtr<const FAcBiomeGroundFields, ESPMode::ThreadSafe> GroundFields;
+		FString WorldTierRoot;
 		/** Restored species: the Local bindings rows, parsed off the game thread. */
 		TMap<FString, FAcBiomeRuntimeSpeciesRow> RuntimeRows;
 		TFunction<void(TSharedPtr<const FMattekarRenditionPreparedHandle>)> Ready;
@@ -86,6 +88,7 @@ namespace
 		TSharedPtr<const FAcBiomeCompactCoverageArtifact, ESPMode::ThreadSafe> CompactCoverage;
 		TSharedPtr<const FAcBiomeFamilyDressingArtifact, ESPMode::ThreadSafe> FamilyDressing;
 		TSharedPtr<const FAcBiomeGroundFields, ESPMode::ThreadSafe> GroundFields;
+		FString WorldTierRoot;
 		TArray<FAcBiomeSpeciesBinding> SpeciesBindings;
 		TObjectPtr<UAcBiomeProfileAsset> Profile = nullptr;
 		TSharedPtr<FStreamableHandle> LoadHandle;
@@ -385,20 +388,8 @@ public:
 			RelativeNames.Add(Relative);
 			ExpectedSizes.Add(Artifact->Bytes);
 		}
-		// Compact coverage ships in the Base as the BiomeCoverage tier (issue #1295): a
-		// directory of regional chunk files beside the Base sidecars, bound by the
-		// rendition_biome_coverage.json row the bootstrap validates. It is opened as a lazily
-		// routed set rather than loaded resident with the sparse Local artifacts; an absent
-		// directory means no compact coverage (sparse dressing only).
-		const FString CompactPath = FAcBiomeCompactCoverageArtifact::TierDirectory(
-			FMattekarContentBootstrap::GetInstalledContentRoot());
-		// World family dressing (ACBK) ships the same way as its own tier; absent means none.
-		const FString FamilyPath = FAcBiomeFamilyDressingArtifact::TierDirectory(
-			FMattekarContentBootstrap::GetInstalledContentRoot());
-		// ADR 0049 ground-cover fields ship as a one-chunk tier beside the other two.
-		const FString ContentRoot = FMattekarContentBootstrap::GetInstalledContentRoot();
-
 		TSharedRef<FBiomePrepareOperation> Operation = MakeShared<FBiomePrepareOperation>();
+		Operation->WorldTierRoot = AcWorldSet::GetTierRoot();
 		Operation->Context = Context;
 		Operation->Quality = Quality;
 		Operation->Resolution = MoveTemp(Resolution);
@@ -434,7 +425,7 @@ public:
 		TWeakPtr<FAcBiomeRenditionParticipant> WeakThis = AsShared();
 		Async(EAsyncExecution::ThreadPool,
 			[WeakThis, Operation, OperationKey, RelativeNames = MoveTemp(RelativeNames),
-			 ExpectedSizes = MoveTemp(ExpectedSizes), CompactPath, FamilyPath, ContentRoot]() mutable
+			 ExpectedSizes = MoveTemp(ExpectedSizes)]() mutable
 		{
 			Operation->ReadStartedCycles.Store(FPlatformTime::Cycles64());
 			TArray<TArray<uint8>> Bytes;
@@ -458,33 +449,14 @@ public:
 				{
 					Operation->Artifacts = FAcBiomePreparedArtifacts::Parse(Bytes[1], Bytes[2], Error);
 				}
-				const bool bTierPresent = IFileManager::Get().DirectoryExists(*CompactPath);
-				if (Operation->Artifacts && bTierPresent && !Operation->bCancelled.Load())
-				{
-					Operation->CompactCoverage = FAcBiomeCompactCoverageArtifact::OpenTier(
-						CompactPath, Error);
-				}
-				const bool bFamilyTierPresent = IFileManager::Get().DirectoryExists(*FamilyPath);
-				if (Operation->Artifacts && bFamilyTierPresent && !Operation->bCancelled.Load())
-				{
-					Operation->FamilyDressing = FAcBiomeFamilyDressingArtifact::OpenTier(
-						FamilyPath, Error);
-				}
 				if (Operation->Artifacts && !Operation->bCancelled.Load())
 				{
-					// The fields only shape instances; an unreadable tier leaves them neutral
-					// rather than failing the provider (the release gates bind it before ship).
-					FString FieldsError;
-					Operation->GroundFields = FAcBiomeGroundFields::OpenTier(ContentRoot, FieldsError);
-					if (!FieldsError.IsEmpty())
-					{
-						UE_LOG(LogAcWorldStream, Warning,
-							TEXT("Biome ground-cover fields ignored (neutral): %s"), *FieldsError);
-					}
+					AcWorldSet::FBiomeTiers Tiers = AcWorldSet::LoadBiomeTiers(Operation->WorldTierRoot);
+					Operation->CompactCoverage = MoveTemp(Tiers.Coverage);
+					Operation->FamilyDressing = MoveTemp(Tiers.Dressing);
+					Operation->GroundFields = MoveTemp(Tiers.Fields);
 				}
-				bLoaded = Operation->DynamicBounds.IsValid() && Operation->Artifacts.IsValid() &&
-					(!bTierPresent || Operation->CompactCoverage.IsValid()) &&
-					(!bFamilyTierPresent || Operation->FamilyDressing.IsValid());
+				bLoaded = Operation->DynamicBounds.IsValid() && Operation->Artifacts.IsValid();
 				if (bLoaded && Operation->bRuntimeSpecies)
 				{
 					bLoaded = AcParseBiomeRuntimeSpeciesBindings(
@@ -557,6 +529,7 @@ public:
 				Transaction.ProviderCandidateIdentity, Error);
 		checkf(bCommitted, TEXT("prevalidated biome Commit must not fail: %s"), *Error);
 		Domain->SetGroundFields(MoveTemp(Transaction.GroundFields));
+		Domain->WorldTierRoot = MoveTemp(Transaction.WorldTierRoot);
 		// The committed candidate owns its runtime mesh pins; replacing it releases the old ones.
 		Domain->RuntimeSpeciesPins = MoveTemp(Transaction.RuntimeMeshPins);
 		Domain->ProfileAsset = Transaction.Profile;
@@ -831,6 +804,7 @@ private:
 		Transaction.CompactCoverage = MoveTemp(Operation.CompactCoverage);
 		Transaction.FamilyDressing = MoveTemp(Operation.FamilyDressing);
 		Transaction.GroundFields = MoveTemp(Operation.GroundFields);
+		Transaction.WorldTierRoot = MoveTemp(Operation.WorldTierRoot);
 		FString ValidationError;
 		if (!Domain.ValidatePreparedArtifact(
 				Transaction.Artifacts, Transaction.DynamicBounds,

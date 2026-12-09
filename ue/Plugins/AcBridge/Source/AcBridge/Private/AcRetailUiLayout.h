@@ -52,7 +52,7 @@ public:
 	 * Directory loads when a PlayerDescription arrives and when the screen size changes. True when a placement changed.
 	 */
 	bool Update(const FSource& Source, const FIntPoint& Screen, const TArray<FAcOriginalViewWindowPlacement>& Defaults,
-		const FString& Directory);
+		const FString& Directory, bool bDefaultsChanged = false);
 	/** @saveui: every window's current box to the named file (the automatic one for "#auto", UI-Default for ""). */
 	bool SaveFile(const FString& Name, const FString& Directory) const;
 	/** @loadui: the named file's boxes, stored in the options as the windows' own ResizeTo and MoveTo store them. */

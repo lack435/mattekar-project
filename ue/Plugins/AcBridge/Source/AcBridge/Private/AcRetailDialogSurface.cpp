@@ -41,9 +41,10 @@ TSharedRef<SWidget> UAcRetailDialogSurface::RebuildWidget()
 bool UAcRetailDialogSurface::ShowDialog(UAcRetailUiDomain& Host, const IAcOriginalViewUiAppearance& Appearance,
 	uint32 RootKey, const FString& Text)
 {
-	if (!Window || ShownRoot != RootKey)
+	if (!Window || ShownAppearance != &Appearance || ShownRoot != RootKey)
 	{
 		Window = Appearance.CreateRetailWindow(AcCore::UiDialogLayoutId, RootKey);
+		ShownAppearance = &Appearance;
 		ShownRoot = RootKey;
 		bPressed = false;
 	}
@@ -70,7 +71,8 @@ void UAcRetailDialogSurface::Sync(UAcRetailUiDomain* Host, const IAcOriginalView
 		HideDialog();
 		return;
 	}
-	if (HostedOn == Host && ShownRoot == RootKey && ShownText.Equals(Text, ESearchCase::CaseSensitive))
+	if (HostedOn == Host && ShownAppearance == Appearance && ShownRoot == RootKey &&
+		ShownText.Equals(Text, ESearchCase::CaseSensitive))
 	{
 		return;
 	}
@@ -88,6 +90,8 @@ void UAcRetailDialogSurface::HideDialog()
 		HostedOn->ReleaseWindow(*this);
 		HostedOn = nullptr;
 	}
+	ShownAppearance = nullptr;
+	Window.Reset();
 }
 
 void UAcRetailDialogSurface::NativeDestruct()

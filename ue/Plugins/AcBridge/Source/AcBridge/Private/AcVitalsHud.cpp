@@ -4,7 +4,7 @@
 #include "AcBridgeSubsystem.h"
 #include "AcLegacyViewDomain.h"
 #include "AcOriginalViewUiAppearance.h"
-#include "AcOriginalViewUiLayout.h"
+#include "AcCore/AcUiLayoutDat.h"
 #include "AcRetailUiDomain.h"
 #include "AcUiWindowManager.h"
 #include "AcUiHudZones.h"
@@ -173,9 +173,11 @@ void UAcVitalsWidget::UpdateOriginalViewLayout(const AcCore::FUiLayoutDat* Layou
 	{
 		return;
 	}
-	if (Layout && !bOriginalViewLayoutResolved)
+	if (Layout && (!bOriginalViewLayoutResolved || OriginalViewLayoutAppearance.Pin() != Appearance))
 	{
 		bOriginalViewLayoutResolved = true;
+		OriginalViewLayoutAppearance = Appearance;
+		OriginalViewColumns.Reset();
 		for (const AcCore::FUiLayoutElement& Root : Layout->Elements)
 		{
 			if (Root.Key != GAcVitalsRootKey)
@@ -698,7 +700,6 @@ void UAcVitalsDomain::Initialize(UAcBridgeSubsystem& Owner)
 void UAcVitalsDomain::Deinitialize()
 {
 	TeardownHud();
-	OriginalViewLayout.Reset();
 	ResolvedHudClass = nullptr;
 	bHudClassResolved = false;
 	Subsystem = nullptr;
@@ -717,17 +718,15 @@ void UAcVitalsDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		const UAcLegacyViewDomain* LegacyView = Subsystem ? Subsystem->GetDomain<UAcLegacyViewDomain>() : nullptr;
 		// Original View draws retail's Vitals on its retail UI host (#5142, #5387).
 		const bool bPreview = LegacyView && LegacyView->IsRetailUiHosted();
-		if (bPreview && !OriginalViewLayout)
-		{
-			OriginalViewLayout = MakeShared<FAcOriginalViewUiLayout>(GAcVitalsLayoutId);
-		}
 		if (HudWidget)
 		{
 			UAcRetailUiDomain* RetailUi = bPreview ? Subsystem->GetDomain<UAcRetailUiDomain>() : nullptr;
 			HudWidget->RetailUiHost = RetailUi;
 			// Player option 19 picks the stacked or the side-by-side window, checked each frame: a flip swaps them.
-			HudWidget->UpdateOriginalViewLayout(bPreview ? OriginalViewLayout->GetLayout() : nullptr,
-				bPreview ? LegacyView->GetNativeUiPreviewAppearance() : nullptr, RetailUi && RetailUi->IsSideBySideVitals());
+			const TSharedPtr<const IAcOriginalViewUiAppearance> Appearance =
+				bPreview ? LegacyView->GetNativeUiPreviewAppearance() : nullptr;
+			HudWidget->UpdateOriginalViewLayout(Appearance ? Appearance->FindRetailLayout(GAcVitalsLayoutId) : nullptr,
+				Appearance, RetailUi && RetailUi->IsSideBySideVitals());
 		}
 	}
 }

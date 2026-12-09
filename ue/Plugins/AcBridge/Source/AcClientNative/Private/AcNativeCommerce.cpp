@@ -32,6 +32,21 @@ void AcResolveNativeTrade(FAcNativeTradeStatus& Trade, const FAcNativeTradeComma
 	++Trade.Revision;
 }
 
+void AcRecordNativeTradeSend(AcCore::FShadowState& World, FAcNativeTradeStatus& Trade,
+	const FAcNativeTradeCommand& Command, double Now, double ResponseSeconds)
+{
+	if (Command.Operation == AC_TRADE_OP_ACCEPT || Command.Operation == AC_TRADE_OP_DECLINE)
+	{
+		// Retail updates local acceptance immediately on send (ClientTradeSystem::AcceptTrade/DeclineTrade);
+		// GDLE notifies only the partner and does not echo AcceptTrade/DeclineTrade back to the sender.
+		World.SetLocalTradeAccepted(Command.Operation == AC_TRADE_OP_ACCEPT);
+		AcResolveNativeTrade(Trade, Command, AcCore::ETradeRefusal::None);
+		return;
+	}
+	Trade.Pending = Command;
+	Trade.Deadline = Now + ResponseSeconds;
+}
+
 void AcExpireNativeTrade(const AcCore::FShadowState& World, FAcNativeTradeStatus& Trade, double Now)
 {
 	if (Trade.Pending && Now >= Trade.Deadline)

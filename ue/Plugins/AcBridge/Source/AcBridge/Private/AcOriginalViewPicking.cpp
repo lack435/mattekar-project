@@ -7,10 +7,8 @@
 #include "AcNativeSessionTypes.h"
 #include "AcOriginalViewEntities.h"
 #include "AcOriginalViewScene.h"
-#include "AcOriginalViewUiLayout.h"
 #include "Misc/Paths.h"
 #include "Util/AcFrameMath.h"
-#include <filesystem>
 #include <vector>
 
 uint32 UAcLegacyViewDomain::PickEmulatedWorldObject(FVector2D ViewportFraction,
@@ -91,9 +89,8 @@ namespace AcOriginalView
 		if (!bTriedPortal)
 		{
 			bTriedPortal = true;
-			const FString Directory = FindOriginalViewDatDirectory(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()));
 			Portal = MakeUnique<AcCore::FDatContainer>();
-			if (Directory.IsEmpty() || !Portal->Open(std::filesystem::path(*Directory) / "client_portal.dat"))
+			if (!DatSource.Open(*Portal, TEXT("client_portal.dat")))
 			{
 				Portal.Reset();
 			}

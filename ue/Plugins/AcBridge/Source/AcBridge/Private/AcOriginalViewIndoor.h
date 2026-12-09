@@ -5,6 +5,7 @@
 
 namespace AcOriginalView
 {
+	struct FDatSource;
 	struct FVisibleRoom
 	{
 		uint32 CellId = 0;
@@ -21,7 +22,7 @@ namespace AcOriginalView
 	class FIndoor final
 	{
 	public:
-		FIndoor();
+		explicit FIndoor(const FDatSource& DatSource);
 		~FIndoor();
 		bool BuildViews(uint32 PlayerCell, uint32 ViewerCell, const FVector& AbsoluteCamera,
 			const FMatrix44f& ViewProjection, FRoomViews& OutViews);
