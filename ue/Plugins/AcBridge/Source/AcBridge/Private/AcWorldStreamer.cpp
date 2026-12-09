@@ -4,6 +4,7 @@
 // ============================================================================
 
 #include "AcWorldStreamer.h"
+#include "AcCore/AcDatOverlay.h"
 #include "AcPrefabLightService.h"
 #include "AcDomainProfile.h"
 #include "AcDungeonDressing.h"
@@ -295,6 +296,7 @@ void UAcWorldStreamer::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	{
 		return;
 	}
+	RefreshWorldDatOverlay();
 	const FWorldPresentationContextV1 WorldContext = PublishWorldPresentationContext(Presentation);
 	// World-mirroring domain: pre-extraction the streaming blocks sat after the out-of-world
 	// gate in Tick, so streaming never ran on the stall / char-select ticks.
@@ -1073,13 +1075,18 @@ void UAcWorldStreamer::TickEnvCellSystem(FAcWorldStreamerTickState& Tick)
 	Tick.EndStage(EStg::EnvPrepare);
 	const auto EnvCellSnap = Tick.ProfBegin(EnvCellActors.Num()); // Spawns = cells realized
 	{
+		const auto CanStartCell = [this](uint32 Id)
+		{
+			return !EnvCellActors.Contains(Id) && (!WorldDatOverlayGeneration || EnvCellsByCell.Contains(Id) ||
+				AcCore::GetWorldDatRequest(Id) != AcCore::EWorldDatRequest::Pending);
+		};
 		const double EnvCellDeadline = Tick.SpawnBudget->GetDeadline(FPlatformTime::Seconds());
 		int32 Made = 0;
 		const uint32 PlayerCellFull = Tick.bInEnvCell && Tick.bHavePlayerLandblock
 			? (Tick.PlayerLandblock << 16) | (Tick.PlayerCellId & 0xFFFF)
 			: 0;
 		if (PlayerCellFull != 0 && Tick.DesiredEnvCells.Contains(PlayerCellFull) &&
-			!EnvCellActors.Contains(PlayerCellFull) &&
+			CanStartCell(PlayerCellFull) &&
 			Tick.SpawnBudget->CanAdvance(PROF_ENVCELL, EnvCellDeadline, Made, FPlatformTime::Seconds()))
 		{
 			AdvanceEnvCell(PlayerCellFull, EnvCellDeadline);
@@ -1092,7 +1099,7 @@ void UAcWorldStreamer::TickEnvCellSystem(FAcWorldStreamerTickState& Tick)
 			? Tick.PortalRequiredEnvCells : Tick.DesiredEnvCells;
 		for (const uint32 FullId : EnvCellsToAdvance)
 		{
-			if (FullId == PlayerCellFull || EnvCellActors.Contains(FullId)) { continue; }
+			if (FullId == PlayerCellFull || !CanStartCell(FullId)) { continue; }
 			if (!Tick.SpawnBudget->CanAdvance(PROF_ENVCELL, EnvCellDeadline, Made, FPlatformTime::Seconds())) { break; }
 			AdvanceEnvCell(FullId, EnvCellDeadline);
 			++Made;
@@ -1141,6 +1148,10 @@ void UAcWorldStreamer::TickEnvCellSystem(FAcWorldStreamerTickState& Tick)
 				continue;
 			}
 			for (auto C = EnvCellsByCell.CreateIterator(); C; ++C)
+			{
+				if ((C.Key() >> 16) == Word) { C.RemoveCurrent(); }
+			}
+			for (auto C = OverriddenEnvCells.CreateIterator(); C; ++C)
 			{
 				if ((C.Key() >> 16) == Word) { C.RemoveCurrent(); }
 			}

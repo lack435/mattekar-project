@@ -488,11 +488,8 @@ internal static partial class Program
         // Without an override, a hosted channel is trusted only with the compiled-in P-256 key.
         byte[] production = ChannelInstaller.TrustedKey(baseUri, null);
         Equal("9f2abe7fab860cea1e7329aebe9f483da0414d326ac49a0af673dd295da6ba06", PlayerRelease.KeyId(production), "production key id");
-        using (ECDsa productionKey = ECDsa.Create())
-        {
-            productionKey.ImportSubjectPublicKeyInfo(production, out _);
-            Equal("1.2.840.10045.3.1.7", productionKey.ExportParameters(false).Curve.Oid.Value, "P-256");
-        }
+        ECParameters productionKey = ReleaseSignature.ReadPublicKey(production);
+        Equal("1.2.840.10045.3.1.7", productionKey.Curve.Oid.Value, "P-256");
 
         // A rehearsal release installs only from loopback, even when correctly signed.
         FixtureHandler handler = new(FixtureRoot(), "/player/");
@@ -827,11 +824,11 @@ internal sealed class SyntheticRelease
     /// <summary>pieces: files published as pieces of these sizes (release format v2), and
     /// wholeSha: a file's listed SHA-256 when it should not match its bytes. updaterSchema: also
     /// publish an updater document of that schema for the setup/ files, naming updaterEntry, and
-    /// sign its hash into the pointer (#3771).</summary>
+    /// sign its hash into the pointer (#3771). channel: the one channel the host has a pointer for.</summary>
     public SyntheticRelease(IReadOnlyDictionary<string, byte[]> files, string version = "2026.09.26.2",
                             IReadOnlyDictionary<string, int[]>? pieces = null, string? schema = null,
                             IReadOnlyDictionary<string, string>? wholeSha = null, string? updaterSchema = null,
-                            string updaterEntry = "MattekarSetup.exe")
+                            string updaterEntry = "MattekarSetup.exe", string channel = "stable")
     {
         Version = version;
         using ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
@@ -870,7 +867,7 @@ internal sealed class SyntheticRelease
         Hosted[$"releases/{Version}/release.json"] = releaseBytes;
         JsonObject signed = new()
         {
-            ["channel"] = "stable", ["published"] = "2026-09-26T12:00:00Z", ["rehearsal"] = false,
+            ["channel"] = channel, ["published"] = "2026-09-26T12:00:00Z", ["rehearsal"] = false,
             ["release_sha256"] = PlayerRelease.Sha256Hex(releaseBytes), ["version"] = Version,
             // Written by the publisher for retire alone (#4236); setup must read past it.
             ["replaced"] = new JsonArray(new JsonObject { ["until"] = "2026-09-26T12:00:00Z", ["version"] = "2026.09.25.1" }),
@@ -894,7 +891,7 @@ internal sealed class SyntheticRelease
         string pointer = signed.ToJsonString();
         byte[] signature = key.SignData(Encoding.ASCII.GetBytes(pointer), HashAlgorithmName.SHA256,
                                         DSASignatureFormat.Rfc3279DerSequence);
-        Hosted["channels/stable.json"] = Encoding.ASCII.GetBytes(new JsonObject
+        Hosted[$"channels/{channel}.json"] = Encoding.ASCII.GetBytes(new JsonObject
         {
             ["key_id"] = PlayerRelease.KeyId(PublicKey), ["pointer"] = pointer,
             ["schema"] = PlayerRelease.ChannelSchema, ["signature"] = Convert.ToBase64String(signature),

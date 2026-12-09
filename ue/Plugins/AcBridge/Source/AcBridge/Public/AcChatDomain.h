@@ -348,6 +348,7 @@ private:
 	void ApplyRetailHistory(const AcRetailChatSnapshot& Snapshot);
 	void ResetRetailHistory();
 	TOptional<uint8> ResolveRetailWindowRoutes(const FAcBridgeReader& Reader, int32 TextType);
+	static TOptional<uint8> ResolveDecalChatTarget(uint32 Target);
 	UAcUiWindowManager* GetWindowManager() const;
 	UWorld* GetWidgetWorld() const;
 	void EnsureWindows();

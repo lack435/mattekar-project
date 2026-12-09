@@ -1,6 +1,10 @@
 #include "AcNativeDecalSidecar.h"
 
+#include "AcBridgeSubsystem.h"
+#include "AcFeedback.h"
+#include "AcNotificationsDomain.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/DateTime.h"
 #include "Logging/LogMacros.h"
 #include "Misc/Paths.h"
 #include "ac_decal_action_channel.h"
@@ -56,26 +60,28 @@ bool FAcNativeDecalSidecar::Start(const FString& Endpoint)
 	{
 		return false;
 	}
+	auto Refuse = [this](const TCHAR* Why)
+	{
+		UE_LOG(LogAcDecalHost, Warning, TEXT("%s"), Why);
+		RecordReportLine(Why);
+		ClosePipes();
+		return false;
+	};
 	const FString Executable = FindExecutable();
 	if (Executable.IsEmpty())
 	{
-		UE_LOG(LogAcDecalHost, Warning, TEXT("This install has no Decal plugin host, so Decal plugins won't load."));
-		return false;
+		return Refuse(TEXT("This install has no Decal plugin host, so Decal plugins won't load."));
 	}
 	if (!FPlatformProcess::CreatePipe(ReadPipe, WritePipe))
 	{
-		UE_LOG(LogAcDecalHost, Warning, TEXT("Could not create the Decal plugin host's output pipe."));
-		ClosePipes();
-		return false;
+		return Refuse(TEXT("Could not create the Decal plugin host's output pipe."));
 	}
 #if PLATFORM_WINDOWS
 	const FString StopName = FString(AcDecal::StopPrefix) + Endpoint;
 	StopEvent = CreateEventW(nullptr, true, false, *StopName);
 	if (!StopEvent)
 	{
-		UE_LOG(LogAcDecalHost, Warning, TEXT("Could not create the Decal plugin host's stop event."));
-		ClosePipes();
-		return false;
+		return Refuse(TEXT("Could not create the Decal plugin host's stop event."));
 	}
 	ResetEvent(StopEvent);
 #endif
@@ -86,16 +92,31 @@ bool FAcNativeDecalSidecar::Start(const FString& Endpoint)
 	if (!Process.IsValid())
 	{
 		UE_LOG(LogAcDecalHost, Warning, TEXT("Could not start the Decal plugin host %s."), *Executable);
+		// The report keeps only the fixed text: the path names the player's folders.
+		RecordReportLine(TEXT("Could not start the Decal plugin host."));
 		ClosePipes();
 		return false;
 	}
 	StopDeadline.Reset();
-	UE_LOG(LogAcDecalHost, Log, TEXT("Started the Decal plugin host (pid %u) for endpoint %s."), ProcessId, *Endpoint);
+	Exit = EExit::Running;
+	ExitCode = 0;
+	const FString Started = FString::Printf(TEXT("Started the Decal plugin host (pid %u) for endpoint %s."), ProcessId, *Endpoint);
+	UE_LOG(LogAcDecalHost, Log, TEXT("%s"), *Started);
+	RecordReportLine(Started);
 	return true;
 }
 
-void FAcNativeDecalSidecar::Tick(double Now)
+void FAcNativeDecalSidecar::Tick(double Now, const UAcBridgeSubsystem* NoticeOwner)
 {
+	if (NoticeOwner && bWineAddressConflict && !bAnnouncedWineAddressConflict)
+	{
+		if (UAcNotificationsDomain* Notifications = NoticeOwner->GetDomain<UAcNotificationsDomain>())
+		{
+			Notifications->Post(NSLOCTEXT("MattekarLobby", "DecalWineAddressConflict",
+				"Decal isn't supported on this Wine setup yet."), EAcNotificationSeverity::Warning, true);
+			bAnnouncedWineAddressConflict = true;
+		}
+	}
 	if (!Process.IsValid())
 	{
 		return;
@@ -108,9 +129,16 @@ void FAcNativeDecalSidecar::Tick(double Now)
 	}
 	if (StopDeadline && Now >= *StopDeadline)
 	{
-		UE_LOG(LogAcDecalHost, Warning, TEXT("The Decal plugin host did not exit with the session; stopping it."));
+		static const TCHAR* const Stopping = TEXT("The Decal plugin host did not exit with the session; stopping it.");
+		UE_LOG(LogAcDecalHost, Warning, TEXT("%s"), Stopping);
+		RecordReportLine(Stopping);
+		const bool bThisLogin = !bEarlierLoginHost;
 		FPlatformProcess::TerminateProc(Process, true);
 		Reap();
+		if (bThisLogin)
+		{
+			Exit = EExit::Terminated;
+		}
 	}
 }
 
@@ -157,18 +185,97 @@ void FAcNativeDecalSidecar::LogLine(const FString& Line)
 		return;
 	}
 	UE_LOG(LogAcDecalHost, Log, TEXT("%s"), *Trimmed);
+	RecordReportLine(Trimmed);
 	// A feedback report names what failed to load (UMattekarFeedbackSubsystem's decal_failed tag).
 	FString Name;
-	if (ParseFailedComponent(Trimmed, Name))
+	if (!bEarlierLoginHost && ParseFailedComponent(Trimmed, Name))
 	{
 		FailedComponents.AddUnique(MoveTemp(Name));
+	}
+	if (!bEarlierLoginHost && Trimmed == TEXT("Decal sidecar startup blocked by Wine address layout"))
+	{
+		bWineAddressConflict = true;
+	}
+}
+
+void FAcNativeDecalSidecar::RecordReportLine(const FString& Text)
+{
+	// An earlier login's host, still exiting, is no part of this login's report (BeginLogin).
+	if (bEarlierLoginHost)
+	{
+		return;
+	}
+	// Stamped as the game log is (UTC), so the lines read against mattekar-log.txt.
+	const FString Line = FDateTime::UtcNow().ToString(TEXT("[%Y.%m.%d-%H.%M.%S:%s]")) + TEXT("LogAcDecalHost: ") + Text;
+	FString Summary;
+	if (!AcFeedback::FRedactor::SummarizeDecalHostLine(Line, Summary))
+	{
+		return;
+	}
+	if (ReportHead.Num() < ReportHeadLines)
+	{
+		ReportHead.Add(MoveTemp(Summary));
+		return;
+	}
+	if (ReportTail.Num() >= ReportTailLines)
+	{
+		ReportTail.RemoveAt(0);
+		++ReportLinesOmitted;
+	}
+	ReportTail.Add(MoveTemp(Summary));
+}
+
+void FAcNativeDecalSidecar::BeginLogin()
+{
+	FailedComponents.Reset();
+	ReportHead.Reset();
+	ReportTail.Reset();
+	ReportLinesOmitted = 0;
+	Exit = EExit::NeverStarted;
+	ExitCode = 0;
+	bWineAddressConflict = false;
+	bAnnouncedWineAddressConflict = false;
+	// A host still exiting from the earlier login is reaped as before, but reports nothing into this one.
+	bEarlierLoginHost = Process.IsValid();
+}
+
+TArray<FString> FAcNativeDecalSidecar::GetReportLines() const
+{
+	TArray<FString> Lines = ReportHead;
+	if (ReportLinesOmitted > 0)
+	{
+		Lines.Add(FString::Printf(TEXT("... %d Decal plugin host lines left out ..."), ReportLinesOmitted));
+	}
+	Lines.Append(ReportTail);
+	return Lines;
+}
+
+FString FAcNativeDecalSidecar::GetExitReport() const
+{
+	switch (Exit)
+	{
+	case EExit::NeverStarted:
+		return FString();
+	case EExit::Running:
+		return IsStopping() ? TEXT("stopping") : TEXT("running");
+	case EExit::Terminated:
+		return TEXT("stopped");
+	case EExit::Exited:
+		return FString::Printf(TEXT("0x%08X"), static_cast<uint32>(ExitCode));
+	case EExit::Unknown:
+	default:
+		return TEXT("unknown");
 	}
 }
 
 bool FAcNativeDecalSidecar::ParseFailedComponent(const FString& Line, FString& OutName)
 {
-	static const FString Failed(TEXT("}: failed to start ("));
+	// A plugin or service that failed to start, or a network filter that failed on a message (#7500: the host skips it
+	// and runs on, but the filter is not working).
+	static const FString FailedToStart(TEXT("}: failed to start ("));
+	static const FString FailedOnMessage(TEXT("}: failed on a message ("));
 	FString Rest;
+	const FString* Failed = &FailedToStart;
 	if (Line.StartsWith(TEXT("plugin "), ESearchCase::CaseSensitive))
 	{
 		Rest = Line.Mid(7);
@@ -177,11 +284,16 @@ bool FAcNativeDecalSidecar::ParseFailedComponent(const FString& Line, FString& O
 	{
 		Rest = Line.Mid(8);
 	}
+	else if (Line.StartsWith(TEXT("filter "), ESearchCase::CaseSensitive))
+	{
+		Rest = Line.Mid(7);
+		Failed = &FailedOnMessage;
+	}
 	else
 	{
 		return false;
 	}
-	const int32 End = Rest.Find(Failed, ESearchCase::CaseSensitive);
+	const int32 End = Rest.Find(*Failed, ESearchCase::CaseSensitive);
 	if (End == INDEX_NONE)
 	{
 		return false;
@@ -210,10 +322,19 @@ void FAcNativeDecalSidecar::Reap()
 		PartialLine.Reset();
 	}
 	int32 ReturnCode = 0;
-	if (!FPlatformProcess::IsProcRunning(Process) && FPlatformProcess::GetProcReturnCode(Process, &ReturnCode))
+	const bool bExitCode = !FPlatformProcess::IsProcRunning(Process) && FPlatformProcess::GetProcReturnCode(Process, &ReturnCode);
+	if (bExitCode)
 	{
-		UE_LOG(LogAcDecalHost, Log, TEXT("The Decal plugin host exited with code %d."), ReturnCode);
+		const FString Exited = FString::Printf(TEXT("The Decal plugin host exited with code %d."), ReturnCode);
+		UE_LOG(LogAcDecalHost, Log, TEXT("%s"), *Exited);
+		RecordReportLine(Exited);
 	}
+	if (!bEarlierLoginHost)
+	{
+		Exit = bExitCode ? EExit::Exited : EExit::Unknown;
+		ExitCode = ReturnCode;
+	}
+	bEarlierLoginHost = false;
 	FPlatformProcess::CloseProc(Process);
 	Process.Reset();
 	StopDeadline.Reset();

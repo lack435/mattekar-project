@@ -225,6 +225,24 @@ bool FAcPreWorldNativeRandomScopeTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Character picks an offered heritage"),
 			Creator.Choice.Heritage >= 1u && Creator.Choice.Heritage <= 3u);
 	}
+
+	Creator.ClientRules = AcCore::FindClientRuleProfile("darkdestiny.xyz", 9000);
+	Creator.Rules.bAllowHeritageFourAndSanamar = true;
+	Creator.Tables.CharacterGeneration.Heritages.emplace(4, Heritage);
+	Creator.Tables.CharacterGeneration.Heritages[5].Name = "No appearance choices";
+	Creator.Tables.CharacterGeneration.StartingAreas.push_back({"Sanamar", {}});
+	Creator.BuildCatalog();
+	TestEqual(TEXT("Manual selection still offers the fourth heritage and skips empty DAT entries"),
+		Creator.Catalog.HeritageCount, 4u);
+	const FAcPreWorldCreationOptionState* StartingArea = Creator.Catalog.Options.FindByPredicate(
+		[](const FAcPreWorldCreationOptionState& Option)
+		{
+			return Option.Kind == AC_PREWORLD_CREATION_OPTION_START_AREA && Option.NativeIndex == 3;
+		});
+	if (TestNotNull(TEXT("The renamed starting town is selectable"), StartingArea))
+	{
+		TestEqual(TEXT("Character creation displays the profile's town name"), StartingArea->Label, FString(TEXT("Random")));
+	}
 	return true;
 }
 

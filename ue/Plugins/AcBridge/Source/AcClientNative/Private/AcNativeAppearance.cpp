@@ -3,7 +3,10 @@
 #include "AcCore/AcObjectPalette.h"
 #include "AcCore/AcPhysicsDat.h"
 #include "AcCore/AcShadowState.h"
+#include "Containers/Array.h"
 #include "HAL/UnrealMemory.h"
+#include "Math/NumericLimits.h"
+#include "Math/UnrealMathUtility.h"
 #include "Misc/Crc.h"
 #include "Misc/Paths.h"
 
@@ -13,8 +16,22 @@ THIRD_PARTY_INCLUDES_END
 
 #include <algorithm>
 #include <iterator>
+#include <utility>
 
 DEFINE_LOG_CATEGORY_STATIC(LogAcNativeAppearance, Log, All);
+
+static float PaletteDistanceSquared(const AcObject& Object, const AcObject& Player)
+{
+	constexpr float LandblockMeters = 192.0f;
+	const int32 BlocksEast = static_cast<int32>(Object.cell_id >> 24) - static_cast<int32>(Player.cell_id >> 24);
+	const int32 BlocksNorth = static_cast<int32>((Object.cell_id >> 16) & 0xFFu) -
+		static_cast<int32>((Player.cell_id >> 16) & 0xFFu);
+	const float DistanceSquared =
+		FMath::Square(Object.origin.x - Player.origin.x + BlocksEast * LandblockMeters) +
+		FMath::Square(Object.origin.y - Player.origin.y + BlocksNorth * LandblockMeters) +
+		FMath::Square(Object.origin.z - Player.origin.z);
+	return FMath::IsFinite(DistanceSquared) ? DistanceSquared : TNumericLimits<float>::Max();
+}
 
 bool FAcNativeAppearance::EnsurePortal(const FString& Directory)
 {
@@ -98,10 +115,6 @@ void FAcNativeAppearance::AppendPalette(const AcCore::FCreateObject& Object, con
 	AcBridgeFrame& Frame)
 {
 	const AcCore::FObjDesc& Appearance = Object.Appearance;
-	if (!Appearance.PaletteId || Appearance.Subpalettes.empty())
-	{
-		return;
-	}
 	FCachedPalette& Cached = Palettes[Object.ObjectId];
 	Cached.Seen = Generation;
 	const auto SameRange = [](const AcCore::FSubpalette& Left, const AcCore::FSubpalette& Right)
@@ -123,24 +136,30 @@ void FAcNativeAppearance::AppendPalette(const AcCore::FCreateObject& Object, con
 	{
 		return;
 	}
-	const uint32 FirstShift = Frame.header.pal_shift_count;
+	const uint32 AvailableShifts = Frame.header.palette_count < AC_BRIDGE_MAX_PALETTES
+		? AC_BRIDGE_MAX_PAL_SHIFTS - Frame.header.pal_shift_count : 0;
+	TArray<uint32, TInlineAllocator<32>> ShiftedParts;
 	for (size_t Index = 0; Index < Parts.size(); ++Index)
 	{
 		if (FindPartPalette(Parts[Index]) != Cached.Base)
 		{
 			continue;
 		}
-		if (Frame.header.pal_shift_count == AC_BRIDGE_MAX_PAL_SHIFTS || Frame.header.palette_count == AC_BRIDGE_MAX_PALETTES)
+		// A published native palette describes the whole object, even if another one did not fit.
+		if (static_cast<uint32>(ShiftedParts.Num()) == AvailableShifts)
 		{
 			Frame.header.flags |= AC_FRAME_PALETTES_TRUNCATED;
-			break;
+			return;
 		}
-		Frame.pal_shifts[Frame.header.pal_shift_count++] =
-			{Object.ObjectId, static_cast<uint32>(Index), Frame.header.palette_count};
+		ShiftedParts.Add(static_cast<uint32>(Index));
 	}
-	if (Frame.header.pal_shift_count == FirstShift)
+	if (ShiftedParts.IsEmpty())
 	{
 		return;
+	}
+	for (const uint32 Part : ShiftedParts)
+	{
+		Frame.pal_shifts[Frame.header.pal_shift_count++] = {Object.ObjectId, Part, Frame.header.palette_count};
 	}
 	AcPalette& Palette = Frame.palettes[Frame.header.palette_count++];
 	const bool bFullReplacement = Cached.Ranges.size() == 1 && !Cached.Ranges[0].Offset &&
@@ -152,7 +171,7 @@ void FAcNativeAppearance::AppendPalette(const AcCore::FCreateObject& Object, con
 	{
 		UE_LOG(LogAcNativeAppearance, Verbose, TEXT("Composed object=0x%08X base=0x%08X colors=%u crc=0x%08X parts=%u"),
 			Object.ObjectId, Palette.base_did, Palette.num_colors,
-			FCrc::MemCrc32(Palette.colors, Palette.num_colors * sizeof(uint32)), Frame.header.pal_shift_count - FirstShift);
+			FCrc::MemCrc32(Palette.colors, Palette.num_colors * sizeof(uint32)), static_cast<uint32>(ShiftedParts.Num()));
 	}
 }
 
@@ -207,10 +226,19 @@ void FAcNativeAppearance::AppendPlayerSources(const AcCore::FShadowState& World,
 
 void FAcNativeAppearance::Apply(const AcCore::FShadowState& World, const FString& DatDirectory, AcBridgeFrame& Frame)
 {
+	struct FPaletteCandidate
+	{
+		const AcObject* Row = nullptr;
+		const AcCore::FCreateObject* Description = nullptr;
+		std::vector<uint32> Parts;
+		float DistanceSquared = 0.0f;
+	};
+	std::vector<FPaletteCandidate> PaletteCandidates;
+	size_t PotentialShiftCount = 0;
 	Frame.header.palette_count = 0;
 	Frame.header.pal_shift_count = 0;
 	Frame.header.part_swap_count = 0;
-	Frame.header.flags &= ~AC_FRAME_PART_SWAPS_TRUNCATED;
+	Frame.header.flags &= ~(AC_FRAME_PART_SWAPS_TRUNCATED | AC_FRAME_PALETTES_TRUNCATED);
 	const bool bHasPortal = EnsurePortal(DatDirectory);
 	++Generation;
 	for (uint32 Index = 0; Index < Frame.header.object_count; ++Index)
@@ -234,11 +262,34 @@ void FAcNativeAppearance::Apply(const AcCore::FShadowState& World, const FString
 				Row.object_id, Object->second.Description.Appearance.PaletteId,
 				static_cast<uint32>(Object->second.Description.Appearance.Subpalettes.size()), static_cast<uint32>(Parts.size()));
 		}
-		AppendPalette(Object->second.Description, Parts, Frame);
 		if (Row.object_id == World.GetPlayerId())
 		{
 			AppendPlayerSources(World, Parts, Frame);
 		}
+		if (Description.Appearance.PaletteId && !Description.Appearance.Subpalettes.empty())
+		{
+			PotentialShiftCount += Parts.size();
+			PaletteCandidates.push_back({&Row, &Description, std::move(Parts)});
+		}
+	}
+	// In crowds, distant objects with lower IDs could exhaust the channel before a nearby creature.
+	if (PotentialShiftCount > AC_BRIDGE_MAX_PAL_SHIFTS || PaletteCandidates.size() > AC_BRIDGE_MAX_PALETTES)
+	{
+		const AcObject& Player = Frame.objects[0];
+		for (FPaletteCandidate& Candidate : PaletteCandidates)
+		{
+			Candidate.DistanceSquared = Candidate.Row == &Player ? -1.0f :
+				PaletteDistanceSquared(*Candidate.Row, Player);
+		}
+		std::stable_sort(PaletteCandidates.begin(), PaletteCandidates.end(),
+			[](const FPaletteCandidate& Left, const FPaletteCandidate& Right)
+			{
+				return Left.DistanceSquared < Right.DistanceSquared;
+			});
+	}
+	for (const FPaletteCandidate& Candidate : PaletteCandidates)
+	{
+		AppendPalette(*Candidate.Description, Candidate.Parts, Frame);
 	}
 	for (auto Entry = Palettes.begin(); Entry != Palettes.end();)
 	{

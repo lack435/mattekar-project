@@ -68,6 +68,7 @@ from tools.water.reconstruction_components_v1 import (
     regeneration_diff,
     validate_component_census,
     classify_component,
+    classify_world,
     _classify,
     load_classifications,
 )
@@ -147,13 +148,15 @@ def _inventory_binding(root: Path) -> tuple[bytes, bytes, bytes, dict[str, Any]]
 
 
 def validate_source_binding(source: SourceDocument, root: Path = ROOT) -> dict[str, Any]:
-    source_identity, landblock_hash, region_hash, inventory = _inventory_binding(root)
-    if source.landblock_record_hash != landblock_hash:
-        _fail("ACWS landblock record set does not match the accepted P0 source corpus")
-    if source.region_record_hash != region_hash:
-        _fail("ACWS region record does not match the accepted P0 source corpus")
     if source.extractor_hash != EXPECTED_EXTRACTOR_SHA256:
         _fail("ACWS extractor revision is not the accepted strict-alpha P1 producer")
+    source_identity, landblock_hash, region_hash, inventory = _inventory_binding(root)
+    if (source.landblock_record_hash, source.region_record_hash) != (landblock_hash, region_hash):
+        return {
+            "source_identity": _sha(b"MattekarCustomWaterSourceV1\0" + source.landblock_record_hash
+                                    + source.region_record_hash + source.payload_hash),
+            "inventory": None,
+        }
     if source.file_sha256 != EXPECTED_SOURCE_STREAM_SHA256:
         _fail("ACWS bytes do not match the accepted P1 source stream")
     return {
@@ -1242,10 +1245,14 @@ def write_output(
     binding = validate_source_binding(source, root)
     samples = collect_vertices(source.blocks)
     components = build_components(samples)
-    validate_component_census(components, binding["inventory"])
-    classifications, override_document_hash = load_classifications(
-        components, binding["source_identity"], root / OVERRIDES_PATH,
-    )
+    if binding["inventory"] is None:
+        classifications = classify_world(components)
+        override_document_hash = contracts_v1.ZERO_HASH
+    else:
+        validate_component_census(components, binding["inventory"])
+        classifications, override_document_hash = load_classifications(
+            components, binding["source_identity"], root / OVERRIDES_PATH,
+        )
     registry_path = root / CONTRACT_PATH / "water_surface_registry.acwr"
     registry = registry_path.read_bytes()
     blobs, production = build_production(
@@ -1279,7 +1286,8 @@ def write_output(
             name: {"bytes": len(data), "path": paths[name], "sha256": _sha(data).hex()}
             for name, data in sorted(blobs.items())
         },
-        "classifier_overrides_sha256": _sha((root / OVERRIDES_PATH).read_bytes()).hex(),
+        "classifier_overrides_sha256": (
+            _sha((root / OVERRIDES_PATH).read_bytes()).hex() if binding["inventory"] is not None else None),
         "production": production,
         "schema": SCHEMA,
         "source_path": source_path.name,

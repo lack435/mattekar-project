@@ -5,6 +5,7 @@
 #include "AcPaperDollPortrait.h"
 #include "AcPartFollowerComponent.h"
 #include "AcCharacterTextureRemaps.h"
+#include "AcCreatureVariantTint.h"
 #include "AcRuntimeContentCacheDomain.h"
 #include "AcRuntimeSkeletalAssembly.h"
 #include "AcRuntimeSkeletalCacheDomain.h"
@@ -194,7 +195,7 @@ bool FAcPartTextureRemapCompositionTest::RunTest(const FString&)
 	FAcActorMirrorState State;
 	State.AppliedRuntimeKey = MotionKey;
 	Domain->MaintainRuntimeRigComposition(State, Actor, SetupId,
-		nullptr, &LegacyIndices, nullptr, Frame.Get(), {}, false, Remaps);
+		nullptr, &LegacyIndices, nullptr, Frame.Get(), {}, false, Remaps, false);
 	TestEqual(TEXT("part zero binds its own target"), BoundTexture(0), static_cast<UTexture*>(FirstTexture));
 	TestEqual(TEXT("part one binds its own target for the same source"),
 		BoundTexture(1), static_cast<UTexture*>(SecondTexture));
@@ -209,7 +210,7 @@ bool FAcPartTextureRemapCompositionTest::RunTest(const FString&)
 	const FAcCharacterTextureRemaps WornRemaps(&WornLegacyTargets, Remaps);
 	TestEqual(TEXT("a worn part without a native match ignores the legacy target"), WornRemaps.FindTarget(1, Source), 0u);
 	Domain->MaintainRuntimeRigComposition(State, Actor, SetupId,
-		nullptr, &LegacyIndices, nullptr, Frame.Get(), {}, false, Remaps);
+		nullptr, &LegacyIndices, nullptr, Frame.Get(), {}, false, Remaps, false);
 	TestEqual(TEXT("visible part remaps when the ObjDesc changes"), BoundTexture(0), static_cast<UTexture*>(SecondTexture));
 	TestEqual(TEXT("removing a part's remap restores its original material"), Component->GetMaterial(1), DefaultSecond);
 	TestTrue(TEXT("the updated preview collects the replacement"),
@@ -223,6 +224,34 @@ bool FAcPartTextureRemapCompositionTest::RunTest(const FString&)
 	TestTrue(TEXT("legacy-only previews still apply their object-wide override"),
 		Domain->ApplyPreviewComposition(Actor, SetupId, {}, Portrait.TextureOverrides, {}, {}));
 	TestEqual(TEXT("legacy target still reaches both parts"), BoundTexture(1), static_cast<UTexture*>(FirstTexture));
+
+	Frame->header.flags |= AC_FRAME_PALETTES_TRUNCATED;
+	Frame->header.palette_count = 1;
+	Frame->palettes[0].num_colors = 1;
+	Frame->palettes[0].colors[0] = 0xFFD38442;
+	Frame->header.pal_shift_count = 1;
+	Frame->pal_shifts[0] = {1, 0, 0};
+	const TArray<int32> ShiftIndices = {0};
+	const TArray<uint32> PaletteHashes = {Frame->palettes[0].colors[0]};
+	Domain->MaintainRuntimeRigComposition(State, Actor, SetupId,
+		nullptr, &LegacyIndices, &ShiftIndices, Frame.Get(), PaletteHashes, false, Remaps, false);
+	TestTrue(TEXT("retail waits for a complete palette measurement"), State.bRuntimeColorPending);
+	Domain->MaintainRuntimeRigComposition(State, Actor, SetupId,
+		nullptr, &LegacyIndices, &ShiftIndices, Frame.Get(), PaletteHashes, false, Remaps, true);
+	const TSharedPtr<const FAcRuntimeSlotPalettes> Paint = State.RuntimeSlotPalettes;
+	TestTrue(TEXT("native captures this creature's colour during a frame overflow"),
+		Paint && Paint->Palettes.Num() == 1 && Paint->Palettes[0].Num() == 1 &&
+		Paint->Palettes[0][0] == Frame->palettes[0].colors[0]);
+	Frame->header.pal_shift_count = 0;
+	Domain->MaintainRuntimeRigComposition(State, Actor, SetupId,
+		nullptr, &LegacyIndices, nullptr, Frame.Get(), PaletteHashes, false, Remaps, true);
+	TestTrue(TEXT("a missing palette during native overflow preserves the previous capture"),
+		Paint && State.RuntimeSlotPalettes == Paint);
+	Frame->header.flags &= ~AC_FRAME_PALETTES_TRUNCATED;
+	Domain->MaintainRuntimeRigComposition(State, Actor, SetupId,
+		nullptr, &LegacyIndices, nullptr, Frame.Get(), PaletteHashes, false, Remaps, true);
+	TestTrue(TEXT("an untruncated native frame can remove the palette"),
+		State.RuntimeSlotPalettes && State.RuntimeSlotPalettes->Palettes.IsEmpty());
 	return true;
 }
 

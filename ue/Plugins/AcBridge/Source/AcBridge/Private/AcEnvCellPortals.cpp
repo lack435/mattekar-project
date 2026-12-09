@@ -310,10 +310,7 @@ void FAcEnvCellPortals::FillBlock(uint32 LandblockWord, TMap<uint32, FAcEnvCell>
 		if (Cell)
 		{
 			Cell->Portals.Reset(PortalCount);
-			Cell->Arch = Arches.FindRef(Cell->ShapeKey);
-			Cell->Regions = Regions.FindRef(Cell->ShapeKey);
-			Cell->Tunnel = Tunnels.FindRef(Cell->ShapeKey);
-			Cell->Patches = Patches.FindRef(Cell->ShapeKey);
+			FillShape(*Cell);
 		}
 		for (uint8 Portal = 0; Portal < PortalCount; ++Portal)
 		{
@@ -325,22 +322,44 @@ void FAcEnvCellPortals::FillBlock(uint32 LandblockWord, TMap<uint32, FAcEnvCell>
 			FAcEnvCellPortal& Out = Cell->Portals.AddDefaulted_GetRef();
 			Out.OtherCell = ReadPortalsU16(Record + 2);
 			Out.PolygonId = ReadPortalsU16(Record);
-			const uint64 PolygonKey = (static_cast<uint64>(Cell->ShapeKey) << 16) | Out.PolygonId;
-			if (const uint8* EarthOpening = EarthOpenings.Find(PolygonKey))
-			{
-				Out.bEarthOpening = true;
-				Out.EarthOpeningIndex = *EarthOpening;
-			}
-			if (const FPolygon* Polygon = Polygons.Find(PolygonKey))
-			{
-				Out.bHasBounds = true;
-				Out.Min = Polygon->Min;
-				Out.Max = Polygon->Max;
-				Out.bHasPlane = Polygon->bHasPlane;
-				Out.PlaneNormal = Polygon->Normal;
-				Out.PlaneDistance = Polygon->Distance;
-			}
+			FillPortal(Cell->ShapeKey, Out);
 		}
 		Cursor += PortalCount * 4ull;
+	}
+}
+
+void FAcEnvCellPortals::FillShape(FAcEnvCell& Cell) const
+{
+	Cell.Arch = Arches.FindRef(Cell.ShapeKey);
+	Cell.Regions = Regions.FindRef(Cell.ShapeKey);
+	Cell.Tunnel = Tunnels.FindRef(Cell.ShapeKey);
+	Cell.Patches = Patches.FindRef(Cell.ShapeKey);
+}
+
+void FAcEnvCellPortals::FillPortal(uint32 ShapeKey, FAcEnvCellPortal& Out) const
+{
+	const uint64 PolygonKey = (static_cast<uint64>(ShapeKey) << 16) | Out.PolygonId;
+	if (const uint8* EarthOpening = EarthOpenings.Find(PolygonKey))
+	{
+		Out.bEarthOpening = true;
+		Out.EarthOpeningIndex = *EarthOpening;
+	}
+	if (const FPolygon* Polygon = Polygons.Find(PolygonKey))
+	{
+		Out.bHasBounds = true;
+		Out.Min = Polygon->Min;
+		Out.Max = Polygon->Max;
+		Out.bHasPlane = Polygon->bHasPlane;
+		Out.PlaneNormal = Polygon->Normal;
+		Out.PlaneDistance = Polygon->Distance;
+	}
+}
+
+void FAcEnvCellPortals::FillStreamedCellShape(FAcEnvCell& Cell) const
+{
+	FillShape(Cell);
+	for (FAcEnvCellPortal& Portal : Cell.Portals)
+	{
+		FillPortal(Cell.ShapeKey, Portal);
 	}
 }

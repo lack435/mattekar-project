@@ -193,7 +193,7 @@ namespace
 		EAcSkeletalAssembleResult BuildPartGeometry(
 			const FAcRuntimeRigidRigData& Rig, TArray<uint32>& OutSlotSurfaces);
 		EAcSkeletalAssembleResult BuildMaterialSlots(const TArray<uint32>& SlotSurfaces);
-		void SplitTexturedMaterialSlotsByPart();
+		void SplitMaterialSlotsByPart();
 
 		FAcRuntimeContentArchive& Archive;
 		// The caller's out-params, kept under their Assemble() names.
@@ -284,7 +284,7 @@ namespace
 		{
 			return Result;
 		}
-		SplitTexturedMaterialSlotsByPart();
+		SplitMaterialSlotsByPart();
 
 		// The pose builder owns stream bounds and cancellation. Give it only the budget
 		// remaining after retained records and geometry so rejection precedes allocation.
@@ -395,7 +395,7 @@ namespace
 		}
 
 		TMap<uint32, FAcRuntimeStaticMeshData> MeshCache;
-		// Read each surface once. Split shared textured slots after their bindings are known.
+		// Read each surface once. Split shared slots after their bindings are known.
 		TMap<uint32, int32> SurfaceToSlot;
 		for (int32 PartIndex = 0; PartIndex < Rig.Parts.Num(); ++PartIndex)
 		{
@@ -491,7 +491,7 @@ namespace
 		return EAcSkeletalAssembleResult::Success;
 	}
 
-	void FAcRuntimeSkeletalAssembler::SplitTexturedMaterialSlotsByPart()
+	void FAcRuntimeSkeletalAssembler::SplitMaterialSlotsByPart()
 	{
 		TMap<TPair<int32, int32>, int32> SlotBySurfaceAndPart;
 		TMap<int32, TArray<int32>> ExtraSlotsBySurface;
@@ -499,10 +499,6 @@ namespace
 		{
 			const int32 SharedSlot = Section.MaterialIndex;
 			FAcRuntimeSkeletalMaterialSlot& Slot = Out.MaterialSlots[SharedSlot];
-			if (!Slot.Binding.TextureSourceId)
-			{
-				continue;
-			}
 			if (Slot.PartIndex == INDEX_NONE)
 			{
 				Slot.PartIndex = Section.PartIndex;

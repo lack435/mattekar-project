@@ -118,7 +118,7 @@ public:
 	const FAcRuntimeSkeletalCompose* FindCompose(uint32 SetupId, uint32 MotionKey = 0) const;
 	/** The setup's composition inputs while any of its motions is resident, whichever one: a fixture's
 	 *  part GfxObjs and scales do not depend on the clip it plays. Non-owning, current turn only. */
-	const FAcRuntimeSkeletalCompose* FindSetupCompose(uint32 SetupId) const;
+	const FAcRuntimeSkeletalCompose* FindSetupCompose(uint32 SetupId, const USkeletalMesh* Mesh = nullptr) const;
 	/** The per-bone boxes of the resident rig whose shared mesh is Mesh, or null (an imported or
 	 *  evicted mesh). Cursor picking tests them at the live pose. Non-owning, current turn only. */
 	const FAcRuntimeSkeletalBoundsBasis* FindBoundsBasis(const USkeletalMesh& Mesh) const;

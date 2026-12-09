@@ -439,15 +439,14 @@ private:
 	void ForEachPaintedSlot(const struct FAcRuntimeSlotPalettes& Paint, FPaintedSlotVisitor Visitor);
 	/** #3192: the rig's palette-indexed texels by palette index, each slot in its captured paint. */
 	TOptional<TMap<uint16,FLinearColor>> ComputeRuntimePaletteTexels(const struct FAcRuntimeSlotPalettes& Paint);
-	/** A2b-2b: recover the applied runtime motion key, compute the composition signature, and (re)apply
-	 *  ApplyRuntimeRigComposition when it changes. Called from BOTH the complete-frame and the truncated
-	 *  -frame runtime branches: part_swaps/overrides survive a palettes overflow (their 8192 caps vs the
-	 *  64 palette cap), so a crowd still gets armor + texture overrides while palette shifts wait for a
-	 *  complete frame. */
+	/** Refreshes per-instance composition when its inputs change. Part swaps and texture overrides still
+	 *  apply during palette overflow. Native publishes shifts as a unit per object, so complete rows can
+	 *  supply a color measurement even when another object's palette did not fit. */
 	void MaintainRuntimeRigComposition(struct FAcActorMirrorState& State, AActor* Actor, uint32 SetupId,
 		const TArray<int32>* SwapIdx, const TArray<int32>* OverrideIdx,
 		const TArray<int32>* ShiftIdx, const struct AcBridgeFrame* Frame,
-		const TArray<uint32>& PalHashes, bool bNoDraw, TConstArrayView<AcCore::FTextureMapChange> PartTextureChanges);
+		const TArray<uint32>& PalHashes, bool bNoDraw, TConstArrayView<AcCore::FTextureMapChange> PartTextureChanges,
+		bool bNativeSource);
 	/** A2b-2b: build (or fetch, cached by texture+palette hash) the per-instance MID that renders one
 	 *  palette-indexed section recolored to a live composed palette -- a transient RGBA texture
 	 *  (composedPalette[index]) bound to the section's own runtime master. The recolor samples the given

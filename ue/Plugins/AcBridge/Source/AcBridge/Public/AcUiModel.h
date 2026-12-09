@@ -3,11 +3,13 @@
 #include "CoreMinimal.h"
 #include "AcDomain.h"
 #include "AcNameplateRoster.h"
+#include "Containers/ArrayView.h"
 #include "Kit/AcUiKitTypes.h" // EAcUiVital
 #include "AcUiModel.generated.h"
 
 class UAcBridgeSubsystem;
 struct FAcSelectionState;
+struct FAcUiEvent;
 
 /** Player vitals snapshot (protocol v23), exposed through the versioned mod API in v11. */
 USTRUCT(BlueprintType)
@@ -132,6 +134,9 @@ struct FAcUiCombatHit
 	/** v14 (#2376): the vital the amount came out of -- Stamina or Mana for a magic drain, else Health. */
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|UI")
 	EAcUiVital Vital = EAcUiVital::Health;
+
+	/** Decal consumed the chat line. Combat listeners still receive the hit. */
+	bool bChatHidden = false;
 };
 
 /** v16 (#3804): what an examine-panel entry is (protocol AcUiExamineEntryKind). */
@@ -390,6 +395,8 @@ struct FAcUiSystemMessage
 	 * session; it is shown as a line of its chat type all the same.
 	 */
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|UI") bool bLocal = false;
+	/** Decal's chat target. Zero uses the Original View text-type filters. */
+	uint32 DecalChatTarget = 0;
 };
 
 /** One client-authored radar contact (protocol v32 AcRadarContact), copied into UHT-safe types. */
@@ -810,7 +817,7 @@ public:
 	FAcOnActionBarChanged OnActionBarChanged;
 
 private:
-	/** Automation tests set the radar snapshot without a bridge (Private/AcUiModelTestAccess.h). */
+	/** Automation tests supply snapshots and events without a bridge (Private/AcUiModelTestAccess.h). */
 	friend struct FAcUiModelTestAccess;
 
 	/** Owner subsystem, cached at Initialize (ADR 0010): channels are read through its Reader,
@@ -820,6 +827,7 @@ private:
 
 	/** Present a selection snapshot the channel delivered (OnSelectionChanged fires). */
 	void ApplySelection(FAcSelectionState&& Sel);
+	void DispatchUiEvents(TConstArrayView<FAcUiEvent> Events);
 
 	/** Last selection-channel seq consumed (dirty check). */
 	uint32 SelectionLastSeq = 0;

@@ -9,6 +9,7 @@
 #include "AcCore/AcUiLayoutState.h"
 #include "AcFrameContext.h"
 #include "AcHudPanel.h"
+#include "AcNativeUiEvent.h"
 #include "AcOriginalViewRetailArt.h"
 #include "AcOriginalViewUiAppearance.h"
 #include "AcRetailUiDomain.h"
@@ -36,6 +37,7 @@ struct FAcChatRetailTestAccess
 		Chat.RefreshRetailLogFont();
 	}
 	static void ApplyHistory(UAcChatDomain& Domain, const AcRetailChatSnapshot& Snapshot) { Domain.ApplyRetailHistory(Snapshot); }
+	static const FAcChatLog& Log(const UAcChatDomain& Domain) { return Domain.ChatLog; }
 	static void AddSpeech(UAcChatDomain& Domain, FString Line, uint32 Sequence, int32 TextType = 2)
 	{
 		Domain.ChatLog.Add(EAcChatKind::Speech, MoveTemp(Line), TextType);
@@ -927,6 +929,72 @@ bool FAcChatRetailWindowFiltersTest::RunTest(const FString& Parameters)
 	Line.RetailWindowRoutes = uint8{1};
 	TestTrue(TEXT("Replay preserves the line's original Main route"), AcChatRetail::SelectsWindowText(INDEX_NONE, Line));
 	TestFalse(TEXT("Replay does not reapply a default route rejected at arrival"), AcChatRetail::SelectsWindowText(0, Line));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcChatDecalWindowTest,
+	"Mattekar.UI.Chat.OriginalView.DecalWindow",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcChatDecalWindowTest::RunTest(const FString& Parameters)
+{
+	UAcChatDomain* Domain = NewObject<UAcChatDomain>();
+	UAcUiModel* Model = NewObject<UAcUiModel>();
+	Domain->BindUiModel(Model);
+	ON_SCOPE_EXIT { Domain->BindUiModel(nullptr); };
+
+	const TCHAR* const LineText = TEXT("A plugin's tell");
+	const auto Dispatch = [Model, LineText](uint32 Target)
+	{
+		FAcNativeGameplayText Text;
+		Text.ChatType = 3;
+		Text.Text = LineText;
+		Text.DecalChatTarget = Target;
+		FAcNativeUiEvent NativeEvent{MoveTemp(Text)};
+		TArray<FAcUiEvent> Events;
+		FAcBridgeReaderTestAccess::ProjectNativeUiEvents(MakeArrayView(&NativeEvent, 1), Events);
+		FAcUiModelTestAccess::DispatchUiEvents(*Model, Events);
+	};
+	Dispatch(3);
+
+	const FAcChatLog& Log = FAcChatRetailTestAccess::Log(*Domain);
+	if (!TestEqual(TEXT("The chat domain logs the plugin line"), Log.GetLines().Num(), 1))
+	{
+		return false;
+	}
+	const FAcChatLogLine& Line = Log.GetLines().Last();
+	TestTrue(TEXT("Only the Window 2 route bit is set"), Line.RetailWindowRoutes == uint8{1u << 2});
+	TestTrue(TEXT("Original View Window 2 accepts the line"), AcChatRetail::SelectsWindowText(1, Line));
+	TestFalse(TEXT("Original View Main excludes the line"), AcChatRetail::SelectsWindowText(INDEX_NONE, Line));
+	TestFalse(TEXT("Original View Window 1 excludes the line even though its default filter accepts tells"),
+		AcChatRetail::SelectsWindowText(0, Line));
+	TestEqual(TEXT("A Remastered tab that includes tells still displays the line"),
+		Log.Select({AcChatTabs::ChatGroupKey}), TArray<FString>{LineText});
+
+	for (const uint32 MainTarget : {1u, 8u})
+	{
+		Dispatch(MainTarget);
+		const FAcChatLogLine& MainLine = Log.GetLines().Last();
+		TestTrue(TEXT("The Main target sets only the Main route bit"), MainLine.RetailWindowRoutes == uint8{1u});
+		TestTrue(TEXT("Original View Main accepts the line"), AcChatRetail::SelectsWindowText(INDEX_NONE, MainLine));
+		TestFalse(TEXT("Original View Window 1 excludes a line directed to Main"),
+			AcChatRetail::SelectsWindowText(0, MainLine));
+	}
+
+	Dispatch(2);
+	TestTrue(TEXT("Target 2 routes only to floating Window 1"), Log.GetLines().Last().RetailWindowRoutes == uint8{1u << 1});
+
+	Dispatch(5);
+	TestTrue(TEXT("Target 5 routes only to floating Window 4"), Log.GetLines().Last().RetailWindowRoutes == uint8{1u << 4});
+
+	Dispatch(0);
+	TestFalse(TEXT("A broadcast leaves the route to the filters"), Log.GetLines().Last().RetailWindowRoutes.IsSet());
+	TestTrue(TEXT("The default Main filter accepts tells"), AcChatRetail::SelectsWindowText(INDEX_NONE, Log.GetLines().Last()));
+	TestTrue(TEXT("The default Window 1 filter accepts tells"), AcChatRetail::SelectsWindowText(0, Log.GetLines().Last()));
+
+	Dispatch(257);
+	TestTrue(TEXT("An unknown nonzero target has an empty window mask"), Log.GetLines().Last().RetailWindowRoutes == uint8{0});
+	TestFalse(TEXT("Original View Main excludes an unknown target"), AcChatRetail::SelectsWindowText(INDEX_NONE, Log.GetLines().Last()));
 	return true;
 }
 

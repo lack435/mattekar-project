@@ -89,6 +89,13 @@ dispatch and closes the endpoint when the session closes.
 | Character select clicks (`EnterCharacter`) | Before login a filter may pick a character by posting clicks to Decal's window, as ThwargFilter does for a launcher (see below). The sidecar sends a fixed-size v7 action request of kind 13 with `PlayerId` 0, the character ID in `First` and the other arguments zero. The session answers it only at the character list, and only for a listed character that is neither deleted nor greyed out (Refused otherwise). It enters through the roster's own Enter path (`RequestEnter`): Busy while another entry or character change is pending. Any other request before a character is in the world, and this one while entering or in world, is StaleSession. Every request before login is answered at once, also while a character change is pending, never left to the 17 s action timeout. |
 | Server chat to the plugins | A private v10 offer raises the chat text event before publication and returns `Eat` through `ServerChatResult` (17). Text has its printed newline and speech prefix. A missed or stalled answer releases the line; a late callback still delivers information to plugins. See [server chat interception](decal-server-chat.md). |
 
+CastAway repeats `UseItem(wand, 0)` while preparing a self-buff. On stock,
+the Training Wand equips from the pack and stays equipped on the repeat.
+The native inventory UI's use of a wielded item can stow it, so the plugin's
+use of a wielded caster instead follows its useability. A caster with no
+use action, such as the Training Wand, completes locally. This leaves the
+wand in hand for `SetCombatMode(8)` and `CastSpell` (#7537).
+
 On visible stock, the public `IACHooks::get_ChatState` call returned `S_OK`
 with raw `VARIANT_FALSE` (0) while idle and `VARIANT_TRUE` (-1) after the
 chat entry took keyboard focus. The result stayed true after one character

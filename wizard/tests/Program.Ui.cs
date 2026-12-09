@@ -47,7 +47,30 @@ internal static partial class Program
         False(window.NextBtn.IsEnabled, "agreed, but no game files");
         window.AgreeBox.IsChecked = false;
         window.FinishRun(0);
-        True(window.NextBtn.IsEnabled, "Close needs no agreement");
+        True(window.NextBtn.IsEnabled, "Play now needs no agreement");
+    });
+
+    // A finished install offers Play now, with Close beside it (#7495); a failed, refused or
+    // stopped run offers only Close.
+    private static Task DonePageOffersPlayNowAfterAnInstall() => OnUiThread(() =>
+    {
+        using TestDirectory root = new();
+        MainWindow window = new(new StartOptions { Root = root.Path });
+        window.FinishRun(0);
+        Equal("Play now", window.NextBtn.Content as string, "the page's action after an install");
+        True(window.NextBtn.IsDefault, "Enter plays");
+        Equal(Visibility.Visible, window.CloseBtn.Visibility, "Close beside it");
+        window.ShowMods();
+        Equal(Visibility.Collapsed, window.CloseBtn.Visibility, "the Mods page has its own Close");
+        window.Show(3);
+        Equal("Play now", window.NextBtn.Content as string, "back from the Mods page");
+
+        foreach ((int code, string? refusal) in new[] { (1, (string?)null), (-1, null), (2, RootTooLongProblem) })
+        {
+            window.FinishRun(code, refusal);
+            Equal("Close", window.NextBtn.Content as string, $"code {code}: no Play now");
+            Equal(Visibility.Collapsed, window.CloseBtn.Visibility, $"code {code}: one Close");
+        }
     });
 
     // A game folder with the DATs alone (a copy of the DATs) installs with nothing more to set: player
@@ -111,6 +134,10 @@ internal static partial class Program
         MainWindow custom = Page(dats);
         custom.Show(1);
         yield return ("03-game-files", custom);
+        MainWindow betaOnly = Page(dats);
+        betaOnly.Show(1);
+        betaOnly.HideUnpublishedChannels(new HashSet<string> { "stable" });
+        yield return ("03b-game-files-beta-only", betaOnly);
 
         MainWindow running = Page();
         running.Show(2);

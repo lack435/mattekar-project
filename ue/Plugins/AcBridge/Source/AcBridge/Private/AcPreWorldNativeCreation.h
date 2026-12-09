@@ -3,13 +3,14 @@
 #include "AcBridgeReaderTypes.h"
 #include "AcPreWorldCreationField.h"
 #include "AcCore/AcCharacterGenerationDat.h"
+#include "AcCore/AcClientRuleProfile.h"
 #include "AcCore/AcDatContainer.h"
 
 /** The native creator's local draft; the session and server own submission. */
 class FAcPreWorldNativeCreation final
 {
 public:
-	bool Open(const FString& Directory, bool bAllowExpansion);
+	bool Open(const FString& Directory, bool bAllowExpansion, const AcCore::FClientRuleProfile& ClientRules);
 	/** Apply the template's build only for a profession choice or a new heritage. */
 	bool Apply(const AcPreWorldCreationProposal& Proposal, bool bChooseProfession);
 	/** Random over one page's choices (the creator's per-page Random); false when nothing valid came up. */
@@ -30,6 +31,7 @@ private:
 	bool RandomizePrimaryStartingArea(AcCore::FCharacterCreation& InOutChoice) const;
 	void BuildPreview(FAcPreWorldCreationStateState& OutState) const;
 	AcCore::FCharacterCreationRules Rules;
+	AcCore::FClientRuleProfile ClientRules;
 	AcCore::FDatContainer Portal;
 	AcCore::FCharacterGenerationTables Tables;
 	AcCore::FCharacterCreation Choice;

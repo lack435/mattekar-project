@@ -46,10 +46,11 @@ bool FAcNativeVitaeRecoveryTest::RunTest(const FString& Parameters)
 	};
 	FAcCharacterSnapshotState Projected{};
 	FAcCharacterBuffSplitState Split{};
-	const auto VerifyQuote = [&](int32 Percent, int64 Xp)
+	const auto VerifyQuote = [&](int32 Percent, int64 Xp,
+		const AcCore::FClientVitaeCurve& Curve = AcCore::RetailClientRules.Vitae)
 	{
 		if (TestTrue(TEXT("Native character projection is available"),
-			AcProjectNativeCharacter(Source, Tables, 1, Sequence, Projected, Split)))
+			AcProjectNativeCharacter(Source, Tables, 1, Sequence, Projected, Split, Curve)))
 		{
 			TestEqual(TEXT("Vitae penalty"), Projected.Vitae.PercentLost, Percent);
 			TestEqual(TEXT("Recovery XP remaining"), Projected.Vitae.XpToNextPercent, Xp);
@@ -58,6 +59,8 @@ bool FAcNativeVitaeRecoveryTest::RunTest(const FString& Parameters)
 
 	SetVitae(0.8f);
 	VerifyQuote(20, 415);
+	const AcCore::FClientVitaeCurve& DarkDestiny = AcCore::FindClientRuleProfile("darkdestiny.xyz", 9000).Vitae;
+	VerifyQuote(20, 242, DarkDestiny);
 	Integers[0x81] = 100;
 	VerifyQuote(20, 315);
 	Integers[0x81] = 500;
@@ -67,6 +70,8 @@ bool FAcNativeVitaeRecoveryTest::RunTest(const FString& Parameters)
 	Integers[0x8B] = 275;
 	Integers[0x81] = 1000000;
 	VerifyQuote(5, 1426010);
+	Integers[0x81] = 1000;
+	VerifyQuote(5, 11500, DarkDestiny);
 	Source.Enchantments = {};
 	VerifyQuote(0, 0);
 	TestFalse(TEXT("The Vitae pane stays hidden without the enchantment"), Projected.Vitae.bPresent);

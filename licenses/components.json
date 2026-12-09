@@ -8,6 +8,7 @@
       "shipped": [
         "game/MattekarHost.exe",
         "game/DecalHost/MattekarPlugins.exe",
+        "game/DecalHost/MattekarPluginsWine.exe",
         "game/DecalHost/MattekarPluginsNative.dll",
         "game/DecalHost/MattekarPluginsManaged.dll",
         "game/DecalHost/compat/Decal.dll",

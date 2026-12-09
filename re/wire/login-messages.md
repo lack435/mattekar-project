@@ -246,12 +246,53 @@ list is a u32 count followed by that many u32 IDs (`0x672670`). The
 QualifiedDataID type is inferred locally from the file stamp or the DAT
 map. The wire contains only the IDs.
 
-DDD stored data (0xF7E2) and record requests (0xF7E3) are patch transfer.
-They are outside the negotiation codec. ADR 0059 leaves applying DAT
-patches out of scope for the native backend. The connect and authentication
-datagrams belong to the UDP transport slice.
+### Patch transfer: DataMessage and RequestData
 
-Native acknowledges a valid BeginDDD with EndDDD even when bytes or missing
-iterations are offered. It ignores stored-data payloads, including incomplete
-ones, and continues login with the installed DATs. It does not request, apply
-or persist the offered records. A DDD error remains a server negotiation failure.
+The server sends one 0xF7E2 per offered record. The message is packed: the
+compressed flag is a single byte and no field after it is padded.
+
+| Opcode | Direction | Payload after the opcode | Retail routine (VA) |
+|---|---|---|---|
+| 0xF7E2 DataMessage | server to client | u64 DAT file stamp, u32 QualifiedDataID type, u32 data ID, u32 iteration, u8 compressed (0 or 1; any other value is an error), u32 pack version (3), u32 length (contents + 4), length - 4 content bytes | `DDD_DataMessage::Serialize` `0x4F8820`, pack `0x4F88C0` |
+| 0xF7E3 RequestData | client to server | u32 QualifiedDataID type, u32 data ID | `DDD_RequestDataMessage::Serialize` `0x4F89F0` |
+
+The pack's length counts its own four bytes (`Cache_Pack_t::SerializeOrWindow`
+windows from the length word and zeroes it). Uncompressed contents are the
+record exactly as a DAT stores it. Compressed contents are a u32 uncompressed
+size and a zlib stream, the encoding of a DAT entry with its compressed flag.
+The stamps are portal (high 1, low 0), cell (2, 1) and language (3, 1).
+
+Retail (`CLCache::OnBeginDDD` `0x4FA660`, `RemovePendingDownload` `0x4FB290`) keeps a
+pending-download map from each offered ID to its missing iteration. A record's
+iteration is the one its DAT entry last changed in, not the offered iteration
+that lists it: ACE sends a record several iterations list once, at its newest.
+So native strikes a received record from every pending iteration of its DAT up
+to the record's own iteration, and from none after it; an iteration whose list empties is
+added to that DAT's iteration set (iterations apply per DAT and per whole
+iteration, never per record), and once nothing is pending the client sends
+EndDDD. Records saved before BeginDDD is processed still count. A DAT's
+`0xFFFF0001` record is its serialized iteration set: a retail-era DAT holds
+`(count, -count, 1)`, the iterations 1 to count. Retail has no timeout.
+
+Native (#7539, ADR 0059) answers the interrogation with each DAT's installed
+set (its `0xFFFF0001` record) joined with the iterations its per-server overlay
+has applied, for portal, cell and language; a DAT without that record is left
+out, and with no overlay open the list is empty as before. BeginDDD purges the
+listed records and starts the pending downloads; each 0xF7E2 is stored in the
+overlay (`AcCore/AcDatOverlay.h`), never in the player's DATs; EndDDD goes out
+once nothing is pending, or after 120 seconds with no record so a stalled offer
+cannot wedge the login. Native DAT reads lay the overlay over the installed
+file. A server EndDDD ends the negotiation, and a DDD error during negotiation
+fails the login. The high-resolution DAT is not reported (its stamp is not
+established), so a server does not patch it.
+
+During play, `CLCache::AsyncGetFromOtherSources` (`0x4F8C50`) copies the
+qualified data ID unchanged into RequestData. The retail world callers pass
+type 1 for `0xFFFF` landblocks, type 2 for `0xFFFE` landblock info, and type 3
+for EnvCells (constructor calls at `0x52D0B6`, `0x52D11E`, and `0x52D18A`).
+Native sends those same qualified IDs on the database queue for missing
+records needed by movement or the dungeon map. The load waits for a matching
+record or a 0xF7E4 error. A failed record is not requested again in that world
+session, and a missing reply has no application-level timeout. ACE can send
+the landblock info with the landblock. Both records use the ordinary 0xF7E2
+store path, so the overlay can supply the info before or with the heights.

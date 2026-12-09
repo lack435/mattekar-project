@@ -1,6 +1,7 @@
 #include "AcMapDomain.h"
 
 #include "AcDungeonMapService.h"
+#include "AcCore/AcDatOverlay.h"
 #include "AcInventoryDomain.h"
 #include "AcUiInventoryModel.h"
 #include "AcWorldNameQuery.h"
@@ -486,9 +487,18 @@ void UAcMapDomain::ServeDungeonMapBuild(UAcDungeonMapService& DungeonMaps)
 	}
 	// One seek-read of the player's landblock, once per enclosed area; the build runs on a worker.
 	TArray<TPair<uint32, FAcEnvCell>> Cells;
-	if (WorldStreamer && WorldStreamer->SnapshotEnvCellBlock(Landblock, Cells) && !Cells.IsEmpty())
+	bool bPending = false;
+	const bool bLiveNative = !DungeonMaps.IsPreviewing() && AcCore::AreWorldDatRequestsEnabled();
+	const bool bRead = WorldStreamer && (bLiveNative
+		? WorldStreamer->SnapshotNativeDungeonMap(Landblock, Cell, Cells, bPending)
+		: WorldStreamer->SnapshotEnvCellBlock(Landblock, Cells));
+	if (bRead && !Cells.IsEmpty())
 	{
 		DungeonMaps.Build(Landblock, Cell, MoveTemp(Cells));
+	}
+	else if (bPending)
+	{
+		DungeonMaps.DeferBuild();
 	}
 	else
 	{

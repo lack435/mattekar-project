@@ -5,12 +5,20 @@
 
 #include "AcBridgeSubsystem.h"
 #include "AcAssetLibrary.h"
+#include "AcBridgeReader.h"
 #include "AcParticlePresentation.h"
 #include "AcBridgeLog.h"
+#include "AcNativeOriginalViewFrame.h"
+#include "AcRuntimeSkeletalAssembly.h"
+#include "AcRuntimeSkeletalCacheDomain.h"
 #include "AcWeaponElementDomain.h"
 
+#include "Algo/AnyOf.h"
+#include "Animation/SkeletalMeshActor.h"
 #include "Engine/World.h"
+#include "Engine/SkeletalMesh.h"
 #include "Components/MeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Materials/MaterialInterface.h"
@@ -101,7 +109,7 @@ void UAcEffectsDomain::LeaveFrontSurface(UMeshComponent& Component)
 
 void UAcEffectsDomain::TickDissolves()
 {
-	if (ActorDissolveHold.Num() == 0 && TranslucencyHold.Num() == 0)
+	if (ActorDissolveHold.IsEmpty() && TranslucencyHold.IsEmpty() && PartDissolveHold.IsEmpty())
 	{
 		return;
 	}
@@ -195,6 +203,16 @@ void UAcEffectsDomain::TickDissolves()
 			DissolveOverrides.Remove(Held.Key);
 		}
 	}
+	for (const TPair<uint32, FAcPartDissolve>& Held : PartDissolveHold)
+	{
+		if (!ActorDissolveHold.Contains(Held.Key) && !TranslucencyHold.Contains(Held.Key))
+		{
+			if (AActor* Actor = FindMirroredActor(Held.Key))
+			{
+				ApplyMeshDissolve(Held.Key, Actor, CombinedDissolve(Held.Key));
+			}
+		}
+	}
 }
 
 void UAcEffectsDomain::SetCameraDissolve(uint32 ObjectId, float Dissolve)
@@ -282,6 +300,127 @@ void UAcEffectsDomain::ConsumeTranslucency(const FAcFrameContextV2& Ctx)
 	TranslucencyHold = MoveTemp(Next);
 }
 
+void UAcEffectsDomain::ConsumePartTranslucency(const FAcFrameContextV2& Context)
+{
+	const FAcNativeOriginalViewFrame* Native = Context.bInWorld && Context.Frame && Context.Reader
+		? Context.Reader->ReadNativePresentation(Context.Frame->header.frame_index) : nullptr;
+	const UAcRuntimeSkeletalCacheDomain* Rigs = Native && Subsystem
+		? Subsystem->GetDomain<UAcRuntimeSkeletalCacheDomain>() : nullptr;
+	TMap<uint32, FAcPartDissolve> Previous = MoveTemp(PartDissolveHold);
+	if (Rigs)
+	{
+		for (uint32 Index = 0; Index < Context.Frame->header.object_count; ++Index)
+		{
+			const AcObject& Object = Context.Frame->objects[Index];
+			const FAcNativeOriginalViewAppearance* Appearance = Native->Appearance.Find(Object.object_id);
+			if (!Appearance || Appearance->PartTranslucency.empty())
+			{
+				continue;
+			}
+			const ASkeletalMeshActor* Actor = Cast<ASkeletalMeshActor>(FindMirroredActor(Object.object_id));
+			USkeletalMeshComponent* Component = Actor ? Actor->GetSkeletalMeshComponent() : nullptr;
+			const USkeletalMesh* Mesh = Component ? Component->GetSkeletalMeshAsset() : nullptr;
+			const FAcRuntimeSkeletalCompose* Compose = Mesh ? Rigs->FindSetupCompose(Object.setup_id, Mesh) : nullptr;
+			if (!Compose)
+			{
+				continue;
+			}
+			FAcPartDissolve PartDissolve;
+			PartDissolve.Component = Component;
+			for (const AcCore::FPartTranslucencyDrawOverride& Part : Appearance->PartTranslucency)
+			{
+				if (const TArray<int32>* Slots = Compose->PartToSlots.Find(static_cast<int32>(Part.PartIndex)))
+				{
+					for (const int32 Slot : *Slots)
+					{
+						PartDissolve.Slots.Add(Slot, FMath::Clamp(Part.Translucency, 0.0f, 1.0f));
+					}
+				}
+			}
+			if (!PartDissolve.Slots.IsEmpty())
+			{
+				PartDissolveHold.Add(Object.object_id, MoveTemp(PartDissolve));
+			}
+		}
+	}
+	for (const TPair<uint32, FAcPartDissolve>& Held : Previous)
+	{
+		if (!PartDissolveHold.Contains(Held.Key))
+		{
+			ReconcileHiddenDissolveSections(Held.Key, nullptr);
+			if (AActor* Actor = FindMirroredActor(Held.Key))
+			{
+				ApplyMeshDissolve(Held.Key, Actor, CombinedDissolve(Held.Key));
+			}
+			else
+			{
+				DissolveOverrides.Remove(Held.Key);
+			}
+		}
+	}
+}
+
+void UAcEffectsDomain::ReconcileHiddenDissolveSections(uint32 ObjectId, const FAcPartDissolve* PartDissolve)
+{
+	USkeletalMeshComponent* Component = PartDissolve ? PartDissolve->Component.Get() : nullptr;
+	const USkeletalMesh* Mesh = Component ? Component->GetSkeletalMeshAsset() : nullptr;
+	FAcHiddenDissolveSections* Hidden = HiddenDissolveSections.Find(ObjectId);
+	if (Hidden)
+	{
+		USkeletalMeshComponent* Previous = Hidden->Component.Get();
+		if (const USkeletalMesh* PreviousMesh = Previous ? Previous->GetSkeletalMeshAsset() : nullptr)
+		{
+			Hidden->SlotsByLod.RemoveAll([&](const TPair<int32, int32>& Entry)
+			{
+				if (Previous == Component && Hidden->Mesh.Get() == PreviousMesh &&
+					PartDissolve->Slots.FindRef(Entry.Key) >= 1.0f)
+				{
+					return false;
+				}
+				// The component can retain hidden material bits when a mesh swap keeps its LOD count.
+				if (PreviousMesh->GetMaterials().IsValidIndex(Entry.Key) && Entry.Value < PreviousMesh->GetLODNum())
+				{
+					Previous->ShowMaterialSection(Entry.Key, INDEX_NONE, true, Entry.Value);
+				}
+				return true;
+			});
+		}
+		else
+		{
+			Hidden->SlotsByLod.Reset();
+		}
+		if (Hidden->SlotsByLod.IsEmpty())
+		{
+			HiddenDissolveSections.Remove(ObjectId);
+			Hidden = nullptr;
+		}
+	}
+	if (!Mesh)
+	{
+		return;
+	}
+	// A fully transparent part has no draw at all, including depth and shadows. Only restore slots we hid.
+	for (const TPair<int32, float>& Slot : PartDissolve->Slots)
+	{
+		if (Slot.Value < 1.0f)
+		{
+			continue;
+		}
+		for (int32 Lod = 0; Lod < Mesh->GetLODNum(); ++Lod)
+		{
+			if (Component->IsMaterialSectionShown(Slot.Key, Lod))
+			{
+				Component->ShowMaterialSection(Slot.Key, INDEX_NONE, false, Lod);
+				if (!Hidden)
+				{
+					Hidden = &HiddenDissolveSections.Add(ObjectId, {Component, Component->GetSkeletalMeshAsset(), {}});
+				}
+				Hidden->SlotsByLod.AddUnique({Slot.Key, Lod});
+			}
+		}
+	}
+}
+
 bool UAcEffectsDomain::IsDissolveOverride(UMaterialInterface* Bound) const
 {
 	UMaterialInstanceDynamic* AsMid = Cast<UMaterialInstanceDynamic>(Bound);
@@ -355,45 +494,54 @@ void UAcEffectsDomain::ForgetDissolveMid(UMaterialInstanceDynamic* Mid)
 	}
 }
 
+void UAcEffectsDomain::RestoreDissolveSlot(const FAcDissolveSlot& Slot)
+{
+	UMeshComponent* Component = Slot.Comp.Get();
+	if (!Component || Slot.Index >= Component->GetNumMaterials())
+	{
+		return;
+	}
+	// A rebind can leave an earlier fade MID on the slot. If composition already rebound
+	// a real material, keep its choice.
+	UMaterialInterface* Bound = Component->GetMaterial(Slot.Index);
+	if (!Bound || (Bound != Slot.Mid.Get() && !IsDissolveOverride(Bound)))
+	{
+		return;
+	}
+	UMaterialInterface* Original = ResolveDissolveOriginal(Bound);
+	Component->SetMaterial(Slot.Index, Original ? Original : Slot.Original.Get());
+	ForgetDissolveMid(Cast<UMaterialInstanceDynamic>(Bound));
+}
+
 void UAcEffectsDomain::ApplyMeshDissolve(uint32 ObjectId, AActor* Actor, float Dissolve)
 {
 	if (Actor == nullptr)
 	{
 		return;
 	}
-	const bool bWantDissolve = Dissolve > KINDA_SMALL_NUMBER;
+	const FAcPartDissolve* Parts = PartDissolveHold.Find(ObjectId);
+	ReconcileHiddenDissolveSections(ObjectId, Parts);
+	const UMeshComponent* PartMesh = Parts ? Parts->Component.Get() : nullptr;
+	const auto SlotDissolve = [=](const UMeshComponent* Component, int32 Slot)
+	{
+		const float Part = PartMesh && Component == PartMesh ? Parts->Slots.FindRef(Slot) : 0.0f;
+		// Hidden sections already drop every pass. Keep their unfaded material ready for the next draw.
+		return Part >= 1.0f ? 0.0f : FMath::Max(Dissolve, Part);
+	};
+	const bool bWantDissolve = Dissolve > KINDA_SMALL_NUMBER ||
+		(PartMesh && Algo::AnyOf(Parts->Slots, [](const TPair<int32, float>& Slot)
+		{
+			return Slot.Value > KINDA_SMALL_NUMBER && Slot.Value < 1.0f;
+		}));
 	TArray<FAcDissolveSlot>* Slots = DissolveOverrides.Find(ObjectId);
 
 	if (!bWantDissolve)
 	{
-		// Reform complete: restore the original materials we swapped out. The test is "is what is
-		// bound one of OUR fade materials" rather than "is it the exact MID this slot recorded": a
-		// rebind during the fade can leave an EARLIER fade MID on the slot, and the old identity
-		// test skipped exactly those -- stranding them on a dissolve frozen at its last value with
-		// their tracking dropped a line later. If the mirror rebound the slot to a real material,
-		// the unwrap is a no-op and its choice still wins.
 		if (Slots != nullptr)
 		{
 			for (const FAcDissolveSlot& S : *Slots)
 			{
-				UMeshComponent* MC = S.Comp.Get();
-				if (MC == nullptr)
-				{
-					continue;
-				}
-				UMaterialInterface* Bound = MC->GetMaterial(S.Index);
-				if (Bound == nullptr || (Bound != S.Mid.Get() && !IsDissolveOverride(Bound)))
-				{
-					continue; // the mirror rebound this slot to a real material -- its choice wins
-				}
-				// The registry names what this fade replaced; if a world-exit reset lost it, the
-				// slot's own record still does. If BOTH are gone, clear the override so the mesh
-				// falls back to its asset material -- never drop tracking while leaving one of our
-				// fades bound, frozen at its last AcDissolve, with nothing left to restore it.
-				UMaterialInterface* Restore = ResolveDissolveOriginal(Bound);
-				if (Restore == nullptr) { Restore = S.Original.Get(); }
-				MC->SetMaterial(S.Index, Restore);
-				ForgetDissolveMid(Cast<UMaterialInstanceDynamic>(Bound));
+				RestoreDissolveSlot(S);
 			}
 			for (const FAcDissolveSlot& S : *Slots)
 			{
@@ -505,7 +653,7 @@ void UAcEffectsDomain::ApplyMeshDissolve(uint32 ObjectId, AActor* Actor, float D
 				}
 				Variant = PilotPbrDissolveMaster;
 			}
-			else if (Assets->GetPaletteDissolveMaster() != nullptr
+			else if (Assets && Assets->GetPaletteDissolveMaster() != nullptr
 				&& Assets->GetPaletteMaster() != nullptr
 				&& Base == Assets->GetPaletteMaster()->GetBaseMaterial())
 			{
@@ -542,6 +690,22 @@ void UAcEffectsDomain::ApplyMeshDissolve(uint32 ObjectId, AActor* Actor, float D
 	{
 		Slots = &DissolveOverrides.Add(ObjectId);
 	}
+	TMap<UMeshComponent*, bool> ComponentFront;
+	Slots->RemoveAll([&](const FAcDissolveSlot& Slot)
+	{
+		UMeshComponent* Component = Slot.Comp.Get();
+		if (!Component || Slot.Index >= Component->GetNumMaterials())
+		{
+			return true;
+		}
+		if (SlotDissolve(Component, Slot.Index) > KINDA_SMALL_NUMBER)
+		{
+			return false;
+		}
+		RestoreDissolveSlot(Slot);
+		ComponentFront.FindOrAdd(Component) = false;
+		return true;
+	});
 
 	// Reconcile every active apply, not only ENTER. Equipment and part-swap followers can be
 	// attached while a camera fade is already held; enrolling only the initial component set
@@ -556,6 +720,10 @@ void UAcEffectsDomain::ApplyMeshDissolve(uint32 ObjectId, AActor* Actor, float D
 			const int32 Num = MC->GetNumMaterials();
 			for (int32 i = 0; i < Num; ++i)
 			{
+				if (SlotDissolve(MC, i) <= KINDA_SMALL_NUMBER)
+				{
+					continue;
+				}
 				const bool bAlreadyTracked = Slots->ContainsByPredicate(
 					[MC, i](const FAcDissolveSlot& S)
 				{
@@ -597,7 +765,6 @@ void UAcEffectsDomain::ApplyMeshDissolve(uint32 ObjectId, AActor* Actor, float D
 	// the current look and the restore target stays correct -- our override wins the frame. A slot
 	// built for the other mode (a portal ramp starting on a steady-translucent weapon) rebuilds too.
 	const int32 FadeStencil = bFront ? AcquireFrontSurfaceStencil(ObjectId) : 0;
-	TMap<UMeshComponent*, bool> ComponentFront;
 	for (FAcDissolveSlot& S : *Slots)
 	{
 		UMeshComponent* MC = S.Comp.Get();
@@ -623,11 +790,15 @@ void UAcEffectsDomain::ApplyMeshDissolve(uint32 ObjectId, AActor* Actor, float D
 			S.bWantedFrontSurface = bFront;
 			S.bFrontSurface = Mid != nullptr && bSlotFront;
 		}
-		if (Mid != nullptr) { Mid->SetScalarParameterValue(TEXT("AcDissolve"), Dissolve); }
+		if (Mid != nullptr)
+		{
+			Mid->SetScalarParameterValue(TEXT("AcDissolve"), SlotDissolve(MC, S.Index));
+		}
 		if (Mid != nullptr && S.bFrontSurface)
 		{
 			Mid->SetScalarParameterValue(TEXT("FadeStencil"), static_cast<float>(FadeStencil));
-			Mid->SetScalarParameterValue(TEXT("ShadowDissolve"), ShadowDissolve);
+			const float Part = MC == PartMesh ? Parts->Slots.FindRef(S.Index) : 0.0f;
+			Mid->SetScalarParameterValue(TEXT("ShadowDissolve"), FMath::Max(ShadowDissolve, Part));
 		}
 		ComponentFront.FindOrAdd(MC) |= S.bFrontSurface;
 	}

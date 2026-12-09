@@ -464,7 +464,7 @@ void UAcCharacterPresentationDomain::MaintainRuntimeRigComposition(
 	FAcActorMirrorState& State, AActor* Actor, uint32 SetupId,
 	const TArray<int32>* SwapIndices, const TArray<int32>* OverrideIndices,
 	const TArray<int32>* ShiftIndices, const AcBridgeFrame* Frame, const TArray<uint32>& PalHashes,
-	bool bNoDraw, TConstArrayView<AcCore::FTextureMapChange> PartTextureChanges)
+	bool bNoDraw, TConstArrayView<AcCore::FTextureMapChange> PartTextureChanges, bool bNativeSource)
 {
 	// Runtime part swaps hide individual bones, so the leader remains visible with followers.
 	// Use this frame's NODRAW state to restore it immediately when source visibility returns.
@@ -506,9 +506,11 @@ void UAcCharacterPresentationDomain::MaintainRuntimeRigComposition(
 	ComposeSig = HashCombine(ComposeSig,
 		OverrideIndices ? AcCharacterPresentationPrivate::OverrideSetSignature(SetupId, *OverrideIndices, Frame) : 0u);
 	ComposeSig = FAcCharacterTextureRemaps::PartSignature(PartTextureChanges, ComposeSig);
-	// Palette-shift signature. A palettes-truncated frame (AC_FRAME_PALETTES_TRUNCATED -- set by the bridge
-	// for BOTH a palette-table AND a pal_shift-array overflow, object_walk.cpp GatherObjects) carries an
-	// INCOMPLETE shift list for this object: null, or a partial subset. Folding a partial list would
+	// Native publishes a whole object's shifts together. No rows on an overflowed frame could
+	// still mean that object's palette did not fit.
+	const bool bPaletteTruncatedForObject = (Frame->header.flags & AC_FRAME_PALETTES_TRUNCATED) != 0 &&
+		!(bNativeSource && ShiftIndices && !ShiftIndices->IsEmpty());
+	// A palette truncated for this object has no rows or a partial subset. Folding a partial list would
 	// recompose from it -- EmptyOverrideMaterials drops every prior MID, then only the shifts that fit are
 	// reapplied, so the overflowed sections snap to default and flicker as which palettes fit changes frame
 	// to frame, and that partial state gets recorded as "good." So:
@@ -520,10 +522,8 @@ void UAcCharacterPresentationDomain::MaintainRuntimeRigComposition(
 	//  - COMPLETE frame with NO shifts -> the dye was genuinely removed (or never present): CLEAR the sticky
 	//    sig so the recompose reapplies WITHOUT a recolor and the section reverts to baked default. (Without
 	//    this a removed dye stuck forever -- the bug this branch fixes.)
-	const bool bPalettesTruncated =
-		(Frame->header.flags & AC_FRAME_PALETTES_TRUNCATED) != 0;
 	uint32 PaletteSig = GetTypeHash(SetupId);
-	if (bPalettesTruncated && State.LastRuntimePaletteSig != 0)
+	if (bPaletteTruncatedForObject && State.LastRuntimePaletteSig != 0)
 	{
 		PaletteSig = State.LastRuntimePaletteSig;   // preserve the last recolor across a truncated frame
 	}
@@ -538,7 +538,7 @@ void UAcCharacterPresentationDomain::MaintainRuntimeRigComposition(
 		}
 		State.LastRuntimePaletteSig = PaletteSig;
 	}
-	else if (!bPalettesTruncated)
+	else if (!bPaletteTruncatedForObject)
 	{
 		State.LastRuntimePaletteSig = 0;   // genuine removal on a complete frame -- drop the sticky recolor
 	}
@@ -597,13 +597,13 @@ void UAcCharacterPresentationDomain::MaintainRuntimeRigComposition(
 	}
 	// Measure the composed body's colour for authored variant tints (#3192) when the
 	// composition moved or an incomplete one was retried (an override's index map may have
-	// arrived since). A palette-truncated frame carries a partial shift list, so the
-	// measure waits for a complete frame and keeps the last one meanwhile.
+	// arrived since). When this object's shifts may be incomplete, keep the last measure
+	// until its palette is available again.
 	const bool bColorInputsMoved = !State.RuntimeColorSig.IsSet() || State.RuntimeColorSig.GetValue() != ComposeSig;
 	if (bColorInputsMoved || bRetryIncomplete || State.bRuntimeColorPending)
 	{
-		State.bRuntimeColorPending = bPalettesTruncated;
-		if (!bPalettesTruncated)
+		State.bRuntimeColorPending = bPaletteTruncatedForObject;
+		if (!bPaletteTruncatedForObject)
 		{
 			const FAcCharacterTextureRemaps Remaps(*Frame, OverrideIndices, PartTextureChanges);
 			State.RuntimeSlotPalettes = CaptureRuntimeSlotPalettes(SetupId, RuntimeMotionKey, Remaps, ShiftIndices, *Frame);

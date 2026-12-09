@@ -461,7 +461,7 @@ void UAcChatDomain::HandleSystemMessage(const FAcUiSystemMessage& Message)
 {
 	if (ChatLog.AddSystem(Message))
 	{
-		AnnounceNewestLine(UiModel->GetDispatchRetailSequence());
+		AnnounceNewestLine(UiModel->GetDispatchRetailSequence(), ResolveDecalChatTarget(Message.DecalChatTarget));
 	}
 }
 

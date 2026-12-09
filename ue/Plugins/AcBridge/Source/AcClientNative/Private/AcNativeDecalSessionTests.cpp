@@ -6,6 +6,7 @@
 #include "AcNativeServerDialogSnapshot.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 #include "SocketSubsystem.h"
 #include "Sockets.h"
 #include "ac_bridge_protocol.h"
@@ -235,11 +236,21 @@ struct TAcNativeSessionWorkerTestAccess<FAcNativeDecalSessionTestAccessTag>
 		return Worker.NextServerChatOfferSequence;
 	}
 	static void TickServerText(FAcNativeSessionWorker& Worker, double Now) { Worker.ReleaseServerChatOffers(Now); }
+	/** A line the session prints with no server message in Decal's form (#7502), and the offer sequence after it. */
+	static uint32 QueueLine(FAcNativeSessionWorker& Worker, FAcNativeGameplayText Text, double Now)
+	{
+		Worker.PublishServerChatLocked({MoveTemp(Text)}, nullptr, 0, Now);
+		return Worker.NextServerChatOfferSequence;
+	}
 	static uint32 CombatText(FAcNativeSessionWorker& Worker, uint32 Type, TCHAR Letter, double Now, uint32 Target = Player)
 	{
 		const uint32 Words[] = {0xF7B0, Target, 1, Type, (static_cast<uint32>(Letter) << 16) | 1u};
 		Worker.HandleMessage(reinterpret_cast<const uint8*>(Words), sizeof(Words), 0, Now);
 		return Worker.NextServerChatOfferSequence;
+	}
+	static void CombatPacket(FAcNativeSessionWorker& Worker, const uint8* Bytes, size_t Size, double Now)
+	{
+		Worker.HandleMessage(Bytes, Size, 0, Now);
 	}
 	static TArray<FAcNativeCombatFeedback> CombatFeedback(const FAcNativeSessionWorker& Worker)
 	{
@@ -389,6 +400,306 @@ bool FAcNativeDecalServerChatTest::RunTest(const FString& Parameters)
 	Access::EnterWorld(*Worker);
 	TestTrue(TEXT("entry replay contains only its allowed line"),
 		Access::ServerLines(*Worker) == TArray<FString>{TEXT("B"), TEXT("C"), TEXT("D"), TEXT("E"), TEXT("N")});
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeDecalChatWindowTest,
+	"Mattekar.NativeCore.Gameplay.DecalChatWindow", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeDecalChatWindowTest::RunTest(const FString& Parameters)
+{
+	using Access = FAcNativeDecalSessionTestAccess;
+	TUniquePtr<FAcNativeSessionWorker> Worker = Access::MakeCharacterListWorker();
+	if (!TestNotNull(TEXT("The local endpoint is open"), Worker.Get()))
+	{
+		return false;
+	}
+	Access::EnterWorld(*Worker);
+	uint32 LastSequence = 0;
+	uint32 Dropped = 0;
+	for (const uint32 Window : {0u, 1u, 5u, 8u, 257u})
+	{
+		AcDecal::FRequest Request{};
+		Request.PlayerId = Access::Player;
+		Request.Action = AcDecal::EAction::ChatText;
+		Request.First = 3;
+		Request.Second = Window;
+		TestEqual(TEXT("ChatText accepts the window argument"),
+			Access::ExchangeRequest(*Worker, Request, 5.0, TEXT("plugin line")), AcDecal::EResult::Succeeded);
+
+		TArray<FAcNativeUiEvent> Events;
+		Worker->ReadUiEvents(LastSequence, Events, Dropped);
+		if (TestEqual(TEXT("The request publishes one UI event"), Events.Num(), 1))
+		{
+			const FAcNativeGameplayText* Line = std::get_if<FAcNativeGameplayText>(&Events[0].Payload);
+			if (TestNotNull(TEXT("The event is gameplay text"), Line))
+			{
+				TestEqual(TEXT("The event preserves the full Decal target"), Line->DecalChatTarget, Window);
+			}
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeDecalChatLineTest,
+	"Mattekar.NativeCore.Gameplay.DecalChatLine", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// #7502: a line the chat prints whole (an emote, channel or room speech, an error sentence) is offered to the plugins
+// as finished text with its chat type, and an eaten one is never shown; speech the chat formats itself and
+// centre-screen text are not offered.
+bool FAcNativeDecalChatLineTest::RunTest(const FString& Parameters)
+{
+	using Access = FAcNativeDecalSessionTestAccess;
+	using AcDecal::EAction;
+	using AcDecal::EResult;
+	TUniquePtr<FAcNativeSessionWorker> Worker = Access::MakeCharacterListWorker();
+	if (!TestNotNull(TEXT("local endpoint"), Worker.Get()))
+	{
+		return false;
+	}
+	const FString RingName = FString(AcDecal::MessagesPrefix) + Access::Endpoint(*Worker);
+	HANDLE Mapping = OpenFileMappingW(FILE_MAP_READ, false, *RingName);
+	if (!TestTrue(TEXT("reader opens the ring"), Mapping != nullptr))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { CloseHandle(Mapping); };
+	const auto* Ring = static_cast<const AcDecal::FNativeMessageSection*>(
+		MapViewOfFile(Mapping, FILE_MAP_READ, 0, 0, sizeof(AcDecal::FNativeMessageSection)));
+	if (!TestTrue(TEXT("reader maps the ring"), Ring != nullptr))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { UnmapViewOfFile(Ring); };
+	AcMessageRingReader Reader{};
+	AcMessageRecord Record{};
+	uint8 Bytes[256]{};
+	Access::EnterWorld(*Worker);
+
+	FAcNativeGameplayText Emote;
+	Emote.Text = TEXT("Example waves.");
+	Emote.ChatType = 0x0C;
+	Emote.bSpeech = true;
+	Emote.Emote = EAcNativeEmote::Text;
+	const uint32 EmoteOffer = Access::QueueLine(*Worker, Emote, 5.0);
+	AcDecal::FNotice Notice{};
+	uint32 ChatType = 0;
+	if (!TestEqual(TEXT("the emote reaches the ring"), AcMessageRing_ReadNextSized(&Ring->Header, Ring->Data,
+			AcDecal::NativeMessageDataBytes, &Reader, &Record, Bytes, sizeof(Bytes)), AC_MESSAGE_READ_RECORD)
+		|| !TestEqual(TEXT("as a notice with its chat type and line"), Record.payload_bytes,
+			static_cast<uint32>(sizeof(Notice) + sizeof(ChatType) + Emote.Text.Len() * sizeof(uint16))))
+	{
+		return false;
+	}
+	FMemory::Memcpy(&Notice, Bytes, sizeof(Notice));
+	FMemory::Memcpy(&ChatType, Bytes + sizeof(Notice), sizeof(ChatType));
+	FString Line;
+	for (int32 Index = 0; Index < Emote.Text.Len(); ++Index)
+	{
+		uint16 Unit = 0;
+		FMemory::Memcpy(&Unit, Bytes + sizeof(Notice) + sizeof(ChatType) + Index * sizeof(Unit), sizeof(Unit));
+		Line.AppendChar(static_cast<TCHAR>(Unit));
+	}
+	TestTrue(TEXT("a chat line notice"), Notice.Kind == AcDecal::ENotice::ServerChatLine);
+	TestEqual(TEXT("carrying its offer"), Notice.ObjectId, EmoteOffer);
+	TestEqual(TEXT("its chat type"), ChatType, 0x0Cu);
+	TestEqual(TEXT("and the printed line"), Line, Emote.Text);
+	TestEqual(TEXT("eaten answer accepted"),
+		Access::Exchange(*Worker, EAction::ServerChatResult, Access::Player, EmoteOffer, 1), EResult::Succeeded);
+	Access::TickServerText(*Worker, 5.0);
+	TestTrue(TEXT("an eaten line is not shown"), Access::ServerLines(*Worker).IsEmpty());
+
+	FAcNativeGameplayText Channel;
+	Channel.Text = TEXT("[Fellowship] Example says, \"Ready\"");
+	Channel.ChatType = 0x13;
+	Channel.bChannelBroadcast = true;
+	const uint32 ChannelOffer = Access::QueueLine(*Worker, Channel, 6.0);
+	TestEqual(TEXT("uneaten answer accepted"),
+		Access::Exchange(*Worker, EAction::ServerChatResult, Access::Player, ChannelOffer), EResult::Succeeded);
+	Access::TickServerText(*Worker, 6.0);
+	TestTrue(TEXT("an uneaten line is shown"), Access::ServerLines(*Worker) == TArray<FString>{Channel.Text});
+
+	FAcNativeGameplayText Speech;
+	Speech.Text = TEXT("Hi");
+	Speech.bSpeech = true;
+	FAcNativeGameplayText Screen;
+	Screen.Text = TEXT("The Portal Storm has subsided");
+	Screen.bScreen = true;
+	Access::QueueLine(*Worker, Speech, 7.0);
+	const uint32 LastOffer = Access::QueueLine(*Worker, Screen, 7.0);
+	TestEqual(TEXT("formatted speech and screen text make no offer"), LastOffer, ChannelOffer);
+	TestEqual(TEXT("and show at once"), Access::ServerLines(*Worker).Num(), 3);
+
+	// The notice carries no final line break (the host adds one) and never ends inside a surrogate pair.
+	auto ReadLineUnits = [&](uint32 Offer, int32& OutUnits, uint16& OutLast) -> bool
+	{
+		TArray<uint8> Payload;
+		Payload.SetNumZeroed(sizeof(Notice) + sizeof(ChatType) + AcDecal::ChatTextMaxChars * sizeof(uint16));
+		while (AcMessageRing_ReadNextSized(&Ring->Header, Ring->Data, AcDecal::NativeMessageDataBytes, &Reader, &Record,
+			Payload.GetData(), static_cast<uint32>(Payload.Num())) == AC_MESSAGE_READ_RECORD)
+		{
+			FMemory::Memcpy(&Notice, Payload.GetData(), sizeof(Notice));
+			if (Notice.Kind == AcDecal::ENotice::ServerChatLine && Notice.ObjectId == Offer)
+			{
+				OutUnits = static_cast<int32>((Record.payload_bytes - sizeof(Notice) - sizeof(ChatType)) / sizeof(uint16));
+				FMemory::Memcpy(&OutLast, Payload.GetData() + Record.payload_bytes - sizeof(uint16), sizeof(OutLast));
+				return true;
+			}
+		}
+		return false;
+	};
+	FAcNativeGameplayText Listing;
+	Listing.Text = TEXT("Channels:\nGeneral\n");
+	Listing.ChatType = 0x1B;
+	const uint32 ListingOffer = Access::QueueLine(*Worker, Listing, 8.0);
+	int32 Units = 0;
+	uint16 Last = 0;
+	if (TestTrue(TEXT("a terminated line reaches the ring"), ReadLineUnits(ListingOffer, Units, Last)))
+	{
+		TestEqual(TEXT("without its own final break"), Units, Listing.Text.Len() - 1);
+		TestEqual(TEXT("ending in its last character"), Last, static_cast<uint16>(TEXT('l')));
+	}
+	FAcNativeGameplayText Long;
+	Long.Text = FString::ChrN(AcDecal::ChatTextMaxChars - 1, TEXT('a')) + FString(TEXT("\xD83D\xDE00"));
+	Long.ChatType = 0x1B;
+	const uint32 LongOffer = Access::QueueLine(*Worker, Long, 8.0);
+	if (TestTrue(TEXT("a long line reaches the ring"), ReadLineUnits(LongOffer, Units, Last)))
+	{
+		TestEqual(TEXT("cut before a split surrogate pair"), Units, static_cast<int32>(AcDecal::ChatTextMaxChars) - 1);
+		TestEqual(TEXT("so it ends in a whole character"), Last, static_cast<uint16>(TEXT('a')));
+	}
+	Access::Exchange(*Worker, EAction::ServerChatResult, Access::Player, ListingOffer, 1);
+	Access::Exchange(*Worker, EAction::ServerChatResult, Access::Player, LongOffer, 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeDecalCombatChatLineTest,
+	"Mattekar.NativeCore.Gameplay.DecalCombatChatLine", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeDecalCombatChatLineTest::RunTest(const FString&)
+{
+	using Access = FAcNativeDecalSessionTestAccess;
+	using AcDecal::EAction;
+	using AcDecal::ENotice;
+	using AcDecal::EResult;
+	TUniquePtr<FAcNativeSessionWorker> Worker = Access::MakeCharacterListWorker();
+	if (!TestNotNull(TEXT("local endpoint"), Worker.Get()))
+	{
+		return false;
+	}
+	const FString RingName = FString(AcDecal::MessagesPrefix) + Access::Endpoint(*Worker);
+	const HANDLE Mapping = OpenFileMappingW(FILE_MAP_READ, false, *RingName);
+	if (!TestTrue(TEXT("reader opens the ring"), Mapping != nullptr))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { CloseHandle(Mapping); };
+	const auto* Ring = static_cast<const AcDecal::FNativeMessageSection*>(
+		MapViewOfFile(Mapping, FILE_MAP_READ, 0, 0, sizeof(AcDecal::FNativeMessageSection)));
+	if (!TestTrue(TEXT("reader maps the ring"), Ring != nullptr))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { UnmapViewOfFile(Ring); };
+	Access::EnterWorld(*Worker);
+
+	AcMessageRingReader Reader{};
+	AcDecal::FNotice Notice{};
+	TArray<uint8> Payload;
+	const auto ReadOffer = [&]()
+	{
+		uint8 Bytes[256]{};
+		AcMessageRecord Record{};
+		while (AcMessageRing_ReadNextSized(&Ring->Header, Ring->Data, AcDecal::NativeMessageDataBytes,
+			&Reader, &Record, Bytes, sizeof(Bytes)) == AC_MESSAGE_READ_RECORD)
+		{
+			if (Record.payload_bytes < sizeof(Notice))
+			{
+				continue;
+			}
+			FMemory::Memcpy(&Notice, Bytes, sizeof(Notice));
+			if (Notice.Kind == ENotice::ServerChat || Notice.Kind == ENotice::ServerChatLine)
+			{
+				Payload.Reset(Record.payload_bytes - sizeof(Notice));
+				Payload.Append(Bytes + sizeof(Notice), Record.payload_bytes - sizeof(Notice));
+				return true;
+			}
+		}
+		return false;
+	};
+	const double Now = FPlatformTime::Seconds();
+	const auto CheckLine = [&](const auto& Packet, uint32 ExpectedColor, const TCHAR* ExpectedLine, bool bEat)
+	{
+		Access::CombatPacket(*Worker, reinterpret_cast<const uint8*>(Packet), sizeof(Packet), Now);
+		if (!TestTrue(TEXT("combat line reaches the ring"), ReadOffer())
+			|| !TestTrue(TEXT("locally formatted combat uses the line notice"), Notice.Kind == ENotice::ServerChatLine)
+			|| !TestEqual(TEXT("color and text fill the payload"), Payload.Num(),
+				static_cast<int32>(sizeof(uint32) + FCString::Strlen(ExpectedLine) * sizeof(uint16))))
+		{
+			return;
+		}
+		uint32 Color = 0;
+		FMemory::Memcpy(&Color, Payload.GetData(), sizeof(Color));
+		FString Line;
+		for (int32 Offset = sizeof(Color); Offset < Payload.Num(); Offset += sizeof(uint16))
+		{
+			uint16 Unit = 0;
+			FMemory::Memcpy(&Unit, Payload.GetData() + Offset, sizeof(Unit));
+			Line.AppendChar(static_cast<TCHAR>(Unit));
+		}
+		TestEqual(TEXT("retail combat color"), Color, ExpectedColor);
+		TestEqual(TEXT("retail combat sentence"), Line, FString(ExpectedLine));
+		TestEqual(TEXT("combat filter decision accepted"),
+			Access::Exchange(*Worker, EAction::ServerChatResult, Access::Player, Notice.ObjectId, bEat ? 1 : 0, Now),
+			EResult::Succeeded);
+	};
+
+	const uint32 Attacker[] = {0xF7B0, Access::Player, 1, 0x01B1, 0x00420001, 4, 0, 0x3FE00000, 42, 1, 8};
+	const uint32 Defender[] = {0xF7B0, Access::Player, 2, 0x01B2, 0x00420001, 1, 0, 0x3FD00000, 10, 3, 0, 0};
+	const uint32 Evasion[] = {0xF7B0, Access::Player, 3, 0x01B3, 0x00420001};
+	CheckLine(Attacker, 22, TEXT("Critical hit!  Overpower! You smash B for 42 points of bludgeoning damage!"), true);
+	CheckLine(Defender, 21, TEXT("B cuts your upper arm for 10 points of slashing damage!"), false);
+	CheckLine(Evasion, 22, TEXT("B evaded your attack."), false);
+	Access::TickServerText(*Worker, Now);
+	const TArray<FAcNativeCombatFeedback> Feedback = Access::CombatFeedback(*Worker);
+	if (TestEqual(TEXT("combat consumers receive all three events"), Feedback.Num(), 3))
+	{
+		TestTrue(TEXT("only the eaten hit is hidden in chat"), Feedback[0].bChatHidden);
+		TestEqual(TEXT("the eaten hit retains its damage"), Feedback[0].Amount, 42);
+		TestFalse(TEXT("the allowed hit shows in chat"), Feedback[1].bChatHidden);
+		TestFalse(TEXT("the allowed evasion shows in chat"), Feedback[2].bChatHidden);
+	}
+
+	// Spell drains arrive as complete Magic text. The raw offer preserves the spell name and wire color.
+	const uint32 Textbox = 0xF7E0;
+	const ANSICHAR Drain[] = "B casts Mana Drain I and drains 12 points of your mana.";
+	const uint16 TextLength = sizeof(Drain) - 1;
+	const uint32 MagicColor = 7;
+	TArray<uint8> Packet;
+	Packet.Append(reinterpret_cast<const uint8*>(&Textbox), sizeof(Textbox));
+	Packet.Append(reinterpret_cast<const uint8*>(&TextLength), sizeof(TextLength));
+	Packet.Append(reinterpret_cast<const uint8*>(Drain), TextLength);
+	Packet.SetNumZeroed(Align(Packet.Num(), 4));
+	Packet.Append(reinterpret_cast<const uint8*>(&MagicColor), sizeof(MagicColor));
+	Access::CombatPacket(*Worker, Packet.GetData(), Packet.Num(), Now);
+	if (TestTrue(TEXT("drain reaches the ring"), ReadOffer()))
+	{
+		TestTrue(TEXT("drain uses the existing raw offer"), Notice.Kind == ENotice::ServerChat);
+		TestTrue(TEXT("drain retains its original payload"), Payload.Num() == Packet.Num()
+			&& FMemory::Memcmp(Payload.GetData(), Packet.GetData(), Packet.Num()) == 0);
+	}
+
+	Access::CombatText(*Worker, 0x1B4, 'B', Now);
+	if (TestTrue(TEXT("incoming evasion reaches the ring"), ReadOffer()))
+	{
+		TestTrue(TEXT("incoming evasion keeps its existing raw offer"), Notice.Kind == ENotice::ServerChat);
+	}
+	Access::CombatText(*Worker, 0x1AD, 'B', Now);
+	if (TestTrue(TEXT("killer notification reaches the ring"), ReadOffer()))
+	{
+		TestTrue(TEXT("killer notification keeps its existing raw offer"), Notice.Kind == ENotice::ServerChat);
+	}
+	TestFalse(TEXT("every combat line was offered once"), ReadOffer());
 	return true;
 }
 
@@ -683,6 +994,30 @@ bool FAcNativeDecalAutoWieldSwapTest::RunTest(const FString&)
 	Access::SalvageInbound(*Worker, {0xF7B0, Access::Player, 3, 0x0022, Sword, Access::Player, 0, 0});
 	Access::PumpGameplay(*Worker);
 	TestTrue(TEXT("the confirmed stow continues to the dagger's wield"), Receives({0xF7B1, 2, 0x001A, Dagger, 0x00100000}));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeDecalUseHeldCasterTest,
+	"Mattekar.NativeCore.Gameplay.DecalUseHeldCaster", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeDecalUseHeldCasterTest::RunTest(const FString&)
+{
+	using Access = FAcNativeDecalSessionTestAccess;
+	constexpr uint32 Wand = 0x80001243;
+	TUniquePtr<FAcNativeSessionWorker> Worker = Access::MakeCharacterListWorker();
+	if (!TestNotNull(TEXT("the sidecar pipe opens"), Worker.Get()))
+	{
+		return false;
+	}
+	Access::EnterWorld(*Worker);
+	Access::SalvageInbound(*Worker, {AcCore::CreatePlayerMessageType, Access::Player});
+	Access::SalvageInbound(*Worker, {AcCore::CreateObjectMessageType, Access::Player, 0x11, 0, 0, 0, 0, 0, 0, 1, 6,
+		0x784F0002, 0x0031000A, 0x10, 8, 0xFFFF});
+	// A held caster with useability 1 (not directly usable).
+	Access::SalvageInbound(*Worker, {AcCore::CreateObjectMessageType, Wand, 0x11, 0, 0, 0, 0, 0, 0, 1, 0x38010,
+		0x61570004, 0x0000646E, 1, 0x8000, 0, 1, Access::Player, 0x01000000, 0x01000000});
+	TestTrue(TEXT("using the already-wielded wand succeeds without a server connection"),
+		Access::Exchange(*Worker, AcDecal::EAction::UseItem, Access::Player, Wand) == AcDecal::EResult::Succeeded);
 	return true;
 }
 

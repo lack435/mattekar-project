@@ -6,3 +6,11 @@ namespace ACSetupWizard;
 /// player reads: the failure page, or the launch-time update's dialog. Setup exits 2, and nothing
 /// is downloaded or written first.</summary>
 public class SetupRefusalException(string message) : IOException(message) { }
+
+/// <summary>The release host has no pointer for the channel (HTTP 404): nothing has been published
+/// or promoted to it yet (#7494). Choosing another channel is the fix.</summary>
+public sealed class ChannelNotPublishedException(string channel)
+    : SetupRefusalException($"Nothing is published on the {channel} channel yet; choose another channel.")
+{
+    public string Channel { get; } = channel;
+}

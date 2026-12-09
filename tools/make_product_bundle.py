@@ -198,7 +198,8 @@ DECAL_HOST_BUILD = os.path.join("tools", "decal_plugin_host", "build.ps1")
 DECAL_HOST_OUTPUT = os.path.join("out", "decal_plugin_host")
 DECAL_HOST_DIR = "DecalHost"
 DECAL_HOST_FILES = ("MattekarPlugins.exe", "MattekarPluginsNative.dll", "MattekarPluginsManaged.dll",
-                    "MattekarPlugins.exe.config", os.path.join("compat", "Inject.dll"),
+                    "MattekarPlugins.exe.config", "MattekarPluginsWine.exe", "MattekarPluginsWine.exe.config",
+                    os.path.join("compat", "Inject.dll"),
                     os.path.join("compat", "Decal.dll"))
 
 

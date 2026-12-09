@@ -29,6 +29,7 @@ public:
 		SHADER_PARAMETER(uint32, QuantizeDiffuse)
 		SHADER_PARAMETER(uint32, UsePrelitDiffuse)
 		SHADER_PARAMETER(uint32, DrawBackdrop)
+		SHADER_PARAMETER(uint32, LandscapeDetail)
 		SHADER_PARAMETER(uint32, FirstVertex)
 	END_SHADER_PARAMETER_STRUCT()
 };
@@ -96,6 +97,10 @@ static FRHISamplerState* OriginalViewSampler(const AcOriginalView::FDraw& Draw,
 	if (Draw.bDistanceFieldText)
 	{
 		return TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+	}
+	if (Draw.Blend == AcOriginalView::EBlend::LandscapeDetail)
+	{
+		return OriginalViewSamplerForAddress<AM_Wrap>(AcOriginalView::ETextureFiltering::Trilinear);
 	}
 	if (Draw.bClampTexture || Draw.bRetailClipmapSampling || Draw.SkyLayer == ESkyLayer::Dome ||
 		(Draw.bTerrain && !Draw.bTerrainWrap))
@@ -181,6 +186,7 @@ static FRHIBlendState* OriginalViewBlend(AcOriginalView::EBlend Blend, bool bCap
 	switch (Blend)
 	{
 	case AcOriginalView::EBlend::Alpha:
+	case AcOriginalView::EBlend::LandscapeDetail:
 		return TStaticBlendState<CW_RGB, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha>::GetRHI();
 	case AcOriginalView::EBlend::PremultipliedAlpha:
 		return TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI();
@@ -301,7 +307,7 @@ uint32 AcOriginalView::Draw(FRHICommandListImmediate& Commands, FRHITexture* Tar
 				{
 					Pipeline.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
 				}
-				else if (Draw.Blend == EBlend::Detail)
+				else if (Draw.Blend == EBlend::Detail || Draw.Blend == EBlend::LandscapeDetail)
 				{
 					Pipeline.DepthStencilState = TStaticDepthStencilState<true, CF_GreaterEqual>::GetRHI();
 				}
@@ -332,6 +338,7 @@ uint32 AcOriginalView::Draw(FRHICommandListImmediate& Commands, FRHITexture* Tar
 				Vertex.QuantizeDiffuse = Draw.bTerrain ? 1u : 0u;
 				Vertex.UsePrelitDiffuse = Draw.bPrelit ? 1u : 0u;
 				Vertex.DrawBackdrop = Draw.bBackdrop ? 1u : 0u;
+				Vertex.LandscapeDetail = Draw.Blend == EBlend::LandscapeDetail ? 1u : 0u;
 				Vertex.FirstVertex = Draw.FirstVertex;
 				SetShaderParameters(List, VertexShader, VertexShader.GetVertexShader(), Vertex);
 
@@ -360,7 +367,8 @@ uint32 AcOriginalView::Draw(FRHICommandListImmediate& Commands, FRHITexture* Tar
 				Pixel.PortalWindows = Pass->PortalWindows;
 				Pixel.PortalEdges = Pass->PortalEdges;
 				Pixel.SurfaceSampler = OriginalViewSampler(Draw, Frame.TextureFiltering);
-				Pixel.TextureMipBias = Frame.TextureFiltering == ETextureFiltering::Sharp ? -1.4f : 0.0f;
+				Pixel.TextureMipBias = Frame.TextureFiltering == ETextureFiltering::Sharp &&
+					Draw.Blend != EBlend::LandscapeDetail ? -1.4f : 0.0f;
 				Pixel.TextureScale = Draw.TextureScale;
 				Pixel.InverseViewportSize = FVector2f(1.0f / Frame.Size.X, 1.0f / Frame.Size.Y);
 				Pixel.FirstPortalWindow = Draw.Windows.First;

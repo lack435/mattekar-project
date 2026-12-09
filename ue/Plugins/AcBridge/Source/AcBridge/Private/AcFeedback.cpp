@@ -358,12 +358,15 @@ bool AcFeedback::FRedactor::SummarizeDecalHostLine(const FString& Line, FString&
 	}
 	const FString Head = Line.Left(At + Category.Len()) + Verbosity;
 
-	// A plugin or service that failed to start (PluginLifecycle.cs AnnounceFailure): its name, CLSID and HRESULT, and of
-	// the exception after them only its type and a missing assembly.
-	// A service with no display name goes by its braced CLSID (ServiceLifecycle.cs ServiceName).
-	static const FRegexPattern FailedComponent(TEXT("^((?:plugin|service) ")
+	// A plugin or service that failed to start (PluginLifecycle.cs AnnounceFailure), or a network filter that failed on
+	// a message (HostServices.h NetService::Report): its name, CLSID and HRESULT, and of the exception after them only
+	// its type and a missing assembly (a failed message's text after it is the filter's own, and is dropped).
+	// A service or filter with no display name goes by its braced CLSID (ServiceLifecycle.cs ServiceName, Program.cs).
+	static const FRegexPattern FailedComponent(TEXT("^((?:(?:plugin|service) ")
 		TEXT("(?:[A-Za-z0-9][A-Za-z0-9 ._()+'-]{0,63}|\\{[0-9A-Fa-f-]{36}\\}) \\{[0-9A-Fa-f-]{36}\\}: failed to start ")
-		TEXT("\\(0x[0-9A-Fa-f]{8}\\))(?:; skipped, the others still start\\. ?)?"));
+		TEXT("|filter (?:[A-Za-z0-9][A-Za-z0-9 ._()+'-]{0,63}|\\{[0-9A-Fa-f-]{36}\\}) \\{[0-9A-Fa-f-]{36}\\}: failed on a message )")
+		TEXT("\\(0x[0-9A-Fa-f]{8}\\)(?: of type 0x[0-9A-Fa-f]{1,8})?)")
+		TEXT("(?:; skipped, the others still (?:start|see it)\\.(?: Its later failures are not reported\\.)? ?)?"));
 	FRegexMatcher FailedMatcher(FailedComponent, Text);
 	if (FailedMatcher.FindNext())
 	{
@@ -406,6 +409,9 @@ bool AcFeedback::FRedactor::SummarizeDecalHostLine(const FString& Line, FString&
 		TEXT("Could not create the Decal plugin host's stop event"), TEXT("Could not start the Decal plugin host"),
 		TEXT("Could not locate the Decal sidecar executable"), TEXT("Could not mark the guarded Decal child: "),
 		TEXT("Could not start the Decal sidecar: "), TEXT("Could not prepare the Decal sidecar address range: "),
+		TEXT("Could not resume the Decal sidecar: "), TEXT("Retrying the Decal sidecar with the Wine address layout"),
+		TEXT("Decal sidecar startup blocked by Wine address layout"), TEXT("Decal sidecar address conflict: "),
+		TEXT("Decal sidecar address query failed: "),
 		TEXT("plugins: restart for the next character"), TEXT("sidecar pid="), TEXT("the failed-plugin notice was not queued: "),
 		TEXT("CLR host failed: "), TEXT("retail image reservation failed: "), TEXT("managed surrogate activation: "),
 		TEXT("managed surrogate CreateInstance: "), TEXT("native plugin activation: "), TEXT("native IPlugin2.Initialize: "),
@@ -468,6 +474,24 @@ TArray<FString> AcFeedback::FRedactor::RedactLog(const FString& LogText) const
 	}
 	Algo::Reverse(Kept);
 	return Kept;
+}
+
+TArray<uint8> AcFeedback::BuildDecalHostExcerpt(const FRedactor& Redactor, const TArray<FString>& Lines)
+{
+	FString Text;
+	for (const FString& Line : Lines)
+	{
+		if (FRedactor::ShouldDropLine(Line))
+		{
+			continue;
+		}
+		Text += Redactor.Redact(Line.Left(MaximumLogLineCharacters));
+		Text += TEXT("\n");
+	}
+	TArray<uint8> Bytes;
+	const FTCHARToUTF8 Utf8(*Text, Text.Len());
+	Bytes.Append(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length());
+	return Bytes;
 }
 
 int64 AcFeedback::LocalUtcOffsetSeconds()

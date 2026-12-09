@@ -147,6 +147,9 @@ public:
 	 *  wide Olthoi room generator (#4432); the resident set is untouched. False when not bin-backed or
 	 *  on an I/O failure; a block without interiors is an empty snapshot. */
 	bool SnapshotEnvCellBlock(uint32 LandblockWord, TArray<TPair<uint32, FAcEnvCell>>& OutCells) const;
+	/** Snapshot the live map's connected area. Pending DDD records defer the snapshot. */
+	bool SnapshotNativeDungeonMap(uint32 LandblockWord, uint16 StartCell,
+		TArray<TPair<uint32, FAcEnvCell>>& OutCells, bool& bOutPending);
 	/** Authoring preview: retire every streamed EnvCell; the next ticks build them again, dressed afresh. */
 	void RebuildEnvCells();
 	/** The authored placement record of one cell (landblock-local AC metres), or null. */
@@ -841,12 +844,16 @@ private:
 	// per-block index. Used by TickDomain to gate outdoor interior streaming.
 	bool BlockHasBuildingCells(uint32 LandblockWord) const
 	{
+		if (BuildingCellsByBlock.Contains(LandblockWord))
+		{
+			return true;
+		}
 		if (EnvCellsBin.IsBacked())
 		{
 			const FAcPlacementBin::FSpan* Span = EnvCellsBin.Table.Find(LandblockWord);
 			return Span != nullptr && Span->bHasBuildings;
 		}
-		return BuildingCellsByBlock.Contains(LandblockWord);
+		return false;
 	}
 	// Packed placement blobs (whole-world manifests; datpipe PlacementBin.cs). The offset table is
 	// loaded at Initialize; per-block payloads are parsed on stream-in into the SAME maps the JSON
@@ -858,6 +865,10 @@ private:
 	const TArray<FAcScenePlacement>* ResolvePlacementBlock(uint32 LandblockWord,
 		const FAcPlacementBin& Bin, TMap<uint32, TArray<FAcScenePlacement>>& Cache);
 	void EnsureEnvCellBlockLoaded(uint32 LandblockWord);
+	void RefreshWorldDatOverlay();
+	void RestoreWorldDatEnvCells();
+	void ApplyWorldDatEnvCell(uint32 Id);
+	void SetWorldDatEnvCell(uint32 Id, TOptional<FAcEnvCell> Cell);
 	/** One block's EnvCell records from the bin, keyed by cell index, without touching the resident
 	 *  set. False on an I/O failure; OutDeclared is the block's record count (0: no interiors). */
 	bool ReadEnvCellBlock(uint32 LandblockWord, TArray<TPair<uint16, FAcEnvCell>>& OutCells,
@@ -1213,6 +1224,10 @@ private:
 	/** full cell id (landblock<<16 | cellIdx) -> cell geometry/placement/PVS (landblock_envcells.json,
 	 *  or parsed per landblock from landblock_envcells.bin when bin-backed). */
 	TMap<uint32, FAcEnvCell> EnvCellsByCell;
+	TMap<uint32, TOptional<FAcEnvCell>> OverriddenEnvCells;
+	uint64 WorldDatOverlayGeneration = 0;
+	uint64 PendingDungeonMapGeneration = 0;
+	uint32 PendingDungeonMapStart = 0;
 	/** landblock words currently parsed into EnvCellsByCell (bin mode only; bounds the resident set). */
 	TSet<uint32> LoadedEnvCellBlocks;
 	/** landblock word (0xXXYY) -> the SeenOutside surface-building cell indices in that block. Filled

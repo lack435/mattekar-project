@@ -717,7 +717,7 @@ void FAcNativeSessionWorker::HandleRoomChat(const uint8* Data, size_t Size)
 	if (!bCloseRequested.load() && AcDecodeNativeRoomChat(ChatRooms, Data, Size, Line) &&
 		!IsChatSquelchedLocked(Line, true))
 	{
-		AppendUiEvent({MoveTemp(Line)});
+		PublishServerChatLocked({MoveTemp(Line)}, Data, Size, FPlatformTime::Seconds());
 	}
 }
 

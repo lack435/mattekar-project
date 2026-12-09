@@ -450,7 +450,7 @@ struct TAcNativeSessionWorkerTestAccess<FAcNativeRouteTestAccessTag>
 	}
 	static AcDecal::EResult ShowDecalText(FAcNativeSessionWorker& Worker, uint32 Color, uint32 Flags, const TCHAR* Text)
 	{
-		return Worker.ShowDecalText(Color, Flags, Text);
+		return Worker.ShowDecalText(Color, 0, Flags, Text);
 	}
 	static TArray<FAcNativeGameplayText> GameplayText(const FAcNativeSessionWorker& Worker)
 	{

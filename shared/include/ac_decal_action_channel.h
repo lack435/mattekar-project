@@ -7,13 +7,13 @@
 // Requests carry typed arguments only. The native session creates all outgoing game messages.
 namespace AcDecal
 {
-	// v25 adds a plugin's held motions. Request and message-ring layouts stay unchanged.
-	inline constexpr uint32_t ActionVersion = 25;
+	// v26 adds the ServerChatLine notice. Request and message-ring layouts stay unchanged.
+	inline constexpr uint32_t ActionVersion = 26;
 	inline constexpr uint64_t ActionTimeoutMilliseconds = 17000;
-	inline constexpr wchar_t ActionsPrefix[] = L"\\\\.\\pipe\\Mattekar.Decal.Actions.v25.";
+	inline constexpr wchar_t ActionsPrefix[] = L"\\\\.\\pipe\\Mattekar.Decal.Actions.v26.";
 	// The native session's command endpoint (re/wire/native-command-endpoint.md): the same request and
 	// reply messages, RunCommand only, open in every native session without Decal. It carries ActionVersion.
-	inline constexpr wchar_t CommandsPrefix[] = L"\\\\.\\pipe\\Mattekar.Commands.v25.";
+	inline constexpr wchar_t CommandsPrefix[] = L"\\\\.\\pipe\\Mattekar.Commands.v26.";
 	// v5 adds a selection snapshot after the ring data (ac_decal_message_ring.h). v6 grows the ring
 	// data to NativeMessageDataBytes. v7 adds the replay log. v8 appends the game clock. v9 appends the busy state.
 	inline constexpr wchar_t MessagesPrefix[] = L"Local\\Mattekar.Decal.Messages.v9.";
@@ -35,9 +35,16 @@ namespace AcDecal
 		// Offer sequence in ObjectId, followed by the original server application message.
 		// This asks for ChatBoxMessage only; it is not another network-filter dispatch.
 		ServerChat,
+		// A chat line the session prints that no ServerChat message carries in Decal's form (emotes,
+		// channel and chat room speech, error sentences): ObjectId carries the offer sequence, a u32
+		// retail chat type follows, then the finished line as UTF-16LE, 1 to ChatTextMaxChars characters,
+		// without its final line break (a multi-line text keeps its inner ones). It is answered with
+		// ServerChatResult as ServerChat is.
+		ServerChatLine,
 	};
 	inline constexpr uint32_t ChatCommandMaxChars = 256;
 	static_assert(static_cast<uint32_t>(ENotice::ChatClick) == 3, "Decal notice numbers are append-only");
+	static_assert(static_cast<uint32_t>(ENotice::ServerChatLine) == 5, "Decal notice numbers are append-only");
 
 	// Decal's IACHooks BusyState values, as the installed Decal.Adapter documentation lists them.
 	enum class EBusyState : uint32_t

@@ -5,6 +5,8 @@
 #include "AcCharacterDomain.h"
 #include "AcCharacterModel.h"
 #include "AcItemTooltipText.h"
+#include "AcNativeItemDetailProjection.h"
+#include "AcNativeUiEvent.h"
 #include "AcUiInventoryModel.h"
 #include "AcUiModelTestAccess.h"
 #include "Kit/AcUiRichTooltip.h"
@@ -53,6 +55,46 @@ namespace AcItemExamineLinesTests
 		FAcUiModelTestAccess::SetCharacter(*Domain->GetModel(), 80, 0, 0, 0, {}, {}, {Shield}, {}, {});
 		return Domain->GetModel();
 	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeShieldProfileTest,
+	"Mattekar.UI.ItemExamineLines.NativeShieldProfile",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeShieldProfileTest::RunTest(const FString&)
+{
+	using namespace AcItemExamineLinesTests;
+	FAcNativeAppraisal Appraisal;
+	Appraisal.Profile.WireSuccess = 1;
+	Appraisal.Profile.Integers.Entries = {{25, 30}, {28, 180}};
+	Appraisal.ItemType = 2;
+	Appraisal.ValidLocations = 0x200000;
+	const AcCore::FClientRuleProfile& Rules = AcCore::FindClientRuleProfile("darkdestiny.xyz", 9000);
+	const FAcUiInventoryItem Item;
+	FAcUiInventoryDetail Detail = Appraised();
+	Detail.AppraisalPresentMask = AcAppraisalField::ArmorLevel;
+	Detail.ArmorLevel = 180;
+	AcItemExamineLines::FContext Context{Item, &Detail, nullptr, nullptr,
+		CharacterWithShield(100, EAcCharacterAdvancementClass::Trained)};
+	Context.bRetailExamination = true;
+	Detail.Extras = AcProjectNativeItemDetail(Appraisal, 1).Extras;
+	FAcUiRichTooltipContent Out;
+	AcItemExamineLines::AppendWeapon(Context, Out);
+	TestEqual(TEXT("Retail uses the appraisal's armor level"), RowValue(Out, TEXT("Base Shield Level")), FString(TEXT("180")));
+
+	Detail.Extras = AcProjectNativeItemDetail(Appraisal, 1, Rules).Extras;
+	Out = {};
+	AcItemExamineLines::AppendWeapon(Context, Out);
+	TestEqual(TEXT("Dark Destiny uses item level"), RowValue(Out, TEXT("Base Shield Level")), FString(TEXT("30")));
+	TestEqual(TEXT("The effective value caps at the profiled base"),
+		RowValue(Out, TEXT("Effective Shield Level ")), FString(TEXT("30 (with Shield skill)")));
+
+	Appraisal.Profile.Integers.Entries.erase(25);
+	Detail.Extras = AcProjectNativeItemDetail(Appraisal, 1, Rules).Extras;
+	Out = {};
+	AcItemExamineLines::AppendWeapon(Context, Out);
+	TestEqual(TEXT("No item level yields the standalone coverage note"), Out.ToText().ToString(), FString(TEXT("Covers Front")));
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcItemExamineLinesCoverageTest,

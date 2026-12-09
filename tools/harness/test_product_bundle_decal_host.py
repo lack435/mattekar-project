@@ -29,6 +29,8 @@ class DecalHostCopyTests(unittest.TestCase):
             self.assertEqual(shipped, sorted(make_product_bundle.DECAL_HOST_FILES))
             self.assertEqual((host / "compat" / "Decal.dll").read_text(encoding="ascii"),
                              os.path.join("compat", "Decal.dll"))
+            self.assertTrue((host / "MattekarPluginsWine.exe").is_file())
+            self.assertTrue((host / "MattekarPluginsWine.exe.config").is_file())
 
     def test_a_build_missing_a_runtime_file_stops_the_bundle(self):
         with tempfile.TemporaryDirectory() as temporary:

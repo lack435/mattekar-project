@@ -1,5 +1,6 @@
 #include "AcPlayerMovementDat.h"
 
+#include "AcCore/AcDatOverlay.h"
 #include "AcDatReader.h"
 
 #include <algorithm>
@@ -14,6 +15,8 @@ namespace AcCore
 
 	bool FPlayerMovementDat::Open(const std::filesystem::path& Directory)
 	{
+		CellOverlayGeneration = GetDatOverlayGeneration(EDatOverlayFile::Cell);
+		UpdatedCellRecords.clear();
 		std::vector<uint8_t> Bytes;
 		if (!Portal.Open(Directory / "client_portal.dat") || !Cells.Open(Directory / "client_cell_1.dat") ||
 			!Portal.ReadBytes(RegionId, Bytes))
@@ -169,13 +172,16 @@ namespace AcCore
 	bool FPlayerMovementDat::PrepareCell(uint32_t CellId)
 	{
 		const uint32_t Block = CellId & 0xFFFF0000u;
-		if (Block != CenterBlock)
+		const bool bRecordsChanged = RefreshCellRecords(Block);
+		if (Block != CenterBlock || bRecordsChanged)
 		{
 			CenterBlock = Block;
 			World.emplace(Heights);
 			CollisionObjects.ChangeWorld(*World);
 			ResidentBlocks.clear();
 			ResidentCells.clear();
+			MissingBlockInfo.clear();
+			CellDependencies.clear();
 			ResidentSoundPlacements.clear();
 			Environments.clear();
 			const int32_t CenterX = static_cast<int32_t>(Block >> 24);
@@ -189,7 +195,68 @@ namespace AcCore
 			}
 			CollisionObjects.Populate();
 		}
+		const uint32_t Number = CellId & 0xFFFFu;
+		if (Number > 0 && Number <= 64 && !ResidentBlocks.count(Block))
+		{
+			RequestMissingCell(Block | HeightsSuffix);
+		}
+		if (MissingBlockInfo.count(Block))
+		{
+			const EWorldDatRequest Info = RequestWorldDatRecord(Block | BlockInfoSuffix);
+			if (Number <= 64 && Info != EWorldDatRequest::Unavailable)
+			{
+				return false;
+			}
+		}
+		if (Number >= 0x100u && Number < BlockInfoSuffix && !ResidentCells.count(CellId))
+		{
+			RequestMissingCell(CellId);
+		}
+		if (const auto Dependencies = CellDependencies.find(CellId); Dependencies != CellDependencies.end())
+		{
+			for (uint16_t Destination : Dependencies->second)
+			{
+				if (Destination >= 0x100u && Destination < BlockInfoSuffix && !ResidentCells.count(Block | Destination))
+				{
+					RequestMissingCell(Block | Destination);
+				}
+			}
+		}
 		return HasResidentCell(CellId);
+	}
+
+	bool FPlayerMovementDat::RefreshCellRecords(uint32_t Block)
+	{
+		if (GetDatOverlayGeneration(EDatOverlayFile::Cell) == CellOverlayGeneration)
+		{
+			return false;
+		}
+		const FDatOverlayChanges Changes = CollectDatOverlayChanges(EDatOverlayFile::Cell, CellOverlayGeneration);
+		CellOverlayGeneration = Changes.Generation;
+		bool bResidentChanged = false;
+		for (const uint32_t Id : Changes.Ids)
+		{
+			UpdatedCellRecords.insert(Id);
+			const int32_t DeltaX = static_cast<int32_t>(Id >> 24) - static_cast<int32_t>(Block >> 24);
+			const int32_t DeltaY = static_cast<int32_t>((Id >> 16) & 0xFF) - static_cast<int32_t>((Block >> 16) & 0xFF);
+			bResidentChanged |= std::abs(DeltaX) <= 1 && std::abs(DeltaY) <= 1;
+		}
+		return bResidentChanged;
+	}
+
+	bool FPlayerMovementDat::ReadCellRecord(uint32_t Id, std::vector<uint8_t>& OutBytes) const
+	{
+		return UpdatedCellRecords.count(Id)
+			? ReadWorldDatOverlayRecord(Id, OutBytes) == EDatOverlayRecord::Available
+			: Cells.ReadBytes(Id, OutBytes);
+	}
+
+	void FPlayerMovementDat::RequestMissingCell(uint32_t Id) const
+	{
+		if (UpdatedCellRecords.count(Id) || !Cells.FindEntry(Id))
+		{
+			RequestWorldDatRecord(Id);
+		}
 	}
 
 	bool FPlayerMovementDat::HasResidentCell(uint32_t CellId) const
@@ -203,7 +270,7 @@ namespace AcCore
 	{
 		std::vector<uint8_t> Bytes;
 		FDatEnvCell Cell;
-		if (!Cells.ReadBytes(Id, Bytes) || !DecodeDatEnvCell(Bytes.data(), Bytes.size(), Cell))
+		if (!ReadCellRecord(Id, Bytes) || !DecodeDatEnvCell(Bytes.data(), Bytes.size(), Cell) || Cell.Id != Id)
 		{
 			return;
 		}
@@ -219,6 +286,15 @@ namespace AcCore
 			World->AddEnvironment(std::move(Environment));
 		}
 		ResidentCells.insert(Id);
+		std::vector<uint16_t>& Dependencies = CellDependencies[Id];
+		Dependencies = Cell.VisibleCells;
+		for (const FDatCellPortal& Opening : Cell.Portals)
+		{
+			if ((Opening.Flags & 4u) == 0)
+			{
+				Dependencies.push_back(Opening.OtherCellId);
+			}
+		}
 		for (size_t Index = 0; Index < Cell.StaticObjects.size(); ++Index)
 		{
 			AddStaticPlacement(Id, Id, static_cast<uint32_t>(Index), Cell.StaticObjects[Index]);
@@ -247,6 +323,8 @@ namespace AcCore
 	void FPlayerMovementDat::AddBuilding(uint32_t CellId, const FDatStaticObject& Building,
 		const std::vector<uint16_t>& Entrances)
 	{
+		std::vector<uint16_t>& Dependencies = CellDependencies[CellId];
+		Dependencies.insert(Dependencies.end(), Entrances.begin(), Entrances.end());
 		for (uint16_t Destination : Entrances)
 		{
 			const uint32_t InteriorId = (CellId & 0xFFFF0000u) | Destination;
@@ -274,22 +352,44 @@ namespace AcCore
 		}
 	}
 
+	void FPlayerMovementDat::AddBlockCells(uint32_t Block)
+	{
+		for (auto Cell = std::lower_bound(CellIds.begin(), CellIds.end(), Block | 0x100u);
+			Cell != CellIds.end() && *Cell < (Block | BlockInfoSuffix); ++Cell)
+		{
+			AddCell(*Cell);
+		}
+		for (auto Cell = UpdatedCellRecords.lower_bound(Block | 0x100u);
+			Cell != UpdatedCellRecords.end() && *Cell < (Block | BlockInfoSuffix); ++Cell)
+		{
+			if (!Cells.FindEntry(*Cell))
+			{
+				AddCell(*Cell);
+			}
+		}
+	}
+
 	void FPlayerMovementDat::AddBlock(uint32_t Block)
 	{
 		std::vector<uint8_t> Bytes;
 		FDatLandBlock Land;
-		const bool bHasLand = Cells.ReadBytes(Block | HeightsSuffix, Bytes) &&
-			DecodeDatLandBlock(Bytes.data(), Bytes.size(), Land);
+		const bool bHasLand = ReadCellRecord(Block | HeightsSuffix, Bytes) &&
+			DecodeDatLandBlock(Bytes.data(), Bytes.size(), Land) && Land.Id == (Block | HeightsSuffix);
 		if (bHasLand)
 		{
 			ResidentBlocks.insert(Block);
 			World->AddLandBlock(Land);
 		}
 		std::array<bool, 64> BuildingCells{};
-		if (!Cells.ReadBytes(Block | BlockInfoSuffix, Bytes))
+		if (!ReadCellRecord(Block | BlockInfoSuffix, Bytes))
 		{
+			AddBlockCells(Block);
 			if (bHasLand)
 			{
+				if (Land.bHasObjects && (UpdatedCellRecords.count(Block | BlockInfoSuffix) || !Cells.FindEntry(Block | BlockInfoSuffix)))
+				{
+					MissingBlockInfo.insert(Block);
+				}
 				AddScenery(Land, BuildingCells);
 			}
 			return;
@@ -309,12 +409,7 @@ namespace AcCore
 					static_cast<uint32_t>(Index), Object);
 			}
 		}
-		for (auto Cell = std::lower_bound(CellIds.begin(), CellIds.end(), Block | 0x100u);
-			Cell != CellIds.end() && *Cell < (Block | BlockInfoSuffix); ++Cell)
-		{
-			AddCell(*Cell);
-		}
-
+		AddBlockCells(Block);
 		const uint32_t BuildingFlags = Reader.U32();
 		const size_t BuildingCount = Reader.Count(BuildingFlags & 0xFFFF, 40);
 		for (size_t Index = 0; Index < BuildingCount && Reader.IsValid(); ++Index)

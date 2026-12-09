@@ -3,6 +3,7 @@
 #include "AcOriginalViewUiLayout.h"
 
 #include "AcCore/AcDatContainer.h"
+#include "AcCore/AcDatOverlay.h"
 #include "AcCore/AcPhysicsDat.h"
 #include "Util/AcFrameMath.h"
 
@@ -176,6 +177,7 @@ public:
 
 private:
 	const FDatEnvCell* FindCell(uint32 CellId);
+	bool ReadCellRecord(uint32 Id, std::vector<uint8>& OutBytes) const;
 	const FDatCellStruct* FindShape(const FDatEnvCell& Cell);
 	const TArray<FOriginalViewEntrance>& FindEntrances(uint32 Block);
 	void LoadBuilding(uint32 Block, const FDatBuilding& Building, TArray<FOriginalViewEntrance>& OutEntrances);
@@ -203,6 +205,8 @@ private:
 	TMap<uint32, TArray<FOriginalViewEntrance>> Entrances;
 	uint32 CacheBlock = MAX_uint32;
 	uint32 LastViewerCell = 0;
+	uint64 OverlayGeneration = 0;
+	bool bUseWorldDatOverlay = false;
 	bool bTriedOpen = false;
 };
 
@@ -256,7 +260,7 @@ AcOriginalView::FIndoor::FSource::EOpenState AcOriginalView::FIndoor::FSource::O
 			PendingFiles = Async(EAsyncExecution::ThreadPool, [Dat]() -> TUniquePtr<FFiles>
 			{
 				TUniquePtr<FFiles> Opened = MakeUnique<FFiles>();
-				if (!Opened->Cell.Open(*(Dat / TEXT("client_cell_1.dat"))) ||
+				if (!Opened->Cell.OpenInstalled(*(Dat / TEXT("client_cell_1.dat"))) ||
 					!Opened->Portal.Open(*(Dat / TEXT("client_portal.dat"))))
 				{
 					return nullptr;
@@ -276,6 +280,19 @@ AcOriginalView::FIndoor::FSource::EOpenState AcOriginalView::FIndoor::FSource::O
 	return Files ? EOpenState::Ready : EOpenState::Unavailable;
 }
 
+bool AcOriginalView::FIndoor::FSource::ReadCellRecord(uint32 Id, std::vector<uint8>& OutBytes) const
+{
+	if (bUseWorldDatOverlay)
+	{
+		const AcCore::EDatOverlayRecord Record = AcCore::ReadWorldDatOverlayRecord(Id, OutBytes);
+		if (Record != AcCore::EDatOverlayRecord::Absent)
+		{
+			return Record == AcCore::EDatOverlayRecord::Available;
+		}
+	}
+	return Files->Cell.ReadBytes(Id, OutBytes);
+}
+
 const FDatEnvCell* AcOriginalView::FIndoor::FSource::FindCell(uint32 CellId)
 {
 	if (const TUniquePtr<FDatEnvCell>* Existing = Cells.Find(CellId))
@@ -284,7 +301,7 @@ const FDatEnvCell* AcOriginalView::FIndoor::FSource::FindCell(uint32 CellId)
 	}
 	std::vector<uint8_t> Bytes;
 	TUniquePtr<FDatEnvCell> Cell = MakeUnique<FDatEnvCell>();
-	if (!Files->Cell.ReadBytes(CellId, Bytes) || !AcCore::DecodeDatEnvCell(Bytes.data(), Bytes.size(), *Cell))
+	if (!ReadCellRecord(CellId, Bytes) || !AcCore::DecodeDatEnvCell(Bytes.data(), Bytes.size(), *Cell) || Cell->Id != CellId)
 	{
 		Cell.Reset();
 	}
@@ -365,7 +382,7 @@ const TArray<FOriginalViewEntrance>& AcOriginalView::FIndoor::FSource::FindEntra
 	TArray<FOriginalViewEntrance>& Result = Entrances.Add(Block);
 	std::vector<uint8_t> Bytes;
 	std::vector<FDatBuilding> Buildings;
-	if (Files->Cell.ReadBytes((Block << 16) | 0xfffeu, Bytes) &&
+	if (ReadCellRecord((Block << 16) | 0xfffeu, Bytes) &&
 		AcCore::DecodeDatBuildingEntrances(Bytes.data(), Bytes.size(), Buildings))
 	{
 		for (const FDatBuilding& Building : Buildings)
@@ -584,12 +601,33 @@ bool AcOriginalView::FIndoor::FSource::Build(uint32 PlayerCell, uint32 ViewerCel
 	const int32 CenterX = FMath::FloorToInt(CameraMeters.X / AcUtil::AcLandblockMeters);
 	const int32 CenterY = FMath::FloorToInt(CameraMeters.Y / AcUtil::AcLandblockMeters);
 	const uint32 CameraBlock = (FMath::Clamp(CenterX, 0, 254) << 8) | FMath::Clamp(CenterY, 0, 254);
-	if (CacheBlock != CameraBlock)
+	const bool bNativeOverlay = AcCore::AreWorldDatRequestsEnabled();
+	if (CacheBlock != CameraBlock || bUseWorldDatOverlay != bNativeOverlay)
 	{
 		CacheBlock = CameraBlock;
 		Cells.Reset();
 		Shapes.Reset();
 		Entrances.Reset();
+	}
+	bUseWorldDatOverlay = bNativeOverlay;
+	if (bUseWorldDatOverlay && AcCore::GetDatOverlayGeneration(AcCore::EDatOverlayFile::Cell) != OverlayGeneration)
+	{
+		const AcCore::FDatOverlayChanges Changes =
+			AcCore::CollectDatOverlayChanges(AcCore::EDatOverlayFile::Cell, OverlayGeneration);
+		OverlayGeneration = Changes.Generation;
+		if (Changes.bReset)
+		{
+			Cells.Reset();
+			Entrances.Reset();
+		}
+		for (uint32 Id : Changes.Ids)
+		{
+			Cells.Remove(Id);
+			if ((Id & 0xFFFFu) == 0xFFFEu)
+			{
+				Entrances.Remove(Id >> 16);
+			}
+		}
 	}
 	TArray<uint32, TInlineAllocator<9>> NearbyBlocks;
 	TArray<uint32, TInlineAllocator<25>> LandscapeBlocks;

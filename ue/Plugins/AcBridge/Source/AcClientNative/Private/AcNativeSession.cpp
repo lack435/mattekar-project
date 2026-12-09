@@ -26,6 +26,7 @@
 #include "Sockets.h"
 
 #include "AcCore/AcLoginMessages.h"
+#include "AcCore/AcClientRuleProfile.h"
 #include "AcCore/AcPhysicsMessages.h"
 #include "AcCore/AcPlayerMovement.h"
 #include "AcCore/AcPlayerDescription.h"
@@ -90,7 +91,9 @@ static AcCore::FTransportEndpoint ToEndpoint(const FInternetAddr& Address)
 
 FAcNativeSessionWorker::FAcNativeSessionWorker(ISocketSubsystem& InSockets, const FString& InHost, uint16 InPort,
 	const FString& InAccount, FString& InOutPassword, const FString& InDatDirectory, bool bInDecalEndpoint)
-	: Sockets(InSockets), Host(InHost), Port(InPort), Account(InAccount), DatDirectory(InDatDirectory),
+	: Sockets(InSockets), Host(InHost), Port(InPort),
+	  ClientRules(AcCore::FindClientRuleProfile(TCHAR_TO_UTF8(*InHost), InPort)),
+	  Account(InAccount), DatDirectory(InDatDirectory),
 	  bDecalEndpoint(bInDecalEndpoint), Password(MoveTemp(InOutPassword))
 {
 }
@@ -120,6 +123,7 @@ uint32 FAcNativeSessionWorker::Run()
 		bFinished.store(true);
 	};
 	Startup.BeginLogin(Port);
+	OpenDatOverlay();
 	const FAddressInfoResult Result = Sockets.GetAddressInfo(*Host, nullptr,
 		EAddressInfoFlags::Default, FNetworkProtocolTypes::IPv4, SOCKTYPE_Datagram);
 	if (bCloseRequested.load())
@@ -155,6 +159,7 @@ uint32 FAcNativeSessionWorker::Run()
 		return 0;
 	}
 	AccountBytes.assign(AccountUtf8.Get(), AccountUtf8.Length());
+	Auth.Version = ClientRules.LogonVersion;
 	const double Now = FPlatformTime::Seconds();
 	AcCore::FTransportStep Login = Connection.BeginLogin(Server, Auth, Now);
 	ScrubBytes(Auth.ExtraData.data(), Auth.ExtraData.size());
@@ -266,6 +271,10 @@ void FAcNativeSessionWorker::Finish(EAcNativeSessionError InError)
 
 void FAcNativeSessionWorker::Publish(EAcNativeSessionPhase InPhase)
 {
+	if ((InPhase == EAcNativeSessionPhase::InWorld) != (Phase == EAcNativeSessionPhase::InWorld))
+	{
+		AcCore::EnableWorldDatRequests(InPhase == EAcNativeSessionPhase::InWorld && !bCloseRequested.load());
+	}
 	Phase = InPhase;
 	FScopeLock Lock(&UpdateMutex);
 	Startup.ObservePhase(InPhase, Error);
@@ -441,6 +450,10 @@ void FAcNativeSessionWorker::PumpRequests(double Now)
 		PumpCharacterLogoff(Now);
 		return;
 	}
+	if (Phase == EAcNativeSessionPhase::Connecting)
+	{
+		PumpDatPatch(Now);
+	}
 	if (Now >= ApplicationDeadline)
 	{
 		BeginClose(Phase == EAcNativeSessionPhase::Entering
@@ -452,6 +465,11 @@ void FAcNativeSessionWorker::PumpRequests(double Now)
 		Startup.ReportIfStalled(Now);
 		PumpMovement(Now);
 		if (Phase != EAcNativeSessionPhase::InWorld || bCloseRequested.load() || !PumpSelectionQueries())
+		{
+			return;
+		}
+		PumpWorldDatRequests();
+		if (Phase != EAcNativeSessionPhase::InWorld)
 		{
 			return;
 		}
@@ -479,6 +497,11 @@ void FAcNativeSessionWorker::PumpRequests(double Now)
 
 FAcNativeSession::FAcNativeSession() = default;
 FAcNativeSession::~FAcNativeSession() = default;
+
+const AcCore::FClientRuleProfile& FAcNativeSession::GetClientRules() const
+{
+	return Worker ? Worker->GetClientRules() : AcCore::RetailClientRules;
+}
 
 TUniquePtr<FAcNativeSession> FAcNativeSession::Start(const FString& Host, uint16 Port, const FString& Account,
 	FString& Password, const FString& DatDirectory, bool bDecalEndpoint)

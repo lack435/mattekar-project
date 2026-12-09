@@ -23,6 +23,7 @@ namespace AcOriginalView
 		AdditiveAlpha,
 		AdditiveInverseAlpha,
 		Detail,
+		LandscapeDetail,
 	};
 
 	enum class ESkyLayer : uint8
@@ -128,6 +129,7 @@ namespace AcOriginalView
 		uint8 EnvironmentMipReduction = 0;
 		FDetailTexture BuildingDetail;
 		FDetailTexture EnvironmentDetail;
+		FDetailTexture LandscapeDetail;
 		bool bMultiPassAlpha = false;
 		bool bActorFogValid = false;
 		/** Clear to transparent and keep premultiplied coverage for a figure composited into the UI. */

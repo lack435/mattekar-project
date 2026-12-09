@@ -40,7 +40,11 @@ struct FAcNativeCombatFeedback
 	int32 HitPart = -1;
 	uint32 AttackConditions = 0;
 	uint32 Vital = AC_UI_VITAL_HEALTH;
+	bool bChatHidden = false;
 };
+
+/** The combat log sentence, without its terminating line break. */
+ACCLIENTNATIVE_API FString AcFormatCombatLine(const FAcNativeCombatFeedback& Hit);
 
 /** A native command accepted after the Decal offer; UE owns the renderer's FPS display. */
 struct FAcNativeFrameRateToggle

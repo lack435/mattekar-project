@@ -2,6 +2,7 @@
 
 #include "AcCore/AcByteReader.h"
 #include "AcDatInflate.h"
+#include "AcDatOverlayIndex.h"
 #include <algorithm>
 #include <array>
 #include <utility>
@@ -13,9 +14,12 @@ namespace AcCore
 	static constexpr size_t NodeEntryLimit = 61;
 	static constexpr size_t NodeSize = NodeChildCount * 4 + 4 + NodeEntryLimit * 24;
 
-	bool FDatContainer::Open(const std::filesystem::path& Path)
+	bool FDatContainer::OpenFile(const std::filesystem::path& Path, uint32_t& OutRootOffset)
 	{
 		Entries.clear();
+		OverlayOffsets.clear();
+		OverlayFile = std::ifstream();
+		OutRootOffset = 0;
 		File = std::ifstream(Path, std::ios::binary | std::ios::ate);
 		const std::streamoff End = File.tellg();
 		if (End < 0)
@@ -32,16 +36,25 @@ namespace AcCore
 		uint32_t Magic = 0;
 		uint32_t StoredBlockSize = 0;
 		const uint8_t* Unused = nullptr;
-		uint32_t RootOffset = 0;
 		Reader.ReadU32(Magic);
 		Reader.ReadU32(StoredBlockSize);
 		Reader.ReadBytes(0x18, Unused);
-		Reader.ReadU32(RootOffset);
+		Reader.ReadU32(OutRootOffset);
 		if (Magic != 0x5442 || StoredBlockSize <= 4)
 		{
 			return false;
 		}
 		BlockSize = StoredBlockSize;
+		return true;
+	}
+
+	bool FDatContainer::OpenInstalled(const std::filesystem::path& Path)
+	{
+		uint32_t RootOffset = 0;
+		if (!OpenFile(Path, RootOffset))
+		{
+			return false;
+		}
 		std::unordered_set<uint32_t> Visited;
 		if (RootOffset && !LoadDirectory(RootOffset, 0, Visited))
 		{
@@ -49,6 +62,43 @@ namespace AcCore
 			return false;
 		}
 		return true;
+	}
+
+	bool FDatContainer::Open(const std::filesystem::path& Path)
+	{
+		if (!OpenInstalled(Path))
+		{
+			return false;
+		}
+		const std::filesystem::path Overlay = MergeActiveDatOverlay(Path, Entries, OverlayOffsets);
+		if (!Overlay.empty())
+		{
+			OverlayFile = std::ifstream(Overlay, std::ios::binary);
+			if (!OverlayFile)
+			{
+				// Without its payloads the overlay's entries cannot be read; the file's own records still can.
+				for (const auto& [Id, Offset] : OverlayOffsets)
+				{
+					Entries.erase(Id);
+				}
+				OverlayOffsets.clear();
+			}
+		}
+		return true;
+	}
+
+	bool FDatContainer::ReadInstalledRecord(const std::filesystem::path& Path, uint32_t Id, std::vector<uint8_t>& OutBytes)
+	{
+		OutBytes.clear();
+		FDatContainer Dat;
+		uint32_t RootOffset = 0;
+		FDatEntry Entry{};
+		if (!Dat.OpenFile(Path, RootOffset) || !RootOffset || !Dat.SearchDirectory(RootOffset, Id, Entry))
+		{
+			return false;
+		}
+		Dat.Entries[Id] = Entry;
+		return Dat.ReadBytes(Id, OutBytes);
 	}
 
 	const FDatEntry* FDatContainer::FindEntry(uint32_t Id) const
@@ -73,7 +123,7 @@ namespace AcCore
 		OutBytes.clear();
 		const FDatEntry* Entry = FindEntry(Id);
 		std::vector<uint8_t> Stored;
-		if (!Entry || Entry->Size > MaxBytes || !ReadChain(Entry->Offset, Entry->Size, Stored))
+		if (!Entry || Entry->Size > MaxBytes || !ReadStored(*Entry, Id, Stored))
 		{
 			return false;
 		}
@@ -92,6 +142,21 @@ namespace AcCore
 		return true;
 	}
 
+	bool FDatContainer::ReadStored(const FDatEntry& Entry, uint32_t Id, std::vector<uint8_t>& OutStored) const
+	{
+		if (!Entry.bInOverlay)
+		{
+			return ReadChain(Entry.Offset, Entry.Size, OutStored);
+		}
+		const auto Offset = OverlayOffsets.find(Id);
+		if (Offset == OverlayOffsets.end())
+		{
+			return false;
+		}
+		OutStored.resize(Entry.Size);
+		return Entry.Size == 0 || ReadOverlayAt(Offset->second, OutStored.data(), OutStored.size());
+	}
+
 	bool FDatContainer::ReadAt(uint64_t Offset, uint8_t* OutBytes, size_t Size) const
 	{
 		if (Offset > FileLength || Size > FileLength - Offset)
@@ -102,6 +167,15 @@ namespace AcCore
 		File.clear();
 		File.seekg(static_cast<std::streamoff>(Offset));
 		return static_cast<bool>(File.read(reinterpret_cast<char*>(OutBytes), static_cast<std::streamsize>(Size)));
+	}
+
+	bool FDatContainer::ReadOverlayAt(uint64_t Offset, uint8_t* OutBytes, size_t Size) const
+	{
+		// The overlay only grows while it is open (records are appended), so a merged entry stays in place.
+		std::lock_guard<std::mutex> Lock(FileMutex);
+		OverlayFile.clear();
+		OverlayFile.seekg(static_cast<std::streamoff>(Offset));
+		return static_cast<bool>(OverlayFile.read(reinterpret_cast<char*>(OutBytes), static_cast<std::streamsize>(Size)));
 	}
 
 	bool FDatContainer::ReadChain(uint32_t Offset, size_t Size, std::vector<uint8_t>& OutBytes) const
@@ -153,7 +227,11 @@ namespace AcCore
 		}
 		for (size_t Index = 0; Index <= Count; ++Index)
 		{
-			if (Children[0] && Children[Index] && !LoadDirectory(Children[Index], Depth + 1, Visited))
+			// Some DAT editing tools write a leaf with garbage child slots (0xCDCDCDCD, the MSVC debug
+			// fill) instead of zero (#7538). Retail only searches the tree, so following such a slot is a
+			// failed read there, i.e. a miss; skip one that lies outside the file.
+			const bool bChildInFile = static_cast<uint64_t>(Children[Index]) + 4 <= FileLength;
+			if (Children[0] && Children[Index] && bChildInFile && !LoadDirectory(Children[Index], Depth + 1, Visited))
 			{
 				return false;
 			}
@@ -175,5 +253,61 @@ namespace AcCore
 			Entries[Id] = Entry;
 		}
 		return true;
+	}
+
+	bool FDatContainer::SearchDirectory(uint32_t RootOffset, uint32_t Id, FDatEntry& OutEntry) const
+	{
+		// A directory search (retail BTree_Search): each node's entries ascend by id, and child Index holds the ids
+		// below entry Index.
+		uint32_t Offset = RootOffset;
+		std::unordered_set<uint32_t> Visited;
+		for (unsigned Depth = 0; Depth <= 32 && Offset && Visited.insert(Offset).second; ++Depth)
+		{
+			std::vector<uint8_t> Node;
+			if (!ReadChain(Offset, NodeSize, Node))
+			{
+				return false;
+			}
+			FByteReader Reader(Node.data(), Node.size());
+			std::array<uint32_t, NodeChildCount> Children{};
+			for (uint32_t& Child : Children)
+			{
+				Reader.ReadU32(Child);
+			}
+			uint32_t Count = 0;
+			Reader.ReadU32(Count);
+			if (Count > NodeEntryLimit)
+			{
+				return false;
+			}
+			size_t Index = 0;
+			for (; Index < Count; ++Index)
+			{
+				uint32_t Flags = 0;
+				uint32_t EntryId = 0;
+				Reader.ReadU32(Flags);
+				Reader.ReadU32(EntryId);
+				if (EntryId == Id)
+				{
+					OutEntry = {};
+					Reader.ReadU32(OutEntry.Offset);
+					Reader.ReadU32(OutEntry.Size);
+					Reader.ReadU32(OutEntry.Date);
+					Reader.ReadU32(OutEntry.Iteration);
+					OutEntry.bIsCompressed = (Flags & 1) != 0;
+					OutEntry.Version = static_cast<uint16_t>(Flags >> 16);
+					return true;
+				}
+				if (EntryId > Id)
+				{
+					break;
+				}
+				const uint8_t* Rest = nullptr;
+				Reader.ReadBytes(16, Rest);
+			}
+			const bool bChildInFile = static_cast<uint64_t>(Children[Index]) + 4 <= FileLength;
+			Offset = Children[0] && bChildInFile ? Children[Index] : 0u;
+		}
+		return false;
 	}
 }

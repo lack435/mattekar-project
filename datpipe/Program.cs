@@ -22,6 +22,7 @@ internal static partial class Program
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 
         CommandLine commandLine = ParseCommandLine(args);
+        DatOverlayDir = commandLine.DatOverlayDir;
         List<string> rest = commandLine.Rest;
         if (rest.Count == 0) { Usage(); return 1; }
 
@@ -62,6 +63,7 @@ internal static partial class Program
     private sealed class CommandLine
     {
         public string DatDir = DefaultDatDir;
+        public string? DatOverlayDir;   // --dat-overlay: a server's DAT overlay folder (#7539)
         public string OutDir = "out";
         public int Limit = 0;
         public uint Stance = 0x3D;
@@ -86,6 +88,7 @@ internal static partial class Program
         for (var i = 0; i < args.Length; i++)
         {
             if (args[i] == "--dat" && i + 1 < args.Length) commandLine.DatDir = args[++i];
+            else if (args[i] == "--dat-overlay" && i + 1 < args.Length) commandLine.DatOverlayDir = args[++i];
             else if (args[i] == "--out" && i + 1 < args.Length) commandLine.OutDir = args[++i];
             else if (args[i] == "--limit" && i + 1 < args.Length) commandLine.Limit = int.Parse(args[++i]);
             else if (args[i] == "--workers" && i + 1 < args.Length)
@@ -114,6 +117,9 @@ internal static partial class Program
         return commandLine;
     }
 
+    /// <summary>The --dat-overlay folder every DAT this run opens is read through, or null.</summary>
+    private static string? DatOverlayDir;
+
     private static void Open(string datDir, bool loadCell = false)
     {
         if (!Directory.Exists(datDir))
@@ -121,7 +127,9 @@ internal static partial class Program
         // loadCell defaults false (models/textures live in client_portal.dat); terrain export sets it
         // true to open client_cell_1.dat. The DATs open on first read (Dats); check the required
         // files exist up front so a wrong folder fails here, not mid-export.
-        Dat.Dats.Open(datDir, loadCell);
+        if (DatOverlayDir is not null && !Directory.Exists(DatOverlayDir))
+            throw new DirectoryNotFoundException($"DAT overlay directory not found: {DatOverlayDir}");
+        Dat.Dats.Open(datDir, loadCell, DatOverlayDir);
         if (!File.Exists(Path.Combine(datDir, "client_portal.dat")))
             throw new InvalidOperationException($"could not open client_portal.dat in {datDir}");
         if (loadCell && !File.Exists(Path.Combine(datDir, "client_cell_1.dat")))
@@ -139,6 +147,8 @@ internal static partial class Program
 
         --workers <n> caps the threads the parallel corpus exporters use (default: all logical
         processors; 1 runs them serially).
+        --dat-overlay <dir> reads the DATs through a server's DAT overlay folder: the records the native
+        client received from a DAT-patching server replace, add to or purge the DATs' own.
 
         usage:
           datpipe [--dat <dir>] stats               histogram of client_portal.dat by data type

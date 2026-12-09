@@ -28,7 +28,14 @@ FString UAcLobbyDomain::GetDecalReportState() const
 	{
 		return TEXT("on");
 	}
-	return Host->IsRunning() && !Host->IsStopping() ? TEXT("running") : TEXT("not_running");
+	// An earlier login's host still exiting is not this login's (FAcNativeDecalSidecar::BeginLogin).
+	if (Host->HasStarted() && Host->IsRunning() && !Host->IsStopping())
+	{
+		return TEXT("running");
+	}
+	// #7498: a host this login never started (it could not start, or the login never reached the character list) is
+	// not one that ran and stopped; decal_exit and decal-host.txt then say how it ended.
+	return Host->HasStarted() ? TEXT("not_running") : TEXT("not_started");
 }
 
 TArray<FString> UAcLobbyDomain::GetDecalFailedComponents() const
@@ -36,4 +43,18 @@ TArray<FString> UAcLobbyDomain::GetDecalFailedComponents() const
 	bool bManual = false;
 	const FAcNativeDecalSidecar* Host = GetNativeDecalHost(bManual);
 	return Host ? Host->GetFailedComponents() : TArray<FString>();
+}
+
+FString UAcLobbyDomain::GetDecalExitReport() const
+{
+	bool bManual = false;
+	const FAcNativeDecalSidecar* Host = GetNativeDecalHost(bManual);
+	return Host && !bManual ? Host->GetExitReport() : FString();
+}
+
+TArray<FString> UAcLobbyDomain::GetDecalReportLines() const
+{
+	bool bManual = false;
+	const FAcNativeDecalSidecar* Host = GetNativeDecalHost(bManual);
+	return Host ? Host->GetReportLines() : TArray<FString>();
 }

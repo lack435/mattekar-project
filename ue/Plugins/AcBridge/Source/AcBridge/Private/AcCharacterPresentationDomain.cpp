@@ -319,6 +319,7 @@ void UAcCharacterPresentationDomain::TickDomain(const FAcFrameContextV2& Ctx, fl
 	const TMap<uint32, TArray<int32>>& PartSwapsByObject = CustomizationIndex.PartSwapsByObject;
 	const TMap<uint32, TArray<int32>>& PalShiftsByObject = CustomizationIndex.PalShiftsByObject;
 	const TArray<uint32>& PalHashes = CustomizationIndex.PalHashes;
+	const bool bNativeSource = Ctx.Reader && Ctx.Reader->IsNative();
 	const bool bCustomizationChannelsComplete =
 		(Frame->header.flags & (AC_FRAME_OVERRIDES_TRUNCATED |
 			AC_FRAME_PART_SWAPS_TRUNCATED | AC_FRAME_PALETTES_TRUNCATED)) == 0;
@@ -395,11 +396,10 @@ void UAcCharacterPresentationDomain::TickDomain(const FAcFrameContextV2& Ctx, fl
 			ApplyCommittedCharacterRigSteady(Object, *SkeletalActor, State, PartTextureChanges);
 			if (State.bRuntimeSkeletalRig)
 			{
-				// Apply complete swap/override channels and retain the prior palette when truncated.
 				MaintainRuntimeRigComposition(State, Actor, Object.setup_id,
 					PartSwapsByObject.Find(Object.object_id),
 					OverridesByObject.Find(Object.object_id),
-					PalShiftsByObject.Find(Object.object_id), Frame, PalHashes, bNoDraw, PartTextureChanges);
+					PalShiftsByObject.Find(Object.object_id), Frame, PalHashes, bNoDraw, PartTextureChanges, bNativeSource);
 				ApplyNoDrawVisibility(
 					Actor, SkeletalActor->GetSkeletalMeshComponent(), bNoDraw, State);
 				RebuildEffectBinding(Published, HostGeneration, *Actor);
@@ -425,7 +425,7 @@ void UAcCharacterPresentationDomain::TickDomain(const FAcFrameContextV2& Ctx, fl
 			{
 				FAcScopedMs Scope(bProfile, MsCompose);
 				MaintainRuntimeRigComposition(State, Actor, Object.setup_id,
-					SwapIndices, OverrideIndices, ShiftIndices, Frame, PalHashes, bNoDraw, PartTextureChanges);
+				SwapIndices, OverrideIndices, ShiftIndices, Frame, PalHashes, bNoDraw, PartTextureChanges, bNativeSource);
 			}
 			ApplyNoDrawVisibility(Actor, SkeletalActor->GetSkeletalMeshComponent(), bNoDraw, State);
 			{

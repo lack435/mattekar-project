@@ -369,14 +369,15 @@ static UTexture2D* CreateOriginalViewTerrainTexture(const AcOriginalView::FTerra
 	return FAcRuntimeTexture::CreateTransient(Data, Error);
 }
 
-UTexture2D* AcOriginalView::FTerrain::FindDetailTexture(bool bBuilding, float& OutTiling)
+UTexture2D* AcOriginalView::FTerrain::FindDetailTexture(EDetailSurface Surface, float& OutTiling)
 {
-	FDetailTile& Detail = DetailTiles[bBuilding ? 0 : 1];
+	const uint32 Slot = static_cast<uint32>(Surface);
+	FDetailTile& Detail = DetailTiles[Slot];
 	if (!Detail.bLoaded)
 	{
 		Detail.bLoaded = true;
 		FTerrainTileLevels Levels;
-		if (OpenGenerator() && Generator->LoadDetail(bBuilding ? 1u : 2u, Levels, Detail.Tiling))
+		if (OpenGenerator() && Generator->LoadDetail(Slot, Levels, Detail.Tiling))
 		{
 			Detail.Texture.Reset(CreateOriginalViewTerrainTexture(Levels));
 		}
@@ -658,6 +659,25 @@ bool AcOriginalView::FTerrain::AppendBlock(UAcWorldStreamer& World, uint32 Block
 	}
 
 	bool bAllSurfaces = true;
+	const int32 FirstDraw = OutFrame.Draws.Num();
+	const auto AppendDetail = [&]
+	{
+		if (Step != 1 || !OutFrame.LandscapeDetail.Texture)
+		{
+			return;
+		}
+		const int32 DrawEnd = OutFrame.Draws.Num();
+		for (int32 Index = FirstDraw; Index < DrawEnd; ++Index)
+		{
+			FDraw Detail = OutFrame.Draws[Index];
+			Detail.Texture = OutFrame.LandscapeDetail.Texture;
+			const float Tiling = OutFrame.LandscapeDetail.Tiling;
+			Detail.TextureScale = FVector2f(Tiling, Tiling);
+			Detail.Blend = EBlend::LandscapeDetail;
+			Detail.bTerrainWrap = true;
+			OutFrame.Draws.Add(Detail);
+		}
+	};
 	// Full-detail buildings can descend through the land (for example the Holtburg
 	// statue entrance). Share Remastered's retained terrain instead of sealing the
 	// passage with a complete quad. Coarse blocks do not instantiate those buildings.
@@ -723,6 +743,7 @@ bool AcOriginalView::FTerrain::AppendBlock(UAcWorldStreamer& World, uint32 Block
 				Vertex.TextureCoordinate = FVector2f(U, 1 - V);
 			}
 		});
+		AppendDetail();
 		return bAllSurfaces;
 	}
 	for (int32 X = 0; X < CellCount; ++X)
@@ -766,5 +787,6 @@ bool AcOriginalView::FTerrain::AppendBlock(UAcWorldStreamer& World, uint32 Block
 			}
 		}
 	}
+	AppendDetail();
 	return bAllSurfaces;
 }

@@ -530,6 +530,12 @@ struct FAcItemLines
 
 struct FAcItemDetailExtras
 {
+	struct FShieldAppraisal
+	{
+		TOptional<int32> Level;
+		FString UnknownText;
+	};
+
 	struct FRequirement
 	{
 		int32 Kind = 0;
@@ -558,6 +564,7 @@ struct FAcItemDetailExtras
 	FAcItemUse Use; // v157 (#3832)
 	FAcItemInscription Inscription; // v161 (#4010)
 	FAcItemLines Lines; // v164 (#4641)
+	TOptional<FShieldAppraisal> ShieldAppraisal;
 
 	bool Has(uint32 Bit) const { return (PresentMask & Bit) != 0u; }
 	bool HasRating(int32 Index) const

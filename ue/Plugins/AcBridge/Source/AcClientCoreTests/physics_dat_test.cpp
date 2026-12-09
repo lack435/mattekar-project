@@ -246,6 +246,7 @@ static void CheckCells()
 	CheckRecord<FDatEnvCell>(std::move(Cell), DecodeDatEnvCell, [](const FDatEnvCell& Value)
 	{
 		assert(Value.Flags == 0xB && Value.EnvironmentId == 0x0D000011 && Value.CellStructure == 15);
+		assert((Value.Surfaces == std::vector<uint32_t>{0x08000141u}));
 		assert(Value.Position.Origin.Z == 3 && Value.Position.W == 0.5f && Value.Position.Y == 0.5f);
 		const FDatCellPortal& Portal = Value.Portals.at(0);
 		assert(Portal.Flags == 4 && Portal.PolygonId == 7 && Portal.OtherCellId == 0xFFFF && Portal.OtherPortalId == -1);

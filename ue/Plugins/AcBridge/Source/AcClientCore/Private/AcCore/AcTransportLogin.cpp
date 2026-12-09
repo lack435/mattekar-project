@@ -7,7 +7,6 @@
 namespace AcCore
 {
 	static constexpr size_t MaxLogonBodySize = TransportMaxDatagramSize - TransportHeaderSize;
-	static constexpr size_t LogonPreambleSize = 12; // Eight-byte packed version and four-byte auth length.
 
 	template<typename ValueType>
 	static void AppendLogonValue(std::vector<uint8_t>& Bytes, ValueType Value)
@@ -16,7 +15,7 @@ namespace AcCore
 		Bytes.insert(Bytes.end(), First, First + sizeof(Value));
 	}
 
-	static size_t GetPackedLogonStringSize(std::string_view String)
+	static constexpr size_t GetPackedLogonStringSize(std::string_view String)
 	{
 		return (2 + String.size() + 3) & ~size_t{3};
 	}
@@ -65,7 +64,8 @@ namespace AcCore
 			Auth.ExtraData.push_back(static_cast<uint8_t>(Length >> 16));
 			AppendLogonValue(Auth.ExtraData, static_cast<uint16_t>(Length));
 		}
-		const size_t BodySize = LogonPreambleSize + 20 + GetPackedLogonStringSize(Account) +
+		constexpr size_t RetailPreambleSize = GetPackedLogonStringSize(RetailLogonVersion) + sizeof(uint32_t);
+		const size_t BodySize = RetailPreambleSize + 20 + GetPackedLogonStringSize(Account) +
 			Auth.ExtraData.size() + Password.size();
 		if (BodySize > MaxLogonBodySize)
 		{
@@ -80,7 +80,9 @@ namespace AcCore
 	{
 		OutOption = {};
 		const bool bAlternateAccount = Auth.AccountToLogonAs.has_value();
-		if (bAlternateAccount != ((Auth.Flags & 2) != 0) || Auth.Account.size() > MaxLogonBodySize ||
+		if (Auth.Version.empty() || Auth.Version.size() > MaxLogonBodySize ||
+			Auth.Version.find('\0') != std::string::npos ||
+			bAlternateAccount != ((Auth.Flags & 2) != 0) || Auth.Account.size() > MaxLogonBodySize ||
 			(bAlternateAccount && Auth.AccountToLogonAs->size() > MaxLogonBodySize) ||
 			Auth.CryptoData.size() > MaxLogonBodySize || Auth.ExtraData.size() > MaxLogonBodySize)
 		{
@@ -89,15 +91,16 @@ namespace AcCore
 		const size_t AuthSize = 20 + GetPackedLogonStringSize(Auth.Account) +
 			(bAlternateAccount ? GetPackedLogonStringSize(*Auth.AccountToLogonAs) : 0) +
 			Auth.CryptoData.size() + Auth.ExtraData.size();
-		if (AuthSize > MaxLogonBodySize - LogonPreambleSize)
+		const size_t PreambleSize = GetPackedLogonStringSize(Auth.Version) + sizeof(uint32_t);
+		if (PreambleSize + AuthSize > MaxLogonBodySize)
 		{
 			return false;
 		}
 
 		FTransportOption Option{ETransportOption::Logon, {}};
 		std::vector<uint8_t>& Bytes = Option.Bytes;
-		Bytes.reserve(LogonPreambleSize + AuthSize);
-		AppendLogonString(Bytes, "1802");
+		Bytes.reserve(PreambleSize + AuthSize);
+		AppendLogonString(Bytes, Auth.Version);
 		AppendLogonValue(Bytes, static_cast<uint32_t>(AuthSize));
 		AppendLogonValue(Bytes, Auth.Type);
 		AppendLogonValue(Bytes, Auth.Flags);

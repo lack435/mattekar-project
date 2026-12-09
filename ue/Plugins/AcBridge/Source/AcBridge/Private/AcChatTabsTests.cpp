@@ -599,6 +599,34 @@ bool FAcChatLogTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcChatSelfTellTest,
+	"Mattekar.UI.Chat.SelfTell", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcChatSelfTellTest::RunTest(const FString& Parameters)
+{
+	FAcChatLog Log;
+	FAcUiChatMessage Tell;
+	Tell.bDirect = true;
+	Tell.ChatType = 3;
+	Tell.Text = TEXT("hi");
+	Tell.SenderName = TEXT("+Example");
+	Tell.SenderIid = 0x50000080u;
+	Tell.TargetIid = Tell.SenderIid;
+	Log.AddChat(Tell);
+
+	const FAcChatLogLine& Thought = Log.GetLines().Last();
+	TestEqual(TEXT("Remastered prints the self-tell as a thought"), Thought.Line, FString(TEXT("You think, \"hi\"")));
+	TestEqual(TEXT("Original View prints the same thought"), Thought.RetailText, Thought.Line);
+	TestTrue(TEXT("The thought has the tell kind and no sender link"),
+		Thought.Kind == EAcChatKind::Tell && !Thought.HasSpeaker() && Thought.RetailNameLength == 0);
+
+	Tell.TargetIid = 0x50000081u;
+	Log.AddChat(Tell);
+	TestEqual(TEXT("A tell from another character keeps its retail text"), Log.GetLines().Last().RetailText,
+		FString(TEXT("+Example tells you, \"hi\"")));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcChatEntryLimitTest,
 	"Mattekar.UI.Chat.EntryLimit",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

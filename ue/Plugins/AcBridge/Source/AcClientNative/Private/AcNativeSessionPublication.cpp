@@ -181,20 +181,19 @@ bool FAcNativeSessionWorker::CopyWorldFrame(uint64 WorldEntrySequence, AcBridgeF
 		}
 		if (bReady)
 		{
-			if (OutOriginalView->bIncludeOriginalView)
+			// Both renderers use the animation hook's per-part draw values. Keep them paired
+			// with the object instance regardless of the active view.
+			for (const AcCore::FRemoteMovementSnapshot& Remote : RemoteMovementSnapshot)
 			{
-				for (const AcCore::FRemoteMovementSnapshot& Remote : RemoteMovementSnapshot)
+				if (Remote.Translucency.DrawOverrides.empty())
 				{
-					if (Remote.Translucency.DrawOverrides.empty())
-					{
-						continue;
-					}
-					const uint16* Instance = OutOriginalView->ObjectInstances.Find(Remote.ObjectId);
-					if (Instance && *Instance == Remote.Instance)
-					{
-						OutOriginalView->Appearance.FindOrAdd(Remote.ObjectId).PartTranslucency =
-							Remote.Translucency.DrawOverrides;
-					}
+					continue;
+				}
+				const uint16* Instance = OutOriginalView->ObjectInstances.Find(Remote.ObjectId);
+				if (Instance && *Instance == Remote.Instance)
+				{
+					OutOriginalView->Appearance.FindOrAdd(Remote.ObjectId).PartTranslucency =
+						Remote.Translucency.DrawOverrides;
 				}
 			}
 			CreatureDeath.Publish(WorldState, RemoteMovementSnapshot, FPlatformTime::Seconds(), *OutOriginalView);

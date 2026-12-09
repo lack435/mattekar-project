@@ -63,7 +63,7 @@ bool FAcBridgeReader::ReadItemDetails(uint32& InOutSequence, FAcItemDetailSnapsh
 	{
 		if (!Appraisal->IsCreature())
 		{
-			Out.Records.Add(AcProjectNativeItemDetail(*Appraisal, Out.PlayerEpoch));
+			Out.Records.Add(AcProjectNativeItemDetail(*Appraisal, Out.PlayerEpoch, NativeLobby->GetNativeClientRules()));
 		}
 	}
 	return true;

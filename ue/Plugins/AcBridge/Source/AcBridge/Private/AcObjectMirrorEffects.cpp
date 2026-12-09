@@ -365,6 +365,8 @@ void UAcEffectsDomain::OnBridgeLost()
 	ActorDissolveHold.Reset();
 	CameraDissolveHold.Reset();
 	TranslucencyHold.Reset();
+	PartDissolveHold.Reset();
+	HiddenDissolveSections.Reset();
 	DissolveStuckSeconds.Reset();
 	DissolveOverrides.Reset();
 	DissolveMidSources.Reset();
@@ -713,6 +715,7 @@ void UAcEffectsDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	{
 		AcDomainProfile::FScopedMs Scope(bProfile, MsDissolves);
 		ConsumeTranslucency(Ctx);
+		ConsumePartTranslucency(Ctx);
 		TickDissolves();
 	}
 	{
@@ -1082,6 +1085,8 @@ void UAcEffectsDomain::RevokeObject(uint32 ObjectId)
 			if (UAcParticleComponent* Particle = Weak.Get()) { Particle->DestroyComponent(); }
 		}
 	}
+	PartDissolveHold.Remove(ObjectId);
+	ReconcileHiddenDissolveSections(ObjectId, nullptr);
 	if (AActor* Actor = FindMirroredActor(ObjectId))
 	{
 		ApplyMeshDissolve(ObjectId, Actor, 0.0f);

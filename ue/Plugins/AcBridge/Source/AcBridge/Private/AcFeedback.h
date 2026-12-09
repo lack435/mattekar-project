@@ -147,6 +147,12 @@ namespace AcFeedback
 	/** A 32-digit lower-case hex event id. */
 	FString NewEventId();
 
+	/**
+	 * #7498: the decal-host.txt attachment: the plugin host's summarized lines (FAcNativeDecalSidecar::GetReportLines)
+	 * as UTF-8, each cut to MaximumLogLineCharacters and redacted, any the log's drop rules refuse left out.
+	 */
+	TArray<uint8> BuildDecalHostExcerpt(const FRedactor& Redactor, const TArray<FString>& Lines);
+
 	/** The Sentry envelope: a feedback item, then one attachment item per attachment. */
 	TArray<uint8> BuildEnvelope(const FReport& Report, const FString& EventId, int64 NowUnix);
 

@@ -64,7 +64,11 @@ namespace AcCore
 		const size_t SurfaceCount = Reader.U8();
 		const uint32_t PortalCount = Reader.U8();
 		const uint32_t VisibleCount = Reader.U16();
-		Reader.Skip(SurfaceCount * 2);
+		Record.Surfaces.resize(SurfaceCount);
+		for (uint32_t& Surface : Record.Surfaces)
+		{
+			Surface = 0x08000000u | Reader.U16();
+		}
 		Record.EnvironmentId = 0x0D000000 | Reader.U16();
 		Record.CellStructure = Reader.U16();
 		Record.Position = Reader.Frame();

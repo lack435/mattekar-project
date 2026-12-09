@@ -1,20 +1,44 @@
 #include "AcCreatureAppearance.h"
 
+#include "AcNativeOriginalViewFrame.h"
 #include "ac_bridge_protocol.h"
 
-bool AcGatherCreatureAppearance(const AcBridgeFrame& Frame, uint32 ObjectId, FAcCreatureAppearanceInput& Out)
+bool AcGatherCreatureAppearance(const AcBridgeFrame& Frame, uint32 ObjectId, FAcCreatureAppearanceInput& Out,
+	const FAcNativeOriginalViewFrame* NativeFrame)
 {
 	Out = FAcCreatureAppearanceInput();
-	if ((Frame.header.flags & (AC_FRAME_OVERRIDES_TRUNCATED | AC_FRAME_PART_SWAPS_TRUNCATED |
-		AC_FRAME_PALETTES_TRUNCATED)) != 0)
+	const uint32 TruncationMask = AC_FRAME_PART_SWAPS_TRUNCATED | AC_FRAME_PALETTES_TRUNCATED |
+		(NativeFrame ? 0u : AC_FRAME_OVERRIDES_TRUNCATED);
+	if ((Frame.header.flags & TruncationMask) != 0)
 	{
 		return false;
 	}
-	const uint32 OverrideCount = FMath::Min<uint32>(Frame.header.override_count, AC_BRIDGE_MAX_OVERRIDES);
-	for (uint32 Index = 0; Index < OverrideCount; ++Index)
+	if (NativeFrame)
 	{
-		const AcTextureOverride& Override = Frame.overrides[Index];
-		if (Override.object_id == ObjectId) { Out.Textures.Emplace(Override.old_tex,Override.new_tex); }
+		// The registered digest counts each applied edit. The flat native override table
+		// folds the same texture pair across parts, so read the part-scoped edits here.
+		if (const FAcNativeOriginalViewAppearance* Appearance = NativeFrame->Appearance.Find(ObjectId))
+		{
+			for (const AcCore::FTextureMapChange& Change : Appearance->Textures)
+			{
+				// Match the retail bridge's surface diff and SetTextureMap capture:
+				// both publish only SurfaceTexture pairs that change the texture.
+				if (Change.OldTextureId != Change.NewTextureId &&
+					(Change.OldTextureId >> 24) == 0x05 && (Change.NewTextureId >> 24) == 0x05)
+				{
+					Out.Textures.Emplace(Change.OldTextureId, Change.NewTextureId);
+				}
+			}
+		}
+	}
+	else
+	{
+		const uint32 OverrideCount = FMath::Min<uint32>(Frame.header.override_count, AC_BRIDGE_MAX_OVERRIDES);
+		for (uint32 Index = 0; Index < OverrideCount; ++Index)
+		{
+			const AcTextureOverride& Override = Frame.overrides[Index];
+			if (Override.object_id == ObjectId) { Out.Textures.Emplace(Override.old_tex,Override.new_tex); }
+		}
 	}
 	const uint32 SwapCount = FMath::Min<uint32>(Frame.header.part_swap_count, AC_BRIDGE_MAX_PART_SWAPS);
 	for (uint32 Index = 0; Index < SwapCount; ++Index)

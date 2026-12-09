@@ -5,6 +5,7 @@
 #include "DatNativeRemoteResidency.h"
 
 #include "AcCore/AcDatContainer.h"
+#include "AcCore/AcDatOverlay.h"
 #include "AcCore/AcDerivedQualities.h"
 #include "AcCore/AcLoginMessages.h"
 #include "AcCore/AcObjectUpdate.h"
@@ -174,7 +175,29 @@ static void CheckArchive(const std::filesystem::path& Path)
 		}
 		assert(!Dat.ReadBytes(43, Bytes) && Bytes.empty());
 		assert(!Dat.ReadBytes(6, Bytes) && Bytes.empty());
+		// A search finds a record in either child and the root without indexing the directory.
+		assert(FDatContainer::ReadInstalledRecord(Path, 5, Bytes) && Bytes == Raw);
+		assert(FDatContainer::ReadInstalledRecord(Path, 30, Bytes) && Bytes.empty());
+		assert(FDatContainer::ReadInstalledRecord(Path, 40, Bytes) && (Bytes == std::vector<uint8_t>{'a', 'b', 'c'}));
+		assert(!FDatContainer::ReadInstalledRecord(Path, 6, Bytes) && !FDatContainer::ReadInstalledRecord(Path, 44, Bytes));
 	}
+
+	// #7538: some DAT tools write a leaf's child slots as 0xCDCDCDCD (MSVC debug fill) instead of zero.
+	// The leaf's entries still load; slots pointing outside the file are skipped. A node's payload starts
+	// after its block's 4-byte next pointer, so LeftOffset + 4 and + 8 are child slots 0 and 1: a nonzero
+	// slot 0 makes the reader treat the leaf as an interior node and visit those slots.
+	PutWord(File, LeftOffset + 4, 0xCDCDCDCDu);
+	PutWord(File, LeftOffset + 8, 0xCDCDCDCDu);
+	WriteFile(Path, File);
+	{
+		FDatContainer Dat;
+		assert(Dat.Open(Path));
+		assert((Dat.GetIds() == std::vector<uint32_t>{5, 30, 40, 41, 42, 43}));
+		std::vector<uint8_t> Bytes;
+		assert(Dat.ReadBytes(5, Bytes) && Bytes == Raw);
+	}
+	PutWord(File, LeftOffset + 4, 0);
+	PutWord(File, LeftOffset + 8, 0);
 
 	PutWord(File, RawOffset, 0x80000000 | (RawOffset + BlockSize)); // Free-list marker.
 	WriteFile(Path, File);
@@ -329,6 +352,37 @@ static void CheckGeneratedScenery(const std::filesystem::path& Folder)
 		assert(Clear.Position.Origin.X == NoTree.Position.Origin.X &&
 			Clear.Position.Origin.Y == NoTree.Position.Origin.Y && Clear.Position.Origin.Z == NoTree.Position.Origin.Z);
 	}
+	{
+		const uint32_t LandInfoId = LandId - 1;
+		assert(ActivateDatOverlay(Folder / "overlay", "movement_fixture", Folder));
+		assert(PurgeDatOverlayRecord(EDatOverlayFile::Cell, LandId, 1));
+		EnableWorldDatRequests(true);
+		FPlayerMovementDat World;
+		assert(World.Open(Folder) && !World.PrepareCell(ContactCell) && !World.PrepareCell(ContactCell));
+		const std::vector<FDddWorldRequest> Requests = TakeWorldDatRequests();
+		assert(Requests.size() == 1 && Requests[0].Id == LandId && Requests[0].Type == EWorldDatRecordType::LandBlock);
+		assert(TakeWorldDatRequests().empty());
+		// ACE sends the landblock info before the landblock. Both arrive after the physics reader opened.
+		const uint64_t Stamp = GetDatOverlayFileStamp(EDatOverlayFile::Cell);
+		FDddData Info;
+		Info.DatFileStamp = Stamp;
+		Info.DataType = 2;
+		Info.DataId = LandInfoId;
+		AppendWords(Info.Contents, {LandInfoId, 0, 0, 0x10000u, 1, ContactCell, 0x79123401u});
+		assert(StoreDatDownload(Info) && !World.PrepareCell(ContactCell));
+		FDddData Landblock;
+		Landblock.DatFileStamp = Stamp;
+		Landblock.DataType = 1;
+		Landblock.DataId = LandId;
+		Landblock.Contents = Land;
+		PutWord(Landblock.Contents, 4, 1);
+		assert(StoreDatDownload(Landblock) && World.PrepareCell(ContactCell));
+		assert(World.GetWorld().FindLandBlock(LandId)->bHasObjects && TakeWorldDatRequests().empty());
+		std::vector<uint8_t> Bytes;
+		assert(ReadWorldDatOverlayRecord(LandInfoId, Bytes) == EDatOverlayRecord::Available && Bytes == Info.Contents);
+		DeactivateDatOverlay();
+	}
+	assert(std::filesystem::remove_all(Folder / "overlay") > 0);
 	assert(std::filesystem::remove(PortalPath));
 	assert(std::filesystem::remove(Folder / "client_cell_1.dat"));
 }
@@ -1311,6 +1365,7 @@ static void CheckMovementAfterTeleport(const std::filesystem::path& Folder)
 		// An autonomous echo in the input backlog records the previous takeover.
 		Consume({UpdateMotionMessageType, PlayerId, 0x00050001u, 0x00010000u, 0x003D0000u, 0});
 		CheckRecordedRunHandoff(Folder, World, MotionCommand::WalkForward);
+		AcCoreTest::CheckPlayerTeleportWithMissingLandblock(Folder, World);
 		AcCoreTest::CheckPlayerTeleportAndObstacleMovement(Folder, World, EndCell, PropSetupId);
 	}
 	constexpr uint32_t TimingRunAnimation = 0x03000004u;

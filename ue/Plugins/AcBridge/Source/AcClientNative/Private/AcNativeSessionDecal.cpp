@@ -215,7 +215,7 @@ void FAcNativeSessionWorker::ReleaseChatOffers(double Now)
 	PendingChatOffers.RemoveAt(0, Resolved);
 }
 
-AcDecal::EResult FAcNativeSessionWorker::ShowDecalText(uint32 Color, uint32 Flags, const FString& Text)
+AcDecal::EResult FAcNativeSessionWorker::ShowDecalText(uint32 Color, uint32 Window, uint32 Flags, const FString& Text)
 {
 	if (Text.IsEmpty() || (Flags & ~AcDecal::ChatTextStatus) != 0)
 	{
@@ -241,6 +241,7 @@ AcDecal::EResult FAcNativeSessionWorker::ShowDecalText(uint32 Color, uint32 Flag
 		Entry.Text = MoveTemp(Line);
 		Entry.ChatType = bStatus ? 0x1Au : Color;
 		Entry.bScreen = bStatus;
+		Entry.DecalChatTarget = Window;
 		AppendUiEvent({MoveTemp(Entry)});
 	}
 	return AcDecal::EResult::Succeeded;
@@ -417,7 +418,7 @@ void FAcNativeSessionWorker::HandleDecalRequest(double Now)
 			? EResult::Succeeded : EResult::StaleConfirmation;
 		break;
 	case EAction::ChatText:
-		Result = ShowDecalText(Request.First, Request.Third, Decal->GetRequestText());
+		Result = ShowDecalText(Request.First, Request.Second, Request.Third, Decal->GetRequestText());
 		break;
 	case EAction::ServerChatResult:
 		Result = AnswerServerChatOffer(Request, Now);
@@ -659,10 +660,14 @@ void FAcNativeSessionWorker::UseDecalItem(const AcDecal::FRequest& Request, uint
 		Decal->Reply(Ticket, EResult::Unsupported);
 		return;
 	}
-	const AcCore::FInventoryIntent Intent{
+	AcCore::FInventoryIntent Intent{
 		bApply ? AcCore::EInventoryIntent::UseOnTarget : AcCore::EInventoryIntent::Use,
 		Request.First, bApply ? Request.Second : 0u,
 	};
+	if (!bApply)
+	{
+		Intent.Presentation = AcCore::EInventoryPresentation::DecalUseItem;
+	}
 	SendDecalInventory(Intent, Ticket, Now);
 }
 

@@ -194,6 +194,9 @@ void UAcWorldStreamer::Deinitialize()
 
 void UAcWorldStreamer::OnBridgeLost()
 {
+	RestoreWorldDatEnvCells();
+	WorldDatOverlayGeneration = 0;
+	PendingDungeonMapStart = 0;
 	DrainRetiredStreamActors(RetiredActors, 0.0);
 	QueuedTerrainDistanceFieldBytes = 0;
 	RetiredTerrainDistanceFieldBytes = 0;

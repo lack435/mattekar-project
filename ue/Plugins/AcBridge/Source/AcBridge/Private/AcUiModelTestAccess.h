@@ -46,6 +46,11 @@ FAcUiAppraisal AcMakeUiAppraisal(const FAcUiAppraisalEvent& E);
 
 struct FAcUiModelTestAccess
 {
+	static void DispatchUiEvents(UAcUiModel& Model, TConstArrayView<FAcUiEvent> Events)
+	{
+		Model.DispatchUiEvents(Events);
+	}
+
 	static void SetVitals(UAcUiModel& Model, const FAcUiVitals& Vitals)
 	{
 		Model.Vitals = Vitals;

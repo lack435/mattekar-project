@@ -9,6 +9,7 @@
 namespace AcCore
 {
 	struct FCreatureSeparationTuning;
+	struct FClientRuleProfile;
 }
 
 /** One login attempt. The game thread submits commands and polls snapshots. */
@@ -26,6 +27,7 @@ public:
 	~FAcNativeSession();
 
 	bool Poll(FAcNativeSessionUpdate& InOutUpdate) const;
+	const AcCore::FClientRuleProfile& GetClientRules() const;
 	bool IsCurrentWorldEntry(uint64 WorldEntrySequence) const;
 	void SetViewer(uint64 WorldEntrySequence, uint16 TeleportStamp, uint32 ViewGeneration,
 		const FAcNativeViewerControls* Controls, uint64 RequestFrame);

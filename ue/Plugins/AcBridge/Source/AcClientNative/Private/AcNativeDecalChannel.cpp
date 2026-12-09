@@ -1,6 +1,7 @@
 #include "AcNativeDecalChannel.h"
 
 #include "AcCore/AcConfirmationMessages.h"
+#include "Containers/StringConv.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/Guid.h"
@@ -382,6 +383,31 @@ bool FAcNativeDecalChannel::RecordServerChat(uint32 Sequence, const uint8* Bytes
 	Payload.Append(reinterpret_cast<const uint8*>(&Notice), sizeof(Notice));
 	Payload.Append(Bytes, static_cast<int32>(Size));
 	return Record(AcDecal::LocalNoticeDirection, 0, Payload.GetData(), static_cast<uint32>(Payload.Num())) != 0;
+}
+
+bool FAcNativeDecalChannel::RecordServerChatLine(uint32 Sequence, uint32 ChatType, const FString& Line)
+{
+	if (Line.IsEmpty())
+	{
+		return false;
+	}
+	const AcDecal::FNotice Notice{AcDecal::ENotice::ServerChatLine, Sequence};
+	int32 Characters = FMath::Min(Line.Len(), static_cast<int32>(AcDecal::ChatTextMaxChars));
+	// A cut between a surrogate pair would hand plugins invalid UTF-16; end before the pair instead.
+	if (Characters < Line.Len() && StringConv::IsHighSurrogate(Line[Characters - 1]))
+	{
+		--Characters;
+	}
+	TArray<uint8> Bytes;
+	Bytes.SetNumUninitialized(sizeof(Notice) + sizeof(ChatType) + Characters * sizeof(uint16));
+	FMemory::Memcpy(Bytes.GetData(), &Notice, sizeof(Notice));
+	FMemory::Memcpy(Bytes.GetData() + sizeof(Notice), &ChatType, sizeof(ChatType));
+	uint16* Units = reinterpret_cast<uint16*>(Bytes.GetData() + sizeof(Notice) + sizeof(ChatType));
+	for (int32 Index = 0; Index < Characters; ++Index)
+	{
+		Units[Index] = static_cast<uint16>(Line[Index]);
+	}
+	return Record(AcDecal::LocalNoticeDirection, 0, Bytes.GetData(), static_cast<uint32>(Bytes.Num())) != 0;
 }
 
 void FAcNativeDecalChannel::RecordChatClick(uint32 Id, const FString& Text)

@@ -419,11 +419,12 @@ const FAcRuntimeSkeletalCompose* UAcRuntimeSkeletalCacheDomain::FindCompose(
 	return Assets != nullptr ? Assets->Compose.Get() : nullptr;
 }
 
-const FAcRuntimeSkeletalCompose* UAcRuntimeSkeletalCacheDomain::FindSetupCompose(uint32 SetupId) const
+const FAcRuntimeSkeletalCompose* UAcRuntimeSkeletalCacheDomain::FindSetupCompose(
+	uint32 SetupId, const USkeletalMesh* Mesh) const
 {
 	check(IsInGameThread());
 	const FAcRuntimeSkeletalSetupAssets* Assets = SetupAssets.Find(SetupId);
-	return Assets != nullptr && Assets->Mesh != nullptr ? Assets->Compose.Get() : nullptr;
+	return Assets && Assets->Mesh && (!Mesh || Assets->Mesh == Mesh) ? Assets->Compose.Get() : nullptr;
 }
 
 const FAcRuntimeSkeletalBoundsBasis* UAcRuntimeSkeletalCacheDomain::FindBoundsBasis(

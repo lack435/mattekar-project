@@ -6,11 +6,14 @@
 #include "AcCharacterDomain.h"
 #include "AcCharacterModel.h"
 #include "AcCombatPanelRetailLayout.h"
+#include "AcCore/AcClientRuleProfile.h"
 #include "AcCore/AcSpellRules.h"
 #include "AcFrameContext.h"
 #include "AcHudVisibility.h"
 #include "AcInventoryRetailLayout.h"
 #include "AcLegacyViewDomain.h"
+#include "AcLobbyDomain.h"
+#include "AcMessageShadowDomain.h"
 #include "AcOriginalViewUiAppearance.h"
 #include "AcPlayerOptionCatalog.h"
 #include "AcRetailExaminationDomain.h"
@@ -346,8 +349,10 @@ void UAcRetailCombatPanelDomain::TickDomain(const FAcFrameContextV2& Ctx, float 
 		return;
 	}
 	const FAcUiActionBarState& Bar = UiModel->GetActionBar();
-	SyncPanel(Bar);
-	SyncPowerBar(Bar);
+	const bool bShowCombatBand = Bar.Presentation == EAcUiActionBarPresentation::Melee &&
+		ShouldShowCombatBand(Ctx.PlayerGuid);
+	SyncPanel(Bar, bShowCombatBand);
+	SyncPowerBar(Bar, bShowCombatBand);
 }
 
 void UAcRetailCombatPanelDomain::ObserveSpellShortcuts(const FAcUiActionBarState& Bar)
@@ -377,7 +382,7 @@ void UAcRetailCombatPanelDomain::ObserveSpellShortcuts(const FAcUiActionBarState
 	}
 }
 
-void UAcRetailCombatPanelDomain::SyncPanel(const FAcUiActionBarState& Bar)
+void UAcRetailCombatPanelDomain::SyncPanel(const FAcUiActionBarState& Bar, bool bShowCombatBand)
 {
 	// Each page shows itself by the combat mode (RecvNotice_SetCombatMode): the spellcasting bar in magic, the combat
 	// bar in melee and missile; in peace neither does, and the panel hides with its last page.
@@ -408,7 +413,7 @@ void UAcRetailCombatPanelDomain::SyncPanel(const FAcUiActionBarState& Bar)
 	}
 	else
 	{
-		SyncCombatPage(Bar);
+		SyncCombatPage(Bar, bShowCombatBand);
 	}
 	Surface->Present();
 	bPanelShown = true;
@@ -527,7 +532,7 @@ void UAcRetailCombatPanelDomain::SyncEndowment(const FAcUiActionBarState& Bar)
 		FString::Printf(TEXT("%s (%s)\nDouble-click to cast this spell"), *Caster.Name, *Endowment.Spell.Name));
 }
 
-void UAcRetailCombatPanelDomain::SyncCombatPage(const FAcUiActionBarState& Bar)
+void UAcRetailCombatPanelDomain::SyncCombatPage(const FAcUiActionBarState& Bar, bool bShowCombatBand)
 {
 	// gmCombatUI::RecvNotice_SetCombatMode: the stance's state names the right label Power or Accuracy; the
 	// recklessness band shows in melee when the skill is trained.
@@ -535,7 +540,7 @@ void UAcRetailCombatPanelDomain::SyncCombatPage(const FAcUiActionBarState& Bar)
 	const uint32 State = bMelee ? Retail::MeleeState : Retail::MissileState;
 	PanelWindow->SetState(Retail::CombatPage, State);
 	PanelWindow->SetState(Retail::PowerLabel, State);
-	PanelWindow->SetVisible(Retail::RecklessnessBand, bMelee && IsRecklessnessTrained());
+	PanelWindow->SetVisible(Retail::RecklessnessBand, bShowCombatBand);
 	// The slider holds the power you ask for; the meter the attack's charge as it builds (SetPowerbarLevel).
 	PanelWindow->SetSliderPosition(Retail::PowerSlider, FMath::Clamp(Bar.Combat.DesiredPower, 0.0f, 1.0f));
 	// gmCombatUI takes the level only for the ordinary combat bar; the advanced interface's build is the power bar's.
@@ -558,7 +563,7 @@ void UAcRetailCombatPanelDomain::SyncCombatPage(const FAcUiActionBarState& Bar)
 	}
 }
 
-void UAcRetailCombatPanelDomain::SyncPowerBar(const FAcUiActionBarState& Bar)
+void UAcRetailCombatPanelDomain::SyncPowerBar(const FAcUiActionBarState& Bar, bool bShowCombatBand)
 {
 	// gmPowerbarUI shows from BeginPowerbar to FinishPowerbar: a jump's charge, or an attack's when the advanced combat
 	// interface carries it (the combat bar's own meter does otherwise).
@@ -583,7 +588,7 @@ void UAcRetailCombatPanelDomain::SyncPowerBar(const FAcUiActionBarState& Bar)
 	const bool bMelee = Bar.Presentation == EAcUiActionBarPresentation::Melee;
 	PowerBarWindow->SetState(Retail::PowerBarRootKey, bJump ? Retail::PowerBarJumpState
 		: bMelee ? Retail::PowerBarMeleeState : Retail::PowerBarMissileState);
-	PowerBarWindow->SetVisible(Retail::PowerBarRecklessnessBand, bAdvanced && bMelee && IsRecklessnessTrained());
+	PowerBarWindow->SetVisible(Retail::PowerBarRecklessnessBand, bAdvanced && bShowCombatBand);
 	PowerBarWindow->SetMeterValue(Retail::PowerBarMeter, FMath::Clamp(Bar.Combat.ChargePower, 0.0f, 1.0f));
 	PowerBarSurface->Present();
 	bPowerBarShown = true;
@@ -594,9 +599,19 @@ void UAcRetailCombatPanelDomain::SyncPowerBar(const FAcUiActionBarState& Bar)
 	}
 }
 
-bool UAcRetailCombatPanelDomain::IsRecklessnessTrained() const
+bool UAcRetailCombatPanelDomain::ShouldShowCombatBand(uint32 PlayerId) const
 {
-	const UAcCharacterDomain* Character = Subsystem ? Subsystem->GetDomain<UAcCharacterDomain>() : nullptr;
+	const UAcLobbyDomain* Lobby = Subsystem->GetDomain<UAcLobbyDomain>();
+	const AcCore::FClientRuleProfile& Rules = Lobby ? Lobby->GetNativeClientRules() : AcCore::RetailClientRules;
+	if (Rules.CombatBand.SkillId != AcCore::RetailClientRules.CombatBand.SkillId ||
+		Rules.CombatBand.MinimumAdvancementClass != AcCore::RetailClientRules.CombatBand.MinimumAdvancementClass)
+	{
+		// The character model normalizes wire advancement classes to the retail range.
+		const UAcMessageShadowDomain* Shadow = Subsystem->GetDomain<UAcMessageShadowDomain>();
+		const AcCore::FPlayerDescriptionQualities* Qualities = Shadow ? Shadow->FindPlayerQualities(PlayerId) : nullptr;
+		return Qualities && Rules.CombatBand.IsVisible(*Qualities);
+	}
+	const UAcCharacterDomain* Character = Subsystem->GetDomain<UAcCharacterDomain>();
 	const UAcCharacterModel* Model = Character ? Character->GetModel() : nullptr;
 	FAcCharacterSkillValue Skill;
 	return Model && Model->FindSkill(Retail::RecklessnessSkill, Skill) &&

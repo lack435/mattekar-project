@@ -4,11 +4,15 @@
 
 #include "AcBridgeReader.h"
 
-/** Points a reader at a caller-owned shared block instead of a mapped section. */
+/** Drives the reader from test-owned snapshots and events without a live session. */
 struct FAcBridgeReaderTestAccess
 {
 	static void Attach(FAcBridgeReader& Reader, const AcBridgeShared* Shared) { Reader.Shared = Shared; }
 	static void Detach(FAcBridgeReader& Reader) { Reader.Shared = nullptr; }
+	static void ProjectNativeUiEvents(TArrayView<FAcNativeUiEvent> NativeEvents, TArray<FAcUiEvent>& OutEvents)
+	{
+		FAcBridgeReader::ProjectNativeUiEvents(NativeEvents, OutEvents);
+	}
 	static void ProjectFellowship(FAcBridgeReader& Reader, uint32 BridgeEpoch, const AcCore::FShadowState& State)
 	{
 		Reader.SampleRetailFellowship(BridgeEpoch);

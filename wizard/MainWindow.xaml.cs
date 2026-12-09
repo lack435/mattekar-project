@@ -60,6 +60,11 @@ public partial class MainWindow : Window
     private string? _refusal;            // why the last run could not install here, for the player
     private int _modsReturn = WelcomeStep;   // the page Back leaves the Mods page for
     private bool _showingMods;           // filling the Mods page: its toggle is not the player's change
+    private bool _canPlay;               // the done page follows a finished install: it offers Play now
+    private bool _channelsProbed;        // the Custom page has asked the host which channels it has
+    /// <summary>How long the Custom page waits to learn which channels have a release; past it,
+    /// every channel stays offered.</summary>
+    private static readonly TimeSpan ChannelProbeBudget = TimeSpan.FromSeconds(10);
     /// <summary>Set to skip the launch-time prompt (update / play / skip): the release rehearsal
     /// drives the front door's update flow with it.</summary>
     public const string UpdateAnswerVariable = "MATTEKAR_UPDATE_ANSWER";
@@ -441,10 +446,12 @@ public partial class MainWindow : Window
         for (int i = 0; i < _steps.Count; i++)
             _steps[i].Visibility = i == step ? Visibility.Visible : Visibility.Collapsed;
         BackBtn.Visibility = step is DatsStep or ModsStep ? Visibility.Visible : Visibility.Collapsed;
+        CloseBtn.Visibility = step == DoneStep && _canPlay ? Visibility.Visible : Visibility.Collapsed;
         AgreeRow.Visibility = IsInstallStep ? Visibility.Visible : Visibility.Collapsed;
         NextBtn.Content = step switch
         {
             RunStep => "Cancel",
+            DoneStep when _canPlay => "Play now",
             DoneStep or ModsStep => "Close",
             _ => "Install",
         };
@@ -452,6 +459,10 @@ public partial class MainWindow : Window
         NextBtn.Style = (Style)FindResource(step == RunStep ? "Codex.Button" : "Codex.PrimaryButton");
         NextBtn.IsDefault = step != RunStep;
         UpdateInstallEnabled();
+        if (step == DatsStep)
+        {
+            OfferPublishedChannels();
+        }
     }
 
     private bool IsInstallStep => _step is WelcomeStep or DatsStep;
@@ -484,9 +495,39 @@ public partial class MainWindow : Window
                 await StartRun();
                 break;
             case RunStep: CancelRun(); break;
+            case DoneStep when _canPlay: PlayNow(); break;
             case DoneStep: Close(); break;
             case ModsStep: Close(); break;
         }
+    }
+
+    private void OnClose(object sender, RoutedEventArgs e) => Close();
+
+    /// <summary>Play now (#7495): start the front door the done page names, as the Start-menu
+    /// shortcut does, then close setup. The run has already let go of the install lock and the run
+    /// log (InstallAsync's using and finally), so the front door's update check finds them free.
+    /// Started through the shell, detached: it runs as this setup does (setup is per-user and
+    /// asks for no elevation), and closing setup leaves it running.</summary>
+    private void PlayNow()
+    {
+        ProcessStartInfo frontDoor = new(Path.Combine(Root, PlayerLayout.FrontDoorName))
+        {
+            UseShellExecute = true,
+            WorkingDirectory = Root,
+        };
+        try
+        {
+            Process.Start(frontDoor)?.Dispose();
+        }
+        catch (Exception exception) when (exception is System.ComponentModel.Win32Exception
+                                                     or InvalidOperationException or IOException)
+        {
+            CodexDialog.Message("Mattekar Setup", "Mattekar did not start",
+                                $"{frontDoor.FileName}: {exception.Message} Start it from the Start menu "
+                                + "instead.").ShowOver(this);
+            return;
+        }
+        Close();
     }
 
     // ---- the player's UI mods (ADR 0050) ----
@@ -553,6 +594,69 @@ public partial class MainWindow : Window
     }
 
     private void OnCustom(object s, RoutedEventArgs e) => Show(DatsStep);
+
+    // ---- step 1: only channels with a release on the host are offered (#7494) ----
+
+    /// <summary>The Custom page's channel choices, in the order it lists them.</summary>
+    private (string Channel, RadioButton Choice)[] ChannelChoices =>
+        [("stable", StableChannel), ("beta", BetaChannel), (PlayerRelease.TestChannel, TestChannel)];
+
+    /// <summary>Once, when the Custom page first opens: ask the release host which of the offered
+    /// channels have a pointer. Best effort: with no host or no answer, every channel stays.</summary>
+    private async void OfferPublishedChannels()
+    {
+        if (_channelsProbed)
+        {
+            return;
+        }
+        _channelsProbed = true;
+        try
+        {
+            if (ChannelInstaller.ReleaseHost(ChannelInstaller.PackagedChannelUrl(), Root) is not Uri host)
+            {
+                return;
+            }
+            string[] offered = ChannelChoices.Where(choice => choice.Choice.Visibility == Visibility.Visible)
+                                             .Select(choice => choice.Channel).ToArray();
+            using HttpClient http = ChannelInstaller.CreateHttpClient(offered.Length);
+            using CancellationTokenSource limit = new(ChannelProbeBudget);
+            HideUnpublishedChannels(await new ChannelInstaller(http).UnpublishedChannelsAsync(
+                host, offered, limit.Token));
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException
+                                                     or UriFormatException or HttpRequestException)
+        {
+            // The install reports a channel it cannot reach; the page offers what it always did.
+        }
+    }
+
+    /// <summary>Collapse the unpublished channels, moving the choice to the first one left. When
+    /// none is left (an empty or wrong host) the page stays as it was: the install then says
+    /// nothing is published on the channel picked.</summary>
+    internal void HideUnpublishedChannels(IReadOnlySet<string> unpublished)
+    {
+        (string Channel, RadioButton Choice)[] offered =
+            ChannelChoices.Where(choice => choice.Choice.Visibility == Visibility.Visible).ToArray();
+        if (offered.All(choice => unpublished.Contains(choice.Channel)))
+        {
+            return;
+        }
+        foreach ((_, RadioButton choice) in offered.Where(choice => unpublished.Contains(choice.Channel)))
+        {
+            choice.Visibility = Visibility.Collapsed;
+            choice.IsChecked = false;
+        }
+        RadioButton[] left = offered.Select(choice => choice.Choice)
+                                    .Where(choice => choice.Visibility == Visibility.Visible).ToArray();
+        if (!left.Any(choice => choice.IsChecked == true))
+        {
+            left[0].IsChecked = true;
+        }
+        if (unpublished.Contains("stable"))
+        {
+            ChannelCaption.Text = "You can switch later by running setup again.";
+        }
+    }
 
     // ---- step 1 validation (instant feedback; the processor re-validates) ----
     private static string? ValidateDat(string dir)
@@ -914,6 +1018,7 @@ public partial class MainWindow : Window
     /// the player can act on (it replaces the generic failure text).</summary>
     internal void FinishRun(int rc, string? refusal = null)
     {
+        _canPlay = rc == 0;
         Show(DoneStep);
         FrontDoorRow.Visibility = rc == 0 ? Visibility.Visible : Visibility.Collapsed;
         DoneModsLink.Visibility = rc == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -921,8 +1026,8 @@ public partial class MainWindow : Window
         if (rc == 0)
         {
             DoneTitle.Text = "Ready to play";
-            DoneText.Text = "Mattekar is installed. Start it from the Start menu: it opens a list of servers "
-                          + "to play on. A launcher (ThwargLauncher, for example) can still start it; set "
+            DoneText.Text = "Mattekar is installed. Play now starts it, and later the Start menu does: it opens "
+                          + "a list of servers to play on. A launcher (ThwargLauncher, for example) can still start it; set "
                           + "its game client to this program:";
             FrontDoorBox.Text = Path.Combine(Root, PlayerLayout.FrontDoorName);
             DoneNote.Text = "Each time Mattekar starts it checks for a new version and asks before installing "

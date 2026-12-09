@@ -72,6 +72,12 @@ EXPORT_CACHE_PATH = REPO / "ue" / "Saved" / "Rendition" / "CooklessExportCacheV1
 # the Local assembly work area in %LocalAppData%\Mattekar\cache\, shared by every installed
 # version, instead of under the toolchain (--cache). None keeps the developer layout above.
 CACHE_ROOT: Path | None = None
+# #7539: the native client keeps a DAT-patching server's records in an overlay, one folder per server
+# under <cache>/dat-overlay/, and names the last server it played in that root's `last-server`. The
+# export reads the DATs through that server's folder (datpipe --dat-overlay); None reads them as installed.
+DAT_OVERLAY: Path | None = None
+DAT_OVERLAY_ROOT_NAME = "dat-overlay"
+DAT_OVERLAY_MARKER = "last-server"
 # Each datpipe export is already substantial CPU and I/O work. Scale conservatively on smaller
 # developer machines and cap the high-end path so four independent DAT readers cannot grow without bound.
 DEFAULT_EXPORT_WORKERS = max(1, min(4, ((os.cpu_count() or 1) + 3) // 4))
@@ -115,11 +121,35 @@ def configure_cache(cache: Path) -> None:
     EXPORT_CACHE_PATH = CACHE_ROOT / "export-cache-v1.json"
 
 
+def resolve_dat_overlay(root: Path) -> Path | None:
+    """The server folder the native client last played in under an overlay root, or None when it
+    names none (no marker, or a marker that is not one folder name in the root)."""
+    try:
+        key = (Path(root) / DAT_OVERLAY_MARKER).read_text(encoding="ascii").strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+    if not key or key.strip(".") == "" or any(char in key for char in "/\\:"):
+        return None
+    folder = Path(root) / key
+    return folder if folder.is_dir() else None
+
+
+def configure_dat_overlay(root: Path | None) -> None:
+    """Read the DATs through the last server's overlay under root (None: as installed)."""
+    global DAT_OVERLAY
+    DAT_OVERLAY = resolve_dat_overlay(root) if root is not None else None
+
+
+def _dat_args(dat):
+    overlay = ["--dat-overlay", str(DAT_OVERLAY)] if DAT_OVERLAY is not None else []
+    return ["--dat", str(dat)] + overlay
+
+
 def _datpipe(dat, cmd_args):
     if DATPIPE_PUBLISHED.is_file():
-        return [str(DATPIPE_PUBLISHED), "--dat", str(dat)] + list(cmd_args)
+        return [str(DATPIPE_PUBLISHED)] + _dat_args(dat) + list(cmd_args)
     return ["dotnet", "run", "--project", str(REPO / "datpipe"), "-c", "Release", "--no-build",
-            "--", "--dat", str(dat)] + list(cmd_args)
+            "--"] + _dat_args(dat) + list(cmd_args)
 
 
 def cookless_export_steps(dat, loose_root, source_dir):
@@ -337,7 +367,12 @@ def cookless_export_steps(dat, loose_root, source_dir):
 
 
 def _dat_content_fingerprint(dat):
-    return _hash_paths((Path(dat) / name for name in REQUIRED_DATS), root=dat)
+    installed = _hash_paths((Path(dat) / name for name in REQUIRED_DATS), root=dat)
+    if DAT_OVERLAY is None:
+        return installed
+    # The overlay's records are part of what the export reads: a new patch re-runs it.
+    overlay = _hash_paths(sorted(DAT_OVERLAY.glob("*.ovl")), root=DAT_OVERLAY)
+    return hashlib.sha256(f"{installed}:{overlay}".encode()).hexdigest()
 
 
 def _datpipe_binary_fingerprint():
@@ -367,13 +402,13 @@ def _portable_command(command) -> list[str]:
         (CONTENT_ACASSETS, "{loose}"), (EXPORT_SOURCE_DIR, "{source}"))),
         key=lambda item: len(item[0]), reverse=True)
     portable = []
-    after_dat = False
+    after_dat = None
     for value in command:
-        if after_dat:
-            portable.append("{dat}")
-            after_dat = False
+        if after_dat is not None:
+            portable.append(after_dat)
+            after_dat = None
             continue
-        after_dat = value == "--dat"
+        after_dat = {"--dat": "{dat}", "--dat-overlay": "{dat-overlay}"}.get(value)
         for root, token in roots:
             if value == root or value.startswith(root + os.sep) or value.startswith(root + "/"):
                 value = token + value[len(root):].replace("\\", "/")
@@ -1096,6 +1131,10 @@ def main(argv=None):
     parser.add_argument("--cache", type=Path,
                         help="shared folder for the DAT export and Local work (the ADR 0047 cache folder); "
                              "default: under the toolchain")
+    parser.add_argument("--dat-overlay", type=Path,
+                        help="native DAT overlay root (a folder of per-server overlays and the last-server "
+                             "marker): the export reads the DATs through the last server's records; "
+                             "default: <cache>/dat-overlay when --cache is given")
     parser.add_argument("--skip-build", action="store_true",
                         help="reuse the current Development game binary")
     parser.add_argument("--skip-export", action="store_true",
@@ -1116,6 +1155,11 @@ def main(argv=None):
     dat = os.path.abspath(args.dat)
     if args.cache is not None:
         configure_cache(args.cache)
+    overlay_root = (args.dat_overlay if args.dat_overlay is not None
+                    else CACHE_ROOT / DAT_OVERLAY_ROOT_NAME if CACHE_ROOT is not None else None)
+    configure_dat_overlay(overlay_root)
+    if DAT_OVERLAY is not None:
+        print(f"[cookless] reading the DATs through the server overlay {DAT_OVERLAY}", flush=True)
     if args.editor_reconcile:
         return _editor_reconcile(dat, use_cache=not args.no_export_cache,
                                  max_workers=args.export_workers)

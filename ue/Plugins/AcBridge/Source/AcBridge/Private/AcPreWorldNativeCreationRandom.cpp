@@ -187,7 +187,7 @@ bool FAcPreWorldNativeCreation::RandomizePrimaryStartingArea(AcCore::FCharacterC
 bool FAcPreWorldNativeCreation::Randomize(EAcPreWorldCreationRandomScope Scope)
 {
 	AcCore::FCharacterCreation Next = Choice;
-	const int32 HeritageCount = Rules.bAllowHeritageFourAndSanamar ? 4 : 3;
+	const int32 HeritageCount = ClientRules.GetRandomHeritageCount(Rules.bAllowHeritageFourAndSanamar);
 	bool bRolled = true;
 	switch (Scope)
 	{
@@ -219,7 +219,7 @@ bool FAcPreWorldNativeCreation::Randomize(EAcPreWorldCreationRandomScope Scope)
 		bRolled = RandomizeClothing(Next);
 		break;
 	case EAcPreWorldCreationRandomScope::Town:
-		Next.StartingArea = static_cast<uint32>(FMath::RandHelper(HeritageCount));
+		Next.StartingArea = static_cast<uint32>(FMath::RandHelper(Rules.bAllowHeritageFourAndSanamar ? 4 : 3));
 		bRolled = Next.StartingArea < Tables.CharacterGeneration.StartingAreas.size();
 		break;
 	default:

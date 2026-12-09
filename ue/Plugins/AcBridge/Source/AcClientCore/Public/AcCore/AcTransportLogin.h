@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AcCore/AcCoreApi.h"
+#include "AcCore/AcClientRuleProfile.h"
 
 #include "AcCore/AcTransportPacket.h"
 
@@ -18,6 +19,7 @@ namespace AcCore
 		std::optional<std::string> AccountToLogonAs;
 		std::vector<uint8_t> CryptoData;
 		std::vector<uint8_t> ExtraData;
+		std::string Version{RetailLogonVersion};
 	};
 
 	struct FTransportConnectRequest

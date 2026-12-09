@@ -81,6 +81,9 @@
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                         <Button x:Name="BackBtn" Content="Back" Margin="0,0,10,0" Click="OnBack"/>
+                        <!-- Beside Play now on a successful install's done page (#7495). -->
+                        <Button x:Name="CloseBtn" Content="Close" Margin="0,0,10,0" Visibility="Collapsed"
+                                Click="OnClose"/>
                         <Button x:Name="NextBtn" Content="Install" Style="{StaticResource Codex.PrimaryButton}"
                                 IsDefault="True" Click="OnNext"/>
                     </StackPanel>
@@ -148,7 +151,9 @@
                                  Content="Beta: new builds first, which may be less polished"/>
                     <RadioButton x:Name="TestChannel" GroupName="Channel" Margin="0,8,0,0" Visibility="Collapsed"
                                  Content="Test: builds before beta, for testers"/>
-                    <TextBlock Style="{StaticResource Codex.Caption}" Margin="24,6,0,0"
+                    <!-- A channel with nothing published on the host is not offered (#7494); the
+                         caption's second sentence goes with Stable. -->
+                    <TextBlock x:Name="ChannelCaption" Style="{StaticResource Codex.Caption}" Margin="24,6,0,0"
                                Text="You can switch later by running setup again. Leaving beta offers the stable build the next time you start Mattekar."/>
                 </StackPanel>
 

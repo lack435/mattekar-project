@@ -183,6 +183,8 @@ struct FAcNativeGameplayText
 	bool bRangedSpeech = false;
 	float SpeechRange = 0.0f;
 	EAcNativeEmote Emote = EAcNativeEmote::None;
+	// The target passed to Decal's AddChatText or AddChatTextRaw. Zero uses chat filters.
+	uint32 DecalChatTarget = 0;
 };
 
 struct FAcNativeGameplayStatus

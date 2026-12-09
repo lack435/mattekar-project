@@ -3,8 +3,15 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AcCore/AcDatDownloadMessages.h"
+#include "AcCore/AcDatOverlay.h"
+#include "HAL/FileManager.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/Guid.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "Sockets.h"
+
+#include <filesystem>
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeDatPatchSessionTest,
 	"Mattekar.NativeCore.Session.DatPatchContinues",
@@ -37,6 +44,19 @@ bool TAcNativeSessionWorkerTestAccess<FAcNativeDatPatchSessionTest>::Run(FAcNati
 	Peer->GetAddress(*Address);
 	const uint16 Port = static_cast<uint16>(Address->GetPort());
 	constexpr uint32 Player = 0x50001234;
+	// The process has one active overlay: the fixture's own replaces any a live session opened.
+	const FString OverlayRoot = FPaths::ConvertRelativePathToFull(
+		FPaths::Combine(FPaths::AutomationTransientDir(), TEXT("DatOverlay"), FGuid::NewGuid().ToString()));
+	ON_SCOPE_EXIT
+	{
+		AcCore::DeactivateDatOverlay();
+		IFileManager::Get().DeleteDirectory(*OverlayRoot, false, true);
+	};
+	if (!Test.TestTrue(TEXT("fixture overlay opens"),
+		AcCore::ActivateDatOverlay(std::filesystem::path(*OverlayRoot), "fixture_1", std::filesystem::path())))
+	{
+		return false;
+	}
 	for (const bool bRosterFirst : {false, true})
 	{
 		const TSharedRef<FInternetAddr> Destination = Sockets.CreateInternetAddr(FNetworkProtocolTypes::IPv4);
@@ -83,13 +103,38 @@ bool TAcNativeSessionWorkerTestAccess<FAcNativeDatPatchSessionTest>::Run(FAcNati
 			Test.TestTrue(TEXT("early roster waits for negotiation"), Worker->PendingRoster.has_value() &&
 				Worker->Phase == EAcNativeSessionPhase::Connecting);
 		}
-		// Offered bytes, one missing iteration, one record to download and one to purge.
+		// Offered bytes, one missing portal iteration, one record to download and one to purge.
+		const uint64 Generation = AcCore::GetDatOverlayGeneration(AcCore::EDatOverlayFile::Portal);
 		Receive({AcCore::DddBeginMessageType, 1024, 1, 0, 1, 5, 1, 0x01001234, 1, 0x01005678});
-		Test.TestTrue(TEXT("patch offer acknowledges negotiation without closing"), Worker->bSentDatEnd &&
+		Test.TestTrue(TEXT("a patch offer waits for its records without closing"), !Worker->bSentDatEnd &&
 			Worker->State == AcCore::ETransportState::Connected && Worker->Error == EAcNativeSessionError::None);
-		// Opaque stored records, including a missing payload, cannot reach a DAT writer or the world reducer.
+		// Malformed stored records, including a missing payload, are dropped and complete nothing.
 		Receive({AcCore::DddDataMessageType});
 		Receive({AcCore::DddDataMessageType, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF});
+		Test.TestFalse(TEXT("malformed records leave the offer pending"), Worker->bSentDatEnd);
+		if (!bRosterFirst)
+		{
+			// Packed: stamp, type, id, iteration, a one-byte compressed flag, pack version, length + 4, payload.
+			std::vector<uint8> Record = FAcNativeSessionWorker::Words({AcCore::DddDataMessageType, 0, 1, 6, 0x01001234, 5});
+			Record.push_back(0);
+			const std::vector<uint8> Pack = FAcNativeSessionWorker::Words({3, 7});
+			Record.insert(Record.end(), Pack.begin(), Pack.end());
+			Record.insert(Record.end(), {1, 2, 3});
+			Worker->HandleMessage(Record.data(), Record.size(), 0, FPlatformTime::Seconds());
+			const AcCore::FDatOverlayChanges Changes =
+				AcCore::CollectDatOverlayChanges(AcCore::EDatOverlayFile::Portal, Generation);
+			Test.TestTrue(TEXT("the last offered record ends the download"), Worker->bSentDatEnd);
+			Test.TestTrue(TEXT("the record and the purge reach the overlay"), !Changes.bReset &&
+				Changes.Ids == std::vector<uint32>{0x01001234, 0x01005678});
+		}
+		else
+		{
+			// An offer that stops arriving is ended after the stall limit instead of wedging the login.
+			Worker->PumpDatPatch(FPlatformTime::Seconds() + 1.0);
+			Test.TestFalse(TEXT("a slow offer keeps waiting"), Worker->bSentDatEnd);
+			Worker->PumpDatPatch(FPlatformTime::Seconds() + FAcNativeSessionWorker::DatPatchStallSeconds + 1.0);
+			Test.TestTrue(TEXT("a stalled offer ends the download"), Worker->bSentDatEnd);
+		}
 		Receive({AcCore::DddEndMessageType});
 		if (!bRosterFirst)
 		{
@@ -105,9 +150,41 @@ bool TAcNativeSessionWorkerTestAccess<FAcNativeDatPatchSessionTest>::Run(FAcNati
 		Worker->PumpRequests(FPlatformTime::Seconds());
 		Receive({AcCore::DddDataMessageType, 0xFFFFFFFF});
 		Receive({AcCore::WorldInfoMessageType, 1, 0, 0x00580001});
-		Test.TestTrue(TEXT("later session traffic is consumed after ignored patch records"),
+		Test.TestTrue(TEXT("later session traffic is consumed after a malformed patch record"),
 			Worker->Phase == EAcNativeSessionPhase::Entering && Worker->State == AcCore::ETransportState::Connected &&
 			Worker->Error == EAcNativeSessionError::None && Worker->WorldState.GetWorldName() == "X");
+		if (!bRosterFirst)
+		{
+			uint8 Datagram[AcCore::TransportMaxDatagramSize]{};
+			int32 Read = 0;
+			uint32 Pending = 0;
+			while (Peer->HasPendingData(Pending) && Peer->Recv(Datagram, sizeof(Datagram), Read)) {}
+			Worker->Publish(EAcNativeSessionPhase::InWorld);
+			constexpr uint32 MissingCell = 0x86020100;
+			Test.TestTrue(TEXT("both loads wait for the same EnvCell"),
+				AcCore::RequestWorldDatRecord(MissingCell) == AcCore::EWorldDatRequest::Pending &&
+				AcCore::RequestWorldDatRecord(MissingCell) == AcCore::EWorldDatRequest::Pending);
+			Worker->PumpWorldDatRequests();
+			// The fragment's final header word is its queue, followed by the 12-byte request.
+			const std::vector<uint8> Expected = FAcNativeSessionWorker::Words({0xF7E3, 3, MissingCell});
+			Test.TestTrue(TEXT("0xF7E3 sends the qualified EnvCell ID on the database queue"),
+				Peer->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromSeconds(1)) &&
+				Peer->Recv(Datagram, sizeof(Datagram), Read) && Read >= static_cast<int32>(Expected.size() + 2) &&
+				Datagram[Read - Expected.size() - 2] == FAcNativeSessionWorker::DatabaseQueue &&
+				Datagram[Read - Expected.size() - 1] == 0 &&
+				FMemory::Memcmp(Datagram + Read - Expected.size(), Expected.data(), Expected.size()) == 0);
+			Worker->PumpWorldDatRequests();
+			Test.TestFalse(TEXT("the same request sends no second datagram"), Peer->HasPendingData(Pending));
+			Receive({AcCore::DddErrorMessageType, 2, MissingCell, 1});
+			Test.TestTrue(TEXT("an error for the wrong type leaves the request pending"),
+				AcCore::GetWorldDatRequest(MissingCell) == AcCore::EWorldDatRequest::Pending);
+			Receive({AcCore::DddErrorMessageType, 3, MissingCell, 1});
+			Test.TestTrue(TEXT("the matching error fails only the cell load, with no retry"),
+				AcCore::RequestWorldDatRecord(MissingCell) == AcCore::EWorldDatRequest::Failed &&
+				AcCore::TakeWorldDatRequests().empty() && Worker->Phase == EAcNativeSessionPhase::InWorld &&
+				Worker->Error == EAcNativeSessionError::None);
+			Worker->Publish(EAcNativeSessionPhase::ReturningToCharacterList);
+		}
 	}
 	return true;
 }

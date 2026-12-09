@@ -2,6 +2,7 @@
 
 #include "DatTestFile.h"
 
+#include "AcCore/AcDatOverlay.h"
 #include "AcCore/AcLoginMessages.h"
 #include "AcCore/AcPhysicsMessages.h"
 #include "AcCore/AcPlayerMovement.h"
@@ -12,6 +13,44 @@
 
 namespace AcCoreTest
 {
+	inline void CheckPlayerTeleportWithMissingLandblock(const std::filesystem::path& Folder, const AcCore::FShadowState& World)
+	{
+		using namespace AcCore;
+		const std::filesystem::path Overlay = Folder / "teleport-overlay";
+		assert(ActivateDatOverlay(Overlay, "teleport_fixture", Folder));
+		EnableWorldDatRequests(true);
+		FPlayerMovement Movement(true);
+		assert(Movement.Open(Folder));
+		Movement.Advance(World, 1.0);
+		const uint32_t PlayerId = World.GetPlayerId();
+		constexpr uint32_t DestinationCell = 0x12350001u;
+		constexpr uint32_t Landblock = 0x1235FFFFu;
+		assert(Movement.GetSnapshot().ObjectId == PlayerId);
+		Movement.Observe(World, {{PlayerTeleportMessageType, 0}, 0, nullptr, FPlayerTeleport{1}}, 1.1);
+		FPositionPack Destination;
+		Destination.CellId = DestinationCell;
+		Destination.Origin = {10.0f, 10.0f, 0.25f};
+		Destination.Rotation.W = 1.0f;
+		Destination.InstanceTimestamp = 1;
+		Destination.PositionTimestamp = 1;
+		Destination.TeleportTimestamp = 1;
+		Movement.Observe(World, {{UpdatePositionMessageType, 0}, PlayerId, nullptr,
+			FUpdatePosition{PlayerId, Destination}}, 1.2);
+		const std::vector<FDddWorldRequest> Requests = TakeWorldDatRequests();
+		assert(Requests.size() == 1 && Requests[0].Id == Landblock);
+		assert(!Movement.GetSnapshot().ObjectId && !Movement.CompleteTeleport(1, 1.2));
+		std::vector<uint8_t> Heights;
+		AppendWords(Heights, {Landblock, 0});
+		Heights.resize(252);
+		assert(StoreDatOverlayRecord(EDatOverlayFile::Cell, Landblock, 1, false, Heights.data(), Heights.size()));
+		Movement.Advance(World, 1.3);
+		assert(Movement.GetSnapshot().Position.CellId == DestinationCell && Movement.GetPendingTeleport());
+		assert(Movement.CompleteTeleport(1, 1.4) && !Movement.GetPendingTeleport());
+		Movement.Reset();
+		DeactivateDatOverlay();
+		assert(std::filesystem::remove_all(Overlay) > 0);
+	}
+
 	inline void CheckPlayerHouseEntry(const std::filesystem::path& Folder, uint32_t SetupId,
 		uint32_t ApproachCell, uint32_t RestrictedCell, uint32_t HouseMarker)
 	{

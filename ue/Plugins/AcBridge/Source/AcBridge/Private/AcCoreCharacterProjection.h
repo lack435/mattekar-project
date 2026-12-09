@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AcBridgeReaderTypes.h"
+#include "AcCore/AcClientRuleProfile.h"
 #include "AcCore/AcDerivedQualities.h"
 #include "AcCore/AcSpellDat.h"
 
@@ -26,4 +27,5 @@ bool AcProjectCoreCharacter(const AcCore::FShadowState& State, const FAcCoreChar
 	FAcCharacterBuffSplitState& OutSplit);
 
 bool AcProjectNativeCharacter(const FAcNativeCharacterData& Source, const FAcCoreCharacterTables& Tables,
-	uint32 SessionEpoch, uint32 Revision, FAcCharacterSnapshotState& OutCharacter, FAcCharacterBuffSplitState& OutSplit);
+	uint32 SessionEpoch, uint32 Revision, FAcCharacterSnapshotState& OutCharacter, FAcCharacterBuffSplitState& OutSplit,
+	const AcCore::FClientVitaeCurve& VitaeCurve = AcCore::RetailClientRules.Vitae);

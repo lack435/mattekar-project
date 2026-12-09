@@ -188,6 +188,12 @@ void UMattekarFeedbackSubsystem::FillReport(AcFeedback::FReport& Report) const
 			// a tag value up to 200 characters.
 			Report.Tags.Emplace(TEXT("decal_failed"), MakeRedactor().Redact(FString::Join(Failed, TEXT(", "))).Left(200));
 		}
+		// #7498: how the plugin host ended (an exit code names a crash), searchable without the log.
+		const FString Exit = Lobby->GetDecalExitReport();
+		if (!Exit.IsEmpty())
+		{
+			Report.Tags.Emplace(TEXT("decal_exit"), Exit);
+		}
 	}
 	const UAcLegacyViewDomain* LegacyView = Bridge ? Bridge->GetDomain<UAcLegacyViewDomain>() : nullptr;
 	Report.Tags.Emplace(TEXT("view"), LegacyView && LegacyView->GetMode() != EAcLegacyViewMode::Remastered
@@ -261,6 +267,17 @@ void UMattekarFeedbackSubsystem::Send(const FAcFeedbackDraft& Draft, FAcFeedback
 		: Screenshot.IsSet() ? TEXT("declined") : TEXT("unavailable"));
 	Report.Tags.Emplace(TEXT("log"), Draft.bIncludeLog ? TEXT("attached") : TEXT("declined"));
 	AcFeedback::FRedactor Redactor = Draft.bIncludeLog ? MakeRedactor() : AcFeedback::FRedactor();
+	// #7498: the plugin host's lines for the whole login, which the log's tail misses when it failed at the start.
+	TArray<FString> DecalHostLines;
+	if (Draft.bIncludeLog)
+	{
+		const UWorld* World = GetGameInstance() ? GetGameInstance()->GetWorld() : nullptr;
+		const UAcBridgeSubsystem* Bridge = World ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
+		if (const UAcLobbyDomain* Lobby = Bridge ? Bridge->GetDomain<UAcLobbyDomain>() : nullptr)
+		{
+			DecalHostLines = Lobby->GetDecalReportLines();
+		}
+	}
 	ForgetUnsentReport();
 	bSending = true;
 	PendingDone = MoveTemp(OnDone);
@@ -269,7 +286,7 @@ void UMattekarFeedbackSubsystem::Send(const FAcFeedbackDraft& Draft, FAcFeedback
 	const TWeakObjectPtr<UMattekarFeedbackSubsystem> WeakThis(this);
 	UE::Tasks::Launch(UE_SOURCE_LOCATION,
 		[WeakThis, Dsn, Report = MoveTemp(Report), Redactor = MoveTemp(Redactor), bIncludeLog = Draft.bIncludeLog,
-			EventId = PendingEventId]() mutable
+			DecalHostLines = MoveTemp(DecalHostLines), EventId = PendingEventId]() mutable
 		{
 			if (bIncludeLog)
 			{
@@ -278,6 +295,12 @@ void UMattekarFeedbackSubsystem::Send(const FAcFeedbackDraft& Draft, FAcFeedback
 				const FTCHARToUTF8 Utf8(*Excerpt, Excerpt.Len());
 				Log.Bytes.Append(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length());
 				Report.Attachments.Add(MoveTemp(Log));
+				if (!DecalHostLines.IsEmpty())
+				{
+					AcFeedback::FAttachment Host{TEXT("decal-host.txt"), TEXT("text/plain"),
+						AcFeedback::BuildDecalHostExcerpt(Redactor, DecalHostLines)};
+					Report.Attachments.Add(MoveTemp(Host));
+				}
 			}
 			TArray<uint8> Envelope = AcFeedback::BuildEnvelope(Report, EventId, NowUnix());
 			AsyncTask(ENamedThreads::GameThread, [WeakThis, Dsn, Envelope = MoveTemp(Envelope), Report = MoveTemp(Report),

@@ -57,6 +57,31 @@ static bool HasServerChatCallback(const FAcNativeUiEvent& UiEvent, const uint8* 
 		|| Event.Type == ECommunicationEventType::HearRangedSpeech || Event.Type == ECommunicationEventType::HearDirectSpeech;
 }
 
+// #7502: offer the printed line when there is no raw ServerChat callback.
+static bool FindServerChatLine(const FAcNativeUiEvent& UiEvent, FString& OutLine, uint32& OutChatType)
+{
+	if (const FAcNativeCombatFeedback* Combat = std::get_if<FAcNativeCombatFeedback>(&UiEvent.Payload))
+	{
+		OutLine = AcFormatCombatLine(*Combat);
+		// Retail's attacker and defender notification colors (re/offsets/chat.md).
+		OutChatType = (Combat->Flags & AC_UI_COMBAT_OUTGOING) ? 0x16u : 0x15u;
+		return !OutLine.IsEmpty();
+	}
+	const FAcNativeGameplayText* Text = std::get_if<FAcNativeGameplayText>(&UiEvent.Payload);
+	if (!Text || Text->bScreen || Text->Text.IsEmpty() || (Text->bSpeech && Text->Emote == EAcNativeEmote::None))
+	{
+		return false;
+	}
+	// The host adds the line's one break; a text that already ends in one (a channel list) would get two.
+	OutLine = Text->Text;
+	while (!OutLine.IsEmpty() && (OutLine[OutLine.Len() - 1] == TEXT('\n') || OutLine[OutLine.Len() - 1] == TEXT('\r')))
+	{
+		OutLine.LeftChopInline(1, EAllowShrinking::No);
+	}
+	OutChatType = Text->ChatType;
+	return !OutLine.IsEmpty();
+}
+
 void FAcNativeSessionWorker::PublishResolvedServerChatLocked(FAcNativeUiEvent Event)
 {
 	if (Phase == EAcNativeSessionPhase::Entering)
@@ -73,9 +98,26 @@ void FAcNativeSessionWorker::PublishResolvedServerChatLocked(FAcNativeUiEvent Ev
 	}
 }
 
+void FAcNativeSessionWorker::PublishServerChatOfferLocked(FServerChatOffer& Offer)
+{
+	if (Offer.State == EChatOfferState::Eaten)
+	{
+		if (!Offer.bPreserveCombatFeedback)
+		{
+			return;
+		}
+		// The filter eats the chat line. Floating combat text and other hit consumers still need the event.
+		std::get<FAcNativeCombatFeedback>(Offer.Event.Payload).bChatHidden = true;
+	}
+	PublishResolvedServerChatLocked(MoveTemp(Offer.Event));
+}
+
 void FAcNativeSessionWorker::PublishServerChatLocked(FAcNativeUiEvent Event, const uint8* Data, size_t Size, double Now)
 {
-	if (!Decal || !bDecalHostActive.load() || !HasServerChatCallback(Event, Data, Size))
+	const bool bServerMessage = Data && HasServerChatCallback(Event, Data, Size);
+	FString Line;
+	uint32 ChatType = 0;
+	if (!Decal || !bDecalHostActive.load() || (!bServerMessage && !FindServerChatLine(Event, Line, ChatType)))
 	{
 		PublishResolvedServerChatLocked(MoveTemp(Event));
 		return;
@@ -83,11 +125,7 @@ void FAcNativeSessionWorker::PublishServerChatLocked(FAcNativeUiEvent Event, con
 	if (PendingServerChatOffers.Num() >= MaxServerChatOffers)
 	{
 		// Queue pressure falls back to normal display, never to silently losing a server line.
-		FServerChatOffer& Oldest = PendingServerChatOffers[0];
-		if (Oldest.State != EChatOfferState::Eaten)
-		{
-			PublishResolvedServerChatLocked(MoveTemp(Oldest.Event));
-		}
+		PublishServerChatOfferLocked(PendingServerChatOffers[0]);
 		PendingServerChatOffers.RemoveAt(0);
 	}
 	NextServerChatOfferSequence = NextServerChatOfferSequence + 1 ? NextServerChatOfferSequence + 1 : 1;
@@ -95,7 +133,10 @@ void FAcNativeSessionWorker::PublishServerChatLocked(FAcNativeUiEvent Event, con
 	Offer.Sequence = NextServerChatOfferSequence;
 	Offer.Event = MoveTemp(Event);
 	Offer.Deadline = Now + ChatOfferSeconds;
-	if (!Decal->RecordServerChat(Offer.Sequence, Data, static_cast<uint32>(Size)))
+	Offer.bPreserveCombatFeedback = !bServerMessage && std::holds_alternative<FAcNativeCombatFeedback>(Offer.Event.Payload);
+	const bool bRecorded = bServerMessage ? Decal->RecordServerChat(Offer.Sequence, Data, static_cast<uint32>(Size))
+		: Decal->RecordServerChatLine(Offer.Sequence, ChatType, Line);
+	if (!bRecorded)
 	{
 		Offer.State = EChatOfferState::Release;
 	}
@@ -162,11 +203,7 @@ void FAcNativeSessionWorker::ReleaseServerChatOffers(double Now)
 	int32 Resolved = 0;
 	while (Resolved < PendingServerChatOffers.Num() && PendingServerChatOffers[Resolved].State != EChatOfferState::Open)
 	{
-		FServerChatOffer& Offer = PendingServerChatOffers[Resolved++];
-		if (Offer.State == EChatOfferState::Release)
-		{
-			PublishResolvedServerChatLocked(MoveTemp(Offer.Event));
-		}
+		PublishServerChatOfferLocked(PendingServerChatOffers[Resolved++]);
 	}
 	PendingServerChatOffers.RemoveAt(0, Resolved);
 }

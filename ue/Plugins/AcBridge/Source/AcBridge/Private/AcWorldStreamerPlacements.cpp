@@ -6,6 +6,7 @@
 // ============================================================================
 
 #include "AcWorldStreamer.h"
+#include "AcCore/AcDatOverlay.h"
 #include "AcPlankDock.h"
 #include "AcFireComponent.h"
 #include "AcGharundimBazaar.h"
@@ -519,7 +520,7 @@ bool UAcWorldStreamer::ReadEnvCellBlock(uint32 LandblockWord, TArray<TPair<uint1
 
 void UAcWorldStreamer::EnsureEnvCellBlockLoaded(uint32 LandblockWord)
 {
-	if (!EnvCellsBin.IsBacked() || LoadedEnvCellBlocks.Contains(LandblockWord))
+	if (LoadedEnvCellBlocks.Contains(LandblockWord) || (!EnvCellsBin.IsBacked() && !WorldDatOverlayGeneration))
 	{
 		return; // JSON mode (everything already resident) or already parsed
 	}
@@ -533,17 +534,22 @@ void UAcWorldStreamer::EnsureEnvCellBlockLoaded(uint32 LandblockWord)
 		// standing in a geometry-less dungeon until the block happens to be evicted.
 		return;
 	}
-	if (Declared == 0)
-	{
-		LoadedEnvCellBlocks.Add(LandblockWord); // no interiors here: don't re-probe each tick
-		return;
-	}
 	for (TPair<uint16, FAcEnvCell>& Cell : Cells)
 	{
 		if (Cell.Value.bSeenOutside) { BuildingCellsByBlock.FindOrAdd(LandblockWord).Add(Cell.Key); }
 		EnvCellsByCell.Add((LandblockWord << 16) | Cell.Key, MoveTemp(Cell.Value));
 	}
-	EnvCellPortals.FillBlock(LandblockWord, EnvCellsByCell);
+	if (Declared != 0)
+	{
+		EnvCellPortals.FillBlock(LandblockWord, EnvCellsByCell);
+	}
+	if (WorldDatOverlayGeneration)
+	{
+		for (uint32 Id : AcCore::GetWorldDatOverlayIds(LandblockWord << 16))
+		{
+			ApplyWorldDatEnvCell(Id);
+		}
+	}
 	LoadedEnvCellBlocks.Add(LandblockWord); // only after a successful read+parse (failed reads retry)
 	if (static_cast<uint32>(Cells.Num()) != Declared)
 	{

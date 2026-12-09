@@ -32,7 +32,8 @@ namespace AcCore
 	{
 		Default,
 		OriginalViewToolbarUse,
-		OriginalViewExternalClose
+		OriginalViewExternalClose,
+		DecalUseItem
 	};
 
 	struct FInventoryIntent

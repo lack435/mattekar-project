@@ -146,6 +146,7 @@ namespace AcCore
 		uint32_t EnvironmentId = 0;
 		uint16_t CellStructure = 0;
 		FDatFrame Position{};
+		std::vector<uint32_t> Surfaces;
 		std::vector<FDatCellPortal> Portals;
 		std::vector<uint16_t> VisibleCells;
 		std::vector<FDatStaticObject> StaticObjects;

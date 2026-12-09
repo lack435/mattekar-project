@@ -3,6 +3,7 @@
 #include "AcItemTooltipText.h"
 #include "AcNativeInscriptionProjection.h"
 #include "AcNativeUiEvent.h"
+#include "Containers/StringConv.h"
 #include "Math/UnrealMathUtility.h"
 
 template<typename ValueType>
@@ -375,7 +376,8 @@ static void ProjectNativeItemExtras(const AcCore::FAppraisalProfile& Profile, FA
 	}
 }
 
-FAcItemDetailRecordState AcProjectNativeItemDetail(const FAcNativeAppraisal& Appraisal, uint32 PlayerEpoch)
+FAcItemDetailRecordState AcProjectNativeItemDetail(const FAcNativeAppraisal& Appraisal, uint32 PlayerEpoch,
+	const AcCore::FClientRuleProfile& Rules)
 {
 	FAcItemDetailRecordState Result = AcProjectNativeInscription(Appraisal.Inscription, PlayerEpoch);
 	ProjectNativeItemUse(Appraisal, Result.Extras.Use);
@@ -386,5 +388,20 @@ FAcItemDetailRecordState AcProjectNativeItemDetail(const FAcNativeAppraisal& App
 	ProjectNativeItemValues(Appraisal.Profile, Result);
 	ProjectNativeItemLines(Appraisal, Result.Extras.Lines);
 	ProjectNativeItemExtras(Appraisal.Profile, Result.Extras);
+	constexpr uint32 ShieldLocation = 0x200000u;
+	if ((Result.Extras.Lines.ValidLocations & ShieldLocation) != 0 &&
+		(Rules.ShieldLevelProperty != AcCore::RetailClientRules.ShieldLevelProperty || !Rules.UnknownShieldText.empty()))
+	{
+		FAcItemDetailExtras::FShieldAppraisal& Shield = Result.Extras.ShieldAppraisal.Emplace();
+		if (const int32* Level = FindNativeItemProperty(Appraisal.Profile.Integers, Rules.ShieldLevelProperty))
+		{
+			Shield.Level = *Level;
+		}
+		else if (!Rules.UnknownShieldText.empty())
+		{
+			const FUTF8ToTCHAR Text(Rules.UnknownShieldText.data(), static_cast<int32>(Rules.UnknownShieldText.size()));
+			Shield.UnknownText = FString(Text.Length(), Text.Get());
+		}
+	}
 	return Result;
 }

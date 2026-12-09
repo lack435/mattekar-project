@@ -33,6 +33,7 @@ public:
 	void RecordChatCommand(uint32 Sequence, const FString& Line);
 	void RecordChatClick(uint32 Id, const FString& Text);
 	bool RecordServerChat(uint32 Sequence, const uint8* Bytes, uint32 Size);
+	bool RecordServerChatLine(uint32 Sequence, uint32 ChatType, const FString& Line);
 	void PublishSelection(uint32 ObjectId);
 	void PublishGameClock(double Seconds);
 	void PublishBusyState(AcDecal::EBusyState State, uint32 ItemId);

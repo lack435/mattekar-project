@@ -19,6 +19,7 @@ class FAcNativeSession;
 struct FAcNativeOriginalViewFrame;
 struct FAcNativeViewerControls;
 struct FAcNativeSessionUpdate;
+namespace AcCore { struct FClientRuleProfile; }
 struct FAcNativeTeleportState;
 struct FAcNativeGameplayStatus;
 struct FAcNativeUiEvent;
@@ -113,6 +114,7 @@ public:
 	/** Wait for and reap any native sessions left finishing graceful logoff in the background (module/engine exit). */
 	static void DrainRetiringNativeSessions();
 	const FAcNativeSessionUpdate* GetNativeUpdate() const;
+	const AcCore::FClientRuleProfile& GetNativeClientRules() const;
 	/** Poll any newer native session phase immediately (e.g. when the world source clears mid-tick). */
 	bool SyncNativeSession();
 	/** The native session while a native character is in world, else null: the per-concern native
@@ -256,12 +258,17 @@ public:
 	bool SetLoadDecal(bool bLoad);
 	/**
 	 * Decal's state as a feedback report tags it: "off" (Load Decal not chosen), "not_installed", "host_missing" (the
-	 * native backend with no plugin host in this install), "manual" (a developer's own host), "running" or
-	 * "not_running" (the native plugin host), or "on" (the retail client loads Decal itself).
+	 * native backend with no plugin host in this install), "manual" (a developer's own host), "running",
+	 * "not_running" (it ran this login and stopped) or "not_started" (none started this login) for the native plugin
+	 * host, or "on" (the retail client loads Decal itself).
 	 */
 	FString GetDecalReportState() const;
 	/** The Decal plugins and services the native plugin host reported failing to start this login, by name. */
 	TArray<FString> GetDecalFailedComponents() const;
+	/** #7498: how the native plugin host last ended (FAcNativeDecalSidecar::GetExitReport); empty when none ran. */
+	FString GetDecalExitReport() const;
+	/** #7498: the native plugin host's summarized lines this login, for a report's log (FAcNativeDecalSidecar::GetReportLines). */
+	TArray<FString> GetDecalReportLines() const;
 
 	/** Whether Play would go now for this server and account, and why not. */
 	bool CanPlay(const FString& ServerId, const FString& AccountId, FText& OutReason) const;

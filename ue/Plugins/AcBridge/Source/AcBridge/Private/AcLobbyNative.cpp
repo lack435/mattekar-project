@@ -4,6 +4,7 @@
 #include "AcNativeLauncherLogin.h"
 
 #include "AcBridgeInstance.h"
+#include "AcCore/AcClientRuleProfile.h"
 #include "AcNativeBookSnapshot.h"
 #include "AcNativeInscription.h"
 #include "AcNativeCharacterData.h"
@@ -43,6 +44,7 @@
 #include "AcTeleportGate.h"
 #include "Kit/AcUiCheckBox.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/Guid.h"
 #include "Misc/ScopeExit.h"
 #endif
 
@@ -292,6 +294,11 @@ const FAcNativeSessionUpdate* UAcLobbyDomain::GetNativeUpdate() const
 {
 	return Native && Native->Session && (Phase == EAcLobbyPhase::Ready || Phase == EAcLobbyPhase::NativeInWorld)
 		? &Native->Update : nullptr;
+}
+
+const AcCore::FClientRuleProfile& UAcLobbyDomain::GetNativeClientRules() const
+{
+	return Native && Native->Session ? Native->Session->GetClientRules() : AcCore::RetailClientRules;
 }
 
 uint32 UAcLobbyDomain::GetNativeSessionEpoch() const
@@ -791,32 +798,26 @@ static FString DeriveNativeAccountScope(const FString& Host, uint16 Port, const 
 	return FString::Printf(TEXT("v1-%016llx"), static_cast<unsigned long long>(Hash));
 }
 
-FString AcResolveNativeDatDirectory()
-{
-#if WITH_EDITOR
-	return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("../dat")));
-#else
-	const FString InstallRoot = FPaths::Combine(FPlatformMisc::GetEnvironmentVariable(TEXT("LOCALAPPDATA")), TEXT("Mattekar"));
-	FString Text;
-	TSharedPtr<FJsonObject> Settings;
-	FString Directory;
-	if (FFileHelper::LoadFileToString(Text, *FPaths::Combine(InstallRoot, TEXT("update.json"))) &&
-		FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Settings) && Settings &&
-		Settings->TryGetStringField(TEXT("dat"), Directory) && !Directory.IsEmpty())
-	{
-		return Directory;
-	}
-	return TEXT("C:/Turbine/Asheron's Call");
-#endif
-}
-
 bool UAcLobbyDomain::StartNative(const FString& Host, uint16 Port, const FString& Account, FString& Password,
 	bool bOpenDecalEndpoint)
 {
+	const FString DatDirectory = AcResolveNativeDatDirectory();
+	const TArray<FString> MissingDats = AcFindMissingNativeDats(DatDirectory);
+	if (!MissingDats.IsEmpty())
+	{
+		AcLobbyCredentials::Scrub(Password);
+		FString DisplayDirectory = DatDirectory;
+		FPaths::MakePlatformFilename(DisplayDirectory);
+		SetStatus(FText::Format(NSLOCTEXT("MattekarLobby", "NativeMissingDats",
+			"Missing game data in {0}\n{1}\nRerun Mattekar Setup and choose the Asheron's Call folder. "
+			"If you use Wine or Proton, run Setup in the same prefix as Mattekar."),
+			FText::FromString(DisplayDirectory), FText::FromString(FString::Join(MissingDats, TEXT(", ")))), EAcUiTone::Negative);
+		Broadcast();
+		return false;
+	}
 	const FString AccountScope = DeriveNativeAccountScope(Host, Port, Account);
 	WaitForRetiringNativeAccount(AccountScope);
-	Native->Session = FAcNativeSession::Start(Host, Port, Account, Password, AcResolveNativeDatDirectory(),
-		bOpenDecalEndpoint);
+	Native->Session = FAcNativeSession::Start(Host, Port, Account, Password, DatDirectory, bOpenDecalEndpoint);
 	if (!Native->Session)
 	{
 		SetStatus(NSLOCTEXT("MattekarLobby", "NativeStartup", "Mattekar couldn't start the native session."), EAcUiTone::Negative);
@@ -831,6 +832,7 @@ bool UAcLobbyDomain::StartNative(const FString& Host, uint16 Port, const FString
 	// -MattekarNativeDecal opens the endpoint for a plugin host the developer attaches by hand
 	// (re/wire/native-decal-actions.md); the endpoint takes one host, so the lobby starts none.
 	Native->bManualDecalHost = FParse::Param(FCommandLine::Get(), TEXT("MattekarNativeDecal"));
+	Native->DecalHost.BeginLogin();
 	Native->bDecalHostEntry = false;
 	Native->bDecalHostList = false;
 	Phase = EAcLobbyPhase::LoggingIn;
@@ -879,7 +881,7 @@ void UAcLobbyDomain::ApplyNativeDecalChoice()
 		}
 		return;
 	}
-	if (!Native->Session)
+	if (!Native->Session || Native->DecalHost.HasWineAddressConflict())
 	{
 		return;
 	}
@@ -895,7 +897,7 @@ void UAcLobbyDomain::ApplyNativeDecalChoice()
 
 void UAcLobbyDomain::TickNative()
 {
-	Native->DecalHost.Tick(FPlatformTime::Seconds());
+	Native->DecalHost.Tick(FPlatformTime::Seconds(), State.bLoadDecal ? Subsystem.Get() : nullptr);
 	// Also runs without a network update, so a quick off/on waits for cleanup then starts afresh.
 	ApplyNativeDecalChoice();
 	// Plugins see typed lines and prompts first only while a host runs for the endpoint (#5934).

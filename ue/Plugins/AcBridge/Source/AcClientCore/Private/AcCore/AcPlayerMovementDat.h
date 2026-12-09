@@ -49,7 +49,11 @@ namespace AcCore
 		}
 
 	private:
+		bool RefreshCellRecords(uint32_t Block);
+		bool ReadCellRecord(uint32_t Id, std::vector<uint8_t>& OutBytes) const;
+		void RequestMissingCell(uint32_t Id) const;
 		void AddBlock(uint32_t Block);
+		void AddBlockCells(uint32_t Block);
 		void AddCell(uint32_t Id);
 		void AddStaticPlacement(uint32_t CellId, uint32_t RecordId, uint32_t Index, const FDatStaticObject& Object);
 		void AddBuilding(uint32_t CellId, const FDatStaticObject& Building, const std::vector<uint16_t>& Entrances);
@@ -60,6 +64,8 @@ namespace AcCore
 		std::map<uint32_t, FDatAnimation> Animations;
 		FResidentObjectCollision CollisionObjects{Portal};
 		FDatContainer Cells;
+		uint64_t CellOverlayGeneration = 0;
+		std::set<uint32_t> UpdatedCellRecords;
 		std::array<float, 256> Heights{};
 		FDatSceneryLookup SceneryLookup;
 		FTerrainAmbience TerrainAmbience;
@@ -70,6 +76,8 @@ namespace AcCore
 		std::vector<uint32_t> CellIds;
 		std::set<uint32_t> ResidentBlocks;
 		std::set<uint32_t> ResidentCells;
+		std::set<uint32_t> MissingBlockInfo;
+		std::map<uint32_t, std::vector<uint16_t>> CellDependencies;
 		std::vector<FDatPlacedSound> ResidentSoundPlacements;
 		std::set<uint32_t> Environments;
 	};

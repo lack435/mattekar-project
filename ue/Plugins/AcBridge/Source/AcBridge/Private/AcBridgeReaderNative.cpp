@@ -257,7 +257,7 @@ void FAcBridgeReader::RefreshNativeCharacter()
 	}
 	if (!NativeCharacterTables ||
 		!AcProjectNativeCharacter(*NativeCharacterData, *NativeCharacterTables, NativeEpoch, NativeCharacterRevision,
-			CoreCharacter, CoreCharacterSplit))
+			CoreCharacter, CoreCharacterSplit, NativeLobby->GetNativeClientRules().Vitae))
 	{
 		ClearCoreCharacter();
 		return;
@@ -310,6 +310,12 @@ uint32 FAcBridgeReader::ReadNativeUiEvents(uint32& InOutLastSeq, TArray<FAcUiEve
 	check(IsInGameThread() && NativeLobby);
 	TArray<FAcNativeUiEvent> NativeEvents;
 	NativeLobby->ReadNativeUiEvents(InOutLastSeq, NativeEvents, OutDropped);
+	ProjectNativeUiEvents(NativeEvents, OutEvents);
+	return static_cast<uint32>(NativeEvents.Num());
+}
+
+void FAcBridgeReader::ProjectNativeUiEvents(TArrayView<FAcNativeUiEvent> NativeEvents, TArray<FAcUiEvent>& OutEvents)
+{
 	for (FAcNativeUiEvent& NativeEvent : NativeEvents)
 	{
 		FAcUiEvent& Event = OutEvents.AddDefaulted_GetRef();
@@ -346,6 +352,7 @@ uint32 FAcBridgeReader::ReadNativeUiEvents(uint32& InOutLastSeq, TArray<FAcUiEve
 			Combat.bCritical = (Feedback->Flags & AC_UI_COMBAT_CRITICAL) != 0u;
 			Combat.bEvasion = (Feedback->Flags & AC_UI_COMBAT_EVASION) != 0u;
 			Combat.bText = (Feedback->Flags & AC_UI_COMBAT_TEXT) != 0u;
+			Combat.bChatHidden = Feedback->bChatHidden;
 			Combat.DamageType = Feedback->DamageType;
 			Combat.Amount = Feedback->Amount;
 			Combat.HealthFraction = Feedback->HealthFraction;
@@ -375,6 +382,7 @@ uint32 FAcBridgeReader::ReadNativeUiEvents(uint32& InOutLastSeq, TArray<FAcUiEve
 			Event.SystemText.ChatType = Text.ChatType;
 			Event.SystemText.bScreen = Text.bScreen;
 			Event.SystemText.Text = MoveTemp(Text.Text);
+			Event.SystemText.DecalChatTarget = Text.DecalChatTarget;
 			if (Text.SpeakerStart != INDEX_NONE)
 			{
 				Event.SystemText.SpeakerStart = Text.SpeakerStart;
@@ -384,5 +392,4 @@ uint32 FAcBridgeReader::ReadNativeUiEvents(uint32& InOutLastSeq, TArray<FAcUiEve
 			}
 		}
 	}
-	return static_cast<uint32>(NativeEvents.Num());
 }

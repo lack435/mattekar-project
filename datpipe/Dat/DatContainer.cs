@@ -27,6 +27,8 @@ internal readonly record struct DatEntry(
 /// The file is opened read-only and shares read and write, so a running client, which holds the
 /// DATs for writing while granting read sharing (DiskDev_Open_File 0x677D80), does not block it.
 /// Reads are positional and safe from several threads.
+/// With an overlay folder (<see cref="DatOverlay"/>, issue #7539), the native client's records from a
+/// DAT-patching server lie over the file's: a stored record replaces or adds an entry, a purged one is gone.
 /// </summary>
 internal sealed class DatContainer : IDisposable
 {
@@ -45,8 +47,10 @@ internal sealed class DatContainer : IDisposable
     private readonly SortedDictionary<uint, DatEntry> Entries = new();
     private readonly List<uint> DirectoryWalkIds = new();
     private readonly ConcurrentDictionary<uint, object> Cache = new();
+    private readonly SafeFileHandle? OverlayHandle;
+    private readonly Dictionary<uint, long> OverlayOffsets = new();
 
-    private DatContainer(string path, SafeFileHandle handle)
+    private DatContainer(string path, SafeFileHandle handle, string? overlayDirectory)
     {
         Path = path;
         Handle = handle;
@@ -66,6 +70,37 @@ internal sealed class DatContainer : IDisposable
         if (rootOffset != 0)
         {
             LoadDirectory(rootOffset, depth: 0);
+        }
+        if (overlayDirectory is not null && File.Exists(DatOverlay.FileFor(overlayDirectory, path)))
+        {
+            // The client appends to the overlay while it runs; sharing writes lets the export read it then.
+            OverlayHandle = File.OpenHandle(DatOverlay.FileFor(overlayDirectory, path), FileMode.Open, FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete, FileOptions.RandomAccess);
+            ApplyOverlay(DatOverlay.Read(OverlayHandle));
+        }
+    }
+
+    private void ApplyOverlay(Dictionary<uint, DatOverlay.Record> records)
+    {
+        var purged = new HashSet<uint>();
+        foreach (var (id, record) in records.OrderBy(pair => pair.Key))
+        {
+            if (record.IsPurged)
+            {
+                purged.Add(id);
+                Entries.Remove(id);
+                continue;
+            }
+            if (!Entries.ContainsKey(id))
+            {
+                DirectoryWalkIds.Add(id); // an added record follows the file's own walk order
+            }
+            Entries[id] = new DatEntry(id, 0, record.Size, record.IsCompressed, 0, 0, record.Iteration);
+            OverlayOffsets[id] = record.PayloadOffset;
+        }
+        if (purged.Count != 0)
+        {
+            DirectoryWalkIds.RemoveAll(purged.Contains);
         }
     }
 
@@ -87,13 +122,14 @@ internal sealed class DatContainer : IDisposable
     public int Iteration =>
         TryReadBytes(IterationRecordId) is { Length: >= 4 } record ? BinaryPrimitives.ReadInt32LittleEndian(record) : 0;
 
-    public static DatContainer Open(string path)
+    /// <summary>Open a DAT, with the records in <paramref name="overlayDirectory"/>'s overlay for it laid over.</summary>
+    public static DatContainer Open(string path, string? overlayDirectory = null)
     {
         var handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read,
             FileShare.ReadWrite | FileShare.Delete, FileOptions.RandomAccess);
         try
         {
-            return new DatContainer(path, handle);
+            return new DatContainer(path, handle, overlayDirectory);
         }
         catch
         {
@@ -113,7 +149,16 @@ internal sealed class DatContainer : IDisposable
         {
             throw new InvalidDataException($"0x{id:X8} is not in {System.IO.Path.GetFileName(Path)}");
         }
-        var stored = ReadChain(entry.Offset, checked((int)entry.Size));
+        byte[] stored;
+        if (OverlayOffsets.TryGetValue(id, out var overlayOffset))
+        {
+            stored = new byte[checked((int)entry.Size)];
+            ReadExactly(OverlayHandle!, overlayOffset, stored);
+        }
+        else
+        {
+            stored = ReadChain(entry.Offset, checked((int)entry.Size));
+        }
         return entry.IsCompressed ? Decompress(id, stored) : stored;
     }
 
@@ -150,7 +195,11 @@ internal sealed class DatContainer : IDisposable
         }
     }
 
-    public void Dispose() => Handle.Dispose();
+    public void Dispose()
+    {
+        Handle.Dispose();
+        OverlayHandle?.Dispose();
+    }
 
     private static byte[] Decompress(uint id, byte[] stored)
     {
@@ -184,7 +233,10 @@ internal sealed class DatContainer : IDisposable
             if (!isLeaf)
             {
                 var child = BinaryPrimitives.ReadUInt32LittleEndian(node.AsSpan(index * 4));
-                if (child != 0)
+                // Some DAT editing tools write a leaf with garbage child slots (0xCDCDCDCD, the MSVC
+                // debug fill) instead of zero (#7538). Retail only searches the tree, so following
+                // such a slot is a failed read there, i.e. a miss; skip one that lies outside the file.
+                if (child != 0 && IsInFile(child))
                 {
                     LoadDirectory(child, depth + 1);
                 }
@@ -209,6 +261,8 @@ internal sealed class DatContainer : IDisposable
         DirectoryWalkIds.AddRange(nodeIds);
     }
 
+    private bool IsInFile(uint offset) => offset + 4L <= FileLength;
+
     private byte[] ReadChain(uint offset, int size)
     {
         var output = new byte[size];
@@ -232,12 +286,14 @@ internal sealed class DatContainer : IDisposable
         return output;
     }
 
-    private void ReadExactly(long offset, Span<byte> destination)
+    private void ReadExactly(long offset, Span<byte> destination) => ReadExactly(Handle, offset, destination);
+
+    private void ReadExactly(SafeFileHandle handle, long offset, Span<byte> destination)
     {
         var done = 0;
         while (done < destination.Length)
         {
-            var read = RandomAccess.Read(Handle, destination[done..], offset + done);
+            var read = RandomAccess.Read(handle, destination[done..], offset + done);
             if (read <= 0)
             {
                 throw new EndOfStreamException($"{Path}: read past the end at 0x{offset + done:X}");

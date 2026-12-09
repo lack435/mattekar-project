@@ -326,7 +326,7 @@ void UAcOverlayComposite::PublishNativeUiGeometry(UAcRetailUiDomain& RetailUi, b
 		Elements.ChatEntryFocused = Chat->IsChatEntryFocused() ? 1u : 0u;
 	}
 	static_assert(AcRetailUiWindow::MainChat == AcDecal::OverlayUiElementIds[0] &&
-		AcRetailUiWindow::StackedVitals == AcDecal::OverlayUiElementIds[1] &&
+		AcRetailUiWindow::StackedVitals == AcDecal::OverlayUiElementIds[AcDecal::OverlayVitalsIndex] &&
 		AcRetailUiWindow::Radar == AcDecal::OverlayUiElementIds[2] &&
 		AcRetailUiWindow::Panels == AcDecal::OverlayUiElementIds[3]);
 	const bool bRetail = RetailUi.IsHosting();
@@ -341,9 +341,10 @@ void UAcOverlayComposite::PublishNativeUiGeometry(UAcRetailUiDomain& RetailUi, b
 	// The Mattekar HUD stands in for the first three; it has no panel for the retail Panels window (#7045).
 	constexpr uint32 MattekarPanelCount = AcDecal::OverlayPanelsIndex;
 	FVector2D ViewportOrigin = FVector2D::ZeroVector;
-	const bool bShowMattekarHud = !bRetail && AcHudVisibility::IsEffectivelyVisibleForWorld(true, World) &&
-		AcUiPanels::GetViewportOriginAbsolute(*World, ViewportOrigin);
-	if (bShowMattekarHud)
+	const bool bMattekarHudVisible = !bRetail && AcHudVisibility::IsEffectivelyVisibleForWorld(true, World);
+	const bool bHasViewportOrigin = bMattekarHudVisible && AcUiPanels::GetViewportOriginAbsolute(*World, ViewportOrigin);
+	Elements.LayoutReady = (!bMattekarHudVisible || bHasViewportOrigin) ? 1u : 0u;
+	if (bHasViewportOrigin)
 	{
 		const double Now = FPlatformTime::Seconds();
 		GeometryPanels.SetNum(MattekarPanelCount);
@@ -374,7 +375,7 @@ void UAcOverlayComposite::PublishNativeUiGeometry(UAcRetailUiDomain& RetailUi, b
 			const uint32 Id = AcDecal::OverlayUiElementIds[Index];
 			RetailUi.FindDecalWindowBox(Id, Box);
 		}
-		else if (bShowMattekarHud && Index < MattekarPanelCount)
+		else if (bHasViewportOrigin && Index < MattekarPanelCount)
 		{
 			const UAcHudPanel* Panel = GeometryPanels[Index].Get();
 			if (Panel && Panel->IsInViewport() && Panel->IsVisible() && !Panel->IsElementHidden())
@@ -383,6 +384,10 @@ void UAcOverlayComposite::PublishNativeUiGeometry(UAcRetailUiDomain& RetailUi, b
 				if (Frame.bHasFrame)
 				{
 					Box = AcUiPanels::AbsoluteToViewportPx(ViewportOrigin, Frame.FrameAbsolutePosition, Frame.FrameAbsoluteSize);
+				}
+				if (Index == AcDecal::OverlayVitalsIndex && (Box.Width() <= 0 || Box.Height() <= 0))
+				{
+					Elements.LayoutReady = 0;
 				}
 			}
 		}

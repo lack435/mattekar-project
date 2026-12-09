@@ -277,25 +277,33 @@ namespace AcItemExamineLines
 		const FAcItemLines& Lines = Detail.Extras.Lines;
 		const bool bRetail = Context.bRetailExamination;
 		const bool bEquip = Lines.Has(AC_ITEM_LINES_EQUIP);
-		// v164 (#4641): a shield's lines come first: its armor level, and that level as the player's Shield skill
+		// v164 (#4641): a shield's lines come first: its base shield level, and that level as the player's Shield skill
 		// holds it (half the skill unless specialized, never above the shield's).
 		if (bEquip && (Lines.ValidLocations & ShieldLocation) != 0u)
 		{
-			if (IsPresent(Detail, EAcComparableStat::ArmorLevel))
+			const TOptional<FAcItemDetailExtras::FShieldAppraisal>& ShieldAppraisal = Detail.Extras.ShieldAppraisal;
+			const bool bHasLevel = ShieldAppraisal ? ShieldAppraisal->Level.IsSet() :
+				IsPresent(Detail, EAcComparableStat::ArmorLevel);
+			if (bHasLevel)
 			{
+				const int32 ShieldLevel = ShieldAppraisal ? ShieldAppraisal->Level.GetValue() : Detail.ArmorLevel;
 				Out.AddRow(bRetail ? LOCTEXT("RetailBaseShieldLevel", "Base Shield Level")
-					: LOCTEXT("RowBaseShieldLevel", "Base shield level"), FText::AsNumber(Detail.ArmorLevel),
+					: LOCTEXT("RowBaseShieldLevel", "Base shield level"), FText::AsNumber(ShieldLevel),
 					EnchantmentTone(Detail, EAcComparableStat::ArmorLevel));
 				FAcCharacterSkillValue Shield;
 				if (Context.Character != nullptr && Context.Character->FindSkill(ShieldSkillId, Shield))
 				{
 					const int32 Skill = Shield.AdvancementClass == EAcCharacterAdvancementClass::Specialized
 						? Shield.EffectiveValue : Shield.EffectiveValue / 2;
-					const FText Level = FText::AsNumber(FMath::Min(Skill, Detail.ArmorLevel));
+					const FText Level = FText::AsNumber(FMath::Min(Skill, ShieldLevel));
 					Out.AddRow(bRetail ? LOCTEXT("RetailEffectiveShieldLevel", "Effective Shield Level ")
 						: LOCTEXT("RowEffectiveShieldLevel", "Effective shield"), bRetail
 						? FText::Format(LOCTEXT("RetailShieldSkill", "{0} (with Shield skill)"), Level) : Level);
 				}
+			}
+			else if (ShieldAppraisal && !ShieldAppraisal->UnknownText.IsEmpty())
+			{
+				Out.AddNote(FText::FromString(ShieldAppraisal->UnknownText), EAcUiTone::Muted);
 			}
 			else
 			{

@@ -147,9 +147,11 @@ namespace AcCore
 		case ECombatMode::Melee:
 			return Motion.bHasManeuverTable && (bForAttack || Motion.PendingActionCount == 0);
 		case ECombatMode::Missile:
+			// Retail's ready styles (re/wire/native-combat-actions.md): bow, crossbow, sling, thrown weapon, atlatl,
+			// and a thrown weapon held with a shield. Without the last two the stance never left missile combat.
 			return Motion.bForwardReady && (bForAttack || Motion.PendingActionCount == 0) &&
-				(Motion.Style == 0x8000003F || Motion.Style == 0x80000041 ||
-				 Motion.Style == 0x80000043 || Motion.Style == 0x80000047);
+				(Motion.Style == 0x8000003F || Motion.Style == 0x80000041 || Motion.Style == 0x80000043 ||
+				 Motion.Style == 0x80000047 || Motion.Style == 0x8000013B || Motion.Style == 0x8000013C);
 		default:
 			return false;
 		}

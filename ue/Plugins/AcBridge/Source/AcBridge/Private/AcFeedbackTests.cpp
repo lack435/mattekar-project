@@ -347,11 +347,128 @@ bool FAcFeedbackDecalFailureLineTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a plugin with braces in its name"), FAcNativeDecalSidecar::ParseFailedComponent(TEXT("plugin Tank {v2} "
 		"{642F1F48-16BE-48BF-B1D4-286652C4533E}: failed to start (0x80004005); skipped."), Name));
 	TestEqual(TEXT("named whole"), Name, FString(TEXT("Tank {v2}")));
+	// #7500: a network filter the host skips when it fails on a message (HostServices.h NetService::Report).
+	TestTrue(TEXT("a filter that failed on a message"), FAcNativeDecalSidecar::ParseFailedComponent(TEXT("filter ACManager "
+		"{5C813DB6-6D2A-45B9-B379-D56A68C5ED96}: failed on a message (0x80004003) of type 0xF7E1; skipped, the others still see it. "
+		"ACManager: Object reference not set to an instance of an object."), Name));
+	TestEqual(TEXT("the filter named"), Name, FString(TEXT("ACManager")));
+	// A filter registered with no display name goes by its braced CLSID; its line still reaches the report.
+	FString Summary;
+	TestTrue(TEXT("a filter known by its CLSID is kept in the report"), AcFeedback::FRedactor::SummarizeDecalHostLine(
+		TEXT("[t]LogAcDecalHost: filter {5C813DB6-6D2A-45B9-B379-D56A68C5ED96} {5C813DB6-6D2A-45B9-B379-D56A68C5ED96}: ")
+		TEXT("failed on a message (0x80004003) of type 0xF7E1; skipped, the others still see it. X: Friend"), Summary));
+	TestTrue(TEXT("with its CLSID name"), Summary.Contains(TEXT("filter {5C813DB6-6D2A-45B9-B379-D56A68C5ED96} {")));
+	TestFalse(TEXT("but not its own text"), Summary.Contains(TEXT("Friend")));
 	for (const TCHAR* Other : {TEXT("plugin Virindi Tank: Initialize"), TEXT("plugin stop failed; dropped: x"),
-		TEXT("audit service {DBAC9286-B38D-4570-961F-D4D9349AE3D4}: Initialize"), TEXT("[VTank] plugin x {y}: failed to start (")})
+		TEXT("audit service {DBAC9286-B38D-4570-961F-D4D9349AE3D4}: Initialize"), TEXT("[VTank] plugin x {y}: failed to start ("),
+		TEXT("filter x {y}: failed to start (0x80004005)"), TEXT("audit filter ACManager: Initialize")})
 	{
 		TestFalse(FString::Printf(TEXT("not a failure: '%s'"), Other), FAcNativeDecalSidecar::ParseFailedComponent(Other, Name));
 	}
+	return true;
+}
+
+struct FAcNativeDecalReportTestAccess
+{
+	static void Line(FAcNativeDecalSidecar& Host, const FString& Text) { Host.LogLine(Text); }
+	static void Exited(FAcNativeDecalSidecar& Host, const int32 Code)
+	{
+		Host.Exit = FAcNativeDecalSidecar::EExit::Exited;
+		Host.ExitCode = Code;
+	}
+	static void Terminated(FAcNativeDecalSidecar& Host) { Host.Exit = FAcNativeDecalSidecar::EExit::Terminated; }
+	// As BeginLogin leaves it while the earlier login's host is still exiting (a live process this test has none of).
+	static void EarlierLoginHostExiting(FAcNativeDecalSidecar& Host) { Host.bEarlierLoginHost = true; }
+};
+
+// #7498: a report carries the plugin host's lines from the whole login and how the host ended, not only the log's tail.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcFeedbackDecalHostReportTest,
+	"Mattekar.Feedback.KeepsDecalHostLines",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcFeedbackDecalHostReportTest::RunTest(const FString& Parameters)
+{
+	FAcNativeDecalSidecar Host;
+	TestTrue(TEXT("no host: no exit tag"), Host.GetExitReport().IsEmpty());
+	TestTrue(TEXT("no host: no lines"), Host.GetReportLines().IsEmpty());
+
+	FAcNativeDecalReportTestAccess::Line(Host, TEXT("audit service {AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE}: Initialize"));
+	FAcNativeDecalReportTestAccess::Line(Host, TEXT("service UtilityBelt.Service {AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE}: failed ")
+		TEXT("to start (0x80131534); skipped, the others still start. System.TypeInitializationException: Friend, meet at noon"));
+	FAcNativeDecalReportTestAccess::Line(Host, TEXT("[UB] Friend says hello at noon"));
+	FAcNativeDecalReportTestAccess::Line(Host, TEXT("plugin Mag-Tools: Initialize"));
+	FAcNativeDecalReportTestAccess::Line(Host, TEXT("filter ACManager {5C813DB6-6D2A-45B9-B379-D56A68C5ED96}: failed on a ")
+		TEXT("message (0x80004003) of type 0xF7E1; skipped, the others still see it. Its later failures are not reported. ACManager: Friend"));
+	TArray<FString> Lines = Host.GetReportLines();
+	TestEqual(TEXT("a plugin's own output is left out"), Lines.Num(), 4);
+	const FString Joined = FString::Join(Lines, TEXT("\n"));
+	TestTrue(TEXT("names the failed service and its HRESULT"), Joined.Contains(
+		TEXT("service UtilityBelt.Service {AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE}: failed to start (0x80131534)")));
+	TestTrue(TEXT("with the exception's type"), Joined.Contains(TEXT("System.TypeInitializationException")));
+	TestTrue(TEXT("names a filter that failed on a message"), Joined.Contains(
+		TEXT("filter ACManager {5C813DB6-6D2A-45B9-B379-D56A68C5ED96}: failed on a message (0x80004003) of type 0xF7E1")));
+	TestEqual(TEXT("the failing filter is in decal_failed"), Host.GetFailedComponents(),
+		TArray<FString>{TEXT("UtilityBelt.Service"), TEXT("ACManager")});
+	TestFalse(TEXT("never the exception's message"), Joined.Contains(TEXT("Friend")));
+	TestTrue(TEXT("stamped as the log is"), Lines[0].StartsWith(TEXT("[")) && Lines[0].Contains(TEXT("]LogAcDecalHost: ")));
+
+	// A long login keeps its start and its end, and says how much between them is gone.
+	const int32 Extra = FAcNativeDecalSidecar::ReportHeadLines + FAcNativeDecalSidecar::ReportTailLines + 7;
+	for (int32 Index = 0; Index < Extra; ++Index)
+	{
+		FAcNativeDecalReportTestAccess::Line(Host, FString::Printf(TEXT("plugin Plugin%d: Initialize"), Index));
+	}
+	Lines = Host.GetReportLines();
+	TestEqual(TEXT("bounded"), Lines.Num(), FAcNativeDecalSidecar::ReportHeadLines + 1 + FAcNativeDecalSidecar::ReportTailLines);
+	TestTrue(TEXT("the start is kept"), Lines[1].Contains(TEXT("UtilityBelt.Service")));
+	TestTrue(TEXT("the gap is counted"), Lines[FAcNativeDecalSidecar::ReportHeadLines].Contains(TEXT("... 11 Decal plugin host lines left out")));
+	TestTrue(TEXT("the end is kept"), Lines.Last().Contains(FString::Printf(TEXT("plugin Plugin%d: Initialize"), Extra - 1)));
+
+	FAcNativeDecalReportTestAccess::Exited(Host, -532462766);
+	TestEqual(TEXT("a CLR crash's exit code"), Host.GetExitReport(), FString(TEXT("0xE0434352")));
+	FAcNativeDecalReportTestAccess::Exited(Host, 0);
+	TestEqual(TEXT("a clean exit"), Host.GetExitReport(), FString(TEXT("0x00000000")));
+	FAcNativeDecalReportTestAccess::Terminated(Host);
+	TestEqual(TEXT("stopped by the game"), Host.GetExitReport(), FString(TEXT("stopped")));
+	TestTrue(TEXT("a host that ran has started"), Host.HasStarted());
+
+	// The next login's report names nothing of this one.
+	Host.BeginLogin();
+	TestFalse(TEXT("a new login has started no host"), Host.HasStarted());
+	TestTrue(TEXT("a new login: no exit tag"), Host.GetExitReport().IsEmpty());
+	TestTrue(TEXT("a new login: no lines"), Host.GetReportLines().IsEmpty());
+	TestTrue(TEXT("a new login: no failures"), Host.GetFailedComponents().IsEmpty());
+
+	// The earlier login's host, still exiting, adds nothing to this login's report.
+	FAcNativeDecalReportTestAccess::EarlierLoginHostExiting(Host);
+	FAcNativeDecalReportTestAccess::Line(Host, TEXT("service UtilityBelt.Service {AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE}: failed ")
+		TEXT("to start (0x80131534); skipped, the others still start."));
+	TestTrue(TEXT("an earlier host's lines stay out"), Host.GetReportLines().IsEmpty());
+	TestTrue(TEXT("an earlier host's failures stay out"), Host.GetFailedComponents().IsEmpty());
+	TestFalse(TEXT("an earlier host is not this login's"), Host.HasStarted());
+
+	FAcNativeDecalSidecar WineHost;
+	FAcNativeDecalReportTestAccess::Line(WineHost, TEXT("Decal sidecar startup blocked by Wine address layout"));
+	FAcNativeDecalReportTestAccess::Line(WineHost,
+		TEXT("Decal sidecar address conflict: base=0x00400000 size=0x30000 type=0x20000 state=0x1000 allocation=0x00330000"));
+	TestTrue(TEXT("the sidecar's Wine address failure is recorded"), WineHost.HasWineAddressConflict());
+	TestTrue(TEXT("the region's identifying fields survive the feedback summary"),
+		FString::Join(WineHost.GetReportLines(), TEXT("\n")).Contains(
+			TEXT("base=0x00400000 size=0x30000 type=0x20000 state=0x1000 allocation=0x00330000")));
+	WineHost.BeginLogin();
+	TestFalse(TEXT("the Wine address failure resets on the next login"), WineHost.HasWineAddressConflict());
+	FAcNativeDecalReportTestAccess::EarlierLoginHostExiting(WineHost);
+	FAcNativeDecalReportTestAccess::Line(WineHost, TEXT("Decal sidecar startup blocked by Wine address layout"));
+	TestFalse(TEXT("an earlier host's Wine address failure stays out"), WineHost.HasWineAddressConflict());
+
+	// The attachment redacts as the log does.
+	AcFeedback::FRedactor Redactor;
+	Redactor.Add(TEXT("Sir Bob"), TEXT("<character>"));
+	const TArray<uint8> Bytes = AcFeedback::BuildDecalHostExcerpt(Redactor,
+		{TEXT("[x]LogAcDecalHost: plugin Sir Bob: Initialize"), TEXT("[x]LogAcDecalHost: plugin Other: Initialize")});
+	const FString Text(FUTF8ToTCHAR(reinterpret_cast<const ANSICHAR*>(Bytes.GetData()), Bytes.Num()));
+	TestEqual(TEXT("redacted, one line each"), Text,
+		FString(TEXT("[x]LogAcDecalHost: plugin <character>: Initialize\n[x]LogAcDecalHost: plugin Other: Initialize\n")));
 	return true;
 }
 

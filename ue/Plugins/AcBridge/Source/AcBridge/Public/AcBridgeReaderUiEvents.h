@@ -23,6 +23,7 @@ struct FAcUiCombatEvent
 	bool    bCritical = false;
 	bool    bEvasion = false;
 	bool    bText = false;
+	bool    bChatHidden = false;
 	uint32  OtherIid = 0;
 	uint32  DamageType = 0;   // DAMAGE_TYPE mask (0 for evasion)
 	int32   Amount = 0;       // hp removed (0 for evasion)
@@ -137,6 +138,7 @@ struct FAcUiSystemTextEvent
 	int32 SpeakerLength = 0;
 	uint32 SpeakerIid = 0;
 	FString SpeakerName;
+	uint32 DecalChatTarget = 0;
 };
 
 /** Discriminant for one copied-out semantic UI event. */

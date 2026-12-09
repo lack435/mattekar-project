@@ -206,6 +206,12 @@ bool FAcDecalOverlayReaderTest::RunTest(const FString& Parameters)
 	Reader.PublishUiGeometry(Elements, FIntPoint(4096, 2304));
 	TestEqual(TEXT("unchanged geometry does not republish"), Geometry.Sequence, Published);
 
+	Elements = {};
+	Elements.LayoutReady = 1;
+	Reader.PublishUiGeometry(Elements, FIntPoint(4096, 2304));
+	TestTrue(TEXT("the layout is ready even if every panel is hidden"),
+		Geometry.Elements.LayoutReady && !Geometry.Elements.Visible && Geometry.Sequence != Published);
+
 	AcDecal::FOverlayUiEdits& LayoutEdits = Section.Header->UiEdits;
 	const uint32 Producer = Section.Header->Producer.Generation;
 	const uint32 FloatingChat = 0x10000505u;
@@ -228,6 +234,7 @@ bool FAcDecalOverlayReaderTest::RunTest(const FString& Parameters)
 	Reader.Close();
 	TestEqual(TEXT("closing releases the size request"), Section.Header->Control.RequestedWidth, 0u);
 	TestEqual(TEXT("closing withdraws the window rectangles"), Geometry.Elements.Visible, 0u);
+	TestEqual(TEXT("closing withdraws layout readiness"), Geometry.Elements.LayoutReady, 0u);
 	return true;
 }
 

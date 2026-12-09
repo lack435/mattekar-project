@@ -328,6 +328,7 @@ private:
 	static bool DrawsRows(const FAcNativeParticleOwner& Owner, const FVector& Viewer, const FIntVector& WorldOrigin);
 	friend class FAcBronzeDoorTest;
 	friend class FAcFrontSurfaceFadeTest;
+	friend class FAcPartDissolveTest;
 	friend class FAcStaticParticleProgramTest;
 	friend class FAcStaticParticleSchedulingTest;
 	friend class FAcStaticParticleDistanceTest;
@@ -533,6 +534,17 @@ private:
 		bool bWantedFrontSurface = false;
 		bool bFrontSurface = false;
 	};
+	struct FAcPartDissolve
+	{
+		TWeakObjectPtr<USkeletalMeshComponent> Component;
+		TMap<int32, float> Slots;
+	};
+	struct FAcHiddenDissolveSections
+	{
+		TWeakObjectPtr<USkeletalMeshComponent> Component;
+		TWeakObjectPtr<class USkeletalMesh> Mesh;
+		TArray<TPair<int32, int32>> SlotsByLod;
+	};
 	// What a front-surface fade changed on a component, restored when its fade ends.
 	struct FAcFrontSurfaceComponentState
 	{
@@ -548,6 +560,9 @@ private:
 	 *  per-object dissolve hold SET, restoring objects that went opaque. TickDissolves owns
 	 *  applying the holds, so a fade parked at one value survives a late spawn or MID rebind. */
 	void ConsumeTranslucency(const FAcFrameContextV2& Ctx);
+	void ConsumePartTranslucency(const FAcFrameContextV2& Context);
+	void ReconcileHiddenDissolveSections(uint32 ObjectId, const FAcPartDissolve* PartDissolve);
+	void RestoreDissolveSlot(const FAcDissolveSlot& Slot);
 	/** The dissolve every holder agrees on for an object: script ramps, camera proximity, and
 	 *  the client's own part translucency combine by max (any one of them hides). */
 	float CombinedDissolve(uint32 ObjectId) const;
@@ -718,6 +733,8 @@ private:
 	TMap<uint32, float> CameraDissolveHold;
 	/** v93 client part translucency, whole-object fades only (translucent_parts == live_parts). */
 	TMap<uint32, float> TranslucencyHold;
+	TMap<uint32, FAcPartDissolve> PartDissolveHold;
+	TMap<uint32, FAcHiddenDissolveSections> HiddenDissolveSections;
 	TMap<uint32, float> DissolveStuckSeconds;
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInterface> BodyDissolveMaster;

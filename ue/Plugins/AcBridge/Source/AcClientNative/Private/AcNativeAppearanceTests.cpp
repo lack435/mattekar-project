@@ -4,6 +4,7 @@
 
 #include "AcNativeWorldFrame.h"
 #include "AcCore/AcShadowState.h"
+#include "Containers/Map.h"
 #include "Misc/AutomationTest.h"
 #include "Templates/UniquePtr.h"
 #include "../../AcClientCoreTests/DatTestFile.h"
@@ -49,7 +50,15 @@ bool FAcNativeAppearancePublicationTest::RunTest(const FString& Parameters)
 	constexpr uint32 Base = 0x04000001;
 	constexpr uint32 Gfx = 0x01000001;
 	constexpr uint32 Surface = 0x08000001;
+	constexpr uint32 CrowdSetup = 0x02000001;
+	constexpr uint32 PartsPerCreature = 9;
 	std::map<uint32, std::vector<uint8>> Records;
+	AppendWords(Records[CrowdSetup], {CrowdSetup, 0, PartsPerCreature});
+	for (uint32 Part = 0; Part < PartsPerCreature; ++Part)
+	{
+		AppendWords(Records[CrowdSetup], {Gfx});
+	}
+	Records[CrowdSetup].resize(Records[CrowdSetup].size() + 23 * sizeof(uint32));
 	for (uint32 Id : {Base, Base + 1, Base + 2})
 	{
 		AppendWords(Records[Id], {Id, 256});
@@ -111,6 +120,43 @@ bool FAcNativeAppearancePublicationTest::RunTest(const FString& Parameters)
 	Appearance->Apply(World, DatDirectory, *Frame);
 	TestEqual(TEXT("missing palette publishes no partial colors"), Frame->header.palette_count, 0u);
 	TestEqual(TEXT("missing palette clears previous shifts"), Frame->header.pal_shift_count, 0u);
+
+	AcCore::FShadowState Crowd;
+	Crowd.Consume(reinterpret_cast<const uint8*>(PlayerWords), sizeof(PlayerWords), Message);
+	TestTrue(TEXT("crowd player has a palette"), ConsumePaletteObject(Crowd, 100, Gfx, 2));
+	constexpr uint32 FittingCreatures = (AC_BRIDGE_MAX_PAL_SHIFTS - 1) / PartsPerCreature;
+	constexpr uint32 FirstCreature = 0x80000000;
+	constexpr uint32 ClosestCreature = FirstCreature + FittingCreatures;
+	for (uint32 Id = FirstCreature; Id <= ClosestCreature; ++Id)
+	{
+		if (!TestTrue(TEXT("crowd creature has a palette"), ConsumePaletteObject(Crowd, Id, CrowdSetup, 3)))
+		{
+			return false;
+		}
+	}
+	if (!TestTrue(TEXT("crowd frame builds"), AcBuildNativeWorldFrame(Crowd, 100, *Frame, Teleport)))
+	{
+		return false;
+	}
+	for (uint32 Index = 1; Index < Frame->header.object_count; ++Index)
+	{
+		AcObject& Object = Frame->objects[Index];
+		Object.origin.x = Object.object_id == ClosestCreature ? 1.0f : 128.0f;
+	}
+	Appearance->Apply(Crowd, DatDirectory, *Frame);
+	TestTrue(TEXT("the crowd exceeds the shift budget"), (Frame->header.flags & AC_FRAME_PALETTES_TRUNCATED) != 0);
+	TMap<uint32, uint32> ShiftsPerObject;
+	for (uint32 Index = 0; Index < Frame->header.pal_shift_count; ++Index)
+	{
+		++ShiftsPerObject.FindOrAdd(Frame->pal_shifts[Index].object_id);
+	}
+	TestEqual(TEXT("player keeps its palette in a crowd"), ShiftsPerObject.FindRef(100), 1u);
+	TestEqual(TEXT("the nearby creature keeps all of its shifts despite having the last ID"),
+		ShiftsPerObject.FindRef(ClosestCreature), PartsPerCreature);
+	TestEqual(TEXT("insufficient room drops a whole creature's shifts"),
+		Frame->header.pal_shift_count, 1 + FittingCreatures * PartsPerCreature);
+	TestEqual(TEXT("only objects with room for all shifts publish palette rows"),
+		Frame->header.palette_count, 1 + FittingCreatures);
 	Appearance.Reset();
 	std::filesystem::remove_all(Directory);
 	return true;

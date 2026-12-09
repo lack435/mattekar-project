@@ -151,14 +151,23 @@ public sealed partial class ChannelInstaller
         PlayerLayout.UpdateSettings? settings = root is null ? null : PlayerLayout.ReadUpdateSettings(root);
         (string Channel, Uri BaseUri)? packaged = string.IsNullOrWhiteSpace(packagedChannelUrl)
             ? null : ParseChannelUrl(packagedChannelUrl.Trim());
-        Uri? baseUri = packaged?.BaseUri ?? (settings is null ? null : new Uri(settings.BaseUrl, UriKind.Absolute));
-        if (baseUri is null)
-        {
-            throw new InvalidDataException(
+        Uri baseUri = ReleaseHost(packagedChannelUrl, root)
+            ?? throw new InvalidDataException(
                 "this copy of setup has no release channel built in; download setup again, or pass "
                 + "--channel <url>");
-        }
         return ChannelUrl(baseUri, name ?? settings?.Channel ?? packaged?.Channel ?? "stable");
+    }
+
+    /// <summary>The release host a channel name is looked up on: the packaged channel's, else
+    /// update.json's; null when there is neither.</summary>
+    public static Uri? ReleaseHost(string? packagedChannelUrl, string? root)
+    {
+        if (!string.IsNullOrWhiteSpace(packagedChannelUrl))
+        {
+            return ParseChannelUrl(packagedChannelUrl.Trim()).BaseUri;
+        }
+        PlayerLayout.UpdateSettings? settings = root is null ? null : PlayerLayout.ReadUpdateSettings(root);
+        return settings is null ? null : new Uri(settings.BaseUrl, UriKind.Absolute);
     }
 
     /// <summary>The Custom page's starting choice: the channel the player is on (update.json), else
@@ -250,7 +259,15 @@ public sealed partial class ChannelInstaller
         string channelUrl, byte[] publicKey, CancellationToken ct)
     {
         (string channel, Uri baseUri) = ParseChannelUrl(channelUrl);
-        byte[] document = await GetDocumentAsync(new Uri(channelUrl), ct);
+        byte[] document;
+        try
+        {
+            document = await GetDocumentAsync(new Uri(channelUrl), ct);
+        }
+        catch (DocumentNotFoundException)
+        {
+            throw new ChannelNotPublishedException(channel);
+        }
         ChannelPointer pointer = PlayerRelease.VerifyChannel(document, publicKey, channel);
         if (pointer.Rehearsal && !IsLoopback(baseUri))
         {
@@ -258,6 +275,35 @@ public sealed partial class ChannelInstaller
                 $"release {pointer.Version} is a rehearsal release; setup installs one only from loopback");
         }
         return (baseUri, pointer);
+    }
+
+    /// <summary>Of channels, those the host has no pointer for (HTTP 404), so the Custom page does not
+    /// offer a channel nothing is published on (#7494). Only a 404 counts: a channel whose pointer
+    /// cannot be fetched for any other reason (offline, slow, refused) is not reported, and the
+    /// install says what went wrong if the player picks it.</summary>
+    public async Task<IReadOnlySet<string>> UnpublishedChannelsAsync(Uri baseUri, IEnumerable<string> channels,
+                                                                    CancellationToken ct)
+    {
+        RequireTrustworthy(baseUri);
+        async Task<string?> Probe(string channel)
+        {
+            try
+            {
+                await GetDocumentAsync(new Uri(ChannelUrl(baseUri, channel)), ct);
+                return null;
+            }
+            catch (DocumentNotFoundException)
+            {
+                return channel;
+            }
+            catch (Exception exception) when (exception is IOException or InvalidDataException
+                                                         or OperationCanceledException)
+            {
+                return null;
+            }
+        }
+        string?[] missing = await Task.WhenAll(channels.Select(Probe));
+        return missing.OfType<string>().ToHashSet(StringComparer.Ordinal);
     }
 
     /// <summary>The release.json a verified pointer names, checked against it.</summary>
@@ -349,6 +395,10 @@ public sealed partial class ChannelInstaller
             using HttpResponseMessage response = await _http.GetAsync(
                 uri, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             RequireSameOrigin(uri, response);
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                throw new DocumentNotFoundException(uri);
+            }
             if (response.StatusCode != HttpStatusCode.OK)
             {
                 throw new IOException($"cannot fetch {uri}: HTTP {(int)response.StatusCode}");
@@ -377,6 +427,9 @@ public sealed partial class ChannelInstaller
             throw new IOException($"cannot fetch {uri}: {exception.Message}", exception);
         }
     }
+
+    /// <summary>The host answered 404: a channel pointer that means nothing is published there.</summary>
+    private sealed class DocumentNotFoundException(Uri uri) : IOException($"cannot fetch {uri}: HTTP 404") { }
 
     /// <summary>The response came from where it was asked for: whatever client setup is given,
     /// a redirect never changes the source the trust rules were checked against.</summary>

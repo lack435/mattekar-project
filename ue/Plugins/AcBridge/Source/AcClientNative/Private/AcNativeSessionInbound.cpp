@@ -11,8 +11,6 @@
 #include "AcCore/AcTurbineChat.h"
 #include "Misc/ScopeLock.h"
 
-static constexpr uint16 DatabaseQueue = 5;
-
 void FAcNativeSessionWorker::FinishDatNegotiation()
 {
 	if (bSentDatEnd || !Send(DatabaseQueue, Words({AcCore::DddEndMessageType})))
@@ -38,7 +36,9 @@ void FAcNativeSessionWorker::HandleMessage(const uint8* Data, size_t Size, uint3
 	}
 	if (Type == AcCore::DddDataMessageType)
 	{
-		return; // Patch payloads never change the installed DATs or enter the world reducer.
+		// Patched records go to this server's DAT overlay, never to the installed DATs or the world reducer.
+		ReceiveDatPatch(Data, Size, Now);
+		return;
 	}
 	if (ObserveAccountNotice(Data, Size))
 	{
@@ -209,7 +209,7 @@ void FAcNativeSessionWorker::HandleMessage(const uint8* Data, size_t Size, uint3
 		{
 			ConfigureOriginalViewTextureDetail(Interrogation.ProductId);
 			Startup.MarkLogin(EAcNativeLoginMark::DatInterrogation);
-			Send(DatabaseQueue, Words({AcCore::DddInterrogationResponseMessageType, 2u, 0u, 0u, 0u}));
+			AnswerDatInterrogation();
 		}
 		break;
 	}
@@ -218,8 +218,7 @@ void FAcNativeSessionWorker::HandleMessage(const uint8* Data, size_t Size, uint3
 		AcCore::FDddBegin Begin;
 		if (AcCore::DecodeDddBegin(Data, Size, Begin))
 		{
-			// Continue using the installed DATs even when the server offers patched records.
-			FinishDatNegotiation();
+			BeginDatPatch(Begin, Now);
 		}
 		break;
 	}
@@ -234,7 +233,15 @@ void FAcNativeSessionWorker::HandleMessage(const uint8* Data, size_t Size, uint3
 		AcCore::FDddError DatError;
 		if (AcCore::DecodeDddError(Data, Size, DatError))
 		{
-			BeginClose(EAcNativeSessionError::DatNegotiation);
+			if (Phase == EAcNativeSessionPhase::Connecting)
+			{
+				BeginClose(EAcNativeSessionError::DatNegotiation);
+			}
+			else if (AcCore::FailWorldDatRequest(DatError.DataType, DatError.DataId))
+			{
+				UE_LOG(LogAcNativeSession, Warning, TEXT("Native DAT world request %08X (type %u) failed: %u"),
+					DatError.DataId, DatError.DataType, DatError.Error);
+			}
 		}
 		break;
 	}

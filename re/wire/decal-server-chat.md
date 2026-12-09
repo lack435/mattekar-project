@@ -67,9 +67,7 @@ Native routes the existing local-player combat feedback UI event through the
 same offer/answer path for these two messages. Its combat flags and supplied
 sentence remain intact. The host projects them from the private notice, not
 again from the raw network record. `Eat` therefore suppresses the combat line
-in either view without losing the underlying gameplay/network event. Locally
-formatted weapon hits and numeric error sentences remain outside this
-observed server-supplied-text slice.
+in either view without losing the underlying gameplay/network event.
 
 ## Decal typed KillerNotification
 
@@ -165,11 +163,40 @@ views, but previously omitted its plugin callback.
 The local-player incoming evasion UI event uses the same offer/answer path.
 Its evasion flag and supplied creature name remain intact; the host constructs
 the observed line only from the private notice. An eaten line is suppressed in
-either view, while the raw network event is still delivered once. Outgoing
-evasion and other locally formatted combat classes are outside this observed
-incoming-evasion slice.
+either view, while the raw network event is still delivered once.
 
-Other generated native messages and communication forms are outside this change;
-their missing callback projections are tracked separately. This specification
-uses observed installed Decal behavior and the native client's own publication
-boundary, without server implementation material.
+## Printed chat lines
+
+Retail Decal's chat box hook sees every line the client prints, so plugins
+such as Virindi Chat System 5 read (and eat) channel speech, chat rooms,
+emotes and error sentences too (#7502). For a gameplay text event the session
+prints whole that has no server message above in Decal's form, the session
+offers the finished line instead: notice kind 5, `ServerChatLine`, carries the
+offer sequence in `ObjectId`, then the retail chat type as a u32, then the
+line as UTF-16LE (1 to 1,024 characters, without its final line break; a
+multi-line text such as a channel list keeps its inner ones). The host raises
+`ChatBoxMessage` with that line plus a terminating newline, the chat type as
+its color and target 0, and answers with the same `ServerChatResult`
+decisions and timeouts. The private action protocol is v26.
+
+Offered this way: emotes and soul emotes, legacy channel broadcasts
+(fellowship, allegiance, patron and vassal, named channels), Turbine chat
+room speech (General, Trade, LFG, Roleplay, Society, Allegiance), WeenieError
+sentences, channel lists, age replies and the portal storm chat lines. Speech
+the chat formats itself still uses the raw ServerChat offer above, and
+centre-screen text is not offered. The texts are the native chat's own
+(retail's formats, `AcNativeGameplayText.cpp`, `AcNativeChatRooms.cpp`);
+matching each against a stock callback is still open.
+
+Weapon hits and outgoing evasion also use the line notice. The session and
+chat log use the same formatter for the sentence. The stock callback color is
+22 for outgoing weapon hits and evasion and 21 for incoming weapon hits.
+Eating one of these lines hides it from both chat views and still delivers the
+combat feedback to the other UI listeners.
+
+Spell damage, drains and spell resistance carried by `TextboxString` use the
+raw offer. Decal receives the full server sentence, including the spell name,
+with Magic color 7.
+
+This specification uses observed installed Decal behavior and the native
+client's own publication boundary, without server implementation material.

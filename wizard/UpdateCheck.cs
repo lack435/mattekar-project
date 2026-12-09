@@ -84,6 +84,10 @@ public static class UpdateCheck
                 : new(new UpdateOffer(current, resolvedBase, pointer, publicKey, settings, OfferKind.Update,
                                       currentChannel), $"{pointer.Version} is available");
         }
+        catch (ChannelNotPublishedException exception)
+        {
+            return new(null, $"nothing is published on the {exception.Channel} channel yet; playing {current}");
+        }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             return new(null, $"the update server did not answer within {budget.TotalSeconds:N0} s");

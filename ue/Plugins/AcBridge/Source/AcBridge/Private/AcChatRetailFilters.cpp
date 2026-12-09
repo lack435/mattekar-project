@@ -13,6 +13,24 @@
 static constexpr uint32 ChatWindowIds[] = {8u, 2u, 3u, 4u, 5u};
 static_assert(UE_ARRAY_COUNT(ChatWindowIds) == AC_RETAIL_CHAT_WINDOW_COUNT);
 
+TOptional<uint8> UAcChatDomain::ResolveDecalChatTarget(uint32 Target)
+{
+	if (Target == 0)
+	{
+		return {}; // A broadcast follows each window's text-type filter.
+	}
+	// Decal 2.9.8.3 ACHooks maps target 1 to the retail Main window (8).
+	const uint32 WindowId = Target == 1u ? ChatWindowIds[0] : Target;
+	for (uint32 Index = 0; Index < UE_ARRAY_COUNT(ChatWindowIds); ++Index)
+	{
+		if (ChatWindowIds[Index] == WindowId)
+		{
+			return static_cast<uint8>(1u << Index);
+		}
+	}
+	return uint8{0}; // No retail chat window has this ID.
+}
+
 TOptional<uint8> UAcChatDomain::ResolveRetailWindowRoutes(const FAcBridgeReader& Reader, int32 TextType)
 {
 	if (TextType < 0 || TextType >= 64 || TextType == AcChatRetail::ScreenTextType)

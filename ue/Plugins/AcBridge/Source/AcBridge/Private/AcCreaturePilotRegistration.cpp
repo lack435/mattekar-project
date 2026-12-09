@@ -1,4 +1,5 @@
 #include "AcCreaturePilotRegistration.h"
+#include "AcBridgeReader.h"
 #include "AcCharacterPresentationDomain.h"
 #include "AcCreatureAppearance.h"
 #include "AcCreaturePilotMeshBin.h"
@@ -274,6 +275,9 @@ void UAcCharacterPresentationDomain::LoadCreatureReplacements()
 void UAcCharacterPresentationDomain::RefreshCorpseAppearances(const AcBridgeFrame& Frame,
 	const FAcCoherentPresentationFrameV1& Presentation)
 {
+	const FAcBridgeReader* Reader = Subsystem ? Subsystem->GetReader() : nullptr;
+	const FAcNativeOriginalViewFrame* NativeFrame = Presentation.bNativeSource && Reader
+		? Reader->ReadNativePresentation(Frame.header.frame_index) : nullptr;
 	TMap<uint32,FCorpseAppearanceV1> Next;
 	for (const FAcAnimatedObjectPresentationFrameV1& Published : Presentation.Objects)
 	{
@@ -283,9 +287,10 @@ void UAcCharacterPresentationDomain::RefreshCorpseAppearances(const AcBridgeFram
 		const FCorpseAppearanceV1* Last = CorpseAppearances.Find(Object.object_id);
 		if (Last && Last->ObjectEpoch != Published.ObjectEpoch) { Last = nullptr; }
 		FAcCreatureAppearanceInput Input;
-		if (!AcGatherCreatureAppearance(Frame,Object.object_id,Input))
+		if ((Presentation.bNativeSource && !NativeFrame) ||
+			!AcGatherCreatureAppearance(Frame,Object.object_id,Input,NativeFrame))
 		{
-			// A truncated frame cannot describe the corpse; keep the last complete identity
+			// An incomplete frame cannot describe the corpse. Keep the last complete identity
 			// of this same object lifetime, or wait.
 			if (Last) { Next.Add(Object.object_id,*Last); }
 			continue;

@@ -107,6 +107,14 @@ Stock shows the bar and classic views directly in the game image. The tested
 VVS toolbar and HUDs still draw while a classic window is open. Native gives
 classic views their own sidecar-owned presentation from the plugin-supplied
 layout and runtime control state. That presentation uses Mattekar-drawn chrome.
+The window, list and edit backgrounds tile their portal surfaces at the DAT's
+original pixel size. Classic XML uses short decimal image numbers, which the
+host resolves in the 0x06 RenderSurface namespace through the Decal Dat service.
+The stock window tiles 0x0600126F. Checkboxes draw the stock checked and
+unchecked surfaces (0x0600191A and 0x0600191F) with linear sampling in a 13-by-13
+slot. Push buttons can name a portal image with `imageportalsrc`. The progress
+control paints its COLORREF face, fill and border using its current value and
+maximum, and draws its optional value label from the live COM state.
 The launcher and open classic window compose into the existing Decal overlay
 after the service and HUD passes, with matching hit-test order for overlap.
 The existing overlay publisher produces premultiplied color and transparent

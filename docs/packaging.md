@@ -58,10 +58,17 @@ Feedback: the player's message, a kind tag (`feedback` or `bug`), release and en
 crash reports carry them, build, backend, view, quality, resolution, GPU, Windows version, and
 the player's landblock and cell. A bug can carry a redacted excerpt of the game log (the last
 400 lines, at most 64 KB) and a screenshot (JPEG, at most 1 MB) the player chose to attach.
+With the log goes `decal-host.txt` when the native Decal plugin host ran this login: its
+summarized lines (below) from the whole login, not just the log's tail, since a plugin fails at
+login and the tail is the last minutes (#7498). It keeps the first 150 and last 100 lines and
+says how many between them it left out.
 Tags that come whatever the player attaches: `screenshot` and `log` (`attached`, `declined`, or
 for the screenshot `unavailable` when none could be taken), `decal` (`off`, `not_installed`,
-`host_missing`, `manual`, `running`, `not_running`, or `on` on retail), `decal_failed` (the
-Decal plugins and services the native plugin host said failed to start), and `contact` (`yes`
+`host_missing`, `manual`, `running`, `not_running` when the host ran this login and stopped,
+`not_started` when none started this login, or `on` on retail), `decal_failed` (the
+Decal plugins and services the native plugin host said failed to start), `decal_exit` (how the
+host last ended: `running`, `stopping`, `stopped` when the game ended it, its exit code such as
+`0xE0434352` for a .NET crash, or `unknown`; absent when no host ran), and `contact` (`yes`
 or `no`). The player may give a way to reach them (an e-mail address, a Discord or Reddit name,
 at most 100 characters): an address goes in the feedback's `contact_email`, anything else in its
 `name`, and a sent one is kept in `[Mattekar.FeedbackHistory]` `Contact` for the next report.

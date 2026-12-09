@@ -4,6 +4,7 @@
 #include "Misc/SecureHash.h"
 
 struct AcBridgeFrame;
+struct FAcNativeOriginalViewFrame;
 
 // The retail Corpse template. A creature's corpse is a new object of this template
 // that copies the creature's setup and ObjDesc, never its own template (#1526).
@@ -33,11 +34,12 @@ struct FAcCreatureAppearanceInput
 };
 
 /**
- * Collect ObjectId's texture overrides, part swaps and composed palettes. False while
- * any of those channels is truncated: a clamped channel can drop entries of any object,
- * so a partial record must never produce a different identity.
+ * Collect ObjectId's texture overrides, part swaps and composed palettes. False when a
+ * required channel is truncated. The paired native presentation frame supplies part-scoped
+ * texture changes independently of the flat override channel.
  */
-bool AcGatherCreatureAppearance(const AcBridgeFrame& Frame, uint32 ObjectId, FAcCreatureAppearanceInput& Out);
+bool AcGatherCreatureAppearance(const AcBridgeFrame& Frame, uint32 ObjectId, FAcCreatureAppearanceInput& Out,
+	const FAcNativeOriginalViewFrame* NativeFrame = nullptr);
 
 /**
  * Canonical appearance identity (ADR 0045): SHA-1 over the sorted channels encoded as

@@ -1,3 +1,4 @@
+using System.Windows;
 using ACSetupWizard;
 
 internal static partial class Program
@@ -87,5 +88,60 @@ internal static partial class Program
         // Stable moving ahead of the installed build is a plain update again.
         PlayerLayout.WriteCurrent(root.Path, "beta", "2026.09.27.2");
         Equal(OfferKind.Update, (await Check()).Offer?.Kind, "newer is an update, whatever the channel");
+    }
+
+    // A host with only beta published (#7494): the Custom page does not offer Stable, choosing it
+    // anyway is a plain refusal before anything downloads, and a stable install keeps playing.
+    private static async Task UnpublishedChannelIsNotOffered()
+    {
+        SyntheticRelease beta = new(new Dictionary<string, byte[]> { ["setup/Mattekar.exe"] = [1] }, "2026.09.27.3",
+                                    channel: "beta");
+        FixtureHandler host = new(beta.Hosted, "/player/");
+        using HttpClient http = new(host);
+        Uri loopback = new("http://127.0.0.1/player/");
+        ChannelInstaller installer = new(http);
+
+        IReadOnlySet<string> unpublished = await installer.UnpublishedChannelsAsync(
+            loopback, ["stable", "beta", PlayerRelease.TestChannel], CancellationToken.None);
+        True(unpublished.SetEquals(["stable", PlayerRelease.TestChannel]),
+             $"only beta is published, got {string.Join(", ", unpublished)}");
+        using (HttpClient offline = new(new FailingHandler()))
+        {
+            Equal(0, (await new ChannelInstaller(offline).UnpublishedChannelsAsync(
+                loopback, ["stable", "beta"], CancellationToken.None)).Count, "an unreachable host hides nothing");
+        }
+
+        // --channel stable: the refusal page's message and exit code, and no object fetched.
+        ChannelNotPublishedException refused = await ThrowsAsync<ChannelNotPublishedException>(() =>
+            installer.FetchAsync(ChannelInstaller.ChannelUrl(loopback, "stable"), beta.PublicKey, CancellationToken.None));
+        Equal("Nothing is published on the stable channel yet; choose another channel.", refused.Message, "the refusal");
+        Equal(2, MapStageFailurePolicy.ExitCode(refused, callerCancellationRequested: false), "the refusal exit code");
+        Equal(0, host.ObjectRequests, "nothing is downloaded");
+
+        // The launch-time check on a stable install says so and plays the installed version.
+        using TestDirectory root = new();
+        PlayerLayout.WriteCurrent(root.Path, "stable", "2026.09.27.1");
+        PlayerLayout.RecordChannel(root.Path, loopback, "stable", beta.PublicKey);
+        UpdateCheckResult check = await UpdateCheck.CheckAsync(root.Path, http, UpdateCheck.Budget, CancellationToken.None);
+        Equal(null, check.Offer, "no offer");
+        Contains("nothing is published on the stable channel", check.Reason, "the check's log line");
+
+        await OnUiThread(() =>
+        {
+            using TestDirectory fresh = new();
+            MainWindow window = new(new StartOptions { Root = fresh.Path });
+            window.Show(1);
+            True(window.StableChannel.IsChecked == true, "a stable setup starts on Stable");
+            window.HideUnpublishedChannels(unpublished);
+            Equal(Visibility.Collapsed, window.StableChannel.Visibility, "Stable is not offered");
+            Equal(true, window.BetaChannel.IsChecked, "the choice moves to Beta");
+            False(window.ChannelCaption.Text.Contains("stable build"), "the caption no longer promises stable");
+
+            // Nothing published anywhere (a wrong host): the page stays, and the install says why.
+            MainWindow empty = new(new StartOptions { Root = fresh.Path });
+            empty.Show(1);
+            empty.HideUnpublishedChannels(new HashSet<string> { "stable", "beta" });
+            Equal(Visibility.Visible, empty.StableChannel.Visibility, "every channel stays");
+        });
     }
 }

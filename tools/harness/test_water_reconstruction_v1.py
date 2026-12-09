@@ -121,7 +121,7 @@ def component(ordinal, samples):
     )
 
 
-def write_acws(path, block):
+def write_acws(path, block, extractor_hash=b"e" * 32):
     vertices = b"".join(
         reconstruction.ACWS_VERTEX.pack(value.terrain, value.height_cm, 0)
         for value in block.vertices
@@ -135,7 +135,7 @@ def write_acws(path, block):
         reconstruction.ACWS_MAGIC, 1, 0, reconstruction.ACWS_HEADER_BYTES,
         reconstruction.ACWS_HEADER_BYTES + len(record),
         reconstruction.CONTROL_SIDE, 1, reconstruction.BLOCK_RECORD_BYTES, 0,
-        b"l" * 32, b"r" * 32, payload_hash, b"e" * 32, 0,
+        b"l" * 32, b"r" * 32, payload_hash, extractor_hash, 0,
     )
     path.write_bytes(header + record)
 
@@ -398,6 +398,20 @@ class WaterReconstructionV1Tests(unittest.TestCase):
             reconstruction.validate_source_binding(
                 replace(source, file_sha256=b"x" * 32), ROOT,
             )
+
+    def test_nonretail_export_builds_water_without_canonical_overrides(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = pathlib.Path(temporary)
+            source = output / "custom.acws"
+            write_acws(source, source_block(0x0101), reconstruction.EXPECTED_EXTRACTOR_SHA256)
+            report = reconstruction.write_output(source, output, ROOT)
+            blobs = {kind: (output / entry["path"]).read_bytes()
+                     for kind, entry in report["artifacts"].items()}
+            contracts_v1.validate_contract_semantics(blobs)
+            self.assertEqual(report["production"]["body_count"], 1)
+            self.assertEqual(report["production"]["classified_body_count"], 1)
+            self.assertIsNone(report["classifier_overrides_sha256"])
+            self.assertEqual(report["production"]["classifier_override_document_sha256"], "0" * 64)
 
     def test_component_census_accepts_one_centimeter_delta_rounding_skew(self):
         value = reconstruction.Component(

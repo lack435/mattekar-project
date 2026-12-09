@@ -39,18 +39,22 @@ internal static class Dats
         return source.Contains(id) ? source.Read<RenderSurface>(id) : null;
     }
 
-    public static void Open(string datDirectory, bool loadCell)
+    /// <summary>Record the DAT folder, and the server overlay folder (issue #7539) whose records lie over it.</summary>
+    public static void Open(string datDirectory, bool loadCell, string? overlayDirectory = null)
     {
         var directory = datDirectory;
-        PortalFile = new Lazy<DatContainer>(() => DatContainer.Open(Path.Combine(directory, "client_portal.dat")));
-        CellFile = new Lazy<DatContainer?>(() => loadCell ? OpenIfPresent(directory, "client_cell_1.dat") : null);
-        HighResFile = new Lazy<DatContainer?>(() => OpenIfPresent(directory, "client_highres.dat"));
-        LanguageFile = new Lazy<DatContainer?>(() => OpenIfPresent(directory, "client_local_English.dat"));
+        PortalFile = new Lazy<DatContainer>(() =>
+            DatContainer.Open(Path.Combine(directory, "client_portal.dat"), overlayDirectory));
+        CellFile = new Lazy<DatContainer?>(() =>
+            loadCell ? OpenIfPresent(directory, "client_cell_1.dat", overlayDirectory) : null);
+        HighResFile = new Lazy<DatContainer?>(() => OpenIfPresent(directory, "client_highres.dat", overlayDirectory));
+        LanguageFile = new Lazy<DatContainer?>(() =>
+            OpenIfPresent(directory, "client_local_English.dat", overlayDirectory));
     }
 
-    private static DatContainer? OpenIfPresent(string directory, string name)
+    private static DatContainer? OpenIfPresent(string directory, string name, string? overlayDirectory)
     {
         var path = Path.Combine(directory, name);
-        return File.Exists(path) ? DatContainer.Open(path) : null;
+        return File.Exists(path) ? DatContainer.Open(path, overlayDirectory) : null;
     }
 }

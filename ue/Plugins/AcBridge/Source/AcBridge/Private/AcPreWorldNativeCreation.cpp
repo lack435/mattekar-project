@@ -12,9 +12,11 @@ static int32 NativeCreationIndex(int32 Index, size_t Count)
 	return Index >= 0 && static_cast<size_t>(Index) < Count ? Index : 0;
 }
 
-bool FAcPreWorldNativeCreation::Open(const FString& Directory, bool bAllowExpansion)
+bool FAcPreWorldNativeCreation::Open(const FString& Directory, bool bAllowExpansion,
+	const AcCore::FClientRuleProfile& InClientRules)
 {
 	Rules.bAllowHeritageFourAndSanamar = bAllowExpansion;
+	ClientRules = InClientRules;
 	if (!Portal.Open(std::filesystem::path(*Directory) / "client_portal.dat") ||
 		!AcCore::LoadCharacterGenerationTables(Portal, Tables) || Tables.CharacterGeneration.Heritages.empty())
 	{

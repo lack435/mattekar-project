@@ -41,7 +41,8 @@ bool UAcPreWorldDomain::SubmitNativeCreationOperation(uint32 Operation, const Ac
 	if (Operation == AC_PREWORLD_OPERATION_BEGIN_CREATE)
 	{
 		TSharedPtr<FAcPreWorldNativeCreation> Creator = MakeShared<FAcPreWorldNativeCreation>();
-		if (!Model->CanCreate() || !Creator->Open(AcResolveNativeDatDirectory(), Update->bHasThroneOfDestiny))
+		if (!Model->CanCreate() || !Creator->Open(AcResolveNativeDatDirectory(), Update->bHasThroneOfDestiny,
+			Lobby->GetNativeClientRules()))
 		{
 			Model->SetOperationState(EAcPreWorldOperationStatus::Unavailable,
 				TEXT("The installed character creation tables are unavailable."));

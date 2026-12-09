@@ -13,8 +13,8 @@
 // a layout change bumps OverlayVersion, which is part of the section name.
 namespace AcDecal
 {
-	inline constexpr uint32_t OverlayVersion = 8;
-	inline constexpr wchar_t OverlayPrefix[] = L"Local\\Mattekar.Decal.Overlay.v8.";
+	inline constexpr uint32_t OverlayVersion = 9;
+	inline constexpr wchar_t OverlayPrefix[] = L"Local\\Mattekar.Decal.Overlay.v9.";
 	inline constexpr uint32_t OverlayMaxWidth = 3840;
 	inline constexpr uint32_t OverlayMaxHeight = 2160;
 	inline constexpr uint32_t OverlayFormatA8R8G8B8 = 21; // D3DFMT_A8R8G8B8: BGRA bytes
@@ -179,6 +179,7 @@ namespace AcDecal
 		0x100005F7u, 0x100005FDu, 0x10000603u, 0x10000611u, 0x10000613u, 0x100006B5u, 0x100006D5u,
 	};
 	inline constexpr uint32_t OverlayPanelsIndex = 3;
+	inline constexpr uint32_t OverlayVitalsIndex = 1;
 	inline constexpr uint32_t OverlayLookupElementCount = OverlayPanelsIndex + 1;
 	inline constexpr uint32_t OverlayUiElementCount = sizeof(OverlayUiElementIds) / sizeof(uint32_t);
 
@@ -200,6 +201,9 @@ namespace AcDecal
 		uint32_t ChatEntryFocused = 0;
 		uint32_t RetailUi = 0;
 		FOverlayUiRect RetailRectangles[OverlayUiElementCount - OverlayLookupElementCount]{};
+		// An in-world snapshot whose visible Vitals frame has been laid out. The
+		// sidecar can use this even when the player has hidden every HUD panel.
+		uint32_t LayoutReady = 0;
 
 		FOverlayUiRect& Rectangle(uint32_t Index)
 		{
@@ -256,10 +260,10 @@ namespace AcDecal
 	static_assert(sizeof(FOverlayFrame) == 48, "Decal overlay frame must agree across x86 and x64");
 	static_assert(sizeof(FPostedKey) == 12, "Decal posted key must agree across x86 and x64");
 	static_assert(sizeof(FPostedKeyboard) == 776, "Decal keyboard must agree across x86 and x64");
-	static_assert(sizeof(FOverlayUiElements) == 268, "Decal UI elements must agree across x86 and x64");
-	static_assert(sizeof(FOverlayUiGeometry) == 272, "Decal UI geometry must agree across x86 and x64");
+	static_assert(sizeof(FOverlayUiElements) == 272, "Decal UI elements must agree across x86 and x64");
+	static_assert(sizeof(FOverlayUiGeometry) == 276, "Decal UI geometry must agree across x86 and x64");
 	static_assert(sizeof(FOverlayUiEdit) == 28, "Decal UI edit must agree across x86 and x64");
 	static_assert(sizeof(FOverlayUiEdits) == 1800, "Decal UI edits must agree across x86 and x64");
-	static_assert(sizeof(FOverlayHeader) == 2936, "Decal overlay header must agree across x86 and x64");
+	static_assert(sizeof(FOverlayHeader) == 2944, "Decal overlay header must agree across x86 and x64");
 	static_assert(sizeof(FOverlayHeader) % 8 == 0, "Decal overlay pixels must start 8-byte aligned");
 }

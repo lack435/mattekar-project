@@ -44,8 +44,10 @@
 
 #include "AcCore/AcLoginMessages.h"
 #include "AcCore/AcCharacterCreation.h"
+#include "AcCore/AcClientRuleProfile.h"
 #include "AcCore/AcChessGame.h"
 #include "AcCore/AcCrafting.h"
+#include "AcCore/AcDatOverlay.h"
 #include "AcCore/AcDatRegionLighting.h"
 #include "AcCore/AcInventoryGameplay.h"
 #include "AcCore/AcPlayerMovement.h"
@@ -80,6 +82,7 @@ public:
 	uint32 Run() override;
 	void Stop() override;
 	bool IsFinished() const { return bFinished.load(); }
+	const AcCore::FClientRuleProfile& GetClientRules() const { return ClientRules; }
 	bool RequestCharacterLogoff();
 	bool RequestEnter(uint32 CharacterId);
 	bool RequestCreateCharacter(const AcCore::FCharacterCreation& Choice, uint32& OutRequestId);
@@ -366,7 +369,7 @@ private:
 	bool AcknowledgeChatOffer(uint32 Sequence, double Now);
 	void ReleaseChatOffers(double Now);
 	// A plugin's LF-separated lines, shown locally in both chat views and never sent.
-	AcDecal::EResult ShowDecalText(uint32 Color, uint32 Flags, const FString& Text);
+	AcDecal::EResult ShowDecalText(uint32 Color, uint32 Window, uint32 Flags, const FString& Text);
 	// A plugin's command line no plugin ate, handled as a typed line and not offered to the plugins again.
 	AcDecal::EResult RunDecalCommand(const FString& Line);
 	void HandleDecalRequest(double Now);
@@ -459,6 +462,14 @@ private:
 	void BeginClose(EAcNativeSessionError InError);
 	void Disconnect();
 	void FinishDatNegotiation();
+	// #7539: server DAT patches go into this server's overlay (AcCore/AcDatOverlay.h), AcNativeSessionDatPatch.cpp.
+	void OpenDatOverlay();
+	void AnswerDatInterrogation();
+	void BeginDatPatch(const AcCore::FDddBegin& Begin, double Now);
+	void ReceiveDatPatch(const uint8* Data, size_t Size, double Now);
+	void ObserveDatPatchProgress(double Now, bool bProgress);
+	void PumpDatPatch(double Now);
+	void PumpWorldDatRequests();
 	void PublishRoster(const AcCore::FCharacterList& List);
 	bool PumpCharacterCreation(double Now);
 	void ObserveCharacterCreation(const uint8* Data, size_t Size);
@@ -491,6 +502,7 @@ private:
 
 	static constexpr uint16 GameQueue = 3;
 	static constexpr uint16 LoginQueue = 4;
+	static constexpr uint16 DatabaseQueue = 5;
 	static constexpr double LoginTimeoutSeconds = 45.0;
 	static constexpr double ItemUseInterval = 0.2;
 	static constexpr double InventoryResponseSeconds = 15.0;
@@ -502,6 +514,7 @@ private:
 	ISocketSubsystem& Sockets;
 	const FString Host;
 	const uint16 Port;
+	const AcCore::FClientRuleProfile& ClientRules;
 	const FString Account;
 	const FString DatDirectory;
 	const bool bDecalEndpoint = false;
@@ -546,7 +559,9 @@ private:
 		double Deadline = 0.0;
 		EChatOfferState State = EChatOfferState::Open;
 		bool bAcknowledged = false;
+		bool bPreserveCombatFeedback = false;
 	};
+	void PublishServerChatOfferLocked(FServerChatOffer& Offer);
 	TArray<FServerChatOffer> PendingServerChatOffers; // UpdateMutex, in publication order
 	uint32 NextServerChatOfferSequence = 0; // Keep advancing across character changes.
 	static constexpr int32 MaxServerChatOffers = 128;
@@ -583,6 +598,11 @@ private:
 	// first, and the locked Publish(InWorld) orders the write before them.
 	uint32 PlayerId = 0;
 	bool bSentDatEnd = false;
+	// Transport thread only: the records a BeginDDD offered and still to arrive, and when an offer that stops
+	// arriving is given up (retail waits forever; a login must not).
+	AcCore::FDddPatchTracker DatPatch;
+	double DatPatchDeadline = TNumericLimits<double>::Max();
+	static constexpr double DatPatchStallSeconds = 120.0;
 	bool bLogoffConfirmed = false;
 	bool bAwaitingLogoff = false;
 	bool bInitialLoginCompleteTaken = false;

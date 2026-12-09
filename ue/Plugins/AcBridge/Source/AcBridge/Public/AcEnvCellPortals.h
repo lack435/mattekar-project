@@ -21,10 +21,14 @@ public:
 
 	/** Fill each listed cell's Portals from this landblock's records; cells without one keep none. */
 	void FillBlock(uint32 LandblockWord, TMap<uint32, FAcEnvCell>& CellsByFullId) const;
+	/** Add baked shape metadata to a live cell whose links came directly from the DAT. */
+	void FillStreamedCellShape(FAcEnvCell& Cell) const;
 
 	bool IsLoaded() const { return !Blocks.IsEmpty(); }
 
 private:
+	void FillShape(FAcEnvCell& Cell) const;
+	void FillPortal(uint32 ShapeKey, FAcEnvCellPortal& Out) const;
 	struct FBlockSpan
 	{
 		uint32 CellCount = 0;

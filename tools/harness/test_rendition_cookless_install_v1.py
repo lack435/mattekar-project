@@ -308,6 +308,38 @@ class CooklessInstallV1Tests(unittest.TestCase):
                 self.assertNotEqual(first, second)
                 self.assertNotEqual(second, third)
 
+    def test_export_reads_through_the_last_servers_dat_overlay(self):
+        # #7539: the native client's per-server overlay is an export input, picked by its last-server marker.
+        from tools.rendition import cookless_content_pack_v1 as pack
+        with tempfile.TemporaryDirectory() as tmp:
+            dat = Path(tmp) / "dat"
+            dat.mkdir()
+            for name in pack.REQUIRED_DATS:
+                (dat / name).write_bytes(name.encode())
+            root = Path(tmp) / "dat-overlay"
+            server = root / "play.example.com_9000"
+            server.mkdir(parents=True)
+            self.addCleanup(pack.configure_dat_overlay, None)
+            with mock.patch.object(pack, "DATPIPE_PUBLISHED", Path(tmp) / "datpipe.exe"):
+                (Path(tmp) / "datpipe.exe").write_bytes(b"published")
+                installed = pack._dat_content_fingerprint(dat)
+                pack.configure_dat_overlay(root)
+                self.assertIsNone(pack.DAT_OVERLAY, "no marker: the DATs read as installed")
+                (root / "last-server").write_text("../elsewhere\n", encoding="ascii")
+                pack.configure_dat_overlay(root)
+                self.assertIsNone(pack.DAT_OVERLAY, "a marker outside the root is refused")
+                (root / "last-server").write_text("play.example.com_9000\n", encoding="ascii")
+                pack.configure_dat_overlay(root)
+                self.assertEqual(pack.DAT_OVERLAY, server)
+                command = pack._datpipe(dat, ["export-runtime-cursors"])
+                self.assertEqual(command[1:5], ["--dat", str(dat), "--dat-overlay", str(server)])
+                self.assertEqual(pack._portable_command(command)[1:5], ["--dat", "{dat}", "--dat-overlay", "{dat-overlay}"])
+                empty = pack._dat_content_fingerprint(dat)
+                (server / "client_portal.ovl").write_bytes(b"MKDO-v1")
+                patched = pack._dat_content_fingerprint(dat)
+                (server / "client_portal.ovl").write_bytes(b"MKDO-v2")
+                self.assertEqual(len({installed, empty, patched, pack._dat_content_fingerprint(dat)}), 4)
+
     def test_player_install_prefers_bundle_game_then_developer_stage(self):
         from tools.rendition import cookless_content_pack_v1 as pack
         with tempfile.TemporaryDirectory() as tmp:

@@ -620,6 +620,15 @@ namespace AcCore
 		{
 			return {EInventoryRefusal::None, EInventoryActionType::None, {}, EInventoryLocalAction::OpenSalvage};
 		}
+		if (Intent.Presentation == EInventoryPresentation::DecalUseItem && bOwned && bWielded &&
+			(Item.ItemType & CasterItemType))
+		{
+			// Decal's mode-zero UseItem equips a carried caster. Once wielded, it uses the item
+			// if it has a use action and otherwise leaves it in hand. CastAway repeats this call.
+			return Item.Useability == NotUseable
+				? FInventoryDecision{EInventoryRefusal::None, EInventoryActionType::None, {}, EInventoryLocalAction::NoOp}
+				: PlanUseRequest(State, Intent, Item, bOwned, bWielded, Salvage);
+		}
 		if (!bUseOnTarget && CanUseToMoveItem(Item) &&
 			((Parent == 0 && !bWielded) || (bOwned && bWielded) ||
 				(ExternalContainerId && Parent == ExternalContainerId && !bWielded)))

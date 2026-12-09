@@ -115,6 +115,7 @@ public:
 	 * the running build's area does not hold it.
 	 */
 	bool TakeBuildRequest(uint32& OutLandblock, uint16& OutCell);
+	void DeferBuild() { bRequestTaken = false; }
 	void Build(uint32 Landblock, uint16 StartCell, TArray<TPair<uint32, FAcEnvCell>>&& Cells);
 	void BuildFailed(uint32 Landblock, uint16 StartCell);
 

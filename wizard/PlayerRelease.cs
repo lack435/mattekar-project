@@ -64,7 +64,6 @@ public static class PlayerRelease
     public const string ProductionPublicKey =
         "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEmn7eVOixDEg05rvugClIt4nqVm7qyjVog9achxjCQAODB/2/diJJFO/l5l4LayIM7UA6m09ut32zGH++VKiDXw==";
 
-    private const string P256Oid = "1.2.840.10045.3.1.7";
     // \z, not $: .NET's $ also matches before a final newline, which Python's fullmatch rejects.
     private static readonly Regex VersionRx = new(
         @"^(\d{4})\.(\d{2})\.(\d{2})\.([1-9]\d{0,5})\z", RegexOptions.CultureInvariant);
@@ -97,7 +96,7 @@ public static class PlayerRelease
     public static bool IsSha256(string? value) => value is not null && ShaRx.IsMatch(value);
 
     public static string KeyId(byte[] publicKeyDer) =>
-        Convert.ToHexString(SHA256.HashData(publicKeyDer)).ToLowerInvariant();
+        Convert.ToHexString(ReleaseSignature.Hash(publicKeyDer)).ToLowerInvariant();
 
     public static string Sha256Hex(byte[] bytes) =>
         Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
@@ -120,8 +119,13 @@ public static class PlayerRelease
     }
 
     /// <summary>The pointer inside a channel document, after its signature and shape check out.</summary>
-    public static ChannelPointer VerifyChannel(byte[] document, byte[] publicKeyDer, string channel)
+    public static ChannelPointer VerifyChannel(byte[] document, byte[] publicKeyDer, string channel) =>
+        VerifyChannel(document, publicKeyDer, channel, ReleaseSignature.VerifyWithPlatform);
+
+    internal static ChannelPointer VerifyChannel(byte[] document, byte[] publicKeyDer, string channel,
+        Func<ECParameters, byte[], byte[], bool> verifyWithPlatform)
     {
+        ECParameters key;
         string pointerText;
         byte[] signature;
         try
@@ -135,6 +139,7 @@ public static class PlayerRelease
             {
                 throw new InvalidDataException("the channel document is malformed");
             }
+            key = ReleaseSignature.ReadPublicKey(publicKeyDer);
             if (StringProperty(root, "key_id") != KeyId(publicKeyDer))
             {
                 throw new InvalidDataException("the channel is signed with a different key");
@@ -161,26 +166,7 @@ public static class PlayerRelease
             throw new InvalidDataException("the channel signature does not verify");
         }
 
-        using (ECDsa key = ECDsa.Create())
-        {
-            try
-            {
-                key.ImportSubjectPublicKeyInfo(publicKeyDer, out _);
-            }
-            catch (CryptographicException exception)
-            {
-                throw new InvalidDataException("the release public key is not an EC key", exception);
-            }
-            if (key.ExportParameters(false).Curve.Oid.Value != P256Oid)
-            {
-                throw new InvalidDataException("the release public key is not a P-256 key");
-            }
-            if (!key.VerifyData(Encoding.ASCII.GetBytes(pointerText), signature,
-                                HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence))
-            {
-                throw new InvalidDataException("the channel signature does not verify");
-            }
-        }
+        ReleaseSignature.RequireValid(key, Encoding.ASCII.GetBytes(pointerText), signature, verifyWithPlatform);
 
         try
         {

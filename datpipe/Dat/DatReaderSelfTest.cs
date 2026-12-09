@@ -72,6 +72,27 @@ internal static partial class DatReaderSelfTest
             BinaryPrimitives.WriteInt32LittleEndian(overfullBytes.AsSpan(countOffset), 62);
             File.WriteAllBytes(path, overfullBytes);
             Check(Throws(() => DatContainer.Open(path).Dispose()), "a node claiming more than 61 entries fails");
+
+            // #7538: a leaf some DAT tools write with 0xCDCDCDCD in its child slots instead of zero.
+            var filled = new SyntheticDat();
+            var garbage = Enumerable.Repeat(0xCDCDCDCDu, 3).ToArray();
+            var filledLeaf = filled.Node(children: garbage, entries: new[]
+            {
+                filled.Entry(0x01000002, new byte[] { 4 }),
+                filled.Entry(0x01000003, new byte[] { 5 }),
+            });
+            var filledRoot = filled.Node(children: new[] { filledLeaf, filled.Node(entries: new[]
+                { filled.Entry(0x06000001, new byte[] { 6 }) }) },
+                entries: new[] { filled.Entry(0x04000001, new byte[] { 7 }) });
+            File.WriteAllBytes(path, filled.Build(filledRoot));
+            using (var dat = DatContainer.Open(path))
+            {
+                Check(dat.Ids.SequenceEqual(new uint[] { 0x01000002, 0x01000003, 0x04000001, 0x06000001 }) &&
+                    dat.ReadBytes(0x01000003).SequenceEqual(new byte[] { 5 }),
+                    "a leaf whose child slots point outside the file still lists its entries");
+            }
+
+            Overlay(Check, directory, path, plain);
         }
         finally
         {
@@ -83,6 +104,65 @@ internal static partial class DatReaderSelfTest
         Tables(Check);
         Console.WriteLine(failures == 0 ? "dat-reader-self-test: OK" : $"dat-reader-self-test: {failures} failure(s)");
         return failures == 0 ? 0 : 1;
+    }
+
+    // #7539: the native client's per-server overlay of records a DAT-patching server sent.
+    private static void Overlay(Action<bool, string> check, string directory, string path, byte[] plain)
+    {
+        var builder = new SyntheticDat();
+        File.WriteAllBytes(path, builder.Build(builder.Node(entries: new[]
+        {
+            builder.Entry(0x01000001, new byte[] { 1, 2, 3 }),
+            builder.Entry(0x04000001, new byte[] { 9 }),
+            builder.Entry(0x06000010, new byte[] { 4 }),
+        })));
+        var overlay = Path.Combine(directory, "overlay");
+        Directory.CreateDirectory(overlay);
+        using (var bytes = new MemoryStream())
+        using (var writer = new BinaryWriter(bytes))
+        {
+            void Record(byte kind, uint id, uint iteration, bool compressed, byte[] payload)
+            {
+                writer.Write(kind);
+                writer.Write(id);
+                writer.Write(iteration);
+                writer.Write((byte)(compressed ? 1 : 0));
+                writer.Write((uint)payload.Length);
+                writer.Write(payload);
+            }
+            writer.Write(0x4F444B4Du);
+            writer.Write(1u);
+            Record(1, 0x01000001, 5, false, new byte[] { 6 });
+            Record(1, 0x01000001, 6, false, new byte[] { 7, 7 });
+            Record(1, 0x06000011, 6, true, Compress(plain));
+            Record(2, 0x04000001, 6, false, Array.Empty<byte>());
+            Record(3, 0, 6, false, Array.Empty<byte>());
+            // A record a crash cut short: its header claims more bytes than the file holds.
+            writer.Write((byte)1);
+            writer.Write(0x06000012u);
+            writer.Write(6u);
+            writer.Write((byte)0);
+            writer.Write(100u);
+            writer.Write(new byte[] { 1, 2, 3 });
+            writer.Flush();
+            File.WriteAllBytes(Path.Combine(overlay, "synthetic.ovl"), bytes.ToArray());
+        }
+        using (var dat = DatContainer.Open(path, overlay))
+        {
+            check(dat.ReadBytes(0x01000001).SequenceEqual(new byte[] { 7, 7 }) &&
+                  dat.TryGetEntry(0x01000001, out var replaced) && replaced.Iteration == 6,
+                "an overlay's last record for an id replaces the DAT's");
+            check(dat.ReadBytes(0x06000011).SequenceEqual(plain), "an overlay adds a compressed record");
+            check(!dat.Contains(0x04000001) && !dat.DirectoryOrderIds.Contains(0x04000001u), "an overlay purge removes a record");
+            check(dat.Ids.SequenceEqual(new uint[] { 0x01000001, 0x06000010, 0x06000011 }) &&
+                  dat.DirectoryOrderIds.SequenceEqual(new uint[] { 0x01000001, 0x06000010, 0x06000011 }),
+                "an overlay's torn tail is ignored and added ids follow the walk order");
+        }
+        using (var dat = DatContainer.Open(path))
+        {
+            check(dat.ReadBytes(0x01000001).SequenceEqual(new byte[] { 1, 2, 3 }) && dat.Contains(0x04000001),
+                "without an overlay the DAT reads as installed");
+        }
     }
 
     private static void Geometry(Action<bool, string> check)

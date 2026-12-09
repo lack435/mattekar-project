@@ -19,6 +19,7 @@ struct FAcMiniGameSessionState;
 struct FAcNativeCharacterData;
 struct FAcNativeOriginalViewFrame;
 struct FAcNativeParticleEvent;
+struct FAcNativeUiEvent;
 class FAcNativePresentationAudit;
 class UAcLobbyDomain;
 
@@ -660,6 +661,7 @@ private:
 	const AcBridgeShared* Shared = nullptr;
 	const UAcLobbyDomain* const NativeLobby;
 	uint32 ReadNativeUiEvents(uint32& InOutLastSeq, TArray<FAcUiEvent>& OutEvents, uint32& OutDropped) const;
+	static void ProjectNativeUiEvents(TArrayView<FAcNativeUiEvent> NativeEvents, TArray<FAcUiEvent>& OutEvents);
 	TUniquePtr<AcBridgeFrame> NativeFrame;
 	// The session's last native frame copies, oldest first, for stamping its sounds with their frame (#5819).
 	TArray<FNativeFrameCopy> NativeFrameCopies;

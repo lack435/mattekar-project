@@ -94,6 +94,14 @@ namespace AcOriginalView
 		TUniquePtr<FState> State;
 	};
 
+	enum class EDetailSurface : uint8
+	{
+		Landscape,
+		Building,
+		Environment,
+		Count,
+	};
+
 	class FTerrain final
 	{
 	public:
@@ -101,7 +109,7 @@ namespace AcOriginalView
 		~FTerrain();
 		bool HasCoarseTiles() const;
 		void SetTextureDetail(int32 Detail);
-		UTexture2D* FindDetailTexture(bool bBuilding, float& OutTiling);
+		UTexture2D* FindDetailTexture(EDetailSurface Surface, float& OutTiling);
 		bool IsGenerated() const { return !Developer && Generator.IsValid(); }
 		// Cells the last Append skipped because their tile is still being generated.
 		uint32 GetPendingCells() const { return PendingCells; }
@@ -146,7 +154,7 @@ namespace AcOriginalView
 
 		TUniquePtr<FDeveloperTerrainTiles> Developer;
 		TSharedPtr<FTerrainTileGenerator, ESPMode::ThreadSafe> Generator;
-		FDetailTile DetailTiles[2]{};
+		FDetailTile DetailTiles[static_cast<uint32>(EDetailSurface::Count)]{};
 		TMap<uint64, TFuture<TOptional<FTerrainTileLevels>>> Generating;
 		TSet<uint64> FailedTiles;
 		TMap<uint64, FResidentTile> Resident;

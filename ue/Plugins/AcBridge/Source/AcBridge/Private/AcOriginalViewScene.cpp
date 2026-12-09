@@ -5,9 +5,11 @@
 #include "AcBridgeReader.h"
 #include "AcBridgeSubsystem.h"
 #include "AcCameraDomain.h"
+#include "AcCore/AcClientRuleProfile.h"
 #include "AcFrameContext.h"
 #include "AcLegacyViewDomain.h"
 #include "AcLegacyViewSurface.h"
+#include "AcLobbyDomain.h"
 #include "AcMarkerMirror.h"
 #include "AcNativeSessionTypes.h"
 #include "AcOriginalViewDrawReport.h"
@@ -239,14 +241,20 @@ bool AcOriginalView::FScene::Update(const FAcFrameContextV2& Context, const FInt
 	FFrameTexturePins TexturePins;
 	if (TexturePreferences.bBuildingDetail)
 	{
-		for (const bool bBuilding : {true, false})
+		const auto LoadDetail = [&](EDetailSurface Surface, FDetailTexture& Detail)
 		{
-			FDetailTexture& Detail = bBuilding ? Frame.BuildingDetail : Frame.EnvironmentDetail;
-			if (UTexture2D* Texture = Terrain.FindDetailTexture(bBuilding, Detail.Tiling); Texture && Texture->GetResource())
+			if (UTexture2D* Texture = Terrain.FindDetailTexture(Surface, Detail.Tiling); Texture && Texture->GetResource())
 			{
 				Detail.Texture = &Texture->TextureReference;
 				TexturePins.Pin(*Texture);
 			}
+		};
+		LoadDetail(EDetailSurface::Building, Frame.BuildingDetail);
+		LoadDetail(EDetailSurface::Environment, Frame.EnvironmentDetail);
+		if (const UAcLobbyDomain* Lobby = Owner.GetDomain<UAcLobbyDomain>();
+			Lobby && Lobby->GetNativeClientRules().bLandscapeDetailFollowsBuildingDetail)
+		{
+			LoadDetail(EDetailSurface::Landscape, Frame.LandscapeDetail);
 		}
 	}
 	const FVector Forward = CameraActor->GetActorForwardVector();

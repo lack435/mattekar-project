@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "AcCharacterPresentationDomain.h"
 #include "AcCreaturePilotRegistration.h"
+#include "AcNativeOriginalViewFrame.h"
 #include "ac_bridge_protocol.h"
 #include "Algo/Reverse.h"
 #include "GameFramework/Actor.h"
@@ -72,12 +73,36 @@ bool FAcCreatureAppearanceTest::RunTest(const FString& Parameters)
 	FAcCreatureAppearanceInput Gathered;
 	TestTrue(TEXT("complete frame gathers"),AcGatherCreatureAppearance(*Frame.Frame,5,Gathered));
 	TestTrue(TEXT("gathered channels hash like the fixture"),AcHashCreatureAppearance(MoveTemp(Gathered)) == Digest);
+
+	// Native's flat projection collapses an edit shared by two parts. The paired
+	// native appearance still has both occurrences that the registration hashes.
+	--Frame.Frame->header.override_count;
+	FAcNativeOriginalViewFrame NativeFrame;
+	NativeFrame.Appearance.Add(5).Textures = {
+		{1, 0x050018E5u, 0x050018E6u},
+		{2, 0x050018E9u, 0x050018EAu},
+		{3, 0x050018E5u, 0x050018E6u},
+		{4, 0x050018E9u, 0x050018E9u},
+	};
+	TestTrue(TEXT("native frame gathers with paired part changes"),AcGatherCreatureAppearance(*Frame.Frame,5,Gathered,&NativeFrame));
+	TestTrue(TEXT("native hashes repeated edits and ignores identity pairs like retail capture"),
+		AcHashCreatureAppearance(MoveTemp(Gathered)) == Digest);
+
+	Frame.Frame->header.flags = AC_FRAME_OVERRIDES_TRUNCATED;
+	TestFalse(TEXT("retail waits for a complete flat override channel"),AcGatherCreatureAppearance(*Frame.Frame,5,Gathered));
+	TestTrue(TEXT("native part edits are complete during flat override overflow"),
+		AcGatherCreatureAppearance(*Frame.Frame,5,Gathered,&NativeFrame));
+	TestTrue(TEXT("flat override overflow preserves the native digest"),AcHashCreatureAppearance(MoveTemp(Gathered)) == Digest);
+
+	Frame.Frame->header.flags = 0;
 	TestTrue(TEXT("object without channels still gathers"),AcGatherCreatureAppearance(*Frame.Frame,9,Gathered));
 	TestFalse(TEXT("another object's channels are not attributed"),AcHashCreatureAppearance(MoveTemp(Gathered)) == Digest);
-	for (const uint32 Flag : {uint32(AC_FRAME_OVERRIDES_TRUNCATED),uint32(AC_FRAME_PART_SWAPS_TRUNCATED),uint32(AC_FRAME_PALETTES_TRUNCATED)})
+	for (const uint32 Flag : {uint32(AC_FRAME_PART_SWAPS_TRUNCATED),uint32(AC_FRAME_PALETTES_TRUNCATED)})
 	{
 		Frame.Frame->header.flags = Flag;
 		TestFalse(TEXT("truncated channel cannot describe an object"),AcGatherCreatureAppearance(*Frame.Frame,5,Gathered));
+		TestFalse(TEXT("native also requires complete part swaps and palettes"),
+			AcGatherCreatureAppearance(*Frame.Frame,5,Gathered,&NativeFrame));
 	}
 	Frame.Frame->header.flags = 0;
 	Frame.Frame->header.palette_count = 0;

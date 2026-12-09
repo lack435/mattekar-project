@@ -8,8 +8,6 @@
 #include "Misc/Paths.h"
 #include "ac_character_augmentation_properties.h"
 
-#include <cmath>
-
 bool AcLoadCoreCharacterTables(FAcCoreCharacterTables& OutTables)
 {
 	return AcLoadCoreCharacterTables(OutTables,
@@ -241,7 +239,8 @@ static void FillNativeAdvanceQuotes(const AcCore::FPlayerDescriptionQualities& Q
 	}
 }
 
-static FAcCharacterVitae AcProjectNativeVitae(const FAcNativeCharacterData& Source)
+static FAcCharacterVitae AcProjectNativeVitae(const FAcNativeCharacterData& Source,
+	const AcCore::FClientVitaeCurve& Curve)
 {
 	const float Multiplier = Source.Enchantments.GetVitaeValue();
 	if (!(Multiplier > 0.0f && Multiplier < 1.0f))
@@ -256,15 +255,13 @@ static FAcCharacterVitae AcProjectNativeVitae(const FAcNativeCharacterData& Sour
 	const int32 Level = RecoveryLevel != Integers.end() ? RecoveryLevel->second :
 		AcReadCharacterInteger(Integers, CharacterLevelProperty);
 	const int32 Pool = AcReadCharacterInteger(Integers, RecoveryPoolProperty);
-	// The stock curve and rounding are measured in re/wire/vitae-recovery.md.
-	const double RoundedThreshold = (2.5 * std::pow(static_cast<double>(FMath::Max(Level, 0)), 2.5) + 20.0) *
-		std::pow(static_cast<double>(Multiplier), 5.0) + 0.5;
-	const uint32 Threshold = static_cast<uint32>(FMath::Min(RoundedThreshold, static_cast<double>(MAX_uint32)));
+	const uint32 Threshold = Curve.GetThreshold(static_cast<uint32>(FMath::Max(Level, 0)), Multiplier);
 	return FAcCharacterVitae::FromBridge(true, Multiplier, static_cast<uint32>(FMath::Max(Pool, 0)), Threshold);
 }
 
 bool AcProjectNativeCharacter(const FAcNativeCharacterData& Source, const FAcCoreCharacterTables& Tables,
-	uint32 SessionEpoch, uint32 Revision, FAcCharacterSnapshotState& OutCharacter, FAcCharacterBuffSplitState& OutSplit)
+	uint32 SessionEpoch, uint32 Revision, FAcCharacterSnapshotState& OutCharacter, FAcCharacterBuffSplitState& OutSplit,
+	const AcCore::FClientVitaeCurve& VitaeCurve)
 {
 	FAcCharacterSnapshotState Seed;
 	Seed.bValid = Seed.bComplete = true;
@@ -308,7 +305,7 @@ bool AcProjectNativeCharacter(const FAcNativeCharacterData& Source, const FAcCor
 	{
 		return false;
 	}
-	OutCharacter.Vitae = AcProjectNativeVitae(Source);
+	OutCharacter.Vitae = AcProjectNativeVitae(Source, VitaeCurve);
 	FillNativeAdvanceQuotes(Source.Qualities, Tables.Qualities, OutCharacter);
 	return true;
 }

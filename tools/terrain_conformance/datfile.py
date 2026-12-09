@@ -91,9 +91,12 @@ class DatFile:
             _flags, obj_id, f_off, f_size = struct.unpack_from("<4I", buf, off)
             self.entries[obj_id] = (f_off, f_size)
         # branches[0]==0 marks a leaf; otherwise recurse the entry_count+1 used child pointers.
+        # Some DAT tools write a leaf's child slots as 0xCDCDCDCD (MSVC debug fill) instead of zero
+        # (#7538); retail only searches the tree, so a slot outside the file is a miss: skip it.
         if branches[0] != 0:
             for i in range(entry_count + 1):
-                self._read_directory(branches[i])
+                if branches[i] and branches[i] + 4 <= self.file_size:
+                    self._read_directory(branches[i])
 
     def read_file(self, object_id):
         rec = self.entries.get(object_id)

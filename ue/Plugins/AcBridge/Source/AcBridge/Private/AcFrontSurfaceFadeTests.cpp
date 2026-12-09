@@ -1,6 +1,9 @@
 #include "AcEffectsDomain.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "AcRuntimeSkeletalMesh.h"
+#include "Animation/SkeletalMeshActor.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -127,6 +130,77 @@ bool FAcFrontSurfaceFadeTest::RunTest(const FString&)
 	TestFalse(TEXT("And the component's custom depth"), Mesh->bRenderCustomDepth);
 	TestEqual(TEXT("And its stencil"), Mesh->CustomDepthStencilValue, 0);
 	TestFalse(TEXT("Its stencil value is free again"), Effects->FrontSurfaceStencils.Contains(ObjectId));
+	World->DestroyWorld(false);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcPartDissolveTest,
+	"Mattekar.Rendering.PartDissolve",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcPartDissolveTest::RunTest(const FString&)
+{
+	UMaterialInterface* Original = LoadObject<UMaterialInterface>(nullptr,
+		TEXT("/Game/Mattekar/RuntimeContent/M_RuntimeContentOpaque.M_RuntimeContentOpaque"));
+	if (!TestNotNull(TEXT("Runtime opaque master"), Original))
+	{
+		return false;
+	}
+	FAcRuntimeSkeletalMeshData Data;
+	Data.Bones.Add({TEXT("Root"), INDEX_NONE, FTransform::Identity});
+	for (int32 Part = 0; Part < 3; ++Part)
+	{
+		Data.Bones.Add({FName(*FString::Printf(TEXT("Part%02d"), Part)), 0, FTransform::Identity});
+		const uint32 Start = static_cast<uint32>(Data.Indices.Num());
+		for (const FVector3f& Position : {FVector3f(0, 0, 0), FVector3f(10, 0, 0), FVector3f(0, 10, 0)})
+		{
+			FAcRuntimeSkinnedVertex Vertex;
+			Vertex.Position = Position + FVector3f(0.0f, 0.0f, 20.0f * Part);
+			Vertex.BoneIndex = static_cast<uint16>(Part + 1);
+			Data.Indices.Add(static_cast<uint32>(Data.Vertices.Add(Vertex)));
+		}
+		// The same surface appears on several parts, as on the core and shards of a Bind Stone.
+		Data.Sections.Add({0x08000010u, Start, 3u, Part, Part});
+	}
+	const TArray<UMaterialInterface*> Materials{Original, Original, Original};
+	USkeleton* Skeleton = nullptr;
+	FString Error;
+	USkeletalMesh* Mesh = FAcRuntimeSkeletalMesh::Build(Data, Materials, Skeleton, Error);
+	if (!TestNotNull(*Error, Mesh))
+	{
+		return false;
+	}
+	UWorld* World = UWorld::CreateWorld(EWorldType::EditorPreview, false);
+	ASkeletalMeshActor* Actor = World->SpawnActor<ASkeletalMeshActor>();
+	USkeletalMeshComponent* Component = Actor->GetSkeletalMeshComponent();
+	Component->SetSkeletalMesh(Mesh);
+	Component->ShowMaterialSection(2, INDEX_NONE, false, 0);
+
+	constexpr uint32 ObjectId = 42;
+	UAcEffectsDomain* Effects = NewObject<UAcEffectsDomain>();
+	UAcEffectsDomain::FAcPartDissolve& Parts = Effects->PartDissolveHold.Add(ObjectId);
+	Parts.Component = Component;
+	Parts.Slots.Add(1, 1.0f);
+	Parts.Slots.Add(2, 1.0f);
+	Effects->ApplyMeshDissolve(ObjectId, Actor, 0.0f);
+	TestTrue(TEXT("The base section still draws"), Component->IsMaterialSectionShown(0, 0));
+	TestFalse(TEXT("A fully transparent shard has no draw"), Component->IsMaterialSectionShown(1, 0));
+
+	Parts.Slots[1] = 0.5f;
+	Effects->ApplyMeshDissolve(ObjectId, Actor, 0.0f);
+	TestTrue(TEXT("The shard draws again during its fade"), Component->IsMaterialSectionShown(1, 0));
+	TestEqual(TEXT("The fade follows the part sample"), FadeParameter(Component->GetMaterial(1), TEXT("AcDissolve")), 0.5f);
+	TestTrue(TEXT("The base keeps its material"), Component->GetMaterial(0) == Original);
+
+	Effects->ApplyMeshDissolve(ObjectId, Actor, 0.25f);
+	TestEqual(TEXT("A whole-object fade still reaches the base"), FadeParameter(Component->GetMaterial(0), TEXT("AcDissolve")), 0.25f);
+	TestEqual(TEXT("The stronger part fade still wins"), FadeParameter(Component->GetMaterial(1), TEXT("AcDissolve")), 0.5f);
+	Parts.Slots.Remove(1);
+	Effects->ApplyMeshDissolve(ObjectId, Actor, 0.0f);
+	TestTrue(TEXT("An opaque shard gets its material back"), Component->GetMaterial(1) == Original);
+	Effects->PartDissolveHold.Reset();
+	Effects->ApplyMeshDissolve(ObjectId, Actor, 0.0f);
+	TestFalse(TEXT("A section already hidden by its owner stays hidden"), Component->IsMaterialSectionShown(2, 0));
 	World->DestroyWorld(false);
 	return !HasAnyErrors();
 }

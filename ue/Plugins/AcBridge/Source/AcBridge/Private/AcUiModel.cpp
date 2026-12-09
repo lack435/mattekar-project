@@ -431,6 +431,11 @@ void UAcUiModel::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		// Expected only after a long hitch; log so a real regression is diagnosable.
 		UE_LOG(LogAcUi, Verbose, TEXT("UAcUiModel: dropped %u UI event(s) (ring lapped)"), Dropped);
 	}
+	DispatchUiEvents(Events);
+}
+
+void UAcUiModel::DispatchUiEvents(TConstArrayView<FAcUiEvent> Events)
+{
 	// Process the one copied-out array in order. Splitting it by kind would reorder interleaved
 	// combat/appraisal/chat delegates and make the Blueprint event stream disagree with the shared ring.
 	for (const FAcUiEvent& Event : Events)
@@ -465,6 +470,7 @@ void UAcUiModel::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 			Hit.bCritical = E.bCritical;
 			Hit.bEvasion = E.bEvasion;
 			Hit.bText = E.bText;
+		Hit.bChatHidden = E.bChatHidden;
 			Hit.OtherIid = static_cast<int64>(E.OtherIid);
 			Hit.DamageType = static_cast<int32>(E.DamageType);
 			Hit.Amount = E.Amount;
@@ -518,6 +524,7 @@ void UAcUiModel::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 			Message.SpeakerLength = Event.SystemText.SpeakerLength;
 			Message.SpeakerIid = static_cast<int64>(Event.SystemText.SpeakerIid);
 			Message.SpeakerName = Event.SystemText.SpeakerName;
+			Message.DecalChatTarget = Event.SystemText.DecalChatTarget;
 			OnSystemMessage.Broadcast(Message);
 		}
 		else if (Event.Kind == EAcUiEventKind::VitalChange)

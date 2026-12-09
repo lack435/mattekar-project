@@ -56,12 +56,12 @@ private:
 	bool EnsureWindows(const TSharedPtr<const IAcOriginalViewUiAppearance>& Appearance);
 	UAcRetailWindowSurface* EnsurePanelSurface();
 	void ObserveSpellShortcuts(const FAcUiActionBarState& Bar);
-	void SyncPanel(const FAcUiActionBarState& Bar);
+	void SyncPanel(const FAcUiActionBarState& Bar, bool bShowCombatBand);
 	void SyncSpellPage(const FAcUiActionBarState& Bar);
 	void SyncEndowment(const FAcUiActionBarState& Bar);
-	void SyncCombatPage(const FAcUiActionBarState& Bar);
-	void SyncPowerBar(const FAcUiActionBarState& Bar);
-	bool IsRecklessnessTrained() const;
+	void SyncCombatPage(const FAcUiActionBarState& Bar, bool bShowCombatBand);
+	void SyncPowerBar(const FAcUiActionBarState& Bar, bool bShowCombatBand);
+	bool ShouldShowCombatBand(uint32 PlayerId) const;
 	void HandleButtonClicked(uint32 ElementId);
 	void HandleButtonPressed(uint32 ElementId);
 	void HandleButtonReleased(uint32 ElementId);

@@ -943,7 +943,23 @@ namespace AcCore
 		std::optional<double> PreviousUpdateTime, const std::optional<FMotionCursor>& CursorSeed, bool bEndBeforeSmartBox,
 		const FHouseRestrictionEffectSink& PlayHouseRestrictionEffect)
 	{
-		if ((!ObjectId && !Initialize(World, Now)) || !Object.bCellResolved || WaitingForTeleport)
+		if (!ObjectId && !Initialize(World, Now))
+		{
+			return;
+		}
+		if (!Object.bCellResolved && Dat.PrepareCell(Object.CellId))
+		{
+			SetPosition(GetPosition(), Now);
+			if (Object.bCellResolved && WaitingForTeleport)
+			{
+				ResetViewerPosition();
+				if (!bDeferTeleportCompletion)
+				{
+					CompleteTeleport(*WaitingForTeleport, Now);
+				}
+			}
+		}
+		if (!Object.bCellResolved || WaitingForTeleport)
 		{
 			return;
 		}

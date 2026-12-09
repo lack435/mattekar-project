@@ -263,6 +263,14 @@ def load_classifications(
             _sha(reason.encode("ascii")), _sha(review.encode("ascii")),
         )
 
+    return classify_world(components, overrides), document_hash
+
+
+def classify_world(
+    components: Sequence[Component], overrides: Mapping[int, Classification] | None = None,
+) -> tuple[Classification, ...]:
+    """Classify the observed world geometry, with overrides only when its source was verified."""
+    overrides = overrides or {}
     classifications = []
     for component in components:
         override = overrides.get(component.ordinal)
@@ -279,4 +287,4 @@ def load_classifications(
             contracts_v1.ZERO_HASH,
         ))
     classifications.sort(key=lambda row: row.component.ordinal)
-    return tuple(classifications), document_hash
+    return tuple(classifications)

@@ -7,16 +7,20 @@
 #include "AcWorldStreamer.h"
 #include "Async/ParallelFor.h"
 #include "Engine/Texture2D.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/App.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "RenderingThread.h"
+#include "RHIGlobals.h"
 #include "Serialization/MemoryWriter.h"
 #include "TextureResource.h"
 #include "UObject/UObjectGlobals.h"
+#include "UObject/StrongObjectPtrTemplates.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcOriginalViewLandscapeCoverageTest,
 	"Mattekar.OriginalView.Terrain.Coverage", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -57,6 +61,84 @@ bool FAcOriginalViewLandscapeCoverageTest::RunTest(const FString&)
 	const FLandscapeCoverage Outside = SelectLandscapeCoverage(Holtburg, FIntPoint(100, 100), 25, WideBounds);
 	TestTrue(TEXT("a disjoint archive clips the entire request"), Outside.bClippedByArchive);
 	TestTrue(TEXT("a disjoint archive selects a canonical empty window"), Outside.Bounds == FIntRect(0, 0, 0, 0));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcOriginalViewLandscapeDetailPixelsTest,
+	"Mattekar.OriginalView.Terrain.LandscapeDetailPixels",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcOriginalViewLandscapeDetailPixelsTest::RunTest(const FString&)
+{
+	if (!FApp::CanEverRender() || GUsingNullRHI)
+	{
+		AddInfo(TEXT("Landscape detail pixel comparison requires a rendering RHI."));
+		return true;
+	}
+
+	AcOriginalView::FFrame Frame;
+	const FIntPoint Size(48, 16);
+	Frame.Size = Size;
+	// Unit projection scales with reversed Z: clip W is view depth, clip Z is the near plane.
+	Frame.ViewProjection = FMatrix44f(FPlane4f(1, 0, 0, 0), FPlane4f(0, 1, 0, 0),
+		FPlane4f(0, 0, 0, 1), FPlane4f(0, 0, 1, 0));
+	Frame.TerrainAmbient = FVector3f::OneVector;
+	const float Depths[] = {1000.0f, 3000.0f, 6000.0f};
+	const FVector2f Corners[] = {{-0.25f, -0.5f}, {0.25f, -0.5f}, {0.0f, 0.5f}};
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Depths); ++Index)
+	{
+		AcOriginalView::FDraw Base;
+		Base.FirstVertex = static_cast<uint32>(Frame.Vertices.Num());
+		Base.TriangleCount = 1;
+		Base.Color = FVector3f(0, 0, 1);
+		Base.bTerrain = true;
+		const float Depth = Depths[Index];
+		const float Center = (Index - 1) * (2.0f / 3.0f);
+		for (const FVector2f& Corner : Corners)
+		{
+			AcOriginalView::FVertex& Vertex = Frame.Vertices.AddDefaulted_GetRef();
+			Vertex.CameraRelativePosition = FVector3f((Center + Corner.X) * Depth, Corner.Y * Depth, Depth);
+		}
+		Frame.Draws.Add(Base);
+		AcOriginalView::FDraw Detail = Base;
+		Detail.Color = FVector3f(1, 0, 0);
+		Detail.Blend = AcOriginalView::EBlend::LandscapeDetail;
+		Frame.Draws.Add(Detail);
+	}
+
+	TStrongObjectPtr<UTextureRenderTarget2D> Target(NewObject<UTextureRenderTarget2D>());
+	Target->bForceLinearGamma = true;
+	Target->InitCustomFormat(Size.X, Size.Y, PF_B8G8R8A8, true);
+	Target->UpdateResourceImmediate(false);
+	FTextureRenderTargetResource* Resource = Target->GameThread_GetRenderTargetResource();
+	if (!TestNotNull(TEXT("Landscape detail fixture has a render target"), Resource))
+	{
+		return false;
+	}
+	ENQUEUE_RENDER_COMMAND(AcLandscapeDetailPixels)(
+		[Resource, Frame = MoveTemp(Frame)](FRHICommandListImmediate& Commands)
+		{
+			AcOriginalView::Draw(Commands, Resource->GetRenderTargetTexture(), Frame);
+		});
+	TArray<FColor> Pixels;
+	FReadSurfaceDataFlags Flags(RCM_UNorm);
+	Flags.SetLinearToGamma(false);
+	if (!TestTrue(TEXT("Landscape detail fixture can be read back"),
+		Resource->ReadPixels(Pixels, Flags) && Pixels.Num() == Size.X * Size.Y))
+	{
+		return false;
+	}
+	constexpr FColor Expected[] = {FColor(255, 0, 0), FColor(127, 0, 128), FColor(0, 0, 255)};
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Expected); ++Index)
+	{
+		const FColor Pixel = Pixels[(Size.Y / 2) * Size.X + (Index * 16 + 8)];
+		const FColor Reference = Expected[Index];
+		const FString Description = FString::Printf(TEXT("Landscape at %.0f m: %s, expected %s"),
+			Depths[Index] / 100.0f, *Pixel.ToString(), *Reference.ToString());
+		AddInfo(Description);
+		TestTrue(Description, FMath::Abs(Pixel.R - Reference.R) <= 1 &&
+			Pixel.G == Reference.G && FMath::Abs(Pixel.B - Reference.B) <= 1);
+	}
 	return true;
 }
 
@@ -101,6 +183,22 @@ bool FAcOriginalViewTerrainCutTest::RunTest(const FString&)
 	TestTrue(TEXT("cut block submits"), Terrain.AppendBlock(*World, Block, FIntPoint::ZeroValue, Origin, nullptr, false, Cut));
 	TestEqual(TEXT("only retained triangles are submitted"), Cut.Vertices.Num(), Retained.Num());
 	TestEqual(TEXT("each source cell keeps its own tile coordinates"), Cut.Draws.Num(), 2);
+	const int32 BaseDraws = Cut.Draws.Num();
+	AcOriginalView::FFrame WithDetail;
+	WithDetail.LandscapeDetail = {&Texture->TextureReference, 4.0f};
+	TestTrue(TEXT("terrain with a landscape detail texture submits"),
+		Terrain.AppendBlock(*World, Block, FIntPoint::ZeroValue, Origin, nullptr, false, WithDetail));
+	if (TestEqual(TEXT("Each terrain tile adds its detail draw"), WithDetail.Draws.Num(), 2 * BaseDraws))
+	{
+		for (int32 Index = 0; Index < BaseDraws; ++Index)
+		{
+			const AcOriginalView::FDraw& Base = WithDetail.Draws[Index];
+			const AcOriginalView::FDraw& Detail = WithDetail.Draws[Index + BaseDraws];
+			TestTrue(TEXT("Detail repeats over the same cut geometry"), Detail.FirstVertex == Base.FirstVertex &&
+				Detail.TriangleCount == Base.TriangleCount && Detail.Blend == AcOriginalView::EBlend::LandscapeDetail &&
+				Detail.bTerrainWrap && Detail.TextureScale == FVector2f(4.0f, 4.0f));
+		}
+	}
 	for (int32 Index = 0; Index < Cut.Vertices.Num() && Index < Retained.Num(); ++Index)
 	{
 		const AcOriginalView::FVertex& Vertex = Cut.Vertices[Index];

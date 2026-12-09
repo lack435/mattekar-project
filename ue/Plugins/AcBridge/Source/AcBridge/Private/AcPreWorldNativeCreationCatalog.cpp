@@ -5,7 +5,7 @@
 
 #include <algorithm>
 
-static FString CreationLabel(const std::string& Text)
+static FString CreationLabel(std::string_view Text)
 {
 	const FUTF8ToTCHAR Converted(Text.data(), static_cast<int32>(Text.size()));
 	return FString(Converted.Length(), Converted.Get());
@@ -37,12 +37,12 @@ void FAcPreWorldNativeCreation::BuildCatalog()
 		const std::string& Name = Tables.CharacterGeneration.StartingAreas[Index].Name;
 		if (Rules.bAllowHeritageFourAndSanamar || Name != "Sanamar")
 		{
-			Add(AC_PREWORLD_CREATION_OPTION_START_AREA, Index, 0, 0, CreationLabel(Name));
+			Add(AC_PREWORLD_CREATION_OPTION_START_AREA, Index, 0, 0, CreationLabel(ClientRules.GetStartingAreaLabel(Name)));
 		}
 	}
 	for (const auto& [HeritageId, Heritage] : Tables.CharacterGeneration.Heritages)
 	{
-		if (HeritageId == 4 && !Rules.bAllowHeritageFourAndSanamar)
+		if (Heritage.Genders.empty() || (HeritageId == 4 && !Rules.bAllowHeritageFourAndSanamar))
 		{
 			continue;
 		}

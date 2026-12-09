@@ -84,6 +84,16 @@ static void TestManualAttackCharge()
 	Motion.bForwardReady = true;
 	Motion.Style = 0x8000003F;
 	assert(IsCombatMotionReady(ECombatMode::Missile, Motion, true));
+	// A thrown weapon with a shield (and the atlatl) is ready too, so the stance can leave missile combat.
+	Motion.PendingActionCount = 0;
+	for (const uint32_t Style : {0x8000013Bu, 0x8000013Cu})
+	{
+		Motion.Style = Style;
+		assert(IsCombatMotionReady(ECombatMode::Missile, Motion, false));
+	}
+	Motion.Style = 0x8000003E;
+	assert(!IsCombatMotionReady(ECombatMode::Missile, Motion, false));
+	Motion.Style = 0x8000003F;
 	Motion.bInPortal = true;
 	assert(!IsCombatMotionReady(ECombatMode::Missile, Motion, true));
 

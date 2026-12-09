@@ -26,9 +26,10 @@ Peace and magic require zero pending physics motions. Melee queries Combat
 Style (integer `0x2F`, default `0x19`) and loads the combat maneuver table
 (DID quality 4). The table must load. Outside attack preparation, melee
 also requires zero pending motions. Missile requires the Ready forward
-command `0x41000003` and a ready style. Ordinary bow, crossbow, thrown
-and atlatl ready styles are `0x8000003F`, `0x80000041`, `0x80000043`
-and `0x80000047`. The executable's jump table selects these states.
+command `0x41000003` and a ready style. The byte table at `0x56C750`
+(indexed by style - `0x8000003F`) accepts six: bow `0x8000003F`,
+crossbow `0x80000041`, sling `0x80000043`, thrown weapon `0x80000047`,
+atlatl `0x8000013B` and thrown weapon with a shield `0x8000013C`.
 Missile mode changes also check pending motions.
 
 GetAttackTarget (`0x56B630`) resolves the selected object, rejects an

@@ -8,6 +8,89 @@
 #include "combat_text_wire.h"
 #include "magic_combat_text.h"
 
+static FString AcChatCombatDamageName(uint32 DamageType)
+{
+	switch (DamageType)
+	{
+	case 0x01: return TEXT("slashing");
+	case 0x02: return TEXT("piercing");
+	case 0x04: return TEXT("bludgeoning");
+	case 0x08: return TEXT("cold");
+	case 0x10: return TEXT("fire");
+	case 0x20: return TEXT("acid");
+	case 0x40: return TEXT("electric");
+	case 0x80: return TEXT("health");
+	case 0x100: return TEXT("stamina");
+	case 0x200: return TEXT("mana");
+	case 0x400: return TEXT("nether");
+	default: return FString::Printf(TEXT("type 0x%X"), DamageType);
+	}
+}
+
+FString AcFormatCombatLine(const FAcNativeCombatFeedback& Hit)
+{
+	const bool bOutgoing = (Hit.Flags & AC_UI_COMBAT_OUTGOING) != 0;
+	if ((Hit.Flags & AC_UI_COMBAT_TEXT) && !Hit.Text.IsEmpty())
+	{
+		return Hit.Text;
+	}
+	const FString Other = Hit.Name.IsEmpty() ? TEXT("Unknown") : Hit.Name;
+	if (Hit.Flags & AC_UI_COMBAT_EVASION)
+	{
+		// Retail's evasion lines (the evasion notification handlers, re/offsets/chat.md).
+		return bOutgoing
+			? FString::Printf(TEXT("%s evaded your attack."), *Other)
+			: FString::Printf(TEXT("You evaded %s!"), *Other);
+	}
+	if (Hit.Vital == AC_UI_VITAL_STAMINA || Hit.Vital == AC_UI_VITAL_MANA)
+	{
+		// v126 (#2376): a stamina or mana drain reads as retail's drain line does, less the spell's name
+		// (the record does not carry it).
+		const TCHAR* const VitalName = Hit.Vital == AC_UI_VITAL_STAMINA ? TEXT("stamina") : TEXT("mana");
+		return bOutgoing
+			? FString::Printf(TEXT("You drain %d points of %s from %s."), Hit.Amount, VitalName, *Other)
+			: FString::Printf(TEXT("%s drains %d points of your %s."), *Other, Hit.Amount, VitalName);
+	}
+	// Retail's words ahead of the hit, in its order (the attacker and defender notification handlers,
+	// re/offsets/chat.md): critical, overpower, sneak attack, recklessness ("Reckless!" on you).
+	const bool bHasWeaponText = !Hit.Text.IsEmpty();
+	FString Prefix;
+	if (Hit.Flags & AC_UI_COMBAT_CRITICAL)
+	{
+		Prefix += bHasWeaponText && bOutgoing ? TEXT("Critical hit!  ") : TEXT("Critical hit! ");
+	}
+	if ((Hit.AttackConditions & AC_UI_COMBAT_CONDITION_OVERPOWER) != 0)
+	{
+		Prefix += TEXT("Overpower! ");
+	}
+	if ((Hit.AttackConditions & AC_UI_COMBAT_CONDITION_SNEAK_ATTACK) != 0)
+	{
+		Prefix += TEXT("Sneak Attack! ");
+	}
+	if ((Hit.AttackConditions & AC_UI_COMBAT_CONDITION_RECKLESSNESS) != 0)
+	{
+		Prefix += bOutgoing ? TEXT("Recklessness! ") : TEXT("Reckless! ");
+	}
+	// Retail's sentence after the hit when critical protection turned a critical hit aside.
+	const TCHAR* Protection = TEXT("");
+	if ((Hit.AttackConditions & AC_UI_COMBAT_CONDITION_CRITICAL_PROTECTION) != 0)
+	{
+		Protection = bOutgoing
+			? TEXT(" Your target's Critical Protection augmentation allows them to avoid your critical hit!")
+			: TEXT(" Your Critical Protection augmentation allows you to avoid a critical hit!");
+	}
+	if (bHasWeaponText)
+	{
+		return Prefix + Hit.Text + Protection;
+	}
+	const FString Damage = Hit.DamageType == 0
+		? FString::Printf(TEXT("%d damage"), Hit.Amount)
+		: FString::Printf(TEXT("%d %s damage"), Hit.Amount, *AcChatCombatDamageName(Hit.DamageType));
+	return bOutgoing
+		? FString::Printf(TEXT("%sYou hit %s for %s.%s"), *Prefix, *Other, *Damage, Protection)
+		: FString::Printf(TEXT("%s%s hits you for %s.%s"), *Prefix, *Other, *Damage, Protection);
+}
+
 FString AcDecodeNativeCombatNarrowText(std::string_view Text)
 {
 	FString Result;

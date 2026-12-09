@@ -7,7 +7,7 @@ plugin host. The release rehearsal sends its admin teleports through it.
 ## Lifetime and name
 
 Every native session opens it next to its login, whether or not Decal is installed:
-`\\.\pipe\Mattekar.Commands.v25.<pid>.<session-id>`. The `<pid>.<session-id>` part
+`\\.\pipe\Mattekar.Commands.v26.<pid>.<session-id>`. The `<pid>.<session-id>` part
 is new for each login. After the character enters the world, the game log prints:
 
 ```
