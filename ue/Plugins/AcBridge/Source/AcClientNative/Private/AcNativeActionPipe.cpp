@@ -6,29 +6,25 @@
 
 #if PLATFORM_WINDOWS
 #include "Windows/AllowWindowsPlatformTypes.h"
-#include <windows.h>
+#include "ac_decal_action_pipe_win32.h"
 #include "Windows/HideWindowsPlatformTypes.h"
 // windows.h's LoadImage macro would rename FAcNativeAllegianceTitles::LoadImage in a later unity file.
 #undef LoadImage
 #endif
 
-FAcNativeActionPipe::~FAcNativeActionPipe()
-{
-	Close();
-}
+FAcNativeActionPipe::FAcNativeActionPipe() = default;
+FAcNativeActionPipe::~FAcNativeActionPipe() = default;
 
 bool FAcNativeActionPipe::Open(const FString& PipeName)
 {
 #if PLATFORM_WINDOWS
 	Close();
-	HANDLE NewPipe = CreateNamedPipeW(*PipeName, PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
-		PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_NOWAIT | PIPE_REJECT_REMOTE_CLIENTS,
-		1, sizeof(AcDecal::FReply), AcDecal::MaxRequestBytes, 0, nullptr);
-	if (NewPipe == INVALID_HANDLE_VALUE)
+	Pipe = MakeUnique<AcDecal::FActionPipeWin32>();
+	if (!Pipe->Open(*PipeName))
 	{
+		Pipe.Reset();
 		return false;
 	}
-	Pipe = NewPipe;
 	return true;
 #else
 	return false;
@@ -37,39 +33,41 @@ bool FAcNativeActionPipe::Open(const FString& PipeName)
 
 void FAcNativeActionPipe::Close()
 {
-	Disconnect();
 #if PLATFORM_WINDOWS
-	if (Pipe)
-	{
-		CloseHandle(Pipe);
-		Pipe = nullptr;
-	}
+	Pipe.Reset();
+#endif
+	Reconnect();
+}
+
+bool FAcNativeActionPipe::IsOpen() const
+{
+#if PLATFORM_WINDOWS
+	return Pipe.IsValid();
+#else
+	return false;
 #endif
 }
 
 uint32 FAcNativeActionPipe::GetClientProcessId() const
 {
 #if PLATFORM_WINDOWS
-	ULONG ClientProcess = 0;
-	if (bConnected && GetNamedPipeClientProcessId(Pipe, &ClientProcess))
+	if (Pipe)
 	{
-		return static_cast<uint32>(ClientProcess);
+		return Pipe->GetClientProcessId();
 	}
 #endif
 	return 0;
 }
 
-void FAcNativeActionPipe::Disconnect()
+void FAcNativeActionPipe::Reconnect()
 {
 #if PLATFORM_WINDOWS
-	if (Pipe && bConnected)
+	if (Pipe)
 	{
-		DisconnectNamedPipe(Pipe);
+		Pipe->Reconnect();
 	}
 #endif
-	bConnected = false;
 	bReplied = false;
-	ConnectedAt = 0;
 	RequestTicket = 0;
 	Request = {};
 	RequestText.Reset();
@@ -83,45 +81,24 @@ bool FAcNativeActionPipe::Receive(AcDecal::FRequest& OutRequest, uint64& OutTick
 		return false;
 	}
 	const uint64 Now = GetTickCount64();
-	if (!bConnected)
-	{
-		if (!ConnectNamedPipe(Pipe, nullptr))
-		{
-			const DWORD Error = GetLastError();
-			if (Error != ERROR_PIPE_CONNECTED)
-			{
-				if (Error == ERROR_NO_DATA)
-				{
-					DisconnectNamedPipe(Pipe);
-				}
-				return false;
-			}
-		}
-		bConnected = true;
-		ConnectedAt = Now;
-	}
 	if (Request.RequestId)
 	{
-		if (Now > Request.DeadlineMilliseconds || !PeekNamedPipe(Pipe, nullptr, 0, nullptr, nullptr, nullptr))
+		if (Now > Request.DeadlineMilliseconds || !Pipe->IsClientAlive())
 		{
-			Disconnect();
+			Reconnect();
 		}
 		return false;
 	}
 
 	// One message: the request, then a ChatText request's line as UTF-16LE. A longer message
 	// fails the read with ERROR_MORE_DATA and drops the connection.
-	alignas(AcDecal::FRequest) uint8 Message[AcDecal::MaxRequestBytes];
 	DWORD Read = 0;
-	if (!ReadFile(Pipe, Message, sizeof(Message), &Read, nullptr))
+	const uint8* Message = Pipe->Read(Now, Read);
+	if (!Message)
 	{
-		if (GetLastError() != ERROR_NO_DATA || Now - ConnectedAt > AcDecal::ActionTimeoutMilliseconds)
-		{
-			Disconnect();
-		}
 		return false;
 	}
-	AcDecal::FRequest Candidate;
+	AcDecal::FRequest Candidate{};
 	if (Read >= sizeof(Candidate))
 	{
 		FMemory::Memcpy(&Candidate, Message, sizeof(Candidate));
@@ -137,7 +114,7 @@ bool FAcNativeActionPipe::Receive(AcDecal::FRequest& OutRequest, uint64& OutTick
 		|| Candidate.DeadlineMilliseconds < Now
 		|| Candidate.DeadlineMilliseconds - Now > AcDecal::ActionTimeoutMilliseconds)
 	{
-		Disconnect();
+		Reconnect();
 		return false;
 	}
 	RequestText.Reset();
@@ -162,16 +139,14 @@ bool FAcNativeActionPipe::Receive(AcDecal::FRequest& OutRequest, uint64& OutTick
 void FAcNativeActionPipe::Reply(uint64 Ticket, AcDecal::EResult Result, uint32 Detail)
 {
 #if PLATFORM_WINDOWS
-	if (!bConnected || !Request.RequestId || bReplied || Ticket != RequestTicket)
+	if (!Pipe || !Request.RequestId || bReplied || Ticket != RequestTicket)
 	{
 		return;
 	}
 	const AcDecal::FReply Reply{AcDecal::ActionVersion, Request.RequestId, Request.PlayerId, Result, Detail};
-	DWORD Written = 0;
-	if (GetTickCount64() > Request.DeadlineMilliseconds
-		|| !WriteFile(Pipe, &Reply, sizeof(Reply), &Written, nullptr) || Written != sizeof(Reply))
+	if (GetTickCount64() > Request.DeadlineMilliseconds || !Pipe->Write(Reply))
 	{
-		Disconnect();
+		Reconnect();
 		return;
 	}
 	// Keep the pipe connected until the client reads the reply and closes its end.

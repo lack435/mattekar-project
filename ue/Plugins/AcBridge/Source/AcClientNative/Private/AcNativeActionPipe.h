@@ -2,7 +2,13 @@
 
 #include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
+#include "Templates/UniquePtr.h"
 #include "ac_decal_action_channel.h"
+
+namespace AcDecal
+{
+	class FActionPipeWin32;
+}
 
 /**
  * One local action pipe in the ac_decal_action_channel.h message format: one client and one request at a
@@ -12,7 +18,7 @@
 class FAcNativeActionPipe final
 {
 public:
-	FAcNativeActionPipe() = default;
+	FAcNativeActionPipe();
 	FAcNativeActionPipe(const FAcNativeActionPipe&) = delete;
 	FAcNativeActionPipe& operator=(const FAcNativeActionPipe&) = delete;
 	~FAcNativeActionPipe();
@@ -20,7 +26,7 @@ public:
 	/** Creates the pipe; local clients only. False when the name is taken or the pipe cannot be made. */
 	bool Open(const FString& PipeName);
 	void Close();
-	bool IsOpen() const { return Pipe != nullptr; }
+	bool IsOpen() const;
 
 	bool Receive(AcDecal::FRequest& OutRequest, uint64& OutTicket);
 	// The line a ChatText or RunCommand request carried; empty for any other request.
@@ -30,14 +36,14 @@ public:
 	uint32 GetClientProcessId() const;
 
 private:
-	void Disconnect();
+	void Reconnect();
 
-	void* Pipe = nullptr;
+#if PLATFORM_WINDOWS
+	TUniquePtr<AcDecal::FActionPipeWin32> Pipe;
+#endif
 	AcDecal::FRequest Request{};
 	FString RequestText;
 	uint64 NextTicket = 0;
 	uint64 RequestTicket = 0;
-	uint64 ConnectedAt = 0;
-	bool bConnected = false;
 	bool bReplied = false;
 };

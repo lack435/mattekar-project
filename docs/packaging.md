@@ -247,8 +247,9 @@ the Shipping build, the publish of what changed, the install, the launch smoke a
   room (cell `0x8C0401A1`), the tomb gallery and the Earth tunnel spots. Before each capture it waits for the game's `[teleport] control gate
   released` (or `reveal complete`) after the hold into that landblock, since the game can
   draw portal space for 15 s after the client arrives. It captures with `PrintWindow`
-  into `<out>/launch/` (Shipping has no console), closes with `WM_CLOSE`, and reads
-  `%LocalAppData%\Mattekar\Saved\Logs\Mattekar.log`. It fails on: a launch that stopped
+   into `<out>/launch/` (Shipping has no console), closes with `WM_CLOSE`, and reads
+   `<install>\Saved\Logs\Mattekar.log`. The temporary rendition profile and crash report scan
+   use the same install's `Saved` folder. It fails on: a launch that stopped
   early, including a host not running as `MattekarHost.exe`; with `--focus`, frame generation requested but never
   engaged by Streamline; `@neversaydie` or `@neversaydie off` not taken by the game's command endpoint (it
   confirms the line was taken, not ACE's answer, which only chat shows); a spot the character
