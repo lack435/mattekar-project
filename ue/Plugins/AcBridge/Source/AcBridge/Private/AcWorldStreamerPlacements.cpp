@@ -104,6 +104,27 @@ namespace
 	}
 }
 
+UInstancedStaticMeshComponent* AcWorldStreamerPrivate::CreateSceneryInstancedComponent(
+	AActor& Actor, USceneComponent& Root, UStaticMesh& MeshAsset, uint32 ModelId, int32 PlacementCount)
+{
+	UInstancedStaticMeshComponent* Hism = AcInstancedLod::NewComponent(Actor);
+	Hism->SetStaticMesh(&MeshAsset);
+	Hism->SetupAttachment(&Root);
+	Hism->SetMobility(EComponentMobility::Static);
+	Hism->SetGenerateOverlapEvents(false);
+	Hism->SetCanEverAffectNavigation(false);
+	// Terrain-generated scenery leaves the terrain as its GI proxy (#4109, #7330). On the
+	// GPU-scene ISM path (AcInstancedLod::NewComponent), keeping the defaults adds tens of
+	// thousands of instances to FLumenSceneData and fragments the surface-cache atlas (#7618).
+	Hism->SetAffectDistanceFieldLighting(false);
+	Hism->SetAffectDynamicIndirectLighting(false);
+	Hism->NumCustomDataFloats = AcSandstoneVariation::IsSupported(ModelId) ? 3 : 2;
+	Hism->PreAllocateInstancesMemory(PlacementCount);
+	AcInstancedLod::DeferTreeBuild(*Hism);
+	AcWorldStreamerPrivate::TagSourceModel(*Hism, ModelId);
+	return Hism;
+}
+
 #if WITH_DEV_AUTOMATION_TESTS
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAcVolcanicPillarMaterialScopeTest,
@@ -1358,18 +1379,8 @@ bool UAcWorldStreamer::AdvanceScenery(uint32 LandblockWord, double DeadlineSecon
 				++Advanced;
 				continue;
 			}
-			Hism = AcInstancedLod::NewComponent(*Actor);
-			Hism->SetStaticMesh(MeshAsset);
-			Hism->SetupAttachment(Root);
-			Hism->SetMobility(EComponentMobility::Static);
-			Hism->SetGenerateOverlapEvents(false);
-			Hism->SetCanEverAffectNavigation(false);
-			Hism->NumCustomDataFloats = AcSandstoneVariation::IsSupported(Batch.ModelId) ? 3 : 2;
-			Hism->PreAllocateInstancesMemory(Batch.Placements.Num());
-			// Queue one asynchronous tree build after the complete group. Rebuilding after every
-			// chunk repeatedly copies the growing instance set on the game thread.
-			AcInstancedLod::DeferTreeBuild(*Hism);
-			AcWorldStreamerPrivate::TagSourceModel(*Hism, Batch.ModelId);
+			Hism = AcWorldStreamerPrivate::CreateSceneryInstancedComponent(
+				*Actor, *Root, *MeshAsset, Batch.ModelId, Batch.Placements.Num());
 			ApplyVolcanicPillarMaterial(Hism, LandblockWord, Batch.ModelId);
 			AcVolcanicGeyser::Configure(*Hism, LandblockWord, Batch.ModelId,
 				Assets->GetRequestedWorldArtTerrainRendition());

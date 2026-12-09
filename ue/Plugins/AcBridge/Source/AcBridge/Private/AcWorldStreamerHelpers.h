@@ -12,7 +12,10 @@
 class UAcAssetLibrary;
 class UAcEffectsDomain;
 class UAcStaticParticleComponent;
+class UInstancedStaticMeshComponent;
 class UPrimitiveComponent;
+class USceneComponent;
+class UStaticMesh;
 
 namespace AcWorldStreamerPrivate
 {
@@ -26,6 +29,10 @@ namespace AcWorldStreamerPrivate
 	void TagSourceModel(USceneComponent& Component, uint32 ModelId);
 	/** Whether any of the actor's components carries TagSourceModel's stamp for ModelId. */
 	bool HasSourceModel(const AActor& Actor, uint32 ModelId);
+
+	/** Create and configure the instanced component for one landblock scenery model batch. */
+	UInstancedStaticMeshComponent* CreateSceneryInstancedComponent(
+		AActor& Actor, USceneComponent& Root, UStaticMesh& MeshAsset, uint32 ModelId, int32 PlacementCount);
 
 	/**
 	 * Retail markers: setups whose geometry is empty by design (no drawable triangles) and which
