@@ -14,6 +14,7 @@ version they picked (a concepts/ path) and the revision stamp they were looking 
 already accepted into the batch carries 'reopens': the reviewer has taken it back out of the accepted set. The
 agent turns each note into a refine note, a fresh generate or a post (clearing `accepted` on a reopened icon).
 """
+import functools
 import io
 import json
 import os
@@ -93,6 +94,13 @@ def _natural(name):
     return [(0, int(part), '') if part.isdigit() else (1, 0, part) for part in re.split(r'(\d+)', name)]
 
 
+@functools.lru_cache(maxsize=None)
+def retail_size(did):
+    """The side of the retail icon a DID replaces: 32 for an item or spell, 20 or 25 for a skill or attribute (only
+    those are loaded to see)."""
+    return pipeline.retail(did).width if did in pipeline.character_dids() else 32
+
+
 def state(manifest_path):
     """What the page shows, read afresh: the batch, each icon with its revision stamp and versions, and the last
     submitted feedback."""
@@ -106,7 +114,7 @@ def state(manifest_path):
         icons.append({'did': icon['did'], 'names': names if isinstance(names, list) else [names],
                       'object': icon.get('object', ''), 'flags': icon.get('flags') or [],
                       'accepted': bool(icon.get('accepted')), 'concept': icon.get('concept', ''),
-                      'derive_from': icon.get('derive_from', ''),
+                      'derive_from': icon.get('derive_from', ''), 'size': retail_size(icon['did']),
                       'stamp': revision(final) if final and final.is_file() else '',
                       'versions': versions(folder, icon['did'], listing)})
     return {'batch': manifest['name'], 'icons': icons, 'feedback': latest_feedback(feedback_path(manifest))}
@@ -218,7 +226,9 @@ class _Tiles:
             made = self._remember((did, kind, current), lambda: _png(images.on_grey(
                 sheet.effect_preview(art, gradient, TILES[kind]))))
         else:
-            made = self._remember((did, kind, current), lambda: _png(images.on_grey(images.resize(art, TILES[kind]))))
+            # s32 is the icon at the size it replaces: 32 px for an item or spell, 20 or 25 for a skill or attribute.
+            size = retail_size(did) if kind == 's32' else TILES[kind]
+            made = self._remember((did, kind, current), lambda: _png(images.on_grey(images.resize(art, size))))
         if revision(art_path) != current:  # rewritten while it was read: what was made may mix two revisions
             self._forget(did, current)
             raise StaleRevision(did)

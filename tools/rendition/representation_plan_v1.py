@@ -230,7 +230,18 @@ class RepresentationRecordV2:
     runtime: RuntimeRecordReference | None = None
     provided_renderer_capabilities: RendererCapability = RendererCapability.NONE
 
+    def _has_immutable_cooked_identity(self) -> bool:
+        return (type(self.representation) is RepresentationKind
+                and self.representation == RepresentationKind.COOKED_OBJECT
+                and self.runtime is None
+                and type(self.semantic_core_id) is bytes and type(self.cooked_object_path) is str
+                and type(self.provided_renderer_capabilities) is RendererCapability)
+
     def core_id(self) -> bytes:
+        # Catalog parsing and canonical serialization both ask for this validated identity.
+        cached = self.__dict__.get("_cached_core_id")
+        if cached is not None:
+            return cached
         semantic = _hash32(self.semantic_core_id, "semantic record core id")
         representation = _enum(self.representation, RepresentationKind, "representation kind")
         renderer = _enum_mask(self.provided_renderer_capabilities, "provided renderer capabilities")
@@ -248,10 +259,14 @@ class RepresentationRecordV2:
             if self.cooked_object_path is not None or self.runtime is None:
                 _error("runtime record requires only an archive reference")
             payload = self.runtime.canonical_bytes()
-        return catalog.canonical_hash(
+        identity = catalog.canonical_hash(
             "MattekarRecordCoreV2",
             (semantic, bytes((representation,)), struct.pack("<I", renderer), payload),
         )
+        # Runtime references can contain mutable dependency or qualifier lists.
+        if self._has_immutable_cooked_identity():
+            object.__setattr__(self, "_cached_core_id", identity)
+        return identity
 
 
 @dataclass(frozen=True)
@@ -275,12 +290,20 @@ class RepresentationRoute:
             _error("representation route records are duplicate or noncanonical")
 
     def route_id(self) -> bytes:
+        cached = self.__dict__.get("_cached_route_id")
+        if cached is not None:
+            return cached
         self.validate()
         ids = tuple(record.core_id() for record in self.records)
-        return catalog.canonical_hash(
+        identity = catalog.canonical_hash(
             "MattekarRepresentationRouteV1",
             (bytes((int(self.representation),)), _u32(len(ids), "route record count"), *ids),
         )
+        if (type(self.representation) is RepresentationKind and type(self.records) is tuple
+                and all(type(record) is RepresentationRecordV2 and record._has_immutable_cooked_identity()
+                        for record in self.records)):
+            object.__setattr__(self, "_cached_route_id", identity)
+        return identity
 
     def provided_capabilities(self) -> RendererCapability:
         self.validate()

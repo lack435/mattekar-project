@@ -11,6 +11,10 @@
 
 #include "Components/PanelSlot.h"
 #include "Components/TextBlock.h"
+#include "Engine/Texture2D.h"
+#include "UObject/SoftObjectPath.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/SBoxPanel.h"
 #include "Widgets/SNullWidget.h"
 
 #define LOCTEXT_NAMESPACE "MattekarKit"
@@ -160,6 +164,62 @@ bool UAcUiWindowFrame::GetDockTarget(FAcUiFrameSeam& OutTarget) const
 	return bHasDockTarget;
 }
 
+namespace AcUiWindowFrameIdentity
+{
+	/** A window's `window.*` token and menu bar glyph (null: none); a panel not listed has neither. */
+	struct FIdentity
+	{
+		const TCHAR* Token = nullptr;
+		const TCHAR* Glyph = nullptr;
+	};
+
+	static FIdentity Find(FName PanelId)
+	{
+		static const TMap<FName, FIdentity> Identities = {
+			{TEXT("Inventory"), {TEXT("window.inventory"), TEXT("Inventory")}},
+			{TEXT("ExternalContainer"), {TEXT("window.inventory"), nullptr}},
+			{TEXT("CraftingSalvage"), {TEXT("window.inventory"), nullptr}},
+			{TEXT("Trade"), {TEXT("window.inventory"), nullptr}},
+			{TEXT("CharacterSheet"), {TEXT("window.character"), TEXT("Character")}},
+			{TEXT("Magic"), {TEXT("window.magic"), TEXT("Magic")}},
+			{TEXT("Social"), {TEXT("window.social"), TEXT("Social")}},
+			{TEXT("Vendor"), {TEXT("window.vendor"), TEXT("Inventory")}},
+			{TEXT("Journal"), {TEXT("window.journal"), TEXT("Journal")}},
+			{TEXT("Map"), {TEXT("window.map"), TEXT("Map")}},
+		};
+		const FIdentity* Found = Identities.Find(PanelId);
+		return Found ? *Found : FIdentity();
+	}
+
+	/** The header icon's size in layout units. */
+	static constexpr float GlyphSize = 18.0f;
+}
+
+void UAcUiWindowFrame::SetIdentityPanel(FName InPanelId)
+{
+	if (IdentityPanelId != InPanelId)
+	{
+		IdentityPanelId = InPanelId;
+		ApplyTheme();
+	}
+}
+
+FAcUiWindowFramePaint UAcUiWindowFrame::ResolvePaint(bool bHighContrast, FName PanelId)
+{
+	FAcUiWindowFramePaint Paint = ResolvePaint(bHighContrast);
+	const AcUiWindowFrameIdentity::FIdentity Identity = AcUiWindowFrameIdentity::Find(PanelId);
+	if (Identity.Token)
+	{
+		const FLinearColor Accent = AcUiTheme::Get().Get(Identity.Token, bHighContrast);
+		Paint.Rule = Accent;
+		if (AcUiTheme::GetStyle() == EAcUiStyle::Colorful)
+		{
+			Paint.Title = Accent;
+		}
+	}
+	return Paint;
+}
+
 FAcUiWindowFramePaint UAcUiWindowFrame::ResolvePaint(bool bHighContrast)
 {
 	using AcTextStyle::EAcPaletteRole;
@@ -250,8 +310,25 @@ TSharedRef<SWidget> UAcUiWindowFrame::RebuildWidget()
 	{
 		Tabs = TabStrip->TakeWidget();
 	}
+	// #7636: the header icon before the title (collapsed unless the style shows one).
+	const TSharedRef<SWidget> TitleRow = SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(0.0f, 0.0f, 6.0f, 0.0f)
+		[
+			SAssignNew(IdentityImage, SImage)
+			.Image(&IdentityBrush)
+			.Visibility(EVisibility::Collapsed)
+		]
+		+ SHorizontalBox::Slot()
+		.FillWidth(1.0f)
+		.VAlign(VAlign_Center)
+		[
+			TitleText->TakeWidget()
+		];
 	MyFrame = SNew(SAcUiWindowFrame)
-		.Title(TitleText->TakeWidget())
+		.Title(TitleRow)
 		.HeaderActions(HeaderActions != nullptr ? HeaderActions->TakeWidget() : TSharedPtr<SWidget>())
 		.FooterActions(FooterActions != nullptr ? FooterActions->TakeWidget() : TSharedPtr<SWidget>())
 		.Close(CloseButton->TakeWidget())
@@ -306,11 +383,28 @@ void UAcUiWindowFrame::SynchronizeProperties()
 
 void UAcUiWindowFrame::ApplyTheme()
 {
-	const FAcUiWindowFramePaint Paint = ResolvePaint(AcUiPresentation::IsHighContrast());
+	const FAcUiWindowFramePaint Paint = ResolvePaint(AcUiPresentation::IsHighContrast(), IdentityPanelId);
 	if (TitleText != nullptr)
 	{
 		TitleText->SetFont(AcTextStyle::Font(AcTextStyle::EAcTextRole::WindowTitle, AcTextStyle::EAcTextSurface::Hud));
 		TitleText->SetColorAndOpacity(FSlateColor(Paint.Title));
+	}
+	if (IdentityImage.IsValid())
+	{
+		const AcUiWindowFrameIdentity::FIdentity Identity = AcUiWindowFrameIdentity::Find(IdentityPanelId);
+		IdentityGlyph = nullptr;
+		if (Identity.Glyph && AcUiTheme::GetStyle() == EAcUiStyle::Colorful)
+		{
+			const FString Name = FString::Printf(TEXT("T_MenuBar_%s"), Identity.Glyph);
+			IdentityGlyph = Cast<UTexture2D>(FSoftObjectPath(FString::Printf(TEXT("/Game/Mattekar/UI/MenuBarIcons/%s.%s"),
+				*Name, *Name)).TryLoad());
+		}
+		IdentityBrush.SetResourceObject(IdentityGlyph);
+		IdentityBrush.ImageSize = FVector2D(AcUiWindowFrameIdentity::GlyphSize, AcUiWindowFrameIdentity::GlyphSize);
+		IdentityBrush.DrawAs = ESlateBrushDrawType::Image;
+		IdentityBrush.TintColor = FSlateColor(Paint.Rule);
+		IdentityImage->SetVisibility(IdentityGlyph ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+		IdentityImage->Invalidate(EInvalidateWidgetReason::Paint);
 	}
 	// The close control (a kit button) repaints itself.
 	ApplyStatus();
@@ -431,6 +525,7 @@ void UAcUiWindowFrame::ReleaseSlateResources(bool bReleaseChildren)
 		}
 	}
 	MyFrame.Reset();
+	IdentityImage.Reset();
 }
 
 #if WITH_EDITOR

@@ -12,6 +12,8 @@
 
 #include "AcCharacterDomain.h"
 #include "AcUiNumberFormat.h"
+#include "AcUiClassicArt.h"
+#include "AcUiTheme.h"
 #include "Kit/AcUiButton.h"
 #include "Kit/AcUiConfirmation.h"
 #include "Kit/AcUiListRow.h"
@@ -555,19 +557,47 @@ UAcUiListRow* UAcCharacterSheetWidget::AddRow(
 	{
 		return nullptr;
 	}
+	using AcCharacterSheetPrivate::RowCell;
 	UAcUiListRow* Row = AcquireRow(Kind, Id);
+	// #7636: the Colorful and Classic themes lead each row with retail's icon, read from the player's DATs (a theme
+	// change runs this again, so the columns follow it). Moving the columns moves the cells, so all are set again.
+	const EAcUiStyle Style = AcUiTheme::GetStyle();
+	const bool bIcons = Style != EAcUiStyle::Mattekar && (Kind == EAcCharacterSheetRowKind::Skill ||
+		Kind == EAcCharacterSheetRowKind::Primary || Kind == EAcCharacterSheetRowKind::Vital);
+	bool bCellsChanged = Row->GetColumns().Num() != AcCharacterSheetPrivate::RowColumns(bIcons).Num();
+	if (bCellsChanged)
+	{
+		Row->SetColumns(AcCharacterSheetPrivate::RowColumns(bIcons));
+	}
 	// Only what changed is set: a refresh of an unchanged row touches none of its Slate.
 	const FText Cells[] = {Name, Detail, Value};
-	bool bCellsChanged = false;
 	for (int32 Column = 0; Column < UE_ARRAY_COUNT(Cells) && !bCellsChanged; ++Column)
 	{
-		bCellsChanged = !Row->GetCellText(Column).EqualTo(Cells[Column]);
+		bCellsChanged = !Row->GetCellText(Column + (bIcons ? 1 : 0)).EqualTo(Cells[Column]);
 	}
 	if (bCellsChanged)
 	{
-		Row->SetCells({Name, Detail, Value});
+		Row->SetCells(bIcons ? TArray<FText>{FText::GetEmpty(), Name, Detail, Value} : TArray<FText>{Name, Detail, Value});
 	}
-	Row->SetCellTone(AcCharacterSheetPrivate::RowValue, ValueTone);
+	if (bIcons)
+	{
+		UTexture2D* Icon = nullptr;
+		if (Kind == EAcCharacterSheetRowKind::Skill)
+		{
+			Icon = AcUiClassicArt::FindSkillIcon(static_cast<uint32>(Id));
+		}
+		else
+		{
+			Icon = AcUiClassicArt::FindAttributeIcon(static_cast<uint32>(Id), Kind == EAcCharacterSheetRowKind::Vital);
+		}
+		Row->SetCellIcon(0, Icon);
+	}
+	Row->SetCellTone(RowCell(AcCharacterSheetPrivate::RowValue, bIcons), ValueTone);
+	// #7636: the Colorful theme carries a buff's or debuff's tone into its "buffed +10" words too, so the
+	// row reads as changed at a glance rather than by one small number.
+	const bool bToneDetail = Style == EAcUiStyle::Colorful &&
+		(ValueTone == EAcUiTone::Positive || ValueTone == EAcUiTone::Negative);
+	Row->SetCellTone(RowCell(AcCharacterSheetPrivate::RowDetail, bIcons), bToneDetail ? ValueTone : EAcUiTone::Muted);
 	Row->SetUnavailable(bUnavailable);
 	Row->SetSelected(bShown && Kind == SelectedKind && Id == SelectedId);
 	const ESlateVisibility RowVisibility = bShown ? ESlateVisibility::Visible : ESlateVisibility::Collapsed;

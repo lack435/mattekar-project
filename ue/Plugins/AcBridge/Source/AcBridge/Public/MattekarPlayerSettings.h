@@ -7,6 +7,7 @@
 
 class UMattekarGameUserSettings;
 enum class EAcInputPreset : uint8;
+enum class EAcUiStyle : uint8;
 
 UENUM(BlueprintType)
 enum class EAcWeatherQuality : uint8
@@ -288,6 +289,10 @@ public:
 	bool IsKeybindPresetChosen() const { return bKeybindPresetChosen; }
 	/** #3699: the preset an account with no saved bindings starts from (an unknown value is Modern). */
 	EAcInputPreset GetDefaultKeybindPreset() const;
+	bool IsUiStyleChosen() const { return bUiStyleChosen; }
+	bool IsUiStyleHintShown() const { return bUiStyleHintShown; }
+	/** #7636: the interface theme (an unknown value is Mattekar). */
+	EAcUiStyle GetUiStyle() const;
 	EAcBiomeDressingQuality GetBiomeDressingQuality() const { return BiomeDressingQuality; }
 	EAcWaterQuality GetWaterQuality() const { return WaterQuality; }
 	EAcCharacterDetail GetCharacterDetail() const { return CharacterDetail; }
@@ -357,6 +362,9 @@ public:
 	void SetBrightnessCalibrated(bool bValue) { bBrightnessCalibrated = bValue; }
 	void SetKeybindPresetChosen(bool bValue) { bKeybindPresetChosen = bValue; }
 	void SetDefaultKeybindPreset(EAcInputPreset Value);
+	void SetUiStyleChosen(bool bValue) { bUiStyleChosen = bValue; }
+	void SetUiStyleHintShown(bool bValue) { bUiStyleHintShown = bValue; }
+	void SetUiStyle(EAcUiStyle Value);
 	void SetBiomeDressingQuality(EAcBiomeDressingQuality Value) { BiomeDressingQuality = Value; }
 	void SetWaterQuality(EAcWaterQuality Value) { WaterQuality = Value; }
 	void SetCharacterDetail(EAcCharacterDetail Value) { CharacterDetail = Value; }
@@ -454,6 +462,16 @@ private:
 	/** EAcInputPreset's value (0 Modern, 1 Classic): the bindings an account with none saved starts from. */
 	UPROPERTY(Config)
 	uint8 DefaultKeybindPreset = 0;
+	// #7636, additive to schema v7 like the keybind flag: set once the player answers the first-run theme picker at
+	// character select. Not a player-facing value; ResetPlayerFacingDefaults keeps it.
+	UPROPERTY(Config)
+	bool bUiStyleChosen = false;
+	/** #7636: set once the world has shown its one-time line pointing at Settings > Interface > Choose Theme. */
+	UPROPERTY(Config)
+	bool bUiStyleHintShown = false;
+	/** #7636: EAcUiStyle's value (0 Mattekar, 1 Colorful, 2 Classic), the interface theme; an unknown value is Mattekar. */
+	UPROPERTY(Config)
+	uint8 UiStyle = 0;
 
 	UPROPERTY(Config)
 	EAcBiomeDressingQuality BiomeDressingQuality = EAcBiomeDressingQuality::High;

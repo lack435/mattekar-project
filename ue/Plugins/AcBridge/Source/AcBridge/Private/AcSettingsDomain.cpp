@@ -11,7 +11,13 @@
 #include "AcMessageShadowDomain.h"
 #include "AcNativePlayerState.h"
 #include "AcPlayerOptionCatalog.h"
+#include "AcBridgeLog.h"
 #include "AcSettingsModel.h"
+#include "AcUiModel.h"
+#include "AcUiTheme.h"
+#include "AcUiThemePickerLayer.h"
+#include "Misc/App.h"
+#include "MattekarPlayerSettings.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "MattekarSettingsSubsystem.h"
@@ -45,6 +51,7 @@ void UAcSettingsDomain::TickDomain(const FAcFrameContextV2& Ctx, float)
 	{
 		return;
 	}
+	ShowThemeHintIfDue(Ctx);
 	FAcPlayerOptionState Snapshot;
 	bool bSnapshotRejected = false;
 	if (Subsystem->GetReader()->ReadPlayerOptions(
@@ -657,4 +664,30 @@ void UAcSettingsDomain::StopPlan(const FText& Reason)
 	FinishPlan(FText::Format(NSLOCTEXT("MattekarSettings", "GameplayApplyStopped",
 		"Local settings applied. Gameplay options: {0} committed; remaining changes stopped because {1}. Nothing was retried."),
 		FText::AsNumber(CompletedOptionCount), Reason));
+}
+
+void UAcSettingsDomain::ShowThemeHintIfDue(const FAcFrameContextV2& Ctx)
+{
+	UMattekarPlayerSettings* PlayerSettings = UMattekarPlayerSettings::Get();
+	AcUiThemePicker::FHintGate Gate;
+	Gate.bInWorld = Ctx.bInWorld && Ctx.PlayerGuid != 0u;
+	Gate.bShown = PlayerSettings->IsUiStyleHintShown();
+	Gate.bDefaultTheme = PlayerSettings->GetUiStyle() == EAcUiStyle::Mattekar;
+	Gate.bSettingsIdle = SettingsSubsystem->IsDraftSettled();
+	// As the first-run prompts: the editor's settings are the developer's, and automation runs unattended.
+	Gate.bAutoOpenAllowed = !GIsEditor && !FApp::IsUnattended();
+	UAcUiModel* UiModel = Subsystem->GetUiModel();
+	if (!UiModel || !AcUiThemePicker::ShouldShowHint(Gate))
+	{
+		return;
+	}
+	UiModel->ShowLocalNotice(NSLOCTEXT("MattekarTheme", "WorldHint",
+		"Tip: Settings > Interface > Choose Theme changes how your windows look, with more color or closer to Asheron's Call.")
+		.ToString());
+	PlayerSettings->SetUiStyleHintShown(true);
+	FString Error;
+	if (!PlayerSettings->SaveValidated(Error))
+	{
+		UE_LOG(LogAcUi, Log, TEXT("Theme hint: its flag was not saved (%s); it shows again next session"), *Error);
+	}
 }

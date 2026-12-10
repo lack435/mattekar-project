@@ -387,6 +387,7 @@ void UAcSettingsWidget::BuildLayout(UContentWidget* AuthoredHost)
 
 	BuildCreditsPage(Main);
 	BuildBrightnessCalibration(*Root);
+	BuildThemePicker(*Root);
 
 	// Seed the watcher from the scale this layout was actually built at. Left at 1.0,
 	// a profile with a persisted non-default scale spent its first tick rebuilding

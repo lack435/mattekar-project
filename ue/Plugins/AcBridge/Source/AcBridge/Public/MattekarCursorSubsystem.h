@@ -61,6 +61,7 @@ class ACBRIDGE_API UMattekarCursorSubsystem final : public UGameInstanceSubsyste
 public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
+	void ReloadLocalArt();
 
 	void UpdateClientCommit(const FAcCursorCommit& Commit);
 	void ClearClientCommit(uint32 BridgeEpoch);

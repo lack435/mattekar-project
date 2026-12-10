@@ -414,6 +414,22 @@ bool AcFeedback::FRedactor::SummarizeDecalHostLine(const FString& Line, FString&
 		OutSummary = Head + OverlayMatcher.GetCaptureGroup(1);
 		return true;
 	}
+	// #7666: keep bounded counters and the registered names of slow components, but no
+	// pointer coordinates, message data, or arbitrary text from plugin callbacks.
+	static const FRegexPattern PumpStatus(TEXT("^(?:")
+		TEXT("Decal overlay progress: readbacks=[0-9]{1,10} published=[0-9]{1,10} mouse=[0-9]{1,10}|")
+		TEXT("Decal overlay received mouse message 0x02[0-9A-Fa-f]{2}|")
+		TEXT("Decal window-message drain reached its budget: elapsed=[0-9]{1,12} ms|")
+		TEXT("Decal pump stalled in (?:device reset|window messages|ring records|frame callbacks|component initialization): ")
+		TEXT("elapsed=[0-9]{1,12} ms|")
+		TEXT("Decal pump waiting for (?:plugin|filter) (?:[A-Za-z0-9][A-Za-z0-9 ._()+'-]{0,63}|[{][0-9A-Fa-f-]{36}[}])|")
+		TEXT("Decal filter (?:[A-Za-z0-9][A-Za-z0-9 ._()+'-]{0,63}|[{][0-9A-Fa-f-]{36}[}]) exceeded callback budget: ")
+		TEXT("elapsed=[0-9]{1,12} ms)$"));
+	if (FRegexMatcher(PumpStatus, Text).FindNext())
+	{
+		OutSummary = Head + Text;
+		return true;
+	}
 	// The game's own lines about the host (AcNativeDecalSidecar.cpp) and the host's fixed status lines
 	// (tools/decal_plugin_host: Program.cs, PluginLifecycle.cs, Bootstrap.cpp, PluginActivation.h, Native.cpp,
 	// HostRendering.h, HostRingPump.h, MessageRingTransport.h, MessageRingReader.h): the fixed text and the numbers right

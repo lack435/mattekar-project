@@ -1,4 +1,5 @@
-"""Automatic checks of a Remastered icon against its retail original, judged at the size it replaces.
+"""Automatic checks of a Remastered icon against its retail original, judged at the size it replaces (32 px for
+an item or spell icon, 20 or 25 for a skill or attribute).
 
 Each check answers one question a reviewer would otherwise ask by eye:
 
@@ -22,7 +23,6 @@ from PIL import Image
 
 from tools.icons.images import on_grey, resize
 
-RETAIL_SIZE = 32
 MASK_SIZE = 256
 # An enclosed region smaller than this fraction of the tile is a speck between strokes, not an opening.
 MIN_HOLE_FRACTION = 0.001
@@ -59,14 +59,19 @@ def without_specks(retail):
     return Image.fromarray(pixels, 'RGBA')
 
 
+def at_retail_size(retail, generated):
+    """The remaster at the size of the retail icon it replaces: 32 px for an item or spell, 20 or 25 for a skill or
+    attribute (#7662)."""
+    return resize(generated, retail.width)
+
+
 def _alpha_mask(image, threshold=128):
     return np.asarray(image.convert('RGBA'))[..., 3] >= threshold
 
 
 def silhouette_iou(retail, generated):
     """Intersection over union of the alpha masks at 32x32: exact, so post can tell which framing fits better."""
-    small = resize(generated, RETAIL_SIZE)
-    a, b = _alpha_mask(retail), _alpha_mask(small)
+    a, b = _alpha_mask(retail), _alpha_mask(at_retail_size(retail, generated))
     return float((a & b).sum() / max(1, (a | b).sum()))
 
 
@@ -94,7 +99,7 @@ def outline_match(a, b):
 
 def silhouette(retail, generated):
     """outline_match of the two alpha masks at 32x32."""
-    return outline_match(_alpha_mask(retail), _alpha_mask(resize(generated, RETAIL_SIZE)))
+    return outline_match(_alpha_mask(retail), _alpha_mask(at_retail_size(retail, generated)))
 
 
 def fill(image):
@@ -137,7 +142,7 @@ def mean_lab(image):
 
 def colour_shift(retail, generated):
     """(delta E of the mean colours, lightness shift), the remaster judged at retail size."""
-    a, b = mean_lab(retail).mean(0), mean_lab(resize(generated, RETAIL_SIZE)).mean(0)
+    a, b = mean_lab(retail).mean(0), mean_lab(at_retail_size(retail, generated)).mean(0)
     return float(np.linalg.norm(a - b)), float(b[0] - a[0])
 
 
@@ -157,7 +162,7 @@ def ssim(a, b, data_range=255.0, window=7):
 
 
 def structure(retail, generated):
-    small = resize(generated, RETAIL_SIZE)
+    small = at_retail_size(retail, generated)
     luminance = ssim(*(np.asarray(on_grey(image).convert('L')).astype(np.float32) for image in (retail, small)))
     alpha = ssim(*(np.asarray(image.convert('RGBA'))[..., 3].astype(np.float32) for image in (retail, small)))
     return 0.5 * (luminance + alpha)
@@ -218,7 +223,7 @@ def hole_match(retail, holes):
             retail_holes[tuple(np.array(part).T)] = True
     if not retail_holes.any():
         return None
-    small = np.asarray(Image.fromarray((holes * 255).astype(np.uint8)).resize((RETAIL_SIZE,) * 2, Image.BOX)) > 100
+    small = np.asarray(Image.fromarray((holes * 255).astype(np.uint8)).resize(retail.size, Image.BOX)) > 100
     return float((retail_holes & _grow(small)).sum() / retail_holes.sum())
 
 
@@ -229,7 +234,7 @@ def report(retail, generated):
     result = {
         'silhouette': round(silhouette(retail, generated), 3),
         'fill_retail': round(fill(retail), 2),
-        'fill': round(fill(resize(generated, RETAIL_SIZE)), 2),
+        'fill': round(fill(at_retail_size(retail, generated)), 2),
         'colour_delta_e': round(delta_e, 1),
         'lightness_shift': round(lightness, 1),
         'structure': round(structure(retail, generated), 3),

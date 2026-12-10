@@ -1,6 +1,6 @@
 {
   "schema": "mattekar.ui.theme",
-  "version": 11,
+  "version": 12,
   "color": {
     "backdrop": {"normal": "#1a140e", "highContrast": "#000000"},
     "scrim": {"normal": "#1a140e@0.35", "highContrast": "#000000@0.55"},
@@ -111,5 +111,14 @@
     "lightning": {"normal": "#a9b8ff", "highContrast": "#bfcaff"},
     "nether": {"normal": "#d488e8", "highContrast": "#dfa6ee"},
     "unknown": {"normal": "snowfield", "highContrast": "#ffffff"}
+  },
+  "window": {
+    "inventory": {"normal": "horn", "highContrast": "#f0cf86"},
+    "character": {"normal": "horn", "highContrast": "#f0cf86"},
+    "magic": {"normal": "horn", "highContrast": "#f0cf86"},
+    "social": {"normal": "horn", "highContrast": "#f0cf86"},
+    "vendor": {"normal": "horn", "highContrast": "#f0cf86"},
+    "journal": {"normal": "horn", "highContrast": "#f0cf86"},
+    "map": {"normal": "horn", "highContrast": "#f0cf86"}
   }
 }

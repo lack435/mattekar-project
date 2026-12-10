@@ -159,6 +159,7 @@ internal static partial class Program
           datpipe [--dat <dir>] export-spell-table [--out <dir>]   write spell_table.json (name, category, power, duration, effects; local, never committed)
           datpipe [--dat <dir>] export-motion-particles [--out <dir>]  write motion_particles_v1.json (motions playing particle-hook animations; local, never committed)
           datpipe [--dat <dir>] export-clothing-icons [--out <dir>]   write clothing_icons.json (each ClothingTable's icon per palette template; local, never committed)
+          datpipe [--dat <dir>] export-character-icons [--out <dir>]  write character_icons.json (the skill, attribute and vital icons; local, never committed)
           datpipe [--dat <dir>] export-clothing-tables [--out <dir>]  write clothing_tables.json (every ClothingTable's part swaps per Setup with the GfxObj the client draws, and the CharGen bodies; local, never committed)
           datpipe [--dat <dir>] item-palette-ranges <0x10 table> <0x02 setup>  print the texel count per palette index of each surface a table's swapped parts draw, and its palette templates' sub-palette ranges (JSON)
           datpipe [--dat <dir>] setup-frames <0x02 setup>  print each part's GfxObj and canonical-frame origin in Unreal cm, the rig's part joints (JSON; the garment fit report)

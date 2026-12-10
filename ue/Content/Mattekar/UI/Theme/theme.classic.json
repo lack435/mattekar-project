@@ -1,0 +1,38 @@
+{
+  "schema": "mattekar.ui.theme",
+  "version": 12,
+  "color": {
+    "panel": {"normal": "#16140f@0.96", "highContrast": "#000000@0.98"},
+    "panelInset": {"normal": "#0c0b09", "highContrast": "#000000"},
+    "panelRaised": {"normal": "#2c2820@0.94", "highContrast": "#1c1a16"},
+    "accent": {"normal": "#e8c848", "highContrast": "#ffe070"},
+    "accentStrong": {"normal": "#ffd94a", "highContrast": "#ffe680"},
+    "text": {"normal": "#ffffff", "highContrast": "#ffffff"},
+    "textMuted": {"normal": "#c8c4b0", "highContrast": "#e0dcc8"},
+    "positive": {"normal": "#4cff4c", "highContrast": "#80ff80"},
+    "negative": {"normal": "#ff5a4a", "highContrast": "#ff8a7a"},
+    "selectionEdge": {"normal": "#e8c848", "highContrast": "#ffe070"}
+  },
+  "button": {
+    "fill": "#3c372d",
+    "primaryFill": "#5a4a24",
+    "compactFill": "#34302a",
+    "tabFill": "#24211b",
+    "tabSelectedFill": "#5a4a24",
+    "rowFill": "#16140f@0.9",
+    "rowSelectedFill": "#4a3e1c",
+    "edge": {"normal": "#a89c80@0.8", "highContrast": "#e0d4b0@0.7"}
+  },
+  "face": {
+    "display": "ebGaramond"
+  },
+  "window": {
+    "inventory": {"normal": "#e8c848", "highContrast": "#ffe070"},
+    "character": {"normal": "#e8c848", "highContrast": "#ffe070"},
+    "magic": {"normal": "#e8c848", "highContrast": "#ffe070"},
+    "social": {"normal": "#e8c848", "highContrast": "#ffe070"},
+    "vendor": {"normal": "#e8c848", "highContrast": "#ffe070"},
+    "journal": {"normal": "#e8c848", "highContrast": "#ffe070"},
+    "map": {"normal": "#e8c848", "highContrast": "#ffe070"}
+  }
+}

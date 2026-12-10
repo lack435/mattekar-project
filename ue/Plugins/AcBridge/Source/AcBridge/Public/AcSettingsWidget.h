@@ -27,6 +27,7 @@ class UVerticalBox;
 class UWidget;
 class UAcLinkStatusModel;
 class UAcBrightnessCalibrationLayer;
+class UAcUiThemePickerLayer;
 class UOverlay;
 class UAcUiButton;
 class UAcUiCheckBox;
@@ -286,6 +287,8 @@ private:
 	void ClearLowHealthWarningRowWidgets();
 	void RefreshLowHealthWarningRows(const FMattekarLocalSettingsValues& Draft,
 		const FMattekarLocalSettingsValues& Committed);
+	/** #7636: Interface's theme rows, the current theme and Choose Theme (AcSettingsWidgetThemePicker.cpp). */
+	void AddThemeRows();
 	/** The item tooltip's comparison row in Interface (AcSettingsWidgetItemTooltip.cpp). */
 	void AddItemTooltipComparisonRow();
 	void ClearItemTooltipComparisonRowWidgets();
@@ -309,6 +312,11 @@ private:
 	/** #2440: the brightness calibration as a layer over the frame (AcSettingsWidgetCalibration.cpp). */
 	void BuildBrightnessCalibration(UOverlay& Root);
 	bool IsBrightnessCalibrationOpen() const;
+	/** #7636: the theme picker as a layer over the frame (AcSettingsWidgetThemePicker.cpp). */
+	void BuildThemePicker(UOverlay& Root);
+	bool IsThemePickerOpen() const;
+	/** Close the picker as Cancel would; true when it was open. */
+	bool CancelThemePicker();
 	/** The window manager whose profile the rows act on (the world's; a test's override). */
 	UAcUiWindowManager* FindLayoutWindowManager() const;
 	/** Why Action's control is off now (out of world, nothing to revert, a newer default, no one to copy); empty: on. */
@@ -576,6 +584,7 @@ private:
 	void RefreshKeymapChoice();
 	void RefreshBindingPresetControls(bool bCanChangeDraft);
 	UFUNCTION() void HandleCalibrateBrightness();
+	UFUNCTION() void HandleChooseTheme();
 	/** Hold the live preview for the duration of a reflowing slider drag. */
 	UFUNCTION() void HandleScaleDragBegin();
 	UFUNCTION() void HandleScaleDragEnd();
@@ -791,6 +800,11 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAcUiButton> CalibrateBrightnessButton = nullptr;
 	/** The calibration, built once with the layout; Continue sets the Brightness row's draft. */
 	UPROPERTY(Transient) TObjectPtr<UAcBrightnessCalibrationLayer> BrightnessCalibration = nullptr;
+	/** #7636: Interface's Choose Theme, which opens the theme picker over the frame, and the row saying the theme. */
+	UPROPERTY(Transient) TObjectPtr<UAcUiButton> ChooseThemeButton = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> ThemeValue = nullptr;
+	/** The theme picker, built once with the layout; a card previews through the draft, Cancel puts it back. */
+	UPROPERTY(Transient) TObjectPtr<UAcUiThemePickerLayer> ThemePicker = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiButton> KeepDisplayButton;
 	UPROPERTY(Transient) TObjectPtr<UAcUiButton> RevertDisplayButton;
 	UPROPERTY(Transient) TObjectPtr<UAcUiCheckBox> ReduceFlashesCheckBox;

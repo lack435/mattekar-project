@@ -251,6 +251,7 @@ void UAcHudPanel::AdoptWindowFrame()
 	{
 		WindowFrame->OnCloseRequested().AddUObject(this, &UAcHudPanel::HandleWindowFrameCloseRequested);
 		WindowFrame->SetShowResizeGrip(HudResizableRoot != nullptr);
+		WindowFrame->SetIdentityPanel(GetHudPanelId());
 	}
 }
 

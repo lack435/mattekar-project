@@ -215,12 +215,15 @@ void UAcAssetLibrary::Deinitialize()
 	if (ParticleResolver) { ParticleResolver->Reset(); }
 	if (SpellIconResolver) { SpellIconResolver->Reset(); }
 	if (ItemIconResolver) { ItemIconResolver->Reset(); }
+	if (CelestialResolver) { CelestialResolver->Reset(); }
 	if (RestoredTextureResolver) { RestoredTextureResolver->Reset(); }
 	if (RestoredTextureCache) { RestoredTextureCache->Deinitialize(); }
 	RestoredTextureResolver = nullptr;
 	RestoredTextureCache = nullptr;
 	// A pending Restored terrain read finishes on its worker and is discarded with its future.
 	RestoredTerrainArrayLoad.Reset();
+	RestoredSplatArray = nullptr;
+	bRestoredTerrainArrayFailed = false;
 	SurfaceIdentityLoadFuture = {};
 	SurfaceIdentityRegistry.Reset();
 }

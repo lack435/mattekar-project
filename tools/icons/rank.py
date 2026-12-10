@@ -139,17 +139,40 @@ def spells(spell_table, retail_icons, excluded=frozenset()):
     return ranked
 
 
+# The Character window's groups, in the order it lists them.
+CHARACTER_GROUPS = ('attributes', 'vitals', 'skills')
+
+
+def character(character_icons, retail_icons, excluded=frozenset()):
+    """The Character window's icons in the order it lists them (attributes, vitals, skills): [{'did', 'score',
+    'names'}], score 0 (every one is on screen together). character_icons is datpipe's character_icons.json; an icon
+    two entries share (a vital and its maximum) is listed once with both names."""
+    names = {}
+    for group in CHARACTER_GROUPS:
+        for entry in character_icons[group]:
+            did = f"0x{entry['icon']:08X}"
+            if entry['icon'] >> 24 != 0x06 or did in excluded or did not in retail_icons:
+                continue
+            label = entry['name'].replace('_', ' ') or f"{group} {entry['id']}"
+            names.setdefault(did, [])
+            if label not in names[did]:
+                names[did].append(label)
+    return [{'did': did, 'score': 0, 'names': labels} for did, labels in names.items()]
+
+
 def _luminance(pixels):
     return pixels[..., :3].astype(float) @ np.array([0.299, 0.587, 0.114])
 
 
-def families(ranked, retail_icons):
+def families(ranked, retail_icons, load=None):
     """{did: family leader DID} for every icon in a recolour family of two or more; the leader is the family's
-    most-seen icon. Icons with the same outline are one family when their shading correlates."""
+    most-seen icon. Icons with the same outline are one family when their shading correlates. load(did) gives an
+    icon as the pipeline sees it (a character icon keyed off its black ground) instead of its exported file."""
     outlines = collections.defaultdict(list)
     pixels = {}
     for row in ranked:
-        image = np.asarray(Image.open(retail_icons[row['did']]).convert('RGBA'))
+        image = load(row['did']) if load else Image.open(retail_icons[row['did']])
+        image = np.asarray(image.convert('RGBA'))
         outline = image[..., 3] >= 128
         if outline.sum() >= MIN_OUTLINE_PIXELS:
             pixels[row['did']] = image

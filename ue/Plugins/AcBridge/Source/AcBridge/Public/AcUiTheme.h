@@ -415,6 +415,33 @@ struct ACBRIDGE_API FAcUiThemeDamage
 	UPROPERTY() FAcUiThemeColor Unknown{TEXT("#efe5cf"), TEXT("#ffffff")};
 };
 
+/**
+ * (12) `window`: each first-party window's own accent (#7636): its title's rule, and in the Colorful
+ * style its title and header icon, so a window is told apart at a glance. Every one is color.accent's value in
+ * the shipped theme (one horn for every window); a style or overlay gives each its own. At least 3:1 against
+ * the panel, and 4.5:1 where the style sets a title in it.
+ */
+USTRUCT()
+struct ACBRIDGE_API FAcUiThemeWindows
+{
+	GENERATED_BODY()
+
+	/** (12) The Inventory, and the loot, Salvage and trade windows that dock beside it. */
+	UPROPERTY() FAcUiThemeColor Inventory{TEXT("#c9a86a"), TEXT("#f0cf86")};
+	/** (12) The Character sheet. */
+	UPROPERTY() FAcUiThemeColor Character{TEXT("#c9a86a"), TEXT("#f0cf86")};
+	/** (12) Magic: the spellbook and effects. */
+	UPROPERTY() FAcUiThemeColor Magic{TEXT("#c9a86a"), TEXT("#f0cf86")};
+	/** (12) Social: fellowship, allegiance, friends. */
+	UPROPERTY() FAcUiThemeColor Social{TEXT("#c9a86a"), TEXT("#f0cf86")};
+	/** (12) The Vendor. */
+	UPROPERTY() FAcUiThemeColor Vendor{TEXT("#c9a86a"), TEXT("#f0cf86")};
+	/** (12) The Journal: quests, contracts, notes. */
+	UPROPERTY() FAcUiThemeColor Journal{TEXT("#c9a86a"), TEXT("#f0cf86")};
+	/** (12) The Map. */
+	UPROPERTY() FAcUiThemeColor Map{TEXT("#c9a86a"), TEXT("#f0cf86")};
+};
+
 /** The whole file below its `schema`/`version` header. */
 USTRUCT()
 struct ACBRIDGE_API FAcUiThemeSchema
@@ -430,6 +457,7 @@ struct ACBRIDGE_API FAcUiThemeSchema
 	UPROPERTY() FAcUiThemeSlots Slot;
 	UPROPERTY() FAcUiThemeChat Chat;
 	UPROPERTY() FAcUiThemeDamage Damage;
+	UPROPERTY() FAcUiThemeWindows Window;
 };
 
 /** Both contrast variants of one token, in linear space. */
@@ -482,12 +510,30 @@ struct ACBRIDGE_API FAcUiResolvedTheme
 	FLinearColor Get(FName Token, bool bHighContrast) const;
 };
 
+/**
+ * #7636: the interface theme the player picks (Settings > Interface > Theme, saved as
+ * UMattekarPlayerSettings' UiStyle: its values are persisted, so they never change meaning). Mattekar is the
+ * shipped look; Colorful keeps it and adds meaningful colour (its palette in theme.colorful.json); Classic leans
+ * toward retail, drawing retail's own window art from the player's DATs where it can (theme.classic.json).
+ */
+enum class EAcUiStyle : uint8
+{
+	Mattekar = 0,
+	Colorful = 1,
+	Classic = 2,
+};
+
 namespace AcUiTheme
 {
+	/** The interface theme in effect (AcUiPresentation::GetUiStyle). */
+	ACBRIDGE_API EAcUiStyle GetStyle();
+	/** The theme the ac.Ui.Style console variable forces (a developer's capture switch), unset while it is negative. */
+	TOptional<EAcUiStyle> GetForcedStyle();
+
 	/** The theme file's `schema` string. */
 	inline constexpr const TCHAR* SchemaName = TEXT("mattekar.ui.theme");
 	/** The schema version this build reads; mods gate on it (UAcUiThemeLibrary). */
-	inline constexpr int32 SchemaVersion = 11;
+	inline constexpr int32 SchemaVersion = 12;
 
 	/** Every colour token this build knows, in schema order (the `face` group is Refs.Face). */
 	ACBRIDGE_API const TArray<FName>& GetTokens();
@@ -518,6 +564,11 @@ namespace AcUiTheme
 	ACBRIDGE_API TSharedRef<const FAcUiResolvedTheme> Resolve(const FString& ThemeJson,
 		const FString& PaletteJson, const FString& Source, TConstArrayView<const UAcUiThemeOverlay*> Overlays);
 
+	/** As Resolve with overlays, with a style document (StyleJson, a partial theme file) read over the theme file first. */
+	ACBRIDGE_API TSharedRef<const FAcUiResolvedTheme> Resolve(const FString& ThemeJson,
+		const FString& PaletteJson, const FString& Source, TConstArrayView<const UAcUiThemeOverlay*> Overlays,
+		const FString& StyleJson, const FString& StyleLabel);
+
 	/**
 	 * The theme in effect, loading the shipped files on first use. The reference is valid
 	 * until the next Apply or Reload; hold GetShared() across anything that may reload.
@@ -530,6 +581,8 @@ namespace AcUiTheme
 	 * the last load point loaded (it loads no asset itself).
 	 */
 	ACBRIDGE_API TSharedRef<const FAcUiResolvedTheme> LoadFromDisk();
+	/** #7636: as LoadFromDisk, for Style rather than the theme in effect (the theme picker's swatches). */
+	ACBRIDGE_API TSharedRef<const FAcUiResolvedTheme> LoadFromDisk(EAcUiStyle Style);
 
 	/**
 	 * Make a theme current and repaint every registered widget, matching legacy text

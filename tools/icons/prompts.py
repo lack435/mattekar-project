@@ -29,6 +29,11 @@ Only ``object`` is required.
 A spell batch (manifest ``kind: spell``) draws spell icons: painted emblems rather than renders of 3D items, so it has its own art direction and retail style sheet (RETAIL_SPELL_STYLE_BOARD); the object line names
 the emblem. Its icons are what spell scrolls carry, so they are remastered before the scrolls, and a scroll can take
 its spell's remastered icon as a reference (build's reference).
+
+A character batch (manifest ``kind: character``, #7662) draws the Character window's skill, attribute and vital icons:
+an emblem on a glossy orange sphere (skills) or a glowing figure or heart on a dark disc (attributes, vitals), 20 and
+25 px in retail rather than 32, and opaque on black, which the pipeline keys out (images.clear_dark_surround). It has
+its own art direction and style sheet (RETAIL_CHARACTER_STYLE_BOARD); the object line names the emblem and its backing.
 """
 
 # The retail icons on the style sheet: a spread of categories, none of them icons being remastered from it.
@@ -43,8 +48,15 @@ RETAIL_SPELL_STYLE_BOARD = (
     '0x06001CF4', '0x06001D79', '0x06002559', '0x06002726', '0x06002917', '0x060029B2', '0x06003426', '0x06006E62',
 )
 
+# The character style sheet: skills of every kind (combat, magic, trade, assessment), attributes and a vital. The
+# set is only 47 icons, so these are remastered too; the sheet is for style, as the prompt says.
+RETAIL_CHARACTER_STYLE_BOARD = (
+    '0x060002C8', '0x060002C7', '0x06004C3B', '0x06000165', '0x0600016E', '0x06000133', '0x0600016D', '0x06001363',
+    '0x06001364', '0x06001366', '0x060019E4', '0x06001A54', '0x06006E8C', '0x06007126', '0x06007128', '0x0600740C',
+)
+
 FIELDS = ('object', 'orientation', 'opening', 'notes')
-KINDS = ('item', 'spell')
+KINDS = ('item', 'spell', 'character')
 
 _REFERENCES = (
     "Remaster one inventory icon from Asheron's Call (1999). The FIRST reference image is the original 32x32 icon, "
@@ -95,10 +107,37 @@ _SPELL_PRESENTATION = (
     "the emblem{opening} stays fully transparent; no shadow, no extra border, no text. It must still read as the "
     "original when shrunk to 32x32.")
 
+_CHARACTER_REFERENCES = (
+    "Remaster one skill icon from Asheron's Call (1999), from the character sheet. The FIRST reference image is the "
+    "original small icon, enlarged and softened: repaint exactly that emblem on its round backing. It is a tiny "
+    "low-resolution image: its stair-stepped and blurry edges are pixels, not shape, and isolated dark or black "
+    "pixels are shading artifacts, not notches, holes or extra parts -- read it for the design, proportions, pose and "
+    "colours, and paint clean straight edges and smooth curves. The SECOND reference image is a sheet of the original "
+    "skill, attribute and vital icons from the same game, for style only -- do not draw anything from it.")
+
+_CHARACTER_DIRECTION = (
+    "Art direction (Asheron's Call remastered): each original skill icon is a small painted emblem of the skill -- a "
+    "shield, a weapon, a tool, a book, a figure, a creature -- set on a glossy orange sphere, and each attribute and "
+    "vital icon is a glowing figure or a heart on a dark round disc. Remastered means: the same emblem on the same "
+    "sphere or disc as the original artists would paint it today at high resolution -- same design, same colours and "
+    "colour placement, same light on the sphere -- with crisp, clean shading and edges. The emblem stays as large as "
+    "the original's, and any part of it that reaches past the sphere's edge does so exactly as in the original. Keep "
+    "the original's proportions: thin parts stay thin, and keep small details the original shows. It is NOT generic "
+    "high-fantasy or mobile-game art: add no filigree, runes, borders, rims, extra colours, sparkle, glow, gloss or "
+    "photographic detail that the original does not show. It must read clearly at a glance beside a line of text.")
+
+_CHARACTER_PRESENTATION = (
+    "Presentation: the emblem on its sphere or disc alone, in the same pose, orientation and position as the "
+    "original, filling the square as much as the original does; crisp round silhouette with no pale rim or halo "
+    "round it; fully transparent background everywhere outside the sphere or disc and the parts of the emblem that "
+    "reach past it, and any opening that passes right through{opening} stays fully transparent; no shadow, no extra "
+    "border, no text. It must still read as the original when shrunk to 24x24.")
+
 # What refine and edit ask to keep of the background and outline, by kind. Each names the transparent background:
 # a refine that only said "the background as it is" came back opaque.
 KEEP = {'item': 'the fully transparent background and the thin dark outline',
-        'spell': "the fully transparent background around the emblem and the original's outline"}
+        'spell': "the fully transparent background around the emblem and the original's outline",
+        'character': 'the fully transparent background around the sphere or disc, and its round outline'}
 
 _PRESENTATION = (
     "Presentation: the object alone, in the same pose, orientation and position as the original, filling the "
@@ -120,7 +159,7 @@ def reference_sentence(ordinal):
 
 def build(spec, gold=False, kind='item', reference=False):
     """The imagegen prompt for one icon; gold says a sheet of approved remasters is the third reference, kind is the
-    batch's (item or spell), and reference that the remastered icon of the symbol it shows comes last."""
+    batch's (item, spell or character), and reference that the remastered icon of the symbol it shows comes last."""
     if kind not in KINDS:
         raise ValueError(f'unknown icon kind {kind!r}: one of {", ".join(KINDS)}')
     unknown = sorted(set(spec) - set(FIELDS))
@@ -135,8 +174,10 @@ def build(spec, gold=False, kind='item', reference=False):
     if spec.get('notes'):
         subject += f" {spec['notes'].rstrip('.')}."
     opening = f" ({spec['opening']})" if spec.get('opening') else ''
-    spell = kind == 'spell'
+    references, direction, presentation = {
+        'item': (_REFERENCES, _DIRECTION, _PRESENTATION),
+        'spell': (_SPELL_REFERENCES, _SPELL_DIRECTION, _SPELL_PRESENTATION),
+        'character': (_CHARACTER_REFERENCES, _CHARACTER_DIRECTION, _CHARACTER_PRESENTATION)}[kind]
     symbol = ' ' + reference_sentence('FOURTH' if gold else 'THIRD') if reference else ''
-    return '\n\n'.join(((_SPELL_REFERENCES if spell else _REFERENCES) + (_GOLD if gold else '') + symbol, subject,
-                        _SPELL_DIRECTION if spell else _DIRECTION,
-                        (_SPELL_PRESENTATION if spell else _PRESENTATION).format(opening=opening)))
+    return '\n\n'.join((references + (_GOLD if gold else '') + symbol, subject, direction,
+                        presentation.format(opening=opening)))

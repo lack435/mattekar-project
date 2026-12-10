@@ -21,6 +21,8 @@ class UAcPreWorldArtSubsystem;
 class FAcPreWorldArtAppearance;
 class UAcBrightnessCalibrationLayer;
 class UAcKeybindPresetLayer;
+class UAcUiThemePickerLayer;
+enum class EAcUiStyle : uint8;
 namespace AcKeybindPresetPrompt
 {
 	enum class EAnswer : uint8;
@@ -101,6 +103,17 @@ public:
 	bool IsKeybindPresetOpen() const;
 	/** The prompt's state for tooling (UAcKeybindPresetLayer::Describe). */
 	FString DescribeKeybindPreset() const;
+	/**
+	 * #7636: the first-run theme picker layer. Character select opens it by itself once, after the keybind prompt
+	 * (AcUiThemePicker::ShouldOffer); tooling and tests open, pick and answer it here. Each returns false when there is
+	 * nothing to act on.
+	 */
+	bool OpenThemePicker();
+	bool SelectThemePickerStyle(EAcUiStyle Style);
+	bool AnswerThemePicker(bool bContinue);
+	bool IsThemePickerOpen() const;
+	/** The picker's state for tooling (UAcUiThemePickerLayer::Describe). */
+	FString DescribeThemePicker() const;
 	/** Tooling: show a creation page, as its tab does. */
 	void ShowCreationPage(int32 Page) { SetCreationPage(Page); }
 	/**
@@ -367,6 +380,8 @@ private:
 	void OfferBrightnessCalibrationIfDue();
 	/** Open the keybind prompt by itself when it is due (once per screen, after the calibration). */
 	void OfferKeybindPresetIfDue();
+	/** Open the theme picker by itself when it is due (once per screen, after the keybind prompt). */
+	void OfferThemePickerIfDue();
 	void AnnounceStatusIfChanged(const FString& Status);
 	void AnnounceContext(const FString& Context);
 	bool IsPreviewInteractive() const;
@@ -377,6 +392,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAcBrightnessCalibrationLayer> BrightnessCalibration = nullptr;
 	/** The first-run keybind prompt, a layer over the frame (#3699). */
 	UPROPERTY(Transient) TObjectPtr<UAcKeybindPresetLayer> KeybindPreset = nullptr;
+	/** The first-run theme picker, a layer over the frame (#7636). */
+	UPROPERTY(Transient) TObjectPtr<UAcUiThemePickerLayer> ThemePicker = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> TitleText;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> BuildStamp = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> StatusText;
@@ -523,6 +540,8 @@ private:
 	bool bBrightnessCalibrationOffered = false;
 	/** This screen opened the keybind prompt once already; it never re-offers. */
 	bool bKeybindPresetOffered = false;
+	/** This screen opened the theme picker once already; it never re-offers. */
+	bool bThemePickerOffered = false;
 	/** #3700: the retail keymap the open prompt offers to import (the player's active one, if it parses). */
 	FString KeybindImportPath;
 	uint32 DeleteConfirmationBridgeEpoch = 0;

@@ -188,6 +188,17 @@ static FRenditionDiscoveryCacheKey BuildRenditionDiscoveryCacheKey(const FMattek
 	return Key;
 }
 
+static FMattekarRenditionDiscoveryRoots InstalledRenditionRoots()
+{
+	const FString Rendition = FMattekarContentBootstrap::GetInstalledContentRoot() / TEXT("Mattekar/Rendition");
+	const FMattekarLocalBootstrapSnapshot& Snapshot = FMattekarContentBootstrap::GetSnapshot();
+	FMattekarRenditionDiscoveryRoots Roots;
+	Roots.BaseRoot = Rendition / TEXT("Base");
+	Roots.LocalRoot = Snapshot.LocalRoot.IsEmpty() ? Rendition / TEXT("Local") : Snapshot.LocalRoot;
+	Roots.bLocalBootstrapValidated = Snapshot.HasAcceptedLocal();
+	return Roots;
+}
+
 static FRenditionDiscoveryCache& RenditionDiscoveryCache()
 {
 	static FRenditionDiscoveryCache Cache;
@@ -324,12 +335,7 @@ void MattekarRenditionSubsystemInternal::StartStartupDiscoveryPrewarm()
 		return;
 	}
 #endif
-	FMattekarRenditionDiscoveryRoots Roots;
-	const FString RenditionRoot = FPaths::Combine(
-		FMattekarContentBootstrap::GetInstalledContentRoot(), TEXT("Mattekar/Rendition"));
-	Roots.BaseRoot = FPaths::Combine(RenditionRoot, TEXT("Base"));
-	Roots.LocalRoot = FPaths::Combine(RenditionRoot, TEXT("Local"));
-	Roots.bLocalBootstrapValidated = FMattekarContentBootstrap::GetSnapshot().HasAcceptedLocal();
+	const FMattekarRenditionDiscoveryRoots Roots = InstalledRenditionRoots();
 	const FRenditionDiscoveryCacheKey CacheKey = BuildRenditionDiscoveryCacheKey(Roots);
 	if (!CacheKey.BaseManifest.bValid && !CacheKey.LocalActive.bValid)
 	{
@@ -605,13 +611,7 @@ void UMattekarRenditionSubsystem::Initialize(FSubsystemCollectionBase& Collectio
 		}
 	}
 	FMattekarRenditionStatusSnapshot DiscoveryStatus;
-	FMattekarRenditionDiscoveryRoots Roots;
-	const FString RenditionRoot = FPaths::Combine(
-		FMattekarContentBootstrap::GetInstalledContentRoot(), TEXT("Mattekar/Rendition"));
-	Roots.BaseRoot = FPaths::Combine(RenditionRoot, TEXT("Base"));
-	Roots.LocalRoot = FPaths::Combine(RenditionRoot, TEXT("Local"));
-	Roots.bLocalBootstrapValidated =
-		FMattekarContentBootstrap::GetSnapshot().HasAcceptedLocal();
+	FMattekarRenditionDiscoveryRoots Roots = InstalledRenditionRoots();
 #if WITH_EDITOR
 	FString DevelopmentRoot;
 	if (FParse::Value(FCommandLine::Get(),
@@ -774,6 +774,21 @@ void UMattekarRenditionSubsystem::SetBiomeDressingDemand(bool bEnabled)
 	{
 		Coordinator->SetEnvironmentPresentationDemand(bEnabled);
 	}
+}
+
+void UMattekarRenditionSubsystem::RefreshInstalledLocalSource()
+{
+	if (!Coordinator)
+	{
+		return;
+	}
+	DiscoverySnapshot = BuildDiscoverySnapshot(InstalledRenditionRoots());
+	FMattekarRenditionStatusSnapshot Status = DiscoverySnapshot->DiscoveryStatus;
+	Status.bRendererCapabilityPublished = bRendererCapabilityPublished;
+	Status.RendererFeatureLevel = RendererCapability.RHIFeatureLevel;
+	Status.RendererRequiredCapabilityMask = static_cast<int64>(
+		static_cast<uint32>(RendererCapability.RequiredCapabilities()));
+	Coordinator->UpdateCatalogStatus(Status);
 }
 
 void UMattekarRenditionSubsystem::SetWaterPresentationDemand(bool bEnabled)

@@ -16,6 +16,7 @@ from unittest import mock
 from tools.rendition import classic_runtime_policy_v1 as classic_runtime_policy
 from tools.rendition import cookless_content_pack_v1 as pack
 from tools.rendition import cookless_install_v1
+from tools.rendition import dat_source_v1 as dat_source
 from tools.rendition import authority_v1 as authority
 from tools.rendition import artifact_v1 as artifact
 from tools.rendition import base_manifest_v1 as base_manifest
@@ -30,6 +31,8 @@ def _cache_globals():
 
 
 class InPlaceTests(unittest.TestCase):
+    SOURCE_KEY = "2072-982-994-" + "1" * 64
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name).resolve()
@@ -57,13 +60,22 @@ class InPlaceTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def run_main(self, prepare_effect=None, tiers_match=True, missing_dats=0, answer=None):
+    def run_main(self, prepare_effect=None, tiers_match=True, missing_dats=0, answer=None, cached_source=True):
         output = io.StringIO()
+        if cached_source:
+            pack._write_export_cache(self.cache / "dat-sources" / self.SOURCE_KEY / dat_source.EXPORT_CACHE_NAME,
+                                     {"exported": {"fingerprint": "fixture", "outputs": []}})
         with contextlib.ExitStack() as stack:
             stack.enter_context(_cache_globals())
             stack.enter_context(mock.patch.object(pack, "base_game_source", return_value=self.game))
             stack.enter_context(mock.patch.object(pack, "validate", return_value=True))
             stack.enter_context(mock.patch.object(pack, "_check_player_dats", return_value=missing_dats))
+            source = {"key": self.SOURCE_KEY, "dat": str(self.root / "dat"), "overlay": None,
+                      "dat_files": {}, "overlay_files": {}}
+            stack.enter_context(mock.patch.object(pack, "_prepare_dat_source", return_value=source))
+            stack.enter_context(mock.patch.object(pack, "_dat_source_stamps", return_value={
+                "dat_files": {}, "overlay_files": {},
+            }))
             if answer is not None:
                 stack.enter_context(mock.patch.dict(os.environ, {pack.DAT_PROMPT_ENV: "1"}))
                 stack.enter_context(mock.patch.object(sys, "stdin", io.StringIO(answer + "\n")))
@@ -83,7 +95,7 @@ class InPlaceTests(unittest.TestCase):
                 side_effect=prepare_effect))
             with contextlib.redirect_stdout(output):
                 code = pack.main(["--dat", str(self.root / "dat"), "--in-place",
-                                  "--cache", str(self.cache), "--skip-export"])
+                                  "--cache", str(self.cache), "--skip-export", "--source-slot"])
         return code, output.getvalue(), prepare, copier
 
     def test_processes_the_release_where_it_stands_with_a_shared_cache(self):
@@ -96,7 +108,11 @@ class InPlaceTests(unittest.TestCase):
         # No Base is published: the release's Base is activated as installed; the scoped Base it
         # is checked against lives in the cache.
         prepare.assert_called_once_with(pack.REPO, self.game / "Mattekar" / "Content",
-                                        self.cache / "scoped-base", cache_root=self.cache)
+                                        self.cache / "scoped-base",
+                                        cache_root=self.cache / "dat-sources" / self.SOURCE_KEY,
+                                        source_record={"key": self.SOURCE_KEY, "dat": str(self.root / "dat"),
+                                                       "overlay": None, "dat_files": {}, "overlay_files": {}},
+                                        make_default=True)
 
     def test_fails_if_a_release_file_changed_anyway(self):
         def rewrite_base(*_args, **_kwargs):
@@ -107,6 +123,12 @@ class InPlaceTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("changed the release's Base files", output)
         self.assertIn("step=place status=fail", output)
+
+    def test_skip_export_requires_a_prepared_source_cache(self):
+        code, output, prepare, _copier = self.run_main(cached_source=False)
+        self.assertEqual(code, 2, output)
+        self.assertIn("run without --skip-export to prepare it", output)
+        prepare.assert_not_called()
 
     def test_incomplete_dats_pause_in_validation_for_the_wizard(self):
         code, output, prepare, _copier = self.run_main(missing_dats=12, answer="cancel")
@@ -167,6 +189,30 @@ class ActivateInPlaceTests(unittest.TestCase):
 
 
 class CacheAndFingerprintTests(unittest.TestCase):
+    def test_initial_slot_reuses_legacy_outputs_without_sharing_with_second_source(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp).resolve()
+            source = cache / "AcAssets" / "corpus.bin"
+            source.parent.mkdir()
+            source.write_bytes(b"retail")
+            pack._write_export_cache(cache / dat_source.EXPORT_CACHE_NAME, {
+                "export": {"fingerprint": "retail-key", "outputs": pack._output_stats((source,))},
+            })
+
+            retail = dat_source.prepare_cache(cache, "2072-982-994-" + "1" * 64, adopt_legacy=True)
+            custom = dat_source.prepare_cache(cache, "2072-982-994-" + "2" * 64, adopt_legacy=True)
+            adopted = retail / "AcAssets" / "corpus.bin"
+            entry = pack._load_export_cache(retail / dat_source.EXPORT_CACHE_NAME)["export"]
+            self.assertEqual(entry["outputs"], pack._output_stats((adopted,)))
+            self.assertEqual(entry["fingerprint"], "retail-key")
+            self.assertEqual(adopted.read_bytes(), b"retail")
+            self.assertFalse((custom / "AcAssets" / "corpus.bin").exists())
+
+            replacement = adopted.with_suffix(".new")
+            replacement.write_bytes(b"updated retail")
+            replacement.replace(adopted)
+            self.assertEqual(source.read_bytes(), b"retail")
+
     def test_a_different_python_misses_steps_that_run_on_it(self):
         with tempfile.TemporaryDirectory() as tmp:
             producer = Path(tmp) / "producer.py"

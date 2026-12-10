@@ -7,6 +7,7 @@
 #include "AcGraphicsQualityCopy.h"
 #include "AcLegacyViewDomain.h"
 #include "AcPlayerOptionCatalog.h"
+#include "AcUiThemePickerLayer.h"
 #include "AcSettingsModel.h"
 #include "AcTextStyle.h"
 #include "AcUpscalerPolicy.h"
@@ -201,6 +202,8 @@ void UAcSettingsWidget::ClearSettingsRows()
 	ImportKeymapButton = nullptr;
 	KeymapStepper = nullptr;
 	CalibrateBrightnessButton = nullptr;
+	ChooseThemeButton = nullptr;
+	ThemeValue = nullptr;
 	EditHudRowButton = nullptr;
 	RevertLayoutButton = nullptr;
 	SaveDefaultLayoutButton = nullptr;
@@ -551,6 +554,8 @@ void UAcSettingsWidget::RebuildInterfaceRows()
 	// #2534 (review 28): the rows in sections under plain headings, as Graphics' ADVANCED QUALITY.
 	AddSectionHeading(WidgetTree, SettingsRows, TEXT("InterfaceGeneralHeading"),
 		NSLOCTEXT("MattekarSettings", "InterfaceGeneralHeading", "GENERAL"));
+	// #7636: the interface theme, chosen in the theme picker (AcSettingsWidgetThemePicker.cpp).
+	AddThemeRows();
 	AddVertical(SettingsRows, MakeSliderRow(TEXT("UiScale"),
 		NSLOCTEXT("MattekarSettings", "UiScale", "UI Scale"),
 		NSLOCTEXT("MattekarSettings", "UiScaleDescription", "Scales every Mattekar interface surface."), UiScaleSlider,
@@ -1020,6 +1025,8 @@ void UAcSettingsWidget::RefreshPageRows(const UAcSettingsModel& Model)
 		Draft.bReduceEnvironmentalMotion != Committed.bReduceEnvironmentalMotion);
 	SetRowValue(HighContrastValue, OnOffText(Draft.bHighContrastUi),
 		Draft.bHighContrastUi != Committed.bHighContrastUi);
+	SetRowValue(ThemeValue, FText::Format(NSLOCTEXT("MattekarSettings", "ThemeValue", "Theme: {0}"),
+		AcUiThemePicker::DisplayName(Draft.UiStyle)), Draft.UiStyle != Committed.UiStyle);
 	// Headphones (3D audio) is a Modern-only option: Faithful keeps the retail dry pan, so the toggle is
 	// held disabled there (the stored choice is untouched and returns with Modern), like VSync under FG.
 	const bool bHeadphonesUnavailable = Draft.AudioFidelity != EAcAudioFidelity::Modern;

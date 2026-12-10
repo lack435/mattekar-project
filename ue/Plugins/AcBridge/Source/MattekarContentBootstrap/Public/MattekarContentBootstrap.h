@@ -72,6 +72,9 @@ class MATTEKARCONTENTBOOTSTRAP_API FMattekarContentBootstrap
 {
 public:
 	static const FMattekarLocalBootstrapSnapshot& GetSnapshot();
+	// Select a prepared zero-container Local set on the game thread after DDD negotiation.
+	static bool SelectSessionSource(const FString& DatDirectory, const FString& OverlayDirectory,
+		bool& bOutChanged, FString& OutError);
 	/** Installed Base/Local root: always the project Content tree, shared by editor and packaged
 	 *  player (issue #1008 removed the private editor content root). */
 	static FString GetInstalledContentRoot();
@@ -81,6 +84,7 @@ public:
 	static FString ResolveLooseArtifact(const TCHAR* RelativeName);
 	/** Read one accepted immutable Local artifact and re-bind its recorded size/hash. */
 	static bool LoadLooseArtifact(
+		const FMattekarLocalBootstrapSnapshot& SelectedSnapshot,
 		const TCHAR* RelativeName,
 		uint64 MaximumBytes,
 		TArray<uint8>& OutBytes,

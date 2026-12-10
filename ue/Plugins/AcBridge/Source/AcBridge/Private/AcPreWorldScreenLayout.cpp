@@ -44,6 +44,8 @@
 #include "AcPreWorldScreenInternal.h"
 #include "AcBrightnessCalibrationLayer.h"
 #include "AcKeybindPresetLayer.h"
+#include "AcUiPresentation.h"
+#include "AcUiThemePickerLayer.h"
 #include "AcRetailKeymap.h"
 #include "Misc/Paths.h"
 #include "AcBridgeLog.h"
@@ -270,6 +272,38 @@ UVerticalBox* UAcPreWorldScreen::BuildFrame()
 	};
 	KeybindPreset = NewObject<UAcKeybindPresetLayer>(this);
 	KeybindPreset->Build(*this, *WidgetTree, *BackdropStack, *Frame, MoveTemp(KeybindHost));
+
+	// The first-run theme picker (#7636), after the keybind prompt and the same way. A card's theme shows through the
+	// session override (never saved); an answer saves through the settings subsystem, which ends the override.
+	FAcUiThemePickerHost ThemeHost;
+	ThemeHost.NamePrefix = TEXT("PreWorldTheme");
+	ThemeHost.DeclineName = TEXT("Skip");
+	ThemeHost.DeclineLabel = NSLOCTEXT("MattekarPreWorld", "ThemeSkip", "Skip");
+	ThemeHost.Preview = [](EAcUiStyle Style) { AcUiPresentation::SetUiStyleOverride(Style); };
+	ThemeHost.Answer = [WeakScreen = TWeakObjectPtr<UAcPreWorldScreen>(this)](bool bContinue, EAcUiStyle Style)
+	{
+		UAcPreWorldScreen* Screen = WeakScreen.Get();
+		UGameInstance* GameInstance = Screen ? Screen->GetGameInstance() : nullptr;
+		UMattekarSettingsSubsystem* Settings =
+			GameInstance ? GameInstance->GetSubsystem<UMattekarSettingsSubsystem>() : nullptr;
+		const bool bSaved = Settings && Settings->AnswerUiStyle(bContinue, Style);
+		if (!bSaved)
+		{
+			// Nothing was saved: the saved theme comes back, and the picker is offered again next session.
+			AcUiPresentation::SetUiStyleOverride(TOptional<EAcUiStyle>());
+			UE_LOG(LogAcUi, Log, TEXT("Theme picker: the answer was not saved; it is offered again next session"));
+		}
+		return bSaved;
+	};
+	ThemeHost.OnClosed = [WeakScreen = TWeakObjectPtr<UAcPreWorldScreen>(this)]()
+	{
+		if (UAcPreWorldScreen* Screen = WeakScreen.Get())
+		{
+			Screen->RestoreFocusAfterModal();
+		}
+	};
+	ThemePicker = NewObject<UAcUiThemePickerLayer>(this);
+	ThemePicker->Build(*this, *WidgetTree, *BackdropStack, *Frame, MoveTemp(ThemeHost));
 	return Root;
 }
 

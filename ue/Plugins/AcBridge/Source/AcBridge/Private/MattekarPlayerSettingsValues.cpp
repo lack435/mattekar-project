@@ -5,6 +5,7 @@
 #include "AcInputActionCatalog.h"
 
 #include "AcSettingsModel.h"
+#include "AcUiTheme.h"
 
 FMattekarRenditionSelection FMattekarRenditionSelection::Uniform(
 	EMattekarRendition Rendition)
@@ -199,6 +200,17 @@ void UMattekarPlayerSettings::SetDefaultKeybindPreset(EAcInputPreset Value)
 	DefaultKeybindPreset = static_cast<uint8>(Value);
 }
 
+EAcUiStyle UMattekarPlayerSettings::GetUiStyle() const
+{
+	return UiStyle == static_cast<uint8>(EAcUiStyle::Colorful) ? EAcUiStyle::Colorful
+		: UiStyle == static_cast<uint8>(EAcUiStyle::Classic) ? EAcUiStyle::Classic : EAcUiStyle::Mattekar;
+}
+
+void UMattekarPlayerSettings::SetUiStyle(EAcUiStyle Value)
+{
+	UiStyle = static_cast<uint8>(Value);
+}
+
 void UMattekarPlayerSettings::SetModernSettings(const FMattekarModernSettings& Value)
 {
 	ModernSettings = Value;
@@ -245,6 +257,7 @@ void UMattekarPlayerSettings::ResetPlayerFacingDefaults()
 	TextScale = 1.0f;
 	CursorSizePercent = 100;
 	bHighContrastUi = false;
+	UiStyle = 0;
 	MattekarEffectsVolume = 1.0f;
 	WorldVolume = 1.0f;
 	AmbienceVolume = 0.25f;
@@ -263,7 +276,7 @@ void UMattekarPlayerSettings::ResetPlayerFacingDefaults()
 		MattekarFreshProfileRendition));
 	bReduceEnvironmentalMotion = false;
 	ModernSettings.Reset();
-	// bBrightnessCalibrated, bKeybindPresetChosen and DefaultKeybindPreset are kept: Reset to defaults neither re-offers
+	// bBrightnessCalibrated, bKeybindPresetChosen, bUiStyleChosen and DefaultKeybindPreset are kept: Reset to defaults neither re-offers
 	// a first-run prompt nor changes the bindings a new account starts from.
 	SettingsSchemaVersion = CurrentSchemaVersion;
 }

@@ -836,6 +836,30 @@ bool UMattekarSettingsSubsystem::AnswerKeybindPreset(AcKeybindPresetPrompt::EAns
 	return true;
 }
 
+bool UMattekarSettingsSubsystem::AnswerUiStyle(bool bContinue, EAcUiStyle Style)
+{
+	if (!IsDraftSettled())
+	{
+		return false;
+	}
+	UMattekarPlayerSettings* PlayerSettings = UMattekarPlayerSettings::Get();
+	const bool bWasChosen = PlayerSettings->IsUiStyleChosen();
+	PlayerSettings->SetUiStyleChosen(true);
+	if (bContinue)
+	{
+		SettingsModel->EditDraft().UiStyle = Style;
+		SettingsModel->RefreshDirty();
+	}
+	if (!ApplyDraft())
+	{
+		// Nothing was saved: leave the flag as it was so the picker is offered again.
+		PlayerSettings->SetUiStyleChosen(bWasChosen);
+		SettingsModel->RestoreDraft();
+		return false;
+	}
+	return true;
+}
+
 void UMattekarSettingsSubsystem::ResetDraftBindingsToPreset(EAcInputPreset Preset)
 {
 	if (SettingsModel == nullptr)

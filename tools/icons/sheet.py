@@ -1,7 +1,7 @@
 """The review sheet for a batch: what a reviewer needs to accept or reject each icon at a glance.
 
-Per icon: retail (enlarged), the remaster, both sizes it is seen at (32 and 48), and the remaster under two
-retail effects (magical and fire) -- the effect traced along every edge, an opening's too, as M_ItemEffectRim
+Per icon: retail (enlarged), the remaster, both sizes it is seen at (retail's own -- 32 for an item, 20 or 25 for a
+skill or attribute -- and 48), and the remaster under two retail effects (magical and fire) -- the effect traced along every edge, an opening's too, as M_ItemEffectRim
 and retail draw it. Under each: the checks and the corrections applied.
 """
 import numpy as np
@@ -13,7 +13,7 @@ MAGICAL = 0x060011CA
 FIRE = 0x06001B2E
 _TILE = 150
 _COLUMNS = (136, _TILE + 6, 40, 56, 102, 102)
-_HEADINGS = ('retail x4', 'remaster', '@32', '@48', 'magical', 'fire')
+_HEADINGS = ('retail x4', 'remaster', '@retail', '@48', 'magical', 'fire')
 _OK = (160, 220, 160)
 _LOOK = (240, 200, 120)
 
@@ -45,7 +45,7 @@ def build(rows, effects):
             x += width
     for index, (label, retail, art, report, look) in enumerate(rows):
         x, y = (index % 2) * half + 8, 24 + (index // 2) * row_height
-        tiles = (retail.convert('RGBA').resize((128, 128), Image.NEAREST), resize(art, _TILE), resize(art, 32),
+        tiles = (retail.convert('RGBA').resize((128, 128), Image.NEAREST), resize(art, _TILE), resize(art, retail.width),
                  resize(art, 48), effect_preview(art, effects[MAGICAL]), effect_preview(art, effects[FIRE]))
         left = x
         for width, tile in zip(_COLUMNS, tiles):

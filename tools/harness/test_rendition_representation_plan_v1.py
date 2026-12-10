@@ -1,5 +1,6 @@
 import json
 import unittest
+from dataclasses import replace
 
 from tools.rendition import catalog_v1 as catalog
 from tools.rendition import representation_plan_v1 as representation
@@ -100,6 +101,30 @@ class RepresentationPlanV1Tests(unittest.TestCase):
             catalog.PresentationFamily.WORLD_ART, self.target, reason)
         self.assertEqual(reason.value, 11)
         self.assertEqual(row.row_bytes()[-1], 11)
+
+    def test_replacement_recomputes_validated_route_identity(self):
+        route = self.candidate.route(representation.RepresentationKind.COOKED_OBJECT)
+        original = route.route_id()
+        record = replace(route.records[0], cooked_object_path="/Game/Mattekar/New.New")
+        self.assertNotEqual(replace(route, records=(record,)).route_id(), original)
+        invalid = replace(record, cooked_object_path="/Other/Invalid")
+        with self.assertRaises(representation.RepresentationPlanError):
+            replace(route, records=(invalid,)).route_id()
+
+    def test_runtime_route_revalidates_mutable_qualifiers(self):
+        qualifiers = [catalog.AssetQualifier(catalog.QualifierTag.PLACEMENT_VARIANT, 1)]
+        record = _runtime_record()
+        key = replace(record.runtime.semantic_record_key, qualifiers=qualifiers)
+        record = replace(record, runtime=replace(record.runtime, semantic_record_key=key))
+        route = representation.RepresentationRoute(record.representation, (record,))
+        record_id = record.core_id()
+        route_id = route.route_id()
+        qualifiers[0] = catalog.AssetQualifier(catalog.QualifierTag.PLACEMENT_VARIANT, 2)
+        self.assertNotEqual(record.core_id(), record_id)
+        self.assertNotEqual(route.route_id(), route_id)
+        qualifiers[0] = catalog.AssetQualifier(catalog.QualifierTag.PLACEMENT_VARIANT, -1)
+        with self.assertRaises(catalog.CatalogError):
+            route.route_id()
 
     def select(self, **kwargs):
         defaults = dict(

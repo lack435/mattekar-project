@@ -1,0 +1,164 @@
+#include "MattekarContentBootstrapSources.h"
+
+#include "MattekarContentBootstrapFiles.h"
+#include "MattekarContentBootstrapRecords.h"
+#include "Dom/JsonValue.h"
+#include "HAL/FileManager.h"
+#include "Misc/Paths.h"
+
+namespace MattekarContentBootstrapPrivate
+{
+
+static constexpr TCHAR LocalSourceIndexName[] = TEXT("sources.json");
+static constexpr const TCHAR* LocalSourceDatFiles[] = {
+	TEXT("client_portal.dat"), TEXT("client_cell_1.dat"),
+	TEXT("client_highres.dat"), TEXT("client_local_English.dat")};
+static constexpr const TCHAR* LocalSourceOverlayFiles[] = {
+	TEXT("client_portal.ovl"), TEXT("client_cell_1.ovl"), TEXT("client_local_English.ovl")};
+
+static bool IsLocalSourceKey(const FString& Key)
+{
+	TArray<FString> Parts;
+	Key.ParseIntoArray(Parts, TEXT("-"), false);
+	if (Parts.Num() != 4 || !IsLowerHex64(Parts.Last()))
+	{
+		return false;
+	}
+	for (int32 Index = 0; Index < 3; ++Index)
+	{
+		uint32 Iteration = 0;
+		if (!LexTryParseString(Iteration, *Parts[Index]) || (Index < 2 && Iteration == 0) ||
+			Parts[Index] != FString::Printf(TEXT("%u"), Iteration))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+static bool IsSameLocalSourceDirectory(FString Left, FString Right)
+{
+	FPaths::NormalizeDirectoryName(Left);
+	FPaths::NormalizeDirectoryName(Right);
+	return Left.Equals(Right, ESearchCase::IgnoreCase);
+}
+
+static bool AreLocalSourceStampsCurrent(const TSharedPtr<FJsonObject>& Entry, const TCHAR* Field,
+	const FString& Directory, TConstArrayView<const TCHAR*> Names, bool bOverlay)
+{
+	const TSharedPtr<FJsonObject>* Stamps = nullptr;
+	if (!Entry->TryGetObjectField(Field, Stamps) || !Stamps || !*Stamps)
+	{
+		return false;
+	}
+#if PLATFORM_WINDOWS
+	constexpr uint64 UnixEpochWindowsTicks = 116444736000000000ull;
+	constexpr uint64 OverlayHeaderBytes = 8;
+	int32 Matched = 0;
+	for (const TCHAR* Name : Names)
+	{
+		WIN32_FILE_ATTRIBUTE_DATA Data{};
+		const FString Path = ToWin32Path(Directory / Name);
+		const bool bExists = GetFileAttributesExW(*Path, GetFileExInfoStandard, &Data) != 0;
+		const uint64 Bytes = (static_cast<uint64>(Data.nFileSizeHigh) << 32) | Data.nFileSizeLow;
+		if (bOverlay && (!bExists || Bytes <= OverlayHeaderBytes))
+		{
+			continue;
+		}
+		const uint64 Timestamp = (static_cast<uint64>(Data.ftLastWriteTime.dwHighDateTime) << 32) |
+			Data.ftLastWriteTime.dwLowDateTime;
+		const TSharedPtr<FJsonObject>* Stamp = nullptr;
+		uint64 RecordedBytes = 0;
+		uint64 RecordedNanoseconds = 0;
+		FString Nanoseconds;
+		if (!bExists || !(*Stamps)->TryGetObjectField(Name, Stamp) || !Stamp || !*Stamp ||
+			!ExactUint64(*Stamp, TEXT("bytes"), RecordedBytes) || Bytes != RecordedBytes ||
+			!(*Stamp)->TryGetStringField(TEXT("mtime_ns"), Nanoseconds) ||
+			!LexTryParseString(RecordedNanoseconds, *Nanoseconds) ||
+			RecordedNanoseconds % 100 != 0 || Timestamp < UnixEpochWindowsTicks ||
+			Timestamp - UnixEpochWindowsTicks != RecordedNanoseconds / 100)
+		{
+			return false;
+		}
+		++Matched;
+	}
+	return Matched == (*Stamps)->Values.Num();
+#else
+	return false;
+#endif
+}
+
+bool HasLocalSourceIndex(const FString& LocalRoot)
+{
+	const FString Path = LocalRoot / LocalSourceIndexName;
+#if PLATFORM_WINDOWS
+	return GetFileAttributesW(*ToWin32Path(Path)) != INVALID_FILE_ATTRIBUTES;
+#else
+	return IFileManager::Get().FileExists(*Path);
+#endif
+}
+
+bool ReadLocalSourceKey(const FString& LocalRoot, const FString& DatDirectory,
+	const FString& OverlayDirectory, FString& OutKey, FString& OutError)
+{
+	OutKey.Reset();
+#if PLATFORM_WINDOWS
+	TArray<uint8> Data;
+	TSharedPtr<FJsonObject> Index;
+	if (!ReadContainedFile(LocalRoot, LocalRoot / LocalSourceIndexName, MaxRecordBytes, Data, OutError) ||
+		!ParseJson(Data, Index, OutError))
+	{
+		return false;
+	}
+	if (DatDirectory.IsEmpty())
+	{
+		if (!Index->TryGetStringField(TEXT("default"), OutKey) || !IsLocalSourceKey(OutKey))
+		{
+			OutError = TEXT("invalid default Local DAT source");
+			return false;
+		}
+		return true;
+	}
+	const TArray<TSharedPtr<FJsonValue>>* Slots = nullptr;
+	if (!Index->TryGetArrayField(TEXT("slots"), Slots))
+	{
+		OutError = TEXT("invalid Local DAT source index");
+		return false;
+	}
+	FString BaseKey;
+	for (const TSharedPtr<FJsonValue>& Value : *Slots)
+	{
+		if (Value->Type != EJson::Object)
+		{
+			continue;
+		}
+		const TSharedPtr<FJsonObject>& Slot = Value->AsObject();
+		FString Path;
+		FString Key;
+		if (!Slot->TryGetStringField(TEXT("dat"), Path) || !IsSameLocalSourceDirectory(Path, DatDirectory) ||
+			!Slot->TryGetStringField(TEXT("key"), Key) || !IsLocalSourceKey(Key) ||
+			!AreLocalSourceStampsCurrent(Slot, TEXT("dat_files"), DatDirectory, LocalSourceDatFiles, false))
+		{
+			continue;
+		}
+		if (Slot->HasTypedField<EJson::Null>(TEXT("overlay")))
+		{
+			BaseKey = MoveTemp(Key);
+			continue;
+		}
+		if (!OverlayDirectory.IsEmpty() && Slot->TryGetStringField(TEXT("overlay"), Path) &&
+			IsSameLocalSourceDirectory(Path, OverlayDirectory) && AreLocalSourceStampsCurrent(
+				Slot, TEXT("overlay_files"), OverlayDirectory, LocalSourceOverlayFiles, true))
+		{
+			OutKey = MoveTemp(Key);
+			return true;
+		}
+	}
+	OutKey = MoveTemp(BaseKey);
+	return true;
+#else
+	return false;
+#endif
+}
+
+}

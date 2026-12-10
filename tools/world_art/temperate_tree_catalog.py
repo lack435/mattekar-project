@@ -195,8 +195,8 @@ def build_specs():
         mesh = f'/Game/Mattekar/Rendition/WorldArt/TemperateCorner/{asset}/StaticMeshes/{asset}.{asset}'
         revision = (3 if asset == 'academy-strap-leaf-rosette' else
                     2 if asset == 'academy-upright-broadleaf-tree' else
-                    3 if asset in ('temperate-shrub-stones', 'temperate-world-fern') else
-                    2 if asset in ('temperate-low-bush', 'temperate-fern-stones') else 1)
+                    3 if asset in ('temperate-shrub-stones', 'temperate-world-fern', 'temperate-fern-stones') else
+                    2 if asset == 'temperate-low-bush' else 1)
         extra = _tree_specs(SOURCE.with_name('TemperateCorner'), asset, mesh, setup,
                             f'mattekar-{asset}-v{revision}', revision, bundle_slug)
         records += extra[0]

@@ -252,6 +252,9 @@ namespace AcCharacterSheetTestData
 				Skill(38, TEXT("Cooking"), EAcCharacterAdvancementClass::Untrained, 4, 30, 25, TEXT(""),
 					AC_CHARACTER_RECORD_VALID),
 				Skill(1, TEXT("Axe"), EAcCharacterAdvancementClass::Unavailable, 5, 0, 0),
+				// Retired: the client's skill table has no Bow (#7636), so the sheet does not list it.
+				Skill(2, TEXT("Bow"), EAcCharacterAdvancementClass::Unavailable, 7, 0, 0, TEXT(""),
+					AC_CHARACTER_RECORD_VALID | AC_CHARACTER_RECORD_UNAVAILABLE),
 				Skill(16, TEXT("Mana Conversion"), EAcCharacterAdvancementClass::Trained, 6, 180, 190),
 			},
 			{

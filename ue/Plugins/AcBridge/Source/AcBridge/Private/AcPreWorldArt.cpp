@@ -111,6 +111,25 @@ void UAcPreWorldArtSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 void UAcPreWorldArtSubsystem::Deinitialize()
 {
+	ResetRuntimeArtCache();
+	UnregisterRenditionParticipant();
+	ResetModel();
+	State.Reset();
+	Super::Deinitialize();
+}
+
+void UAcPreWorldArtSubsystem::ReloadLocalArt()
+{
+	UnregisterRenditionParticipant();
+	ResetRuntimeArtCache();
+	ResetModel();
+	ArmRuntimeArtCache();
+	Load();
+	RegisterRenditionParticipant();
+}
+
+void UAcPreWorldArtSubsystem::ResetRuntimeArtCache()
+{
 	if (RuntimeArtTickHandle.IsValid())
 	{
 		FTSTicker::GetCoreTicker().RemoveTicker(RuntimeArtTickHandle);
@@ -129,10 +148,6 @@ void UAcPreWorldArtSubsystem::Deinitialize()
 	}
 	bRuntimeArtReady = false;
 	bRuntimeArtProvenanceLocalSet = false;
-	UnregisterRenditionParticipant();
-	ResetModel();
-	State.Reset();
-	Super::Deinitialize();
 }
 
 void UAcPreWorldArtSubsystem::ArmRuntimeArtCache()

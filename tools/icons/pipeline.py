@@ -3,9 +3,10 @@
 Run from the repository root; work files go to out/icons/ (gitignored):
 
     py -m tools.icons.pipeline status                         # what is promoted, in a batch, and next
-    py -m tools.icons.pipeline export                         # datpipe export-item-icons + spell table + clothing icons (once per DAT set)
+    py -m tools.icons.pipeline export                         # datpipe export-item-icons + spell table + clothing and character icons (once per DAT set)
     py -m tools.icons.pipeline rank --take 24 --name batch-02 # next batch: 24 looks, most-seen first, whole families
     py -m tools.icons.pipeline spells --take 24 --name batch-30-spells   # the same for spell icons (kind spell)
+    py -m tools.icons.pipeline character --take 60 --name batch-NN-character   # skill, attribute, vital icons (kind character)
     py -m tools.icons.pipeline batch set <manifest.json> 0x06001735 object="a pair of gauntlets" orientation=...
     py -m tools.icons.pipeline generate <manifest.json> [did ...]   # imagegen + post + sheet, unattended
     py -m tools.icons.pipeline batch set <manifest.json> 0x06001735 review="the fingers point up"
@@ -70,8 +71,10 @@ REVIEW = WORK / 'review'
 DATPIPE = ROOT / 'datpipe' / 'bin' / 'Release' / 'net10.0-windows' / 'datpipe.exe'
 STYLE_BOARD = REFS / 'retail_style_board.png'
 SPELL_STYLE_BOARD = REFS / 'retail_spell_style_board.png'
+CHARACTER_STYLE_BOARD = REFS / 'retail_character_style_board.png'
 SPELL_TABLE = EXPORT / 'spell_table.json'
 CLOTHING_ICONS = EXPORT / 'clothing_icons.json'
+CHARACTER_ICONS = EXPORT / 'character_icons.json'
 
 
 _EXPORTED = {}
@@ -88,7 +91,18 @@ def retail(did):
     key = f'0x{int(did, 16):08X}'
     if key not in _EXPORTED[manifest]:
         raise SystemExit(f'{key} is not in the export (failed or not an icon DID)')
-    return Image.open(EXPORT / _EXPORTED[manifest][key]).convert('RGBA')
+    image = Image.open(EXPORT / _EXPORTED[manifest][key]).convert('RGBA')
+    # The Character window's icons are opaque on black: keyed, like the item icons' white (#7662).
+    return images.clear_dark_surround(image) if key in character_dids() else image
+
+
+def character_dids():
+    """The skill, attribute and vital icon DIDs of the export (none before it has character_icons.json)."""
+    if 'character' not in _EXPORTED:
+        listing = json.loads(CHARACTER_ICONS.read_text(encoding='utf-8')) if CHARACTER_ICONS.is_file() else {}
+        _EXPORTED['character'] = {f"0x{entry['icon']:08X}" for group in rank.CHARACTER_GROUPS
+                                  for entry in listing.get(group, ())}
+    return _EXPORTED['character']
 
 
 def save_manifest(path, manifest):
@@ -112,7 +126,7 @@ def relative(path, folder):
 def cmd_export(args):
     EXPORT.mkdir(parents=True, exist_ok=True)
     for verb, output in (('export-item-icons', EXPORT / 'item_icons.json'), ('export-spell-table', SPELL_TABLE),
-                         ('export-clothing-icons', CLOTHING_ICONS)):
+                         ('export-clothing-icons', CLOTHING_ICONS), ('export-character-icons', CHARACTER_ICONS)):
         if output.is_file() and not args.force:
             print(f'{output} already exported (--force to redo)')
             continue
@@ -120,14 +134,17 @@ def cmd_export(args):
 
 
 def prompt_kind(manifest):
-    """The art direction a batch's icons are drawn with: spell for a spell batch, else item."""
-    return 'spell' if batch.kind(manifest) == 'spell' else 'item'
+    """The art direction a batch's icons are drawn with: its kind (item, spell or character)."""
+    return batch.kind(manifest)
 
 
 def style_board(manifest):
     """(the retail style sheet's path, its DIDs) for the batch's art direction."""
-    if prompt_kind(manifest) == 'spell':
+    kind = prompt_kind(manifest)
+    if kind == 'spell':
         return SPELL_STYLE_BOARD, prompts.RETAIL_SPELL_STYLE_BOARD
+    if kind == 'character':
+        return CHARACTER_STYLE_BOARD, prompts.RETAIL_CHARACTER_STYLE_BOARD
     return STYLE_BOARD, prompts.RETAIL_STYLE_BOARD
 
 
@@ -323,7 +340,7 @@ def cmd_generate(args):
 
 def refine_reference(manifest):
     """What every refine note ends with: an edit request that does not say so can come back on an opaque background."""
-    return (f'The attached reference is the original 32x32 icon, enlarged and softened. Keep '
+    return (f'The attached reference is the original small icon, enlarged and softened. Keep '
             f'{prompts.KEEP[prompt_kind(manifest)]}, and everything this note does not mention.')
 
 
@@ -361,7 +378,8 @@ def cmd_refine(args):
 
 # edit wraps its note in these: the base image comes first, the icon's own soft reference second.
 EDIT_OPENING = {'item': 'Make a game inventory icon on a fully transparent background.',
-                'spell': 'Make a game spell icon.'}
+                'spell': 'Make a game spell icon.',
+                'character': 'Make a game skill icon.'}
 EDIT_CLOSING = 'The second image is the original low-resolution icon, for the layout and colours only. Keep {keep}.'
 
 
@@ -720,6 +738,23 @@ def spell_ranking():
     return ranked, rank.families(ranked, icons)
 
 
+def character_ranking():
+    """(the Character window's skill, attribute and vital icons in its order, their recolour families) from the
+    exported character icons and the retail export (#7662)."""
+    if not CHARACTER_ICONS.is_file():
+        raise SystemExit(f'{CHARACTER_ICONS} is missing; run `py -m tools.icons.pipeline export` first')
+    icons, chrome = exported_icons()
+    ranked = rank.character(json.loads(CHARACTER_ICONS.read_text(encoding='utf-8')), icons, chrome)
+    # Keyed, as generate and derive see them: on their shared black ground every icon has the same outline.
+    return ranked, rank.families(ranked, icons, load=retail)
+
+
+# rank's commands: (the ranking, looked up when called, what it ranks, the kind of batch --take starts).
+RANKINGS = {'rank': (lambda: ranking(), 'carried-item', 'item'),
+            'spells': (lambda: spell_ranking(), 'spell', 'spell'),
+            'character': (lambda: character_ranking(), 'skill, attribute and vital', 'character')}
+
+
 def _rank_line(row, family, sizes):
     leader = family.get(row['did'])
     kin = f"family of {sizes[leader]}" + ('' if leader == row['did'] else f' ({leader})') if leader else ''
@@ -769,15 +804,15 @@ def claimed_icons(folder):
 
 
 def cmd_rank(args):
-    """rank (carried items) or spells (spell icons, a batch of kind spell): the next icons, or --take a batch."""
-    spells = args.command == 'spells'
+    """rank (carried items), spells (spell icons, a batch of kind spell) or character (the Character window's skill,
+    attribute and vital icons, a batch of kind character): the next icons, or --take a batch."""
+    ranker, what, kind = RANKINGS[args.command]
     folder = art_folder(args)
     claimed = claimed_icons(folder)
-    ranked, family = spell_ranking() if spells else ranking()
+    ranked, family = ranker()
     remaining = [row for row in ranked if row['did'] not in claimed]
     sizes = collections.Counter(family.values())
     if not args.take:
-        what = 'spell' if spells else 'carried-item'
         print(f'{len(remaining)} of {len(ranked)} {what} icons are not promoted or in a batch; next:')
         for row in remaining[:args.limit]:
             print(_rank_line(row, family, sizes))
@@ -798,8 +833,8 @@ def cmd_rank(args):
         print(f'{len(remaining)} of them recolour an accepted icon')
     chosen = plan(take(remaining, family, args.take), family, masters, retail)
     manifest = batch.new(args.name, [(row['did'], '') for row, _ in chosen])
-    if spells:
-        manifest['kind'] = 'spell'
+    if kind != 'item':
+        manifest['kind'] = kind
     for icon, (row, source) in zip(manifest['icons'], chosen):
         icon['names'] = row['names']  # what the game calls it: a hint for the object line, not part of the prompt
         icon['derive_from'] = source
@@ -845,14 +880,16 @@ def cmd_status(args):
     sizes = collections.Counter(family.values())
     for row in remaining[:args.limit]:
         print(_rank_line(row, family, sizes))
-    try:
-        spells, spell_family = spell_ranking()
-    except SystemExit as missing:
-        print(f'spell ranking unavailable: {missing}')
-        return
-    left = [row for row in spells if row['did'] not in claimed]
-    looks = {spell_family.get(row['did'], row['did']) for row in left}
-    print(f'spells: {len(left)} of {len(spells)} spell icons left, {len(looks)} distinct looks (pipeline spells)')
+    for command, label in (('spells', 'spells'), ('character', 'character')):
+        ranker, what, _ = RANKINGS[command]
+        try:
+            rows, kin = ranker()
+        except SystemExit as missing:
+            print(f'{what} ranking unavailable: {missing}')
+            continue
+        left = [row for row in rows if row['did'] not in claimed]
+        looks = {kin.get(row['did'], row['did']) for row in left}
+        print(f'{label}: {len(left)} of {len(rows)} {what} icons left, {len(looks)} distinct looks (pipeline {command})')
 
 
 def consolidation(manifests, family, rank_order, retail_of):
@@ -1027,7 +1064,8 @@ def main(argv=None):
     p.set_defaults(func=cmd_feedback)
     p = sub.add_parser('status'); p.add_argument('--art', help='the art-lab remastered-icons folder')
     p.add_argument('--limit', type=int, default=10); p.set_defaults(func=cmd_status)
-    for name, what in (('rank', 'carried-item icons'), ('spells', 'spell icons (a batch of kind spell)')):
+    for name, what in (('rank', 'carried-item icons'), ('spells', 'spell icons (a batch of kind spell)'),
+                       ('character', "Character window skill, attribute and vital icons (a batch of kind character)")):
         p = sub.add_parser(name, help=f'the next {what} to remaster; --take N --name batch-NN starts that batch')
         p.add_argument('--art', help='the art-lab remastered-icons folder'); p.add_argument('--limit', type=int, default=30)
         p.add_argument('--take', type=int, default=0); p.add_argument('--name', default='')

@@ -12,6 +12,7 @@ import json
 import os
 import tempfile
 import time
+from functools import lru_cache
 from pathlib import Path
 
 EXPORT_CACHE_SCHEMA = 1
@@ -76,26 +77,25 @@ def _module_files(module, search_roots):
 
 
 def _python_import_closure(script, *, root):
-    """Every Python source file under `root` that `script` can run: the script and, transitively,
-    each module named by an import statement anywhere in a file (a lazy import in a function
-    too). The producers import by name only (no importlib), which is what this follows."""
+    """Normalized syntax for the script and each transitive local import, including lazy imports."""
     script = Path(script).resolve()
     root = Path(root).resolve()
     # sys.path as the producers run: the script's folder, the root, and tools/ (which pipeline
     # modules put on it to import its files top-level).
     search_roots = (script.parent, root, root / "tools")
-    seen = set()
+    sources = {}
+    module_paths = {}
     pending = [script]
     while pending:
         path = pending.pop()
-        if path in seen:
+        if path in sources:
             continue
-        seen.add(path)
-        tree = ast.parse(path.read_bytes(), filename=str(path))
-        for node in ast.walk(tree):
+        imports, syntax = _python_source(path, path.read_bytes())
+        sources[path] = syntax
+        for node in imports:
             if isinstance(node, ast.Import):
                 modules = [alias.name for alias in node.names]
-            elif isinstance(node, ast.ImportFrom):
+            else:
                 if node.level:
                     package = path.parent
                     for _ in range(node.level - 1):
@@ -109,11 +109,11 @@ def _python_import_closure(script, *, root):
                     base = node.module
                 # `from package import name` may name a submodule or an attribute: follow both.
                 modules = [base] + [f"{base}.{alias.name}" for alias in node.names if alias.name != "*"]
-            else:
-                continue
             for module in modules:
-                pending.extend(file.resolve() for file in _module_files(module, search_roots))
-    return sorted(seen)
+                if module not in module_paths:
+                    module_paths[module] = tuple(file.resolve() for file in _module_files(module, search_roots))
+                pending.extend(module_paths[module])
+    return sources
 
 
 def _strip_docstrings(tree):
@@ -126,6 +126,15 @@ def _strip_docstrings(tree):
     return tree
 
 
+@lru_cache(maxsize=128)
+def _python_source(path, source):
+    # Export and Local candidate fingerprints can share modules. Read the exact bytes on every
+    # lookup, and reuse only parsing and normalization for the same bytes in this process.
+    tree = ast.parse(source, filename=str(path))
+    imports = tuple(node for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom)))
+    return imports, ast.dump(_strip_docstrings(tree)).encode("utf-8")
+
+
 def _python_closure_fingerprint(script, *, root):
     """Fingerprint the code a Python producer runs (#7427): only the modules it imports, each as
     its syntax tree without docstrings, so a comment, docstring or layout edit, or an edit to a
@@ -133,13 +142,13 @@ def _python_closure_fingerprint(script, *, root):
     version is fingerprinted beside this (the tree's shape depends on it)."""
     digest = hashlib.sha256()
     root = Path(root).resolve()
-    for path in _python_import_closure(script, root=root):
+    sources = _python_import_closure(script, root=root)
+    for path, syntax in sorted(sources.items()):
         try:
             name = path.relative_to(root).as_posix()
         except ValueError:
             name = path.name
-        tree = _strip_docstrings(ast.parse(path.read_bytes(), filename=str(path)))
-        for part in (name.encode("utf-8"), ast.dump(tree).encode("utf-8")):
+        for part in (name.encode("utf-8"), syntax):
             digest.update(len(part).to_bytes(8, "little"))
             digest.update(part)
     return digest.hexdigest()

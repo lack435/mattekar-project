@@ -1,6 +1,7 @@
 #include "AcSettingsModel.h"
 
 #include "AcPlayerOptionCatalog.h"
+#include "AcUiTheme.h"
 #include "AcUpscalerPolicy.h"
 #include "MattekarGameUserSettings.h"
 
@@ -51,6 +52,7 @@ FMattekarLocalSettingsValues FMattekarLocalSettingsValues::FromSettings(
 	Values.TextScale = Settings.GetTextScale();
 	Values.CursorSizePercent = Settings.GetCursorSizePercent();
 	Values.bHighContrastUi = Settings.GetHighContrastUi();
+	Values.UiStyle = Settings.GetUiStyle();
 	Values.MattekarEffectsVolume = Settings.GetMattekarEffectsVolume();
 	Values.WorldVolume = Settings.GetWorldVolume();
 	Values.AmbienceVolume = Settings.GetAmbienceVolume();
@@ -116,6 +118,7 @@ void FMattekarLocalSettingsValues::ApplyTo(UMattekarPlayerSettings& Settings) co
 	Settings.SetTextScale(TextScale);
 	Settings.SetCursorSizePercent(CursorSizePercent);
 	Settings.SetHighContrastUi(bHighContrastUi);
+	Settings.SetUiStyle(UiStyle);
 	Settings.SetMattekarEffectsVolume(MattekarEffectsVolume);
 	Settings.SetWorldVolume(WorldVolume);
 	Settings.SetAmbienceVolume(AmbienceVolume);
@@ -196,6 +199,10 @@ void FMattekarLocalSettingsValues::Validate()
 	if (!StaticEnum<EAcNightMode>()->IsValidEnumValue(static_cast<int64>(NightMode)))
 	{
 		NightMode = EAcNightMode::Moody;
+	}
+	if (UiStyle != EAcUiStyle::Colorful && UiStyle != EAcUiStyle::Classic)
+	{
+		UiStyle = EAcUiStyle::Mattekar;
 	}
 	if (!StaticEnum<EAcWorldTooltipAnchor>()->IsValidEnumValue(static_cast<int64>(WorldTooltipAnchor)))
 	{
@@ -298,6 +305,7 @@ bool FMattekarLocalSettingsValues::Equals(
 		FMath::IsNearlyEqual(TextScale, Other.TextScale) &&
 		CursorSizePercent == Other.CursorSizePercent &&
 		bHighContrastUi == Other.bHighContrastUi &&
+		UiStyle == Other.UiStyle &&
 		FMath::IsNearlyEqual(MattekarEffectsVolume, Other.MattekarEffectsVolume) &&
 		FMath::IsNearlyEqual(WorldVolume, Other.WorldVolume) &&
 		FMath::IsNearlyEqual(AmbienceVolume, Other.AmbienceVolume) &&

@@ -215,6 +215,12 @@ void UAcCharacterSheetWidget::BuildAttributes()
 void UAcCharacterSheetWidget::BuildSkills()
 {
 	TArray<FAcCharacterSkillValue> Skills = Model->GetSkills();
+	// A skill the client's skill table no longer has (the retired weapon skills, Awareness, Arms and Armor Repair, ...)
+	// is not listed, as retail's own page leaves it out (AcRetailCharacterPages.cpp).
+	Skills.RemoveAll([](const FAcCharacterSkillValue& Skill)
+	{
+		return (Skill.Flags & AC_CHARACTER_RECORD_UNAVAILABLE) != 0;
+	});
 	bool bExplicitOrder = Skills.Num() > 0;
 	TSet<int32> Orders;
 	for (const FAcCharacterSkillValue& Skill : Skills)

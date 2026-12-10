@@ -10,6 +10,9 @@
 #include "AcUiHudZones.h"
 #include "AcBridgeLog.h"
 #include "AcFrameContext.h"
+#include "AcUiClassicArt.h"
+#include "AcUiPresentation.h"
+#include "AcUiTheme.h"
 #include "Blueprint/WidgetTree.h"
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "Components/Border.h"
@@ -544,11 +547,18 @@ void UAcVitalsWidget::RefreshFonts()
 		const FSlateFontInfo StockFont = AcTextStyle::Font(Role, AcTextStyle::EAcTextSurface::Hud);
 		return OriginalViewAppearance ? OriginalViewAppearance->ResolveFont(Block.GetFName(), StockFont) : StockFont;
 	};
-	for (UTextBlock* Label : {HealthText.Get(), StaminaText.Get(), ManaText.Get()})
+	// #7636: the Colorful theme sets each vital's words in its own colour, as retail's vitals did.
+	const bool bColorful = AcUiTheme::GetStyle() == EAcUiStyle::Colorful;
+	const bool bHighContrast = AcUiPresentation::IsHighContrast();
+	const TPair<UTextBlock*, const TCHAR*> Labels[] = {{HealthText.Get(), TEXT("meter.health")},
+		{StaminaText.Get(), TEXT("meter.stamina")}, {ManaText.Get(), TEXT("meter.mana")}};
+	for (const TPair<UTextBlock*, const TCHAR*>& Label : Labels)
 	{
-		if (Label)
+		if (Label.Key)
 		{
-			Label->SetFont(Resolve(*Label, AcTextStyle::EAcTextRole::Body));
+			Label.Key->SetFont(Resolve(*Label.Key, AcTextStyle::EAcTextRole::Body));
+			Label.Key->SetColorAndOpacity(FSlateColor(bColorful ? AcUiTheme::Get().Get(Label.Value, bHighContrast)
+				: AcTextStyle::Text()));
 		}
 	}
 	for (UTextBlock* Value : ValueTexts)
@@ -560,6 +570,17 @@ void UAcVitalsWidget::RefreshFonts()
 			Font.OutlineSettings.OutlineSize = 1;
 			Font.OutlineSettings.OutlineColor = FLinearColor(0.0f, 0.0f, 0.0f, 0.9f);
 			Value->SetFont(Font);
+		}
+	}
+	// #7636: the Classic theme draws each bar in retail's own meter art from the player's DATs; any other theme gives
+	// the stock style back, and the bar's registered fill colour repaints it.
+	const TPair<UProgressBar*, AcUiClassicArt::EVital> Meters[] = {{HealthBar.Get(), AcUiClassicArt::EVital::Health},
+		{StaminaBar.Get(), AcUiClassicArt::EVital::Stamina}, {ManaBar.Get(), AcUiClassicArt::EVital::Mana}};
+	for (const TPair<UProgressBar*, AcUiClassicArt::EVital>& Meter : Meters)
+	{
+		if (Meter.Key)
+		{
+			AcUiClassicArt::ApplyMeterStyle(*Meter.Key, Meter.Value, StockMeterStyles);
 		}
 	}
 }

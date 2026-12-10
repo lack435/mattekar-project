@@ -100,8 +100,11 @@ bool FAcSettingsKitConformanceTest::RunTest(const FString& Parameters)
 				return;
 			}
 			const UButton* Button = Cast<UButton>(Widget);
-			// The latency line's hover area is no control.
-			if (Button == nullptr || Button->GetFName() == FName(TEXT("SystemLatencyHitArea")))
+			// The latency line's hover area is no control, nor are the theme picker's preview rows (#7636: a
+			// HitTestInvisible mock of the Character and Magic windows).
+			const bool bThemePreviewRow = Button != nullptr && !Cast<UAcUiButton>(Button)
+				&& Button->GetName().StartsWith(TEXT("SettingsTheme"));
+			if (Button == nullptr || Button->GetFName() == FName(TEXT("SystemLatencyHitArea")) || bThemePreviewRow)
 			{
 				return;
 			}
@@ -111,8 +114,10 @@ bool FAcSettingsKitConformanceTest::RunTest(const FString& Parameters)
 				return;
 			}
 			++KitControls;
-			// The brightness calibration over the frame is the pre-world's own layer (#2440), at its Shell size.
-			const bool bCalibration = Button->GetName().StartsWith(TEXT("SettingsCalibration"));
+			// The brightness calibration (#2440) and the theme picker (#7636) over the frame are the pre-world's own
+			// layers, at its Shell size.
+			const bool bCalibration = Button->GetName().StartsWith(TEXT("SettingsCalibration"))
+				|| Button->GetName().StartsWith(TEXT("SettingsTheme"));
 			TestTrue(FString::Printf(TEXT("%s: %s is built for the shell at the Settings density"), Page,
 				*Button->GetName()), Kit->IsShellFocusable() &&
 				(bCalibration || Kit->GetShellSurface() == AcTextStyle::EAcTextSurface::Settings));

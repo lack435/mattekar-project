@@ -578,6 +578,35 @@ namespace
 		FConsoleVariableDelegate::CreateStatic(&OnPanelOpacityChanged),
 		ECVF_Default);
 
+	void OnStyleChanged(IConsoleVariable* Variable)
+	{
+		(void)Variable;
+		if (GAppliedTheme.IsValid())
+		{
+			AcUiTheme::Reload();
+		}
+	}
+
+	/** #7636: a developer's switch over the player's interface theme, for captures (AcUiPresentation::GetUiStyle). */
+	TAutoConsoleVariable<int32> CVarUiStyle(
+		TEXT("ac.Ui.Style"),
+		-1,
+		TEXT("Forces the interface theme over the player's setting, repainted at once: 0 Mattekar, 1 Colorful, "
+			"2 Classic. Negative (the default): the player's own theme (Settings > Interface)."),
+		FConsoleVariableDelegate::CreateStatic(&OnStyleChanged),
+		ECVF_Default);
+
+	/** The style's document key (theme.<key>.json), or null for the shipped look. */
+	const TCHAR* StyleFileKey(EAcUiStyle Style)
+	{
+		switch (Style)
+		{
+		case EAcUiStyle::Colorful: return TEXT("colorful");
+		case EAcUiStyle::Classic: return TEXT("classic");
+		default: return nullptr;
+		}
+	}
+
 	/** ac.Ui.PanelOpacity, read by name: negative (the theme's own alpha) while it is not registered. */
 	float PanelOpacity()
 	{
@@ -741,6 +770,13 @@ namespace AcUiTheme
 	TSharedRef<const FAcUiResolvedTheme> Resolve(const FString& ThemeJson, const FString& PaletteJson,
 		const FString& Source, TConstArrayView<const UAcUiThemeOverlay*> Overlays)
 	{
+		return Resolve(ThemeJson, PaletteJson, Source, Overlays, FString(), FString());
+	}
+
+	TSharedRef<const FAcUiResolvedTheme> Resolve(const FString& ThemeJson, const FString& PaletteJson,
+		const FString& Source, TConstArrayView<const UAcUiThemeOverlay*> Overlays, const FString& StyleJson,
+		const FString& StyleLabel)
+	{
 		const TSharedRef<FAcUiResolvedTheme> Theme = MakeShared<FAcUiResolvedTheme>();
 		Theme->Source = Source;
 		const FString FileLabel = FPaths::GetCleanFilename(Source);
@@ -761,6 +797,14 @@ namespace AcUiTheme
 				Theme->FileVersion = 0;
 				ResetSources(*Theme);
 			}
+		}
+		// #7636: the UI style's own document (theme.<style>.json) over the shipped file, under any
+		// overlay, so a mod still wins. Only the tokens it names change.
+		if (!StyleJson.IsEmpty())
+		{
+			const int32 FileVersion = Theme->FileVersion;
+			ReadThemeDocument(StyleJson, StyleLabel, Palette, *Theme);
+			Theme->FileVersion = FileVersion;
 		}
 		// Each overlay over the file (ADR 0046 Contracts), the last valid value winning per token and variant.
 		for (const UAcUiThemeOverlay* Overlay : Overlays)
@@ -817,6 +861,11 @@ namespace AcUiTheme
 
 	TSharedRef<const FAcUiResolvedTheme> LoadFromDisk()
 	{
+		return LoadFromDisk(GetStyle());
+	}
+
+	TSharedRef<const FAcUiResolvedTheme> LoadFromDisk(EAcUiStyle Style)
+	{
 		// Read through the project-relative path, as the staged character catalog is
 		// (AcCharacterDomain); the absolute form is only a label for logs and the dump.
 		const FString Directory = ThemeDirectory();
@@ -838,8 +887,19 @@ namespace AcUiTheme
 		}
 		// The overlays the last load point loaded: resolving never loads an asset.
 		const TArray<const UAcUiThemeOverlay*> Overlays = AcUiThemeOverlays::Get();
+		FString StyleJson;
+		FString StyleLabel;
+		if (const TCHAR* StyleName = StyleFileKey(Style))
+		{
+			StyleLabel = FString::Printf(TEXT("theme.%s.json"), StyleName);
+			if (!FFileHelper::LoadFileToString(StyleJson, *FPaths::Combine(Directory, StyleLabel)))
+			{
+				UE_LOG(LogAcUi, Warning, TEXT("Theme: %s not found; the style keeps the shipped colours"), *StyleLabel);
+				StyleJson.Reset();
+			}
+		}
 		const TSharedRef<const FAcUiResolvedTheme> Theme = Resolve(ThemeJson, PaletteJson,
-			ThemeJson.IsEmpty() ? FString(BuiltInSource) : ThemeLabel, Overlays);
+			ThemeJson.IsEmpty() ? FString(BuiltInSource) : ThemeLabel, Overlays, StyleJson, StyleLabel);
 		if (AcUiThemeOverlays::GetLoadProblems().Num() > 0)
 		{
 			// Still private to this call: a listed overlay that did not load is tagged as a rejection.
@@ -878,6 +938,22 @@ namespace AcUiTheme
 		// The explicit load point for overlays (ADR 0046 P3): they load here, never while painting.
 		AcUiThemeOverlays::Load();
 		Apply(LoadFromDisk());
+	}
+
+	TOptional<EAcUiStyle> GetForcedStyle()
+	{
+		// Read here, in the file that declares it, never through a handle kept elsewhere (#1976).
+		const int32 Forced = CVarUiStyle.GetValueOnGameThread();
+		if (Forced < 0)
+		{
+			return {};
+		}
+		return Forced == 1 ? EAcUiStyle::Colorful : Forced == 2 ? EAcUiStyle::Classic : EAcUiStyle::Mattekar;
+	}
+
+	EAcUiStyle GetStyle()
+	{
+		return AcUiPresentation::GetUiStyle();
 	}
 
 	void LoadAtStartup()

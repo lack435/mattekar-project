@@ -165,6 +165,7 @@ public:
 	virtual ~UAcPreWorldArtSubsystem() override;
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
+	void ReloadLocalArt();
 
 	bool IsValid() const { return bValid; }
 	const TArray<FAcPreWorldArtPage>& GetPages() const { return Pages; }
@@ -231,6 +232,7 @@ private:
 	 *  token, or the cache is not ready). Pin-on-resolve mirrors the item-icon route. */
 	UTexture2D* ResolveRuntimePreWorldTexture(const struct FAcPreWorldArtPlan& Plan);
 	void ArmRuntimeArtCache();
+	void ResetRuntimeArtCache();
 
 	bool bValid = false;
 	TArray<FAcPreWorldArtPage> Pages;

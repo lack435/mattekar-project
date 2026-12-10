@@ -212,6 +212,7 @@ public:
 		TArray<FString> Paths;
 		TArray<FString> RelativeNames;
 		TArray<uint64> ExpectedSizes;
+		FMattekarLocalBootstrapSnapshot Snapshot;
 #if WITH_DEV_AUTOMATION_TESTS
 		if (!TestArtifactPaths.IsEmpty())
 		{
@@ -230,8 +231,7 @@ public:
 		else
 #endif
 		{
-			const FMattekarLocalBootstrapSnapshot& Snapshot =
-				FMattekarContentBootstrap::GetSnapshot();
+			Snapshot = FMattekarContentBootstrap::GetSnapshot();
 			for (const TCHAR* Name : WaterArtifactNames)
 			{
 				const FString Relative = FString(TEXT("AcAssets/")) + Name;
@@ -262,7 +262,7 @@ public:
 		TWeakPtr<FAcWaterRenditionParticipant> WeakThis = AsShared();
 		const uint64 Token = Context.TransactionToken;
 		Async(EAsyncExecution::ThreadPool,
-			[WeakThis, Operation, Resolution = MoveTemp(Resolution),
+			[WeakThis, Operation, Resolution = MoveTemp(Resolution), Snapshot = MoveTemp(Snapshot),
 				Paths = MoveTemp(Paths), RelativeNames = MoveTemp(RelativeNames),
 				ExpectedSizes = MoveTemp(ExpectedSizes), Identity, Token,
 				Ready = MoveTemp(Ready), Failed = MoveTemp(Failed)]() mutable
@@ -281,7 +281,7 @@ public:
 				if (!RelativeNames.IsEmpty())
 				{
 					bLoaded = FMattekarContentBootstrap::LoadLooseArtifact(
-						*RelativeNames[Index], ExpectedSizes[Index], Bytes[Index], Error);
+						Snapshot, *RelativeNames[Index], ExpectedSizes[Index], Bytes[Index], Error);
 				}
 				else
 				{

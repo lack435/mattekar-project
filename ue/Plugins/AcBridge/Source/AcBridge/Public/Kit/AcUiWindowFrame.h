@@ -7,6 +7,7 @@
 #include "Kit/AcUiKitTypes.h"
 #include "Layout/SlateRect.h"
 #include "Math/Color.h"
+#include "Styling/SlateBrush.h"
 #include "Templates/Function.h"
 
 #include "AcUiWindowFrame.generated.h"
@@ -15,6 +16,7 @@ class SAcUiWindowFrame;
 class UAcUiButton;
 class UAcUiTabStrip;
 class UTextBlock;
+class UTexture2D;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FAcUiOnWindowCloseClicked);
 
@@ -166,6 +168,12 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Mattekar|Kit|Window")
 	FAcUiOnWindowCloseClicked OnCloseClicked;
 
+	/**
+	 * C++ only (#7636): the panel this frame belongs to, which picks its `window.*` accent (the title's
+	 * rule) and, in the Colorful style, its title colour and header icon. The adopting panel sets it.
+	 */
+	void SetIdentityPanel(FName InPanelId);
+
 	/** The adopting panel shows the grip while the window is resizable. */
 	void SetShowResizeGrip(bool bShow);
 	/**
@@ -212,6 +220,8 @@ public:
 
 	/** The frame's colours in one contrast variant of the current theme. Pure over the theme. */
 	static FAcUiWindowFramePaint ResolvePaint(bool bHighContrast);
+	/** As ResolvePaint, for the window PanelId (its `window.*` accent; none: color.accent). */
+	static FAcUiWindowFramePaint ResolvePaint(bool bHighContrast, FName PanelId);
 
 	//~ INamedSlotInterface: HeaderActions and FooterActions.
 	virtual void GetSlotNames(TArray<FName>& SlotNames) const override;
@@ -272,6 +282,14 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> StatusText = nullptr;
+
+	/** #7636: the header icon's glyph (a menu bar glyph), while the style shows one. */
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> IdentityGlyph = nullptr;
+
+	FName IdentityPanelId;
+	FSlateBrush IdentityBrush;
+	TSharedPtr<class SImage> IdentityImage;
 
 	FText Status;
 	FText StatusTooltip;

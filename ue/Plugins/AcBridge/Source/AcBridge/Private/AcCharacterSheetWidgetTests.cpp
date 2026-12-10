@@ -420,6 +420,8 @@ bool FAcCharacterSheetBuildsAllTabsTest::RunTest(const FString& Parameters)
 			TEXT("S:Skills.Untrained(2)- ; S:Skills.Unavailable(1)+ ; R3:1")));
 	const UAcUiListRow* Axe = Find<UAcUiListRow>(*Sheet, TEXT("CharacterSkillRow1"));
 	TestTrue(TEXT("an unavailable skill's row is unavailable"), Axe != nullptr && Axe->IsUnavailable());
+	TestNull(TEXT("a retired skill (not in the client's skill table) has no row"),
+		Find<UAcUiListRow>(*Sheet, TEXT("CharacterSkillRow2")));
 	Sheet->ToggleSection(FName(TEXT("Skills.Unavailable")));
 
 	ClickTab(*Sheet, 3);

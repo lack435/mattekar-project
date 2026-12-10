@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -13,6 +12,7 @@ from tools.rendition import biome_ground_fields_tier_v1 as ground_fields
 from tools.rendition import biome_town_wear_tier_v1 as town_wear
 from tools.rendition import meshrep_cache_v1 as meshrep_cache
 from tools.rendition import strict_json
+from tools.rendition.dat_source_v1 import require_source_identity
 
 
 SCHEMA = "mattekar.world-set.v1"
@@ -22,14 +22,6 @@ MAX_MANIFEST_BYTES = 64 * 1024 * 1024
 REQUIRED_TIERS = (coverage, family_dressing, ground_fields, town_wear)
 TIERS = (*REQUIRED_TIERS, meshrep_cache)
 _FIELDS = {"schema", "source_identity", "bake_inputs_sha256", "runtime_min", "runtime_max", "tiers", "set_id"}
-_SOURCE_IDENTITY = re.compile(r"([1-9][0-9]{0,9})-([1-9][0-9]{0,9})-(0|[1-9][0-9]{0,9})\Z")
-
-
-def require_source_identity(value: object) -> str:
-    match = _SOURCE_IDENTITY.fullmatch(value) if isinstance(value, str) else None
-    if not match or any(int(iteration) > 0xFFFF_FFFF for iteration in match.groups()):
-        raise ValueError("world source identity must be portal-cell-language DAT iterations")
-    return value
 
 
 def _canonical(value):

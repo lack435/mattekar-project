@@ -147,7 +147,7 @@ function buildCard(icon) {
 	card.append(head, el("div", "names", icon.names.join(", ")));
 	const tiles = el("div", "tiles");
 	const tileImages = {};
-	for (const [kind, label, size] of [["retail", "retail x4", 128], ["remaster", "remaster", 150], ["s32", "@32", 32],
+	for (const [kind, label, size] of [["retail", "retail x4", 128], ["remaster", "remaster", 150], ["s32", `@${icon.size || 32}`, icon.size || 32],
 		["s48", "@48", 48], ["magical", "magical", 96], ["fire", "fire", 96]]) {
 		const figure = el("figure");
 		const image = el("img", kind === "retail" ? "pixel" : "");

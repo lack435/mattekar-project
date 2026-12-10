@@ -241,6 +241,17 @@ void UMattekarCursorSubsystem::Deinitialize()
 	Super::Deinitialize();
 }
 
+void UMattekarCursorSubsystem::ReloadLocalArt()
+{
+	StopQueryAndClearHandle();
+	DestroyHandles();
+	CatalogVariants.Reset();
+	RuntimeCursorArchive.Reset();
+	bRuntimeCursorsReady = false;
+	bRuntimeCursorProvenanceLocalSet = false;
+	LoadRuntimeCatalog();
+}
+
 void UMattekarCursorSubsystem::UpdateClientCommit(const FAcCursorCommit& Commit)
 {
 	if (Commit.BridgeEpoch == 0u || (Commit.Flags & AC_CURSOR_FLAG_VALID) == 0u) return;

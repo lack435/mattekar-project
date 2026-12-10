@@ -2,15 +2,22 @@
 
 #include "AcSettingsModel.h"
 #include "AcTextStyle.h"
+#include "AcUiTheme.h"
 #include "MattekarPlayerSettings.h"
 
 #include "Engine/UserInterfaceSettings.h"
+#include "Misc/AutomationTest.h"
 
 namespace
 {
 	TOptional<bool> GHighContrastOverride;
 	TOptional<float> GTextScaleOverride;
 	TOptional<float> GUiScaleOverride;
+	TOptional<EAcUiStyle> GUiStyleOverride;
+	/** The developer's saved theme while the running automation test is held on the default (InstallTestThemeHold). */
+	TOptional<EAcUiStyle> GTestHeldStyle;
+	FDelegateHandle TestStartHandle;
+	FDelegateHandle TestEndHandle;
 	/** The UI Scale in effect before the override, which its end puts back. */
 	float GUiScaleBeforeOverride = 1.0f;
 
@@ -39,17 +46,33 @@ namespace AcUiPresentation
 			: UMattekarPlayerSettings::Get()->GetTextScale();
 	}
 
+	EAcUiStyle GetUiStyle()
+	{
+		if (const TOptional<EAcUiStyle> Forced = AcUiTheme::GetForcedStyle())
+		{
+			return Forced.GetValue();
+		}
+		return GUiStyleOverride.IsSet() ? GUiStyleOverride.GetValue() : UMattekarPlayerSettings::Get()->GetUiStyle();
+	}
+
 	FSnapshot Capture()
 	{
 		FSnapshot Snapshot;
 		Snapshot.TextScale = GetTextScale();
 		Snapshot.bHighContrast = IsHighContrast();
+		Snapshot.Style = static_cast<uint8>(GetUiStyle());
 		return Snapshot;
 	}
 
 	void RefreshIfChanged(const FSnapshot& Previous)
 	{
 		const FSnapshot Now = Capture();
+		if (Previous.Style != Now.Style)
+		{
+			// A theme change loads the new theme's colours and repaints from what was on screen; the contrast and
+			// Text Scale repaint below then has nothing left to change but the scale.
+			AcUiTheme::Reload();
+		}
 		if (!FMath::IsNearlyEqual(Previous.TextScale, Now.TextScale) ||
 			Previous.bHighContrast != Now.bHighContrast)
 		{
@@ -74,6 +97,18 @@ namespace AcUiPresentation
 				FMattekarLocalSettingsValues::MaxTextScale);
 		}
 		RefreshIfChanged(Previous);
+	}
+
+	void SetUiStyleOverride(TOptional<EAcUiStyle> Value)
+	{
+		const FSnapshot Previous = Capture();
+		GUiStyleOverride = Value;
+		RefreshIfChanged(Previous);
+	}
+
+	TOptional<EAcUiStyle> GetUiStyleOverride()
+	{
+		return GUiStyleOverride;
 	}
 
 	TOptional<bool> GetHighContrastOverride()
@@ -124,9 +159,51 @@ namespace AcUiPresentation
 		const FSnapshot Previous = Capture();
 		GHighContrastOverride.Reset();
 		GTextScaleOverride.Reset();
+		GUiStyleOverride.Reset();
 		// The scale in effect before the override; a Settings apply then writes the player's own.
 		EndUiScaleOverride();
 		Apply();
 		RefreshIfChanged(Previous);
+	}
+
+	void InstallTestThemeHold()
+	{
+#if WITH_DEV_AUTOMATION_TESTS
+		FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+		// The UI tests assert the shipped theme's colours and the default layout; a developer who chose Colorful or
+		// Classic must not fail them.
+		// A test that previews a theme or saves one sets its own over this; a Settings apply inside a test keeps it.
+		TestStartHandle = Framework.OnTestStartEvent.AddLambda([](FAutomationTestBase*)
+		{
+			UMattekarPlayerSettings* Settings = UMattekarPlayerSettings::Get();
+			if (Settings->GetUiStyle() != EAcUiStyle::Mattekar)
+			{
+				const FSnapshot Previous = Capture();
+				GTestHeldStyle = Settings->GetUiStyle();
+				// In memory only: the saved file keeps the developer's theme.
+				Settings->SetUiStyle(EAcUiStyle::Mattekar);
+				RefreshIfChanged(Previous);
+			}
+		});
+		TestEndHandle = Framework.OnTestEndEvent.AddLambda([](FAutomationTestBase*)
+		{
+			if (GTestHeldStyle.IsSet())
+			{
+				const FSnapshot Previous = Capture();
+				UMattekarPlayerSettings::Get()->SetUiStyle(GTestHeldStyle.GetValue());
+				GTestHeldStyle.Reset();
+				RefreshIfChanged(Previous);
+			}
+		});
+#endif
+	}
+
+	void UninstallTestThemeHold()
+	{
+#if WITH_DEV_AUTOMATION_TESTS
+		FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+		Framework.OnTestStartEvent.Remove(TestStartHandle);
+		Framework.OnTestEndEvent.Remove(TestEndHandle);
+#endif
 	}
 }

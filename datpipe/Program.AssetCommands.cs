@@ -144,6 +144,9 @@ internal static partial class Program
             case "export-clothing-icons":
                 Open(datDir);
                 return ClothingIconsExport.Export(outDir);
+            case "export-character-icons":
+                Open(datDir);
+                return CharacterIconsExport.Export(outDir);
             case "export-clothing-tables":
                 Open(datDir);
                 return ClothingTablesExport.Export(outDir);

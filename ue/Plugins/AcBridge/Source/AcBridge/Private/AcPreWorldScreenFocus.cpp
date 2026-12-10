@@ -49,6 +49,7 @@
 #include "MattekarSettingsSubsystem.h"
 #include "AcBrightnessCalibrationLayer.h"
 #include "AcKeybindPresetLayer.h"
+#include "AcUiThemePickerLayer.h"
 
 FString UAcPreWorldScreen::GetFocusedControlName() const
 {
@@ -68,6 +69,14 @@ FString UAcPreWorldScreen::GetFocusedControlName() const
 	if (KeybindPreset)
 	{
 		const FString Name = KeybindPreset->GetFocusedControlName();
+		if (!Name.IsEmpty())
+		{
+			return Name;
+		}
+	}
+	if (ThemePicker)
+	{
+		const FString Name = ThemePicker->GetFocusedControlName();
 		if (!Name.IsEmpty())
 		{
 			return Name;
@@ -135,7 +144,7 @@ void UAcPreWorldScreen::RestoreFocusAfterModal()
 {
 	// Over the open calibration (the System Menu closing on it), focus goes back to its buttons.
 	if ((BrightnessCalibration && BrightnessCalibration->RestoreFocus()) ||
-		(KeybindPreset && KeybindPreset->RestoreFocus()))
+		(KeybindPreset && KeybindPreset->RestoreFocus()) || (ThemePicker && ThemePicker->RestoreFocus()))
 	{
 		return;
 	}

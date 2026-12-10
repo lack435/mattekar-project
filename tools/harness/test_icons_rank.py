@@ -108,6 +108,19 @@ class RankTest(unittest.TestCase):
             {'did': '0x06001371', 'score': 1, 'names': ['Flame Bolt']}])
         self.assertEqual([row['did'] for row in rank.spells(table, icons, excluded={'0x06001370'})], ['0x06001371'])
 
+    def test_character_icons_come_in_the_windows_order_and_a_shared_icon_once(self):
+        listing = {'skills': [{'id': 6, 'name': 'Melee Defense', 'icon': 0x06000165}],
+                   'attributes': [{'id': 1, 'name': 'Strength', 'icon': 0x060002C8}],
+                   'vitals': [{'id': 1, 'name': 'Max_Health', 'icon': 0x06004C3B},
+                              {'id': 2, 'name': 'Health', 'icon': 0x06004C3B}]}
+        icons = {did: self.folder / f'{did}.png' for did in ('0x06000165', '0x060002C8', '0x06004C3B')}
+        self.assertEqual(rank.character(listing, icons), [
+            {'did': '0x060002C8', 'score': 0, 'names': ['Strength']},
+            {'did': '0x06004C3B', 'score': 0, 'names': ['Max Health', 'Health']},
+            {'did': '0x06000165', 'score': 0, 'names': ['Melee Defense']}])
+        self.assertEqual([row['did'] for row in rank.character(listing, icons, excluded={'0x060002C8'})],
+                         ['0x06004C3B', '0x06000165'])
+
     def test_recolours_of_one_render_are_a_family_and_other_shapes_are_not(self):
         rows, icons = [], {}
         looks = {'0x06000001': icon((200, 40, 40, 255)), '0x06000002': icon((40, 60, 200, 255)),

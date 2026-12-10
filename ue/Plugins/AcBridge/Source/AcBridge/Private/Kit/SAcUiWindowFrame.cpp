@@ -1,5 +1,8 @@
 #include "Kit/SAcUiWindowFrame.h"
 
+#include "AcUiClassicArt.h"
+#include "AcUiTheme.h"
+
 #include "Rendering/DrawElements.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Layout/SBox.h"
@@ -295,9 +298,60 @@ namespace AcUiFrameSeams
 	}
 }
 
+/**
+ * #7636 (the Classic theme): retail's panel ground tiled under the window and its locked frame around it,
+ * from the player's DATs. The corners draw at their own size and the edges stretch between them.
+ */
+static void AcUiPaintClassicFrame(const AcUiClassicArt::FWindowArt& Art, const FGeometry& AllottedGeometry,
+	FSlateWindowElementList& OutDrawElements, int32 LayerId, ESlateDrawEffect Effect, const FLinearColor& Tint)
+{
+	using AcUiClassicArt::EFramePiece;
+	const FVector2f Size = FVector2f(AllottedGeometry.GetLocalSize());
+	const auto PieceSize = [&Art](EFramePiece Piece)
+	{
+		return FVector2f(Art.Pieces[static_cast<int32>(Piece)]->ImageSize);
+	};
+	const auto Draw = [&](const FSlateBrush* Brush, FVector2f Position, FVector2f Extent)
+	{
+		if (Extent.X > 0.0f && Extent.Y > 0.0f)
+		{
+			FSlateDrawElement::MakeBox(OutDrawElements, LayerId,
+				AllottedGeometry.ToPaintGeometry(Extent, FSlateLayoutTransform(Position)), Brush, Effect, Tint);
+		}
+	};
+	Draw(Art.Ground, FVector2f::ZeroVector, Size);
+	const FVector2f TopLeft = PieceSize(EFramePiece::TopLeft);
+	const FVector2f TopRight = PieceSize(EFramePiece::TopRight);
+	const FVector2f BottomLeft = PieceSize(EFramePiece::BottomLeft);
+	const FVector2f BottomRight = PieceSize(EFramePiece::BottomRight);
+	const float TopHeight = PieceSize(EFramePiece::Top).Y;
+	const float BottomHeight = PieceSize(EFramePiece::Bottom).Y;
+	const float LeftWidth = PieceSize(EFramePiece::Left).X;
+	const float RightWidth = PieceSize(EFramePiece::Right).X;
+	const auto Piece = [&Art](EFramePiece Which) { return Art.Pieces[static_cast<int32>(Which)]; };
+	Draw(Piece(EFramePiece::Top), FVector2f(TopLeft.X, 0.0f), FVector2f(Size.X - TopLeft.X - TopRight.X, TopHeight));
+	Draw(Piece(EFramePiece::Bottom), FVector2f(BottomLeft.X, Size.Y - BottomHeight),
+		FVector2f(Size.X - BottomLeft.X - BottomRight.X, BottomHeight));
+	Draw(Piece(EFramePiece::Left), FVector2f(0.0f, TopLeft.Y), FVector2f(LeftWidth, Size.Y - TopLeft.Y - BottomLeft.Y));
+	Draw(Piece(EFramePiece::Right), FVector2f(Size.X - RightWidth, TopRight.Y),
+		FVector2f(RightWidth, Size.Y - TopRight.Y - BottomRight.Y));
+	Draw(Piece(EFramePiece::TopLeft), FVector2f::ZeroVector, TopLeft);
+	Draw(Piece(EFramePiece::TopRight), FVector2f(Size.X - TopRight.X, 0.0f), TopRight);
+	Draw(Piece(EFramePiece::BottomLeft), FVector2f(0.0f, Size.Y - BottomLeft.Y), BottomLeft);
+	Draw(Piece(EFramePiece::BottomRight), FVector2f(Size.X - BottomRight.X, Size.Y - BottomRight.Y), BottomRight);
+}
+
 void SAcUiWindowFrame::PaintFill(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements,
 	int32 LayerId, ESlateDrawEffect Effect, const FLinearColor& Tint) const
 {
+	if (AcUiTheme::GetStyle() == EAcUiStyle::Classic)
+	{
+		if (const AcUiClassicArt::FWindowArt* Art = AcUiClassicArt::FindWindowArt())
+		{
+			AcUiPaintClassicFrame(*Art, AllottedGeometry, OutDrawElements, LayerId, Effect, Tint);
+			return;
+		}
+	}
 	const FVector2D Size = FVector2D(AllottedGeometry.GetLocalSize());
 	const FLinearColor FillTint = FillBrush.TintColor.GetSpecifiedColor() * Tint;
 	if (Seams.IsEmpty())

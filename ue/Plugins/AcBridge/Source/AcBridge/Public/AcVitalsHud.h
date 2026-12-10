@@ -6,6 +6,7 @@
 #include "AcVitalsDomain.h"
 #include "Components/SlateWrapperTypes.h"
 #include "Containers/StaticArray.h"
+#include "Styling/SlateTypes.h"
 #include "AcVitalsHud.generated.h"
 
 class IAcOriginalViewUiAppearance;
@@ -125,6 +126,8 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<USizeBox>> MeterSizes;
 	TOptional<TStaticArray<int32, 3>> OriginalViewColumns;
+	/** #7636: each bar's own style while the Classic style's retail meter art replaces it. */
+	TMap<UProgressBar*, FProgressBarStyle> StockMeterStyles;
 	bool bOriginalViewLayoutResolved = false;
 	TWeakPtr<const IAcOriginalViewUiAppearance> OriginalViewLayoutAppearance;
 	TSharedPtr<const IAcOriginalViewUiAppearance> OriginalViewAppearance;

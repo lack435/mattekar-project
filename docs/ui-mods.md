@@ -668,9 +668,9 @@ player's High Contrast setting. This is a second versioned surface beside `UAcUi
   3:1) and `accentPlate`, which has no edge, 3:1. Red never marks a close control. Text
   a mod draws on `color.panel` in a text colour meets the same bar.
 - **Tokens** are `<group>.<field>`, the same names the file uses; (2), (3), (4), (5), (6), (7), (8), (9),
-  (10) and (11) mark tokens added in those schema versions (the Ink Codex and faces, the text field, the
+  (10), (11) and (12) mark tokens added in those schema versions (the Ink Codex and faces, the text field, the
   vellum pages, the item slot, the chat colours, the damage types, a page's selection, a log's selected
-  text, portal violet, lifestone blue); the rest are
+  text, portal violet, lifestone blue, the window accents); the rest are
   version 1:
   - `color.`: `backdrop`, `scrim`, `panel`, `panelInset`, `panelRaised`, `panelDanger`,
     `panelPositive`, `accent`, `accentStrong`, `accentPlate`, `text`, `textMuted`, `lore`,
@@ -736,10 +736,15 @@ player's High Contrast setting. This is a second versioned surface beside `UAcUi
     (size x Text Scale) of 12 or more, below which the functional face is used; the prose
     face sets lore and character names; the functional face sets everything read
     mid-play. Read them through `GetThemeFont`, not `GetThemeColor`.
+  - `window.` (12): each first-party window's own accent, for its title's rule (and in the Colorful theme
+    its title and header icon): `inventory` (with the loot, Salvage and trade windows docked beside it),
+    `character`, `magic`, `social`, `vendor`, `journal`, `map`. The shipped theme sets every one to
+    `color.accent`'s value; a theme file or overlay gives each its own. At least 3:1 against the panel, 4.5:1
+    where a title is set in it.
 - **Theme changes:** the engine subsystem `UAcUiThemeEvents`
   ([AcUiThemeEvents.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/AcUiThemeEvents.h);
   Blueprint: **Get Engine Subsystem**, then bind `OnThemeChanged`) fires after every
-  repaint: a theme applied or reloaded (an overlay, a `theme.json` edit,
+  repaint: a theme applied or reloaded (an overlay, a `theme.json` edit, the player's interface theme,
   `ac.Ui.PanelOpacity`), and a High Contrast or Text Scale change. A panel that painted
   from `GetThemeColor` or `GetThemeFont` at construction re-reads them there.
   `GetChangeCount()` counts the changes, for a panel that polls instead. A listener that
@@ -781,6 +786,12 @@ palette, by `DirectoriesToAlwaysStageAsUFS` in
   keys it does not know are expected there, so they are logged without a warning. A file with
   a lower `version` (1 or 2) loads the same way: the tokens it predates keep their built-in
   values.
+- **The player's interface theme** (Settings > Interface > Choose Theme: Mattekar, Colorful or Classic) is a
+  second file merged over `theme.json`, in the same grammar: `theme.colorful.json` or `theme.classic.json` beside
+  it (Mattekar has none). It sets only the tokens that theme changes. Colorful and Classic show retail's attribute
+  and skill icons, and Classic also draws retail's window frames and vital meters, all read at run time from the
+  player's own game files and kept in memory only; nothing from them is written to disk or ships. A mod reads the theme in effect only through its tokens. `ac.Ui.Style 0|1|2` forces one for a
+  capture (negative, the default: the player's).
 - `ac.Ui theme reload` re-reads both files and repaints every registered widget without a
   restart (fonts included, so the functional face can be switched live); `ac.Ui theme
   dump` (or `ac_ui` `action=theme op=dump`) prints every colour token's reference and
@@ -814,7 +825,7 @@ loose JSON file is not an overlay: a content-only mod cannot stage one.
   In the editor that list is **Project Settings > Mattekar UI Theme**, but a change there
   saves to `DefaultGame.ini`, the shipped config: do not commit an entry.
 - **Merge order:** per token and variant, the built-in defaults, then `theme.json`, then
-  each installed mod's declared overlays (mods by name), then the explicit list (the last
+  the player's interface theme file (above), then each installed mod's declared overlays (mods by name), then the explicit list (the last
   wins; a path named twice merges once, at its first place), then `ac.Ui.PanelOpacity`
   (which still sets the panel's alpha).
 - **Mistakes cost one value:**

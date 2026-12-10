@@ -217,6 +217,37 @@ class CorrectionTest(unittest.TestCase):
         post.finalize(opaque_retail, Image.new('RGBA', (1024, 1024), (90, 60, 30, 255)))
 
 
+def skill_icon(size=20):
+    """A retail skill icon (#7662): an orange sphere with a dark emblem in its middle, opaque on black."""
+    image = Image.new('RGBA', (size, size), (0, 0, 0, 255))
+    draw = ImageDraw.Draw(image)
+    draw.ellipse([1, 1, size - 2, size - 2], fill=(220, 110, 20, 255))
+    draw.rectangle([size // 2 - 2, size // 2 - 2, size // 2 + 1, size // 2 + 1], fill=(5, 5, 5, 255))
+    return image
+
+
+@_SKIP
+class CharacterIconTest(unittest.TestCase):
+    def test_the_black_ground_is_keyed_and_a_dark_emblem_inside_kept(self):
+        keyed = np.asarray(images.clear_dark_surround(skill_icon()))
+        self.assertEqual(keyed[0, 0, 3], 0)
+        self.assertEqual(keyed[10, 10, 3], 255)  # the emblem: as dark, but the sphere closes it off from the edge
+        self.assertEqual(keyed[10, 3, 3], 255)
+        # An icon that is already keyed is left alone, its dark pixels at the edge included.
+        keyed_item = retail_icon(square(0, 8), colour=(0, 0, 0, 255))
+        self.assertEqual(images.clear_dark_surround(keyed_item).getpixel((0, 0))[3], 255)
+
+    def test_a_skill_icon_is_judged_at_its_own_size(self):
+        retail = images.clear_dark_surround(skill_icon())
+        remaster = Image.new('RGBA', (1024, 1024), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(remaster)
+        draw.ellipse([52, 52, 971, 971], fill=(225, 112, 25, 255))
+        draw.rectangle([410, 410, 613, 613], fill=(10, 10, 10, 255))
+        _, report = post.finalize(retail, remaster)
+        self.assertEqual(report['flags'], [])
+        self.assertGreater(report['silhouette'], 0.95)
+
+
 def diagonal(offset=0, mirrored=False):
     """A thin staff from the lower left to the upper right (or the other diagonal), 1.5 retail pixels wide."""
     def draw_diagonal(draw, colour, scale=1.0):

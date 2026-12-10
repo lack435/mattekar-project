@@ -284,6 +284,14 @@ void UMattekarSettingsSubsystem::SetDraftHighContrastUi(bool bValue)
 	ApplyPreviewValues();
 }
 
+void UMattekarSettingsSubsystem::SetDraftUiStyle(EAcUiStyle Value)
+{
+	if (SettingsModel == nullptr || bDisplayConfirmationPending) { return; }
+	SettingsModel->EditDraft().UiStyle = Value;
+	SettingsModel->RefreshDirty();
+	ApplyPreviewValues();
+}
+
 void UMattekarSettingsSubsystem::SetDraftMattekarEffectsVolume(float Value)
 {
 	if (SettingsModel == nullptr || bDisplayConfirmationPending) { return; }

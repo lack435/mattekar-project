@@ -49,7 +49,12 @@ from tools.rendition import authority_v1 as authority  # noqa: E402
 from tools.rendition import base_manifest_v1 as base_manifest  # noqa: E402
 from tools.rendition import activation_v1 as activation  # noqa: E402
 from tools.rendition import cookless_install_v1  # noqa: E402
+from tools.rendition import cookless_validation_v1 as validation  # noqa: E402
+from tools.rendition.cookless_validation_v1 import (  # noqa: E402
+    AC_INSTALL_GUIDE, DAT_PROMPT_ENV, _confirm_incomplete_dats, _dat_validation_error,
+    _has_readable_cell_directory)
 from tools.rendition import cookless_manifests_v1 as manifests  # noqa: E402
+from tools.rendition import dat_source_v1 as dat_source  # noqa: E402
 from tools.rendition import dat_snapshot_v1 as dat_snapshot  # noqa: E402
 from tools.rendition import biome_coverage_tier_v1 as biome_coverage  # noqa: E402
 from tools.rendition import biome_family_dressing_tier_v1 as biome_family_dressing  # noqa: E402
@@ -97,9 +102,6 @@ REQUIRED_DATS = (
     "client_portal.dat", "client_cell_1.dat",
     "client_highres.dat", "client_local_English.dat",
 )
-# The wizard opts in over the environment so it can also launch older processors.
-DAT_PROMPT_ENV = "MATTEKAR_SETUP_DAT_PROMPT"
-AC_INSTALL_GUIDE = "https://emulator.ac/how-to-play/"
 
 
 @dataclass(frozen=True)
@@ -132,7 +134,7 @@ def configure_cache(cache: Path) -> None:
     CACHE_ROOT = Path(cache).resolve()
     CONTENT_ACASSETS = CACHE_ROOT / "AcAssets"
     EXPORT_SOURCE_DIR = CACHE_ROOT / "export-source"
-    EXPORT_CACHE_PATH = CACHE_ROOT / "export-cache-v1.json"
+    EXPORT_CACHE_PATH = CACHE_ROOT / dat_source.EXPORT_CACHE_NAME
 
 
 def _dat_overlay_inputs(folder):
@@ -161,10 +163,11 @@ def resolve_dat_overlay(root: Path) -> Path | None:
     return folder if folder.is_dir() else None
 
 
-def configure_dat_overlay(root: Path | None) -> None:
-    """Read the DATs through the last server's overlay under root (None: as installed)."""
+def configure_dat_overlay(root: Path | None, *, server: Path | None = None) -> None:
+    """Use an explicit server folder or the legacy last server under root."""
     global DAT_OVERLAY
-    DAT_OVERLAY = resolve_dat_overlay(root) if root is not None else None
+    DAT_OVERLAY = server.resolve() if server is not None else (
+        resolve_dat_overlay(root) if root is not None else None)
 
 
 def _dat_args(dat):
@@ -177,6 +180,46 @@ def _datpipe(dat, cmd_args):
         return [str(DATPIPE_PUBLISHED)] + _dat_args(dat) + list(cmd_args)
     return ["dotnet", "run", "--project", str(REPO / "datpipe"), "-c", "Release", "--no-build",
             "--"] + _dat_args(dat) + list(cmd_args)
+
+
+def _observe_dat_source(dat) -> str:
+    result = subprocess.run(_datpipe(dat, ("world-source-identity",)),
+                            capture_output=True, text=True, timeout=60)
+    if result.returncode:
+        raise ValueError(result.stderr.strip() or result.stdout.strip()
+                         or f"datpipe exited {result.returncode}")
+    return dat_source.require_source_identity(result.stdout.strip())
+
+
+def _dat_source_stamps(dat):
+    return {
+        "dat_files": dat_source.file_stamps(Path(dat) / name for name in REQUIRED_DATS),
+        "overlay_files": (dat_source.file_stamps(_dat_overlay_inputs(DAT_OVERLAY))
+                          if DAT_OVERLAY is not None else {}),
+    }
+
+
+def _prepare_dat_source(dat, cache: Path) -> dict:
+    stamps = _dat_source_stamps(dat)
+    with dat_snapshot.readable_dats(dat, REQUIRED_DATS, cache) as readable:
+        iterations = _observe_dat_source(readable)
+        digest = _dat_content_fingerprint(readable)
+    if _dat_source_stamps(dat) != stamps:
+        raise OSError("DAT input changed while Setup read it; run Setup again")
+    return {"key": f"{iterations}-{digest}", "dat": dat,
+            "overlay": str(DAT_OVERLAY) if stamps["overlay_files"] else None, **stamps}
+
+
+def _require_unchanged_dat_source(dat, source: dict, *, exported: bool) -> None:
+    try:
+        if all(source[name] == stamps for name, stamps in _dat_source_stamps(dat).items()):
+            return
+    except OSError:
+        pass
+    if exported:
+        # Some steps may already have committed hits using the initial fingerprint.
+        EXPORT_CACHE_PATH.unlink(missing_ok=True)
+    raise OSError("DAT input changed during processing; run Setup again")
 
 
 def cookless_export_steps(dat, loose_root, source_dir):
@@ -644,114 +687,12 @@ def _run(label, cmd, timings):
     return returncode == 0
 
 
-def _has_readable_cell_directory(stream):
-    # Mirror the root-node read in datpipe/Dat/DatContainer.cs. The rest of the
-    # directory is left to datpipe, and sparse landblock coverage is valid.
-    stream.seek(0x140)
-    header = stream.read(0x24)
-    payload_size = int.from_bytes(header[4:8], "little", signed=True) - 4
-    if len(header) != 0x24 or int.from_bytes(header[:4], "little") != 0x5442 or payload_size <= 0:
-        return False
-
-    offset = int.from_bytes(header[0x20:0x24], "little")
-    entry_count_offset = 62 * 4
-    node_size = entry_count_offset + 4 + 61 * 24
-    node = bytearray()
-    visited = set()
-    while len(node) < node_size:
-        if not 0 < offset < 0x80000000 or offset in visited:
-            return False
-        visited.add(offset)
-        stream.seek(offset)
-        read_size = 4 + min(payload_size, node_size - len(node))
-        block = stream.read(read_size)
-        if len(block) != read_size:
-            return False
-        offset = int.from_bytes(block[:4], "little")
-        node.extend(block[4:])
-    entry_count = int.from_bytes(node[entry_count_offset:entry_count_offset + 4], "little")
-    return entry_count <= 61
-
-
-def _dat_validation_error(message):
-    print(f"[ACPACK] dat_error {message}", flush=True)
-
-
 def _check_player_dats(dat):
-    """Return missing exterior landblocks, or None for a confirmed unusable DAT."""
-    if not DATPIPE_PUBLISHED.is_file():
-        return 0
-    try:
-        probe = subprocess.run(
-            [str(DATPIPE_PUBLISHED), "--dat", dat, "check-setup-dats"],
-            capture_output=True, text=True, timeout=60,
-        )
-        result = json.loads(probe.stdout)
-        if probe.returncode == 2 and result.get("invalid_file") in REQUIRED_DATS:
-            name = result["invalid_file"]
-            print(f"[cookless] DAT validation for {name}: {result['detail']}", flush=True)
-            _dat_validation_error(f"Setup cannot use {name}. Reinstall Asheron's Call from "
-                                  f"{AC_INSTALL_GUIDE} and run Setup again.")
-            return None
-        if probe.returncode != 0:
-            raise ValueError(probe.stderr.strip() or f"datpipe exited {probe.returncode}")
-        missing = result["missing"]
-        expected = result["expected"]
-        if type(missing) is not int or type(expected) is not int or not 0 <= missing < expected:
-            raise ValueError("invalid landblock census")
-        examples = ", ".join(result["examples"])
-        print(f"[cookless] client_cell_1.dat has {expected - missing:,}/{expected:,} outdoor landblocks; "
-              f"{missing:,} missing" + (f" (examples: {examples})" if examples else ""), flush=True)
-        return missing
-    except (AttributeError, KeyError, OSError, TypeError, ValueError, subprocess.TimeoutExpired) as exc:
-        print(f"[cookless] could not count outdoor landblocks: {exc}", flush=True)
-        return 0
-
-
-def _confirm_incomplete_dats(missing):
-    print(f"[ACPACK] dat_warning {missing}", flush=True)
-    if os.environ.get(DAT_PROMPT_ENV) == "1":
-        confirmed = sys.stdin.readline().strip() == "continue"
-        print(f"[cookless] incomplete DAT warning: {'continued' if confirmed else 'cancelled'}", flush=True)
-        return confirmed
-    print(f"[cookless] Your Asheron's Call files look incomplete ({missing:,} parts of the world are missing). "
-          f"Ground may be missing in those areas. For the best result, reinstall Asheron's Call from "
-          f"{AC_INSTALL_GUIDE} and run Setup again.", flush=True)
-    return True
+    return validation.check_player_dats(dat, DATPIPE_PUBLISHED, REQUIRED_DATS)
 
 
 def validate(dat, stage):
-    missing = [d for d in REQUIRED_DATS if not (Path(dat) / d).is_file()]
-    if missing:
-        _dat_validation_error(f"The Asheron's Call folder is missing {', '.join(missing)}. "
-                              f"Choose another folder or reinstall from {AC_INSTALL_GUIDE}.")
-        return False
-    cell = Path(dat) / "client_cell_1.dat"
-    try:
-        with cell.open("rb") as stream:
-            readable_directory = _has_readable_cell_directory(stream)
-    except OSError:
-        _dat_validation_error(f"Cannot read {cell}. Check that Setup can access this file and try again.")
-        return False
-    if not readable_directory:
-        _dat_validation_error(f"{cell} has a missing or damaged world DAT header or root directory. "
-                              f"Reinstall Asheron's Call from {AC_INSTALL_GUIDE} and run Setup again.")
-        return False
-    stage = Path(stage)
-    if not stage.is_dir():
-        print(f"[cookless] staged build root missing: {stage}")
-        return False
-    # The authored Base container is developer-cooked-once and must already be staged where prepare() will
-    # read it (content_root/Paks). Validate the SAME stage main() installs into, not a default,
-    # and require the COMPLETE trio publish_base_identity reads (BASE_CONTAINER_FILES: .pak/.utoc/
-    # .ucas) so an incomplete stage fails here rather than after the export leg's minutes.
-    paks = stage / "Mattekar" / "Content" / "Paks"
-    absent = [name for name in production.BASE_CONTAINER_FILES if not (paks / name).is_file()]
-    if absent:
-        print(f"[cookless] Base container not fully staged under {paks} -- missing "
-              f"{', '.join(absent)} (developer-cooked-once; stage the whole trio first).")
-        return False
-    return True
+    return validation.validate(dat, stage, REQUIRED_DATS)
 
 
 def build_game(timings):
@@ -760,11 +701,12 @@ def build_game(timings):
     return _run("build Development game (Mattekar)", cmd, timings)
 
 
-def _export_from(dat, timings, *, use_cache, max_workers, select_steps=None, failure_lines=None):
+def _export_from(dat, timings, *, use_cache, max_workers, select_steps=None, failure_lines=None,
+                 input_digest=None):
     print("[cookless] === fingerprint DATs + exporters ===", flush=True)
     start = time.monotonic()
     try:
-        dat_fingerprint = _dat_content_fingerprint(dat)
+        dat_fingerprint = input_digest if input_digest is not None else _dat_content_fingerprint(dat)
         datpipe_fingerprint = _datpipe_binary_fingerprint()
     except (OSError, ValueError) as exc:
         return _report_export_failure("fingerprint DATs + exporters", exc, failure_lines)
@@ -785,7 +727,7 @@ def _export_from(dat, timings, *, use_cache, max_workers, select_steps=None, fai
 
 
 def do_export(dat, timings, *, use_cache=True, max_workers=DEFAULT_EXPORT_WORKERS, select_steps=None,
-              failure_lines=None):
+              failure_lines=None, input_digest=None):
     """Run the cookless export. `select_steps` narrows the step list to a subset (a partial export,
     as cookless_missing_exports_v1 runs); a partial export skips the derived pre-world manifest."""
     if DATPIPE_PUBLISHED.is_file():
@@ -813,7 +755,7 @@ def do_export(dat, timings, *, use_cache=True, max_workers=DEFAULT_EXPORT_WORKER
         if readable != Path(dat):
             timings.append(("copy DATs held open", time.monotonic() - start, 0))
         if not _export_from(readable, timings, use_cache=use_cache, max_workers=max_workers,
-                            select_steps=select_steps, failure_lines=failure_lines):
+                            select_steps=select_steps, failure_lines=failure_lines, input_digest=input_digest):
             return False
     if select_steps is not None:
         return True
@@ -1278,10 +1220,15 @@ def main(argv=None):
     parser.add_argument("--cache", type=Path,
                         help="shared folder for the DAT export and Local work (the ADR 0047 cache folder); "
                              "default: under the toolchain")
-    parser.add_argument("--dat-overlay", type=Path,
-                        help="native DAT overlay root (a folder of per-server overlays and the last-server "
-                             "marker): the export reads the DATs through the last server's records; "
-                             "default: <cache>/dat-overlay when --cache is given")
+    overlays = parser.add_mutually_exclusive_group()
+    overlays.add_argument("--dat-overlay", type=Path,
+                          help="native DAT overlay root; reads its last-server marker")
+    overlays.add_argument("--server-overlay", type=Path,
+                          help="specific server overlay to apply to this DAT folder")
+    parser.add_argument("--source-slot", action="store_true",
+                        help="prepare a Local slot keyed by the effective DAT input")
+    parser.add_argument("--additional-dat-source", action="store_true",
+                        help="prepare an additional Local slot without changing the default")
     parser.add_argument("--skip-build", action="store_true",
                         help="reuse the current Development game binary")
     parser.add_argument("--skip-export", action="store_true",
@@ -1298,13 +1245,18 @@ def main(argv=None):
                              "and no player stage -- every machine converges to identical editor content "
                              "for the same DATs + commit. Ignores --stage/--out/--skip-build.")
     args = parser.parse_args(argv)
+    if (args.source_slot or args.additional_dat_source) and not (args.in_place and args.cache is not None):
+        parser.error("DAT source slots require --in-place and --cache")
     process_speed.run_at_full_speed()
     dat = os.path.abspath(args.dat)
     if args.cache is not None:
         configure_cache(args.cache)
-    overlay_root = (args.dat_overlay if args.dat_overlay is not None
-                    else CACHE_ROOT / DAT_OVERLAY_ROOT_NAME if CACHE_ROOT is not None else None)
-    configure_dat_overlay(overlay_root)
+    shared_cache = CACHE_ROOT
+    overlay_root = args.dat_overlay
+    if (overlay_root is None and shared_cache is not None and not args.additional_dat_source
+            and args.server_overlay is None):
+        overlay_root = shared_cache / DAT_OVERLAY_ROOT_NAME
+    configure_dat_overlay(overlay_root, server=args.server_overlay)
     if DAT_OVERLAY is not None:
         print(f"[cookless] reading the DATs through the server overlay {DAT_OVERLAY}", flush=True)
     if args.editor_reconcile:
@@ -1335,6 +1287,7 @@ def main(argv=None):
     started = time.monotonic()
     _mark(phase_number, len(phases), "validate", "start")
     source_stage = stage
+    source_record = None
     try:
         if args.out is not None:
             source_stage = base_game_source()
@@ -1342,7 +1295,16 @@ def main(argv=None):
         if valid and player:
             missing = _check_player_dats(dat)
             valid = missing is not None and (missing == 0 or _confirm_incomplete_dats(missing))
-    except (OSError, ValueError) as exc:
+        if valid and (args.source_slot or args.additional_dat_source):
+            source_record = _prepare_dat_source(dat, shared_cache)
+            source_cache = dat_source.prepare_cache(
+                shared_cache, source_record["key"],
+                adopt_legacy=not (args.skip_export or args.no_export_cache or args.additional_dat_source))
+            if args.skip_export and not _load_export_cache(source_cache / dat_source.EXPORT_CACHE_NAME):
+                raise ValueError("No matching DAT source export cache; run without --skip-export to prepare it")
+            configure_cache(source_cache)
+            print(f"[cookless] Local DAT source: {source_record['key']}", flush=True)
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
         print(f"[cookless] install validation failed: {exc}")
         valid = False
     _mark(phase_number, len(phases), "validate", "ok" if valid else "fail",
@@ -1409,7 +1371,14 @@ def main(argv=None):
         failure_lines = []
         exported = do_export(
             dat, timings, use_cache=not args.no_export_cache,
-            max_workers=args.export_workers, failure_lines=failure_lines)
+            max_workers=args.export_workers, failure_lines=failure_lines,
+            input_digest=source_record["key"].rsplit("-", 1)[1] if source_record else None)
+        if source_record:
+            try:
+                _require_unchanged_dat_source(dat, source_record, exported=True)
+            except OSError as exc:
+                _report_export_failure("verify DAT inputs", exc, failure_lines)
+                exported = False
         _mark(phase_number, len(phases), "export", "ok" if exported else "fail",
               time.monotonic() - started)
         if not exported:
@@ -1440,7 +1409,7 @@ def main(argv=None):
 
         # Publish the permanent Classic runtime policy beside the shipped Base identity. Preserve
         # the shipped catalog and authority policy so authored Restored/Remastered providers remain.
-        scoped_base = (CACHE_ROOT / "scoped-base" if CACHE_ROOT is not None
+        scoped_base = (shared_cache / "scoped-base" if shared_cache is not None
                        else stage / "Mattekar" / "Saved" / "CooklessScopedBase")
         print("[cookless] === publish permanent Classic runtime policy ===", flush=True)
         try:
@@ -1453,8 +1422,11 @@ def main(argv=None):
         if args.in_place:
             # Nothing is published: the release's Base is checked against the scoped Base first
             # and activated as installed, so no release file is replaced (ADR 0047).
+            if source_record:
+                _require_unchanged_dat_source(dat, source_record, exported=False)
             content_id = cookless_install_v1.activate_in_place(
-                REPO, stage / "Mattekar" / "Content", scoped_base, cache_root=CACHE_ROOT)
+                REPO, stage / "Mattekar" / "Content", scoped_base, cache_root=CACHE_ROOT,
+                source_record=source_record, make_default=not args.additional_dat_source)
         elif player:
             content_root = stage / "Mattekar" / "Content"
 

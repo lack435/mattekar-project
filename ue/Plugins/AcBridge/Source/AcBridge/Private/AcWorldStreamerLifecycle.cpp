@@ -77,7 +77,33 @@ void UAcWorldStreamer::Initialize(UAcBridgeSubsystem& Owner)
 		? Owner.GetWorld()->GetGameInstance()->GetSubsystem<UMattekarRenditionSubsystem>()
 		: nullptr;
 	RegisterWaterRenditionParticipant();
-	// Load the streaming manifests once, same order the monolithic subsystem's Initialize used.
+	ReloadLocalWorldData();
+	SurfaceDebugOpenObjectsValue = SurfaceDebugOpenObjects();
+	TerrainMeshRepCompleted = MakeShared<
+		TQueue<TUniquePtr<FAcTerrainMeshRepResult>, EQueueMode::Mpsc>, ESPMode::ThreadSafe>();
+	TerrainMeshRepCancellation = MakeShared<TAtomic<bool>, ESPMode::ThreadSafe>(false);
+	FCoreUObjectDelegates::GetPostGarbageCollect().AddWeakLambda(this,
+		[this]() { RetiredTerrainDistanceFieldBytes = 0; });
+}
+
+void UAcWorldStreamer::ReloadLocalWorldData()
+{
+	BakedTerrain = MakePimpl<FAcBakedTerrainReader>();
+	WorldTerrain.Reset();
+	WorldHeightTable.Reset();
+	TerrainGroundCache.Reset();
+	TerrainGroundCacheOrder.Reset();
+	CoverageTextureCache.Reset();
+	CoverageTextureRoots.Reset();
+	SceneObjectsBin = {};
+	SceneryBin = {};
+	EnvCellsBin = {};
+	SceneObjectCells = {};
+	EnvCellPortals = {};
+	LandblockScenePlacements.Reset();
+	LandblockScenery.Reset();
+	ClearDatOutdoorCache();
+	ResetHoltburgDetail(/*bKeepCache*/ false);
 	LoadTerrainWorld();
 	LoadTerrainCutMask();
 	LoadCoverageWorld();
@@ -85,12 +111,6 @@ void UAcWorldStreamer::Initialize(UAcBridgeSubsystem& Owner)
 	LoadLandblockObjectMap();
 	LoadLandblockSceneryMap();
 	LoadEnvCellManifest();
-	SurfaceDebugOpenObjectsValue = SurfaceDebugOpenObjects();
-	TerrainMeshRepCompleted = MakeShared<
-		TQueue<TUniquePtr<FAcTerrainMeshRepResult>, EQueueMode::Mpsc>, ESPMode::ThreadSafe>();
-	TerrainMeshRepCancellation = MakeShared<TAtomic<bool>, ESPMode::ThreadSafe>(false);
-	FCoreUObjectDelegates::GetPostGarbageCollect().AddWeakLambda(this,
-		[this]() { RetiredTerrainDistanceFieldBytes = 0; });
 }
 
 void UAcWorldStreamer::CancelPendingLoadsForTeardown()

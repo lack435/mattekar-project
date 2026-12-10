@@ -22,6 +22,7 @@
 #include "AcRuntimeContentStressProof.h"
 #include "AcScreenshot.h"
 #include "AcShadowCasterRefresh.h"
+#include "AcUiPresentation.h"
 #include "AcUiTheme.h"
 #include "AcUpscalerDebugViewGuard.h"
 #include "AcPixelStreamingOrigins.h"
@@ -73,6 +74,7 @@ public:
 		AcUpscalerDebugViewGuard::Startup();
 		AcShadowCasterRefresh::Startup();
 		AcAutomationWorldReclaim::Startup();
+		AcUiPresentation::InstallTestThemeHold();
 #if AC_WITH_MCP_SERVER
 		AcMcpServer::StartupIfRequested();
 #endif
@@ -106,6 +108,7 @@ public:
 		AcUpscalerDebugViewGuard::Shutdown();
 		AcShadowCasterRefresh::Shutdown();
 		AcAutomationWorldReclaim::Shutdown();
+		AcUiPresentation::UninstallTestThemeHold();
 #if !UE_BUILD_SHIPPING
 		AcOriginalViewProbe::Shutdown();
 #endif

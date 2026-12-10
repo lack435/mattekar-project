@@ -173,6 +173,7 @@ void UAcSettingsWidget::ShowSystemRoot()
 	{
 		BrightnessCalibration->Answer(false);
 	}
+	CancelThemePicker();
 	RememberPageScroll();
 	Shell.bShowingSettings = false;
 	Shell.bDirectSettingsEntry = false;
@@ -252,6 +253,7 @@ void UAcSettingsWidget::ShowSettings(bool bDirectEntry, FName CategoryId)
 	{
 		BrightnessCalibration->Answer(false);
 	}
+	CancelThemePicker();
 	// A deep link while a page shows leaves that page.
 	RememberPageScroll();
 	Shell.bShowingSettings = true;
@@ -305,6 +307,7 @@ bool UAcSettingsWidget::FocusDeepLinkedSetting(FName SettingId)
 	else if (SettingId == TEXT("ResetBindingsClassic")) { Target = ResetBindingsClassicButton; }
 	else if (SettingId == TEXT("ImportKeymap")) { Target = ImportKeymapButton; }
 	else if (SettingId == TEXT("CalibrateBrightness")) { Target = CalibrateBrightnessButton; }
+	else if (SettingId == TEXT("UiStyle")) { Target = ChooseThemeButton; }
 	else if (SettingId == TEXT("ReduceLightningFlashes")) { Target = ReduceFlashesCheckBox; }
 	else if (SettingId == TEXT("ReduceEnvironmentalMotion")) { Target = ReduceEnvironmentalMotionCheckBox; }
 	else if (SettingId == TEXT("accessibility.reduce_environmental_motion")) { Target = ReduceEnvironmentalMotionCheckBox; }
@@ -412,6 +415,11 @@ bool UAcSettingsWidget::HandleShellEscape()
 	if (IsBrightnessCalibrationOpen())
 	{
 		BrightnessCalibration->Answer(false);
+		return true;
+	}
+	// #7636: Escape on the theme picker is Cancel: back to the page, the draft's theme as it was.
+	if (CancelThemePicker())
+	{
 		return true;
 	}
 	// ADR 0046 section 7: a pending question (a layout profile action's) is answered no before the page goes.

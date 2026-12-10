@@ -57,6 +57,7 @@ namespace AcCore
 		const std::filesystem::path& DatDirectory);
 	AC_CORE_API void DeactivateDatOverlay();
 	AC_CORE_API bool IsDatOverlayActive();
+	AC_CORE_API std::filesystem::path GetActiveDatOverlayDirectory();
 
 	/** Append to the active overlay; false when none is active or the write failed. */
 	AC_CORE_API bool StoreDatOverlayRecord(EDatOverlayFile File, uint32_t Id, uint32_t Iteration, bool bCompressed,

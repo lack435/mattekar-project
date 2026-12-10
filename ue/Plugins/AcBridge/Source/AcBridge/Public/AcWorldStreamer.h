@@ -110,6 +110,7 @@ public:
 	// until obsolete collision bodies are detached; destination streaming continues.
 	bool PrepareForWorldOriginShift(const AcBridgeFrame& Frame);
 	virtual void OnBridgeLost() override;
+	void ReloadLocalWorldData();
 	/** Cancels pending async asset handles and terrain mesh-rep tasks before PIE FlushAsyncLoading (#7359). */
 	void CancelPendingLoadsForTeardown();
 

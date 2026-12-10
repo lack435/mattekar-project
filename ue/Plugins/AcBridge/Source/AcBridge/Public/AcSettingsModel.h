@@ -116,6 +116,8 @@ struct ACBRIDGE_API FMattekarLocalSettingsValues
 	int32 CursorSizePercent = 100;
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Settings")
 	bool bHighContrastUi = false;
+	/** #7636: the interface theme (value-initialized: Mattekar). C++ only. */
+	EAcUiStyle UiStyle{};
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Settings")
 	float MattekarEffectsVolume = 1.0f;
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Settings")

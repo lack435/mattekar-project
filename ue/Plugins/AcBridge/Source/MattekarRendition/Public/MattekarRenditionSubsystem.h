@@ -846,6 +846,7 @@ public:
 	virtual void Deinitialize() override;
 
 	void InitializeRequest(const FMattekarRenditionRequestVector& Request);
+	void RefreshInstalledLocalSource();
 	void SetBiomeDressingDemand(bool bEnabled);
 	void SetWaterPresentationDemand(bool bEnabled);
 	void SetWorldArtPresentationDemand(bool bEnabled);

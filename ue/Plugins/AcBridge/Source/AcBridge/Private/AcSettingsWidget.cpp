@@ -4,6 +4,7 @@
 #include "AcBridgeLog.h"
 #include "AcAudioDomain.h"
 #include "AcBrightnessCalibrationLayer.h"
+#include "AcUiThemePickerLayer.h"
 #include "AcBridgeSubsystem.h"
 #include "AcLinkStatusModel.h"
 #include "AcLinkStatusText.h"
@@ -483,6 +484,11 @@ FReply UAcSettingsWidget::NativeOnPreviewKeyDown(
 	// #2440: the brightness calibration owns the keys while it is open (Left and Right step it, Up, Down and Tab
 	// move between its buttons; Enter and Space reach the focused button).
 	if (IsBrightnessCalibrationOpen() && BrightnessCalibration->HandleKey(InKeyEvent))
+	{
+		return FReply::Handled();
+	}
+	// #7636: the theme picker the same way (the arrows and Tab move between its cards and buttons).
+	if (IsThemePickerOpen() && ThemePicker->HandleKey(InKeyEvent))
 	{
 		return FReply::Handled();
 	}

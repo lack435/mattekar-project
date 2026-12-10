@@ -12,6 +12,10 @@ except ImportError:  # direct script execution
 # Skill id -> skill credits to train it, for the untrained skills of the synthetic character.
 _UNTRAINED_TRAIN_COSTS = {37: 4, 38: 6}
 
+# Skill ids the 2015 client's skill table no longer has (the old weapon skills, Sling, Spellcraft, Awareness,
+# Arms and Armor Repair): published unavailable, as the bridge and the native backend publish them.
+_RETIRED_SKILLS = frozenset({1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 17, 25, 26})
+
 
 def pack_character_snapshot(region, off: int) -> None:
     """Write the complete synthetic character snapshot (header, seq word 2, and records) at
@@ -85,7 +89,8 @@ def pack_character_snapshot(region, off: int) -> None:
         # Two untrained skills the credits can train (the sheet's Train prompt): 4 and 6 credits.
         untrained_cost = _UNTRAINED_TRAIN_COSTS.get(skill_id)
         advancement_class = (
-            ac.AC_CHARACTER_CLASS_SPECIALIZED if skill_id in (14, 33)
+            ac.AC_CHARACTER_CLASS_UNAVAILABLE if skill_id in _RETIRED_SKILLS
+            else ac.AC_CHARACTER_CLASS_SPECIALIZED if skill_id in (14, 33)
             else ac.AC_CHARACTER_CLASS_UNTRAINED if untrained_cost is not None
             else ac.AC_CHARACTER_CLASS_TRAINED if skill_id <= 38
             else ac.AC_CHARACTER_CLASS_UNAVAILABLE

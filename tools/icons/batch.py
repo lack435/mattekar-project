@@ -20,7 +20,8 @@ derived icon's colours; clearing ``derive_from`` (to generate it instead) matche
 the batch ``pipeline consolidate`` moved an accepted icon from, to be derived from its family's master instead, and
 ``moved_colour`` its own ``colour``, restored when ``derive_from`` is cleared to keep the drawing it had.
 
-A manifest's ``kind`` is ``item`` (the default) or ``spell`` (spell icons, with their own art direction: prompts.py).
+A manifest's ``kind`` is ``item`` (the default), ``spell`` (spell icons) or ``character`` (the Character window's
+skill, attribute and vital icons), each with its own art direction (prompts.py).
 An icon's ``reference`` names an accepted icon it shows small (a scroll's spell): its final goes to imagegen as one
 more reference, and the prompt says to paint that symbol as drawn there. An icon's stage is 'derive' while it waits to
 be derived, else the first of object, concept, final, accepted it still lacks.
@@ -81,7 +82,7 @@ def spec(icon):
 
 
 def kind(manifest):
-    """The batch's kind: item or spell."""
+    """The batch's kind: item, spell or character."""
     value = manifest.get('kind') or 'item'
     if value not in KINDS:
         raise ValueError(f"{manifest.get('name')}: unknown kind {value!r} (one of {', '.join(KINDS)})")

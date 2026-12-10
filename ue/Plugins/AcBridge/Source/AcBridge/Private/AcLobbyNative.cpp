@@ -1,9 +1,11 @@
 #include "AcLobbyDomain.h"
 #include "AcLobbyLink.h"
+#include "AcLobbyNativeStatus.h"
 #include "AcLobbyStore.h"
 #include "AcNativeLauncherLogin.h"
 
 #include "AcBridgeInstance.h"
+#include "AcBridgeSubsystem.h"
 #include "AcCore/AcClientRuleProfile.h"
 #include "AcNativeBookSnapshot.h"
 #include "AcNativeInscription.h"
@@ -38,7 +40,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "AcBridgeInput.h"
 #include "AcBridgeReader.h"
-#include "AcBridgeSubsystem.h"
 #include "AcFrameContext.h"
 #include "AcHudLayoutTestViewport.h"
 #include "AcPreWorldScreenTestFixture.h"
@@ -65,6 +66,7 @@ struct FAcNativeLobbySession
 	uint32 SessionEpoch = 0;
 	FString AccountScope;
 	FString PreviousAccountScope;
+	FString LocalContentError;
 	bool bQuitAfterClose = false;
 	bool bEnterRequested = false;
 	// -MattekarNativeDecal: the developer attaches a plugin host by hand, so the lobby starts none.
@@ -810,6 +812,7 @@ bool UAcLobbyDomain::StartNative(const FString& Host, uint16 Port, const FString
 		return false;
 	}
 	Native->AccountScope = AccountScope;
+	Native->LocalContentError.Reset();
 	LoginAccountName = Account;
 	Native->Update = {};
 	Native->AdvanceSessionEpoch();
@@ -824,29 +827,6 @@ bool UAcLobbyDomain::StartNative(const FString& Host, uint16 Port, const FString
 	SetStatus(NSLOCTEXT("MattekarLobby", "NativeConnecting", "Connecting to the server..."), EAcUiTone::Normal);
 	Broadcast();
 	return true;
-}
-
-static FText NativeErrorText(EAcNativeSessionError Error)
-{
-	switch (Error)
-	{
-	case EAcNativeSessionError::Socket:
-		return NSLOCTEXT("MattekarLobby", "NativeSocket", "Mattekar couldn't open a connection to that server. Check its address.");
-	case EAcNativeSessionError::Authentication:
-		return NSLOCTEXT("MattekarLobby", "NativeAuth", "The server didn't accept the login. Check your account name and password.");
-	case EAcNativeSessionError::LoginTimeout:
-		return NSLOCTEXT("MattekarLobby", "NativeLoginTimeout", "The server didn't finish logging in. Try again.");
-	case EAcNativeSessionError::DatNegotiation:
-		return NSLOCTEXT("MattekarLobby", "NativeDatNegotiation", "The server refused the installed game data.");
-	case EAcNativeSessionError::Character:
-		return NSLOCTEXT("MattekarLobby", "NativeCharacter", "The server refused the character login.");
-	case EAcNativeSessionError::EnterTimeout:
-		return NSLOCTEXT("MattekarLobby", "NativeEnterTimeout", "The server didn't finish entering the world.");
-	case EAcNativeSessionError::LogoffTimeout:
-		return NSLOCTEXT("MattekarLobby", "NativeLogoffTimeout", "The server didn't confirm character logoff. Wait before trying to log in again.");
-	default:
-		return NSLOCTEXT("MattekarLobby", "NativeConnectionLost", "The connection to the server ended.");
-	}
 }
 
 void UAcLobbyDomain::ApplyNativeDecalChoice()
@@ -944,6 +924,14 @@ bool UAcLobbyDomain::SyncNativeSession()
 		if (Phase != EAcLobbyPhase::Ready)
 		{
 			AcWorldSet::RefreshSource();
+			if (Subsystem && !Subsystem->SelectNativeSessionContent(
+				Native->Session->GetDatDirectory(), Native->LocalContentError))
+			{
+				CloseNative();
+				SetStatus(FText::FromString(Native->LocalContentError), EAcUiTone::Negative);
+				Broadcast();
+				return true;
+			}
 		}
 		Native->bEnterRequested = false;
 		Native->bDecalHostEntry = false;
@@ -991,10 +979,11 @@ bool UAcLobbyDomain::SyncNativeSession()
 		const bool bFailed = Native->Update.Phase == EAcNativeSessionPhase::Failed;
 		Native->LauncherCharacter.Reset();
 		Native->DecalHost.Release(FPlatformTime::Seconds());
-		SetStatus(!Native->Update.ErrorText.IsEmpty() ? FText::FromString(Native->Update.ErrorText)
-			: bFailed ? NativeErrorText(Native->Update.Error)
+		SetStatus(!Native->LocalContentError.IsEmpty() ? FText::FromString(Native->LocalContentError)
+			: !Native->Update.ErrorText.IsEmpty() ? FText::FromString(Native->Update.ErrorText)
+			: bFailed ? AcLobbyNativeStatus::DescribeError(Native->Update.Error)
 			: (Native->Update.bLogoffConfirmed ? NSLOCTEXT("MattekarLobby", "NativeLoggedOut", "Logged out.")
-				: FText::GetEmpty()), bFailed ? EAcUiTone::Negative : EAcUiTone::Muted);
+				: FText::GetEmpty()), bFailed || !Native->LocalContentError.IsEmpty() ? EAcUiTone::Negative : EAcUiTone::Muted);
 		Native->Session.Reset();
 		AcLocalSettingsScope::SetAccountScope(Native->PreviousAccountScope);
 		Phase = EAcLobbyPhase::Idle;

@@ -43,6 +43,8 @@ public:
 	}
 
 private:
+	/** #7636: once per machine, the world's first line points at Settings > Interface > Choose Theme. */
+	void ShowThemeHintIfDue(const FAcFrameContextV2& Ctx);
 	friend struct FAcSettingsDomainTestAccess;
 	struct FPlanEntry
 	{

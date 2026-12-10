@@ -80,6 +80,12 @@ class IconPromptTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             prompts.build({'object': 'a key'}, kind='scroll')
 
+    def test_a_character_batch_asks_for_the_emblem_on_its_sphere(self):
+        skill = prompts.build({'object': 'a lockpick'}, kind='character')
+        self.assertIn('Remaster one skill icon', skill)
+        self.assertIn('orange sphere', skill)
+        self.assertNotIn('3D item models', skill)
+
     def test_a_reference_icon_is_named_after_the_other_references(self):
         self.assertIn('The THIRD reference image is the remastered icon', prompts.build({'object': 'a scroll'},
                                                                                          reference=True))
@@ -132,7 +138,7 @@ class IconPromptTest(unittest.TestCase):
     @unittest.skipUnless(_HAVE_IMAGE_DEPS, 'numpy/Pillow unavailable (the icon pipeline is a content tool)')
     def test_every_kind_of_refine_asks_to_keep_the_transparent_background(self):
         # A spell refine that said only "the background as it is" came back on an opaque background, every time.
-        for kind in ('item', 'spell'):
+        for kind in prompts.KINDS:
             self.assertIn('fully transparent background', pipeline.refine_reference({'name': 'b', 'kind': kind}))
 
     def test_specs_without_an_object_or_with_unknown_fields_are_refused(self):
@@ -420,6 +426,23 @@ class RetailExportTest(unittest.TestCase):
                 self.assertEqual(pipeline.retail('0x06001416').getpixel((0, 0))[3], 255)
                 with self.assertRaises(SystemExit):
                     pipeline.retail('0x06009999')
+
+    def test_a_character_icon_loads_with_its_black_ground_keyed(self):
+        # #7662: the skill and attribute icons are opaque on black; an item icon that is black at its edge is not.
+        with tempfile.TemporaryDirectory() as folder:
+            export = Path(folder)
+            (export / 'textures').mkdir()
+            for stem in ('06000165', '06001415'):
+                Image.new('RGB', (20, 20), (0, 0, 0)).save(export / 'textures' / f'{stem}.png')
+            (export / 'item_icons.json').write_text(json.dumps({'icons': {
+                '0x06000165': 'textures/06000165.png', '0x06001415': 'textures/06001415.png'}}))
+            (export / 'character_icons.json').write_text(json.dumps({
+                'skills': [{'id': 6, 'name': 'Melee Defense', 'icon': 0x06000165}], 'attributes': [], 'vitals': []}))
+            with mock.patch.object(pipeline, 'EXPORT', export), \
+                    mock.patch.object(pipeline, 'CHARACTER_ICONS', export / 'character_icons.json'), \
+                    mock.patch.dict(pipeline._EXPORTED, clear=True):
+                self.assertEqual(pipeline.retail('0x06000165').getpixel((0, 0))[3], 0)
+                self.assertEqual(pipeline.retail('0x06001415').getpixel((0, 0))[3], 255)
 
 
 if __name__ == '__main__':

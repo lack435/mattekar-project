@@ -33,6 +33,7 @@ from tools.rendition import biome_town_wear_tier_v1 as biome_town_wear
 from tools.rendition import meshrep_cache_v1 as meshrep_cache
 from tools.rendition import production_pack_v1 as production
 from tools.rendition import install_record_v1 as install_record, strict_json
+from tools.rendition import dat_source_v1 as dat_source
 from tools.rendition.combined_install_v1 import build_combined_catalog
 from tools.rendition.cookless_export_cache_v1 import _output_stats, _python_closure_fingerprint
 
@@ -107,7 +108,7 @@ def _load_local_candidate(receipt: Path, key: dict, loose_root: Path) -> product
 
 
 def _prepare_local_set(repo: Path, content_root: Path, base_id: str,
-                       cache_root: Path | None = None) -> str:
+                       cache_root: Path | None = None, source_key: str | None = None) -> str:
     """Activate a zero-container Local set against an already-installed Base. ``cache_root``
     (the ADR 0047 cache folder) holds the loose export corpora and the assembly work area instead of the
     toolchain's ue tree."""
@@ -118,6 +119,8 @@ def _prepare_local_set(repo: Path, content_root: Path, base_id: str,
                   else repo / "ue" / "Content" / "AcAssets")
     production.require_runtime_loose_files(loose_root)
     local_root = content_root / "Mattekar" / "Rendition" / "Local"
+    if source_key is not None:
+        local_root /= dat_source.require_slot_key(source_key)
     recovery = activation.recover(local_root)
     if recovery.outcome == activation.RecoveryOutcome.REPAIR_REQUIRED:
         raise production.ProductionPackError(recovery.diagnostic)
@@ -214,7 +217,8 @@ def prepare_content_root(repo: Path, content_root: Path, base_source: Path | Non
 
 
 def activate_in_place(repo: Path, content_root: Path, scoped_base: Path,
-                      cache_root: Path | None = None) -> str:
+                       cache_root: Path | None = None, *, source_record: dict | None = None,
+                       make_default: bool = True) -> str:
     """ADR 0047 in-place install: activate the Local set against the Base the release installed,
     without publishing a new one.
 
@@ -237,6 +241,10 @@ def activate_in_place(repo: Path, content_root: Path, scoped_base: Path,
                 f"the installed release's Base is not the scoped runtime Base ({name} differs); "
                 "rebuild the bundle with make_product_bundle")
     base_id = production.validated_base_content_id(base_root)
+    if source_record is not None:
+        content_id = _prepare_local_set(repo, content_root, base_id, cache_root, source_record["key"])
+        dat_source.register_slot(base_root.parent / "Local", source_record, make_default=make_default)
+        return content_id
     if cache_root is None:
         return _prepare_local_set(repo, content_root, base_id)
     return _prepare_local_set(repo, content_root, base_id, cache_root=cache_root)

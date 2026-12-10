@@ -48,7 +48,11 @@ namespace AcCharacterSheetPrivate
 		return (static_cast<uint64>(static_cast<uint8>(Kind)) << 32) | static_cast<uint64>(static_cast<uint32>(Id));
 	}
 
-	/** A row's columns (UAcUiListRow): the name, its detail (muted), and the value at the right. */
+	/**
+	 * A row's columns (UAcUiListRow): the name, its detail (muted), and the value at the right. With bIcons (#7636: the
+	 * Colorful and Classic themes) an icon column comes first, retail's attribute or skill icon, and every text column
+	 * moves one along (RowCell).
+	 */
 	enum ERowColumn : int32
 	{
 		RowName = 0,
@@ -57,15 +61,30 @@ namespace AcCharacterSheetPrivate
 		RowColumnCount = 3,
 	};
 
-	inline TArray<FAcUiListColumn> RowColumns()
+	/** The icon column's width, the kit's list icon size. */
+	inline constexpr float RowIconWidth = 24.0f;
+
+	/** Column's index in a row with or without the icon column. */
+	inline int32 RowCell(ERowColumn Column, bool bIcons)
+	{
+		return static_cast<int32>(Column) + (bIcons ? 1 : 0);
+	}
+
+	inline TArray<FAcUiListColumn> RowColumns(bool bIcons = false)
 	{
 		TArray<FAcUiListColumn> Columns;
-		Columns.SetNum(RowColumnCount);
-		Columns[RowName].FillWeight = 1.2f;
-		Columns[RowDetail].FillWeight = 1.4f;
-		Columns[RowValue].FixedWidth = 88.0f;
-		Columns[RowValue].Align = HAlign_Right;
-		Columns[RowValue].Kind = EAcUiCellKind::Number;
+		Columns.SetNum(RowColumnCount + (bIcons ? 1 : 0));
+		if (bIcons)
+		{
+			Columns[0].FixedWidth = RowIconWidth;
+			Columns[0].Kind = EAcUiCellKind::Icon;
+		}
+		Columns[RowCell(RowName, bIcons)].FillWeight = 1.2f;
+		Columns[RowCell(RowDetail, bIcons)].FillWeight = 1.4f;
+		FAcUiListColumn& Value = Columns[RowCell(RowValue, bIcons)];
+		Value.FixedWidth = 88.0f;
+		Value.Align = HAlign_Right;
+		Value.Kind = EAcUiCellKind::Number;
 		return Columns;
 	}
 

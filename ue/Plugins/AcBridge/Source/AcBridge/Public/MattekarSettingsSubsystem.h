@@ -172,6 +172,14 @@ public:
 	bool AnswerKeybindPreset(AcKeybindPresetPrompt::EAnswer Answer);
 	/** #3700: the prompt's Import: the keymap's bindings (Imported) for the account, the Classic preset for the machine. */
 	bool AnswerKeybindPreset(AcKeybindPresetPrompt::EAnswer Answer, const FAcInputBindingSet& Imported);
+	/**
+	 * #7636: the first-run theme picker's answer. Continue saves Style as the interface theme; Skip keeps the theme;
+	 * both mark the picker answered. Saves through ApplyDraft. False, saving nothing, when the draft is not settled or
+	 * the save fails.
+	 */
+	bool AnswerUiStyle(bool bContinue, EAcUiStyle Style);
+	/** #7636: Settings > Interface > Theme (the theme picker's Continue): previews at once, Apply keeps it. */
+	void SetDraftUiStyle(EAcUiStyle Value);
 	/** #3699: Settings > Controls' Reset to Modern / Reset to Classic: the preset's bindings in the draft. */
 	void ResetDraftBindingsToPreset(EAcInputPreset Preset);
 	/**

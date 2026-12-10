@@ -689,6 +689,13 @@ namespace AcCore
 		return Response;
 	}
 
+	std::filesystem::path GetActiveDatOverlayDirectory()
+	{
+		FOverlayRegistry& Registry = GetRegistry();
+		std::lock_guard<std::mutex> Lock(Registry.Mutex);
+		return Registry.bActive ? Registry.Files.front().Path.parent_path() : std::filesystem::path{};
+	}
+
 	std::filesystem::path MergeActiveDatOverlay(const std::filesystem::path& DatPath,
 		std::map<uint32_t, FDatEntry>& InOutEntries, std::unordered_map<uint32_t, uint64_t>& OutOffsets)
 	{

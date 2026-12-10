@@ -5,6 +5,8 @@
 #include "AcPreWorldScreenTestFixture.h"
 #include "AcBrightnessCalibration.h"
 #include "AcKeybindPresetPrompt.h"
+#include "AcUiPresentation.h"
+#include "AcUiTheme.h"
 #include "Components/TextBlock.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
@@ -784,6 +786,111 @@ bool FAcPreWorldKeybindPresetTest::RunTest(const FString& Parameters)
 	Press(EKeys::Enter);
 	TestTrue(TEXT("Enter imports"), !Screen->IsKeybindPresetOpen() &&
 		Screen->DescribeKeybindPreset().Contains(TEXT("answer=import")));
+	return true;
+}
+
+// #7636: the first-run theme picker at character select, after the keybind prompt. The editor never opens it by
+// itself; opened, it covers the frame with a card per theme and the live preview, the theme it opened on holds the
+// keyboard, the arrows move between the cards and buttons and a card takes its theme as it takes the focus (the
+// whole screen shows it through the session override), Escape is Skip, which puts the theme it opened on back, and
+// Use this theme keeps the picked one. Without a game instance nothing is saved (the test never reaches the player's
+// settings), so the override ends with each answer.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcPreWorldThemePickerTest,
+	"Mattekar.UI.PreWorld.ThemePicker",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcPreWorldThemePickerTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcPreWorldScreenTests;
+	using namespace AcPreWorldKeyboardTests;
+	if (!FSlateApplication::IsInitialized())
+	{
+		AddWarning(TEXT("No Slate application: the theme picker's keys are skipped"));
+		return true;
+	}
+	ExpectNoPlayerFocus(*this);
+	IConsoleVariable* Forced = IConsoleManager::Get().FindConsoleVariable(TEXT("ac.Ui.Style"));
+	const int32 ForcedBefore = Forced ? Forced->GetInt() : -1;
+	if (Forced)
+	{
+		Forced->Set(-1, ECVF_SetByConsole);
+	}
+	ON_SCOPE_EXIT
+	{
+		AcUiPresentation::SetUiStyleOverride(TOptional<EAcUiStyle>());
+		if (Forced)
+		{
+			Forced->Set(ForcedBefore, ECVF_SetByConsole);
+		}
+	};
+	FHudLayoutTestViewport Viewport;
+	UAcPreWorldScreen* Screen = MakeHostedScreen(*this, Viewport);
+	if (!Screen)
+	{
+		return false;
+	}
+	FAcUiSlateTestHost Host(Screen->TakeWidget(), FVector2D(1920.0, 1080.0));
+	ON_SCOPE_EXIT { static_cast<UWidget*>(Screen)->ReleaseSlateResources(true); };
+	UAcPreWorldDomain* Domain = FAcUiModelTestAccess::MakePreWorldDomain();
+	UAcPreWorldModel& Model = *Domain->GetModel();
+	PublishRoster(Model);
+	Screen->SetPreWorldDomain(Domain);
+	Host.Prepass();
+	const auto Focused = [Screen]() { return Screen->GetFocusedControlName(); };
+	const EAcUiStyle Saved = AcUiTheme::GetStyle();
+
+	TestFalse(TEXT("the editor does not open it by itself"), Screen->IsThemePickerOpen());
+	Screen->OpenKeybindPreset();
+	TestFalse(TEXT("not over the open keybind prompt"), Screen->OpenThemePicker());
+	Screen->AnswerKeybindPreset(AcKeybindPresetPrompt::EAnswer::Modern);
+	if (UWidget* FirstRow = Find<UWidget>(*Screen, TEXT("PreWorldRosterRow0")))
+	{
+		FirstRow->SetKeyboardFocus();
+	}
+	TestTrue(TEXT("it opens for tooling"), Screen->OpenThemePicker());
+	Host.Prepass();
+	TestTrue(TEXT("over the frame"), IsShown(*Screen, TEXT("PreWorldTheme")) && !IsShown(*Screen, TEXT("PreWorldFrame")));
+	TestTrue(TEXT("a card for each theme, each saying what it is"), IsShown(*Screen, TEXT("PreWorldThemeCard0Line")) &&
+		IsShown(*Screen, TEXT("PreWorldThemeCard1Line")) && IsShown(*Screen, TEXT("PreWorldThemeCard2Line")));
+	TestTrue(TEXT("beside the preview's windows and vitals"), IsShown(*Screen, TEXT("PreWorldThemeCharacterWindow")) &&
+		IsShown(*Screen, TEXT("PreWorldThemeMagicWindow")) && IsShown(*Screen, TEXT("PreWorldThemeVital0Bar")));
+	const FString SavedCard = FString::Printf(TEXT("PreWorldThemeCard%d"), static_cast<int32>(Saved));
+	TestEqual(TEXT("the theme in effect holds the keyboard"), Focused(), SavedCard);
+
+	// From Mattekar's card, Down is Colorful's: the screen shows it at once, and nothing is saved.
+	Screen->SelectThemePickerStyle(EAcUiStyle::Mattekar);
+	if (UWidget* Card = Find<UWidget>(*Screen, TEXT("PreWorldThemeCard0")))
+	{
+		Card->SetKeyboardFocus();
+	}
+	Press(EKeys::Down);
+	TestEqual(TEXT("Down: Colorful"), Focused(), FString(TEXT("PreWorldThemeCard1")));
+	TestEqual(TEXT("which the screen shows"), AcUiTheme::GetStyle(), EAcUiStyle::Colorful);
+	TestTrue(TEXT("through the session override"), AcUiPresentation::GetUiStyleOverride().IsSet());
+	const UAcUiButton* Colorful = Find<UAcUiButton>(*Screen, TEXT("PreWorldThemeCard1"));
+	TestTrue(TEXT("its card shows as chosen"), Colorful && Colorful->GetRole() == EAcUiButtonRole::Primary);
+	Press(EKeys::Down);
+	Press(EKeys::Down);
+	TestEqual(TEXT("past Classic: Use this theme"), Focused(), FString(TEXT("PreWorldThemeUse")));
+	TestEqual(TEXT("leaving Classic shown"), AcUiTheme::GetStyle(), EAcUiStyle::Classic);
+	Press(EKeys::Escape);
+	TestFalse(TEXT("Escape closes it"), Screen->IsThemePickerOpen());
+	TestTrue(TEXT("as Skip"), Screen->DescribeThemePicker().Contains(TEXT("answer=decline")));
+	TestEqual(TEXT("putting the theme it opened on back"), AcUiTheme::GetStyle(), Saved);
+	TestTrue(TEXT("the frame is back"), IsShown(*Screen, TEXT("PreWorldFrame")) && !IsShown(*Screen, TEXT("PreWorldTheme")));
+
+	TestTrue(TEXT("it reopens for tooling"), Screen->OpenThemePicker());
+	Host.Prepass();
+	TestTrue(TEXT("a pick for tooling"), Screen->SelectThemePickerStyle(EAcUiStyle::Classic));
+	if (UWidget* Use = Find<UWidget>(*Screen, TEXT("PreWorldThemeUse")))
+	{
+		Use->SetKeyboardFocus();
+	}
+	Press(EKeys::Enter);
+	TestFalse(TEXT("Enter on Use this theme closes it"), Screen->IsThemePickerOpen());
+	TestTrue(TEXT("with the picked theme"), Screen->DescribeThemePicker().Contains(TEXT("selected=classic answer=use")));
+	TestFalse(TEXT("unsaved without a game instance, so the preview ends"), AcUiPresentation::GetUiStyleOverride().IsSet());
 	return true;
 }
 

@@ -424,7 +424,7 @@ public:
 
 		TWeakPtr<FAcBiomeRenditionParticipant> WeakThis = AsShared();
 		Async(EAsyncExecution::ThreadPool,
-			[WeakThis, Operation, OperationKey, RelativeNames = MoveTemp(RelativeNames),
+			[WeakThis, Operation, OperationKey, Snapshot, RelativeNames = MoveTemp(RelativeNames),
 			 ExpectedSizes = MoveTemp(ExpectedSizes)]() mutable
 		{
 			Operation->ReadStartedCycles.Store(FPlatformTime::Cycles64());
@@ -436,7 +436,7 @@ public:
 			{
 				if (Operation->bCancelled.Load() ||
 					!FMattekarContentBootstrap::LoadLooseArtifact(
-						*RelativeNames[Index], ExpectedSizes[Index], Bytes[Index], Error))
+						Snapshot, *RelativeNames[Index], ExpectedSizes[Index], Bytes[Index], Error))
 				{
 					bLoaded = false;
 					break;

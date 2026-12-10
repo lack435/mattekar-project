@@ -1,0 +1,78 @@
+#include "AcBridgeSubsystem.h"
+
+#include "AcAssetLibrary.h"
+#include "AcAudioDomain.h"
+#include "AcCharacterPresentationDomain.h"
+#include "AcCore/AcDatOverlay.h"
+#include "AcPreWorldArt.h"
+#include "AcWorldStreamer.h"
+#include "Engine/GameInstance.h"
+#include "Engine/World.h"
+#include "MattekarContentBootstrap.h"
+#include "MattekarCursorSubsystem.h"
+#include "MattekarRenditionSubsystem.h"
+
+bool UAcBridgeSubsystem::SelectNativeSessionContent(const FString& DatDirectory, FString& OutError)
+{
+	const std::filesystem::path Overlay = AcCore::GetActiveDatOverlayDirectory();
+#if PLATFORM_WINDOWS
+	const FString OverlayDirectory(Overlay.c_str());
+#else
+	const FString OverlayDirectory(UTF8_TO_TCHAR(Overlay.c_str()));
+#endif
+	bool bChanged = false;
+	if (!FMattekarContentBootstrap::SelectSessionSource(DatDirectory, OverlayDirectory, bChanged, OutError))
+	{
+		return false;
+	}
+	if (!bChanged)
+	{
+		return true;
+	}
+
+	// Refresh the DAT-backed readers before notifying rendition participants of the new catalog.
+	UAcAssetLibrary* Assets = GetDomain<UAcAssetLibrary>();
+	UAcCharacterPresentationDomain* Characters = GetDomain<UAcCharacterPresentationDomain>();
+	UAcAudioDomain* Audio = GetDomain<UAcAudioDomain>();
+	if (Audio)
+	{
+		Audio->Deinitialize();
+	}
+	if (Characters)
+	{
+		Characters->Deinitialize();
+	}
+	if (Assets)
+	{
+		Assets->Deinitialize();
+		Assets->Initialize(*this);
+	}
+	if (Characters)
+	{
+		Characters->Initialize(*this);
+	}
+	if (UAcWorldStreamer* WorldStreaming = GetDomain<UAcWorldStreamer>())
+	{
+		WorldStreaming->ReloadLocalWorldData();
+	}
+	if (Audio)
+	{
+		Audio->Initialize(*this);
+	}
+	if (UGameInstance* GameInstance = GetWorld() ? GetWorld()->GetGameInstance() : nullptr)
+	{
+		if (UAcPreWorldArtSubsystem* Art = GameInstance->GetSubsystem<UAcPreWorldArtSubsystem>())
+		{
+			Art->ReloadLocalArt();
+		}
+		if (UMattekarCursorSubsystem* Cursor = GameInstance->GetSubsystem<UMattekarCursorSubsystem>())
+		{
+			Cursor->ReloadLocalArt();
+		}
+		if (UMattekarRenditionSubsystem* Rendition = GameInstance->GetSubsystem<UMattekarRenditionSubsystem>())
+		{
+			Rendition->RefreshInstalledLocalSource();
+		}
+	}
+	return true;
+}

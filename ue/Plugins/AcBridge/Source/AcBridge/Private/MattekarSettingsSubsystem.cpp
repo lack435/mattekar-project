@@ -614,7 +614,7 @@ bool UMattekarSettingsSubsystem::ValidateDeepLink(
 	if (CategoryId == TEXT("Interface"))
 	{
 		static const TSet<FName> Settings = {
-			NAME_None, TEXT("UiScale"), TEXT("WorldTooltipAnchor"), TEXT("ItemTooltipComparison"), TEXT("DungeonMapRevealAll"),
+			NAME_None, TEXT("UiScale"), TEXT("UiStyle"), TEXT("WorldTooltipAnchor"), TEXT("ItemTooltipComparison"), TEXT("DungeonMapRevealAll"),
 			TEXT("OriginalViewChatFontSize"), TEXT("FloatingCombatText"),
 			TEXT("FloatingCombatTextMisses"), TEXT("FloatingCombatTextHideSelfEvades"),
 			TEXT("FloatingCombatTextHideNoDamageTaken"), TEXT("FloatingCombatTextHideSelfResists"),

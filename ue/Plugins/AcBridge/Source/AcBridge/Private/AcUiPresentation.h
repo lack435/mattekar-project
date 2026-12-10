@@ -4,8 +4,10 @@
 #include "Misc/Optional.h"
 #include "Templates/Function.h"
 
+enum class EAcUiStyle : uint8;
+
 /**
- * The presentation settings every painter reads (ADR 0046 P3): High Contrast and Text Scale.
+ * The presentation settings every painter reads (ADR 0046 P3): High Contrast, Text Scale and (#7636) the theme.
  * Each read takes the session override first, then the player's saved setting.
  *
  * The session override exists for the UI tooling (`ac_ui theme op=contrast|text_scale|ui_scale`), so a
@@ -20,10 +22,17 @@ namespace AcUiPresentation
 	{
 		float TextScale = 1.0f;
 		bool bHighContrast = false;
+		/** EAcUiStyle's value. */
+		uint8 Style = 0;
 	};
 
 	bool IsHighContrast();
 	float GetTextScale();
+	/**
+	 * #7636: the interface theme in effect: the session override (the theme picker's preview), else the player's
+	 * saved setting. The ac.Ui.Style console variable, when set, wins over both (a developer's capture switch).
+	 */
+	EAcUiStyle GetUiStyle();
 	FSnapshot Capture();
 
 	/** Repaint every registered widget if the effective values now differ from Previous. */
@@ -34,6 +43,9 @@ namespace AcUiPresentation
 	void SetTextScaleOverride(TOptional<float> Value);
 	TOptional<bool> GetHighContrastOverride();
 	TOptional<float> GetTextScaleOverride();
+	/** #7636: the theme picker previews a theme here (never saved); no value ends the preview. Reloads the theme. */
+	void SetUiStyleOverride(TOptional<EAcUiStyle> Value);
+	TOptional<EAcUiStyle> GetUiStyleOverride();
 
 	/**
 	 * ADR 0046 P3 tooling (`ac_ui theme op=ui_scale`): the UI Scale in effect (the game layer's
@@ -54,4 +66,12 @@ namespace AcUiPresentation
 	 * the override may have set) to the player's new values.
 	 */
 	void ApplyPlayerSettings(TFunctionRef<void()> Apply);
+
+	/**
+	 * #7636: every automation test starts on the default (Mattekar) theme, whatever theme the developer saved: the
+	 * player's setting reads Mattekar in memory for the test's length (never saved), and its end puts the saved theme
+	 * back. Installed with the module; does nothing without dev automation tests.
+	 */
+	void InstallTestThemeHold();
+	void UninstallTestThemeHold();
 }

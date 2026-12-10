@@ -488,6 +488,22 @@ bool FAcFeedbackDecalHostReportTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the attachment keeps device recovery and publication"), OverlayExcerpt.Contains(
 		TEXT("device recovered at 3440x1440")) && OverlayExcerpt.EndsWith(TEXT("published first frame at 3440x1440")));
 	TestFalse(TEXT("arbitrary suffixes stay out"), OverlayExcerpt.Contains(TEXT("Friend")));
+
+	FAcNativeDecalSidecar PumpHost;
+	FAcNativeDecalReportTestAccess::Line(PumpHost, TEXT("Decal overlay progress: readbacks=40 published=2 mouse=0"));
+	FAcNativeDecalReportTestAccess::Line(PumpHost, TEXT("Decal overlay received mouse message 0x0201"));
+	FAcNativeDecalReportTestAccess::Line(PumpHost, TEXT("Decal window-message drain reached its budget: elapsed=12 ms"));
+	FAcNativeDecalReportTestAccess::Line(PumpHost, TEXT("Decal pump stalled in ring records: elapsed=5005 ms"));
+	FAcNativeDecalReportTestAccess::Line(PumpHost, TEXT("Decal pump waiting for filter ACManager"));
+	FAcNativeDecalReportTestAccess::Line(PumpHost, TEXT("Decal filter ACManager exceeded callback budget: elapsed=320 ms"));
+	FAcNativeDecalReportTestAccess::Line(PumpHost, TEXT("Decal overlay received mouse message 0x0201 x=20 y=42"));
+	const TArray<FString> PumpLines = PumpHost.GetReportLines();
+	TestEqual(TEXT("keep the pump observability lines without pointer coordinates"), PumpLines.Num(), 6);
+	const FString PumpExcerpt = FString::Join(PumpLines, TEXT("\n"));
+	TestTrue(TEXT("distinguish completed readbacks from published changes and input"), PumpExcerpt.Contains(
+		TEXT("readbacks=40 published=2 mouse=0")));
+	TestTrue(TEXT("capture the filter active at a stall"), PumpExcerpt.Contains(TEXT("waiting for filter ACManager")));
+	TestFalse(TEXT("arbitrary input suffix stays out"), PumpExcerpt.Contains(TEXT("x=20")));
 	return true;
 }
 

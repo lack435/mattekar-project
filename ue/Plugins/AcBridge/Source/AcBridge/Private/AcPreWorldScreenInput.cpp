@@ -38,6 +38,7 @@
 #include "MattekarSettingsSubsystem.h"
 #include "AcBrightnessCalibrationLayer.h"
 #include "AcKeybindPresetLayer.h"
+#include "AcUiThemePickerLayer.h"
 
 FReply UAcPreWorldScreen::NativeOnPreviewKeyDown(
 	const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
@@ -74,6 +75,12 @@ FReply UAcPreWorldScreen::NativeOnPreviewKeyDown(
 	if (IsKeybindPresetOpen())
 	{
 		return KeybindPreset->HandleKey(InKeyEvent)
+			? FReply::Handled() : Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
+	}
+	// The theme picker the same way (#7636): the arrows and Tab move between its cards and buttons.
+	if (IsThemePickerOpen())
+	{
+		return ThemePicker->HandleKey(InKeyEvent)
 			? FReply::Handled() : Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
 	}
 	if (bDeleteConfirmationOpen)
@@ -248,6 +255,12 @@ bool UAcPreWorldScreen::DismissForEscape()
 	if (IsKeybindPresetOpen())
 	{
 		KeybindPreset->AnswerDefault();
+		return true;
+	}
+	// Escape on the theme picker is Skip: the theme it opened on, kept, and not offered again (#7636).
+	if (IsThemePickerOpen())
+	{
+		ThemePicker->Answer(false);
 		return true;
 	}
 	if (bDeleteConfirmationOpen)

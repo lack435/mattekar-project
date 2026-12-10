@@ -2,6 +2,7 @@
 #include "MattekarContentBootstrapFiles.h"
 #include "MattekarContentBootstrapLog.h"
 #include "MattekarContentBootstrapRecords.h"
+#include "MattekarContentBootstrapSources.h"
 #include "MattekarContentBootstrapTypes.h"
 #include "MattekarContentBootstrapValidation.h"
 
@@ -22,13 +23,16 @@
 DEFINE_LOG_CATEGORY(LogMattekarContentBootstrap);
 
 static FMattekarLocalBootstrapSnapshot Snapshot;
-static TSet<FString> AcceptedLooseArtifacts;
 static bool bBootstrapAttempted = false;
+static FString LocalSourceParent;
+static FString InstalledBaseContentId;
 
 #if PLATFORM_WINDOWS
 static HANDLE ProcessLease = INVALID_HANDLE_VALUE;
 static HANDLE BaseLease = INVALID_HANDLE_VALUE;
 static TArray<HANDLE> MountedArtifactLeases;
+static TArray<HANDLE> KeyedSlotLeases;
+static TMap<FString, FMattekarLocalBootstrapSnapshot> KeyedSlotSnapshots;
 // Whether this process holds the Local lock exclusively (the activator: it may repair the
 // active pointer) or joined the shared lease another running game already holds.
 static bool bLocalLeaseExclusive = false;
@@ -110,7 +114,6 @@ static bool MountSet(const FString& SetRoot, const MattekarContentBootstrapPriva
 
 static void UnmountSetAfterFailedBootstrap(const FString& SetRoot, const MattekarContentBootstrapPrivate::FInstall& Install)
 {
-	AcceptedLooseArtifacts.Reset();
 #if PLATFORM_WINDOWS
 	for (HANDLE Handle : MountedArtifactLeases) { CloseHandle(Handle); }
 	MountedArtifactLeases.Reset();
@@ -218,11 +221,9 @@ static void PublishSnapshot(const FString& LocalRoot, const FString& SetRoot,
 	const MattekarContentBootstrapPrivate::FActive& Active, const MattekarContentBootstrapPrivate::FInstall& Install,
 	EMattekarLocalBootstrapState State, const FString& Diagnostic)
 {
-	AcceptedLooseArtifacts.Reset();
 	Snapshot.LooseArtifacts.Reset();
 	for (const MattekarContentBootstrapPrivate::FArtifactRow& Row : Install.Loose)
 	{
-		AcceptedLooseArtifacts.Add(Row.Name);
 		FMattekarLocalLooseArtifactSnapshot& Artifact =
 			Snapshot.LooseArtifacts.AddDefaulted_GetRef();
 		Artifact.SetRelativePath = Row.Name;
@@ -242,6 +243,125 @@ static void PublishSnapshot(const FString& LocalRoot, const FString& SetRoot,
 	Snapshot.AcceptedContainerCount = Install.Containers.Num();
 }
 
+#if PLATFORM_WINDOWS
+static void BootstrapLocalPointers(const FString& LocalRoot, const FString& ActivePath,
+	const FString& BackupPath, bool bKeyed)
+{
+	using namespace MattekarContentBootstrapPrivate;
+	FString Error;
+	FActive Active;
+	FInstall Install;
+	FString SetRoot;
+	bool bActiveValid = ValidatePointer(LocalRoot, ActivePath, Active, Install, SetRoot, Error) &&
+		ValidateAncestry(LocalRoot, Active, true, Error);
+	if (bActiveValid && bKeyed &&
+		(!Install.Containers.IsEmpty() || Install.BuiltAgainstBaseContentId != InstalledBaseContentId))
+	{
+		Error = TEXT("the Local DAT source must be cookless and match the installed Base");
+		bActiveValid = false;
+	}
+	bool bActiveMountFailed = false;
+	if (bActiveValid)
+	{
+		if (!MountSet(SetRoot, Install, Error))
+		{
+			UnmountSetAfterFailedBootstrap(SetRoot, Install);
+			bActiveMountFailed = true;
+		}
+		else if (DowngradeToProcessLease(Error))
+		{
+			PublishSnapshot(LocalRoot, SetRoot, Active, Install,
+				Install.Containers.IsEmpty()
+					? EMattekarLocalBootstrapState::AcceptedCookless
+					: EMattekarLocalBootstrapState::Mounted,
+				FString());
+			return;
+		}
+		else
+		{
+			UnmountSetAfterFailedBootstrap(SetRoot, Install);
+			Snapshot.State = EMattekarLocalBootstrapState::RepairRequired;
+			Snapshot.Diagnostic = Error;
+			return;
+		}
+	}
+	const FString ActiveFailure = bActiveMountFailed ? TEXT("active Local mount failed: ") + Error : Error;
+	if (!bLocalLeaseExclusive)
+	{
+		Snapshot.State = EMattekarLocalBootstrapState::RepairRequired;
+		Snapshot.Diagnostic = TEXT("active rejected while another Mattekar game holds the Local ")
+			TEXT("lease; close the other games and start again: ") + ActiveFailure;
+		return;
+	}
+	FActive Backup;
+	FInstall BackupInstall;
+	FString BackupSetRoot;
+	Error.Reset();
+	bool bBackupValid = ValidatePointer(LocalRoot, BackupPath, Backup, BackupInstall, BackupSetRoot, Error) &&
+		ValidateAncestry(LocalRoot, Backup, false, Error);
+	if (bBackupValid && bKeyed &&
+		(!BackupInstall.Containers.IsEmpty() || BackupInstall.BuiltAgainstBaseContentId != InstalledBaseContentId))
+	{
+		Error = TEXT("the backup Local DAT source must be cookless and match the installed Base");
+		bBackupValid = false;
+	}
+	if (bBackupValid && MountSet(BackupSetRoot, BackupInstall, Error))
+	{
+		if (RestorePointer(ActivePath, BackupPath, Error) && DowngradeToProcessLease(Error))
+		{
+			PublishSnapshot(LocalRoot, BackupSetRoot, Backup, BackupInstall,
+				bActiveMountFailed
+					? EMattekarLocalBootstrapState::ActiveMountFailedRolledBack
+					: EMattekarLocalBootstrapState::ActivePointerRecovered,
+				TEXT("active rejected and last-known-good restored: ") + ActiveFailure);
+			return;
+		}
+		UnmountSetAfterFailedBootstrap(BackupSetRoot, BackupInstall);
+	}
+	else if (bBackupValid)
+	{
+		UnmountSetAfterFailedBootstrap(BackupSetRoot, BackupInstall);
+	}
+	Snapshot.State = EMattekarLocalBootstrapState::RepairRequired;
+	Snapshot.Diagnostic = TEXT("active rejected: ") + ActiveFailure + TEXT("; backup rejected: ") + Error;
+}
+
+static bool BootstrapKeyedLocal(const FString& SourceKey, FString& OutError)
+{
+	if (const FMattekarLocalBootstrapSnapshot* Existing = KeyedSlotSnapshots.Find(SourceKey))
+	{
+		Snapshot = *Existing;
+		return true;
+	}
+	const FString LocalRoot = LocalSourceParent / SourceKey;
+	if (!MattekarContentBootstrapPrivate::ValidateNoReparseTree(LocalSourceParent, LocalRoot, OutError) ||
+		!AcquireLocalLease(LocalRoot, LocalRoot / TEXT("install.lock"), OutError))
+	{
+		return false;
+	}
+	FMattekarLocalBootstrapSnapshot Previous = MoveTemp(Snapshot);
+	Snapshot = {};
+	BootstrapLocalPointers(LocalRoot, LocalRoot / TEXT("active.json"), LocalRoot / TEXT("active.backup.json"), true);
+	if (!Snapshot.HasAcceptedLocal())
+	{
+		OutError = Snapshot.Diagnostic;
+		Snapshot = MoveTemp(Previous);
+		CloseHandle(ProcessLease);
+		ProcessLease = INVALID_HANDLE_VALUE;
+		return false;
+	}
+	KeyedSlotSnapshots.Add(SourceKey, Snapshot);
+	// Readers that captured a previous generation can finish against its immutable set.
+	KeyedSlotLeases.Add(ProcessLease);
+	KeyedSlotLeases.Append(MountedArtifactLeases);
+	MountedArtifactLeases.Reset();
+	ProcessLease = INVALID_HANDLE_VALUE;
+	UE_LOG(LogMattekarContentBootstrap, Display, TEXT("[Local DAT source] %s uses %s"),
+		*SourceKey, *Snapshot.ContentId);
+	return true;
+}
+#endif
+
 static void Bootstrap()
 {
 	check(IsInGameThread());
@@ -258,7 +378,6 @@ static void Bootstrap()
 		return;
 	}
 	Snapshot = {};
-	AcceptedLooseArtifacts.Reset();
 	const FString ContentRoot = FMattekarContentBootstrap::GetInstalledContentRoot();
 	FString LocalRoot;
 	FString Error;
@@ -304,7 +423,6 @@ static void Bootstrap()
 #endif
 	};
 	const bool bHasPointer = PathArtifactExists(ActivePath) || PathArtifactExists(BackupPath);
-	FString BaseContentId;
 #if PLATFORM_WINDOWS
 	const FString RenditionRoot = FPaths::Combine(
 		ContentRoot, TEXT("Mattekar/Rendition"));
@@ -325,13 +443,30 @@ static void Bootstrap()
 			"pending Base install transaction requires installer recovery before launch");
 		return;
 	}
-	if (!MattekarContentBootstrapPrivate::ValidateBaseIdentity(BaseContentId, Error))
+	if (!MattekarContentBootstrapPrivate::ValidateBaseIdentity(InstalledBaseContentId, Error))
 	{
 		Snapshot.State = EMattekarLocalBootstrapState::RepairRequired;
 		Snapshot.Diagnostic = Error;
 		return;
 	}
 #if PLATFORM_WINDOWS
+	if (MattekarContentBootstrapPrivate::HasLocalSourceIndex(LocalRoot))
+	{
+		LocalSourceParent = LocalRoot;
+		FString SourceKey;
+		if (LegacyFileCount != 0)
+		{
+			Error = TEXT("fixed-path Local files coexist with the DAT source index; run installer repair");
+		}
+		else if (MattekarContentBootstrapPrivate::ReadLocalSourceKey(LocalRoot, {}, {}, SourceKey, Error) &&
+			BootstrapKeyedLocal(SourceKey, Error))
+		{
+			return;
+		}
+		Snapshot.State = EMattekarLocalBootstrapState::RepairRequired;
+		Snapshot.Diagnostic = MoveTemp(Error);
+		return;
+	}
 	if (!AcquireLocalLease(LocalRoot, FPaths::Combine(LocalRoot, TEXT("install.lock")), Error))
 	{
 		Snapshot.State = EMattekarLocalBootstrapState::RepairRequired;
@@ -387,76 +522,7 @@ static void Bootstrap()
 		return;
 	}
 #if PLATFORM_WINDOWS
-	MattekarContentBootstrapPrivate::FActive Active;
-	MattekarContentBootstrapPrivate::FInstall Install;
-	FString SetRoot;
-	bool bActiveValid = MattekarContentBootstrapPrivate::ValidatePointer(
-		LocalRoot, ActivePath, Active, Install, SetRoot, Error) &&
-		MattekarContentBootstrapPrivate::ValidateAncestry(LocalRoot, Active, true, Error);
-	bool bActiveMountFailed = false;
-	if (bActiveValid)
-	{
-		if (!MountSet(SetRoot, Install, Error))
-		{
-			UnmountSetAfterFailedBootstrap(SetRoot, Install);
-			bActiveMountFailed = true;
-		}
-		else if (DowngradeToProcessLease(Error))
-		{
-			PublishSnapshot(LocalRoot, SetRoot, Active, Install,
-				Install.Containers.Num() == 0
-					? EMattekarLocalBootstrapState::AcceptedCookless
-					: EMattekarLocalBootstrapState::Mounted,
-				FString());
-			return;
-		}
-		else
-		{
-			UnmountSetAfterFailedBootstrap(SetRoot, Install);
-			Snapshot.State = EMattekarLocalBootstrapState::RepairRequired;
-			Snapshot.Diagnostic = Error;
-			return;
-		}
-	}
-	const FString ActiveFailure = bActiveMountFailed
-		? TEXT("active Local mount failed: ") + Error
-		: Error;
-	if (!bLocalLeaseExclusive)
-	{
-		// Restoring the last-known-good pointer writes; a game that joined another running
-		// game's shared lease never does. The first game repairs it when it starts alone.
-		Snapshot.State = EMattekarLocalBootstrapState::RepairRequired;
-		Snapshot.Diagnostic = TEXT("active rejected while another Mattekar game holds the Local ")
-			TEXT("lease; close the other games and start again: ") + ActiveFailure;
-		return;
-	}
-	MattekarContentBootstrapPrivate::FActive Backup;
-	MattekarContentBootstrapPrivate::FInstall BackupInstall;
-	FString BackupSetRoot;
-	Error.Reset();
-	bool bBackupValid =
-		MattekarContentBootstrapPrivate::ValidatePointer(LocalRoot, BackupPath, Backup, BackupInstall, BackupSetRoot, Error) &&
-		MattekarContentBootstrapPrivate::ValidateAncestry(LocalRoot, Backup, false, Error);
-	if (bBackupValid && MountSet(BackupSetRoot, BackupInstall, Error))
-	{
-		if (MattekarContentBootstrapPrivate::RestorePointer(ActivePath, BackupPath, Error) && DowngradeToProcessLease(Error))
-		{
-			PublishSnapshot(LocalRoot, BackupSetRoot, Backup, BackupInstall,
-				bActiveMountFailed
-					? EMattekarLocalBootstrapState::ActiveMountFailedRolledBack
-					: EMattekarLocalBootstrapState::ActivePointerRecovered,
-				TEXT("active rejected and last-known-good restored: ") + ActiveFailure);
-			return;
-		}
-		UnmountSetAfterFailedBootstrap(BackupSetRoot, BackupInstall);
-	}
-	else if (bBackupValid)
-	{
-		UnmountSetAfterFailedBootstrap(BackupSetRoot, BackupInstall);
-	}
-	Snapshot.State = EMattekarLocalBootstrapState::RepairRequired;
-	Snapshot.Diagnostic = TEXT("active rejected: ") + ActiveFailure +
-		TEXT("; backup rejected: ") + Error;
+	BootstrapLocalPointers(LocalRoot, ActivePath, BackupPath, false);
 #endif
 }
 
@@ -474,6 +540,39 @@ const FMattekarLocalBootstrapSnapshot& FMattekarContentBootstrap::GetSnapshot()
 {
 	Bootstrap();
 	return Snapshot;
+}
+
+bool FMattekarContentBootstrap::SelectSessionSource(const FString& DatDirectory,
+	const FString& OverlayDirectory, bool& bOutChanged, FString& OutError)
+{
+	Bootstrap();
+	bOutChanged = false;
+	OutError.Reset();
+#if PLATFORM_WINDOWS
+	if (!LocalSourceParent.IsEmpty())
+	{
+		FString Key;
+		if (!MattekarContentBootstrapPrivate::ReadLocalSourceKey(
+			LocalSourceParent, DatDirectory, OverlayDirectory, Key, OutError))
+		{
+			return false;
+		}
+		if (Key.IsEmpty())
+		{
+			OutError = TEXT("Run Mattekar Setup to prepare local content for this DAT folder.");
+			return false;
+		}
+		if (!Snapshot.HasAcceptedLocal() || Snapshot.LocalRoot != LocalSourceParent / Key)
+		{
+			if (!BootstrapKeyedLocal(Key, OutError))
+			{
+				return false;
+			}
+			bOutChanged = true;
+		}
+	}
+#endif
+	return true;
 }
 
 bool FMattekarContentBootstrap::IsCooklessFirstEditorLaunch()
@@ -494,7 +593,7 @@ FString FMattekarContentBootstrap::ResolveLooseArtifact(const TCHAR* RelativeNam
 	const FString Relative(RelativeName ? RelativeName : TEXT(""));
 	if (Snapshot.HasAcceptedLocal())
 	{
-		if (!MattekarContentBootstrapPrivate::IsPortableRelative(Relative) || !AcceptedLooseArtifacts.Contains(Relative))
+		if (!MattekarContentBootstrapPrivate::IsPortableRelative(Relative) || !Snapshot.FindLooseArtifact(Relative))
 		{
 			return FString();
 		}
@@ -514,6 +613,7 @@ FString FMattekarContentBootstrap::ResolveLooseArtifact(const TCHAR* RelativeNam
 }
 
 bool FMattekarContentBootstrap::LoadLooseArtifact(
+	const FMattekarLocalBootstrapSnapshot& SelectedSnapshot,
 	const TCHAR* RelativeName,
 	uint64 MaximumBytes,
 	TArray<uint8>& OutBytes,
@@ -521,26 +621,17 @@ bool FMattekarContentBootstrap::LoadLooseArtifact(
 {
 	OutBytes.Reset();
 	OutError.Reset();
-	// Bootstrap publishes these immutable values on the game thread before participant
-	// preparation dispatches this worker-safe read. Never enter Bootstrap() from a worker.
-	if (!bBootstrapAttempted)
-	{
-		OutError = TEXT("loose artifact bootstrap snapshot has not been published");
-		return false;
-	}
 	const FString Relative(RelativeName ? RelativeName : TEXT(""));
-	const FMattekarLocalLooseArtifactSnapshot* Artifact =
-		Snapshot.FindLooseArtifact(Relative);
-	if (!Snapshot.HasAcceptedLocal() || !MattekarContentBootstrapPrivate::IsPortableRelative(Relative) ||
-		!AcceptedLooseArtifacts.Contains(Relative) || Artifact == nullptr ||
-		Artifact->Bytes > MaximumBytes)
+	const FMattekarLocalLooseArtifactSnapshot* Artifact = SelectedSnapshot.FindLooseArtifact(Relative);
+	if (!SelectedSnapshot.HasAcceptedLocal() || !MattekarContentBootstrapPrivate::IsPortableRelative(Relative) ||
+		!Artifact || Artifact->Bytes > MaximumBytes)
 	{
 		OutError = TEXT("loose artifact is not admitted or exceeds its read bound");
 		return false;
 	}
-	const FString Candidate = FPaths::Combine(Snapshot.SetRoot, Relative);
+	const FString Candidate = FPaths::Combine(SelectedSnapshot.SetRoot, Relative);
 	return MattekarContentBootstrapPrivate::LoadVerifiedLooseArtifact(
-		Snapshot.SetRoot, Candidate, Artifact->Bytes, Artifact->Sha256,
+		SelectedSnapshot.SetRoot, Candidate, Artifact->Bytes, Artifact->Sha256,
 		MaximumBytes, OutBytes, OutError);
 }
 

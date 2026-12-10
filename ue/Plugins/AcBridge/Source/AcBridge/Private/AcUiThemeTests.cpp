@@ -1,3 +1,4 @@
+#include "AcUiPresentation.h"
 #include "AcUiTheme.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -141,18 +142,18 @@ bool FAcUiThemePartialFileTest::RunTest(const FString& Parameters)
 
 	// A header from a newer schema loads the keys this build knows, says so, and only notes
 	// the keys it predates.
-	AddExpectedMessage(TEXT("Theme: newer.json is schema version 12"),
+	AddExpectedMessage(TEXT("Theme: newer.json is schema version 13"),
 		ELogVerbosity::Display, EAutomationExpectedMessageFlags::Contains, 1, false);
 	AddExpectedMessage(TEXT("Theme: newer.json unknown key 'color.later' ignored"),
 		ELogVerbosity::Display, EAutomationExpectedMessageFlags::Contains, 1, false);
 	AddExpectedMessage(TEXT("Theme: newer.json unknown group 'metric' ignored"),
 		ELogVerbosity::Display, EAutomationExpectedMessageFlags::Contains, 1, false);
 	const TSharedRef<const FAcUiResolvedTheme> Newer = AcUiTheme::Resolve(
-		TEXT("{\"schema\":\"mattekar.ui.theme\",\"version\":12,"
+		TEXT("{\"schema\":\"mattekar.ui.theme\",\"version\":13,"
 			"\"color\":{\"text\":\"#010203\",\"later\":\"#ffffff\"},\"metric\":{\"gap\":4}}"),
 		FString(), TEXT("newer.json"));
 	TestTrue(TEXT("a newer version loads"), Newer->bFileLoaded);
-	TestEqual(TEXT("its file version is reported"), Newer->FileVersion, 12);
+	TestEqual(TEXT("its file version is reported"), Newer->FileVersion, 13);
 	TestEqual(TEXT("its known keys apply"), Newer->Get(TEXT("color.text"), false),
 		FLinearColor(FColor(1, 2, 3)));
 	return true;
@@ -161,8 +162,8 @@ bool FAcUiThemePartialFileTest::RunTest(const FString& Parameters)
 // Schema version 3 (P3-04) adds control.placeholder and control.fieldEdge, version 4 (P3-08) the
 // document group, version 5 (P3-20b) the slot group, version 6 (P3-27c) the chat group, version 7
 // (#2409) the damage group, version 8 (#3225) document.selection, version 9 color.textHighlight (Chat's selection), and
-// version 10 color.portal (the portal badges), and version 11 color.lifestone (the dungeon map's lifestones). The shipped
-// file is version 11; a version 1 to 10 file still loads whole,
+// version 10 color.portal (the portal badges), and version 11 color.lifestone (the dungeon map's lifestones), and version 12 the window group (#7636). The shipped
+// file is version 12; a version 1 to 11 file still loads whole,
 // and the tokens it predates keep their built-in
 // values without a warning.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcUiThemeVersionsTest,
@@ -172,10 +173,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcUiThemeVersionsTest,
 bool FAcUiThemeVersionsTest::RunTest(const FString& Parameters)
 {
 	(void)Parameters;
-	TestEqual(TEXT("this build reads schema version 11"), AcUiTheme::SchemaVersion, 11);
+	TestEqual(TEXT("this build reads schema version 12"), AcUiTheme::SchemaVersion, 12);
 	const TSharedRef<const FAcUiResolvedTheme> Shipped = AcUiTheme::LoadFromDisk();
 	TestTrue(TEXT("the shipped theme loads"), Shipped->bFileLoaded);
-	TestEqual(TEXT("as version 11"), Shipped->FileVersion, 11);
+	TestEqual(TEXT("as version 12"), Shipped->FileVersion, 12);
 	TestEqual(TEXT("rejecting nothing"), Shipped->Rejected.Num(), 0);
 	const TSharedRef<const FAcUiResolvedTheme> Defaults = AcUiTheme::Resolve(FString(), FString(), TEXT("defaults"));
 	const TCHAR* const Version3Tokens[] = {TEXT("control.placeholder"), TEXT("control.fieldEdge")};
@@ -581,7 +582,7 @@ bool FAcUiThemeLibraryTest::RunTest(const FString& Parameters)
 {
 	(void)Parameters;
 	const FLinearColor Magenta(1.0f, 0.0f, 1.0f, 1.0f);
-	TestEqual(TEXT("schema version"), UAcUiThemeLibrary::GetThemeSchemaVersion(), 11);
+	TestEqual(TEXT("schema version"), UAcUiThemeLibrary::GetThemeSchemaVersion(), 12);
 	TestEqual(TEXT("a token resolves as AcTextStyle paints it"),
 		UAcUiThemeLibrary::GetThemeColor(TEXT("color.text"), Magenta), AcTextStyle::Text());
 	TestEqual(TEXT("a meter token resolves"),
@@ -660,6 +661,75 @@ bool FAcUiThemePanelOpacityTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("clearing it restores the theme's alpha"), AcUiTheme::Get().Get(TEXT("color.panel"), false).A,
 		Theme->Get(TEXT("color.panel"), false).A);
 	TestEqual(TEXT("and repaints the open panel"), FrameFill().A, Theme->Get(TEXT("color.panel"), bHighContrast).A);
+	return true;
+}
+
+// #7636: each interface theme reads its style document over the shipped theme. Mattekar reads none (every
+// window's accent is color.accent's horn); Colorful gives each window its own accent and a brighter green; Classic
+// reads its own palette. The shipped theme's values are unchanged by the switch.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcUiThemeStyleTest,
+	"Mattekar.UI.Theme.StyleSwitch",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcUiThemeStyleTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	const TSharedRef<const FAcUiResolvedTheme> Mattekar = AcUiTheme::LoadFromDisk(EAcUiStyle::Mattekar);
+	const TSharedRef<const FAcUiResolvedTheme> Colorful = AcUiTheme::LoadFromDisk(EAcUiStyle::Colorful);
+	const TSharedRef<const FAcUiResolvedTheme> Classic = AcUiTheme::LoadFromDisk(EAcUiStyle::Classic);
+	TestEqual(TEXT("Mattekar's window accents are its horn"), Mattekar->Get(TEXT("window.magic"), false),
+		Mattekar->Get(TEXT("color.accent"), false));
+	TestNotEqual(TEXT("Colorful gives Magic its own accent"), Colorful->Get(TEXT("window.magic"), false),
+		Colorful->Get(TEXT("window.inventory"), false));
+	TestNotEqual(TEXT("and a brighter green for a buffed value"), Colorful->Get(TEXT("color.positive"), false),
+		Mattekar->Get(TEXT("color.positive"), false));
+	TestEqual(TEXT("keeping the rest of the shipped theme"), Colorful->Get(TEXT("color.panel"), false),
+		Mattekar->Get(TEXT("color.panel"), false));
+	TestNotEqual(TEXT("Classic reads its own palette"), Classic->Get(TEXT("color.accent"), false),
+		Mattekar->Get(TEXT("color.accent"), false));
+	TestEqual(TEXT("no style file rejects a value"), Colorful->Rejected.Num() + Classic->Rejected.Num(), 0);
+	TestEqual(TEXT("the file version stays the shipped file's"), Classic->FileVersion, Mattekar->FileVersion);
+	return true;
+}
+
+// #7636: the theme in effect follows the session override (the picker's preview) over the player's setting, repaints
+// at once, and a Settings apply ends the override.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcUiThemeStyleOverrideTest,
+	"Mattekar.UI.Theme.StyleOverride",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcUiThemeStyleOverrideTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	IConsoleVariable* Forced = IConsoleManager::Get().FindConsoleVariable(TEXT("ac.Ui.Style"));
+	const int32 ForcedBefore = Forced ? Forced->GetInt() : -1;
+	UMattekarPlayerSettings* Settings = UMattekarPlayerSettings::Get();
+	const EAcUiStyle SavedBefore = Settings->GetUiStyle();
+	ON_SCOPE_EXIT
+	{
+		AcUiPresentation::SetUiStyleOverride(TOptional<EAcUiStyle>());
+		UMattekarPlayerSettings::Get()->SetUiStyle(SavedBefore);
+		if (Forced)
+		{
+			Forced->Set(ForcedBefore, ECVF_SetByConsole);
+		}
+		AcUiTheme::Reload();
+	};
+	if (Forced)
+	{
+		Forced->Set(-1, ECVF_SetByConsole);
+	}
+	Settings->SetUiStyle(EAcUiStyle::Mattekar);
+	AcUiTheme::Reload();
+	const FLinearColor MattekarPositive = AcUiTheme::Get().Get(TEXT("color.positive"), false);
+	AcUiPresentation::SetUiStyleOverride(EAcUiStyle::Colorful);
+	TestEqual(TEXT("the preview is the theme in effect"), AcUiTheme::GetStyle(), EAcUiStyle::Colorful);
+	TestNotEqual(TEXT("and its colours are applied at once"), AcUiTheme::Get().Get(TEXT("color.positive"), false),
+		MattekarPositive);
+	TestEqual(TEXT("the saved theme is untouched"), Settings->GetUiStyle(), EAcUiStyle::Mattekar);
+	AcUiPresentation::ApplyPlayerSettings([Settings]() { Settings->SetUiStyle(EAcUiStyle::Classic); });
+	TestFalse(TEXT("an apply ends the preview"), AcUiPresentation::GetUiStyleOverride().IsSet());
+	TestEqual(TEXT("and the applied theme is in effect"), AcUiTheme::GetStyle(), EAcUiStyle::Classic);
 	return true;
 }
 

@@ -40,6 +40,8 @@
 #include "AcBrightnessCalibrationLayer.h"
 #include "AcInputActionCatalog.h"
 #include "AcKeybindPresetLayer.h"
+#include "AcUiTheme.h"
+#include "AcUiThemePickerLayer.h"
 #include "AcRetailKeymap.h"
 #include "AcSettingsModel.h"
 #include "Misc/App.h"
@@ -212,6 +214,7 @@ void UAcPreWorldScreen::NativeTick(
 	UpdateFocusStyles();
 	OfferBrightnessCalibrationIfDue();
 	OfferKeybindPresetIfDue();
+	OfferThemePickerIfDue();
 	if (BrightnessCalibration)
 	{
 		BrightnessCalibration->Tick();
@@ -248,7 +251,7 @@ void UAcPreWorldScreen::OfferBrightnessCalibrationIfDue()
 
 bool UAcPreWorldScreen::OpenBrightnessCalibration()
 {
-	if (!BrightnessCalibration || IsKeybindPresetOpen())
+	if (!BrightnessCalibration || IsKeybindPresetOpen() || IsThemePickerOpen())
 	{
 		return false;
 	}
@@ -333,7 +336,7 @@ void UAcPreWorldScreen::OfferKeybindPresetIfDue()
 
 bool UAcPreWorldScreen::OpenKeybindPreset()
 {
-	if (!KeybindPreset || IsBrightnessCalibrationOpen())
+	if (!KeybindPreset || IsBrightnessCalibrationOpen() || IsThemePickerOpen())
 	{
 		return false;
 	}
@@ -379,6 +382,71 @@ bool UAcPreWorldScreen::IsKeybindPresetOpen() const
 FString UAcPreWorldScreen::DescribeKeybindPreset() const
 {
 	return KeybindPreset ? KeybindPreset->Describe() : FString();
+}
+
+void UAcPreWorldScreen::OfferThemePickerIfDue()
+{
+	if (bThemePickerOffered || !ThemePicker)
+	{
+		return;
+	}
+	const UAcPreWorldModel* Model = Domain ? Domain->GetModel() : nullptr;
+	UGameInstance* GameInstance = GetGameInstance();
+	const UMattekarSettingsSubsystem* Settings =
+		GameInstance ? GameInstance->GetSubsystem<UMattekarSettingsSubsystem>() : nullptr;
+	if (!Model || !Settings)
+	{
+		return;
+	}
+	const UMattekarPlayerSettings* PlayerSettings = GetDefault<UMattekarPlayerSettings>();
+	AcUiThemePicker::FGate Gate;
+	Gate.Mode = Model->GetMode();
+	Gate.bRosterReady = !IsWaitingState(Model) && !Model->IsStale() && !bDeleteConfirmationOpen;
+	Gate.bChosen = PlayerSettings->IsUiStyleChosen();
+	Gate.bSettingsIdle = Settings->IsDraftSettled();
+	// As the calibration's: only a player's character select offers it by itself (tooling opens it anywhere).
+	Gate.bAutoOpenAllowed = !GIsEditor && !FApp::IsUnattended();
+	Gate.bKeybindPromptDone = PlayerSettings->IsKeybindPresetChosen() && !IsKeybindPresetOpen()
+		&& !IsBrightnessCalibrationOpen();
+	if (AcUiThemePicker::ShouldOffer(Gate))
+	{
+		OpenThemePicker();
+	}
+}
+
+bool UAcPreWorldScreen::OpenThemePicker()
+{
+	if (!ThemePicker || IsBrightnessCalibrationOpen() || IsKeybindPresetOpen())
+	{
+		return false;
+	}
+	bThemePickerOffered = true;
+	if (!ThemePicker->IsOpen())
+	{
+		// It opens on the theme in effect (the saved one, or a tooling override).
+		ThemePicker->Open(AcUiTheme::GetStyle());
+	}
+	return ThemePicker->IsOpen();
+}
+
+bool UAcPreWorldScreen::SelectThemePickerStyle(EAcUiStyle Style)
+{
+	return IsThemePickerOpen() && ThemePicker->Select(Style);
+}
+
+bool UAcPreWorldScreen::AnswerThemePicker(bool bContinue)
+{
+	return IsThemePickerOpen() && ThemePicker->Answer(bContinue);
+}
+
+bool UAcPreWorldScreen::IsThemePickerOpen() const
+{
+	return ThemePicker && ThemePicker->IsOpen();
+}
+
+FString UAcPreWorldScreen::DescribeThemePicker() const
+{
+	return ThemePicker ? ThemePicker->Describe() : FString();
 }
 
 void UAcPreWorldScreen::UpdateFocusStyles()

@@ -8,6 +8,8 @@ from PIL import Image
 
 REFERENCE_SIZE = 512
 BOARD_CELL = 256
+# The Character window icons' black ground: the darkest pixels of their art stay above it.
+DARK_SURROUND = 24
 
 
 def _premultiplied(image):
@@ -27,6 +29,31 @@ def resize(image, size, method=Image.LANCZOS):
     pre = _premultiplied(image)
     channels = [np.asarray(Image.fromarray(pre[..., c]).resize((size, size), method)) for c in range(4)]
     return _unpremultiplied(np.stack(channels, -1))
+
+
+def clear_dark_surround(image, threshold=DARK_SURROUND):
+    """The icon with the near-black ground around it made transparent: every pixel at most threshold in every
+    channel that the tile's edge reaches through such pixels (4-connected). The Character window's skill, attribute
+    and vital icons are opaque, their sphere or disc on black (#7662); keyed, they are judged and drawn like the
+    keyed item icons. An icon already transparent at its edge is returned as it is."""
+    pixels = np.asarray(image.convert('RGBA')).copy()
+    dark = (pixels[..., 3] == 255) & (pixels[..., :3].max(-1) <= threshold)
+    height, width = dark.shape
+    border = [(y, x) for y in range(height) for x in (0, width - 1)] + [(y, x) for x in range(width) for y in (0, height - 1)]
+    if (pixels[..., 3] == 0).any() or not any(dark[cell] for cell in border):
+        return image.convert('RGBA')
+    reached = np.zeros_like(dark)
+    stack = [cell for cell in border if dark[cell]]
+    for cell in stack:
+        reached[cell] = True
+    while stack:
+        y, x = stack.pop()
+        for ny, nx in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
+            if 0 <= ny < height and 0 <= nx < width and dark[ny, nx] and not reached[ny, nx]:
+                reached[ny, nx] = True
+                stack.append((ny, nx))
+    pixels[reached] = 0
+    return Image.fromarray(pixels, 'RGBA')
 
 
 def soft_reference(retail):
