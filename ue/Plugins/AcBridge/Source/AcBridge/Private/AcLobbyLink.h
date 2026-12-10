@@ -38,6 +38,7 @@ struct FAcLobbyLoginRequest
 	FString Account;
 	FString Password;
 	FString Character;
+	FString DatDirectory;
 	/** Ask the host to load Decal into the client (the optional DECAL field, ADR 0054 "Decal"). */
 	bool bLoadDecal = false;
 };

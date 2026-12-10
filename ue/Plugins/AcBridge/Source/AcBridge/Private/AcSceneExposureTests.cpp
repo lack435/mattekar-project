@@ -8,6 +8,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ConfigCacheIni.h"
+#include "UObject/Package.h"
 
 #include <limits>
 
@@ -621,6 +622,53 @@ bool FAcAutoExposureSettingsTest::RunTest(const FString&)
 	TestTrue(TEXT("older config without the key uses the enabled default"), Settings->GetAutoExposureEnabled());
 	Model->SetDefaultsDraft();
 	TestTrue(TEXT("Reset to defaults enables adaptation"), Model->GetDraft().bAutoExposureEnabled);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcEffectBlindMeterTest,
+	"Mattekar.Lighting.Exposure.DungeonMeterIgnoresEffects",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcEffectBlindMeterTest::RunTest(const FString&)
+{
+	IConsoleVariable* IgnoreMaterials = IConsoleManager::Get().FindConsoleVariable(TEXT("r.AutoExposure.IgnoreMaterials"));
+	if (!TestNotNull(TEXT("the engine's illuminance metering cvar exists"), IgnoreMaterials))
+	{
+		return false;
+	}
+	// A value typed at the console would win over the hold; set it aside for the test.
+	const bool bHadConsoleLayer = (IgnoreMaterials->GetFlags() & ECVF_SetByMask) == ECVF_SetByConsole;
+	const FString ConsoleValue = IgnoreMaterials->GetString();
+	if (bHadConsoleLayer)
+	{
+		IgnoreMaterials->Unset(ECVF_SetByConsole);
+	}
+	// Two stand-in owners, as two PIE worlds' lighting controllers would be; only their addresses matter.
+	const UObject& WorldA = *GetTransientPackage();
+	const UObject& WorldB = *UObject::StaticClass();
+	AcSceneExposure::ApplyEffectBlindMeter(WorldA, EAcExposureZone::Surface);
+	AcSceneExposure::ApplyEffectBlindMeter(WorldB, EAcExposureZone::Surface);
+	const bool bBefore = IgnoreMaterials->GetBool();
+	const int32 BeforeSetBy = IgnoreMaterials->GetFlags() & ECVF_SetByMask;
+
+	AcSceneExposure::ApplyEffectBlindMeter(WorldA, EAcExposureZone::Dungeon);
+	TestTrue(TEXT("a dungeon meters the opaque lighting, not the effects"), IgnoreMaterials->GetBool());
+	AcSceneExposure::ApplyEffectBlindMeter(WorldA, EAcExposureZone::Surface);
+	TestEqual(TEXT("the surface gets the engine's metering back"), IgnoreMaterials->GetBool(), bBefore);
+	TestEqual(TEXT("the release restores the priority, not just the value"),
+		IgnoreMaterials->GetFlags() & ECVF_SetByMask, BeforeSetBy);
+
+	AcSceneExposure::ApplyEffectBlindMeter(WorldA, EAcExposureZone::Dungeon);
+	AcSceneExposure::ApplyEffectBlindMeter(WorldB, EAcExposureZone::Dungeon);
+	AcSceneExposure::ApplyEffectBlindMeter(WorldA, EAcExposureZone::Surface);
+	TestTrue(TEXT("one world leaving its dungeon leaves another world's hold"), IgnoreMaterials->GetBool());
+	AcSceneExposure::ApplyEffectBlindMeter(WorldB, EAcExposureZone::Surface);
+	TestEqual(TEXT("the last world leaving gives the cvar back"), IgnoreMaterials->GetBool(), bBefore);
+
+	if (bHadConsoleLayer)
+	{
+		IgnoreMaterials->Set(*ConsoleValue, ECVF_SetByConsole);
+	}
 	return true;
 }
 

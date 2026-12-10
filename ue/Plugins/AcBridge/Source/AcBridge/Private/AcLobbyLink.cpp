@@ -134,6 +134,10 @@ bool AcLobbyLinkCodec::EncodeLogin(const FAcLobbyLoginRequest& Request, TArray<u
 	AcLobbyAddField(Writer, AC_LOBBY_FIELD_EMULATOR, AcLobbyStore::EmulatorKey(Request.Emulator));
 	AcLobbyAddField(Writer, AC_LOBBY_FIELD_ACCOUNT, Request.Account);
 	AcLobbyAddField(Writer, AC_LOBBY_FIELD_PASSWORD, Request.Password);
+	if (!Request.DatDirectory.IsEmpty())
+	{
+		AcLobbyAddField(Writer, AC_LOBBY_FIELD_DAT_DIRECTORY, Request.DatDirectory);
+	}
 	if (Request.bLoadDecal)
 	{
 		AcLobbyAddField(Writer, AC_LOBBY_FIELD_DECAL, TEXT("1"));

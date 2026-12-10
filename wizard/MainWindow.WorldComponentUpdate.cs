@@ -16,7 +16,6 @@ public partial class MainWindow
         string version = PlayerLayout.VersionDirectory(root, offer.Version);
         string tools = Path.Combine(version, "tools");
         string game = Path.Combine(version, "game");
-        string? overlay = MapSourceIdentityProcess.LastServerOverlay(PlayerLayout.CacheDirectory(root));
         using CancellationTokenSource cancellation = new(MapStageTimeout);
         _cts = cancellation;
         _running = true;
@@ -32,38 +31,16 @@ public partial class MainWindow
         try
         {
             CancellationToken ct = cancellation.Token;
-            MapSourceIdentityProcess source = MapSourceIdentityProcess.ForToolsDirectory(tools);
-            if (await source.ComputeWorldSourceAsync(offer.DatDirectory, overlay, ct) != offer.SourceIdentity)
-            {
-                note("DAT iterations changed since the world update was offered");
-                return;
-            }
             using HttpClient http = ChannelInstaller.CreateHttpClient();
             ChannelInstaller installer = new(http);
             installer.Progress += (done, total, label) =>
                 Dispatcher.InvokeAsync(() => OnDownloadProgress(done, total, label));
             installer.Note += line => Dispatcher.InvokeAsync(() => note(line));
 
-            foreach (WorldComponentEntry entry in offer.Entries)
+            foreach (WorldComponentCandidate candidate in offer.Candidates)
             {
-                try
-                {
-                    if (entry.Kind == "world-set")
-                    {
-                        await installer.StageWorldSetAsync(offer.BaseUri, entry, game, null, ct);
-                    }
-                    else
-                    {
-                        var terrain = await source.ComputeMapTerrainAsync(offer.DatDirectory, overlay, ct);
-                        MapPackProcessValidator validator = new(ResolvePython(tools), Path.Combine(tools, "map", "map_pack.py"));
-                        await installer.StageWorldMapAsync(offer.BaseUri, entry, game, null, terrain, validator, ct);
-                    }
-                    note($"{entry.Kind} activated for DAT iterations {offer.SourceIdentity}");
-                }
-                catch (Exception exception) when (ChannelInstaller.IsWorldComponentFailure(exception))
-                {
-                    note($"{entry.Kind} update unavailable: {exception.Message}");
-                }
+                await StageCatalogWorldAsync(installer, offer.BaseUri, tools, game, null, candidate.Input,
+                    candidate.Entries, candidate.SourceIdentity, note, ct);
             }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)

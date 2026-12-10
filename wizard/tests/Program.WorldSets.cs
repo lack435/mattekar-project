@@ -95,7 +95,7 @@ internal static partial class Program
         Equal(null, checkedUpdate.Offer, "a component publish needs no game release offer");
         WorldComponentOffer offered = checkedUpdate.ComponentOffer
             ?? throw new InvalidOperationException("the same-version world update was not offered");
-        Equal(second, offered.Entries.Single(), "only the changed world generation is offered");
+        Equal(second, offered.Candidates.Single().Entries.Single(), "only the changed world generation is offered");
         Equal(release.Version, offered.Version, "the offer targets the installed game version");
         Equal(0, handler.ObjectRequests, "launch discovery does not fetch any component payloads");
         Equal(null, (await Check("2072-1501-994")).ComponentOffer, "a different source gets no offer");
@@ -109,7 +109,8 @@ internal static partial class Program
 
         await installer.StageWorldSetAsync(baseUri, second, secondGame, firstGame, CancellationToken.None);
         Equal(2, handler.ObjectRequests, "next generation only transfers its manifest and changed tier file");
-        await installer.StageWorldSetAsync(offered.BaseUri, offered.Entries.Single(), firstGame, null, CancellationToken.None);
+        await installer.StageWorldSetAsync(offered.BaseUri, offered.Candidates.Single().Entries.Single(),
+            firstGame, null, CancellationToken.None);
         Equal(null, (await Check()).ComponentOffer, "activation clears the same-version offer");
         Equal(release.Version, PlayerLayout.CurrentVersion(root.Path), "world updates preserve the game version");
         string active = Path.Combine(secondGame, "Mattekar", "Content", "Mattekar", "Rendition", "WorldSets",

@@ -1,5 +1,7 @@
 #include "Kit/SAcUiItemSlot.h"
 
+#include "AcUiClassicArt.h"
+
 #include "Kit/AcUiItemSlot.h"
 #include "Kit/AcUiKitMetrics.h"
 
@@ -300,6 +302,17 @@ int32 SAcUiItemSlot::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGe
 		SnapToPixels(AllottedGeometry, ArtAt, ArtSize, Pixel);
 		FSlateDrawElement::MakeBox(OutDrawElements, Layer, AllottedGeometry.ToPaintGeometry(ArtSize, FSlateLayoutTransform(ArtAt)),
 			&Paint.EmptyArt, ESlateDrawEffect::None, Tint);
+	}
+	else if (const FSlateBrush* ClassicWell = Paint.bEmpty && Colors.LockGlyph.A <= 0.0f
+		? AcUiClassicArt::FindEmptyItemSlot() : nullptr)
+	{
+		// #7636: the Classic theme's well is retail's empty slot (a dark stone bevel) over the whole tile.
+		FVector2f WellAt = TileAt;
+		FVector2f WellSize = TileSize;
+		FVector2f Pixel;
+		SnapToPixels(AllottedGeometry, WellAt, WellSize, Pixel);
+		FSlateDrawElement::MakeBox(OutDrawElements, Layer, AllottedGeometry.ToPaintGeometry(WellSize,
+			FSlateLayoutTransform(WellAt)), ClassicWell, ESlateDrawEffect::None, Tint);
 	}
 	else if (Paint.bEmpty)
 	{

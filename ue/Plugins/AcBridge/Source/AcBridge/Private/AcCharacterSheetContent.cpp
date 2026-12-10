@@ -584,11 +584,12 @@ UAcUiListRow* UAcCharacterSheetWidget::AddRow(
 		UTexture2D* Icon = nullptr;
 		if (Kind == EAcCharacterSheetRowKind::Skill)
 		{
-			Icon = AcUiClassicArt::FindSkillIcon(static_cast<uint32>(Id));
+			Icon = AcUiClassicArt::FindSkillIcon(static_cast<uint32>(Id), this);
 		}
 		else
 		{
-			Icon = AcUiClassicArt::FindAttributeIcon(static_cast<uint32>(Id), Kind == EAcCharacterSheetRowKind::Vital);
+			Icon = AcUiClassicArt::FindAttributeIcon(static_cast<uint32>(Id), Kind == EAcCharacterSheetRowKind::Vital,
+				this);
 		}
 		Row->SetCellIcon(0, Icon);
 	}

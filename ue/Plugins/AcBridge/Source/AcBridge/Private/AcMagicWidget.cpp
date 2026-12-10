@@ -432,7 +432,7 @@ UWidget* UAcMagicWidget::BuildSpellbookPage()
 		AreaSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	}
 	SpellRows = Tree.ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("SpellRows"));
-	SpellRows->SetScrollbarThickness(FVector2D(AcUiKitMetrics::ListScrollBarThickness));
+	SpellRows->SetScrollbarThickness(FVector2D(AcUiKitStyle::ScrollBarThickness()));
 	if (UOverlaySlot* RowsSlot = ListArea->AddChildToOverlay(SpellRows))
 	{
 		RowsSlot->SetHorizontalAlignment(HAlign_Fill);
@@ -559,7 +559,7 @@ UWidget* UAcMagicWidget::BuildEffectsPage()
 		AreaSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	}
 	EffectRows = Tree.ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("EffectRows"));
-	EffectRows->SetScrollbarThickness(FVector2D(AcUiKitMetrics::ListScrollBarThickness));
+	EffectRows->SetScrollbarThickness(FVector2D(AcUiKitStyle::ScrollBarThickness()));
 	if (UOverlaySlot* RowsSlot = ListArea->AddChildToOverlay(EffectRows))
 	{
 		RowsSlot->SetHorizontalAlignment(HAlign_Fill);
@@ -649,7 +649,7 @@ void UAcMagicWidget::PaintTexts()
 	{
 		if (List != nullptr)
 		{
-			List->SetWidgetBarStyle(AcUiKitStyle::MakeScrollBarStyle(bHighContrast));
+			AcUiKitStyle::ApplyScrollBar(*List, bHighContrast);
 		}
 	}
 	// A selected effect's name keeps its tone (harmful reads negative).

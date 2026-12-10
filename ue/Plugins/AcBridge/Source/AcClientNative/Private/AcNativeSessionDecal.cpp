@@ -33,6 +33,12 @@ EAcNativeGameplayResult FAcNativeSessionWorker::RequestChatCommand(const FString
 			GameplayCommands.NotePlayerCommand();
 			return EAcNativeGameplayResult::Queued;
 		}
+		// No Decal plugins to see it first: a line whose first word Rynth registered goes to Rynth, never the server.
+		if (QueueRynthCommandLocked(Command.TrimStartAndEnd()))
+		{
+			GameplayCommands.NotePlayerCommand();
+			return EAcNativeGameplayResult::Queued;
+		}
 	}
 	const EAcNativeGameplayResult Result = SubmitChatCommand(Command);
 	if (Result == EAcNativeGameplayResult::Queued)
@@ -193,6 +199,24 @@ void FAcNativeSessionWorker::ReleaseChatOffers(double Now)
 		if (Offer.State != EChatOfferState::Release)
 		{
 			continue;
+		}
+		{
+			// No Decal plugin ate it: a line whose first word Rynth registered goes to Rynth, never the server.
+			FScopeLock Lock(&UpdateMutex);
+			if (IsRynthCommandLocked(Offer.Line))
+			{
+				// Rynth's queue goes out this pump, the server's on the next: an earlier line still
+				// waiting for the server holds this one (and every line after it) to keep typed order.
+				// Not during character logoff: the server queue is never pumped again and the held
+				// line would be dropped with the offers.
+				if (GameplayCommands.Num() > 0 && !bCharacterLogoffRequested.load())
+				{
+					--Resolved;
+					break;
+				}
+				QueueRynthCommandLocked(Offer.Line);
+				continue;
+			}
 		}
 		switch (SubmitChatCommand(Offer.Line))
 		{

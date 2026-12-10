@@ -49,7 +49,7 @@ static AcCore::FPlayerMovementInput ToCoreMovementInput(const FAcNativeMovementI
 	bool bAutorun, uint32 PluginButtons)
 {
 	const uint32 PluginDirections = PluginButtons & MovementDirections;
-	if (!Input.bEnabled && !bAutorun && !PluginDirections)
+	if (!Input.bEnabled && !bAutorun && !(PluginButtons & StoppableButtons))
 	{
 		// Suppression releases the movement lanes. Keep the default for local
 		// input; the core retains the hold key already set in the interpreter.
@@ -69,6 +69,8 @@ static AcCore::FPlayerMovementInput ToCoreMovementInput(const FAcNativeMovementI
 		}
 		Buttons |= PluginDirections;
 	}
+	// Rynth's jump (RynthLink's JUMP) holds the jump key as a player would.
+	Buttons |= PluginButtons & AC_IN_JUMP;
 	if (bAutorun && !(Buttons & (AC_IN_FORWARD | AC_IN_BACKWARD)))
 	{
 		Buttons |= AC_IN_FORWARD;
@@ -184,6 +186,7 @@ void FAcNativeSessionWorker::StopHeldMovement()
 	SetPlayerAutorun(false);
 	StopLatchButtons = HeldMovementButtons & StoppableButtons;
 	StopLatchPluginButtons = AppliedPluginMotion & StoppableButtons;
+	RynthDrive.LatchStop();
 	bReapplyMovement = true;
 }
 
@@ -201,7 +204,12 @@ void FAcNativeSessionWorker::SetPlayerAutorun(bool bOn)
 
 bool FAcNativeSessionWorker::IsAutorunActive()
 {
-	return bPlayerAutorun || (Decal && Decal->IsAutorunActive());
+	return bPlayerAutorun || (Decal && Decal->IsAutorunActive()) || RynthDrive.IsAutorunActive();
+}
+
+uint32 FAcNativeSessionWorker::GetRynthMotion(double Now)
+{
+	return RynthDrive.GetButtons(PlayerMovement.GetJumpCharge(Now), Now);
 }
 
 void FAcNativeSessionWorker::ApplyMovementInput(const FAcNativeMovementInput& Input, double Time)
@@ -221,10 +229,12 @@ void FAcNativeSessionWorker::ApplyMovementInput(const FAcNativeMovementInput& In
 	bAppliedAutorun = IsAutorunActive();
 	AppliedPluginMotion = Decal ? Decal->GetPluginMotion() : 0u;
 	StopLatchPluginButtons &= AppliedPluginMotion;
+	AppliedRynthMotion = GetRynthMotion(Time);
 	bReapplyMovement = false;
 	const bool bWasServerControlled = PlayerMovement.GetSnapshot().bServerControlled;
 	const AcCore::EPlayerMovementInputResult Result = PlayerMovement.ApplyInput(ToCoreMovementInput(Input,
-		Held & ~StopLatchButtons, bAppliedAutorun, AppliedPluginMotion & ~StopLatchPluginButtons), Time);
+		Held & ~StopLatchButtons, bAppliedAutorun, (AppliedPluginMotion & ~StopLatchPluginButtons) | AppliedRynthMotion), Time);
+	RynthDrive.ObserveApplied(AppliedRynthMotion);
 	// Retail's HandleNewForwardMovement and TakeControlFromServer both abort the automatic attack: running off, or
 	// taking the character back from a server turn, cancels the attack and pauses the repeat, which would otherwise
 	// turn the player back to the target for its next shot (#7431).
@@ -253,6 +263,8 @@ void FAcNativeSessionWorker::ResetMovementActions()
 	bAppliedAutorun = false;
 	AppliedPluginMotion = 0;
 	StopLatchPluginButtons = 0;
+	RynthDrive.Release();
+	AppliedRynthMotion = 0;
 	bReapplyMovement = false;
 	HeldMovementButtons = 0;
 	StopLatchButtons = 0;
@@ -330,7 +342,7 @@ void FAcNativeSessionWorker::AdvanceMovement(double Now, bool bEndBeforeSmartBox
 		ApplyMovementInput(Input.State, Input.Time);
 	}
 	if (bReapplyMovement || IsAutorunActive() != bAppliedAutorun
-		|| (Decal ? Decal->GetPluginMotion() : 0u) != AppliedPluginMotion)
+		|| (Decal ? Decal->GetPluginMotion() : 0u) != AppliedPluginMotion || GetRynthMotion(Now) != AppliedRynthMotion)
 	{
 		ApplyMovementInput(AppliedMovementInput, Now);
 	}
@@ -371,7 +383,13 @@ void FAcNativeSessionWorker::AdvanceMovement(double Now, bool bEndBeforeSmartBox
 	const AcCore::FPlayerMovementSnapshot Snapshot = PlayerMovement.GetSnapshot();
 	if (Snapshot.TeleportStamp != AppliedTeleportStamp || Snapshot.ServerTakeovers != AppliedServerTakeovers)
 	{
-		// Retail's PlayerTeleported and LoseControlToServer (a server move-to, #5803) end autorun.
+		// Retail's PlayerTeleported and LoseControlToServer (a server move-to, #5803) end autorun. A teleport also
+		// lets go of every key Rynth held (RynthLink); it presses them again where it wants to go.
+		if (Snapshot.TeleportStamp != AppliedTeleportStamp)
+		{
+			RynthDrive.Release();
+		}
+		RynthDrive.SetAutorun(false);
 		AppliedTeleportStamp = Snapshot.TeleportStamp;
 		AppliedServerTakeovers = Snapshot.ServerTakeovers;
 		SetPlayerAutorun(false);
@@ -449,6 +467,10 @@ void FAcNativeSessionWorker::PumpMovement(double Now)
 		return;
 	}
 	AcCore::FPlayerMovementSnapshot Movement = PlayerMovement.GetSnapshot();
+	if (Decal)
+	{
+		Decal->PublishPlayerPose(Movement.ObjectId, Movement.Position);
+	}
 	{
 		FScopeLock Lock(&UpdateMutex);
 		UpdateObjectVisibilityLocked(Movement.Position.CellId, Now);

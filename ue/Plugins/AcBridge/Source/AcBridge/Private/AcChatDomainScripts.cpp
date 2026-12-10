@@ -37,7 +37,8 @@ void UAcChatDomain::StartChatScript(const FString& Name)
 		UiModel->ShowLocalNotice(TEXT("You must provide a file name."));
 		return;
 	}
-	const FString Path = FAcChatScript::ResolveRealPath(Name, AcResolveNativeDatDirectory(), FPlatformProcess::UserDir());
+	const FString Path = FAcChatScript::ResolveRealPath(Name, AcResolveSessionDatDirectory(Subsystem),
+		FPlatformProcess::UserDir());
 	// A script is a handful of typed lines; a file past MaxScriptBytes is not one, and reading it would stall the frame.
 	constexpr int64 MaxScriptBytes = 1024 * 1024;
 	TArray<FString> Lines;

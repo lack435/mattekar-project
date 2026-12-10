@@ -21,6 +21,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import uuid
 from pathlib import Path
 
@@ -131,13 +132,14 @@ def write_preworld_manifest(source_dir, loose_root):
     one replaces the name by rename, never rewriting the file in place (ADR 0028 s9)."""
     source_dir = Path(source_dir)
     preworld_path = Path(loose_root) / "preworld_art.json"
-    fresh = preworld_path.with_name(f".{preworld_path.name}.{uuid.uuid4().hex}.tmp")
-    try:
+    preworld_path.parent.mkdir(parents=True, exist_ok=True)
+    # The atomic JSON writer adds its own temporary suffix. Stage under a short
+    # same-volume directory so the two names together still fit a player install.
+    with tempfile.TemporaryDirectory(prefix="pw-", dir=preworld_path.parent) as temporary:
+        fresh = Path(temporary) / "m"
         _write_json(fresh, build_preworld_art(source_dir / "preworld_art.json"))
         if not (preworld_path.is_file() and preworld_path.read_bytes() == fresh.read_bytes()):
             os.replace(fresh, preworld_path)
-    finally:
-        fresh.unlink(missing_ok=True)
     return preworld_path
 
 

@@ -1,6 +1,7 @@
 #include "AcNativeDecalChannel.h"
 
 #include "AcCore/AcConfirmationMessages.h"
+#include "AcCore/AcMotionMessages.h"
 #include "Containers/StringConv.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
@@ -348,10 +349,23 @@ AcDecal::EBusyState AcNativeDecalBusyState(AcCore::EInventoryActionType Type, bo
 	return State;
 }
 
+void FAcNativeDecalChannel::PublishPlayerPose(uint32 ObjectId, const AcCore::FObjectPosition& Position)
+{
+#if PLATFORM_WINDOWS
+	if (Ring)
+	{
+		AcDecal::WritePlayerPose(Ring->PlayerPose, {ObjectId, Position.CellId,
+			{Position.Origin.X, Position.Origin.Y, Position.Origin.Z},
+			{Position.Rotation.W, Position.Rotation.X, Position.Rotation.Y, Position.Rotation.Z}});
+	}
+#endif
+}
+
 void FAcNativeDecalChannel::ResetCharacter()
 {
 	PublishSelection(0);
 	PublishBusyState(AcDecal::EBusyState::Idle, 0);
+	PublishPlayerPose(0, {});
 	Confirmations.Reset();
 	ReleaseAutorun();
 	ReleasePluginMotion();

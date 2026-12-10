@@ -208,7 +208,7 @@ Render the inner label once and deliver its ID and bare payload on click.
 Recognize the wrapper only when both complete inner tags are identical and
 use the outer tag's ID. Other nested text keeps the existing recovery path.
 
-The native `Mattekar.Decal.Messages.v9` mapping holds a 64 MiB ring (`NativeMessageDataBytes`;
+The native `Mattekar.Decal.Messages.v10` mapping holds a 64 MiB ring (`NativeMessageDataBytes`;
 the retail bridge's is 4 MiB), so a sidecar started mid-session still finds the login records to
 replay. Measured native rates are about 50 B/s idle in town, about 0.55 KB/s in steady combat and
 about 30 KB per landblock load, so a normal session does not wrap it. A sidecar that attaches
@@ -219,7 +219,11 @@ including when the selected object leaves the world. The sidecar reads the field
 even after the ring wraps, and refreshes its projection as it pumps the ring. Changes between
 transport passes can coalesce. Version 8 appends the synchronized [game clock](game-time.md#decal-clock)
 after the replay log. Version 9 appends the [busy state](decal-busy-state.md) after the clock.
-Each changes only the message mapping.
+Version 10 appends a seqlocked local player pose. The transport writes the player ID, cell,
+origin and quaternion from each completed simulation frame and clears the pose on character
+reset. After draining its attach backlog and replay, the sidecar takes this snapshot before
+frame callbacks and applies it to the matching local player. Each version changes only the
+message mapping.
 Retail's ring and its format are unchanged. Transport authentication datagrams stay within the
 native connection. Keep raw action captures local.
 
@@ -289,7 +293,7 @@ session's login as events. It then reads the ring from where it attached. The re
 log's cursor are already in the log, so it delivers only the chat offers among them, which were
 typed after it attached and which the log never holds. If that attach point was lapped in the
 meantime, it resumes at the log's cursor. An overflow, or a log it cannot obtain, gives the
-one-time relog notice instead. The replay layout is unchanged in `Mattekar.Decal.Messages.v9`.
+one-time relog notice instead. The replay-log record layout is unchanged in version 10.
 
 `MattekarPlugins --replay-equivalence <endpoint> <dump-prefix>` checks the rules against a live
 session whose ring has not wrapped: one host reads the ring from its start to the log's cursor,

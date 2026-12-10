@@ -27,6 +27,8 @@ struct FAcLobbyServer
 	/** http or https only (AcLobbyStore::IsOfferableLink); empty when none. */
 	FString WebsiteUrl;
 	FString DiscordUrl;
+	/** A configured DAT folder ID, empty for the install's default. */
+	FString DatFolderId;
 };
 
 /** A saved account: shared by every server. Its password is in the Credential Manager, never here. */
@@ -46,9 +48,12 @@ struct FAcLobbyState
 	FString LastAccountId;
 	/** Load Decal's plugins into the client a login starts (ADR 0054 "Decal"); every server, off by default. */
 	bool bLoadDecal = false;
+	/** Connect native logins to the player's RynthHost, off by default. */
+	bool bLoadRynthCore = false;
 
 	const FAcLobbyServer* FindServer(const FString& Id) const;
 	FAcLobbyServer* FindServer(const FString& Id);
+	const FAcLobbyServer* FindServerAt(const FString& Host, int32 Port) const;
 	const FAcLobbyAccount* FindAccount(const FString& Id) const;
 };
 

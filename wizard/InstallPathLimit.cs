@@ -21,8 +21,13 @@ public static class InstallPathLimit
     public const int MaxPath = 260;
 
     private const string LocalSets = "Rendition/Local/Sets/";
+    // The bundled Python opens this scratch file before the Local set is activated.
+    // Budget the 32 hex characters and the tempfile suffix used by dat_source_v1.py
+    // and stage_production_group_v1.py, even on a repair or an update with cached data.
+    private const string LongestCooklessCachePath = "cache/dat-sources/00000000000000000000000000000000/"
+        + "AcAssets/payload/environment/biome-production-00000000/semantic_clearance_registry.acbr";
 
-    /// <summary>What to tell the player when a release file or generated retail map path would
+    /// <summary>What to tell the player when a release file or generated map or export path would
     /// reach MAX_PATH with long paths off; null when everything fits or long paths are on.
     /// Pure: no disk or registry access.</summary>
     public static string? Problem(string root, string version, IEnumerable<string> releasePaths,
@@ -39,7 +44,8 @@ public static class InstallPathLimit
         int longestFile = releasePaths.Where(path => !IsLocalSet(path))
                                       .Select(path => path.Length).DefaultIfEmpty(0).Max();
         int mapPath = Path.Combine("game", MapArtifactDownloader.LongestValidatorRelativePath).Length;
-        int longest = separator + "versions".Length + 1 + version.Length + 1 + Math.Max(longestFile, mapPath);
+        int versioned = "versions".Length + 1 + version.Length + 1 + Math.Max(longestFile, mapPath);
+        int longest = separator + Math.Max(versioned, LongestCooklessCachePath.Length);
         if (trimmed.Length + longest < MaxPath)
         {
             return null;

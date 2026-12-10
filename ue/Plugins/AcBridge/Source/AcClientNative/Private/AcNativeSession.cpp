@@ -3,6 +3,7 @@
 #include "AcNativeActionPipe.h"
 #include "AcNativeDecalChannel.h"
 #include "AcNativeGameplay.h"
+#include "AcNativeRynthLink.h"
 #include "AcNativeSpellbook.h"
 
 #include "AddressInfoTypes.h"
@@ -21,6 +22,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/Timespan.h"
+#include "HAL/IConsoleManager.h"
 #include "Modules/ModuleManager.h"
 #include "SocketSubsystem.h"
 #include "Sockets.h"
@@ -42,6 +44,11 @@ THIRD_PARTY_INCLUDES_START
 THIRD_PARTY_INCLUDES_END
 
 IMPLEMENT_MODULE(FDefaultModuleImpl, AcClientNative);
+
+// Off by default until RynthLink has run against a released RynthHost (re/wire/native-rynthlink.md).
+static TAutoConsoleVariable<bool> CVarRynthLink(TEXT("ac.Native.RynthLink"), false,
+	TEXT("Connect the next native login to a RynthHost the player runs (RynthCore plugins over RynthLink). ")
+	TEXT("-MattekarRynthLink on the command line turns it on too."));
 
 DEFINE_LOG_CATEGORY(LogAcNativeSession);
 
@@ -90,10 +97,11 @@ static AcCore::FTransportEndpoint ToEndpoint(const FInternetAddr& Address)
 }
 
 FAcNativeSessionWorker::FAcNativeSessionWorker(ISocketSubsystem& InSockets, const FString& InHost, uint16 InPort,
-	const FString& InAccount, FString& InOutPassword, const FString& InDatDirectory, bool bInDecalEndpoint)
+	const FString& InAccount, FString& InOutPassword, const FString& InDatDirectory, bool bInDecalEndpoint,
+	const FString& InOverlaySourceKey)
 	: Sockets(InSockets), Host(InHost), Port(InPort),
 	  ClientRules(AcCore::FindClientRuleProfile(TCHAR_TO_UTF8(*InHost), InPort)),
-	  Account(InAccount), DatDirectory(InDatDirectory),
+	  Account(InAccount), DatDirectory(InDatDirectory), OverlaySourceKey(InOverlaySourceKey),
 	  bDecalEndpoint(bInDecalEndpoint), Password(MoveTemp(InOutPassword))
 {
 }
@@ -185,6 +193,7 @@ uint32 FAcNativeSessionWorker::Run()
 		}
 	}
 	OpenCommandEndpoint();
+	OpenRynthLink();
 	Apply(std::move(Login));
 
 	std::array<uint8, AcCore::TransportMaxDatagramSize> Buffer{};
@@ -197,6 +206,10 @@ uint32 FAcNativeSessionWorker::Run()
 			Decal->PublishGameClock(PumpTime + *ServerClockOffset);
 		}
 		PumpRequests(PumpTime);
+		if (RynthLink)
+		{
+			PumpRynthLink(PumpTime);
+		}
 		PublishDecalBusyState();
 		if (!Deadline)
 		{
@@ -223,6 +236,7 @@ uint32 FAcNativeSessionWorker::Run()
 	}
 	Socket.Reset();
 	Finish(Error);
+	RynthLink.Reset();
 	return 0;
 }
 
@@ -275,7 +289,9 @@ void FAcNativeSessionWorker::Publish(EAcNativeSessionPhase InPhase)
 	{
 		AcCore::EnableWorldDatRequests(InPhase == EAcNativeSessionPhase::InWorld && !bCloseRequested.load());
 	}
+	const EAcNativeSessionPhase PreviousPhase = Phase;
 	Phase = InPhase;
+	ObserveRynthPhase(InPhase, PreviousPhase);
 	FScopeLock Lock(&UpdateMutex);
 	Startup.ObservePhase(InPhase, Error);
 	if (InPhase >= EAcNativeSessionPhase::ReturningToCharacterList)
@@ -378,6 +394,11 @@ void FAcNativeSessionWorker::Apply(AcCore::FTransportStep Step)
 				const uint32 Size = static_cast<uint32>(Message.Bytes.size());
 				DecalRecordSequence = Decal->Record(AC_MESSAGE_DIR_INBOUND, Message.QueueId, Message.Bytes.data(), Size);
 			}
+			if (RynthLink && Phase < EAcNativeSessionPhase::Closing)
+			{
+				// Rynth sees every message, before the session handles it (RynthLink SERVER_MESSAGE).
+				RynthLink->SendServerMessage(Message.QueueId, Message.Bytes.data(), Message.Bytes.size());
+			}
 			if (AcCore::ShouldDispatchAfterPhysics(Message.QueueId, Phase == EAcNativeSessionPhase::InWorld))
 			{
 				SmartBoxFrames.Admit({std::move(Message.Bytes), DecalRecordSequence, StartupAdmission});
@@ -393,12 +414,24 @@ void FAcNativeSessionWorker::Apply(AcCore::FTransportStep Step)
 
 bool FAcNativeSessionWorker::Send(uint16 Queue, std::vector<uint8_t> Bytes)
 {
-	const std::vector<uint8_t> Observed = Decal ? Bytes : std::vector<uint8_t>{};
+	const bool bRynthObserves = RynthLink && Queue == GameQueue;
+	const std::vector<uint8_t> Observed = Decal || RynthLink ? Bytes : std::vector<uint8_t>{};
 	AcCore::FTransportStep Step = Connection.SendMessage({Queue, std::move(Bytes)}, FPlatformTime::Seconds());
 	const bool bAccepted = Step.bAccepted;
 	if (Decal && bAccepted)
 	{
 		Decal->Record(AC_MESSAGE_DIR_OUTBOUND, Queue, Observed.data(), static_cast<uint32>(Observed.size()));
+	}
+	if (RynthLink && bAccepted)
+	{
+		// Rynth's history reads what was sent too (EnterWorld, the combat mode), as Decal's replay log does.
+		RynthLink->RecordSent(Queue, Observed.data(), Observed.size());
+	}
+	if (bRynthObserves && bAccepted && !TakeRynthEcho(Observed))
+	{
+		// The player's own game actions (RynthLink OWN_ACTION), so Rynth counts the character busy correctly. A use
+		// or cast Rynth asked for is not one: Rynth counted it already.
+		RynthLink->SendOwnAction(Observed.data(), Observed.size());
 	}
 	Apply(std::move(Step));
 	if (!bAccepted)
@@ -509,7 +542,7 @@ const AcCore::FClientRuleProfile& FAcNativeSession::GetClientRules() const
 }
 
 TUniquePtr<FAcNativeSession> FAcNativeSession::Start(const FString& Host, uint16 Port, const FString& Account,
-	FString& Password, const FString& DatDirectory, bool bDecalEndpoint)
+	FString& Password, const FString& DatDirectory, bool bDecalEndpoint, const FString& OverlaySourceKey)
 {
 	ISocketSubsystem* Sockets = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
 	if (!Sockets)
@@ -521,7 +554,9 @@ TUniquePtr<FAcNativeSession> FAcNativeSession::Start(const FString& Host, uint16
 	// A plugin host the developer attaches by hand is taken as running for the whole session.
 	const bool bManualDecalHost = FParse::Param(FCommandLine::Get(), TEXT("MattekarNativeDecal"));
 	Session->Worker = MakeUnique<FAcNativeSessionWorker>(*Sockets, Host, Port, Account, Password, DatDirectory,
-		bDecalEndpoint || bManualDecalHost);
+		bDecalEndpoint || bManualDecalHost, OverlaySourceKey);
 	Session->Worker->SetDecalHostActive(bManualDecalHost);
+	Session->Worker->SetRynthLinkEnabled(CVarRynthLink.GetValueOnAnyThread()
+		|| FParse::Param(FCommandLine::Get(), TEXT("MattekarRynthLink")));
 	return Session->Worker->Start() ? MoveTemp(Session) : nullptr;
 }

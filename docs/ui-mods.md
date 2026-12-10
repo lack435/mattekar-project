@@ -789,9 +789,14 @@ palette, by `DirectoriesToAlwaysStageAsUFS` in
 - **The player's interface theme** (Settings > Interface > Choose Theme: Mattekar, Colorful or Classic) is a
   second file merged over `theme.json`, in the same grammar: `theme.colorful.json` or `theme.classic.json` beside
   it (Mattekar has none). It sets only the tokens that theme changes. Colorful and Classic show retail's attribute
-  and skill icons, and Classic also draws retail's window frames and vital meters, all read at run time from the
-  player's own game files and kept in memory only; nothing from them is written to disk or ships. A mod reads the theme in effect only through its tokens. `ac.Ui.Style 0|1|2` forces one for a
-  capture (negative, the default: the player's).
+  and skill icons, and Classic also draws retail's window frames over its textured ground, and its vital meters, and skins the kit's controls in
+  retail's art (bar buttons, red for a destructive one; tabs and segments; the 16-unit vertical scroll bar, its
+  width from `AcUiKitStyle::ScrollBarThickness`; check boxes; a list's selected row), all read at run time from the
+  player's own game files and kept in memory only; nothing from them is written to disk or ships. A text field, a
+  slider and a horizontal scroll bar keep the kit's drawing. A mod reads the theme in effect only through its tokens. `ac.Ui.Style 0|1|2` forces one for a
+  capture (negative, the default: the player's). Themes are a work in progress behind `ac.Ui.Themes 0|1`: by
+  default on for development builds and the test channel and off for beta and stable, where the Mattekar look shows,
+  the Settings row and the picker are gone, and a player's saved choice waits.
 - `ac.Ui theme reload` re-reads both files and repaints every registered widget without a
   restart (fonts included, so the functional face can be switched live); `ac.Ui theme
   dump` (or `ac_ui` `action=theme op=dump`) prints every colour token's reference and

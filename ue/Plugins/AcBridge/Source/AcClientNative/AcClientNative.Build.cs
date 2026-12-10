@@ -8,7 +8,7 @@ public class AcClientNative : ModuleRules
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		bWarningsAsErrors = true;
 		PublicDependencyModuleNames.Add("Core");
-		PrivateDependencyModuleNames.AddRange(new[] { "AcClientCore", "Sockets" });
+		PrivateDependencyModuleNames.AddRange(new[] { "AcClientCore", "Json", "Sockets" });
 		PrivateIncludePaths.Add(Path.GetFullPath(
 			Path.Combine(ModuleDirectory, "..", "..", "..", "..", "..", "shared", "include")));
 	}

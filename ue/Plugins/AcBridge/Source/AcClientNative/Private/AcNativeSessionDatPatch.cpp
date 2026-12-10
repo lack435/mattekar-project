@@ -36,14 +36,21 @@ void FAcNativeSessionWorker::OpenDatOverlay()
 	}
 	const FString Root = InstallRoot / TEXT("cache/dat-overlay");
 	const std::string Key = AcCore::MakeDatOverlayServerKey(TCHAR_TO_UTF8(*Host), Port);
-	if (!AcCore::ActivateDatOverlay(std::filesystem::path(*Root), Key, std::filesystem::path(*DatDirectory)))
+	if (!AcCore::ActivateDatOverlay(std::filesystem::path(*Root), Key, std::filesystem::path(*DatDirectory),
+		TCHAR_TO_UTF8(*OverlaySourceKey)))
 	{
 		UE_LOG(LogAcNativeSession, Warning, TEXT("Native DAT overlay %s/%s did not open; server DAT patches are not kept"),
 			*Root, UTF8_TO_TCHAR(Key.c_str()));
 		return;
 	}
-	UE_LOG(LogAcNativeSession, Log, TEXT("Native DAT overlay %s/%s: portal %u, cell %u, language %u"), *Root,
-		UTF8_TO_TCHAR(Key.c_str()), AcCore::GetEffectiveDatIteration(AcCore::EDatOverlayFile::Portal),
+	const std::filesystem::path Directory = AcCore::GetActiveDatOverlayDirectory();
+#if PLATFORM_WINDOWS
+	const FString OverlayDirectory(Directory.c_str());
+#else
+	const FString OverlayDirectory(UTF8_TO_TCHAR(Directory.c_str()));
+#endif
+	UE_LOG(LogAcNativeSession, Log, TEXT("Native DAT overlay %s: portal %u, cell %u, language %u"),
+		*OverlayDirectory, AcCore::GetEffectiveDatIteration(AcCore::EDatOverlayFile::Portal),
 		AcCore::GetEffectiveDatIteration(AcCore::EDatOverlayFile::Cell),
 		AcCore::GetEffectiveDatIteration(AcCore::EDatOverlayFile::Language));
 }

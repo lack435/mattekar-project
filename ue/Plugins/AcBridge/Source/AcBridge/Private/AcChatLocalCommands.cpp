@@ -6,6 +6,7 @@
 #include "AcChatRetailLayout.h"
 #include "AcChatRetailSurface.h"
 #include "AcRetailUiDomain.h"
+#include "AcRynthPanelsDomain.h"
 #include "Components/EditableTextBox.h"
 #include "Engine/GameInstance.h"
 #include "MattekarFeedbackSubsystem.h"
@@ -39,6 +40,12 @@ bool UAcChatWidget::HandleLocalChatCommand(UEditableTextBox& Entry, const FStrin
 		{
 			OwnerDomain->AddLocalCommandText(WhyNot.ToString(), INDEX_NONE, RetailWindow ? FString() : GetShownTabId());
 		}
+		return true;
+	}
+	// RynthLink's panels: /rui turns them off and on, as the AC:Unreal client's does.
+	if (Text[0] == TEXT('/') && Words.Num() == 1 && Words[0].Equals(TEXT("rui"), ESearchCase::IgnoreCase))
+	{
+		UAcRynthPanelsDomain::TogglePanels();
 		return true;
 	}
 	const bool bClear = Words[0].Equals(TEXT("clear"), ESearchCase::IgnoreCase);

@@ -40,7 +40,8 @@ OWNED_COMPONENTS = ("engine", "ue", "game", "datpipe", "python", "tools", "re", 
 # How the bundle publishes datpipe (self-contained single file). tools/check_datpipe_reproducible.py
 # publishes the same way, since the player's export cache keys on these bytes (#7471).
 DATPIPE_PUBLISH_OPTIONS = ("-c", "Release", "-r", "win-x64", "--self-contained", "true",
-                           "-p:PublishSingleFile=true", "-v", "quiet", "--nologo")
+                           "-p:PublishSingleFile=true", "-p:DatPipePlayerBundle=true",
+                           "-v", "quiet", "--nologo")
 # Third-party licence texts the packaged game needs beside it (NOTICE.md lists them): the
 # OFL text of every face the game ships.
 BUNDLED_FONT_LICENCE_DIR = os.path.join("licenses", "fonts")
@@ -422,8 +423,11 @@ def _bundle_inventory(out: str) -> dict[str, object]:
     }
 
 
-def _write_inventory(out: str, rehearsal: bool = False) -> None:
+def _write_inventory(out: str, rehearsal: bool = False, *, private_source_revision: str | None = None) -> None:
     report = _bundle_inventory(out)
+    if private_source_revision is not None:
+        # The inventory is maintainer bookkeeping excluded from the published release.
+        report["private_source_revision"] = private_source_revision
     if rehearsal:
         # Built from a commit with no published source snapshot: player_release.py reads
         # this flag and publishes the bundle only to a local folder (the rehearsal), never R2.
@@ -873,7 +877,7 @@ def build(out: str | None = None, python_version: str = DEFAULT_PYTHON_VERSION,
     shutil.copy2(os.path.join(repo, "bridge", "Release", FRONT_DOOR_PROJECT[1]),
                  os.path.join(out, "wizard", FRONT_DOOR_PROJECT[1]))
     _attribute_splash(repo, out, _write_notices(repo, out))
-    _write_inventory(out, rehearsal)
+    _write_inventory(out, rehearsal, private_source_revision=mattekar_commit)
     p.log(f"product done: {'REHEARSAL ' if rehearsal else ''}player bundle at {out}")
     return out
 

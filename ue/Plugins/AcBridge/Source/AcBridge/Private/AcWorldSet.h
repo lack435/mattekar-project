@@ -23,7 +23,7 @@ const FString& GetTierRoot();
 const FString& GetSourceIdentity();
 bool IsRetailWorld();
 FSimpleMulticastDelegate& OnSourceChanged();
-void RefreshSource();
+void RefreshSource(const FString& SessionDatDirectory = {});
 FBiomeTiers LoadBiomeTiers(const FString& TierRoot);
 
 }

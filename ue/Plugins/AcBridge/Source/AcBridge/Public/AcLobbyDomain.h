@@ -114,6 +114,7 @@ public:
 	/** Wait for and reap any native sessions left finishing graceful logoff in the background (module/engine exit). */
 	static void DrainRetiringNativeSessions();
 	const FAcNativeSessionUpdate* GetNativeUpdate() const;
+	const FString* FindNativeSessionDatDirectory() const;
 	const AcCore::FClientRuleProfile& GetNativeClientRules() const;
 	/** Poll any newer native session phase immediately (e.g. when the world source clears mid-tick). */
 	bool SyncNativeSession();
@@ -256,6 +257,13 @@ public:
 	bool IsLoadDecalChosen() const { return State.bLoadDecal; }
 	/** Save the Load Decal choice; false (nothing changed, the status line says why) when it could not be saved. */
 	bool SetLoadDecal(bool bLoad);
+	/** Save whether future native logins connect to RynthHost. */
+	bool SetLoadRynthCore(bool bLoad);
+	/**
+	 * Whether the Play page offers Load RynthCore plugins. Off until a RynthHost with RynthLink is released: until
+	 * then the choice is hidden and a saved one is not applied (-MattekarRynthLink still turns the link on).
+	 */
+	static constexpr bool IsLoadRynthCoreOffered() { return false; }
 	/**
 	 * Decal's state as a feedback report tags it: "off" (Load Decal not chosen), "not_installed", "host_missing" (the
 	 * native backend with no plugin host in this install), "manual" (a developer's own host), "running",
@@ -318,14 +326,18 @@ private:
 	void LeaveNativeLobby();
 	void TickNative();
 	void UpdateScreenAndGameplayInput();
+	void UpdateNativeRenderDiagnostics();
 	/** ADR 0060 switches the native worker reads: pushed each frame, so a settings or Original View change is live. */
 	void ApplyNativeModernBehaviours(const UWorld* World);
 	void ApplyNativeDecalChoice();
+	void ApplyNativeRynthCoreChoice() const;
 	/** The native login's Decal plugin host (null off the native backend); bOutManual when a developer attaches their own. */
 	const FAcNativeDecalSidecar* GetNativeDecalHost(bool& bOutManual) const;
 	/** bOpenDecalEndpoint: Decal is installed; the saved Load Decal choice decides the host at world entry. */
 	bool StartNative(const FString& Host, uint16 Port, const FString& Account, FString& Password,
-		bool bOpenDecalEndpoint);
+		bool bOpenDecalEndpoint, const FString& DatFolderId);
+	FString ResolveLoginDatFolder(const FString& Host, uint16 Port) const;
+	static FText DescribeLoginDatProblem(const FString& Directory);
 	bool CloseNative();
 	void LoadStore();
 	bool SaveStore();
@@ -360,6 +372,7 @@ private:
 	FText StatusText;
 	EAcUiTone StatusTone = EAcUiTone::Muted;
 	EAcLobbyPhase Phase = EAcLobbyPhase::Inactive;
+	uint32 LastNativeRenderState = MAX_uint32;
 	double ConnectDeadlineSeconds = 0.0;
 	bool bGameplayInputRestored = false;
 	/** The reader was connected since this login's READY (its loss is the client going away). */

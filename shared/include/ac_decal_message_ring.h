@@ -39,7 +39,21 @@ namespace AcDecal
 		uint8_t Data[NativeReplayLogBytes]; // records framed and padded as ring records
 	};
 
-	// Native-only mapping for MessagesPrefix v9. Selection, the clock and the busy state are live snapshots.
+	struct FPlayerPose
+	{
+		uint32_t ObjectId = 0;
+		uint32_t CellId = 0;
+		float Origin[3]{};
+		float Rotation[4]{1.0f, 0.0f, 0.0f, 0.0f}; // W, X, Y, Z
+	};
+
+	struct FPlayerPoseSnapshot
+	{
+		volatile uint32_t Sequence; // odd while the transport writes; zero-filled at attach
+		FPlayerPose Pose;
+	};
+
+	// Native-only mapping. Selection, the clock, the busy state and the player pose are live snapshots.
 	struct FNativeMessageSection
 	{
 		AcMessageRingHeader Header;
@@ -51,6 +65,7 @@ namespace AcDecal
 		// Decal's BusyState (high half) and BusyStateID (low half): the item move awaiting the server
 		// (re/wire/decal-busy-state.md), zero when idle.
 		alignas(8) volatile long long BusyStateBits;
+		FPlayerPoseSnapshot PlayerPose;
 	};
 
 	static_assert((NativeMessageDataBytes & (NativeMessageDataBytes - 1u)) == 0u, "a power of two");
@@ -64,8 +79,39 @@ namespace AcDecal
 	static_assert(offsetof(FNativeMessageSection, GameClockBits) == offsetof(FNativeMessageSection, ReplayLog) +
 		32u + NativeReplayLogBytes);
 	static_assert(offsetof(FNativeMessageSection, BusyStateBits) == offsetof(FNativeMessageSection, GameClockBits) + 8u);
-	static_assert(sizeof(FNativeMessageSection) == offsetof(FNativeMessageSection, BusyStateBits) + 8u);
+	static_assert(sizeof(FPlayerPose) == 36u);
+	static_assert(sizeof(FPlayerPoseSnapshot) == 40u);
+	static_assert(offsetof(FNativeMessageSection, PlayerPose) == offsetof(FNativeMessageSection, BusyStateBits) + 8u);
+	static_assert(sizeof(FNativeMessageSection) == offsetof(FNativeMessageSection, PlayerPose) + 40u);
 	static_assert(sizeof(double) == 8u);
+
+	inline void WritePlayerPose(FPlayerPoseSnapshot& Snapshot, const FPlayerPose& Pose)
+	{
+		const uint32_t Start = (Snapshot.Sequence + 1u) | 1u;
+		Snapshot.Sequence = Start;
+		_ReadWriteBarrier();
+		Snapshot.Pose = Pose;
+		_ReadWriteBarrier();
+		Snapshot.Sequence = Start + 1u;
+	}
+
+	inline bool ReadPlayerPose(const FPlayerPoseSnapshot& Snapshot, FPlayerPose& OutPose)
+	{
+		const uint32_t Before = Snapshot.Sequence;
+		_ReadWriteBarrier();
+		if (Before & 1u)
+		{
+			return false;
+		}
+		const FPlayerPose Pose = Snapshot.Pose;
+		_ReadWriteBarrier();
+		if (Snapshot.Sequence != Before)
+		{
+			return false;
+		}
+		OutPose = Pose;
+		return true;
+	}
 
 	inline void WriteGameClock(volatile long long& Slot, double Seconds)
 	{

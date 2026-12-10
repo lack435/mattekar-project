@@ -10,13 +10,16 @@ validates the installed *record shape*; the runtime verification is the per-fami
 from __future__ import annotations
 
 import argparse
+import stat
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 from tools.rendition import activation_v1 as activation
+from tools.rendition import dat_source_v1 as dat_source
 from tools.rendition import install_record_v1 as install_record
 from tools.rendition import production_pack_v1 as production
+from tools.rendition import strict_json
 
 
 class CooklessReleaseGateError(RuntimeError):
@@ -29,6 +32,29 @@ class InstalledCookless:
     content_id: str
     generation: int
     set_root: Path
+
+
+def default_local_root(local_root: Path) -> Path:
+    """Resolve the launch default, including installs with only a legacy pointer."""
+    index = local_root / dat_source.LOCAL_SOURCES_NAME
+    try:
+        metadata = index.lstat()
+    except FileNotFoundError:
+        return local_root  # Older installs keep their active set directly under Local.
+    attributes = getattr(metadata, "st_file_attributes", 0)
+    reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+    if not stat.S_ISREG(metadata.st_mode) or attributes & reparse_flag:
+        raise ValueError("Local DAT source index is not an ordinary file")
+    with index.open("rb") as source:
+        record = strict_json.loads(source.read(strict_json.MAX_RECORD_BYTES + 1))
+    if not isinstance(record, dict) or not isinstance(record.get("default"), str):
+        raise ValueError("Local DAT source index has no default slot key")
+    key = dat_source.require_slot_key(record["default"])
+    slots = record.get("slots")
+    if not isinstance(slots, list) or not any(
+            isinstance(slot, dict) and slot.get("key") == key for slot in slots):
+        raise ValueError("Local DAT source index has no registered default slot")
+    return local_root / key
 
 
 def inspect_cookless_install(game_root: Path) -> InstalledCookless:
@@ -49,6 +75,7 @@ def inspect_cookless_install(game_root: Path) -> InstalledCookless:
     if not local_root.is_dir():
         raise CooklessReleaseGateError(f"Local activation root is missing: {local_root}")
     try:
+        local_root = default_local_root(local_root)
         pointer, record = activation.inspect_active(local_root)
     except (OSError, ValueError, activation.ActivationError) as exc:
         raise CooklessReleaseGateError(f"Local-set validation failed: {exc}") from exc

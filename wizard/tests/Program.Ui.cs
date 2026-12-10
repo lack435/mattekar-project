@@ -184,6 +184,19 @@ internal static partial class Program
         mods.ShowMods();
         yield return ("07c-mods", mods);
 
+        const string version = "2026.10.02.1";
+        string tools = Path.Combine(PlayerLayout.VersionDirectory(installed, version), "tools", "rendition");
+        Directory.CreateDirectory(tools);
+        File.WriteAllText(Path.Combine(tools, "dat_source_v1.py"), "");
+        PlayerLayout.WriteCurrent(installed, "stable", version, null);
+        PlayerLayout.WriteUpdateSettings(installed, new PlayerLayout.UpdateSettings(
+            "https://example.test/", "stable", true, null, null, null, true,
+            [new("retail", "Retail", @"C:\Turbine\Asheron's Call"),
+             new("custom", "Example server", @"D:\Games\Example DATs")]));
+        MainWindow folders = new(new StartOptions { Root = installed });
+        folders.ShowDatFolders(selected: "custom");
+        yield return ("07d-game-data-folders", folders);
+
         yield return ("10-update-prompt", new UpdatePrompt("2026.09.27.1", "2026.10.02.1"));
         yield return ("10b-world-update-prompt", MainWindow.WorldComponentUpdatePrompt());
         yield return ("12-stop-setup", MainWindow.StopDialog(null));

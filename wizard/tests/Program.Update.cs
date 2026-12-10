@@ -109,6 +109,25 @@ internal static partial class Program
         Equal("2026.09.27.1", settings.SkippedVersion, "skipped version kept");
         Equal(null, settings.TrustKey, "no trust key for a hosted channel");
 
+        foreach ((string? identity, string expectedId) in new (string?, string)[]
+                 { ("2072-982-994", "retail"), ("2072-982-1000", "legacy"), (null, "legacy") })
+        {
+            string existingPath = Path.Combine(root.Path, "Asheron's Call DATs");
+            PlayerLayout.WriteUpdateSettings(root.Path, settings with { DatDirectory = existingPath });
+            Equal(null, PlayerLayout.ReadUpdateSettings(root.Path)!.DatFolders, "legacy settings have one field");
+            PlayerLayout.RecordChannel(root.Path, new Uri(settings.BaseUrl), "stable", null, existingPath, identity);
+            PlayerLayout.UpdateSettings migrated = PlayerLayout.ReadUpdateSettings(root.Path)!;
+            Equal(expectedId, migrated.DatFolders!.Single().Id, "migrated folder has the expected default id");
+            Equal(existingPath, migrated.DatDirectory, "migration keeps the original path");
+
+            PlayerDatFolder extra = new("custom", "Custom Server", Path.Combine(root.Path, "custom"));
+            PlayerLayout.WriteUpdateSettings(root.Path, migrated with { DatFolders = [.. migrated.DatFolders!, extra] });
+            PlayerLayout.RecordChannel(root.Path, new Uri(settings.BaseUrl), "stable", null, existingPath, identity);
+            PlayerLayout.UpdateSettings reread = PlayerLayout.ReadUpdateSettings(root.Path)!;
+            Equal(extra, reread.DatFolders!.Single(folder => folder.Id == extra.Id), "update keeps custom folders");
+            Equal(existingPath, reread.DatDirectory, "the named custom folder does not replace the default");
+        }
+
         PlayerLayout.WriteCurrent(root.Path, "stable", "2026.09.26.2", "2026.09.26.1");
         Equal("{\n  \"channel\": \"stable\",\n  \"previous\": \"2026.09.26.1\",\n  \"version\": \"2026.09.26.2\"\n}\n",
               File.ReadAllText(Path.Combine(root.Path, PlayerLayout.CurrentFileName)), "current.json with previous");
@@ -121,18 +140,21 @@ internal static partial class Program
         return Task.CompletedTask;
     }
 
-    // The host reads the game folder back out of update.json (#1869), so the bytes matter:
-    // bridge/tests/host_config_test.cpp parses this same text. The apostrophe of the retail folder
-    // is written as \u0027, which a reader that does not decode escapes would get wrong.
+    // The retained host reads the game folder from update.json and accepts primitive values only.
     private static Task UpdateJsonRecordsTheGameFolderAsWritten()
     {
         using TestDirectory root = new();
         PlayerLayout.RecordChannel(root.Path, new Uri("https://example.test/player/"), "stable", null,
                                    @"C:\Turbine\Asheron's Call");
-        Equal("{\n  \"base_url\": \"https://example.test/player/\",\n  \"channel\": \"stable\",\n"
-              + "  \"checks\": true,\n  \"dat\": \"C:\\\\Turbine\\\\Asheron\\u0027s Call\",\n"
-              + "  \"mods\": true,\n  \"skipped_version\": null,\n  \"trust_key\": null\n}\n",
-              File.ReadAllText(Path.Combine(root.Path, PlayerLayout.UpdateFileName)), "update.json as the host reads it");
+        using System.Text.Json.JsonDocument settings = System.Text.Json.JsonDocument.Parse(
+            File.ReadAllText(Path.Combine(root.Path, PlayerLayout.UpdateFileName)));
+        foreach (var property in settings.RootElement.EnumerateObject())
+        {
+            Equal(true, property.Value.ValueKind is System.Text.Json.JsonValueKind.String or
+                System.Text.Json.JsonValueKind.Null or System.Text.Json.JsonValueKind.True or
+                System.Text.Json.JsonValueKind.False, $"retained host can skip {property.Name}");
+        }
+        Equal(@"C:\Turbine\Asheron's Call", settings.RootElement.GetProperty("dat").GetString(), "host mirror");
         Equal(@"C:\Turbine\Asheron's Call", PlayerLayout.ReadUpdateSettings(root.Path)!.DatDirectory, "read back");
         return Task.CompletedTask;
     }
@@ -242,12 +264,12 @@ internal static partial class Program
         Equal(1, handler.ObjectRequests, "with long paths on the update installs");
     }
 
-    private static async Task GeneratedMapPathWouldNotFitFailsBeforeDownload()
+    private static async Task GeneratedExportPathWouldNotFitFailsBeforeDownload()
     {
         using TestDirectory parent = new();
-        // The version's game folder is 154 characters. Its cached map identity adds
-        // 106, hitting MAX_PATH even though every signed file path fits by itself.
-        string root = Path.Combine(parent.Path, new string('r', 127 - parent.Path.Length - 1));
+        // The cookless producer writes its deepest scratch file 139 characters below the root.
+        // At 121 characters, this root still fits the map validator and every signed file.
+        string root = Path.Combine(parent.Path, new string('r', 121 - parent.Path.Length - 1));
         SyntheticRelease release = new(new Dictionary<string, byte[]> { ["game/a.bin"] = PatternBytes(100, 1) },
                                        "2026.09.26.2");
         FixtureHandler handler = new(release.Hosted, "/player/");
@@ -259,6 +281,7 @@ internal static partial class Program
         InstallRootTooLongException refused = await ThrowsAsync<InstallRootTooLongException>(
             () => installer.DownloadAsync(plan, versionDir, 2, CancellationToken.None));
         Contains("Choose a shorter install folder", refused.Message, "the player can correct the folder");
+        Contains("at most 120 characters; this one has 121", refused.Message, "the export sets the limit");
         Equal(0, handler.ObjectRequests, "nothing downloaded");
         False(Directory.Exists(versionDir), "no version folder written");
 

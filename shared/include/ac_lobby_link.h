@@ -54,7 +54,8 @@ enum AcLobbyField {
     // other value, starts the client without Decal. The host checks Decal is installed first and
     // answers FAILED with the fix when it is not, or when the load fails.
     AC_LOBBY_FIELD_DECAL = 11,
-    AC_LOBBY_FIELD_CHARACTER = 12 // optional launcher character name
+    AC_LOBBY_FIELD_CHARACTER = 12,    // optional launcher character name
+    AC_LOBBY_FIELD_DAT_DIRECTORY = 13 // optional absolute retail client data directory
 };
 
 typedef struct AcLobbyWriter {

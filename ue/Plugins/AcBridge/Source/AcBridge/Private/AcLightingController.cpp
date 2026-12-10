@@ -376,6 +376,7 @@ void UAcLightingController::Deinitialize()
 	GAcSunHeight = 0.0f;
 	GAcWeatherExposureOffsetEV = 0.0f;
 	GAcPlayerInDungeon = false;
+	AcSceneExposure::ApplyEffectBlindMeter(*this, EAcExposureZone::Surface);
 }
 
 void UAcLightingController::OnBridgeLost()
@@ -449,6 +450,7 @@ void UAcLightingController::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	{
 		// No room's exposure outlives the world it was in.
 		GAcRoomExposure = AcSceneExposure::FRoomOffset();
+		AcSceneExposure::ApplyEffectBlindMeter(*this, EAcExposureZone::Surface);
 		return;
 	}
 	// Match AC's dim lighting once the world is up (the placeholder map's daylight is far too bright).
@@ -484,6 +486,9 @@ void UAcLightingController::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	GAcRoomExposure = AcSceneExposure::StepRoomExposure(GAcRoomExposure, Ctx.WorldPresentation().bSuppressOverworld
 		? EAcExposureZone::Dungeon : EAcExposureZone::Surface, RoomProfile.RangeEV, RoomProfile.BiasEV, Dt,
 		bRetailDungeon ? AcSceneExposure::RetailDungeonBiasEV() : 0.0f);
+	// Spell effects stay out of the dungeon meter (#7653).
+	AcSceneExposure::ApplyEffectBlindMeter(*this, Ctx.WorldPresentation().bSuppressOverworld
+		? EAcExposureZone::Dungeon : EAcExposureZone::Surface);
 	UpdateAcLighting(Ctx.WorldPresentation().bSuppressOverworld); // kill the sun + fill the interior indoors; restore outdoors (edge-triggered)
 	UpdateAcMoons(Ctx, Ctx.WorldPresentation().bSuppressOverworld); // draw Auberean's two moons (#1437); publishes the dominant moon for UpdateAcSun (#1468)
 	UpdateStars(Ctx);           // the retail star layer behind them (#1832)

@@ -372,15 +372,19 @@ namespace AcCore
 	}
 
 	bool ActivateDatOverlay(const std::filesystem::path& Root, const std::string& ServerKey,
-		const std::filesystem::path& DatDirectory)
+		const std::filesystem::path& DatDirectory, const std::string& BaseSourceKey)
 	{
 		const bool bSafeKey = !ServerKey.empty() && ServerKey.find_first_not_of('.') != std::string::npos &&
 			ServerKey.find_first_of("/\\:") == std::string::npos;
 		std::array<FOverlayFile, DatOverlayFileCount> Files;
 		bool bLoaded = false;
-		if (bSafeKey && !Root.empty())
+		const bool bSafeSource = BaseSourceKey.find_first_not_of("0123456789abcdefghijklmnopqrstuvwxyz-") ==
+			std::string::npos;
+		if (bSafeKey && bSafeSource && !Root.empty())
 		{
-			const std::filesystem::path Directory = Root / ServerKey;
+			const std::filesystem::path ServerDirectory = Root / ServerKey;
+			const std::filesystem::path Directory = BaseSourceKey.empty() ? ServerDirectory :
+				ServerDirectory / "dat-sources" / BaseSourceKey;
 			std::error_code Error;
 			std::filesystem::create_directories(Directory, Error);
 			bLoaded = !Error;
@@ -397,7 +401,7 @@ namespace AcCore
 			Registry.bActive = bLoaded;
 			ResetGenerations(Registry);
 		}
-		if (bLoaded)
+		if (bLoaded && BaseSourceKey.empty())
 		{
 			// Only the cookless export reads the marker; a stale one costs it the overlay, never the session.
 			std::ofstream Marker(Root / DatOverlayLastServerFileName, std::ios::binary | std::ios::trunc);

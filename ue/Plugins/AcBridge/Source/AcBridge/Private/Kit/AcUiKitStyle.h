@@ -10,6 +10,8 @@
  * the theme in effect: the controls call it on every repaint (a High Contrast, Text Scale or theme
  * change), and the tests call it to check each role's legibility.
  */
+class UScrollBox;
+
 namespace AcUiKitStyle
 {
 	/**
@@ -31,6 +33,8 @@ namespace AcUiKitStyle
 		/** Under the pointer and while pressed. */
 		FLinearColor LabelHovered = FLinearColor::White;
 		FLinearColor LabelDisabled = FLinearColor::White;
+		/** #7636: the active toggle (ResolveButton's bToggled), which Classic draws pressed. */
+		bool bToggled = false;
 	};
 
 	/**
@@ -121,6 +125,8 @@ namespace AcUiKitStyle
 		FLinearColor HoverEdge = FLinearColor::White;
 		FLinearColor PressedEdge = FLinearColor::White;
 		float EdgeWidth = 1.0f;
+		/** #7636: the selected row, which Classic draws on retail's selected-row art. */
+		bool bSelected = false;
 	};
 
 	FListRowPaint ResolveListRow(bool bSelected, bool bHighContrast);
@@ -194,6 +200,12 @@ namespace AcUiKitStyle
 	 * document.inkMuted, and document.link while dragged. Use it with ListScrollBarThickness.
 	 */
 	FScrollBarStyle MakeScrollBarStyle(bool bHighContrast, EAcUiSurface Surface = EAcUiSurface::Panel);
+
+	/** #7636: the scroll bar's width in the theme in effect (retail's 16 in Classic, on a panel; the kit's 6 otherwise). */
+	float ScrollBarThickness(EAcUiSurface Surface = EAcUiSurface::Panel);
+
+	/** Give ScrollBox the kit's scroll bar for Surface: MakeScrollBarStyle's look and ScrollBarThickness's width. */
+	void ApplyScrollBar(UScrollBox& ScrollBox, bool bHighContrast, EAcUiSurface Surface = EAcUiSurface::Panel);
 
 	/** A state block's colours (UAcUiStateBlock): its title and short rule by kind, its detail muted. */
 	struct FStateBlockPaint

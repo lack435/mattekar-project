@@ -6,7 +6,6 @@
 #include "AcCoreCharacterProjection.h"
 #include "AcNativeActorExamine.h"
 #include "AcNativeCharacterData.h"
-#include "AcNativeDatDirectory.h"
 #include "AcNativeOriginalViewFrame.h"
 #include "AcNativeSession.h"
 #include "AcNativeUiEvent.h"
@@ -249,11 +248,13 @@ void FAcBridgeReader::RefreshNativeCharacter()
 	}
 	NativeCharacterRevision = Revision;
 	NativeCharacterData = MakeUnique<FAcNativeCharacterData>(MoveTemp(Data));
-	if (!bTriedNativeCharacterTables)
+	if (NativeCharacterTableEpoch != NativeEpoch)
 	{
-		bTriedNativeCharacterTables = true;
+		NativeCharacterTableEpoch = NativeEpoch;
+		NativeCharacterTables.Reset();
 		TSharedPtr<FAcCoreCharacterTables> Tables = MakeShared<FAcCoreCharacterTables>();
-		if (AcLoadCoreCharacterTables(*Tables, AcResolveNativeDatDirectory()))
+		const FString* DatDirectory = FindNativeDatDirectory();
+		if (DatDirectory && AcLoadCoreCharacterTables(*Tables, *DatDirectory))
 		{
 			NativeCharacterTables = MoveTemp(Tables);
 		}

@@ -33,7 +33,7 @@ public partial class MainWindow : Window
     /// export cache is shared; 2.6 GiB on the 2026-09-27 rehearsal).</summary>
     private const long UpdateAllowanceBytes = 3L << 30;
 
-    private const int WelcomeStep = 0, DatsStep = 1, RunStep = 2, DoneStep = 3, ModsStep = 4;
+    private const int WelcomeStep = 0, DatsStep = 1, RunStep = 2, DoneStep = 3, ModsStep = 4, DatFoldersStep = 5;
 
     private readonly StartOptions _opts;
     private readonly string? _fixedRoot;
@@ -93,9 +93,10 @@ public partial class MainWindow : Window
             [MapStep] = 25,
         };
         InitializeComponent();
-        _steps.AddRange(new[] { StepWelcome, StepDats, StepRun, StepDone, StepMods });
+        _steps.AddRange(new[] { StepWelcome, StepDats, StepRun, StepDone, StepMods, StepDatFolders });
         // An existing install's mods are one link away (ADR 0050).
         WelcomeModsLink.Visibility = PlayerLayout.CurrentVersion(Root) is null ? Visibility.Collapsed : Visibility.Visible;
+        WelcomeDatFoldersLink.Visibility = WelcomeModsLink.Visibility;
         DatBox.Text = opts.DatDir ?? DatDirectoryFor(Root);
         TypicalHint.Text = $"Install uses the game files in {DatBox.Text} and installs "
                          + $"Mattekar ({PlayerRelease.ChannelTitle(_startingChannel)}) in {Root}.";
@@ -470,14 +471,14 @@ public partial class MainWindow : Window
         _step = step;
         for (int i = 0; i < _steps.Count; i++)
             _steps[i].Visibility = i == step ? Visibility.Visible : Visibility.Collapsed;
-        BackBtn.Visibility = step is DatsStep or ModsStep ? Visibility.Visible : Visibility.Collapsed;
+        BackBtn.Visibility = step is DatsStep or ModsStep or DatFoldersStep ? Visibility.Visible : Visibility.Collapsed;
         CloseBtn.Visibility = step == DoneStep && _canPlay ? Visibility.Visible : Visibility.Collapsed;
         AgreeRow.Visibility = IsInstallStep ? Visibility.Visible : Visibility.Collapsed;
         NextBtn.Content = step switch
         {
             RunStep => "Cancel",
             DoneStep when _canPlay => "Play now",
-            DoneStep or ModsStep => "Close",
+            DoneStep or ModsStep or DatFoldersStep => "Close",
             _ => "Install",
         };
         // Cancel is never the page's purpose, so it is the plain button, and Enter does not press it.
@@ -502,7 +503,12 @@ public partial class MainWindow : Window
 
     private void OnAgreeChanged(object sender, RoutedEventArgs e) => UpdateInstallEnabled();
 
-    private void OnBack(object sender, RoutedEventArgs e) => Show(_step == ModsStep ? _modsReturn : WelcomeStep);
+    private void OnBack(object sender, RoutedEventArgs e) => Show(_step switch
+    {
+        ModsStep => _modsReturn,
+        DatFoldersStep => _datFoldersReturn,
+        _ => WelcomeStep,
+    });
 
     private async void OnNext(object sender, RoutedEventArgs e)
     {
@@ -522,6 +528,7 @@ public partial class MainWindow : Window
             case DoneStep when _canPlay: PlayNow(); break;
             case DoneStep: Close(); break;
             case ModsStep: Close(); break;
+            case DatFoldersStep: Close(); break;
         }
     }
 
@@ -823,9 +830,28 @@ public partial class MainWindow : Window
             throw new InvalidDataException($"release {version} has no game\\{PlayerLayout.HostName}");
         Dispatcher.Invoke(BeginProcessing);
         string cacheDirectory = PlayerLayout.CacheDirectory(root);
+        PlayerLayout.UpdateSettings? installedSettings = PlayerLayout.ReadUpdateSettings(root);
+        bool keyed = SupportsDatSlots(tools);
+        if (!keyed && installedSettings?.DatFolders?.Count > 1)
+            throw new SetupRefusalException("This release cannot refresh the installed DAT folders.");
         MapSourceIdentityCache.InputStamp[]? mapInputs = MapSourceIdentityCache.CaptureInputs(DatBox.Text, cacheDirectory);
-        int rc = await _runner.RunInPlaceAsync(ResolvePython(tools), tools, DatBox.Text,
-            cacheDirectory, ct, Headless ? null : ConfirmIncompleteDats);
+        int rc;
+        string? overlay;
+        if (keyed)
+        {
+            rc = await PrepareDefaultDatSlotAsync(tools, cacheDirectory, DatBox.Text,
+                installedSettings?.DatDirectory, ct);
+            overlay = null;
+            // The old observation stamps include last-server patches. This slot uses the base.
+            if (MapSourceIdentityProcess.LastServerOverlay(cacheDirectory) is not null)
+                mapInputs = null;
+        }
+        else
+        {
+            rc = await _runner.RunInPlaceAsync(ResolvePython(tools), tools, DatBox.Text,
+                cacheDirectory, ct, Headless ? null : ConfirmIncompleteDats);
+            overlay = MapSourceIdentityProcess.LastServerOverlay(cacheDirectory);
+        }
         if (rc != 0)
         {
             _datRefusal = _runner.DatError;
@@ -833,7 +859,6 @@ public partial class MainWindow : Window
         }
         string gameDirectory = Path.Combine(versionDir, "game");
         string? previousGame = seed is null ? null : Path.Combine(seed.VersionDirectory, "game");
-        string? overlay = MapSourceIdentityProcess.LastServerOverlay(cacheDirectory);
         var (source, catalog) = await StageWorldSetAsync(installer, plan, publicKey, tools, overlay,
             gameDirectory, previousGame, ct);
         if (_runner.MissingLandblocks == 0 && seed is not null && seed.MapManifest == plan.Release.MapManifest)
@@ -845,11 +870,46 @@ public partial class MainWindow : Window
         await StageMapAsync(tools, gameDirectory, previousGame, plan, installer, source, catalog, overlay,
             cacheDirectory, mapInputs, ct);
         Dispatcher.Invoke(EndMapStep);
+        if (keyed && installedSettings?.DatFolders is { } folders)
+        {
+            var defaultFolder = PlayerDatFolders.Default(folders);
+            foreach (PlayerDatFolder folder in folders)
+            {
+                if (folder.Id == defaultFolder?.Id || DatFolderSlots.SamePath(folder.Path, DatBox.Text))
+                    continue;
+                Log($"[wizard] refreshing local content for {folder.Name}");
+                Dispatcher.Invoke(BeginProcessing);
+                rc = await PrepareDatSlotAsync(tools, cacheDirectory, folder.Path, new(false), ct);
+                if (rc != 0)
+                {
+                    _datRefusal = _runner.DatError;
+                    return rc;
+                }
+            }
+        }
+        if (keyed)
+        {
+            await StageExtraDatWorldsAsync(installer, plan.BaseUri, catalog, tools, gameDirectory, previousGame,
+                installedSettings, DatBox.Text, ct);
+        }
 
         // Where updates come from (and the DAT folder they rebuild from) is required for the
         // launch-time check, so it is written before the commit: if it cannot be, the install
         // fails and the earlier version stays current.
-        PlayerLayout.RecordChannel(root, baseUri, plan.Pointer.Channel, trustKey, DatBox.Text);
+        string? unpatchedSource = overlay is null ? source : null;
+        if (overlay is not null && installedSettings?.DatFolders is null)
+        {
+            try
+            {
+                unpatchedSource = await MapSourceIdentityProcess.ForToolsDirectory(tools)
+                    .ComputeWorldSourceAsync(DatBox.Text, null, ct);
+            }
+            catch (Exception exception) when (ChannelInstaller.IsWorldComponentFailure(exception))
+            {
+                Log($"[wizard] keeping the existing DAT folder as the default: {exception.Message}");
+            }
+        }
+        PlayerLayout.RecordChannel(root, baseUri, plan.Pointer.Channel, trustKey, DatBox.Text, unpatchedSource);
         // The version this one replaces stays on disk (and is never retired) until the next.
         string? previous = current is not null && current != version ? current : PlayerLayout.PreviousVersion(root);
         string? earlierFrontDoor = PlayerLayout.PlaceFrontDoor(root, versionDir);
@@ -1071,6 +1131,7 @@ public partial class MainWindow : Window
         Show(DoneStep);
         FrontDoorRow.Visibility = rc == 0 ? Visibility.Visible : Visibility.Collapsed;
         DoneModsLink.Visibility = rc == 0 ? Visibility.Visible : Visibility.Collapsed;
+        DoneDatFoldersLink.Visibility = DoneModsLink.Visibility;
         SaveLogsBtn.Visibility = rc is 0 or -1 ? Visibility.Collapsed : Visibility.Visible;
         SupportLogsLink.Visibility = rc is 0 or -1 ? Visibility.Visible : Visibility.Collapsed;
         if (rc == 0)

@@ -48,6 +48,7 @@
 #include "AcTitleDomain.h"
 #include "AcHousingDomain.h"
 #include "AcLinkStatusDomain.h"
+#include "AcRynthPanelsDomain.h"
 #include "AcLobbyDomain.h"
 #include "AcPreWorldDomain.h"
 #include "AcInventoryDomain.h"
@@ -387,6 +388,8 @@ void UAcBridgeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Domains.Add(NewObject<UAcUiModDomain>(this));
 	// ADR 0039: native connection/loss/latency state precedes its System-menu consumer.
 	Domains.Add(NewObject<UAcLinkStatusDomain>(this));
+	// Rynth's panels (RynthLink "ui"): reads the lobby's native session, draws over every window.
+	Domains.Add(NewObject<UAcRynthPanelsDomain>(this));
 	// ADR 0034: client-authored Social state follows its retained player options,
 	// which seed Fellowship creation and invitation behavior.
 	Domains.Add(NewObject<UAcSocialDomain>(this));

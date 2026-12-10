@@ -1,5 +1,6 @@
 """Identity and cache layout shared by player exports and world components."""
 
+import hashlib
 import os
 import re
 import shutil
@@ -13,6 +14,8 @@ from tools.rendition.cookless_export_cache_v1 import (
 
 
 SOURCE_CACHE_DIRECTORY = "dat-sources"
+SOURCE_CACHE_KEY_FILE = "slot-key.txt"
+SOURCE_CACHE_NAME_LENGTH = 32
 EXPORT_CACHE_NAME = "export-cache-v1.json"
 LOCAL_SOURCES_NAME = "sources.json"
 _ITERATIONS = re.compile(r"([1-9][0-9]{0,9})-([1-9][0-9]{0,9})-(0|[1-9][0-9]{0,9})\Z")
@@ -95,30 +98,58 @@ def _relocate_entries(entries, source: Path, staged: Path, target: Path) -> None
                 output["path"] = str(target / relative)
 
 
-def prepare_cache(cache: Path, key: str, *, adopt_legacy: bool) -> Path:
-    """Seed the first keyed cache atomically. Export still verifies every seeded step."""
+def _cache_slot_name(key: str) -> str:
+    # Hash the full logical key, including the DAT iterations. Keep Windows export
+    # paths short while checking the full key before opening an existing slot.
+    return hashlib.sha256(key.encode("ascii")).hexdigest()[:SOURCE_CACHE_NAME_LENGTH]
+
+
+def _check_cache_slot(target: Path, key: str) -> None:
+    marker = target / SOURCE_CACHE_KEY_FILE
+    _reject_redirect(target)
+    _reject_redirect(marker)
+    expected = f"{key}\n".encode("ascii")
+    try:
+        with marker.open("rb") as stream:
+            recorded = stream.read(len(expected) + 1)
+    except OSError as error:
+        raise ValueError(f"cannot read the full DAT source key for cache slot {target}: {error}") from error
+    if recorded != expected:
+        raise ValueError(f"DAT source cache slot {target} belongs to a different source")
+
+
+def prepare_cache(cache: Path, key: str, *, adopt_legacy: bool, create: bool = True) -> Path:
+    """Open or create a compact cache slot bound to the full logical source key."""
+    key = require_slot_key(key)
     slots = cache / SOURCE_CACHE_DIRECTORY
-    target = slots / require_slot_key(key)
+    target = slots / _cache_slot_name(key)
     _reject_redirect(slots)
     _reject_redirect(target)
-    if target.exists() or not adopt_legacy or (slots.is_dir() and any(slots.iterdir())):
+    if target.exists():
+        _check_cache_slot(target, key)
         return target
-
-    entries = _load_export_cache(cache / EXPORT_CACHE_NAME)
-    if not entries:
+    if not create:
         return target
 
     slots.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="adopt-", dir=cache) as temporary:
+    entries = _load_export_cache(cache / EXPORT_CACHE_NAME) if adopt_legacy and not any(slots.iterdir()) else {}
+    with tempfile.TemporaryDirectory(prefix="slot-", dir=cache) as temporary:
         staged = Path(temporary) / "source"
         staged.mkdir()
-        for name in ("AcAssets", "export-source"):
-            source = cache / name
-            _reject_redirect(source)
-            if source.is_dir():
-                shutil.copytree(source, staged / name, copy_function=_link_or_copy,
-                                ignore=_copy_regular_children)
-        _relocate_entries(entries, cache, staged, target)
-        _write_export_cache(staged / EXPORT_CACHE_NAME, entries)
-        staged.rename(target)
+        (staged / SOURCE_CACHE_KEY_FILE).write_bytes(f"{key}\n".encode("ascii"))
+        if entries:
+            for name in ("AcAssets", "export-source"):
+                source = cache / name
+                _reject_redirect(source)
+                if source.is_dir():
+                    shutil.copytree(source, staged / name, copy_function=_link_or_copy,
+                                    ignore=_copy_regular_children)
+            _relocate_entries(entries, cache, staged, target)
+            _write_export_cache(staged / EXPORT_CACHE_NAME, entries)
+        try:
+            staged.rename(target)
+        except OSError:
+            if not target.is_dir():
+                raise
+            _check_cache_slot(target, key)
     return target

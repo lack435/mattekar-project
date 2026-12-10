@@ -174,8 +174,7 @@ void UAcBookWidget::ApplyTheme()
 {
 	if (PageScroll)
 	{
-		PageScroll->SetWidgetBarStyle(AcUiKitStyle::MakeScrollBarStyle(AcUiPresentation::IsHighContrast(),
-			EAcUiSurface::Vellum));
+		AcUiKitStyle::ApplyScrollBar(*PageScroll, AcUiPresentation::IsHighContrast(), EAcUiSurface::Vellum);
 	}
 }
 

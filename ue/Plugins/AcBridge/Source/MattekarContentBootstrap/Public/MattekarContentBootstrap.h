@@ -75,6 +75,8 @@ public:
 	// Select a prepared zero-container Local set on the game thread after DDD negotiation.
 	static bool SelectSessionSource(const FString& DatDirectory, const FString& OverlayDirectory,
 		bool& bOutChanged, FString& OutError);
+	// Return the prepared base slot key without changing the selected Local set.
+	static FString FindPreparedBaseSourceKey(const FString& DatDirectory, bool& bOutHasSourceIndex);
 	/** Installed Base/Local root: always the project Content tree, shared by editor and packaged
 	 *  player (issue #1008 removed the private editor content root). */
 	static FString GetInstalledContentRoot();

@@ -41,6 +41,7 @@ class InPlaceTests(unittest.TestCase):
         self.base.mkdir(parents=True)
         self.write_base()
         self.cache = self.root / "cache"
+        self.source_cache = None
 
     def write_base(self, *tiers):
         def slot(name):
@@ -63,7 +64,8 @@ class InPlaceTests(unittest.TestCase):
     def run_main(self, prepare_effect=None, tiers_match=True, missing_dats=0, answer=None, cached_source=True):
         output = io.StringIO()
         if cached_source:
-            pack._write_export_cache(self.cache / "dat-sources" / self.SOURCE_KEY / dat_source.EXPORT_CACHE_NAME,
+            self.source_cache = dat_source.prepare_cache(self.cache, self.SOURCE_KEY, adopt_legacy=False)
+            pack._write_export_cache(self.source_cache / dat_source.EXPORT_CACHE_NAME,
                                      {"exported": {"fingerprint": "fixture", "outputs": []}})
         with contextlib.ExitStack() as stack:
             stack.enter_context(_cache_globals())
@@ -109,7 +111,7 @@ class InPlaceTests(unittest.TestCase):
         # is checked against lives in the cache.
         prepare.assert_called_once_with(pack.REPO, self.game / "Mattekar" / "Content",
                                         self.cache / "scoped-base",
-                                        cache_root=self.cache / "dat-sources" / self.SOURCE_KEY,
+                                        cache_root=self.source_cache,
                                         source_record={"key": self.SOURCE_KEY, "dat": str(self.root / "dat"),
                                                        "overlay": None, "dat_files": {}, "overlay_files": {}},
                                         make_default=True)
@@ -128,6 +130,7 @@ class InPlaceTests(unittest.TestCase):
         code, output, prepare, _copier = self.run_main(cached_source=False)
         self.assertEqual(code, 2, output)
         self.assertIn("run without --skip-export to prepare it", output)
+        self.assertFalse((self.cache / dat_source.SOURCE_CACHE_DIRECTORY).exists())
         prepare.assert_not_called()
 
     def test_incomplete_dats_pause_in_validation_for_the_wizard(self):
@@ -199,8 +202,13 @@ class CacheAndFingerprintTests(unittest.TestCase):
                 "export": {"fingerprint": "retail-key", "outputs": pack._output_stats((source,))},
             })
 
-            retail = dat_source.prepare_cache(cache, "2072-982-994-" + "1" * 64, adopt_legacy=True)
+            retail_key = "2072-982-994-" + "1" * 64
+            retail = dat_source.prepare_cache(cache, retail_key, adopt_legacy=True)
             custom = dat_source.prepare_cache(cache, "2072-982-994-" + "2" * 64, adopt_legacy=True)
+            self.assertEqual(len(retail.name), 32)
+            self.assertEqual((retail / dat_source.SOURCE_CACHE_KEY_FILE).read_bytes(),
+                             f"{retail_key}\n".encode("ascii"))
+            self.assertEqual(dat_source.prepare_cache(cache, retail_key, adopt_legacy=True), retail)
             adopted = retail / "AcAssets" / "corpus.bin"
             entry = pack._load_export_cache(retail / dat_source.EXPORT_CACHE_NAME)["export"]
             self.assertEqual(entry["outputs"], pack._output_stats((adopted,)))
@@ -212,6 +220,16 @@ class CacheAndFingerprintTests(unittest.TestCase):
             replacement.write_bytes(b"updated retail")
             replacement.replace(adopted)
             self.assertEqual(source.read_bytes(), b"retail")
+
+    def test_compact_cache_refuses_a_second_source_with_the_same_folder_name(self):
+        first, second = ("2072-982-994-" + digit * 64 for digit in ("1", "2"))
+        with (tempfile.TemporaryDirectory() as tmp,
+              mock.patch.object(dat_source, "_cache_slot_name", return_value="c" * 32)):
+            cache = Path(tmp)
+            slot = dat_source.prepare_cache(cache, first, adopt_legacy=False)
+            with self.assertRaisesRegex(ValueError, "belongs to a different source"):
+                dat_source.prepare_cache(cache, second, adopt_legacy=False)
+            self.assertEqual(dat_source.prepare_cache(cache, first, adopt_legacy=False), slot)
 
     def test_a_different_python_misses_steps_that_run_on_it(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -48,6 +48,7 @@
 #include <shellapi.h>
 #include <stdio.h>
 #include <algorithm>
+#include <filesystem>
 #include <functional>
 #include <initializer_list>
 #include <optional>
@@ -66,6 +67,7 @@
 #include "achost_launch.h"
 #include "host_startup.h"
 #include "host_config.h"
+#include "retail_dat_directory.h"
 #include "host_log.h"
 #include "mod_scan.h"
 #include "crash_report_offer.h"
@@ -276,15 +278,14 @@ namespace AcHostPrivate {
         return names;
     }
 
-    // A small UTF-8 file's text (a mod descriptor, shipped_plugins.json), or nothing: a descriptor is
-    // under a kilobyte, and anything past 64 KiB is not one worth reading.
-    static std::optional<std::wstring> ReadUtf8File(const std::wstring& path) {
+    // Bounded UTF-8 read. The default is sized for mod descriptors and release metadata.
+    static std::optional<std::wstring> ReadUtf8File(const std::wstring& path, LONGLONG MaximumBytes = 64 * 1024) {
         HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
                                   OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (file == INVALID_HANDLE_VALUE) return std::nullopt;
         LARGE_INTEGER size{};
         std::string bytes;
-        bool ok = GetFileSizeEx(file, &size) && size.QuadPart <= 64 * 1024;
+        bool ok = GetFileSizeEx(file, &size) && size.QuadPart <= MaximumBytes;
         if (ok) {
             bytes.resize(static_cast<size_t>(size.QuadPart));
             DWORD read = 0;
@@ -320,8 +321,8 @@ namespace AcHostPrivate {
                    settings && mod_scan::ModsTurnedOff(*settings)) {
             off = L"turned off in setup";
         }
-        const mod_scan::Scan scan = mod_scan::ScanMods(installRoot, build, off,
-                                                       ListFolders, ReadUtf8File);
+        const mod_scan::Scan scan = mod_scan::ScanMods(installRoot, build, off, ListFolders,
+            [](const std::wstring& Path) { return ReadUtf8File(Path); });
         for (const std::wstring& note : scan.notes) Log("[host] %s", Utf8(note).c_str());
         return mod_scan::PluginArguments(scan.descriptors);
     }
@@ -459,6 +460,18 @@ namespace AcHostPrivate {
             }
             return false;
         };
+        std::wstring cwd = DirOf(cfg.acclient);
+        if (Hooks.DatDirectory) {
+            const std::filesystem::path Directory(*Hooks.DatDirectory);
+            std::error_code FileError;
+            if (Hooks.DatDirectory->find(L'\0') != std::wstring::npos || !Directory.is_absolute() ||
+                !std::filesystem::is_regular_file(Directory / L"client_portal.dat", FileError) ||
+                !std::filesystem::is_regular_file(Directory / L"client_cell_1.dat", FileError)) {
+                OutReason = L"The DAT folder for this server is unavailable. Choose a folder in Mattekar.";
+                return ClientStart::Failed;
+            }
+            cwd = Directory.wstring();
+        }
         Phase("launching", "Starting the game client.");
         // Loader launch (#3127): start a copy of acclient.exe that imports acbridge_boot.dll, so
         // the Windows loader brings in the bridge (and Decal) with no remote memory writes or
@@ -489,7 +502,6 @@ namespace AcHostPrivate {
         // collides with Decal and mutates the shared game dats; allow_writable_dats=1
         // opts out for a DAT-patching server. (Rewrites/appends -rodat on -- see rodat.h.)
         if (cfg.force_rodat_on) cmd = ForceRodatOn(cmd);
-        std::wstring cwd = DirOf(cfg.acclient);
         // The arguments include the account password. Never write the assembled
         // client command line to MattekarHost.log.
         Log("[host] launching client with %s login arguments (-rodat %s)", ArgumentSource,
@@ -943,11 +955,21 @@ int wmain() {
     if (bLobby) {
         return RunLobby(cfg, InstallRoot, exedir, Release, ClientSetting);
     }
+    ClientStartHooks Hooks;
+    if (!InstallRoot.empty() && !loginEndpoint.empty()) {
+        const auto Settings = ReadUtf8File(UpdatePath, 1024 * 1024);
+        if (Settings) {
+            const auto Lobby = ReadUtf8File(InstallRoot + L"\\Login\\lobby.json", 1024 * 1024);
+            Hooks.DatDirectory = retail_dat_directory::ForLauncher(*Settings, Lobby.value_or(L""), loginEndpoint);
+        }
+    }
+    SetEnvironmentVariableW(L"MATTEKAR_RETAIL_DAT_DIRECTORY", Hooks.DatDirectory && !Hooks.DatDirectory->empty()
+        ? Hooks.DatDirectory->c_str() : nullptr);
     // Steps 1-4 (StartClient). A failure shows the player why; a teardown that already ran
     // (a console shutdown) has nothing left for us.
     std::wstring StartFailure;
     const ClientStart Start = StartClient(cfg, ForwardedArgs(), "forwarded", ClientSetting, thwarg,
-                                          ClientStartHooks{}, StartFailure);
+                                            Hooks, StartFailure);
     if (Start == ClientStart::Failed) {
         return FailLaunch(StartFailure.c_str());
     }

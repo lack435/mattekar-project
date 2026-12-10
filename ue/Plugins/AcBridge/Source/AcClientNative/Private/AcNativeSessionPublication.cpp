@@ -606,6 +606,32 @@ bool FAcNativeSession::CopyLinkStatus(uint32& InOutRevision, AcLinkStatusSnapsho
 	return Worker && Worker->CopyLinkStatus(InOutRevision, Out);
 }
 
+bool FAcNativeSession::IsRynthUiReady() const
+{
+	return Worker && Worker->IsRynthUiReady();
+}
+
+bool FAcNativeSession::TakeRynthUi(uint32& InOutRevision, FAcNativeRynthUi& Out)
+{
+	return Worker && Worker->TakeRynthUi(InOutRevision, Out);
+}
+
+void FAcNativeSession::SetRynthUiView(const FAcNativeRynthUiView& View)
+{
+	if (Worker)
+	{
+		Worker->SetRynthUiView(View);
+	}
+}
+
+void FAcNativeSession::SendRynthUiInput(const std::vector<uint8_t>& Events)
+{
+	if (Worker)
+	{
+		Worker->SendRynthUiInput(Events);
+	}
+}
+
 bool FAcNativeSessionWorker::CopyLinkStatus(uint32& InOutRevision, AcLinkStatusSnapshot& Out) const
 {
 	FScopeLock Lock(&UpdateMutex);

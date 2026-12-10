@@ -133,7 +133,7 @@ void UAcCharacterSheetWidget::NativeConstruct()
 	{
 		if (ContentScroll != nullptr)
 		{
-			ContentScroll->SetWidgetBarStyle(AcUiKitStyle::MakeScrollBarStyle(AcUiPresentation::IsHighContrast()));
+			AcUiKitStyle::ApplyScrollBar(*ContentScroll, AcUiPresentation::IsHighContrast());
 		}
 		ApplyModel();
 	});
@@ -615,8 +615,7 @@ TSharedRef<SWidget> UAcCharacterSheetWidget::RebuildWidget()
 			UScrollBox::StaticClass(), TEXT("CharacterSheetScroll"));
 		ContentScroll->SetConsumeMouseWheel(
 			EConsumeMouseWheel::WhenScrollingPossible);
-		ContentScroll->SetScrollbarThickness(FVector2D(AcUiKitMetrics::ListScrollBarThickness));
-		ContentScroll->SetWidgetBarStyle(AcUiKitStyle::MakeScrollBarStyle(AcUiPresentation::IsHighContrast()));
+		AcUiKitStyle::ApplyScrollBar(*ContentScroll, AcUiPresentation::IsHighContrast());
 		if (UVerticalBoxSlot* ContentSlot =
 			Root->AddChildToVerticalBox(ContentScroll))
 		{

@@ -3,6 +3,7 @@
 #include "AcAudioDomain.h"
 #include "AcBridgeLog.h"
 #include "AcTextStyle.h"
+#include "AcUiClassicArt.h"
 #include "AcUiPresentation.h"
 #include "Kit/AcUiKitButton.h"
 #include "Kit/AcUiKitMetrics.h"
@@ -37,7 +38,7 @@ static constexpr float GAcUiTabAlertSize = 6.0f;
  * A tab's plate: nothing at rest, the raised plate under the pointer or while pressed. Its padding
  * is the compressed one; the strip's row gives each tab its spare width back while they all fit.
  */
-static FButtonStyle MakeAcUiTabButtonStyle()
+static FButtonStyle MakeAcUiTabButtonStyle(bool bSelected)
 {
 	const FLinearColor Raised = AcTextStyle::Color(AcTextStyle::EAcPaletteRole::PanelRaised);
 	auto Plate = [](const FLinearColor& Tint)
@@ -56,6 +57,15 @@ static FButtonStyle MakeAcUiTabButtonStyle()
 	Style.SetHovered(Plate(Raised));
 	Style.SetPressed(Plate(FLinearColor(Raised.R * 0.85f, Raised.G * 0.85f, Raised.B * 0.85f, Raised.A)));
 	Style.SetDisabled(None);
+	if (const FSlateBrush* Tab = AcUiClassicArt::FindTab(bSelected))
+	{
+		// #7636 Classic: retail's open tab for the selected one, its closed tab for the rest.
+		const FSlateBrush* Open = AcUiClassicArt::FindTab(true);
+		Style.SetNormal(*Tab);
+		Style.SetHovered(*Tab);
+		Style.SetPressed(Open ? *Open : *Tab);
+		Style.SetDisabled(*Tab);
+	}
 	const FMargin Padding(AcUiKitMetrics::TabCompactPaddingX, AcUiKitMetrics::TabPaddingTop,
 		AcUiKitMetrics::TabCompactPaddingX, 0.0f);
 	Style.SetNormalPadding(Padding);
@@ -242,7 +252,9 @@ void UAcUiKitButton::ApplyTabTheme(bool bSelected, EAcUiTabStripStyle StripStyle
 		}
 		return;
 	}
-	FButtonStyle TabStyle = MakeAcUiTabButtonStyle();
+	FButtonStyle TabStyle = MakeAcUiTabButtonStyle(bSelected);
+	// Retail's tab art marks the open tab itself: no rule under it.
+	const bool bRetailTab = AcUiClassicArt::FindTab(bSelected) != nullptr;
 	if (bShell)
 	{
 		ApplyShellTabChrome(TabStyle, true, bShowsShellFocus, bHighContrast);
@@ -258,7 +270,7 @@ void UAcUiKitButton::ApplyTabTheme(bool bSelected, EAcUiTabStripStyle StripStyle
 	}
 	if (RuleBox != nullptr)
 	{
-		RuleBox->SetVisibility(ESlateVisibility::HitTestInvisible);
+		RuleBox->SetVisibility(bRetailTab ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	}
 	if (SelectedRule != nullptr)
 	{

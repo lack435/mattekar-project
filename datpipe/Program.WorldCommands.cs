@@ -158,15 +158,9 @@ internal static partial class Program
         List<string> rest = commandLine.Rest;
         switch (command)
         {
-            case "export-water-source-inventory":
-                Open(datDir, loadCell: true);
-                return WaterSourceInventory.Export(outDir);
             case "export-water-reconstruction-source":
                 Open(datDir, loadCell: true);
                 return WaterReconstructionSource.Export(outDir);
-            case "export-scenery-audit":
-                Open(datDir, loadCell: true);
-                return SceneryAudit.Export(outDir);
             case "export-biome-production-source":
                 Open(datDir, loadCell: true);
                 return BiomeProductionSource.Export(
@@ -184,40 +178,8 @@ internal static partial class Program
                             ParseId(rest[1]), int.Parse(rest[2]))
                         : null,
                     wholeWorld: allBlocks);
-            case "export-biome-retail-clearance-evidence":
-                Open(datDir, loadCell: true);
-                return BiomeRetailClearanceEvidence.Export(outDir);
             default:
                 return null;
         }
     }
-
-
-    /// <summary>Read-only EnvCell audits. Returns null when the command is not one of them.</summary>
-    private static int? EnvCellAuditCommand(
-        string command, List<string> rest, string datDir, bool allBlocks)
-    {
-        switch (command)
-        {
-            case "envcell-slot-audit":
-                // Decides the per-shape envcell mesh design (import perf): can runtime surface
-                // overrides key off the canonical variant's slot ids, or do variants distinguish
-                // surface indices the canonical bake merges into one slot?
-                Open(datDir, loadCell: true);
-                return EnvCells.SlotAudit();
-            case "envcell-dedupe-audit":
-                // Reports what SharedFaceDedupe would drop, writing nothing.
-                if (rest.Count < 2 && !allBlocks)
-                {
-                    Console.Error.WriteLine("usage: datpipe envcell-dedupe-audit <landblock word|cellid>"
-                                            + "  |  envcell-dedupe-audit --all");
-                    return 1;
-                }
-                Open(datDir, loadCell: true);
-                return SharedFaceDedupe.Audit(allBlocks ? 0 : ParseId(rest[1]), allBlocks);
-            default:
-                return null;
-        }
-    }
-
 }

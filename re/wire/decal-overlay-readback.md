@@ -19,8 +19,16 @@ plugin dispatch until a GPU frame completes is not.
 ## Readback behavior
 
 - Keep three standalone lockable render targets. Draw only into a free slot.
-- Poll an earlier slot once with `LockRect(READONLY | DONOTWAIT)`. A busy
-  slot remains pending; there is no retry loop inside a pump pass.
+- After drawing, issue the slot's event query and submit it once with
+  `GetData(D3DGETDATA_FLUSH)`. The offscreen device has no `Present` loop.
+- On a later pump pass, check the oldest event with `GetData(0)`. Try
+  `LockRect(READONLY | DONOTWAIT)` when the event is ready. A busy slot
+  remains pending until the next attempt.
+- If the event is still pending after 250 ms, the next scheduled draw pass
+  can flush it again to submit stalled work or detect device loss.
+- While the overlay is active, poll pending targets between scheduled draws
+  and plugin callbacks. The extra polling uses the nonblocking lock. The
+  Intel completed-surface fallback runs on scheduled draw passes.
 - Read completed slots in submission order. Compare their pixels with the
   last published image and publish only the changed rectangle.
 - If all slots are pending, skip drawing. Never overwrite a pending target.
@@ -35,3 +43,5 @@ by `CreateRenderTarget` with `Lockable=TRUE`. It returns
 [D3DLOCK](https://learn.microsoft.com/en-us/windows/win32/direct3d9/d3dlock),
 [LockRect](https://learn.microsoft.com/en-us/windows/win32/api/d3d9helper/nf-d3d9helper-idirect3dsurface9-lockrect).
 This does not apply to a render-target texture, whose surface is not lockable.
+The [D3D9 query contract](https://learn.microsoft.com/en-us/windows/win32/api/d3d9/nf-d3d9-idirect3dquery9-getdata)
+describes the need to flush batched commands and how a flush reports device loss.

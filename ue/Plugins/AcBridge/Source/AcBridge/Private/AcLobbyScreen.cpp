@@ -5,6 +5,7 @@
 #include "AcAudioDomain.h"
 #include "AcHudPanel.h"
 #include "AcLobbyDomain.h"
+#include "AcNativeDatDirectory.h"
 #include "AcTextStyle.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/VerticalBox.h"
@@ -276,6 +277,8 @@ void UAcLobbyScreen::RefreshPlay()
 			? NSLOCTEXT("MattekarLobby", "NativeDecalHostMissing", "This Mattekar install has no Decal plugin host. Reinstall Mattekar to load Decal plugins.")
 			: NSLOCTEXT("MattekarLobby", "PlayDecalNotInstalled", "Decal isn't installed on this computer. Install Decal to load its plugins.");
 	AcLobbySetNote(PlayDecalNote, DecalNote, EAcUiTone::Muted);
+	AcLobbyShow(PlayRynthCore, UAcLobbyDomain::IsLoadRynthCoreOffered() && Domain->IsNativeBackend());
+	PlayRynthCore->SetIsChecked(State.bLoadRynthCore);
 
 	FText Reason;
 	const bool bCanPlay = Domain->CanPlay(PlayServerId, AccountId, Reason);
@@ -297,6 +300,14 @@ void UAcLobbyScreen::HandleDecalChanged(UAcUiCheckBox& CheckBox, bool bIsChecked
 	if (Domain)
 	{
 		Domain->SetLoadDecal(bIsChecked);
+	}
+}
+
+void UAcLobbyScreen::HandleRynthCoreChanged(UAcUiCheckBox& CheckBox, bool bIsChecked, const FAcUiPayload& Payload)
+{
+	if (Domain)
+	{
+		Domain->SetLoadRynthCore(bIsChecked);
 	}
 }
 
@@ -482,6 +493,13 @@ void UAcLobbyScreen::RefreshStatus()
 	AcTextStyle::RegisterTextColor(StatusText, AcLobbyToneRole(Domain->GetStatusTone()));
 }
 
+static constexpr TCHAR AcLobbyDataFolderPrefix[] = TEXT("folder:");
+
+static FName AcLobbyDataFolderKey(const FString& Id)
+{
+	return Id.IsEmpty() ? FName(TEXT("DefaultDataFolder")) : FName(*(FString(AcLobbyDataFolderPrefix) + Id));
+}
+
 void UAcLobbyScreen::LoadServerForm(const FString& ServerId)
 {
 	const FAcLobbyServer* Server = Domain ? Domain->GetState().FindServer(ServerId) : nullptr;
@@ -495,6 +513,23 @@ void UAcLobbyScreen::LoadServerForm(const FString& ServerId)
 	ServerPortField->SetText(Server ? FText::AsNumber(Server->Port, &FNumberFormattingOptions::DefaultNoGrouping())
 		: FText::GetEmpty());
 	ServerEmulator->SetSelectedKey(Server ? FName(AcLobbyStore::EmulatorKey(Server->Emulator)) : FName(TEXT("ACE")));
+	const FName DataFolderKey = AcLobbyDataFolderKey(Server ? Server->DatFolderId : FString());
+	TArray<FAcUiDropdownOption> DataFolders;
+	DataFolders.Add({AcLobbyDataFolderKey({}), NSLOCTEXT("MattekarLobby", "DefaultDataFolder", "Use default folder")});
+	for (const FAcNativeDatFolder& Folder : AcConfiguredDatFolders())
+	{
+		if (!Folder.Name.IsEmpty())
+		{
+			DataFolders.Add({AcLobbyDataFolderKey(Folder.Id), FText::FromString(Folder.Name)});
+		}
+	}
+	if (!DataFolders.ContainsByPredicate([DataFolderKey](const FAcUiDropdownOption& Option) { return Option.Key == DataFolderKey; }))
+	{
+		DataFolders.Add({DataFolderKey, NSLOCTEXT("MattekarLobby", "UnavailableDataFolder", "Unavailable folder")});
+	}
+	ServerDataFolderRow->SetVisibility(DataFolders.Num() > 1 ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	ServerDataFolder->SetOptions(DataFolders);
+	ServerDataFolder->SetSelectedKey(DataFolderKey);
 	ServerDescriptionField->SetText(Server ? FText::FromString(Server->Description) : FText::GetEmpty());
 	AcLobbySetNote(ServerFormNote, FText::GetEmpty(), EAcUiTone::Muted);
 	if (ServerRemovePrompt)
@@ -875,6 +910,11 @@ void UAcLobbyScreen::HandleSaveServer()
 	const FString PortText = ServerPortField->GetText().ToString().Replace(TEXT(","), TEXT("")).TrimStartAndEnd();
 	Server.Port = PortText.IsNumeric() && PortText.Len() <= 5 ? FCString::Atoi(*PortText) : 0;
 	AcLobbyStore::ParseEmulator(ServerEmulator->GetSelectedKey().ToString(), Server.Emulator);
+	FString DataFolderKey = ServerDataFolder->GetSelectedKey().ToString();
+	if (DataFolderKey.RemoveFromStart(AcLobbyDataFolderPrefix, ESearchCase::IgnoreCase))
+	{
+		Server.DatFolderId = DataFolderKey.ToLower();
+	}
 	Server.Description = ServerDescriptionField->GetText().ToString();
 	FText Error;
 	const bool bNew = EditServerId.IsEmpty();

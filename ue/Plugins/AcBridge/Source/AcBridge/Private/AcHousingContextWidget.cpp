@@ -915,7 +915,7 @@ void UAcHousingContextWidget::ApplyTheme()
 {
 	if (SlotScroll)
 	{
-		SlotScroll->SetWidgetBarStyle(AcUiKitStyle::MakeScrollBarStyle(AcUiPresentation::IsHighContrast()));
+		AcUiKitStyle::ApplyScrollBar(*SlotScroll, AcUiPresentation::IsHighContrast());
 	}
 }
 

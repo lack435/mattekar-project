@@ -4,6 +4,7 @@
 #include "Misc/Optional.h"
 
 struct FPostProcessSettings;
+class UObject;
 
 /** Exposure policy: the surface (outdoors and buildings) or an overworld-suppressed dungeon. */
 enum class EAcExposureZone : uint8
@@ -50,6 +51,18 @@ namespace AcSceneExposure
 	float StepFilmHuePreserve(float Current, bool bRetailDungeon, float DeltaSeconds);
 	/** Compensation for what a lower toe lifts, in stops, for StepRoomExposure's ExtraDungeonBiasEV. */
 	float RetailDungeonBiasEV();
+
+	/**
+	 * Keeps spell effects out of a dungeon's meter (#7653). The histogram reads the scene after every
+	 * translucent pass, so a creature's bright spells filled it and the meter darkened the room up to
+	 * the dungeon's whole range. In a dungeon this holds r.AutoExposure.IgnoreMaterials on: the meter
+	 * reads the opaque lighting before translucency draws, so a bright room still meters bright and a
+	 * dark one dark, and only the effects drop out. Only the dungeon meter may darken a view (the
+	 * surface's darkening is capped at the reference), so the surface keeps the engine's metering.
+	 * Owner is the lighting controller calling (one per PIE world): the hold lasts while any owner is
+	 * in a dungeon. Writes only on change; a console value wins.
+	 */
+	void ApplyEffectBlindMeter(const UObject& Owner, EAcExposureZone Zone);
 
 	/** The automatic metering one interior cell settles on, as the slot editor shows it (#3450). */
 	struct FCellExposure

@@ -936,7 +936,7 @@ void UAcCraftingWidget::ApplyTheme()
 	{
 		if (Scroll != nullptr)
 		{
-			Scroll->SetWidgetBarStyle(AcUiKitStyle::MakeScrollBarStyle(bHighContrast));
+			AcUiKitStyle::ApplyScrollBar(*Scroll, bHighContrast);
 		}
 	}
 }

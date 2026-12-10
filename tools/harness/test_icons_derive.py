@@ -374,6 +374,19 @@ class DeriveCommandTest(unittest.TestCase):
         report = json.loads((self.folder / 'final' / f'{EMBLEM}.json').read_text())
         self.assertNotIn('colour kept', report['applied'])
 
+        # --with sends a second image between the base and retail's (a set's shared sphere), and the closing
+        # sentence then names retail's as the third.
+        with mock.patch.object(pipeline.imagegen, 'ImageGen', return_value=Client()), \
+                mock.patch.object(pipeline, 'write_references'):
+            self.run_pipeline('edit', path, EMBLEM, 'Paint it on the second image\'s sphere.', '--base', 'self',
+                              '--with', MASTER, '--keep-colour')
+        prompt, references, _ = calls[-1]
+        self.assertEqual(references[1], self.folder / 'final' / f'{MASTER}.png')
+        self.assertEqual(references[2].name, f'{EMBLEM}.png')
+        self.assertIn('The third image is the original low-resolution icon', prompt)
+        with self.assertRaisesRegex(SystemExit, 'no image at'):
+            self.run_pipeline('edit', path, EMBLEM, 'note', '--base', 'self', '--with', self.folder / 'missing.png')
+
     def test_an_edit_plan_runs_at_once_builds_on_its_own_finals_and_a_failure_fails_only_its_dependants(self):
         # A set from one master: the emblem from the accepted master, the sibling from that new emblem (once it is
         # posted); OTHER's edit fails, so FOURTH, built on it, never runs, and the rest still finish.

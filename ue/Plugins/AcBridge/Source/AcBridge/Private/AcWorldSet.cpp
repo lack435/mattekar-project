@@ -10,6 +10,7 @@
 #include "AcNativeDatDirectory.h"
 #include "Dom/JsonObject.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformMisc.h"
 #include "Math/UnrealMathUtility.h"
 #include "MattekarContentBootstrap.h"
 #include "Misc/FileHelper.h"
@@ -58,7 +59,7 @@ static uint32 ReadInstalledDatIteration(const FString& Path)
 	return Highest;
 }
 
-static FString ReadWorldSourceIdentity()
+static FString ReadWorldSourceIdentity(const FString& SessionDatDirectory = {})
 {
 	if (AcCore::IsDatOverlayActive())
 	{
@@ -68,7 +69,15 @@ static FString ReadWorldSourceIdentity()
 		const uint32 Language = AcCore::GetEffectiveDatIteration(EDatOverlayFile::Language);
 		return Portal && Cell ? FString::Printf(TEXT("%u-%u-%u"), Portal, Cell, Language) : FString();
 	}
-	const FString Directory = AcResolveNativeDatDirectory();
+	FString Directory = SessionDatDirectory;
+	if (Directory.IsEmpty())
+	{
+		Directory = FPlatformMisc::GetEnvironmentVariable(TEXT("MATTEKAR_RETAIL_DAT_DIRECTORY"));
+		if (Directory.IsEmpty())
+		{
+			Directory = AcResolveNativeDatDirectory();
+		}
+	}
 	const uint32 Portal = ReadInstalledDatIteration(Directory / TEXT("client_portal.dat"));
 	const uint32 Cell = ReadInstalledDatIteration(Directory / TEXT("client_cell_1.dat"));
 	const FString LanguagePath = Directory / TEXT("client_local_English.dat");
@@ -210,10 +219,10 @@ FSimpleMulticastDelegate& AcWorldSet::OnSourceChanged()
 	return Changed;
 }
 
-void AcWorldSet::RefreshSource()
+void AcWorldSet::RefreshSource(const FString& SessionDatDirectory)
 {
 	FAcWorldSetSelection& Selection = WorldSetSelection();
-	FString Source = ReadWorldSourceIdentity();
+	FString Source = ReadWorldSourceIdentity(SessionDatDirectory);
 	if (Source != Selection.Source)
 	{
 		Selection = SelectWorldSet(MoveTemp(Source));

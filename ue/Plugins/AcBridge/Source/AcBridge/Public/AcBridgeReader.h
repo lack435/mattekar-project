@@ -681,7 +681,7 @@ private:
 	void RefreshNativeCharacter();
 	TUniquePtr<FAcNativeCharacterData> NativeCharacterData;
 	TSharedPtr<struct FAcCoreCharacterTables> NativeCharacterTables;
-	bool bTriedNativeCharacterTables = false;
+	uint32 NativeCharacterTableEpoch = 0;
 	uint32 NativeCharacterRevision = 0;
 	void RefreshNativeTitles();
 	uint32 NativeTitleRevision = 0;

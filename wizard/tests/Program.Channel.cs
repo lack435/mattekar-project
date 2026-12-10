@@ -590,12 +590,15 @@ internal static partial class Program
         List<PackMark> marks = new();
         runner.Line += line => { lock (lines) lines.Add(line); };
         runner.Marker += mark => { lock (marks) marks.Add(mark); };
-        int rc = await runner.RunInPlaceAsync("py", tools, cache.Path, cache.Path, CancellationToken.None);
+        int rc = await runner.RunInPlaceAsync("py", tools, cache.Path, cache.Path,
+            CancellationToken.None, slot: new(true));
         Equal(0, rc, "stub exit");
         True(lines.Any(line => line == $"[stub] in-place=True cache={cache.Path}"),
              "processor ran --in-place with the shared cache");
         Equal(new string('a', 64) + ":" + new string('b', 64),
             runner.InputFingerprint, "the full DAT and DatPipe digests reach Setup");
+        Equal("2072-982-994-" + new string('a', 64), runner.SourceSlotKey, "Setup reads the created slot key");
+        True(lines.Contains($"[stub] overlay root={cache.Path}"), "the base slot avoids the last-server overlay");
         Equal(8, marks.Count, "every marker parsed");
     }
 

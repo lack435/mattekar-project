@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AcNativeRynthUi.h"
 #include "AcNativeSessionTypes.h"
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
@@ -23,7 +24,7 @@ public:
 	 * first only while SetDecalHostActive says a host runs.
 	 */
 	static TUniquePtr<FAcNativeSession> Start(const FString& Host, uint16 Port, const FString& Account,
-		FString& Password, const FString& DatDirectory, bool bDecalEndpoint);
+		FString& Password, const FString& DatDirectory, bool bDecalEndpoint, const FString& OverlaySourceKey = {});
 	~FAcNativeSession();
 
 	bool Poll(FAcNativeSessionUpdate& InOutUpdate) const;
@@ -123,6 +124,14 @@ public:
 	bool CopySelectionIndicator(uint32& InOutRevision, AcSelectionIndicator& Out) const;
 	/** The ADR 0039 link sample from the native transport while in world, as the bridge's AcLinkStatusSnapshot (#5677). */
 	bool CopyLinkStatus(uint32& InOutRevision, AcLinkStatusSnapshot& Out) const;
+	/** Rynth's panels (RynthLink's "ui"): whether a Rynth that accepted the hello is connected. */
+	bool IsRynthUiReady() const;
+	/** What changed in Rynth's panels since InOutRevision: the textures since the last take, and the latest frame. */
+	bool TakeRynthUi(uint32& InOutRevision, FAcNativeRynthUi& Out);
+	/** UI_VIEW: sent when it changes, and again to a Rynth that connects. */
+	void SetRynthUiView(const FAcNativeRynthUiView& View);
+	/** UI_INPUT events (AcCore::RynthLink::AppendUi*), sent in order with the next pump; dropped while not ready. */
+	void SendRynthUiInput(const std::vector<uint8_t>& Events);
 	/** The local Decal endpoint while a session started with bDecalEndpoint runs, else empty. */
 	FString GetDecalEndpoint() const;
 	/**

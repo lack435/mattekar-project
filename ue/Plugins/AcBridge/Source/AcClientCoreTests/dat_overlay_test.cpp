@@ -224,6 +224,10 @@ int main()
 	const std::filesystem::path OverlayPath = OverlayRoot / ServerKey / "client_portal.ovl";
 	DeactivateDatOverlay();
 	assert(!IsDatOverlayActive() && InterrogationRoundTrip().empty());
+	assert(ActivateDatOverlay(OverlayRoot, ServerKey, DatDirectory, "second-base"));
+	assert(AcCore::GetActiveDatOverlayDirectory() == OverlayRoot / ServerKey / "dat-sources" / "second-base");
+	assert(HasSpans(InterrogationRoundTrip(), {{1, 5}}));
+	DeactivateDatOverlay();
 	{
 		FDatContainer Dat;
 		std::vector<uint8_t> Bytes;

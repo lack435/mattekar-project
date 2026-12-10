@@ -50,11 +50,12 @@ namespace AcCore
 
 	/**
 	 * Load (creating it when absent) the overlay in Root/ServerKey, read each installed DAT's iteration set from
-	 * DatDirectory, make it the overlay FDatContainer::Open applies and record ServerKey in Root/last-server.
+	 * DatDirectory and make it the overlay FDatContainer::Open applies. A base key scopes the overlay to
+	 * Root/ServerKey/dat-sources/BaseSourceKey. Only legacy activations update Root/last-server.
 	 * Records a crash left half-written are cut off. False leaves no overlay active.
 	 */
 	AC_CORE_API bool ActivateDatOverlay(const std::filesystem::path& Root, const std::string& ServerKey,
-		const std::filesystem::path& DatDirectory);
+		const std::filesystem::path& DatDirectory, const std::string& BaseSourceKey = {});
 	AC_CORE_API void DeactivateDatOverlay();
 	AC_CORE_API bool IsDatOverlayActive();
 	AC_CORE_API std::filesystem::path GetActiveDatOverlayDirectory();

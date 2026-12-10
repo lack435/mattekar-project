@@ -96,6 +96,9 @@ internal static partial class Program
         string cursorCatalogPath = commandLine.CursorCatalogPath;
         switch (command)
         {
+            case "export-preworld-art":
+                Open(datDir);
+                return PreWorldArt.Export(outDir);
             case "export-setup-lights":
                 Open(datDir);
                 return SetupLights.Export(outDir);
@@ -135,27 +138,9 @@ internal static partial class Program
             case "export-sounds":
                 Open(datDir);
                 return Sounds.Export(outDir);
-            case "export-spell-icons":
-                Open(datDir);
-                return SpellIcons.Export(outDir);
-            case "export-spell-table":
-                Open(datDir);
-                return SpellTableExport.Export(outDir);
-            case "export-clothing-icons":
-                Open(datDir);
-                return ClothingIconsExport.Export(outDir);
-            case "export-character-icons":
-                Open(datDir);
-                return CharacterIconsExport.Export(outDir);
-            case "export-clothing-tables":
-                Open(datDir);
-                return ClothingTablesExport.Export(outDir);
             case "export-spell-effects":
                 Open(datDir);
                 return SpellTableExport.ExportEffects(outDir);
-            case "export-item-icons":
-                Open(datDir);
-                return ItemIcons.Export(outDir);
             case "export-cursors":
                 Open(datDir);
                 return Cursors.Export(outDir, cursorCatalogPath);
@@ -165,9 +150,6 @@ internal static partial class Program
             case "export-particle-programs":
                 Open(datDir);
                 return Particles.ExportPrograms(outDir);
-            case "export-motion-particles":
-                Open(datDir);
-                return MotionParticles.Export(outDir);
             case "export-scripts-all":
                 Open(datDir);
                 return Particles.ExportScriptsAll(outDir);

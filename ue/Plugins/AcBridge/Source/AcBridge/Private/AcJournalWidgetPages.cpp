@@ -17,6 +17,7 @@
 #include "Kit/AcUiStepper.h"
 #include "Kit/AcUiTextArea.h"
 #include "Kit/AcUiTextField.h"
+#include "Kit/AcUiKitStyle.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/GridPanel.h"
@@ -276,7 +277,7 @@ UWidget* UAcJournalWidget::BuildPagesPage()
 		AreaSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	}
 	PageRows = Tree.ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("JournalPageRows"));
-	PageRows->SetScrollbarThickness(FVector2D(AcUiKitMetrics::ListScrollBarThickness));
+	PageRows->SetScrollbarThickness(FVector2D(AcUiKitStyle::ScrollBarThickness()));
 	if (UOverlaySlot* RowsSlot = ListArea->AddChildToOverlay(PageRows))
 	{
 		RowsSlot->SetHorizontalAlignment(HAlign_Fill);

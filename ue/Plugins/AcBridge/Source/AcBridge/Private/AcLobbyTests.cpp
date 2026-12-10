@@ -148,6 +148,7 @@ bool FAcLobbyStoreRoundTripTest::RunTest(const FString& Parameters)
 	Server.Emulator = EAcLobbyEmulator::Gdle;
 	Server.Description = TEXT("Mine \"quoted\"");
 	Server.WebsiteUrl = TEXT("https://example.org/");
+	Server.DatFolderId = TEXT("custom-drop");
 	State.Servers.Add(Server);
 	FAcLobbyAccount Account;
 	Account.Id = AcLobbyStore::NewId();
@@ -161,6 +162,7 @@ bool FAcLobbyStoreRoundTripTest::RunTest(const FString& Parameters)
 	State.LastServerId = Server.Id;
 	State.LastAccountId = Second.Id;
 	State.bLoadDecal = true;
+	State.bLoadRynthCore = true;
 	TestTrue(TEXT("the lobby saves"), AcLobbyStore::Save(Path, State, Diagnostic));
 	FString Written;
 	FFileHelper::LoadFileToString(Written, *Path);
@@ -176,11 +178,15 @@ bool FAcLobbyStoreRoundTripTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("emulator"), Loaded.Servers[0].Emulator == EAcLobbyEmulator::Gdle);
 		TestEqual(TEXT("description"), Loaded.Servers[0].Description, Server.Description);
 		TestEqual(TEXT("website"), Loaded.Servers[0].WebsiteUrl, Server.WebsiteUrl);
+		TestEqual(TEXT("named DAT folder"), Loaded.Servers[0].DatFolderId, Server.DatFolderId);
+		const FAcLobbyServer* Match = Loaded.FindServerAt(TEXT("127.0.0.1"), 9000);
+		TestTrue(TEXT("launcher endpoint finds the saved mapping"), Match && Match->DatFolderId == Server.DatFolderId);
 		TestEqual(TEXT("alias"), Loaded.Accounts[0].Alias, FString(TEXT("Main")));
 		TestEqual(TEXT("the last account"), Loaded.LastAccountId, Second.Id);
 		TestEqual(TEXT("the last server"), Loaded.LastServerId, Server.Id);
 	}
 	TestTrue(TEXT("Load Decal is kept"), Loaded.bLoadDecal);
+	TestTrue(TEXT("Load RynthCore is kept"), Loaded.bLoadRynthCore);
 
 	// Entries that do not validate are dropped, unknown fields are ignored, and the rest stays.
 	FFileHelper::SaveStringToFile(FString::Printf(TEXT(
@@ -192,9 +198,12 @@ bool FAcLobbyStoreRoundTripTest::RunTest(const FString& Parameters)
 		*AcLobbyStore::NewId(), *AcLobbyStore::NewId(), *AcLobbyStore::NewId()), *Path);
 	TestTrue(TEXT("a newer file loads"), AcLobbyStore::Load(Path, Loaded, Diagnostic));
 	TestEqual(TEXT("only its valid server"), Loaded.Servers.Num(), 1);
+	TestTrue(TEXT("a server from an earlier lobby uses the default folder"),
+		Loaded.Servers.Num() == 1 && Loaded.Servers[0].DatFolderId.IsEmpty());
 	TestTrue(TEXT("an account without a user name is dropped"), Loaded.Accounts.IsEmpty());
 	TestTrue(TEXT("a last server that is gone is forgotten"), Loaded.LastServerId.IsEmpty());
 	TestFalse(TEXT("a file without Load Decal leaves it off"), Loaded.bLoadDecal);
+	TestFalse(TEXT("a file without Load RynthCore leaves it off"), Loaded.bLoadRynthCore);
 
 	FFileHelper::SaveStringToFile(TEXT("{ this is not json"), *Path);
 	TestFalse(TEXT("a corrupt file reports"), AcLobbyStore::Load(Path, Loaded, Diagnostic));
@@ -355,6 +364,8 @@ bool FAcLobbyDomainSaveFailureTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("and the lobby is as it was"), Lobby->GetState().Servers.Num(), 0);
 	TestFalse(TEXT("an unsaved Load Decal is not reported saved"), Lobby->SetLoadDecal(true));
 	TestFalse(TEXT("and stays off"), Lobby->IsLoadDecalChosen());
+	TestFalse(TEXT("an unsaved Load RynthCore is not reported saved"), Lobby->SetLoadRynthCore(true));
+	TestFalse(TEXT("Load RynthCore stays off"), Lobby->GetState().bLoadRynthCore);
 	TestFalse(TEXT("the player is told why"), Lobby->GetStatusText().IsEmpty());
 	return true;
 }

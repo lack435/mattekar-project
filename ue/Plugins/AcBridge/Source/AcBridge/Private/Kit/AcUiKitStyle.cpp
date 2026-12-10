@@ -1,10 +1,12 @@
 #include "Kit/AcUiKitStyle.h"
 
 #include "AcTextStyle.h"
+#include "AcUiClassicArt.h"
 #include "AcUiTheme.h"
 #include "Kit/AcUiKitMetrics.h"
 
 #include "Brushes/SlateImageBrush.h"
+#include "Components/ScrollBox.h"
 #include "Misc/Paths.h"
 
 // Named, not anonymous: a unity build puts this file beside others with helpers of these names.
@@ -63,7 +65,16 @@ namespace AcUiKitStyle
 	using AcUiKitStyleDetail::ScaleRgb;
 	using AcUiKitStyleDetail::WithAlpha;
 
+	static FButtonPaint ResolveButtonPaint(EAcUiButtonRole Role, bool bHighContrast, bool bToggled);
+
 	FButtonPaint ResolveButton(EAcUiButtonRole Role, bool bHighContrast, bool bToggled)
+	{
+		FButtonPaint Paint = ResolveButtonPaint(Role, bHighContrast, bToggled);
+		Paint.bToggled = bToggled;
+		return Paint;
+	}
+
+	static FButtonPaint ResolveButtonPaint(EAcUiButtonRole Role, bool bHighContrast, bool bToggled)
 	{
 		if (Role == EAcUiButtonRole::Swatch)
 		{
@@ -104,7 +115,7 @@ namespace AcUiKitStyle
 			// Brightening the plate under the pointer would drop the glyph under 4.5:1, so the plate
 			// stays and the edge strengthens; pressed darkens it as the plated roles do. Disabled is
 			// the role's own paint: an unavailable control shows no state.
-			FButtonPaint Paint = ResolveButton(Role, bHighContrast, false);
+			FButtonPaint Paint = ResolveButtonPaint(Role, bHighContrast, false);
 			const auto Palette = [bHighContrast](EAcPaletteRole InRole)
 			{
 				return AcTextStyle::PaletteColor(InRole, bHighContrast);
@@ -183,6 +194,22 @@ namespace AcUiKitStyle
 		Style.SetHoveredForeground(FSlateColor(Paint.LabelHovered));
 		Style.SetPressedForeground(FSlateColor(Paint.LabelHovered));
 		Style.SetDisabledForeground(FSlateColor(Paint.LabelDisabled));
+		// #7636 Classic: a plated role draws on retail's bar button (the red bar when destructive); an active toggle
+		// shows it pressed.
+		const bool bPlated = Role == EAcUiButtonRole::Primary || Role == EAcUiButtonRole::Secondary ||
+			Role == EAcUiButtonRole::Compact || Role == EAcUiButtonRole::Destructive;
+		const bool bDestructive = Role == EAcUiButtonRole::Destructive;
+		using AcUiClassicArt::EControlState;
+		if (const FSlateBrush* Bar = bPlated ? AcUiClassicArt::FindBarButton(EControlState::Normal, bDestructive) : nullptr)
+		{
+			const FSlateBrush* Pressed = AcUiClassicArt::FindBarButton(EControlState::Pressed, bDestructive);
+			const FSlateBrush* Disabled = AcUiClassicArt::FindBarButton(EControlState::Disabled, bDestructive);
+			const FSlateBrush& Rest = Paint.bToggled && Pressed ? *Pressed : *Bar;
+			Style.SetNormal(Rest);
+			Style.SetHovered(Rest);
+			Style.SetPressed(Pressed ? *Pressed : *Bar);
+			Style.SetDisabled(Disabled ? *Disabled : *Bar);
+		}
 		using namespace AcUiKitMetrics;
 		const FMargin Padding = Role == EAcUiButtonRole::Swatch
 			? FMargin(SwatchInset)
@@ -280,7 +307,8 @@ namespace AcUiKitStyle
 
 	FSlateBrush MakeSegmentTrack(const FSegmentPaint& Paint)
 	{
-		return MakePlate(Paint.Track, Paint.TrackEdge);
+		// #7636 Classic: the segments are retail's tabs, which need no track.
+		return AcUiClassicArt::FindTab(false) ? AcUiKitStyleDetail::MakeNoPlate() : MakePlate(Paint.Track, Paint.TrackEdge);
 	}
 
 	FButtonStyle MakeSegmentStyle(const FSegmentPaint& Paint, bool bSelected)
@@ -303,6 +331,15 @@ namespace AcUiKitStyle
 				FLinearColor::Transparent));
 		}
 		Style.SetDisabled(MakePlate(FLinearColor::Transparent, FLinearColor::Transparent));
+		if (const FSlateBrush* Tab = AcUiClassicArt::FindTab(bSelected))
+		{
+			// #7636 Classic: retail's open tab for the selected segment, its closed tab for the rest.
+			const FSlateBrush* Open = AcUiClassicArt::FindTab(true);
+			Style.SetNormal(*Tab);
+			Style.SetHovered(*Tab);
+			Style.SetPressed(Open ? *Open : *Tab);
+			Style.SetDisabled(*Tab);
+		}
 		const FMargin Padding(AcUiKitMetrics::SegmentPaddingX, AcUiKitMetrics::SegmentPaddingY);
 		Style.SetNormalPadding(Padding);
 		Style.SetPressedPadding(Padding);
@@ -326,12 +363,29 @@ namespace AcUiKitStyle
 		Paint.HoverFill = ScaleRgb(Paint.Fill, bPlateHolds ? 1.0f : ListRowHoverScale);
 		Paint.PressedFill = ScaleRgb(Paint.Fill, bPlateHolds ? 1.0f : ListRowPressedScale);
 		Paint.EdgeWidth = bSelected ? SelectedEdgeWidth : ListRowEdgeWidth;
+		Paint.bSelected = bSelected;
 		return Paint;
 	}
 
 	void ApplyListRowPlates(const FListRowPaint& Paint, FButtonStyle& Style)
 	{
 		const float Radius = AcUiKitMetrics::ListRowRadius;
+		if (const FSlateBrush* Selected = Paint.bSelected ? AcUiClassicArt::FindSelectedRow() : nullptr)
+		{
+			// #7636 Classic: retail's selected-row art.
+			Style.SetNormal(*Selected);
+			Style.SetHovered(*Selected);
+			Style.SetPressed(*Selected);
+			return;
+		}
+		if (!Paint.bSelected && AcUiClassicArt::FindSelectedRow())
+		{
+			// Retail's rows lie on the page with no plate; the pointer still finds one.
+			Style.SetNormal(AcUiKitStyleDetail::MakeNoPlate());
+			Style.SetHovered(MakePlate(Paint.HoverFill, Paint.HoverEdge, Paint.EdgeWidth, Radius));
+			Style.SetPressed(MakePlate(Paint.PressedFill, Paint.PressedEdge, Paint.EdgeWidth, Radius));
+			return;
+		}
 		Style.SetNormal(MakePlate(Paint.Fill, Paint.Edge, Paint.EdgeWidth, Radius));
 		Style.SetHovered(MakePlate(Paint.HoverFill, Paint.HoverEdge, Paint.EdgeWidth, Radius));
 		Style.SetPressed(MakePlate(Paint.PressedFill, Paint.PressedEdge, Paint.EdgeWidth, Radius));
@@ -420,6 +474,28 @@ namespace AcUiKitStyle
 		Style.SetCheckedPressedForegroundColor(White);
 		Style.SetUndeterminedForegroundColor(White);
 		Style.SetPadding(FMargin(CheckBoxLabelGap, 0.0f, 0.0f, 0.0f));
+		const FSlateBrush* Unchecked = AcUiClassicArt::FindCheckBox(false);
+		const FSlateBrush* Checked = AcUiClassicArt::FindCheckBox(true);
+		if (Unchecked && Checked)
+		{
+			// #7636 Classic: retail's own boxes, each the whole box, at the kit box's size.
+			FSlateBrush Off = *Unchecked;
+			FSlateBrush On = *Checked;
+			Off.ImageSize = Size;
+			On.ImageSize = Size;
+			Style.SetBackgroundImage(None);
+			Style.SetBackgroundHoveredImage(None);
+			Style.SetBackgroundPressedImage(None);
+			Style.SetUncheckedImage(Off);
+			Style.SetUncheckedHoveredImage(Off);
+			Style.SetUncheckedPressedImage(On);
+			Style.SetCheckedImage(On);
+			Style.SetCheckedHoveredImage(On);
+			Style.SetCheckedPressedImage(Off);
+			Style.SetUndeterminedImage(Off);
+			Style.SetUndeterminedHoveredImage(Off);
+			Style.SetUndeterminedPressedImage(Off);
+		}
 		return Style;
 	}
 
@@ -497,7 +573,35 @@ namespace AcUiKitStyle
 		Style.SetDraggedThumbImage(Thumb(AcTextStyle::PaletteColor(bVellum ? EAcPaletteRole::DocumentLink
 			: EAcPaletteRole::Accent, bHighContrast)));
 		Style.SetThickness(AcUiKitMetrics::ListScrollBarThickness);
+		using AcUiClassicArt::EControlState;
+		const FSlateBrush* Track = bVellum ? nullptr : AcUiClassicArt::FindScrollTrack();
+		const FSlateBrush* ThumbArt = Track ? AcUiClassicArt::FindScrollThumb(EControlState::Normal) : nullptr;
+		if (ThumbArt)
+		{
+			// #7636 Classic: retail's vertical bar (VScrollbar_16), its own width; a horizontal bar keeps the kit's.
+			const FSlateBrush* Hovered = AcUiClassicArt::FindScrollThumb(EControlState::Hovered);
+			const FSlateBrush* Dragged = AcUiClassicArt::FindScrollThumb(EControlState::Pressed);
+			Style.SetVerticalBackgroundImage(*Track);
+			Style.SetNormalThumbImage(*ThumbArt);
+			Style.SetHoveredThumbImage(Hovered ? *Hovered : *ThumbArt);
+			Style.SetDraggedThumbImage(Dragged ? *Dragged : *ThumbArt);
+			Style.SetThickness(ScrollBarThickness(Surface));
+		}
 		return Style;
+	}
+
+	float ScrollBarThickness(EAcUiSurface Surface)
+	{
+		const FSlateBrush* Thumb = Surface == EAcUiSurface::Panel
+			? AcUiClassicArt::FindScrollThumb(AcUiClassicArt::EControlState::Normal) : nullptr;
+		return Thumb && AcUiClassicArt::FindScrollTrack() ? static_cast<float>(Thumb->ImageSize.X)
+			: AcUiKitMetrics::ListScrollBarThickness;
+	}
+
+	void ApplyScrollBar(UScrollBox& ScrollBox, bool bHighContrast, EAcUiSurface Surface)
+	{
+		ScrollBox.SetWidgetBarStyle(MakeScrollBarStyle(bHighContrast, Surface));
+		ScrollBox.SetScrollbarThickness(FVector2D(ScrollBarThickness(Surface)));
 	}
 
 	FStateBlockPaint ResolveStateBlock(EAcUiStateKind Kind, bool bHighContrast, EAcUiSurface Surface)

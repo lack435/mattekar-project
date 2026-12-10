@@ -322,7 +322,8 @@ std::wstring ReadLogin(const std::vector<uint8_t>& Body, lobby_login::Login& Out
 		!ReadField(Body, AC_LOBBY_FIELD_PORT, Request.Port) ||
 		!ReadField(Body, AC_LOBBY_FIELD_EMULATOR, Request.Emulator) ||
 		!ReadField(Body, AC_LOBBY_FIELD_ACCOUNT, Request.Account) ||
-		!ReadField(Body, AC_LOBBY_FIELD_DECAL, Request.Decal)) {
+		!ReadField(Body, AC_LOBBY_FIELD_DECAL, Request.Decal) ||
+		!ReadField(Body, AC_LOBBY_FIELD_DAT_DIRECTORY, OutLogin.DatDirectory)) {
 		Problem = L"The login request could not be read.";
 	} else {
 		Problem = lobby_login::Validate(Request, OutLogin);

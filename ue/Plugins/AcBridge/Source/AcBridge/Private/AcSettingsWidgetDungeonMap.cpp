@@ -3,6 +3,7 @@
 #include "AcSettingsModel.h"
 #include "AcSettingsWidgetHelpers.h"
 #include "Blueprint/WidgetTree.h"
+#include "Components/HorizontalBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Kit/AcUiCheckBox.h"

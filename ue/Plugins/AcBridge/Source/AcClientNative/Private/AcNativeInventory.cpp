@@ -673,6 +673,10 @@ void FAcNativeSessionWorker::FinishInventory(uint32 ResultState, uint32 ResultEr
 		Decal->Reply(DecalInventoryTicket, Result, ServerError ? ServerError : ResultError);
 	}
 	DecalInventoryTicket = 0;
+	if (RynthSend.bActive)
+	{
+		RynthSend.InventoryError = ResultError;
+	}
 	{
 		FScopeLock Lock(&UpdateMutex);
 		if (ToolbarPickupId && SelectedObjectId == ToolbarPickupId &&

@@ -52,6 +52,10 @@ namespace AcUiPresentation
 		{
 			return Forced.GetValue();
 		}
+		if (!AcUiTheme::AreThemesEnabled())
+		{
+			return EAcUiStyle::Mattekar;
+		}
 		return GUiStyleOverride.IsSet() ? GUiStyleOverride.GetValue() : UMattekarPlayerSettings::Get()->GetUiStyle();
 	}
 

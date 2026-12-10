@@ -35,19 +35,15 @@ internal static partial class Program
         }
     }
 
-    /// <summary>Pre-world art export and the string-table/layout/chargen dumps. Returns null when
+    /// <summary>Pre-world probes and the string-table/layout/chargen dumps. Returns null when
     /// the command is not one of them.</summary>
     private static int? PreWorldCommand(string command, CommandLine commandLine)
     {
         string datDir = commandLine.DatDir;
-        string outDir = commandLine.OutDir;
         int limit = commandLine.Limit;
         List<string> rest = commandLine.Rest;
         switch (command)
         {
-            case "export-preworld-art":
-                Open(datDir);
-                return PreWorldArt.Export(outDir);
             case "preworld-probe":
                 Open(datDir);
                 return PreWorldArt.Probe();
@@ -165,7 +161,7 @@ internal static partial class Program
             case "title-catalog-self-test": return TitleCatalog.SelfTest();
             case "surface-response-self-test": return SurfaceResponse.SelfTest();
             case "coverage-self-test": return Coverage.SelfTest();
-                case "geometry-self-test": return Exporter.GeometrySelfTest() | TerrainCellIntersectionTests.Run() | LandblockObjectCells.SelfTest() | EnvCellArchesTests.Run() | EnvCellTunnelsTests.Run() | EnvCellPortalsTests.Run() | EnvCellPatchesTests.Run() | SceneryGen.FrameSelfTest() | LandSplit.SelfTest() | TerrainBaker.MergeSelfTest() | BuildingFootprintsTests.Run();
+            case "geometry-self-test": return Exporter.GeometrySelfTest() | TerrainCellIntersectionTests.Run() | LandblockObjectCells.SelfTest() | EnvCellArchesTests.Run() | EnvCellTunnelsTests.Run() | EnvCellPortalsTests.Run() | EnvCellPatchesTests.Run() | SceneryGen.FrameSelfTest() | LandSplit.SelfTest() | TerrainBaker.MergeSelfTest() | BuildingFootprintsTests.Run();
             case "degrade-visibility-self-test": return DegradeVisibility.SelfTest();
             case "shared-face-dedupe-self-test": return SharedFaceDedupe.SelfTest();
             case "particle-facing-self-test": return Particles.FacingSelfTest();
@@ -179,4 +175,30 @@ internal static partial class Program
         }
     }
 
+    /// <summary>Read-only EnvCell audits. Returns null when the command is not one of them.</summary>
+    private static int? EnvCellAuditCommand(
+        string command, List<string> rest, string datDir, bool allBlocks)
+    {
+        switch (command)
+        {
+            case "envcell-slot-audit":
+                // Decides the per-shape envcell mesh design (import perf): can runtime surface
+                // overrides key off the canonical variant's slot ids, or do variants distinguish
+                // surface indices the canonical bake merges into one slot?
+                Open(datDir, loadCell: true);
+                return EnvCells.SlotAudit();
+            case "envcell-dedupe-audit":
+                // Reports what SharedFaceDedupe would drop, writing nothing.
+                if (rest.Count < 2 && !allBlocks)
+                {
+                    Console.Error.WriteLine("usage: datpipe envcell-dedupe-audit <landblock word|cellid>"
+                                            + "  |  envcell-dedupe-audit --all");
+                    return 1;
+                }
+                Open(datDir, loadCell: true);
+                return SharedFaceDedupe.Audit(allBlocks ? 0 : ParseId(rest[1]), allBlocks);
+            default:
+                return null;
+        }
+    }
 }

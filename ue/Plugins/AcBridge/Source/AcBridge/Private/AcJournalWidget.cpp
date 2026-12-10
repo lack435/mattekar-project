@@ -230,12 +230,12 @@ void UAcJournalWidget::ApplyTheme()
 	{
 		if (List != nullptr)
 		{
-			List->SetWidgetBarStyle(AcUiKitStyle::MakeScrollBarStyle(bHighContrast));
+			AcUiKitStyle::ApplyScrollBar(*List, bHighContrast);
 		}
 	}
 	if (ContractDetail != nullptr)
 	{
-		ContractDetail->SetWidgetBarStyle(AcUiKitStyle::MakeScrollBarStyle(bHighContrast, EAcUiSurface::Vellum));
+		AcUiKitStyle::ApplyScrollBar(*ContractDetail, bHighContrast, EAcUiSurface::Vellum);
 	}
 }
 
@@ -257,7 +257,7 @@ UWidget* UAcJournalWidget::BuildContractsPage()
 		AreaSlot->SetSize(AcJournalWidgetParts::FillShare(ContractListFill));
 	}
 	ContractRows = Tree.ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("ContractRows"));
-	ContractRows->SetScrollbarThickness(FVector2D(AcUiKitMetrics::ListScrollBarThickness));
+	ContractRows->SetScrollbarThickness(FVector2D(AcUiKitStyle::ScrollBarThickness()));
 	if (UOverlaySlot* RowsSlot = ListArea->AddChildToOverlay(ContractRows))
 	{
 		RowsSlot->SetHorizontalAlignment(HAlign_Fill);

@@ -30,9 +30,6 @@ internal static partial class Program
             case "export-runtime-texture-corpus":
                 Open(datDir);
                 return RuntimeContentArchive.ExportTextureCorpus(outDir, limit);
-            case "export-runtime-texture-quality-samples":
-                Open(datDir);
-                return RuntimeTextureQualitySamples.Export(outDir, limit);
             case "export-runtime-cursors":
                 Open(datDir);
                 return RuntimeContentArchive.ExportRuntimeCursors(outDir, cursorCatalogPath);
@@ -72,11 +69,6 @@ internal static partial class Program
             case "export-runtime-restored-parts":
                 Open(datDir);
                 return RuntimeContentArchive.ExportRestoredParts(outDir, mapPath);
-            case "restored-part-self-test":
-                return RuntimeContentArchive.RestoredPartSelfTest();
-            case "restored-part-census":
-                Open(datDir);
-                return RuntimeContentArchive.RestoredPartCensus(rest.Skip(1).Select(ParseId).ToArray());
             case "export-runtime-rig-corpus":
                 Open(datDir);
                 return RuntimeContentArchive.ExportRigidAnimationCorpus(
@@ -102,7 +94,6 @@ internal static partial class Program
         switch (command)
         {
             case "export-runtime-restored-textures": Open(datDir); return RuntimeContentArchive.ExportRestoredTextures(outDir);
-            case "export-restored-texture-preview": Open(datDir); return RestoredTexturePreview.Export(outDir);
             case "export-runtime-spell-icons": Open(datDir); return RuntimeContentArchive.ExportSpellIconCorpus(outDir);
             case "export-runtime-item-icons": Open(datDir); return RuntimeContentArchive.ExportItemIconCorpus(outDir);
             case "export-runtime-preworld-art": Open(datDir); return RuntimeContentArchive.ExportPreWorldArtCorpus(outDir);

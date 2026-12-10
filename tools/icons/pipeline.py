@@ -365,7 +365,7 @@ def cmd_refine(args):
         extra = reference_art(args.manifest, icon)  # after the soft reference, so the SECOND image when given
         note = f"{icon['review']} {refine_reference(manifest)}"
         if extra:
-            note += ' ' + prompts.reference_sentence('SECOND')
+            note += ' ' + prompts.reference_sentence('SECOND', prompt_kind(manifest))
         return client.refine(icon['session'], note, [REFS / f"{icon['did']}.png"] + extra)
 
     def record(icon):
@@ -380,7 +380,8 @@ def cmd_refine(args):
 EDIT_OPENING = {'item': 'Make a game inventory icon on a fully transparent background.',
                 'spell': 'Make a game spell icon.',
                 'character': 'Make a game skill icon.'}
-EDIT_CLOSING = 'The second image is the original low-resolution icon, for the layout and colours only. Keep {keep}.'
+EDIT_CLOSING = ('The {ordinal} image is the original low-resolution icon, for the layout and colours only. '
+                'Keep {keep}.')
 
 
 def edit_session_name(did, taken):
@@ -390,7 +391,7 @@ def edit_session_name(did, taken):
                 if name not in taken)
 
 
-EDIT_KEYS = {'did', 'base', 'note', 'keep_colour'}
+EDIT_KEYS = {'did', 'base', 'note', 'keep_colour', 'with'}
 
 
 def edit_plan(args):
@@ -399,9 +400,12 @@ def edit_plan(args):
     if not args.plan:
         if not (args.did and args.note and args.base):
             raise SystemExit('edit needs a DID, a note and --base (or --plan <edits.json> for several)')
-        return [{'did': args.did, 'base': args.base, 'note': args.note, 'keep_colour': args.keep_colour}]
-    if args.did or args.note or args.base or args.keep_colour:
-        raise SystemExit('--plan takes every edit from its file: name no DID, note, --base or --keep-colour')
+        entry = {'did': args.did, 'base': args.base, 'note': args.note, 'keep_colour': args.keep_colour}
+        if args.with_image:
+            entry['with'] = args.with_image
+        return [entry]
+    if args.did or args.note or args.base or args.keep_colour or args.with_image:
+        raise SystemExit('--plan takes every edit from its file: name no DID, note, --base, --with or --keep-colour')
     plan = Path(args.plan)
     if not plan.is_file():
         raise SystemExit(f'no plan at {plan}')
@@ -411,9 +415,10 @@ def edit_plan(args):
     for number, entry in enumerate(entries, 1):
         if not (isinstance(entry, dict) and {'did', 'base', 'note'} <= entry.keys() <= EDIT_KEYS
                 and all(isinstance(entry[key], str) and entry[key] for key in ('did', 'base', 'note'))
-                and isinstance(entry.get('keep_colour', False), bool)):
+                and isinstance(entry.get('keep_colour', False), bool)
+                and isinstance(entry.get('with', ''), str)):
             raise SystemExit(f'{plan}: edit {number} needs a did, base and note (and may set keep_colour true or '
-                             f'false), nothing else: {json.dumps(entry)}')
+                             f'false, and with an image), nothing else: {json.dumps(entry)}')
     return entries
 
 
@@ -449,6 +454,10 @@ def cmd_edit(args):
             bases[did] = Path(entry['base'])
         if not bases[did].is_file():
             raise SystemExit(f'no base image at {bases[did]}')
+    extras = {}
+    for entry, did in zip(entries, icons):
+        if entry.get('with'):
+            extras[did] = edit_image(folder, entry['with'])
     for did in after:
         chain = [did]
         while chain[-1] in after:
@@ -466,12 +475,14 @@ def cmd_edit(args):
         base = folder / icons[after[did]]['final'] if did in after else bases[did]
         print(f'editing {did} from {base.name}', flush=True)
         kind = prompt_kind(manifest)
-        prompt = f'{EDIT_OPENING[kind]} {notes[did]} {EDIT_CLOSING.format(keep=prompts.KEEP[kind])}'
+        images = [base] + ([extras[did]] if did in extras else []) + [REFS / f'{did}.png']
+        ordinal = 'third' if did in extras else 'second'
+        prompt = f'{EDIT_OPENING[kind]} {notes[did]} {EDIT_CLOSING.format(ordinal=ordinal, keep=prompts.KEEP[kind])}'
         for _ in range(SESSION_ATTEMPTS):
             session = edit_session_name(did, tried[did])
             tried[did].add(session)
             try:
-                image = client.generate(prompt, [base, REFS / f'{did}.png'], session, folder / 'concepts')
+                image = client.generate(prompt, images, session, folder / 'concepts')
             except imagegen.SessionExists:  # an earlier edit took the name: nothing was spent, take the next
                 continue
             used[did] = session
@@ -492,6 +503,18 @@ def cmd_edit(args):
     if len(icons) > 1:
         print(f'editing {len(icons)} icons, {args.jobs} at a time ({len(after)} once their base is edited)', flush=True)
     _run(args, manifest, list(icons.values()), start, record, after, prepare)
+
+
+def edit_image(folder, spec):
+    """An edit's second image (--with): an accepted icon's final by DID, or an image file. The note says what to take
+    from it (a set's shared sphere, a sibling's eye)."""
+    if re.fullmatch(r'(0x)?[0-9a-fA-F]{1,8}', spec):
+        image = folder / accepted_icon(folder, batch.did_hex(spec))['final']
+    else:
+        image = Path(spec)
+    if not image.is_file():
+        raise SystemExit(f'no image at {image}')
+    return image
 
 
 class NotAccepted(ValueError):
@@ -1052,7 +1075,9 @@ def main(argv=None):
     p.add_argument('manifest'); p.add_argument('did', nargs='?'); p.add_argument('note', nargs='?')
     p.add_argument('--base'); p.add_argument('--keep-colour', action='store_true',
                                              help='post without matching retail colours')
-    p.add_argument('--plan', help='a JSON list of edits: {"did", "base", "note", "keep_colour"} each')
+    p.add_argument('--with', dest='with_image', help="a second image after the base: an accepted icon's DID or an "
+                   'image file; the note says what to take from it (a set\'s shared sphere)')
+    p.add_argument('--plan', help='a JSON list of edits: {"did", "base", "note", "keep_colour", "with"} each')
     p.add_argument('--jobs', type=int, default=4, help='image turns at once (the server runs at most 4)')
     p.set_defaults(func=cmd_edit)
     p = sub.add_parser('sheet'); p.add_argument('manifest'); p.set_defaults(func=cmd_sheet)

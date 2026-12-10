@@ -68,6 +68,9 @@ namespace AcUiZBands
 	constexpr int32 EditHudToolbar = 469;
 	constexpr int32 EditHudLast = 469;
 
+	/** Rynth's panels (raw Slate, UAcRynthPanelsDomain): over every window and the edited HUD, under the kit menus. */
+	constexpr int32 RynthPanels = 470;
+
 	// An open kit context menu (raw Slate, UAcUiContextMenu): over every window, under the raw tools.
 	constexpr int32 KitMenu = 480;
 	/** The ac.PickDebug readout (raw Slate): a dev overlay over every window and menu. */

@@ -116,6 +116,7 @@ namespace AcHostPrivate {
             ClientStartHooks Hooks;
             Hooks.bFailWhenDisconnected = true;
             Hooks.DecalInject = Login.DecalInject;
+            if (!Login.DatDirectory.empty()) Hooks.DatDirectory = Login.DatDirectory;
             Hooks.OnPhase = [](const char* Name, const char* Text) {
                 lobby_pipe::Send(AC_LOBBY_STATUS, {{AC_LOBBY_FIELD_PHASE, Name}, {AC_LOBBY_FIELD_TEXT, Text}});
             };

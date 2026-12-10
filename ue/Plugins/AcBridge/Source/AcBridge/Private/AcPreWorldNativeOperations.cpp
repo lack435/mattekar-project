@@ -1,7 +1,6 @@
 #include "AcPreWorldDomain.h"
 
 #include "AcLobbyDomain.h"
-#include "AcNativeDatDirectory.h"
 #include "AcNativeSessionTypes.h"
 #include "AcPreWorldNativeCreation.h"
 
@@ -41,7 +40,8 @@ bool UAcPreWorldDomain::SubmitNativeCreationOperation(uint32 Operation, const Ac
 	if (Operation == AC_PREWORLD_OPERATION_BEGIN_CREATE)
 	{
 		TSharedPtr<FAcPreWorldNativeCreation> Creator = MakeShared<FAcPreWorldNativeCreation>();
-		if (!Model->CanCreate() || !Creator->Open(AcResolveNativeDatDirectory(), Update->bHasThroneOfDestiny,
+		const FString* DatDirectory = Lobby->FindNativeSessionDatDirectory();
+		if (!Model->CanCreate() || !DatDirectory || !Creator->Open(*DatDirectory, Update->bHasThroneOfDestiny,
 			Lobby->GetNativeClientRules()))
 		{
 			Model->SetOperationState(EAcPreWorldOperationStatus::Unavailable,

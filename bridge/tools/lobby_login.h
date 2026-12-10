@@ -32,6 +32,7 @@ struct Login {
 	std::wstring Password;
 	bool bDecal = false;  // load Decal into the client (ADR 0054 "Decal")
 	std::wstring DecalInject;  // Decal's Inject.dll, once the host's preflight found it (lobby_pipe::ReadLogin)
+	std::wstring DatDirectory;
 };
 
 // True when the launch arguments carry a launcher login (-a or -h as an option, not as some

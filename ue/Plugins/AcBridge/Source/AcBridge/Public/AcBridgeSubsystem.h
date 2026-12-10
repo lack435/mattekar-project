@@ -118,7 +118,7 @@ public:
 	UAcJournalDomain* GetJournalDomain() const;
 	/** Harness/editor introspection for the most recently accepted frame. */
 	bool IsBridgeConnected() const;
-	bool SelectNativeSessionContent(const FString& DatDirectory, FString& OutError);
+	bool SelectSessionContent(const FString& DatDirectory, bool bUseNativeOverlay, FString& OutError);
 	FString GetWorldBackend() const;
 	FString GetOpenedSectionName() const;
 	uint64 GetLastAcceptedFrameIndex() const { return LastFrameIndex; }

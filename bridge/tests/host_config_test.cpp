@@ -78,14 +78,11 @@ int wmain() {
         assert(ParseDatDirectory(json).empty());
     }
 
-    // Setup's whole update.json for a Typical install, byte for byte as the wizard test
-    // "update.json records the game folder as setup writes it" pins it: the retail folder's
-    // apostrophe arrives as \u0027. Read literally, the folder would not exist and the host
-    // would quietly fall back to the retail default, hiding a broken Custom install.
-    assert(ParseDatDirectory(L"{\n  \"base_url\": \"https://example.test/player/\",\n"
-        L"  \"channel\": \"stable\",\n  \"checks\": true,\n"
-        L"  \"dat\": \"C:\\\\Turbine\\\\Asheron\\u0027s Call\",\n  \"mods\": true,\n"
-        L"  \"skipped_version\": null,\n  \"trust_key\": null\n}\n") ==
+    // A retained host can still read the mirror even when the named list has nested escapes.
+    assert(ParseDatDirectory(LR"({"base_url":"https://example.test/player/", "checks":true,
+        "dat":"C:\\Turbine\\Asheron\u0027s Call",
+        "dat_folders":"[{\u0022id\u0022:\u0022retail\u0022,\u0022name\u0022:\u0022Retail\u0022,\u0022path\u0022:\u0022C:\\\\Turbine\\\\Asheron\\u0027s Call\u0022}]",
+        "mods":true, "skipped_version":null, "trust_key":null})") ==
         L"C:\\Turbine\\Asheron's Call");
 
     // Which client the host starts (#1869).

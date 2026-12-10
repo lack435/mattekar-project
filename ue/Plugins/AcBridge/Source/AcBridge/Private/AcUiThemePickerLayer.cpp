@@ -407,8 +407,8 @@ void UAcUiThemePickerLayer::Paint()
 		if (bIcons)
 		{
 			const FSampleIcon& Icon = Icons[Index];
-			Row->SetCellIcon(0, Icon.bSkill ? AcUiClassicArt::FindSkillIcon(Icon.Id)
-				: AcUiClassicArt::FindAttributeIcon(Icon.Id, Icon.bVital));
+			Row->SetCellIcon(0, Icon.bSkill ? AcUiClassicArt::FindSkillIcon(Icon.Id, this)
+				: AcUiClassicArt::FindAttributeIcon(Icon.Id, Icon.bVital, this));
 		}
 		Row->SetCellTone(2 + Offset, StatTones[Index]);
 		const bool bToneDetail = Style == EAcUiStyle::Colorful && StatTones[Index] != EAcUiTone::Normal;

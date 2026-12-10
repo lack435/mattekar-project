@@ -8,6 +8,8 @@ namespace ACSetupWizard;
 /// <summary>One parsed [ACPACK] marker from the processor's stdout.</summary>
 public sealed record PackMark(int Phase, int Total, string Step, string Status, double Elapsed);
 
+public sealed record DatSlotRequest(bool MakeDefault, string? OverlayDirectory = null);
+
 /// <summary>
 /// Drives the sole cookless content processor and surfaces its [ACPACK] phase markers
 /// + raw log lines as events. The wizard is a THIN front-end (ADR 0004):
@@ -22,6 +24,8 @@ public sealed class PackRunner
         RegexOptions.Compiled);
     private static readonly Regex InputFingerprintRx = new(
         @"^\[ACPACK\] input_fingerprint ([0-9a-f]{64}:[0-9a-f]{64})$", RegexOptions.Compiled);
+    private static readonly Regex SourceSlotRx = new(
+        @"^\[cookless\] Local DAT source: ([0-9]+-[0-9]+-[0-9]+-[0-9a-f]{64})$", RegexOptions.Compiled);
     private const string ExportFailurePrefix = "[cookless] export step failed: ";
     private const string DatWarningPrefix = "[ACPACK] dat_warning ";
     private const string DatErrorPrefix = "[ACPACK] dat_error ";
@@ -40,6 +44,7 @@ public sealed class PackRunner
     internal int MissingLandblocks { get; private set; }
     internal string? DatError { get; private set; }
     internal string? InputFingerprint { get; private set; }
+    internal string? SourceSlotKey { get; private set; }
     private Process? _proc;
 
     /// <summary>Resolve the single DAT-to-Local content processor.</summary>
@@ -54,11 +59,13 @@ public sealed class PackRunner
     /// exit code (0/1/2, or -1 on cancel). The caller keeps the durable log (Line).</summary>
     public async Task<int> RunInPlaceAsync(string pythonExe, string toolsDir, string datDir,
                                             string cacheDir, CancellationToken ct,
-                                            Func<int, bool>? confirmIncompleteDats = null)
+                                            Func<int, bool>? confirmIncompleteDats = null,
+                                            DatSlotRequest? slot = null)
     {
         MissingLandblocks = 0;
         DatError = null;
         InputFingerprint = null;
+        SourceSlotKey = null;
         // Absolutize before setting WorkingDirectory: a relative tools path would
         // otherwise re-resolve against the new cwd and double the prefix.
         toolsDir = Path.GetFullPath(toolsDir);
@@ -76,6 +83,22 @@ public sealed class PackRunner
         psi.ArgumentList.Add("--dat"); psi.ArgumentList.Add(datDir);
         psi.ArgumentList.Add("--in-place");
         psi.ArgumentList.Add("--cache"); psi.ArgumentList.Add(cacheDir);
+        if (slot is not null)
+        {
+            psi.ArgumentList.Add(slot.MakeDefault ? "--source-slot" : "--additional-dat-source");
+            if (slot.OverlayDirectory is string overlay)
+            {
+                psi.ArgumentList.Add("--server-overlay");
+                psi.ArgumentList.Add(overlay);
+            }
+            else
+            {
+                // An explicit root suppresses the processor's legacy cache/dat-overlay lookup.
+                // The shared cache root has no server marker of its own.
+                psi.ArgumentList.Add("--dat-overlay");
+                psi.ArgumentList.Add(cacheDir);
+            }
+        }
         // The embeddable CPython reads no environment settings, but a developer's py launcher
         // would; unbuffered keeps the markers live either way.
         psi.Environment["PYTHONUNBUFFERED"] = "1";
@@ -103,6 +126,11 @@ public sealed class PackRunner
                     if (fingerprint.Success)
                     {
                         InputFingerprint = fingerprint.Groups[1].Value;
+                    }
+                    Match source = SourceSlotRx.Match(line);
+                    if (source.Success)
+                    {
+                        SourceSlotKey = source.Groups[1].Value;
                     }
                     if (line.StartsWith(DatErrorPrefix, StringComparison.Ordinal))
                     {

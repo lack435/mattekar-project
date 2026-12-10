@@ -1299,7 +1299,8 @@ def main(argv=None):
             source_record = _prepare_dat_source(dat, shared_cache)
             source_cache = dat_source.prepare_cache(
                 shared_cache, source_record["key"],
-                adopt_legacy=not (args.skip_export or args.no_export_cache or args.additional_dat_source))
+                adopt_legacy=not (args.no_export_cache or args.additional_dat_source),
+                create=not args.skip_export)
             if args.skip_export and not _load_export_cache(source_cache / dat_source.EXPORT_CACHE_NAME):
                 raise ValueError("No matching DAT source export cache; run without --skip-export to prepare it")
             configure_cache(source_cache)

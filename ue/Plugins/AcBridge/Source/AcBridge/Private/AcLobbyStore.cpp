@@ -35,6 +35,14 @@ FAcLobbyServer* FAcLobbyState::FindServer(const FString& Id)
 	return Servers.FindByPredicate([&Id](const FAcLobbyServer& Server) { return Server.Id == Id; });
 }
 
+const FAcLobbyServer* FAcLobbyState::FindServerAt(const FString& Host, int32 Port) const
+{
+	return Servers.FindByPredicate([&Host, Port](const FAcLobbyServer& Server)
+	{
+		return Server.Port == Port && Server.Host.Equals(Host, ESearchCase::IgnoreCase);
+	});
+}
+
 const FAcLobbyAccount* FAcLobbyState::FindAccount(const FString& Id) const
 {
 	return Accounts.FindByPredicate([&Id](const FAcLobbyAccount& Account) { return Account.Id == Id; });
@@ -158,6 +166,7 @@ static bool AcLobbyReadServer(const FJsonObject& Object, FAcLobbyServer& OutServ
 	OutServer.Description = AcLobbyReadText(Object, TEXT("description"));
 	OutServer.WebsiteUrl = AcLobbyReadText(Object, TEXT("website_url"));
 	OutServer.DiscordUrl = AcLobbyReadText(Object, TEXT("discord_url"));
+	OutServer.DatFolderId = AcLobbyReadText(Object, TEXT("dat_folder"));
 	double Port = 0.0;
 	Object.TryGetNumberField(TEXT("port"), Port);
 	OutServer.Port = static_cast<double>(static_cast<int32>(Port)) == Port ? static_cast<int32>(Port) : 0;
@@ -240,6 +249,7 @@ bool AcLobbyStore::Load(const FString& Path, FAcLobbyState& OutState, FString& O
 	OutState.LastServerId = AcLobbyReadText(*Root, TEXT("last_server_id")).ToLower();
 	OutState.LastAccountId = AcLobbyReadText(*Root, TEXT("last_account_id")).ToLower();
 	Root->TryGetBoolField(TEXT("load_decal"), OutState.bLoadDecal);
+	Root->TryGetBoolField(TEXT("load_rynth_core"), OutState.bLoadRynthCore);
 	if (!OutState.FindServer(OutState.LastServerId))
 	{
 		OutState.LastServerId.Reset();
@@ -273,6 +283,10 @@ bool AcLobbyStore::Save(const FString& Path, const FAcLobbyState& State, FString
 		Object->SetStringField(TEXT("description"), Server.Description);
 		Object->SetStringField(TEXT("website_url"), Server.WebsiteUrl);
 		Object->SetStringField(TEXT("discord_url"), Server.DiscordUrl);
+		if (!Server.DatFolderId.IsEmpty())
+		{
+			Object->SetStringField(TEXT("dat_folder"), Server.DatFolderId);
+		}
 		Servers.Add(MakeShared<FJsonValueObject>(Object));
 	}
 	Root->SetArrayField(TEXT("servers"), Servers);
@@ -289,6 +303,7 @@ bool AcLobbyStore::Save(const FString& Path, const FAcLobbyState& State, FString
 	Root->SetStringField(TEXT("last_server_id"), State.LastServerId);
 	Root->SetStringField(TEXT("last_account_id"), State.LastAccountId);
 	Root->SetBoolField(TEXT("load_decal"), State.bLoadDecal);
+	Root->SetBoolField(TEXT("load_rynth_core"), State.bLoadRynthCore);
 	FString Text;
 	const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Text);
 	if (!FJsonSerializer::Serialize(Root, Writer))

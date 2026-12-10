@@ -227,7 +227,8 @@ public static class PlayerLayout
     /// channel, whether launch-time checks run, a version they chose to skip, and whether the
     /// host loads their UI mods (ADR 0050; the Mods page's toggle).</summary>
     public sealed record UpdateSettings(string BaseUrl, string Channel, bool Checks, string? SkippedVersion,
-                                        string? TrustKey, string? DatDirectory = null, bool Mods = true);
+                                        string? TrustKey, string? DatDirectory = null, bool Mods = true,
+                                        IReadOnlyList<PlayerDatFolder>? DatFolders = null);
 
     public static UpdateSettings? ReadUpdateSettings(string root)
     {
@@ -246,10 +247,12 @@ public static class PlayerLayout
             bool checks = !settings.TryGetProperty("checks", out JsonElement flag) || flag.ValueKind != JsonValueKind.False;
             string? skipped = Text("skipped_version");
             bool mods = !settings.TryGetProperty("mods", out JsonElement modsFlag) || modsFlag.ValueKind != JsonValueKind.False;
+            IReadOnlyList<PlayerDatFolder>? folders = PlayerDatFolders.Read(settings);
+            string? dat = folders is null ? Text("dat") : PlayerDatFolders.Default(folders)?.Path;
             return new UpdateSettings(baseUrl, channel, checks, PlayerRelease.IsVersion(skipped) ? skipped : null,
-                                      Text("trust_key"), Text("dat"), mods);
+                                      Text("trust_key"), dat, mods, folders);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException
                                                      or JsonException or InvalidOperationException)
         {
             return null;
@@ -266,8 +269,12 @@ public static class PlayerLayout
             writer.WriteString("base_url", settings.BaseUrl);
             writer.WriteString("channel", settings.Channel);
             writer.WriteBoolean("checks", settings.Checks);
-            if (settings.DatDirectory is null) writer.WriteNull("dat");
-            else writer.WriteString("dat", settings.DatDirectory);
+            writer.WriteString("dat", settings.DatFolders is null ? settings.DatDirectory
+                : PlayerDatFolders.Default(settings.DatFolders)?.Path);
+            if (settings.DatFolders is not null)
+            {
+                PlayerDatFolders.Write(writer, settings.DatFolders);
+            }
             writer.WriteBoolean("mods", settings.Mods);
             if (settings.SkippedVersion is null) writer.WriteNull("skipped_version");
             else writer.WriteString("skipped_version", settings.SkippedVersion);
@@ -284,15 +291,17 @@ public static class PlayerLayout
     /// off, a skipped version, mods on or off) from an earlier update.json. The trust key is recorded only for a
     /// loopback channel (the rehearsal), where setup accepts one at all.</summary>
     public static void RecordChannel(string root, Uri baseUri, string channel, byte[]? trustKey,
-                                     string? datDirectory = null)
+                                     string? datDirectory = null, string? unpatchedWorldSource = null)
     {
         UpdateSettings? earlier = ReadUpdateSettings(root);
+        IReadOnlyList<PlayerDatFolder>? folders = datDirectory is null ? earlier?.DatFolders
+            : PlayerDatFolders.RecordDefault(earlier?.DatFolders, datDirectory, unpatchedWorldSource);
         WriteUpdateSettings(root, new UpdateSettings(
             baseUri.AbsoluteUri, channel, earlier?.Checks ?? true,
             earlier?.Channel == channel ? earlier.SkippedVersion : null,
             trustKey is not null && ChannelInstaller.IsLoopback(baseUri) ? Convert.ToBase64String(trustKey) : null,
             datDirectory is null ? earlier?.DatDirectory : Path.GetFullPath(datDirectory),
-            earlier?.Mods ?? true));
+            earlier?.Mods ?? true, folders));
     }
 
     /// <summary>The install root a setup runs in when it is a version's own copy

@@ -442,6 +442,8 @@ bool FAcNativeSessionWorker::PlanTargetedInventoryUse(const AcCore::FInventoryIn
 {
 	const AcCore::FPublicWeenieDesc* Source = FindDescription(WorldState, Intent.ItemId);
 	const AcCore::FPublicWeenieDesc* Target = FindDescription(WorldState, Intent.TargetId);
+	// A plugin's use (Decal's, or Rynth's sent inside RunRynthActions) gets its answer at once, never a local prompt.
+	const bool bPluginUse = DecalInventoryTicket || RynthSend.bActive;
 	AcCore::FCraftTargetDecision Decision;
 	{
 		FScopeLock Lock(&UpdateMutex);
@@ -450,7 +452,7 @@ bool FAcNativeSessionWorker::PlanTargetedInventoryUse(const AcCore::FInventoryIn
 			{Intent.TargetId, Target, Intent.TargetId == PlayerId || WorldState.IsItemOwned(Intent.TargetId),
 				Salvage.IsStaged(Intent.TargetId) || WorldState.GetTrade().SelfItems.count(Intent.TargetId) != 0 ||
 				WorldState.GetTrade().PartnerItems.count(Intent.TargetId) != 0},
-			!DecalInventoryTicket && IsPlayerOptionEnabled(AC_PLAYER_OPTION_USE_CRAFT_SUCCESS_DIALOG));
+			!bPluginUse && IsPlayerOptionEnabled(AC_PLAYER_OPTION_USE_CRAFT_SUCCESS_DIALOG));
 	}
 	if (std::holds_alternative<AcCore::ECraftTargetRefusal>(Decision))
 	{
@@ -465,7 +467,7 @@ bool FAcNativeSessionWorker::PlanTargetedInventoryUse(const AcCore::FInventoryIn
 		return false;
 	}
 	AcCore::FLocalCraftConfirmation* Prompt = std::get_if<AcCore::FLocalCraftConfirmation>(&Decision);
-	if (Prompt && DecalInventoryTicket)
+	if (Prompt && bPluginUse)
 	{
 		FinishInventory(AC_INVENTORY_OPERATION_FAILED, AC_INVENTORY_ERROR_NOT_IMPLEMENTED, 0);
 		return false;

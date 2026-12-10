@@ -143,7 +143,7 @@ void UAcActionBarWidget::NativeConstruct()
 		}
 		if (SpellScroll != nullptr)
 		{
-			SpellScroll->SetWidgetBarStyle(AcUiKitStyle::MakeScrollBarStyle(AcUiPresentation::IsHighContrast()));
+			AcUiKitStyle::ApplyScrollBar(*SpellScroll, AcUiPresentation::IsHighContrast());
 		}
 		ApplyActionBar(BoundModel != nullptr
 			? BoundModel->GetActionBar() : FAcUiActionBarState());
@@ -703,8 +703,7 @@ TSharedRef<SWidget> UAcActionBarWidget::RebuildWidget()
 		// not the bar shows: the scroll bar follows its content a frame behind (SScrollBox sets its state as it ticks),
 		// so a view sized by it grew or shrank for the frame after a tab switch and the whole bar jumped.
 		SpellScroll->SetScrollBarVisibility(ESlateVisibility::Visible);
-		SpellScroll->SetScrollbarThickness(FVector2D(AcUiKitMetrics::ListScrollBarThickness));
-		SpellScroll->SetWidgetBarStyle(AcUiKitStyle::MakeScrollBarStyle(AcUiPresentation::IsHighContrast()));
+		AcUiKitStyle::ApplyScrollBar(*SpellScroll, AcUiPresentation::IsHighContrast());
 		// #2528 S2: the grid's cells sit on a canvas at their pitch (LayoutCells), in a box as big as the cells laid out.
 		SpellGridBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("SpellGrid"));
 		SpellGridBox->SetVisibility(ESlateVisibility::SelfHitTestInvisible);

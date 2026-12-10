@@ -1,65 +1,27 @@
 #include "AcPreWorldScreenInternal.h"
 
+#include "AcInstallRelease.h"
 #include "AcTextStyle.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/TextBlock.h"
 #include "CoreGlobals.h"
-#include "Dom/JsonObject.h"
 #include "HAL/PlatformProcess.h"
-#include "Internationalization/Regex.h"
-#include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
-#include "Serialization/JsonReader.h"
-#include "Serialization/JsonSerializer.h"
 
 static FText ResolveBuildStamp(const FString& ExecutablePath, bool bIsEditor)
 {
-	const FText Dev = NSLOCTEXT("MattekarPreWorld", "DevBuildStamp", "dev");
-	if (bIsEditor)
+	const TOptional<FAcInstallRelease> Release = AcInstallRelease::Find(ExecutablePath, bIsEditor);
+	if (!Release.IsSet())
 	{
-		return Dev;
+		return NSLOCTEXT("MattekarPreWorld", "DevBuildStamp", "dev");
 	}
-
-	// Setup verifies a signed release before installing its files under versions/<version>.
-	// Derive the version from the running payload's location, even if an update moved current.json.
-	FString VersionDirectory = FPaths::GetPath(ExecutablePath);
-	for (const TCHAR* Directory : {TEXT("Win64"), TEXT("Binaries"), TEXT("Mattekar"), TEXT("game")})
+	if (Release->Channel.IsEmpty())
 	{
-		if (!FPaths::GetCleanFilename(VersionDirectory).Equals(Directory, ESearchCase::IgnoreCase))
-		{
-			return Dev;
-		}
-		VersionDirectory = FPaths::GetPath(VersionDirectory);
+		return FText::AsCultureInvariant(Release->Version);
 	}
-	const FString VersionsDirectory = FPaths::GetPath(VersionDirectory);
-	const FString Version = FPaths::GetCleanFilename(VersionDirectory);
-	static const FRegexPattern VersionPattern(TEXT("^[0-9]{4}\\.[0-9]{2}\\.[0-9]{2}\\.[1-9][0-9]{0,5}\\z"));
-	FRegexMatcher VersionMatcher(VersionPattern, Version);
-	if (!FPaths::GetCleanFilename(VersionsDirectory).Equals(TEXT("versions"), ESearchCase::IgnoreCase)
-		|| !VersionMatcher.FindNext())
-	{
-		return Dev;
-	}
-
-	// Promotion keeps the payload intact. Setup writes the channel of its verified pointer to this install's root.
-	const FString CurrentPath = FPaths::Combine(FPaths::GetPath(VersionsDirectory), TEXT("current.json"));
-	FString Contents;
-	FString CurrentVersion;
-	FString Channel;
-	TSharedPtr<FJsonObject> Current;
-	if (FFileHelper::LoadFileToString(Contents, *CurrentPath, FFileHelper::EHashOptions::None, FILEREAD_Silent)
-		&& FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Contents), Current)
-		&& Current.IsValid() && Current->TryGetStringField(TEXT("version"), CurrentVersion)
-		&& CurrentVersion == Version && Current->TryGetStringField(TEXT("channel"), Channel)
-		&& (Channel.Equals(TEXT("test"), ESearchCase::CaseSensitive)
-			|| Channel.Equals(TEXT("beta"), ESearchCase::CaseSensitive)
-			|| Channel.Equals(TEXT("stable"), ESearchCase::CaseSensitive)))
-	{
-		return FText::Format(NSLOCTEXT("MattekarPreWorld", "ReleaseBuildStamp", "{0} ({1})"),
-			FText::AsCultureInvariant(Version), FText::AsCultureInvariant(Channel));
-	}
-	return FText::AsCultureInvariant(Version);
+	return FText::Format(NSLOCTEXT("MattekarPreWorld", "ReleaseBuildStamp", "{0} ({1})"),
+		FText::AsCultureInvariant(Release->Version), FText::AsCultureInvariant(Release->Channel));
 }
 
 UTextBlock* AcPreWorldScreenPrivate::AddBuildStamp(UWidgetTree& Tree, UHorizontalBox& Header, FName Name)
@@ -78,6 +40,7 @@ UTextBlock* AcPreWorldScreenPrivate::AddBuildStamp(UWidgetTree& Tree, UHorizonta
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
 #include "Misc/ScopeExit.h"

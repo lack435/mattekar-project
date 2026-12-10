@@ -16,7 +16,8 @@ namespace AcDecal
 	inline constexpr wchar_t CommandsPrefix[] = L"\\\\.\\pipe\\Mattekar.Commands.v26.";
 	// v5 adds a selection snapshot after the ring data (ac_decal_message_ring.h). v6 grows the ring
 	// data to NativeMessageDataBytes. v7 adds the replay log. v8 appends the game clock. v9 appends the busy state.
-	inline constexpr wchar_t MessagesPrefix[] = L"Local\\Mattekar.Decal.Messages.v9.";
+	// v10 appends the local player's simulated pose.
+	inline constexpr wchar_t MessagesPrefix[] = L"Local\\Mattekar.Decal.Messages.v10.";
 	// An automatic host's independent, manual-reset lifecycle event. Signaling requests normal cleanup.
 	inline constexpr wchar_t StopPrefix[] = L"Local\\Mattekar.Decal.Stop.v1.";
 	// Private records on the native ring. They never enter Decal's network filters.

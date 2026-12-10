@@ -132,8 +132,7 @@ void UAcPreWorldScreen::PaintCodexSurfaces()
 	}
 	if (LoreScroll != nullptr)
 	{
-		LoreScroll->SetWidgetBarStyle(
-			AcUiKitStyle::MakeScrollBarStyle(AcUiPresentation::IsHighContrast(), EAcUiSurface::Vellum));
+		AcUiKitStyle::ApplyScrollBar(*LoreScroll, AcUiPresentation::IsHighContrast(), EAcUiSurface::Vellum);
 	}
 	// The kicker is tracked wider than the wordmark (the website's 0.3 em). A Text Scale change restyles it
 	// from its role first, so its tracking is set again after every refresh.

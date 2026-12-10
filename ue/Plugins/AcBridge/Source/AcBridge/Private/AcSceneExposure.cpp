@@ -1,5 +1,6 @@
 #include "AcSceneExposure.h"
 
+#include "Containers/Set.h"
 #include "Engine/Scene.h"
 #include "HAL/IConsoleManager.h"
 
@@ -197,6 +198,43 @@ AcSceneExposure::FRoomOffset AcSceneExposure::StepRoomExposure(const FRoomOffset
 	const float Bias = AcFiniteExposureValue(Current.BiasEV, 0.0f, -8.0f, 8.0f);
 	Next.BiasEV = TargetBias >= Bias ? FMath::Min(TargetBias, Bias + Up * Seconds) : FMath::Max(TargetBias, Bias - Down * Seconds);
 	return Next;
+}
+
+// The lighting controllers (one per PIE world) whose view is in a dungeon. The cvar is process-wide, so
+// the hold lasts until the last of them lets go. Pointers are only compared, never dereferenced.
+static TSet<const UObject*> EffectBlindMeterHolders;
+
+void AcSceneExposure::ApplyEffectBlindMeter(const UObject& Owner, EAcExposureZone Zone)
+{
+	const bool bWasHeld = EffectBlindMeterHolders.Num() > 0;
+	if (Zone == EAcExposureZone::Dungeon)
+	{
+		EffectBlindMeterHolders.Add(&Owner);
+	}
+	else
+	{
+		EffectBlindMeterHolders.Remove(&Owner);
+	}
+	const bool bHeld = EffectBlindMeterHolders.Num() > 0;
+	if (bHeld == bWasHeld)
+	{
+		return;
+	}
+	IConsoleVariable* IgnoreMaterials = IConsoleManager::Get().FindConsoleVariable(TEXT("r.AutoExposure.IgnoreMaterials"));
+	if (!IgnoreMaterials)
+	{
+		return;
+	}
+	// The hold is its own SetByCode layer: a value typed at the console still wins, and Unset drops only
+	// this layer, so the cvar returns to whatever value and priority it had before.
+	if (bHeld)
+	{
+		IgnoreMaterials->Set(TEXT("1"), ECVF_SetByCode);
+	}
+	else
+	{
+		IgnoreMaterials->Unset(ECVF_SetByCode);
+	}
 }
 
 // Stops a dungeon's meter may darken a bright view at a given range (ac.DungeonAutoExposureDarkenEV).

@@ -388,6 +388,8 @@ void UAcUiWindowFrame::ApplyTheme()
 	{
 		TitleText->SetFont(AcTextStyle::Font(AcTextStyle::EAcTextRole::WindowTitle, AcTextStyle::EAcTextSurface::Hud));
 		TitleText->SetColorAndOpacity(FSlateColor(Paint.Title));
+		// #7636: retail centres a window's title in its box.
+		TitleText->SetJustification(AcUiTheme::GetStyle() == EAcUiStyle::Classic ? ETextJustify::Center : ETextJustify::Left);
 	}
 	if (IdentityImage.IsValid())
 	{
@@ -411,6 +413,7 @@ void UAcUiWindowFrame::ApplyTheme()
 	if (MyFrame.IsValid())
 	{
 		MyFrame->SetPaint(Paint);
+		MyFrame->SetClassicPanel(IdentityPanelId);
 	}
 }
 

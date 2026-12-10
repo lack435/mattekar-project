@@ -97,6 +97,7 @@ private:
 	void HandlePlayRowDoubleClicked(UAcUiListRow& Row, const FAcUiPayload& Payload);
 	void HandleAccountChosen(UAcUiDropdown& Dropdown, FName Key);
 	void HandleDecalChanged(UAcUiCheckBox& CheckBox, bool bIsChecked, const FAcUiPayload& Payload);
+	void HandleRynthCoreChanged(UAcUiCheckBox& CheckBox, bool bIsChecked, const FAcUiPayload& Payload);
 	void HandleBrowseRowClicked(UAcUiListRow& Row, const FAcUiPayload& Payload);
 	void HandleServersRowClicked(UAcUiListRow& Row, const FAcUiPayload& Payload);
 	void HandleAccountsRowClicked(UAcUiListRow& Row, const FAcUiPayload& Payload);
@@ -160,6 +161,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> PlayAccountNote = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiCheckBox> PlayDecal = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> PlayDecalNote = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcUiCheckBox> PlayRynthCore = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiButton> PlayButton = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> PlayReason = nullptr;
 
@@ -186,6 +188,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAcUiTextField> ServerHostField = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiTextField> ServerPortField = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiDropdown> ServerEmulator = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UVerticalBox> ServerDataFolderRow = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcUiDropdown> ServerDataFolder = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiTextField> ServerDescriptionField = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> ServerFormNote = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiButton> ServerSaveButton = nullptr;

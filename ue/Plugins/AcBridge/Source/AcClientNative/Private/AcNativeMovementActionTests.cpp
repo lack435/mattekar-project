@@ -235,6 +235,14 @@ struct TAcNativeSessionWorkerTestAccess<FAcNativeMovementActionTestAccessTag>
 		return Worker.Decal->GetPluginMotion();
 	}
 
+	/** RynthLink movement frames, as PumpRynthLink hands them on once the connection read them. */
+	static void RunRynth(FAcNativeSessionWorker& Worker, std::initializer_list<AcCore::RynthLink::FMoveRequest> Moves)
+	{
+		Worker.RunRynthMoves(TArray<AcCore::RynthLink::FMoveRequest>(Moves), Now);
+	}
+
+	static void ResetMovement(FAcNativeSessionWorker& Worker) { Worker.ResetMovementActions(); }
+
 	static int32 CountNotices(const FAcNativeSessionWorker& Worker, const TCHAR* Text)
 	{
 		int32 Count = 0;
@@ -767,6 +775,189 @@ bool FAcNativeDecalPluginMotionTest::RunTest(const FString& Parameters)
 	// A character reset keeps the sidecar's pipe but drops the plugin's motion with the rest of its state.
 	TestEqual(TEXT("a character reset releases the plugin's motion"), Access::ResetDecalCharacter(*Worker), 0u);
 	TestEqual(TEXT("so nothing moves the next character"), Access::Advance(*Worker), Ready);
+	return true;
+}
+
+static AcCore::RynthLink::FMoveRequest RynthKey(uint32 Motion, bool bDown, bool bRun = true)
+{
+	AcCore::RynthLink::FMoveRequest Move;
+	Move.Type = AcCore::RynthLink::Key;
+	Move.Motion = Motion;
+	Move.bOn = bDown;
+	Move.bRun = bRun;
+	return Move;
+}
+
+static AcCore::RynthLink::FMoveRequest RynthMove(uint8 Type, bool bOn = false, float Degrees = 0.0f)
+{
+	AcCore::RynthLink::FMoveRequest Move;
+	Move.Type = Type;
+	Move.bOn = bOn;
+	Move.Degrees = Degrees;
+	return Move;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeRynthMovementTest,
+	"Mattekar.NativeCore.Gameplay.RynthMovement", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// #7629: RynthLink's KEY, AUTORUN, STOP and FACE hold keys alongside the player's, as Rynth's own driver keeps them.
+bool FAcNativeRynthMovementTest::RunTest(const FString& Parameters)
+{
+	using Access = FAcNativeMovementActionTestAccess;
+	using AcCore::MotionCommand::Ready;
+	using AcCore::MotionCommand::RunForward;
+	using AcCore::MotionCommand::TurnRight;
+	using AcCore::MotionCommand::WalkBackwards;
+	using AcCore::MotionCommand::WalkForward;
+	namespace RynthFrames = AcCore::RynthLink;
+	const std::filesystem::path Folder(*(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()) /
+		TEXT("Automation") / FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+	ON_SCOPE_EXIT
+	{
+		std::error_code Error;
+		std::filesystem::remove_all(Folder, Error);
+	};
+	std::error_code DirectoryError;
+	TUniquePtr<FAcNativeSessionWorker> Worker = Access::MakeWorker();
+	Access::RunRynth(*Worker, {RynthKey(RunForward, true)});
+	Access::SetPhase(*Worker, EAcNativeSessionPhase::InWorld);
+	if (!TestTrue(TEXT("the grounded player opens"), std::filesystem::create_directories(Folder, DirectoryError)
+		&& WriteStanceMovementDat(Folder) && Access::OpenMovement(*Worker, Folder)))
+	{
+		return false;
+	}
+	TestEqual(TEXT("a key before the world holds nothing"), Access::Advance(*Worker), Ready);
+
+	const AcCore::FPlayerMovementSnapshot Before = Access::Snapshot(*Worker);
+	Access::RunRynth(*Worker, {RynthKey(RunForward, true)});
+	TestEqual(TEXT("Rynth's run forward runs"), Access::Advance(*Worker), RunForward);
+	Access::Advance(*Worker);
+	TestTrue(TEXT("the player advances"), Access::Snapshot(*Worker).Position.Origin.Y > Before.Position.Origin.Y);
+	Access::RunRynth(*Worker, {RynthKey(WalkForward, true, false)});
+	TestEqual(TEXT("forward without run walks"), Access::Advance(*Worker), WalkForward);
+	Access::RunRynth(*Worker, {RynthKey(WalkBackwards, false)});
+	TestEqual(TEXT("releasing a key it did not press keeps forward"), Access::Advance(*Worker), WalkForward);
+	Access::RunRynth(*Worker, {RynthKey(TurnRight, true)});
+	Access::Advance(*Worker);
+	TestEqual(TEXT("a turn joins the forward"), Access::Snapshot(*Worker).Movement.Turn.Command, TurnRight);
+	Access::RunRynth(*Worker, {RynthKey(TurnRight, false), RynthKey(AcCore::MotionCommand::Ready, true)});
+	TestEqual(TEXT("Ready stops forward"), Access::Advance(*Worker), Ready);
+	TestEqual(TEXT("and the turn's release stops it"), Access::Snapshot(*Worker).Movement.Turn.Command, 0u);
+
+	Access::RunRynth(*Worker, {RynthMove(RynthFrames::Autorun, true)});
+	TestEqual(TEXT("Rynth's autorun runs"), Access::Advance(*Worker), RunForward);
+	Access::RunRynth(*Worker, {RynthMove(RynthFrames::Autorun, false)});
+	TestEqual(TEXT("and stops when it ends it"), Access::Advance(*Worker), Ready);
+
+	// STOP lets go of everything, and a key Rynth presses after it moves at once.
+	Access::RunRynth(*Worker, {RynthKey(RunForward, true), RynthMove(RynthFrames::Autorun, true)});
+	TestEqual(TEXT("running again"), Access::Advance(*Worker), RunForward);
+	Access::RunRynth(*Worker, {RynthMove(RynthFrames::Stop)});
+	TestEqual(TEXT("STOP stops the keys and the autorun"), Access::Advance(*Worker), Ready);
+	Access::RunRynth(*Worker, {RynthKey(RunForward, true)});
+	TestEqual(TEXT("a key after STOP moves"), Access::Advance(*Worker), RunForward);
+
+	// The player's Stop ends Rynth's held keys until Rynth presses them again, as it does a Decal plugin's.
+	Access::Press(*Worker, EAcNativeMovementAction::Stop);
+	TestEqual(TEXT("the player's Stop stops Rynth's forward"), Access::Advance(*Worker), Ready);
+	Access::RunRynth(*Worker, {RynthKey(RunForward, false)});
+	Access::Advance(*Worker);
+	Access::RunRynth(*Worker, {RynthKey(RunForward, true)});
+	TestEqual(TEXT("pressing it again moves"), Access::Advance(*Worker), RunForward);
+	Access::RunRynth(*Worker, {RynthMove(RynthFrames::Stop)});
+	Access::Advance(*Worker);
+	// A key that arrived since the last movement frame is stopped too, and a release and press in one batch moves.
+	Access::RunRynth(*Worker, {RynthKey(RunForward, true)});
+	Access::Press(*Worker, EAcNativeMovementAction::Stop);
+	TestEqual(TEXT("the player's Stop stops a key not yet applied"), Access::Advance(*Worker), Ready);
+	Access::RunRynth(*Worker, {RynthKey(RunForward, false), RynthKey(RunForward, true)});
+	TestEqual(TEXT("a release and press in one batch moves"), Access::Advance(*Worker), RunForward);
+	Access::RunRynth(*Worker, {RynthMove(RynthFrames::Stop)});
+	Access::Advance(*Worker);
+
+	Access::RunRynth(*Worker, {RynthMove(RynthFrames::Face, false, 180.0f)});
+	Access::Advance(*Worker);
+	TestNotEqual(TEXT("FACE turns the player"), Access::Snapshot(*Worker).Movement.Turn.Command, 0u);
+
+	// Leaving the world lets go of Rynth's keys with the rest of the movement state.
+	Access::RunRynth(*Worker, {RynthKey(RunForward, true), RynthMove(RynthFrames::Autorun, true)});
+	Access::ResetMovement(*Worker);
+	Access::Advance(*Worker, 2.0);
+	TestEqual(TEXT("a reset releases Rynth's keys"), Access::Advance(*Worker), Ready);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeRynthDriveTest,
+	"Mattekar.NativeCore.Gameplay.RynthDrive", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// #7629: RynthLink's movement frames as decoded, and a JUMP held as a player holds it: the motions and the jump key
+// until the charge reaches Rynth's extent, the release with the motions still held, then the motions dropped.
+bool FAcNativeRynthDriveTest::RunTest(const FString& Parameters)
+{
+	namespace RynthFrames = AcCore::RynthLink;
+	RynthFrames::FMoveRequest Move;
+	TestTrue(TEXT("a key is six bytes"), RynthFrames::DecodeMove(RynthFrames::Key, {5, 0, 0, 0x45, 1, 0}, Move)
+		&& Move.Motion == 0x45000005u && Move.bOn && !Move.bRun);
+	TestFalse(TEXT("a short key is dropped"), RynthFrames::DecodeMove(RynthFrames::Key, {5, 0, 0, 0x45, 1}, Move));
+	TestFalse(TEXT("STOP has no body"), RynthFrames::DecodeMove(RynthFrames::Stop, {0}, Move));
+	TestFalse(TEXT("a heading that is not a number is dropped"),
+		RynthFrames::DecodeMove(RynthFrames::Face, {0, 0, 0xC0, 0x7F}, Move));
+	TestTrue(TEXT("a jump's extent is clamped"), RynthFrames::DecodeMove(RynthFrames::Jump,
+		{0, 0, 0, 0x40, 0, 0, 0, 0, 0, 0, 0x80, 0x40, 0, 0, 0, 0}, Move) && Move.Extent == 1.0f && Move.Velocity.Y == 4.0f);
+
+	FAcNativeRynthDrive Drive;
+	TestFalse(TEXT("a motion Rynth does not send holds nothing"), Drive.ApplyKey(0x41000012u, true, true));
+	Drive.ApplyKey(AcCore::MotionCommand::WalkBackwards, true, true);
+	Drive.SetAutorun(true);
+	Drive.ApplyKey(AcCore::MotionCommand::WalkForward, false, true);
+	TestEqual(TEXT("a forward release keeps backward"), Drive.GetButtons({}, 0.0), uint32(AC_IN_BACKWARD | AC_IN_RUN));
+	Drive.ApplyKey(AcCore::MotionCommand::Ready, true, true);
+	TestEqual(TEXT("Ready stops it"), Drive.GetButtons({}, 0.0), 0u);
+	TestFalse(TEXT("and the autorun"), Drive.IsAutorunActive());
+
+	// The player's Stop latches what Rynth holds; a press on an axis lifts that axis only.
+	Drive.ApplyKey(AcCore::MotionCommand::RunForward, true, true);
+	Drive.ApplyKey(AcCore::MotionCommand::TurnRight, true, true);
+	Drive.SetAutorun(true);
+	Drive.LatchStop();
+	TestEqual(TEXT("Stop latches the held keys"), Drive.GetButtons({}, 0.0), 0u);
+	TestFalse(TEXT("and ends Rynth's autorun"), Drive.IsAutorunActive());
+	Drive.ApplyKey(AcCore::MotionCommand::RunForward, true, true);
+	TestEqual(TEXT("a press moves that axis again"), Drive.GetButtons({}, 0.0), uint32(AC_IN_FORWARD | AC_IN_RUN));
+	Drive.ApplyKey(AcCore::MotionCommand::TurnLeft, true, true);
+	TestEqual(TEXT("and a turn press the turn"), Drive.GetButtons({}, 0.0),
+		uint32(AC_IN_FORWARD | AC_IN_TURN_LEFT | AC_IN_RUN));
+	// Walk and run forward are one key, as in Rynth's own driver: a WalkForward release stops a RunForward.
+	Drive.ApplyKey(AcCore::MotionCommand::WalkForward, false, true);
+	TestEqual(TEXT("walk forward's release stops run forward"), Drive.GetButtons({}, 0.0),
+		uint32(AC_IN_TURN_LEFT | AC_IN_RUN));
+	Drive.Release();
+
+	// A running jump forward to half charge.
+	Drive.ApplyKey(AcCore::MotionCommand::SidestepLeft, true, true);
+	Drive.StartJump(0.5f, {1.0f, 4.0f, 2.0f}, 10.0);
+	const uint32 Charging = AC_IN_FORWARD | AC_IN_STRAFE_RIGHT | AC_IN_RUN | AC_IN_JUMP;
+	TestEqual(TEXT("the jump holds its motions and the key"), Drive.GetButtons({}, 10.0), Charging);
+	Drive.ObserveApplied(Charging);
+	TestEqual(TEXT("it charges"), Drive.GetButtons(0.3f, 10.3), Charging);
+	TestEqual(TEXT("and lets go at the extent"), Drive.GetButtons(0.5f, 10.5), Charging & ~uint32(AC_IN_JUMP));
+	TestEqual(TEXT("until the release is applied"), Drive.GetButtons({}, 10.5), Charging & ~uint32(AC_IN_JUMP));
+	Drive.ObserveApplied(Charging & ~uint32(AC_IN_JUMP));
+	TestEqual(TEXT("then the held sidestep is back"), Drive.GetButtons({}, 10.6), uint32(AC_IN_STRAFE_LEFT | AC_IN_RUN));
+	Drive.Release();
+
+	Drive.StartJump(1.0f, {0.0f, 3.12f, 2.0f}, 20.0);
+	TestEqual(TEXT("a jump at walking speed walks"), Drive.GetButtons({}, 20.0), uint32(AC_IN_FORWARD | AC_IN_JUMP));
+	Drive.StartJump(1.0f, {0.0f, -2.5f, 2.0f}, 20.0);
+	TestEqual(TEXT("a fast jump back runs"), Drive.GetButtons({}, 20.0), uint32(AC_IN_BACKWARD | AC_IN_RUN | AC_IN_JUMP));
+	Drive.ObserveApplied(AC_IN_BACKWARD | AC_IN_RUN | AC_IN_JUMP);
+	TestEqual(TEXT("a press that charged nothing lets go"), Drive.GetButtons({}, 20.1), uint32(AC_IN_BACKWARD | AC_IN_RUN));
+	Drive.Release();
+
+	Drive.StartJump(1.0f, {0.0f, 0.0f, 2.0f}, 30.0);
+	TestEqual(TEXT("a standing jump holds only the key"), Drive.GetButtons({}, 30.0), uint32(AC_IN_JUMP));
+	TestEqual(TEXT("a press never applied gives up"),
+		Drive.GetButtons({}, 30.0 + FAcNativeRynthDrive::JumpTimeoutSeconds), 0u);
 	return true;
 }
 

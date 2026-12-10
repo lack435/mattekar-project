@@ -529,6 +529,17 @@ namespace AcUiTheme
 	ACBRIDGE_API EAcUiStyle GetStyle();
 	/** The theme the ac.Ui.Style console variable forces (a developer's capture switch), unset while it is negative. */
 	TOptional<EAcUiStyle> GetForcedStyle();
+	/**
+	 * #7636: whether themes are offered at all: the picker, its first-run offer and world hint, the Settings row, and
+	 * any theme but the shipped look (off, a saved choice is kept and waits). The ac.Ui.Themes console variable: 0
+	 * off, 1 on; negative (the default) is AreThemesOnByDefault for this process's install.
+	 */
+	ACBRIDGE_API bool AreThemesEnabled();
+	/**
+	 * The default while themes are a work in progress (the release runbook's "Risky features behind a switch"): on
+	 * for a build not run from an install (development) and for the test channel, off for beta and stable.
+	 */
+	bool AreThemesOnByDefault(bool bInstalled, const FString& Channel);
 
 	/** The theme file's `schema` string. */
 	inline constexpr const TCHAR* SchemaName = TEXT("mattekar.ui.theme");

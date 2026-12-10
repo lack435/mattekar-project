@@ -22,6 +22,8 @@
 #include "AcNativeGameplay.h"
 #include "AcNativeHousing.h"
 #include "AcNativeLinkStatus.h"
+#include "AcNativeRynthDrive.h"
+#include "AcNativeRynthUi.h"
 #include "AcNativeSelectionQueries.h"
 #include "AcCore/AcSelectionCycle.h"
 #include "AcNativeServerDialogSnapshot.h"
@@ -52,6 +54,7 @@
 #include "AcCore/AcInventoryGameplay.h"
 #include "AcCore/AcPlayerMovement.h"
 #include "AcCore/AcRemoteMovement.h"
+#include "AcCore/AcRynthLink.h"
 #include "AcCore/AcShadowState.h"
 #include "AcCore/AcSmartBoxFrame.h"
 #include "AcCore/AcSpellDat.h"
@@ -61,11 +64,15 @@
 
 #include <atomic>
 #include <initializer_list>
+#include <string>
+#include <vector>
 
 DECLARE_LOG_CATEGORY_EXTERN(LogAcNativeSession, Log, All);
 
 class FAcNativeActionPipe;
 class FAcNativeDecalChannel;
+class FAcNativeRynthLink;
+struct FAcRynthLinkAction;
 
 // Tests reach the worker's private state through a specialization of this template, keyed
 // by a tag or the test class, so a new test does not edit this header.
@@ -76,7 +83,8 @@ class FAcNativeSessionWorker final : public FRunnable
 {
 public:
 	FAcNativeSessionWorker(ISocketSubsystem& InSockets, const FString& InHost, uint16 InPort,
-		const FString& InAccount, FString& InOutPassword, const FString& InDatDirectory, bool bInDecalEndpoint = false);
+		const FString& InAccount, FString& InOutPassword, const FString& InDatDirectory, bool bInDecalEndpoint = false,
+		const FString& InOverlaySourceKey = {});
 	~FAcNativeSessionWorker() override;
 	bool Start();
 	uint32 Run() override;
@@ -174,8 +182,15 @@ public:
 	bool CopySelectionIndicator(uint32& InOutRevision, AcSelectionIndicator& Out) const;
 	// The ADR 0039 link sample (#5677) while in world, when it changed since InOutRevision.
 	bool CopyLinkStatus(uint32& InOutRevision, AcLinkStatusSnapshot& Out) const;
+	// Rynth's panels (AcNativeSessionRynth.cpp); any thread.
+	bool IsRynthUiReady() const;
+	bool TakeRynthUi(uint32& InOutRevision, FAcNativeRynthUi& Out);
+	void SetRynthUiView(const FAcNativeRynthUiView& View);
+	void SendRynthUiInput(const std::vector<uint8_t>& Events);
 	FString GetDecalEndpoint() const;
 	void SetDecalHostActive(bool bActive) { bDecalHostActive.store(bActive); }
+	// Before Start: connect to a RynthHost the player runs (re/wire/native-rynthlink.md).
+	void SetRynthLinkEnabled(bool bEnabled) { bRynthLinkEnabled = bEnabled; }
 	void SetCreatureSeparation(uint8 Mode, const AcCore::FCreatureSeparationTuning& Tuning)
 	{
 		CreatureSeparation.store(Mode);
@@ -374,6 +389,31 @@ private:
 	// A plugin's command line no plugin ate, handled as a typed line and not offered to the plugins again.
 	AcDecal::EResult RunDecalCommand(const FString& Line);
 	void HandleDecalRequest(double Now);
+	// RynthLink (AcNativeSessionRynth.cpp): the connection's pump, and the typed lines Rynth registered.
+	void OpenRynthLink();
+	void PumpRynthLink(double Now);
+	void ObserveRynthPhase(EAcNativeSessionPhase InPhase, EAcNativeSessionPhase PreviousPhase);
+	bool IsRynthCommandLocked(const FString& Line) const;
+	bool QueueRynthCommandLocked(const FString& Line);
+	// Rynth's game actions (AcNativeSessionRynthActions.cpp), each mapped onto the session's typed operation.
+	void RunRynthActions(const TArray<FAcRynthLinkAction>& Actions, double Now);
+	AcCore::RynthLink::EActionStatus RunRynthAction(const AcCore::RynthLink::FAction& Action, double Now);
+	AcCore::RynthLink::EActionStatus RunRynthAttack(const AcCore::RynthLink::FAction& Action, double Now);
+	AcCore::RynthLink::EActionStatus RunRynthChat(const AcCore::RynthLink::FAction& Action);
+	AcCore::RynthLink::EActionStatus RunRynthSalvage(const AcCore::RynthLink::FAction& Action, double Now);
+	AcCore::RynthLink::EActionStatus RunRynthInventory(const AcCore::FInventoryIntent& Intent, double Now);
+	AcCore::RynthLink::EActionStatus SendRynthCombat(uint32 ActionType, double Now);
+	// True when an outgoing use or cast is one Rynth asked for (sent inside RunRynthAction), not the player's own.
+	// It also answers a combat action of Rynth's that was waiting for this send.
+	bool TakeRynthEcho(const std::vector<uint8_t>& Message);
+	// A waiting combat action that was never sent is refused.
+	void ExpireRynthCombatResults(double Now);
+	// Rynth's movement frames (KEY to JUMP) onto RynthDrive, in the order Rynth sent them.
+	void RunRynthMoves(const TArray<AcCore::RynthLink::FMoveRequest>& Moves, double Now);
+	// Drops the panels' textures and frame: they were the last connection's.
+	void ResetRynthUiLocked();
+	// The buttons Rynth holds now (FAcNativeRynthDrive::GetButtons with the player's jump charge).
+	uint32 GetRynthMotion(double Now);
 	// The command endpoint (re/wire/native-command-endpoint.md): a tool's typed line, with or without Decal.
 	void OpenCommandEndpoint();
 	void PumpCommandEndpoint();
@@ -519,6 +559,7 @@ private:
 	const AcCore::FClientRuleProfile& ClientRules;
 	const FString Account;
 	const FString DatDirectory;
+	const FString OverlaySourceKey;
 	const bool bDecalEndpoint = false;
 	AcCore::FDatChatPoseTable ChatPoses;
 	bool bReadChatPoses = false;
@@ -537,6 +578,60 @@ private:
 	// Transport thread only: opened at login, closed when the session closes.
 	TUniquePtr<FAcNativeActionPipe> Commands;
 	FString CommandEndpoint;
+	// RynthLink: set before Start. The link itself and the Rynth* pacing state are transport thread only.
+	bool bRynthLinkEnabled = false;
+	TUniquePtr<FAcNativeRynthLink> RynthLink;
+	std::vector<std::string> RynthCommandPrefixes; // UpdateMutex, empty while Rynth is not ready
+	TArray<FString> QueuedRynthCommands; // UpdateMutex
+	bool bRynthWasConnected = false;
+	bool bRynthInvalidActionLogged = false;
+	// Set while RunRynthActions runs one action, whose game actions go out synchronously: whether it sent one and, for
+	// an item action, how it ended unsent.
+	struct FRynthSend
+	{
+		bool bActive = false;
+		bool bSent = false;
+		uint32 InventoryError = 0;
+		// The game action types it sent.
+		TArray<uint32, TInlineAllocator<2>> SentTypes;
+		// Nonzero: a combat action the combat bar holds until the character is ready; it is answered when it goes.
+		uint32 WaitingType = 0;
+	};
+	FRynthSend RynthSend;
+	// Tracked combat actions waiting to be sent, answered by the send or refused at the deadline.
+	struct FRynthCombatResult
+	{
+		uint32 Id = 0;
+		uint32 ActionType = 0;
+		double Deadline = 0.0;
+		// What Rynth asked for: the target, height and power of an attack, or the stance. A send that differs (the
+		// player changed the held attack) is refused.
+		uint32 Object = 0;
+		uint32 Second = 0;
+		float Power = 0.0f;
+	};
+	TArray<FRynthCombatResult> RynthCombatResults;
+	TOptional<uint32> RynthSentSelection;
+	// Rynth's panels, shared with the game thread under UpdateMutex.
+	struct FRynthUiShared
+	{
+		bool bReady = false;
+		// Unique in the process for each connection: 0 until the first one is ready.
+		uint32 Generation = 0;
+		uint32 Revision = 0;
+		TArray<AcCore::RynthLink::FUiTexture> Textures;
+		FAcRynthUiFrameRef Frame;
+		FAcNativeRynthUiView View;
+		bool bViewChanged = false;
+		std::vector<uint8_t> Input;
+	};
+	FRynthUiShared RynthUi; // UpdateMutex
+	// The panel input waiting for the transport thread is bounded; past it, events are dropped.
+	static constexpr size_t MaxQueuedRynthUiInputBytes = 1024u * 1024u;
+	TOptional<AcCore::FObjectPosition> RynthSentPose;
+	bool bRynthSentGrounded = false;
+	double RynthPoseTime = 0.0;
+	double RynthClockTime = 0.0;
 	bool bPreferStandardObjectTextures = true; // UpdateMutex
 	enum class EChatOfferState : uint8
 	{
@@ -715,6 +810,9 @@ private:
 	uint32 AppliedPluginMotion = 0;
 	// The plugin's directions Stop ended, until the plugin releases them.
 	uint32 StopLatchPluginButtons = 0;
+	// The keys Rynth holds (RynthLink's KEY to JUMP; the drive keeps the player's Stop latch), as last applied.
+	FAcNativeRynthDrive RynthDrive;
+	uint32 AppliedRynthMotion = 0;
 	bool bReapplyMovement = false;
 	FAcNativeGameplayQueue GameplayCommands;
 	FAcNativeHousing Housing; // UpdateMutex

@@ -151,10 +151,17 @@ _REFERENCE = (
     "spell's emblem): paint that symbol as it is drawn there, in its shapes and colours, at the size and place the "
     "first reference shows it.")
 
+# A skill or attribute icon's emblem is often its mastery spell's, already remastered: the drawing comes from that
+# spell icon, but the colours from the skill's own, as the spell versions are often recoloured (blue steel weapons).
+_CHARACTER_REFERENCE = (
+    " The {ordinal} reference image is the remastered spell icon of the same emblem: paint the emblem as it is drawn "
+    "there -- its shapes, materials and rendering -- but in the colours, size and place the first reference shows it, "
+    "on the first reference's sphere or disc.")
 
-def reference_sentence(ordinal):
+
+def reference_sentence(ordinal, kind='item'):
     """What the reference icon is, named by its place among the images given (THIRD, FOURTH; SECOND on a refine)."""
-    return _REFERENCE.format(ordinal=ordinal).strip()
+    return (_CHARACTER_REFERENCE if kind == 'character' else _REFERENCE).format(ordinal=ordinal).strip()
 
 
 def build(spec, gold=False, kind='item', reference=False):
@@ -178,6 +185,6 @@ def build(spec, gold=False, kind='item', reference=False):
         'item': (_REFERENCES, _DIRECTION, _PRESENTATION),
         'spell': (_SPELL_REFERENCES, _SPELL_DIRECTION, _SPELL_PRESENTATION),
         'character': (_CHARACTER_REFERENCES, _CHARACTER_DIRECTION, _CHARACTER_PRESENTATION)}[kind]
-    symbol = ' ' + reference_sentence('FOURTH' if gold else 'THIRD') if reference else ''
+    symbol = ' ' + reference_sentence('FOURTH' if gold else 'THIRD', kind) if reference else ''
     return '\n\n'.join((references + (_GOLD if gold else '') + symbol, subject, direction,
                         presentation.format(opening=opening)))

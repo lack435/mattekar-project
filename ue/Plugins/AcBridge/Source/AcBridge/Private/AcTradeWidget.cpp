@@ -268,7 +268,7 @@ void UAcTradeWidget::Refresh()
 	bPartnerPlateAccepted = Trade.bPartnerAccepted;
 	for (UScrollBox* Scroll : {SelfScroll.Get(), PartnerScroll.Get()})
 	{
-		Scroll->SetWidgetBarStyle(AcUiKitStyle::MakeScrollBarStyle(bHighContrast));
+		AcUiKitStyle::ApplyScrollBar(*Scroll, bHighContrast);
 	}
 
 	SelfEmptyShown = ApplyGrid(*SelfGrid, SelfPool, SelfEmptyPool, TEXT("TradeSelf"), Trade.SelfItems, SelfViewSize, true);

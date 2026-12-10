@@ -38,6 +38,11 @@
     <EmbeddedResource Include="material_registry.json" />
   </ItemGroup>
 
+  <!-- Developer-only commands must not change the executable the player's export cache hashes. -->
+  <ItemGroup Condition="'$(DatPipePlayerBundle)' == 'true'">
+    <Compile Remove="Development/**/*.cs" />
+  </ItemGroup>
+
   <!-- The player bundle's self-contained, single-file datpipe carries the .NET runtime, and that
        runtime's licence and third-party notices go beside it (licenses\dotnet\). -->
   <Import Project="..\tools\msbuild\RuntimeNotices.targets" />

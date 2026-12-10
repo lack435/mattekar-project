@@ -3,6 +3,7 @@
 #include "AcInventoryDomain.h"
 #include "AcInventoryDragOperation.h"
 #include "AcInventoryHelpers.h"
+#include "AcUiPresentation.h"
 #include "AcInventoryPackDragOperation.h"
 #include "AcTextStyle.h"
 #include "AcTooltipWidget.h"
@@ -18,6 +19,7 @@
 #include "Kit/AcUiStateBlock.h"
 #include "Kit/AcUiStepper.h"
 #include "Kit/AcUiWindowFrame.h"
+#include "Kit/AcUiKitStyle.h"
 #include "ac_bridge_protocol.h"
 
 #include "Blueprint/WidgetTree.h"
@@ -414,6 +416,14 @@ void UAcVendorWidget::ApplyVendor()
 	{
 		return;
 	}
+	// The theme's scroll bar, its width included (#7636): a presentation refresh lands here.
+	for (UScrollBox* Scroll : {StockList.Get(), TradeScroll.Get()})
+	{
+		if (Scroll)
+		{
+			AcUiKitStyle::ApplyScrollBar(*Scroll, AcUiPresentation::IsHighContrast());
+		}
+	}
 	// #2475: the next paint lays the change out (a question or a footer line changes the body's height).
 	RequestLayoutSettle();
 	const FAcVendorTransactionStatus Transaction =
@@ -540,7 +550,7 @@ UWidget* UAcVendorWidget::BuildGoods()
 		AreaSlot->SetPadding(FMargin(0.0f, 2.0f, 0.0f, 0.0f));
 	}
 	StockList = Tree.ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("VendorStockList"));
-	StockList->SetScrollbarThickness(FVector2D(AcUiKitMetrics::ListScrollBarThickness));
+	StockList->SetScrollbarThickness(FVector2D(AcUiKitStyle::ScrollBarThickness()));
 	if (UOverlaySlot* ListSlot = Area->AddChildToOverlay(StockList))
 	{
 		ListSlot->SetHorizontalAlignment(HAlign_Fill);
@@ -612,7 +622,7 @@ UWidget* UAcVendorWidget::BuildTrade()
 		AreaSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	}
 	TradeScroll = Tree.ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("VendorTradeScroll"));
-	TradeScroll->SetScrollbarThickness(FVector2D(AcUiKitMetrics::ListScrollBarThickness));
+	TradeScroll->SetScrollbarThickness(FVector2D(AcUiKitStyle::ScrollBarThickness()));
 	TradeScroll->SetConsumeMouseWheel(EConsumeMouseWheel::WhenScrollingPossible);
 	if (UOverlaySlot* ScrollSlot = Area->AddChildToOverlay(TradeScroll))
 	{

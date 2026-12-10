@@ -246,6 +246,17 @@ void UAcLobbyScreen::BuildPlayPage()
 		true);
 	Right->AddChildToVerticalBox(PlayDecalNote)->SetPadding(FMargin(0.0f, 4.0f, 0.0f, 0.0f));
 
+	PlayRynthCore = WidgetTree->ConstructWidget<UAcUiCheckBox>(UAcUiCheckBox::StaticClass(), TEXT("LobbyPlayRynthCore"));
+	PlayRynthCore->SetShellFocusable(true);
+	PlayRynthCore->SetLabel(NSLOCTEXT("MattekarLobby", "PlayRynthCore", "Load RynthCore plugins"));
+	PlayRynthCore->SetVisibility(ESlateVisibility::Collapsed);
+	PlayRynthCore->OnPayloadCheckChanged().AddUObject(this, &UAcLobbyScreen::HandleRynthCoreChanged);
+	UAcTooltipWidget::Apply(PlayRynthCore, NSLOCTEXT("MattekarLobby", "PlayRynthCoreTooltip",
+		"Start RynthHost separately. Mattekar will look for it every five seconds after your next login."));
+	UVerticalBoxSlot* RynthCoreSlot = Right->AddChildToVerticalBox(PlayRynthCore);
+	RynthCoreSlot->SetPadding(FMargin(0.0f, 6.0f, 0.0f, 0.0f));
+	RynthCoreSlot->SetHorizontalAlignment(HAlign_Left);
+
 	PlayButton = AcLobbyButton(*WidgetTree, TEXT("LobbyPlay"), NSLOCTEXT("MattekarLobby", "Play", "Play"),
 		EAcUiButtonRole::Primary);
 	PlayButton->OnClicked.AddUniqueDynamic(this, &UAcLobbyScreen::HandlePlay);
@@ -340,6 +351,12 @@ void UAcLobbyScreen::BuildServersPage()
 	ServerEmulator->SetAccessibleLabel(NSLOCTEXT("MattekarLobby", "ServerEmulatorLabel", "Server software"));
 	AcLobbyAddLabeled(*WidgetTree, *Right, TEXT("LobbyServerEmulatorCaption"),
 		NSLOCTEXT("MattekarLobby", "ServerEmulatorCaption", "Server software"), *ServerEmulator);
+	ServerDataFolderRow = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("LobbyServerDataFolderRow"));
+	ServerDataFolder = WidgetTree->ConstructWidget<UAcUiDropdown>(UAcUiDropdown::StaticClass(), TEXT("LobbyServerDataFolder"));
+	const FText DataFolderLabel = NSLOCTEXT("MattekarLobby", "ServerDataFolderLabel", "Game data folder");
+	ServerDataFolder->SetAccessibleLabel(DataFolderLabel);
+	AcLobbyAddLabeled(*WidgetTree, *ServerDataFolderRow, TEXT("LobbyServerDataFolderCaption"), DataFolderLabel, *ServerDataFolder);
+	Right->AddChildToVerticalBox(ServerDataFolderRow);
 	ServerDescriptionField = AcLobbyField(*WidgetTree, TEXT("LobbyServerDescription"),
 		NSLOCTEXT("MattekarLobby", "ServerDescriptionPlaceholder", "Optional"));
 	AcLobbyAddLabeled(*WidgetTree, *Right, TEXT("LobbyServerDescriptionCaption"),

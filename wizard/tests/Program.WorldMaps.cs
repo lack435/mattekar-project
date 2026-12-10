@@ -90,7 +90,7 @@ internal static partial class Program
         True(catalog.All(entry => entry.SourceIdentity != "2072-1502-994"), "unknown worlds have no match");
         WorldComponentOffer offer = (await CheckAsync()).ComponentOffer
             ?? throw new InvalidOperationException("the signed map pack was not offered at launch");
-        Equal(first, offer.Entries.Single(), "only the matching server map is offered at launch");
+        Equal(first, offer.Candidates.Single().Entries.Single(), "only the matching server map is offered at launch");
         string firstRoot = ChannelInstaller.WorldMapRoot(game, firstSource);
         string firstPointer = Path.Combine(firstRoot, "active.json");
 
@@ -98,12 +98,27 @@ internal static partial class Program
             game, null, otherTerrain, validator, CancellationToken.None));
         False(File.Exists(firstPointer), "mismatched terrain is refused before activation");
         Equal(0, validator.Calls, "mismatched terrain is refused before structure checks");
-        await installer.StageWorldMapAsync(offer.BaseUri, offer.Entries.Single(), game, null, terrain,
+        await installer.StageWorldMapAsync(offer.BaseUri, offer.Candidates.Single().Entries.Single(), game, null, terrain,
             validator, CancellationToken.None);
         Contains(first.ManifestSha256, File.ReadAllText(firstPointer), "activation points to the verified generation");
         True(File.Exists(Path.Combine(firstRoot, first.ManifestSha256, WorldMapManifest.PoiName)), "server POI is in the same generation");
         Equal(null, (await CheckAsync()).ComponentOffer, "activated map is not offered again");
-        await installer.StageWorldMapAsync(releaseBase, second, game, null, otherTerrain, validator, CancellationToken.None);
+        string secondFolder = Path.Combine(root.Path, "custom-dat");
+        string local = Path.Combine(game, "Mattekar", "Content", "Mattekar", "Rendition", "Local");
+        Directory.CreateDirectory(local);
+        File.WriteAllText(Path.Combine(local, "sources.json"), "{\"slots\":[]}");
+        PlayerLayout.UpdateSettings settings = PlayerLayout.ReadUpdateSettings(root.Path)!;
+        PlayerLayout.WriteUpdateSettings(root.Path, settings with
+        {
+            DatFolders = [new("retail", "Retail", root.Path), new("custom", "Custom", secondFolder)],
+        });
+        UpdateCheckResult multi = await UpdateCheck.CheckAsync(root.Path, http, UpdateCheck.Budget, CancellationToken.None,
+            (_, dat, _, _) => Task.FromResult(dat == secondFolder ? secondSource : firstSource));
+        WorldComponentCandidate extra = multi.ComponentOffer!.Candidates.Single();
+        Equal(secondFolder, extra.Input.DatDirectory, "the other configured folder is checked too");
+        Equal(second, extra.Entries.Single(), "only the missing custom map is offered");
+        await installer.StageWorldMapAsync(releaseBase, extra.Entries.Single(), game, null, otherTerrain,
+            validator, CancellationToken.None);
         Contains(first.ManifestSha256, File.ReadAllText(firstPointer), "installing another source preserves the first map");
         string secondRoot = ChannelInstaller.WorldMapRoot(game, secondSource);
         False(File.Exists(Path.Combine(secondRoot, second.ManifestSha256, WorldMapManifest.PoiName)), "server POI is optional");
@@ -115,8 +130,12 @@ internal static partial class Program
         Contains(first.ManifestSha256, File.ReadAllText(firstPointer), "an incomplete update retains its previous generation");
         True(await installer.RetainWorldMapAsync(releaseBase, nextGame.Path, game, firstSource,
             () => Task.FromResult(terrain), validator, CancellationToken.None), "a Base update keeps the matching map");
-        Contains(first.ManifestSha256, File.ReadAllText(Path.Combine(
-            ChannelInstaller.WorldMapRoot(nextGame.Path, firstSource), "active.json")), "retention publishes the previous verified map");
+        string nextPointer = Path.Combine(ChannelInstaller.WorldMapRoot(nextGame.Path, firstSource), "active.json");
+        Contains(first.ManifestSha256, File.ReadAllText(nextPointer), "retention publishes the previous verified map");
+        False(await installer.RetainWorldMapAsync(releaseBase, nextGame.Path, game, firstSource,
+            () => Task.FromResult(otherTerrain), validator, CancellationToken.None),
+            "neither version has a map for the other terrain at the same iterations");
+        Contains(first.ManifestSha256, File.ReadAllText(nextPointer), "the map for the first folder remains active");
 
         string firstPoi = Path.Combine(firstRoot, first.ManifestSha256, WorldMapManifest.PoiName);
         File.Delete(firstPoi);

@@ -52,6 +52,8 @@ public:
 	 * the footer's actions keep within. True when it changed. The frame's own tick keeps it from then on.
 	 */
 	bool SetLayoutWidth(float Width);
+	/** #7636: the window's panel, for the Classic theme's ground where retail gives that panel its own. */
+	void SetClassicPanel(FName PanelId);
 
 	/** The corner radius of a frame corner no seam reaches (layout units). */
 	static constexpr float CornerRadius = 3.0f;
@@ -95,4 +97,12 @@ private:
 	bool bHasDockTarget = false;
 	/** The width the frame was last laid out at (0 before its first paint or settle pass). */
 	float LayoutWidth = 0.0f;
+	/** The Classic theme's inventory ground in place of the shared one (SetClassicPanel). */
+	bool bClassicInventoryGround = false;
+	/** True while this paint draws retail's frame (the Classic theme with its art): no horn rule then. */
+	bool IsClassicArtShown() const;
+	/** The title's padding: in Classic, balanced against the controls right of it, so it centres in the bar. */
+	FMargin GetTitlePadding() const;
+	/** The close control, which Classic's title centring measures. */
+	TSharedPtr<SWidget> CloseWidget;
 };

@@ -127,6 +127,7 @@ namespace AcHostPrivate {
         std::function<bool()> IsCancelled;
         bool bFailWhenDisconnected = false;  // a refused login fails in seconds, not at 120 s
         std::wstring DecalInject;  // lobby Load Decal: Inject.dll, loaded before the client runs
+        std::optional<std::wstring> DatDirectory; // the assigned folder, or no override on an old install
     };
 
     ClientStart StartClient(const Config& cfg, const std::wstring& Arguments,

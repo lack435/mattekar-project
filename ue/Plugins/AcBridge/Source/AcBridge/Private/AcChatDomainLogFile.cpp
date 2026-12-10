@@ -28,7 +28,7 @@ void UAcChatDomain::HandleLogCommand(const FString& Argument)
 	// /loadfile's rule (re/wire/native-gameplay-input.md "Chat scripts"): a relative name in the player's AC folder, stock's
 	// working folder; a full path only inside it or their documents, links and junctions followed. Anywhere else fails
 	// as an unopenable file does.
-	const FString GameFolder = !LogFolderForTesting.IsEmpty() ? LogFolderForTesting : AcResolveNativeDatDirectory();
+	const FString GameFolder = LogFolderForTesting.IsEmpty() ? AcResolveSessionDatDirectory(Subsystem) : LogFolderForTesting;
 	const FString Path = FAcChatScript::ResolveRealPath(Name, GameFolder, FPlatformProcess::UserDir());
 	if (LogFile.Open(Path))
 	{

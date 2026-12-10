@@ -146,32 +146,37 @@ public sealed partial class ChannelInstaller
         }
 
         var terrain = await observeTerrain();
-        if (current is not null)
+        bool damagedCurrent = false;
+        if (current is not null && MatchesMapTerrain(current, terrain))
         {
-            if (await MatchesInstalledMapAsync(current, terrain, ct))
+            if (await HasInstalledMapFilesAsync(current, ct))
             {
                 return true;
             }
+            damagedCurrent = true;
+        }
+        if (previous is not null && MatchesMapTerrain(previous, terrain)
+            && await HasInstalledMapFilesAsync(previous, ct))
+        {
+            await InstallWorldMapAsync(releaseBase, gameDirectory, previous.Digest, previous.Bytes,
+                previous.Manifest, previous.Seed, validator, ct);
+            return true;
+        }
+        // Inputs with the same source identity share this pointer. A map for
+        // different terrain can still be valid for another configured folder.
+        if (damagedCurrent)
+        {
             PlayerLayout.WriteAtomically(Path.Combine(WorldMapRoot(gameDirectory, sourceIdentity), "active.json"), "{}"u8.ToArray());
         }
-        if (previous is null || !await MatchesInstalledMapAsync(previous, terrain, ct))
-        {
-            return false;
-        }
-        await InstallWorldMapAsync(releaseBase, gameDirectory, previous.Digest, previous.Bytes,
-            previous.Manifest, previous.Seed, validator, ct);
-        return true;
+        return false;
     }
 
-    private static async Task<bool> MatchesInstalledMapAsync(InstalledMap map, (string Terrain, string Control) terrain,
-        CancellationToken ct)
+    private static bool MatchesMapTerrain(InstalledMap map, (string Terrain, string Control) terrain) =>
+        map.Manifest.TerrainSha256 == terrain.Terrain && map.Manifest.ControlSha256 == terrain.Control;
+
+    private static async Task<bool> HasInstalledMapFilesAsync(InstalledMap map, CancellationToken ct)
     {
-        WorldMapManifest manifest = map.Manifest;
-        if (manifest.TerrainSha256 != terrain.Terrain || manifest.ControlSha256 != terrain.Control)
-        {
-            return false;
-        }
-        foreach (ReleaseFile file in WorldMapFiles(manifest))
+        foreach (ReleaseFile file in WorldMapFiles(map.Manifest))
         {
             string path = TargetPath(map.Seed.VersionDirectory, file.Path);
             try

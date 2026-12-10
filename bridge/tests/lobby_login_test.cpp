@@ -1,6 +1,7 @@
 // The lobby login (ADR 0054): which launches are lobby launches, the checks a login request
 // passes, the client arguments it becomes, and the lobby link's frame round trip.
 #include "../tools/lobby_login.h"
+#include "../tools/retail_dat_directory.h"
 #include "ac_lobby_link.h"
 
 #include <cassert>
@@ -226,9 +227,20 @@ static void TestLinkRoundTrip() {
 	assert(AcLobby_Finish(&Writer) == 0u);
 }
 
+static void TestLauncherDatDirectory() {
+	using retail_dat_directory::ForLauncher;
+	const std::wstring Settings = LR"({"dat":"D:/retail","dat_folders":"[{\"id\":\"retail\",\"path\":\"D:/retail\"},{\"id\":\"custom\",\"path\":\"D:/custom\"}]"})";
+	const std::wstring Lobby = LR"({"servers":[{"host":"Play.Example.org","port":9000,"dat_folder":"custom"},{"host":"play.example.org","port":9001,"dat_folder":"missing"}]})";
+	assert(!ForLauncher(LR"({"dat":"D:/old"})", Lobby, L"play.example.org:9000"));
+	assert(ForLauncher(Settings, Lobby, L"play.example.org:9000") == L"D:/custom");
+	assert(ForLauncher(Settings, Lobby, L"play.example.org:9010") == L"D:/retail");
+	assert(ForLauncher(Settings, Lobby, L"play.example.org:9001") == L"");
+}
+
 int wmain() {
 	TestLauncherDetection();
 	TestLauncherIdentity();
+	TestLauncherDatDirectory();
 	TestValidation();
 	TestDecalField();
 	TestClientArguments();

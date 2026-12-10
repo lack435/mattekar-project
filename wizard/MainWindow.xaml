@@ -135,6 +135,8 @@
                     <!-- Only for an existing install: its mods (ADR 0050). -->
                     <Button x:Name="WelcomeModsLink" Style="{StaticResource Codex.LinkButton}" Margin="0,8,0,0"
                             Content="Your mods" Visibility="Collapsed" Click="OnMods"/>
+                    <Button x:Name="WelcomeDatFoldersLink" Style="{StaticResource Codex.LinkButton}" Margin="0,8,0,0"
+                            Content="Manage game data folders" Visibility="Collapsed" Click="OnDatFolders"/>
                 </StackPanel>
 
                 <!-- step 1: locate the DATs and pick the channel (Custom) -->
@@ -194,6 +196,8 @@
                             Visibility="Collapsed" Click="OnSaveLogs"/>
                     <Button x:Name="DoneModsLink" Style="{StaticResource Codex.LinkButton}" Margin="0,12,0,0"
                             Content="Your mods" Visibility="Collapsed" Click="OnMods"/>
+                    <Button x:Name="DoneDatFoldersLink" Style="{StaticResource Codex.LinkButton}" Margin="0,8,0,0"
+                            Content="Manage game data folders" Visibility="Collapsed" Click="OnDatFolders"/>
                 </StackPanel>
 
                 <!-- the player's UI mods (ADR 0050): what is installed, the folder, and the toggle the
@@ -230,6 +234,35 @@
                               Checked="OnLoadModsChanged" Unchecked="OnLoadModsChanged"/>
                     <TextBlock Style="{StaticResource Codex.Caption}" Margin="24,6,0,0" TextWrapping="Wrap"
                                Text="If a mod stops Mattekar from starting, untick this. Adding -nomods to your launcher's arguments skips them for one start."/>
+                </StackPanel>
+                <StackPanel x:Name="StepDatFolders" Visibility="Collapsed">
+                    <TextBlock Style="{StaticResource Codex.Heading}" Text="Game data folders"/>
+                    <Border Style="{StaticResource Codex.Rule}"/>
+                    <TextBlock Style="{StaticResource Codex.Body}"
+                               Text="Add a folder for a server that supplies its own DAT files. Choose the folder for that server in My servers."/>
+                    <ListBox x:Name="DatFolderList" MaxHeight="145" Margin="0,12,0,0"
+                             Background="{c:Codex fur}" BorderBrush="{c:Codex horn}"
+                             HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             SelectionChanged="OnDatFolderSelection">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Margin="0,2">
+                                    <TextBlock Style="{StaticResource Codex.Label}" Text="{Binding Name}"/>
+                                    <TextBlock Style="{StaticResource Codex.Caption}" Text="{Binding Path}"
+                                               ToolTip="{Binding Path}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <Label Content="Folder name" Target="{Binding ElementName=DatFolderName}" Margin="0,8,0,0"/>
+                    <TextBox x:Name="DatFolderName" MaxLength="80"/>
+                    <WrapPanel Margin="0,10,0,0">
+                        <Button x:Name="AddDatFolderBtn" Click="OnAddDatFolder" Content="Add folder..." Margin="0,0,8,0"/>
+                        <Button x:Name="RenameDatFolderBtn" Click="OnRenameDatFolder" Content="Rename" Margin="0,0,8,0"/>
+                        <Button x:Name="RemoveDatFolderBtn" Click="OnRemoveDatFolder" Content="Remove"/>
+                    </WrapPanel>
+                    <TextBlock x:Name="DatFolderNote" Style="{StaticResource Codex.Caption}" Margin="0,10,0,0"
+                               TextWrapping="Wrap"/>
                 </StackPanel>
             </Grid>
         </DockPanel>

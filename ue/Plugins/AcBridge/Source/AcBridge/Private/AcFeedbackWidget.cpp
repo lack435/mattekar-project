@@ -2,6 +2,7 @@
 
 #include "AcFeedback.h"
 #include "AcTextStyle.h"
+#include "AcUiPresentation.h"
 #include "AcUiPanelRegistry.h"
 #include "MattekarFeedbackSubsystem.h"
 #include "Kit/AcUiButton.h"
@@ -11,6 +12,7 @@
 #include "Kit/AcUiTextArea.h"
 #include "Kit/AcUiTextField.h"
 #include "Kit/AcUiWindowFrame.h"
+#include "Kit/AcUiKitStyle.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/CanvasPanel.h"
@@ -123,7 +125,7 @@ TSharedRef<SWidget> UAcFeedbackWidget::RebuildWidget()
 		Frame->AddChild(WindowChrome);
 
 		Scroll = Tree.ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("FeedbackScroll"));
-		Scroll->SetScrollbarThickness(FVector2D(AcUiKitMetrics::ListScrollBarThickness));
+		Scroll->SetScrollbarThickness(FVector2D(AcUiKitStyle::ScrollBarThickness()));
 		WindowChrome->AddChild(Scroll);
 		UVerticalBox* Stack = Tree.ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("FeedbackStack"));
 		Scroll->AddChild(Stack);
@@ -299,6 +301,11 @@ void UAcFeedbackWidget::Refresh()
 	if (!WindowChrome)
 	{
 		return;
+	}
+	if (Scroll)
+	{
+		// The theme's scroll bar, its width included (#7636): a presentation refresh lands here.
+		AcUiKitStyle::ApplyScrollBar(*Scroll, AcUiPresentation::IsHighContrast());
 	}
 	SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 	ApplyPreview();

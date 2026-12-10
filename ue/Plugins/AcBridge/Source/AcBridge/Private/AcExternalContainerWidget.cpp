@@ -1142,11 +1142,11 @@ void UAcExternalContainerWidget::ApplyTheme()
 	const bool bHighContrast = AcUiPresentation::IsHighContrast();
 	if (ItemScroll != nullptr)
 	{
-		ItemScroll->SetWidgetBarStyle(AcUiKitStyle::MakeScrollBarStyle(bHighContrast));
+		AcUiKitStyle::ApplyScrollBar(*ItemScroll, bHighContrast);
 	}
 	if (PackScroll != nullptr)
 	{
-		PackScroll->SetWidgetBarStyle(AcUiKitStyle::MakeScrollBarStyle(bHighContrast));
+		AcUiKitStyle::ApplyScrollBar(*PackScroll, bHighContrast);
 	}
 	if (FullnessTrack != nullptr)
 	{

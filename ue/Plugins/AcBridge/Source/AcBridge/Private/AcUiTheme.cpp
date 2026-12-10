@@ -1,4 +1,6 @@
 #include "AcUiTheme.h"
+
+#include "AcInstallRelease.h"
 #include "AcUiPresentation.h"
 
 #include "AcBridgeLog.h"
@@ -596,6 +598,14 @@ namespace
 		FConsoleVariableDelegate::CreateStatic(&OnStyleChanged),
 		ECVF_Default);
 
+	TAutoConsoleVariable<int32> CVarUiThemes(
+		TEXT("ac.Ui.Themes"),
+		-1,
+		TEXT("Offers the interface themes (the picker, the Settings row, any theme but Mattekar), repainted at once: "
+			"0 off, 1 on. Negative (the default): on for development builds and the test channel, off for beta and stable."),
+		FConsoleVariableDelegate::CreateStatic(&OnStyleChanged),
+		ECVF_Default);
+
 	/** The style's document key (theme.<key>.json), or null for the shipped look. */
 	const TCHAR* StyleFileKey(EAcUiStyle Style)
 	{
@@ -949,6 +959,22 @@ namespace AcUiTheme
 			return {};
 		}
 		return Forced == 1 ? EAcUiStyle::Colorful : Forced == 2 ? EAcUiStyle::Classic : EAcUiStyle::Mattekar;
+	}
+
+	bool AreThemesOnByDefault(bool bInstalled, const FString& Channel)
+	{
+		return !bInstalled || Channel.Equals(TEXT("test"), ESearchCase::CaseSensitive);
+	}
+
+	bool AreThemesEnabled()
+	{
+		const int32 Value = CVarUiThemes.GetValueOnGameThread();
+		if (Value >= 0)
+		{
+			return Value != 0;
+		}
+		const TOptional<FAcInstallRelease>& Release = AcInstallRelease::Current();
+		return AreThemesOnByDefault(Release.IsSet(), Release.IsSet() ? Release->Channel : FString());
 	}
 
 	EAcUiStyle GetStyle()

@@ -1,4 +1,6 @@
 #include "AcLobbyDomain.h"
+#include "AcNativeDatDirectory.h"
+#include "AcWorldSet.h"
 
 #include "AcBridgeInput.h"
 #include "AcBridgeLog.h"
@@ -14,6 +16,7 @@
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
+#include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
@@ -165,6 +168,31 @@ void UAcLobbyDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		TrackBridge();
 	}
 	UpdateScreenAndGameplayInput();
+	UpdateNativeRenderDiagnostics();
+}
+
+void UAcLobbyDomain::UpdateNativeRenderDiagnostics()
+{
+	if (!IsNativeBackend())
+	{
+		return;
+	}
+	const UWorld* World = GetWorld();
+	const UGameViewportClient* Viewport = World ? World->GetGameViewport() : nullptr;
+	const bool bWorldRenderingDisabled = Viewport && Viewport->bDisableWorldRendering;
+	const uint32 RenderState = static_cast<uint32>(Phase) | (IsScreenPresent() ? 0x100u : 0u)
+		| (bWorldRenderingDisabled ? 0x200u : 0u);
+	if (RenderState == LastNativeRenderState)
+	{
+		return;
+	}
+	LastNativeRenderState = RenderState;
+	const FString Description = FString::Printf(TEXT("phase=%u lobby=%u world_rendering=%s"),
+		static_cast<uint32>(Phase), IsScreenPresent() ? 1u : 0u,
+		bWorldRenderingDisabled ? TEXT("disabled") : TEXT("enabled"));
+	// Retain the frontend state even when the GPU faults many frames after teardown.
+	FGenericCrashContext::SetGameData(TEXT("Mattekar.NativeFrontend"), Description);
+	UE_LOG(LogAcUi, Log, TEXT("Native frontend rendering: %s"), *Description);
 }
 
 void UAcLobbyDomain::UpdateScreenAndGameplayInput()
@@ -306,6 +334,7 @@ void UAcLobbyDomain::HandleMessage(const FAcLobbyMessage& Message)
 		UE_LOG(LogAcUi, Log, TEXT("Lobby: the host reports the client ready"));
 		break;
 	case EAcLobbyMessageKind::Failed:
+		FPlatformMisc::SetEnvironmentVar(TEXT("MATTEKAR_RETAIL_DAT_DIRECTORY"), TEXT(""));
 		Phase = EAcLobbyPhase::Idle;
 		// The player's own Cancel ends in FAILED too ("The login was cancelled."): no error colour for it.
 		SetStatus(Message.Text.IsEmpty() ? NSLOCTEXT("MattekarLobby", "Failed", "The login failed.") :
@@ -314,6 +343,7 @@ void UAcLobbyDomain::HandleMessage(const FAcLobbyMessage& Message)
 		UE_LOG(LogAcUi, Log, TEXT("Lobby: the host reports the login failed"));
 		break;
 	case EAcLobbyMessageKind::ClientClosed:
+		FPlatformMisc::SetEnvironmentVar(TEXT("MATTEKAR_RETAIL_DAT_DIRECTORY"), TEXT(""));
 		Phase = EAcLobbyPhase::Idle;
 		bConnectedSinceReady = false;
 		SetStatus(Message.Text.IsEmpty() ? NSLOCTEXT("MattekarLobby", "ClientClosed", "The game closed.") :
@@ -485,6 +515,11 @@ FString UAcLobbyDomain::SaveServer(const FAcLobbyServer& Server, FText& OutError
 	if (!AcLobbyStore::IsValidPort(Clean.Port))
 	{
 		OutError = NSLOCTEXT("MattekarLobby", "ServerPortInvalid", "Enter a port from 1 to 65535.");
+		return FString();
+	}
+	if (!Clean.DatFolderId.IsEmpty() && AcResolveNativeDatDirectory(Clean.DatFolderId).IsEmpty())
+	{
+		OutError = DescribeLoginDatProblem(FString());
 		return FString();
 	}
 	const FAcLobbyState Before = State;
@@ -684,6 +719,37 @@ bool UAcLobbyDomain::SetLoadDecal(bool bLoad)
 	return bSaved;
 }
 
+bool UAcLobbyDomain::SetLoadRynthCore(bool bLoad)
+{
+	if (State.bLoadRynthCore == bLoad)
+	{
+		return true;
+	}
+	const FAcLobbyState Before = State;
+	State.bLoadRynthCore = bLoad;
+	FText Error;
+	const bool bSaved = CommitStore(Before, Error);
+	if (!bSaved)
+	{
+		SetStatus(Error, EAcUiTone::Negative);
+	}
+	Broadcast();
+	return bSaved;
+}
+
+void UAcLobbyDomain::ApplyNativeRynthCoreChoice() const
+{
+	if (!IsLoadRynthCoreOffered())
+	{
+		return;
+	}
+	// The new session samples the switch at startup. Explicit development overrides take priority.
+	if (IConsoleVariable* RynthLink = IConsoleManager::Get().FindConsoleVariable(TEXT("ac.Native.RynthLink")))
+	{
+		RynthLink->Set(State.bLoadRynthCore ? 1 : 0, ECVF_SetByGameSetting);
+	}
+}
+
 void UAcLobbyDomain::RefreshDirectory()
 {
 	if (bDirectoryLoading)
@@ -764,6 +830,31 @@ void UAcLobbyDomain::LoadDirectoryCache(const FText& Reason)
 	}
 }
 
+FString UAcLobbyDomain::ResolveLoginDatFolder(const FString& Host, uint16 Port) const
+{
+	const FAcLobbyServer* Server = State.FindServerAt(Host, Port);
+	return Server ? Server->DatFolderId : FString();
+}
+
+FText UAcLobbyDomain::DescribeLoginDatProblem(const FString& Directory)
+{
+	if (Directory.IsEmpty())
+	{
+		return NSLOCTEXT("MattekarLobby", "DatAssignmentMissing",
+			"The game's data folder for this server is unavailable. Choose a folder on My servers or add it in Mattekar Setup.");
+	}
+	const TArray<FString> Missing = AcFindMissingNativeDats(Directory);
+	if (Missing.IsEmpty())
+	{
+		return FText::GetEmpty();
+	}
+	FString DisplayDirectory = Directory;
+	FPaths::MakePlatformFilename(DisplayDirectory);
+	return FText::Format(NSLOCTEXT("MattekarLobby", "NativeMissingDats",
+		"Missing game data in {0}\n{1}\nChoose another folder or repair the folder in Mattekar Setup."),
+		FText::FromString(DisplayDirectory), FText::FromString(FString::Join(Missing, TEXT(", "))));
+}
+
 FString UAcLobbyDomain::AddDirectoryServer(int32 DirectoryIndex)
 {
 	if (!Directory.IsValidIndex(DirectoryIndex))
@@ -771,12 +862,9 @@ FString UAcLobbyDomain::AddDirectoryServer(int32 DirectoryIndex)
 		return FString();
 	}
 	const FAcLobbyDirectoryEntry& Entry = Directory[DirectoryIndex];
-	for (const FAcLobbyServer& Server : State.Servers)
+	if (const FAcLobbyServer* Existing = State.FindServerAt(Entry.Host, Entry.Port))
 	{
-		if (Server.Host.Equals(Entry.Host, ESearchCase::IgnoreCase) && Server.Port == Entry.Port)
-		{
-			return Server.Id;
-		}
+		return Existing->Id;
 	}
 	FAcLobbyServer Server = AcLobbyDirectory::ToSavedServer(Entry);
 	const FAcLobbyState Before = State;
@@ -870,12 +958,31 @@ bool UAcLobbyDomain::RequestPlay(const FString& ServerId, const FString& Account
 	{
 		// The endpoint opens wherever Decal is installed; the saved choice decides the host at world entry (#5934).
 		if (StartNative(Server.Host, static_cast<uint16>(Server.Port), Account.UserName, Request.Password,
-			IsDecalInstalled()))
+			IsDecalInstalled(), Server.DatFolderId))
 		{
 			SetLastSelection(ServerId, AccountId);
 			return true;
 		}
 		return false;
+	}
+	if (!Server.DatFolderId.IsEmpty() || !AcConfiguredDatFolders().IsEmpty())
+	{
+		Request.DatDirectory = AcResolveNativeDatDirectory(Server.DatFolderId);
+		FText DatProblem = DescribeLoginDatProblem(Request.DatDirectory);
+		FString ContentError;
+		if (DatProblem.IsEmpty() && Subsystem && !Subsystem->SelectSessionContent(
+			Request.DatDirectory, false, ContentError))
+		{
+			DatProblem = FText::FromString(ContentError);
+		}
+		if (!DatProblem.IsEmpty())
+		{
+			AcLobbyCredentials::Scrub(Request.Password);
+			SetStatus(DatProblem, EAcUiTone::Negative);
+			Broadcast();
+			return false;
+		}
+		AcWorldSet::RefreshSource(Request.DatDirectory);
 	}
 	TArray<uint8> Frame;
 	const bool bEncoded = AcLobbyLinkCodec::EncodeLogin(Request, Frame);
@@ -894,6 +1001,7 @@ bool UAcLobbyDomain::RequestPlay(const FString& ServerId, const FString& Account
 		LoseHost(NSLOCTEXT("MattekarLobby", "HostGone", "The Mattekar launcher closed, so you can't log in. Quit and start Mattekar again."));
 		return false;
 	}
+	FPlatformMisc::SetEnvironmentVar(TEXT("MATTEKAR_RETAIL_DAT_DIRECTORY"), *Request.DatDirectory);
 	UE_LOG(LogAcUi, Log, TEXT("Lobby: login sent (%s%s)"), AcLobbyStore::EmulatorKey(Server.Emulator),
 		Request.bLoadDecal ? TEXT(", Decal") : TEXT(""));
 	Phase = EAcLobbyPhase::LoggingIn;

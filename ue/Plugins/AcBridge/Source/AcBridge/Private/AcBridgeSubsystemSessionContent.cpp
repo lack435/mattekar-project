@@ -12,9 +12,10 @@
 #include "MattekarCursorSubsystem.h"
 #include "MattekarRenditionSubsystem.h"
 
-bool UAcBridgeSubsystem::SelectNativeSessionContent(const FString& DatDirectory, FString& OutError)
+bool UAcBridgeSubsystem::SelectSessionContent(const FString& DatDirectory, bool bUseNativeOverlay, FString& OutError)
 {
-	const std::filesystem::path Overlay = AcCore::GetActiveDatOverlayDirectory();
+	const std::filesystem::path Overlay = bUseNativeOverlay ? AcCore::GetActiveDatOverlayDirectory() :
+		std::filesystem::path();
 #if PLATFORM_WINDOWS
 	const FString OverlayDirectory(Overlay.c_str());
 #else

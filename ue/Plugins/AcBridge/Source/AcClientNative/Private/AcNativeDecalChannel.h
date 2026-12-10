@@ -12,7 +12,7 @@
 #include "ac_decal_overlay.h"
 
 namespace AcDecal { struct FNativeMessageSection; }
-namespace AcCore { struct FConfirmationEvent; }
+namespace AcCore { struct FConfirmationEvent; struct FObjectPosition; }
 
 // Decal's BusyState for the item action awaiting the server (re/wire/decal-busy-state.md): 0 for an action
 // Decal documents no value for.
@@ -37,6 +37,7 @@ public:
 	void PublishSelection(uint32 ObjectId);
 	void PublishGameClock(double Seconds);
 	void PublishBusyState(AcDecal::EBusyState State, uint32 ItemId);
+	void PublishPlayerPose(uint32 ObjectId, const AcCore::FObjectPosition& Position);
 	void ResetCharacter();
 	// Answers a late-attaching sidecar's request for the replay log (#5578), between messages so the log
 	// and the ring cursor describe the same point. True when it answered one: the log's size and whether it fit.

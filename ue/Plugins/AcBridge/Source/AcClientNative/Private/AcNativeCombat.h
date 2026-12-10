@@ -56,6 +56,10 @@ public:
 		std::optional<float> JumpCharge) const;
 	bool IsAttacking() const { return bAttackInProgress; }
 	bool IsAwaitingAttackReply() const { return bAttackReplyPending; }
+	// The player's advanced combat interface option, as last latched (ObserveCombatMode).
+	bool IsAdvancedCombat() const { return bAdvancedCombat; }
+	// An attack input waiting to be sent (for the stance, or the charge).
+	bool IsAttackPending() const { return WaitingAttack.has_value() || Charge.IsBuilding(); }
 	AcCore::ECombatMode GetRequestedMode() const { return RequestedMode; }
 	// Latches player option 12 when the combat mode has changed since the last call, as retail does at
 	// ClientCombatSystem::SetCombatMode. Advance calls it; call it before ApplyInput too, so input handled on the tick
@@ -89,7 +93,6 @@ private:
 	void ClearRepeatAttack();
 	void QueueCancel(const TCHAR* Reason);
 	void ClearSentAttack();
-	bool IsAttackPending() const { return WaitingAttack.has_value() || Charge.IsBuilding(); }
 
 	AcCore::FAttackCharge Charge;
 	AcCore::FAttackCharge RepeatCharge;

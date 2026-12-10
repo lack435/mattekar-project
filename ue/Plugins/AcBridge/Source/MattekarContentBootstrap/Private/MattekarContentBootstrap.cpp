@@ -8,6 +8,7 @@
 
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
+#include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "IPlatformFilePak.h"
@@ -454,14 +455,21 @@ static void Bootstrap()
 	{
 		LocalSourceParent = LocalRoot;
 		FString SourceKey;
+		const FString LauncherDat = FPlatformMisc::GetEnvironmentVariable(TEXT("MATTEKAR_RETAIL_DAT_DIRECTORY"));
 		if (LegacyFileCount != 0)
 		{
 			Error = TEXT("fixed-path Local files coexist with the DAT source index; run installer repair");
 		}
-		else if (MattekarContentBootstrapPrivate::ReadLocalSourceKey(LocalRoot, {}, {}, SourceKey, Error) &&
-			BootstrapKeyedLocal(SourceKey, Error))
+		else if (MattekarContentBootstrapPrivate::ReadLocalSourceKey(LocalRoot, LauncherDat, {}, SourceKey, Error))
 		{
-			return;
+			if (SourceKey.IsEmpty())
+			{
+				Error = TEXT("Run Mattekar Setup to prepare local content for this DAT folder.");
+			}
+			else if (BootstrapKeyedLocal(SourceKey, Error))
+			{
+				return;
+			}
 		}
 		Snapshot.State = EMattekarLocalBootstrapState::RepairRequired;
 		Snapshot.Diagnostic = MoveTemp(Error);
@@ -540,6 +548,21 @@ const FMattekarLocalBootstrapSnapshot& FMattekarContentBootstrap::GetSnapshot()
 {
 	Bootstrap();
 	return Snapshot;
+}
+
+FString FMattekarContentBootstrap::FindPreparedBaseSourceKey(const FString& DatDirectory, bool& bOutHasSourceIndex)
+{
+	Bootstrap();
+	FString Key;
+	bOutHasSourceIndex = !LocalSourceParent.IsEmpty();
+#if PLATFORM_WINDOWS
+	if (bOutHasSourceIndex && !DatDirectory.IsEmpty())
+	{
+		FString Error;
+		MattekarContentBootstrapPrivate::ReadLocalSourceKey(LocalSourceParent, DatDirectory, {}, Key, Error);
+	}
+#endif
+	return Key;
 }
 
 bool FMattekarContentBootstrap::SelectSessionSource(const FString& DatDirectory,

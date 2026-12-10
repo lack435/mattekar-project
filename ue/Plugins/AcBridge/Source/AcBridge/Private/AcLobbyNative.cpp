@@ -30,6 +30,7 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformTime.h"
+#include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/FileHelper.h"
@@ -281,6 +282,11 @@ const FAcNativeSessionUpdate* UAcLobbyDomain::GetNativeUpdate() const
 {
 	return Native && Native->Session && (Phase == EAcLobbyPhase::Ready || Phase == EAcLobbyPhase::NativeInWorld)
 		? &Native->Update : nullptr;
+}
+
+const FString* UAcLobbyDomain::FindNativeSessionDatDirectory() const
+{
+	return Native && Native->Session ? &Native->Session->GetDatDirectory() : nullptr;
 }
 
 const AcCore::FClientRuleProfile& UAcLobbyDomain::GetNativeClientRules() const
@@ -786,25 +792,23 @@ static FString DeriveNativeAccountScope(const FString& Host, uint16 Port, const 
 }
 
 bool UAcLobbyDomain::StartNative(const FString& Host, uint16 Port, const FString& Account, FString& Password,
-	bool bOpenDecalEndpoint)
+	bool bOpenDecalEndpoint, const FString& DatFolderId)
 {
-	const FString DatDirectory = AcResolveNativeDatDirectory();
-	const TArray<FString> MissingDats = AcFindMissingNativeDats(DatDirectory);
-	if (!MissingDats.IsEmpty())
+	FGenericCrashContext::SetGameData(TEXT("Mattekar.NativeSessionEnd"), FString());
+	const FString DatDirectory = AcResolveNativeDatDirectory(DatFolderId);
+	const FText DatProblem = DescribeLoginDatProblem(DatDirectory);
+	if (!DatProblem.IsEmpty())
 	{
 		AcLobbyCredentials::Scrub(Password);
-		FString DisplayDirectory = DatDirectory;
-		FPaths::MakePlatformFilename(DisplayDirectory);
-		SetStatus(FText::Format(NSLOCTEXT("MattekarLobby", "NativeMissingDats",
-			"Missing game data in {0}\n{1}\nRerun Mattekar Setup and choose the Asheron's Call folder. "
-			"If you use Wine or Proton, run Setup in the same prefix as Mattekar."),
-			FText::FromString(DisplayDirectory), FText::FromString(FString::Join(MissingDats, TEXT(", ")))), EAcUiTone::Negative);
+		SetStatus(DatProblem, EAcUiTone::Negative);
 		Broadcast();
 		return false;
 	}
 	const FString AccountScope = DeriveNativeAccountScope(Host, Port, Account);
 	WaitForRetiringNativeAccount(AccountScope);
-	Native->Session = FAcNativeSession::Start(Host, Port, Account, Password, DatDirectory, bOpenDecalEndpoint);
+	ApplyNativeRynthCoreChoice();
+	Native->Session = FAcNativeSession::Start(Host, Port, Account, Password, DatDirectory, bOpenDecalEndpoint,
+		AcResolveDatOverlaySourceKey(DatDirectory, DatFolderId));
 	if (!Native->Session)
 	{
 		SetStatus(NSLOCTEXT("MattekarLobby", "NativeStartup", "Mattekar couldn't start the native session."), EAcUiTone::Negative);
@@ -894,7 +898,7 @@ void UAcLobbyDomain::TickNative()
 		}
 		Native->LauncherCharacter = MoveTemp(Request.Character);
 		if (!StartNative(Request.Host, static_cast<uint16>(Request.Port), Request.Account, Request.Password,
-			IsDecalInstalled()))
+			IsDecalInstalled(), ResolveLoginDatFolder(Request.Host, static_cast<uint16>(Request.Port))))
 		{
 			Native->LauncherCharacter.Reset();
 		}
@@ -923,9 +927,9 @@ bool UAcLobbyDomain::SyncNativeSession()
 	case EAcNativeSessionPhase::CharacterList:
 		if (Phase != EAcLobbyPhase::Ready)
 		{
-			AcWorldSet::RefreshSource();
-			if (Subsystem && !Subsystem->SelectNativeSessionContent(
-				Native->Session->GetDatDirectory(), Native->LocalContentError))
+			AcWorldSet::RefreshSource(Native->Session->GetDatDirectory());
+			if (Subsystem && !Subsystem->SelectSessionContent(
+				Native->Session->GetDatDirectory(), true, Native->LocalContentError))
 			{
 				CloseNative();
 				SetStatus(FText::FromString(Native->LocalContentError), EAcUiTone::Negative);
@@ -977,6 +981,11 @@ bool UAcLobbyDomain::SyncNativeSession()
 	case EAcNativeSessionPhase::Failed:
 	{
 		const bool bFailed = Native->Update.Phase == EAcNativeSessionPhase::Failed;
+		const FString EndState = FString::Printf(TEXT("logoff_confirmed=%u error=%u world_entries=%llu"),
+			Native->Update.bLogoffConfirmed ? 1u : 0u, static_cast<uint32>(Native->Update.Error),
+			Native->Update.WorldEntrySequence);
+		FGenericCrashContext::SetGameData(TEXT("Mattekar.NativeSessionEnd"), EndState);
+		UE_LOG(LogAcUi, Log, TEXT("Native session teardown begin: %s"), *EndState);
 		Native->LauncherCharacter.Reset();
 		Native->DecalHost.Release(FPlatformTime::Seconds());
 		SetStatus(!Native->LocalContentError.IsEmpty() ? FText::FromString(Native->LocalContentError)
@@ -987,6 +996,7 @@ bool UAcLobbyDomain::SyncNativeSession()
 		Native->Session.Reset();
 		AcLocalSettingsScope::SetAccountScope(Native->PreviousAccountScope);
 		Phase = EAcLobbyPhase::Idle;
+		UE_LOG(LogAcUi, Log, TEXT("Native session teardown complete: transport released, account scope restored"));
 		if (Native->bQuitAfterClose)
 		{
 			Native->bQuitAfterClose = false;
@@ -1279,7 +1289,8 @@ bool UAcLobbyDomain::PlayDeveloperProfile(const FString& RequestedProfile)
 		return false;
 	}
 	// Load Decal as a player's Play has it.
-	return StartNative(Host, static_cast<uint16>(Port), Account, Password, IsDecalInstalled());
+	return StartNative(Host, static_cast<uint16>(Port), Account, Password, IsDecalInstalled(),
+		ResolveLoginDatFolder(Host, static_cast<uint16>(Port)));
 }
 #endif
 
