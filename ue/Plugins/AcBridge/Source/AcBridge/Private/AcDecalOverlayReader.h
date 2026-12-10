@@ -35,6 +35,8 @@ public:
 	bool IsOpen() const { return Header != nullptr; }
 	const FString& GetEndpoint() const { return Endpoint; }
 
+	/** Seeds the session's size request before its sidecar creates a device. */
+	static void PrimeRequestedSize(const FString& Endpoint, uint32 Width, uint32 Height);
 	void SetRequestedSize(uint32 Width, uint32 Height);
 	/** Publish viewport-pixel boxes in the coordinate space of the requested sidecar viewport. */
 	void PublishUiGeometry(AcDecal::FOverlayUiElements Elements, FIntPoint ViewportSize);

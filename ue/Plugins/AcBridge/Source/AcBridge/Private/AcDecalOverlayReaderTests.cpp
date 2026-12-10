@@ -98,10 +98,19 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcDecalOverlayReaderTest,
 bool FAcDecalOverlayReaderTest::RunTest(const FString& Parameters)
 {
 	(void)Parameters;
-	const FString Name = FString(AcDecal::OverlayPrefix) + TEXT("test.") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	const FString Endpoint = FString(TEXT("test.")) + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	const FString Name = FString(AcDecal::OverlayPrefix) + Endpoint;
 	FAcDecalOverlayTestSection Section(Name);
+	if (!TestTrue(TEXT("section created"), Section.IsValid()))
+	{
+		return false;
+	}
+	FAcDecalOverlayReader::PrimeRequestedSize(Endpoint, 3840, 2160);
+	TestEqual(TEXT("the startup width is available before the compositor opens"), Section.Header->Control.RequestedWidth, 3840u);
+	TestEqual(TEXT("the startup height is available before the compositor opens"), Section.Header->Control.RequestedHeight, 2160u);
+
 	FAcDecalOverlayReader Reader;
-	if (!TestTrue(TEXT("section created"), Section.IsValid()) || !TestTrue(TEXT("reader maps the section"), Reader.OpenSection(Name)))
+	if (!TestTrue(TEXT("reader maps the section"), Reader.OpenSection(Name)))
 	{
 		return false;
 	}

@@ -95,12 +95,8 @@ void FAcDecalOverlayReader::Close()
 	bPresent = false;
 }
 
-void FAcDecalOverlayReader::SetRequestedSize(uint32 Width, uint32 Height)
+static void SetOverlayRequestedSize(AcDecal::FOverlayControl& Control, uint32 Width, uint32 Height)
 {
-	if (!Header)
-	{
-		return;
-	}
 	// One scale for both sides: the composite scales the frame to fit, so a squeezed aspect
 	// would misplace Decal's windows against the scene.
 	if (Width && Height)
@@ -110,8 +106,36 @@ void FAcDecalOverlayReader::SetRequestedSize(uint32 Width, uint32 Height)
 		Width = FMath::Clamp(static_cast<uint32>(Width * Scale + 0.5), 1u, AcDecal::OverlayMaxWidth);
 		Height = FMath::Clamp(static_cast<uint32>(Height * Scale + 0.5), 1u, AcDecal::OverlayMaxHeight);
 	}
-	Header->Control.RequestedWidth = Width;
-	Header->Control.RequestedHeight = Height;
+	Control.RequestedWidth = Width;
+	Control.RequestedHeight = Height;
+}
+
+void FAcDecalOverlayReader::PrimeRequestedSize(const FString& Endpoint, uint32 Width, uint32 Height)
+{
+#if PLATFORM_WINDOWS
+	const FString Name = FString(AcDecal::OverlayPrefix) + Endpoint;
+	if (HANDLE Section = OpenFileMappingW(FILE_MAP_WRITE, false, *Name))
+	{
+		if (void* View = MapViewOfFile(Section, FILE_MAP_WRITE, 0, 0, sizeof(AcDecal::FOverlayHeader)))
+		{
+			AcDecal::FOverlayControl& Control = static_cast<AcDecal::FOverlayHeader*>(View)->Control;
+			if (Control.Version == AcDecal::OverlayVersion)
+			{
+				SetOverlayRequestedSize(Control, Width, Height);
+			}
+			UnmapViewOfFile(View);
+		}
+		CloseHandle(Section);
+	}
+#endif
+}
+
+void FAcDecalOverlayReader::SetRequestedSize(uint32 Width, uint32 Height)
+{
+	if (Header)
+	{
+		SetOverlayRequestedSize(Header->Control, Width, Height);
+	}
 }
 
 void FAcDecalOverlayReader::PublishUiGeometry(AcDecal::FOverlayUiElements Elements, FIntPoint ViewportSize)

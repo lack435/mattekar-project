@@ -1,8 +1,11 @@
 #include "AcNativeDecalSidecar.h"
 
 #include "AcBridgeSubsystem.h"
+#include "AcDecalOverlayReader.h"
 #include "AcFeedback.h"
 #include "AcNotificationsDomain.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/DateTime.h"
 #include "Logging/LogMacros.h"
@@ -85,6 +88,18 @@ bool FAcNativeDecalSidecar::Start(const FString& Endpoint)
 	}
 	ResetEvent(StopEvent);
 #endif
+	// The sidecar starts at the roster, before the in-world compositor can write the size.
+	// Give the host its backbuffer size before VVS starts allocating resources on that device.
+	if (GEngine && GEngine->GameViewport)
+	{
+		FVector2D ViewportSize = FVector2D::ZeroVector;
+		GEngine->GameViewport->GetViewportSize(ViewportSize);
+		if (ViewportSize.X > 0 && ViewportSize.Y > 0)
+		{
+			FAcDecalOverlayReader::PrimeRequestedSize(Endpoint, static_cast<uint32>(ViewportSize.X),
+				static_cast<uint32>(ViewportSize.Y));
+		}
+	}
 	const FString Arguments = FString::Printf(TEXT("--native-actions %s %s"), *Endpoint, SidecarUnbounded);
 	uint32 ProcessId = 0;
 	Process = FPlatformProcess::CreateProc(*Executable, *Arguments, false, true, true, &ProcessId, 0,
