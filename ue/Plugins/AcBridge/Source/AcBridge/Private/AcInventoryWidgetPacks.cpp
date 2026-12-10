@@ -48,8 +48,6 @@ namespace AcInventoryPackColumn
 	const EAcUiTone SegmentTones[3] = {EAcUiTone::Positive, EAcUiTone::Warning, EAcUiTone::Negative};
 	/** How strongly a segment's outline shows its colour, so the breakpoints read at any load. */
 	constexpr float SegmentEdgeAlpha = 0.75f;
-	/** The retail main-pack icon, when the player object has no icon of its own here. */
-	constexpr int64 MainPackIconDid = 0x0600127E;
 }
 
 UWidget* UAcInventoryWidget::BuildPackColumn()
@@ -227,7 +225,6 @@ FAcUiItemArt UAcInventoryWidget::ResolvePackArt(const FAcUiInventoryItem& Pack) 
 
 void UAcInventoryWidget::RebuildPacks()
 {
-	using namespace AcInventoryPackColumn;
 	if (PackList == nullptr || BoundModel == nullptr)
 	{
 		return;
@@ -246,13 +243,8 @@ void UAcInventoryWidget::RebuildPacks()
 	// Retail lists side packs in the order they sit in the main pack's container slots.
 	Packs.StableSort([](const FAcUiInventoryItem& A, const FAcUiInventoryItem& B) { return A.Ordinal < B.Ordinal; });
 	// The main pack first: the player object has no pack icon of its own here, so it is made up.
-	FAcUiInventoryItem MainPack;
-	MainPack.Iid = MainPackIid;
-	MainPack.ItemType = 0x200;
-	MainPack.BaseIconDid = MainPackIconDid;
-	MainPack.ItemCapacity = BoundModel->GetItemCapacity();
 	PackItems.Reset();
-	PackItems.Add(MainPack);
+	PackItems.Add(AcInventoryHelpers::MakeMainPackItem(*BoundModel));
 	PackItems.Append(Packs);
 
 	auto AddToList = [this](UWidget* Widget)

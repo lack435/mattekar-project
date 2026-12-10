@@ -37,10 +37,15 @@ internal static partial class Program
             pair => pair.Key, pair => pair.Value + ".missing") };
         Equal(plan.Release.SizeBytes, ChannelInstaller.MissingBytes(plan.Release, versionDir, gone),
               "a seed whose files are gone discounts nothing");
+        // An interrupted download can leave a complete-looking but wrong target.
+        string existing = ChannelInstaller.TargetPath(versionDir, "game/shared.bin");
+        Directory.CreateDirectory(Path.GetDirectoryName(existing)!);
+        File.WriteAllBytes(existing, new byte[shared.Length]);
         DownloadSummary summary = await installer.DownloadAsync(plan, versionDir, 2, CancellationToken.None, seed);
         Equal(1, summary.Fetched, "only the changed object is downloaded");
         Equal(1, handler.ObjectRequests, "one object request");
         Equal(3, summary.Linked, "shared files are linked, not downloaded");
+        SequenceEqual(shared, File.ReadAllBytes(existing), "the bad target is replaced by verified bytes");
         string oldShared = ChannelInstaller.TargetPath(seed.VersionDirectory, "game/shared.bin");
         True(LinkCount(oldShared) >= 3, "the installed file and both new paths are one file");
         SequenceEqual(changedOld, File.ReadAllBytes(ChannelInstaller.TargetPath(seed.VersionDirectory, "game/changed.bin")),

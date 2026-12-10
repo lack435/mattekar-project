@@ -36,10 +36,9 @@ public sealed class MapArtifactVolume
 public sealed record MapArtifactStage(string PackPath, string IdentityPath);
 
 /// <summary>
-/// The single structural-trust boundary for a staged ACMP/identity pair. Download,
-/// offline import, repair, and later activation must all enter through this call.
-/// The implementation invokes the P1A deep validator; a transport hash is not a
-/// substitute for this boundary.
+/// The structural-trust boundary for a staged ACMP/identity pair. A transport hash
+/// can identify copies of an already validated pair, while a new pair must pass
+/// the deep validator.
 /// </summary>
 public interface IMapPairValidator
 {

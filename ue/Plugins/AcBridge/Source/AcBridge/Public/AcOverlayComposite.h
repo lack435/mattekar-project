@@ -74,12 +74,11 @@ public:
 	/** #6686: the sidecar returned a key forwarded while Decal held the keyboard that no Decal sink ate; the game
 	 *  gets it, as retail Decal passes such keys on to the game window. The posted-key ring's fields. */
 	void ReplayDeclinedKey(uint32 Message, uint32 VirtualKey, uint32 LParam);
-	/** #7045: a plugin's own posted pointer message or key, from the posted-key ring. In the retail UI (bRetailUi) the
-	 *  pointer message acts at its window pixel and a key types into a retail box that has the keyboard. Returns
-	 *  whether the key went there; one that did not is the bindings'. */
-	bool ReplayPluginInput(uint32 Message, uint32 WParam, uint32 LParam, bool bRetailUi);
-	/** Lets go of what a plugin's replayed input holds: its keys and buttons in Slate, and its modifiers. */
-	void ReleasePluginInput();
+	/** Replay Original View clicks and text for a focused in-game edit. Returns whether Slate owns this key. */
+	bool ReplayPluginInput(uint32 Message, uint32 WParam, uint32 LParam, bool bRetailUi, bool bTyping,
+		class UAcBridgeInput& Input);
+	/** Release replayed pointer buttons and, on session loss, the plugin's text keys and modifiers. */
+	void ReleasePluginInput(bool bReleaseKeyboard = true);
 
 private:
 	friend class FAcOverlayInputPreprocessor;

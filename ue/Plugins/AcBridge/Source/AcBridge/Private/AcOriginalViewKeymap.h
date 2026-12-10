@@ -19,7 +19,7 @@ public:
 
 	FAcOriginalViewKeymap();
 
-	static bool IsEditable(FName Action);
+	static bool IsEditable(FName Action, int32 Slot);
 	const FAcInputChord* Find(FName Action, int32 Slot) const;
 	EAssignment TryAssign(FName Action, int32 Slot, const FAcInputChord& Chord,
 		bool bReplaceConflicts, FName& OutConflictAction);

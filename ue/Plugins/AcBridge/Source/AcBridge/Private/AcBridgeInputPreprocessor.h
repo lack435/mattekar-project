@@ -104,6 +104,7 @@ class FAcGameInputPreprocessor : public IInputProcessor
 public:
 	explicit FAcGameInputPreprocessor(UAcBridgeInput* InOwner);
 	~FAcGameInputPreprocessor() override;
+	void ResetForwardedMouseButtons();
 
 	virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override {}
 	virtual bool HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& Event) override;
@@ -120,8 +121,11 @@ public:
 private:
 	friend struct FAcBridgeInputTestAccess;
 	void AddKeyboardRoot(const TSharedRef<SWidget>& Root);
+	bool TryForwardAuxiliaryMousePress(FSlateApplication& SlateApp, const FPointerEvent& Event);
+	void ForwardMouseButton(const FPointerEvent& Event, bool bPressed);
 	TWeakObjectPtr<UAcBridgeInput> Owner;
 	TArray<TWeakPtr<SWidget>> KeyboardRoots;
+	TSet<FKey> ForwardedMouseButtons;
 	/** #3699: a right press swallowed under a button look; its release is swallowed too. */
 	bool bRightPressSwallowed = false;
 };

@@ -11,6 +11,7 @@
 #include "AcItemShortcut.h"
 #include "AcItemShortcutDomain.h"
 #include "AcItemShortcutDragOperation.h"
+#include "AcTargetedUseDomain.h"
 #include "AcNotificationsDomain.h"
 #include "AcPresentationFrame.h"
 #include "AcEditHudDomain.h"
@@ -234,6 +235,61 @@ public:
 		Domain.CheckOperationTimeouts();
 	}
 };
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcItemShortcutSelfTargetTest,
+	"Mattekar.UI.ItemShortcut.MainPackTargetsSelf",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcItemShortcutSelfTargetTest::RunTest(const FString&)
+{
+	using namespace AcInventoryWidgetTests;
+	constexpr uint32 KitIid = 0x80003003u;
+	FSinkWindow Window;
+	if (!Window.Open(*this))
+	{
+		return false;
+	}
+	FAcUiInventoryItem Kit = MakeItem(KitIid, TEXT("Healing Kit"), PlayerIid, 0);
+	Kit.Useability = 0x00080008;
+	Publish(Window.Model(), {Kit});
+	UAcTargetedUseDomain* TargetedUse = NewObject<UAcTargetedUseDomain>(Window.Domain);
+	TargetedUse->ConnectForTesting(*Window.Domain);
+	ON_SCOPE_EXIT { TargetedUse->Deinitialize(); };
+
+	UAcItemShortcutDomain* Shortcuts = NewObject<UAcItemShortcutDomain>();
+	FAcItemShortcutDomainTestAccess::ConnectInventory(*Shortcuts, Window.Domain);
+	ON_SCOPE_EXIT { FAcItemShortcutDomainTestAccess::ConnectInventory(*Shortcuts, nullptr); };
+	TArray<FAcItemShortcutRequest> Edits;
+	FAcItemShortcutDomainTestAccess::CaptureRequests(*Shortcuts, Edits);
+	FAcItemShortcutDomainTestAccess::SeedSnapshot(*Shortcuts, 5);
+	TestTrue(TEXT("assigning the main pack requests a normal item shortcut"), Shortcuts->AssignItem(1, PlayerIid));
+	if (TestEqual(TEXT("one shortcut edit"), Edits.Num(), 1))
+	{
+		TestEqual(TEXT("the edit uses the local player object ID"), Edits[0].ObjectIid, PlayerIid);
+		TestEqual(TEXT("the edit uses the existing assign action"), Edits[0].Action,
+			static_cast<uint32>(AC_ITEM_SHORTCUT_ACTION_ASSIGN));
+	}
+
+	FAcItemShortcutState Snapshot = Shortcuts->GetState();
+	Snapshot.PlayerIid = PlayerIid;
+	Snapshot.Slots[0].Kind = AC_ITEM_SHORTCUT_ITEM;
+	Snapshot.Slots[0].ObjectIid = KitIid;
+	Snapshot.Slots[0].Flags = AC_ITEM_SHORTCUT_FLAG_AVAILABLE;
+	Snapshot.Slots[1].Kind = AC_ITEM_SHORTCUT_ITEM;
+	Snapshot.Slots[1].ObjectIid = PlayerIid;
+	Snapshot.Slots[1].Flags = AC_ITEM_SHORTCUT_FLAG_AVAILABLE;
+	FAcItemShortcutDomainTestAccess::ShowSnapshot(*Shortcuts, MoveTemp(Snapshot));
+	TestTrue(TEXT("the kit shortcut arms a use-on-target"), Shortcuts->UseSlot(0) && TargetedUse->IsArmed());
+	TestTrue(TEXT("the main pack shortcut supplies the target"), Shortcuts->UseSlot(1));
+	if (TestEqual(TEXT("one inventory operation"), Window.Sent.Num(), 1))
+	{
+		TestEqual(TEXT("the action uses the kit on a target"), Window.Sent[0].Action,
+			static_cast<uint32>(AC_INVENTORY_ACTION_USE_SOURCE_ON_TARGET));
+		TestEqual(TEXT("the source is the kit"), Window.Sent[0].SourceIid, KitIid);
+		TestEqual(TEXT("the target is the player"), Window.Sent[0].TargetIid, PlayerIid);
+	}
+	return true;
+}
 
 // P4-4 (#2217): the bar has no footer, so a refusal or an interruption is one centre-screen Warning in the
 // player's words, and an edit that lands, or is under way, says nothing (its slot shows it).

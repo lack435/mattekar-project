@@ -623,6 +623,8 @@ void UAcBridgeInput::ApplyHeldCameraKeys(float DeltaSeconds)
 	float Yaw = 0.0f;
 	float Pitch = 0.0f;
 	float Zoom = 0.0f;
+	// Retail names the camera's orbit around the character. The follow rig stores
+	// the lens rotation toward the character, which changes in the opposite direction.
 	for (const int32 Index : ActiveRuntimeBindings)
 	{
 		if (!RuntimeBindings.IsValidIndex(Index))
@@ -630,15 +632,15 @@ void UAcBridgeInput::ApplyHeldCameraKeys(float DeltaSeconds)
 			continue;
 		}
 		const FName ActionId = RuntimeBindings[Index].ActionId;
-		Yaw += ActionId == RotateRight ? 1.0f : ActionId == RotateLeft ? -1.0f : 0.0f;
-		Pitch += ActionId == RotateUp ? 1.0f : ActionId == RotateDown ? -1.0f : 0.0f;
+		Yaw += ActionId == RotateLeft ? 1.0f : ActionId == RotateRight ? -1.0f : 0.0f;
+		Pitch += ActionId == RotateDown ? 1.0f : ActionId == RotateUp ? -1.0f : 0.0f;
 		Zoom += ActionId == MoveAway ? 1.0f : ActionId == MoveToward ? -1.0f : 0.0f;
 	}
 	for (const int32 Index : ActiveDecalBindings)
 	{
 		const FName ActionId = DecalBindings[Index].ActionId;
-		Yaw += ActionId == RotateRight ? 1.0f : ActionId == RotateLeft ? -1.0f : 0.0f;
-		Pitch += ActionId == RotateUp ? 1.0f : ActionId == RotateDown ? -1.0f : 0.0f;
+		Yaw += ActionId == RotateLeft ? 1.0f : ActionId == RotateRight ? -1.0f : 0.0f;
+		Pitch += ActionId == RotateDown ? 1.0f : ActionId == RotateUp ? -1.0f : 0.0f;
 		Zoom += ActionId == MoveAway ? 1.0f : ActionId == MoveToward ? -1.0f : 0.0f;
 	}
 	// #5943: retail's CameraAlternateControls while its key is held: Left / Right turn the camera, Up / Down raise and
@@ -646,10 +648,12 @@ void UAcBridgeInput::ApplyHeldCameraKeys(float DeltaSeconds)
 	if (IsAlternateCameraHeld() && !IsGameTextEntryFocused())
 	{
 		const auto Held = [this](const FKey& Key) { return IsArrowKeyHeld(Key) ? 1.0f : 0.0f; };
-		Yaw += Held(EKeys::Right) - Held(EKeys::Left);
-		Pitch += Held(EKeys::Up) - Held(EKeys::Down);
+		Yaw += Held(EKeys::Left) - Held(EKeys::Right);
+		Pitch += Held(EKeys::Down) - Held(EKeys::Up);
 	}
-	const float YawDelta = FMath::Clamp(Yaw, -1.0f, 1.0f) * CameraKeyYawDegPerSecond * DeltaSeconds;
+	// In-head rotation is a turn in place, so Left still aims to the left.
+	const float YawDirection = CameraView == EAcCameraView::FirstPerson ? -1.0f : 1.0f;
+	const float YawDelta = YawDirection * FMath::Clamp(Yaw, -1.0f, 1.0f) * CameraKeyYawDegPerSecond * DeltaSeconds;
 	if (YawDelta != 0.0f)
 	{
 		PendingOrbitYawDelta += YawDelta;

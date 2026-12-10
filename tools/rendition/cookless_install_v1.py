@@ -21,6 +21,7 @@ import argparse
 import hashlib
 import os
 import shutil
+import sys
 import uuid
 from pathlib import Path
 
@@ -31,7 +32,9 @@ from tools.rendition import biome_ground_fields_tier_v1 as biome_ground_fields
 from tools.rendition import biome_town_wear_tier_v1 as biome_town_wear
 from tools.rendition import meshrep_cache_v1 as meshrep_cache
 from tools.rendition import production_pack_v1 as production
+from tools.rendition import install_record_v1 as install_record, strict_json
 from tools.rendition.combined_install_v1 import build_combined_catalog
+from tools.rendition.cookless_export_cache_v1 import _output_stats, _python_closure_fingerprint
 
 # All DAT-authored runtime semantics now belong to the accepted Local loose table. Kept as an empty
 # compatibility surface until the final package-boundary slice removes the old staging helper.
@@ -67,6 +70,42 @@ def _ensure_ordinary_subdirectory(path: Path, trust_root: Path, label: str) -> P
     return path
 
 
+def _local_candidate_key(loose_root: Path, base_id: str) -> dict | None:
+    """A lookup hint only. Every loose file is still hashed after staging."""
+    try:
+        outputs = _output_stats(loose_root / name for name in production.RUNTIME_LOOSE_FILES)
+        if outputs is not None:
+            script = Path(__file__).resolve()
+            return {"base": base_id, "python": sys.version, "outputs": outputs,
+                    "recipe": _python_closure_fingerprint(script, root=script.parents[2])}
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def _load_local_candidate(receipt: Path, key: dict, loose_root: Path) -> production.LocalCandidate | None:
+    try:
+        with receipt.open("rb") as handle:
+            model = strict_json.loads(handle.read(strict_json.MAX_RECORD_BYTES + 1))
+        if not isinstance(model, dict) or model.get("inputs") != key:
+            return None
+        record = install_record.parse(strict_json.canonical_bytes(model["record"]))
+        loose = {f"AcAssets/{name}": loose_root / name for name in production.RUNTIME_LOOSE_FILES}
+        if (record.state != install_record.InstallState.COMPLETE or record.containers
+                or record.value["built_against_base_content_id"] != key["base"]
+                or record.value["commit_generation"] != 1
+                or set(loose) != {entry.relative_name for entry in record.loose}):
+            return None
+        envelope_path = receipt.parent / install_record.ENVELOPE_NAME
+        catalog_path = receipt.parent / install_record.CATALOG_NAME
+        if not envelope_path.is_file() or not catalog_path.is_file():
+            return None
+        sources = {install_record.ENVELOPE_NAME: envelope_path, install_record.CATALOG_NAME: catalog_path, **loose}
+        return production.LocalCandidate(record, sources, envelope_path)
+    except (OSError, ValueError, KeyError):
+        return None
+
+
 def _prepare_local_set(repo: Path, content_root: Path, base_id: str,
                        cache_root: Path | None = None) -> str:
     """Activate a zero-container Local set against an already-installed Base. ``cache_root``
@@ -78,9 +117,6 @@ def _prepare_local_set(repo: Path, content_root: Path, base_id: str,
     loose_root = (cache_root / "AcAssets" if cache_root is not None
                   else repo / "ue" / "Content" / "AcAssets")
     production.require_runtime_loose_files(loose_root)
-    # The catalog describes the loose set: the Restored Environment bundle is read from its
-    # biome species bindings.
-    catalog_path = build_combined_catalog(work / "rendition_catalog.bin", loose_root)
     local_root = content_root / "Mattekar" / "Rendition" / "Local"
     recovery = activation.recover(local_root)
     if recovery.outcome == activation.RecoveryOutcome.REPAIR_REQUIRED:
@@ -90,6 +126,39 @@ def _prepare_local_set(repo: Path, content_root: Path, base_id: str,
     if recovery.active is not None and recovery.active.commit_generation == 0xFFFFFFFFFFFFFFFF:
         raise production.ProductionPackError("Local commit generation is exhausted")
     generation = recovery.active.commit_generation + 1 if recovery.active is not None else 1
+
+    def activate(candidate: production.LocalCandidate) -> str:
+        # Base publication and Local activation take separate locks. Confirm the
+        # release Base is still the same before committing either candidate.
+        installed = production.validated_base_content_id(content_root / "Mattekar" / "Rendition" / "Base")
+        if installed != base_id:
+            raise production.ProductionPackError(
+                "the installed Base identity changed while the Local set was being assembled; "
+                "re-run the installer")
+        result = activation.activate(
+            local_root, candidate.install, candidate.sources,
+            before_pointer_commit=lambda: production.retire_fixed_local_containers(staged_paks),
+            rebind_base_content_id=base_id,
+            hardlink_loose=cache_root is not None,
+        )
+        return result.active.content_id
+
+    # Take the shortcut only for a new version's empty Local root. Repairs and
+    # rebinds still assemble a fresh candidate through the ordinary path.
+    receipt = work / "local-candidate-v1.json"
+    key = _local_candidate_key(loose_root, base_id) if cache_root is not None and recovery.active is None else None
+    if key is not None and (cached := _load_local_candidate(receipt, key, loose_root)) is not None:
+        try:
+            content_id = activate(cached)
+        except activation.CandidateMismatch:
+            pass
+        else:
+            print("[cookless] reused and verified the cached Local candidate", flush=True)
+            return content_id
+
+    # The catalog describes the loose set: the Restored Environment bundle is read from its
+    # biome species bindings.
+    catalog_path = build_combined_catalog(work / install_record.CATALOG_NAME, loose_root)
     candidate = production.assemble_local_candidate(
         catalog_path=catalog_path,
         loose_root=loose_root,
@@ -99,32 +168,13 @@ def _prepare_local_set(repo: Path, content_root: Path, base_id: str,
         commit_generation=generation,
     )
 
-    def retire_fixed_local_containers() -> None:
-        production.retire_fixed_local_containers(staged_paks)
-
-    # The release gate requires the active set to name the installed Base; a Base whose
-    # identity moved (a re-bound shipped meshrep cache, a Base update with unchanged DATs) makes
-    # activation retire the same-content set under its lock and publish this one instead.
-    # Base publication and Local activation take separate locks, so confirm the Base this
-    # candidate names is still the one installed before committing to it.
-    installed_base_id = production.validated_base_content_id(
-        content_root / "Mattekar" / "Rendition" / "Base")
-    if installed_base_id != base_id:
-        raise production.ProductionPackError(
-            "the installed Base identity changed while the Local set was being assembled; "
-            "re-run the installer")
-    # A player install links the loose corpora from its cache instead of keeping a second copy
-    # in every version (ADR 0028 section 9); the developer tree copies, because exporters are
-    # also run by hand into ue/Content/AcAssets and would find those files sealed.
-    result = activation.activate(
-        local_root,
-        candidate.install,
-        candidate.sources,
-        before_pointer_commit=retire_fixed_local_containers,
-        rebind_base_content_id=base_id,
-        hardlink_loose=cache_root is not None,
-    )
-    return result.active.content_id
+    content_id = activate(candidate)
+    if key is not None:
+        try:
+            strict_json.publish(receipt, {"inputs": key, "record": candidate.install.value}, label="Local candidate cache")
+        except (OSError, ValueError):
+            pass
+    return content_id
 
 
 def prepare_content_root(repo: Path, content_root: Path, base_source: Path | None = None,

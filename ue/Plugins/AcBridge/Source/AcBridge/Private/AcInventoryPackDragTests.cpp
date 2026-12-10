@@ -494,12 +494,15 @@ bool FAcInventoryPackDragShortcutTest::RunTest(const FString& Parameters)
 	const auto Carried = [&Window](uint32 Iid)
 	{
 		FAcUiInventoryItem Item;
-		return Window.Model().FindItem(Iid, Item);
+		return Iid == PlayerIid || Window.Model().FindItem(Iid, Item);
 	};
 	TestEqual(TEXT("a side pack goes on an item shortcut, as any item"), AcItemShortcutDropVerdict(Empty, 2,
 		FAcInventoryWidgetTestAccess::PackDrag(*Window.Inventory, PackIid), false, Carried), EAcUiItemSlotDrop::Accept);
-	TestEqual(TEXT("the main pack is refused"), AcItemShortcutDropVerdict(Empty, 2,
-		FAcInventoryWidgetTestAccess::PackDrag(*Window.Inventory, PlayerIid), false, Carried), EAcUiItemSlotDrop::Reject);
+	UDragDropOperation* MainPack = FAcInventoryWidgetTestAccess::PackDrag(*Window.Inventory, PlayerIid);
+	TestEqual(TEXT("a main pack goes on an item shortcut as self"), AcItemShortcutDropVerdict(Empty, 2,
+		MainPack, false, Carried), EAcUiItemSlotDrop::Accept);
+	TestEqual(TEXT("the shared shortcut drop uses the player ID"),
+		AcInventoryHelpers::ShortcutDropObject(MainPack), PlayerIid);
 	return true;
 }
 

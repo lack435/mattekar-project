@@ -15,6 +15,12 @@ static uint32 DecalBindingKeyCode(const FKey& Key)
 	return AcMapKeyboardVirtualKey(Key) | (AcIsExtendedTwinKey(Key) ? 0x100u : 0u);
 }
 
+static FModifierKeysState DecalModifiers(const TSet<uint32>& Keys)
+{
+	return FModifierKeysState(Keys.Contains(0xA0), Keys.Contains(0xA1), Keys.Contains(0xA2), Keys.Contains(0xA3),
+		Keys.Contains(0xA4), Keys.Contains(0xA5), Keys.Contains(0x5B), Keys.Contains(0x5C), false);
+}
+
 bool UAcBridgeInput::DispatchNativeBinding(const FRuntimeBinding& Runtime, bool bDecal)
 {
 	if (!UsesNativeGameplayInput())
@@ -97,6 +103,33 @@ void UAcBridgeInput::BuildDecalBindings(const FAcOriginalViewKeymap& Keymap)
 	}
 }
 
+bool UAcBridgeInput::IsDecalKeyHeld(uint32 VirtualKey, uint32 LParam) const
+{
+	return DecalKeys.Contains(AcDecal::NormalizePostedVirtualKey(VirtualKey, LParam));
+}
+
+void UAcBridgeInput::EnsureDecalBindings()
+{
+	if (DecalBindings.IsEmpty())
+	{
+		FAcOriginalViewKeymap Keymap;
+		Keymap.Load();
+		BuildDecalBindings(Keymap);
+	}
+}
+
+bool UAcBridgeInput::HasDecalBinding(uint32 VirtualKey, uint32 LParam)
+{
+	EnsureDecalBindings();
+	const uint32 Key = AcDecal::NormalizePostedVirtualKey(VirtualKey, LParam);
+	const FModifierKeysState Modifiers = DecalModifiers(DecalKeys);
+	return DecalBindings.ContainsByPredicate([Key, &Modifiers](const FRuntimeBinding& Runtime)
+	{
+		return DecalBindingKeyCode(Runtime.Chord.Key) == Key && Runtime.Chord.MatchesModifiers(Modifiers,
+			Runtime.ActionId != TEXT("ui.options"));
+	});
+}
+
 bool UAcBridgeInput::ApplyDecalKey(uint32 Message, uint32 VirtualKey, uint32 LParam)
 {
 	const bool bDown = Message == 0x0100 || Message == 0x0104;
@@ -133,15 +166,8 @@ bool UAcBridgeInput::ApplyDecalKey(uint32 Message, uint32 VirtualKey, uint32 LPa
 		return false; // Repeated WM_KEYDOWN must not repeat a toggle or selection action.
 	}
 	DecalKeys.Add(VirtualKey);
-	if (DecalBindings.IsEmpty())
-	{
-		FAcOriginalViewKeymap Keymap;
-		Keymap.Load();
-		BuildDecalBindings(Keymap);
-	}
-	const FModifierKeysState Modifiers(DecalKeys.Contains(0xA0), DecalKeys.Contains(0xA1),
-		DecalKeys.Contains(0xA2), DecalKeys.Contains(0xA3), DecalKeys.Contains(0xA4), DecalKeys.Contains(0xA5),
-		DecalKeys.Contains(0x5B), DecalKeys.Contains(0x5C), false);
+	EnsureDecalBindings();
+	const FModifierKeysState Modifiers = DecalModifiers(DecalKeys);
 	TSet<FName> Dispatched;
 	bool bUiAction = false;
 	for (int32 Index = 0; Index < DecalBindings.Num(); ++Index)
@@ -172,7 +198,7 @@ bool UAcBridgeInput::ApplyDecalKey(uint32 Message, uint32 VirtualKey, uint32 LPa
 		}
 		else if (Runtime.BridgeButtonBit == 0 && !Runtime.ActionId.ToString().StartsWith(TEXT("camera.")))
 		{
-			PressedActions.Record(Runtime.ActionId, GFrameCounter, FPlatformTime::Seconds());
+			DecalPressedActions.Record(Runtime.ActionId, GFrameCounter, FPlatformTime::Seconds());
 			bUiAction |= Runtime.Context == EAcInputContext::Ui;
 		}
 	}
@@ -235,6 +261,7 @@ void UAcBridgeInput::ReleaseDecalKeys()
 		DispatchOriginalViewCameraAdjustment(DecalBindings[Index].ActionId, false);
 	}
 	DecalKeys.Reset();
+	DecalPressedActions.Reset();
 	RefreshOriginalViewAlternateArrows();
 	DecalButtonMask = 0;
 	PublishedDecalButtonMask = 0;

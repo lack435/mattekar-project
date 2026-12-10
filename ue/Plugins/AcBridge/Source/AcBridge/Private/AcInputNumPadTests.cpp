@@ -71,8 +71,8 @@ bool FAcInputNumPadDispatchTest::RunTest(const FString&)
 	Slate.OnKeyDown(0x64, '4', false);
 	Access::TickHeldCameraKeys(*Input, 0.1f);
 	float Yaw = 0.0f;
-	TestTrue(TEXT("NumLock-on Num 4 rotates left before viewport delivery"),
-		Input->ConsumeCameraOrbitRotation(Yaw) && Yaw < 0.0f);
+	TestTrue(TEXT("NumLock-on Num 4 orbits left and aims right before viewport delivery"),
+		Input->ConsumeCameraOrbitRotation(Yaw) && Yaw > 0.0f);
 	const uint64 Serial = Input->GetActionActivationSerialForDiagnostics();
 	Slate.OnKeyDown(0x64, '4', true);
 	TestEqual(TEXT("OS repeats do not activate the action again"), Input->GetActionActivationSerialForDiagnostics(), Serial);
@@ -92,7 +92,7 @@ bool FAcInputNumPadDispatchTest::RunTest(const FString&)
 	Slate.OnKeyDown(0x25, 0, false);
 	Access::TickHeldCameraKeys(*Input, 0.1f);
 	TestTrue(TEXT("non-extended Left is the same Num 4 binding"),
-		Input->ConsumeCameraOrbitRotation(Yaw) && Yaw < 0.0f);
+		Input->ConsumeCameraOrbitRotation(Yaw) && Yaw > 0.0f);
 	Translator->GetNavigationQueue().Note(0x25, false, false, GFrameCounter);
 	Slate.OnKeyUp(0x25, 0, false);
 	Access::TickHeldCameraKeys(*Input, 0.1f);

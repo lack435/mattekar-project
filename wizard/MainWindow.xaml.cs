@@ -822,8 +822,10 @@ public partial class MainWindow : Window
         if (PlayerLayout.HostPath(versionDir) is null)
             throw new InvalidDataException($"release {version} has no game\\{PlayerLayout.HostName}");
         Dispatcher.Invoke(BeginProcessing);
+        string cacheDirectory = PlayerLayout.CacheDirectory(root);
+        MapSourceIdentityCache.InputStamp[]? mapInputs = MapSourceIdentityCache.CaptureInputs(DatBox.Text, cacheDirectory);
         int rc = await _runner.RunInPlaceAsync(ResolvePython(tools), tools, DatBox.Text,
-            PlayerLayout.CacheDirectory(root), ct, Headless ? null : ConfirmIncompleteDats);
+            cacheDirectory, ct, Headless ? null : ConfirmIncompleteDats);
         if (rc != 0)
         {
             _datRefusal = _runner.DatError;
@@ -831,7 +833,7 @@ public partial class MainWindow : Window
         }
         string gameDirectory = Path.Combine(versionDir, "game");
         string? previousGame = seed is null ? null : Path.Combine(seed.VersionDirectory, "game");
-        string? overlay = MapSourceIdentityProcess.LastServerOverlay(PlayerLayout.CacheDirectory(root));
+        string? overlay = MapSourceIdentityProcess.LastServerOverlay(cacheDirectory);
         var (source, catalog) = await StageWorldSetAsync(installer, plan, publicKey, tools, overlay,
             gameDirectory, previousGame, ct);
         if (_runner.MissingLandblocks == 0 && seed is not null && seed.MapManifest == plan.Release.MapManifest)
@@ -840,7 +842,8 @@ public partial class MainWindow : Window
             Log($"[wizard] map: linked {seededMaps} staged pair(s) from {seed.Version} (same world map)");
         }
         Dispatcher.Invoke(BeginMapStep);
-        await StageMapAsync(tools, gameDirectory, previousGame, plan, installer, source, catalog, overlay, ct);
+        await StageMapAsync(tools, gameDirectory, previousGame, plan, installer, source, catalog, overlay,
+            cacheDirectory, mapInputs, ct);
         Dispatcher.Invoke(EndMapStep);
 
         // Where updates come from (and the DAT folder they rebuild from) is required for the
@@ -1199,7 +1202,8 @@ public partial class MainWindow : Window
 
     private async Task StageMapAsync(string toolsDir, string gameDir, string? previousGame,
         ReleasePlan plan, ChannelInstaller installer, string? source,
-        IReadOnlyList<WorldComponentEntry> catalog, string? overlay, CancellationToken cancellationToken)
+        IReadOnlyList<WorldComponentEntry> catalog, string? overlay, string cacheDirectory,
+        MapSourceIdentityCache.InputStamp[]? mapInputs, CancellationToken cancellationToken)
     {
         void WriteMapLog(string line) => Dispatcher.Invoke(() => Log(line));
 
@@ -1278,10 +1282,12 @@ public partial class MainWindow : Window
             // (development, offline installs) still take precedence.
             StartOptions mapOptions = useChannel
                 ? new StartOptions { MapManifestPathOrUrl = plan.Release.MapManifest } : _opts;
-            MapArtifactSetup setup = new(
-                http,
-                MapSourceIdentityProcess.DeferredForToolsDirectory(toolsDir, overlay),
-                validator);
+            IMapSourceIdentityProvider sourceProvider = MapSourceIdentityProcess.DeferredForToolsDirectory(toolsDir, overlay);
+            if (useChannel && _runner.InputFingerprint is string fingerprint)
+            {
+                sourceProvider = new MapSourceIdentityCache(sourceProvider, cacheDirectory, fingerprint, mapInputs, WriteMapLog);
+            }
+            MapArtifactSetup setup = new(http, sourceProvider, validator);
             setup.Progress += (done, total, label) =>
                 WriteMapLog($"[wizard] map: {label} ({done / (1 << 20)}/"
                     + $"{total / (1 << 20)} MB)");

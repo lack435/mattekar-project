@@ -205,6 +205,7 @@ internal static partial class Program
             ("map stage failures preserve wizard exit semantics", MapStageFailureExitCodes),
             ("wizard exposes only the cookless processor", ProcessorSelection),
             ("source identity process is bounded and fail closed", SourceIdentityProcessIsBoundedAsync),
+            ("retail map source cache reuses only verified export inputs", MapSourceCacheReusesVerifiedInputsAsync),
             ("artifact catalog selects one exact supported source", ArtifactCatalogSelectsExactSourceAsync),
             ("configured map setup wires observation selection and staging", ConfiguredMapSetupStagesAsync),
             ("map activation installs repairs and retains last known good", MapActivationLifecycleAsync),

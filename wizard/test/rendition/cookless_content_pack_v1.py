@@ -16,6 +16,7 @@ def main():
     parser.add_argument("--cache")
     args, _ = parser.parse_known_args()
     print(f"[stub] in-place={args.in_place} cache={args.cache}", flush=True)
+    print(f"[ACPACK] input_fingerprint {'a' * 64}:{'b' * 64}", flush=True)
 
     fail_at = "validate" if os.environ.get("AC_STUB_BADINPUT") == "1" else (
         "export" if os.environ.get("AC_STUB_FAIL") == "1" else None)

@@ -140,10 +140,13 @@ bool UAcRetailToolbarDomain::HandleDragOver(UDragDropOperation& Operation, const
 	// A shortcut takes the player's own item; the Inventory button also an open container's (picked up).
 	const bool bShortcut = Cast<UAcItemShortcutDragOperation>(&Operation) != nullptr;
 	const bool bOwned = FindDraggedOwnedItem(Operation) != 0u;
-	int32 SlotIndex = bOwned || bShortcut ? FindDropSlot(Pixel) : INDEX_NONE;
+	const UAcItemShortcutDomain* Shortcuts = Subsystem ? Subsystem->GetDomain<UAcItemShortcutDomain>() : nullptr;
+	const uint32 ShortcutObject = AcInventoryHelpers::ShortcutDropObject(&Operation);
+	FAcUiInventoryItem Item;
+	const bool bCanAssign = bOwned || (ShortcutObject != 0u && Shortcuts && Shortcuts->FindItem(ShortcutObject, Item));
+	int32 SlotIndex = bCanAssign || bShortcut ? FindDropSlot(Pixel) : INDEX_NONE;
 	// A shortcut moves only while an edit can go at once (none under way, the mailbox clear), and never onto a spell
 	// shortcut (MoveOrSwapSlot).
-	const UAcItemShortcutDomain* Shortcuts = Subsystem ? Subsystem->GetDomain<UAcItemShortcutDomain>() : nullptr;
 	if (bShortcut && SlotIndex != INDEX_NONE && (!Shortcuts || !Shortcuts->IsReadyForEdit() ||
 		!Shortcuts->GetState().Slots.IsValidIndex(SlotIndex) ||
 		Shortcuts->GetState().Slots[SlotIndex].Kind == AC_ITEM_SHORTCUT_UNSUPPORTED_SPELL))
@@ -188,11 +191,12 @@ bool UAcRetailToolbarDomain::HandleDrop(UDragDropOperation& Operation, const FIn
 		Drag->bDropHandled = true;
 		return Shortcuts->MoveOrSwapSlot(Drag->SourceSlotIndex, SlotIndex);
 	}
-	const uint32 OwnedIid = FindDraggedOwnedItem(Operation);
 	if (SlotIndex != INDEX_NONE)
 	{
-		return OwnedIid != 0u && DropItemOnSlot(SlotIndex, OwnedIid);
+		const uint32 ShortcutObject = AcInventoryHelpers::ShortcutDropObject(&Operation);
+		return ShortcutObject != 0u && DropItemOnSlot(SlotIndex, ShortcutObject);
 	}
+	const uint32 OwnedIid = FindDraggedOwnedItem(Operation);
 	const uint32 Iid = OwnedIid != 0u ? OwnedIid : FindDraggedContainerItem(Operation);
 	if (Iid == 0u || !IsOverInventoryButton(Pixel))
 	{

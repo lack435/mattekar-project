@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -95,15 +96,18 @@ public sealed class MapSourceIdentityProcess : IMapSourceIdentityProvider
             throw new InvalidDataException(
                 "map source identity returned malformed JSON", exception);
         }
-        if (observation.Schema != ObservationSchema
-            || !IsSha256(observation.SourceIdentitySha256)
-            || observation.Basis.ValueKind != JsonValueKind.Object
-            || observation.World.ValueKind != JsonValueKind.Object)
+        if (!IsObservation(observation))
         {
             throw new InvalidDataException("map source identity returned an invalid observation");
         }
         return observation;
     }
+
+    internal static bool IsObservation(MapSourceObservation observation) =>
+        observation.Schema == ObservationSchema
+        && IsSha256(observation.SourceIdentitySha256)
+        && observation.Basis.ValueKind == JsonValueKind.Object
+        && observation.World.ValueKind == JsonValueKind.Object;
 
     internal async Task<string> ComputeWorldSourceAsync(string datDirectory, string? overlayDirectory,
         CancellationToken cancellationToken)
@@ -173,11 +177,20 @@ public sealed class MapSourceIdentityProcess : IMapSourceIdentityProvider
         try
         {
             string marker = Path.Combine(overlayRoot, "last-server");
-            if (new FileInfo(marker).Length > 512)
+            using FileStream input = File.OpenRead(marker);
+            if (input.Length > 512)
             {
                 return null;
             }
-            string server = File.ReadAllText(marker).Trim();
+            // Native writes an ASCII server key. Match the processor's ASCII marker
+            // lookup so a map observation can share its exact DAT fingerprint.
+            Span<byte> bytes = stackalloc byte[(int)input.Length];
+            input.ReadExactly(bytes);
+            if (bytes.ContainsAnyInRange((byte)128, byte.MaxValue))
+            {
+                return null;
+            }
+            string server = Encoding.ASCII.GetString(bytes).Trim();
             if (server.Length == 0 || server.All(character => character == '.')
                 || server.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
             {
@@ -192,8 +205,8 @@ public sealed class MapSourceIdentityProcess : IMapSourceIdentityProvider
         }
     }
 
-    internal static bool IsSha256(string value) =>
-        value.Length == 64 && value.All(character =>
+    internal static bool IsSha256(string? value) =>
+        value is { Length: 64 } && value.All(character =>
             character is >= '0' and <= '9' or >= 'a' and <= 'f');
 
     private sealed class DeferredToolsProvider : IMapSourceIdentityProvider

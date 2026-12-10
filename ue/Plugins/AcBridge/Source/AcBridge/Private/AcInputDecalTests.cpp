@@ -63,9 +63,19 @@ bool FAcDecalGameplayKeysTest::RunTest(const FString&)
 	Input->ReleaseDecalKeys();
 
 	// #7090: a panel key reports its UI action, which the UI domains take later in the frame; movement reports none.
-	TestTrue(TEXT("plugin F4 asks for the fellowship panel"), Input->ApplyDecalKey(0x100, 0x73, 0x003E0001));
-	TestFalse(TEXT("its release asks for nothing"), Input->ApplyDecalKey(0x101, 0x73, 0xC03E0001));
+	const FName FellowshipAction(TEXT("ui.fellowship"));
+	const int32 PhysicalFellowship = Access::AddBinding(*Input, FellowshipAction, EKeys::F4);
+	Access::Press(*Input, PhysicalFellowship);
+	TestFalse(TEXT("a text-focused consumer leaves the player's physical press alone"),
+		Input->ConsumeActionPressed(FellowshipAction, nullptr, false));
+	TestTrue(TEXT("plugin F4 asks for the fellowship panel"),
+		Input->ApplyDecalKey(0x100, 0x73, 0x003E0001));
+	Access::SetApplicationActive(*Input, false);
+	TestTrue(TEXT("physical focus loss retains the plugin's queued panel action"),
+		Input->ConsumeActionPressed(FellowshipAction, nullptr, false));
+	TestFalse(TEXT("its release asks for no UI action"), Input->ApplyDecalKey(0x101, 0x73, 0xC03E0001));
 	TestFalse(TEXT("a movement key asks for no UI action"), Input->ApplyDecalKey(0x100, 0x25, 0x014B0001));
+	Access::SetApplicationActive(*Input, true);
 	Input->ReleaseDecalKeys();
 
 	Input->SetCombatMode(EAcInputCombatModes::Melee);
@@ -104,7 +114,7 @@ bool FAcDecalCameraKeysTest::RunTest(const FString&)
 	const float Pitch = Input->GetCameraPitchDeg();
 	Input->ApplyDecalKey(0x100, 0x68, 1); // Numpad 8: camera up.
 	Access::TickHeldCameraKeys(*Input, 0.1f);
-	TestTrue(TEXT("posted camera key uses the ordinary camera integrator"), Input->GetCameraPitchDeg() > Pitch);
+	TestTrue(TEXT("posted Num 8 raises the camera and aims down"), Input->GetCameraPitchDeg() < Pitch);
 	Input->ApplyDecalKey(0x101, 0x68, 0xC0000001);
 	const float Released = Input->GetCameraPitchDeg();
 	Access::TickHeldCameraKeys(*Input, 0.1f);

@@ -57,9 +57,12 @@ public:
 
 	/** Bind (once a PlayerController exists) and publish the current button state. */
 	void Tick();
-	/** Native Decal's plugin-origin window keys; already offered to its sinks. Never enters Slate. Returns whether a
-	 *  press asked for a UI action (a panel key), which the UI domains take later this frame (#7090). */
+	/** Route a plugin's own posted game key. Returns whether it pressed a UI action that needs time to settle. */
 	bool ApplyDecalKey(uint32 Message, uint32 VirtualKey, uint32 LParam);
+	/** A held plugin game key keeps its route when an edit gains focus before key-up. */
+	bool IsDecalKeyHeld(uint32 VirtualKey, uint32 LParam) const;
+	bool HasDecalBinding(uint32 VirtualKey, uint32 LParam);
+	bool IsGameTextEntryFocused() const;
 	void ReleaseDecalKeys();
 	/** Rebind the RW mapping when the reader observes a different bridge instance. */
 	void SynchronizeBridgeEpoch(uint32 BridgeEpoch);
@@ -283,7 +286,7 @@ public:
 	void SetLookSettings(float HorizontalSensitivity, float VerticalSensitivity,
 		bool bInvertVertical);
 	/** Central one-shot route used by UI/gameplay domains instead of polling hard-coded keys. */
-	bool ConsumeActionPressed(FName ActionId, double* OutSourceSeconds = nullptr);
+	bool ConsumeActionPressed(FName ActionId, double* OutSourceSeconds = nullptr, bool bAllowPlayerInput = true);
 	bool HasActionPressed(FName ActionId) const;
 	/** Some action's committed keyboard binding is exactly Chord (its key and every modifier). */
 	bool HasExactCommittedChord(const FAcInputChord& Chord) const;
@@ -399,7 +402,6 @@ private:
 	void PublishLegacyViewMovementInput();
 	void ReconcileLegacyViewMovementPhysicalState();
 	void ApplyCursorMode(APlayerController* PC);
-	bool IsGameTextEntryFocused() const;
 	bool IsGameplayInputSuppressedOutsideRetailKeyboard() const
 	{
 		return bModalInputBlocked || bReviewInputBlocked || bCinematicInputBlocked || bLegacyViewInputBlocked ||
@@ -441,6 +443,7 @@ private:
 	bool DispatchCameraBinding(FName ActionId);
 	bool DispatchOriginalViewCameraAdjustment(FName ActionId, bool bPressed);
 	void BuildDecalBindings(const FAcOriginalViewKeymap& Keymap);
+	void EnsureDecalBindings();
 	void RecomputeDecalButtons();
 	uint32 TakeDecalMovementButtons();
 	/** One attack source (bRequestedAttackHeld or bAttackKeyHeld) held or let go; AC_IN_ATTACK while either holds. */
@@ -556,6 +559,8 @@ private:
 	FKey StanceToggleKey;
 	uint64 StanceToggleFrame = 0;
 	FAcInputPressBuffer PressedActions;
+	/** Plugin presses survive the physical input flush on app or text focus changes. */
+	FAcInputPressBuffer DecalPressedActions;
 	TMap<FKey, FNativeMovementTap> UnpublishedNativeMovementKeys;
 	TSet<FKey> NativeRunModifierKeys;
 	TSet<FKey> NativeAlternateCameraKeys;

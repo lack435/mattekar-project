@@ -3,6 +3,7 @@
 #if !UE_BUILD_SHIPPING
 
 #include "AcHudPanel.h"
+#include "AcInputActionCatalog.h"
 #include "AcRetailWindowSurface.h"
 #include "AcScreenshot.h"
 #include "AcUiCommandPointer.h"
@@ -30,7 +31,7 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
-// #5387: `ac_ui press x=<units> y=<units> [button=left|right] [count=1|2]`. A button pressed at a point, through
+// #5387: `ac_ui press x=<units> y=<units> [button=<mouse button>] [count=1|2]`. A button pressed at a point, through
 // FSlateApplication::ProcessMouseButtonDownEvent and ProcessMouseButtonUpEvent (the input preprocessors, then the widgets
 // under the point), for a surface whose controls have no widget of their own to name: retail's windows on Original
 // View's retail UI host draw their buttons into one image. Like wheel, the events carry their own position: the OS
@@ -285,14 +286,18 @@ bool AcUiPointer::SendPointPress(const FJsonObject& Params, const FVector2D& Scr
 	double DeltaY = 0.0;
 	Params.TryGetNumberField(TEXT("dx"), DeltaX);
 	Params.TryGetNumberField(TEXT("dy"), DeltaY);
-	if (!bValidButton || !bValidCount || (ButtonName != TEXT("left") && ButtonName != TEXT("right")) ||
+	const FKey Button = ButtonName == TEXT("left") ? EKeys::LeftMouseButton :
+		ButtonName == TEXT("right") ? EKeys::RightMouseButton : FKey(FName(*ButtonName));
+	if (!bValidButton || !bValidCount ||
+		(Button != EKeys::LeftMouseButton && Button != EKeys::RightMouseButton &&
+			!AcInputActionCatalog::IsAuxiliaryMouseButton(Button)) ||
 		(Count != 1.0 && Count != 2.0) ||
-		(Count == 2.0 && (ButtonName != TEXT("left") || DeltaX != 0.0 || DeltaY != 0.0)))
+		(Count == 2.0 && (Button != EKeys::LeftMouseButton || DeltaX != 0.0 || DeltaY != 0.0)))
 	{
-		OutError = TEXT("press needs button=left|right and count=1|2; a double click must be left and cannot drag");
+		OutError = TEXT("press needs left, right, MiddleMouseButton, ThumbMouseButton or ThumbMouseButton2; ")
+			TEXT("count must be 1 or 2, and a double click must be left and cannot drag");
 		return false;
 	}
-	const FKey Button = ButtonName == TEXT("right") ? EKeys::RightMouseButton : EKeys::LeftMouseButton;
 	const TSharedRef<FJsonObject> Json = OutResult.Json.ToSharedRef();
 	FSlateApplication& Slate = FSlateApplication::Get();
 	if (!CanIsolateSlatePointer(Slate, TEXT("press"), OutError))

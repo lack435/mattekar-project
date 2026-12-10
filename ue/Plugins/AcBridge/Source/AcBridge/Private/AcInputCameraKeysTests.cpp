@@ -35,25 +35,34 @@ bool FAcInputCameraKeysTest::RunTest(const FString& Parameters)
 	const int32 Away = FAcBridgeInputTestAccess::AddBinding(*Input, TEXT("camera.move_away"), EKeys::Add);
 	const int32 Default = FAcBridgeInputTestAccess::AddBinding(*Input, TEXT("camera.view_default"), EKeys::NumPadZero);
 	const int32 Down = FAcBridgeInputTestAccess::AddBinding(*Input, TEXT("camera.look_down"), EKeys::NumPadFive);
+	const int32 FirstPerson = FAcBridgeInputTestAccess::AddBinding(*Input, TEXT("camera.first_person"), EKeys::Decimal);
 	const float StartPitch = Input->GetCameraPitchDeg();
 	const float StartArm = Input->GetCameraArmLengthCm();
 
 	FAcBridgeInputTestAccess::Press(*Input, Up);
 	FAcBridgeInputTestAccess::TickHeldCameraKeys(*Input, 0.1f);
-	TestTrue(TEXT("a held key tilts the camera up"), Input->GetCameraPitchDeg() > StartPitch);
+	TestTrue(TEXT("Num 8 raises the camera and aims it down toward the player"), Input->GetCameraPitchDeg() < StartPitch);
 	FAcBridgeInputTestAccess::TickHeldCameraKeys(*Input, 10.0f);
-	const float Highest = Input->GetCameraPitchDeg();
+	const float Steepest = Input->GetCameraPitchDeg();
 	FAcBridgeInputTestAccess::TickHeldCameraKeys(*Input, 1.0f);
-	TestEqual(TEXT("as far as the mouse can"), Input->GetCameraPitchDeg(), Highest);
+	TestEqual(TEXT("as far as the mouse can"), Input->GetCameraPitchDeg(), Steepest);
 	FAcBridgeInputTestAccess::Release(*Input, Up);
 	FAcBridgeInputTestAccess::TickHeldCameraKeys(*Input, 1.0f);
-	TestEqual(TEXT("and stops when let go"), Input->GetCameraPitchDeg(), Highest);
+	TestEqual(TEXT("and stops when let go"), Input->GetCameraPitchDeg(), Steepest);
 
 	FAcBridgeInputTestAccess::Press(*Input, Right);
 	FAcBridgeInputTestAccess::TickHeldCameraKeys(*Input, 0.5f);
 	FAcBridgeInputTestAccess::Release(*Input, Right);
 	float OrbitYaw = 0.0f;
-	TestTrue(TEXT("turning right orbits the camera"), Input->ConsumeCameraOrbitRotation(OrbitYaw) && OrbitYaw > 0.0f);
+	TestTrue(TEXT("Num 6 orbits right and aims left"), Input->ConsumeCameraOrbitRotation(OrbitYaw) && OrbitYaw < 0.0f);
+	FAcBridgeInputTestAccess::Press(*Input, FirstPerson);
+	FAcBridgeInputTestAccess::Release(*Input, FirstPerson);
+	FAcBridgeInputTestAccess::Press(*Input, Right);
+	FAcBridgeInputTestAccess::TickHeldCameraKeys(*Input, 0.5f);
+	FAcBridgeInputTestAccess::Release(*Input, Right);
+	TestTrue(TEXT("in first person Num 6 aims right"), Input->ConsumeCameraOrbitRotation(OrbitYaw) && OrbitYaw > 0.0f);
+	FAcBridgeInputTestAccess::Press(*Input, FirstPerson);
+	FAcBridgeInputTestAccess::Release(*Input, FirstPerson);
 
 	FAcBridgeInputTestAccess::Press(*Input, Away);
 	FAcBridgeInputTestAccess::TickHeldCameraKeys(*Input, 0.5f);
@@ -72,8 +81,7 @@ bool FAcInputCameraKeysTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// #7159: the Remastered mouse-look pitch sign. With Mattekar's invert off, moving the mouse up (Enhanced Input's
-// Mouse2D Y is positive up) tilts the camera the way the held tilt-up key does; the invert reverses it.
+// #7159: the Remastered mouse-look pitch sign. Mouse2D Y is positive up; the invert reverses it.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcInputRemasteredLookPitchSignTest,
 	"Mattekar.Input.RemasteredLookPitchSign",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -400,7 +408,7 @@ bool FAcInputAlternateCameraTest::RunTest(const FString& Parameters)
 	Access::Press(*Input, Alternate);
 	TestFalse(TEXT("holding it takes Left from the turn"), Access::IsBindingActive(*Input, TurnLeft));
 	Access::TickHeldCameraKeys(*Input, 0.5f);
-	TestTrue(TEXT("Left turns the camera left"), Input->ConsumeCameraOrbitRotation(OrbitYaw) && OrbitYaw < 0.0f);
+	TestTrue(TEXT("Left orbits the camera left and aims right"), Input->ConsumeCameraOrbitRotation(OrbitYaw) && OrbitYaw > 0.0f);
 	Input->NotifyPhysicalKeyReleased(EKeys::Left);
 	Input->NotifyPhysicalKeyPressed(EKeys::Left);
 	Access::Press(*Input, TurnLeft);
@@ -408,7 +416,7 @@ bool FAcInputAlternateCameraTest::RunTest(const FString& Parameters)
 	Input->NotifyPhysicalKeyReleased(EKeys::Left);
 	Input->NotifyPhysicalKeyPressed(EKeys::Up);
 	Access::TickHeldCameraKeys(*Input, 0.5f);
-	TestTrue(TEXT("Up raises the camera"), Input->GetCameraPitchDeg() > StartPitch);
+	TestTrue(TEXT("Up raises the camera and aims down"), Input->GetCameraPitchDeg() < StartPitch);
 	Input->NotifyPhysicalKeyReleased(EKeys::Up);
 
 	Input->NotifyPhysicalKeyPressed(EKeys::Left);
@@ -455,7 +463,7 @@ bool FAcInputCameraViewsTest::RunTest(const FString& Parameters)
 	UAcBridgeInput* Input = NewObject<UAcBridgeInput>(GetTransientPackage());
 	const int32 FirstPerson = FAcBridgeInputTestAccess::AddBinding(*Input, TEXT("camera.first_person"), EKeys::Decimal);
 	const int32 Map = FAcBridgeInputTestAccess::AddBinding(*Input, TEXT("camera.map_view"), AcInputKeys::NumPadEnter);
-	const int32 Up = FAcBridgeInputTestAccess::AddBinding(*Input, TEXT("camera.rotate_up"), EKeys::NumPadEight);
+	const int32 Tilt = FAcBridgeInputTestAccess::AddBinding(*Input, TEXT("camera.rotate_down"), EKeys::NumPadTwo);
 	const int32 Down = FAcBridgeInputTestAccess::AddBinding(*Input, TEXT("camera.look_down"), EKeys::NumPadFive);
 	const int32 Wheel = FAcBridgeInputTestAccess::AddZoomBinding(*Input);
 	const auto Tap = [Input](int32 Binding)
@@ -480,10 +488,10 @@ bool FAcInputCameraViewsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("first person"), IsView(EAcCameraView::FirstPerson));
 	TestEqual(TEXT("looking level"), Input->GetCameraPitchDeg(), 0.0f);
 	TestTrue(TEXT("the way the character faces"), Input->ConsumeCameraRecenter());
-	FAcBridgeInputTestAccess::Press(*Input, Up);
+	FAcBridgeInputTestAccess::Press(*Input, Tilt);
 	FAcBridgeInputTestAccess::TickHeldCameraKeys(*Input, 10.0f);
-	FAcBridgeInputTestAccess::Release(*Input, Up);
-	TestTrue(TEXT("first person looks further up than the follow view"), Input->GetCameraPitchDeg() > 25.0f);
+	FAcBridgeInputTestAccess::Release(*Input, Tilt);
+	TestTrue(TEXT("Num 2 in first person can look further up than the follow view"), Input->GetCameraPitchDeg() > 25.0f);
 	FAcBridgeInputTestAccess::Trigger(*Input, Wheel, 1.0f);
 	TestTrue(TEXT("the wheel in stays there"), IsView(EAcCameraView::FirstPerson));
 	Tap(FirstPerson);
@@ -700,9 +708,8 @@ bool FAcInputNumPadEnterTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// #3699: mouse-look rebinds to a mouse-look button (right, middle, side; no modifiers), those buttons are
-// mouse-look's alone, a saved profile that breaks either rule is repaired, and the input layer knows which
-// buttons look.
+// Mouse-look accepts an unmodified right, middle or side button. Right remains reserved for mouse-look;
+// other actions can claim middle and side buttons through normal conflict handling (#3699, #7634).
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcInputMouseLookButtonsTest,
 	"Mattekar.Input.MouseLookButtons",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -733,7 +740,7 @@ bool FAcInputMouseLookButtonsTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("nor a modified button"), Assign(TEXT("camera.look"), Button(EKeys::MiddleMouseButton, true)));
 	TestFalse(TEXT("the right button, off mouse-look, is still not another action's"),
 		Assign(TEXT("ui.inventory"), Button(EKeys::RightMouseButton)));
-	TestFalse(TEXT("nor is the middle button"), Assign(TEXT("ui.inventory"), Button(EKeys::MiddleMouseButton)));
+	TestTrue(TEXT("the middle button binds when free"), Assign(TEXT("ui.inventory"), Button(EKeys::MiddleMouseButton)));
 	TestTrue(TEXT("the left button still binds"), Assign(TEXT("ui.inventory"), Button(EKeys::LeftMouseButton)));
 
 	FAcInputBindingSet Saved;
@@ -745,8 +752,8 @@ bool FAcInputMouseLookButtonsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a saved profile that breaks the rules is repaired"), Saved.ValidateAndRepair());
 	TestTrue(TEXT("back to the right button for mouse-look"), Saved.Find(TEXT("camera.look"),
 		EAcInputBindingDevice::KeyboardMouse, EAcInputBindingSlot::Primary)->Key == EKeys::RightMouseButton);
-	TestTrue(TEXT("and the World Map's own key"), Saved.Find(TEXT("ui.map"),
-		EAcInputBindingDevice::KeyboardMouse, EAcInputBindingSlot::Primary)->Key == EKeys::M);
+	TestTrue(TEXT("the World Map keeps its valid side button"), Saved.Find(TEXT("ui.map"),
+		EAcInputBindingDevice::KeyboardMouse, EAcInputBindingSlot::Primary)->Key == EKeys::ThumbMouseButton2);
 
 	UAcBridgeInput* Input = NewObject<UAcBridgeInput>(GetTransientPackage());
 	FAcInputBindingSet Classic;

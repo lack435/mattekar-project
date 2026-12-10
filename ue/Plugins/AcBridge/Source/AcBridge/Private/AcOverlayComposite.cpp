@@ -20,6 +20,7 @@
 #include "AcHudVisibility.h"
 #include "AcLobbyDomain.h"
 #include "AcRetailUiDomain.h"
+#include "AcRetailWindowSurface.h"
 #include "AcUiPanelRegistry.h"
 #include "AcFrameContext.h"
 
@@ -206,8 +207,8 @@ void UAcOverlayComposite::UpdateNativeOverlay(UAcLobbyDomain& Lobby)
 			const bool bRetailUi = RetailUi && RetailUi->IsHosting();
 			if (!bRetailUi)
 			{
-				// Only the retail UI takes a plugin's replayed input: leaving it lets go of what it still holds.
-				ReleasePluginInput();
+				// A posted pointer can only act on the retail UI. Text focus belongs to either view.
+				ReleasePluginInput(false);
 			}
 			if (!PluginInputQueue->Append(Keys))
 			{
@@ -222,7 +223,9 @@ void UAcOverlayComposite::UpdateNativeOverlay(UAcLobbyDomain& Lobby)
 					ReplayDeclinedKey(Key.Message, Key.VirtualKey, Key.LParam);
 					return false;
 				}
-				if (ReplayPluginInput(Key.Message, Key.VirtualKey, Key.LParam, bRetailUi))
+				const bool bTyping = Input->IsGameTextEntryFocused() ||
+					(bRetailUi && UAcRetailWindowSurface::IsFocusedKeyboardEdit());
+				if (ReplayPluginInput(Key.Message, Key.VirtualKey, Key.LParam, bRetailUi, bTyping, *Input))
 				{
 					return false;
 				}

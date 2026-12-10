@@ -66,13 +66,16 @@ static bool IsKeyHeldForGate(const APlayerController& PlayerController, const FK
 
 bool UAcBridgeInput::HasActionPressed(FName ActionId) const
 {
-	return PressedActions.HasPress(ActionId, GFrameCounter);
+	return PressedActions.HasPress(ActionId, GFrameCounter) || DecalPressedActions.HasPress(ActionId, GFrameCounter);
 }
 
 bool UAcBridgeInput::ConsumeActionPressed(FName ActionId,
-	double* OutSourceSeconds)
+	double* OutSourceSeconds, bool bAllowPlayerInput)
 {
-	if (!PressedActions.Consume(ActionId, GFrameCounter, OutSourceSeconds))
+	// Coalesce a physical press and a plugin press of the same action in one frame.
+	const bool bPluginPressed = DecalPressedActions.Consume(ActionId, GFrameCounter, OutSourceSeconds);
+	const bool bPlayerPressed = bAllowPlayerInput && PressedActions.Consume(ActionId, GFrameCounter, OutSourceSeconds);
+	if (!bPluginPressed && !bPlayerPressed)
 	{
 		return false;
 	}

@@ -803,6 +803,7 @@ bool UAcBridgeInput::UpdateEjectedViewport(float /*DeltaTime*/)
 void UAcBridgeInput::Tick()
 {
 	PressedActions.DiscardBefore(GFrameCounter);
+	DecalPressedActions.DiscardBefore(GFrameCounter);
 	if (UsesNativeGameplayInput())
 	{
 		OriginalViewCamera.ObserveFrame(static_cast<float>(FApp::GetDeltaTime()));

@@ -1135,23 +1135,21 @@ void UAcActionBarDomain::HandleShortcutKeys()
 	{
 		return;
 	}
-	if (FSlateApplication::IsInitialized())
-	{
-		const TSharedPtr<SWidget> Focused = FSlateApplication::Get().GetKeyboardFocusedWidget();
-		if (Focused.IsValid() && Focused->GetTypeAsString().Contains(TEXT("EditableText")))
-		{
-			return;
-		}
-	}
 	UAcBridgeInput* Input = Subsystem->GetInputSource();
 	if (Input == nullptr)
 	{
 		return;
 	}
+	const TSharedPtr<SWidget> Focused = FSlateApplication::IsInitialized()
+		? FSlateApplication::Get().GetKeyboardFocusedWidget() : nullptr;
+	const bool bAllowPlayerInput = !Focused || !Focused->GetTypeAsString().Contains(TEXT("EditableText"));
+	const auto ConsumeShortcut = [Input, bAllowPlayerInput](FName Action)
+	{
+		return Input->ConsumeActionPressed(Action, nullptr, bAllowPlayerInput);
+	};
 	for (int32 Index = 0; Index < 9; ++Index)
 	{
-		if (Input->ConsumeActionPressed(
-			FName(*FString::Printf(TEXT("action_bar.%d"), Index + 1))))
+		if (ConsumeShortcut(FName(*FString::Printf(TEXT("action_bar.%d"), Index + 1))))
 		{
 			// #2590 PR5: the key's cell (in the split view a gap casts nothing).
 			ActionBarWidget->CastKeySlot(Index);
@@ -1173,7 +1171,7 @@ void UAcActionBarDomain::HandleShortcutKeys()
 	};
 	for (const FSpellTabKey& Key : TabKeys)
 	{
-		if (Input->ConsumeActionPressed(Key.ActionId))
+		if (ConsumeShortcut(Key.ActionId))
 		{
 			StepSpellTab(Key.Step);
 			return;
@@ -1185,35 +1183,35 @@ void UAcActionBarDomain::HandleShortcutKeys()
 	{
 		for (int32 Slot = 0; Slot < AcInputActionCatalog::SpellBarSlotKeysPerTab; ++Slot)
 		{
-			if (Input->ConsumeActionPressed(AcInputActionCatalog::SpellBarSlotKeyId(Tab, Slot)))
+			if (ConsumeShortcut(AcInputActionCatalog::SpellBarSlotKeyId(Tab, Slot)))
 			{
 				CastSpellBarSlotKey(Tab, Slot);
 				return;
 			}
 		}
 	}
-	if (Input->ConsumeActionPressed(TEXT("spell.select_previous")))
+	if (ConsumeShortcut(TEXT("spell.select_previous")))
 	{
 		StepSpellSelectionByKey(false);
 		return;
 	}
-	if (Input->ConsumeActionPressed(TEXT("spell.select_next")))
+	if (ConsumeShortcut(TEXT("spell.select_next")))
 	{
 		StepSpellSelectionByKey(true);
 		return;
 	}
 	// #3698: retail's CombatFirstSpell / CombatLastSpell, on the same window.
-	if (Input->ConsumeActionPressed(TEXT("spell.select_first")))
+	if (ConsumeShortcut(TEXT("spell.select_first")))
 	{
 		SelectEndSpellByKey(false);
 		return;
 	}
-	if (Input->ConsumeActionPressed(TEXT("spell.select_last")))
+	if (ConsumeShortcut(TEXT("spell.select_last")))
 	{
 		SelectEndSpellByKey(true);
 		return;
 	}
-	if (Input->ConsumeActionPressed(TEXT("spell.cast_selected")))
+	if (ConsumeShortcut(TEXT("spell.cast_selected")))
 	{
 		CastSelectedSpellByKey();
 	}

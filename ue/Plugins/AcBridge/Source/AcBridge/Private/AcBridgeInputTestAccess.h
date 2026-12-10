@@ -89,6 +89,17 @@ struct FAcBridgeInputTestAccess
 		Input.NotifyApplicationActivationChanged(bActive);
 	}
 
+	/** Model a mouse-down already delivered to the viewport through the preprocessor. */
+	static FAcGameInputPreprocessor& RecordForwardedMousePress(UAcBridgeInput& Input, const FKey& Button)
+	{
+		if (!Input.GamePreprocessor)
+		{
+			Input.GamePreprocessor = MakeShared<FAcGameInputPreprocessor>(&Input);
+		}
+		Input.GamePreprocessor->ForwardedMouseButtons.Add(Button);
+		return *Input.GamePreprocessor;
+	}
+
 	static FString DescribeSuppression(const UAcBridgeInput& Input)
 	{
 		return Input.DescribeGameplayInputSuppression();

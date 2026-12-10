@@ -8,20 +8,19 @@
 #include "ac_decal_overlay.h"
 
 class FSlateApplication;
+class UAcBridgeInput;
 struct FGeometry;
 
 /**
  * #7045: a Decal plugin's own posted input on the native backend. Stock acclient's window procedure takes a message a
  * plugin posts to the game window as it takes the player's, so a plugin such as Mag-Tools drives the retail UI by
- * posting clicks and keys. In Original View UE replays them through Slate as the player's input, at the overlay
- * pixel a pointer message names. This is what UE holds of them between messages.
+ * posting clicks and text. Original View replays the clicks at the overlay pixel the message names, and either
+ * view replays typing into an edit in the game's viewport. This is what UE holds of them between messages.
  */
 struct FAcPluginInputState
 {
-	/** The plugin's posted Shift, Control and Alt: the posted keys type with these, as the sidecar translates them. */
-	bool bShiftDown = false;
-	bool bControlDown = false;
-	bool bAltDown = false;
+	/** The plugin's posted Shift, Control and Alt, with left and right held separately. */
+	TSet<uint32> HeldModifiers;
 	/** The keys and buttons Slate holds pressed from a replay: each one's release reaches Slate however focus moved. */
 	TSet<uint32> SlateKeys;
 	TSet<FKey> SlateButtons;
@@ -43,15 +42,14 @@ void AcReplayPluginPointer(FSlateApplication& SlateApp, const FGeometry& Overlay
 TCHAR AcPluginKeyCharacter(uint32 VirtualKey, uint32 LParam, const FAcPluginInputState& State, bool bCapsLock);
 
 /**
- * Tracks a plugin's posted key. When bTyping a press goes to Slate's keyboard focus with the character it types; the
- * release of a key Slate holds goes there too. Returns whether the press went to Slate instead of the key bindings (a
- * release always reaches the bindings as well).
+ * An edit gets text keys and unbound edit commands. Returns whether Slate owns this key, including its repeats
+ * and release after focus moves.
  */
 bool AcReplayPluginKey(FSlateApplication& SlateApp, uint32 Message, uint32 VirtualKey, uint32 LParam,
-	FAcPluginInputState& State, bool bTyping);
+	FAcPluginInputState& State, bool bTyping, UAcBridgeInput& Input);
 
-/** Lets go of everything the plugin holds: Slate's replayed keys and buttons, and its modifiers. */
-void AcReleasePluginInput(FSlateApplication& SlateApp, FAcPluginInputState& State);
+/** Release replayed pointer buttons and optionally Slate's replayed keys and the plugin's modifiers. */
+void AcReleasePluginInput(FSlateApplication& SlateApp, FAcPluginInputState& State, bool bReleaseKeyboard = true);
 
 /**
  * #7090: stock acclient takes a plugin's posted messages one at a time, each one's effect in place before the next, so

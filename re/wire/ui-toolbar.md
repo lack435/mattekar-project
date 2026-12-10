@@ -340,11 +340,13 @@ meter); the translucent parts show the world behind each.
 - **Shortcuts**: the item-shortcut snapshot (slots 0..17) fills the 18 lists in the order above, each with its slot's
   number, ghosted while the player is in magic mode and the empty art on an empty slot. A press on a slot selects its
   item and a click (released over the same slot) uses it, through Mattekar's item-shortcut domain, which leaves the
-  shortcuts inactive in magic mode as retail does. Live on the retail client, a shortcut dragged off its slot was
-  selected, removed and not used.
-- **Drags**, as "Shortcuts" above has them: one carried item from the Inventory onto a slot replaces its shortcut, a
-  displaced item going to the first empty slot to the right (refused while another shortcut edit is under way); a
-  shortcut onto another slot swaps the two; a shortcut let go where nothing takes it is removed (Escape keeps it); an
+  shortcuts inactive in magic mode as retail does. A pending target mode can pick the player's own ID from a
+  main-pack shortcut. Live on the retail client, dragging a shortcut off its slot selected and removed it without
+  activating it.
+- **Drags**, as "Shortcuts" above has them: one carried item from the Inventory onto a slot replaces its shortcut.
+  On the native backend the main pack can fill a slot with the player's own ID. A displaced item goes to the
+  first empty slot to the right (refused while another shortcut edit is under way); a shortcut onto another slot
+  swaps the two; a shortcut let go where nothing takes it is removed (Escape keeps it); an
   item on the Inventory button goes to the main pack (`PlaceInBackpack`, or an open container's picked up into the
   player) carrying the selected stack's split as `AttemptToPlaceInContainer` does: a split stack in a pack splits that
   many off to the main pack's end, a split stack in the open container has that many taken into the player's packs, and

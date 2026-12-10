@@ -578,11 +578,11 @@ namespace AcCore
 	{
 		const FPublicWeenieDesc* Source = SourceId ? FindDescription(State, SourceId) : nullptr;
 		const FPublicWeenieDesc* Target = TargetId ? FindDescription(State, TargetId) : nullptr;
-		if (!Source || !Target)
+		const uint32_t PlayerId = State.GetPlayerId();
+		if (!Source || !TargetId || (!Target && TargetId != PlayerId))
 		{
 			return std::nullopt;
 		}
-		const uint32_t PlayerId = State.GetPlayerId();
 		const auto IsOwned = [&State, PlayerId](uint32_t Id) { return Id == PlayerId || State.IsItemOwned(Id); };
 		return CheckTargetedItemUse(PlayerId, {SourceId, Source, IsOwned(SourceId)},
 			{TargetId, Target, IsOwned(TargetId), IsInTrade(State, TargetId, Salvage)}) == ECraftTargetRefusal::None;

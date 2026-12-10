@@ -70,6 +70,7 @@ public:
 	void HandleChoiceAdjustment(FName SettingId, int32 Delta);
 	void BeginBindingCapture(FName ActionId, EAcInputBindingDevice Device,
 		EAcInputBindingSlot BindingSlotValue);
+	bool IsCapturingBinding() const { return BindingCapture.bActive; }
 	bool HasCertificationLayout() const;
 	bool IsCertificationLayoutContainedInSafeZone() const;
 	bool AreCertificationActionsVisible() const;

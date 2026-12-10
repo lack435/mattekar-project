@@ -22,6 +22,10 @@ namespace AcInventoryHelpers
 {
 	/** The bridge's structural item records as the UI's items (the inventory's, the open container's, a trade's). */
 	TArray<FAcUiInventoryItem> CopyUiInventoryItems(const TArray<FAcInventoryNodeState>& Nodes);
+	/** The player IID with the backpack artwork used by the inventory pack column and self shortcut. */
+	FAcUiInventoryItem MakeMainPackItem(const UAcUiInventoryModel& Model);
+	/** The single item or main-pack alias a drag offers to an item shortcut. */
+	uint32 ShortcutDropObject(const UDragDropOperation* Operation);
 	/** Retail's pickup sound for an item lifted into a drag (an item slot's, the paper doll figure's). */
 	void PlayPickupCue(UWorld* World);
 	/**

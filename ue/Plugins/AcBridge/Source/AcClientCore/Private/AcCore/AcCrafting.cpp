@@ -9,6 +9,7 @@ namespace AcCore
 	static constexpr uint32_t WieldedUse = 0x04;
 	static constexpr uint32_t ContainedUse = 0x08;
 	static constexpr uint32_t ViewedOrRemoteUse = 0x30;
+	static constexpr uint32_t CreatureItemType = 0x10;
 	static constexpr uint32_t ManaStone = 0x00080000;
 	static constexpr uint32_t SalvageBag = 0x40000000;
 	static constexpr uint32_t RetainedFlag = 0x01000000;
@@ -26,12 +27,12 @@ namespace AcCore
 	ECraftTargetRefusal CheckTargetedItemUse(uint32_t PlayerId, const FCraftTargetObject& Source,
 		const FCraftTargetObject& Target)
 	{
-		if (!Source.Id || !Source.Description || !Target.Id || !Target.Description)
+		const bool bSelf = Target.Id == PlayerId;
+		if (!Source.Id || !Source.Description || !Target.Id || (!Target.Description && !bSelf))
 		{
 			return ECraftTargetRefusal::MissingObject;
 		}
 		const uint32_t Useability = Source.Description->Useability;
-		const bool bSelf = Target.Id == PlayerId;
 		const uint32_t TargetUse = Useability >> 16;
 		const bool bCanTargetSelf = (TargetUse & SelfUse) != 0;
 		if (!Source.bOwned)
@@ -63,7 +64,13 @@ namespace AcCore
 		{
 			return ECraftTargetRefusal::CannotTargetSelf;
 		}
-		return (Source.Description->TargetType & Target.Description->ItemType) ?
+		// The login identifies the local player even before its public object description is available.
+		uint32_t TargetType = Target.Description ? Target.Description->ItemType : 0;
+		if (bSelf && !TargetType)
+		{
+			TargetType = CreatureItemType;
+		}
+		return (Source.Description->TargetType & TargetType) ?
 			ECraftTargetRefusal::None : ECraftTargetRefusal::IncompatibleType;
 	}
 
@@ -78,9 +85,15 @@ namespace AcCore
 
 		const FUseWithTarget Use{Source.Id, Target.Id};
 		const FPublicWeenieDesc& Tool = *Source.Description;
-		const FPublicWeenieDesc& Item = *Target.Description;
-		if ((Tool.ItemType & ManaStone) && !(Tool.Effects & 1))
+		const bool bDrainMana = (Tool.ItemType & ManaStone) && !(Tool.Effects & 1);
+		const bool bConfirmSalvage = (Tool.ItemType & SalvageBag) && !bUseCraftSuccessDialog;
+		if (!Target.Description && (bDrainMana || bConfirmSalvage))
 		{
+			return ECraftTargetRefusal::MissingObject;
+		}
+		if (bDrainMana)
+		{
+			const FPublicWeenieDesc& Item = *Target.Description;
 			if (Item.DescriptionFlags & RetainedFlag)
 			{
 				return ECraftTargetRefusal::CannotDrainRetained;
@@ -88,8 +101,9 @@ namespace AcCore
 			return FLocalCraftConfirmation{Use, "\nAre you sure you want to attempt to destroy your " +
 				Item.Name.Text + " and drain its mana into this stone?"};
 		}
-		if ((Tool.ItemType & SalvageBag) && !bUseCraftSuccessDialog)
+		if (bConfirmSalvage)
 		{
+			const FPublicWeenieDesc& Item = *Target.Description;
 			std::string SourceName = Tool.Name.Text;
 			constexpr char FullBagMarker[] = " (100)";
 			for (size_t Position = SourceName.find(FullBagMarker); Position != std::string::npos;

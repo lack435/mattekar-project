@@ -20,6 +20,8 @@ public sealed class PackRunner
     private static readonly Regex MarkRx = new(
         @"^\[ACPACK\] phase=(\d+)/(\d+) step=(\S+) status=(start|ok|fail) elapsed=(\d+)",
         RegexOptions.Compiled);
+    private static readonly Regex InputFingerprintRx = new(
+        @"^\[ACPACK\] input_fingerprint ([0-9a-f]{64}:[0-9a-f]{64})$", RegexOptions.Compiled);
     private const string ExportFailurePrefix = "[cookless] export step failed: ";
     private const string DatWarningPrefix = "[ACPACK] dat_warning ";
     private const string DatErrorPrefix = "[ACPACK] dat_error ";
@@ -37,6 +39,7 @@ public sealed class PackRunner
 
     internal int MissingLandblocks { get; private set; }
     internal string? DatError { get; private set; }
+    internal string? InputFingerprint { get; private set; }
     private Process? _proc;
 
     /// <summary>Resolve the single DAT-to-Local content processor.</summary>
@@ -55,6 +58,7 @@ public sealed class PackRunner
     {
         MissingLandblocks = 0;
         DatError = null;
+        InputFingerprint = null;
         // Absolutize before setting WorkingDirectory: a relative tools path would
         // otherwise re-resolve against the new cwd and double the prefix.
         toolsDir = Path.GetFullPath(toolsDir);
@@ -95,6 +99,11 @@ public sealed class PackRunner
                 else
                 {
                     OnLine(line);
+                    Match fingerprint = InputFingerprintRx.Match(line);
+                    if (fingerprint.Success)
+                    {
+                        InputFingerprint = fingerprint.Groups[1].Value;
+                    }
                     if (line.StartsWith(DatErrorPrefix, StringComparison.Ordinal))
                     {
                         DatError = line[DatErrorPrefix.Length..];

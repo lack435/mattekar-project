@@ -120,14 +120,9 @@ public:
 #endif
 	}
 
-	/**
-	 * #6686: the native sidecar returned a key UE forwarded while Decal held the keyboard, because no Decal sink
-	 * ate it. Retail Decal passes such a key on to the game window, so the game gets the press UE held back.
-	 * Message, VirtualKey and LParam are the posted-key ring's fields (AcDecal::ReturnedKeyboardBase envelope).
-	 */
-	/** #7045: a plugin's posted pointer message, or its key while bRetailUi and a retail box has the keyboard, goes
-	 *  through Slate as the player's would, untouched by this preprocessor. Returns whether a key press went there. */
-	bool ReplayPluginInput(uint32 Message, uint32 WParam, uint32 LParam, bool bRetailUi)
+	/** #7045: posted pointer messages and text go through Slate, untouched by this preprocessor. */
+	bool ReplayPluginInput(uint32 Message, uint32 WParam, uint32 LParam, bool bRetailUi, bool bTyping,
+		UAcBridgeInput& Input)
 	{
 #if PLATFORM_WINDOWS
 		const UAcOverlayComposite* S = Owner.Get();
@@ -145,27 +140,31 @@ public:
 			}
 			return false;
 		}
-		return AcReplayPluginKey(SlateApp, Message, WParam, LParam, PluginInput,
-			bRetailUi && UAcRetailWindowSurface::IsFocusedKeyboardEdit());
+		return AcReplayPluginKey(SlateApp, Message, WParam, LParam, PluginInput, bTyping, Input);
 #else
 		(void)Message;
 		(void)WParam;
 		(void)LParam;
 		(void)bRetailUi;
+		(void)bTyping;
+		(void)Input;
 		return false;
 #endif
 	}
 	/** Lets go of whatever a plugin's replayed input holds in Slate (the ring reset, or the world went away). */
-	void ReleasePluginInput()
+	void ReleasePluginInput(bool bReleaseKeyboard = true)
 	{
 #if PLATFORM_WINDOWS
 		if (FSlateApplication::IsInitialized())
 		{
 			TGuardValue<bool> ReplayGuard(bReplaying, true);
-			AcReleasePluginInput(FSlateApplication::Get(), PluginInput);
+			AcReleasePluginInput(FSlateApplication::Get(), PluginInput, bReleaseKeyboard);
 		}
+#else
+		(void)bReleaseKeyboard;
 #endif
 	}
+	/** #6686: the sidecar returned a physical key it declined, so the game gets the press UE held back. */
 	void ReplayDeclinedKey(uint32 Message, uint32 VirtualKey, uint32 LParam)
 	{
 #if PLATFORM_WINDOWS
@@ -912,17 +911,18 @@ bool UAcOverlayComposite::TakesPointerPressAt(const FVector2D& ScreenPosition, c
 #endif
 }
 
-void UAcOverlayComposite::ReleasePluginInput()
+void UAcOverlayComposite::ReleasePluginInput(bool bReleaseKeyboard)
 {
 	if (OverlayInputPre.IsValid())
 	{
-		OverlayInputPre->ReleasePluginInput();
+		OverlayInputPre->ReleasePluginInput(bReleaseKeyboard);
 	}
 }
 
-bool UAcOverlayComposite::ReplayPluginInput(uint32 Message, uint32 WParam, uint32 LParam, bool bRetailUi)
+bool UAcOverlayComposite::ReplayPluginInput(uint32 Message, uint32 WParam, uint32 LParam, bool bRetailUi, bool bTyping,
+	UAcBridgeInput& Input)
 {
-	return OverlayInputPre.IsValid() && OverlayInputPre->ReplayPluginInput(Message, WParam, LParam, bRetailUi);
+	return OverlayInputPre.IsValid() && OverlayInputPre->ReplayPluginInput(Message, WParam, LParam, bRetailUi, bTyping, Input);
 }
 
 void UAcOverlayComposite::ReplayDeclinedKey(uint32 Message, uint32 VirtualKey, uint32 LParam)

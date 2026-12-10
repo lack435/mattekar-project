@@ -87,6 +87,7 @@ static constexpr FNativeKeyboardAction NativeKeyboardActions[] = {
 	{5, 0x3A, TEXT("camera.first_person")},
 	{5, 0x3B, TEXT("camera.look_down")},
 	{5, 0x3C, TEXT("camera.map_view")},
+	{5, 0x3D, TEXT("camera.look")},
 	{5, 0x3E, TEXT("camera.alternate_mode")},
 	{0x10000002, 0x1000005A, TEXT("combat.toggle")},
 	{0x10000003, 0x1000005B, TEXT("combat.power_decrease")},
@@ -169,7 +170,7 @@ bool FAcRetailKeyboardWorldBindingTest::RunTest(const FString& Parameters)
 	const FAcOriginalViewKeymap Factory;
 	const FName World = FindKeyboardAction(AcRetailInputMap::UiCommands, 0x10000016);
 	TestEqual(TEXT("the World panel row edits the routed binding"), World, FName(TEXT("ui.map")));
-	TestTrue(TEXT("the World panel row can be rebound"), FAcOriginalViewKeymap::IsEditable(World));
+	TestTrue(TEXT("the World panel row can be rebound"), FAcOriginalViewKeymap::IsEditable(World, 0));
 	const FAcInputChord* Chord = Factory.Find(World, 0);
 	TestTrue(TEXT("the World panel row displays F10"), Chord && Chord->Key == EKeys::F10);
 	TestEqual(TEXT("the separate Map page row does not alias the World shortcut"),
@@ -209,8 +210,7 @@ static void AddKeyboardCommand(TArray<FAcRetailListRow>& Rows, const IAcOriginal
 	Row.TemplateKey = AcRetailKeyboard::Command;
 	AddKeyboardLabel(Row, Row.TemplateKey, RetailWindow.ResolveTableText(AcRetailKeyboard::CommandStrings, Command.Label), false);
 	const FName Action = FindKeyboardAction(InputMap, Command.Action);
-	const bool bEditable = FAcOriginalViewKeymap::IsEditable(Action);
-	const int32 RowIndex = Draft.RowActions.Add(bEditable ? Action : NAME_None);
+	const int32 RowIndex = Draft.RowActions.Add(Action);
 	const FAcInputChord FixedChord = FixedAlternateCameraChord(InputMap, Command.Action);
 	static_assert(UE_ARRAY_COUNT(AcRetailKeyboard::MappingSlots) == FAcOriginalViewKeymap::SlotCount);
 	for (int32 Index = 0; Index < FAcOriginalViewKeymap::SlotCount; ++Index)
@@ -224,9 +224,10 @@ static void AddKeyboardCommand(TArray<FAcRetailListRow>& Rows, const IAcOriginal
 		FString Label = Chord && Chord->IsValid() ? Chord->ToShortDisplayString() : FString();
 		if (bCapturing)
 		{
-			Label = TEXT("Press a key");
+			Label = TEXT("Press a key or button");
 		}
-		AddKeyboardLabel(Row, AcRetailKeyboard::MappingSlots[Index], MoveTemp(Label), !bEditable);
+		AddKeyboardLabel(Row, AcRetailKeyboard::MappingSlots[Index], MoveTemp(Label),
+			!FAcOriginalViewKeymap::IsEditable(Action, Index));
 	}
 }
 
@@ -317,6 +318,12 @@ void UAcRetailOptionsDomain::OpenKeyboard()
 		return true;
 	};
 	KeyboardSurface->OnEditCharacter = [](TCHAR) { return true; };
+	KeyboardSurface->SetBindingCaptureQuery([Weak]
+	{
+		const UAcRetailOptionsDomain* Domain = Weak.Get();
+		return Domain && Domain->KeyboardDraft && Domain->KeyboardDraft->CapturedSlot != INDEX_NONE &&
+			!Domain->KeyboardDraft->Replacement;
+	});
 	KeyboardSurface->OnEditKeyUp = [Weak](const FKeyEvent& Event)
 	{
 		if (UAcRetailOptionsDomain* Domain = Weak.Get())
@@ -464,7 +471,8 @@ bool UAcRetailOptionsDomain::HandleKeyboardPress(const FIntPoint& Pixel, bool bC
 		for (int32 Slot = 0; Slot < FAcOriginalViewKeymap::SlotCount; ++Slot)
 		{
 			FIntRect Rect{0, 0, 0, 0};
-			if (!KeyboardWindow->FindListRowFieldRect(List, Row, AcRetailKeyboard::MappingSlots[Slot], Rect) ||
+			if (!FAcOriginalViewKeymap::IsEditable(KeyboardDraft->RowActions[Row], Slot) ||
+				!KeyboardWindow->FindListRowFieldRect(List, Row, AcRetailKeyboard::MappingSlots[Slot], Rect) ||
 				!Rect.Contains(Pixel))
 			{
 				continue;

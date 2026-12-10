@@ -189,9 +189,9 @@ characters). `Local Default` is the explicit binding for manual/editor launches.
 ## Initial action catalog
 
 All editable bindings are account-scoped and local. `Escape`, `Shift+Escape`, and
-`Shift+backtick` are reserved recovery bindings (ADR 0021) and are not editable. Mouse Look
-(#3699) binds only to the right, middle or a side mouse button, without modifiers, and those
-buttons bind to nothing else. On the right button it is the examine-versus-drag gesture the Slate
+  `Shift+backtick` are reserved recovery bindings (ADR 0021) and are not editable. Mouse Look
+  (#3699) binds to the right, middle or a side mouse button, without modifiers. Middle, Mouse 4
+  and Mouse 5 can also bind any action available to keyboard keys. On the right button Mouse Look is the examine-versus-drag gesture the Slate
 preprocessor owns; on another button (retail's middle button) the preprocessor runs the look and a
 right click without a drag examines, as retail's does. Sensitivity and inversion stay configurable.
 In Settings > Controls a binding button's press captures the next control: any key, Delete and

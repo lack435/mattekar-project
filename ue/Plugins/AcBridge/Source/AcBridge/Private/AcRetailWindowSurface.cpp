@@ -1,5 +1,6 @@
 #include "AcRetailWindowSurface.h"
 
+#include "AcInputActionCatalog.h"
 #include "AcAudioDomain.h"
 #include "AcCursorLeasedDragOperation.h"
 #include "AcHudPanel.h"
@@ -357,6 +358,13 @@ FReply UAcRetailWindowSurface::PressWindowButton(const FIntPoint& Pixel)
 
 FReply UAcRetailWindowSurface::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
+	const FKey Button = InMouseEvent.GetEffectingButton();
+	if (AcInputActionCatalog::IsAuxiliaryMouseButton(Button) && IsCapturingBinding() && OnEditKey)
+	{
+		const FKeyEvent KeyEvent(Button, InMouseEvent.GetModifierKeys(), InMouseEvent.GetUserIndex(), false, 0, 0);
+		OnEditKey(KeyEvent);
+		return FReply::Handled();
+	}
 	// A press puts the tooltip away until the pointer next moves.
 	Tooltip.Reset(*this);
 	if (!Window)

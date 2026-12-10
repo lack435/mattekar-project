@@ -33,12 +33,14 @@ FAcOriginalViewKeymap::FAcOriginalViewKeymap()
 	Keys.FindChecked(TEXT("move.strafe_right"))[2] = Right;
 }
 
-bool FAcOriginalViewKeymap::IsEditable(FName Action)
+bool FAcOriginalViewKeymap::IsEditable(FName Action, int32 Slot)
 {
 	const FAcInputActionDefinition* Definition = AcInputActionCatalog::Find(Action);
+	// Retail exposes one Mouse Look binding, in addition to its fixed right-button steering.
 	return Definition && Definition->bRebindable && Definition->bEnhancedInput &&
 		Definition->ValueType == EAcInputValueType::Digital &&
-		Action != AcLegacyViewPrivate::OriginalViewToggleAction && Action != TEXT("camera.look");
+		Action != AcLegacyViewPrivate::OriginalViewToggleAction &&
+		(Action != TEXT("camera.look") || Slot == 0);
 }
 
 const FAcInputChord* FAcOriginalViewKeymap::Find(FName Action, int32 Slot) const
@@ -47,7 +49,7 @@ const FAcInputChord* FAcOriginalViewKeymap::Find(FName Action, int32 Slot) const
 	return Slots && Slot >= 0 && Slot < SlotCount ? &(*Slots)[Slot] : nullptr;
 }
 
-static bool IsOriginalViewKeyboardChordAllowed(FName Action, const FAcInputChord& Chord)
+static bool IsOriginalViewChordAllowed(FName Action, const FAcInputChord& Chord)
 {
 	if (Chord.Key == EKeys::MouseScrollUp || Chord.Key == EKeys::MouseScrollDown)
 	{
@@ -56,7 +58,8 @@ static bool IsOriginalViewKeyboardChordAllowed(FName Action, const FAcInputChord
 	}
 	FName Reserved;
 	return !Chord.Key.IsValid() ||
-		(!Chord.Key.IsGamepadKey() && !Chord.Key.IsMouseButton() && !Chord.Key.IsAnalog() &&
+		(!Chord.Key.IsGamepadKey() && !Chord.Key.IsAnalog() &&
+			(!Chord.Key.IsMouseButton() || AcInputActionCatalog::IsAuxiliaryMouseButton(Chord.Key)) &&
 			Chord.Key != EKeys::G && Chord.Key != EKeys::F7 &&
 			AcInputActionCatalog::IsChordAllowed(Action, Chord) &&
 			!AcInputActionCatalog::IsReservedChord(Chord, Reserved));
@@ -67,8 +70,8 @@ FAcOriginalViewKeymap::EAssignment FAcOriginalViewKeymap::TryAssign(FName Action
 {
 	OutConflictAction = NAME_None;
 	FSlots* Slots = Keys.Find(Action);
-	if (!Slots || Slot < 0 || Slot >= SlotCount || !IsEditable(Action) ||
-		!IsOriginalViewKeyboardChordAllowed(Action, Chord))
+	if (!Slots || Slot < 0 || Slot >= SlotCount || !IsEditable(Action, Slot) ||
+		!IsOriginalViewChordAllowed(Action, Chord))
 	{
 		return EAssignment::Invalid;
 	}

@@ -4,6 +4,7 @@
 #include "AcBridgeSubsystem.h"
 #include "AcHudPanel.h"
 #include "AcPreWorldScreen.h"
+#include "AcRetailWindowSurface.h"
 #include "AcSettingsWidget.h"
 #include "AcUiPanelRegistry.h"
 #include "AcUiWindowManager.h"
@@ -86,6 +87,28 @@ bool AcUiFocusPolicy::IsInsideShellWidget(TSharedPtr<SWidget> Widget)
 			Cast<UAcSettingsWidget>(StaticCastSharedPtr<SObjectWidget>(Widget)->GetWidgetObject()))
 		{
 			return true;
+		}
+	}
+	return false;
+}
+
+bool AcUiFocusPolicy::IsInsideBindingCapture(TSharedPtr<SWidget> Widget)
+{
+	static const FName ObjectWidgetType(TEXT("SObjectWidget"));
+	for (; Widget.IsValid(); Widget = Widget->GetParentWidget())
+	{
+		if (Widget->GetType() != ObjectWidgetType)
+		{
+			continue;
+		}
+		const UUserWidget* Owner = StaticCastSharedPtr<SObjectWidget>(Widget)->GetWidgetObject();
+		if (const UAcSettingsWidget* Settings = Cast<UAcSettingsWidget>(Owner))
+		{
+			return Settings->IsCapturingBinding();
+		}
+		if (const UAcRetailWindowSurface* Surface = Cast<UAcRetailWindowSurface>(Owner))
+		{
+			return Surface->IsCapturingBinding();
 		}
 	}
 	return false;

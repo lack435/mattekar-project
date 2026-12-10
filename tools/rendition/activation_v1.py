@@ -44,6 +44,10 @@ class ActivationError(RuntimeError):
     """A candidate cannot be activated without risking mixed content bytes."""
 
 
+class CandidateMismatch(ActivationError):
+    """Candidate bytes differ from its record before any activation commit."""
+
+
 class RecoveryOutcome(IntEnum):
     NO_LOCAL_CONTENT = 0
     ACTIVE_VALID = 1
@@ -637,11 +641,11 @@ def _validate_sources(record: install_record.InstallRecord, sources: dict[str, P
     table = {entry.relative_name: entry for entry in record.containers + record.loose}
     for name, expected_entry in table.items():
         if sources[name].stat().st_size != expected_entry.bytes:
-            _raise(f"candidate artifact differs from install record: {name}")
+            raise CandidateMismatch(f"candidate artifact differs from install record: {name}")
     if _entry(sources[install_record.ENVELOPE_NAME], install_record.ENVELOPE_NAME) != record.envelope:
-        _raise("candidate envelope differs from install record")
+        raise CandidateMismatch("candidate envelope differs from install record")
     if _entry(sources[install_record.CATALOG_NAME], install_record.CATALOG_NAME) != record.catalog:
-        _raise("candidate catalog differs from install record")
+        raise CandidateMismatch("candidate catalog differs from install record")
 
 
 class _Trustee(ctypes.Structure):
@@ -891,7 +895,7 @@ def activate(local_root: Path, complete_record: install_record.InstallRecord,
             try:
                 artifact.validate_artifact_files(staging, incomplete.artifact_table())
             except artifact.ArtifactError as exc:
-                _raise(f"staged artifact differs from install record: {exc}")
+                raise CandidateMismatch(f"staged artifact differs from install record: {exc}") from exc
             incomplete.bind(
                 (staging / install_record.ENVELOPE_NAME).read_bytes(),
                 (staging / install_record.CATALOG_NAME).read_bytes(),

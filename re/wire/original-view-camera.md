@@ -270,8 +270,8 @@ fields retain ordinary navigation and numeric typing. A translated press keeps
 its matching release even if focus moves to a text field. Dedicated navigation
 keys and the NumLock toggle keep their own bindings.
 Either VK form may end a hold that began in the other NumLock state. New presses
-are normalized and dispatched only inside the owning game's viewport/layers;
-unrelated Slate UI, settings and registered keyboard owners retain their keys.
+are normalized inside the owning game's viewport/layers and while either binding
+editor is capturing a chord. Other Slate UI and text fields retain their input.
 
 Bound numpad digital actions run through the game input preprocessor rather than
 the viewport's Enhanced Input mappings. Holds stop on release or input reset;

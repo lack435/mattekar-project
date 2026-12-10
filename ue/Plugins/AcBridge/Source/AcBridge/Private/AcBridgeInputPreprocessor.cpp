@@ -9,11 +9,14 @@
 #include "AcWindowsApplication.h"
 #include "InputActionValue.h"
 #include "InputCoreTypes.h"
+#include "InputKeyEventArgs.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "Layout/WidgetPath.h"
 #include "Slate/SGameLayerManager.h"
+#include "UnrealEngine.h"
 #include "Widgets/SViewport.h"
 
 static TArray<TWeakPtr<SWidget>> GNumPadKeyboardRoots;
@@ -227,16 +230,19 @@ bool FAcNumPadEnterTranslator::Route(FSlateApplication& SlateApp, const FKeyEven
 		!AcUiFocusPolicy::IsInsideShellWidget(Focused) &&
 		!(Focused.IsValid() && AcUiFocusPolicy::IsInsideKeyboardOwner(SlateApp, *Focused));
 	const bool bTextFocus = Focused.IsValid() && AcUiFocusPolicy::IsTextEntryWidget(*Focused);
+	const FKey NavigationKey = NavigationQueue.Take(Event.GetKeyCode(), bDown, GFrameCounter);
 	// An on-state press needs the same release tracking as a translated off-state press.
 	const uint32 VirtualKey = Event.GetKeyCode();
-	if (bDown && bGameFocus && !bTextFocus && ((VirtualKey >= 0x60 && VirtualKey <= 0x69) || VirtualKey == 0x6E))
+	const bool bNumLockOn = (VirtualKey >= 0x60 && VirtualKey <= 0x69) || VirtualKey == 0x6E;
+	const bool bNormalize = bDown && !bTextFocus && (NavigationKey.IsValid() || bNumLockOn) &&
+		(bGameFocus || AcUiFocusPolicy::IsInsideBindingCapture(Focused));
+	if (bNormalize && bNumLockOn)
 	{
 		TranslatedKeys.Add(Event.GetKey());
 	}
-	const FKey NavigationKey = NavigationQueue.Take(Event.GetKeyCode(), bDown, GFrameCounter);
 	if (NavigationKey.IsValid())
 	{
-		if (bDown && (!bGameFocus || bTextFocus))
+		if (bDown && !bNormalize)
 		{
 			if (!Event.IsRepeat()) { TranslatedKeys.Remove(NavigationKey); }
 			return false;
@@ -344,6 +350,60 @@ bool FAcGameInputPreprocessor::HandleAnalogInputEvent(FSlateApplication& SlateAp
 	return false;
 }
 
+void FAcGameInputPreprocessor::ResetForwardedMouseButtons()
+{
+	ForwardedMouseButtons.Reset();
+}
+
+bool FAcGameInputPreprocessor::TryForwardAuxiliaryMousePress(FSlateApplication& SlateApp, const FPointerEvent& Event)
+{
+	UAcBridgeInput* Input = Owner.Get();
+	const FKey Button = Event.GetEffectingButton();
+	if (!Input || !AcInputActionCatalog::IsAuxiliaryMouseButton(Button) || Input->IsGameTextEntryFocused())
+	{
+		return false;
+	}
+	const FWidgetPath Hit = SlateApp.LocateWindowUnderMouse(Event.GetScreenSpacePosition(),
+		SlateApp.GetInteractiveTopLevelWindows(), false, Event.GetUserIndex());
+	if (!Hit.IsValid() || !IsInsideKeyboardRoots(Hit.GetLastWidget(), KeyboardRoots))
+	{
+		return false;
+	}
+	Input->NotifyModifierKeysChanged(Event.GetModifierKeys());
+	for (int32 Index = 0; Index < Input->RuntimeBindings.Num(); ++Index)
+	{
+		const UAcBridgeInput::FRuntimeBinding& Binding = Input->RuntimeBindings[Index];
+		if (Binding.Chord.Key == Button &&
+			(Input->RuntimeBindingModifiersMatch(Index) || Input->ShouldDeferStanceBinding(Binding)))
+		{
+			if (!ForwardedMouseButtons.Contains(Button))
+			{
+				ForwardedMouseButtons.Add(Button);
+				Input->NotifyPhysicalKeyPressed(Button, false);
+				ForwardMouseButton(Event, true);
+			}
+			return true;
+		}
+	}
+	return false;
+}
+
+void FAcGameInputPreprocessor::ForwardMouseButton(const FPointerEvent& Event, bool bPressed)
+{
+	const UAcBridgeInput* Input = Owner.Get();
+	const APlayerController* Controller = Input ? Input->BoundPC.Get() : nullptr;
+	const UWorld* World = Controller ? Controller->GetWorld() : nullptr;
+	UGameViewportClient* Viewport = World ? World->GetGameViewport() : nullptr;
+	if (Viewport && Viewport->Viewport)
+	{
+		// The scene viewport skips these presses when it has no capture. Use its
+		// normal game input entry point without requesting mouse capture.
+		const FScopedConditionalWorldSwitcher WorldSwitcher(Viewport);
+		Viewport->InputKey(FInputKeyEventArgs(Viewport->Viewport, Event.GetInputDeviceId(), Event.GetEffectingButton(),
+			bPressed ? IE_Pressed : IE_Released, 1.0f, false, Event.GetEventTimestamp()));
+	}
+}
+
 bool FAcGameInputPreprocessor::HandleMouseButtonDownEvent(FSlateApplication& SlateApp, const FPointerEvent& Event)
 {
 	if (UAcBridgeInput* In = Owner.Get(); In != nullptr && In->IsGameplayInputSuppressed())
@@ -360,6 +420,10 @@ bool FAcGameInputPreprocessor::HandleMouseButtonDownEvent(FSlateApplication& Sla
 	if (UAcBridgeInput* In = Owner.Get(); In != nullptr && In->IsPressOverDecalWindow(Event))
 	{
 		return false;
+	}
+	if (TryForwardAuxiliaryMousePress(SlateApp, Event))
+	{
+		return true;
 	}
 	const FKey Button = Event.GetEffectingButton();
 	UAcBridgeInput* LookInput = Owner.Get();
@@ -412,6 +476,10 @@ bool FAcGameInputPreprocessor::HandleMouseButtonDownEvent(FSlateApplication& Sla
 
 bool FAcGameInputPreprocessor::HandleMouseButtonDoubleClickEvent(FSlateApplication& SlateApp, const FPointerEvent& Event)
 {
+	if (AcInputActionCatalog::IsAuxiliaryMouseButton(Event.GetEffectingButton()))
+	{
+		return HandleMouseButtonDownEvent(SlateApp, Event);
+	}
 	if (UAcBridgeInput* In = Owner.Get(); In != nullptr && In->IsGameplayInputSuppressed())
 	{
 		return false;
@@ -460,6 +528,16 @@ bool FAcGameInputPreprocessor::HandleMouseWheelOrGestureEvent(FSlateApplication&
 
 bool FAcGameInputPreprocessor::HandleMouseButtonUpEvent(FSlateApplication& SlateApp, const FPointerEvent& Event)
 {
+	if (ForwardedMouseButtons.Remove(Event.GetEffectingButton()) > 0)
+	{
+		if (UAcBridgeInput* Input = Owner.Get())
+		{
+			Input->NotifyModifierKeysChanged(Event.GetModifierKeys());
+			Input->NotifyPhysicalKeyReleased(Event.GetEffectingButton());
+		}
+		ForwardMouseButton(Event, false);
+		return true;
+	}
 	// Only while that look still holds its capture: input reset on focus loss ends the look, and a stale latch must
 	// not swallow a later right click's release.
 	if (Event.GetEffectingButton() == EKeys::RightMouseButton && bRightPressSwallowed)

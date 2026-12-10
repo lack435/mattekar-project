@@ -102,10 +102,13 @@ arrows. The window takes keyboard focus and suspends gameplay input
 while shown. The view switch keys switch views and dismiss the window.
 
 The editable window opens a draft from the effective Original View
-keymap. A left click captures a keyboard chord for an implemented
-command, and a right click clears a slot. If a chord conflicts in an
-overlapping context, the confirmation moves it from the conflicting
-slot to the new slot. A declined replacement leaves both slots intact.
+keymap. A left click starts capture for an implemented command. A keyboard
+chord, the middle button, Mouse 4 or Mouse 5 fills the slot, and a right
+click clears a slot. Default Mouse Look has one editable slot for its
+middle-button binding. Right-button steering stays fixed. If a chord
+conflicts in an overlapping context, the confirmation moves it from the
+conflicting slot to the new slot. A declined replacement leaves both
+slots intact.
 Defaults restores the shipped Original View keymap in the draft. Revert
 reloads the existing live bindings into the draft. As in stock, Revert is
 ghosted while the draft holds the live bindings, from the window's open

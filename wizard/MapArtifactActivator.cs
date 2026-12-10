@@ -193,17 +193,23 @@ public sealed class MapArtifactActivator
 
         bool recovered = await RecoverAsync(
             root, mapRoot, activationRoot, activeRoot, journalPath, cancellationToken);
-        await ValidatePairAsync(
+        await VerifyPairAsync(
             ready.Manifest, ready.Stage.PackPath, ready.Stage.IdentityPath,
             cancellationToken);
+        if (!ready.IsValidatedBy(_validator))
+        {
+            await _validator.ValidateAsync(ready.Stage.PackPath, ready.Stage.IdentityPath, cancellationToken);
+        }
 
+        // From here, the exact manifest pair has passed structural validation.
+        // Hash both files at each step before using an existing, copied or moved pair.
         string activePack = Path.Combine(activeRoot, MapArtifactDownloader.PackFileName);
         string activeIdentity = Path.Combine(activeRoot, MapArtifactDownloader.IdentityFileName);
         if (!_baseActivation.HasPendingUpdate)
         {
             try
             {
-                await ValidatePairAsync(
+                await VerifyPairAsync(
                     ready.Manifest, activePack, activeIdentity, cancellationToken);
                 return new MapActivationResult(
                     false, recovered, false, activePack, activeIdentity);
@@ -264,7 +270,7 @@ public sealed class MapArtifactActivator
             string nextIdentity = Path.Combine(nextRoot, MapArtifactDownloader.IdentityFileName);
             await CopyDurablyAsync(ready.Stage.PackPath, nextPack, cancellationToken);
             await CopyDurablyAsync(ready.Stage.IdentityPath, nextIdentity, cancellationToken);
-            await ValidatePairAsync(
+            await VerifyPairAsync(
                 ready.Manifest, nextPack, nextIdentity, cancellationToken);
 
             if (journal.HadActive)
@@ -279,7 +285,7 @@ public sealed class MapArtifactActivator
             _checkpoint?.Invoke(MapActivationCheckpoint.AfterPreviousMoved);
             Directory.Move(nextRoot, activeRoot);
             _checkpoint?.Invoke(MapActivationCheckpoint.AfterNextMoved);
-            await ValidatePairAsync(
+            await VerifyPairAsync(
                 ready.Manifest, activePack, activeIdentity, cancellationToken);
 
             journal.State = MapActiveState;
@@ -385,7 +391,8 @@ public sealed class MapArtifactActivator
             try
             {
                 RequireCompatibleTarget(expected);
-                await ValidatePairAsync(expected, pack, identity, cancellationToken);
+                await VerifyPairAsync(expected, pack, identity, cancellationToken);
+                await _validator.ValidateAsync(pack, identity, cancellationToken);
             }
             catch (InvalidDataException)
             {
@@ -527,7 +534,7 @@ public sealed class MapArtifactActivator
         }
     }
 
-    private async Task ValidatePairAsync(
+    private static async Task VerifyPairAsync(
         MapArtifactManifest manifest,
         string packPath,
         string identityPath,
@@ -543,7 +550,6 @@ public sealed class MapArtifactActivator
         }
         await MapArtifactDownloader.ValidateIdentityBindingAsync(
             manifest, identityPath, cancellationToken);
-        await _validator.ValidateAsync(packPath, identityPath, cancellationToken);
     }
 
     private static async Task<bool> PairMatchesAsync(

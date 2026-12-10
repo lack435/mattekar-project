@@ -1,5 +1,6 @@
 #include "AcDecalPluginInput.h"
 
+#include "AcBridgeInput.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Input/Events.h"
 #include "Layout/Geometry.h"
@@ -26,8 +27,9 @@ static FKey PointerButton(uint32 Message)
 
 static FModifierKeysState PluginModifiers(const FAcPluginInputState& State)
 {
-	return FModifierKeysState(State.bShiftDown, false, State.bControlDown, false, State.bAltDown, false, false, false,
-		false);
+	const TSet<uint32>& Held = State.HeldModifiers;
+	return FModifierKeysState(Held.Contains(VK_LSHIFT), Held.Contains(VK_RSHIFT), Held.Contains(VK_LCONTROL),
+		Held.Contains(VK_RCONTROL), Held.Contains(VK_LMENU), Held.Contains(VK_RMENU), false, false, false);
 }
 
 static FPointerEvent PluginPointerEvent(const FAcPluginInputState& State, const FKey& Button,
@@ -108,9 +110,10 @@ TCHAR AcPluginKeyCharacter(uint32 VirtualKey, uint32 LParam, const FAcPluginInpu
 #if PLATFORM_WINDOWS
 	// Without touching the thread's dead-key state (flag bit 2).
 	BYTE Keys[256]{};
-	Keys[VK_SHIFT] = State.bShiftDown ? 0x80 : 0;
-	Keys[VK_CONTROL] = State.bControlDown ? 0x80 : 0;
-	Keys[VK_MENU] = State.bAltDown ? 0x80 : 0;
+	const FModifierKeysState Modifiers = PluginModifiers(State);
+	Keys[VK_SHIFT] = Modifiers.IsShiftDown() ? 0x80 : 0;
+	Keys[VK_CONTROL] = Modifiers.IsControlDown() ? 0x80 : 0;
+	Keys[VK_MENU] = Modifiers.IsAltDown() ? 0x80 : 0;
 	Keys[VK_CAPITAL] = bCapsLock ? 1 : 0;
 	WCHAR Typed[4]{};
 	const int32 Count = ToUnicode(VirtualKey, (LParam >> 16) & 0xFFu, Keys, Typed, UE_ARRAY_COUNT(Typed), 1u << 2);
@@ -125,7 +128,7 @@ TCHAR AcPluginKeyCharacter(uint32 VirtualKey, uint32 LParam, const FAcPluginInpu
 }
 
 bool AcReplayPluginKey(FSlateApplication& SlateApp, uint32 Message, uint32 VirtualKey, uint32 LParam,
-	FAcPluginInputState& State, bool bTyping)
+	FAcPluginInputState& State, bool bTyping, UAcBridgeInput& Input)
 {
 #if PLATFORM_WINDOWS
 	const bool bDown = Message == WM_KEYDOWN || Message == WM_SYSKEYDOWN;
@@ -134,46 +137,55 @@ bool AcReplayPluginKey(FSlateApplication& SlateApp, uint32 Message, uint32 Virtu
 	{
 		return false;
 	}
-	switch (VirtualKey)
+	const uint32 Key = AcDecal::NormalizePostedVirtualKey(VirtualKey, LParam);
+	if (Key >= VK_LSHIFT && Key <= VK_RMENU)
 	{
-	case VK_SHIFT:
-	case VK_LSHIFT:
-	case VK_RSHIFT:
-		State.bShiftDown = bDown;
-		return false;
-	case VK_CONTROL:
-	case VK_LCONTROL:
-	case VK_RCONTROL:
-		State.bControlDown = bDown;
-		return false;
-	case VK_MENU:
-	case VK_LMENU:
-	case VK_RMENU:
-		State.bAltDown = bDown;
-		return false;
-	default:
-		break;
-	}
-	if (bUp)
-	{
-		// The release of a press Slate took goes to Slate wherever focus went since, and to the bindings as well.
-		if (State.SlateKeys.Remove(VirtualKey) > 0)
+		if (bDown)
 		{
-			SlateApp.ProcessKeyUpEvent(PluginKeyEvent(VirtualKey, 0, State, false));
+			State.HeldModifiers.Add(Key);
+		}
+		else
+		{
+			State.HeldModifiers.Remove(Key);
 		}
 		return false;
 	}
-	if (!bTyping)
+	if (bUp)
 	{
+		// The release of a press Slate took stays on that route wherever focus went.
+		if (State.SlateKeys.Remove(Key) > 0)
+		{
+			SlateApp.ProcessKeyUpEvent(PluginKeyEvent(VirtualKey, 0, State, false));
+			return true;
+		}
 		return false;
 	}
-	const TCHAR Character = AcPluginKeyCharacter(VirtualKey, LParam, State, (GetKeyState(VK_CAPITAL) & 1) != 0);
-	const bool bRepeat = (LParam & (1u << 30)) != 0u;
-	State.SlateKeys.Add(VirtualKey);
-	SlateApp.ProcessKeyDownEvent(PluginKeyEvent(VirtualKey, Character, State, bRepeat));
-	if (Character >= TEXT(' ') && !State.bControlDown && !State.bAltDown)
+	const bool bPreviouslyTyped = State.SlateKeys.Contains(Key);
+	if (!bTyping || Input.IsDecalKeyHeld(VirtualKey, LParam))
 	{
-		SlateApp.ProcessKeyCharEvent(FCharacterEvent(Character, PluginModifiers(State),
+		return bPreviouslyTyped;
+	}
+	const bool bNumpad = (VirtualKey >= VK_NUMPAD0 && VirtualKey <= VK_DIVIDE) ||
+		(VirtualKey == VK_RETURN && (LParam & (1u << 24)) != 0u);
+	const FModifierKeysState Modifiers = PluginModifiers(State);
+	const bool bEditCommand = bNumpad || Modifiers.IsControlDown() || Modifiers.IsAltDown();
+	TCHAR Character = 0;
+	if (!bEditCommand)
+	{
+		Character = VirtualKey == VK_RETURN ? TEXT('\r') : VirtualKey == VK_BACK ? TEXT('\b')
+			: AcPluginKeyCharacter(VirtualKey, LParam, State, (GetKeyState(VK_CAPITAL) & 1) != 0);
+	}
+	const bool bTextKey = Character >= TEXT(' ') || Character == TEXT('\r') || Character == TEXT('\b');
+	if (!bTextKey && Input.HasDecalBinding(VirtualKey, LParam))
+	{
+		return bPreviouslyTyped;
+	}
+	const bool bRepeat = (LParam & (1u << 30)) != 0u;
+	State.SlateKeys.Add(Key);
+	SlateApp.ProcessKeyDownEvent(PluginKeyEvent(VirtualKey, Character, State, bRepeat));
+	if (bTextKey)
+	{
+		SlateApp.ProcessKeyCharEvent(FCharacterEvent(Character, Modifiers,
 			FSlateApplicationBase::CursorUserIndex, bRepeat));
 	}
 	return true;
@@ -184,30 +196,33 @@ bool AcReplayPluginKey(FSlateApplication& SlateApp, uint32 Message, uint32 Virtu
 	(void)LParam;
 	(void)State;
 	(void)bTyping;
+	(void)Input;
 	return false;
 #endif
 }
 
-void AcReleasePluginInput(FSlateApplication& SlateApp, FAcPluginInputState& State)
+void AcReleasePluginInput(FSlateApplication& SlateApp, FAcPluginInputState& State, bool bReleaseKeyboard)
 {
 #if PLATFORM_WINDOWS
-	State.bShiftDown = false;
-	State.bControlDown = false;
-	State.bAltDown = false;
-	const TSet<uint32> Keys = MoveTemp(State.SlateKeys);
-	State.SlateKeys.Reset();
-	for (const uint32 VirtualKey : Keys)
+	if (bReleaseKeyboard)
 	{
-		SlateApp.ProcessKeyUpEvent(PluginKeyEvent(VirtualKey, 0, State, false));
+		State.HeldModifiers.Reset();
+		const TSet<uint32> Keys = MoveTemp(State.SlateKeys);
+		State.SlateKeys.Reset();
+		for (const uint32 Key : Keys)
+		{
+			SlateApp.ProcessKeyUpEvent(PluginKeyEvent(Key & 0xFFu, 0, State, false));
+		}
 	}
 	const TSet<FKey> Buttons = State.SlateButtons;
 	for (const FKey& Button : Buttons)
 	{
 		State.SlateButtons.Remove(Button);
-		SlateApp.ProcessMouseButtonUpEvent(PluginPointerEvent(State, Button, PluginModifiers(State)));
+		SlateApp.ProcessMouseButtonUpEvent(PluginPointerEvent(State, Button, FModifierKeysState()));
 	}
 #else
 	(void)SlateApp;
+	(void)bReleaseKeyboard;
 	State = FAcPluginInputState();
 #endif
 }

@@ -54,6 +54,40 @@ bool FAcOriginalViewKeyboardEditTest::RunTest(const FString&)
 	TestEqual(TEXT("the active Original View projection uses the edit"), Projection.Find(Forward, Keyboard, Primary)->Key, EKeys::V);
 	TestEqual(TEXT("the Remastered set still owns W"), Playing.Find(Forward, Keyboard, Primary)->Key, EKeys::W);
 
+	const FName RotateLeft(TEXT("camera.rotate_left"));
+	const FName RotateRight(TEXT("camera.rotate_right"));
+	Chord.Key = EKeys::NumPadFour;
+	TestTrue(TEXT("the keypad camera binding can be moved"), Draft.TryAssign(RotateRight, 0, Chord, true, Conflict) == EAssignment::Applied);
+	Reloaded = FAcOriginalViewKeymapTestAccess::RoundTrip(Draft);
+	Reloaded.ApplyKeyboard(Projection);
+	TestEqual(TEXT("the new camera binding is restored on load"), Projection.Find(RotateRight, Keyboard, Primary)->Key, EKeys::NumPadFour);
+	TestFalse(TEXT("the old camera binding stays cleared"), Projection.Find(RotateLeft, Keyboard, Primary)->IsValid());
+
+	const FName Autorun(TEXT("move.autorun"));
+	const FName MouseLook(TEXT("camera.look"));
+	Chord.Key = EKeys::ThumbMouseButton;
+	TestTrue(TEXT("Mouse 4 can be added to Autorun"), Draft.TryAssign(Autorun, 1, Chord, false, Conflict) == EAssignment::Applied);
+	Chord.Key = EKeys::MiddleMouseButton;
+	TestTrue(TEXT("middle button asks before replacing Mouse Look"), Draft.TryAssign(Autorun, 0, Chord, false, Conflict) == EAssignment::Conflict);
+	TestEqual(TEXT("the conflict names Mouse Look"), Conflict, MouseLook);
+	TestTrue(TEXT("middle button can take over Autorun"), Draft.TryAssign(Autorun, 0, Chord, true, Conflict) == EAssignment::Applied);
+	Reloaded = FAcOriginalViewKeymapTestAccess::RoundTrip(Draft);
+	Reloaded.ApplyKeyboard(Projection);
+	TestEqual(TEXT("the middle button survives reload"), Projection.Find(Autorun, Keyboard, Primary)->Key, EKeys::MiddleMouseButton);
+	TestEqual(TEXT("the Mouse 4 mapping survives reload"),
+		Projection.Find(Autorun, Keyboard, EAcInputBindingSlot::Secondary)->Key, EKeys::ThumbMouseButton);
+	TestFalse(TEXT("the displaced Mouse Look slot stays clear"), Projection.Find(MouseLook, Keyboard, Primary)->IsValid());
+	Chord.Key = EKeys::ThumbMouseButton2;
+	TestTrue(TEXT("the configurable mouse-look button can be restored to another button"),
+		Draft.TryAssign(MouseLook, 0, Chord, false, Conflict) == EAssignment::Applied);
+	TestTrue(TEXT("the separate right-button steering slot cannot be cleared"),
+		Draft.TryAssign(MouseLook, 1, {}, false, Conflict) == EAssignment::Invalid);
+	TestTrue(TEXT("mouse look has one editable slot"),
+		Draft.TryAssign(MouseLook, 2, Chord, true, Conflict) == EAssignment::Invalid);
+	Reloaded = FAcOriginalViewKeymapTestAccess::RoundTrip(Draft);
+	TestEqual(TEXT("mouse-look's new button survives reload"), Reloaded.Find(MouseLook, 0)->Key, EKeys::ThumbMouseButton2);
+	TestEqual(TEXT("right-button steering remains available"), Reloaded.Find(MouseLook, 1)->Key, EKeys::RightMouseButton);
+
 	const FName ZoomIn(TEXT("camera.move_toward"));
 	const FName ZoomOut(TEXT("camera.move_away"));
 	TestFalse(TEXT("the factory keyboard does not bind wheel zoom"), Draft.HasWheelZoomBinding(true));

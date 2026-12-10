@@ -137,6 +137,52 @@ class CooklessInstallV1Tests(unittest.TestCase):
                         repo, repo / "content", "00" * 32, cache_root=cache_root)
                 self.assertIs(activate.call_args.kwargs["hardlink_loose"], linked)
 
+    def test_player_reuses_local_candidate_and_rehashes_staged_files(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary).resolve()
+            cache = repo / "cache"
+            loose_root = self._loose_root(cache)
+            base = hashlib.sha256(b"base").hexdigest()
+            other_base = hashlib.sha256(b"different Base").hexdigest()
+
+            def install(version, identity=base):
+                with mock.patch.object(production, "validated_base_content_id", return_value=identity):
+                    return cookless_install_v1._prepare_local_set(repo, repo / version, identity, cache_root=cache)
+
+            with mock.patch.object(cookless_install_v1, "_python_closure_fingerprint",
+                                   return_value="fixture recipe"), \
+                    mock.patch.object(cookless_install_v1, "build_combined_catalog",
+                                      wraps=build_combined_catalog) as build, \
+                    mock.patch.object(cookless_install_v1.activation, "activate",
+                                      wraps=cookless_install_v1.activation.activate) as activate:
+                first = install("version1")
+                self.assertEqual(install("version2"), first)
+                self.assertEqual(build.call_count, 1)
+                self.assertEqual(activate.call_count, 2)
+
+                # An altered file with the same size and mtime may pass the
+                # lookup hint, but it cannot pass the staged SHA-256 check.
+                path = loose_root / "runtime-item-icons.accontent"
+                original_stat = path.stat()
+                altered = path.with_suffix(".new")
+                altered.write_bytes(b"y" + path.read_bytes()[1:])
+                os.utime(altered, ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns))
+                os.replace(altered, path)
+                self.assertEqual(path.stat().st_mtime_ns, original_stat.st_mtime_ns)
+                repaired = install("version3")
+                self.assertNotEqual(repaired, first)
+                self.assertEqual(build.call_count, 2)
+                self.assertEqual(activate.call_count, 4)
+
+                # Local content is the same, but its record must name the new Base.
+                self.assertEqual(install("version4", other_base), repaired)
+                self.assertEqual(build.call_count, 3)
+
+                (cache / "local-work" / "local-candidate-v1.json").write_bytes(b"{")
+                self.assertEqual(install("version5", other_base), repaired)
+                self.assertEqual(install("version6", other_base), repaired)
+                self.assertEqual(build.call_count, 4)
+
     def test_ensure_ordinary_subdirectory_must_remain_inside_root(self):
         with tempfile.TemporaryDirectory() as temporary:
             repo = Path(temporary).resolve()
@@ -351,37 +397,101 @@ class CooklessInstallV1Tests(unittest.TestCase):
                 self.assertNotEqual(first, second)
                 self.assertNotEqual(second, third)
 
-    def test_export_reads_through_the_last_servers_dat_overlay(self):
-        # #7539: the native client's per-server overlay is an export input, picked by its last-server marker.
+    def test_export_cache_only_misses_when_the_last_server_contributes_patch_data(self):
         from tools.rendition import cookless_content_pack_v1 as pack
         with tempfile.TemporaryDirectory() as tmp:
-            dat = Path(tmp) / "dat"
+            work = Path(tmp)
+            dat = work / "dat"
             dat.mkdir()
             for name in pack.REQUIRED_DATS:
                 (dat / name).write_bytes(name.encode())
-            root = Path(tmp) / "dat-overlay"
+            root = work / "dat-overlay"
             server = root / "play.example.com_9000"
             server.mkdir(parents=True)
-            self.addCleanup(pack.configure_dat_overlay, None)
-            with mock.patch.object(pack, "DATPIPE_PUBLISHED", Path(tmp) / "datpipe.exe"):
-                (Path(tmp) / "datpipe.exe").write_bytes(b"published")
-                installed = pack._dat_content_fingerprint(dat)
-                pack.configure_dat_overlay(root)
-                self.assertIsNone(pack.DAT_OVERLAY, "no marker: the DATs read as installed")
-                (root / "last-server").write_text("../elsewhere\n", encoding="ascii")
-                pack.configure_dat_overlay(root)
-                self.assertIsNone(pack.DAT_OVERLAY, "a marker outside the root is refused")
-                (root / "last-server").write_text("play.example.com_9000\n", encoding="ascii")
-                pack.configure_dat_overlay(root)
-                self.assertEqual(pack.DAT_OVERLAY, server)
+            marker = root / "last-server"
+            output = work / "corpus.accontent"
+            cache = work / "export-cache.json"
+            datpipe = work / "datpipe.exe"
+            datpipe.write_bytes(b"published")
+            header = struct.pack("<4sI", b"MKDO", 1)
+
+            def write_output(label, command, timings):
+                output.write_bytes(b"fixture corpus")
+                return True
+
+            def run_export():
                 command = pack._datpipe(dat, ["export-runtime-cursors"])
-                self.assertEqual(command[1:5], ["--dat", str(dat), "--dat-overlay", str(server)])
-                self.assertEqual(pack._portable_command(command)[1:5], ["--dat", "{dat}", "--dat-overlay", "{dat-overlay}"])
-                empty = pack._dat_content_fingerprint(dat)
-                (server / "client_portal.ovl").write_bytes(b"MKDO-v1")
-                patched = pack._dat_content_fingerprint(dat)
-                (server / "client_portal.ovl").write_bytes(b"MKDO-v2")
-                self.assertEqual(len({installed, empty, patched, pack._dat_content_fingerprint(dat)}), 4)
+                step = pack.ExportStep("test corpus", tuple(command), (output,))
+                self.assertTrue(pack._run_cached_export_steps(
+                    [step], cache, pack._dat_content_fingerprint(dat), "datpipe-v1", []))
+
+            with mock.patch.object(pack, "DAT_OVERLAY", None), \
+                    mock.patch.object(pack, "DATPIPE_PUBLISHED", datpipe), \
+                    mock.patch.object(pack, "_run", side_effect=write_output) as exporter:
+                run_export()
+                self.assertEqual(exporter.call_count, 1)
+
+                marker.write_text("../elsewhere\n", encoding="ascii")
+                pack.configure_dat_overlay(root)
+                run_export()
+                self.assertIsNone(pack.DAT_OVERLAY)
+                marker.write_text(server.name + "\n", encoding="ascii")
+                for name in ("client_cell_1", "client_local_English", "client_portal"):
+                    (server / (name + ".ovl")).write_bytes(header)
+                pack.configure_dat_overlay(root)
+                run_export()
+                self.assertEqual(exporter.call_count, 1)
+
+                # Native login can append a real patch after the export bound its overlay.
+                patch = server / "client_portal.ovl"
+                record = struct.pack("<BIIBI", 1, 0x06000001, 2073, 0, 1)
+                patch.write_bytes(header + record + b"a")
+                run_export()
+                self.assertEqual(exporter.call_count, 2)
+                self.assertEqual(exporter.call_args.args[1][1:5], ["--dat", str(dat), "--dat-overlay", str(server)])
+
+                (server / "client_highres.ovl").write_bytes(header)
+                run_export()
+                self.assertEqual(exporter.call_count, 2)
+                patch.write_bytes(header + record + b"b")
+                run_export()
+                self.assertEqual(exporter.call_count, 3)
+
+    def test_header_keyed_export_cache_migrates_once(self):
+        from tools.rendition import cookless_content_pack_v1 as pack
+        with tempfile.TemporaryDirectory() as temporary:
+            work = Path(temporary)
+            dat = work / "dat"
+            dat.mkdir()
+            for name in pack.REQUIRED_DATS:
+                (dat / name).write_bytes(name.encode())
+            overlay = work / "retail"
+            overlay.mkdir()
+            header = struct.pack("<4sI", b"MKDO", 1)
+            (overlay / "client_portal.ovl").write_bytes(header)
+            output = work / "corpus.accontent"
+            cache = work / "export-cache.json"
+            command = ("fixture", "--dat", str(dat), "--dat-overlay", str(overlay))
+            step = pack.ExportStep("test corpus", command, (output,))
+            installed = pack._hash_paths((dat / name for name in pack.REQUIRED_DATS), root=dat)
+            headers = pack._hash_paths(overlay.glob("*.ovl"), root=overlay)
+            legacy = hashlib.sha256(f"{installed}:{headers}".encode()).hexdigest()
+
+            def write_output(label, argv, timings):
+                output.write_bytes(b"fixture corpus")
+                return True
+
+            with mock.patch.object(pack, "DAT_OVERLAY", overlay), \
+                    mock.patch.object(pack, "_run", side_effect=write_output) as exporter:
+                with mock.patch.object(pack, "_portable_command",
+                                       return_value=["fixture", "--dat", "{dat}", "--dat-overlay", "{dat-overlay}"]):
+                    self.assertTrue(pack._run_cached_export_steps([step], cache, legacy, "datpipe-v1", []))
+                self.assertTrue(pack._run_cached_export_steps(
+                    [step], cache, pack._dat_content_fingerprint(dat), "datpipe-v1", []))
+                self.assertEqual(exporter.call_count, 2)
+                self.assertTrue(pack._run_cached_export_steps(
+                    [step], cache, pack._dat_content_fingerprint(dat), "datpipe-v1", []))
+                self.assertEqual(exporter.call_count, 2)
 
     def test_player_install_prefers_bundle_game_then_developer_stage(self):
         from tools.rendition import cookless_content_pack_v1 as pack

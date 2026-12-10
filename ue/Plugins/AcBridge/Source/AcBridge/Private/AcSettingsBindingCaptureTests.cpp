@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AcBridgeInputPreprocessor.h"
 #include "AcInputActionCatalog.h"
 #include "AcSettingsBindingButton.h"
 #include "AcSettingsModel.h"
@@ -241,6 +242,102 @@ bool FAcSettingsBindingShortLabelTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcSettingsBindingNumPadCaptureTest,
+	"Mattekar.UI.Settings.Bindings.CapturePhysicalNumPad",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcSettingsBindingNumPadCaptureTest::RunTest(const FString&)
+{
+	using namespace AcSettingsBindingCaptureTests;
+	FShell Shell(*this);
+	if (!TestNotNull(TEXT("the Settings shell is built"), Shell.Widget))
+	{
+		return false;
+	}
+	FAcUiSlateTestHost Host(Shell.Widget->TakeWidget(), FVector2D(1920.0, 1080.0));
+	FSlateApplication& Slate = FSlateApplication::Get();
+	const TSharedRef<FAcNumPadEnterTranslator> Translator = MakeShared<FAcNumPadEnterTranslator>();
+	Slate.RegisterInputPreProcessor(Translator, EInputPreProcessorType::PreEngine);
+	ON_SCOPE_EXIT
+	{
+		Slate.UnregisterInputPreProcessor(Translator);
+		static_cast<UWidget*>(Shell.Widget)->ReleaseSlateResources(true);
+	};
+	const FName RotateRight(TEXT("camera.rotate_right"));
+	const FName RotateLeft(TEXT("camera.rotate_left"));
+	Host.Prepass();
+	UAcSettingsBindingButton* Binding = Shell.Binding(RotateRight);
+	if (!TestNotNull(TEXT("Rotate Camera Right has a binding button"), Binding))
+	{
+		return false;
+	}
+	Binding->SetKeyboardFocus();
+	Host.Prepass();
+	FAcUiSlateTestHost::PressEnter();
+	TestTrue(TEXT("Enter starts capture"), Shell.Widget->IsCapturingBinding());
+	// With NumLock off the physical keypad key arrives as non-extended VK_LEFT.
+	Translator->GetNavigationQueue().Note(0x25, false, true, GFrameCounter);
+	Slate.OnKeyDown(0x25, 0, false);
+	Translator->GetNavigationQueue().Note(0x25, false, false, GFrameCounter);
+	Slate.OnKeyUp(0x25, 0, false);
+	UAcUiButton* Replace = Shell.Button(TEXT("ReplaceBinding"));
+	if (!TestNotNull(TEXT("the conflict has a Replace button"), Replace))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Num 4 conflicts with its existing camera binding"), Replace->GetVisibility() == ESlateVisibility::Visible);
+	Replace->OnClicked.Broadcast();
+	TestEqual(TEXT("the draft binds the keypad key"), Shell.Draft(RotateRight), Display(EKeys::NumPadFour));
+	TestEqual(TEXT("the old owner of Num 4 is cleared"), Shell.Draft(RotateLeft), FString(TEXT("<none>")));
+	Binding = Shell.Binding(RotateRight);
+	if (TestNotNull(TEXT("the rebound button"), Binding))
+	{
+		TestEqual(TEXT("the draft keycap reads Num 4"), Binding->GetLabel().ToString(), FString(TEXT("Num 4")));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcSettingsBindingAuxiliaryMouseCaptureTest,
+	"Mattekar.UI.Settings.Bindings.CaptureAuxiliaryMouse",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcSettingsBindingAuxiliaryMouseCaptureTest::RunTest(const FString&)
+{
+	using namespace AcSettingsBindingCaptureTests;
+	FShell Shell(*this);
+	if (!TestNotNull(TEXT("the Settings shell is built"), Shell.Widget))
+	{
+		return false;
+	}
+	const FName Autorun(TEXT("move.autorun"));
+	const auto CaptureButton = [&Shell, Autorun](const FKey& Button)
+	{
+		Shell.Widget->BeginBindingCapture(Autorun, EAcInputBindingDevice::KeyboardMouse, EAcInputBindingSlot::Primary);
+		return FAcSettingsWidgetTestAccess::PreviewPress(*Shell.Widget, Button, FVector2D(4.0, 4.0));
+	};
+	for (EAcInputPreset Preset : {EAcInputPreset::Modern, EAcInputPreset::Classic})
+	{
+		FAcInputBindingSet Defaults;
+		Defaults.ResetToPreset(Preset);
+		Shell.Model->SetBindingsCommitted(Defaults);
+		TestTrue(TEXT("capture receives Mouse 4"), CaptureButton(EKeys::ThumbMouseButton));
+		TestEqual(TEXT("Mouse 4 binds to Autorun"), Shell.Draft(Autorun), Display(EKeys::ThumbMouseButton));
+		TestTrue(TEXT("capture receives Mouse 5"), CaptureButton(EKeys::ThumbMouseButton2));
+		TestEqual(TEXT("Mouse 5 binds to Autorun"), Shell.Draft(Autorun), Display(EKeys::ThumbMouseButton2));
+	}
+	TestTrue(TEXT("capture receives the Classic preset's middle button"), CaptureButton(EKeys::MiddleMouseButton));
+	UAcUiButton* Replace = Shell.Button(TEXT("ReplaceBinding"));
+	if (!TestNotNull(TEXT("the conflict has a Replace button"), Replace))
+	{
+		return false;
+	}
+	TestTrue(TEXT("the Classic Mouse Look conflict can be replaced"), Replace->GetVisibility() == ESlateVisibility::Visible);
+	Replace->OnClicked.Broadcast();
+	TestEqual(TEXT("the middle button now binds to Autorun"), Shell.Draft(Autorun), Display(EKeys::MiddleMouseButton));
+	TestEqual(TEXT("the old Mouse Look binding is clear"), Shell.Draft(TEXT("camera.look")), FString(TEXT("<none>")));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcSettingsBindingPromptPressTest,
 	"Mattekar.UI.Settings.Bindings.PromptButtonsTakeTheirPress",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -280,7 +377,6 @@ bool FAcSettingsBindingPromptPressTest::RunTest(const FString& Parameters)
 		FAcSettingsWidgetTestAccess::PreviewPress(*Shell.Widget, EKeys::LeftMouseButton, Centre));
 	TestTrue(TEXT("the capture still waits"), FAcSettingsWidgetTestAccess::IsCapturingBinding(*Shell.Widget));
 	TestEqual(TEXT("and the binding is unchanged"), Shell.Draft(SelectPrevious), Display(EKeys::Delete));
-	// (The middle button is mouse-look's alone, #3699, so the press is the left button's.)
 	TestTrue(TEXT("a press elsewhere is the capture's"), FAcSettingsWidgetTestAccess::PreviewPress(
 		*Shell.Widget, EKeys::LeftMouseButton, FVector2D(4.0, 4.0)));
 	TestFalse(TEXT("which ends it"), FAcSettingsWidgetTestAccess::IsCapturingBinding(*Shell.Widget));

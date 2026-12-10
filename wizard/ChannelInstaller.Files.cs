@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -9,9 +10,15 @@ public sealed partial class ChannelInstaller
 {
     /// <summary>target becomes the same bytes as source: a hardlink (installed files are never
     /// written, so versions and duplicate paths can share one), or a copy where the volume
-    /// cannot link. Replaces whatever target was, by rename.</summary>
+    /// cannot link. An existing target is replaced by rename.</summary>
     public static void LinkOrCopy(string source, string target)
     {
+        // Creating a hardlink at an unoccupied name is already atomic. The
+        // temporary name is only needed to copy or replace an existing target.
+        if (CreateHardLinkW(target, source, IntPtr.Zero))
+        {
+            return;
+        }
         string partial = TemporaryPath(target);
         try
         {
@@ -117,16 +124,52 @@ public sealed partial class ChannelInstaller
         return full;
     }
 
-    private static async Task<bool> HasContentAsync(string path, ReleaseFile file, CancellationToken ct)
+    private static FileStream? OpenContentOfExpectedSize(string path, ReleaseFile file, bool asynchronous)
     {
         FileInfo info = new(path);
         if (!info.Exists || info.Length != file.Size
             || info.Attributes.HasFlag(FileAttributes.ReparsePoint))
         {
+            return null;
+        }
+        return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
+            asynchronous ? TransferBufferBytes : 1,
+            FileOptions.SequentialScan | (asynchronous ? FileOptions.Asynchronous : FileOptions.None));
+    }
+
+    private static async Task<bool> HasContentAsync(string path, ReleaseFile file, CancellationToken ct)
+    {
+        await using FileStream? stream = OpenContentOfExpectedSize(path, file, asynchronous: true);
+        return stream is not null && Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, ct)) == file.Sha256;
+    }
+
+    // Install workers already run off the UI thread. Keep an entire local hash
+    // on its worker and avoid scheduling a continuation for each disk read.
+    private static bool HasInstalledContent(string path, ReleaseFile file, CancellationToken ct)
+    {
+        using FileStream? stream = OpenContentOfExpectedSize(path, file, asynchronous: false);
+        if (stream is null)
+        {
             return false;
         }
-        await using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read,
-                                            1 << 20, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        return Convert.ToHexString(await SHA256.HashDataAsync(stream, ct)).ToLowerInvariant() == file.Sha256;
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(TransferBufferBytes);
+        try
+        {
+            using IncrementalHash digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            while (true)
+            {
+                ct.ThrowIfCancellationRequested();
+                int read = stream.Read(buffer);
+                if (read == 0)
+                {
+                    return Convert.ToHexStringLower(digest.GetHashAndReset()) == file.Sha256;
+                }
+                digest.AppendData(buffer.AsSpan(0, read));
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
     }
 }

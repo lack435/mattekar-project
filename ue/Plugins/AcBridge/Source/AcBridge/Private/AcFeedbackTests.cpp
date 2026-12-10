@@ -469,6 +469,25 @@ bool FAcFeedbackDecalHostReportTest::RunTest(const FString& Parameters)
 	const FString Text(FUTF8ToTCHAR(reinterpret_cast<const ANSICHAR*>(Bytes.GetData()), Bytes.Num()));
 	TestEqual(TEXT("redacted, one line each"), Text,
 		FString(TEXT("[x]LogAcDecalHost: plugin <character>: Initialize\n[x]LogAcDecalHost: plugin Other: Initialize\n")));
+
+	// #7652: a report can distinguish attaching, a reset failure and eventual publication.
+	FAcNativeDecalSidecar OverlayHost;
+	FAcNativeDecalReportTestAccess::Line(OverlayHost, TEXT("Decal overlay attached as generation 1"));
+	FAcNativeDecalReportTestAccess::Line(OverlayHost, TEXT("Decal overlay frame failed: 0x8876086C"));
+	FAcNativeDecalReportTestAccess::Line(OverlayHost, TEXT("Decal overlay device reset to 3440x1440 failed: 0x8876086C"));
+	FAcNativeDecalReportTestAccess::Line(OverlayHost, TEXT("Decal overlay device recovered at 3440x1440"));
+	FAcNativeDecalReportTestAccess::Line(OverlayHost, TEXT("Decal overlay published first frame at 3440x1440 Friend at noon"));
+	FAcNativeDecalReportTestAccess::Line(OverlayHost, TEXT("Decal overlay attached as generation 2025550142"));
+	FAcNativeDecalReportTestAccess::Line(OverlayHost, TEXT("Decal overlay frame failed: 2025550142"));
+	const FString OverlayExcerpt = FString::Join(OverlayHost.GetReportLines(), TEXT("\n"));
+	TestEqual(TEXT("only lines with the expected fields are kept"), OverlayHost.GetReportLines().Num(), 5);
+	TestTrue(TEXT("the attachment keeps the overlay generation"), OverlayExcerpt.Contains(TEXT("attached as generation 1")));
+	TestTrue(TEXT("the attachment keeps the frame error"), OverlayExcerpt.Contains(TEXT("frame failed: 0x8876086C")));
+	TestTrue(TEXT("the attachment keeps the reset size and error"), OverlayExcerpt.Contains(
+		TEXT("device reset to 3440x1440 failed: 0x8876086C")));
+	TestTrue(TEXT("the attachment keeps device recovery and publication"), OverlayExcerpt.Contains(
+		TEXT("device recovered at 3440x1440")) && OverlayExcerpt.EndsWith(TEXT("published first frame at 3440x1440")));
+	TestFalse(TEXT("arbitrary suffixes stay out"), OverlayExcerpt.Contains(TEXT("Friend")));
 	return true;
 }
 

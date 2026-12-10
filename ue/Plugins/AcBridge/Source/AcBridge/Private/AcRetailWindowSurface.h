@@ -45,6 +45,8 @@ public:
 	void EndKeyboardEdit();
 	/** Slate's keyboard focus is a retail window surface one of whose boxes has the keyboard. */
 	static bool IsFocusedKeyboardEdit();
+	void SetBindingCaptureQuery(TFunction<bool()> Query) { BindingCaptureQuery = MoveTemp(Query); }
+	bool IsCapturingBinding() const { return BindingCaptureQuery && BindingCaptureQuery(); }
 	/** The shell's Escape while a box has the keyboard: OnEditKey hears it as an Escape key. */
 	bool DismissForEscape() override;
 	/**
@@ -181,6 +183,7 @@ private:
 	/** A box has the keyboard (BeginKeyboardEdit), and whether the surface took focus before it did. */
 	bool bKeyboardEdit = false;
 	bool bFocusableBeforeEdit = false;
+	TFunction<bool()> BindingCaptureQuery;
 	FAcRetailTooltipDisplay Tooltip;
 	/** The item slot the pointer is over, as OnSlotHovered last heard it. */
 	uint32 HoveredSlotList = 0;

@@ -399,6 +399,21 @@ bool AcFeedback::FRedactor::SummarizeDecalHostLine(const FString& Line, FString&
 		OutSummary = Head + Text;
 		return true;
 	}
+	// #7652: a running host and a successful GetD3DDevice do not establish that the overlay published a frame.
+	// Keep the fixed phrases and their typed fields without carrying arbitrary plugin text.
+	static const FRegexPattern OverlayStatus(TEXT("^(")
+		TEXT("Decal overlay (?:attached as generation [1-9][0-9]{0,5}|")
+		TEXT("(?:published first frame at|device recovered at) [0-9]{1,5}x[0-9]{1,5})")
+		TEXT("|(?:")
+		TEXT("(?:Decal overlay (?:(?:device reset to|services' reset at) [0-9]{1,5}x[0-9]{1,5} failed|")
+		TEXT("graphics startup failed|device did not recover|frame failed)|Decal service Render2D failed): 0x[0-9A-Fa-f]{8}")
+		TEXT("))(?=$| )"));
+	FRegexMatcher OverlayMatcher(OverlayStatus, Text);
+	if (OverlayMatcher.FindNext())
+	{
+		OutSummary = Head + OverlayMatcher.GetCaptureGroup(1);
+		return true;
+	}
 	// The game's own lines about the host (AcNativeDecalSidecar.cpp) and the host's fixed status lines
 	// (tools/decal_plugin_host: Program.cs, PluginLifecycle.cs, Bootstrap.cpp, PluginActivation.h, Native.cpp,
 	// HostRendering.h, HostRingPump.h, MessageRingTransport.h, MessageRingReader.h): the fixed text and the numbers right

@@ -11,6 +11,74 @@ using ACSetupWizard;
 
 internal static partial class Program
 {
+    private static async Task MapSourceCacheReusesVerifiedInputsAsync()
+    {
+        using TestDirectory dat = new();
+        using TestDirectory cache = new();
+        // This is how DatPipe derives the retail source identity from its canonical basis.
+        const string basis = "{\"fixture\":true}";
+        using JsonDocument document = JsonDocument.Parse(basis);
+        MapSourceObservation observation = new()
+        {
+            Schema = MapSourceIdentityProcess.ObservationSchema,
+            SourceIdentitySha256 = Sha256(Encoding.ASCII.GetBytes(basis + "\n")),
+            Basis = document.RootElement.Clone(),
+            World = document.RootElement.Clone(),
+        };
+        FixtureMapSource source = new(observation);
+        string datFile = Path.Combine(dat.Path, "client_cell_1.dat");
+        await File.WriteAllTextAsync(datFile, "dat");
+        string datKey = Sha256("dat"u8.ToArray());
+        string toolKey = Sha256("datpipe"u8.ToArray());
+        string fingerprint = datKey + ":" + toolKey;
+        string cacheFile = Path.Combine(cache.Path, MapSourceIdentityCache.CacheFileName);
+
+        Task<MapSourceObservation> Observe(string key, MapSourceIdentityCache.InputStamp[]? before) =>
+            new MapSourceIdentityCache(source, cache.Path, key, before, _ => { })
+                .ComputeAsync(dat.Path, CancellationToken.None);
+        MapSourceIdentityCache.InputStamp[]? Snapshot() =>
+            MapSourceIdentityCache.CaptureInputs(dat.Path, cache.Path);
+
+        await Observe(fingerprint, Snapshot());
+        MapSourceObservation reused = await Observe(fingerprint, Snapshot());
+        Equal(1, source.Calls, "identical inputs reuse the observation across Setup instances");
+        Equal(observation.SourceIdentitySha256, reused.SourceIdentitySha256, "cached observation identity");
+
+        await File.WriteAllTextAsync(cacheFile, "{");
+        await Observe(fingerprint, Snapshot());
+        Equal(2, source.Calls, "a corrupt cache falls back to a full observation");
+        await Observe(datKey + ":" + Sha256("new executable"u8.ToArray()), Snapshot());
+        Equal(3, source.Calls, "changed DatPipe bytes require a new observation");
+
+        MapSourceIdentityCache.InputStamp[]? before = Snapshot();
+        await File.AppendAllTextAsync(datFile, " updated during setup");
+        string newFingerprint = Sha256("different DAT or overlay"u8.ToArray()) + ":" + toolKey;
+        await Observe(newFingerprint, before);
+        await Observe(newFingerprint, Snapshot());
+        Equal(5, source.Calls, "a change during setup must not bless the stale fingerprint");
+        await Observe(newFingerprint, Snapshot());
+        Equal(5, source.Calls, "a stable observation after the change warms the cache");
+
+        string overlayRoot = Path.Combine(cache.Path, "dat-overlay");
+        const string nonAsciiKey = "caf\u00e9_9000";
+        Directory.CreateDirectory(Path.Combine(overlayRoot, nonAsciiKey));
+        await File.WriteAllTextAsync(Path.Combine(overlayRoot, "last-server"), nonAsciiKey);
+        True(MapSourceIdentityProcess.LastServerOverlay(cache.Path) is null,
+            "Setup and the processor both ignore non-ASCII overlay markers");
+    }
+
+    private sealed class FixtureMapSource(MapSourceObservation observation) : IMapSourceIdentityProvider
+    {
+        public int Calls { get; private set; }
+
+        public Task<MapSourceObservation> ComputeAsync(string datDirectory, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            Calls++;
+            return Task.FromResult(observation);
+        }
+    }
+
     private static async Task ProcessValidatorMapsResultsAsync()
     {
         using TestDirectory files = new();
@@ -479,7 +547,8 @@ internal static partial class Program
             JsonSerializer.Serialize(catalog), Encoding.ASCII);
         using TestDirectory catalogInstall = new();
         using HttpClient catalogHttp = new(new TimeoutThenSuccessHandler(pack, identity));
-        MapArtifactSetup catalogSetup = new(catalogHttp, sourceProcess, validator);
+        RecordingValidator catalogValidator = new();
+        MapArtifactSetup catalogSetup = new(catalogHttp, sourceProcess, catalogValidator);
         List<string> catalogLog = new();
         MapArtifactReady catalogReady = await catalogSetup.StageConfiguredAsync(
             new StartOptions(), catalogFiles.Path, helperFiles.Path, catalogInstall.Path,
@@ -488,6 +557,22 @@ internal static partial class Program
             "catalog setup pack");
         True(catalogLog.Any(line => line.Contains("selected manifest", StringComparison.Ordinal)),
             "catalog selection log");
+
+        MapArtifactActivator catalogActivator = new(
+            catalogValidator, InstalledRuntimeActivation.Instance, _ => long.MaxValue, null);
+        MapActivationResult catalogActivation = await catalogActivator.ActivateAsync(
+            catalogReady, catalogInstall.Path, CancellationToken.None);
+        Equal(1, catalogValidator.Calls, "stage and activation deep-check byte-identical maps once");
+        byte[] damaged = pack.ToArray();
+        damaged[^1] ^= 1;
+        await File.WriteAllBytesAsync(catalogActivation.ActivePackPath, damaged);
+        MapActivationResult repair = await catalogActivator.ActivateAsync(
+            catalogReady, catalogInstall.Path, CancellationToken.None);
+        True(repair.Changed, "a same-length corrupt active copy must be replaced");
+        SequenceEqual(pack, await File.ReadAllBytesAsync(repair.ActivePackPath), "repaired map bytes");
+        await File.WriteAllBytesAsync(catalogReady.Stage.PackPath, damaged);
+        await ThrowsAsync<InvalidDataException>(() =>
+            catalogActivator.ActivateAsync(catalogReady, catalogInstall.Path, CancellationToken.None));
 
         using TestDirectory import = new();
         await File.WriteAllBytesAsync(

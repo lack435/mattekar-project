@@ -594,6 +594,8 @@ internal static partial class Program
         Equal(0, rc, "stub exit");
         True(lines.Any(line => line == $"[stub] in-place=True cache={cache.Path}"),
              "processor ran --in-place with the shared cache");
+        Equal(new string('a', 64) + ":" + new string('b', 64),
+            runner.InputFingerprint, "the full DAT and DatPipe digests reach Setup");
         Equal(8, marks.Count, "every marker parsed");
     }
 

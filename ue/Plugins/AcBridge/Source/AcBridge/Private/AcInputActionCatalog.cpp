@@ -987,10 +987,15 @@ bool AcInputActionCatalog::IsBestModifierMatch(const FAcInputChord& Candidate,
 	return ModifierCount(Candidate) == BestSpecificity;
 }
 
+bool AcInputActionCatalog::IsAuxiliaryMouseButton(const FKey& Key)
+{
+	return Key == EKeys::MiddleMouseButton ||
+		Key == EKeys::ThumbMouseButton || Key == EKeys::ThumbMouseButton2;
+}
+
 bool AcInputActionCatalog::IsMouseLookButton(const FKey& Key)
 {
-	return Key == EKeys::RightMouseButton || Key == EKeys::MiddleMouseButton ||
-		Key == EKeys::ThumbMouseButton || Key == EKeys::ThumbMouseButton2;
+	return Key == EKeys::RightMouseButton || IsAuxiliaryMouseButton(Key);
 }
 
 bool AcInputActionCatalog::IsChordAllowed(FName ActionId, const FAcInputChord& ChordValue)
@@ -1005,7 +1010,7 @@ bool AcInputActionCatalog::IsChordAllowed(FName ActionId, const FAcInputChord& C
 	{
 		return bLookButton && !ChordValue.bShift && !ChordValue.bControl && !ChordValue.bAlt && !ChordValue.bCommand;
 	}
-	return !bLookButton;
+	return ChordValue.Key != EKeys::RightMouseButton;
 }
 
 bool AcInputActionCatalog::CombatModesConflict(EAcInputCombatModes A, EAcInputCombatModes B)

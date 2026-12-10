@@ -2,6 +2,7 @@
 
 #include "AcBridgeInputTestAccess.h"
 #include "AcHudLayoutTestViewport.h"
+#include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerInput.h"
 #include "InputKeyEventArgs.h"
@@ -48,6 +49,14 @@ bool FAcInputStaleKeyReleaseGateTest::RunTest(const FString& Parameters)
 	Access::BeginReleaseGate(*Input);
 	TestFalse(TEXT("nothing held: the gate holds nothing back"), Input->IsGameplayInputSuppressed());
 
+	const FKey Button = EKeys::ThumbMouseButton;
+	const FPointerEvent ButtonUp(0, FVector2D::ZeroVector, FVector2D::ZeroVector, TSet<FKey>(), Button, 0.0f,
+		FModifierKeysState());
+	FAcGameInputPreprocessor& Preprocessor = Access::RecordForwardedMousePress(*Input, Button);
+	TestTrue(TEXT("the preprocessor owns a forwarded press's release"),
+		Preprocessor.HandleMouseButtonUpEvent(FSlateApplication::Get(), ButtonUp));
+	Access::RecordForwardedMousePress(*Input, Button);
+
 	// Alt+Tab: Alt goes down in the game, the window loses focus, and Alt comes up in another window.
 	PressInPlayerInput(Key);
 	if (!TestTrue(TEXT("PlayerInput holds the key"), Controller->IsInputKeyDown(Key)))
@@ -59,6 +68,8 @@ bool FAcInputStaleKeyReleaseGateTest::RunTest(const FString& Parameters)
 	Access::SetApplicationActive(*Input, true);
 	Access::ReconcileReleaseGate(*Input);
 	TestFalse(TEXT("back in focus, no stale key holds the player's input"), Input->IsGameplayInputSuppressed());
+	TestFalse(TEXT("a release no longer belongs to a press from before focus loss"),
+		Preprocessor.HandleMouseButtonUpEvent(FSlateApplication::Get(), ButtonUp));
 
 	// A key PlayerInput still reads down at world entry, though it is up.
 	PressInPlayerInput(Key);

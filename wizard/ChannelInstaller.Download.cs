@@ -83,7 +83,7 @@ public sealed partial class ChannelInstaller
             {
                 string path = TargetPath(destination, file.Path);
                 CreateParents(destination, path, checkedFolders);
-                bool intact = await HasContentAsync(path, file, token);
+                bool intact = HasInstalledContent(path, file, token);
                 targets.Add((path, intact));
                 if (intact)
                 {
@@ -98,7 +98,7 @@ public sealed partial class ChannelInstaller
                 // Hashing the new link hashes the seed's bytes: a damaged seed file is
                 // replaced by a download, never trusted.
                 LinkOrCopy(seeded, targets[0].Path);
-                if (await HasContentAsync(targets[0].Path, first, token))
+                if (HasInstalledContent(targets[0].Path, first, token))
                 {
                     source = targets[0].Path;
                     targets[0] = (source, true);

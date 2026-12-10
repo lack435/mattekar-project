@@ -336,16 +336,23 @@ bool UAcItemShortcutSlotWidget::NativeOnDrop(
 			ShortcutDrag->SourceSlotIndex, SlotIndex);
 		return true;
 	}
-	const UAcInventoryDragOperation* Drag =
-		Cast<UAcInventoryDragOperation>(InOperation);
-	if (Domain == nullptr || SlotIndex < 0 || Drag == nullptr ||
-		Drag->PrimaryIid <= 0 || Drag->SourceIids.Num() != 1 ||
-		Drag->SourceIids[0] != Drag->PrimaryIid)
+	const uint32 ObjectId = AcInventoryHelpers::ShortcutDropObject(InOperation);
+	return Domain && SlotIndex >= 0 && ObjectId && Domain->AssignItem(SlotIndex, ObjectId);
+}
+
+uint32 AcInventoryHelpers::ShortcutDropObject(const UDragDropOperation* Operation)
+{
+	int64 ObjectId = 0;
+	if (const UAcInventoryPackDragOperation* Pack = Cast<UAcInventoryPackDragOperation>(Operation); Pack && !Pack->IsSidePack())
 	{
-		return false;
+		ObjectId = Pack->PackIid;
 	}
-	return Domain->AssignItem(
-		SlotIndex, static_cast<uint32>(Drag->PrimaryIid));
+	else if (const UAcInventoryDragOperation* Drag = Cast<UAcInventoryDragOperation>(Operation);
+		Drag && Drag->SourceIids.Num() == 1 && Drag->SourceIids[0] == Drag->PrimaryIid)
+	{
+		ObjectId = Drag->PrimaryIid;
+	}
+	return ObjectId > 0 && ObjectId <= MAX_uint32 ? static_cast<uint32>(ObjectId) : 0u;
 }
 
 EAcUiItemSlotDrop AcItemShortcutDropVerdict(const FAcItemShortcutSlotState& Target, int32 SlotIndex,
@@ -378,14 +385,12 @@ EAcUiItemSlotDrop AcItemShortcutDropVerdict(const FAcItemShortcutSlotState& Targ
 	}
 	if (const UAcInventoryDragOperation* Drag = Cast<UAcInventoryDragOperation>(Operation))
 	{
-		if (Drag->PrimaryIid <= 0 || Drag->PrimaryIid > MAX_uint32)
+		const uint32 ObjectId = AcInventoryHelpers::ShortcutDropObject(Drag);
+		if ((Drag->PrimaryIid <= 0 || Drag->PrimaryIid > MAX_uint32) && !Cast<UAcInventoryPackDragOperation>(Drag))
 		{
-			// The main pack's drag carries no item (#3484): refused, as its drop is.
-			return Cast<UAcInventoryPackDragOperation>(Operation) ? EAcUiItemSlotDrop::Reject : EAcUiItemSlotDrop::None;
+			return EAcUiItemSlotDrop::None;
 		}
-		// A slot holds one item: a selection is refused, as its drop is (AssignItem's other refusals too).
-		const bool bSingle = Drag->SourceIids.Num() == 1 && Drag->SourceIids[0] == Drag->PrimaryIid;
-		return bSingle && !bSpellSlot && !bEditPending && HasItem(static_cast<uint32>(Drag->PrimaryIid))
+		return ObjectId && !bSpellSlot && !bEditPending && HasItem(ObjectId)
 			? EAcUiItemSlotDrop::Accept : EAcUiItemSlotDrop::Reject;
 	}
 	// A loot item is not the player's yet: its drop does nothing here.

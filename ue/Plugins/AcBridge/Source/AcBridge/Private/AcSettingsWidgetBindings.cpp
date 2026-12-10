@@ -107,12 +107,11 @@ bool UAcSettingsWidget::HandleCapturedChord(const FAcInputChord& Chord)
 	}
 	if (!AcInputActionCatalog::IsChordAllowed(BindingCapture.ActionId, Chord))
 	{
-		// #3699: mouse-look takes a mouse-look button, and those buttons are mouse-look's alone.
 		Model->SetStatus(BindingCapture.ActionId == TEXT("camera.look")
 			? NSLOCTEXT("MattekarSettings", "MouseLookNeedsButton",
 				"Mouse Look takes the right, middle or a side mouse button.")
 			: NSLOCTEXT("MattekarSettings", "MouseLookButtonReserved",
-				"That mouse button can only be Mouse Look."));
+				"The right mouse button can only be assigned to Mouse Look."));
 		PlaySettingsCue(*this, EAcInterfaceSoundCue::GeneralError);
 		return false;
 	}
@@ -365,11 +364,9 @@ void UAcSettingsWidget::RefreshBindingButton(UAcSettingsBindingButton& Button, c
 	const FText ShortValue = DraftChord != nullptr ? FText::FromString(DraftChord->ToShortDisplayString()) : Unbound;
 	const FText Value = DraftChord != nullptr ? FText::FromString(Chord) : Unbound;
 	// A label set again restyles the button: only a changed one is set.
-	const FText Label = AcSettingsWidgetPrivate::ValueWithChanged(
-		ShortValue, bChanged, Presentation.bChangedMarkersSuppressed);
-	if (!Button.GetLabel().EqualTo(Label))
+	if (!Button.GetLabel().EqualTo(ShortValue))
 	{
-		Button.SetLabel(Label);
+		Button.SetLabel(ShortValue);
 	}
 	const FAcInputActionDefinition* Definition = AcInputActionCatalog::Find(Button.GetActionId());
 	const FText ActionLabel = Definition != nullptr
@@ -379,7 +376,8 @@ void UAcSettingsWidget::RefreshBindingButton(UAcSettingsBindingButton& Button, c
 			"{0}, {1} {2}, current {3}{4}. Activate to capture a replacement; Delete clears it."),
 		ActionLabel, BindingDeviceText(Button.GetDevice()),
 		BindingSlotText(Button.GetBindingSlot()), Value,
-		AcSettingsWidgetPrivate::ChangedText(bChanged, Presentation.bChangedMarkersSuppressed));
+		bChanged && !Presentation.bChangedMarkersSuppressed
+			? NSLOCTEXT("MattekarSettings", "BindingPendingApply", " (pending Apply)") : FText::GetEmpty());
 	// Its words say more than its label (the action, the column, how to change it), so they are its tooltip too.
 	if (!Button.GetAccessibleLabel().EqualTo(Accessible))
 	{

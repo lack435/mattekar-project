@@ -79,6 +79,7 @@ CACHE_ROOT: Path | None = None
 DAT_OVERLAY: Path | None = None
 DAT_OVERLAY_ROOT_NAME = "dat-overlay"
 DAT_OVERLAY_MARKER = "last-server"
+DAT_OVERLAY_HEADER = b"MKDO\x01\x00\x00\x00"
 
 
 def _default_export_workers() -> int:
@@ -134,9 +135,22 @@ def configure_cache(cache: Path) -> None:
     EXPORT_CACHE_PATH = CACHE_ROOT / "export-cache-v1.json"
 
 
+def _dat_overlay_inputs(folder):
+    # Native login creates these headers even when the server sends no patches.
+    # Datpipe sees no records in a header-only file, so it must not change the export key.
+    for name in REQUIRED_DATS:
+        path = folder / Path(name).with_suffix(".ovl")
+        try:
+            with path.open("rb") as stream:
+                prefix = stream.read(len(DAT_OVERLAY_HEADER) + 1)
+        except FileNotFoundError:
+            continue
+        if prefix and prefix != DAT_OVERLAY_HEADER:
+            yield path
+
+
 def resolve_dat_overlay(root: Path) -> Path | None:
-    """The server folder the native client last played in under an overlay root, or None when it
-    names none (no marker, or a marker that is not one folder name in the root)."""
+    """Select the last played server's overlay, which may receive records during export."""
     try:
         key = (Path(root) / DAT_OVERLAY_MARKER).read_text(encoding="ascii").strip()
     except (OSError, UnicodeDecodeError):
@@ -384,7 +398,10 @@ def _dat_content_fingerprint(dat):
     if DAT_OVERLAY is None:
         return installed
     # The overlay's records are part of what the export reads: a new patch re-runs it.
-    overlay = _hash_paths(sorted(DAT_OVERLAY.glob("*.ovl")), root=DAT_OVERLAY)
+    inputs = list(_dat_overlay_inputs(DAT_OVERLAY))
+    if not inputs:
+        return installed
+    overlay = _hash_paths(inputs, root=DAT_OVERLAY)
     return hashlib.sha256(f"{installed}:{overlay}".encode()).hexdigest()
 
 
@@ -417,11 +434,21 @@ def _portable_command(command) -> list[str]:
     portable = []
     after_dat = None
     for value in command:
+        if after_dat == "{dat-overlay}":
+            # Keep the real argv pointed at the live overlay. Its path only
+            # distinguishes cache entries when DatPipe can read patch records.
+            if any(_dat_overlay_inputs(Path(value))):
+                portable.extend(("--dat-overlay", after_dat))
+            after_dat = None
+            continue
         if after_dat is not None:
             portable.append(after_dat)
             after_dat = None
             continue
-        after_dat = {"--dat": "{dat}", "--dat-overlay": "{dat-overlay}"}.get(value)
+        if value == "--dat-overlay":
+            after_dat = "{dat-overlay}"
+            continue
+        after_dat = "{dat}" if value == "--dat" else None
         for root, token in roots:
             if value == root or value.startswith(root + os.sep) or value.startswith(root + "/"):
                 value = token + value[len(root):].replace("\\", "/")
@@ -745,6 +772,7 @@ def _export_from(dat, timings, *, use_cache, max_workers, select_steps=None, fai
     timings.append(("fingerprint DATs + exporters", elapsed, 0))
     print(f"[cookless] export inputs: {elapsed:6.1f}s "
           f"(dat {dat_fingerprint[:12]}, datpipe {datpipe_fingerprint[:12]})", flush=True)
+    print(f"[ACPACK] input_fingerprint {dat_fingerprint}:{datpipe_fingerprint}", flush=True)
     steps = cookless_export_steps(dat, CONTENT_ACASSETS, EXPORT_SOURCE_DIR)
     if select_steps is not None:
         try:

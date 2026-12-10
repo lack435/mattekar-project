@@ -12,8 +12,8 @@ class UAcUiInventoryModel;
  * #3484: a side pack's drag carries the pack as the one owned item dragged (PrimaryIid and SourceIids), so
  * the drops that take an owned item take the pack as retail does: dropped on the ground or given to the
  * creature under the pointer, stored in an open container, put on the item shortcut bar. The Vendor and
- * trade windows take what it holds (ItemsForSaleOrTrade). The main pack carries no item: only salvage and
- * Housing take it (retail refuses the player object everywhere).
+ * trade windows take what it holds (ItemsForSaleOrTrade). The main pack carries no portable item. Salvage and
+ * Housing can take its contents, and a shortcut can take its player IID as a target.
  */
 UCLASS()
 class ACBRIDGE_API UAcInventoryPackDragOperation final : public UAcInventoryDragOperation

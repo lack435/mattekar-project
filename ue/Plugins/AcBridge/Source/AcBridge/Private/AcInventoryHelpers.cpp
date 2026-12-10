@@ -58,6 +58,17 @@
 
 namespace AcInventoryHelpers
 {
+	FAcUiInventoryItem MakeMainPackItem(const UAcUiInventoryModel& Model)
+	{
+		FAcUiInventoryItem MainPack;
+		MainPack.Iid = static_cast<int64>(Model.GetPlayerIid());
+		MainPack.Name = NSLOCTEXT("MattekarInventory", "MainPack", "Main pack").ToString();
+		MainPack.ItemType = 0x200;
+		MainPack.BaseIconDid = 0x0600127E;
+		MainPack.ItemCapacity = Model.GetItemCapacity();
+		return MainPack;
+	}
+
 	void PlayPickupCue(UWorld* World)
 	{
 		UAcBridgeSubsystem* Bridge = World != nullptr ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;

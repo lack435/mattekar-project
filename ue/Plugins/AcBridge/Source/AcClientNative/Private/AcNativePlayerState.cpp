@@ -245,9 +245,10 @@ static std::vector<AcCore::FPlayerStateAction> EditNativeShortcut(AcCore::FPlaye
 			[Slot](const AcCore::FPlayerDescriptionShortcut& Entry) { return Entry.Slot == Slot; });
 	};
 	const auto Target = FindSlot(Edit.Slot);
+	const bool bMainPack = Edit.ObjectId != 0u && Edit.ObjectId == World.GetPlayerId();
 	if (Edit.Slot < 0 || Edit.Slot >= AcCore::ItemShortcutSlotCount || Edit.Slot == Edit.SourceSlot ||
-		(Target != Shortcuts.end() && Target->SpellId != 0) || !World.IsItemOwned(Edit.ObjectId) ||
-		World.GetObjects().find(Edit.ObjectId) == World.GetObjects().end())
+		(Target != Shortcuts.end() && Target->SpellId != 0) ||
+		(!bMainPack && (!World.IsItemOwned(Edit.ObjectId) || World.GetObjects().count(Edit.ObjectId) == 0)))
 	{
 		return {};
 	}

@@ -4,7 +4,23 @@ using System.Net.Http;
 namespace ACSetupWizard;
 
 public sealed record MapArtifactReady(
-    MapArtifactManifest Manifest, MapArtifactStage Stage);
+    MapArtifactManifest Manifest, MapArtifactStage Stage)
+{
+    // Evidence from this staging attempt. Match the digests again because the
+    // manifest is mutable and the staged files can change before activation.
+    private (IMapPairValidator Validator, string Pack, string Identity)? ValidatedPair { get; init; }
+
+    internal static MapArtifactReady FromValidatedStage(
+        MapArtifactManifest manifest, MapArtifactStage stage, IMapPairValidator validator) =>
+        new(manifest, stage)
+        {
+            ValidatedPair = (validator, manifest.Pack.Sha256, manifest.Identity.Sha256),
+        };
+
+    internal bool IsValidatedBy(IMapPairValidator validator) =>
+        ValidatedPair is { } pair && ReferenceEquals(pair.Validator, validator)
+        && pair.Pack == Manifest.Pack.Sha256 && pair.Identity == Manifest.Identity.Sha256;
+}
 
 /// <summary>
 /// Coordinates retail source observation, exact artifact selection, and verified
@@ -97,6 +113,6 @@ public sealed class MapArtifactSetup
                 manifest, installRoot, _validator, cancellationToken);
         log($"[wizard] map: structurally validated staging pair at "
             + Path.GetDirectoryName(stage.PackPath));
-        return new MapArtifactReady(manifest, stage);
+        return MapArtifactReady.FromValidatedStage(manifest, stage, _validator);
     }
 }

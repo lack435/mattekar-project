@@ -226,6 +226,7 @@ namespace AcInputActionCatalog
 		const FModifierKeysState& Modifiers);
 
 	/** #3699: the mouse buttons mouse-look may hold: right, middle and the two side buttons. */
+	ACBRIDGE_API bool IsAuxiliaryMouseButton(const FKey& Key);
 	ACBRIDGE_API bool IsMouseLookButton(const FKey& Key);
 	/**
 	 * #3699: whether ActionId may be bound to Chord. Mouse-look takes only a mouse-look button (no modifiers), and

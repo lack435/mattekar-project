@@ -11,7 +11,9 @@
 #include "AcUiWindowManager.h"
 #include "AcFrameContext.h"
 #include "AcInventoryDomain.h"
+#include "AcInventoryHelpers.h"
 #include "AcItemShortcut.h"
+#include "AcTargetedUseDomain.h"
 #include "AcUiInventoryModel.h"
 #include "AcItemShortcutPolicy.h"
 #include "AcNotificationsDomain.h"
@@ -494,6 +496,15 @@ bool UAcItemShortcutDomain::FindItem(uint32 Iid, FAcUiInventoryItem& OutItem) co
 {
 	const UAcUiInventoryModel* Model =
 		InventoryDomain ? InventoryDomain->GetModel() : nullptr;
+	if (Model && Model->IsValid() && Iid != 0u && Iid == Model->GetPlayerIid())
+	{
+		const FAcBridgeReader* Reader = Subsystem ? Subsystem->GetReader() : nullptr;
+		if (!Reader || Reader->IsNative())
+		{
+			OutItem = AcInventoryHelpers::MakeMainPackItem(*Model);
+			return true;
+		}
+	}
 	return Model != nullptr && Model->FindItem(static_cast<int64>(Iid), OutItem);
 }
 
@@ -640,11 +651,27 @@ bool UAcItemShortcutDomain::UseSlot(int32 SlotIndex)
 		return false;
 	}
 	const FAcItemShortcutSlotState& Shortcut = State.Slots[SlotIndex];
-	if (Shortcut.Kind != AC_ITEM_SHORTCUT_ITEM ||
-		(Shortcut.Flags & AC_ITEM_SHORTCUT_FLAG_AVAILABLE) == 0u ||
-		InventoryDomain == nullptr)
+	const bool bAvailable = Shortcut.Kind == AC_ITEM_SHORTCUT_ITEM &&
+		(Shortcut.Flags & AC_ITEM_SHORTCUT_FLAG_AVAILABLE) != 0u;
+	UAcTargetedUseDomain* TargetedUse = InventoryDomain ? InventoryDomain->GetTargetedUse() : nullptr;
+	if (TargetedUse && TargetedUse->IsArmed())
+	{
+		const bool bPicked = bAvailable && TargetedUse->Acquire(Shortcut.ObjectIid);
+		// Retail ends target mode even if the slot is empty or the item cannot be picked.
+		if (TargetedUse->IsArmed())
+		{
+			TargetedUse->Cancel();
+		}
+		return bPicked;
+	}
+	if (!bAvailable || !InventoryDomain)
 	{
 		return false;
+	}
+	if (Shortcut.ObjectIid == State.PlayerIid && Subsystem)
+	{
+		Subsystem->SendObjectCommand(AC_USE_VERB_SELECT, Shortcut.ObjectIid);
+		return true;
 	}
 	return InventoryDomain->UseItem(static_cast<int64>(Shortcut.ObjectIid));
 }
@@ -1008,25 +1035,18 @@ void UAcItemShortcutDomain::HandleShortcutKeys()
 	{
 		return;
 	}
-	if (FSlateApplication::IsInitialized())
-	{
-		const TSharedPtr<SWidget> Focused =
-			FSlateApplication::Get().GetKeyboardFocusedWidget();
-		if (Focused.IsValid() &&
-			Focused->GetTypeAsString().Contains(TEXT("EditableText")))
-		{
-			return;
-		}
-	}
 	UAcBridgeInput* Input = Subsystem->GetInputSource();
 	if (Input == nullptr)
 	{
 		return;
 	}
+	const TSharedPtr<SWidget> Focused = FSlateApplication::IsInitialized()
+		? FSlateApplication::Get().GetKeyboardFocusedWidget() : nullptr;
+	const bool bAllowPlayerInput = !Focused || !Focused->GetTypeAsString().Contains(TEXT("EditableText"));
 	for (int32 Index = 0; Index < AcInputActionCatalog::ItemShortcutKeyCount; ++Index)
 	{
 		if (Input->ConsumeActionPressed(
-			FName(*FString::Printf(TEXT("item_shortcut.%d"), Index + 1))))
+			FName(*FString::Printf(TEXT("item_shortcut.%d"), Index + 1)), nullptr, bAllowPlayerInput))
 		{
 			UseSlot(Index);
 			return;
