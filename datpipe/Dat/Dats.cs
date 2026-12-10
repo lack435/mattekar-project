@@ -31,6 +31,13 @@ internal static class Dats
     public static ObjectType Get<ObjectType>(uint id) where ObjectType : class, IDatObject<ObjectType> =>
         SourceOf(id).Get<ObjectType>(id);
 
+    /// <summary>The first image that exists for a SurfaceTexture in the portal or high-res DAT.</summary>
+    public static uint FindSurfaceTextureImageId(uint id) =>
+        Portal.Get<ImgTex>(id).Textures.FirstOrDefault(IsTexturePresent);
+
+    public static bool IsTexturePresent(uint id) =>
+        (id >> 24) == 0x06 && (Portal.Contains(id) || (HighRes?.Contains(id) ?? false));
+
     /// <summary>The 0x06 image <paramref name="id"/> from <see cref="SourceOf"/>, or null when
     /// neither DAT holds it.</summary>
     public static RenderSurface? FindImage(uint id)

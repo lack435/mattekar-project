@@ -149,7 +149,39 @@ internal static partial class RuntimeContentArchive
             }
             catch (EmptyRuntimeMeshException) when (test.CellSides == 0) { }
         }
+        EnvCellSlotFallbackSelfTest();
         Console.WriteLine("polygon-sides ACSM: one-sided, shared-back, distinct-back, missing-UV and dart cases passed");
+    }
+
+    private static void EnvCellSlotFallbackSelfTest()
+    {
+        const uint shapeKey = 0x0BAD0002;
+        const uint surface = 0x08000001;
+        var shape = PolygonSideFixtures.Shape(
+            new("slot-fallback", PolygonSides.Both, PolygonStippling.None, 2, 2));
+
+        void Check(List<List<uint>> variants)
+        {
+            var slots = EnvCells.BuildShapeSlots(shapeKey, shape, variants);
+            if (slots is null || slots.Count != 1 || slots[0].repId != surface ||
+                !slots[0].memberIndices.SequenceEqual(new[] { 0, 1 }))
+                throw new InvalidOperationException("envcell slot fallback lost a face or its representative");
+            BuildEnvCellShapePayload(shapeKey, shape, slots, out _, out var triangles,
+                out var sections, out var surfaceIds);
+            if (triangles != 4 || sections != 1 || !surfaceIds.SetEquals(new[] { surface }))
+                throw new InvalidOperationException("envcell slot fallback did not keep both faces in the mesh");
+        }
+
+        Check(new() { new() { surface, surface }, new() { surface } }); // Two classes share one ID.
+        Check(new() { new() { surface } }); // The second face's index is missing from every variant.
+
+        const uint alternate = 0x08000002;
+        var reassigned = EnvCells.BuildShapeSlots(shapeKey, shape,
+            new() { new() { surface, surface }, new() { alternate, surface } });
+        if (reassigned is null || reassigned.Count != 2 ||
+            reassigned[0].repId != alternate || !reassigned[0].memberIndices.SequenceEqual(new[] { 0 }) ||
+            reassigned[1].repId != surface || !reassigned[1].memberIndices.SequenceEqual(new[] { 1 }))
+            throw new InvalidOperationException("envcell slot allocation missed a unique assignment");
     }
 
     private static void CheckPayload(PolygonSideFixtures.Case test, bool cell, byte[] payload)

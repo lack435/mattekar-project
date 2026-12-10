@@ -11,6 +11,7 @@
 namespace AcCore
 {
 	static constexpr uint32_t PyrealClass = 273;
+	static constexpr uint32_t CoinValueQuality = 20;
 	static constexpr uint32_t ContainerType = 0x200;
 	static constexpr uint32_t CoinType = 0x40000;
 	static constexpr uint32_t ValueLimitExemptType = 0x10000;
@@ -33,7 +34,18 @@ namespace AcCore
 
 	uint32_t GetVendorCurrency(const FShadowState& World, const FVendorInfo& Vendor)
 	{
-		return CountOwnedVendorCurrency(World, Vendor.CurrencyDataId ? Vendor.CurrencyDataId : PyrealClass);
+		const uint32_t CurrencyClass = Vendor.CurrencyDataId ? Vendor.CurrencyDataId : PyrealClass;
+		const auto& Qualities = World.GetQualities();
+		if (CurrencyClass == PyrealClass && Qualities)
+		{
+			const auto& Integers = Qualities->Properties.Integers.Entries;
+			if (const auto CoinValue = Integers.find(CoinValueQuality); CoinValue != Integers.end())
+			{
+				// The server's pyreal balance can include funds outside the player's packs.
+				return static_cast<uint32_t>(std::max<int32_t>(0, CoinValue->second));
+			}
+		}
+		return CountOwnedVendorCurrency(World, CurrencyClass);
 	}
 
 	uint32_t CountOwnedVendorCurrency(const FShadowState& World, uint32_t CurrencyClass)

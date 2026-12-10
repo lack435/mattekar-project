@@ -120,7 +120,9 @@ def _prepare_local_set(repo: Path, content_root: Path, base_id: str,
     production.require_runtime_loose_files(loose_root)
     local_root = content_root / "Mattekar" / "Rendition" / "Local"
     if source_key is not None:
-        local_root /= dat_source.require_slot_key(source_key)
+        key = dat_source.require_slot_key(source_key)
+        # The slot has its own activation lock, below the shared Local boundary.
+        local_root = activation.resolve_local_root(local_root, create=True) / key
     recovery = activation.recover(local_root)
     if recovery.outcome == activation.RecoveryOutcome.REPAIR_REQUIRED:
         raise production.ProductionPackError(recovery.diagnostic)

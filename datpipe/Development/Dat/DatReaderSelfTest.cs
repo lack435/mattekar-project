@@ -94,6 +94,8 @@ internal static partial class DatReaderSelfTest
 
             Overlay(Check, directory, path, plain);
             BiomeSourceMissing(Check, directory);
+            OriginalViewSceneryMissingDegradeTable(Check, directory);
+            SurfaceTextureFallback(Check, directory);
         }
         finally
         {
@@ -107,16 +109,90 @@ internal static partial class DatReaderSelfTest
         return failures == 0 ? 0 : 1;
     }
 
-    private static void BiomeSourceMissing(Action<bool, string> check, string directory)
+    private static void SurfaceTextureFallback(Action<bool, string> check, string directory)
     {
-        const uint Center = 0xB8F0;
-        const uint Missing = 0xB8F1;
-        const uint RegionId = 0x13000000;
+        const uint EmptyTexture = 0x05000001;
+        const uint DanglingTexture = 0x05000002;
+        const uint UsableTexture = 0x05000003;
+        const uint PresentImage = 0x06000001;
+        const uint MissingImage = 0x06000002;
+        const uint EmptySurface = 0x08000001;
+        const uint DanglingSurface = 0x08000002;
+        const uint UsableSurface = 0x08000003;
         var portal = new SyntheticDat();
+
+        SyntheticEntry SurfaceTexture(uint id, params uint[] images)
+        {
+            var bytes = new byte[13 + images.Length * sizeof(uint)];
+            BinaryPrimitives.WriteUInt32LittleEndian(bytes, id);
+            BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(9), images.Length);
+            for (int index = 0; index < images.Length; ++index)
+                BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(13 + index * sizeof(uint)), images[index]);
+            return portal.Entry(id, bytes);
+        }
+
+        SyntheticEntry Surface(uint id, uint textureId)
+        {
+            var bytes = new byte[24];
+            BinaryPrimitives.WriteUInt32LittleEndian(bytes, (uint)(SurfaceFlags.Base1ClipMap | SurfaceFlags.InvAlpha));
+            BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(4), textureId);
+            BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(8), 0x04000001);
+            BinaryPrimitives.WriteSingleLittleEndian(bytes.AsSpan(20), 1.0f);
+            return portal.Entry(id, bytes);
+        }
+
+        var image = new byte[28];
+        BinaryPrimitives.WriteUInt32LittleEndian(image, PresentImage);
+        BinaryPrimitives.WriteInt32LittleEndian(image.AsSpan(8), 1);
+        BinaryPrimitives.WriteInt32LittleEndian(image.AsSpan(12), 1);
+        BinaryPrimitives.WriteUInt32LittleEndian(image.AsSpan(16), (uint)PixelFormatId.PFID_A8R8G8B8);
+        BinaryPrimitives.WriteInt32LittleEndian(image.AsSpan(20), 4);
+        image.AsSpan(24).Fill(0xFF);
+        var entries = new[]
+        {
+            SurfaceTexture(EmptyTexture),
+            SurfaceTexture(DanglingTexture, MissingImage),
+            SurfaceTexture(UsableTexture, MissingImage, PresentImage),
+            portal.Entry(PresentImage, image),
+            Surface(EmptySurface, EmptyTexture),
+            Surface(DanglingSurface, DanglingTexture),
+            Surface(UsableSurface, UsableTexture),
+        };
+        File.WriteAllBytes(Path.Combine(directory, "client_portal.dat"), portal.Build(portal.Node(entries: entries)));
+        Dats.Open(directory, loadCell: false);
+        using var openedPortal = Dats.Portal;
+        TextWriter originalError = Console.Error;
+        using var warnings = new StringWriter();
+        try
+        {
+            Console.SetError(warnings);
+            foreach (uint surfaceId in new[] { EmptySurface, DanglingSurface })
+            {
+                var binding = RuntimeMaterialBindingCodec.Build(surfaceId);
+                check(binding.SurfaceId == surfaceId && binding.SurfaceFlags == SurfaceFlags.Base1Solid &&
+                      binding.BlendMode == RuntimeMaterialBlendMode.Opaque && binding.ColorArgb == 0xFFFFFFFF &&
+                      binding.TextureSourceId == 0 && binding.PaletteId == 0 && binding.TextureFlags == 0,
+                      $"surface 0x{surfaceId:X8} keeps a solid binding when no image exists");
+            }
+            var usable = RuntimeMaterialBindingCodec.Build(UsableSurface);
+            check(usable.TextureSourceId == UsableTexture && usable.SurfaceFlags.HasFlag(SurfaceFlags.Base1ClipMap),
+                  "a later usable image keeps the original textured binding");
+            string[] lines = warnings.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+            check(lines.Length == 2 && lines[0].Contains($"0x{EmptyTexture:X8}") &&
+                  lines[1].Contains($"0x{DanglingTexture:X8}"), "the two unusable surface textures are reported");
+        }
+        finally
+        {
+            Console.SetError(originalError);
+        }
+    }
+
+    private static byte[] EmptyRegion(uint regionId)
+    {
         using var region = new MemoryStream();
         using (var writer = new BinaryWriter(region, System.Text.Encoding.ASCII, leaveOpen: true))
         {
-            writer.Write(RegionId);
+            writer.Write(regionId);
             writer.Write(0u); // Region number.
             writer.Write(3u); // Region version.
             writer.Write(0u); // Empty region name and alignment.
@@ -124,8 +200,17 @@ internal static partial class DatReaderSelfTest
             writer.Write(new byte[sizeof(double) + 7 * sizeof(uint)]); // Game time and empty lists.
             writer.Write(new byte[8 * sizeof(uint)]); // Parts mask, terrain types, land surface and TexMerge.
         }
+        return region.ToArray();
+    }
+
+    private static void BiomeSourceMissing(Action<bool, string> check, string directory)
+    {
+        const uint Center = 0xB8F0;
+        const uint Missing = 0xB8F1;
+        const uint RegionId = 0x13000000;
+        var portal = new SyntheticDat();
         File.WriteAllBytes(Path.Combine(directory, "client_portal.dat"),
-            portal.Build(portal.Node(entries: new[] { portal.Entry(RegionId, region.ToArray()) })));
+            portal.Build(portal.Node(entries: new[] { portal.Entry(RegionId, EmptyRegion(RegionId)) })));
 
         var cell = new SyntheticDat();
         var entries = new List<SyntheticEntry>();

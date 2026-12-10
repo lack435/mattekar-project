@@ -256,7 +256,7 @@ def load_preworld_art_manifest(path):
         for axis, extent in (("marker_x", width), ("marker_y", height)):
             _int(town.get(axis), f"town {key} {axis}", minimum=0, maximum=extent)
         _int(town.get("start_area"), f"town {key} start_area", minimum=0)
-        _require(_lore(town, f"town {key}") is not None, f"town {key} has no lore")
+        _lore(town, f"town {key}")
 
     unused = sorted(set(textures) - referenced)
     _require(not unused, f"pre-world art exported unreferenced textures: {unused}")

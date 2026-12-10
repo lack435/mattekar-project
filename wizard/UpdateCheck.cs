@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
 
@@ -27,8 +28,8 @@ internal sealed record WorldComponentOffer(string Version, Uri BaseUri,
 /// </summary>
 public static class UpdateCheck
 {
-    /// <summary>How long the check may take before the player just plays (ADR 0047).</summary>
-    public static readonly TimeSpan Budget = TimeSpan.FromSeconds(3);
+    /// <summary>Launch check budget, including time for a cold connection under Proton (ADR 0047).</summary>
+    public static readonly TimeSpan Budget = TimeSpan.FromSeconds(5);
 
     /// <summary>Exit codes the front door sees. It re-reads current.json either way; the code is
     /// only logged.</summary>
@@ -71,8 +72,11 @@ public static class UpdateCheck
             byte[]? recordedKey = settings.TrustKey is null ? null : Convert.FromBase64String(settings.TrustKey);
             byte[] publicKey = ChannelInstaller.TrustedKey(baseUri, recordedKey);
             ChannelInstaller installer = new(http);
+            long started = Stopwatch.GetTimestamp();
             (Uri resolvedBase, ChannelPointer pointer) = await installer.FetchPointerAsync(
-                ChannelInstaller.ChannelUrl(baseUri, settings.Channel), publicKey, limit.Token);
+                ChannelInstaller.ChannelUrl(baseUri, settings.Channel), publicKey, limit.Token).WaitAsync(limit.Token);
+            double responseSeconds = Stopwatch.GetElapsedTime(started).TotalSeconds;
+            string reply = $" (channel answered on the first attempt in {responseSeconds:F1} s)";
             int order = PlayerRelease.CompareVersions(pointer.Version, current);
             if (order == 0 && observeWorldSource is not null && settings.DatDirectory is not null)
             {
@@ -80,20 +84,20 @@ public static class UpdateCheck
                     publicKey, root, current, settings, observeWorldSource, limit.Token).WaitAsync(limit.Token);
                 if (offer is not null)
                 {
-                    return new(null, $"world components are available for {offer.Candidates.Count} DAT source(s)")
+                    return new(null, $"world components are available for {offer.Candidates.Count} DAT source(s){reply}")
                         { ComponentOffer = offer };
                 }
             }
             if (order <= 0)
             {
-                return new(null, $"{current} is up to date ({settings.Channel} is at {pointer.Version})");
+                return new(null, $"{current} is up to date ({settings.Channel} is at {pointer.Version}){reply}");
             }
             if (pointer.Version == settings.SkippedVersion)
             {
-                return new(null, $"{pointer.Version} was skipped");
+                return new(null, $"{pointer.Version} was skipped{reply}");
             }
             return new(new UpdateOffer(current, resolvedBase, pointer, publicKey, settings),
-                       $"{pointer.Version} is available");
+                       $"{pointer.Version} is available{reply}");
         }
         catch (ChannelNotPublishedException exception)
         {

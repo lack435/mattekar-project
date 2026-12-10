@@ -5,10 +5,9 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
-#include "HAL/PlatformProcess.h"
-#include "HAL/PlatformTime.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
+#include "Misc/ScopeExit.h"
 #include "UObject/StrongObjectPtr.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcBiomeAuthoredBundleLoadPlanTest,
@@ -296,6 +295,13 @@ bool FAcBiomeRuntimeSpeciesLifecycleTest::RunTest(const FString&)
 		FAcBiomePreparedArtifacts::Parse(ExclusionBytes, DressingBytes, Error);
 	TStrongObjectPtr<UAcRuntimeContentCacheDomain> Cache(NewObject<UAcRuntimeContentCacheDomain>());
 	Cache->InitializeStandalone();
+	ON_SCOPE_EXIT
+	{
+		Cache->Deinitialize();
+	};
+	// This test needs the real corpus and commit path. Keep its preparation independent of
+	// shared worker traffic from cold mesh, distance-field, and card builds (#7690).
+	Cache->bPrepareInlineForTesting = true;
 	constexpr uint64 Budget = 256ull * 1024ull * 1024ull;
 	if (!TestTrue(TEXT("the Local biome artifacts parse"), Bounds.IsValid() && Artifacts.IsValid()) ||
 		!TestTrue(TEXT("the Local bound-mesh corpus mounts"),
@@ -325,8 +331,8 @@ bool FAcBiomeRuntimeSpeciesLifecycleTest::RunTest(const FString&)
 		Species.CandidateIdentity = TEXT("runtime-species-test:") + Row.Key;
 	}
 
-	// Drive one Restored prepare to a terminal callback, pumping the cache as the provider
-	// prefix does each frame.
+	// A pump decodes queued work inline and handles at least one completion. Give each
+	// requested species one pump so a stalled queue or eviction loop fails deterministically.
 	auto Prepare = [&](uint64 Token, TSharedPtr<const FMattekarRenditionPreparedHandle>& OutHandle)
 	{
 		TSharedRef<FBiomePrepareOperation> Operation = MakeShared<FBiomePrepareOperation>();
@@ -341,7 +347,7 @@ bool FAcBiomeRuntimeSpeciesLifecycleTest::RunTest(const FString&)
 		Operation->Identity = Token;
 		Operation->bRuntimeSpecies = true;
 		Operation->bAwaitingRuntimeMeshes = true;
-		FName Failure;
+		FName Failure = NAME_None;
 		Operation->Ready = [&OutHandle](TSharedPtr<const FMattekarRenditionPreparedHandle> Handle)
 		{
 			OutHandle = MoveTemp(Handle);
@@ -349,17 +355,28 @@ bool FAcBiomeRuntimeSpeciesLifecycleTest::RunTest(const FString&)
 		Operation->Failed = [&Failure](FName Reason) { Failure = Reason; };
 		const FBiomeOperationKey Key{Token, 0};
 		Participant->Operations.Add(Key, Operation);
-		TestTrue(TEXT("every species Setup is requested"),
-			FAcBiomeRenditionParticipant::RequestRuntimeSpeciesMeshes(*Domain, Resolution));
-		const double Deadline = FPlatformTime::Seconds() + 60.0;
-		while (Participant->AdvanceRuntimeSpecies(Key) && FPlatformTime::Seconds() < Deadline)
+		if (!TestTrue(TEXT("every species Setup is requested"),
+			FAcBiomeRenditionParticipant::RequestRuntimeSpeciesMeshes(*Domain, Resolution)))
 		{
-			Cache->Pump(0.016f);
-			FPlatformProcess::Sleep(0.005f);
+			Participant->Abort(Operation->Context, nullptr, []() {});
+			return false;
 		}
-		TestTrue(*FString::Printf(TEXT("prepare %llu is ready (failure '%s')"),
-			Token, *Failure.ToString()), OutHandle.IsValid());
-		return OutHandle.IsValid();
+		int32 RemainingPumps = Resolution.Species.Num();
+		while (Participant->AdvanceRuntimeSpecies(Key))
+		{
+			if (RemainingPumps-- == 0)
+			{
+				const FAcRuntimeContentCacheStats Stats = Cache->GetStats();
+				AddError(FString::Printf(TEXT("prepare %llu still pending after %d pumps (resident %d, queued %d, prepared %d, evictions %llu)"),
+					Token, Resolution.Species.Num(), Stats.ResidentCount, Stats.QueuedCount,
+					Stats.PreparedCount, Stats.Evictions));
+				Participant->Abort(Operation->Context, nullptr, []() {});
+				return false;
+			}
+			Cache->Pump();
+		}
+		return TestTrue(*FString::Printf(TEXT("prepare %llu is ready (failure '%s', cache '%s')"),
+			Token, *Failure.ToString(), *Cache->GetLastError()), OutHandle.IsValid());
 	};
 	auto NoPinsLeft = [&]()
 	{

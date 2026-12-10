@@ -76,6 +76,38 @@ internal static partial class Program
         return Task.CompletedTask;
     }
 
+    private static async Task LaunchTimeCheckWaitsForSlowPointer()
+    {
+        SyntheticRelease release = new(new Dictionary<string, byte[]> { ["setup/Mattekar.exe"] = [1, 2] },
+                                       "2026.09.27.5");
+        byte[] pointer = release.Hosted["channels/stable.json"];
+        await using ScriptedHttpServer server = new(
+        [
+            async (request, stream) =>
+            {
+                Equal("/channels/stable.json", request.Target, "the launcher's channel pointer");
+                await Task.Delay(TimeSpan.FromSeconds(4));
+                await WriteHeadersAsync(stream, "200 OK", pointer.Length, "\"pointer\"");
+                await stream.WriteAsync(pointer);
+            },
+        ]);
+        using TestDirectory root = new();
+        PlayerLayout.RecordChannel(root.Path, new Uri(server.BaseUrl), "stable", release.PublicKey);
+        PlayerLayout.WriteCurrent(root.Path, "stable", "2026.09.27.4");
+        using HttpClient http = ChannelInstaller.CreateHttpClient();
+        using HttpClient stalled = new(new UnresponsiveHandler());
+        Task<UpdateCheckResult> answered = UpdateCheck.CheckAsync(root.Path, http, UpdateCheck.Budget,
+            CancellationToken.None);
+        Task<UpdateCheckResult> unanswered = UpdateCheck.CheckAsync(root.Path, stalled, UpdateCheck.Budget,
+            CancellationToken.None);
+        UpdateCheckResult[] checks = await Task.WhenAll(answered, unanswered).WaitAsync(TimeSpan.FromSeconds(8));
+
+        Equal(release.Version, checks[0].Offer?.Pointer.Version, "offer the release after a four-second response");
+        Contains("first attempt", checks[0].Reason, "log which attempt answered");
+        Equal(null, checks[1].Offer, "a stalled server lets the player launch the installed version");
+        Contains("did not answer", checks[1].Reason, "the launch budget ends the stalled check");
+    }
+
     private sealed class FailingHandler : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
@@ -88,6 +120,24 @@ internal static partial class Program
         {
             await Task.Delay(TimeSpan.FromSeconds(30), ct);
             return new HttpResponseMessage(HttpStatusCode.OK) { RequestMessage = request };
+        }
+    }
+
+    private sealed class UnresponsiveHandler : HttpMessageHandler
+    {
+        private readonly TaskCompletionSource<HttpResponseMessage> _response =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            _response.Task;
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _response.TrySetCanceled();
+            }
+            base.Dispose(disposing);
         }
     }
 }

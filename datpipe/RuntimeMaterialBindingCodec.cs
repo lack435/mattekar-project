@@ -71,9 +71,22 @@ internal static class RuntimeMaterialBindingCodec
             throw new InvalidDataException($"surface 0x{surfaceId:X8} is missing or invalid");
         }
         SurfaceMaterial surface = Dats.Portal.Get<SurfaceMaterial>(surfaceId);
-        return BuildCanonical(
+        var binding = BuildCanonical(
             surfaceId, surface.Type, surface.OrigTextureId, surface.OrigPaletteId,
             surface.ColorValue, surface.Translucency, surface.Luminosity, surface.Diffuse);
+        uint textureId = binding.TextureSourceId;
+        if ((textureId >> 24) == 0x05 && Dats.Portal.Contains(textureId) &&
+            Dats.FindSurfaceTextureImageId(textureId) == 0)
+        {
+            // Keep the mesh section and its binding even when the server supplied no usable image.
+            Console.Error.WriteLine($"warning: surface texture 0x{textureId:X8} has no valid texture records; " +
+                                    $"using a solid fallback for surface 0x{surfaceId:X8}");
+            var fallbackType = (binding.SurfaceFlags & ~(BaseMask | SurfaceFlags.InvAlpha)) |
+                               SurfaceFlags.Base1Solid;
+            return BuildCanonical(surfaceId, fallbackType, 0, 0, 0xFFFFFFFF,
+                binding.Translucency, binding.Luminosity, binding.Diffuse);
+        }
+        return binding;
     }
 
     internal static RuntimeMaterialBindingDefinition BuildCanonical(

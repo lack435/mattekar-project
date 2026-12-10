@@ -143,8 +143,9 @@ internal static partial class RuntimeContentArchive
         // scenery fallbacks, plus every variant used by the distance-selection pass.
         placedModels.UnionWith(buildingModels);
         placedModels.UnionWith(models);
+        var warnedDegrades = new HashSet<uint>();
         foreach (uint model in placedModels)
-            surfaces.UnionWith(OriginalViewObjectSurfaces(model));
+            surfaces.UnionWith(OriginalViewObjectSurfaces(model, warnedDegrades));
         var objectTextures = new SortedSet<uint>();
         foreach (uint surface in surfaces)
         {
@@ -183,7 +184,7 @@ internal static partial class RuntimeContentArchive
         return 0;
     }
 
-    private static IEnumerable<uint> OriginalViewObjectSurfaces(uint model)
+    private static IEnumerable<uint> OriginalViewObjectSurfaces(uint model, HashSet<uint> warnedDegrades)
     {
         if (!Dats.Portal.Contains(model))
             yield break;
@@ -197,7 +198,14 @@ internal static partial class RuntimeContentArchive
         {
             if ((part >> 24) != 1 || !Dats.Portal.Contains(part))
                 continue;
-            uint drawn = DegradeVisibility.ClosestDrawnGfxObj(part);
+            var gfx = Dats.Portal.Get<DatGfxObj>(part);
+            // Missing optional tables cannot select a replacement; use the base object's surfaces.
+            uint drawn = part;
+            if (HasDegrades(gfx))
+                drawn = DegradeVisibility.ClosestDrawnGfxObj(part);
+            else if (gfx.DidDegrade != 0 && warnedDegrades.Add(part))
+                Console.Error.WriteLine($"warning: Original View scenery GfxObj 0x{part:X8} references " +
+                                        $"missing or invalid degrade table 0x{gfx.DidDegrade:X8}; ignoring the table");
             if (drawn != 0 && Dats.Portal.Contains(drawn))
                 foreach (uint surface in Dats.Portal.Get<DatGfxObj>(drawn).Surfaces)
                     yield return surface;
@@ -221,7 +229,7 @@ internal static partial class RuntimeContentArchive
     }
 
     private static bool HasDegrades(DatGfxObj gfx) =>
-        gfx.DidDegrade != 0 && Dats.Portal.Contains(gfx.DidDegrade);
+        (gfx.DidDegrade >> 24) == 0x11 && Dats.Portal.Contains(gfx.DidDegrade);
 
     private static byte[]? EncodeOriginalViewObjectTexture(RenderSurface image, OriginalViewLegacyBc1? legacyBc1)
     {

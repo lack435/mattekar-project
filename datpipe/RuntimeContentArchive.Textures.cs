@@ -141,8 +141,7 @@ internal static partial class RuntimeContentArchive
             {
                 throw new InvalidDataException($"surface texture 0x{sourceId:X8} is missing");
             }
-            var surfaceTexture = Dats.Portal.Get<ImgTex>(sourceId);
-            textureId = surfaceTexture.Textures.FirstOrDefault(IsTexturePresent);
+            textureId = Dats.FindSurfaceTextureImageId(sourceId);
             if (textureId == 0)
             {
                 throw new InvalidDataException(
@@ -355,11 +354,6 @@ internal static partial class RuntimeContentArchive
             bitmap.UnlockBits(data);
         }
     }
-
-    private static bool IsTexturePresent(uint textureId) =>
-        (textureId >> 24) == 0x06 &&
-        (Dats.Portal.Contains(textureId) ||
-         (Dats.HighRes?.Contains(textureId) ?? false));
 
     private static Bitmap DecodeAlphaMask(RenderSurface texture)
     {

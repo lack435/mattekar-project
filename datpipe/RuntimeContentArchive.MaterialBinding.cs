@@ -148,8 +148,7 @@ internal static partial class RuntimeContentArchive
         {
             if (!Dats.Portal.Contains(textureId))
                 return null;
-            var surfaceTexture = Dats.Portal.Get<ImgTex>(textureId);
-            textureId = surfaceTexture.Textures.FirstOrDefault(IsTexturePresent);
+            textureId = Dats.FindSurfaceTextureImageId(textureId);
             if (textureId == 0)
                 return null;
         }
@@ -341,7 +340,7 @@ internal static partial class RuntimeContentArchive
         if ((textureSourceId >> 24) != 0x05 || !Dats.Portal.Contains(textureSourceId))
             return 0;
         var images = Dats.Portal.Get<ImgTex>(textureSourceId).Textures;
-        return images.Count == 2 && IsTexturePresent(images[0]) && IsTexturePresent(images[1])
+        return images.Count == 2 && Dats.IsTexturePresent(images[0]) && Dats.IsTexturePresent(images[1])
             ? images[1] : 0;
     }
 

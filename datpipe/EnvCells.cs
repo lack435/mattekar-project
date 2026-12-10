@@ -29,10 +29,10 @@ namespace DatPipe;
 /// Slot classes: primitives cannot simply be grouped by the canonical variant's RESOLVED surface ids --
 /// 403 shapes have a variant that DISTINGUISHES surface indices the canonical variant maps to the same
 /// id (see SlotAudit). Instead, the surface indices actually used by the shape's polygons are grouped
-/// into variant-aware equivalence classes: indices i,j share a class iff EVERY variant list gives
-/// surfaces[i] == surfaces[j]. Each class becomes one glTF primitive whose material name is a real,
-/// mesh-unique surface id (so it binds a shared MIC, and UE Interchange -- which merges primitives with
-/// the same material name -- keeps one slot per class). envcell_shapes.json records each slot's
+    /// into variant-aware equivalence classes: indices i,j share a class iff EVERY variant list gives
+    /// surfaces[i] == surfaces[j]. Normally each class becomes one glTF primitive with a real,
+    /// mesh-unique surface id as its material name. That name binds a shared MIC, and UE Interchange
+    /// keeps one slot per distinct material name. envcell_shapes.json records each slot's
 /// representative surface index so the runtime can map a cell's Surfaces list onto the mesh's slots.
 /// </summary>
 internal static class EnvCells
@@ -78,6 +78,101 @@ internal static class EnvCells
             if (v[i] != v[j]) return false;
         }
         return true;
+    }
+
+    internal static List<(uint repId, int[] memberIndices)>? BuildShapeSlots(
+        uint shapeKey, DatCellStruct cell, List<List<uint>> variants)
+    {
+        // Match both mesh exporters: include the surface index of each drawable face.
+        var used = new SortedSet<int>();
+        foreach (var polygon in cell.Polygons.Values)
+        {
+            if (polygon.VertexIds.Count < 3) continue;
+            foreach (var face in Exporter.CellDrawFaces(polygon))
+            {
+                var index = Exporter.DrawSurfaceIndex(polygon, face);
+                if (index >= 0) used.Add(index);
+            }
+        }
+
+        // Each class starts with its minimum index, the representative used for per-cell overrides.
+        var classes = new List<List<int>>();
+        foreach (var index in used)
+        {
+            var home = classes.FirstOrDefault(cls => SameClass(cls[0], index, variants));
+            if (home is null) classes.Add(new List<int> { index });
+            else home.Add(index);
+        }
+
+        var candidates = classes.Select(indices => (indices, ids: variants
+            .SelectMany(variant => indices.Where(index => index < variant.Count).Select(index => variant[index]))
+            .Distinct().ToArray())).ToList();
+        var missingIndices = candidates.Where(slot => slot.ids.Length == 0).SelectMany(slot => slot.indices).ToArray();
+        candidates.RemoveAll(slot => slot.ids.Length == 0);
+
+        var selected = AssignShapeSlotIds(candidates.Select(slot => slot.ids).ToArray());
+        List<(uint repId, int[] memberIndices)> slots;
+        if (selected is not null)
+        {
+            slots = candidates.Select((slot, index) => (selected[index], slot.indices.ToArray())).ToList();
+        }
+        else
+        {
+            // Prefer the canonical appearance when variants have to share a material override.
+            Console.Error.WriteLine($"  warning: shape 0x{shapeKey:X8}: no unique surface id assignment; " +
+                "grouping slots by preferred surface id");
+            slots = candidates.GroupBy(slot => slot.ids[0])
+                .Select(group => (group.Key, group.SelectMany(slot => slot.indices).ToArray())).ToList();
+        }
+
+        if (missingIndices.Length > 0)
+        {
+            var fallback = slots.Count > 0 ? $"using surface slot {slots[0].memberIndices[0]}"
+                : "skipping geometry with no mapped surfaces";
+            Console.Error.WriteLine($"  warning: shape 0x{shapeKey:X8}: surface indices " +
+                $"[{string.Join(",", missingIndices)}] are absent from every variant; {fallback}");
+            if (slots.Count == 0) return null;
+            var first = slots[0];
+            slots[0] = (first.repId, first.memberIndices.Concat(missingIndices).ToArray());
+        }
+        return slots;
+    }
+
+    private static uint[]? AssignShapeSlotIds(IReadOnlyList<uint[]> candidates)
+    {
+        var selected = new uint[candidates.Count];
+        var owners = new Dictionary<uint, int>();
+
+        void Assign(int slot, uint id)
+        {
+            selected[slot] = id;
+            owners[id] = slot;
+        }
+
+        // Look for a chain of alternative IDs ending at an unused one. Each successful return
+        // transfers the displaced slot's old ID to its caller. A failed search makes no changes.
+        // Only indices that fit a DAT cell's byte-sized surface count can have candidates.
+        bool TryReassign(int slot, HashSet<uint> visited)
+        {
+            foreach (var id in candidates[slot])
+            {
+                if (!visited.Add(id)) continue;
+                if (owners.TryGetValue(id, out var owner) && !TryReassign(owner, visited)) continue;
+                Assign(slot, id);
+                return true;
+            }
+            return false;
+        }
+
+        for (var slot = 0; slot < candidates.Count; slot++)
+        {
+            // Preserve the historical output when the first unused ID suffices.
+            var ids = candidates[slot];
+            var firstUnused = Array.FindIndex(ids, id => !owners.ContainsKey(id));
+            if (firstUnused >= 0) Assign(slot, ids[firstUnused]);
+            else if (!TryReassign(slot, new HashSet<uint>())) return null;
+        }
+        return selected;
     }
 
     /// <summary>The exclusive EnvCell-index cutoff for a landblock: cells with index &gt;= this are
@@ -385,7 +480,6 @@ internal static class EnvCells
         ShapeInfo si,
         DatCellStruct? cs,
         IReadOnlyList<(uint repId, int[] memberIndices)> slots,
-        int[] repIndices,
         string outDir,
         SortedDictionary<string, Dictionary<string, int>> shapesJson,
         List<RuntimeContentRecord>? runtimeShapeRecords,
@@ -410,11 +504,10 @@ internal static class EnvCells
         }
         geomCount++;
         // Name-key each slot by the material name we baked ("surface_0x{repId:X8}"): this is the
-        // exact slot name UE Interchange imports, and the runtime looks slots up by it. slots[ord]
-        // and repIndices[ord] are aligned by class order.
+        // exact slot name UE Interchange imports, and the runtime looks slots up by it.
         var slotMap = new Dictionary<string, int>(slots.Count);
-        for (int ord = 0; ord < slots.Count; ord++)
-            slotMap[$"surface_0x{slots[ord].repId:X8}"] = repIndices[ord];
+        foreach (var (repId, memberIndices) in slots)
+            slotMap[$"surface_0x{repId:X8}"] = memberIndices[0];
         shapesJson[$"0x{shapeKey:X8}"] = slotMap;
 
         // The runtime ACSM for this shape sections by the same slot rep ids the glTF baked.
@@ -560,7 +653,7 @@ internal static class EnvCells
         // into the cell's Surfaces list }. Keyed by NAME, not slot position: UE Interchange orders a
         // StaticMesh's material slots alphabetically by material name, NOT by glTF primitive order, so
         // the runtime must look each slot up by name (GetMaterialIndex) rather than trust index j. The
-        // name is mesh-unique (the greedy repId assignment guarantees it), so the map is unambiguous.
+        // name is mesh-unique, so the map is unambiguous.
         var shapesJson = new SortedDictionary<string, Dictionary<string, int>>(StringComparer.Ordinal);
         var wrappedSlotsJson = new SortedDictionary<string, int[]>(StringComparer.Ordinal);
         // ADR 0033 P3 envcells: collect one runtime ACSM record per shape from the SAME (cs, slots)
@@ -591,84 +684,16 @@ internal static class EnvCells
                 continue;
             }
 
-            // Surface indices actually used by authored faces that produce triangles (>= 3 vertices
-            // and a valid surface). Include both streams for two-sided polygons, including distinct
-            // negative surfaces. Cell apertures have no drawable stream. This matches the
-            // exporter so every class yields a non-empty primitive and the shapesJson slot arrays
-            // stay index-aligned with the glTF's primitives. Exporting an absent NoPos face
-            // manufactured solid blue/black quads over building apertures.
-            // INVARIANT (Opus review of PR #104): this predicate and
-            // AddCellStructByClass's own poly filter must stay in lockstep -- if one side changes,
-            // a slot class could emit an empty primitive, BuildMesh would drop it, and every
-            // subsequent slot index would silently point at the wrong surface (mistextured walls).
-            var used = new SortedSet<int>();
-            foreach (var poly in cs.Polygons.Values)
-            {
-                if (poly.VertexIds.Count < 3) continue;
-                foreach (var face in Exporter.CellDrawFaces(poly))
-                {
-                    var surfaceIndex = Exporter.DrawSurfaceIndex(poly, face);
-                    if (surfaceIndex >= 0) used.Add(surfaceIndex);
-                }
-            }
-            if (used.Count == 0)
+            var slots = BuildShapeSlots(shapeKey, cs, si.Variants);
+            if (slots is null || slots.Count == 0)
             {
                 runtimeShapeRecords?.Add(RuntimeContentArchive.UnsupportedStaticMesh(
-                    shapeKey, RuntimeContentUnsupportedReason.NoDrawableTriangles));
+                    shapeKey, slots is null ? RuntimeContentUnsupportedReason.MalformedSource
+                        : RuntimeContentUnsupportedReason.NoDrawableTriangles));
                 continue;
             }
 
-            // Equivalence classes over used indices (SameClass is transitive, so comparing against
-            // one member suffices). used iterates ascending, so each class's first member is its
-            // minimum = the representative index, and classes are born in min-member order.
-            var classes = new List<List<int>>();
-            foreach (var i in used)
-            {
-                var home = classes.FirstOrDefault(cls => SameClass(cls[0], i, si.Variants));
-                if (home is null) classes.Add(new List<int> { i });
-                else home.Add(i);
-            }
-
-            // Representative surface ID per class, unique within the mesh: prefer the canonical
-            // variant's id; on collision, greedily reassign from any variant's id for that class.
-            // The greedy (min-member class order) is NOT provably complete: an early class can take
-            // an id a later class needed as its only candidate, forcing a spurious FATAL. Measured
-            // zero FATALs world-wide (3,144 shapes), and the failure mode is a loud abort BEFORE
-            // any bin is written -- never a silently mistextured mesh. Revisit with backtracking
-            // only if a future DAT set actually trips it.
-            var canon = si.Variants[0];
-            var assigned = new HashSet<uint>();
-            var slots = new List<(uint repId, int[] memberIndices)>(classes.Count);
-            var repIndices = new int[classes.Count];
-            bool fatal = false;
-            for (int ord = 0; ord < classes.Count; ord++)
-            {
-                var cls = classes[ord];
-                repIndices[ord] = cls[0];
-                // Candidates = every id this class takes across all variants (canonical first).
-                var candidates = new List<uint>();
-                foreach (var v in si.Variants)
-                    foreach (var m in cls)
-                        if (m < v.Count && !candidates.Contains(v[m]))
-                            candidates.Add(v[m]);
-                uint? pick = cls[0] < canon.Count && !assigned.Contains(canon[cls[0]])
-                    ? (uint?)canon[cls[0]]
-                    : candidates.Where(id => !assigned.Contains(id)).Cast<uint?>().FirstOrDefault();
-                if (pick is null)
-                {
-                    Console.Error.WriteLine($"FATAL: shape 0x{shapeKey:X8}: no unique representative " +
-                                            $"surface id for slot {ord} (indices [{string.Join(",", cls)}]); " +
-                                            "every candidate id is already used by an earlier slot. " +
-                                            "The per-shape collapse needs a smarter naming scheme here.");
-                    fatal = true;
-                    break;
-                }
-                assigned.Add(pick.Value);
-                slots.Add((pick.Value, cls.ToArray()));
-            }
-            if (fatal) return 1;
-
-            if (!BakeShapeMesh(shapeKey, env, si, cs, slots, repIndices, outDir,
+            if (!BakeShapeMesh(shapeKey, env, si, cs, slots, outDir,
                     shapesJson, runtimeShapeRecords, runtimeShapeSurfaces, ref geomCount))
             {
                 continue;

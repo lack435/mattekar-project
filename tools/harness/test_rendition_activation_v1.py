@@ -145,6 +145,41 @@ class LocalActivationTests(unittest.TestCase):
         self.assertEqual(recovery.outcome, activation.RecoveryOutcome.ACTIVE_VALID)
         self.assertEqual(recovery.active, result.active)
 
+    def test_activation_and_inspection_accept_a_redirected_install_ancestor(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            volume = root / "volume"
+            volume.mkdir()
+            mount = root / "mount"
+            if not link_directory(mount, volume):
+                self.skipTest("directory links unavailable")
+            local = mount / "game" / "Local"
+            first, second = self.activate_series(root, local, (b"one", b"two"))
+            pointer, _ = activation.inspect_active(local)
+            self.assertEqual(pointer, second.active)
+            self.assertEqual(pointer.previous_content_id, first.active.content_id)
+            self.assertTrue((volume / "game" / "Local" / activation.ACTIVE_NAME).is_file())
+
+    def test_activation_refuses_redirects_at_and_below_local_root(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            outside = root / "outside"
+            outside.mkdir()
+            local_link = root / "linked-local"
+            local = root / "Local"
+            local.mkdir()
+            if not (link_directory(local_link, outside)
+                    and link_directory(local / activation.STAGING_NAME, outside)):
+                self.skipTest("directory links unavailable")
+            record, sources = self.make_candidate(root, 1, b"one")
+            with self.assertRaisesRegex(activation.ActivationError, "Local activation root"):
+                activation.activate(local_link, record, sources)
+            with self.assertRaisesRegex(activation.ActivationError, "Local activation root"):
+                activation.inspect_active(local_link)
+            with self.assertRaisesRegex(activation.ActivationError, "Staging"):
+                activation.activate(local, record, sources)
+            self.assertEqual(list(outside.iterdir()), [])
+
     def test_reactivating_an_earlier_set_starts_a_fresh_chain(self):
         # Switching a checkout back to a commit built before (#2610): A -> B -> A. The set A
         # already on disk names generation 1 and extending the chain would make it cyclic.

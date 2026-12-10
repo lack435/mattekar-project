@@ -36,7 +36,7 @@ class InstalledCookless:
 
 def default_local_root(local_root: Path) -> Path:
     """Resolve the launch default, including installs with only a legacy pointer."""
-    index = local_root / dat_source.LOCAL_SOURCES_NAME
+    index = activation.resolve_local_root(local_root) / dat_source.LOCAL_SOURCES_NAME
     try:
         metadata = index.lstat()
     except FileNotFoundError:

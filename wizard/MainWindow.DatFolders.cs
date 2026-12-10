@@ -117,7 +117,9 @@ public partial class MainWindow
             RunHeading.Text = "Preparing game data";
             RunIntro.Text = "Mattekar is preparing content from the DAT folder you chose.";
             Show(RunStep);
-            BeginProcessing();
+            PhaseText.Text = "Checking your game files";
+            Bar.Value = 0;
+            EtaText.Text = "";
             selected = await AddDatFolderAsync(path, cancel.Token);
             note = "Folder ready. Choose it for a server in My servers.";
         }
@@ -175,14 +177,16 @@ public partial class MainWindow
             var previousDefault = PlayerDatFolders.Default(folders);
             if (previousDefault is not null && _runner.SourceSlotKey is string baseKey)
             {
-                foreach (string overlay in DatFolderSlots.ServerOverlays(Root, baseKey, previousDefault.Id, previousDefault.Id))
+                var overlays = DatFolderSlots.ServerOverlays(Root, baseKey, previousDefault.Id, previousDefault.Id);
+                for (int index = 0; index < overlays.Count; index++)
                 {
-                    code = await PrepareDatSlotAsync(tools, cache, previous, new(false, overlay), ct);
+                    code = await RunContentPassAsync(tools, cache, previous, ct, new(false, overlays[index]),
+                        $"Server overlay {index + 1} of {overlays.Count}");
                     RequireDatSlot(code, ct);
                 }
             }
         }
-        int result = await PrepareDatSlotAsync(tools, cache, path, new(makeDefault), ct);
+        int result = await RunContentPassAsync(tools, cache, path, ct, new(makeDefault));
         RequireDatSlot(result, ct);
         await StageNewDatWorldAsync(tools, path, settings, ct);
         if (makeDefault)
@@ -209,9 +213,13 @@ public partial class MainWindow
     private static bool SupportsDatSlots(string tools) =>
         File.Exists(Path.Combine(tools, "rendition", "dat_source_v1.py"));
 
-    private Task<int> PrepareDatSlotAsync(string tools, string cache, string dat, DatSlotRequest slot,
-        CancellationToken ct) => _runner.RunInPlaceAsync(ResolvePython(tools), tools, dat, cache, ct,
+    private Task<int> RunContentPassAsync(string tools, string cache, string dat, CancellationToken ct,
+        DatSlotRequest? slot = null, string? passLabel = null, bool includesMap = false)
+    {
+        Dispatcher.Invoke(() => BeginProcessing(passLabel, includesMap, slot));
+        return _runner.RunInPlaceAsync(ResolvePython(tools), tools, dat, cache, ct,
             Headless ? null : ConfirmIncompleteDats, slot);
+    }
 
     private void RequireDatSlot(int code, CancellationToken ct)
     {
@@ -223,15 +231,16 @@ public partial class MainWindow
     }
 
     private async Task<int> PrepareDefaultDatSlotAsync(string tools, string cache,
-        string dat, string? installedDat, CancellationToken ct)
+        string dat, string? installedDat, CancellationToken ct, string? passLabel = null, bool includesMap = false)
     {
         string? legacy = DatFolderSlots.LegacyOverlay(cache, dat, installedDat);
         if (legacy is not null)
         {
-            int legacyCode = await PrepareDatSlotAsync(tools, cache, dat, new(true, legacy), ct);
+            int legacyCode = await RunContentPassAsync(tools, cache, dat, ct, new(true, legacy),
+                "Migrating previous server data");
             if (legacyCode != 0) return legacyCode;
         }
-        int code = await PrepareDatSlotAsync(tools, cache, dat, new(true), ct);
+        int code = await RunContentPassAsync(tools, cache, dat, ct, new(true), passLabel, includesMap);
         if (code != 0 || _runner.SourceSlotKey is not string key)
         {
             return code == 0 ? 1 : code;

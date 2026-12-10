@@ -193,6 +193,17 @@ class PreWorldArtManifestTests(unittest.TestCase):
         # Marker geometry stays in map-image pixels for the runtime to scale.
         self.assertEqual(model["map"]["towns"][0]["marker_x"], 312)
 
+    def test_town_without_lore_keeps_its_runtime_marker(self) -> None:
+        data = self.valid_manifest()
+        town = data["map"]["towns"][0]
+        del town["lore"]
+        del town["lore_strings"]
+
+        model, textures = self.load(data)
+        runtime = pam.build_runtime_manifest(model, textures)
+
+        self.assertEqual(runtime["map"]["towns"][0], town)
+
     def test_rejects_export_that_reported_problems(self) -> None:
         data = self.valid_manifest()
         data["problem_count"] = 1

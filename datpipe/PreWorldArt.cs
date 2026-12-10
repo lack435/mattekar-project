@@ -35,8 +35,7 @@ internal static partial class PreWorldArt
     /// <summary>
     /// The client names one heritage differently in its character-generation data
     /// (CharGen 0x0E000002) than in its UI layout state table. Both names are the
-    /// client's own; this is the single alias needed to join them, and the export
-    /// fails if either side stops resolving.
+    /// client's own. The alias joins them so the authored illustration can be used.
     /// </summary>
     private static readonly Dictionary<string, string> HeritageStateAliases = new()
     {
@@ -96,16 +95,15 @@ internal static partial class PreWorldArt
     ///
     /// Every art data id and every screen coordinate comes from the client's own UI
     /// layout; every option identity comes from CharGen. Lore is resolved from the
-    /// client's character-generation string table by the option's own display name and
-    /// must resolve to exactly one passage -- an ambiguous or missing required match
-    /// fails the export rather than shipping a guess.
+    /// client's character-generation string table by the option's own display name.
+    /// An option without authored lore can still be presented.
     /// </summary>
     /// <summary>
     /// The bounded set of retail 0x06 texture DIDs the pre-world screen references: per-heritage and
     /// per-profession illustrations + icons, gender icons, and the Dereth map image + its two shared
     /// markers. This is the exact selection <see cref="Export"/> registers, reused by the editorless
-    /// runtime ACTX corpus so the two stay in lockstep. The language DAT is required only because
-    /// <c>ExportMap</c> resolves town lore; the texture DIDs come from CharGen and the chargen layouts.
+    /// runtime ACTX corpus so the two stay in lockstep. The texture DIDs come from CharGen and the
+    /// chargen layouts in the language DAT.
     /// </summary>
     public static SortedSet<uint> CollectTextureDids()
     {
@@ -119,8 +117,8 @@ internal static partial class PreWorldArt
         var heritages = ExportHeritages(charGen, problems);
         var professions = ExportProfessions(charGen, problems);
         var map = ExportMap(charGen, LoreCandidates(), problems);
-        // Fail closed on any unresolved source, exactly as Export does (it returns 1 on problems):
-        // a dropped illustration/icon/map DID would otherwise yield a nonempty but incomplete corpus.
+        // Required sources still have to resolve. The per-option readers handle absent optional
+        // layout art and town lore consistently with the source manifest export.
         if (problems.Count > 0)
         {
             throw new InvalidDataException(
@@ -431,28 +429,57 @@ internal static partial class PreWorldArt
 
         foreach (var (heritageKey, heritage) in charGen.HeritageGroups.OrderBy(pair => pair.Key))
         {
-            var state = ResolveState(
-                heritage.Name, illustrations.Keys, HeritageStateAliases, out var stateProblem);
-            if (state is null)
-            {
-                problems.Add($"heritage {heritageKey} \"{heritage.Name}\": {stateProblem}");
-                continue;
-            }
-            var display = labels.TryGetValue(state, out var label) ? label.Text : heritage.Name;
-            var entry = new ArtEntry
-            {
-                Key = state,
-                CatalogName = heritage.Name,
-                DisplayName = display,
-                State = state,
-                HeritageKey = (int)heritageKey,
-                Illustration = illustrations[state],
-                Icon = $"0x{heritage.IconImage:X8}",
-                Tooltip = labels.TryGetValue(state, out var tip) ? tip.Tooltip : null,
-            };
-            result.Add(entry);
+            var entry = BuildHeritageArt(heritageKey, heritage, illustrations, labels, problems);
+            if (entry is not null)
+                result.Add(entry);
         }
         return result;
+    }
+
+    private static ArtEntry? BuildHeritageArt(uint heritageKey, DatHeritageGroup heritage,
+        IReadOnlyDictionary<string, string> illustrations,
+        IReadOnlyDictionary<string, (string Text, string? Tooltip)> labels,
+        List<string> problems)
+    {
+        var state = ResolveState(heritage.Name, illustrations.Keys, HeritageStateAliases,
+            out var stateProblem, out var noMatch);
+        var displayName = heritage.Name;
+        string? tooltip = null;
+        if (state is null)
+        {
+            if (!noMatch)
+            {
+                problems.Add($"heritage {heritageKey} \"{heritage.Name}\": {stateProblem}");
+                return null;
+            }
+            Console.Error.WriteLine($"  warning: heritage {heritageKey} \"{heritage.Name}\": " +
+                $"{stateProblem}. Keeping the CharGen entry without a layout illustration.");
+        }
+        else if (labels.TryGetValue(state, out var label))
+        {
+            if (string.IsNullOrWhiteSpace(label.Text))
+            {
+                Console.Error.WriteLine($"  warning: heritage {heritageKey} \"{heritage.Name}\" " +
+                    "has a blank layout label. Using the CharGen name.");
+            }
+            else
+            {
+                displayName = label.Text;
+            }
+            tooltip = label.Tooltip;
+        }
+
+        return new ArtEntry
+        {
+            Key = state ?? $"heritage_{heritageKey}",
+            CatalogName = heritage.Name,
+            DisplayName = displayName,
+            State = state ?? "",
+            HeritageKey = (int)heritageKey,
+            Illustration = state is null ? null : illustrations[state],
+            Icon = heritage.IconImage == 0 ? null : $"0x{heritage.IconImage:X8}",
+            Tooltip = tooltip,
+        };
     }
 
     /// <summary>
@@ -483,7 +510,7 @@ internal static partial class PreWorldArt
         {
             var template = templates[index];
             var state = ResolveState(
-                template.Name, illustrations.Keys, ProfessionStateAliases, out var stateProblem);
+                template.Name, illustrations.Keys, ProfessionStateAliases, out var stateProblem, out _);
             if (state is null)
             {
                 problems.Add($"profession \"{template.Name}\": {stateProblem}");
@@ -785,9 +812,10 @@ internal static partial class PreWorldArt
     /// </summary>
     private static string? ResolveState(
         string catalogName, IEnumerable<string> states,
-        IReadOnlyDictionary<string, string> aliases, out string problem)
+        IReadOnlyDictionary<string, string> aliases, out string problem, out bool noMatch)
     {
         problem = "";
+        noMatch = false;
         var normalized = Normalize(catalogName);
         var candidates = states.ToList();
         var exact = candidates.Where(state => Normalize(state) == normalized).ToList();
@@ -801,6 +829,11 @@ internal static partial class PreWorldArt
             problem = $"alias \"{alias}\" matched {aliased.Count} states";
             return null;
         }
+        if (exact.Count > 1)
+        {
+            problem = $"matched {exact.Count} states ({string.Join(", ", exact)})";
+            return null;
+        }
         // Only states that no catalog name matches exactly are open to a looser join.
         var loose = candidates
             .Where(state => !aliases.Values.Contains(Normalize(state)))
@@ -808,7 +841,8 @@ internal static partial class PreWorldArt
             .ToList();
         if (loose.Count == 1)
             return loose[0];
-        problem = loose.Count == 0
+        noMatch = loose.Count == 0;
+        problem = noMatch
             ? "no client UI state matched"
             : $"matched {loose.Count} states ({string.Join(", ", loose)})";
         return null;

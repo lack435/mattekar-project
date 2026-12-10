@@ -33,11 +33,11 @@ internal static partial class Program
         string fingerprint = datKey + ":" + toolKey;
         string cacheFile = Path.Combine(cache.Path, MapSourceIdentityCache.CacheFileName);
 
-        Task<MapSourceObservation> Observe(string key, MapSourceIdentityCache.InputStamp[]? before) =>
+        Task<MapSourceObservation> Observe(string key, MapSourceIdentityCache.InputSnapshot? before) =>
             new MapSourceIdentityCache(source, cache.Path, key, before, _ => { })
                 .ComputeAsync(dat.Path, CancellationToken.None);
-        MapSourceIdentityCache.InputStamp[]? Snapshot() =>
-            MapSourceIdentityCache.CaptureInputs(dat.Path, cache.Path);
+        MapSourceIdentityCache.InputSnapshot? Snapshot(bool includeLastServerOverlay = true) =>
+            MapSourceIdentityCache.CaptureInputs(dat.Path, cache.Path, includeLastServerOverlay);
 
         await Observe(fingerprint, Snapshot());
         MapSourceObservation reused = await Observe(fingerprint, Snapshot());
@@ -50,7 +50,7 @@ internal static partial class Program
         await Observe(datKey + ":" + Sha256("new executable"u8.ToArray()), Snapshot());
         Equal(3, source.Calls, "changed DatPipe bytes require a new observation");
 
-        MapSourceIdentityCache.InputStamp[]? before = Snapshot();
+        MapSourceIdentityCache.InputSnapshot? before = Snapshot();
         await File.AppendAllTextAsync(datFile, " updated during setup");
         string newFingerprint = Sha256("different DAT or overlay"u8.ToArray()) + ":" + toolKey;
         await Observe(newFingerprint, before);
@@ -60,9 +60,27 @@ internal static partial class Program
         Equal(5, source.Calls, "a stable observation after the change warms the cache");
 
         string overlayRoot = Path.Combine(cache.Path, "dat-overlay");
+        string marker = Path.Combine(overlayRoot, "last-server");
+        string overlay = Directory.CreateDirectory(Path.Combine(overlayRoot, "legacy_9000")).FullName;
+        string patch = Path.Combine(overlay, "client_cell_1.ovl");
+        await File.WriteAllTextAsync(marker, "legacy_9000");
+        await File.WriteAllTextAsync(patch, "server patch");
+
+        string baseFingerprint = datKey + ":" + Sha256("base tool"u8.ToArray());
+        var baseBefore = Snapshot(includeLastServerOverlay: false);
+        await File.AppendAllTextAsync(patch, " changed during base export");
+        await Observe(baseFingerprint, baseBefore);
+        await Observe(baseFingerprint, Snapshot(includeLastServerOverlay: false));
+        Equal(6, source.Calls, "the base map warms and reuses its cache with a changing legacy overlay");
+
+        var overlayBefore = Snapshot();
+        await File.AppendAllTextAsync(patch, " changed during legacy export");
+        await Observe(baseFingerprint, overlayBefore);
+        Equal(7, source.Calls, "the legacy map still rejects reuse when its overlay changes");
+
         const string nonAsciiKey = "caf\u00e9_9000";
         Directory.CreateDirectory(Path.Combine(overlayRoot, nonAsciiKey));
-        await File.WriteAllTextAsync(Path.Combine(overlayRoot, "last-server"), nonAsciiKey);
+        await File.WriteAllTextAsync(marker, nonAsciiKey);
         True(MapSourceIdentityProcess.LastServerOverlay(cache.Path) is null,
             "Setup and the processor both ignore non-ASCII overlay markers");
     }

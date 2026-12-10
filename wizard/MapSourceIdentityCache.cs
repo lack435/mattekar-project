@@ -9,13 +9,14 @@ namespace ACSetupWizard;
 /// the same DATs, patches and DatPipe as the run that observed it.</summary>
 internal sealed class MapSourceIdentityCache(
     IMapSourceIdentityProvider source, string cacheDirectory, string fingerprint,
-    MapSourceIdentityCache.InputStamp[]? beforeProcessor, Action<string> log)
+    MapSourceIdentityCache.InputSnapshot? beforeProcessor, Action<string> log)
     : IMapSourceIdentityProvider
 {
     internal const string CacheFileName = "retail-map-source-v1.json";
     private const int MaximumCacheBytes = 1 << 20;
 
     internal readonly record struct InputStamp(string Path, long Length, DateTime Written);
+    internal sealed record InputSnapshot(bool IncludesLastServerOverlay, InputStamp[] Stamps);
     private sealed record CacheEntry(string Fingerprint, MapSourceObservation Observation);
 
     public async Task<MapSourceObservation> ComputeAsync(string datDirectory, CancellationToken ct)
@@ -45,29 +46,34 @@ internal sealed class MapSourceIdentityCache(
     }
 
     private bool InputsUnchanged(string datDirectory) =>
-        beforeProcessor is not null && CaptureInputs(datDirectory, cacheDirectory) is { } current
-        && beforeProcessor.SequenceEqual(current);
+        beforeProcessor is not null
+        && CaptureInputs(datDirectory, cacheDirectory, beforeProcessor.IncludesLastServerOverlay) is { } current
+        && beforeProcessor.Stamps.SequenceEqual(current.Stamps);
 
     // These stamps guard against an input changing after the processor took its
     // SHA-256 fingerprint. The stamps are never used as a cache key across runs.
-    internal static InputStamp[]? CaptureInputs(string datDirectory, string cacheDirectory)
+    internal static InputSnapshot? CaptureInputs(string datDirectory, string cacheDirectory,
+        bool includeLastServerOverlay)
     {
         try
         {
-            string? overlay = MapSourceIdentityProcess.LastServerOverlay(cacheDirectory);
-            IEnumerable<string> paths = Directory.EnumerateFiles(datDirectory, "client_*.dat")
-                .Append(Path.Combine(cacheDirectory, "dat-overlay", "last-server"));
-            if (overlay is not null)
+            IEnumerable<string> paths = Directory.EnumerateFiles(datDirectory, "client_*.dat");
+            if (includeLastServerOverlay)
             {
-                paths = paths.Concat(Directory.EnumerateFiles(overlay, "*.ovl"));
+                paths = paths.Append(Path.Combine(cacheDirectory, "dat-overlay", "last-server"));
+                if (MapSourceIdentityProcess.LastServerOverlay(cacheDirectory) is string overlay)
+                {
+                    paths = paths.Concat(Directory.EnumerateFiles(overlay, "*.ovl"));
+                }
             }
-            return paths.Order(StringComparer.OrdinalIgnoreCase).Select(path =>
+            InputStamp[] stamps = paths.Order(StringComparer.OrdinalIgnoreCase).Select(path =>
             {
                 FileInfo info = new(path);
                 return info.Exists
                     ? new InputStamp(info.FullName, info.Length, info.LastWriteTimeUtc)
                     : new InputStamp(info.FullName, -1, DateTime.MinValue);
             }).ToArray();
+            return new InputSnapshot(includeLastServerOverlay, stamps);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {

@@ -343,7 +343,7 @@ private:
 	 *  ready, the pool cannot hold another, or the cache cancels; then returns. */
 	static void RunPreparationLane(TSharedRef<class FAcRuntimeContentArchive, ESPMode::ThreadSafe> Archive,
 		TSharedRef<FAsyncState, ESPMode::ThreadSafe> State, TSharedRef<TAtomic<bool>, ESPMode::ThreadSafe> Cancellation,
-		TSharedRef<TAtomic<uint64>, ESPMode::ThreadSafe> PreparedBudget);
+		TSharedRef<TAtomic<uint64>, ESPMode::ThreadSafe> PreparedBudget, bool bBuildMeshRepresentations = true);
 	TSharedPtr<TAtomic<bool>, ESPMode::ThreadSafe> Cancellation;
 	TSharedPtr<TAtomic<uint64>, ESPMode::ThreadSafe> PreparedBudget;
 	TArray<TFuture<void>> WorkerTasks;
@@ -402,4 +402,9 @@ private:
 
 	friend class UAcRuntimeContentCacheProofCommandlet;
 	friend class FAcPartTextureRemapCompositionTest;
+#if WITH_DEV_AUTOMATION_TESTS
+	friend class FAcBiomeRuntimeSpeciesLifecycleTest;
+	/** The lifecycle fixture exercises real decoding and commit without scheduling unrelated mesh reps. */
+	bool bPrepareInlineForTesting = false;
+#endif
 };

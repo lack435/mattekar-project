@@ -36,6 +36,54 @@ internal static partial class Program
         @"D:\Users\player\Documents\My Games\Asheron's Call community builds\Mattekar test installs\September 2026\Mattekar",
         FsrVersion, [FsrPath], longPathsEnabled: false)!;
 
+    private static Task UpdateProgressFollowsContentPasses() => OnUiThread(() =>
+    {
+        using TestDirectory root = new();
+        MainWindow window = new(new StartOptions { Root = root.Path });
+        window.ShowUpdating("2026.12.10.4");
+
+        window.BeginProcessing("Migrating previous server data", slot: new(true, root.Path));
+        Contains("about 4 min", window.EtaText.Text, "legacy migration budgets a full export");
+
+        void CompleteSteps()
+        {
+            string[] steps = ["validate", "base", "export", "place"];
+            for (int index = 0; index < steps.Length; index++)
+            {
+                PackMark mark = new(index + 1, steps.Length, steps[index], "start", 0);
+                window.OnMarker(mark);
+                if (mark.Step == "export")
+                {
+                    Contains("Step 3 of 4: reading the game's models and textures", window.PhaseText.Text,
+                        "the processor's step stays visible");
+                }
+                window.OnMarker(mark with { Status = "ok" });
+            }
+        }
+
+        window.BeginProcessing("Game data folder 2 of 2");
+        Contains("about 4 min", window.EtaText.Text, "a DAT folder budgets a full export");
+        CompleteSteps();
+        True(window.Bar.Value > 0 && window.Bar.Value < window.Bar.Maximum, "one pass leaves work to do");
+        Contains("under a minute", window.EtaText.Text, "the estimate stays visible between passes");
+
+        for (int pass = 1; pass <= 2; pass++)
+        {
+            string label = $"Server overlay {pass} of 2";
+            window.BeginProcessing(label, slot: new(false, root.Path));
+            Equal(0d, window.Bar.Value, "each server overlay starts a fresh pass");
+            Contains("under a minute", window.EtaText.Text, "a warm overlay gets a short estimate");
+            CompleteSteps();
+            Contains(label, window.PhaseText.Text, "the step identifies its server overlay");
+            True(window.Bar.Value < window.Bar.Maximum, "the bar stays below full until Setup succeeds");
+            Contains("under a minute", window.EtaText.Text, "the estimate remains through the overlay");
+        }
+
+        window.FinishRun(0);
+        Equal(window.Bar.Maximum, window.Bar.Value, "Setup success fills the bar");
+        Equal("", window.EtaText.Text, "Setup success clears the estimate");
+    });
+
     // Install needs the player's agreement to the terms (#1806), on both install pages.
     private static Task InstallNeedsTheTerms() => OnUiThread(() =>
     {

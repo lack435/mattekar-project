@@ -110,11 +110,39 @@ internal static partial class PreWorldArt
             new[] { "Olthoi Soldier" },
             new[] { (1u, $"SOLDIERS are the essential shield fighter. {filler}") });
 
+        PresentationFallbackSelfTest();
         Console.WriteLine(
             failures == 0
                 ? "preworld lore self-test: all cases passed"
                 : $"preworld lore self-test: {failures} case(s) failed");
         return failures == 0 ? 0 : 1;
+    }
+
+    private static void PresentationFallbackSelfTest()
+    {
+        var illustrations = new Dictionary<string, string> { ["settler"] = "0x06000002" };
+        var labels = new Dictionary<string, (string Text, string? Tooltip)> { ["settler"] = (" ", null) };
+        var problems = new List<string>();
+        var custom = BuildHeritageArt(17, new DatHeritageGroup { Name = "Custom Heritage", IconImage = 0x06000001 },
+            illustrations, labels, problems);
+        if (custom is null || custom.HeritageKey != 17 || custom.DisplayName != "Custom Heritage" ||
+            custom.Illustration is not null || custom.Icon != "0x06000001")
+            throw new InvalidOperationException("missing layout state discarded the CharGen heritage");
+
+        var settler = BuildHeritageArt(18, new DatHeritageGroup { Name = "Settler" }, illustrations, labels, problems);
+        if (settler is null || settler.DisplayName != "Settler" || settler.Illustration != "0x06000002")
+            throw new InvalidOperationException("blank layout label lost the CharGen name or illustration");
+
+        var town = new TownArt { Name = "Custom Town" };
+        AssignTownLore(town, Array.Empty<(uint, string)>(), problems);
+        if (problems.Count != 0 || town.Lore is not null || town.LoreString is not null)
+            throw new InvalidOperationException("town without authored lore did not stay presentable");
+
+        illustrations.Add("hillnomad", "0x06000003");
+        illustrations.Add("forestnomad", "0x06000004");
+        var ambiguous = BuildHeritageArt(19, new DatHeritageGroup { Name = "Nomad" }, illustrations, labels, problems);
+        if (ambiguous is not null || problems.Count != 1)
+            throw new InvalidOperationException("an ambiguous heritage layout state was accepted as missing art");
     }
 
     /// <summary>
@@ -380,11 +408,14 @@ internal static partial class PreWorldArt
             town.Lore = Clean(matches[0].Text);
             return;
         }
+        if (matches.Count == 0)
+        {
+            Console.Error.WriteLine($"  warning: no lore for town \"{town.Name}\". Keeping its map marker.");
+            return;
+        }
         problems.Add(
-            $"lore for town \"{town.Name}\" resolved {matches.Count} passages" +
-            (matches.Count > 1
-                ? $" ({string.Join(", ", matches.Select(m => $"0x{m.Id:X8}"))})"
-                : ""));
+            $"lore for town \"{town.Name}\" resolved {matches.Count} passages " +
+            $"({string.Join(", ", matches.Select(m => $"0x{m.Id:X8}"))})");
     }
 
     /// <summary>

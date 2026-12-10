@@ -961,6 +961,14 @@ void UAcRuntimeContentCacheDomain::StartQueuedWork()
 	}
 	for (int32 Lane = 0; Lane < LanesToStart; ++Lane)
 	{
+#if WITH_DEV_AUTOMATION_TESTS
+		if (bPrepareInlineForTesting)
+		{
+			RunPreparationLane(Archive.ToSharedRef(), State, Cancellation.ToSharedRef(),
+				PreparedBudget.ToSharedRef(), /*bBuildMeshRepresentations=*/false);
+			continue;
+		}
+#endif
 		WorkerTasks.Add(Async(EAsyncExecution::ThreadPool,
 			[CurrentArchive = Archive.ToSharedRef(), State, CurrentCancellation = Cancellation.ToSharedRef(),
 				CurrentPreparedBudget = PreparedBudget.ToSharedRef()]()
@@ -974,7 +982,7 @@ void UAcRuntimeContentCacheDomain::StartQueuedWork()
 void UAcRuntimeContentCacheDomain::RunPreparationLane(
 	TSharedRef<FAcRuntimeContentArchive, ESPMode::ThreadSafe> Archive,
 	TSharedRef<FAsyncState, ESPMode::ThreadSafe> State, TSharedRef<TAtomic<bool>, ESPMode::ThreadSafe> Cancellation,
-	TSharedRef<TAtomic<uint64>, ESPMode::ThreadSafe> PreparedBudget)
+	TSharedRef<TAtomic<uint64>, ESPMode::ThreadSafe> PreparedBudget, bool bBuildMeshRepresentations)
 {
 	for (;;)
 	{
@@ -1050,9 +1058,9 @@ void UAcRuntimeContentCacheDomain::RunPreparationLane(
 		// with a render-state recreate -- or, when the build beats the commit, holds them for
 		// the commit to attach before any proxy exists. Until then the mesh renders without
 		// them, like a terrain block does (AcWorldStreamerTerrainMeshRep).
-		const bool bMeshRepEnabled =
-			MattekarMeshRepresentation::IsRuntimeDistanceFieldGenerationEnabled() ||
-			MattekarMeshRepresentation::IsRuntimeLumenCardGenerationEnabled();
+	const bool bMeshRepEnabled = bBuildMeshRepresentations &&
+		(MattekarMeshRepresentation::IsRuntimeDistanceFieldGenerationEnabled() ||
+			MattekarMeshRepresentation::IsRuntimeLumenCardGenerationEnabled());
 		const bool bDeferMeshRep =
 			!Request.bTextureOnly && Prepared->Error.IsEmpty() && !Prepared->bCancelled
 			&& Prepared->Mesh.Vertices.Num() > 0 && Prepared->Mesh.Indices.Num() >= 3

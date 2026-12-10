@@ -40,8 +40,14 @@ public partial class MainWindow : Window
     private readonly string? _packagedChannel;
     private readonly string _startingChannel;
     private readonly PackRunner _runner = new();
-    private readonly IReadOnlyDictionary<string, double> _expectedSeconds;
     private const string MapStep = "map";
+    private const double MapExpectedSeconds = 25;
+    // The saved overlays in the beta update took about 16 seconds each with warm exports.
+    private static readonly IReadOnlyDictionary<string, double> OverlayExpectedSeconds =
+        new Dictionary<string, double> { ["validate"] = 4, ["base"] = 1, ["export"] = 5, ["place"] = 15 };
+    private IReadOnlyDictionary<string, double> _expectedSeconds = PackRunner.CooklessExpectedSeconds;
+    private string? _passLabel;
+    private bool _includesMap;
     private int _processorSteps = 4;     // the processor's own step count (from its markers)
     private System.Windows.Threading.DispatcherTimer? _tick;   // refreshes the bar while it runs
     private readonly List<StackPanel> _steps = new();
@@ -53,7 +59,7 @@ public partial class MainWindow : Window
     private DateTime _phaseStart;
     private PackMark? _current;
     private double _doneSeconds;         // expected-seconds already completed
-    private double _totalSeconds;        // sum of expected for all phases this run
+    private double _totalSeconds;        // sum of expected for all phases in this pass
     private bool _processing;            // the bar follows the processor (else the download)
     private byte[]? _trustKey;           // an update: the loopback key update.json recorded
     private string? _channelChoice;      // Custom: the channel the player picked
@@ -86,12 +92,6 @@ public partial class MainWindow : Window
             _startingChannel = PlayerRelease.Channels.Contains(option) ? option
                 : ChannelInstaller.StartingChannel(null, option);
         }
-        // The processor's steps, then setup's own world-map step (about 25 s on the 2026-09-27
-        // rehearsal, first install or update alike), so the bar is not full while work remains.
-        _expectedSeconds = new Dictionary<string, double>(PackRunner.CooklessExpectedSeconds)
-        {
-            [MapStep] = 25,
-        };
         InitializeComponent();
         _steps.AddRange(new[] { StepWelcome, StepDats, StepRun, StepDone, StepMods, StepDatFolders });
         // An existing install's mods are one link away (ADR 0050).
@@ -828,28 +828,31 @@ public partial class MainWindow : Window
             throw new InvalidDataException($"release {version} has no {Path.GetRelativePath(versionDir, processor)}");
         if (PlayerLayout.HostPath(versionDir) is null)
             throw new InvalidDataException($"release {version} has no game\\{PlayerLayout.HostName}");
-        Dispatcher.Invoke(BeginProcessing);
         string cacheDirectory = PlayerLayout.CacheDirectory(root);
         PlayerLayout.UpdateSettings? installedSettings = PlayerLayout.ReadUpdateSettings(root);
         bool keyed = SupportsDatSlots(tools);
         if (!keyed && installedSettings?.DatFolders?.Count > 1)
             throw new SetupRefusalException("This release cannot refresh the installed DAT folders.");
-        MapSourceIdentityCache.InputStamp[]? mapInputs = MapSourceIdentityCache.CaptureInputs(DatBox.Text, cacheDirectory);
+        string dat = DatBox.Text;
+        IReadOnlyList<PlayerDatFolder> folders = installedSettings?.DatFolders ?? [];
+        var defaultFolder = PlayerDatFolders.Default(folders);
+        PlayerDatFolder[] extraFolders = keyed ? folders.Where(folder => folder.Id != defaultFolder?.Id
+            && !DatFolderSlots.SamePath(folder.Path, dat)).ToArray() : [];
+        int folderCount = 1 + extraFolders.Length;
+        // Keyed Setup observes the base map from the default DAT slot without a server overlay.
+        var mapInputs = MapSourceIdentityCache.CaptureInputs(
+            dat, cacheDirectory, includeLastServerOverlay: !keyed);
         int rc;
         string? overlay;
         if (keyed)
         {
-            rc = await PrepareDefaultDatSlotAsync(tools, cacheDirectory, DatBox.Text,
-                installedSettings?.DatDirectory, ct);
+            rc = await PrepareDefaultDatSlotAsync(tools, cacheDirectory, dat, installedSettings?.DatDirectory, ct,
+                folderCount > 1 ? $"Game data folder 1 of {folderCount}" : null, includesMap: true);
             overlay = null;
-            // The old observation stamps include last-server patches. This slot uses the base.
-            if (MapSourceIdentityProcess.LastServerOverlay(cacheDirectory) is not null)
-                mapInputs = null;
         }
         else
         {
-            rc = await _runner.RunInPlaceAsync(ResolvePython(tools), tools, DatBox.Text,
-                cacheDirectory, ct, Headless ? null : ConfirmIncompleteDats);
+            rc = await RunContentPassAsync(tools, cacheDirectory, dat, ct, includesMap: true);
             overlay = MapSourceIdentityProcess.LastServerOverlay(cacheDirectory);
         }
         if (rc != 0)
@@ -870,27 +873,22 @@ public partial class MainWindow : Window
         await StageMapAsync(tools, gameDirectory, previousGame, plan, installer, source, catalog, overlay,
             cacheDirectory, mapInputs, ct);
         Dispatcher.Invoke(EndMapStep);
-        if (keyed && installedSettings?.DatFolders is { } folders)
+        for (int index = 0; index < extraFolders.Length; index++)
         {
-            var defaultFolder = PlayerDatFolders.Default(folders);
-            foreach (PlayerDatFolder folder in folders)
+            PlayerDatFolder folder = extraFolders[index];
+            Log($"[wizard] refreshing local content for {folder.Name}");
+            rc = await RunContentPassAsync(tools, cacheDirectory, folder.Path, ct, new(false),
+                $"Game data folder {index + 2} of {folderCount}");
+            if (rc != 0)
             {
-                if (folder.Id == defaultFolder?.Id || DatFolderSlots.SamePath(folder.Path, DatBox.Text))
-                    continue;
-                Log($"[wizard] refreshing local content for {folder.Name}");
-                Dispatcher.Invoke(BeginProcessing);
-                rc = await PrepareDatSlotAsync(tools, cacheDirectory, folder.Path, new(false), ct);
-                if (rc != 0)
-                {
-                    _datRefusal = _runner.DatError;
-                    return rc;
-                }
+                _datRefusal = _runner.DatError;
+                return rc;
             }
         }
         if (keyed)
         {
             await StageExtraDatWorldsAsync(installer, plan.BaseUri, catalog, tools, gameDirectory, previousGame,
-                installedSettings, DatBox.Text, ct);
+                installedSettings, dat, ct);
         }
 
         // Where updates come from (and the DAT folder they rebuild from) is required for the
@@ -999,13 +997,19 @@ public partial class MainWindow : Window
             Log($"[wizard] download: {label} ({done / (1 << 20)}/{total / (1 << 20)} MB)");
     }
 
-    private void BeginProcessing()
+    internal void BeginProcessing(string? passLabel, bool includesMap = false, DatSlotRequest? slot = null)
     {
         _processing = true;
+        _passLabel = passLabel;
+        _includesMap = includesMap;
+        // A default slot with an overlay is a migration and may need a fresh export.
+        _expectedSeconds = slot is { MakeDefault: false, OverlayDirectory: not null }
+            ? OverlayExpectedSeconds : PackRunner.CooklessExpectedSeconds;
+        _current = null;
         _doneSeconds = 0;
-        _totalSeconds = _expectedSeconds.Values.Sum();
-        Bar.Value = 0;
-        PhaseText.Text = "Building your content";
+        _totalSeconds = _expectedSeconds.Values.Sum() + (includesMap ? MapExpectedSeconds : 0);
+        SetPassText("Building your content");
+        UpdateBar();
         // Steps can be quiet for a while (map validation, activation): keep the bar and the ETA
         // moving on a timer, not only when a log line or marker arrives.
         _tick ??= new System.Windows.Threading.DispatcherTimer(
@@ -1017,18 +1021,19 @@ public partial class MainWindow : Window
     private bool ConfirmIncompleteDats(int missing) => Dispatcher.Invoke(
         () => new IncompleteDatsPrompt(missing).ShowOver(this) == "continue");
 
-    private void OnMarker(PackMark m)
+    internal void OnMarker(PackMark m)
     {
         if (m.Status == "start")
         {
             _current = m;
             _phaseStart = DateTime.UtcNow;
             _processorSteps = m.Total;
-            PhaseText.Text = $"Step {m.Phase} of {m.Total + 1}: {StepLabel(m.Step)}";
+            SetPassText($"Step {m.Phase} of {m.Total + (_includesMap ? 1 : 0)}: {StepLabel(m.Step)}");
         }
         else
         {
-            _doneSeconds += _expectedSeconds.GetValueOrDefault(m.Step, 30);
+            if (m.Status == "ok")
+                _doneSeconds += ExpectedSeconds(m.Step);
             _current = null;
         }
         UpdateBar();
@@ -1040,18 +1045,22 @@ public partial class MainWindow : Window
         int step = _processorSteps + 1;
         _current = new PackMark(step, step, MapStep, "start", 0);
         _phaseStart = DateTime.UtcNow;
-        PhaseText.Text = $"Step {step} of {step}: {StepLabel(MapStep)}";
+        SetPassText($"Step {step} of {step}: {StepLabel(MapStep)}");
         UpdateBar();
     }
 
     private void EndMapStep()
     {
-        _doneSeconds += _expectedSeconds[MapStep];
+        _doneSeconds += MapExpectedSeconds;
         _current = null;
-        PhaseText.Text = "Finishing";
+        SetPassText("Finishing");
         UpdateBar();
-        _tick?.Stop();
     }
+
+    private void SetPassText(string text) => PhaseText.Text = _passLabel is null ? text : $"{_passLabel} - {text}";
+
+    private double ExpectedSeconds(string step) => step == MapStep ? MapExpectedSeconds
+        : _expectedSeconds.GetValueOrDefault(step, 30);
 
     private void UpdateBar()
     {
@@ -1059,20 +1068,19 @@ public partial class MainWindow : Window
         double inPhase = 0;
         if (_current is not null)
         {
-            var expect = _expectedSeconds.GetValueOrDefault(_current.Step, 30);
+            double expect = ExpectedSeconds(_current.Step);
             inPhase = Math.Min((DateTime.UtcNow - _phaseStart).TotalSeconds, expect * 0.95);
         }
-        double frac = Math.Min((_doneSeconds + inPhase) / Math.Max(_totalSeconds, 1), 1.0);
+        // Each pass can finish before Setup stages its world data or starts the next pass.
+        double frac = Math.Min((_doneSeconds + inPhase) / _totalSeconds, 0.99);
         Bar.Value = frac * 100;
         var remain = TimeSpan.FromSeconds(Math.Max(_totalSeconds - _doneSeconds - inPhase, 0));
-        EtaText.Text = remain.TotalSeconds >= 5
-            ? $"Very rough time remaining: about {FmtEta(remain)}"
-            : "";
+        EtaText.Text = $"Very rough time remaining for this pass: {FmtEta(remain)}";
     }
 
     private static string FmtEta(TimeSpan t) => t.TotalHours >= 1
-        ? $"{(int)t.TotalHours}h {t.Minutes:D2}m"
-        : t.TotalMinutes >= 1 ? $"{(int)t.TotalMinutes} min" : "under a minute";
+        ? $"about {(int)t.TotalHours}h {t.Minutes:D2}m"
+        : t.TotalMinutes >= 1 ? $"about {(int)t.TotalMinutes} min" : "under a minute";
 
     private static string StepLabel(string step) => step switch
     {
@@ -1128,6 +1136,11 @@ public partial class MainWindow : Window
     internal void FinishRun(int rc, string? refusal = null)
     {
         _canPlay = rc == 0;
+        _tick?.Stop();
+        _processing = false;
+        EtaText.Text = "";
+        if (_canPlay)
+            Bar.Value = Bar.Maximum;
         Show(DoneStep);
         FrontDoorRow.Visibility = rc == 0 ? Visibility.Visible : Visibility.Collapsed;
         DoneModsLink.Visibility = rc == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -1264,7 +1277,7 @@ public partial class MainWindow : Window
     private async Task StageMapAsync(string toolsDir, string gameDir, string? previousGame,
         ReleasePlan plan, ChannelInstaller installer, string? source,
         IReadOnlyList<WorldComponentEntry> catalog, string? overlay, string cacheDirectory,
-        MapSourceIdentityCache.InputStamp[]? mapInputs, CancellationToken cancellationToken)
+        MapSourceIdentityCache.InputSnapshot? mapInputs, CancellationToken cancellationToken)
     {
         void WriteMapLog(string line) => Dispatcher.Invoke(() => Log(line));
 

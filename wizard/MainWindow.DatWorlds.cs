@@ -14,17 +14,20 @@ public partial class MainWindow
         string defaultId = previousDefault?.Id ?? PlayerDatFolders.LegacyId;
         PlayerDatFolder[] folders = [new(defaultId, previousDefault?.Name ?? "Game data", dat),
             .. configured.Where(folder => folder.Id != defaultId)];
-        var inputs = DatFolderSlots.WorldInputs(Root, tools, folders, defaultId).Distinct();
+        DatWorldInput[] inputs = DatFolderSlots.WorldInputs(Root, tools, folders, defaultId).Distinct().ToArray();
+        int overlayCount = inputs.Count(input => input.Overlay is not null);
+        int overlayNumber = 0;
         foreach (DatWorldInput input in inputs)
         {
             if (input.Overlay is null && DatFolderSlots.SamePath(input.DatDirectory, dat))
             {
                 continue;
             }
-            if (input.Overlay is not null)
+            if (input.Overlay is string overlay)
             {
                 string cache = PlayerLayout.CacheDirectory(Root);
-                int result = await PrepareDatSlotAsync(tools, cache, input.DatDirectory, new(false, input.Overlay), ct);
+                int result = await RunContentPassAsync(tools, cache, input.DatDirectory, ct, new(false, overlay),
+                    $"Server overlay {++overlayNumber} of {overlayCount}");
                 ct.ThrowIfCancellationRequested();
                 if (result != 0)
                 {

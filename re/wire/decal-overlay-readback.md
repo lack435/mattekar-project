@@ -30,7 +30,10 @@ plugin dispatch until a GPU frame completes is not.
   and plugin callbacks. The extra polling uses the nonblocking lock. The
   Intel completed-surface fallback runs on scheduled draw passes.
 - Read completed slots in submission order. Compare their pixels with the
-  last published image and publish only the changed rectangle.
+  last completed service image. Compose recorded HUDs and classic views over
+  that image, then publish only the rectangle that changed in the composite.
+- Compose recorded HUD changes on plugin frames even when a service slot is
+  busy. The sidecar already has the HUD pixels in CPU memory.
 - If all slots are pending, skip drawing. Never overwrite a pending target.
 - On resize discard the old slots and pixels, allocate the new size, and
   publish the first completed frame as entirely dirty.

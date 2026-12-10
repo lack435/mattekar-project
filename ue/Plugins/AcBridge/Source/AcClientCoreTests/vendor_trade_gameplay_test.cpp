@@ -129,6 +129,46 @@ static void CheckLiveVendorCurrency()
 	assert(AcCore::GetVendorCurrency(World, Vendor) == 0);
 }
 
+static void CheckPyrealVendorCurrency()
+{
+	constexpr uint32_t Player = 0x50001234;
+	constexpr uint32_t Vendor = 0x70001234;
+	constexpr uint32_t Coins = 0x80000001;
+	constexpr uint32_t Stock = 0x80000002;
+	constexpr uint32_t Price = 20;
+	AcCore::FShadowState World;
+	ApplyMessage(World, {0xF7B0, Player, 1, 0x13, 0, 1, 0, Player, 0, 0, 0, 0, 0});
+	ApplyMessage(World, {0xF745, Player, 0x11, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0x10, 8, 4});
+	ApplyMessage(World, {0xF745, Vendor, 0x11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10, 0});
+	ApplyMessage(World, {0xF745, Coins, 0x11, 0, 0, 0, 0, 0, 0, 0, 0x3008, 0, 273, 0x40000, 0, 5, (10u << 16) | 5});
+	ApplyMessage(World, {0xF7B0, Player, 2, 0x22, Coins, Player, 0, 0});
+	ApplyMessage(World, {0xF7B0, Player, 3, 0x62, Vendor, 1, 0, 25000, 1, 0x3F800000, 0x3F800000, 0, 0, 0, 1,
+		0xFF000001, Stock, 8, 0, 308, 1, 0, Price});
+	assert(World.GetVendor());
+	const AcCore::FVendorInfo& Shop = *World.GetVendor();
+	AcCore::FVendorOrder Order;
+	Order.VendorId = Vendor;
+	Order.CurrencyDataId = 0;
+	Order.Items.emplace_back().ItemId = Stock;
+	Order.Items.back().Amount = 1;
+	assert(AcCore::GetVendorCurrency(World, Shop) == 5);
+	assert(CheckVendorOrder(World, Order, Price, false) == AcCore::EVendorRefusal::InsufficientCurrency);
+
+	const uint8_t BankBalance[]{0xCD, 0x02, 0, 0, 1, 20, 0, 0, 0, 50, 0, 0, 0};
+	AcCore::FInboundMessage Message;
+	assert(World.Consume(BankBalance, sizeof(BankBalance), Message) == AcCore::EInboundDecode::Decoded);
+	assert(AcCore::GetVendorCurrency(World, Shop) == 50);
+	assert(CheckVendorOrder(World, Order, Price, false) == AcCore::EVendorRefusal::None);
+	AcCore::FVendorInfo TokenShop;
+	TokenShop.CurrencyDataId = 12345;
+	assert(AcCore::GetVendorCurrency(World, TokenShop) == 0);
+
+	const uint8_t ZeroBalance[]{0xCD, 0x02, 0, 0, 2, 20, 0, 0, 0, 0, 0, 0, 0};
+	assert(World.Consume(ZeroBalance, sizeof(ZeroBalance), Message) == AcCore::EInboundDecode::Decoded);
+	assert(AcCore::GetVendorCurrency(World, Shop) == 0);
+	assert(CheckVendorOrder(World, Order, Price, false) == AcCore::EVendorRefusal::InsufficientCurrency);
+}
+
 static void CheckWieldedVendorSale()
 {
 	constexpr uint32_t Player = 0x50001234;
@@ -277,6 +317,7 @@ int main()
 	CheckDecalTradeAdd();
 	CheckTradeOffer();
 	CheckLiveVendorCurrency();
+	CheckPyrealVendorCurrency();
 	CheckWieldedVendorSale();
 	AcCore::FVendorInfo Vendor;
 	Vendor.VendorId = 10021;

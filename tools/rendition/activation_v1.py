@@ -163,22 +163,20 @@ def _report(message: str) -> None:
     print(f"[activation] {message}", file=sys.stderr, flush=True)
 
 
-def _safe_root(root: Path) -> Path:
+def resolve_local_root(root: Path, *, create: bool = False) -> Path:
+    """Resolve an ordinary Local root, optionally creating it for activation."""
     absolute = _extended(root)
-    missing = []
-    current = absolute
-    while not current.exists():
-        missing.append(current)
-        if current.parent == current:
-            _raise("Local activation root has no ordinary existing ancestor")
-        current = current.parent
-    for ancestor in (current, *current.parents):
-        if _is_reparse(ancestor):
-            _raise("Local activation ancestry contains a symbolic/reparse point")
-    for directory in reversed(missing):
-        directory.mkdir()
-        if _is_reparse(directory) or not directory.is_dir():
-            _raise("Local activation root is not an ordinary directory")
+    # The caller chose the install location. Its ancestors can be junctions or mounted volumes
+    # (Wine's Z: drive is itself reparse-backed). Check the Local boundary before resolving it.
+    try:
+        reparse = _is_reparse(absolute)
+    except FileNotFoundError:
+        if not create:
+            raise
+        absolute.mkdir(parents=True, exist_ok=True)
+        reparse = _is_reparse(absolute)
+    if reparse or not absolute.is_dir():
+        _raise("Local activation root is not an ordinary directory")
     return absolute.resolve(strict=True)
 
 
@@ -264,7 +262,7 @@ def exclusive_install_lock(root: Path):
     for no sharing at all, so the open fails while any game runs -- before any staged bytes are
     copied.
     """
-    root = _safe_root(root)
+    root = resolve_local_root(root, create=True)
     path = root / LOCK_NAME
     stream = _open_install_lock(path, root)
     locked = False
@@ -589,14 +587,8 @@ def _remove_stale_staging_locked(root: Path) -> None:
 def inspect_active(local_root: Path) -> tuple[
         active_record.ActivePackRecord, install_record.InstallRecord]:
     """Validate the current pointer and immutable set without repairing or writing."""
-    root = _extended(local_root)
     try:
-        if not root.is_dir():
-            _raise("Local activation root is not an ordinary directory")
-        for ancestor in (root, *root.parents):
-            if _is_reparse(ancestor):
-                _raise("Local activation ancestry contains a symbolic/reparse point")
-        root = root.resolve(strict=True)
+        root = resolve_local_root(local_root)
         active_path = root / ACTIVE_NAME
         if not active_path.is_file() or _is_reparse(active_path):
             _raise("active pointer is absent or reparse-backed")

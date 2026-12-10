@@ -142,9 +142,7 @@ internal static partial class RuntimeContentArchive
                     uint textureId = binding.TextureSourceId;
                     if ((textureId >> 24) == 0x05)
                     {
-                        ImgTex surfaceTexture =
-                            Dats.Portal.Get<ImgTex>(textureId);
-                        textureId = surfaceTexture.Textures.FirstOrDefault(IsTexturePresent);
+                        textureId = Dats.FindSurfaceTextureImageId(textureId);
                     }
                     if ((textureId >> 24) == 0x06)
                     {

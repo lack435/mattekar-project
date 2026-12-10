@@ -8,6 +8,7 @@ The bundle deliberately contains no editor, UE project, importer, or cooker.
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 import glob
 import json
 import os
@@ -897,6 +898,18 @@ def main() -> None:
         mode.add_argument("--from-rehearsal", type=Path, metavar="FOLDER",
                           help="reuse a passed Shipping rehearsal of this commit and its inputs")
     args = parser.parse_args()
+    lock = nullcontext(True)
+    if not args.rehearsal and (Path(TOOLS_DIR) / "release_disk.py").is_file():
+        import release_disk
+
+        lock = release_disk.rehearsal_lock(release_disk.roots()[0])
+    with lock as locked:
+        if not locked:
+            p.die("product: another rehearsal, release or cleanup is running in this checkout")
+        _build_requested_bundle(parser, args)
+
+
+def _build_requested_bundle(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     if args.from_rehearsal is not None:
         if args.python_version or args.python_cache:
             parser.error("--from-rehearsal copies the rehearsed Python runtime as built")
