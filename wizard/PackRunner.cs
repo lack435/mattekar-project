@@ -54,6 +54,39 @@ public sealed class PackRunner
         return Path.Combine(toolsDir, "rendition", "cookless_content_pack_v1.py");
     }
 
+    internal static async Task<bool> RefreshDatStampsAsync(string setupDirectory, string datDirectory)
+    {
+        if (PlayerLayout.RootOfVersionSetup(setupDirectory) is not string root ||
+            !Path.IsPathFullyQualified(datDirectory))
+        {
+            return false;
+        }
+        string version = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(setupDirectory))!;
+        string tools = Path.Combine(version, "tools");
+        try
+        {
+            using FileStream held = PlayerLayout.Lock(root);
+            var start = new ProcessStartInfo
+            {
+                FileName = Path.Combine(version, "python", "python.exe"),
+                WorkingDirectory = version,
+                CreateNoWindow = true,
+            };
+            start.ArgumentList.Add(ProcessorScript(tools));
+            start.ArgumentList.Add("--dat");
+            start.ArgumentList.Add(datDirectory);
+            start.ArgumentList.Add("--refresh-source-stamps");
+            BoundedProcessResult result = await BoundedProcessRunner.RunAsync(start, 8192, 8192,
+                TimeSpan.FromMinutes(2), "DAT stamp verification", CancellationToken.None);
+            return result.ExitCode == 0;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+            or InvalidOperationException or System.ComponentModel.Win32Exception or TimeoutException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Run the processor on an ADR 0047 version folder where it stands
     /// (--in-place), with the DAT export and Local work in the shared cache folder. Returns its
     /// exit code (0/1/2, or -1 on cancel). The caller keeps the durable log (Line).</summary>

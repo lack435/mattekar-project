@@ -9,7 +9,7 @@ from pathlib import Path
 
 from tools.rendition import strict_json
 from tools.rendition.cookless_export_cache_v1 import (
-    _load_export_cache, _output_stats, _write_export_cache,
+    _hash_paths, _load_export_cache, _output_stats, _write_export_cache,
 )
 
 
@@ -41,6 +41,39 @@ def file_stamps(paths) -> dict[str, dict[str, int | str]]:
         stat = path.stat()
         stamps[path.name] = {"bytes": stat.st_size, "mtime_ns": str(stat.st_mtime_ns)}
     return stamps
+
+
+def refresh_slot_stamps(local_root: Path, dat: Path, names) -> bool:
+    """Refresh timestamps only when the prepared base still has the same bytes. Setup holds its lock."""
+    index = local_root / LOCAL_SOURCES_NAME
+    _reject_redirect(index)
+    state = strict_json.loads(index.read_bytes())
+    matching = []
+    for slot in state["slots"]:
+        try:
+            if dat.samefile(slot["dat"]):
+                matching.append(slot)
+        except FileNotFoundError:
+            continue
+    source = next((slot for slot in reversed(matching) if slot["overlay"] is None), None)
+    if source is None:
+        return False
+    key = require_slot_key(source["key"])
+    paths = [dat / name for name in names]
+    recorded = source["dat_files"]
+    current = file_stamps(paths)
+    if recorded == current:
+        return True
+    if recorded.keys() != current.keys() or any(
+            recorded[name]["bytes"] != stamp["bytes"] for name, stamp in current.items()):
+        return False
+    if _hash_paths(paths, root=dat) != key.rsplit("-", 1)[1] or file_stamps(paths) != current:
+        return False
+    for slot in matching:
+        if slot["dat_files"] == recorded:
+            slot["dat_files"] = current
+    strict_json.publish(index, state, label="Local DAT sources")
+    return True
 
 
 def register_slot(local_root: Path, source: dict, *, make_default: bool) -> None:

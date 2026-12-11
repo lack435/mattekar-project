@@ -1229,6 +1229,8 @@ def main(argv=None):
                         help="prepare a Local slot keyed by the effective DAT input")
     parser.add_argument("--additional-dat-source", action="store_true",
                         help="prepare an additional Local slot without changing the default")
+    parser.add_argument("--refresh-source-stamps", action="store_true",
+                        help="refresh a prepared DAT slot's timestamps if its contents are identical")
     parser.add_argument("--skip-build", action="store_true",
                         help="reuse the current Development game binary")
     parser.add_argument("--skip-export", action="store_true",
@@ -1249,6 +1251,13 @@ def main(argv=None):
         parser.error("DAT source slots require --in-place and --cache")
     process_speed.run_at_full_speed()
     dat = os.path.abspath(args.dat)
+    if args.refresh_source_stamps:
+        try:
+            local = activation.resolve_local_root(base_game_source() / "Mattekar/Content/Mattekar/Rendition/Local")
+            return 0 if dat_source.refresh_slot_stamps(local, Path(dat), REQUIRED_DATS) else 1
+        except (OSError, ValueError, TypeError, KeyError, activation.ActivationError) as exc:
+            print(f"[cookless] could not verify Local DAT stamps: {exc}")
+            return 1
     if args.cache is not None:
         configure_cache(args.cache)
     shared_cache = CACHE_ROOT

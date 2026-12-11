@@ -338,6 +338,8 @@ private:
 		bool bOpenDecalEndpoint, const FString& DatFolderId);
 	FString ResolveLoginDatFolder(const FString& Host, uint16 Port) const;
 	static FText DescribeLoginDatProblem(const FString& Directory);
+	bool RequestPlayInternal(const FString& ServerId, const FString& AccountId, bool bRefreshDatStamps);
+	bool RefreshDatStamps(const FString& DatDirectory, const FString& ServerId, const FString& AccountId);
 	bool CloseNative();
 	void LoadStore();
 	bool SaveStore();
@@ -375,6 +377,7 @@ private:
 	uint32 LastNativeRenderState = MAX_uint32;
 	double ConnectDeadlineSeconds = 0.0;
 	bool bGameplayInputRestored = false;
+	bool bCheckingDatStamps = false;
 	/** The reader was connected since this login's READY (its loss is the client going away). */
 	bool bConnectedSinceReady = false;
 	/** The reader's connection as last seen (a change refreshes the screen). */

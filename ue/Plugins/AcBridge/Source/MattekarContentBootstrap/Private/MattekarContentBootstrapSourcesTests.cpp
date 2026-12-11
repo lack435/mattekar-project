@@ -20,7 +20,7 @@ bool FMattekarLocalDatSourceSelectionTest::RunTest(const FString& Parameters)
 	const FString Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectIntermediateDir()) /
 		FGuid::NewGuid().ToString();
 	ON_SCOPE_EXIT { IFileManager::Get().DeleteDirectory(*Root, false, true); };
-	const FString Retail = Root / TEXT("retail");
+	const FString Retail = Root / TEXT("Turbine/Asheron's Call");
 	const FString Custom = Root / TEXT("custom");
 	const FString ServerOverlay = Root / TEXT("overlay");
 	const FString RetailKey = TEXT("2072-982-994-") + FString::ChrN(64, TEXT('a'));
@@ -69,6 +69,12 @@ bool FMattekarLocalDatSourceSelectionTest::RunTest(const FString& Parameters)
 	FString Error;
 	TestTrue(TEXT("read lobby default"), ReadLocalSourceKey(Root, {}, {}, Key, Error));
 	TestEqual(TEXT("the lobby starts with retail"), Key, RetailKey);
+	FString RetailAlias = Retail;
+	RetailAlias.ReplaceInline(TEXT("/"), TEXT("\\"));
+	RetailAlias = TEXT("\\\\?\\") + RetailAlias;
+	TestTrue(TEXT("read retail slot through a Windows path alias"),
+		ReadLocalSourceKey(Root, RetailAlias, {}, Key, Error));
+	TestEqual(TEXT("the alias uses the prepared retail slot"), Key, RetailKey);
 	TestTrue(TEXT("read custom slot"), ReadLocalSourceKey(Root, Custom, {}, Key, Error));
 	TestEqual(TEXT("same iterations still select a different slot"), Key, CustomKey);
 	TestTrue(TEXT("read current server overlay slot"), ReadLocalSourceKey(Root, Custom, ServerOverlay, Key, Error));
@@ -79,6 +85,10 @@ bool FMattekarLocalDatSourceSelectionTest::RunTest(const FString& Parameters)
 	Stamp(Custom / TEXT("client_cell_1.dat"), TEXT("changed custom base"));
 	TestTrue(TEXT("read index after base replacement"), ReadLocalSourceKey(Root, Custom, ServerOverlay, Key, Error));
 	TestTrue(TEXT("the replaced folder has no matching slot"), Key.IsEmpty());
+	IFileManager::Get().SetTimeStamp(*(Retail / TEXT("client_portal.dat")), FDateTime(2024, 1, 1));
+	TestTrue(TEXT("read index through the alias after a DAT timestamp change"),
+		ReadLocalSourceKey(Root, RetailAlias, {}, Key, Error));
+	TestTrue(TEXT("the alias still requires current DAT stamps"), Key.IsEmpty());
 	return true;
 }
 

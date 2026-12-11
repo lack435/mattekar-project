@@ -47,6 +47,7 @@ public partial class App : Application
 
         var opts = new StartOptions();
         bool saveLogs = false;
+        string? refreshDatStamps = null;
         for (int i = 0; i < e.Args.Length; i++)
         {
             switch (e.Args[i])
@@ -66,10 +67,17 @@ public partial class App : Application
                 case "--quiet": opts.Quiet = true; break;
                 case "--remove-settings": opts.RemoveSettings = true; break;
                 case "--game-data-folders": opts.GameDataFolders = true; break;
+                case "--refresh-dat-stamps" when i + 1 < e.Args.Length: refreshDatStamps = e.Args[++i]; break;
                 case SupportLogs.Command: saveLogs = true; break;
             }
         }
 
+        if (refreshDatStamps is not null)
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            Shutdown(await PackRunner.RefreshDatStampsAsync(AppContext.BaseDirectory, refreshDatStamps) ? 0 : 1);
+            return;
+        }
         if (saveLogs)
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;

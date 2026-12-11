@@ -6,6 +6,7 @@ the export fingerprint is the same whichever folder a version lives in."""
 import contextlib
 import hashlib
 import io
+import json
 import os
 import sys
 import tempfile
@@ -192,6 +193,34 @@ class ActivateInPlaceTests(unittest.TestCase):
 
 
 class CacheAndFingerprintTests(unittest.TestCase):
+    def test_refresh_slot_stamps_verifies_the_prepared_content(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dat = root / "Asheron's Call"
+            dat.mkdir()
+            paths = [dat / name for name in pack.REQUIRED_DATS]
+            for path in paths:
+                path.write_bytes(b"retail")
+            key = "2072-982-994-" + pack._hash_paths(paths, root=dat)
+            recorded = dat_source.file_stamps(paths)
+            dat_source.register_slot(root, {"dat": str(dat), "key": key, "overlay": None,
+                                           "dat_files": recorded, "overlay_files": {}}, make_default=True)
+            index = root / dat_source.LOCAL_SOURCES_NAME
+            before = paths[0].stat()
+            os.utime(paths[0], ns=(before.st_atime_ns, before.st_mtime_ns + 10_000_000_000))
+            current = dat_source.file_stamps(paths)
+            self.assertNotEqual(current, recorded)
+            self.assertTrue(dat_source.refresh_slot_stamps(root, dat, pack.REQUIRED_DATS))
+            refreshed = json.loads(index.read_bytes())
+            self.assertEqual(refreshed["default"], key)
+            self.assertEqual(refreshed["slots"][0]["dat_files"], current)
+            with mock.patch.object(dat_source, "_hash_paths", side_effect=AssertionError("DAT was rehashed")):
+                self.assertTrue(dat_source.refresh_slot_stamps(root, dat, pack.REQUIRED_DATS))
+
+            paths[0].write_bytes(b"custom")
+            self.assertFalse(dat_source.refresh_slot_stamps(root, dat, pack.REQUIRED_DATS))
+            self.assertEqual(json.loads(index.read_bytes()), refreshed)
+
     def test_initial_slot_reuses_legacy_outputs_without_sharing_with_second_source(self):
         with tempfile.TemporaryDirectory() as tmp:
             cache = Path(tmp).resolve()

@@ -12,6 +12,7 @@
 #include "AcNativeConsoleCommands.h"
 #include "AcNativeSessionTypes.h"
 #include "AcUiZBands.h"
+#include "Async/Async.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
@@ -19,10 +20,12 @@
 #include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "HttpModule.h"
 #include "Interfaces/IHttpRequest.h"
 #include "Interfaces/IHttpResponse.h"
+#include "MattekarContentBootstrap.h"
 #include "MattekarCursorSubsystem.h"
 #include "MattekarSettingsSubsystem.h"
 #include "Misc/CommandLine.h"
@@ -231,7 +234,7 @@ bool UAcLobbyDomain::AllowsBridgeConnect() const
 
 bool UAcLobbyDomain::IsBusy() const
 {
-	return Phase == EAcLobbyPhase::Connecting || Phase == EAcLobbyPhase::Waiting ||
+	return bCheckingDatStamps || Phase == EAcLobbyPhase::Connecting || Phase == EAcLobbyPhase::Waiting ||
 		Phase == EAcLobbyPhase::LoggingIn || Phase == EAcLobbyPhase::Ready ||
 		Phase == EAcLobbyPhase::ClientEnding || (bPreview && bPreviewBusy);
 }
@@ -892,7 +895,7 @@ bool UAcLobbyDomain::CanPlay(const FString& ServerId, const FString& AccountId, 
 		OutReason = NSLOCTEXT("MattekarLobby", "PlayHostLost", "The Mattekar launcher closed. Quit and start Mattekar again.");
 		return false;
 	}
-	if (Phase != EAcLobbyPhase::Idle)
+	if (Phase != EAcLobbyPhase::Idle || bCheckingDatStamps)
 	{
 		OutReason = Phase == EAcLobbyPhase::Connecting || Phase == EAcLobbyPhase::Waiting
 			? NSLOCTEXT("MattekarLobby", "PlayWaiting", "The lobby is still starting.")
@@ -932,6 +935,70 @@ bool UAcLobbyDomain::CanPlay(const FString& ServerId, const FString& AccountId, 
 
 bool UAcLobbyDomain::RequestPlay(const FString& ServerId, const FString& AccountId)
 {
+	return RequestPlayInternal(ServerId, AccountId, true);
+}
+
+bool UAcLobbyDomain::RefreshDatStamps(const FString& DatDirectory, const FString& ServerId, const FString& AccountId)
+{
+#if PLATFORM_WINDOWS
+	const FString InstallRoot = FPlatformMisc::GetEnvironmentVariable(TEXT("MATTEKAR_INSTALL_ROOT"));
+	FString Project = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
+	FPaths::NormalizeDirectoryName(Project);
+	const FString Version = FPaths::GetPath(FPaths::GetPath(Project));
+	const FString Setup = Version / TEXT("setup/MattekarSetup.exe");
+	if (InstallRoot.IsEmpty() || !FPaths::IsUnderDirectory(Version, InstallRoot / TEXT("versions")) ||
+		!FPaths::FileExists(Setup))
+	{
+		return false;
+	}
+	FString ArgumentDirectory = DatDirectory;
+	FPaths::NormalizeDirectoryName(ArgumentDirectory);
+	const FString Arguments = FString::Printf(TEXT("--refresh-dat-stamps \"%s\""), *ArgumentDirectory);
+	bCheckingDatStamps = true;
+	SetStatus(NSLOCTEXT("MattekarLobby", "CheckingDatStamps", "Checking game data..."), EAcUiTone::Normal);
+	const TWeakObjectPtr<UAcLobbyDomain> WeakThis(this);
+	Async(EAsyncExecution::ThreadPool, [WeakThis, Setup, Arguments, ServerId, AccountId]()
+	{
+		int32 ExitCode = 1;
+		const bool bVerified = FPlatformProcess::ExecProcess(*Setup, *Arguments, &ExitCode, nullptr, nullptr) &&
+			ExitCode == 0;
+		AsyncTask(ENamedThreads::GameThread, [WeakThis, bVerified, ServerId, AccountId]()
+		{
+			if (UAcLobbyDomain* Lobby = WeakThis.Get())
+			{
+				Lobby->bCheckingDatStamps = false;
+				if (Lobby->Phase == EAcLobbyPhase::Idle)
+				{
+					const bool bSameSelection = Lobby->Screen && Lobby->Screen->GetPlayServerId() == ServerId &&
+						Lobby->Screen->GetPlayAccountId() == AccountId;
+					if (!bSameSelection)
+					{
+						Lobby->SetStatus(FText::GetEmpty(), EAcUiTone::Normal);
+					}
+					else if (bVerified)
+					{
+						Lobby->SetStatus(FText::GetEmpty(), EAcUiTone::Normal);
+						Lobby->RequestPlayInternal(ServerId, AccountId, false);
+					}
+					else
+					{
+						Lobby->SetStatus(NSLOCTEXT("MattekarLobby", "PrepareDatFolder",
+							"Run Mattekar Setup to prepare local content for this DAT folder."), EAcUiTone::Negative);
+					}
+				}
+				Lobby->Broadcast();
+			}
+		});
+	});
+	Broadcast();
+	return true;
+#else
+	return false;
+#endif
+}
+
+bool UAcLobbyDomain::RequestPlayInternal(const FString& ServerId, const FString& AccountId, bool bRefreshDatStamps)
+{
 	FText Reason;
 	if (!CanPlay(ServerId, AccountId, Reason) || (!IsNativeBackend() && (!Link || !Link->IsOpen())))
 	{
@@ -939,6 +1006,16 @@ bool UAcLobbyDomain::RequestPlay(const FString& ServerId, const FString& Account
 	}
 	const FAcLobbyServer& Server = *State.FindServer(ServerId);
 	const FAcLobbyAccount& Account = *State.FindAccount(AccountId);
+	const bool bNative = IsNativeBackend();
+	const bool bHasDatAssignment = !Server.DatFolderId.IsEmpty() || !AcConfiguredDatFolders().IsEmpty();
+	const FString DatDirectory = bNative || bHasDatAssignment ? AcResolveNativeDatDirectory(Server.DatFolderId) : FString();
+	bool bHasSourceIndex = false;
+	if (bRefreshDatStamps && Subsystem && !DatDirectory.IsEmpty() &&
+		FMattekarContentBootstrap::FindPreparedBaseSourceKey(DatDirectory, bHasSourceIndex).IsEmpty() &&
+		bHasSourceIndex && DescribeLoginDatProblem(DatDirectory).IsEmpty() && RefreshDatStamps(DatDirectory, ServerId, AccountId))
+	{
+		return true;
+	}
 	FAcLobbyLoginRequest Request;
 	Request.ServerName = Server.Name;
 	Request.Host = Server.Host;
@@ -954,7 +1031,7 @@ bool UAcLobbyDomain::RequestPlay(const FString& ServerId, const FString& Account
 		Broadcast();
 		return false;
 	}
-	if (IsNativeBackend())
+	if (bNative)
 	{
 		// The endpoint opens wherever Decal is installed; the saved choice decides the host at world entry (#5934).
 		if (StartNative(Server.Host, static_cast<uint16>(Server.Port), Account.UserName, Request.Password,
@@ -965,9 +1042,9 @@ bool UAcLobbyDomain::RequestPlay(const FString& ServerId, const FString& Account
 		}
 		return false;
 	}
-	if (!Server.DatFolderId.IsEmpty() || !AcConfiguredDatFolders().IsEmpty())
+	if (bHasDatAssignment)
 	{
-		Request.DatDirectory = AcResolveNativeDatDirectory(Server.DatFolderId);
+		Request.DatDirectory = DatDirectory;
 		FText DatProblem = DescribeLoginDatProblem(Request.DatDirectory);
 		FString ContentError;
 		if (DatProblem.IsEmpty() && Subsystem && !Subsystem->SelectSessionContent(

@@ -36,12 +36,39 @@ static bool IsLocalSourceKey(const FString& Key)
 	return true;
 }
 
+#if PLATFORM_WINDOWS
+static bool ReadLocalSourceDirectoryId(const FString& Path, FILE_ID_INFO& OutId)
+{
+	const HANDLE Directory = CreateFileW(*ToWin32Path(Path), FILE_READ_ATTRIBUTES,
+		FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+		FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+	if (Directory == INVALID_HANDLE_VALUE)
+	{
+		return false;
+	}
+	const bool bRead = GetFileInformationByHandleEx(Directory, FileIdInfo, &OutId, sizeof(OutId)) != 0;
+	CloseHandle(Directory);
+	return bRead;
+}
+
 static bool IsSameLocalSourceDirectory(FString Left, FString Right)
 {
 	FPaths::NormalizeDirectoryName(Left);
 	FPaths::NormalizeDirectoryName(Right);
-	return Left.Equals(Right, ESearchCase::IgnoreCase);
+	if (Left.Equals(Right, ESearchCase::IgnoreCase))
+	{
+		return true;
+	}
+	// Setup and the launcher can spell the same directory differently. Match the
+	// directory itself before checking the selected DAT files' current stamps.
+	FILE_ID_INFO LeftId{};
+	FILE_ID_INFO RightId{};
+	return !Left.IsEmpty() && !Right.IsEmpty() &&
+		ReadLocalSourceDirectoryId(Right, RightId) && ReadLocalSourceDirectoryId(Left, LeftId) &&
+		LeftId.VolumeSerialNumber == RightId.VolumeSerialNumber &&
+		FMemory::Memcmp(&LeftId.FileId, &RightId.FileId, sizeof(LeftId.FileId)) == 0;
 }
+#endif
 
 static bool AreLocalSourceStampsCurrent(const TSharedPtr<FJsonObject>& Entry, const TCHAR* Field,
 	const FString& Directory, TConstArrayView<const TCHAR*> Names, bool bOverlay)
