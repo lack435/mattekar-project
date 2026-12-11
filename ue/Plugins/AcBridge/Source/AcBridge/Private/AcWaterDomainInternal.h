@@ -86,27 +86,9 @@ struct FAcWaterAppliedSurfaceBinding
 	int32 StampCount = -1;
 	FLinearColor StampPosRadius[FAcWaterInteractionFieldV1::MaxShaderStamps];
 	FLinearColor StampDirKind[FAcWaterInteractionFieldV1::MaxShaderStamps];
-	// Issue #1581: the player's wading wake (AcWaterWake.ush); all zero (off) on a region the
-	// player is not near.
-	FLinearColor WakeBody = FLinearColor::Transparent;
-	FLinearColor WakeMotion = FLinearColor::Transparent;
-	FLinearColor WakeShape = FLinearColor::Transparent;
-	FLinearColor WakeCrumbs[FAcWaterWadingWakeV1::CrumbCount] = {};
 
 	bool operator==(const FAcWaterAppliedSurfaceBinding& Other) const
 	{
-		if (WakeBody != Other.WakeBody || WakeMotion != Other.WakeMotion ||
-			WakeShape != Other.WakeShape)
-		{
-			return false;
-		}
-		for (int32 Index = 0; Index < FAcWaterWadingWakeV1::CrumbCount; ++Index)
-		{
-			if (WakeCrumbs[Index] != Other.WakeCrumbs[Index])
-			{
-				return false;
-			}
-		}
 		if (Mids != Other.Mids || RainIntensity != Other.RainIntensity ||
 			Exposure != Other.Exposure || ReducedMotion != Other.ReducedMotion ||
 			SpecularOverride != Other.SpecularOverride ||
@@ -227,6 +209,34 @@ namespace AcWaterDomainInternal
 		return Inputs;
 	}
 
+	/** Issue #7686: integrate freshwater wind-wavelet drift phase from instantaneous wind velocity
+	 *  instead of multiplying total weather clock by wind speed (which causes surges/reversals
+	 *  whenever wind strength or direction interpolates). */
+	inline FVector2D AdvanceWaterWindDrift(
+		FVector2D CurrentDrift, double DeltaSeconds, const FVector2D& Wind, float ReducedMotion)
+	{
+		if (!FMath::IsFinite(DeltaSeconds) || DeltaSeconds <= 0.0)
+		{
+			return CurrentDrift;
+		}
+		const double ClampedDt = FMath::Min(DeltaSeconds, 0.25);
+		const double VelScale = FMath::Lerp(
+			1.0, 0.4, static_cast<double>(FMath::Clamp(ReducedMotion, 0.0f, 1.0f)));
+		const double WindLen = Wind.Size();
+		const FVector2D WindDir = (WindLen > 1e-4)
+			? (Wind / WindLen)
+			: FVector2D(0.82, 0.57).GetSafeNormal();
+		const double WindBoost = FMath::SmoothStep(0.35, 1.0, FMath::Clamp(WindLen, 0.0, 1.0));
+		const double DriftSpeed = 1.0 + 2.4 * WindBoost + 2.6 * WindBoost * WindBoost;
+		FVector2D Next = CurrentDrift + WindDir * (DriftSpeed * VelScale * ClampedDt);
+		// Exact common multiple of AcWorldValueNoise2's 4096-cell period and all breeze octave
+		// multipliers (each a multiple of 0.005 = 1/200), so wrapping is bit-exact.
+		constexpr double WrapPeriod = 200.0 * 4096.0;
+		Next.X = FMath::Fmod(Next.X, WrapPeriod);
+		Next.Y = FMath::Fmod(Next.Y, WrapPeriod);
+		return Next;
+	}
+
 	constexpr int32 MaxWaterWaveBandsV1 = 3;
 	// Issue #1164: the runtime-only body class of a terrain-derived water region (the open sea,
 	// standing fresh water, the offline-unmanaged remainder). Outside the ACWB v1 class space
@@ -292,40 +302,35 @@ namespace AcWaterDomainInternal
 			Recipe.ShoreFade01 = 0.50f;
 			Recipe.FoamStrength01 = 1.0f;
 			break;
-		case 2: // Lake: fetch-limited, lower amplitude, near-isotropic.
-			Recipe.Bands[0] = {8.0f, 520.0f, 0.20f};
-			Recipe.Bands[1] = {4.0f, 280.0f, 1.40f};
-			Recipe.CrestTroughCm = 18.0f;
-			Recipe.PhaseVelocity = 45.0f;
-			Recipe.NormalStrength = 0.35f;
+		case 2: // Lake: fetch-limited, crisp wind ripples, no ocean surf foam (#7686).
+			Recipe.Bands[0] = {5.5f, 440.0f, 0.20f};
+			Recipe.Bands[1] = {3.0f, 220.0f, 1.35f};
+			Recipe.Bands[2] = {1.2f, 98.0f, -0.75f};
+			Recipe.CrestTroughCm = 14.0f;
+			Recipe.PhaseVelocity = 40.0f;
+			Recipe.NormalStrength = 0.28f;
 			Recipe.ShoreFade01 = 0.60f;
-			Recipe.FoamStrength01 = 0.45f;
+			Recipe.FoamStrength01 = 0.0f;
 			break;
-		case 3: // River/stream: flowing water. Flow DIRECTION binding stays deferred (ADR 0031
-			// P4C), but a still glass surface read as unfinished under the remaster (issue #1009
-			// night water recert, 2026-09-01), so the class carries a lake-scale recipe with a
-			// shorter third band and a faster phase so the surface visibly moves. Crest stays
-			// below the lake bound. Bands are hierarchical (amplitude halves per band) and their
-			// directions sit ~50 deg apart: two similar bands ~70 deg apart read as a moving
-			// cross-hatch (user-flagged), near-parallel ones as plain stripes; this spread plus
-			// the shader's noise phase offset was the live-accepted look. Wavelengths were then
-			// roughly doubled (5.2/2.3/0.95 m read "unrealistically close" -- user) with the
-			// amplitudes raised so the crest SLOPE (amp * k) stays about the same.
-			Recipe.Bands[0] = {9.0f, 1100.0f, 0.20f};
-			Recipe.Bands[1] = {4.0f, 480.0f, 1.05f};
-			Recipe.Bands[2] = {1.5f, 190.0f, -0.70f};
-			Recipe.CrestTroughCm = 16.0f;
-			Recipe.PhaseVelocity = 60.0f;
-			Recipe.NormalStrength = 0.40f;
+		case 3: // River/stream: flowing ripples without ocean swash foam (#7686). Flow DIRECTION
+			// binding stays deferred (ADR 0031 P4C), while the hierarchical bands and noise phase
+			// offset keep the surface visibly moving without cross-hatch or beach surf bands.
+			Recipe.Bands[0] = {6.0f, 640.0f, 0.20f};
+			Recipe.Bands[1] = {3.0f, 270.0f, 1.05f};
+			Recipe.Bands[2] = {1.4f, 115.0f, -0.70f};
+			Recipe.CrestTroughCm = 12.0f;
+			Recipe.PhaseVelocity = 52.0f;
+			Recipe.NormalStrength = 0.30f;
 			Recipe.ShoreFade01 = 0.60f;
-			Recipe.FoamStrength01 = 0.60f;
+			Recipe.FoamStrength01 = 0.0f;
 			break;
 		case TerrainDerivedSeaBodyClass: // Issue #1164: the open sea (terrain-derived).
 			// Deep-water swell: the coastal recipe's band family with longer wavelengths, so the
 			// sea reads as rolling swell rather than the channel's chop, and a slightly larger
-			// crest bound. Every derived texel multiplies amplitude and foam by its type weight
-			// (deep 1.0 .. standing fresh 0.3, UAcWorldStreamer::TerrainDerivedWaterTypeWeight),
-			// which is what turns this one recipe into the depth ramp the issue asks for.
+			// crest bound. Every derived texel multiplies amplitude by its type weight (deep 1.0
+			// .. standing fresh 0.3, UAcWorldStreamer::TerrainDerivedWaterTypeWeight); swell and
+			// shore foam additionally gate on sea types (> 0.35) in M_AcWaterSurface so standing
+			// fresh ponds (0x11) get calm ripples and zero ocean surf (#7686).
 			Recipe.Bands[0] = {44.0f, 1800.0f, 0.30f};
 			Recipe.Bands[1] = {24.0f, 950.0f, 1.10f};
 			Recipe.Bands[2] = {12.0f, 460.0f, -0.60f};
@@ -336,14 +341,23 @@ namespace AcWaterDomainInternal
 			Recipe.ShoreFade01 = 0.50f;
 			Recipe.FoamStrength01 = 1.0f;
 			break;
-		case 4: // Pond/pool and
-		case 5: // Wetland/shallow: minimal restrained motion.
-			Recipe.Bands[0] = {2.0f, 180.0f, 0.0f};
+		case 4: // Pond/pool: calm fine wind ripples, no seafoam (#7686).
+			Recipe.Bands[0] = {2.2f, 240.0f, 0.25f};
+			Recipe.Bands[1] = {1.0f, 110.0f, 1.45f};
 			Recipe.CrestTroughCm = 4.0f;
-			Recipe.PhaseVelocity = 25.0f;
-			Recipe.NormalStrength = 0.20f;
+			Recipe.PhaseVelocity = 24.0f;
+			Recipe.NormalStrength = 0.22f;
 			Recipe.ShoreFade01 = 0.70f;
-			Recipe.FoamStrength01 = (BodyClass == 4) ? 0.25f : 0.0f;
+			Recipe.FoamStrength01 = 0.0f;
+			break;
+		case 5: // Wetland/shallow: minimal calm marsh surface, no seafoam (#7686).
+			Recipe.Bands[0] = {1.4f, 220.0f, 0.0f};
+			Recipe.Bands[1] = {0.7f, 95.0f, 1.30f};
+			Recipe.CrestTroughCm = 3.0f;
+			Recipe.PhaseVelocity = 18.0f;
+			Recipe.NormalStrength = 0.14f;
+			Recipe.ShoreFade01 = 0.70f;
+			Recipe.FoamStrength01 = 0.0f;
 			break;
 		default: // Interior, Special fluid, Unknown: still.
 			break;

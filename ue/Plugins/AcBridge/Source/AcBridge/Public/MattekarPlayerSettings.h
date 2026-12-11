@@ -38,6 +38,15 @@ enum class EAcNightMode : uint8
 	Bright
 };
 
+/** #7753: which tuned dungeon lighting is in effect. Moody is the tuned darker dungeon (the cvar
+ *  defaults); Bright keeps dungeons readable without changing the outdoors. Values are serialized. */
+UENUM(BlueprintType)
+enum class EAcDungeonMode : uint8
+{
+	Moody,
+	Bright
+};
+
 /** Machine-local water presentation quality. Values are serialized. */
 UENUM(BlueprintType)
 enum class EAcWaterQuality : uint8
@@ -122,6 +131,20 @@ enum class EAcWorldTooltipAnchor : uint8
 {
 	BottomRight = 0,
 	AtCursor = 1,
+	Off = 2
+};
+
+/**
+ * #7751: where the target frame's Examine Details put each spell's description. At the End (the default) lists the
+ * spells by name near the top and their descriptions together after everything else, as retail's examine panel does;
+ * Under Each Spell puts each description under its spell's row; Off shows none. Values are serialized; never reorder
+ * them.
+ */
+UENUM(BlueprintType)
+enum class EAcExamineSpellDescriptions : uint8
+{
+	AtEnd = 0,
+	UnderEachSpell = 1,
 	Off = 2
 };
 
@@ -285,6 +308,7 @@ public:
 	bool GetDepthOfFieldEnabled() const { return bDepthOfFieldEnabled; }
 	float GetBrightnessEV() const { return BrightnessEV; }
 	EAcNightMode GetNightMode() const { return NightMode; }
+	EAcDungeonMode GetDungeonMode() const { return DungeonMode; }
 	bool IsBrightnessCalibrated() const { return bBrightnessCalibrated; }
 	bool IsKeybindPresetChosen() const { return bKeybindPresetChosen; }
 	/** #3699: the preset an account with no saved bindings starts from (an unknown value is Modern). */
@@ -306,6 +330,7 @@ public:
 	EAcWorldTooltipAnchor GetWorldTooltipAnchor() const { return WorldTooltipAnchor; }
 	EAcChatFontSize GetOriginalViewChatFontSize() const { return OriginalViewChatFontSize; }
 	bool GetItemTooltipComparison() const { return bItemTooltipComparison; }
+	EAcExamineSpellDescriptions GetExamineSpellDescriptions() const { return ExamineSpellDescriptions; }
 	bool GetDungeonMapRevealAll() const { return bDungeonMapRevealAll; }
 	EAcFloatingCombatText GetFloatingCombatText() const { return FloatingCombatText; }
 	bool GetFloatingCombatTextMisses() const { return bFloatingCombatTextMisses; }
@@ -359,6 +384,7 @@ public:
 	void SetDepthOfFieldEnabled(bool bValue) { bDepthOfFieldEnabled = bValue; }
 	void SetBrightnessEV(float Value) { BrightnessEV = Value; }
 	void SetNightMode(EAcNightMode Value) { NightMode = Value; }
+	void SetDungeonMode(EAcDungeonMode Value) { DungeonMode = Value; }
 	void SetBrightnessCalibrated(bool bValue) { bBrightnessCalibrated = bValue; }
 	void SetKeybindPresetChosen(bool bValue) { bKeybindPresetChosen = bValue; }
 	void SetDefaultKeybindPreset(EAcInputPreset Value);
@@ -378,6 +404,7 @@ public:
 	void SetWorldTooltipAnchor(EAcWorldTooltipAnchor Value) { WorldTooltipAnchor = Value; }
 	void SetOriginalViewChatFontSize(EAcChatFontSize Value) { OriginalViewChatFontSize = Value; }
 	void SetItemTooltipComparison(bool bValue) { bItemTooltipComparison = bValue; }
+	void SetExamineSpellDescriptions(EAcExamineSpellDescriptions Value) { ExamineSpellDescriptions = Value; }
 	void SetDungeonMapRevealAll(bool bValue) { bDungeonMapRevealAll = bValue; }
 	void SetFloatingCombatText(EAcFloatingCombatText Value) { FloatingCombatText = Value; }
 	void SetFloatingCombatTextMisses(bool bValue) { bFloatingCombatTextMisses = bValue; }
@@ -449,6 +476,10 @@ private:
 
 	UPROPERTY(Config)
 	EAcNightMode NightMode = EAcNightMode::Moody;
+
+	// #7753, additive to schema v7 like NightMode: picks which tuned dungeon lighting is in effect.
+	UPROPERTY(Config)
+	EAcDungeonMode DungeonMode = EAcDungeonMode::Moody;
 	// #1961 part 2, additive to schema v7: set once the player answers the first-run brightness
 	// calibration at character select (Continue or Skip). Not a player-facing value, so it is not
 	// in FMattekarLocalSettingsValues and ResetPlayerFacingDefaults keeps it.
@@ -469,7 +500,8 @@ private:
 	/** #7636: set once the world has shown its one-time line pointing at Settings > Interface > Choose Theme. */
 	UPROPERTY(Config)
 	bool bUiStyleHintShown = false;
-	/** #7636: EAcUiStyle's value (0 Mattekar, 1 Colorful, 2 Classic), the interface theme; an unknown value is Mattekar. */
+	/** #7636: EAcUiStyle's value (0 Mattekar, 2 Classic), the interface theme; an unknown value, and 1 (the retired
+	 * Colorful), is Mattekar. */
 	UPROPERTY(Config)
 	uint8 UiStyle = 0;
 
@@ -526,6 +558,10 @@ private:
 	// off by default, so a profile written before the key shows none.
 	UPROPERTY(Config)
 	bool bItemTooltipComparison = false;
+
+	// #7751, additive: a profile written before the key puts Examine's spell descriptions at the end.
+	UPROPERTY(Config)
+	EAcExamineSpellDescriptions ExamineSpellDescriptions = EAcExamineSpellDescriptions::AtEnd;
 
 	// ADR 0058, additive: dungeon maps show every cell instead of only what the character explored,
 	// off by default, so a profile written before the key reveals as you explore.

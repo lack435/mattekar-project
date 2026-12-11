@@ -9,7 +9,7 @@
 
 namespace AcRetailCharacter
 {
-	static int32 ApplyVitaeToRawValue(int32 Raw, float VitaeMultiplier)
+	int32 ApplyVitaeToRawValue(int32 Raw, float VitaeMultiplier)
 	{
 		if (VitaeMultiplier > 0.0f && VitaeMultiplier < 1.0f)
 		{

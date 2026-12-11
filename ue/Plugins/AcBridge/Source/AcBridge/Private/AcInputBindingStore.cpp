@@ -3,9 +3,11 @@
 #include "MattekarPlayerSettings.h"
 #include "Misc/ConfigCacheIni.h"
 
-namespace
+static constexpr int32 CurrentBindingSchema = 6;
+
+static FString ProfilePrefix(int32 Index)
 {
-	constexpr int32 CurrentBindingSchema = 5;
+	return FString::Printf(TEXT("Profile.%d."), Index);
 }
 
 bool FAcInputBindingStore::MigrateOriginalViewToggleKey(int32 FromSchema, FAcInputBindingSet& Bindings)
@@ -124,41 +126,44 @@ FString FAcInputBindingStore::ConfigKey(FName ActionId,
 		AcInputActionCatalog::DeviceName(Device), AcInputActionCatalog::SlotName(Slot));
 }
 
-bool FAcInputBindingStore::Load(FAcInputBindingSet& OutBindings, FString& OutWarning)
+bool FAcInputBindingStore::Load(FAcInputBindingProfiles& OutProfiles, FString& OutWarning)
 {
 	OutWarning.Reset();
 	Scope = AcLocalSettingsScope::ResolveAccountScope();
 	bHasSavedBindings = false;
 	const EAcInputPreset BasePreset = GetDefault<UMattekarPlayerSettings>()->GetDefaultKeybindPreset();
-	OutBindings.ResetToPreset(BasePreset);
 	if (!Scope.bWritable || GConfig == nullptr)
 	{
+		OutProfiles = FAcInputBindingProfiles(BasePreset);
 		OutWarning = Scope.Diagnostic;
 		return false;
 	}
 	const FString& Filename = UMattekarPlayerSettings::GetUserConfigFilename();
 	if (Filename.IsEmpty())
 	{
+		OutProfiles = FAcInputBindingProfiles(BasePreset);
 		OutWarning = TEXT("MattekarUser config branch unavailable; input defaults are active");
 		return false;
 	}
 	bHasSavedBindings = GConfig->GetSection(*Scope.Section, false, Filename) != nullptr;
-	return LoadSection(*GConfig, Scope.Section, Filename, BasePreset, OutBindings, OutWarning);
+	if (!LoadSection(*GConfig, Scope.Section, Filename, BasePreset, OutProfiles, OutWarning))
+	{
+		Scope.bWritable = false;
+		Scope.Diagnostic = OutWarning;
+		return false;
+	}
+	return true;
 }
 
 bool FAcInputBindingStore::LoadSection(FConfigCacheIni& Config, const FString& Section,
-	const FString& Filename, EAcInputPreset BasePreset, FAcInputBindingSet& OutBindings, FString& OutWarning)
+	const FString& Filename, EAcInputPreset BasePreset, FAcInputBindingProfiles& OutProfiles, FString& OutWarning)
 {
-	// Only the catalog's actions are read: a saved binding for an action the catalog no longer has
-	// (P3-26 retired map.*) is ignored here, and StageSection's EmptySection drops it on the next save.
-	// #3699: only an account with nothing saved starts from the machine's preset. A saved profile loads over Modern,
-	// the baseline its schema migrations were written against (a Classic key must not read as the player's own).
+	OutWarning.Reset();
+	OutProfiles = FAcInputBindingProfiles(BasePreset);
 	if (Config.GetSection(*Section, false, Filename) == nullptr)
 	{
-		OutBindings.ResetToPreset(BasePreset);
 		return true;
 	}
-	OutBindings.ResetToDefaults();
 	int32 SchemaVersion = 0;
 	if (!Config.GetInt(*Section, TEXT("SchemaVersion"),
 		SchemaVersion, Filename) ||
@@ -167,11 +172,74 @@ bool FAcInputBindingStore::LoadSection(FConfigCacheIni& Config, const FString& S
 		OutWarning = TEXT("Unknown account binding schema; per-action defaults are active");
 		return false;
 	}
+	if (SchemaVersion == CurrentBindingSchema)
+	{
+		return LoadNamedProfiles(Config, Section, Filename, OutProfiles, OutWarning);
+	}
+
+	// Legacy migrations use Modern as their baseline. The old format never stored the chosen preset.
+	FAcInputBindingSet Legacy;
+	Legacy.ResetToDefaults();
+	LoadBindings(Config, Section, Filename, FString(), SchemaVersion, Legacy, OutWarning);
+	OutProfiles.ActiveIndex = OutProfiles.Profiles.Add({TEXT("Saved bindings"), MoveTemp(Legacy)});
+	return true;
+}
+
+bool FAcInputBindingStore::LoadNamedProfiles(FConfigCacheIni& Config, const FString& Section,
+	const FString& Filename, FAcInputBindingProfiles& OutProfiles, FString& OutWarning)
+{
+	FAcInputBindingProfiles Loaded = OutProfiles;
+	int32 Count = 0;
+	int32 Active = INDEX_NONE;
+	const FString InvalidProfiles = TEXT("Saved keybind profiles could not be read; input defaults are active");
+	if (!Config.GetInt(*Section, TEXT("ProfileCount"), Count, Filename) ||
+		Count < Loaded.Num() || Count > FAcInputBindingProfiles::MaximumProfiles ||
+		!Config.GetInt(*Section, TEXT("ActiveProfile"), Active, Filename) || Active < 0 || Active >= Count)
+	{
+		OutWarning = InvalidProfiles;
+		return false;
+	}
+	const int32 BuiltInCount = Loaded.Num();
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		const FString Prefix = ProfilePrefix(Index);
+		FString Name;
+		if (!Config.GetString(*Section, *(Prefix + TEXT("Name")), Name, Filename) ||
+			!FAcInputBindingProfiles::IsUsableName(Name))
+		{
+			OutWarning = InvalidProfiles;
+			return false;
+		}
+		if (Index < BuiltInCount ? !Name.Equals(Loaded.Profiles[Index].Name, ESearchCase::CaseSensitive) :
+			Loaded.HasName(Name))
+		{
+			OutWarning = InvalidProfiles;
+			return false;
+		}
+		if (Index >= BuiltInCount)
+		{
+			FAcInputBindingProfiles::FProfile& Profile = Loaded.Profiles.AddDefaulted_GetRef();
+			Profile.Name = MoveTemp(Name);
+			Profile.Bindings.ResetToDefaults();
+		}
+		LoadBindings(Config, Section, Filename, Prefix, CurrentBindingSchema,
+			Loaded.Profiles[Index].Bindings, OutWarning);
+	}
+	Loaded.Select(Active);
+	OutProfiles = MoveTemp(Loaded);
+	return true;
+}
+
+void FAcInputBindingStore::LoadBindings(FConfigCacheIni& Config, const FString& Section,
+	const FString& Filename, const FString& Prefix, int32 SchemaVersion, FAcInputBindingSet& OutBindings,
+	FString& OutWarning)
+{
+	// Only read catalog actions. StageSection drops keys for retired actions on the next save.
 	for (FAcInputBindingEntry& Entry : OutBindings.Entries)
 	{
 		FString Encoded;
 		if (!Config.GetString(*Section,
-			*ConfigKey(Entry.ActionId, Entry.Device, Entry.Slot), Encoded, Filename))
+			*(Prefix + ConfigKey(Entry.ActionId, Entry.Device, Entry.Slot)), Encoded, Filename))
 		{
 			continue;
 		}
@@ -193,11 +261,10 @@ bool FAcInputBindingStore::LoadSection(FConfigCacheIni& Config, const FString& S
 	{
 		OutWarning = TEXT("Some conflicting or malformed bindings were repaired safely");
 	}
-	return true;
 }
 
 bool FAcInputBindingStore::StageForSave(
-	const FAcInputBindingSet& Bindings, FString& OutError) const
+	const FAcInputBindingProfiles& Profiles, FString& OutError) const
 {
 	OutError.Reset();
 	if (!Scope.bWritable || Scope.Section.IsEmpty() || GConfig == nullptr)
@@ -212,21 +279,35 @@ bool FAcInputBindingStore::StageForSave(
 		OutError = TEXT("MattekarUser config branch is unavailable");
 		return false;
 	}
-	StageSection(*GConfig, Scope.Section, Filename, Bindings);
+	StageSection(*GConfig, Scope.Section, Filename, Profiles);
 	return true;
 }
 
 void FAcInputBindingStore::StageSection(FConfigCacheIni& Config, const FString& Section,
-	const FString& Filename, const FAcInputBindingSet& Bindings)
+	const FString& Filename, const FAcInputBindingProfiles& Profiles)
+{
+	Config.EmptySection(*Section, Filename);
+	Config.SetInt(*Section, TEXT("SchemaVersion"), CurrentBindingSchema, Filename);
+	Config.SetInt(*Section, TEXT("ProfileCount"), Profiles.Num(), Filename);
+	Config.SetInt(*Section, TEXT("ActiveProfile"), Profiles.GetActiveIndex(), Filename);
+	for (int32 Index = 0; Index < Profiles.Num(); ++Index)
+	{
+		const FString Prefix = ProfilePrefix(Index);
+		const FAcInputBindingProfiles::FProfile& Profile = Profiles.Profiles[Index];
+		Config.SetString(*Section, *(Prefix + TEXT("Name")), *Profile.Name, Filename);
+		StageBindings(Config, Section, Filename, Prefix, Profile.Bindings);
+	}
+}
+
+void FAcInputBindingStore::StageBindings(FConfigCacheIni& Config, const FString& Section,
+	const FString& Filename, const FString& Prefix, const FAcInputBindingSet& Bindings)
 {
 	FAcInputBindingSet Validated = Bindings;
 	Validated.ValidateAndRepair();
-	Config.EmptySection(*Section, Filename);
-	Config.SetInt(*Section, TEXT("SchemaVersion"), CurrentBindingSchema, Filename);
 	for (const FAcInputBindingEntry& Entry : Validated.Entries)
 	{
 		Config.SetString(*Section,
-			*ConfigKey(Entry.ActionId, Entry.Device, Entry.Slot),
+			*(Prefix + ConfigKey(Entry.ActionId, Entry.Device, Entry.Slot)),
 			*Entry.Chord.ToConfigString(), Filename);
 	}
 }

@@ -191,17 +191,18 @@ bool UMattekarSettingsSubsystem::CommitDraftValues(
 	const FMattekarLocalSettingsValues PreviousLocal = SettingsModel->GetCommitted();
 	const FMattekarEngineSettingsValues PreviousEngine =
 		SettingsModel->GetCommittedEngine();
-	FAcInputBindingSet DesiredBindings = SettingsModel->GetDraftBindings();
-	DesiredBindings.ValidateAndRepair();
-	const bool bBindingsChanged =
-		!DesiredBindings.Equals(SettingsModel->GetCommittedBindings());
-	FString BindingError;
-	if (bBindingsChanged && !InputBindingStore.StageForSave(DesiredBindings, BindingError))
+	TOptional<FAcInputBindingProfiles> DesiredBindings;
+	if (SettingsModel->HasPendingBindingChanges())
 	{
-		SettingsModel->SetStatus(FText::Format(
-			NSLOCTEXT("MattekarSettings", "ApplyFailed", "Apply failed: {0}"),
-			FText::FromString(BindingError)));
-		return false;
+		DesiredBindings.Emplace(SettingsModel->GetDraftBindingProfiles());
+		FString BindingError;
+		if (!InputBindingStore.StageForSave(DesiredBindings.GetValue(), BindingError))
+		{
+			SettingsModel->SetStatus(FText::Format(
+				NSLOCTEXT("MattekarSettings", "ApplyFailed", "Apply failed: {0}"),
+				FText::FromString(BindingError)));
+			return false;
+		}
 	}
 	// Engine values FIRST, then the Mattekar values and the runtime policy: the policy reads
 	// the engine's VSync intent (ADR 0042 stage 3 holds r.VSync off under DLSS-FG where the
@@ -215,10 +216,10 @@ bool UMattekarSettingsSubsystem::CommitDraftValues(
 	if (!PlayerSettings->SaveValidated(SaveError))
 	{
 		FString RestoreBindingError;
-		if (bBindingsChanged)
+		if (DesiredBindings.IsSet())
 		{
 			InputBindingStore.StageForSave(
-				SettingsModel->GetCommittedBindings(), RestoreBindingError);
+				SettingsModel->GetCommittedBindingProfiles(), RestoreBindingError);
 		}
 		SettingsModel->GetCommittedEngine().ApplyNonResolution(*EngineSettings);
 		ApplyValuesAndRuntime(SettingsModel->GetCommitted());
@@ -229,7 +230,10 @@ bool UMattekarSettingsSubsystem::CommitDraftValues(
 	}
 	SettingsModel->SetCommitted(DesiredLocal);
 	SettingsModel->SetEngineCommitted(DesiredEngine);
-	SettingsModel->SetBindingsCommitted(DesiredBindings);
+	if (DesiredBindings.IsSet())
+	{
+		SettingsModel->SetBindingProfilesCommitted(MoveTemp(DesiredBindings.GetValue()));
+	}
 	ApplyRuntimeValues();
 	// ADR 0060: only a saved change notifies; a failed save above rolled the switches back silently.
 	if (!MattekarModernBehaviours::SettingsEqual(PreviousLocal.ModernSettings, DesiredLocal.ModernSettings))
@@ -940,6 +944,7 @@ void UMattekarSettingsSubsystem::ApplyPreviewValues()
 	Preview.bHudLayoutLocked = Committed.bHudLayoutLocked;
 	Preview.WorldTooltipAnchor = Committed.WorldTooltipAnchor;
 	Preview.bItemTooltipComparison = Committed.bItemTooltipComparison;
+	Preview.ExamineSpellDescriptions = Committed.ExamineSpellDescriptions;
 	Preview.bDungeonMapRevealAll = Committed.bDungeonMapRevealAll;
 	Preview.FloatingCombatText = Committed.FloatingCombatText;
 	Preview.bFloatingCombatTextMisses = Committed.bFloatingCombatTextMisses;

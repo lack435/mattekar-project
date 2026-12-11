@@ -55,6 +55,7 @@
 #include "TextureResource.h"
 #include "UnrealClient.h"
 #include <cmath>
+#include <limits>
 
 namespace
 {
@@ -205,7 +206,7 @@ namespace
 	float RemasterLsbCm(float DepthCm)
 	{
 		const float Dz = GNearClippingPlane / DepthCm;
-		const float Ulp = std::nextafterf(Dz, INFINITY) - Dz;
+	const float Ulp = std::nextafterf(Dz, std::numeric_limits<float>::infinity()) - Dz;
 		// dDz/dDepth = -Near / Depth^2  ->  dDepth = Ulp * Depth^2 / Near
 		return Ulp * DepthCm * DepthCm / GNearClippingPlane;
 	}

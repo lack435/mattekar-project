@@ -852,25 +852,24 @@ bool FAcPreWorldThemePickerTest::RunTest(const FString& Parameters)
 	Host.Prepass();
 	TestTrue(TEXT("over the frame"), IsShown(*Screen, TEXT("PreWorldTheme")) && !IsShown(*Screen, TEXT("PreWorldFrame")));
 	TestTrue(TEXT("a card for each theme, each saying what it is"), IsShown(*Screen, TEXT("PreWorldThemeCard0Line")) &&
-		IsShown(*Screen, TEXT("PreWorldThemeCard1Line")) && IsShown(*Screen, TEXT("PreWorldThemeCard2Line")));
+		IsShown(*Screen, TEXT("PreWorldThemeCard1Line")) && !Find<UWidget>(*Screen, TEXT("PreWorldThemeCard2")));
 	TestTrue(TEXT("beside the preview's windows and vitals"), IsShown(*Screen, TEXT("PreWorldThemeCharacterWindow")) &&
 		IsShown(*Screen, TEXT("PreWorldThemeMagicWindow")) && IsShown(*Screen, TEXT("PreWorldThemeVital0Bar")));
-	const FString SavedCard = FString::Printf(TEXT("PreWorldThemeCard%d"), static_cast<int32>(Saved));
+	const FString SavedCard = Saved == EAcUiStyle::Classic ? TEXT("PreWorldThemeCard1") : TEXT("PreWorldThemeCard0");
 	TestEqual(TEXT("the theme in effect holds the keyboard"), Focused(), SavedCard);
 
-	// From Mattekar's card, Down is Colorful's: the screen shows it at once, and nothing is saved.
+	// From Mattekar's card, Down is Classic's: the screen shows it at once, and nothing is saved.
 	Screen->SelectThemePickerStyle(EAcUiStyle::Mattekar);
 	if (UWidget* Card = Find<UWidget>(*Screen, TEXT("PreWorldThemeCard0")))
 	{
 		Card->SetKeyboardFocus();
 	}
 	Press(EKeys::Down);
-	TestEqual(TEXT("Down: Colorful"), Focused(), FString(TEXT("PreWorldThemeCard1")));
-	TestEqual(TEXT("which the screen shows"), AcUiTheme::GetStyle(), EAcUiStyle::Colorful);
+	TestEqual(TEXT("Down: Classic"), Focused(), FString(TEXT("PreWorldThemeCard1")));
+	TestEqual(TEXT("which the screen shows"), AcUiTheme::GetStyle(), EAcUiStyle::Classic);
 	TestTrue(TEXT("through the session override"), AcUiPresentation::GetUiStyleOverride().IsSet());
-	const UAcUiButton* Colorful = Find<UAcUiButton>(*Screen, TEXT("PreWorldThemeCard1"));
-	TestTrue(TEXT("its card shows as chosen"), Colorful && Colorful->GetRole() == EAcUiButtonRole::Primary);
-	Press(EKeys::Down);
+	const UAcUiButton* Classic = Find<UAcUiButton>(*Screen, TEXT("PreWorldThemeCard1"));
+	TestTrue(TEXT("its card shows as chosen"), Classic && Classic->GetRole() == EAcUiButtonRole::Primary);
 	Press(EKeys::Down);
 	TestEqual(TEXT("past Classic: Use this theme"), Focused(), FString(TEXT("PreWorldThemeUse")));
 	TestEqual(TEXT("leaving Classic shown"), AcUiTheme::GetStyle(), EAcUiStyle::Classic);

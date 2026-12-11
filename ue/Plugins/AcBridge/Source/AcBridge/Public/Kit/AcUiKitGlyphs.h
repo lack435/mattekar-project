@@ -19,6 +19,12 @@ namespace AcUiKitGlyphs
 	/** Label Button with an up arrow: the stepper's "<" turned a quarter clockwise, for raising a value a step. */
 	ACBRIDGE_API void SetStepUp(UAcUiButton& Button);
 
+	/**
+	 * Label Button as a disclosure arrow, a drawer pull's: down (as SetStepDown) while what it shows is folded, up (as
+	 * SetStepUp) while it is open (#7751: the target frame's Details). Call it again whenever the state changes.
+	 */
+	ACBRIDGE_API void SetDisclosure(UAcUiButton& Button, bool bOpen);
+
 	/** The turn the step glyphs' labels are drawn at, in degrees clockwise. */
 	inline constexpr float StepTurnDegrees = 90.0f;
 }

@@ -10,7 +10,9 @@ class IAcOriginalViewRetailWindow;
 class IAcOriginalViewUiAppearance;
 class UAcRadarRetailSurface;
 class UAcRetailUiDomain;
+class UBorder;
 class UTextBlock;
+struct FSlateBrush;
 class UWidget;
 
 /**
@@ -56,6 +58,11 @@ private:
 	TObjectPtr<UAcRadarSurface> RadarSurface;
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> CoordinatesText;
+	/** The coordinates' plate (#7636): the Classic theme's art under them, nothing in any other theme. */
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> CoordinatesPlate = nullptr;
+	/** The plate's brush as last applied, so NativeTick sets it again only when the theme's art changes. */
+	const FSlateBrush* LastCoordinatesPlate = nullptr;
 
 	/** Last-applied coordinate readout, so NativeTick re-pushes only on a real change. The radar
 	 *  has no model change-delegate (its blip surface is legitimately volatile and repaints every

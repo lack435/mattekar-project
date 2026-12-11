@@ -5,6 +5,7 @@
 #include "AcHoltburgPresentationComponent.h"
 #include "AcTownDecorationAssets.h"
 #include "AcWorldStreamer.h"
+#include "AcWorldSet.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StaticMesh.h"
@@ -97,6 +98,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcSmithExteriorTest,
 
 bool FAcSmithExteriorTest::RunTest(const FString&)
 {
+	const AcWorldSet::FScopedRetailWorldForTest RetailWorld;
     const auto Prepared = UAssetManager::GetStreamableManager().RequestAsyncLoad(
         AcTownDecorationAssets::Paths(AcTownDecorationAssets::ESet::Holtburg), FStreamableDelegate());
     if (!TestTrue(TEXT("Town dependencies requested"), Prepared.IsValid())) { return false; }

@@ -6,10 +6,10 @@ namespace
 	// leaves a moment of settling foam rather than a hard cut.
 	constexpr float IntensityRiseRatePerSecond = 6.0f;
 	constexpr float IntensityFallRatePerSecond = 3.0f;
-	// A crumb dropped moving carries at least this much of the depth, so a slow wade still
-	// leaves rings behind it.
-	constexpr float MinMovingCrumbStrength = 0.25f;
-	constexpr float IdleRingStrength = 0.3f;
+	// A crumb dropped moving carries at least this much ripple energy, so shallow ankle/shin
+	// wading leaves crisp visible V-ripples and surface disturbance across the shoreline.
+	constexpr float MinMovingCrumbStrength = 0.48f;
+	constexpr float IdleRingStrength = 0.32f;
 }
 
 float FAcWaterWadingWakeV1::ResolveDepth01(float InDepthCm)
@@ -158,8 +158,9 @@ void FAcWaterWadingWakeV1::Update(const FAcWaterWadingSampleV1& Sample)
 	{
 		return;
 	}
+	const float RippleDepth = FMath::Pow(Depth01, 0.35f);
 	const float Strength = bMoving
-		? FMath::Max(Intensity, MinMovingCrumbStrength * Depth01)
-		: IdleRingStrength * Depth01;
+		? FMath::Max(Intensity, MinMovingCrumbStrength * RippleDepth)
+		: IdleRingStrength * RippleDepth;
 	DropCrumb(SurfaceAbsoluteCm, Clock, Strength);
 }

@@ -1244,4 +1244,43 @@ bool FAcRetailSalvageDoubleClickTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// #7752: Salvage's staged item slots and pooled empty slots follow Inventory's shared icon size live.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCraftingIconSizeFollowsInventoryTest,
+	"Mattekar.UI.Crafting.IconSizeFollowsInventory",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcCraftingIconSizeFollowsInventoryTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcCraftingWidgetTests;
+	FCraftingWindow Window;
+	if (!Window.Open(*this))
+	{
+		return false;
+	}
+	Window.OpenSession();
+	FString Note;
+	Window.Domain->SetItemStaged(DaggerIid, true, Note);
+	if (FApp::CanEverRender())
+	{
+		PaintHudLayoutTestViewport(Window.Viewport, FIntPoint(1920, 1080));
+	}
+	const auto ExpectSize = [this, &Window](int32 Expected, const TCHAR* Label)
+	{
+		const TArray<UAcInventoryItemWidget*> Staged = FAcCraftingWidgetTestAccess::Staged(*Window.Window);
+		TestTrue(FString::Printf(TEXT("%s: staged slot is %d px"), Label, Expected),
+			Staged.Num() == 1 && Staged[0] != nullptr && Staged[0]->GetTile() != nullptr &&
+			Staged[0]->GetTile()->GetTileSize() == Expected);
+		const UAcUiItemSlot* Empty = FAcCraftingWidgetTestAccess::EmptySlot(*Window.Window, 0);
+		TestTrue(FString::Printf(TEXT("%s: pooled empty slot is %d px"), Label, Expected),
+			Empty != nullptr && Empty->GetTileSize() == Expected);
+	};
+	ExpectSize(48, TEXT("Medium"));
+	Window.InventoryDomain->SetItemIconSize(64);
+	ExpectSize(64, TEXT("Large"));
+	Window.InventoryDomain->SetItemIconSize(32);
+	ExpectSize(32, TEXT("Small"));
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

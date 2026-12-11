@@ -114,6 +114,17 @@ AAcPortalRig::AAcPortalRig()
 	Capture->PostProcessSettings.BloomIntensity = 0.675f;
 	Capture->PostProcessSettings.bOverride_BloomThreshold = true;
 	Capture->PostProcessSettings.BloomThreshold = -1.0f;
+	// Neutralise the shadow-grade and local-exposure overrides that ExposureGradeVolume drives
+	// in Night/Dungeon Bright modes (#7421, #7753) so portal space never shifts with the world's
+	// lighting mode.
+	Capture->PostProcessSettings.bOverride_ColorGammaShadows = true;
+	Capture->PostProcessSettings.ColorGammaShadows = FVector4(1.0, 1.0, 1.0, 1.0);
+	Capture->PostProcessSettings.bOverride_ColorCorrectionShadowsMax = true;
+	Capture->PostProcessSettings.ColorCorrectionShadowsMax = 0.09f;
+	Capture->PostProcessSettings.bOverride_LocalExposureHighlightContrastScale = true;
+	Capture->PostProcessSettings.LocalExposureHighlightContrastScale = 1.0f;
+	Capture->PostProcessSettings.bOverride_LocalExposureShadowContrastScale = true;
+	Capture->PostProcessSettings.LocalExposureShadowContrastScale = 1.0f;
 	// Disable the filmic tone curve for this capture only. The accepted native DAT surfaces are already
 	// sRGB; bypassing ACES gamut compression preserves their blue/purple chroma in the 8-bit PortalRT.
 	Capture->PostProcessSettings.bOverride_ToneCurveAmount = true;

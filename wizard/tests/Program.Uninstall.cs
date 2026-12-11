@@ -116,7 +116,12 @@ internal static partial class Program
         betaLink.Write(beta.Path);
         Equal(testFrontDoor, testLink.Target(), "Test shortcut starts Test");
         Equal(betaFrontDoor, betaLink.Target(), "Beta shortcut starts Beta");
-        foreach ((string root, string version) in new[] { (test.Path, OldVersion), (beta.Path, NewVersion) })
+        Equal(null, testLink.TryWriteSetup(test.Path), "wrote Test Setup shortcut");
+        Equal(null, betaLink.TryWriteSetup(beta.Path), "wrote Beta Setup shortcut");
+        Equal("Mattekar (Test) - Setup.lnk", Path.GetFileName(testLink.SetupLinkPath), "Setup shortcut name");
+        Equal(testFrontDoor, testLink.SetupLink()?.Target, "Test Setup starts the stable front door");
+        Equal("--setup", testLink.SetupLink()?.Arguments, "Test Setup uses maintenance mode");
+        foreach ((string root, string version) in new[] { (test.Path, OldVersion), (test.Path, NewVersion), (beta.Path, NewVersion) })
         {
             string setup = Path.Combine(PlayerLayout.VersionDirectory(root, version), "setup");
             Directory.CreateDirectory(setup);
@@ -130,13 +135,18 @@ internal static partial class Program
         Equal(null, entry.TryRegister(beta.Path, NewVersion, 1), "registered Beta");
         Contains("Mattekar (Test)", (string)entry.Read(test.Path, "DisplayName")!, "Test display name");
         Contains("Mattekar (Beta)", (string)entry.Read(beta.Path, "DisplayName")!, "Beta display name");
+        PlayerLayout.WriteCurrent(test.Path, "test", NewVersion, OldVersion);
+        Equal(null, testLink.TryWriteSetup(test.Path), "refreshed Test Setup on update");
+        Equal(testFrontDoor, testLink.SetupLink()?.Target, "the update keeps the version-independent target");
 
         True(Uninstaller.Remove(test.Path, false, entry, registry.Shortcut, null, _ => { }).Complete,
              "Test uninstall completes");
         Equal(null, testLink.Target(), "Test shortcut is removed");
+        False(File.Exists(testLink.SetupLinkPath), "Test Setup shortcut is removed");
         False(File.Exists(testLink.SupportLinkPath), "Test support shortcut is removed");
         Equal(null, entry.Read(test.Path, "InstallLocation"), "Test uninstall entry is removed");
         Equal(betaFrontDoor, betaLink.Target(), "Beta shortcut is unchanged");
+        Equal(betaFrontDoor, betaLink.SetupLink()?.Target, "Beta Setup shortcut is unchanged");
         True(File.ReadAllBytes(betaLink.SupportLinkPath).SequenceEqual(betaSupport), "Beta support shortcut is unchanged");
         Equal(beta.Path, entry.Read(beta.Path, "InstallLocation"), "Beta uninstall entry is unchanged");
         Equal(NewVersion, PlayerLayout.CurrentVersion(beta.Path), "Beta version is unchanged");
@@ -151,6 +161,10 @@ internal static partial class Program
         UninstallEntry entry = registry.Entry;
         Directory.CreateDirectory(PlayerLayout.CacheDirectory(root.Path));
         File.WriteAllBytes(Path.Combine(PlayerLayout.CacheDirectory(root.Path), "x.bin"), new byte[4096]);
+        using (RegistryKey oldEntry = Registry.CurrentUser.CreateSubKey($@"{registry.Parent}\{UninstallEntry.KeyName(root.Path)}"))
+        {
+            oldEntry.SetValue("NoModify", 1, RegistryValueKind.DWord);
+        }
 
         Equal(null, entry.TryRegister(root.Path, OldVersion, 1 << 20), "registered");
         string setup = Path.Combine(PlayerLayout.VersionDirectory(root.Path, OldVersion), "setup", "MattekarSetup.exe");
@@ -162,13 +176,16 @@ internal static partial class Program
         Equal(root.Path, entry.Read(root.Path, "InstallLocation"), "install location");
         Equal(Path.Combine(root.Path, PlayerLayout.FrontDoorName), entry.Read(root.Path, "DisplayIcon"), "the front door's icon");
         Equal(((1 << 20) + 4096) / 1024, entry.Read(root.Path, "EstimatedSize"), "release plus cache, in KiB");
-        Equal(1, entry.Read(root.Path, "NoModify"), "no modify");
+        string modify = $"\"{Path.Combine(root.Path, PlayerLayout.FrontDoorName)}\" --setup";
+        Equal(modify, entry.Read(root.Path, "ModifyPath"), "Modify starts the front door in Setup mode");
+        Equal(null, entry.Read(root.Path, "NoModify"), "the old Modify suppression is cleared");
         Contains("Mattekar (", (string)entry.Read(root.Path, "DisplayName")!, "a non-default root names itself");
         object? installed = entry.Read(root.Path, "InstallDate");
 
         Equal(null, entry.TryRegister(root.Path, NewVersion, 2 << 20), "an update registers again");
         Equal(NewVersion, entry.Read(root.Path, "DisplayVersion"), "the version follows the update");
         Contains(NewVersion, (string)entry.Read(root.Path, "UninstallString")!, "and the uninstaller");
+        Equal(modify, entry.Read(root.Path, "ModifyPath"), "the Modify command stays stable after an update");
         Equal(installed, entry.Read(root.Path, "InstallDate"), "the install date stays");
 
         Equal("Mattekar", UninstallEntry.KeyName(PlayerLayout.DefaultRoot), "the default root's key");
@@ -308,6 +325,7 @@ internal static partial class Program
             registry.Shortcut.Write(root.Path);
             Equal(Path.Combine(root.Path, PlayerLayout.FrontDoorName), registry.Shortcut.Target(), "starts the front door");
             Equal(null, registry.Shortcut.TryWriteSupport(root.Path, OldVersion), "support shortcut is written");
+            Equal(null, registry.Shortcut.TryWriteSetup(root.Path), "legacy Setup shortcut is written");
             True(File.Exists(registry.Shortcut.SupportLinkPath), "support shortcut is in Programs");
             byte[] oldSupport = File.ReadAllBytes(registry.Shortcut.SupportLinkPath);
             Equal(null, registry.Shortcut.TryWriteSupport(root.Path, NewVersion, onlyIfOwned: true),
@@ -317,6 +335,7 @@ internal static partial class Program
             True(Uninstaller.Remove(root.Path, true, registry.Entry, registry.Shortcut, null, _ => { }).Complete, "removed");
             False(File.Exists(registry.Shortcut.LinkPath), "the shortcut went with the install");
             False(File.Exists(registry.Shortcut.SupportLinkPath), "the support shortcut went with the install");
+            False(File.Exists(registry.Shortcut.SetupLinkPath), "the legacy Setup shortcut went with the install");
         }
         using (TestDirectory root = new())
         using (TestRegistry registry = new())
@@ -324,6 +343,7 @@ internal static partial class Program
             FakeInstall(root.Path, outside.Path);
             registry.Shortcut.Write(outside.Path);   // the player repointed it
             Equal(null, registry.Shortcut.TryWriteSupport(outside.Path, NewVersion), "another install's support shortcut");
+            Equal(null, registry.Shortcut.TryWriteSetup(outside.Path), "another install's Setup shortcut");
             byte[] otherSupport = File.ReadAllBytes(registry.Shortcut.SupportLinkPath);
             Equal(null, registry.Shortcut.TryWriteSupport(root.Path, NewVersion, onlyIfOwned: true),
                   "no refresh needed for a shortcut to another install");
@@ -332,6 +352,8 @@ internal static partial class Program
             True(Uninstaller.Remove(root.Path, true, registry.Entry, registry.Shortcut, null, _ => { }).Complete, "removed");
             Equal(Path.Combine(outside.Path, PlayerLayout.FrontDoorName), registry.Shortcut.Target(), "the repointed shortcut stays");
             True(File.Exists(registry.Shortcut.SupportLinkPath), "support shortcut for another install stays");
+            Equal(Path.Combine(outside.Path, PlayerLayout.FrontDoorName), registry.Shortcut.SetupLink()?.Target,
+                  "Setup shortcut for another install stays");
         }
         return Task.CompletedTask;
     }

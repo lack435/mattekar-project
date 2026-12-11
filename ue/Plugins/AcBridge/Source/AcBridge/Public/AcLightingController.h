@@ -139,6 +139,13 @@ private:
 	/** Set both atmosphere lights' cloud-scattered light multiplier (the clouds' only light). */
 	void ApplyCloudLuminanceScale(float Scale);
 	void UpdateSkyRigCVars(float Dt);
+	/** Player-centered dungeon fill light (#7753): active in dungeons whenever
+	 *  ac.DungeonViewerLightIntensity > 0 (Moody defaults to 100 / 13 m / 2.4; Bright widens and
+	 *  strengthens it) and hidden outdoors, out of world, on bridge loss, or at intensity <= 0.
+	 *  Tracks the player with shadow casting so nearby walls and floors read clearly while the far
+	 *  distance stays dark. */
+	void UpdateDungeonViewerLight(const struct FAcFrameContextV2& Ctx, bool bIndoors);
+	void HideDungeonViewerLight();
 	/** Issue #1437: draw Auberean's two moons as their retail quads from the client-authored
 	 *  AcSky channel, textured from the celestial corpus and rotated onto the sky dome by each
 	 *  moon's published arc angle exactly as the client does (size and roll match retail). Hidden
@@ -374,4 +381,11 @@ private:
 	TOptional<EAcNightMode> AppliedNightMode;
 	/** Bright's tuning values when it was last applied, so a live tuning change re-applies it. */
 	TArray<float> AppliedBrightValues;
+	/** The dungeon lighting mode (#7753) whose preset is in effect; unset until the first tick applies one. */
+	TOptional<EAcDungeonMode> AppliedDungeonMode;
+	/** Bright dungeon's tuning values when it was last applied, so a live tuning change re-applies it. */
+	TArray<float> AppliedDungeonBrightValues;
+	/** Transient player-following dungeon fill light (#7753), lazily spawned when ac.DungeonViewerLightIntensity > 0. */
+	UPROPERTY(Transient)
+	TObjectPtr<class APointLight> DungeonViewerLight = nullptr;
 };

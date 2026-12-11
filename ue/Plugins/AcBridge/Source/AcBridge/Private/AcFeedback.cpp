@@ -417,10 +417,14 @@ bool AcFeedback::FRedactor::SummarizeDecalHostLine(const FString& Line, FString&
 	// #7666: keep bounded counters and the registered names of slow components, but no
 	// pointer coordinates, message data, or arbitrary text from plugin callbacks.
 	static const FRegexPattern PumpStatus(TEXT("^(?:")
-		TEXT("Decal overlay progress: readbacks=[0-9]{1,10} published=[0-9]{1,10} mouse=[0-9]{1,10}|")
+		TEXT("Decal overlay progress: readbacks=[0-9]{1,10} published=[0-9]{1,10} mouse=[0-9]{1,10}")
+		TEXT("(?: frames=[0-9]{1,10} draws=[0-9]{1,10} fencePending=[0-9]{1,10} lockBusy=[0-9]{1,10}")
+		TEXT(" queueFull=[0-9]{1,10} failed=[0-9]{1,10} lockPath=(?:probe|nonblocking|completed-surface))?|")
+		TEXT("Decal overlay D3D9 adapter: vendor=0x[0-9A-Fa-f]{4,8} device=0x[0-9A-Fa-f]{4,8}|")
+		TEXT("Decal overlay readback stalled: elapsed=[0-9]{1,12} ms stage=(?:gpu-fence|surface-lock)|")
 		TEXT("Decal overlay received mouse message 0x02[0-9A-Fa-f]{2}|")
 		TEXT("Decal window-message drain reached its budget: elapsed=[0-9]{1,12} ms|")
-		TEXT("Decal pump stalled in (?:device reset|window messages|ring records|frame callbacks|component initialization): ")
+		TEXT("Decal pump stalled in (?:device reset|window messages|ring records|frame callbacks|overlay readback|component initialization): ")
 		TEXT("elapsed=[0-9]{1,12} ms|")
 		TEXT("Decal pump waiting for (?:plugin|filter) (?:[A-Za-z0-9][A-Za-z0-9 ._()+'-]{0,63}|[{][0-9A-Fa-f-]{36}[}])|")
 		TEXT("Decal filter (?:[A-Za-z0-9][A-Za-z0-9 ._()+'-]{0,63}|[{][0-9A-Fa-f-]{36}[}]) exceeded callback budget: ")

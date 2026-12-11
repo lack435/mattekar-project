@@ -159,6 +159,22 @@ public:
 	/** A shell-focusable button that holds the keyboard now, so it draws the focus edge. */
 	bool IsShowingShellFocus() const { return bShowsShellFocus; }
 
+	/**
+	 * #7687: the button is a window's title-bar control (the frame's close, a header action), which Classic draws, in
+	 * a glyph role, as a square bar button of AcUiKitMetrics::TitleBarControlSize; a word button and the other styles
+	 * keep its role's look. The window
+	 * frame sets it; set it before the button is built for the size to hold. C++ only.
+	 */
+	void SetTitleBarControl(bool bInTitleBarControl);
+
+	bool IsTitleBarControl() const { return bTitleBarControl; }
+
+	/** Classic lights this button's middle under the pointer (#7687: it is drawn on bar art). */
+	bool HasHoverGlow() const { return bHoverGlow; }
+
+	/** The built Slate button, which takes the press (a title-bar control's cached widget is the box around it). */
+	TSharedPtr<SWidget> GetSlateButton() const { return MyButton; }
+
 	/** The label's text block, once the button has a label. */
 	UTextBlock* GetLabelText() const { return LabelText; }
 
@@ -179,6 +195,8 @@ private:
 		EVerticalAlignment VerticalAlignment);
 	/** Paint the plates and the label from the current theme and contrast setting. */
 	void ApplyTheme();
+	/** The light Classic adds over the button's middle under the pointer, while it has one (bHoverGlow). */
+	TOptional<FLinearColor> HoverGlowLight() const;
 	/** Give the built Slate button the accessible label (or its default, the label). */
 	void ApplyAccessibleLabel();
 
@@ -228,6 +246,12 @@ private:
 	bool bReportedMissingAccessibleLabel = false;
 	/** A shell-focusable button holds the keyboard now. */
 	bool bShowsShellFocus = false;
+	/** A window's title-bar control (SetTitleBarControl). */
+	bool bTitleBarControl = false;
+	/** Classic draws this title-bar control on its bar art now (ApplyTheme), so the button keeps its square. */
+	bool bClassicTitleBarArt = false;
+	/** Classic's rollover light over the middle of a button on bar art (ApplyTheme; SAcUiPlateButton draws it). */
+	bool bHoverGlow = false;
 	/** The tooltip's own words (SetTooltip); empty, the accessible label. */
 	FText TooltipText;
 	/** The tooltip fits its words (SetTooltip). */

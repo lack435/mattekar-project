@@ -1,8 +1,6 @@
 #include "AcInstallRelease.h"
 
-#include "CoreGlobals.h"
 #include "Dom/JsonObject.h"
-#include "HAL/PlatformProcess.h"
 #include "Internationalization/Regex.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -56,12 +54,6 @@ namespace AcInstallRelease
 		{
 			Release.Channel = Channel;
 		}
-		return Release;
-	}
-
-	const TOptional<FAcInstallRelease>& Current()
-	{
-		static const TOptional<FAcInstallRelease> Release = Find(FPlatformProcess::ExecutablePath(), GIsEditor);
 		return Release;
 	}
 }

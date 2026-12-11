@@ -23,6 +23,7 @@
 #include "AcMapLabels.h"
 #include "AcMapWindow.h"
 #include "AcUiWindowManager.h"
+#include "MattekarContentBootstrap.h"
 #include "MattekarMapRuntime.h"
 #include "MattekarCursorSubsystem.h"
 #include "MattekarPlayerSettings.h"
@@ -134,7 +135,7 @@ void UMattekarMapSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	AccountScopeChangedHandle = AcLocalSettingsScope::OnAccountScopeChanged().AddUObject(
 		this, &UMattekarMapSubsystem::HandleAccountScopeChanged);
 	WorldSourceChangedHandle = AcWorldSet::OnSourceChanged().AddUObject(
-		this, &UMattekarMapSubsystem::HandleWorldSourceChanged);
+		this, &UMattekarMapSubsystem::RefreshWorldSource);
 }
 
 void UMattekarMapSubsystem::HandleAccountScopeChanged()
@@ -1144,15 +1145,11 @@ static FAcInstalledWorldMap ResolveInstalledWorldMap()
 	}
 	const FString GameDirectory = FPaths::ConvertRelativePathToFull(FPaths::Combine(
 		FPlatformProcess::BaseDir(), TEXT(".."), TEXT(".."), TEXT("..")));
-	Selection = AcFindInstalledWorldMap(GameDirectory, Source);
-	if (!Selection.PackPath.IsEmpty())
-	{
-		return Selection;
-	}
-	return AcFindInstalledWorldMap(FPlatformProcess::BaseDir(), Source);
+	return AcFindWorldMapForSession(GameDirectory, FPlatformProcess::BaseDir(), Source,
+		FMattekarContentBootstrap::GetSnapshot());
 }
 
-void UMattekarMapSubsystem::HandleWorldSourceChanged()
+void UMattekarMapSubsystem::RefreshWorldSource()
 {
 	Pack.Reset();
 	TileCache.Reset();

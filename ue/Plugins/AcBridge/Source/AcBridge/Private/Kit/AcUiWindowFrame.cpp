@@ -10,6 +10,7 @@
 #include "Kit/SAcUiWindowFrame.h"
 
 #include "Components/PanelSlot.h"
+#include "Components/PanelWidget.h"
 #include "Components/TextBlock.h"
 #include "Engine/Texture2D.h"
 #include "UObject/SoftObjectPath.h"
@@ -29,6 +30,8 @@ UAcUiWindowFrame::UAcUiWindowFrame(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 	TabStrip = CreateDefaultSubobject<UAcUiTabStrip>(TEXT("TabStrip"));
+	// The strip sits under the title.
+	TabStrip->SetClassicHeadroom(true);
 }
 
 void UAcUiWindowFrame::SetHeaderActions(UWidget* InHeaderActions)
@@ -74,6 +77,11 @@ void UAcUiWindowFrame::SetContentForSlot(FName SlotName, UWidget* Content)
 		Held->ReleaseSlateResources(true);
 	}
 	Held = Content;
+	if (bHeader)
+	{
+		// #7687: the header actions' buttons are title-bar controls, as the close is (Classic draws them on bar art).
+		MarkTitleBarControls(Content);
+	}
 	if (MyFrame.IsValid())
 	{
 		const TSharedRef<SWidget> Slate = Held != nullptr ? Held->TakeWidget() : SNullWidget::NullWidget;
@@ -84,6 +92,22 @@ void UAcUiWindowFrame::SetContentForSlot(FName SlotName, UWidget* Content)
 		else
 		{
 			MyFrame->SetFooterActions(Slate);
+		}
+	}
+}
+
+void UAcUiWindowFrame::MarkTitleBarControls(UWidget* Widget)
+{
+	if (UAcUiButton* Button = Cast<UAcUiButton>(Widget))
+	{
+		Button->SetTitleBarControl(true);
+		return;
+	}
+	if (const UPanelWidget* Panel = Cast<UPanelWidget>(Widget))
+	{
+		for (int32 Index = 0; Index < Panel->GetChildrenCount(); ++Index)
+		{
+			MarkTitleBarControls(Panel->GetChildAt(Index));
 		}
 	}
 }
@@ -212,7 +236,8 @@ FAcUiWindowFramePaint UAcUiWindowFrame::ResolvePaint(bool bHighContrast, FName P
 	{
 		const FLinearColor Accent = AcUiTheme::Get().Get(Identity.Token, bHighContrast);
 		Paint.Rule = Accent;
-		if (AcUiTheme::GetStyle() == EAcUiStyle::Colorful)
+		// #7636: Mattekar sets the title in the window's own colour too. Classic keeps its gold title.
+		if (AcUiTheme::GetStyle() != EAcUiStyle::Classic)
 		{
 			Paint.Title = Accent;
 		}
@@ -258,6 +283,7 @@ void UAcUiWindowFrame::EnsureChrome()
 		// the game, and repaints itself. Tooling and the tests find it by this name.
 		CloseButton = NewObject<UAcUiButton>(this, TEXT("WindowClose"), RF_Transient);
 		CloseButton->SetRole(EAcUiButtonRole::Icon);
+		CloseButton->SetTitleBarControl(true);
 		CloseButton->SetLabel(FText::FromString(FString::Chr(GAcUiCloseGlyph)));
 		CloseButton->OnClicked.AddUniqueDynamic(this, &UAcUiWindowFrame::HandleCloseClicked);
 		ApplyCloseAccessibleLabel();
@@ -395,7 +421,7 @@ void UAcUiWindowFrame::ApplyTheme()
 	{
 		const AcUiWindowFrameIdentity::FIdentity Identity = AcUiWindowFrameIdentity::Find(IdentityPanelId);
 		IdentityGlyph = nullptr;
-		if (Identity.Glyph && AcUiTheme::GetStyle() == EAcUiStyle::Colorful)
+		if (Identity.Glyph && AcUiTheme::GetStyle() != EAcUiStyle::Classic)
 		{
 			const FString Name = FString::Printf(TEXT("T_MenuBar_%s"), Identity.Glyph);
 			IdentityGlyph = Cast<UTexture2D>(FSoftObjectPath(FString::Printf(TEXT("/Game/Mattekar/UI/MenuBarIcons/%s.%s"),

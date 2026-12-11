@@ -273,8 +273,8 @@ bool FAcWaterWaveRecipeTest::RunTest(const FString&)
 	Domain->GetDedicatedComponentScalarForTesting(Lake, TEXT("WaterWaveCrestTroughCm"), LakeCrest);
 	Domain->GetDedicatedComponentScalarForTesting(River, TEXT("WaterWaveCrestTroughCm"), RiverCrest);
 	TestEqual(TEXT("ocean recipe uses the swell crest bound"), OceanCrest, 90.0f);
-	TestEqual(TEXT("lake recipe uses the fetch-limited crest bound"), LakeCrest, 18.0f);
-	TestEqual(TEXT("river recipe uses the flowing crest bound"), RiverCrest, 16.0f);
+	TestEqual(TEXT("lake recipe uses the fetch-limited crest bound"), LakeCrest, 14.0f);
+	TestEqual(TEXT("river recipe uses the flowing crest bound"), RiverCrest, 12.0f);
 	// Issue #1632: the swell, the surface's only vertex displacement, reaches the ocean MID; the
 	// lake keeps flat geometry.
 	FLinearColor OceanSwell;
@@ -378,29 +378,62 @@ bool FAcWaterWaveRecipeAcceptDeferTest::RunTest(const FString&)
 		Pond > 0.0f && Pond <= 8.0f);
 	TestTrue(TEXT("Lake exceeds the minimal classes"), Lake > Wetland);
 	TestTrue(TEXT("Ocean exceeds Lake"), Ocean > Lake);
-	// Issue #1119: per-class shore foam strength follows the same ordering. Ocean/coastal is the
-	// full band; Lake and River keep a partial band; Pond a hint; Wetland and the still classes
-	// none.
+	// Issue #7686: seafoam belongs only to coastal/ocean water (Ocean and the terrain-derived
+	// sea class, where the shader also gates out 0x11 standing fresh water). Fresh inland bodies
+	// (Lake, River, Pond, Wetland) and still classes carry zero seafoam.
 	const float OceanFoam = UAcWaterDomain::GetWaveRecipeFoamStrengthForTesting(1);
 	const float LakeFoam = UAcWaterDomain::GetWaveRecipeFoamStrengthForTesting(2);
 	const float RiverFoam = UAcWaterDomain::GetWaveRecipeFoamStrengthForTesting(3);
 	const float PondFoam = UAcWaterDomain::GetWaveRecipeFoamStrengthForTesting(4);
 	TestEqual(TEXT("Ocean foam is the full band"), OceanFoam, 1.0f);
-	TestTrue(TEXT("Lake and River foam are partial bands below Ocean"),
-		LakeFoam > 0.0f && LakeFoam < OceanFoam && RiverFoam > 0.0f && RiverFoam < OceanFoam);
-	TestTrue(TEXT("Pond foam is a hint below Lake"), PondFoam > 0.0f && PondFoam < LakeFoam);
+	TestEqual(TEXT("Lake has no seafoam"), LakeFoam, 0.0f);
+	TestEqual(TEXT("River has no seafoam"), RiverFoam, 0.0f);
+	TestEqual(TEXT("Pond has no seafoam"), PondFoam, 0.0f);
 	TestEqual(TEXT("Wetland has no shore foam"),
 		UAcWaterDomain::GetWaveRecipeFoamStrengthForTesting(5), 0.0f);
 	TestEqual(TEXT("Interior has no shore foam"),
 		UAcWaterDomain::GetWaveRecipeFoamStrengthForTesting(6), 0.0f);
 	TestEqual(TEXT("Unknown has no shore foam"),
 		UAcWaterDomain::GetWaveRecipeFoamStrengthForTesting(255), 0.0f);
+	TestEqual(TEXT("MarshSparseSwamp yields full marsh water tint"),
+		UAcWorldStreamer::WaterMarshWeightForTerrainType(4), 1.0f);
+	TestEqual(TEXT("Swamp yields full marsh water tint"),
+		UAcWorldStreamer::WaterMarshWeightForTerrainType(24), 1.0f);
+	TestTrue(TEXT("MudRichDirt yields partial marsh water tint"),
+		UAcWorldStreamer::WaterMarshWeightForTerrainType(5) > 0.5f &&
+		UAcWorldStreamer::WaterMarshWeightForTerrainType(5) < 1.0f);
+	TestEqual(TEXT("Grassland yields zero marsh water tint"),
+		UAcWorldStreamer::WaterMarshWeightForTerrainType(1), 0.0f);
+	TestEqual(TEXT("SandYellow yields zero marsh water tint"),
+		UAcWorldStreamer::WaterMarshWeightForTerrainType(10), 0.0f);
 	// Issue #1164: the runtime-only terrain-derived sea class (8) is an open-sea swell -- at least
 	// the coastal crest bound and the full foam band -- and stays outside the ACWB class space.
 	const float Sea = UAcWaterDomain::GetWaveRecipeCrestTroughForTesting(8);
 	TestTrue(TEXT("terrain-derived sea crest is at least the coastal swell bound"), Sea >= Ocean);
 	TestEqual(TEXT("terrain-derived sea foam is the full band"),
 		UAcWaterDomain::GetWaveRecipeFoamStrengthForTesting(8), 1.0f);
+	// Issue #7686: wind drift phase integrates smoothly across wind-strength ramps without surging
+	// or reversing when wind speed drops.
+	{
+		FVector2D Drift = FVector2D::ZeroVector;
+		const FVector2D CalmWind(0.25, 0.0);
+		const FVector2D GaleWind(1.0, 0.0);
+		const FVector2D StepCalm = AcWaterDomainInternal::AdvanceWaterWindDrift(Drift, 0.1, CalmWind, 0.0f);
+		const FVector2D StepGale = AcWaterDomainInternal::AdvanceWaterWindDrift(StepCalm, 0.1, GaleWind, 0.0f);
+		const FVector2D StepRampDown = AcWaterDomainInternal::AdvanceWaterWindDrift(StepGale, 0.1, CalmWind, 0.0f);
+		const double CalmDelta = StepCalm.X - Drift.X;
+		const double GaleDelta = StepGale.X - StepCalm.X;
+		const double DownDelta = StepRampDown.X - StepGale.X;
+		TestTrue(TEXT("calm wind advances drift forward"), CalmDelta > 0.09 && CalmDelta < 0.11);
+		TestTrue(TEXT("gale wind accelerates drift smoothly"), GaleDelta > 0.58 && GaleDelta < 0.62);
+		TestTrue(TEXT("ramping wind back down never reverses drift"),
+			FMath::IsNearlyEqual(DownDelta, CalmDelta, 1e-6));
+		const FVector2D StepReduced = AcWaterDomainInternal::AdvanceWaterWindDrift(Drift, 0.1, GaleWind, 1.0f);
+		TestTrue(TEXT("reduced motion scales wind drift down"),
+			FMath::IsNearlyEqual(StepReduced.X, GaleDelta * 0.4, 1e-6));
+		TestEqual(TEXT("non-positive dt leaves drift unchanged"),
+			AcWaterDomainInternal::AdvanceWaterWindDrift(StepGale, -0.5, GaleWind, 0.0f), StepGale);
+	}
 	return true;
 }
 

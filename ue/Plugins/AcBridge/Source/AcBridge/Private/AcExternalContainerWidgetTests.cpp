@@ -1282,4 +1282,96 @@ bool FAcExternalContainerTakeFadesItemTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// #7752: ExternalContainer's item slots and already-pooled empty slots follow Inventory's shared
+// icon size live (Small 32 / Medium 48 / Large 64), while the root identity icon stays 48 px and
+// the pack strip stays 36 px.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcExternalContainerIconSizeFollowsInventoryTest,
+	"Mattekar.UI.ExternalContainer.IconSizeFollowsInventory",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcExternalContainerIconSizeFollowsInventoryTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcExternalContainerWidgetTests;
+	FLootWindow Window;
+	if (!Window.Open(*this, true))
+	{
+		return false;
+	}
+	constexpr int64 SackIid = 0x80000300;
+	FContainerShape Shape;
+	Shape.ContainerCapacity = 4;
+	PublishInventory(Window.Model(), 10, {});
+	PublishContainer(Window.Model(), 20, {MakeItem(CoinIid, TEXT("Gold Coin"), RootIid, 0),
+		MakeItem(CoinIid + 1, TEXT("Silver Coin"), RootIid, 1), MakePack(SackIid, TEXT("Sack"), 0, 24)}, Shape);
+
+	UAcExternalContainerWidget& Container = *Window.Container;
+	if (FApp::CanEverRender())
+	{
+		PaintHudLayoutTestViewport(Window.Viewport, FIntPoint(1920, 1080));
+	}
+	const auto ExpectSlotSizes = [this, &Container](int32 Expected, const TCHAR* Label)
+	{
+		const TArray<TObjectPtr<UAcInventoryItemWidget>>& Grid = FAcExternalContainerWidgetTestAccess::Slots(Container);
+		TestTrue(FString::Printf(TEXT("%s: item slots present"), Label), Grid.Num() == 2);
+		for (const UAcInventoryItemWidget* Slot : Grid)
+		{
+			TestTrue(FString::Printf(TEXT("%s: item slot is %d px"), Label, Expected),
+				Slot != nullptr && Slot->GetTile() != nullptr && Slot->GetTile()->GetTileSize() == Expected);
+		}
+		const int32 EmptyCount = FAcExternalContainerWidgetTestAccess::EmptySlotCount(Container);
+		TestTrue(FString::Printf(TEXT("%s: empty slots present"), Label), EmptyCount > 0);
+		for (int32 Index = 0; Index < EmptyCount; ++Index)
+		{
+			const UAcUiItemSlot* Empty = FAcExternalContainerWidgetTestAccess::EmptySlot(Container, Index);
+			TestTrue(FString::Printf(TEXT("%s: pooled empty slot %d is %d px"), Label, Index, Expected),
+				Empty != nullptr && Empty->GetTileSize() == Expected);
+		}
+		const UAcUiItemSlot* Root = FAcExternalContainerWidgetTestAccess::RootTile(Container);
+		TestTrue(FString::Printf(TEXT("%s: root identity icon stays 48 px"), Label),
+			Root != nullptr && Root->GetTileSize() == 48);
+		const TArray<TObjectPtr<UAcInventoryItemWidget>>& Strip = FAcExternalContainerWidgetTestAccess::Packs(Container);
+		TestTrue(FString::Printf(TEXT("%s: pack strip tile stays 36 px"), Label),
+			Strip.Num() == 1 && Strip[0] != nullptr && Strip[0]->GetTile() != nullptr &&
+			Strip[0]->GetTile()->GetTileSize() == 36);
+	};
+
+	ExpectSlotSizes(48, TEXT("default Medium"));
+
+	// Legacy fallback with differing per-view sizes: toggling one-bag updates already-open shared grids live.
+	Window.Domain->SetViewPreferences(EAcInventoryView::PhysicalBags, EAcInventorySort::Physical,
+		EAcInventoryFilter::All, false, 48);
+	Window.Domain->SetViewPreferences(EAcInventoryView::OneBag, EAcInventorySort::Manual,
+		EAcInventoryFilter::All, false, 64);
+	Window.Domain->SetOneBag(true);
+	ExpectSlotSizes(64, TEXT("legacy OneBag toggle (64)"));
+	Window.Domain->SetOneBag(false);
+	ExpectSlotSizes(48, TEXT("legacy PhysicalBags toggle (48)"));
+
+	FAcInventoryWidgetTestAccess::ChooseIconSize(*Window.Inventory, 2);
+	if (FApp::CanEverRender())
+	{
+		PaintHudLayoutTestViewport(Window.Viewport, FIntPoint(1920, 1080));
+	}
+	ExpectSlotSizes(64, TEXT("Large (64)"));
+	const int32 LargeEmptyCount = FAcExternalContainerWidgetTestAccess::EmptySlotCount(Container);
+
+	FAcInventoryWidgetTestAccess::ChooseIconSize(*Window.Inventory, 0);
+	if (FApp::CanEverRender())
+	{
+		PaintHudLayoutTestViewport(Window.Viewport, FIntPoint(1920, 1080));
+	}
+	ExpectSlotSizes(32, TEXT("Small (32)"));
+	if (FApp::CanEverRender())
+	{
+		TestTrue(FString::Printf(TEXT("Small fits more slots in the view than Large (%d > %d)"),
+			FAcExternalContainerWidgetTestAccess::EmptySlotCount(Container), LargeEmptyCount),
+			FAcExternalContainerWidgetTestAccess::EmptySlotCount(Container) > LargeEmptyCount);
+	}
+	TestTrue(TEXT("WrapSizeForWidth floor tracks the slot size"),
+		UAcExternalContainerWidget::WrapSizeForWidth(40.0f, 64) >
+		UAcExternalContainerWidget::WrapSizeForWidth(40.0f, 32));
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

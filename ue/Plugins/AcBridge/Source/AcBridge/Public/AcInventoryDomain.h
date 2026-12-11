@@ -610,6 +610,11 @@ public:
 	 */
 	FSimpleMulticastDelegate& OnItemIconsChanged() { return ItemIconsChanged; }
 	/**
+	 * #7752: the shared item-grid icon size (Small 32, Medium 48, Large 64) changed: the Inventory, loot window,
+	 * Salvage, Trade and Housing grids reflow to GetItemIconSize().
+	 */
+	FSimpleMulticastDelegate& OnItemIconSizeChanged() { return ItemIconSizeChanged; }
+	/**
 	 * #2679: the player's running item cooldowns (v135), the one source every item tile reads: an item is cooling
 	 * down while its CooldownId is listed (AcItemCooldownTiles::ApplyToSlot paints it). The item shortcuts, the
 	 * Inventory's grid and paper doll, the loot window, Salvage and Housing all show the same cooldown from it; on
@@ -902,6 +907,16 @@ public:
 	EAcInventoryFilter GetViewFilter(EAcInventoryView View) const;
 	bool GetViewListStyle(EAcInventoryView View) const;
 	int32 GetViewIconSize(EAcInventoryView View) const;
+	/**
+	 * #7752: the shared item-grid icon size (Small 32, Medium 48, Large 64) used by the Inventory, loot window,
+	 * Salvage, Trade and Housing. Resolved from the layout profile's `panels.Inventory.options.icon_size` (with
+	 * fallback from legacy `presentation-v1.json` until edited or reset in the profile), or a tooling override.
+	 */
+	int32 GetItemIconSize() const;
+	/** Set and persist the shared item-grid icon size (in the layout profile when active, else legacy preferences). */
+	void SetItemIconSize(int32 Size);
+	/** Session-only tooling pose (0 Small, 1 Medium, 2 Large, anything else clears); never saved. Returns active size. */
+	int32 SetToolingItemIconSize(int32 Index);
 	EAcInventoryView GetSelectedView() const { return SelectedView; }
 	void SetSelectedView(EAcInventoryView View);
 	/**
@@ -958,6 +973,8 @@ public:
 	 * window hooks on WindowManager.
 	 */
 	void ConnectForTesting(UAcUiWindowManager& WindowManager, UAcInventoryWidget& Widget);
+	/** Tests: bind or detach the window manager whose layout profile carries `Inventory.options.icon_size`. */
+	void BindLayoutWindowManagerForTesting(UAcUiWindowManager* WindowManager);
 #endif
 
 private:
@@ -1047,6 +1064,9 @@ private:
 	double GetWorldSeconds() const;
 	void ClearPendingDetail(EAcUiInventoryDetailState State, int32 ErrorCode);
 	void ResetPresentationPreferencesToDefaults();
+	void BindLayoutWindowManager(UAcUiWindowManager* WindowManager);
+	void HandleLayoutProfilePushed();
+	void NotifyItemIconSizeIfChanged();
 	void RefreshPresentationPreferenceScope(double NowSeconds, uint32 PlayerGuid);
 	void DeactivatePresentationPreferenceScope();
 	void LoadPresentationPreferences();
@@ -1161,6 +1181,7 @@ private:
 	uint8 LastResolvedInterfaceArtRendition = 0xFFu;
 	int64 LastResolvedIconCatalogEpoch = -1;
 	FSimpleMulticastDelegate ItemIconsChanged;
+	FSimpleMulticastDelegate ItemIconSizeChanged;
 	FAcItemCooldownsState ItemCooldowns;
 	uint32 LastItemCooldownsSeq = ~0u;
 	FSimpleMulticastDelegate ItemCooldownsChanged;
@@ -1245,6 +1266,15 @@ private:
 		EAcInventoryFilter::All, EAcInventoryFilter::All};
 	bool ViewListStyles[3] = {false, false, true};
 	int32 ViewIconSizes[3] = {48, 48, 48};
+	TWeakObjectPtr<UAcUiWindowManager> LayoutWindowManager;
+	FDelegateHandle LayoutPushedHandle;
+	/** #7752: session-only tooling icon size (0: none), layout-profile icon size (0: absent), and reset tracking. */
+	int32 ToolingItemIconSize = 0;
+	int32 ProfileItemIconSize = 0;
+	bool bProfileIconSizeReset = false;
+	uint32 LastLayoutProfileGid = 0u;
+	int32 LastLayoutProfileGeneration = INDEX_NONE;
+	int32 LastBroadcastItemIconSize = 48;
 	EAcInventoryView SelectedView = EAcInventoryView::PhysicalBags;
 	bool bOneBag = false;
 	bool bEquipmentOpen = true;

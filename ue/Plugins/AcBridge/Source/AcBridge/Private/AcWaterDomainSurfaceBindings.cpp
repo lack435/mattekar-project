@@ -13,7 +13,6 @@
 #include "AcSurfaceResponseDomain.h"
 #include "AcWorldStreamer.h"
 #include "MattekarPlayerSettings.h"
-#include "Util/AcFrameMath.h"
 
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -38,9 +37,9 @@ namespace
 		TEXT("Dedicated water specular (UE F0 scale, 0..1) replacing the material's tier "
 			"values so Lumen reflections carry the surface. 0.25 default; -1 = tier response."));
 	TAutoConsoleVariable<float> CVarWaterRoughnessOverride(
-		TEXT("ac.water.RoughnessOverride"), 0.1f,
+		TEXT("ac.water.RoughnessOverride"), 0.075f,
 		TEXT("Dedicated water roughness (0..1) replacing the per-quality tier response (route "
-			"seams stay roughened). 0.1 default; -1 = tier response."));
+			"seams stay roughened). 0.075 default; -1 = tier response."));
 	// The M_AcWaterSurface Fresnel horizon tint is DAYTIME-tuned (muted overcast-lake pale); at
 	// night it reads as a milky sheen because it is an unlit albedo blend, not a lighting
 	// response. The day tint (scale 1) blends toward THIS by the same night blend the *Night
@@ -52,20 +51,6 @@ namespace
 		TEXT("Fresnel horizon-tint scale at the authored-night anchor, blended by the night "
 			"blend. 0.1 default; -1 = follow the day tint (scale 1)."));
 
-	// Issue #1581: the wading wake reaches at most this far from the body (the oldest ring
-	// around the farthest crumb at a run), so only regions within it are bound.
-	/** How far from the body the wake can draw, for choosing which regions to bind. Mirrors the
-	 *  early-out reach in AcWaterWake.ush (body radius, the trail, and the ring and foam spread
-	 *  around its oldest crumb) with both spread shares taken at 1, their tuning ceiling, so it
-	 *  stays conservative whatever the shader's shares are tuned to. */
-	double WadingWakeReachCm(float RadiusCm, float MaxLiveSpeedCmPerSecond)
-	{
-		const double Speed = FMath::Max(MaxLiveSpeedCmPerSecond, 0.0f);
-		const double Life = FAcWaterWadingWakeV1::CrumbLifeSeconds;
-		const double Ring = FMath::Max(static_cast<double>(FAcWaterWadingWakeV1::RingSpeedCmPerSecond), Speed);
-		return RadiusCm + Speed * Life + Ring * Life + FMath::Max(45.0, Speed) * Life + 300.0;
-	}
-
 	/** AcWaterWake.ush crumb .w: whole tens of cm/s of drop speed, plus strength * 0.99 in the
 	 *  fraction (0 = empty slot). */
 	float PackWakeCrumbStrengthSpeed(float Strength, float SpeedCmPerSecond)
@@ -74,11 +59,15 @@ namespace
 			FMath::Clamp(Strength, 0.0f, 1.0f) * 0.99f;
 	}
 
-	const TArray<FName>& WaterWakeCrumbParameterNames()
+	const TArray<FName>& WaterWakeParameterNames()
 	{
 		static const TArray<FName> Names = []()
 		{
 			TArray<FName> Built;
+			Built.Reserve(3 + FAcWaterWadingWakeV1::CrumbCount);
+			Built.Add(FName(TEXT("WaterWakeBody")));
+			Built.Add(FName(TEXT("WaterWakeMotion")));
+			Built.Add(FName(TEXT("WaterWakeShape")));
 			for (int32 Index = 0; Index < FAcWaterWadingWakeV1::CrumbCount; ++Index)
 			{
 				Built.Add(*FString::Printf(TEXT("WaterWakeCrumb%d"), Index));
@@ -88,22 +77,9 @@ namespace
 		return Names;
 	}
 
-	/** Absolute UE XY within Reach of the landblock (AC X = UE X, AC Y = -UE Y). */
-	bool IsNearLandblock(uint32 Word, const FVector& AbsoluteUeCm, double ReachCm)
-	{
-		const double BlockCm = static_cast<double>(AcUtil::AcLandblockMeters) * 100.0;
-		const double MinX = static_cast<double>((Word >> 8) & 0xff) * BlockCm;
-		const double MinY = static_cast<double>(Word & 0xff) * BlockCm;
-		const double X = AbsoluteUeCm.X;
-		const double Y = -AbsoluteUeCm.Y;
-		const double Dx = FMath::Max3(MinX - X, 0.0, X - (MinX + BlockCm));
-		const double Dy = FMath::Max3(MinY - Y, 0.0, Y - (MinY + BlockCm));
-		return Dx * Dx + Dy * Dy <= ReachCm * ReachCm;
-	}
-
-	/** The wake's bound values in MID order -- Body, Motion, Shape, then one per crumb -- in
+	/** The wake's bound values in MPC order -- Body, Motion, Shape, then one per crumb -- in
 	 *  world-origin-relative cm like the stamps (AcWaterWake.ush). All zero (off) when inactive.
-	 *  Crumb births are on the weather clock the material reads from MPC_AcWeather, so a crumb is
+	 *  Crumb births are on the weather clock the materials read from MPC_AcWeather, so a crumb is
 	 *  written once and ages on the GPU; the body moves every frame. */
 	TArray<FLinearColor> MakeWadingWakeValues(const FAcWaterWadingWakeV1& Wake, bool bActive,
 		double Clock, const FVector& OriginCm)
@@ -140,44 +116,22 @@ namespace
 		return Values;
 	}
 
-	void SetDesiredWadingWake(FAcWaterAppliedSurfaceBinding& Desired, TConstArrayView<FLinearColor> Values)
+	/** Write only the wading wake MPC vectors that changed since the last frame. */
+	void WriteWadingWakeCollectionParameters(UMaterialParameterCollectionInstance& Collection,
+		TArray<FLinearColor>& InOutLastValues, const TArray<FLinearColor>& DesiredValues)
 	{
-		Desired.WakeBody = Values[0];
-		Desired.WakeMotion = Values[1];
-		Desired.WakeShape = Values[2];
-		for (int32 Index = 0; Index < FAcWaterWadingWakeV1::CrumbCount; ++Index)
+		const TArray<FName>& Names = WaterWakeParameterNames();
+		const bool bWriteAll = InOutLastValues.Num() != DesiredValues.Num();
+		for (int32 Index = 0; Index < DesiredValues.Num() && Index < Names.Num(); ++Index)
 		{
-			Desired.WakeCrumbs[Index] = Values[3 + Index];
-		}
-	}
-
-	/** Write the wake parameters that moved since the last write (all of them for a new MID set). */
-	void WriteWadingWakeParameters(UMaterialInstanceDynamic& Mid,
-		const FAcWaterAppliedSurfaceBinding& Applied, const FAcWaterAppliedSurfaceBinding& Desired,
-		bool bAll)
-	{
-		static const FName WakeBodyName(TEXT("WaterWakeBody"));
-		static const FName WakeMotionName(TEXT("WaterWakeMotion"));
-		static const FName WakeShapeName(TEXT("WaterWakeShape"));
-		if (bAll || Applied.WakeBody != Desired.WakeBody)
-		{
-			Mid.SetVectorParameterValue(WakeBodyName, Desired.WakeBody);
-		}
-		if (bAll || Applied.WakeMotion != Desired.WakeMotion)
-		{
-			Mid.SetVectorParameterValue(WakeMotionName, Desired.WakeMotion);
-		}
-		if (bAll || Applied.WakeShape != Desired.WakeShape)
-		{
-			Mid.SetVectorParameterValue(WakeShapeName, Desired.WakeShape);
-		}
-		const TArray<FName>& CrumbNames = WaterWakeCrumbParameterNames();
-		for (int32 Index = 0; Index < FAcWaterWadingWakeV1::CrumbCount; ++Index)
-		{
-			if (bAll || Applied.WakeCrumbs[Index] != Desired.WakeCrumbs[Index])
+			if (bWriteAll || InOutLastValues[Index] != DesiredValues[Index])
 			{
-				Mid.SetVectorParameterValue(CrumbNames[Index], Desired.WakeCrumbs[Index]);
+				Collection.SetVectorParameterValue(Names[Index], DesiredValues[Index]);
 			}
+		}
+		if (bWriteAll || InOutLastValues != DesiredValues)
+		{
+			InOutLastValues = DesiredValues;
 		}
 	}
 }
@@ -185,7 +139,7 @@ namespace
 void UAcWaterDomain::UpdateDedicatedSurfaceResponseBindings()
 {
 	static const FName WaterWeatherClockName(TEXT("WaterWeatherClock"));
-	if (!SurfaceResponse || StagedLandblocks.IsEmpty())
+	if (!SurfaceResponse)
 	{
 		return;
 	}
@@ -193,12 +147,23 @@ void UAcWaterDomain::UpdateDedicatedSurfaceResponseBindings()
 		SurfaceResponse->GetEnvironmentPresentationState();
 	const AcWaterDomainInternal::FAcWaterResponseInputsV1 Inputs = AcWaterDomainInternal::ComputeDedicatedResponseInputs(
 		Environment, UMattekarPlayerSettings::Get()->GetReduceEnvironmentalMotion());
-	// ADR 0031 section 7 interaction stamps, converted to world-origin-relative for shader
-	// precision (rebase no-op) and filtered per body so a ring/wake never bleeds onto another.
-	TArray<FAcWaterFieldStampV1> AllStamps;
-	InteractionField.GetShaderStamps(AllStamps);
-	const FVector OriginCm = RuntimeWorld
-		? FVector(RuntimeWorld->OriginLocation) : FVector::ZeroVector;
+	if (Environment.bValid && Environment.bWeatherValid)
+	{
+		if (bWindDriftClockValid && Environment.WeatherClockSeconds >= LastWindDriftClock)
+		{
+			AccumulatedWindDrift = AcWaterDomainInternal::AdvanceWaterWindDrift(
+				AccumulatedWindDrift,
+				Environment.WeatherClockSeconds - LastWindDriftClock,
+				Inputs.Wind,
+				Inputs.ReducedMotion);
+		}
+		LastWindDriftClock = Environment.WeatherClockSeconds;
+		bWindDriftClockValid = true;
+	}
+	else
+	{
+		bWindDriftClockValid = false;
+	}
 	// Remaster reflection overrides + the night horizon-tint blend (see the cvar comments at the
 	// top of this file). Computed once per tick; a -1 sentinel leaves the parameter at its
 	// material default (the tier response).
@@ -218,11 +183,16 @@ void UAcWaterDomain::UpdateDedicatedSurfaceResponseBindings()
 	// Issue #1268: the weather clock, the surface wind and the horizon tint scale are global
 	// values every dedicated surface shares, and each moves continuously (the clock every frame,
 	// the wind while the weather domain interpolates it, the tint through dusk and dawn). They are
-	// written once per frame to MPC_AcWeather (M_AcWaterSurface reads them through
-	// CollectionParameters) instead of once per water MID -- at the volcanic corner each was 169
-	// regions' worth of render commands per frame for a value they all shared.
+	// written once per frame to MPC_AcWeather (M_AcWaterSurface and M_AcTerrainSplat read them
+	// through CollectionParameters) instead of once per water MID -- at the volcanic corner each
+	// was 169 regions' worth of render commands per frame for a value they all shared.
+	// Issue #7686: pack the CPU-integrated 2D wind drift phase into WaterSurfaceWind.zw so
+	// transitions in wind strength or direction accelerate smoothly without phase surges/reversals.
 	static const FName WaterSurfaceWindName(TEXT("WaterSurfaceWind"));
 	static const FName WaterHorizonTintScaleName(TEXT("WaterHorizonTintScale"));
+	static const FName BiomeReducedMotionName(TEXT("BiomeReducedMotion"));
+	const FVector OriginCm = RuntimeWorld
+		? FVector(RuntimeWorld->OriginLocation) : FVector::ZeroVector;
 	UMaterialParameterCollectionInstance* WeatherCollection =
 		RuntimeWorld && AssetLibrary && AssetLibrary->WeatherMPC
 			? RuntimeWorld->GetParameterCollectionInstance(AssetLibrary->WeatherMPC) : nullptr;
@@ -230,9 +200,24 @@ void UAcWaterDomain::UpdateDedicatedSurfaceResponseBindings()
 	{
 		const bool bClock = WeatherCollection->SetScalarParameterValue(WaterWeatherClockName, Inputs.Clock);
 		const bool bWind = WeatherCollection->SetVectorParameterValue(WaterSurfaceWindName, FLinearColor(
-			static_cast<float>(Inputs.Wind.X), static_cast<float>(Inputs.Wind.Y), 0.0f, 0.0f));
+			static_cast<float>(Inputs.Wind.X), static_cast<float>(Inputs.Wind.Y),
+			static_cast<float>(AccumulatedWindDrift.X), static_cast<float>(AccumulatedWindDrift.Y)));
 		const bool bTint = WeatherCollection->SetScalarParameterValue(
 			WaterHorizonTintScaleName, HorizonTintScale);
+		WeatherCollection->SetScalarParameterValue(BiomeReducedMotionName, Inputs.ReducedMotion);
+		// Issue #1581 / #7739: broadcast the player's wading wake through MPC_AcWeather so both
+		// M_AcWaterSurface (deep) and M_AcTerrainSplat (shallow shoreline / classic water) shade
+		// the exact same ripples, foam, and duckweed parting with zero handoff gap.
+		const double WakeClock = Environment.WeatherClockSeconds;
+		const bool bWadingWake = PlayerWadingWake.IsActive(WakeClock);
+		const TArray<FLinearColor> WakeValues =
+			MakeWadingWakeValues(PlayerWadingWake, bWadingWake, WakeClock, OriginCm);
+		if (LastMpcWakeCollection.Get() != WeatherCollection)
+		{
+			LastMpcWakeCollection = WeatherCollection;
+			LastMpcWakeValues.Reset();
+		}
+		WriteWadingWakeCollectionParameters(*WeatherCollection, LastMpcWakeValues, WakeValues);
 		if ((!bClock || !bWind || !bTint) && !bWarnedNoWeatherClockParameter)
 		{
 			bWarnedNoWeatherClockParameter = true;
@@ -245,6 +230,14 @@ void UAcWaterDomain::UpdateDedicatedSurfaceResponseBindings()
 				bTint ? TEXT("") : TEXT("WaterHorizonTintScale "));
 		}
 	}
+	if (StagedLandblocks.IsEmpty())
+	{
+		return;
+	}
+	// ADR 0031 section 7 interaction stamps, converted to world-origin-relative for shader
+	// precision (rebase no-op) and filtered per body so a ring/wake never bleeds onto another.
+	TArray<FAcWaterFieldStampV1> AllStamps;
+	InteractionField.GetShaderStamps(AllStamps);
 	// Issue #1269 fast path. Every per-region parameter derives from the inputs recorded below
 	// plus the region's rain-ring cursor window and the live stamps (with none, every stamp slot
 	// is transparent), so while they repeat every region's desired binding equals its applied one
@@ -257,18 +250,6 @@ void UAcWaterDomain::UpdateDedicatedSurfaceResponseBindings()
 	// window or registration does. A rebuilt component still takes the full pass and is bound.
 	const uint64 OwnershipRevision = Streamer ? Streamer->GetWaterOwnershipRevision() : 0;
 	const uint64 CursorRevision = SurfaceResponse->GetWaterRainCursorWindowRevision();
-	// Issue #1581: the player's wading wake. It takes a pass only when a bound value moved (a
-	// standing wake with its rings done writes nothing), and a pass forced by the wake alone
-	// visits only the regions it can reach or that still carry an earlier wake to clear.
-	const double WakeClock = Environment.WeatherClockSeconds;
-	const bool bWadingWake = PlayerWadingWake.IsActive(WakeClock);
-	const FVector WakeSurfaceCm = PlayerWadingWake.GetSurfaceAbsoluteCm();
-	const double WakeReachCm = WadingWakeReachCm(PlayerWadingWake.GetRadiusCm(),
-		PlayerWadingWake.GetMaxLiveSpeedCmPerSecond(WakeClock));
-	const TArray<FLinearColor> WakeValues =
-		MakeWadingWakeValues(PlayerWadingWake, bWadingWake, WakeClock, OriginCm);
-	const bool bWakeChanged = bWadingWake != bLastBindHadWadingWake ||
-		LastBindWakeValues != WakeValues;
 	// One bit per input so the profile line can say WHICH input keeps forcing the full pass.
 	uint32 Mismatch = 0;
 	if (!bBindInputsValid) { Mismatch |= 1u << 0; }
@@ -285,9 +266,7 @@ void UAcWaterDomain::UpdateDedicatedSurfaceResponseBindings()
 	if (LastBindStagedCount != StagedLandblocks.Num()) { Mismatch |= 1u << 11; }
 	if (LastBindRainCursorRevision != CursorRevision) { Mismatch |= 1u << 12; }
 	if (bLastBindRainResponse != Inputs.bRainResponse) { Mismatch |= 1u << 13; }
-	if (bWakeChanged) { Mismatch |= 1u << 14; }
 	LastBindMismatchMask = Mismatch;
-	const bool bWakeOnlyPass = Mismatch == (1u << 14);
 	if (Mismatch == 0)
 	{
 		RefreshSteadySurfaceResponseHandles(Environment);
@@ -299,9 +278,6 @@ void UAcWaterDomain::UpdateDedicatedSurfaceResponseBindings()
 	LastBindEnvironmentStateGeneration = Environment.EnvironmentStateGeneration;
 	LastBindPresentationGeneration = static_cast<uint64>(Environment.PresentationGeneration);
 	bLastBindHadStamps = !AllStamps.IsEmpty();
-	bLastBindHadWadingWake = bWadingWake;
-	LastBindWakeValues = WakeValues;
-	TSet<uint32> NextWakeBoundLandblocks;
 	LastBindRainIntensity = Inputs.RainIntensity;
 	LastBindExposure = Inputs.Exposure;
 	LastBindReducedMotion = Inputs.ReducedMotion;
@@ -326,22 +302,9 @@ void UAcWaterDomain::UpdateDedicatedSurfaceResponseBindings()
 		{
 			continue;
 		}
-		const bool bNearWake = bWadingWake && IsNearLandblock(
-			Staged->OwnershipBinding.BoundLandblock, WakeSurfaceCm, WakeReachCm);
-		if (bWakeOnlyPass && !bNearWake && !WakeBoundLandblocks.Contains(Pair.Key))
-		{
-			// Nothing else changed, so this region's applied binding is still its desired one.
-			Staged->SurfaceResponseHandle.EnvironmentStateGeneration =
-				Environment.EnvironmentStateGeneration;
-			Staged->SurfaceResponseHandle.PresentationGeneration =
-				static_cast<uint64>(Environment.PresentationGeneration);
-			continue;
-		}
-		BindDedicatedSurfaceRegion(Pair.Key, *Staged, *Actor, bNearWake, Environment, Inputs,
-			AllStamps, OriginCm, SpecularOverride, RoughnessOverride, WakeValues,
-			NextWakeBoundLandblocks);
+		BindDedicatedSurfaceRegion(*Staged, *Actor, Environment, Inputs,
+			AllStamps, OriginCm, SpecularOverride, RoughnessOverride);
 	}
-	WakeBoundLandblocks = MoveTemp(NextWakeBoundLandblocks);
 }
 
 void UAcWaterDomain::RefreshSteadySurfaceResponseHandles(
@@ -372,12 +335,11 @@ void UAcWaterDomain::RefreshSteadySurfaceResponseHandles(
 }
 
 void UAcWaterDomain::BindDedicatedSurfaceRegion(
-	uint32 Landblock, FStagedLandblock& Staged, AActor& Actor, bool bNearWake,
+	FStagedLandblock& Staged, AActor& Actor,
 	const FAcEnvironmentPresentationState& Environment,
 	const AcWaterDomainInternal::FAcWaterResponseInputsV1& Inputs,
 	const TArray<FAcWaterFieldStampV1>& AllStamps, const FVector& OriginCm,
-	float SpecularOverride, float RoughnessOverride, const TArray<FLinearColor>& WakeValues,
-	TSet<uint32>& OutNextWakeBoundLandblocks)
+	float SpecularOverride, float RoughnessOverride)
 {
 	TArray<const FAcWaterFieldStampV1*> BodyStamps;
 	for (const FAcWaterFieldStampV1& Stamp : AllStamps)
@@ -453,11 +415,6 @@ void UAcWaterDomain::BindDedicatedSurfaceRegion(
 		}
 		Desired.StampPosRadius[StampIndex] = PosRadius;
 		Desired.StampDirKind[StampIndex] = DirKind;
-	}
-	if (bNearWake)
-	{
-		OutNextWakeBoundLandblocks.Add(Landblock);
-		SetDesiredWadingWake(Desired, WakeValues);
 	}
 	const FAcWaterAppliedSurfaceBinding& Applied = Staged.AppliedBinding;
 	WriteDedicatedSurfaceBindingParameters(Applied, Desired, Inputs, SpecularOverride,
@@ -601,6 +558,5 @@ void UAcWaterDomain::WriteDedicatedSurfaceBindingParameters(
 				Mid->SetScalarParameterValue(Names.Kind, Desired.StampDirKind[StampIndex].A);
 			}
 		}
-		WriteWadingWakeParameters(*Mid, Applied, Desired, bAll);
 	}
 }

@@ -10,6 +10,8 @@
 #include "AcUiPanelRegistry.h"
 #include "Kit/AcUiTextField.h"
 #include "Misc/ScopeExit.h"
+#include "Widgets/SNullWidget.h"
+#include "Widgets/SVirtualWindow.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcRetailCreationHostTest,
 	"Mattekar.UI.PreWorld.RetailCreatorDraftAndActions",
@@ -42,16 +44,17 @@ bool FAcRetailCreationHostTest::RunTest(const FString&)
 	TestTrue(TEXT("the domain recognizes its hosted creator"), Domain->IsScreenPresent());
 	TestEqual(TEXT("the domain reports the hosted creation page"), Domain->GetScreenCreationPage(), 0);
 	Domain->RetailCreationScreen = nullptr;
-	ON_SCOPE_EXIT { Retail->RemoveFromParent(); };
-	Retail->AddToViewport(0);
-	Retail->ForceLayoutPrepass();
+	// Own the Slate host: an editor without PIE has no game viewport to lay this out.
+	const TSharedRef<SVirtualWindow> Host = SNew(SVirtualWindow).Size(FVector2D(1280.0, 720.0));
+	Host->SetContent(Retail->TakeWidget());
+	Host->SlatePrepass(1.0f);
 	const FVector2D MasterSize = Retail->GetDesiredSize();
 	TestTrue(TEXT("the master has its installed aspect ratio"), MasterSize.Y > 0.0 &&
 		FMath::IsNearlyEqual(MasterSize.X / MasterSize.Y, 800.0 / 600.0));
 	for (int32 Page = 0; Page < 6; ++Page)
 	{
 		Retail->Activate(0x100003EFu + Page);
-		Retail->ForceLayoutPrepass();
+		Host->SlatePrepass(1.0f);
 		TestEqual(TEXT("page content cannot resize the master"), Retail->GetDesiredSize(), MasterSize);
 		TestEqual(TEXT("progress selects its shared page"), Domain->NativeCreationPage, Page);
 		FIntRect Rect;
@@ -73,7 +76,7 @@ bool FAcRetailCreationHostTest::RunTest(const FString&)
 	Retail->Activate(0x100003CA);
 	TestTrue(TEXT("Exit opens the stock confirmation"), Retail->Question == UAcRetailCreationScreen::EQuestion::Exit);
 	TestNotNull(TEXT("Exit has a visible dialog surface"), Retail->DialogSurface.Get());
-	Retail->ForceLayoutPrepass();
+	Host->SlatePrepass(1.0f);
 	TestEqual(TEXT("a modal shares the master layout bounds"), Retail->GetDesiredSize(), MasterSize);
 	Retail->AnswerQuestion(AcCore::UiDialogNo);
 	TestTrue(TEXT("declining Exit preserves the draft"), Submitted.IsEmpty());
@@ -105,7 +108,7 @@ bool FAcRetailCreationHostTest::RunTest(const FString&)
 	Retail->Surface->OnEditPressed(NameRect.Min + FIntPoint(10, 10));
 	for (TCHAR Character : FString(TEXT("AldricG"))) { Retail->Surface->OnEditCharacter(Character); }
 	TestEqual(TEXT("G is a character while editing the name"), Domain->NativeCreationName.GetValue(), FString(TEXT("AldricG")));
-	Retail->RemoveFromParent();
+	Host->SetContent(SNullWidget::NullWidget);
 	UAcPreWorldScreen* Remastered = MakeScreen(*this, Viewport);
 	if (!Remastered) { return false; }
 	ON_SCOPE_EXIT { Remastered->RemoveFromParent(); };

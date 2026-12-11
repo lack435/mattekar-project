@@ -172,6 +172,8 @@ struct FAcMirrorStatus
 	UPROPERTY() int32 InventoryHeritageGroup = 0;
 	UPROPERTY() bool bInventoryAetheriaKnown = false;
 	UPROPERTY() int32 InventoryAetheriaBitfield = 0;
+	UPROPERTY() int32 InventoryGender = 0;
+	UPROPERTY() int32 InventoryPlayerKillerStatus = 0;
 	UPROPERTY() int32 InventoryOperationResults = 0;
 	UPROPERTY() int64 InventoryLastOperationRequestId = 0;
 	UPROPERTY() int32 InventoryLastOperationState = 0;

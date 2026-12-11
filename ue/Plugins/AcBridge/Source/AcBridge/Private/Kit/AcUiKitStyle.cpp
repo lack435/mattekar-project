@@ -2,6 +2,7 @@
 
 #include "AcTextStyle.h"
 #include "AcUiClassicArt.h"
+#include "AcUiPresentation.h"
 #include "AcUiTheme.h"
 #include "Kit/AcUiKitMetrics.h"
 
@@ -150,6 +151,14 @@ namespace AcUiKitStyle
 			if (Role == EAcUiButtonRole::Icon)
 			{
 				Paint.Label = Palette(EAcPaletteRole::TextMuted);
+				if (AcUiTheme::GetStyle() == EAcUiStyle::Classic)
+				{
+					// #7687 Classic: the close control sits in the black title box, where the raised plate read as a
+					// grey square. No plate: the glyph lifts to the gold under the pointer, as retail's controls light.
+					Paint.HoverFill = FLinearColor::Transparent;
+					Paint.PressedFill = FLinearColor::Transparent;
+					Paint.LabelHovered = Palette(EAcPaletteRole::AccentStrong);
+				}
 			}
 			return Paint;
 		}
@@ -209,6 +218,10 @@ namespace AcUiKitStyle
 			Style.SetHovered(Rest);
 			Style.SetPressed(Pressed ? *Pressed : *Bar);
 			Style.SetDisabled(Disabled ? *Disabled : *Bar);
+			// Its label lifts to the gold with the plate.
+			const FSlateColor Lit(AcTextStyle::PaletteColor(EAcPaletteRole::AccentStrong, AcUiPresentation::IsHighContrast()));
+			Style.SetHoveredForeground(Lit);
+			Style.SetPressedForeground(Lit);
 		}
 		using namespace AcUiKitMetrics;
 		const FMargin Padding = Role == EAcUiButtonRole::Swatch
@@ -221,6 +234,33 @@ namespace AcUiKitStyle
 		Style.SetNormalPadding(Padding);
 		Style.SetPressedPadding(Padding);
 		return Style;
+	}
+
+	bool ApplyClassicTitleBarControl(FButtonStyle& Style, bool bToggled, bool bHighContrast)
+	{
+		using AcUiClassicArt::EControlState;
+		const FSlateBrush* Bar = AcUiClassicArt::FindBarButton(EControlState::Normal, false);
+		if (!Bar)
+		{
+			return false;
+		}
+		const FSlateBrush* Pressed = AcUiClassicArt::FindBarButton(EControlState::Pressed, false);
+		const FSlateBrush* Disabled = AcUiClassicArt::FindBarButton(EControlState::Disabled, false);
+		const FSlateBrush& Held = Pressed ? *Pressed : *Bar;
+		const FSlateBrush& Rest = bToggled ? Held : *Bar;
+		Style.SetNormal(Rest);
+		Style.SetHovered(Rest);
+		Style.SetPressed(Held);
+		Style.SetDisabled(Disabled ? *Disabled : *Bar);
+		const FSlateColor Label(AcTextStyle::PaletteColor(bToggled ? EAcPaletteRole::Accent : EAcPaletteRole::Text, bHighContrast));
+		const FSlateColor Lit(AcTextStyle::PaletteColor(EAcPaletteRole::AccentStrong, bHighContrast));
+		Style.SetNormalForeground(Label);
+		Style.SetHoveredForeground(Lit);
+		Style.SetPressedForeground(Lit);
+		Style.SetDisabledForeground(FSlateColor(AcTextStyle::PaletteColor(EAcPaletteRole::TextMuted, bHighContrast)));
+		Style.SetNormalPadding(FMargin(0.0f));
+		Style.SetPressedPadding(FMargin(0.0f));
+		return true;
 	}
 
 	FLinearColor ToneColor(EAcUiTone Tone, bool bHighContrast)
@@ -302,13 +342,21 @@ namespace AcUiKitStyle
 		Paint.SelectedFill = Palette(EAcPaletteRole::Selection);
 		Paint.SelectedEdge = Theme.Get(TEXT("color.selectionEdge"), bHighContrast);
 		Paint.SelectedLabel = Palette(EAcPaletteRole::Text);
+		if (AcUiClassicArt::FindBarButton(AcUiClassicArt::EControlState::Normal, false))
+		{
+			// #7687 Classic: on retail's bar buttons a held-down bar alone barely shows the choice; its label turns
+			// gold, as an open tab's does, and the rest read as buttons' labels.
+			Paint.Label = Palette(EAcPaletteRole::Text);
+			Paint.SelectedLabel = Palette(EAcPaletteRole::AccentStrong);
+		}
 		return Paint;
 	}
 
 	FSlateBrush MakeSegmentTrack(const FSegmentPaint& Paint)
 	{
-		// #7636 Classic: the segments are retail's tabs, which need no track.
-		return AcUiClassicArt::FindTab(false) ? AcUiKitStyleDetail::MakeNoPlate() : MakePlate(Paint.Track, Paint.TrackEdge);
+		// #7687 Classic: the segments are retail's bar buttons, which need no track.
+		return AcUiClassicArt::FindBarButton(AcUiClassicArt::EControlState::Normal, false)
+			? AcUiKitStyleDetail::MakeNoPlate() : MakePlate(Paint.Track, Paint.TrackEdge);
 	}
 
 	FButtonStyle MakeSegmentStyle(const FSegmentPaint& Paint, bool bSelected)
@@ -331,16 +379,24 @@ namespace AcUiKitStyle
 				FLinearColor::Transparent));
 		}
 		Style.SetDisabled(MakePlate(FLinearColor::Transparent, FLinearColor::Transparent));
-		if (const FSlateBrush* Tab = AcUiClassicArt::FindTab(bSelected))
+		using AcUiClassicArt::EControlState;
+		const FSlateBrush* Bar = AcUiClassicArt::FindBarButton(EControlState::Normal, false);
+		if (Bar)
 		{
-			// #7636 Classic: retail's open tab for the selected segment, its closed tab for the rest.
-			const FSlateBrush* Open = AcUiClassicArt::FindTab(true);
-			Style.SetNormal(*Tab);
-			Style.SetHovered(*Tab);
-			Style.SetPressed(Open ? *Open : *Tab);
-			Style.SetDisabled(*Tab);
+			// #7687 Classic: a segment is a choice, not a page, so it is retail's bar button rather than its tab: the
+			// chosen one held down, as a toggled button is, the rest at rest.
+			const FSlateBrush* Pressed = AcUiClassicArt::FindBarButton(EControlState::Pressed, false);
+			const FSlateBrush& Rest = bSelected && Pressed ? *Pressed : *Bar;
+			Style.SetNormal(Rest);
+			Style.SetHovered(Rest);
+			Style.SetPressed(Pressed ? *Pressed : *Bar);
+			Style.SetDisabled(Rest);
 		}
-		const FMargin Padding(AcUiKitMetrics::SegmentPaddingX, AcUiKitMetrics::SegmentPaddingY);
+		// On the bar's art the label keeps clear of its gold border, as a button's does.
+		static constexpr float ClassicBorderX = 4.0f;
+		static constexpr float ClassicBorderY = 2.0f;
+		const FMargin Padding(AcUiKitMetrics::SegmentPaddingX + (Bar ? ClassicBorderX : 0.0f),
+			AcUiKitMetrics::SegmentPaddingY + (Bar ? ClassicBorderY : 0.0f));
 		Style.SetNormalPadding(Padding);
 		Style.SetPressedPadding(Padding);
 		return Style;
@@ -483,6 +539,7 @@ namespace AcUiKitStyle
 			FSlateBrush On = *Checked;
 			Off.ImageSize = Size;
 			On.ImageSize = Size;
+			// No kit box behind the gem: the check box rings it from outside instead (MakeClassicCheckRing).
 			Style.SetBackgroundImage(None);
 			Style.SetBackgroundHoveredImage(None);
 			Style.SetBackgroundPressedImage(None);
@@ -918,6 +975,23 @@ namespace AcUiKitStyle
 		Style.SetNormal(EdgeOf(Style.Normal));
 		Style.SetHovered(EdgeOf(Style.Hovered));
 		Style.SetPressed(EdgeOf(Style.Pressed));
+	}
+
+	TOptional<FSlateBrush> MakeClassicCheckRing(const FCheckBoxPaint& Paint, EAcUiCheckBoxSize BoxSize, bool bHovered)
+	{
+		using namespace AcUiKitMetrics;
+		// Only where MakeCheckBoxStyle draws retail's gems, which takes both.
+		if (!AcUiClassicArt::FindCheckBox(false) || !AcUiClassicArt::FindCheckBox(true))
+		{
+			return {};
+		}
+		FLinearColor Edge = Paint.BoxHoverEdge;
+		if (!bHovered)
+		{
+			Edge.A *= ClassicCheckRingAlpha;
+		}
+		const float Outer = CheckBoxBoxSize(BoxSize) + 2.0f * ClassicCheckRingOutset;
+		return MakePlate(FLinearColor::Transparent, Edge, CheckBoxEdgeWidth, Outer * 0.5f);
 	}
 
 	FSlateBrush MakeShellFocusOutline(bool bHighContrast)

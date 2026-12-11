@@ -9,10 +9,16 @@
 #include "AcCharacterOperationPresentationPolicy.h"
 #include "AcCharacterOperationController.h"
 #include "AcCharacterSheet.h"
+#include "AcCharacterSheetTypes.h"
 #include "AcExperienceBarWidget.h"
+#include "AcInventoryDomain.h"
+#include "AcItemTooltipText.h"
 #include "AcNotificationsDomain.h"
+#include "AcOriginalViewUiAppearance.h"
 #include "AcTitleModel.h"
 #include "AcRetailCharacterPages.h"
+#include "AcUiInventoryModel.h"
+#include "AcWorldTooltipDomain.h"
 
 #include "Dom/JsonObject.h"
 #include "Engine/Engine.h"
@@ -80,6 +86,73 @@ UAcTitleModel* UAcCharacterDomain::GetTitleModel() const
 UAcHousingModel* UAcCharacterDomain::GetHousingModel() const
 {
 	return Subsystem ? Subsystem->GetHousingModel() : nullptr;
+}
+
+FAcCharacterSheetIdentity UAcCharacterDomain::GetSheetIdentity() const
+{
+	FAcCharacterSheetIdentity Identity;
+	if (Subsystem == nullptr || Model == nullptr || !Model->IsValid())
+	{
+		return Identity;
+	}
+	// Both are registered after this domain, so they are found when asked rather than at Initialize.
+	if (const UAcWorldTooltipDomain* Names = Subsystem->GetDomain<UAcWorldTooltipDomain>())
+	{
+		Identity.Name = Names->FindOwnName(Model->PlayerIid);
+	}
+	FString Origin;
+	const UAcInventoryDomain* Inventory = Subsystem->GetDomain<UAcInventoryDomain>();
+	if (const UAcUiInventoryModel* Traits = Inventory ? Inventory->GetModel() : nullptr)
+	{
+		if (Traits->IsHeritageKnown())
+		{
+			// Retail's own words ("Male Sho") from the player's DATs; the heritage alone without them.
+			const int32 Gender = Traits->IsGenderKnown() ? Traits->GetGender() : 0;
+			Origin = IAcOriginalViewUiAppearance::GetRetail()->FindRetailHeritageAndGender(
+				static_cast<uint32>(Traits->GetHeritageGroup()), static_cast<uint32>(FMath::Max(Gender, 0)));
+			if (Origin.IsEmpty())
+			{
+				Origin = AcItemTooltipText::HeritageName(Traits->GetHeritageGroup()).ToString();
+				if (!Origin.IsEmpty() && Gender == 1)
+				{
+					Origin = TEXT("Male ") + Origin;
+				}
+				else if (!Origin.IsEmpty() && Gender == 2)
+				{
+					Origin = TEXT("Female ") + Origin;
+				}
+			}
+		}
+		switch (Traits->GetPlayerKillerStatus())
+		{
+		case EAcPlayerKillerStatus::NonPlayerKiller:
+			Identity.PlayerKillerStatus = NSLOCTEXT("MattekarCharacter", "NonPlayerKiller", "Non-Player Killer");
+			break;
+		case EAcPlayerKillerStatus::PlayerKiller:
+			Identity.PlayerKillerStatus = NSLOCTEXT("MattekarCharacter", "PlayerKiller", "Player Killer");
+			break;
+		case EAcPlayerKillerStatus::PlayerKillerLite:
+			Identity.PlayerKillerStatus = NSLOCTEXT("MattekarCharacter", "PlayerKillerLite", "Player Killer Lite");
+			break;
+		default:
+			break;
+		}
+	}
+	FString Title;
+	if (const UAcTitleModel* Titles = GetTitleModel())
+	{
+		Title = Titles->GetCurrentTitleName();
+	}
+	if (!Origin.IsEmpty() && !Title.IsEmpty())
+	{
+		Identity.Description = FText::Format(NSLOCTEXT("MattekarCharacter", "IdentityOriginTitle", "{0} {1}"),
+			FText::FromString(Origin), FText::FromString(Title));
+	}
+	else
+	{
+		Identity.Description = FText::FromString(Origin.IsEmpty() ? Title : Origin);
+	}
+	return Identity;
 }
 
 bool UAcCharacterDomain::ActivateSetTitleForDiagnostic(int32 TitleId)

@@ -219,6 +219,7 @@ namespace AcLightingPresets
 		Float(TEXT("ac.DungeonLightRadiusMaxM"), -1.0f, 40.0f, 0.5f),
 		Float(TEXT("ac.DungeonLightSourceRadius"), -1.0f, 1000.0f, 5.0f),
 		Float(TEXT("ac.DungeonLightFalloffExponent"), -1.0f, 8.0f, 0.05f),
+		Float(TEXT("ac.DungeonRetailLightLevel"), -1.0f, 4000.0f, 10.0f),
 		// The stand-in lights for retail's glow sprites (UAcGlowCardLightComponent): fixed lumens of
 		// their own, outside the ac.DungeonLight* rows above.
 		Float(TEXT("ac.GlowCards.Light"), 0.0f, 4.0f, 0.05f),
@@ -231,6 +232,39 @@ namespace AcLightingPresets
 		Float(TEXT("ac.DungeonFilmToe"), 0.0f, 1.0f, 0.01f),
 		Float(TEXT("ac.DungeonFilmHuePreserve"), 0.0f, 1.0f, 0.05f),
 		Float(TEXT("ac.DungeonFlameLightDepth"), 1.0f, 8.0f, 0.1f),
+		Float(TEXT("ac.DungeonShadowGamma"), 0.25f, 4.0f, 0.01f),
+		Float(TEXT("ac.DungeonShadowMax"), 0.005f, 0.5f, 0.005f),
+		Float(TEXT("ac.DungeonLocalExposureShadowScale"), 0.1f, 1.0f, 0.01f),
+		Float(TEXT("ac.DungeonViewerLightIntensity"), 0.0f, 2000.0f, 10.0f),
+		Float(TEXT("ac.DungeonViewerLightRadiusM"), 1.0f, 40.0f, 0.5f),
+		Float(TEXT("ac.DungeonViewerLightFalloff"), 0.25f, 8.0f, 0.05f),
+		Float(TEXT("ac.DungeonViewerLightHeightCm"), 0.0f, 600.0f, 10.0f),
+		Float(TEXT("ac.DungeonViewerLightSourceRadius"), 0.0f, 200.0f, 5.0f),
+		Check(TEXT("ac.DungeonViewerLightCastShadows")),
+	};
+
+	// The player's Bright dungeon mode (AcDungeonMode, #7753): each value stands in for the dungeon
+	// control it names while Bright is in effect. ac.DungeonMode 1 / 0 shows Bright / Moody whatever
+	// the Graphics setting; tune Moody on the controls themselves above.
+	static const FRow DungeonBrightRows[] = {
+		Float(TEXT("ac.DungeonMode"), -1.0f, 1.0f, 1.0f),
+		Float(TEXT("ac.DungeonBright.DungeonAutoExposureBias"), -4.0f, 4.0f, 0.05f),
+		Float(TEXT("ac.DungeonBright.DungeonAutoExposureRangeEV"), -1.0f, 4.0f, 0.05f),
+		Float(TEXT("ac.DungeonBright.DungeonAutoExposureDarkenEV"), -99.0f, 4.0f, 0.05f),
+		Float(TEXT("ac.DungeonBright.DungeonAmbientScale"), -1.0f, 128.0f, 0.5f),
+		Float(TEXT("ac.DungeonBright.RemasteredDungeonAmbientScale"), -1.0f, 128.0f, 0.5f),
+		Float(TEXT("ac.DungeonBright.RemasteredPropDungeonAmbientScale"), -1.0f, 128.0f, 0.5f),
+		Float(TEXT("ac.DungeonBright.CharacterDungeonAmbientScale"), -1.0f, 128.0f, 0.5f),
+		Float(TEXT("ac.DungeonBright.DungeonLumenDiffuseBoost"), -1.0f, 4.0f, 0.05f),
+		Float(TEXT("ac.DungeonBright.DungeonLightIntensityScale"), -1.0f, 16.0f, 0.05f),
+		Float(TEXT("ac.DungeonBright.DungeonLightFalloffExponent"), -1.0f, 8.0f, 0.05f),
+		Float(TEXT("ac.DungeonBright.DungeonRetailLightLevel"), -1.0f, 4000.0f, 10.0f),
+		Float(TEXT("ac.DungeonBright.DungeonShadowGamma"), 0.25f, 4.0f, 0.01f),
+		Float(TEXT("ac.DungeonBright.DungeonShadowMax"), 0.005f, 0.5f, 0.005f),
+		Float(TEXT("ac.DungeonBright.DungeonLocalExposureShadowScale"), 0.1f, 1.0f, 0.01f),
+		Float(TEXT("ac.DungeonBright.DungeonViewerLightIntensity"), 0.0f, 2000.0f, 10.0f),
+		Float(TEXT("ac.DungeonBright.DungeonViewerLightRadiusM"), 1.0f, 40.0f, 0.5f),
+		Float(TEXT("ac.DungeonBright.DungeonViewerLightFalloff"), 0.25f, 8.0f, 0.05f),
 	};
 
 	// Calibration aids: the sky character forces. The menu hands both back to the clock on close.
@@ -249,6 +283,7 @@ namespace AcLightingPresets
 		{TEXT("Stars"), StarRows, ESectionExtra::MeteorButtons},
 		{TEXT("Lights and interiors"), LightInteriorRows, ESectionExtra::None},
 		{TEXT("Dungeons"), DungeonRows, ESectionExtra::None},
+		{TEXT("Dungeon mode: Bright"), DungeonBrightRows, ESectionExtra::None},
 		{TEXT("Test overrides (never saved by default)"), TestOverrideRows, ESectionExtra::CloudSweep},
 	};
 

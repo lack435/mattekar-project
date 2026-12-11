@@ -104,7 +104,7 @@ private:
 		ButtonAccordion, Hang, SneakyBass, SoloViolinSpiccato,
 		BaritoneSaxSubtone, BassDrumCrescendo, ConcertGong, TimpaniCascade, BagpipeDrone, ClarinetChalumeau, GrandPianoStaccato, GrandPianoAccent, OsirisPiano, OsirisPianoPedal, StruckGlass,
 		OldTrombone, HarpsichordEnglish, SnareDrum, WarTuba, CelloSectionHigh, TenorSaxVibrato, GrandPianoPedalHigh, ContrabassLow, WarTubaStaccato, ViolinForte, TomMallet, OcarinaSmall, FolkHarpLow, CelloSectionLow, HarpsichordFrench, TrumpetSustain, TubularBells2, BaritoneSax, KalimbaKenya, CongaOpen, TomMalletTuned, KalimbaTanzania, FrameDrumSmall,
-		Darbuka, Oud, DanTranh
+		Darbuka, Oud, DanTranh, Claps
 	};
 	// A player's timing and touch: a few milliseconds late and a little louder or softer.
 	struct FHumanTouch
@@ -158,6 +158,10 @@ private:
 	void AddAmbientScore(uint64 Bar, int32 Eighth);
 	void AddGrasslandScore(uint64 Bar, int32 Eighth);
 	void AddForestScore(uint64 Bar, int32 Eighth);
+	void AddForestOvercastPines(uint64 Bar, int32 Eighth);
+	void AddForestQuietSpire(uint64 Bar, int32 Eighth);
+	void AddForestDeepwoodStride(uint64 Bar, int32 Eighth);
+	void AddForestPineRidge(uint64 Bar, int32 Eighth);
 	void AddDesertScore(uint64 Bar, int32 Eighth);
 	void AddDesertTownScore(uint64 Bar, int32 Eighth);
 	void AddShoScore(uint64 Bar, int32 Eighth);
@@ -188,11 +192,15 @@ private:
 	void AddDungeonNotes(uint64 Bar, int32 Eighth, TConstArrayView<FDungeonNote> Notes, float Makeup);
 	void AddHiveScore(uint64 Bar, int32 Eighth);
 	// The interiors' alternate tracks (Music card 105), one a piece in turn with the approved score:
-	// Stone below's "Sunken hall" and "Torchbearers", Resin dark's "Amber" and "Worker lines".
+	// Stone below's "Sunken hall" and "Torchbearers", Resin dark's "Amber" and "Worker lines", and
+	// Citadel's "Torchlit keep", "Watchman's vault" and "Iron battlements".
 	void AddStoneSunkenHall(uint64 Bar, int32 Eighth);
 	void AddStoneTorchbearers(uint64 Bar, int32 Eighth);
 	void AddResinAmber(uint64 Bar, int32 Eighth);
 	void AddResinWorkerLines(uint64 Bar, int32 Eighth);
+	void AddCitadelTorchlitKeep(uint64 Bar, int32 Eighth);
+	void AddCitadelWatchmansVault(uint64 Bar, int32 Eighth);
+	void AddCitadelIronBattlements(uint64 Bar, int32 Eighth);
 	void AddFriendlyScore(uint64 Bar, int32 Eighth);
 	void AddHighlandsScore(uint64 Bar, int32 Eighth);
 	// The biomes' alternate tracks (Music card 104), one a piece in turn with the approved score:
@@ -214,6 +222,10 @@ private:
 	void AddMaraeScore(uint64 Bar, int32 Eighth);
 	void AddVesayenScore(uint64 Bar, int32 Eighth);
 	void AddCaulScore(uint64 Bar, int32 Eighth);
+	// The Northern Direlands canyon / wash around Fort Tethana: three Spanish-style tracks taking turns.
+	void AddNorthernDirelandsArroyo(uint64 Bar, int32 Unit);
+	void AddNorthernDirelandsTrail(uint64 Bar, int32 Eighth);
+	void AddNorthernDirelandsWash(uint64 Bar, int32 Unit);
 	void AddGharundimScore(uint64 Bar, int32 Eighth);
 	// The heritage towns' tracks (Music card 109), one a piece in turn with the town's approved
 	// theme: Aluvian "Lamplight", "Fair Day" and "The Lute-Maker's Walk", Sho "Still Pond",
@@ -347,6 +359,7 @@ private:
 	void AddSnowmanCue(uint64 Bar, int32 Eighth, float GainScale);
 	void AddServantAccent(uint64 Bar, int32 Eighth);
 	void AddDangerDrive(int32 Eighth);
+	void AddSpanishCompasDrive(int32 Eighth);
 	void AdvanceDriveArc();
 	float GetDriveIntensity() const;
 	// The arc's weight at the current drive bar (0 outside an engagement).
@@ -354,6 +367,7 @@ private:
 	// This engagement's drive: the audition's forced one, or the selector's pick.
 	EAcMusicDangerDrive PickDangerDrive();
 	void AddEscalationStinger();
+	void AddSpanishEscalationStinger();
 	// Ends the sounding voices of Layer whose synthesis timbre is Timbre within Seconds (a
 	// score re-voicing a held note mid-bow).
 	void ReleaseVoices(ELayer Layer, ETimbre Timbre, float Seconds);
@@ -412,6 +426,9 @@ private:
 	// so the score repeats over two cycles instead of one.
 	static bool IsAnswerCycle(uint64 Bar, int32 CycleBars);
 	float EighthSeconds() const;
+	// Musical eighth-note duration and eighth count per bar, independent of sixteenth-note stepping.
+	float NormalizedEighthSeconds() const { return EighthSeconds() * UnitsPerEighth; }
+	int32 NormalizedEighthsPerBar() const { return EighthsPerBar / UnitsPerEighth; }
 	// Whether the next bar line will turn (or keep) the score threatened, by the same hysteresis.
 	bool IsThreatenedNextBar() const;
 

@@ -437,7 +437,8 @@ public:
 	 *  padded texel coordinates. Texel centres are sampled; 255 at distance 0, 0 at the reach. */
 	static void BuildWaterLandProximityPlane(
 		int32 PaddedSide, const TArray<FVector2f>& ShorelineTexels, TArray<uint8>& OutPlane);
-
+	/** Issue #7686: marsh/mud water-tint affinity (0..1) for a non-water AC terrain type. */
+	static float WaterMarshWeightForTerrainType(uint8 TerrainType);
 	/** Issue #1102: block box -> ownership texture UV. The textures carry a WaterOwnershipGutter
 	 *  neighbour gutter G (side M = GridSide + 2G), so the block maps to the padded interior
 	 *  [G/M, 1 - G/M]; both the terrain cut and the dedicated surface must use this exact mapping. */
@@ -1044,17 +1045,15 @@ private:
 	mutable int32 RealizedExteriorCacheSceneryNum = -1;
 	/** Per-landblock volcanic ground envelopes discovered from WorldTerrain on LoadTerrainWorld. */
 	TMap<uint32, FAcVolcanicGroundEnvelope> VolcanicGroundEnvelopes;
-	/** Deterministic hot-patch candidates, stored in absolute AC metres so origin rebases cannot move
-	 *  the recipe. Only a small nearest-player component pool is ever visible. */
+	TMap<uint32, FVector3f> RiverFlowField; // #7727 global downstream river flow (key -> UE DirX/Y/Speed)
+	/** Deterministic hot-patch candidates in absolute AC metres (nearest-player component pool). */
 	TMap<uint64, FVector> VolcanicThermalLightCandidatesAc;
 	UPROPERTY(Transient)
 	TObjectPtr<AActor> VolcanicThermalLightOwner;
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UPointLightComponent>> VolcanicThermalLightPool;
-	/** Candidate key rendered by each visible pool slot last refresh (hysteresis memory). */
 	TArray<uint64> VolcanicThermalPoolKeys;
-	// Removed from active maps immediately; hidden/non-colliding while game-thread destruction
-	// drains across ticks. Weak entries also tolerate world teardown before the queue is drained.
+	// Removed from active maps immediately; hidden/non-colliding while destruction drains.
 	TQueue<TWeakObjectPtr<AActor>> RetiredActors;
 	uint64 QueuedTerrainDistanceFieldBytes = 0;
 	uint64 RetiredTerrainDistanceFieldBytes = 0;

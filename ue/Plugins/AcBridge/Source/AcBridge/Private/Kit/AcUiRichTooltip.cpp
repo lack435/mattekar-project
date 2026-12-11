@@ -216,6 +216,26 @@ float UAcUiRichTooltip::MeasureLineHeight(const FAcUiRichTooltipLine& Line, floa
 	}
 }
 
+FVector2f UAcUiRichTooltip::SplitRowWidths(float Room, float LabelWidth, float ValueWidth)
+{
+	const float Half = FMath::Max(0.0f, Room) * 0.5f;
+	// Room to spare: the measure is at scale 1, and the text laid out at the screen's DPI rounds each glyph's advance,
+	// which wrapped "Mana cost" in a box its measure said it fit.
+	const auto Need = [](float Width) { return FMath::CeilToFloat(FMath::Max(0.0f, Width) * 1.05f) + 4.0f; };
+	const float Label = Need(LabelWidth);
+	const float Value = Need(ValueWidth);
+	if (Label + Value <= Room || Label <= Half)
+	{
+		// Both fit, or the label does in its half: it takes what it needs and the value the rest.
+		return FVector2f(Label, Room - Label);
+	}
+	if (Value <= Half)
+	{
+		return FVector2f(Room - Value, Value);
+	}
+	return FVector2f(Half, Half);
+}
+
 FText UAcUiRichTooltip::ShortenNote(const FText& Text, int32 MaxLines, float ColumnWidth)
 {
 	const FSlateFontInfo Font = RichTooltipLineFont(EAcUiRichTooltipLineKind::Note);
@@ -481,30 +501,41 @@ void UAcUiRichTooltip::RebuildLines()
 						]
 					];
 			}
-			// A known fill width: the label takes what the icon leaves, shared with a value (each its half).
+			// A known fill width: the label takes what the icon leaves, shared with a value (SplitRowWidths).
 			const bool bSplit = bFillsWidth && !Line.Value.IsEmpty();
 			const float RowRoom = FillWidth -
 				(Line.Icon ? IconSide + AcUiKitMetrics::RichTooltipIconGap * TextScale : 0.0f);
-			const float RowWrapAt = !bKnownFill ? 0.0f : FMath::Max(1.0f, FMath::FloorToFloat(
-				bSplit ? (RowRoom - AcUiKitMetrics::RichTooltipColumnGap) * 0.5f : RowRoom));
+			const float SplitRoom = RowRoom - AcUiKitMetrics::RichTooltipColumnGap;
+			FVector2f Widths(SplitRoom * 0.5f, SplitRoom * 0.5f);
+			if (bSplit && bKnownFill)
+			{
+				Widths = SplitRowWidths(SplitRoom, RichTooltipTextWidth(Line.Text.ToString(), CaptionFont),
+					RichTooltipTextWidth(Line.Value.ToString(), CaptionFont));
+			}
+			const auto WrapWidth = [bKnownFill](float Width)
+			{
+				return !bKnownFill ? 0.0f : FMath::Max(1.0f, FMath::FloorToFloat(Width));
+			};
 			Row->AddSlot()
-				.FillWidth(1.0f)
+				.FillWidth(bSplit ? FMath::Max(1.0f, Widths.X) : 1.0f)
 				.VAlign(VAlign_Top)
 				[
-					SNew(STextBlock).Text(Line.Text).Font(CaptionFont).AutoWrapText(bFillsWidth).WrapTextAt(RowWrapAt)
+					SNew(STextBlock).Text(Line.Text).Font(CaptionFont).AutoWrapText(bFillsWidth)
+					.WrapTextAt(WrapWidth(bSplit ? Widths.X : RowRoom))
 					.ColorAndOpacity(FSlateColor(Palette(EAcPaletteRole::TextMuted)))
 				];
 			if (bSplit)
 			{
-				// In a frame of a set width the label and the value share it, each wrapping in its half, so
-				// a long label never pushes a long value off the edge (Text Scale 1.5).
+				// In a frame of a set width the label and the value share it, each taking what it needs while both
+				// fit (#7751: "Bludgeoning" and "Above average (528)" stay one line), so a long label never pushes a
+				// long value off the edge (Text Scale 1.5). Fill weights in proportion to the widths split it exactly.
 				Row->AddSlot()
-					.FillWidth(1.0f)
+					.FillWidth(FMath::Max(1.0f, Widths.Y))
 					.VAlign(VAlign_Top)
 					.Padding(FMargin(AcUiKitMetrics::RichTooltipColumnGap, 0.0f, 0.0f, 0.0f))
 					[
 						SNew(STextBlock).Text(Line.Value).Font(CaptionFont).ColorAndOpacity(ToneColor)
-						.AutoWrapText(true).WrapTextAt(RowWrapAt).Justification(ETextJustify::Right)
+						.AutoWrapText(true).WrapTextAt(WrapWidth(Widths.Y)).Justification(ETextJustify::Right)
 					];
 			}
 			else

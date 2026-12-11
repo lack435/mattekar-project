@@ -37,6 +37,7 @@ namespace ACSetupWizard;
 ///   --quiet            with --uninstall: ask nothing, keep the player's settings
 ///   --remove-settings  with --uninstall --quiet: remove Saved\ and MattekarHost.cfg too
 ///   --save-logs        save a support zip for this install, then show it in Explorer
+///   --game-data-folders  open the installed Setup to Game data folders (run by the front door)
 /// </summary>
 public partial class App : Application
 {
@@ -64,6 +65,7 @@ public partial class App : Application
                 case "--uninstall": opts.Uninstall = true; break;
                 case "--quiet": opts.Quiet = true; break;
                 case "--remove-settings": opts.RemoveSettings = true; break;
+                case "--game-data-folders": opts.GameDataFolders = true; break;
                 case SupportLogs.Command: saveLogs = true; break;
             }
         }
@@ -123,4 +125,5 @@ public sealed class StartOptions
     public bool Uninstall;              // --uninstall: remove the install (Apps & Features runs it)
     public bool Quiet;                  // --quiet: an uninstall that asks nothing
     public bool RemoveSettings;         // --remove-settings: a quiet uninstall also removes Saved\ and the cfg
+    public bool GameDataFolders;         // --game-data-folders: open the installed maintenance page
 }

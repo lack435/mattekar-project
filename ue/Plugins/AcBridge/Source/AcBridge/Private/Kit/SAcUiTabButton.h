@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Kit/SAcUiPlateButton.h"
+#include "Rendering/DrawElements.h"
 #include "Widgets/Input/SButton.h"
 
 /**
@@ -115,6 +117,87 @@ public:
 	/** A left press is being dragged (tests). */
 	bool IsDragging() const { return bDragging; }
 
+	/** The focus it holds came from a pointer press: a shell tab shows its focus edge for the keyboard's only (#7714). */
+	bool WasFocusedByPointer() const { return bFocusedByPointer; }
+
+	virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override
+	{
+		// Set before SButton's delegate, which the owner's focus edge reads.
+		bFocusedByPointer = InFocusEvent.GetCause() == EFocusCause::Mouse;
+		return SButton::OnFocusReceived(MyGeometry, InFocusEvent);
+	}
+
+	/** Called when a key reaches the tab while it holds a pointer's focus: the keyboard has it now. */
+	void SetOnKeyboardTookFocus(const FSimpleDelegate& InDelegate) { KeyboardTookFocus = InDelegate; }
+
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override
+	{
+		if (bFocusedByPointer)
+		{
+			bFocusedByPointer = false;
+			KeyboardTookFocus.ExecuteIfBound();
+		}
+		return SButton::OnKeyDown(MyGeometry, InKeyEvent);
+	}
+
+	/**
+	 * An outline drawn over the button's plate (a drop verdict's ring, the shell focus edge) where the plate is art a
+	 * rounded box cannot carry (Classic's bar and tab images, #7687); unset draws none.
+	 */
+	void SetOutline(const TOptional<FSlateBrush>& InOutline)
+	{
+		Outline = InOutline;
+		Invalidate(EInvalidateWidgetReason::Paint);
+	}
+	bool HasOutline() const { return Outline.IsSet(); }
+
+	/**
+	 * Classic's rollover light over the middle while the pointer is over the enabled tab, between its art and its label
+	 * (AcUiHoverGlow, #7687); unset draws none.
+	 */
+	void SetHoverGlow(const TOptional<FLinearColor>& InLight)
+	{
+		if (Light != InLight)
+		{
+			Light = InLight;
+			Invalidate(EInvalidateWidgetReason::Paint);
+		}
+	}
+	bool HasHoverGlow() const { return Light.IsSet(); }
+
+	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
+		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle,
+		bool bParentEnabled) const override
+	{
+		int32 Layer = LayerId;
+		const bool bEnabled = ShouldBeEnabled(bParentEnabled);
+		if (Light.IsSet() && IsHovered() && bEnabled && AcUiClassicArt::FindHoverGlow())
+		{
+			// SButton's own paint of an enabled button (its plate, then its content), with the light between the two.
+			if (const FSlateBrush* Plate = GetBorderImage(); Plate && Plate->DrawAs != ESlateBrushDrawType::NoDrawType)
+			{
+				FSlateDrawElement::MakeBox(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), Plate,
+					ESlateDrawEffect::None, Plate->GetTint(InWidgetStyle) * InWidgetStyle.GetColorAndOpacityTint() *
+						GetBorderBackgroundColor().GetColor(InWidgetStyle));
+			}
+			AcUiHoverGlow::Paint(AllottedGeometry, OutDrawElements, LayerId, InWidgetStyle, Light.GetValue());
+			Layer = SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle,
+				bEnabled);
+		}
+		else
+		{
+			Layer = SButton::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle,
+				bParentEnabled);
+		}
+		if (!Outline.IsSet())
+		{
+			return Layer;
+		}
+		FSlateDrawElement::MakeBox(OutDrawElements, Layer + 1, AllottedGeometry.ToPaintGeometry(), &Outline.GetValue(),
+			ESlateDrawEffect::None, Outline->GetTint(InWidgetStyle));
+		return Layer + 1;
+	}
+
 private:
 	FPointerEventHandler RightPressed;
 	FAcUiTabDragHandlers Drag;
@@ -122,4 +205,10 @@ private:
 	FVector2D PressPosition = FVector2D::ZeroVector;
 	bool bTrackingPress = false;
 	bool bDragging = false;
+	FSimpleDelegate KeyboardTookFocus;
+	bool bFocusedByPointer = false;
+	/** SetOutline's brush (a draw element keeps a pointer to it, so it lives here). */
+	TOptional<FSlateBrush> Outline;
+	/** SetHoverGlow's light. */
+	TOptional<FLinearColor> Light;
 };

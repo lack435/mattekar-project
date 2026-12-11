@@ -24,7 +24,7 @@ public:
 	 *  weapon rack: #4291, variant 0, no draw false, not held); a no-op for unregistered Setups. A new overlay
 	 *  presents in this call, so the frame the item appears never draws it Classic (#7413). */
 	static void Attach(UStaticMeshComponent& Source, uint32 SetupId, uint32 PlacementVariant, bool bNoDraw,
-		bool bHeldByPlayer);
+		bool bHeldByPlayer, bool bMatchesSetupGeometry = true);
 
 	/** Called by the character domain every frame for a recolored item: the payload its texture overrides draw
 	 *  (AcItemReplacement::FindMaterialPayload; empty draws Classic, as for a material it has no payload for), and

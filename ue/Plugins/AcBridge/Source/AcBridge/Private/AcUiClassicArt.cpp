@@ -11,6 +11,7 @@
 #include "Engine/World.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
 #include "ImageCore.h"
 #include "ImageUtils.h"
 #include "Math/IntVector.h"
@@ -20,6 +21,9 @@
 #include "Styling/SlateBrush.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
+#if WITH_EDITOR
+#include "TextureCompiler.h"
+#endif
 
 namespace AcUiClassicArtPrivate
 {
@@ -50,6 +54,8 @@ namespace AcUiClassicArtPrivate
 	static TSharedPtr<FAcRetailUiLibrary> GLibrary;
 	static bool bGLibraryTried = false;
 	static TMap<uint32, TUniquePtr<FClassicImage>> GImages;
+	/** Retail's character icons, their black ground cleared (KeyIconBackground). */
+	static TMap<uint32, TUniquePtr<FClassicImage>> GIcons;
 	static TOptional<AcUiClassicArt::FWindowArt> GWindowArt;
 	static bool bGWindowArtTried = false;
 
@@ -68,7 +74,81 @@ namespace AcUiClassicArtPrivate
 		return GLibrary.Get();
 	}
 
-	static FClassicImage* MakeImage(const AcCore::FUiSurface& Surface)
+	/**
+	 * Clear the black an icon was drawn on (retail's character icons are opaque, made for its black lists): every
+	 * near-black texel reachable from the border goes clear, and the texels beside it fade with their brightness, so
+	 * the icon's antialiased rim keeps a soft edge on any ground.
+	 */
+	static void KeyIconBackground(TArray<uint32>& Pixels, int32 Width, int32 Height)
+	{
+		// Retail's grounds are black or nearly (the vitals' corners are 5).
+		static constexpr uint32 BackgroundMax = 8;
+		static constexpr uint32 RimFull = 28;
+		const auto Brightness = [&Pixels](int32 Index)
+		{
+			const uint32 Word = Pixels[Index];
+			return FMath::Max3(Word & 0xFFu, (Word >> 8) & 0xFFu, (Word >> 16) & 0xFFu);
+		};
+		TArray<bool> Clear;
+		Clear.SetNumZeroed(Pixels.Num());
+		TArray<int32> Open;
+		for (int32 Y = 0; Y < Height; ++Y)
+		{
+			for (int32 X = 0; X < Width; ++X)
+			{
+				if (X == 0 || Y == 0 || X == Width - 1 || Y == Height - 1)
+				{
+					Open.Add(Y * Width + X);
+				}
+			}
+		}
+		while (Open.Num() > 0)
+		{
+			const int32 Index = Open.Pop(EAllowShrinking::No);
+			if (Clear[Index] || Brightness(Index) > BackgroundMax)
+			{
+				continue;
+			}
+			Clear[Index] = true;
+			const int32 X = Index % Width;
+			const int32 Y = Index / Width;
+			if (X > 0) { Open.Add(Index - 1); }
+			if (X < Width - 1) { Open.Add(Index + 1); }
+			if (Y > 0) { Open.Add(Index - Width); }
+			if (Y < Height - 1) { Open.Add(Index + Width); }
+		}
+		for (int32 Y = 0; Y < Height; ++Y)
+		{
+			for (int32 X = 0; X < Width; ++X)
+			{
+				const int32 Index = Y * Width + X;
+				uint32 Alpha = 255;
+				if (Clear[Index])
+				{
+					Alpha = 0;
+				}
+				else if ((X > 0 && Clear[Index - 1]) || (X < Width - 1 && Clear[Index + 1]) ||
+					(Y > 0 && Clear[Index - Width]) || (Y < Height - 1 && Clear[Index + Width]))
+				{
+					Alpha = FMath::Min<uint32>(255, Brightness(Index) * 255 / RimFull);
+				}
+				uint32 Rgb = Pixels[Index] & 0x00FFFFFFu;
+				if (Alpha > 0 && Alpha < 255)
+				{
+					// The rim was matted on black: take that out, so blending at this alpha does not darken it twice.
+					Rgb = 0;
+					for (int32 Shift = 0; Shift < 24; Shift += 8)
+					{
+						const uint32 Channel = (Pixels[Index] >> Shift) & 0xFFu;
+						Rgb |= FMath::Min<uint32>(255, Channel * 255 / Alpha) << Shift;
+					}
+				}
+				Pixels[Index] = Rgb | (Alpha << 24);
+			}
+		}
+	}
+
+	static FClassicImage* MakeImage(const AcCore::FUiSurface& Surface, bool bKeyIconBackground = false)
 	{
 		if (Surface.Kind != AcCore::EUiSurfaceKind::Pixels || Surface.Width == 0 || Surface.Height == 0 ||
 			Surface.Pixels.size() != static_cast<size_t>(Surface.Width) * Surface.Height)
@@ -77,6 +157,11 @@ namespace AcUiClassicArtPrivate
 		}
 		const int32 Width = static_cast<int32>(Surface.Width);
 		const int32 Height = static_cast<int32>(Surface.Height);
+		TArray<uint32> Pixels(Surface.Pixels.data(), static_cast<int32>(Surface.Pixels.size()));
+		if (bKeyIconBackground)
+		{
+			KeyIconBackground(Pixels, Width, Height);
+		}
 		UTexture2D* Texture = UTexture2D::CreateTransient(Width, Height, PF_B8G8R8A8,
 			MakeUniqueObjectName(GetTransientPackage(), UTexture2D::StaticClass(), TEXT("AcUiClassicArt")));
 		if (!Texture)
@@ -90,7 +175,7 @@ namespace AcUiClassicArtPrivate
 		Texture->NeverStream = true;
 		FTexture2DMipMap& Mip = Texture->GetPlatformData()->Mips[0];
 		void* Data = Mip.BulkData.Lock(LOCK_READ_WRITE);
-		FMemory::Memcpy(Data, Surface.Pixels.data(), Surface.Pixels.size() * sizeof(uint32));
+		FMemory::Memcpy(Data, Pixels.GetData(), Pixels.Num() * sizeof(uint32));
 		Mip.BulkData.Unlock();
 		Texture->UpdateResource();
 		FClassicImage* Image = new FClassicImage();
@@ -240,23 +325,38 @@ namespace AcUiClassicArt
 
 	static UTexture2D* FindIconTexture(uint32 SurfaceId)
 	{
-		const FSlateBrush* Brush = SurfaceId ? FindImage(SurfaceId) : nullptr;
-		return Brush ? Cast<UTexture2D>(Brush->GetResourceObject()) : nullptr;
+		using namespace AcUiClassicArtPrivate;
+		check(IsInGameThread());
+		if (!SurfaceId)
+		{
+			return nullptr;
+		}
+		const TUniquePtr<FClassicImage>* Found = GIcons.Find(SurfaceId);
+		if (!Found)
+		{
+			FClassicImage* Image = nullptr;
+			if (FAcRetailUiLibrary* Art = Library())
+			{
+				if (const AcCore::FUiSurface* Surface = Art->FindImage(SurfaceId))
+				{
+					Image = MakeImage(*Surface, true);
+				}
+			}
+			Found = &GIcons.Add(SurfaceId, TUniquePtr<FClassicImage>(Image));
+		}
+		return Found->IsValid() ? (*Found)->Texture.Get() : nullptr;
 	}
 
-	/** Retail's icon for the DID, or its Remastered icon outside Classic (FindSkillIcon). */
+	/** The Remastered icon for the DID while Interface Art is Remastered (any theme), else retail's (FindSkillIcon). */
 	static UTexture2D* FindCharacterIcon(uint32 SurfaceId, const UObject* WorldContext)
 	{
 		if (!SurfaceId)
 		{
 			return nullptr;
 		}
-		if (AcUiTheme::GetStyle() != EAcUiStyle::Classic)
+		if (UTexture2D* Remastered = AcUiClassicArtPrivate::FindRemasteredIcon(SurfaceId, WorldContext))
 		{
-			if (UTexture2D* Remastered = AcUiClassicArtPrivate::FindRemasteredIcon(SurfaceId, WorldContext))
-			{
-				return Remastered;
-			}
+			return Remastered;
 		}
 		return FindIconTexture(SurfaceId);
 	}
@@ -374,6 +474,10 @@ namespace AcUiClassicArt
 		return AcUiTheme::GetStyle() == EAcUiStyle::Classic;
 	}
 
+	static bool IsAuthoredArtOn();
+	static const FSlateBrush* FindAuthored(const TCHAR* Name, ESlateBrushDrawType::Type Draw,
+		ESlateBrushTileType::Type Tiling, const FVector2D& DisplaySize, const FMargin& MarginPixels);
+
 	const FSlateBrush* FindBarButton(EControlState State, bool bDestructive)
 	{
 		if (!IsClassic())
@@ -386,20 +490,114 @@ namespace AcUiClassicArt
 			0x060074A7, 0x060074AA, 0x060074AD};
 		static constexpr uint32 Red[] = {0x06004C96, 0x06004C99, 0x06004C9C, 0x06004C95, 0x06004C98, 0x06004C9B,
 			0x06004C94, 0x06004C97, 0x06004C9A};
-		const uint32* Ids = bDestructive ? Red : Blue;
 		const int32 Row = State == EControlState::Pressed ? 1 : State == EControlState::Disabled ? 2 : 0;
+		if (IsAuthoredArtOn())
+		{
+			// The authored bar: enamel in a thin gold line, its line and gloss kept as it stretches.
+			static const TCHAR* const Names[] = {TEXT("ButtonBlue"), TEXT("ButtonBluePressed"), TEXT("ButtonBlueDisabled"),
+				TEXT("ButtonRed"), TEXT("ButtonRedPressed"), TEXT("ButtonRedDisabled")};
+			if (const FSlateBrush* Authored = FindAuthored(Names[(bDestructive ? 3 : 0) + Row], ESlateBrushDrawType::Box,
+				ESlateBrushTileType::NoTile, FVector2D(32.0, 20.0), FMargin(8.0f, 12.0f, 8.0f, 12.0f)))
+			{
+				return Authored;
+			}
+		}
+		const uint32* Ids = bDestructive ? Red : Blue;
 		return FindThreeSlice(Ids[Row * 3], Ids[Row * 3 + 1], Ids[Row * 3 + 2]);
+	}
+
+	const FSlateBrush* FindHoverGlow()
+	{
+		if (!IsClassic())
+		{
+			return nullptr;
+		}
+		static TUniquePtr<AcUiClassicArtPrivate::FClassicImage> GGlow;
+		if (!GGlow)
+		{
+			// A faint white light that falls off softly from the middle (a Gaussian, eased to nothing at the rim, so no edge
+			// shows), tinted by whoever draws it.
+			// Its alpha is zero: drawn with premultiplied alpha it adds its colour to what is under it, as retail's
+			// rollover lights a bar button.
+			static constexpr int32 Size = 64;
+			static const FLinearColor Light = FLinearColor::White;
+			static constexpr float Peak = 0.32f;
+			static constexpr float Spread = 3.0f;
+			const float Rim = FMath::Exp(-Spread);
+			UTexture2D* Texture = UTexture2D::CreateTransient(Size, Size, PF_B8G8R8A8,
+				MakeUniqueObjectName(GetTransientPackage(), UTexture2D::StaticClass(), TEXT("AcUiClassicHoverGlow")));
+			if (!Texture)
+			{
+				return nullptr;
+			}
+			Texture->SRGB = false;
+			Texture->Filter = TF_Bilinear;
+			Texture->LODGroup = TEXTUREGROUP_UI;
+			Texture->NeverStream = true;
+			FTexture2DMipMap& Mip = Texture->GetPlatformData()->Mips[0];
+			FColor* Pixels = static_cast<FColor*>(Mip.BulkData.Lock(LOCK_READ_WRITE));
+			for (int32 Y = 0; Y < Size; ++Y)
+			{
+				for (int32 X = 0; X < Size; ++X)
+				{
+					const float DX = (X + 0.5f) / Size * 2.0f - 1.0f;
+					const float DY = (Y + 0.5f) / Size * 2.0f - 1.0f;
+					const float Fall = FMath::Max(0.0f, (FMath::Exp(-Spread * (DX * DX + DY * DY)) - Rim) / (1.0f - Rim));
+					const FLinearColor Added = Light * (Peak * Fall);
+					Pixels[Y * Size + X] = FColor(static_cast<uint8>(FMath::RoundToInt(Added.R * 255.0f)),
+						static_cast<uint8>(FMath::RoundToInt(Added.G * 255.0f)), static_cast<uint8>(FMath::RoundToInt(Added.B * 255.0f)), 0);
+				}
+			}
+			Mip.BulkData.Unlock();
+			Texture->UpdateResource();
+			GGlow = MakeUnique<AcUiClassicArtPrivate::FClassicImage>();
+			GGlow->Texture.Reset(Texture);
+			GGlow->Brush.DrawAs = ESlateBrushDrawType::Image;
+			GGlow->Brush.Tiling = ESlateBrushTileType::NoTile;
+			GGlow->Brush.SetResourceObject(Texture);
+			GGlow->Brush.ImageSize = FVector2D(Size, Size);
+		}
+		return &GGlow->Brush;
 	}
 
 	const FSlateBrush* FindTab(bool bOpen)
 	{
+		if (!IsClassic())
+		{
+			return nullptr;
+		}
+		if (IsAuthoredArtOn())
+		{
+			// The authored tab: a thin gold line with cut top corners, its corners kept as it stretches across.
+			if (const FSlateBrush* Authored = FindAuthored(bOpen ? TEXT("TabOpen") : TEXT("TabClosed"),
+				ESlateBrushDrawType::Box, ESlateBrushTileType::NoTile, FVector2D(46.0, 25.0),
+				FMargin(34.0f, 0.0f, 34.0f, 0.0f)))
+			{
+				return Authored;
+			}
+		}
 		// Tab_Blue (layout 0x2100004D): state 0x0C open, 0x0B closed.
-		return !IsClassic() ? nullptr : bOpen ? FindThreeSlice(0x06005D92, 0x06005D94, 0x06005D96)
+		return bOpen ? FindThreeSlice(0x06005D92, 0x06005D94, 0x06005D96)
 			: FindThreeSlice(0x06005D93, 0x06005D95, 0x06005D97);
+	}
+
+	const FSlateBrush* FindTabRule()
+	{
+		return IsClassic() && IsAuthoredArtOn() && FindTab(true) ? FindAuthored(TEXT("TabRule"),
+			ESlateBrushDrawType::Image, ESlateBrushTileType::Horizontal, FVector2D(16.0, 2.0), FMargin(0.0f)) : nullptr;
 	}
 
 	const FSlateBrush* FindScrollTrack()
 	{
+		if (IsClassic() && IsAuthoredArtOn())
+		{
+			// The authored track: a gold chain, repeating down the bar.
+			if (const FSlateBrush* Chain = FindAuthored(TEXT("ScrollTrack"), ESlateBrushDrawType::Image,
+				ESlateBrushTileType::Vertical, FVector2D(16.0, 24.0), FMargin(0.0f)))
+			{
+				return Chain;
+			}
+		}
 		// VScrollbar_16 (layout 0x2100003E): its own image under the thumb.
 		return IsClassic() ? FindVariant(0x06004C5F, 1, ESlateBrushDrawType::Image, ESlateBrushTileType::Vertical, 0.0f)
 			: nullptr;
@@ -411,6 +609,17 @@ namespace AcUiClassicArt
 		{
 			return nullptr;
 		}
+		if (IsAuthoredArtOn())
+		{
+			// The authored thumb: a lapis bar on end in its gold line, its ends kept as it stretches.
+			const TCHAR* Name = State == EControlState::Pressed ? TEXT("ScrollThumbPressed")
+				: State == EControlState::Hovered ? TEXT("ScrollThumbHovered") : TEXT("ScrollThumb");
+			if (const FSlateBrush* Authored = FindAuthored(Name, ESlateBrushDrawType::Box, ESlateBrushTileType::NoTile,
+				FVector2D(16.0, 32.0), FMargin(0.0f, 8.0f, 0.0f, 8.0f)))
+			{
+				return Authored;
+			}
+		}
 		// The thumb's top, middle and bottom fields: state 1, 2 (rollover) and 3 (pressed).
 		const uint32 Offset = State == EControlState::Pressed ? 2 : State == EControlState::Hovered ? 1 : 0;
 		return JoinSlices(0x06004C60 + Offset, 0x06004C63 + Offset, 0x06004C66 + Offset, true);
@@ -418,51 +627,339 @@ namespace AcUiClassicArt
 
 	const FSlateBrush* FindCheckBox(bool bChecked)
 	{
-		return IsClassic() ? FindImage(bChecked ? 0x0600191A : 0x0600191F) : nullptr;
+		if (!IsClassic())
+		{
+			return nullptr;
+		}
+		if (IsAuthoredArtOn())
+		{
+			// The authored check box is its gem alone, lit or dull; both or neither.
+			const FSlateBrush* On = FindAuthored(TEXT("CheckOn"), ESlateBrushDrawType::Image, ESlateBrushTileType::NoTile,
+				FVector2D(16.0, 16.0), FMargin(0.0f));
+			const FSlateBrush* Off = FindAuthored(TEXT("CheckOff"), ESlateBrushDrawType::Image, ESlateBrushTileType::NoTile,
+				FVector2D(16.0, 16.0), FMargin(0.0f));
+			if (On && Off)
+			{
+				return bChecked ? On : Off;
+			}
+		}
+		return FindImage(bChecked ? 0x0600191A : 0x0600191F);
 	}
 
 	const FSlateBrush* FindSelectedRow()
 	{
+		if (IsClassic() && IsAuthoredArtOn())
+		{
+			// The authored selection: a dark bar in a thin gold line, its line kept as it stretches.
+			if (const FSlateBrush* Authored = FindAuthored(TEXT("SelectedRow"), ESlateBrushDrawType::Box,
+				ESlateBrushTileType::NoTile, FVector2D(100.0, 16.0), FMargin(8.0f, 8.0f, 8.0f, 8.0f)))
+			{
+				return Authored;
+			}
+		}
 		// The spellbook's selection overlay (0x10000342): a dark bar in a gold edge, its 3-pixel edge kept as it stretches.
 		return IsClassic() ? FindVariant(0x06001397, 2, ESlateBrushDrawType::Box, ESlateBrushTileType::NoTile, 3.0f)
 			: nullptr;
 	}
 
+	const FSlateBrush* FindParchment()
+	{
+		if (!IsClassic())
+		{
+			return nullptr;
+		}
+		if (IsAuthoredArtOn())
+		{
+			// The authored parchment, seamless, tiled at its two texels a unit.
+			if (const FSlateBrush* Authored = FindAuthored(TEXT("GroundParchment"), ESlateBrushDrawType::Image,
+				ESlateBrushTileType::Both, FVector2D(256.0, 256.0), FMargin(0.0f)))
+			{
+				return Authored;
+			}
+		}
+		return FindVariant(0x0600126F, 1, ESlateBrushDrawType::Image, ESlateBrushTileType::Both, 0.0f);
+	}
+
+	/**
+	 * #7687: Mattekar's authored Classic kit (ue/SourceArt/Mattekar/UI/ClassicKit, tools/interface_art/classic_kit.py),
+	 * which Classic prefers to retail's art piece by piece. ac.Ui.ClassicArt 0 shows retail's throughout, to compare.
+	 */
+	static const FWindowArt* FindRetailWindowArt();
+
+	static void OnClassicArtChanged(IConsoleVariable* Variable)
+	{
+		(void)Variable;
+		AcUiTheme::Reload();
+	}
+
+	static TAutoConsoleVariable<int32> CVarClassicArt(
+		TEXT("ac.Ui.ClassicArt"),
+		1,
+		TEXT("The Classic theme's window art: 1 (the default) Mattekar's authored kit where a piece has one, 0 retail's "
+			"art from the player's game files throughout. Repainted at once."),
+		FConsoleVariableDelegate::CreateStatic(&OnClassicArtChanged),
+		ECVF_Default);
+
+	static bool IsAuthoredArtOn()
+	{
+		return CVarClassicArt.GetValueOnGameThread() != 0;
+	}
+
+	/** One authored piece as a brush drawn at DisplaySize layout units; null when its texture is not in the build. */
+	static const FSlateBrush* FindAuthored(const TCHAR* Name, ESlateBrushDrawType::Type Draw,
+		ESlateBrushTileType::Type Tiling, const FVector2D& DisplaySize, const FMargin& MarginPixels = FMargin(0.0f))
+	{
+		using namespace AcUiClassicArtPrivate;
+		check(IsInGameThread());
+		static TMap<FString, TUniquePtr<FClassicImage>> GAuthored;
+		if (const TUniquePtr<FClassicImage>* Found = GAuthored.Find(Name))
+		{
+			return Found->IsValid() ? &(*Found)->Brush : nullptr;
+		}
+		const FString Asset = FString::Printf(TEXT("/Game/Mattekar/UI/ClassicKit/T_ClassicKit_%s.T_ClassicKit_%s"), Name, Name);
+		UTexture2D* Texture = LoadObject<UTexture2D>(nullptr, *Asset, nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (!Texture)
+		{
+			// Not remembered: a piece imported while the editor runs is found on the next ask.
+			return nullptr;
+		}
+#if WITH_EDITOR
+		// The editor builds a loaded texture in the background and shows a small stand-in meanwhile; a brush made
+		// then kept drawing the stand-in (a fine smear for the ground, square title corners). Finish it first.
+		if (Texture->IsCompiling())
+		{
+			FTextureCompilingManager::Get().FinishCompilation({Texture});
+		}
+#endif
+		FClassicImage* Image = new FClassicImage();
+		Image->Texture.Reset(Texture);
+		Image->Brush.SetResourceObject(Texture);
+		Image->Brush.DrawAs = Draw;
+		Image->Brush.Tiling = Tiling;
+		Image->Brush.ImageSize = DisplaySize;
+		// The kit is drawn at two texels a unit, so a piece's texels follow from its display size. The texture's
+		// own size is not used: in the editor it reads wrong until the texture has compiled, which made the
+		// margins overlap on a fresh launch (a seam through every tab).
+		static constexpr double TexelsPerUnit = 2.0;
+		const double Width = DisplaySize.X * TexelsPerUnit;
+		const double Height = DisplaySize.Y * TexelsPerUnit;
+		if (Width > 0.0 && Height > 0.0)
+		{
+			Image->Brush.Margin = FMargin(MarginPixels.Left / Width, MarginPixels.Top / Height,
+				MarginPixels.Right / Width, MarginPixels.Bottom / Height);
+		}
+		GAuthored.Add(Name, TUniquePtr<FClassicImage>(Image));
+		return &Image->Brush;
+	}
+
+	/** The authored earth tiles at this many layout units: large enough that its slabs read, and seldom repeat. */
+	static const FVector2D AuthoredGroundTile(640.0, 640.0);
+
+	/** The authored frame and title box, complete or not at all; each piece's retail fallback is the whole set. */
+	static const FWindowArt* FindAuthoredWindowArt()
+	{
+		static TOptional<FWindowArt> GArt;
+		// An incomplete set is tried again now and then, not every paint: a piece imported meanwhile (the editor)
+		// takes over without a restart, and a kit that is not there costs one lookup a few seconds.
+		static constexpr double RetrySeconds = 5.0;
+		static double GLastTry = -RetrySeconds;
+		const double Now = FPlatformTime::Seconds();
+		if (!GArt.IsSet() && Now - GLastTry >= RetrySeconds)
+		{
+			GLastTry = Now;
+			// The frame's moulding draws 5 units thick, as retail's, at two texels a unit; the title
+			// box 26 units tall, its cut corners and gold edge kept as it stretches.
+			static const FVector2D Frame(5.0, 5.0);
+			static const TCHAR* const PieceNames[] = {TEXT("FrameTopLeft"), TEXT("FrameTop"), TEXT("FrameTopRight"),
+				TEXT("FrameLeft"), TEXT("FrameRight"), TEXT("FrameBottomLeft"), TEXT("FrameBottom"), TEXT("FrameBottomRight")};
+			FWindowArt Art;
+			bool bComplete = true;
+			Art.Ground = FindAuthored(TEXT("GroundEarth"), ESlateBrushDrawType::Image, ESlateBrushTileType::Both,
+				AuthoredGroundTile);
+			bComplete &= Art.Ground != nullptr;
+			Art.TitleBar = FindAuthored(TEXT("TitleBar"), ESlateBrushDrawType::Box, ESlateBrushTileType::NoTile,
+				FVector2D(100.0, 26.0), FMargin(18.0f, 18.0f, 18.0f, 18.0f));
+			bComplete &= Art.TitleBar != nullptr;
+			// The edges repeat along their length (each piece wraps end to end) rather than stretch, so the moulding's
+			// grain keeps its scale on a window of any size.
+			static const FVector2D Across(96.0, 5.0);
+			static const FVector2D Down(5.0, 96.0);
+			for (int32 Index = 0; Index < static_cast<int32>(EFramePiece::Count); ++Index)
+			{
+				const EFramePiece Which = static_cast<EFramePiece>(Index);
+				const bool bAcross = Which == EFramePiece::Top || Which == EFramePiece::Bottom;
+				const bool bDown = Which == EFramePiece::Left || Which == EFramePiece::Right;
+				Art.Pieces[Index] = FindAuthored(PieceNames[Index], ESlateBrushDrawType::Image,
+					bAcross ? ESlateBrushTileType::Horizontal : bDown ? ESlateBrushTileType::Vertical
+						: ESlateBrushTileType::NoTile,
+					bAcross ? Across : bDown ? Down : Frame);
+				bComplete &= Art.Pieces[Index] != nullptr;
+			}
+			if (bComplete)
+			{
+				GArt = Art;
+			}
+		}
+		return GArt.IsSet() ? &GArt.GetValue() : nullptr;
+	}
+
+	const FWindowArt* FindWindowArt()
+	{
+		if (IsAuthoredArtOn())
+		{
+			if (const FWindowArt* Authored = FindAuthoredWindowArt())
+			{
+				return Authored;
+			}
+		}
+		return FindRetailWindowArt();
+	}
+
 	const FSlateBrush* FindEmptyItemSlot()
 	{
-		return IsClassic() ? FindImage(0x06004D20) : nullptr;
+		if (!IsClassic())
+		{
+			return nullptr;
+		}
+		// The authored well is a dark recess between thin raised dividers: a grid of empty slots reads as fine lines.
+		const FSlateBrush* Well = IsAuthoredArtOn() ? FindAuthored(TEXT("SlotWell"), ESlateBrushDrawType::Image,
+			ESlateBrushTileType::NoTile, FVector2D(36.0, 36.0), FMargin(0.0f)) : nullptr;
+		return Well ? Well : FindImage(0x06004D20);
+	}
+
+	/** Retail's inventory ground from the player's DATs: a painted scene stretched to the window, less its title strip. */
+	static const FSlateBrush* FindRetailInventoryGround()
+	{
+		using namespace AcUiClassicArtPrivate;
+		static const FSlateBrush* GInventory = nullptr;
+		static bool bGInventoryTried = false;
+		if (!bGInventoryTried)
+		{
+			bGInventoryTried = true;
+			FSlateBrush* Brush = const_cast<FSlateBrush*>(FindVariant(InventoryGroundSurfaceId, 4,
+				ESlateBrushDrawType::Image, ESlateBrushTileType::NoTile, 0.0f));
+			if (Brush && Brush->ImageSize.Y > InventoryGroundTitleRows)
+			{
+				Brush->SetUVRegion(FBox2f(FVector2f(0.0f, InventoryGroundTitleRows / Brush->ImageSize.Y),
+					FVector2f(1.0f, 1.0f)));
+			}
+			GInventory = Brush;
+		}
+		return GInventory;
 	}
 
 	const FSlateBrush* FindGround(EGround Ground)
 	{
-		using namespace AcUiClassicArtPrivate;
+		const FWindowArt* Authored = IsAuthoredArtOn() ? FindAuthoredWindowArt() : nullptr;
 		if (Ground == EGround::Inventory)
 		{
-			static const FSlateBrush* GInventory = nullptr;
-			static bool bGInventoryTried = false;
-			if (!bGInventoryTried)
+			// The inventory's ground is a painted stone cave stretched to the window, as retail's; with no authored
+			// cave it is retail's, piece by piece, before any window's shared ground.
+			if (Authored)
 			{
-				bGInventoryTried = true;
-				// A painted scene, not a texture: stretched to the window, less its own title strip.
-				FSlateBrush* Brush = const_cast<FSlateBrush*>(FindVariant(InventoryGroundSurfaceId, 4,
-					ESlateBrushDrawType::Image, ESlateBrushTileType::NoTile, 0.0f));
-				if (Brush && Brush->ImageSize.Y > InventoryGroundTitleRows)
+				if (const FSlateBrush* Cave = FindAuthored(TEXT("GroundInventory"), ESlateBrushDrawType::Image,
+					ESlateBrushTileType::NoTile, FVector2D(384.0, 512.0)))
 				{
-					Brush->SetUVRegion(FBox2f(FVector2f(0.0f, InventoryGroundTitleRows / Brush->ImageSize.Y),
-						FVector2f(1.0f, 1.0f)));
+					return Cave;
 				}
-				GInventory = Brush;
 			}
-			if (GInventory)
+			if (const FSlateBrush* RetailCave = FindRetailInventoryGround())
 			{
-				return GInventory;
+				return RetailCave;
 			}
 		}
-		const FWindowArt* Art = FindWindowArt();
+		if (Authored)
+		{
+			return Authored->Ground;
+		}
+		const FWindowArt* Art = FindRetailWindowArt();
 		return Art ? Art->Ground : nullptr;
 	}
 
-	const FWindowArt* FindWindowArt()
+	/** The authored radar (the disc, its ring, a blank plaque), complete or not at all; tried again as the window art is. */
+	static const FRadarArt* FindAuthoredRadarArt()
+	{
+		static TOptional<FRadarArt> GArt;
+		static constexpr double RetrySeconds = 5.0;
+		static double GLastTry = -RetrySeconds;
+		const double Now = FPlatformTime::Seconds();
+		if (!GArt.IsSet() && Now - GLastTry >= RetrySeconds)
+		{
+			GLastTry = Now;
+			const FWindowArt* Window = FindAuthoredWindowArt();
+			FRadarArt Art;
+			// The disc and ring are drawn 280 units across (the radar's own size), the plaque 22 x 20, at two texels a unit.
+			Art.Disc = FindAuthored(TEXT("RadarDisc"), ESlateBrushDrawType::Image, ESlateBrushTileType::NoTile,
+				FVector2D(280.0, 280.0));
+			Art.Ring = FindAuthored(TEXT("RadarRing"), ESlateBrushDrawType::Image, ESlateBrushTileType::NoTile,
+				FVector2D(280.0, 280.0));
+			const FSlateBrush* Plaque = FindAuthored(TEXT("RadarPlaque"), ESlateBrushDrawType::Image,
+				ESlateBrushTileType::NoTile, FVector2D(22.0, 20.0));
+			for (const FSlateBrush*& Each : Art.Plaques)
+			{
+				Each = Plaque;
+			}
+			// The coordinates stand in the title box's black bar in its gold line.
+			Art.CoordinatesPlate = Window ? Window->TitleBar : nullptr;
+			if (Art.Disc && Art.Ring && Plaque && Art.CoordinatesPlate)
+			{
+				GArt = Art;
+			}
+		}
+		return GArt.IsSet() ? &GArt.GetValue() : nullptr;
+	}
+
+	/** Retail's radar from the player's DATs (layout 0x21000074, re/wire/ui-radar.md), complete or not at all. */
+	static const FRadarArt* FindRetailRadarArt()
+	{
+		static TOptional<FRadarArt> GArt;
+		static bool bGTried = false;
+		if (!bGTried)
+		{
+			bGTried = true;
+			FRadarArt Art;
+			// Its disc carries its ring; its tokens carry their letters; its coordinates line tiles a dark ground.
+			Art.Disc = FindImage(0x06004CC1);
+			static constexpr uint32 TokenIds[] = {0x060011FB, 0x06001938, 0x0600193A, 0x0600193C};
+			bool bComplete = Art.Disc != nullptr;
+			for (int32 Index = 0; Index < 4; ++Index)
+			{
+				Art.Plaques[Index] = FindImage(TokenIds[Index]);
+				bComplete &= Art.Plaques[Index] != nullptr;
+			}
+			Art.bLetteredPlaques = true;
+			Art.CoordinatesPlate = FindVariant(0x06004CC0, 6, ESlateBrushDrawType::Image, ESlateBrushTileType::Both, 0.0f);
+			bComplete &= Art.CoordinatesPlate != nullptr;
+			if (bComplete)
+			{
+				GArt = Art;
+			}
+			else
+			{
+				UE_LOG(LogAcUi, Warning, TEXT("Classic style: retail radar art incomplete; the radar keeps its own drawing."));
+			}
+		}
+		return GArt.IsSet() ? &GArt.GetValue() : nullptr;
+	}
+
+	const FRadarArt* FindRadarArt()
+	{
+		if (!IsClassic())
+		{
+			return nullptr;
+		}
+		if (IsAuthoredArtOn())
+		{
+			if (const FRadarArt* Authored = FindAuthoredRadarArt())
+			{
+				return Authored;
+			}
+		}
+		return FindRetailRadarArt();
+	}
+
+	/** Retail's window art from the player's DATs: FindWindowArt's fallback while a piece has no authored version. */
+	static const FWindowArt* FindRetailWindowArt()
 	{
 		using namespace AcUiClassicArtPrivate;
 		if (!bGWindowArtTried)

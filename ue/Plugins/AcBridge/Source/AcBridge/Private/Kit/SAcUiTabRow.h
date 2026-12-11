@@ -91,6 +91,12 @@ public:
 	void SetSpacing(float InSpacing, float InCompactSpacing, float InSpareWidth);
 	/** One line always (a segmented strip): never wrapped, and never narrower than its tabs. */
 	void SetSingleLine(bool bInSingleLine);
+	/**
+	 * A rule along the row's foot, the line of the page the tabs open onto: across the whole row, broken under the
+	 * tab at OpenTab (a tab index) when it stands on the last line. Its thickness is the brush's height. A null
+	 * brush draws none.
+	 */
+	void SetBaseline(const FSlateBrush* Brush, int32 OpenTab);
 
 	/** How the tabs fit the width the row was last given (Roomy before it was laid out). */
 	EAcUiTabRowFit GetFit() const;
@@ -157,4 +163,8 @@ private:
 	/** The point (the row's space) whose gap the insert bar shows, while a drag is over the row. */
 	TOptional<FVector2D> InsertMarkerPoint;
 	FSlateBrush InsertMarkerBrush;
+	/** The page's rule along the foot (SetBaseline), and the tab it breaks under. */
+	FSlateBrush BaselineBrush;
+	bool bBaseline = false;
+	int32 BaselineOpenTab = INDEX_NONE;
 };

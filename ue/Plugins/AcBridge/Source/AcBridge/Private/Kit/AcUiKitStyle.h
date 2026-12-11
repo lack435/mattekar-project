@@ -49,6 +49,13 @@ namespace AcUiKitStyle
 	/** The button style that draws Paint for Role (plates, outlines, padding, label colours). */
 	FButtonStyle MakeButtonStyle(const FButtonPaint& Paint, EAcUiButtonRole Role);
 
+	/**
+	 * #7687 Classic: a window's title-bar control (its close, its header actions) drawn as retail's: a square bar
+	 * button, pressed while toggled or held, its glyph in body text lighting gold under the pointer, centred with no
+	 * padding (the button keeps TitleBarControlSize). False, with Style untouched, outside Classic or without the art.
+	 */
+	bool ApplyClassicTitleBarControl(FButtonStyle& Style, bool bToggled, bool bHighContrast);
+
 	/** A tone's text colour in one contrast variant of the current theme. */
 	FLinearColor ToneColor(EAcUiTone Tone, bool bHighContrast);
 
@@ -168,6 +175,12 @@ namespace AcUiKitStyle
 
 	/** A check box's box side in units: 16 Regular, 24 Large (AcUiKitMetrics). */
 	float CheckBoxBoxSize(EAcUiCheckBoxSize Size);
+
+	/**
+	 * Classic's ring round retail's check gem, drawn ClassicCheckRingOutset outside the box: the unchecked gem is dark
+	 * and vanishes on a dark ground (the lobby's, #7714). Unset when Classic's check art is not in use.
+	 */
+	TOptional<FSlateBrush> MakeClassicCheckRing(const FCheckBoxPaint& Paint, EAcUiCheckBoxSize BoxSize, bool bHovered);
 
 	/**
 	 * A slider's colours (UAcUiSlider). The track: a dark well (control.trackFill) in a horn edge

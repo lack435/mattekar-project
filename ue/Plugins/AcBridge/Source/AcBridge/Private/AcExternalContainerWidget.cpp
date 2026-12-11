@@ -50,15 +50,15 @@ namespace
 
 	// The registry gives the window's size; these stand in only if its row is missing.
 	const FVector2D FallbackSize(760.0, 190.0);
-	/** The Inventory's Medium icon size (its default), so an item reads the same in both windows. */
-	constexpr int32 SlotIconSize = 48;
+	/** The container identity icon's fixed size (the item grid follows UAcInventoryDomain::GetItemIconSize). */
+	constexpr int32 RootIconSize = 48;
 	/** The slots abut, as the Inventory's do (ADR 0046 P3-20b: retail's item art was drawn to). */
 	constexpr float SlotGap = 0.0f;
 	/** Room kept for the scroll bar, so the grid never re-wraps when the bar appears. */
 	constexpr float ScrollBarAllowance = 14.0f;
 	constexpr float FullnessWidth = 4.0f;
 	/** As tall as the container's icon art, which fills its slot. */
-	constexpr float FullnessHeight = static_cast<float>(SlotIconSize);
+	constexpr float FullnessHeight = static_cast<float>(RootIconSize);
 
 	/** Room a container gives, or zero when it has none to count (none, or unlimited). */
 	int64 CountableCapacity(int64 Capacity)
@@ -139,6 +139,11 @@ void UAcExternalContainerWidget::NativeConstruct()
 		BoundModel->OnOperationResult.AddUniqueDynamic(
 			this, &UAcExternalContainerWidget::HandleOperationResult);
 	}
+	if (Domain != nullptr)
+	{
+		Domain->OnItemIconSizeChanged().RemoveAll(this);
+		Domain->OnItemIconSizeChanged().AddUObject(this, &UAcExternalContainerWidget::HandleItemIconSizeChanged);
+	}
 	LastLootState = Domain != nullptr ? static_cast<uint8>(Domain->GetLootAllStatus().State) : 0;
 	ApplyItems();
 	// The fullness bar and the scroll bar are painted through setters the palette registries
@@ -166,6 +171,10 @@ void UAcExternalContainerWidget::NativeDestruct()
 		BoundModel->OnOperationResult.RemoveDynamic(
 			this, &UAcExternalContainerWidget::HandleOperationResult);
 	}
+	if (Domain != nullptr)
+	{
+		Domain->OnItemIconSizeChanged().RemoveAll(this);
+	}
 	CancelActiveExternalDrag();
 	BoundModel = nullptr;
 	Domain = nullptr;
@@ -175,17 +184,18 @@ void UAcExternalContainerWidget::NativeDestruct()
 bool UAcExternalContainerWidget::NativeSettleMeasure()
 {
 	// The slots wrap at the scroll box's width and the empty slots follow its height, as this paint lays it out: a
-	// resize reflows them (none is rebuilt).
+	// resize or icon-size change reflows them (none is rebuilt).
 	FGeometry Scroll;
 	if (!ItemScroll || !ItemGrid || !FindSettleGeometry(*ItemScroll, Scroll))
 	{
 		return false;
 	}
 	bool bChanged = false;
+	const int32 SlotSize = GetSlotIconSize();
 	const FVector2D Size(Scroll.GetLocalSize());
 	if (Size.X > 0.0)
 	{
-		const float Wrap = WrapSizeForWidth(static_cast<float>(Size.X));
+		const float Wrap = WrapSizeForWidth(static_cast<float>(Size.X), SlotSize);
 		if (FMath::Abs(Wrap - ItemGrid->GetWrapSize()) > 0.5f)
 		{
 			ItemGrid->SetWrapSize(Wrap);
@@ -193,7 +203,7 @@ bool UAcExternalContainerWidget::NativeSettleMeasure()
 		}
 	}
 	ItemViewHeight = static_cast<float>(Size.Y);
-	if (ViewColumns() != CountedColumns || ViewRows() != CountedRows)
+	if (ViewColumns() != CountedColumns || ViewRows() != CountedRows || SlotSize != CountedSlotSize)
 	{
 		UpdateEmptyCells();
 		bChanged = true;
@@ -201,15 +211,27 @@ bool UAcExternalContainerWidget::NativeSettleMeasure()
 	return bChanged;
 }
 
+int32 UAcExternalContainerWidget::GetSlotIconSize() const
+{
+	return Domain != nullptr ? Domain->GetItemIconSize() : AcInventoryWidgetParts::DefaultIconSize;
+}
+
+void UAcExternalContainerWidget::HandleItemIconSizeChanged()
+{
+	ApplyItems();
+}
+
 int32 UAcExternalContainerWidget::ViewColumns() const
 {
-	return ItemGrid != nullptr ? FMath::Max(1, FMath::FloorToInt32((ItemGrid->GetWrapSize() + 0.5f) / SlotIconSize)) : 1;
+	const int32 SlotSize = GetSlotIconSize();
+	return ItemGrid != nullptr ? FMath::Max(1, FMath::FloorToInt32((ItemGrid->GetWrapSize() + 0.5f) / SlotSize)) : 1;
 }
 
 int32 UAcExternalContainerWidget::ViewRows() const
 {
+	const int32 SlotSize = GetSlotIconSize();
 	return ItemScroll != nullptr
-		? FMath::Max(0, FMath::FloorToInt32(ItemViewHeight / SlotIconSize)) : 0;
+		? FMath::Max(0, FMath::FloorToInt32(ItemViewHeight / SlotSize)) : 0;
 }
 
 int32 UAcExternalContainerWidget::FreeRoom() const
@@ -312,8 +334,10 @@ void UAcExternalContainerWidget::UpdateEmptyCells()
 	{
 		EmptyCellPool[Index]->SetDropFeedback(EAcUiItemSlotDrop::None);
 	}
+	const int32 SlotSize = GetSlotIconSize();
 	CountedColumns = ViewColumns();
 	CountedRows = ViewRows();
+	CountedSlotSize = SlotSize;
 	// The Inventory grid's rule (P3-20b): enough to fill the view, one more past a full one, never more
 	// than the room left; a bare hook shows its one place.
 	ActiveEmptyCells = AcInventoryWidgetParts::EmptyCellCount(ItemWidgets.Num(), CountedColumns, CountedRows, FreeRoom(), false);
@@ -324,11 +348,11 @@ void UAcExternalContainerWidget::UpdateEmptyCells()
 		{
 			UAcUiItemSlot* Created = WidgetTree->ConstructWidget<UAcUiItemSlot>(UAcUiItemSlot::StaticClass(),
 				*FString::Printf(TEXT("ContainerSlotEmpty%d"), Index));
-			Created->SetTileSize(SlotIconSize);
 			Created->SetDropHandler(FAcUiItemSlotDropHandler::CreateUObject(this, &UAcExternalContainerWidget::HandleEmptyCellDrop));
 			EmptyCellPool.Add(Created);
 		}
 		UAcUiItemSlot* Cell = EmptyCellPool[Index];
+		Cell->SetTileSize(SlotSize);
 		Cell->ClearArt();
 		Cell->SetDropFeedback(EAcUiItemSlotDrop::None);
 		UAcTooltipWidget::Apply(Cell, bHook ? LOCTEXT("EmptyHookSlot", "Drag an item here to place it on the hook.")
@@ -487,9 +511,9 @@ EAcUiItemSlotDrop UAcExternalContainerWidget::PreviewDropForTooling(const UDragD
 	return Feedback;
 }
 
-float UAcExternalContainerWidget::WrapSizeForWidth(float ScrollWidth)
+float UAcExternalContainerWidget::WrapSizeForWidth(float ScrollWidth, int32 SlotSize)
 {
-	return FMath::Max(static_cast<float>(SlotIconSize) + SlotGap, ScrollWidth - ScrollBarAllowance);
+	return FMath::Max(static_cast<float>(SlotSize) + SlotGap, ScrollWidth - ScrollBarAllowance);
 }
 
 bool UAcExternalContainerWidget::DismissForEscape()
@@ -640,7 +664,7 @@ UDragDropOperation* UAcExternalContainerWidget::HandleRootDrag(UAcUiItemSlot& Ti
 		MakeArrayView(&Root, 1), 1, [this](int64 Did, bool bRequired)
 		{
 			return Domain != nullptr && Did > 0 && Did <= 0xFFFFFFFFll ? Domain->ResolveItemIcon(static_cast<uint32>(Did), bRequired) : nullptr;
-		}, SlotIconSize);
+		}, RootIconSize);
 	AcInventoryHelpers::AttachDragPicture(*Operation, Picture);
 	if (Domain != nullptr)
 	{
@@ -898,7 +922,7 @@ void UAcExternalContainerWidget::ApplyItems()
 
 	FAcUiInventoryItem RootItem;
 	BoundModel->FindExternalItem(Container.RootIid, RootItem);
-	RootItemWidget->InitializeReadOnlyItem(Domain, RootItem, false, SlotIconSize);
+	RootItemWidget->InitializeReadOnlyItem(Domain, RootItem, false, RootIconSize);
 	if (IsRootPickable(Container))
 	{
 		RootItemWidget->SetReadOnlyDragProvider(
@@ -928,7 +952,7 @@ void UAcExternalContainerWidget::ApplyItems()
 				*FString::Printf(TEXT("ContainerItem%d"), Index)));
 		}
 		UAcInventoryItemWidget* Widget = ItemPool[Index];
-		Widget->InitializeExternalItem(Domain, this, Item, false, SlotIconSize);
+		Widget->InitializeExternalItem(Domain, this, Item, false, GetSlotIconSize());
 		ItemWidgets.Add(Widget);
 	}
 	// Empty slots after the items where one can go (this shows the items and them); with nothing to show

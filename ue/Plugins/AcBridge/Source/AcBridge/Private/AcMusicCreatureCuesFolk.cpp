@@ -149,7 +149,7 @@ void FAcMusicRenderer::AddViamontianKnightCue(uint64 Bar, int32 Eighth, float Ga
 		for (int32 Tap = 0; Tap < 4; ++Tap)
 		{
 			AddVoice(ETimbre::RopeSnareOn, 0, (0.020f + 0.004f * Tap) * GainScale, 0.3f, -0.3f, false, ELayer::Creature,
-				EighthSeconds() * Tap / 4.0f);
+				NormalizedEighthSeconds() * Tap / 4.0f);
 		}
 	}
 }
@@ -193,7 +193,7 @@ void FAcMusicRenderer::AddFiunCue(uint64 Bar, int32 Eighth, float GainScale)
 		{
 			AddVoice(ETimbre::SoloViolinTremolo, Tones[((Figure >> (6 + 2 * Note)) & 3u) % 3u],
 				(Note == 0 ? 0.119f : 0.098f) * GainScale, 0.35f, Note % 2 == 0 ? 0.4f : -0.4f, false,
-				ELayer::Creature, EighthSeconds() * 0.5f * Note);
+				ELayer::Creature, NormalizedEighthSeconds() * 0.5f * Note);
 		}
 	}
 	if (bThreatened && Bar % 4 == 1 && Eighth == 3)
@@ -214,7 +214,7 @@ void FAcMusicRenderer::AddSiraluunCue(uint64 Bar, int32 Eighth, float GainScale)
 		for (int32 Note = 0; Note < 3; ++Note)
 		{
 			AddVoice(ETimbre::TenorRecorderStaccato, Chirp[Note], (Note == 1 ? 0.054f : 0.065f) * GainScale, 0.2f, 0.35f,
-				false, ELayer::Creature, EighthSeconds() * 0.25f * Note);
+				false, ELayer::Creature, NormalizedEighthSeconds() * 0.25f * Note);
 		}
 	}
 	if ((Span & 1u) != 0 && Bar % 8 == 5 && Eighth == 3)
@@ -269,7 +269,7 @@ void FAcMusicRenderer::AddAnekshayCue(uint64 Bar, int32 Eighth, float GainScale)
 		for (int32 Note = 0; Note < 3; ++Note)
 		{
 			AddVoice(ETimbre::DanTranh, Fall[Note], (Note == 0 ? 0.079f : 0.065f) * GainScale, 0.9f, 0.3f, false,
-				ELayer::Creature, EighthSeconds() * Note);
+				ELayer::Creature, NormalizedEighthSeconds() * Note);
 		}
 	}
 	if (Bar % 8 == 0 && Eighth == 0)
@@ -293,10 +293,10 @@ void FAcMusicRenderer::AddGurogCue(uint64 Bar, int32 Eighth, float GainScale)
 	// started from the bar's last eighth, by the next bar's parity and threat, and only while
 	// the same family keeps the cue across the bar line.
 	constexpr float TubaLead = 0.07f;
-	const float TubaDelay = FMath::Max(0.0f, EighthSeconds() - TubaLead);
+	const float TubaDelay = FMath::Max(0.0f, NormalizedEighthSeconds() - TubaLead);
 	const uint32 Span = Variation(Bar / 8);
 	const bool bStompNext = (Bar + 1) % 2 == 0 || IsThreatenedNextBar();
-	if (Eighth == EighthsPerBar - 1 && bStompNext && Parameters.Creature == ScoreParameters.Creature)
+	if (Eighth == NormalizedEighthsPerBar() - 1 && bStompNext && Parameters.Creature == ScoreParameters.Creature)
 	{
 		AddVoice(ETimbre::WarTubaStaccato, -12, 0.058f * GainScale, 0.35f, 0.1f, false, ELayer::Creature, TubaDelay);
 	}

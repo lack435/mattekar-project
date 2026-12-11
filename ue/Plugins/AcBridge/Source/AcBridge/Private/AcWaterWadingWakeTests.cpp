@@ -40,10 +40,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcWaterWadingWakeTest,
 bool FAcWaterWadingWakeTest::RunTest(const FString&)
 {
 	using FWake = FAcWaterWadingWakeV1;
-	TestEqual(TEXT("ankle-deep water is the footfall's, not the wake's"), FWake::ResolveDepth01(10.0f), 0.0f);
+	TestEqual(TEXT("dry-edge water below threshold stays off"), FWake::ResolveDepth01(2.0f), 0.0f);
+	const float Ankle = FWake::ResolveDepth01(10.0f);
 	TestEqual(TEXT("waist-deep saturates"), FWake::ResolveDepth01(85.0f), 1.0f);
 	const float Knee = FWake::ResolveDepth01(45.0f);
-	TestTrue(TEXT("knee-deep ramps between"), Knee > 0.0f && Knee < 1.0f);
+	TestTrue(TEXT("ankle-deep gently enters the shallow wake ramp"), Ankle > 0.0f && Ankle < Knee);
+	TestTrue(TEXT("knee-deep ramps between ankle and waist"), Knee > Ankle && Knee < 1.0f);
 	TestEqual(TEXT("standing still churns nothing"), FWake::ResolveTargetIntensity(1.0f, 0.0f), 0.0f);
 	TestEqual(TEXT("a dry body churns nothing"), FWake::ResolveTargetIntensity(0.0f, 330.0f), 0.0f);
 	const float Run = FWake::ResolveTargetIntensity(1.0f, 330.0f);
@@ -164,7 +166,8 @@ bool FAcWaterWadingWakeTest::RunTest(const FString&)
 	Clock = 200.0;
 	double SteppedX = 0.0;
 	float MinSpeed = TNumericLimits<float>::Max();
-	for (int32 Frame = 0; Frame < 180; ++Frame, Clock += 1.0 / 90.0)
+	const int32 SteppedFrames = FMath::CeilToInt32(FWake::CrumbLifeSeconds * 90.0f);
+	for (int32 Frame = 0; Frame < SteppedFrames; ++Frame, Clock += 1.0 / 90.0)
 	{
 		if (Frame % 3 == 0)
 		{

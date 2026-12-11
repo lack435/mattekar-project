@@ -54,6 +54,23 @@ bool FAcOriginalViewKeyboardEditTest::RunTest(const FString&)
 	TestEqual(TEXT("the active Original View projection uses the edit"), Projection.Find(Forward, Keyboard, Primary)->Key, EKeys::V);
 	TestEqual(TEXT("the Remastered set still owns W"), Playing.Find(Forward, Keyboard, Primary)->Key, EKeys::W);
 
+	const FName Toggle(TEXT("original_view.toggle"));
+	FAcInputBindingSet Custom;
+	Custom.ResetToPreset(EAcInputPreset::Classic);
+	Chord.Key = EKeys::V;
+	Chord.bControl = true;
+	TestTrue(TEXT("the player binds a modified retail key"),
+		Custom.ReplaceConflictAndAssign(Toggle, Keyboard, Primary, Chord));
+	Chord.Key = EKeys::NumPadSeven;
+	Chord.bControl = false;
+	constexpr EAcInputBindingSlot Secondary = EAcInputBindingSlot::Secondary;
+	TestTrue(TEXT("the player binds a saved third-slot key"),
+		Custom.ReplaceConflictAndAssign(Toggle, Keyboard, Secondary, Chord));
+	Projection.ResetToOriginalView(Custom, &Reloaded);
+	TestEqual(TEXT("the saved retail action keeps its key"), Projection.Find(Forward, Keyboard, Primary)->Key, EKeys::V);
+	TestEqual(TEXT("F7 is available when neither custom toggle fits"), Projection.Find(Toggle, Keyboard, Primary)->Key, EKeys::F7);
+	TestFalse(TEXT("the saved third slot blocks the conflicting toggle"), Projection.Find(Toggle, Keyboard, Secondary)->IsValid());
+
 	const FName RotateLeft(TEXT("camera.rotate_left"));
 	const FName RotateRight(TEXT("camera.rotate_right"));
 	Chord.Key = EKeys::NumPadFour;

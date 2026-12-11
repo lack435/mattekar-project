@@ -816,6 +816,8 @@ bool UAcWaterDomain::PrepareTerrainDerivedDedicatedSurface(
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Mesh->SetGenerateOverlapEvents(false);
 	Mesh->SetCanEverAffectNavigation(false);
+	Mesh->SetCastShadow(false);
+	Mesh->bAffectDistanceFieldLighting = false;
 	UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(&SurfaceMaterial, &Actor);
 	if (!Mid)
 	{
@@ -942,6 +944,8 @@ bool UAcWaterDomain::PrepareTiledDedicatedSurface(
 		Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Mesh->SetGenerateOverlapEvents(false);
 		Mesh->SetCanEverAffectNavigation(false);
+		Mesh->SetCastShadow(false);
+		Mesh->bAffectDistanceFieldLighting = false;
 		UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(&SurfaceMaterial, &Actor);
 		if (!Mid)
 		{

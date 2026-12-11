@@ -25,4 +25,10 @@ namespace AcUiKitGlyphs
 	{
 		AcUiKitSetTurnedGlyph(Button, TEXT("<"));
 	}
+
+	void SetDisclosure(UAcUiButton& Button, bool bOpen)
+	{
+		// Folded, an arrow down (there is more below); open, an arrow up (fold it away): a drawer pull's.
+		AcUiKitSetTurnedGlyph(Button, bOpen ? TEXT("<") : TEXT(">"));
+	}
 }

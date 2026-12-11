@@ -12,6 +12,7 @@
 #include "AcSettingsBindingButton.h"
 #include "Kit/AcUiButton.h"
 #include "Kit/AcUiStepper.h"
+#include "Kit/AcUiTextField.h"
 #include "MattekarSettingsSubsystem.h"
 
 #include "Blueprint/WidgetTree.h"
@@ -837,6 +838,7 @@ bool FAcSettingsBindingRowsRefreshTest::RunTest(const FString& Parameters)
 	Modern.ResetToPreset(EAcInputPreset::Modern);
 	Model->SetBindingsCommitted(Modern);
 	FAcSettingsWidgetTestAccess::SetSubsystemModel(*Settings, Model);
+	FAcSettingsWidgetTestAccess::SetBindingsWritable(*Settings);
 	Settings->SetPreviewSuspended(true);
 	Shell.Widget->SetSettingsSubsystem(Settings);
 	ON_SCOPE_EXIT
@@ -866,6 +868,26 @@ bool FAcSettingsBindingRowsRefreshTest::RunTest(const FString& Parameters)
 
 	Model->RestoreDraft();
 	TestTrue(TEXT("and so does restoring the draft"), FAcSettingsWidgetTestAccess::BindingLabels(*Shell.Widget) == ShownModern);
+
+	UWidgetTree* Tree = Shell.Widget->WidgetTree;
+	UAcUiStepper* Profile = Tree->FindWidget<UAcUiStepper>(TEXT("SettingsBindingProfile"));
+	UAcUiButton* SaveAs = Tree->FindWidget<UAcUiButton>(TEXT("SettingsSaveBindingProfileAs"));
+	UAcUiTextField* Name = Tree->FindWidget<UAcUiTextField>(TEXT("SettingsBindingProfileName"));
+	if (!TestNotNull(TEXT("profile selector"), Profile) || !TestNotNull(TEXT("Save As"), SaveAs) ||
+		!TestNotNull(TEXT("profile name field"), Name))
+	{
+		return false;
+	}
+	Profile->Step(1);
+	const TArray<FString> ShownClassic = FAcSettingsWidgetTestAccess::BindingLabels(*Shell.Widget);
+	TestTrue(TEXT("choosing Classic updates the displayed bindings"), ShownClassic != ShownModern);
+	SaveAs->OnClicked.Broadcast();
+	Name->SetText(FText::FromString(TEXT("My Classic")));
+	Name->OnTextCommitted.Broadcast(Name->GetText(), ETextCommit::OnEnter);
+	TestEqual(TEXT("Save As selects the new name in the UI"), Profile->GetChoiceText().ToString(),
+		FString(TEXT("My Classic")));
+	TestTrue(TEXT("the new profile has the selected Classic bindings"),
+		FAcSettingsWidgetTestAccess::BindingLabels(*Shell.Widget) == ShownClassic);
 	return true;
 }
 

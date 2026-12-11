@@ -32,6 +32,17 @@ void UAcSettingsWidget::AddItemTooltipComparisonRow()
 	}
 }
 
+void UAcSettingsWidget::AddExamineSpellDescriptionsRow()
+{
+	// #7751: where the target's Examine details put each spell's description. Its value refreshes with the other
+	// choice rows (AcSettingsWidgetPresentationRows.cpp).
+	AddVertical(SettingsRows, MakeChoiceRow(TEXT("ExamineSpellDescriptions"), TEXT("ExamineSpellDescriptions"),
+		NSLOCTEXT("MattekarSettings", "ExamineSpellDescriptions", "Examine Spell Descriptions"),
+		NSLOCTEXT("MattekarSettings", "ExamineSpellDescriptionsDescription",
+			"Where the target's Examine details put each spell's description: together at the end, under each spell, or not at all.")),
+		FMargin(0.0f, 8.0f));
+}
+
 void UAcSettingsWidget::ClearItemTooltipComparisonRowWidgets()
 {
 	ItemTooltipComparisonCheckBox = nullptr;

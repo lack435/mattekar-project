@@ -126,6 +126,16 @@ void AcCharacterPreview::ConfigureCapture(USceneCaptureComponent2D& Capture)
 	PreviewPP.AutoExposureBias = 0.0f;
 	PreviewPP.bOverride_VignetteIntensity = true;
 	PreviewPP.VignetteIntensity = 0.4f;
+	// Neutralise the shadow-grade and local-exposure overrides that ExposureGradeVolume drives
+	// in Night/Dungeon Bright modes so returning to character select never tints the preview.
+	PreviewPP.bOverride_ColorGammaShadows = true;
+	PreviewPP.ColorGammaShadows = FVector4(1.0, 1.0, 1.0, 1.0);
+	PreviewPP.bOverride_ColorCorrectionShadowsMax = true;
+	PreviewPP.ColorCorrectionShadowsMax = 0.09f;
+	PreviewPP.bOverride_LocalExposureHighlightContrastScale = true;
+	PreviewPP.LocalExposureHighlightContrastScale = 1.0f;
+	PreviewPP.bOverride_LocalExposureShadowContrastScale = true;
+	PreviewPP.LocalExposureShadowContrastScale = 1.0f;
 	// No Lumen in a view of one small figure: its GI and reflections cost a scene's worth of render
 	// thread every frame and add nothing the three lights don't.
 	PreviewPP.bOverride_DynamicGlobalIlluminationMethod = true;

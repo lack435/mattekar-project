@@ -130,6 +130,17 @@ def build_weather_mpc(tools, mpc_path=RUNTIME_CONTENT_ROOT, mpc_name="MPC_AcWeat
             v.set_editor_property("default_value", unreal.LinearColor(0.0, 0.0, 0.0, 0.0))
             vectors.append(v)
             changed = True
+    # Issue #1581 / #7739: player wading wake shared between M_AcWaterSurface (deep) and
+    # M_AcTerrainSplat (shallow shoreline / classic water) so ripples, foam and duckweed parting
+    # run continuously from ankle-deep shore water into hip-deep pools.
+    for name in (["WaterWakeBody", "WaterWakeMotion", "WaterWakeShape"] +
+                 [f"WaterWakeCrumb{i}" for i in range(12)]):
+        if name not in have_v:
+            v = unreal.CollectionVectorParameter()
+            v.set_editor_property("parameter_name", name)
+            v.set_editor_property("default_value", unreal.LinearColor(0.0, 0.0, 0.0, 0.0))
+            vectors.append(v)
+            changed = True
     if not changed:
         unreal.log(f"[import_assets] weather MPC unchanged (stable parameter GUIDs) -> {obj}")
         return obj

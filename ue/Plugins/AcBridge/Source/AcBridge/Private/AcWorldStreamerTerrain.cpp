@@ -8,6 +8,7 @@
 #include "AcRegionalScenery.h"
 #include "AcTerrainControlPadding.h"
 #include "AcWorldStreamerHelpers.h"
+#include "AcWorldStreamerWaterFlow.h"
 #include "AcVolcanicLavaSubdivision.h"
 #include "AcWorldStreamerVolcanicClutter.h"
 #include "AcGroundWindow.h"
@@ -55,6 +56,10 @@ void UAcWorldStreamer::LoadTerrainWorld()
 		WorldTerrain, WorldVertexDim, WorldCellSizeM, VolcanicGroundEnvelopes);
 	UE_LOG(LogAcWorldStream, Log, TEXT("volcanic ground envelopes: %d landblocks"),
 		VolcanicGroundEnvelopes.Num());
+	AcWorldStreamerWaterFlow::BuildRiverFlowField(
+		WorldTerrain, WorldHeightTable, WorldVertexDim, RiverFlowField);
+	UE_LOG(LogAcWorldStream, Log, TEXT("river flow field: %d running-water vertices"),
+		RiverFlowField.Num());
 }
 
 const FAcVolcanicGroundEnvelope* UAcWorldStreamer::FindVolcanicGroundEnvelope(uint32 LandblockWord) const

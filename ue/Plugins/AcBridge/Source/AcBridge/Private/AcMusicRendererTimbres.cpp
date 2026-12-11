@@ -186,6 +186,7 @@ FAcMusicRenderer::ETimbre FAcMusicRenderer::SynthesisTimbre(ETimbre Timbre)
 	case ETimbre::GrandPianoPedalHigh: return ETimbre::Pluck;
 	case ETimbre::ContrabassLow: return ETimbre::Bowed;
 	case ETimbre::SleighBells: return ETimbre::Shaker;
+	case ETimbre::Claps: return ETimbre::Wood;
 	default: return Timbre;
 	}
 }
@@ -383,6 +384,7 @@ EAcMusicSampleInstrument FAcMusicRenderer::SampleInstrument(ETimbre Timbre) cons
 	case ETimbre::TenorSaxVibrato: return EAcMusicSampleInstrument::TenorSaxVibrato;
 	case ETimbre::GrandPianoPedalHigh: return EAcMusicSampleInstrument::GrandPianoPedalHigh;
 	case ETimbre::ContrabassLow: return EAcMusicSampleInstrument::ContrabassLow;
+	case ETimbre::Claps: return EAcMusicSampleInstrument::Claps;
 	default: return EAcMusicSampleInstrument::Wood;
 	}
 }

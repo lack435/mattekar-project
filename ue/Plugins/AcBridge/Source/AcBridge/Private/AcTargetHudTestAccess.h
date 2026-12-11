@@ -32,10 +32,10 @@ struct FAcTargetHudWidgetTestAccess
 		Hud.HandleExamineClicked();
 	}
 
-	/** #7487: the player clicks the Details' close glyph. */
+	/** #7487, #7751: the player clicks the disclosure tab while the Details show, which folds them. */
 	static void ClickCloseDetails(UAcTargetHudWidget& Hud)
 	{
-		Hud.HandleDetailsCloseClicked();
+		Hud.HandleDetailsToggleClicked();
 	}
 };
 

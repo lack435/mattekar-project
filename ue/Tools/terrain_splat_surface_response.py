@@ -9,22 +9,33 @@ from import_assets_materials import (
     WATER_FOAM_BUBBLE_HLSL,
     WATER_FOAM_COLOR,
     WATER_FOAM_NOISE_HLSL,
+    WATER_FRESH_BREEZE_HLSL,
+    WATER_RAIN_SPLASH_HLSL,
+    WATER_SWAMP_FROTH_COLOR,
     _expr,
     _matte,
     _static_switch,
 )
-from terrain_splat_water import TerrainBaker_WaterTypeLast, type_range_mask
 
 
 WATER_FOAM_TERRAIN_GAIN = 3.0
 
-# Classic-water foam: the fresh-water types (0x10 running, 0x11 standing) keep this fraction of
-# the sea types' strength (0x12..0x14), matching the recipe ordering on the dedicated side.
-WATER_CLASSIC_FOAM_FRESH_STRENGTH = 0.6
+# Issue #7686: seafoam belongs only to coastal sea types (0x12..0x14). Fresh inland water
+# (0x10/0x11/0x16) gets zero white surf foam and instead uses wet-bank darkening and, where
+# marshy, subtle organic olive-tan shoreline scum.
+WATER_CLASSIC_FOAM_FRESH_STRENGTH = 0.0
+
+
+def _split_pin(source):
+    return source if isinstance(source, tuple) else (source, "")
 
 
 def build_surface_response(mat, mf_obj, *, wmask, base_idx, over_idx, over_w, final, final_weather,
-                           water_mask, dedicated_fraction, puddle_affinity, skyopen, snow_depth,
+                           water_mask, dedicated_fraction, sea_mask, marsh_tint, water_flow,
+                           wet_bank_rim, film_rough_add, swamp_mat, swamp_mat_cover, wading_wake,
+                           water_boundary, water_flow_valid,
+                           water_clock, water_wind, water_rain, water_reduced,
+                           puddle_affinity, skyopen, snow_depth,
                            town_ground, bedrock_mask, bedrock_normal, bedrock_surface,
                            volcanic_dry_specular, volcanic_snow_retention):
     """Connect mat's BaseColor / Roughness / Specular / Normal through MF_AcSurfaceWeather (mf_obj),
@@ -53,7 +64,15 @@ def build_surface_response(mat, mf_obj, *, wmask, base_idx, over_idx, over_w, fi
                     f"failed to connect terrain weather output {output_name}")
 
         r_dry = _expr(mat, unreal.MaterialExpressionConstant, 940, 180); r_dry.set_editor_property("r", 1.0)
-        connect_weather_input(final_weather, "", "BaseColor")
+        fw_node, fw_pin = _split_pin(final_weather)
+        wm_node, wm_pin = _split_pin(water_mask)
+        mt_node, mt_pin = _split_pin(marsh_tint)
+        fl_node, fl_pin = _split_pin(water_flow)
+        wr_node, wr_pin = _split_pin(wet_bank_rim)
+        fr_node, fr_pin = _split_pin(film_rough_add)
+        sm_node, sm_pin = _split_pin(swamp_mat)
+        sc_node, sc_pin = _split_pin(swamp_mat_cover)
+        connect_weather_input(fw_node, fw_pin, "BaseColor")
         dry_roughness = r_dry
         if bedrock_mask is not None:
             bedrock_roughness = _expr(mat, unreal.MaterialExpressionComponentMask, 920, 610)
@@ -67,9 +86,17 @@ def build_surface_response(mat, mf_obj, *, wmask, base_idx, over_idx, over_w, fi
             MEL.connect_material_expressions(bedrock_roughness, "", dry_roughness, "B")
             MEL.connect_material_expressions(bedrock_mask, "", dry_roughness, "Alpha")
         dry_roughness = holtburg_ground_material.roughness(mat, _expr, dry_roughness, town_ground)
+        # Issue #7686: capillary wet-bank rim lowers bank roughness even in dry weather.
+        wet_rim_rough_val = _expr(mat, unreal.MaterialExpressionConstant, 960, 660)
+        wet_rim_rough_val.set_editor_property("r", 0.20)
+        wet_rim_rough = _expr(mat, unreal.MaterialExpressionLinearInterpolate, 1080, 660)
+        MEL.connect_material_expressions(dry_roughness, "", wet_rim_rough, "A")
+        MEL.connect_material_expressions(wet_rim_rough_val, "", wet_rim_rough, "B")
+        MEL.connect_material_expressions(wr_node, wr_pin, wet_rim_rough, "Alpha")
+        dry_roughness = wet_rim_rough
         connect_weather_input(dry_roughness, "", "Roughness")
         connect_weather_input(skyopen, "", "SkyOpen")
-        connect_weather_input(water_mask, "", "WaterMask")
+        connect_weather_input(wm_node, wm_pin, "WaterMask")
         connect_weather_input(puddle_affinity, "", "PuddleAffinity")
         puddles_on = _expr(mat, unreal.MaterialExpressionConstant, 940, 240); puddles_on.set_editor_property("r", 1.0)
         puddles_off = _expr(mat, unreal.MaterialExpressionConstant, 940, 280); puddles_off.set_editor_property("r", 0.0)
@@ -131,30 +158,15 @@ def build_surface_response(mat, mf_obj, *, wmask, base_idx, over_idx, over_w, fi
         out_specular = _static_switch(
             mat, "SurfaceTierEnabled", dry_specular, dry_specular, 1400, 240)
         out_normal = _static_switch(mat, "SurfaceTierEnabled", dry_normal, dry_normal, 1400, 360)
-        # Issue #1119: shore foam on CLASSIC terrain water. The dedicated surface's foam can only
-        # reach the edge of the reconstructed mesh, and since #1157/#1158 the visible waterline is
-        # usually classic water (every sea/standing-water band, the #1102 fringe, a tile that ends
-        # inside a body) -- so the real shore was bare. This term whitens the weather function's
-        # BaseColor over the same world-anchored shoreline mask the function uses for its shallow
-        # edge (4 * W * (1 - W) of the water blend weight), broken up by the shared foam noise.
-        # ONE foam owner per shoreline: it is suppressed within reach of a dedicated tile (the
-        # blurred ownership coverage C > ~0, which is 0 on a classic-only landblock), so it never
-        # doubles the dedicated band and never sits under the dithered fringe (bright foam under
-        # thinning dark water is the static-lattice case the #1102 notes record). Per-type
-        # strength stands in for the dedicated side's per-class recipe: the sea types 0x12..0x14
-        # get the full band, the fresh types 0x10/0x11 WATER_CLASSIC_FOAM_FRESH_STRENGTH of it.
-        # WaterClassicFoamStrength 0 removes it for A/B.
-        base_sea = type_range_mask(mat, base_idx, 0x12, TerrainBaker_WaterTypeLast, 1140)
-        over_sea = type_range_mask(mat, over_idx, 0x12, TerrainBaker_WaterTypeLast, 1240)
-        ground_sea = _expr(mat, unreal.MaterialExpressionLinearInterpolate, 920, 1180)
-        MEL.connect_material_expressions(base_sea, "", ground_sea, "A")
-        MEL.connect_material_expressions(over_sea, "", ground_sea, "B")
-        MEL.connect_material_expressions(over_w, "", ground_sea, "Alpha")
+        # Issue #1119 / #7686 / #7739: classic-water shoreline foam (coastal sea only; stagnant
+        # marshes use organic duckweed mats and wispy bank froth from terrain_splat_water) +
+        # matched fringe roughness/specular so terrain shallows hand off seamlessly to
+        # M_AcWaterSurface.
         classic_foam_strength = _expr(mat, unreal.MaterialExpressionScalarParameter, 1200, 1420)
         classic_foam_strength.set_editor_property("parameter_name", "WaterClassicFoamStrength")
         classic_foam_strength.set_editor_property("default_value", 1.0)
         terrain_foam = _expr(mat, unreal.MaterialExpressionCustom, 1300, 1420)
-        terrain_foam.set_editor_property("description", "Issue #1119 classic-water shore foam")
+        terrain_foam.set_editor_property("description", "Issue #7686 classic-water sea foam")
         terrain_foam.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT1)
         terrain_foam_inputs = []
         for input_name in ("WaterMask", "SeaMask", "Coverage", "AbsXY", "Strength", "Time"):
@@ -162,57 +174,106 @@ def build_surface_response(mat, mf_obj, *, wmask, base_idx, over_idx, over_w, fi
             terrain_foam_inputs.append(ci)
         terrain_foam.set_editor_property("inputs", terrain_foam_inputs)
         terrain_foam.set_editor_property("include_file_paths", [precision_field.INCLUDE])
-        # Issue #1119 round 6/7: the terrain owner carries the last strip TO the waterline, taking
-        # over from the dedicated fronts. The band is biased to the WATER side of the contour
-        # (Edge on Wt in ~[0.55, 0.9]) so it reaches up to the waterline but does not climb onto
-        # the grass. Round 7 (user, live 2026-09-04: a wash "that moves along the surface as it
-        # moves into the grass" reads wrong -- foam at the bank "would need to fade/dissolve in
-        # and out"): the band is a STATIONARY froth that BREATHES. Nothing is advected along the
-        # water->land gradient and the bubble lace does not drift (T = 0 for the shared snippet);
-        # instead each noise patch fades in and out on its own phase (`pulse` from the shared
-        # Noise), so froth appears and dissolves in place. NoDedicated suppresses only DEEP in the
-        # dedicated core (Coverage > ~0.7), not at the fringe, so the band is allowed at the
-        # waterline where the dedicated surface has faded.
         terrain_foam.set_editor_property("code", """
 float Wt = saturate(WaterMask);
-float Edge = smoothstep(0.55, 0.70, Wt) * (1.0 - smoothstep(0.90, 1.0, Wt));
+float Edge = smoothstep(0.45, 0.72, Wt) * (1.0 - smoothstep(0.88, 1.0, Wt));
 float NoDedicated = 1.0 - smoothstep(0.55, 0.85, Coverage);
 float T = 0.0;
 """ + f"""
-float TypeStrength = lerp({WATER_CLASSIC_FOAM_FRESH_STRENGTH}, 1.0, saturate(SeaMask));
+float Sea = saturate(SeaMask);
+float TypeStrength = lerp({WATER_CLASSIC_FOAM_FRESH_STRENGTH}, 1.0, Sea);
+float FoamGate = Edge * NoDedicated * TypeStrength * saturate(Strength);
+[branch] if (FoamGate <= 1e-4)
+{{
+    return 0.0;
+}}
 """ + WATER_FOAM_NOISE_HLSL + WATER_FOAM_BUBBLE_HLSL + f"""
 float patch = lerp(0.2, 1.0, smoothstep(0.34, 0.70, Noise));
 float pulse = 0.5 + 0.5 * sin(Time * 0.9 + Noise * 12.566);
 pulse = smoothstep(0.15, 0.85, pulse);
-float Foam = Edge * NoDedicated * TypeStrength * saturate(Strength) * patch * pulse * Lace;
+float Foam = FoamGate * patch * pulse * Lace;
 return saturate({WATER_FOAM_TERRAIN_GAIN} * Foam);
 """)
         terrain_foam_time = _expr(mat, unreal.MaterialExpressionTime, 1200, 1500)
-        if not (MEL.connect_material_expressions(water_mask, "", terrain_foam, "WaterMask") and
-                MEL.connect_material_expressions(ground_sea, "", terrain_foam, "SeaMask") and
+        if not (MEL.connect_material_expressions(wm_node, wm_pin, terrain_foam, "WaterMask") and
+                MEL.connect_material_expressions(sea_mask, "", terrain_foam, "SeaMask") and
                 MEL.connect_material_expressions(dedicated_fraction, "", terrain_foam, "Coverage") and
                 MEL.connect_material_expressions(wmask, "", terrain_foam, "AbsXY") and
                 MEL.connect_material_expressions(classic_foam_strength, "", terrain_foam, "Strength") and
                 MEL.connect_material_expressions(terrain_foam_time, "", terrain_foam, "Time")):
             raise RuntimeError("failed to connect classic-water shore foam")
-        terrain_foam_white = _expr(mat, unreal.MaterialExpressionConstant3Vector, 1300, 1520)
-        terrain_foam_white.set_editor_property("constant", unreal.LinearColor(*WATER_FOAM_COLOR, 1.0))
-        foamed_color = _expr(mat, unreal.MaterialExpressionLinearInterpolate, 1420, 1460)
-        connect_weather_output("BaseColor", foamed_color, "A")
-        MEL.connect_material_expressions(terrain_foam_white, "", foamed_color, "B")
-        MEL.connect_material_expressions(terrain_foam, "", foamed_color, "Alpha")
+        foamed_color = _expr(mat, unreal.MaterialExpressionCustom, 1460, 1460)
+        foamed_color.set_editor_property("description", "Issue #7686 / #7739 shore foam and biome-tinted shallow wading wake")
+        foamed_color.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+        tfc_inputs = []
+        for input_name in ("BaseCol", "ShoreFoam", "WakeFoam", "WaterMask", "Marsh"):
+            ci = unreal.CustomInput(); ci.set_editor_property("input_name", input_name)
+            tfc_inputs.append(ci)
+        foamed_color.set_editor_property("inputs", tfc_inputs)
+        foamed_color.set_editor_property("code", f"""
+float3 whiteFoam = float3({WATER_FOAM_COLOR[0]}, {WATER_FOAM_COLOR[1]}, {WATER_FOAM_COLOR[2]});
+float3 swampFroth = float3({WATER_SWAMP_FROTH_COLOR[0]}, {WATER_SWAMP_FROTH_COLOR[1]}, {WATER_SWAMP_FROTH_COLOR[2]});
+float3 wakeCol = lerp(whiteFoam, swampFroth, saturate(Marsh) * 0.78);
+float3 col = lerp(BaseCol, whiteFoam, saturate(ShoreFoam));
+return lerp(col, wakeCol, saturate(WakeFoam) * saturate(WaterMask));
+""")
+        connect_weather_output("BaseColor", foamed_color, "BaseCol")
+        if not (MEL.connect_material_expressions(terrain_foam, "", foamed_color, "ShoreFoam") and
+                MEL.connect_material_expressions(wading_wake, "Foam", foamed_color, "WakeFoam") and
+                MEL.connect_material_expressions(wm_node, wm_pin, foamed_color, "WaterMask") and
+                MEL.connect_material_expressions(mt_node, mt_pin, foamed_color, "Marsh")):
+            raise RuntimeError("failed to connect terrain shore and wading wake foam inputs")
         if not MEL.connect_material_expressions(foamed_color, "", out_color, "True"):
             raise RuntimeError("failed to connect classic-water shore foam colour")
-        connect_weather_output("Roughness", out_roughness, "True")
+        # Align terrain water-fringe roughness & specular with M_AcWaterSurface (0.075 / 0.25) so
+        # the uncut fringe meets the dedicated water sheet invisibly, while boosting specular on
+        # the wet capillary bank rim and applying matte-vs-wet duckweed contrast (issue #7739).
+        fringe_optics = _expr(mat, unreal.MaterialExpressionCustom, 1340, 220)
+        fringe_optics.set_editor_property("description", "Issue #7686 / #7739 matched water-fringe, wet-rim and swamp mat optics")
+        fringe_optics.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT1)
+        fo_spec_out = unreal.CustomOutput()
+        fo_spec_out.set_editor_property("output_name", "Specular")
+        fo_spec_out.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT1)
+        fringe_optics.set_editor_property("additional_outputs", [fo_spec_out])
+        fo_inputs = []
+        for input_name in ("RoughIn", "SpecIn", "WaterMask", "FilmRoughAdd", "WetBankRim", "MarshTint", "SwampMat"):
+            ci = unreal.CustomInput(); ci.set_editor_property("input_name", input_name)
+            fo_inputs.append(ci)
+        fringe_optics.set_editor_property("inputs", fo_inputs)
+        fringe_optics.set_editor_property("code", """
+float w = saturate(WaterMask);
+float rim = saturate(WetBankRim);
+float marsh = saturate(MarshTint);
+float swampMat = saturate(SwampMat);
+float targetRough = clamp(0.075 + saturate(FilmRoughAdd), 0.02, 0.95);
+float r = lerp(RoughIn, targetRough, w);
+r = lerp(r, 0.86, swampMat);
+float s = max(SpecIn, rim * 0.34);
+s = lerp(s, lerp(0.25, 0.16, marsh), w);
+s = lerp(s, 0.06, swampMat);
+Specular = s;
+return r;
+""")
+        connect_weather_output("Roughness", fringe_optics, "RoughIn")
+        connect_weather_output("Specular", fringe_optics, "SpecIn")
+        if not (MEL.connect_material_expressions(wm_node, wm_pin, fringe_optics, "WaterMask") and
+                MEL.connect_material_expressions(fr_node, fr_pin, fringe_optics, "FilmRoughAdd") and
+                MEL.connect_material_expressions(wr_node, wr_pin, fringe_optics, "WetBankRim") and
+                MEL.connect_material_expressions(mt_node, mt_pin, fringe_optics, "MarshTint") and
+                MEL.connect_material_expressions(sm_node, sm_pin, fringe_optics, "SwampMat")):
+            raise RuntimeError("failed to connect terrain water-fringe optics")
+        if not MEL.connect_material_expressions(fringe_optics, "", out_roughness, "True"):
+            raise RuntimeError("failed to connect terrain water-fringe roughness")
         if volcanic_dry_specular is not None:
             # Obsidian keeps its dry glass specular; damp and pooled response still win where wetter.
-            specular_with_obsidian = _expr(mat, unreal.MaterialExpressionMax, 1300, 260)
-            connect_weather_output("Specular", specular_with_obsidian, "A")
+            specular_with_obsidian = _expr(mat, unreal.MaterialExpressionMax, 1380, 260)
+            MEL.connect_material_expressions(fringe_optics, "Specular", specular_with_obsidian, "A")
             MEL.connect_material_expressions(volcanic_dry_specular, "", specular_with_obsidian, "B")
             if not MEL.connect_material_expressions(specular_with_obsidian, "", out_specular, "True"):
                 raise RuntimeError("failed to connect obsidian dry specular")
         else:
-            connect_weather_output("Specular", out_specular, "True")
+            if not MEL.connect_material_expressions(fringe_optics, "Specular", out_specular, "True"):
+                raise RuntimeError("failed to connect terrain water-fringe specular")
         normal_enabled = call
         normal_enabled_pin = "Normal"
         if bedrock_mask is not None:
@@ -251,11 +312,74 @@ return saturate({WATER_FOAM_TERRAIN_GAIN} * Foam);
             MEL.connect_material_expressions(dry_normal_mask, "", bedrock_composed, "Alpha")
             normal_enabled = bedrock_composed
             normal_enabled_pin = ""
+        # Issue #7686: apply the exact shared calm freshwater breeze ripple normal to terrain water
+        # pixels and level gentle-to-moderate pond/river terrain slopes toward world-up (keeping
+        # steep waterfalls following the mesh normal) so terrain water reflects the sky and hands
+        # off to M_AcWaterSurface with zero normal seam.
+        water_normal = _expr(mat, unreal.MaterialExpressionCustom, 1780, 520)
+        water_normal.set_editor_property("description", "Issue #7686 / #7727 / #7739 world-leveled freshwater breeze, river flow, wading wake and swamp mat normal")
+        water_normal.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+        wn_inputs = []
+        for input_name in ("NormalIn", "WaterMask", "SeaMask", "MarshTint", "Flow", "FlowField", "FlowOwner", "AbsXY", "Clock", "Wind", "Rain", "Reduced", "SwampMatCover", "WakeGrad"):
+            ci = unreal.CustomInput(); ci.set_editor_property("input_name", input_name)
+            wn_inputs.append(ci)
+        water_normal.set_editor_property("inputs", wn_inputs)
+        water_normal.set_editor_property("include_file_paths", [precision_field.INCLUDE])
+        water_normal.set_editor_property("code", """
+float w = saturate(WaterMask);
+[branch] if (w <= 1e-4) { return NormalIn; }
+float motion = lerp(1.0, 0.35, saturate(Reduced));
+float velScale = lerp(1.0, 0.4, saturate(Reduced));
+float T = Clock * velScale;
+float marsh = saturate(MarshTint) * (1.0 - saturate(SeaMask));
+float flow = saturate(Flow) * (1.0 - saturate(SeaMask));
+float3 flowField = FlowField.gba;
+float flowOwner = saturate(FlowOwner);
+""" + WATER_FRESH_BREEZE_HLSL + """
+float rainLevel = saturate(Rain);
+""" + WATER_RAIN_SPLASH_HLSL + """
+float matCover = saturate(SwampMatCover);
+float2 totalSlope = (freshSlope + rainSlope) * motion * (1.0 - matCover * 0.78) + WakeGrad;
+float3 r0 = Parameters.TangentToWorld[0];
+float3 r1 = Parameters.TangentToWorld[1];
+float3 r2 = Parameters.TangentToWorld[2];
+float3 meshN = normalize(r2);
+float levelGate = smoothstep(0.88, 0.96, saturate(meshN.z));
+float3 worldWaterN = normalize(float3(-totalSlope.x, -totalSlope.y, 1.0));
+// Exact 3x3 adjugate inverse of mul(T, TangentToWorld) = W so interpolated tangent bases
+// always reconstruct the exact world-up ripple normal with zero seam across cell edges.
+float3 c0 = cross(r1, r2);
+float3 c1 = cross(r2, r0);
+float3 c2 = cross(r0, r1);
+float det = dot(r0, c0);
+float3 tanUpN = (abs(det) > 1e-5)
+    ? normalize(float3(dot(worldWaterN, c0), dot(worldWaterN, c1), dot(worldWaterN, c2)) * (det < 0.0 ? -1.0 : 1.0))
+    : normalize(float3(dot(worldWaterN, r0), dot(worldWaterN, r1), dot(worldWaterN, meshN)));
+float3 tanSlopeN = normalize(float3(-totalSlope.x, -totalSlope.y, 1.0));
+float3 waterN = normalize(lerp(tanSlopeN, tanUpN, levelGate));
+return normalize(lerp(NormalIn, waterN, w));
+""")
         if normal_enabled is call:
-            connect_weather_output(normal_enabled_pin, out_normal, "True")
+            connect_weather_output(normal_enabled_pin, water_normal, "NormalIn")
         elif not MEL.connect_material_expressions(
-                normal_enabled, normal_enabled_pin, out_normal, "True"):
-            raise RuntimeError("failed to connect composed terrain weather normal")
+                normal_enabled, normal_enabled_pin, water_normal, "NormalIn"):
+            raise RuntimeError("failed to connect terrain normal to water breeze normal")
+        if not (MEL.connect_material_expressions(wm_node, wm_pin, water_normal, "WaterMask") and
+                MEL.connect_material_expressions(sea_mask, "", water_normal, "SeaMask") and
+                MEL.connect_material_expressions(mt_node, mt_pin, water_normal, "MarshTint") and
+                MEL.connect_material_expressions(fl_node, fl_pin, water_normal, "Flow") and
+                MEL.connect_material_expressions(water_boundary, "RGBA", water_normal, "FlowField") and
+                MEL.connect_material_expressions(water_flow_valid, "", water_normal, "FlowOwner") and
+                MEL.connect_material_expressions(wmask, "", water_normal, "AbsXY") and
+                MEL.connect_material_expressions(water_clock, "", water_normal, "Clock") and
+                MEL.connect_material_expressions(water_wind, "", water_normal, "Wind") and
+                MEL.connect_material_expressions(water_rain, "", water_normal, "Rain") and
+                MEL.connect_material_expressions(water_reduced, "", water_normal, "Reduced") and
+                MEL.connect_material_expressions(sc_node, sc_pin, water_normal, "SwampMatCover") and
+                MEL.connect_material_expressions(wading_wake, "", water_normal, "WakeGrad")):
+            raise RuntimeError("failed to connect terrain water breeze normal inputs")
+        if not MEL.connect_material_expressions(water_normal, "", out_normal, "True"):
+            raise RuntimeError("failed to connect composed terrain water normal")
         MEL.connect_material_property(out_color, "", MP.MP_BASE_COLOR)
         MEL.connect_material_property(out_roughness, "", MP.MP_ROUGHNESS)
         MEL.connect_material_property(out_specular, "", MP.MP_SPECULAR)

@@ -1,5 +1,6 @@
 #include "Kit/AcUiPage.h"
 
+#include "AcUiClassicArt.h"
 #include "AcUiPresentation.h"
 #include "Kit/AcUiKitMetrics.h"
 #include "Kit/AcUiKitStyle.h"
@@ -74,8 +75,10 @@ void UAcUiPage::SynchronizeProperties()
 
 void UAcUiPage::ApplyTheme()
 {
-	// The brush carries the colours; nothing tints it again.
-	SetBrush(AcUiKitStyle::MakePagePlate(AcUiKitStyle::ResolvePage(AcUiPresentation::IsHighContrast())));
+	// The brush carries the colours; nothing tints it again. Classic writes on its parchment (#7687).
+	const FSlateBrush* Parchment = AcUiClassicArt::FindParchment();
+	SetBrush(Parchment ? *Parchment
+		: AcUiKitStyle::MakePagePlate(AcUiKitStyle::ResolvePage(AcUiPresentation::IsHighContrast())));
 	SetBrushColor(FLinearColor::White);
 }
 

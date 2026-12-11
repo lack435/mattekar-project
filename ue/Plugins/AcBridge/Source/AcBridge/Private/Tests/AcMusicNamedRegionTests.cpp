@@ -49,12 +49,15 @@ bool FAcMusicNamedRegionTableTest::RunTest(const FString&)
 	EAcMusicNamedRegion Parsed = EAcMusicNamedRegion::None;
 	TestTrue(TEXT("Audition names parse"), ParseAcMusicNamedRegionName(TEXT("halaetanisles"), Parsed));
 	TestEqual(TEXT("to their region"), Parsed, EAcMusicNamedRegion::HalaetanIsles);
+	TestTrue(TEXT("Northern Direlands audition name parses"), ParseAcMusicNamedRegionName(TEXT("northerndirelands"), Parsed));
+	TestEqual(TEXT("to Northern Direlands"), Parsed, EAcMusicNamedRegion::NorthernDirelands);
 
 	FAcMusicNamedRegionTable Shipped;
 	if (TestTrue(TEXT("The shipped table loads"), Shipped.LoadShipped(Error)))
 	{
-		// Landblock 2F2F holds the Obsidian Plains' point (64.1S 63.8W); A9B4 is Holtburg.
+		// Landblock 2F2F holds the Obsidian Plains' point (64.1S 63.8W); 2581 is Fort Tethana; A9B4 is Holtburg.
 		TestEqual(TEXT("The shipped table knows the Obsidian Plains"), Shipped.Find(0x2F2F), EAcMusicNamedRegion::ObsidianPlains);
+		TestEqual(TEXT("The shipped table knows the Northern Direlands canyon"), Shipped.Find(0x2581), EAcMusicNamedRegion::NorthernDirelands);
 		TestEqual(TEXT("and leaves Holtburg to the terrain"), Shipped.Find(0xA9B4), EAcMusicNamedRegion::None);
 	}
 	else

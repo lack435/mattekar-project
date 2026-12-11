@@ -120,6 +120,17 @@ public:
 	FAcUiTabDropEvent& OnTabDragReleased() { return TabDragReleased; }
 	FAcUiTabIndexEvent& OnTabDragCancelled() { return TabDragCancelled; }
 
+	/**
+	 * Keep a little room above Classic's page tabs, for a strip under a title (a window frame's), so their tops do not
+	 * run into it. Off by default: a strip at its panel's top edge stands its tabs there. C++ only.
+	 */
+	void SetClassicHeadroom(bool bInHeadroom) { bClassicHeadroom = bInHeadroom; }
+	/**
+	 * Fill Classic's open tab as its closed ones are, for a strip whose tabs stand clear of any window ground (Chat's,
+	 * over the world): the open tab otherwise lets the ground behind it show. C++ only; set before the strip is built.
+	 */
+	void SetClassicFilledOpenTab(bool bInFilled) { bClassicFilledOpenTab = bInFilled; }
+
 	/** Let a tab be dragged out of the strip (off by default: a drag is then a plain press). */
 	void SetTabsDraggable(bool bInDraggable) { bTabsDraggable = bInDraggable; }
 	bool AreTabsDraggable() const { return bTabsDraggable; }
@@ -253,6 +264,8 @@ private:
 	/** SetLabels ran during that broadcast; SyncTabs runs when it returns. */
 	bool bSyncPending = false;
 	bool bTabsDraggable = false;
+	bool bClassicHeadroom = false;
+	bool bClassicFilledOpenTab = false;
 	/** The tab a drag holds, dimmed until it ends. */
 	int32 DraggedTabIndex = INDEX_NONE;
 	/** The tab a drop verdict rings (SetTabDropVerdict), and the verdict. */

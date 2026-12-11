@@ -356,12 +356,15 @@ def pack_inventory_snapshot(region, *, seq: int, player_iid: int = 0, generation
                             declared_count: int | None = None, burden: tuple = (40, 1000),
                             encumbrance: int = 0, item_capacity: int = 102,
                             container_capacity: int = 7, heritage_group: int | None = None,
-                            aetheria_bitfield: int | None = None) -> None:
+                            aetheria_bitfield: int | None = None, gender: int | None = None,
+                            pk_status: int | None = None) -> None:
     """Publish the ADR 0017 player inventory graph. complete=False with declared_count above
     len(items) is the bridge's still-enumerating publish; valid=False carries no graph. The
     extension directory is the region's (initialize_region), never rewritten here.
     heritage_group / aetheria_bitfield (v102) publish behind their KNOWN bits on a valid
-    snapshot, aetheria only with a heritage (as the bridge does); None leaves them unknown."""
+    snapshot, aetheria only with a heritage (as the bridge does); None leaves them unknown.
+    gender (1 Male, 2 Female) and pk_status (1 Non-Player Killer, 2 Player Killer, 3 Player
+    Killer Lite) (v199) publish the same way, each on its own."""
     off = ac.INVENTORY_SNAPSHOT_OFF
     size = ac.INVENTORY_SNAPSHOT_SIZE
     _check_seq(seq)
@@ -399,6 +402,11 @@ def pack_inventory_snapshot(region, *, seq: int, player_iid: int = 0, generation
         flags |= (ac.AC_INVENTORY_SNAPSHOT_HERITAGE_KNOWN |
                   ac.AC_INVENTORY_SNAPSHOT_AETHERIA_KNOWN)
         traits = (heritage_group, aetheria_bitfield or 0)
+    identity = (gender or 0, pk_status or 0) if valid else (0, 0)
+    if identity[0]:
+        flags |= ac.AC_INVENTORY_SNAPSHOT_GENDER_KNOWN
+    if identity[1]:
+        flags |= ac.AC_INVENTORY_SNAPSHOT_PLAYER_KILLER_STATUS_KNOWN
     _begin(region, off, size, seq)
     struct.pack_into(
         "<22I", region, off + 4,
@@ -407,7 +415,7 @@ def pack_inventory_snapshot(region, *, seq: int, player_iid: int = 0, generation
         burden[0], burden[1], encumbrance,
         max(item_capacity - main_items, 0), max(container_capacity - main_containers, 0),
         item_capacity, container_capacity, 0, 0, player_iid, player_iid)
-    struct.pack_into("<2I", region, off + 92, *traits)
+    struct.pack_into("<4I", region, off + 92, *traits, *identity)
     metadata = (ac.AC_INVENTORY_META_NAME | ac.AC_INVENTORY_META_WIELD |
                 ac.AC_INVENTORY_META_CAPACITY | ac.AC_INVENTORY_META_STACK |
                 ac.AC_INVENTORY_META_ICONS)

@@ -15,6 +15,7 @@
 #include "AcInventoryWidget.h"
 #include "AcInventoryWidgetParts.h"
 #include "AcUiInventoryModel.h"
+#include "AcUiWindowManager.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "Json.h"
@@ -76,6 +77,148 @@ int32 UAcInventoryDomain::GetViewIconSize(EAcInventoryView View) const
 	return ViewIconSizes[InventoryViewIndex(View)];
 }
 
+void UAcInventoryDomain::BindLayoutWindowManager(UAcUiWindowManager* WindowManager)
+{
+	if (UAcUiWindowManager* Previous = LayoutWindowManager.Get())
+	{
+		Previous->OnLayoutProfilePushed().Remove(LayoutPushedHandle);
+	}
+	LayoutPushedHandle.Reset();
+	LayoutWindowManager = WindowManager;
+	if (WindowManager != nullptr)
+	{
+		LayoutPushedHandle = WindowManager->OnLayoutProfilePushed().AddUObject(
+			this, &UAcInventoryDomain::HandleLayoutProfilePushed);
+		HandleLayoutProfilePushed();
+	}
+	else
+	{
+		ProfileItemIconSize = 0;
+		bProfileIconSizeReset = false;
+		LastLayoutProfileGid = 0u;
+		LastLayoutProfileGeneration = INDEX_NONE;
+		NotifyItemIconSizeIfChanged();
+	}
+}
+
+void UAcInventoryDomain::HandleLayoutProfilePushed()
+{
+	const UAcUiWindowManager* WindowManager = LayoutWindowManager.Get();
+	if (WindowManager == nullptr || !WindowManager->GetLayoutProfiles().IsActive())
+	{
+		ProfileItemIconSize = 0;
+		bProfileIconSizeReset = false;
+		LastLayoutProfileGid = 0u;
+		LastLayoutProfileGeneration = INDEX_NONE;
+		NotifyItemIconSizeIfChanged();
+		return;
+	}
+	const uint32 Gid = WindowManager->GetLayoutProfiles().GetGid();
+	const int32 Generation = WindowManager->GetLayoutGeneration();
+	const bool bNewCharacter = LastLayoutProfileGid != Gid;
+	const bool bSameCharacterGenerationBump = !bNewCharacter && LastLayoutProfileGid != 0u &&
+		LastLayoutProfileGeneration != INDEX_NONE && LastLayoutProfileGeneration != Generation;
+	LastLayoutProfileGid = Gid;
+	LastLayoutProfileGeneration = Generation;
+
+	FString OptionValue;
+	int32 ParsedSize = 0;
+	if (WindowManager->GetPanelOption(TEXT("Inventory"), AcInventoryWidgetParts::IconSizeOptionKey, OptionValue) &&
+		AcInventoryWidgetParts::TryParseIconSizeOption(OptionValue, ParsedSize))
+	{
+		ProfileItemIconSize = ParsedSize;
+		bProfileIconSizeReset = false;
+	}
+	else
+	{
+		ProfileItemIconSize = 0;
+		if (bSameCharacterGenerationBump)
+		{
+			bProfileIconSizeReset = true;
+		}
+		else if (bNewCharacter)
+		{
+			bProfileIconSizeReset = false;
+		}
+	}
+	NotifyItemIconSizeIfChanged();
+}
+
+int32 UAcInventoryDomain::GetItemIconSize() const
+{
+	if (ToolingItemIconSize > 0)
+	{
+		return ToolingItemIconSize;
+	}
+	if (ProfileItemIconSize > 0)
+	{
+		return ProfileItemIconSize;
+	}
+	if (bProfileIconSizeReset)
+	{
+		return AcInventoryWidgetParts::DefaultIconSize;
+	}
+	return ViewIconSizes[bOneBag ? 1 : 0];
+}
+
+void UAcInventoryDomain::SetItemIconSize(int32 Size)
+{
+	const int32 Snapped = AcInventoryWidgetParts::SnapIconSize(Size);
+	ToolingItemIconSize = 0;
+	UAcUiWindowManager* WindowManager = LayoutWindowManager.Get();
+	if (WindowManager != nullptr && WindowManager->GetLayoutProfiles().IsActive())
+	{
+		WindowManager->RecordPanelOption(TEXT("Inventory"), AcInventoryWidgetParts::IconSizeOptionKey,
+			AcInventoryWidgetParts::IconSizeOptionValue(Snapped));
+		ProfileItemIconSize = Snapped;
+		bProfileIconSizeReset = false;
+		// Clear any legacy non-default icon size from presentation-v1.json once the layout profile carries it,
+		// so choosing Medium or later reverting to the account default never falls back to a stale legacy value.
+		// Skip while an Edit HUD session is open so Cancel can still restore an unmigrated legacy size.
+		if (!FAcUiToolingLayoutScope::IsActive() &&
+			!WindowManager->GetLayoutProfiles().IsEditSessionOpen() &&
+			(ViewIconSizes[0] != AcInventoryWidgetParts::DefaultIconSize ||
+			 ViewIconSizes[1] != AcInventoryWidgetParts::DefaultIconSize ||
+			 ViewIconSizes[2] != AcInventoryWidgetParts::DefaultIconSize))
+		{
+			ViewIconSizes[0] = ViewIconSizes[1] = ViewIconSizes[2] = AcInventoryWidgetParts::DefaultIconSize;
+			SavePresentationPreferences();
+		}
+	}
+	else
+	{
+		ViewIconSizes[0] = ViewIconSizes[1] = ViewIconSizes[2] = Snapped;
+		if (!FAcUiToolingLayoutScope::IsActive())
+		{
+			SavePresentationPreferences();
+		}
+	}
+	NotifyItemIconSizeIfChanged();
+}
+
+int32 UAcInventoryDomain::SetToolingItemIconSize(int32 Index)
+{
+	ToolingItemIconSize = Index >= 0 && Index < UE_ARRAY_COUNT(AcInventoryWidgetParts::IconSteps)
+		? AcInventoryWidgetParts::IconSteps[Index] : 0;
+	NotifyItemIconSizeIfChanged();
+	return GetItemIconSize();
+}
+
+void UAcInventoryDomain::NotifyItemIconSizeIfChanged()
+{
+	const int32 Current = GetItemIconSize();
+	if (Current == LastBroadcastItemIconSize)
+	{
+		return;
+	}
+	LastBroadcastItemIconSize = Current;
+	if (InventoryWidget != nullptr)
+	{
+		InventoryWidget->RefreshPresentationPreferences();
+	}
+	ItemIconSizeChanged.Broadcast();
+}
+
 void UAcInventoryDomain::SetViewPreferences(EAcInventoryView View, EAcInventorySort Sort,
 	EAcInventoryFilter Filter, bool bListStyle, int32 IconSize)
 {
@@ -85,6 +228,7 @@ void UAcInventoryDomain::SetViewPreferences(EAcInventoryView View, EAcInventoryS
 	ViewListStyles[Index] = bListStyle;
 	ViewIconSizes[Index] = AcInventoryWidgetParts::SnapIconSize(IconSize);
 	SavePresentationPreferences();
+	NotifyItemIconSizeIfChanged();
 }
 
 void UAcInventoryDomain::SetSelectedView(EAcInventoryView View)
@@ -97,6 +241,7 @@ void UAcInventoryDomain::SetOneBag(bool bInOneBag)
 {
 	bOneBag = bInOneBag;
 	SavePresentationPreferences();
+	NotifyItemIconSizeIfChanged();
 }
 
 void UAcInventoryDomain::SetEquipmentOpen(bool bInEquipmentOpen)
@@ -170,7 +315,13 @@ void UAcInventoryDomain::DeactivatePresentationPreferenceScope()
 	bPresentationPreferencesLoadFailed = false;
 	bPresentationSaveDeferred = false;
 	NextPresentationScopeResolveSeconds = 0.0;
+	ToolingItemIconSize = 0;
+	ProfileItemIconSize = 0;
+	bProfileIconSizeReset = false;
+	LastLayoutProfileGid = 0u;
+	LastLayoutProfileGeneration = INDEX_NONE;
 	ResetPresentationPreferencesToDefaults();
+	NotifyItemIconSizeIfChanged();
 }
 
 void UAcInventoryDomain::RefreshPresentationPreferenceScope(
@@ -233,6 +384,7 @@ void UAcInventoryDomain::RefreshPresentationPreferenceScope(
 	bPresentationPreferencesLoadFailed = false;
 	ResetPresentationPreferencesToDefaults();
 	LoadPresentationPreferences();
+	NotifyItemIconSizeIfChanged();
 	if (InventoryWidget != nullptr)
 	{
 		InventoryWidget->RefreshPresentationPreferences();
@@ -406,5 +558,6 @@ void UAcInventoryDomain::ConfigurePresentationScopeForTesting(
 	{
 		LoadPresentationPreferences();
 	}
+	NotifyItemIconSizeIfChanged();
 }
 #endif

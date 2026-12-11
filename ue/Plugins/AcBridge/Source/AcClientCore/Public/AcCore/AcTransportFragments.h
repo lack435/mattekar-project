@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
+#include <utility>
 #include <vector>
 
 namespace AcCore
@@ -54,8 +56,19 @@ namespace AcCore
 			std::vector<uint8_t> Bytes;
 		};
 
+		struct FEphemeralReceipt
+		{
+			uint64_t BlobId = 0;
+			double Expiry = 0;
+		};
+
+		void ForgetCompleted(std::map<uint64_t, FEphemeralReceipt>::iterator Receipt);
+
 		// Ordinary and ephemeral identities can have the same numeric sequence key.
 		std::map<uint64_t, FPending> Pending;
+		// Completed ephemeral stamps suppress obsolete fragments without taking an incomplete slot.
+		std::map<uint64_t, FEphemeralReceipt> Completed;
+		std::set<std::pair<double, uint64_t>> CompletedExpiries;
 		size_t BufferedBytes = 0;
 	};
 }

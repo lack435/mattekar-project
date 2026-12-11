@@ -5,6 +5,7 @@
 #include "InputCoreTypes.h"
 
 struct FKeyEvent;
+class FAcOriginalViewKeymap;
 
 enum class EAcInputContext : uint8
 {
@@ -171,8 +172,8 @@ struct ACBRIDGE_API FAcInputBindingEntry
 
 /**
  * #3699: a binding preset. Modern is the catalog's defaults; Classic is retail Asheron's Call's factory keymap
- * (re/offsets/retail-keymap.md), with Mouse Look on the middle button. A preset only seeds bindings: once applied
- * they are the player's, per action. The values are persisted (UMattekarPlayerSettings::DefaultKeybindPreset).
+ * (re/offsets/retail-keymap.md), with Mouse Look on the middle button. Presets seed and reset keybind profiles.
+ * The values are persisted (UMattekarPlayerSettings::DefaultKeybindPreset).
  */
 enum class EAcInputPreset : uint8
 {
@@ -197,10 +198,11 @@ struct ACBRIDGE_API FAcInputBindingSet
 	 */
 	void ResetToPreset(EAcInputPreset Preset);
 	/**
-	 * #5940: Original View's keys (ADR 0059 section 6): retail's, which are Classic's keyboard and mouse bindings
-	 * whatever the player's preset, with the player's own gamepad bindings from PlayerBindings.
+	 * Original View uses retail's keyboard map, the player's gamepad bindings and any
+	 * toggle keys that are free in the retail map. F7 is the fallback toggle.
 	 */
-	void ResetToOriginalView(const FAcInputBindingSet& PlayerBindings);
+	void ResetToOriginalView(const FAcInputBindingSet& PlayerBindings,
+		const FAcOriginalViewKeymap* RetailKeymap = nullptr);
 	bool Equals(const FAcInputBindingSet& Other) const;
 	bool ValidateAndRepair();
 	bool TryAssign(FName ActionId, EAcInputBindingDevice Device,

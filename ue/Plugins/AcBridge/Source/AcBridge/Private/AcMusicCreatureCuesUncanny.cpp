@@ -164,7 +164,7 @@ void FAcMusicRenderer::AddAcidElementalCue(uint64 Bar, int32 Eighth, float GainS
 	const int32 Tone = Shape[Index];
 	const uint32 Swell = Variation(Bar);
 	const int32 Beats = bThreatened ? 1 + static_cast<int32>(Swell & 1u) : 2 + static_cast<int32>(Swell & 1u);
-	const float Seconds = Beats * 3 * EighthSeconds();
+	const float Seconds = Beats * 3 * NormalizedEighthSeconds();
 	const float Side = (Group & 16u) != 0 ? -0.2f : 0.2f;
 	AddVoice(ETimbre::BagpipeDrone, Tone, 0.030f * GainScale, Seconds, Side, false, ELayer::Creature, 0.0f, Seconds * 0.4f);
 	const bool bLast = Index == 3 || Shape[Index + 1] < 0;
@@ -314,7 +314,7 @@ void FAcMusicRenderer::AddToysCue(uint64 Bar, int32 Eighth, float GainScale)
 	{
 		const float Drift = 0.05f * Note * Note * (0.6f + 0.4f * ((Figure >> 16) & 15u) / 15.0f);
 		AddVoice(ETimbre::Clavisynth, Tunes[Span & 1u][Note], (0.038f - 0.004f * Note) * GainScale, 0.8f,
-			Note % 2 == 0 ? -0.25f : 0.25f, false, ELayer::Creature, EighthSeconds() * Drift);
+			Note % 2 == 0 ? -0.25f : 0.25f, false, ELayer::Creature, NormalizedEighthSeconds() * Drift);
 	}
 	if (bThreatened && Bar % 4 == 2 && Eighth == 0)
 	{

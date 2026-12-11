@@ -225,6 +225,13 @@ public:
 	 * measure ColumnWidth, with "..." after it; Text itself when it already fits.
 	 */
 	static FText ShortenNote(const FText& Text, int32 MaxLines, float ColumnWidth);
+	/**
+	 * C++ only (#7751): how a row's label and value share Room (layout units, the gap between them taken out) in a
+	 * body that fills its frame, given the widths each needs on one line: both fit, the label takes its width and the
+	 * value the rest; else whichever fits in half takes its width and the other the rest (wrapping there); else half
+	 * each. X is the label's, Y the value's; they add up to Room.
+	 */
+	static FVector2f SplitRowWidths(float Room, float LabelWidth, float ValueWidth);
 
 	//~ UWidget
 	virtual void SynchronizeProperties() override;

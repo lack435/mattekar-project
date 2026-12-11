@@ -94,6 +94,11 @@ public:
 	virtual void OnBridgeLost() override;
 
 	UAcCharacterModel* GetModel() const { return Model; }
+	/**
+	 * Who the character is, as the sheet's header shows it: the name, "Male Sho" with the current title, and the
+	 * player killer status; each part empty while nothing has said it. Read when asked, from the domains that know.
+	 */
+	struct FAcCharacterSheetIdentity GetSheetIdentity() const;
 	UAcTitleModel* GetTitleModel() const;
 	UAcHousingModel* GetHousingModel() const;
 	bool CanRequestRaise(

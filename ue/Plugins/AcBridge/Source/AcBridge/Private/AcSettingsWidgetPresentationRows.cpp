@@ -27,6 +27,44 @@
 using AcTextStyle::EAcTextRole;
 #include "MattekarSettingsSubsystem.h"
 
+static FText WeatherText(EAcWeatherQuality Value)
+{
+	switch (Value)
+	{
+	case EAcWeatherQuality::Off:
+		return NSLOCTEXT("MattekarSettings", "WeatherOff", "Off");
+	case EAcWeatherQuality::Low:
+		return NSLOCTEXT("MattekarSettings", "WeatherLow", "Low");
+	case EAcWeatherQuality::High:
+		return NSLOCTEXT("MattekarSettings", "WeatherHigh", "High");
+	case EAcWeatherQuality::Ultra:
+		return NSLOCTEXT("MattekarSettings", "WeatherUltra", "Ultra");
+	default:
+		return NSLOCTEXT("MattekarSettings", "WeatherDefault", "High");
+	}
+}
+
+static FText NightModeText(EAcNightMode Value)
+{
+	return Value == EAcNightMode::Bright
+		? NSLOCTEXT("MattekarSettings", "NightModeBright", "Bright")
+		: NSLOCTEXT("MattekarSettings", "NightModeMoody", "Moody");
+}
+
+static FText DungeonModeText(EAcDungeonMode Value)
+{
+	return Value == EAcDungeonMode::Bright
+		? NSLOCTEXT("MattekarSettings", "DungeonModeBright", "Bright")
+		: NSLOCTEXT("MattekarSettings", "DungeonModeMoody", "Moody");
+}
+
+static FText BiomeQualityText(EAcBiomeDressingQuality Value)
+{
+	return Value == EAcBiomeDressingQuality::Off
+		? NSLOCTEXT("MattekarSettings", "BiomeQualityOff", "Off")
+		: AcSettingsWidgetPrivate::QualityText(static_cast<int32>(Value) - 1);
+}
+
 static FText AudioFidelityText(EAcAudioFidelity Value)
 {
 	return Value == EAcAudioFidelity::Faithful
@@ -167,6 +205,21 @@ void UAcSettingsWidget::RefreshChoiceRows()
 		NSLOCTEXT("MattekarSettings", "WorldTooltipAnchorAccessibleDescription",
 			"Bottom Right, At Cursor, or Off. Names what is under the pointer. Apply to commit."),
 		Draft.WorldTooltipAnchor != Committed.WorldTooltipAnchor);
+	const auto ExamineSpellDescriptionsText = [](EAcExamineSpellDescriptions Value)
+	{
+		return Value == EAcExamineSpellDescriptions::UnderEachSpell
+			? NSLOCTEXT("MattekarSettings", "ExamineSpellDescriptionsUnderEachSpell", "Under Each Spell")
+			: Value == EAcExamineSpellDescriptions::Off
+				? NSLOCTEXT("MattekarSettings", "ExamineSpellDescriptionsOff", "Off")
+				: NSLOCTEXT("MattekarSettings", "ExamineSpellDescriptionsAtEnd", "At the End");
+	};
+	SetChoice(TEXT("ExamineSpellDescriptions"),
+		NSLOCTEXT("MattekarSettings", "ExamineSpellDescriptionsLabel", "Examine Spell Descriptions"),
+		ExamineSpellDescriptionsText(Draft.ExamineSpellDescriptions),
+		NSLOCTEXT("MattekarSettings", "ExamineSpellDescriptionsDefault", "At the End"),
+		NSLOCTEXT("MattekarSettings", "ExamineSpellDescriptionsAccessibleDescription",
+			"At the End, Under Each Spell, or Off. Places spell descriptions in a target's Examine details. Apply to commit."),
+		Draft.ExamineSpellDescriptions != Committed.ExamineSpellDescriptions);
 	const FText ChatFontSizes[] = {
 		NSLOCTEXT("MattekarSettings", "ChatFontTiny", "Tiny"),
 		NSLOCTEXT("MattekarSettings", "ChatFontSmall", "Small"),
@@ -216,6 +269,68 @@ void UAcSettingsWidget::RefreshChoiceRows()
 				Quality.Description, Quality.Tooltip),
 			DraftLevel != CommittedEngine.*Quality.Value);
 	}
+}
+
+void UAcSettingsWidget::RefreshEnvironmentAndUpscalerChoices(
+	const FMattekarLocalSettingsValues& Draft, const FMattekarLocalSettingsValues& Committed)
+{
+	SetChoiceRow(TEXT("NightMode"),
+		NSLOCTEXT("MattekarSettings", "NightModeLabel", "Night"),
+		NightModeText(Draft.NightMode),
+		NSLOCTEXT("MattekarSettings", "NightModeDefault", "Moody"),
+		NSLOCTEXT("MattekarSettings", "NightModeAccessibleDescription",
+			"Moody keeps nights dark and moonlit. Bright keeps the world easy to see at night."),
+		Draft.NightMode != Committed.NightMode);
+	SetChoiceRow(TEXT("DungeonMode"),
+		NSLOCTEXT("MattekarSettings", "DungeonModeLabel", "Dungeons"),
+		DungeonModeText(Draft.DungeonMode),
+		NSLOCTEXT("MattekarSettings", "DungeonModeDefault", "Moody"),
+		NSLOCTEXT("MattekarSettings", "DungeonModeAccessibleDescription",
+			"Moody keeps dungeons dark and atmospheric. Bright makes dungeons easier to see without changing the outdoors."),
+		Draft.DungeonMode != Committed.DungeonMode);
+	SetChoiceRow(TEXT("WeatherQuality"),
+		NSLOCTEXT("MattekarSettings", "WeatherEffectsLabel", "Weather Effects"),
+		WeatherText(Draft.WeatherQuality),
+		NSLOCTEXT("MattekarSettings", "WeatherEffectsDefault", "High"),
+		NSLOCTEXT("MattekarSettings", "WeatherEffectsAccessibleDescription", "Controls Mattekar-authored atmospheric weather cost and density."),
+		Draft.WeatherQuality != Committed.WeatherQuality);
+	SetChoiceRow(TEXT("BiomeDressingQuality"),
+		NSLOCTEXT("MattekarSettings", "BiomeDressingQualityLabel", "Biome Dressing"),
+		BiomeQualityText(Draft.BiomeDressingQuality),
+		NSLOCTEXT("MattekarSettings", "BiomeDressingQualityDefault", "High"),
+		NSLOCTEXT("MattekarSettings", "BiomeDressingQualityAccessibleDescription",
+			"Off, Low, Medium, High, or Ultra. Apply to commit."),
+		Draft.BiomeDressingQuality != Committed.BiomeDressingQuality);
+	SetChoiceRow(TEXT("CharacterDetail"),
+		NSLOCTEXT("MattekarSettings", "CharacterDetailLabel", "Character Detail"),
+		AcSettingsWidgetPrivate::QualityText(static_cast<int32>(Draft.CharacterDetail)),
+		NSLOCTEXT("MattekarSettings", "CharacterDetailDefault", "High"),
+		NSLOCTEXT("MattekarSettings", "CharacterDetailAccessibleDescription",
+			"Low, Medium, High, or Ultra. Apply to commit."),
+		Draft.CharacterDetail != Committed.CharacterDetail);
+	// The value names the request AND what it resolves to on this machine, so a player who
+	// picks DLSS on a GPU without it sees the fallback rather than a silent no-op.
+	const EAcUpscaler Resolved = SettingsSubsystem->ResolveUpscaler(Draft.Upscaler);
+	FText UpscalerValue = AcUpscalerPolicy::UpscalerDisplayName(Draft.Upscaler);
+	if (Draft.Upscaler == EAcUpscaler::Auto)
+	{
+		UpscalerValue = FText::Format(
+			NSLOCTEXT("MattekarSettings", "UpscalerAutoResolved", "Auto ({0})"),
+			AcUpscalerPolicy::UpscalerDisplayName(Resolved));
+	}
+	else if (Resolved != Draft.Upscaler)
+	{
+		UpscalerValue = FText::Format(
+			NSLOCTEXT("MattekarSettings", "UpscalerUnavailable", "{0} (unavailable here: {1})"),
+			AcUpscalerPolicy::UpscalerDisplayName(Draft.Upscaler),
+			AcUpscalerPolicy::UpscalerDisplayName(Resolved));
+	}
+	SetChoiceRow(TEXT("Upscaler"),
+		NSLOCTEXT("MattekarSettings", "UpscalerLabel", "Upscaler"), UpscalerValue,
+		NSLOCTEXT("MattekarSettings", "UpscalerDefault", "Auto"),
+		NSLOCTEXT("MattekarSettings", "UpscalerAccessibleDescription",
+			"Auto, DLSS, FSR, or TSR. An unavailable choice falls back to the next. Apply to commit."),
+		Draft.Upscaler != Committed.Upscaler);
 }
 
 void UAcSettingsWidget::RefreshAccessibleText()

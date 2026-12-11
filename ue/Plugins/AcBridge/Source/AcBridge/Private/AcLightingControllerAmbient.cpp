@@ -48,12 +48,12 @@ static TAutoConsoleVariable<float> CVarRemasteredPropDungeonAmbientScale(
 	TEXT("Flat SkyLight scale on authored props in a Remastered dungeon. 4 default;\n")
 	TEXT("0 removes this fill; -1 follows ac.RemasteredDungeonAmbientScale."));
 
-// Room ambient is tuned for the room; the people in it read by the room's fixtures (#4221). 8, well
+// Room ambient is tuned for the room; the people in it read by the room's fixtures (#4221). 12, well
 // under the room's 30, lets dynamic lights model occupants instead of the flat fill.
 static TAutoConsoleVariable<float> CVarCharacterDungeonAmbientScale(
-	TEXT("ac.CharacterDungeonAmbientScale"), 8.0f,
+	TEXT("ac.CharacterDungeonAmbientScale"), 12.0f,
 	TEXT("Flat SkyLight scale on characters, creatures and corpses (and what they wield or wear)\n")
-	TEXT("standing in a Remastered dungeon. 8 default; 0 removes this fill; -1 follows\n")
+	TEXT("standing in a Remastered dungeon. 12 default; 0 removes this fill; -1 follows\n")
 	TEXT("ac.DungeonAmbientScale. Room geometry and props keep their own scales; Classic keeps\n")
 	TEXT("one SkyLight for the room and its occupants, as retail did."));
 

@@ -1,7 +1,6 @@
 #pragma once
 
-#include "CoreMinimal.h"
-#include "AcInputActionCatalog.h"
+#include "AcInputBindingProfiles.h"
 #include "AcLocalSettingsScope.h"
 
 class FConfigCacheIni;
@@ -9,10 +8,10 @@ class FConfigCacheIni;
 class ACBRIDGE_API FAcInputBindingStore
 {
 public:
-	bool Load(FAcInputBindingSet& OutBindings, FString& OutWarning);
+	bool Load(FAcInputBindingProfiles& OutProfiles, FString& OutWarning);
 	/** #3699: whether the account scope Load resolved has bindings saved (Load's preset did not seed them). */
 	bool HasSavedBindings() const { return bHasSavedBindings; }
-	bool StageForSave(const FAcInputBindingSet& Bindings, FString& OutError) const;
+	bool StageForSave(const FAcInputBindingProfiles& Profiles, FString& OutError) const;
 	const FAcLocalAccountScope& GetScope() const { return Scope; }
 	FString DescribeResolvedBindings(const FAcInputBindingSet& Bindings) const;
 	/** Move Social off an older schema's shipped default (P in 1, J in 2) onto O, loaded from
@@ -30,12 +29,18 @@ private:
 
 	/**
 	 * Load's and StageForSave's work against one config section, so a test can use its own cache. An account with no
-	 * section starts from BasePreset (#3699: the machine's chosen preset); a saved one loads over Modern's defaults.
+	 * section starts from BasePreset (#3699: the machine's chosen preset).
 	 */
 	static bool LoadSection(FConfigCacheIni& Config, const FString& Section, const FString& Filename,
-		EAcInputPreset BasePreset, FAcInputBindingSet& OutBindings, FString& OutWarning);
+		EAcInputPreset BasePreset, FAcInputBindingProfiles& OutProfiles, FString& OutWarning);
+	static bool LoadNamedProfiles(FConfigCacheIni& Config, const FString& Section, const FString& Filename,
+		FAcInputBindingProfiles& OutProfiles, FString& OutWarning);
+	static void LoadBindings(FConfigCacheIni& Config, const FString& Section, const FString& Filename,
+		const FString& Prefix, int32 SchemaVersion, FAcInputBindingSet& OutBindings, FString& OutWarning);
 	static void StageSection(FConfigCacheIni& Config, const FString& Section, const FString& Filename,
-		const FAcInputBindingSet& Bindings);
+		const FAcInputBindingProfiles& Profiles);
+	static void StageBindings(FConfigCacheIni& Config, const FString& Section, const FString& Filename,
+		const FString& Prefix, const FAcInputBindingSet& Bindings);
 	static FString ConfigKey(FName ActionId, EAcInputBindingDevice Device,
 		EAcInputBindingSlot Slot);
 	FAcLocalAccountScope Scope;

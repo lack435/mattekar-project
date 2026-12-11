@@ -80,7 +80,8 @@ public sealed class UninstallEntry
         key.SetValue("UninstallString", command);
         key.SetValue("QuietUninstallString", command + " --quiet");
         key.SetValue("EstimatedSize", (int)Math.Clamp(estimatedBytes / 1024, 0, int.MaxValue), RegistryValueKind.DWord);
-        key.SetValue("NoModify", 1, RegistryValueKind.DWord);
+        key.SetValue("ModifyPath", $"{Quote(Path.Combine(full, PlayerLayout.FrontDoorName))} {StartMenuShortcut.SetupCommand}");
+        key.DeleteValue("NoModify", throwOnMissingValue: false);
         key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
         if (key.GetValue("InstallDate") is null)
         {
@@ -337,11 +338,13 @@ public static class Uninstaller
             }
         }
         RemoveShortcut(shortcut.LinkPath, shortcut.RemoveFor);
+        RemoveShortcut(shortcut.SetupLinkPath, shortcut.RemoveSetupFor);
         RemoveShortcut(shortcut.SupportLinkPath, shortcut.RemoveSupportFor);
         if (channel is not null)
         {
             StartMenuShortcut channelShortcut = shortcut.ForChannel(channel);
             RemoveShortcut(channelShortcut.LinkPath, channelShortcut.RemoveFor);
+            RemoveShortcut(channelShortcut.SetupLinkPath, channelShortcut.RemoveSetupFor);
             RemoveShortcut(channelShortcut.SupportLinkPath, channelShortcut.RemoveSupportFor);
         }
         foreach (string path in left)

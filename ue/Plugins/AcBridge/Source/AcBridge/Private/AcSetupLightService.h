@@ -224,6 +224,7 @@ private:
 	float LastSignLampScale = -1.0f;
 	bool bLastRetailShapeOn = false;
 	float LastRetailLightLevel = -1.0f;
+	float LastDungeonRetailLightLevel = -2.0f; // -1 is a valid value (follow), so seed below it
 	float LastRetailLightGamma = -1.0f;
 	float LastDungeonFlameLightDepth = -1.0f;
 	/** Advances once per UpdateSpawnedLights; a warm light is written on the ticks where its

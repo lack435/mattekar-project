@@ -45,8 +45,6 @@ THIRD_PARTY_INCLUDES_END
 
 #define LOCTEXT_NAMESPACE "MattekarHousing"
 
-/** The Inventory's Medium icon size (its default), as the loot window's and Salvage's slots are. */
-static constexpr int32 GAcHousingSlotSize = 48;
 /** Room kept for the scroll bar, so the slots never re-wrap when the bar appears. */
 static constexpr float GAcHousingScrollBarAllowance = 14.0f;
 /** Wider than any footer: a pending question takes all the width the frame gives its actions. */
@@ -117,6 +115,8 @@ void UAcHousingContextWidget::NativeConstruct()
 	{
 		InventoryDomain->OnItemIconsChanged().RemoveAll(this);
 		InventoryDomain->OnItemIconsChanged().AddUObject(this, &UAcHousingContextWidget::HandleItemIconsChanged);
+		InventoryDomain->OnItemIconSizeChanged().RemoveAll(this);
+		InventoryDomain->OnItemIconSizeChanged().AddUObject(this, &UAcHousingContextWidget::HandleItemIconSizeChanged);
 	}
 	ApplyTheme();
 	RefreshContext();
@@ -144,6 +144,7 @@ void UAcHousingContextWidget::NativeDestruct()
 	if (InventoryDomain)
 	{
 		InventoryDomain->OnItemIconsChanged().RemoveAll(this);
+		InventoryDomain->OnItemIconSizeChanged().RemoveAll(this);
 	}
 	HousingModel = nullptr;
 	InventoryDomain = nullptr;
@@ -162,10 +163,11 @@ bool UAcHousingContextWidget::NativeSettleMeasure()
 		return false;
 	}
 	bool bChanged = false;
+	const int32 SlotSize = GetSlotIconSize();
 	const FVector2D Size(Scroll.GetLocalSize());
 	if (Size.X > 0.0)
 	{
-		const float Wrap = FMath::Max(static_cast<float>(GAcHousingSlotSize), static_cast<float>(Size.X) - GAcHousingScrollBarAllowance);
+		const float Wrap = FMath::Max(static_cast<float>(SlotSize), static_cast<float>(Size.X) - GAcHousingScrollBarAllowance);
 		if (FMath::Abs(Wrap - SlotGrid->GetWrapSize()) > 0.5f)
 		{
 			SlotGrid->SetWrapSize(Wrap);
@@ -173,7 +175,7 @@ bool UAcHousingContextWidget::NativeSettleMeasure()
 		}
 	}
 	SlotViewHeight = static_cast<float>(Size.Y);
-	if (ViewColumns() != CountedColumns || ViewRows() != CountedRows)
+	if (ViewColumns() != CountedColumns || ViewRows() != CountedRows || SlotSize != CountedSlotSize)
 	{
 		ApplyEmptySlots();
 		bChanged = true;
@@ -181,16 +183,27 @@ bool UAcHousingContextWidget::NativeSettleMeasure()
 	return bChanged;
 }
 
+int32 UAcHousingContextWidget::GetSlotIconSize() const
+{
+	return InventoryDomain ? InventoryDomain->GetItemIconSize() : AcInventoryWidgetParts::DefaultIconSize;
+}
+
+void UAcHousingContextWidget::HandleItemIconSizeChanged()
+{
+	RefreshContext();
+}
+
 int32 UAcHousingContextWidget::ViewColumns() const
 {
-	return SlotGrid ? FMath::Max(1, FMath::FloorToInt32((SlotGrid->GetWrapSize() + 0.5f) / GAcHousingSlotSize)) : 1;
+	const int32 SlotSize = GetSlotIconSize();
+	return SlotGrid ? FMath::Max(1, FMath::FloorToInt32((SlotGrid->GetWrapSize() + 0.5f) / SlotSize)) : 1;
 }
 
 int32 UAcHousingContextWidget::ViewRows() const
 {
+	const int32 SlotSize = GetSlotIconSize();
 	return SlotScroll
-		? FMath::Max(0, FMath::FloorToInt32(SlotViewHeight /
-			GAcHousingSlotSize)) : 0;
+		? FMath::Max(0, FMath::FloorToInt32(SlotViewHeight / SlotSize)) : 0;
 }
 
 void UAcHousingContextWidget::HandleContextChanged()
@@ -383,7 +396,7 @@ UDragDropOperation* UAcHousingContextWidget::HandleStagedDrag(UAcUiItemSlot& Til
 	}
 	// #2009: retail's payment list gives an item back when it is dragged out (gmSlumlordUI's
 	// ItemListBeginDrag); nothing in the pack moves.
-	return UAcStagedItemDragOperation::Begin(Tile, *this, InventoryDomain, Item, GAcHousingSlotSize,
+	return UAcStagedItemDragOperation::Begin(Tile, *this, InventoryDomain, Item, GetSlotIconSize(),
 		FAcStagedItemTakeBack::CreateUObject(this, &UAcHousingContextWidget::HandleStagedTakeBack));
 }
 
@@ -849,7 +862,7 @@ void UAcHousingContextWidget::ApplyStaged()
 		}
 		UAcInventoryItemWidget* Widget = StagedPool[Index];
 		// Read-only: the item's art and its canonical tooltip; the drop and the double-click are the window's.
-		Widget->InitializeReadOnlyItem(InventoryDomain, Item, false, GAcHousingSlotSize);
+		Widget->InitializeReadOnlyItem(InventoryDomain, Item, false, GetSlotIconSize());
 		StagedWidgets.Add(Widget);
 		if (UWrapBoxSlot* ItemSlot = SlotGrid->AddChildToWrapBox(Widget))
 		{
@@ -882,8 +895,10 @@ void UAcHousingContextWidget::ApplyEmptySlots()
 		EmptySlotPool[Index]->SetDropFeedback(EAcUiItemSlotDrop::None);
 		SlotGrid->RemoveChild(EmptySlotPool[Index]);
 	}
+	const int32 SlotSize = GetSlotIconSize();
 	CountedColumns = ViewColumns();
 	CountedRows = ViewRows();
+	CountedSlotSize = SlotSize;
 	// The Inventory grid's rule (P3-20b): enough to fill the view, one more past a full one, never more
 	// than a payment holds. None while a payment is in flight.
 	const int32 Room = Domain->IsActionPending() ? 0
@@ -895,12 +910,12 @@ void UAcHousingContextWidget::ApplyEmptySlots()
 		{
 			UAcUiItemSlot* Created = WidgetTree->ConstructWidget<UAcUiItemSlot>(UAcUiItemSlot::StaticClass(),
 				*FString::Printf(TEXT("HousingPaymentEmpty%d"), Index));
-			Created->SetTileSize(GAcHousingSlotSize);
 			Created->SetDropHandler(FAcUiItemSlotDropHandler::CreateUObject(this, &UAcHousingContextWidget::HandleEmptySlotDrop));
 			UAcTooltipWidget::Apply(Created, LOCTEXT("EmptySlot", "Drag an item here to pay with it."));
 			EmptySlotPool.Add(Created);
 		}
 		UAcUiItemSlot* Cell = EmptySlotPool[Index];
+		Cell->SetTileSize(SlotSize);
 		Cell->ClearArt();
 		Cell->SetDropFeedback(EAcUiItemSlotDrop::None);
 		if (UWrapBoxSlot* CellSlot = SlotGrid->AddChildToWrapBox(Cell))
@@ -996,7 +1011,7 @@ TSharedRef<SWidget> UAcHousingContextWidget::RebuildWidget()
 		}
 		SlotGrid = Tree.ConstructWidget<UWrapBox>(UWrapBox::StaticClass(), TEXT("HousingPaymentSlots"));
 		SlotGrid->SetExplicitWrapSize(true);
-		SlotGrid->SetWrapSize(FMath::Max(static_cast<float>(GAcHousingSlotSize),
+		SlotGrid->SetWrapSize(FMath::Max(static_cast<float>(AcInventoryWidgetParts::DefaultIconSize),
 			static_cast<float>(DefaultSize.X) - 40.0f - GAcHousingScrollBarAllowance));
 		SlotGrid->SetInnerSlotPadding(FVector2D::ZeroVector);
 		SlotScroll->AddChild(SlotGrid);

@@ -14,7 +14,7 @@ class STextBlock;
  * ADR 0046 kit: a creature's or player's level in retail's framed box (the examine panel's
  * BasicCreatureExamineUI.m_levelValueText): a muted "Level" caption over the number in horn, on the inset
  * plate in a 1 px horn edge. Regular sits in the target frame's header, Compact on the world tooltip's
- * title line. SetUnknown shows "???" in muted text (retail's unknown value) for something that has a level
+ * title line, Large in the Character sheet's header. SetUnknown shows "???" in muted text (retail's unknown value) for something that has a level
  * no appraisal has given yet, so the box is there before the number arrives; a level of 0 or less collapses it.
  *
  * It shows; it takes no clicks. Repaints itself on a High Contrast, Text Scale or theme change. Name it
@@ -53,6 +53,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Mattekar|Kit|LevelFrame")
 	EAcUiLevelFrameSize GetFrameSize() const { return FrameSize; }
 
+	/** The muted caption over the number ("Level" until set; the Character sheet's says "Character level"). */
+	void SetCaption(const FText& InCaption);
+
 	/** The number as it shows (grouped by the culture). Pure. */
 	static FText FormatLevel(int32 InLevel);
 
@@ -79,12 +82,16 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Level Frame", meta = (AllowPrivateAccess = "true"))
 	EAcUiLevelFrameSize FrameSize = EAcUiLevelFrameSize::Regular;
 
+	/** Empty: "Level". */
+	FText Caption;
+
 	UPROPERTY(Transient)
 	FSlateBrush PlateBrush;
 
 	TSharedPtr<SBox> SizeBox;
 	TSharedPtr<SBorder> Plate;
 	TSharedPtr<STextBlock> CaptionBlock;
+	TSharedPtr<SBox> NumberBox;
 	TSharedPtr<STextBlock> NumberBlock;
 	FDelegateHandle PresentationRefreshHandle;
 };

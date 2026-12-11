@@ -36,6 +36,23 @@ internal static partial class Program
         @"D:\Users\player\Documents\My Games\Asheron's Call community builds\Mattekar test installs\September 2026\Mattekar",
         FsrVersion, [FsrPath], longPathsEnabled: false)!;
 
+    private static Task InstalledSetupOpensGameDataFolders() => OnUiThread(() =>
+    {
+        using TestDirectory root = new();
+        PlayerLayout.WriteCurrent(root.Path, "test", NewVersion, OldVersion);
+        string tools = Path.Combine(PlayerLayout.VersionDirectory(root.Path, NewVersion), "tools", "rendition");
+        Directory.CreateDirectory(tools);
+        File.WriteAllText(Path.Combine(tools, "dat_source_v1.py"), "");
+        PlayerLayout.WriteUpdateSettings(root.Path, new("https://example.test/", "test", true,
+            null, null, null, true, [new("retail", "Retail", @"C:\Turbine\Asheron's Call")]));
+
+        MainWindow window = new(new StartOptions { Root = root.Path, GameDataFolders = true });
+        Equal(Visibility.Visible, window.StepDatFolders.Visibility, "installed Setup opens Game data folders");
+        Equal(Visibility.Collapsed, window.StepWelcome.Visibility, "the welcome page is bypassed");
+        True(window.AddDatFolderBtn.IsEnabled, "the current version can add folders");
+        Equal("retail", (window.DatFolderList.Items[0] as PlayerDatFolder)?.Id, "shows this install's saved DAT folder");
+    });
+
     private static Task UpdateProgressFollowsContentPasses() => OnUiThread(() =>
     {
         using TestDirectory root = new();

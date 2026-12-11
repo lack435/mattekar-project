@@ -207,7 +207,7 @@ for players and [Making a UI mod](modding/getting-started-authors.md) for author
   unless it is built shell-focusable (`SetShellFocusable(true)` before it is built; refused after,
   with a warning), which only the shells do (the pre-world, the System Menu and Settings): then it takes the keyboard (Enter and Space
   press it), draws the shell focus edge (its own plate's edge, 2 px `color.text`) while it holds
-  it, sets its label at the shell's text size (a word button on the shell's larger plate), and owns `UButton`'s single-cast `OnReceivedFocus`
+  it from the keyboard (a focus a click gave it draws none, #7714), sets its label at the shell's text size (a word button on the shell's larger plate), and owns `UButton`'s single-cast `OnReceivedFocus`
   and `OnLostFocus`. C++ only: `SetShellFocusable(true, Surface)` sets its label and glyph on that text surface (#2397:
   the System Menu and Settings keep their 13 pt `Settings` surface; the one-argument form is `Shell`). A window never sets
   it (`Kit.Conformance` flags `shell_focusable_in_window`).
@@ -269,7 +269,8 @@ for players and [Making a UI mod](modding/getting-started-authors.md) for author
     "Level" caption over the number in strong horn on the inset plate in a 1 px horn edge. `SetLevel` (grouped:
     `UAcUiLevelFrame::FormatLevel`; 0 or less collapses it, so an owner sets what it knows), `SetUnknown` ("???" in
     muted text, for something that has a level not known yet) and `SetFrameSize`
-    (`EAcUiLevelFrameSize`: `Regular`, the target frame's header, or `Compact`, a tooltip's title line). It takes no
+    (`EAcUiLevelFrameSize`: `Regular`, the target frame's header, `Compact`, a tooltip's title line, or `Large`, a
+    page's header); in C++ `SetCaption` names it otherwise (the Character sheet's "Character level"). It takes no
     clicks. Name it `<Window><Control>` (`TargetLevel`).
   - `UAcUiLevelColumn` ([Kit/AcUiLevelColumn.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiLevelColumn.h)),
     "Level Column (Mattekar)", Experimental (its levels and choice are C++ only so far; one consumer, the Map's
@@ -333,7 +334,7 @@ for players and [Making a UI mod](modding/getting-started-authors.md) for author
     shell-focusable (`SetShellFocusable(true)`, C++ only, before it is built; refused after, with
     a warning), which only the pre-world shell does: then each tab takes the keyboard (Enter and
     Space select it as a click does), draws the shell focus edge (2 px `color.text`) while it
-    holds it, and sets its text at the shell's size. The strip adds no arrow keys; its owner
+    holds it from the keyboard (not after a click, #7714), and sets its text at the shell's size. The strip adds no arrow keys; its owner
     moves the focus. A window never sets it (conformance flags `shell_focusable_in_window`).
   - `UAcUiListRow` ([Kit/AcUiListRow.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiListRow.h)),
     "List Row (Mattekar)": a row of a list, in columns. `SetColumns` takes `FAcUiListColumn`s
@@ -468,7 +469,8 @@ for players and [Making a UI mod](modding/getting-started-authors.md) for author
     picks the box: `Regular` (16 units, the default) or `Large` (24, its corners, edges and check mark
     scaled with it; Settings' rows use it beside their stepper arrows); Text Scale leaves both alone.
     `SetShellFocusable` (build time; the shells only, C++ only) makes it take the keyboard and draw the
-    shell focus edge just outside itself.
+    shell focus edge just outside itself (keyboard focus only, as a button's). On Classic it draws retail's
+    gem, ringed just outside in the horn so the dark unchecked gem reads on a dark ground (#7714).
   - `UAcUiSlider` ([Kit/AcUiSlider.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiSlider.h)),
     "Slider (Mattekar)", Experimental (its first consumer is Settings): a `USlider` that paints itself
     from the theme (a `control.trackFill` track in a horn edge, `control.trackDisabledFill` when off,
@@ -502,8 +504,8 @@ for players and [Making a UI mod](modding/getting-started-authors.md) for author
     matches) with no event, and `SetPayload`'s `Key` names the section for the window. A
     collapsed section collapses its content, so tooling reports what is inside `no_geometry`
     until it is expanded. The header is the section's own control, a `Ghost` kit button that
-    reads "Trained (1,234), expanded" to a screen reader and in its tooltip: tooling reaches it as
-    `<Section>/Header` (`CharacterSectionSkillsTrained/Header`). Name a section
+    reads "Not acquired (12), expanded" to a screen reader and in its tooltip: tooling reaches it as
+    `<Section>/Header` (`CharacterSectionAugmentationsNotAcquired/Header`). Name a section
     `<Window>Section<Name>` and keep it: a window that rebuilds its content re-adds the same
     sections.
   - `UAcUiPage` ([Kit/AcUiPage.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiPage.h)),
@@ -577,8 +579,9 @@ for players and [Making a UI mod](modding/getting-started-authors.md) for author
     more; the surface asks it again at once when Ctrl is pressed or released (the Inventory's item
     tooltips add each spell's description). A C++ window that places one in a frame of a set width
     calls `SetFillsWidth(true)`: one column fills the frame, the lines wrap at its width, and a row's
-    label and value share it, each wrapping in its half (the target frame's Details, 320 wide at
-    every Text Scale). A C++ provider fitting tall content to the screen (#2238; the Inventory's
+    label and value share it, each taking what it needs while both fit on one line, else the shorter
+    keeping its width and the other wrapping in the rest (`SplitRowWidths`; the target frame's
+    Details, 320 wide at every Text Scale). A C++ provider fitting tall content to the screen (#2238; the Inventory's
     item tooltips) reads `UAcTooltipWidget::GetRichTooltipRoom(Source)` (the viewport in layout units
     less the panel's padding and a margin), measures with `UAcUiRichTooltip::MeasureLineHeight` (a
     line's height at a column measure, wrapped as Slate wraps it), `GetDefaultColumnWidth` and
@@ -600,7 +603,9 @@ for players and [Making a UI mod](modding/getting-started-authors.md) for author
   - `AcUiKitGlyphs` ([Kit/AcUiKitGlyphs.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiKitGlyphs.h)):
     C++ only, glyph labels for a `Compact` or `Icon` button beyond the stepper's own "<", ">", "-" and "+":
     `SetStepDown(Button)` and `SetStepUp(Button)` (#2228) label it with a down or an up arrow, the stepper's ">"
-    or "<" turned a quarter clockwise, for lowering or raising a value a step (the creator's Skills page). They
+    or "<" turned a quarter clockwise, for lowering or raising a value a step (the creator's Skills page);
+    `SetDisclosure(Button, bOpen)` (#7751) labels it as a drawer pull's arrow, down while what it shows is folded
+    and up while it is open (the target frame's Details). They
     match the stepper's arrows at every Text Scale; the button still needs its accessible label. Glyphs are only
     ever added.
   - `FAcUiDeferredRebuild` ([Kit/AcUiDeferredRebuild.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiDeferredRebuild.h)):
@@ -736,11 +741,10 @@ player's High Contrast setting. This is a second versioned surface beside `UAcUi
     (size x Text Scale) of 12 or more, below which the functional face is used; the prose
     face sets lore and character names; the functional face sets everything read
     mid-play. Read them through `GetThemeFont`, not `GetThemeColor`.
-  - `window.` (12): each first-party window's own accent, for its title's rule (and in the Colorful theme
-    its title and header icon): `inventory` (with the loot, Salvage and trade windows docked beside it),
-    `character`, `magic`, `social`, `vendor`, `journal`, `map`. The shipped theme sets every one to
-    `color.accent`'s value; a theme file or overlay gives each its own. At least 3:1 against the panel, 4.5:1
-    where a title is set in it.
+  - `window.` (12): each first-party window's own accent, for its title's rule, title and header icon
+    (Classic keeps its gold title and has no icon): `inventory` (with the loot, Salvage and trade windows docked beside it),
+    `character`, `magic`, `social`, `vendor`, `journal`, `map`. The shipped theme gives each its own; Classic
+    sets every one to its gold. At least 4.5:1 against the panel, as a title is set in it.
 - **Theme changes:** the engine subsystem `UAcUiThemeEvents`
   ([AcUiThemeEvents.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/AcUiThemeEvents.h);
   Blueprint: **Get Engine Subsystem**, then bind `OnThemeChanged`) fires after every
@@ -786,17 +790,27 @@ palette, by `DirectoriesToAlwaysStageAsUFS` in
   keys it does not know are expected there, so they are logged without a warning. A file with
   a lower `version` (1 or 2) loads the same way: the tokens it predates keep their built-in
   values.
-- **The player's interface theme** (Settings > Interface > Choose Theme: Mattekar, Colorful or Classic) is a
-  second file merged over `theme.json`, in the same grammar: `theme.colorful.json` or `theme.classic.json` beside
-  it (Mattekar has none). It sets only the tokens that theme changes. Colorful and Classic show retail's attribute
-  and skill icons, and Classic also draws retail's window frames over its textured ground, and its vital meters, and skins the kit's controls in
-  retail's art (bar buttons, red for a destructive one; tabs and segments; the 16-unit vertical scroll bar, its
-  width from `AcUiKitStyle::ScrollBarThickness`; check boxes; a list's selected row), all read at run time from the
-  player's own game files and kept in memory only; nothing from them is written to disk or ships. A text field, a
-  slider and a horizontal scroll bar keep the kit's drawing. A mod reads the theme in effect only through its tokens. `ac.Ui.Style 0|1|2` forces one for a
-  capture (negative, the default: the player's). Themes are a work in progress behind `ac.Ui.Themes 0|1`: by
-  default on for development builds and the test channel and off for beta and stable, where the Mattekar look shows,
-  the Settings row and the picker are gone, and a player's saved choice waits.
+- **The player's interface theme** (Settings > Interface > Choose Theme: Mattekar or Classic) is a
+  second file merged over `theme.json`, in the same grammar: `theme.classic.json` beside it (Mattekar has none).
+  It sets only the tokens that theme changes. Every theme shows attribute, vital and skill icons: the Remastered
+  ones while Interface Art is Remastered, else retail's with their black ground cleared. Mattekar sets a window's
+  title and header icon in its `window.*` colour, a buff's or drain's detail in its tone, and each vital's name in
+  its meter's colour; Classic keeps them plain. Classic also draws window frames over a textured ground, retail's vital meters, a document
+  page (`UAcUiPage`) on parchment, and skins the kit's controls in
+  retail's style (bar buttons, red for a destructive one, with a soft light of the enamel's own hue added over the middle and a gold label under the pointer; a window's title-bar controls, its close and glyph header actions, as square bar buttons centred in the title box; tabs; a segmented strip's choices as bar buttons, the chosen one held down; the 16-unit vertical scroll bar, its
+  width from `AcUiKitStyle::ScrollBarThickness`; check boxes; a list's selected row; a close control with no plate,
+  its glyph gold under the pointer). The radar takes retail's shape: a bezel ring over a dark disc with the view's
+  wedge, the compass letters on plaques riding the ring, no grid, a green plus for the player, contacts at retail's
+  size, a selection square without its corners, and the coordinates written as retail's (`42.1N,33.6E`) on a plate.
+  The frames, grounds, radar and control pieces are Mattekar's own art in retail's
+  style (`/Game/Mattekar/UI/ClassicKit`, from `ue/SourceArt/Mattekar/UI/ClassicKit`; `py -m
+  tools.interface_art.classic_kit` checks it). The vital meters, and any piece with no authored texture, are read
+  at run time from the player's own game files and kept in memory only; nothing from them is written to disk or
+  ships. `ac.Ui.ClassicArt 0` shows retail's art throughout, to compare. A text field, a
+  slider and a horizontal scroll bar keep the kit's drawing. A mod reads the theme in effect only through its tokens. `ac.Ui.Style 0|2` forces one for a
+  capture (negative, the default: the player's). Themes are available on every channel in Settings > Interface >
+  Choose Theme. Character select offers the picker once after the other first-run prompts; players using Mattekar
+  also receive a one-time hint in the world. Saved choices are respected on every channel.
 - `ac.Ui theme reload` re-reads both files and repaints every registered widget without a
   restart (fonts included, so the functional face can be switched live); `ac.Ui theme
   dump` (or `ac_ui` `action=theme op=dump`) prints every colour token's reference and

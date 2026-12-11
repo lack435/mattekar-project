@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "AcCameraBodyTestHelpers.h"
 #include "AcTownDecorationAssets.h"
+#include "AcWorldSet.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StaticMesh.h"
@@ -18,6 +19,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcTavernPrefabTest,
 
 bool FAcTavernPrefabTest::RunTest(const FString&)
 {
+	const AcWorldSet::FScopedRetailWorldForTest RetailWorld;
 	const TSharedPtr<FStreamableHandle> Prepared = UAssetManager::GetStreamableManager().RequestAsyncLoad(
 		AcTownDecorationAssets::Paths(AcTownDecorationAssets::ESet::Tavern));
 	if (!TestTrue(TEXT("Tavern dependencies requested"), Prepared.IsValid())) { return false; }

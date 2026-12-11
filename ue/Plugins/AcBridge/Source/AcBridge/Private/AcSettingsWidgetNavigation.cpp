@@ -115,6 +115,7 @@ void UAcSettingsWidget::ShowSettingsPage()
 	{
 		FocusActiveCategoryButton();
 	}
+	DismissBindingProfileName();
 	if (Shell.ActiveCategory == TEXT("Gameplay") && IsGameplayPageStale())
 	{
 		ClearSettingsRows();
@@ -339,8 +340,9 @@ bool UAcSettingsWidget::FocusDeepLinkedSetting(FName SettingId)
 	else if (SettingId == TEXT("DungeonMapRevealAll")) { Target = DungeonMapRevealAllCheckBox; }
 	else if (SettingId == TEXT("LowHealthWarningThreshold")) { Target = LowHealthWarningThresholdSlider; }
 	else if (SettingId == TEXT("AudioFidelity") || SettingId == TEXT("WorldTooltipAnchor") ||
-		SettingId == TEXT("FloatingCombatText") || SettingId == TEXT("NameplateVisibility") ||
-		SettingId == TEXT("NameplateEstimatedEffects") || SettingId == TEXT("OriginalViewChatFontSize"))
+		SettingId == TEXT("ExamineSpellDescriptions") || SettingId == TEXT("FloatingCombatText") ||
+		SettingId == TEXT("NameplateVisibility") || SettingId == TEXT("NameplateEstimatedEffects") ||
+		SettingId == TEXT("OriginalViewChatFontSize"))
 	{
 		if (TObjectPtr<UAcUiStepper>* Choice = ChoiceSteppers.Find(SettingId); Choice != nullptr && *Choice != nullptr)
 		{
@@ -409,6 +411,11 @@ bool UAcSettingsWidget::HandleShellEscape()
 	{
 		CancelBindingCapture(NSLOCTEXT(
 			"MattekarSettings", "BindingChangeCancelled", "Binding change cancelled."));
+		return true;
+	}
+	if (Shell.bShowingSettings && DismissBindingProfileName())
+	{
+		SaveBindingProfileAsButton->SetKeyboardFocus();
 		return true;
 	}
 	// #2440: Escape on the brightness calibration is Cancel: back to the page, the draft as it was.

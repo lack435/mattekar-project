@@ -205,7 +205,8 @@ static bool ParseAcMusicSampleInstrument(const FString& Name, EAcMusicSampleInst
 		{TEXT("FrameDrumSmall"), EAcMusicSampleInstrument::FrameDrumSmall},
 		{TEXT("FolkHarpLow"), EAcMusicSampleInstrument::FolkHarpLow},
 		{TEXT("CelloSectionLow"), EAcMusicSampleInstrument::CelloSectionLow},
-		{TEXT("TomMalletTuned"), EAcMusicSampleInstrument::TomMalletTuned}
+		{TEXT("TomMalletTuned"), EAcMusicSampleInstrument::TomMalletTuned},
+		{TEXT("Claps"), EAcMusicSampleInstrument::Claps}
 	};
 	for (const TPair<const TCHAR*, EAcMusicSampleInstrument>& Entry : Names)
 	{
@@ -296,6 +297,7 @@ bool IsAcMusicPercussion(EAcMusicSampleInstrument Instrument)
 	case EAcMusicSampleInstrument::TomMallet:
 	case EAcMusicSampleInstrument::CongaOpen:
 	case EAcMusicSampleInstrument::FrameDrumSmall:
+	case EAcMusicSampleInstrument::Claps:
 		return true;
 	default:
 		return false;

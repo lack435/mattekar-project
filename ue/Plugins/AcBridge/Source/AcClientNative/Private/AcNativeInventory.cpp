@@ -160,7 +160,8 @@ bool AcChangesNativeInventory(const AcCore::FInboundMessage& Message)
 		std::holds_alternative<AcCore::FPickupEvent>(Message.Payload) ||
 		std::holds_alternative<AcCore::FQualityDelta>(Message.Payload) ||
 		(Quality && Quality->Type == AcCore::EPrivateQualityType::Integer &&
-			(Quality->Key == AcInventoryHeritageProperty || Quality->Key == AcInventoryAetheriaProperty));
+			(Quality->Key == AcInventoryHeritageProperty || Quality->Key == AcInventoryAetheriaProperty ||
+				Quality->Key == AcInventoryGenderProperty || Quality->Key == AcInventoryPlayerKillerStatusProperty));
 }
 
 void FAcNativeSessionWorker::PostInventoryUseNotice(uint32 ItemId, uint32 TargetId)

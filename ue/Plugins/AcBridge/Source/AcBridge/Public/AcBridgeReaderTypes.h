@@ -405,6 +405,10 @@ struct FAcInventorySnapshotState
 	uint32 HeritageGroup = 0;
 	/** v102 STypeInt 322, raw; valid only with AC_INVENTORY_SNAPSHOT_AETHERIA_KNOWN in Flags. */
 	uint32 AetheriaBitfield = 0;
+	/** v199 STypeInt 113; valid only with AC_INVENTORY_SNAPSHOT_GENDER_KNOWN in Flags. */
+	uint32 Gender = 0;
+	/** v199 AcPlayerKillerStatus; valid only with AC_INVENTORY_SNAPSHOT_PLAYER_KILLER_STATUS_KNOWN in Flags. */
+	uint32 PlayerKillerStatus = 0;
 	TArray<FAcInventoryNodeState> Nodes;
 };
 

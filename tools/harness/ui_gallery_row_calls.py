@@ -165,6 +165,12 @@ ROW_CALLS = {
             "clicked", (), "", setup=({"action": "click", "id": "SystemMenu", "widget": "SystemSettings"},))
         for page in _SETTINGS_PAGES
     },
+    ("SystemMenu", "controls_save_profile"): RowCall(
+        "ac_ui", {"action": "click", "id": "SystemMenu", "widget": "SettingsSaveBindingProfileAs",
+                  "settle_frames": 10}, "clicked", (), "",
+        setup=({"action": "click", "id": "SystemMenu", "widget": "SystemSettings"},
+               {"action": "click", "id": "SystemMenu", "widget": "CategoryControls"},
+               {"action": "scroll", "id": "SystemMenu", "widget": "SettingsSaveBindingProfileAs"})),
     # #2317: Settings > Interface, scrolled to Reset HUD Layout, its question asked for the capture and answered
     # Keep after it (never yes: that writes the player's layout).
     ("SystemMenu", "layout_confirm"): RowCall(
@@ -258,7 +264,7 @@ ROW_CALLS = {
         "ac_ui", {"action": "click", "id": "Social", "widget": "SocialDisband"}, "clicked",
         ({"action": "click", "id": "Social", "widget": "SocialFellowshipPrompt/Cancel"},), "clicked"),
     # The search and selection are the sheet's own state (never saved while the gallery runs):
-    # the row puts the search back on Summary, which holds no selection.
+    # the row puts the search back on tab 0 (retail's Character Information, shown as Attributes), which selects nothing.
     ("CharacterSheet", "search"): RowCall(
         "ac_character", {"action": "configure", "tab": 2, "search": "a", "visible": True}, "accepted=1",
         ({"action": "configure", "tab": 0, "search": "", "visible": True},), "accepted=1"),
@@ -288,6 +294,14 @@ ROW_CALLS = {
         "scrolled",
         setup=({"action": "focus", "id": "Chat"},
                {"action": "scroll", "id": "CharacterSheet", "widget": "CharacterAbandonPrompt"})),
+    # A vital selected (the sheet's own state, never saved; the panel's last row). At Text Scale 1.5 the vitals are
+    # below the fold, so the setup scrolls Health into view (Chat's focus keeps the viewport's pointer live for the
+    # click, as above) and the row scrolls the list back to its top.
+    ("CharacterSheet", "vital_selected"): RowCall(
+        "ac_ui", {"action": "click", "id": "CharacterSheet", "widget": "CharacterVitalRow1"}, "clicked",
+        ({"action": "scroll", "id": "CharacterSheet", "widget": "CharacterVitalRow1", "to": "start"},), "scrolled",
+        setup=({"action": "focus", "id": "Chat"},
+               {"action": "scroll", "id": "CharacterSheet", "widget": "CharacterVitalRow1"})),
     # The settings menu is the window's own state: its button opens it, Escape closes it (menus go
     # before Chat's entry, which the setup focuses so the viewport's pointer is live for the click).
     ("Inventory", "settings"): RowCall(

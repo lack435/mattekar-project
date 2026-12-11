@@ -11,6 +11,7 @@
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 
 #include <openssl/evp.h>
 
@@ -133,8 +134,7 @@ namespace MattekarContentBootstrapPrivate
 #if PLATFORM_WINDOWS
 	static FString NormalizeFinalPath(FString Value)
 	{
-		// A final path is extended-length (\\?\C:\... or, for a share, \\?\UNC\server\...); a
-		// trust root is a plain full path. Compare them in the plain form.
+		// Use the same spelling for drive and UNC forms returned by Win32.
 		Value.ReplaceInline(TEXT("/"), TEXT("\\"));
 		if (Value.StartsWith(TEXT("\\\\?\\UNC\\"), ESearchCase::IgnoreCase))
 		{
@@ -146,6 +146,62 @@ namespace MattekarContentBootstrapPrivate
 		}
 		while (Value.EndsWith(TEXT("\\"))) { Value.LeftChopInline(1); }
 		return Value;
+	}
+
+	static bool TryGetFinalPath(HANDLE Handle, FString& OutPath)
+	{
+		constexpr DWORD Flags = FILE_NAME_NORMALIZED | VOLUME_NAME_DOS;
+		const DWORD Required = GetFinalPathNameByHandleW(Handle, nullptr, 0, Flags);
+		if (Required == 0 || Required > MAX_int32)
+		{
+			return false;
+		}
+		TArray<TCHAR> Buffer;
+		Buffer.SetNumUninitialized(static_cast<int32>(Required));
+		const DWORD Written = GetFinalPathNameByHandleW(Handle, Buffer.GetData(), Required, Flags);
+		if (Written == 0 || Written >= Required)
+		{
+			return false;
+		}
+		OutPath = NormalizeFinalPath(FString(static_cast<int32>(Written), Buffer.GetData()));
+		return !OutPath.IsEmpty();
+	}
+
+	static bool ValidateFinalContainment(const FString& TrustRoot, HANDLE File, FString& OutError)
+	{
+		// A substituted drive or an alias above the install can give the same directory
+		// two spellings. Resolve both handles in the same namespace and keep the root open
+		// without delete sharing until the comparison is complete.
+		const HANDLE Root = CreateFileW(*ToWin32Path(TrustRoot), FILE_READ_ATTRIBUTES,
+			FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+			FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+		if (Root == INVALID_HANDLE_VALUE)
+		{
+			OutError = TEXT("containment root cannot open: ") + TrustRoot;
+			return false;
+		}
+		ON_SCOPE_EXIT { CloseHandle(Root); };
+		FILE_ATTRIBUTE_TAG_INFO Tag = {};
+		if (!GetFileInformationByHandleEx(Root, FileAttributeTagInfo, &Tag, sizeof(Tag)) ||
+			(Tag.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 ||
+			(Tag.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0)
+		{
+			OutError = TEXT("containment root is reparse-backed or not a directory: ") + TrustRoot;
+			return false;
+		}
+		FString FinalRoot;
+		FString FinalFile;
+		if (!TryGetFinalPath(Root, FinalRoot) || !TryGetFinalPath(File, FinalFile))
+		{
+			OutError = TEXT("containment final path is unavailable");
+			return false;
+		}
+		if (!FinalFile.StartsWith(FinalRoot + TEXT("\\"), ESearchCase::IgnoreCase))
+		{
+			OutError = TEXT("final handle escapes its trust root");
+			return false;
+		}
+		return true;
 	}
 
 	bool OpenContainedReadHandle(const FString& TrustRoot, const FString& Path,
@@ -165,22 +221,12 @@ namespace MattekarContentBootstrapPrivate
 			CloseHandle(OutHandle); OutHandle = INVALID_HANDLE_VALUE;
 			OutError = TEXT("contained artifact is reparse-backed or not a file: ") + Path; return false;
 		}
-		const DWORD Required = GetFinalPathNameByHandleW(
-			OutHandle, nullptr, 0, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
-		TArray<TCHAR> Buffer;
-		Buffer.SetNumUninitialized(static_cast<int32>(Required) + 1);
-		if (Required == 0 || GetFinalPathNameByHandleW(OutHandle, Buffer.GetData(), Buffer.Num(),
-				FILE_NAME_NORMALIZED | VOLUME_NAME_DOS) == 0)
+		if (!ValidateFinalContainment(TrustRoot, OutHandle, OutError))
 		{
-			CloseHandle(OutHandle); OutHandle = INVALID_HANDLE_VALUE;
-			OutError = TEXT("contained artifact final path is unavailable"); return false;
-		}
-		const FString FinalPath = NormalizeFinalPath(FString(Buffer.GetData()));
-		const FString FinalRoot = NormalizeFinalPath(FPaths::ConvertRelativePathToFull(TrustRoot));
-		if (!FinalPath.StartsWith(FinalRoot + TEXT("\\"), ESearchCase::IgnoreCase))
-		{
-			CloseHandle(OutHandle); OutHandle = INVALID_HANDLE_VALUE;
-			OutError = TEXT("artifact final handle escapes its immutable root"); return false;
+			CloseHandle(OutHandle);
+			OutHandle = INVALID_HANDLE_VALUE;
+			OutError += TEXT(": ") + Path;
+			return false;
 		}
 		return true;
 	}
@@ -194,19 +240,10 @@ namespace MattekarContentBootstrapPrivate
 		{
 			OutError = TEXT("install lock is reparse-backed"); return false;
 		}
-		const DWORD Required = GetFinalPathNameByHandleW(
-			Handle, nullptr, 0, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
-		TArray<TCHAR> Buffer; Buffer.SetNumUninitialized(static_cast<int32>(Required) + 1);
-		if (Required == 0 || GetFinalPathNameByHandleW(Handle, Buffer.GetData(), Buffer.Num(),
-				FILE_NAME_NORMALIZED | VOLUME_NAME_DOS) == 0)
+		if (!ValidateFinalContainment(TrustRoot, Handle, OutError))
 		{
-			OutError = TEXT("install lock final path is unavailable"); return false;
-		}
-		const FString FinalPath = NormalizeFinalPath(FString(Buffer.GetData()));
-		const FString FinalRoot = NormalizeFinalPath(FPaths::ConvertRelativePathToFull(TrustRoot));
-		if (!FinalPath.StartsWith(FinalRoot + TEXT("\\"), ESearchCase::IgnoreCase))
-		{
-			OutError = TEXT("install lock final handle escapes its rendition root"); return false;
+			OutError += TEXT(": ") + Path;
+			return false;
 		}
 		return true;
 	}

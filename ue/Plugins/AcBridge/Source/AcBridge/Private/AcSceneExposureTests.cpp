@@ -115,6 +115,7 @@ bool FAcDungeonExposureTest::RunTest(const FString&)
 	FExposureTestCVar Bias(TEXT("ac.AutoExposureBias"), -0.5f);
 	FExposureTestCVar DungeonRange(TEXT("ac.DungeonAutoExposureRangeEV"), -1.0f);
 	FExposureTestCVar DungeonBias(TEXT("ac.DungeonAutoExposureBias"), 999.0f);
+	FExposureTestCVar DungeonDarken(TEXT("ac.DungeonAutoExposureDarkenEV"), -99.0f);
 	FExposureTestCVar Extended(TEXT("r.DefaultFeature.AutoExposure.ExtendDefaultLuminanceRange"), 1.0f);
 	FPostProcessSettings Settings;
 	AcSceneExposure::ApplyWorld(Settings, true, EAcExposureZone::Dungeon, -5.6f, -0.25f, 0.0f);
@@ -150,7 +151,7 @@ bool FAcDungeonExposureTest::RunTest(const FString&)
 	DungeonBias.Variable->Set(std::numeric_limits<float>::quiet_NaN(), ECVF_SetByConsole);
 	DungeonRange.Variable->Set(std::numeric_limits<float>::quiet_NaN(), ECVF_SetByConsole);
 	AcSceneExposure::ApplyWorld(Settings, true, EAcExposureZone::Dungeon, -5.6f, 0.0f, 0.0f);
-	TestNearlyEqual(TEXT("invalid dungeon bias falls back to the interior default"), Settings.AutoExposureBias, -1.0f);
+	TestNearlyEqual(TEXT("invalid dungeon bias falls back to the interior default"), Settings.AutoExposureBias, 0.0f);
 	TestNearlyEqual(TEXT("invalid dungeon range falls back to the interior default"),
 		Settings.AutoExposureMinBrightness, 3.1f);
 	return true;
@@ -168,6 +169,7 @@ bool FAcSurfaceExposureTest::RunTest(const FString&)
 	FExposureTestCVar Darken(TEXT("ac.AutoExposureDarkenEV"), 0.0f);
 	FExposureTestCVar Bias(TEXT("ac.AutoExposureBias"), 0.5f);
 	FExposureTestCVar DungeonRange(TEXT("ac.DungeonAutoExposureRangeEV"), 2.0f);
+	FExposureTestCVar DungeonDarken(TEXT("ac.DungeonAutoExposureDarkenEV"), -99.0f);
 	FExposureTestCVar Extended(TEXT("r.DefaultFeature.AutoExposure.ExtendDefaultLuminanceRange"), 1.0f);
 	FPostProcessSettings Settings;
 	AcSceneExposure::ApplyWorld(Settings, true, EAcExposureZone::Surface, -5.6f, 0.0f, 0.0f);
@@ -368,19 +370,20 @@ bool FAcCellExposureTest::RunTest(const FString&)
 	FExposureTestCVar BuildingRange(TEXT("ac.BuildingAutoExposureRangeEV"), 2.5f);
 	FExposureTestCVar SurfaceBias(TEXT("ac.AutoExposureBias"), -0.5f);
 	FExposureTestCVar DungeonRange(TEXT("ac.DungeonAutoExposureRangeEV"), 2.5f);
-	FExposureTestCVar DungeonBias(TEXT("ac.DungeonAutoExposureBias"), -1.0f);
+	FExposureTestCVar DungeonBias(TEXT("ac.DungeonAutoExposureBias"), 0.0f);
+	FExposureTestCVar DungeonDarkenDefault(TEXT("ac.DungeonAutoExposureDarkenEV"), 0.5f);
 	FExposureTestCVar Extended(TEXT("r.DefaultFeature.AutoExposure.ExtendDefaultLuminanceRange"), 1.0f);
 	using AcSceneExposure::FCellExposure;
 	const FCellExposure Plain = AcSceneExposure::SettledCellExposure(EAcExposureZone::Dungeon, {}, {});
 	TestTrue(TEXT("an unprofiled dungeon cell inherits both values"), !Plain.bRoomRange && !Plain.bRoomBias);
-	TestNearlyEqual(TEXT("the dungeon's symmetric range"), Plain.BrightenEV, 2.5f);
-	TestNearlyEqual(TEXT("both ways"), Plain.DarkenEV, 2.5f);
-	TestNearlyEqual(TEXT("the dungeon's compensation"), Plain.BiasEV, -1.0f);
+	TestNearlyEqual(TEXT("the dungeon's brighten range"), Plain.BrightenEV, 2.5f);
+	TestNearlyEqual(TEXT("the dungeon's darken cap"), Plain.DarkenEV, 0.5f);
+	TestNearlyEqual(TEXT("the dungeon's compensation"), Plain.BiasEV, 0.0f);
 	// The Academy greeter: a range override, its compensation inherited.
 	const FCellExposure Greeter = AcSceneExposure::SettledCellExposure(EAcExposureZone::Dungeon, 0.5f, {});
 	TestTrue(TEXT("the greeter overrides its range only"), Greeter.bRoomRange && !Greeter.bRoomBias);
 	TestNearlyEqual(TEXT("to half a stop"), Greeter.BrightenEV, 0.5f);
-	TestNearlyEqual(TEXT("and keeps the dungeon's compensation"), Greeter.BiasEV, -1.0f);
+	TestNearlyEqual(TEXT("and keeps the dungeon's compensation"), Greeter.BiasEV, 0.0f);
 	AcSceneExposure::FRoomOffset Settled;
 	for (int32 Step = 0; Step < 100; ++Step)
 	{
@@ -578,6 +581,40 @@ bool FAcNightShadowGradeTest::RunTest(const FString&)
 	TestNearlyEqual(TEXT("invalid inputs fall back to neutral gamma"), static_cast<float>(Invalid.ColorGammaShadows.X), 1.0f);
 	TestNearlyEqual(TEXT("invalid inputs fall back to neutral local exposure"), Invalid.LocalExposureShadowContrastScale, 1.0f);
 	TestTrue(TEXT("invalid shadow max stays finite"), FMath::IsFinite(Invalid.ColorCorrectionShadowsMax));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcDungeonShadowGradeTest,
+	"Mattekar.Lighting.Exposure.DungeonShadowGrade",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcDungeonShadowGradeTest::RunTest(const FString&)
+{
+	FPostProcessSettings Moody;
+	AcSceneExposure::ApplyDungeonShadowGrade(Moody, 1.0f, 0.09f, 1.0f);
+	TestTrue(TEXT("Moody enables shadow gamma override"), Moody.bOverride_ColorGammaShadows != 0);
+	TestNearlyEqual(TEXT("Moody shadow gamma stays neutral"), static_cast<float>(Moody.ColorGammaShadows.X), 1.0f);
+	TestNearlyEqual(TEXT("Moody shadow max stays neutral"), Moody.ColorCorrectionShadowsMax, 0.09f);
+	TestNearlyEqual(TEXT("Moody local exposure shadow stays neutral"), Moody.LocalExposureShadowContrastScale, 1.0f);
+
+	FPostProcessSettings Bright;
+	AcSceneExposure::ApplyDungeonShadowGrade(Bright, 1.08f, 0.08f, 0.80f);
+	TestNearlyEqual(TEXT("Bright shadow gamma reaches target"), static_cast<float>(Bright.ColorGammaShadows.X), 1.08f);
+	TestNearlyEqual(TEXT("Bright shadow max reaches target"), Bright.ColorCorrectionShadowsMax, 0.08f);
+	TestNearlyEqual(TEXT("Bright local exposure shadow reaches target"), Bright.LocalExposureShadowContrastScale, 0.80f);
+
+	FPostProcessSettings Clamped;
+	AcSceneExposure::ApplyDungeonShadowGrade(Clamped, 9.0f, 0.0f, 0.01f);
+	TestNearlyEqual(TEXT("gamma clamps to upper bound"), static_cast<float>(Clamped.ColorGammaShadows.X), 4.0f);
+	TestNearlyEqual(TEXT("shadow max clamps to lower bound"), Clamped.ColorCorrectionShadowsMax, 0.005f);
+	TestNearlyEqual(TEXT("local exposure clamps to lower bound"), Clamped.LocalExposureShadowContrastScale, 0.1f);
+
+	const float NaN = std::numeric_limits<float>::quiet_NaN();
+	FPostProcessSettings Invalid;
+	AcSceneExposure::ApplyDungeonShadowGrade(Invalid, NaN, NaN, NaN);
+	TestNearlyEqual(TEXT("invalid inputs fall back to neutral gamma"), static_cast<float>(Invalid.ColorGammaShadows.X), 1.0f);
+	TestNearlyEqual(TEXT("invalid inputs fall back to neutral shadow max"), Invalid.ColorCorrectionShadowsMax, 0.09f);
+	TestNearlyEqual(TEXT("invalid inputs fall back to neutral local exposure"), Invalid.LocalExposureShadowContrastScale, 1.0f);
 	return true;
 }
 

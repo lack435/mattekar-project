@@ -17,6 +17,7 @@ FMattekarLocalSettingsValues FMattekarLocalSettingsValues::FromSettings(
 	Values.bDepthOfFieldEnabled = Settings.GetDepthOfFieldEnabled();
 	Values.BrightnessEV = Settings.GetBrightnessEV();
 	Values.NightMode = Settings.GetNightMode();
+	Values.DungeonMode = Settings.GetDungeonMode();
 	Values.BiomeDressingQuality = Settings.GetBiomeDressingQuality();
 	Values.WaterQuality = Settings.GetWaterQuality();
 	Values.CharacterDetail = Settings.GetCharacterDetail();
@@ -34,6 +35,7 @@ FMattekarLocalSettingsValues FMattekarLocalSettingsValues::FromSettings(
 	Values.FloatingCombatText = Settings.GetFloatingCombatText();
 	Values.bFloatingCombatTextMisses = Settings.GetFloatingCombatTextMisses();
 	Values.bItemTooltipComparison = Settings.GetItemTooltipComparison();
+	Values.ExamineSpellDescriptions = Settings.GetExamineSpellDescriptions();
 	Values.bDungeonMapRevealAll = Settings.GetDungeonMapRevealAll();
 	Values.bFloatingCombatTextHideSelfEvades = Settings.GetFloatingCombatTextHideSelfEvades();
 	Values.bFloatingCombatTextHideNoDamageTaken = Settings.GetFloatingCombatTextHideNoDamageTaken();
@@ -83,6 +85,7 @@ void FMattekarLocalSettingsValues::ApplyTo(UMattekarPlayerSettings& Settings) co
 	Settings.SetDepthOfFieldEnabled(bDepthOfFieldEnabled);
 	Settings.SetBrightnessEV(BrightnessEV);
 	Settings.SetNightMode(NightMode);
+	Settings.SetDungeonMode(DungeonMode);
 	Settings.SetBiomeDressingQuality(BiomeDressingQuality);
 	Settings.SetWaterQuality(WaterQuality);
 	Settings.SetCharacterDetail(CharacterDetail);
@@ -100,6 +103,7 @@ void FMattekarLocalSettingsValues::ApplyTo(UMattekarPlayerSettings& Settings) co
 	Settings.SetFloatingCombatText(FloatingCombatText);
 	Settings.SetFloatingCombatTextMisses(bFloatingCombatTextMisses);
 	Settings.SetItemTooltipComparison(bItemTooltipComparison);
+	Settings.SetExamineSpellDescriptions(ExamineSpellDescriptions);
 	Settings.SetDungeonMapRevealAll(bDungeonMapRevealAll);
 	Settings.SetFloatingCombatTextHideSelfEvades(bFloatingCombatTextHideSelfEvades);
 	Settings.SetFloatingCombatTextHideNoDamageTaken(bFloatingCombatTextHideNoDamageTaken);
@@ -200,13 +204,21 @@ void FMattekarLocalSettingsValues::Validate()
 	{
 		NightMode = EAcNightMode::Moody;
 	}
-	if (UiStyle != EAcUiStyle::Colorful && UiStyle != EAcUiStyle::Classic)
+	if (!StaticEnum<EAcDungeonMode>()->IsValidEnumValue(static_cast<int64>(DungeonMode)))
+	{
+		DungeonMode = EAcDungeonMode::Moody;
+	}
+	if (UiStyle != EAcUiStyle::Classic)
 	{
 		UiStyle = EAcUiStyle::Mattekar;
 	}
 	if (!StaticEnum<EAcWorldTooltipAnchor>()->IsValidEnumValue(static_cast<int64>(WorldTooltipAnchor)))
 	{
 		WorldTooltipAnchor = EAcWorldTooltipAnchor::BottomRight;
+	}
+	if (!StaticEnum<EAcExamineSpellDescriptions>()->IsValidEnumValue(static_cast<int64>(ExamineSpellDescriptions)))
+	{
+		ExamineSpellDescriptions = EAcExamineSpellDescriptions::AtEnd;
 	}
 	if (!StaticEnum<EAcFloatingCombatText>()->IsValidEnumValue(static_cast<int64>(FloatingCombatText)))
 	{
@@ -270,6 +282,7 @@ bool FMattekarLocalSettingsValues::Equals(
 		bDepthOfFieldEnabled == Other.bDepthOfFieldEnabled &&
 		FMath::IsNearlyEqual(BrightnessEV, Other.BrightnessEV) &&
 		NightMode == Other.NightMode &&
+		DungeonMode == Other.DungeonMode &&
 		BiomeDressingQuality == Other.BiomeDressingQuality &&
 		WaterQuality == Other.WaterQuality &&
 		CharacterDetail == Other.CharacterDetail &&
@@ -287,6 +300,7 @@ bool FMattekarLocalSettingsValues::Equals(
 		FloatingCombatText == Other.FloatingCombatText &&
 		bFloatingCombatTextMisses == Other.bFloatingCombatTextMisses &&
 		bItemTooltipComparison == Other.bItemTooltipComparison &&
+		ExamineSpellDescriptions == Other.ExamineSpellDescriptions &&
 		bDungeonMapRevealAll == Other.bDungeonMapRevealAll &&
 		bFloatingCombatTextHideSelfEvades == Other.bFloatingCombatTextHideSelfEvades &&
 		bFloatingCombatTextHideNoDamageTaken == Other.bFloatingCombatTextHideNoDamageTaken &&
@@ -470,7 +484,7 @@ void UAcSettingsModel::SetCommitted(const FMattekarLocalSettingsValues& Values)
 	Committed = Values;
 	Committed.Validate();
 	Draft = Committed;
-	bDirty = GetChangedGameplayOptions().Num() > 0;
+	bDirty = !DraftEngine.Equals(CommittedEngine) || bBindingDraftDirty || GetChangedGameplayOptions().Num() > 0;
 	OnSettingsChanged.Broadcast();
 }
 
@@ -480,19 +494,72 @@ void UAcSettingsModel::SetEngineCommitted(
 	CommittedEngine = Values;
 	CommittedEngine.Validate();
 	DraftEngine = CommittedEngine;
-	bDirty = !Draft.Equals(Committed) || GetChangedGameplayOptions().Num() > 0;
+	bDirty = !Draft.Equals(Committed) || bBindingDraftDirty || GetChangedGameplayOptions().Num() > 0;
 	OnSettingsChanged.Broadcast();
 }
 
 void UAcSettingsModel::SetBindingsCommitted(const FAcInputBindingSet& Values)
 {
-	CommittedBindings = Values;
+	FAcInputBindingProfiles Profiles(EAcInputPreset::Modern);
+	Profiles.EditActive() = Values;
+	SetBindingProfilesCommitted(MoveTemp(Profiles));
+}
+
+void UAcSettingsModel::SetBindingProfilesCommitted(FAcInputBindingProfiles Values)
+{
+	Values.ValidateAndRepair();
+	CommittedBindingProfiles = MoveTemp(Values);
+	DraftBindingProfiles = CommittedBindingProfiles;
 	++BindingsRevision;
-	CommittedBindings.ValidateAndRepair();
-	DraftBindings = CommittedBindings;
+	bBindingDraftDirty = false;
 	bDirty = !Draft.Equals(Committed) || !DraftEngine.Equals(CommittedEngine) ||
 		GetChangedGameplayOptions().Num() > 0;
 	OnSettingsChanged.Broadcast();
+}
+
+void UAcSettingsModel::EditDraftBindings(TFunctionRef<void(FAcInputBindingSet&)> Edit)
+{
+	Edit(DraftBindingProfiles.EditActive());
+	UpdateBindingDraftRevision();
+}
+
+void UAcSettingsModel::SelectDraftBindingProfile(int32 Index)
+{
+	if (DraftBindingProfiles.Select(Index))
+	{
+		UpdateBindingDraftRevision();
+		RefreshDirty();
+	}
+}
+
+void UAcSettingsModel::SelectDraftBindingPreset(EAcInputPreset Preset)
+{
+	if (DraftBindingProfiles.SelectPreset(Preset))
+	{
+		UpdateBindingDraftRevision();
+		RefreshDirty();
+	}
+}
+
+bool UAcSettingsModel::SaveDraftBindingProfile(FString Name)
+{
+	FText Error;
+	if (!DraftBindingProfiles.SaveAs(MoveTemp(Name), CommittedBindingProfiles, Error))
+	{
+		SetStatus(Error);
+		return false;
+	}
+	UpdateBindingDraftRevision();
+	SetStatus(FText::GetEmpty());
+	RefreshDirty();
+	return true;
+}
+
+void UAcSettingsModel::UpdateBindingDraftRevision()
+{
+	++BindingsRevision;
+	// Binding equality is only needed after binding edits, never on a graphics or audio slider drag.
+	bBindingDraftDirty = !DraftBindingProfiles.Equals(CommittedBindingProfiles);
 }
 
 int32 UAcSettingsModel::GetDraftOverallPreset() const
@@ -557,7 +624,7 @@ void UAcSettingsModel::RefreshDirty()
 {
 	Draft.Validate();
 	bDirty = !Draft.Equals(Committed) || !DraftEngine.Equals(CommittedEngine) ||
-		!DraftBindings.Equals(CommittedBindings) ||
+		bBindingDraftDirty ||
 		GetChangedGameplayOptions().Num() > 0;
 	OnSettingsChanged.Broadcast();
 }
@@ -576,7 +643,8 @@ void UAcSettingsModel::RestoreDraft()
 {
 	Draft = Committed;
 	DraftEngine = CommittedEngine;
-	DraftBindings = CommittedBindings;
+	DraftBindingProfiles = CommittedBindingProfiles;
+	bBindingDraftDirty = false;
 	++BindingsRevision;
 	if (!bGameplayApplyPending)
 	{
@@ -608,8 +676,8 @@ void UAcSettingsModel::SetDefaultsDraft()
 	DraftEngine.ResolutionScale = MattekarResolutionScale::Normalize(
 		AcUpscalerPolicy::TierResolutionPercent(2, DraftUsesVendorUpscaler()));
 	// #3699: the bindings this machine's accounts start from (the first-run prompt's preset).
-	DraftBindings.ResetToPreset(GetDefault<UMattekarPlayerSettings>()->GetDefaultKeybindPreset());
-	++BindingsRevision;
+	const EAcInputPreset Preset = GetDefault<UMattekarPlayerSettings>()->GetDefaultKeybindPreset();
+	EditDraftBindings([Preset](FAcInputBindingSet& Bindings) { Bindings.ResetToPreset(Preset); });
 	if (!bGameplayApplyPending)
 	{
 		GameplayDraft = GameplayDefaults;

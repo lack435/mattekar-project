@@ -5,8 +5,10 @@
 #include "AcJumpBar.h"
 #include "AcTextStyle.h"
 #include "AcTooltipWidget.h"
+#include "AcUiClassicArt.h"
 #include "AcUiEscape.h"
 #include "AcUiPresentation.h"
+#include "AcUiTheme.h"
 #include "AcUiWindowManager.h"
 #include "AcUiZBands.h"
 #include "Kit/AcUiButton.h"
@@ -18,6 +20,8 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/WidgetSwitcher.h"
@@ -32,8 +36,13 @@
 #include "Misc/ScopeExit.h"
 
 #include "AcHudLayoutTestViewport.h"
+#include "Kit/AcUiKitMetrics.h"
 #include "Kit/AcUiKitButton.h"
 #include "Kit/SAcUiWindowFrame.h"
+#include "Styling/CoreStyle.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
+#include "ac_bridge_protocol.h"
 
 // ADR 0046 P2 S12: the window frame and tab strip, adopted by Magic's chrome. The tests present
 // Magic on a game viewport overlay the test owns (FHudLayoutTestViewport) and paint it offscreen
@@ -433,7 +442,7 @@ bool FAcUiWindowFramePaintTest::RunTest(const FString& Parameters)
 		return true;
 	}
 
-	// Painted: the rule under the title is horn, the close glyph is not red, and a contrast
+	// Painted: the rule under the title is the Magic window's own colour (window.magic), the close glyph is not red, and a contrast
 	// toggle repaints the frame (OnPresentationRefresh). Each variant is painted under the session
 	// contrast override, never the player's setting, and the override is put back afterwards.
 	const TOptional<bool> PriorOverride = AcUiPresentation::GetHighContrastOverride();
@@ -464,9 +473,9 @@ bool FAcUiWindowFramePaintTest::RunTest(const FString& Parameters)
 		const int32 RuleY = FMath::RoundToInt(TitleBar.Top + FMath::FloorToFloat(TitleRow + 2.0f));
 		const int32 RuleX = FMath::RoundToInt((TitleBar.Left + TitleBar.Right) * 0.5f);
 		const FColor Rule = Painted.At(RuleX, RuleY);
-		const FLinearColor Horn = AcTextStyle::PaletteColor(EAcPaletteRole::Accent, bHighContrast);
-		TestTrue(FString::Printf(TEXT("%s: the rule under the title paints horn (painted %s, horn %s)"), Variant,
-			*Rule.ToHex(), *AsReadBack(Horn).ToHex()), NearlyPainted(Rule, Horn, 12));
+		const FLinearColor WindowAccent = AcUiTheme::Get().Get(TEXT("window.magic"), bHighContrast);
+		TestTrue(FString::Printf(TEXT("%s: the rule under the title paints Magic's colour (painted %s, expected %s)"),
+			Variant, *Rule.ToHex(), *AsReadBack(WindowAccent).ToHex()), NearlyPainted(Rule, WindowAccent, 12));
 		const FGeometry& CloseGeometry = Frame->GetCloseButton()->GetCachedGeometry();
 		const FVector2D CloseMin = FVector2D(CloseGeometry.GetAbsolutePosition());
 		const FVector2D CloseMax = CloseMin + FVector2D(CloseGeometry.GetAbsoluteSize());
@@ -494,6 +503,99 @@ bool FAcUiWindowFramePaintTest::RunTest(const FString& Parameters)
 		TestEqual(FString::Printf(TEXT("%s: onto the raised plate"), Variant),
 			CloseButton->GetStyle().Hovered.TintColor.GetSpecifiedColor(), Expected.CloseHoverFill);
 	}
+	return true;
+}
+
+// #7687 Classic: a window's title-bar controls (its close and its header actions) are retail's square bar buttons,
+// centred in the title box (which reaches from under the top moulding over the rule band) and clear of its right end.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcUiWindowFrameClassicTitleBarControlsTest,
+	"Mattekar.UI.WindowFrame.ClassicTitleBarControls",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcUiWindowFrameClassicTitleBarControlsTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	const TOptional<EAcUiStyle> PriorStyle = AcUiPresentation::GetUiStyleOverride();
+	ON_SCOPE_EXIT { AcUiPresentation::SetUiStyleOverride(PriorStyle); };
+	AcUiPresentation::SetUiStyleOverride(EAcUiStyle::Classic);
+	const FSlateBrush* Bar = AcUiClassicArt::FindBarButton(AcUiClassicArt::EControlState::Normal, false);
+	const AcUiClassicArt::FWindowArt* Art = AcUiClassicArt::FindWindowArt();
+	if (!Bar || !Art || !FApp::CanEverRender())
+	{
+		AddWarning(TEXT("No Classic art or renderer here: the title-bar control checks are skipped"));
+		return true;
+	}
+	FHudLayoutTestViewport Viewport;
+	UAcUiWindowManager* WindowManager = NewObject<UAcUiWindowManager>();
+	UAcMagicWidget* Magic = CreateWidget<UAcMagicWidget>(Viewport.World, UAcMagicWidget::StaticClass());
+	if (!TestNotNull(TEXT("the magic window is created"), Magic))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { Magic->RemoveFromParent(); };
+	WindowManager->Present(Magic);
+	Magic->SetMagicOpen(true);
+	UAcUiWindowFrame* Frame = Magic->GetWindowFrame();
+	// A header action as the Map's: an Icon-role button in a row, given to the built frame.
+	UHorizontalBox* Actions = NewObject<UHorizontalBox>(Frame, TEXT("KitTestHeaderActions"));
+	UAcUiButton* Action = NewObject<UAcUiButton>(Frame, TEXT("KitTestHeaderAction"));
+	Action->SetRole(EAcUiButtonRole::Icon);
+	Action->SetLabel(FText::FromString(TEXT("-")));
+	Action->SetAccessibleLabel(FText::FromString(TEXT("Zoom out")));
+	if (UHorizontalBoxSlot* ActionSlot = Actions->AddChildToHorizontalBox(Action))
+	{
+		ActionSlot->SetVerticalAlignment(VAlign_Center);
+	}
+	// And a word action, as the loot window's "Loot all": it keeps its role's plate and room.
+	UAcUiButton* Words = NewObject<UAcUiButton>(Frame, TEXT("KitTestHeaderWords"));
+	Words->SetRole(EAcUiButtonRole::Primary);
+	Words->SetLabel(FText::FromString(TEXT("Loot all")));
+	if (UHorizontalBoxSlot* WordsSlot = Actions->AddChildToHorizontalBox(Words))
+	{
+		WordsSlot->SetVerticalAlignment(VAlign_Center);
+	}
+	Frame->SetHeaderActions(Actions);
+	UAcUiButton* Close = Frame->GetCloseButton();
+	TestTrue(TEXT("the close is a title-bar control"), Close->IsTitleBarControl());
+	TestTrue(TEXT("so is a header action's button, inside its row"), Action->IsTitleBarControl());
+	PaintFrameOverlay(Viewport, false);
+	PaintFrameOverlay(Viewport, false);
+	const FGeometry& FrameGeometry = Frame->GetCachedGeometry();
+	const auto LocalRect = [&FrameGeometry](const UWidget& Widget)
+	{
+		const FGeometry& Geometry = Widget.GetCachedGeometry();
+		const FVector2D Min = FVector2D(FrameGeometry.AbsoluteToLocal(Geometry.GetAbsolutePosition()));
+		const FVector2D Max = FVector2D(FrameGeometry.AbsoluteToLocal(Geometry.GetAbsolutePosition() + Geometry.GetAbsoluteSize()));
+		return FBox2D(Min, Max);
+	};
+	const float TopHeight = static_cast<float>(Art->Pieces[static_cast<int32>(AcUiClassicArt::EFramePiece::Top)]->ImageSize.Y);
+	const float RightWidth = static_cast<float>(Art->Pieces[static_cast<int32>(AcUiClassicArt::EFramePiece::Right)]->ImageSize.X);
+	// The title box's slanted right end: its stretch margin, as the box draws it.
+	const float TitleBoxCorner = static_cast<float>(Art->TitleBar->Margin.Right * Art->TitleBar->ImageSize.X);
+	const FSlateRect TitleBar = Frame->GetTitleBarRect();
+	const float TitleBoxBottom = static_cast<float>(FrameGeometry.AbsoluteToLocal(FVector2D(TitleBar.Left, TitleBar.Bottom)).Y);
+	const float TitleBoxCentre = (TopHeight + TitleBoxBottom) * 0.5f;
+	const float FrameWidth = static_cast<float>(FrameGeometry.GetLocalSize().X);
+	for (const UAcUiButton* Control : {static_cast<const UAcUiButton*>(Close), static_cast<const UAcUiButton*>(Action)})
+	{
+		const FString Name = Control->GetName();
+		const FBox2D Rect = LocalRect(*Control);
+		TestTrue(FString::Printf(TEXT("%s draws on the bar art"), *Name),
+			Control->GetStyle().Normal.GetResourceObject() == Bar->GetResourceObject());
+		TestTrue(FString::Printf(TEXT("%s is square at the title-bar size (%s)"), *Name, *Rect.GetSize().ToString()),
+			Rect.GetSize().Equals(FVector2D(AcUiKitMetrics::TitleBarControlSize), 0.5));
+		TestTrue(FString::Printf(TEXT("%s is centred in the title box (%.1f, the box's %.1f)"), *Name, Rect.GetCenter().Y,
+			TitleBoxCentre), FMath::Abs(static_cast<float>(Rect.GetCenter().Y) - TitleBoxCentre) <= 1.0f);
+		TestTrue(FString::Printf(TEXT("%s stays clear of the box's slanted right end (%.1f, the slant from %.1f)"), *Name,
+			Rect.Max.X, FrameWidth - RightWidth - TitleBoxCorner), Rect.Max.X <= FrameWidth - RightWidth - TitleBoxCorner - 2.0f);
+	}
+	TestTrue(TEXT("the header action sits left of the close"), LocalRect(*Action).Max.X <= LocalRect(*Close).Min.X);
+	TestTrue(TEXT("Classic lights the close's middle under the pointer"), Close->HasHoverGlow());
+	TestTrue(TEXT("and a glyph header action's"), Action->HasHoverGlow());
+	TestTrue(TEXT("and a word action's bar button"), Words->HasHoverGlow());
+	const FVector2D WordsSize = LocalRect(*Words).GetSize();
+	TestTrue(FString::Printf(TEXT("a word action is not squeezed into the square (%s)"), *WordsSize.ToString()),
+		WordsSize.X > AcUiKitMetrics::TitleBarControlSize + 10.0f);
 	return true;
 }
 
@@ -910,6 +1012,184 @@ bool FAcUiTabStripRelabelTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a tab added again is a new button"), Added != nullptr && Added != Third);
 	TestEqual(TEXT("under its tooling name"), Added != nullptr ? Added->GetFName() : NAME_None, FName(TEXT("Tab2")));
 	TestFalse(TEXT("and never takes the keyboard"), Added != nullptr && Added->GetIsFocusable());
+	return true;
+}
+
+// #7752: outside Edit HUD, hovering a framed window's bottom-right resize grip shows the diagonal
+// resize cursor (NWSE) unless another open stacked window covers that point; the title bar stays
+// silent outside Edit HUD, and an active resize drag keeps the diagonal cursor query.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcUiWindowFrameResizeCursorOutsideEditHudTest,
+	"Mattekar.UI.WindowFrame.ResizeCursorOutsideEditHud",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcUiWindowFrameResizeCursorOutsideEditHudTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	if (!FApp::CanEverRender())
+	{
+		AddWarning(TEXT("No renderer: the painted resize cursor checks are skipped"));
+		return true;
+	}
+	FScopedHudLayoutLock Lock(0);
+	FHudLayoutTestViewport Viewport;
+	UAcUiWindowManager* WindowManager = NewObject<UAcUiWindowManager>();
+	UAcMagicWidget* Magic = CreateWidget<UAcMagicWidget>(Viewport.World, UAcMagicWidget::StaticClass());
+	UAcMagicWidget* Covering = CreateWidget<UAcMagicWidget>(Viewport.World, UAcMagicWidget::StaticClass());
+	if (!TestTrue(TEXT("the windows are created"), Magic != nullptr && Covering != nullptr))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		Covering->RemoveFromParent();
+		Magic->RemoveFromParent();
+	};
+	WindowManager->Present(Magic);
+	Magic->SetMagicOpen(true);
+	PaintFrameOverlay(Viewport, false);
+
+	UAcUiWindowFrame* Frame = Magic->GetWindowFrame();
+	FVector2D Title;
+	if (!TestTrue(TEXT("Magic is laid out with a frame and title bar"),
+		Frame != nullptr && Frame->FindTitleDragPoint(Title)))
+	{
+		return false;
+	}
+	const FGeometry& FrameGeometry = Frame->GetCachedGeometry();
+	const float Half = SAcUiWindowFrame::GripSize * 0.5f;
+	const FVector2D Grip = FVector2D(FrameGeometry.LocalToAbsolute(
+		FVector2D(FrameGeometry.GetLocalSize()) - FVector2D(Half, Half)));
+
+	TestEqual(TEXT("outside Edit HUD, hovering a framed window's resize grip leases NWSE"),
+		Magic->GetLayoutCursorRoleAt(Grip), static_cast<uint32>(AC_CURSOR_ROLE_RESIZE_NWSE));
+	TestEqual(TEXT("outside Edit HUD, hovering its title bar leases no move cursor"),
+		Magic->GetLayoutCursorRoleAt(Title), static_cast<uint32>(AC_CURSOR_ROLE_UNKNOWN));
+
+	// During an active resize drag outside Edit HUD, cursor query returns ResizeSouthEast.
+	const FGeometry& MagicGeometry = Magic->GetCachedGeometry();
+	const FReply Pressed = Magic->NativeOnPreviewMouseButtonDown(MagicGeometry, LeftButtonEvent(Grip, true));
+	TestTrue(TEXT("press on the grip starts a resize"), Pressed.IsEventHandled());
+	const FCursorReply DuringResize = Magic->NativeOnCursorQuery(MagicGeometry, LeftButtonEvent(Grip, true, true));
+	TestTrue(TEXT("resize drag reports ResizeSouthEast cursor"),
+		DuringResize.IsEventHandled() && DuringResize.GetCursorType() == EMouseCursor::ResizeSouthEast);
+	Magic->NativeOnMouseButtonUp(MagicGeometry, LeftButtonEvent(Grip, false));
+
+	// When a second open stacked window covers Magic's grip, Magic yields the resize cursor.
+	AddExpectedMessage(TEXT("uses a first-party panel id"), EAutomationExpectedMessageFlags::Contains, 1);
+	TestTrue(TEXT("a second framed window is presented above Magic"),
+		WindowManager->Present(Covering, EAcUiPresentSource::ModExtension));
+	Covering->SetMagicOpen(true);
+	WindowManager->ApplyStack();
+	FAcLayoutEntry CoverPlace;
+	CoverPlace.bHasAnchor = true;
+	CoverPlace.Anchor = FVector2D(Grip.X / GFramePaintWidth, Grip.Y / GFramePaintHeight);
+	Covering->ApplyLayoutEntry(&CoverPlace);
+	Covering->NativeTick(FGeometry::MakeRoot(FVector2D(GFramePaintWidth, GFramePaintHeight), FSlateLayoutTransform()), 0.0f);
+	PaintFrameOverlay(Viewport, false);
+
+	TestTrue(TEXT("the covering window sits above Magic in the stack"),
+		WindowManager->GetStackIndex(Covering) > WindowManager->GetStackIndex(Magic));
+	TestTrue(TEXT("and its frame covers Magic's grip"), Covering->IsPointerOverShownFrame(Grip));
+	TestEqual(TEXT("an occluded lower window yields the resize cursor"),
+		Magic->GetLayoutCursorRoleAt(Grip), static_cast<uint32>(AC_CURSOR_ROLE_UNKNOWN));
+	return true;
+}
+
+// Classic floating panels paint on a dark, desaturated, slightly translucent ground in normal contrast
+// and stay opaque in High Contrast; Inventory keeps its solid dark stone cave.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcUiWindowFrameClassicPanelGroundTest,
+	"Mattekar.UI.WindowFrame.ClassicPanelGround",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcUiWindowFrameClassicPanelGroundTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	const TOptional<EAcUiStyle> PriorStyle = AcUiPresentation::GetUiStyleOverride();
+	const TOptional<bool> PriorContrast = AcUiPresentation::GetHighContrastOverride();
+	IConsoleVariable* ClassicArtVar = IConsoleManager::Get().FindConsoleVariable(TEXT("ac.Ui.ClassicArt"));
+	const int32 PriorClassicArt = ClassicArtVar != nullptr ? ClassicArtVar->GetInt() : 1;
+	const EConsoleVariableFlags ClassicArtSetBy = ClassicArtVar != nullptr
+		? static_cast<EConsoleVariableFlags>(ClassicArtVar->GetFlags() & ECVF_SetByMask) : ECVF_SetByCode;
+	if (ClassicArtVar != nullptr)
+	{
+		ClassicArtVar->Set(1, ClassicArtSetBy);
+	}
+	ON_SCOPE_EXIT
+	{
+		if (ClassicArtVar != nullptr)
+		{
+			ClassicArtVar->Set(PriorClassicArt, ClassicArtSetBy);
+		}
+		AcUiPresentation::SetUiStyleOverride(PriorStyle);
+		AcUiPresentation::SetHighContrastOverride(PriorContrast);
+	};
+	AcUiPresentation::SetUiStyleOverride(EAcUiStyle::Classic);
+	const AcUiClassicArt::FWindowArt* Art = AcUiClassicArt::FindWindowArt();
+	if (!Art || !FApp::CanEverRender())
+	{
+		AddWarning(TEXT("No Classic art or renderer here: the Classic panel ground checks are skipped"));
+		return true;
+	}
+	const bool bUsingAuthoredGround = Art->Ground != nullptr && Art->Ground->GetResourceObject() != nullptr &&
+		Art->Ground->GetResourceObject()->GetName() == TEXT("T_ClassicKit_GroundEarth");
+	FHudLayoutTestViewport Viewport;
+	TSharedRef<SBorder> Backing = SNew(SBorder)
+		.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+		.BorderBackgroundColor(FLinearColor(0.0f, 1.0f, 0.0f, 1.0f));
+	UAcUiWindowFrame* Frame = NewObject<UAcUiWindowFrame>(GetTransientPackage());
+	Frame->SetTitle(FText::FromString(TEXT("Character")));
+	Frame->SetIdentityPanel(TEXT("CharacterSheet"));
+	TSharedRef<SWidget> FrameSlate = Frame->TakeWidget();
+	ON_SCOPE_EXIT { Frame->ReleaseSlateResources(true); };
+
+	Viewport.Layer->AddSlot(0)[Backing];
+	Viewport.Layer->AddSlot(1).HAlign(HAlign_Center).VAlign(VAlign_Center)
+	[
+		SNew(SBox).WidthOverride(300.0f).HeightOverride(300.0f)[FrameSlate]
+	];
+
+	const int32 MidX = GFramePaintWidth / 2;
+	const int32 MidY = GFramePaintHeight / 2;
+
+	// Standard panel over black: dark and desaturated (offscreen readback double-encodes sRGB: AsReadBack).
+	Backing->SetBorderBackgroundColor(FLinearColor::Black);
+	AcUiPresentation::SetHighContrastOverride(false);
+	const FFramePaint OverBlack = PaintFrameOverlay(Viewport, true);
+	if (!TestTrue(TEXT("over-black overlay read back"), OverBlack.IsValid()))
+	{
+		return false;
+	}
+	if (bUsingAuthoredGround)
+	{
+		const FColor DarkPixel = OverBlack.At(MidX, MidY);
+		const uint8 MaxChannel = AsReadBack(FLinearColor::FromSRGBColor(FColor(24, 24, 24))).R;
+		TestTrue(FString::Printf(TEXT("standard Classic ground over black is dark and desaturated (%s, max %u)"),
+			*DarkPixel.ToHex(), MaxChannel),
+			DarkPixel.R <= MaxChannel && DarkPixel.G <= MaxChannel && DarkPixel.B <= MaxChannel &&
+			FMath::Abs(static_cast<int32>(DarkPixel.R) - static_cast<int32>(DarkPixel.B)) <= 12);
+	}
+
+	// Standard panel over bright green in normal contrast: slightly translucent.
+	Backing->SetBorderBackgroundColor(FLinearColor(0.0f, 1.0f, 0.0f, 1.0f));
+	const FFramePaint NormalOverGreen = PaintFrameOverlay(Viewport, true);
+	const FColor Translucent = NormalOverGreen.At(MidX, MidY);
+	TestTrue(FString::Printf(TEXT("standard Classic ground lets subtle world light through in normal contrast (%s)"),
+		*Translucent.ToHex()), Translucent.G > Translucent.R + 20 && Translucent.G < 200);
+
+	// High Contrast: stays opaque over bright green.
+	AcUiPresentation::SetHighContrastOverride(true);
+	const FFramePaint HighContrastOverGreen = PaintFrameOverlay(Viewport, true);
+	const FColor OpaqueHC = HighContrastOverGreen.At(MidX, MidY);
+	TestTrue(FString::Printf(TEXT("standard Classic ground is opaque in High Contrast (%s)"), *OpaqueHC.ToHex()),
+		OpaqueHC.G <= OpaqueHC.R + 10);
+
+	// Inventory in normal contrast: stays opaque over bright green (keeps its stone cave).
+	AcUiPresentation::SetHighContrastOverride(false);
+	Frame->SetIdentityPanel(TEXT("Inventory"));
+	const FFramePaint InventoryOverGreen = PaintFrameOverlay(Viewport, true);
+	const FColor OpaqueInv = InventoryOverGreen.At(MidX, MidY);
+	TestTrue(FString::Printf(TEXT("Inventory keeps its opaque cave ground (%s)"), *OpaqueInv.ToHex()),
+		OpaqueInv.G <= OpaqueInv.R + 10);
 	return true;
 }
 

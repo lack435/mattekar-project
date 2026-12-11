@@ -50,6 +50,12 @@ struct FAcActorMirrorState
 	 *  0 = canonical, else WieldPlacementVariant's placement_id + 1. A change (equip/drop/pickup re-poses the item)
 	 *  re-resolves the mesh even when the shared cache generation has not moved. */
 	uint32 AppliedStaticMeshPlacementVariant = 0;
+	TArray<uint32> StaticPartSwaps;
+	TWeakObjectPtr<UStaticMesh> SwappedStaticMesh;
+	uint32 StaticPartSwapSetupId = 0;
+	uint32 StaticPartSwapPlacementId = 0;
+	uint64 StaticPartSwapDatGeneration = 0;
+	bool bHasSwappedStaticGeometry = false;
 	/** Anchor-first mirroring (ADR 0014 P2b amendment): the actor was spawned as an ANCHOR before its
 	 *  static mesh was resident, so per-object presentation (audio emitters, particles, decals) can
 	 *  attach from the object's first frame. The mesh component is empty (invisible) until the async
@@ -290,6 +296,7 @@ public:
 		const TWeakObjectPtr<AActor>* Found = Actors.Find(ObjectId);
 		return Found ? Found->Get() : nullptr;
 	}
+	bool HasSwappedStaticMesh(uint32 ObjectId) const;
 	AActor* FindDyingCreatureActor(uint32 ObjectId) const
 	{
 		const TWeakObjectPtr<AActor>* Found = DyingCreatureActors.Find(ObjectId);
@@ -507,6 +514,8 @@ private:
 	// loop-invariant tuning and references to the accumulators TickDomain publishes after the loop.
 	// The bool phases return false where the object loop used to continue to the next object.
 	struct FObjectTickPass;
+	bool ApplySwappedStaticMesh(AActor& Actor, const AcObject& Obj, FAcActorMirrorState& State,
+		const FObjectTickPass& Pass, bool bStaticPlacement);
 	void TickMirroredObject(const FAcAnimatedObjectPresentationFrameV1& PresentedObject, FObjectTickPass& Pass);
 	/** A new object's anchor spawn: false when the frame budget defers it or the spawn fails. */
 	bool SpawnMirroredActor(const AcObject& Obj, uint64 PublishedObjectEpoch, const FTransform& TargetTransform,

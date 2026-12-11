@@ -857,6 +857,13 @@ class _PlayerReaders:
                 (not aetheria_known and header[24] != 0)):
             errors.append("state")
         aetheria = header[24] if aetheria_known else None
+        # v199 player identity: each value behind its own bit, as the UE reader checks.
+        gender_known = bool(flags & INVENTORY_SNAPSHOT_GENDER_KNOWN)
+        pk_status_known = bool(flags & INVENTORY_SNAPSHOT_PLAYER_KILLER_STATUS_KNOWN)
+        if ((not valid and (gender_known or pk_status_known)) or
+                gender_known != (header[25] != 0) or
+                pk_status_known != (header[26] != 0)):
+            errors.append("state")
 
         nodes = []
         by_iid = {}
@@ -922,6 +929,14 @@ class _PlayerReaders:
             "heritage_group": header[23] if heritage_known else None,
             "heritage": (HERITAGE_GROUP_NAMES.get(header[23], "unknown")
                          if heritage_known else None),
+            "gender_known": gender_known,
+            "gender": header[25] if gender_known else None,
+            "gender_name": (GENDER_NAMES.get(header[25], "unknown")
+                            if gender_known else None),
+            "pk_status_known": pk_status_known,
+            "pk_status": header[26] if pk_status_known else None,
+            "pk_status_name": (PLAYER_KILLER_STATUS_NAMES.get(header[26], "unknown")
+                               if pk_status_known else None),
             "aetheria_known": aetheria_known,
             "aetheria_bitfield": aetheria,
             "aetheria_slots": None if aetheria is None else {

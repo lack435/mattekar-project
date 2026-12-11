@@ -81,6 +81,7 @@ bool FMattekarSettingsUntouchedProfileTest::RunTest(const FString&)
 		const FString Trimmed = Line.TrimStart();
 		return Trimmed.StartsWith(TEXT("WorldTooltipAnchor=")) ||
 			Trimmed.StartsWith(TEXT("bItemTooltipComparison=")) ||
+			Trimmed.StartsWith(TEXT("ExamineSpellDescriptions=")) ||
 			Trimmed.StartsWith(TEXT("bDungeonMapRevealAll=")) ||
 			Trimmed.StartsWith(TEXT("bHudLayoutLocked=")) ||
 			Trimmed.StartsWith(TEXT("FloatingCombatText=")) ||
@@ -126,6 +127,8 @@ bool FMattekarSettingsUntouchedProfileTest::RunTest(const FString&)
 	TestEqual(TEXT("missing tooltip anchor inherits Bottom Right"),
 		Settings->GetWorldTooltipAnchor(), EAcWorldTooltipAnchor::BottomRight);
 	TestFalse(TEXT("missing item comparisons inherit Off"), Settings->GetItemTooltipComparison());
+	TestEqual(TEXT("missing examine spell descriptions inherit At the End"),
+		Settings->GetExamineSpellDescriptions(), EAcExamineSpellDescriptions::AtEnd);
 	TestFalse(TEXT("missing dungeon map reveal inherits Off"), Settings->GetDungeonMapRevealAll());
 	TestTrue(TEXT("older additive HUD lock still inherits its default"), Settings->GetHudLayoutLocked());
 	TestEqual(TEXT("missing floating combat text inherits Both"),

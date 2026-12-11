@@ -12,12 +12,14 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "AcCameraBodyTestHelpers.h"
+#include "AcWorldSet.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcHoltburgTradePropsTest,
 	"Mattekar.Holtburg.TradeProps", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FAcHoltburgTradePropsTest::RunTest(const FString& Parameters)
 {
+	const AcWorldSet::FScopedRetailWorldForTest RetailWorld;
 	// Validate the payload the player actually loads, including reduced geometry.
 	TArray<AcHoltburgTradeProps::FProp> AllProps;
 	AllProps.Append(AcHoltburgTradeProps::Props, UE_ARRAY_COUNT(AcHoltburgTradeProps::Props));
@@ -136,6 +138,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcDiscardedTradePropsTest,
 
 bool FAcDiscardedTradePropsTest::RunTest(const FString& Parameters)
 {
+	const AcWorldSet::FScopedRetailWorldForTest RetailWorld;
 	UWorld* World = UWorld::CreateWorld(EWorldType::EditorPreview, false);
 	UStaticMesh* NativeMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 	// Exercise both presentation owners: the longbow used to bypass the town list globally.

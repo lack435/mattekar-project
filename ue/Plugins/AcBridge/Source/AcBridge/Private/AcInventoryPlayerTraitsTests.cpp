@@ -21,6 +21,14 @@ namespace
 		Model->ReplaceSnapshot(bValid, bValid, Flags, 1u, 1u, bValid ? 0x50000001u : 0u, 1u,
 			0, 0, 0, 0, 0, 0, 0, 0, 0, 0, {}, Heritage, Aetheria);
 	}
+
+	constexpr uint32 IdentityFlags = AC_INVENTORY_SNAPSHOT_GENDER_KNOWN | AC_INVENTORY_SNAPSHOT_PLAYER_KILLER_STATUS_KNOWN;
+
+	void ApplyIdentity(UAcUiInventoryModel* Model, bool bValid, uint32 Flags, uint32 Gender, uint32 PlayerKillerStatus)
+	{
+		Model->ReplaceSnapshot(bValid, bValid, Flags, 1u, 1u, bValid ? 0x50000001u : 0u, 1u,
+			0, 0, 0, 0, 0, 0, 0, 0, 0, 0, {}, 11u, 0u, Gender, PlayerKillerStatus);
+	}
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcInventoryPlayerTraitsTest,
@@ -74,6 +82,61 @@ bool FAcInventoryPlayerTraitsTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("reset: heritage unknown"), Model->IsHeritageKnown());
 	TestFalse(TEXT("reset: aetheria unknown"), Model->IsAetheriaKnown());
 	TestEqual(TEXT("reset: aetheria reads 0"), Model->GetAetheriaBitfield(), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcInventoryPlayerIdentityTest,
+	"Mattekar.Inventory.PlayerIdentity",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcInventoryPlayerIdentityTest::RunTest(const FString& Parameters)
+{
+	// v199: the character sheet header's gender and PK status follow the same rule as the traits.
+	UAcUiInventoryModel* Model = NewObject<UAcUiInventoryModel>();
+	if (!TestNotNull(TEXT("model constructed"), Model))
+	{
+		return false;
+	}
+	const auto Status = [Model]() { return static_cast<int32>(Model->GetPlayerKillerStatus()); };
+
+	TestFalse(TEXT("fresh: gender unknown"), Model->IsGenderKnown());
+	TestEqual(TEXT("fresh: gender reads 0"), Model->GetGender(), 0);
+	TestEqual(TEXT("fresh: status Unknown"), Status(), static_cast<int32>(EAcPlayerKillerStatus::Unknown));
+
+	ApplyIdentity(Model, true, ValidFlags | TraitFlags | IdentityFlags, 1u, AC_PLAYER_KILLER_STATUS_NON_PLAYER_KILLER);
+	TestTrue(TEXT("known: gender known"), Model->IsGenderKnown());
+	TestEqual(TEXT("known: Male"), Model->GetGender(), 1);
+	TestEqual(TEXT("known: Non-Player Killer"), Status(), static_cast<int32>(EAcPlayerKillerStatus::NonPlayerKiller));
+	TestEqual(TEXT("known: heritage still known"), static_cast<int32>(Model->GetHeritage()), static_cast<int32>(EAcHeritageGroup::Undead));
+
+	ApplyIdentity(Model, true, ValidFlags | IdentityFlags, 2u, AC_PLAYER_KILLER_STATUS_PLAYER_KILLER);
+	TestEqual(TEXT("Female"), Model->GetGender(), 2);
+	TestEqual(TEXT("Player Killer"), Status(), static_cast<int32>(EAcPlayerKillerStatus::PlayerKiller));
+	ApplyIdentity(Model, true, ValidFlags | IdentityFlags, 2u, AC_PLAYER_KILLER_STATUS_PLAYER_KILLER_LITE);
+	TestEqual(TEXT("Player Killer Lite"), Status(), static_cast<int32>(EAcPlayerKillerStatus::PlayerKillerLite));
+
+	ApplyIdentity(Model, true, ValidFlags | AC_INVENTORY_SNAPSHOT_PLAYER_KILLER_STATUS_KNOWN, 2u, AC_PLAYER_KILLER_STATUS_PLAYER_KILLER);
+	TestFalse(TEXT("no gender flag: gender unknown"), Model->IsGenderKnown());
+	TestEqual(TEXT("no gender flag: gender reads 0"), Model->GetGender(), 0);
+	TestEqual(TEXT("no gender flag: status kept"), Status(), static_cast<int32>(EAcPlayerKillerStatus::PlayerKiller));
+
+	ApplyIdentity(Model, true, ValidFlags | AC_INVENTORY_SNAPSHOT_GENDER_KNOWN, 1u, AC_PLAYER_KILLER_STATUS_PLAYER_KILLER);
+	TestTrue(TEXT("no status flag: gender known"), Model->IsGenderKnown());
+	TestEqual(TEXT("no status flag: status Unknown"), Status(), static_cast<int32>(EAcPlayerKillerStatus::Unknown));
+
+	ApplyIdentity(Model, true, ValidFlags | IdentityFlags, 1u, 9u);
+	TestEqual(TEXT("unnamed status: Unknown"), Status(), static_cast<int32>(EAcPlayerKillerStatus::Unknown));
+
+	ApplyIdentity(Model, false, IdentityFlags, 1u, AC_PLAYER_KILLER_STATUS_PLAYER_KILLER);
+	TestFalse(TEXT("invalid: gender unknown"), Model->IsGenderKnown());
+	TestEqual(TEXT("invalid: gender reads 0"), Model->GetGender(), 0);
+	TestEqual(TEXT("invalid: status Unknown"), Status(), static_cast<int32>(EAcPlayerKillerStatus::Unknown));
+
+	ApplyIdentity(Model, true, ValidFlags | IdentityFlags, 2u, AC_PLAYER_KILLER_STATUS_PLAYER_KILLER_LITE);
+	Model->ResetSnapshot();
+	TestFalse(TEXT("reset: gender unknown"), Model->IsGenderKnown());
+	TestEqual(TEXT("reset: gender reads 0"), Model->GetGender(), 0);
+	TestEqual(TEXT("reset: status Unknown"), Status(), static_cast<int32>(EAcPlayerKillerStatus::Unknown));
 	return true;
 }
 

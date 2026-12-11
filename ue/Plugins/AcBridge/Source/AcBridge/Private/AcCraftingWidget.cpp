@@ -44,8 +44,6 @@
 
 #define LOCTEXT_NAMESPACE "MattekarCrafting"
 
-/** The Inventory's Medium icon size (its default), as the loot window's slots are. */
-static constexpr int32 GAcCraftingSlotSize = 48;
 /** Room kept for the scroll bar, so the slots never re-wrap when the bar appears. */
 static constexpr float GAcCraftingScrollBarAllowance = 14.0f;
 /** The results list's tallest: past it the list scrolls and the slots keep their room. */
@@ -78,6 +76,8 @@ void UAcCraftingWidget::NativeConstruct()
 		InventoryDomain->SetSalvageSource(Domain);
 		InventoryDomain->OnItemIconsChanged().RemoveAll(this);
 		InventoryDomain->OnItemIconsChanged().AddUObject(this, &UAcCraftingWidget::HandleItemIconsChanged);
+		InventoryDomain->OnItemIconSizeChanged().RemoveAll(this);
+		InventoryDomain->OnItemIconSizeChanged().AddUObject(this, &UAcCraftingWidget::HandleItemIconSizeChanged);
 	}
 	UpdateObservedSalvagePolicy();
 	if (CraftingModel)
@@ -138,6 +138,7 @@ void UAcCraftingWidget::NativeDestruct()
 	if (InventoryDomain != nullptr)
 	{
 		InventoryDomain->OnItemIconsChanged().RemoveAll(this);
+		InventoryDomain->OnItemIconSizeChanged().RemoveAll(this);
 	}
 	InventoryDomain = nullptr;
 	bObservedSalvagePolicyInitialized = false;
@@ -155,10 +156,11 @@ bool UAcCraftingWidget::NativeSettleMeasure()
 		return false;
 	}
 	bool bChanged = false;
+	const int32 SlotSize = GetSlotIconSize();
 	const FVector2D Size(Scroll.GetLocalSize());
 	if (Size.X > 0.0)
 	{
-		const float Wrap = FMath::Max(static_cast<float>(GAcCraftingSlotSize), static_cast<float>(Size.X) - GAcCraftingScrollBarAllowance);
+		const float Wrap = FMath::Max(static_cast<float>(SlotSize), static_cast<float>(Size.X) - GAcCraftingScrollBarAllowance);
 		if (FMath::Abs(Wrap - SlotGrid->GetWrapSize()) > 0.5f)
 		{
 			SlotGrid->SetWrapSize(Wrap);
@@ -166,7 +168,7 @@ bool UAcCraftingWidget::NativeSettleMeasure()
 		}
 	}
 	SlotViewHeight = static_cast<float>(Size.Y);
-	if (ViewColumns() != CountedColumns || ViewRows() != CountedRows)
+	if (ViewColumns() != CountedColumns || ViewRows() != CountedRows || SlotSize != CountedSlotSize)
 	{
 		ApplyEmptySlots();
 		bChanged = true;
@@ -174,17 +176,28 @@ bool UAcCraftingWidget::NativeSettleMeasure()
 	return bChanged;
 }
 
+int32 UAcCraftingWidget::GetSlotIconSize() const
+{
+	return InventoryDomain != nullptr ? InventoryDomain->GetItemIconSize() : AcInventoryWidgetParts::DefaultIconSize;
+}
+
+void UAcCraftingWidget::HandleItemIconSizeChanged()
+{
+	ApplyModel();
+}
+
 int32 UAcCraftingWidget::ViewColumns() const
 {
+	const int32 SlotSize = GetSlotIconSize();
 	return SlotGrid != nullptr
-		? FMath::Max(1, FMath::FloorToInt32((SlotGrid->GetWrapSize() + 0.5f) / GAcCraftingSlotSize)) : 1;
+		? FMath::Max(1, FMath::FloorToInt32((SlotGrid->GetWrapSize() + 0.5f) / SlotSize)) : 1;
 }
 
 int32 UAcCraftingWidget::ViewRows() const
 {
+	const int32 SlotSize = GetSlotIconSize();
 	return SlotScroll != nullptr
-		? FMath::Max(0, FMath::FloorToInt32(SlotViewHeight /
-			GAcCraftingSlotSize)) : 0;
+		? FMath::Max(0, FMath::FloorToInt32(SlotViewHeight / SlotSize)) : 0;
 }
 
 void UAcCraftingWidget::HandleCraftingChanged()
@@ -478,7 +491,7 @@ UDragDropOperation* UAcCraftingWidget::HandleStagedDrag(UAcUiItemSlot& Tile, con
 	}
 	// #2009: retail's salvage list gives an item back when it is dragged out (gmSalvageUI's
 	// ItemListBeginDrag); nothing in the pack moves.
-	return UAcStagedItemDragOperation::Begin(Tile, *this, InventoryDomain, Item, GAcCraftingSlotSize,
+	return UAcStagedItemDragOperation::Begin(Tile, *this, InventoryDomain, Item, GetSlotIconSize(),
 		FAcStagedItemTakeBack::CreateUObject(this, &UAcCraftingWidget::HandleStagedTakeBack));
 }
 
@@ -847,7 +860,7 @@ void UAcCraftingWidget::ApplyStaged()
 		}
 		UAcInventoryItemWidget* Widget = StagedPool[Index];
 		// Read-only: the item's art and its canonical tooltip; the drop and the double-click are the window's.
-		Widget->InitializeReadOnlyItem(InventoryDomain, Item, false, GAcCraftingSlotSize);
+		Widget->InitializeReadOnlyItem(InventoryDomain, Item, false, GetSlotIconSize());
 		StagedWidgets.Add(Widget);
 		if (UWrapBoxSlot* ItemSlot = SlotGrid->AddChildToWrapBox(Widget))
 		{
@@ -879,8 +892,10 @@ void UAcCraftingWidget::ApplyEmptySlots()
 		EmptySlotPool[Index]->SetDropFeedback(EAcUiItemSlotDrop::None);
 		SlotGrid->RemoveChild(EmptySlotPool[Index]);
 	}
+	const int32 SlotSize = GetSlotIconSize();
 	CountedColumns = ViewColumns();
 	CountedRows = ViewRows();
+	CountedSlotSize = SlotSize;
 	// The Inventory grid's rule (P3-20b): enough to fill the view, one more past a full one, never more
 	// than a salvage holds.
 	const int32 Room = FMath::Max(0, static_cast<int32>(AC_CRAFTING_MAX_ITEMS) - CraftingModel->GetStagedIids().Num());
@@ -891,12 +906,12 @@ void UAcCraftingWidget::ApplyEmptySlots()
 		{
 			UAcUiItemSlot* Created = WidgetTree->ConstructWidget<UAcUiItemSlot>(UAcUiItemSlot::StaticClass(),
 				*FString::Printf(TEXT("CraftingSlotEmpty%d"), Index));
-			Created->SetTileSize(GAcCraftingSlotSize);
 			Created->SetDropHandler(FAcUiItemSlotDropHandler::CreateUObject(this, &UAcCraftingWidget::HandleEmptySlotDrop));
 			UAcTooltipWidget::Apply(Created, LOCTEXT("EmptySlot", "Drag an item here to salvage it."));
 			EmptySlotPool.Add(Created);
 		}
 		UAcUiItemSlot* Cell = EmptySlotPool[Index];
+		Cell->SetTileSize(SlotSize);
 		Cell->ClearArt();
 		Cell->SetDropFeedback(EAcUiItemSlotDrop::None);
 		if (UWrapBoxSlot* CellSlot = SlotGrid->AddChildToWrapBox(Cell))
@@ -1033,7 +1048,7 @@ TSharedRef<SWidget> UAcCraftingWidget::RebuildWidget()
 		}
 		SlotGrid = Tree.ConstructWidget<UWrapBox>(UWrapBox::StaticClass(), TEXT("CraftingSlots"));
 		SlotGrid->SetExplicitWrapSize(true);
-		SlotGrid->SetWrapSize(FMath::Max(static_cast<float>(GAcCraftingSlotSize),
+		SlotGrid->SetWrapSize(FMath::Max(static_cast<float>(AcInventoryWidgetParts::DefaultIconSize),
 			static_cast<float>(DefaultSize.X) - 40.0f - GAcCraftingScrollBarAllowance));
 		SlotGrid->SetInnerSlotPadding(FVector2D::ZeroVector);
 		SlotScroll->AddChild(SlotGrid);

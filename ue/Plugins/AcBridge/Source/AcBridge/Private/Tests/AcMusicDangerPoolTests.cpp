@@ -17,13 +17,14 @@ bool FAcMusicDangerPoolSelectionTest::RunTest(const FString&)
 	EAcMusicDangerDrive Last = EAcMusicDangerDrive::None;
 	int32 Repeats = 0;
 	int32 Regional = 0;
-	int32 Counts[6]{};
+	int32 Counts[static_cast<int32>(EAcMusicDangerDrive::SpanishCompas) + 1]{};
 	constexpr int32 Engagements = 3000;
 	for (int32 Index = 0; Index < Engagements; ++Index)
 	{
 		const EAcMusicDangerDrive Drive = Global.Pick(EAcMusicDangerDrive::None, 7);
 		Repeats += Drive == Last ? 1 : 0;
-		Regional += Drive == EAcMusicDangerDrive::WarDrums || Drive == EAcMusicDangerDrive::TremoloDread ? 1 : 0;
+		Regional += Drive == EAcMusicDangerDrive::WarDrums || Drive == EAcMusicDangerDrive::TremoloDread
+			|| Drive == EAcMusicDangerDrive::SpanishCompas ? 1 : 0;
 		++Counts[static_cast<int32>(Drive)];
 		Last = Drive;
 	}
@@ -98,7 +99,8 @@ bool FAcMusicDangerPoolRendererTest::RunTest(const FString&)
 	// and the diagnostics name the drive while it plays.
 	constexpr int32 BarFrames = 12000;
 	for (const EAcMusicDangerDrive Drive : {EAcMusicDangerDrive::CelloSpiccato, EAcMusicDangerDrive::LowBrass,
-		EAcMusicDangerDrive::ContrabassDrums, EAcMusicDangerDrive::WarDrums, EAcMusicDangerDrive::TremoloDread})
+		EAcMusicDangerDrive::ContrabassDrums, EAcMusicDangerDrive::WarDrums, EAcMusicDangerDrive::TremoloDread,
+		EAcMusicDangerDrive::SpanishCompas})
 	{
 		for (const EAcMusicNamedRegion Region : {EAcMusicNamedRegion::None, EAcMusicNamedRegion::HalaetanIsles,
 			EAcMusicNamedRegion::SingularityCaul})

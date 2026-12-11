@@ -449,6 +449,14 @@ namespace ObjectWalkPrivate {
                 const bool aetheriaFound = inqInt(reinterpret_cast<void*>(qualities + QUALITIES_BASE),
                     STYPE_INT_AETHERIA_BITFIELD, &aetheria, 0, 0) != 0;
                 AcInventory_SetPlayerTraits(h, heritageFound, heritage, aetheriaFound, aetheria);
+
+                // v199: the character sheet's gender and PK status, the PK status as retail's
+                // own IsPK / IsPKLite read it from the weenie's bitfield.
+                uint32_t gender = 0u;
+                const bool genderFound = inqInt(reinterpret_cast<void*>(qualities + QUALITIES_BASE),
+                    AcInventoryGenderProperty, &gender, 0, 0) != 0;
+                AcInventory_SetPlayerIdentity(h, genderFound, gender,
+                    AcInventory_PlayerKillerStatusFromBitfield(U32(playerWeenie + WEENIE_BITFIELD)));
             }
 
             if (h->declared_node_count != h->node_count)

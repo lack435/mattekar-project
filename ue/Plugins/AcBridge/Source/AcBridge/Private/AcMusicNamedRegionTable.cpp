@@ -14,7 +14,8 @@ bool ParseAcMusicNamedRegionName(const FString& Name, EAcMusicNamedRegion& OutRe
 	static const TCHAR* const Names[] =
 	{
 		TEXT("none"), TEXT("aerlinthe"), TEXT("darkisle"), TEXT("vissidal"), TEXT("asheronsisle"), TEXT("aphuslassel"),
-		TEXT("maraelassel"), TEXT("singularitycaul"), TEXT("vesayenisles"), TEXT("halaetanisles"), TEXT("obsidianplains")
+		TEXT("maraelassel"), TEXT("singularitycaul"), TEXT("vesayenisles"), TEXT("halaetanisles"), TEXT("obsidianplains"),
+		TEXT("northerndirelands")
 	};
 	static_assert(UE_ARRAY_COUNT(Names) == AcMusicNamedRegionCount);
 	for (int32 Index = 0; Index < AcMusicNamedRegionCount; ++Index)

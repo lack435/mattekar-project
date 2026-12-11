@@ -5,6 +5,7 @@
 #include "Kit/AcUiKitTypes.h"
 #include "AcTradeWidget.generated.h"
 
+class UAcInventoryDomain;
 class UAcInventoryItemWidget;
 class UAcTradeDomain;
 class UAcUiButton;
@@ -100,8 +101,11 @@ private:
 	bool HandleDropCellDrop(UAcUiItemSlot& Cell, UDragDropOperation* Operation, const FVector2D& ScreenPosition);
 	void HandleAcceptClicked(UAcUiButton& Button, const FAcUiPayload& Payload);
 	void HandleClearClicked(UAcUiButton& Button, const FAcUiPayload& Payload);
+	void HandleItemIconSizeChanged();
+	int32 GetSlotIconSize() const;
 
 	UPROPERTY(Transient) TObjectPtr<UAcTradeDomain> Domain = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcInventoryDomain> InventoryDomain = nullptr;
 	UPROPERTY(Transient) TObjectPtr<USizeBox> Frame = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiWindowFrame> WindowChrome = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UBorder> SelfPlate = nullptr;
@@ -126,6 +130,7 @@ private:
 	FVector2D PartnerViewSize = FVector2D::ZeroVector;
 	int32 SelfEmptyShown = 0;
 	int32 PartnerEmptyShown = 0;
+	int32 ShownSlotSize = 0;
 	bool bSelfPlateAccepted = false;
 	bool bPartnerPlateAccepted = false;
 	/** What the last refresh showed, so a change lays the window out again on its next paint. */

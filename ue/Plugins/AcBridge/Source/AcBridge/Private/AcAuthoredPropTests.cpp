@@ -13,6 +13,7 @@
 #include "AcHoltburgTradeProps.h"
 #include "AcHoltburgPresentationComponent.h"
 #include "AcSetupLightService.h"
+#include "AcWorldSet.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/PointLightComponent.h"
@@ -772,6 +773,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcWallLanternLightTest,
 
 bool FAcWallLanternLightTest::RunTest(const FString& Parameters)
 {
+	const AcWorldSet::FScopedRetailWorldForTest RetailWorld;
 	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
 	AActor* Actor = World->SpawnActor<AActor>();
 	auto* Source = NewObject<UStaticMeshComponent>(Actor);

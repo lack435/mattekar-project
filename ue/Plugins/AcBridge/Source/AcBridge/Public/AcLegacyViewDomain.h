@@ -190,6 +190,7 @@ private:
 	friend class FAcCameraEntryPoseTest;
 	friend class FAcOriginalViewRetailKeysTest;
 	friend class FAcOriginalViewRetailKeysReuseTest;
+	friend class FAcOriginalViewCustomToggleTest;
 	friend class FAcOriginalViewEntryRefusalTest;
 	friend class FAcOriginalViewEmulationHintTest;
 	friend class FAcOriginalViewSessionChoiceTest;

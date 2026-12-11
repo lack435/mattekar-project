@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
 
@@ -5,6 +6,38 @@ namespace ACSetupWizard;
 
 public partial class MainWindow
 {
+    private async Task StageLocalWorldMapsAsync(string tools, string game, string cache, CancellationToken ct)
+    {
+        string script = Path.Combine(tools, "map", "local_world_maps.py");
+        if (!File.Exists(script))
+        {
+            return;
+        }
+        try
+        {
+            ProcessStartInfo start = new() { FileName = ResolvePython(tools), WorkingDirectory = game };
+            start.ArgumentList.Add(script);
+            start.ArgumentList.Add("--game");
+            start.ArgumentList.Add(game);
+            start.ArgumentList.Add("--cache");
+            start.ArgumentList.Add(cache);
+            BoundedProcessResult result = await BoundedProcessRunner.RunAsync(
+                start, 64 * 1024, 64 * 1024, TimeSpan.FromMinutes(5), "local world map generation", ct);
+            foreach (string line in result.StandardOutput.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            {
+                Dispatcher.Invoke(() => Log(line));
+            }
+            if (result.ExitCode != 0)
+            {
+                Dispatcher.Invoke(() => Log($"[local map] warning: exit {result.ExitCode}. {result.StandardError.Trim()}"));
+            }
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            Dispatcher.Invoke(() => Log($"[local map] warning: {error.Message}"));
+        }
+    }
+
     private async Task StageExtraDatWorldsAsync(ChannelInstaller installer, Uri baseUri,
         IReadOnlyList<WorldComponentEntry> catalog, string tools, string game, string? previousGame,
         PlayerLayout.UpdateSettings? settings, string dat, CancellationToken ct)

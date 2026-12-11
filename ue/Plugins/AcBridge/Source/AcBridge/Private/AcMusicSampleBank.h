@@ -41,13 +41,14 @@ enum class EAcMusicSampleInstrument : uint8
 	WarTuba, CelloSectionHigh, ViolinForte, TenorSaxVibrato, GrandPianoPedalHigh, TomMallet, OcarinaSmall, ContrabassLow, HarpsichordFrench, TrumpetSustain, TubularBells2,
 	BaritoneSax, KalimbaKenya, CongaOpen, KalimbaTanzania, FrameDrumSmall,
 	FolkHarpLow, CelloSectionLow,
-	TomMalletTuned
+	TomMalletTuned,
+	Claps
 };
 
 // Unpitched recordings play at their original pitch; any take may serve any note.
 bool IsAcMusicPercussion(EAcMusicSampleInstrument Instrument);
 
-inline constexpr int32 AcMusicSampleInstrumentCount = static_cast<int32>(EAcMusicSampleInstrument::TomMalletTuned) + 1;
+inline constexpr int32 AcMusicSampleInstrumentCount = static_cast<int32>(EAcMusicSampleInstrument::Claps) + 1;
 
 // A recording's little-endian PCM16 frames, read a byte pair at a time: a WAV mapped from inside a
 // pak starts its PCM wherever the entry header ends, which need not be 2-byte aligned (#4807).

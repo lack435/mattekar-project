@@ -10,6 +10,7 @@
 #include "Engine/World.h"
 #include "MattekarContentBootstrap.h"
 #include "MattekarCursorSubsystem.h"
+#include "MattekarMapSubsystem.h"
 #include "MattekarRenditionSubsystem.h"
 
 bool UAcBridgeSubsystem::SelectSessionContent(const FString& DatDirectory, bool bUseNativeOverlay, FString& OutError)
@@ -62,6 +63,10 @@ bool UAcBridgeSubsystem::SelectSessionContent(const FString& DatDirectory, bool 
 	}
 	if (UGameInstance* GameInstance = GetWorld() ? GetWorld()->GetGameInstance() : nullptr)
 	{
+		if (UMattekarMapSubsystem* Map = GameInstance->GetSubsystem<UMattekarMapSubsystem>())
+		{
+			Map->RefreshWorldSource();
+		}
 		if (UAcPreWorldArtSubsystem* Art = GameInstance->GetSubsystem<UAcPreWorldArtSubsystem>())
 		{
 			Art->ReloadLocalArt();

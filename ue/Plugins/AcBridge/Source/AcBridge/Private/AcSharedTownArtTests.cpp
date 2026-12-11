@@ -7,6 +7,7 @@
 #include "AcHoltburgTradeProps.h"
 #include "AcHoltburgSurrounds.h"
 #include "AcTownDecorationAssets.h"
+#include "AcWorldSet.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StaticMesh.h"
@@ -20,6 +21,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcSharedTownArtTest,
 
 bool FAcSharedTownArtTest::RunTest(const FString& Parameters)
 {
+	const AcWorldSet::FScopedRetailWorldForTest RetailWorld;
 	TArray<FSoftObjectPath> Paths = AcTownDecorationAssets::Paths(AcTownDecorationAssets::ESet::Sanctuary);
 	Paths.Append(AcTownDecorationAssets::Paths(AcTownDecorationAssets::ESet::Necklace));
 	Paths.Append(AcTownDecorationAssets::Paths(AcTownDecorationAssets::ESet::Mage));

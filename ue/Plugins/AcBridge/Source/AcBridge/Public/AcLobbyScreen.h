@@ -15,11 +15,14 @@ class UAcUiStateBlock;
 class UAcUiTabStrip;
 class UAcUiTextField;
 class UBorder;
+class UHorizontalBox;
+class UImage;
 class UScrollBox;
 class UTextBlock;
 class UVerticalBox;
 class UWidget;
 class UWidgetSwitcher;
+struct FAcLobbyDirectoryEntry;
 
 /** The lobby's pages, in tab order. */
 enum class EAcLobbyPage : uint8
@@ -67,8 +70,19 @@ protected:
 	virtual FReply NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 
 private:
+	friend class FAcLobbyScreenLayoutTest;
+	friend class FAcLobbyScreenBrowseOrderTest;
+
 	void BuildLayout();
 	UVerticalBox* BuildFrame();
+	/** #7714: the Codex block (the emblem, the wordmark, the tagline) in its own column, as character select's. */
+	void BuildBrand(UHorizontalBox& Columns);
+	/** The backdrop map's tint and the kicker's tracking, again after every presentation change. */
+	void PaintCodexSurfaces();
+	/** The dimmed map of Dereth behind the frame, when the pre-world art is installed. */
+	void ApplyBackdropArt();
+	/** The community list's columns, shared by its rows and the header over them. */
+	static TArray<FAcUiListColumn> BrowseColumns();
 	void BuildPlayPage();
 	void BuildBrowsePage();
 	void BuildServersPage();
@@ -119,6 +133,13 @@ private:
 	UFUNCTION()
 	void HandleBrowseDiscord();
 	UFUNCTION()
+	void HandleBrowseSearchChanged(const FText& Text);
+	/**
+	 * The community list as Browse shows it (#7714): the indices into Directory of the entries whose name, type,
+	 * software or status contains Query (any case; every entry for an empty one), by name A to Z.
+	 */
+	static TArray<int32> BrowseOrder(const TArray<FAcLobbyDirectoryEntry>& Directory, const FString& Query);
+	UFUNCTION()
 	void HandleNewServer();
 	UFUNCTION()
 	void HandleSaveServer();
@@ -141,6 +162,8 @@ private:
 	static void TrimRows(TArray<TObjectPtr<UAcUiListRow>>& Pool, int32 Used);
 
 	UPROPERTY(Transient) TObjectPtr<UAcLobbyDomain> Domain = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UImage> BackdropArt = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> BrandKicker = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiTabStrip> Tabs = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UWidgetSwitcher> Pages = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> StatusText = nullptr;
@@ -167,11 +190,15 @@ private:
 
 	// Browse
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> BrowseStatus = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcUiListRow> BrowseHeader = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiButton> BrowseRefreshButton = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcUiTextField> BrowseSearch = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UScrollBox> BrowseList = nullptr;
 	UPROPERTY(Transient) TArray<TObjectPtr<UAcUiListRow>> BrowseRows;
 	UPROPERTY(Transient) TObjectPtr<UAcUiStateBlock> BrowseEmpty = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UVerticalBox> BrowseDetail = nullptr;
+	/** The details panel's footer (Add, Website, Discord): shown with the details, for a selected entry only. */
+	UPROPERTY(Transient) TObjectPtr<UVerticalBox> BrowseFooter = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> BrowseName = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> BrowseEndpoint = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> BrowseDescription = nullptr;
@@ -211,7 +238,10 @@ private:
 
 	EAcLobbyPage Page = EAcLobbyPage::Play;
 	FString PlayServerId;
+	/** The selected entry's index into the community list (not its row). */
 	int32 BrowseIndex = INDEX_NONE;
+	/** BrowseOrder as last shown: row N shows Directory[BrowseView[N]]. */
+	TArray<int32> BrowseView;
 	/** The server the form edits; empty for a new one. */
 	FString EditServerId;
 	FString EditAccountId;

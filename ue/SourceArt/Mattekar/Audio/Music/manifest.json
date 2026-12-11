@@ -10307,6 +10307,174 @@
       "root_midi": 56,
       "sha256": "71d5a0c8179980b2aeba4527cf2fb198dedffc0b935f2968d1b26dabd84abfa4",
       "size": 2796714
+    },
+    {
+      "file": "1450-ClassicalGuitar-40.wav",
+      "instrument": "ClassicalGuitar",
+      "root_midi": 40,
+      "sha256": "d9402d634f59309e4cd9801bd96565efd2828947e01f401ff059b1cd6be77e11",
+      "size": 440912
+    },
+    {
+      "file": "1451-ClassicalGuitar-41.wav",
+      "instrument": "ClassicalGuitar",
+      "root_midi": 41,
+      "sha256": "9f5d97d9443a3bb2d4eb86cd3b88fdf3972c48b54f5fcbb5b40570cd82937629",
+      "size": 471958
+    },
+    {
+      "file": "1452-ClassicalGuitar-43.wav",
+      "instrument": "ClassicalGuitar",
+      "root_midi": 43,
+      "sha256": "93728041f11ae074063e19e6990990fa83d5b828af9e176add9bbd45805f0ba2",
+      "size": 461614
+    },
+    {
+      "file": "1453-ClassicalGuitar-47.wav",
+      "instrument": "ClassicalGuitar",
+      "root_midi": 47,
+      "sha256": "c9d915a4c5c5c59739bbab19708bf9694be3ff3f325178aa8cd4c436582b3459",
+      "size": 341144
+    },
+    {
+      "file": "1454-ClassicalGuitar-48.wav",
+      "instrument": "ClassicalGuitar",
+      "root_midi": 48,
+      "sha256": "64f116735c5fa22bf86203abdf78bec21142768af95c71a832f30ef07b2b7be6",
+      "size": 378932
+    },
+    {
+      "file": "1455-ClassicalGuitar-53.wav",
+      "instrument": "ClassicalGuitar",
+      "root_midi": 53,
+      "sha256": "7e13a42bc3381fa2a175e0246c9db2780698aee86b267d2bb9b68ee8e748fa75",
+      "size": 370212
+    },
+    {
+      "file": "1456-ClassicalGuitar-58.wav",
+      "instrument": "ClassicalGuitar",
+      "root_midi": 58,
+      "sha256": "e53b2d629bef439ece988b3b577443af2264483bfc7b44fc5dd3ef1ab67677bb",
+      "size": 219632
+    },
+    {
+      "file": "1457-ClassicalGuitar-60.wav",
+      "instrument": "ClassicalGuitar",
+      "root_midi": 60,
+      "sha256": "c5f6090998fe08f4e98977504835e4a347b184b4843d4bbf4b897ec398728054",
+      "size": 212770
+    },
+    {
+      "file": "1458-ClassicalGuitar-63.wav",
+      "instrument": "ClassicalGuitar",
+      "root_midi": 63,
+      "sha256": "0c618e6d78c33b412312e2d49cd04314008459485b3965f92d2756f7ec17c0fe",
+      "size": 275734
+    },
+    {
+      "file": "1459-ClassicalGuitar-65.wav",
+      "instrument": "ClassicalGuitar",
+      "root_midi": 65,
+      "sha256": "10565dc2681db74ffb679d92b1006944f045a343ef7e1c37864eb4fe06b0241d",
+      "size": 274344
+    },
+    {
+      "file": "1460-ClassicalGuitar-70.wav",
+      "instrument": "ClassicalGuitar",
+      "root_midi": 70,
+      "sha256": "a7f8d5837909fcc848c72b310dae13e7d8a894f73414e22d26779c9fb2604f23",
+      "size": 209070
+    },
+    {
+      "file": "1461-ClassicalGuitar-72.wav",
+      "instrument": "ClassicalGuitar",
+      "root_midi": 72,
+      "sha256": "a85457c20109e61c4ff957f91422358fd4dc14c903f6f7db15661385553dc1a7",
+      "size": 137896
+    },
+    {
+      "file": "1462-ClassicalGuitar-73.wav",
+      "instrument": "ClassicalGuitar",
+      "root_midi": 73,
+      "sha256": "174019f31b2af2641afe3e68eb3d34815482b91412ab6494f3b88355ba5a3314",
+      "size": 154428
+    },
+    {
+      "file": "1463-ClassicalGuitar-74.wav",
+      "instrument": "ClassicalGuitar",
+      "root_midi": 74,
+      "sha256": "081e619e2b5d6f3e9db952c608265360f938b43e2cd6fa2dc5a225c2b6acf95f",
+      "size": 111396
+    },
+    {
+      "file": "1464-ClassicalGuitar-75.wav",
+      "instrument": "ClassicalGuitar",
+      "root_midi": 75,
+      "sha256": "69a0ae4c88b1873ec5de634ac1cc54920887f57069a238f88f20ef81ab0cd271",
+      "size": 110908
+    },
+    {
+      "file": "1465-ClassicalGuitar-76.wav",
+      "instrument": "ClassicalGuitar",
+      "root_midi": 76,
+      "sha256": "08d43fae4e8c79db8c7f80b2c2c036f536951931d05c7c59010e8fb5a219be0b",
+      "size": 118164
+    },
+    {
+      "file": "1466-ClassicalGuitar-77.wav",
+      "instrument": "ClassicalGuitar",
+      "root_midi": 77,
+      "sha256": "06677301174ed3f1eeb96d0c9637b5310cfcb6b44577d10f9ce8ca368d9c3a49",
+      "size": 136386
+    },
+    {
+      "file": "1467-ClassicalGuitar-56.wav",
+      "instrument": "ClassicalGuitar",
+      "root_midi": 56,
+      "sha256": "9ee776f627edd626b3de380387d996da3966b7eb7a6775f3d6b04ad85bbe674c",
+      "size": 294542
+    },
+    {
+      "file": "1468-Claps-60.wav",
+      "instrument": "Claps",
+      "root_midi": 60,
+      "sha256": "06d2beee7c3699ea37c8608838b808888979a58bccd654f93e5270d23999b715",
+      "size": 71008
+    },
+    {
+      "file": "1469-Claps-60.wav",
+      "instrument": "Claps",
+      "root_midi": 60,
+      "sha256": "13a7c3e0a8c1def2fc71f8bbec1a73b4b8917d3e9ede36038ecf56b50cf1ddee",
+      "size": 68496
+    },
+    {
+      "file": "1470-Claps-60.wav",
+      "instrument": "Claps",
+      "root_midi": 60,
+      "sha256": "a85d17e300b626a0657cca54b4bbacb90ea9cd007b079e4a4c60e9027db92905",
+      "size": 66132
+    },
+    {
+      "file": "1471-Claps-60.wav",
+      "instrument": "Claps",
+      "root_midi": 60,
+      "sha256": "a6d28491afdb0bada9e743c1baf630b2347962049cdd4093a2bdb0ab37ce6e4c",
+      "size": 73864
+    },
+    {
+      "file": "1472-Claps-60.wav",
+      "instrument": "Claps",
+      "root_midi": 60,
+      "sha256": "f872d752cf5650bfc9e4d6f0e9fa267bd5dcdaf51ad2132075b248f57bf13642",
+      "size": 63244
+    },
+    {
+      "file": "1473-Claps-60.wav",
+      "instrument": "Claps",
+      "root_midi": 60,
+      "sha256": "2e02ab5ddf222350d359deb92336dee5cc70ccc995e7dac19449b21ef89feb4d",
+      "size": 44906
     }
   ]
 }

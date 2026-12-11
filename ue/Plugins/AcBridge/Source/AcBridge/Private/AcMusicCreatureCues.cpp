@@ -235,7 +235,7 @@ void FAcMusicRenderer::AddServantAccent(uint64 Bar, int32 Eighth)
 	// A servant is heard, not featured: one thin gesture every four bars on a weak beat,
 	// clear of the leader's downbeats and at about half the servant's own cue level.
 	// Like every cue it has no third, so it sits under any leader.
-	const int32 WeakBeat = EighthsPerBar == 8 ? 4 : 3;
+	const int32 WeakBeat = NormalizedEighthsPerBar() == 8 ? 4 : 3;
 	if (Bar % 4 != 3 || Eighth != WeakBeat)
 	{
 		return;
@@ -253,7 +253,7 @@ void FAcMusicRenderer::AddServantAccent(uint64 Bar, int32 Eighth)
 		break;
 	case EAcMusicCreature::Grievver:
 		AddVoice(ETimbre::ViolinSpiccato, 19, 0.030f, 0.3f, 0.45f, false, ELayer::Creature);
-		AddVoice(ETimbre::ViolinSpiccato, 24, 0.024f, 0.3f, 0.45f, false, ELayer::Creature, EighthSeconds());
+		AddVoice(ETimbre::ViolinSpiccato, 24, 0.024f, 0.3f, 0.45f, false, ELayer::Creature, NormalizedEighthSeconds());
 		break;
 	case EAcMusicCreature::Mosswart:
 		AddVoice(ETimbre::BassoonStaccato, -12, 0.028f, 0.4f, -0.3f, false, ELayer::Creature);

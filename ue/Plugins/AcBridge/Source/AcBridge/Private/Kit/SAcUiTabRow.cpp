@@ -270,11 +270,49 @@ int32 SAcUiTabRow::GetInsertMarkerIndex() const
 	return InsertMarkerPoint.IsSet() ? FindInsertIndex(InsertMarkerPoint.GetValue()) : INDEX_NONE;
 }
 
+void SAcUiTabRow::SetBaseline(const FSlateBrush* Brush, int32 OpenTab)
+{
+	BaselineBrush = Brush ? *Brush : FSlateBrush();
+	bBaseline = Brush != nullptr;
+	BaselineOpenTab = OpenTab;
+	Invalidate(EInvalidateWidgetReason::Paint);
+}
+
 int32 SAcUiTabRow::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
 	FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
 	int32 MaxLayer = SPanel::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle,
 		bParentEnabled);
+	if (bBaseline)
+	{
+		// Over the tabs' feet: the closed tabs stand on the page's rule, the open one opens through it.
+		const FVector2f Size = FVector2f(AllottedGeometry.GetLocalSize());
+		const float Thickness = static_cast<float>(BaselineBrush.ImageSize.Y);
+		const float Top = Size.Y - Thickness;
+		float GapStart = Size.X;
+		float GapEnd = Size.X;
+		TArray<int32> Shown;
+		const FAcUiTabRowLayout Layout = PlanFor(Size.X, Shown);
+		const int32 Open = Shown.IndexOfByKey(BaselineOpenTab);
+		if (Open != INDEX_NONE && Layout.Positions[Open].Y + Layout.Sizes[Open].Y >= Size.Y - Thickness)
+		{
+			GapStart = static_cast<float>(Layout.Positions[Open].X);
+			GapEnd = GapStart + static_cast<float>(Layout.Sizes[Open].X);
+		}
+		++MaxLayer;
+		const FLinearColor Tint = BaselineBrush.TintColor.GetSpecifiedColor() * InWidgetStyle.GetColorAndOpacityTint();
+		const auto Rule = [&](float From, float To)
+		{
+			if (To - From > 0.0f && Thickness > 0.0f)
+			{
+				FSlateDrawElement::MakeBox(OutDrawElements, MaxLayer, AllottedGeometry.ToPaintGeometry(
+					FVector2f(To - From, Thickness), FSlateLayoutTransform(FVector2f(From, Top))), &BaselineBrush,
+					ESlateDrawEffect::None, Tint);
+			}
+		};
+		Rule(0.0f, GapStart);
+		Rule(GapEnd, Size.X);
+	}
 	if (!InsertMarkerPoint.IsSet())
 	{
 		return MaxLayer;

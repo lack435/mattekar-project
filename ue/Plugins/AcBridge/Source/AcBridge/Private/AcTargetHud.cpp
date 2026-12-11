@@ -17,6 +17,7 @@
 #include "AcWorldTooltipDomain.h"
 #include "MattekarPlayerSettings.h"
 #include "Kit/AcUiButton.h"
+#include "Kit/AcUiKitGlyphs.h"
 #include "Kit/AcUiKitMetrics.h"
 #include "Kit/AcUiLevelFrame.h"
 
@@ -27,6 +28,7 @@
 #include "Components/CanvasPanelSlot.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
+#include "Components/Image.h"
 #include "Components/ProgressBar.h"
 #include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
@@ -56,8 +58,19 @@ static constexpr float GAcTargetDetailsClearance = 8.0f;
  */
 static const TCHAR* const GAcTargetExamineGlyphPath = TEXT("/Game/Mattekar/UI/MenuBarIcons/T_MenuBar_Examine.T_MenuBar_Examine");
 static constexpr float GAcTargetExamineGlyphSize = 24.0f;
-/** #7487: the Details' close, the window frame's multiplication-sign glyph. */
-static constexpr TCHAR GAcTargetCloseGlyph = static_cast<TCHAR>(0x00D7);
+/**
+ * #7751: the Details' disclosure tab, a small plate centred at the seam between the frame and the Details (a drawer pull):
+ * this wide and tall. It stays put whether they show; while they are folded the frame's plate ends at the tab's middle, so
+ * the tab hangs across its bottom edge.
+ */
+static constexpr float GAcTargetToggleWidth = 36.0f;
+static constexpr float GAcTargetToggleHeight = 18.0f;
+/** #7751: the tab's chevron (the HUD glyph set), pointing down, drawn this many layout units square and turned up while open. */
+static const TCHAR* const GAcTargetChevronGlyphPath = TEXT("/Game/Mattekar/UI/MenuBarIcons/T_MenuBar_Chevron.T_MenuBar_Chevron");
+static constexpr float GAcTargetChevronGlyphSize = 16.0f;
+/** The frame's padding under its last row. */
+static constexpr float GAcTargetFrameBottomPadding = 8.0f;
+
 /** #3173: how long the Details say "Appraising..." before they say no answer came (an answer takes well under one). */
 static constexpr double GAcTargetExamineAnswerSeconds = 8.0;
 
@@ -203,7 +216,12 @@ void UAcTargetHudWidget::NativeConstruct()
 	Super::NativeConstruct();
 	// #2475: the Details keep their scroll bar's room, so a target whose lines overflow the room and one whose lines
 	// fit lay out at one width.
-	if (UScrollBox* DetailsScroll = Cast<UScrollBox>(WidgetTree->FindWidget(TEXT("TargetDetailsScroll"))))
+	if (!DetailsScroll)
+	{
+		// A skin's tree may name its own.
+		DetailsScroll = Cast<UScrollBox>(WidgetTree->FindWidget(TEXT("TargetDetailsScroll")));
+	}
+	if (DetailsScroll)
 	{
 		KeepScrollBarRoom(*DetailsScroll);
 	}
@@ -241,9 +259,9 @@ void UAcTargetHudWidget::NativeConstruct()
 	{
 		ExamineButton->OnClicked.AddUniqueDynamic(this, &UAcTargetHudWidget::HandleExamineClicked);
 	}
-	if (DetailsCloseButton != nullptr)
+	if (DetailsToggleButton != nullptr)
 	{
-		DetailsCloseButton->OnClicked.AddUniqueDynamic(this, &UAcTargetHudWidget::HandleDetailsCloseClicked);
+		DetailsToggleButton->OnClicked.AddUniqueDynamic(this, &UAcTargetHudWidget::HandleDetailsToggleClicked);
 	}
 	if (TakeButton != nullptr)
 	{
@@ -299,9 +317,9 @@ void UAcTargetHudWidget::NativeDestruct()
 	{
 		ExamineButton->OnClicked.RemoveDynamic(this, &UAcTargetHudWidget::HandleExamineClicked);
 	}
-	if (DetailsCloseButton != nullptr)
+	if (DetailsToggleButton != nullptr)
 	{
-		DetailsCloseButton->OnClicked.RemoveDynamic(this, &UAcTargetHudWidget::HandleDetailsCloseClicked);
+		DetailsToggleButton->OnClicked.RemoveDynamic(this, &UAcTargetHudWidget::HandleDetailsToggleClicked);
 	}
 	if (TakeButton != nullptr)
 	{
@@ -551,6 +569,63 @@ void UAcTargetHudWidget::HandleDetailsCloseClicked()
 	RequestLayoutSettle();
 }
 
+void UAcTargetHudWidget::HandleDetailsToggleClicked()
+{
+	if (DetailsState.IsExpanded())
+	{
+		HandleDetailsCloseClicked();
+	}
+	else
+	{
+		HandleExamineClicked();
+	}
+}
+
+void UAcTargetHudWidget::RefreshDetailsToggle()
+{
+	if (DetailsToggleButton == nullptr)
+	{
+		return;
+	}
+	// While the Details are folded the frame's plate ends at the tab's middle (its slot reaches back over the frame's
+	// bottom padding and half the tab), so the tab hangs across the plate's edge; the tab itself never moves.
+	if (UVerticalBoxSlot* ToggleSlot = DetailsToggleBox ? Cast<UVerticalBoxSlot>(DetailsToggleBox->Slot) : nullptr)
+	{
+		const bool bHangs = !AreDetailsShown();
+		const float Hang = bHangs ? -(GAcTargetFrameBottomPadding + GAcTargetToggleHeight * 0.5f) : 0.0f;
+		const FMargin TabPadding(0.0f, 4.0f, 0.0f, Hang);
+		if (!(ToggleSlot->GetPadding() == TabPadding))
+		{
+			ToggleSlot->SetPadding(TabPadding);
+		}
+		if (DetailsTabRoom)
+		{
+			DetailsTabRoom->SetVisibility(bHangs ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		}
+	}
+	const bool bOpen = DetailsState.IsExpanded();
+	if (bShownToggleOpen.IsSet() && bShownToggleOpen.GetValue() == bOpen)
+	{
+		return;
+	}
+	bShownToggleOpen = bOpen;
+	if (UTexture2D* Chevron = Cast<UTexture2D>(FSoftObjectPath(GAcTargetChevronGlyphPath).TryLoad()))
+	{
+		DetailsToggleButton->SetImageLabel(Chevron, GAcTargetChevronGlyphSize);
+		if (UImage* Glyph = DetailsToggleButton->GetLabelImage())
+		{
+			Glyph->SetRenderTransformPivot(FVector2D(0.5, 0.5));
+			Glyph->SetRenderTransformAngle(bOpen ? 180.0f : 0.0f);
+		}
+	}
+	else
+	{
+		// Without its glyph the tab draws the kit's text arrow.
+		AcUiKitGlyphs::SetDisclosure(*DetailsToggleButton, bOpen);
+	}
+	DetailsToggleButton->SetAccessibleLabel(bOpen ? LOCTEXT("HideDetails", "Hide details") : LOCTEXT("ShowDetails", "Show details"));
+}
+
 bool UAcTargetHudWidget::IsWorldTooltipInCorner() const
 {
 	if (UMattekarPlayerSettings::Get()->GetWorldTooltipAnchor() != EAcWorldTooltipAnchor::BottomRight)
@@ -607,6 +682,10 @@ void UAcTargetHudWidget::ApplySelection(const FAcUiSelection& Selection)
 			{
 				ExamineButton->SetIsEnabled(false);
 			}
+			if (DetailsToggleButton)
+			{
+				DetailsToggleButton->SetIsEnabled(false);
+			}
 		}
 		return;
 	}
@@ -623,6 +702,10 @@ void UAcTargetHudWidget::ApplySelection(const FAcUiSelection& Selection)
 	if (ExamineButton != nullptr)
 	{
 		ExamineButton->SetIsEnabled(Selection.SelectedIid > 0 && Selection.SelectedIid <= 0xFFFFFFFFll);
+	}
+	if (DetailsToggleButton != nullptr)
+	{
+		DetailsToggleButton->SetIsEnabled(Selection.SelectedIid > 0 && Selection.SelectedIid <= 0xFFFFFFFFll);
 	}
 	// #7487: open Details stay open and follow the selection: a new target is examined as the player's click would
 	// (its known appraisal at once, else "Appraising..." until the answer lands).
@@ -711,8 +794,10 @@ void UAcTargetHudWidget::ApplyAppraisal(const FAcUiAppraisal& Appraisal)
 				PyrealIcon = InventoryDomain->ResolveItemIcon(static_cast<uint32>(PyrealDid), false);
 			}
 		}
+		const UMattekarPlayerSettings* Settings = UMattekarPlayerSettings::Get();
 		Content = AcTargetAppraisalContent::Build(Appraisal, bHaveDetail ? &Detail : nullptr, BoundMagicModel, PyrealIcon,
-			InventoryDomain);
+			InventoryDomain, AcTargetAppraisalContent::EStyle::TargetDetails,
+			Settings ? Settings->GetExamineSpellDescriptions() : EAcExamineSpellDescriptions::AtEnd);
 	}
 	else if (DisplayedSelection.bValid && DisplayedSelection.bHasTarget)
 	{
@@ -732,9 +817,20 @@ void UAcTargetHudWidget::ApplyAppraisal(const FAcUiAppraisal& Appraisal)
 			DetailsBody->SetContent(DetailsContent);
 		}
 	}
+	// #7751: the lines are always the selection's; another object's start at the top (its spells lead), the same one's
+	// refresh keeps where the player scrolled.
+	const int64 LinesIid = DisplayedSelection.bValid && DisplayedSelection.bHasTarget ? DisplayedSelection.SelectedIid : 0;
+	if (LinesIid != DetailsShownIid)
+	{
+		DetailsShownIid = LinesIid;
+		if (DetailsScroll)
+		{
+			DetailsScroll->ScrollToStart();
+		}
+	}
 	if (AppraisalDetailsPanel != nullptr)
 	{
-		// SelfHitTestInvisible: the native build's close (and a skin's own controls) take clicks.
+		// SelfHitTestInvisible: a skin's own controls take clicks.
 		const ESlateVisibility Wanted = bShowDetails ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed;
 		if (AppraisalDetailsPanel->GetVisibility() != Wanted)
 		{
@@ -746,6 +842,7 @@ void UAcTargetHudWidget::ApplyAppraisal(const FAcUiAppraisal& Appraisal)
 	{
 		AppraisalDetailsText->SetText(bShowDetails ? DetailsContent.ToText() : FText::GetEmpty());
 	}
+	RefreshDetailsToggle();
 }
 
 bool UAcTargetHudWidget::NativeSettleMeasure()
@@ -778,7 +875,7 @@ bool UAcTargetHudWidget::NativeSettleMeasure()
 	const FVector2D TopLeft = Root.AbsoluteToLocal(Box.GetAbsolutePosition());
 	DetailsTop = TopLeft.Y;
 	DetailsLeft = TopLeft.X;
-	// The columns are the whole plate's, its close glyph included, so the tooltip never covers the close.
+	// The columns are the whole plate's, so the tooltip never covers its edge.
 	FGeometry Plate;
 	const FGeometry& Columns = AppraisalDetailsPanel && FindSettleGeometry(*AppraisalDetailsPanel, Plate) ? Plate : Box;
 	const double ColumnsLeft = Root.AbsoluteToLocal(Columns.GetAbsolutePosition()).X;
@@ -817,7 +914,19 @@ TSharedRef<SWidget> UAcTargetHudWidget::RebuildWidget()
 		UBorder* InnerPanel = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("InnerPanel"));
 		InnerPanel->SetPadding(FMargin(0.0f));
 		InnerPanel->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-		Frame->AddChild(InnerPanel);
+		// #7751: the plate in a column with room under it for the disclosure tab's half that hangs below the plate's edge
+		// while the Details fold, so the frame's box (what keeps a press off the world) covers the whole tab.
+		UVerticalBox* FrameColumn = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("TargetFrameColumn"));
+		FrameColumn->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		Frame->AddChild(FrameColumn);
+		if (UVerticalBoxSlot* PlateSlot = FrameColumn->AddChildToVerticalBox(InnerPanel))
+		{
+			PlateSlot->SetHorizontalAlignment(HAlign_Fill);
+		}
+		DetailsTabRoom = WidgetTree->ConstructWidget<USpacer>(USpacer::StaticClass(), TEXT("TargetDetailsTabRoom"));
+		DetailsTabRoom->SetSize(FVector2D(0.0, GAcTargetToggleHeight * 0.5));
+		DetailsTabRoom->SetVisibility(ESlateVisibility::HitTestInvisible);
+		FrameColumn->AddChildToVerticalBox(DetailsTabRoom);
 
 		UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("TargetRow"));
 		Row->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
@@ -837,7 +946,7 @@ TSharedRef<SWidget> UAcTargetHudWidget::RebuildWidget()
 		Stack->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 		if (UHorizontalBoxSlot* StackSlot = Row->AddChildToHorizontalBox(Stack))
 		{
-			StackSlot->SetPadding(FMargin(8.0f, 6.0f, 10.0f, 8.0f));
+			StackSlot->SetPadding(FMargin(8.0f, 6.0f, 10.0f, GAcTargetFrameBottomPadding));
 			StackSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 		}
 
@@ -902,7 +1011,6 @@ TSharedRef<SWidget> UAcTargetHudWidget::RebuildWidget()
 			LevelSlot->SetVerticalAlignment(VAlign_Center);
 			LevelSlot->SetPadding(FMargin(GAcTargetLevelGap, 0.0f, 0.0f, 0.0f));
 		}
-
 		USizeBox* BarFrame = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("HealthFrame"));
 		BarFrame->SetHeightOverride(14.0f);
 		BarFrame->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
@@ -953,40 +1061,44 @@ TSharedRef<SWidget> UAcTargetHudWidget::RebuildWidget()
 		}
 		AddSpacer(TEXT("TargetActionsTrail"));
 
-		// The appraisal's full detail, hidden until the player clicks Examine (#2211, #3173); #7487: no header row,
-		// a close glyph in the plate's top-right corner, beside the lines.
+		// #7751: the Details' disclosure tab, a drawer pull centred at the seam between the frame and the Details (it stays
+		// put whether they show): an arrow down while they are folded, up while they show; a click opens or folds them.
+		DetailsToggleBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("TargetDetailsToggleBox"));
+		DetailsToggleBox->SetWidthOverride(GAcTargetToggleWidth);
+		DetailsToggleBox->SetHeightOverride(GAcTargetToggleHeight);
+		DetailsToggleBox->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		USizeBox* ToggleBox = DetailsToggleBox;
+		if (UVerticalBoxSlot* ToggleSlot = Stack->AddChildToVerticalBox(ToggleBox))
+		{
+			ToggleSlot->SetHorizontalAlignment(HAlign_Center);
+		}
+		DetailsToggleButton = WidgetTree->ConstructWidget<UAcUiButton>(UAcUiButton::StaticClass(), TEXT("TargetDetailsToggle"));
+		DetailsToggleButton->SetRole(EAcUiButtonRole::Compact);
+		ToggleBox->AddChild(DetailsToggleButton);
+		if (USizeBoxSlot* ToggleButtonSlot = Cast<USizeBoxSlot>(DetailsToggleButton->Slot))
+		{
+			ToggleButtonSlot->SetHorizontalAlignment(HAlign_Fill);
+			ToggleButtonSlot->SetVerticalAlignment(VAlign_Fill);
+		}
+		RefreshDetailsToggle();
+
+		// The appraisal's full detail, hidden until the player clicks Examine (#2211, #3173); #7487: no header row. #7751:
+		// no close in the plate either (the disclosure tab above folds it), so the lines take its whole width.
 		UBorder* DetailsPlate = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("TargetDetailsPlate"));
 		DetailsPlate->SetPadding(FMargin(8.0f, 6.0f, 4.0f, 6.0f));
 		DetailsPlate->SetVisibility(ESlateVisibility::Collapsed);
 		AppraisalDetailsPanel = DetailsPlate;
 		if (UVerticalBoxSlot* DetailsSlot = Stack->AddChildToVerticalBox(DetailsPlate))
 		{
-			DetailsSlot->SetPadding(FMargin(0.0f, 6.0f, 0.0f, 0.0f));
+			DetailsSlot->SetPadding(FMargin(0.0f, 2.0f, 0.0f, 0.0f));
 			DetailsSlot->SetHorizontalAlignment(HAlign_Fill);
 		}
 
-		UHorizontalBox* DetailsRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("TargetDetailsRow"));
-		DetailsRow->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-		DetailsPlate->SetContent(DetailsRow);
-
 		DetailsBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("TargetDetailsBox"));
 		DetailsBox->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-		if (UHorizontalBoxSlot* BoxSlot = DetailsRow->AddChildToHorizontalBox(DetailsBox))
-		{
-			BoxSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-		}
+		DetailsPlate->SetContent(DetailsBox);
 
-		DetailsCloseButton = WidgetTree->ConstructWidget<UAcUiButton>(UAcUiButton::StaticClass(), TEXT("TargetDetailsClose"));
-		DetailsCloseButton->SetRole(EAcUiButtonRole::Icon);
-		DetailsCloseButton->SetLabel(FText::FromString(FString::Chr(GAcTargetCloseGlyph)));
-		DetailsCloseButton->SetAccessibleLabel(LOCTEXT("CloseDetails", "Close details"));
-		if (UHorizontalBoxSlot* CloseSlot = DetailsRow->AddChildToHorizontalBox(DetailsCloseButton))
-		{
-			CloseSlot->SetVerticalAlignment(VAlign_Top);
-			CloseSlot->SetPadding(FMargin(2.0f, 0.0f, 0.0f, 0.0f));
-		}
-
-		UScrollBox* DetailsScroll = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("TargetDetailsScroll"));
+		DetailsScroll = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("TargetDetailsScroll"));
 		DetailsScroll->SetConsumeMouseWheel(EConsumeMouseWheel::WhenScrollingPossible);
 		DetailsBox->AddChild(DetailsScroll);
 

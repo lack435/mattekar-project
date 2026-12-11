@@ -370,6 +370,22 @@ bool UAcWorldStreamer::BuildTerrainDerivedWaterSheet(uint32 LandblockWord,
 	SheetZ.SetNumZeroed(VD * VD);
 	bWaterVertex.SetNumZeroed(VD * VD);
 	bHasZ.SetNumZeroed(VD * VD);
+	auto ResolveNeighbor = [&](int32 GX, int32 GY, const FAcLandblockTerrain*& OutRecord, int32& OutIndex)
+	{
+		int32 BX, BY, VX, VY;
+		AcTerrainMath::AcNeighborVertex(LbX, LbY, GX, GY, VD, BX, BY, VX, VY);
+		OutRecord = nullptr;
+		if (BX >= 0 && BX <= 0xff && BY >= 0 && BY <= 0xff)
+		{
+			OutRecord = WorldTerrain.Find((static_cast<uint32>(BX) << 8) | static_cast<uint32>(BY));
+		}
+		if (OutRecord && (OutRecord->Terrain.Num() != VD * VD || OutRecord->Height.Num() != VD * VD))
+		{
+			OutRecord = nullptr;
+		}
+		OutIndex = VX * VD + VY;
+	};
+	constexpr float MaxInlandCoplanarBankRiseCm = 400.0f;
 	for (int32 X = 0; X < VD; ++X)
 	{
 		for (int32 Y = 0; Y < VD; ++Y)
@@ -378,6 +394,42 @@ bool UAcWorldStreamer::BuildTerrainDerivedWaterSheet(uint32 LandblockWord,
 			bool bWater = false;
 			bHasZ[Index] = ResolveWaterSheetVertexZ(LbX, LbY, X, Y, SheetZ[Index], bWater);
 			bWaterVertex[Index] = bWater;
+			if (!bHasZ[Index] || bWater)
+			{
+				continue;
+			}
+			// Inland freshwater bodies (0x10/0x11/0x16) can have sloped retail terrain banks
+			// (e.g. 0xB094). Keeping the sheet coplanar with a gentle bank slope (<= 4 m over
+			// 24 m) prevents the sheet from slicing diagonally through M_AcTerrainSplat along
+			// cell edges, while sea cells (0x12..0x14) stay level at sea height and steep cliffs
+			// stay flat under the cliff. Uses the same 3x3 cross-block neighborhood on every
+			// shared vertex so adjacent landblocks agree identically.
+			bool bAnySeaNeighbor = false;
+			for (int32 Dx = -1; Dx <= 1 && !bAnySeaNeighbor; ++Dx)
+			{
+				for (int32 Dy = -1; Dy <= 1 && !bAnySeaNeighbor; ++Dy)
+				{
+					if (Dx == 0 && Dy == 0) { continue; }
+					const FAcLandblockTerrain* R = nullptr;
+					int32 NbIndex = 0;
+					ResolveNeighbor(X + Dx, Y + Dy, R, NbIndex);
+					if (!R) { continue; }
+					const uint8 Type = static_cast<uint8>((R->Terrain[NbIndex] >> 2) & 0x1f);
+					if (Type >= 0x12 && Type <= 0x14)
+					{
+						bAnySeaNeighbor = true;
+					}
+				}
+			}
+			if (!bAnySeaNeighbor)
+			{
+				const float TerrainZcm = WorldHeightTable[T->Height[Index]] * AcToUe;
+				if (TerrainZcm > SheetZ[Index] &&
+					TerrainZcm - SheetZ[Index] <= MaxInlandCoplanarBankRiseCm)
+				{
+					SheetZ[Index] = TerrainZcm;
+				}
+			}
 		}
 	}
 	TArray<int32> Remap;

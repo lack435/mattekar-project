@@ -48,7 +48,7 @@ flush, rename), then copied to its `.lkg`.
 | `panels.<id>.size` | [w, h], each in (0, 16384] | A resizable frame's size in layout units. Written with two decimals, and at least 0.01. For the item shortcut bar (`ItemShortcuts`, #2528) it is the slot area inside the bar's padding, in whole 58-unit slots (columns x rows, up to all 17 shortcuts; [348, 58] is the default 6x1); a size between slots is rounded to the nearest on read. For the spell bar (`ActionBar`, #2528 S2) it is the slot area in whole 54-unit slots (columns x rows, as many as the canvas holds; [648, 54] is the default 12x1). See "Slot bars" below. For the experience bar (`Experience`, #2660) the width is a share of the viewport's width, not layout units: see "Experience bar width" below. |
 | `panels.<id>.detached` | bool | `Chat.<tab id>` (`Chat.Combat` for the default Combat tab): that chat tab is dragged out of the strip, its own window (see "Chat tabs" below). `ActionBar.<n>` (#2590): spell tab n is a split spell bar window's main tab (see "Spell bar mode and tabs" below). A contextual window (`Vendor`, `ExternalContainer`, `CraftingSalvage`, `HousingContext`): the player dragged it away from the Inventory, and it opens at its `anchor` (see "Docked windows" below). |
 | `panels.<id>.visible`, `.scale`, `.opacity` | bool, number >= 0, number in [0, 1] | A HUD element's look (ADR 0046 P5-3), set in Edit HUD. See "HUD element look" below. |
-| `panels.<id>.options` | object | A HUD element's own options (#2402), set in Edit HUD's element menu: the vitals' `layout`, the fellowship's `stamina` and `mana`, the spell bar's `scroll`, `arrows` and `tabs`. See "Element options" below. |
+| `panels.<id>.options` | object | A panel's own options (#2402, #7752): the vitals' `layout` and `style`, the fellowship's `stamina` and `mana`, the spell bar's `scroll`, `arrows` and `tabs`, and the Inventory's `icon_size`. See "Element options" below. |
 | `panels.EffectPins.pins` | array of 0-8 pin objects | The effects the character pinned to the HUD (#2190), in pin order. See "Effect pins" below. |
 | `panels.ActionBar.spellBarMode`, `.spellTabs` | string; array of 1-8 tab objects | The character's spell bar mode, Single or Split, and its spell tabs' arrangement (#2590). Read leniently. See "Spell bar mode and tabs" below. |
 | `character` | string, 1-64 characters | A character file's character name, as the game gives it (ADR 0046 P5-4, the user's Q10(a) on #2304). Optional and additive: a file without it is still version 1. See "Character names" below. |
@@ -135,6 +135,7 @@ default, Copy layout from and Save as account default like the look, and copy on
 | `ActionBar` | `scroll` | `horizontal`, `vertical` | `horizontal` |
 | `ActionBar` | `arrows` | `shown`, `hidden` | `shown` |
 | `ActionBar` | `tabs` | `always`, `edit_hud` | `always` |
+| `Inventory` | `icon_size` | `small`, `medium`, `large` | `medium` |
 
 - **Reading is lenient, on purpose.** Every element option adds members, so a later build's option must never
   cost an older build the file: `options` is never a reason to reject a file. A member whose value is not a
@@ -167,6 +168,12 @@ default, Copy layout from and Save as account default like the look, and copy on
 - **The spell bar's `tabs`** (#2655). `always` shows the tab strip (or the compact "< n >" stepper); `edit_hud` shows
   it only in Edit HUD, and outside it the header's room collapses, so the bar is its slots (and its spell arrows, which
   keep their own option). The tab keys still switch tabs. Each split window `ActionBar.<n>` has its own.
+- **The Inventory's `icon_size`** (#7752). `small` (32), `medium` (48, the default, omitted when chosen) or `large` (64),
+  set from the Inventory's settings menu and shared by the item-slot grids of the Inventory, the loot window
+  (`ExternalContainer`), Salvage (`CraftingSalvage`), Trade (`Trade`) and Housing (`HousingContext`); pack columns and
+  the paper doll stay fixed. Absent: `medium`, unless a character still carries a non-default size in legacy
+  `Saved/Inventory/<scope>/presentation-v1.json` before a layout edit or reset. Follows the account default, Copy layout
+  from, Save as account default and Reset HUD Layout; tooling (`ac_ui` / `ac_inventory icon_size`) lasts the session only.
 
 ## Docked windows
 

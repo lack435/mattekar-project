@@ -474,15 +474,18 @@ namespace AcInventoryWidgetTests
 
 	/**
 	 * As Publish, with the player's heritage and aetheria unlocks known (v102), as the bridge publishes them
-	 * once the player description is in place; bKnown false publishes them unknown (an older bridge).
+	 * once the player description is in place; bKnown false publishes them unknown (an older bridge). A non-zero
+	 * Gender (1 Male, 2 Female) or PlayerKillerStatus (an AcPlayerKillerStatus) is published known too (v199).
 	 */
 	inline void PublishTraits(UAcUiInventoryModel& Model, TArray<FAcUiInventoryItem> Items, uint32 Heritage, uint32 Aetheria,
-		bool bKnown = true)
+		bool bKnown = true, uint32 Gender = 0u, uint32 PlayerKillerStatus = 0u)
 	{
 		static uint64 Generation = 1000000;
-		const uint32 Flags = bKnown ? AC_INVENTORY_SNAPSHOT_HERITAGE_KNOWN | AC_INVENTORY_SNAPSHOT_AETHERIA_KNOWN : 0u;
+		uint32 Flags = bKnown ? AC_INVENTORY_SNAPSHOT_HERITAGE_KNOWN | AC_INVENTORY_SNAPSHOT_AETHERIA_KNOWN : 0u;
+		Flags |= bKnown && Gender != 0u ? AC_INVENTORY_SNAPSHOT_GENDER_KNOWN : 0u;
+		Flags |= bKnown && PlayerKillerStatus != 0u ? AC_INVENTORY_SNAPSHOT_PLAYER_KILLER_STATUS_KNOWN : 0u;
 		Model.ReplaceSnapshot(true, true, Flags, 1, 1, PlayerIid, ++Generation, 500, 10000, 0,
-			90, 5, 102, 7, Items.Num(), 0, Items.Num(), MoveTemp(Items), Heritage, Aetheria);
+			90, 5, 102, 7, Items.Num(), 0, Items.Num(), MoveTemp(Items), Heritage, Aetheria, Gender, PlayerKillerStatus);
 	}
 
 	/** The Inventory, presented and open on a domain with no bridge, and its window manager. */

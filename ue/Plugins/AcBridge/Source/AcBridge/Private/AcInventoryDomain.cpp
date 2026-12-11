@@ -79,6 +79,7 @@ void UAcInventoryDomain::Initialize(UAcBridgeSubsystem& Owner)
 	if (UAcUiWindowManager* WindowManager = Owner.GetDomain<UAcUiWindowManager>())
 	{
 		RegisterWindowHooks(*WindowManager);
+		BindLayoutWindowManager(WindowManager);
 	}
 	Model = NewObject<UAcUiInventoryModel>(this);
 	Model->SetActionOwner(this);
@@ -141,6 +142,7 @@ void UAcInventoryDomain::Deinitialize()
 	{
 		Input->SetWorldDragStarter(FAcWorldDragStarter());
 	}
+	BindLayoutWindowManager(nullptr);
 	TeardownInventory();
 	if (UiModel != nullptr)
 	{
@@ -1062,7 +1064,7 @@ void UAcInventoryDomain::TickInventorySnapshot(FAcBridgeReader* Reader)
 		static_cast<int32>(Snapshot.DirectCount),
 		static_cast<int32>(Snapshot.EquippedCount),
 		static_cast<int32>(Snapshot.RecursiveCount), MoveTemp(Items),
-		Snapshot.HeritageGroup, Snapshot.AetheriaBitfield);
+		Snapshot.HeritageGroup, Snapshot.AetheriaBitfield, Snapshot.Gender, Snapshot.PlayerKillerStatus);
 	AdvanceLootAllAfterSnapshots();
 	if (Compaction.bAwaitingSnapshot &&
 		AcInventoryGenerationReached(Snapshot.Generation, Compaction.ExpectedGeneration))

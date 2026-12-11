@@ -526,6 +526,18 @@ bool FAcUiKitButtonShellFocusableTest::RunTest(const FString& Parameters)
 	App.ClearKeyboardFocus(EFocusCause::SetDirectly);
 	TestFalse(TEXT("losing the keyboard clears it"), Button->IsShowingShellFocus() || EdgeIs(true));
 
+	// #7714: a click focuses it too, and shows no edge; the keyboard's next focus does.
+	App.SetKeyboardFocus(Slate, EFocusCause::Mouse);
+	TestTrue(TEXT("a click's focus is the button's"), App.GetKeyboardFocusedWidget() == Slate);
+	TestFalse(TEXT("but draws no focus edge"), Button->IsShowingShellFocus() || EdgeIs(true));
+	AcUiKitButtonTests::FKeyHost::Press(EKeys::SpaceBar);
+	TestTrue(TEXT("a key on it after the click hands it to the keyboard, edge and all"),
+		Button->IsShowingShellFocus() && EdgeIs(true));
+	App.ClearKeyboardFocus(EFocusCause::SetDirectly);
+	App.SetKeyboardFocus(Slate, EFocusCause::Navigation);
+	TestTrue(TEXT("the keyboard's focus after it draws the edge"), Button->IsShowingShellFocus() && EdgeIs(true));
+	App.ClearKeyboardFocus(EFocusCause::SetDirectly);
+
 	AddExpectedMessage(TEXT("SetShellFocusable is build time only"), ELogVerbosity::Warning,
 		EAutomationExpectedMessageFlags::Contains, 1);
 	Button->SetShellFocusable(false);

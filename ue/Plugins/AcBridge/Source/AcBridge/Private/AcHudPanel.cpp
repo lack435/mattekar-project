@@ -638,7 +638,8 @@ static bool IsHudPointerBlockerAt(const UWidget& Blocker, const FVector2D& Scree
 	return (Owner == nullptr || Owner->IsEffectivelyShown()) &&
 		AcHudVisibility::IsEffectivelyVisibleForWorld(Blocker.IsVisible(), Blocker.GetWorld()) &&
 		(Blocker.GetCachedGeometry().IsUnderLocation(ScreenPosition) ||
-			(Owner != nullptr && Owner->IsDockSeamSlackAt(Blocker, ScreenPosition)));
+			(Owner != nullptr && Owner->IsDockSeamSlackAt(Blocker, ScreenPosition))) &&
+		(Owner == nullptr || !Owner->IsWorldRoomAt(ScreenPosition));
 }
 
 void UAcHudPanel::FindPointerBlockersAt(const FVector2D& ScreenPosition, TArray<UWidget*>& OutBlockers)

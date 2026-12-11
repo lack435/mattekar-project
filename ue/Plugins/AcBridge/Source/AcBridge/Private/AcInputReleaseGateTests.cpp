@@ -9,9 +9,10 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "UObject/StrongObjectPtr.h"
+#include "Widgets/Input/SEditableTextBox.h"
 
 // #7462: a new character entered the world and no world click selected anything. World entry (and focus regain) arms
-// the physical-release gate from the keys PlayerInput holds, and while a gated key reads down every world click and
+// the physical-release gate from keys still held, and while a gated key reads down every world click and
 // key is held back. A key down as the window lost focus (the Alt of an Alt+Tab) is released in another window, so
 // PlayerInput kept it down and the gate never opened. The gate must follow the key's real state.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcInputStaleKeyReleaseGateTest,
@@ -71,16 +72,39 @@ bool FAcInputStaleKeyReleaseGateTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("a release no longer belongs to a press from before focus loss"),
 		Preprocessor.HandleMouseButtonUpEvent(FSlateApplication::Get(), ButtonUp));
 
-	// A key PlayerInput still reads down at world entry, though it is up.
-	PressInPlayerInput(Key);
-	Access::BeginReleaseGate(*Input);
-	TestTrue(TEXT("entering the world gates the key PlayerInput holds"), Input->IsGameplayInputSuppressed());
-	TestTrue(TEXT("and the log names it"), Access::DescribeSuppression(*Input).Contains(Key.ToString()));
-	Access::ReconcileReleaseGate(*Input);
 #if PLATFORM_WINDOWS
-	TestFalse(TEXT("a key that is not physically down does not hold the gate"), Input->IsGameplayInputSuppressed());
-	TestEqual(TEXT("and nothing is left to release"), Input->GetDigitalReleaseGateCountForDiagnostics(), 0);
+	// #7742: the lobby receives the Tab release while a text field owns the keyboard.
+	// PlayerInput misses that release and still has the press when the world opens.
+	const int32 TabBinding = Access::AddBinding(*Input, TEXT("ui.chat_focus"), EKeys::Tab);
+	PressInPlayerInput(EKeys::Tab);
+	const FKeyEvent TabUp(EKeys::Tab, FModifierKeysState(), 0, false, 0, 0);
+	Preprocessor.HandleKeyUpEvent(FSlateApplication::Get(), TabUp);
+	const TSharedRef<SWidget> Field = SNew(SEditableTextBox);
+	Field->OnKeyUp(FGeometry(), TabUp);
+	TestTrue(TEXT("the release routed to Slate left Tab down in PlayerInput"), Controller->IsInputKeyDown(EKeys::Tab));
+	Access::BeginReleaseGate(*Input);
+	TestFalse(TEXT("released login Tab leaves movement and world clicks open at entry"),
+		Input->IsGameplayInputSuppressed());
 #endif
+
+	// A genuinely held controller button has no Windows virtual key. PlayerInput owns its state.
+	const FKey HeldButton = EKeys::Gamepad_FaceButton_Bottom;
+	Access::AddBinding(*Input, TEXT("move.jump"), HeldButton);
+	PressInPlayerInput(HeldButton);
+	Access::BeginReleaseGate(*Input);
+	Access::ReconcileReleaseGate(*Input);
+	TestTrue(TEXT("a button still held at world entry keeps the gate armed"),
+		Input->IsGameplayInputSuppressed());
+	TestTrue(TEXT("the gate names the held button"), Access::DescribeSuppression(*Input).Contains(HeldButton.ToString()));
+#if PLATFORM_WINDOWS
+	Access::Press(*Input, TabBinding);
+	TestEqual(TEXT("a delayed gameplay callback cannot re-add released Tab"),
+		Input->GetDigitalReleaseGateCountForDiagnostics(), 1);
+#endif
+	Controller->PlayerInput->InputKey(FInputKeyEventArgs::CreateSimulated(HeldButton, IE_Released, 0.0f));
+	Controller->PlayerInput->ProcessInputStack(TArray<UInputComponent*>(), 1.0f / 60.0f, false);
+	Access::ReconcileReleaseGate(*Input);
+	TestFalse(TEXT("the gate opens as soon as the held button is released"), Input->IsGameplayInputSuppressed());
 	return true;
 }
 

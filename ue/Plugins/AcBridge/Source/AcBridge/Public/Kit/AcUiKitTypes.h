@@ -136,6 +136,8 @@ enum class EAcUiLevelFrameSize : uint8
 	Regular,
 	/** A tooltip's title line: the number in the heading face, tighter padding. */
 	Compact,
+	/** A page's header (the Character sheet's): the number half again the title face, roomier padding. */
+	Large,
 };
 
 /** A kit check box's box size (UAcUiCheckBox::SetBoxSize); Text Scale leaves both alone. */

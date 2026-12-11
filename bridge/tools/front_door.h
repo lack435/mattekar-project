@@ -115,6 +115,11 @@ inline std::wstring ForwardedArgs(int argc, const wchar_t* const* argv, bool* no
     return out;
 }
 
+// The shell's maintenance command stands alone, separate from game launcher arguments.
+inline bool IsSetupLaunch(int argc, const wchar_t* const* argv) {
+    return argc == 2 && _wcsicmp(argv[1], L"--setup") == 0;
+}
+
 // The host in versions\<version>\game\ under the install root, MattekarHost.exe; empty when it
 // is not there. `exists(path)` says whether a file is there; injected so this is testable.
 template <typename Exists>
@@ -123,7 +128,7 @@ std::wstring HostPath(const std::wstring& root, const std::wstring& version, Exi
     return exists(host) ? host : std::wstring();
 }
 
-// versions\<version>\setup\MattekarSetup.exe: the updater the front door runs before the host.
+// versions\<version>\setup\MattekarSetup.exe: the installed setup for this version.
 inline std::wstring SetupPath(const std::wstring& root, const std::wstring& version) {
     return root + L"\\versions\\" + version + L"\\setup\\MattekarSetup.exe";
 }
@@ -145,12 +150,13 @@ inline bool ParseChecksEnabled(const std::string& json) {
     return json.compare(at, 5, "false") != 0;
 }
 
-// The updater's command line. It never carries the launcher's arguments: the login (password
-// included) goes to the host only.
-inline std::wstring UpdaterCommandLine(const std::wstring& setup, const std::wstring& root) {
+// Setup receives its mode and install root. The launcher's arguments go to the host only.
+inline std::wstring SetupCommandLine(const std::wstring& setup, const std::wstring& root, const wchar_t* mode) {
     std::wstring command;
     rodat_detail::AppendQuotedArg(command, setup);
-    command += L" --check-update --root ";
+    command += L' ';
+    command += mode;
+    command += L" --root ";
     rodat_detail::AppendQuotedArg(command, root);
     return command;
 }

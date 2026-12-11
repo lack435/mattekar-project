@@ -1113,4 +1113,51 @@ bool FAcTradeResizableAtRegistryMinimumTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// #7752: Trade's item slots and pooled empty slots on both sides follow Inventory's shared icon size live.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcTradeIconSizeFollowsInventoryTest,
+	"Mattekar.UI.Trade.IconSizeFollowsInventory",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcTradeIconSizeFollowsInventoryTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcTradeTests;
+	FTradeFixture Fixture;
+	if (!Fixture.Open(*this))
+	{
+		return false;
+	}
+	Fixture.OpenTrade();
+	Fixture.Session.SelfItems = {Node(static_cast<uint32>(SwordIid), TEXT("Long Sword"))};
+	Fixture.Session.PartnerItems = {Node(PartnerGemIid, TEXT("Sapphire"))};
+	Fixture.Publish();
+	Fixture.Window->SetViewSizeForTesting(FVector2D(320.0, 140.0), FVector2D(320.0, 140.0));
+
+	const auto ExpectSize = [this, &Fixture](int32 Expected, const TCHAR* Label)
+	{
+		const UAcInventoryItemWidget* SelfItem = Cast<UAcInventoryItemWidget>(
+			Fixture.Window->WidgetTree->FindWidget(TEXT("TradeSelfItem0")));
+		const UAcInventoryItemWidget* PartnerItem = Cast<UAcInventoryItemWidget>(
+			Fixture.Window->WidgetTree->FindWidget(TEXT("TradePartnerItem0")));
+		const UAcUiItemSlot* SelfEmpty = Cast<UAcUiItemSlot>(
+			Fixture.Window->WidgetTree->FindWidget(TEXT("TradeSelfSlotEmpty0")));
+		const UAcUiItemSlot* PartnerEmpty = Cast<UAcUiItemSlot>(
+			Fixture.Window->WidgetTree->FindWidget(TEXT("TradePartnerSlotEmpty0")));
+		TestTrue(FString::Printf(TEXT("%s: self item slot is %d px"), Label, Expected),
+			SelfItem != nullptr && SelfItem->GetTile() != nullptr && SelfItem->GetTile()->GetTileSize() == Expected);
+		TestTrue(FString::Printf(TEXT("%s: partner item slot is %d px"), Label, Expected),
+			PartnerItem != nullptr && PartnerItem->GetTile() != nullptr && PartnerItem->GetTile()->GetTileSize() == Expected);
+		TestTrue(FString::Printf(TEXT("%s: self empty slot is %d px"), Label, Expected),
+			SelfEmpty != nullptr && SelfEmpty->GetTileSize() == Expected);
+		TestTrue(FString::Printf(TEXT("%s: partner empty slot is %d px"), Label, Expected),
+			PartnerEmpty != nullptr && PartnerEmpty->GetTileSize() == Expected);
+	};
+	ExpectSize(48, TEXT("Medium"));
+	Fixture.Inventory.Domain->SetItemIconSize(64);
+	ExpectSize(64, TEXT("Large"));
+	Fixture.Inventory.Domain->SetItemIconSize(32);
+	ExpectSize(32, TEXT("Small"));
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

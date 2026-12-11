@@ -111,6 +111,9 @@ static void FillInventoryTraitStatus(FAcMirrorStatus& Status, const UAcUiInvento
 	Status.InventoryHeritageGroup = Inventory.GetHeritageGroup();
 	Status.bInventoryAetheriaKnown = Inventory.IsAetheriaKnown();
 	Status.InventoryAetheriaBitfield = Inventory.GetAetheriaBitfield();
+	// v199: 0 while unknown; the status is an EAcPlayerKillerStatus (1 NPK, 2 PK, 3 PK Lite).
+	Status.InventoryGender = Inventory.GetGender();
+	Status.InventoryPlayerKillerStatus = static_cast<int32>(Inventory.GetPlayerKillerStatus());
 }
 
 /** GetMirrorStatus: the settings shell, its draft model and the settings domain's gameplay

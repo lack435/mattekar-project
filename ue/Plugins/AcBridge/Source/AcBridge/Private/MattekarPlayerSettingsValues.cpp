@@ -71,6 +71,10 @@ void UMattekarPlayerSettings::ValidateValues()
 	{
 		NightMode = EAcNightMode::Moody;
 	}
+	if (!StaticEnum<EAcDungeonMode>()->IsValidEnumValue(static_cast<int64>(DungeonMode)))
+	{
+		DungeonMode = EAcDungeonMode::Moody;
+	}
 	if (!StaticEnum<EAcWaterQuality>()->IsValidEnumValue(
 		static_cast<int64>(WaterQuality)))
 	{
@@ -103,6 +107,10 @@ void UMattekarPlayerSettings::ValidateValues()
 	if (!StaticEnum<EAcWorldTooltipAnchor>()->IsValidEnumValue(static_cast<int64>(WorldTooltipAnchor)))
 	{
 		WorldTooltipAnchor = EAcWorldTooltipAnchor::BottomRight;
+	}
+	if (!StaticEnum<EAcExamineSpellDescriptions>()->IsValidEnumValue(static_cast<int64>(ExamineSpellDescriptions)))
+	{
+		ExamineSpellDescriptions = EAcExamineSpellDescriptions::AtEnd;
 	}
 	if (OriginalViewChatFontSize > EAcChatFontSize::ExtraLarge)
 	{
@@ -202,8 +210,8 @@ void UMattekarPlayerSettings::SetDefaultKeybindPreset(EAcInputPreset Value)
 
 EAcUiStyle UMattekarPlayerSettings::GetUiStyle() const
 {
-	return UiStyle == static_cast<uint8>(EAcUiStyle::Colorful) ? EAcUiStyle::Colorful
-		: UiStyle == static_cast<uint8>(EAcUiStyle::Classic) ? EAcUiStyle::Classic : EAcUiStyle::Mattekar;
+	// 1, the retired Colorful, reads as Mattekar, as any unknown value does.
+	return UiStyle == static_cast<uint8>(EAcUiStyle::Classic) ? EAcUiStyle::Classic : EAcUiStyle::Mattekar;
 }
 
 void UMattekarPlayerSettings::SetUiStyle(EAcUiStyle Value)
@@ -224,6 +232,7 @@ void UMattekarPlayerSettings::ResetPlayerFacingDefaults()
 	bDepthOfFieldEnabled = true;
 	BrightnessEV = 0.0f;
 	NightMode = EAcNightMode::Moody;
+	DungeonMode = EAcDungeonMode::Moody;
 	BiomeDressingQuality = EAcBiomeDressingQuality::High;
 	WaterQuality = EAcWaterQuality::High;
 	CharacterDetail = EAcCharacterDetail::High;
@@ -239,6 +248,7 @@ void UMattekarPlayerSettings::ResetPlayerFacingDefaults()
 	FloatingCombatText = EAcFloatingCombatText::Both;
 	bFloatingCombatTextMisses = true;
 	bItemTooltipComparison = false;
+	ExamineSpellDescriptions = EAcExamineSpellDescriptions::AtEnd;
 	bDungeonMapRevealAll = false;
 	bFloatingCombatTextHideSelfEvades = false;
 	bFloatingCombatTextHideNoDamageTaken = false;

@@ -2,8 +2,10 @@
 #include "AcDungeonMap.h"
 #include "AcDungeonMapInk.h"
 #include "AcDungeonMapService.h"
+#include "AcRadarRetailLayout.h"
 #include "AcRadarRetailSurface.h"
 #include "AcTextStyle.h"
+#include "AcUiClassicArt.h"
 #include "AcUiHudZones.h"
 
 #include "AcUiModel.h"
@@ -92,58 +94,129 @@ namespace
 			ESlateDrawEffect::None, Color, true, Thickness);
 	}
 
-	void DrawBlip(FSlateWindowElementList& Elements, int32 Layer, const FPaintGeometry& Geometry,
-		const FVector2f& Center, int32 Shape, const FLinearColor& Color)
+	/** A blip's size: the half extent of its shape and its stroke, at the Mattekar radar's or (Classic) retail's scale. */
+	struct FBlipSize
 	{
-		constexpr float R = 5.0f;
+		float R = 5.0f;
+		/** The stroke's width over the Mattekar radar's (2.5 for a plus there). */
+		float StrokeScale = 1.0f;
+	};
+
+	void DrawBlip(FSlateWindowElementList& Elements, int32 Layer, const FPaintGeometry& Geometry,
+		const FVector2f& Center, int32 Shape, const FLinearColor& Color, const FBlipSize& Size = FBlipSize{})
+	{
+		const float R = Size.R;
+		const float Grow = R * 0.2f; // the triangles reach a little further than the box, as at R = 5
+		const float Thin = 1.8f * Size.StrokeScale;
+		const float Mid = 2.2f * Size.StrokeScale;
+		const float Thick = 2.5f * Size.StrokeScale;
 		switch (Shape)
 		{
 		case 1: // retained retail circle/legacy value
-			DrawCircle(Elements, Layer, Geometry, Center, R, Color, 2.2f, 16);
+			DrawCircle(Elements, Layer, Geometry, Center, R, Color, Mid, 16);
 			break;
 		case 2: // allegiance member: box
 			DrawLine(Elements, Layer, Geometry,
 				{ Center + FVector2f(-R, -R), Center + FVector2f(R, -R),
 				  Center + FVector2f(R, R), Center + FVector2f(-R, R),
-				  Center + FVector2f(-R, -R) }, Color, 2.2f);
+				  Center + FVector2f(-R, -R) }, Color, Mid);
 			break;
 		case 3: // PK/PKLite threat: X
 			DrawLine(Elements, Layer, Geometry,
-				{ Center + FVector2f(-R, -R), Center + FVector2f(R, R) }, Color, 2.5f);
+				{ Center + FVector2f(-R, -R), Center + FVector2f(R, R) }, Color, Thick);
 			DrawLine(Elements, Layer, Geometry,
-				{ Center + FVector2f(-R, R), Center + FVector2f(R, -R) }, Color, 2.5f);
+				{ Center + FVector2f(-R, R), Center + FVector2f(R, -R) }, Color, Thick);
 			break;
 		case 5: // fellowship leader: triangle
 			DrawLine(Elements, Layer, Geometry,
-				{ Center + FVector2f(0.0f, -R - 1.0f), Center + FVector2f(R + 1.0f, R),
-				  Center + FVector2f(-R - 1.0f, R), Center + FVector2f(0.0f, -R - 1.0f) },
-				Color, 2.2f);
+				{ Center + FVector2f(0.0f, -R - Grow), Center + FVector2f(R + Grow, R),
+				  Center + FVector2f(-R - Grow, R), Center + FVector2f(0.0f, -R - Grow) },
+				Color, Mid);
 			break;
 		case 6: // fellowship member: inverted triangle
 			DrawLine(Elements, Layer, Geometry,
-				{ Center + FVector2f(-R - 1.0f, -R), Center + FVector2f(R + 1.0f, -R),
-				  Center + FVector2f(0.0f, R + 1.0f), Center + FVector2f(-R - 1.0f, -R) },
-				Color, 2.2f);
+				{ Center + FVector2f(-R - Grow, -R), Center + FVector2f(R + Grow, -R),
+				  Center + FVector2f(0.0f, R + Grow), Center + FVector2f(-R - Grow, -R) },
+				Color, Mid);
 			break;
 		case 7: // defensive support for the combined enum: allegiance box + threat X
 			DrawLine(Elements, Layer, Geometry,
 				{ Center + FVector2f(-R, -R), Center + FVector2f(R, -R),
 				  Center + FVector2f(R, R), Center + FVector2f(-R, R),
-				  Center + FVector2f(-R, -R) }, Color, 1.8f);
+				  Center + FVector2f(-R, -R) }, Color, Thin);
 			DrawLine(Elements, Layer, Geometry,
-				{ Center + FVector2f(-R, -R), Center + FVector2f(R, R) }, Color, 1.8f);
+				{ Center + FVector2f(-R, -R), Center + FVector2f(R, R) }, Color, Thin);
 			DrawLine(Elements, Layer, Geometry,
-				{ Center + FVector2f(-R, R), Center + FVector2f(R, -R) }, Color, 1.8f);
+				{ Center + FVector2f(-R, R), Center + FVector2f(R, -R) }, Color, Thin);
 			break;
 		case 4: // default: plus
 		default: // unknown retail values fail visibly as the documented default
 			DrawLine(Elements, Layer, Geometry,
-				{ Center + FVector2f(-R, 0.0f), Center + FVector2f(R, 0.0f) }, Color, 2.5f);
+				{ Center + FVector2f(-R, 0.0f), Center + FVector2f(R, 0.0f) }, Color, Thick);
 			DrawLine(Elements, Layer, Geometry,
-				{ Center + FVector2f(0.0f, -R), Center + FVector2f(0.0f, R) }, Color, 2.5f);
+				{ Center + FVector2f(0.0f, -R), Center + FVector2f(0.0f, R) }, Color, Thick);
 			break;
 		}
 	}
+}
+
+/**
+ * #7636: the Classic radar at retail's proportions (re/wire/ui-radar.md), in retail pixels of its 120-pixel disc: the
+ * contacts inside a radius of 50 (the ring's inside edge), the compass tokens 10 x 9 on a circle of 54.5 (on the ring),
+ * a contact's plus 3 pixels across and the selection's square 7.
+ */
+static constexpr float ClassicDiscPixels = 120.0f;
+static constexpr float ClassicContactRadius = 50.0f;
+static constexpr float ClassicTokenRadius = 54.5f;
+static constexpr float ClassicTokenWidth = 10.0f;
+static constexpr float ClassicTokenHeight = 9.0f;
+
+/** Where the contacts fall: inside the ring with Classic's art, else inside the padding. */
+static float ContactRadius(const FVector2f& Size, const AcUiClassicArt::FRadarArt* Classic)
+{
+	const float Half = FMath::Min(Size.X, Size.Y) * 0.5f;
+	return FMath::Max(1.0f, Classic ? Half * ClassicContactRadius / (ClassicDiscPixels * 0.5f) : Half - RadarPadding);
+}
+
+/** Retail's selection: a square outline without its corners, in the contact's colour, over a dark halo. */
+static void DrawClassicSelection(FSlateWindowElementList& Elements, int32 Layer, const FPaintGeometry& Geometry,
+	const FVector2f& Center, float Pixel, const FLinearColor& Halo, const FLinearColor& Color)
+{
+	const float H = 3.0f * Pixel;
+	const float Inset = Pixel;
+	const FVector2f Sides[4][2] = {
+		{ FVector2f(-H + Inset, -H), FVector2f(H - Inset, -H) },
+		{ FVector2f(H, -H + Inset), FVector2f(H, H - Inset) },
+		{ FVector2f(H - Inset, H), FVector2f(-H + Inset, H) },
+		{ FVector2f(-H, H - Inset), FVector2f(-H, -H + Inset) },
+	};
+	for (const FVector2f (&Side)[2] : Sides)
+	{
+		DrawLine(Elements, Layer, Geometry, { Center + Side[0], Center + Side[1] }, Halo, Pixel * 1.8f);
+	}
+	for (const FVector2f (&Side)[2] : Sides)
+	{
+		DrawLine(Elements, Layer + 1, Geometry, { Center + Side[0], Center + Side[1] }, Color, Pixel * 0.9f);
+	}
+}
+
+/** Retail's player: a plus five pixels across at the centre, never dimmed, over a dark rim so it reads on a lit floor. */
+static void DrawClassicPlayer(FSlateWindowElementList& Elements, int32 Layer, const FPaintGeometry& Geometry,
+	const FVector2f& Center, float Pixel, float Opacity)
+{
+	const float R = 2.0f * Pixel;
+	const FLinearColor Rim(0.0f, 0.0f, 0.0f, 0.7f * Opacity);
+	FLinearColor Fill = AcTextStyle::Color(AcTextStyle::EAcPaletteRole::Positive);
+	Fill.A *= Opacity;
+	const auto DrawPlus = [&](int32 PlusLayer, const FLinearColor& Color, float Width)
+	{
+		DrawLine(Elements, PlusLayer, Geometry,
+			{ Center + FVector2f(-R, 0.0f), Center + FVector2f(R, 0.0f) }, Color, Width);
+		DrawLine(Elements, PlusLayer, Geometry,
+			{ Center + FVector2f(0.0f, -R), Center + FVector2f(0.0f, R) }, Color, Width);
+	};
+	DrawPlus(Layer, Rim, Pixel * 2.0f);
+	DrawPlus(Layer + 1, Fill, Pixel);
 }
 
 
@@ -352,6 +425,49 @@ static void DrawPlayerMarker(FSlateWindowElementList& OutDrawElements, int32 Lay
 		FLinearColor(0.0f, 0.0f, 0.0f, 0.7f * Opacity), true, 1.2f);
 }
 
+/**
+ * #7636: Classic's compass tokens (re/wire/ui-radar.md "Compass tokens"), each upright on its circle about the centre as the
+ * player turns. The authored plaque is blank, so the letter is written on it: north in retail's green, the rest pale.
+ */
+static void DrawClassicCompass(const AcUiClassicArt::FRadarArt& Art, const FAcUiRadarState& Radar, const FGeometry& Geometry,
+	const FVector2f& Center, float Pixel, float Opacity, FSlateWindowElementList& OutDrawElements, int32 Layer)
+{
+	static const TCHAR* const Letters[] = { TEXT("N"), TEXT("E"), TEXT("S"), TEXT("W") };
+	const FVector2f TokenSize = FVector2f(ClassicTokenWidth, ClassicTokenHeight) * Pixel;
+	const FSlateFontInfo Font = AcTextStyle::Font(AcTextStyle::EAcTextRole::Badge, AcTextStyle::EAcTextSurface::Hud, 12);
+	const TSharedPtr<FSlateFontMeasure> Measure = FSlateApplication::IsInitialized()
+		? FSlateApplication::Get().GetRenderer()->GetFontMeasureService() : TSharedPtr<FSlateFontMeasure>();
+	// The authored plaque keeps 2 of its 22 x 20 units at its lower right for the shadow it stands on, so the box moves
+	// by half that to centre the plaque itself on the circle.
+	const FVector2f ShadowRoom = Art.bLetteredPlaques ? FVector2f::ZeroVector
+		: TokenSize * FVector2f(1.0f / 22.0f, 1.0f / 20.0f);
+	const FLinearColor Engraving(0.0f, 0.0f, 0.0f, 0.75f * Opacity);
+	for (int32 Index = 0; Index < 4; ++Index)
+	{
+		const float Delta = FMath::DegreesToRadians(90.0f * static_cast<float>(Index) - Radar.HeadingDegrees);
+		const FVector2f TokenCenter = Center + FVector2f(FMath::Sin(Delta), -FMath::Cos(Delta)) * ClassicTokenRadius * Pixel;
+		FSlateDrawElement::MakeBox(OutDrawElements, Layer,
+			Geometry.ToPaintGeometry(TokenSize, FSlateLayoutTransform(TokenCenter - TokenSize * 0.5f + ShadowRoom)),
+			Art.Plaques[Index], ESlateDrawEffect::None, FLinearColor(1.0f, 1.0f, 1.0f, Opacity));
+		if (Art.bLetteredPlaques || !Measure)
+		{
+			continue;
+		}
+		const FString Letter(Letters[Index]);
+		const FVector2f TextSize(Measure->Measure(Letter, Font));
+		const FVector2f TextPosition = TokenCenter - TextSize * 0.5f;
+		FLinearColor Color = Index == 0 ? AcTextStyle::Positive() : AcTextStyle::TextMuted();
+		Color.A *= Opacity;
+		// Lit from the upper left as the art is: the letter casts a dark edge to its lower right, so it reads cut into
+		// the plate rather than printed on it.
+		FSlateDrawElement::MakeText(OutDrawElements, Layer + 1,
+			Geometry.ToPaintGeometry(FSlateLayoutTransform(TextPosition + FVector2f(1.0f, 1.0f))), Letter, Font,
+			ESlateDrawEffect::None, Engraving);
+		FSlateDrawElement::MakeText(OutDrawElements, Layer + 2,
+			Geometry.ToPaintGeometry(FSlateLayoutTransform(TextPosition)), Letter, Font, ESlateDrawEffect::None, Color);
+	}
+}
+
 class SAcRadarSurface final : public SLeafWidget
 {
 public:
@@ -407,18 +523,31 @@ public:
 
 		const FVector2f Size = UE::Slate::CastToVector2f(AllottedGeometry.GetLocalSize());
 		const FVector2f Center = Size * 0.5f;
-		const float Radius = FMath::Max(1.0f, FMath::Min(Size.X, Size.Y) * 0.5f - RadarPadding);
+		// #7636: in Classic the radar is drawn in the theme's art, at retail's proportions.
+		const AcUiClassicArt::FRadarArt* Classic = AcUiClassicArt::FindRadarArt();
+		const float Radius = ContactRadius(Size, Classic);
+		// One retail pixel of the Classic disc, in local units.
+		const float RetailPixel = FMath::Min(Size.X, Size.Y) / ClassicDiscPixels;
 		const FPaintGeometry PaintGeometry = AllottedGeometry.ToPaintGeometry();
+		const float Opacity = InWidgetStyle.GetColorAndOpacityTint().A;
+		const FLinearColor ArtTint(1.0f, 1.0f, 1.0f, Opacity);
 
-		BackgroundBrush.OutlineSettings.Color = FSlateColor(RimColor());
 		HoverBrush.OutlineSettings.Color =
 			FSlateColor(AcTextStyle::Color(AcTextStyle::EAcPaletteRole::Accent, 0.95f));
-
-		FLinearColor BackgroundTint =
-			AcTextStyle::Color(AcTextStyle::EAcPaletteRole::Backdrop, 0.92f);
-		BackgroundTint.A *= InWidgetStyle.GetColorAndOpacityTint().A;
-		FSlateDrawElement::MakeBox(OutDrawElements, LayerId, PaintGeometry, &BackgroundBrush,
-			ESlateDrawEffect::None, BackgroundTint);
+		if (Classic)
+		{
+			FSlateDrawElement::MakeBox(OutDrawElements, LayerId, PaintGeometry, Classic->Disc, ESlateDrawEffect::None,
+				ArtTint);
+		}
+		else
+		{
+			BackgroundBrush.OutlineSettings.Color = FSlateColor(RimColor());
+			FLinearColor BackgroundTint =
+				AcTextStyle::Color(AcTextStyle::EAcPaletteRole::Backdrop, 0.92f);
+			BackgroundTint.A *= Opacity;
+			FSlateDrawElement::MakeBox(OutDrawElements, LayerId, PaintGeometry, &BackgroundBrush,
+				ESlateDrawEffect::None, BackgroundTint);
+		}
 		int32 Layer = LayerId + 1;
 		FAcDungeonMapView DungeonView;
 		const bool bDungeonMap = CVarDungeonMapRadar.GetValueOnGameThread() != 0 && Owner->GetDungeonView(DungeonView);
@@ -426,64 +555,93 @@ public:
 		{
 			RevealFade.Update(DungeonView, Args.GetCurrentTime());
 			Layer = DrawDungeonUnderlay(DungeonView, RevealFade, *Radar, AllottedGeometry, Center, Radius,
-				InWidgetStyle.GetColorAndOpacityTint().A, OutDrawElements, Layer);
+				Opacity, OutDrawElements, Layer);
 		}
 
-		const FLinearColor Grid = GridColor(0.58f);
-		DrawCircle(OutDrawElements, Layer, PaintGeometry, Center, Radius, Grid, 1.0f);
-		// Over a dungeon map the inner ring and the cross-hair are only noise (the user's call of 2026-11-26).
-		if (!bDungeonMap)
+		if (Classic)
 		{
-			DrawCircle(OutDrawElements, Layer, PaintGeometry, Center, Radius * 0.5f, Grid, 0.8f);
-			DrawLine(OutDrawElements, Layer, PaintGeometry,
-				{ Center + FVector2f(-Radius, 0.0f), Center + FVector2f(Radius, 0.0f) },
-				Grid.CopyWithNewOpacity(0.35f), 0.7f);
-			DrawLine(OutDrawElements, Layer, PaintGeometry,
-				{ Center + FVector2f(0.0f, -Radius), Center + FVector2f(0.0f, Radius) },
-				Grid.CopyWithNewOpacity(0.35f), 0.7f);
+			// Retail's radar has no grid: the ring over the disc's edge (and the map's clipped rim), then the compass
+			// tokens riding on it, each upright, on its circle about the centre as the player turns.
+			if (Classic->Ring)
+			{
+				FSlateDrawElement::MakeBox(OutDrawElements, Layer, PaintGeometry, Classic->Ring, ESlateDrawEffect::None,
+					ArtTint);
+			}
+			DrawClassicCompass(*Classic, *Radar, AllottedGeometry, Center, RetailPixel, Opacity, OutDrawElements, Layer + 1);
 		}
-
-		const FSlateFontInfo CardinalFont =
-			AcTextStyle::Font(AcTextStyle::EAcTextRole::Badge, AcTextStyle::EAcTextSurface::Hud, 12);
-		const TCHAR* CardinalNames[] = { TEXT("N"), TEXT("E"), TEXT("S"), TEXT("W") };
-		const float CardinalBearings[] = { 0.0f, 90.0f, 180.0f, 270.0f };
-		for (int32 Index = 0; Index < 4; ++Index)
+		else
 		{
-			const float Delta = FMath::DegreesToRadians(CardinalBearings[Index] - Radar->HeadingDegrees);
-			const FVector2f Position = Center + FVector2f(FMath::Sin(Delta), -FMath::Cos(Delta))
-				* (Radius - 14.0f) + FVector2f(-4.0f, -7.0f);
-			FSlateDrawElement::MakeText(OutDrawElements, Layer + 1,
-				AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(Position)),
-				FString(CardinalNames[Index]), CardinalFont, ESlateDrawEffect::None,
-				Index == 0 ? AcTextStyle::Accent() : AcTextStyle::TextMuted());
-		}
+			const FLinearColor Grid = GridColor(0.58f);
+			DrawCircle(OutDrawElements, Layer, PaintGeometry, Center, Radius, Grid, 1.0f);
+			// Over a dungeon map the inner ring and the cross-hair are only noise (the user's call of 2026-11-26).
+			if (!bDungeonMap)
+			{
+				DrawCircle(OutDrawElements, Layer, PaintGeometry, Center, Radius * 0.5f, Grid, 0.8f);
+				DrawLine(OutDrawElements, Layer, PaintGeometry,
+					{ Center + FVector2f(-Radius, 0.0f), Center + FVector2f(Radius, 0.0f) },
+					Grid.CopyWithNewOpacity(0.35f), 0.7f);
+				DrawLine(OutDrawElements, Layer, PaintGeometry,
+					{ Center + FVector2f(0.0f, -Radius), Center + FVector2f(0.0f, Radius) },
+					Grid.CopyWithNewOpacity(0.35f), 0.7f);
+			}
 
-		if (bDungeonMap)
-		{
-			DrawPlayerMarker(OutDrawElements, Layer + 1, AllottedGeometry, Center, InWidgetStyle.GetColorAndOpacityTint().A);
+			const FSlateFontInfo CardinalFont =
+				AcTextStyle::Font(AcTextStyle::EAcTextRole::Badge, AcTextStyle::EAcTextSurface::Hud, 12);
+			const TCHAR* CardinalNames[] = { TEXT("N"), TEXT("E"), TEXT("S"), TEXT("W") };
+			const float CardinalBearings[] = { 0.0f, 90.0f, 180.0f, 270.0f };
+			for (int32 Index = 0; Index < 4; ++Index)
+			{
+				const float Delta = FMath::DegreesToRadians(CardinalBearings[Index] - Radar->HeadingDegrees);
+				const FVector2f Position = Center + FVector2f(FMath::Sin(Delta), -FMath::Cos(Delta))
+					* (Radius - 14.0f) + FVector2f(-4.0f, -7.0f);
+				FSlateDrawElement::MakeText(OutDrawElements, Layer + 1,
+					AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(Position)),
+					FString(CardinalNames[Index]), CardinalFont, ESlateDrawEffect::None,
+					Index == 0 ? AcTextStyle::Accent() : AcTextStyle::TextMuted());
+			}
+
+			if (bDungeonMap)
+			{
+				DrawPlayerMarker(OutDrawElements, Layer + 1, AllottedGeometry, Center, Opacity);
+			}
 		}
 
 		const int32 ContactLayer = Layer + 3;
+		// Classic's contacts at retail's size: a plus three retail pixels across, a stroke one pixel wide.
+		const FBlipSize BlipSize = Classic ? FBlipSize{ 1.5f * RetailPixel, RetailPixel / 2.5f } : FBlipSize{};
 		const FAcUiRadarContact* HoveredContact = nullptr;
 		for (const FAcUiRadarContact& Contact : Radar->GetVisibleContacts())
 		{
 			const FVector2f Position = ContactPosition(*Radar, Contact, Center, Radius);
 			FLinearColor BlipColor = Contact.Color;
 			BlipColor.A *= FMath::Abs(static_cast<float>(Contact.Relative.Z)) < 5.0f ? 1.0f : 0.65f;
-			DrawBlip(OutDrawElements, ContactLayer, PaintGeometry, Position, Contact.Shape, BlipColor);
+			DrawBlip(OutDrawElements, ContactLayer, PaintGeometry, Position, Contact.Shape, BlipColor, BlipSize);
 			if (Contact.bSelected)
 			{
-				// ADR 0046 P4: the ring in the pip's own accent (as the target frame and the world tooltip
-				// draw it), over a thin dark halo so it still reads around a pip of the same colour.
-				DrawCircle(OutDrawElements, ContactLayer + 1, PaintGeometry, Position, 10.0f,
-					AcTextStyle::Color(AcTextStyle::EAcPaletteRole::PanelInset, 0.9f), 3.6f, 24);
-				DrawCircle(OutDrawElements, ContactLayer + 2, PaintGeometry, Position, 10.0f,
-					UAcUiModel::ContactAccentColor(Contact), 1.7f, 24);
+				const FLinearColor Halo = AcTextStyle::Color(AcTextStyle::EAcPaletteRole::PanelInset, 0.9f);
+				if (Classic)
+				{
+					DrawClassicSelection(OutDrawElements, ContactLayer + 1, PaintGeometry, Position, RetailPixel, Halo,
+						UAcUiModel::ContactAccentColor(Contact));
+				}
+				else
+				{
+					// ADR 0046 P4: the ring in the pip's own accent (as the target frame and the world tooltip
+					// draw it), over a thin dark halo so it still reads around a pip of the same colour.
+					DrawCircle(OutDrawElements, ContactLayer + 1, PaintGeometry, Position, 10.0f, Halo, 3.6f, 24);
+					DrawCircle(OutDrawElements, ContactLayer + 2, PaintGeometry, Position, 10.0f,
+						UAcUiModel::ContactAccentColor(Contact), 1.7f, 24);
+				}
 			}
 			if (Contact.ObjectIid == HoveredIid)
 			{
 				HoveredContact = &Contact;
 			}
+		}
+		if (Classic)
+		{
+			// Retail draws the player last, over the contacts.
+			DrawClassicPlayer(OutDrawElements, ContactLayer + 1, PaintGeometry, Center, RetailPixel, Opacity);
 		}
 
 		const FString PosedName = CVarRadarPoseHoverLabel.GetValueOnGameThread();
@@ -564,7 +722,7 @@ private:
 		}
 		const FVector2f Size = UE::Slate::CastToVector2f(Geometry.GetLocalSize());
 		const FVector2f Center = Size * 0.5f;
-		const float Radius = FMath::Max(1.0f, FMath::Min(Size.X, Size.Y) * 0.5f - RadarPadding);
+		const float Radius = ContactRadius(Size, AcUiClassicArt::FindRadarArt());
 		float NearestDistanceSq = RadarHitRadius * RadarHitRadius;
 		int64 NearestIid = 0;
 		for (const FAcUiRadarContact& Contact : Radar->GetVisibleContacts())
@@ -769,6 +927,8 @@ void UAcRadarWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	// between player moves, so an unconditional per-frame SetText/SetVisibility would dirty Slate for
 	// nothing; the radar's blip surface handles its own (legitimately volatile) per-frame repaint.
 	UAcUiModel* Model = GetUiModel();
+	// #7636: Classic writes the coordinates as retail's radar does ("42.1N,33.6E"), on the theme's plate.
+	const AcUiClassicArt::FRadarArt* Classic = AcUiClassicArt::FindRadarArt();
 	ESlateVisibility DesiredVisibility = ESlateVisibility::Collapsed;
 	FString DesiredText;
 	if (Model != nullptr)
@@ -779,12 +939,26 @@ void UAcRadarWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		if (bShowCoordinates)
 		{
 			DesiredVisibility = ESlateVisibility::Visible;
-			DesiredText = FormatRadarCoordinates(Radar.CoordinateEastWest, Radar.CoordinateNorthSouth);
+			DesiredText = Classic
+				? AcRadarRetail::FormatCoordinates(Radar.CoordinateEastWest, Radar.CoordinateNorthSouth)
+				: FormatRadarCoordinates(Radar.CoordinateEastWest, Radar.CoordinateNorthSouth);
 		}
+	}
+	const FSlateBrush* Plate = Classic ? Classic->CoordinatesPlate : nullptr;
+	if (CoordinatesPlate && Plate != LastCoordinatesPlate)
+	{
+		CoordinatesPlate->SetBrush(Plate ? *Plate : FSlateBrush(FSlateNoResource()));
+		CoordinatesPlate->SetPadding(Plate ? FMargin(14.0f, 3.0f) : FMargin(0.0f));
+		LastCoordinatesPlate = Plate;
 	}
 	if (!LastCoordinatesVisibility.IsSet() || LastCoordinatesVisibility.GetValue() != DesiredVisibility)
 	{
 		CoordinatesText->SetVisibility(DesiredVisibility);
+		if (CoordinatesPlate)
+		{
+			CoordinatesPlate->SetVisibility(DesiredVisibility == ESlateVisibility::Visible
+				? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+		}
 		LastCoordinatesVisibility = DesiredVisibility;
 	}
 	if (DesiredVisibility == ESlateVisibility::Visible && DesiredText != LastCoordinatesText)
@@ -851,16 +1025,23 @@ TSharedRef<SWidget> UAcRadarWidget::RebuildWidget()
 		RadarSurface->SetRadarWidget(this);
 		SurfaceFrame->AddChild(RadarSurface);
 
+		// #7636: the coordinates stand on a plate in Classic (the theme's art); elsewhere the plate draws nothing.
+		CoordinatesPlate = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("RadarCoordinatesPlate"));
+		CoordinatesPlate->SetBrush(FSlateNoResource());
+		CoordinatesPlate->SetPadding(FMargin(0.0f));
+		CoordinatesPlate->SetHorizontalAlignment(HAlign_Center);
+		CoordinatesPlate->SetVerticalAlignment(VAlign_Center);
+		CoordinatesPlate->SetVisibility(ESlateVisibility::Collapsed);
 		CoordinatesText = WidgetTree->ConstructWidget<UTextBlock>(
 			UTextBlock::StaticClass(), TEXT("RadarCoordinates"));
 		CoordinatesText->SetJustification(ETextJustify::Center);
 		CoordinatesText->SetColorAndOpacity(FSlateColor(AcTextStyle::Accent()));
 		AcTextStyle::RegisterText(CoordinatesText, AcTextStyle::EAcTextRole::Badge, AcTextStyle::EAcTextSurface::Hud, 11);
-		CoordinatesText->SetVisibility(ESlateVisibility::Collapsed);
-		if (UVerticalBoxSlot* CoordinatesSlot = Stack->AddChildToVerticalBox(CoordinatesText))
+		CoordinatesPlate->SetContent(CoordinatesText);
+		if (UVerticalBoxSlot* CoordinatesSlot = Stack->AddChildToVerticalBox(CoordinatesPlate))
 		{
 			CoordinatesSlot->SetPadding(FMargin(0.0f, 5.0f, 0.0f, 0.0f));
-			CoordinatesSlot->SetHorizontalAlignment(HAlign_Fill);
+			CoordinatesSlot->SetHorizontalAlignment(HAlign_Center);
 		}
 	}
 

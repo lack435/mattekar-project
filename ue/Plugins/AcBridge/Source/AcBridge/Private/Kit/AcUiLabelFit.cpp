@@ -26,6 +26,15 @@ public:
 		ChildSlot[InContent];
 	}
 
+	void SetFitsWidthOnly(bool bInFitsWidthOnly)
+	{
+		if (bFitsWidthOnly != bInFitsWidthOnly)
+		{
+			bFitsWidthOnly = bInFitsWidthOnly;
+			Invalidate(EInvalidateWidgetReason::Layout);
+		}
+	}
+
 protected:
 	virtual FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override
 	{
@@ -47,7 +56,11 @@ protected:
 		float Scale = 1.0f;
 		if (Desired.X > 0.0 && Desired.Y > 0.0)
 		{
-			Scale = FMath::Min3(1.0f, static_cast<float>(Area.X / Desired.X), static_cast<float>(Area.Y / Desired.Y));
+			Scale = FMath::Min(1.0f, static_cast<float>(Area.X / Desired.X));
+			if (!bFitsWidthOnly)
+			{
+				Scale = FMath::Min(Scale, static_cast<float>(Area.Y / Desired.Y));
+			}
 		}
 		if (Scale <= UE_KINDA_SMALL_NUMBER)
 		{
@@ -58,6 +71,10 @@ protected:
 		const FVector2D Offset = (Area - Desired * Scale) * 0.5 / Scale;
 		ArrangedChildren.AddWidget(ChildVisibility, AllottedGeometry.MakeChild(Child, Offset, Desired, Scale));
 	}
+
+private:
+	/** Scale only to fit the width: the label's line box may reach past a short room, centred on it (its ink is smaller). */
+	bool bFitsWidthOnly = false;
 };
 
 void UAcUiLabelFit::ReleaseSlateResources(bool bReleaseChildren)
@@ -66,9 +83,19 @@ void UAcUiLabelFit::ReleaseSlateResources(bool bReleaseChildren)
 	MyFit.Reset();
 }
 
+void UAcUiLabelFit::SetFitsWidthOnly(bool bInFitsWidthOnly)
+{
+	bFitsWidthOnly = bInFitsWidthOnly;
+	if (MyFit.IsValid())
+	{
+		MyFit->SetFitsWidthOnly(bFitsWidthOnly);
+	}
+}
+
 TSharedRef<SWidget> UAcUiLabelFit::RebuildWidget()
 {
 	MyFit = SNew(SAcUiLabelFit);
+	MyFit->SetFitsWidthOnly(bFitsWidthOnly);
 	if (const UPanelSlot* ContentSlot = GetContentSlot(); ContentSlot != nullptr && ContentSlot->Content != nullptr)
 	{
 		MyFit->SetContent(ContentSlot->Content->TakeWidget());

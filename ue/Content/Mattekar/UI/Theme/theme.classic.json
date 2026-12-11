@@ -11,6 +11,7 @@
     "textMuted": {"normal": "#c8c4b0", "highContrast": "#e0dcc8"},
     "positive": {"normal": "#4cff4c", "highContrast": "#80ff80"},
     "negative": {"normal": "#ff5a4a", "highContrast": "#ff8a7a"},
+    "info": {"normal": "#9cc8e0", "highContrast": "#b8e4ff"},
     "selectionEdge": {"normal": "#e8c848", "highContrast": "#ffe070"}
   },
   "button": {

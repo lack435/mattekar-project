@@ -106,6 +106,26 @@ bool UAcChatWidget::IsPointOnTabStrip(const FVector2D& ScreenPosition) const
 	return ChatTabs != nullptr && ChatTabs->IsVisible() && ChatTabs->IsPointOnStrip(ScreenPosition);
 }
 
+bool UAcChatWidget::IsWorldRoomAt(const FVector2D& ScreenPosition) const
+{
+	// While the HUD layout is unlocked the whole frame is the panel's drag.
+	if (!bClassicTabRoom || ChatBody == nullptr || !ChatBody->GetCachedWidget().IsValid() || IsHudLayoutUnlocked())
+	{
+		return false;
+	}
+	if (ScreenPosition.Y >= ChatBody->GetCachedGeometry().GetAbsolutePosition().Y)
+	{
+		return false;
+	}
+	if (ChatTabs != nullptr && ChatTabs->IsVisible() && ChatTabs->FindTabAt(ScreenPosition) != INDEX_NONE)
+	{
+		return false;
+	}
+	return DetachedCloseButton == nullptr || !DetachedCloseButton->IsVisible() ||
+		!DetachedCloseButton->GetCachedWidget().IsValid() ||
+		!DetachedCloseButton->GetCachedGeometry().IsUnderLocation(ScreenPosition);
+}
+
 bool UAcChatWidget::GetFrameScreenRect(FVector2D& OutOrigin, FVector2D& OutSize) const
 {
 	const UWidget* Frame = WidgetTree != nullptr ? WidgetTree->FindWidget(TEXT("ChatFrame")) : nullptr;
@@ -301,7 +321,12 @@ void UAcChatWidget::NativeConstruct()
 	}
 	// The log's colours follow a contrast toggle or a theme reload.
 	AcTextStyle::OnPresentationRefresh().RemoveAll(this);
-	AcTextStyle::OnPresentationRefresh().AddWeakLambda(this, [this]() { PaintLogLines(); });
+	AcTextStyle::OnPresentationRefresh().AddWeakLambda(this, [this]()
+	{
+		PaintLogLines();
+		ApplyPanelInset();
+	});
+	ApplyPanelInset();
 	LastShownTabId.Reset();
 	SyncFromDomain();
 	if (UGameInstance* GameInstance = GetGameInstance())

@@ -87,7 +87,7 @@ public:
 	virtual bool DismissForEscape() override;
 
 	/** The item grid's wrap width in a scroll box this wide: room for its bar, never under one slot. */
-	static float WrapSizeForWidth(float ScrollWidth);
+	static float WrapSizeForWidth(float ScrollWidth, int32 SlotSize = 48);
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
@@ -107,6 +107,8 @@ private:
 
 	UFUNCTION() void HandleExternalContainerChanged();
 	UFUNCTION() void HandleOperationResult(const FAcUiInventoryOperationResult& Result);
+	void HandleItemIconSizeChanged();
+	int32 GetSlotIconSize() const;
 	UFUNCTION() void HandleLootAllClicked();
 	UFUNCTION() void HandleExternalDragFinished(UDragDropOperation* Operation);
 	UWidget* BuildHeaderActions();
@@ -192,6 +194,7 @@ private:
 	/** The view's size in slots when the empty slots were last counted. */
 	int32 CountedColumns = 0;
 	int32 CountedRows = 0;
+	int32 CountedSlotSize = 0;
 	/** The item view's height as the last settle pass laid it out, in layout units (0 until then). */
 	float ItemViewHeight = 0.0f;
 	/** The fullness bar's fill, as a share of the container's item room (0 when hidden). */

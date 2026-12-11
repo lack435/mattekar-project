@@ -13,7 +13,6 @@
 #include "AcCharacterDomain.h"
 #include "AcUiNumberFormat.h"
 #include "AcUiClassicArt.h"
-#include "AcUiTheme.h"
 #include "Kit/AcUiButton.h"
 #include "Kit/AcUiConfirmation.h"
 #include "Kit/AcUiListRow.h"
@@ -26,6 +25,7 @@
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
+#include "Components/Overlay.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
@@ -147,9 +147,9 @@ static FText CharacterSkillClassSubtitle(EAcCharacterAdvancementClass Value)
 	case EAcCharacterAdvancementClass::Trained:
 		return NSLOCTEXT("MattekarCharacter", "TrainedSkill", "Trained skill");
 	case EAcCharacterAdvancementClass::Untrained:
-		return NSLOCTEXT("MattekarCharacter", "UntrainedSkill", "Untrained skill");
+		return NSLOCTEXT("MattekarCharacter", "UsableUntrainedSkill", "Usable untrained skill");
 	default:
-		return NSLOCTEXT("MattekarCharacter", "UnavailableSkill", "Unavailable skill");
+		return NSLOCTEXT("MattekarCharacter", "UnusableUntrainedSkill", "Unusable untrained skill");
 	}
 }
 
@@ -172,6 +172,7 @@ void UAcCharacterSheetWidget::ApplyModel()
 		Page.bStale = true;
 	}
 	ApplyStatus();
+	RefreshHeader();
 	RefreshTabs();
 	ShowActivePage();
 }
@@ -236,10 +237,10 @@ void UAcCharacterSheetWidget::PlaceChild(UPanelWidget& Parent, UWidget& Child, c
 	++Placed;
 }
 
-UTextBlock* UAcCharacterSheetWidget::PlaceTitlesText(FName Name, const FText& Text, int32 Size,
+UTextBlock* UAcCharacterSheetWidget::PlacePageText(FName Name, const FText& Text, int32 Size,
 	const FLinearColor& Color, const FMargin& ChildPadding)
 {
-	TObjectPtr<UTextBlock>& Block = TitlesTextPool.FindOrAdd(Name);
+	TObjectPtr<UTextBlock>& Block = PageTextPool.FindOrAdd(Name);
 	if (Block == nullptr)
 	{
 		Block = AcCharacterSheetPrivate::MakeCharacterText(WidgetTree, Name, Text, Size, Color);
@@ -266,24 +267,18 @@ void UAcCharacterSheetWidget::ApplyStatus()
 		WindowChrome->SetStatusTooltip(FText::GetEmpty());
 		return;
 	}
-	// The line rounds large XP (ADR 0018 section 8: exact on hover); the total is on Summary.
-	WindowChrome->SetStatus(FText::Format(NSLOCTEXT("MattekarCharacter", "Status",
-		"Level {0} | {1} unassigned XP | {2} {2}|plural(one=skill credit,other=skill credits)"),
-		FText::AsNumber(Model->GetLevel()),
-		FText::FromString(AcUiNumberFormat::Dense(Model->GetAvailableXp())),
-		FText::AsNumber(Model->GetAvailableSkillCredits())), EAcUiTone::Normal);
-	WindowChrome->SetStatusTooltip(FText::Format(NSLOCTEXT("MattekarCharacter", "StatusTooltip",
-		"Unassigned XP: {0}\nTotal XP: {1}"),
-		FText::FromString(AcUiNumberFormat::Exact(Model->GetAvailableXp())),
-		FText::FromString(AcUiNumberFormat::Exact(Model->GetTotalXp()))));
+	// The level, experience and skill credits are in the Attributes tab's header and the footer, as retail's.
+	WindowChrome->SetStatus(FText::GetEmpty(), EAcUiTone::Normal);
+	WindowChrome->SetStatusTooltip(FText::GetEmpty());
 }
 
 void UAcCharacterSheetWidget::RefreshTabs()
 {
 	if (WindowChrome != nullptr && WindowChrome->GetTabStrip() != nullptr)
 	{
-		WindowChrome->GetTabStrip()->SetSelectedIndex(static_cast<int32>(ActiveTab));
+		WindowChrome->GetTabStrip()->SetSelectedIndex(AcCharacterSheetPrivate::TabStripIndex(ActiveTab));
 	}
+	RefreshHeader();
 	if (SearchBox != nullptr)
 	{
 		const bool bSearchable = ActiveTab == EAcCharacterSheetTab::Skills ||
@@ -324,11 +319,11 @@ void UAcCharacterSheetWidget::RebuildContent()
 	++ContentRebuildCount;
 	// #2475: what the tab shows changed; its next paint lays it out.
 	RequestLayoutSettle();
-	// #2418: the Summary and Property pages are built afresh (their lines are made for each build). The other
+	// #2418: the Property page is built afresh (its lines are made for each build). The other
 	// pages keep their sections, rows and text: each is placed again in the order this refresh shows it, so a
 	// refresh with nothing moved builds no Slate, and what a placed panel holds past this refresh's children is
 	// taken out at the end. A collapsed section's rows box is not placed into: it keeps its rows, hidden.
-	const bool bKeptPage = ActiveTab != EAcCharacterSheetTab::Summary && ActiveTab != EAcCharacterSheetTab::Property;
+	const bool bKeptPage = ActiveTab != EAcCharacterSheetTab::Property;
 	PlacedCounts.Reset();
 	if (bKeptPage)
 	{
@@ -364,7 +359,6 @@ void UAcCharacterSheetWidget::RebuildContent()
 	{
 		switch (ActiveTab)
 		{
-		case EAcCharacterSheetTab::Summary: BuildSummary(); break;
 		case EAcCharacterSheetTab::Attributes: BuildAttributes(); break;
 		case EAcCharacterSheetTab::Skills: BuildSkills(); break;
 		case EAcCharacterSheetTab::Augmentations: BuildAugmentations(); break;
@@ -426,7 +420,7 @@ void UAcCharacterSheetWidget::ShowState(EAcUiStateKind Kind, const FText& Title,
 	}
 	else if (UVerticalBoxSlot* StateSlot = Content->AddChildToVerticalBox(StateBlock))
 	{
-		// On a page built afresh (Summary, Property), added as its other lines are.
+		// On a page built afresh (Property), added as its other lines are.
 		StateSlot->SetPadding(StatePadding);
 	}
 }
@@ -440,7 +434,7 @@ void UAcCharacterSheetWidget::HandleStateActionClicked(UAcUiStateBlock& State, c
 }
 
 UVerticalBox* UAcCharacterSheetWidget::AddSection(
-	UVerticalBox* Parent, FName Key, const FText& Title, int32 Count, bool bForcedOpen)
+	UVerticalBox* Parent, FName Key, const FText& Title, int32 Count)
 {
 	if (Parent == nullptr)
 	{
@@ -460,17 +454,7 @@ UVerticalBox* UAcCharacterSheetWidget::AddSection(
 		SectionCollapsed.Add(Key, bCollapsedByPreference);
 		SavedPreferences.SectionCollapsed.FindOrAdd(Key) = bCollapsedByPreference;
 	}
-	// Kept per section, not reset per refresh: a page that shows again unrefreshed keeps what its search opened.
-	if (bForcedOpen)
-	{
-		SearchForcedSections.Add(Key);
-	}
-	else
-	{
-		SearchForcedSections.Remove(Key);
-	}
-	// A search opens a section with matches unless the player collapsed it for this search.
-	const bool bExpanded = bForcedOpen ? !SearchCollapsedSections.Contains(Key) : !IsSectionCollapsed(Key);
+	const bool bExpanded = !IsSectionCollapsed(Key);
 	UAcUiSection* Section = AcquireSection(Key);
 	if (!Section->GetTitle().EqualTo(Title))
 	{
@@ -505,7 +489,7 @@ UAcUiSection* UAcCharacterSheetWidget::AcquireSection(FName Key)
 			return *Found;
 		}
 	}
-	// Named from its key (CharacterSectionSkillsTrained), each over its own rows box.
+	// Named from its key (CharacterSectionAugmentationsNotAcquired), each over its own rows box.
 	const FString Base = AcCharacterSheetPrivate::SectionWidgetName(Key);
 	UAcUiSection* Section = WidgetTree->ConstructWidget<UAcUiSection>(UAcUiSection::StaticClass(),
 		UnusedCharacterWidgetName(WidgetTree, UAcUiSection::StaticClass(), Base));
@@ -532,8 +516,15 @@ UAcUiListRow* UAcCharacterSheetWidget::AcquireRow(EAcCharacterSheetRowKind Kind,
 	const FString KindName = StaticEnum<EAcCharacterSheetRowKind>()->GetNameStringByValue(static_cast<int64>(Kind));
 	Row = WidgetTree->ConstructWidget<UAcUiListRow>(UAcUiListRow::StaticClass(),
 		FName(*FString::Printf(TEXT("Character%sRow%d"), *KindName, Id)));
-	Row->SetColumns(AcCharacterSheetPrivate::RowColumns());
-	Row->SetCellTone(AcCharacterSheetPrivate::RowDetail, EAcUiTone::Muted);
+	if (AcCharacterSheetPrivate::IsStatRow(Kind))
+	{
+		Row->SetColumns(AcCharacterSheetPrivate::StatColumns());
+	}
+	else
+	{
+		Row->SetColumns(AcCharacterSheetPrivate::RowColumns());
+		Row->SetCellTone(AcCharacterSheetPrivate::RowDetail, EAcUiTone::Muted);
+	}
 	Row->OnPayloadClicked().AddUObject(this, &UAcCharacterSheetWidget::HandleRowClicked);
 	FAcUiPayload Payload;
 	Payload.Key = FName(*KindName);
@@ -551,54 +542,39 @@ UAcUiListRow* UAcCharacterSheetWidget::AcquireRow(EAcCharacterSheetRowKind Kind,
 UAcUiListRow* UAcCharacterSheetWidget::AddRow(
 	UVerticalBox* Parent, EAcCharacterSheetRowKind Kind, int32 Id,
 	const FText& Name, const FText& Detail, const FText& Value, EAcUiTone ValueTone,
-	bool bUnavailable, bool bShown)
+	bool bUnavailable, bool bShown, float TopGap)
 {
 	if (Parent == nullptr)
 	{
 		return nullptr;
 	}
-	using AcCharacterSheetPrivate::RowCell;
 	UAcUiListRow* Row = AcquireRow(Kind, Id);
-	// #7636: the Colorful and Classic themes lead each row with retail's icon, read from the player's DATs (a theme
-	// change runs this again, so the columns follow it). Moving the columns moves the cells, so all are set again.
-	const EAcUiStyle Style = AcUiTheme::GetStyle();
-	const bool bIcons = Style != EAcUiStyle::Mattekar && (Kind == EAcCharacterSheetRowKind::Skill ||
-		Kind == EAcCharacterSheetRowKind::Primary || Kind == EAcCharacterSheetRowKind::Vital);
-	bool bCellsChanged = Row->GetColumns().Num() != AcCharacterSheetPrivate::RowColumns(bIcons).Num();
-	if (bCellsChanged)
+	if (AcCharacterSheetPrivate::IsStatRow(Kind))
 	{
-		Row->SetColumns(AcCharacterSheetPrivate::RowColumns(bIcons));
-	}
-	// Only what changed is set: a refresh of an unchanged row touches none of its Slate.
-	const FText Cells[] = {Name, Detail, Value};
-	for (int32 Column = 0; Column < UE_ARRAY_COUNT(Cells) && !bCellsChanged; ++Column)
-	{
-		bCellsChanged = !Row->GetCellText(Column + (bIcons ? 1 : 0)).EqualTo(Cells[Column]);
-	}
-	if (bCellsChanged)
-	{
-		Row->SetCells(bIcons ? TArray<FText>{FText::GetEmpty(), Name, Detail, Value} : TArray<FText>{Name, Detail, Value});
-	}
-	if (bIcons)
-	{
-		UTexture2D* Icon = nullptr;
-		if (Kind == EAcCharacterSheetRowKind::Skill)
+		// Retail's list: the icon, the name and the value (StatColumns); the buffs are in the value's tone.
+		using namespace AcCharacterSheetPrivate;
+		// Only what changed is set: a refresh of an unchanged row touches none of its Slate.
+		if (Row->GetColumns().Num() != StatColumns().Num() || !Row->GetCellText(StatName).EqualTo(Name) ||
+			!Row->GetCellText(StatValue).EqualTo(Value))
 		{
-			Icon = AcUiClassicArt::FindSkillIcon(static_cast<uint32>(Id), this);
+			Row->SetColumns(StatColumns());
+			Row->SetCells({FText::GetEmpty(), Name, Value});
 		}
-		else
-		{
-			Icon = AcUiClassicArt::FindAttributeIcon(static_cast<uint32>(Id), Kind == EAcCharacterSheetRowKind::Vital,
-				this);
-		}
-		Row->SetCellIcon(0, Icon);
+		Row->SetCellIcon(StatIcon, Kind == EAcCharacterSheetRowKind::Skill
+			? AcUiClassicArt::FindSkillIcon(static_cast<uint32>(Id), this)
+			: AcUiClassicArt::FindAttributeIcon(static_cast<uint32>(Id), Kind == EAcCharacterSheetRowKind::Vital, this));
+		Row->SetCellTone(StatValue, ValueTone);
 	}
-	Row->SetCellTone(RowCell(AcCharacterSheetPrivate::RowValue, bIcons), ValueTone);
-	// #7636: the Colorful theme carries a buff's or debuff's tone into its "buffed +10" words too, so the
-	// row reads as changed at a glance rather than by one small number.
-	const bool bToneDetail = Style == EAcUiStyle::Colorful &&
-		(ValueTone == EAcUiTone::Positive || ValueTone == EAcUiTone::Negative);
-	Row->SetCellTone(RowCell(AcCharacterSheetPrivate::RowDetail, bIcons), bToneDetail ? ValueTone : EAcUiTone::Muted);
+	else
+	{
+		using namespace AcCharacterSheetPrivate;
+		if (!Row->GetCellText(RowName).EqualTo(Name) || !Row->GetCellText(RowDetail).EqualTo(Detail) ||
+			!Row->GetCellText(RowValue).EqualTo(Value))
+		{
+			Row->SetCells({Name, Detail, Value});
+		}
+		Row->SetCellTone(RowValue, ValueTone);
+	}
 	Row->SetUnavailable(bUnavailable);
 	Row->SetSelected(bShown && Kind == SelectedKind && Id == SelectedId);
 	const ESlateVisibility RowVisibility = bShown ? ESlateVisibility::Visible : ESlateVisibility::Collapsed;
@@ -606,7 +582,7 @@ UAcUiListRow* UAcCharacterSheetWidget::AddRow(
 	{
 		Row->SetVisibility(RowVisibility);
 	}
-	PlaceChild(*Parent, *Row, FMargin(0.0f, 1.0f));
+	PlaceChild(*Parent, *Row, FMargin(0.0f, 1.0f + TopGap, 0.0f, 1.0f));
 	const int32 Tab = static_cast<int32>(ActiveTab);
 	if (bShown && PageStates.IsValidIndex(Tab))
 	{
@@ -616,28 +592,30 @@ UAcUiListRow* UAcCharacterSheetWidget::AddRow(
 }
 
 void UAcCharacterSheetWidget::AddStatRow(
-	UVerticalBox* Parent, const FAcCharacterStatValue& Value)
+	UVerticalBox* Parent, const FAcCharacterStatValue& Value, float TopGap)
 {
+	// A vital reads as retail's, what it has of its maximum ("5 / 5").
+	const bool bVital = Value.Kind == EAcCharacterStatKind::Vital;
 	AddRow(
 		Parent,
-		Value.Kind == EAcCharacterStatKind::Vital
-			? EAcCharacterSheetRowKind::Vital
-			: EAcCharacterSheetRowKind::Primary,
+		bVital ? EAcCharacterSheetRowKind::Vital : EAcCharacterSheetRowKind::Primary,
 		Value.Id,
 		FText::FromString(Value.Name),
-		BaseDetail(Value.BaseValue, Value.EffectiveValue),
-		FText::AsNumber(Value.EffectiveValue),
-		DeltaTone(Value.BaseValue, Value.EffectiveValue));
+		FText::GetEmpty(),
+		bVital ? FText::Format(NSLOCTEXT("MattekarCharacter", "VitalValue", "{0} / {1}"),
+			FText::AsNumber(Value.CurrentValue), FText::AsNumber(Value.EffectiveValue))
+			: FText::AsNumber(Value.EffectiveValue),
+		DeltaTone(Value.BaseValue, Value.EffectiveValue), false, true, TopGap);
 }
 
 void UAcCharacterSheetWidget::AddSkillRow(
 	UVerticalBox* Parent, const FAcCharacterSkillValue& Value, bool bShown)
 {
-	// The section names the skill's class; the costs are in the tooltip and the footer.
+	// The section names the skill's class; the base and buffs are in the tooltip, the costs in the footer.
 	AddRow(
 		Parent, EAcCharacterSheetRowKind::Skill, Value.Id,
 		FText::FromString(Value.Name),
-		BaseDetail(Value.BaseValue, Value.EffectiveValue),
+		FText::GetEmpty(),
 		FText::AsNumber(Value.EffectiveValue),
 		DeltaTone(Value.BaseValue, Value.EffectiveValue),
 		Value.AdvancementClass == EAcCharacterAdvancementClass::Unavailable, bShown);
@@ -666,20 +644,23 @@ void UAcCharacterSheetWidget::RefreshFooter()
 	}
 	RequestLayoutSettle();
 	const bool bSelected = SelectedKind != EAcCharacterSheetRowKind::None;
+	// Retail's footer on the Attributes and Skills tabs is always there: with nothing selected it says what to do and
+	// what there is to spend; with a selection, what raising or training it costs. Words change, never its height.
+	const bool bStatTab = ActiveTab == EAcCharacterSheetTab::Attributes || ActiveTab == EAcCharacterSheetTab::Skills;
 	// The training question shows here even with nothing selected (ac_character train opens the
 	// sheet as it is). What came of a raise, a train or a title change is said centre-screen, never
 	// here (#2533, #2550: a line for it, or for the request in flight, moved everything above the footer).
-	Footer->SetVisibility(bSelected || IsTrainPromptPending() ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-	if (!bSelected)
+	Footer->SetVisibility(bStatTab || bSelected || IsTrainPromptPending()
+		? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	if (FooterLines != nullptr)
 	{
-		FooterText->SetText(FText::GetEmpty());
-		for (UAcUiButton* Button : {Raise1Button.Get(), Raise10Button.Get(), TrainButton.Get(), SetTitleButton.Get()})
-		{
-			Button->SetVisibility(ESlateVisibility::Collapsed);
-		}
-		return;
+		FooterLines->SetVisibility(bStatTab ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	}
-	FooterText->SetText(SelectedDetail());
+	FooterText->SetVisibility(bStatTab ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
+	if (bStatTab)
+	{
+		RefreshStatFooter();
+	}
 	const bool bOrdinary = SelectedKind == EAcCharacterSheetRowKind::Primary ||
 		SelectedKind == EAcCharacterSheetRowKind::Vital ||
 		SelectedKind == EAcCharacterSheetRowKind::Skill;
@@ -687,14 +668,40 @@ void UAcCharacterSheetWidget::RefreshFooter()
 		SelectedKind == EAcCharacterSheetRowKind::Skill;
 	const bool bTitle =
 		SelectedKind == EAcCharacterSheetRowKind::Title;
-	Raise1Button->SetVisibility(
-		bOrdinary ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-	Raise10Button->SetVisibility(
-		bOrdinary ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-	TrainButton->SetVisibility(
-		bSkill ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	// On Attributes and Skills the raise buttons are always there, off until a selection can use them, so nothing beside
+	// them moves when one is chosen. An untrained skill has nothing to raise: Train shows in their place (hidden, it
+	// keeps its room in the cell on Skills). Elsewhere a button shows only for what it acts on.
+	const bool bSkillsTab = ActiveTab == EAcCharacterSheetTab::Skills;
+	FAcCharacterSkillValue SelectedSkill;
+	// Only the Untrained class trains (retail's footer and CanRequestTrain); an unusable skill keeps +1 and +10 (off).
+	const bool bUntrainedSkill = bSkill && Model != nullptr && Model->FindSkill(SelectedId, SelectedSkill) &&
+		SelectedSkill.AdvancementClass == EAcCharacterAdvancementClass::Untrained;
+	if (FooterActions != nullptr && FooterRaise != nullptr)
+	{
+		FooterActions->SetVisibility(bStatTab || bOrdinary ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+		FooterRaise->SetVisibility(bUntrainedSkill ? ESlateVisibility::Hidden : ESlateVisibility::SelfHitTestInvisible);
+	}
+	TrainButton->SetVisibility(bUntrainedSkill ? ESlateVisibility::Visible
+		: bSkillsTab ? ESlateVisibility::Hidden : ESlateVisibility::Collapsed);
 	SetTitleButton->SetVisibility(
 		bTitle ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	if (!bSelected)
+	{
+		FooterText->SetText(FText::GetEmpty());
+		for (UAcUiButton* Button : {Raise1Button.Get(), Raise10Button.Get(), TrainButton.Get()})
+		{
+			Button->SetIsEnabled(false);
+		}
+		const FText RaiseHint = bSkillsTab
+			? NSLOCTEXT("MattekarCharacter", "RaiseSelectSkill", "Select a skill to raise.")
+			: NSLOCTEXT("MattekarCharacter", "RaiseSelectAttribute", "Select an attribute or vital to raise.");
+		UAcTooltipWidget::Apply(Raise1Button, RaiseHint);
+		UAcTooltipWidget::Apply(Raise10Button, RaiseHint);
+		UAcTooltipWidget::Apply(TrainButton,
+			NSLOCTEXT("MattekarCharacter", "TrainSelectSkill", "Select an untrained skill to train."));
+		return;
+	}
+	FooterText->SetText(SelectedDetail());
 	const EAcCharacterAdvancementTarget Target =
 		SelectedAdvancementTarget();
 	FString Raise1Reason;
@@ -781,23 +788,6 @@ EAcUiTone UAcCharacterSheetWidget::DeltaTone(
 		return EAcUiTone::Negative;
 	}
 	return EAcUiTone::Normal;
-}
-
-FText UAcCharacterSheetWidget::BaseDetail(
-	int32 BaseValue, int32 EffectiveValue) const
-{
-	const int32 Delta = EffectiveValue - BaseValue;
-	if (Delta > 0)
-	{
-		return FText::Format(NSLOCTEXT("MattekarCharacter", "BaseBuffed", "Base {0}, buffed +{1}"),
-			FText::AsNumber(BaseValue), FText::AsNumber(Delta));
-	}
-	if (Delta < 0)
-	{
-		return FText::Format(NSLOCTEXT("MattekarCharacter", "BaseDebuffed", "Base {0}, debuffed {1}"),
-			FText::AsNumber(BaseValue), FText::AsNumber(Delta));
-	}
-	return FText::Format(NSLOCTEXT("MattekarCharacter", "Base", "Base {0}"), FText::AsNumber(BaseValue));
 }
 
 FAcUiRichTooltipContent UAcCharacterSheetWidget::BuildRowTooltip(EAcCharacterSheetRowKind Kind, int32 Id) const
@@ -899,50 +889,9 @@ FAcUiRichTooltipContent UAcCharacterSheetWidget::BuildRowTooltip(EAcCharacterShe
 
 FText UAcCharacterSheetWidget::SelectedDetail() const
 {
+	// The Augmentations and Titles footer; the Attributes and Skills tabs' is RefreshStatFooter's.
 	const FText Separator = FText::FromString(TEXT("\n"));
-	FAcCharacterStatValue Stat;
-	FAcCharacterSkillValue Skill;
 	FAcCharacterAugmentationValue Augmentation;
-	// Retail's footer: the value and its base, then what raising costs (or training).
-	const auto RaiseLine = [](int64 Cost1, int64 Cost10)
-	{
-		if (Cost1 <= 0)
-		{
-			return NSLOCTEXT("MattekarCharacter", "FooterAtMaximum", "This is at its maximum.");
-		}
-		return Cost10 > 0
-			? FText::Format(NSLOCTEXT("MattekarCharacter", "FooterRaiseCosts", "Raise by 1: {0} | by 10: {1}"),
-				CharacterXp(Cost1), CharacterXp(Cost10))
-			: FText::Format(NSLOCTEXT("MattekarCharacter", "FooterRaiseCost", "Raise by 1: {0}"), CharacterXp(Cost1));
-	};
-	const auto ValueLine = [](const FString& Name, int32 Effective, int32 Base)
-	{
-		return FText::Format(NSLOCTEXT("MattekarCharacter", "FooterValue", "{0} {1} (base {2})"),
-			FText::FromString(Name), FText::AsNumber(Effective), FText::AsNumber(Base));
-	};
-	if (Model != nullptr &&
-		((SelectedKind == EAcCharacterSheetRowKind::Primary && Model->FindPrimary(SelectedId, Stat)) ||
-		(SelectedKind == EAcCharacterSheetRowKind::Vital && Model->FindVital(SelectedId, Stat))))
-	{
-		return FText::Join(Separator, TArray<FText>{ValueLine(Stat.Name, Stat.EffectiveValue, Stat.BaseValue),
-			RaiseLine(Stat.CostToRaise1, Stat.CostToRaise10)});
-	}
-	if (Model != nullptr && SelectedKind == EAcCharacterSheetRowKind::Skill && Model->FindSkill(SelectedId, Skill))
-	{
-		const FText First = ValueLine(Skill.Name, Skill.EffectiveValue, Skill.BaseValue);
-		if (Skill.AdvancementClass == EAcCharacterAdvancementClass::Untrained && Skill.TrainCreditCost >= 0)
-		{
-			return FText::Join(Separator, TArray<FText>{First, FText::Format(NSLOCTEXT("MattekarCharacter",
-				"FooterTrainCost", "Train for {0} (you have {1})"), CharacterSkillCredits(Skill.TrainCreditCost),
-				FText::AsNumber(Model->GetAvailableSkillCredits()))});
-		}
-		if (Skill.AdvancementClass == EAcCharacterAdvancementClass::Trained ||
-			Skill.AdvancementClass == EAcCharacterAdvancementClass::Specialized)
-		{
-			return FText::Join(Separator, TArray<FText>{First, RaiseLine(Skill.CostToRaise1, Skill.CostToRaise10)});
-		}
-		return First;
-	}
 	if (Model != nullptr && SelectedKind == EAcCharacterSheetRowKind::Augmentation &&
 		Model->FindAugmentation(SelectedId, Augmentation))
 	{

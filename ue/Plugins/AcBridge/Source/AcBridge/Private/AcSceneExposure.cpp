@@ -29,8 +29,8 @@ static TAutoConsoleVariable<float> CVarAutoExposureNightOffsetEV(
 	TEXT("ac.AutoExposureNightOffsetEV"), -0.3f,
 	TEXT("Outdoor automatic exposure offset at the night anchor (-4..4 stops). Fades with the lighting night blend; negative darkens, 0 disables."));
 static TAutoConsoleVariable<float> CVarDungeonAutoExposureBias(
-	TEXT("ac.DungeonAutoExposureBias"), -1.0f,
-	TEXT("Automatic exposure compensation inside dungeons (-4..4). 999 follows ac.AutoExposureBias."));
+	TEXT("ac.DungeonAutoExposureBias"), 0.0f,
+	TEXT("Automatic exposure compensation inside dungeons (-4..4, 0.0 default). 999 follows ac.AutoExposureBias."));
 static TAutoConsoleVariable<float> CVarDungeonAutoExposureRangeEV(
 	TEXT("ac.DungeonAutoExposureRangeEV"), 2.5f,
 	TEXT("Dungeon metering range around the manual reference (0..4). -1 follows ac.AutoExposureRangeEV."));
@@ -44,9 +44,9 @@ static TAutoConsoleVariable<float> CVarAutoExposureSpeedDown(
 // The dungeon range exists to lift rooms too dark to navigate. Darkening is a separate question: a room
 // retail lights brightly should stay brighter than one it leaves dim.
 static TAutoConsoleVariable<float> CVarDungeonAutoExposureDarkenEV(
-	TEXT("ac.DungeonAutoExposureDarkenEV"), -99.0f,
-	TEXT("Stops a dungeon's meter may darken a bright view around the manual reference (-4..4; negative\n")
-	TEXT("holds it brighter than the reference). -99 (default) follows ac.DungeonAutoExposureRangeEV."));
+	TEXT("ac.DungeonAutoExposureDarkenEV"), 0.5f,
+	TEXT("Stops a dungeon's meter may darken a bright view around the manual reference (-4..4, 0.5 default;\n")
+	TEXT("negative holds it brighter than the reference). -99 follows ac.DungeonAutoExposureRangeEV."));
 // The toe works per channel, so on its own it pushes dim warm stone toward orange (#3873), and a lower
 // toe was once the remedy. The hue preservation below took that job, and a toe under the world's left
 // dungeons flat, with no deep blacks (the .40 that shipped lost a quarter of a frame's contrast). The
@@ -119,7 +119,7 @@ float AcSceneExposure::TimeOfDayBias(float SunHeight, float NightBlend)
 }
 
 // Dungeon override: the inherit sentinel follows the surface value, a non-finite value falls
-// back to the dungeon default (bias -1 / range 2.5 stops).
+// back to the dungeon default (bias 0 / range 2.5 stops).
 static float AcZoneExposureValue(EAcExposureZone Zone, const TAutoConsoleVariable<float>& Dungeon,
 	float Surface, float DungeonDefault, bool (*InheritsSurface)(float), float Min, float Max)
 {
@@ -148,7 +148,7 @@ static bool AcInheritsRange(float Value)
 static float AcZoneBias(EAcExposureZone Zone)
 {
 	return AcZoneExposureValue(Zone, CVarDungeonAutoExposureBias,
-		AcFiniteExposureValue(CVarAutoExposureBias.GetValueOnGameThread(), -0.5f, -4.0f, 4.0f), -1.0f,
+		AcFiniteExposureValue(CVarAutoExposureBias.GetValueOnGameThread(), -0.5f, -4.0f, 4.0f), 0.0f,
 		AcInheritsBias, -4.0f, 4.0f);
 }
 
@@ -400,6 +400,20 @@ void AcSceneExposure::ApplyNightShadowGrade(FPostProcessSettings& Settings, EAcE
 	const float Gamma = FMath::Lerp(1.0f, AcFiniteExposureValue(ShadowGamma, 1.0f, 0.25f, 4.0f), OutdoorNight);
 	const float Max = AcFiniteExposureValue(ShadowMax, 0.09f, 0.005f, 1.0f);
 	const float LocalScale = FMath::Lerp(1.0f, AcFiniteExposureValue(LocalShadowScale, 1.0f, 0.1f, 1.0f), OutdoorNight);
+	Settings.bOverride_ColorGammaShadows = true;
+	Settings.ColorGammaShadows = FVector4(Gamma, Gamma, Gamma, 1.0);
+	Settings.bOverride_ColorCorrectionShadowsMax = true;
+	Settings.ColorCorrectionShadowsMax = Max;
+	Settings.bOverride_LocalExposureShadowContrastScale = true;
+	Settings.LocalExposureShadowContrastScale = LocalScale;
+}
+
+void AcSceneExposure::ApplyDungeonShadowGrade(FPostProcessSettings& Settings, float ShadowGamma, float ShadowMax,
+	float LocalShadowScale)
+{
+	const float Gamma = AcFiniteExposureValue(ShadowGamma, 1.0f, 0.25f, 4.0f);
+	const float Max = AcFiniteExposureValue(ShadowMax, 0.09f, 0.005f, 1.0f);
+	const float LocalScale = AcFiniteExposureValue(LocalShadowScale, 1.0f, 0.1f, 1.0f);
 	Settings.bOverride_ColorGammaShadows = true;
 	Settings.ColorGammaShadows = FVector4(Gamma, Gamma, Gamma, 1.0);
 	Settings.bOverride_ColorCorrectionShadowsMax = true;

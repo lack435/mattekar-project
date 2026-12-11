@@ -22,7 +22,8 @@ inline bool HasAcMusicNamedRegionScore(EAcMusicNamedRegion Region)
 		|| Region == EAcMusicNamedRegion::AsheronsIsle
 		|| Region == EAcMusicNamedRegion::DarkIsle
 		|| Region == EAcMusicNamedRegion::AphusLassel
-		|| Region == EAcMusicNamedRegion::Vissidal;
+		|| Region == EAcMusicNamedRegion::Vissidal
+		|| Region == EAcMusicNamedRegion::NorthernDirelands;
 }
 
 inline EAcMusicScoreSource ResolveAcMusicScoreSource(const FAcMusicParameters& Score)

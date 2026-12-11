@@ -17,6 +17,12 @@ class UAcUiLabelFit final : public UContentWidget
 	GENERATED_BODY()
 
 public:
+	/**
+	 * #7687: scale the label down only to fit the width, letting its line box reach past a short room (a glyph's
+	 * line is much taller than its ink: Classic's square title-bar controls). C++ only.
+	 */
+	void SetFitsWidthOnly(bool bInFitsWidthOnly);
+
 	//~ UVisual
 	virtual void ReleaseSlateResources(bool bReleaseChildren) override;
 
@@ -27,4 +33,5 @@ protected:
 
 private:
 	TSharedPtr<SAcUiLabelFit> MyFit;
+	bool bFitsWidthOnly = false;
 };

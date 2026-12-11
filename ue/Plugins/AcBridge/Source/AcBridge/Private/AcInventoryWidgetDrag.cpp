@@ -620,7 +620,15 @@ UAcCraftingWidget* UAcInventoryWidget::FindCraftingWindow() const
 
 int32 UAcInventoryWidget::SetIconSizeForTooling(int32 Index)
 {
-	ToolingIconSize = Index >= 0 && Index < UE_ARRAY_COUNT(InvParts::IconSteps) ? InvParts::IconSteps[Index] : 0;
+	if (Domain != nullptr)
+	{
+		ToolingIconSize = 0;
+		Domain->SetToolingItemIconSize(Index);
+	}
+	else
+	{
+		ToolingIconSize = Index >= 0 && Index < UE_ARRAY_COUNT(InvParts::IconSteps) ? InvParts::IconSteps[Index] : 0;
+	}
 	ApplyViewPreferences();
 	RebuildItems();
 	return CurrentIconSize;

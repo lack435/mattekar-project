@@ -40,6 +40,34 @@ namespace AcInventoryWidgetParts
 	{
 		return SnapIconSize(Size) == IconSteps[0] ? 0 : SnapIconSize(Size) == IconSteps[1] ? 1 : 2;
 	}
+	/** #7752: layout-profile option key under `panels.Inventory.options`. */
+	inline constexpr const TCHAR* IconSizeOptionKey = TEXT("icon_size");
+	/** Layout-profile option value for Size (empty for Medium so the default is omitted). */
+	inline FString IconSizeOptionValue(int32 Size)
+	{
+		const int32 Snapped = SnapIconSize(Size);
+		return Snapped == IconSteps[0] ? TEXT("small") : Snapped == IconSteps[2] ? TEXT("large") : FString();
+	}
+	/** Parse a layout-profile `icon_size` value (ignoring case); false when absent or unknown. */
+	inline bool TryParseIconSizeOption(const FString& Value, int32& OutSize)
+	{
+		if (Value.Equals(TEXT("small"), ESearchCase::IgnoreCase))
+		{
+			OutSize = IconSteps[0];
+			return true;
+		}
+		if (Value.Equals(TEXT("medium"), ESearchCase::IgnoreCase))
+		{
+			OutSize = IconSteps[1];
+			return true;
+		}
+		if (Value.Equals(TEXT("large"), ESearchCase::IgnoreCase))
+		{
+			OutSize = IconSteps[2];
+			return true;
+		}
+		return false;
+	}
 
 	/** Where one item dropped on another lands in a pack's order (Pack order, and My order's list). */
 	struct FPackDrop

@@ -40,6 +40,9 @@ struct UAcObjectMirror::FObjectTickPass
 	TSet<uint32>& LooseObjects;
 	TSet<uint32>& PendingLandblocks;
 	const TSet<uint32>& RecoloredObjects;
+	const TMap<uint32, TArray<uint32>>& PartSwaps;
+	bool bPartSwapsComplete = true;
+	uint64 PortalDatGeneration = 0;
 	int32& MirrorSpawns;
 	double& MsTouch;
 	double& MsMesh;

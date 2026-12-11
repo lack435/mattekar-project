@@ -401,6 +401,7 @@ bool UAcObjectMirror::ReconcileMirroredActorState(const AcObject& Obj, AActor* A
 		// Both reconciles are class-guarded internally (static casts to AStaticMeshActor, skeletal to
 		// ASkeletalMeshActor), so exactly one can hold; either holding keeps the object pending.
 		const bool bHoldStatic =
+			!ApplySwappedStaticMesh(*Actor, Obj, State, Pass, bStaticPlacement) &&
 			ReconcileMirroredStaticMesh(Actor, Obj.setup_id, Obj.placement_id, IsHeld(Obj.object_id), State,
 				bJustSpawned, bStaticPlacement);
 		const bool bHoldSkeletal =

@@ -83,6 +83,10 @@ private:
 	bool bShowsShellFocus = false;
 	/** What a drag over this tab would do (SetDropVerdict). */
 	EAcUiItemSlotDrop DropVerdict = EAcUiItemSlotDrop::None;
+	/** The outline ApplyTabTheme draws over art the plate cannot ring (SAcUiTabButton::SetOutline); unset: none. */
+	TOptional<FSlateBrush> ArtOutline;
+	/** Classic lights the segment's middle under the pointer (#7687; SAcUiTabButton draws it). */
+	bool bArtHoverGlow = false;
 
 	TWeakObjectPtr<UAcUiTabStrip> Strip;
 	int32 TabIndex = INDEX_NONE;

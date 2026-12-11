@@ -34,12 +34,6 @@ namespace AcCharacterSheetPrivate
 
 	inline const TCHAR* const CharacterSheetConfigSection = TEXT("Mattekar.CharacterSheet");
 
-	inline const FName SectionPrimaries(TEXT("PrimaryAttributes"));
-	inline const FName SectionVitals(TEXT("Vitals"));
-	inline const FName SectionSpecialized(TEXT("Skills.Specialized"));
-	inline const FName SectionTrained(TEXT("Skills.Trained"));
-	inline const FName SectionUntrained(TEXT("Skills.Untrained"));
-	inline const FName SectionUnavailable(TEXT("Skills.Unavailable"));
 	inline const FName SectionAugNotAcquired(TEXT("Augmentations.NotAcquired"));
 
 	/** A row's key in the sheet's row pool and a page's shown rows: what it shows (#2418). */
@@ -48,44 +42,81 @@ namespace AcCharacterSheetPrivate
 		return (static_cast<uint64>(static_cast<uint8>(Kind)) << 32) | static_cast<uint64>(static_cast<uint32>(Id));
 	}
 
-	/**
-	 * A row's columns (UAcUiListRow): the name, its detail (muted), and the value at the right. With bIcons (#7636: the
-	 * Colorful and Classic themes) an icon column comes first, retail's attribute or skill icon, and every text column
-	 * moves one along (RowCell).
-	 */
+	/** An augmentation's or a title's row (UAcUiListRow): the name, its detail (muted), and the value at the right. */
 	enum ERowColumn : int32
 	{
 		RowName = 0,
 		RowDetail = 1,
 		RowValue = 2,
-		RowColumnCount = 3,
+	};
+
+	inline TArray<FAcUiListColumn> RowColumns()
+	{
+		TArray<FAcUiListColumn> Columns;
+		Columns.SetNum(3);
+		// The name takes what the window leaves (a long one ends in an ellipsis); the detail keeps its room beside the
+		// value, growing with Text Scale, so a narrow window brings the columns together rather than cutting the detail.
+		Columns[RowDetail].FixedWidth = 176.0f;
+		Columns[RowValue].FixedWidth = 88.0f;
+		Columns[RowValue].Align = HAlign_Right;
+		Columns[RowValue].Kind = EAcUiCellKind::Number;
+		return Columns;
+	}
+
+	/**
+	 * An attribute's, vital's or skill's row, as retail's lists: its icon (the Remastered one, else retail's from the
+	 * player's DATs), its name and its value. A buff shows in the value's tone; the base and the buffs are in its
+	 * tooltip, and the footer says what raising it costs.
+	 */
+	enum EStatColumn : int32
+	{
+		StatIcon = 0,
+		StatName = 1,
+		StatValue = 2,
 	};
 
 	/** The icon column's width, the kit's list icon size. */
 	inline constexpr float RowIconWidth = 24.0f;
 
-	/** Column's index in a row with or without the icon column. */
-	inline int32 RowCell(ERowColumn Column, bool bIcons)
-	{
-		return static_cast<int32>(Column) + (bIcons ? 1 : 0);
-	}
-
-	inline TArray<FAcUiListColumn> RowColumns(bool bIcons = false)
+	inline TArray<FAcUiListColumn> StatColumns()
 	{
 		TArray<FAcUiListColumn> Columns;
-		Columns.SetNum(RowColumnCount + (bIcons ? 1 : 0));
-		if (bIcons)
-		{
-			Columns[0].FixedWidth = RowIconWidth;
-			Columns[0].Kind = EAcUiCellKind::Icon;
-		}
-		Columns[RowCell(RowName, bIcons)].FillWeight = 1.2f;
-		Columns[RowCell(RowDetail, bIcons)].FillWeight = 1.4f;
-		FAcUiListColumn& Value = Columns[RowCell(RowValue, bIcons)];
-		Value.FixedWidth = 88.0f;
-		Value.Align = HAlign_Right;
-		Value.Kind = EAcUiCellKind::Number;
+		Columns.SetNum(3);
+		Columns[StatIcon].FixedWidth = RowIconWidth;
+		Columns[StatIcon].Kind = EAcUiCellKind::Icon;
+		Columns[StatValue].FixedWidth = 96.0f;
+		Columns[StatValue].Align = HAlign_Right;
+		Columns[StatValue].Kind = EAcUiCellKind::Number;
 		return Columns;
+	}
+
+	/** Whether a row of this kind is a stat row (StatColumns). */
+	inline bool IsStatRow(EAcCharacterSheetRowKind Kind)
+	{
+		return Kind == EAcCharacterSheetRowKind::Primary || Kind == EAcCharacterSheetRowKind::Vital ||
+			Kind == EAcCharacterSheetRowKind::Skill;
+	}
+
+	/**
+	 * The tab strip's index for a tab. The sheet has no Summary tab (retail's own Attributes page carries the header
+	 * Summary had): the strip starts at Attributes, and Summary shows as Attributes.
+	 */
+	inline int32 TabStripIndex(EAcCharacterSheetTab Tab)
+	{
+		return FMath::Max(static_cast<int32>(Tab) - 1, 0);
+	}
+
+	/** The tab at a strip index (TabStripIndex's inverse). */
+	inline EAcCharacterSheetTab TabAtStripIndex(int32 Index)
+	{
+		return static_cast<EAcCharacterSheetTab>(FMath::Clamp(Index + 1, static_cast<int32>(EAcCharacterSheetTab::Attributes),
+			static_cast<int32>(EAcCharacterSheetTab::Property)));
+	}
+
+	/** The tab the sheet shows for one asked for: Summary is shown as Attributes. */
+	inline EAcCharacterSheetTab ShownTab(EAcCharacterSheetTab Tab)
+	{
+		return Tab == EAcCharacterSheetTab::Summary ? EAcCharacterSheetTab::Attributes : Tab;
 	}
 
 	/** A guest row's columns on the Property tab: the guest's name, and their access. */
@@ -108,7 +139,7 @@ namespace AcCharacterSheetPrivate
 
 	/**
 	 * A section's widget name from its persistence key, letters and digits only
-	 * (Skills.Trained: CharacterSectionSkillsTrained).
+	 * (Augmentations.NotAcquired: CharacterSectionAugmentationsNotAcquired).
 	 */
 	inline FString SectionWidgetName(FName Key)
 	{
@@ -142,7 +173,7 @@ namespace AcCharacterSheetPrivate
 	 */
 	FString PropertyLocation(int32 HouseType, uint32 CellId, const FVector& OriginMeters);
 
-	/** A label on the left and its value on the right, under Content (the Summary and Property lines). */
+	/** A label on the left and its value on the right, under Content (the Property lines). */
 	inline UHorizontalBox* AddLabelValue(UWidgetTree& Tree, UVerticalBox& Content, const FText& Label,
 		const FText& Value, const FLinearColor& ValueColor = AcTextStyle::Text())
 	{

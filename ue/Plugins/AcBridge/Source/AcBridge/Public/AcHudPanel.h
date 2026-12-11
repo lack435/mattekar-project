@@ -316,11 +316,10 @@ public:
 	/** The gate a left press passes to start a resize (NativeOnPreviewMouseButtonDown). */
 	bool IsLayoutResizeHandleHit(const FVector2D& ScreenPosition) const;
 	/**
-	 * #2655 (review 31: "in edit hud, the cursor should change to the four headed arrow to show it can be moved from
-	 * there"): the cursor role (AC_CURSOR_ROLE_*) a pointer at ScreenPosition shows over this panel's layout chrome
-	 * in Edit HUD: the move cursor (DRAG) over its drag handle and through its drag, a resize cursor over its grip and
-	 * through its resize (NESW for a top-right grip, else NWSE), else AC_CURSOR_ROLE_UNKNOWN (no lease). The panel
-	 * leases it from the cursor subsystem while the pointer is there (its tick).
+	 * #2655, #7752: the cursor role (AC_CURSOR_ROLE_*) a pointer at ScreenPosition shows over this panel's layout
+	 * chrome: in Edit HUD the move cursor (DRAG) over its drag handle and through its drag, and a resize cursor over
+	 * its grip and through its resize (NESW for a top-right grip, else NWSE); outside Edit HUD a framed window still
+	 * shows NWSE over its bottom-right resize grip when not covered by another open window. Else AC_CURSOR_ROLE_UNKNOWN.
 	 */
 	uint32 GetLayoutCursorRoleAt(const FVector2D& ScreenPosition) const;
 	/** #2655: the role this panel leases from the cursor subsystem now (AC_CURSOR_ROLE_UNKNOWN: none). */
@@ -498,6 +497,11 @@ public:
 	 * as the world (IsPointerOverHud).
 	 */
 	bool IsDockSeamSlackAt(const UWidget& Blocker, const FVector2D& ScreenPosition) const;
+	/**
+	 * Room inside the panel's frame that draws nothing and is the world's (IsPointerOverHud does not count it): Chat's
+	 * clear room beside its Classic tabs (#7687). None by default.
+	 */
+	virtual bool IsWorldRoomAt(const FVector2D& ScreenPosition) const { (void)ScreenPosition; return false; }
 
 	/**
 	 * True only while both the panel's own state and Unreal's ShowHUD state permit interaction.

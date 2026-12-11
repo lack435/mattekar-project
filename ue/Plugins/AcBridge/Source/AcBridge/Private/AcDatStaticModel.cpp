@@ -6,7 +6,7 @@
 #include "AcRuntimeStaticMesh.h"
 #include "Util/AcFrameMath.h"
 
-static void AppendGfxPart(const std::filesystem::path& Portal, uint32 GfxId, const FTransform& Transform,
+static bool AppendGfxPart(const std::filesystem::path& Portal, uint32 GfxId, const FTransform& Transform,
 	FAcRuntimeStaticMeshData& OutMesh, AcDatMeshGeometry::FSections& OutSections)
 {
 	std::vector<uint8> Bytes;
@@ -16,7 +16,9 @@ static void AppendGfxPart(const std::filesystem::path& Portal, uint32 GfxId, con
 		AcCore::DecodeDatGfxObjDrawing(Bytes.data(), Bytes.size(), GfxObj, &Surfaces) && GfxObj.Id == GfxId)
 	{
 		AcDatMeshGeometry::AppendGfxObj(GfxObj, Surfaces, Transform, OutMesh, OutSections);
+		return true;
 	}
+	return false;
 }
 
 static bool ReadPartTransform(const AcCore::FDatSetup& Setup, const std::vector<AcCore::FDatFrame>* Frames,
@@ -38,12 +40,12 @@ static bool ReadPartTransform(const AcCore::FDatSetup& Setup, const std::vector<
 	return true;
 }
 
-bool AcDatStaticModel::ReadGeometry(const std::filesystem::path& Portal, uint32 ModelId,
-	FAcRuntimeStaticMeshData& OutMesh)
+static bool ReadGeometryInternal(const std::filesystem::path& Portal, uint32 ModelId, uint32 PlacementId,
+	TConstArrayView<uint32> PartSwaps, bool* bOutSwapped, FAcRuntimeStaticMeshData& OutMesh)
 {
 	OutMesh = {};
 	AcDatMeshGeometry::FSections Sections;
-	if ((ModelId >> 24) == 1)
+	if ((ModelId >> 24) == 1 && !bOutSwapped)
 	{
 		AppendGfxPart(Portal, ModelId, FTransform::Identity, OutMesh, Sections);
 	}
@@ -56,8 +58,28 @@ bool AcDatStaticModel::ReadGeometry(const std::filesystem::path& Portal, uint32 
 		{
 			return false;
 		}
-		// Outdoor statics use the Setup's default placement frame (or identity for an unposed part).
-		const auto Placement = Setup.Placements.find(0);
+		if (bOutSwapped)
+		{
+			*bOutSwapped = false;
+			for (int32 Index = 0; Index < PartSwaps.Num() && static_cast<size_t>(Index) < Setup.Parts.size(); ++Index)
+			{
+				const uint32 GfxId = PartSwaps[Index];
+				if ((GfxId >> 24) == 1 && Setup.Parts[Index] != GfxId)
+				{
+					Setup.Parts[Index] = GfxId;
+					*bOutSwapped = true;
+				}
+			}
+			if (!*bOutSwapped)
+			{
+				return false;
+			}
+		}
+		auto Placement = Setup.Placements.find(PlacementId);
+		if (Placement == Setup.Placements.end())
+		{
+			Placement = Setup.Placements.find(0);
+		}
 		const std::vector<AcCore::FDatFrame>* Frames =
 			Placement == Setup.Placements.end() ? nullptr : &Placement->second;
 		for (size_t Index = 0; Index < Setup.Parts.size(); ++Index)
@@ -65,10 +87,26 @@ bool AcDatStaticModel::ReadGeometry(const std::filesystem::path& Portal, uint32 
 			FTransform Part = FTransform::Identity;
 			if ((Setup.Parts[Index] >> 24) == 1 && ReadPartTransform(Setup, Frames, Index, Part))
 			{
-				AppendGfxPart(Portal, Setup.Parts[Index], Part, OutMesh, Sections);
+				if (!AppendGfxPart(Portal, Setup.Parts[Index], Part, OutMesh, Sections) && bOutSwapped)
+				{
+					return false;
+				}
 			}
 		}
 	}
 	AcDatMeshGeometry::FinishSections(Sections, OutMesh);
 	return !OutMesh.Indices.IsEmpty();
+}
+
+bool AcDatStaticModel::ReadGeometry(const std::filesystem::path& Portal, uint32 ModelId,
+	FAcRuntimeStaticMeshData& OutMesh)
+{
+	return ReadGeometryInternal(Portal, ModelId, 0, {}, nullptr, OutMesh);
+}
+
+bool AcDatStaticModel::ReadSwappedGeometry(const std::filesystem::path& Portal, uint32 SetupId, uint32 PlacementId,
+	TConstArrayView<uint32> PartSwaps, bool& bOutSwapped, FAcRuntimeStaticMeshData& OutMesh)
+{
+	bOutSwapped = !PartSwaps.IsEmpty();
+	return ReadGeometryInternal(Portal, SetupId, PlacementId, PartSwaps, &bOutSwapped, OutMesh);
 }

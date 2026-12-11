@@ -689,7 +689,24 @@ bool FAcNativeSessionWorker::CopyInventory(uint32& InOutRevision, AcInventorySna
 	const uint32 HeritageGroup = Heritage != Traits.end() && Heritage->second > 0 ? static_cast<uint32>(Heritage->second) : 0u;
 	const uint32 AetheriaBits = Aetheria != Traits.end() ? static_cast<uint32>(Aetheria->second) : 0u;
 	AcInventory_SetPlayerTraits(&Out.header, HeritageGroup != 0, HeritageGroup, Aetheria != Traits.end(), AetheriaBits);
-	if (const auto Player = WorldState.GetObjects().find(Update.ActiveCharacterId); Player != WorldState.GetObjects().end())
+	// v199: the character sheet's gender and PK status. The status quality wins over the weenie's bits, which
+	// the shadow does not rewrite when the status changes (FindPlayerKillerActionRefusal reads it the same way).
+	const auto Player = WorldState.GetObjects().find(Update.ActiveCharacterId);
+	const auto Gender = Traits.find(AcInventoryGenderProperty);
+	const auto KillerStatus = Traits.find(AcInventoryPlayerKillerStatusProperty);
+	uint32 PlayerKillerStatus = AC_PLAYER_KILLER_STATUS_UNKNOWN;
+	if (KillerStatus != Traits.end())
+	{
+		PlayerKillerStatus = AcInventory_PlayerKillerStatusFromQuality(KillerStatus->second);
+	}
+	else if (Player != WorldState.GetObjects().end())
+	{
+		PlayerKillerStatus = AcInventory_PlayerKillerStatusFromBitfield(Player->second.Description.Weenie.DescriptionFlags);
+	}
+	const bool bGenderFound = Gender != Traits.end() && Gender->second > 0;
+	AcInventory_SetPlayerIdentity(&Out.header, bGenderFound, bGenderFound ? static_cast<uint32>(Gender->second) : 0u,
+		PlayerKillerStatus);
+	if (Player != WorldState.GetObjects().end())
 	{
 		AcInventorySnapshotHeader& Header = Out.header;
 		const AcCore::FPublicWeenieDesc& Description = Player->second.Description.Weenie;

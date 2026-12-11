@@ -242,7 +242,8 @@ MAGIC = 0x42434131            # 'AC1B'
 # v196 adds the post-pick rejection flag to each world object.
 # v197 widens the writable player-option mask to every Options > Character option.
 # v198 adds the loose-ground source flag to the exact stack merge request.
-LAYOUT_VERSION = 198
+# v199 publishes the player's gender and PK status in the inventory snapshot header.
+LAYOUT_VERSION = 199
 # Section discovery: the version lives IN the section name, so a reader must know it to open
 # the section. We DISCOVER it by enumerating the Windows object namespace and matching
 # AC1Bridge.State.v<N> by pattern (enumerate_state_sections) -- so any version the bridge
@@ -410,7 +411,12 @@ INVENTORY_SNAPSHOT_SIZE = 128 + INVENTORY_NODE_SIZE * INVENTORY_MAX_NODES
 # each meaningful only behind its bit (zero never stands in for unknown).
 INVENTORY_SNAPSHOT_HERITAGE_KNOWN = 1 << 5
 INVENTORY_SNAPSHOT_AETHERIA_KNOWN = 1 << 6
-INVENTORY_SNAPSHOT_KNOWN_FLAGS = (1 << 7) - 1
+# v199: header words 25/26 hold Gender (STypeInt 113) / an AcPlayerKillerStatus, each behind its bit.
+INVENTORY_SNAPSHOT_GENDER_KNOWN = 1 << 7
+INVENTORY_SNAPSHOT_PLAYER_KILLER_STATUS_KNOWN = 1 << 8
+INVENTORY_SNAPSHOT_KNOWN_FLAGS = (1 << 9) - 1
+GENDER_NAMES = {1: "Male", 2: "Female"}
+PLAYER_KILLER_STATUS_NAMES = {1: "Non-Player Killer", 2: "Player Killer", 3: "Player Killer Lite"}
 # ACE HeritageGroup names (Source/ACE.Entity/Enum/HeritageGroup.cs).
 HERITAGE_GROUP_NAMES = {
     1: "Aluvian", 2: "Gharundim", 3: "Sho", 4: "Viamontian", 5: "Shadowbound",

@@ -484,17 +484,16 @@ bool FAcWaterVisibleOwnershipHandoffTest::RunTest(const FString&)
 		Domain->GetStagingStats().DedicatedOwnershipRegionCount, 1);
 	TestTrue(TEXT("dedicated geometry creates at least one bounded component"),
 		Domain->GetStagingStats().DedicatedComponentCount > 0);
-	// ADR 0031 P4B / issue #1119: the committed surface MID carries the body-class foam STRENGTH
-	// from the wave recipe. The contracts_v1 fixture body is a Pond (class 4): foam on, but only a
-	// hint (strictly between the Wetland none and the Ocean full band).
+	// ADR 0031 P4B / issue #7686: the committed surface MID carries the body-class foam STRENGTH
+	// from the wave recipe. The contracts_v1 fixture body is a Pond (class 4): inland fresh water
+	// carries zero seafoam while Ocean retains the full surf band.
 	float FoamClassGate = -1.0f;
 	TestTrue(TEXT("committed surface MID exposes the P4B foam class gate"),
 		Domain->GetDedicatedComponentScalarForTesting(
 			Landblock, TEXT("WaterFoamClassGate"), FoamClassGate));
 	TestEqual(TEXT("a Pond-class body carries the recipe's foam strength"), FoamClassGate,
 		UAcWaterDomain::GetWaveRecipeFoamStrengthForTesting(4));
-	TestTrue(TEXT("a Pond-class body keeps a hint of shore foam (0 < strength < 1)"),
-		FoamClassGate > 0.0f && FoamClassGate < 1.0f);
+	TestEqual(TEXT("a Pond-class body suppresses coastal seafoam"), FoamClassGate, 0.0f);
 
 	// ADR 0031 P4C Reduced-Motion surface certification (section 9). RM caps motion (wave
 	// amplitude/phase/normal, foam pulse) through one envelope and must NOT fall back rendition or

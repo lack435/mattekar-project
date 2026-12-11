@@ -105,7 +105,10 @@ public partial class MainWindow : Window
         {
             NeedsList.Items[DownloadNeedIndex] = $"An internet connection for a download of about {gigabytes} GB";
         }
-        Show(WelcomeStep);
+        if (opts.GameDataFolders)
+            ShowDatFolders();
+        else
+            Show(WelcomeStep);
         // Test is unlisted. A test setup or an explicit test selection can offer it.
         BetaChannel.IsChecked = _startingChannel == "beta";
         TestChannel.IsChecked = _startingChannel == PlayerRelease.TestChannel;
@@ -889,6 +892,7 @@ public partial class MainWindow : Window
         {
             await StageExtraDatWorldsAsync(installer, plan.BaseUri, catalog, tools, gameDirectory, previousGame,
                 installedSettings, dat, ct);
+            await StageLocalWorldMapsAsync(tools, gameDirectory, cacheDirectory, ct);
         }
 
         // Where updates come from (and the DAT folder they rebuild from) is required for the
@@ -928,15 +932,18 @@ public partial class MainWindow : Window
         Log(entry.TryRegister(root, version, plan.Release.SizeBytes) is string unregistered
             ? $"[wizard] the Apps & Features entry was not written: {unregistered} (the next install retries)"
             : $"[wizard] Apps & Features lists Mattekar {version} ({UninstallEntry.KeyName(root)})");
-        // The Start-menu shortcut starts the front door with no arguments: Mattekar's own server list
-        // (ADR 0054). Only the player's root gets it, so a scratch install elsewhere (--root, the
-        // release rehearsal) never repoints the player's shortcut.
+        // Reserve the player's Start-menu entries for the standard install roots. A scratch install
+        // elsewhere (--root, the release rehearsal) must not repoint a channel's shortcuts.
         if (PlayerLayout.IsLegacyRoot(root) || PlayerLayout.DefaultRootChannel(root) is not null)
         {
             StartMenuShortcut shortcut = StartMenuShortcut.ForThisUser(plan.Pointer.Channel);
             Log(shortcut.TryWrite(root) is string unwritten
                 ? $"[wizard] the Start-menu shortcut was not written: {unwritten} (the next install retries)"
                 : $"[wizard] the Start menu starts Mattekar ({shortcut.LinkPath})");
+            StartMenuShortcut setupShortcut = PlayerLayout.IsLegacyRoot(root) ? StartMenuShortcut.ForThisUser() : shortcut;
+            Log(setupShortcut.TryWriteSetup(root) is string setupUnwritten
+                ? $"[wizard] the Setup shortcut was not written: {setupUnwritten} (the next install retries)"
+                : $"[wizard] the Start menu opens Setup ({setupShortcut.SetupLinkPath})");
             Log(shortcut.TryWriteSupport(root, version) is string supportUnwritten
                 ? $"[wizard] the support shortcut was not written: {supportUnwritten} (the next install retries)"
                 : $"[wizard] the Start menu can save logs for support ({shortcut.SupportLinkPath})");

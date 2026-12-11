@@ -2,6 +2,8 @@
 
 #include "AcMapPoi.h"
 
+struct FMattekarLocalBootstrapSnapshot;
+
 struct FAcInstalledWorldMap
 {
 	FString PackPath;
@@ -9,4 +11,5 @@ struct FAcInstalledWorldMap
 	FAcMapPoiSource PoiSource;
 };
 
-FAcInstalledWorldMap AcFindInstalledWorldMap(const FString& GameDirectory, const FString& SourceIdentity);
+FAcInstalledWorldMap AcFindWorldMapForSession(const FString& GameDirectory, const FString& ExecutableDirectory,
+	const FString& SourceIdentity, const FMattekarLocalBootstrapSnapshot& Local);

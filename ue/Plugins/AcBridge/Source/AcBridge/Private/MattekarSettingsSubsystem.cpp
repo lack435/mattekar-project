@@ -215,10 +215,10 @@ void UMattekarSettingsSubsystem::Initialize(FSubsystemCollectionBase& Collection
 	{
 		UE_LOG(LogAcUi, Error, TEXT("Input action catalog invalid: %s"), *CatalogError);
 	}
-	FAcInputBindingSet LoadedBindings;
+	FAcInputBindingProfiles LoadedBindings;
 	FString BindingWarning;
 	InputBindingStore.Load(LoadedBindings, BindingWarning);
-	SettingsModel->SetBindingsCommitted(LoadedBindings);
+	SettingsModel->SetBindingProfilesCommitted(MoveTemp(LoadedBindings));
 	InitializeEngineModel();
 	if (!bLoaded)
 	{
@@ -263,12 +263,12 @@ void UMattekarSettingsSubsystem::Initialize(FSubsystemCollectionBase& Collection
 void UMattekarSettingsSubsystem::HandleAccountScopeChanged()
 {
 	// The startup load read the scope a launcher would have passed; the lobby's login names it later (ADR 0054).
-	FAcInputBindingSet LoadedBindings;
+	FAcInputBindingProfiles LoadedBindings;
 	FString BindingWarning;
 	InputBindingStore.Load(LoadedBindings, BindingWarning);
 	if (SettingsModel != nullptr)
 	{
-		SettingsModel->SetBindingsCommitted(LoadedBindings);
+		SettingsModel->SetBindingProfilesCommitted(MoveTemp(LoadedBindings));
 	}
 	if (!BindingWarning.IsEmpty())
 	{
@@ -603,7 +603,7 @@ bool UMattekarSettingsSubsystem::ValidateDeepLink(
 			TEXT("FrameRateLimit"), TEXT("BackgroundFrameRateLimit"), TEXT("ResolutionScale"), TEXT("Upscaler"),
 			TEXT("FrameGeneration"), TEXT("LowLatency"), TEXT("OverallQuality"),
 			TEXT("DetectRecommendedGraphics"), TEXT("WeatherQuality"), TEXT("SurfaceDetail"), TEXT("BiomeDressingQuality"),
-			TEXT("CharacterDetail"), TEXT("AutoExposure"), TEXT("DepthOfField"), TEXT("Brightness"), TEXT("NightMode"), TEXT("ViewDistanceQuality"),
+			TEXT("CharacterDetail"), TEXT("AutoExposure"), TEXT("DepthOfField"), TEXT("Brightness"), TEXT("NightMode"), TEXT("DungeonMode"), TEXT("ViewDistanceQuality"),
 			TEXT("AntiAliasingQuality"), TEXT("ShadowQuality"),
 			TEXT("GlobalIlluminationQuality"), TEXT("ReflectionQuality"),
 			TEXT("PostProcessQuality"), TEXT("TextureQuality"),
@@ -614,7 +614,8 @@ bool UMattekarSettingsSubsystem::ValidateDeepLink(
 	if (CategoryId == TEXT("Interface"))
 	{
 		static const TSet<FName> Settings = {
-			NAME_None, TEXT("UiScale"), TEXT("UiStyle"), TEXT("WorldTooltipAnchor"), TEXT("ItemTooltipComparison"), TEXT("DungeonMapRevealAll"),
+			NAME_None, TEXT("UiScale"), TEXT("UiStyle"), TEXT("WorldTooltipAnchor"), TEXT("ItemTooltipComparison"),
+			TEXT("ExamineSpellDescriptions"), TEXT("DungeonMapRevealAll"),
 			TEXT("OriginalViewChatFontSize"), TEXT("FloatingCombatText"),
 			TEXT("FloatingCombatTextMisses"), TEXT("FloatingCombatTextHideSelfEvades"),
 			TEXT("FloatingCombatTextHideNoDamageTaken"), TEXT("FloatingCombatTextHideSelfResists"),

@@ -78,6 +78,8 @@ private:
 	UFUNCTION() void HandleInventoryChanged();
 	/** Item art may resolve now that did not when the staged slots were filled (#2525). */
 	void HandleItemIconsChanged();
+	void HandleItemIconSizeChanged();
+	int32 GetSlotIconSize() const;
 	UFUNCTION() void HandleSettingsChanged();
 	UFUNCTION() void HandleSettingsClicked();
 	void HandleSalvageMultipleChanged(UAcUiCheckBox& CheckBox, bool bChecked, const FAcUiPayload& Payload);
@@ -160,6 +162,7 @@ private:
 	int32 ActiveEmptySlots = 0;
 	int32 CountedColumns = 0;
 	int32 CountedRows = 0;
+	int32 CountedSlotSize = 0;
 	/** The list's height as the last settle pass laid it out, in layout units (0 until then). */
 	float SlotViewHeight = 0.0f;
 	bool bStagingDropInProgress = false;

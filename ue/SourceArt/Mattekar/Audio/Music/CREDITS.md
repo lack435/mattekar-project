@@ -30,7 +30,7 @@ Recordings in the adaptive score, by collection. Every recording was converted t
 
 - By FreePats project contributors (freepats.zenvoid.org); https://github.com/freepats/spanish-classical-guitar at revision 6f4eb1b092acc88f5448cea1a0001bd07b971af8.
 - License: CC0 1.0 (public domain dedication; no attribution required) (https://creativecommons.org/publicdomain/zero/1.0/).
-- 14 recordings in the bank.
+- 32 recordings in the bank.
 
 ## jlearman: SteelDrum
 
@@ -72,7 +72,7 @@ Recordings in the adaptive score, by collection. Every recording was converted t
 
 - By Versilian Studios LLC and contributors; https://github.com/sgossner/VCSL at revision c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e.
 - License: CC0 1.0 (public domain dedication; no attribution required) (https://creativecommons.org/publicdomain/zero/1.0/).
-- 650 recordings in the bank.
+- 656 recordings in the bank.
 
 ## VSCO 2 Community Edition
 

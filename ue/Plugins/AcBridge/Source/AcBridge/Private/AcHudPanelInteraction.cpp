@@ -175,6 +175,11 @@ FCursorReply UAcHudPanel::NativeOnCursorQuery(const FGeometry& InGeometry, const
 	{
 		return FCursorReply::Cursor(EMouseCursor::CardinalCross);
 	}
+	if (bResizingLayout)
+	{
+		const bool bTopRight = WindowFrame == nullptr && GetResizeCorner() == EAcHudResizeCorner::TopRight;
+		return FCursorReply::Cursor(bTopRight ? EMouseCursor::ResizeSouthWest : EMouseCursor::ResizeSouthEast);
+	}
 	return Super::NativeOnCursorQuery(InGeometry, InCursorEvent);
 }
 
@@ -183,18 +188,45 @@ static constexpr int32 GAcHudLayoutCursorPriority = 700;
 
 uint32 UAcHudPanel::GetLayoutCursorRoleAt(const FVector2D& ScreenPosition) const
 {
-	// Edit HUD only (a window's title bar drags at any time, with the arrow it always had).
-	if (!IsHudLayoutUnlocked() || !IsEffectivelyShown())
+	if (!IsEffectivelyShown())
 	{
 		return AC_CURSOR_ROLE_UNKNOWN;
 	}
+	const bool bUnlocked = IsHudLayoutUnlocked();
+	const bool bAlways = IsLayoutInteractionAlwaysEnabled();
+	if (!bUnlocked && !bAlways)
+	{
+		return AC_CURSOR_ROLE_UNKNOWN;
+	}
+	// #2655, #7752: a framed window shows its diagonal resize cursor over its bottom-right grip at any time,
+	// whenever it is not covered by another open window; HUD elements show move and resize cursors in Edit HUD.
 	if (bResizingLayout || IsLayoutResizeHandleHit(ScreenPosition))
 	{
+		if (!bResizingLayout && bAlways)
+		{
+			if (const UAcUiWindowManager* WindowManager = GetPresentingWindowManager())
+			{
+				const TArray<UAcHudPanel*> BottomFirst = WindowManager->GetStack();
+				for (int32 Index = BottomFirst.Num() - 1; Index >= 0; --Index)
+				{
+					const UAcHudPanel* Candidate = BottomFirst[Index];
+					if (Candidate && Candidate->IsPointerOverShownFrame(ScreenPosition))
+					{
+						if (Candidate != this)
+						{
+							return AC_CURSOR_ROLE_UNKNOWN;
+						}
+						break;
+					}
+				}
+			}
+		}
 		// A framed window's grip is its bottom-right corner; an injected one sits where GetResizeCorner says.
 		const bool bTopRight = WindowFrame == nullptr && GetResizeCorner() == EAcHudResizeCorner::TopRight;
 		return bTopRight ? AC_CURSOR_ROLE_RESIZE_NESW : AC_CURSOR_ROLE_RESIZE_NWSE;
 	}
-	if (bDraggingLayout || IsLayoutDragHandleHit(ScreenPosition))
+	// A window's title bar drags at any time with the plain arrow cursor; Edit HUD shows the move cursor.
+	if (bUnlocked && (bDraggingLayout || IsLayoutDragHandleHit(ScreenPosition)))
 	{
 		return AC_CURSOR_ROLE_DRAG;
 	}
@@ -204,7 +236,8 @@ uint32 UAcHudPanel::GetLayoutCursorRoleAt(const FVector2D& ScreenPosition) const
 void UAcHudPanel::SyncLayoutCursorLease()
 {
 	uint32 Role = AC_CURSOR_ROLE_UNKNOWN;
-	if (FSlateApplication::IsInitialized() && (LayoutCursorRole != AC_CURSOR_ROLE_UNKNOWN || IsHudLayoutUnlocked()))
+	if (FSlateApplication::IsInitialized() &&
+		(LayoutCursorRole != AC_CURSOR_ROLE_UNKNOWN || IsHudLayoutUnlocked() || IsLayoutInteractionAlwaysEnabled()))
 	{
 		Role = GetLayoutCursorRoleAt(FSlateApplication::Get().GetCursorPos());
 	}

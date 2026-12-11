@@ -27,6 +27,8 @@
 #include "Components/CanvasPanelSlot.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
 #include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
@@ -37,7 +39,7 @@
 
 // The window's size before the registry gives one, and the smallest a resize allows.
 static const FVector2D GAcCharacterSheetFallbackSize(820.0, 640.0);
-static const FVector2D GAcCharacterSheetFallbackMinSize(640.0, 460.0);
+static const FVector2D GAcCharacterSheetFallbackMinSize(540.0, 420.0);
 
 void UAcCharacterSheetWidget::SetCharacterDomain(UAcCharacterDomain* InDomain)
 {
@@ -224,8 +226,9 @@ FVector2D UAcCharacterSheetWidget::GetFrameSize() const
 	return GetResizableSize(Size) ? Size : FVector2D::ZeroVector;
 }
 
-void UAcCharacterSheetWidget::SelectTab(EAcCharacterSheetTab Tab)
+void UAcCharacterSheetWidget::SelectTab(EAcCharacterSheetTab InTab)
 {
+	const EAcCharacterSheetTab Tab = AcCharacterSheetPrivate::ShownTab(InTab);
 	if (ActiveTab != Tab)
 	{
 		// A tab change answers a pending question no before its prompt leaves the view.
@@ -233,15 +236,51 @@ void UAcCharacterSheetWidget::SelectTab(EAcCharacterSheetTab Tab)
 		{
 			UAcUiConfirmation::DismissAllIn(*WidgetTree);
 		}
+		// The page left keeps its place (its scroll and selection) for when it shows again: the player goes back and
+		// forth between Attributes and Skills to weigh where to spend experience.
+		const int32 LeftPage = static_cast<int32>(ActiveTab);
+		if (PageStates.IsValidIndex(LeftPage))
+		{
+			FAcCharacterSheetPageState& Left = PageStates[LeftPage];
+			Left.ScrollOffset = ContentScroll != nullptr
+				? FMath::Min(ContentScroll->GetScrollOffset(), ContentScroll->GetScrollOffsetOfEnd()) : 0.0f;
+			Left.SelectedKind = SelectedKind;
+			Left.SelectedId = SelectedId;
+		}
 		ActiveTab = Tab;
 		ClearSelection();
 		NoteTabChanged();
 		// #2418: to the config now, to disk on close (as the search): a tab click writes no file.
 		SavePreferences(false);
+		RefreshTabs();
+		// #2418: the tab's kept page, refreshed only when what it shows changed since it last showed.
+		ShowActivePage();
+		RestorePagePlace();
+		return;
 	}
 	RefreshTabs();
-	// #2418: the tab's kept page, refreshed only when what it shows changed since it last showed.
 	ShowActivePage();
+}
+
+void UAcCharacterSheetWidget::RestorePagePlace()
+{
+	const int32 Tab = static_cast<int32>(ActiveTab);
+	if (!PageStates.IsValidIndex(Tab))
+	{
+		return;
+	}
+	const FAcCharacterSheetPageState& Page = PageStates[Tab];
+	if (ContentScroll != nullptr)
+	{
+		// The scroll box clamps it to the page's height when it lays the page out.
+		ContentScroll->SetScrollOffset(Page.ScrollOffset);
+	}
+	// A row the refresh left out (a search, a change of class) is not selected again.
+	if (Page.SelectedKind != EAcCharacterSheetRowKind::None &&
+		Page.ShownRows.Contains(AcCharacterSheetPrivate::RowKey(Page.SelectedKind, Page.SelectedId)))
+	{
+		SelectRow(Page.SelectedKind, Page.SelectedId);
+	}
 }
 
 void UAcCharacterSheetWidget::SetSkillSearchText(const FString& SearchText)
@@ -250,12 +289,7 @@ void UAcCharacterSheetWidget::SetSkillSearchText(const FString& SearchText)
 	FString& ActiveSearch = bTitles ? TitleSearchText : SkillSearchText;
 	if (!ActiveSearch.Equals(SearchText))
 	{
-		// A new search opens the sections it has matches in again (only Skills has sections); the page it filters
-		// refreshes when it shows.
-		if (!bTitles)
-		{
-			SearchCollapsedSections.Reset();
-		}
+		// The page it filters refreshes when it shows.
 		MarkPageStale(bTitles ? EAcCharacterSheetTab::Titles : EAcCharacterSheetTab::Skills);
 	}
 	ActiveSearch = SearchText;
@@ -306,31 +340,14 @@ void UAcCharacterSheetWidget::SelectRow(
 
 void UAcCharacterSheetWidget::ToggleSection(FName Section)
 {
-	const bool bExpanded = SearchForcedSections.Contains(Section)
-		? SearchCollapsedSections.Contains(Section) : IsSectionCollapsed(Section);
-	ApplySectionExpansion(Section, bExpanded);
+	ApplySectionExpansion(Section, IsSectionCollapsed(Section));
 }
 
 void UAcCharacterSheetWidget::ApplySectionExpansion(FName Section, bool bExpanded)
 {
-	if (SearchForcedSections.Contains(Section))
-	{
-		// The search opened it: collapsing it lasts this search only, and is never saved.
-		if (bExpanded)
-		{
-			SearchCollapsedSections.Remove(Section);
-		}
-		else
-		{
-			SearchCollapsedSections.Add(Section);
-		}
-	}
-	else
-	{
-		SectionCollapsed.FindOrAdd(Section) = !bExpanded;
-		NoteSectionChanged(Section);
-		SavePreferences(false);
-	}
+	SectionCollapsed.FindOrAdd(Section) = !bExpanded;
+	NoteSectionChanged(Section);
+	SavePreferences(false);
 	RebuildContent();
 }
 
@@ -346,9 +363,9 @@ void UAcCharacterSheetWidget::HandleTitleModelChanged()
 
 void UAcCharacterSheetWidget::HandleTabSelected(int32 TabIndex)
 {
-	if (TabIndex >= 0 && TabIndex <= static_cast<int32>(EAcCharacterSheetTab::Property))
+	if (TabIndex >= 0 && TabIndex < static_cast<int32>(EAcCharacterSheetTab::Property))
 	{
-		SelectTab(static_cast<EAcCharacterSheetTab>(TabIndex));
+		SelectTab(AcCharacterSheetPrivate::TabAtStripIndex(TabIndex));
 	}
 }
 
@@ -384,12 +401,6 @@ void UAcCharacterSheetWidget::ClearSelection()
 void UAcCharacterSheetWidget::SetDefaultSectionStates()
 {
 	SectionCollapsed.Reset();
-	SectionCollapsed.Add(AcCharacterSheetPrivate::SectionPrimaries, false);
-	SectionCollapsed.Add(AcCharacterSheetPrivate::SectionVitals, false);
-	SectionCollapsed.Add(AcCharacterSheetPrivate::SectionSpecialized, false);
-	SectionCollapsed.Add(AcCharacterSheetPrivate::SectionTrained, false);
-	SectionCollapsed.Add(AcCharacterSheetPrivate::SectionUntrained, true);
-	SectionCollapsed.Add(AcCharacterSheetPrivate::SectionUnavailable, true);
 	SectionCollapsed.Add(AcCharacterSheetPrivate::SectionAugNotAcquired, true);
 }
 
@@ -411,9 +422,9 @@ void UAcCharacterSheetWidget::LoadPreferences()
 		*PreferencesSection, TEXT("LastTab"), StoredTab,
 		UMattekarPlayerSettings::GetUserConfigFilename()))
 	{
-		ActiveTab = static_cast<EAcCharacterSheetTab>(
+		ActiveTab = AcCharacterSheetPrivate::ShownTab(static_cast<EAcCharacterSheetTab>(
 			FMath::Clamp(StoredTab, 0,
-				static_cast<int32>(EAcCharacterSheetTab::Property)));
+				static_cast<int32>(EAcCharacterSheetTab::Property))));
 	}
 	GConfig->GetString(
 		*PreferencesSection, TEXT("SkillSearch"),
@@ -581,20 +592,22 @@ TSharedRef<SWidget> UAcCharacterSheetWidget::RebuildWidget()
 		WindowChrome = WidgetTree->ConstructWidget<UAcUiWindowFrame>(UAcUiWindowFrame::StaticClass(),
 			TEXT("CharacterSheetWindowFrame"));
 		WindowChrome->SetTitle(NSLOCTEXT("MattekarCharacter", "WindowTitle", "Character"));
+		// No Summary tab: the Attributes tab's header says who the character is (AcCharacterSheetPrivate::TabStripIndex).
 		WindowChrome->GetTabStrip()->SetLabels({
-			NSLOCTEXT("MattekarCharacter", "SummaryTab", "Summary"),
 			NSLOCTEXT("MattekarCharacter", "AttributesTab", "Attributes"),
 			NSLOCTEXT("MattekarCharacter", "SkillsTab", "Skills"),
 			NSLOCTEXT("MattekarCharacter", "AugmentationsTab", "Augmentations"),
 			NSLOCTEXT("MattekarCharacter", "TitlesTab", "Titles"),
 			NSLOCTEXT("MattekarCharacter", "PropertyTab", "Property")});
-		WindowChrome->GetTabStrip()->SetSelectedIndex(static_cast<int32>(ActiveTab));
+		WindowChrome->GetTabStrip()->SetSelectedIndex(AcCharacterSheetPrivate::TabStripIndex(ActiveTab));
 		WindowChrome->GetTabStrip()->OnTabSelected.AddUniqueDynamic(
 			this, &UAcCharacterSheetWidget::HandleTabSelected);
 		Frame->AddChild(WindowChrome);
 		UVerticalBox* Root = WidgetTree->ConstructWidget<UVerticalBox>(
 			UVerticalBox::StaticClass(), TEXT("CharacterSheetRoot"));
 		WindowChrome->AddChild(Root);
+		// Retail's header over the Attributes and Skills pages: who the character is, the experience and the level.
+		BuildHeader(Root);
 
 		// ADR 0046 P3 kit: the search is a Search-role text field; ui.window_search focuses it.
 		SearchBox = WidgetTree->ConstructWidget<UAcUiTextField>(
@@ -668,37 +681,109 @@ void UAcCharacterSheetWidget::BuildFooter(UVerticalBox* Root)
 	UHorizontalBox* FooterRow = WidgetTree->ConstructWidget<UHorizontalBox>(
 		UHorizontalBox::StaticClass(), TEXT("CharacterSheetFooterRow"));
 	TrainPrompt->SetContent(FooterRow);
+	UVerticalBox* FooterColumn = WidgetTree->ConstructWidget<UVerticalBox>(
+		UVerticalBox::StaticClass(), TEXT("CharacterSheetFooterColumn"));
+	if (UHorizontalBoxSlot* FooterColumnSlot = FooterRow->AddChildToHorizontalBox(FooterColumn))
+	{
+		FooterColumnSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		FooterColumnSlot->SetVerticalAlignment(VAlign_Center);
+	}
+	// Retail's footer on the Attributes and Skills tabs: what to do, or the selection, over two label/value lines.
+	FooterLines = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("CharacterSheetFooterLines"));
+	FooterColumn->AddChildToVerticalBox(FooterLines);
+	// The heading as retail's: "Health: 6/24", then what vitae takes and what enchantments add or take, each in its
+	// own colour, centred together.
+	UHorizontalBox* HeadingLine = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(),
+		TEXT("CharacterSheetFooterHeadingLine"));
+	if (UVerticalBoxSlot* HeadingSlot = FooterLines->AddChildToVerticalBox(HeadingLine))
+	{
+		HeadingSlot->SetHorizontalAlignment(HAlign_Center);
+		HeadingSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 4.0f));
+	}
+	FooterHeading = AcCharacterSheetPrivate::MakeCharacterText(WidgetTree, TEXT("CharacterSheetFooterHeading"),
+		FText::GetEmpty(), 13, AcTextStyle::Accent());
+	FooterHeadingVitae = AcCharacterSheetPrivate::MakeCharacterText(WidgetTree, TEXT("CharacterSheetFooterHeadingVitae"),
+		FText::GetEmpty(), 13, AcTextStyle::Info());
+	FooterHeadingModifier = AcCharacterSheetPrivate::MakeCharacterText(WidgetTree,
+		TEXT("CharacterSheetFooterHeadingModifier"), FText::GetEmpty(), 13, AcTextStyle::Positive());
+	for (UTextBlock* Run : {FooterHeading.Get(), FooterHeadingVitae.Get(), FooterHeadingModifier.Get()})
+	{
+		HeadingLine->AddChildToHorizontalBox(Run)->SetVerticalAlignment(VAlign_Center);
+	}
+	FooterLabels.Reset();
+	FooterValues.Reset();
+	for (int32 Line = 0; Line < 2; ++Line)
+	{
+		UHorizontalBox* LineRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(),
+			FName(*FString::Printf(TEXT("CharacterSheetFooterLine%d"), Line)));
+		UTextBlock* Label = AcCharacterSheetPrivate::MakeCharacterText(WidgetTree,
+			FName(*FString::Printf(TEXT("CharacterSheetFooterLabel%d"), Line)), FText::GetEmpty(), 11,
+			AcTextStyle::TextMuted());
+		UTextBlock* Value = AcCharacterSheetPrivate::MakeCharacterText(WidgetTree,
+			FName(*FString::Printf(TEXT("CharacterSheetFooterValue%d"), Line)), FText::GetEmpty(), 11);
+		LineRow->AddChildToHorizontalBox(Label)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		LineRow->AddChildToHorizontalBox(Value);
+		FooterLines->AddChildToVerticalBox(LineRow)->SetPadding(FMargin(0.0f, 1.0f));
+		FooterLabels.Add(Label);
+		FooterValues.Add(Value);
+	}
 	FooterText = AcCharacterSheetPrivate::MakeCharacterText(
 		WidgetTree, TEXT("CharacterSheetFooterText"),
 		FText::GetEmpty(), 10);
 	FooterText->SetAutoWrapText(true);
-	if (UHorizontalBoxSlot* FooterTextSlot =
-		FooterRow->AddChildToHorizontalBox(FooterText))
-	{
-		FooterTextSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-		FooterTextSlot->SetVerticalAlignment(VAlign_Center);
-	}
+	FooterColumn->AddChildToVerticalBox(FooterText);
 	// ADR 0046 P3 kit: the selection's actions are kit buttons, named <Window><Control>.
-	auto AddAction = [&](const TCHAR* Name, const FText& Label, EAcUiButtonRole Role)
+	auto MakeAction = [&](const TCHAR* Name, const FText& Label, EAcUiButtonRole Role)
 	{
 		UAcUiButton* Button = WidgetTree->ConstructWidget<UAcUiButton>(
 			UAcUiButton::StaticClass(), FName(Name));
 		Button->SetRole(Role);
 		Button->SetLabel(Label);
+		return Button;
+	};
+	auto AddAction = [&](const TCHAR* Name, const FText& Label, EAcUiButtonRole Role)
+	{
+		UAcUiButton* Button = MakeAction(Name, Label, Role);
 		if (UHorizontalBoxSlot* ActionSlot =
 			FooterRow->AddChildToHorizontalBox(Button))
 		{
-			ActionSlot->SetPadding(FMargin(4.0f, 0.0f, 0.0f, 0.0f));
+			ActionSlot->SetPadding(FMargin(6.0f, 0.0f, 0.0f, 0.0f));
 			ActionSlot->SetVerticalAlignment(VAlign_Center);
 		}
 		return Button;
 	};
-	Raise1Button = AddAction(TEXT("CharacterRaise1"),
+	// +1 over +10, at one width, always there on Attributes and Skills (off with nothing to raise), so a selection
+	// never moves the lines beside them. Train takes their place for an untrained skill (the two never both apply):
+	// both share one cell, the one not in use hidden but keeping its room.
+	FooterActions = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("CharacterSheetFooterActions"));
+	if (UHorizontalBoxSlot* ActionsSlot = FooterRow->AddChildToHorizontalBox(FooterActions))
+	{
+		ActionsSlot->SetPadding(FMargin(8.0f, 0.0f, 0.0f, 0.0f));
+		ActionsSlot->SetVerticalAlignment(VAlign_Center);
+	}
+	FooterRaise = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("CharacterSheetFooterRaise"));
+	if (UOverlaySlot* RaiseSlot = FooterActions->AddChildToOverlay(FooterRaise))
+	{
+		RaiseSlot->SetHorizontalAlignment(HAlign_Fill);
+		RaiseSlot->SetVerticalAlignment(VAlign_Center);
+	}
+	Raise1Button = MakeAction(TEXT("CharacterRaise1"),
 		NSLOCTEXT("MattekarCharacter", "Raise1", "+1"), EAcUiButtonRole::Secondary);
-	Raise10Button = AddAction(TEXT("CharacterRaise10"),
+	Raise10Button = MakeAction(TEXT("CharacterRaise10"),
 		NSLOCTEXT("MattekarCharacter", "Raise10", "+10"), EAcUiButtonRole::Secondary);
-	TrainButton = AddAction(TEXT("CharacterTrain"),
+	FooterRaise->AddChildToVerticalBox(Raise1Button)->SetHorizontalAlignment(HAlign_Fill);
+	if (UVerticalBoxSlot* Raise10Slot = FooterRaise->AddChildToVerticalBox(Raise10Button))
+	{
+		Raise10Slot->SetHorizontalAlignment(HAlign_Fill);
+		Raise10Slot->SetPadding(FMargin(0.0f, 4.0f, 0.0f, 0.0f));
+	}
+	TrainButton = MakeAction(TEXT("CharacterTrain"),
 		NSLOCTEXT("MattekarCharacter", "Train", "Train"), EAcUiButtonRole::Primary);
+	if (UOverlaySlot* TrainSlot = FooterActions->AddChildToOverlay(TrainButton))
+	{
+		TrainSlot->SetHorizontalAlignment(HAlign_Fill);
+		TrainSlot->SetVerticalAlignment(VAlign_Center);
+	}
 	SetTitleButton = AddAction(TEXT("CharacterSetTitle"),
 		NSLOCTEXT("MattekarCharacter", "SetTitle", "Set as title"), EAcUiButtonRole::Secondary);
 	Raise1Button->OnClicked.AddUniqueDynamic(

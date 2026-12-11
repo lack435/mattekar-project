@@ -13,7 +13,7 @@ static constexpr EAcMusicNamedRegion AcRotatingRegions[] =
 	EAcMusicNamedRegion::ObsidianPlains, EAcMusicNamedRegion::Aerlinthe, EAcMusicNamedRegion::MaraeLassel,
 	EAcMusicNamedRegion::AsheronsIsle, EAcMusicNamedRegion::DarkIsle, EAcMusicNamedRegion::AphusLassel,
 	EAcMusicNamedRegion::HalaetanIsles, EAcMusicNamedRegion::SingularityCaul, EAcMusicNamedRegion::VesayenIsles,
-	EAcMusicNamedRegion::Vissidal
+	EAcMusicNamedRegion::Vissidal, EAcMusicNamedRegion::NorthernDirelands
 };
 static_assert(UE_ARRAY_COUNT(AcRotatingRegions) == AcMusicNamedRegionCount - 1);
 
@@ -116,12 +116,12 @@ bool FAcMusicRegionThemePlaysTest::RunTest(const FString&)
 		Renderer.Render(Buffer, 800);
 	}
 	TestEqual(TEXT("and an audition's chosen theme from the next bar"), Renderer.GetDiagnostics().Theme, Forced);
-	// Forest's pieces don't rotate tracks (Grassland's and Highlands' do: AcMusicLandscapeTrackTests.cpp).
+	// Desert's pieces don't rotate tracks (Grassland's, Highlands' and Forest's do: AcMusicLandscapeTrackTests.cpp).
 	FAcMusicRenderer Plain(8000);
-	FAcMusicParameters Forest{};
-	Forest.bActive = true;
-	Forest.Biome = EAcMusicBiome::Forest;
-	Plain.SetParameters(Forest);
+	FAcMusicParameters Desert{};
+	Desert.bActive = true;
+	Desert.Biome = EAcMusicBiome::Desert;
+	Plain.SetParameters(Desert);
 	Plain.Render(Buffer, 800);
 	TestEqual(TEXT("Outside the named regions and rotating biomes no theme is reported"), Plain.GetDiagnostics().Theme, -1);
 	return true;

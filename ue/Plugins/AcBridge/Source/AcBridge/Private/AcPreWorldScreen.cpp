@@ -386,7 +386,7 @@ FString UAcPreWorldScreen::DescribeKeybindPreset() const
 
 void UAcPreWorldScreen::OfferThemePickerIfDue()
 {
-	if (bThemePickerOffered || !ThemePicker || !AcUiTheme::AreThemesEnabled())
+	if (bThemePickerOffered || !ThemePicker)
 	{
 		return;
 	}
@@ -416,7 +416,7 @@ void UAcPreWorldScreen::OfferThemePickerIfDue()
 
 bool UAcPreWorldScreen::OpenThemePicker()
 {
-	if (!ThemePicker || IsBrightnessCalibrationOpen() || IsKeybindPresetOpen() || !AcUiTheme::AreThemesEnabled())
+	if (!ThemePicker || IsBrightnessCalibrationOpen() || IsKeybindPresetOpen())
 	{
 		return false;
 	}

@@ -62,6 +62,7 @@ legacy-section migration, or repairs; an untouched profile retains its exact byt
 | `graphics.depth_of_field` | Depth of field | Mattekar, `MattekarUser.ini` (`bDepthOfFieldEnabled`) | Machine | On; Off/On. A profile written before the key existed reads On. Independent of the preset and presentation profile | Apply; the follow camera softens only the far distance, past the full-detail ground: half blur at the Land Distance window's edge ahead (about 1-1.6 km) on Medium/High and twice that on Ultra, at most 3 px (Low turns the engine's depth of field off). A cinematic path adds a lens focused on the player. First person is always sharp. `ac.DofBlurKm` / `ac.DofBlurRadius` override the tier for tuning |
 | `graphics.brightness` | Brightness | Mattekar, `MattekarUser.ini` (`BrightnessEV`) | Machine | 0.00; -1.00 to +1.00 stops. A profile written before the key existed reads 0. Independent of the preset and presentation profile | Previews while the slider moves; Apply commits. A scene exposure offset after every zone, weather and time-of-day term (docs/auto-exposure.md "Brightness") |
 | `graphics.night_mode` | Night | Mattekar, `MattekarUser.ini` (`NightMode`) | Machine | Moody; Moody/Bright. A profile written before the key existed reads Moody. Independent of the preset and presentation profile | Previews; Apply commits. A preset over the night cvars at the game-override layer (docs/auto-exposure.md "Night mode") |
+| `graphics.dungeon_mode` | Dungeons | Mattekar, `MattekarUser.ini` (`DungeonMode`) | Machine | Moody; Moody/Bright. A profile written before the key existed reads Moody. Independent of the preset and presentation profile | Previews; Apply commits. A preset over the dungeon-only lighting and exposure cvars at the game-override layer; outdoors unchanged (docs/auto-exposure.md "Dungeon mode") |
 | `graphics.brightness_calibrated` | (none; the first-run calibration) | Mattekar, `MattekarUser.ini` (`bBrightnessCalibrated`) | Machine | False; set by Continue or Skip on the brightness calibration at character select. A profile written before the key existed reads False and is offered it. Kept by Reset to defaults | Saved with the answer through Apply (docs/auto-exposure.md "First-run calibration") |
 | `controls.keybind_preset_chosen` | (none; the first-run keybind prompt, #3699) | Mattekar, `MattekarUser.ini` (`bKeybindPresetChosen`) | Machine | False; set by any answer to the keybind prompt at character select (Modern, Classic, Keep current, or Escape). Offered after the brightness calibration. Kept by Reset to defaults | Saved with the answer through Apply |
 | `controls.default_keybind_preset` | (none; the first-run keybind prompt, #3699) | Mattekar, `MattekarUser.ini` (`DefaultKeybindPreset`: 0 Modern, 1 Classic) | Machine | Modern; the prompt's Modern or Classic sets it. An account with no bindings saved starts from it, and Reset to defaults puts the bindings back on it. Kept by Reset to defaults | Saved with the answer through Apply |
@@ -82,6 +83,7 @@ legacy-section migration, or repairs; an untouched profile retains its exact byt
 | `interface.hud_layout_locked` | (none; retired) | Mattekar, `MattekarUser.ini` (`bHudLayoutLocked`) | Machine | Kept and saved so a profile round-trips; ignored since ADR 0046 P5-1 (#2304, the user's Q3(a)) | None: the HUD unlocks only in Edit HUD mode (a session state, never saved); `ac.HudLayoutUnlocked` stays as a diagnostic |
 | `interface.world_tooltip_anchor` | World Tooltip | Mattekar, `MattekarUser.ini` (`WorldTooltipAnchor`) | Machine | Bottom Right; Bottom Right/At Cursor/Off. A profile written before the key existed reads Bottom Right. Off is retail's ShowTooltips off | Apply; the world tooltip domain (`UAcWorldTooltipDomain`) reads it each frame |
 | `interface.item_tooltip_comparison` | Item Comparisons | Mattekar, `MattekarUser.ini` (`bItemTooltipComparison`) | Machine | Off; boolean (the user's call of 2026-11-16: too much for a new player). A profile written before the key existed reads Off. On, an item tooltip ends with its "Compared with" section (what changes against what you wear in its place) | Apply; the item tooltip reads it each time it is built |
+| `interface.examine_spell_descriptions` | Examine Spell Descriptions | Mattekar, `MattekarUser.ini` (`ExamineSpellDescriptions`) | Machine | At the End; At the End/Under Each Spell/Off (#7751). A profile written before the key existed reads At the End. Where the target's Examine details put each spell's description: together after the spell list, under each spell, or nowhere | Apply; applies the next time the Details are built (Examine, or a new selection while they are open) |
 | `interface.dungeon_map_reveal_all` | Reveal Whole Dungeon Maps | Mattekar, `MattekarUser.ini` (`bDungeonMapRevealAll`) | Machine | Off; boolean (ADR 0058, the user's call of 2026-11-25). A profile written before the key existed reads Off. Off, a dungeon map shows the rooms the character stood in and faint outlines a doorway beyond them; on, every room. Exploration is recorded either way (`Saved/Mattekar/Accounts/<scope>/DungeonMaps/<player-iid>.json`) | Apply; the radar reads it each paint |
 | `interface.floating_combat_text` | Floating Combat Text | Mattekar, `MattekarUser.ini` (`FloatingCombatText`) | Machine | Both; Both/Outgoing Only/Incoming Only/Off (#2341). A profile written before the key existed reads Both. Outgoing is the numbers you deal (over the target), Incoming the numbers you take (over you; hidden in first person whatever this says). Heal numbers (#2341 S3) follow the same direction | Apply; `UAcFloatingCombatTextDomain` reads it at each spawn, and Off also clears the numbers on screen. The `ac.FloatingCombatText` CVar stays as a diagnostic master switch: 0 hides every number whatever this says |
 | `interface.floating_combat_text_misses` | Show Misses | Mattekar, `MattekarUser.ini` (`bFloatingCombatTextMisses`) | Machine | On; boolean (#2341). A profile written before the key existed reads On. Covers every miss-tone number: Evaded and Resisted, over you and over your target (#7374) | Apply; `UAcFloatingCombatTextDomain` reads it at each spawn |
@@ -352,19 +354,25 @@ gamepad keeps Modern's bindings.
 
 **Original View uses retail's keys (#5940, ADR 0059 section 6).** While Original View is active and Mattekar reads
 the keys (the emulation and the UI preview; the developer retail-frame source hands them to the client), the
-keyboard and mouse use Classic's set with one exception. G and F7 both toggle Original View. V, the nearest free
-key to G in retail's factory map, sits or stands and takes the place of the inherited shoulder binding.
-The gamepad keeps the player's bindings. Leaving Original View restores the player's own set. In Remastered,
-Modern defaults to G and F7 for the toggle, and Classic keeps G for Sit and F7 for the toggle.
+keyboard and mouse use the retail keymap. V sits or stands and takes the place of the inherited shoulder binding.
+The player's toggle keys carry over when the retail keymap leaves the key free. A key used by the retail keymap
+keeps its action even if the player's toggle uses different modifiers. If neither keyboard toggle carries over,
+F7 returns to Remastered. The entry hint shows the first available return key. The gamepad keeps the player's
+bindings, and leaving Original View restores the player's own set. In Remastered, Modern defaults to G and F7
+for the toggle, and Classic keeps G for Sit and F7 for the toggle.
 Settings > Controls edits the player's own set, and an Apply made in Original View takes effect when it ends.
 Binding schema 5 gives a profile saved before it F7 on the toggle's first empty slot where no other action of
 the player's holds F7.
 
-A preset only seeds bindings: once applied they are per action. Settings > Controls has Reset to Modern and Reset
-to Classic (into the draft; Apply keeps them). At character select the first-run prompt, after the brightness
+Settings > Controls lets you switch between Modern, Classic and any profiles you create with Save As. Edit each
+profile separately and choose Apply to keep the edits and active profile. Save As copies the draft into the new
+profile and keeps the original as last applied. Reset to Modern, Reset to Classic and keymap import affect only
+the selected profile. Older bindings appear in the Saved bindings profile.
+
+At character select the first-run prompt, after the brightness
 calibration, asks Modern or Classic, each described in a line; an account whose bindings are neither preset's is
 also offered Keep current, then the default. Escape is the default (Modern, or Keep). Modern or Classic becomes
-this machine's preset, which an account with no bindings saved starts from, and the logged-in account's bindings.
+this machine's preset, which an account with no bindings saved starts from, and selects that account's profile.
 Every answer changes Mattekar's bindings only: the retail client's keymap files are never written.
 
 #### Importing a retail keymap (#3700)

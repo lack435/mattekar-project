@@ -2,18 +2,23 @@
 
 #include "AcLobbyScreen.h"
 
+#include "AcPreWorldArt.h"
 #include "AcPreWorldScreenInternal.h"
 #include "AcTextStyle.h"
 #include "AcTooltipWidget.h"
+#include "AcUiBrandImage.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
+#include "Components/Image.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
 #include "Components/SafeZone.h"
+#include "Components/ScaleBox.h"
 #include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
+#include "Engine/GameInstance.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
@@ -22,6 +27,9 @@
 #include "Kit/AcUiCheckBox.h"
 #include "Kit/AcUiConfirmation.h"
 #include "Kit/AcUiDropdown.h"
+#include "Kit/AcUiKitMetrics.h"
+#include "Kit/AcUiListRow.h"
+#include "Kit/AcUiPage.h"
 #include "Kit/AcUiStateBlock.h"
 #include "Kit/AcUiTabStrip.h"
 #include "Kit/AcUiTextField.h"
@@ -39,6 +47,14 @@ static UTextBlock* AcLobbyText(UWidgetTree& Tree, const TCHAR* Name, const FText
 {
 	UTextBlock* Block = AcTextStyle::MakeText(&Tree, FName(Name), Text, Role);
 	Block->SetAutoWrapText(bWrap);
+	return Block;
+}
+
+/** A server's name over its details (#7714): the identity face, at character select's selection size. */
+static UTextBlock* AcLobbyServerName(UWidgetTree& Tree, const TCHAR* Name)
+{
+	UTextBlock* Block = AcTextStyle::MakeText(&Tree, FName(Name), FText::GetEmpty(), EAcLobbyTextRole::Identity, 28);
+	Block->SetAutoWrapText(true);
 	return Block;
 }
 
@@ -60,9 +76,12 @@ static void AcLobbyAddLabeled(UWidgetTree& Tree, UVerticalBox& Box, const TCHAR*
 	Box.AddChildToVerticalBox(&Control);
 }
 
-/** A page of two columns: a list on the left and its details on a panel on the right. */
+/**
+ * A page of two columns: a list on the left and its details on a panel on the right. The details scroll; the
+ * panel's footer (OutActions) stays at its foot, so a page's actions sit in one place whatever the details hold.
+ */
 static void AcLobbyTwoColumns(UWidgetTree& Tree, UWidgetSwitcher& Pages, const TCHAR* Stem,
-	UVerticalBox*& OutLeft, UVerticalBox*& OutRight)
+	UVerticalBox*& OutLeft, UVerticalBox*& OutRight, UVerticalBox*& OutActions, float DetailShare = 1.15f)
 {
 	UHorizontalBox* Columns = Tree.ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(),
 		FName(FString(Stem) + TEXT("Page")));
@@ -75,13 +94,18 @@ static void AcLobbyTwoColumns(UWidgetTree& Tree, UWidgetSwitcher& Pages, const T
 		FMargin(18.0f, 14.0f));
 	UHorizontalBoxSlot* RightSlot = Columns->AddChildToHorizontalBox(Panel);
 	FSlateChildSize RightSize(ESlateSizeRule::Fill);
-	RightSize.Value = 1.15f;
+	RightSize.Value = DetailShare;
 	RightSlot->SetSize(RightSize);
+	UVerticalBox* Body = Tree.ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(),
+		FName(FString(Stem) + TEXT("DetailBody")));
+	Panel->SetContent(Body);
 	UScrollBox* RightScroll = Tree.ConstructWidget<UScrollBox>(UScrollBox::StaticClass(),
 		FName(FString(Stem) + TEXT("DetailScroll")));
-	Panel->SetContent(RightScroll);
+	Body->AddChildToVerticalBox(RightScroll)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	OutRight = Tree.ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), FName(FString(Stem) + TEXT("Detail")));
 	RightScroll->AddChild(OutRight);
+	OutActions = Tree.ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), FName(FString(Stem) + TEXT("Footer")));
+	Body->AddChildToVerticalBox(OutActions)->SetPadding(FMargin(0.0f, 12.0f, 0.0f, 0.0f));
 }
 
 /** The list half: an optional heading row, the scrolling list, and its state block in its place when empty. */
@@ -107,18 +131,29 @@ static UScrollBox* AcLobbyList(UWidgetTree& Tree, UVerticalBox& Column, const TC
 	return List;
 }
 
+/**
+ * A row of buttons. bShare: they share the row's width, each label shrinking to fit its button (the kit's rule), so a
+ * panel's footer never runs past its edge at Text Scale 1.5.
+ */
 static UHorizontalBox* AcLobbyButtonRow(UWidgetTree& Tree, UVerticalBox& Box, const TCHAR* Name,
-	std::initializer_list<UWidget*> Buttons)
+	std::initializer_list<UWidget*> Buttons, float TopPadding = 12.0f, bool bShare = false)
 {
 	UHorizontalBox* Row = Tree.ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), FName(Name));
+	int32 Index = 0;
 	for (UWidget* Button : Buttons)
 	{
 		if (Button)
 		{
-			Row->AddChildToHorizontalBox(Button)->SetPadding(FMargin(0.0f, 0.0f, 8.0f, 0.0f));
+			UHorizontalBoxSlot* ButtonSlot = Row->AddChildToHorizontalBox(Button);
+			ButtonSlot->SetPadding(FMargin(Index > 0 ? 8.0f : 0.0f, 0.0f, 0.0f, 0.0f));
+			if (bShare)
+			{
+				ButtonSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+			}
+			++Index;
 		}
 	}
-	Box.AddChildToVerticalBox(Row)->SetPadding(FMargin(0.0f, 12.0f, 0.0f, 0.0f));
+	Box.AddChildToVerticalBox(Row)->SetPadding(FMargin(0.0f, TopPadding, 0.0f, 0.0f));
 	return Row;
 }
 
@@ -134,6 +169,8 @@ void UAcLobbyScreen::BuildLayout()
 	BuildServersPage();
 	BuildAccountsPage();
 	BuildFooter(*Root);
+	PaintCodexSurfaces();
+	AcTextStyle::OnPresentationRefresh().AddWeakLambda(this, [this]() { PaintCodexSurfaces(); });
 }
 
 UVerticalBox* UAcLobbyScreen::BuildFrame()
@@ -143,31 +180,46 @@ UVerticalBox* UAcLobbyScreen::BuildFrame()
 	UBorder* Backdrop = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("LobbyBackdrop"));
 	AcTextStyle::RegisterBackdrop(Backdrop);
 	Backdrop->SetBrushColor(AcTextStyle::Backdrop());
-	Backdrop->SetPadding(FMargin(24.0f));
-	Backdrop->SetHorizontalAlignment(HAlign_Center);
-	Backdrop->SetVerticalAlignment(VAlign_Center);
+	Backdrop->SetPadding(FMargin(8.0f));
 	SafeRoot->SetContent(Backdrop);
 
-	// The frame's size is fixed in layout units and a smaller viewport shrinks it (a centred slot is never
-	// given more than the room there is): the page never scrolls, its lists do.
-	USizeBox* Frame = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("LobbyFrame"));
-	Frame->SetWidthOverride(1400.0f);
-	Frame->SetHeightOverride(860.0f);
-	Backdrop->SetContent(Frame);
-	UVerticalBox* Root = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("LobbyRoot"));
-	Frame->SetContent(Root);
+	// #7714: the dimmed map of Dereth behind the frame, character select's ground (ApplyBackdropArt).
+	UOverlay* BackdropStack = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("LobbyBackdropStack"));
+	Backdrop->SetContent(BackdropStack);
+	BackdropArt = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("LobbyBackdropArt"));
+	BackdropArt->SetVisibility(ESlateVisibility::Collapsed);
+	if (UOverlaySlot* ArtSlot = BackdropStack->AddChildToOverlay(BackdropArt))
+	{
+		ArtSlot->SetHorizontalAlignment(HAlign_Fill);
+		ArtSlot->SetVerticalAlignment(VAlign_Fill);
+	}
 
-	UTextBlock* Kicker = AcLobbyText(*WidgetTree, TEXT("LobbyKicker"),
-		NSLOCTEXT("MattekarLobby", "Kicker", "MATTEKAR"), EAcLobbyTextRole::Caption);
-	AcTextStyle::RegisterTextColor(Kicker, AcTextStyle::EAcPaletteRole::Accent);
+	// The frame's size is fixed in layout units and a smaller viewport shrinks it (a centred slot is never
+	// given more than the room there is): the page never scrolls, its lists do. Character select's size.
+	USizeBox* Frame = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("LobbyFrame"));
+	Frame->SetWidthOverride(1600.0f);
+	Frame->SetHeightOverride(900.0f);
+	if (UOverlaySlot* FrameSlot = BackdropStack->AddChildToOverlay(Frame))
+	{
+		FrameSlot->SetHorizontalAlignment(HAlign_Center);
+		FrameSlot->SetVerticalAlignment(VAlign_Center);
+		FrameSlot->SetPadding(FMargin(16.0f));
+	}
+	UHorizontalBox* Columns = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(),
+		TEXT("LobbyColumns"));
+	Frame->SetContent(Columns);
+	BuildBrand(*Columns);
+	UVerticalBox* Root = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("LobbyRoot"));
+	Columns->AddChildToHorizontalBox(Root)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+
 	UHorizontalBox* Header = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(),
 		TEXT("LobbyHeader"));
-	Header->AddChildToHorizontalBox(Kicker)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	UHorizontalBoxSlot* TitleSlot = Header->AddChildToHorizontalBox(AcLobbyText(*WidgetTree, TEXT("LobbyTitle"),
+		NSLOCTEXT("MattekarLobby", "Title", "Choose a server"), EAcLobbyTextRole::Title));
+	TitleSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	TitleSlot->SetVerticalAlignment(VAlign_Bottom);
 	AcPreWorldScreenPrivate::AddBuildStamp(*WidgetTree, *Header, TEXT("LobbyBuildStamp"));
-	Root->AddChildToVerticalBox(Header);
-	Root->AddChildToVerticalBox(AcLobbyText(*WidgetTree, TEXT("LobbyTitle"),
-		NSLOCTEXT("MattekarLobby", "Title", "Choose a server"), EAcLobbyTextRole::Title))
-		->SetPadding(FMargin(0.0f, 2.0f, 0.0f, 6.0f));
+	Root->AddChildToVerticalBox(Header)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 6.0f));
 	Root->AddChildToVerticalBox(AcTextStyle::MakeRule(WidgetTree, TEXT("LobbyTitleRule")))
 		->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 10.0f));
 
@@ -187,11 +239,106 @@ UVerticalBox* UAcLobbyScreen::BuildFrame()
 	return Root;
 }
 
+void UAcLobbyScreen::BuildBrand(UHorizontalBox& Columns)
+{
+	// #7714: the first screen a player sees names the game as character select does (ADR 0007, ADR 0046 section 3):
+	// the emblem on a vellum plate (its ink would vanish on the dark ground), PROJECT over the wordmark, a gilt
+	// double rule, then the tagline. It is decoration: the controls keep the larger share of the width.
+	UVerticalBox* Brand = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("LobbyBrandColumn"));
+	UHorizontalBoxSlot* BrandSlot = Columns.AddChildToHorizontalBox(Brand);
+	FSlateChildSize BrandSize(ESlateSizeRule::Fill);
+	BrandSize.Value = 0.42f;
+	BrandSlot->SetSize(BrandSize);
+	BrandSlot->SetHorizontalAlignment(HAlign_Fill);
+	BrandSlot->SetVerticalAlignment(VAlign_Center);
+	BrandSlot->SetPadding(FMargin(0.0f, 0.0f, 40.0f, 0.0f));
+
+	constexpr float EmblemSize = 220.0f;
+	UAcUiPage* EmblemPlate = WidgetTree->ConstructWidget<UAcUiPage>(UAcUiPage::StaticClass(), TEXT("LobbyEmblemPlate"));
+	UImage* Emblem = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("LobbyEmblem"));
+	Emblem->SetVisibility(ESlateVisibility::HitTestInvisible);
+	EmblemPlate->SetContent(Emblem);
+	UVerticalBoxSlot* PlateSlot = Brand->AddChildToVerticalBox(EmblemPlate);
+	PlateSlot->SetHorizontalAlignment(HAlign_Center);
+	PlateSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 18.0f));
+	FSlateBrush EmblemBrush;
+	if (AcUiBrandImage::MakeEmblemBrush(AcUiBrandImage::BrandDirectory(), EmblemSize, EmblemBrush))
+	{
+		Emblem->SetBrush(EmblemBrush);
+		AcPreWorldScreenPrivate::SetPreWorldAccessibleText(Emblem, NSLOCTEXT("MattekarLobby", "Emblem",
+			"The Project Mattekar emblem"));
+	}
+	else
+	{
+		// Without its file only the plate goes; the wordmark still names the game.
+		EmblemPlate->SetVisibility(ESlateVisibility::Collapsed);
+	}
+
+	// "PROJECT" in the theme's red over MATTEKAR (character select's lockup), shrinking to fit the column when Text
+	// Scale or a small screen would cut it off.
+	BrandKicker = AcTextStyle::MakeText(WidgetTree, TEXT("LobbyBrandKicker"), FText::FromString(TEXT("PROJECT")),
+		EAcLobbyTextRole::Brand, 16);
+	BrandKicker->SetJustification(ETextJustify::Center);
+	AcTextStyle::RegisterTextColor(BrandKicker, AcTextStyle::EAcPaletteRole::Negative);
+	UTextBlock* Wordmark = AcTextStyle::MakeText(WidgetTree, TEXT("LobbyBrand"), FText::FromString(TEXT("MATTEKAR")),
+		EAcLobbyTextRole::Brand);
+	Wordmark->SetJustification(ETextJustify::Center);
+	UVerticalBox* Lockup = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("LobbyBrandLockup"));
+	Lockup->AddChildToVerticalBox(BrandKicker)->SetHorizontalAlignment(HAlign_Center);
+	Lockup->AddChildToVerticalBox(Wordmark)->SetHorizontalAlignment(HAlign_Center);
+	UScaleBox* Fit = WidgetTree->ConstructWidget<UScaleBox>(UScaleBox::StaticClass(), TEXT("LobbyBrandFit"));
+	Fit->SetStretch(EStretch::ScaleToFit);
+	Fit->SetStretchDirection(EStretchDirection::DownOnly);
+	Fit->SetContent(Lockup);
+	Brand->AddChildToVerticalBox(Fit)->SetHorizontalAlignment(HAlign_Fill);
+
+	USizeBox* RuleWidth = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("LobbyBrandRuleWidth"));
+	RuleWidth->SetWidthOverride(260.0f);
+	RuleWidth->SetContent(AcPreWorldScreenPrivate::MakeBrandDoubleRule(*WidgetTree, TEXT("LobbyBrandRule")));
+	UVerticalBoxSlot* RuleSlot = Brand->AddChildToVerticalBox(RuleWidth);
+	RuleSlot->SetHorizontalAlignment(HAlign_Center);
+	RuleSlot->SetPadding(FMargin(0.0f, 4.0f, 0.0f, 0.0f));
+	UTextBlock* Tagline = AcTextStyle::MakeText(WidgetTree, TEXT("LobbyBrandTagline"),
+		NSLOCTEXT("MattekarLobby", "Tagline", "A familiar world, seen anew."), EAcLobbyTextRole::Caption, 18);
+	Tagline->SetJustification(ETextJustify::Center);
+	Tagline->SetAutoWrapText(true);
+	Brand->AddChildToVerticalBox(Tagline)->SetPadding(FMargin(0.0f, 10.0f, 0.0f, 0.0f));
+}
+
+void UAcLobbyScreen::PaintCodexSurfaces()
+{
+	// The map takes the vellum's ground as a sepia ghost (character select's PaintCodexSurfaces).
+	if (BackdropArt)
+	{
+		BackdropArt->SetColorAndOpacity(AcTextStyle::Color(AcTextStyle::EAcPaletteRole::DocumentGround, 0.11f));
+	}
+	// The kicker is tracked wider than the wordmark (0.3 em); a Text Scale change restyles it from its role first.
+	if (BrandKicker)
+	{
+		FSlateFontInfo KickerFont = BrandKicker->GetFont();
+		KickerFont.LetterSpacing = 300;
+		BrandKicker->SetFont(KickerFont);
+	}
+}
+
+void UAcLobbyScreen::ApplyBackdropArt()
+{
+	if (!BackdropArt)
+	{
+		return;
+	}
+	UGameInstance* GameInstance = GetGameInstance();
+	UAcPreWorldArtSubsystem* Art = GameInstance ? GameInstance->GetSubsystem<UAcPreWorldArtSubsystem>() : nullptr;
+	const bool bShown = Art && AcPreWorldScreenPrivate::ApplyArtTexture(BackdropArt, Art, Art->GetMap().Image);
+	BackdropArt->SetVisibility(bShown ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+}
+
 void UAcLobbyScreen::BuildPlayPage()
 {
 	UVerticalBox* Left = nullptr;
 	UVerticalBox* Right = nullptr;
-	AcLobbyTwoColumns(*WidgetTree, *Pages, TEXT("LobbyPlay"), Left, Right);
+	UVerticalBox* Actions = nullptr;
+	AcLobbyTwoColumns(*WidgetTree, *Pages, TEXT("LobbyPlay"), Left, Right, Actions);
 	Left->AddChildToVerticalBox(AcLobbyText(*WidgetTree, TEXT("LobbyPlayHeading"),
 		NSLOCTEXT("MattekarLobby", "PlayHeading", "My servers"), EAcLobbyTextRole::Heading))
 		->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 8.0f));
@@ -206,11 +353,12 @@ void UAcLobbyScreen::BuildPlayPage()
 	PlayEmpty->SetAction(NSLOCTEXT("MattekarLobby", "PlayEmptyAction", "Browse servers"), BrowsePayload);
 	PlayEmpty->OnPayloadActionClicked().AddUObject(this, &UAcLobbyScreen::HandleStateAction);
 
+	// #7714: the chosen server's name leads the panel; what to play as and Play itself stay at its foot.
 	PlayDetail = Right;
-	PlayName = AcLobbyText(*WidgetTree, TEXT("LobbyPlayName"), FText::GetEmpty(), EAcLobbyTextRole::Heading, true);
+	PlayName = AcLobbyServerName(*WidgetTree, TEXT("LobbyPlayName"));
 	Right->AddChildToVerticalBox(PlayName);
 	PlayEndpoint = AcLobbyText(*WidgetTree, TEXT("LobbyPlayEndpoint"), FText::GetEmpty(), EAcLobbyTextRole::Caption);
-	Right->AddChildToVerticalBox(PlayEndpoint)->SetPadding(FMargin(0.0f, 2.0f, 0.0f, 6.0f));
+	Right->AddChildToVerticalBox(PlayEndpoint)->SetPadding(FMargin(0.0f, 2.0f, 0.0f, 10.0f));
 	PlayDescription = AcLobbyText(*WidgetTree, TEXT("LobbyPlayDescription"), FText::GetEmpty(),
 		EAcLobbyTextRole::Body, true);
 	Right->AddChildToVerticalBox(PlayDescription);
@@ -222,29 +370,30 @@ void UAcLobbyScreen::BuildPlayPage()
 	PlayDiscordButton->OnClicked.AddUniqueDynamic(this, &UAcLobbyScreen::HandlePlayDiscord);
 	AcLobbyButtonRow(*WidgetTree, *Right, TEXT("LobbyPlayLinks"), {PlayWebsiteButton, PlayDiscordButton});
 
-	Right->AddChildToVerticalBox(AcTextStyle::MakeRule(WidgetTree, TEXT("LobbyPlayRule")))
-		->SetPadding(FMargin(0.0f, 16.0f, 0.0f, 4.0f));
+	Actions->AddChildToVerticalBox(AcTextStyle::MakeRule(WidgetTree, TEXT("LobbyPlayRule")))
+		->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 4.0f));
 	PlayAccount = WidgetTree->ConstructWidget<UAcUiDropdown>(UAcUiDropdown::StaticClass(), TEXT("LobbyPlayAccount"));
 	PlayAccount->SetAccessibleLabel(NSLOCTEXT("MattekarLobby", "PlayAccountLabel", "Account"));
 	PlayAccount->OnDropdownKeyChanged().AddUObject(this, &UAcLobbyScreen::HandleAccountChosen);
-	AcLobbyAddLabeled(*WidgetTree, *Right, TEXT("LobbyPlayAccountCaption"),
+	AcLobbyAddLabeled(*WidgetTree, *Actions, TEXT("LobbyPlayAccountCaption"),
 		NSLOCTEXT("MattekarLobby", "PlayAccountCaption", "Account"), *PlayAccount);
 	PlayAccountNote = AcLobbyText(*WidgetTree, TEXT("LobbyPlayAccountNote"), FText::GetEmpty(),
 		EAcLobbyTextRole::Caption, true);
-	Right->AddChildToVerticalBox(PlayAccountNote)->SetPadding(FMargin(0.0f, 4.0f, 0.0f, 0.0f));
+	Actions->AddChildToVerticalBox(PlayAccountNote)->SetPadding(FMargin(0.0f, 4.0f, 0.0f, 0.0f));
 
 	// Load Decal (ADR 0054 "Decal"): the host loads it into the client before the client runs.
 	PlayDecal = WidgetTree->ConstructWidget<UAcUiCheckBox>(UAcUiCheckBox::StaticClass(), TEXT("LobbyPlayDecal"));
 	PlayDecal->SetShellFocusable(true);
 	PlayDecal->SetLabel(NSLOCTEXT("MattekarLobby", "PlayDecal", "Load Decal plugins"));
 	PlayDecal->OnPayloadCheckChanged().AddUObject(this, &UAcLobbyScreen::HandleDecalChanged);
-	// Left-aligned, so the box and its focus edge hug the label rather than span the column.
-	UVerticalBoxSlot* DecalSlot = Right->AddChildToVerticalBox(PlayDecal);
-	DecalSlot->SetPadding(FMargin(0.0f, 14.0f, 0.0f, 0.0f));
+	// Left-aligned, so the box and its focus edge hug the label rather than span the column, and in by the edge's
+	// outset: the edge is drawn outside the box, and the column clips at its own edge.
+	UVerticalBoxSlot* DecalSlot = Actions->AddChildToVerticalBox(PlayDecal);
+	DecalSlot->SetPadding(FMargin(AcUiKitMetrics::ShellFocusOutset, 14.0f, 0.0f, 0.0f));
 	DecalSlot->SetHorizontalAlignment(HAlign_Left);
 	PlayDecalNote = AcLobbyText(*WidgetTree, TEXT("LobbyPlayDecalNote"), FText::GetEmpty(), EAcLobbyTextRole::Caption,
 		true);
-	Right->AddChildToVerticalBox(PlayDecalNote)->SetPadding(FMargin(0.0f, 4.0f, 0.0f, 0.0f));
+	Actions->AddChildToVerticalBox(PlayDecalNote)->SetPadding(FMargin(0.0f, 4.0f, 0.0f, 0.0f));
 
 	PlayRynthCore = WidgetTree->ConstructWidget<UAcUiCheckBox>(UAcUiCheckBox::StaticClass(), TEXT("LobbyPlayRynthCore"));
 	PlayRynthCore->SetShellFocusable(true);
@@ -253,26 +402,30 @@ void UAcLobbyScreen::BuildPlayPage()
 	PlayRynthCore->OnPayloadCheckChanged().AddUObject(this, &UAcLobbyScreen::HandleRynthCoreChanged);
 	UAcTooltipWidget::Apply(PlayRynthCore, NSLOCTEXT("MattekarLobby", "PlayRynthCoreTooltip",
 		"Start RynthHost separately. Mattekar will look for it every five seconds after your next login."));
-	UVerticalBoxSlot* RynthCoreSlot = Right->AddChildToVerticalBox(PlayRynthCore);
+	UVerticalBoxSlot* RynthCoreSlot = Actions->AddChildToVerticalBox(PlayRynthCore);
 	RynthCoreSlot->SetPadding(FMargin(0.0f, 6.0f, 0.0f, 0.0f));
 	RynthCoreSlot->SetHorizontalAlignment(HAlign_Left);
 
+	// The screen's one primary action: the panel's width, taller than any other button.
 	PlayButton = AcLobbyButton(*WidgetTree, TEXT("LobbyPlay"), NSLOCTEXT("MattekarLobby", "Play", "Play"),
 		EAcUiButtonRole::Primary);
 	PlayButton->OnClicked.AddUniqueDynamic(this, &UAcLobbyScreen::HandlePlay);
 	USizeBox* PlaySize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("LobbyPlaySize"));
 	PlaySize->SetMinDesiredWidth(220.0f);
+	PlaySize->SetMinDesiredHeight(56.0f);
 	PlaySize->SetContent(PlayButton);
-	Right->AddChildToVerticalBox(PlaySize)->SetPadding(FMargin(0.0f, 18.0f, 0.0f, 0.0f));
+	Actions->AddChildToVerticalBox(PlaySize)->SetPadding(FMargin(0.0f, 18.0f, 0.0f, 0.0f));
 	PlayReason = AcLobbyText(*WidgetTree, TEXT("LobbyPlayReason"), FText::GetEmpty(), EAcLobbyTextRole::Caption, true);
-	Right->AddChildToVerticalBox(PlayReason)->SetPadding(FMargin(0.0f, 6.0f, 0.0f, 0.0f));
+	Actions->AddChildToVerticalBox(PlayReason)->SetPadding(FMargin(0.0f, 6.0f, 0.0f, 0.0f));
 }
 
 void UAcLobbyScreen::BuildBrowsePage()
 {
 	UVerticalBox* Left = nullptr;
 	UVerticalBox* Right = nullptr;
-	AcLobbyTwoColumns(*WidgetTree, *Pages, TEXT("LobbyBrowse"), Left, Right);
+	UVerticalBox* Actions = nullptr;
+	// The community list has four columns to the details' few lines: it takes the larger share.
+	AcLobbyTwoColumns(*WidgetTree, *Pages, TEXT("LobbyBrowse"), Left, Right, Actions, 0.8f);
 	UHorizontalBox* Header = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(),
 		TEXT("LobbyBrowseHeader"));
 	BrowseStatus = AcLobbyText(*WidgetTree, TEXT("LobbyBrowseStatus"), FText::GetEmpty(), EAcLobbyTextRole::Caption, true);
@@ -284,16 +437,29 @@ void UAcLobbyScreen::BuildBrowsePage()
 	BrowseRefreshButton->OnClicked.AddUniqueDynamic(this, &UAcLobbyScreen::HandleBrowseRefresh);
 	Header->AddChildToHorizontalBox(BrowseRefreshButton)->SetPadding(FMargin(8.0f, 0.0f, 0.0f, 0.0f));
 	Left->AddChildToVerticalBox(Header)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 8.0f));
+	// #7714: fifty-odd servers want a search; the list under it runs A to Z (BrowseOrder).
+	BrowseSearch = AcLobbyField(*WidgetTree, TEXT("LobbyBrowseSearch"),
+		NSLOCTEXT("MattekarLobby", "BrowseSearch", "Search servers"), EAcUiTextFieldRole::Search);
+	BrowseSearch->OnTextChanged.AddUniqueDynamic(this, &UAcLobbyScreen::HandleBrowseSearchChanged);
+	Left->AddChildToVerticalBox(BrowseSearch)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 8.0f));
+	// #7714: the list's columns say what they are. Its right inset is the scroll bar's room (NativeConstruct).
+	BrowseHeader = UAcUiListRow::MakeHeader(*WidgetTree, TEXT("LobbyBrowseColumns"), BrowseColumns(), {
+		NSLOCTEXT("MattekarLobby", "BrowseColumnServer", "Server"),
+		NSLOCTEXT("MattekarLobby", "BrowseColumnType", "Type"),
+		NSLOCTEXT("MattekarLobby", "BrowseColumnSoftware", "Software"),
+		NSLOCTEXT("MattekarLobby", "BrowseColumnStatus", "Status")});
+	Left->AddChildToVerticalBox(BrowseHeader)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 2.0f));
 	UAcUiStateBlock* Empty = nullptr;
 	BrowseList = AcLobbyList(*WidgetTree, *Left, TEXT("LobbyBrowseServers"), Empty);
 	BrowseEmpty = Empty;
 
 	BrowseDetail = Right;
-	BrowseName = AcLobbyText(*WidgetTree, TEXT("LobbyBrowseName"), FText::GetEmpty(), EAcLobbyTextRole::Heading, true);
+	BrowseFooter = Actions;
+	BrowseName = AcLobbyServerName(*WidgetTree, TEXT("LobbyBrowseName"));
 	Right->AddChildToVerticalBox(BrowseName);
 	BrowseEndpoint = AcLobbyText(*WidgetTree, TEXT("LobbyBrowseEndpoint"), FText::GetEmpty(),
 		EAcLobbyTextRole::Caption, true);
-	Right->AddChildToVerticalBox(BrowseEndpoint)->SetPadding(FMargin(0.0f, 2.0f, 0.0f, 6.0f));
+	Right->AddChildToVerticalBox(BrowseEndpoint)->SetPadding(FMargin(0.0f, 2.0f, 0.0f, 10.0f));
 	BrowseDescription = AcLobbyText(*WidgetTree, TEXT("LobbyBrowseDescription"), FText::GetEmpty(),
 		EAcLobbyTextRole::Body, true);
 	Right->AddChildToVerticalBox(BrowseDescription);
@@ -306,19 +472,20 @@ void UAcLobbyScreen::BuildBrowsePage()
 	BrowseDiscordButton = AcLobbyButton(*WidgetTree, TEXT("LobbyBrowseDiscord"),
 		NSLOCTEXT("MattekarLobby", "Discord", "Discord"), EAcUiButtonRole::Secondary);
 	BrowseDiscordButton->OnClicked.AddUniqueDynamic(this, &UAcLobbyScreen::HandleBrowseDiscord);
-	AcLobbyButtonRow(*WidgetTree, *Right, TEXT("LobbyBrowseActions"),
-		{BrowseAddButton, BrowseWebsiteButton, BrowseDiscordButton});
 	Right->AddChildToVerticalBox(AcLobbyText(*WidgetTree, TEXT("LobbyBrowseNote"),
 		NSLOCTEXT("MattekarLobby", "BrowseNote",
-			"The community list comes from acresources/serverslist. Browsing sends nothing about your accounts."),
+			"Community volunteers run these servers. Looking through the list shares nothing about your accounts."),
 		EAcLobbyTextRole::Caption, true))->SetPadding(FMargin(0.0f, 16.0f, 0.0f, 0.0f));
+	AcLobbyButtonRow(*WidgetTree, *Actions, TEXT("LobbyBrowseActions"),
+		{BrowseAddButton, BrowseWebsiteButton, BrowseDiscordButton}, 0.0f, true);
 }
 
 void UAcLobbyScreen::BuildServersPage()
 {
 	UVerticalBox* Left = nullptr;
 	UVerticalBox* Right = nullptr;
-	AcLobbyTwoColumns(*WidgetTree, *Pages, TEXT("LobbyServers"), Left, Right);
+	UVerticalBox* FormActions = nullptr;
+	AcLobbyTwoColumns(*WidgetTree, *Pages, TEXT("LobbyServers"), Left, Right, FormActions);
 	UAcUiStateBlock* Empty = nullptr;
 	ServersList = AcLobbyList(*WidgetTree, *Left, TEXT("LobbyServersList"), Empty);
 	ServersEmpty = Empty;
@@ -379,14 +546,15 @@ void UAcLobbyScreen::BuildServersPage()
 	Actions->AddChildToHorizontalBox(ServerSaveButton)->SetPadding(FMargin(0.0f, 0.0f, 8.0f, 0.0f));
 	Actions->AddChildToHorizontalBox(ServerRemoveButton);
 	ServerRemovePrompt->SetContent(Actions);
-	Right->AddChildToVerticalBox(ServerRemovePrompt)->SetPadding(FMargin(0.0f, 14.0f, 0.0f, 0.0f));
+	FormActions->AddChildToVerticalBox(ServerRemovePrompt);
 }
 
 void UAcLobbyScreen::BuildAccountsPage()
 {
 	UVerticalBox* Left = nullptr;
 	UVerticalBox* Right = nullptr;
-	AcLobbyTwoColumns(*WidgetTree, *Pages, TEXT("LobbyAccounts"), Left, Right);
+	UVerticalBox* FormActions = nullptr;
+	AcLobbyTwoColumns(*WidgetTree, *Pages, TEXT("LobbyAccounts"), Left, Right, FormActions);
 	UAcUiStateBlock* Empty = nullptr;
 	AccountsList = AcLobbyList(*WidgetTree, *Left, TEXT("LobbyAccountsList"), Empty);
 	AccountsEmpty = Empty;
@@ -430,7 +598,7 @@ void UAcLobbyScreen::BuildAccountsPage()
 	Actions->AddChildToHorizontalBox(AccountSaveButton)->SetPadding(FMargin(0.0f, 0.0f, 8.0f, 0.0f));
 	Actions->AddChildToHorizontalBox(AccountRemoveButton);
 	AccountRemovePrompt->SetContent(Actions);
-	Right->AddChildToVerticalBox(AccountRemovePrompt)->SetPadding(FMargin(0.0f, 14.0f, 0.0f, 0.0f));
+	FormActions->AddChildToVerticalBox(AccountRemovePrompt);
 	Right->AddChildToVerticalBox(AcLobbyText(*WidgetTree, TEXT("LobbyAccountsNote"),
 		NSLOCTEXT("MattekarLobby", "AccountsNote",
 			"Passwords are kept in Windows Credential Manager, never in Mattekar's files. Every server can use "
@@ -448,11 +616,12 @@ void UAcLobbyScreen::BuildFooter(UVerticalBox& Root)
 	UHorizontalBoxSlot* StatusSlot = Footer->AddChildToHorizontalBox(StatusText);
 	StatusSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	StatusSlot->SetVerticalAlignment(VAlign_Center);
+	// #7714: quiet, so Play is the action that reads first.
 	SettingsButton = AcLobbyButton(*WidgetTree, TEXT("LobbySettings"),
-		NSLOCTEXT("MattekarLobby", "Settings", "Settings"), EAcUiButtonRole::Secondary);
+		NSLOCTEXT("MattekarLobby", "Settings", "Settings"), EAcUiButtonRole::Ghost);
 	SettingsButton->OnClicked.AddUniqueDynamic(this, &UAcLobbyScreen::HandleSettings);
 	QuitButton = AcLobbyButton(*WidgetTree, TEXT("LobbyQuit"), NSLOCTEXT("MattekarLobby", "Quit", "Quit"),
-		EAcUiButtonRole::Secondary);
+		EAcUiButtonRole::Ghost);
 	QuitButton->OnClicked.AddUniqueDynamic(this, &UAcLobbyScreen::HandleQuit);
 	Footer->AddChildToHorizontalBox(SettingsButton)->SetPadding(FMargin(12.0f, 0.0f, 0.0f, 0.0f));
 	Footer->AddChildToHorizontalBox(QuitButton)->SetPadding(FMargin(8.0f, 0.0f, 0.0f, 0.0f));

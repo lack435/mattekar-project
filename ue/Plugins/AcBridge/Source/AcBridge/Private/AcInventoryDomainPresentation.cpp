@@ -128,6 +128,12 @@ void UAcInventoryDomain::ConnectForTesting(UAcUiWindowManager& WindowManager, UA
 	}
 	InventoryWidget = &Widget;
 	RegisterWindowHooks(WindowManager);
+	BindLayoutWindowManager(&WindowManager);
+}
+
+void UAcInventoryDomain::BindLayoutWindowManagerForTesting(UAcUiWindowManager* WindowManager)
+{
+	BindLayoutWindowManager(WindowManager);
 }
 #endif
 

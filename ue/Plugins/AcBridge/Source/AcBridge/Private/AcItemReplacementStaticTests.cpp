@@ -103,6 +103,13 @@ bool FAcItemReplacementMaterialSwitchTest::RunTest(const FString& Parameters)
 		UAcItemReplacementComponent::SetRecolor(*Axe, Own, {});
 		TestEqual(TEXT("its own textures take its own payload again"), Overlay->Directory, Own);
 	}
+	UAcItemReplacementComponent::Attach(*Axe, 0x02000125, 0, false, false, false);
+	TestNull(TEXT("changed geometry removes the authored overlay"),
+		Axe->GetOwner()->FindComponentByClass<UAcItemReplacementComponent>());
+	TestTrue(TEXT("the changed geometry can draw"), Axe->IsVisible());
+	UAcItemReplacementComponent::Attach(*Axe, 0x02000125, 0, false, false);
+	TestNotNull(TEXT("returning to Setup geometry restores the overlay"),
+		Axe->GetOwner()->FindComponentByClass<UAcItemReplacementComponent>());
 	World->DestroyWorld(false);
 	return true;
 }

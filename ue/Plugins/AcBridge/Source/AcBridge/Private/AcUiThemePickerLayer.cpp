@@ -34,13 +34,24 @@ static constexpr float ThemePreviewWidth = 760.0f;
 static const TCHAR* const ThemeSwatchTokens[] = {TEXT("color.panel"), TEXT("color.accent"), TEXT("window.character"),
 	TEXT("window.magic"), TEXT("color.positive"), TEXT("color.negative"), TEXT("meter.health"), TEXT("meter.mana")};
 
-static constexpr EAcUiStyle ThemeStyles[AcUiThemePicker::StyleCount] = {
-	EAcUiStyle::Mattekar, EAcUiStyle::Colorful, EAcUiStyle::Classic};
+static constexpr EAcUiStyle ThemeStyles[AcUiThemePicker::StyleCount] = {EAcUiStyle::Mattekar, EAcUiStyle::Classic};
 
 static const TCHAR* StyleKey(EAcUiStyle Style)
 {
-	return Style == EAcUiStyle::Colorful ? TEXT("colorful") : Style == EAcUiStyle::Classic ? TEXT("classic")
-		: TEXT("mattekar");
+	return Style == EAcUiStyle::Classic ? TEXT("classic") : TEXT("mattekar");
+}
+
+/** The card a theme has (its index in ThemeStyles; the enum's values are persisted, not card positions). */
+static int32 CardIndex(EAcUiStyle Style)
+{
+	for (int32 Index = 0; Index < AcUiThemePicker::StyleCount; ++Index)
+	{
+		if (ThemeStyles[Index] == Style)
+		{
+			return Index;
+		}
+	}
+	return 0;
 }
 
 namespace AcUiThemePicker
@@ -60,8 +71,6 @@ namespace AcUiThemePicker
 	{
 		switch (Style)
 		{
-		case EAcUiStyle::Colorful:
-			return NSLOCTEXT("MattekarTheme", "Colorful", "Colorful");
 		case EAcUiStyle::Classic:
 			return NSLOCTEXT("MattekarTheme", "Classic", "Classic");
 		default:
@@ -180,12 +189,10 @@ void UAcUiThemePickerLayer::Build(UUserWidget& InOwner, UWidgetTree& Tree, UOver
 void UAcUiThemePickerLayer::BuildCards(UWidgetTree& Tree, UVerticalBox& Column)
 {
 	const FText Lines[AcUiThemePicker::StyleCount] = {
-		NSLOCTEXT("MattekarTheme", "MattekarLine", "Mattekar's own look: dark panels, horn gold and quiet color."),
-		NSLOCTEXT("MattekarTheme", "ColorfulLine",
-			"Mattekar's look with more color: buffs in green, drains in red, a color for each window, and Asheron's Call's "
-			"icons for attributes and skills."),
+		NSLOCTEXT("MattekarTheme", "MattekarLine", "Mattekar's own look: dark panels and horn gold, a color for each window, buffs in green and "
+			"drains in red."),
 		NSLOCTEXT("MattekarTheme", "ClassicLine",
-			"Closer to Asheron's Call: its window frames, vital bars and icons, drawn from your game files."),
+			"Closer to Asheron's Call: framed windows and enamel buttons in its style, with its vital bars and icons."),
 	};
 	for (int32 Index = 0; Index < AcUiThemePicker::StyleCount; ++Index)
 	{
@@ -248,9 +255,16 @@ UWidget* UAcUiThemePickerLayer::BuildPreview(UWidgetTree& Tree)
 		{
 			UAcUiListRow* Row = Tree.ConstructWidget<UAcUiListRow>(UAcUiListRow::StaticClass(),
 				MakeName(*FString::Printf(TEXT("%sRow%d"), Suffix, Index)));
+			// The Character window's rows are the sheet's: an icon, the name and the value (no detail column).
+			const bool bStatRow = Rows[Index].Detail.IsEmpty();
+			const TArray<FText> Cells = bStatRow ? TArray<FText>{FText::GetEmpty(), Rows[Index].Name, Rows[Index].Value}
+				: TArray<FText>{Rows[Index].Name, Rows[Index].Detail, Rows[Index].Value};
 			Row->SetColumns(Columns);
-			Row->SetCells({Rows[Index].Name, Rows[Index].Detail, Rows[Index].Value});
-			Row->SetCellTone(1, EAcUiTone::Muted);
+			Row->SetCells(Cells);
+			if (!bStatRow)
+			{
+				Row->SetCellTone(1, EAcUiTone::Muted);
+			}
 			RowsBox->AddChildToVerticalBox(Row)->SetPadding(FMargin(0.0f, 1.0f));
 			StatRows.Add(Row);
 		}
@@ -258,24 +272,27 @@ UWidget* UAcUiThemePickerLayer::BuildPreview(UWidgetTree& Tree)
 		return Window;
 	};
 
+	TArray<FAcUiListColumn> SpellColumns;
+	SpellColumns.SetNum(3);
+	SpellColumns[0].FillWeight = 1.0f;
+	SpellColumns[1].FillWeight = 1.6f;
+	SpellColumns[2].FixedWidth = 72.0f;
+	SpellColumns[2].Align = HAlign_Right;
+	// The Character window's rows as the sheet's: an icon, the name sharing the width, the value at the right.
 	TArray<FAcUiListColumn> StatColumns;
 	StatColumns.SetNum(3);
-	StatColumns[0].FillWeight = 1.0f;
-	StatColumns[1].FillWeight = 1.6f;
+	StatColumns[0].FixedWidth = 24.0f;
+	StatColumns[0].Kind = EAcUiCellKind::Icon;
+	StatColumns[1].FillWeight = 1.0f;
 	StatColumns[2].FixedWidth = 64.0f;
 	StatColumns[2].Align = HAlign_Right;
 	StatColumns[2].Kind = EAcUiCellKind::Number;
 	const FSampleRow Stats[] = {
-		{NSLOCTEXT("MattekarTheme", "SampleStrength", "Strength"),
-			NSLOCTEXT("MattekarTheme", "SampleStrengthDetail", "Base 100"), FText::AsNumber(100)},
-		{NSLOCTEXT("MattekarTheme", "SampleFocus", "Focus"),
-			NSLOCTEXT("MattekarTheme", "SampleFocusDetail", "Base 120, buffed +10"), FText::AsNumber(130)},
-		{NSLOCTEXT("MattekarTheme", "SampleSelf", "Self"),
-			NSLOCTEXT("MattekarTheme", "SampleSelfDetail", "Base 125, debuffed -10"), FText::AsNumber(115)},
-		{NSLOCTEXT("MattekarTheme", "SampleHealth", "Health"),
-			NSLOCTEXT("MattekarTheme", "SampleHealthDetail", "Base 150, buffed +10"), FText::AsNumber(160)},
-		{NSLOCTEXT("MattekarTheme", "SampleWarMagicSkill", "War Magic"),
-			NSLOCTEXT("MattekarTheme", "SampleWarMagicSkillDetail", "Base 200"), FText::AsNumber(200)},
+		{NSLOCTEXT("MattekarTheme", "SampleStrength", "Strength"), FText::GetEmpty(), FText::AsNumber(100)},
+		{NSLOCTEXT("MattekarTheme", "SampleFocus", "Focus"), FText::GetEmpty(), FText::AsNumber(130)},
+		{NSLOCTEXT("MattekarTheme", "SampleSelf", "Self"), FText::GetEmpty(), FText::AsNumber(115)},
+		{NSLOCTEXT("MattekarTheme", "SampleHealth", "Health"), FText::GetEmpty(), FText::AsNumber(160)},
+		{NSLOCTEXT("MattekarTheme", "SampleWarMagicSkill", "War Magic"), FText::GetEmpty(), FText::AsNumber(200)},
 	};
 	Preview->AddChildToVerticalBox(MakeWindow(TEXT("Character"),
 		NSLOCTEXT("MattekarTheme", "SampleCharacterTitle", "Character"), TEXT("CharacterSheet"), Stats, StatColumns));
@@ -314,9 +331,6 @@ UWidget* UAcUiThemePickerLayer::BuildPreview(UWidgetTree& Tree)
 	VitalsWidth->SetContent(Vitals);
 	Lower->AddChildToHorizontalBox(VitalsWidth)->SetVerticalAlignment(VAlign_Top);
 
-	TArray<FAcUiListColumn> SpellColumns = StatColumns;
-	SpellColumns[2].FixedWidth = 72.0f;
-	SpellColumns[2].Kind = EAcUiCellKind::Text;
 	const FSampleRow Spells[] = {
 		{NSLOCTEXT("MattekarTheme", "SampleFlameBolt", "Flame Bolt I"),
 			NSLOCTEXT("MattekarTheme", "SampleWarMagic", "War Magic"), NSLOCTEXT("MattekarTheme", "SampleLevel1", "Level 1")},
@@ -355,13 +369,13 @@ void UAcUiThemePickerLayer::Paint()
 			Swatches[Index]->SetBrushColor(Color);
 		}
 	}
-	// The preview follows the theme in effect, as the windows it stands for do: in Colorful a buff's or a drain's
-	// tone reaches its "buffed +10" words, and each vital's name takes its bar's colour.
-	const EAcUiStyle Style = AcUiTheme::GetStyle();
+	// The preview follows the theme in effect, as the windows it stands for do: outside Classic a buff's or a
+	// drain's tone reaches its "buffed +10" words, and each vital's name takes its bar's colour.
+	const bool bClassic = AcUiTheme::GetStyle() == EAcUiStyle::Classic;
 	const EAcUiTone StatTones[] = {EAcUiTone::Normal, EAcUiTone::Positive, EAcUiTone::Negative, EAcUiTone::Positive,
 		EAcUiTone::Normal};
-	// In Colorful and Classic, the Character window's rows lead with retail's icons as the sheet's do: Strength (1),
-	// Focus (5) and Self (6), the Health vital (1), and the War Magic skill (34).
+	// The Character window's rows lead with their icons as the sheet's do: Strength (1), Focus (5) and Self (6), the
+	// Health vital (1), and the War Magic skill (34).
 	struct FSampleIcon
 	{
 		uint32 Id = 0;
@@ -370,8 +384,6 @@ void UAcUiThemePickerLayer::Paint()
 	};
 	const FSampleIcon Icons[] = {{1}, {5}, {6}, {1, true}, {34, false, true}};
 	static_assert(UE_ARRAY_COUNT(Icons) == UE_ARRAY_COUNT(StatTones), "one icon per sample stat row");
-	const bool bIcons = Style != EAcUiStyle::Mattekar;
-	const int32 Offset = bIcons ? 1 : 0;
 	for (int32 Index = 0; Index < StatRows.Num() && Index < UE_ARRAY_COUNT(StatTones); ++Index)
 	{
 		UAcUiListRow* Row = StatRows[Index];
@@ -379,40 +391,10 @@ void UAcUiThemePickerLayer::Paint()
 		{
 			continue;
 		}
-		const int32 HadIcons = Row->GetColumns().Num() > 3 ? 1 : 0;
-		if (HadIcons != Offset)
-		{
-			// Moving the columns moves the cells: read the text where it was and set it where it goes.
-			TArray<FText> Cells;
-			for (int32 Column = 0; Column < 3; ++Column)
-			{
-				Cells.Add(Row->GetCellText(Column + HadIcons));
-			}
-			TArray<FAcUiListColumn> Columns = Row->GetColumns();
-			if (bIcons)
-			{
-				FAcUiListColumn Icon;
-				Icon.FixedWidth = 24.0f;
-				Icon.Kind = EAcUiCellKind::Icon;
-				Columns.Insert(Icon, 0);
-				Cells.Insert(FText::GetEmpty(), 0);
-			}
-			else
-			{
-				Columns.RemoveAt(0);
-			}
-			Row->SetColumns(Columns);
-			Row->SetCells(Cells);
-		}
-		if (bIcons)
-		{
-			const FSampleIcon& Icon = Icons[Index];
-			Row->SetCellIcon(0, Icon.bSkill ? AcUiClassicArt::FindSkillIcon(Icon.Id, this)
-				: AcUiClassicArt::FindAttributeIcon(Icon.Id, Icon.bVital, this));
-		}
-		Row->SetCellTone(2 + Offset, StatTones[Index]);
-		const bool bToneDetail = Style == EAcUiStyle::Colorful && StatTones[Index] != EAcUiTone::Normal;
-		Row->SetCellTone(1 + Offset, bToneDetail ? StatTones[Index] : EAcUiTone::Muted);
+		const FSampleIcon& Icon = Icons[Index];
+		Row->SetCellIcon(0, Icon.bSkill ? AcUiClassicArt::FindSkillIcon(Icon.Id, this)
+			: AcUiClassicArt::FindAttributeIcon(Icon.Id, Icon.bVital, this));
+		Row->SetCellTone(2, StatTones[Index]);
 	}
 	const TCHAR* const MeterTokens[] = {TEXT("meter.health"), TEXT("meter.stamina"), TEXT("meter.mana")};
 	const AcUiClassicArt::EVital Vitals[] = {AcUiClassicArt::EVital::Health, AcUiClassicArt::EVital::Stamina,
@@ -421,7 +403,7 @@ void UAcUiThemePickerLayer::Paint()
 	{
 		if (VitalLabels.IsValidIndex(Index) && VitalLabels[Index])
 		{
-			VitalLabels[Index]->SetColorAndOpacity(FSlateColor(Style == EAcUiStyle::Colorful
+			VitalLabels[Index]->SetColorAndOpacity(FSlateColor(!bClassic
 				? AcUiTheme::Get().Get(MeterTokens[Index], bHighContrast) : AcTextStyle::Text()));
 		}
 		if (UProgressBar* Bar = VitalBars[Index])
@@ -449,9 +431,9 @@ void UAcUiThemePickerLayer::Open(EAcUiStyle Current)
 	}
 	Layer->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 	Paint();
-	Focus(CardButtons[static_cast<int32>(Selected)]);
+	Focus(CardButtons[CardIndex(Selected)]);
 	UGameplayStatics::AnnounceAccessibleString(
-		TEXT("Interface theme. Mattekar, Colorful or Classic. Pick one to try it."));
+		TEXT("Interface theme. Mattekar or Classic. Pick one to try it."));
 }
 
 bool UAcUiThemePickerLayer::Select(EAcUiStyle Style)
@@ -557,7 +539,7 @@ bool UAcUiThemePickerLayer::HandleKey(const FKeyEvent& KeyEvent)
 	}
 	const TArray<UAcUiButton*> Buttons = FocusOrder();
 	int32 Current = Buttons.IndexOfByPredicate([](const UAcUiButton* Button) { return Button && Button->HasKeyboardFocus(); });
-	Current = Current == INDEX_NONE ? static_cast<int32>(Selected)
+	Current = Current == INDEX_NONE ? CardIndex(Selected)
 		: (Current + (bForward ? 1 : Buttons.Num() - 1)) % Buttons.Num();
 	Focus(Buttons[Current]);
 	// A card takes its theme as it takes the focus, so the keyboard tries them as the pointer does.
@@ -610,7 +592,7 @@ bool UAcUiThemePickerLayer::RestoreFocus()
 	}
 	if (GetFocusedControlName().IsEmpty())
 	{
-		Focus(CardButtons[static_cast<int32>(Selected)]);
+		Focus(CardButtons[CardIndex(Selected)]);
 	}
 	return true;
 }

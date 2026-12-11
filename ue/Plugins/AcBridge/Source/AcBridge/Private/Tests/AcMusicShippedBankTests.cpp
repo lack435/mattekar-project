@@ -33,7 +33,8 @@ bool FAcMusicShippedCoverageTest::RunTest(const FString&)
 		EAcMusicNamedRegion::AsheronsIsle,
 		EAcMusicNamedRegion::DarkIsle,
 		EAcMusicNamedRegion::AphusLassel,
-		EAcMusicNamedRegion::Vissidal};
+		EAcMusicNamedRegion::Vissidal,
+		EAcMusicNamedRegion::NorthernDirelands};
 	constexpr int32 NamedRegions = UE_ARRAY_COUNT(RegionScores);
 	// Every family's cue gets a short calm pass and a short threatened pass (two 6/8 bars each).
 	// Only families that serve a leader have an accent, so only they are then held for four

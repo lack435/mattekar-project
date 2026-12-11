@@ -82,8 +82,15 @@ namespace AcUiClassicArt
 	 */
 	/** A push button: retail's blue bar (Button_BlueBar), or its red bar for a destructive one; stretches across. */
 	const FSlateBrush* FindBarButton(EControlState State, bool bDestructive);
+	/**
+	 * #7687: the light a bar button takes under the pointer, as retail's rollover: a soft white round glow, tinted and
+	 * drawn over the button's middle with ESlateDrawEffect::PreMultipliedAlpha so it adds to the art (its alpha is zero).
+	 */
+	const FSlateBrush* FindHoverGlow();
 	/** A tab: retail's Tab_Blue, open (the selected tab) or closed; stretches across. */
 	const FSlateBrush* FindTab(bool bOpen);
+	/** The rule a page strip's tabs stand on (#7687): the authored kit's only, retail's tabs have none; tiled across. */
+	const FSlateBrush* FindTabRule();
 	/** The vertical scroll bar's track (VScrollbar_16), tiled down. */
 	const FSlateBrush* FindScrollTrack();
 	/** The vertical scroll bar's thumb (its top, middle and bottom pieces); stretches down. */
@@ -92,6 +99,8 @@ namespace AcUiClassicArt
 	const FSlateBrush* FindCheckBox(bool bChecked);
 	/** A list's selected row (the spellbook's selection, image 0x06001397); stretches, keeping its edge. */
 	const FSlateBrush* FindSelectedRow();
+	/** A document page's paper (a journal page, the kit's page plate): retail's parchment (image 0x0600126F); tiled. */
+	const FSlateBrush* FindParchment();
 
 	/**
 	 * The icon for a skill (its id in the skill table) or for an attribute or vital (the character model's id, as the
@@ -101,6 +110,28 @@ namespace AcUiClassicArt
 	 */
 	UTexture2D* FindSkillIcon(uint32 Skill, const UObject* WorldContext);
 	UTexture2D* FindAttributeIcon(uint32 Attribute, bool bVital, const UObject* WorldContext);
+
+	/**
+	 * The radar's art (#7636): the authored kit's disc, bezel ring and compass plaque, else retail's radar (layout
+	 * 0x21000074: its disc with the ring drawn in, and its lettered compass tokens). Both put the contacts inside five sixths
+	 * of the disc's radius, where the ring's inside edge falls.
+	 */
+	struct FRadarArt
+	{
+		/** The disc, drawn across the whole radar under the dungeon map and the contacts. */
+		const FSlateBrush* Disc = nullptr;
+		/** The bezel ring, drawn over the disc's edge after the map; null with retail's art, whose disc has its ring. */
+		const FSlateBrush* Ring = nullptr;
+		/** The compass plaques, north, east, south and west. */
+		const FSlateBrush* Plaques[4] = {};
+		/** Whether the plaques carry their letters (retail's tokens), or the radar writes them (the authored plaque). */
+		bool bLetteredPlaques = false;
+		/** The coordinates line's ground: the title box, or retail's tiled dark ground. */
+		const FSlateBrush* CoordinatesPlate = nullptr;
+	};
+
+	/** The radar's art while Classic is in effect, complete or null (another theme, or a piece missing). */
+	const FRadarArt* FindRadarArt();
 
 	/** The vitals, in the order retail's meters list them. */
 	enum class EVital : uint8

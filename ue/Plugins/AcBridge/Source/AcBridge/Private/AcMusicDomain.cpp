@@ -37,7 +37,7 @@ static TAutoConsoleVariable<int32> CVarMusicBiome(TEXT("ac.music.Biome"), -1,
 static TAutoConsoleVariable<int32> CVarMusicInterior(TEXT("ac.music.Interior"), -1,
 	TEXT("-1 follows the interior table; which interior score plays inside: 0 dungeon, 1 hive, 2 cavern, 3 delve, 4 citadel, 5 ancient, 6 sewer, 7 forge, 8 housing, 9 friendly, 10 tavern, 11 casino, 12 academy, 13 meeting hall, 14 marketplace, 15 wedding hall, 16 arena, 17 library (a tavern, meeting hall or library plays its town's culture, ac.music.Region)."));
 static TAutoConsoleVariable<int32> CVarMusicNamedRegion(TEXT("ac.music.NamedRegion"), -1,
-	TEXT("-1 follows the named region table; the named region reported outdoors: 0 none, 1 Aerlinthe, 2 Dark Isle, 3 Vissidal, 4 Asheron's Isle, 5 Aphus Lassel, 6 Marae Lassel, 7 Singularity Caul, 8 Vesayen Isles, 9 Halaetan Isles, 10 Obsidian Plains. A region with a score of its own plays it (see docs/dynamic-music.md); the others are reported only."));
+	TEXT("-1 follows the named region table; the named region reported outdoors: 0 none, 1 Aerlinthe, 2 Dark Isle, 3 Vissidal, 4 Asheron's Isle, 5 Aphus Lassel, 6 Marae Lassel, 7 Singularity Caul, 8 Vesayen Isles, 9 Halaetan Isles, 10 Obsidian Plains, 11 Northern Direlands. A region with a score of its own plays it (see docs/dynamic-music.md); the others are reported only."));
 static TAutoConsoleVariable<float> CVarMusicDanger(TEXT("ac.music.Danger"), -1.0f,
 	TEXT("-1 follows nearby creatures/combat/vitals; 0..1 auditions a danger level."));
 static TAutoConsoleVariable<int32> CVarMusicCreature(TEXT("ac.music.Creature"), -1,

@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AcAudioDomain.h"
+#include "AcUiClassicArt.h"
 #include "AcMagicWidget.h"
 #include "AcPreWorldScreen.h"
 #include "AcSocialWidget.h"
@@ -968,6 +969,48 @@ bool FAcUiKitTabStripShellFocusableTest::RunTest(const FString& Parameters)
 		EAutomationExpectedMessageFlags::Contains, 1);
 	Strip->SetShellFocusable(false);
 	TestTrue(TEXT("once built, the choice is refused"), Strip->IsShellFocusable());
+	return true;
+}
+
+// #7687 Classic: a segment is retail's bar button. A drop verdict's ring (the spell bar's tabs during a spell drag)
+// is drawn over that art rather than replacing it with a box, and goes with the verdict.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcUiKitTabStripClassicRingOverArtTest,
+	"Mattekar.UI.Kit.TabStrip.ClassicRingOverArt",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcUiKitTabStripClassicRingOverArtTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	const TOptional<EAcUiStyle> PriorStyle = AcUiPresentation::GetUiStyleOverride();
+	ON_SCOPE_EXIT { AcUiPresentation::SetUiStyleOverride(PriorStyle); };
+	AcUiPresentation::SetUiStyleOverride(EAcUiStyle::Classic);
+	if (AcUiClassicArt::FindBarButton(AcUiClassicArt::EControlState::Normal, false) == nullptr)
+	{
+		AddWarning(TEXT("No Classic bar art here: the ring-over-art checks are skipped"));
+		return true;
+	}
+	UAcUiTabStrip* Strip = AcUiKitTabStripTests::MakeSegmented(TEXT("KitTestClassicRing"));
+	Strip->TakeWidget();
+	ON_SCOPE_EXIT { Strip->ReleaseSlateResources(true); };
+	const UAcUiKitButton* Segment = AcUiKitTabStripTests::Segment(*Strip, 1);
+	const TSharedPtr<SAcUiTabButton> Slate = Segment != nullptr ? Segment->GetTabSlateButton() : nullptr;
+	if (!TestTrue(TEXT("the segment is built"), Slate.IsValid()))
+	{
+		return false;
+	}
+	const auto IsArt = [Segment]()
+	{
+		const ESlateBrushDrawType::Type DrawAs = Segment->GetStyle().Normal.DrawAs;
+		return DrawAs == ESlateBrushDrawType::Box || DrawAs == ESlateBrushDrawType::Image;
+	};
+	TestTrue(TEXT("at rest the segment is the bar's art, with no outline"), IsArt() && !Slate->HasOutline());
+	for (const EAcUiItemSlotDrop Verdict : {EAcUiItemSlotDrop::Accept, EAcUiItemSlotDrop::Reject})
+	{
+		Strip->SetTabDropVerdict(1, Verdict);
+		TestTrue(TEXT("a verdict keeps the art and rings it on top"), IsArt() && Slate->HasOutline());
+	}
+	Strip->SetTabDropVerdict(1, EAcUiItemSlotDrop::None);
+	TestTrue(TEXT("the ring goes with the verdict"), IsArt() && !Slate->HasOutline());
 	return true;
 }
 

@@ -27,8 +27,15 @@ plugin dispatch until a GPU frame completes is not.
 - If the event is still pending after 250 ms, the next scheduled draw pass
   can flush it again to submit stalled work or detect device loss.
 - While the overlay is active, poll pending targets between scheduled draws
-  and plugin callbacks. The extra polling uses the nonblocking lock. The
-  Intel completed-surface fallback runs on scheduled draw passes.
+  and plugin callbacks. The extra polling uses the nonblocking lock and resets
+  any refusal streak when a nonblocking readback succeeds. The Intel
+  completed-surface fallback runs on scheduled draw passes.
+- On non-Intel adapters, keep using `LockRect(READONLY | DONOTWAIT)` so
+  transient misses never block the pump. Only when all three slots are pending
+  and scheduled passes see completed events refuse `DONOTWAIT` with no readback
+  progress for one second (at least four scheduled passes), take one blocking
+  `LockRect(READONLY)` on the oldest completed slot to drain it, then return to
+  `DONOTWAIT` immediately on the next pass.
 - Read completed slots in submission order. Compare their pixels with the
   last completed service image. Compose recorded HUDs and classic views over
   that image, then publish only the rectangle that changed in the composite.

@@ -170,7 +170,7 @@ public:
 
 	/**
 	 * C++ only (#7636): the panel this frame belongs to, which picks its `window.*` accent (the title's
-	 * rule) and, in the Colorful style, its title colour and header icon. The adopting panel sets it.
+	 * rule) and, outside the Classic style, its title colour and header icon. The adopting panel sets it.
 	 */
 	void SetIdentityPanel(FName InPanelId);
 
@@ -251,6 +251,8 @@ private:
 	void ApplyCloseAccessibleLabel();
 	/** Whether a visible, laid-out Widget lies under ScreenPosition. */
 	static bool IsUnder(const UWidget* Widget, const FVector2D& ScreenPosition);
+	/** Mark Widget's kit buttons, it or any under it, as title-bar controls (#7687). */
+	static void MarkTitleBarControls(UWidget* Widget);
 	/** The absolute left edge of a visible, laid-out Widget; false otherwise. */
 	static bool LeftEdgeOf(const UWidget* Widget, double& OutLeft);
 

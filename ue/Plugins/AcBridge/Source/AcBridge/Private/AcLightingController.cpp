@@ -11,6 +11,7 @@
 
 #include "AcLightingController.h"
 #include "AcCameraCVars.h"                 // ac.ExposureEV / ac.BloomIntensity (camera domain)
+#include "AcDungeonMode.h"
 #include "AcMegaLightsPolicy.h"
 #include "AcNightMode.h"
 #include "AcRetailLight.h"
@@ -31,7 +32,9 @@
 
 #include "Engine/World.h"
 #include "Engine/DirectionalLight.h"
+#include "Engine/PointLight.h"
 #include "Components/LightComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Engine/PostProcessVolume.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
@@ -248,6 +251,35 @@ namespace
 	TAutoConsoleVariable<float> CVarNightLocalExposureShadowScale(TEXT("ac.NightLocalExposureShadowScale"), 0.80f,
 		TEXT("LocalExposureShadowContrastScale at full night outdoors (0.1..1, 0.80 default, 1 = off).\n")
 		TEXT("Lower lifts deep shade locally while preserving bark and shadow micro-contrast."));
+	// Dungeon shadow readability grade (#7753): neutral in Moody (1.0 / 0.09 / 1.0), lifted in
+	// Bright so dark lit dungeons (like Mei) open up their shadowed walls and corners without
+	// blowing out highlights or uniform ambient-only rooms.
+	TAutoConsoleVariable<float> CVarDungeonShadowGamma(TEXT("ac.DungeonShadowGamma"), 1.0f,
+		TEXT("Shadow-only gamma (ColorGammaShadows) inside dungeons (0.25..4, 1.0 default = neutral).\n")
+		TEXT("Values above 1 bend crushed shadows upward via pow(x, 1/gamma)."));
+	TAutoConsoleVariable<float> CVarDungeonShadowMax(TEXT("ac.DungeonShadowMax"), 0.09f,
+		TEXT("Linear post-exposure luma ceiling (ColorCorrectionShadowsMax) where the dungeon shadow\n")
+		TEXT("gamma fades to 0 (0.005..1, 0.09 default). Keeps midtones and highlights untouched."));
+	TAutoConsoleVariable<float> CVarDungeonLocalExposureShadowScale(TEXT("ac.DungeonLocalExposureShadowScale"), 1.0f,
+		TEXT("LocalExposureShadowContrastScale inside dungeons (0.1..1, 1.0 default = off).\n")
+		TEXT("Lower lifts dark walls and corners locally around bright lights without washing out flat rooms."));
+	// Player-centered dungeon fill light (#7753): mirrors retail's viewer light (re/offsets/d3d-lights.md,
+	// 2 m above the character) with shadow casting so nearby walls and floors read clearly while letting
+	// the far distance stay dark and atmospheric. Moody uses a subtle pool; Bright widens and strengthens it.
+	TAutoConsoleVariable<float> CVarDungeonViewerLightIntensity(TEXT("ac.DungeonViewerLightIntensity"), 100.0f,
+		TEXT("Exposure-compensated unitless intensity of the player-centered dungeon viewer light (0 = off,\n")
+		TEXT("100 Moody default). Bright mode strengthens it so nearby surfaces brighten while distance stays dark."));
+	TAutoConsoleVariable<float> CVarDungeonViewerLightRadiusM(TEXT("ac.DungeonViewerLightRadiusM"), 13.0f,
+		TEXT("Attenuation radius in metres of the player-centered dungeon viewer light (13 m Moody default)."));
+	TAutoConsoleVariable<float> CVarDungeonViewerLightFalloff(TEXT("ac.DungeonViewerLightFalloff"), 2.4f,
+		TEXT("Non-inverse-square falloff exponent of the player-centered dungeon viewer light (2.4 Moody default).\n")
+		TEXT("Higher tightens the foreground pool and deepens the distant drop-off."));
+	TAutoConsoleVariable<float> CVarDungeonViewerLightHeightCm(TEXT("ac.DungeonViewerLightHeightCm"), 200.0f,
+		TEXT("Height in centimetres above the player's UE location for the dungeon viewer light (200 cm = 2 m)."));
+	TAutoConsoleVariable<float> CVarDungeonViewerLightSourceRadius(TEXT("ac.DungeonViewerLightSourceRadius"), 40.0f,
+		TEXT("Source radius in centimetres for the dungeon viewer light (40 cm softens near shadows)."));
+	TAutoConsoleVariable<int32> CVarDungeonViewerLightCastShadows(TEXT("ac.DungeonViewerLightCastShadows"), 1,
+		TEXT("Whether the player-centered dungeon viewer light casts shadows (1 default, preserves pillar/doorway depth)."));
 	// Published by UpdateAcSun each tick; 0 (pure day anchor) until live client lighting flows.
 	float GAcNightBlend = 0.0f;
 	// Normalized authored sun height, before the night rig raises it to light gameplay.
@@ -357,6 +389,8 @@ void UAcLightingController::Initialize(UAcBridgeSubsystem& Owner)
 	GAcPlayerInDungeon = false;
 	AppliedNightMode.Reset();
 	AppliedBrightValues.Reset();
+	AppliedDungeonMode.Reset();
+	AppliedDungeonBrightValues.Reset();
 	OutdoorShadowGradeWeight = -1.0f;
 	Stars = NewObject<UAcSkyStars>(this);
 }
@@ -371,6 +405,7 @@ void UAcLightingController::Deinitialize()
 	WeatherPostProcessVolume = nullptr;
 	ExposureGradeVolume = nullptr;
 	SunRaysMaterial = nullptr;
+	DungeonViewerLight = nullptr;
 	// Match Initialize: never let a dead world's night blend leak into the next one.
 	GAcNightBlend = 0.0f;
 	GAcSunHeight = 0.0f;
@@ -407,6 +442,7 @@ void UAcLightingController::OnBridgeLost()
 	}
 	// The sun rays too: their weight is only updated in-world, so it would keep the last frame's.
 	SetSunRaysEnabled(false);
+	HideDungeonViewerLight();
 	bNightLightsSnap = true;
 	if (SecondMoonAtmosphereSun)
 	{
@@ -438,11 +474,14 @@ static bool IsViewInBuildingCell(const FAcFrameContextV2& Ctx, const UAcWorldStr
 
 void UAcLightingController::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 {
-	// The player's night mode (#1961) is a preset over the night cvars, applied when it changes
-	// (a Settings preview or Apply, ac.NightMode, or a Bright tuning cvar); before the in-world
-	// gate, so it is in place on arrival.
-	AcNightMode::Update(AcNightMode::EffectiveMode(UMattekarPlayerSettings::Get()->GetNightMode()),
+	// The player's night mode (#1961) and dungeon mode (#7753) are presets over their cvars,
+	// applied when they change (a Settings preview or Apply, ac.NightMode / ac.DungeonMode, or a
+	// Bright tuning cvar); before the in-world gate, so they are in place on arrival.
+	const UMattekarPlayerSettings* PlayerSettings = UMattekarPlayerSettings::Get();
+	AcNightMode::Update(AcNightMode::EffectiveMode(PlayerSettings->GetNightMode()),
 		AppliedNightMode, AppliedBrightValues);
+	AcDungeonMode::Update(AcDungeonMode::EffectiveMode(PlayerSettings->GetDungeonMode()),
+		AppliedDungeonMode, AppliedDungeonBrightValues);
 	// World-mirroring domain: pre-extraction every lighting call sat after the out-of-world
 	// gate (SetupAcLighting immediately after it; the per-tick updates further down the
 	// in-world path), so lighting never ran on the stall / char-select ticks.
@@ -451,6 +490,7 @@ void UAcLightingController::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		// No room's exposure outlives the world it was in.
 		GAcRoomExposure = AcSceneExposure::FRoomOffset();
 		AcSceneExposure::ApplyEffectBlindMeter(*this, EAcExposureZone::Surface);
+		HideDungeonViewerLight();
 		return;
 	}
 	// Match AC's dim lighting once the world is up (the placeholder map's daylight is far too bright).
@@ -490,6 +530,7 @@ void UAcLightingController::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	AcSceneExposure::ApplyEffectBlindMeter(*this, Ctx.WorldPresentation().bSuppressOverworld
 		? EAcExposureZone::Dungeon : EAcExposureZone::Surface);
 	UpdateAcLighting(Ctx.WorldPresentation().bSuppressOverworld); // kill the sun + fill the interior indoors; restore outdoors (edge-triggered)
+	UpdateDungeonViewerLight(Ctx, Ctx.WorldPresentation().bSuppressOverworld);
 	UpdateAcMoons(Ctx, Ctx.WorldPresentation().bSuppressOverworld); // draw Auberean's two moons (#1437); publishes the dominant moon for UpdateAcSun (#1468)
 	UpdateStars(Ctx);           // the retail star layer behind them (#1832)
 	UpdateAcSun(Ctx.Frame->header.lighting, Ctx.WorldPresentation().bSuppressOverworld, WeatherOverlay, Dt); // live day/night + weather composition
@@ -585,6 +626,104 @@ void UAcLightingController::UpdateAcLighting(bool bIndoors)
 		bIndoors ? AcInteriorSkylightLeak : OutdoorLeak);
 }
 
+void UAcLightingController::HideDungeonViewerLight()
+{
+	if (!IsValid(DungeonViewerLight))
+	{
+		return;
+	}
+	if (UPointLightComponent* Light = DungeonViewerLight->PointLightComponent)
+	{
+		if (Light->Intensity != 0.0f)
+		{
+			Light->SetIntensity(0.0f);
+		}
+		if (Light->IsVisible())
+		{
+			Light->SetVisibility(false);
+		}
+	}
+}
+
+void UAcLightingController::UpdateDungeonViewerLight(const FAcFrameContextV2& Ctx, bool bIndoors)
+{
+	const float RawIntensity = CVarDungeonViewerLightIntensity.GetValueOnGameThread();
+	const float Intensity = FMath::IsFinite(RawIntensity) ? FMath::Max(0.0f, RawIntensity) : 0.0f;
+	const FWorldPresentationContextV1& WorldPresentation = Ctx.WorldPresentation();
+	if (!bIndoors || Intensity <= 0.0f || !WorldPresentation.bHavePlayerPose)
+	{
+		HideDungeonViewerLight();
+		return;
+	}
+	UWorld* World = Subsystem ? Subsystem->GetWorld() : nullptr;
+	if (!World)
+	{
+		return;
+	}
+	if (!IsValid(DungeonViewerLight))
+	{
+		FActorSpawnParameters Params;
+		Params.ObjectFlags |= RF_Transient;
+		DungeonViewerLight = World->SpawnActor<APointLight>(
+			APointLight::StaticClass(), FTransform::Identity, Params);
+		if (DungeonViewerLight && DungeonViewerLight->PointLightComponent)
+		{
+			UPointLightComponent* Light = DungeonViewerLight->PointLightComponent;
+			Light->SetMobility(EComponentMobility::Movable);
+			Light->SetIntensityUnits(ELightUnits::Unitless);
+			Light->bUseInverseSquaredFalloff = false;
+			Light->bAffectTranslucentLighting = false;
+			Light->SetLightColor(FLinearColor(1.0f, 0.96f, 0.90f));
+			Light->SetSpecularScale(0.35f);
+		}
+	}
+	UPointLightComponent* Light = DungeonViewerLight ? DungeonViewerLight->PointLightComponent : nullptr;
+	if (!Light)
+	{
+		return;
+	}
+	const float RawHeight = CVarDungeonViewerLightHeightCm.GetValueOnGameThread();
+	const float HeightCm = FMath::IsFinite(RawHeight) ? FMath::Clamp(RawHeight, 0.0f, 600.0f) : 200.0f;
+	const float RawRadiusM = CVarDungeonViewerLightRadiusM.GetValueOnGameThread();
+	const float RadiusCm = (FMath::IsFinite(RawRadiusM) ? FMath::Clamp(RawRadiusM, 1.0f, 40.0f) : 15.0f) * 100.0f;
+	const float RawFalloff = CVarDungeonViewerLightFalloff.GetValueOnGameThread();
+	const float Falloff = FMath::IsFinite(RawFalloff) ? FMath::Clamp(RawFalloff, 0.25f, 8.0f) : 2.2f;
+	const float RawSourceRadius = CVarDungeonViewerLightSourceRadius.GetValueOnGameThread();
+	const float SourceRadius = FMath::IsFinite(RawSourceRadius) ? FMath::Clamp(RawSourceRadius, 0.0f, 200.0f) : 40.0f;
+	const bool bCastShadows = CVarDungeonViewerLightCastShadows.GetValueOnGameThread() != 0;
+
+	const FVector TargetLocation = WorldPresentation.PlayerUeLocation + FVector(0.0, 0.0, HeightCm);
+	if (!DungeonViewerLight->GetActorLocation().Equals(TargetLocation, 0.5))
+	{
+		DungeonViewerLight->SetActorLocation(TargetLocation);
+	}
+	const float EffectiveIntensity = Intensity * GetGlowExposureCompensation();
+	if (!FMath::IsNearlyEqual(Light->Intensity, EffectiveIntensity, 0.01f))
+	{
+		Light->SetIntensity(EffectiveIntensity);
+	}
+	if (!FMath::IsNearlyEqual(Light->AttenuationRadius, RadiusCm, 0.5f))
+	{
+		Light->SetAttenuationRadius(RadiusCm);
+	}
+	if (!FMath::IsNearlyEqual(Light->LightFalloffExponent, Falloff, 0.001f))
+	{
+		Light->SetLightFalloffExponent(Falloff);
+	}
+	if (!FMath::IsNearlyEqual(Light->SourceRadius, SourceRadius, 0.1f))
+	{
+		Light->SetSourceRadius(SourceRadius);
+	}
+	if (Light->CastShadows != bCastShadows)
+	{
+		Light->SetCastShadows(bCastShadows);
+	}
+	if (!Light->IsVisible())
+	{
+		Light->SetVisibility(true);
+	}
+}
+
 void UAcLightingController::PublishGlowGain()
 {
 	if (!bLightingCollectionResolved)
@@ -633,9 +772,19 @@ void UAcLightingController::UpdateSceneExposure()
 		GAcNightBlend);
 	PP.BloomIntensity = FMath::Max(0.0f, Bloom.Intensity);
 	PP.BloomThreshold = Bloom.Threshold;
-	AcSceneExposure::ApplyNightShadowGrade(PP, Zone, GAcNightBlend, OutdoorShadowGradeWeight,
-		CVarNightShadowGamma.GetValueOnGameThread(), CVarNightShadowMax.GetValueOnGameThread(),
-		CVarNightLocalExposureShadowScale.GetValueOnGameThread());
+	if (Zone == EAcExposureZone::Dungeon)
+	{
+		AcSceneExposure::ApplyDungeonShadowGrade(PP,
+			CVarDungeonShadowGamma.GetValueOnGameThread(),
+			CVarDungeonShadowMax.GetValueOnGameThread(),
+			CVarDungeonLocalExposureShadowScale.GetValueOnGameThread());
+	}
+	else
+	{
+		AcSceneExposure::ApplyNightShadowGrade(PP, Zone, GAcNightBlend, OutdoorShadowGradeWeight,
+			CVarNightShadowGamma.GetValueOnGameThread(), CVarNightShadowMax.GetValueOnGameThread(),
+			CVarNightLocalExposureShadowScale.GetValueOnGameThread());
+	}
 }
 
 void UAcLightingController::UpdateSkyRigCVars(float Dt)

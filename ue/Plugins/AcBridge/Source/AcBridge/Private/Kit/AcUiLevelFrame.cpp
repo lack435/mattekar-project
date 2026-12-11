@@ -5,6 +5,9 @@
 #include "Kit/AcUiKitMetrics.h"
 #include "Kit/AcUiKitStyle.h"
 
+#include "Framework/Application/SlateApplication.h"
+#include "Fonts/FontMeasure.h"
+#include "Rendering/SlateRenderer.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
@@ -44,6 +47,15 @@ void UAcUiLevelFrame::SetUnknown()
 	}
 }
 
+void UAcUiLevelFrame::SetCaption(const FText& InCaption)
+{
+	if (!Caption.IdenticalTo(InCaption))
+	{
+		Caption = InCaption;
+		ApplyTheme();
+	}
+}
+
 void UAcUiLevelFrame::SetFrameSize(EAcUiLevelFrameSize InFrameSize)
 {
 	if (FrameSize != InFrameSize)
@@ -68,13 +80,18 @@ TSharedRef<SWidget> UAcUiLevelFrame::RebuildWidget()
 				.HAlign(HAlign_Center)
 				[
 					SAssignNew(CaptionBlock, STextBlock)
-					.Text(LOCTEXT("LevelFrameCaption", "Level"))
+					.Justification(ETextJustify::Center)
 				]
 				+ SVerticalBox::Slot()
 				.AutoHeight()
 				.HAlign(HAlign_Center)
 				[
-					SAssignNew(NumberBlock, STextBlock)
+					SAssignNew(NumberBox, SBox)
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					[
+						SAssignNew(NumberBlock, STextBlock)
+					]
 				]
 			]
 		];
@@ -103,16 +120,34 @@ void UAcUiLevelFrame::ApplyTheme()
 	}
 	using namespace AcUiKitMetrics;
 	const bool bCompact = FrameSize == EAcUiLevelFrameSize::Compact;
+	const bool bLarge = FrameSize == EAcUiLevelFrameSize::Large;
 	const AcUiKitStyle::FLevelFramePaint Paint = AcUiKitStyle::ResolveLevelFrame(AcUiPresentation::IsHighContrast());
 	PlateBrush = AcUiKitStyle::MakeLevelFramePlate(Paint);
 	Plate->SetBorderImage(&PlateBrush);
 	Plate->SetPadding(bCompact ? FMargin(LevelFrameCompactPaddingX, LevelFrameCompactPaddingY)
-		: FMargin(LevelFramePaddingX, LevelFramePaddingY));
-	SizeBox->SetMinDesiredWidth(bCompact ? LevelFrameCompactMinWidth : LevelFrameMinWidth);
+		: bLarge ? FMargin(LevelFrameLargePaddingX, LevelFrameLargePaddingY) : FMargin(LevelFramePaddingX, LevelFramePaddingY));
+	SizeBox->SetMinDesiredWidth(bCompact ? LevelFrameCompactMinWidth : bLarge ? LevelFrameLargeMinWidth : LevelFrameMinWidth);
+	CaptionBlock->SetText(Caption.IsEmpty() ? LOCTEXT("LevelFrameCaption", "Level") : Caption);
 	CaptionBlock->SetFont(AcTextStyle::Font(AcTextStyle::EAcTextRole::Caption, AcTextStyle::EAcTextSurface::Hud));
 	CaptionBlock->SetColorAndOpacity(FSlateColor(Paint.Caption));
-	NumberBlock->SetFont(AcTextStyle::Font(bCompact ? AcTextStyle::EAcTextRole::Heading : AcTextStyle::EAcTextRole::Title,
-		AcTextStyle::EAcTextSurface::Hud));
+	FSlateFontInfo NumberFont = AcTextStyle::Font(bCompact ? AcTextStyle::EAcTextRole::Heading : AcTextStyle::EAcTextRole::Title,
+		AcTextStyle::EAcTextSurface::Hud);
+	NumberBox->SetMinDesiredHeight(FOptionalSize());
+	if (bLarge)
+	{
+		// Sized by its digits (unknown reads "???", three characters), in a line kept at the largest size's height.
+		const int32 Digits = bUnknown || Level <= 0 ? 3 : FString::FromInt(Level).Len();
+		const float BaseSize = NumberFont.Size;
+		NumberFont.Size = FMath::RoundToFloat(BaseSize * (Digits <= 2 ? LevelFrameLargeNumberScaleShort
+			: Digits == 3 ? LevelFrameLargeNumberScaleThree : LevelFrameLargeNumberScaleLong));
+		FSlateFontInfo TallestFont = NumberFont;
+		TallestFont.Size = FMath::RoundToFloat(BaseSize * LevelFrameLargeNumberScaleShort);
+		if (FSlateRenderer* Renderer = FSlateApplication::IsInitialized() ? FSlateApplication::Get().GetRenderer() : nullptr)
+		{
+			NumberBox->SetMinDesiredHeight(Renderer->GetFontMeasureService()->GetMaxCharacterHeight(TallestFont));
+		}
+	}
+	NumberBlock->SetFont(NumberFont);
 	// Unknown reads "???" muted, as retail's examine panel prints a value it lacks (an attribute's row).
 	NumberBlock->SetColorAndOpacity(FSlateColor(bUnknown ? Paint.Caption : Paint.Number));
 	NumberBlock->SetText(bUnknown ? LOCTEXT("LevelFrameUnknown", "???") : FormatLevel(Level));
@@ -132,6 +167,7 @@ void UAcUiLevelFrame::ReleaseSlateResources(bool bReleaseChildren)
 	Plate.Reset();
 	CaptionBlock.Reset();
 	NumberBlock.Reset();
+	NumberBox.Reset();
 }
 
 #if WITH_EDITOR

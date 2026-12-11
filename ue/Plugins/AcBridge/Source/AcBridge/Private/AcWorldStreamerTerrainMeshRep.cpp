@@ -485,11 +485,16 @@ namespace AcTerrainMeshRep
 					OutDescription.CreateVertexInstance(VertexIds[Index]);
 				const FVector3f Normal = FVector3f(Normals[Index]);
 				OutNormals[Instance] = Normal;
-				// Provisional orthogonal tangent; the terrain splat material never authored real
-				// tangents (the PMC path passed none), it only needs the attribute to be valid.
-				const FVector3f Up = FMath::Abs(Normal.Z) < 0.99f
-					? FVector3f(0, 0, 1) : FVector3f(0, 1, 0);
-				OutTangents[Instance] = FVector3f::CrossProduct(Up, Normal).GetSafeNormal();
+				// Continuous East-pointing tangent projected onto the surface tangent plane so
+				// neither gentle slopes nor steep N/S cliffs hit an axis-switch seam (#7686);
+				// fall back only at the true degeneracy (literally vertical E/W face Normal = +-X).
+				const FVector3f EastAxis(1.0f, 0.0f, 0.0f);
+				FVector3f Tangent = EastAxis - Normal * FVector3f::DotProduct(EastAxis, Normal);
+				if (!Tangent.Normalize(1e-4f))
+				{
+					Tangent = FVector3f::CrossProduct(FVector3f(0.0f, 1.0f, 0.0f), Normal).GetSafeNormal();
+				}
+				OutTangents[Instance] = Tangent;
 				OutBinormalSigns[Instance] = 1.0f;
 				// Color-buffer parity with the replaced PMC path: the PMC quantized these signal
 				// colors LINEARLY (ToFColor(false)), while BuildFromMeshDescription sRGB-encodes

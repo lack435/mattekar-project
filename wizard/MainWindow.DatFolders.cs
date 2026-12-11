@@ -7,7 +7,7 @@ namespace ACSetupWizard;
 
 public partial class MainWindow
 {
-    private int _datFoldersReturn;
+    private int _datFoldersReturn = WelcomeStep;
 
     private void OnDatFolders(object sender, RoutedEventArgs e)
     {
@@ -189,6 +189,7 @@ public partial class MainWindow
         int result = await RunContentPassAsync(tools, cache, path, ct, new(makeDefault));
         RequireDatSlot(result, ct);
         await StageNewDatWorldAsync(tools, path, settings, ct);
+        await StageLocalWorldMapsAsync(tools, Path.Combine(Path.GetDirectoryName(tools)!, "game"), cache, ct);
         if (makeDefault)
         {
             // A failed final settings write must leave any newly explicit legacy assignments usable.

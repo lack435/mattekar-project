@@ -79,7 +79,7 @@ void FAcMusicRenderer::AddShrethCue(uint64 Bar, int32 Eighth, float GainScale)
 	if (bThreatened && Eighth == 4)
 	{
 		AddVoice(ETimbre::Bongo, 0, 0.043f * GainScale, 0.3f, 0.4f, false, ELayer::Creature);
-		AddVoice(ETimbre::Bongo, 0, 0.033f * GainScale, 0.3f, 0.4f, false, ELayer::Creature, EighthSeconds() * 0.5f);
+		AddVoice(ETimbre::Bongo, 0, 0.033f * GainScale, 0.3f, 0.4f, false, ELayer::Creature, NormalizedEighthSeconds() * 0.5f);
 	}
 }
 
@@ -152,7 +152,7 @@ void FAcMusicRenderer::AddReedsharkCue(uint64 Bar, int32 Eighth, float GainScale
 	// No third. Danger stabs in every two eighths, mostly doubled, the first one accented.
 	static constexpr int32 Tones[4] = {19, 22, 24, 26};
 	const int32 Group = bThreatened ? 2 : 4;
-	const uint64 Index = Bar * static_cast<uint64>(EighthsPerBar) + static_cast<uint64>(Eighth);
+	const uint64 Index = Bar * static_cast<uint64>(NormalizedEighthsPerBar()) + static_cast<uint64>(Eighth);
 	const uint32 Figure = Variation(Index / static_cast<uint64>(Group));
 	if (static_cast<int32>(Index % static_cast<uint64>(Group)) != static_cast<int32>(Figure % static_cast<uint32>(Group))
 		|| (!bThreatened && ((Figure >> 2) & 3u) == 0u))
@@ -167,7 +167,7 @@ void FAcMusicRenderer::AddReedsharkCue(uint64 Bar, int32 Eighth, float GainScale
 	if (Double < (bThreatened ? 7u : 3u))
 	{
 		AddVoice(ETimbre::SoloViolinSpiccato, Tones[(Figure >> 10) & 3u], 0.066f * GainScale, 0.12f, -Pan * 0.6f, false,
-			ELayer::Creature, EighthSeconds() * 0.5f);
+			ELayer::Creature, NormalizedEighthSeconds() * 0.5f);
 	}
 }
 
@@ -246,7 +246,7 @@ void FAcMusicRenderer::AddSlithisCue(uint64 Bar, int32 Eighth, float GainScale)
 		{
 			const int32 Tone = ((Figure >> (4 + Note)) & 1u) != 0 ? 19 : 12;
 			AddVoice(ETimbre::ClarinetStaccato, Tone, (Note == 0 ? 0.043f : 0.033f) * GainScale, 0.25f,
-				Note % 2 == 0 ? 0.3f : -0.3f, false, ELayer::Creature, EighthSeconds() * Note * 0.5f);
+				Note % 2 == 0 ? 0.3f : -0.3f, false, ELayer::Creature, NormalizedEighthSeconds() * Note * 0.5f);
 		}
 	}
 	if (bThreatened && Bar % 4 == 3 && Eighth == 3)
@@ -317,7 +317,7 @@ void FAcMusicRenderer::AddCarenziCue(uint64 Bar, int32 Eighth, float GainScale)
 		const uint32 Bits = Figure >> (Eighth == Start ? 4 : 10);
 		AddVoice(ETimbre::OboeStaccato, Tones[Bits % 3u], 0.050f * GainScale, 0.2f, 0.3f, false, ELayer::Creature);
 		AddVoice(ETimbre::OboeStaccato, Tones[(Bits >> 3) % 3u], 0.042f * GainScale, 0.2f, 0.3f, false, ELayer::Creature,
-			EighthSeconds() * 0.5f);
+			NormalizedEighthSeconds() * 0.5f);
 	}
 	if (bThreatened && Bar % 4 == 3 && Eighth == 0)
 	{
@@ -476,7 +476,7 @@ void FAcMusicRenderer::AddMargulCue(uint64 Bar, int32 Eighth, float GainScale)
 	{
 		AddVoice(ETimbre::SaxelloStaccato, Eighth == 0 ? 12 : 19, 0.050f * GainScale, 0.25f, -0.3f, false, ELayer::Creature);
 		AddVoice(ETimbre::SaxelloStaccato, Eighth == 0 ? 19 : 24, 0.043f * GainScale, 0.25f, -0.3f, false, ELayer::Creature,
-			EighthSeconds() * 0.5f);
+			NormalizedEighthSeconds() * 0.5f);
 	}
 	if (bThreatened && Bar % 2 == 1 && Eighth == 0)
 	{

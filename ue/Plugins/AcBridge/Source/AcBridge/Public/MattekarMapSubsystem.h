@@ -81,6 +81,8 @@ public:
 	UAcMapModel* GetMapModel() const { return Model; }
 	UFUNCTION(BlueprintCallable, Category = "Mattekar|Map")
 	void Reload();
+	/** Recheck the map when the accepted DAT slot changes, even if the iterations match. */
+	void RefreshWorldSource();
 	/** ADR 0058: the dungeon map model the radar draws from. */
 	UAcDungeonMapService* GetDungeonMaps() const { return DungeonMaps; }
 
@@ -247,7 +249,6 @@ private:
 		const FString& Error);
 	void TrimCache();
 	void ReloadForWorld();
-	void HandleWorldSourceChanged();
 	void RebuildPoiFeatures(bool bClearSelection = true);
 	void EnsurePoiFeatures(int32 Level) const;
 	bool ResolvePreferredMarkerPosition(FVector2D& OutNormalized) const;

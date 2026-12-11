@@ -664,9 +664,9 @@ bool FAcUiThemePanelOpacityTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// #7636: each interface theme reads its style document over the shipped theme. Mattekar reads none (every
-// window's accent is color.accent's horn); Colorful gives each window its own accent and a brighter green; Classic
-// reads its own palette. The shipped theme's values are unchanged by the switch.
+// #7636: each interface theme reads its style document over the shipped theme. Mattekar reads none (each window has
+// its own accent); Classic reads its own palette, one gold for every window. The shipped theme's values are
+// unchanged by the switch.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcUiThemeStyleTest,
 	"Mattekar.UI.Theme.StyleSwitch",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -675,19 +675,14 @@ bool FAcUiThemeStyleTest::RunTest(const FString& Parameters)
 {
 	(void)Parameters;
 	const TSharedRef<const FAcUiResolvedTheme> Mattekar = AcUiTheme::LoadFromDisk(EAcUiStyle::Mattekar);
-	const TSharedRef<const FAcUiResolvedTheme> Colorful = AcUiTheme::LoadFromDisk(EAcUiStyle::Colorful);
 	const TSharedRef<const FAcUiResolvedTheme> Classic = AcUiTheme::LoadFromDisk(EAcUiStyle::Classic);
-	TestEqual(TEXT("Mattekar's window accents are its horn"), Mattekar->Get(TEXT("window.magic"), false),
-		Mattekar->Get(TEXT("color.accent"), false));
-	TestNotEqual(TEXT("Colorful gives Magic its own accent"), Colorful->Get(TEXT("window.magic"), false),
-		Colorful->Get(TEXT("window.inventory"), false));
-	TestNotEqual(TEXT("and a brighter green for a buffed value"), Colorful->Get(TEXT("color.positive"), false),
-		Mattekar->Get(TEXT("color.positive"), false));
-	TestEqual(TEXT("keeping the rest of the shipped theme"), Colorful->Get(TEXT("color.panel"), false),
-		Mattekar->Get(TEXT("color.panel"), false));
+	TestNotEqual(TEXT("Mattekar gives Magic its own accent"), Mattekar->Get(TEXT("window.magic"), false),
+		Mattekar->Get(TEXT("window.inventory"), false));
 	TestNotEqual(TEXT("Classic reads its own palette"), Classic->Get(TEXT("color.accent"), false),
 		Mattekar->Get(TEXT("color.accent"), false));
-	TestEqual(TEXT("no style file rejects a value"), Colorful->Rejected.Num() + Classic->Rejected.Num(), 0);
+	TestEqual(TEXT("with its gold for every window"), Classic->Get(TEXT("window.magic"), false),
+		Classic->Get(TEXT("color.accent"), false));
+	TestEqual(TEXT("no style file rejects a value"), Classic->Rejected.Num(), 0);
 	TestEqual(TEXT("the file version stays the shipped file's"), Classic->FileVersion, Mattekar->FileVersion);
 	return true;
 }
@@ -721,15 +716,18 @@ bool FAcUiThemeStyleOverrideTest::RunTest(const FString& Parameters)
 	}
 	Settings->SetUiStyle(EAcUiStyle::Mattekar);
 	AcUiTheme::Reload();
-	const FLinearColor MattekarPositive = AcUiTheme::Get().Get(TEXT("color.positive"), false);
-	AcUiPresentation::SetUiStyleOverride(EAcUiStyle::Colorful);
-	TestEqual(TEXT("the preview is the theme in effect"), AcUiTheme::GetStyle(), EAcUiStyle::Colorful);
-	TestNotEqual(TEXT("and its colours are applied at once"), AcUiTheme::Get().Get(TEXT("color.positive"), false),
-		MattekarPositive);
+	const FLinearColor MattekarAccent = AcUiTheme::Get().Get(TEXT("color.accent"), false);
+	AcUiPresentation::SetUiStyleOverride(EAcUiStyle::Classic);
+	TestEqual(TEXT("the preview is the theme in effect"), AcUiTheme::GetStyle(), EAcUiStyle::Classic);
+	TestNotEqual(TEXT("and its colours are applied at once"), AcUiTheme::Get().Get(TEXT("color.accent"), false),
+		MattekarAccent);
 	TestEqual(TEXT("the saved theme is untouched"), Settings->GetUiStyle(), EAcUiStyle::Mattekar);
 	AcUiPresentation::ApplyPlayerSettings([Settings]() { Settings->SetUiStyle(EAcUiStyle::Classic); });
 	TestFalse(TEXT("an apply ends the preview"), AcUiPresentation::GetUiStyleOverride().IsSet());
 	TestEqual(TEXT("and the applied theme is in effect"), AcUiTheme::GetStyle(), EAcUiStyle::Classic);
+	// 1 was Colorful, folded into Mattekar: a player who saved it gets Mattekar (ADR 0046).
+	Settings->SetUiStyle(static_cast<EAcUiStyle>(1));
+	TestEqual(TEXT("a saved 1, the retired Colorful, reads as Mattekar"), Settings->GetUiStyle(), EAcUiStyle::Mattekar);
 	return true;
 }
 

@@ -318,6 +318,33 @@ void UAcUiWindowManager::RecordSpellFilters(TConstArrayView<int32> HiddenSchools
 	}
 }
 
+bool UAcUiWindowManager::GetPanelOption(FName Id, const FString& Key, FString& OutValue) const
+{
+	OutValue.Reset();
+	const FAcLayoutEntry* Entry = LayoutProfiles.Find(Id);
+	if (!Entry)
+	{
+		return false;
+	}
+	OutValue = Entry->FindOption(Key);
+	return !OutValue.IsEmpty();
+}
+
+void UAcUiWindowManager::RecordPanelOption(FName Id, const FString& Key, const FString& Value)
+{
+	if (FAcUiToolingLayoutScope::IsActive())
+	{
+		UE_LOG(LogAcUi, Log, TEXT("Panel %s option %s not recorded: a tooling op made it for this session only"),
+			*Id.ToString(), *Key);
+		return;
+	}
+	if (!LayoutProfiles.SetPanelOption(Id, Key, Value, FPlatformTime::Seconds()))
+	{
+		UE_LOG(LogAcUi, Verbose, TEXT("Panel %s option %s not recorded: no active layout profile or invalid option"),
+			*Id.ToString(), *Key);
+	}
+}
+
 EAcSpellBarMode UAcUiWindowManager::GetSpellBarMode() const
 {
 	const FAcLayoutEntry* Entry = LayoutProfiles.Find(AcLayoutProfileFormat::SpellBarPanelKey);

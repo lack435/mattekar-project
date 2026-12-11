@@ -138,7 +138,7 @@ def build_splat_array_material(tools, array_obj, idx_default, wt_default, mpc_ob
     mat.set_editor_property("used_with_instanced_static_meshes", True)
 
     (absolute_world, wmask, from_asset, cadd, cscale_xy, cidx_obj,
-     cwt_obj, base_idx, over_idx, wt_r, wt_g, over_w, ground, blend_road) = build_splat_layers(
+     cwt_obj, base_idx, over_idx, wt_r, wt_g, over_w, base_s, over_s, ground, blend_road) = build_splat_layers(
         mat, array_asset, idx_default, wt_default, mpc_obj)
     bedrock_mask = None
     bedrock_normal = None
@@ -185,15 +185,24 @@ def build_splat_array_material(tools, array_obj, idx_default, wt_default, mpc_ob
     puddle_affinity = build_puddle_affinity(
         mat, terrain_puddle_affinity, base_idx, over_idx, over_w, road_w)
 
-    final, final_weather, water_mask, dedicated_fraction = build_classic_water(
-        mat, tools, wmask, base_idx, over_idx, over_w, road_w, final)
-
     skyopen = build_sky_open(mat, tools, wmask, from_asset)
     snow_depth = build_snow_depth(mat, tools, wmask)
+
+    (final, final_weather, water_mask, dedicated_fraction,
+     sea_mask, marsh_tint, water_flow, wet_bank_rim, film_rough_add,
+     swamp_mat, swamp_mat_cover, wading_wake,
+     water_boundary, water_flow_valid,
+     water_clock, water_wind, water_rain, water_reduced) = build_classic_water(
+        mat, tools, wmask, base_idx, over_idx, wt_r, wt_g, base_s, over_s, final, skyopen)
 
     build_surface_response(
         mat, mf_obj, wmask=wmask, base_idx=base_idx, over_idx=over_idx, over_w=over_w, final=final,
         final_weather=final_weather, water_mask=water_mask, dedicated_fraction=dedicated_fraction,
+        sea_mask=sea_mask, marsh_tint=marsh_tint, water_flow=water_flow, wet_bank_rim=wet_bank_rim,
+        film_rough_add=film_rough_add, swamp_mat=swamp_mat, swamp_mat_cover=swamp_mat_cover,
+        wading_wake=wading_wake, water_boundary=water_boundary, water_flow_valid=water_flow_valid,
+        water_clock=water_clock,
+        water_wind=water_wind, water_rain=water_rain, water_reduced=water_reduced,
         puddle_affinity=puddle_affinity, skyopen=skyopen, snow_depth=snow_depth,
         town_ground=town_ground, bedrock_mask=bedrock_mask, bedrock_normal=bedrock_normal,
         bedrock_surface=bedrock_surface, volcanic_dry_specular=volcanic_dry_specular,

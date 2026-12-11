@@ -1,0 +1,211 @@
+{
+  "schema": "mattekar.art-asset.v1",
+  "asset_id": "classic-kit",
+  "display_name": "Classic interface theme kit",
+  "authored_revision": 2,
+  "source_revision": "d6ffba076942c48ae42fd91d5c8cc8fcdb76fe95",
+  "status": "candidate",
+  "provenance": "ProjectAuthored",
+  "authors": [
+    "Mattekar project contributors"
+  ],
+  "spdx_license": "MIT",
+  "source_files": [
+    "source/assets/classic-kit/",
+    "scripts/ui/build_classic_kit.py"
+  ],
+  "reference_notes": "Generated in the style of the retail interface (its pieces were soft references only; no retail pixels are carried). The panel ground is made seamless from a generated stone sheet, desaturated and quieted to near-black with subtle grain so text and icons read cleanly; the inventory's stone cave is a painted scene stretched to the window; the frame and title box are drawn at two texels a unit from a moulding profile, the gold's grain taken from a generated moulding. The check box is a gem alone when checked and its empty socket when not; the empty item slot is a dark recess between thin raised dividers, lit from the upper left; the frame's edges wrap end to end and repeat. The bar buttons are a generated lapis enamel, recoloured blue or garnet, raised in a thin gold line (a shadowed gap, lit and dark lips) with a glossy band, drawn at two texels a unit. The tabs are a thin gold line with cut top corners, standing on the same line laid along the page's top; the scroll track is a drawn gold chain and its thumb a lapis bar on end; a selected row is a dark bar in the same thin gold line. The radar's disc and its bezel ring take colours and proportions measured from the retail radar (its view's wedge on the disc); the ring is a height field of mouldings (a rolled bead, a groove, a broader band, a small lip) lit from the upper left in worn brass (the generated moulding's grain along it, the earth's fine detail as wear), throwing a soft shadow in over the disc and out past its lower right; each compass plaque is a raised gold rim round a sunken plate, lit the same way and standing on its own shadow, the letter written by the game.",
+  "textures": [
+    {
+      "name": "GroundEarth",
+      "file": "GroundEarth.png",
+      "address": "wrap",
+      "sha256": "8af6c00e82ed781b046a701dea99fea419ab3990d599f8c32dc1b7118979bf53"
+    },
+    {
+      "name": "GroundInventory",
+      "file": "GroundInventory.png",
+      "sha256": "3b6d41c33614c0a1df0342ac6fe366976552813d2ba721e8cf7cf4d250470a71"
+    },
+    {
+      "name": "GroundParchment",
+      "file": "GroundParchment.png",
+      "address": "wrap",
+      "sha256": "74f76255c331ca4b6731c9eecfa2396ce5b6be82fe0e7db7161653aee485916e"
+    },
+    {
+      "name": "TitleBar",
+      "file": "TitleBar.png",
+      "sha256": "30269f88788163d49c09eacdfb35035e2aadca3dedc2b307878964a2e624eb87",
+      "mips": false
+    },
+    {
+      "name": "FrameTopLeft",
+      "file": "FrameTopLeft.png",
+      "sha256": "20797d365054839539617c178b1da8adcf6e667174185e71edd4e6d6b3c6579b",
+      "mips": false
+    },
+    {
+      "name": "FrameTop",
+      "file": "FrameTop.png",
+      "sha256": "c63f03d6a106cbae9484c5a2e6cb75cf6d6f9d7862d22471f74d7d8fe0c00629",
+      "address": "wrap",
+      "mips": false
+    },
+    {
+      "name": "FrameTopRight",
+      "file": "FrameTopRight.png",
+      "sha256": "c58a93050f93c7c4396185721c583bde55604b4df36de7f1b9af8624ef432726",
+      "mips": false
+    },
+    {
+      "name": "FrameLeft",
+      "file": "FrameLeft.png",
+      "sha256": "96dd82560a7f5c7456321d4b89339a528ac31781fb2dfedcdfe1ad4ad108eaff",
+      "address": "wrap",
+      "mips": false
+    },
+    {
+      "name": "FrameRight",
+      "file": "FrameRight.png",
+      "sha256": "503bb3981b39ad2f76ff43e318ea64b5b1c6eb4ab9869afa6957559daa58d871",
+      "address": "wrap",
+      "mips": false
+    },
+    {
+      "name": "FrameBottomLeft",
+      "file": "FrameBottomLeft.png",
+      "sha256": "0288e97f13ef7123b283dd92d975ead38982230631547f9ce49a788043a5f5ec",
+      "mips": false
+    },
+    {
+      "name": "FrameBottom",
+      "file": "FrameBottom.png",
+      "sha256": "f62c32a38293588795633b32a4a7388cf1feef3b6a74fe388adf57f2109836ef",
+      "address": "wrap",
+      "mips": false
+    },
+    {
+      "name": "FrameBottomRight",
+      "file": "FrameBottomRight.png",
+      "sha256": "ade373ce5aec4e46d40540367d2f57f3904fcfad334d0940ca08b587a7b934d8",
+      "mips": false
+    },
+    {
+      "name": "CheckOn",
+      "file": "CheckOn.png",
+      "sha256": "52cab7212f853ae37165897bab039e86e22cb64671e121c2e9d9494525ab635d"
+    },
+    {
+      "name": "CheckOff",
+      "file": "CheckOff.png",
+      "sha256": "4f969e5a215bcde6402b2b8a3613b5bdb16efd8e638ee2834ab3288222dffcaf"
+    },
+    {
+      "name": "SlotWell",
+      "file": "SlotWell.png",
+      "sha256": "8f16b9f2313ccedf0619b3e7f4a28d01a1a6a95b680a2326293e5aa56b7dfc14"
+    },
+    {
+      "name": "ButtonBlue",
+      "file": "ButtonBlue.png",
+      "sha256": "5619280fcc42c5d694b1408b5c821df670ee67919f4cbdc880a31d3f2e4e1a97",
+      "mips": false
+    },
+    {
+      "name": "ButtonBluePressed",
+      "file": "ButtonBluePressed.png",
+      "sha256": "606c597754fc8dd250388c851e253f5d26b975cd7ebc6ea2e0c5e9258b686d17",
+      "mips": false
+    },
+    {
+      "name": "ButtonBlueDisabled",
+      "file": "ButtonBlueDisabled.png",
+      "sha256": "5a9800870d4d2c4723f0a0de6535a6df84c85cb67e670de122c6930860c1285a",
+      "mips": false
+    },
+    {
+      "name": "ButtonRed",
+      "file": "ButtonRed.png",
+      "sha256": "cf25871e5437d814bdb99b29b357bb3d7a56885250d4cfe951da73b142849bdc",
+      "mips": false
+    },
+    {
+      "name": "ButtonRedPressed",
+      "file": "ButtonRedPressed.png",
+      "sha256": "dda02a60083c79f5d0cfd4856754c39305a1c14beba4c647b14b437b073d457a",
+      "mips": false
+    },
+    {
+      "name": "ButtonRedDisabled",
+      "file": "ButtonRedDisabled.png",
+      "sha256": "1c71a28ce76f4e89c1e717fa396b8f7c4dac84d53ae794055b82599204d3ecb9",
+      "mips": false
+    },
+    {
+      "name": "TabOpen",
+      "file": "TabOpen.png",
+      "sha256": "44a4a2d751b1a5012eba6bfed47f29f503c8177d23d8816bef606403b1589922",
+      "mips": false
+    },
+    {
+      "name": "TabClosed",
+      "file": "TabClosed.png",
+      "sha256": "66bcf0f11521aebf37f52267caca662d71b33f206ebbe0de2210ee308032feb2",
+      "mips": false
+    },
+    {
+      "name": "ScrollTrack",
+      "file": "ScrollTrack.png",
+      "sha256": "28f7bacf382a3a7cbc8d286a794415cb62c89f6fc64339ad47606d17144d395a",
+      "address": "wrap",
+      "mips": false
+    },
+    {
+      "name": "ScrollThumb",
+      "file": "ScrollThumb.png",
+      "sha256": "5fe2acd0a87f947a8ebab90783041b5048052b986455e18afac08a107b8acb9f",
+      "mips": false
+    },
+    {
+      "name": "ScrollThumbHovered",
+      "file": "ScrollThumbHovered.png",
+      "sha256": "c8b41acb3f2858f7675378bc76c4ad9c5f80cd9bb7b6ae1b83b01a11f43a5687",
+      "mips": false
+    },
+    {
+      "name": "ScrollThumbPressed",
+      "file": "ScrollThumbPressed.png",
+      "sha256": "2834ec2d4fa1296c9cbdadbf9bda3aa4d7fffb01ca1e7752397d4e8cf9512a8d",
+      "mips": false
+    },
+    {
+      "name": "SelectedRow",
+      "file": "SelectedRow.png",
+      "mips": false,
+      "sha256": "2871a649db5d7f6b6724e6217d6787f4a60d90b22b19aa38f2d3a1694eff9610"
+    },
+    {
+      "name": "TabRule",
+      "file": "TabRule.png",
+      "address": "wrap",
+      "mips": false,
+      "sha256": "d05f4b3ad6f3a0862eeb017c35523901ee760b3fee2544e194743ab3b8806a38"
+    },
+    {
+      "name": "RadarDisc",
+      "file": "RadarDisc.png",
+      "sha256": "036069a500f04554065ca32a5f662c5c151688f73bb737e998aa0a98ccf6566a"
+    },
+    {
+      "name": "RadarRing",
+      "file": "RadarRing.png",
+      "sha256": "217d89de404b617c9f6e743864df3b20b42c7e66e5760bac01e2ee9169a31af0"
+    },
+    {
+      "name": "RadarPlaque",
+      "file": "RadarPlaque.png",
+      "sha256": "b602e313c4eea0ca18001eba481da63ef9bf354baed927cc4aad77b741c263fb"
+    }
+  ]
+}

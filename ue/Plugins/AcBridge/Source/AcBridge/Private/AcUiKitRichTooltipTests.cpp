@@ -237,6 +237,50 @@ bool FAcUiKitRichTooltipFitTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// #7751: in a body filling a frame (the target frame's Details) a row's label and value share the width by what each
+// needs, so a short label leaves its long value one line ("Bludgeoning" beside "Above average (528)" wrapped in two
+// halves before); a pair too long for one line still wraps, the shorter side keeping its width.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcUiKitRichTooltipFillSplitTest,
+	"Mattekar.UI.Kit.RichTooltip.FillSplit",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcUiKitRichTooltipFillSplitTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	const TOptional<float> PriorScale = AcUiPresentation::GetTextScaleOverride();
+	ON_SCOPE_EXIT { AcUiPresentation::SetTextScaleOverride(PriorScale); };
+	AcUiPresentation::SetTextScaleOverride(1.0f);
+	const auto Height = [](const TCHAR* Label, const TCHAR* Value)
+	{
+		UAcUiRichTooltip* Body = NewObject<UAcUiRichTooltip>(GetTransientPackage());
+		const TSharedRef<SWidget> Slate = Body->TakeWidget();
+		Body->SetFillsWidth(true);
+		Body->SetFillWidth(280.0f);
+		FAcUiRichTooltipContent Content;
+		Content.AddRow(FText::FromString(Label), FText::FromString(Value));
+		Body->SetContent(Content);
+		Slate->SlatePrepass(1.0f);
+		return Slate->GetDesiredSize().Y;
+	};
+	const double OneLine = Height(TEXT("Slashing"), TEXT("528"));
+	TestTrue(TEXT("a short label leaves a long value one line"),
+		FMath::Abs(Height(TEXT("Bludgeoning"), TEXT("Above average (528)")) - OneLine) <= 1.0);
+	TestTrue(TEXT("and keeps its own words on one line"),
+		FMath::Abs(Height(TEXT("Mana cost"), TEXT("1 point per 30 seconds")) - OneLine) <= 1.0);
+	TestTrue(TEXT("a pair too long for one line still wraps"), Height(TEXT("Requirements to activate its magic"),
+		TEXT("Arcane Lore 300 and Mana Conversion 250")) > OneLine * 1.5);
+
+	using Split = FVector2f;
+	const Split Fits = UAcUiRichTooltip::SplitRowWidths(200.0f, 60.0f, 100.0f);
+	TestTrue(TEXT("both fit: the label its width, the value the rest"), Fits.X < 70.0f && Fits.X + Fits.Y == 200.0f);
+	const Split LongLabel = UAcUiRichTooltip::SplitRowWidths(200.0f, 160.0f, 40.0f);
+	TestTrue(TEXT("a long label, a short value: the value keeps its width"), LongLabel.Y < 50.0f && LongLabel.Y >= 40.0f &&
+		LongLabel.X + LongLabel.Y == 200.0f);
+	const Split BothLong = UAcUiRichTooltip::SplitRowWidths(200.0f, 160.0f, 160.0f);
+	TestTrue(TEXT("both long: half each"), BothLong.X == 100.0f && BothLong.Y == 100.0f);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcUiKitRichTooltipSurfaceTest,
 	"Mattekar.UI.Kit.RichTooltip.SharedSurface",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

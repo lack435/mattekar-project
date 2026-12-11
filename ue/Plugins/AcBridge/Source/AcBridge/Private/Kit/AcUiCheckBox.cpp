@@ -22,13 +22,55 @@ public:
 		SCheckBox::Construct(InArgs);
 	}
 
+	/** The focus it holds came from a pointer press: the edge is the keyboard's only (#7714). */
+	bool WasFocusedByPointer() const { return bFocusedByPointer; }
+
+	virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override
+	{
+		bFocusedByPointer = InFocusEvent.GetCause() == EFocusCause::Mouse;
+		return SCheckBox::OnFocusReceived(MyGeometry, InFocusEvent);
+	}
+
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override
+	{
+		// A key on a check box a click focused: the keyboard has it now, so its edge shows.
+		if (bFocusedByPointer)
+		{
+			bFocusedByPointer = false;
+			Invalidate(EInvalidateWidgetReason::Paint);
+		}
+		return SCheckBox::OnKeyDown(MyGeometry, InKeyEvent);
+	}
+
+	/** Classic's ring round the gem, at rest and under the pointer, for a box of BoxSide (unset: none). */
+	void SetClassicRing(const TOptional<FSlateBrush>& InRing, const TOptional<FSlateBrush>& InRingHovered, float BoxSide)
+	{
+		ClassicRing = InRing;
+		ClassicRingHovered = InRingHovered;
+		ClassicRingBoxSide = BoxSide;
+		Invalidate(EInvalidateWidgetReason::Paint);
+	}
+
 	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
 		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle,
 		bool bParentEnabled) const override
 	{
-		const int32 Layer = SCheckBox::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId,
+		int32 Layer = SCheckBox::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId,
 			InWidgetStyle, bParentEnabled);
-		if (!HasKeyboardFocus() && !HasAnyUserFocus().IsSet())
+		const TOptional<FSlateBrush>& Ring = IsHovered() ? ClassicRingHovered : ClassicRing;
+		if (Ring.IsSet())
+		{
+			// The box sits at the check box's leading edge, centred down it (SCheckBox's own layout); the ring sits just
+			// outside it, where retail's gem art cannot cover it.
+			const float Outset = AcUiKitMetrics::ClassicCheckRingOutset;
+			const float Outer = ClassicRingBoxSide + 2.0f * Outset;
+			const float Top = (AllottedGeometry.GetLocalSize().Y - ClassicRingBoxSide) * 0.5f - Outset;
+			++Layer;
+			FSlateDrawElement::MakeBox(OutDrawElements, Layer,
+				AllottedGeometry.ToPaintGeometry(FVector2f(Outer, Outer), FSlateLayoutTransform(FVector2f(-Outset, Top))),
+				&Ring.GetValue(), ESlateDrawEffect::None, Ring->GetTint(InWidgetStyle));
+		}
+		if ((!HasKeyboardFocus() && !HasAnyUserFocus().IsSet()) || bFocusedByPointer)
 		{
 			return Layer;
 		}
@@ -43,6 +85,10 @@ public:
 private:
 	/** The edge's brush, resolved each paint from the contrast in effect (a draw element keeps a pointer to it). */
 	mutable FSlateBrush FocusOutline;
+	TOptional<FSlateBrush> ClassicRing;
+	TOptional<FSlateBrush> ClassicRingHovered;
+	float ClassicRingBoxSide = 0.0f;
+	bool bFocusedByPointer = false;
 };
 
 UAcUiCheckBox::UAcUiCheckBox(const FObjectInitializer& ObjectInitializer)
@@ -79,7 +125,8 @@ void UAcUiCheckBox::SetShellFocusable(bool bInShellFocusable, AcTextStyle::EAcTe
 bool UAcUiCheckBox::IsShowingShellFocus() const
 {
 	return bShellFocusable && MyCheckbox.IsValid() &&
-		(MyCheckbox->HasKeyboardFocus() || MyCheckbox->HasAnyUserFocus().IsSet());
+		(MyCheckbox->HasKeyboardFocus() || MyCheckbox->HasAnyUserFocus().IsSet()) &&
+		!static_cast<const SAcUiCheckBox*>(MyCheckbox.Get())->WasFocusedByPointer();
 }
 
 void UAcUiCheckBox::SetBoxSize(EAcUiCheckBoxSize InBoxSize)
@@ -113,6 +160,12 @@ void UAcUiCheckBox::ApplyTheme()
 {
 	const AcUiKitStyle::FCheckBoxPaint Paint = AcUiKitStyle::ResolveCheckBox(AcUiPresentation::IsHighContrast());
 	SetWidgetStyle(AcUiKitStyle::MakeCheckBoxStyle(Paint, BoxSize));
+	if (MyCheckbox.IsValid())
+	{
+		static_cast<SAcUiCheckBox*>(MyCheckbox.Get())->SetClassicRing(
+			AcUiKitStyle::MakeClassicCheckRing(Paint, BoxSize, false),
+			AcUiKitStyle::MakeClassicCheckRing(Paint, BoxSize, true), AcUiKitStyle::CheckBoxBoxSize(BoxSize));
+	}
 	if (LabelText != nullptr)
 	{
 		LabelText->SetFont(AcTextStyle::Font(AcTextStyle::EAcTextRole::Body,

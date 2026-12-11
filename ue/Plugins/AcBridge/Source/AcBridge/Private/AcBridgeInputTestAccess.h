@@ -181,6 +181,12 @@ struct FAcBridgeInputTestAccess
 		Input.OriginalViewKeymap = Keymap;
 	}
 
+	static void SetSavedOriginalViewKeymap(UAcBridgeInput& Input, const TSharedRef<FAcOriginalViewKeymap>& Keymap)
+	{
+		Input.SavedOriginalViewKeymap = Keymap;
+		Input.bOriginalViewProjectionValid = false;
+	}
+
 	static void SetOriginalViewMouseTurning(UAcBridgeInput& Input, bool bEnabled)
 	{
 		Input.bOriginalViewMouseTurning = bEnabled;

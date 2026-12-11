@@ -38,8 +38,6 @@ static const FName GAcTradeWidgetPanelId(TEXT("Trade"));
 /** The registry's sizes when its row is missing (never in practice). */
 static const FVector2D GAcTradeFallbackSize(420.0, 520.0);
 static const FVector2D GAcTradeFallbackMinimum(340.0, 400.0);
-/** The loot window's slot size: what someone offers reads as what a chest holds. */
-static constexpr int32 GAcTradeSlotSize = 48;
 static constexpr float GAcTradeHeadingGap = 6.0f;
 static constexpr float GAcTradeSectionGap = 10.0f;
 /** A section's plate: its padding (the same accepted or not, so accepting never moves the slots) and edge. */
@@ -174,6 +172,12 @@ TSharedRef<SWidget> UAcTradeWidget::RebuildWidget()
 void UAcTradeWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
+	InventoryDomain = Domain ? Domain->GetInventoryDomain() : nullptr;
+	if (InventoryDomain)
+	{
+		InventoryDomain->OnItemIconSizeChanged().RemoveAll(this);
+		InventoryDomain->OnItemIconSizeChanged().AddUObject(this, &UAcTradeWidget::HandleItemIconSizeChanged);
+	}
 	for (UScrollBox* Scroll : {SelfScroll.Get(), PartnerScroll.Get()})
 	{
 		if (Scroll)
@@ -191,8 +195,24 @@ void UAcTradeWidget::NativeConstruct()
 void UAcTradeWidget::NativeDestruct()
 {
 	AcTextStyle::OnPresentationRefresh().RemoveAll(this);
+	if (InventoryDomain)
+	{
+		InventoryDomain->OnItemIconSizeChanged().RemoveAll(this);
+		InventoryDomain = nullptr;
+	}
 	ClearDropPreview();
 	Super::NativeDestruct();
+}
+
+int32 UAcTradeWidget::GetSlotIconSize() const
+{
+	const UAcInventoryDomain* Inventory = Domain ? Domain->GetInventoryDomain() : InventoryDomain.Get();
+	return Inventory ? Inventory->GetItemIconSize() : AcInventoryWidgetParts::DefaultIconSize;
+}
+
+void UAcTradeWidget::HandleItemIconSizeChanged()
+{
+	Refresh();
 }
 
 bool UAcTradeWidget::NativeSettleMeasure()
@@ -287,11 +307,13 @@ void UAcTradeWidget::Refresh()
 	{
 		Partner.Add(Item.Iid);
 	}
-	if (!bShownOpen || Self != ShownSelf || Partner != ShownPartner)
+	const int32 SlotSize = GetSlotIconSize();
+	if (!bShownOpen || Self != ShownSelf || Partner != ShownPartner || SlotSize != ShownSlotSize)
 	{
 		RequestLayoutSettle();
 	}
 	bShownOpen = true;
+	ShownSlotSize = SlotSize;
 	ShownSelf = MoveTemp(Self);
 	ShownPartner = MoveTemp(Partner);
 }
@@ -323,21 +345,22 @@ int32 UAcTradeWidget::ApplyGrid(UWrapBox& Grid, TArray<TObjectPtr<UAcInventoryIt
 		ItemPool.Add(CreateWidget<UAcInventoryItemWidget>(this, UAcInventoryItemWidget::StaticClass(),
 			*FString::Printf(TEXT("%sItem%d"), Prefix, ItemPool.Num())));
 	}
+	const int32 SlotSize = GetSlotIconSize();
 	for (int32 Index = 0; Index < Items.Num(); ++Index)
 	{
-		ItemPool[Index]->InitializeTradeItem(Inventory, Items[Index], GAcTradeSlotSize);
+		ItemPool[Index]->InitializeTradeItem(Inventory, Items[Index], SlotSize);
 	}
 	// The Inventory grid's rule: enough empty slots to fill the view, one more past a full one (the scroll bar
 	// reaches it), never past the list's room. Before the first paint, one row.
-	const int32 Columns = FMath::Max(1, FMath::FloorToInt32((ViewSize.X + 0.5) / GAcTradeSlotSize));
-	const int32 Rows = ViewSize.Y > 0.0 ? FMath::Max(1, FMath::FloorToInt32((ViewSize.Y + 0.5) / GAcTradeSlotSize)) : 1;
+	const int32 Columns = FMath::Max(1, FMath::FloorToInt32((ViewSize.X + 0.5) / SlotSize));
+	const int32 Rows = ViewSize.Y > 0.0 ? FMath::Max(1, FMath::FloorToInt32((ViewSize.Y + 0.5) / SlotSize)) : 1;
 	const int32 Room = static_cast<int32>(AC_TRADE_MAX_ITEMS) - Items.Num();
 	const int32 Empty = AcInventoryWidgetParts::EmptyCellCount(Items.Num(), Columns, Rows, Room, false);
 	while (EmptyPool.Num() < Empty)
 	{
 		UAcUiItemSlot* Cell = WidgetTree->ConstructWidget<UAcUiItemSlot>(UAcUiItemSlot::StaticClass(),
 			*FString::Printf(TEXT("%sSlotEmpty%d"), Prefix, EmptyPool.Num()));
-		Cell->SetTileSize(GAcTradeSlotSize);
+		Cell->SetTileSize(SlotSize);
 		if (bDropTarget)
 		{
 			Cell->SetDropHandler(FAcUiItemSlotDropHandler::CreateUObject(this, &UAcTradeWidget::HandleDropCellDrop));
@@ -358,6 +381,7 @@ int32 UAcTradeWidget::ApplyGrid(UWrapBox& Grid, TArray<TObjectPtr<UAcInventoryIt
 	}
 	for (int32 Index = 0; Index < Empty; ++Index)
 	{
+		EmptyPool[Index]->SetTileSize(SlotSize);
 		EmptyPool[Index]->ClearArt();
 		Wanted.Add(EmptyPool[Index]);
 	}

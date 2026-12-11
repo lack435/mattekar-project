@@ -223,6 +223,8 @@ _HOUSE_BARE = ui.House(house_type=1, cell_id=0xA9B40105, origin=(84.2, 131.5, 60
                        purchase_time=1_700_000_000)
 _CHARACTER_READY = {
     "character": {},
+    # The Attributes header's "Male Sho" and PK status come from the player's traits (protocol v199).
+    "inventory": {"heritage_group": 3, "gender": 1, "pk_status": 1},
     "titles": {"titles": _TITLES, "display_title": 3},
     "housing": {"house": _HOUSE, "guests": _GUESTS},
 }

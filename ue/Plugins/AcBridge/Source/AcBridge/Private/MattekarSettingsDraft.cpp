@@ -631,6 +631,15 @@ void UMattekarSettingsSubsystem::AdjustDraftChoice(FName SettingId, int32 Delta)
 		ApplyPreviewValues();
 		return;
 	}
+	else if (SettingId == TEXT("DungeonMode"))
+	{
+		const int32 Current = static_cast<int32>(SettingsModel->GetDraft().DungeonMode);
+		SettingsModel->EditDraft().DungeonMode = static_cast<EAcDungeonMode>(FMath::Clamp(Current + Delta, 0, 1));
+		// A preset over cvars is cheap to switch, so dungeons preview like Night and Brightness.
+		SettingsModel->RefreshDirty();
+		ApplyPreviewValues();
+		return;
+	}
 	else if (SettingId == TEXT("BiomeDressingQuality"))
 	{
 		const int32 Current = static_cast<int32>(
@@ -684,6 +693,13 @@ void UMattekarSettingsSubsystem::AdjustDraftChoice(FName SettingId, int32 Delta)
 		const int32 Current = static_cast<int32>(SettingsModel->GetDraft().WorldTooltipAnchor);
 		SettingsModel->EditDraft().WorldTooltipAnchor =
 			static_cast<EAcWorldTooltipAnchor>(FMath::Clamp(Current + Delta, 0, 2));
+	}
+	else if (SettingId == TEXT("ExamineSpellDescriptions"))
+	{
+		// #7751: At the End, Under Each Spell, Off. It waits for Apply too.
+		const int32 Current = static_cast<int32>(SettingsModel->GetDraft().ExamineSpellDescriptions);
+		SettingsModel->EditDraft().ExamineSpellDescriptions =
+			static_cast<EAcExamineSpellDescriptions>(FMath::Clamp(Current + Delta, 0, 2));
 	}
 	else if (SettingId == TEXT("FloatingCombatText"))
 	{

@@ -12,7 +12,12 @@
 #include "AcAssetLibrary.h"
 #include "AcBridgeReader.h"
 #include "AcCharacterPresentationDomain.h"       // HasRuntimeRig -> zero-cook runtime skeletal dispatch
+#include "AcCore/AcDatOverlay.h"
+#include "AcDatMesh.h"
+#include "AcDatStaticModel.h"
 #include "AcHoltburgCommonPropComponent.h"       // AttachIfSupported when an anchor's mesh resolves late
+#include "AcNativeDatDirectory.h"
+#include "AcRuntimeStaticMesh.h"
 #include "AcTownNetworkScrolls.h"
 #include "AcWorldStreamer.h"
 #include "AcWorldStreamerHelpers.h"               // StreamProfileEnabled / StreamBudgetMs (ac.stream.*)
@@ -31,6 +36,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Animation/SkeletalMeshActor.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Misc/App.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
@@ -338,6 +344,90 @@ UStaticMesh* UAcObjectMirror::UnresolvedStaticMesh(
 		? nullptr : CubeMesh.Get();
 }
 
+bool UAcObjectMirror::HasSwappedStaticMesh(uint32 ObjectId) const
+{
+	const FAcActorMirrorState* State = MirrorState.Find(ObjectId);
+	return State && State->SwappedStaticMesh.IsValid();
+}
+
+bool UAcObjectMirror::ApplySwappedStaticMesh(AActor& Actor, const AcObject& Obj, FAcActorMirrorState& State,
+	const FObjectTickPass& Pass, bool bStaticPlacement)
+{
+	const TArray<uint32>* PartSwaps = (Obj.flags & AC_OBJ_IS_ITEM) ? Pass.PartSwaps.Find(Obj.object_id) : nullptr;
+	if (!PartSwaps && State.StaticPartSwaps.IsEmpty())
+	{
+		return false;
+	}
+	const AStaticMeshActor* StaticActor = Cast<AStaticMeshActor>(&Actor);
+	if (!StaticActor || !FApp::CanEverRender())
+	{
+		return false;
+	}
+
+	const bool bRetainSwaps = !Pass.bPartSwapsComplete && State.StaticPartSwapSetupId == Obj.setup_id &&
+		(Obj.flags & AC_OBJ_IS_ITEM);
+	const bool bSwapsChanged = PartSwaps ? *PartSwaps != State.StaticPartSwaps : !bRetainSwaps;
+	if (!bSwapsChanged && State.StaticPartSwapSetupId == Obj.setup_id &&
+		State.StaticPartSwapPlacementId == Obj.placement_id &&
+		State.StaticPartSwapDatGeneration == Pass.PortalDatGeneration)
+	{
+		return State.SwappedStaticMesh.IsValid();
+	}
+
+	if (State.SwappedStaticMesh.IsValid())
+	{
+		// If the custom geometry clears or becomes unavailable, rebind the normal rendition.
+		State.bStaticMeshPending = true;
+		State.SwappedStaticMesh.Reset();
+	}
+	State.StaticPartSwapSetupId = Obj.setup_id;
+	State.StaticPartSwapPlacementId = Obj.placement_id;
+	State.StaticPartSwapDatGeneration = Pass.PortalDatGeneration;
+	if (PartSwaps)
+	{
+		State.StaticPartSwaps = *PartSwaps;
+	}
+	else if (!bRetainSwaps)
+	{
+		State.StaticPartSwaps.Reset();
+	}
+	// Native publishes effective swaps. Keep Setup art off until its geometry can be verified.
+	State.bHasSwappedStaticGeometry = !State.StaticPartSwaps.IsEmpty();
+	if (!State.bHasSwappedStaticGeometry)
+	{
+		return false;
+	}
+	const FString Directory = AcResolveSessionDatDirectory(Subsystem);
+	if (Directory.IsEmpty())
+	{
+		return false;
+	}
+	const std::filesystem::path Portal(*(Directory / TEXT("client_portal.dat")));
+	FAcRuntimeStaticMeshData Geometry;
+	if (!AcDatStaticModel::ReadSwappedGeometry(Portal, Obj.setup_id, Obj.placement_id,
+		State.StaticPartSwaps, State.bHasSwappedStaticGeometry, Geometry))
+	{
+		return false;
+	}
+	FAcDatMesh Mesh;
+	Mesh.Build(*this, Portal, Geometry, Obj.setup_id);
+	UStaticMeshComponent* Component = StaticActor->GetStaticMeshComponent();
+	if (!Mesh.GetMesh() || !Component)
+	{
+		return false;
+	}
+	if (bStaticPlacement)
+	{
+		Component->SetMobility(EComponentMobility::Movable);
+	}
+	Component->SetStaticMesh(Mesh.GetMesh());
+	Component->EmptyOverrideMaterials();
+	State.AppliedSurfaceWeatherBlock.Reset();
+	State.SwappedStaticMesh = Mesh.GetMesh();
+	State.bStaticMeshPending = false;
+	return true;
+}
+
 bool UAcObjectMirror::ReconcileMirroredStaticMesh(AActor* Actor, uint32 SetupId, uint32 PlacementId, bool bHeld,
 	FAcActorMirrorState& State, bool bJustSpawned, bool bStaticPlacement)
 {
@@ -377,6 +467,8 @@ bool UAcObjectMirror::ReconcileMirroredStaticMesh(AActor* Actor, uint32 SetupId,
 			}
 			SMC->SetStaticMesh(ResolvedMesh
 				? ResolvedMesh : UnresolvedStaticMesh(SetupId, PlacementVariant));
+			SMC->EmptyOverrideMaterials();
+			State.AppliedSurfaceWeatherBlock.Reset();
 		}
 		if (ResolvedMesh) { UAcHoltburgCommonPropComponent::AttachIfSupported(*Actor, SetupId); AcTownSigns::Attach(*SMA->GetStaticMeshComponent(), SetupId); }
 		State.AppliedStaticMeshCandidateIdentity = ResolvedCandidateIdentity;
@@ -551,9 +643,27 @@ void UAcObjectMirror::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		CollectRecoloredObjects(*Ctx.Frame, RecoloredObjects);
 	}
 
-	// (The per-frame override / part-swap / palette-shift indexes and palette content hashes
-	// that used to be built here fed the composition pass before it moved to the character
-	// presentation domain; nothing in this tick read them any more -- issue #1269.)
+	// A truncated part channel does not clear or partially replace an item's known geometry.
+	TMap<uint32, TArray<uint32>> PartSwaps;
+	const bool bPartSwapsComplete = !Presentation.bNativeSource ||
+		(Ctx.Frame && !(Ctx.Frame->header.flags & AC_FRAME_PART_SWAPS_TRUNCATED));
+	if (Presentation.bNativeSource && Ctx.Frame && bPartSwapsComplete)
+	{
+		const uint32 SwapCount = FMath::Min<uint32>(Ctx.Frame->header.part_swap_count, AC_BRIDGE_MAX_PART_SWAPS);
+		for (uint32 Index = 0; Index < SwapCount; ++Index)
+		{
+			const AcPartSwap& Swap = Ctx.Frame->part_swaps[Index];
+			if (Swap.part_index < 256 && (Swap.gfx_did >> 24) == 1)
+			{
+				TArray<uint32>& Parts = PartSwaps.FindOrAdd(Swap.object_id);
+				if (Parts.Num() <= static_cast<int32>(Swap.part_index))
+				{
+					Parts.SetNumZeroed(Swap.part_index + 1);
+				}
+				Parts[Swap.part_index] = Swap.gfx_did;
+			}
+		}
+	}
 
 	// Interpolation tuning read once per tick (not per object). See the CVar declarations above.
 	const float MirrorLocInterpSpeed = CVarMirrorLocInterpSpeed.GetValueOnGameThread();
@@ -637,6 +747,10 @@ void UAcObjectMirror::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		.LooseObjects = LooseObjects,
 		.PendingLandblocks = PendingLandblocks,
 		.RecoloredObjects = RecoloredObjects,
+		.PartSwaps = PartSwaps,
+		.bPartSwapsComplete = bPartSwapsComplete,
+		.PortalDatGeneration = Presentation.bNativeSource ?
+			AcCore::GetDatOverlayGeneration(AcCore::EDatOverlayFile::Portal) : 0,
 		.MirrorSpawns = MirrorSpawns,
 		.MsTouch = MsTouch,
 		.MsMesh = MsMesh,

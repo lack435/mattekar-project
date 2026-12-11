@@ -166,6 +166,7 @@ internal static partial class Program
             ("the launch-time check waits for a slow pointer", LaunchTimeCheckWaitsForSlowPointer),
             ("the channel choice resolves", ChannelChoiceResolves),
             ("setup's screens lay out in the brand theme", SetupScreensLayOut),
+            ("installed setup opens game data folders", InstalledSetupOpensGameDataFolders),
             ("update progress follows every content pass", UpdateProgressFollowsContentPasses),
             ("install needs the player's agreement to the terms", InstallNeedsTheTerms),
             ("the done page offers Play now after an install", DonePageOffersPlayNowAfterAnInstall),

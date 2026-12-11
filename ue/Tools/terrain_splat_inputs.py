@@ -77,6 +77,8 @@ class SplatLayers(NamedTuple):
     wt_r: unreal.MaterialExpression
     wt_g: unreal.MaterialExpression
     over_w: unreal.MaterialExpression
+    base_s: unreal.MaterialExpression
+    over_s: unreal.MaterialExpression
     ground: unreal.MaterialExpression
     blend_road: Callable[[unreal.MaterialExpression],
                          tuple[unreal.MaterialExpression, unreal.MaterialExpression]]
@@ -383,7 +385,7 @@ def build_splat_layers(mat, array_asset, idx_default, wt_default, mpc_obj):
         return road_w, final
 
     return SplatLayers(absolute_world, wmask, from_asset, cadd, cscale_xy, cidx_obj,
-                       cwt_obj, base_idx, over_idx, wt_r, wt_g, over_w, ground, blend_road)
+                       cwt_obj, base_idx, over_idx, wt_r, wt_g, over_w, base_s, over_s, ground, blend_road)
 
 
 def build_puddle_affinity(mat, terrain_puddle_affinity, base_idx, over_idx, over_w, road_w):

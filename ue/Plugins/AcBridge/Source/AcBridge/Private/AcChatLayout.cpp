@@ -2,6 +2,7 @@
 
 #include "AcChatDomain.h"
 #include "AcTextStyle.h"
+#include "AcUiClassicArt.h"
 #include "AcUiHudZones.h"
 #include "Kit/AcUiButton.h"
 #include "Kit/AcUiCheckBox.h"
@@ -105,7 +106,7 @@ void UAcChatWidget::BuildChatTree()
 	UBorder* Panel = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Panel"));
 	Panel->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 	AcTextStyle::RegisterBrushColor(Panel, AcTextStyle::EAcPaletteRole::PanelInset, 0.92f);
-	Panel->SetPadding(FMargin(10.0f));
+	ChatPanel = Panel;
 	Frame->AddChild(Panel);
 
 	UVerticalBox* Stack = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("Stack"));
@@ -124,6 +125,7 @@ void UAcChatWidget::BuildChatTree()
 		HeaderSlot->SetHorizontalAlignment(HAlign_Fill);
 	}
 	ChatTabs = WidgetTree->ConstructWidget<UAcUiTabStrip>(UAcUiTabStrip::StaticClass(), TEXT("ChatTabs"));
+	ChatTabs->SetClassicFilledOpenTab(true);
 	if (UHorizontalBoxSlot* TabsSlot = Header->AddChildToHorizontalBox(ChatTabs))
 	{
 		TabsSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
@@ -141,13 +143,34 @@ void UAcChatWidget::BuildChatTree()
 		ReturnSlot->SetPadding(FMargin(4.0f, 0.0f, 0.0f, 0.0f));
 	}
 
+	// The body under the tabs: the log and the entry. In Classic it carries the window's ground, so the tabs stand
+	// over the world as retail's do (ApplyPanelInset); elsewhere the panel around everything does.
+	UBorder* Body = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("ChatBody"));
+	Body->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	AcTextStyle::RegisterBrushColor(Body, AcTextStyle::EAcPaletteRole::PanelInset, 0.92f);
+	ChatBody = Body;
+	if (UVerticalBoxSlot* BodySlot = Stack->AddChildToVerticalBox(Body))
+	{
+		BodySlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		BodySlot->SetHorizontalAlignment(HAlign_Fill);
+		BodySlot->SetVerticalAlignment(VAlign_Fill);
+	}
+	UVerticalBox* BodyStack = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("ChatBodyStack"));
+	BodyStack->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	Body->AddChild(BodyStack);
+	if (UBorderSlot* BodyStackSlot = Cast<UBorderSlot>(BodyStack->Slot))
+	{
+		BodyStackSlot->SetHorizontalAlignment(HAlign_Fill);
+		BodyStackSlot->SetVerticalAlignment(VAlign_Fill);
+	}
+
 	ChatScroll = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("ChatScroll"));
 	ChatScroll->SetScrollBarVisibility(ESlateVisibility::Visible);
 	ChatScroll->SetAlwaysShowScrollbar(false);
 	ChatScroll->SetAnimateWheelScrolling(false);
 	// A right-click on the log opens its menu (P3-27c): the scroll box must not take the right button.
 	ChatScroll->SetAllowRightClickDragScrolling(false);
-	if (UVerticalBoxSlot* ScrollSlot = Stack->AddChildToVerticalBox(ChatScroll))
+	if (UVerticalBoxSlot* ScrollSlot = BodyStack->AddChildToVerticalBox(ChatScroll))
 	{
 		ScrollSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 		ScrollSlot->SetHorizontalAlignment(HAlign_Fill);
@@ -173,12 +196,39 @@ void UAcChatWidget::BuildChatTree()
 	UAcUiTextField* Entry = WidgetTree->ConstructWidget<UAcUiTextField>(UAcUiTextField::StaticClass(), TEXT("ChatEntry"));
 	Entry->SetPlaceholder(LOCTEXT("EntryPlaceholder", "Press Enter to chat"));
 	ChatEntry = Entry;
-	if (UVerticalBoxSlot* EntrySlot = Stack->AddChildToVerticalBox(Entry))
+	if (UVerticalBoxSlot* EntrySlot = BodyStack->AddChildToVerticalBox(Entry))
 	{
 		EntrySlot->SetHorizontalAlignment(HAlign_Fill);
 		EntrySlot->SetPadding(FMargin(0.0f, 6.0f, 0.0f, 0.0f));
 	}
+	ApplyPanelInset();
 	BuildChatMenus(*Canvas);
+}
+
+void UAcChatWidget::ApplyPanelInset()
+{
+	if (ChatPanel == nullptr || ChatBody == nullptr)
+	{
+		return;
+	}
+	// #7687 Classic: the tabs are outlined, and stand over the world at the window's top as retail's do; the ground
+	// starts under them, in the body. The other themes' tabs are bare labels, so the panel's ground and even inset
+	// go around everything.
+	static constexpr float Inset = 10.0f;
+	static constexpr float ClassicBodyTop = 4.0f;
+	const bool bClassicTabs = AcUiClassicArt::FindTab(true) != nullptr;
+	// Nothing is drawn beside the tabs then, so a press there is the world's (IsWorldRoomAt).
+	bClassicTabRoom = bClassicTabs;
+	FSlateBrush PanelBrush = ChatPanel->Background;
+	PanelBrush.DrawAs = bClassicTabs ? ESlateBrushDrawType::NoDrawType : ESlateBrushDrawType::Image;
+	ChatPanel->SetBrush(PanelBrush);
+	// A little clear room over the tabs, so the window's own edge does not clip their outline.
+	static constexpr float ClassicTabsTop = 3.0f;
+	ChatPanel->SetPadding(bClassicTabs ? FMargin(0.0f, ClassicTabsTop, 0.0f, 0.0f) : FMargin(Inset));
+	FSlateBrush BodyBrush = ChatBody->Background;
+	BodyBrush.DrawAs = bClassicTabs ? ESlateBrushDrawType::Image : ESlateBrushDrawType::NoDrawType;
+	ChatBody->SetBrush(BodyBrush);
+	ChatBody->SetPadding(bClassicTabs ? FMargin(Inset, ClassicBodyTop, Inset, Inset) : FMargin(0.0f));
 }
 
 UWidget* UAcChatWidget::BuildReturnGlyph()

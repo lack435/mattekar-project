@@ -187,6 +187,34 @@ bool FAcWaterTerrainDerivedSeaSurfaceTest::RunTest(const FString&)
 				UAcWorldStreamer::TerrainDerivedWaterTypeWeight(0x12) &&
 			UAcWorldStreamer::TerrainDerivedWaterTypeWeight(0x17) == 0.0f);
 	}
+	// Issue #7686: inland freshwater (0x11) keeps gentle bank corners coplanar with the terrain
+	// (0 < TerrainZ - WaterZ <= 400 cm) so sloped shore triangles never z-fight or crease, while
+	// steep cliffs (> 400 cm) remain flat at pond level.
+	{
+		TStrongObjectPtr<UAcWorldStreamer> PondStreamer(NewObject<UAcWorldStreamer>());
+		// Height index 0 = 0 m (pond surface), 1 = 2 m (gentle bank), 2 = 10 m (steep cliff).
+		PondStreamer->SetTerrainWorldForWaterTesting(VD, 24.0f, {0.0f, 2.0f, 10.0f});
+		const uint32 Pond = SeaA + 0x400u;
+		TArray<uint8> PondTypes;
+		PondTypes.Init(0x11, VD * VD);
+		TArray<uint8> PondHeights;
+		PondHeights.Init(0, VD * VD);
+		// Vertex (0, 0) is a gentle +200 cm grass bank; vertex (8, 8) is a +1000 cm steep cliff.
+		PondTypes[0] = 0x01;
+		PondHeights[0] = 1;
+		PondTypes[8 * VD + 8] = 0x01;
+		PondHeights[8 * VD + 8] = 2;
+		PondStreamer->SetTerrainRecordForWaterTesting(Pond, PondHeights, PondTypes);
+		TArray<FVector> PondSheet;
+		TArray<int32> PondTriangles;
+		TestTrue(TEXT("inland pond sheet builds"),
+			PondStreamer->BuildTerrainDerivedWaterSheet(Pond, PondSheet, PondTriangles));
+		TestEqual(TEXT("inland pond covers all 81 vertices"), PondSheet.Num(), VD * VD);
+		TestTrue(TEXT("gentle inland bank stays coplanar with terrain"),
+			FMath::IsNearlyEqual(PondSheet[0].Z, 200.0, 0.01));
+		TestTrue(TEXT("steep inland cliff stays level at pond height"),
+			FMath::IsNearlyEqual(PondSheet[8 * VD + 8].Z, 0.0, 0.01));
+	}
 	// Coverage / type weight at absolute positions: block SeaB starts at x = 0x79 * 19200 cm.
 	const double BlockCm = 24.0 * 100.0 * (VD - 1);
 	const double BX = static_cast<double>((SeaB >> 8) & 0xffu) * BlockCm;

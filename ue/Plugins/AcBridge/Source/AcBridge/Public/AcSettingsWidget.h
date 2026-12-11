@@ -7,6 +7,7 @@
 #include "Components/Button.h"
 #include "AcLinkStatusHoverButton.h"
 #include "AcSettingsBindingButton.h"
+#include "Types/SlateEnums.h"
 #include "AcSettingsWidget.generated.h"
 
 struct FMattekarLocalSettingsValues;
@@ -33,6 +34,7 @@ class UAcUiButton;
 class UAcUiCheckBox;
 class UAcUiSlider;
 class UAcUiStepper;
+class UAcUiTextField;
 class UAcUiConfirmation;
 class UAcUiDropdown;
 class UAcUiWindowManager;
@@ -294,6 +296,8 @@ private:
 	void ClearItemTooltipComparisonRowWidgets();
 	void RefreshItemTooltipComparisonRow(const FMattekarLocalSettingsValues& Draft,
 		const FMattekarLocalSettingsValues& Committed);
+	/** #7751: the Examine spell descriptions choice row in Interface (AcSettingsWidgetItemTooltip.cpp). */
+	void AddExamineSpellDescriptionsRow();
 	/** ADR 0058: the dungeon map reveal row in Interface (AcSettingsWidgetDungeonMap.cpp). */
 	void AddDungeonMapRevealAllRow();
 	void ClearDungeonMapRevealAllRowWidgets();
@@ -576,11 +580,18 @@ private:
 	/** #3699: Controls' Reset to Modern / Reset to Classic, into the draft. */
 	UFUNCTION() void HandleResetBindingsModern();
 	UFUNCTION() void HandleResetBindingsClassic();
+	UFUNCTION() void HandleSaveBindingProfileAs();
+	UFUNCTION() void HandleSaveBindingProfileName();
+	UFUNCTION() void HandleBindingProfileNameCommitted(const FText& Text, ETextCommit::Type Commit);
+	void HandleBindingProfileStep(UAcUiStepper& Stepper, int32 Direction);
+	void AddBindingProfileRows();
+	bool DismissBindingProfileName();
 	/** #3700: import the chosen retail keymap into the draft. */
 	UFUNCTION() void HandleImportKeymap();
 	void HandleKeymapStepRequested(UAcUiStepper& Stepper, int32 Direction);
 	/** #3699 / #3700: Controls' reset and import rows, above the binding rows (AcSettingsWidgetKeymapImport.cpp). */
 	void AddBindingPresetRows();
+	void ClearBindingPresetControls();
 	void RefreshKeymapChoice();
 	void RefreshBindingPresetControls(bool bCanChangeDraft);
 	UFUNCTION() void HandleCalibrateBrightness();
@@ -784,6 +795,11 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAcUiButton> DetectGraphicsButton;
 	UPROPERTY(Transient) TObjectPtr<UAcUiButton> ResetBindingsModernButton;
 	UPROPERTY(Transient) TObjectPtr<UAcUiButton> ResetBindingsClassicButton;
+	UPROPERTY(Transient) TObjectPtr<UAcUiStepper> BindingProfileStepper = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcUiButton> SaveBindingProfileAsButton = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UHorizontalBox> BindingProfileNameRow = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcUiTextField> BindingProfileName = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcUiButton> SaveBindingProfileNameButton = nullptr;
 	/** Whether the account's bindings can be saved: the reset buttons are off otherwise. */
 	bool bAccountBindingsWritable = false;
 	UPROPERTY(Transient) TObjectPtr<UAcUiButton> ImportKeymapButton;

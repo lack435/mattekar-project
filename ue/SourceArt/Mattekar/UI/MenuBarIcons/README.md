@@ -5,7 +5,8 @@ The MIT-licensed, project-authored white-on-transparent glyphs of the HUD menu b
 pane with a four-way move arrow) and System (the Mask M monogram), and the combat stance
 button's four states (#7432): StancePeace (a dove), StanceMelee (crossed swords), StanceMissile
 (a bow) and StanceMagic (an open hand under a spark); and Examine (a magnifier), the target
-frame's Examine button (#7487), drawn at 24 layout units.
+frame's Examine button (#7487), drawn at 24 layout units; and Chevron (a bold caret pointing down),
+the target frame's Details tab (#7751), turned up while the Details show.
 They are promoted from the `menu-bar-icons` source in mattekar-art-lab; `provenance.json`
 records their source routing, revision and SHA-256 digests, and
 `python -m tools.interface_art.menu_bar_icons` checks the bytes against it. Editable

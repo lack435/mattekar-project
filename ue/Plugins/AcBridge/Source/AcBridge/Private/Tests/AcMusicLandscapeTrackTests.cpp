@@ -7,8 +7,9 @@
 #include "Misc/AutomationTest.h"
 
 // Grassland's and Highlands' pieces take turns between their approved score and two alternate
-// tracks (Music card 104), as do the generic dungeon's and the hive's (Music card 105); the three
-// town cultures' between their approved theme and three more (Music card 109).
+// tracks, Forest's between its approved score and four alternates (Music card 104), the generic
+// dungeon's and the hive's between three tracks and Citadel's between four (Music card 105), and
+// the three town cultures' between their approved theme and three more (Music card 109).
 namespace
 {
 	struct FAcRotatingScore
@@ -24,8 +25,10 @@ static constexpr FAcRotatingScore AcRotatingScores[] =
 {
 	{EAcMusicBiome::Grassland, EAcMusicInterior::Dungeon, EAcMusicRotation::Grassland, EAcMusicRegion::Biome},
 	{EAcMusicBiome::Highlands, EAcMusicInterior::Dungeon, EAcMusicRotation::Highlands, EAcMusicRegion::Biome},
+	{EAcMusicBiome::Forest, EAcMusicInterior::Dungeon, EAcMusicRotation::Forest, EAcMusicRegion::Biome},
 	{EAcMusicBiome::Interior, EAcMusicInterior::Dungeon, EAcMusicRotation::StoneBelow, EAcMusicRegion::Biome},
 	{EAcMusicBiome::Interior, EAcMusicInterior::Hive, EAcMusicRotation::ResinDark, EAcMusicRegion::Biome},
+	{EAcMusicBiome::Interior, EAcMusicInterior::Citadel, EAcMusicRotation::Citadel, EAcMusicRegion::Biome},
 	{EAcMusicBiome::Grassland, EAcMusicInterior::Dungeon, EAcMusicRotation::Aluvian, EAcMusicRegion::Aluvian},
 	{EAcMusicBiome::Grassland, EAcMusicInterior::Dungeon, EAcMusicRotation::Sho, EAcMusicRegion::Sho},
 	{EAcMusicBiome::Desert, EAcMusicInterior::Dungeon, EAcMusicRotation::Gharundim, EAcMusicRegion::Gharundim}
@@ -63,7 +66,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcMusicLandscapeTrackTurnsTest,
 
 bool FAcMusicLandscapeTrackTurnsTest::RunTest(const FString&)
 {
-	for (const int32 Count : {AcRegionThemes, AcMaxRotationTracks})
+	for (const int32 Count : {AcRegionThemes, 4, AcMaxRotationTracks})
 	{
 		for (const uint32 Seed : {1u, 7u, 123456789u})
 		{
@@ -157,12 +160,21 @@ bool FAcMusicLandscapeTrackGridTest::RunTest(const FString&)
 		{EAcMusicBiome::Highlands, Dungeon, NoTown, 0, 6, 8, 80, 50},
 		{EAcMusicBiome::Highlands, Dungeon, NoTown, 1, 6, 8, 56, 55},
 		{EAcMusicBiome::Highlands, Dungeon, NoTown, 2, 6, 8, 92, 50},
+		{EAcMusicBiome::Forest, Dungeon, NoTown, 0, 6, 8, 80, 50},
+		{EAcMusicBiome::Forest, Dungeon, NoTown, 1, 3, 4, 60, 55},
+		{EAcMusicBiome::Forest, Dungeon, NoTown, 2, 4, 4, 62, 50},
+		{EAcMusicBiome::Forest, Dungeon, NoTown, 3, 4, 4, 104, 50},
+		{EAcMusicBiome::Forest, Dungeon, NoTown, 4, 6, 8, 96, 50},
 		{EAcMusicBiome::Interior, Dungeon, NoTown, 0, 6, 8, 80, 50},
 		{EAcMusicBiome::Interior, Dungeon, NoTown, 1, 3, 4, 56, 50},
 		{EAcMusicBiome::Interior, Dungeon, NoTown, 2, 6, 8, 100, 50},
 		{EAcMusicBiome::Interior, EAcMusicInterior::Hive, NoTown, 0, 6, 8, 80, 50},
 		{EAcMusicBiome::Interior, EAcMusicInterior::Hive, NoTown, 1, 6, 8, 60, 50},
 		{EAcMusicBiome::Interior, EAcMusicInterior::Hive, NoTown, 2, 6, 8, 96, 50},
+		{EAcMusicBiome::Interior, EAcMusicInterior::Citadel, NoTown, 0, 6, 8, 96, 50},
+		{EAcMusicBiome::Interior, EAcMusicInterior::Citadel, NoTown, 1, 3, 4, 60, 50},
+		{EAcMusicBiome::Interior, EAcMusicInterior::Citadel, NoTown, 2, 4, 4, 78, 50},
+		{EAcMusicBiome::Interior, EAcMusicInterior::Citadel, NoTown, 3, 4, 4, 108, 50},
 		// The towns' approved themes keep their own loops; the new tracks walk their own grids.
 		{EAcMusicBiome::Grassland, Dungeon, EAcMusicRegion::Aluvian, 0, 4, 4, 96, 50},
 		{EAcMusicBiome::Grassland, Dungeon, EAcMusicRegion::Aluvian, 1, 4, 4, 66, 50},
@@ -236,7 +248,8 @@ bool FAcMusicLandscapeTrackResumeTest::RunTest(const FString&)
 	Renderer.SetParameters(Score);
 	uint64 After = 0;
 	bool bBack = false;
-	RenderAcLandscapeTrack(Renderer, 2.0f, [&](const FAcMusicDiagnostics& State)
+	// Forest's ForcedTheme 2 ("Quiet spire") has a 3.87 s bar, so allow one full bar to cross the barline back.
+	RenderAcLandscapeTrack(Renderer, 5.0f, [&](const FAcMusicDiagnostics& State)
 	{
 		if (!bBack && State.Biome == EAcMusicBiome::Grassland)
 		{
@@ -269,6 +282,8 @@ bool FAcMusicInteriorTrackEntryTest::RunTest(const FString&)
 	{
 		{MakeAcLandscapeTrackScore(EAcMusicBiome::Interior, -1), MakeAcLandscapeTrackScore(EAcMusicBiome::Forest, -1),
 			EAcMusicRotation::StoneBelow, TEXT("The dungeon")},
+		{MakeAcLandscapeTrackScore(EAcMusicBiome::Interior, -1, EAcMusicInterior::Citadel),
+			MakeAcLandscapeTrackScore(EAcMusicBiome::Forest, -1), EAcMusicRotation::Citadel, TEXT("The citadel")},
 		{MakeAcLandscapeTrackScore(EAcMusicBiome::Grassland, -1, EAcMusicInterior::Dungeon, EAcMusicRegion::Aluvian),
 			MakeAcLandscapeTrackScore(EAcMusicBiome::Grassland, -1), EAcMusicRotation::Aluvian, TEXT("The Aluvian town")}
 	};

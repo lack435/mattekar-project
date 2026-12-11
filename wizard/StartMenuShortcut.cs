@@ -6,14 +6,13 @@ using System.Text;
 namespace ACSetupWizard;
 
 /// <summary>
-/// The per-channel Start-menu shortcut (ADR 0054) in the user's Programs folder starts the
-/// front door with no arguments, which opens Mattekar's own server list. Every committed install of
-/// the player's root writes it again; the uninstaller removes it only while it still starts that
-/// root's front door, so a shortcut the player repointed is never deleted.
+/// The player's Start-menu shortcuts (ADR 0054). Play and Setup use the stable front door.
+/// Each committed install refreshes the links and uninstall only removes its own targets.
 /// </summary>
 public sealed class StartMenuShortcut
 {
     public const string FileName = "Mattekar.lnk";
+    internal const string SetupCommand = "--setup";
 
     private readonly string _folder;
     private readonly string _fileName;
@@ -32,6 +31,8 @@ public sealed class StartMenuShortcut
     internal StartMenuShortcut ForChannel(string channel) => new(_folder, channel);
 
     public string LinkPath => Path.Combine(_folder, _fileName);
+    internal string SetupLinkPath =>
+        Path.Combine(_folder, $"{Path.GetFileNameWithoutExtension(_fileName)} - Setup.lnk");
     internal string SupportLinkPath =>
         Path.Combine(_folder, $"{Path.GetFileNameWithoutExtension(_fileName)} - {SupportLogs.ActionText}.lnk");
 
@@ -69,6 +70,9 @@ public sealed class StartMenuShortcut
     /// Returns what went wrong, or null.</summary>
     public string? TryWrite(string root) => TryWriteLink(() => Write(root));
 
+    internal string? TryWriteSetup(string root) => TryWriteLink(() =>
+        WriteLink(root, SetupLinkPath, FrontDoor(root), SetupCommand, "Open Mattekar Setup"));
+
     internal string? TryWriteSupport(string root, string version, bool onlyIfOwned = false) => TryWriteLink(() =>
     {
         if (!onlyIfOwned || SupportStartsInstall(root))
@@ -95,6 +99,8 @@ public sealed class StartMenuShortcut
 
     /// <summary>The program the shortcut starts, or null when there is no shortcut or it cannot be read.</summary>
     public string? Target() => ReadLink(LinkPath)?.Target;
+
+    internal (string Target, string Arguments)? SetupLink() => ReadLink(SetupLinkPath);
 
     private static (string Target, string Arguments)? ReadLink(string path)
     {
@@ -126,15 +132,27 @@ public sealed class StartMenuShortcut
     /// (or cannot be read) stays. Returns whether it was removed.</summary>
     public bool RemoveFor(string root)
     {
-        string? target = Target();
-        if (target is null
-            || !string.Equals(Uninstaller.FullRoot(target), FrontDoor(root), StringComparison.OrdinalIgnoreCase))
+        if (!StartsFrontDoor(Target(), root))
         {
             return false;
         }
         File.Delete(LinkPath);
         return true;
     }
+
+    internal bool RemoveSetupFor(string root)
+    {
+        if (SetupLink() is not { } shortcut || shortcut.Arguments != SetupCommand
+            || !StartsFrontDoor(shortcut.Target, root))
+        {
+            return false;
+        }
+        File.Delete(SetupLinkPath);
+        return true;
+    }
+
+    private static bool StartsFrontDoor(string? target, string root) => target is not null
+        && string.Equals(Uninstaller.FullRoot(target), FrontDoor(root), StringComparison.OrdinalIgnoreCase);
 
     internal bool RemoveSupportFor(string root)
     {

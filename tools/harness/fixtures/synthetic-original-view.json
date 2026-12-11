@@ -878,7 +878,7 @@
     }
   ],
   "max_objects": 8192,
-        "protocol_version": 198,
+        "protocol_version": 199,
   "purpose": "synthetic full-channel fixture with character, pre-world, item shortcut, plus zeroed v80 link-status and v81-v84 crafting tails",
   "schema": "mattekar.ac1bridge.frames.v2",
   "schema_version": 2

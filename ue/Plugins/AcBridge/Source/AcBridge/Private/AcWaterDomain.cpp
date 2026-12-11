@@ -125,6 +125,8 @@ void UAcWaterDomain::Deinitialize()
 	ContactDemandLease = {};
 	InteractionField.Reset();
 	PlayerWadingWake.Reset();
+	LastMpcWakeCollection.Reset();
+	LastMpcWakeValues.Reset();
 	WaterWakeGate = 0.0f;
 	WaterRingGate = 0.0f;
 	ForceUnderwaterOff();
@@ -545,6 +547,8 @@ void UAcWaterDomain::UpdateInteractionField(float Dt)
 		WaterWakeGate = 0.0f;
 		WaterRingGate = 0.0f;
 		PlayerWadingWake.Reset();
+	LastMpcWakeCollection.Reset();
+	LastMpcWakeValues.Reset();
 		return;
 	}
 	const FAcEnvironmentPresentationState& Environment =

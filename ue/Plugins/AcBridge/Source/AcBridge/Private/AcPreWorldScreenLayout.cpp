@@ -53,6 +53,7 @@
 #include "AcUiPresentation.h"
 #include "Kit/AcUiButton.h"
 #include "Kit/AcUiCheckBox.h"
+#include "Kit/AcUiKitMetrics.h"
 #include "Kit/AcUiKitStyle.h"
 #include "Kit/AcUiPage.h"
 #include "Kit/AcUiTabStrip.h"
@@ -579,7 +580,8 @@ void UAcPreWorldScreen::BuildRosterActions(UVerticalBox* ControlsColumn)
 		"Run your Decal plugins when you enter the world. The choice is saved for later logins."));
 	UVerticalBoxSlot* DecalSlot = ControlsColumn->AddChildToVerticalBox(LoadDecalCheck);
 	DecalSlot->SetHorizontalAlignment(HAlign_Left);
-	DecalSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 10.0f));
+	// In by its focus edge's outset: the edge is drawn outside the box, and the column clips at its own edge.
+	DecalSlot->SetPadding(FMargin(AcUiKitMetrics::ShellFocusOutset, 0.0f, 0.0f, 10.0f));
 
 	UHorizontalBox* Actions =
 		WidgetTree->ConstructWidget<UHorizontalBox>(

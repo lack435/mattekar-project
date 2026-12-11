@@ -1,7 +1,7 @@
-// Issue #1581: UAcWaterDomain's player wading wake. Samples the player body from the ADR 0029
-// contact frame and the authored waterline over it from the spatial service each frame into
-// FAcWaterWadingWakeV1; UpdateDedicatedSurfaceResponseBindings shades it into the dedicated water
-// MIDs near the player (AcWaterWake.ush). Split out of AcWaterDomain.cpp.
+// Issue #1581 / #7739: UAcWaterDomain's player wading wake. Samples the player body from the
+// ADR 0029 contact frame and the authored waterline over it from the spatial service each frame
+// into FAcWaterWadingWakeV1; UpdateDedicatedSurfaceResponseBindings writes it into MPC_AcWeather
+// so M_AcWaterSurface and M_AcTerrainSplat share it (AcWaterWake.ush). Split out of AcWaterDomain.cpp.
 
 #include "AcWaterDomain.h"
 

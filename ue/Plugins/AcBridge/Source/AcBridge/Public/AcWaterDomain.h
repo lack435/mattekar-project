@@ -317,12 +317,11 @@ private:
 	// environment generations into each committed handle; a full pass binds each region.
 	void RefreshSteadySurfaceResponseHandles(const FAcEnvironmentPresentationState& Environment);
 	void BindDedicatedSurfaceRegion(
-		uint32 Landblock, FStagedLandblock& Staged, AActor& Actor, bool bNearWake,
+		FStagedLandblock& Staged, AActor& Actor,
 		const FAcEnvironmentPresentationState& Environment,
 		const AcWaterDomainInternal::FAcWaterResponseInputsV1& Inputs,
 		const TArray<FAcWaterFieldStampV1>& AllStamps, const FVector& OriginCm,
-		float SpecularOverride, float RoughnessOverride, const TArray<FLinearColor>& WakeValues,
-		TSet<uint32>& OutNextWakeBoundLandblocks);
+		float SpecularOverride, float RoughnessOverride);
 	// Runtime cardinal neighbor ownership, masked to committed neighbors of the same body.
 	FLinearColor ComputeSameBodyNeighborOwners(const FStagedLandblock& Staged) const;
 	// Write the parameters whose desired value moved since the applied binding to each MID.
@@ -425,6 +424,11 @@ private:
 	int32 LastPumpFailedCount = -1;
 	/** Bumped when a dedicated surface commits or releases (the neighbor-owner taper inputs). */
 	uint64 StagedSurfaceRevision = 1;
+	/** Issue #7686: integrated wind drift phase written into MPC_AcWeather.WaterSurfaceWind.zw so
+	 *  ramping wind strength or direction accelerates/decelerates smoothly with zero phase jump. */
+	FVector2D AccumulatedWindDrift = FVector2D::ZeroVector;
+	double LastWindDriftClock = 0.0;
+	bool bWindDriftClockValid = false;
 	bool bBindInputsValid = false;
 	float LastBindRainIntensity = 0.0f;
 	float LastBindExposure = 0.0f;
@@ -438,11 +442,11 @@ private:
 	uint64 LastBindStagedSurfaceRevision = 0;
 	int32 LastBindStagedCount = -1;
 	bool bLastBindHadStamps = true;
-	bool bLastBindHadWadingWake = true;
-	/** Issue #1581: the wake values last bound (body, motion, shape, crumbs) and the regions that
-	 *  carry them, so an unchanged wake skips the pass and a wake-only pass skips far regions. */
-	TArray<FLinearColor> LastBindWakeValues;
-	TSet<uint32> WakeBoundLandblocks;
+	/** Issue #1581 / #7739: the wading wake values last written to MPC_AcWeather (body, motion,
+	 *  shape, crumbs), so unchanged frames skip MPC writes while both M_AcWaterSurface and
+	 *  M_AcTerrainSplat read the exact same shallow-to-deep player wake. */
+	TWeakObjectPtr<class UMaterialParameterCollectionInstance> LastMpcWakeCollection;
+	TArray<FLinearColor> LastMpcWakeValues;
 	/** Issue #1268: the fast path no longer walks every region. The surface revision (bumped at
 	 *  every MID lifecycle site: prepare, commit, release) stands in for the per-region MID check,
 	 *  and SurfaceResponse's cursor-window revision for the per-region rain cursor query. The

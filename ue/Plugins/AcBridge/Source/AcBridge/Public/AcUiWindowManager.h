@@ -785,6 +785,10 @@ public:
 	bool GetSpellFilters(TArray<int32>& OutHiddenSchools, TArray<int32>& OutHiddenLevels) const;
 	/** The player's Spellbook filter change; not recorded while a tooling op runs (FAcUiToolingLayoutScope). */
 	void RecordSpellFilters(TConstArrayView<int32> HiddenSchools, TConstArrayView<int32> HiddenLevels);
+	/** #7752: a panel entry's option string (`panels.<Id>.options.<Key>`). False when absent or not a string. */
+	bool GetPanelOption(FName Id, const FString& Key, FString& OutValue) const;
+	/** #7752: record a panel option (empty Value removes it); not recorded while a tooling op runs. */
+	void RecordPanelOption(FName Id, const FString& Key, const FString& Value);
 	/** #2590: the active character's spell bar mode (the `ActionBar` entry's `spellBarMode`); Single when inactive. */
 	EAcSpellBarMode GetSpellBarMode() const;
 	/**

@@ -15,6 +15,11 @@
 #include "AcWorldNameQuery.h"
 #include "AcUiWindowManager.h"
 #include "Blueprint/WidgetTree.h"
+#include "Components/Image.h"
+#include "Components/ScrollBox.h"
+#include "Components/TextBlock.h"
+#include "Kit/AcUiButton.h"
+#include "Kit/AcUiKitGlyphs.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
@@ -570,14 +575,15 @@ bool FAcTargetHudItemExamineLinesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("its damage range and type"), Damage != nullptr && Damage->Value.ToString() == TEXT("15-30, slashing"));
 	TestFalse(TEXT("no armor at armor level 0"), HasSection(Lines, TEXT("Armor")));
 	TestTrue(TEXT("a Spells section"), HasSection(Lines, TEXT("Spells")));
-	TestTrue(TEXT("each spell's description under it (full detail)"), Text.Contains(TEXT("Increases a weapon's damage.")));
+	TestTrue(TEXT("each spell's description (full detail)"), Text.Contains(TEXT("Increases a weapon's damage.")));
 	const FAcUiRichTooltipLine* Mana = FindRow(Lines, TEXT("Mana"));
 	TestTrue(TEXT("its mana"), Mana != nullptr && Mana->Value.ToString() == TEXT("1,200 / 2,000"));
 	TestTrue(TEXT("a Requirements section"), HasSection(Lines, TEXT("Requirements")));
 	const FAcUiRichTooltipLine* Wield = FindRow(Lines, TEXT("Wield"));
 	TestTrue(TEXT("its wield requirement"), Wield != nullptr && Wield->Value.ToString() == TEXT("Level 100"));
 	TestTrue(TEXT("its rarer properties"), Text.Contains(TEXT("Retained")));
-	TestTrue(TEXT("its description, last"), Text.EndsWith(TEXT("Forged in the deep halls.")));
+	TestTrue(TEXT("its description, then the spell descriptions last (#7751)"),
+		Text.EndsWith(TEXT("Forged in the deep halls.\nSpell descriptions\nBlood Drinker VI\nIncreases a weapon's damage.")));
 	TestFalse(TEXT("no name line (the frame's title says it)"), Text.Contains(TEXT("Name:")));
 
 	// A creature's record never reads as an item's: its Creature section stays.
@@ -602,6 +608,105 @@ bool FAcTargetHudItemExamineLinesTest::RunTest(const FString& Parameters)
 	Typed.ItemType = 0x10;
 	TestNull(TEXT("a creature by its item type shows no item lines"),
 		FindRow(AcTargetAppraisalContent::Build(Typed, &CreatureRecord, MagicDomain->GetModel()), TEXT("Wield")));
+	return true;
+}
+
+// #7751: a suit piece's spells at a glance. Every spell by name right after the value and make, before the armor
+// table; the descriptions where Settings' Examine Spell Descriptions puts them.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcTargetHudSpellsAtAGlanceTest,
+	"Mattekar.UI.TargetHud.SpellsAtAGlance",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcTargetHudSpellsAtAGlanceTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcTargetHudTests;
+	FAcUiAppraisal Helm = Appraised(0x80000031);
+	Helm.bHasValue = true;
+	Helm.Value = 9000;
+	Helm.bHasArmorLevel = true;
+	Helm.ArmorLevel = 440;
+	Helm.bHasArmor = true;
+	Helm.ArmorMods = {1.2f, 1.5f, 1.2f, 0.6f, 0.6f, 0.8f, 0.6f, 0.6f};
+
+	// Ten spells, more than the Inventory tooltip names, and one enchantment on it.
+	UAcMagicDomain* MagicDomain = FAcUiModelTestAccess::MakeMagicDomain();
+	TArray<FAcMagicSpellValue> Catalog;
+	FAcUiInventoryDetail Record;
+	Record.Iid = Helm.Iid;
+	Record.State = EAcUiInventoryDetailState::Known;
+	Record.MagicState = static_cast<int32>(AC_ITEM_DETAIL_KNOWN);
+	Record.Values.SetNumZeroed(AC_ITEM_DETAIL_VALUE_COUNT);
+	Record.Extras.Examine.Present = AC_ITEM_EXAMINE_DESCRIPTION;
+	Record.Extras.Examine.Description = TEXT("Once worn by a warrior.");
+	for (int32 Index = 0; Index < 10; ++Index)
+	{
+		FAcMagicSpellValue Spell;
+		Spell.SpellId = 0x0400 + Index;
+		Spell.Name = FString::Printf(TEXT("Bane %d"), Index);
+		Spell.Description = FString::Printf(TEXT("Bane %d protects."), Index);
+		Spell.bHelpful = true;
+		Catalog.Add(Spell);
+		Record.Spells.Add(Spell.SpellId);
+	}
+	FAcMagicSpellValue Armor;
+	Armor.SpellId = 0x0500;
+	Armor.Name = TEXT("Impenetrability VI");
+	Armor.Description = TEXT("Improves armor.");
+	Armor.bHelpful = true;
+	Catalog.Add(Armor);
+	Record.Spells.Add(0x80000000 | Armor.SpellId);
+	FAcUiModelTestAccess::SetMagic(*MagicDomain->GetModel(), Catalog);
+
+	const auto BuildWith = [&](EAcExamineSpellDescriptions Descriptions)
+	{
+		return AcTargetAppraisalContent::Build(Helm, &Record, MagicDomain->GetModel(), nullptr, nullptr,
+			AcTargetAppraisalContent::EStyle::TargetDetails, Descriptions);
+	};
+	const auto IndexOf = [](const FAcUiRichTooltipContent& Content, const FString& Words)
+	{
+		return Content.Lines.IndexOfByPredicate([&Words](const FAcUiRichTooltipLine& Line)
+		{
+			return Line.Text.ToString() == Words;
+		});
+	};
+
+	// At the End (the default): one line a spell, all ten, then the enchantment, then the armor table.
+	const FAcUiRichTooltipContent AtEnd = AcTargetAppraisalContent::Build(Helm, &Record, MagicDomain->GetModel());
+	TestTrue(TEXT("At the End is the default"), AtEnd == BuildWith(EAcExamineSpellDescriptions::AtEnd));
+	const int32 Spells = IndexOf(AtEnd, TEXT("Spells"));
+	const int32 FirstSpell = IndexOf(AtEnd, TEXT("Bane 0"));
+	const int32 LastSpell = IndexOf(AtEnd, TEXT("Bane 9"));
+	const int32 Enchantments = IndexOf(AtEnd, TEXT("Enchantments"));
+	const int32 ArmorSection = IndexOf(AtEnd, TEXT("Armor"));
+	TestTrue(TEXT("the value first"), IndexOf(AtEnd, TEXT("Value")) != INDEX_NONE && IndexOf(AtEnd, TEXT("Value")) < Spells);
+	TestTrue(TEXT("every spell listed, a line each, right under its heading"),
+		Spells != INDEX_NONE && FirstSpell == Spells + 1 && LastSpell == FirstSpell + 9);
+	TestFalse(TEXT("no and-more note"), AtEnd.ToText().ToString().Contains(TEXT("more")));
+	TestTrue(TEXT("the enchantment on it, then the armor table, after the spells"),
+		LastSpell < Enchantments && Enchantments < ArmorSection);
+	const int32 DescriptionsSection = IndexOf(AtEnd, TEXT("Spell descriptions"));
+	TestTrue(TEXT("the descriptions after everything else, the item's own"),
+		DescriptionsSection > IndexOf(AtEnd, TEXT("Once worn by a warrior.")));
+	const int32 FirstDescribed = IndexOf(AtEnd, TEXT("Bane 0 protects."));
+	TestTrue(TEXT("each description under its spell's name"), FirstDescribed > DescriptionsSection &&
+		AtEnd.Lines[FirstDescribed - 1].Text.ToString() == TEXT("Bane 0"));
+	TestTrue(TEXT("the enchantment's description last"),
+		AtEnd.ToText().ToString().EndsWith(TEXT("Impenetrability VI\nImproves armor.")));
+
+	// Under Each Spell: each description follows its row, and no separate group.
+	const FAcUiRichTooltipContent Under = BuildWith(EAcExamineSpellDescriptions::UnderEachSpell);
+	const int32 UnderSpell = IndexOf(Under, TEXT("Bane 3"));
+	TestTrue(TEXT("a description right under its spell"), UnderSpell != INDEX_NONE &&
+		Under.Lines.IsValidIndex(UnderSpell + 1) && Under.Lines[UnderSpell + 1].Text.ToString() == TEXT("Bane 3 protects."));
+	TestEqual(TEXT("no separate group"), IndexOf(Under, TEXT("Spell descriptions")), INDEX_NONE);
+	TestTrue(TEXT("the spells still before the armor table"), IndexOf(Under, TEXT("Spells")) < IndexOf(Under, TEXT("Armor")));
+
+	// Off: the list alone.
+	const FString Off = BuildWith(EAcExamineSpellDescriptions::Off).ToText().ToString();
+	TestFalse(TEXT("no descriptions"), Off.Contains(TEXT("protects.")) || Off.Contains(TEXT("Improves armor.")));
+	TestFalse(TEXT("no separate group"), Off.Contains(TEXT("Spell descriptions")));
+	TestTrue(TEXT("every spell still named"), Off.Contains(TEXT("Bane 9")));
 	return true;
 }
 
@@ -733,9 +838,20 @@ bool FAcTargetHudExamineOpensDetailsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the answer's lines replace the wait"), Hud->GetDetailsContent().ToText().ToString().Contains(TEXT("Value")));
 	TestTrue(TEXT("still shown"), Shown());
 
+	// #7751: the same object's refresh keeps where the player scrolled; another object's lines start at the top.
+	UScrollBox* Scroll = Cast<UScrollBox>(Hud->WidgetTree->FindWidget(TEXT("TargetDetailsScroll")));
+	if (TestNotNull(TEXT("the Details scroll"), Scroll))
+	{
+		Scroll->SetScrollOffset(80.0f);
+		Sword.Value = 1600;
+		FAcUiModelTestAccess::ReceiveAppraisal(*Model, Sword);
+		TestEqual(TEXT("a refresh of the same object keeps the scroll"), Scroll->GetScrollOffset(), 80.0f);
+	}
+
 	// #7487: open, they stay open and follow the selection: the new target is examined at once.
 	FAcUiModelTestAccess::ChangeSelection(*Model, Selected(DrudgeIid + 10));
 	TestTrue(TEXT("another selection keeps them shown"), Shown());
+	TestTrue(TEXT("and starts them at the top (#7751)"), Scroll && Scroll->GetScrollOffset() == 0.0f);
 	TestEqual(TEXT("waiting for the new target's answer"), Hud->GetDetailsContent().ToText().ToString(),
 		FString(TEXT("Appraising...")));
 	FAcUiAppraisal Other = Appraised(DrudgeIid + 10);
@@ -1024,6 +1140,142 @@ bool FAcUiSettleTargetHudTest::RunTest(const FString& Parameters)
 	FAcUiModelTestAccess::ChangeSelection(*Model, Hurt);
 	PaintHudLayoutTestViewport(Viewport, FIntPoint(1920, 1080));
 	TestEqual(TEXT("a health push runs no settle pass"), Hud->GetLayoutSettleCountForVerification(), Settles);
+	return true;
+}
+
+// #7751: the disclosure tab, a drawer pull at the seam between the frame and the Details: an arrow down while they are
+// folded, up while they show; its click opens them as Examine does and folds them while they show. The Details plate has
+// no close of its own, and the tab stays put whether they show, hanging across the frame's bottom edge while they fold.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcTargetHudDetailsToggleTest,
+	"Mattekar.UI.TargetHud.DetailsToggle",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcTargetHudDetailsToggleTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcTargetHudTests;
+	constexpr int64 HelmIid = 0x80000014;
+	FHudLayoutTestViewport Viewport;
+	UAcUiModel* Model = NewObject<UAcUiModel>();
+	UAcUiInventoryModel* Inventory = NewObject<UAcUiInventoryModel>();
+	UAcMagicDomain* MagicDomain = FAcUiModelTestAccess::MakeMagicDomain();
+	UAcTargetHudWidget* Hud = CreateWidget<UAcTargetHudWidget>(Viewport.World, UAcTargetHudWidget::StaticClass());
+	if (!TestNotNull(TEXT("the target frame is created"), Hud))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { Hud->RemoveFromParent(); };
+	NewObject<UAcUiWindowManager>()->Present(Hud);
+	FAcTargetHudWidgetTestAccess::BindModels(*Hud, *Model, *Inventory, *MagicDomain->GetModel());
+	UAcUiButton* Toggle = Cast<UAcUiButton>(Hud->WidgetTree->FindWidget(TEXT("TargetDetailsToggle")));
+	if (!TestNotNull(TEXT("the frame has the disclosure tab"), Toggle))
+	{
+		return false;
+	}
+	TestNull(TEXT("the Details plate has no close of its own"), Hud->WidgetTree->FindWidget(TEXT("TargetDetailsClose")));
+	const UWidget* Plate = Hud->WidgetTree->FindWidget(TEXT("TargetDetailsPlate"));
+	if (!TestNotNull(TEXT("the Details plate is built"), Plate))
+	{
+		return false;
+	}
+	const auto Shown = [Plate]() { return Plate->GetVisibility() != ESlateVisibility::Collapsed; };
+	// The tab's arrow: the drawn chevron (pointing down, turned half a turn to point up), or without its texture the
+	// stepper's text arrows turned a quarter (> down, < up).
+	const auto Arrow = [Toggle]()
+	{
+		if (const UImage* Chevron = Toggle->GetLabelImage())
+		{
+			const float Angle = Chevron->GetRenderTransform().Angle;
+			return FMath::IsNearlyEqual(Angle, 0.0f) ? FString(TEXT("down"))
+				: FMath::IsNearlyEqual(Angle, 180.0f) ? FString(TEXT("up")) : FString::Printf(TEXT("chevron at %f"), Angle);
+		}
+		const UTextBlock* Label = Toggle->GetLabelText();
+		if (!Label || !FMath::IsNearlyEqual(Label->GetRenderTransform().Angle, AcUiKitGlyphs::StepTurnDegrees))
+		{
+			return FString(TEXT("no arrow"));
+		}
+		const FString Text = Label->GetText().ToString();
+		return Text == TEXT(">") ? FString(TEXT("down")) : Text == TEXT("<") ? FString(TEXT("up")) : Text;
+	};
+	FAcUiModelTestAccess::ChangeSelection(*Model, Selected(HelmIid));
+	FAcUiModelTestAccess::ReceiveAppraisal(*Model, Appraised(HelmIid));
+	TestTrue(TEXT("a selection's arrow is on"), Toggle->GetIsEnabled());
+	TestFalse(TEXT("the Details start folded"), Shown());
+	TestEqual(TEXT("folded, the arrow points down"), Arrow(), FString(TEXT("down")));
+	TestNotNull(TEXT("the tab draws its chevron (T_MenuBar_Chevron), not the text fallback"), Toggle->GetLabelImage());
+
+	Toggle->OnClicked.Broadcast();
+	TestTrue(TEXT("the arrow opens the Details"), Shown());
+	TestEqual(TEXT("open, the arrow points up"), Arrow(), FString(TEXT("up")));
+
+	Toggle->OnClicked.Broadcast();
+	TestFalse(TEXT("the arrow folds them again"), Shown());
+	TestEqual(TEXT("folded again, the arrow points down"), Arrow(), FString(TEXT("down")));
+
+	FAcTargetHudWidgetTestAccess::ClickExamine(*Hud);
+	TestTrue(TEXT("Examine opens them too"), Shown());
+	TestEqual(TEXT("and the arrow follows"), Arrow(), FString(TEXT("up")));
+
+	// Painted: the tab sits centred under the health bar and stays put as the Details open and fold, hanging across the
+	// frame's bottom edge while they fold; a creature's name keeps the header's room beside its level box.
+	if (!FApp::CanEverRender())
+	{
+		AddWarning(TEXT("No renderer: the painted tab check is skipped"));
+		return true;
+	}
+	const auto Paint = [&Viewport]()
+	{
+		for (int32 Pass = 0; Pass < 3; ++Pass)
+		{
+			PaintHudLayoutTestViewport(Viewport, FIntPoint(1920, 1080));
+		}
+	};
+	const UWidget* Header = Hud->WidgetTree->FindWidget(TEXT("TargetHeader"));
+	const UWidget* Name = Hud->WidgetTree->FindWidget(TEXT("TargetName"));
+	const UWidget* Health = Hud->WidgetTree->FindWidget(TEXT("HealthFrame"));
+	const UWidget* FramePlate = Hud->WidgetTree->FindWidget(TEXT("InnerPanel"));
+	if (!TestNotNull(TEXT("the header is built"), Header) || !TestNotNull(TEXT("the name is built"), Name) ||
+		!TestNotNull(TEXT("the health bar is built"), Health) || !TestNotNull(TEXT("the frame's plate is built"), FramePlate))
+	{
+		return false;
+	}
+	const auto Box = [](const UWidget& Widget)
+	{
+		const FGeometry& Geometry = Widget.GetCachedGeometry();
+		const float Scale = FMath::Max(Geometry.Scale, 0.001f);
+		const FVector2f TopLeft(Geometry.GetAbsolutePosition() / Scale);
+		return FBox2f(TopLeft, TopLeft + FVector2f(Geometry.GetAbsoluteSize() / Scale));
+	};
+	constexpr int64 FiunIid = 0x80000015;
+	FAcUiSelection Fiun = Selected(FiunIid);
+	Fiun.Name = TEXT("Shopkeeper Renald the Elder");
+	Fiun.bHealthValid = true;
+	Fiun.HealthFraction = 1.0f;
+	FAcUiModelTestAccess::ChangeSelection(*Model, Fiun);
+	FAcUiAppraisal FiunAppraisal = Appraised(FiunIid);
+	FiunAppraisal.bHasCreature = true;
+	FiunAppraisal.bHasLevel = true;
+	FiunAppraisal.Level = 5;
+	FAcUiModelTestAccess::ReceiveAppraisal(*Model, FiunAppraisal);
+	Paint();
+	TestTrue(TEXT("the Details show for the new selection"), Shown());
+	const FBox2f OpenTab = Box(*Toggle);
+	TestTrue(TEXT("the tab is under the health bar"), OpenTab.Min.Y >= Box(*Health).Max.Y - 0.5f);
+	TestTrue(TEXT("the tab is centred on the header"),
+		FMath::IsNearlyEqual(OpenTab.GetCenter().X, Box(*Header).GetCenter().X, 1.0f));
+	TestTrue(TEXT("the tab is a small pull, not a bar"), OpenTab.GetSize().X <= 40.0f);
+	TestTrue(TEXT("a creature's name keeps the header's room"), Box(*Name).GetSize().X >= 180.0f);
+	Toggle->OnClicked.Broadcast();
+	Paint();
+	TestFalse(TEXT("the tab folds the Details"), Shown());
+	const FBox2f FoldedTab = Box(*Toggle);
+	TestTrue(TEXT("the tab stays put as they fold"), FoldedTab.Min.Equals(OpenTab.Min, 0.5f));
+	const float PlateBottom = Box(*FramePlate).Max.Y;
+	TestTrue(TEXT("folded, the tab hangs across the frame's bottom edge"),
+		FoldedTab.Min.Y < PlateBottom - 1.0f && FoldedTab.Max.Y > PlateBottom + 1.0f);
+	const UWidget* FrameBox = Hud->WidgetTree->FindWidget(TEXT("TargetFrame"));
+	TestTrue(TEXT("the frame's box covers the whole tab, so a press on it never reaches the world"),
+		FrameBox && Box(*FrameBox).Max.Y >= FoldedTab.Max.Y - 0.5f);
 	return true;
 }
 

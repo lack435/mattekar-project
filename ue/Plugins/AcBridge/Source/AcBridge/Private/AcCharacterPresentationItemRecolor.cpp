@@ -121,6 +121,12 @@ void UAcCharacterPresentationDomain::ApplyStaticItemRecolors(const AcBridgeFrame
 		{
 			continue;
 		}
+		if (Mirror->HasSwappedStaticMesh(Object.object_id))
+		{
+			// The DAT-built mesh owns its materials. The baked Setup's material slots describe different parts.
+			StaticItemRecolors.Remove(Object.object_id);
+			continue;
+		}
 		const AStaticMeshActor* Actor = Cast<AStaticMeshActor>(Mirror->FindMirroredActor(Object.object_id));
 		UStaticMeshComponent* Component = Actor ? Actor->GetStaticMeshComponent() : nullptr;
 		if (Component == nullptr)

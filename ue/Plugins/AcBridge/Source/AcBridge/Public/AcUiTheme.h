@@ -91,11 +91,11 @@ struct ACBRIDGE_API FAcUiThemeColors
 	/** Warning and destructive-action text. */
 	UPROPERTY() FAcUiThemeColor Warning{TEXT("#f08a4a"), TEXT("#ffa066")};
 	/** Affirmative status. */
-	UPROPERTY() FAcUiThemeColor Positive{TEXT("#8fcf7a"), TEXT("#a8f09a")};
+	UPROPERTY() FAcUiThemeColor Positive{TEXT("#7dea5e"), TEXT("#a8ff8a")};
 	/** Adverse status. */
-	UPROPERTY() FAcUiThemeColor Negative{TEXT("#f07a62"), TEXT("#ff9784")};
+	UPROPERTY() FAcUiThemeColor Negative{TEXT("#ff735c"), TEXT("#ff9784")};
 	/** Informational status and cool highlights. */
-	UPROPERTY() FAcUiThemeColor Info{TEXT("#9cc8e0"), TEXT("#b8e4ff")};
+	UPROPERTY() FAcUiThemeColor Info{TEXT("#8cc8ff"), TEXT("#b8e4ff")};
 	/**
 	 * Selected-state plate behind a selected row or the active tab of a list-and-detail view,
 	 * outlined in selectionEdge, the filled part of a value track, and a control that opens
@@ -416,10 +416,9 @@ struct ACBRIDGE_API FAcUiThemeDamage
 };
 
 /**
- * (12) `window`: each first-party window's own accent (#7636): its title's rule, and in the Colorful
- * style its title and header icon, so a window is told apart at a glance. Every one is color.accent's value in
- * the shipped theme (one horn for every window); a style or overlay gives each its own. At least 3:1 against
- * the panel, and 4.5:1 where the style sets a title in it.
+ * (12) `window`: each first-party window's own accent (#7636): its title's rule, title and header icon, so a
+ * window is told apart at a glance. Classic sets every one to its gold. At least 4.5:1 against the panel, as a
+ * title is set in it.
  */
 USTRUCT()
 struct ACBRIDGE_API FAcUiThemeWindows
@@ -427,19 +426,19 @@ struct ACBRIDGE_API FAcUiThemeWindows
 	GENERATED_BODY()
 
 	/** (12) The Inventory, and the loot, Salvage and trade windows that dock beside it. */
-	UPROPERTY() FAcUiThemeColor Inventory{TEXT("#c9a86a"), TEXT("#f0cf86")};
+	UPROPERTY() FAcUiThemeColor Inventory{TEXT("#e2bd72"), TEXT("#ffd98a")};
 	/** (12) The Character sheet. */
-	UPROPERTY() FAcUiThemeColor Character{TEXT("#c9a86a"), TEXT("#f0cf86")};
+	UPROPERTY() FAcUiThemeColor Character{TEXT("#f2a65a"), TEXT("#ffc28a")};
 	/** (12) Magic: the spellbook and effects. */
-	UPROPERTY() FAcUiThemeColor Magic{TEXT("#c9a86a"), TEXT("#f0cf86")};
+	UPROPERTY() FAcUiThemeColor Magic{TEXT("#8cb4ff"), TEXT("#b0ccff")};
 	/** (12) Social: fellowship, allegiance, friends. */
-	UPROPERTY() FAcUiThemeColor Social{TEXT("#c9a86a"), TEXT("#f0cf86")};
+	UPROPERTY() FAcUiThemeColor Social{TEXT("#e8a0c8"), TEXT("#f4c0dc")};
 	/** (12) The Vendor. */
-	UPROPERTY() FAcUiThemeColor Vendor{TEXT("#c9a86a"), TEXT("#f0cf86")};
+	UPROPERTY() FAcUiThemeColor Vendor{TEXT("#e0c860"), TEXT("#f4dc80")};
 	/** (12) The Journal: quests, contracts, notes. */
-	UPROPERTY() FAcUiThemeColor Journal{TEXT("#c9a86a"), TEXT("#f0cf86")};
+	UPROPERTY() FAcUiThemeColor Journal{TEXT("#d8c4a0"), TEXT("#ecdcbc")};
 	/** (12) The Map. */
-	UPROPERTY() FAcUiThemeColor Map{TEXT("#c9a86a"), TEXT("#f0cf86")};
+	UPROPERTY() FAcUiThemeColor Map{TEXT("#7fd0c8"), TEXT("#a0e4dc")};
 };
 
 /** The whole file below its `schema`/`version` header. */
@@ -513,13 +512,12 @@ struct ACBRIDGE_API FAcUiResolvedTheme
 /**
  * #7636: the interface theme the player picks (Settings > Interface > Theme, saved as
  * UMattekarPlayerSettings' UiStyle: its values are persisted, so they never change meaning). Mattekar is the
- * shipped look; Colorful keeps it and adds meaningful colour (its palette in theme.colorful.json); Classic leans
- * toward retail, drawing retail's own window art from the player's DATs where it can (theme.classic.json).
+ * shipped look; Classic leans toward retail, in Mattekar's art in retail's style (theme.classic.json). 1 was
+ * Colorful, folded into Mattekar: a saved 1 reads as Mattekar, and 1 is never reused (ADR 0046).
  */
 enum class EAcUiStyle : uint8
 {
 	Mattekar = 0,
-	Colorful = 1,
 	Classic = 2,
 };
 
@@ -529,18 +527,6 @@ namespace AcUiTheme
 	ACBRIDGE_API EAcUiStyle GetStyle();
 	/** The theme the ac.Ui.Style console variable forces (a developer's capture switch), unset while it is negative. */
 	TOptional<EAcUiStyle> GetForcedStyle();
-	/**
-	 * #7636: whether themes are offered at all: the picker, its first-run offer and world hint, the Settings row, and
-	 * any theme but the shipped look (off, a saved choice is kept and waits). The ac.Ui.Themes console variable: 0
-	 * off, 1 on; negative (the default) is AreThemesOnByDefault for this process's install.
-	 */
-	ACBRIDGE_API bool AreThemesEnabled();
-	/**
-	 * The default while themes are a work in progress (the release runbook's "Risky features behind a switch"): on
-	 * for a build not run from an install (development) and for the test channel, off for beta and stable.
-	 */
-	bool AreThemesOnByDefault(bool bInstalled, const FString& Channel);
-
 	/** The theme file's `schema` string. */
 	inline constexpr const TCHAR* SchemaName = TEXT("mattekar.ui.theme");
 	/** The schema version this build reads; mods gate on it (UAcUiThemeLibrary). */

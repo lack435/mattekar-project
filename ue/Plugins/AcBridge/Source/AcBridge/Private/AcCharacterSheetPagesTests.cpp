@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AcCharacterSheetInternal.h"
 #include "AcCharacterSheetTestAccess.h"
 #include "AcUiPresentation.h"
 #include "AcUiTheme.h"
@@ -55,7 +56,7 @@ bool FAcCharacterSheetPagesKeptTest::RunTest(const FString& Parameters)
 	};
 	const auto ClickTab = [Sheet](EAcCharacterSheetTab Tab)
 	{
-		Sheet->GetWindowFrame()->GetTabStrip()->SelectTab(static_cast<int32>(Tab));
+		Sheet->GetWindowFrame()->GetTabStrip()->SelectTab(AcCharacterSheetPrivate::TabStripIndex(Tab));
 	};
 	const auto FindRow = [Sheet](const TCHAR* Name)
 	{
@@ -84,18 +85,18 @@ bool FAcCharacterSheetPagesKeptTest::RunTest(const FString& Parameters)
 
 	// Every other tab, then Skills again: the page shows as it was left, refreshed by nothing.
 	const uint64 Refreshes = Sheet->GetContentRebuildCount();
-	for (const EAcCharacterSheetTab Tab : {EAcCharacterSheetTab::Summary, EAcCharacterSheetTab::Attributes,
+	for (const EAcCharacterSheetTab Tab : {EAcCharacterSheetTab::Attributes,
 		EAcCharacterSheetTab::Augmentations, EAcCharacterSheetTab::Titles, EAcCharacterSheetTab::Property})
 	{
 		ClickTab(Tab);
 		Paint();
 	}
 	const uint64 OthersBuilt = Sheet->GetContentRebuildCount();
-	ClickTab(EAcCharacterSheetTab::Summary);
+	ClickTab(EAcCharacterSheetTab::Attributes);
 	ClickTab(EAcCharacterSheetTab::Skills);
 	Paint();
 	TestEqual(TEXT("a tab shown again is not refreshed"), Sheet->GetContentRebuildCount(), OthersBuilt);
-	TestTrue(TEXT("each tab not yet shown was built once (Summary was, on open)"), OthersBuilt == Refreshes + 4);
+	TestTrue(TEXT("each tab not yet shown was built once (Attributes was, on open)"), OthersBuilt == Refreshes + 3);
 	ExpectKept(TEXT("Skills shown again"));
 	TestTrue(TEXT("only the shown page is visible"), Access::Content(*Sheet)->IsVisible() &&
 		ArcaneLoreSlate->GetVisibility().IsVisible());
@@ -132,8 +133,9 @@ bool FAcCharacterSheetPagesKeptTest::RunTest(const FString& Parameters)
 	FillCharacter(Model, 165);
 	Paint();
 	ExpectKept(TEXT("a value changed while shown"));
+	// A skill row is its icon, name and value (cells 0, 1 and 2).
 	TestEqual(TEXT("the row shows the new value"), ArcaneLore->GetCellText(2).ToString(), FString(TEXT("165")));
-	ClickTab(EAcCharacterSheetTab::Summary);
+	ClickTab(EAcCharacterSheetTab::Attributes);
 	FillCharacter(Model, 170);
 	Paint();
 	ClickTab(EAcCharacterSheetTab::Skills);
@@ -141,12 +143,12 @@ bool FAcCharacterSheetPagesKeptTest::RunTest(const FString& Parameters)
 	ExpectKept(TEXT("a value changed on another tab"));
 	TestEqual(TEXT("the row shows the value it changed to"), ArcaneLore->GetCellText(2).ToString(),
 		FString(TEXT("170")));
-	TestEqual(TEXT("and its detail"), ArcaneLore->GetCellText(1).ToString(), FString(TEXT("Base 150, buffed +20")));
+	TestEqual(TEXT("in the buffed tone (150 base, buffed +20)"), ArcaneLore->GetCellTone(2), EAcUiTone::Positive);
 	return true;
 }
 
-// #7636: in the Colorful and Classic themes a stat or skill row leads with an icon column (retail's icon, read from
-// the player's DATs); a theme change moves the row's cells with it, and back again, keeping what they say.
+// #7636: in every theme a stat or skill row is retail's icon, name and value (its Remastered icon, else retail's from
+// the player's DATs), and a theme change keeps them there.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCharacterSheetThemeIconsTest,
 	"Mattekar.UI.CharacterSheet.ThemeIconColumn",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -178,36 +180,29 @@ bool FAcCharacterSheetThemeIconsTest::RunTest(const FString& Parameters)
 	};
 	FillCharacter(*Domain->GetModel(), 165);
 	Sheet->SetCharacterSheetOpen(true);
-	Sheet->GetWindowFrame()->GetTabStrip()->SelectTab(static_cast<int32>(EAcCharacterSheetTab::Skills));
+	Sheet->GetWindowFrame()->GetTabStrip()->SelectTab(AcCharacterSheetPrivate::TabStripIndex(EAcCharacterSheetTab::Skills));
 	PaintHudLayoutTestViewport(Viewport, FIntPoint(1920, 1080));
 	UAcUiListRow* ArcaneLore = Cast<UAcUiListRow>(Sheet->WidgetTree->FindWidget(TEXT("CharacterSkillRow14")));
 	if (!TestNotNull(TEXT("the Skills page has its row"), ArcaneLore))
 	{
 		return false;
 	}
-	const FString Name = ArcaneLore->GetCellText(0).ToString();
-	TestEqual(TEXT("Mattekar: the name, detail and value, no icon"), ArcaneLore->GetColumns().Num(), 3);
-	TestEqual(TEXT("Mattekar: the value last"), ArcaneLore->GetCellText(2).ToString(), FString(TEXT("165")));
+	const FString Name = ArcaneLore->GetCellText(1).ToString();
+	TestFalse(TEXT("the name follows the icon"), Name.IsEmpty());
 
-	for (const EAcUiStyle Style : {EAcUiStyle::Colorful, EAcUiStyle::Classic})
+	for (const EAcUiStyle Style : {EAcUiStyle::Mattekar, EAcUiStyle::Classic, EAcUiStyle::Mattekar})
 	{
 		AcUiPresentation::SetUiStyleOverride(Style);
 		PaintHudLayoutTestViewport(Viewport, FIntPoint(1920, 1080));
-		const TCHAR* StyleName = Style == EAcUiStyle::Colorful ? TEXT("Colorful") : TEXT("Classic");
+		const TCHAR* StyleName = Style == EAcUiStyle::Classic ? TEXT("Classic") : TEXT("Mattekar");
 		const TArray<FAcUiListColumn> Columns = ArcaneLore->GetColumns();
 		TestTrue(FString::Printf(TEXT("%s: an icon column leads"), StyleName),
-			Columns.Num() == 4 && Columns[0].Kind == EAcUiCellKind::Icon);
+			Columns.Num() == 3 && Columns[0].Kind == EAcUiCellKind::Icon);
 		TestEqual(FString::Printf(TEXT("%s: the name moves along one"), StyleName),
 			ArcaneLore->GetCellText(1).ToString(), Name);
-		TestEqual(FString::Printf(TEXT("%s: and the value"), StyleName), ArcaneLore->GetCellText(3).ToString(),
+		TestEqual(FString::Printf(TEXT("%s: and the value"), StyleName), ArcaneLore->GetCellText(2).ToString(),
 			FString(TEXT("165")));
 	}
-
-	AcUiPresentation::SetUiStyleOverride(EAcUiStyle::Mattekar);
-	PaintHudLayoutTestViewport(Viewport, FIntPoint(1920, 1080));
-	TestEqual(TEXT("back to Mattekar: no icon column"), ArcaneLore->GetColumns().Num(), 3);
-	TestEqual(TEXT("and the name first again"), ArcaneLore->GetCellText(0).ToString(), Name);
-	TestEqual(TEXT("and the value last"), ArcaneLore->GetCellText(2).ToString(), FString(TEXT("165")));
 	return true;
 }
 

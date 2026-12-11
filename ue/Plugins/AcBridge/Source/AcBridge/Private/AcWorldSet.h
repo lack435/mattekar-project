@@ -4,6 +4,11 @@
 #include "Delegates/Delegate.h"
 #include "Templates/SharedPointer.h"
 
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/Optional.h"
+#include "Templates/UnrealTemplate.h"
+#endif
+
 class FAcBiomeCompactCoverageArtifact;
 class FAcBiomeFamilyDressingArtifact;
 class FAcBiomeGroundFields;
@@ -25,5 +30,17 @@ bool IsRetailWorld();
 FSimpleMulticastDelegate& OnSourceChanged();
 void RefreshSource(const FString& SessionDatDirectory = {});
 FBiomeTiers LoadBiomeTiers(const FString& TierRoot);
+
+#if WITH_DEV_AUTOMATION_TESTS
+// Synthetic placements declare their world for the synchronous presentation checks.
+class FScopedRetailWorldForTest final
+{
+public:
+	explicit FScopedRetailWorldForTest(bool bIsRetail = true);
+
+private:
+	TGuardValue<TOptional<bool>> RetailWorld;
+};
+#endif
 
 }

@@ -119,11 +119,11 @@ the setup players download is a single exe.
 
 ## Bundled music recordings
 
-The original adaptive score uses 1,448 recordings under CC0 1.0, CC BY 4.0 or The Unlicense; see
+The original adaptive score uses 1,472 recordings under CC0 1.0, CC BY 4.0 or The Unlicense; see
 [`ue/SourceArt/Mattekar/Audio/Music/CREDITS.md`](ue/SourceArt/Mattekar/Audio/Music/CREDITS.md)
-for the per-collection credits. 1,423 are CC0: 1,296 from Versilian Studios'
+for the per-collection credits. 1,447 are CC0: 1,302 from Versilian Studios'
 [VSCO 2 Community Edition](https://versilian-studios.com/vsco-community/) and
-[VCSL](https://github.com/sgossner/VCSL), forty-two Spanish classical guitar, button accordion,
+[VCSL](https://github.com/sgossner/VCSL), sixty Spanish classical guitar, button accordion,
 hang, bagpipe-drone and struck-glass notes from [FreePats](https://freepats.zenvoid.org/), eighty-one bigcat cello,
 Sneakybass double-bass, Bear Sax baritone, Osiris piano and war-tuba notes from [Karoryfer Samples](https://www.karoryfer.com/), three oud
 notes by

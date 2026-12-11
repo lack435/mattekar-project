@@ -111,9 +111,9 @@ TConstArrayView<FAcUiPanelDescriptor> AcUiPanels::GetDescriptors()
 		{GAcUiInventoryId, ETier::Window, EZone::WindowBand, EControl::OpenClose, TEXT("ui.inventory"), false, false,
 			FVector2D(484.0, 680.0), FVector2D(400.0, 440.0)},
 		// On the kit since P3-21: it opens at its size before the kit and resizes down to a minimum
-		// its six tabs fit at Text Scale 1.5 (they wrap onto two lines there).
+		// its six tabs fit at Text Scale 1.5 (they wrap there), narrow enough to bring its columns together.
 		{GAcUiCharacterSheetId, ETier::Window, EZone::WindowBand, EControl::OpenClose, TEXT("ui.character_sheet"),
-			false, false, FVector2D(820.0, 640.0), FVector2D(640.0, 460.0)},
+			false, false, FVector2D(820.0, 640.0), FVector2D(540.0, 420.0)},
 		// Magic, Social and Journal are on the kit: each opens at its size and resizes down to it
 		// (Magic's and Social's sizes before the kit; the Journal takes Magic's, for its vellum pages).
 		{TEXT("Magic"), ETier::Window, EZone::WindowBand, EControl::ToggleOnly, TEXT("ui.magic"), false, false,

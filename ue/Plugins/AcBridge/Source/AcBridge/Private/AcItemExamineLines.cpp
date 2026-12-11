@@ -557,7 +557,7 @@ namespace AcItemExamineLines
 			return;
 		}
 		bOutHasDescription = true;
-		if (!Context.bFullDetail)
+		if (!Context.bFullDetail || Context.bOmitDescriptions)
 		{
 			return;
 		}
@@ -567,8 +567,23 @@ namespace AcItemExamineLines
 			return;
 		}
 		const FText Description = FText::FromString(Status.Spell->Description);
-		Block.Content.AddNote(Context.DescriptionLines < 0 ? Description
-			: UAcUiRichTooltip::ShortenNote(Description, Context.DescriptionLines, Context.DescriptionMeasure), EAcUiTone::Muted);
+		const FText Shown = Context.DescriptionLines < 0 ? Description
+			: UAcUiRichTooltip::ShortenNote(Description, Context.DescriptionLines, Context.DescriptionMeasure);
+		if (Context.SeparateDescriptions)
+		{
+			// #7751: away from the list, so the description names the spell it belongs to, in the text colour over its
+			// muted words (a row's label is muted too, and read as one block with them).
+			Context.SeparateDescriptions->AddNote(SpellName(Status), EAcUiTone::Normal);
+			Context.SeparateDescriptions->AddNote(Shown, EAcUiTone::Muted);
+			return;
+		}
+		Block.Content.AddNote(Shown, EAcUiTone::Muted);
+	}
+
+	/** #7751: a count is past a row limit (a negative limit has none). */
+	static bool IsPastRowLimit(int32 Count, int32 Limit)
+	{
+		return Limit >= 0 && Count > Limit;
 	}
 
 	/** Put a section heading over a block that may already hold its break points. */
@@ -627,7 +642,7 @@ namespace AcItemExamineLines
 					{
 						SummaryNames.Add(Name);
 					}
-					if (++OwnCount > MaxSpellRows)
+					if (IsPastRowLimit(++OwnCount, Context.OwnSpellRowLimit))
 					{
 						continue;
 					}
@@ -638,7 +653,7 @@ namespace AcItemExamineLines
 					AddSpellDetail(Context, Status, SpellsBlock, RowIndex, OwnCount - 1, bOutHasDescription, bOutLeftOut);
 					continue;
 				}
-				if (++EnchantmentCount > MaxEnchantmentRows)
+				if (IsPastRowLimit(++EnchantmentCount, Context.EnchantmentRowLimit))
 				{
 					continue;
 				}
@@ -662,14 +677,16 @@ namespace AcItemExamineLines
 					bOutHasDescription, bOutLeftOut);
 			}
 		}
-		if (OwnCount > MaxSpellRows || (bTruncated && EnchantmentCount <= MaxEnchantmentRows))
+		const bool bOwnPastLimit = IsPastRowLimit(OwnCount, Context.OwnSpellRowLimit);
+		const bool bEnchantmentsPastLimit = IsPastRowLimit(EnchantmentCount, Context.EnchantmentRowLimit);
+		if (bOwnPastLimit || (bTruncated && !bEnchantmentsPastLimit))
 		{
-			Spells.AddNote(MoreNote(OwnCount - MaxSpellRows, bTruncated), EAcUiTone::Muted);
+			Spells.AddNote(MoreNote(bOwnPastLimit ? OwnCount - Context.OwnSpellRowLimit : 0, bTruncated), EAcUiTone::Muted);
 		}
-		if (EnchantmentCount > MaxEnchantmentRows)
+		if (bEnchantmentsPastLimit)
 		{
 			// A clipped list may hide more of either kind, so no count is exact then.
-			Enchantments.AddNote(MoreNote(EnchantmentCount - MaxEnchantmentRows, bTruncated), EAcUiTone::Muted);
+			Enchantments.AddNote(MoreNote(EnchantmentCount - Context.EnchantmentRowLimit, bTruncated), EAcUiTone::Muted);
 		}
 		if (Detail.HasValue(AC_ITEM_DETAIL_VALUE_CURRENT_MANA))
 		{

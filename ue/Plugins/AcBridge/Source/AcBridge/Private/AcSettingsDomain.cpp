@@ -677,7 +677,7 @@ void UAcSettingsDomain::ShowThemeHintIfDue(const FAcFrameContextV2& Ctx)
 	// As the first-run prompts: the editor's settings are the developer's, and automation runs unattended.
 	Gate.bAutoOpenAllowed = !GIsEditor && !FApp::IsUnattended();
 	UAcUiModel* UiModel = Subsystem->GetUiModel();
-	if (!UiModel || !AcUiTheme::AreThemesEnabled() || !AcUiThemePicker::ShouldShowHint(Gate))
+	if (!UiModel || !AcUiThemePicker::ShouldShowHint(Gate))
 	{
 		return;
 	}

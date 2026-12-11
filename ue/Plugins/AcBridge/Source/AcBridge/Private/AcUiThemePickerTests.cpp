@@ -48,6 +48,12 @@ bool FAcUiThemePickerGateTest::RunTest(const FString& Parameters)
 	AcUiThemePicker::FHintGate Lobby = Hint;
 	Lobby.bInWorld = false;
 	TestFalse(TEXT("not at character select"), AcUiThemePicker::ShouldShowHint(Lobby));
+	AcUiThemePicker::FHintGate Busy = Hint;
+	Busy.bSettingsIdle = false;
+	TestFalse(TEXT("not over unapplied settings"), AcUiThemePicker::ShouldShowHint(Busy));
+	AcUiThemePicker::FHintGate Unattended = Hint;
+	Unattended.bAutoOpenAllowed = false;
+	TestFalse(TEXT("not in the editor or an unattended run"), AcUiThemePicker::ShouldShowHint(Unattended));
 	return true;
 }
 

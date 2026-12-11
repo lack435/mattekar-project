@@ -789,10 +789,10 @@ bool FAcUiPointerGripDragPlanTest::RunTest(const FString& Parameters)
 		FString(TEXT("grip")));
 	const FVector2D Start = ReadUiPointerTestPair(Planned, TEXT("start_size_units"));
 	const FVector2D Expected = ReadUiPointerTestPair(Planned, TEXT("expected_size_units"));
-	TestTrue(FString::Printf(TEXT("the drag asks for less than the sheet's 640 unit minimum width (from %s)"),
-		*Start.ToString()), Start.X > 0.0 && Start.X - 300.0 < 640.0);
+	TestTrue(FString::Printf(TEXT("the drag asks for less than the sheet's 540 unit minimum width (from %s)"),
+		*Start.ToString()), Start.X > 0.0 && Start.X - 300.0 < 540.0);
 	TestTrue(FString::Printf(TEXT("the plan holds the width at the minimum and follows the height (%s)"),
-		*Expected.ToString()), FMath::IsNearlyEqual(Expected.X, 640.0, 0.05) &&
+		*Expected.ToString()), FMath::IsNearlyEqual(Expected.X, 540.0, 0.05) &&
 		FMath::IsNearlyEqual(Expected.Y, Start.Y - 40.0, 0.05));
 	TestEqual(TEXT("this overlay has no game viewport, so nothing is sent"),
 		ReadUiPointerTestField(Planned, TEXT("reason")), FString(TEXT("no_game_viewport")));

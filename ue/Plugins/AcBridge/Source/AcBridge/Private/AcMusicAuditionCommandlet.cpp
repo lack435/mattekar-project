@@ -52,7 +52,8 @@ static const TCHAR* AcMusicAuditionInstrumentName(EAcMusicSampleInstrument Instr
 		TEXT("WarTuba"), TEXT("CelloSectionHigh"), TEXT("ViolinForte"), TEXT("TenorSaxVibrato"), TEXT("GrandPianoPedalHigh"), TEXT("TomMallet"), TEXT("OcarinaSmall"), TEXT("ContrabassLow"), TEXT("HarpsichordFrench"), TEXT("TrumpetSustain"), TEXT("TubularBells2"),
 		TEXT("BaritoneSax"), TEXT("KalimbaKenya"), TEXT("CongaOpen"), TEXT("KalimbaTanzania"), TEXT("FrameDrumSmall"),
 		TEXT("FolkHarpLow"), TEXT("CelloSectionLow"),
-		TEXT("TomMalletTuned")
+		TEXT("TomMalletTuned"),
+		TEXT("Claps")
 	};
 	static_assert(UE_ARRAY_COUNT(Names) == AcMusicSampleInstrumentCount);
 	return Names[static_cast<int32>(Instrument)];

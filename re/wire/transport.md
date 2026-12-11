@@ -142,7 +142,7 @@ Messages can complete out of order. The first complete blob returns its own
 queue ID and byte array at the same boundary as `Indicator::SendBlobToQueue`
 (`0x54AD60`). The core bounds incomplete reassembly memory and discards it
 when the connection is reset. The core admits at most 4 MiB of incomplete
-payload buffers and 1024 tracked identities per connection.
+payload buffers and 1024 incomplete identities per connection.
 
 For ephemeral blob IDs, bit 63 is the flag, bits 56..60 are the ordering type,
 bits 48..55 and 0..31 form the sequence key, and bits 32..47 are the ordering
@@ -154,9 +154,10 @@ only when it is newer. Together the two decisions can hold back a newer
 fragment if an earlier ephemeral blob is still incomplete. The core uses the
 newer arrival to replace the incomplete older blob. Retail sweeps ephemeral
 arrival records at five-second intervals and expires records older than five
-seconds (`0x54AF30`, `0x54BA40`). The core expires an ephemeral record and
-its incomplete payload together after five seconds of age, measured from
-the first fragment of that stamp.
+seconds (`0x54AF30`, `0x54BA40`). The core expires ephemeral state after five
+seconds measured from the first fragment of that stamp. Completed stamps use
+a separate cache of up to 4096 receipts, evicting the earliest expiry first
+when full, so combat traffic can keep admitting new fragments.
 
 ## Retail local UDP port
 

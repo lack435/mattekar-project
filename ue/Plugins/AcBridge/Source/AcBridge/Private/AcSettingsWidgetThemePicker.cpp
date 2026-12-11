@@ -23,14 +23,9 @@ using AcSettingsWidgetPrivate::SetSettingsAccessibleText;
 
 void UAcSettingsWidget::AddThemeRows()
 {
-	// No row while themes are switched off (ac.Ui.Themes): the shipped look is the only one.
-	if (!AcUiTheme::AreThemesEnabled())
-	{
-		return;
-	}
 	const FText ThemeLabel = NSLOCTEXT("MattekarSettings", "ChooseTheme", "Choose Theme");
 	const FText ThemeDescription = NSLOCTEXT("MattekarSettings", "ChooseThemeDescription",
-		"How the windows look: Mattekar, Colorful or Classic. Pick one to see it on screen, then Apply to keep it.");
+		"How the windows look: Mattekar or Classic. Pick one to see it on screen, then Apply to keep it.");
 	AddVertical(SettingsRows, MakeBody(WidgetTree, TEXT("ChooseThemeDescription"), ThemeDescription, true));
 	ThemeValue = MakeBody(WidgetTree, TEXT("ThemeValue"), FText::GetEmpty());
 	AddVertical(SettingsRows, ThemeValue);
@@ -98,7 +93,7 @@ bool UAcSettingsWidget::CancelThemePicker()
 
 void UAcSettingsWidget::HandleChooseTheme()
 {
-	if (!ThemePicker || BindingCapture.bActive || !AcUiTheme::AreThemesEnabled())
+	if (!ThemePicker || BindingCapture.bActive)
 	{
 		return;
 	}

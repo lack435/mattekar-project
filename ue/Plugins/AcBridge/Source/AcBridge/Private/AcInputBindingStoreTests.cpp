@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AcSettingsModel.h"
 #include "InputCoreTypes.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ConfigCacheIni.h"
@@ -12,20 +13,43 @@ struct FAcInputBindingStoreTestAccess
 	static bool Load(FConfigCacheIni& Config, const FString& Section, const FString& Filename,
 		FAcInputBindingSet& OutBindings, FString& OutWarning)
 	{
-		return FAcInputBindingStore::LoadSection(Config, Section, Filename, EAcInputPreset::Modern, OutBindings,
-			OutWarning);
+		return LoadFromPreset(Config, Section, Filename, EAcInputPreset::Modern, OutBindings, OutWarning);
 	}
 
 	static bool LoadFromPreset(FConfigCacheIni& Config, const FString& Section, const FString& Filename,
 		EAcInputPreset BasePreset, FAcInputBindingSet& OutBindings, FString& OutWarning)
 	{
-		return FAcInputBindingStore::LoadSection(Config, Section, Filename, BasePreset, OutBindings, OutWarning);
+		FAcInputBindingProfiles Profiles;
+		const bool bLoaded = LoadProfiles(Config, Section, Filename, BasePreset, Profiles, OutWarning);
+		OutBindings = Profiles.GetActive();
+		return bLoaded;
+	}
+
+	static bool LoadProfiles(FConfigCacheIni& Config, const FString& Section, const FString& Filename,
+		EAcInputPreset BasePreset, FAcInputBindingProfiles& OutProfiles, FString& OutWarning)
+	{
+		return FAcInputBindingStore::LoadSection(Config, Section, Filename, BasePreset, OutProfiles, OutWarning);
 	}
 
 	static void Stage(FConfigCacheIni& Config, const FString& Section, const FString& Filename,
 		const FAcInputBindingSet& Bindings)
 	{
-		FAcInputBindingStore::StageSection(Config, Section, Filename, Bindings);
+		FAcInputBindingProfiles Profiles(EAcInputPreset::Modern);
+		Profiles.EditActive() = Bindings;
+		StageProfiles(Config, Section, Filename, Profiles);
+	}
+
+	static void StageProfiles(FConfigCacheIni& Config, const FString& Section, const FString& Filename,
+		const FAcInputBindingProfiles& Profiles)
+	{
+		FAcInputBindingStore::StageSection(Config, Section, Filename, Profiles);
+	}
+
+	static void StageLegacy(FConfigCacheIni& Config, const FString& Section, const FString& Filename,
+		int32 Schema, const FAcInputBindingSet& Bindings)
+	{
+		Config.SetInt(*Section, TEXT("SchemaVersion"), Schema, Filename);
+		FAcInputBindingStore::StageBindings(Config, Section, Filename, FString(), Bindings);
 	}
 };
 
@@ -179,11 +203,11 @@ bool FAcInputRemovedActionIgnoredTest::RunTest(const FString& Parameters)
 	FAcInputBindingStoreTestAccess::Stage(Cache, Section, Filename, Bindings);
 	TArray<FString> Lines;
 	Cache.GetSection(*Section, Lines, Filename);
-	TestTrue(TEXT("the save writes the current schema"), Lines.Contains(TEXT("SchemaVersion=5")));
+	TestTrue(TEXT("the save writes the current schema"), Lines.Contains(TEXT("SchemaVersion=6")));
 	TestFalse(TEXT("the save drops the retired map.* keys"), Lines.ContainsByPredicate(
-		[](const FString& Line) { return Line.StartsWith(TEXT("Binding.map.")); }));
+		[](const FString& Line) { return Line.Contains(TEXT("Binding.map.")); }));
 	TestTrue(TEXT("the save keeps the World Map key"), Lines.ContainsByPredicate(
-		[](const FString& Line) { return Line.StartsWith(TEXT("Binding.ui.map.KeyboardMouse.Primary=F10|")); }));
+		[](const FString& Line) { return Line.Contains(TEXT("Binding.ui.map.KeyboardMouse.Primary=F10|")); }));
 	return true;
 }
 
@@ -269,8 +293,7 @@ bool FAcInputOriginalViewToggleMigrationTest::RunTest(const FString& Parameters)
 			*Saved.FindMutable(OtherAction, EAcInputBindingDevice::KeyboardMouse, EAcInputBindingSlot::Primary) =
 				KeyChord(EKeys::F7);
 		}
-		FAcInputBindingStoreTestAccess::Stage(Cache, Section, Filename, Saved);
-		Cache.SetInt(Section, TEXT("SchemaVersion"), 4, Filename);
+		FAcInputBindingStoreTestAccess::StageLegacy(Cache, Section, Filename, 4, Saved);
 	};
 	const auto Slot = [Toggle](const FAcInputBindingSet& Bindings, EAcInputBindingSlot Which)
 	{
@@ -302,6 +325,82 @@ bool FAcInputOriginalViewToggleMigrationTest::RunTest(const FString& Parameters)
 	FAcInputBindingSet Current = Modern;
 	*Current.FindMutable(Toggle, EAcInputBindingDevice::KeyboardMouse, EAcInputBindingSlot::Secondary) = FAcInputChord();
 	TestFalse(TEXT("schema 5 is left as saved"), FAcInputBindingStore::MigrateOriginalViewToggleKey(5, Current));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcInputNamedProfilesRoundTripTest,
+	"Mattekar.Input.Bindings.NamedProfilesRoundTrip",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcInputNamedProfilesRoundTripTest::RunTest(const FString&)
+{
+	using namespace AcInputBindingStoreTests;
+	using FStore = FAcInputBindingStoreTestAccess;
+	const FString Filename(TEXT("NamedProfilesTest.ini"));
+	const FString Section(TEXT("Account.Profiles"));
+	FConfigCacheIni Cache(EConfigCacheType::Temporary);
+	Cache.DisableFileOperations();
+	FConfigFile Empty;
+	Cache.SetFile(Filename, &Empty);
+	const auto SetMapKey = [](FAcInputBindingSet& Bindings, const FKey& Key)
+	{
+		*Bindings.FindMutable(TEXT("ui.map"), EAcInputBindingDevice::KeyboardMouse,
+			EAcInputBindingSlot::Primary) = KeyChord(Key, true);
+	};
+	const auto MapKeyIs = [](const FAcInputBindingSet& Bindings, const FKey& Key)
+	{
+		const FAcInputChord* Map = Bindings.Find(TEXT("ui.map"), EAcInputBindingDevice::KeyboardMouse,
+			EAcInputBindingSlot::Primary);
+		return Map && Map->Equals(KeyChord(Key, true));
+	};
+	FAcInputBindingSet Legacy;
+	Legacy.ResetToDefaults();
+	SetMapKey(Legacy, EKeys::F10);
+	FStore::StageLegacy(Cache, Section, Filename, 5, Legacy);
+	FAcInputBindingProfiles Profiles;
+	FString Warning;
+	TestTrue(TEXT("a legacy profile loads"), FStore::LoadProfiles(Cache, Section, Filename,
+		EAcInputPreset::Classic, Profiles, Warning));
+	TestTrue(TEXT("the player's old bindings stay selected"), Profiles.GetActiveIndex() == 2 &&
+		MapKeyIs(Profiles.GetActive(), EKeys::F10));
+	UAcSettingsModel* Model = NewObject<UAcSettingsModel>();
+	Model->SetBindingProfilesCommitted(MoveTemp(Profiles));
+	Model->SelectDraftBindingProfile(0);
+	Model->EditDraftBindings([&](FAcInputBindingSet& Bindings) { SetMapKey(Bindings, EKeys::F11); });
+	Model->SelectDraftBindingProfile(1);
+	Model->EditDraftBindings([&](FAcInputBindingSet& Bindings) { SetMapKey(Bindings, EKeys::F12); });
+	Model->SelectDraftBindingProfile(0);
+	TestTrue(TEXT("switching back to Modern preserves its draft"), MapKeyIs(Model->GetDraftBindings(), EKeys::F11));
+	Model->SetBindingProfilesCommitted(Model->GetDraftBindingProfiles());
+	Model->EditDraftBindings([&](FAcInputBindingSet& Bindings) { SetMapKey(Bindings, EKeys::F8); });
+	TestFalse(TEXT("Save As cannot overwrite a name, regardless of case"), Model->SaveDraftBindingProfile(TEXT("classic")));
+	TestFalse(TEXT("Save As requires a name"), Model->SaveDraftBindingProfile(TEXT("   ")));
+	TestTrue(TEXT("Save As selects the copy"), Model->SaveDraftBindingProfile(TEXT(" My Modern ")) &&
+		MapKeyIs(Model->GetDraftBindings(), EKeys::F8));
+	FStore::StageProfiles(Cache, Section, Filename, Model->GetDraftBindingProfiles());
+
+	FString SavedIni;
+	Cache.FindConfigFile(Filename)->WriteToString(SavedIni);
+	FConfigFile Reloaded;
+	Reloaded.ProcessInputFileContents(SavedIni, Filename);
+	FConfigCacheIni NewCache(EConfigCacheType::Temporary);
+	NewCache.DisableFileOperations();
+	NewCache.SetFile(Filename, &Reloaded);
+	TestTrue(TEXT("the profile collection reloads without repair"), FStore::LoadProfiles(NewCache, Section, Filename,
+		EAcInputPreset::Modern, Profiles, Warning) && Warning.IsEmpty());
+	TestTrue(TEXT("the named copy is still selected"), Profiles.GetActiveIndex() == 3 &&
+		Profiles.GetDisplayName(3).ToString() == TEXT("My Modern") && MapKeyIs(Profiles.GetActive(), EKeys::F8));
+	TestTrue(TEXT("Modern keeps its previously committed customization"), Profiles.Select(0) &&
+		MapKeyIs(Profiles.GetActive(), EKeys::F11));
+	TestTrue(TEXT("Classic keeps its independent customization"), Profiles.Select(1) &&
+		MapKeyIs(Profiles.GetActive(), EKeys::F12));
+	TestTrue(TEXT("the migrated profile survives the save too"), Profiles.Select(2) &&
+		MapKeyIs(Profiles.GetActive(), EKeys::F10));
+	Model->SetBindingProfilesCommitted(MoveTemp(Profiles));
+	TestTrue(TEXT("a new copy makes the draft dirty"), Model->SaveDraftBindingProfile(TEXT("Discard me")) && Model->IsDirty());
+	Model->RestoreDraft();
+	TestTrue(TEXT("Cancel restores the collection and selection"), !Model->IsDirty() &&
+		Model->GetDraftBindingProfiles().Num() == 4 && MapKeyIs(Model->GetDraftBindings(), EKeys::F10));
 	return true;
 }
 

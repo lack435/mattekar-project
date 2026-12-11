@@ -118,7 +118,8 @@ void UAcObjectMirror::ReconcileMirroredFixture(AActor* Actor, const AcObject& Ob
 		if (UStaticMeshComponent* SMC = SMA->GetStaticMeshComponent())
 		{
 			ReconcileStaticFixtureFlags(*SMC, Obj.flags, CubeMesh.Get(), State);
-			const bool bResting = CanPresentAuthoredFixture(Obj, IsHeld(Obj.object_id), State.bStaticMeshPending, bRecolored);
+			const bool bResting = !State.bHasSwappedStaticGeometry &&
+				CanPresentAuthoredFixture(Obj, IsHeld(Obj.object_id), State.bStaticMeshPending, bRecolored);
 			UAcAuthoredPropComponent::Attach(*SMC, Obj.setup_id, bResting, (Obj.flags & AC_OBJ_NODRAW) != 0,
 				Obj.weenie_class_id, nullptr, NAME_None, Obj.object_id);
 			// A server Torch on its wall burns the wall torch kit, as a placed one does (#4615).
@@ -135,7 +136,7 @@ void UAcObjectMirror::ReconcileMirroredFixture(AActor* Actor, const AcObject& Ob
 			const uint32 Holder = GetHolder(Obj.object_id);
 			UAcItemReplacementComponent::Attach(*SMC, Obj.setup_id,
 				WieldPlacementVariant(Obj.placement_id, Holder != 0).Get(0), (Obj.flags & AC_OBJ_NODRAW) != 0,
-				Holder != 0 && Holder == Pass.Ctx.PlayerGuid);
+				Holder != 0 && Holder == Pass.Ctx.PlayerGuid, !State.bHasSwappedStaticGeometry);
 			// An item on a house hook clears Remastered relief behind it, as a room's hangings do (#3973).
 			UAcWallMountClearanceComponent::AttachHooked(*SMC, Obj, State.bStaticMeshPending, *this);
 			// A camp's bonfire burns in the fire ring kit wherever its camp spawns.

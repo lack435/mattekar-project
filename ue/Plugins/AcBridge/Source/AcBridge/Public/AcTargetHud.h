@@ -15,6 +15,8 @@ class UButton;
 class UWidget;
 class UCanvasPanelSlot;
 class USizeBox;
+class USpacer;
+class UScrollBox;
 class UAcUiButton;
 class UAcUiLevelFrame;
 class UHorizontalBox;
@@ -201,9 +203,14 @@ private:
 	UFUNCTION()
 	void HandleMagicChanged();
 
-	/** #7487: the Details' close glyph closes them. */
-	UFUNCTION()
+	/** #7487: folds the Details (the disclosure tab's click while they show). */
 	void HandleDetailsCloseClicked();
+
+	/** #7751: the disclosure tab opens the Details as Examine does, or folds them while they show. */
+	UFUNCTION()
+	void HandleDetailsToggleClicked();
+	/** #7751: the disclosure tab's glyph and accessible label follow whether the Details are open. */
+	void RefreshDetailsToggle();
 
 	/** #2290: Take has the Inventory ask how many of the selected ground stack. */
 	UFUNCTION()
@@ -269,9 +276,16 @@ private:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> AppraisalDetailsText;
 
-	/** #7487 (native build only): the close glyph in the Details' top-right corner (TargetDetailsClose). */
+	/** #7751 (native build only): the Details' disclosure tab at the seam above them (TargetDetailsToggle) and its box. */
 	UPROPERTY(Transient)
-	TObjectPtr<UAcUiButton> DetailsCloseButton = nullptr;
+	TObjectPtr<UAcUiButton> DetailsToggleButton = nullptr;
+	UPROPERTY(Transient)
+	TObjectPtr<USizeBox> DetailsToggleBox = nullptr;
+	/** The frame's room under its plate for the tab's hanging half while the Details fold (TargetDetailsTabRoom). */
+	UPROPERTY(Transient)
+	TObjectPtr<USpacer> DetailsTabRoom = nullptr;
+	/** The open state the disclosure tab last drew (unset until its first). */
+	TOptional<bool> bShownToggleOpen;
 	/** #7487 (native build only): the Take / Trade row, collapsed while neither is offered. */
 	UPROPERTY(Transient)
 	TObjectPtr<UHorizontalBox> ActionsRow = nullptr;
@@ -279,6 +293,9 @@ private:
 	TObjectPtr<USizeBox> DetailsBox = nullptr;
 	UPROPERTY(Transient)
 	TObjectPtr<UAcUiRichTooltip> DetailsBody = nullptr;
+	/** The Details' scroll box (TargetDetailsScroll): back to its top for another object (#7751). */
+	UPROPERTY(Transient)
+	TObjectPtr<UScrollBox> DetailsScroll = nullptr;
 	UPROPERTY(Transient)
 	TObjectPtr<UBorder> AccentBar = nullptr;
 	/** #2290 (native build only): Take, beside Examine. */
@@ -302,6 +319,11 @@ private:
 	/** Selection currently rendered; appraisal responses are iid-correlated against it. */
 	FAcUiSelection DisplayedSelection;
 	FAcUiRichTooltipContent DetailsContent;
+	/**
+	 * #7751: the object whose lines the Details last showed (0: none). Another object's start at the top, so a suit
+	 * examined piece by piece shows each one's spells; the same object's refresh keeps the player's scroll.
+	 */
+	int64 DetailsShownIid = 0;
 	TOptional<FLinearColor> AccentColor;
 	/** The Details section's session state. */
 	AcTargetHud::FDetailsState DetailsState;

@@ -2,6 +2,7 @@
 
 #include "AcTextStyle.h"
 #include "AcTooltipWidget.h"
+#include "AcUiClassicArt.h"
 #include "AcUiPresentation.h"
 #include "Kit/AcUiKitMetrics.h"
 #include "Kit/AcUiKitStyle.h"
@@ -200,7 +201,13 @@ void UAcUiDropdown::ApplyTheme()
 	const bool bHighContrast = AcUiPresentation::IsHighContrast();
 	SetWidgetStyle(AcUiKitStyle::MakeDropdownStyle(GetWidgetStyle(), bHighContrast));
 	SetItemStyle(AcUiKitStyle::MakeDropdownRowStyle(GetItemStyle(), bHighContrast));
-	SetContentPadding(FMargin(AcUiKitMetrics::DropdownPaddingX, AcUiKitMetrics::DropdownPaddingY));
+	// #7687 Classic: the box is a bar button, whose gold border would crowd the choice; give it a button's room.
+	static constexpr float ClassicExtraX = 6.0f;
+	static constexpr float ClassicExtraY = 3.0f;
+	const bool bClassicBar = AcUiClassicArt::FindBarButton(AcUiClassicArt::EControlState::Normal, false) != nullptr;
+	SetContentPadding(bClassicBar
+		? FMargin(AcUiKitMetrics::DropdownPaddingX + ClassicExtraX, AcUiKitMetrics::DropdownPaddingY + ClassicExtraY)
+		: FMargin(AcUiKitMetrics::DropdownPaddingX, AcUiKitMetrics::DropdownPaddingY));
 	// The shown choice is a generated widget: make it again in the new face and colour.
 	if (GetSelectedIndex() != INDEX_NONE)
 	{

@@ -1,6 +1,8 @@
 #include "AcInventoryDomain.h"
 #include "AcFrameContext.h"
+#include "AcLayoutProfileStore.h"
 #include "AcLocalSettingsScope.h"
+#include "AcUiWindowManager.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -11,6 +13,7 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/Guid.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 
@@ -310,6 +313,114 @@ bool FAcInventoryIconSizeSnapsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a saved file carries the mark"), FFileHelper::LoadFileToString(Saved, *Path) &&
 		FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Saved), Root) && Root.IsValid() &&
 		Root->TryGetNumberField(TEXT("icon_scale"), Scale) && Scale == 2);
+	return true;
+}
+
+// #7752: the shared item icon size lives in the character's layout profile under panels.Inventory.options.icon_size
+// (omitted when Medium), falls back to legacy presentation-v1.json until changed or reset, stays untouched under
+// FAcUiToolingLayoutScope, and follows ResetToGameDefault and Edit HUD Cancel.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcInventorySharedIconSizeLayoutProfileTest,
+	"Mattekar.Inventory.PresentationPreferences.SharedIconSizeLayoutProfile",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcInventorySharedIconSizeLayoutProfileTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	const FString LayoutRoot = FPaths::Combine(FPaths::AutomationTransientDir(), TEXT("InventoryIconSizeLayout"),
+		FGuid::NewGuid().ToString(EGuidFormats::Digits));
+	const FString LegacyScope = TEXT("v2-9400000000000000");
+	const FString LegacyDir = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Inventory"), LegacyScope);
+	IFileManager::Get().DeleteDirectory(*LegacyDir, false, true);
+	ON_SCOPE_EXIT
+	{
+		IFileManager::Get().DeleteDirectory(*LayoutRoot, false, true);
+		IFileManager::Get().DeleteDirectory(*LegacyDir, false, true);
+	};
+
+	FAcLocalAccountScope AccountScope;
+	AccountScope.Token = TEXT("v1-00000000000000dd");
+	AccountScope.bWritable = true;
+	constexpr uint32 CharGid = 0x50000077u;
+
+	UAcUiWindowManager* FirstManager = NewObject<UAcUiWindowManager>();
+	FirstManager->GetLayoutProfiles().SetRoot(LayoutRoot);
+	FirstManager->ActivateLayoutProfile(AccountScope, CharGid);
+	ON_SCOPE_EXIT { FirstManager->GetLayoutProfiles().Deactivate(); };
+
+	UAcInventoryDomain* FirstDomain = NewObject<UAcInventoryDomain>();
+	FirstDomain->BindLayoutWindowManagerForTesting(FirstManager);
+	int32 Notifications = 0;
+	FirstDomain->OnItemIconSizeChanged().AddLambda([&Notifications]() { ++Notifications; });
+	TestEqual(TEXT("default shared icon size is Medium (48)"), FirstDomain->GetItemIconSize(), 48);
+
+	// Tooling scope must never write to the player's layout profile.
+	{
+		FAcUiToolingLayoutScope ToolingScope;
+		FirstDomain->SetItemIconSize(32);
+	}
+	FString OptionValue;
+	TestFalse(TEXT("tooling scope writes no icon_size option"),
+		FirstManager->GetPanelOption(TEXT("Inventory"), TEXT("icon_size"), OptionValue));
+	TestFalse(TEXT("tooling scope queues no layout profile write"),
+		FirstManager->GetLayoutProfiles().HasPendingWrite());
+
+	// A real player choice writes panels.Inventory.options.icon_size and survives reload.
+	FirstDomain->SetItemIconSize(64);
+	TestTrue(TEXT("Large writes icon_size = large"),
+		FirstManager->GetPanelOption(TEXT("Inventory"), TEXT("icon_size"), OptionValue) && OptionValue == TEXT("large"));
+	TestTrue(TEXT("changing size notifies listeners"), Notifications >= 1);
+	TestTrue(TEXT("flush persists the profile"), FirstManager->GetLayoutProfiles().Flush());
+
+	UAcUiWindowManager* ReloadedManager = NewObject<UAcUiWindowManager>();
+	ReloadedManager->GetLayoutProfiles().SetRoot(LayoutRoot);
+	ReloadedManager->ActivateLayoutProfile(AccountScope, CharGid);
+	ON_SCOPE_EXIT { ReloadedManager->GetLayoutProfiles().Deactivate(); };
+	UAcInventoryDomain* ReloadedDomain = NewObject<UAcInventoryDomain>();
+	ReloadedDomain->BindLayoutWindowManagerForTesting(ReloadedManager);
+	TestEqual(TEXT("Large survives a fresh session reload"), ReloadedDomain->GetItemIconSize(), 64);
+
+	// Tooling override changes live size without mutating the layout profile.
+	TestEqual(TEXT("tooling override switches live size to Small (32)"), ReloadedDomain->SetToolingItemIconSize(0), 32);
+	TestTrue(TEXT("layout profile option remains large"),
+		ReloadedManager->GetPanelOption(TEXT("Inventory"), TEXT("icon_size"), OptionValue) && OptionValue == TEXT("large"));
+	TestEqual(TEXT("clearing tooling override restores saved Large (64)"), ReloadedDomain->SetToolingItemIconSize(INDEX_NONE), 64);
+
+	// Edit HUD Cancel reverts an icon size change made during the session.
+	TestTrue(TEXT("begin Edit HUD session"), ReloadedManager->GetLayoutProfiles().BeginEditSession());
+	ReloadedDomain->SetItemIconSize(32);
+	TestEqual(TEXT("session preview updates size to Small (32)"), ReloadedDomain->GetItemIconSize(), 32);
+	TestTrue(TEXT("cancel Edit HUD session"), ReloadedManager->GetLayoutProfiles().CancelEditSession());
+	ReloadedManager->PushLayoutProfile();
+	TestEqual(TEXT("Cancel restores Large (64)"), ReloadedDomain->GetItemIconSize(), 64);
+
+	// Medium omits the option from the profile.
+	ReloadedDomain->SetItemIconSize(48);
+	TestFalse(TEXT("Medium omits icon_size from the layout profile"),
+		ReloadedManager->GetPanelOption(TEXT("Inventory"), TEXT("icon_size"), OptionValue));
+	TestEqual(TEXT("Medium is active"), ReloadedDomain->GetItemIconSize(), 48);
+
+	// Legacy fallback from presentation-v1.json when the layout profile carries no icon_size,
+	// and ResetToGameDefault brings it back to Medium (48).
+	UAcInventoryDomain* LegacyWriter = NewObject<UAcInventoryDomain>();
+	LegacyWriter->ConfigurePresentationScopeForTesting(LegacyScope);
+	LegacyWriter->SetViewPreferences(EAcInventoryView::PhysicalBags, EAcInventorySort::Physical,
+		EAcInventoryFilter::All, false, 64);
+
+	UAcUiWindowManager* LegacyManager = NewObject<UAcUiWindowManager>();
+	LegacyManager->GetLayoutProfiles().SetRoot(LayoutRoot);
+	LegacyManager->ActivateLayoutProfile(AccountScope, 0x50000088u);
+	ON_SCOPE_EXIT { LegacyManager->GetLayoutProfiles().Deactivate(); };
+	UAcInventoryDomain* LegacyDomain = NewObject<UAcInventoryDomain>();
+	LegacyDomain->ConfigurePresentationScopeForTesting(LegacyScope);
+	LegacyDomain->BindLayoutWindowManagerForTesting(LegacyManager);
+	TestEqual(TEXT("legacy presentation-v1.json icon size applies when profile has none"),
+		LegacyDomain->GetItemIconSize(), 64);
+
+	FString ResetError;
+	TestTrue(TEXT("ResetToGameDefault succeeds"), LegacyManager->GetLayoutProfiles().ResetToGameDefault(ResetError));
+	LegacyManager->PushLayoutProfile();
+	TestEqual(TEXT("ResetToGameDefault resets shared icon size back to Medium (48)"),
+		LegacyDomain->GetItemIconSize(), 48);
 	return true;
 }
 

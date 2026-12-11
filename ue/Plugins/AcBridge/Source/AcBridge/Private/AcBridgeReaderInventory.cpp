@@ -413,10 +413,12 @@ bool FAcBridgeReader::DecodeInventorySnapshot(const AcInventorySnapshot& Snapsho
 	const AcInventorySnapshotHeader& Header = Snapshot.header;
 	constexpr uint32 TraitFlags = AC_INVENTORY_SNAPSHOT_HERITAGE_KNOWN |
 		AC_INVENTORY_SNAPSHOT_AETHERIA_KNOWN;
+	constexpr uint32 IdentityFlags = AC_INVENTORY_SNAPSHOT_GENDER_KNOWN |
+		AC_INVENTORY_SNAPSHOT_PLAYER_KILLER_STATUS_KNOWN;
 	constexpr uint32 KnownFlags = AC_INVENTORY_SNAPSHOT_VALID |
 		AC_INVENTORY_SNAPSHOT_COMPLETE | AC_INVENTORY_SNAPSHOT_OVERFLOW |
 		AC_INVENTORY_SNAPSHOT_MALFORMED_GRAPH |
-		AC_INVENTORY_SNAPSHOT_UNSUPPORTED_STATE | TraitFlags;
+		AC_INVENTORY_SNAPSHOT_UNSUPPORTED_STATE | TraitFlags | IdentityFlags;
 	if (Header.schema != AC_INVENTORY_SNAPSHOT_SCHEMA ||
 		Header.byte_size != sizeof(AcInventorySnapshot) ||
 		(Header.flags & ~KnownFlags) != 0u ||
@@ -446,6 +448,13 @@ bool FAcBridgeReader::DecodeInventorySnapshot(const AcInventorySnapshot& Snapsho
 		((Header.flags & TraitFlags) != 0u && (Header.flags & TraitFlags) != TraitFlags) ||
 		((Header.flags & AC_INVENTORY_SNAPSHOT_HERITAGE_KNOWN) != 0u) != (Header.heritage_group != 0u) ||
 		((Header.flags & AC_INVENTORY_SNAPSHOT_AETHERIA_KNOWN) == 0u && Header.aetheria_bitfield != 0u))
+	{
+		return false;
+	}
+	// v199: the same rule for the gender and PK status, each behind its own bit.
+	if ((!bValid && (Header.flags & IdentityFlags) != 0u) ||
+		((Header.flags & AC_INVENTORY_SNAPSHOT_GENDER_KNOWN) != 0u) != (Header.gender != 0u) ||
+		((Header.flags & AC_INVENTORY_SNAPSHOT_PLAYER_KILLER_STATUS_KNOWN) != 0u) != (Header.player_killer_status != 0u))
 	{
 		return false;
 	}
@@ -554,6 +563,8 @@ bool FAcBridgeReader::DecodeInventorySnapshot(const AcInventorySnapshot& Snapsho
 	Tmp.ContainerCapacity = Header.container_capacity;
 	Tmp.HeritageGroup = Header.heritage_group;
 	Tmp.AetheriaBitfield = Header.aetheria_bitfield;
+	Tmp.Gender = Header.gender;
+	Tmp.PlayerKillerStatus = Header.player_killer_status;
 	Tmp.Nodes.Reserve(static_cast<int32>(Header.node_count));
 	for (uint32 Index = 0; Index < Header.node_count; ++Index)
 	{

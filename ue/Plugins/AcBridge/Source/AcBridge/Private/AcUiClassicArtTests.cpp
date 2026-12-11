@@ -94,4 +94,67 @@ bool FAcUiClassicControlArtTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// #7636: the radar takes the theme's art in Classic only: the authored disc, ring and blank plaques, and with
+// ac.Ui.ClassicArt 0 retail's radar (its disc carrying the ring, its tokens their letters).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcUiClassicRadarArtTest,
+	"Mattekar.UI.Theme.ClassicRadarArt",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcUiClassicRadarArtTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	IConsoleVariable* Forced = IConsoleManager::Get().FindConsoleVariable(TEXT("ac.Ui.Style"));
+	IConsoleVariable* ClassicArt = IConsoleManager::Get().FindConsoleVariable(TEXT("ac.Ui.ClassicArt"));
+	const int32 ForcedBefore = Forced ? Forced->GetInt() : -1;
+	const int32 ClassicArtBefore = ClassicArt ? ClassicArt->GetInt() : 1;
+	if (Forced)
+	{
+		Forced->Set(-1, ECVF_SetByConsole);
+	}
+	const TOptional<EAcUiStyle> OverrideBefore = AcUiPresentation::GetUiStyleOverride();
+	ON_SCOPE_EXIT
+	{
+		AcUiPresentation::SetUiStyleOverride(OverrideBefore);
+		if (ClassicArt)
+		{
+			ClassicArt->Set(ClassicArtBefore, ECVF_SetByConsole);
+		}
+		if (Forced)
+		{
+			Forced->Set(ForcedBefore, ECVF_SetByConsole);
+		}
+	};
+
+	AcUiPresentation::SetUiStyleOverride(EAcUiStyle::Mattekar);
+	TestNull(TEXT("outside Classic the radar keeps its own drawing"), AcUiClassicArt::FindRadarArt());
+
+	AcUiPresentation::SetUiStyleOverride(EAcUiStyle::Classic);
+	if (ClassicArt)
+	{
+		ClassicArt->Set(1, ECVF_SetByConsole);
+	}
+	const AcUiClassicArt::FRadarArt* Authored = AcUiClassicArt::FindRadarArt();
+	if (TestNotNull(TEXT("Classic draws the radar in the authored kit"), Authored))
+	{
+		TestNotNull(TEXT("its ring is drawn over the disc"), Authored->Ring);
+		TestFalse(TEXT("its plaques are blank, for the radar to letter"), Authored->bLetteredPlaques);
+		TestNotNull(TEXT("its coordinates stand on a plate"), Authored->CoordinatesPlate);
+	}
+
+	if (ClassicArt)
+	{
+		ClassicArt->Set(0, ECVF_SetByConsole);
+	}
+	const AcUiClassicArt::FRadarArt* Retail = AcUiClassicArt::FindRadarArt();
+	if (!Retail)
+	{
+		AddWarning(TEXT("No retail DATs here: the retail radar art is skipped"));
+		return true;
+	}
+	TestNull(TEXT("retail's disc carries its own ring"), Retail->Ring);
+	TestTrue(TEXT("retail's tokens carry their letters"), Retail->bLetteredPlaques);
+	TestNotEqual(TEXT("each token is its own image"), Retail->Plaques[0], Retail->Plaques[1]);
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

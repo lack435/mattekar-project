@@ -5,6 +5,7 @@
 
 #include "AcWorldStreamer.h"
 #include "AcWorldStreamerHelpers.h"
+#include "AcWorldStreamerWaterFlow.h"
 #include "AcGroundWindow.h"
 #include "AcWorldStreamerWaterParticipants.h"
 #include "AcBridgeSubsystem.h"
@@ -288,6 +289,12 @@ bool UAcWorldStreamer::BuildWaterOwnershipResourcePlanes(
 	return true;
 }
 
+static bool BuildWaterMarshAndFlowPlanes(
+	const FAcWaterTerrainOwnershipBindingV1& Binding, int32 PaddedSide,
+	int32 Dim, float CellCm,
+	TFunctionRef<const FAcLandblockTerrain*(uint32)> LookupTerrain,
+	TArray<uint8>& OutMarshPlane, TArray<uint8>& OutFlowPlane);
+
 bool UAcWorldStreamer::StageWaterOwnershipResources(
 	const FAcWaterTerrainOwnershipBindingV1& Binding,
 	const FAcWaterArtifactGroup& Artifacts, uint64 CandidateGeneration,
@@ -329,10 +336,54 @@ bool UAcWorldStreamer::StageWaterOwnershipResources(
 	// landblock joints instead of each tile clamping to its own edge texel.
 	const int32 PaddedSide = static_cast<int32>(Binding.GridSide) +
 		2 * WaterOwnershipGutter(Binding.GridSide);
+	// Issue #7686: per-texel 3x3-continuous marsh/mud tint (0 = clear water, 255 = full swamp)
+	// and running-water flow mask (0 = standing/sea, 255 = 0x10/0x16 river current). Packed into
+	// WaterCoverageValidity.B/A (shared by M_AcTerrainSplat and M_AcWaterSurface with zero extra
+	// SRV slots); MarshTint is mirrored in WaterShoreDistance.A.
+	TArray<uint8> MarshTint;
+	TArray<uint8> FlowMask;
+	const auto LookupTerrain = [this](uint32 Lb) -> const FAcLandblockTerrain*
+	{
+		return FindRenderTerrain(Lb);
+	};
+	if (!BuildWaterMarshAndFlowPlanes(Binding, PaddedSide, WorldVertexDim, WorldCellSizeM * 100.0f,
+		LookupTerrain, MarshTint, FlowMask))
+	{
+		MarshTint.Init(0, static_cast<int64>(PaddedSide) * PaddedSide);
+		FlowMask.Init(0, static_cast<int64>(PaddedSide) * PaddedSide);
+	}
+	TArray<uint8> CoverageRgba;
+	CoverageRgba.SetNumUninitialized(static_cast<int64>(PaddedSide) * PaddedSide * 4);
+	for (int32 Index = 0; Index < PaddedSide * PaddedSide; ++Index)
+	{
+		CoverageRgba[Index * 4] = CoverageValidity[Index * 2];
+		CoverageRgba[Index * 4 + 1] = CoverageValidity[Index * 2 + 1];
+		CoverageRgba[Index * 4 + 2] = MarshTint.IsValidIndex(Index) ? MarshTint[Index] : 0;
+		CoverageRgba[Index * 4 + 3] = FlowMask.IsValidIndex(Index) ? FlowMask[Index] : 0;
+	}
 	UTexture2D* CoverageTexture = AcWorldStreamerPrivate::MakeControlTexture(
-		PaddedSide, CoverageValidity.GetData(), 2, false);
+		PaddedSide, CoverageRgba.GetData(), 4, false);
+	// Issue #7727: pack global directional river flowmap into WaterRouteBoundary.G/B/A alongside
+	// the existing RouteBoundary seam mask in R (both M_AcWaterSurface and M_AcTerrainSplat share
+	// WaterRouteBoundary via ComputeWaterOwnershipUv with zero extra texture bindings/samplers).
+	TArray<uint8> FlowDirX;
+	TArray<uint8> FlowDirY;
+	TArray<uint8> FlowSpeed;
+	AcWorldStreamerWaterFlow::SampleFlowPlanes(
+		Binding, PaddedSide, WorldVertexDim, WorldCellSizeM * 100.0f,
+		WaterOwnershipGutter(Binding.GridSide), RiverFlowField,
+		FlowDirX, FlowDirY, FlowSpeed);
+	TArray<uint8> BoundaryRgba;
+	BoundaryRgba.SetNumUninitialized(static_cast<int64>(PaddedSide) * PaddedSide * 4);
+	for (int32 Index = 0; Index < PaddedSide * PaddedSide; ++Index)
+	{
+		BoundaryRgba[Index * 4] = RouteBoundary[Index];
+		BoundaryRgba[Index * 4 + 1] = FlowDirX[Index];
+		BoundaryRgba[Index * 4 + 2] = FlowDirY[Index];
+		BoundaryRgba[Index * 4 + 3] = FlowSpeed[Index];
+	}
 	UTexture2D* BoundaryTexture = AcWorldStreamerPrivate::MakeControlTexture(
-		PaddedSide, RouteBoundary.GetData(), 1, false);
+		PaddedSide, BoundaryRgba.GetData(), 4, false);
 	// Issue #1119: the shore texture carries the ACWM shore band in R and the runtime
 	// shore-proximity plane in G (see the header). No terrain record for this block -> G = 255
 	// everywhere (every edge counts as a shore, the pre-#1119 read).
@@ -346,10 +397,38 @@ bool UAcWorldStreamer::StageWaterOwnershipResources(
 	{
 		LandProximity.Init(255, static_cast<int64>(PaddedSide) * PaddedSide);
 	}
-	// Issue #1164: the shore texture is RGBA8 -- R the shore band, G the shore proximity, B the
-	// per-texel wave/foam TYPE WEIGHT (255 on every ACWM texel so the offline bodies are unchanged;
-	// the per-type weight on terrain-derived texels, bilinear across a type boundary so deep sea
-	// ramps into shallows into standing water instead of switching recipe at a hard edge), A 255.
+	// Issue #1164 / #7686: the shore texture is RGBA8 -- R the shore band, G the shore proximity,
+	// B the per-texel wave/foam TYPE WEIGHT (sampled from the live terrain record on ACWM and
+	// terrain-derived landblocks alike so 0x10 inland rivers connected to the ocean stay fresh
+	// water instead of inheriting ocean surf, while 0x12..0x14 sea keeps full surf/swell;
+	// defaults to 255 when no terrain record exists), A the 3x3-continuous marsh/mud tint (0..255).
+	if (!Binding.bTerrainDerived && FindRenderTerrain(Binding.BoundLandblock) != nullptr)
+	{
+		const int32 N = static_cast<int32>(FMath::Max<uint32>(1u, Binding.GridSide));
+		const int32 G = UAcWorldStreamer::WaterOwnershipGutter(Binding.GridSide);
+		const double Width = FMath::Max(1.0, static_cast<double>(Binding.MaximumXcm - Binding.MinimumXcm));
+		const double Height = FMath::Max(1.0, static_cast<double>(Binding.MaximumYcm - Binding.MinimumYcm));
+		const double TexelXcm = Width / N;
+		const double TexelYcm = Height / N;
+		TypeWeight.SetNumUninitialized(static_cast<int64>(PaddedSide) * PaddedSide);
+		for (int32 Row = 0; Row < PaddedSide; ++Row)
+		{
+			const double Ycm = static_cast<double>(Binding.MinimumYcm) + (Row - G + 0.5) * TexelYcm;
+			for (int32 Col = 0; Col < PaddedSide; ++Col)
+			{
+				const double Xcm = static_cast<double>(Binding.MinimumXcm) + (Col - G + 0.5) * TexelXcm;
+				float LandW = 1.0f;
+				float TypeW = 0.0f;
+				SampleTerrainDerivedWater(Xcm, Ycm, LandW, TypeW);
+				// Preserve 255 on dry/land texels (where LandW >= 0.999) so the bilinear blend at
+				// a sea shoreline stays sea-weighted; on water texels use the real terrain type.
+				const uint8 Quantized = (LandW < 0.999f)
+					? static_cast<uint8>(FMath::RoundToInt(255.0f * FMath::Clamp(TypeW, 0.0f, 1.0f)))
+					: static_cast<uint8>(77); // 0.30 fresh default on land edge of ACWM 0x10 bodies
+				TypeWeight[static_cast<int64>(Row) * PaddedSide + Col] = Quantized;
+			}
+		}
+	}
 	TArray<uint8> ShorePlane;
 	ShorePlane.SetNumUninitialized(static_cast<int64>(PaddedSide) * PaddedSide * 4);
 	for (int32 Index = 0; Index < PaddedSide * PaddedSide; ++Index)
@@ -357,7 +436,7 @@ bool UAcWorldStreamer::StageWaterOwnershipResources(
 		ShorePlane[Index * 4] = ShoreBand[Index];
 		ShorePlane[Index * 4 + 1] = LandProximity[Index];
 		ShorePlane[Index * 4 + 2] = TypeWeight.IsValidIndex(Index) ? TypeWeight[Index] : 255;
-		ShorePlane[Index * 4 + 3] = 255;
+		ShorePlane[Index * 4 + 3] = MarshTint.IsValidIndex(Index) ? MarshTint[Index] : 0;
 	}
 	UTexture2D* ShoreTexture = AcWorldStreamerPrivate::MakeControlTexture(
 		PaddedSide, ShorePlane.GetData(), 4, false);
@@ -451,7 +530,7 @@ bool UAcWorldStreamer::BuildPaddedWaterOwnershipPlanes(
 		return false;
 	}
 	const int32 N = static_cast<int32>(Binding.GridSide);
-	const int32 G = WaterOwnershipGutter(Binding.GridSide);
+	const int32 G = UAcWorldStreamer::WaterOwnershipGutter(Binding.GridSide);
 	const int32 M = N + 2 * G;
 	OutCoverageValidity.SetNumZeroed(M * M * 2);
 	OutRouteBoundary.SetNumZeroed(M * M);
@@ -733,7 +812,7 @@ bool UAcWorldStreamer::CollectWaterShorelineTexels(
 	const float Height = FMath::Max(1.0f, static_cast<float>(Binding.MaximumYcm - Binding.MinimumYcm));
 	const float BlockCm = static_cast<float>(Cells) * CellCm;
 	const int32 N = static_cast<int32>(FMath::Max<uint32>(1u, Binding.GridSide));
-	const int32 G = WaterOwnershipGutter(Binding.GridSide);
+	const int32 G = UAcWorldStreamer::WaterOwnershipGutter(Binding.GridSide);
 	const int32 M = N + 2 * G;
 	const float BlockOriginXcm = static_cast<float>(LbX) * BlockCm;
 	const float BlockOriginYcm = static_cast<float>(LbY) * BlockCm;
@@ -775,6 +854,193 @@ bool UAcWorldStreamer::CollectWaterShorelineTexels(
 			if (bRightDiffers || bDownDiffers)
 			{
 				OutTexels.Emplace(static_cast<float>(Col) + 0.5f, static_cast<float>(Row) + 0.5f);
+			}
+		}
+	}
+	return true;
+}
+
+float UAcWorldStreamer::WaterMarshWeightForTerrainType(uint8 TerrainType)
+{
+	switch (TerrainType)
+	{
+	case 4:  // MarshSparseSwamp
+	case 24: // Swamp
+		return 1.0f;
+	case 5:  // MudRichDirt
+		return 0.72f;
+	case 23: // SeaSlime
+		return 0.65f;
+	default:
+		return 0.0f;
+	}
+}
+
+static bool BuildWaterMarshAndFlowPlanes(
+	const FAcWaterTerrainOwnershipBindingV1& Binding, int32 PaddedSide,
+	int32 Dim, float CellCm,
+	TFunctionRef<const FAcLandblockTerrain*(uint32)> LookupTerrain,
+	TArray<uint8>& OutMarshPlane, TArray<uint8>& OutFlowPlane)
+{
+	OutMarshPlane.Reset();
+	OutFlowPlane.Reset();
+	if (PaddedSide <= 0 || Dim <= 1 || CellCm <= 0.0f || !LookupTerrain(Binding.BoundLandblock))
+	{
+		return false;
+	}
+	// Solve marsh/mud water tint and running-water flow mask on the 3x3-block vertex lattice
+	// (identical to CollectWaterShorelineTexels): land vertices are Dirichlet boundaries pinned
+	// to WaterMarshWeightForTerrainType, while water vertices relax with hydrology-aware decay:
+	//   * Standing fresh water (0x11): slow decay (0.95) so swamp ponds stay murky across their body.
+	//   * Running river water (0x10/0x16): faster decay (0.62) so narrow marshy coves/fingers stay
+	//     swampy while the open flowing river channel dilutes cleanly to fresh river water.
+	//   * Sea water (0x12..0x14): rapid decay (0.35).
+	const int32 Cells = Dim - 1;
+	const int32 LatticeSide = 3 * Cells + 1;
+	const int32 LatticeCount = LatticeSide * LatticeSide;
+	TArray<float> Marsh;
+	TArray<float> Flow;
+	TArray<uint8> WaterKind; // 0 = land, 1 = standing fresh, 2 = running river, 3 = sea
+	Marsh.Init(0.0f, LatticeCount);
+	Flow.Init(0.0f, LatticeCount);
+	WaterKind.Init(0, LatticeCount);
+	const int32 LbX = static_cast<int32>((Binding.BoundLandblock >> 8) & 0xffu);
+	const int32 LbY = static_cast<int32>(Binding.BoundLandblock & 0xffu);
+	bool bAnyMarsh = false;
+	bool bAnyFlow = false;
+	for (int32 Dy = -1; Dy <= 1; ++Dy)
+	{
+		for (int32 Dx = -1; Dx <= 1; ++Dx)
+		{
+			const int32 NbX = LbX + Dx;
+			const int32 NbY = LbY + Dy;
+			const FAcLandblockTerrain* T = (NbX >= 0 && NbX <= 0xff && NbY >= 0 && NbY <= 0xff)
+				? LookupTerrain((static_cast<uint32>(NbX) << 8) | static_cast<uint32>(NbY))
+				: nullptr;
+			if (!T || T->Terrain.Num() != Dim * Dim)
+			{
+				continue;
+			}
+			for (int32 Vx = 0; Vx < Dim; ++Vx)
+			{
+				for (int32 Vy = 0; Vy < Dim; ++Vy)
+				{
+					const uint8 Type = static_cast<uint8>((T->Terrain[Vx * Dim + Vy] >> 2) & 0x1f);
+					const int32 Lx = (Dx + 1) * Cells + Vx;
+					const int32 Ly = (Dy + 1) * Cells + Vy;
+					const int32 Index = Ly * LatticeSide + Lx;
+					if (UAcWorldStreamer::IsWaterTerrainType(Type))
+					{
+						Marsh[Index] = 0.0f;
+						if (Type == 0x10 || Type == 0x16)
+						{
+							WaterKind[Index] = 2;
+							Flow[Index] = 1.0f;
+							bAnyFlow = true;
+						}
+						else if (Type == 0x11)
+						{
+							WaterKind[Index] = 1;
+							Flow[Index] = 0.0f;
+						}
+						else
+						{
+							WaterKind[Index] = 3;
+							Flow[Index] = 0.0f;
+						}
+					}
+					else
+					{
+						const float Weight = UAcWorldStreamer::WaterMarshWeightForTerrainType(Type);
+						WaterKind[Index] = 0;
+						Marsh[Index] = Weight;
+						Flow[Index] = 0.0f;
+						bAnyMarsh |= (Weight > 0.0f);
+					}
+				}
+			}
+		}
+	}
+	OutMarshPlane.Init(0, static_cast<int64>(PaddedSide) * PaddedSide);
+	OutFlowPlane.Init(0, static_cast<int64>(PaddedSide) * PaddedSide);
+	if (!bAnyMarsh && !bAnyFlow)
+	{
+		return true;
+	}
+	if (bAnyMarsh)
+	{
+		TArray<float> Next = Marsh;
+		// Keep relaxation strictly within the shared 1-block (Cells = 8) padding including the
+		// 1-cell ownership gutter so adjacent landblock bindings see identical input neighborhoods
+		// along shared borders and gutters (zero cross-landblock seam).
+		const int32 RelaxationSteps = FMath::Max(1, Cells - 1);
+		for (int32 Step = 0; Step < RelaxationSteps; ++Step)
+		{
+			for (int32 Ly = 0; Ly < LatticeSide; ++Ly)
+			{
+				for (int32 Lx = 0; Lx < LatticeSide; ++Lx)
+				{
+					const int32 Index = Ly * LatticeSide + Lx;
+					const uint8 Kind = WaterKind[Index];
+					if (Kind == 0)
+					{
+						Next[Index] = Marsh[Index];
+						continue;
+					}
+					const float Decay = (Kind == 1) ? 0.95f : (Kind == 2 ? 0.62f : 0.35f);
+					float Sum = 0.0f;
+					int32 Count = 0;
+					if (Lx > 0) { Sum += Marsh[Index - 1]; ++Count; }
+					if (Lx + 1 < LatticeSide) { Sum += Marsh[Index + 1]; ++Count; }
+					if (Ly > 0) { Sum += Marsh[Index - LatticeSide]; ++Count; }
+					if (Ly + 1 < LatticeSide) { Sum += Marsh[Index + LatticeSide]; ++Count; }
+					Next[Index] = Count > 0 ? (Sum / static_cast<float>(Count)) * Decay : 0.0f;
+				}
+			}
+			Swap(Marsh, Next);
+		}
+	}
+	const float Width = FMath::Max(1.0f, static_cast<float>(Binding.MaximumXcm - Binding.MinimumXcm));
+	const float Height = FMath::Max(1.0f, static_cast<float>(Binding.MaximumYcm - Binding.MinimumYcm));
+	const float BlockCm = static_cast<float>(Cells) * CellCm;
+	const int32 N = static_cast<int32>(FMath::Max<uint32>(1u, Binding.GridSide));
+	const int32 G = UAcWorldStreamer::WaterOwnershipGutter(Binding.GridSide);
+	const float BlockOriginXcm = static_cast<float>(LbX) * BlockCm;
+	const float BlockOriginYcm = static_cast<float>(LbY) * BlockCm;
+	for (int32 Row = 0; Row < PaddedSide; ++Row)
+	{
+		const float Ycm = static_cast<float>(Binding.MinimumYcm) +
+			(static_cast<float>(Row) + 0.5f - G) / N * Height;
+		const float V = FMath::Clamp((Ycm - BlockOriginYcm) / CellCm + Cells, 0.0f, LatticeSide - 1.0f);
+		const int32 V0 = FMath::Min(FMath::FloorToInt(V), LatticeSide - 2);
+		const float Fv = V - V0;
+		for (int32 Col = 0; Col < PaddedSide; ++Col)
+		{
+			const float Xcm = static_cast<float>(Binding.MinimumXcm) +
+				(static_cast<float>(Col) + 0.5f - G) / N * Width;
+			const float U = FMath::Clamp((Xcm - BlockOriginXcm) / CellCm + Cells, 0.0f, LatticeSide - 1.0f);
+			const int32 U0 = FMath::Min(FMath::FloorToInt(U), LatticeSide - 2);
+			const float Fu = U - U0;
+			const int64 OutIdx = static_cast<int64>(Row) * PaddedSide + Col;
+			if (bAnyMarsh)
+			{
+				const float M00 = Marsh[V0 * LatticeSide + U0];
+				const float M10 = Marsh[V0 * LatticeSide + U0 + 1];
+				const float M01 = Marsh[(V0 + 1) * LatticeSide + U0];
+				const float M11 = Marsh[(V0 + 1) * LatticeSide + U0 + 1];
+				const float Value = FMath::Lerp(FMath::Lerp(M00, M10, Fu), FMath::Lerp(M01, M11, Fu), Fv);
+				OutMarshPlane[OutIdx] = static_cast<uint8>(
+					FMath::RoundToInt(255.0f * FMath::Clamp(Value, 0.0f, 1.0f)));
+			}
+			if (bAnyFlow)
+			{
+				const float F00 = Flow[V0 * LatticeSide + U0];
+				const float F10 = Flow[V0 * LatticeSide + U0 + 1];
+				const float F01 = Flow[(V0 + 1) * LatticeSide + U0];
+				const float F11 = Flow[(V0 + 1) * LatticeSide + U0 + 1];
+				const float FlowVal = FMath::Lerp(FMath::Lerp(F00, F10, Fu), FMath::Lerp(F01, F11, Fu), Fv);
+				OutFlowPlane[OutIdx] = static_cast<uint8>(
+					FMath::RoundToInt(255.0f * FMath::Clamp(FlowVal, 0.0f, 1.0f)));
 			}
 		}
 	}
@@ -869,6 +1135,7 @@ bool UAcWorldStreamer::WriteWaterOwnershipMaterialState(
 	Mid->SetVectorParameterValue(TEXT("WaterOwnershipScale"), OwnershipScale);
 	Mid->SetVectorParameterValue(TEXT("WaterOwnershipOffset"), OwnershipOffset);
 	Mid->SetScalarParameterValue(TEXT("WaterDedicatedOwner"), bDedicated ? 1.0f : 0.0f);
+	Mid->SetScalarParameterValue(TEXT("WaterFlowMapValid"), 1.0f);
 	State.bDedicated = bDedicated;
 	// Ownership-cut diagnostic (the #1009 invisible-water regression was silent end to end):
 	// which terrain MID received the owner write and the mapping constants the splat shader uses.

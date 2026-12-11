@@ -48,20 +48,13 @@ static TOptional<bool> ReadPhysicalKeyDown(const FKey& Key)
 	return {};
 }
 
-// Whether a key the release gate waits for is still held. PlayerInput's cached state keeps a key down whose release it
-// never saw (the up went to another window after an Alt+Tab, or to a widget), and a gate on that key held every world
-// click and key off until something rebuilt the gate (#7462). Where the OS knows the key's state, that settles it.
-static bool IsGatedKeyStillDown(const APlayerController& PlayerController, const FKey& Key)
+// Use the same physical state when arming and clearing the gate. PlayerInput can cache a press after
+// its release went to another window or a focused text field (#7462, #7742). The OS also sees keys
+// held through focus changes, after PlayerInput has been flushed.
+static bool IsKeyHeldForReleaseGate(const APlayerController& PlayerController, const FKey& Key)
 {
 	const TOptional<bool> Physical = ReadPhysicalKeyDown(Key);
 	return Physical.IsSet() ? Physical.GetValue() : PlayerController.IsInputKeyDown(Key);
-}
-
-// Whether the gate should wait for this key: PlayerInput holds it, or the OS does (a key held through a focus change,
-// whose PlayerInput state the deactivation flushed).
-static bool IsKeyHeldForGate(const APlayerController& PlayerController, const FKey& Key)
-{
-	return PlayerController.IsInputKeyDown(Key) || ReadPhysicalKeyDown(Key).Get(false);
 }
 
 bool UAcBridgeInput::HasActionPressed(FName ActionId) const
@@ -463,7 +456,7 @@ void UAcBridgeInput::BeginPhysicalReleaseGate(const FAcInputBindingSet& NextBind
 					AnalogAxesRequiringNeutral.Add(ChordValue.Key);
 				}
 			}
-			else if (HeldNumPadKeys.Contains(ChordValue.Key) || IsKeyHeldForGate(*PC, ChordValue.Key))
+			else if (HeldNumPadKeys.Contains(ChordValue.Key) || IsKeyHeldForReleaseGate(*PC, ChordValue.Key))
 			{
 				KeysRequiringRelease.Add(ChordValue.Key);
 			}
@@ -565,7 +558,7 @@ void UAcBridgeInput::ReconcilePhysicalReleaseGate()
 	}
 	for (auto It = KeysRequiringRelease.CreateIterator(); It; ++It)
 	{
-		if (!IsGatedKeyStillDown(*PC, *It) && !(bReleaseOnlyHeldControls && HeldNumPadKeys.Contains(*It)))
+		if (!IsKeyHeldForReleaseGate(*PC, *It) && !(bReleaseOnlyHeldControls && HeldNumPadKeys.Contains(*It)))
 		{
 			It.RemoveCurrent();
 		}
@@ -687,8 +680,15 @@ void UAcBridgeInput::RecordSuppressedRuntimeControl(int32 BindingIndex)
 		return;
 	}
 	const FKey Key = RuntimeBindings[BindingIndex].Chord.Key;
-	if (Key.IsAnalog()) { AnalogAxesRequiringNeutral.Add(Key); }
-	else { KeysRequiringRelease.Add(Key); }
+	if (Key.IsAnalog())
+	{
+		AnalogAxesRequiringNeutral.Add(Key);
+	}
+	else if (const APlayerController* Controller = BoundPC.Get();
+		Controller && (HeldNumPadKeys.Contains(Key) || IsKeyHeldForReleaseGate(*Controller, Key)))
+	{
+		KeysRequiringRelease.Add(Key);
+	}
 }
 
 bool UAcBridgeInput::RuntimeBindingModifiersMatch(int32 BindingIndex) const

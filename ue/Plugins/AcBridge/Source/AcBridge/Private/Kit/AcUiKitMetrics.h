@@ -21,6 +21,8 @@ namespace AcUiKitMetrics
 	inline constexpr float IconPaddingBottom = 2.0f;
 	/** An icon button's glyph size (the Body role on the HUD surface, before Text Scale); a Compact one's too. */
 	inline constexpr int32 IconGlyphSize = 17;
+	/** #7687 Classic: a window's title-bar control (close, header actions) is a square bar button this size. */
+	inline constexpr float TitleBarControlSize = 24.0f;
 	/** A Compact button's padding around its glyph (left and right, top, bottom). */
 	inline constexpr float CompactPaddingX = 6.0f;
 	inline constexpr float CompactPaddingTop = 0.0f;
@@ -120,6 +122,16 @@ namespace AcUiKitMetrics
 	inline constexpr float LevelFrameCompactPaddingX = 5.0f;
 	inline constexpr float LevelFrameCompactPaddingY = 1.0f;
 	inline constexpr float LevelFrameCompactMinWidth = 36.0f;
+	inline constexpr float LevelFrameLargePaddingX = 10.0f;
+	inline constexpr float LevelFrameLargePaddingY = 6.0f;
+	inline constexpr float LevelFrameLargeMinWidth = 104.0f;
+	/**
+	 * A Large frame's number against the title face's size, by its digits: one or two fill the box, three are a little
+	 * smaller, a grouped four or more smaller again. The box keeps the tallest's height, so a level-up never resizes it.
+	 */
+	inline constexpr float LevelFrameLargeNumberScaleShort = 2.2f;
+	inline constexpr float LevelFrameLargeNumberScaleThree = 1.9f;
+	inline constexpr float LevelFrameLargeNumberScaleLong = 1.5f;
 	/** A column header's rule under its labels, in muted text at this opacity. */
 	inline constexpr float ListHeaderRuleHeight = 1.0f;
 	inline constexpr float ListHeaderRuleAlpha = 0.6f;
@@ -138,6 +150,10 @@ namespace AcUiKitMetrics
 	inline constexpr float CheckBoxLargeSize = 24.0f;
 	/** A box's edge at rest: the horn at this opacity (at least 3:1 against the panel). */
 	inline constexpr float CheckBoxEdgeAlpha = 0.7f;
+	/** #7714 Classic: the ring round retail's dark check gem at rest, the horn at this opacity (its hover is full). */
+	inline constexpr float ClassicCheckRingAlpha = 0.85f;
+	/** #7714 Classic: how far outside the gem the ring sits, so the gem's art never covers it. */
+	inline constexpr float ClassicCheckRingOutset = 1.5f;
 
 	/**
 	 * A slider (UAcUiSlider): its track's thickness and corner radius, its thumb at rest and under the pointer, and

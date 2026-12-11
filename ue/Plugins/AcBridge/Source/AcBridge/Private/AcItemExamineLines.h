@@ -47,6 +47,19 @@ namespace AcItemExamineLines
 		int32 OwnListed = 0;
 		float DescriptionMeasure = 0.0f;
 		bool bRetailExamination = false;
+		/**
+		 * #7751: how many of the item's own spells, and of the enchantments on it, are listed before "and N more"
+		 * (-1 every one). The target frame's Details list them all, as retail's examine panel does.
+		 */
+		int32 OwnSpellRowLimit = MaxSpellRows;
+		int32 EnchantmentRowLimit = MaxEnchantmentRows;
+		/**
+		 * #7751: in full detail, where the descriptions go. Null (the default) puts each under its spell's row; else
+		 * each listed spell's name and description go here instead, for the builder to place after everything else, so
+		 * the spell list stays one line a spell. bOmitDescriptions shows none (the player's choice in Settings).
+		 */
+		FAcUiRichTooltipContent* SeparateDescriptions = nullptr;
+		bool bOmitDescriptions = false;
 	};
 
 	/** One group of lines, and where a column may start inside it. */

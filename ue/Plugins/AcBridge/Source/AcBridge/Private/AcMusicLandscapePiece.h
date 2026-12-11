@@ -137,8 +137,8 @@ inline float GetAcShapedLevel(int32 StatementBar, int32 Eighth, float AccentDb =
 // A named region's themes (Music card 83): its approved theme and two approved alternates on
 // the same palette, one theme a piece.
 inline constexpr int32 AcRegionThemes = 3;
-// The most tracks a rotating score takes turns between: a town culture's four (Music card 109).
-inline constexpr int32 AcMaxRotationTracks = 4;
+// The most tracks a rotating score takes turns between: Forest's five tracks.
+inline constexpr int32 AcMaxRotationTracks = 5;
 
 // One round of a theme bag of Count (2 to AcMaxRotationTracks) themes: every theme in a shuffled
 // order from the seed.
@@ -150,13 +150,18 @@ inline void GetAcThemeRound(uint32 Seed, uint64 Round, int32 Count, int32 (&OutO
 	Shuffle ^= Shuffle >> 15;
 	Shuffle *= 0x846ca68bu;
 	Shuffle ^= Shuffle >> 16;
+	uint32 Extra = Shuffle ^ 0x85ebca6bu;
+	Extra ^= Extra >> 16;
+	Extra *= 0xc2b2ae35u;
+	Extra ^= Extra >> 16;
 	for (int32 Index = 0; Index < Count; ++Index)
 	{
 		OutOrder[Index] = Index;
 	}
 	for (int32 Index = Count - 1; Index > 0; --Index)
 	{
-		const int32 Pick = static_cast<int32>(((Shuffle >> (8 * Index)) & 0xffu) % static_cast<uint32>(Index + 1));
+		const uint32 Draw = Index < 4 ? (Shuffle >> (8 * Index)) : (Extra >> (8 * (Index - 4)));
+		const int32 Pick = static_cast<int32>((Draw & 0xffu) % static_cast<uint32>(Index + 1));
 		const int32 Held = OutOrder[Index];
 		OutOrder[Index] = OutOrder[Pick];
 		OutOrder[Pick] = Held;
@@ -193,11 +198,13 @@ inline int32 GetAcRegionTheme(uint64 Piece, uint32 Seed)
 	return GetAcThemeTurn(Piece, Seed, AcRegionThemes);
 }
 
-// A biome's tracks (Music card 104): its approved score and two alternates of the same land with
-// an energy and character of their own, sharing its theme. A piece plays one track, and pieces
-// take turns like a named region's themes (GetAcRegionTheme). Each track keeps its own grid,
-// tempo and key, as a venue's pieces do, so its piece still runs about three minutes with about
-// ten seconds of rest. Scores are written in D; RootOffset is the key a track sounds in.
+// A rotating score's tracks (Music card 104): an approved score and its alternate tracks of the
+// same land (two alternates for Grassland and Highlands, four for Forest, plus the three-track
+// interior/region and four-track Citadel and town rotations) with an energy and character of their
+// own. A piece plays one track, and pieces take turns like a named region's themes (GetAcRegionTheme).
+// Each track keeps its own grid, tempo and key, as a venue's pieces do, so its piece still runs
+// about three minutes with about ten seconds of rest. Scores are written in D; RootOffset is the
+// key a track sounds in.
 // UnitsPerBar is the grid a bar steps: six for 6/8 and 3/4, eight for 4/4 in eighths or 2/4 in
 // sixteenths, seven for 7/8.
 struct FAcLandscapeTrack
@@ -238,12 +245,26 @@ inline constexpr FAcLandscapeTrack AcHighlandsCairnTrack{168, 3, 6, 8, 8, 10, 5,
 // Highlands' "Ridge march": 6/8 at dotted-quarter = 92, eight sixteen-bar statements (about 167 s)
 // and eight rest bars (about 10 s).
 inline constexpr FAcLandscapeTrack AcHighlandsRidgeMarchTrack{276, 3, 6, 8, 16, 8, 8, 0};
+// Forest's four alternate tracks joining "Under the canopy" for a five-track conifer rotation:
+// "Overcast pines": G Dorian (a fourth above D), 3/4 at quarter = 60, five twelve-bar statements
+// (180 s) and three rest bars (9 s).
+inline constexpr FAcLandscapeTrack AcForestOvercastPinesTrack{120, 2, 3, 4, 12, 5, 3, 5, 6};
+// "Quiet spire": D Aeolian, 4/4 at quarter = 62, four ten-bar statements (about 155 s) and three
+// rest bars (about 12 s).
+inline constexpr FAcLandscapeTrack AcForestQuietSpireTrack{124, 2, 4, 4, 10, 4, 3, 0, 8};
+// "Deepwood stride": D Dorian, 4/4 at quarter = 104, five sixteen-bar statements (about 185 s)
+// and four rest bars (about 9 s).
+inline constexpr FAcLandscapeTrack AcForestDeepwoodStrideTrack{208, 2, 4, 4, 16, 5, 4, 0, 8};
+// "Pine ridge": D Dorian, 6/8 at dotted-quarter = 96, six twenty-four-bar statements (180 s) and
+// eight rest bars (10 s).
+inline constexpr FAcLandscapeTrack AcForestPineRidgeTrack{288, 3, 6, 8, 24, 6, 8, 0, 6};
 
-// How many tracks a biome's pieces take turns between: three for Grassland and Highlands (the
-// approved score first), one elsewhere.
+// How many tracks a biome's pieces take turns between: five for Forest, three for Grassland and
+// Highlands (the approved score first), one elsewhere.
 inline int32 GetAcLandscapeTrackCount(EAcMusicBiome Biome)
 {
-	return Biome == EAcMusicBiome::Grassland || Biome == EAcMusicBiome::Highlands ? AcRegionThemes : 1;
+	return Biome == EAcMusicBiome::Forest ? 5
+		: (Biome == EAcMusicBiome::Grassland || Biome == EAcMusicBiome::Highlands) ? AcRegionThemes : 1;
 }
 
 inline const FAcLandscapeTrack& GetAcLandscapeTrack(EAcMusicBiome Biome, int32 Track)
@@ -255,6 +276,11 @@ inline const FAcLandscapeTrack& GetAcLandscapeTrack(EAcMusicBiome Biome, int32 T
 	if (Biome == EAcMusicBiome::Highlands)
 	{
 		return Track == 1 ? AcHighlandsCairnTrack : Track == 2 ? AcHighlandsRidgeMarchTrack : AcApprovedLandscapeTrack;
+	}
+	if (Biome == EAcMusicBiome::Forest)
+	{
+		return Track == 1 ? AcForestOvercastPinesTrack : Track == 2 ? AcForestQuietSpireTrack
+			: Track == 3 ? AcForestDeepwoodStrideTrack : Track == 4 ? AcForestPineRidgeTrack : AcApprovedLandscapeTrack;
 	}
 	return AcApprovedLandscapeTrack;
 }
@@ -310,16 +336,51 @@ inline constexpr FAcLandscapeTrack AcGharundimSpiceRoadTrack{528, 4, 2, 4, 32, 6
 // Gharu'ndim "Courtyard Fountain": 7/8 (3+2+2) at an eighth of about 0.22 s, seven sixteen-bar
 // statements (about 174 s) and six rest bars (about 9 s).
 inline constexpr FAcLandscapeTrack AcGharundimCourtyardTrack{270, 1, 7, 8, 16, 7, 6, 0, 7};
+// The Northern Direlands canyon / wash around Fort Tethana: three Spanish-style tracks taking turns.
+// "Redrock Arroyo": 4/4 at quarter = 118 stepping sixteenths, five sixteen-bar statements (about
+// 163 s) and five rest bars (about 10 s).
+inline constexpr FAcLandscapeTrack AcNorthernDirelandsArroyoTrack{472, 4, 4, 4, 16, 5, 5, 0, 16};
+// "Tethana Trail": 6/8 with Spanish hemiola at dotted-quarter = 104, six 24-bar statements (about
+// 166 s) and nine rest bars (about 10 s).
+inline constexpr FAcLandscapeTrack AcNorthernDirelandsTrailTrack{312, 3, 6, 8, 24, 6, 9, 0, 6};
+// "Sunbaked Wash": 4/4 at quarter = 104 stepping sixteenths, five sixteen-bar statements (about
+// 185 s) and four rest bars (about 9 s).
+inline constexpr FAcLandscapeTrack AcNorthernDirelandsWashTrack{416, 4, 4, 4, 16, 5, 4, 0, 16};
+// Citadel dungeon rotation: the approved 6/8 trumpet/snare track plus three contrasting fortress tracks.
+// Approved Citadel: 6/8 at dotted-quarter = 96, seven twenty-bar statements (175 s) and eight rest bars (10 s).
+inline constexpr FAcLandscapeTrack AcCitadelApprovedTrack{288, 3, 6, 8, 20, 7, 8, 0, 6};
+// "Torchlit Keep": 3/4 at quarter = 60, five twelve-bar statements (180 s) and three rest bars (9 s).
+inline constexpr FAcLandscapeTrack AcCitadelTorchlitKeepTrack{120, 2, 3, 4, 12, 5, 3, 0, 6};
+// "Watchman's Vault": 4/4 at quarter = 78, five twelve-bar statements (about 185 s) and three rest bars (9 s).
+inline constexpr FAcLandscapeTrack AcCitadelWatchmansVaultTrack{156, 2, 4, 4, 12, 5, 3, 0, 8};
+// "Iron Battlements": 4/4 at quarter = 108, five sixteen-bar statements (about 178 s) and four rest bars (9 s).
+inline constexpr FAcLandscapeTrack AcCitadelIronBattlementsTrack{216, 2, 4, 4, 16, 5, 4, 0, 8};
 
 // The scores whose pieces take turns between tracks, each with its own place in its pieces.
-enum class EAcMusicRotation : int32 { Grassland, Highlands, StoneBelow, ResinDark, Aluvian, Sho, Gharundim, Count };
+enum class EAcMusicRotation : int32
+{
+	Grassland, Highlands, StoneBelow, ResinDark, Aluvian, Sho, Gharundim, NorthernDirelands, Forest, Citadel, Count
+};
 inline constexpr int32 AcMusicRotations = static_cast<int32>(EAcMusicRotation::Count);
 
-// How many tracks a rotation's pieces take turns between: four for a town culture, else three.
+// Entering a dungeon, hive or town starts a piece from its top; an outdoor biome or named region
+// resumes its piece where the player left off.
+inline bool DoesAcRotationRestartOnEntry(EAcMusicRotation Rotation)
+{
+	return Rotation == EAcMusicRotation::StoneBelow || Rotation == EAcMusicRotation::ResinDark
+		|| Rotation == EAcMusicRotation::Citadel
+		|| Rotation == EAcMusicRotation::Aluvian || Rotation == EAcMusicRotation::Sho
+		|| Rotation == EAcMusicRotation::Gharundim;
+}
+
+// How many tracks a rotation's pieces take turns between: five for Forest, four for Citadel and
+// each town culture, else three.
 inline int32 GetAcRotationTrackCount(EAcMusicRotation Rotation)
 {
-	return Rotation == EAcMusicRotation::Aluvian || Rotation == EAcMusicRotation::Sho || Rotation == EAcMusicRotation::Gharundim
-		? AcMaxRotationTracks : AcRegionThemes;
+	return Rotation == EAcMusicRotation::Forest ? 5
+		: (Rotation == EAcMusicRotation::Citadel || Rotation == EAcMusicRotation::Aluvian
+			|| Rotation == EAcMusicRotation::Sho || Rotation == EAcMusicRotation::Gharundim)
+		? 4 : AcRegionThemes;
 }
 
 inline const FAcLandscapeTrack& GetAcRotationTrack(EAcMusicRotation Rotation, int32 Track)
@@ -328,10 +389,14 @@ inline const FAcLandscapeTrack& GetAcRotationTrack(EAcMusicRotation Rotation, in
 	{
 	case EAcMusicRotation::Grassland: return GetAcLandscapeTrack(EAcMusicBiome::Grassland, Track);
 	case EAcMusicRotation::Highlands: return GetAcLandscapeTrack(EAcMusicBiome::Highlands, Track);
+	case EAcMusicRotation::Forest: return GetAcLandscapeTrack(EAcMusicBiome::Forest, Track);
 	case EAcMusicRotation::StoneBelow:
 		return Track == 1 ? AcStoneSunkenHallTrack : Track == 2 ? AcStoneTorchbearersTrack : AcApprovedLandscapeTrack;
 	case EAcMusicRotation::ResinDark:
 		return Track == 1 ? AcResinAmberTrack : Track == 2 ? AcResinWorkerLinesTrack : AcApprovedLandscapeTrack;
+	case EAcMusicRotation::Citadel:
+		return Track == 1 ? AcCitadelTorchlitKeepTrack : Track == 2 ? AcCitadelWatchmansVaultTrack
+			: Track == 3 ? AcCitadelIronBattlementsTrack : AcCitadelApprovedTrack;
 	case EAcMusicRotation::Aluvian:
 		return Track == 1 ? AcAluvianLamplightTrack : Track == 2 ? AcAluvianFairDayTrack
 			: Track == 3 ? AcAluvianLuteWalkTrack : AcAluvianMarketTrack;
@@ -341,6 +406,9 @@ inline const FAcLandscapeTrack& GetAcRotationTrack(EAcMusicRotation Rotation, in
 	case EAcMusicRotation::Gharundim:
 		return Track == 1 ? AcGharundimCaravanseraiTrack : Track == 2 ? AcGharundimSpiceRoadTrack
 			: Track == 3 ? AcGharundimCourtyardTrack : AcGharundimMarketTrack;
+	case EAcMusicRotation::NorthernDirelands:
+		return Track == 1 ? AcNorthernDirelandsTrailTrack : Track == 2 ? AcNorthernDirelandsWashTrack
+			: AcNorthernDirelandsArroyoTrack;
 	default: return AcApprovedLandscapeTrack;
 	}
 }

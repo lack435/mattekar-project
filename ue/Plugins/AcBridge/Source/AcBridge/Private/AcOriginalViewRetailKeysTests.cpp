@@ -3,13 +3,17 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AcBridgeInput.h"
+#include "AcBridgeInputTestAccess.h"
 #include "AcBridgeSubsystem.h"
 #include "AcFrameContext.h"
+#include "AcHudLayoutTestViewport.h"
 #include "AcInputActionCatalog.h"
+#include "AcLegacyViewSurface.h"
 #include "AcLocalSettingsScope.h"
 #include "AcOriginalViewKeymap.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
+#include "Input/Events.h"
 #include "InputCoreTypes.h"
 #include "MattekarPlayerSettings.h"
 #include "Misc/AutomationTest.h"
@@ -108,12 +112,11 @@ bool FAcOriginalViewRetailKeysTest::RunTest(const FString& Parameters)
 
 	FAcInputBindingSet Factory;
 	Factory.ResetToOriginalView(Own);
-	FAcOriginalViewKeymap{}.ApplyKeyboard(Factory);
 	Factory.ValidateAndRepair();
 	FAcOriginalViewKeymap Profile;
 	Profile.Load();
-	FAcInputBindingSet ExpectedOriginalView = Factory;
-	Profile.ApplyKeyboard(ExpectedOriginalView);
+	FAcInputBindingSet ExpectedOriginalView;
+	ExpectedOriginalView.ResetToOriginalView(Own, &Profile);
 	ExpectedOriginalView.ValidateAndRepair();
 
 	Legacy->bLatestInWorld = true;
@@ -243,8 +246,7 @@ bool FAcOriginalViewRetailKeysReuseTest::RunTest(const FString&)
 	const auto Expected = [&Saved](const FAcInputBindingSet& Player)
 	{
 		FAcInputBindingSet Projection;
-		Projection.ResetToOriginalView(Player);
-		Saved.ApplyKeyboard(Projection);
+		Projection.ResetToOriginalView(Player, &Saved);
 		Projection.ValidateAndRepair();
 		return Projection;
 	};
@@ -291,6 +293,90 @@ bool FAcOriginalViewRetailKeysReuseTest::RunTest(const FString&)
 	Legacy->RequestExit(TEXT("toggle"));
 	TestTrue(TEXT("the player's set is live again"), Live().Equals(Rebound));
 	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcOriginalViewCustomToggleTest,
+	"Mattekar.UI.OriginalView.CustomToggleRoundTrip",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcOriginalViewCustomToggleTest::RunTest(const FString&)
+{
+	const FHudLayoutTestViewport Fixture(UGameViewportClient::StaticClass(), EWorldType::Game);
+	TGuardValue<TObjectPtr<UGameViewportClient>> ViewportGuard(GEngine->GameViewport, Fixture.World->GetGameViewport());
+	UAcBridgeSubsystem* Bridge = Fixture.World->GetSubsystem<UAcBridgeSubsystem>();
+	UAcBridgeInput* Input = Bridge ? Bridge->GetInputSource() : nullptr;
+	UAcLegacyViewDomain* View = Bridge ? Bridge->GetDomain<UAcLegacyViewDomain>() : nullptr;
+	IConsoleVariable* Source = IConsoleManager::Get().FindConsoleVariable(TEXT("ac.OriginalView.Emulation"));
+	IConsoleVariable* Enable = IConsoleManager::Get().FindConsoleVariable(TEXT("ac.LegacyView.Enable"));
+	if (!TestNotNull(TEXT("the bridge has input"), Input) || !TestNotNull(TEXT("the view domain exists"), View) ||
+		!TestNotNull(TEXT("the source cvar exists"), Source) || !TestNotNull(TEXT("the enable cvar exists"), Enable))
+	{
+		return false;
+	}
+	const int32 PriorSource = Source->GetInt();
+	const int32 PriorEnable = Enable->GetInt();
+	ON_SCOPE_EXIT
+	{
+		Source->Set(PriorSource, ECVF_SetByConsole);
+		Enable->Set(PriorEnable, ECVF_SetByConsole);
+	};
+	Source->Set(2, ECVF_SetByConsole); // Native UI preview, with the same committed view bindings.
+	Enable->Set(1, ECVF_SetByConsole);
+	FAcBridgeInputTestAccess::SetSavedOriginalViewKeymap(*Input, MakeShared<FAcOriginalViewKeymap>());
+	View->bLatestInWorld = true;
+	FAcFrameContextV2 InWorld{};
+	InWorld.bInWorld = true;
+	const FName Toggle(TEXT("original_view.toggle"));
+	const auto PressToggle = [&](const FKey& Key)
+	{
+		const FKeyEvent Event(Key, FModifierKeysState(), 0, false, 0, 0);
+		FAcBridgeInputTestAccess::SetBoundForKeyMatching(*Input, true);
+		const bool bMatches = Input->MatchesCommittedAction(Toggle, Event);
+		FAcBridgeInputTestAccess::SetBoundForKeyMatching(*Input, false);
+		if (bMatches)
+		{
+			const int32 Binding = FAcBridgeInputTestAccess::AddBinding(*Input, Toggle, Key);
+			FAcBridgeInputTestAccess::Press(*Input, Binding);
+			FAcBridgeInputTestAccess::Release(*Input, Binding);
+			View->TickDomain(InWorld, 0.0f);
+		}
+		return bMatches;
+	};
+	const auto CheckHint = [&](const FString& Expected)
+	{
+		View->Surface->ArmEmulationHint(100.0);
+		TestEqual(TEXT("the entry hint names the active return key"), View->Surface->GetEmulationHintText(), Expected);
+		View->Surface->RemoveEmulationHint();
+	};
+	FAcInputBindingSet Classic;
+	Classic.ResetToPreset(EAcInputPreset::Classic);
+	Input->ApplyCommittedBindings(Classic);
+	TestFalse(TEXT("Classic G is not the toggle"), PressToggle(EKeys::G));
+	TestTrue(TEXT("Classic F7 enters Original View"), PressToggle(EKeys::F7));
+	TestTrue(TEXT("Original View's input is active"), Input->AreOriginalViewBindingsActive());
+	CheckHint(TEXT("Original View - press F7 to return"));
+	TestTrue(TEXT("Classic F7 leaves Original View"), PressToggle(EKeys::F7));
+	TestFalse(TEXT("Classic bindings are restored"), Input->AreOriginalViewBindingsActive());
+
+	constexpr EAcInputBindingDevice Keyboard = EAcInputBindingDevice::KeyboardMouse;
+	FAcInputChord Custom;
+	Custom.Key = EKeys::ScrollLock;
+	FAcInputChord Alternate;
+	Alternate.Key = EKeys::Pause;
+	TestTrue(TEXT("the primary key is reassigned"),
+		Classic.ReplaceConflictAndAssign(Toggle, Keyboard, EAcInputBindingSlot::Primary, Custom));
+	TestTrue(TEXT("the secondary key is reassigned"),
+		Classic.ReplaceConflictAndAssign(Toggle, Keyboard, EAcInputBindingSlot::Secondary, Alternate));
+	Input->ApplyCommittedBindings(Classic);
+	TestTrue(TEXT("the custom key enters Original View"), PressToggle(Custom.Key));
+	TestTrue(TEXT("Original View's input is active after the custom press"), Input->AreOriginalViewBindingsActive());
+	CheckHint(TEXT("Original View - press ") + Custom.ToDisplayString() + TEXT(" to return"));
+	TestEqual(TEXT("the second custom key also carries over"),
+		AcOriginalViewRetailKeysTests::ActionOn(Input->GetCommittedBindingsForDiagnostics(), Alternate.Key), Toggle);
+	TestTrue(TEXT("the same custom key leaves Original View"), PressToggle(Custom.Key));
+	TestFalse(TEXT("Original View's input is inactive"), Input->AreOriginalViewBindingsActive());
+	TestTrue(TEXT("the player's custom keys are restored"), Input->GetCommittedBindingsForDiagnostics().Equals(Classic));
+	return !HasAnyErrors();
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

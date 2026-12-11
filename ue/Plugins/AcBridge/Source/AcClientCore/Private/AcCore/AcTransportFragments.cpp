@@ -12,7 +12,8 @@ namespace AcCore
 	static constexpr uint64_t EphemeralFlag = uint64_t{1} << 63;
 	static constexpr uint64_t EphemeralSequenceMask = 0x00FF0000FFFFFFFFull;
 	static constexpr size_t MaxBufferedBytes = 4 * 1024 * 1024;
-	static constexpr size_t MaxTrackedIdentities = 1024;
+	static constexpr size_t MaxIncompleteIdentities = 1024;
+	static constexpr size_t MaxEphemeralReceipts = 4096;
 	static constexpr double EphemeralLifetime = 5.0;
 
 	static bool IsFragmentValid(const FTransportFragment& Fragment)
@@ -119,6 +120,11 @@ namespace AcCore
 		Expire(Now);
 		const bool bEphemeral = (Fragment.BlobId & EphemeralFlag) != 0;
 		const uint64_t Key = bEphemeral ? EphemeralFlag | (Fragment.BlobId & EphemeralSequenceMask) : Fragment.BlobId;
+		const auto Receipt = bEphemeral ? Completed.find(Key) : Completed.end();
+		if (Receipt != Completed.end() && !IsStampNewer(Fragment.BlobId, Receipt->second.BlobId))
+		{
+			return std::nullopt;
+		}
 		auto Position = Pending.find(Key);
 		const bool bReplace = Position != Pending.end() && Position->second.BlobId != Fragment.BlobId;
 		if (bReplace && !IsStampNewer(Fragment.BlobId, Position->second.BlobId))
@@ -134,7 +140,7 @@ namespace AcCore
 				Fragment.Count * TransportFragmentPayloadSize;
 			const size_t ReplacedSize = bReplace ? Position->second.Bytes.size() : 0;
 			if (Capacity > MaxBufferedBytes - BufferedBytes + ReplacedSize ||
-				(!bReplace && Pending.size() >= MaxTrackedIdentities))
+				(!bReplace && Pending.size() >= MaxIncompleteIdentities))
 			{
 				return std::nullopt;
 			}
@@ -150,6 +156,10 @@ namespace AcCore
 			}
 			Position = Pending.insert_or_assign(Key, std::move(Fresh)).first;
 			BufferedBytes = BufferedBytes - ReplacedSize + Capacity;
+			if (Receipt != Completed.end())
+			{
+				ForgetCompleted(Receipt);
+			}
 		}
 
 		FPending& Blob = Position->second;
@@ -171,16 +181,32 @@ namespace AcCore
 
 		BufferedBytes -= Blob.Bytes.size();
 		Blob.Bytes.resize(Blob.FinalSize);
-		FTransportMessage Message{Blob.QueueId, std::exchange(Blob.Bytes, {})};
-		if (!bEphemeral)
+		FTransportMessage Message{Blob.QueueId, std::move(Blob.Bytes)};
+		if (Blob.Expiry)
 		{
-			Pending.erase(Position);
+			Completed.emplace(Key, FEphemeralReceipt{Blob.BlobId, *Blob.Expiry});
+			CompletedExpiries.emplace(*Blob.Expiry, Key);
+			if (Completed.size() > MaxEphemeralReceipts)
+			{
+				ForgetCompleted(Completed.find(CompletedExpiries.begin()->second));
+			}
 		}
+		Pending.erase(Position);
 		return Message;
+	}
+
+	void FTransportReassembly::ForgetCompleted(std::map<uint64_t, FEphemeralReceipt>::iterator Receipt)
+	{
+		CompletedExpiries.erase({Receipt->second.Expiry, Receipt->first});
+		Completed.erase(Receipt);
 	}
 
 	void FTransportReassembly::Expire(double Now)
 	{
+		while (!CompletedExpiries.empty() && Now >= CompletedExpiries.begin()->first)
+		{
+			ForgetCompleted(Completed.find(CompletedExpiries.begin()->second));
+		}
 		for (auto Position = Pending.begin(); Position != Pending.end();)
 		{
 			if (Position->second.Expiry && Now >= *Position->second.Expiry)
@@ -198,6 +224,10 @@ namespace AcCore
 	std::optional<double> FTransportReassembly::NextExpiry() const
 	{
 		std::optional<double> Next;
+		if (!CompletedExpiries.empty())
+		{
+			Next = CompletedExpiries.begin()->first;
+		}
 		for (const auto& Entry : Pending)
 		{
 			const std::optional<double>& Expiry = Entry.second.Expiry;

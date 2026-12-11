@@ -134,4 +134,9 @@ namespace AcSceneExposure
 	 *  LocalShadowScale. */
 	void ApplyNightShadowGrade(FPostProcessSettings& Settings, EAcExposureZone Zone, float NightBlend,
 		float OutdoorWeight, float ShadowGamma, float ShadowMax, float LocalShadowScale);
+	/** Dungeon shadow readability grade (#7753): lifts crushed shadows in dark lit dungeons via
+	 *  ColorGammaShadows (below ShadowMax) and LocalExposureShadowContrastScale without washing out
+	 *  midtones, highlights, or uniform ambient-only rooms. Neutral defaults (1.0 / 0.09 / 1.0) in Moody. */
+	void ApplyDungeonShadowGrade(FPostProcessSettings& Settings, float ShadowGamma, float ShadowMax,
+		float LocalShadowScale);
 }

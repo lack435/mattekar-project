@@ -136,7 +136,8 @@ STATES = {
     ],
     "CharacterSheet": [
         ("waiting", {"character": {"valid": False}}, 0),
-        *(("populated", _CHARACTER_READY, tab) for tab in range(6)),
+        # Tab 0 (retail's Character Information page) shows as Attributes, so the populated pages start at 1.
+        *(("populated", _CHARACTER_READY, tab) for tab in range(1, 6)),
         # A skill search (ROW_CALLS sets it and selects the first match): the sections it opened,
         # a selected row and the footer's actions.
         ("search", _CHARACTER_READY, 2),
@@ -148,6 +149,10 @@ STATES = {
         # P3-22: the kit questions, asked in place (ROW_CALLS asks and answers them).
         ("train_confirm", _CHARACTER_READY, 2),
         ("abandon_confirm", {**_CHARACTER_READY, "housing": {"house": _HOUSE_BARE}}, 5),
+        # Health selected (ROW_CALLS clicks it) under a vitae penalty: the footer's heading reads retail's
+        # "Health: current/maximum", then what vitae takes and what enchantments add. Last, so the selection
+        # it leaves on the Attributes page shows in no other row.
+        ("vital_selected", {**_CHARACTER_READY, "character": {"vitae": (0.95, 1000, 5000)}}, 1),
     ],
     "Social": [
         # Not in a fellowship -> the create-a-fellowship help text.
@@ -561,6 +566,7 @@ STATES = {
         ("root", {"character": {"skill_credits": 0}}, None),
         *((page.lower(), {"character": {"skill_credits": 0}}, None) for page in _SETTINGS_PAGES),
         ("layout_confirm", {"character": {"skill_credits": 0}}, None),
+        ("controls_save_profile", {"character": {"skill_credits": 0}}, None),
         ("interface_nameplates", {"character": {"skill_credits": 0}}, None),
         ("interface_combat_text", {"character": {"skill_credits": 0}}, None),
         ("credits", {"character": {"skill_credits": 0}}, None),

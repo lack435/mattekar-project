@@ -1,28 +1,134 @@
 #include "AcSettingsWidget.h"
 
 #include "AcRetailKeymap.h"
+#include "AcSettingsModel.h"
 #include "AcSettingsWidgetHelpers.h"
 #include "AcTextStyle.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
+#include "Components/ScrollBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Kit/AcUiButton.h"
 #include "Kit/AcUiStepper.h"
+#include "Kit/AcUiTextField.h"
 #include "MattekarSettingsSubsystem.h"
 #include "Misc/Paths.h"
 
-// Settings > Controls' binding presets (#3699) and retail keymap import (#3700), above the binding rows. Each puts
-// bindings in the draft; Apply keeps them, as any rebind.
+// Settings > Controls' profiles, factory resets and keymap import, above the binding rows. Apply saves the draft.
+
+void UAcSettingsWidget::AddBindingProfileRows()
+{
+	using AcSettingsWidgetPrivate::AddVertical;
+	using AcSettingsWidgetPrivate::MakeBody;
+	using AcSettingsWidgetPrivate::SetSettingsAccessibleText;
+	const FText Description = NSLOCTEXT("MattekarSettings", "BindingProfilesDescription",
+		"Switch between profiles to keep separate bindings. Apply to save your changes.");
+	AddVertical(SettingsRows, MakeBody(WidgetTree, TEXT("BindingProfilesDescription"), Description, true));
+	UHorizontalBox* ProfileRow = WidgetTree->ConstructWidget<UHorizontalBox>(
+		UHorizontalBox::StaticClass(), TEXT("BindingProfileRow"));
+	BindingProfileStepper = WidgetTree->ConstructWidget<UAcUiStepper>(
+		UAcUiStepper::StaticClass(), TEXT("SettingsBindingProfile"));
+	BindingProfileStepper->SetMode(EAcUiStepperMode::Choice);
+	BindingProfileStepper->SetShellFocusable(true, AcTextStyle::EAcTextSurface::Settings);
+	BindingProfileStepper->SetValueName(NSLOCTEXT("MattekarSettings", "BindingProfileValueName", "keybind profile"));
+	BindingProfileStepper->OnStepperStepRequested().AddUObject(this, &UAcSettingsWidget::HandleBindingProfileStep);
+	BindingProfileStepper->BuildControls();
+	for (UAcUiButton* Arrow : {BindingProfileStepper->GetDecreaseButton(), BindingProfileStepper->GetIncreaseButton()})
+	{
+		if (Arrow)
+		{
+			FocusButtons.Add(Arrow);
+		}
+	}
+	UHorizontalBoxSlot* ProfileSlot = ProfileRow->AddChildToHorizontalBox(BindingProfileStepper);
+	ProfileSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	ProfileSlot->SetVerticalAlignment(VAlign_Center);
+	SaveBindingProfileAsButton = MakeActionButton(TEXT("SettingsSaveBindingProfileAs"),
+		NSLOCTEXT("MattekarSettings", "SaveBindingProfileAs", "Save As..."), false, false);
+	SaveBindingProfileAsButton->OnClicked.AddUniqueDynamic(this, &UAcSettingsWidget::HandleSaveBindingProfileAs);
+	ProfileRow->AddChildToHorizontalBox(SaveBindingProfileAsButton)->SetPadding(FMargin(8.0f, 0.0f, 0.0f, 0.0f));
+	AddVertical(SettingsRows, ProfileRow, FMargin(0.0f, 6.0f));
+
+	BindingProfileNameRow = WidgetTree->ConstructWidget<UHorizontalBox>(
+		UHorizontalBox::StaticClass(), TEXT("BindingProfileNameRow"));
+	BindingProfileName = WidgetTree->ConstructWidget<UAcUiTextField>(
+		UAcUiTextField::StaticClass(), TEXT("SettingsBindingProfileName"));
+	const FText NameLabel = NSLOCTEXT("MattekarSettings", "BindingProfileName", "New profile name");
+	BindingProfileName->SetPlaceholder(NameLabel);
+	SetSettingsAccessibleText(BindingProfileName, NameLabel);
+	BindingProfileName->OnTextCommitted.AddUniqueDynamic(this, &UAcSettingsWidget::HandleBindingProfileNameCommitted);
+	BindingProfileNameRow->AddChildToHorizontalBox(BindingProfileName)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	SaveBindingProfileNameButton = MakeActionButton(TEXT("SettingsSaveBindingProfileName"),
+		NSLOCTEXT("MattekarSettings", "SaveBindingProfileName", "Save profile"), true, false);
+	SaveBindingProfileNameButton->OnClicked.AddUniqueDynamic(this, &UAcSettingsWidget::HandleSaveBindingProfileName);
+	BindingProfileNameRow->AddChildToHorizontalBox(SaveBindingProfileNameButton)->SetPadding(FMargin(8.0f, 0.0f, 0.0f, 0.0f));
+	BindingProfileNameRow->SetVisibility(ESlateVisibility::Collapsed);
+	AddVertical(SettingsRows, BindingProfileNameRow, FMargin(0.0f, 6.0f));
+}
+
+void UAcSettingsWidget::HandleBindingProfileStep(UAcUiStepper&, int32 Direction)
+{
+	if (UAcSettingsModel* Model = SettingsSubsystem ? SettingsSubsystem->GetSettingsModel() : nullptr)
+	{
+		DismissBindingProfileName();
+		Model->SelectDraftBindingProfile(Model->GetDraftBindingProfiles().GetActiveIndex() + Direction);
+	}
+}
+
+bool UAcSettingsWidget::DismissBindingProfileName()
+{
+	if (!BindingProfileNameRow || BindingProfileNameRow->GetVisibility() == ESlateVisibility::Collapsed)
+	{
+		return false;
+	}
+	BindingProfileNameRow->SetVisibility(ESlateVisibility::Collapsed);
+	BindingProfileName->SetText(FText::GetEmpty());
+	return true;
+}
+
+void UAcSettingsWidget::HandleSaveBindingProfileAs()
+{
+	if (!DismissBindingProfileName())
+	{
+		BindingProfileNameRow->SetVisibility(ESlateVisibility::Visible);
+		BindingProfileName->SetKeyboardFocus();
+		if (SettingsScroll)
+		{
+			SettingsScroll->ScrollWidgetIntoView(BindingProfileName);
+		}
+	}
+}
+
+void UAcSettingsWidget::HandleSaveBindingProfileName()
+{
+	if (UAcSettingsModel* Model = SettingsSubsystem ? SettingsSubsystem->GetSettingsModel() : nullptr)
+	{
+		if (Model->SaveDraftBindingProfile(BindingProfileName->GetText().ToString()))
+		{
+			DismissBindingProfileName();
+			SaveBindingProfileAsButton->SetKeyboardFocus();
+		}
+	}
+}
+
+void UAcSettingsWidget::HandleBindingProfileNameCommitted(const FText&, ETextCommit::Type Commit)
+{
+	if (Commit == ETextCommit::OnEnter)
+	{
+		HandleSaveBindingProfileName();
+	}
+}
 
 void UAcSettingsWidget::AddBindingPresetRows()
 {
 	using AcSettingsWidgetPrivate::AddVertical;
 	using AcSettingsWidgetPrivate::MakeBody;
 	using AcSettingsWidgetPrivate::SetSettingsAccessibleText;
+	AddBindingProfileRows();
 	const FText ResetDescription = NSLOCTEXT("MattekarSettings", "ResetBindingsDescription",
-		"Puts every binding on Mattekar's Modern keys, or on Asheron's Call's original keys. Apply to keep them.");
+		"Reset the selected profile to the Modern or Classic default keys.");
 	AddVertical(SettingsRows, MakeBody(WidgetTree, TEXT("ResetBindingsDescription"), ResetDescription, true));
 	UHorizontalBox* ResetRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(),
 		TEXT("ResetBindingsRow"));
@@ -120,12 +226,34 @@ void UAcSettingsWidget::HandleImportKeymap()
 
 void UAcSettingsWidget::RefreshBindingPresetControls(bool bCanChangeDraft)
 {
+	const bool bEnabled = bAccountBindingsWritable && bCanChangeDraft;
+	if (BindingProfileStepper)
+	{
+		const FAcInputBindingProfiles& Profiles = SettingsSubsystem->GetSettingsModel()->GetDraftBindingProfiles();
+		const int32 Index = Profiles.GetActiveIndex();
+		BindingProfileStepper->SetChoiceText(Profiles.GetDisplayName(Index));
+		BindingProfileStepper->SetStepsAvailable(bEnabled && Index > 0, bEnabled && Index + 1 < Profiles.Num());
+		BindingProfileName->SetIsEnabled(bEnabled);
+	}
 	for (UAcUiButton* Button : {ResetBindingsModernButton.Get(), ResetBindingsClassicButton.Get(),
-		ImportKeymapButton.Get()})
+		ImportKeymapButton.Get(), SaveBindingProfileAsButton.Get(), SaveBindingProfileNameButton.Get()})
 	{
 		if (Button)
 		{
-			Button->SetIsEnabled(bAccountBindingsWritable && bCanChangeDraft);
+			Button->SetIsEnabled(bEnabled);
 		}
 	}
+}
+
+void UAcSettingsWidget::ClearBindingPresetControls()
+{
+	ResetBindingsModernButton = nullptr;
+	ResetBindingsClassicButton = nullptr;
+	BindingProfileStepper = nullptr;
+	SaveBindingProfileAsButton = nullptr;
+	BindingProfileNameRow = nullptr;
+	BindingProfileName = nullptr;
+	SaveBindingProfileNameButton = nullptr;
+	ImportKeymapButton = nullptr;
+	KeymapStepper = nullptr;
 }

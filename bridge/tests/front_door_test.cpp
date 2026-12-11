@@ -76,6 +76,12 @@ int wmain() {
     // No arguments (a double-click, or a future in-game login) forwards nothing.
     const wchar_t* bare[] = {L"Mattekar.exe"};
     assert(ForwardedArgs(1, bare).empty());
+    assert(!IsSetupLaunch(1, bare));
+    const wchar_t* setupLaunch[] = {L"Mattekar.exe", L"--setup"};
+    assert(IsSetupLaunch(2, setupLaunch));
+    const wchar_t* setupValue[] = {L"Mattekar.exe", L"-h", L"--setup"};
+    assert(!IsSetupLaunch(3, setupValue));
+    assert((Tokens(ForwardedArgs(3, setupValue)) == std::vector<std::wstring>{L"-h", L"--setup"}));
 
     // The host is the version's game\MattekarHost.exe (#1751); the name before the rename,
     // achost.exe, is not a host (#1827).
@@ -102,11 +108,19 @@ int wmain() {
 
     // The updater gets the root and nothing of the launcher's (the login stays with the host).
     const std::wstring updater =
-        UpdaterCommandLine(L"C:\\Users\\p q\\Mattekar\\versions\\2026.09.26.1\\setup\\MattekarSetup.exe",
-                           L"C:\\Users\\p q\\Mattekar");
+        SetupCommandLine(L"C:\\Users\\p q\\Mattekar\\versions\\2026.09.26.1\\setup\\MattekarSetup.exe",
+                         L"C:\\Users\\p q\\Mattekar", L"--check-update");
     assert((Tokens(updater) ==
             std::vector<std::wstring>{L"C:\\Users\\p q\\Mattekar\\versions\\2026.09.26.1\\setup\\MattekarSetup.exe",
                                       L"--check-update", L"--root", L"C:\\Users\\p q\\Mattekar"}));
+
+    const std::wstring setupRoot = L"C:\\Users\\p q\\Mattekar-test";
+    const auto updated = ParseCurrentVersion("{\"version\":\"2026.09.26.3\"}");
+    assert(updated);
+    const auto setup = SetupPath(setupRoot, *updated);
+    assert((Tokens(SetupCommandLine(setup, setupRoot, L"--game-data-folders")) ==
+            std::vector<std::wstring>{L"C:\\Users\\p q\\Mattekar-test\\versions\\2026.09.26.3\\setup\\MattekarSetup.exe",
+                                      L"--game-data-folders", L"--root", setupRoot}));
 
     std::puts("front_door_test: ok");
     return 0;

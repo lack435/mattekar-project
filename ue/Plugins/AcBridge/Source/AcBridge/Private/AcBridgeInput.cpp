@@ -636,8 +636,7 @@ void UAcBridgeInput::SetOriginalViewBindingsActive(bool bActive, bool bUseNative
 		OriginalViewKeymap = SavedOriginalViewKeymap;
 		if (!bOriginalViewProjectionValid || !OriginalViewProjectionSource.Equals(PlayerBindings))
 		{
-			OriginalViewProjection.ResetToOriginalView(PlayerBindings);
-			SavedOriginalViewKeymap->ApplyKeyboard(OriginalViewProjection);
+			OriginalViewProjection.ResetToOriginalView(PlayerBindings, SavedOriginalViewKeymap.Get());
 			OriginalViewProjectionSource = PlayerBindings;
 			bOriginalViewProjectionValid = true;
 		}
@@ -683,8 +682,8 @@ bool UAcBridgeInput::ApplyOriginalViewKeymap(const FAcOriginalViewKeymap& Keymap
 	bOriginalViewProjectionValid = false;
 	ReleaseDecalKeys();
 	DecalBindings.Reset();
-	FAcInputBindingSet Updated = CommittedBindings;
-	Keymap.ApplyKeyboard(Updated);
+	FAcInputBindingSet Updated;
+	Updated.ResetToOriginalView(OriginalViewProjectionSource, &Keymap);
 	return CommitBindings(Updated, EBindingUpdateReason::OriginalViewKeymap);
 }
 

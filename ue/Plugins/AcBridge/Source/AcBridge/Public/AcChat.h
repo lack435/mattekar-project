@@ -23,6 +23,7 @@ class UAcUiCheckBox;
 class UAcUiContextMenu;
 class UAcUiTabStrip;
 class UAcUiTextField;
+class UBorder;
 class UButton;
 class UEditableTextBox;
 class UScrollBox;
@@ -90,6 +91,8 @@ public:
 	FString GetShownTabId() const;
 	/** ScreenPosition (absolute) is on this window's tab strip. */
 	bool IsPointOnTabStrip(const FVector2D& ScreenPosition) const;
+	/** In Classic, the clear room above the log beside the tabs (no tab, no return control) is the world's (#7687). */
+	bool IsWorldRoomAt(const FVector2D& ScreenPosition) const override;
 	/** The frame's top-left and size in absolute (screen) space (its ChatFrame); false before its first layout. */
 	bool GetFrameScreenRect(FVector2D& OutOrigin, FVector2D& OutSize) const override;
 	/** Open TabId's menu at ScreenPosition (a right press on its tab does this). */
@@ -287,6 +290,8 @@ private:
 	UAcChatLineText* EnsureLogLine(int32 Index);
 	/** Paint each shown line in its token's colour for the contrast in effect (a toggle or reload repaints). */
 	void PaintLogLines();
+	/** The panel's inset, its top less in Classic, whose outlined tabs stand at the window's top edge. */
+	void ApplyPanelInset();
 	/** Each shown line block wraps at the log's known column width (LogColumnWidth); true when one changed. */
 	bool GiveLogLinesColumnWidth();
 	/** While the log follows its end, keep it there as new lines wrap to their height (AcChatLines.cpp). */
@@ -328,6 +333,12 @@ private:
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UScrollBox> ChatScroll;
 	/** The tabs (ADR 0046 P3; replaces the ChatTab and CombatTab buttons). */
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UAcUiTabStrip> ChatTabs;
+	/** The window's panel, around the tabs, the log and the entry (its inset follows the theme). */
+	UPROPERTY(Transient) TObjectPtr<UBorder> ChatPanel = nullptr;
+	/** The log and the entry under the tabs; in Classic it carries the window's ground instead of the panel. */
+	UPROPERTY(Transient) TObjectPtr<UBorder> ChatBody = nullptr;
+	/** Classic: the tabs stand clear of any ground, so the room beside them is the world's (ApplyPanelInset). */
+	bool bClassicTabRoom = false;
 	/** A detached tab's window: return its tab to Chat. */
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> DetachedCloseButton;
 	UPROPERTY(Transient) TObjectPtr<UAcUiContextMenu> TabMenu = nullptr;

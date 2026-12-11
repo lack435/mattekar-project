@@ -3,11 +3,11 @@
 #include "CoreMinimal.h"
 
 /**
- * Issue #1581 wading wake: what the player's body does to the water it wades through, as the
- * state the dedicated water surface shades (AcWaterWake.ush: bow churn at the body, and rings
- * plus churned foam from "crumbs" dropped along its path). Pure: UAcWaterDomain samples the body
- * and the waterline each frame and binds the result to the water MIDs near the player; Effects
- * reads the depth and churn for its spray and to hand submerged footfalls over to the wake.
+ * Issue #1581 / #7739 wading wake: what the player's body does to the water it wades through, as
+ * the state shaded by M_AcWaterSurface and M_AcTerrainSplat (AcWaterWake.ush: bow churn at the
+ * body, rings and churned foam from "crumbs" dropped along its path, and swamp-mat parting). Pure:
+ * UAcWaterDomain samples the body and waterline each frame and writes the result into
+ * MPC_AcWeather; Effects reads depth and churn for its spray and submerged footfalls.
  * Presentation only; times are on the water clock (the weather clock the surface animates on).
  */
 struct FAcWaterWadingSampleV1
@@ -46,13 +46,14 @@ class ACBRIDGE_API FAcWaterWadingWakeV1 final
 public:
 	/** Must match WATER_WAKE_CRUMBS (import_assets_water.py) and AC_WATER_WAKE_CRUMBS. */
 	static constexpr int32 CrumbCount = 12;
-	/** A crumb's rings and foam are gone by this age. Moving, one crumb is dropped every
-	 *  CrumbLifeSeconds / CrumbCount, so a recycled slot has always finished. */
-	static constexpr float CrumbLifeSeconds = 2.0f;
+	/** A crumb's rings, foam, and displaced duckweed settle smoothly over this window. Moving,
+	 *  one crumb is dropped every CrumbLifeSeconds / CrumbCount so recycled slots are finished. */
+	static constexpr float CrumbLifeSeconds = 2.6f;
 	/** How fast a crumb's ring spreads, cm/s (short capillary-gravity ripples). */
 	static constexpr float RingSpeedCmPerSecond = 75.0f;
-	/** Shallower than this the footfall splash carries the read; the wake starts at the shin. */
-	static constexpr float WadeMinDepthCm = 18.0f;
+	/** Minimum waterline depth above the feet before surface ripples and duckweed parting begin
+	 *  (just above dry-bank heightfield jitter so shallow ankle-deep water responds cleanly). */
+	static constexpr float WadeMinDepthCm = 4.0f;
 	/** Waist on the human rig; the client blocks fully flooded cells, so deeper is rare. */
 	static constexpr float WaistDepthCm = 85.0f;
 	static constexpr float StandingSpeedCmPerSecond = 15.0f;

@@ -157,6 +157,16 @@ enum class EAcHeritageGroup : uint8
 	OlthoiAcid = 13,
 };
 
+/** The player's PK status as retail's character panels name it (v199). */
+UENUM()
+enum class EAcPlayerKillerStatus : uint8
+{
+	Unknown = 0,
+	NonPlayerKiller,
+	PlayerKiller,
+	PlayerKillerLite,
+};
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnAcInventoryChanged);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnAcExternalContainerChanged);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnAcVendorChanged);
@@ -560,6 +570,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Mattekar|Inventory") bool IsAetheriaKnown() const { return bAetheriaKnown; }
 	/** The raw AetheriaBitfield: 1 blue, 2 yellow, 4 red sigil slot unlocked (0 while unknown). */
 	UFUNCTION(BlueprintPure, Category = "Mattekar|Inventory") int32 GetAetheriaBitfield() const { return AetheriaBitfield; }
+	// v199 player identity for the character sheet header, known like the traits above.
+	bool IsGenderKnown() const { return bGenderKnown; }
+	/** The raw Gender, STypeInt 113: 1 Male, 2 Female (0 while unknown). */
+	int32 GetGender() const { return Gender; }
+	/** Unknown until the bridge publishes the status. */
+	EAcPlayerKillerStatus GetPlayerKillerStatus() const { return PlayerKillerStatus; }
 	UFUNCTION(BlueprintPure, Category = "Mattekar|Inventory") TArray<FAcUiInventoryItem> GetItems() const { return Items; }
 	UFUNCTION(BlueprintPure, Category = "Mattekar|Inventory") bool FindItem(int64 Iid, FAcUiInventoryItem& OutItem) const;
 	/**
@@ -731,7 +747,8 @@ public:
 		int32 InMainPackFreeSlots, int32 InContainerFreeSlots, int32 InItemCapacity,
 		int32 InContainerCapacity, int32 InDirectCount, int32 InEquippedCount,
 		int32 InRecursiveCount, TArray<FAcUiInventoryItem>&& InItems,
-		uint32 InHeritageGroup = 0u, uint32 InAetheriaBitfield = 0u);
+		uint32 InHeritageGroup = 0u, uint32 InAetheriaBitfield = 0u, uint32 InGender = 0u,
+		uint32 InPlayerKillerStatus = 0u);
 	void ResetSnapshot();
 	void ReplaceExternalSnapshot(const FAcUiExternalContainer& InContainer,
 		TArray<FAcUiInventoryItem>&& InItems);
@@ -809,6 +826,9 @@ private:
 	UPROPERTY(Transient) int32 HeritageGroup = 0;
 	UPROPERTY(Transient) bool bAetheriaKnown = false;
 	UPROPERTY(Transient) int32 AetheriaBitfield = 0;
+	UPROPERTY(Transient) bool bGenderKnown = false;
+	UPROPERTY(Transient) int32 Gender = 0;
+	UPROPERTY(Transient) EAcPlayerKillerStatus PlayerKillerStatus = EAcPlayerKillerStatus::Unknown;
 	UPROPERTY(Transient) TArray<FAcUiInventoryItem> Items;
 	UPROPERTY(Transient) FAcUiExternalContainer ExternalContainer;
 	UPROPERTY(Transient) TArray<FAcUiInventoryItem> ExternalItems;

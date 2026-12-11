@@ -30,7 +30,7 @@
 #include "Misc/App.h"
 #include "Misc/ScopeExit.h"
 
-// ADR 0046 P3-21/P3-22: the character sheet on the kit. Its six tabs over a character, title and
+// ADR 0046 P3-21/P3-22: the character sheet on the kit. Its five tabs over a character, title and
 // housing model filled through the test access (as bridge snapshots fill them): the sections
 // (UAcUiSection), pooled rows (UAcUiListRow) and states (UAcUiStateBlock) each tab shows, in order;
 // the section defaults and their saved state; the skill and title searches; selection across a
@@ -151,6 +151,11 @@ namespace AcCharacterSheetWidgetTests
 		}
 		if (const UTextBlock* Block = Cast<UTextBlock>(Widget))
 		{
+			if (Block->GetName().StartsWith(TEXT("CharacterSkillHeading")) && Block->IsVisible())
+			{
+				// Skills' plain headings (they never collapse).
+				Outline.Add(TEXT("H:") + Block->GetText().ToString());
+			}
 			Log.Add(Indent + TEXT("text: ") + Block->GetText().ToString() + Shown);
 			return;
 		}
@@ -202,7 +207,7 @@ namespace AcCharacterSheetWidgetTests
 		return Cast<WidgetType>(Sheet.WidgetTree->FindWidget(FName(Name)));
 	}
 
-	/** A control by the name tooling uses (a section's header is CharacterSectionSkillsTrained/Header). */
+	/** A control by the name tooling uses (a section's header is CharacterSectionAugmentationsNotAcquired/Header). */
 	UAcUiButton* Control(const UAcCharacterSheetWidget& Sheet, const TCHAR* Name)
 	{
 		return Cast<UAcUiButton>(AcUiKitChrome::Resolve(*Sheet.WidgetTree, Sheet.GetWindowFrame(), Name));
@@ -215,12 +220,12 @@ namespace AcCharacterSheetWidgetTests
 			Widget->GetVisibility() != ESlateVisibility::Hidden;
 	}
 
-	/** Click the frame's tab Index, as the player does. */
-	void ClickTab(const UAcCharacterSheetWidget& Sheet, int32 Index)
+	/** Click the frame's tab for Tab (an EAcCharacterSheetTab value), as the player does. */
+	void ClickTab(const UAcCharacterSheetWidget& Sheet, int32 Tab)
 	{
 		if (UAcUiWindowFrame* Frame = Sheet.GetWindowFrame())
 		{
-			Frame->GetTabStrip()->SelectTab(Index);
+			Frame->GetTabStrip()->SelectTab(AcCharacterSheetPrivate::TabStripIndex(static_cast<EAcCharacterSheetTab>(Tab)));
 		}
 	}
 
@@ -242,20 +247,6 @@ namespace AcCharacterSheetWidgetTests
 			AcUiTextCheck::CollectSlateRuns(*Slate, FVector2D::ZeroVector, Runs, bTruncated);
 		}
 		return Runs;
-	}
-
-	/** The first progress bar directly in the content (the Summary's level meter). */
-	const UProgressBar* FindProgress(const UAcCharacterSheetWidget& Sheet)
-	{
-		UVerticalBox* Content = Access::Content(Sheet);
-		for (int32 Index = 0; Content != nullptr && Index < Content->GetChildrenCount(); ++Index)
-		{
-			if (const UProgressBar* Bar = Cast<UProgressBar>(Content->GetChildAt(Index)))
-			{
-				return Bar;
-			}
-		}
-		return nullptr;
 	}
 }
 
@@ -283,27 +274,29 @@ bool FAcCharacterSheetBuildsAllTabsTest::RunTest(const FString& Parameters)
 	ON_SCOPE_EXIT { Sheet->RemoveFromParent(); };
 	Sheet->SetCharacterSheetOpen(true);
 
-	// The frame: its title, six tabs in order (each opening its tab), and its close control.
+	// The frame: its title, five tabs in order (each opening its tab), and its close control. Retail's Character
+	// Information page is the Attributes tab's header, so there is no Summary tab.
 	UAcUiWindowFrame* Frame = Sheet->GetWindowFrame();
 	if (!TestNotNull(TEXT("the sheet adopts its kit window frame"), Frame))
 	{
 		return false;
 	}
 	TestEqual(TEXT("the title"), Frame->GetTitle().ToString(), FString(TEXT("Character")));
-	TestEqual(TEXT("six tabs"), Frame->GetTabStrip()->GetTabCount(), 6);
+	TestEqual(TEXT("five tabs"), Frame->GetTabStrip()->GetTabCount(), 5);
 	TArray<FString> TabLabels;
 	for (const FText& Label : Frame->GetTabStrip()->GetLabels())
 	{
 		TabLabels.Add(Label.ToString());
 	}
 	TestEqual(TEXT("the tab labels, in sentence case"), FString::Join(TabLabels, TEXT(",")),
-		FString(TEXT("Summary,Attributes,Skills,Augmentations,Titles,Property")));
+		FString(TEXT("Attributes,Skills,Augmentations,Titles,Property")));
 	TestNotNull(TEXT("the close control"), Frame->GetCloseButton());
+	TestEqual(TEXT("it opens on Attributes"), static_cast<int32>(Sheet->GetActiveTab()),
+		static_cast<int32>(EAcCharacterSheetTab::Attributes));
 
 	// Before a snapshot: the loading state, and the frame's status line says why.
 	TestEqual(TEXT("waiting: the status line"), Frame->GetStatus().ToString(), FString(TEXT("Waiting for the game")));
 	TestTrue(TEXT("waiting: in the warning tone"), Frame->GetStatusTone() == EAcUiTone::Warning);
-	TestTrue(TEXT("waiting: no exact values to hover"), Frame->GetStatusTooltip().IsEmpty());
 	TestEqual(TEXT("waiting: the loading state"), Outline(*this, *Sheet, TEXT("waiting")),
 		FString(TEXT("X:Loading your character")));
 	TestTrue(TEXT("waiting: a Loading state"), Access::State(*Sheet) != nullptr &&
@@ -311,118 +304,129 @@ bool FAcCharacterSheetBuildsAllTabsTest::RunTest(const FString& Parameters)
 
 	FillCharacter(*Domain->GetModel());
 	Access::SetTitleAndHousingModels(*Sheet, Titles, Housing);
-	TestEqual(TEXT("the status line"), Frame->GetStatus().ToString(),
-		FString(TEXT("Level 10 | 250 unassigned XP | 6 skill credits")));
-	TestEqual(TEXT("its exact values on hover"), Frame->GetStatusTooltip().ToString(),
-		FString(TEXT("Unassigned XP: 250\nTotal XP: 600")));
+	// The header and footer say the level, experience and credits; the status line says nothing more.
+	TestTrue(TEXT("the status line is clear"), Frame->GetStatus().IsEmpty() && Frame->GetStatusTooltip().IsEmpty());
 
-	// Summary: retail's header lines (no rows: the tabs navigate) and the level meter.
-	TestEqual(TEXT("summary: no rows"), Outline(*this, *Sheet, TEXT("summary")), FString());
-	const FString SummaryTexts = TextsUnder(Access::Content(*Sheet));
-	for (const TCHAR* Expected : {TEXT("Level / 10"), TEXT("Total XP / 600"), TEXT("Unassigned XP / 250"),
-		TEXT("Skill credits / 6"), TEXT("100 XP to level 11"), TEXT("Health / 80 / 100"), TEXT("Strength / 110"),
-		TEXT("Skills / 1 specialized, 2 trained, 2 untrained"), TEXT("Augmentations / 3 acquired")})
-	{
-		TestTrue(FString::Printf(TEXT("summary: '%s'"), Expected), SummaryTexts.Contains(Expected));
-	}
-	const UProgressBar* Progress = FindProgress(*Sheet);
-	TestTrue(TEXT("summary: halfway through level 10"), Progress != nullptr &&
-		FMath::IsNearlyEqual(Progress->GetPercent(), 0.5f));
-	// Each line's tooltip says what the value means or the detail behind it, never the line again.
-	TMap<FString, FString> SummaryTooltips;
-	for (int32 Index = 0; Index < Access::Content(*Sheet)->GetChildrenCount(); ++Index)
-	{
-		if (const UHorizontalBox* Line = Cast<UHorizontalBox>(Access::Content(*Sheet)->GetChildAt(Index)))
-		{
-			const FString Words = TextsUnder(Line);
-			const FString Tooltip = UAcTooltipWidget::GetText(Line).ToString();
-			TestFalse(FString::Printf(TEXT("summary: '%s' has a tooltip"), *Words), Tooltip.IsEmpty());
-			TestFalse(FString::Printf(TEXT("summary: '%s' is not its own tooltip"), *Words),
-				Tooltip.Replace(TEXT("\n"), TEXT(" / ")).Equals(Words));
-			SummaryTooltips.Add(Words, Tooltip);
-		}
-	}
-	TestEqual(TEXT("summary: Level says where the next level begins"), SummaryTooltips.FindRef(TEXT("Level / 10")),
-		FString(TEXT("Level 11 begins at 700 total XP.")));
+	// The header, as retail's: who the character is, the experience and the level, large.
+	FAcCharacterSheetIdentity Identity;
+	Identity.Name = TEXT("Tolan");
+	Identity.Description = FText::FromString(TEXT("Male Sho Adventurer"));
+	Identity.PlayerKillerStatus = FText::FromString(TEXT("Non-Player Killer"));
+	Access::SetIdentity(*Sheet, Identity);
+	TestEqual(TEXT("attributes: the header"), Access::HeaderText(*Sheet),
+		FString(TEXT("Tolan | Male Sho Adventurer | Non-Player Killer | Total experience: 600 | XP for next level: 100 | ")
+			TEXT("Character level: 10")));
+	TestTrue(TEXT("attributes: halfway through level 10"), FMath::IsNearlyEqual(Access::HeaderProgress(*Sheet), 0.5f));
+	Access::SetIdentity(*Sheet, FAcCharacterSheetIdentity());
+	TestEqual(TEXT("attributes: an unknown identity takes no lines"), Access::HeaderText(*Sheet),
+		FString(TEXT("Total experience: 600 | XP for next level: 100 | Character level: 10")));
 	{
 		// Without the level table (a missing catalogue) it never claims the highest level.
 		const TArray<FAcCharacterSkillValue> Kept = Domain->GetModel()->GetSkills();
 		FAcUiModelTestAccess::SetCharacter(*Domain->GetModel(), 10, 600, 250, 6, Domain->GetModel()->GetPrimaries(),
 			Domain->GetModel()->GetVitals(), Kept, Domain->GetModel()->GetAugmentations(), {});
-		const UHorizontalBox* LevelLine = Cast<UHorizontalBox>(Access::Content(*Sheet)->GetChildAt(0));
-		TestEqual(TEXT("summary: no level table, the Level tooltip says the next level isn't known"),
-			LevelLine != nullptr ? UAcTooltipWidget::GetText(LevelLine).ToString() : FString(),
-			FString(TEXT("XP to the next level isn't known.")));
+		TestTrue(TEXT("attributes: no level table, the next level isn't known"),
+			Access::HeaderText(*Sheet).Contains(TEXT("XP for next level: Unknown")));
 		FillCharacter(*Domain->GetModel());
 	}
-	TestTrue(TEXT("summary: an attribute has its row's rich tooltip"),
-		SummaryTooltips.FindRef(TEXT("Strength / 110")).StartsWith(TEXT("Strength\nAttribute\nBase: 100\nBuffs: +10")));
-	TestEqual(TEXT("summary: Skills says how many untrained skills the credits can train (not one the game refuses)"),
-		SummaryTooltips.FindRef(TEXT("Skills / 1 specialized, 2 trained, 2 untrained")),
-		FString(TEXT("You can train 1 untrained skill with your skill credits now.")));
 
-	ClickTab(*Sheet, 1);
-	TestEqual(TEXT("the Attributes tab"), static_cast<int32>(Sheet->GetActiveTab()),
-		static_cast<int32>(EAcCharacterSheetTab::Attributes));
-	TestEqual(TEXT("attributes: two sections in model order"), Outline(*this, *Sheet, TEXT("attributes")),
-		FString(TEXT("S:PrimaryAttributes(3)+ ; R1:1 ; R1:2 ; R1:3 ; S:Vitals(3)+ ; R2:1 ; R2:3 ; R2:5")));
+	// One list in retail's order, the attributes then the vitals: nothing to collapse.
+	TestEqual(TEXT("attributes: one list, no sections"), Outline(*this, *Sheet, TEXT("attributes")),
+		FString(TEXT("R1:1 ; R1:2 ; R1:3 ; R2:1 ; R2:3 ; R2:5")));
+	// A row is retail's icon, name and value; the base and buffs are in its tooltip.
 	const UAcUiListRow* Strength = Find<UAcUiListRow>(*Sheet, TEXT("CharacterPrimaryRow1"));
-	TestTrue(TEXT("a buffed primary: its effective value in the positive tone, the buff in its detail"),
-		Strength != nullptr && Strength->GetCellText(2).ToString() == TEXT("110") &&
-		Strength->GetCellTone(2) == EAcUiTone::Positive &&
-		Strength->GetCellText(1).ToString() == TEXT("Base 100, buffed +10"));
+	TestTrue(TEXT("a buffed primary: its name, and its effective value in the positive tone"),
+		Strength != nullptr && Strength->GetColumns().Num() == 3 &&
+		Strength->GetColumns()[0].Kind == EAcUiCellKind::Icon && Strength->GetCellText(1).ToString() == TEXT("Strength") &&
+		Strength->GetCellText(2).ToString() == TEXT("110") && Strength->GetCellTone(2) == EAcUiTone::Positive);
 	const UAcUiListRow* Quickness = Find<UAcUiListRow>(*Sheet, TEXT("CharacterPrimaryRow3"));
-	TestTrue(TEXT("a debuffed one reads so, in the negative tone"), Quickness != nullptr &&
-		Quickness->GetCellText(1).ToString() == TEXT("Base 80, debuffed -10") &&
-		Quickness->GetCellTone(2) == EAcUiTone::Negative);
-	const UAcUiListRow* Endurance = Find<UAcUiListRow>(*Sheet, TEXT("CharacterPrimaryRow2"));
-	TestTrue(TEXT("an unchanged one reads its base"), Endurance != nullptr &&
-		Endurance->GetCellText(1).ToString() == TEXT("Base 90"));
+	TestTrue(TEXT("a debuffed one in the negative tone"), Quickness != nullptr &&
+		Quickness->GetCellText(2).ToString() == TEXT("70") && Quickness->GetCellTone(2) == EAcUiTone::Negative);
+	const UAcUiListRow* Health = Find<UAcUiListRow>(*Sheet, TEXT("CharacterVitalRow1"));
+	TestTrue(TEXT("a vital reads what it has of its maximum"), Health != nullptr &&
+		Health->GetCellText(2).ToString() == TEXT("80 / 100"));
+	TestTrue(TEXT("the footer shows with nothing selected"), IsShown(*Sheet, TEXT("CharacterSheetFooter")));
+	TestEqual(TEXT("and says what to do, with the credits and experience to spend"), Access::StatFooter(*Sheet),
+		FString(TEXT("Select an attribute to improve | Skill credits available: 6 | Unassigned experience: 250")));
 	TestTrue(TEXT("SelectFirstVisibleRow selects Strength"), Sheet->SelectFirstVisibleRow());
 	TestEqual(TEXT("the first row is selected"), Sheet->GetSelectedRowId(), 1);
 	TestTrue(TEXT("its row shows the selection"), Strength != nullptr && Strength->IsSelected());
-	TestTrue(TEXT("a stat selection shows the footer"), IsShown(*Sheet, TEXT("CharacterSheetFooter")));
-	TestEqual(TEXT("retail's footer: the value, then the raise costs"), Access::FooterText(*Sheet).ToString(),
-		FString(TEXT("Strength 110 (base 100)\nRaise by 1: 120 XP | by 10: 1,450 XP")));
+	TestEqual(TEXT("retail's footer: the selection, what raising it costs, and what there is to spend"),
+		Access::StatFooter(*Sheet),
+		FString(TEXT("Strength: 110 (+10) | Experience to raise: 120 | Unassigned experience: 250")));
+	{
+		// A vital reads what it has of its maximum, then retail's parts: what vitae takes (5%: 100 to 95), then what
+		// enchantments take from there (95 to 94).
+		TArray<FAcCharacterStatValue> Vitals = Domain->GetModel()->GetVitals();
+		for (FAcCharacterStatValue& Vital : Vitals)
+		{
+			if (Vital.Id == 1)
+			{
+				Vital.EffectiveValue = 94;
+			}
+		}
+		FAcUiModelTestAccess::SetCharacter(*Domain->GetModel(), 10, 600, 250, 6, Domain->GetModel()->GetPrimaries(),
+			MoveTemp(Vitals), Domain->GetModel()->GetSkills(), Domain->GetModel()->GetAugmentations(),
+			Domain->GetModel()->GetLevelThresholds(), FAcCharacterVitae::FromBridge(true, 0.95f, 0, 0));
+		Sheet->SelectRow(EAcCharacterSheetRowKind::Vital, 1);
+		TestTrue(FString::Printf(TEXT("a vital's heading: current of maximum, vitae, then enchantments (%s)"),
+			*Access::StatFooter(*Sheet)), Access::StatFooter(*Sheet).StartsWith(TEXT("Health: 80/94 (-5) (-1) | ")));
+		Sheet->SelectRow(EAcCharacterSheetRowKind::Primary, 1);
+		TestTrue(TEXT("an attribute takes no vitae, as retail's"),
+			Access::StatFooter(*Sheet).StartsWith(TEXT("Strength: 110 (+10) | ")));
+		FillCharacter(*Domain->GetModel());
+		Sheet->SelectRow(EAcCharacterSheetRowKind::Primary, 1);
+	}
 	TestTrue(TEXT("with +1"), IsShown(*Sheet, TEXT("CharacterRaise1")));
 	TestTrue(TEXT("and +10"), IsShown(*Sheet, TEXT("CharacterRaise10")));
 	TestFalse(TEXT("but not Train"), IsShown(*Sheet, TEXT("CharacterTrain")));
 	TestFalse(TEXT("nor Set display title"), IsShown(*Sheet, TEXT("CharacterSetTitle")));
 
 	ClickTab(*Sheet, 2);
-	TestEqual(TEXT("a tab change clears the selection"), Sheet->GetSelectedRowId(), 0);
-	TestFalse(TEXT("and hides the footer"), IsShown(*Sheet, TEXT("CharacterSheetFooter")));
+	TestEqual(TEXT("Skills keeps its own selection (none yet)"), Sheet->GetSelectedRowId(), 0);
+	TestTrue(TEXT("the header shows over Skills too, as retail's"), IsShown(*Sheet, TEXT("CharacterSheetHeader")));
+	TestEqual(TEXT("the Skills footer says what to do"), Access::StatFooter(*Sheet),
+		FString(TEXT("Select a skill to improve | Skill credits available: 6 | Unassigned experience: 250")));
 	TestTrue(TEXT("the skills tab shows the search"), Access::Search(*Sheet)->IsVisible());
-	TestEqual(TEXT("skills: Untrained and Unavailable start collapsed"), Outline(*this, *Sheet, TEXT("skills")),
-		FString(TEXT("S:Skills.Specialized(1)+ ; R3:6 ; S:Skills.Trained(2)+ ; R3:14 ; R3:16 ; ")
-			TEXT("S:Skills.Untrained(2)- ; S:Skills.Unavailable(1)-")));
+	TestEqual(TEXT("skills: retail's four headings over one list, nothing collapsed"),
+		Outline(*this, *Sheet, TEXT("skills")),
+		FString(TEXT("H:Specialized ; R3:6 ; H:Trained ; R3:14 ; R3:16 ; H:Usable untrained ; R3:34 ; R3:38 ; ")
+			TEXT("H:Unusable untrained ; R3:1")));
+	TestNull(TEXT("skills: no collapsible sections"), Find<UAcUiSection>(*Sheet, TEXT("CharacterSectionSkillsTrained")));
 	Sheet->SelectRow(EAcCharacterSheetRowKind::Skill, 14);
-	TestTrue(TEXT("a skill selection shows Train"), IsShown(*Sheet, TEXT("CharacterTrain")));
+	TestFalse(TEXT("a trained skill has no Train"), IsShown(*Sheet, TEXT("CharacterTrain")));
 	const UAcUiListRow* ArcaneLore = Find<UAcUiListRow>(*Sheet, TEXT("CharacterSkillRow14"));
-	TestTrue(TEXT("a skill's detail is its base only (the section names its class)"), ArcaneLore != nullptr &&
-		ArcaneLore->GetCellText(1).ToString() == TEXT("Base 150"));
+	TestTrue(TEXT("a skill's row is its icon, name and value (the heading names its class)"), ArcaneLore != nullptr &&
+		ArcaneLore->GetColumns().Num() == 3 && ArcaneLore->GetCellText(1).ToString() == TEXT("Arcane Lore") &&
+		ArcaneLore->GetCellText(2).ToString() == TEXT("150"));
 	Sheet->SelectRow(EAcCharacterSheetRowKind::Skill, 34);
-	TestEqual(TEXT("an untrained skill's footer: what training costs"), Access::FooterText(*Sheet).ToString(),
-		FString(TEXT("Alchemy 40 (base 40)\nTrain for 4 skill credits (you have 6)")));
-	Sheet->SelectRow(EAcCharacterSheetRowKind::Skill, 14);
-	Sheet->ToggleSection(FName(TEXT("Skills.Specialized")));
-	TestEqual(TEXT("collapsing a section hides its rows"), Outline(*this, *Sheet, TEXT("skills, specialized collapsed")),
-		FString(TEXT("S:Skills.Specialized(1)- ; S:Skills.Trained(2)+ ; R3:14 ; R3:16 ; ")
-			TEXT("S:Skills.Untrained(2)- ; S:Skills.Unavailable(1)-")));
-	TestEqual(TEXT("the selection survives a rebuild that keeps its row"), Sheet->GetSelectedRowId(), 14);
-	Sheet->ToggleSection(FName(TEXT("Skills.Trained")));
-	TestEqual(TEXT("and is cleared when its row goes"), Sheet->GetSelectedRowId(), 0);
-	Sheet->ToggleSection(FName(TEXT("Skills.Trained")));
-	Sheet->ToggleSection(FName(TEXT("Skills.Specialized")));
-	Sheet->ToggleSection(FName(TEXT("Skills.Unavailable")));
-	TestEqual(TEXT("expanding Unavailable shows its skills, muted"), Outline(*this, *Sheet, TEXT("skills, unavailable")),
-		FString(TEXT("S:Skills.Specialized(1)+ ; R3:6 ; S:Skills.Trained(2)+ ; R3:14 ; R3:16 ; ")
-			TEXT("S:Skills.Untrained(2)- ; S:Skills.Unavailable(1)+ ; R3:1")));
+	TestEqual(TEXT("an untrained skill's footer: what training costs and the credits to spend"),
+		Access::StatFooter(*Sheet),
+		FString(TEXT("Alchemy: 40 | Skill credits to train: 4 | Skill credits available: 6")));
+	TestTrue(TEXT("an untrained one shows Train"), IsShown(*Sheet, TEXT("CharacterTrain")));
 	const UAcUiListRow* Axe = Find<UAcUiListRow>(*Sheet, TEXT("CharacterSkillRow1"));
-	TestTrue(TEXT("an unavailable skill's row is unavailable"), Axe != nullptr && Axe->IsUnavailable());
+	TestTrue(TEXT("an unusable untrained skill's row is unavailable"), Axe != nullptr && Axe->IsUnavailable());
+	Sheet->SelectRow(EAcCharacterSheetRowKind::Skill, 1);
+	TestFalse(TEXT("an unusable skill offers no Train"), IsShown(*Sheet, TEXT("CharacterTrain")));
+	TestTrue(TEXT("and keeps +1 and +10"), IsShown(*Sheet, TEXT("CharacterSheetFooterRaise")));
 	TestNull(TEXT("a retired skill (not in the client's skill table) has no row"),
 		Find<UAcUiListRow>(*Sheet, TEXT("CharacterSkillRow2")));
-	Sheet->ToggleSection(FName(TEXT("Skills.Unavailable")));
+	{
+		// Every heading shows, as retail's, even one with no skills under it.
+		const TArray<FAcCharacterSkillValue> Kept = Domain->GetModel()->GetSkills();
+		TArray<FAcCharacterSkillValue> NoSpecialized = Kept;
+		NoSpecialized.RemoveAll([](const FAcCharacterSkillValue& Skill)
+		{
+			return Skill.AdvancementClass == EAcCharacterAdvancementClass::Specialized;
+		});
+		FAcUiModelTestAccess::SetCharacter(*Domain->GetModel(), 10, 600, 250, 6, Domain->GetModel()->GetPrimaries(),
+			Domain->GetModel()->GetVitals(), MoveTemp(NoSpecialized), Domain->GetModel()->GetAugmentations(),
+			Domain->GetModel()->GetLevelThresholds());
+		TestTrue(TEXT("skills: an empty heading still shows"),
+			Outline(*this, *Sheet, TEXT("skills, none specialized")).StartsWith(TEXT("H:Specialized ; H:Trained ; ")));
+		FillCharacter(*Domain->GetModel());
+	}
+	Sheet->SelectRow(EAcCharacterSheetRowKind::Skill, 14);
 
 	ClickTab(*Sheet, 3);
 	TestFalse(TEXT("the augmentations tab hides the search"), Access::Search(*Sheet)->IsVisible());
@@ -458,7 +462,7 @@ bool FAcCharacterSheetBuildsAllTabsTest::RunTest(const FString& Parameters)
 	const FString TitleTexts = TextsUnder(Access::Content(*Sheet));
 	TestTrue(TEXT("titles: the current title, then the earned ones counted"),
 		TitleTexts.StartsWith(TEXT("Current title / Master Alchemist / Earned titles (3)")));
-	TestFalse(TEXT("and not +1"), IsShown(*Sheet, TEXT("CharacterRaise1")));
+	TestFalse(TEXT("and not +1 or +10"), IsShown(*Sheet, TEXT("CharacterSheetFooterActions")));
 
 	// Property: loading, no house, then a house with its kit controls.
 	ClickTab(*Sheet, 5);
@@ -566,7 +570,7 @@ bool FAcCharacterSheetBuildsAllTabsTest::RunTest(const FString& Parameters)
 }
 
 // The window's size comes from the registry: it opens at 820x640 and resizes by its frame's grip
-// down to 640x460. At Text Scale 1 at its default width the six tabs share one line; at the minimum
+// down to 540x420. At Text Scale 1 at its default width the five tabs share one line; at the minimum
 // at Text Scale 1.5 every tab stays inside the frame, whole and apart (they wrap), and the title bar
 // still drags. The sheet no longer sizes itself to the viewport: a viewport smaller than the window
 // leaves its size alone (the window manager places it).
@@ -585,7 +589,7 @@ bool FAcCharacterSheetTabsFitAtMinimumTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	TestTrue(TEXT("its default size is 820x640"), Descriptor->DefaultSize.Equals(FVector2D(820.0, 640.0)));
-	TestTrue(TEXT("its minimum is 640x460"), Descriptor->MinSize.Equals(FVector2D(640.0, 460.0)));
+	TestTrue(TEXT("its minimum is 540x420"), Descriptor->MinSize.Equals(FVector2D(540.0, 420.0)));
 	if (!FApp::CanEverRender())
 	{
 		AddWarning(TEXT("No renderer: the painted size and tab checks are skipped"));
@@ -680,7 +684,7 @@ bool FAcCharacterSheetTabsFitAtMinimumTest::RunTest(const FString& Parameters)
 		}
 		if (bOneLineExpected)
 		{
-			TestTrue(FString::Printf(TEXT("%s: the six tabs share one line"), When), bOneLine);
+			TestTrue(FString::Printf(TEXT("%s: the five tabs share one line"), When), bOneLine);
 		}
 		FVector2D Title;
 		TestTrue(FString::Printf(TEXT("%s: the title bar still drags"), When),
@@ -694,7 +698,7 @@ bool FAcCharacterSheetTabsFitAtMinimumTest::RunTest(const FString& Parameters)
 	SizeBox->SetHeightOverride(static_cast<float>(Descriptor->MinSize.Y));
 	AcUiPresentation::SetTextScaleOverride(1.5f);
 	Paint(Viewport);
-	CheckTabs(TEXT("640 wide, Text Scale 1.5"), false);
+	CheckTabs(TEXT("540 wide, Text Scale 1.5"), false);
 
 	// At the minimum at Text Scale 1.5, every tab populated: no text is cut off, and only a runtime
 	// name (a row's first column) may end in its ellipsis; a detail or value never does.
@@ -703,12 +707,11 @@ bool FAcCharacterSheetTabsFitAtMinimumTest::RunTest(const FString& Parameters)
 	Access::SetTitleAndHousingModels(*Sheet, Titles, Housing);
 	FillTitles(*Titles);
 	FillHouse(*Housing);
-	for (int32 Tab = 0; Tab <= static_cast<int32>(EAcCharacterSheetTab::Property); ++Tab)
+	for (int32 Tab = static_cast<int32>(EAcCharacterSheetTab::Attributes); Tab <= static_cast<int32>(EAcCharacterSheetTab::Property); ++Tab)
 	{
 		ClickTab(*Sheet, Tab);
 		if (Tab == static_cast<int32>(EAcCharacterSheetTab::Skills))
 		{
-			Sheet->ToggleSection(FName(TEXT("Skills.Untrained")));
 			Sheet->SelectRow(EAcCharacterSheetRowKind::Skill, 34);
 		}
 		Paint(Viewport);
@@ -717,7 +720,9 @@ bool FAcCharacterSheetTabsFitAtMinimumTest::RunTest(const FString& Parameters)
 		{
 			if (const UAcUiListRow* Row = Access::ShownRow(*Sheet, Index))
 			{
-				Names.Add(Row->GetCellText(0).ToString());
+				// The name is the first text column, after an attribute or skill row's icon.
+				const TArray<FAcUiListColumn>& Columns = Row->GetColumns();
+				Names.Add(Row->GetCellText(Columns.Num() > 0 && Columns[0].Kind == EAcUiCellKind::Icon ? 1 : 0).ToString());
 			}
 		}
 		int32 Runs = 0;
@@ -757,15 +762,15 @@ bool FAcCharacterSheetSectionReexpandLaysOutTest::RunTest(const FString& Paramet
 	FHudLayoutTestViewport Viewport;
 	const FScopedTestPreferences Preferences;
 	UAcCharacterDomain* Domain = FAcUiModelTestAccess::MakeCharacterDomain();
-	// A long Specialized list taller than the window, as a high-level character's is, and one trained skill.
-	TArray<FAcCharacterSkillValue> Skills;
+	// A long acquired category taller than the window, as a high-level character's is, and one in another.
+	TArray<FAcCharacterAugmentationValue> Augmentations;
 	for (int32 Index = 0; Index < 30; ++Index)
 	{
-		Skills.Add(Skill(100 + Index, *FString::Printf(TEXT("Skill %02d"), Index),
-			EAcCharacterAdvancementClass::Specialized, Index + 1, 200, 200));
+		Augmentations.Add(Augmentation(100 + Index, *FString::Printf(TEXT("Augmentation %02d"), Index), TEXT("Skills"), 1,
+			1, true));
 	}
-	Skills.Add(Skill(14, TEXT("Arcane Lore"), EAcCharacterAdvancementClass::Trained, 40, 150, 150));
-	FAcUiModelTestAccess::SetCharacter(*Domain->GetModel(), 10, 600, 250, 6, {}, {}, MoveTemp(Skills), {}, {});
+	Augmentations.Add(Augmentation(10, TEXT("Innate Renewal"), TEXT("Attributes"), 2, 5, true));
+	FAcUiModelTestAccess::SetCharacter(*Domain->GetModel(), 10, 600, 250, 6, {}, {}, {}, MoveTemp(Augmentations), {});
 	UAcCharacterSheetWidget* Sheet = MakeSheet(*this, Viewport, *NewObject<UAcUiWindowManager>(), Domain, Preferences);
 	if (Sheet == nullptr)
 	{
@@ -773,7 +778,7 @@ bool FAcCharacterSheetSectionReexpandLaysOutTest::RunTest(const FString& Paramet
 	}
 	ON_SCOPE_EXIT { Sheet->RemoveFromParent(); };
 	Sheet->SetCharacterSheetOpen(true);
-	ClickTab(*Sheet, 2);
+	ClickTab(*Sheet, 3);
 	Paint(Viewport);
 	// The painted height of a section (its header and, expanded, its rows).
 	const auto SectionHeight = [Sheet](const TCHAR* Name)
@@ -781,9 +786,9 @@ bool FAcCharacterSheetSectionReexpandLaysOutTest::RunTest(const FString& Paramet
 		const UAcUiSection* Section = Find<UAcUiSection>(*Sheet, Name);
 		return Section != nullptr ? static_cast<float>(Section->GetCachedGeometry().GetLocalSize().Y) : -1.0f;
 	};
-	const TCHAR* const Name = TEXT("CharacterSectionSkillsSpecialized");
-	UAcUiButton* Header = Control(*Sheet, TEXT("CharacterSectionSkillsSpecialized/Header"));
-	if (!TestNotNull(TEXT("the Specialized header is reached by name"), Header))
+	const TCHAR* const Name = TEXT("CharacterSectionAugmentationsAcquiredSkills");
+	UAcUiButton* Header = Control(*Sheet, TEXT("CharacterSectionAugmentationsAcquiredSkills/Header"));
+	if (!TestNotNull(TEXT("the long category's header is reached by name"), Header))
 	{
 		return false;
 	}
@@ -838,7 +843,8 @@ bool FAcCharacterSheetTrainConfirmationTest::RunTest(const FString& Parameters)
 	const UAcCharacterModel* Model = Domain->GetModel();
 
 	// Nothing selected (ac_character train opens the sheet as it is): the footer shows the question.
-	TestFalse(TEXT("no footer with nothing selected"), Access::IsFooterShown(*Sheet));
+	TestEqual(TEXT("the footer says what to do with nothing selected"), Access::StatFooter(*Sheet),
+		FString(TEXT("Select a skill to improve | Skill credits available: 6 | Unassigned experience: 250")));
 	Access::PlantTrainProposal(*Domain, *Sheet, 34);
 	UAcUiConfirmation* Prompt = Access::TrainPrompt(*Sheet);
 	if (!TestTrue(TEXT("the training question is pending"), Prompt != nullptr && Prompt->IsPending()))
@@ -884,7 +890,8 @@ bool FAcCharacterSheetTrainConfirmationTest::RunTest(const FString& Parameters)
 	const TArray<FAcNotificationLine>& Lines = Notifications->GetStack().GetLines();
 	TestTrue(TEXT("centre-screen"), Lines.Num() == 1 &&
 		Lines[0].Text.ToString() == Model->GetOperationMessage() && Lines[0].Severity == EAcNotificationSeverity::Warning);
-	TestFalse(TEXT("not in the footer, which goes with nothing selected"), Access::IsFooterShown(*Sheet));
+	TestEqual(TEXT("not in the footer, which says what to do again"), Access::StatFooter(*Sheet),
+		FString(TEXT("Select a skill to improve | Skill credits available: 6 | Unassigned experience: 250")));
 
 	// The game ending the question: the footer comes back with its reason, said once.
 	Access::PlantTrainProposal(*Domain, *Sheet, 38);
@@ -1008,7 +1015,7 @@ bool FAcCharacterSheetRowTooltipsTest::RunTest(const FString& Parameters)
 	}));
 	TestEqual(TEXT("an untrained skill: its description and what training costs"),
 		Words(EAcCharacterSheetRowKind::Skill, 34),
-		FString(TEXT("Alchemy\nUntrained skill\nCombines reagents into potions.\nBase: 40\nEffective: 40\n")
+		FString(TEXT("Alchemy\nUsable untrained skill\nCombines reagents into potions.\nBase: 40\nEffective: 40\n")
 			TEXT("Formula: (Coordination + Focus) / 3\nCost to train: 4 skill credits")));
 	TestEqual(TEXT("an augmentation"), Words(EAcCharacterSheetRowKind::Augmentation, 10),
 		FString(TEXT("Innate Renewal\nAugmentation, acquired\nCategory: Attributes\nRank: 2 of 5")));
@@ -1195,7 +1202,6 @@ bool FAcCharacterSheetTextCheckCleanTest::RunTest(const FString& Parameters)
 	Sheet->DismissForEscape();
 
 	// Each message the game's answers can say (centre-screen since #2533, not in the footer).
-	Sheet->ToggleSection(FName(TEXT("Skills.Untrained")));
 	Sheet->SelectRow(EAcCharacterSheetRowKind::Skill, 14);
 	for (uint32 Code = 1; Code <= 17; Code += 4)
 	{
@@ -1225,7 +1231,7 @@ bool FAcCharacterSheetTextCheckCleanTest::RunTest(const FString& Parameters)
 }
 
 // A section's state is the player's and is kept: a header click expands or collapses it, saves it
-// under Section.<key>, and a sheet opened later shows it so, on the tab the player left. Collapsing
+// under Section.<key> (Augmentations' sections; Skills' headings never collapse), and a sheet opened later shows it so, on the tab the player left. Collapsing
 // the section that holds the selection clears the selection. A click made by tooling (ac_ui, under
 // FAcUiToolingLayoutScope) changes what the window shows for this session and writes nothing, now
 // or later.
@@ -1254,22 +1260,23 @@ bool FAcCharacterSheetSectionStatePersistsTest::RunTest(const FString& Parameter
 	}
 	ON_SCOPE_EXIT { Sheet->RemoveFromParent(); };
 	Sheet->SetCharacterSheetOpen(true);
-	ClickTab(*Sheet, 2);
-	TestEqual(TEXT("the tab is kept"), Preferences.Read(TEXT("LastTab")), FString(TEXT("2")));
+	ClickTab(*Sheet, 3);
+	TestEqual(TEXT("the tab is kept"), Preferences.Read(TEXT("LastTab")), FString(TEXT("3")));
 
-	UAcUiButton* Untrained = Control(*Sheet, TEXT("CharacterSectionSkillsUntrained/Header"));
-	if (!TestNotNull(TEXT("the Untrained section's header is reached by name"), Untrained))
+	UAcUiButton* NotAcquired = Control(*Sheet, TEXT("CharacterSectionAugmentationsNotAcquired/Header"));
+	if (!TestNotNull(TEXT("the Not acquired section's header is reached by name"), NotAcquired))
 	{
 		return false;
 	}
-	Untrained->OnClicked.Broadcast();
+	NotAcquired->OnClicked.Broadcast();
 	TestTrue(TEXT("a header click expands the section and its rows appear"),
-		Outline(*this, *Sheet, TEXT("untrained expanded")).Contains(TEXT("S:Skills.Untrained(2)+ ; R3:34 ; R3:38")));
-	TestEqual(TEXT("and saves it expanded"), Preferences.Read(TEXT("Section.Skills.Untrained")), FString(TEXT("False")));
+		Outline(*this, *Sheet, TEXT("not acquired expanded")).Contains(TEXT("S:Augmentations.NotAcquired(2)+ ; R4:31 ; R4:30")));
+	TestEqual(TEXT("and saves it expanded"), Preferences.Read(TEXT("Section.Augmentations.NotAcquired")),
+		FString(TEXT("False")));
 
-	Sheet->SelectRow(EAcCharacterSheetRowKind::Skill, 14);
-	Control(*Sheet, TEXT("CharacterSectionSkillsTrained/Header"))->OnClicked.Broadcast();
-	TestEqual(TEXT("collapsing Trained saves it collapsed"), Preferences.Read(TEXT("Section.Skills.Trained")),
+	Sheet->SelectRow(EAcCharacterSheetRowKind::Augmentation, 20);
+	Control(*Sheet, TEXT("CharacterSectionAugmentationsAcquiredSkills/Header"))->OnClicked.Broadcast();
+	TestEqual(TEXT("collapsing a category saves it collapsed"), Preferences.Read(TEXT("Section.Augmentations.Acquired.Skills")),
 		FString(TEXT("True")));
 	TestEqual(TEXT("and clears the selection inside it"), Sheet->GetSelectedRowId(), 0);
 
@@ -1282,10 +1289,10 @@ bool FAcCharacterSheetSectionStatePersistsTest::RunTest(const FString& Parameter
 	}
 	ON_SCOPE_EXIT { Second->RemoveFromParent(); };
 	Second->SetCharacterSheetOpen(true);
-	TestEqual(TEXT("a second sheet opens on Skills"), static_cast<int32>(Second->GetActiveTab()), 2);
+	TestEqual(TEXT("a second sheet opens on Augmentations"), static_cast<int32>(Second->GetActiveTab()), 3);
 	TestEqual(TEXT("with the same sections"), Outline(*this, *Second, TEXT("second sheet")),
-		FString(TEXT("S:Skills.Specialized(1)+ ; R3:6 ; S:Skills.Trained(2)- ; S:Skills.Untrained(2)+ ; R3:34 ; ")
-			TEXT("R3:38 ; S:Skills.Unavailable(1)-")));
+		FString(TEXT("S:Augmentations.Acquired.Attributes(1)+ ; R4:10 ; S:Augmentations.Acquired.Skills(2)- ; ")
+			TEXT("S:Augmentations.NotAcquired(2)+ ; R4:31 ; R4:30")));
 	Second->SetCharacterSheetOpen(false);
 
 	// The player types a search: it is kept on close, not on every keystroke.
@@ -1295,19 +1302,20 @@ bool FAcCharacterSheetSectionStatePersistsTest::RunTest(const FString& Parameter
 	// Tooling changes what the window shows, for this session only.
 	{
 		const FAcUiToolingLayoutScope ToolingLayout;
-		Control(*Sheet, TEXT("CharacterSectionSkillsSpecialized/Header"))->OnClicked.Broadcast();
-		ClickTab(*Sheet, 3);
+		Control(*Sheet, TEXT("CharacterSectionAugmentationsAcquiredAttributes/Header"))->OnClicked.Broadcast();
+		ClickTab(*Sheet, 4);
 	}
 	TestTrue(TEXT("a tooling click collapses the section on screen"), Access::IsSectionCollapsed(*Sheet,
-		FName(TEXT("Skills.Specialized"))));
-	TestEqual(TEXT("but saves nothing"), Preferences.Read(TEXT("Section.Skills.Specialized")), FString(TEXT("False")));
-	TestEqual(TEXT("nor the tab it opened"), Preferences.Read(TEXT("LastTab")), FString(TEXT("2")));
+		FName(TEXT("Augmentations.Acquired.Attributes"))));
+	TestEqual(TEXT("but saves nothing"), Preferences.Read(TEXT("Section.Augmentations.Acquired.Attributes")),
+		FString(TEXT("False")));
+	TestEqual(TEXT("nor the tab it opened"), Preferences.Read(TEXT("LastTab")), FString(TEXT("3")));
 
 	// Closing saves what the player left: their search, and none of what tooling did.
 	Sheet->SetCharacterSheetOpen(false);
 	TestEqual(TEXT("closing saves the player's search"), Preferences.Read(TEXT("SkillSearch")), FString(TEXT("alch")));
-	TestEqual(TEXT("and not the tab tooling opened"), Preferences.Read(TEXT("LastTab")), FString(TEXT("2")));
-	TestEqual(TEXT("nor the section tooling collapsed"), Preferences.Read(TEXT("Section.Skills.Specialized")),
+	TestEqual(TEXT("and not the tab tooling opened"), Preferences.Read(TEXT("LastTab")), FString(TEXT("3")));
+	TestEqual(TEXT("nor the section tooling collapsed"), Preferences.Read(TEXT("Section.Augmentations.Acquired.Attributes")),
 		FString(TEXT("False")));
 	TestFalse(TEXT("and leaves nothing to save later"), Access::HasUnsavedPreferences(*Sheet));
 	Sheet->SetCharacterSheetOpen(true);
@@ -1316,8 +1324,8 @@ bool FAcCharacterSheetSectionStatePersistsTest::RunTest(const FString& Parameter
 	if (WindowManager->SetLayoutSessionReadOnly(true))
 	{
 		ON_SCOPE_EXIT { WindowManager->SetLayoutSessionReadOnly(false); };
-		ClickTab(*Sheet, 4);
-		TestEqual(TEXT("a read-only session saves no tab"), Preferences.Read(TEXT("LastTab")), FString(TEXT("2")));
+		ClickTab(*Sheet, 5);
+		TestEqual(TEXT("a read-only session saves no tab"), Preferences.Read(TEXT("LastTab")), FString(TEXT("3")));
 	}
 	else
 	{
@@ -1327,10 +1335,8 @@ bool FAcCharacterSheetSectionStatePersistsTest::RunTest(const FString& Parameter
 }
 
 // The search is a Search-role kit field. It matches names and descriptions without changing the
-// order, and opens a collapsed section that has matches without changing the state the player keeps
-// for it; collapsing a section the search opened lasts that search only. A search change clears the
-// selection. The titles keep their own search and placeholder, and the window's search key from
-// Summary opens Skills.
+// order, and hides a heading with none of its skills left. A search change clears the selection. The titles keep their own search and placeholder, and the window's search key from
+// Attributes opens Skills.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCharacterSheetSearchFiltersTest,
 	"Mattekar.UI.CharacterSheet.SearchFilters",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -1362,10 +1368,10 @@ bool FAcCharacterSheetSearchFiltersTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	TestFalse(TEXT("hidden on Summary"), Search->IsVisible());
+	TestFalse(TEXT("hidden on Attributes"), Search->IsVisible());
 	TestTrue(TEXT("the window has a search field"), Sheet->HasSearchField());
 	const bool bFocused = Sheet->FocusSearchField();
-	TestEqual(TEXT("the search key from Summary opens Skills"), static_cast<int32>(Sheet->GetActiveTab()),
+	TestEqual(TEXT("the search key from Attributes opens Skills"), static_cast<int32>(Sheet->GetActiveTab()),
 		static_cast<int32>(EAcCharacterSheetTab::Skills));
 	AddInfo(FString::Printf(TEXT("the field took keyboard focus: %d (a test viewport has no Slate window)"),
 		bFocused ? 1 : 0));
@@ -1376,29 +1382,15 @@ bool FAcCharacterSheetSearchFiltersTest::RunTest(const FString& Parameters)
 	Search->OnTextChanged.Broadcast(FText::FromString(TEXT("alch")));
 	TestEqual(TEXT("the field's text is the search"), Sheet->GetSkillSearchText(), FString(TEXT("alch")));
 	TestEqual(TEXT("a search change clears the selection"), Sheet->GetSelectedRowId(), 0);
-	TestEqual(TEXT("'alch' matches Arcane Lore by its description and Alchemy by name, in order"),
-		Outline(*this, *Sheet, TEXT("search alch")),
-		FString(TEXT("S:Skills.Specialized(0)+ ; S:Skills.Trained(1)+ ; R3:14 ; S:Skills.Untrained(1)+ ; R3:34 ; ")
-			TEXT("S:Skills.Unavailable(0)-")));
-	TestTrue(TEXT("the search opened Untrained, whose kept state stays collapsed"),
-		Access::IsSectionCollapsed(*Sheet, FName(TEXT("Skills.Untrained"))));
-
-	// Collapsing a section the search opened lasts this search only.
-	Control(*Sheet, TEXT("CharacterSectionSkillsTrained/Header"))->OnClicked.Broadcast();
-	TestTrue(TEXT("a click collapses a section the search opened"),
-		Outline(*this, *Sheet, TEXT("search alch, trained collapsed")).Contains(TEXT("S:Skills.Trained(1)- ; S:")));
-	TestFalse(TEXT("without changing the state the player keeps"),
-		Access::IsSectionCollapsed(*Sheet, FName(TEXT("Skills.Trained"))));
-	TestEqual(TEXT("or saving it collapsed"), Preferences.Read(TEXT("Section.Skills.Trained")), FString(TEXT("False")));
+	TestEqual(TEXT("'alch' matches Arcane Lore by its description and Alchemy by name, in order, under their headings"),
+		Outline(*this, *Sheet, TEXT("search alch")), FString(TEXT("H:Trained ; R3:14 ; H:Usable untrained ; R3:34")));
 	Search->OnTextChanged.Broadcast(FText::FromString(TEXT("arc")));
-	TestTrue(TEXT("a new search opens it again"),
-		Outline(*this, *Sheet, TEXT("search arc")).Contains(TEXT("S:Skills.Trained(1)+ ; R3:14")));
+	TestEqual(TEXT("a heading with none of its skills left hides"), Outline(*this, *Sheet, TEXT("search arc")),
+		FString(TEXT("H:Trained ; R3:14")));
 
 	Search->OnTextChanged.Broadcast(FText::FromString(TEXT("zzz")));
 	TestEqual(TEXT("'zzz' matches nothing, and the state offers to clear the search"),
-		Outline(*this, *Sheet, TEXT("search zzz")),
-		FString(TEXT("S:Skills.Specialized(0)+ ; S:Skills.Trained(0)+ ; S:Skills.Untrained(0)- ; ")
-			TEXT("S:Skills.Unavailable(0)- ; X:No skills match [Clear search]")));
+		Outline(*this, *Sheet, TEXT("search zzz")), FString(TEXT("X:No skills match [Clear search]")));
 
 	// The titles keep their own search.
 	ClickTab(*Sheet, 4);

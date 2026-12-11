@@ -547,8 +547,8 @@ void UAcVitalsWidget::RefreshFonts()
 		const FSlateFontInfo StockFont = AcTextStyle::Font(Role, AcTextStyle::EAcTextSurface::Hud);
 		return OriginalViewAppearance ? OriginalViewAppearance->ResolveFont(Block.GetFName(), StockFont) : StockFont;
 	};
-	// #7636: the Colorful theme sets each vital's words in its own colour, as retail's vitals did.
-	const bool bColorful = AcUiTheme::GetStyle() == EAcUiStyle::Colorful;
+	// #7636: Mattekar sets each vital's words in its meter's colour, as retail's vitals did. Classic keeps them plain.
+	const bool bMeterColors = AcUiTheme::GetStyle() != EAcUiStyle::Classic;
 	const bool bHighContrast = AcUiPresentation::IsHighContrast();
 	const TPair<UTextBlock*, const TCHAR*> Labels[] = {{HealthText.Get(), TEXT("meter.health")},
 		{StaminaText.Get(), TEXT("meter.stamina")}, {ManaText.Get(), TEXT("meter.mana")}};
@@ -557,7 +557,7 @@ void UAcVitalsWidget::RefreshFonts()
 		if (Label.Key)
 		{
 			Label.Key->SetFont(Resolve(*Label.Key, AcTextStyle::EAcTextRole::Body));
-			Label.Key->SetColorAndOpacity(FSlateColor(bColorful ? AcUiTheme::Get().Get(Label.Value, bHighContrast)
+			Label.Key->SetColorAndOpacity(FSlateColor(bMeterColors ? AcUiTheme::Get().Get(Label.Value, bHighContrast)
 				: AcTextStyle::Text()));
 		}
 	}

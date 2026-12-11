@@ -5,9 +5,8 @@
 
 /**
  * The release this process runs from, when it runs from a player's install (ADR 0047): setup installs a verified
- * release under versions/<version>/ and writes the install's channel beside it (current.json). The release
- * runbook's "Risky features behind a switch" keys a test-only default on that channel, at run time, as a test build
- * is promoted to beta byte for byte.
+ * release under versions/<version>/ and writes the install's channel beside it (current.json). The character-select
+ * build stamp shows this version and channel.
  */
 struct FAcInstallRelease
 {
@@ -21,7 +20,4 @@ namespace AcInstallRelease
 {
 	/** The release ExecutablePath belongs to; unset for the editor and for a build not run from an install. */
 	TOptional<FAcInstallRelease> Find(const FString& ExecutablePath, bool bIsEditor);
-
-	/** This process's release, read once. */
-	const TOptional<FAcInstallRelease>& Current();
 }

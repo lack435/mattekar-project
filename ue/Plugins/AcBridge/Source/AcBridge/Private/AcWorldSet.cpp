@@ -208,8 +208,23 @@ const FString& AcWorldSet::GetSourceIdentity()
 	return WorldSetSelection().Source;
 }
 
+#if WITH_DEV_AUTOMATION_TESTS
+static thread_local TOptional<bool> RetailWorldForTest;
+
+AcWorldSet::FScopedRetailWorldForTest::FScopedRetailWorldForTest(bool bIsRetail)
+	: RetailWorld(RetailWorldForTest, TOptional<bool>(bIsRetail))
+{
+}
+#endif
+
 bool AcWorldSet::IsRetailWorld()
 {
+#if WITH_DEV_AUTOMATION_TESTS
+	if (RetailWorldForTest.IsSet())
+	{
+		return RetailWorldForTest.GetValue();
+	}
+#endif
 	return WorldSetSelection().bRetail;
 }
 

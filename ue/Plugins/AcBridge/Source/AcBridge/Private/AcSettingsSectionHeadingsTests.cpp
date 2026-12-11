@@ -186,7 +186,8 @@ bool FAcSettingsInterfaceSectionsTest::RunTest(const FString& Parameters)
 	Shell.Widget->ShowSettings(false, TEXT("Interface"));
 	ExpectSections(*this, TEXT("Interface"), FAcSettingsWidgetTestAccess::Rows(*Shell.Widget), {
 		{TEXT("InterfaceGeneralHeading"), TEXT("GENERAL"), {TEXT("UiScaleSlider"), TEXT("WorldTooltipAnchorChoice"),
-			TEXT("ItemTooltipComparisonCheck"), TEXT("DungeonMapRevealAllCheck"), TEXT("LowHealthWarningCheck"), TEXT("LowHealthWarningThresholdSlider")}},
+			TEXT("ItemTooltipComparisonCheck"), TEXT("ExamineSpellDescriptionsChoice"), TEXT("DungeonMapRevealAllCheck"),
+			TEXT("LowHealthWarningCheck"), TEXT("LowHealthWarningThresholdSlider")}},
 		{TEXT("NameplatesHeading"), TEXT("NAMEPLATES"), {TEXT("NameplateHostilesCheck"), TEXT("NameplatePlayersCheck"),
 			TEXT("NameplateNpcsCheck"), TEXT("NameplateVisibilityChoice"), TEXT("NameplateDistanceSlider")}},
 		{TEXT("CombatTextHeading"), TEXT("COMBAT TEXT"), {TEXT("FloatingCombatTextChoice"),

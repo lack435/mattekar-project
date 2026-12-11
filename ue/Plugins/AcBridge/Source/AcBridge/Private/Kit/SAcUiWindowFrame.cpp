@@ -13,6 +13,13 @@
 
 // Layout of the frame's rows, in layout units.
 static const FMargin GAcUiFrameTitlePadding(14.0f, 6.0f, 6.0f, 2.0f);
+/**
+ * #7687 Classic: the title box starts under the frame's top moulding (5 units) and reaches over the rule band
+ * (RuleBandHeight) below the row, so the row's content is centred in it with 7 units above and below. Its right end is
+ * the art's (GetTitleRowPadding): past the moulding and the box's cut corner, then this gap.
+ */
+static const FMargin GAcUiFrameClassicTitlePadding(14.0f, 12.0f, 0.0f, 0.0f);
+static constexpr float GAcUiFrameClassicCornerGap = 4.0f;
 /** The header actions sit clear of the title and a little apart from the close control. */
 static const FMargin GAcUiFrameHeaderActionsPadding(8.0f, 0.0f, 4.0f, 0.0f);
 static const FMargin GAcUiFrameTabsPadding(10.0f, 0.0f, 10.0f, 2.0f);
@@ -45,7 +52,7 @@ void SAcUiWindowFrame::Construct(const FArguments& InArgs)
 		.AutoHeight()
 		[
 			SAssignNew(TitleRow, SBox)
-			.Padding(GAcUiFrameTitlePadding)
+			.Padding(this, &SAcUiWindowFrame::GetTitleRowPadding)
 			[
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
@@ -310,9 +317,9 @@ namespace AcUiFrameSeams
  * #7636 (the Classic theme): retail's panel ground tiled under the window and its locked frame around it,
  * from the player's DATs. The corners draw at their own size and the edges stretch between them.
  */
-static void AcUiPaintClassicFrame(const AcUiClassicArt::FWindowArt& Art, const FSlateBrush& Ground, float TitleHeight,
-	const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, ESlateDrawEffect Effect,
-	const FLinearColor& Tint)
+static void AcUiPaintClassicFrame(const AcUiClassicArt::FWindowArt& Art, const FSlateBrush& Ground,
+	bool bInventoryGround, float TitleHeight, const FGeometry& AllottedGeometry,
+	FSlateWindowElementList& OutDrawElements, int32 LayerId, ESlateDrawEffect Effect, const FLinearColor& Tint)
 {
 	using AcUiClassicArt::EFramePiece;
 	const FVector2f Size = FVector2f(AllottedGeometry.GetLocalSize());
@@ -320,21 +327,35 @@ static void AcUiPaintClassicFrame(const AcUiClassicArt::FWindowArt& Art, const F
 	{
 		return FVector2f(Art.Pieces[static_cast<int32>(Piece)]->ImageSize);
 	};
-	const auto Draw = [&](const FSlateBrush* Brush, FVector2f Position, FVector2f Extent)
+	const auto DrawWithTint = [&](const FSlateBrush* Brush, FVector2f Position, FVector2f Extent, const FLinearColor& BrushTint)
 	{
 		if (Extent.X > 0.0f && Extent.Y > 0.0f)
 		{
 			FSlateDrawElement::MakeBox(OutDrawElements, LayerId,
-				AllottedGeometry.ToPaintGeometry(Extent, FSlateLayoutTransform(Position)), Brush, Effect, Tint);
+				AllottedGeometry.ToPaintGeometry(Extent, FSlateLayoutTransform(Position)), Brush, Effect, BrushTint);
 		}
 	};
-	// The ground's own alpha lets the world through; retail's windows read as solid, so the theme's panel colour
-	// (opaque) lies under it.
-	FLinearColor Backing = AcUiTheme::Get().Get(TEXT("color.panel"), AcUiPresentation::IsHighContrast());
-	Backing.A = 1.0f;
-	FSlateDrawElement::MakeBox(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(),
-		FCoreStyle::Get().GetBrush("WhiteBrush"), Effect, Backing * FLinearColor(1.0f, 1.0f, 1.0f, Tint.A));
-	Draw(&Ground, FVector2f::ZeroVector, Size);
+	const auto Draw = [&](const FSlateBrush* Brush, FVector2f Position, FVector2f Extent)
+	{
+		DrawWithTint(Brush, Position, Extent, Tint);
+	};
+	// Inventory keeps its solid dark stone cave; standard Classic panels read as near-black with a subtle
+	// translucency over the world (like retail's floating panels), staying opaque in High Contrast.
+	const bool bHighContrast = AcUiPresentation::IsHighContrast();
+	if (bInventoryGround || bHighContrast)
+	{
+		FLinearColor Backing = AcUiTheme::Get().Get(TEXT("color.panel"), bHighContrast);
+		Backing.A = 1.0f;
+		FSlateDrawElement::MakeBox(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(),
+			FCoreStyle::Get().GetBrush("WhiteBrush"), Effect, Backing * FLinearColor(1.0f, 1.0f, 1.0f, Tint.A));
+		Draw(&Ground, FVector2f::ZeroVector, Size);
+	}
+	else
+	{
+		static constexpr float ClassicPanelGroundAlpha = 0.90f;
+		DrawWithTint(&Ground, FVector2f::ZeroVector, Size,
+			FLinearColor(Tint.R, Tint.G, Tint.B, Tint.A * ClassicPanelGroundAlpha));
+	}
 	const FVector2f TopLeft = PieceSize(EFramePiece::TopLeft);
 	const FVector2f TopRight = PieceSize(EFramePiece::TopRight);
 	const FVector2f BottomLeft = PieceSize(EFramePiece::BottomLeft);
@@ -368,8 +389,8 @@ void SAcUiWindowFrame::PaintFill(const FGeometry& AllottedGeometry, FSlateWindow
 			bClassicInventoryGround ? AcUiClassicArt::EGround::Inventory : AcUiClassicArt::EGround::Panel);
 		if (Art && Ground)
 		{
-			AcUiPaintClassicFrame(*Art, *Ground, GetTitleRowHeight() + 2.0f, AllottedGeometry, OutDrawElements, LayerId,
-				Effect, Tint);
+			AcUiPaintClassicFrame(*Art, *Ground, bClassicInventoryGround, GetTitleRowHeight() + 2.0f,
+				AllottedGeometry, OutDrawElements, LayerId, Effect, Tint);
 			return;
 		}
 	}
@@ -464,8 +485,27 @@ FMargin SAcUiWindowFrame::GetTitlePadding() const
 		Right += static_cast<float>(CloseWidget->GetDesiredSize().X);
 	}
 	// The title row's own padding is wider on the left: take the difference off, so the title centres on the frame.
-	const float Balance = Right - (GAcUiFrameTitlePadding.Left - GAcUiFrameTitlePadding.Right);
+	const FMargin RowPadding = GetTitleRowPadding();
+	const float Balance = Right - (RowPadding.Left - RowPadding.Right);
 	return FMargin(FMath::Max(0.0f, Balance), 0.0f, FMath::Max(0.0f, -Balance), 0.0f);
+}
+
+FMargin SAcUiWindowFrame::GetTitleRowPadding() const
+{
+	const AcUiClassicArt::FWindowArt* Art = AcUiTheme::GetStyle() == EAcUiStyle::Classic ? AcUiClassicArt::FindWindowArt()
+		: nullptr;
+	if (!Art)
+	{
+		return GAcUiFrameTitlePadding;
+	}
+	// The close control keeps clear of the box's slanted right end: the moulding, then the box's cut corner (its
+	// stretch margin, as the box draws it), then a gap.
+	FMargin Padding = GAcUiFrameClassicTitlePadding;
+	const FSlateBrush* Moulding = Art->Pieces[static_cast<int32>(AcUiClassicArt::EFramePiece::Right)];
+	const float MouldingWidth = Moulding ? static_cast<float>(Moulding->ImageSize.X) : 0.0f;
+	const float Corner = Art->TitleBar ? static_cast<float>(Art->TitleBar->Margin.Right * Art->TitleBar->ImageSize.X) : 0.0f;
+	Padding.Right = MouldingWidth + Corner + GAcUiFrameClassicCornerGap;
+	return Padding;
 }
 
 bool SAcUiWindowFrame::IsClassicArtShown() const

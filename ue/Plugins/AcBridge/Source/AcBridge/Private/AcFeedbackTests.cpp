@@ -491,19 +491,34 @@ bool FAcFeedbackDecalHostReportTest::RunTest(const FString& Parameters)
 
 	FAcNativeDecalSidecar PumpHost;
 	FAcNativeDecalReportTestAccess::Line(PumpHost, TEXT("Decal overlay progress: readbacks=40 published=2 mouse=0"));
+	FAcNativeDecalReportTestAccess::Line(PumpHost, TEXT("Decal overlay progress: readbacks=40 published=2 mouse=1 ")
+		TEXT("frames=600 draws=43 fencePending=1 lockBusy=90 queueFull=40 failed=0 lockPath=nonblocking"));
+	FAcNativeDecalReportTestAccess::Line(PumpHost, TEXT("Decal overlay progress: readbacks=40 published=2 mouse=2 ")
+		TEXT("frames=900 draws=43 fencePending=1 lockBusy=290 queueFull=100 failed=0 lockPath=Friend"));
+	FAcNativeDecalReportTestAccess::Line(PumpHost, TEXT("Decal overlay D3D9 adapter: vendor=0x10DE device=0x2208"));
+	FAcNativeDecalReportTestAccess::Line(PumpHost, TEXT("Decal overlay readback stalled: elapsed=10015 ms stage=surface-lock"));
+	FAcNativeDecalReportTestAccess::Line(PumpHost, TEXT("Decal overlay readback stalled: elapsed=10015 ms stage=Friend"));
 	FAcNativeDecalReportTestAccess::Line(PumpHost, TEXT("Decal overlay received mouse message 0x0201"));
 	FAcNativeDecalReportTestAccess::Line(PumpHost, TEXT("Decal window-message drain reached its budget: elapsed=12 ms"));
 	FAcNativeDecalReportTestAccess::Line(PumpHost, TEXT("Decal pump stalled in ring records: elapsed=5005 ms"));
+	FAcNativeDecalReportTestAccess::Line(PumpHost, TEXT("Decal pump stalled in overlay readback: elapsed=5005 ms"));
 	FAcNativeDecalReportTestAccess::Line(PumpHost, TEXT("Decal pump waiting for filter ACManager"));
 	FAcNativeDecalReportTestAccess::Line(PumpHost, TEXT("Decal filter ACManager exceeded callback budget: elapsed=320 ms"));
 	FAcNativeDecalReportTestAccess::Line(PumpHost, TEXT("Decal overlay received mouse message 0x0201 x=20 y=42"));
 	const TArray<FString> PumpLines = PumpHost.GetReportLines();
-	TestEqual(TEXT("keep the pump observability lines without pointer coordinates"), PumpLines.Num(), 6);
-	const FString PumpExcerpt = FString::Join(PumpLines, TEXT("\n"));
+	TestEqual(TEXT("keep only the typed pump lines"), PumpLines.Num(), 10);
+	const TArray<uint8> PumpBytes = AcFeedback::BuildDecalHostExcerpt(Redactor, PumpLines);
+	const FString PumpExcerpt(FUTF8ToTCHAR(reinterpret_cast<const ANSICHAR*>(PumpBytes.GetData()), PumpBytes.Num()));
 	TestTrue(TEXT("distinguish completed readbacks from published changes and input"), PumpExcerpt.Contains(
 		TEXT("readbacks=40 published=2 mouse=0")));
+	TestTrue(TEXT("keep each new progress counter and the selected lock path"), PumpExcerpt.Contains(
+		TEXT("frames=600 draws=43 fencePending=1 lockBusy=90 queueFull=40 failed=0 lockPath=nonblocking")));
+	TestTrue(TEXT("keep adapter IDs and the stalled stage"), PumpExcerpt.Contains(TEXT("vendor=0x10DE device=0x2208"))
+		&& PumpExcerpt.Contains(TEXT("elapsed=10015 ms stage=surface-lock")));
+	TestTrue(TEXT("keep the readback pump watchdog"), PumpExcerpt.Contains(TEXT("stalled in overlay readback")));
 	TestTrue(TEXT("capture the filter active at a stall"), PumpExcerpt.Contains(TEXT("waiting for filter ACManager")));
-	TestFalse(TEXT("arbitrary input suffix stays out"), PumpExcerpt.Contains(TEXT("x=20")));
+	TestFalse(TEXT("arbitrary input suffix and stage stay out"), PumpExcerpt.Contains(TEXT("x=20"))
+		|| PumpExcerpt.Contains(TEXT("Friend")));
 	return true;
 }
 

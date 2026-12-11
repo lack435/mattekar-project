@@ -101,6 +101,21 @@ void DeleteSetAsideFrontDoors(const std::wstring& root) {
     FindClose(search);
 }
 
+HANDLE StartSetup(const std::wstring& setup, const std::wstring& root, const wchar_t* mode, DWORD& OutError) {
+    std::wstring command = front_door::SetupCommandLine(setup, root, mode);
+    const std::wstring directory = setup.substr(0, setup.find_last_of(L'\\'));
+    STARTUPINFOW startup = {};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION process = {};
+    if (!CreateProcessW(setup.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr,
+                        directory.c_str(), &startup, &process)) {
+        OutError = GetLastError();
+        return nullptr;
+    }
+    CloseHandle(process.hThread);
+    return process.hProcess;
+}
+
 // The launch-time update check: the current version's setup decides, prompts and installs.
 void RunUpdater(const std::wstring& root, const std::wstring& version) {
     const std::wstring setup = front_door::SetupPath(root, version);
@@ -108,23 +123,28 @@ void RunUpdater(const std::wstring& root, const std::wstring& version) {
         Log("[front door] no setup in the current version; skipping the update check");
         return;
     }
-    std::wstring command = front_door::UpdaterCommandLine(setup, root);
-    const std::wstring directory = setup.substr(0, setup.find_last_of(L'\\'));
-    STARTUPINFOW startup = {};
-    startup.cb = sizeof(startup);
-    PROCESS_INFORMATION process = {};
-    if (!CreateProcessW(setup.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr,
-                        directory.c_str(), &startup, &process)) {
-        Log("[front door] update check did not start (error %lu); playing the installed version",
-            GetLastError());
+    DWORD error = ERROR_SUCCESS;
+    HANDLE process = StartSetup(setup, root, L"--check-update", error);
+    if (process == nullptr) {
+        Log("[front door] update check did not start (error %lu); playing the installed version", error);
         return;
     }
-    CloseHandle(process.hThread);
-    WaitForSingleObject(process.hProcess, INFINITE);
+    WaitForSingleObject(process, INFINITE);
     DWORD exitCode = 0;
-    GetExitCodeProcess(process.hProcess, &exitCode);
-    CloseHandle(process.hProcess);
+    GetExitCodeProcess(process, &exitCode);
+    CloseHandle(process);
     Log("[front door] update check exited %lu%s", exitCode, exitCode == 10 ? " (updated)" : "");
+}
+
+int OpenSetup(const std::wstring& root, const std::wstring& version) {
+    DWORD error = ERROR_SUCCESS;
+    HANDLE process = StartSetup(front_door::SetupPath(root, version), root, L"--game-data-folders", error);
+    if (process == nullptr) {
+        return Fail(L"Mattekar could not open Setup (error " + std::to_wstring(error) +
+                    L").\n\nRun MattekarSetup to repair it.");
+    }
+    CloseHandle(process);
+    return 0;
 }
 
 struct ClientWindowSearch {
@@ -225,13 +245,11 @@ int wmain(int argc, wchar_t** argv) {
     const bool bShiftHeld = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
     const std::wstring root = ExecutableDirectory();
     SetEnvironmentVariableW(host_config::kInstallRootEnvironment, root.c_str());
-    _wfopen_s(&g_log, (root + L"\\frontdoor.log").c_str(), L"w");
-    DeleteSetAsideFrontDoors(root);
-
-    bool noUpdate = false;
-    bool bConsoleArgument = false;
-    const std::wstring forwarded = front_door::ForwardedArgs(argc, argv, &noUpdate, &bConsoleArgument);
-    const bool bShowConsole = bConsoleArgument || bShiftHeld;
+    const bool bOpenSetup = front_door::IsSetupLaunch(argc, argv);
+    if (!bOpenSetup) {
+        _wfopen_s(&g_log, (root + L"\\frontdoor.log").c_str(), L"w");
+        DeleteSetAsideFrontDoors(root);
+    }
 
     std::string current;
     if (!ReadSmallFile(root + L"\\current.json", current)) {
@@ -243,6 +261,14 @@ int wmain(int argc, wchar_t** argv) {
         return Fail(L"Mattekar's install record (current.json) is damaged.\n\n"
                     L"Run MattekarSetup to repair it.");
     }
+    if (bOpenSetup) {
+        return OpenSetup(root, *version);
+    }
+
+    bool noUpdate = false;
+    bool bConsoleArgument = false;
+    const std::wstring forwarded = front_door::ForwardedArgs(argc, argv, &noUpdate, &bConsoleArgument);
+    const bool bShowConsole = bConsoleArgument || bShiftHeld;
     // A crash of the front door itself leaves a password-blanked dump, offered next launch.
     crash_dump::Arm(crash_report::kFrontDoorProcess, *version,
                     crash_report::PasswordArgument(std::vector<std::wstring>(argv + 1, argv + argc)));

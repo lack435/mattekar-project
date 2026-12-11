@@ -231,6 +231,14 @@ namespace
 			return TEXT("no_geometry");
 		}
 		OutPlan.Captor = OutPlan.Target;
+		if (const UAcUiButton* Button = Cast<UAcUiButton>(&Widget))
+		{
+			// A kit button may sit in a box of its own (a Classic title-bar control's square): its Slate button holds the mouse.
+			if (const TSharedPtr<SWidget> Pressable = Button->GetSlateButton())
+			{
+				OutPlan.Captor = Pressable;
+			}
+		}
 		OutPlan.Points.Add(FVector2D(Geometry.LocalToAbsolute(Size * 0.5)));
 		return nullptr;
 	}

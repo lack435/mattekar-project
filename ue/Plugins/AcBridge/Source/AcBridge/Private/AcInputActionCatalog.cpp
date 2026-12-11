@@ -1,5 +1,6 @@
 #include "AcInputActionCatalog.h"
 
+#include "AcOriginalViewKeymap.h"
 #include "Algo/StableSort.h"
 #include "Input/Events.h"
 
@@ -512,29 +513,65 @@ void FAcInputBindingSet::ResetToPreset(EAcInputPreset Preset)
 	}
 }
 
-void FAcInputBindingSet::ResetToOriginalView(const FAcInputBindingSet& PlayerBindings)
+void FAcInputBindingSet::ResetToOriginalView(const FAcInputBindingSet& PlayerBindings,
+	const FAcOriginalViewKeymap* RetailKeymap)
 {
 	ResetToPreset(EAcInputPreset::Classic);
-	// Original View reserves G for the view toggle. Plain V is free in the retail factory map and takes Sit,
-	// replacing the shoulder binding Classic inherited from Modern (re/offsets/retail-keymap.md).
+	// Original View reserves G for the Modern toggle. Plain V takes Sit, replacing the
+	// shoulder binding Classic inherited from Modern (re/offsets/retail-keymap.md).
 	constexpr EAcInputBindingDevice Keyboard = EAcInputBindingDevice::KeyboardMouse;
 	const FName ViewToggle(TEXT("original_view.toggle"));
 	ReplaceConflictAndAssign(TEXT("combat.sit"), Keyboard, EAcInputBindingSlot::Primary, Chord(EKeys::V));
-	ReplaceConflictAndAssign(ViewToggle, Keyboard, EAcInputBindingSlot::Secondary, Chord(EKeys::F7));
-	ReplaceConflictAndAssign(ViewToggle, Keyboard, EAcInputBindingSlot::Primary, Chord(EKeys::G));
 	// Stock also mouse-looks on the right button outside the configurable middle-button binding.
 	ReplaceConflictAndAssign(TEXT("camera.look"), Keyboard, EAcInputBindingSlot::Secondary,
 		Chord(EKeys::RightMouseButton));
+	if (RetailKeymap)
+	{
+		RetailKeymap->ApplyKeyboard(*this);
+	}
+	TSet<FKey> OccupiedKeys;
 	for (FAcInputBindingEntry& Entry : Entries)
 	{
-		if (Entry.Device != EAcInputBindingDevice::Gamepad)
+		if (Entry.Device == EAcInputBindingDevice::Gamepad)
 		{
-			continue;
+			if (const FAcInputChord* Own = PlayerBindings.Find(Entry.ActionId, Entry.Device, Entry.Slot))
+			{
+				Entry.Chord = *Own;
+			}
 		}
-		if (const FAcInputChord* Own = PlayerBindings.Find(Entry.ActionId, Entry.Device, Entry.Slot))
+		else if (Entry.ActionId == ViewToggle)
 		{
-			Entry.Chord = *Own;
+			Entry.Chord = {};
 		}
+		else if (Entry.Chord.IsValid())
+		{
+			OccupiedKeys.Add(Entry.Chord.Key);
+		}
+	}
+	if (RetailKeymap)
+	{
+		RetailKeymap->ForEachThirdChord([&OccupiedKeys](FName, const FAcInputChord& Third)
+		{
+			OccupiedKeys.Add(Third.Key);
+		});
+	}
+	// A retail key keeps all its modifier combinations. An injected toggle could
+	// otherwise win the press over the retail chord by being a more specific match.
+	bool bHasKeyboardToggle = false;
+	for (const EAcInputBindingSlot Slot : {EAcInputBindingSlot::Primary, EAcInputBindingSlot::Secondary})
+	{
+		const FAcInputChord* Own = PlayerBindings.Find(ViewToggle, Keyboard, Slot);
+		if (Own && Own->IsValid() && !OccupiedKeys.Contains(Own->Key))
+		{
+			FName ConflictAction;
+			EAcInputBindingDevice ConflictDevice = Keyboard;
+			EAcInputBindingSlot ConflictSlot = Slot;
+			bHasKeyboardToggle |= TryAssign(ViewToggle, Keyboard, Slot, *Own, ConflictAction, ConflictDevice, ConflictSlot);
+		}
+	}
+	if (!bHasKeyboardToggle)
+	{
+		*FindMutable(ViewToggle, Keyboard, EAcInputBindingSlot::Primary) = Chord(EKeys::F7);
 	}
 }
 

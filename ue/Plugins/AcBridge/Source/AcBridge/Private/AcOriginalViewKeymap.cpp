@@ -18,7 +18,8 @@ FAcOriginalViewKeymap::FAcOriginalViewKeymap()
 	Defaults.ResetToOriginalView(FAcInputBindingSet{});
 	for (const FAcInputBindingEntry& Entry : Defaults.Entries)
 	{
-		if (Entry.Device == EAcInputBindingDevice::KeyboardMouse)
+		if (Entry.Device == EAcInputBindingDevice::KeyboardMouse &&
+			Entry.ActionId != AcLegacyViewPrivate::OriginalViewToggleAction)
 		{
 			Keys.FindOrAdd(Entry.ActionId)[OriginalViewSlotIndex(Entry.Slot)] = Entry.Chord;
 		}
@@ -57,6 +58,7 @@ static bool IsOriginalViewChordAllowed(FName Action, const FAcInputChord& Chord)
 			Action == (Chord.Key == EKeys::MouseScrollUp ? TEXT("camera.move_toward") : TEXT("camera.move_away"));
 	}
 	FName Reserved;
+	// Keep the Modern G shortcut available and leave F7 free for the exit fallback.
 	return !Chord.Key.IsValid() ||
 		(!Chord.Key.IsGamepadKey() && !Chord.Key.IsAnalog() &&
 			(!Chord.Key.IsMouseButton() || AcInputActionCatalog::IsAuxiliaryMouseButton(Chord.Key)) &&

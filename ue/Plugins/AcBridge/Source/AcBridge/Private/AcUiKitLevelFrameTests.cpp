@@ -47,6 +47,25 @@ bool FAcUiKitLevelFrameShowsLevelTest::RunTest(const FString& Parameters)
 		Regular.Y), Compact.X < Regular.X && Compact.Y < Regular.Y);
 	TestTrue(TEXT("and keeps its own minimum"), Compact.X >= AcUiKitMetrics::LevelFrameCompactMinWidth - 0.01);
 
+	// Large, a page's header, is bigger than Regular, and a longer caption still fits whole.
+	Frame->SetFrameSize(EAcUiLevelFrameSize::Large);
+	Frame->SetCaption(FText::FromString(TEXT("Character level")));
+	Slate->SlatePrepass(1.0f);
+	const FVector2D Large = FVector2D(Slate->GetDesiredSize());
+	TestTrue(FString::Printf(TEXT("Large is bigger (%.1f x %.1f over %.1f x %.1f)"), Large.X, Large.Y, Regular.X,
+		Regular.Y), Large.X > Regular.X && Large.Y > Regular.Y);
+	TestTrue(TEXT("and keeps its own minimum"), Large.X >= AcUiKitMetrics::LevelFrameLargeMinWidth - 0.01);
+	// Its number shrinks as its digits grow, in a line kept at the tallest's height: a level-up never resizes it.
+	for (const int32 Level : {275, 1250, 7})
+	{
+		Frame->SetLevel(Level);
+		Slate->SlatePrepass(1.0f);
+		TestTrue(FString::Printf(TEXT("Large at level %d keeps its height (%.1f, %.1f at 7)"), Level,
+			Slate->GetDesiredSize().Y, Large.Y), FMath::IsNearlyEqual(Slate->GetDesiredSize().Y, Large.Y, 0.5));
+	}
+	Frame->SetCaption(FText::GetEmpty());
+	Frame->SetFrameSize(EAcUiLevelFrameSize::Compact);
+
 	Frame->SetLevel(275);
 	AcUiPresentation::SetTextScaleOverride(1.5f);
 	Slate->SlatePrepass(1.0f);

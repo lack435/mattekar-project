@@ -825,7 +825,8 @@ void UAcUiInventoryModel::ReplaceSnapshot(bool bInValid, bool bInComplete,
 	int32 InEncumbranceState, int32 InMainPackFreeSlots, int32 InContainerFreeSlots,
 	int32 InItemCapacity, int32 InContainerCapacity, int32 InDirectCount,
 	int32 InEquippedCount, int32 InRecursiveCount,
-	TArray<FAcUiInventoryItem>&& InItems, uint32 InHeritageGroup, uint32 InAetheriaBitfield)
+	TArray<FAcUiInventoryItem>&& InItems, uint32 InHeritageGroup, uint32 InAetheriaBitfield, uint32 InGender,
+	uint32 InPlayerKillerStatus)
 {
 	const int64 PreviousBridgeEpoch = BridgeEpoch;
 	const int64 PreviousEpoch = PlayerEpoch;
@@ -852,6 +853,14 @@ void UAcUiInventoryModel::ReplaceSnapshot(bool bInValid, bool bInComplete,
 	HeritageGroup = bHeritageKnown ? static_cast<int32>(InHeritageGroup) : 0;
 	bAetheriaKnown = bInValid && (InSnapshotFlags & AC_INVENTORY_SNAPSHOT_AETHERIA_KNOWN) != 0u;
 	AetheriaBitfield = bAetheriaKnown ? static_cast<int32>(InAetheriaBitfield) : 0;
+	// v199: the same rule for the gender and PK status; a status the protocol does not name is Unknown.
+	bGenderKnown = bInValid && (InSnapshotFlags & AC_INVENTORY_SNAPSHOT_GENDER_KNOWN) != 0u;
+	Gender = bGenderKnown ? static_cast<int32>(InGender) : 0;
+	const bool bPlayerKillerStatusKnown = bInValid &&
+		(InSnapshotFlags & AC_INVENTORY_SNAPSHOT_PLAYER_KILLER_STATUS_KNOWN) != 0u;
+	PlayerKillerStatus = bPlayerKillerStatusKnown && InPlayerKillerStatus >= AC_PLAYER_KILLER_STATUS_NON_PLAYER_KILLER &&
+		InPlayerKillerStatus <= AC_PLAYER_KILLER_STATUS_PLAYER_KILLER_LITE
+		? static_cast<EAcPlayerKillerStatus>(InPlayerKillerStatus) : EAcPlayerKillerStatus::Unknown;
 	Items = MoveTemp(InItems);
 	const bool bIdentityChanged = PreviousBridgeEpoch != BridgeEpoch || PreviousEpoch != PlayerEpoch;
 	if (bIdentityChanged)
@@ -908,6 +917,11 @@ void UAcUiInventoryModel::ReplaceSnapshot(bool bInValid, bool bInComplete,
 	OnInventoryChanged.Broadcast();
 	if (Vendor.bActive) OnVendorChanged.Broadcast();
 }
+
+static_assert(static_cast<uint32>(EAcPlayerKillerStatus::NonPlayerKiller) == AC_PLAYER_KILLER_STATUS_NON_PLAYER_KILLER &&
+	static_cast<uint32>(EAcPlayerKillerStatus::PlayerKiller) == AC_PLAYER_KILLER_STATUS_PLAYER_KILLER &&
+	static_cast<uint32>(EAcPlayerKillerStatus::PlayerKillerLite) == AC_PLAYER_KILLER_STATUS_PLAYER_KILLER_LITE,
+	"EAcPlayerKillerStatus mirrors AcPlayerKillerStatus by value");
 
 EAcHeritageGroup UAcUiInventoryModel::GetHeritage() const
 {

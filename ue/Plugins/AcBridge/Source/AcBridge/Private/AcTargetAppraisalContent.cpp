@@ -354,11 +354,14 @@ static void AcTargetAppendRetailParagraph(const FAcUiRichTooltipContent& Paragra
 
 /**
  * Everything retail's examine panel shows of an item whose detail record is known: the Inventory's item tooltip
- * lines in full detail (each spell's description under it, the rarer properties), in one column.
+ * lines in full detail (the rarer properties too), in one column. In the target frame's Details (#7751) every spell
+ * is listed by name right after the item's value and make, so a suit's spells read at a glance, and their
+ * descriptions follow everything else (or sit under each spell, or are left out: Settings' Examine Spell
+ * Descriptions).
  */
 static void AcTargetAppendItem(const FAcUiAppraisal& Appraisal, const FAcUiInventoryDetail& Record, const UAcMagicModel* Magic,
 	UTexture2D* PyrealIcon, const UAcInventoryDomain* Inventory, AcTargetAppraisalContent::EStyle Style,
-	FAcUiRichTooltipContent& Out)
+	EAcExamineSpellDescriptions Descriptions, FAcUiRichTooltipContent& Out)
 {
 	const bool bRetailExamination = Style == AcTargetAppraisalContent::EStyle::RetailExamination;
 	// The Inventory's row when the player holds it (whether it is wielded); else only its id.
@@ -372,6 +375,14 @@ static void AcTargetAppendItem(const FAcUiAppraisal& Appraisal, const FAcUiInven
 	AcItemExamineLines::FContext Context{Item, &Record, PyrealIcon, Magic,
 		Inventory != nullptr ? Inventory->GetCharacterModel() : nullptr, Inventory, true};
 	Context.bRetailExamination = bRetailExamination;
+	FAcUiRichTooltipContent SpellDescriptions;
+	if (!bRetailExamination)
+	{
+		Context.OwnSpellRowLimit = -1;
+		Context.EnchantmentRowLimit = -1;
+		Context.SeparateDescriptions = Descriptions == EAcExamineSpellDescriptions::AtEnd ? &SpellDescriptions : nullptr;
+		Context.bOmitDescriptions = Descriptions == EAcExamineSpellDescriptions::Off;
+	}
 	FAcUiRichTooltipContent Basics;
 	FAcUiRichTooltipContent Weapon;
 	FAcUiRichTooltipContent Armor;
@@ -395,7 +406,8 @@ static void AcTargetAppendItem(const FAcUiAppraisal& Appraisal, const FAcUiInven
 	AcItemExamineLines::AppendUse(Context, Use, /*bIncludeBookPageCount*/ !bRetailExamination);
 	AcItemExamineLines::AppendProperties(Context, Properties, bHasMore);
 
-	// The panel's order. Spells, Enchantments and Requirements carry their own headings.
+	// The panel's order. Spells, Enchantments and Requirements carry their own headings. The Details put the spells
+	// (and the enchantments on it) right after the value and make, as retail's panel names them before its protections.
 	AcTargetAppendGroup(Basics, FText::GetEmpty(), Out);
 	if (bRetailExamination)
 	{
@@ -404,6 +416,8 @@ static void AcTargetAppendItem(const FAcUiAppraisal& Appraisal, const FAcUiInven
 	}
 	else
 	{
+		AcTargetAppendGroup(Spells.Content, FText::GetEmpty(), Out);
+		AcTargetAppendGroup(Enchantments.Content, FText::GetEmpty(), Out);
 		AcTargetAppendGroup(Weapon, LOCTEXT("SectionWeapon", "Weapon"), Out);
 		AcTargetAppendGroup(Armor, LOCTEXT("SectionArmor", "Armor"), Out);
 	}
@@ -437,8 +451,6 @@ static void AcTargetAppendItem(const FAcUiAppraisal& Appraisal, const FAcUiInven
 	}
 	else
 	{
-		AcTargetAppendGroup(Spells.Content, FText::GetEmpty(), Out);
-		AcTargetAppendGroup(Enchantments.Content, FText::GetEmpty(), Out);
 		AcTargetAppendGroup(Usage, FText::GetEmpty(), Out);
 		AcTargetAppendGroup(Requirements, FText::GetEmpty(), Out);
 		AcTargetAppendGroup(Use, FText::GetEmpty(), Out);
@@ -463,10 +475,12 @@ static void AcTargetAppendItem(const FAcUiAppraisal& Appraisal, const FAcUiInven
 			AcTargetAppendGroup(Description, FText::GetEmpty(), Out);
 		}
 	}
+	AcTargetAppendGroup(SpellDescriptions, LOCTEXT("SectionSpellDescriptions", "Spell descriptions"), Out);
 }
 
 FAcUiRichTooltipContent AcTargetAppraisalContent::Build(const FAcUiAppraisal& Appraisal, const FAcUiInventoryDetail* Detail,
-	const UAcMagicModel* Magic, UTexture2D* PyrealIcon, const UAcInventoryDomain* Inventory, EStyle Style)
+	const UAcMagicModel* Magic, UTexture2D* PyrealIcon, const UAcInventoryDomain* Inventory, EStyle Style,
+	EAcExamineSpellDescriptions Descriptions)
 {
 	FAcUiRichTooltipContent Out;
 	if (Appraisal.Iid == 0)
@@ -504,7 +518,7 @@ FAcUiRichTooltipContent AcTargetAppraisalContent::Build(const FAcUiAppraisal& Ap
 		// a ground item's record holds the detail half alone. This appraisal is the answer shown, so merge it in.
 		FAcUiInventoryDetail Merged = *Record;
 		UAcUiInventoryModel::ApplyAppraisalToDetail(Merged, Appraisal);
-		AcTargetAppendItem(Appraisal, Merged, Magic, PyrealIcon, Inventory, Style, Out);
+		AcTargetAppendItem(Appraisal, Merged, Magic, PyrealIcon, Inventory, Style, Descriptions, Out);
 		if (Out.IsEmpty())
 		{
 			Out.AddNote(LOCTEXT("NothingMore", "Nothing more to tell."));

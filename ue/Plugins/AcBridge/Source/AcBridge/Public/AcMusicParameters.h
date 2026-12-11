@@ -45,10 +45,10 @@ inline constexpr int32 AcMusicInteriorCount = static_cast<int32>(EAcMusicInterio
 enum class EAcMusicNamedRegion : uint8
 {
 	None, Aerlinthe, DarkIsle, Vissidal, AsheronsIsle, AphusLassel, MaraeLassel, SingularityCaul, VesayenIsles,
-	HalaetanIsles, ObsidianPlains
+	HalaetanIsles, ObsidianPlains, NorthernDirelands
 };
 
-inline constexpr int32 AcMusicNamedRegionCount = static_cast<int32>(EAcMusicNamedRegion::ObsidianPlains) + 1;
+inline constexpr int32 AcMusicNamedRegionCount = static_cast<int32>(EAcMusicNamedRegion::NorthernDirelands) + 1;
 
 enum class EAcMusicRegion : uint8
 {
@@ -66,10 +66,10 @@ enum class EAcMusicPhrase : uint8
 };
 
 // The danger drives (card 82): the global pool (cello spiccato, low brass, contrabass and big
-// drums) and the regional war drums and tremolo dread. Append only: audition values name them.
+// drums) and the regional war drums, tremolo dread and Spanish compas. Append only: audition values name them.
 enum class EAcMusicDangerDrive : uint8
 {
-	None, CelloSpiccato, LowBrass, ContrabassDrums, WarDrums, TremoloDread
+	None, CelloSpiccato, LowBrass, ContrabassDrums, WarDrums, TremoloDread, SpanishCompas
 };
 
 struct FAcMusicParameters

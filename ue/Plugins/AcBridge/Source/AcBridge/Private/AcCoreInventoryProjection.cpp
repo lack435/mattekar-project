@@ -113,9 +113,12 @@ static void ApplyRetailInventoryEnvelope(const AcCore::FShadowState& State, cons
 	Header.item_capacity = RetailHeader.item_capacity;
 	Header.container_capacity = RetailHeader.container_capacity;
 	Header.flags |= RetailHeader.flags &
-		(AC_INVENTORY_SNAPSHOT_HERITAGE_KNOWN | AC_INVENTORY_SNAPSHOT_AETHERIA_KNOWN);
+		(AC_INVENTORY_SNAPSHOT_HERITAGE_KNOWN | AC_INVENTORY_SNAPSHOT_AETHERIA_KNOWN |
+			AC_INVENTORY_SNAPSHOT_GENDER_KNOWN | AC_INVENTORY_SNAPSHOT_PLAYER_KILLER_STATUS_KNOWN);
 	Header.heritage_group = RetailHeader.heritage_group;
 	Header.aetheria_bitfield = RetailHeader.aetheria_bitfield;
+	Header.gender = RetailHeader.gender;
+	Header.player_killer_status = RetailHeader.player_killer_status;
 
 	TMap<uint32, const AcInventoryNode*> RetailItems;
 	RetailItems.Reserve(static_cast<int32>(RetailHeader.node_count));

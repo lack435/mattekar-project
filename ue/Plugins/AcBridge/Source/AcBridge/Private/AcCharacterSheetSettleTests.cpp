@@ -2,13 +2,16 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AcCharacterSheetInternal.h"
 #include "AcCharacterSheetTestAccess.h"
 #include "AcNotificationsDomain.h"
+#include "AcUiPresentation.h"
 #include "Kit/AcUiListRow.h"
 #include "Kit/AcUiTabStrip.h"
 #include "Kit/AcUiWindowFrame.h"
 
 #include "Blueprint/WidgetTree.h"
+#include "Components/ScrollBox.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
@@ -58,12 +61,11 @@ bool FAcUiSettleCharacterSheetTest::RunTest(const FString& Parameters)
 	{
 		if (UAcUiWindowFrame* Frame = Sheet->GetWindowFrame())
 		{
-			Frame->GetTabStrip()->SelectTab(static_cast<int32>(Tab));
+			Frame->GetTabStrip()->SelectTab(AcCharacterSheetPrivate::TabStripIndex(Tab));
 		}
 	};
 	TArray<AcUiSettleTests::FStep> Steps;
-	Steps.Add({TEXT("open on the Summary"), []() {}});
-	Steps.Add({TEXT("the Attributes tab"), [&]() { ClickTab(EAcCharacterSheetTab::Attributes); }});
+	Steps.Add({TEXT("open on the Attributes, under its header"), []() {}});
 	Steps.Add({TEXT("select Strength"), [&]() { Sheet->SelectRow(EAcCharacterSheetRowKind::Primary, 1); }});
 	Steps.Add({TEXT("the Skills tab"), [&]() { ClickTab(EAcCharacterSheetTab::Skills); }});
 	Steps.Add({TEXT("select Arcane Lore"), [&]() { Sheet->SelectRow(EAcCharacterSheetRowKind::Skill, 14); }});
@@ -82,7 +84,7 @@ bool FAcUiSettleCharacterSheetTest::RunTest(const FString& Parameters)
 			Row->OnClicked.Broadcast();
 		}
 	}});
-	Steps.Add({TEXT("back to the Summary"), [&]() { ClickTab(EAcCharacterSheetTab::Summary); }});
+	Steps.Add({TEXT("back to the Attributes"), [&]() { ClickTab(EAcCharacterSheetTab::Attributes); }});
 	AcUiSettleTests::CheckSteps(*this, *Sheet, [&]()
 	{
 		PaintHudLayoutTestViewport(Viewport, FIntPoint(1920, 1080));
@@ -154,7 +156,7 @@ bool FAcCharacterSheetRaiseKeepsLayoutTest::RunTest(const FString& Parameters)
 	};
 	for (const FCase& Case : Cases)
 	{
-		Sheet->GetWindowFrame()->GetTabStrip()->SelectTab(static_cast<int32>(Case.Tab));
+		Sheet->GetWindowFrame()->GetTabStrip()->SelectTab(AcCharacterSheetPrivate::TabStripIndex(Case.Tab));
 		Sheet->SelectRow(Case.Kind, Case.Id);
 		Paint();
 		const AcUiSettleTests::FSnapshot Before = AcUiSettleTests::Snapshot(*Sheet);
@@ -220,6 +222,176 @@ bool FAcCharacterSheetRaiseKeepsLayoutTest::RunTest(const FString& Parameters)
 	const TArray<FString> Changes = AcUiSettleTests::Moved(Before, AcUiSettleTests::Snapshot(*Sheet));
 	TestEqual(FString::Printf(TEXT("paused: nothing moved (%s)"), *FString::Join(Changes, TEXT("; ")).Left(1500)),
 		Changes.Num(), 0);
+	return true;
+}
+
+// The footer under Attributes and Skills never moves when a row is chosen: +1 over +10 are always there, off with
+// nothing selected and saying why, and Train takes their place for an untrained skill, so the lines beside them keep
+// their place.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCharacterSheetSelectionKeepsFooterTest,
+	"Mattekar.UI.CharacterSheet.SelectionKeepsFooter",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcCharacterSheetSelectionKeepsFooterTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcCharacterSheetTestData;
+	using Access = FAcCharacterSheetWidgetTestAccess;
+	if (!FApp::CanEverRender())
+	{
+		AddWarning(TEXT("No renderer: the painted layout checks are skipped"));
+		return true;
+	}
+	FHudLayoutTestViewport Viewport;
+	const FScopedTestPreferences Preferences;
+	UAcCharacterDomain* Domain = FAcUiModelTestAccess::MakeCharacterDomain();
+	UAcUiWindowManager* WindowManager = NewObject<UAcUiWindowManager>();
+	UAcCharacterSheetWidget* Sheet = MakeSheet(*this, Viewport, *WindowManager, Domain, Preferences);
+	if (!Sheet)
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { Sheet->RemoveFromParent(); };
+	Sheet->SetCharacterSheetOpen(true);
+	FillCharacter(*Domain->GetModel());
+	const auto Paint = [&Viewport]()
+	{
+		for (int32 Frame = 0; Frame < 3; ++Frame)
+		{
+			PaintHudLayoutTestViewport(Viewport, FIntPoint(1920, 1080));
+		}
+	};
+	const auto Button = [Sheet](const TCHAR* Name) { return Cast<UWidget>(Sheet->WidgetTree->FindWidget(FName(Name))); };
+	const auto Rect = [](const UWidget* Widget)
+	{
+		const FGeometry& Geometry = Widget->GetCachedGeometry();
+		const FVector2D Position(Geometry.GetAbsolutePosition());
+		return FBox2D(Position, Position + FVector2D(Geometry.GetAbsoluteSize()));
+	};
+	const auto ExpectUnmoved = [&](const FString& When, const TArray<FBox2D>& Before, double ValueRight0,
+		double ValueRight1)
+	{
+		const FBox2D Raise1 = Rect(Button(TEXT("CharacterRaise1")));
+		const FBox2D Raise10 = Rect(Button(TEXT("CharacterRaise10")));
+		TestTrue(FString::Printf(TEXT("%s: +1 and +10 keep their place"), *When),
+			Raise1.Min.Equals(Before[0].Min, 0.5) && Raise1.Max.Equals(Before[0].Max, 0.5) &&
+			Raise10.Min.Equals(Before[1].Min, 0.5) && Raise10.Max.Equals(Before[1].Max, 0.5));
+		TestTrue(FString::Printf(TEXT("%s: and the values beside them stay put"), *When),
+			FMath::IsNearlyEqual(Rect(Access::FooterValue(*Sheet, 0)).Max.X, ValueRight0, 0.5) &&
+			FMath::IsNearlyEqual(Rect(Access::FooterValue(*Sheet, 1)).Max.X, ValueRight1, 0.5));
+	};
+	for (const EAcCharacterSheetTab Tab : {EAcCharacterSheetTab::Attributes, EAcCharacterSheetTab::Skills})
+	{
+		const bool bSkills = Tab == EAcCharacterSheetTab::Skills;
+		const FString Name = bSkills ? TEXT("Skills") : TEXT("Attributes");
+		Sheet->GetWindowFrame()->GetTabStrip()->SelectTab(AcCharacterSheetPrivate::TabStripIndex(Tab));
+		Paint();
+		TArray<FBox2D> Before;
+		for (const TCHAR* Raise : {TEXT("CharacterRaise1"), TEXT("CharacterRaise10")})
+		{
+			const UWidget* Widget = Button(Raise);
+			if (!TestTrue(FString::Printf(TEXT("%s: %s is there with nothing selected"), *Name, Raise),
+				Widget != nullptr && Widget->IsVisible()))
+			{
+				return false;
+			}
+			TestFalse(FString::Printf(TEXT("%s: and off"), *Name), Widget->GetIsEnabled());
+			Before.Add(Rect(Widget));
+		}
+		TestFalse(FString::Printf(TEXT("%s: no Train with nothing selected"), *Name), Button(TEXT("CharacterTrain"))->IsVisible());
+		TestTrue(FString::Printf(TEXT("%s: +10 is under +1, as wide"), *Name),
+			Before[1].Min.Y >= Before[0].Max.Y - 0.5 && FMath::IsNearlyEqual(Before[1].Max.X - Before[1].Min.X,
+				Before[0].Max.X - Before[0].Min.X, 0.5));
+		const double ValueRight0 = Rect(Access::FooterValue(*Sheet, 0)).Max.X;
+		const double ValueRight1 = Rect(Access::FooterValue(*Sheet, 1)).Max.X;
+
+		Sheet->SelectRow(bSkills ? EAcCharacterSheetRowKind::Skill : EAcCharacterSheetRowKind::Vital, bSkills ? 14 : 1);
+		Paint();
+		ExpectUnmoved(Name + TEXT(", a selection"), Before, ValueRight0, ValueRight1);
+		TestFalse(FString::Printf(TEXT("%s: still no Train"), *Name), Button(TEXT("CharacterTrain"))->IsVisible());
+		if (bSkills)
+		{
+			// Alchemy, untrained: nothing to raise, so Train shows in their place, and nothing moves.
+			Sheet->SelectRow(EAcCharacterSheetRowKind::Skill, 34);
+			Paint();
+			TestTrue(TEXT("Skills, an untrained skill: Train shows"), Button(TEXT("CharacterTrain"))->IsVisible());
+			TestFalse(TEXT("in place of +1 and +10"), Button(TEXT("CharacterSheetFooterRaise"))->IsVisible());
+			ExpectUnmoved(TEXT("Skills, an untrained skill"), Before, ValueRight0, ValueRight1);
+		}
+	}
+	return true;
+}
+
+// Going back and forth between Attributes and Skills (to weigh where to spend experience) keeps each tab's place: the
+// list's scroll and the selected row come back with the tab.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCharacterSheetTabKeepsPlaceTest,
+	"Mattekar.UI.CharacterSheet.TabKeepsPlace",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcCharacterSheetTabKeepsPlaceTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcCharacterSheetTestData;
+	using Access = FAcCharacterSheetWidgetTestAccess;
+	if (!FApp::CanEverRender())
+	{
+		AddWarning(TEXT("No renderer: the painted scroll checks are skipped"));
+		return true;
+	}
+	const TOptional<float> PriorScale = AcUiPresentation::GetTextScaleOverride();
+	ON_SCOPE_EXIT { AcUiPresentation::SetTextScaleOverride(PriorScale); };
+	// Large text, so the test's few skills overflow the list.
+	AcUiPresentation::SetTextScaleOverride(1.5f);
+	FHudLayoutTestViewport Viewport;
+	const FScopedTestPreferences Preferences;
+	UAcCharacterDomain* Domain = FAcUiModelTestAccess::MakeCharacterDomain();
+	UAcUiWindowManager* WindowManager = NewObject<UAcUiWindowManager>();
+	UAcCharacterSheetWidget* Sheet = MakeSheet(*this, Viewport, *WindowManager, Domain, Preferences);
+	if (!Sheet)
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { Sheet->RemoveFromParent(); };
+	Sheet->SetCharacterSheetOpen(true);
+	FillCharacter(*Domain->GetModel());
+	const auto Paint = [&Viewport]()
+	{
+		for (int32 Frame = 0; Frame < 3; ++Frame)
+		{
+			PaintHudLayoutTestViewport(Viewport, FIntPoint(1920, 1080));
+		}
+	};
+	const auto ClickTab = [Sheet](EAcCharacterSheetTab Tab)
+	{
+		Sheet->GetWindowFrame()->GetTabStrip()->SelectTab(AcCharacterSheetPrivate::TabStripIndex(Tab));
+	};
+	UScrollBox* Scroll = Access::Scroll(*Sheet);
+	ClickTab(EAcCharacterSheetTab::Skills);
+	Paint();
+	const float End = Scroll->GetScrollOffsetOfEnd();
+	if (!TestTrue(FString::Printf(TEXT("the skills overflow the list (%.1f to scroll)"), End), End > 10.0f))
+	{
+		return false;
+	}
+	Scroll->SetScrollOffset(End);
+	Sheet->SelectRow(EAcCharacterSheetRowKind::Skill, 34);
+	Paint();
+
+	ClickTab(EAcCharacterSheetTab::Attributes);
+	Paint();
+	TestEqual(TEXT("Attributes opens with nothing selected"), Sheet->GetSelectedRowId(), 0);
+	Sheet->SelectRow(EAcCharacterSheetRowKind::Primary, 1);
+	Paint();
+
+	ClickTab(EAcCharacterSheetTab::Skills);
+	Paint();
+	TestTrue(FString::Printf(TEXT("Skills comes back scrolled where it was left (%.1f, was %.1f)"),
+		Scroll->GetScrollOffset(), End), FMath::IsNearlyEqual(Scroll->GetScrollOffset(), End, 1.0f));
+	TestEqual(TEXT("with its skill selected"), Sheet->GetSelectedRowId(), 34);
+
+	ClickTab(EAcCharacterSheetTab::Attributes);
+	Paint();
+	TestEqual(TEXT("and Attributes with its own"), Sheet->GetSelectedRowId(), 1);
 	return true;
 }
 
@@ -334,7 +506,7 @@ bool FAcCharacterSheetTitleChangeKeepsLayoutTest::RunTest(const FString& Paramet
 			Title(12, TEXT("Master Alchemist"), CurrentId == 12) });
 	};
 	SetCurrent(12);
-	Sheet->GetWindowFrame()->GetTabStrip()->SelectTab(static_cast<int32>(EAcCharacterSheetTab::Titles));
+	Sheet->GetWindowFrame()->GetTabStrip()->SelectTab(AcCharacterSheetPrivate::TabStripIndex(EAcCharacterSheetTab::Titles));
 	Sheet->SelectRow(EAcCharacterSheetRowKind::Title, 7);
 	const auto Paint = [&Viewport]()
 	{

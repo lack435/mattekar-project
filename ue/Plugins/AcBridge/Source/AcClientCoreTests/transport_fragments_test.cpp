@@ -84,9 +84,33 @@ static void CheckEphemeralOrdering()
 	assert(Receiver.Accept(NewWhole, 7));
 }
 
+static void CheckCombatBurstKeepsAdmittingPositionUpdates()
+{
+	// MATTEKAR-Q: a single queue-10 UpdatePosition from the Conquest capture.
+	// Its object ID is replaced with a fixture ID.
+	const std::vector<uint8_t> Position = {
+		0x48, 0xF7, 0x00, 0x00, 0x01, 0x00, 0x00, 0x80, 0x36, 0x00, 0x00, 0x00, 0x15, 0x00, 0x54, 0xE4,
+		0xF2, 0x07, 0x69, 0x42, 0xE6, 0x3D, 0xC6, 0x42, 0xEC, 0x51, 0xC0, 0x40, 0x37, 0xFF, 0x7F, 0xBF,
+		0x1B, 0x9F, 0xA0, 0xBB, 0x65, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0F, 0x00, 0x00, 0x00, 0x00, 0x00,
+	};
+	FTransportReassembly Receiver;
+	FTransportFragment Fragment{0x8000000000000000ull, 1, 0, 10, Position};
+	constexpr uint64_t FinishedCount = 1024;
+	for (uint64_t Index = 0; Index < FinishedCount; ++Index)
+	{
+		const auto Complete = Receiver.Accept(Fragment, static_cast<double>(Index) / 300);
+		assert(Complete && Complete->QueueId == 10 && Complete->Bytes == Position);
+		++Fragment.BlobId;
+	}
+	const auto Complete = Receiver.Accept(Fragment, 3.5);
+	assert(Complete && Complete->QueueId == 10 && Complete->Bytes == Position);
+	assert(!Receiver.Accept(Fragment, 3.6));
+}
+
 int main()
 {
 	CheckFragmentWire();
 	CheckReorderAndLoss();
 	CheckEphemeralOrdering();
+	CheckCombatBurstKeepsAdmittingPositionUpdates();
 }

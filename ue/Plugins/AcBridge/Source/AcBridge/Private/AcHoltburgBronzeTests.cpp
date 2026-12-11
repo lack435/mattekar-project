@@ -4,6 +4,7 @@
 #include "AcCameraBodyTestHelpers.h"
 #include "AcHoltburgPresentationComponent.h"
 #include "AcTownDecorationAssets.h"
+#include "AcWorldSet.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StaticMesh.h"
@@ -20,6 +21,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcBronzeMonumentTest,
 
 bool FAcBronzeMonumentTest::RunTest(const FString&)
 {
+	const AcWorldSet::FScopedRetailWorldForTest RetailWorld;
 	using AcTownDecorationAssets::ESet;
 	const TArray<uint32> Supported = {AcHoltburgBronze::ExteriorId, 0x052A0000, 0x052A0001, 0x052A0002};
 	for (uint32 Identity : Supported)
@@ -66,6 +68,14 @@ bool FAcBronzeMonumentTest::RunTest(const FString&)
 		Source->SetWorldTransform(FTransform(FRotator(0, 83, 0), FVector(7000, -5000, 1200), FVector(1.2)));
 		return Source;
 	};
+	{
+		const AcWorldSet::FScopedRetailWorldForTest CustomWorld(false);
+		UStaticMeshComponent* Source = Spawn();
+		AcHoltburgBronze::Attach(*Source, AcHoltburgBronze::ExteriorId);
+		TestNull(TEXT("A custom world with the same model ID keeps its native monument"),
+			Source->GetOwner()->FindComponentByClass<UAcHoltburgPresentationComponent>());
+		TestTrue(TEXT("The custom world's monument remains visible"), Source->IsVisible());
+	}
 	// A missing hard dependency must leave every source visible, including the
 	// ramp and roof that otherwise surrender rendering to the combined basement.
 	UMaterialInterface* BasementMaterial = Basement->GetStaticMaterials()[0].MaterialInterface;
@@ -137,6 +147,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcAdvocateMemorialTest,
 
 bool FAcAdvocateMemorialTest::RunTest(const FString&)
 {
+	const AcWorldSet::FScopedRetailWorldForTest RetailWorld;
 	using AcTownDecorationAssets::ESet;
 	for (uint32 Landblock : {0x8191u, 0xFFFFu})
 	{

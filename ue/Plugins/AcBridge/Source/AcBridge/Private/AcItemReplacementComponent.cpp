@@ -61,7 +61,7 @@ UAcItemReplacementComponent::UAcItemReplacementComponent()
 }
 
 void UAcItemReplacementComponent::Attach(UStaticMeshComponent& Source, uint32 SetupId, uint32 PlacementVariant, bool bNoDraw,
-	bool bHeldByPlayer)
+	bool bHeldByPlayer, bool bMatchesSetupGeometry)
 {
 #if !UE_BUILD_SHIPPING
 	// ac.RemasteredItems.Trace reads what each frame shows once every tick ran.
@@ -79,9 +79,10 @@ void UAcItemReplacementComponent::Attach(UStaticMeshComponent& Source, uint32 Se
 		{
 			continue;
 		}
-		if (Component->SetupId != SetupId)
+		if (Component->SetupId != SetupId || !bMatchesSetupGeometry)
 		{
-			// The object changed identity: drop this overlay; a new one is made for a registered Setup.
+			// An overlay only fits the Setup geometry it was authored for.
+			Component->bSourceVisible &= !bNoDraw;
 			Component->DestroyComponent();
 			break;
 		}
@@ -118,6 +119,10 @@ void UAcItemReplacementComponent::Attach(UStaticMeshComponent& Source, uint32 Se
 		{
 			Component->Present();
 		}
+		return;
+	}
+	if (!bMatchesSetupGeometry)
+	{
 		return;
 	}
 	FString Directory = AcItemReplacement::FindPayload(SetupId);

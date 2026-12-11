@@ -16,13 +16,16 @@ class UAcHousingDomain;
 class UAcSocialModel;
 class UAcUiButton;
 class UAcUiConfirmation;
+class UAcUiLevelFrame;
 class UAcUiListRow;
 class UAcUiSection;
 class UAcUiStateBlock;
 class UAcUiTextField;
 class UAcUiWindowFrame;
 class UBorder;
+class UOverlay;
 class UPanelWidget;
+class UProgressBar;
 class UScrollBox;
 class USizeBox;
 class UTextBlock;
@@ -35,17 +38,23 @@ struct FAcUiRichTooltipContent;
  */
 struct FAcCharacterSheetPreferences
 {
-	EAcCharacterSheetTab LastTab = EAcCharacterSheetTab::Summary;
+	EAcCharacterSheetTab LastTab = EAcCharacterSheetTab::Attributes;
 	FString SkillSearch;
 	FString TitleSearch;
 	TMap<FName, bool> SectionCollapsed;
 };
 
-/** A tab's page as last refreshed: the rows it shows (RowKey, in order), and whether it is stale. */
+/**
+ * A tab's page as last refreshed: the rows it shows (RowKey, in order), and whether it is stale; and where the player
+ * left it (its scroll offset and selected row), so a tab switch comes back to the same place.
+ */
 struct FAcCharacterSheetPageState
 {
 	TArray<uint64> ShownRows;
 	bool bStale = true;
+	float ScrollOffset = 0.0f;
+	EAcCharacterSheetRowKind SelectedKind = EAcCharacterSheetRowKind::None;
+	int32 SelectedId = 0;
 };
 /**
  * ADR 0018 native character sheet on the ADR 0046 kit: a framed, resizable window (its title,
@@ -56,7 +65,7 @@ struct FAcCharacterSheetPageState
  * Abandon (CharacterAbandonPrompt, on the Property tab). Each tab is a page of its own, built when
  * it first shows and kept (#2418): a tab switch shows its page, refreshed only when what it shows
  * changed since. Rows are kept by what they show and named for it (CharacterSkillRow14), sections
- * by key (CharacterSectionSkillsTrained), the Property controls by name (CharacterHouseRecall); a
+ * by key (CharacterSectionAugmentationsNotAcquired), the Property controls by name (CharacterHouseRecall); a
  * refresh updates them in place and a search hides the rows it leaves out. Also the replacement
  * seam for a skinned sheet.
  */
@@ -107,12 +116,29 @@ private:
 	void ApplyModel();
 	/** RebuildWidget's part: the selection footer under Root, inside the training prompt. */
 	void BuildFooter(UVerticalBox* Root);
+	/** Retail's header over the Attributes list: who the character is, its experience and its level. */
+	void BuildHeader(UVerticalBox* Root);
+	void RefreshHeader();
+	/** The header's identity: the domain's, or the one a test set. */
+	FAcCharacterSheetIdentity GetIdentity() const;
+	/** The footer's heading and its two label/value lines on the Attributes and Skills tabs (RefreshFooter). */
+	/** The Attributes and Skills footer's words: what to do, or what the selection costs to raise or train. */
+	void RefreshStatFooter();
+	/**
+	 * The heading's runs after its value, as retail's: what vitae takes from Raw (on a skill or vital) and what
+	 * enchantments add or take from there to Effective; a zero part shows nothing.
+	 */
+	void SetFooterHeadingModifiers(int32 Effective, int32 Raw, float VitaeMultiplier);
+	void SetFooterLines(const FText& Heading, const FText& FirstLabel, const FText& FirstValue,
+		const FText& SecondLabel, const FText& SecondValue);
 	/** The frame's status line: level, unassigned XP and skill credits (exact values on hover). */
 	void ApplyStatus();
 	/** Refresh the shown tab's page from the models (Content is that page). */
 	void RebuildContent();
 	/** Show the active tab's page, the others collapsed; refresh it only when it is stale or not built. */
 	void ShowActivePage();
+	/** Scroll the active page back to where the player left it and select its row again, if it still shows. */
+	void RestorePagePlace();
 	/** The page Tab's search filters goes stale (refreshed when it next shows). */
 	void MarkPageStale(EAcCharacterSheetTab Tab);
 	/**
@@ -121,8 +147,8 @@ private:
 	 * again when it comes). RebuildContent takes out whatever a placed panel holds past its placed children.
 	 */
 	void PlaceChild(UPanelWidget& Parent, UWidget& Child, const FMargin& ChildPadding);
-	/** A kept text block of the Titles page by name (CharacterTitlesHeading), placed under Content. */
-	UTextBlock* PlaceTitlesText(FName Name, const FText& Text, int32 Size, const FLinearColor& Color,
+	/** A kept text block of a page by name (CharacterTitlesCurrentHeading, CharacterSkillHeadingTrained), placed under Content. */
+	UTextBlock* PlacePageText(FName Name, const FText& Text, int32 Size, const FLinearColor& Color,
 		const FMargin& ChildPadding);
 	/**
 	 * Show the pooled state block (CharacterState) in the content, in Kind, with an optional
@@ -130,8 +156,6 @@ private:
 	 */
 	void ShowState(EAcUiStateKind Kind, const FText& Title, const FText& Detail,
 		const FText& ActionLabel = FText::GetEmpty());
-	void BuildSummary();
-	void BuildLevelProgress();
 	void BuildAttributes();
 	void BuildSkills();
 	void BuildAugmentations();
@@ -148,13 +172,12 @@ private:
 	bool FindSelectedGuest(FAcHousingGuestValue& OutGuest) const;
 	void BuildPropertyDangerZone();
 	/**
-	 * Add the pooled section Key under Parent, titled and counted, expanded as the player left it
-	 * (a search forces a section with matches open): its rows box to add rows to, or null while it
-	 * is collapsed (a collapsed section holds no rows).
+	 * Add the pooled section Key under Parent, titled and counted, expanded as the player left it: its
+	 * rows box to add rows to, or null while it is collapsed (a collapsed section holds no rows).
 	 */
-	UVerticalBox* AddSection(UVerticalBox* Parent, FName Key, const FText& Title, int32 Count,
-		bool bForcedOpen = false);
-	void AddStatRow(UVerticalBox* Parent, const FAcCharacterStatValue& Value);
+	UVerticalBox* AddSection(UVerticalBox* Parent, FName Key, const FText& Title, int32 Count);
+	/** An attribute's or vital's row; TopGap sets it apart from the row above (the vitals after the attributes). */
+	void AddStatRow(UVerticalBox* Parent, const FAcCharacterStatValue& Value, float TopGap = 0.0f);
 	/** A skill's row; one the search leaves out stays in its place, hidden (bShown false). */
 	void AddSkillRow(UVerticalBox* Parent, const FAcCharacterSkillValue& Value, bool bShown);
 	void AddAugmentationRow(
@@ -165,7 +188,7 @@ private:
 	 */
 	UAcUiListRow* AddRow(UVerticalBox* Parent, EAcCharacterSheetRowKind Kind, int32 Id,
 		const FText& Name, const FText& Detail, const FText& Value, EAcUiTone ValueTone,
-		bool bUnavailable = false, bool bShown = true);
+		bool bUnavailable = false, bool bShown = true, float TopGap = 0.0f);
 	/** The pools: rows by what they show, sections by key, the Property controls by name. */
 	UAcUiListRow* AcquireRow(EAcCharacterSheetRowKind Kind, int32 Id);
 	UAcUiListRow* AcquireGuestRow(int32 Index);
@@ -216,8 +239,6 @@ private:
 	bool ActivateSetTitleForDiagnostic(int32 TitleId);
 	/** A value's tone against its base: buffed Positive, debuffed Negative. */
 	EAcUiTone DeltaTone(int32 BaseValue, int32 EffectiveValue) const;
-	/** A row's detail: "Base 100", "Base 100, buffed +10" or "Base 100, debuffed -5". */
-	FText BaseDetail(int32 BaseValue, int32 EffectiveValue) const;
 	void SubmitHousingManagement(uint32 Action, bool bValue,
 		const FString& Name = FString());
 	void RefreshHousingButtons();
@@ -282,8 +303,31 @@ private:
 	/** Asks the training question in place of the footer's row (CharacterTrainPrompt). */
 	UPROPERTY(Transient) TObjectPtr<UAcUiConfirmation> TrainPrompt;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> FooterText;
+	/** The Attributes and Skills footer: what to do, or the selection ("Self: 10"), over two label/value lines. */
+	UPROPERTY(Transient) TObjectPtr<UVerticalBox> FooterLines = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> FooterHeading = nullptr;
+	/** After the heading's value, as retail's: what vitae takes (" (-1)"), then what enchantments add or take. */
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> FooterHeadingVitae = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> FooterHeadingModifier = nullptr;
+	UPROPERTY(Transient) TArray<TObjectPtr<UTextBlock>> FooterLabels;
+	UPROPERTY(Transient) TArray<TObjectPtr<UTextBlock>> FooterValues;
+	/** The Attributes tab's header (BuildHeader). */
+	UPROPERTY(Transient) TObjectPtr<UBorder> Header = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> HeaderName = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> HeaderDescription = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> HeaderPlayerKiller = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> HeaderTotalXp = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> HeaderNextLevelLabel = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> HeaderNextLevelXp = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UProgressBar> HeaderLevelProgress = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcUiLevelFrame> HeaderLevel = nullptr;
+	/** A test's identity for the header, in place of the domain's (FAcCharacterSheetWidgetTestAccess). */
+	TOptional<FAcCharacterSheetIdentity> TestIdentity;
 	/** The loading, empty and no-match states (CharacterState), shown in the content. */
 	UPROPERTY(Transient) TObjectPtr<UAcUiStateBlock> StateBlock;
+	/** The Attributes and Skills footer's action cell: +1 over +10 (FooterRaise), or Train for an untrained skill. */
+	UPROPERTY(Transient) TObjectPtr<UOverlay> FooterActions = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UVerticalBox> FooterRaise = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiButton> Raise1Button;
 	UPROPERTY(Transient) TObjectPtr<UAcUiButton> Raise10Button;
 	UPROPERTY(Transient) TObjectPtr<UAcUiButton> TrainButton;
@@ -312,8 +356,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAcUiConfirmation> AbandonPrompt;
 	/** Rows by what they show (RowKey: kind and id), named for it (CharacterSkillRow14). */
 	UPROPERTY(Transient) TMap<uint64, TObjectPtr<UAcUiListRow>> RowPool;
-	/** The Titles page's kept text blocks by name. */
-	UPROPERTY(Transient) TMap<FName, TObjectPtr<UTextBlock>> TitlesTextPool;
+	/** The pages' kept text blocks by name (PlacePageText). */
+	UPROPERTY(Transient) TMap<FName, TObjectPtr<UTextBlock>> PageTextPool;
 	/** The Property tab's guest rows by slot (CharacterGuestRow<n>), under their header (CharacterGuestHeader). */
 	UPROPERTY(Transient) TArray<TObjectPtr<UAcUiListRow>> GuestRowPool;
 	UPROPERTY(Transient) TObjectPtr<UAcUiListRow> GuestHeader = nullptr;
@@ -321,17 +365,13 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAcHousingDomain> TestHousingDomain = nullptr;
 	/** A test's record of what the sheet asks the Housing domain to do, in place of asking it. */
 	TFunction<void(uint32 Action, bool bValue, const FString& Name)> TestHousingSubmit;
-	/** Sections by key (CharacterSectionSkillsTrained), each over its own rows box. */
+	/** Sections by key (CharacterSectionAugmentationsNotAcquired), each over its own rows box. */
 	UPROPERTY(Transient) TMap<FName, TObjectPtr<UAcUiSection>> SectionPool;
 	/** The Property tab's controls by name (CharacterHouseRecall). */
 	UPROPERTY(Transient) TMap<FName, TObjectPtr<UAcUiButton>> PropertyButtonPool;
 
 	TMap<FName, bool> SectionCollapsed;
-	/** The sections the current search forced open, as the content was last built. */
-	TSet<FName> SearchForcedSections;
-	/** Search-forced sections the player collapsed: this search only, never saved. */
-	TSet<FName> SearchCollapsedSections;
-	EAcCharacterSheetTab ActiveTab = EAcCharacterSheetTab::Summary;
+	EAcCharacterSheetTab ActiveTab = EAcCharacterSheetTab::Attributes;
 	EAcCharacterSheetRowKind SelectedKind = EAcCharacterSheetRowKind::None;
 	int32 SelectedId = 0;
 	/** Per tab, in tab order. */

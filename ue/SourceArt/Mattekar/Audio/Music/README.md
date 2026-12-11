@@ -1,7 +1,7 @@
 # Adaptive music recordings
 
-This folder holds the bank's tracked manifests; the 938 mono PCM16 recordings (CC0-1.0, plus
-one CC-BY-4.0 musical-saw take and an Unlicense steel drum) are fetched beside them and are gitignored (ADR 0048). The editor loads this directory;
+This folder holds the bank's tracked manifests; the 1,472 mono PCM16 recordings (CC0-1.0, plus
+one CC-BY-4.0 musical-saw take and twenty-four Unlicense steel-drum takes) are fetched beside them and are gitignored (ADR 0048). The editor loads this directory;
 AcBridge.Build.cs stages the manifest and every fetched WAV into
 Content/Mattekar/Audio/Music as UFS files.
 

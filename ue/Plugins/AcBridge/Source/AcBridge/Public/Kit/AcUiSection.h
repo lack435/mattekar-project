@@ -32,7 +32,7 @@ DECLARE_MULTICAST_DELEGATE_ThreeParams(FAcUiSectionExpansionEvent, UAcUiSection&
  *
  * The header is the section's own control (IAcUiKitChrome): a kit button in the Ghost role (no
  * plate at rest, the raised plate under the pointer), which tooling reaches as `<Section>/Header`
- * (CharacterSectionSkillsTrained/Header) and a screen reader hears as "Trained (1,234),
+ * (CharacterSectionAugmentationsNotAcquired/Header) and a screen reader hears as "Not acquired (12),
  * expanded". It never takes keyboard focus. Name the section `<Window>Section<Name>`, and keep
  * it: a window that rebuilds its content re-adds the same sections.
  *

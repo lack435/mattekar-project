@@ -182,6 +182,10 @@ static TAutoConsoleVariable<int32> CVarOlthoiRetailLightRetire(
 static TAutoConsoleVariable<float> CVarRetailLightLevel(
 	TEXT("ac.RetailLightLevel"), 400.0f,
 	TEXT("UE intensity (exposure-compensated) of a retail light at full colour under ac.RetailLightShape."));
+static TAutoConsoleVariable<float> CVarDungeonRetailLightLevel(
+	TEXT("ac.DungeonRetailLightLevel"), -1.0f,
+	TEXT("ac.RetailLightLevel for interior retail lights while the player is in a dungeon.\n")
+	TEXT("-1 (default) follows ac.RetailLightLevel."));
 static TAutoConsoleVariable<float> CVarRetailLightGamma(
 	TEXT("ac.RetailLightGamma"), AcRetailLight::DisplayGamma,
 	TEXT("Decode of a retail light's display-space colour under ac.RetailLightShape; 1 = as stored."));
@@ -776,11 +780,16 @@ void UAcSetupLightService::UpdateSpawnedLights()
 	LastSignLampScale = AcTownNetworkScrolls::ConfiguredLampScale();
 	const bool bRetailShapeOn = CVarRetailLightShape.GetValueOnGameThread() != 0;
 	const float RetailLevel = FMath::Max(0.0f, CVarRetailLightLevel.GetValueOnGameThread());
+	const float RawDungeonRetailLevel = CVarDungeonRetailLightLevel.GetValueOnGameThread();
+	const float DungeonRetailLevel = FMath::IsFinite(RawDungeonRetailLevel) ? RawDungeonRetailLevel : -1.0f;
+	const float EffectiveRetailLevel = bInDungeon && DungeonRetailLevel >= 0.0f
+		? DungeonRetailLevel : RetailLevel;
 	const float RetailGamma = FMath::Max(0.1f, CVarRetailLightGamma.GetValueOnGameThread());
 	const bool bRetailShapeChanged = bRetailShapeOn != bLastRetailShapeOn || RetailLevel != LastRetailLightLevel ||
-		RetailGamma != LastRetailLightGamma;
+		DungeonRetailLevel != LastDungeonRetailLightLevel || RetailGamma != LastRetailLightGamma;
 	bLastRetailShapeOn = bRetailShapeOn;
 	LastRetailLightLevel = RetailLevel;
+	LastDungeonRetailLightLevel = DungeonRetailLevel;
 	LastRetailLightGamma = RetailGamma;
 	const float FlameDepth = FMath::Clamp(CVarDungeonFlameLightDepth.GetValueOnGameThread(), 1.0f, 8.0f);
 	const bool bFlameDepthOn = bRetailShapeOn && bInDungeon && FlameDepth > 1.0f;
@@ -1026,7 +1035,7 @@ void UAcSetupLightService::UpdateSpawnedLights()
 		Entry.bOpenFire = bOpenFire;
 		const bool bRetailShape = bRetailShapeOn && Entry.bRetailShape && !Fixture && !bDrawnRemastered;
 		const float PolicyIntensity = bRetailShape
-			? RetailLevel * GlowCompForLights * FMath::Min(1.0f, Entry.BaseIntensity)
+			? EffectiveRetailLevel * GlowCompForLights * FMath::Min(1.0f, Entry.BaseIntensity)
 			: Entry.BaseIntensity * AcEffectiveLightIntensityScale(Entry.bOutdoor) * Shape.IntensityScale;
 		const FLinearColor Colour = Fixture && Fixture->Colour ? *Fixture->Colour
 			: bRetailShape ? AcRetailLight::LinearColour(Entry.NativeColor, RetailGamma) : Entry.NativeColor;

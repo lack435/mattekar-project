@@ -135,8 +135,12 @@ void UAcInventoryWidget::HandleSettingsButton(UAcUiButton& Button, const FAcUiPa
 void UAcInventoryWidget::HandleIconSizeTab(int32 Index)
 {
 	ToolingIconSize = 0;
-	CurrentIconSize = InvParts::IconSteps[FMath::Clamp(Index, 0, 2)];
-	SaveViewPreferences();
+	const int32 Size = InvParts::IconSteps[FMath::Clamp(Index, 0, 2)];
+	CurrentIconSize = Size;
+	if (Domain != nullptr)
+	{
+		Domain->SetItemIconSize(Size);
+	}
 	ApplyViewPreferences();
 	RebuildItems();
 }
@@ -328,7 +332,7 @@ void UAcInventoryWidget::ApplyViewPreferences()
 		CurrentSort = Domain->GetViewSort(CurrentView);
 		CurrentFilter = Domain->GetViewFilter(CurrentView);
 		bListStyle = Domain->GetViewListStyle(CurrentView);
-		CurrentIconSize = Domain->GetViewIconSize(CurrentView);
+		CurrentIconSize = Domain->GetItemIconSize();
 	}
 	if (ToolingIconSize > 0)
 	{
@@ -399,7 +403,7 @@ void UAcInventoryWidget::SaveViewPreferences()
 	if (Domain != nullptr)
 	{
 		Domain->SetViewPreferences(CurrentView, CurrentSort, CurrentFilter, bListStyle,
-			ToolingIconSize > 0 ? Domain->GetViewIconSize(CurrentView) : CurrentIconSize);
+			Domain->GetViewIconSize(CurrentView));
 	}
 }
 

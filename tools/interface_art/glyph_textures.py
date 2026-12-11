@@ -52,7 +52,11 @@ def import_textures(manifest, source: Path, asset_root: str, texture_name, label
         address = unreal.TextureAddress.TA_WRAP if glyph.get('address') == 'wrap' else unreal.TextureAddress.TA_CLAMP
         texture.set_editor_property('address_x', address)
         texture.set_editor_property('address_y', address)
-        texture.set_editor_property('mip_gen_settings', unreal.TextureMipGenSettings.TMGS_SIMPLE_AVERAGE)
+        # A piece drawn as a box can shrink a lot along one axis (a short button's middle); its smaller mips would
+        # blend its edge into its face, so a manifest entry may ask for none.
+        mips = unreal.TextureMipGenSettings.TMGS_SIMPLE_AVERAGE if glyph.get('mips', True) \
+            else unreal.TextureMipGenSettings.TMGS_NO_MIPMAPS
+        texture.set_editor_property('mip_gen_settings', mips)
         texture.set_editor_property('never_stream', True)
         unreal.EditorAssetLibrary.save_loaded_asset(texture, only_if_is_dirty=False)
         saved.append(texture_path(glyph['name']))

@@ -34,15 +34,23 @@ namespace
 
 static int32 GetInteriorScore(const FAcMusicParameters& Score);
 
-// Which rotation (EAcMusicRotation) Score's pieces take turns in, or -1 when they don't: Grassland
-// and Highlands (Music card 104), the generic dungeon and the hive (Music card 105), the three town
-// cultures (Music card 109).
+// Which rotation (EAcMusicRotation) Score's pieces take turns in, or -1 when they don't: Grassland,
+// Highlands and Forest (Music card 104), the Northern Direlands canyon, Citadel, the generic dungeon
+// and the hive (Music card 105), and the three town cultures (Music card 109).
 static int32 GetMusicRotation(const FAcMusicParameters& Score)
 {
 	const EAcMusicScoreSource Source = ResolveAcMusicScoreSource(Score);
 	if (Source == EAcMusicScoreSource::Interior)
 	{
-		const int32 Interior = Score.bMainTheme ? -1 : GetInteriorScore(Score);
+		if (Score.bMainTheme)
+		{
+			return -1;
+		}
+		if (Score.Interior == EAcMusicInterior::Citadel)
+		{
+			return static_cast<int32>(EAcMusicRotation::Citadel);
+		}
+		const int32 Interior = GetInteriorScore(Score);
 		return Interior == 0 ? static_cast<int32>(EAcMusicRotation::StoneBelow)
 			: Interior == 1 ? static_cast<int32>(EAcMusicRotation::ResinDark) : -1;
 	}
@@ -51,11 +59,16 @@ static int32 GetMusicRotation(const FAcMusicParameters& Score)
 		return static_cast<int32>(Score.Region == EAcMusicRegion::Aluvian ? EAcMusicRotation::Aluvian
 			: Score.Region == EAcMusicRegion::Sho ? EAcMusicRotation::Sho : EAcMusicRotation::Gharundim);
 	}
+	if (Source == EAcMusicScoreSource::NamedRegion && Score.NamedRegion == EAcMusicNamedRegion::NorthernDirelands)
+	{
+		return static_cast<int32>(EAcMusicRotation::NorthernDirelands);
+	}
 	if (Source != EAcMusicScoreSource::Biome || GetAcLandscapeTrackCount(Score.Biome) < 2)
 	{
 		return -1;
 	}
-	return static_cast<int32>(Score.Biome == EAcMusicBiome::Grassland ? EAcMusicRotation::Grassland : EAcMusicRotation::Highlands);
+	return static_cast<int32>(Score.Biome == EAcMusicBiome::Grassland ? EAcMusicRotation::Grassland
+		: Score.Biome == EAcMusicBiome::Forest ? EAcMusicRotation::Forest : EAcMusicRotation::Highlands);
 }
 
 static FAcMusicMeter GetMusicMeter(const FAcMusicParameters& Score, int32 VenuePiece, int32 LandscapeTrack)
@@ -65,7 +78,8 @@ static FAcMusicMeter GetMusicMeter(const FAcMusicParameters& Score, int32 VenueP
 	// statements. The other landscapes, the named regions and the interiors play three-minute
 	// 6/8 pieces; the rest (Sho) keeps 6/8 at dotted-quarter = 80 over twenty-four bars.
 	const EAcMusicScoreSource Source = ResolveAcMusicScoreSource(Score);
-	if (Source == EAcMusicScoreSource::Interior && !Score.bMainTheme && HasAcMusicDungeonClassScore(Score.Interior))
+	if (Source == EAcMusicScoreSource::Interior && !Score.bMainTheme && HasAcMusicDungeonClassScore(Score.Interior)
+		&& LandscapeTrack == 0)
 	{
 		const int32 Statements = GetAcDungeonStatements(Score.Interior);
 		const int32 MusicBars = AcDungeonStatementBars * Statements;
@@ -330,10 +344,10 @@ FAcMusicRenderer::FLandscapeTurn FAcMusicRenderer::GetNextLandscapeTurn(const FA
 		return Turn;
 	}
 	FLandscapeRotation& Rotation = Turn.Rotations[Turn.Index];
-	// A biome picks its piece up where the player left it, but entering a dungeon, a hive or a
-	// town starts a piece from its top: the next one in turn, if the last visit left one unfinished.
-	if (Turn.Index >= static_cast<int32>(EAcMusicRotation::StoneBelow) && Turn.Index != GetLandscapeRotationIndex(ScoreParameters)
-		&& Rotation.Bar > 0)
+	// A biome or named region picks its piece up where the player left it, but entering a dungeon,
+	// a hive or a town starts a piece from its top: the next one in turn, if the last visit left one unfinished.
+	if (DoesAcRotationRestartOnEntry(static_cast<EAcMusicRotation>(Turn.Index))
+		&& Turn.Index != GetLandscapeRotationIndex(ScoreParameters) && Rotation.Bar > 0)
 	{
 		Rotation.Bar = 0;
 		++Rotation.Piece;
@@ -622,7 +636,8 @@ FAcMusicRenderer::FVoice* FAcMusicRenderer::AddVoice(ETimbre RequestedTimbre, in
 					|| RequestedTimbre == ETimbre::ContrabassSpiccato
 					|| RequestedTimbre == ETimbre::TrumpetStaccato || RequestedTimbre == ETimbre::BassoonStaccato ? 0.15f
 				: RequestedTimbre == ETimbre::Tom || RequestedTimbre == ETimbre::Conga || RequestedTimbre == ETimbre::SlitDrum
-					|| RequestedTimbre == ETimbre::Ratchet || RequestedTimbre == ETimbre::Claves ? 0.1f : 0.0f;
+					|| RequestedTimbre == ETimbre::Ratchet || RequestedTimbre == ETimbre::Claves
+					|| RequestedTimbre == ETimbre::Claps ? 0.1f : 0.0f;
 			if (RingRelease > 0.0f)
 			{
 				Voice.ReleaseFrames = FMath::Max(1, FMath::RoundToInt(SampleRate * RingRelease));
@@ -701,7 +716,15 @@ void FAcMusicRenderer::AddAmbientScore(uint64 Bar, int32 Eighth)
 	{
 		switch (ScoreParameters.bMainTheme ? EAcMusicInterior::Dungeon : ScoreParameters.Interior)
 		{
-		case EAcMusicInterior::Citadel: AddCitadelScore(Bar, Eighth); return;
+		case EAcMusicInterior::Citadel:
+			switch (LandscapeTrack)
+			{
+			case 1: AddCitadelTorchlitKeep(Bar, Eighth); break;
+			case 2: AddCitadelWatchmansVault(Bar, Eighth); break;
+			case 3: AddCitadelIronBattlements(Bar, Eighth); break;
+			default: AddCitadelScore(Bar, Eighth); break;
+			}
+			return;
 		case EAcMusicInterior::Cavern: AddCavernScore(Bar, Eighth); return;
 		case EAcMusicInterior::Delve: AddDelveScore(Bar, Eighth); return;
 		case EAcMusicInterior::Ancient: AddAncientScore(Bar, Eighth); return;
@@ -784,6 +807,15 @@ void FAcMusicRenderer::AddAmbientScore(uint64 Bar, int32 Eighth)
 		{
 			AddVissidalScore(Bar, Eighth);
 		}
+		else if (ScoreParameters.NamedRegion == EAcMusicNamedRegion::NorthernDirelands)
+		{
+			switch (LandscapeTrack)
+			{
+			case 1: AddNorthernDirelandsTrail(Bar, Eighth); break;
+			case 2: AddNorthernDirelandsWash(Bar, Eighth); break;
+			default: AddNorthernDirelandsArroyo(Bar, Eighth); break;
+			}
+		}
 		else
 		{
 			AddObsidianScore(Bar, Eighth);
@@ -835,7 +867,14 @@ void FAcMusicRenderer::AddAmbientScore(uint64 Bar, int32 Eighth)
 	}
 	if (ScoreParameters.Biome == EAcMusicBiome::Forest)
 	{
-		AddForestScore(Bar, Eighth);
+		switch (LandscapeTrack)
+		{
+		case 1: AddForestOvercastPines(Bar, Eighth); break;
+		case 2: AddForestQuietSpire(Bar, Eighth); break;
+		case 3: AddForestDeepwoodStride(Bar, Eighth); break;
+		case 4: AddForestPineRidge(Bar, Eighth); break;
+		default: AddForestScore(Bar, Eighth); break;
+		}
 		return;
 	}
 	if (ScoreParameters.Biome == EAcMusicBiome::Desert)
@@ -1081,16 +1120,19 @@ void FAcMusicRenderer::AdvanceScore()
 		: bFourFour ? EighthOfBar % 2 == 0 : EighthOfBar % 3 == 0);
 	const bool bOffBeat = bOnEighth && (bSevenEight ? EighthOfBar == 2 || EighthOfBar == 4 || EighthOfBar == 6
 		: bFourFour ? EighthOfBar % 2 == 1 : EighthOfBar % 3 == 2);
+	const bool bSpanishCanyon = ScoreParameters.Region == EAcMusicRegion::Biome
+		&& GetAcMusicRegionScore(ScoreParameters) == EAcMusicNamedRegion::NorthernDirelands;
 	if (bEnvironment && bMainBeat)
 	{
-		AddVoice(ETimbre::Drum, -18, 0.095f * SmoothedDanger, 0.45f, 0.0f, false, ELayer::Danger);
+		AddVoice(bSpanishCanyon ? ETimbre::Cajon : ETimbre::Drum, bSpanishCanyon ? 0 : -18,
+			(bSpanishCanyon ? 0.042f : 0.095f) * SmoothedDanger, 0.45f, 0.0f, false, ELayer::Danger);
 	}
 	if (bEnvironment && bOffBeat)
 	{
 		const bool bSho = ScoreParameters.Region == EAcMusicRegion::Sho;
 		const bool bDesert = UsesDesertPalette();
-		AddVoice(bSho ? ETimbre::Wood : bDesert ? ETimbre::Drum : ETimbre::Shaker, 0,
-			(bSho ? 0.018f : bDesert ? 0.013f : 0.028f) * SmoothedDanger * SmoothedDanger,
+		AddVoice(bSho ? ETimbre::Wood : bSpanishCanyon ? ETimbre::Claps : bDesert ? ETimbre::Drum : ETimbre::Shaker, 0,
+			(bSho ? 0.018f : bSpanishCanyon ? 0.022f : bDesert ? 0.013f : 0.028f) * SmoothedDanger * SmoothedDanger,
 			bDesert ? 0.3f : 0.12f, 0.4f, false, ELayer::Danger);
 	}
 	// A dungeon's resident: its family's cue, about 6 dB down, in one four-bar window of every
@@ -1115,20 +1157,20 @@ void FAcMusicRenderer::AdvanceScore()
 			}
 		}
 	}
-	if (bResidentHint)
+	if (bResidentHint && bOnEighth)
 	{
 		bAddingResidentVoices = true;
-		AddCreatureCue(ScoreParameters.ResidentCreature, Bar, Eighth, 0.5f);
+		AddCreatureCue(ScoreParameters.ResidentCreature, Bar, EighthOfBar, 0.5f);
 		bAddingResidentVoices = false;
 	}
-	if ((bEnvironment || bRestPresence) && ScoreParameters.Creature != EAcMusicCreature::None
+	if ((bEnvironment || bRestPresence) && bOnEighth && ScoreParameters.Creature != EAcMusicCreature::None
 		&& !IsAcMusicVenue(ScoreParameters))
 	{
-		AddCreatureCue(ScoreParameters.Creature, Bar, Eighth, bEnvironment ? 1.0f : 0.6f);
+		AddCreatureCue(ScoreParameters.Creature, Bar, EighthOfBar, bEnvironment ? 1.0f : 0.6f);
 		// Servants fall silent in the rests; only the leader keeps watch there.
 		if (bEnvironment && ScoreParameters.Servant != ScoreParameters.Creature)
 		{
-			AddServantAccent(Bar, Eighth);
+			AddServantAccent(Bar, EighthOfBar);
 		}
 	}
 	if (bStingerPending && Eighth == 0)
@@ -1138,7 +1180,10 @@ void FAcMusicRenderer::AdvanceScore()
 		LastStingerBar = ClockBar;
 		AddEscalationStinger();
 	}
-	AddDangerDrive(Eighth);
+	if (bOnEighth)
+	{
+		AddDangerDrive(EighthOfBar);
+	}
 	// In 4/4, the six-slot local figure follows a full bar with two breath slots.
 	// Every layer uses this conductor's downbeats, never a second free-running clock.
 	const int32 PlayerDegree = bOnEighth && EighthOfBar < 6 ? MusicCells[ScoreParameters.Melody][EighthOfBar] : -1;
@@ -1419,10 +1464,10 @@ FAcMusicDiagnostics FAcMusicRenderer::GetDiagnostics() const
 	Result.Interior = ScoreParameters.Interior;
 	Result.Region = ScoreParameters.Region;
 	Result.DangerDrive = DriveBar >= 0 ? ActiveDrive : EAcMusicDangerDrive::None;
-	// Every named region's score plays the shared landscape piece; a rotating biome, its track.
-	Result.Theme = GetAcMusicRegionScore(ScoreParameters) != EAcMusicNamedRegion::None
-		? RegionTheme(GetAcLandscapePosition(Result.ScoreBar).Piece)
-		: GetLandscapeRotationIndex(ScoreParameters) >= 0 ? Track : -1;
+	// Rotating tracks report their track index; the other named regions report their theme.
+	Result.Theme = GetLandscapeRotationIndex(ScoreParameters) >= 0 ? Track
+		: GetAcMusicRegionScore(ScoreParameters) != EAcMusicNamedRegion::None
+			? RegionTheme(GetAcLandscapePosition(Result.ScoreBar).Piece) : -1;
 	Result.LoadedSamples = SampleBank ? SampleBank->Num() : 0;
 	Result.MissingSamples = MissingSamples;
 	Result.Phrase = GetMusicPhrase(Result.ScoreBar, Meter, Result.PhraseBar, Result.PhraseBarsRemaining);

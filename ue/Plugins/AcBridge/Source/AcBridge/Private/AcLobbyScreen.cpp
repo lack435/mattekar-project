@@ -6,9 +6,11 @@
 #include "AcHudPanel.h"
 #include "AcLobbyDomain.h"
 #include "AcNativeDatDirectory.h"
+#include "AcPreWorldArt.h"
 #include "AcTextStyle.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
 #include "Components/ScrollBox.h"
 #include "Components/ScrollBoxSlot.h"
 #include "Components/TextBlock.h"
@@ -25,6 +27,7 @@
 #include "Kit/AcUiStateBlock.h"
 #include "Kit/AcUiTabStrip.h"
 #include "Kit/AcUiTextField.h"
+#include "Kit/AcUiTextWrap.h"
 #include "MattekarSettingsSubsystem.h"
 
 static FAcUiListColumn AcLobbyColumn(float FixedWidth, float FillWeight = 1.0f,
@@ -90,6 +93,42 @@ static void AcLobbyShow(UWidget* Widget, bool bShown)
 	}
 }
 
+/**
+ * #7714: the order every lobby list shows, indices 0 to Count - 1 by NameOf, A to Z in any case; the list's own
+ * order breaks a tie, so equal names never swap between refreshes.
+ */
+static TArray<int32> AcLobbyByName(int32 Count, TFunctionRef<FString(int32)> NameOf)
+{
+	TArray<int32> Order;
+	TArray<FString> Names;
+	Order.Reserve(Count);
+	Names.Reserve(Count);
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		Order.Add(Index);
+		Names.Add(NameOf(Index));
+	}
+	Order.Sort([&Names](int32 A, int32 B)
+	{
+		const int32 ByName = Names[A].Compare(Names[B], ESearchCase::IgnoreCase);
+		return ByName != 0 ? ByName < 0 : A < B;
+	});
+	return Order;
+}
+
+/** The saved servers as the Play and My servers lists show them: indices into State.Servers. */
+static TArray<int32> AcLobbyServerOrder(const FAcLobbyState& State)
+{
+	return AcLobbyByName(State.Servers.Num(), [&State](int32 Index) { return State.Servers[Index].Name; });
+}
+
+/** The saved accounts as the Accounts list and Play's account choice show them: indices into State.Accounts. */
+static TArray<int32> AcLobbyAccountOrder(const FAcLobbyState& State)
+{
+	return AcLobbyByName(State.Accounts.Num(),
+		[&State](int32 Index) { return AcLobbyAccountLabel(State.Accounts[Index]).ToString(); });
+}
+
 void UAcLobbyScreen::SetLobbyDomain(UAcLobbyDomain* InDomain)
 {
 	if (Domain)
@@ -117,7 +156,13 @@ void UAcLobbyScreen::NativeOnInitialized()
 		{
 			Settings->RegisterEscapeDismissable(this);
 		}
+		// The map shows once the pre-world art is read (a first run imports it while the lobby is up).
+		if (UAcPreWorldArtSubsystem* Art = GameInstance->GetSubsystem<UAcPreWorldArtSubsystem>())
+		{
+			Art->OnArtChanged().AddWeakLambda(this, [this]() { ApplyBackdropArt(); });
+		}
 	}
+	ApplyBackdropArt();
 }
 
 void UAcLobbyScreen::NativeConstruct()
@@ -128,6 +173,15 @@ void UAcLobbyScreen::NativeConstruct()
 	if (UAcAudioDomain* Audio = UAcAudioDomain::FindInterfaceAudio(*this))
 	{
 		Audio->BindInterfaceControls(this);
+	}
+	// The community list keeps its bar's room whether or not it scrolls, and its header steps in by as much, so the
+	// header's columns stand over the rows'.
+	if (BrowseList && BrowseHeader)
+	{
+		if (UVerticalBoxSlot* HeaderSlot = Cast<UVerticalBoxSlot>(BrowseHeader->Slot))
+		{
+			HeaderSlot->SetPadding(FMargin(0.0f, 0.0f, AcUiTextWrap::ReserveScrollBarRoom(*BrowseList), 2.0f));
+		}
 	}
 	bFocusPending = true;
 }
@@ -208,16 +262,18 @@ void UAcLobbyScreen::TrimRows(TArray<TObjectPtr<UAcUiListRow>>& Pool, int32 Used
 void UAcLobbyScreen::RefreshPlay()
 {
 	const FAcLobbyState& State = Domain->GetState();
+	const TArray<int32> Order = AcLobbyServerOrder(State);
 	if (!State.FindServer(PlayServerId))
 	{
 		PlayServerId = State.FindServer(State.LastServerId) ? State.LastServerId
-			: (State.Servers.Num() > 0 ? State.Servers[0].Id : FString());
+			: (Order.Num() > 0 ? State.Servers[Order[0]].Id : FString());
 	}
 	const TArray<FAcUiListColumn> Columns = {AcLobbyColumn(0.0f), AcLobbyColumn(64.0f, 1.0f, HAlign_Right)};
-	for (int32 Index = 0; Index < State.Servers.Num(); ++Index)
+	for (int32 RowIndex = 0; RowIndex < Order.Num(); ++RowIndex)
 	{
+		const int32 Index = Order[RowIndex];
 		const FAcLobbyServer& Server = State.Servers[Index];
-		UAcUiListRow* Row = FindOrAddRow(*PlayList, PlayRows, TEXT("LobbyPlayServerRow"), Index, Columns);
+		UAcUiListRow* Row = FindOrAddRow(*PlayList, PlayRows, TEXT("LobbyPlayServerRow"), RowIndex, Columns);
 		if (!Row->OnPayloadClicked().IsBoundToObject(this))
 		{
 			Row->OnPayloadClicked().AddUObject(this, &UAcLobbyScreen::HandlePlayRowClicked);
@@ -244,15 +300,17 @@ void UAcLobbyScreen::RefreshPlay()
 	AcLobbyShow(PlayDiscordButton, Server && !Server->DiscordUrl.IsEmpty());
 
 	TArray<FAcUiDropdownOption> Options;
-	for (const FAcLobbyAccount& Account : State.Accounts)
+	const TArray<int32> AccountOrder = AcLobbyAccountOrder(State);
+	for (const int32 AccountIndex : AccountOrder)
 	{
+		const FAcLobbyAccount& Account = State.Accounts[AccountIndex];
 		Options.Add({FName(*Account.Id), AcLobbyAccountLabel(Account)});
 	}
 	FString AccountId = GetPlayAccountId();
 	if (!State.FindAccount(AccountId))
 	{
 		AccountId = State.FindAccount(State.LastAccountId) ? State.LastAccountId
-			: (State.Accounts.Num() > 0 ? State.Accounts[0].Id : FString());
+			: (AccountOrder.Num() > 0 ? State.Accounts[AccountOrder[0]].Id : FString());
 	}
 	PlayAccount->SetOptions(Options);
 	PlayAccount->SetSelectedKey(AccountId.IsEmpty() ? NAME_None : FName(*AccountId));
@@ -311,20 +369,43 @@ void UAcLobbyScreen::HandleRynthCoreChanged(UAcUiCheckBox& CheckBox, bool bIsChe
 	}
 }
 
+TArray<FAcUiListColumn> UAcLobbyScreen::BrowseColumns()
+{
+	return {AcLobbyColumn(0.0f), AcLobbyColumn(64.0f), AcLobbyColumn(72.0f), AcLobbyColumn(104.0f)};
+}
+
+TArray<int32> UAcLobbyScreen::BrowseOrder(const TArray<FAcLobbyDirectoryEntry>& Directory, const FString& Query)
+{
+	const FString Needle = Query.TrimStartAndEnd();
+	TArray<int32> Order = AcLobbyByName(Directory.Num(), [&Directory](int32 Index) { return Directory[Index].Name; });
+	if (!Needle.IsEmpty())
+	{
+		Order.RemoveAll([&Directory, &Needle](int32 Index)
+		{
+			const FAcLobbyDirectoryEntry& Entry = Directory[Index];
+			return !Entry.Name.Contains(Needle) && !Entry.Type.Contains(Needle) && !Entry.Status.Contains(Needle) &&
+				!FString(AcLobbyStore::EmulatorKey(Entry.Emulator)).Contains(Needle);
+		});
+	}
+	return Order;
+}
+
 void UAcLobbyScreen::RefreshBrowse()
 {
 	const TArray<FAcLobbyDirectoryEntry>& Directory = Domain->GetDirectory();
 	const FAcLobbyState& State = Domain->GetState();
-	if (!Directory.IsValidIndex(BrowseIndex))
+	BrowseView = BrowseOrder(Directory, BrowseSearch ? BrowseSearch->GetText().ToString() : FString());
+	if (!BrowseView.Contains(BrowseIndex))
 	{
-		BrowseIndex = Directory.Num() > 0 ? 0 : INDEX_NONE;
+		// The selection the search hid moves to the first match.
+		BrowseIndex = BrowseView.Num() > 0 ? BrowseView[0] : INDEX_NONE;
 	}
-	const TArray<FAcUiListColumn> Columns = {AcLobbyColumn(0.0f), AcLobbyColumn(64.0f), AcLobbyColumn(64.0f),
-		AcLobbyColumn(104.0f)};
-	for (int32 Index = 0; Index < Directory.Num(); ++Index)
+	const TArray<FAcUiListColumn> Columns = BrowseColumns();
+	for (int32 RowIndex = 0; RowIndex < BrowseView.Num(); ++RowIndex)
 	{
+		const int32 Index = BrowseView[RowIndex];
 		const FAcLobbyDirectoryEntry& Entry = Directory[Index];
-		UAcUiListRow* Row = FindOrAddRow(*BrowseList, BrowseRows, TEXT("LobbyBrowseRow"), Index, Columns);
+		UAcUiListRow* Row = FindOrAddRow(*BrowseList, BrowseRows, TEXT("LobbyBrowseRow"), RowIndex, Columns);
 		if (!Row->OnPayloadClicked().IsBoundToObject(this))
 		{
 			Row->OnPayloadClicked().AddUObject(this, &UAcLobbyScreen::HandleBrowseRowClicked);
@@ -339,10 +420,28 @@ void UAcLobbyScreen::RefreshBrowse()
 		Row->SetPayload(Payload);
 		Row->SetSelected(Index == BrowseIndex);
 	}
-	TrimRows(BrowseRows, Directory.Num());
-	BrowseStatus->SetText(Domain->GetDirectoryStatus());
+	TrimRows(BrowseRows, BrowseView.Num());
+	// A search is on while it has text, even one every entry matches.
+	const bool bFiltered = BrowseSearch && !BrowseSearch->GetText().ToString().TrimStartAndEnd().IsEmpty();
+	BrowseStatus->SetText(bFiltered ? FText::Format(NSLOCTEXT("MattekarLobby", "BrowseMatches", "{0} of {1} match."),
+		FText::AsNumber(BrowseView.Num()), FText::AsNumber(Directory.Num())) : Domain->GetDirectoryStatus());
 	BrowseRefreshButton->SetIsEnabled(!Domain->IsDirectoryLoading());
-	if (Directory.IsEmpty())
+	// Nothing to search while the list is loading or unavailable.
+	AcLobbyShow(BrowseSearch, !Directory.IsEmpty());
+	if (!Directory.IsEmpty() && BrowseView.IsEmpty())
+	{
+		FAcUiPayload ClearPayload;
+		ClearPayload.Key = TEXT("ClearSearch");
+		BrowseEmpty->SetState(EAcUiStateKind::Empty,
+			NSLOCTEXT("MattekarLobby", "BrowseNoMatchTitle", "No servers match"),
+			NSLOCTEXT("MattekarLobby", "BrowseNoMatchHint", "Try part of a name, or a type such as PvP."));
+		BrowseEmpty->SetAction(NSLOCTEXT("MattekarLobby", "BrowseClearSearch", "Clear search"), ClearPayload);
+		if (!BrowseEmpty->OnPayloadActionClicked().IsBoundToObject(this))
+		{
+			BrowseEmpty->OnPayloadActionClicked().AddUObject(this, &UAcLobbyScreen::HandleStateAction);
+		}
+	}
+	else if (Directory.IsEmpty())
 	{
 		FAcUiPayload RefreshPayload;
 		RefreshPayload.Key = TEXT("Refresh");
@@ -364,10 +463,11 @@ void UAcLobbyScreen::RefreshBrowse()
 			}
 		}
 	}
-	AcLobbyShow(BrowseEmpty, Directory.IsEmpty());
+	AcLobbyShow(BrowseEmpty, BrowseView.IsEmpty());
 
 	const FAcLobbyDirectoryEntry* Entry = Directory.IsValidIndex(BrowseIndex) ? &Directory[BrowseIndex] : nullptr;
 	AcLobbyShow(BrowseDetail, Entry != nullptr);
+	AcLobbyShow(BrowseFooter, Entry != nullptr);
 	if (!Entry)
 	{
 		return;
@@ -401,10 +501,11 @@ void UAcLobbyScreen::RefreshServers()
 		LoadServerForm(FString());
 	}
 	const TArray<FAcUiListColumn> Columns = {AcLobbyColumn(0.0f), AcLobbyColumn(0.0f)};
-	for (int32 Index = 0; Index < State.Servers.Num(); ++Index)
+	const TArray<int32> Order = AcLobbyServerOrder(State);
+	for (int32 RowIndex = 0; RowIndex < Order.Num(); ++RowIndex)
 	{
-		const FAcLobbyServer& Server = State.Servers[Index];
-		UAcUiListRow* Row = FindOrAddRow(*ServersList, ServersRows, TEXT("LobbyServersRow"), Index, Columns);
+		const FAcLobbyServer& Server = State.Servers[Order[RowIndex]];
+		UAcUiListRow* Row = FindOrAddRow(*ServersList, ServersRows, TEXT("LobbyServersRow"), RowIndex, Columns);
 		if (!Row->OnPayloadClicked().IsBoundToObject(this))
 		{
 			Row->OnPayloadClicked().AddUObject(this, &UAcLobbyScreen::HandleServersRowClicked);
@@ -435,10 +536,11 @@ void UAcLobbyScreen::RefreshAccounts()
 		LoadAccountForm(FString());
 	}
 	const TArray<FAcUiListColumn> Columns = {AcLobbyColumn(0.0f), AcLobbyColumn(150.0f, 1.0f, HAlign_Right)};
-	for (int32 Index = 0; Index < State.Accounts.Num(); ++Index)
+	const TArray<int32> Order = AcLobbyAccountOrder(State);
+	for (int32 RowIndex = 0; RowIndex < Order.Num(); ++RowIndex)
 	{
-		const FAcLobbyAccount& Account = State.Accounts[Index];
-		UAcUiListRow* Row = FindOrAddRow(*AccountsList, AccountsRows, TEXT("LobbyAccountsRow"), Index, Columns);
+		const FAcLobbyAccount& Account = State.Accounts[Order[RowIndex]];
+		UAcUiListRow* Row = FindOrAddRow(*AccountsList, AccountsRows, TEXT("LobbyAccountsRow"), RowIndex, Columns);
 		if (!Row->OnPayloadClicked().IsBoundToObject(this))
 		{
 			Row->OnPayloadClicked().AddUObject(this, &UAcLobbyScreen::HandleAccountsRowClicked);
@@ -672,54 +774,64 @@ bool UAcLobbyScreen::MoveSelection(int32 Direction)
 	{
 		return Current == INDEX_NONE ? 0 : FMath::Clamp(Current + Direction, 0, Count - 1);
 	};
-	auto IndexOfServer = [&State](const FString& Id)
+	// The lists step in the order they show (A to Z), not the saved order.
+	const TArray<int32> ServerOrder = AcLobbyServerOrder(State);
+	auto RowOfServer = [&State, &ServerOrder](const FString& Id)
 	{
-		return State.Servers.IndexOfByPredicate([&Id](const FAcLobbyServer& Server) { return Server.Id == Id; });
+		return ServerOrder.IndexOfByPredicate([&State, &Id](int32 Index) { return State.Servers[Index].Id == Id; });
 	};
 	switch (Page)
 	{
 	case EAcLobbyPage::Play:
-		if (State.Servers.IsEmpty())
+	{
+		if (ServerOrder.IsEmpty())
 		{
 			return false;
 		}
-		PlayServerId = State.Servers[Step(IndexOfServer(PlayServerId), State.Servers.Num())].Id;
+		const int32 RowIndex = Step(RowOfServer(PlayServerId), ServerOrder.Num());
+		PlayServerId = State.Servers[ServerOrder[RowIndex]].Id;
 		Domain->SetLastSelection(PlayServerId, GetPlayAccountId());
 		RefreshPlay();
-		if (UAcUiListRow* Row = PlayRows.IsValidIndex(IndexOfServer(PlayServerId)) ? PlayRows[IndexOfServer(PlayServerId)].Get() : nullptr)
+		if (PlayRows.IsValidIndex(RowIndex))
 		{
-			PlayList->ScrollWidgetIntoView(Row, false);
+			PlayList->ScrollWidgetIntoView(PlayRows[RowIndex], false);
 		}
 		return true;
+	}
 	case EAcLobbyPage::Browse:
-		if (Domain->GetDirectory().IsEmpty())
+	{
+		// Steps through the rows as shown (searched, A to Z), not the community list's own order.
+		if (BrowseView.IsEmpty())
 		{
 			return false;
 		}
-		BrowseIndex = Step(BrowseIndex, Domain->GetDirectory().Num());
+		const int32 RowIndex = Step(BrowseView.IndexOfByKey(BrowseIndex), BrowseView.Num());
+		BrowseIndex = BrowseView[RowIndex];
 		RefreshBrowse();
-		if (BrowseRows.IsValidIndex(BrowseIndex))
+		if (BrowseRows.IsValidIndex(RowIndex))
 		{
-			BrowseList->ScrollWidgetIntoView(BrowseRows[BrowseIndex], false);
+			BrowseList->ScrollWidgetIntoView(BrowseRows[RowIndex], false);
 		}
 		return true;
+	}
 	case EAcLobbyPage::Servers:
-		if (State.Servers.IsEmpty())
+		if (ServerOrder.IsEmpty())
 		{
 			return false;
 		}
-		LoadServerForm(State.Servers[Step(IndexOfServer(EditServerId), State.Servers.Num())].Id);
+		LoadServerForm(State.Servers[ServerOrder[Step(RowOfServer(EditServerId), ServerOrder.Num())]].Id);
 		RefreshServers();
 		return true;
 	case EAcLobbyPage::Accounts:
 	{
-		if (State.Accounts.IsEmpty())
+		const TArray<int32> AccountOrder = AcLobbyAccountOrder(State);
+		if (AccountOrder.IsEmpty())
 		{
 			return false;
 		}
-		const int32 Current = State.Accounts.IndexOfByPredicate(
-			[this](const FAcLobbyAccount& Account) { return Account.Id == EditAccountId; });
-		LoadAccountForm(State.Accounts[Step(Current, State.Accounts.Num())].Id);
+		const int32 Current = AccountOrder.IndexOfByPredicate(
+			[this, &State](int32 Index) { return State.Accounts[Index].Id == EditAccountId; });
+		LoadAccountForm(State.Accounts[AccountOrder[Step(Current, AccountOrder.Num())]].Id);
 		RefreshAccounts();
 		return true;
 	}
@@ -770,6 +882,11 @@ bool UAcLobbyScreen::DismissForEscape()
 		return true;
 	}
 	if (AccountRemovePrompt && AccountRemovePrompt->Dismiss())
+	{
+		return true;
+	}
+	// A search's first Escape empties it, as a kit Search field's does; the next leaves the page.
+	if (Page == EAcLobbyPage::Browse && BrowseSearch && BrowseSearch->ClearSearch())
 	{
 		return true;
 	}
@@ -1043,6 +1160,28 @@ void UAcLobbyScreen::HandleStateAction(UAcUiStateBlock& Block, const FAcUiPayloa
 	else if (Payload.Key == TEXT("Refresh") && Domain)
 	{
 		Domain->RefreshDirectory();
+	}
+	else if (Payload.Key == TEXT("ClearSearch") && BrowseSearch)
+	{
+		BrowseSearch->ClearSearch();
+	}
+}
+
+void UAcLobbyScreen::HandleBrowseSearchChanged(const FText& Text)
+{
+	if (Domain)
+	{
+		RefreshBrowse();
+		// The selection, kept where it still matches, stays in view: the details and actions are its.
+		const int32 RowIndex = BrowseView.IndexOfByKey(BrowseIndex);
+		if (BrowseRows.IsValidIndex(RowIndex))
+		{
+			BrowseList->ScrollWidgetIntoView(BrowseRows[RowIndex], false);
+		}
+		else
+		{
+			BrowseList->ScrollToStart();
+		}
 	}
 }
 

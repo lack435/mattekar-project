@@ -5,8 +5,11 @@
 #include "AcChatTestFixture.h"
 #include "AcUiZBands.h"
 
+#include "AcUiPresentation.h"
+
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 
 // ADR 0046 P3-27c: a Chat tab's drag, driven by its tab button's own Slate events as a player's
 // drag is. Off every strip the tab's window follows the pointer (a new window, unrecorded, over every
@@ -270,6 +273,67 @@ bool FAcChatTabDragReorderTest::RunTest(const FString& Parameters)
 		Tab.Release(Grab + FVector2D(300.0, -300.0));
 		TestTrue(TEXT("and the release after it detaches nothing"), Domain.GetWindowTabIds(FString()) == Fixture.Order());
 	}
+	return true;
+}
+
+// The room beside Chat's tabs is the world's in Classic, where nothing is drawn there (#7687): the world's press
+// and hover (IsPointerOverHud) pass it, while the tabs and the log stay the window's. Elsewhere the panel's ground
+// is drawn there, and the whole frame is the window's.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcChatTabRoomPassesPointerTest,
+	"Mattekar.UI.Chat.TabRoomPassesPointer",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcChatTabRoomPassesPointerTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcChatDragTests;
+	if (!FApp::CanEverRender())
+	{
+		AddWarning(TEXT("No renderer: the chat pointer checks are skipped"));
+		return true;
+	}
+	const TOptional<EAcUiStyle> PriorStyle = AcUiPresentation::GetUiStyleOverride();
+	ON_SCOPE_EXIT { AcUiPresentation::SetUiStyleOverride(PriorStyle); };
+	AcUiPresentation::SetUiStyleOverride(EAcUiStyle::Classic);
+	FDragFixture Fixture;
+	UAcChatWidget* Chat = Fixture.Chat();
+	if (!TestNotNull(TEXT("the Chat window"), Chat))
+	{
+		return false;
+	}
+	Fixture.Settle(Chat);
+	const UAcUiTabStrip* Strip = FDragFixture::Strip(*Chat);
+	const int32 Last = Strip != nullptr ? Strip->GetTabCount() - 1 : INDEX_NONE;
+	const UWidget* LastTab = Last >= 0 ? Strip->GetTabButton(Last) : nullptr;
+	const UWidget* Log = Chat->WidgetTree->FindWidget(TEXT("ChatScroll"));
+	if (!TestNotNull(TEXT("Chat's last strip tab"), LastTab) || !TestNotNull(TEXT("Chat's log"), Log))
+	{
+		return false;
+	}
+	const auto Points = [LastTab, Log](FVector2D& OutOnTab, FVector2D& OutBeside, FVector2D& OutOnLog)
+	{
+		const FGeometry& Tab = LastTab->GetCachedGeometry();
+		OutOnTab = FVector2D(Tab.LocalToAbsolute(Tab.GetLocalSize() * 0.5));
+		OutBeside = FVector2D(Tab.LocalToAbsolute(FVector2D(Tab.GetLocalSize().X + 40.0, Tab.GetLocalSize().Y * 0.5)));
+		const FGeometry& LogGeometry = Log->GetCachedGeometry();
+		OutOnLog = FVector2D(LogGeometry.LocalToAbsolute(LogGeometry.GetLocalSize() * 0.5));
+	};
+	FVector2D OnTab;
+	FVector2D Beside;
+	FVector2D OnLog;
+	Points(OnTab, Beside, OnLog);
+	FVector2D FrameOrigin;
+	FVector2D FrameSize;
+	TestTrue(TEXT("the point beside the tabs is inside Chat's frame"), Chat->GetFrameScreenRect(FrameOrigin, FrameSize) &&
+		FBox2D(FrameOrigin, FrameOrigin + FrameSize).IsInside(Beside));
+	TestTrue(TEXT("Classic: a tab is the window's"), UAcHudPanel::IsPointerOverHud(OnTab));
+	TestTrue(TEXT("Classic: the log is the window's"), UAcHudPanel::IsPointerOverHud(OnLog));
+	TestFalse(TEXT("Classic: the clear room beside the tabs is the world's"), UAcHudPanel::IsPointerOverHud(Beside));
+
+	AcUiPresentation::SetUiStyleOverride(EAcUiStyle::Mattekar);
+	Fixture.Settle(Chat);
+	Points(OnTab, Beside, OnLog);
+	TestTrue(TEXT("Mattekar: the panel's ground beside the tabs is the window's"), UAcHudPanel::IsPointerOverHud(Beside));
 	return true;
 }
 

@@ -52,10 +52,6 @@ namespace AcUiPresentation
 		{
 			return Forced.GetValue();
 		}
-		if (!AcUiTheme::AreThemesEnabled())
-		{
-			return EAcUiStyle::Mattekar;
-		}
 		return GUiStyleOverride.IsSet() ? GUiStyleOverride.GetValue() : UMattekarPlayerSettings::Get()->GetUiStyle();
 	}
 
@@ -174,8 +170,8 @@ namespace AcUiPresentation
 	{
 #if WITH_DEV_AUTOMATION_TESTS
 		FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
-		// The UI tests assert the shipped theme's colours and the default layout; a developer who chose Colorful or
-		// Classic must not fail them.
+		// The UI tests assert the shipped theme's colours and the default layout; a developer who chose Classic must
+		// not fail them.
 		// A test that previews a theme or saves one sets its own over this; a Settings apply inside a test keeps it.
 		TestStartHandle = Framework.OnTestStartEvent.AddLambda([](FAutomationTestBase*)
 		{

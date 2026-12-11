@@ -103,6 +103,8 @@ private:
 	bool IsClassicArtShown() const;
 	/** The title's padding: in Classic, balanced against the controls right of it, so it centres in the bar. */
 	FMargin GetTitlePadding() const;
+	/** The title row's padding: Classic's art centres the row in its title box, which reaches over the rule band. */
+	FMargin GetTitleRowPadding() const;
 	/** The close control, which Classic's title centring measures. */
 	TSharedPtr<SWidget> CloseWidget;
 };

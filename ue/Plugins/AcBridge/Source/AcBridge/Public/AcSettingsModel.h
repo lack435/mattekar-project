@@ -1,7 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "AcInputActionCatalog.h"
+#include "AcInputBindingProfiles.h"
 #include "MattekarPlayerSettings.h"
 #include "UObject/Object.h"
 #include "AcSettingsModel.generated.h"
@@ -47,6 +47,8 @@ struct ACBRIDGE_API FMattekarLocalSettingsValues
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Settings")
 	EAcNightMode NightMode = EAcNightMode::Moody;
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Settings")
+	EAcDungeonMode DungeonMode = EAcDungeonMode::Moody;
+	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Settings")
 	EAcBiomeDressingQuality BiomeDressingQuality = EAcBiomeDressingQuality::High;
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Settings")
 	EAcWaterQuality WaterQuality = EAcWaterQuality::High;
@@ -81,6 +83,8 @@ struct ACBRIDGE_API FMattekarLocalSettingsValues
 	bool bFloatingCombatTextMisses = true;
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Settings")
 	bool bItemTooltipComparison = false;
+	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Settings")
+	EAcExamineSpellDescriptions ExamineSpellDescriptions = EAcExamineSpellDescriptions::AtEnd;
 	bool bDungeonMapRevealAll = false;
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Settings")
 	bool bFloatingCombatTextHideSelfEvades = false;
@@ -215,8 +219,11 @@ public:
 	const FMattekarEngineSettingsValues& GetCommittedEngine() const { return CommittedEngine; }
 	UFUNCTION(BlueprintPure, Category = "Mattekar|Settings")
 	const FMattekarEngineSettingsValues& GetDraftEngine() const { return DraftEngine; }
-	const FAcInputBindingSet& GetCommittedBindings() const { return CommittedBindings; }
-	const FAcInputBindingSet& GetDraftBindings() const { return DraftBindings; }
+	const FAcInputBindingSet& GetCommittedBindings() const { return CommittedBindingProfiles.GetActive(); }
+	const FAcInputBindingSet& GetDraftBindings() const { return DraftBindingProfiles.GetActive(); }
+	const FAcInputBindingProfiles& GetCommittedBindingProfiles() const { return CommittedBindingProfiles; }
+	const FAcInputBindingProfiles& GetDraftBindingProfiles() const { return DraftBindingProfiles; }
+	bool HasPendingBindingChanges() const { return bBindingDraftDirty; }
 	/** Moves whenever either binding set may have changed, so a reader can skip comparing them. */
 	uint64 GetBindingsRevision() const { return BindingsRevision; }
 	UFUNCTION(BlueprintPure, Category = "Mattekar|Settings")
@@ -267,10 +274,14 @@ public:
 	void SetCommitted(const FMattekarLocalSettingsValues& Values);
 	void SetEngineCommitted(const FMattekarEngineSettingsValues& Values);
 	void SetBindingsCommitted(const FAcInputBindingSet& Values);
+	void SetBindingProfilesCommitted(FAcInputBindingProfiles Values);
 	FMattekarLocalSettingsValues& EditDraft() { return Draft; }
 	FMattekarEngineSettingsValues& EditDraftEngine() { return DraftEngine; }
 	/** The draft bindings, for this call only: the revision moves after it, so no write can come later. */
-	void EditDraftBindings(TFunctionRef<void(FAcInputBindingSet&)> Edit) { Edit(DraftBindings); ++BindingsRevision; }
+	void EditDraftBindings(TFunctionRef<void(FAcInputBindingSet&)> Edit);
+	void SelectDraftBindingProfile(int32 Index);
+	void SelectDraftBindingPreset(EAcInputPreset Preset);
+	bool SaveDraftBindingProfile(FString Name);
 	int32 GetDraftOverallPreset() const;
 	/**
 	 * Set every owned quality group to the tier AND move the resolution scale to the tier's
@@ -327,9 +338,11 @@ private:
 	FMattekarEngineSettingsValues CommittedEngine;
 	UPROPERTY(Transient)
 	FMattekarEngineSettingsValues DraftEngine;
-	FAcInputBindingSet CommittedBindings;
-	FAcInputBindingSet DraftBindings;
+	FAcInputBindingProfiles CommittedBindingProfiles;
+	FAcInputBindingProfiles DraftBindingProfiles;
 	uint64 BindingsRevision = 0;
+	bool bBindingDraftDirty = false;
+	void UpdateBindingDraftRevision();
 	UPROPERTY(Transient)
 	bool bDirty = false;
 	bool bDlssSupportedOnThisMachine = false;

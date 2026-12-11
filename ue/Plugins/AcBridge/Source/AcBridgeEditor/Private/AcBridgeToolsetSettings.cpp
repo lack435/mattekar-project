@@ -42,7 +42,7 @@ static FString AcToolsetGraphicsStatus(UMattekarSettingsSubsystem& Settings)
 	return FString::Printf(
 		TEXT("pending=%d seconds=%d dirty=%d mode=%d resolution=%dx%d vsync=%d "
 			 "frame_limit=%.0f background_frame_limit=%.0f resolution_scale=%.0f preset=%d weather=%d auto_exposure=%d/%d depth_of_field=%d/%d "
-			 "quality=%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d brightness=%.2f/%.2f night_mode=%d/%d"),
+			 "quality=%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d brightness=%.2f/%.2f night_mode=%d/%d dungeon_mode=%d/%d"),
 		Settings.IsDisplayConfirmationPending() ? 1 : 0,
 		Settings.GetDisplayConfirmationSecondsRemaining(), Model->IsDirty() ? 1 : 0,
 		Engine.DisplayMode, Engine.Resolution.X, Engine.Resolution.Y,
@@ -55,7 +55,8 @@ static FString AcToolsetGraphicsStatus(UMattekarSettingsSubsystem& Settings)
 		Engine.PostProcessQuality, Engine.TextureQuality, Engine.EffectsQuality,
 		Engine.FoliageQuality, Engine.ShadingQuality, Engine.LandscapeQuality,
 		Draft.BrightnessEV, Committed.BrightnessEV,
-		static_cast<int32>(Draft.NightMode), static_cast<int32>(Committed.NightMode));
+		static_cast<int32>(Draft.NightMode), static_cast<int32>(Committed.NightMode),
+		static_cast<int32>(Draft.DungeonMode), static_cast<int32>(Committed.DungeonMode));
 }
 
 /**

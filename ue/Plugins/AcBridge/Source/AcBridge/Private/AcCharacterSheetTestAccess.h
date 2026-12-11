@@ -13,6 +13,7 @@
 #include "AcUiWindowManager.h"
 #include "MattekarPlayerSettings.h"
 #include "Kit/AcUiConfirmation.h"
+#include "Kit/AcUiLevelFrame.h"
 #include "Kit/AcUiListRow.h"
 #include "Kit/AcUiRichTooltip.h"
 #include "Kit/AcUiSection.h"
@@ -21,7 +22,10 @@
 
 #include "Blueprint/UserWidget.h"
 #include "Components/Border.h"
+#include "Components/ProgressBar.h"
+#include "Components/ScrollBox.h"
 #include "Components/TextBlock.h"
+#include "Components/VerticalBox.h"
 #include "Components/SizeBox.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ConfigCacheIni.h"
@@ -72,6 +76,11 @@ struct FAcCharacterSheetWidgetTestAccess
 		return Row != nullptr ? Row->Get() : nullptr;
 	}
 	static UAcUiTextField* Search(const UAcCharacterSheetWidget& Sheet) { return Sheet.SearchBox; }
+	static UScrollBox* Scroll(const UAcCharacterSheetWidget& Sheet) { return Sheet.ContentScroll; }
+	static UWidget* FooterValue(const UAcCharacterSheetWidget& Sheet, int32 Line)
+	{
+		return Sheet.FooterValues.IsValidIndex(Line) ? Sheet.FooterValues[Line].Get() : nullptr;
+	}
 	static USizeBox* Frame(const UAcCharacterSheetWidget& Sheet) { return Sheet.Frame; }
 	static bool IsAbandonPending(const UAcCharacterSheetWidget& Sheet) { return Sheet.IsAbandonPromptPending(); }
 	static bool IsTrainPromptShown(const UAcCharacterSheetWidget& Sheet) { return Sheet.IsTrainPromptPending(); }
@@ -81,6 +90,58 @@ struct FAcCharacterSheetWidgetTestAccess
 	static FText FooterText(const UAcCharacterSheetWidget& Sheet)
 	{
 		return Sheet.FooterText != nullptr ? Sheet.FooterText->GetText() : FText::GetEmpty();
+	}
+	/** The Attributes and Skills footer as one line: "heading | label: value | label: value"; empty while hidden. */
+	static FString StatFooter(const UAcCharacterSheetWidget& Sheet)
+	{
+		if (Sheet.FooterLines == nullptr || !Sheet.FooterLines->IsVisible() || Sheet.FooterHeading == nullptr ||
+			Sheet.FooterLabels.Num() < 2 || Sheet.FooterValues.Num() < 2)
+		{
+			return FString();
+		}
+		// The heading with its shown runs (vitae, then enchantments) after it, as it reads.
+		FString Heading = Sheet.FooterHeading->GetText().ToString();
+		for (const UTextBlock* Run : {Sheet.FooterHeadingVitae.Get(), Sheet.FooterHeadingModifier.Get()})
+		{
+			if (Run != nullptr && Run->GetVisibility() != ESlateVisibility::Collapsed)
+			{
+				Heading += Run->GetText().ToString();
+			}
+		}
+		return FString::Printf(TEXT("%s | %s: %s | %s: %s"), *Heading,
+			*Sheet.FooterLabels[0]->GetText().ToString(), *Sheet.FooterValues[0]->GetText().ToString(),
+			*Sheet.FooterLabels[1]->GetText().ToString(), *Sheet.FooterValues[1]->GetText().ToString());
+	}
+	/** The Attributes header's shown lines, joined with " | " (an empty part leaves no line); empty while hidden. */
+	static FString HeaderText(const UAcCharacterSheetWidget& Sheet)
+	{
+		if (Sheet.Header == nullptr || !Sheet.Header->IsVisible())
+		{
+			return FString();
+		}
+		TArray<FString> Lines;
+		for (const UTextBlock* Block : {Sheet.HeaderName.Get(), Sheet.HeaderDescription.Get(),
+			Sheet.HeaderPlayerKiller.Get()})
+		{
+			if (Block != nullptr && Block->IsVisible() && !Block->GetText().IsEmpty())
+			{
+				Lines.Add(Block->GetText().ToString());
+			}
+		}
+		Lines.Add(TEXT("Total experience: ") + Sheet.HeaderTotalXp->GetText().ToString());
+		Lines.Add(TEXT("XP for next level: ") + Sheet.HeaderNextLevelXp->GetText().ToString());
+		Lines.Add(TEXT("Character level: ") + UAcUiLevelFrame::FormatLevel(Sheet.HeaderLevel->GetLevel()).ToString());
+		return FString::Join(Lines, TEXT(" | "));
+	}
+	static float HeaderProgress(const UAcCharacterSheetWidget& Sheet)
+	{
+		return Sheet.HeaderLevelProgress != nullptr ? Sheet.HeaderLevelProgress->GetPercent() : -1.0f;
+	}
+	/** The header shows Identity in place of the domain's, at once. */
+	static void SetIdentity(UAcCharacterSheetWidget& Sheet, const FAcCharacterSheetIdentity& Identity)
+	{
+		Sheet.TestIdentity = Identity;
+		Sheet.RefreshHeader();
 	}
 	static bool IsFooterShown(const UAcCharacterSheetWidget& Sheet)
 	{

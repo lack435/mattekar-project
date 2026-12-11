@@ -29,6 +29,8 @@
 // The selected tab's rule under its label, and the gap above it.
 static constexpr float GAcUiTabRuleHeight = 2.0f;
 static constexpr float GAcUiTabRuleGap = 3.0f;
+// Classic's room above its page tabs, between their tops and whatever sits over the strip.
+static constexpr float GAcUiClassicTabHeadroom = 5.0f;
 // A tab's count and alert mark beside its label: the gaps before them, and the mark's size.
 static constexpr float GAcUiTabCountGap = 5.0f;
 static constexpr float GAcUiTabAlertGap = 4.0f;
@@ -38,7 +40,7 @@ static constexpr float GAcUiTabAlertSize = 6.0f;
  * A tab's plate: nothing at rest, the raised plate under the pointer or while pressed. Its padding
  * is the compressed one; the strip's row gives each tab its spare width back while they all fit.
  */
-static FButtonStyle MakeAcUiTabButtonStyle(bool bSelected)
+static FButtonStyle MakeAcUiTabButtonStyle(bool bSelected, bool bFilledOpenTab)
 {
 	const FLinearColor Raised = AcTextStyle::Color(AcTextStyle::EAcPaletteRole::PanelRaised);
 	auto Plate = [](const FLinearColor& Tint)
@@ -57,10 +59,11 @@ static FButtonStyle MakeAcUiTabButtonStyle(bool bSelected)
 	Style.SetHovered(Plate(Raised));
 	Style.SetPressed(Plate(FLinearColor(Raised.R * 0.85f, Raised.G * 0.85f, Raised.B * 0.85f, Raised.A)));
 	Style.SetDisabled(None);
-	if (const FSlateBrush* Tab = AcUiClassicArt::FindTab(bSelected))
+	if (const FSlateBrush* Tab = AcUiClassicArt::FindTab(bSelected && !bFilledOpenTab))
 	{
-		// #7636 Classic: retail's open tab for the selected one, its closed tab for the rest.
-		const FSlateBrush* Open = AcUiClassicArt::FindTab(true);
+		// #7636 Classic: retail's open tab for the selected one, its closed tab for the rest. A strip whose tabs stand
+		// over the world (Chat's) fills its open tab too, so the world does not show through it.
+		const FSlateBrush* Open = bFilledOpenTab ? Tab : AcUiClassicArt::FindTab(true);
 		Style.SetNormal(*Tab);
 		Style.SetHovered(*Tab);
 		Style.SetPressed(Open ? *Open : *Tab);
@@ -152,7 +155,28 @@ bool UAcUiKitButton::IsShellFocusable() const
  * A shell-focusable tab's plate: an inset under its content (so the focus edge clears a page tab's
  * rule) and, while it holds the keyboard, the shell focus edge. A window's tab never gets here.
  */
-static void ApplyShellTabChrome(FButtonStyle& Style, bool bPageTab, bool bShowsFocus, bool bHighContrast)
+/** The plate is art (Classic's bar or tab image, #7687), which a rounded box's outline would replace. */
+static bool IsArtPlate(const FSlateBrush& Brush)
+{
+	return Brush.DrawAs == ESlateBrushDrawType::Box || Brush.DrawAs == ESlateBrushDrawType::Image ||
+		Brush.DrawAs == ESlateBrushDrawType::Border;
+}
+
+/** A clear rounded box carrying only an edge, drawn over a tab's art. */
+static FSlateBrush MakeTabOutline(const FLinearColor& Edge, float Width, float Radius)
+{
+	FSlateBrush Brush;
+	Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
+	Brush.TintColor = FSlateColor(FLinearColor::Transparent);
+	Brush.OutlineSettings.CornerRadii = FVector4(Radius, Radius, Radius, Radius);
+	Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
+	Brush.OutlineSettings.Width = Width;
+	Brush.OutlineSettings.Color = FSlateColor(Edge);
+	return Brush;
+}
+
+static void ApplyShellTabChrome(FButtonStyle& Style, bool bPageTab, bool bShowsFocus, bool bHighContrast,
+	TOptional<FSlateBrush>& OutArtOutline)
 {
 	if (bPageTab)
 	{
@@ -163,7 +187,13 @@ static void ApplyShellTabChrome(FButtonStyle& Style, bool bPageTab, bool bShowsF
 		Style.SetNormalPadding(Normal);
 		Style.SetPressedPadding(Pressed);
 	}
-	if (bShowsFocus)
+	if (bShowsFocus && IsArtPlate(Style.Normal))
+	{
+		// Over art the edge is drawn on top, so the art stays.
+		OutArtOutline = MakeTabOutline(AcUiKitStyle::ShellFocusEdge(bHighContrast), AcUiKitMetrics::ShellFocusEdgeWidth,
+			AcUiKitMetrics::ButtonRadius);
+	}
+	else if (bShowsFocus)
 	{
 		AcUiKitStyle::ApplyShellFocusEdge(Style, bHighContrast);
 	}
@@ -172,7 +202,8 @@ static void ApplyShellTabChrome(FButtonStyle& Style, bool bPageTab, bool bShowsF
 /** A tab's drop-verdict ring (#2196): 2 px in horn for a drop that lands, notification red for a refusal. */
 static constexpr float GAcUiTabDropRingWidth = 2.0f;
 
-static void ApplyTabDropRing(FButtonStyle& Style, EAcUiItemSlotDrop Verdict, bool bHighContrast)
+static void ApplyTabDropRing(FButtonStyle& Style, EAcUiItemSlotDrop Verdict, bool bHighContrast,
+	TOptional<FSlateBrush>& OutArtOutline)
 {
 	const bool bAccept = Verdict == EAcUiItemSlotDrop::Accept || Verdict == EAcUiItemSlotDrop::Into;
 	if (!bAccept && Verdict != EAcUiItemSlotDrop::Reject)
@@ -181,6 +212,12 @@ static void ApplyTabDropRing(FButtonStyle& Style, EAcUiItemSlotDrop Verdict, boo
 	}
 	const FLinearColor Ring = bAccept ? AcTextStyle::PaletteColor(AcTextStyle::EAcPaletteRole::Accent, bHighContrast)
 		: AcUiKitStyle::ToneColor(EAcUiTone::Negative, bHighContrast);
+	if (IsArtPlate(Style.Normal))
+	{
+		// Over art the ring is drawn on top, so the art stays (and the verdict wins over a focus edge).
+		OutArtOutline = MakeTabOutline(Ring, GAcUiTabDropRingWidth, 2.0f);
+		return;
+	}
 	auto Ringed = [&Ring](FSlateBrush Brush)
 	{
 		if (Brush.DrawAs != ESlateBrushDrawType::RoundedBox)
@@ -205,6 +242,7 @@ void UAcUiKitButton::ApplyTabTheme(bool bSelected, EAcUiTabStripStyle StripStyle
 	using AcTextStyle::EAcPaletteRole;
 	bLastSelected = bSelected;
 	LastStripStyle = StripStyle;
+	ArtOutline.Reset();
 	SetBackgroundColor(FLinearColor::White);
 	const bool bHighContrast = AcUiPresentation::IsHighContrast();
 	const bool bShell = IsShellFocusable();
@@ -237,10 +275,18 @@ void UAcUiKitButton::ApplyTabTheme(bool bSelected, EAcUiTabStripStyle StripStyle
 		if (bShell)
 		{
 			// While focused, the focus edge stands in for the selected segment's edge.
-			ApplyShellTabChrome(SegmentStyle, false, bShowsShellFocus, bHighContrast);
+			ApplyShellTabChrome(SegmentStyle, false, bShowsShellFocus, bHighContrast, ArtOutline);
 		}
-		ApplyTabDropRing(SegmentStyle, DropVerdict, bHighContrast);
+		ApplyTabDropRing(SegmentStyle, DropVerdict, bHighContrast, ArtOutline);
 		SetStyle(SegmentStyle);
+		// #7687 Classic: a segment on bar art lights its middle under the pointer, as a bar button does; not the chosen one,
+		// which a click leaves as it is.
+		bArtHoverGlow = !bSelected && AcUiClassicArt::FindBarButton(AcUiClassicArt::EControlState::Normal, false) != nullptr;
+		if (const TSharedPtr<SAcUiTabButton> Slate = TabSlateButton.Pin())
+		{
+			Slate->SetOutline(ArtOutline);
+			Slate->SetHoverGlow(bArtHoverGlow ? TOptional<FLinearColor>(AcUiHoverGlow::BarLight(false)) : TOptional<FLinearColor>());
+		}
 		if (LabelText != nullptr)
 		{
 			LabelText->SetFont(AcTextStyle::Font(AcTextStyle::EAcTextRole::Button, Surface));
@@ -252,15 +298,21 @@ void UAcUiKitButton::ApplyTabTheme(bool bSelected, EAcUiTabStripStyle StripStyle
 		}
 		return;
 	}
-	FButtonStyle TabStyle = MakeAcUiTabButtonStyle(bSelected);
+	FButtonStyle TabStyle = MakeAcUiTabButtonStyle(bSelected, Strip.IsValid() && Strip->bClassicFilledOpenTab);
 	// Retail's tab art marks the open tab itself: no rule under it.
 	const bool bRetailTab = AcUiClassicArt::FindTab(bSelected) != nullptr;
 	if (bShell)
 	{
-		ApplyShellTabChrome(TabStyle, true, bShowsShellFocus, bHighContrast);
+		ApplyShellTabChrome(TabStyle, true, bShowsShellFocus, bHighContrast, ArtOutline);
 	}
-	ApplyTabDropRing(TabStyle, DropVerdict, bHighContrast);
+	ApplyTabDropRing(TabStyle, DropVerdict, bHighContrast, ArtOutline);
 	SetStyle(TabStyle);
+	bArtHoverGlow = false;
+	if (const TSharedPtr<SAcUiTabButton> Slate = TabSlateButton.Pin())
+	{
+		Slate->SetOutline(ArtOutline);
+		Slate->SetHoverGlow(TOptional<FLinearColor>());
+	}
 	if (LabelText != nullptr)
 	{
 		LabelText->SetFont(AcTextStyle::Font(AcTextStyle::EAcTextRole::Tab, Surface));
@@ -371,6 +423,14 @@ TSharedRef<SWidget> UAcUiKitButton::RebuildWidget()
 		FPointerEventHandler::CreateUObject(this, &ThisClass::HandleSlateRightPressed), MoveTemp(Drag), MoveTemp(IsDraggable));
 	MyButton = SlateButton;
 	TabSlateButton = SlateButton;
+	if (IsShellFocusable())
+	{
+		// A key on a tab a click focused: the keyboard has it now, so its edge shows (#7714).
+		SlateButton->SetOnKeyboardTookFocus(FSimpleDelegate::CreateUObject(this, &UAcUiKitButton::HandleShellFocusChanged,
+			true));
+	}
+	SlateButton->SetOutline(ArtOutline);
+	SlateButton->SetHoverGlow(bArtHoverGlow ? TOptional<FLinearColor>(AcUiHoverGlow::BarLight(false)) : TOptional<FLinearColor>());
 	if (GetChildrenCount() > 0)
 	{
 		CastChecked<UButtonSlot>(GetContentSlot())->BuildSlot(MyButton.ToSharedRef());
@@ -434,11 +494,14 @@ bool UAcUiKitButton::IsTabDraggable() const
 
 void UAcUiKitButton::HandleShellFocusChanged(bool bFocused)
 {
-	if (bShowsShellFocus == bFocused)
+	// A click focuses the tab too, and shows no edge: the edge says where the keyboard is (#7714).
+	const TSharedPtr<SAcUiTabButton> TabButton = TabSlateButton.Pin();
+	const bool bShow = bFocused && !(TabButton && TabButton->WasFocusedByPointer());
+	if (bShowsShellFocus == bShow)
 	{
 		return;
 	}
-	bShowsShellFocus = bFocused;
+	bShowsShellFocus = bShow;
 	ApplyTabTheme(bLastSelected, LastStripStyle);
 }
 
@@ -860,10 +923,18 @@ void UAcUiTabStrip::ApplyTheme()
 		TrackBrush = FSlateBrush();
 		TrackBrush.DrawAs = ESlateBrushDrawType::NoDrawType;
 	}
+	// #7687 Classic: page tabs stand on the page's rule, which opens under the selected tab, and
+	// under a title keep a little room above them so their tops do not run into it.
+	const FSlateBrush* TabRule = bSegmented ? nullptr : AcUiClassicArt::FindTabRule();
+	if (MyTabRow.IsValid())
+	{
+		MyTabRow->SetBaseline(TabRule, SelectedIndex);
+	}
 	if (MyTrack.IsValid())
 	{
 		MyTrack->SetBorderImage(&TrackBrush);
-		MyTrack->SetPadding(bSegmented ? FMargin(AcUiKitMetrics::SegmentTrackPadding) : FMargin(0.0f));
+		MyTrack->SetPadding(bSegmented ? FMargin(AcUiKitMetrics::SegmentTrackPadding)
+			: FMargin(0.0f, TabRule && bClassicHeadroom ? GAcUiClassicTabHeadroom : 0.0f, 0.0f, 0.0f));
 		// The border keeps pointing at the same brush, whose colours just changed.
 		MyTrack->Invalidate(EInvalidateWidgetReason::Paint);
 	}

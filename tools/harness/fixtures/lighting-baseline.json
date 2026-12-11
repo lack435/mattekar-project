@@ -33,7 +33,7 @@
       "min": 0.6164414002968976
     }
   },
-        "protocol_version": 198,
+        "protocol_version": 199,
   "samples": 2,
   "schema": "mattekar.ac1bridge.lighting-baseline.v1"
 }

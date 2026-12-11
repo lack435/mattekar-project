@@ -1,4 +1,5 @@
 #include "MattekarContentBootstrap.h"
+#include "MattekarContentBootstrapFiles.h"
 #include "MattekarContentBootstrapTypes.h"
 #include "MattekarContentBootstrapValidation.h"
 
@@ -15,6 +16,9 @@
 #endif
 
 #if WITH_DEV_AUTOMATION_TESTS && PLATFORM_WINDOWS
+
+#include "Misc/ScopeExit.h"
+#include <filesystem>
 
 namespace
 {
@@ -71,54 +75,119 @@ bool FMattekarContentBootstrapLongLocalPathTest::RunTest(const FString&)
 {
 	// Issue #1894: a Local set's deepest artifact paths pass MAX_PATH under an ordinary player
 	// root, and the accepted-byte loader reads them with raw Win32 calls.
-	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 	const FString Root = FPaths::ConvertRelativePathToFull(FPaths::Combine(
 		FPaths::ProjectSavedDir(), TEXT("Automation"), TEXT("LongLocalPath"),
 		FGuid::NewGuid().ToString(EGuidFormats::Digits)));
 	FString Directory = Root;
-	while (Directory.Len() < 260)
+	// On an ordinary checkout, exercise a parent between the unprefixed directory
+	// creation limit (MAX_PATH - 12) and the platform file's MAX_PATH prefix threshold.
+	const int32 ParentPadding = MAX_PATH - 8 - Root.Len() - 1;
+	if (ParentPadding > 0)
 	{
-		Directory = FPaths::Combine(Directory, FString::ChrN(60, TEXT('d')));
+		Directory /= FString::ChrN(ParentPadding, TEXT('d'));
 	}
+	do
+	{
+		Directory /= FString::ChrN(60, TEXT('d'));
+	} while (Directory.Len() < MAX_PATH);
 	const FString Path = FPaths::Combine(Directory, TEXT("payload.bin"));
 	const FString Expected = TEXT("Mattekar Local artifact past MAX_PATH");
 	TArray<uint8> ExpectedBytes;
 	ExpectedBytes.Append(reinterpret_cast<const uint8*>(TCHAR_TO_ANSI(*Expected)), Expected.Len());
-	if (!TestTrue(TEXT("the fixture directory is created"), PlatformFile.CreateDirectoryTree(*Directory)) ||
+
+	// Stage and remove the fixture with an explicit native prefix, independently
+	// of the conversion in the accepted-byte loader under test.
+	FString NativeRoot = Root;
+	NativeRoot.ReplaceInline(TEXT("/"), TEXT("\\"));
+	const FString ExtendedRoot = NativeRoot.StartsWith(TEXT("\\\\"))
+		? TEXT("\\\\?\\UNC\\") + NativeRoot.Mid(2)
+		: TEXT("\\\\?\\") + NativeRoot;
+	FString NestedDirectory = Directory.Mid(Root.Len());
+	NestedDirectory.ReplaceInline(TEXT("/"), TEXT("\\"));
+	const std::filesystem::path FixtureRoot(*ExtendedRoot);
+	const FScopedNoLongPathOptIn NoOptIn;
+	ON_SCOPE_EXIT
+	{
+		std::error_code CleanupError;
+		std::filesystem::remove_all(FixtureRoot, CleanupError);
+		TestTrue(TEXT("the fixture is removed"), !CleanupError);
+	};
+	std::error_code CreateError;
+	const FString ExtendedDirectory = ExtendedRoot + NestedDirectory;
+	const bool bCreated = std::filesystem::create_directories(std::filesystem::path(*ExtendedDirectory), CreateError);
+	if (!TestTrue(FString::Printf(TEXT("the fixture directory is created (error %d)"), CreateError.value()), bCreated) ||
 		!TestTrue(TEXT("the fixture is written"), FFileHelper::SaveArrayToFile(ExpectedBytes, *Path)))
 	{
-		PlatformFile.DeleteDirectoryRecursively(*Root);
 		return false;
 	}
 	TestTrue(TEXT("the fixture path passes MAX_PATH"), Path.Len() > MAX_PATH);
 
 	TArray<uint8> Bytes;
 	FString Error;
-	bool bLoaded = false;
-	bool bOptInCleared = false;
-	bool bUnprefixedFails = false;
+	if (NoOptIn.IsEffective())
 	{
-		const FScopedNoLongPathOptIn NoOptIn;
-		bOptInCleared = NoOptIn.IsEffective();
 		FString Unprefixed = Path;
 		Unprefixed.ReplaceInline(TEXT("/"), TEXT("\\"));
-		bUnprefixedFails = GetFileAttributesW(*Unprefixed) == INVALID_FILE_ATTRIBUTES;
-		bLoaded = FMattekarContentBootstrap::LoadLooseArtifactForTesting(
-			Path, static_cast<uint64>(ExpectedBytes.Num()),
-			TEXT("b204b5d7c1dcaf315dbaca07c9a1da1a27566de58eee20e72af0bb5399e2ef04"),
-			1024, Bytes, Error);
-	}
-	if (bOptInCleared)
-	{
-		TestTrue(TEXT("without the opt-in an unprefixed path past MAX_PATH fails"), bUnprefixedFails);
+		TestTrue(TEXT("without the opt-in an unprefixed path past MAX_PATH fails"),
+			GetFileAttributesW(*Unprefixed) == INVALID_FILE_ATTRIBUTES);
 	}
 	else
 	{
 		AddInfo(TEXT("this process's long-path opt-in could not be cleared; the read ran with it"));
 	}
+	const uint64 ExpectedSize = static_cast<uint64>(ExpectedBytes.Num());
+	const FString ExpectedHash = TEXT("b204b5d7c1dcaf315dbaca07c9a1da1a27566de58eee20e72af0bb5399e2ef04");
+	const bool bLoaded = FMattekarContentBootstrap::LoadLooseArtifactForTesting(
+		Path, ExpectedSize, ExpectedHash, 1024, Bytes, Error);
 	TestTrue(FString::Printf(TEXT("the accepted-byte loader reads the long path (%s)"), *Error), bLoaded);
 	TestEqual(TEXT("the loader returns the exact bytes"), Bytes, ExpectedBytes);
-	TestTrue(TEXT("the fixture is removed"), PlatformFile.DeleteDirectoryRecursively(*Root));
+
+	const FString ExtendedPayload = ExtendedDirectory + TEXT("\\payload.bin");
+	const HANDLE Payload = CreateFileW(*ExtendedPayload, FILE_READ_ATTRIBUTES,
+		FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+	if (!TestTrue(TEXT("the fixture payload opens for the containment checks"), Payload != INVALID_HANDLE_VALUE))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { CloseHandle(Payload); };
+
+	// A local volume's GUID supplies a second spelling without mapping a drive for the test.
+	TArray<TCHAR> VolumePath;
+	VolumePath.SetNumUninitialized(32768);
+	const DWORD VolumePathLength = GetFinalPathNameByHandleW(
+		Payload, VolumePath.GetData(), VolumePath.Num(), FILE_NAME_NORMALIZED | VOLUME_NAME_GUID);
+	if (VolumePathLength > 0 && VolumePathLength < static_cast<DWORD>(VolumePath.Num()))
+	{
+		const FString AliasPath(static_cast<int32>(VolumePathLength), VolumePath.GetData());
+		const FString AliasRoot = FPaths::GetPath(AliasPath);
+		Error.Reset();
+		Bytes.Reset();
+		const bool bAliasLoaded = MattekarContentBootstrapPrivate::LoadVerifiedLooseArtifact(
+			AliasRoot, AliasPath, ExpectedSize, ExpectedHash, 1024, Bytes, Error);
+		TestTrue(FString::Printf(TEXT("the accepted-byte loader reads through a volume alias (%s)"), *Error), bAliasLoaded);
+		TestEqual(TEXT("the alias returns the exact bytes"), Bytes, ExpectedBytes);
+		Error.Reset();
+		const bool bLockContained = MattekarContentBootstrapPrivate::ValidateLockHandle(AliasRoot, AliasPath, Payload, Error);
+		TestTrue(FString::Printf(TEXT("the install lease accepts an aliased root (%s)"), *Error), bLockContained);
+	}
+	else
+	{
+		AddInfo(TEXT("the fixture volume has no available GUID path; the explicit volume-alias check was skipped"));
+	}
+
+	// A similarly named sibling has the same path prefix up to the directory boundary.
+	const bool bSiblingCreated = std::filesystem::create_directory(
+		std::filesystem::path(*ExtendedDirectory.LeftChop(1)), CreateError);
+	if (!TestTrue(TEXT("the sibling trust root is created"), bSiblingCreated))
+	{
+		return false;
+	}
+	Error.Reset();
+	Bytes.Reset();
+	TestFalse(TEXT("a sibling with the same path prefix cannot read the payload"),
+		MattekarContentBootstrapPrivate::LoadVerifiedLooseArtifact(
+			Directory.LeftChop(1), Path, ExpectedSize, ExpectedHash, 1024, Bytes, Error));
+	TestTrue(TEXT("the sibling receives no payload bytes"), Bytes.IsEmpty());
 	return true;
 }
 

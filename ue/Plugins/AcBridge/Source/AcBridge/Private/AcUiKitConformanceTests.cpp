@@ -543,8 +543,8 @@ bool FAcUiKitConformanceCharacterSheetTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the training prompt is pending"), FAcCharacterSheetWidgetTestAccess::IsTrainPromptShown(*Sheet));
 	Report(TEXT("training pending"));
 
-	for (const TCHAR* Expected : {TEXT("WindowClose"), TEXT("Tab5"), TEXT("CharacterSearch"), TEXT("CharacterSkillRow14"),
-		TEXT("CharacterSectionSkillsTrained/Header"), TEXT("CharacterRaise1"), TEXT("CharacterSetTitle"),
+	for (const TCHAR* Expected : {TEXT("WindowClose"), TEXT("Tab4"), TEXT("CharacterSearch"), TEXT("CharacterSkillRow14"),
+		TEXT("CharacterSectionAugmentationsNotAcquired/Header"), TEXT("CharacterRaise1"), TEXT("CharacterSetTitle"),
 		TEXT("CharacterHouseRecall"), TEXT("CharacterGuestName"), TEXT("CharacterGuestRow1"),
 		TEXT("CharacterGuestStorage"), TEXT("CharacterAbandonPrompt/Confirm"),
 		TEXT("CharacterTrainPrompt/Confirm")})

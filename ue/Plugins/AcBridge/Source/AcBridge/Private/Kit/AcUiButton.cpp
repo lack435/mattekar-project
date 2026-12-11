@@ -8,6 +8,7 @@
 #include "Kit/AcUiKitMetrics.h"
 #include "Kit/AcUiKitStyle.h"
 #include "Kit/AcUiLabelFit.h"
+#include "Kit/SAcUiPlateButton.h"
 
 #include "Components/ButtonSlot.h"
 #include "Components/Image.h"
@@ -15,6 +16,7 @@
 #include "Components/TextBlock.h"
 #include "Engine/Texture2D.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Layout/SBox.h"
 
 #define LOCTEXT_NAMESPACE "MattekarKit"
 
@@ -177,6 +179,16 @@ void UAcUiButton::SetShellFocusable(bool bInShellFocusable, AcTextStyle::EAcText
 	ApplyTheme();
 }
 
+void UAcUiButton::SetTitleBarControl(bool bInTitleBarControl)
+{
+	if (bTitleBarControl == bInTitleBarControl)
+	{
+		return;
+	}
+	bTitleBarControl = bInTitleBarControl;
+	ApplyTheme();
+}
+
 void UAcUiButton::SetPayload(const FAcUiPayload& InPayload)
 {
 	Payload = InPayload;
@@ -232,7 +244,14 @@ void UAcUiButton::ApplyTheme()
 		ButtonStyle.SetNormalPadding(ShellPadding);
 		ButtonStyle.SetPressedPadding(ShellPadding);
 	}
-	if (LabelImage && bToggled)
+	// Only a glyph control is squared: a word action in a header ("Loot all") keeps its role's plate and room.
+	bClassicTitleBarArt = bTitleBarControl && IsGlyphRole() && AcUiKitStyle::ApplyClassicTitleBarControl(ButtonStyle, bToggled, bHighContrast);
+	if (LabelFit)
+	{
+		// The square is shorter than the glyph's line: its ink still fits.
+		Cast<UAcUiLabelFit>(LabelFit)->SetFitsWidthOnly(bClassicTitleBarArt);
+	}
+	if (LabelImage && bToggled && !bClassicTitleBarArt)
 	{
 		// An image glyph lights in the accent on the toggled plate (#2247; color.accent beside
 		// color.accentPlate is a legibility pair); disabled it keeps the role's own paint.
@@ -242,6 +261,16 @@ void UAcUiButton::ApplyTheme()
 		ButtonStyle.SetPressedForeground(Lit);
 	}
 	SetStyle(ButtonStyle);
+	// #7687 Classic: a button on bar art lights its middle under the pointer, as retail's rollover.
+	const bool bPlated = Role == EAcUiButtonRole::Primary || Role == EAcUiButtonRole::Secondary ||
+		Role == EAcUiButtonRole::Compact || Role == EAcUiButtonRole::Destructive;
+	const bool bDestructive = Role == EAcUiButtonRole::Destructive;
+	bHoverGlow = (bPlated || bClassicTitleBarArt) &&
+		AcUiClassicArt::FindBarButton(AcUiClassicArt::EControlState::Normal, bDestructive) != nullptr;
+	if (MyButton.IsValid())
+	{
+		StaticCastSharedPtr<SAcUiPlateButton>(MyButton)->SetHoverGlow(HoverGlowLight());
+	}
 	SetBackgroundColor(FLinearColor::White);
 	SetColorAndOpacity(FLinearColor::White);
 	if (LabelText != nullptr)
@@ -256,6 +285,12 @@ void UAcUiButton::ApplyTheme()
 			? AcTextStyle::Font(AcTextStyle::EAcTextRole::Body, Surface, GlyphSize)
 			: AcTextStyle::Font(AcTextStyle::EAcTextRole::Button, Surface));
 	}
+}
+
+TOptional<FLinearColor> UAcUiButton::HoverGlowLight() const
+{
+	return bHoverGlow ? TOptional<FLinearColor>(AcUiHoverGlow::BarLight(Role == EAcUiButtonRole::Destructive))
+		: TOptional<FLinearColor>();
 }
 
 void UAcUiButton::ApplyAccessibleLabel()
@@ -285,13 +320,64 @@ TSharedRef<SWidget> UAcUiButton::RebuildWidget()
 		OnReceivedFocus.BindUObject(this, &UAcUiButton::HandleShellFocusChanged, true);
 		OnLostFocus.BindUObject(this, &UAcUiButton::HandleShellFocusChanged, false);
 	}
-	TSharedRef<SWidget> Built = Super::RebuildWidget();
+	// UButton's own build (UButton::RebuildWidget), on the kit's Slate button, which carries Classic's hover glow.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	SButton::FArguments Args;
+	Args.OnClicked(BIND_UOBJECT_DELEGATE(FOnClicked, SlateHandleClicked))
+		.OnPressed(BIND_UOBJECT_DELEGATE(FSimpleDelegate, SlateHandlePressed))
+		.OnReleased(BIND_UOBJECT_DELEGATE(FSimpleDelegate, SlateHandleReleased))
+		.OnHovered_UObject(this, &ThisClass::SlateHandleHovered)
+		.OnUnhovered_UObject(this, &ThisClass::SlateHandleUnhovered)
+		.OnReceivedFocus_UObject(this, &ThisClass::SlateHandleOnReceivedFocus)
+		.OnLostFocus_UObject(this, &ThisClass::SlateHandleOnLostFocus)
+		.OnSlateButtonDragDetected(BIND_UOBJECT_DELEGATE(FOnDragDetected, SlateHandleDragDetected))
+		.OnSlateButtonDragEnter(BIND_UOBJECT_DELEGATE(FOnDragEnter, SlateHandleDragEnter))
+		.OnSlateButtonDragLeave(BIND_UOBJECT_DELEGATE(FOnDragLeave, SlateHandleDragLeave))
+		.OnSlateButtonDragOver(BIND_UOBJECT_DELEGATE(FOnDragOver, SlateHandleDragOver))
+		.OnSlateButtonDrop(BIND_UOBJECT_DELEGATE(FOnDrop, SlateHandleDrop))
+		.ButtonStyle(&WidgetStyle)
+		.ClickMethod(ClickMethod)
+		.TouchMethod(TouchMethod)
+		.PressMethod(PressMethod)
+		.IsFocusable(IsFocusable)
+		.AllowDragDrop(bAllowDragDrop);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	// Built as SNew builds a widget (as the kit tab's, #2508), so it invalidates itself under an invalidation box.
+	TSharedRef<SAcUiPlateButton> PlateButton = SArgumentNew(Args, SAcUiPlateButton);
+	PlateButton->SetHoverGlow(HoverGlowLight());
+	if (bShellFocusable)
+	{
+		// A key on a button a click focused: the keyboard has it now, so its edge shows (#7714).
+		PlateButton->SetOnKeyboardTookFocus(FSimpleDelegate::CreateUObject(this, &UAcUiButton::HandleShellFocusChanged,
+			true));
+	}
+	MyButton = PlateButton;
+	if (GetChildrenCount() > 0)
+	{
+		CastChecked<UButtonSlot>(GetContentSlot())->BuildSlot(MyButton.ToSharedRef());
+	}
+	TSharedRef<SWidget> Built = MyButton.ToSharedRef();
 	// Every real click comes through the built Slate button; AddUnique keeps one binding
 	// however often the widget is rebuilt.
 	OnClicked.AddUniqueDynamic(this, &UAcUiButton::HandleClicked);
 	// The kit control carries its own interface cue, however late its panel adds it (#2424).
 	UAcAudioDomain::BindInterfaceControlInWorld(*this);
 	ApplyAccessibleLabel();
+	if (bTitleBarControl)
+	{
+		// #7687 Classic: a title-bar control is a square whatever its glyph's size; elsewhere its role sizes it.
+		const auto Side = [WeakThis = TWeakObjectPtr<UAcUiButton>(this)]()
+		{
+			return WeakThis.IsValid() && WeakThis->bClassicTitleBarArt ? FOptionalSize(AcUiKitMetrics::TitleBarControlSize)
+				: FOptionalSize();
+		};
+		Built = SNew(SBox)
+			.WidthOverride_Lambda(Side)
+			.HeightOverride_Lambda(Side)
+			[
+				Built
+			];
+	}
 	if (!IsTemplate() && !IsDesignTime())
 	{
 		if (!PresentationRefreshHandle.IsValid())
@@ -337,11 +423,14 @@ void UAcUiButton::HandleClicked()
 
 void UAcUiButton::HandleShellFocusChanged(bool bFocused)
 {
-	if (bShowsShellFocus == bFocused)
+	// A click focuses the button too, and shows no edge: the edge says where the keyboard is (#7714).
+	const SAcUiPlateButton* PlateButton = static_cast<const SAcUiPlateButton*>(MyButton.Get());
+	const bool bShow = bFocused && !(PlateButton && PlateButton->WasFocusedByPointer());
+	if (bShowsShellFocus == bShow)
 	{
 		return;
 	}
-	bShowsShellFocus = bFocused;
+	bShowsShellFocus = bShow;
 	ApplyTheme();
 }
 

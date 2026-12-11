@@ -16,9 +16,9 @@
     "textMuted": {"normal": "#b3a58a", "highContrast": "fur_shade"},
     "lore": {"normal": "fur", "highContrast": "#fffaf0"},
     "warning": {"normal": "#f08a4a", "highContrast": "#ffa066"},
-    "positive": {"normal": "#8fcf7a", "highContrast": "#a8f09a"},
-    "negative": {"normal": "#f07a62", "highContrast": "#ff9784"},
-    "info": {"normal": "#9cc8e0", "highContrast": "#b8e4ff"},
+    "positive": {"normal": "#7dea5e", "highContrast": "#a8ff8a"},
+    "negative": {"normal": "#ff735c", "highContrast": "#ff9784"},
+    "info": {"normal": "#8cc8ff", "highContrast": "#b8e4ff"},
     "selection": {"normal": "#30230d", "highContrast": "#57421f"},
     "selectionEdge": {"normal": "horn", "highContrast": "#f0cf86"},
     "textHighlight": {"normal": "#24406a", "highContrast": "#2c5288"},
@@ -113,12 +113,12 @@
     "unknown": {"normal": "snowfield", "highContrast": "#ffffff"}
   },
   "window": {
-    "inventory": {"normal": "horn", "highContrast": "#f0cf86"},
-    "character": {"normal": "horn", "highContrast": "#f0cf86"},
-    "magic": {"normal": "horn", "highContrast": "#f0cf86"},
-    "social": {"normal": "horn", "highContrast": "#f0cf86"},
-    "vendor": {"normal": "horn", "highContrast": "#f0cf86"},
-    "journal": {"normal": "horn", "highContrast": "#f0cf86"},
-    "map": {"normal": "horn", "highContrast": "#f0cf86"}
+    "inventory": {"normal": "#e2bd72", "highContrast": "#ffd98a"},
+    "character": {"normal": "#f2a65a", "highContrast": "#ffc28a"},
+    "magic": {"normal": "#8cb4ff", "highContrast": "#b0ccff"},
+    "social": {"normal": "#e8a0c8", "highContrast": "#f4c0dc"},
+    "vendor": {"normal": "#e0c860", "highContrast": "#f4dc80"},
+    "journal": {"normal": "#d8c4a0", "highContrast": "#ecdcbc"},
+    "map": {"normal": "#7fd0c8", "highContrast": "#a0e4dc"}
   }
 }

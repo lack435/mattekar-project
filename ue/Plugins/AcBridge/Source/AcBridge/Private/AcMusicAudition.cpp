@@ -100,16 +100,16 @@ static bool ApplyAcMusicAuditionSetting(const FString& Key, const FString& Value
 	if (Key == TEXT("drive"))
 	{
 		// The pool's letters: a cello spiccato, b low brass, f contrabass and big drums, c war
-		// drums, d tremolo dread; auto lets the pool choose.
-		static const TCHAR* const Drives[] = {TEXT("auto"), TEXT("a"), TEXT("b"), TEXT("f"), TEXT("c"), TEXT("d")};
-		static_assert(UE_ARRAY_COUNT(Drives) == static_cast<int32>(EAcMusicDangerDrive::TremoloDread) + 1);
+		// drums, d tremolo dread, e Spanish compas; auto lets the pool choose.
+		static const TCHAR* const Drives[] = {TEXT("auto"), TEXT("a"), TEXT("b"), TEXT("f"), TEXT("c"), TEXT("d"), TEXT("e")};
+		static_assert(UE_ARRAY_COUNT(Drives) == static_cast<int32>(EAcMusicDangerDrive::SpanishCompas) + 1);
 		return ParseAcMusicAuditionName(Value, Drives, InOutParameters.ForcedDrive);
 	}
 	if (Key == TEXT("theme"))
 	{
-		// A named region's theme, a rotating score's track or a venue's piece: original, alt1, alt2 or
-		// (a town's fourth track) alt3; auto lets the rotation choose.
-		static const TCHAR* const Themes[] = {TEXT("auto"), TEXT("original"), TEXT("alt1"), TEXT("alt2"), TEXT("alt3")};
+		// A named region's theme, a rotating score's track or a venue's piece: original, alt1..alt4;
+		// auto lets the rotation choose.
+		static const TCHAR* const Themes[] = {TEXT("auto"), TEXT("original"), TEXT("alt1"), TEXT("alt2"), TEXT("alt3"), TEXT("alt4")};
 		static_assert(UE_ARRAY_COUNT(Themes) == AcMaxRotationTracks + 1);
 		int32 Theme = 0;
 		if (!ParseAcMusicAuditionName(Value, Themes, Theme))

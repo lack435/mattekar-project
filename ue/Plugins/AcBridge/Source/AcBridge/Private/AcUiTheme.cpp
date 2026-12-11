@@ -1,6 +1,5 @@
 #include "AcUiTheme.h"
 
-#include "AcInstallRelease.h"
 #include "AcUiPresentation.h"
 
 #include "AcBridgeLog.h"
@@ -593,16 +592,8 @@ namespace
 	TAutoConsoleVariable<int32> CVarUiStyle(
 		TEXT("ac.Ui.Style"),
 		-1,
-		TEXT("Forces the interface theme over the player's setting, repainted at once: 0 Mattekar, 1 Colorful, "
-			"2 Classic. Negative (the default): the player's own theme (Settings > Interface)."),
-		FConsoleVariableDelegate::CreateStatic(&OnStyleChanged),
-		ECVF_Default);
-
-	TAutoConsoleVariable<int32> CVarUiThemes(
-		TEXT("ac.Ui.Themes"),
-		-1,
-		TEXT("Offers the interface themes (the picker, the Settings row, any theme but Mattekar), repainted at once: "
-			"0 off, 1 on. Negative (the default): on for development builds and the test channel, off for beta and stable."),
+		TEXT("Forces the interface theme over the player's setting, repainted at once: 0 Mattekar, 2 Classic "
+			"(the saved setting's values; 1 reads as Mattekar). Negative (the default): the player's own theme (Settings > Interface)."),
 		FConsoleVariableDelegate::CreateStatic(&OnStyleChanged),
 		ECVF_Default);
 
@@ -611,7 +602,6 @@ namespace
 	{
 		switch (Style)
 		{
-		case EAcUiStyle::Colorful: return TEXT("colorful");
 		case EAcUiStyle::Classic: return TEXT("classic");
 		default: return nullptr;
 		}
@@ -958,23 +948,7 @@ namespace AcUiTheme
 		{
 			return {};
 		}
-		return Forced == 1 ? EAcUiStyle::Colorful : Forced == 2 ? EAcUiStyle::Classic : EAcUiStyle::Mattekar;
-	}
-
-	bool AreThemesOnByDefault(bool bInstalled, const FString& Channel)
-	{
-		return !bInstalled || Channel.Equals(TEXT("test"), ESearchCase::CaseSensitive);
-	}
-
-	bool AreThemesEnabled()
-	{
-		const int32 Value = CVarUiThemes.GetValueOnGameThread();
-		if (Value >= 0)
-		{
-			return Value != 0;
-		}
-		const TOptional<FAcInstallRelease>& Release = AcInstallRelease::Current();
-		return AreThemesOnByDefault(Release.IsSet(), Release.IsSet() ? Release->Channel : FString());
+		return Forced == 2 ? EAcUiStyle::Classic : EAcUiStyle::Mattekar;
 	}
 
 	EAcUiStyle GetStyle()

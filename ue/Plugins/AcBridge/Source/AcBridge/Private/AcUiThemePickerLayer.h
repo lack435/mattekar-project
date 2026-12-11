@@ -27,7 +27,7 @@ struct FKeyEvent;
 /** #7636: the theme picker's pure rules: when character select offers it by itself. */
 namespace AcUiThemePicker
 {
-	inline constexpr int32 StyleCount = 3;
+	inline constexpr int32 StyleCount = 2;
 
 	struct FGate
 	{
@@ -112,7 +112,7 @@ public:
 	FString GetFocusedControlName() const;
 	/** While open and none of its controls holds the keyboard, give it to the chosen card. True when open. */
 	bool RestoreFocus();
-	/** open=%d selected=mattekar|colorful|classic answer=none|use|decline saved=%d */
+	/** open=%d selected=mattekar|classic answer=none|use|decline saved=%d */
 	FString Describe() const;
 
 private:

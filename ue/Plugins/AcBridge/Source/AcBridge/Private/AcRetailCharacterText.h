@@ -16,6 +16,8 @@ namespace AcCore
 namespace AcRetailCharacter
 {
 	inline constexpr uint32 TextTable = 0x10000001;
+	/** Retail's vitae on a raw value: the multiplier applied and rounded, as the client shows a penalized value. */
+	int32 ApplyVitaeToRawValue(int32 Raw, float VitaeMultiplier);
 	TOptional<uint32> StatValueColor(int32 Effective, int32 Raw, float VitaeMultiplier = 1.0f);
 	uint32 SelectAdvancementFooter(IAcOriginalViewRetailWindow& Window, bool bHasSelection, bool bIsTrainedSkill);
 	void UpdateRaiseTitle(IAcOriginalViewRetailWindow& Window, uint32 Footer, const FString& Name,

@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "AcCameraBodyTestHelpers.h"
 #include "AcTownDecorationAssets.h"
+#include "AcWorldSet.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/AssetManager.h"
@@ -17,6 +18,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCottageLanternTest,
 
 bool FAcCottageLanternTest::RunTest(const FString&)
 {
+	const AcWorldSet::FScopedRetailWorldForTest RetailWorld;
 	using AcTownDecorationAssets::ESet;
 	TestTrue(TEXT("Target cottage prepares the existing lantern kit"),
 		AcTownDecorationAssets::RequiredSets(0xBA9E, 0x03480000).Contains(ESet::CottageLantern));

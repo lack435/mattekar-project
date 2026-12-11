@@ -42,6 +42,7 @@ namespace AcKeybindPresetPrompt
 		if (Answer == EAnswer::Import)
 		{
 			Settings.SetDefaultKeybindPreset(EAcInputPreset::Classic);
+			Model.SelectDraftBindingPreset(EAcInputPreset::Classic);
 			Model.EditDraftBindings([&Imported](FAcInputBindingSet& Bindings) { Bindings = Imported; });
 			Model.RefreshDirty();
 		}
@@ -49,8 +50,7 @@ namespace AcKeybindPresetPrompt
 		{
 			const EAcInputPreset Preset = Answer == EAnswer::Classic ? EAcInputPreset::Classic : EAcInputPreset::Modern;
 			Settings.SetDefaultKeybindPreset(Preset);
-			Model.EditDraftBindings([Preset](FAcInputBindingSet& Bindings) { Bindings.ResetToPreset(Preset); });
-			Model.RefreshDirty();
+			Model.SelectDraftBindingPreset(Preset);
 		}
 		return true;
 	}
