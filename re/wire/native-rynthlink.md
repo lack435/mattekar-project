@@ -92,7 +92,7 @@ player's typed one.
 | Identify | An appraisal (`SendAppraise`). |
 | Query health | Accepted for the selection, which the session already queries; refused for anything else, which would take the server's one health target from it. |
 | Answer a confirmation | The same answer path as a Decal plugin's (social, crafting, then the server's question). |
-| Salvage | With the tool whose salvage panel is open and empty (items the player staged are left alone: refused): Rynth's items, then `SendSalvage`. |
+| Salvage | Sends `0x027D` with an owned UST and owned, suitable items. An empty panel is optional. A panel open for that UST keeps its material rule and slot order. A direct request keeps Rynth's item order. Player-staged items block the request. Rynth receives an action acknowledgment and the usual server inventory and salvage messages. |
 
 ## Movement
 

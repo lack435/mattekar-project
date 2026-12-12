@@ -10,6 +10,7 @@
 #include "AcLobbyScreen.h"
 #include "AcLocalSettingsScope.h"
 #include "AcNativeConsoleCommands.h"
+#include "AcNativeDecalSidecar.h"
 #include "AcNativeSessionTypes.h"
 #include "AcUiZBands.h"
 #include "Async/Async.h"
@@ -171,6 +172,7 @@ void UAcLobbyDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		TrackBridge();
 	}
 	UpdateScreenAndGameplayInput();
+	TickServerStatus();
 	UpdateNativeRenderDiagnostics();
 }
 
@@ -430,7 +432,7 @@ void UAcLobbyDomain::EnsureScreen()
 			Cursor->SetVisibilityLease(AcLobbyCursorLease, true, 1000, true);
 		}
 	}
-	if (!bDirectoryRequested)
+	if (!bDirectoryRequested && !bServerStatusPreview)
 	{
 		bDirectoryRequested = true;
 		RefreshDirectory();
@@ -439,6 +441,7 @@ void UAcLobbyDomain::EnsureScreen()
 
 void UAcLobbyDomain::TeardownScreen()
 {
+	ServerStatus.Reset();
 	if (!Screen)
 	{
 		return;
@@ -453,6 +456,11 @@ void UAcLobbyDomain::TeardownScreen()
 			Cursor->ClearVisibilityLease(AcLobbyCursorLease);
 		}
 	}
+}
+
+bool UAcLobbyDomain::IsNativeDecalHostInstalled()
+{
+	return !FAcNativeDecalSidecar::FindExecutable().IsEmpty();
 }
 
 void UAcLobbyDomain::LoadStore()
@@ -755,7 +763,7 @@ void UAcLobbyDomain::ApplyNativeRynthCoreChoice() const
 
 void UAcLobbyDomain::RefreshDirectory()
 {
-	if (bDirectoryLoading)
+	if (bDirectoryLoading || bServerStatusPreview)
 	{
 		return;
 	}
@@ -1146,12 +1154,13 @@ void UAcLobbyDomain::RequestQuit()
 	FPlatformMisc::RequestExit(false);
 }
 
-void UAcLobbyDomain::SetPreview(bool bOn, bool bSample)
+void UAcLobbyDomain::SetPreview(bool bOn, bool bSample, bool bStatusFixture)
 {
 	if (IsLobbyMode())
 	{
 		return;
 	}
+	bServerStatusPreview = bOn && bStatusFixture;
 	if (!bOn)
 	{
 		bPreview = false;
@@ -1163,6 +1172,11 @@ void UAcLobbyDomain::SetPreview(bool bOn, bool bSample)
 	bPreview = true;
 	bPreviewBusy = false;
 	Phase = EAcLobbyPhase::Preview;
+	if (bServerStatusPreview)
+	{
+		PrepareServerStatusPreview();
+		return;
+	}
 	// The sample keeps the player's own lobby out of a capture: it lives under Saved/, never LocalAppData.
 	StoreDirectory = bSample ? FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Mattekar"), TEXT("LobbyPreview"))
 		: AcLobbyStore::DefaultDirectory();
@@ -1413,7 +1427,7 @@ static FAutoConsoleCommandWithWorldAndArgs GAcLobbyTypeCommand(
 static FAutoConsoleCommandWithWorldAndArgs GAcLobbyPreviewCommand(
 	TEXT("ac.Lobby.Preview"),
 	TEXT("Show the built-in server lobby without a host (ADR 0054). Args: on (the player's own lobby), sample ")
-	TEXT("(sample servers saved under Saved/), busy, failed, idle, page <0-3>, off."),
+	TEXT("(sample servers saved under Saved/), status (gallery fixture), busy, failed, idle, page <0-3>, off."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic([](const TArray<FString>& Args, UWorld* World)
 	{
 		UAcLobbyDomain* Lobby = AcFindLobbyDomain(World);
@@ -1448,6 +1462,10 @@ static FAutoConsoleCommandWithWorldAndArgs GAcLobbyPreviewCommand(
 		{
 			Lobby->SetPreviewStatus(FText::GetEmpty(), false, false);
 		}
+	else if (Mode == TEXT("status"))
+	{
+		Lobby->SetPreview(true, false, true);
+	}
 		else
 		{
 			Lobby->SetPreview(true, Mode == TEXT("sample"));

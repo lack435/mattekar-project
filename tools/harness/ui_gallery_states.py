@@ -39,6 +39,9 @@ from tools.interface_art import remastered_item_icons  # noqa: F401 -- the tests
 # (ui_gallery_fixtures.py, fixtures/journal_pages.json); their writes only keep the contracts set.
 
 STATES = {
+    "Lobby": [
+        ("server_status", {"character": {}}, None),
+    ],
     "Magic": [
         *(("empty", {"magic": {}}, tab) for tab in _MAGIC_TABS),
         *(("populated", {"magic": {"spells": _MAGIC_SPELLS, "effects": _MAGIC_EFFECTS}}, tab)
@@ -588,7 +591,7 @@ SHOWN_BY_DATA = ("ActionBar", "ItemShortcuts", "Vitals", "Radar", "Target", "Lin
 
 # Panels the gallery never opens and no fixture shows: the row's own call (ROW_CALLS) shows them, so the
 # row waits for them to be visible after it (the world tooltip's pose).
-SHOWN_BY_CALL = ("WorldTooltip", "EditHud", "EffectPins", "Fellowship", "Feedback")
+SHOWN_BY_CALL = ("WorldTooltip", "EditHud", "EffectPins", "Fellowship", "Feedback", "Lobby")
 
 # The Map rows that add a personal marker: a run with one stages an empty marker file for the
 # editor's account before its PIE and puts the developer's files back after.

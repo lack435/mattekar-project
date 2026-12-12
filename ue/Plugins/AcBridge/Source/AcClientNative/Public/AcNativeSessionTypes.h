@@ -132,7 +132,8 @@ enum class EAcNativeSessionError : uint8
 	ConnectionLost,
 	LogoffTimeout,
 	AccountBooted,
-	AccountBanned
+	AccountBanned,
+	NoServerResponse
 };
 
 enum class EAcNativeGameplayResult : uint8

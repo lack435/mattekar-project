@@ -9,6 +9,8 @@
 #include "AcLobbyDomain.generated.h"
 
 class FAcLobbyLink;
+class FAcLobbyServerStatus;
+enum class EAcLobbyServerStatus : uint8;
 class UWorld;
 class UAcBridgeSubsystem;
 class UAcLobbyScreen;
@@ -291,7 +293,7 @@ public:
 	void RequestQuit();
 
 	/** The dev preview without a host (ac.Lobby.Preview): bSample shows sample servers saved under Saved/. */
-	void SetPreview(bool bOn, bool bSample);
+	void SetPreview(bool bOn, bool bSample, bool bStatusFixture = false);
 	/** Preview only: show a status as the host would (bError: a FAILED). */
 	void SetPreviewStatus(const FText& Text, bool bError, bool bBusy);
 
@@ -307,6 +309,9 @@ public:
 	bool ShowScreenPage(int32 PageIndex);
 
 	FAcLobbyChanged& OnChanged() { return Changed; }
+	FAcLobbyChanged& OnServerStatusChanged() { return ServerStatusChanged; }
+	EAcLobbyServerStatus GetServerStatus(const FString& Host, int32 Port) const;
+	void SetServerStatusPriority(const FString& ServerId);
 	bool IsScreenPresent() const { return Screen != nullptr; }
 
 	/** Tests: a lobby over this folder, as if the host had started it (no pipe is opened). */
@@ -315,6 +320,7 @@ public:
 	void HandleMessageForTests(const FAcLobbyMessage& Message);
 
 private:
+	friend class FAcLobbyServerStatusLifecycleTest;
 	friend struct FAcNativeDecalChoiceTestAccess;
 	friend class FAcNativeLobbyGameplayCaptureTest;
 	friend class FAcNativeLogoutWorldSourceSyncTest;
@@ -326,6 +332,9 @@ private:
 	void LeaveNativeLobby();
 	void TickNative();
 	void UpdateScreenAndGameplayInput();
+	void TickServerStatus();
+	void RefreshFailedLoginServerStatus();
+	void PrepareServerStatusPreview();
 	void UpdateNativeRenderDiagnostics();
 	/** ADR 0060 switches the native worker reads: pushed each frame, so a settings or Original View change is live. */
 	void ApplyNativeModernBehaviours(const UWorld* World);
@@ -355,7 +364,7 @@ private:
 	void TeardownScreen();
 	void LoadDirectoryCache(const FText& Reason);
 	void HandleDirectoryResponse(bool bSucceeded, int32 ResponseCode, const FString& Body);
-	void Broadcast() { Changed.Broadcast(); }
+	void Broadcast() { bServerStatusTargetsDirty = true; Changed.Broadcast(); }
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAcBridgeSubsystem> Subsystem = nullptr;
@@ -364,10 +373,14 @@ private:
 
 	TSharedPtr<FAcLobbyLink> Link;
 	TSharedPtr<FAcNativeLobbySession> Native;
+	TSharedPtr<FAcLobbyServerStatus> ServerStatus;
 	FString PipeName;
 	FString StoreDirectory;
 	FAcLobbyState State;
 	FString LoginAccountName;
+	FString LoginServerHost;
+	int32 LoginServerPort = 0;
+	FString ServerStatusPriorityId;
 	TSet<FString> AccountsWithPassword;
 	TArray<FAcLobbyDirectoryEntry> Directory;
 	FText DirectoryStatus;
@@ -388,7 +401,10 @@ private:
 	bool bDirectoryRequested = false;
 	bool bPreview = false;
 	bool bPreviewBusy = false;
+	bool bServerStatusPreview = false;
 	bool bDecalInstalled = false;
 	bool bDecalHostInstalled = false;
+	bool bServerStatusTargetsDirty = true;
 	FAcLobbyChanged Changed;
+	FAcLobbyChanged ServerStatusChanged;
 };

@@ -22,7 +22,6 @@ namespace AcCore
 	static constexpr uint32_t NotUseable = 0x01;
 	static constexpr uint32_t WieldedUse = 0x04;
 	static constexpr uint32_t GameBoardItemType = 0x80000000u;
-	static constexpr uint32_t SalvageToolType = 0x20000000u;
 
 	static FInventoryDecision Refuse(EInventoryRefusal Refusal, uint32_t BlockingItemId = 0)
 	{
@@ -537,7 +536,7 @@ namespace AcCore
 	static FInventoryDecision PlanUseRequest(const FShadowState& State, const FInventoryIntent& Intent,
 		const FPublicWeenieDesc& Item, bool bOwned, bool bWielded, const FSalvagePanel* Salvage)
 	{
-		if ((Item.DescriptionFlags & RequiresConfirmation) || (Item.ItemType & (GameBoardItemType | SalvageToolType)))
+		if ((Item.DescriptionFlags & RequiresConfirmation) || (Item.ItemType & (GameBoardItemType | SalvageToolItemType)))
 		{
 			return Refuse(EInventoryRefusal::Unsupported);
 		}
@@ -616,7 +615,7 @@ namespace AcCore
 		{
 			return {EInventoryRefusal::None, EInventoryActionType::None, {}, EInventoryLocalAction::BeginChess};
 		}
-		if (!bUseOnTarget && bOwned && (Item.ItemType & SalvageToolType))
+		if (!bUseOnTarget && bOwned && (Item.ItemType & SalvageToolItemType))
 		{
 			return {EInventoryRefusal::None, EInventoryActionType::None, {}, EInventoryLocalAction::OpenSalvage};
 		}

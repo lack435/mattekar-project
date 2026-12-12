@@ -46,6 +46,8 @@ namespace AcCore
 		const FLocalCraftConfirmation& Pending, bool bAccepted);
 	AC_CORE_API std::optional<std::string> BuildCraftSuccessPrompt(const FConfirmationEvent& Event);
 
+	inline constexpr uint32_t SalvageToolItemType = 0x20000000u;
+
 	enum class ESalvageRefusal : uint8_t
 	{
 		None,

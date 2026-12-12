@@ -1,6 +1,7 @@
 #include "AcNativeSessionWorker.h"
 
 #include "AcCore/AcItemNames.h"
+#include "AcCore/AcRynthLink.h"
 #include "AcNativeSession.h"
 #include "Misc/ScopeLock.h"
 
@@ -50,6 +51,12 @@ static std::map<uint32, AcCore::FSalvageItemView> ProjectSalvageItems(const AcCo
 		}
 	}
 	return Result;
+}
+
+static bool HasSalvageContents(uint32 ItemId, const std::map<uint32, AcCore::FSalvageItemView>& Items)
+{
+	const auto Item = Items.find(ItemId);
+	return Item != Items.end() && !Item->second.Contents.empty();
 }
 
 static const TCHAR* SalvageRefusalText(AcCore::ESalvageRefusal Refusal)
@@ -127,13 +134,9 @@ bool FAcNativeSessionWorker::StageSalvageItemLocked(uint32 ItemId, bool bPreview
 	bool bExpandContents, FString& OutReason)
 {
 	const std::map<uint32, AcCore::FSalvageItemView> Items = ProjectSalvageItems(WorldState);
-	if (!bExpandContents)
+	if (!bExpandContents && HasSalvageContents(ItemId, Items))
 	{
-		const auto Item = Items.find(ItemId);
-		if (Item != Items.end() && !Item->second.Contents.empty())
-		{
-			return false;
-		}
+		return false;
 	}
 	AcCore::FSalvagePanel Candidate = Salvage;
 	const AcCore::ESalvageRefusal Refusal = Candidate.Stage(ItemId, Items,
@@ -204,11 +207,60 @@ void FAcNativeSessionWorker::SendSalvage(const FAcNativeSalvageCommand& Command,
 		if (Command.PanelGeneration == SalvageGeneration && WorldState.IsItemOwned(SalvageTool))
 		{
 			Request = Salvage.TakeRequest();
-			if (Request)
+		}
+	}
+	SendSalvageRequest(Request, Command.RequestId, Now);
+}
+
+AcCore::RynthLink::EActionStatus FAcNativeSessionWorker::RunRynthSalvage(
+	const AcCore::RynthLink::FAction& Action, double Now)
+{
+	using AcCore::RynthLink::EActionStatus;
+	std::optional<AcCore::FCreateTinkeringTool> Request;
+	{
+		FScopeLock Lock(&UpdateMutex);
+		if (SalvageRequest.IsSet() || IsInventoryBusyLocked())
+		{
+			return EActionStatus::Busy;
+		}
+		const AcCore::FPublicWeenieDesc* Tool = FindDescription(WorldState, Action.Object);
+		if (!Tool || !(Tool->ItemType & AcCore::SalvageToolItemType) || !WorldState.IsItemOwned(Action.Object) ||
+			!Salvage.GetStagedItems().empty() || Action.Items.empty())
+		{
+			return EActionStatus::Refused;
+		}
+
+		const bool bMatchingPanel = SalvageTool == Action.Object;
+		if (bMatchingPanel && Action.Items.size() > AC_CRAFTING_MAX_ITEMS)
+		{
+			return EActionStatus::Refused;
+		}
+		const bool bAllowMultiple = !bMatchingPanel || IsPlayerOptionEnabled(AC_PLAYER_OPTION_SALVAGE_MULTIPLE);
+		const std::map<uint32, AcCore::FSalvageItemView> Items = ProjectSalvageItems(WorldState);
+		AcCore::FSalvagePanel Candidate;
+		Candidate.Open(Action.Object);
+		for (const uint32 ItemId : Action.Items)
+		{
+			if (HasSalvageContents(ItemId, Items) ||
+				Candidate.Stage(ItemId, Items, bAllowMultiple) != AcCore::ESalvageRefusal::None)
 			{
-				TrackSalvageCombinationLocked(*Request);
+				return EActionStatus::Refused;
 			}
 		}
+		// The panel submits in reverse slot order. A direct request preserves Rynth's wire order.
+		Request = bMatchingPanel ? Candidate.TakeRequest() : AcCore::FCreateTinkeringTool{Action.Object, Action.Items};
+		SalvageRequest = 0;
+	}
+	return SendSalvageRequest(Request, 0, Now) ? EActionStatus::Accepted : EActionStatus::Refused;
+}
+
+bool FAcNativeSessionWorker::SendSalvageRequest(const std::optional<AcCore::FCreateTinkeringTool>& Request,
+	uint64 RequestId, double Now)
+{
+	if (Request)
+	{
+		FScopeLock Lock(&UpdateMutex);
+		TrackSalvageCombinationLocked(*Request);
 	}
 	const uint32 Sequence = LastActionSequence.load() + 1u;
 	if (Request && SendGameAction(Sequence,
@@ -216,12 +268,13 @@ void FAcNativeSessionWorker::SendSalvage(const FAcNativeSalvageCommand& Command,
 	{
 		bAwaitingSalvageResult = true;
 		SalvageDeadline = Now + InventoryResponseSeconds;
-		return;
+		return true;
 	}
 	FScopeLock Lock(&UpdateMutex);
-	SetSalvageResultLocked(Command.RequestId, AC_CRAFTING_TERMINAL_REJECTED, AC_CRAFTING_ERROR_NATIVE_NOT_READY);
+	SetSalvageResultLocked(RequestId, AC_CRAFTING_TERMINAL_REJECTED, AC_CRAFTING_ERROR_NATIVE_NOT_READY);
 	SalvageRequest.Reset();
 	SalvageCombination.Reset();
+	return false;
 }
 
 void FAcNativeSessionWorker::SetSalvageResultLocked(uint64 RequestId, uint32 TerminalState, uint32 ErrorCode)
@@ -334,11 +387,11 @@ void FAcNativeSessionWorker::ObserveSalvageCombinationLocked(const AcCore::FInbo
 		const AcCore::FCreateObject& Created = std::get<AcCore::FCreateObject>(Message.Payload);
 		const AcCore::FPublicWeenieDesc& Description = Created.Weenie;
 		if ((Description.ItemType & SalvageBagItemType) == 0 ||
-			!Combination.ExpectedUnits.Contains(Description.MaterialType) || Combination.KnownBags.Contains(Created.ObjectId) ||
-			Combination.CreatedBags.Num() >= static_cast<int32>(AC_CRAFTING_MAX_RESULT_ROWS))
+			!Combination.ExpectedUnits.Contains(Description.MaterialType) || Combination.KnownBags.Contains(Created.ObjectId))
 		{
 			return;
 		}
+		// Completion must count every bag, even when the UI result buffer has fewer rows.
 		Combination.CreatedBags.Add(Created.ObjectId);
 	}
 	else if (!Event || Event->Envelope.ObjectId != PlayerId || Event->Type != AcCore::EInventoryEventType::PutInContainer ||

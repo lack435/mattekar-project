@@ -2,6 +2,7 @@
 #include "AcMusicDungeonPiece.h"
 #include "AcMusicRenderer.h"
 #include "AcMusicSampleBank.h"
+#include "AcMusicTestBank.h"
 #include "Misc/AutomationTest.h"
 
 static void RenderAcDungeonSeconds(FAcMusicRenderer& Renderer, float Seconds)
@@ -21,11 +22,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcDungeonClassPlaybackTest,
 
 bool FAcDungeonClassPlaybackTest::RunTest(const FString&)
 {
-	FString Error;
-	const TSharedPtr<const FAcMusicSampleBank, ESPMode::ThreadSafe> Bank = FAcMusicSampleBank::LoadShipped(Error);
-	if (!TestTrue(Error, Bank.IsValid()))
+	const TSharedPtr<const FAcMusicSampleBank, ESPMode::ThreadSafe> Bank = LoadAcMusicTestBank(*this);
+	if (!Bank)
 	{
-		return false;
+		return !HasAnyErrors();
 	}
 	TArray<double> Fingerprints;
 	for (const EAcMusicInterior Interior : {EAcMusicInterior::Citadel, EAcMusicInterior::Cavern,

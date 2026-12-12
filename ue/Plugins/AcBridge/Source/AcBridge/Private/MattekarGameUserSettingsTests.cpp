@@ -175,6 +175,27 @@ bool FMattekarFrameRateLimitValuesTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMattekarPreWorldFrameRateLimitTest,
+	"Mattekar.Settings.PreWorldFrameRateLimit",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMattekarPreWorldFrameRateLimitTest::RunTest(const FString&)
+{
+	TestEqual(TEXT("a pre-world screen caps Unlimited at the display refresh rate"),
+		MattekarFrameRate::ResolveEffective(0.0f, 0.0f, true, 144.0f), 144.0f);
+	TestEqual(TEXT("an unknown display refresh rate falls back to 60"),
+		MattekarFrameRate::ResolveEffective(0.0f, 0.0f, true, 0.0f), 60.0f);
+	TestEqual(TEXT("a lower player limit wins on a pre-world screen"),
+		MattekarFrameRate::ResolveEffective(30.0f, 0.0f, true, 144.0f), 30.0f);
+	TestEqual(TEXT("a lower background limit wins on an unfocused pre-world screen"),
+		MattekarFrameRate::ResolveEffective(120.0f, 20.0f, false, 144.0f), 20.0f);
+	TestEqual(TEXT("higher limits cannot raise the pre-world cap"),
+		MattekarFrameRate::ResolveEffective(144.0f, 120.0f, false, 75.0f), 75.0f);
+	TestEqual(TEXT("Unlimited stays Unlimited in world"),
+		MattekarFrameRate::ResolveEffective(0.0f, 0.0f, true), 0.0f);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMattekarFrameRateLimitValidationTest,
 	"Mattekar.Settings.FrameRateLimitValidation",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -202,11 +223,11 @@ bool FMattekarFrameRateLimitValidationTest::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMattekarBackgroundFrameRatePublishTest,
-	"Mattekar.Settings.BackgroundFrameRatePublish",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMattekarRuntimeFrameRatePublishTest,
+	"Mattekar.Settings.RuntimeFrameRatePublish",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FMattekarBackgroundFrameRatePublishTest::RunTest(const FString&)
+bool FMattekarRuntimeFrameRatePublishTest::RunTest(const FString&)
 {
 	if (!TestNotNull(TEXT("the engine is up"), GEngine))
 	{
@@ -224,28 +245,41 @@ bool FMattekarBackgroundFrameRatePublishTest::RunTest(const FString&)
 
 	// A value someone set by hand stays while there is no background limit to apply.
 	GEngine->SetMaxFPS(77.0f);
-	Settings->UpdateBackgroundFrameRateLimit(false);
+	Settings->UpdateRuntimeFrameRateLimit(false, {});
 	TestEqual(TEXT("with no background limit t.MaxFPS is left alone"), GEngine->GetMaxFPS(), 77.0f);
-	Settings->EndBackgroundFrameRateLimit();
+	Settings->EndRuntimeFrameRateLimit();
 	TestEqual(TEXT("with no background limit teardown leaves t.MaxFPS alone"), GEngine->GetMaxFPS(), 77.0f);
 
 	Settings->SetBackgroundFrameRateLimit(20.0f);
-	Settings->UpdateBackgroundFrameRateLimit(false);
+	Settings->UpdateRuntimeFrameRateLimit(false, {});
 	TestEqual(TEXT("losing focus applies the background limit"), GEngine->GetMaxFPS(), 20.0f);
-	Settings->UpdateBackgroundFrameRateLimit(true);
+	Settings->UpdateRuntimeFrameRateLimit(true, {});
 	TestEqual(TEXT("gaining focus restores the player's limit"), GEngine->GetMaxFPS(), 120.0f);
 
-	Settings->UpdateBackgroundFrameRateLimit(false);
-	Settings->EndBackgroundFrameRateLimit();
+	Settings->UpdateRuntimeFrameRateLimit(false, {});
+	Settings->EndRuntimeFrameRateLimit();
 	TestEqual(TEXT("teardown lifts an active background limit"), GEngine->GetMaxFPS(), 120.0f);
 
 	// An apply publishes the limit for the current focus without the poll having seen it yet.
 	GEngine->SetMaxFPS(20.0f);
-	Settings->EndBackgroundFrameRateLimit();
+	Settings->EndRuntimeFrameRateLimit();
 	TestEqual(TEXT("teardown lifts a limit the poll has not seen"), GEngine->GetMaxFPS(), 120.0f);
 
-	Settings->UpdateBackgroundFrameRateLimit(false);
+	Settings->UpdateRuntimeFrameRateLimit(false, {});
 	TestEqual(TEXT("a later session republishes the background limit"), GEngine->GetMaxFPS(), 20.0f);
+
+	Settings->SetFrameRateLimit(0.0f);
+	Settings->SetBackgroundFrameRateLimit(0.0f);
+	Settings->UpdateRuntimeFrameRateLimit(true, 144.0f);
+	TestEqual(TEXT("showing a pre-world screen publishes the refresh rate"), GEngine->GetMaxFPS(), 144.0f);
+	TestEqual(TEXT("applying settings during pre-world uses the same cap"), Settings->GetEffectiveFrameRateLimit(), 144.0f);
+	Settings->UpdateRuntimeFrameRateLimit(true, 75.0f);
+	TestEqual(TEXT("changing to another refresh rate updates the cap"), GEngine->GetMaxFPS(), 75.0f);
+	Settings->UpdateRuntimeFrameRateLimit(true, {});
+	TestEqual(TEXT("entering the world restores Unlimited"), GEngine->GetMaxFPS(), 0.0f);
+	Settings->UpdateRuntimeFrameRateLimit(true, 75.0f);
+	Settings->EndRuntimeFrameRateLimit();
+	TestEqual(TEXT("ending PIE from the pre-world screen restores Unlimited"), GEngine->GetMaxFPS(), 0.0f);
 	return true;
 }
 

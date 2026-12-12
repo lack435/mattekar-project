@@ -129,6 +129,7 @@ class LocalCandidate:
 
 
 def _publish_bytes(path: Path, data: bytes) -> None:
+    path = activation._extended(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
     try:

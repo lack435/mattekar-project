@@ -267,6 +267,7 @@ private:
 	void ObserveSpellEndowment();
 	void ObserveBurdenLocked();
 	void SendSalvage(const FAcNativeSalvageCommand& Command, double Now);
+	bool SendSalvageRequest(const std::optional<AcCore::FCreateTinkeringTool>& Request, uint64 RequestId, double Now);
 	void ObserveSalvage(const AcCore::FInboundMessage& Message);
 	void TrackSalvageCombinationLocked(const AcCore::FCreateTinkeringTool& Request);
 	void ObserveSalvageCombinationLocked(const AcCore::FInboundMessage& Message, const AcCore::FInventoryEvent* Event);
@@ -1044,7 +1045,7 @@ private:
 	AcCore::FSalvagePanel Salvage;
 	uint32 SalvageGeneration = 0;
 	uint32 SalvageTool = 0;
-	// A set request without a UI request ID belongs to a Decal caller.
+	// Decal and Rynth still reserve the slot, with a UI request ID of zero.
 	TOptional<uint64> SalvageRequest;
 	double SalvageDeadline = 0.0;
 	bool bAwaitingSalvageResult = false;

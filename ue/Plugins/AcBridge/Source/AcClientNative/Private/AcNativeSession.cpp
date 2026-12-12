@@ -368,6 +368,8 @@ void FAcNativeSessionWorker::Apply(AcCore::FTransportStep Step)
 			ScrubBytes(Datagram.Bytes.data(), Datagram.Bytes.size());
 		}
 	}
+	const bool bServerDidNotRespond = State == AcCore::ETransportState::AwaitingConnect &&
+		Step.State == AcCore::ETransportState::TimedOut;
 	State = Step.State;
 	Deadline = Step.Deadline;
 	if (State == AcCore::ETransportState::Refused)
@@ -376,8 +378,15 @@ void FAcNativeSessionWorker::Apply(AcCore::FTransportStep Step)
 	}
 	else if (!Deadline && Error == EAcNativeSessionError::None && Phase != EAcNativeSessionPhase::Closing)
 	{
-		Error = Phase == EAcNativeSessionPhase::Connecting && State == AcCore::ETransportState::TimedOut
-			? EAcNativeSessionError::LoginTimeout : EAcNativeSessionError::ConnectionLost;
+		if (bServerDidNotRespond)
+		{
+			Error = EAcNativeSessionError::NoServerResponse;
+		}
+		else
+		{
+			Error = Phase == EAcNativeSessionPhase::Connecting && State == AcCore::ETransportState::TimedOut
+				? EAcNativeSessionError::LoginTimeout : EAcNativeSessionError::ConnectionLost;
+		}
 	}
 	else if (!Deadline && PlayerId && !bLogoffConfirmed && Error == EAcNativeSessionError::None)
 	{

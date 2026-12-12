@@ -100,6 +100,25 @@ def _has_dotnet10():
     return rc == 0 and any(line.strip().startswith("10.") for line in out.splitlines())
 
 
+def report_windows_long_paths():
+    """Warn about the machine opt-in; setup never changes Windows policy."""
+    if os.name != "nt":
+        return
+    import winreg
+
+    key_path = r"SYSTEM\CurrentControlSet\Control\FileSystem"
+    enabled = False
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key_path) as key:
+            enabled = winreg.QueryValueEx(key, "LongPathsEnabled")[0] == 1
+    except OSError:
+        pass
+    if not enabled:
+        p.warn("Windows LongPathsEnabled is not 1 (or could not be read); deeply nested "
+               "build/bundle paths may fail. To enable, run as Administrator: "
+               f'reg add "HKLM\\{key_path}" /v LongPathsEnabled /t REG_DWORD /d 1 /f')
+
+
 def report_prereqs():
     """Report the BASE toolchain setup.bat assumes (it can't install these itself), so a
     newcomer can see what to install before the long run. Returns True iff all present.
@@ -120,6 +139,7 @@ def report_prereqs():
     p.log("base prerequisites (install these first; setup.bat provisions everything else):")
     for ok, name, fix in checks:
         p.log(f"  [{'OK  ' if ok else 'MISS'}] {name}" + ("" if ok else f"  ->  {fix}"))
+    report_windows_long_paths()
     # Third-party rendering plugins (ADR 0042). The AMD DLLs are provisioned automatically;
     # the NVIDIA package is licence-gated, so a MISS here prints the exact download + command
     # a developer (or their coding agent) needs -- it is optional and never fails the run.

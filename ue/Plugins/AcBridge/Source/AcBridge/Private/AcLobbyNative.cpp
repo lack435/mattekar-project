@@ -127,11 +127,6 @@ bool UAcLobbyDomain::IsNativeBackendRequested()
 #endif
 }
 
-bool UAcLobbyDomain::IsNativeDecalHostInstalled()
-{
-	return !FAcNativeDecalSidecar::FindExecutable().IsEmpty();
-}
-
 void UAcLobbyDomain::EnterNativeLobby()
 {
 	Native = MakeShared<FAcNativeLobbySession>();
@@ -818,6 +813,8 @@ bool UAcLobbyDomain::StartNative(const FString& Host, uint16 Port, const FString
 	Native->AccountScope = AccountScope;
 	Native->LocalContentError.Reset();
 	LoginAccountName = Account;
+	LoginServerHost = Host;
+	LoginServerPort = Port;
 	Native->Update = {};
 	Native->AdvanceSessionEpoch();
 	Native->bEnterRequested = false;
@@ -981,6 +978,10 @@ bool UAcLobbyDomain::SyncNativeSession()
 	case EAcNativeSessionPhase::Failed:
 	{
 		const bool bFailed = Native->Update.Phase == EAcNativeSessionPhase::Failed;
+		if (bFailed && Native->Update.Error == EAcNativeSessionError::NoServerResponse)
+		{
+			RefreshFailedLoginServerStatus();
+		}
 		const FString EndState = FString::Printf(TEXT("logoff_confirmed=%u error=%u world_entries=%llu"),
 			Native->Update.bLogoffConfirmed ? 1u : 0u, static_cast<uint32>(Native->Update.Error),
 			Native->Update.WorldEntrySequence);

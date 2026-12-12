@@ -21,6 +21,9 @@ static const TCHAR* const FixtureLog =
 	TEXT("[2026.12.06-10.11.14:001][  2]LogAcNativeDecal: A Decal plugin handled a chat line (13 characters)\n")
 	TEXT("[2026.12.06-10.11.14:001][  2]LogAcDecalHost: Warning: This install has no Decal plugin host, so Decal plugins won't load.\n")
 	TEXT("[2026.12.06-10.11.14:001][  2]LogAcDecalHost: Started the Decal plugin host (pid 4242) for endpoint Mattekar-Sir Bob.\n")
+	TEXT("[2026.12.06-10.11.14:001][  2]LogAcDecalHost: Decal host could not bind assembly Decal.Interop.Core 2.9.8.3\n")
+	TEXT("[2026.12.06-10.11.14:001][  2]LogAcDecalHost: Decal host could not bind assembly Decal.Interop.Core 2.9.8.3 Friend\n")
+	TEXT("[2026.12.06-10.11.14:001][  2]LogAcDecalHost: Decal host missing bundled assembly MattekarPluginsManaged.dll\n")
 	TEXT("[2026.12.06-10.11.14:001][  2]LogAcDecalHost: plugin VirindiTank: Initialize\n")
 	TEXT("[2026.12.06-10.11.14:001][  2]LogAcDecalHost: service Virindi View Service {DBAC9286-B38D-4570-961F-D4D9349AE3D4}: failed to start (0x80070002); skipped, the others still start. System.IO.FileNotFoundException: Could not load file or assembly 'Microsoft.DirectX.Direct3D, Version=1.0.2902.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35' or one of its dependencies. Friend, meet at noon\n")
 	TEXT("[2026.12.06-10.11.14:001][  2]LogAcDecalHost: service {AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE} {AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE}: failed to start (0x80004002); skipped, the others still start. System.InvalidCastException: Friend\n")
@@ -61,7 +64,7 @@ bool FAcFeedbackRedactLogTest::RunTest(const FString& Parameters)
 	const FString Text = FString::Join(Lines, TEXT("\n"));
 
 	TestEqual(TEXT("the command line, a plugin's own output, the console command, the Say result and the password line are dropped"),
-		Lines.Num(), 17);
+		Lines.Num(), 19);
 	TestTrue(TEXT("the native Decal line, which never carries chat text, stays"),
 		Text.Contains(TEXT("LogAcNativeDecal: A Decal plugin handled a chat line (13 characters)")));
 	// Decal host lines are rebuilt from what a report uses; nothing else the host's pipe carried is kept.
@@ -70,6 +73,10 @@ bool FAcFeedbackRedactLogTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the host's start keeps its pid, not its endpoint"),
 		Text.Contains(TEXT("LogAcDecalHost: Started the Decal plugin host (pid 4242)\n")));
 	TestFalse(TEXT("no endpoint"), Text.Contains(TEXT("endpoint")));
+	TestTrue(TEXT("a startup bind failure keeps the full Decal assembly version"),
+		Text.Contains(TEXT("LogAcDecalHost: Decal host could not bind assembly Decal.Interop.Core 2.9.8.3\n")));
+	TestTrue(TEXT("a missing bundled assembly keeps its filename"),
+		Text.Contains(TEXT("LogAcDecalHost: Decal host missing bundled assembly MattekarPluginsManaged.dll\n")));
 	TestTrue(TEXT("a plugin's start stays, by name"), Text.Contains(TEXT("LogAcDecalHost: plugin VirindiTank: Initialize")));
 	TestTrue(TEXT("a failed service keeps its name, CLSID, HRESULT, exception type and missing assembly"),
 		Text.Contains(TEXT("LogAcDecalHost: service Virindi View Service {DBAC9286-B38D-4570-961F-D4D9349AE3D4}: failed to start ")
@@ -469,6 +476,12 @@ bool FAcFeedbackDecalHostReportTest::RunTest(const FString& Parameters)
 	const FString Text(FUTF8ToTCHAR(reinterpret_cast<const ANSICHAR*>(Bytes.GetData()), Bytes.Num()));
 	TestEqual(TEXT("redacted, one line each"), Text,
 		FString(TEXT("[x]LogAcDecalHost: plugin <character>: Initialize\n[x]LogAcDecalHost: plugin Other: Initialize\n")));
+	FAcNativeDecalSidecar StartupHost;
+	FAcNativeDecalReportTestAccess::Line(StartupHost, TEXT("Decal host could not bind assembly Decal.Adapter 2.9.8.3"));
+	const TArray<uint8> StartupBytes = AcFeedback::BuildDecalHostExcerpt(Redactor, StartupHost.GetReportLines());
+	const FString StartupText(FUTF8ToTCHAR(reinterpret_cast<const ANSICHAR*>(StartupBytes.GetData()), StartupBytes.Num()));
+	TestTrue(TEXT("the attachment keeps the missing assembly version"),
+		StartupText.EndsWith(TEXT("LogAcDecalHost: Decal host could not bind assembly Decal.Adapter 2.9.8.3\n")));
 
 	// #7652: a report can distinguish attaching, a reset failure and eventual publication.
 	FAcNativeDecalSidecar OverlayHost;

@@ -102,6 +102,7 @@ private:
 	int32 ReportLinesOmitted = 0;
 	EExit Exit = EExit::NeverStarted;
 	int32 ExitCode = 0;
+	bool bAnnouncedInstallationFailure = false;
 	bool bWineAddressConflict = false;
 	bool bAnnouncedWineAddressConflict = false;
 	/** The running process is an earlier login's host, still exiting: it reports nothing into this login's report. */

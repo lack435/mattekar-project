@@ -9,6 +9,7 @@
 #include "AcBiomeDressingDomain.h"
 #include "AcEscapeDismissable.h"
 #include "AcHudVisibility.h"
+#include "AcLobbyDomain.h"
 #include "AcOverlayComposite.h"
 #include "AcPreWorldDomain.h"
 #include "AcPreWorldModel.h"
@@ -47,6 +48,12 @@
 #include "Sound/SoundMix.h"
 #include "Sound/SoundSubmix.h"
 #include "Util/AcAudioDeviceBinding.h"
+
+#if PLATFORM_WINDOWS
+#include "GenericPlatform/GenericWindow.h"
+#include "Widgets/SWindow.h"
+#include "Windows/WindowsHWrapper.h"
+#endif
 
 #if WITH_EDITOR
 #include "Editor.h"
@@ -308,7 +315,7 @@ void UMattekarSettingsSubsystem::Deinitialize()
 	// After the rollback, whose apply publishes the limit for the current focus.
 	if (UMattekarGameUserSettings* EngineSettings = GetEngineSettings())
 	{
-		EngineSettings->EndBackgroundFrameRateLimit();
+		EngineSettings->EndRuntimeFrameRateLimit();
 	}
 	CloseSystemMenu();
 	ClosedSettingsWidget = nullptr;
@@ -357,6 +364,51 @@ void UMattekarSettingsSubsystem::Deinitialize()
 	Super::Deinitialize();
 }
 
+static float ReadViewportRefreshRate(const UGameViewportClient* Viewport)
+{
+#if PLATFORM_WINDOWS
+	const TSharedPtr<SWindow> Window = Viewport && FSlateApplication::IsInitialized() ? Viewport->GetWindow() : nullptr;
+	const TSharedPtr<FGenericWindow> NativeWindow = Window ? Window->GetNativeWindow() : nullptr;
+	const HWND WindowHandle = NativeWindow ? static_cast<HWND>(NativeWindow->GetOSWindowHandle()) : nullptr;
+	if (WindowHandle)
+	{
+		const HMONITOR Monitor = ::MonitorFromWindow(WindowHandle, MONITOR_DEFAULTTONEAREST);
+		MONITORINFOEXW MonitorInfo{};
+		MonitorInfo.cbSize = sizeof(MonitorInfo);
+		DEVMODEW Mode{};
+		Mode.dmSize = sizeof(Mode);
+		if (Monitor && ::GetMonitorInfoW(Monitor, &MonitorInfo) &&
+			::EnumDisplaySettingsW(MonitorInfo.szDevice, ENUM_CURRENT_SETTINGS, &Mode) &&
+			Mode.dmDisplayFrequency > 1)
+		{
+			return static_cast<float>(Mode.dmDisplayFrequency);
+		}
+	}
+#endif
+	return 0.0f;
+}
+
+TOptional<float> UMattekarSettingsSubsystem::GetPreWorldRefreshRate()
+{
+	const UWorld* World = GetWorld();
+	const UAcBridgeSubsystem* Bridge = World ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
+	const UAcLobbyDomain* Lobby = Bridge ? Bridge->GetDomain<UAcLobbyDomain>() : nullptr;
+	const UAcPreWorldDomain* PreWorld = Bridge ? Bridge->GetPreWorldDomain() : nullptr;
+	if (!(Lobby && Lobby->IsScreenPresent()) && !(PreWorld && PreWorld->IsScreenPresent()))
+	{
+		NextPreWorldRefreshRateCheck = 0.0;
+		return {};
+	}
+	// Pick up display mode changes and windows moving to another monitor without a query every frame.
+	const double Now = FPlatformTime::Seconds();
+	if (Now >= NextPreWorldRefreshRateCheck)
+	{
+		CachedPreWorldRefreshRate = ReadViewportRefreshRate(World->GetGameViewport());
+		NextPreWorldRefreshRateCheck = Now + 1.0;
+	}
+	return CachedPreWorldRefreshRate;
+}
+
 bool UMattekarSettingsSubsystem::TickCore(float)
 {
 	ReconcileWorldBindings();
@@ -403,7 +455,7 @@ bool UMattekarSettingsSubsystem::TickCore(float)
 	{
 		if (UMattekarGameUserSettings* EngineSettings = GetEngineSettings())
 		{
-			EngineSettings->UpdateBackgroundFrameRateLimit(AcAppFocus::HasInputFocus());
+			EngineSettings->UpdateRuntimeFrameRateLimit(AcAppFocus::HasInputFocus(), GetPreWorldRefreshRate());
 			FString PersistenceError;
 			if (EngineSettings->ConsumeMattekarPersistenceError(PersistenceError))
 			{

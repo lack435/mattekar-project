@@ -129,6 +129,9 @@ def _vitals_option_row(options: tuple) -> RowCall:
 
 
 ROW_CALLS = {
+    ("Lobby", "server_status"): RowCall(
+        "call_tool", _console("ac.Lobby.Preview status"), "ok",
+        (_console("ac.Lobby.Preview off"),), "ok"),
     **{
         ("MusicLab", pose): RowCall(
             "call_tool", _console(f"ac.music.Lab.Pose {pose}"), "ok",

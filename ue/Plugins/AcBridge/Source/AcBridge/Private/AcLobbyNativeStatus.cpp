@@ -10,6 +10,8 @@ FText AcLobbyNativeStatus::DescribeError(EAcNativeSessionError Error)
 		return NSLOCTEXT("MattekarLobby", "NativeSocket", "Mattekar couldn't open a connection to that server. Check its address.");
 	case EAcNativeSessionError::Authentication:
 		return NSLOCTEXT("MattekarLobby", "NativeAuth", "The server didn't accept the login. Check your account name and password.");
+	case EAcNativeSessionError::NoServerResponse:
+		return NSLOCTEXT("MattekarLobby", "NativeNoServerResponse", "The server did not respond. Try again.");
 	case EAcNativeSessionError::LoginTimeout:
 		return NSLOCTEXT("MattekarLobby", "NativeLoginTimeout", "The server didn't finish logging in. Try again.");
 	case EAcNativeSessionError::DatNegotiation:

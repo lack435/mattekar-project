@@ -24,6 +24,9 @@ DEFINE_LOG_CATEGORY_STATIC(LogAcDecalHost, Log, All);
 static constexpr double SidecarGraceSeconds = 5.0;
 // The host's run time in seconds: it stops with the endpoint, not on a timer.
 static constexpr const TCHAR* SidecarUnbounded = TEXT("2147483647");
+// Startup exit codes from Bootstrap.cpp and ManagedStartup.cs.
+static constexpr int32 MissingManagedHostExitCode = 10;
+static constexpr int32 DecalInstallationFailureExitCode = 11;
 
 FAcNativeDecalSidecar::~FAcNativeDecalSidecar()
 {
@@ -115,6 +118,7 @@ bool FAcNativeDecalSidecar::Start(const FString& Endpoint)
 	StopDeadline.Reset();
 	Exit = EExit::Running;
 	ExitCode = 0;
+	bAnnouncedInstallationFailure = false;
 	const FString Started = FString::Printf(TEXT("Started the Decal plugin host (pid %u) for endpoint %s."), ProcessId, *Endpoint);
 	UE_LOG(LogAcDecalHost, Log, TEXT("%s"), *Started);
 	RecordReportLine(Started);
@@ -123,6 +127,18 @@ bool FAcNativeDecalSidecar::Start(const FString& Endpoint)
 
 void FAcNativeDecalSidecar::Tick(double Now, const UAcBridgeSubsystem* NoticeOwner)
 {
+	if (NoticeOwner && Exit == EExit::Exited && !bAnnouncedInstallationFailure &&
+		(ExitCode == MissingManagedHostExitCode || ExitCode == DecalInstallationFailureExitCode))
+	{
+		if (UAcNotificationsDomain* Notifications = NoticeOwner->GetDomain<UAcNotificationsDomain>())
+		{
+			const FText Message = ExitCode == MissingManagedHostExitCode
+				? NSLOCTEXT("MattekarLobby", "DecalHostNeedsRepair", "Mattekar's Decal plugin host is incomplete. Run Mattekar Setup again to repair it, then restart the game.")
+				: NSLOCTEXT("MattekarLobby", "DecalInstallNeedsRepair", "Decal plugins couldn't load. Repair your Decal 2.9.7.5 or 2.9.8.3 installation, or install Decal 2.9.8.3 from decaldev.com, then restart the game.");
+			Notifications->Post(Message, EAcNotificationSeverity::Warning, true);
+			bAnnouncedInstallationFailure = true;
+		}
+	}
 	if (NoticeOwner && bWineAddressConflict && !bAnnouncedWineAddressConflict)
 	{
 		if (UAcNotificationsDomain* Notifications = NoticeOwner->GetDomain<UAcNotificationsDomain>())

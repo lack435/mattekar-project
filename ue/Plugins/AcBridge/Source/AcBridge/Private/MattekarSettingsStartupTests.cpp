@@ -20,12 +20,60 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+// A fresh checkout has not necessarily saved either generated file yet. Publish that fixture through
+// the pair owner; automatic test isolation puts the original files (including their absence) back.
+static bool PrepareStartupTestPair(FAutomationTestBase& Test)
+{
+	FString MigrationError;
+	FString MigrationWarning;
+	if (!UMattekarPlayerSettings::LoadAndMigrate(MigrationError, MigrationWarning))
+	{
+		Test.AddError(TEXT("Could not prepare the startup settings: ") + MigrationError);
+		return false;
+	}
+	if (!MigrationWarning.IsEmpty())
+	{
+		Test.AddWarning(MigrationWarning);
+	}
+	const FString Root = FMattekarSettingsBootstrap::GetStatus().RootDirectory;
+	UMattekarGameUserSettings* EngineSettings = GEngine
+		? Cast<UMattekarGameUserSettings>(GEngine->GetGameUserSettings()) : nullptr;
+	if (!Test.TestNotNull(TEXT("the settings fixture has a pair owner"), EngineSettings))
+	{
+		return false;
+	}
+	// Settle the engine's first-load validation before testing a deliberately untouched profile.
+	EngineSettings->AdoptPairScalabilityInEditor();
+	EngineSettings->ValidateSettings();
+	FString Error;
+	if (!EngineSettings->CommitMattekarValidationRepairs(Error))
+	{
+		Test.AddError(TEXT("Could not settle the startup settings fixture: ") + Error);
+		return false;
+	}
+	if (FPaths::FileExists(FPaths::Combine(Root, FMattekarSettingsApplyJournal::GameUserName())) &&
+		FPaths::FileExists(FPaths::Combine(Root, FMattekarSettingsApplyJournal::MattekarUserName())))
+	{
+		return true;
+	}
+	if (!EngineSettings->SaveMattekarPair(Error))
+	{
+		Test.AddError(TEXT("Could not prepare the startup settings pair: ") + Error);
+		return false;
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMattekarSettingsUntouchedProfileTest,
 	"Mattekar.Settings.Startup.UntouchedProfile",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FMattekarSettingsUntouchedProfileTest::RunTest(const FString&)
 {
+	if (!PrepareStartupTestPair(*this))
+	{
+		return false;
+	}
 	// Exercise the process-lifetime pair owner, as Owner.CommitAndBootstrap does.
 	// Publish and restore through that owner so the journal always describes the files.
 	UMattekarPlayerSettings::GetUserConfigFilename();
@@ -194,6 +242,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMattekarSettingsReloadClassifiesFileTest,
 
 bool FMattekarSettingsReloadClassifiesFileTest::RunTest(const FString&)
 {
+	if (!PrepareStartupTestPair(*this))
+	{
+		return false;
+	}
 	UMattekarPlayerSettings::GetUserConfigFilename();
 	const FString Root = FMattekarSettingsBootstrap::GetStatus().RootDirectory;
 	const FString Filename = FPaths::Combine(Root, FMattekarSettingsApplyJournal::MattekarUserName());

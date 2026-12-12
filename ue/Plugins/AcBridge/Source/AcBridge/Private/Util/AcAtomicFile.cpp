@@ -26,12 +26,14 @@ namespace
 AcUtil::EAcAtomicWriteResult AcUtil::AcWriteFileAtomically(
 	const FString& Path, TArrayView<const uint8> Bytes)
 {
+	// Resolve relative segments once, before both the platform-file write and the native rename.
+	const FString Destination = FPaths::ConvertRelativePathToFull(Path);
 	IPlatformFile& Files = FPlatformFileManager::Get().GetPlatformFile();
-	if (!Files.CreateDirectoryTree(*FPaths::GetPath(Path)))
+	if (!Files.CreateDirectoryTree(*FPaths::GetPath(Destination)))
 	{
 		return EAcAtomicWriteResult::DirectoryFailed;
 	}
-	const FString Temporary = Path + TEXT(".tmp");
+	const FString Temporary = Destination + TEXT(".tmp");
 	TUniquePtr<IFileHandle> Handle(Files.OpenWrite(*Temporary, false, false));
 	if (!Handle || !Handle->Write(Bytes.GetData(), Bytes.Num()) || !Handle->Flush(true))
 	{
@@ -40,7 +42,7 @@ AcUtil::EAcAtomicWriteResult AcUtil::AcWriteFileAtomically(
 		return EAcAtomicWriteResult::WriteFailed;
 	}
 	Handle.Reset();
-	if (!ReplaceWithFlushedTemporary(Path, Temporary))
+	if (!ReplaceWithFlushedTemporary(Destination, Temporary))
 	{
 		Files.DeleteFile(*Temporary);
 		return EAcAtomicWriteResult::PublishFailed;

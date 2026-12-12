@@ -373,6 +373,7 @@ private:
 	/** The deferred half of DetectRecommendedGraphics. */
 	void RunDetectBenchmark();
 	class UMattekarGameUserSettings* GetEngineSettings() const;
+	TOptional<float> GetPreWorldRefreshRate();
 	void RefreshAvailableResolutions();
 	bool CommitDraftValues(
 		const FMattekarLocalSettingsValues& DesiredLocal,
@@ -416,6 +417,8 @@ private:
 	TSoftClassPtr<UAcSettingsWidget> SettingsWidgetClass;
 
 	FTSTicker::FDelegateHandle CoreTicker;
+	float CachedPreWorldRefreshRate = 0.0f;
+	double NextPreWorldRefreshRateCheck = 0.0;
 	FDelegateHandle ActivationChangedHandle;
 	FDelegateHandle WorldCleanupHandle;
 	FDelegateHandle EngineInitHandle;

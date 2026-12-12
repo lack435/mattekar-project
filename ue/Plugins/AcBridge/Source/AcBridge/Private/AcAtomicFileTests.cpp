@@ -8,6 +8,8 @@
 #include "HAL/PlatformMisc.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Guid.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/Paths.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -121,6 +123,40 @@ bool FAcAtomicFileWriteTest::RunTest(const FString&)
 #endif
 
 	IFileManager::Get().DeleteDirectory(*Directory, false, true);
+	return true;
+}
+
+
+// #7777: a long relative spelling must not reach Win32's rename before its dot segments collapse.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcAtomicFileRelativePathTest,
+	"Mattekar.Util.AtomicFile.LongRelativePath",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcAtomicFileRelativePathTest::RunTest(const FString&)
+{
+	const FString Directory = FPaths::ConvertRelativePathToFull(FPaths::Combine(
+		FPaths::AutomationTransientDir(), TEXT("AtomicRelative"), FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+	ON_SCOPE_EXIT { IFileManager::Get().DeleteDirectory(*Directory, false, true); };
+	const FString Destination = FPaths::Combine(Directory, TEXT("document.json"));
+	FString Relative = Destination;
+	if (!TestTrue(TEXT("the fixture has a relative spelling"),
+		FPaths::MakePathRelativeTo(Relative, *FPaths::ConvertRelativePathToFull(TEXT("./")))))
+	{
+		return false;
+	}
+	while (Relative.Len() < 300)
+	{
+		Relative = TEXT("./") + Relative;
+	}
+	TestTrue(TEXT("the long spelling remains relative"), FPaths::IsRelative(Relative));
+	TestEqual(TEXT("its absolute spelling is the fixture"), FPaths::ConvertRelativePathToFull(Relative), Destination);
+	TestTrue(TEXT("a long relative path writes"),
+		AcUtil::AcWriteFileAtomically(Relative, AtomicFileTestBytes(TEXT("first"))) == AcUtil::EAcAtomicWriteResult::Written);
+	TestEqual(TEXT("the normalized destination holds the bytes"), AtomicFileTestRead(Destination), FString(TEXT("first")));
+	TestTrue(TEXT("a long relative path replaces atomically"),
+		AcUtil::AcWriteFileAtomically(Relative, AtomicFileTestBytes(TEXT("replacement"))) == AcUtil::EAcAtomicWriteResult::Written);
+	TestEqual(TEXT("the replacement reaches the same destination"), AtomicFileTestRead(Destination), FString(TEXT("replacement")));
+	TestFalse(TEXT("the temporary was consumed"), FPaths::FileExists(Destination + TEXT(".tmp")));
 	return true;
 }
 

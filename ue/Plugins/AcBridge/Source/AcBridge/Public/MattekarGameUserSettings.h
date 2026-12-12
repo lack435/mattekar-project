@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/GameUserSettings.h"
+#include "Misc/Optional.h"
 #include "MattekarGameUserSettings.generated.h"
 
 /**
@@ -35,8 +36,9 @@ namespace MattekarFrameRate
 	/** Resolve a raw limit into the player-facing whole values; anything not finite and positive is no limit. */
 	ACBRIDGE_API float Normalize(float Limit);
 
-	/** The limit to run at now. A background limit only ever lowers the rate, never raises it. */
-	ACBRIDGE_API float ResolveEffective(float Limit, float BackgroundLimit, bool bHasFocus);
+	/** An unset refresh rate means no pre-world screen. Zero means its refresh rate is unknown. */
+	ACBRIDGE_API float ResolveEffective(float Limit, float BackgroundLimit, bool bHasFocus,
+		TOptional<float> PreWorldRefreshRate = {});
 }
 
 /** Engine-owned video/scalability settings and the sole display recovery record. */
@@ -76,17 +78,15 @@ public:
 	float GetBackgroundFrameRateLimit() const { return BackgroundFrameRateLimit; }
 	void SetBackgroundFrameRateLimit(float Value) { BackgroundFrameRateLimit = Value; }
 	/**
-	 * Republish the frame rate limit when the application crosses into or out of the
-	 * background. Polled: an activation event does not always arrive (#3381). With no
-	 * background limit this never writes t.MaxFPS.
+	 * Republish the frame rate limit when the active caps change. Poll focus because
+	 * an activation event does not always arrive (#3381).
 	 */
-	void UpdateBackgroundFrameRateLimit(bool bHasFocus);
+	void UpdateRuntimeFrameRateLimit(bool bHasFocus, TOptional<float> PreWorldRefreshRate);
 	/**
 	 * Publish the player's limit for the owner's teardown: t.MaxFPS outlives a play session,
-	 * and with no owner left to poll focus a background limit would leave the editor capped.
-	 * Unconditional, as an apply may have published the limit since the last poll.
+	 * and an apply may have published a background limit since the last poll.
 	 */
-	void EndBackgroundFrameRateLimit();
+	void EndRuntimeFrameRateLimit();
 
 	virtual void ConfirmVideoMode() override;
 	virtual void SaveSettings() override;
@@ -100,6 +100,7 @@ private:
 	float BackgroundFrameRateLimit = 0.0f;
 
 	bool bBackgroundFrameRateLimitActive = false;
+	TOptional<float> PreWorldRefreshRate;
 	bool bDisplayPreviewPending = false;
 	bool bRecoveredSafeMode = false;
 	bool bValidationRepairsPending = false;

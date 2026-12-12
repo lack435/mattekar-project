@@ -252,8 +252,25 @@ static bool LooksLikeIpv6(const FString& Match)
 	return Colons == 7 && Groups.Num() == 8;
 }
 
+static const FRegexPattern& DecalStartupDiagnostic()
+{
+	static const FRegexPattern Pattern(TEXT("(?:Decal host missing bundled assembly MattekarPluginsManaged\\.dll|")
+		TEXT("Decal host could not bind assembly Decal\\.(?:Adapter|FileService|Interop\\.")
+		TEXT("(?:Controls|Core|D3DService|Dat|DHS|Filters|Inject|Input|Net|Render|SpellFilter)) ")
+		TEXT("[0-9]{1,5}\\.[0-9]{1,5}\\.[0-9]{1,5}\\.[0-9]{1,5}|The x86 Decal installation is not registered\\.)$"));
+	return Pattern;
+}
+
 FString AcFeedback::FRedactor::Redact(const FString& Text) const
 {
+	// A known startup diagnostic contains only a fixed assembly name and its version, which looks like an IPv4 address.
+	static const FRegexPattern DecalLogHead(TEXT("^(?:\\[[0-9]{4}\\.[0-9]{2}\\.[0-9]{2}-[0-9]{2}\\.[0-9]{2}\\.[0-9]{2}:[0-9]{1,3}\\]")
+		TEXT("(?:\\[[ 0-9]{1,6}\\])?)?LogAcDecalHost: (?:(?:Warning|Error|Display): )?$"));
+	FRegexMatcher StartupMatcher(DecalStartupDiagnostic(), Text);
+	if (StartupMatcher.FindNext() && FRegexMatcher(DecalLogHead, Text.Left(StartupMatcher.GetMatchBeginning())).FindNext())
+	{
+		return Text;
+	}
 	FString Out = Text;
 	for (const TPair<FString, FString>& Entry : Values)
 	{
@@ -357,6 +374,12 @@ bool AcFeedback::FRedactor::SummarizeDecalHostLine(const FString& Line, FString&
 		}
 	}
 	const FString Head = Line.Left(At + Category.Len()) + Verbosity;
+	FRegexMatcher StartupMatcher(DecalStartupDiagnostic(), Text);
+	if (StartupMatcher.FindNext() && StartupMatcher.GetMatchBeginning() == 0)
+	{
+		OutSummary = Head + Text;
+		return true;
+	}
 
 	// A plugin or service that failed to start (PluginLifecycle.cs AnnounceFailure), or a network filter that failed on
 	// a message (HostServices.h NetService::Report): its name, CLSID and HRESULT, and of the exception after them only

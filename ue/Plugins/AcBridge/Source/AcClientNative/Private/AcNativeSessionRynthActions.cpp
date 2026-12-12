@@ -1,7 +1,6 @@
 #include "AcNativeSessionWorker.h"
 
 #include "AcCore/AcCombatGameplay.h"
-#include "AcCore/AcCrafting.h"
 #include "AcCore/AcInventoryGameplay.h"
 #include "AcCore/AcRynthLink.h"
 #include "AcNativeCombat.h"
@@ -390,55 +389,6 @@ RynthActionStatus FAcNativeSessionWorker::RunRynthChat(const AcCore::RynthLink::
 	// and a tell does not become the player's retell target.
 	FScopeLock Lock(&UpdateMutex);
 	return RynthStatusOf(GameplayCommands.Enqueue(MoveTemp(Command)));
-}
-
-RynthActionStatus FAcNativeSessionWorker::RunRynthSalvage(const AcCore::RynthLink::FAction& Action, double Now)
-{
-	FAcNativeSalvageCommand Command;
-	{
-		FScopeLock Lock(&UpdateMutex);
-		// Rynth salvages with the tool whose salvage panel is open (it uses the tool first, as a player does).
-		if (!SalvageTool || SalvageTool != Action.Object || !WorldState.IsItemOwned(SalvageTool))
-		{
-			return RynthActionStatus::Refused;
-		}
-		if (SalvageRequest.IsSet() || IsInventoryBusyLocked())
-		{
-			return RynthActionStatus::Busy;
-		}
-		// Items the player staged are the player's: Rynth's salvage does not replace them. Nothing changes if any of
-		// Rynth's items cannot be staged.
-		if (!Salvage.GetStagedItems().empty())
-		{
-			return RynthActionStatus::Refused;
-		}
-		const AcCore::FSalvagePanel Previous = Salvage;
-		for (const uint32 ItemId : Action.Items)
-		{
-			FString Reason;
-			if (!StageSalvageItemLocked(ItemId, false, false, Reason))
-			{
-				Salvage = Previous;
-				return RynthActionStatus::Refused;
-			}
-		}
-		// Held as QueueSalvageLocked holds the player's, then sent at once.
-		SalvageRequest = 0;
-		Command.PanelGeneration = SalvageGeneration;
-	}
-	SendSalvage(Command, Now);
-	if (RynthSend.bSent)
-	{
-		return RynthActionStatus::Accepted;
-	}
-	// Unsent: the panel is left as it was, empty.
-	FScopeLock Lock(&UpdateMutex);
-	const std::vector<uint32> Staged = Salvage.GetStagedItems();
-	for (const uint32 ItemId : Staged)
-	{
-		Salvage.Remove(ItemId);
-	}
-	return RynthActionStatus::Refused;
 }
 
 bool FAcNativeSessionWorker::TakeRynthEcho(const std::vector<uint8_t>& Message)

@@ -5,6 +5,7 @@
 #include "AcAudioDomain.h"
 #include "AcHudPanel.h"
 #include "AcLobbyDomain.h"
+#include "AcLobbyServerStatus.h"
 #include "AcNativeDatDirectory.h"
 #include "AcPreWorldArt.h"
 #include "AcTextStyle.h"
@@ -46,6 +47,31 @@ static FText AcLobbyEndpoint(const FString& Host, int32 Port, EAcLobbyEmulator E
 	return FText::Format(NSLOCTEXT("MattekarLobby", "Endpoint", "{0}:{1}  -  {2}"), FText::FromString(Host),
 		FText::AsNumber(Port, &FNumberFormattingOptions::DefaultNoGrouping()),
 		FText::FromString(AcLobbyStore::EmulatorKey(Emulator)));
+}
+
+static void AcLobbySetServerStatus(UAcUiListRow& Row, int32 Column, EAcLobbyServerStatus Status)
+{
+	FText Label;
+	EAcUiTone Tone = EAcUiTone::Muted;
+	switch (Status)
+	{
+	case EAcLobbyServerStatus::Up:
+		Label = NSLOCTEXT("MattekarLobby", "ServerUp", "Up");
+		Tone = EAcUiTone::Positive;
+		break;
+	case EAcLobbyServerStatus::Down:
+		Label = NSLOCTEXT("MattekarLobby", "ServerDown", "Down");
+		Tone = EAcUiTone::Negative;
+		break;
+	default:
+		Label = NSLOCTEXT("MattekarLobby", "ServerChecking", "Checking");
+		break;
+	}
+	if (!Row.GetCellText(Column).EqualTo(Label))
+	{
+		Row.SetCellText(Column, Label);
+		Row.SetCellTone(Column, Tone);
+	}
 }
 
 static FText AcLobbyAccountLabel(const FAcLobbyAccount& Account)
@@ -134,11 +160,13 @@ void UAcLobbyScreen::SetLobbyDomain(UAcLobbyDomain* InDomain)
 	if (Domain)
 	{
 		Domain->OnChanged().RemoveAll(this);
+		Domain->OnServerStatusChanged().RemoveAll(this);
 	}
 	Domain = InDomain;
 	if (Domain)
 	{
 		Domain->OnChanged().AddUObject(this, &UAcLobbyScreen::HandleDomainChanged);
+		Domain->OnServerStatusChanged().AddUObject(this, &UAcLobbyScreen::RefreshServerStatuses);
 		LoadServerForm(FString());
 		LoadAccountForm(FString());
 	}
@@ -199,6 +227,7 @@ void UAcLobbyScreen::NativeDestruct()
 	if (Domain)
 	{
 		Domain->OnChanged().RemoveAll(this);
+		Domain->OnServerStatusChanged().RemoveAll(this);
 	}
 	Super::NativeDestruct();
 }
@@ -230,6 +259,33 @@ void UAcLobbyScreen::Refresh()
 	RefreshServers();
 	RefreshAccounts();
 	RefreshStatus();
+}
+
+void UAcLobbyScreen::RefreshServerStatuses()
+{
+	const FAcLobbyState& State = Domain->GetState();
+	const auto RefreshSaved = [this, &State](const TArray<TObjectPtr<UAcUiListRow>>& Rows)
+	{
+		for (UAcUiListRow* Row : Rows)
+		{
+			if (Row->GetVisibility() != ESlateVisibility::Collapsed)
+			{
+				if (const FAcLobbyServer* Server = State.FindServer(Row->GetPayload().Text))
+				{
+					AcLobbySetServerStatus(*Row, 2, Domain->GetServerStatus(Server->Host, Server->Port));
+				}
+			}
+		}
+	};
+	RefreshSaved(PlayRows);
+	RefreshSaved(ServersRows);
+
+	const TArray<FAcLobbyDirectoryEntry>& Directory = Domain->GetDirectory();
+	for (int32 RowIndex = 0; RowIndex < BrowseView.Num(); ++RowIndex)
+	{
+		const FAcLobbyDirectoryEntry& Server = Directory[BrowseView[RowIndex]];
+		AcLobbySetServerStatus(*BrowseRows[RowIndex], 3, Domain->GetServerStatus(Server.Host, Server.Port));
+	}
 }
 
 UAcUiListRow* UAcLobbyScreen::FindOrAddRow(UScrollBox& List, TArray<TObjectPtr<UAcUiListRow>>& Pool,
@@ -268,7 +324,9 @@ void UAcLobbyScreen::RefreshPlay()
 		PlayServerId = State.FindServer(State.LastServerId) ? State.LastServerId
 			: (Order.Num() > 0 ? State.Servers[Order[0]].Id : FString());
 	}
-	const TArray<FAcUiListColumn> Columns = {AcLobbyColumn(0.0f), AcLobbyColumn(64.0f, 1.0f, HAlign_Right)};
+	Domain->SetServerStatusPriority(PlayServerId);
+	const TArray<FAcUiListColumn> Columns = {
+		AcLobbyColumn(0.0f), AcLobbyColumn(56.0f, 1.0f, HAlign_Right), AcLobbyColumn(88.0f, 1.0f, HAlign_Right)};
 	for (int32 RowIndex = 0; RowIndex < Order.Num(); ++RowIndex)
 	{
 		const int32 Index = Order[RowIndex];
@@ -281,6 +339,7 @@ void UAcLobbyScreen::RefreshPlay()
 		}
 		Row->SetCells({FText::FromString(Server.Name), FText::FromString(AcLobbyStore::EmulatorKey(Server.Emulator))});
 		Row->SetCellTone(1, EAcUiTone::Muted);
+		AcLobbySetServerStatus(*Row, 2, Domain->GetServerStatus(Server.Host, Server.Port));
 		FAcUiPayload Payload;
 		Payload.Text = Server.Id;
 		Payload.Aux = Index;
@@ -371,7 +430,7 @@ void UAcLobbyScreen::HandleRynthCoreChanged(UAcUiCheckBox& CheckBox, bool bIsChe
 
 TArray<FAcUiListColumn> UAcLobbyScreen::BrowseColumns()
 {
-	return {AcLobbyColumn(0.0f), AcLobbyColumn(64.0f), AcLobbyColumn(72.0f), AcLobbyColumn(104.0f)};
+	return {AcLobbyColumn(0.0f), AcLobbyColumn(64.0f), AcLobbyColumn(72.0f), AcLobbyColumn(88.0f)};
 }
 
 TArray<int32> UAcLobbyScreen::BrowseOrder(const TArray<FAcLobbyDirectoryEntry>& Directory, const FString& Query)
@@ -411,10 +470,10 @@ void UAcLobbyScreen::RefreshBrowse()
 			Row->OnPayloadClicked().AddUObject(this, &UAcLobbyScreen::HandleBrowseRowClicked);
 		}
 		Row->SetCells({FText::FromString(Entry.Name), FText::FromString(Entry.Type),
-			FText::FromString(AcLobbyStore::EmulatorKey(Entry.Emulator)), FText::FromString(Entry.Status)});
+			FText::FromString(AcLobbyStore::EmulatorKey(Entry.Emulator))});
 		Row->SetCellTone(1, EAcUiTone::Muted);
 		Row->SetCellTone(2, EAcUiTone::Muted);
-		Row->SetCellTone(3, EAcUiTone::Muted);
+		AcLobbySetServerStatus(*Row, 3, Domain->GetServerStatus(Entry.Host, Entry.Port));
 		FAcUiPayload Payload;
 		Payload.Aux = Index;
 		Row->SetPayload(Payload);
@@ -500,7 +559,8 @@ void UAcLobbyScreen::RefreshServers()
 	{
 		LoadServerForm(FString());
 	}
-	const TArray<FAcUiListColumn> Columns = {AcLobbyColumn(0.0f), AcLobbyColumn(0.0f)};
+	const TArray<FAcUiListColumn> Columns = {
+		AcLobbyColumn(0.0f), AcLobbyColumn(0.0f), AcLobbyColumn(88.0f, 1.0f, HAlign_Right)};
 	const TArray<int32> Order = AcLobbyServerOrder(State);
 	for (int32 RowIndex = 0; RowIndex < Order.Num(); ++RowIndex)
 	{
@@ -513,6 +573,7 @@ void UAcLobbyScreen::RefreshServers()
 		Row->SetCells({FText::FromString(Server.Name), FText::FromString(FString::Printf(TEXT("%s:%d"), *Server.Host,
 			Server.Port))});
 		Row->SetCellTone(1, EAcUiTone::Muted);
+		AcLobbySetServerStatus(*Row, 2, Domain->GetServerStatus(Server.Host, Server.Port));
 		FAcUiPayload Payload;
 		Payload.Text = Server.Id;
 		Row->SetPayload(Payload);

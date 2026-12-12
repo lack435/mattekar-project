@@ -95,6 +95,7 @@ private:
 	void RefreshServers();
 	void RefreshAccounts();
 	void RefreshStatus();
+	void RefreshServerStatuses();
 	/** Fill the server form from a saved server (an empty id: a new one). */
 	void LoadServerForm(const FString& ServerId);
 	void LoadAccountForm(const FString& AccountId);

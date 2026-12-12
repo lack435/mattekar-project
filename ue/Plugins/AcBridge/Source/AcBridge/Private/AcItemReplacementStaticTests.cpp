@@ -5,6 +5,7 @@
 #include "AcAuthoredPropComponent.h"
 #include "AcHoltburgPresentationComponent.h"
 #include "AcItemReplacement.h"
+#include "Tests/AcItemTestPayload.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -121,6 +122,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FAcItemReplacementAsyncLoadTest::RunTest(const FString& Parameters)
 {
+	if (!HasAcItemTestPayload(*this, 0x02000125u))
+	{
+		return !HasAnyErrors();
+	}
 	// A payload's first sight reads it and prepares its mesh off the game thread (#4526): pending first, then the
 	// mesh the synchronous build makes, slot for slot, and the same mesh on every later request.
 	const FString Directory = AcItemReplacement::FindPayload(0x02000125);
@@ -180,6 +185,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FAcItemReplacementRetainedLookTest::RunTest(const FString& Parameters)
 {
+	if (!HasAcItemTestPayload(*this, 0x02000125u))
+	{
+		return !HasAnyErrors();
+	}
 	// A weapon swapped back in comes back as a new actor (#7413): the mesh its last overlay drew must outlive a
 	// collection, or the next wield rebuilds it and the hand shows nothing Remastered meanwhile.
 	const FString Directory = AcItemReplacement::FindPayload(0x02000125);

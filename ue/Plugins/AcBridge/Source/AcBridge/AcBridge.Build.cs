@@ -91,6 +91,7 @@ public class AcBridge : ModuleRules
 		PrivateDependencyModuleNames.Add("MattekarMeshRepresentation");
 		PublicDependencyModuleNames.Add("AcClientNative");
 		PrivateDependencyModuleNames.Add("AcOriginalViewRender");
+		PrivateDependencyModuleNames.AddRange(new string[] { "Networking", "Sockets" });
 		// The dungeon recipes are found by class under their root (UAcDungeonDressing::FindRecipes).
 		PrivateDependencyModuleNames.Add("AssetRegistry");
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "zlib");

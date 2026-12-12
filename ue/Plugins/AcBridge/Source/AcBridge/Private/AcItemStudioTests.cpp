@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AcItemReplacement.h"
+#include "Tests/AcItemTestPayload.h"
 #include "AcItemStudioMotion.h"
 #include "AcItemStudioPalette.h"
 #include "Components/DirectionalLightComponent.h"
@@ -33,6 +34,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 // item's centre, which on a dagger seen face-on is solid blade, and a corner of the picture is empty background.
 bool FAcItemStudioPickTest::RunTest(const FString&)
 {
+	if (!HasAcItemTestPayload(*this, AcItemReplacement::FindItem(TEXT("dagger"))))
+	{
+		return !HasAnyErrors();
+	}
 	AcItemStudio::FOptions Options;
 	Options.Item = TEXT("dagger");
 	Options.Side = AcItemStudio::ESide::Remastered;
@@ -164,6 +169,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 // both framed from the same camera; a LOD the payload does not have picks nothing.
 bool FAcItemStudioPickLodTest::RunTest(const FString&)
 {
+	if (!HasAcItemTestPayload(*this, AcItemReplacement::FindItem(TEXT("long-sword"))))
+	{
+		return !HasAnyErrors();
+	}
 	AcItemStudio::FOptions Options;
 	Options.Item = TEXT("long-sword");
 	Options.Side = AcItemStudio::ESide::Remastered;
@@ -196,6 +205,10 @@ bool FAcItemStudioIsolationTest::RunTest(const FString&)
 	{
 		AddWarning(TEXT("No renderer: the studio's materials never compile, so its shots are skipped"));
 		return true;
+	}
+	if (!HasAcItemTestPayload(*this, AcItemReplacement::FindItem(TEXT("dagger"))))
+	{
+		return !HasAnyErrors();
 	}
 	UWorld* World = UWorld::CreateWorld(EWorldType::EditorPreview, false);
 	// A context, so the studio can destroy what each render spawns.
@@ -250,6 +263,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 // root, so the dagger's two panels must match and the player's own candidates are never touched.
 bool FAcItemStudioCandidateTest::RunTest(const FString&)
 {
+	if (!HasAcItemTestPayload(*this, 0x0200012Fu))
+	{
+		return !HasAnyErrors();
+	}
 	constexpr uint32 Dagger = 0x0200012F;
 	constexpr uint32 NewItem = 0x02FFFF01;
 	constexpr uint32 RetailItem = 0x02FFFF02;
@@ -440,6 +457,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 // held item through the same camera; and a motion returns its frames on one sheet, the item moving between them.
 bool FAcItemStudioElementTest::RunTest(const FString&)
 {
+	if (!HasAcItemTestPayload(*this, AcItemReplacement::FindItem(TEXT("dagger"))))
+	{
+		return !HasAnyErrors();
+	}
 	UWorld* World = UWorld::CreateWorld(EWorldType::EditorPreview, false);
 	GEngine->CreateNewWorldContext(EWorldType::EditorPreview).SetCurrentWorld(World);
 	ON_SCOPE_EXIT
