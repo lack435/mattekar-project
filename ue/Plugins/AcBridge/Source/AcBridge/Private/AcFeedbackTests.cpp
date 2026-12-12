@@ -391,6 +391,17 @@ bool FAcFeedbackDecalFailureLineTest::RunTest(const FString& Parameters)
 		TestFalse(FString::Printf(TEXT("a frame with more than code names is dropped: '%s'"), Leaky),
 			AcFeedback::FRedactor::SummarizeDecalHostLine(Leaky, Summary));
 	}
+	// #7702: the VVS storage probe's status reaches the report; its explanation and path do not.
+	TestTrue(TEXT("a VVS storage line is kept"), AcFeedback::FRedactor::SummarizeDecalHostLine(
+		TEXT("[t]LogAcDecalHost: VVS storage [sqlite-beside-x64]: advisory: sqlite3.dll beside the provider is x64: ")
+		TEXT("C:\\Users\\Friend\\VVS\\sqlite3.dll"), Summary));
+	TestEqual(TEXT("as its status alone"), Summary, FString(TEXT("[t]LogAcDecalHost: VVS storage [sqlite-beside-x64]")));
+	for (const TCHAR* Leaky : {TEXT("[t]LogAcDecalHost: VVS storage: Player chat: ignored"),
+		TEXT("[t]LogAcDecalHost: VVS storage [Friend]: x"), TEXT("[t]LogAcDecalHost: VVS storage [database-found] Friend: x")})
+	{
+		TestFalse(FString::Printf(TEXT("a VVS storage line with no known status is dropped: '%s'"), Leaky),
+			AcFeedback::FRedactor::SummarizeDecalHostLine(Leaky, Summary));
+	}
 	for (const TCHAR* Other : {TEXT("plugin Virindi Tank: Initialize"), TEXT("plugin stop failed; dropped: x"),
 		TEXT("audit service {DBAC9286-B38D-4570-961F-D4D9349AE3D4}: Initialize"), TEXT("[VTank] plugin x {y}: failed to start ("),
 		TEXT("filter x {y}: failed to start (0x80004005)"), TEXT("audit filter ACManager: Initialize")})

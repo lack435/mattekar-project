@@ -13,6 +13,7 @@
 #include "HAL/PlatformTime.h"
 #include "ImageCore.h"
 #include "ImageUtils.h"
+#include "UObject/Package.h"
 #include "Kit/AcUiItemSlot.h"
 #include "TextureResource.h"
 #include <algorithm>

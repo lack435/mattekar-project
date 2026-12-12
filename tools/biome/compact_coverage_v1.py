@@ -26,7 +26,6 @@ import json
 import lzma
 import math
 import os
-import shutil
 from pathlib import Path
 import struct
 import sys
@@ -760,44 +759,21 @@ def build_tier(
 
 
 def write_tier(inputs: Inputs, tier_directory: Path, *, chunk_side: int | None = None,
-               workers: int | None = None) -> dict[str, object]:
+               workers: int | None = None, reuse=None) -> dict[str, object]:
+    """`reuse` is tier_chunks_v1.write_chunks's: a chunk whose inputs an earlier bake also read
+    may be copied from it. The summary counts the chunks this bake built; its `chunk_keys`
+    are what a later bake passes `reuse`."""
+    from tools.biome import tier_chunks_v1 as tier_chunks
     from tools.rendition import biome_coverage_tier_v1 as tier
 
     chunk_side = chunk_side or tier.WORLD_CHUNK_SIDE
-    origins = tier.world_chunk_origins(chunk_side)
     started = time.perf_counter()
     tier_directory = Path(tier_directory)
-    tier_directory.mkdir(parents=True, exist_ok=True)
-    # The scratch directory lives BESIDE the tier, never inside it: the tier directory must
-    # hold only chunk files and the marker, and an interrupted bake must leave a directory the
-    # next bake (and list_tier_files) can still read. Sweep our own residue first.
-    scratch = tier_directory.parent / f".{tier_directory.name}.bake.tmp"
-    shutil.rmtree(scratch, ignore_errors=True)
-    shutil.rmtree(tier_directory / ".chunk.tmp", ignore_errors=True)
-    tier.sweep_temporaries(tier_directory)
-    marker_path = tier_directory / tier.VERSION_MARKER_NAME
-    marker_path.unlink(missing_ok=True)
-    wanted = {tier.chunk_file_name(origin, chunk_side) for origin in origins}
-    for name in tier.list_tier_files(tier_directory):
-        if name not in wanted:
-            (tier_directory / name).unlink()
-    reports = []
-    pool_size = max(workers or default_worker_count(), 1)
-    try:
-        with block_pool(inputs, pool_size, _worker_init) as executor:
-            for index, origin in enumerate(origins):
-                report = _build_region(
-                    inputs, scratch, origin_word=origin, side=chunk_side, workers=workers,
-                    write_report=False, pool=(executor, pool_size), tier_chunk=True,
-                )
-                os.replace(scratch / "biome_compact_coverage.acbc",
-                           tier_directory / tier.chunk_file_name(origin, chunk_side))
-                reports.append(report)
-                print(f"[coverage tier] chunk {index + 1}/{len(origins)} 0x{origin:04X}: "
-                      f"{report['accepted_placements']:,} placements, {report['raw_bytes']:,} bytes",
-                      flush=True)
-    finally:
-        shutil.rmtree(scratch, ignore_errors=True)
+    reports, keys, reused = tier_chunks.write_chunks(
+        tier_chunks.Producer("coverage tier", tier, "biome_compact_coverage.acbc", _worker_init,
+                             _build_region, region_tasks, chunk_recipe),
+        inputs, tier_directory, chunk_side=chunk_side,
+        pool_size=max(workers or default_worker_count(), 1), workers=workers, reuse=reuse)
     # Marker last: a directory without it is an incomplete bake and never stages.
     tier.write_version_marker(tier_directory, tier.VersionMarker(
         VERSION, RECIPE_REVISION, chunk_side, inputs.fields.tag(FIELD_CHANNELS),
@@ -805,7 +781,11 @@ def write_tier(inputs: Inputs, tier_directory: Path, *, chunk_side: int | None =
     summary = {
         "schema": "mattekar.biome-coverage-tier-report.v1",
         "chunk_side": chunk_side,
-        "chunk_count": len(origins),
+        "chunk_count": len(keys),
+        "chunk_keys": keys,
+        "reused_chunks": len(reused),
+        # The totals below cover the built chunks only; a reused chunk was measured when built.
+        "built_chunks": len(reports),
         "accepted_placements": sum(r["accepted_placements"] for r in reports),
         "raw_bytes": sum(r["raw_bytes"] for r in reports),
         "zlib_6_bytes": sum(r["zlib_6_bytes"] for r in reports),
@@ -814,7 +794,8 @@ def write_tier(inputs: Inputs, tier_directory: Path, *, chunk_side: int | None =
         "generation_seconds": round(time.perf_counter() - started, 6),
         "tier_directory": str(tier_directory),
     }
-    print(json.dumps(summary, indent=2, sort_keys=True))
+    print(json.dumps({key: value for key, value in summary.items() if key != "chunk_keys"},
+                     indent=2, sort_keys=True))
     return summary
 
 
@@ -823,6 +804,39 @@ def chunk_digests(entries: bytes, payload_digest: bytes) -> tuple[bytes, bytes, 
     basis = _sha(entries + payload_digest)
     return tuple(_sha(domain + basis) for domain in
                  (b"WorldSetChunkSourceV1\0", b"WorldSetChunkSceneryV1\0", b"WorldSetChunkTerrainV1\0"))
+
+
+def region_tasks(inputs: "_Inputs", targets) -> tuple[list, frozenset[int]]:
+    """The block tasks a region sends its workers, and the targets whose footprints failed."""
+    source = inputs.source
+    scenery = inputs.scenery
+    if set(targets) - set(source.blocks):
+        _fail("compact coverage source does not cover the region")
+    fine_masks = scenery.fine_masks.get(GRID_SIDE)
+    # Every target is either a complete footprint target or one the producer failed
+    # closed; the latter bakes as an empty block below instead of failing the region.
+    failed_words = frozenset(scenery.failed_words) & set(targets)
+    if fine_masks is None or not set(targets) <= (set(fine_masks) | failed_words):
+        _fail("compact coverage footprint artifact does not cover the region")
+    tasks = [
+        (word, source.blocks[word], _parent_admitted(
+            source.blocks[word], inputs.building_cells, inputs.care_destinations,
+        ), fine_masks[word])
+        for word in targets if word not in failed_words
+    ]
+    return tasks, failed_words
+
+
+def chunk_recipe(inputs: "_Inputs") -> bytes:
+    """Everything a coverage chunk is built from besides its block tasks and terrain control:
+    the format and recipe, the ground-cover fields, and the family dressing recipe whose forest
+    accents open the grass."""
+    from tools.biome import family_dressing_v1 as dressing
+    return _canonical({
+        "format": FORMAT_REVISION, "version": VERSION, "recipe": RECIPE_REVISION,
+        "grid": GRID_SIDE, "fields": _sha(inputs.fields_bytes).hex(),
+        "dressing": dressing.recipe_hash().hex(),
+    })
 
 
 def _build_region(
@@ -841,23 +855,8 @@ def _build_region(
     targets = region_words(origin_word, side)
     source = inputs.source
     scenery = inputs.scenery
-    control = inputs.control
-    control_path = inputs.control_path
-    if set(targets) - set(source.blocks):
-        _fail("compact coverage source does not cover the region")
-    fine_masks = scenery.fine_masks.get(GRID_SIDE)
-    # Every target is either a complete footprint target or one the producer failed
-    # closed; the latter bakes as an empty block below instead of failing the region.
-    failed_words = frozenset(scenery.failed_words) & set(targets)
-    if fine_masks is None or not set(targets) <= (set(fine_masks) | failed_words):
-        _fail("compact coverage footprint artifact does not cover the region")
-    profile_identity = inputs.profile_identity
-    tasks = [
-        (word, source.blocks[word], _parent_admitted(
-            source.blocks[word], inputs.building_cells, inputs.care_destinations,
-        ), fine_masks[word])
-        for word in targets if word not in failed_words
-    ]
+    profile_identity = getattr(inputs, "profile_identity", bytes(32))
+    tasks, failed_words = region_tasks(inputs, targets)
     worker_count = pool[1] if pool else min(max(workers or default_worker_count(), 1), max(len(tasks), 1))
 
     def rows():
@@ -934,7 +933,7 @@ def _build_region(
     payload_hash = payload_hasher.digest()
     source_hash, scenery_hash, terrain_hash = (
         chunk_digests(entry_bytes, payload_hash) if tier_chunk else
-        (source.data_sha256, scenery.report_sha256, control.identity))
+        (source.data_sha256, scenery.report_sha256, inputs.control.identity))
     artifact_identity = _sha(
         b"MattekarBiomeCompactCoverageArtifactV1\0"
         + source_hash + scenery_hash + terrain_hash
@@ -966,9 +965,11 @@ def _build_region(
     # Compressed-size probes run over the complete artifact as one stream. zlib always;
     # xz only while the artifact is small enough for it to be a cheap measurement.
     zlib_bytes = _streamed_compressed_size(artifact_path, zlib.compressobj(6))
+    # A tier chunk skips the xz probe: at a few seconds a chunk it was a large share of a world
+    # bake's serial time, and the 4 GB limit cannot bind a chunk of a few megabytes.
     lzma_bytes = (
         _streamed_compressed_size(artifact_path, lzma.LZMACompressor(preset=6))
-        if file_bytes <= XZ_PROBE_LIMIT_BYTES else None
+        if file_bytes <= XZ_PROBE_LIMIT_BYTES and not tier_chunk else None
     )
     if max(zlib_bytes, lzma_bytes or 0) > MAX_COMPRESSED_FILE_BYTES:
         _fail("compact coverage artifact exceeds the compressed download limit")

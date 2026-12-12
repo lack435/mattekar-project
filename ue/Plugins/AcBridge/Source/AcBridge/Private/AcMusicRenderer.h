@@ -27,6 +27,9 @@ struct FAcMusicPitchWobble
 // The playback-rate multiplier the wobble gives a note Seconds after it starts.
 double GetAcMusicPitchWobble(const FAcMusicPitchWobble& Wobble, double Seconds);
 
+// One turn in radians, for the voices' oscillators and the score's pitch wobble.
+inline constexpr double MusicTwoPi = 6.28318530717958647692;
+
 // A note the Vesayen fiddle starts within one eighth: DelayEighths after the step, held for
 // LengthEighths, at Semitones above the root before danger darkens it.
 struct FAcVesayenFiddleNote

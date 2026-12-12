@@ -119,9 +119,12 @@ class BiomeFamilyDressingTierTests(unittest.TestCase):
             no_regions = ground_fields.Fields(ground_fields.to_bytes(ground_fields.rasterize([])))
             towns = town_index.load()
             # The pool starts no worker until a task is submitted, and the fake region submits none.
-            fake_inputs = types.SimpleNamespace(fields=no_regions, town_index=towns,
-                                                control_path=Path("c"), fields_bytes=b"")
+            fake_inputs = types.SimpleNamespace(
+                fields=no_regions, town_index=towns, control_path=Path("c"), fields_bytes=b"",
+                source=types.SimpleNamespace(blocks={}),
+                control=types.SimpleNamespace(data=b"", entries={}))
             with mock.patch.object(dressing.compact, "Inputs", lambda *args: fake_inputs), \
+                    mock.patch.object(dressing, "region_tasks", lambda inputs, targets: ([], frozenset())), \
                     mock.patch.object(dressing, "_build_region", fake_region):
                 summary = dressing.build_tier(Path("s"), Path("f"), Path("c"), tier_dir, chunk_side=85)
             # Every chunk shares the one worker pool the tier bake started.

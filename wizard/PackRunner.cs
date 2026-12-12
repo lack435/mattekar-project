@@ -57,7 +57,9 @@ public sealed class PackRunner
         return Path.Combine(toolsDir, "rendition", "cookless_content_pack_v1.py");
     }
 
-    internal static async Task<bool> RefreshDatStampsAsync(string setupDirectory, string datDirectory)
+    /// <summary>Cancelling stops the stamp check and waits for it to exit before the root lock is released.</summary>
+    internal static async Task<bool> RefreshDatStampsAsync(string setupDirectory, string datDirectory,
+        CancellationToken cancellationToken = default)
     {
         if (PlayerLayout.RootOfVersionSetup(setupDirectory) is not string root ||
             !Path.IsPathFullyQualified(datDirectory))
@@ -80,7 +82,7 @@ public sealed class PackRunner
             start.ArgumentList.Add(datDirectory);
             start.ArgumentList.Add("--refresh-source-stamps");
             BoundedProcessResult result = await BoundedProcessRunner.RunAsync(start, 8192, 8192,
-                TimeSpan.FromMinutes(2), "DAT stamp verification", CancellationToken.None);
+                TimeSpan.FromMinutes(2), "DAT stamp verification", cancellationToken);
             return result.ExitCode == 0;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException

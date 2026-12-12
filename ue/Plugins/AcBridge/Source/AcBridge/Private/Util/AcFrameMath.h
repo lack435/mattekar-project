@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/World.h"    // UWorld::OriginLocation (world-origin rebasing)
-#include "AcWorldStreamer.h" // FAcScenePlacement
+#include "AcWorldStreamerTypes.h" // FAcScenePlacement
 
 // Stateless AC->UE frame math shared by the domains (ADR 0010): free functions only.
 // The moment a helper here wants a cache or any mutable state, it belongs in a domain.

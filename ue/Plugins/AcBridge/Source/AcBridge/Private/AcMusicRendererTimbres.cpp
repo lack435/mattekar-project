@@ -1,6 +1,6 @@
 // The renderer's instrument tables: which synthesis voice stands in for each recorded timbre,
-// and which bank instrument plays it. Split from AcMusicRenderer.cpp, which keeps the voices,
-// the scores' dispatch and the clock.
+// and which bank instrument plays it. Split from AcMusicRenderer.cpp, which keeps the scores'
+// dispatch and the clock (the voices are in AcMusicRendererVoices.cpp).
 
 #include "AcMusicRenderer.h"
 #include "AcMusicSampleBank.h"

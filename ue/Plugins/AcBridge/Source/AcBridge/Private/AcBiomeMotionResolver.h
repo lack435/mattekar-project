@@ -1,7 +1,7 @@
 #pragma once
 
 #include "AcBiomeDressingArtifact.h"
-#include "AcWorldStreamer.h"
+#include "AcWorldStreamerTypes.h"
 #include "MattekarPlayerSettings.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
@@ -12,6 +12,7 @@
 
 class FAcBiomeDeformationFieldV1;
 class FAcBiomeRestingPressV1;
+class UAcWorldStreamer;
 class UMaterialParameterCollection;
 class UStaticMesh;
 class UWorld;

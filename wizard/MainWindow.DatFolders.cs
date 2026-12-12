@@ -33,7 +33,7 @@ public partial class MainWindow
 
     private void OnDatFolderSelected()
     {
-        if (RenameDatFolderBtn is null || RemoveDatFolderBtn is null)
+        if (RenameDatFolderBtn is null || RemoveDatFolderBtn is null || PrepareDatFolderBtn is null)
         {
             return;
         }
@@ -45,6 +45,29 @@ public partial class MainWindow
         RemoveDatFolderBtn.IsEnabled = saved && folder!.Id != PlayerDatFolders.RetailId &&
             (folder.Id != PlayerDatFolders.LegacyId ||
              PlayerDatFolders.Default(folders)?.Id == PlayerDatFolders.RetailId);
+        string? tools = PreparedTools();
+        PrepareDatFolderBtn.IsEnabled = saved && tools is not null;
+        // #7784: a folder whose DAT files changed since Setup prepared it says so, beside its action.
+        bool stale = saved && tools is not null && DatFolderSlots.PreparedBaseKey(tools, folder!.Path) is null;
+        if (stale && DatFolderNote.Text.Length == 0)
+        {
+            DatFolderNote.Text = StaleFolderNote;
+        }
+        else if (!stale && DatFolderNote.Text == StaleFolderNote)
+        {
+            DatFolderNote.Text = "";
+        }
+    }
+
+    private const string StaleFolderNote =
+        "This folder's game files changed since Setup prepared them. Choose Prepare now.";
+
+    /// <summary>The current version's tools when it keeps per-folder slots and has prepared them.</summary>
+    private string? PreparedTools()
+    {
+        string? current = PlayerLayout.CurrentVersion(Root);
+        string? tools = current is null ? null : ToolsForVersion(Root, current);
+        return tools is not null && SupportsDatSlots(tools) && DatFolderSlots.IsPrepared(tools) ? tools : null;
     }
 
     private void OnRenameDatFolder(object sender, RoutedEventArgs e) => EditDatFolder(remove: false);
@@ -186,10 +209,7 @@ public partial class MainWindow
                 }
             }
         }
-        int result = await RunContentPassAsync(tools, cache, path, ct, new(makeDefault));
-        RequireDatSlot(result, ct);
-        await StageNewDatWorldAsync(tools, path, settings, ct);
-        await StageLocalWorldMapsAsync(tools, Path.Combine(Path.GetDirectoryName(tools)!, "game"), cache, ct);
+        await PrepareFolderContentAsync(tools, cache, path, settings, makeDefault, ct);
         if (makeDefault)
         {
             // A failed final settings write must leave any newly explicit legacy assignments usable.
@@ -203,6 +223,116 @@ public partial class MainWindow
         string name = makeDefault ? "Retail" : new DirectoryInfo(path).Name;
         PlayerLayout.WriteUpdateSettings(Root, settings with { DatFolders = [.. folders, new(id, name, path)] });
         return id;
+    }
+
+    /// <summary>Prepare one folder's Local slot, then stage its world and maps. A slot is registered only
+    /// once its activation committed, so a failure leaves the other slots and the install as they were.</summary>
+    private async Task PrepareFolderContentAsync(string tools, string cache, string path,
+        PlayerLayout.UpdateSettings settings, bool makeDefault, CancellationToken ct)
+    {
+        int result = await RunContentPassAsync(tools, cache, path, ct, new(makeDefault));
+        RequireDatSlot(result, ct);
+        await StageNewDatWorldAsync(tools, path, settings, ct);
+        await StageLocalWorldMapsAsync(tools, Path.Combine(Path.GetDirectoryName(tools)!, "game"), cache, ct);
+    }
+
+    /// <summary>#7784: prepare a saved folder again after its DAT files changed (a server's patch, say).
+    /// The folder's assignment and the other folders' slots are kept; on success the done page offers Play now.
+    /// A change of timestamps alone is confirmed by hashing and rebuilds nothing.</summary>
+    private async void OnPrepareDatFolder(object sender, RoutedEventArgs e)
+    {
+        if (DatFolderList.SelectedItem is not PlayerDatFolder folder || PreparedTools() is not string tools)
+        {
+            return;
+        }
+        if (ValidateDat(folder.Path) is string invalid)
+        {
+            DatFolderNote.Text = invalid;
+            return;
+        }
+        // The stamp check runs inside the running lifetime too, so closing Setup stops it (and waits for it)
+        // before its root lock is released, rather than leaving it to publish sources.json unguarded.
+        _running = true;
+        using CancellationTokenSource cancel = new();
+        _cts = cancel;
+        string? note = null;
+        bool unchanged = false;
+        string heading = RunHeading.Text;
+        string intro = RunIntro.Text;
+        try
+        {
+            if (DatFolderSlots.PreparedBaseKey(tools, folder.Path) is null)
+            {
+                DatFolderNote.Text = "Checking the folder's game files...";
+                PrepareDatFolderBtn.IsEnabled = false;
+                await PackRunner.RefreshDatStampsAsync(Path.Combine(Path.GetDirectoryName(tools)!, "setup"),
+                    folder.Path, cancel.Token);
+            }
+            unchanged = DatFolderSlots.PreparedBaseKey(tools, folder.Path) is not null;
+            if (!unchanged)
+            {
+                await PrepareChangedFolderAsync(tools, folder, cancel.Token);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            note = "Preparing the folder was cancelled. Choose Prepare now to finish preparing it.";
+        }
+        catch (Exception exception)
+        {
+            Log($"[wizard] DAT folder: {exception.Message}");
+            note = exception.Message;
+        }
+        finally
+        {
+            _tick?.Stop();
+            _runLog?.Dispose();
+            _runLog = null;
+            _cts = null;
+            _running = false;
+            _processing = false;
+            RunHeading.Text = heading;
+            RunIntro.Text = intro;
+        }
+        if (note is null)
+        {
+            ShowPreparedFolder(folder, unchanged
+                ? "Its game files are unchanged, so nothing needed rebuilding."
+                : "Setup prepared content from its changed game files.");
+            return;
+        }
+        ShowDatFolders(note, folder.Id);
+    }
+
+    private async Task PrepareChangedFolderAsync(string tools, PlayerDatFolder folder, CancellationToken cancellationToken)
+    {
+        using FileStream rootLock = PlayerLayout.Lock(Root);
+        OpenRunLog(Root);
+        RunHeading.Text = "Preparing game data";
+        RunIntro.Text = $"Mattekar is preparing content from the changed files in {folder.Name}.";
+        Show(RunStep);
+        PhaseText.Text = "Checking your game files";
+        Bar.Value = 0;
+        EtaText.Text = "";
+        var settings = ReadDatSettings();
+        if (settings.DatFolders?.FirstOrDefault(saved => saved.Id == folder.Id) is not { } current)
+        {
+            throw new InvalidDataException("This folder has been removed.");
+        }
+        RequireFreeSpace(Root, GeneratedAllowanceBytes);
+        bool makeDefault = PlayerDatFolders.Default(settings.DatFolders)?.Id == current.Id;
+        await PrepareFolderContentAsync(tools, PlayerLayout.CacheDirectory(Root), current.Path, settings,
+            makeDefault, cancellationToken);
+    }
+
+    /// <summary>Back to Play: the done page with Play now, which starts Mattekar's front door.</summary>
+    private void ShowPreparedFolder(PlayerDatFolder folder, string detail)
+    {
+        FinishRun(0);
+        DoneTitle.Text = "Ready to play";
+        DoneText.Text = $"{folder.Name} is ready. {detail} Play now starts Mattekar; a server using this folder "
+                      + "now plays with its new files.";
+        DoneNote.Text = "If Mattekar is still open, close it first so it loads the new content.";
     }
 
     private PlayerLayout.UpdateSettings ReadDatSettings() => PlayerLayout.ReadUpdateSettings(Root)

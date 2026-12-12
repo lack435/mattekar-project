@@ -168,6 +168,7 @@ internal static partial class Program
             ("the channel choice resolves", ChannelChoiceResolves),
             ("setup's screens lay out in the brand theme", SetupScreensLayOut),
             ("installed setup opens game data folders", InstalledSetupOpensGameDataFolders),
+            ("a changed DAT folder offers Prepare now", ChangedDatFolderOffersPrepareNow),
             ("update progress follows every content pass", UpdateProgressFollowsContentPasses),
             ("install needs the player's agreement to the terms", InstallNeedsTheTerms),
             ("the done page offers Play now after an install", DonePageOffersPlayNowAfterAnInstall),

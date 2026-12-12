@@ -3,6 +3,7 @@
 #include "AcBiomeDressingDomain.h"
 #include "AcBiomeRestingPress.h"
 #include "AcBiomeSurfaceResponse.h"
+#include "AcWorldStreamer.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Math/Box2D.h"

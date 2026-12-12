@@ -464,7 +464,7 @@ static void Bootstrap()
 		{
 			if (SourceKey.IsEmpty())
 			{
-				Error = TEXT("Run Mattekar Setup to prepare local content for this DAT folder.");
+				Error = TEXT("This DAT folder has no prepared content. In Mattekar Setup, open Manage game data folders, select it and choose Prepare now.");
 			}
 			else if (BootstrapKeyedLocal(SourceKey, Error))
 			{
@@ -582,7 +582,7 @@ bool FMattekarContentBootstrap::SelectSessionSource(const FString& DatDirectory,
 		}
 		if (Key.IsEmpty())
 		{
-			OutError = TEXT("Run Mattekar Setup to prepare local content for this DAT folder.");
+			OutError = TEXT("This DAT folder has no prepared content. In Mattekar Setup, open Manage game data folders, select it and choose Prepare now.");
 			return false;
 		}
 		if (!Snapshot.HasAcceptedLocal() || Snapshot.LocalRoot != LocalSourceParent / Key)

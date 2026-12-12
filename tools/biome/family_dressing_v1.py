@@ -30,9 +30,7 @@ import hashlib
 import json
 import lzma
 import math
-import os
 from pathlib import Path
-import shutil
 import struct
 import sys
 import time
@@ -776,40 +774,19 @@ def build_tier(
 
 
 def write_tier(inputs: compact.Inputs, tier_directory: Path, *, chunk_side: int | None = None,
-               workers: int | None = None) -> dict[str, object]:
+               workers: int | None = None, reuse=None) -> dict[str, object]:
+    """As compact_coverage_v1.write_tier, for ACBK."""
+    from tools.biome import tier_chunks_v1 as tier_chunks
     from tools.rendition import biome_family_dressing_tier_v1 as tier
 
     chunk_side = chunk_side or tier.WORLD_CHUNK_SIDE
-    origins = tier.world_chunk_origins(chunk_side)
     started = time.perf_counter()
     tier_directory = Path(tier_directory)
-    tier_directory.mkdir(parents=True, exist_ok=True)
-    scratch = tier_directory.parent / f".{tier_directory.name}.bake.tmp"
-    shutil.rmtree(scratch, ignore_errors=True)
-    tier.sweep_temporaries(tier_directory)
-    (tier_directory / tier.VERSION_MARKER_NAME).unlink(missing_ok=True)
-    wanted = {tier.chunk_file_name(origin, chunk_side) for origin in origins}
-    for name in tier.list_tier_files(tier_directory):
-        if name not in wanted:
-            (tier_directory / name).unlink()
-    reports = []
-    pool_size = max(workers or compact.default_worker_count(), 1)
-    try:
-        # One pool for every chunk (compact.block_pool says why).
-        with compact.block_pool(inputs, pool_size, _worker_init) as executor:
-            for index, origin in enumerate(origins):
-                report = _build_region(
-                    inputs, scratch, origin_word=origin, side=chunk_side, workers=workers,
-                    write_report=False, pool=(executor, pool_size), tier_chunk=True,
-                )
-                os.replace(scratch / "biome_family_dressing.acbk",
-                           tier_directory / tier.chunk_file_name(origin, chunk_side))
-                reports.append(report)
-                print(f"[family dressing tier] chunk {index + 1}/{len(origins)} 0x{origin:04X}: "
-                      f"{report['accepted_placements']:,} records, {report['raw_bytes']:,} bytes",
-                      flush=True)
-    finally:
-        shutil.rmtree(scratch, ignore_errors=True)
+    reports, keys, reused = tier_chunks.write_chunks(
+        tier_chunks.Producer("family dressing tier", tier, "biome_family_dressing.acbk", _worker_init,
+                             _build_region, region_tasks, chunk_recipe),
+        inputs, tier_directory, chunk_side=chunk_side,
+        pool_size=max(workers or compact.default_worker_count(), 1), workers=workers, reuse=reuse)
     # Marker last: a directory without it is an incomplete bake and never stages. It names the
     # side the chunks were actually cut at; stage() then refuses anything but the world side.
     tier.write_version_marker(tier_directory, tier.VersionMarker(
@@ -821,7 +798,11 @@ def write_tier(inputs: compact.Inputs, tier_directory: Path, *, chunk_side: int 
     summary = {
         "schema": "mattekar.biome-family-dressing-tier-report.v1",
         "chunk_side": chunk_side,
-        "chunk_count": len(origins),
+        "chunk_count": len(keys),
+        "chunk_keys": keys,
+        "reused_chunks": len(reused),
+        # The totals below cover the built chunks only; a reused chunk was measured when built.
+        "built_chunks": len(reports),
         "accepted_placements": sum(r["accepted_placements"] for r in reports),
         "accepted_by_kit": dict(sorted(kits.items())),
         "raw_bytes": sum(r["raw_bytes"] for r in reports),
@@ -831,7 +812,8 @@ def write_tier(inputs: compact.Inputs, tier_directory: Path, *, chunk_side: int 
         "generation_seconds": round(time.perf_counter() - started, 6),
         "tier_directory": str(tier_directory),
     }
-    print(json.dumps(summary, indent=2, sort_keys=True))
+    print(json.dumps({key: value for key, value in summary.items() if key != "chunk_keys"},
+                     indent=2, sort_keys=True))
     return summary
 
 
@@ -848,17 +830,9 @@ def _neighbourhood(source: production.SourceDocument, word: int) -> dict[int, pr
     return result
 
 
-def _build_region(
-    inputs, output: Path, *, origin_word: int, side: int, workers: int | None,
-    write_report: bool = True,
-    pool: tuple[concurrent.futures.ProcessPoolExecutor, int] | None = None,
-    tier_chunk: bool = False,
-) -> dict[str, object]:
-    """`pool` is a shared (executor, size) from compact.block_pool; without one the region
-    starts its own."""
-    started = time.perf_counter()
-    targets = region_words(origin_word, side)
-    source, scenery, control = inputs.source, inputs.scenery, inputs.control
+def region_tasks(inputs, targets) -> tuple[list, frozenset[int]]:
+    """The block tasks a region sends its workers, and the targets whose footprints failed."""
+    source, scenery = inputs.source, inputs.scenery
     if set(targets) - set(source.blocks):
         _fail("family dressing source does not cover the region")
     fine_masks = scenery.fine_masks.get(LATTICE_SIDE)
@@ -876,6 +850,31 @@ def _build_region(
          scenery_masks[word])
         for word in targets if word not in failed_words
     ]
+    return tasks, failed_words
+
+
+def chunk_recipe(inputs) -> bytes:
+    """Everything a family dressing chunk is built from besides its block tasks and terrain
+    control: the format, recipe, classifier, kit table and the ground-cover fields."""
+    return compact._canonical({
+        "format": FORMAT_REVISION, "version": VERSION, "recipe": recipe_hash().hex(),
+        "classifier": family.classifier_hash().hex(), "table": _sha(table_bytes()).hex(),
+        "fields": _sha(inputs.fields_bytes).hex(),
+    })
+
+
+def _build_region(
+    inputs, output: Path, *, origin_word: int, side: int, workers: int | None,
+    write_report: bool = True,
+    pool: tuple[concurrent.futures.ProcessPoolExecutor, int] | None = None,
+    tier_chunk: bool = False,
+) -> dict[str, object]:
+    """`pool` is a shared (executor, size) from compact.block_pool; without one the region
+    starts its own."""
+    started = time.perf_counter()
+    targets = region_words(origin_word, side)
+    source, scenery, control = inputs.source, inputs.scenery, inputs.control
+    tasks, failed_words = region_tasks(inputs, targets)
     worker_count = pool[1] if pool else min(
         max(workers or compact.default_worker_count(), 1), max(len(tasks), 1))
 
@@ -976,7 +975,7 @@ def _build_region(
     zlib_bytes = compact._streamed_compressed_size(artifact_path, zlib.compressobj(6))
     lzma_bytes = (
         compact._streamed_compressed_size(artifact_path, lzma.LZMACompressor(preset=6))
-        if file_bytes <= XZ_PROBE_LIMIT_BYTES else None
+        if file_bytes <= XZ_PROBE_LIMIT_BYTES and not tier_chunk else None
     )
     if max(zlib_bytes, lzma_bytes or 0) > MAX_COMPRESSED_FILE_BYTES:
         _fail("family dressing artifact exceeds the compressed download limit")

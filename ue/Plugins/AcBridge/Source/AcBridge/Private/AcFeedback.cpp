@@ -470,6 +470,18 @@ bool AcFeedback::FRedactor::SummarizeDecalHostLine(const FString& Line, FString&
 		OutSummary = Head + Text;
 		return true;
 	}
+	// #7702: the host's VVS settings and SQLite probe (VvsStorage.cs): only its status, from a fixed set. The
+	// explanation and the registry key or path after it are dropped.
+	static const FRegexPattern VvsStorage(TEXT("^(VVS storage \\[(?:setting-(?:missing|not-string|empty)|")
+		TEXT("database-(?:missing|found)|folder-unregistered|probe-failed|")
+		TEXT("provider-(?:missing|unreadable|not-managed|native-(?:x86|x64|arm64|other))|")
+		TEXT("sqlite-(?:missing|(?:beside|search)-(?:x86|x64|arm64|other|unreadable)))\\])(?=: )"));
+	FRegexMatcher VvsStorageMatcher(VvsStorage, Text);
+	if (VvsStorageMatcher.FindNext())
+	{
+		OutSummary = Head + VvsStorageMatcher.GetCaptureGroup(1);
+		return true;
+	}
 	// The game's own lines about the host (AcNativeDecalSidecar.cpp) and the host's fixed status lines
 	// (tools/decal_plugin_host: Program.cs, PluginLifecycle.cs, Bootstrap.cpp, PluginActivation.h, Native.cpp,
 	// HostRendering.h, HostRingPump.h, MessageRingTransport.h, MessageRingReader.h): the fixed text and the numbers right

@@ -55,7 +55,8 @@ namespace {
     }
 }
 
-int main() {
+// Recovery of a retained transport and the result it publishes.
+static int CheckRetainedTransportRecovery() {
     {
         static AcPreWorldExtension extension{};
         Initialize(extension);
@@ -213,7 +214,11 @@ int main() {
             AC_PREWORLD_RECOVERY_PUBLISHED_CANCELLED) return 37;
         if (extension.result.published_seq != 1u) return 38;
     }
+    return 0;
+}
 
+// Result publication policy, acknowledged results, and recovery after a publication.
+static int CheckResultPublication() {
     {
         AcPreWorldSnapshot snapshot{};
         snapshot.header.seq = UINT32_MAX - 1u;
@@ -393,7 +398,11 @@ int main() {
             extension.mailbox.dispatch_state !=
                 AC_PREWORLD_DISPATCH_NONE) return 67;
     }
+    return 0;
+}
 
+// Creation result details, the creation operation's proposal and name, identity matching and dispatch.
+static int CheckCreationResults() {
     {
         static AcPreWorldExtension extension{};
         Initialize(extension);
@@ -590,7 +599,11 @@ int main() {
                 AC_PREWORLD_OPERATION_APPLY_PROPOSAL,
                 0x50000020u, true)) return 84;
     }
+    return 0;
+}
 
+// A created character's identity against the snapshot.
+static int CheckCreationIdentity() {
     {
         AcPreWorldSnapshot snapshot{};
         snapshot.header.flags =
@@ -695,7 +708,11 @@ int main() {
               AC_PREWORLD_RECOVERY_DISCARDED_INVALID_PENDING)
             return 97;
     }
+    return 0;
+}
 
+// Reading a creation proposal, attribute limits and free trained skills.
+static int CheckCreationProposals() {
     {
         AcPreWorldCreationProposal echo{};
         echo.schema = AC_PREWORLD_CREATION_PROPOSAL_SCHEMA;
@@ -890,6 +907,14 @@ int main() {
         if (AcPreWorldCreationSkillFloor(catalog, 1u, 24u) != 2u ||
             AcPreWorldCreationSkillFloor(catalog, 2u, 6u) != 2u) return 129;
     }
+    return 0;
+}
 
+int main() {
+    if (const int failure = CheckRetainedTransportRecovery()) return failure;
+    if (const int failure = CheckResultPublication()) return failure;
+    if (const int failure = CheckCreationResults()) return failure;
+    if (const int failure = CheckCreationIdentity()) return failure;
+    if (const int failure = CheckCreationProposals()) return failure;
     return 0;
 }

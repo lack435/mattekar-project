@@ -253,6 +253,147 @@ namespace {
         }
     }
 
+    // One world-placed parent's v95 child attachments into g_attachmentScratch (see the
+    // caller). Runs inside GatherObjects' __try; POD-only locals.
+    void GatherChildAttachments(uintptr_t node, uint32_t id, bool isPlayer, uint32_t& attachmentPriority) {
+        uintptr_t children = U32(node + P_CHILDREN);
+        if (children) {
+            const uint32_t numChildren = U16(children + CL_NUM_OBJECTS);
+            uintptr_t childObjs = U32(children + CL_OBJECTS);
+            uintptr_t childFrames = U32(children + CL_FRAMES);
+            uintptr_t childParts = U32(children + CL_PART_NUMBERS);
+            uintptr_t childLocs = U32(children + CL_LOCATION_IDS);
+            // Every SArray must have grown to cover num_objects (add_child grows all four
+            // before it bumps the count); a half-grown list mid-update, or a stale count,
+            // would otherwise read plausible garbage past an array without faulting.
+            const bool capacityOk = AcChildListCapacityCovers(numChildren,
+                U16(children + CL_OBJECTS + 4u), U16(children + CL_FRAMES + 4u),
+                U16(children + CL_PART_NUMBERS + 4u), U16(children + CL_LOCATION_IDS + 4u));
+            if (capacityOk && numChildren <= MAX_CHILDREN_PER_OBJ && childObjs && childFrames && childParts && childLocs) {
+                for (uint32_t c = 0; c < numChildren; ++c) {
+                    uintptr_t child = U32(childObjs + c * 4u);
+                    if (!child || U32(child + P_PARENT) != node) continue;
+                    const uintptr_t frame = childFrames + c * FRAME_SIZE;
+                    AcObjectAttachment rec;
+                    rec.object_id = U32(child + N_ID);
+                    rec.parent_id = id;
+                    rec.parent_part = U32(childParts + c * 4u);
+                    rec.location_id = U32(childLocs + c * 4u);
+                    rec.rotation.w = F32(frame + FRAME_QW);
+                    rec.rotation.x = F32(frame + FRAME_QX);
+                    rec.rotation.y = F32(frame + FRAME_QY);
+                    rec.rotation.z = F32(frame + FRAME_QZ);
+                    rec.origin.x = F32(frame + FRAME_ORIGIN);
+                    rec.origin.y = F32(frame + FRAME_ORIGIN + 4u);
+                    rec.origin.z = F32(frame + FRAME_ORIGIN + 8u);
+                    if (!AcAttachmentRecordValid(&rec)) continue;
+                    AcAttachmentFramePush(&g_attachmentScratch, &rec, isPlayer, &attachmentPriority);
+                }
+            }
+        }
+    }
+
+    // One object's part records (swaps, texture overrides, palette shifts) into the scratch
+    // tables, advancing the caller's counters. Runs inside GatherObjects' __try; POD-only locals.
+    void GatherPartRecords(uintptr_t pa, uintptr_t setup, uint32_t id, bool isPlayer,
+                           const AcEquippedMaterialSource* materialSources, uint32_t materialSourceCount,
+                           uint32_t& swapCount, int& swapTrunc, uint32_t& texCount, int& texTrunc,
+                           uint32_t& shiftCount, uint32_t& palCount, int& palTrunc) {
+        uint32_t np = U32(pa + PA_NUM_PARTS);
+        uintptr_t parts = U32(pa + PA_PARTS);
+        uint32_t sn = U32(setup + SETUP_NUM_PARTS);
+        uintptr_t defs = U32(setup + SETUP_PARTS);
+        if (parts && defs && np == sn && np <= MAX_PARTS_PER_OBJ) {
+            for (uint32_t p = 0; p < np; ++p) {
+                uintptr_t part = U32(parts + p * 4);
+                if (!part) continue;
+                uintptr_t gfx = AcPartIdentity::AppliedGfxObj(static_cast<uint32_t>(part), U32);
+                uintptr_t surfGfx = AcPartIdentity::SurfaceGfxObj(static_cast<uint32_t>(part), U32);
+                if (!gfx || !surfGfx) continue;
+                uint32_t liveDid = U32(gfx + GFXOBJ_DID);
+                uint32_t defDid = U32(defs + p * 4);
+                // Part identity is the applied GfxObj, never the distance LOD (part_identity.h,
+                // #4601). Applied TextureChanges: diff the COMPOSED surfaces against those of the
+                // slot they were copied from; one AcTextureOverride per difference (pre-injection too).
+                uint32_t nSurf = U32(surfGfx + GFXOBJ_NUM_SURFACES);
+                uintptr_t defSurfs = U32(surfGfx + GFXOBJ_SURFACES);
+                uintptr_t curSurfs = U32(part + PART_SURFACES);
+                if (defSurfs && curSurfs && nSurf > 0 && nSurf <= MAX_SURFACES_PER_PART) {
+                    for (uint32_t s = 0; s < nSurf; ++s) {
+                        uintptr_t defS = U32(defSurfs + s * 4);
+                        uintptr_t curS = U32(curSurfs + s * 4);
+                        if (!defS || !curS || defS == curS) continue;
+                        uint32_t defTex = U32(defS + SURFACE_TEX_DID);
+                        uint32_t curTex = U32(curS + SURFACE_TEX_DID);
+                        if (defTex == curTex) continue;
+                        if ((defTex >> 24) != 0x05 || (curTex >> 24) != 0x05) continue;
+                        if (texCount >= AC_BRIDGE_MAX_OVERRIDES) { texTrunc = 1; break; }
+                        g_texScratch[texCount].object_id = id;
+                        g_texScratch[texCount].old_tex = defTex;
+                        g_texScratch[texCount].new_tex = curTex;
+                        ++texCount;
+                    }
+                }
+                // Palette shift: a non-null shiftPal is this part's composed
+                // (SubPalette-recolored) palette. Dedup by clone pointer --
+                // a character shares ONE clone across its skin parts, so the
+                // 2048-color copy runs once per distinct clone per frame.
+                uintptr_t shiftPal = U32(part + PART_SHIFTPAL);
+                if (shiftPal) {
+                    uint32_t palIdx = 0xFFFFFFFFu;
+                    for (uint32_t k = 0; k < palCount; ++k) {
+                        if (g_palPtrs[k] == shiftPal) { palIdx = k; break; }
+                    }
+                    if (palIdx == 0xFFFFFFFFu) {
+                        uint32_t nCol = U32(shiftPal + PALETTE_NUM_COLORS);
+                        uintptr_t colors = U32(shiftPal + PALETTE_COLORS);
+                        if (colors && nCol > 0 && nCol <= AC_PALETTE_MAX_COLORS) {
+                            if (palCount >= AC_BRIDGE_MAX_PALETTES) { palTrunc = 1; }
+                            else {
+                                AcPalette* pal = &g_palScratch[palCount];
+                                pal->base_did = U32(shiftPal + PALETTE_DID);
+                                pal->num_colors = nCol;
+                                for (uint32_t c = 0; c < nCol; ++c)
+                                    pal->colors[c] = U32(colors + c * 4);
+                                g_palPtrs[palCount] = shiftPal;
+                                palIdx = palCount++;
+                            }
+                        }
+                    }
+                    if (palIdx != 0xFFFFFFFFu) {
+                        if (shiftCount >= AC_BRIDGE_MAX_PAL_SHIFTS) { palTrunc = 1; }
+                        else {
+                            g_shiftScratch[shiftCount].object_id = id;
+                            g_shiftScratch[shiftCount].part_index = p;
+                            g_shiftScratch[shiftCount].palette_index = palIdx;
+                            ++shiftCount;
+                        }
+                    }
+                }
+                if ((liveDid >> 24) != 0x01) continue;
+                uint32_t sourceItemId = 0;
+                uint32_t sourceMaterial = 0;
+                uint32_t sourceFlags = AC_PART_SOURCE_NONE;
+                if (isPlayer) {
+                    AcResolvePartMaterialSource(
+                        materialSources, materialSourceCount, p,
+                        &sourceItemId, &sourceMaterial, &sourceFlags);
+                }
+                // A provenance-only record with the default GfxObj is intentional:
+                // texture/palette-only clothing still needs its source MaterialType.
+                if (!AcShouldPublishPartSource(liveDid, defDid, sourceFlags)) continue;
+                if (swapCount >= AC_BRIDGE_MAX_PART_SWAPS) { swapTrunc = 1; break; }
+                g_swapScratch[swapCount].object_id = id;
+                g_swapScratch[swapCount].part_index = p;
+                g_swapScratch[swapCount].gfx_did = AcPartIdentity::PublishedDid(static_cast<uint32_t>(part), liveDid, defDid, U32);
+                g_swapScratch[swapCount].source_item_id = sourceItemId;
+                g_swapScratch[swapCount].source_material_type = sourceMaterial;
+                g_swapScratch[swapCount].source_flags = sourceFlags;
+                ++swapCount;
+            }
+        }
+    }
+
     // Gather the object table into g_scratch (and each object's part swaps into
     // g_swapScratch). Returns count, or -1 on fault. POD-only locals (no C++
     // unwinding) so __try is safe here.
@@ -388,41 +529,7 @@ namespace {
                     // reparented child never publishes a stale pairing. Every read is inside the
                     // gather's __try; a record that fails validation is dropped for the frame.
                     if (cell != 0u) {
-                        uintptr_t children = U32(node + P_CHILDREN);
-                        if (children) {
-                            const uint32_t numChildren = U16(children + CL_NUM_OBJECTS);
-                            uintptr_t childObjs = U32(children + CL_OBJECTS);
-                            uintptr_t childFrames = U32(children + CL_FRAMES);
-                            uintptr_t childParts = U32(children + CL_PART_NUMBERS);
-                            uintptr_t childLocs = U32(children + CL_LOCATION_IDS);
-                            // Every SArray must have grown to cover num_objects (add_child grows all four
-                            // before it bumps the count); a half-grown list mid-update, or a stale count,
-                            // would otherwise read plausible garbage past an array without faulting.
-                            const bool capacityOk = AcChildListCapacityCovers(numChildren,
-                                U16(children + CL_OBJECTS + 4u), U16(children + CL_FRAMES + 4u),
-                                U16(children + CL_PART_NUMBERS + 4u), U16(children + CL_LOCATION_IDS + 4u));
-                            if (capacityOk && numChildren <= MAX_CHILDREN_PER_OBJ && childObjs && childFrames && childParts && childLocs) {
-                                for (uint32_t c = 0; c < numChildren; ++c) {
-                                    uintptr_t child = U32(childObjs + c * 4u);
-                                    if (!child || U32(child + P_PARENT) != node) continue;
-                                    const uintptr_t frame = childFrames + c * FRAME_SIZE;
-                                    AcObjectAttachment rec;
-                                    rec.object_id = U32(child + N_ID);
-                                    rec.parent_id = id;
-                                    rec.parent_part = U32(childParts + c * 4u);
-                                    rec.location_id = U32(childLocs + c * 4u);
-                                    rec.rotation.w = F32(frame + FRAME_QW);
-                                    rec.rotation.x = F32(frame + FRAME_QX);
-                                    rec.rotation.y = F32(frame + FRAME_QY);
-                                    rec.rotation.z = F32(frame + FRAME_QZ);
-                                    rec.origin.x = F32(frame + FRAME_ORIGIN);
-                                    rec.origin.y = F32(frame + FRAME_ORIGIN + 4u);
-                                    rec.origin.z = F32(frame + FRAME_ORIGIN + 8u);
-                                    if (!AcAttachmentRecordValid(&rec)) continue;
-                                    AcAttachmentFramePush(&g_attachmentScratch, &rec, isPlayer, &attachmentPriority);
-                                }
-                            }
-                        }
+                        GatherChildAttachments(node, id, isPlayer, attachmentPriority);
                     }
                     uint32_t liveParts = 0, noDrawParts = 0;
                     // setup_id (model): part_array -> setup -> m_DID. Null-checked;
@@ -518,99 +625,8 @@ namespace {
                         // per slot. Emit differing slots plus player provenance-only
                         // defaults (the applied AnimPartChange set is ~17 per humanoid).
                         if (setup) {
-                            uint32_t np = U32(pa + PA_NUM_PARTS);
-                            uintptr_t parts = U32(pa + PA_PARTS);
-                            uint32_t sn = U32(setup + SETUP_NUM_PARTS);
-                            uintptr_t defs = U32(setup + SETUP_PARTS);
-                            if (parts && defs && np == sn && np <= MAX_PARTS_PER_OBJ) {
-                                for (uint32_t p = 0; p < np; ++p) {
-                                    uintptr_t part = U32(parts + p * 4);
-                                    if (!part) continue;
-                                    uintptr_t gfx = AcPartIdentity::AppliedGfxObj(static_cast<uint32_t>(part), U32);
-                                    uintptr_t surfGfx = AcPartIdentity::SurfaceGfxObj(static_cast<uint32_t>(part), U32);
-                                    if (!gfx || !surfGfx) continue;
-                                    uint32_t liveDid = U32(gfx + GFXOBJ_DID);
-                                    uint32_t defDid = U32(defs + p * 4);
-                                    // Part identity is the applied GfxObj, never the distance LOD (part_identity.h,
-                                    // #4601). Applied TextureChanges: diff the COMPOSED surfaces against those of the
-                                    // slot they were copied from; one AcTextureOverride per difference (pre-injection too).
-                                    uint32_t nSurf = U32(surfGfx + GFXOBJ_NUM_SURFACES);
-                                    uintptr_t defSurfs = U32(surfGfx + GFXOBJ_SURFACES);
-                                    uintptr_t curSurfs = U32(part + PART_SURFACES);
-                                    if (defSurfs && curSurfs && nSurf > 0 && nSurf <= MAX_SURFACES_PER_PART) {
-                                        for (uint32_t s = 0; s < nSurf; ++s) {
-                                            uintptr_t defS = U32(defSurfs + s * 4);
-                                            uintptr_t curS = U32(curSurfs + s * 4);
-                                            if (!defS || !curS || defS == curS) continue;
-                                            uint32_t defTex = U32(defS + SURFACE_TEX_DID);
-                                            uint32_t curTex = U32(curS + SURFACE_TEX_DID);
-                                            if (defTex == curTex) continue;
-                                            if ((defTex >> 24) != 0x05 || (curTex >> 24) != 0x05) continue;
-                                            if (texCount >= AC_BRIDGE_MAX_OVERRIDES) { texTrunc = 1; break; }
-                                            g_texScratch[texCount].object_id = id;
-                                            g_texScratch[texCount].old_tex = defTex;
-                                            g_texScratch[texCount].new_tex = curTex;
-                                            ++texCount;
-                                        }
-                                    }
-                                    // Palette shift: a non-null shiftPal is this part's composed
-                                    // (SubPalette-recolored) palette. Dedup by clone pointer --
-                                    // a character shares ONE clone across its skin parts, so the
-                                    // 2048-color copy runs once per distinct clone per frame.
-                                    uintptr_t shiftPal = U32(part + PART_SHIFTPAL);
-                                    if (shiftPal) {
-                                        uint32_t palIdx = 0xFFFFFFFFu;
-                                        for (uint32_t k = 0; k < palCount; ++k) {
-                                            if (g_palPtrs[k] == shiftPal) { palIdx = k; break; }
-                                        }
-                                        if (palIdx == 0xFFFFFFFFu) {
-                                            uint32_t nCol = U32(shiftPal + PALETTE_NUM_COLORS);
-                                            uintptr_t colors = U32(shiftPal + PALETTE_COLORS);
-                                            if (colors && nCol > 0 && nCol <= AC_PALETTE_MAX_COLORS) {
-                                                if (palCount >= AC_BRIDGE_MAX_PALETTES) { palTrunc = 1; }
-                                                else {
-                                                    AcPalette* pal = &g_palScratch[palCount];
-                                                    pal->base_did = U32(shiftPal + PALETTE_DID);
-                                                    pal->num_colors = nCol;
-                                                    for (uint32_t c = 0; c < nCol; ++c)
-                                                        pal->colors[c] = U32(colors + c * 4);
-                                                    g_palPtrs[palCount] = shiftPal;
-                                                    palIdx = palCount++;
-                                                }
-                                            }
-                                        }
-                                        if (palIdx != 0xFFFFFFFFu) {
-                                            if (shiftCount >= AC_BRIDGE_MAX_PAL_SHIFTS) { palTrunc = 1; }
-                                            else {
-                                                g_shiftScratch[shiftCount].object_id = id;
-                                                g_shiftScratch[shiftCount].part_index = p;
-                                                g_shiftScratch[shiftCount].palette_index = palIdx;
-                                                ++shiftCount;
-                                            }
-                                        }
-                                    }
-                                    if ((liveDid >> 24) != 0x01) continue;
-                                    uint32_t sourceItemId = 0;
-                                    uint32_t sourceMaterial = 0;
-                                    uint32_t sourceFlags = AC_PART_SOURCE_NONE;
-                                    if (isPlayer) {
-                                        AcResolvePartMaterialSource(
-                                            materialSources, materialSourceCount, p,
-                                            &sourceItemId, &sourceMaterial, &sourceFlags);
-                                    }
-                                    // A provenance-only record with the default GfxObj is intentional:
-                                    // texture/palette-only clothing still needs its source MaterialType.
-                                    if (!AcShouldPublishPartSource(liveDid, defDid, sourceFlags)) continue;
-                                    if (swapCount >= AC_BRIDGE_MAX_PART_SWAPS) { swapTrunc = 1; break; }
-                                    g_swapScratch[swapCount].object_id = id;
-                                    g_swapScratch[swapCount].part_index = p;
-                                    g_swapScratch[swapCount].gfx_did = AcPartIdentity::PublishedDid(static_cast<uint32_t>(part), liveDid, defDid, U32);
-                                    g_swapScratch[swapCount].source_item_id = sourceItemId;
-                                    g_swapScratch[swapCount].source_material_type = sourceMaterial;
-                                    g_swapScratch[swapCount].source_flags = sourceFlags;
-                                    ++swapCount;
-                                }
-                            }
+                            GatherPartRecords(pa, setup, id, isPlayer, materialSources, materialSourceCount,
+                                              swapCount, swapTrunc, texCount, texTrunc, shiftCount, palCount, palTrunc);
                         }
                     }
                     // The suppression exemption uses the exact local-player rig (own object +

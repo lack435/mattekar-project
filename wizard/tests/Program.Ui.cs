@@ -53,6 +53,50 @@ internal static partial class Program
         Equal("retail", (window.DatFolderList.Items[0] as PlayerDatFolder)?.Id, "shows this install's saved DAT folder");
     });
 
+    // #7784: a saved folder whose DAT files changed since its slot was prepared offers Prepare now; a current one
+    // goes straight back to Play with nothing rebuilt.
+    private static Task ChangedDatFolderOffersPrepareNow() => OnUiThread(() =>
+    {
+        using TestDirectory root = new();
+        PlayerLayout.WriteCurrent(root.Path, "test", NewVersion, OldVersion);
+        string version = PlayerLayout.VersionDirectory(root.Path, NewVersion);
+        string rendition = Path.Combine(version, "tools", "rendition");
+        Directory.CreateDirectory(rendition);
+        File.WriteAllText(Path.Combine(rendition, "dat_source_v1.py"), "");
+        string retail = GameFolder(root.Path, "retail");
+        string custom = GameFolder(root.Path, "custom");
+        string local = Path.Combine(version, "game", "Mattekar", "Content", "Mattekar", "Rendition", "Local");
+        Directory.CreateDirectory(local);
+        object Slot(string path, string key) => new
+        {
+            dat = path, key, overlay = (string?)null,
+            dat_files = Directory.EnumerateFiles(path, "*.dat").Select(file => new FileInfo(file)).ToDictionary(
+                file => file.Name, file => new
+                {
+                    bytes = file.Length,
+                    mtime_ns = (((decimal)file.LastWriteTimeUtc.Ticks - DateTime.UnixEpoch.Ticks) * 100).ToString(),
+                }),
+        };
+        File.WriteAllBytes(Path.Combine(local, "sources.json"), System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
+            new { slots = new[] { Slot(retail, "2072-982-994-" + new string('a', 64)),
+                                  Slot(custom, "10000-10001-994-" + new string('b', 64)) } }));
+        File.WriteAllBytes(Path.Combine(custom, "client_cell_1.dat"), [1, 2]);
+        PlayerLayout.WriteUpdateSettings(root.Path, new("https://example.test/", "test", true, null, null, null, true,
+            [new("retail", "Retail", retail), new("custom", "Dark Destiny", custom)]));
+
+        MainWindow window = new(new StartOptions { Root = root.Path, GameDataFolders = true });
+        window.ShowDatFolders(selected: "custom");
+        True(window.PrepareDatFolderBtn.IsEnabled, "a saved folder can be prepared again");
+        Contains("Prepare now", window.DatFolderNote.Text, "a changed folder says it needs preparing");
+        window.DatFolderList.SelectedItem = window.DatFolderList.Items[0];
+        Equal("", window.DatFolderNote.Text, "a current folder carries no such note");
+
+        window.PrepareDatFolderBtn.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Equal(Visibility.Visible, window.StepDone.Visibility, "a current folder goes straight back to Play");
+        Equal("Play now", window.NextBtn.Content as string, "the done page offers Play now");
+        Contains("nothing needed rebuilding", window.DoneText.Text, "and says nothing was rebuilt");
+    });
+
     private static Task UpdateProgressFollowsContentPasses() => OnUiThread(() =>
     {
         using TestDirectory root = new();

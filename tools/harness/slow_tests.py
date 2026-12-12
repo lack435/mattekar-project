@@ -39,6 +39,7 @@ def main():
     os.environ["MATTEKAR_SLOW_TESTS"] = "1"
     suite = unittest.defaultTestLoader.loadTestsFromNames([
         "tools.harness.test_biome_production_v1",
+        "tools.harness.test_biome_tier_chunks_v1",
     ])
     if unittest.defaultTestLoader.errors:
         raise RuntimeError("\n".join(unittest.defaultTestLoader.errors))

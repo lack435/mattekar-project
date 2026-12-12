@@ -5,6 +5,7 @@
 #include "AcBiomeCoverageVariants.h"
 #include "AcBiomeLawnClumps.h"
 #include "AcRegionalScenery.h"
+#include "AcWorldStreamer.h"
 #include "AcBridgeLog.h"
 #include "AcBridgeSubsystem.h"
 #include "MattekarContentBootstrap.h"

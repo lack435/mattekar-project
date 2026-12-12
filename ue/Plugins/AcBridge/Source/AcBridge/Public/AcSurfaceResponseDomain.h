@@ -4,7 +4,7 @@
 #include "AcDomain.h"
 #include "AcEnvironmentPresentationState.h"
 #include "AcEnvironmentSpatialService.h"
-#include "AcWorldStreamer.h"
+#include "AcWorldStreamerTypes.h"
 #include "AcEnvironmentInteractionDomain.h"
 #include "AcWaterArtifacts.h"
 #include "AcSurfaceResponseDomain.generated.h"

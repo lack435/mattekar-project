@@ -1,6 +1,8 @@
 #include "AcBiomeDressingArtifact.h"
 #include "Misc/AutomationTest.h"
 
+#if WITH_DEV_AUTOMATION_TESTS
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcVolcanicWallTiltTest,
 	"Mattekar.Biome.VolcanicWallTilt",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -18,3 +20,5 @@ bool FAcVolcanicWallTiltTest::RunTest(const FString&)
 	TestFalse(TEXT("Wall admission does not widen ground tilt"), SurfaceTiltValid(Ground, 0, 6800));
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

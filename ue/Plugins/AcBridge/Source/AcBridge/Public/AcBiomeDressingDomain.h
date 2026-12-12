@@ -9,7 +9,7 @@
 #include "AcDomain.h"
 #include "AcEnvironmentSpatialService.h"
 #include "AcPresentationFrame.h"
-#include "AcWorldStreamer.h"
+#include "AcWorldStreamerTypes.h"
 #include "MattekarPlayerSettings.h"
 #include "Containers/Set.h"
 #include "Containers/Queue.h"
@@ -23,6 +23,8 @@
 
 class AActor;
 class UAcAssetLibrary;
+class UAcWorldStreamer;
+class FAcTownWearArtifact;
 class FAcBiomeRenditionParticipant;
 class FAcBiomeRuntimeMeshPins;
 class FAcTerrainGroundCoverage;

@@ -4,6 +4,8 @@
 #include "Misc/AutomationTest.h"
 #include "ProceduralMeshComponent.h"
 
+#if WITH_DEV_AUTOMATION_TESTS
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcExcavatedChamberFootingTest, "Mattekar.WorldStream.EarthTunnel.Chamber.Footing",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -472,3 +474,5 @@ bool FAcExcavatedConnectorTest::RunTest(const FString&)
 	}
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

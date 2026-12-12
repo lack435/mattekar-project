@@ -6,6 +6,7 @@
 #include "AcNativeLauncherLogin.h"
 
 #include "AcBridgeInstance.h"
+#include "AcBridgeLog.h"
 #include "AcBridgeSubsystem.h"
 #include "AcCore/AcClientRuleProfile.h"
 #include "AcNativeBookSnapshot.h"

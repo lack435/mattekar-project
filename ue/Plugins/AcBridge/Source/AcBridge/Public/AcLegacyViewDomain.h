@@ -20,6 +20,7 @@ class UMattekarSettingsSubsystem;
 /** #7121: the Original View source a request names (ac.OriginalView.Emulation) resolves to on this backend. */
 int32 AcResolveOriginalViewSource(int32 Requested, bool bNativeBackend);
 class UTexture2D;
+struct FKey;
 struct FKeyEvent;
 struct AcLegacyInputEvent;
 namespace AcOriginalView { class FScene; class FUiAppearanceCache; }

@@ -1013,7 +1013,8 @@ bool UAcLobbyDomain::RefreshDatStamps(const FString& DatDirectory, const FString
 					else
 					{
 						Lobby->SetStatus(NSLOCTEXT("MattekarLobby", "PrepareDatFolder",
-							"Run Mattekar Setup to prepare local content for this DAT folder."), EAcUiTone::Negative);
+							"This DAT folder has no prepared content. In Mattekar Setup, open Manage game data folders, "
+							"select it and choose Prepare now."), EAcUiTone::Negative);
 					}
 				}
 				Lobby->Broadcast();
