@@ -115,11 +115,14 @@ bool FAcHoltburgBuildingDetailTest::RunTest(const FString& Parameters)
         auto* Source = NewObject<UStaticMeshComponent>();
         Source->SetStaticMesh(Mesh);
         TestTrue(TEXT("Cottage shell enters detail generation outside Holtburg"),
-            Capture(*Source, 0xA8B4, 2, AcCottageInterior::ExteriorId).IsValid());
-        TestFalse(TEXT("Unrelated exterior stays outside the global cottage route"),
-            Capture(*Source, 0xA8B4, 2, AcCottageInterior::ExteriorId + 1).IsValid());
+            Capture(*Source, 2, AcCottageInterior::ExteriorId).IsValid());
+        // Holtburg's plain cottage was framed only in Holtburg; its model is framed everywhere (#7845).
+        TestTrue(TEXT("A shared building model enters detail generation wherever it stands"),
+            Capture(*Source, 2, 0x01002232).IsValid());
+        TestFalse(TEXT("Unrelated exterior stays outside the shared building route"),
+            Capture(*Source, 2, AcCottageInterior::ExteriorId + 1).IsValid());
         TestFalse(TEXT("Classic does not generate the remastered cottage shell"),
-            Capture(*Source, 0xA8B4, 0, AcCottageInterior::ExteriorId).IsValid());
+            Capture(*Source, 0, AcCottageInterior::ExteriorId).IsValid());
     }
 
     FShell Single;

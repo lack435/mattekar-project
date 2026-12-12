@@ -115,6 +115,24 @@ namespace AcFeedback
 		TArray<uint8> Bytes;
 	};
 
+	/** #7824: the graphics adapter the RHI chose, as Sentry's gpu context carries it. */
+	struct FGpu
+	{
+		FString Name;
+		/** The driver version players know (NVIDIA "591.44"); the internal one when the vendor has none. */
+		FString DriverVersion;
+		/** The Windows driver store version ("32.0.15.9144"). */
+		FString InternalDriverVersion;
+		/** PCI ids; 0 when unknown. */
+		uint32 VendorId = 0;
+		uint32 DeviceId = 0;
+		/** The RHI's name ("D3D12"). */
+		FString Api;
+	};
+
+	/** The adapter the running RHI reports; empty when no RHI is up. */
+	FGpu ReadRhiGpu();
+
 	struct FReport
 	{
 		EAcFeedbackKind Kind = EAcFeedbackKind::Feedback;
@@ -125,7 +143,7 @@ namespace AcFeedback
 		FString Release;
 		FString Environment;
 		FString OsVersion;
-		FString GpuName;
+		FGpu Gpu;
 		TArray<TPair<FString, FString>> Tags;
 		TArray<FAttachment> Attachments;
 	};

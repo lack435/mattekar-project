@@ -339,7 +339,7 @@ bool UAcWorldStreamer::StageWaterOwnershipResources(
 	// Issue #7686: per-texel 3x3-continuous marsh/mud tint (0 = clear water, 255 = full swamp)
 	// and running-water flow mask (0 = standing/sea, 255 = 0x10/0x16 river current). Packed into
 	// WaterCoverageValidity.B/A (shared by M_AcTerrainSplat and M_AcWaterSurface with zero extra
-	// SRV slots); MarshTint is mirrored in WaterShoreDistance.A.
+	// SRV slots).
 	TArray<uint8> MarshTint;
 	TArray<uint8> FlowMask;
 	const auto LookupTerrain = [this](uint32 Lb) -> const FAcLandblockTerrain*
@@ -384,24 +384,19 @@ bool UAcWorldStreamer::StageWaterOwnershipResources(
 	}
 	UTexture2D* BoundaryTexture = AcWorldStreamerPrivate::MakeControlTexture(
 		PaddedSide, BoundaryRgba.GetData(), 4, false);
-	// Issue #1119: the shore texture carries the ACWM shore band in R and the runtime
-	// shore-proximity plane in G (see the header). No terrain record for this block -> G = 255
-	// everywhere (every edge counts as a shore, the pre-#1119 read).
+	// A missing terrain record has no known shore. Use the same offshore G = 0
+	// as a tile without shoreline samples. The ACWM shore band in R still
+	// attenuates the waves at the edge of the recorded water body.
 	TArray<FVector2f> ShorelineTexels;
+	CollectWaterShorelineTexels(Binding, ShorelineTexels);
 	TArray<uint8> LandProximity;
-	if (CollectWaterShorelineTexels(Binding, ShorelineTexels))
-	{
-		BuildWaterLandProximityPlane(PaddedSide, ShorelineTexels, LandProximity);
-	}
-	else
-	{
-		LandProximity.Init(255, static_cast<int64>(PaddedSide) * PaddedSide);
-	}
-	// Issue #1164 / #7686: the shore texture is RGBA8 -- R the shore band, G the shore proximity,
-	// B the per-texel wave/foam TYPE WEIGHT (sampled from the live terrain record on ACWM and
-	// terrain-derived landblocks alike so 0x10 inland rivers connected to the ocean stay fresh
-	// water instead of inheriting ocean surf, while 0x12..0x14 sea keeps full surf/swell;
-	// defaults to 255 when no terrain record exists), A the 3x3-continuous marsh/mud tint (0..255).
+	BuildWaterLandProximityPlane(PaddedSide, ShorelineTexels, LandProximity);
+	// Issue #1164 / #7686 / #7768: the shore texture is RGBA8 -- R the shore band, G the shore
+	// proximity, B the per-texel wave/foam TYPE WEIGHT (sampled from the live terrain record on
+	// ACWM and terrain-derived landblocks alike so 0x10 inland rivers connected to the ocean stay
+	// fresh water instead of inheriting ocean surf, while 0x12..0x14 sea keeps full surf/swell;
+	// defaults to 255 when no terrain record exists), A the #7768 impassable all-water landblock
+	// drop-off signed distance ramp (0 = passable, 128 = exact bWholeBlockWet boundary, 255 = abyss).
 	if (!Binding.bTerrainDerived && FindRenderTerrain(Binding.BoundLandblock) != nullptr)
 	{
 		const int32 N = static_cast<int32>(FMath::Max<uint32>(1u, Binding.GridSide));
@@ -420,8 +415,7 @@ bool UAcWorldStreamer::StageWaterOwnershipResources(
 				float LandW = 1.0f;
 				float TypeW = 0.0f;
 				SampleTerrainDerivedWater(Xcm, Ycm, LandW, TypeW);
-				// Preserve 255 on dry/land texels (where LandW >= 0.999) so the bilinear blend at
-				// a sea shoreline stays sea-weighted; on water texels use the real terrain type.
+				// Dry ACWM texels carry the fresh default so a river bank cannot seed surf.
 				const uint8 Quantized = (LandW < 0.999f)
 					? static_cast<uint8>(FMath::RoundToInt(255.0f * FMath::Clamp(TypeW, 0.0f, 1.0f)))
 					: static_cast<uint8>(77); // 0.30 fresh default on land edge of ACWM 0x10 bodies
@@ -429,6 +423,10 @@ bool UAcWorldStreamer::StageWaterOwnershipResources(
 			}
 		}
 	}
+	TArray<uint8> ImpassableDropOff;
+	AcWorldStreamerWaterFlow::SampleImpassableWaterDropOffPlane(
+		Binding, PaddedSide, WorldVertexDim, WorldCellSizeM * 100.0f,
+		WaterOwnershipGutter(Binding.GridSide), WorldTerrain, ImpassableDropOff);
 	TArray<uint8> ShorePlane;
 	ShorePlane.SetNumUninitialized(static_cast<int64>(PaddedSide) * PaddedSide * 4);
 	for (int32 Index = 0; Index < PaddedSide * PaddedSide; ++Index)
@@ -436,7 +434,7 @@ bool UAcWorldStreamer::StageWaterOwnershipResources(
 		ShorePlane[Index * 4] = ShoreBand[Index];
 		ShorePlane[Index * 4 + 1] = LandProximity[Index];
 		ShorePlane[Index * 4 + 2] = TypeWeight.IsValidIndex(Index) ? TypeWeight[Index] : 255;
-		ShorePlane[Index * 4 + 3] = MarshTint.IsValidIndex(Index) ? MarshTint[Index] : 0;
+		ShorePlane[Index * 4 + 3] = ImpassableDropOff.IsValidIndex(Index) ? ImpassableDropOff[Index] : 0;
 	}
 	UTexture2D* ShoreTexture = AcWorldStreamerPrivate::MakeControlTexture(
 		PaddedSide, ShorePlane.GetData(), 4, false);
@@ -471,6 +469,11 @@ bool UAcWorldStreamer::StageWaterOwnershipResources(
 	State.CandidateGeneration = Binding.CandidateGeneration;
 	State.StreamGeneration = Binding.StreamGeneration;
 	State.OwnerEpoch = Binding.OwnerEpoch;
+	// Reuse the shader's exact distance field for coastal tessellation. Open water needs none.
+	if (!ShorelineTexels.IsEmpty() && IsWaterTroughScanCompatible(Binding.GridSide))
+	{
+		State.SurfProximity = MoveTemp(LandProximity);
+	}
 	WaterCoverageValidityTextures.Add(Binding.BoundLandblock, CoverageTexture);
 	WaterRouteBoundaryTextures.Add(Binding.BoundLandblock, BoundaryTexture);
 	WaterShoreDistanceTextures.Add(Binding.BoundLandblock, ShoreTexture);
@@ -718,6 +721,11 @@ void UAcWorldStreamer::BuildWaterLandProximityPlane(
 {
 	const int32 M = FMath::Max(0, PaddedSide);
 	const int64 Count = static_cast<int64>(M) * M;
+	if (ShorelineTexels.IsEmpty())
+	{
+		OutPlane.Init(0, Count);
+		return;
+	}
 	OutPlane.SetNumUninitialized(Count);
 	const float Reach = static_cast<float>(WaterLandProximityReachTexels);
 	const float ReachSq = Reach * Reach;
@@ -761,7 +769,7 @@ void UAcWorldStreamer::BuildWaterLandProximityPlane(
 	}
 }
 
-bool UAcWorldStreamer::CollectWaterShorelineTexels(
+void UAcWorldStreamer::CollectWaterShorelineTexels(
 	const FAcWaterTerrainOwnershipBindingV1& Binding, TArray<FVector2f>& OutTexels) const
 {
 	OutTexels.Reset();
@@ -769,7 +777,7 @@ bool UAcWorldStreamer::CollectWaterShorelineTexels(
 	const float CellCm = WorldCellSizeM * 100.0f;
 	if (Dim <= 1 || CellCm <= 0.0f || !FindRenderTerrain(Binding.BoundLandblock))
 	{
-		return false;
+		return;
 	}
 	// Land weight (1 land, 0 water) on the 3x3-block vertex lattice: (3 * (Dim - 1) + 1) a side,
 	// the bound block in the middle. A missing neighbour record is land.
@@ -857,7 +865,6 @@ bool UAcWorldStreamer::CollectWaterShorelineTexels(
 			}
 		}
 	}
-	return true;
 }
 
 float UAcWorldStreamer::WaterMarshWeightForTerrainType(uint8 TerrainType)
@@ -1106,7 +1113,9 @@ bool UAcWorldStreamer::WriteWaterOwnershipMaterialState(
 		WaterCoverageValidityTextures.Find(Binding.BoundLandblock);
 	const TObjectPtr<UTexture2D>* Boundary =
 		WaterRouteBoundaryTextures.Find(Binding.BoundLandblock);
-	if (!Mid || !Coverage || !Coverage->Get() || !Boundary || !Boundary->Get())
+	const TObjectPtr<UTexture2D>* Shore =
+		WaterShoreDistanceTextures.Find(Binding.BoundLandblock);
+	if (!Mid || !Coverage || !Coverage->Get() || !Boundary || !Boundary->Get() || !Shore || !Shore->Get())
 	{
 		OutError = TEXT("water ownership material binding requires terrain MID and exact textures");
 		return false;
@@ -1127,6 +1136,7 @@ bool UAcWorldStreamer::WriteWaterOwnershipMaterialState(
 	}
 	Mid->SetTextureParameterValue(TEXT("WaterCoverageValidity"), Coverage->Get());
 	Mid->SetTextureParameterValue(TEXT("WaterRouteBoundary"), Boundary->Get());
+	Mid->SetTextureParameterValue(TEXT("WaterShoreDistance"), Shore->Get());
 	FLinearColor OwnershipScale;
 	FLinearColor OwnershipOffset;
 	ComputeWaterOwnershipUv(Binding, OwnershipScale, OwnershipOffset);
@@ -1219,8 +1229,9 @@ bool UAcWorldStreamer::IsWaterOwnershipDedicated(
 bool UAcWorldStreamer::GetWaterOwnershipTextures(
 	const FAcWaterTerrainOwnershipBindingV1& Binding,
 	UTexture2D*& OutCoverageValidity, UTexture2D*& OutRouteBoundary,
-	UTexture2D*& OutShoreDistance) const
+	UTexture2D*& OutShoreDistance, TConstArrayView<uint8>& OutSurfProximity) const
 {
+	OutSurfProximity = {};
 	OutCoverageValidity = nullptr;
 	OutRouteBoundary = nullptr;
 	OutShoreDistance = nullptr;
@@ -1231,6 +1242,7 @@ bool UAcWorldStreamer::GetWaterOwnershipTextures(
 	OutCoverageValidity = WaterCoverageValidityTextures.FindChecked(Binding.BoundLandblock).Get();
 	OutRouteBoundary = WaterRouteBoundaryTextures.FindChecked(Binding.BoundLandblock).Get();
 	OutShoreDistance = WaterShoreDistanceTextures.FindChecked(Binding.BoundLandblock).Get();
+	OutSurfProximity = WaterOwnershipResourceStates.FindChecked(Binding.BoundLandblock).SurfProximity;
 	return OutCoverageValidity != nullptr && OutRouteBoundary != nullptr &&
 		OutShoreDistance != nullptr;
 }

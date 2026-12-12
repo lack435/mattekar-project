@@ -2,14 +2,20 @@
 
 #include "AcAssetLibrary.h"
 #include "AcAuthoredPropPolicy.h"
+#include "AcBridgeLog.h"
+#include "AcBridgeReader.h"
 #include "AcBridgeSubsystem.h"
+#include "AcCore/AcPhysicsDat.h"
 #include "AcDarkVolume.h"
+#include "AcDatRoomSurface.h"
 #include "AcEffectsDomain.h"
 #include "AcFireComponent.h"
 #include "AcFixtureOwnLight.h"
 #include "AcGlowSphere.h"
 #include "AcParticleGlowCard.h"
 #include "AcParticles.h"
+#include "AcRuntimeMaterialBinding.h"
+#include "AcRuntimeTexture.h"
 #include "AcStaticParticles.h"
 #include "AcWorldPortalComponent.h"
 #include "AcWorldStreamer.h"
@@ -21,6 +27,8 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h"
+#include <filesystem>
+#include <vector>
 
 // Each glow card mesh's colour: its texture's mean, weighted by brightness and alpha, at full
 // value (measured from the DAT textures). Black is retail's darkness card. Unknown meshes are white.
@@ -38,6 +46,50 @@ static FLinearColor CardTint(uint32 GfxId)
 	case 0x01001A6F: return FLinearColor::Black;                            // darkness
 	default: return FLinearColor::White;
 	}
+}
+
+// A card's colour from its own mesh's texture in the session's DATs (AcGlowCard::MeasureTint), so a
+// card a custom DAT recolours or adds keeps its own colour (MATTEKAR-11: a warm card came out green).
+// The table above stands in when there are no DATs to read (the retail backend) or the mesh does not
+// decode. Each mesh is read once per DAT directory.
+static FLinearColor ReadCardTint(const UWorld* World, uint32 GfxId)
+{
+	const UAcBridgeSubsystem* Subsystem = World ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
+	const FAcBridgeReader* Reader = Subsystem ? Subsystem->GetReader() : nullptr;
+	const FString* Directory = Reader ? Reader->FindNativeDatDirectory() : nullptr;
+	if (!Directory || Directory->IsEmpty())
+	{
+		return CardTint(GfxId);
+	}
+	static FString MeasuredDirectory;
+	static TMap<uint32, FLinearColor> Measured;
+	if (MeasuredDirectory != *Directory)
+	{
+		MeasuredDirectory = *Directory;
+		Measured.Reset();
+	}
+	if (const FLinearColor* Known = Measured.Find(GfxId))
+	{
+		return *Known;
+	}
+	FLinearColor Tint = CardTint(GfxId);
+	const std::filesystem::path Portal(*(*Directory / TEXT("client_portal.dat")));
+	std::vector<uint8> Bytes;
+	AcCore::FDatGfxObjDrawing Drawing;
+	AcCore::FDatGfxObjSurfaceData Surfaces;
+	FAcRuntimeMaterialBindingData Binding;
+	FAcRuntimeTextureData Texture;
+	TArray<FColor> Texels;
+	if (AcDatRoom::ReadPortalRecord(Portal, GfxId, Bytes) &&
+		AcCore::DecodeDatGfxObjDrawing(Bytes.data(), Bytes.size(), Drawing, &Surfaces) && !Surfaces.Surfaces.empty() &&
+		AcDatRoom::LoadSurface(Portal, Surfaces.Surfaces.front(), Binding, Texture) && Binding.TextureSourceId &&
+		FAcRuntimeTexture::DecodeTexels(Texture, Texels) && AcGlowCard::MeasureTint(Texels, Tint))
+	{
+		UE_LOG(LogAcObjectMirror, Log, TEXT("Glow card 0x%08X: tint %s from its texture (table %s)"), GfxId, *Tint.ToString(),
+			*CardTint(GfxId).ToString());
+	}
+	Measured.Add(GfxId, Tint);
+	return Tint;
 }
 
 // Tuned live with the user in dungeons 02DF and 0117. The light lights the card's own corner, not
@@ -211,7 +263,7 @@ bool UAcGlowCardLightComponent::ReadCard()
 		[Assets](uint32 GfxId) { return Assets->GetParticleDrawPolicy(GfxId).FacingMode; });
 	const FAcEmitterSpec* Spec = Operation ? Source->Programs->EmitterInfos.Find(Operation->EmitterInfo) : nullptr;
 	if (!Spec) { return false; }
-	Tint = CardTint(Spec->GfxId);
+	Tint = ReadCardTint(GetWorld(), Spec->GfxId);
 	bDark = Tint == FLinearColor::Black;
 	if (!bDark && !bFixture && !bTowardCrater)
 	{

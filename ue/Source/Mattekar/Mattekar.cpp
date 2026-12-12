@@ -1,3 +1,4 @@
+#include "Dom/JsonObject.h"
 #include "DynamicRHI.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "HAL/IConsoleManager.h"
@@ -9,8 +10,13 @@
 #include "Misc/CoreDelegates.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "Misc/AutomationTest.h"
 #include "Modules/ModuleManager.h"
+#include "Policies/CondensedJsonPrintPolicy.h"
 #include "RHI.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogMattekarStartup, Log, All);
 
@@ -105,10 +111,104 @@ static bool IsPlainValue(const FString& Value, const int32 MaximumLength, Predic
 	return true;
 }
 
+// #7824: the adapter the RHI chose, for the crash event's gpu context.
+struct FCrashGpu
+{
+	FString Name;
+	FString DriverVersion;
+	FString InternalDriverVersion;
+	uint32 VendorId = 0;
+	uint32 DeviceId = 0;
+	FString Api;
+};
+
+static FCrashGpu ReadCrashGpu()
+{
+	FCrashGpu Gpu;
+	if (!GDynamicRHI || GUsingNullRHI)
+	{
+		return Gpu;
+	}
+	Gpu.Name = GRHIAdapterName.TrimStartAndEnd();
+	Gpu.InternalDriverVersion = GRHIAdapterInternalDriverVersion.TrimStartAndEnd();
+	Gpu.DriverVersion = GRHIAdapterUserDriverVersion.TrimStartAndEnd();
+	if (Gpu.DriverVersion.IsEmpty())
+	{
+		Gpu.DriverVersion = Gpu.InternalDriverVersion;
+	}
+	Gpu.VendorId = GRHIVendorId;
+	Gpu.DeviceId = GRHIDeviceId;
+	Gpu.Api = GDynamicRHI->GetName();
+	return Gpu;
+}
+
+// The "__sentry" crash game data, which Sentry merges into the crash event: the release and
+// channel when the host named them, and Sentry's gpu context plus a gpu.driver tag once the RHI
+// is up (the same fields a feedback report carries, AcFeedback::BuildEnvelope). Empty when there
+// is nothing to say.
+static FString BuildCrashSentryGameData(const FString& Version, const FString& Channel, const FCrashGpu& Gpu)
+{
+	const TSharedRef<FJsonObject> Event = MakeShared<FJsonObject>();
+	const TSharedRef<FJsonObject> Tags = MakeShared<FJsonObject>();
+	if (!Version.IsEmpty() && !Channel.IsEmpty())
+	{
+		Event->SetStringField(TEXT("release"), FString::Printf(TEXT("mattekar@%s"), *Version));
+		Event->SetStringField(TEXT("environment"), Channel);
+		Tags->SetStringField(TEXT("process"), TEXT("game"));
+		Tags->SetStringField(TEXT("channel"), Channel);
+	}
+	if (!Gpu.Name.IsEmpty() || !Gpu.DriverVersion.IsEmpty())
+	{
+		const TSharedRef<FJsonObject> Context = MakeShared<FJsonObject>();
+		if (!Gpu.Name.IsEmpty())
+		{
+			Context->SetStringField(TEXT("name"), Gpu.Name);
+		}
+		if (!Gpu.DriverVersion.IsEmpty())
+		{
+			Context->SetStringField(TEXT("version"), Gpu.DriverVersion);
+			Tags->SetStringField(TEXT("gpu.driver"), Gpu.DriverVersion);
+		}
+		if (!Gpu.InternalDriverVersion.IsEmpty() && Gpu.InternalDriverVersion != Gpu.DriverVersion)
+		{
+			Context->SetStringField(TEXT("internal_driver_version"), Gpu.InternalDriverVersion);
+		}
+		if (Gpu.VendorId != 0)
+		{
+			Context->SetStringField(TEXT("vendor_id"), FString::Printf(TEXT("0x%04x"), Gpu.VendorId));
+		}
+		if (Gpu.DeviceId != 0)
+		{
+			Context->SetStringField(TEXT("id"), FString::Printf(TEXT("0x%04x"), Gpu.DeviceId));
+		}
+		if (!Gpu.Api.IsEmpty())
+		{
+			Context->SetStringField(TEXT("api_type"), Gpu.Api);
+		}
+		const TSharedRef<FJsonObject> Contexts = MakeShared<FJsonObject>();
+		Contexts->SetObjectField(TEXT("gpu"), Context);
+		Event->SetObjectField(TEXT("contexts"), Contexts);
+	}
+	if (Event->Values.IsEmpty())
+	{
+		return FString();
+	}
+	if (!Tags->Values.IsEmpty())
+	{
+		Event->SetObjectField(TEXT("tags"), Tags);
+	}
+	FString Text;
+	const TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer =
+		TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Text);
+	FJsonSerializer::Serialize(Event, Writer);
+	return Text;
+}
+
 // Tags this session's crash reports with the release the host named (bridge/tools/crash_report.h
-// GameArguments): Sentry reads the "__sentry" game data as event attributes. A developer's run
-// has no release and stays untagged. Both values are validated, so they need no JSON escaping.
-static void TagCrashReportsWithRelease()
+// GameArguments) and, once the RHI is up, the graphics adapter and driver (#7824): Sentry reads
+// the "__sentry" game data as event attributes. A developer's run has no release and carries
+// only the adapter. Runs when the config is ready (no RHI yet) and again at module startup.
+static void TagCrashReports()
 {
 	FString Version;
 	FString Channel;
@@ -117,16 +217,19 @@ static void TagCrashReportsWithRelease()
 		!IsPlainValue(Version, 32, [](const TCHAR Character) { return FChar::IsDigit(Character) || Character == TEXT('.'); }) ||
 		!IsPlainValue(Channel, 16, [](const TCHAR Character) { return Character >= TEXT('a') && Character <= TEXT('z'); }))
 	{
-		return;
+		Version.Reset();
+		Channel.Reset();
 	}
-	FGenericCrashContext::SetGameData(TEXT("__sentry"), FString::Printf(
-		TEXT("{\"release\":\"mattekar@%s\",\"environment\":\"%s\",\"tags\":{\"process\":\"game\",\"channel\":\"%s\"}}"),
-		*Version, *Channel, *Channel));
+	const FString GameData = BuildCrashSentryGameData(Version, Channel, ReadCrashGpu());
+	if (!GameData.IsEmpty())
+	{
+		FGenericCrashContext::SetGameData(TEXT("__sentry"), GameData);
+	}
 }
 
 static void ApplyCrashReportPolicy()
 {
-	TagCrashReportsWithRelease();
+	TagCrashReports();
 	// The config is ready before [ConsoleVariables] is applied, so a later ini or console
 	// change to the force-dialog-off cvar re-runs the check.
 	static bool bWatchingForceDialogOff = false;
@@ -158,3 +261,48 @@ public:
 };
 
 IMPLEMENT_PRIMARY_GAME_MODULE(FMattekarGameModule, Mattekar, "Mattekar");
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMattekarCrashSentryGameDataTest,
+	"Mattekar.CrashReports.SentryGameData",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMattekarCrashSentryGameDataTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	FCrashGpu Gpu;
+	Gpu.Name = TEXT("NVIDIA GeForce \"RTX\" 5070");
+	Gpu.DriverVersion = TEXT("591.44");
+	Gpu.InternalDriverVersion = TEXT("32.0.15.9144");
+	Gpu.VendorId = 0x10DE;
+	Gpu.DeviceId = 0x2F04;
+	Gpu.Api = TEXT("D3D12");
+	TSharedPtr<FJsonObject> Event;
+	if (!TestTrue(TEXT("the game data is JSON"), FJsonSerializer::Deserialize(
+		TJsonReaderFactory<>::Create(BuildCrashSentryGameData(TEXT("1.4.2"), TEXT("beta"), Gpu)), Event) && Event.IsValid()))
+	{
+		return false;
+	}
+	TestEqual(TEXT("the release"), Event->GetStringField(TEXT("release")), FString(TEXT("mattekar@1.4.2")));
+	TestEqual(TEXT("the channel tag"), Event->GetObjectField(TEXT("tags"))->GetStringField(TEXT("channel")), FString(TEXT("beta")));
+	TestEqual(TEXT("the driver tag"), Event->GetObjectField(TEXT("tags"))->GetStringField(TEXT("gpu.driver")), FString(TEXT("591.44")));
+	const TSharedPtr<FJsonObject> Context = Event->GetObjectField(TEXT("contexts"))->GetObjectField(TEXT("gpu"));
+	TestEqual(TEXT("the adapter, quotes escaped"), Context->GetStringField(TEXT("name")), Gpu.Name);
+	TestEqual(TEXT("the driver as the gpu version"), Context->GetStringField(TEXT("version")), FString(TEXT("591.44")));
+	TestEqual(TEXT("the internal driver"), Context->GetStringField(TEXT("internal_driver_version")), FString(TEXT("32.0.15.9144")));
+	TestEqual(TEXT("the vendor id"), Context->GetStringField(TEXT("vendor_id")), FString(TEXT("0x10de")));
+	TestEqual(TEXT("the device id"), Context->GetStringField(TEXT("id")), FString(TEXT("0x2f04")));
+
+	// A developer's run: the adapter alone, no release.
+	if (TestTrue(TEXT("a developer run's data is JSON"), FJsonSerializer::Deserialize(
+		TJsonReaderFactory<>::Create(BuildCrashSentryGameData(FString(), FString(), Gpu)), Event) && Event.IsValid()))
+	{
+		TestFalse(TEXT("no release"), Event->HasField(TEXT("release")));
+		TestTrue(TEXT("still the gpu"), Event->GetObjectField(TEXT("contexts"))->HasField(TEXT("gpu")));
+	}
+	TestEqual(TEXT("before the RHI, with no release: nothing"), BuildCrashSentryGameData(FString(), FString(), FCrashGpu{}), FString());
+	return true;
+}
+
+#endif

@@ -97,6 +97,8 @@ def _default_export_workers() -> int:
 
 
 DEFAULT_EXPORT_WORKERS = _default_export_workers()
+# Leave headroom for slow disks and CPUs while bounding a stuck producer's wait.
+EXPORT_STEP_TIMEOUT_SECONDS = 60 * 60
 
 REQUIRED_DATS = (
     "client_portal.dat", "client_cell_1.dat",
@@ -538,6 +540,7 @@ def _execute_export_step(step, scratch_dir):
     command = list(step.command)
     priors = {}
     try:
+        print(f"[cookless] {step.label} resources: {process_speed.describe_export_resources(scratch_dir)}", flush=True)
         priors = _set_aside_outputs(step.outputs)
         previous = priors.get(step.previous_output, step.previous_output)
         if previous is not None and previous.is_file():
@@ -551,6 +554,8 @@ def _execute_export_step(step, scratch_dir):
         if not _run(step.label, command, task_timings):
             failure = f"exit code {task_timings[-1][2]}" if task_timings else "process failed before reporting an exit code"
             return failure, None, task_timings
+    except subprocess.TimeoutExpired as exc:
+        return f"timed out after {exc.timeout:g} seconds", None, task_timings
     except OSError as exc:
         return f"preparing or running the step: {type(exc).__name__}: {exc}", None, task_timings
     finally:
@@ -677,10 +682,16 @@ def _report_export_failure(label, failure, failure_lines):
     return False
 
 
-def _run(label, cmd, timings):
+def _run(label, cmd, timings, *, export_step=True):
     print(f"[cookless] === {label} ===", flush=True)
     start = time.monotonic()
-    returncode = process_speed.run_process(cmd, cwd=str(REPO))
+    timeout = EXPORT_STEP_TIMEOUT_SECONDS if export_step else None
+    try:
+        returncode = process_speed.run_process(cmd, cwd=str(REPO), timeout=timeout)
+    except subprocess.TimeoutExpired:
+        elapsed = time.monotonic() - start
+        print(f"[cookless] {label}: {elapsed:6.1f}s (timed out)", flush=True)
+        raise
     elapsed = time.monotonic() - start
     timings.append((label, elapsed, returncode))
     print(f"[cookless] {label}: {elapsed:6.1f}s (exit {returncode})", flush=True)
@@ -698,7 +709,7 @@ def validate(dat, stage):
 def build_game(timings):
     cmd = [sys.executable, "-B", str(REPO / "tools" / "run_ubt.py"),
            "Mattekar", "Win64", "Development", f"-project={UPROJECT}", "-WaitMutex"]
-    return _run("build Development game (Mattekar)", cmd, timings)
+    return _run("build Development game (Mattekar)", cmd, timings, export_step=False)
 
 
 def _export_from(dat, timings, *, use_cache, max_workers, select_steps=None, failure_lines=None,
@@ -736,7 +747,7 @@ def do_export(dat, timings, *, use_cache=True, max_workers=DEFAULT_EXPORT_WORKER
         try:
             if not _run("build datpipe", ["dotnet", "build", str(REPO / "datpipe"), "-c", "Release"], timings):
                 return _report_export_failure("build datpipe", f"exit code {timings[-1][2]}", failure_lines)
-        except OSError as exc:
+        except (OSError, subprocess.TimeoutExpired) as exc:
             return _report_export_failure("build datpipe", exc, failure_lines)
     try:
         CONTENT_ACASSETS.mkdir(parents=True, exist_ok=True)
@@ -1038,9 +1049,9 @@ def prune_retired_loose_paths(loose_root: Path, retired=RETIRED_LOOSE_PATHS) -> 
             continue
         try:
             if path.is_dir():
-                shutil.rmtree(path)
+                activation.remove_tree(path)
             else:
-                path.unlink()
+                activation.remove_name(path)
         except OSError as exc:
             print(f"[cookless] WARNING: could not remove retired {name}: {exc}")
             continue

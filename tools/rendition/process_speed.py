@@ -9,8 +9,13 @@ player's machine with the bundled embeddable Python.
 """
 from __future__ import annotations
 
+from contextlib import suppress
 import os
+import shutil
 import subprocess
+import tempfile
+
+from tools import commit_charge
 
 _PROCESS_POWER_THROTTLING = 4  # PROCESS_INFORMATION_CLASS ProcessPowerThrottling
 _PROCESS_SET_INFORMATION = 0x0200
@@ -53,8 +58,39 @@ def run_at_full_speed(pid: int | None = None) -> bool:
             kernel32.CloseHandle(handle)
 
 
-def run_process(command, cwd) -> int:
+def describe_export_resources(cache_dir) -> str:
+    def free_space(path):
+        try:
+            return f"{shutil.disk_usage(path).free / (1 << 30):.2f} GiB"
+        except OSError:
+            return "unavailable"
+
+    memory = commit_charge.available_memory()
+    ram = f"{memory.physical_bytes / (1 << 30):.2f} GiB" if memory else "unavailable"
+    commit = f"{memory.commit_bytes / (1 << 30):.2f} GiB" if memory else "unavailable"
+    try:
+        # Match the Windows child process's temp path even when Python falls back to a writable drive.
+        temp = (os.environ.get("TMP") or os.environ.get("TEMP")) if os.name == "nt" else None
+        temp_free = free_space(temp or tempfile.gettempdir())
+    except OSError:
+        temp_free = "unavailable"
+    return (f"available RAM {ram}, commit headroom {commit}, "
+            f"cache drive free {free_space(cache_dir)}, temp drive free {temp_free}")
+
+
+def run_process(command, cwd, *, timeout=None) -> int:
     """Run `command` to completion at full speed and return its exit code."""
     with subprocess.Popen(command, cwd=cwd) as process:
         run_at_full_speed(process.pid)
-        return process.wait()
+        try:
+            return process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            if os.name == "nt":
+                # A child can leave descendants holding the processor's log pipes open.
+                with suppress(OSError, subprocess.TimeoutExpired):
+                    subprocess.run(
+                        ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                        creationflags=subprocess.CREATE_NO_WINDOW, timeout=10)
+            process.kill()
+            raise

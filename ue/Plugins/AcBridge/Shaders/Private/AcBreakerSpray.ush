@@ -1,0 +1,89 @@
+#pragma once
+
+#include "/Plugin/AcBridge/Private/AcCoastalSurf.ush"
+
+// Four coincident corners in the break band. Reconstruct a parcel from its
+// launch time every frame so streaming a tile never restarts the spray.
+float3 AcBreakerSpray(FWSVector2 RestXY, float2 SiteUV, float2 Corner, float2 Inward,
+	float G, float Gate, float Time, float2 Wind, float3 FromCamera, out float4 Parcel)
+{
+	Parcel = 0.0;
+	Gate *= 1.0 - smoothstep(4800.0, 9600.0, length(FromCamera));
+	[branch] if (Gate <= 0.001)
+	{
+		return 0.0;
+	}
+	float Breeze = smoothstep(0.35, 1.0, length(Wind));
+	FAcBreaker Wave = AcCoastalBreaker(RestXY, G, Inward, Time, Breeze);
+	float3 Seed = AcHash33(float3(SiteUV * 22083.0, Wave.Cycle));
+	float3 Toss = AcHash33(Seed * 271.0);
+	float Release = lerp(-0.51, 0.20, Seed.x);
+	float T = Wave.Age - Release;
+	float Mist = step(0.58, Seed.y);
+	float Life = lerp(0.43, 0.81, Toss.y) + 0.08 * Mist;
+	float Age = T / Life;
+	[branch] if (Age <= 0.0 || Age >= 1.0)
+	{
+		return 0.0;
+	}
+
+	// The lip travels shoreward at 2.5 m/s before release. Drops carry
+	// momentum over the top, while entrained mist slows and takes the wind.
+	float Fall = smoothstep(-0.44, 0.22, Release);
+	float Curl = lerp(0.55, 1.0, Wave.BreakStrength);
+	float Launch = 36.0 * (1.0 - G) - Wave.Impact + 2.5 * Release
+		+ 0.26 + (1.10 + 0.26 * Fall) * Wave.Energy * Curl;
+	float Height = (1.19 - 0.73 * Fall) * Wave.Energy;
+	float Speed = lerp(1.65, 3.85, Seed.z) * Wave.Energy * (1.0 - Mist * 0.40);
+	float Travel = T * (1.0 - 0.31 * Mist * Age);
+	float2 Tangent = float2(-Inward.y, Inward.x);
+	float Forward = lerp(2.35, 4.85, Toss.x);
+	float2 Position = Inward * (Launch + Forward * Travel)
+		+ Tangent * ((Toss.z - 0.5) * 1.9 * T) + Wind * (0.28 + Mist) * T * T;
+	float Z = Height + Speed * Travel - lerp(4.905, 2.31, Mist) * T * T;
+	float Size = lerp(0.22 + 0.61 * Age, 0.42 + 1.21 * Age, Mist) * (0.73 + Toss.x * 0.57);
+	// Stretch wisps along their projected launch direction so their bases
+	// stay close to the tumbling water as the tops separate.
+	float3 Jet = float3(Inward * (Forward - 2.5) + Wind * T, Speed);
+	float2 Axis = float2(dot(View.ViewRight, Jet), dot(View.ViewUp, Jet));
+	Axis *= rsqrt(max(0.001, dot(Axis, Axis)));
+	float2 Offset = (Corner - 0.5) * Size;
+	Offset = lerp(Offset, Axis * Offset.y * 1.18 + float2(Axis.y, -Axis.x) * Offset.x * 0.76, Mist);
+	float Fade = smoothstep(0.0, 0.12, Age) * (1.0 - smoothstep(0.34, 1.0, Age));
+	float3 Centre = float3(Position, Z) * 100.0;
+	Fade *= smoothstep(60.0, 195.0, length(FromCamera + Centre));
+	Parcel = float4(Seed.z, Mist, Age, Fade * Gate * Wave.Energy * Wave.BreakStrength);
+	return Centre + 100.0 * (View.ViewRight * Offset.x + View.ViewUp * Offset.y);
+}
+
+float AcSprayNoise(float2 XY, float Seed)
+{
+	float2 P = floor(XY);
+	float2 F = smoothstep(0.0, 1.0, frac(XY));
+	return lerp(lerp(AcHash13(float3(P, Seed)), AcHash13(float3(P + float2(1, 0), Seed)), F.x),
+		lerp(AcHash13(float3(P + float2(0, 1), Seed)), AcHash13(float3(P + 1, Seed)), F.x), F.y);
+}
+
+float AcSprayOpacity(float2 UV, float4 Parcel)
+{
+	float Seed = Parcel.x * 113.0;
+	float Age = Parcel.z;
+	float2 P = UV - 0.5;
+	float Mask = saturate(1.0 - 4.0 * dot(P, P));
+	[branch] if (Parcel.y > 0.5)
+	{
+		float2 Drift = float2(Seed * 0.31, -Age * 1.2);
+		float Wisp = AcSprayNoise(UV * float2(10.0, 3.5) + Drift, Seed);
+		float Detail = AcSprayNoise(UV * float2(35.0, 23.0) - Drift, Seed);
+		return Parcel.w * Mask * 0.34 * smoothstep(0.36, 0.79, 0.57 * Wisp + 0.43 * Detail);
+	}
+	// Scattered glints in each expanding parcel. Filter subpixel drops at distance.
+	float2 Grid = UV * 13.0;
+	float3 Drop = AcHash33(float3(floor(Grid), Seed));
+	float2 Delta = frac(Grid) - 0.5 - 0.76 * (Drop.xy - 0.5);
+	Delta.y *= 0.64 + 0.35 * Age;
+	float Radius = lerp(0.028, 0.129, Drop.z * Drop.z) * (1.0 - Age * 0.52);
+	float Blur = clamp(fwidth(Grid.x) * 0.52, 0.035, 0.40);
+	float Glint = 1.0 - smoothstep(Radius - Blur, Radius + Blur, length(Delta));
+	return Parcel.w * saturate(Mask * 2.1) * Glint * saturate(Radius / Blur);
+}

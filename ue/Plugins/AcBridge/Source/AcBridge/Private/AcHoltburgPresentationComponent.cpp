@@ -1,5 +1,4 @@
 #include "AcHoltburgPresentationComponent.h"
-#include "AcWorldSet.h"
 #include "AcInstancedLod.h"
 #include "AcPrefabLightSlots.h"
 #include "AcTownDecorationAssets.h"
@@ -69,8 +68,9 @@ UAcHoltburgPresentationComponent::UAcHoltburgPresentationComponent()
 
 void UAcHoltburgPresentationComponent::Attach(UStaticMeshComponent& SourceMesh, uint32 ModelOrShapeId, bool bExterior, uint32 FullCellId)
 {
-	// Saved architecture, dressing and torch transforms are prefab-local.
-	if (!AcWorldSet::IsRetailWorld() || (bExterior && ModelOrShapeId != 0x01000C17) ||
+	// Saved architecture, dressing and torch transforms are prefab-local. The callers admit a custom
+	// world's shell or room Environment identical to retail (#7845).
+	if ((bExterior && ModelOrShapeId != 0x01000C17) ||
 		(!bExterior && (ModelOrShapeId < 0x034E0000 || ModelOrShapeId > 0x034E0018)))
 	{
 		return;

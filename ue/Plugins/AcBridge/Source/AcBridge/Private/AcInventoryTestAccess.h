@@ -17,6 +17,7 @@
 #include "AcInventoryRetailSurface.h"
 #include "AcInventoryWidget.h"
 #include "AcMagicDomain.h"
+#include "AcNativeCommerceCommands.h"
 #include "AcUiInventoryModel.h"
 #include "AcUiWindowManager.h"
 #include "AcVendorWidget.h"
@@ -175,8 +176,24 @@ struct FAcInventoryDomainTestAccess
 		Domain.SettingsModelForTesting = Settings;
 		Domain.GameplayOptionSinkForTesting = MoveTemp(Sink);
 	}
+	/** The domain takes the native backend's vendor path: its commits go to Sent, with the stage revision each names. */
+	static void ConnectNativeVendorSink(UAcInventoryDomain& Domain,
+		TArray<TPair<FAcInventoryOperationRequest, uint64>>& Sent)
+	{
+		Domain.NativeVendorSinkForTesting = [&Sent](const FAcInventoryOperationRequest& Request, uint64 StageRevision)
+		{
+			Sent.Emplace(Request, StageRevision);
+			return true;
+		};
+	}
+	/** The native session's shared stage, as RefreshNativeVendorStage adopts it each frame. */
+	static void AdoptNativeVendorStage(UAcInventoryDomain& Domain, const FAcNativeVendorStageView& Stage)
+	{
+		Domain.AdoptNativeVendorStage(Stage);
+	}
 	static void Disconnect(UAcInventoryDomain& Domain)
 	{
+		Domain.NativeVendorSinkForTesting = nullptr;
 		Domain.SettingsModelForTesting = nullptr;
 		Domain.HousingDomainForTesting = nullptr;
 		Domain.WorldTooltipForTesting = nullptr;

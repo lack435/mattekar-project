@@ -600,8 +600,9 @@ public:
 	 */
 	const UAcMagicModel* GetMagicModel() const;
 	const UAcCharacterModel* GetCharacterModel() const;
-	/** A spell's icon; bReversed its Reversed (red) fill (#2334). */
-	UTexture2D* ResolveSpellIcon(uint32 IconId, bool bReversed = false) const;
+	/** A spell's icon; for a Reversed spell without the red fill, OutReversedRim its red rim (#7821). */
+	UTexture2D* ResolveSpellIcon(uint32 IconId, bool bReversed = false,
+		class UMaterialInterface** OutReversedRim = nullptr) const;
 	/**
 	 * Item art may resolve differently now: an icon finished loading, a runtime icon build committed, or the
 	 * Interface Art rendition or catalog changed. Every item slot outside the windows this domain refreshes itself
@@ -1309,6 +1310,8 @@ private:
 #if WITH_DEV_AUTOMATION_TESTS
 	/** A window test's stand-in for the bridge's operation mailbox (SubmitOperation sends here). */
 	TFunction<bool(const struct FAcInventoryOperationRequest&)> OperationSinkForTesting;
+	/** A test's stand-in for the native session's vendor request: a commit takes the native path and sends here. */
+	TFunction<bool(const struct FAcInventoryOperationRequest&, uint64 StageRevision)> NativeVendorSinkForTesting;
 	/** A test's stand-in for the settings domain's option request (RequestGameplayOption goes here). */
 	TFunction<bool(FName, bool)> GameplayOptionSinkForTesting;
 #endif

@@ -38,6 +38,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "UObject/Package.h"
+#include "UObject/ObjectKey.h"
 #include "UObject/StrongObjectPtr.h"
 #include "HAL/IConsoleManager.h"
 #include "Rendering/DrawElements.h"
@@ -63,6 +64,31 @@ static TAutoConsoleVariable<int32> CVarNameplateBackground(
 	TEXT("keylined health bar with no plate; 1 draws #2340's dark plate behind them, as before, for a comparison. Not a ")
 	TEXT("player setting."),
 	ECVF_Default);
+
+#if !UE_BUILD_SHIPPING
+static TAutoConsoleVariable<float> CVarNameplateEffectIconPreview(
+	TEXT("ac.NameplateEffectIconPreview"), -1.0f,
+	TEXT("Diagnostic preview of the estimated effects' icon size (#7818), for captures, never saved. Below 0 (the ")
+	TEXT("default) follows Settings > Interface; a percent (75 to 200) draws them that size and shows My Casts while ")
+	TEXT("Estimated Effects is Off."),
+	ECVF_Default);
+#endif
+
+/** #7818: the icon-size preview, in percent, the console asks for, if any (never in shipping builds). */
+static bool AcEffectIconPreview(float& OutPercent)
+{
+#if UE_BUILD_SHIPPING
+	return false;
+#else
+	const float Preview = CVarNameplateEffectIconPreview.GetValueOnGameThread();
+	if (!FMath::IsFinite(Preview) || Preview < 0.0f)
+	{
+		return false;
+	}
+	OutPercent = Preview;
+	return true;
+#endif
+}
 
 /** What the domain remembers between frames. */
 struct FAcNameplateMemory
@@ -90,6 +116,8 @@ struct FAcNameplateMemory
 	bool bOwnFactorRead = false;
 	/** #2345: each spell icon's greyed instance (the drain's spent band), kept across paints. */
 	TMap<uint64, TStrongObjectPtr<UMaterialInstanceDynamic>> GreyIcons;
+	/** #7821: each Reversed rim's greyed copy (the spent band's), kept across paints. */
+	TMap<FObjectKey, TStrongObjectPtr<UMaterialInstanceDynamic>> GreyRims;
 	/** #2345: each plate's estimated-effects row at the last paint, in Slate's absolute space (the tooltip's hover). */
 	TArray<TPair<uint32, FSlateRect>> RowHits;
 };
@@ -117,10 +145,11 @@ static UMaterialInterface* AcNameplateDesaturateMaterial()
 }
 
 /** #2345: the "+N" font: the badge face, outlined like the name. */
-static FSlateFontInfo AcNameplateMoreFont(float Opacity)
+/** The "+N" after the icons; Scale (#7818) grows it with the player's Effect Icon Size. */
+static FSlateFontInfo AcNameplateMoreFont(float Opacity, float Scale)
 {
 	FSlateFontInfo Font = AcTextStyle::Font(AcTextStyle::EAcTextRole::Badge, AcTextStyle::EAcTextSurface::Hud,
-		GMoreFontSize);
+		FMath::Max(1, FMath::RoundToInt32(static_cast<float>(GMoreFontSize) * Scale)));
 	Font.OutlineSettings.OutlineSize = 1;
 	Font.OutlineSettings.OutlineColor = FLinearColor(0.0f, 0.0f, 0.0f, 0.9f * Opacity);
 	return Font;
@@ -525,10 +554,32 @@ void UAcNameplateDomain::BuildPlates(const FAcFrameContextV2& Ctx, const TSet<in
 }
 
 /**
- * #2345: one plate's estimated-effects row: each icon in a dark keyline, its spent share (time gone over the spell's
+ * #2345: one plate's estimated-effects row: each icon with no backdrop, its spent share (time gone over the spell's
  * duration) from the top in greys through the kit's desaturate material, as an effect pin drains (#2408, #2486), the
  * rest in colour; then the "+N". The row's rect is kept for the world tooltip's hover.
  */
+/** #7821: Rim (a Reversed spell's red rim) in greys, for a drain's spent band; null when it is not an instance. */
+static UMaterialInstanceDynamic* AcNameplateGreyRim(FAcNameplateMemory& Memory, UMaterialInterface& Rim)
+{
+	UMaterialInstance* const Source = Cast<UMaterialInstance>(&Rim);
+	if (!Source)
+	{
+		return nullptr;
+	}
+	TStrongObjectPtr<UMaterialInstanceDynamic>& Instance = Memory.GreyRims.FindOrAdd(FObjectKey(&Rim));
+	if (!Instance.IsValid())
+	{
+		Instance.Reset(UMaterialInstanceDynamic::Create(Source->Parent, GetTransientPackage()));
+		if (Instance.IsValid())
+		{
+			Instance->CopyParameterOverrides(Source);
+			Instance->SetScalarParameterValue(TEXT("Desaturation"), AcUiKitMetrics::ItemSlotDesaturation);
+			Instance->SetScalarParameterValue(TEXT("Shade"), AcUiKitMetrics::ItemSlotDesaturatedShade);
+		}
+	}
+	return Instance.Get();
+}
+
 static void AcPaintEstimateIcons(FAcNameplateMemory& Memory, UAcActionBarDomain* ActionBar, const FGeometry& Geometry,
 	FSlateWindowElementList& OutDrawElements, int32 LayerId, const FVector2f& TopLeft,
 	const AcNameplates::FPlateShape& Shape, const FAcNameplateDraw& Plate, const FText& More, float Opacity)
@@ -558,38 +609,57 @@ static void AcPaintEstimateIcons(FAcNameplateMemory& Memory, UAcActionBarDomain*
 		// #2345 S2: an observed estimate (a guess from a spell effect) is dimmed against the player's own casts.
 		const float IconOpacity = Icon.bObserved ? Opacity * GObservedIconOpacity : Opacity;
 		const FLinearColor Tint(1.0f, 1.0f, 1.0f, IconOpacity);
-		// The keyline: the bar's dark ring, so an icon reads over bright and dark ground alike.
-		FSlateDrawElement::MakeBox(OutDrawElements, LayerId, PaintRect(Rect.Left - 1.0f, Rect.Top - 1.0f, Rect.Width + 2.0f,
-			Rect.Height + 2.0f), White, ESlateDrawEffect::None, FLinearColor(0.0f, 0.0f, 0.0f, GKeylineAlpha * IconOpacity));
-		UTexture2D* Texture = ActionBar && Icon.IconId != 0u ? ActionBar->ResolveSpellIcon(Icon.IconId, Icon.bReversed)
-			: nullptr;
+		// No backdrop: the remastered art is drawn on transparency, and a box behind it showed as a black square.
+		bool bReversedFill = false;
+		UTexture2D* Texture = ActionBar && Icon.IconId != 0u
+			? ActionBar->ResolveSpellIcon(Icon.IconId, Icon.bReversed, &bReversedFill) : nullptr;
 		if (!Texture)
 		{
 			// Not resident yet (or no icon): the well, so the count still reads.
 			FLinearColor Well = AcTextStyle::PanelInset();
 			Well.A *= IconOpacity;
-			FSlateDrawElement::MakeBox(OutDrawElements, LayerId + 1, PaintRect(Rect.Left, Rect.Top, Rect.Width, Rect.Height),
+			FSlateDrawElement::MakeBox(OutDrawElements, LayerId + 2, PaintRect(Rect.Left, Rect.Top, Rect.Width, Rect.Height),
 				White, ESlateDrawEffect::None, Well);
 			continue;
 		}
-		FSlateBrush Colour;
-		Colour.SetResourceObject(Texture);
-		Colour.ImageSize = FVector2D(Rect.Width, Rect.Height);
-		Colour.DrawAs = ESlateBrushDrawType::Image;
+		// #7821: a Reversed spell's icon without the red fill wears the red rim, under the icon on its own layer,
+		// ReversedRimScale times the icon and centred on it, so the rim is not cut at the icon's edge.
+		UMaterialInterface* const Rim = Icon.bReversed && !bReversedFill ? ActionBar->ResolveSpellIconRim(*Texture) : nullptr;
+		const float Margin = Rim ? 0.5f * (AcSpellIconArt::ReversedRimScale - 1.0f) * Rect.Width : 0.0f;
+		const auto DrawLayers = [&](UObject* Art, UObject* RimArt)
+		{
+			if (RimArt)
+			{
+				FSlateBrush RimBrush;
+				RimBrush.SetResourceObject(RimArt);
+				RimBrush.ImageSize = FVector2D(Rect.Width + 2.0f * Margin, Rect.Height + 2.0f * Margin);
+				RimBrush.DrawAs = ESlateBrushDrawType::Image;
+				FSlateDrawElement::MakeBox(OutDrawElements, LayerId + 1, PaintRect(Rect.Left - Margin, Rect.Top - Margin,
+					Rect.Width + 2.0f * Margin, Rect.Height + 2.0f * Margin), &RimBrush, ESlateDrawEffect::None, Tint);
+			}
+			FSlateBrush Brush;
+			Brush.SetResourceObject(Art);
+			Brush.ImageSize = FVector2D(Rect.Width, Rect.Height);
+			Brush.DrawAs = ESlateBrushDrawType::Image;
+			FSlateDrawElement::MakeBox(OutDrawElements, LayerId + 2, PaintRect(Rect.Left, Rect.Top, Rect.Width, Rect.Height),
+				&Brush, ESlateDrawEffect::None, Tint);
+		};
+		// The drain: the remaining band in colour, the spent band in greys. Each band reaches over the rim's margin on
+		// its outer sides, so the rim takes its band's colour or grey with the icon.
 		const float Spent = FMath::RoundToFloat(Rect.Height * (1.0f - FMath::Clamp(Icon.Fill, 0.0f, 1.0f)));
 		if (Rect.Height - Spent > 0.0f)
 		{
-			OutDrawElements.PushClip(FSlateClippingZone(PaintRect(Rect.Left, Rect.Top + Spent, Rect.Width,
-				Rect.Height - Spent)));
-			FSlateDrawElement::MakeBox(OutDrawElements, LayerId + 1, PaintRect(Rect.Left, Rect.Top, Rect.Width, Rect.Height),
-				&Colour, ESlateDrawEffect::None, Tint);
+			OutDrawElements.PushClip(FSlateClippingZone(PaintRect(Rect.Left - Margin, Rect.Top + Spent,
+				Rect.Width + 2.0f * Margin, Rect.Height - Spent + Margin)));
+			DrawLayers(Texture, Rim);
 			OutDrawElements.PopClip();
 		}
 		if (Spent <= 0.0f)
 		{
 			continue;
 		}
-		OutDrawElements.PushClip(FSlateClippingZone(PaintRect(Rect.Left, Rect.Top, Rect.Width, Spent)));
+		OutDrawElements.PushClip(FSlateClippingZone(PaintRect(Rect.Left - Margin, Rect.Top - Margin,
+			Rect.Width + 2.0f * Margin, Spent + Margin)));
 		UMaterialInstanceDynamic* Grey = nullptr;
 		if (Desaturate)
 		{
@@ -612,28 +682,25 @@ static void AcPaintEstimateIcons(FAcNameplateMemory& Memory, UAcActionBarDomain*
 		}
 		if (Grey)
 		{
-			FSlateBrush GreyBrush;
-			GreyBrush.SetResourceObject(Grey);
-			GreyBrush.ImageSize = FVector2D(Rect.Width, Rect.Height);
-			GreyBrush.DrawAs = ESlateBrushDrawType::Image;
-			FSlateDrawElement::MakeBox(OutDrawElements, LayerId + 1, PaintRect(Rect.Left, Rect.Top, Rect.Width, Rect.Height),
-				&GreyBrush, ESlateDrawEffect::None, Tint);
+			DrawLayers(Grey, Rim ? AcNameplateGreyRim(Memory, *Rim) : nullptr);
 		}
 		else
 		{
 			// No material: the art under a scrim, as a cooldown's.
-			FSlateDrawElement::MakeBox(OutDrawElements, LayerId + 1, PaintRect(Rect.Left, Rect.Top, Rect.Width, Rect.Height),
-				&Colour, ESlateDrawEffect::None, Tint);
-			FSlateDrawElement::MakeBox(OutDrawElements, LayerId + 2, PaintRect(Rect.Left, Rect.Top, Rect.Width, Spent), White,
-				ESlateDrawEffect::None, FLinearColor(0.0f, 0.0f, 0.0f, 0.55f * IconOpacity));
+			DrawLayers(Texture, Rim);
+			FSlateDrawElement::MakeBox(OutDrawElements, LayerId + 3, PaintRect(Rect.Left - Margin, Rect.Top - Margin,
+				Rect.Width + 2.0f * Margin, Spent + Margin), White, ESlateDrawEffect::None,
+				FLinearColor(0.0f, 0.0f, 0.0f, 0.55f * IconOpacity));
 		}
 		OutDrawElements.PopClip();
 	}
 	if (Shape.bMore && !More.IsEmpty())
 	{
 		Extend(Shape.More);
-		FSlateDrawElement::MakeText(OutDrawElements, LayerId + 2, PaintRect(Shape.More.Left, Shape.More.Top,
-			Shape.More.Width, Shape.More.Height), More, AcNameplateMoreFont(Opacity), ESlateDrawEffect::None,
+		// #7818: the "+N" as the layout measured it, at the icons' scale.
+		const float MoreScale = Shape.Icons.IsEmpty() ? 1.0f : Shape.Icons[0].Width / AcNameplates::IconSize;
+		FSlateDrawElement::MakeText(OutDrawElements, LayerId + 3, PaintRect(Shape.More.Left, Shape.More.Top,
+			Shape.More.Width, Shape.More.Height), More, AcNameplateMoreFont(Opacity, MoreScale), ESlateDrawEffect::None,
 			FLinearColor(AcTextStyle::Text().R, AcTextStyle::Text().G, AcTextStyle::Text().B, Opacity));
 	}
 	if (Row.Left <= Row.Right)
@@ -676,6 +743,13 @@ int32 UAcNameplateDomain::PaintPlates(const FGeometry& Geometry, FSlateWindowEle
 	const FSlateFontInfo MeasureFont = NameFont(!bBackground, 1.0f);
 	const FLinearColor Ground = AcTextStyle::Panel();
 	const FLinearColor Track = AcTextStyle::PanelInset();
+	const UMattekarPlayerSettings* PlayerSettings = UMattekarPlayerSettings::Get();
+	float IconPercent = PlayerSettings ? PlayerSettings->GetNameplateEffectIconSize()
+		: FMattekarLocalSettingsValues::DefaultNameplateEffectIconSize;
+	AcEffectIconPreview(IconPercent);
+	const float IconSize = AcNameplates::EffectIconSize(IconPercent);
+	// The "+N" grows with the icons it counts.
+	const float MoreScale = IconSize / AcNameplates::IconSize;
 
 	// Pass 1: each plate's true place on screen (over its head), nearest first.
 	struct FOnScreen
@@ -717,9 +791,9 @@ int32 UAcNameplateDomain::PaintPlates(const FGeometry& Geometry, FSlateWindowEle
 			{
 				Item.More = FText::Format(NSLOCTEXT("MattekarNameplates", "MoreEstimates", "+{0}"),
 					FText::AsNumber(Plate.MoreEstimates));
-				MoreSize = UE::Slate::CastToVector2f(Measure->Measure(Item.More, AcNameplateMoreFont(1.0f)));
+				MoreSize = UE::Slate::CastToVector2f(Measure->Measure(Item.More, AcNameplateMoreFont(1.0f, MoreScale)));
 			}
-			AcNameplates::AddIconRow(Item.Shape, Plate.EstimateIcons.Num(), MoreSize.X, MoreSize.Y);
+			AcNameplates::AddIconRow(Item.Shape, Plate.EstimateIcons.Num(), MoreSize.X, MoreSize.Y, IconSize);
 		}
 		const FVector2f PlateSize(Item.Shape.Width, Item.Shape.Height);
 		const FVector2f Anchor = UE::Slate::CastToVector2f(HeadPixels) * PixelToLocal;
@@ -807,7 +881,7 @@ int32 UAcNameplateDomain::PaintPlates(const FGeometry& Geometry, FSlateWindowEle
 				Item.More, Opacity);
 		}
 	}
-	return LayerId + 6;
+	return LayerId + 7;
 }
 
 FSlateFontInfo UAcNameplateDomain::NameFont(bool bOutlined, float Opacity)
@@ -855,7 +929,9 @@ void UAcNameplateDomain::TeardownOverlay()
 bool UAcNameplateDomain::AreEstimatesWanted()
 {
 	const UMattekarPlayerSettings* Settings = UMattekarPlayerSettings::Get();
-	return Settings && Settings->GetNameplateEstimatedEffects() != EAcNameplateEstimatedEffects::Off;
+	float Preview = 0.0f;
+	return AcEffectIconPreview(Preview) ||
+		(Settings && Settings->GetNameplateEstimatedEffects() != EAcNameplateEstimatedEffects::Off);
 }
 
 bool UAcNameplateDomain::AreObservedWanted()

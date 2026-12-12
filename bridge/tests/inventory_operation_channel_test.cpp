@@ -44,7 +44,7 @@ static int CheckHookPlacementCompletion(AcInventoryExtension& ext)
     return 0;
 }
 
-int main()
+static int CheckSequenceAndResultRing(AcInventoryExtension& ext)
 {
     if (AcBridge_InventorySeqNext(0u) != 1u) return 1;
     if (AcBridge_InventorySeqNext(UINT32_MAX) != 1u) return 2;
@@ -60,9 +60,6 @@ int main()
         AcInventoryOperationResultSlot(1u)) return 6;
     if (AcBridge_InventorySeqDistance(oldest, UINT32_MAX) + 1u != 63u) return 7;
 
-    // The extension is 1.77 MiB, larger than the default Windows test-process
-    // stack. Keep the ABI-sized fixture in static storage.
-    static AcInventoryExtension ext{};
     ext.mailbox.terminal_ack_seq = oldest - 1u;
     ext.results.oldest_retained_seq = oldest;
     ext.results.result_publish_seq = UINT32_MAX;
@@ -111,7 +108,11 @@ int main()
     if (ext.mailbox.dispatch_state != AC_INVENTORY_DISPATCH_TERMINAL) return 13;
     if (ext.mailbox.terminal_result_seq != 1u) return 14;
     if (ext.results.result_publish_seq != 1u) return 15;
+    return 0;
+}
 
+static int CheckReconciliationAndResolution(AcInventoryExtension& ext)
+{
     // P2 reconciliation never treats a generation bump alone as an exact move.
     memset(&ext, 0, sizeof(ext));
     ext.inventory.header.node_count = 2u;
@@ -208,7 +209,11 @@ int main()
     resolution = AcInventoryOperationResolveDispatch(
         AC_INVENTORY_ACTION_EQUIP_AUTOMATIC, dispatchScan);
     if (resolution.state != AC_INVENTORY_OPERATION_NONE) return 34;
+    return 0;
+}
 
+static int CheckNativeFailuresAndTerminalDelivery(AcInventoryExtension& ext)
+{
     // A bounded failure ring preserves an active source rejection even when a
     // later unrelated notice arrives before the next bridge tick.
     uint32_t failures[AC_INVENTORY_NATIVE_FAILURE_MAX]{};
@@ -314,7 +319,11 @@ int main()
         ext.mailbox.terminal_result_seq != 10u ||
         ext.mailbox.terminal_state != AC_INVENTORY_OPERATION_FAILED ||
         ext.mailbox.dispatch_state != AC_INVENTORY_DISPATCH_TERMINAL) return 35;
+    return 0;
+}
 
+static int CheckRequestValidationAndTake(AcInventoryExtension& ext)
+{
     // Production validation rejects non-container/cyclic destinations and
     // incompatible stacks before native dispatch.
     memset(&ext, 0, sizeof(ext));
@@ -651,7 +660,11 @@ int main()
     if (AcInventoryOperationExpectedTakeState(ext.inventory, ext.external,
             AC_INVENTORY_ACTION_TAKE_PREFERRED, 901u, 0u, 0u, 77u, 100u, 5u,
             20u, 5u, 11u, 7u, 900u)) return 66;
+    return 0;
+}
 
+static int CheckHousingStoreAndHookPlacement(AcInventoryExtension& ext)
+{
     // Housing Store binds an owned source to the exact active Storage root,
     // generation and ordinal. A hook cannot opt in, and item/container slots
     // remain independent just as they are for Take.
@@ -682,7 +695,7 @@ int main()
     ext.external.header.session_generation = 7u;
     ext.external.header.item_capacity = 2u;
     ext.external.header.container_capacity = 1u;
-    request = AcInventoryOperationMailbox{};
+    AcInventoryOperationMailbox request{};
     request.schema = AC_INVENTORY_MAILBOX_SCHEMA;
     request.request_id_lo = 4u;
     request.bridge_epoch = 3u;
@@ -864,7 +877,11 @@ int main()
 
     request.ordinal_or_wield_location = 0u;
     if (const int failed = CheckHookPlacementCompletion(ext)) return failed;
+    return 0;
+}
 
+static int CheckVendorCommitAndClose(AcInventoryExtension& ext)
+{
     // P5b commits bind every line to one complete active vendor session, exact
     // prices, current ownership/supply, exact total, and available currency.
     memset(&ext, 0, sizeof(ext));
@@ -910,7 +927,7 @@ int main()
     sellLine.maximum_quantity = 5u;
     sellLine.unit_price = 20u;
     sellLine.currency_wcid = 273u;
-    request = AcInventoryOperationMailbox{};
+    AcInventoryOperationMailbox request{};
     request.schema = AC_INVENTORY_MAILBOX_SCHEMA;
     request.request_id_lo = 4u;
     request.bridge_epoch = 3u;
@@ -1118,11 +1135,15 @@ int main()
             AcInventoryOperationTerminalizesOnDispatch(AC_INVENTORY_ACTION_VENDOR_COMMIT)) return 143;
     if (AcInventoryOperationResolveDispatch(AC_INVENTORY_ACTION_VENDOR_CLOSE,
             AcInventoryNativeFailureScan{}).state != AC_INVENTORY_OPERATION_SUCCEEDED) return 144;
+    return 0;
+}
 
+static int CheckUseDoneResolution()
+{
     // v104: a use-with-target ends at the server's UseDone (live: a kit on yourself at full
     // health is WeenieErrorWithString 0x4FF then UseDone(0); an incomplete salvage bag is
     // UseDone(0x437); a pair with no recipe is a bare UseDone(0)).
-    resolution = AcInventoryOperationResolveUseDone(false, 0u, 0u, false, 0u);
+    AcInventoryOperationResolution resolution = AcInventoryOperationResolveUseDone(false, 0u, 0u, false, 0u);
     if (resolution.state != AC_INVENTORY_OPERATION_NONE) return 145;
     resolution = AcInventoryOperationResolveUseDone(true, 0x437u, 0u, false, 0u);
     if (resolution.state != AC_INVENTORY_OPERATION_FAILED ||
@@ -1157,7 +1178,11 @@ int main()
     if (AcInventoryOperationLatchTerminalDecision(refused, AC_INVENTORY_OPERATION_SUCCEEDED,
             AC_INVENTORY_ERROR_NONE, AC_INVENTORY_RESULT_NONE, 0u) ||
         refused.native_error != 0x4FFu) return 153;
+    return 0;
+}
 
+static int CheckTargetQueryAskable(AcInventoryExtension& ext)
+{
     // v106 (#1946): the target-mode hover question goes to the client only for an owned source
     // in a complete snapshot and some other target.
     memset(&ext, 0, sizeof(ext));
@@ -1170,5 +1195,21 @@ int main()
     if (AcInventoryTargetQueryAskable(ext.inventory, 0x80000101u, 0x80000101u)) return 203;
     ext.inventory.header.flags = AC_INVENTORY_SNAPSHOT_VALID;
     if (AcInventoryTargetQueryAskable(ext.inventory, 0x80000101u, 0x7A9B4021u)) return 204;
+    return 0;
+}
+
+int main()
+{
+    // The extension is 1.77 MiB, larger than the default Windows test-process
+    // stack. Keep the ABI-sized fixture in static storage.
+    static AcInventoryExtension ext{};
+    if (const int failed = CheckSequenceAndResultRing(ext)) return failed;
+    if (const int failed = CheckReconciliationAndResolution(ext)) return failed;
+    if (const int failed = CheckNativeFailuresAndTerminalDelivery(ext)) return failed;
+    if (const int failed = CheckRequestValidationAndTake(ext)) return failed;
+    if (const int failed = CheckHousingStoreAndHookPlacement(ext)) return failed;
+    if (const int failed = CheckVendorCommitAndClose(ext)) return failed;
+    if (const int failed = CheckUseDoneResolution()) return failed;
+    if (const int failed = CheckTargetQueryAskable(ext)) return failed;
     return 0;
 }

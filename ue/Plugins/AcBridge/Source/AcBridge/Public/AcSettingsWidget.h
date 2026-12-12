@@ -270,7 +270,10 @@ private:
 	void ClearNameplateRowWidgets();
 	void RefreshNameplateRows(const FMattekarLocalSettingsValues& Draft,
 		const FMattekarLocalSettingsValues& Committed);
-	/** #2345: Interface's last section, EXPERIMENTAL, and its Estimated Effects on Nameplates row (AcSettingsWidgetNameplates.cpp). */
+	/**
+	 * #2345: Interface's last section, EXPERIMENTAL, its Estimated Effects on Nameplates row and (#7818) the icons' size
+	 * slider (AcSettingsWidgetNameplates.cpp).
+	 */
 	void AddExperimentalRows();
 	void RefreshExperimentalRows(const FMattekarLocalSettingsValues& Draft,
 		const FMattekarLocalSettingsValues& Committed);
@@ -300,6 +303,10 @@ private:
 	void AddExamineSpellDescriptionsRow();
 	/** ADR 0058: the dungeon map reveal row in Interface (AcSettingsWidgetDungeonMap.cpp). */
 	void AddDungeonMapRevealAllRow();
+	/** Interface's Window Docking row (AcSettingsWidgetWindowDocking.cpp). */
+	void AddWindowDockingRow();
+	void ClearWindowDockingRowWidgets();
+	void RefreshWindowDockingRow(const FMattekarLocalSettingsValues& Draft, const FMattekarLocalSettingsValues& Committed);
 	void ClearDungeonMapRevealAllRowWidgets();
 	void RefreshDungeonMapRevealAllRow(const FMattekarLocalSettingsValues& Draft,
 		const FMattekarLocalSettingsValues& Committed);
@@ -621,10 +628,14 @@ private:
 	UFUNCTION() void HandleNameplateDistanceChanged(float Value);
 	UFUNCTION() void HandleNameplateDistanceDown();
 	UFUNCTION() void HandleNameplateDistanceUp();
+	UFUNCTION() void HandleNameplateEffectIconSizeChanged(float Value);
+	UFUNCTION() void HandleNameplateEffectIconSizeDown();
+	UFUNCTION() void HandleNameplateEffectIconSizeUp();
 	UFUNCTION() void HandleLowHealthWarningChanged(bool bChecked);
 	UFUNCTION() void HandleItemTooltipComparisonChanged(bool bChecked);
 	void HandleModernBehaviourChanged(UAcUiCheckBox& CheckBox, bool bChecked, const FAcUiPayload& Payload);
 	UFUNCTION() void HandleDungeonMapRevealAllChanged(bool bChecked);
+	UFUNCTION() void HandleWindowDockingChanged(bool bChecked);
 	UFUNCTION() void HandleLowHealthWarningThresholdChanged(float Value);
 	UFUNCTION() void HandleLowHealthWarningThresholdDown();
 	UFUNCTION() void HandleLowHealthWarningThresholdUp();
@@ -884,6 +895,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> NameplateNpcsValue = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiSlider> NameplateDistanceSlider = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> NameplateDistanceValue = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcUiSlider> NameplateEffectIconSizeSlider = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> NameplateEffectIconSizeValue = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiCheckBox> LowHealthWarningCheckBox = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiCheckBox> ItemTooltipComparisonCheckBox = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> ItemTooltipComparisonValue = nullptr;
@@ -892,6 +905,8 @@ private:
 	UPROPERTY(Transient) TMap<FName, TObjectPtr<UTextBlock>> ModernBehaviourValues;
 	UPROPERTY(Transient) TObjectPtr<UAcUiCheckBox> DungeonMapRevealAllCheckBox = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> DungeonMapRevealAllValue = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcUiCheckBox> WindowDockingCheckBox = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> WindowDockingValue = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> LowHealthWarningValue = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiSlider> LowHealthWarningThresholdSlider = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> LowHealthWarningThresholdValue = nullptr;

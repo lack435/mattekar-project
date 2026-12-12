@@ -14,6 +14,7 @@
 #include "AcInventoryWidgetParts.h"
 #include "AcLegacyViewDomain.h"
 #include "AcOriginalViewUiAppearance.h"
+#include "AcUiClassicArt.h"
 #include "AcUiPresentation.h"
 #include "AcUiTheme.h"
 #include "Kit/AcUiKitMetrics.h"
@@ -705,7 +706,15 @@ namespace AcInventoryHelpers
 		Art.Effect = Layer(EffectDid, EffectDid != 0);
 		Art.Underlay = Layer(Item.UnderlayIconDid, false);
 		Art.Base = Layer(Item.BaseIconDid, true);
-		Art.Overlay = Layer(Item.OverlayIconDid, false);
+		// An overlay's white (a level digit's fill) is the effect art's, as retail fills it; the corpus keys it out. An
+		// overlay that is the item's own icon (the Foci) is base art, whose white contour is the effect rim's. This
+		// stands in for the rendition's overlay too: Restored icons are upscaled from the same keyed art (datpipe
+		// RuntimeContentArchive.Restored.cs), so theirs is just as hollow, and no overlay has authored art.
+		UTexture2D* FilledOverlay = Item.OverlayIconDid > 0 && Item.OverlayIconDid <= 0xFFFFFFFFll &&
+			Item.OverlayIconDid != Item.BaseIconDid
+			? AcUiClassicArt::FindItemOverlay(static_cast<uint32>(Item.OverlayIconDid), static_cast<uint32>(Item.UiEffects))
+			: nullptr;
+		Art.Overlay = FilledOverlay ? FilledOverlay : Layer(Item.OverlayIconDid, false);
 		Art.bMissingBase = Art.Base == nullptr;
 		Art.bLoadingBase = Art.bMissingBase && Loader && Item.BaseIconDid > 0 && Item.BaseIconDid <= 0xFFFFFFFFll &&
 			Loader->IsItemIconLoading(static_cast<uint32>(Item.BaseIconDid));
@@ -742,14 +751,7 @@ namespace AcInventoryHelpers
 		{
 			return;
 		}
-		static TWeakObjectPtr<UMaterialInterface> RimMaster;
-		static bool bRimMasterTried = false;
-		if (!RimMaster.IsValid() && !bRimMasterTried)
-		{
-			bRimMasterTried = true;
-			RimMaster = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Mattekar/UI/M_ItemEffectRim.M_ItemEffectRim"));
-		}
-		UMaterialInterface* Master = RimMaster.Get();
+		UMaterialInterface* Master = EffectRimMaterial();
 		if (Master == nullptr)
 		{
 			return;
@@ -761,6 +763,18 @@ namespace AcInventoryHelpers
 		InOutRim->SetTextureParameterValue(TEXT("BaseArt"), Art.Base);
 		InOutRim->SetTextureParameterValue(TEXT("EffectColor"), Art.Effect);
 		Art.EffectMaterial = InOutRim;
+	}
+
+	UMaterialInterface* EffectRimMaterial()
+	{
+		static TWeakObjectPtr<UMaterialInterface> RimMaster;
+		static bool bRimMasterTried = false;
+		if (!RimMaster.IsValid() && !bRimMasterTried)
+		{
+			bRimMasterTried = true;
+			RimMaster = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Mattekar/UI/M_ItemEffectRim.M_ItemEffectRim"));
+		}
+		return RimMaster.Get();
 	}
 }
 

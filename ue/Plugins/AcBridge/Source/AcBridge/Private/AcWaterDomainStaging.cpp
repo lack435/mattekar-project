@@ -9,6 +9,7 @@
 #include "AcLegacyViewDomain.h"
 #include "AcSurfaceResponseDomain.h"
 #include "AcWaterUnderwaterReviewed.h"
+#include "AcSeaSurfaceMesh.h"
 #include "AcWeatherDomain.h"
 
 #include "AcAssetLibrary.h"
@@ -641,8 +642,9 @@ bool UAcWaterDomain::PrepareDedicatedSurface(FStagedLandblock& Staged, FString& 
 	UTexture2D* CoverageValidity = nullptr;
 	UTexture2D* RouteBoundary = nullptr;
 	UTexture2D* ShoreDistance = nullptr;
+	TConstArrayView<uint8> SurfProximity;
 	if (!Streamer->GetWaterOwnershipTextures(
-			Staged.OwnershipBinding, CoverageValidity, RouteBoundary, ShoreDistance))
+			Staged.OwnershipBinding, CoverageValidity, RouteBoundary, ShoreDistance, SurfProximity))
 	{
 		OutError = TEXT("dedicated water surface lost its exact ownership textures");
 		return false;
@@ -685,6 +687,7 @@ bool UAcWaterDomain::PrepareDedicatedSurface(FStagedLandblock& Staged, FString& 
 		: (Region ? Region->BodyClass : uint8{255});
 	const AcWaterDomainInternal::FAcWaterWaveRecipeV1 WaveRecipe = AcWaterDomainInternal::SelectWaterWaveRecipe(BodyClass);
 	const float BodyPhaseSeed = AcWaterDomainInternal::ComputeBodyPhaseSeed(Binding.BodyId);
+	const bool bSeaMesh = BodyClass == 1 || Streamer->HasSeaWater(Binding.BoundLandblock);
 	const FVector ActorLocation = AcUtil::AcWorldToUe(FVector(
 		static_cast<double>(Binding.MinimumXcm) / 100.0,
 		static_cast<double>(Binding.MinimumYcm) / 100.0, 0.0), World);
@@ -743,7 +746,7 @@ bool UAcWaterDomain::PrepareDedicatedSurface(FStagedLandblock& Staged, FString& 
 				*FString::Printf(TEXT("WaterWaveBand%d"), BandIndex),
 				FLinearColor(Band.AmplitudeCm, Band.WavelengthCm, Band.DirectionRad, 0.0f));
 		}
-		// Issue #1632: the swell is the surface's only vertex displacement.
+		// Long swell is independent of the coastal breaker.
 		const AcWaterDomainInternal::FAcWaterWaveBandV1& Swell = WaveRecipe.Swell;
 		Mid->SetVectorParameterValue(TEXT("WaterWaveSwell"),
 			FLinearColor(Swell.AmplitudeCm, Swell.WavelengthCm, Swell.DirectionRad, 0.0f));
@@ -753,19 +756,23 @@ bool UAcWaterDomain::PrepareDedicatedSurface(FStagedLandblock& Staged, FString& 
 		Mid->SetScalarParameterValue(
 			TEXT("WaterWaveShoreFade01"), WaveRecipe.ShoreFade01);
 		Mid->SetScalarParameterValue(TEXT("WaterBodyPhaseSeed"), BodyPhaseSeed);
+		Mid->SetScalarParameterValue(TEXT("WaterMeshSubdiv"), bSeaMesh ? AcSeaSurfaceMesh::SwellSubdivisions : 1);
 	};
 	if (Staged.bTerrainDerived)
 	{
 		return PrepareTerrainDerivedDedicatedSurface(
-			Staged, *Actor, *Root, *SurfaceMaterial, Width, Height, ConfigureSurfaceMid, OutError);
+			Staged, *Actor, *Root, *SurfaceMaterial, Width, Height,
+			bSeaMesh, SurfProximity, ConfigureSurfaceMid, OutError);
 	}
 	return PrepareTiledDedicatedSurface(
-		Staged, *Actor, *Root, *SurfaceMaterial, Width, Height, ConfigureSurfaceMid, OutError);
+		Staged, *Actor, *Root, *SurfaceMaterial, Width, Height,
+		bSeaMesh, SurfProximity, ConfigureSurfaceMid, OutError);
 }
 
 bool UAcWaterDomain::PrepareTerrainDerivedDedicatedSurface(
 	FStagedLandblock& Staged, AActor& Actor, USceneComponent& Root,
 	UMaterialInterface& SurfaceMaterial, float Width, float Height,
+	bool bSeaMesh, TConstArrayView<uint8> SurfProximity,
 	TFunctionRef<void(UMaterialInstanceDynamic*)> ConfigureSurfaceMid, FString& OutError)
 {
 	const FAcWaterTerrainOwnershipBindingV1& Binding = Staged.OwnershipBinding;
@@ -805,6 +812,10 @@ bool UAcWaterDomain::PrepareTerrainDerivedDedicatedSurface(
 		BaseZMinCm = FMath::Min(BaseZMinCm, Zcm);
 		BaseZMaxCm = FMath::Max(BaseZMaxCm, Zcm);
 	}
+	if (bSeaMesh)
+	{
+		AcSeaSurfaceMesh::Subdivide(Positions, Normals, UVs, Triangles, SurfProximity);
+	}
 	UProceduralMeshComponent* Mesh = NewObject<UProceduralMeshComponent>(&Actor);
 	Mesh->SetupAttachment(&Root);
 	Mesh->SetMobility(EComponentMobility::Static);
@@ -813,6 +824,10 @@ bool UAcWaterDomain::PrepareTerrainDerivedDedicatedSurface(
 	const TArray<FProcMeshTangent> Tangents;
 	Mesh->CreateMeshSection_LinearColor(
 		0, Positions, Triangles, Normals, UVs, Colors, Tangents, false, false);
+	if (bSeaMesh)
+	{
+		Mesh->SetBoundsScale(1.08f);
+	}
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Mesh->SetGenerateOverlapEvents(false);
 	Mesh->SetCanEverAffectNavigation(false);
@@ -827,6 +842,10 @@ bool UAcWaterDomain::PrepareTerrainDerivedDedicatedSurface(
 	}
 	ConfigureSurfaceMid(Mid);
 	Mesh->SetMaterial(0, Mid);
+	if (bSeaMesh)
+	{
+		AcSeaSurfaceMesh::AddSpray(*Mesh, *Mid, SurfProximity);
+	}
 	ComponentCount = 1;
 	Staged.SurfaceActor = &Actor;
 	Staged.ComponentCount = ComponentCount;
@@ -848,6 +867,7 @@ bool UAcWaterDomain::PrepareTerrainDerivedDedicatedSurface(
 bool UAcWaterDomain::PrepareTiledDedicatedSurface(
 	FStagedLandblock& Staged, AActor& Actor, USceneComponent& Root,
 	UMaterialInterface& SurfaceMaterial, float Width, float Height,
+	bool bSeaMesh, TConstArrayView<uint8> SurfProximity,
 	TFunctionRef<void(UMaterialInstanceDynamic*)> ConfigureSurfaceMid, FString& OutError)
 {
 	const FAcWaterTerrainOwnershipBindingV1& Binding = Staged.OwnershipBinding;
@@ -932,6 +952,10 @@ bool UAcWaterDomain::PrepareTiledDedicatedSurface(
 			Cursor += static_cast<int64>(TileBytes);
 			continue;
 		}
+		if (bSeaMesh)
+		{
+			AcSeaSurfaceMesh::Subdivide(Positions, Normals, UVs, Triangles, SurfProximity);
+		}
 		UProceduralMeshComponent* Mesh = NewObject<UProceduralMeshComponent>(&Actor);
 		Mesh->SetupAttachment(&Root);
 		Mesh->SetMobility(EComponentMobility::Static);
@@ -941,6 +965,10 @@ bool UAcWaterDomain::PrepareTiledDedicatedSurface(
 		Mesh->CreateMeshSection_LinearColor(
 			0, Positions, Triangles, Normals, UVs, Colors, Tangents,
 			false, false);
+		if (bSeaMesh)
+		{
+			Mesh->SetBoundsScale(1.08f);
+		}
 		Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Mesh->SetGenerateOverlapEvents(false);
 		Mesh->SetCanEverAffectNavigation(false);
@@ -955,6 +983,10 @@ bool UAcWaterDomain::PrepareTiledDedicatedSurface(
 		}
 		ConfigureSurfaceMid(Mid);
 		Mesh->SetMaterial(0, Mid);
+		if (bSeaMesh)
+		{
+			AcSeaSurfaceMesh::AddSpray(*Mesh, *Mid, SurfProximity);
+		}
 		++ComponentCount;
 		Cursor += static_cast<int64>(TileBytes);
 	}

@@ -1,6 +1,7 @@
 #include "AcGlowCardLightComponent.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "AcParticleGlowCard.h"
 #include "AcSetupLightService.h"
 #include "AcStaticParticles.h"
 #include "AcWorldStreamerTypes.h"
@@ -230,6 +231,21 @@ bool FAcGlowCardLightTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("A card across the room"), Lights->HasFixtureLightNear(FVector(-200, 0, 100), 250.f));
 	Candle->DestroyComponent();
 	TestFalse(TEXT("A fixture that has gone"), Lights->HasFixtureLightNear(FVector(300, 0, 200), 250.f));
+
+	// A card's tint is its texture's colour at full value, its bright texels counting most and its
+	// clear ones not at all (MATTEKAR-11: a warm card read from a custom DAT came out green).
+	FLinearColor Tint = FLinearColor::White;
+	TestFalse(TEXT("No texels, no tint"), AcGlowCard::MeasureTint({}, Tint));
+	const TArray<FColor> Warm{FColor(57, 50, 29, 255), FColor(57, 50, 29, 255), FColor(0, 0, 0, 255), FColor(0, 255, 0, 0)};
+	if (TestTrue(TEXT("A warm card measures"), AcGlowCard::MeasureTint(Warm, Tint)))
+	{
+		TestTrue(TEXT("Warm at full value, the clear green texel ignored"), Tint.Equals(FLinearColor(1.f, 50.f / 57.f, 29.f / 57.f), .001f));
+	}
+	const TArray<FColor> Darkness{FColor(0, 0, 0, 59), FColor(0, 0, 0, 30)};
+	if (TestTrue(TEXT("A darkness card measures"), AcGlowCard::MeasureTint(Darkness, Tint)))
+	{
+		TestTrue(TEXT("Black, as retail's darkness card"), Tint == FLinearColor::Black);
+	}
 
 	// A darkness card's volume counts only within its cell's box (#4635): a card in a shaft's mouth on
 	// the box's floor keeps the box; one standing outside its cell's box, or whose cell is not known,

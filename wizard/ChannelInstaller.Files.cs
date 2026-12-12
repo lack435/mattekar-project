@@ -26,12 +26,40 @@ public sealed partial class ChannelInstaller
             {
                 File.Copy(source, partial, overwrite: true);
             }
-            File.Move(partial, target, overwrite: true);
+            ReplaceName(partial, target);
         }
         finally
         {
             File.Delete(partial);
         }
+    }
+
+    /// <summary>Rename source over target, also when target is read-only: Windows refuses that,
+    /// and under Proton every name of a Local-set file reports read-only once activation seals it
+    /// (Wine keeps the seal as Unix mode bits, #7802). The attribute belongs to the file, so
+    /// clearing it lifts it from the file's other names too; nothing rewrites those in place.</summary>
+    internal static void ReplaceName(string source, string target)
+    {
+        try
+        {
+            File.Move(source, target, overwrite: true);
+        }
+        catch (UnauthorizedAccessException) when (ClearReadOnly(target))
+        {
+            File.Move(source, target, overwrite: true);
+        }
+    }
+
+    private static bool ClearReadOnly(string path)
+    {
+        FileInfo info = new(path);
+        if (!info.Exists || info.Attributes.HasFlag(FileAttributes.ReparsePoint)
+            || !info.Attributes.HasFlag(FileAttributes.ReadOnly))
+        {
+            return false;
+        }
+        info.Attributes &= ~FileAttributes.ReadOnly;
+        return true;
     }
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]

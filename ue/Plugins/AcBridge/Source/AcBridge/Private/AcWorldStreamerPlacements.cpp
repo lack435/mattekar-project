@@ -1,9 +1,7 @@
 #include "AcHoltburgTrees.h"
 #include "AcInstancedLod.h"
-// ============================================================================
-// Placement streaming: packed-bin parsing/caching plus scene-object and scenery
-// realization for active landblocks.
-// ============================================================================
+// Placement streaming: packed-bin parsing/caching plus scene-object and scenery realization for active landblocks.
+#include "AcHoltburgInteriors.h"
 
 #include "AcWorldStreamer.h"
 #include "AcDatMesh.h"
@@ -1151,16 +1149,16 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 		}
 		if (!AcCragstoneStructures::IsExterior(P.ModelId)) { FinishCragstoneStructure(Presented, P.ModelId); }
 		if (P.ModelId != AcGharundimBazaar::ExteriorId) { AcGharundimBazaar::Attach(Presented, P.ModelId); }
-		AcGeneralStore::AttachStairs(*Mesh, P.ModelId);
+		if (CanDressSharedBuilding(P.ModelId)) { AcGeneralStore::AttachStairs(*Mesh, P.ModelId); }
 		AcGharundimF38::AttachRoofBench(*Mesh, P, *Placements);
-		AcHoltburgTradeProps::Attach(*Mesh, P.ModelId, LandblockWord);
-		if (AcWorldSet::IsRetailWorld())
+		if (CanDressSharedBuilding(P.ModelId)) // trade props and the well, on a custom world only as retail (#7845)
 		{
+			AcHoltburgTradeProps::Attach(*Mesh, P.ModelId);
 			UAcHoltburgCommonPropComponent::AttachIfSupported(*Actor, P.ModelId);
 		}
 		AcTownSigns::Attach(Presented, P.ModelId);
-		// Generated detail for Holtburg shells and shared stores arrives on a later tick;
-		// their dressing then runs with it. Everything else runs now.
+		if (AcHoltburgInteriors::IsMageDoorBrace(P, *Placements)) { Mesh->ComponentTags.Add(AcHoltburgInteriors::MageDoorBraceTag); }
+		// Generated detail for shared shells arrives on a later tick, and their dressing with it; the rest runs now.
 		if (!RequestHoltburgDetail(*Mesh, P.ModelId, LandblockWord))
 		{
 			FinishHoltburgBuilding(*Mesh, P.ModelId, LandblockWord);

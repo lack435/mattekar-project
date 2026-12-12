@@ -20,10 +20,10 @@ bool FAcCottageLanternTest::RunTest(const FString&)
 {
 	const AcWorldSet::FScopedRetailWorldForTest RetailWorld;
 	using AcTownDecorationAssets::ESet;
-	TestTrue(TEXT("Target cottage prepares the existing lantern kit"),
-		AcTownDecorationAssets::RequiredSets(0xBA9E, 0x03480000).Contains(ESet::CottageLantern));
-	TestFalse(TEXT("Other landblocks do not request the instance dressing"),
+	TestTrue(TEXT("A cottage room prepares the lantern kit wherever it stands"),
 		AcTownDecorationAssets::RequiredSets(0xBA9F, 0x03480000).Contains(ESet::CottageLantern));
+	TestFalse(TEXT("Another room does not request it"),
+		AcTownDecorationAssets::RequiredSets(0xBA9E, 0x03480001).Contains(ESet::CottageLantern));
 	const TSharedPtr<FStreamableHandle> Load = UAssetManager::GetStreamableManager().RequestAsyncLoad(
 		AcTownDecorationAssets::Paths(ESet::CottageLantern));
 	if (!TestTrue(TEXT("Lantern assets requested"), Load.IsValid())) { return false; }
@@ -38,12 +38,8 @@ bool FAcCottageLanternTest::RunTest(const FString&)
 	Source->SetWorldTransform(FTransform(FRotator(0, 46.812513, 0), FVector(-3527, -644, 5400), FVector(0.999954)));
 	Source->RegisterComponent();
 	const FTransform Original = Source->GetComponentTransform();
-	UAcHoltburgPresentationComponent::AddCottageLantern(*Source, 0xBA9F0100);
-	UAcHoltburgPresentationComponent::AddCottageLantern(*Source, 0xBA9E0101);
-	TestNull(TEXT("Neither another cottage nor the adjacent room receives the lantern"),
-		Actor->FindComponentByClass<UAcHoltburgPresentationComponent>());
-	UAcHoltburgPresentationComponent::AddCottageLantern(*Source, 0xBA9E0100);
-	UAcHoltburgPresentationComponent::AddCottageLantern(*Source, 0xBA9E0100);
+	UAcHoltburgPresentationComponent::AddCottageLantern(*Source);
+	UAcHoltburgPresentationComponent::AddCottageLantern(*Source);
 	TInlineComponentArray<UStaticMeshComponent*> Parts(Actor);
 	TInlineComponentArray<UPointLightComponent*> Lights(Actor);
 	TestEqual(TEXT("One five-part lantern after repeated attachment"), Parts.Num(), 6);

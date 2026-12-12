@@ -241,19 +241,30 @@ namespace AcNameplates
 		FPlateRect More;
 	};
 
-	/** #2345: one estimated-effect icon on a plate, in layout units, and the room around the row. */
-	inline constexpr float IconSize = 14.0f;
-	inline constexpr float IconGap = 1.0f;
+	/**
+	 * #2345: one estimated-effect icon on a plate, in layout units (at 100%), and the room around the row. 24 since the
+	 * remastered spell art (#7821): at 14 its emblems and a harmful spell's red rim did not read. The gap leaves room
+	 * for that rim, which draws a little past its icon.
+	 */
+	inline constexpr float IconSize = 24.0f;
+	inline constexpr float IconGap = 2.0f;
 	inline constexpr float IconRowGap = 2.0f;
 	inline constexpr float IconMoreGap = 2.0f;
 
 	/**
-	 * #2345: add a row of IconCount icons under Shape's name and bar, with a "+N" of MoreWidth x MoreHeight after them
+	 * #2345: add a row of IconCount Size-unit icons under Shape's name and bar, with a "+N" of MoreWidth x MoreHeight after them
 	 * (MoreWidth 0: none). The row is centred; a row wider than the plate widens it, the name and the bar staying
 	 * centred over it. The plate's height grows by the row, so the declutter separates the whole plate. No icons: no
 	 * change.
 	 */
-	void AddIconRow(FPlateShape& Shape, int32 IconCount, float MoreWidth = 0.0f, float MoreHeight = 0.0f);
+	void AddIconRow(FPlateShape& Shape, int32 IconCount, float MoreWidth = 0.0f, float MoreHeight = 0.0f,
+		float Size = IconSize);
+
+	/**
+	 * #7818: the icon size, in whole layout units, for the player's Effect Icon Size in percent (clamped to the
+	 * setting's range; not finite: 100%).
+	 */
+	float EffectIconSize(float Percent);
 
 	/**
 	 * The plate's parts for a name measuring TextWidth x TextHeight (Slate's measure, without the outline). With no

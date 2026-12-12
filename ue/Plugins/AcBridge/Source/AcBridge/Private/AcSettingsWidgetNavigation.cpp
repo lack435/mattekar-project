@@ -335,9 +335,11 @@ bool UAcSettingsWidget::FocusDeepLinkedSetting(FName SettingId)
 	else if (SettingId == TEXT("NameplatePlayers")) { Target = NameplatePlayersCheckBox; }
 	else if (SettingId == TEXT("NameplateNpcs")) { Target = NameplateNpcsCheckBox; }
 	else if (SettingId == TEXT("NameplateDistance")) { Target = NameplateDistanceSlider; }
+	else if (SettingId == TEXT("NameplateEffectIconSize")) { Target = NameplateEffectIconSizeSlider; }
 	else if (SettingId == TEXT("LowHealthWarning")) { Target = LowHealthWarningCheckBox; }
 	else if (SettingId == TEXT("ItemTooltipComparison")) { Target = ItemTooltipComparisonCheckBox; }
 	else if (SettingId == TEXT("DungeonMapRevealAll")) { Target = DungeonMapRevealAllCheckBox; }
+	else if (SettingId == TEXT("WindowDocking")) { Target = WindowDockingCheckBox; }
 	else if (SettingId == TEXT("LowHealthWarningThreshold")) { Target = LowHealthWarningThresholdSlider; }
 	else if (SettingId == TEXT("AudioFidelity") || SettingId == TEXT("WorldTooltipAnchor") ||
 		SettingId == TEXT("ExamineSpellDescriptions") || SettingId == TEXT("FloatingCombatText") ||

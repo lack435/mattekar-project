@@ -535,6 +535,27 @@ FAcChatLogLine FAcChatLogLine::WithBracketedSpeaker() const
 	return Shown;
 }
 
+FAcChatLogLine FAcChatLogLine::WithTimestamp() const
+{
+	FAcChatLogLine Shown = *this;
+	if (ArrivalTimestamp.IsEmpty() || TimestampLength > 0)
+	{
+		return Shown;
+	}
+	const int32 Length = ArrivalTimestamp.Len();
+	Shown.Line = ArrivalTimestamp + Line;
+	Shown.TimestampLength = Length;
+	if (Shown.HasSpeaker())
+	{
+		Shown.SpeakerStart += Length;
+	}
+	for (FAcChatLink& Link : Shown.Links)
+	{
+		Link.Start += Length;
+	}
+	return Shown;
+}
+
 /**
  * Retail's sentence for a heard line (ClientCommunicationSystem's speech and tell handlers): "You say, ..." for the
  * player's own, "<name> tells you, ..." for a tell, else "<name> says, ...", another player's name a clickable tag.
@@ -725,12 +746,24 @@ void FAcChatLog::AddLocalCommand(FString Line, const FString& TabId)
 	Lines.Last().LocalCommandTab = TabId;
 }
 
+FString FAcChatLog::FormatTimestamp(const FDateTime& LocalTime)
+{
+	return FString::Printf(TEXT("%d:%02d:%02d "), LocalTime.GetHour(), LocalTime.GetMinute(), LocalTime.GetSecond());
+}
+
 void FAcChatLog::SetNewestRetailTimestamp(const FDateTime& LocalTime)
 {
 	if (!Lines.IsEmpty() && Lines.Last().Kind != EAcChatKind::Screen)
 	{
-		Lines.Last().RetailTimestamp = FString::Printf(TEXT("%d:%02d:%02d "),
-			LocalTime.GetHour(), LocalTime.GetMinute(), LocalTime.GetSecond());
+		Lines.Last().RetailTimestamp = FormatTimestamp(LocalTime);
+	}
+}
+
+void FAcChatLog::SetNewestArrivalTimestamp(const FDateTime& LocalTime)
+{
+	if (!Lines.IsEmpty() && Lines.Last().Kind != EAcChatKind::Screen)
+	{
+		Lines.Last().ArrivalTimestamp = FormatTimestamp(LocalTime);
 	}
 }
 

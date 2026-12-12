@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AcInventoryHelpers.h"
 #include "AcUiPresentation.h"
 #include "AcUiTheme.h"
 #include "Kit/AcUiKitMetrics.h"
@@ -1266,6 +1267,78 @@ bool FAcUiKitItemSlotCooldownGreyedTest::RunTest(const FString& Parameters)
 	const FPainted Scrimmed = Paint();
 	TestTrue(TEXT("not greyed again: the scrim and the art unclipped"), Scrimmed.Scrims == 1 &&
 		!Slate->GetPaint().bCooldownGreyed && CountSpan(Scrimmed, FVector2f(0.0f, 20.0f)) == 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcUiKitItemSlotCooldownEffectRimTest,
+	"Mattekar.UI.Kit.ItemSlot.CooldownEffectRim",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcUiKitItemSlotCooldownEffectRimTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	UMaterialInterface* const RimMaster = AcInventoryHelpers::EffectRimMaterial();
+	if (!FApp::CanEverRender() || !RimMaster)
+	{
+		AddWarning(TEXT("Slot paint requires a Slate renderer and M_ItemEffectRim."));
+		return true;
+	}
+	UWidgetTree* Tree = NewObject<UWidgetTree>(GetTransientPackage());
+	UAcUiItemSlot* ItemSlot = Tree->ConstructWidget<UAcUiItemSlot>(UAcUiItemSlot::StaticClass(), TEXT("KitTestRimSlot"));
+	ItemSlot->SetTileSize(50);
+	ItemSlot->TakeWidget();
+	ON_SCOPE_EXIT { ItemSlot->ReleaseSlateResources(true); };
+	const TSharedPtr<SAcUiItemSlot> Slate = FAcUiItemSlotTestAccess::Slate(*ItemSlot);
+	UMaterialInstanceDynamic* const Rim = UMaterialInstanceDynamic::Create(RimMaster, GetTransientPackage());
+	Rim->SetScalarParameterValue(TEXT("Expand"), 1.2f);
+	FAcUiItemArt Art;
+	Art.Base = NewObject<UTexture2D>(GetTransientPackage());
+	Art.EffectMaterial = Rim;
+	const TSharedRef<SVirtualWindow> Window = SNew(SVirtualWindow).Size(FVector2D(128.0, 128.0));
+	FHittestGrid Grid;
+	const FPaintArgs Args(nullptr, Grid, FVector2D::ZeroVector, 0.0, 0.0f);
+	const AcUiKitStyle::FItemSlotPaint Colors =
+		AcUiKitStyle::ResolveItemSlotPaint(AcUiKitStyle::FItemSlotState(), AcUiPresentation::IsHighContrast());
+	// The scrim's width as painted (0: none).
+	const auto ScrimWidth = [&]()
+	{
+		const FGeometry Geometry = FGeometry::MakeRoot(FVector2D(50.0, 50.0), FSlateLayoutTransform(1.0f));
+		Slate->SlatePrepass(1.0f);
+		FSlateWindowElementList Elements(Window);
+		Slate->OnPaint(Args, Geometry, FSlateRect(0.0f, 0.0f, 128.0f, 128.0f), Elements, 0, FWidgetStyle(), true);
+		for (const FSlateBoxElement& Box : Elements.GetUncachedDrawElements().Get<static_cast<uint8>(EElementType::ET_Box)>())
+		{
+			if (Box.GetTint().Equals(Colors.CooldownScrim))
+			{
+				return static_cast<float>(Box.GetLocalSize().X);
+			}
+		}
+		return 0.0f;
+	};
+
+	// A rim drawn past the art (a Reversed spell's, #7821): the cooldown scrim reaches over it.
+	ItemSlot->SetArt(Art);
+	ItemSlot->SetCooldown(0.4f, 0.0f);
+	const float ArtScrim = ScrimWidth();
+	Art.EffectScale = 1.2f;
+	ItemSlot->SetArt(Art);
+	const float RimScrim = ScrimWidth();
+	TestTrue(FString::Printf(TEXT("the scrim reaches over the rim's margin (%.1f past %.1f)"), RimScrim, ArtScrim),
+		ArtScrim > 0.0f && FMath::IsNearlyEqual(RimScrim, ArtScrim * 1.2f, 0.5f));
+
+	// Greyed: the band's rim is a copy of it in greys; the remaining art keeps the rim itself.
+	ItemSlot->SetCooldownGreyed(true);
+	const FAcUiItemSlotSlatePaint& Greyed = Slate->GetPaint();
+	TestTrue(TEXT("the remaining art keeps the rim in colour"), Greyed.Layers[1].GetResourceObject() == Rim);
+	const UMaterialInstanceDynamic* BandRim = Cast<UMaterialInstanceDynamic>(Greyed.GreyLayers[1].GetResourceObject());
+	float Desaturation = -1.0f;
+	float Expand = -1.0f;
+	TestTrue(TEXT("the band's rim is the rim in greys, its own parameters kept"), BandRim && BandRim != Rim &&
+		BandRim->Parent == RimMaster &&
+		BandRim->GetScalarParameterValue(FMaterialParameterInfo(FName(TEXT("Desaturation"))), Desaturation) &&
+		FMath::IsNearlyEqual(Desaturation, AcUiKitMetrics::ItemSlotDesaturation) &&
+		BandRim->GetScalarParameterValue(FMaterialParameterInfo(FName(TEXT("Expand"))), Expand) &&
+		FMath::IsNearlyEqual(Expand, 1.2f));
 	return true;
 }
 

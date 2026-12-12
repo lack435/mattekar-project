@@ -9,6 +9,8 @@
 
 #include "AcWorldStreamer.h"
 #include "AcWorldSet.h"
+#include "AcDatRoomSurface.h"
+#include "AcRetailBuildingShells.h"
 #include "AcCandethMarket.h"
 #include "AcCandethWaylights.h"
 #include "AcGharundimCave.h"
@@ -279,23 +281,22 @@ void UAcWorldStreamer::FinishHoltburgBuilding(UStaticMeshComponent& Source, uint
 		AcLogCottage::Attach(Source, ModelId);
 		return;
 	}
-	AcCottageInterior::AttachStructure(Source, ModelId);
-	if (AcCottageInterior::AttachExterior(Source, ModelId)) { return; }
-	if (AcGeneralStore::AttachExterior(Source, ModelId)) { return; }
-	if (!AcWorldSet::IsRetailWorld())
+	// The shared finishes below are keyed by model wherever it stands; a custom world keeps them for
+	// a record identical to retail (#7845).
+	if (!CanDressSharedBuilding(ModelId))
 	{
 		return;
 	}
+	AcCottageInterior::AttachStructure(Source, ModelId);
+	if (AcCottageInterior::AttachExterior(Source, ModelId)) { return; }
+	if (AcGeneralStore::AttachExterior(Source, ModelId)) { return; }
 	UAcHoltburgPresentationComponent::Attach(Source, ModelId, true);
 	// Complete per-building bundles claim their slots before shared finishes.
 	// AddSurface keeps the first owner so generic joinery cannot expose the old
 	// framing underneath a fitted replacement.
 	UAcHoltburgSurrounds::Attach(Source, ModelId);
-	if (Landblock == 0xA9B4 || UAcHoltburgSurrounds::SupportsExterior(ModelId))
-	{
-		AcHoltburgInteriors::AttachStructure(Source, ModelId);
-		AcHoltburgInteriors::AttachExterior(Source, ModelId);
-	}
+	AcHoltburgInteriors::AttachStructure(Source, ModelId);
+	AcHoltburgInteriors::AttachExterior(Source, ModelId);
 	AcHoltburgBronze::Attach(Source, ModelId);
 }
 
@@ -308,7 +309,43 @@ UMaterialInterface* UAcWorldStreamer::ResolveHoltburgDetailMaterial() const
 
 bool UAcWorldStreamer::RequestHoltburgDetail(UStaticMeshComponent& Source, uint32 ModelId, uint32 Landblock)
 {
-	return AcWorldSet::IsRetailWorld() && HoltburgDetail && HoltburgDetail->Request(*this, Source, ModelId, Landblock);
+	return CanDressSharedBuilding(ModelId) && HoltburgDetail && HoltburgDetail->Request(*this, Source, ModelId, Landblock);
+}
+
+bool UAcWorldStreamer::CanDressSharedBuilding(uint32 RecordId)
+{
+	if (AcWorldSet::IsRetailWorld())
+	{
+		return true;
+	}
+	if (const bool* Known = SharedBuildingChecks.Find(RecordId))
+	{
+		return *Known;
+	}
+	const FString* Directory = FindWorldDatDirectory();
+	const bool bDress = AcRetailBuildingShells::ShouldDress(false, RecordId, [this, Directory, RecordId](TArray<uint8>& OutRecord)
+	{
+		std::vector<uint8> Bytes;
+		if (!Directory || Directory->IsEmpty() ||
+			!AcDatRoom::ReadPortalRecord(std::filesystem::path(*(*Directory / TEXT("client_portal.dat"))), RecordId, Bytes))
+		{
+			return false;
+		}
+		OutRecord.Append(Bytes.data(), static_cast<int32>(Bytes.size()));
+		return true;
+	});
+	if (AcRetailBuildingShells::RetailDigests().Contains(RecordId))
+	{
+		UE_LOG(LogAcWorldStream, Display, TEXT("shared building finishes for record 0x%08X: %s"), RecordId,
+			bDress ? TEXT("matches retail") : TEXT("differs from retail or is unreadable; keeping the server's own"));
+	}
+	SharedBuildingChecks.Add(RecordId, bDress);
+	return bDress;
+}
+
+bool UAcWorldStreamer::CanDressSharedRoom(uint32 ShapeKey)
+{
+	return CanDressSharedBuilding(AcRetailBuildingShells::RoomEnvironment(ShapeKey));
 }
 
 bool UAcHoltburgDetailStreamer::Request(UAcWorldStreamer& Streamer, UStaticMeshComponent& Source,
@@ -328,7 +365,7 @@ bool UAcHoltburgDetailStreamer::Request(UAcWorldStreamer& Streamer, UStaticMeshC
 	// The detail depends only on the shell asset, so a later shell of the same model and asset
 	// shares the built one, or the job still building it.
 	const bool bShareable = Shell && Rendition == 2 && !Source.ComponentHasTag(TEXT("HoltburgBuildingShell")) &&
-		(Landblock == 0xA9B4 || ModelId == AcGeneralStore::ExteriorId || ModelId == AcCottageInterior::ExteriorId || UAcHoltburgSurrounds::SupportsExterior(ModelId));
+		AcRetailBuildingShells::IsSharedBuilding(ModelId);
 	if (const FAcHoltburgDetailCacheEntry* Cached = HoltburgDetailCache.Find(ModelId);
 		bShareable && Cached && Cached->Shell.Get() == Shell && Cached->Detail.IsValid())
 	{
@@ -354,7 +391,7 @@ bool UAcHoltburgDetailStreamer::Request(UAcWorldStreamer& Streamer, UStaticMeshC
 		}
 		return true;
 	}
-	TSharedPtr<AcHoltburgBuildings::FShell> Snapshot = AcHoltburgBuildings::Capture(Source, Landblock, Rendition, ModelId);
+	TSharedPtr<AcHoltburgBuildings::FShell> Snapshot = AcHoltburgBuildings::Capture(Source, Rendition, ModelId);
 	if (!Snapshot.IsValid()) { return false; }
 	FAcHoltburgDetailJob& Job = HoltburgDetailJobs.AddDefaulted_GetRef();
 	Job.Targets.Add({&Source, Landblock});
@@ -456,6 +493,7 @@ void UAcWorldStreamer::ResetHoltburgDetail(bool bKeepCache)
 	}
 	if (!bKeepCache)
 	{
+		SharedBuildingChecks.Reset();
 		ResetTownDecorationAssets();
 		if (HoltburgDetail)
 		{

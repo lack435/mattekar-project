@@ -101,6 +101,14 @@ struct FAcUiItemArt
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mattekar|Kit")
 	FLinearColor BackdropColor = FLinearColor::Transparent;
+
+	/**
+	 * How many times the art's size the effect layer draws, centred on it (1: the art's own square). A rim
+	 * round art that reaches its tile's edge needs room past that edge (a Reversed spell's, #7821); its
+	 * material's Expand matches.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mattekar|Kit")
+	float EffectScale = 1.0f;
 };
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FAcUiItemSlotEvent, UAcUiItemSlot&, const FAcUiPayload&);

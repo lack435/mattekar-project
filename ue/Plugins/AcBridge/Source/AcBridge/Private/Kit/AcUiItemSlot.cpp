@@ -563,6 +563,23 @@ void UAcUiItemSlot::Repaint()
 					Layer = Instance;
 				}
 			}
+			else if (UMaterialInstance* Effect = DesaturateMaterial ? Cast<UMaterialInstance>(Layer) : nullptr)
+			{
+				// A material layer (an effect rim): a copy of it in greys, through its own Desaturation and Shade.
+				DesaturatedLayers.SetNum(UE_ARRAY_COUNT(Layers));
+				TObjectPtr<UMaterialInstanceDynamic>& Instance = DesaturatedLayers[Index];
+				if (!Instance || Instance->Parent != Effect->Parent)
+				{
+					Instance = UMaterialInstanceDynamic::Create(Effect->Parent, this);
+				}
+				if (Instance)
+				{
+					Instance->CopyParameterOverrides(Effect);
+					Instance->SetScalarParameterValue(TEXT("Desaturation"), AcUiKitMetrics::ItemSlotDesaturation);
+					Instance->SetScalarParameterValue(TEXT("Shade"), AcUiKitMetrics::ItemSlotDesaturatedShade);
+					Layer = Instance;
+				}
+			}
 			if (Layer)
 			{
 				Brush.SetResourceObject(Layer);
@@ -577,6 +594,7 @@ void UAcUiItemSlot::Repaint()
 		Paint.bMissingBase = Art.bMissingBase && !Art.bLoadingBase;
 		Paint.bLoadingBase = Art.bMissingBase && Art.bLoadingBase;
 		Paint.BackdropColor = bDesaturated && DesaturateMaterial ? AcItemSlotDesaturateColor(Art.BackdropColor) : Art.BackdropColor;
+		Paint.EffectScale = Art.EffectScale;
 		Paint.CooldownRatio = CooldownRatio;
 		Paint.bCooldownFromTop = CooldownEdge == EAcUiItemSlotCooldownEdge::Top;
 		Paint.bCooldownGreyed = bGreyBand && DesaturateMaterial;

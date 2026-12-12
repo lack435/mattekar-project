@@ -36,6 +36,12 @@ public:
 	bool CopyNativeComponents(TArray<FAcNativeComponentDefinition>& Out) const;
 	int32 GetNativeComponentLevel(uint32 Id) const;
 	bool SetNativeComponentLevel(uint32 Id, int32 Level);
+	/** #7798: the Inventory's model, which counts the components the player carries; null without one. */
+	class UAcUiInventoryModel* GetInventoryModel() const;
+	/** #7798: a Components tab option saved in the character's layout profile (`panels.Magic.options.<Key>`). */
+	FString GetSavedComponentOption(const TCHAR* Key) const;
+	/** #7798: the player's Components tab filter or sort; an empty Value removes the option. */
+	void SaveComponentOption(const TCHAR* Key, const FString& Value);
 	void ToggleMagicWindow();
 	/** Whether the Magic window is open: retail's spellbook page while Original View hosts retail's UI. */
 	bool IsMagicWindowOpen() const;
@@ -62,8 +68,12 @@ public:
 	class UAcEffectsIndicatorWidget* GetEffectsIndicator() const { return EffectsIndicator; }
 	/** The Magic window, once it has been created. */
 	class UAcMagicWidget* GetMagicWidget() const { return MagicWidget; }
-	/** A spell's icon; bReversed its Reversed (red) fill (#2334). */
-	class UTexture2D* ResolveSpellIcon(uint32 IconId, bool bReversed = false) const;
+	/**
+	 * A spell's icon at the player's rendition (UAcActionBarDomain::ResolveSpellIcon). For a Reversed spell
+	 * (bReversed) whose icon has no red fill, OutReversedRim gets the red rim to draw under it (#7821).
+	 */
+	class UTexture2D* ResolveSpellIcon(uint32 IconId, bool bReversed = false,
+		class UMaterialInterface** OutReversedRim = nullptr) const;
 	/** A spell's icon composed as retail's: its level bubble, filled icon and corner mark (AcSpellIconArt, #2334). */
 	struct FAcUiItemArt SpellArt(int64 IconId, int32 ScarabLevel, int32 Bitfield) const;
 	uint64 GetSpellIconResidencyGeneration() const;

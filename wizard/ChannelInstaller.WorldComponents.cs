@@ -70,6 +70,46 @@ public sealed partial class ChannelInstaller
         return bytes;
     }
 
+    /// <summary>The bytes staging this component would download, for the launch prompt. Staging
+    /// keeps an object already in the new generation's folder (an interrupted update) and links one
+    /// the active generation of the same DAT source holds; this counts an object as reused when
+    /// either file is present at the right size. It does not hash them (staging does), so a file
+    /// damaged in place still reads as reused: the prompt can only understate by such a file.</summary>
+    internal async Task<long> PendingWorldComponentBytesAsync(Uri releaseBase, WorldComponentEntry entry,
+        string gameDirectory, CancellationToken ct)
+    {
+        byte[] bytes = await FetchWorldComponentManifestAsync(releaseBase, entry, ct);
+        IEnumerable<ReleaseFile> files;
+        string destination;
+        IReadOnlyDictionary<string, string>? installed;
+        if (entry.Kind == "world-set")
+        {
+            WorldSetManifest manifest = WorldSetManifest.Read(bytes);
+            files = manifest.Files;
+            destination = Path.Combine(WorldSetRoot(gameDirectory), manifest.Id);
+            installed = ReadInstalledWorldSet(WorldSetRoot(gameDirectory), entry.SourceIdentity)?.Seed.PathBySha256;
+        }
+        else
+        {
+            files = WorldMapFiles(WorldMapManifest.Read(bytes, entry.SourceIdentity));
+            destination = Path.Combine(WorldMapRoot(gameDirectory, entry.SourceIdentity), entry.ManifestSha256);
+            installed = TryReadInstalledMap(gameDirectory, entry.SourceIdentity)?.Seed.PathBySha256;
+        }
+
+        static bool Present(string path, long size)
+        {
+            FileInfo file = new(path);
+            return file.Exists && file.Length == size;
+        }
+        bool Reused(IGrouping<string, ReleaseFile> group) =>
+            group.Any(file => Present(TargetPath(destination, file.Path), file.Size))
+            || (installed is not null && installed.TryGetValue(group.Key, out string? seeded)
+                && Present(seeded, group.First().Size));
+        return files.GroupBy(file => file.Sha256, StringComparer.Ordinal)
+            .Where(group => !Reused(group))
+            .Sum(group => group.First().StoredSize);
+    }
+
     private static string WorldSetRoot(string gameDirectory) =>
         Path.Combine(gameDirectory, "Mattekar", "Content", "Mattekar", "Rendition", "WorldSets");
 

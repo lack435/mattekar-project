@@ -6,6 +6,7 @@
 #include "AcUiRichTooltip.generated.h"
 
 class SBox;
+class UMaterialInterface;
 class UTexture2D;
 struct FSlateBrush;
 
@@ -115,9 +116,17 @@ struct FAcUiRichTooltipLine
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mattekar|Kit")
 	TArray<FAcUiRichTooltipBadge> Badges;
 
+	/**
+	 * Drawn under a row's Icon (a Reversed spell's red rim, #7821), at its size times the material's Expand
+	 * parameter, centred; null draws none.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mattekar|Kit")
+	TObjectPtr<UMaterialInterface> IconRim = nullptr;
+
 	bool operator==(const FAcUiRichTooltipLine& Other) const
 	{
-		return Kind == Other.Kind && Tone == Other.Tone && Icon == Other.Icon && Text.EqualTo(Other.Text) &&
+		return Kind == Other.Kind && Tone == Other.Tone && Icon == Other.Icon && IconRim == Other.IconRim &&
+			Text.EqualTo(Other.Text) &&
 			Value.EqualTo(Other.Value) && Emphasis.EqualTo(Other.Emphasis) && Badges == Other.Badges;
 	}
 };
@@ -145,7 +154,7 @@ struct ACBRIDGE_API FAcUiRichTooltipContent
 	FAcUiRichTooltipContent& AddSubtitle(const FText& Text);
 	FAcUiRichTooltipContent& AddSection(const FText& Text);
 	FAcUiRichTooltipContent& AddRow(const FText& Label, const FText& Value, EAcUiTone Tone = EAcUiTone::Normal,
-		UTexture2D* Icon = nullptr);
+		UTexture2D* Icon = nullptr, UMaterialInterface* IconRim = nullptr);
 	FAcUiRichTooltipContent& AddNote(const FText& Text, EAcUiTone Tone = EAcUiTone::Muted,
 		const FText& Emphasis = FText::GetEmpty());
 	/** A row of glyph badges (nothing when Badges is empty). */

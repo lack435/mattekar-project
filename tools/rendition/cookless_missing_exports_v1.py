@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from tools.rendition import activation_v1 as activation
 from tools.rendition import cookless_content_pack_v1 as pack
 from tools.rendition import production_pack_v1 as production
 
@@ -88,13 +89,13 @@ def export_missing_loose_files(dat, timings, *, max_workers=pack.DEFAULT_EXPORT_
         # A failed step can leave a partial file behind. Nothing was there before, so remove it: the
         # Local-set preflight only checks that each name is a file, and the next launch must retry.
         for name in missing:
-            (loose_root / name).unlink(missing_ok=True)
+            activation.remove_name(loose_root / name, missing_ok=True)
         # Forget every stale step's entry, including a producer that succeeded, so the next launch
         # finds the whole closure stale again and retries a consumer that failed after it. If the cache
         # cannot be written, remove the closure's outputs instead: a missing file retries just as well.
         entries = pack._load_export_cache(pack.EXPORT_CACHE_PATH)
         if not all([pack._evict_cache_entry(pack.EXPORT_CACHE_PATH, entries, label) for label in stale]):
             for output in stale_outputs:
-                Path(output).unlink(missing_ok=True)
+                activation.remove_name(output, missing_ok=True)
         return None
     return [name for name in missing if not (loose_root / name).is_file()]

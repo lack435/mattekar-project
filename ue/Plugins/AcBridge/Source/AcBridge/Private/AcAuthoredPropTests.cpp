@@ -490,8 +490,10 @@ bool FAcAuthoredStoreSupportTest::RunTest(const FString& Parameters)
 	Desk->DestroyComponent();
 	Book->SettleOnTable();
 	TestEqual(TEXT("Unloaded support clears the presentation offset"), Book->Parts[0]->GetRelativeLocation().Z, 0.);
-	const FVector BasinPosition(3252791.79, -3469904.20, 7057.50);
+	// The smith alcove's layout (#7845): the basin 104.75 above and 47.5 beside its small table.
+	const FVector BasinPosition(5000, 5000, 200);
 	const FVector BasinCorrection(2.5, -47.5, -12.97);
+	UAcAuthoredPropComponent* AlcoveTable = MakeSource(0x02000185, BasinPosition + FVector(2.5, -47.5, -104.75));
 	UAcAuthoredPropComponent* Basin = MakeSource(0x020000AC, BasinPosition);
 	auto* BasinSource = CastChecked<UStaticMeshComponent>(Basin->Source);
 	BasinSource->SetWorldRotation(FRotator(0, 90, 0));
@@ -510,17 +512,17 @@ bool FAcAuthoredStoreSupportTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Basin correction preserves the collision body"), BasinSource->GetBodySetup() == OriginalBody);
 	TestEqual(TEXT("Basin camera collision remains enabled"),
 		BasinSource->GetCollisionResponseToChannel(ECC_Camera), ECR_Block);
-	World->OriginLocation = FIntVector(3250000, -3470000, 0);
-	BasinSource->SetWorldLocation(BasinPosition - FVector(World->OriginLocation));
+	const FVector Elsewhere(-90000, 40000, -300);
+	AlcoveTable->Source->AddWorldOffset(Elsewhere);
+	BasinSource->AddWorldOffset(Elsewhere);
 	Basin->SettleOnTable();
-	TestTrue(TEXT("Instance correction survives world origin rebasing"),
-		(Basin->Parts[0]->GetComponentLocation() + FVector(World->OriginLocation)).Equals(
-			BasinPosition + BasinCorrection, .001));
-	BasinSource->AddWorldOffset(FVector(10, 0, 0));
+	TestTrue(TEXT("The same alcove elsewhere receives the same correction"),
+		Basin->Parts[0]->GetComponentLocation().Equals(BasinPosition + Elsewhere + BasinCorrection, .001));
+	BasinSource->AddWorldOffset(FVector(70, 0, 0));
 	Basin->SettleOnTable();
-	TestTrue(TEXT("Another nearby basin keeps its own placement"),
+	TestTrue(TEXT("A basin away from the table keeps its own placement"),
 		Basin->Parts[0]->GetRelativeLocation().IsNearlyZero());
-	World->OriginLocation = FIntVector::ZeroValue;
+	AlcoveTable->GetOwner()->Destroy();
 	const FVector JarPosition(3099955.45, -3157142.25, 5600.0);
 	UAcAuthoredPropComponent* Jar = MakeSource(0x010017DC, JarPosition);
 	Jar->Source->SetWorldRotation(FRotator(0, 177.57, 0));
@@ -783,7 +785,7 @@ bool FAcWallLanternLightTest::RunTest(const FString& Parameters)
 	Source->SetCollisionResponseToChannel(ECC_Camera, ECR_Block);
 	Source->RegisterComponent();
 	const auto* OriginalBody = Source->GetBodySetup();
-	AcHoltburgTradeProps::Attach(*Source, 0x020001BE, 0xA9B4);
+	AcHoltburgTradeProps::Attach(*Source, 0x020001BE);
 	TestNull(TEXT("Hanging lantern has no competing town replacement"),
 		Actor->FindComponentByClass<UAcHoltburgPresentationComponent>());
 	UAcAuthoredPropComponent::Attach(*Source, 0x020001BE);

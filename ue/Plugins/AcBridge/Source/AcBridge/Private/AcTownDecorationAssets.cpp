@@ -45,6 +45,7 @@
 #include "AcFireComponent.h"
 #include "AcHoltburgSurrounds.h"
 #include "AcHoltburgInteriors.h"
+#include "AcRetailBuildingShells.h"
 #include "AcHoltburgBronze.h"
 #include "AcTraderShack.h"
 #include "AcDryreachCottage.h"
@@ -165,7 +166,8 @@ TArray<AcTownDecorationAssets::ESet> AcTownDecorationAssets::RequiredSets(uint32
 	if (Landblock != 0xA9B4)
 	{
 		if (ModelOrShape != UAcHoltburgSurrounds::MageExteriorId && (ModelOrShape >> 16) != 0x02FA &&
-			(UAcHoltburgSurrounds::SupportsExterior(ModelOrShape) || AcHoltburgInteriors::IsSharedRoom(ModelOrShape)))
+			(UAcHoltburgSurrounds::SupportsExterior(ModelOrShape) || AcHoltburgInteriors::IsSharedRoom(ModelOrShape) ||
+				AcRetailBuildingShells::IsSharedBuilding(ModelOrShape) || AcHoltburgInteriors::IsStructure(ModelOrShape)))
 		{
 			Result.Add(ESet::SharedBuildings);
 		}
@@ -173,18 +175,16 @@ TArray<AcTownDecorationAssets::ESet> AcTownDecorationAssets::RequiredSets(uint32
 		{
 			Result.Add(ESet::Tavern);
 		}
-		// A shared room's furnishings take the Holtburg trade props in every copy (#3104).
-		if (AcHoltburgInteriors::IsSharedRoom(ModelOrShape)) { Result.Add(ESet::TradeProps); }
 	}
 	if (AcCottageInterior::IsRoom(ModelOrShape)) { Result.Add(ESet::CottageRoom); }
-	if (Landblock == 0xBA9E && ModelOrShape == 0x03480000) { Result.Add(ESet::CottageLantern); }
+	if (ModelOrShape == 0x03480000) { Result.Add(ESet::CottageLantern); }
 	if (AcCottageInterior::IsTimber(ModelOrShape)) { Result.Add(ESet::CottageTimber); }
 	if (ModelOrShape == AcCottageInterior::ExteriorId) { Result.Add(ESet::CottageExterior); }
 	if (AcGeneralStore::IsStair(ModelOrShape)) { Result.Add(ESet::Stairs); }
 	if (ModelOrShape == UAcHoltburgSurrounds::MageExteriorId || (ModelOrShape >> 16) == 0x02FA) { Result.Add(ESet::Mage); }
 	if (ModelOrShape == 0x020000F8) { Result.Add(ESet::Necklace); }
-	// A global trade prop (a dungeon's straw pile) loads its set wherever it is placed.
-	if (AcHoltburgTradeProps::IsGlobal(ModelOrShape)) { Result.AddUnique(ESet::TradeProps); }
+	// A trade prop (a dungeon's straw pile, a shop's rail) loads its set wherever it is placed.
+	if (AcHoltburgTradeProps::IsTradeProp(ModelOrShape)) { Result.AddUnique(ESet::TradeProps); }
 	if (AcAncientSanctuary::IsSupported(ModelOrShape)) { Result.Add(ESet::Sanctuary); }
 	if (AcHoltburgBronze::IsSupported(ModelOrShape))
 	{

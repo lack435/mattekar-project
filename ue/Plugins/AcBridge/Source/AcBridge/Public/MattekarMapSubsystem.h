@@ -237,7 +237,11 @@ public:
 	void ReportTeleportNotSent();
 	/** The server command that teleports to those coordinates ("@tele 42.13N 33.61E"). */
 	static FString MakeTeleportCommand(double EastWest, double NorthSouth);
-	/** Read and save the Map's options in File (a test's own), never the player's MattekarUser.ini; loads it now. */
+	/**
+	 * Read and save the Map's options in File (a test's own), never the player's MattekarUser.ini; loads it now. The
+	 * options are the click zoom and the location filters ([Mattekar.Map] Filter.<key>, one per filter; a filter with no
+	 * saved value takes its default: Settlements off, every other on).
+	 */
 	void SetOptionsConfigForTesting(FConfigFile* File);
 
 private:
@@ -256,6 +260,11 @@ private:
 	/** The file the Map's options live in: the test's, else MattekarUser.ini once Initialized, else none. */
 	FConfigFile* GetOptionsConfig() const;
 	void LoadOptions();
+	/** Writes the options (the click zoom and every location filter, each on or off), unless tooling blocks it. */
+	void SaveOptions();
+	/** A location filter (a category, or canonical, user or personal) on or off; true when that changed it. */
+	bool ApplyLocationFilter(const FString& Key, bool bVisible);
+	bool IsLocationFilterOn(const FString& Key) const;
 	bool IsOptionsWriteBlocked() const;
 	/** ADR 0054: the lobby's login changed the account scope; the user locations and markers are that account's. */
 	void HandleAccountScopeChanged();

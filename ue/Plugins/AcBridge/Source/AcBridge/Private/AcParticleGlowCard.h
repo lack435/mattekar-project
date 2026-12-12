@@ -3,6 +3,8 @@
 #include "AcParticleFacing.h"
 #include "AcParticlePrograms.h"
 #include "AcParticles.h"
+#include "Containers/ArrayView.h"
+#include "Math/Color.h"
 #include "Templates/Function.h"
 
 /**
@@ -37,6 +39,11 @@ namespace AcGlowCard
 
 	/** Whether glow cards draw under this Effects rendition (Classic, or ac.GlowCards 1). */
 	bool AreShown(uint8 EffectsRendition);
+
+	/** A card texture's colour: its texels' mean, weighted by brightness and alpha, at full value (its
+	 *  brightest channel 1). Black when no texel is lit (retail's darkness card is black). False, leaving
+	 *  OutTint alone, when there are no texels. */
+	bool MeasureTint(TArrayView<const FColor> Texels, FLinearColor& OutTint);
 
 	/** Whether a server object's native emitter draws a glow sprite that gives way, as its static twin's does
 	 *  (#4705): an object settled in place (AC_OBJ_STATIC_PLACEMENT: a fixture, a placed decoration). A creature,

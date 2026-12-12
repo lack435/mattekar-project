@@ -165,7 +165,7 @@ void UMattekarFeedbackSubsystem::FillReport(AcFeedback::FReport& Report) const
 	ReadRelease(Report.Release, Channel);
 	Report.Environment = Channel.IsEmpty() ? TEXT("development") : Channel;
 	Report.OsVersion = FPlatformMisc::GetOSVersion();
-	Report.GpuName = GRHIAdapterName;
+	Report.Gpu = AcFeedback::ReadRhiGpu();
 	Report.Tags.Emplace(TEXT("process"), TEXT("game"));
 	Report.Tags.Emplace(TEXT("build"), LexToString(FApp::GetBuildConfiguration()));
 	if (!Channel.IsEmpty())

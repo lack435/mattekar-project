@@ -336,6 +336,10 @@ int32 SAcUiItemSlot::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGe
 		const FVector2f ArtAt = TileAt + FVector2f(Paint.ArtInset, Paint.ArtInset);
 		const FVector2f ArtSize(FMath::Max(0.0f, Tile - 2.0f * Paint.ArtInset), FMath::Max(0.0f, Tile - 2.0f * Paint.ArtInset));
 		const FLinearColor ArtTint = FLinearColor(1.0f, 1.0f, 1.0f, Colors.ArtAlpha) * Tint;
+		// The effect layer may draw larger than the art, centred on it (a rim with room past the art's edge).
+		const float EffectMargin = 0.5f * ArtSize.X * (FMath::Max(1.0f, Paint.EffectScale) - 1.0f);
+		const FVector2f EffectAt = ArtAt - FVector2f(EffectMargin, EffectMargin);
+		const FVector2f EffectSize = ArtSize + FVector2f(2.0f * EffectMargin, 2.0f * EffectMargin);
 		const auto DrawArt = [&](const FSlateBrush (&Brushes)[5], const FLinearColor& BackdropColor)
 		{
 			if (Brushes[0].DrawAs == ESlateBrushDrawType::NoDrawType && BackdropColor.A > 0.0f)
@@ -343,14 +347,17 @@ int32 SAcUiItemSlot::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGe
 				// No backdrop texture: the art's flat fill (a spell's level colour) in its place.
 				Fill(OutDrawElements, Layer++, AllottedGeometry, ArtAt, ArtSize, BackdropColor * ArtTint);
 			}
-			for (const FSlateBrush& LayerBrush : Brushes)
+			for (int32 Index = 0; Index < UE_ARRAY_COUNT(Brushes); ++Index)
 			{
+				const FSlateBrush& LayerBrush = Brushes[Index];
 				if (LayerBrush.DrawAs != ESlateBrushDrawType::NoDrawType)
 				{
 					// Each art layer on its own draw layer: Slate batches one layer's elements by texture,
 					// which can put the backdrop over the base.
+					const bool bEffect = Index == 1;
 					FSlateDrawElement::MakeBox(OutDrawElements, Layer++,
-						AllottedGeometry.ToPaintGeometry(ArtSize, FSlateLayoutTransform(ArtAt)), &LayerBrush,
+						AllottedGeometry.ToPaintGeometry(bEffect ? EffectSize : ArtSize,
+							FSlateLayoutTransform(bEffect ? EffectAt : ArtAt)), &LayerBrush,
 						ESlateDrawEffect::None, ArtTint);
 				}
 			}
@@ -361,11 +368,13 @@ int32 SAcUiItemSlot::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGe
 			// A greyed cooldown: the spent band from the greyed art, the rest from the art in colour, each
 			// clipped to its own band (a full share draws only the greys, as a desaturated slot does).
 			const float Edge = Paint.bCooldownFromTop ? Spent : ArtSize.Y - Spent;
-			const FVector2f GreyAt = ArtAt + FVector2f(0.0f, Paint.bCooldownFromTop ? 0.0f : Edge);
-			const FVector2f ColourAt = ArtAt + FVector2f(0.0f, Paint.bCooldownFromTop ? Edge : 0.0f);
-			const FVector2f GreySize(ArtSize.X, Spent);
-			const FVector2f ColourSize(ArtSize.X, ArtSize.Y - Spent);
-			if (ColourSize.Y > 0.0f)
+			// Each band reaches out over the effect's margin on its outer sides, so a rim past the art keeps its edge.
+			const float Margin = EffectMargin;
+			const FVector2f GreyAt = ArtAt + FVector2f(-Margin, Paint.bCooldownFromTop ? -Margin : Edge);
+			const FVector2f ColourAt = ArtAt + FVector2f(-Margin, Paint.bCooldownFromTop ? Edge : -Margin);
+			const FVector2f GreySize(ArtSize.X + 2.0f * Margin, Spent + Margin);
+			const FVector2f ColourSize(ArtSize.X + 2.0f * Margin, ArtSize.Y - Spent + Margin);
+			if (ArtSize.Y - Spent > 0.0f)
 			{
 				OutDrawElements.PushClip(FSlateClippingZone(AllottedGeometry.ToPaintGeometry(ColourSize,
 					FSlateLayoutTransform(ColourAt))));
@@ -422,8 +431,11 @@ int32 SAcUiItemSlot::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGe
 			// greyed instead, then the seconds left.
 			if (!Paint.bCooldownGreyed)
 			{
-				Fill(OutDrawElements, ++Layer, AllottedGeometry, ArtAt + FVector2f(0.0f, Paint.bCooldownFromTop ? 0.0f : ArtSize.Y - Spent),
-					FVector2f(ArtSize.X, Spent), Colors.CooldownScrim * Tint);
+				// It reaches over the effect's margin on the spent side, so a rim past the art dims with it.
+				const float Margin = Spent > 0.0f ? EffectMargin : 0.0f;
+				Fill(OutDrawElements, ++Layer, AllottedGeometry,
+					ArtAt + FVector2f(-Margin, Paint.bCooldownFromTop ? -Margin : ArtSize.Y - Spent),
+					FVector2f(ArtSize.X + 2.0f * Margin, Spent + Margin), Colors.CooldownScrim * Tint);
 			}
 			if (!Paint.CooldownText.IsEmpty())
 			{

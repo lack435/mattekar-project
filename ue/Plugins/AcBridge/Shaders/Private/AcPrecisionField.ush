@@ -49,6 +49,106 @@ float AcWorldValueNoise2(FWSVector2 PositionCm, float CellCm, float Seed)
 	return AcWorldValueNoise2(PositionCm, CellCm, float2(0.0, 0.0), Seed);
 }
 
+// LWC-exact 2D Voronoi cellular edge distance (F2 - F1 in cell units): 0 along organic curved
+// walls between jittered cell centers, rising smoothly toward each open cell interior.
+// Eliminates axis-aligned grid artifacts in cellular seafoam webbing and shallow water caustics.
+float AcWorldVoronoiEdge2(FWSVector2 PositionCm, float CellCm, float2 OffsetCells, float Seed)
+{
+	const float Period = 4096.0;
+	FWSVector2 Units = WSAdd(WSMultiply(PositionCm, float2(1.0 / CellCm, 1.0 / CellCm)), WSPromote(OffsetCells));
+	float2 F = WSFracDemote(Units);
+	float2 C = fmod(round(WSFracDemote(WSMultiplyByPow2(WSFloor(Units), 1.0 / Period)) * Period), Period);
+	float F1 = 8.0;
+	float F2 = 8.0;
+	[unroll] for (int Dy = -1; Dy <= 1; ++Dy)
+	{
+		[unroll] for (int Dx = -1; Dx <= 1; ++Dx)
+		{
+			float2 Neigh = fmod(C + float2((float)Dx, (float)Dy) + Period, Period);
+			float2 Jitter = AcHash33(float3(Neigh.x, Neigh.y, Seed)).xy;
+			float2 P = float2((float)Dx, (float)Dy) + lerp(0.12, 0.88, Jitter) - F;
+			float Dist = length(P);
+			if (Dist < F1)
+			{
+				F2 = F1;
+				F1 = Dist;
+			}
+			else if (Dist < F2)
+			{
+				F2 = Dist;
+			}
+		}
+	}
+	return F2 - F1;
+}
+
+// LWC-exact 2D Voronoi F1 (distance to nearest jittered cell center): small inside round open
+// water holes, larger in the soft curved foam bridges between holes. Combined with cloudy fBm,
+// this produces organic torn seafoam sheets rather than geometric wireframe veins.
+float AcWorldVoronoiF1(FWSVector2 PositionCm, float CellCm, float2 OffsetCells, float Seed)
+{
+	const float Period = 4096.0;
+	FWSVector2 Units = WSAdd(WSMultiply(PositionCm, float2(1.0 / CellCm, 1.0 / CellCm)), WSPromote(OffsetCells));
+	float2 F = WSFracDemote(Units);
+	float2 C = fmod(round(WSFracDemote(WSMultiplyByPow2(WSFloor(Units), 1.0 / Period)) * Period), Period);
+	float F1 = 8.0;
+	[unroll] for (int Dy = -1; Dy <= 1; ++Dy)
+	{
+		[unroll] for (int Dx = -1; Dx <= 1; ++Dx)
+		{
+			float2 Neigh = fmod(C + float2((float)Dx, (float)Dy) + Period, Period);
+			float2 Jitter = AcHash33(float3(Neigh.x, Neigh.y, Seed)).xy;
+			float2 P = float2((float)Dx, (float)Dy) + lerp(0.14, 0.86, Jitter) - F;
+			F1 = min(F1, length(P));
+		}
+	}
+	return F1;
+}
+
+// Organic torn seafoam sheet eroded by Density in [0..1] (Issue #7768):
+//   high D (breaking crest / swash lip) -> thick, billowing aerated white froth with ragged edges;
+//   mid  D (trailing surf apron)        -> soft cloudy foam patches with round open water holes;
+//   low  D (dissolving wake)            -> wispy torn foam streaks and fine bubble spray.
+float AcSeaFoamSheet(FWSVector2 FoamXY, float Density, float SeedOffset, float Time = 0.0)
+{
+	float D = saturate(Density);
+	if (D <= 1e-4)
+	{
+		return 0.0;
+	}
+	// Shear a single sheet. All rims follow the same distorted coordinates,
+	// while smaller eddies open and close gaps faster than the large pools.
+	float Wx = (AcWorldValueNoise2(FoamXY, 87.0, Time * float2(0.37, -0.26), 61.0 + SeedOffset) - 0.5) * 31.0;
+	float Wy = (AcWorldValueNoise2(FoamXY, 76.0, Time * float2(-0.22, -0.44), 62.0 + SeedOffset) - 0.5) * 28.0;
+	FWSVector2 SwirlXY = WSAdd(FoamXY, WSPromote(float2(Wx, Wy)));
+	float C0 = AcWorldValueNoise2(SwirlXY, 68.0, Time * float2(0.07, 0.21), 63.0 + SeedOffset);
+	float C1 = AcWorldValueNoise2(SwirlXY, 24.0, float2(3.1, -5.4) + Time * float2(-0.39, 0.18), 64.0 + SeedOffset);
+	float C2 = AcWorldValueNoise2(SwirlXY, 9.0, float2(-2.3, 6.8) + Time * float2(0.37, -0.54), 65.0 + SeedOffset);
+	float C3 = AcWorldValueNoise2(SwirlXY, 3.6, float2(5.9, 1.4) + Time * float2(0.53, 0.67), 68.0 + SeedOffset);
+	// Pinch the strands between neighbouring pockets by a few centimetres.
+	SwirlXY = WSAdd(SwirlXY, WSPromote((float2(C1, C2) - 0.5) * float2(6.0, 3.5)));
+	// At the front even the thickest raft keeps small pockets of water.
+	float Fill = saturate(0.92 * D + 0.62 * (C0 - 0.5) + 0.41 * (C1 - 0.5) + 0.22 * (C2 - 0.5));
+	float Pool = AcWorldVoronoiF1(SwirlXY, 54.0, float2(0.0, 0.0), 66.0 + SeedOffset);
+	float Gap = AcWorldVoronoiF1(SwirlXY, 17.0, float2(2.7, -3.9), 67.0 + SeedOffset);
+	float Opening = Pool - lerp(0.66, 0.13, Fill) + (C2 - 0.5) * 0.18;
+	float Pocket = Gap - lerp(0.51, 0.13, Fill) + (C2 - 0.5) * 0.27 + (C3 - 0.5) * 0.15;
+	float Raft = smoothstep(-0.041, 0.024, Opening);
+	float Web = smoothstep(-0.054, 0.035, Pocket);
+	float Rim = 1.0 - smoothstep(0.012, 0.071, abs(Pocket));
+	float Strand = 1.0 - smoothstep(0.008, 0.048, abs(Opening));
+	float Lace = max(Raft * (Web + Rim * 0.36), Strand * (0.48 + 0.52 * Web));
+
+	// Smaller bubbles pit the surface of the whitewater. Leave a pale
+	// meniscus around each hollow and a blue-green veil in the gaps.
+	float Bubble = AcWorldVoronoiF1(SwirlXY, 6.6, float2(5.2, 1.4), 69.0 + SeedOffset);
+	float Wall = smoothstep(0.12, 0.25, Bubble + (C3 - 0.5) * 0.22);
+	float Body = 0.48 + 0.24 * C2 + 0.12 * C3 + 0.08 * Fill + 0.12 * max(Rim, Strand);
+	float Veil = (0.09 + 0.18 * Raft) * Fill;
+	float Foam = lerp(Veil, Body * lerp(0.51, 1.0, Wall), saturate(Lace));
+	return Foam * smoothstep(0.04, 0.27, D) * smoothstep(0.17, 0.41, Fill);
+}
+
 // The 3D counterpart, for fields that vary with height too. CellsPerCm is a frequency per axis (so
 // a field can be anisotropic) and OffsetCells shifts it; both apply at large-world precision.
 float AcWorldValueNoise3(FWSVector3 PositionCm, float3 CellsPerCm, float3 OffsetCells, float Seed)

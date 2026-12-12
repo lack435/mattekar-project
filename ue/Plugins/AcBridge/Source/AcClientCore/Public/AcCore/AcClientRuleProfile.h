@@ -54,5 +54,13 @@ namespace AcCore
 	};
 
 	inline constexpr FClientRuleProfile RetailClientRules{};
-	AC_CORE_API const FClientRuleProfile& FindClientRuleProfile(std::string_view Host, uint16_t Port);
+	/** Dark Destiny numbers its DAT releases from this portal iteration (DD 1.3 is 10086); retail ended at 2072. */
+	inline constexpr uint32_t DarkDestinyFirstPortalIteration = 10000;
+	/**
+	 * The rules of the server the player connects to: Dark Destiny's for its public endpoint, or for any server when
+	 * the player's portal DAT is a Dark Destiny release (PortalIteration, the installed portal DAT's iteration, 0 when
+	 * unknown), so a local or mirrored Dark Destiny server reached by address gets them too.
+	 */
+	AC_CORE_API const FClientRuleProfile& FindClientRuleProfile(std::string_view Host, uint16_t Port,
+		uint32_t PortalIteration = 0);
 }

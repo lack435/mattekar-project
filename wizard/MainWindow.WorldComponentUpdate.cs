@@ -7,15 +7,15 @@ public partial class MainWindow
 {
     private async Task RunWorldComponentUpdateAsync(string root, WorldComponentOffer offer, Action<string> note)
     {
-        if (!WantsWorldComponentUpdate())
+        string version = PlayerLayout.VersionDirectory(root, offer.Version);
+        string tools = Path.Combine(version, "tools");
+        string game = Path.Combine(version, "game");
+        if (!await WantsWorldComponentUpdateAsync(offer, game, note))
         {
             note("playing with the installed world content");
             return;
         }
 
-        string version = PlayerLayout.VersionDirectory(root, offer.Version);
-        string tools = Path.Combine(version, "tools");
-        string game = Path.Combine(version, "game");
         using CancellationTokenSource cancellation = new(MapStageTimeout);
         _cts = cancellation;
         _running = true;
@@ -54,21 +54,30 @@ public partial class MainWindow
         }
     }
 
-    private bool WantsWorldComponentUpdate()
+    private async Task<bool> WantsWorldComponentUpdateAsync(WorldComponentOffer offer, string game, Action<string> note)
     {
         if (Headless)
         {
             return PresetUpdateAnswer() == UpdateAnswer.Update;
         }
-        CodexDialog prompt = WorldComponentUpdatePrompt();
+        IReadOnlyDictionary<string, long> sizes;
+        using (CancellationTokenSource budget = new(WorldComponentSummary.SizeBudget))
+        using (HttpClient http = ChannelInstaller.CreateHttpClient())
+        {
+            sizes = await WorldComponentSummary.DownloadSizesAsync(new ChannelInstaller(http), offer, game, budget.Token);
+        }
+        IReadOnlyList<WorldComponentLine> lines = WorldComponentSummary.Lines(offer, sizes);
+        string message = WorldComponentSummary.Describe(lines);
+        note($"world update prompt: {WorldComponentSummary.LogText(message)}");
+        CodexDialog prompt = WorldComponentUpdatePrompt(message);
         prompt.ShowDialog();
         return prompt.Choice == "yes";
     }
 
-    internal static CodexDialog WorldComponentUpdatePrompt()
+    internal static CodexDialog WorldComponentUpdatePrompt(string message)
     {
         CodexDialog prompt = CodexDialog.Question("Mattekar update", "A world update is available",
-            "Mattekar found updated content for your world.", "Update and play", "Play now");
+            message, "Update and play", "Play now");
         prompt.Topmost = true;
         return prompt;
     }

@@ -1,6 +1,8 @@
 #include "AcUiClassicArt.h"
 
 #include "AcBridgeLog.h"
+#include "AcBridgeReader.h"
+#include "AcBridgeSubsystem.h"
 #include "AcOriginalViewDatSource.h"
 #include "AcOriginalViewRetailArt.h"
 #include "AcUiTheme.h"
@@ -24,6 +26,7 @@
 #if WITH_EDITOR
 #include "TextureCompiler.h"
 #endif
+#include <algorithm>
 
 namespace AcUiClassicArtPrivate
 {
@@ -56,6 +59,15 @@ namespace AcUiClassicArtPrivate
 	static TMap<uint32, TUniquePtr<FClassicImage>> GImages;
 	/** Retail's character icons, their black ground cleared (KeyIconBackground). */
 	static TMap<uint32, TUniquePtr<FClassicImage>> GIcons;
+	/** A native session's own DATs, for the skills its server's table adds (FindSessionSkillIcon). */
+	struct FSessionArt
+	{
+		AcOriginalView::FDatSourceTracker Source;
+		TSharedPtr<FAcRetailUiLibrary> Library;
+		/** Its skill icons by DID, their black ground cleared, as GIcons. */
+		TMap<uint32, TUniquePtr<FClassicImage>> Icons;
+	};
+	static FSessionArt GSessionArt;
 	static TOptional<AcUiClassicArt::FWindowArt> GWindowArt;
 	static bool bGWindowArtTried = false;
 
@@ -361,10 +373,58 @@ namespace AcUiClassicArt
 		return FindIconTexture(SurfaceId);
 	}
 
-	UTexture2D* FindSkillIcon(uint32 Skill, const UObject* WorldContext)
+	/**
+	 * The session's own icon for a skill from its DATs (a native session's server DAT directory): the skill table's icon
+	 * and the image it names, both read from those DATs. Null for a retail session or a skill the table lacks.
+	 */
+	static UTexture2D* FindSessionSkillIcon(uint32 Skill, const AcOriginalView::FDatSource& Session)
+	{
+		using namespace AcUiClassicArtPrivate;
+		check(IsInGameThread());
+		if (!Session.bNative || Session.Directory.IsEmpty())
+		{
+			return nullptr;
+		}
+		// A new directory, a server overlay reset or new portal records (a DAT download in world) drop the decoded
+		// table and images; the library reads them again on next use.
+		if (GSessionArt.Source.Refresh(Session, /*bReloadOnPortalRecords=*/true))
+		{
+			GSessionArt.Icons.Reset();
+			GSessionArt.Library = FAcRetailUiLibrary::Open(Session);
+		}
+		FAcRetailUiLibrary* Art = GSessionArt.Library.Get();
+		const uint32 SurfaceId = Art ? Art->FindSkillIcon(Skill) : 0u;
+		if (!SurfaceId)
+		{
+			return nullptr;
+		}
+		const TUniquePtr<FClassicImage>* Found = GSessionArt.Icons.Find(SurfaceId);
+		if (!Found)
+		{
+			const AcCore::FUiSurface* Surface = Art->FindImage(SurfaceId);
+			Found = &GSessionArt.Icons.Add(SurfaceId, TUniquePtr<FClassicImage>(Surface ? MakeImage(*Surface, true) : nullptr));
+		}
+		return Found->IsValid() ? (*Found)->Texture.Get() : nullptr;
+	}
+
+	UTexture2D* FindSkillIcon(uint32 Skill, const AcOriginalView::FDatSource& Session, const UObject* WorldContext)
 	{
 		FAcRetailUiLibrary* Art = AcUiClassicArtPrivate::Library();
-		return Art ? FindCharacterIcon(Art->FindSkillIcon(Skill), WorldContext) : nullptr;
+		if (UTexture2D* Icon = Art ? FindCharacterIcon(Art->FindSkillIcon(Skill), WorldContext) : nullptr)
+		{
+			return Icon;
+		}
+		// A server's own skill table (Dark Destiny re-adds retail's retired weapon skills) names skills retail's lacks.
+		return FindSessionSkillIcon(Skill, Session);
+	}
+
+	UTexture2D* FindSkillIcon(uint32 Skill, const UObject* WorldContext)
+	{
+		const UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
+		const UAcBridgeSubsystem* Bridge = World ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
+		const FAcBridgeReader* Reader = Bridge ? Bridge->GetReader() : nullptr;
+		return FindSkillIcon(Skill, Reader && Reader->IsNative() ? AcOriginalView::FDatSource::Resolve(Reader)
+			: AcOriginalView::FDatSource{}, WorldContext);
 	}
 
 	UTexture2D* FindAttributeIcon(uint32 Attribute, bool bVital, const UObject* WorldContext)
@@ -373,6 +433,50 @@ namespace AcUiClassicArt
 		FAcRetailUiLibrary* Art = AcUiClassicArtPrivate::Library();
 		return Art ? FindCharacterIcon(Art->FindEnumId(bVital ? 0x10000003u : 0x10000002u,
 			bVital ? Attribute + 1u : Attribute), WorldContext) : nullptr;
+	}
+
+	UTexture2D* FindItemOverlay(uint32 OverlayDid, uint32 UiEffects)
+	{
+		using namespace AcUiClassicArtPrivate;
+		check(IsInGameThread());
+		if (!OverlayDid)
+		{
+			return nullptr;
+		}
+		// Only the effect's lowest bit picks its art, so that is all the key needs.
+		const uint32 EffectBit = UiEffects & (~UiEffects + 1u);
+		static TMap<TPair<uint32, uint32>, TUniquePtr<FClassicImage>> GOverlays;
+		const TPair<uint32, uint32> Key(OverlayDid, EffectBit);
+		if (const TUniquePtr<FClassicImage>* Found = GOverlays.Find(Key))
+		{
+			return Found->IsValid() ? (*Found)->Texture.Get() : nullptr;
+		}
+		FClassicImage* Image = nullptr;
+		FAcRetailUiLibrary* Art = Library();
+		const AcCore::FUiSurface* Overlay = Art ? Art->FindImage(OverlayDid) : nullptr;
+		if (Overlay && Overlay->Kind == AcCore::EUiSurfaceKind::Pixels &&
+			std::find(Overlay->Pixels.begin(), Overlay->Pixels.end(), 0xFFFFFFFFu) != Overlay->Pixels.end())
+		{
+			AcCore::FUiItemIconSource Item;
+			Item.Overlay = OverlayDid;
+			Item.Effects = EffectBit;
+			AcCore::FUiItemIconArt Lookups;
+			Lookups.FindImage = [Art](uint32_t SurfaceId) -> const AcCore::FUiSurface*
+			{
+				const AcCore::FUiSurface* Surface = Art->FindImage(SurfaceId);
+				return Surface && Surface->Kind == AcCore::EUiSurfaceKind::Pixels ? Surface : nullptr;
+			};
+			Lookups.FindEnumImage = [Art](uint32_t Category, uint32_t Value) { return Art->FindEnumImage(Category, Value); };
+			Image = MakeImage(AcCore::ComposeUiItemOverlay(Item, Lookups));
+			if (Image)
+			{
+				// Pixel art, as the inventory's other icon layers draw it.
+				Image->Texture->Filter = TF_Nearest;
+				Image->Texture->UpdateResource();
+			}
+		}
+		GOverlays.Add(Key, TUniquePtr<FClassicImage>(Image));
+		return Image ? Image->Texture.Get() : nullptr;
 	}
 
 	/**

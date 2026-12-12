@@ -68,14 +68,6 @@ bool FAcBronzeMonumentTest::RunTest(const FString&)
 		Source->SetWorldTransform(FTransform(FRotator(0, 83, 0), FVector(7000, -5000, 1200), FVector(1.2)));
 		return Source;
 	};
-	{
-		const AcWorldSet::FScopedRetailWorldForTest CustomWorld(false);
-		UStaticMeshComponent* Source = Spawn();
-		AcHoltburgBronze::Attach(*Source, AcHoltburgBronze::ExteriorId);
-		TestNull(TEXT("A custom world with the same model ID keeps its native monument"),
-			Source->GetOwner()->FindComponentByClass<UAcHoltburgPresentationComponent>());
-		TestTrue(TEXT("The custom world's monument remains visible"), Source->IsVisible());
-	}
 	// A missing hard dependency must leave every source visible, including the
 	// ramp and roof that otherwise surrender rendering to the combined basement.
 	UMaterialInterface* BasementMaterial = Basement->GetStaticMaterials()[0].MaterialInterface;

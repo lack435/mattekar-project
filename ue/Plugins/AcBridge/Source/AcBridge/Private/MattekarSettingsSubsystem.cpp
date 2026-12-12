@@ -667,14 +667,15 @@ bool UMattekarSettingsSubsystem::ValidateDeepLink(
 	{
 		static const TSet<FName> Settings = {
 			NAME_None, TEXT("UiScale"), TEXT("UiStyle"), TEXT("WorldTooltipAnchor"), TEXT("ItemTooltipComparison"),
-			TEXT("ExamineSpellDescriptions"), TEXT("DungeonMapRevealAll"),
+			TEXT("ExamineSpellDescriptions"), TEXT("DungeonMapRevealAll"), TEXT("WindowDocking"),
 			TEXT("OriginalViewChatFontSize"), TEXT("FloatingCombatText"),
 			TEXT("FloatingCombatTextMisses"), TEXT("FloatingCombatTextHideSelfEvades"),
 			TEXT("FloatingCombatTextHideNoDamageTaken"), TEXT("FloatingCombatTextHideSelfResists"),
 			TEXT("FloatingCombatTextHideTargetEvades"), TEXT("FloatingCombatTextHideNoDamageDealt"),
 			TEXT("FloatingCombatTextHideTargetResists"), TEXT("NameplateHostiles"), TEXT("NameplatePlayers"),
 			TEXT("NameplateNpcs"), TEXT("NameplateVisibility"), TEXT("NameplateDistance"), TEXT("LowHealthWarning"),
-			TEXT("LowHealthWarningThreshold"), TEXT("ResetHudLayout"), TEXT("NameplateEstimatedEffects")};
+			TEXT("LowHealthWarningThreshold"), TEXT("ResetHudLayout"), TEXT("NameplateEstimatedEffects"),
+			TEXT("NameplateEffectIconSize")};
 		return Settings.Contains(SettingId);
 	}
 	if (CategoryId == TEXT("Controls"))

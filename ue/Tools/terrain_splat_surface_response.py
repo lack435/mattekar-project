@@ -5,25 +5,17 @@ and wires BaseColor / Roughness / Specular / Normal, or plain matte when there i
 import unreal
 import precision_field
 from import_assets_materials import (
+    COASTAL_SURF_INCLUDE,
     RUNTIME_CONTENT_ROOT,
-    WATER_FOAM_BUBBLE_HLSL,
     WATER_FOAM_COLOR,
-    WATER_FOAM_NOISE_HLSL,
     WATER_FRESH_BREEZE_HLSL,
+    WATER_OCEAN_CHOP_HLSL,
     WATER_RAIN_SPLASH_HLSL,
     WATER_SWAMP_FROTH_COLOR,
     _expr,
     _matte,
     _static_switch,
 )
-
-
-WATER_FOAM_TERRAIN_GAIN = 3.0
-
-# Issue #7686: seafoam belongs only to coastal sea types (0x12..0x14). Fresh inland water
-# (0x10/0x11/0x16) gets zero white surf foam and instead uses wet-bank darkening and, where
-# marshy, subtle organic olive-tan shoreline scum.
-WATER_CLASSIC_FOAM_FRESH_STRENGTH = 0.0
 
 
 def _split_pin(source):
@@ -33,7 +25,7 @@ def _split_pin(source):
 def build_surface_response(mat, mf_obj, *, wmask, base_idx, over_idx, over_w, final, final_weather,
                            water_mask, dedicated_fraction, sea_mask, marsh_tint, water_flow,
                            wet_bank_rim, film_rough_add, swamp_mat, swamp_mat_cover, wading_wake,
-                           water_boundary, water_flow_valid,
+                           water_boundary, water_flow_valid, water_shore, road_coverage,
                            water_clock, water_wind, water_rain, water_reduced,
                            puddle_affinity, skyopen, snow_depth,
                            town_ground, bedrock_mask, bedrock_normal, bedrock_surface,
@@ -166,41 +158,29 @@ def build_surface_response(mat, mf_obj, *, wmask, base_idx, over_idx, over_w, fi
         classic_foam_strength.set_editor_property("parameter_name", "WaterClassicFoamStrength")
         classic_foam_strength.set_editor_property("default_value", 1.0)
         terrain_foam = _expr(mat, unreal.MaterialExpressionCustom, 1300, 1420)
-        terrain_foam.set_editor_property("description", "Issue #7686 classic-water sea foam")
-        terrain_foam.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT1)
+        terrain_foam.set_editor_property("description", "Issue #7686 / #7768 animated coastal beach swash foam")
+        terrain_foam.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
         terrain_foam_inputs = []
-        for input_name in ("WaterMask", "SeaMask", "Coverage", "AbsXY", "Strength", "Time"):
+        for input_name in ("WaterMask", "SeaMask", "Coverage", "AbsXY", "Strength", "Clock",
+                           "Reduced", "WetBankRim", "ShoreType", "RoadCov"):
             ci = unreal.CustomInput(); ci.set_editor_property("input_name", input_name)
             terrain_foam_inputs.append(ci)
         terrain_foam.set_editor_property("inputs", terrain_foam_inputs)
-        terrain_foam.set_editor_property("include_file_paths", [precision_field.INCLUDE])
+        terrain_foam.set_editor_property("include_file_paths", [COASTAL_SURF_INCLUDE])
         terrain_foam.set_editor_property("code", """
-float Wt = saturate(WaterMask);
-float Edge = smoothstep(0.45, 0.72, Wt) * (1.0 - smoothstep(0.88, 1.0, Wt));
-float NoDedicated = 1.0 - smoothstep(0.55, 0.85, Coverage);
-float T = 0.0;
-""" + f"""
-float Sea = saturate(SeaMask);
-float TypeStrength = lerp({WATER_CLASSIC_FOAM_FRESH_STRENGTH}, 1.0, Sea);
-float FoamGate = Edge * NoDedicated * TypeStrength * saturate(Strength);
-[branch] if (FoamGate <= 1e-4)
-{{
-    return 0.0;
-}}
-""" + WATER_FOAM_NOISE_HLSL + WATER_FOAM_BUBBLE_HLSL + f"""
-float patch = lerp(0.2, 1.0, smoothstep(0.34, 0.70, Noise));
-float pulse = 0.5 + 0.5 * sin(Time * 0.9 + Noise * 12.566);
-pulse = smoothstep(0.15, 0.85, pulse);
-float Foam = FoamGate * patch * pulse * Lace;
-return saturate({WATER_FOAM_TERRAIN_GAIN} * Foam);
+return AcBeachWash(LWCAbsXY, saturate(SeaMask), Coverage, max(WaterMask, WetBankRim),
+    Strength, Clock * lerp(1.0, 0.35, saturate(Reduced)), ShoreType, RoadCov);
 """)
-        terrain_foam_time = _expr(mat, unreal.MaterialExpressionTime, 1200, 1500)
         if not (MEL.connect_material_expressions(wm_node, wm_pin, terrain_foam, "WaterMask") and
                 MEL.connect_material_expressions(sea_mask, "", terrain_foam, "SeaMask") and
-                MEL.connect_material_expressions(dedicated_fraction, "", terrain_foam, "Coverage") and
+                MEL.connect_material_expressions(dedicated_fraction, "Coast", terrain_foam, "Coverage") and
                 MEL.connect_material_expressions(wmask, "", terrain_foam, "AbsXY") and
                 MEL.connect_material_expressions(classic_foam_strength, "", terrain_foam, "Strength") and
-                MEL.connect_material_expressions(terrain_foam_time, "", terrain_foam, "Time")):
+                MEL.connect_material_expressions(water_clock, "", terrain_foam, "Clock") and
+                MEL.connect_material_expressions(water_reduced, "", terrain_foam, "Reduced") and
+                MEL.connect_material_expressions(wr_node, wr_pin, terrain_foam, "WetBankRim") and
+                MEL.connect_material_expressions(water_shore, "B", terrain_foam, "ShoreType") and
+                MEL.connect_material_expressions(road_coverage, "", terrain_foam, "RoadCov")):
             raise RuntimeError("failed to connect classic-water shore foam")
         foamed_color = _expr(mat, unreal.MaterialExpressionCustom, 1460, 1460)
         foamed_color.set_editor_property("description", "Issue #7686 / #7739 shore foam and biome-tinted shallow wading wake")
@@ -214,7 +194,17 @@ return saturate({WATER_FOAM_TERRAIN_GAIN} * Foam);
 float3 whiteFoam = float3({WATER_FOAM_COLOR[0]}, {WATER_FOAM_COLOR[1]}, {WATER_FOAM_COLOR[2]});
 float3 swampFroth = float3({WATER_SWAMP_FROTH_COLOR[0]}, {WATER_SWAMP_FROTH_COLOR[1]}, {WATER_SWAMP_FROTH_COLOR[2]});
 float3 wakeCol = lerp(whiteFoam, swampFroth, saturate(Marsh) * 0.78);
-float3 col = lerp(BaseCol, whiteFoam, saturate(ShoreFoam));
+// Keep the sand visible beneath the moving film. The residual mark is
+// strongest after the film drains, then dries before the next bore.
+float f = saturate(ShoreFoam.x);
+float2 bank = saturate(ShoreFoam.yz) * (1.0 - saturate(WaterMask));
+float3 damp = BaseCol * (1.0 - 0.26 * bank.y);
+float3 sheet = BaseCol * float3(0.63, 0.73, 0.76) + float3(0.126, 0.140, 0.108);
+float3 bed = lerp(damp, sheet, bank.x);
+float3 aquaFroth = lerp(bed, float3(0.24, 0.46, 0.48), 0.72);
+float3 aeratedCol = lerp(aquaFroth, whiteFoam, smoothstep(0.22, 0.86, f));
+float fCurve = f * f * (0.42 + 0.58 * f);
+float3 col = lerp(bed, aeratedCol, saturate(f * 0.42 + fCurve * 0.58));
 return lerp(col, wakeCol, saturate(WakeFoam) * saturate(WaterMask));
 """)
         connect_weather_output("BaseColor", foamed_color, "BaseCol")
@@ -236,7 +226,7 @@ return lerp(col, wakeCol, saturate(WakeFoam) * saturate(WaterMask));
         fo_spec_out.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT1)
         fringe_optics.set_editor_property("additional_outputs", [fo_spec_out])
         fo_inputs = []
-        for input_name in ("RoughIn", "SpecIn", "WaterMask", "FilmRoughAdd", "WetBankRim", "MarshTint", "SwampMat"):
+        for input_name in ("RoughIn", "SpecIn", "WaterMask", "FilmRoughAdd", "WetBankRim", "MarshTint", "SwampMat", "SeaMask", "ShoreFoam"):
             ci = unreal.CustomInput(); ci.set_editor_property("input_name", input_name)
             fo_inputs.append(ci)
         fringe_optics.set_editor_property("inputs", fo_inputs)
@@ -245,11 +235,21 @@ float w = saturate(WaterMask);
 float rim = saturate(WetBankRim);
 float marsh = saturate(MarshTint);
 float swampMat = saturate(SwampMat);
+float sea = saturate(SeaMask);
+float foamR = saturate(ShoreFoam.x);
+float2 wash = saturate(ShoreFoam.yz) * (1.0 - w);
 float targetRough = clamp(0.075 + saturate(FilmRoughAdd), 0.02, 0.95);
-float r = lerp(RoughIn, targetRough, w);
+// Glossy wet-sand swash sheen on ocean beaches (mirrors sky/palms as wave recedes).
+float r = lerp(RoughIn, 0.13, rim * sea * 0.82);
+r = lerp(r, targetRough, w);
+r = lerp(r, 0.16, wash.y);
+r = lerp(r, 0.055, wash.x);
+r = lerp(r, 0.72, foamR);
 r = lerp(r, 0.86, swampMat);
-float s = max(SpecIn, rim * 0.34);
+float s = max(SpecIn, rim * lerp(0.34, 0.56, sea));
 s = lerp(s, lerp(0.25, 0.16, marsh), w);
+s = lerp(s, 0.48, wash.x);
+s = lerp(s, 0.10, foamR);
 s = lerp(s, 0.06, swampMat);
 Specular = s;
 return r;
@@ -260,7 +260,9 @@ return r;
                 MEL.connect_material_expressions(fr_node, fr_pin, fringe_optics, "FilmRoughAdd") and
                 MEL.connect_material_expressions(wr_node, wr_pin, fringe_optics, "WetBankRim") and
                 MEL.connect_material_expressions(mt_node, mt_pin, fringe_optics, "MarshTint") and
-                MEL.connect_material_expressions(sm_node, sm_pin, fringe_optics, "SwampMat")):
+                MEL.connect_material_expressions(sm_node, sm_pin, fringe_optics, "SwampMat") and
+                MEL.connect_material_expressions(sea_mask, "", fringe_optics, "SeaMask") and
+                MEL.connect_material_expressions(terrain_foam, "", fringe_optics, "ShoreFoam")):
             raise RuntimeError("failed to connect terrain water-fringe optics")
         if not MEL.connect_material_expressions(fringe_optics, "", out_roughness, "True"):
             raise RuntimeError("failed to connect terrain water-fringe roughness")
@@ -331,15 +333,18 @@ float w = saturate(WaterMask);
 float motion = lerp(1.0, 0.35, saturate(Reduced));
 float velScale = lerp(1.0, 0.4, saturate(Reduced));
 float T = Clock * velScale;
-float marsh = saturate(MarshTint) * (1.0 - saturate(SeaMask));
-float flow = saturate(Flow) * (1.0 - saturate(SeaMask));
+float seaGate = saturate(SeaMask);
+float seaAbyss = 0.0;
+float marsh = saturate(MarshTint) * (1.0 - seaGate);
+float flow = saturate(Flow) * (1.0 - seaGate);
 float3 flowField = FlowField.gba;
 float flowOwner = saturate(FlowOwner);
-""" + WATER_FRESH_BREEZE_HLSL + """
+""" + WATER_FRESH_BREEZE_HLSL + WATER_OCEAN_CHOP_HLSL + """
 float rainLevel = saturate(Rain);
 """ + WATER_RAIN_SPLASH_HLSL + """
 float matCover = saturate(SwampMatCover);
-float2 totalSlope = (freshSlope + rainSlope) * motion * (1.0 - matCover * 0.78) + WakeGrad;
+float2 baseWaterSlope = lerp(freshSlope, freshSlope * 0.72 + seaChopSlope, seaGate);
+float2 totalSlope = (baseWaterSlope + rainSlope * lerp(1.0, 0.65, seaGate)) * motion * (1.0 - matCover * 0.78) + WakeGrad;
 float3 r0 = Parameters.TangentToWorld[0];
 float3 r1 = Parameters.TangentToWorld[1];
 float3 r2 = Parameters.TangentToWorld[2];

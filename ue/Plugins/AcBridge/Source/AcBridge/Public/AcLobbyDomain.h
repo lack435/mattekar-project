@@ -336,6 +336,7 @@ private:
 	void RefreshFailedLoginServerStatus();
 	void PrepareServerStatusPreview();
 	void UpdateNativeRenderDiagnostics();
+	static FString DescribeNativeRenderState(uint32 RenderState);
 	/** ADR 0060 switches the native worker reads: pushed each frame, so a settings or Original View change is live. */
 	void ApplyNativeModernBehaviours(const UWorld* World);
 	void ApplyNativeDecalChoice();
@@ -388,6 +389,10 @@ private:
 	EAcUiTone StatusTone = EAcUiTone::Muted;
 	EAcLobbyPhase Phase = EAcLobbyPhase::Inactive;
 	uint32 LastNativeRenderState = MAX_uint32;
+	/** The last state written to the log; world_rendering-only flips are logged once they settle. */
+	uint32 LoggedNativeRenderState = MAX_uint32;
+	double NativeRenderStateSinceSeconds = 0.0;
+	int32 NativeRenderFlipsSinceLog = 0;
 	double ConnectDeadlineSeconds = 0.0;
 	bool bGameplayInputRestored = false;
 	bool bCheckingDatStamps = false;

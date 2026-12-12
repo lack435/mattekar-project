@@ -322,13 +322,15 @@ public:
 	class UMaterialInterface* GetPaletteDissolveMaster() const;
 	/** ADR 0033 P3 Interface Art: resolve the runtime spell-icon UTexture2D for an icon DID, or null
 	 *  if the cache has not built it (pending, typed-failed, or not runtime-eligible). The caller keeps
-	 *  its cooked soft-path plan as the transient and retained fallback. bReversed (#2334): a Reversed
-	 *  spell's red-filled icon, the corpus's Classic variant 1 under every rendition (decision 1a); a
-	 *  corpus without it falls back to the plain icon, and null while it builds. */
-	UTexture2D* ResolveSpellIconTexture(uint32 IconDid, bool bReversed = false);
-	/** #2334: a spell icon's level bubble or corner mark by DID, the Classic corpus record (decision 2a), or
-	 *  null while it is not resident. UAcActionBarDomain::ResolveSpellChrome shows an authored Remastered
-	 *  bubble or mark instead where one is promoted. */
+	 *  its cooked soft-path plan as the transient and retained fallback. Every spell takes the Restored
+	 *  icon where the requested rendition has one. Otherwise a Reversed spell (bReversed, #2334) takes the
+	 *  Classic red-filled icon (the corpus's variant 1; null while it builds), and a corpus without it the
+	 *  plain icon. bOutReversedFill says whether the texture returned carries retail's red fill: where it
+	 *  does not, a Reversed spell's surface draws the red rim instead (#7821). */
+	UTexture2D* ResolveSpellIconTexture(uint32 IconDid, bool bReversed = false, bool* bOutReversedFill = nullptr);
+	/** #2334: a spell icon's level bubble or corner mark by DID, the Classic corpus record, or null while
+	 *  it is not resident. UAcActionBarDomain::ResolveSpellChrome shows an authored Remastered bubble or
+	 *  mark instead where one is promoted. */
 	UTexture2D* ResolveSpellChromeTexture(uint32 Did);
 	/** Monotonic residency generation for the runtime spell-icon cache (its commit count). The
 	 *  ActionBar polls this to refresh pending icon slots when a runtime icon build lands: the worker

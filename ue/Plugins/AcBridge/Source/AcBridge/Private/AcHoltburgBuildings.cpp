@@ -2,9 +2,7 @@
 #include "AcChimneyFlues.h"
 #include "AcHoltburgPresentationComponent.h"
 #include "AcTownDecorationAssets.h"
-#include "AcGeneralStore.h"
-#include "AcHoltburgSurrounds.h"
-#include "AcCottageInterior.h"
+#include "AcRetailBuildingShells.h"
 #include "AcHoltburgDetailMesh.h"
 #include "AcHoltburgFrames.h"
 #include "AcHoltburgTrim.h"
@@ -35,10 +33,10 @@ int32 AcHoltburgBuildings::SurfaceRole(uint32 Surface)
     }
 }
 
-TSharedPtr<AcHoltburgBuildings::FShell> AcHoltburgBuildings::Capture(const UStaticMeshComponent& Source, uint32 Landblock, uint8 Rendition, uint32 ModelId)
+TSharedPtr<AcHoltburgBuildings::FShell> AcHoltburgBuildings::Capture(const UStaticMeshComponent& Source, uint8 Rendition, uint32 ModelId)
 {
     const UStaticMesh* Original = Source.GetStaticMesh();
-    if ((Landblock != 0xA9B4 && ModelId != AcGeneralStore::ExteriorId && ModelId != AcCottageInterior::ExteriorId && !UAcHoltburgSurrounds::SupportsExterior(ModelId)) ||
+    if (!AcRetailBuildingShells::IsSharedBuilding(ModelId) ||
         Rendition != 2 || !Original || !Original->bAllowCPUAccess ||
         Source.ComponentHasTag(TEXT("HoltburgBuildingShell")) ||
         Original->GetBounds().BoxExtent.GetMax() < 450.0) { return nullptr; }

@@ -20,10 +20,11 @@ bool FAcTownDecorationAssetsTest::RunTest(const FString&)
 	const TArray<ESet> DeckSets = AcTownDecorationAssets::RequiredSets(0xAEAD, 0x01000C17);
 	TestTrue(TEXT("shared tavern requests its complete prefab"), DeckSets.Contains(ESet::Tavern));
 	TestFalse(TEXT("shared tavern does not load local pilot props"), DeckSets.Contains(ESet::Holtburg));
-	for (uint32 Room : {0x02F80000u, 0x02FA0001u, 0x034F0000u})
+	// A trade prop requests its own kit wherever it stands, in a room or a dungeon (#7845).
+	for (uint32 Prop : {0x01000075u, 0x01000E0Eu, 0x0200022Du})
 	{
-		TestTrue(TEXT("shared rooms outside the pilot prepare their trade props"),
-			AcTownDecorationAssets::RequiredSets(0xB0C6, Room).Contains(ESet::TradeProps));
+		TestTrue(TEXT("a trade prop prepares its kit anywhere"),
+			AcTownDecorationAssets::RequiredSets(0x0119, Prop).Contains(ESet::TradeProps));
 	}
 	TestFalse(TEXT("a shared exterior does not load the room props"),
 		AcTownDecorationAssets::RequiredSets(0xB0C6, 0x0100081C).Contains(ESet::TradeProps));

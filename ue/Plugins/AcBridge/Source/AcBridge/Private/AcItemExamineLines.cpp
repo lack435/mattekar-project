@@ -521,12 +521,23 @@ namespace AcItemExamineLines
 			: LOCTEXT("UnknownSpell", "Unknown spell");
 	}
 
-	static UTexture2D* SpellIcon(const FContext& Context, const FAcItemSpellStatus& Status)
+	/** A spell row's icon, and the red rim under it for a Reversed spell's icon without the red fill (#7821). */
+	struct FSpellRowIcon
 	{
-		return Context.Domain != nullptr && Status.Spell != nullptr && Status.Spell->IconId != 0
+		UTexture2D* Icon = nullptr;
+		UMaterialInterface* Rim = nullptr;
+	};
+
+	static FSpellRowIcon SpellIcon(const FContext& Context, const FAcItemSpellStatus& Status)
+	{
+		FSpellRowIcon Row;
+		if (Context.Domain != nullptr && Status.Spell != nullptr && Status.Spell->IconId != 0)
+		{
 			// The filled icon alone, no bubble or mark (#2334 decision 3a).
-			? Context.Domain->ResolveSpellIcon(static_cast<uint32>(Status.Spell->IconId),
-				AcSpellIconArt::IsReversed(static_cast<uint32>(Status.Spell->Bitfield))) : nullptr;
+			Row.Icon = Context.Domain->ResolveSpellIcon(static_cast<uint32>(Status.Spell->IconId),
+				AcSpellIconArt::IsReversed(static_cast<uint32>(Status.Spell->Bitfield)), &Row.Rim);
+		}
+		return Row;
 	}
 
 	static FText MoreNote(int32 Hidden, bool bTruncated)
@@ -648,8 +659,9 @@ namespace AcItemExamineLines
 					}
 					const bool bActive = Status.Activity == EAcItemSpellActivity::Active;
 					const int32 RowIndex = OwnCount > 1 ? Spells.Lines.Num() : 0;
+					const FSpellRowIcon Icon = SpellIcon(Context, Status);
 					Spells.AddRow(Name, bActive ? LOCTEXT("SpellActive", "Active") : FText::GetEmpty(),
-						bActive ? EAcUiTone::Accent : NameTone, SpellIcon(Context, Status));
+						bActive ? EAcUiTone::Accent : NameTone, Icon.Icon, Icon.Rim);
 					AddSpellDetail(Context, Status, SpellsBlock, RowIndex, OwnCount - 1, bOutHasDescription, bOutLeftOut);
 					continue;
 				}
@@ -669,10 +681,11 @@ namespace AcItemExamineLines
 				}
 				const double Received = Context.Magic != nullptr ? Context.Magic->GetObservedSeconds() : Now;
 				const int32 RowIndex = EnchantmentCount > 1 ? Enchantments.Lines.Num() : 0;
+				const FSpellRowIcon Icon = SpellIcon(Context, Status);
 				Enchantments.AddRow(Name, Status.bTimed
 						? AcItemTooltipText::TimeLeft(Status.RemainingSeconds - (Now - Received))
 						: LOCTEXT("EnchantmentActive", "Active"),
-					bHarmful ? EAcUiTone::Negative : EAcUiTone::Accent, SpellIcon(Context, Status));
+					bHarmful ? EAcUiTone::Negative : EAcUiTone::Accent, Icon.Icon, Icon.Rim);
 				AddSpellDetail(Context, Status, EnchantmentsBlock, RowIndex, Context.OwnListed + EnchantmentCount - 1,
 					bOutHasDescription, bOutLeftOut);
 			}

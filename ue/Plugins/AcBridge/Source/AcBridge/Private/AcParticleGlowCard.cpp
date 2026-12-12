@@ -95,6 +95,27 @@ bool AcGlowCard::AreShown(uint8 EffectsRendition)
 #endif
 }
 
+bool AcGlowCard::MeasureTint(TArrayView<const FColor> Texels, FLinearColor& OutTint)
+{
+	if (Texels.IsEmpty())
+	{
+		return false;
+	}
+	double Red = 0., Green = 0., Blue = 0.;
+	for (const FColor& Texel : Texels)
+	{
+		const double Weight = FMath::Max3(Texel.R, Texel.G, Texel.B) * static_cast<double>(Texel.A);
+		Red += Texel.R * Weight;
+		Green += Texel.G * Weight;
+		Blue += Texel.B * Weight;
+	}
+	const double Brightest = FMath::Max3(Red, Green, Blue);
+	OutTint = Brightest > 0.
+		? FLinearColor(static_cast<float>(Red / Brightest), static_cast<float>(Green / Brightest), static_cast<float>(Blue / Brightest))
+		: FLinearColor::Black;
+	return true;
+}
+
 bool AcGlowCard::IsServerFixtureGlow(uint32 ObjectFlags, const FAcEmitterSpec& Spec, EAcParticleFacingMode Facing)
 {
 	return (ObjectFlags & AC_OBJ_STATIC_PLACEMENT) && !(ObjectFlags & (AC_OBJ_IS_PLAYER | AC_OBJ_IS_CREATURE)) &&

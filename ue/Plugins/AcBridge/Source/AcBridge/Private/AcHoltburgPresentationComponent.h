@@ -45,7 +45,8 @@ public:
 	static bool HasWallTorch(bool bStoneMount = false);
 	/** Remove the wall torch AddWallTorch placed at Transform on Source: its meshes and flame light. */
 	static void RemoveWallTorch(UStaticMeshComponent& Source, const FTransform& Transform);
-	static void AddCottageLantern(UStaticMeshComponent& Source, uint32 FullCellId);
+	/** Hang the lantern from the beam of a cottage room (0x03480000) that has no lamp of its own. */
+	static void AddCottageLantern(UStaticMeshComponent& Source);
 	static void ReplaceSource(UMeshComponent& Source, UStaticMesh* Mesh, EAcPresentationLighting Lighting);
 	/**
 	 * A doorway another owner can take over (#4252: a kit door brings its own fitted surround). Its

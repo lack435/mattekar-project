@@ -153,6 +153,13 @@ void UMattekarSettingsSubsystem::SetDraftDungeonMapRevealAll(bool bValue)
 	SettingsModel->RefreshDirty();
 }
 
+void UMattekarSettingsSubsystem::SetDraftWindowDocking(bool bValue)
+{
+	if (SettingsModel == nullptr || bDisplayConfirmationPending) { return; }
+	SettingsModel->EditDraft().bWindowDocking = bValue;
+	SettingsModel->RefreshDirty();
+}
+
 void UMattekarSettingsSubsystem::AdoptDungeonMapRevealAll(bool bValue)
 {
 	if (SettingsModel)
@@ -231,6 +238,17 @@ void UMattekarSettingsSubsystem::SetDraftNameplateDistance(float Value)
 	const float Stepped = FMath::RoundToFloat(Value / 5.0f) * 5.0f;
 	SettingsModel->EditDraft().NameplateDistance = FMath::Clamp(Stepped,
 		FMattekarLocalSettingsValues::MinNameplateDistance, FMattekarLocalSettingsValues::MaxNameplateDistance);
+	SettingsModel->RefreshDirty();
+}
+
+void UMattekarSettingsSubsystem::SetDraftNameplateEffectIconSize(float Value)
+{
+	if (SettingsModel == nullptr || bDisplayConfirmationPending || !FMath::IsFinite(Value)) { return; }
+	// #7818: whole 5% steps, so a drag and the -/+ buttons land on the same values.
+	constexpr float Step = FMattekarLocalSettingsValues::NameplateEffectIconSizeStep;
+	SettingsModel->EditDraft().NameplateEffectIconSize = FMath::Clamp(FMath::RoundToFloat(Value / Step) * Step,
+		FMattekarLocalSettingsValues::MinNameplateEffectIconSize,
+		FMattekarLocalSettingsValues::MaxNameplateEffectIconSize);
 	SettingsModel->RefreshDirty();
 }
 

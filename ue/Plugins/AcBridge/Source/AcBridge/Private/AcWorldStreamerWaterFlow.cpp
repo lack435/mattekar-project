@@ -712,3 +712,146 @@ void AcWorldStreamerWaterFlow::SampleFlowPlanes(
 		}
 	}
 }
+
+bool AcWorldStreamerWaterFlow::IsWholeLandblockImpassableWater(
+	const FAcLandblockTerrain* Terrain,
+	int32 VertexDim)
+{
+	if (!Terrain || VertexDim < 2)
+	{
+		return false;
+	}
+	const int32 ExpectedCount = VertexDim * VertexDim;
+	if (Terrain->Terrain.Num() < ExpectedCount)
+	{
+		return false;
+	}
+	for (int32 Index = 0; Index < ExpectedCount; ++Index)
+	{
+		const uint8 Type = static_cast<uint8>((Terrain->Terrain[Index] >> 2) & 0x1Fu);
+		if (Type < TerrainWaterRunning || Type > TerrainWaterSeaLast)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+void AcWorldStreamerWaterFlow::SampleImpassableWaterDropOffPlane(
+	const FAcWaterTerrainOwnershipBindingV1& Binding,
+	int32 PaddedSide,
+	int32 VertexDim,
+	float CellCm,
+	int32 GutterTexels,
+	const TMap<uint32, FAcLandblockTerrain>& WorldTerrain,
+	TArray<uint8>& OutDropOff)
+{
+	const int64 Count = static_cast<int64>(PaddedSide) * PaddedSide;
+	OutDropOff.Init(0, Count);
+	if (PaddedSide <= 0 || VertexDim < 2 || CellCm <= 0.0f || WorldTerrain.IsEmpty())
+	{
+		return;
+	}
+	const double Width = static_cast<double>(Binding.MaximumXcm - Binding.MinimumXcm);
+	const double Height = static_cast<double>(Binding.MaximumYcm - Binding.MinimumYcm);
+	if (Width <= 0.0 || Height <= 0.0)
+	{
+		return;
+	}
+
+	const int32 Cells = VertexDim - 1;
+	const double BlockCm = static_cast<double>(Cells) * static_cast<double>(CellCm);
+	const double GridN = static_cast<double>(FMath::Max<uint32>(1u, Binding.GridSide));
+	constexpr double RampHalfWidthCm = 900.0;
+
+	// Cache impassable state across the 5x5 landblocks surrounding the bound landblock so inner
+	// texel loops do zero map lookups while covering both the tile and its padded gutter.
+	const int32 CenterLbX = static_cast<int32>((Binding.BoundLandblock >> 8) & 0xFFu);
+	const int32 CenterLbY = static_cast<int32>(Binding.BoundLandblock & 0xFFu);
+	bool bCache[5][5]{};
+	for (int32 Dy = -2; Dy <= 2; ++Dy)
+	{
+		for (int32 Dx = -2; Dx <= 2; ++Dx)
+		{
+			const int32 Lx = CenterLbX + Dx;
+			const int32 Ly = CenterLbY + Dy;
+			bool bImpassable = false;
+			if (Lx < 0 || Lx > 0xFE || Ly < 0 || Ly > 0xFE)
+			{
+				bImpassable = true;
+			}
+			else
+			{
+				const uint32 Word = (static_cast<uint32>(Lx) << 8) | static_cast<uint32>(Ly);
+				bImpassable = IsWholeLandblockImpassableWater(WorldTerrain.Find(Word), VertexDim);
+			}
+			bCache[Dy + 2][Dx + 2] = bImpassable;
+		}
+	}
+
+	auto IsImpassableBlock = [&](int32 Lx, int32 Ly) -> bool
+	{
+		const int32 RelX = Lx - CenterLbX + 2;
+		const int32 RelY = Ly - CenterLbY + 2;
+		if (RelX >= 0 && RelX < 5 && RelY >= 0 && RelY < 5)
+		{
+			return bCache[RelY][RelX];
+		}
+		if (Lx < 0 || Lx > 0xFE || Ly < 0 || Ly > 0xFE)
+		{
+			return true;
+		}
+		const uint32 Word = (static_cast<uint32>(Lx) << 8) | static_cast<uint32>(Ly);
+		return IsWholeLandblockImpassableWater(WorldTerrain.Find(Word), VertexDim);
+	};
+
+	for (int32 Row = 0; Row < PaddedSide; ++Row)
+	{
+		const double Ycm = static_cast<double>(Binding.MinimumYcm) +
+			(static_cast<double>(Row) + 0.5 - static_cast<double>(GutterTexels)) / GridN * Height;
+		const int32 SampleLbY = FMath::FloorToInt(Ycm / BlockCm);
+		for (int32 Col = 0; Col < PaddedSide; ++Col)
+		{
+			const double Xcm = static_cast<double>(Binding.MinimumXcm) +
+				(static_cast<double>(Col) + 0.5 - static_cast<double>(GutterTexels)) / GridN * Width;
+			const int32 SampleLbX = FMath::FloorToInt(Xcm / BlockCm);
+			const bool bHereImpassable = IsImpassableBlock(SampleLbX, SampleLbY);
+
+			double MinDistSq = RampHalfWidthCm * RampHalfWidthCm * 4.0;
+			for (int32 Ndy = -1; Ndy <= 1; ++Ndy)
+			{
+				const int32 Ny = SampleLbY + Ndy;
+				const double MinY = static_cast<double>(Ny) * BlockCm;
+				const double MaxY = MinY + BlockCm;
+				const double Dy = FMath::Max(0.0, FMath::Max(MinY - Ycm, Ycm - MaxY));
+				for (int32 Ndx = -1; Ndx <= 1; ++Ndx)
+				{
+					if (Ndx == 0 && Ndy == 0)
+					{
+						continue;
+					}
+					const int32 Nx = SampleLbX + Ndx;
+					if (IsImpassableBlock(Nx, Ny) == bHereImpassable)
+					{
+						continue;
+					}
+					const double MinX = static_cast<double>(Nx) * BlockCm;
+					const double MaxX = MinX + BlockCm;
+					const double Dx = FMath::Max(0.0, FMath::Max(MinX - Xcm, Xcm - MaxX));
+					const double DistSq = Dx * Dx + Dy * Dy;
+					if (DistSq < MinDistSq)
+					{
+						MinDistSq = DistSq;
+					}
+				}
+			}
+
+			const double DistCm = FMath::Sqrt(MinDistSq);
+			const double SignedCm = bHereImpassable ? DistCm : -DistCm;
+			const double Norm01 = FMath::Clamp(
+				(SignedCm + RampHalfWidthCm) / (2.0 * RampHalfWidthCm), 0.0, 1.0);
+			OutDropOff[static_cast<int64>(Row) * PaddedSide + Col] =
+				static_cast<uint8>(FMath::RoundToInt(Norm01 * 255.0));
+		}
+	}
+}

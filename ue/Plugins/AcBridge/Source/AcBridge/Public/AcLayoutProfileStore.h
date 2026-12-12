@@ -25,6 +25,11 @@ struct ACBRIDGE_API FAcLayoutChatTab
 	 * the file has none (AcChatTabs::CountsUnread's default then applies), and then not written.
 	 */
 	TOptional<bool> CountUnread;
+	/**
+	 * `timestamps` (#7805): the tab shows each line's local arrival time before it, as Original View's
+	 * timestamp option does. Off when the file has none, and then not written.
+	 */
+	bool bShowTimestamps = false;
 	/** The tab's unknown fields, in file order. Never null. */
 	TSharedRef<FJsonObject> Extra = MakeShared<FJsonObject>();
 

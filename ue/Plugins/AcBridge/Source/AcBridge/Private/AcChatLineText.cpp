@@ -8,6 +8,8 @@
 #include "Framework/Text/TextRange.h"
 #include "Rendering/DrawElements.h"
 #include "Styling/CoreStyle.h"
+#include "Layout/Clipping.h"
+#include "Widgets/SCompoundWidget.h"
 #include "Widgets/SLeafWidget.h"
 #include "Widgets/SOverlay.h"
 
@@ -78,6 +80,68 @@ private:
 	TWeakObjectPtr<const UAcChatLineText> Owner;
 };
 
+/**
+ * #7805: draws the owning line's text, its leading timestamp muted. The block's text is painted twice, each clipped:
+ * once outside the timestamp in the line's colour and once over it, faded, so both keep the block's own layout.
+ */
+class SAcChatLineTimestampText final : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SAcChatLineTimestampText) {}
+		SLATE_DEFAULT_SLOT(FArguments, Content)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs, const UAcChatLineText& InOwner)
+	{
+		Owner = &InOwner;
+		ChildSlot[InArgs._Content.Widget];
+	}
+
+	int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
+		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override
+	{
+		const UAcChatLineText* Line = Owner.Get();
+		FSlateRect Stamp;
+		if (!Line || !Line->GetTimestampRect(AllottedGeometry, Stamp))
+		{
+			return SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle,
+				bParentEnabled);
+		}
+		// Far enough past the block that a glyph's overhang or shadow is never cut at its outer edges.
+		constexpr float Reach = 10000.0f;
+		const FSlateRect Rest[] = {
+			FSlateRect(Stamp.Right, -Reach, Reach, Stamp.Bottom),
+			FSlateRect(-Reach, Stamp.Bottom, Reach, Reach)};
+		int32 OutLayer = LayerId;
+		for (const FSlateRect& Rect : Rest)
+		{
+			OutLayer = FMath::Max(OutLayer, PaintClipped(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId,
+				InWidgetStyle, bParentEnabled, Rect));
+		}
+		// Muted: the line's colour, faded (Original View draws its stamps in one dim colour).
+		FWidgetStyle Muted = InWidgetStyle;
+		Muted.BlendColorAndOpacityTint(FLinearColor(1.0f, 1.0f, 1.0f, 0.6f));
+		return FMath::Max(OutLayer, PaintClipped(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, Muted,
+			bParentEnabled, FSlateRect(-Reach, -Reach, Stamp.Right, Stamp.Bottom)));
+	}
+
+private:
+	int32 PaintClipped(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
+		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& Style, bool bParentEnabled,
+		const FSlateRect& LocalRect) const
+	{
+		const FPaintGeometry Clip = AllottedGeometry.ToPaintGeometry(LocalRect.GetSize2f(),
+			FSlateLayoutTransform(LocalRect.GetTopLeft2f()));
+		OutDrawElements.PushClip(FSlateClippingZone(Clip));
+		const int32 OutLayer = SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId,
+			Style, bParentEnabled);
+		OutDrawElements.PopClip();
+		return OutLayer;
+	}
+
+	TWeakObjectPtr<const UAcChatLineText> Owner;
+};
+
 TSharedRef<SWidget> UAcChatLineText::RebuildWidget()
 {
 	const TSharedRef<SWidget> TextWidget = Super::RebuildWidget();
@@ -88,7 +152,10 @@ TSharedRef<SWidget> UAcChatLineText::RebuildWidget()
 		]
 		+ SOverlay::Slot()
 		[
-			TextWidget
+			SAssignNew(TimestampText, SAcChatLineTimestampText, *this)
+			[
+				TextWidget
+			]
 		];
 }
 
@@ -98,6 +165,7 @@ void UAcChatLineText::ReleaseSlateResources(bool bReleaseChildren)
 	// The layout first: it names the highlight as its owner.
 	Layout.Reset();
 	Highlight.Reset();
+	TimestampText.Reset();
 	LayoutWrapWidth = -1.0f;
 }
 
@@ -228,6 +296,38 @@ void UAcChatLineText::AddRangeRects(const FSlateTextLayout& Laid, int32 RangeBeg
 			static_cast<float>(Left * InverseScale), static_cast<float>(Row.Offset.Y * InverseScale),
 			static_cast<float>(Right * InverseScale), static_cast<float>((Row.Offset.Y + Row.Size.Y) * InverseScale)));
 	}
+}
+
+void UAcChatLineText::SetTimestampLength(int32 Length)
+{
+	Length = FMath::Max(0, Length);
+	if (Length == TimestampLength)
+	{
+		return;
+	}
+	TimestampLength = Length;
+	if (TimestampText)
+	{
+		TimestampText->Invalidate(EInvalidateWidgetReason::Paint);
+	}
+}
+
+bool UAcChatLineText::GetTimestampRect(const FGeometry& Geometry, FSlateRect& OutRect) const
+{
+	const FSlateTextLayout* Laid = TimestampLength > 0 ? LayOut(Geometry) : nullptr;
+	if (!Laid)
+	{
+		return false;
+	}
+	TArray<FSlateRect> Rects;
+	AddRangeRects(*Laid, 0, TimestampLength, Rects);
+	// A stamp is a few characters at the line's start: on its first row (a column too narrow for it: none muted).
+	if (Rects.Num() != 1)
+	{
+		return false;
+	}
+	OutRect = Rects[0];
+	return true;
 }
 
 void UAcChatLineText::SetLinkRanges(TArray<TPair<int32, int32>> Ranges)

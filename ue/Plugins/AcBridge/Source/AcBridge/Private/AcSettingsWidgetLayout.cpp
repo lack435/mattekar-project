@@ -681,6 +681,11 @@ UHorizontalBox* UAcSettingsWidget::MakeSliderRow(
 		Down->OnClicked.AddUniqueDynamic(this, &UAcSettingsWidget::HandleNameplateDistanceDown);
 		Up->OnClicked.AddUniqueDynamic(this, &UAcSettingsWidget::HandleNameplateDistanceUp);
 	}
+	else if (Name == TEXT("NameplateEffectIconSize"))
+	{
+		Down->OnClicked.AddUniqueDynamic(this, &UAcSettingsWidget::HandleNameplateEffectIconSizeDown);
+		Up->OnClicked.AddUniqueDynamic(this, &UAcSettingsWidget::HandleNameplateEffectIconSizeUp);
+	}
 	else if (Name == TEXT("LowHealthWarningThreshold"))
 	{
 		Down->OnClicked.AddUniqueDynamic(this, &UAcSettingsWidget::HandleLowHealthWarningThresholdDown);

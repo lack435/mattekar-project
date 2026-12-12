@@ -770,6 +770,13 @@ def build_tier(
     """Bake the whole exterior world as the shipped Base tier: one ACBK chunk file per canonical
     `chunk_side` region tiling the 255x255 world, plus the tier version marker, exactly as
     compact_coverage_v1.build_tier does for ACBC (see biome_family_dressing_tier_v1)."""
+    inputs = compact.load_tier_inputs(source_path, footprint_path, control_path,
+                                      region_directory=region_directory, town_index_path=town_index_path)
+    return write_tier(inputs, tier_directory, chunk_side=chunk_side, workers=workers)
+
+
+def write_tier(inputs: compact.Inputs, tier_directory: Path, *, chunk_side: int | None = None,
+               workers: int | None = None) -> dict[str, object]:
     from tools.rendition import biome_family_dressing_tier_v1 as tier
 
     chunk_side = chunk_side or tier.WORLD_CHUNK_SIDE
@@ -785,8 +792,6 @@ def build_tier(
     for name in tier.list_tier_files(tier_directory):
         if name not in wanted:
             (tier_directory / name).unlink()
-    inputs = compact.Inputs(source_path, footprint_path, control_path, region_words(0x0000, WORLD_SIDE),
-                            region_directory, town_index_path)
     reports = []
     pool_size = max(workers or compact.default_worker_count(), 1)
     try:

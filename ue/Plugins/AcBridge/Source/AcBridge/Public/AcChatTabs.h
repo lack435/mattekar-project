@@ -214,6 +214,13 @@ struct FAcChatLogLine
 	FString RetailText;
 	/** A local-time prefix recorded when the character's timestamp option was enabled at arrival. */
 	FString RetailTimestamp;
+	/**
+	 * #7805: the local-time prefix of the line's arrival ("5:06:07 ", retail's form), for a Remastered tab that
+	 * shows timestamps; empty for a centre-screen line, which no view stamps.
+	 */
+	FString ArrivalTimestamp;
+	/** As a view shows it: the leading characters of Line that are its timestamp (WithTimestamp), else 0. */
+	int32 TimestampLength = 0;
 	/** The clickable name in the retail line (its first character and length; 0 length: none). */
 	int32 RetailNameStart = 0;
 	int32 RetailNameLength = 0;
@@ -234,6 +241,11 @@ struct FAcChatLogLine
 	 * speaker is returned as it is.
 	 */
 	FAcChatLogLine WithBracketedSpeaker() const;
+	/**
+	 * #7805: the line with its ArrivalTimestamp before it (TimestampLength its length), the speaker and links moved
+	 * along with the text; a line with no timestamp is returned as it is.
+	 */
+	FAcChatLogLine WithTimestamp() const;
 };
 
 /**
@@ -264,6 +276,12 @@ public:
 	void AddLocalCommand(FString Line, const FString& TabId);
 	/** Stamp the line just added. Retail excludes centre-screen text. */
 	void SetNewestRetailTimestamp(const FDateTime& LocalTime);
+	/** #7805: record the line just added's arrival time (ArrivalTimestamp); centre-screen text keeps none. */
+	void SetNewestArrivalTimestamp(const FDateTime& LocalTime);
+	/** The Serial the next line added will carry. */
+	uint64 GetNextSerial() const { return NextSerial; }
+	/** "5:06:07 ": retail's chat timestamp form (local hours unpadded, then minutes and seconds). */
+	static FString FormatTimestamp(const FDateTime& LocalTime);
 	void SetNewestRetailEventSequence(TOptional<uint32> Sequence, uint32 BridgeEpoch);
 	void SetNewestRetailWindowRoutes(TOptional<uint8> Routes);
 	void Clear();

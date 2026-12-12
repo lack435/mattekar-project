@@ -34,12 +34,6 @@
 #include "Misc/Paths.h"
 #include "PixelFormat.h"
 
-// The Map's options in MattekarUser.ini (machine-wide, the player's UI settings).
-static const TCHAR* const GMapOptionsSection = TEXT("Mattekar.Map");
-static const TCHAR* const GMapOptionsVersionKey = TEXT("Version");
-static const TCHAR* const GMapClickZoomsInKey = TEXT("ClickZoomsIn");
-static constexpr int32 GMapOptionsVersion = 1;
-
 struct FMattekarMapAsyncState
 {
 	FCriticalSection Mutex;
@@ -123,8 +117,6 @@ void UMattekarMapSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Model = NewObject<UAcMapModel>(this);
 	DungeonMaps = NewObject<UAcDungeonMapService>(this);
 	DungeonMaps->LoadNames();
-	VisiblePoiCategories = {TEXT("city"), TEXT("outpost"), TEXT("portal_hub"),
-		TEXT("landmark"), TEXT("region"), TEXT("lifestone"), TEXT("vendor"), TEXT("dungeon"), TEXT("settlement")};
 	ActivePoiSource.bUseRetailCatalog = AcWorldSet::IsRetailWorld();
 	PoiStore.Load(PoiDiagnostic, ActivePoiSource);
 	MarkerStore.Load(MarkerDiagnostic);
@@ -350,100 +342,6 @@ void UMattekarMapSubsystem::ActivatePoiFeature(const FMattekarMapPoiFeature& Fea
 	Model->OnChanged.Broadcast();
 }
 
-void UMattekarMapSubsystem::SetClickZoomEnabled(bool bEnabled)
-{
-	if (bClickZoomsIn == bEnabled)
-	{
-		return;
-	}
-	bClickZoomsIn = bEnabled;
-	if (!IsOptionsWriteBlocked())
-	{
-		if (FConfigFile* File = GetOptionsConfig())
-		{
-			File->SetString(GMapOptionsSection, GMapOptionsVersionKey, *FString::FromInt(GMapOptionsVersion));
-			File->SetBool(GMapOptionsSection, GMapClickZoomsInKey, bClickZoomsIn);
-			FString FlushError;
-			if (!bUseTestOptionsConfig && !UMattekarPlayerSettings::FlushUserConfig(FlushError))
-			{
-				// The option still applies this session; the next change tries the save again.
-				UE_LOG(LogAcUi, Warning, TEXT("Map options were not saved: %s"), *FlushError);
-			}
-		}
-	}
-	if (Model)
-	{
-		Model->OnChanged.Broadcast();
-	}
-}
-
-void UMattekarMapSubsystem::SetOptionsConfigForTesting(FConfigFile* File)
-{
-	bUseTestOptionsConfig = true;
-	TestOptionsConfig = File;
-	LoadOptions();
-}
-
-FConfigFile* UMattekarMapSubsystem::GetOptionsConfig() const
-{
-	if (bUseTestOptionsConfig)
-	{
-		return TestOptionsConfig;
-	}
-	if (!bUserOptionsBound || !GConfig)
-	{
-		// Not Initialized (a test's subsystem without its own file): nothing is read or saved.
-		return nullptr;
-	}
-	return GConfig->Find(UMattekarPlayerSettings::GetUserConfigFilename());
-}
-
-void UMattekarMapSubsystem::LoadOptions()
-{
-	bool bValue = true;
-	const FConfigFile* File = GetOptionsConfig();
-	bClickZoomsIn = !File || !File->GetBool(GMapOptionsSection, GMapClickZoomsInKey, bValue) || bValue;
-}
-
-bool UMattekarMapSubsystem::IsDungeonRevealAll() const
-{
-	const UMattekarPlayerSettings* Settings = UMattekarPlayerSettings::Get();
-	return Settings && Settings->GetDungeonMapRevealAll();
-}
-
-void UMattekarMapSubsystem::SetDungeonRevealAll(bool bReveal)
-{
-	UMattekarPlayerSettings* Settings = UMattekarPlayerSettings::Get();
-	if (!Settings || Settings->GetDungeonMapRevealAll() == bReveal)
-	{
-		return;
-	}
-	Settings->SetDungeonMapRevealAll(bReveal);
-	if (const UGameInstance* GameInstance = GetGameInstance())
-	{
-		if (UMattekarSettingsSubsystem* SettingsSubsystem = GameInstance->GetSubsystem<UMattekarSettingsSubsystem>())
-		{
-			SettingsSubsystem->AdoptDungeonMapRevealAll(bReveal);
-		}
-	}
-	FString Error;
-	if (!IsOptionsWriteBlocked() && !bUseTestOptionsConfig && !Settings->SaveValidated(Error))
-	{
-		// It still applies this session; the next change tries the save again.
-		UE_LOG(LogAcUi, Warning, TEXT("Reveal Whole Dungeon Maps was not saved: %s"), *Error);
-	}
-}
-
-bool UMattekarMapSubsystem::IsOptionsWriteBlocked() const
-{
-	if (FAcUiToolingLayoutScope::IsActive())
-	{
-		return true;
-	}
-	const UAcUiWindowManager* WindowManager = UAcUiWindowManager::Get(GetWorld());
-	return WindowManager && WindowManager->GetLayoutProfiles().IsSessionReadOnly();
-}
-
 void UMattekarMapSubsystem::ClearPoiSelection()
 {
 	if (FocusedPoiId.IsEmpty() && PinnedPoiId.IsEmpty()) return;
@@ -464,33 +362,6 @@ void UMattekarMapSubsystem::SetPoiSearchText(const FString& Search)
 	const FString Bounded = Search.Left(256).TrimStartAndEnd();
 	if (PoiSearchText == Bounded) return;
 	PoiSearchText = Bounded;
-	RebuildPoiFeatures();
-}
-
-void UMattekarMapSubsystem::SetPoiCategoryVisible(const FString& Category, bool bVisible)
-{
-	if (bVisible == VisiblePoiCategories.Contains(Category)) return;
-	if (bVisible) VisiblePoiCategories.Add(Category);
-	else VisiblePoiCategories.Remove(Category);
-	RebuildPoiFeatures();
-}
-
-bool UMattekarMapSubsystem::IsPoiCategoryVisible(const FString& Category) const
-{
-	return VisiblePoiCategories.Contains(Category);
-}
-
-void UMattekarMapSubsystem::SetCanonicalPoisVisible(bool bVisible)
-{
-	if (bCanonicalPoisVisible == bVisible) return;
-	bCanonicalPoisVisible = bVisible;
-	RebuildPoiFeatures();
-}
-
-void UMattekarMapSubsystem::SetUserPoisVisible(bool bVisible)
-{
-	if (bUserPoisVisible == bVisible) return;
-	bUserPoisVisible = bVisible;
 	RebuildPoiFeatures();
 }
 
@@ -533,13 +404,6 @@ bool UMattekarMapSubsystem::ImportPois(const FString& SourcePath, bool bReplace,
 	if (bResult) RebuildPoiFeatures();
 	else if (Model != nullptr) Model->OnChanged.Broadcast();
 	return bResult;
-}
-
-void UMattekarMapSubsystem::SetPersonalMarkersVisible(bool bVisible)
-{
-	if (bPersonalMarkersVisible == bVisible) return;
-	bPersonalMarkersVisible = bVisible;
-	RebuildPoiFeatures();
 }
 
 FString UMattekarMapSubsystem::SelectedPersonalMarkerId() const

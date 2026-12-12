@@ -233,6 +233,71 @@ bool FAcInventoryVendorServerRefusalsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// #7812: on the native backend the sell list is the session's shared stage, which Original View and Decal
+// plugins edit too. A stack of Trade Notes on it whose appraisal says it cannot be sold is dimmed, but stays
+// staged there, and Sell sends it as Original View does: the server decides. Before, Sell stopped at the
+// window's own sellability guess with "The trade couldn't start."
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcInventoryVendorNativeSellRefusedGuessTest,
+	"Mattekar.UI.Inventory.VendorNativeSellRefusedGuess",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcInventoryVendorNativeSellRefusedGuessTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcInventoryVendorSellTests;
+	constexpr int64 NotesIid = 0x80002057;
+	constexpr int64 TradeNoteWcid = 2626;
+	constexpr int32 Session = 35;
+	constexpr uint64 StageRevision = 7;
+	FVendorWindow Window;
+	if (!Window.Open(*this))
+	{
+		return false;
+	}
+	UAcUiInventoryModel& Model = Window.Model();
+	UAcInventoryDomain& Domain = *Window.Domain;
+	TArray<TPair<FAcInventoryOperationRequest, uint64>> NativeSent;
+	FAcInventoryDomainTestAccess::ConnectNativeVendorSink(Domain, NativeSent);
+	Publish(Model, {MakePack(PackIid, TEXT("Pack"), 0), MakeItem(NotesIid, TEXT("Trade Note (50,000)"), PackIid, 0, 2)});
+
+	FAcNativeVendorStageView Stage;
+	Stage.VendorId = static_cast<uint32>(VendorIid);
+	Stage.Generation = Session;
+	Stage.Revision = StageRevision;
+	Stage.SellItems.Add({static_cast<uint32>(NotesIid), 2u, StageRevision});
+	FAcInventoryDomainTestAccess::AdoptNativeVendorStage(Domain, Stage);
+	Model.ReplaceVendorSnapshot(MakeVendor(Session, true, false, 79),
+		MakeVendorItems({MakeSellCandidate(NotesIid, TradeNoteWcid, TEXT("Trade Note (50,000)"), 50000, 2, 100000)}),
+		false, &Stage);
+	if (!TestTrue(TEXT("the two notes are on the sell list"), IsStaged(Window, NotesIid)))
+	{
+		return false;
+	}
+
+	FAcUiInventoryDetail Appraised;
+	Appraised.Iid = NotesIid;
+	Appraised.PlayerEpoch = 1;
+	Appraised.Extras.PresentMask = AC_ITEM_DETAIL_EXTRA_READ;
+	Appraised.Extras.ItemFlags = AC_ITEM_DETAIL_ITEM_CANNOT_BE_SOLD;
+	Model.SetItemDetail(Appraised);
+	TestFalse(TEXT("an appraisal that says they cannot be sold refuses them"), Model.CanStageVendorItem(NotesIid, true));
+	TestTrue(TEXT("but the shared stage still holds them"), IsStaged(Window, NotesIid));
+
+	TestTrue(TEXT("Sell starts the trade"), Domain.CommitVendorTransaction(false));
+	TestEqual(TEXT("the trade runs"), Window.State(), EAcVendorTransactionState::Running);
+	if (TestEqual(TEXT("one sale goes to the native session"), NativeSent.Num(), 1))
+	{
+		const FAcInventoryOperationRequest& Sale = NativeSent[0].Key;
+		TestEqual(TEXT("it names the stage it sells"), NativeSent[0].Value, StageRevision);
+		TestTrue(TEXT("it is a sale"), (Sale.Flags & AC_INVENTORY_REQUEST_VENDOR_SELL) != 0);
+		TestEqual(TEXT("for the 100,000 the window showed"), Sale.VendorTotal, 100000u);
+		TestTrue(TEXT("of both notes"), Sale.VendorLines.Num() == 1 &&
+			Sale.VendorLines[0].iid == static_cast<uint32>(NotesIid) && Sale.VendorLines[0].quantity == 2u);
+	}
+	TestTrue(TEXT("nothing goes to the bridge mailbox"), Window.Sent.IsEmpty());
+	return true;
+}
+
 // #2552: the server won't buy Arrows (IsSellable false on the weenie) though retail's acceptability check
 // passes them. An appraisal of any Arrow -- here the vendor's own unlimited stock -- refuses the player's
 // arrows not yet appraised themselves; the darts of the same item type still sell, and the arrows' own

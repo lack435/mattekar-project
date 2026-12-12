@@ -33,6 +33,7 @@ _UE_TOOLS = Path(__file__).resolve().parents[2] / "ue" / "Tools"
 if str(_UE_TOOLS) not in sys.path:
     sys.path.insert(0, str(_UE_TOOLS))
 import manifest_io  # noqa: E402
+from tools.rendition.activation_v1 import remove_name, replace_name  # noqa: E402
 import preworld_art_manifest  # noqa: E402
 
 # The particle masters are the Base chunk0 materials import_assets.build_particle_material writes to
@@ -139,7 +140,7 @@ def write_preworld_manifest(source_dir, loose_root):
         fresh = Path(temporary) / "m"
         _write_json(fresh, build_preworld_art(source_dir / "preworld_art.json"))
         if not (preworld_path.is_file() and preworld_path.read_bytes() == fresh.read_bytes()):
-            os.replace(fresh, preworld_path)
+            replace_name(fresh, preworld_path)
     return preworld_path
 
 
@@ -186,9 +187,10 @@ def stage_particle_playback_manifests(source_dir, loose_root, allow_staged_fallb
             temporary = target.with_name(f".{target.name}.{uuid.uuid4().hex}.tmp")
             try:
                 shutil.copy2(source, temporary)
-                os.replace(temporary, target)
+                # The name being replaced may be a sealed file, read-only under Wine (#7802).
+                replace_name(temporary, target)
             finally:
-                temporary.unlink(missing_ok=True)
+                remove_name(temporary, missing_ok=True)
     return tuple(target for _, target in validated)
 
 

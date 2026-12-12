@@ -568,4 +568,68 @@ bool FAcNameplateNameFontTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNameplateEffectIconSizeTest,
+	"Mattekar.UI.Nameplates.EffectIconSize",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNameplateEffectIconSizeTest::RunTest(const FString&)
+{
+	// #7818: the player's Effect Icon Size scales the estimated effects' icons; the plate makes room for the row, so
+	// at every size it stays clear of the name and the health bar.
+	using namespace AcNameplates;
+	TestEqual(TEXT("100% is the icons' own size"), EffectIconSize(100.0f), IconSize);
+	TestEqual(TEXT("200% doubles it"), EffectIconSize(200.0f), IconSize * 2.0f);
+	TestEqual(TEXT("75% rounds to whole units"), EffectIconSize(75.0f), FMath::RoundToFloat(IconSize * 0.75f));
+	TestEqual(TEXT("past the range: clamped to 200%"), EffectIconSize(500.0f), IconSize * 2.0f);
+	TestEqual(TEXT("below it: clamped to 75%"), EffectIconSize(10.0f), FMath::RoundToFloat(IconSize * 0.75f));
+	TestEqual(TEXT("not a number: 100%"), EffectIconSize(std::numeric_limits<float>::quiet_NaN()), IconSize);
+
+	const auto Overlaps = [](const FPlateRect& A, const FPlateRect& B)
+	{
+		return A.Left < B.Left + B.Width && B.Left < A.Left + A.Width && A.Top < B.Top + B.Height &&
+			B.Top < A.Top + A.Height;
+	};
+	for (const float Percent : {75.0f, 100.0f, 150.0f, 200.0f})
+	{
+		const float Size = EffectIconSize(Percent);
+		FPlateShape Shape = ShapePlate(60.0f, 14.0f, /*bHealthKnown*/ true, /*bBackground*/ false, 1.0f);
+		AddIconRow(Shape, 4, 12.0f, 10.0f, Size);
+		const FString At = FString::Printf(TEXT("%.0f%%"), Percent);
+		if (!TestEqual(*FString::Printf(TEXT("%s: four icons"), *At), Shape.Icons.Num(), 4))
+		{
+			return false;
+		}
+		const float BarBottom = Shape.Keyline.Top + Shape.Keyline.Height;
+		float RowLeft = Shape.Icons[0].Left;
+		float RowRight = Shape.More.Left + Shape.More.Width;
+		for (int32 Index = 0; Index < Shape.Icons.Num(); ++Index)
+		{
+			const FPlateRect& Icon = Shape.Icons[Index];
+			TestEqual(*FString::Printf(TEXT("%s: icon %d is %.0f units square"), *At, Index, Size), Icon.Width, Size);
+			TestEqual(*FString::Printf(TEXT("%s: icon %d is square"), *At, Index), Icon.Height, Size);
+			TestFalse(*FString::Printf(TEXT("%s: icon %d clears the name"), *At, Index), Overlaps(Icon, Shape.Text));
+			TestFalse(*FString::Printf(TEXT("%s: icon %d clears the bar"), *At, Index), Overlaps(Icon, Shape.Keyline));
+			TestTrue(*FString::Printf(TEXT("%s: icon %d is under the bar"), *At, Index),
+				Icon.Top >= BarBottom + IconRowGap);
+			TestTrue(*FString::Printf(TEXT("%s: icon %d is inside the plate"), *At, Index),
+				Icon.Left >= 0.0f && Icon.Left + Icon.Width <= Shape.Width && Icon.Top + Icon.Height <= Shape.Height);
+			if (Index > 0)
+			{
+				const FPlateRect& Previous = Shape.Icons[Index - 1];
+				TestEqual(*FString::Printf(TEXT("%s: icon %d keeps its gap"), *At, Index), Icon.Left,
+					Previous.Left + Previous.Width + IconGap);
+			}
+		}
+		TestTrue(*FString::Printf(TEXT("%s: the '+N' after the last icon"), *At),
+			Shape.bMore && Shape.More.Left >= Shape.Icons[3].Left + Size);
+		TestTrue(*FString::Printf(TEXT("%s: the plate holds the row"), *At),
+			Shape.Height >= Shape.Icons[0].Top + Size && RowRight <= Shape.Width);
+		TestTrue(*FString::Printf(TEXT("%s: the row is centred"), *At),
+			FMath::Abs(RowLeft - (Shape.Width - RowRight)) <= 1.0f);
+		TestTrue(*FString::Printf(TEXT("%s: the name stays centred over it"), *At),
+			FMath::Abs(Shape.Text.Left - (Shape.Width - Shape.Text.Left - Shape.Text.Width)) <= 1.0f);
+	}
+	return true;
+}
+
 #endif

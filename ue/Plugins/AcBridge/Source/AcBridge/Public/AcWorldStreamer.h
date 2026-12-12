@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "AcDomain.h"
 #include "AcEnvCellPortals.h"
+#include "AcEnvCellRoomOverlap.h"
 #include "AcLandblockObjectCells.h"
 #include "AcWaterArtifacts.h"
 #include "AcTownWearArtifact.h"
@@ -253,12 +254,10 @@ public:
 		const FAcWaterArtifactGroup& Artifacts, uint32 BoundLandblock,
 		uint64 CandidateGeneration, FAcWaterTerrainOwnershipBindingV1& OutBinding,
 		FString& OutError);
-	/** Issue #1164: true when the landblock's terrain record carries at least one water-typed
-	 *  vertex (IsWaterTerrainType: 0x10..0x14 plus 0x16). Together with "no ACWM region for this
-	 *  landblock" this is what makes
-	 *  a landblock a terrain-derived water region (the open sea, standing fresh water, and the
-	 *  offline-unmanaged remainder). False without a terrain record. */
+	/** A water vertex allows terrain-derived ownership where no ACWM region exists. */
 	bool HasTerrainDerivedWater(uint32 LandblockWord) const;
+	/** Sea on this block or a cardinal neighbour requires matching swell mesh edges. */
+	bool HasSeaWater(uint32 LandblockWord) const;
 	/** Issue #1164: the bilinear land weight (1 land, 0 water) and the water-weighted per-type
 	 *  weight at an absolute AC position, from the 9x9 vertex types of whichever landblock contains
 	 *  it. A position in a landblock without a terrain record is land with weight 0. This is the
@@ -334,7 +333,7 @@ public:
 	bool GetWaterOwnershipTextures(
 		const FAcWaterTerrainOwnershipBindingV1& Binding,
 		UTexture2D*& OutCoverageValidity, UTexture2D*& OutRouteBoundary,
-		UTexture2D*& OutShoreDistance) const;
+		UTexture2D*& OutShoreDistance, TConstArrayView<uint8>& OutSurfProximity) const;
 	/** Generation-tagged release of TerrainClassic resources. Returns false and retains state if the MID cannot be restored. */
 	bool ReleaseWaterOwnershipResources(const FAcWaterTerrainOwnershipBindingV1& Binding);
 	bool HasWaterOwnershipResources(const FAcWaterTerrainOwnershipBindingV1& Binding) const;
@@ -412,7 +411,7 @@ public:
 	}
 
 	/** Issue #1119: the shore texture is RGBA8 (R8G8 before #1164) -- R is the ACWM ShoreBand (0 =
-	 *  shoreline, 255 = far), B the #1164 per-type wave/foam weight (255 on ACWM texels), and
+	 *  shoreline, 255 = far), B the per-type wave/foam weight, A the impassable depth ramp, and
 	 *  G is a runtime SHORE-PROXIMITY plane built from the terrain types: 255 on the terrain
 	 *  waterline (the 0.5 contour of the bilinear land weight over the 9x9 vertex types), falling
 	 *  linearly to 0 WaterLandProximityReachTexels away (1.5 mesh cells = 36 m at grid 128). It is
@@ -679,16 +678,16 @@ private:
 		uint64 StreamGeneration = 0;
 		uint64 OwnerEpoch = 0;
 		bool bDedicated = false;
+		TArray<uint8> SurfProximity;
 		TWeakObjectPtr<UMeshComponent> TerrainSurface;
 	};
 	UMaterialInstanceDynamic* ResolveWaterTerrainMid(uint32 BoundLandblock, FAcWaterOwnershipResourceState& State);
 	/** Issue #1119: the terrain waterline of the bound landblock and its eight neighbours as
 	 *  padded ownership-texel centres: every texel where the bilinear land weight (1 at a
 	 *  land-typed vertex, 0 at a water-typed one) crosses 0.5 against its right or lower
-	 *  neighbour. Returns false when the bound block has no terrain record (the caller then treats
-	 *  the whole plane as shoreline: foam allowed, the pre-#1119 behaviour). A missing NEIGHBOUR
-	 *  record counts as land, so a block edge against it is a waterline (conservative). */
-	bool CollectWaterShorelineTexels(
+	 *  neighbour. A missing bound block gives no samples (offshore). On a known block, a
+	 *  missing neighbour counts as land so the boundary still forms a waterline. */
+	void CollectWaterShorelineTexels(
 		const FAcWaterTerrainOwnershipBindingV1& Binding, TArray<FVector2f>& OutTexels) const;
 	bool WriteWaterOwnershipMaterialState(
 		const FAcWaterTerrainOwnershipBindingV1& Binding,
@@ -952,11 +951,13 @@ private:
 	 *  it to the completion. False installs a cached detail (or none) before returning. */
 	bool RequestHoltburgDetail(class UStaticMeshComponent& Source, uint32 ModelId, uint32 Landblock);
 	void TickHoltburgDetail();
-	/** Dressing that reads installed detail: shared stores and the A9B4 architecture. */
-	void FinishHoltburgBuilding(class UStaticMeshComponent& Source, uint32 ModelId, uint32 Landblock);
+	void FinishHoltburgBuilding(class UStaticMeshComponent& Source, uint32 ModelId, uint32 Landblock); // dressing that reads installed detail
 	/** The Holtburg building master at the player's surface shader tier; null when it is missing. */
 	UMaterialInterface* ResolveHoltburgDetailMaterial() const;
 	void ResetHoltburgDetail(bool bKeepCache);
+	bool CanDressSharedBuilding(uint32 RecordId); // AcRetailBuildingShells: a model, setup or Environment, read once
+	bool CanDressSharedRoom(uint32 ShapeKey); // a shared town room whose Environment record matches retail
+	TMap<uint32, bool> SharedBuildingChecks;
 	friend class FAcTownDecorationAssetsTest;
 	friend class UAcDungeonDressing; // generated dungeon dressing loads its strips with the furnished chamber set
 	bool EnsureTownDecorationAssets(uint32 Landblock, uint32 ModelOrShape);
@@ -1305,16 +1306,15 @@ private:
 	uint64 EnvCellBuildCount = 0;
 	uint32 EnvCellSession = 0;
 	float LastEnvCellInteriorAmbient = -1.0f; // 0 is a valid value (off), so seed below it
-	/** Mirrored actors currently carrying an occupant glow or the occupant dungeon ambient, so
-	 *  leaving restores them and actors never lit are skipped without a component walk. */
+	/** Actors carrying an occupant glow or dungeon ambient: leaving restores them; others skip the walk. */
 	TSet<TWeakObjectPtr<AActor>> MirroredOccupantLightingActors;
 	/** Carried item -> holder, as of the last complete attachment list plus later partial ones. */
 	TMap<uint32, uint32> OccupantLightingParentById;
 	float LastEnvCellDepthNudgeMm = -1.0f;    // same: 0 means off, so seed below it
-	/** Cell shell actor -> the transform it was spawned with, BEFORE the depth nudge, in
-	 *  origin-independent coordinates (a resident cell survives a world-origin rebase). Recomputing
-	 *  from this keeps repeated live tuning from compounding, and lets 0 restore exactly. */
+	/** Cell shell actor -> its spawn transform BEFORE the depth nudge, origin-independent (survives a rebase);
+	 *  recomputing from it keeps repeated live tuning from compounding, and lets 0 restore exactly. */
 	TMap<TWeakObjectPtr<AActor>, FTransform> ShellSpawnTransforms;
+	FAcEnvCellRoomOverlap EnvCellRoomOverlap; // built surface rooms; another building's stay out of the player's (#7837)
 	struct FPendingEnvCellBuild
 	{
 		TArray<TWeakObjectPtr<AActor>> Actors;

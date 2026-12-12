@@ -1,12 +1,14 @@
 #include "AcMagicDomain.h"
 
 #include "AcBridgeSubsystem.h"
+#include "AcInventoryDomain.h"
 #include "AcLobbyDomain.h"
 #include "AcLobbyNativeMagic.h"
 #include "AcLobbyNativePlayerState.h"
 #include "AcMagicWidget.h"
 #include "AcMagicWidgetParts.h"
 #include "AcNativePlayerState.h"
+#include "AcUiWindowManager.h"
 
 static constexpr uint32 NativeSchoolFilterBits[] = {0x8, 0x4, 0x2, 0x1, 0x2000};
 static_assert(UE_ARRAY_COUNT(NativeSchoolFilterBits) == AcMagicWidgetParts::SchoolCount);
@@ -42,6 +44,32 @@ bool UAcMagicDomain::SetNativeComponentLevel(uint32 Id, int32 Level)
 		return true;
 	}
 	return false;
+}
+
+UAcUiInventoryModel* UAcMagicDomain::GetInventoryModel() const
+{
+	const UAcInventoryDomain* Inventory = Subsystem ? Subsystem->GetDomain<UAcInventoryDomain>() : nullptr;
+	return Inventory ? Inventory->GetModel() : nullptr;
+}
+
+FString UAcMagicDomain::GetSavedComponentOption(const TCHAR* Key) const
+{
+	FString Value;
+	if (const UAcUiWindowManager* WindowManager = GetWindowManager();
+		!WindowManager || !WindowManager->GetPanelOption(TEXT("Magic"), Key, Value))
+	{
+		Value.Reset();
+	}
+	return Value;
+}
+
+void UAcMagicDomain::SaveComponentOption(const TCHAR* Key, const FString& Value)
+{
+	if (UAcUiWindowManager* WindowManager = GetWindowManager())
+	{
+		// A tooling op (FAcUiToolingLayoutScope) records nothing: the choice lasts this session only.
+		WindowManager->RecordPanelOption(TEXT("Magic"), Key, Value);
+	}
 }
 
 void UAcMagicDomain::UpdateNativePlayerState()

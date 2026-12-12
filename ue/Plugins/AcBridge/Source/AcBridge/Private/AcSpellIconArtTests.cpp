@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Engine/Texture2D.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "Misc/AutomationTest.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
@@ -17,6 +18,11 @@ namespace AcSpellIconArtTests
 	{
 		TMap<uint64, TStrongObjectPtr<UTexture2D>> Textures;
 		TSet<uint32> Missing;
+		/** A higher rendition: the icon is one texture for every spell, with no red fill (#7821). */
+		bool bHigherRendition = false;
+		TStrongObjectPtr<UMaterialInterface> Rim{NewObject<UMaterialInstanceConstant>(GetTransientPackage())};
+		UTexture2D* RimAskedFor = nullptr;
+		UTexture2D* RimMask = nullptr;
 
 		UTexture2D* Get(uint32 Did, uint32 Variant)
 		{
@@ -34,9 +40,20 @@ namespace AcSpellIconArtTests
 
 		FAcUiItemArt Art(uint32 IconDid, int32 ScarabLevel, uint32 Bitfield)
 		{
+			RimAskedFor = nullptr;
 			return AcSpellIconArt::SpellArt(IconDid, ScarabLevel, Bitfield,
-				[this](uint32 Did, bool bReversed) { return Get(Did, bReversed ? 1u : 0u); },
-				[this](uint32 Did) { return Get(Did, 0u); });
+				[this](uint32 Did, bool bReversed, bool& bOutReversedFill)
+				{
+					bOutReversedFill = bReversed && !bHigherRendition;
+					return Get(Did, bOutReversedFill ? 1u : 0u);
+				},
+				[this](uint32 Did) { return Get(Did, 0u); },
+				[this](UTexture2D& Icon, UTexture2D* Mark) -> UMaterialInterface*
+				{
+					RimAskedFor = &Icon;
+					RimMask = Mark;
+					return Rim.Get();
+				});
 		}
 	};
 }
@@ -73,6 +90,23 @@ bool FAcSpellIconArtTest::RunTest(const FString& Parameters)
 		Resolver.Art(Icon, 3, 0x0011u).Base == Resolver.Get(Icon, 1u));
 	TestTrue(TEXT("any other spell shows variant 0"),
 		Resolver.Art(Icon, 3, 0x0004u).Base == Resolver.Get(Icon, 0u));
+	TestNull(TEXT("the Classic red fill needs no rim"), Resolver.Art(Icon, 3, 0x0011u).EffectMaterial.Get());
+
+	// #7821: a higher rendition's icon has no red fill; a Reversed spell draws the red rim round that icon.
+	Resolver.bHigherRendition = true;
+	const FAcUiItemArt Harmful = Resolver.Art(Icon, 3, 0x0011u);
+	TestTrue(TEXT("a Reversed spell takes the rendition's icon"), Harmful.Base == Resolver.Get(Icon, 0u));
+	TestTrue(TEXT("a Reversed spell without the fill wears the rim"), Harmful.EffectMaterial == Resolver.Rim.Get());
+	TestTrue(TEXT("the rim traces that icon"), Resolver.RimAskedFor == Resolver.Get(Icon, 0u));
+	TestEqual(TEXT("the rim draws past the icon's edge"), Harmful.EffectScale, AcSpellIconArt::ReversedRimScale);
+	TestNull(TEXT("a targeted spell's rim leaves nothing out"), Resolver.RimMask);
+	const FAcUiItemArt HarmfulSelf = Resolver.Art(Icon, 3, 0x0018u);
+	TestTrue(TEXT("a self-targeted Reversed spell's rim leaves out the art under its mark"),
+		HarmfulSelf.Overlay != nullptr && Resolver.RimMask == HarmfulSelf.Overlay);
+	const FAcUiItemArt Beneficial = Resolver.Art(Icon, 3, 0x0004u);
+	TestNull(TEXT("a beneficial spell wears no rim"), Beneficial.EffectMaterial.Get());
+	TestEqual(TEXT("a beneficial spell's effect layer is the art's size"), Beneficial.EffectScale, 1.0f);
+	Resolver.bHigherRendition = false;
 
 	// While the icon is not resident nothing shows, so a slot never shows the bubble alone.
 	Resolver.Missing.Add(Icon);

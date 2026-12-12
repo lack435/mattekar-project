@@ -63,6 +63,7 @@
 #include "AcAuthoredPropPolicy.h"
 #include "AcHoltburgTradeProps.h"
 #include "AcHoltburgPresentationComponent.h"
+#include "AcFixtureLight.h"
 #include "AcGeneralStore.h"
 #include "AcAncientSanctuary.h"
 #include "AcTowerHouse.h"
@@ -451,8 +452,6 @@ static void DressCellProp(UMeshComponent& Prop, uint32 Model, uint32 FullCellId,
 	}
 	AcDrudgeCitadel::AttachPier(Prop, Model, Cell);
 	AcDrudgeCitadel::AttachDoorFrame(Prop, Model, Cell, FindCell);
-	// The town well (Holtburg's authored one) stands in dungeon halls too: the Underground City's great room.
-	if (AActor* Owner = Prop.GetOwner()) { UAcHoltburgCommonPropComponent::AttachIfSupported(*Owner, Model); }
 }
 
 static void DressMeshlessHolder(AActor& Holder, uint32 FullCellId, const FAcScenePlacement& Placement, bool bSurfaceBuildingCell,
@@ -828,7 +827,9 @@ bool UAcWorldStreamer::AdvanceEnvCell(uint32 FullCellId, double DeadlineSeconds)
 					}
 				}
 				AcAncientSanctuary::AttachRoom(*Mesh, C->ShapeKey);
-				UAcHoltburgPresentationComponent::Attach(*Mesh, C->ShapeKey, false, FullCellId);
+				// Every copy of a shared town room's Environment, on a custom world one identical to retail (#7845).
+				const bool bSharedRoom = bSurfaceBuildingCell && AcHoltburgInteriors::IsSharedRoom(C->ShapeKey) && CanDressSharedRoom(C->ShapeKey);
+				if (bSharedRoom) { UAcHoltburgPresentationComponent::Attach(*Mesh, C->ShapeKey, false, FullCellId); }
 				if (bSurfaceBuildingCell)
 				{
 					if (const TMap<FName, int32>* Slots = Assets->EnvCellShapeSlots.Find(C->ShapeKey))
@@ -855,17 +856,17 @@ bool UAcWorldStreamer::AdvanceEnvCell(uint32 FullCellId, double DeadlineSeconds)
 						AcShoFletcher::AttachRoom(*Mesh, C->ShapeKey);
 						AcShoScribe::AttachRoom(*Mesh, C->ShapeKey);
 						AcGharundimCave::Attach(*Mesh, C->ShapeKey);
-						AcGeneralStore::AttachRoom(*Mesh, C->ShapeKey, *Slots, C->Surfaces);
-						AcCottageInterior::AttachRoom(*Mesh, C->ShapeKey, *Slots, C->Surfaces);
-						if (C->ShapeKey == 0x03480000)
+						if (CanDressSharedRoom(C->ShapeKey)) { AcGeneralStore::AttachRoom(*Mesh, C->ShapeKey, *Slots, C->Surfaces); AcCottageInterior::AttachRoom(*Mesh, C->ShapeKey, *Slots, C->Surfaces); }
+						// A cottage room retail leaves without its lamp hangs the lantern from its beam (#7845).
+						if (bSharedRoom && C->ShapeKey == 0x03480000 && !C->Statics.ContainsByPredicate([](const FAcScenePlacement& S) { return S.ModelId == 0x020001BC; }))
 						{
-							UAcHoltburgPresentationComponent::AddCottageLantern(*Mesh, FullCellId);
+							UAcHoltburgPresentationComponent::AddCottageLantern(*Mesh);
 						}
 						AcTowerHouse::AttachRoom(*Mesh, C->ShapeKey, *Slots, C->Surfaces);
 						AcArcanum::AttachRoom(*Mesh, C->ShapeKey, *Slots, C->Surfaces);
 					}
 				}
-				if (bSurfaceBuildingCell && AcHoltburgInteriors::IsRetailRoom(FullCellId, C->ShapeKey))
+				if (bSharedRoom)
 				{
 					if (const TMap<FName, int32>* Slots = Assets->EnvCellShapeSlots.Find(C->ShapeKey))
 					{
@@ -875,7 +876,7 @@ bool UAcWorldStreamer::AdvanceEnvCell(uint32 FullCellId, double DeadlineSeconds)
 				if (bSurfaceBuildingCell) { AcTownWallTorches::Attach(*Mesh, C->ShapeKey); }
 				ApplySurfaceWeatherMaterials(Mesh, FullCellId >> 16,
 					0.0f, /*SnowBindingClass=*/2);
-				if (bSurfaceBuildingCell) { AcHoltburgBronze::Attach(*Mesh, C->ShapeKey); }
+				if (bSharedRoom) { AcHoltburgBronze::Attach(*Mesh, C->ShapeKey); }
 				if (bSurfaceBuildingCell) { AcTraderShack::Attach(*Mesh, C->ShapeKey); }
 				if (bSurfaceBuildingCell) { AcDryreachCottage::Attach(*Mesh, C->ShapeKey); }
 				if (bSurfaceBuildingCell) { AcLogCottage::Attach(*Mesh, C->ShapeKey); }
@@ -936,6 +937,7 @@ bool UAcWorldStreamer::AdvanceEnvCell(uint32 FullCellId, double DeadlineSeconds)
 			if (UStaticMeshComponent* Mesh = Prop->FindComponentByClass<UStaticMeshComponent>())
 			{
 				AcWorldStreamerPrivate::TagSourceModel(*Mesh, S.ModelId);
+				if (S.ModelId == 0x020001BC && C->ShapeKey == 0x034E0011 && bSurfaceBuildingCell && CanDressSharedRoom(C->ShapeKey)) { Prop->Tags.Add(AcFixtureLight::LongReachLampTag); }
 				// Before any presenter: a dungeon's statics keep the dungeon's ambient policy.
 				if (C->TryGetSeenOutside(bCellSeenOutside) && !bCellSeenOutside)
 				{
@@ -981,15 +983,11 @@ bool UAcWorldStreamer::AdvanceEnvCell(uint32 FullCellId, double DeadlineSeconds)
 				AcSharedFortifications::Attach(*Mesh, S.ModelId);
 				AcCastleFortifications::Attach(*Mesh, S.ModelId);
 				AcAncientSanctuary::AttachExterior(*Mesh, S.ModelId);
-				AcGeneralStore::AttachStairs(*Mesh, S.ModelId);
-				AcHoltburgTradeProps::Attach(*Mesh, S.ModelId, FullCellId >> 16,
-					bSurfaceBuildingCell && AcHoltburgInteriors::IsSharedRoom(C->ShapeKey));
-				AcCottageInterior::AttachStructure(*Mesh, S.ModelId);
-				if (bSurfaceBuildingCell) { AcGeneralStore::AttachStructure(*Mesh, C->ShapeKey, S.ModelId); }
-				if (bSurfaceBuildingCell && AcHoltburgInteriors::IsRetailRoom(FullCellId, C->ShapeKey))
-				{
-					AcHoltburgInteriors::AttachStructure(*Mesh, S.ModelId);
-				}
+				// The stairs, and the town well that stands in dungeon halls too (the Underground City's great room).
+				if (CanDressSharedBuilding(S.ModelId)) { AcGeneralStore::AttachStairs(*Mesh, S.ModelId); UAcHoltburgCommonPropComponent::AttachIfSupported(*Prop, S.ModelId); }
+				if (AcHoltburgTradeProps::IsTradeProp(S.ModelId) && CanDressSharedBuilding(S.ModelId)) { AcHoltburgTradeProps::Attach(*Mesh, S.ModelId); }
+				if (CanDressSharedBuilding(S.ModelId)) { AcCottageInterior::AttachStructure(*Mesh, S.ModelId); }
+				if (bSurfaceBuildingCell && CanDressSharedBuilding(S.ModelId)) { AcGeneralStore::AttachStructure(*Mesh, C->ShapeKey, S.ModelId); AcHoltburgInteriors::AttachStructure(*Mesh, S.ModelId); }
 				// An item's world Setup as a static (a smith's wall) draws its item, yielding to the owners above (#4291).
 				UAcItemReplacementComponent::Attach(*Mesh, S.ModelId, 0, false, false);
 				ApplySurfaceWeatherMaterials(Mesh, FullCellId >> 16,
@@ -1050,6 +1048,7 @@ void UAcWorldStreamer::FinishEnvCell(uint32 FullCellId, const FAcEnvCell& Cell, 
 	EnvCellActors.Add(FullCellId, MoveTemp(Completed.Actors));
 	++EnvCellBuildCount;
 	AActor* Shell = FindEnvCellShellActor(FullCellId);
+	EnvCellRoomOverlap.Record(FullCellId, Cell, Shell, Shell ? ShellSpawnTransforms.Find(Shell) : nullptr);
 	// Hangings clear the relief Remastered architecture adds to a flat retail wall (#3962); small props
 	// settle onto the surface under them (#3966).
 	if (Shell)

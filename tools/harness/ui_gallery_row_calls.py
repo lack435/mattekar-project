@@ -47,6 +47,10 @@ def _console(command: str) -> dict:
             "arguments": {"command": command}}
 
 
+# The Map's Dereth tab, a control of its window frame (refused when the Map has no dungeon tab).
+_MAP_DERETH_TAB = _console("ac.Ui click Map Tab0")
+
+
 def _spell_drop_call(command: str) -> RowCall:
     """An ac.ActionBar.SpellDrag preview before the capture, cleared after it."""
     return RowCall("call_tool", _console(command), "ok",
@@ -538,19 +542,23 @@ ROW_CALLS = {
     # #4956, the Map's right-click menu and marker dialog, driven by ac.Map.MarkerMenu (a right click at the map's
     # middle) and ac.Ui on its entries. A spot's menu reads Copy coordinates (Item0), Add marker here (Item1), Add
     # marker where I stand; a marker's Edit marker (Item0), Remove marker (Item1).
+    # #7827: the fixture's player stands in an EnvCell, so with the DATs the Map opens on its dungeon tab; these rows
+    # pick the Dereth tab first (only the dungeon row shows the dungeon).
+    ("Map", "open"): RowCall("call_tool", _MAP_DERETH_TAB, "clicked", (), ""),
     ("Map", "marker_menu"): RowCall(
         "call_tool", _console("ac.Map.MarkerMenu spot 12.5 -34.5"), "AC_MAP_MARKER_MENU opened",
-        (_console("ac.Map.MarkerMenu close"),), "AC_MAP_MARKER_MENU closed"),
+        (_console("ac.Map.MarkerMenu close"),), "AC_MAP_MARKER_MENU closed", setup=(_MAP_DERETH_TAB,)),
     ("Map", "marker_add"): RowCall(
         "call_tool", _console("ac.Ui click Map MapMarkerMenu/Item1"), "clicked",
         (_console("ac.Ui click Map MapMarkerCancel"),), "clicked",
-        setup=(_console("ac.Map.MarkerMenu spot 12.5 -34.5"),)),
+        setup=(_MAP_DERETH_TAB, _console("ac.Map.MarkerMenu spot 12.5 -34.5"))),
     # Remove's question over a marker the setup adds through the dialog (in the staged, empty marker file); its
     # Confirm removes the marker again.
     ("Map", "marker_remove"): RowCall(
         "call_tool", _console("ac.Ui click Map MapMarkerMenu/Item1"), "clicked",
         (_console("ac.Ui click Map MapMarkerPrompt/Confirm"),), "clicked",
-        setup=(_console("ac.Map.MarkerMenu spot 12.5 -34.5"), _console("ac.Ui click Map MapMarkerMenu/Item1"),
+        setup=(_MAP_DERETH_TAB, _console("ac.Map.MarkerMenu spot 12.5 -34.5"),
+               _console("ac.Ui click Map MapMarkerMenu/Item1"),
                _console("ac.Ui click Map MapMarkerSave"), _console("ac.Map.MarkerMenu selected"))),
     # #2902: Escape answers the dialog after its capture (OK, or No), so the next row's is the one showing.
     # #3019: an ended trade's window stays up until the player closes it, so the last Trade row closes it.
@@ -560,7 +568,8 @@ ROW_CALLS = {
                                         "AcServerDialogDomain") for state in ("notice", "question", "long_text")},
     ("Map", "settings"): RowCall(
         "ac_ui", {"action": "click", "id": "Map", "widget": "MapSettings"}, "clicked",
-        ({"action": "escape"},), "Menus(dismissed)", setup=({"action": "focus", "id": "Chat"},)),
+        ({"action": "escape"},), "Menus(dismissed)",
+        setup=({"action": "click", "id": "Map", "widget": "Tab0"}, {"action": "focus", "id": "Chat"})),
     # ADR 0058: the player posed in Glenden Wood Dungeon (ac.DungeonMap preview; its area builds from the
     # player's DATs on a worker, so the capture waits for it), the Map on its dungeon tab and the radar's
     # dungeon underlay, the whole area shown; the pose is cleared after.

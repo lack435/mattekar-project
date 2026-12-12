@@ -415,9 +415,12 @@ into the spell corpus (variant 0 the near-black fill, variant 1 the red fill for
 spell uses), and the bubbles and marks ride the same corpus at variant 0. `SpellArt` returns the
 bubble as the item art's Backdrop, the filled icon as its Base and the mark as its Overlay; the
 spell bar, the spellbook and Effects rows and a spell drag show it, and an item tooltip's spell
-row shows the filled icon alone. Under Restored a Reversed spell keeps the Classic variant 1 and
-the bubble and mark stay Classic; under Remastered the bubbles and marks are authored icons too (art-lab
-`batch-111-spell-chrome`, resolved by `UAcActionBarDomain::ResolveSpellChrome`).
+row shows the filled icon alone. Every spell, Reversed or not, takes its icon by the Interface Art
+rendition and its fallbacks (#7821). Only the Classic icon carries the red fill. Over a Restored or
+Remastered icon a Reversed spell draws the red rim instead: retail's red fill traced round the icon's
+outline by `M_ItemEffectRim` (`UAcActionBarDomain::ResolveSpellIconRim`; the fill texture comes from
+the item icon corpus). Under Restored the bubble and mark stay Classic; under Remastered they are
+authored icons too (art-lab `batch-111-spell-chrome`, resolved by `UAcActionBarDomain::ResolveSpellChrome`).
 
 ## Cooldowns
 

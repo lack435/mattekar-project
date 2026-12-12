@@ -946,6 +946,7 @@ void UMattekarSettingsSubsystem::ApplyPreviewValues()
 	Preview.bItemTooltipComparison = Committed.bItemTooltipComparison;
 	Preview.ExamineSpellDescriptions = Committed.ExamineSpellDescriptions;
 	Preview.bDungeonMapRevealAll = Committed.bDungeonMapRevealAll;
+	Preview.bWindowDocking = Committed.bWindowDocking;
 	Preview.FloatingCombatText = Committed.FloatingCombatText;
 	Preview.bFloatingCombatTextMisses = Committed.bFloatingCombatTextMisses;
 	Preview.bFloatingCombatTextHideSelfEvades = Committed.bFloatingCombatTextHideSelfEvades;
@@ -960,6 +961,7 @@ void UMattekarSettingsSubsystem::ApplyPreviewValues()
 	Preview.NameplateVisibility = Committed.NameplateVisibility;
 	Preview.NameplateDistance = Committed.NameplateDistance;
 	Preview.NameplateEstimatedEffects = Committed.NameplateEstimatedEffects;
+	Preview.NameplateEffectIconSize = Committed.NameplateEffectIconSize;
 	Preview.bLowHealthWarning = Committed.bLowHealthWarning;
 	Preview.LowHealthWarningThreshold = Committed.LowHealthWarningThreshold;
 	TGuardValue<bool> ApplyingPreview(bApplyingPreview, true);

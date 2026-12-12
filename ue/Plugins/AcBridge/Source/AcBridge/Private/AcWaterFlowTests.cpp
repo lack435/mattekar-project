@@ -174,4 +174,75 @@ bool FAcWaterRiverFlowTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcWaterImpassableDropOffTest,
+	"Mattekar.Water.ImpassableDropOff",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcWaterImpassableDropOffTest::RunTest(const FString&)
+{
+	// 1. Predicate parity with AcTransitionGeometry::TerrainWater (all 81 vertices in 0x10..0x14).
+	FAcLandblockTerrain AllDeepSea = MakeUniformBlock(0x14);
+	TestTrue(TEXT("all-0x14 deep sea block is impassable"),
+		AcWorldStreamerWaterFlow::IsWholeLandblockImpassableWater(&AllDeepSea, 9));
+
+	FAcLandblockTerrain CoastalBlock = MakeUniformBlock(0x12);
+	SetVertex(CoastalBlock, 0, 0, 0x01); // 1 sand/land corner makes the whole block passable
+	TestFalse(TEXT("coastal block with 1 land corner is passable"),
+		AcWorldStreamerWaterFlow::IsWholeLandblockImpassableWater(&CoastalBlock, 9));
+
+	FAcLandblockTerrain FauxWaterBlock = MakeUniformBlock(0x16);
+	TestFalse(TEXT("0x16 FauxWaterRunning is not in 0x10..0x14 whole-block wet"),
+		AcWorldStreamerWaterFlow::IsWholeLandblockImpassableWater(&FauxWaterBlock, 9));
+
+	// 2. Signed distance ramp + bit-exact cross-landblock parity across passable/impassable border.
+	TMap<uint32, FAcLandblockTerrain> World;
+	World.Add(0x5050u, CoastalBlock); // passable coastal block on the west
+	World.Add(0x5150u, AllDeepSea);   // impassable all-water block on the east
+
+	auto MakeBinding = [](uint32 Word, int32 LbX, int32 LbY)
+	{
+		FAcWaterTerrainOwnershipBindingV1 B;
+		B.BoundLandblock = Word;
+		B.GridSide = 64;
+		B.MinimumXcm = LbX * 19200;
+		B.MaximumXcm = (LbX + 1) * 19200;
+		B.MinimumYcm = LbY * 19200;
+		B.MaximumYcm = (LbY + 1) * 19200;
+		return B;
+	};
+
+	const int32 Gutter = 4;
+	const int32 PaddedSide = 64 + 2 * Gutter;
+	TArray<uint8> PassablePlane, ImpassablePlane;
+	AcWorldStreamerWaterFlow::SampleImpassableWaterDropOffPlane(
+		MakeBinding(0x5050u, 0x50, 0x50), PaddedSide, 9, 2400.0f, Gutter, World, PassablePlane);
+	AcWorldStreamerWaterFlow::SampleImpassableWaterDropOffPlane(
+		MakeBinding(0x5150u, 0x51, 0x50), PaddedSide, 9, 2400.0f, Gutter, World, ImpassablePlane);
+
+	const int32 MidRow = Gutter + 32;
+	TestEqual(TEXT("interior of passable block reads 0"),
+		PassablePlane[MidRow * PaddedSide + Gutter + 16], static_cast<uint8>(0));
+	TestEqual(TEXT("interior of impassable block reads 255"),
+		ImpassablePlane[MidRow * PaddedSide + Gutter + 32], static_cast<uint8>(255));
+
+	// Last texel inside passable (col Gutter + 63) and first texel inside impassable (col Gutter + 64)
+	// straddle the wall symmetrically around 128.
+	const uint8 JustPassable = PassablePlane[MidRow * PaddedSide + Gutter + 63];
+	const uint8 JustImpassable = PassablePlane[MidRow * PaddedSide + Gutter + 64];
+	TestTrue(TEXT("last passable texel sits below 128"), JustPassable > 90 && JustPassable < 128);
+	TestTrue(TEXT("first impassable texel sits above 128"), JustImpassable > 128 && JustImpassable < 165);
+	TestTrue(TEXT("straddling texels average to 128 (wall)"),
+		FMath::Abs((static_cast<int32>(JustPassable) + static_cast<int32>(JustImpassable)) - 255) <= 1);
+
+	// Shared gutter texels agree bit-for-bit between the two adjacent landblocks.
+	TestEqual(TEXT("border-west texel matches bit-for-bit across landblocks"),
+		PassablePlane[MidRow * PaddedSide + Gutter + 63],
+		ImpassablePlane[MidRow * PaddedSide + Gutter - 1]);
+	TestEqual(TEXT("border-east texel matches bit-for-bit across landblocks"),
+		PassablePlane[MidRow * PaddedSide + Gutter + 64],
+		ImpassablePlane[MidRow * PaddedSide + Gutter]);
+
+	return true;
+}
+
 #endif

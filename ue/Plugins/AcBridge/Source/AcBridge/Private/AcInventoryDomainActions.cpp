@@ -66,8 +66,10 @@ bool UAcInventoryDomain::CommitVendorLines(EAcVendorCommitSides Sides, int64 Onl
 bool UAcInventoryDomain::CommitVendor(bool bConfirmed, EAcVendorCommitSides Sides, int64 OnlyIid)
 {
 #if WITH_DEV_AUTOMATION_TESTS
-	const bool bTestSink = static_cast<bool>(OperationSinkForTesting);
+	const bool bNativeTestSink = static_cast<bool>(NativeVendorSinkForTesting);
+	const bool bTestSink = static_cast<bool>(OperationSinkForTesting) || bNativeTestSink;
 #else
+	constexpr bool bNativeTestSink = false;
 	constexpr bool bTestSink = false;
 #endif
 	// A part of a stack still being split off for the sell list goes with the trade, not after it.
@@ -80,7 +82,7 @@ bool UAcInventoryDomain::CommitVendor(bool bConfirmed, EAcVendorCommitSides Side
 	{
 		return false;
 	}
-	const bool bNative = GetNativeVendorInput() != nullptr;
+	const bool bNative = bNativeTestSink || GetNativeVendorInput() != nullptr;
 	const FAcUiVendor VendorView = Model->GetVendor();
 	const TArray<FAcUiVendorStageEntry> Stage = Model->GetVendorStage();
 	if (!Model->IsValid() || !Model->IsComplete() || !VendorView.bActive ||
@@ -150,25 +152,41 @@ bool UAcInventoryDomain::CommitVendor(bool bConfirmed, EAcVendorCommitSides Side
 bool UAcInventoryDomain::SubmitVendorSide(bool bSell)
 {
 #if WITH_DEV_AUTOMATION_TESTS
-	const bool bTestSink = static_cast<bool>(OperationSinkForTesting);
+	const bool bNativeTestSink = static_cast<bool>(NativeVendorSinkForTesting);
+	const bool bTestSink = static_cast<bool>(OperationSinkForTesting) || bNativeTestSink;
 #else
+	constexpr bool bNativeTestSink = false;
 	constexpr bool bTestSink = false;
 #endif
-	if (Model == nullptr || (Subsystem == nullptr && !bTestSink) || Model->IsOperationPending())
+	// #7812: the window says only that the trade couldn't start, so the log names the check that stopped it.
+	const auto NotSent = [bSell](const TCHAR* Reason, int64 Iid = 0)
 	{
+		UE_LOG(LogAcInventory, Warning, TEXT("Vendor: the %s was not sent: %s (item 0x%08llX)"),
+			bSell ? TEXT("sale") : TEXT("purchase"), Reason, static_cast<unsigned long long>(Iid));
 		return false;
+	};
+	if (Model == nullptr || (Subsystem == nullptr && !bTestSink))
+	{
+		return NotSent(TEXT("no inventory model or subsystem"));
+	}
+	if (Model->IsOperationPending())
+	{
+		return NotSent(TEXT("another inventory operation is pending"));
 	}
 	const FAcUiVendor VendorView = Model->GetVendor();
 	UAcBridgeInput* Input = !bTestSink ? Subsystem->GetInputSource() : nullptr;
-	const bool bNative = Input && Input->UsesNativeGameplayInput();
+	const bool bNative = bNativeTestSink || (Input && Input->UsesNativeGameplayInput());
 	if (!VendorView.bActive || !VendorView.bValid || !VendorView.bComplete ||
 		VendorView.VendorIid <= 0 || VendorView.VendorIid > UINT32_MAX ||
 		VendorView.CurrencyWcid <= 0 || VendorView.CurrencyWcid > UINT32_MAX ||
-		VendorView.Generation <= 0 || VendorView.SessionGeneration <= 0 ||
-		(bNative && (!NativeVendorStageRevision ||
-			static_cast<uint32>(VendorView.SessionGeneration) != Vendor.NativeTransactionGeneration)))
+		VendorView.Generation <= 0 || VendorView.SessionGeneration <= 0)
 	{
-		return false;
+		return NotSent(TEXT("the vendor view is not an active, complete session"));
+	}
+	if (bNative && (!NativeVendorStageRevision ||
+		static_cast<uint32>(VendorView.SessionGeneration) != Vendor.NativeTransactionGeneration))
+	{
+		return NotSent(TEXT("the native stage revision or session changed"));
 	}
 	FAcInventoryOperationRequest Request;
 	TArray<FAcUiVendorStageEntry> StepLines;
@@ -185,22 +203,25 @@ bool UAcInventoryDomain::SubmitVendorSide(bool bSell)
 			Entry.Quantity <= 0 || Entry.Quantity > AcVendorMaxLineQuantity ||
 			Entry.UnitPrice <= 0 || Entry.UnitPrice > UINT32_MAX)
 		{
-			return false;
+			return NotSent(TEXT("a line's id, class, quantity or unit price is out of range"), Entry.Iid);
 		}
 		if (!bSell && Entry.TotalPrice <= 0)
 		{
-			return false;
+			return NotSent(TEXT("a purchase line has no price"), Entry.Iid);
 		}
-		if (bNative && bSell && (Entry.Quantity != Entry.MaximumQuantity || !Model->CanStageVendorItem(Entry.Iid, true)))
+		// A native sale is of the whole stack the shared stage holds. That line passed retail's own acceptance
+		// when it was staged and passes it again before it is sent; the window's sellability guess from an
+		// appraisal (#2552) only dims the item, as Original View sends it and the server decides (#7812).
+		if (bNative && bSell && Entry.Quantity != Entry.MaximumQuantity)
 		{
-			return false;
+			return NotSent(TEXT("a sale line is no longer the whole stack"), Entry.Iid);
 		}
 		const uint64 LineTotal = bSell && !bNative
 			? static_cast<uint64>(Entry.Quantity) * static_cast<uint64>(Entry.UnitPrice)
 			: static_cast<uint64>(Entry.TotalPrice);
 		if (LineTotal > UINT32_MAX || Total > UINT32_MAX - LineTotal)
 		{
-			return false;
+			return NotSent(TEXT("the total is out of range"), Entry.Iid);
 		}
 		AcVendorTransactionLine& Line = Request.VendorLines.AddDefaulted_GetRef();
 		Line.iid = static_cast<uint32>(Entry.Iid);
@@ -211,7 +232,7 @@ bool UAcInventoryDomain::SubmitVendorSide(bool bSell)
 	}
 	if (Request.VendorLines.Num() == 0 || Total == 0u)
 	{
-		return false;
+		return NotSent(TEXT("no lines or a zero total"));
 	}
 	if (bNative && !bSell && !Vendor.ApprovedBuyLines.IsEmpty() &&
 		(Vendor.ApprovedBuyLines.Num() != StepLines.Num() ||
@@ -223,7 +244,7 @@ bool UAcInventoryDomain::SubmitVendorSide(bool bSell)
 			 });
 		 })))
 	{
-		return false;
+		return NotSent(TEXT("the purchase lines changed after they were approved"));
 	}
 	if (!bSell && Total > static_cast<uint64>(VendorView.AvailableCurrency))
 	{
@@ -231,12 +252,12 @@ bool UAcInventoryDomain::SubmitVendorSide(bool bSell)
 		{
 			UiModel->ShowLocalNotice(TEXT("You don't have enough money"));
 		}
-		return false;
+		return NotSent(TEXT("not enough money"));
 	}
 	FAcBridgeInputWriter* Writer = Input ? Input->GetWriter() : nullptr;
 	if (!bTestSink && !bNative && (!Writer || !Writer->EnsureOpen()))
 	{
-		return false;
+		return NotSent(TEXT("the bridge input writer is not open"));
 	}
 	uint32 Counter = NextRequestCounter++;
 	if (Counter == 0u)
@@ -258,7 +279,8 @@ bool UAcInventoryDomain::SubmitVendorSide(bool bSell)
 	Request.VendorCurrencyWcid = static_cast<uint32>(VendorView.CurrencyWcid);
 	Request.VendorTotal = static_cast<uint32>(Total);
 #if WITH_DEV_AUTOMATION_TESTS
-	const bool bSent = bTestSink ? OperationSinkForTesting(Request) :
+	const bool bSent = bNativeTestSink ? NativeVendorSinkForTesting(Request, NativeVendorStageRevision) :
+		bTestSink ? OperationSinkForTesting(Request) :
 		bNative ? Input->RequestNativeVendor(Request, NativeVendorStageRevision, !Vendor.OnlyIid) :
 		Writer->SubmitInventoryOperation(Request);
 #else
@@ -267,7 +289,7 @@ bool UAcInventoryDomain::SubmitVendorSide(bool bSell)
 #endif
 	if (!bSent)
 	{
-		return false;
+		return NotSent(bNative ? TEXT("the native session refused the request") : TEXT("the request could not be queued"));
 	}
 	// #2687: the items being sold fade with their sell mark until the sale lands; a purchase's lines are the
 	// vendor's goods, which no item tile shows.

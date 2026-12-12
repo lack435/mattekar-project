@@ -308,6 +308,10 @@ internal static partial class RuntimeContentArchive
         var records = new List<RuntimeContentRecord>();
         var failures = new List<string>();
         var keyedCount = 0;
+        var progressLock = new object();
+        var processed = 0;
+        var total = iconIds.Count;
+        Console.WriteLine($"[ACPACK] item_icons 0/{total}");
         // Issue #1669: icons decode and encode on the ParallelExport workers; the results merge in
         // DID order, so the failure list and the archive match a serial run.
         var bakes = ParallelExport.Map<uint, (RuntimeContentRecord? Record, bool Keyed, string? Failure)>(
@@ -340,6 +344,17 @@ internal static partial class RuntimeContentArchive
             {
                 return (null, false, $"0x{iconId:X8}: {exception.Message}");
             }
+            finally
+            {
+                lock (progressLock)
+                {
+                    ++processed;
+                    if (processed % 1000 == 0 && processed < total)
+                    {
+                        Console.WriteLine($"[ACPACK] item_icons {processed}/{total}");
+                    }
+                }
+            }
         });
         foreach (var (record, keyed, failure) in bakes)
         {
@@ -363,6 +378,7 @@ internal static partial class RuntimeContentArchive
             "AC-ITEM-ICON-CORPUS-V1\0"u8,
             "runtime-item-icons.accontent",
             $"export-runtime-item-icons (chrome={chrome.Count} keyed={keyedCount})");
+        Console.WriteLine($"[ACPACK] item_icons {total}/{total}");
         return 0;
     }
 

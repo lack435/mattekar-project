@@ -119,6 +119,7 @@ public partial class MainWindow : Window
 
         _runner.Marker += m => Dispatcher.Invoke(() => OnMarker(m));
         _runner.Line += l => Dispatcher.Invoke(() => Log(l));
+        _runner.ItemIconProgress += (processed, total) => Dispatcher.Invoke(() => OnItemIconProgress(processed, total));
     }
 
     private string Root => _installRoot ?? _fixedRoot ?? PlayerLayout.DefaultRootFor(_startingChannel);
@@ -1035,7 +1036,7 @@ public partial class MainWindow : Window
             _current = m;
             _phaseStart = DateTime.UtcNow;
             _processorSteps = m.Total;
-            SetPassText($"Step {m.Phase} of {m.Total + (_includesMap ? 1 : 0)}: {StepLabel(m.Step)}");
+            SetProcessorStepText(m, StepLabel(m.Step));
         }
         else
         {
@@ -1045,6 +1046,19 @@ public partial class MainWindow : Window
         }
         UpdateBar();
     }
+
+    private void OnItemIconProgress(int processed, int total)
+    {
+        if (_current is { Step: "export" } step)
+        {
+            SetProcessorStepText(step, processed < total
+                ? $"preparing item icons ({processed:N0} of {total:N0})"
+                : StepLabel(step.Step));
+        }
+    }
+
+    private void SetProcessorStepText(PackMark step, string label) =>
+        SetPassText($"Step {step.Phase} of {step.Total + (_includesMap ? 1 : 0)}: {label}");
 
     /// <summary>The world map is setup's own last step, after the processor's.</summary>
     private void BeginMapStep()
@@ -1073,16 +1087,21 @@ public partial class MainWindow : Window
     {
         if (!_processing) return;
         double inPhase = 0;
+        double elapsed = 0;
+        double expect = 0;
         if (_current is not null)
         {
-            double expect = ExpectedSeconds(_current.Step);
-            inPhase = Math.Min((DateTime.UtcNow - _phaseStart).TotalSeconds, expect * 0.95);
+            expect = ExpectedSeconds(_current.Step);
+            elapsed = (DateTime.UtcNow - _phaseStart).TotalSeconds;
+            inPhase = Math.Min(elapsed, expect * 0.95);
         }
         // Each pass can finish before Setup stages its world data or starts the next pass.
         double frac = Math.Min((_doneSeconds + inPhase) / _totalSeconds, 0.99);
         Bar.Value = frac * 100;
         var remain = TimeSpan.FromSeconds(Math.Max(_totalSeconds - _doneSeconds - inPhase, 0));
-        EtaText.Text = $"Very rough time remaining for this pass: {FmtEta(remain)}";
+        EtaText.Text = elapsed > expect
+            ? $"Time on this step: {FmtEta(TimeSpan.FromSeconds(elapsed))}"
+            : $"Very rough time remaining for this pass: {FmtEta(remain)}";
     }
 
     private static string FmtEta(TimeSpan t) => t.TotalHours >= 1

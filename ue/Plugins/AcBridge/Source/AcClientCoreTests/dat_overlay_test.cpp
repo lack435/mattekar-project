@@ -37,6 +37,7 @@ using AcCore::GetEffectiveDatIteration;
 using AcCore::IsDatOverlayActive;
 using AcCore::MakeDatOverlayInterrogationResponse;
 using AcCore::MakeDatOverlayServerKey;
+using AcCore::ReadInstalledDatIteration;
 using AcCore::StoreDatOverlayRecord;
 using AcCoreTest::AppendWords;
 
@@ -125,6 +126,9 @@ int main()
 		assert(FDatContainer::ReadInstalledRecord(PortalPath, 0x06000002u, Bytes) && (Bytes == std::vector<uint8_t>{4, 5}));
 		assert(!FDatContainer::ReadInstalledRecord(PortalPath, 0x06000002u, Bytes, 1) && Bytes.empty());
 		assert(!FDatContainer::ReadInstalledRecord(PortalPath, 0x06000004u, Bytes) && Bytes.empty());
+		// The installed iteration picks the client rules (#7832): the set's highest, 0 for a missing DAT.
+		assert(ReadInstalledDatIteration(PortalPath) == 5u);
+		assert(ReadInstalledDatIteration(DatDirectory / "client_cell_1.dat") == 0u);
 	}
 
 	// No overlay: nothing is reported, as before patching existed.

@@ -3,11 +3,13 @@
 #include "Algo/Reverse.h"
 #include "Containers/StringConv.h"
 #include "Dom/JsonObject.h"
+#include "DynamicRHI.h"
 #include "ImageUtils.h"
 #include "Internationalization/Regex.h"
 #include "Misc/Char.h"
 #include "Misc/DateTime.h"
 #include "Misc/Guid.h"
+#include "RHI.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 
@@ -399,8 +401,10 @@ bool AcFeedback::FRedactor::SummarizeDecalHostLine(const FString& Line, FString&
 	}
 	// The host's own exceptions (Program.cs, PluginLifecycle.cs) and an inner exception on a line of its own: likewise
 	// only the type. A stack trace's frames are dropped.
+	// #7814: "start cause: " is a failed start's root exception (PluginLifecycle.cs LogStartCause).
 	static const FRegexPattern ExceptionHead(TEXT("^(\\s*---> |plugin stop failed; dropped: |plugin timer exception(?: x[0-9]+)?: |")
-		TEXT("fatal UI-thread exception: |unhandled exception on a plugin thread \\(terminating=(?:True|False)\\): |Shutdown: )"));
+		TEXT("fatal UI-thread exception: |unhandled exception on a plugin thread \\(terminating=(?:True|False)\\): |Shutdown: |")
+		TEXT("start cause: )"));
 	FRegexMatcher ExceptionMatcher(ExceptionHead, Text);
 	if (ExceptionMatcher.FindNext())
 	{
@@ -410,6 +414,14 @@ bool AcFeedback::FRedactor::SummarizeDecalHostLine(const FString& Line, FString&
 			return false;
 		}
 		OutSummary = Head + ExceptionMatcher.GetCaptureGroup(1) + Exception;
+		return true;
+	}
+	// #7814: a failed start's top frames, as code names (namespace, type, method, parameter types) and nothing else.
+	static const FRegexPattern StartFrame(TEXT("^start frame: at [A-Za-z_<][A-Za-z0-9_.`<>+$]{0,200}")
+		TEXT("\\((?:[A-Za-z_][A-Za-z0-9_.`<>+\\[\\]&*]{0,80}(?:, [A-Za-z_][A-Za-z0-9_.`<>+\\[\\]&*]{0,80}){0,15})?\\)$"));
+	if (FRegexMatcher(StartFrame, Text).FindNext())
+	{
+		OutSummary = Head + Text;
 		return true;
 	}
 	// The host's start of a plugin, filter or service, by its registered name.
@@ -443,7 +455,8 @@ bool AcFeedback::FRedactor::SummarizeDecalHostLine(const FString& Line, FString&
 		TEXT("Decal overlay progress: readbacks=[0-9]{1,10} published=[0-9]{1,10} mouse=[0-9]{1,10}")
 		TEXT("(?: frames=[0-9]{1,10} draws=[0-9]{1,10} fencePending=[0-9]{1,10} lockBusy=[0-9]{1,10}")
 		TEXT(" queueFull=[0-9]{1,10} failed=[0-9]{1,10} lockPath=(?:probe|nonblocking|completed-surface))?|")
-		TEXT("Decal overlay D3D9 adapter: vendor=0x[0-9A-Fa-f]{4,8} device=0x[0-9A-Fa-f]{4,8}|")
+		TEXT("Decal overlay D3D9 adapter: vendor=0x[0-9A-Fa-f]{4,8} device=0x[0-9A-Fa-f]{4,8}")
+		TEXT("(?: driver=[0-9]{1,5}[.][0-9]{1,5}[.][0-9]{1,5}[.][0-9]{1,5})?|")
 		TEXT("Decal overlay readback stalled: elapsed=[0-9]{1,12} ms stage=(?:gpu-fence|surface-lock)|")
 		TEXT("Decal overlay received mouse message 0x02[0-9A-Fa-f]{2}|")
 		TEXT("Decal window-message drain reached its budget: elapsed=[0-9]{1,12} ms|")
@@ -660,6 +673,62 @@ static void AppendItem(TArray<uint8>& Out, const TSharedRef<FJsonObject>& Header
 	Out.Add('\n');
 }
 
+AcFeedback::FGpu AcFeedback::ReadRhiGpu()
+{
+	FGpu Gpu;
+	if (!GDynamicRHI)
+	{
+		return Gpu;
+	}
+	Gpu.Name = GRHIAdapterName.TrimStartAndEnd();
+	Gpu.InternalDriverVersion = GRHIAdapterInternalDriverVersion.TrimStartAndEnd();
+	Gpu.DriverVersion = GRHIAdapterUserDriverVersion.TrimStartAndEnd();
+	if (Gpu.DriverVersion.IsEmpty())
+	{
+		Gpu.DriverVersion = Gpu.InternalDriverVersion;
+	}
+	Gpu.VendorId = GRHIVendorId;
+	Gpu.DeviceId = GRHIDeviceId;
+	Gpu.Api = GDynamicRHI->GetName();
+	return Gpu;
+}
+
+// Sentry's gpu context (https://develop.sentry.dev/sdk/data-model/event-payloads/contexts/#gpu-context): name,
+// version (the driver), id (the PCI device id) and vendor_id, plus the internal driver version. Null when empty.
+static TSharedPtr<FJsonObject> BuildGpuContext(const AcFeedback::FGpu& Gpu)
+{
+	if (Gpu.Name.IsEmpty() && Gpu.DriverVersion.IsEmpty())
+	{
+		return nullptr;
+	}
+	const TSharedRef<FJsonObject> Context = MakeShared<FJsonObject>();
+	if (!Gpu.Name.IsEmpty())
+	{
+		Context->SetStringField(TEXT("name"), Gpu.Name);
+	}
+	if (!Gpu.DriverVersion.IsEmpty())
+	{
+		Context->SetStringField(TEXT("version"), Gpu.DriverVersion);
+	}
+	if (!Gpu.InternalDriverVersion.IsEmpty() && Gpu.InternalDriverVersion != Gpu.DriverVersion)
+	{
+		Context->SetStringField(TEXT("internal_driver_version"), Gpu.InternalDriverVersion);
+	}
+	if (Gpu.VendorId != 0)
+	{
+		Context->SetStringField(TEXT("vendor_id"), FString::Printf(TEXT("0x%04x"), Gpu.VendorId));
+	}
+	if (Gpu.DeviceId != 0)
+	{
+		Context->SetStringField(TEXT("id"), FString::Printf(TEXT("0x%04x"), Gpu.DeviceId));
+	}
+	if (!Gpu.Api.IsEmpty())
+	{
+		Context->SetStringField(TEXT("api_type"), Gpu.Api);
+	}
+	return Context;
+}
+
 TArray<uint8> AcFeedback::BuildEnvelope(const FReport& Report, const FString& EventId, const int64 NowUnix)
 {
 	const FString SentAt = FDateTime::FromUnixTimestamp(NowUnix).ToIso8601();
@@ -683,6 +752,10 @@ TArray<uint8> AcFeedback::BuildEnvelope(const FReport& Report, const FString& Ev
 	const FString Contact = NormalizeContact(Report.Contact);
 	// Whether the player can be asked more, without the contact itself in an indexed tag.
 	Tags->SetStringField(TEXT("contact"), Contact.IsEmpty() ? TEXT("no") : TEXT("yes"));
+	if (!Report.Gpu.DriverVersion.IsEmpty())
+	{
+		Tags->SetStringField(TEXT("gpu.driver"), Report.Gpu.DriverVersion);
+	}
 	for (const TPair<FString, FString>& Tag : Report.Tags)
 	{
 		Tags->SetStringField(Tag.Key, Tag.Value);
@@ -705,10 +778,8 @@ TArray<uint8> AcFeedback::BuildEnvelope(const FReport& Report, const FString& Ev
 		Os->SetStringField(TEXT("version"), Report.OsVersion);
 		Contexts->SetObjectField(TEXT("os"), Os);
 	}
-	if (!Report.GpuName.IsEmpty())
+	if (const TSharedPtr<FJsonObject> Gpu = BuildGpuContext(Report.Gpu))
 	{
-		const TSharedRef<FJsonObject> Gpu = MakeShared<FJsonObject>();
-		Gpu->SetStringField(TEXT("name"), Report.GpuName);
 		Contexts->SetObjectField(TEXT("gpu"), Gpu);
 	}
 	Event->SetObjectField(TEXT("contexts"), Contexts);
@@ -747,9 +818,11 @@ static void AppendMachineLines(const AcFeedback::FReport& Report, TArray<FString
 	{
 		OutLines.Add(FString::Printf(TEXT("Windows: %s"), *Report.OsVersion));
 	}
-	if (!Report.GpuName.IsEmpty())
+	if (!Report.Gpu.Name.IsEmpty())
 	{
-		OutLines.Add(FString::Printf(TEXT("Graphics card: %s"), *Report.GpuName));
+		OutLines.Add(Report.Gpu.DriverVersion.IsEmpty()
+			? FString::Printf(TEXT("Graphics card: %s"), *Report.Gpu.Name)
+			: FString::Printf(TEXT("Graphics card: %s (driver %s)"), *Report.Gpu.Name, *Report.Gpu.DriverVersion));
 	}
 }
 

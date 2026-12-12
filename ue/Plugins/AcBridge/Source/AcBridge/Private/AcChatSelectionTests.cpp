@@ -212,6 +212,19 @@ bool FAcChatSelectionDragTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("and starts no tell"), Entry != nullptr && Entry->GetText().IsEmpty());
 	}
 
+	// #7805: timestamps shown or hidden move the tab's text, so a selection on it ends (its offsets named the old text).
+	Drag(*Chat, OnLine(*Chat, AnnIndex, 0.2), OnLine(*Chat, AnnIndex, 0.9));
+	TestTrue(TEXT("a selection before the toggle"), Chat->HasLogSelection());
+	Fixture.Domain->SetTabShowsTimestamps(Chat->GetShownTabId(), true);
+	TestFalse(TEXT("showing timestamps ends it"), Chat->HasLogSelection());
+	Fixture.Domain->SetTabShowsTimestamps(Chat->GetShownTabId(), false);
+	Drag(*Chat, OnLine(*Chat, AnnIndex, 0.2), OnLine(*Chat, AnnIndex, 0.9));
+	FString PushMessage;
+	TestTrue(TEXT("a profile push"), Fixture.Manager->RunLayoutProfileAction(EAcLayoutProfileAction::ResetToGameDefault, 0u,
+		PushMessage));
+	TestFalse(TEXT("ends one too"), Chat->HasLogSelection());
+	Fixture.Settle(Chat);
+
 	// Another tab shows other lines: the selection goes.
 	const FString Before = Chat->GetShownTabId();
 	Fixture.Domain->SelectTab(AcChatTabs::CombatTabId);

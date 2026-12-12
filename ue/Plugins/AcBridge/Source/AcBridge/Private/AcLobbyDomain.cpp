@@ -12,6 +12,7 @@
 #include "AcNativeConsoleCommands.h"
 #include "AcNativeDecalSidecar.h"
 #include "AcNativeSessionTypes.h"
+#include "AcPresentationFrame.h"
 #include "AcUiZBands.h"
 #include "Async/Async.h"
 #include "Engine/Engine.h"
@@ -187,17 +188,38 @@ void UAcLobbyDomain::UpdateNativeRenderDiagnostics()
 	const bool bWorldRenderingDisabled = Viewport && Viewport->bDisableWorldRendering;
 	const uint32 RenderState = static_cast<uint32>(Phase) | (IsScreenPresent() ? 0x100u : 0u)
 		| (bWorldRenderingDisabled ? 0x200u : 0u);
-	if (RenderState == LastNativeRenderState)
+	const double NowSeconds = FPlatformTime::Seconds();
+	const bool bChanged = RenderState != LastNativeRenderState;
+	if (bChanged)
+	{
+		LastNativeRenderState = RenderState;
+		NativeRenderStateSinceSeconds = NowSeconds;
+		// Retain the frontend state even when the GPU faults many frames after teardown.
+		FGenericCrashContext::SetGameData(TEXT("Mattekar.NativeFrontend"), DescribeNativeRenderState(RenderState));
+		constexpr uint32 WorldRenderingBit = 0x200u;
+		if (LoggedNativeRenderState != MAX_uint32 && ((RenderState ^ LoggedNativeRenderState) & ~WorldRenderingBit) == 0)
+		{
+			// A world_rendering-only flip: the portal gate renders the covered world at 4 Hz during a
+			// load (#7828), so log it once it settles rather than every flip.
+			++NativeRenderFlipsSinceLog;
+			return;
+		}
+	}
+	else if (NativeRenderFlipsSinceLog == 0 || NowSeconds - NativeRenderStateSinceSeconds < 1.0)
 	{
 		return;
 	}
-	LastNativeRenderState = RenderState;
-	const FString Description = FString::Printf(TEXT("phase=%u lobby=%u world_rendering=%s"),
-		static_cast<uint32>(Phase), IsScreenPresent() ? 1u : 0u,
-		bWorldRenderingDisabled ? TEXT("disabled") : TEXT("enabled"));
-	// Retain the frontend state even when the GPU faults many frames after teardown.
-	FGenericCrashContext::SetGameData(TEXT("Mattekar.NativeFrontend"), Description);
-	UE_LOG(LogAcUi, Log, TEXT("Native frontend rendering: %s"), *Description);
+	const FString Flips = NativeRenderFlipsSinceLog > 0 ? FString::Printf(TEXT(" (%s %d world_rendering flips)"),
+		bChanged ? TEXT("after") : TEXT("settled after"), NativeRenderFlipsSinceLog) : FString();
+	UE_LOG(LogAcUi, Log, TEXT("Native frontend rendering: %s%s"), *DescribeNativeRenderState(RenderState), *Flips);
+	LoggedNativeRenderState = RenderState;
+	NativeRenderFlipsSinceLog = 0;
+}
+
+FString UAcLobbyDomain::DescribeNativeRenderState(uint32 RenderState)
+{
+	return FString::Printf(TEXT("phase=%u lobby=%u world_rendering=%s"), RenderState & 0xFFu,
+		(RenderState & 0x100u) ? 1u : 0u, (RenderState & 0x200u) ? TEXT("disabled") : TEXT("enabled"));
 }
 
 void UAcLobbyDomain::UpdateScreenAndGameplayInput()

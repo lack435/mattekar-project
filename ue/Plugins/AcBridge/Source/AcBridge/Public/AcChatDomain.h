@@ -176,6 +176,11 @@ public:
 	 */
 	bool SetTabCountsUnread(const FString& TabId, bool bOn);
 	/**
+	 * #7805: the tab shows each line's local arrival time before it, or not, at once. Turned on, it stamps
+	 * the lines that arrive from then on (the lines it already shows stay unstamped). False if nothing changes.
+	 */
+	bool SetTabShowsTimestamps(const FString& TabId, bool bOn);
+	/**
 	 * The tab becomes a window of its own: at ScreenPosition (a drag's drop) or, with none (the menu's
 	 * Pop out), at its saved place (a main tab's window keeps that place for the tabs it leaves), else
 	 * just above the window it leaves.
@@ -324,6 +329,8 @@ private:
 	bool IsRetailLineAfterHistory(const FAcChatLogLine& Line) const;
 	bool IsRetailLineVisible(const FAcChatLogLine& Line, int32 FloatingIndex) const;
 	TArray<FAcChatLogLine> SelectChatLines(const FString& TabId, TConstArrayView<FString> Filters) const;
+	/** #7805: end the Remastered log selection of every chat window showing TabId (null: every window). */
+	void ClearLogSelections(const FString* TabId);
 	void ClearChatView(const FString& TabId, TOptional<int32> RetailWindowIndex, bool bAll);
 	void AddLocalCommandText(const FString& Text, int32 FloatingIndex, const FString& TabId);
 	/** The attached tab a tell shows in: the first that shows tells, else one that shows chat; empty for none. */
@@ -444,6 +451,11 @@ private:
 	/** The running /loadfile scripts' lines (#5983). */
 	FAcChatScript ChatScript;
 	TMap<FString, uint64> ClearedTabSerials;
+	/**
+	 * #7805: a tab whose timestamps were turned on this session stamps lines from this Serial on (one read on
+	 * with them on stamps every line it shows).
+	 */
+	TMap<FString, uint64> TimestampTabSerials;
 	TMap<int32, uint64> ClearedRetailSerials;
 	uint64 AllTabsClearedSerial = 0;
 	FAcRetailPreferenceReader RetailFontPreferences;

@@ -81,6 +81,8 @@ namespace AcFixtureLight
 	/** On a fixture actor: a chandelier the light slots hang from a medium or long chain (#4281), which burns warmer. */
 	inline const FName WarmChandelierTag(TEXT("MattekarWarmChandelier"));
 	inline const FName BroadChandelierTag(TEXT("MattekarBroadChandelier"));
+	/** On a fixture actor: the hillside house's lamp (0x020001BC in room 0x034E0011), whose light reaches 12 m (#7845). */
+	inline const FName LongReachLampTag(TEXT("MattekarLongReachLamp"));
 	/** On a setup light: the server has it lit (AC_OBJ_LIGHTS_ACTIVE, or a static placement's always-on light). A
 	 *  presentation that shows a light the server left dark hands it back to this state (#4586). */
 	inline const FName ServerLitTag(TEXT("MattekarServerLit"));

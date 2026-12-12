@@ -1,0 +1,252 @@
+#pragma once
+
+#include "/Plugin/AcBridge/Private/AcPrecisionField.ush"
+
+// Along one ray towards land. X is metres ahead of the moving crest on the
+// undisplaced sheet. Centre is the remaining depth-band distance of that crest,
+// so the back and front of a wave break together. G covers 24 x 1.5 m.
+struct FAcBreaker
+{
+	float3 OffsetCm;
+	float2 Slope;
+	float Backlight;
+	float Shadow;
+	float3 Wash;
+	float3 Swash;
+	float Age;
+	float Impact;
+	float Energy;
+	float BreakStrength;
+	float Cycle;
+};
+
+// Return the height and its derivative along the ray, both zero at the ends.
+float2 AcSurfRidge(float X, float Back, float Front)
+{
+	float Scale = rcp(X < 0.0 ? Back : Front);
+	float U = X * Scale;
+	float H = saturate(1.0 - U * U);
+	return float2(H * H, -4.0 * U * H * Scale);
+}
+
+FAcBreaker AcCoastalBreaker(FWSVector2 RestXY, float G, float2 Direction, float Time, float Breeze)
+{
+	float DistanceM = 36.0 * (1.0 - G);
+	// Keep timing correlated along a ray, so the lip and its leading wash reach
+	// shallower water together. Limit the projection where shore normals diverge.
+	float2 ToBreak = Direction * clamp(DistanceM - 12.0, -15.0, 10.0);
+	FWSVector2 BreakXY = WSAdd(RestXY, WSPromote(ToBreak * 100.0));
+	float Bend = AcWorldValueNoise2(BreakXY, 1750.0, Time * float2(0.016, 0.004), 25.0) - 0.5;
+	float Section = AcWorldValueNoise2(BreakXY, 870.0, Time * float2(-0.015, 0.019), 27.0);
+	float Ripple = AcWorldValueNoise2(RestXY, 395.0, Time * float2(0.016, -0.01), 26.0) - 0.5;
+	// Two crossing swells group several crests, followed by a lull. Sample on
+	// the break line so a crest and its trailing wash share a continuous clock.
+	// Integer harmonics keep the phase continuous over the world-space wrap.
+	float2 UV = WSFracDemote(WSMultiply(BreakXY, float2(1.0 / 18400.0, 1.0 / 14300.0)));
+	float2 Groups = sin(6.2831853 * (float2(UV.x + UV.y, UV.x - UV.y)
+		+ frac(Time * float2(0.024, -0.036))));
+	float SetStrength = smoothstep(-0.60, 0.60, dot(Groups, float2(0.66, 0.34)));
+	float Advance = dot(Groups, float2(0.96, 0.62));
+	// A shorter oblique swell makes the breaking point travel along the lip.
+	// Changing the impact depth gives neighbouring sections different ages.
+	float Peel = sin(6.2831853 * (dot(UV, float2(9.0, 7.0)) + 0.38 * Bend + frac(Time * 0.061)));
+	float BreakStrength = smoothstep(-0.05, 0.86, SetStrength + 0.24 * Peel + 0.45 * (Section - 0.5));
+	const float Speed = 2.5;
+	const float Spacing = 19.5;
+	float Phase = (DistanceM + Speed * Time + Advance + Bend * 5.4 + Ripple * 0.66) / Spacing;
+	float X = (0.5 - frac(Phase + 0.5)) * Spacing;
+	float Centre = DistanceM + X;
+	float Impact = 12.15 + (Section - 0.5) * 4.6 + Ripple + 1.05 * Peel + 1.2 * (SetStrength - 0.5);
+	float Age = (Impact - Centre) / Speed;
+	float Rise = smoothstep(-5.8, -1.25, Age);
+	float Pitch = smoothstep(-1.80, -0.35, Age);
+	float Fall = smoothstep(-0.44, 0.22, Age);
+	float Collapse = smoothstep(-0.14, 0.78, Age);
+	float Window = smoothstep(0.34, 0.46, G) * (1.0 - smoothstep(0.76, 0.94, G));
+	float Energy = lerp(0.82, 1.12, Breeze) * lerp(0.72, 1.05, Section) * Window
+		* lerp(0.58, 1.10, SetStrength);
+
+	// Keep the base of the face behind the pitching lip. The top travels
+	// farther than the water beneath it, rolls forward, then drops into the toe.
+	float2 Shoulder = AcSurfRidge(X, 7.6, lerp(4.9, 1.95, Rise));
+	float2 Lip = AcSurfRidge(X - 0.26, 1.8, 1.20);
+	float2 Toe = AcSurfRidge(X - 1.32 - 0.78 * smoothstep(0.0, 1.24, Age), 2.5, 1.56);
+	float Curl = Pitch * (1.0 - Collapse) * lerp(0.55, 1.0, BreakStrength);
+	float2 Lift = Shoulder * lerp(0.23, 0.96, Rise) * (1.0 - 0.90 * Collapse)
+		+ Lip * Curl * lerp(0.29, -0.48, Fall)
+		+ Toe * 0.40 * Fall * (1.0 - smoothstep(0.35, 2.2, Age));
+	float2 Push = Shoulder * 0.18 * Rise * (1.0 - Collapse) + Lip * Curl * (1.04 + 0.28 * Fall);
+	Lift *= Energy;
+	Push *= Energy;
+	FAcBreaker Result;
+	Result.Age = Age;
+	Result.Impact = Impact;
+	Result.Energy = Energy;
+	Result.BreakStrength = BreakStrength;
+	Result.Cycle = floor(Phase + 0.5);
+	Result.OffsetCm = 100.0 * float3(Direction * Push.x, max(0.0, Lift.x));
+	// Tangent (1 + dPush/dX, dLift/dX). Limit the shading slope at the fold:
+	// a near-horizontal normal mirrors a solid stripe of sand under the lip.
+	float Face = -Lift.y / max(0.16, 1.0 + Push.y);
+	Result.Slope = Direction * Face * rsqrt(1.0 + 0.65 * Face * Face);
+	Result.Backlight = saturate((0.5 * Lip.x * Rise + Curl * (Lip.x + 0.7 * Toe.x)) * Window * (1.0 - Fall) * lerp(0.48, 1.0, BreakStrength));
+	Result.Shadow = smoothstep(0.45, 1.05, X) * (1.0 - smoothstep(1.1, 2.25, X)) * Curl * Window;
+
+	// Aerate the pitching tip first. The whitewater left after impact has its
+	// own clock: at the next wave's approach there is still lace in the shallows.
+	const float Lead = 0.81;
+	float Spill = smoothstep(-Lead, -0.18, Age);
+	float Hit = smoothstep(-0.31, 0.17, Age);
+	float Tip = AcSurfRidge(X - 0.34 - Hit * 0.68, 1.06, 1.02).x * Spill * (1.0 - Hit);
+	// A short, uneven kick of aerated water travels over the face into the
+	// impact. Resolve the billows on the mesh and finer froth in the normal.
+	float Burst = (Tip + Hit * (1.0 - smoothstep(0.12, 0.76, Age)) * Toe.x) * BreakStrength;
+	[branch] if (Burst > 0.001)
+	{
+		float Boil = AcWorldValueNoise2(RestXY, 86.0, Time * float2(0.52, -0.73), 84.0);
+		float Churn = Burst * Energy * smoothstep(0.21, 0.86, Boil);
+		Result.OffsetCm += float3(Direction * 8.0, 15.0) * Churn;
+		float Spray = AcWorldValueNoise2(RestXY, 18.0, Time * float2(-0.96, 0.77), 85.0);
+		Result.Slope += (Direction * (Boil - 0.5) + float2(-Direction.y, Direction.x) * (Spray - 0.5))
+			* Burst * 0.94;
+		Result.Backlight = saturate(Result.Backlight + Churn);
+	}
+	const float Period = Spacing / Speed;
+	float IntoShallows = Impact - DistanceM;
+	// Delay the phase wrap towards shore. This keeps the old lace draining back
+	// over the wet sand even as a new breaker pitches farther out.
+	float Start = -Lead + 3.35 * smoothstep(2.0, 14.0, IntoShallows);
+	float Elapsed = frac((Age - Start) / Period) * Period + Start;
+	float T = max(0.0, Elapsed);
+	float Surge = smoothstep(2.1, 4.9, T);
+	// The bore reaches the waterline first. The last thin sheet runs up
+	// the bank under its own momentum and drains more slowly than it rose.
+	float Climb = smoothstep(3.55, 5.82, T);
+	float Drain = smoothstep(5.82, 9.85, T);
+	float Runup = Impact + lerp(1.08, 2.25, SetStrength) + (Section - 0.5) * 1.10;
+	float Front = lerp(1.46 + T * (3.96 - 0.25 * T), Runup, Surge);
+	float Scallop = Ripple * (0.64 + Surge * 0.86);
+	[branch] if (Climb > 0.0 && DistanceM < 2.0)
+	{
+		float Fingers = AcWorldValueNoise2(RestXY, 92.0, Time * float2(-0.08, 0.13), 86.0);
+		float Fringe = AcWorldValueNoise2(RestXY, 29.0, Time * float2(0.14, -0.21), 87.0);
+		Scallop += ((Fingers - 0.5) * 0.62 + (Fringe - 0.5) * 0.24)
+			* Climb * (1.0 - smoothstep(0.0, 2.0, DistanceM));
+	}
+	float Reach = 1.92 * Climb + Scallop;
+	Front += Reach - 6.20 * Drain;
+	float Behind = Front - IntoShallows;
+	// A narrow rim piles up on the bank, then breaks apart in the return flow.
+	float Plume = AcSurfRidge(-Behind, lerp(1.75, 0.78, Surge) - 0.29 * Climb,
+		lerp(0.92, 0.33, Surge) - 0.16 * Climb).x;
+	float Roller = Plume * lerp(1.02, 0.82, smoothstep(0.05, 1.9, T)) * (1.0 - Drain * 0.86);
+	float Tail = smoothstep(-1.35, 0.6, IntoShallows - 0.63 * T)
+		* smoothstep(0.0, 1.42 - Surge, Behind) * lerp(0.57, 0.45, smoothstep(0.6, 7.8, T));
+	float Life = smoothstep(-0.31, 0.17, Elapsed) * (1.0 - smoothstep(Period - 2.45, Period, Elapsed - Start));
+	float Wash = max(Roller, Tail) * Life;
+	// Keep wet sand behind the receding edge. Fade the footprint before
+	// the phase wraps, well after the last backwash has passed.
+	float Sheet = smoothstep(-0.13, 0.24, Behind);
+	float Damp = smoothstep(-0.05, 0.38, Runup + Reach - IntoShallows) * Climb;
+	float LipFoam = (1.0 - smoothstep(0.04, 0.23, abs(Behind))) * Climb * (1.0 - Drain);
+	Result.Swash = float3(Sheet, Damp, LipFoam) * Life;
+	// A soft section rolls through with little whitewater. Leave the thin
+	// bank rim intact even where there was too little energy to throw spray.
+	float Density = (Tip + Wash) * (0.76 + Section * 0.44 + Ripple * 0.45)
+		* lerp(0.37, 1.04, BreakStrength);
+	// Keep a connected thread around the thin sheet as the froth drains.
+	Density = max(Density, Climb * Plume * (0.87 - 0.42 * Drain) * Life);
+	// Break up the leading edge while it tumbles, leaving the older lace intact.
+	[branch] if (Density > 0.01 && T < 1.5)
+	{
+		float Fleck = AcWorldValueNoise2(RestXY, 76.0, Time * float2(0.36, -0.41), 32.0);
+		Density *= 1.0 + (Fleck - 0.51) * 1.12 * (1.0 - smoothstep(0.4, 1.5, T));
+	}
+	// The roller entrains new water as it runs in. Carry each patch forward
+	// as the lip passes, then let it settle and draw back with the draining film.
+	// Bound the offset so changes in shore direction cannot pull the lace apart.
+	float Passage = Behind + Speed * min(Elapsed, 0.0);
+	float Travel = smoothstep(-1.25, 2.75, Passage) * (1.0 - 0.78 * Drain);
+	Result.Wash = float3(-Direction * (84.0 * Travel), saturate(Density));
+	return Result;
+}
+
+// Ownership coverage spans a 24 m terrain cell. The sea mesh
+// measures from the last seaward texel centre, half a 1.5 m texel out from
+// the 50% contour. Estimate signed distance on the same scale past that cut.
+float AcBeachDistance(float Coverage)
+{
+	return (Coverage - 0.5) * 24.0 - 0.75;
+}
+
+// Foam, shallow film and residual wetness on the terrain.
+float3 AcBeachWash(FWSVector2 RestXY, float Sea, float3 Coast, float Wet, float Strength, float Time,
+	float ShoreType = 0.0, float RoadCov = 0.0)
+{
+	// Use the four existing world-space taps. Screen derivatives of coverage
+	// turn quantization into streaks on the foam at grazing camera angles.
+	float Weight = Coast.x > 0.0 ? Coast.x : Sea;
+	float2 Inward = Coast.yz;
+	float LengthSq = dot(Inward, Inward);
+	// Sand can push sea out of both local terrain slices before the bore stops.
+	// Follow the shared water classification through the run-up. Fresh water
+	// weighs 0.30, the quietest sea 0.40. Coverage is zero without an owner.
+	float OceanBank = smoothstep(0.32, 0.40, ShoreType) * smoothstep(0.16, 0.26, Coast.x)
+		* (1.0 - smoothstep(0.02, 0.25, RoadCov));
+	float LocalWet = smoothstep(0.002, 0.024, Sea) * smoothstep(0.0, 0.09, Wet);
+	float Gate = saturate(Strength) * max(LocalWet, OceanBank) * (1.0 - smoothstep(0.94, 1.0, Weight));
+	[branch] if (Gate <= 0.001)
+	{
+		return 0.0;
+	}
+	// Compress the last part of the run where the wet strip narrows.
+	// The foam turns back before the dry mask can cut its leading edge off.
+	float Bank = 1.0 - smoothstep(0.018, 0.12, max(Sea, Coast.x * OceanBank));
+	float G = 1.0 - (AcBeachDistance(Weight) - 0.91 * Bank) / 36.0;
+	// Classic-only tiles have no ownership gradient. Keep their texture
+	// world-anchored as the front crosses the local sand blend.
+	float2 Direction = Inward * rsqrt(max(0.0004, LengthSq));
+	FAcBreaker Wave = AcCoastalBreaker(RestXY, G, Direction, Time, 0.0);
+	float Foam = AcSeaFoamSheet(WSAdd(RestXY, WSPromote(Wave.Wash.xy)), Wave.Wash.z, 0.0, Time);
+	float Edge = Wave.Swash.z * (0.60 + 0.38 * Foam);
+	return float3(saturate(max(1.12 * Foam, Edge)), Wave.Swash.xy) * Gate;
+}
+
+// Both owners see the same depth proxy and caustics. The terrain blends in
+// its actual bank texture in the last few metres. Fade sun patterns before
+// grazing angles and the offshore swell, where the bed is no longer visible.
+float3 AcShoalColor(float3 Water, FWSVector2 XY, float DistanceM, float Gate, float Time, float ViewZ, float Day)
+{
+	float Shoal = Gate * (1.0 - smoothstep(5.0, 17.5, DistanceM));
+	[branch] if (Shoal <= 0.001)
+	{
+		return Water;
+	}
+	float Sand = AcWorldValueNoise2(XY, 315.0, 80.0) - 0.5;
+	float Depth = max(0.0, DistanceM + 1.28 * Sand);
+	float3 Turquoise = lerp(float3(0.014, 0.077, 0.085), float3(0.042, 0.153, 0.130),
+		1.0 - smoothstep(2.0, 11.5, Depth));
+	float3 Floor = lerp(float3(0.180, 0.188, 0.114), Turquoise, smoothstep(-1.0, 5.8, Depth));
+	Floor *= 1.0 + Sand * 0.19;
+	float Sun = saturate(Day) * smoothstep(0.12, 0.59, abs(ViewZ)) * (1.0 - smoothstep(3.7, 9.8, Depth));
+	[branch] if (Sun > 0.01)
+	{
+		// Two crossing ripples bend the light independently. Move the focus
+		// through the pattern so whole cells don't slide together over the bed.
+		float2 Drift = Time * float2(0.34, -0.23);
+		float2 Warp = float2(AcWorldValueNoise2(XY, 57.0, Drift, 81.0),
+			AcWorldValueNoise2(XY, 41.0, -Drift.yx, 82.0)) - 0.5;
+		float Flicker = AcWorldValueNoise2(XY, 25.0, Drift.yx * 1.65, 83.0);
+		float2 Bend = Warp * 0.88 + (Flicker - 0.5) * float2(0.20, -0.28);
+		// Small ripples move the highlights a few centimetres in either
+		// direction. Reduce the coordinates before evaluating the phases.
+		float2 Fine = WSFracDemote(WSMultiply(XY, float2(1.0 / 41.0, 1.0 / 34.0)));
+		float2 Phase = 6.2831853 * (Fine + Warp * 0.46) + Time * float2(3.26, -4.12);
+		Bend += 0.078 * sin(Phase.yx + 0.84 * sin(Phase));
+		float Edge = AcWorldVoronoiEdge2(XY, 46.0, Bend + Drift * 0.19, 29.0);
+		float Focus = smoothstep(0.18, 0.82, Flicker + Warp.y * 0.45);
+		float Net = 1.0 - smoothstep(0.0, lerp(0.20, 0.085, Focus), Edge);
+		Floor *= 1.0 + (Net - 0.13) * Sun * (0.08 + 0.30 * Focus);
+	}
+	return lerp(Water, Floor, Shoal);
+}

@@ -133,6 +133,7 @@ void UAcSettingsWidget::ClearSettingsRows()
 	ClearItemTooltipComparisonRowWidgets();
 	ClearModernBehaviourRowWidgets();
 	ClearDungeonMapRevealAllRowWidgets();
+	ClearWindowDockingRowWidgets();
 	VideoMemoryValue = nullptr;
 	ReduceEnvironmentalMotionCheckBox = nullptr;
 	HighContrastCheckBox = nullptr;
@@ -548,6 +549,8 @@ void UAcSettingsWidget::RebuildInterfaceRows()
 	AddExamineSpellDescriptionsRow();
 	// ADR 0058: dungeon maps reveal as you explore unless this is on.
 	AddDungeonMapRevealAllRow();
+	// Off by default: contextual windows move freely; on, they dock to the Inventory (ADR 0046 P3).
+	AddWindowDockingRow();
 	// #2400: the screen-edge warning under a chosen share of health.
 	AddLowHealthWarningRows();
 	// #2340: who gets a nameplate, when it shows and how far.
@@ -1025,6 +1028,7 @@ void UAcSettingsWidget::RefreshPageRows(const UAcSettingsModel& Model)
 	RefreshLowHealthWarningRows(Draft, Committed);
 	RefreshItemTooltipComparisonRow(Draft, Committed);
 	RefreshDungeonMapRevealAllRow(Draft, Committed);
+	RefreshWindowDockingRow(Draft, Committed);
 	RefreshModernBehaviourRows(Draft, Committed);
 	RefreshVideoMemoryRow(Model);
 	RefreshChoiceRows();

@@ -6,6 +6,7 @@
 #include "AcHudVisibility.h"
 #include "AcUiPanelRegistry.h"
 #include "Kit/AcUiWindowFrame.h"
+#include "MattekarPlayerSettings.h"
 
 #include "Algo/StableSort.h"
 #include "Components/PanelWidget.h"
@@ -108,6 +109,37 @@ bool UAcUiWindowManager::IsPlacedByPlayer(const UAcHudPanel& Panel) const
 	}
 	// A host's saved place is the player's; a guest's only when saved as dragged away from its host.
 	return !IsDockGuest(Id) || (Entry->bHasDetached && Entry->bDetached);
+}
+
+bool UAcUiWindowManager::IsDockingEnabled() const
+{
+#if WITH_DEV_AUTOMATION_TESTS
+	if (DockingEnabledForTesting.IsSet())
+	{
+		return DockingEnabledForTesting.GetValue();
+	}
+#endif
+	const UMattekarPlayerSettings* Settings = UMattekarPlayerSettings::Get();
+	return Settings != nullptr && Settings->GetWindowDocking();
+}
+
+void UAcUiWindowManager::FreeDockGuestsInPlace(FName HostId)
+{
+	FAcUiDockRuntime* Dock = Docks.Find(HostId);
+	if (Dock == nullptr || !Dock->bGrouped)
+	{
+		return;
+	}
+	for (const FName Member : Dock->Members)
+	{
+		UAcHudPanel* Panel = Member != HostId ? FindPresentedPanel(Member) : nullptr;
+		if (Panel != nullptr && Panel->FreeDockedInPlace())
+		{
+			UE_LOG(LogAcUi, Log, TEXT("Docking: %s left in place as %s moves (Window Docking off)"), *Member.ToString(),
+				*HostId.ToString());
+		}
+	}
+	// The next pre-tick breaks the group up (its guests are the player's now) and clears the seams.
 }
 
 bool UAcUiWindowManager::QueueDockTransition(const UAcHudPanel& Panel, bool bOpened)

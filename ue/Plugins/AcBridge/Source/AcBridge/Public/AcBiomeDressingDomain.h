@@ -156,7 +156,11 @@ public:
 	bool CaptureRenditionContinuity(TArray<uint8>& OutBytes) const;
 	static FString MakeDynamicBoundSemanticKey(uint32 ModelId);
 	FAcBiomeMesoCullReadiness GetMesoCullReadiness(uint32 Landblock) const;
-	/** TeleportGate may reveal when Meso is current or already fail-hidden. */
+	/**
+	 * TeleportGate may reveal when the ground cover around Landblock (its block and the eight around
+	 * it) is built and shown, or has nothing to show there, and its Meso is current or already
+	 * fail-hidden. A world set's tiers still loading count as not built.
+	 */
 	bool IsLandblockRevealSafe(uint32 Landblock) const;
 	/** Rebase resident committed and staging HISM wrappers to the streamer's current shader tier. */
 	void RefreshSurfaceShaderMaterials(UAcWorldStreamer& InStreamer);
@@ -478,7 +482,13 @@ private:
 	TSharedPtr<const FAcBiomeFamilyDressingArtifact, ESPMode::ThreadSafe> FamilyDressingArtifact;
 	TSharedPtr<const FAcBiomeGroundFields, ESPMode::ThreadSafe> GroundFields;
 	FString WorldTierRoot;
+	/** WorldTierRoot's tiers are loading on a worker; until they land its blocks cannot build. */
+	bool bWorldTiersLoading = false;
 	void RefreshWorldSetTiers();
+	/** The blocks this domain wants dressed: last tick's resident set inside the biome radius. */
+	TSet<uint32> WantedLandblocks;
+	/** Landblock's ground cover is shown, failed, capped out, or has nothing to build. */
+	bool IsBlockDressingSettled(uint32 Landblock) const;
 	TSharedPtr<IMattekarRenditionParticipant> RenditionParticipant;
 	TUniquePtr<FStreamableManager> StreamableManager;
 	FAcPresentationAssetLoad TownGroundLoad;

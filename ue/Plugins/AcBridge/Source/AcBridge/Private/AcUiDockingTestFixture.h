@@ -146,6 +146,9 @@ namespace AcUiDockingRuntimeTests
 
 		bool Open(FAutomationTestBase& Test, bool bWithProfile = false)
 		{
+			// Docking's own tests run with Window Docking on (the player's setting is off by default); the
+			// option's tests turn it off.
+			WindowManager->SetDockingEnabledForTesting(true);
 			Inventory = CreateWidget<UAcInventoryWidget>(Viewport.World, UAcInventoryWidget::StaticClass());
 			Tray = CreateWidget<UAcExternalContainerWidget>(Viewport.World, UAcExternalContainerWidget::StaticClass());
 			Vendor = CreateWidget<UAcVendorWidget>(Viewport.World, UAcVendorWidget::StaticClass());

@@ -233,7 +233,12 @@ bool FAcFeedbackEnvelopeTest::RunTest(const FString& Parameters)
 	Report.Message = TEXT("  The door in Holtburg \"won't\" open\nat all  ");
 	Report.Release = TEXT("mattekar@0.9.1");
 	Report.Environment = TEXT("beta");
-	Report.GpuName = TEXT("Test GPU");
+	Report.Gpu.Name = TEXT("Test GPU");
+	Report.Gpu.DriverVersion = TEXT("591.44");
+	Report.Gpu.InternalDriverVersion = TEXT("32.0.15.9144");
+	Report.Gpu.VendorId = 0x10DE;
+	Report.Gpu.DeviceId = 0x2F04;
+	Report.Gpu.Api = TEXT("D3D12");
 	Report.Tags.Emplace(TEXT("cell"), TEXT("0xA9B40021"));
 	Report.Attachments.Add({TEXT("screenshot.jpg"), TEXT("image/jpeg"), {0xFF, 0xD8, '\n', 0x00, '\n', 0xD9}});
 	Report.Attachments.Add({TEXT("mattekar-log.txt"), TEXT("text/plain"), {'a', '\n'}});
@@ -267,7 +272,14 @@ bool FAcFeedbackEnvelopeTest::RunTest(const FString& Parameters)
 	const TSharedPtr<FJsonObject> Contexts = Event->GetObjectField(TEXT("contexts"));
 	TestEqual(TEXT("the message, trimmed and escaped"), Contexts->GetObjectField(TEXT("feedback"))->GetStringField(TEXT("message")),
 		FString(TEXT("The door in Holtburg \"won't\" open\nat all")));
-	TestEqual(TEXT("the GPU"), Contexts->GetObjectField(TEXT("gpu"))->GetStringField(TEXT("name")), FString(TEXT("Test GPU")));
+	const TSharedPtr<FJsonObject> Gpu = Contexts->GetObjectField(TEXT("gpu"));
+	TestEqual(TEXT("the GPU"), Gpu->GetStringField(TEXT("name")), FString(TEXT("Test GPU")));
+	TestEqual(TEXT("its driver is the gpu context's version"), Gpu->GetStringField(TEXT("version")), FString(TEXT("591.44")));
+	TestEqual(TEXT("and a tag"), Tags->GetStringField(TEXT("gpu.driver")), FString(TEXT("591.44")));
+	TestEqual(TEXT("the internal driver version"), Gpu->GetStringField(TEXT("internal_driver_version")), FString(TEXT("32.0.15.9144")));
+	TestEqual(TEXT("the vendor id"), Gpu->GetStringField(TEXT("vendor_id")), FString(TEXT("0x10de")));
+	TestEqual(TEXT("the device id"), Gpu->GetStringField(TEXT("id")), FString(TEXT("0x2f04")));
+	TestEqual(TEXT("the RHI"), Gpu->GetStringField(TEXT("api_type")), FString(TEXT("D3D12")));
 	TestEqual(TEXT("the screenshot item"), Items[1].Key->GetStringField(TEXT("filename")), FString(TEXT("screenshot.jpg")));
 	TestTrue(TEXT("the screenshot bytes, newlines and all"), Items[1].Value == Report.Attachments[0].Bytes);
 	TestEqual(TEXT("the log item type"), Items[2].Key->GetStringField(TEXT("type")), FString(TEXT("attachment")));
@@ -366,6 +378,19 @@ bool FAcFeedbackDecalFailureLineTest::RunTest(const FString& Parameters)
 		TEXT("failed on a message (0x80004003) of type 0xF7E1; skipped, the others still see it. X: Friend"), Summary));
 	TestTrue(TEXT("with its CLSID name"), Summary.Contains(TEXT("filter {5C813DB6-6D2A-45B9-B379-D56A68C5ED96} {")));
 	TestFalse(TEXT("but not its own text"), Summary.Contains(TEXT("Friend")));
+	// #7814: the cause Decal's surrogate swallowed, and its top frames, reach the report; its message does not.
+	TestTrue(TEXT("a start cause is kept"), AcFeedback::FRedactor::SummarizeDecalHostLine(
+		TEXT("[t]LogAcDecalHost: start cause: System.NotSupportedException (0x80131515): C:\\Users\\Friend\\x.dll"), Summary));
+	TestEqual(TEXT("as its type and HRESULT"), Summary,
+		FString(TEXT("[t]LogAcDecalHost: start cause: System.NotSupportedException (0x80131515)")));
+	TestTrue(TEXT("a start frame is kept"), AcFeedback::FRedactor::SummarizeDecalHostLine(
+		TEXT("[t]LogAcDecalHost: start frame: at MagTools.PluginCore..ctor(String, Int32&, List`1)"), Summary));
+	for (const TCHAR* Leaky : {TEXT("[t]LogAcDecalHost: start frame: at X.Y(String) in C:\\Users\\Friend\\x.cs:line 4"),
+		TEXT("[t]LogAcDecalHost: start frame: at X.Y(Friend at noon)")})
+	{
+		TestFalse(FString::Printf(TEXT("a frame with more than code names is dropped: '%s'"), Leaky),
+			AcFeedback::FRedactor::SummarizeDecalHostLine(Leaky, Summary));
+	}
 	for (const TCHAR* Other : {TEXT("plugin Virindi Tank: Initialize"), TEXT("plugin stop failed; dropped: x"),
 		TEXT("audit service {DBAC9286-B38D-4570-961F-D4D9349AE3D4}: Initialize"), TEXT("[VTank] plugin x {y}: failed to start ("),
 		TEXT("filter x {y}: failed to start (0x80004005)"), TEXT("audit filter ACManager: Initialize")})
@@ -508,7 +533,7 @@ bool FAcFeedbackDecalHostReportTest::RunTest(const FString& Parameters)
 		TEXT("frames=600 draws=43 fencePending=1 lockBusy=90 queueFull=40 failed=0 lockPath=nonblocking"));
 	FAcNativeDecalReportTestAccess::Line(PumpHost, TEXT("Decal overlay progress: readbacks=40 published=2 mouse=2 ")
 		TEXT("frames=900 draws=43 fencePending=1 lockBusy=290 queueFull=100 failed=0 lockPath=Friend"));
-	FAcNativeDecalReportTestAccess::Line(PumpHost, TEXT("Decal overlay D3D9 adapter: vendor=0x10DE device=0x2208"));
+	FAcNativeDecalReportTestAccess::Line(PumpHost, TEXT("Decal overlay D3D9 adapter: vendor=0x10DE device=0x2208 driver=32.0.15.9144"));
 	FAcNativeDecalReportTestAccess::Line(PumpHost, TEXT("Decal overlay readback stalled: elapsed=10015 ms stage=surface-lock"));
 	FAcNativeDecalReportTestAccess::Line(PumpHost, TEXT("Decal overlay readback stalled: elapsed=10015 ms stage=Friend"));
 	FAcNativeDecalReportTestAccess::Line(PumpHost, TEXT("Decal overlay received mouse message 0x0201"));
@@ -526,7 +551,7 @@ bool FAcFeedbackDecalHostReportTest::RunTest(const FString& Parameters)
 		TEXT("readbacks=40 published=2 mouse=0")));
 	TestTrue(TEXT("keep each new progress counter and the selected lock path"), PumpExcerpt.Contains(
 		TEXT("frames=600 draws=43 fencePending=1 lockBusy=90 queueFull=40 failed=0 lockPath=nonblocking")));
-	TestTrue(TEXT("keep adapter IDs and the stalled stage"), PumpExcerpt.Contains(TEXT("vendor=0x10DE device=0x2208"))
+	TestTrue(TEXT("keep adapter IDs and the stalled stage"), PumpExcerpt.Contains(TEXT("vendor=0x10DE device=0x2208 driver=32.0.15.9144"))
 		&& PumpExcerpt.Contains(TEXT("elapsed=10015 ms stage=surface-lock")));
 	TestTrue(TEXT("keep the readback pump watchdog"), PumpExcerpt.Contains(TEXT("stalled in overlay readback")));
 	TestTrue(TEXT("capture the filter active at a stall"), PumpExcerpt.Contains(TEXT("waiting for filter ACManager")));
@@ -634,7 +659,8 @@ bool FAcFeedbackUnsentReportTest::RunTest(const FString& Parameters)
 	Report.Release = TEXT("mattekar@1.4.2");
 	Report.Environment = TEXT("beta");
 	Report.OsVersion = TEXT("10.0.26100");
-	Report.GpuName = TEXT("Example GPU 4080");
+	Report.Gpu.Name = TEXT("Example GPU 4080");
+	Report.Gpu.DriverVersion = TEXT("591.44");
 	Report.Tags.Emplace(TEXT("landblock"), TEXT("0xA9B4"));
 	Report.Tags.Emplace(TEXT("screenshot"), TEXT("attached"));
 	Report.Tags.Emplace(TEXT("log"), TEXT("attached"));
@@ -659,7 +685,7 @@ bool FAcFeedbackUnsentReportTest::RunTest(const FString& Parameters)
 	const FString Body = QueryValue(Url, TEXT("body"));
 	TestTrue(TEXT("the body has the whole message, & and % intact"),
 		Body.StartsWith(TEXT("The bank door does not open.\nIt did yesterday & today it's 100% stuck.")));
-	TestTrue(TEXT("and the machine"), Body.Contains(TEXT("Graphics card: Example GPU 4080")) && Body.Contains(TEXT("landblock: 0xA9B4")));
+	TestTrue(TEXT("and the machine"), Body.Contains(TEXT("Graphics card: Example GPU 4080 (driver 591.44)")) && Body.Contains(TEXT("landblock: 0xA9B4")));
 	TestFalse(TEXT("never the contact"), Body.Contains(TEXT("jane@example.com")));
 	TestFalse(TEXT("nor a claim of attachments it does not carry"), Body.Contains(TEXT("screenshot: attached")));
 

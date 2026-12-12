@@ -48,7 +48,7 @@ flush, rename), then copied to its `.lkg`.
 | `panels.<id>.size` | [w, h], each in (0, 16384] | A resizable frame's size in layout units. Written with two decimals, and at least 0.01. For the item shortcut bar (`ItemShortcuts`, #2528) it is the slot area inside the bar's padding, in whole 58-unit slots (columns x rows, up to all 17 shortcuts; [348, 58] is the default 6x1); a size between slots is rounded to the nearest on read. For the spell bar (`ActionBar`, #2528 S2) it is the slot area in whole 54-unit slots (columns x rows, as many as the canvas holds; [648, 54] is the default 12x1). See "Slot bars" below. For the experience bar (`Experience`, #2660) the width is a share of the viewport's width, not layout units: see "Experience bar width" below. |
 | `panels.<id>.detached` | bool | `Chat.<tab id>` (`Chat.Combat` for the default Combat tab): that chat tab is dragged out of the strip, its own window (see "Chat tabs" below). `ActionBar.<n>` (#2590): spell tab n is a split spell bar window's main tab (see "Spell bar mode and tabs" below). A contextual window (`Vendor`, `ExternalContainer`, `CraftingSalvage`, `HousingContext`): the player dragged it away from the Inventory, and it opens at its `anchor` (see "Docked windows" below). |
 | `panels.<id>.visible`, `.scale`, `.opacity` | bool, number >= 0, number in [0, 1] | A HUD element's look (ADR 0046 P5-3), set in Edit HUD. See "HUD element look" below. |
-| `panels.<id>.options` | object | A panel's own options (#2402, #7752): the vitals' `layout` and `style`, the fellowship's `stamina` and `mana`, the spell bar's `scroll`, `arrows` and `tabs`, and the Inventory's `icon_size`. See "Element options" below. |
+| `panels.<id>.options` | object | A panel's own options (#2402, #7752): the vitals' `layout` and `style`, the fellowship's `stamina` and `mana`, the spell bar's `scroll`, `arrows` and `tabs`, the Inventory's `icon_size`, and the Magic window's `component_filter` and `component_sort` (#7798). See "Element options" below. |
 | `panels.EffectPins.pins` | array of 0-8 pin objects | The effects the character pinned to the HUD (#2190), in pin order. See "Effect pins" below. |
 | `panels.ActionBar.spellBarMode`, `.spellTabs` | string; array of 1-8 tab objects | The character's spell bar mode, Single or Split, and its spell tabs' arrangement (#2590). Read leniently. See "Spell bar mode and tabs" below. |
 | `character` | string, 1-64 characters | A character file's character name, as the game gives it (ADR 0046 P5-4, the user's Q10(a) on #2304). Optional and additive: a file without it is still version 1. See "Character names" below. |
@@ -136,6 +136,8 @@ default, Copy layout from and Save as account default like the look, and copy on
 | `ActionBar` | `arrows` | `shown`, `hidden` | `shown` |
 | `ActionBar` | `tabs` | `always`, `edit_hud` | `always` |
 | `Inventory` | `icon_size` | `small`, `medium`, `large` | `medium` |
+| `Magic` | `component_filter` | `all`, `carried`, `desired` | `all` |
+| `Magic` | `component_sort` | `name`, `carried`, `desired` | `name` |
 
 - **Reading is lenient, on purpose.** Every element option adds members, so a later build's option must never
   cost an older build the file: `options` is never a reason to reject a file. A member whose value is not a
@@ -174,6 +176,11 @@ default, Copy layout from and Save as account default like the look, and copy on
   the paper doll stay fixed. Absent: `medium`, unless a character still carries a non-default size in legacy
   `Saved/Inventory/<scope>/presentation-v1.json` before a layout edit or reset. Follows the account default, Copy layout
   from, Save as account default and Reset HUD Layout; tooling (`ac_ui` / `ac_inventory icon_size`) lasts the session only.
+- **The Magic window's `component_filter` and `component_sort`** (#7798). The Components tab's filter: `all` (every
+  spell component, the default), `carried` (only those in the player's packs, as the Carried column counts them) or
+  `desired` (only those with a desired amount over 0); and its order: `name` (the default), `carried` or `desired` (the
+  most first, ties by name). Set by the tab's filter strip and sort dropdown; a window option, so it is not in Edit
+  HUD's menu, but it travels with the character's entry like the others.
 
 ## Docked windows
 
@@ -222,6 +229,7 @@ strip shows Tells then Trade.
 | `tabs[].filters` | array of strings | What the tab shows (below). A repeated key counts once; an empty list shows nothing. Written back as read. |
 | `tabs[].window` | string, optional | The id of the main tab of the window this tab is docked in (P3-27c). Absent: the tab is on the Chat window's strip, or is a window's main tab. |
 | `tabs[].countUnread` | bool, optional | Whether the tab counts unread lines (#2621): its strip tab shows the count and the tell mark while another tab is on view. Written once the player chooses, from the tab's menu ("Show unread lines" / "Hide unread lines"), even when the choice matches the default. Absent: every tab counts but `Combat` (a tab players rarely watch would gather hundreds). A value that is not a bool is kept as an unknown field and reads as absent. Turned back on, a tab counts lines from then on. |
+| `tabs[].timestamps` | bool, optional | Whether the tab shows each line's local arrival time before it (`5:06:07 `, Original View's form, muted; #7805). Set from the tab's menu ("Show timestamps" / "Hide timestamps"); written only while on. Absent or not a bool: off. Turned on, a tab stamps the lines that arrive from then on; centre-screen lines are never stamped. Separate from Options' Display Timestamps, which is Original View's. |
 
 A tab's other fields are kept and written back. Adding, removing, renaming, reordering,
 refiltering or docking tabs changes the `Chat` entry, which copies on write like a move.

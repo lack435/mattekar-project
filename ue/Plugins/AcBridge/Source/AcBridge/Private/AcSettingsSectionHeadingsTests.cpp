@@ -187,6 +187,7 @@ bool FAcSettingsInterfaceSectionsTest::RunTest(const FString& Parameters)
 	ExpectSections(*this, TEXT("Interface"), FAcSettingsWidgetTestAccess::Rows(*Shell.Widget), {
 		{TEXT("InterfaceGeneralHeading"), TEXT("GENERAL"), {TEXT("UiScaleSlider"), TEXT("WorldTooltipAnchorChoice"),
 			TEXT("ItemTooltipComparisonCheck"), TEXT("ExamineSpellDescriptionsChoice"), TEXT("DungeonMapRevealAllCheck"),
+			TEXT("WindowDockingCheck"),
 			TEXT("LowHealthWarningCheck"), TEXT("LowHealthWarningThresholdSlider")}},
 		{TEXT("NameplatesHeading"), TEXT("NAMEPLATES"), {TEXT("NameplateHostilesCheck"), TEXT("NameplatePlayersCheck"),
 			TEXT("NameplateNpcsCheck"), TEXT("NameplateVisibilityChoice"), TEXT("NameplateDistanceSlider")}},
@@ -197,7 +198,8 @@ bool FAcSettingsInterfaceSectionsTest::RunTest(const FString& Parameters)
 			TEXT("FloatingCombatTextHideTargetResistsCheck")}},
 		{TEXT("LayoutProfileHeading"), TEXT("HUD LAYOUT"), {TEXT("EditHudRow"), TEXT("ResetHudLayout"),
 			TEXT("RevertLayout"), TEXT("SaveDefaultLayout"), TEXT("CopyLayout"), TEXT("CopyLayoutSource")}},
-		{TEXT("ExperimentalHeading"), TEXT("EXPERIMENTAL"), {TEXT("NameplateEstimatedEffectsChoice")}},
+		{TEXT("ExperimentalHeading"), TEXT("EXPERIMENTAL"), {TEXT("NameplateEstimatedEffectsChoice"),
+			TEXT("NameplateEffectIconSizeSlider")}},
 	}, false);
 	return true;
 }
@@ -258,6 +260,37 @@ bool FAcSettingsEstimatedEffectsRowTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("All Observed is the last"), Shell.Model->GetDraft().NameplateEstimatedEffects == EAcNameplateEstimatedEffects::AllObserved);
 	Shell.Settings->AdjustDraftChoice(TEXT("NameplateEstimatedEffects"), -2);
 	TestTrue(TEXT("back to Off"), Shell.Model->GetDraft().NameplateEstimatedEffects == EAcNameplateEstimatedEffects::Off);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcSettingsEffectIconSizeRowTest,
+	"Mattekar.UI.Settings.EstimatedEffects.IconSizeSlider",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+/** #7818: Effect Icon Size is 100% by default, moves in whole 5% steps and stays within 75-200%. */
+bool FAcSettingsEffectIconSizeRowTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcSettingsSectionHeadingsTests;
+	TestEqual(TEXT("the settings' default is 100%"), FMattekarLocalSettingsValues{}.NameplateEffectIconSize, 100.0f);
+	FShell Shell(*this);
+	if (!TestNotNull(TEXT("the Settings shell is built"), Shell.Widget))
+	{
+		return false;
+	}
+	const auto Draft = [&Shell]() { return Shell.Model->GetDraft().NameplateEffectIconSize; };
+	Shell.Settings->SetDraftNameplateEffectIconSize(137.0f);
+	TestEqual(TEXT("a drag lands on a 5% step"), Draft(), 135.0f);
+	Shell.Settings->SetDraftNameplateEffectIconSize(1000.0f);
+	TestEqual(TEXT("no larger than 200%"), Draft(), 200.0f);
+	Shell.Settings->SetDraftNameplateEffectIconSize(0.0f);
+	TestEqual(TEXT("no smaller than 75%"), Draft(), 75.0f);
+	Shell.Settings->SetDraftNameplateEffectIconSize(std::numeric_limits<float>::quiet_NaN());
+	TestEqual(TEXT("not a number changes nothing"), Draft(), 75.0f);
+	FMattekarLocalSettingsValues Loaded;
+	Loaded.NameplateEffectIconSize = std::numeric_limits<float>::quiet_NaN();
+	Loaded.Validate();
+	TestEqual(TEXT("a broken saved value reads 100%"), Loaded.NameplateEffectIconSize, 100.0f);
 	return true;
 }
 

@@ -26,7 +26,10 @@ not another network dispatch. Offers made before a host attaches are not replaye
 
 The worker queues the UI event before publishing the notice. It never pauses the
 transport or waits synchronously on the host. `Eat` drops that UI event; an
-uneaten result releases it. Ordered pending server lines retain their order.
+uneaten result releases it. A combat event (a hit, an evasion, victim or killer
+prose, a magic hit) is the exception: `Eat` releases it with its chat line hidden,
+so floating combat text and the kill skull still see it. Virindi Chat System eats
+every line it re-routes into its own windows. Ordered pending server lines retain their order.
 Both views consume the same resulting UI events. Entry text follows the same
 decision before joining the existing entry replay.
 

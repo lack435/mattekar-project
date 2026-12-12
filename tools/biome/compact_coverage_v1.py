@@ -714,6 +714,12 @@ class _Inputs:
 Inputs = _Inputs
 
 
+def load_tier_inputs(source_path: Path, footprint_path: Path, control_path: Path, *,
+                     region_directory: Path | None = None, town_index_path: Path | None = None) -> Inputs:
+    return Inputs(source_path, footprint_path, control_path, region_words(0x0000, WORLD_SIDE),
+                  region_directory, town_index_path)
+
+
 def build(
     source_path: Path,
     footprint_path: Path,
@@ -748,6 +754,13 @@ def build_tier(
     (`biome_coverage_tier_v1.chunk_file_name`), so a recipe change re-ships only the chunks it
     touched. Foreign files in the directory are refused; stale chunk files from another chunk
     side are removed. The marker is written last, only after every chunk succeeded."""
+    inputs = load_tier_inputs(source_path, footprint_path, control_path,
+                              region_directory=region_directory, town_index_path=town_index_path)
+    return write_tier(inputs, tier_directory, chunk_side=chunk_side, workers=workers)
+
+
+def write_tier(inputs: Inputs, tier_directory: Path, *, chunk_side: int | None = None,
+               workers: int | None = None) -> dict[str, object]:
     from tools.rendition import biome_coverage_tier_v1 as tier
 
     chunk_side = chunk_side or tier.WORLD_CHUNK_SIDE
@@ -768,8 +781,6 @@ def build_tier(
     for name in tier.list_tier_files(tier_directory):
         if name not in wanted:
             (tier_directory / name).unlink()
-    inputs = _Inputs(source_path, footprint_path, control_path, region_words(0x0000, WORLD_SIDE),
-                     region_directory, town_index_path)
     reports = []
     pool_size = max(workers or default_worker_count(), 1)
     try:

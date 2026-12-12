@@ -369,7 +369,8 @@ the three representative additive particles come from datpipe
 `runtime-restored-*.json` catalog manifests. The archive uses particle Gfx DIDs at variant 0,
 spell icon DIDs at variant 1, and item icon DIDs at variant 2. Chrome and source icons at
 least 256 pixels retain Classic art. The Restored spell icon is restored from the
-NonReversed-filled icon (below); a Reversed spell keeps the Classic variant 1.
+NonReversed-filled icon (below) and serves Reversed spells too, which draw a red rim round it
+at run time (#7821).
 
 The Classic spell art is `runtime-spell-icons.accontent` from datpipe
 `export-runtime-spell-icons`, keyed by texture DID. Retail paints every exact opaque-white

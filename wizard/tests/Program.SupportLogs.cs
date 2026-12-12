@@ -11,14 +11,20 @@ internal static partial class Program
         string script = PackRunner.ProcessorScript(tools);
         Directory.CreateDirectory(Path.GetDirectoryName(script)!);
         await File.WriteAllTextAsync(script,
-            "print('[ACPACK] phase=3/4 step=export status=fail elapsed=1')\n"
+            "print('[ACPACK] phase=3/4 step=export status=start elapsed=0')\n"
+            + "print('[ACPACK] item_icons 0/1200')\n"
+            + "print('[ACPACK] item_icons 1000/1200')\n"
+            + "print('[ACPACK] phase=3/4 step=export status=fail elapsed=1')\n"
             + "print('[cookless] export step failed: landblocks: exit code 7')\n"
             + "raise SystemExit(1)\n");
         PackRunner runner = new();
         List<string> lines = [];
+        List<(int, int)> iconProgress = [];
         runner.Line += lines.Add;
+        runner.ItemIconProgress += (processed, total) => iconProgress.Add((processed, total));
         int exit = await runner.RunInPlaceAsync("py", tools, root.Path, root.Path, CancellationToken.None);
         Equal(1, exit, "processor exit");
+        True(iconProgress.SequenceEqual(new[] { (0, 1200), (1000, 1200) }), "icon progress reaches Setup in order");
         Equal("[wizard] processor exit: 1", lines[^2], "overall processor status");
         Equal("[cookless] export step failed: landblocks: exit code 7", lines[^1], "actionable failure at the tail");
     }
@@ -114,6 +120,7 @@ internal static partial class Program
         Contains($"Mattekar version: {NewVersion}", summary, "selected install version");
         Contains("Channel: beta", summary, "selected install channel");
         Contains("Windows:", summary, "Windows version");
+        Contains("Installed RAM:", summary, "physical memory summary");
         Contains("GPU:", summary, "graphics summary");
         Contains("Free space on the install drive:", summary, "install drive space");
         return Task.CompletedTask;

@@ -132,6 +132,10 @@ void UMattekarPlayerSettings::ValidateValues()
 	{
 		NameplateEstimatedEffects = EAcNameplateEstimatedEffects::Off;
 	}
+	NameplateEffectIconSize = FMath::IsFinite(NameplateEffectIconSize)
+		? FMath::Clamp(NameplateEffectIconSize, FMattekarLocalSettingsValues::MinNameplateEffectIconSize,
+			FMattekarLocalSettingsValues::MaxNameplateEffectIconSize)
+		: FMattekarLocalSettingsValues::DefaultNameplateEffectIconSize;
 	LowHealthWarningThreshold = FMath::IsFinite(LowHealthWarningThreshold)
 		? FMath::Clamp(LowHealthWarningThreshold, FMattekarLocalSettingsValues::MinLowHealthWarningThreshold,
 			FMattekarLocalSettingsValues::MaxLowHealthWarningThreshold)
@@ -250,6 +254,7 @@ void UMattekarPlayerSettings::ResetPlayerFacingDefaults()
 	bItemTooltipComparison = false;
 	ExamineSpellDescriptions = EAcExamineSpellDescriptions::AtEnd;
 	bDungeonMapRevealAll = false;
+	bWindowDocking = false;
 	bFloatingCombatTextHideSelfEvades = false;
 	bFloatingCombatTextHideNoDamageTaken = false;
 	bFloatingCombatTextHideSelfResists = false;
@@ -262,6 +267,7 @@ void UMattekarPlayerSettings::ResetPlayerFacingDefaults()
 	NameplateVisibility = EAcNameplateVisibility::LineOfSightAndHurt;
 	NameplateDistance = FMattekarLocalSettingsValues::DefaultNameplateDistance;
 	NameplateEstimatedEffects = EAcNameplateEstimatedEffects::Off;
+	NameplateEffectIconSize = FMattekarLocalSettingsValues::DefaultNameplateEffectIconSize;
 	bLowHealthWarning = true;
 	LowHealthWarningThreshold = FMattekarLocalSettingsValues::DefaultLowHealthWarningThreshold;
 	TextScale = 1.0f;

@@ -236,11 +236,12 @@ class ACBRIDGE_API UAcHudPanel : public UUserWidget
 	friend class UAcUiWindowManager;
 	/**
 	 * Automation tests that drive a framed window's grip and title press (AcUiWindowFrameTests.cpp), and
-	 * one that gives up a docking drag (AcUiWindowDockingPreviewTests.cpp).
+	 * ones that give up a docking drag (AcUiWindowDockingPreviewTests.cpp, AcUiWindowDockingOptionTests.cpp).
 	 */
 	friend class FAcUiWindowFrameResizeGripTest;
 	friend class FAcUiWindowFrameTitleClickTest;
 	friend class FAcUiDockingRedockEdgeHighlightTest;
+	friend class FAcUiDockingOffHostDragTest;
 
 public:
 	UAcHudPanel(const FObjectInitializer& ObjectInitializer);
@@ -921,6 +922,12 @@ private:
 	/** End a docked placement (nothing without one): the frame's own size back, and End's place. */
 	void EndDockedPlacement(EAcHudDockEnd End);
 	/**
+	 * Window Docking off (UAcUiWindowManager::FreeDockGuestsInPlace): a docked frame stays where it is, at its own
+	 * size, placed by the player for this session (never saved), so docking no longer moves it. False when docking
+	 * does not place it.
+	 */
+	bool FreeDockedInPlace();
+	/**
 	 * The size the frame is laid out at from now on, in layout units: its desired size, which a docked placement
 	 * starting or ending measures again at once (it changes the frame's size), else its last painted size. A
 	 * drag or placement measures by it, so the frame it tests is the frame painted next (#2207).
@@ -1035,6 +1042,8 @@ private:
 	/** ADR 0046 P3 docking: the frame's docked place, the canvas it was placed on, and its own size. */
 	bool bDockPlaced = false;
 	bool bDockGuest = false;
+	/** Window Docking off: its host's drag left it here (FreeDockedInPlace), a place for the session only until its own title drag. */
+	bool bFreedFromDock = false;
 	bool bInteractionStartDockPlaced = false;
 	FBox2D DockedRect = FBox2D(ForceInit);
 	FVector2D DockedCanvas = FVector2D::ZeroVector;

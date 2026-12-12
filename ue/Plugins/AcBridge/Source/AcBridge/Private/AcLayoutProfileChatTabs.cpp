@@ -133,6 +133,11 @@ bool AcLayoutProfileFormat::ParseChatTabs(const TSharedPtr<FJsonValue>& Value, T
 				// Not a bool: kept as an unknown field, and the tab takes the default.
 				Tab.CountUnread = FieldValue->AsBool();
 			}
+			else if (Field.Key == TEXT("timestamps") && FieldValue.IsValid() && FieldValue->Type == EJson::Boolean)
+			{
+				// Not a bool: kept as an unknown field, and the tab shows none.
+				Tab.bShowTimestamps = FieldValue->AsBool();
+			}
 			else if (Field.Key == TEXT("filters"))
 			{
 				const TArray<TSharedPtr<FJsonValue>>* Keys = nullptr;
@@ -201,6 +206,10 @@ TSharedRef<FJsonValue> AcLayoutProfileFormat::ChatTabsToJson(TConstArrayView<FAc
 		if (Tab.CountUnread.IsSet())
 		{
 			Object->SetBoolField(TEXT("countUnread"), Tab.CountUnread.GetValue());
+		}
+		if (Tab.bShowTimestamps)
+		{
+			Object->SetBoolField(TEXT("timestamps"), true);
 		}
 		for (const TPair<FString, TSharedPtr<FJsonValue>>& Field : Tab.Extra->Values)
 		{

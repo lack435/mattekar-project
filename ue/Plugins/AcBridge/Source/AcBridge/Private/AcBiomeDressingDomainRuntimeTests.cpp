@@ -404,6 +404,8 @@ void CheckStreamOutAndRebuild(
 	Test.TestTrue(TEXT("retired actor awaits a later destruction slice"),
 		RetiringActor && !RetiringActor->IsActorBeingDestroyed());
 	Test.TestEqual(TEXT("stream-out removes the block"), Domain->GetCommittedLandblockCount(), 0);
+	Test.TestTrue(TEXT("a block no longer resident cannot hold TeleportGate"),
+		Domain->IsLandblockRevealSafe(0x0F5A));
 	Test.TestEqual(TEXT("stream-out removes components"), Domain->GetCommittedComponentCount(), 0);
 	Test.TestEqual(TEXT("stream-out removes instances"), Domain->GetCommittedInstanceCount(), 0);
 	Test.TestEqual(TEXT("stream-out unregisters the Meso planner block"),
@@ -418,12 +420,18 @@ void CheckStreamOutAndRebuild(
 	Domain->TickDomain(Context, 0.016f);
 	Test.TestTrue(TEXT("retired actor is destroyed on the next slice"),
 		RetiringActor && RetiringActor->IsActorBeingDestroyed());
+	Test.TestFalse(TEXT("TeleportGate holds while the resident block plans"),
+		Domain->IsLandblockRevealSafe(0x0F5A));
+	Test.TestFalse(TEXT("TeleportGate holds for a neighbour block still planning"),
+		Domain->IsLandblockRevealSafe(0x0F5B));
 	Test.TestTrue(TEXT("replacement planning completes"), Domain->WaitForBlockPlanForTesting());
 	Domain->TickDomain(Context, 0.016f);
 	AActor* RebuildPending = Domain->GetPendingActorForTesting();
 	Test.TestNotNull(TEXT("post-rebase stream-in stages a replacement actor"), RebuildPending);
 	Test.TestTrue(TEXT("post-rebase replacement remains hidden while partial"),
 		RebuildPending && RebuildPending->IsHidden());
+	Test.TestFalse(TEXT("TeleportGate holds while the block is staged but hidden"),
+		Domain->IsLandblockRevealSafe(0x0F5A));
 	Domain->TickDomain(Context, 0.016f);
 	AActor* RebuiltActor = Domain->GetCommittedActorForTesting(0x0F5A);
 	Test.TestNotNull(TEXT("post-rebase stream-in commits a replacement actor"), RebuiltActor);

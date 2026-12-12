@@ -191,7 +191,7 @@ def build_splat_array_material(tools, array_obj, idx_default, wt_default, mpc_ob
     (final, final_weather, water_mask, dedicated_fraction,
      sea_mask, marsh_tint, water_flow, wet_bank_rim, film_rough_add,
      swamp_mat, swamp_mat_cover, wading_wake,
-     water_boundary, water_flow_valid,
+     water_boundary, water_shore, water_flow_valid,
      water_clock, water_wind, water_rain, water_reduced) = build_classic_water(
         mat, tools, wmask, base_idx, over_idx, wt_r, wt_g, base_s, over_s, final, skyopen)
 
@@ -201,7 +201,7 @@ def build_splat_array_material(tools, array_obj, idx_default, wt_default, mpc_ob
         sea_mask=sea_mask, marsh_tint=marsh_tint, water_flow=water_flow, wet_bank_rim=wet_bank_rim,
         film_rough_add=film_rough_add, swamp_mat=swamp_mat, swamp_mat_cover=swamp_mat_cover,
         wading_wake=wading_wake, water_boundary=water_boundary, water_flow_valid=water_flow_valid,
-        water_clock=water_clock,
+        water_shore=water_shore, road_coverage=wt_g, water_clock=water_clock,
         water_wind=water_wind, water_rain=water_rain, water_reduced=water_reduced,
         puddle_affinity=puddle_affinity, skyopen=skyopen, snow_depth=snow_depth,
         town_ground=town_ground, bedrock_mask=bedrock_mask, bedrock_normal=bedrock_normal,

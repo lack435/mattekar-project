@@ -734,4 +734,50 @@ bool FAcChatLogLineFeedsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// #7805: every line but a centre-screen one keeps its arrival time in retail's form, and a view's WithTimestamp puts
+// it before the line with the speaker and links moved along.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcChatArrivalTimestampTest,
+	"Mattekar.UI.Chat.ArrivalTimestamp",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcChatArrivalTimestampTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	const FDateTime LocalTime(2026, 12, 11, 5, 6, 7);
+	FAcChatLog Log;
+	Log.AddChat(AcTestSpeech(TEXT("Ann"), TEXT("hail")));
+	Log.SetNewestArrivalTimestamp(LocalTime);
+	FAcUiSystemMessage Screen = AcTestSystem(TEXT("In Portal Space"), 0x00);
+	Screen.bScreen = true;
+	Log.AddSystem(Screen);
+	Log.SetNewestArrivalTimestamp(LocalTime);
+	const TArray<FAcChatLogLine>& Lines = Log.GetLines();
+	if (!TestEqual(TEXT("two lines"), Lines.Num(), 2))
+	{
+		return false;
+	}
+	TestEqual(TEXT("a line keeps retail's stamp form"), Lines[0].ArrivalTimestamp, FString(TEXT("5:06:07 ")));
+	TestTrue(TEXT("a centre-screen line keeps none"), Lines[1].ArrivalTimestamp.IsEmpty());
+	TestTrue(TEXT("nor is it the retail option's"), Lines[0].RetailTimestamp.IsEmpty());
+
+	const FAcChatLogLine Stamped = Lines[0].WithTimestamp();
+	TestEqual(TEXT("shown with the stamp first"), Stamped.Line, FString(TEXT("5:06:07 ")) + Lines[0].Line);
+	TestEqual(TEXT("its length marked"), Stamped.TimestampLength, 8);
+	TestEqual(TEXT("the speaker moves with the text"), Stamped.Line.Mid(Stamped.SpeakerStart, Stamped.SpeakerLength),
+		FString(TEXT("Ann")));
+	TestEqual(TEXT("stamped once"), Stamped.WithTimestamp().Line, Stamped.Line);
+	const FAcChatLogLine Bracketed = Stamped.WithBracketedSpeaker();
+	TestEqual(TEXT("and still takes its brackets"), Bracketed.Line.Mid(Bracketed.SpeakerStart, Bracketed.SpeakerLength),
+		FString(TEXT("[Ann]")));
+	FAcChatLogLine Linked;
+	Linked.Line = TEXT("See Bob");
+	Linked.ArrivalTimestamp = TEXT("12:00:00 ");
+	Linked.Links.Add({4, 3, 1u, TEXT("Bob")});
+	const FAcChatLogLine LinkedShown = Linked.WithTimestamp();
+	TestEqual(TEXT("a link moves with the text"),
+		LinkedShown.Line.Mid(LinkedShown.Links[0].Start, LinkedShown.Links[0].Length), FString(TEXT("Bob")));
+	TestEqual(TEXT("a line with no stamp is shown as it is"), Lines[1].WithTimestamp().Line, Lines[1].Line);
+	return true;
+}
+
 #endif

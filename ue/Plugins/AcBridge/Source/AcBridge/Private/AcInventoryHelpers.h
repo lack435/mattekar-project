@@ -219,6 +219,8 @@ namespace AcInventoryHelpers
 	 * without an effect and a base, or when the material is not there (the flat effect shows).
 	 */
 	void ApplyEffectRim(FAcUiItemArt& Art, UObject& Outer, TObjectPtr<UMaterialInstanceDynamic>& InOutRim);
+	/** The rim material (M_ItemEffectRim; BaseArt, EffectColor), loaded once; null when it is not there. */
+	UMaterialInterface* EffectRimMaterial();
 
 	/** The Pyreal's WCID: what every sale pays, at any vendor. */
 	inline constexpr int64 PyrealWcid = 273;

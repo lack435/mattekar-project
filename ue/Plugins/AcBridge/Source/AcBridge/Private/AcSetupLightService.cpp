@@ -244,13 +244,12 @@ static float AcEffectiveLightSourceRadius(bool bOutdoor)
 static float AcCappedLightRangeM(float RangeM, bool bUnboundedLocal, bool bOutdoor,
 	const ULightComponent* Light)
 {
-	if (const AActor* Fixture = Light ? Light->GetOwner() : nullptr; Fixture && Fixture->GetWorld())
+	// Approved hillside-house lamp (0x020001BC in room 0x034E0011, Holtburg's cell 0x0162 and every copy): its
+	// 4.5 m falloff missed the occupied opposite corner, so it reaches 12 m. Other lamps retain the cap.
+	if (const AActor* Fixture = Light ? Light->GetOwner() : nullptr;
+		Fixture && Fixture->ActorHasTag(AcFixtureLight::LongReachLampTag))
 	{
-		// Matched by the fixture's placement: an authored lantern moves its light into its flame.
-		const FVector Absolute = Fixture->GetActorLocation() + FVector(Fixture->GetWorld()->OriginLocation);
-		// Approved hillside-house lamp (0x020001BC, A9B4 cell 0x0162): its 4.5 m falloff missed
-		// the occupied opposite corner. This measured fixture uses 12 m; other lamps retain the cap.
-		if (Absolute.Equals(FVector(3255816.80, -3460030.19, 9705.0), 1.0)) { return 12.0f; }
+		return 12.0f;
 	}
 	const float CapM = AcDungeonOverride(
 		CVarDungeonLightRadiusMaxM, CVarLightRadiusMaxM.GetValueOnGameThread(), bOutdoor);

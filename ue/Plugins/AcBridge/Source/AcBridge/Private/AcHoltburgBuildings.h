@@ -74,8 +74,9 @@ namespace AcHoltburgBuildings
 
 	int32 SurfaceRole(uint32 Surface);
 
-	// Null when this component gets no Holtburg detail (wrong block, rendition, size or CPU access).
-	TSharedPtr<FShell> Capture(const UStaticMeshComponent& Source, uint32 Landblock, uint8 Rendition, uint32 ModelId = 0);
+	// Null when this component gets no Holtburg detail (not a shared building model, wrong rendition,
+	// size or CPU access). A shared building model is dressed the same wherever it stands (#7845).
+	TSharedPtr<FShell> Capture(const UStaticMeshComponent& Source, uint8 Rendition, uint32 ModelId);
 
 	// Pure: safe on any thread. Never returns null; a rejected shell carries SkipReason.
 	TSharedPtr<FDetail> Generate(const FShell& Shell);

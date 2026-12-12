@@ -573,6 +573,7 @@ void UAcHudPanel::ApplyLayoutEntry(const FAcLayoutEntry* Entry)
 	// A docked frame lands on the profile's place too; docking places it again on its next tick
 	// unless the profile names the player's place for it.
 	bDockPlaced = false;
+	bFreedFromDock = false;
 	PlacementOrigin = Entry != nullptr && Entry->bHasAnchor ? EAcHudPlacementOrigin::Saved
 		: EAcHudPlacementOrigin::Authored;
 	if (Entry == nullptr || !Entry->bHasAnchor)
@@ -948,6 +949,7 @@ void UAcHudPanel::ApplyDockedPlacement(const FBox2D& Rect, bool bGuest, const FV
 		bDockPlaced = true;
 	}
 	bDockGuest = bGuest;
+	bFreedFromDock = false;
 	DockedRect = Rect;
 	DockedCanvas = CanvasSize;
 	PlacementOrigin = EAcHudPlacementOrigin::Docked;
@@ -1048,6 +1050,19 @@ void UAcHudPanel::EndDockedPlacement(EAcHudDockEnd End)
 	}
 	bHasSavedLayoutAnchor = false;
 	PlacementOrigin = EAcHudPlacementOrigin::Authored;
+}
+
+bool UAcHudPanel::FreeDockedInPlace()
+{
+	if (!bDockPlaced)
+	{
+		return false;
+	}
+	EndDockedPlacement(EAcHudDockEnd::InPlace);
+	DefaultPlacementCascade = INDEX_NONE;
+	PlacementOrigin = EAcHudPlacementOrigin::Player;
+	bFreedFromDock = true;
+	return true;
 }
 
 bool UAcHudPanel::IsDockSeamSlackAt(const UWidget& Blocker, const FVector2D& ScreenPosition) const

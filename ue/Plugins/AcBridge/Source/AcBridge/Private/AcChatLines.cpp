@@ -90,6 +90,7 @@ void UAcChatWidget::RefreshText(bool bScrollToEnd)
 				LinkRanges.Emplace(Link.Start, Link.Start + Link.Length);
 			}
 			LogLineBlocks[Index]->SetLinkRanges(MoveTemp(LinkRanges));
+			LogLineBlocks[Index]->SetTimestampLength(Lines[Index].TimestampLength);
 		}
 		ShownLines = Lines;
 		// #2475 S3: a new line wraps in the log's column from its first paint, not at its pooled block's last width

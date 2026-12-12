@@ -43,6 +43,7 @@ static const FName GAcChatMenuReturn(TEXT("Return"));
 static const FName GAcChatMenuRemove(TEXT("Remove"));
 static const FName GAcChatMenuSettings(TEXT("ChatSettings"));
 static const FName GAcChatMenuCountUnread(TEXT("CountUnread"));
+static const FName GAcChatMenuTimestamps(TEXT("Timestamps"));
 /** The name menu's entries (P4-8). */
 static const FName GAcChatMenuTell(TEXT("Tell"));
 static const FName GAcChatMenuSelect(TEXT("Select"));
@@ -375,6 +376,10 @@ void UAcChatWidget::OpenTabMenu(const FString& InTabId, const FVector2D& ScreenP
 	Items.Add(Entry(GAcChatMenuCountUnread, AcChatTabs::CountsUnread(*Tab)
 		? LOCTEXT("MenuHideUnread", "Hide unread lines")
 		: LOCTEXT("MenuShowUnread", "Show unread lines")));
+	// #7805: the Remastered tab's own timestamps (Options' Display Timestamps is Original View's).
+	Items.Add(Entry(GAcChatMenuTimestamps, Tab->bShowTimestamps
+		? LOCTEXT("MenuHideTimestamps", "Hide timestamps")
+		: LOCTEXT("MenuShowTimestamps", "Show timestamps")));
 	// Colours are every window's, not the tab's (P3-27c): the same entry as the log's menu.
 	Items.Add(Entry(GAcChatMenuSettings, LOCTEXT("MenuChatSettings", "Chat Settings...")));
 	const int32 StripIndex = StripTabIds.IndexOfByKey(MenuTabId);
@@ -442,6 +447,10 @@ void UAcChatWidget::HandleTabMenuChosen(UAcUiContextMenu& Menu, const FAcUiPaylo
 	else if (Payload.Key == GAcChatMenuCountUnread)
 	{
 		OwnerDomain->SetTabCountsUnread(Id, !AcChatTabs::CountsUnread(*OwnerDomain->FindTab(Id)));
+	}
+	else if (Payload.Key == GAcChatMenuTimestamps)
+	{
+		OwnerDomain->SetTabShowsTimestamps(Id, !OwnerDomain->FindTab(Id)->bShowTimestamps);
 	}
 	else if (Payload.Key == GAcChatMenuNewTab)
 	{

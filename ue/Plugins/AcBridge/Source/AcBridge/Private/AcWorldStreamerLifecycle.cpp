@@ -319,6 +319,7 @@ void UAcWorldStreamer::OnBridgeLost()
 	// The shells these recorded are destroyed above; the depth-nudge map is otherwise only swept on
 	// a cvar change, so clear it with them rather than carrying a dead session into the next one.
 	ShellSpawnTransforms.Reset();
+	EnvCellRoomOverlap.Reset();
 	// Mirrored actors are the mirror's to reap; only drop this pass's tracking of them.
 	MirroredOccupantLightingActors.Reset();
 	OccupantLightingParentById.Reset();

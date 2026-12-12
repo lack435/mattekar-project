@@ -42,18 +42,21 @@ bool AcSpellIconArt::IsReversed(uint32 Bitfield)
 }
 
 FAcUiItemArt AcSpellIconArt::SpellArt(uint32 IconDid, int32 ScarabLevel, uint32 Bitfield,
-	FResolveIcon ResolveIcon, FResolveChrome ResolveChrome)
+	FResolveIcon ResolveIcon, FResolveChrome ResolveChrome, FResolveRim ResolveRim)
 {
 	FAcUiItemArt Art;
 	if (IconDid == 0u)
 	{
 		return Art;
 	}
-	Art.Base = ResolveIcon(IconDid, IsReversed(Bitfield));
-	if (Art.Base == nullptr)
+	const bool bReversed = IsReversed(Bitfield);
+	bool bReversedFill = false;
+	UTexture2D* const Icon = ResolveIcon(IconDid, bReversed, bReversedFill);
+	if (Icon == nullptr)
 	{
 		return Art;
 	}
+	Art.Base = Icon;
 	if (const uint32 Bubble = BubbleDid(ScarabLevel))
 	{
 		Art.Backdrop = ResolveChrome(Bubble);
@@ -61,6 +64,16 @@ FAcUiItemArt AcSpellIconArt::SpellArt(uint32 IconDid, int32 ScarabLevel, uint32 
 	if (const uint32 Mark = MarkDid(Bitfield))
 	{
 		Art.Overlay = ResolveChrome(Mark);
+	}
+	if (bReversed && !bReversedFill)
+	{
+		// #7821: a Restored or Remastered icon has no red fill; the red rim round it marks the spell harmful.
+		// The corner mark is a layer over the icon, so the rim leaves out the art under it.
+		Art.EffectMaterial = ResolveRim(*Icon, Art.Overlay);
+		if (Art.EffectMaterial)
+		{
+			Art.EffectScale = ReversedRimScale;
+		}
 	}
 	return Art;
 }

@@ -586,6 +586,23 @@ public:
 
 	//~ Detach and re-dock (AcUiWindowManagerDockingSnap.cpp; ADR 0046 P3-17b)
 	/**
+	 * Window Docking (Settings > Interface; off by default, as it confused players): on, a drag docks as below.
+	 * Off, a drag never docks: a docked contextual window's title drag detaches it at once (no hold), no host
+	 * edge is highlighted and a release never re-docks (FindDockSnap is false), and a dock host's drag or resize
+	 * leaves its docked guests where they are as free windows (FreeDockGuestsInPlace). Opening is unchanged: a
+	 * contextual window still opens docked beside the Inventory, and a saved layout loads as it would with docking on.
+	 */
+	bool IsDockingEnabled() const;
+#if WITH_DEV_AUTOMATION_TESTS
+	/** Tests: Window Docking as given rather than the player's setting. */
+	void SetDockingEnabledForTesting(bool bEnabled) { DockingEnabledForTesting = bEnabled; }
+#endif
+	/**
+	 * Docking off: HostId's player drag or resize began, so each guest docking places now stays where it is, at its
+	 * own size, as a free window for the session (placed by the player, never saved), and the group breaks up.
+	 */
+	void FreeDockGuestsInPlace(FName HostId);
+	/**
 	 * Layout units: a contextual window is in reach of its host's edge while its near edge is within this
 	 * of it (above or below, either side). One reach for all three: a docked window's title drag holds
 	 * while in reach, detaches once pulled out of it, and a dragged one released in reach re-docks.
@@ -946,6 +963,7 @@ private:
 	bool IsOriginalViewPresented() const;
 #if WITH_DEV_AUTOMATION_TESTS
 	bool bOriginalViewPresentedForTesting = false;
+	TOptional<bool> DockingEnabledForTesting;
 #endif
 	/** The host frame showing the re-dock edge for a dragged guest (UpdateDockSnapTarget), and that guest. */
 	TWeakObjectPtr<UAcUiWindowFrame> DockSnapFrame;

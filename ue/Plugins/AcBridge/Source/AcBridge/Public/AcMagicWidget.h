@@ -11,6 +11,8 @@ class UAcMagicModel;
 class UAcUiButton;
 class UAcUiCheckBox;
 class UAcUiConfirmation;
+class UAcUiDropdown;
+class UAcUiInventoryModel;
 class UAcUiListRow;
 class UAcUiStateBlock;
 class UAcUiTabStrip;
@@ -71,6 +73,15 @@ public:
 	 * calls it on each profile push, and the window when it gets its domain. The search is not saved.
 	 */
 	void FollowSavedSpellFilters();
+	/**
+	 * #7798: show the Components tab's filter and sort the character's layout profile saved (All, by name, when it
+	 * saved none): on each profile push, and when the window gets its domain.
+	 */
+	void FollowSavedComponentView();
+	/** #7798: the Components tab's filter (0 All, 1 In inventory, 2 Desired) and sort (0 Name, 1 Carried, 2 Desired). */
+	void SetComponentView(int32 Filter, int32 Sort);
+	int32 GetComponentFilter() const { return ComponentFilter; }
+	int32 GetComponentSort() const { return ComponentSort; }
 	void SetActiveTabForVerification(int32 Index);
 	/**
 	 * Open on the Effects tab with Filter (0 All, 1 Beneficial, 2 Harmful): what a click on one of the
@@ -119,6 +130,10 @@ private:
 	UFUNCTION() void HandleCastClicked();
 	UFUNCTION() void HandleForgetClicked();
 	UFUNCTION() void HandleComponentApply();
+	/** #7798: the Components filter's segments, and the inventory changing what the player carries. */
+	UFUNCTION() void HandleComponentFilterSelected(int32 Filter);
+	UFUNCTION() void HandleInventoryChanged();
+	void HandleComponentSortChanged(UAcUiDropdown& Dropdown, FName Key);
 	void HandleForgetConfirmed(UAcUiConfirmation& Prompt, const FAcUiPayload& Payload);
 	void HandleComponentSelected(UAcUiListRow& Row, const FAcUiPayload& Payload);
 	/** #2190: the Effects detail's Pin button (MagicEffectPin): pin the selected effect to the HUD, or unpin it. */
@@ -204,7 +219,15 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAcUiButton> ComponentApply = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiListRow> ComponentHeader = nullptr;
 	UPROPERTY(Transient) TArray<TObjectPtr<UAcUiListRow>> ComponentRowPool;
+	/** #7798: MagicComponentFilter (All, In inventory, Desired), MagicComponentSort, and the list's state block. */
+	UPROPERTY(Transient) TObjectPtr<UAcUiTabStrip> ComponentFilterStrip = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcUiDropdown> ComponentSortDropdown = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcUiStateBlock> ComponentState = nullptr;
+	/** The Inventory's model, bound while the window has its domain, for the carried counts. */
+	UPROPERTY(Transient) TObjectPtr<UAcUiInventoryModel> InventoryModel = nullptr;
 	uint32 SelectedComponent = 0;
+	int32 ComponentFilter = 0;
+	int32 ComponentSort = 0;
 	UPROPERTY(Transient) TObjectPtr<UBorder> EffectDetail;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> EffectDetailName;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> EffectDetailMeta;

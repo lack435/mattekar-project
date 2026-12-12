@@ -206,6 +206,8 @@ public:
 	/** ADR 0060: tick or clear a registered Modern Behaviour box in the draft. */
 	void SetDraftModernBehaviour(FName Id, bool bTicked);
 	void SetDraftDungeonMapRevealAll(bool bValue);
+	/** Window Docking (Settings > Interface): contextual windows dock to the Inventory. Waits for Apply. */
+	void SetDraftWindowDocking(bool bValue);
 	/** The Map's settings menu changed Reveal Whole Dungeon Maps: Settings takes it as committed (UAcSettingsModel). */
 	void AdoptDungeonMapRevealAll(bool bValue);
 	/** #2409: the three filters for numbers on you (evades, hits for nothing, resists). They wait for Apply. */
@@ -220,6 +222,7 @@ public:
 	void SetDraftNameplatePlayers(bool bValue);
 	void SetDraftNameplateNpcs(bool bValue);
 	void SetDraftNameplateDistance(float Value);
+	void SetDraftNameplateEffectIconSize(float Value);
 	/** #2400: the low-health warning and its threshold (percent). They wait for Apply too. */
 	void SetDraftLowHealthWarning(bool bValue);
 	void SetDraftLowHealthWarningThreshold(float Value);

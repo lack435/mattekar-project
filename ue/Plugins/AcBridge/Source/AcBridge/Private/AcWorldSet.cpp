@@ -40,23 +40,7 @@ static constexpr int64 WorldSetManifestMaximumBytes = 64 * 1024 * 1024;
 
 static uint32 ReadInstalledDatIteration(const FString& Path)
 {
-	std::vector<uint8_t> Bytes;
-	std::vector<AcCore::FDddIterationSpan> Iterations;
-	if (!AcCore::FDatContainer::ReadInstalledRecord(std::filesystem::path(*Path), AcCore::DatIterationRecordId, Bytes) ||
-		!AcCore::DecodeDddIterationSet(Bytes.data(), Bytes.size(), Iterations))
-	{
-		return 0;
-	}
-	uint32 Highest = 0;
-	for (const AcCore::FDddIterationSpan& Iteration : Iterations)
-	{
-		if (Iteration.FirstIteration > TNumericLimits<uint32>::Max() - (Iteration.Count - 1))
-		{
-			return 0;
-		}
-		Highest = FMath::Max(Highest, Iteration.FirstIteration + (Iteration.Count - 1));
-	}
-	return Highest;
+	return AcCore::ReadInstalledDatIteration(std::filesystem::path(*Path));
 }
 
 static FString ReadWorldSourceIdentity(const FString& SessionDatDirectory = {})

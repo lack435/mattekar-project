@@ -29,6 +29,41 @@ bool UAcWorldStreamer::HasTerrainDerivedWater(uint32 LandblockWord) const
 	return false;
 }
 
+bool UAcWorldStreamer::HasSeaWater(uint32 LandblockWord) const
+{
+	if (WorldVertexDim <= 1)
+	{
+		return false;
+	}
+	const int32 LbX = static_cast<int32>((LandblockWord >> 8) & 0xffu);
+	const int32 LbY = static_cast<int32>(LandblockWord & 0xffu);
+	const int32 Offsets[5][2] = {{0, 0}, {-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+	for (int32 OffsetIndex = 0; OffsetIndex < 5; ++OffsetIndex)
+	{
+		const int32 NeighborX = LbX + Offsets[OffsetIndex][0];
+		const int32 NeighborY = LbY + Offsets[OffsetIndex][1];
+		if (NeighborX < 0 || NeighborX > 0xff || NeighborY < 0 || NeighborY > 0xff)
+		{
+			continue;
+		}
+		const uint32 NeighborWord = (static_cast<uint32>(NeighborX) << 8) | static_cast<uint32>(NeighborY);
+		const FAcLandblockTerrain* Terrain = WorldTerrain.Find(NeighborWord);
+		if (!Terrain || Terrain->Terrain.Num() != WorldVertexDim * WorldVertexDim)
+		{
+			continue;
+		}
+		for (const uint16 Word : Terrain->Terrain)
+		{
+			const uint8 Type = static_cast<uint8>((Word >> 2) & 0x1f);
+			if (Type >= 0x12 && Type <= 0x14)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 float UAcWorldStreamer::TerrainDerivedWaterTypeWeight(uint8 TerrainType)
 {
 	// Depth / body-kind signalling authored into the type (issue #1118 retail read: a dark deep

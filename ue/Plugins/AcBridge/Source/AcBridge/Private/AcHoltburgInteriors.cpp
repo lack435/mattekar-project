@@ -1,8 +1,8 @@
 #include "AcHoltburgInteriors.h"
-#include "AcWorldSet.h"
 #include "AcAluvianPlaster.h"
 #include "AcTownDecorationAssets.h"
 #include "AcHoltburgPresentationComponent.h"
+#include "AcWorldStreamerTypes.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -11,15 +11,23 @@
 
 namespace AcHoltburgInteriors
 {
-bool IsRetailRoom(uint32 FullCellId, uint32 ShapeKey)
-{
-	return AcWorldSet::IsRetailWorld() && ((FullCellId >> 16) == 0xA9B4 || IsSharedRoom(ShapeKey));
-}
-
 bool IsSharedRoom(uint32 ShapeKey)
 {
 	switch (ShapeKey >> 16)
 	{
+	// The rooms Holtburg's own buildings are built from (#7845): the cottages' and the bronze
+	// monument's, by the room shapes Holtburg places.
+	case 0x033D:
+		switch (ShapeKey & 0xFFFF)
+		{
+		case 0x01: case 0x03: case 0x05: case 0x06: case 0x07: case 0x0B: case 0x0D: case 0x0F: case 0x10: case 0x11:
+			return true;
+		default:
+			return false;
+		}
+	case 0x0348: return (ShapeKey & 0xFFFF) <= 4;
+	case 0x04C7: return (ShapeKey & 0xFFFF) <= 6;
+	case 0x052A: return (ShapeKey & 0xFFFF) <= 2;
 	case 0x02F8: return (ShapeKey & 0xFFFF) <= 6;
 	case 0x02F9: return (ShapeKey & 0xFFFF) <= 16;
 	case 0x02FA: return (ShapeKey & 0xFFFF) <= 8;
@@ -254,13 +262,32 @@ static void AttachShared(UStaticMeshComponent& Mesh, int32 Slot, const TCHAR* Re
 	}
 }
 
-static bool IsMageDoorBrace(const UStaticMeshComponent& Mesh)
+bool IsMageDoorBrace(const FAcScenePlacement& Brace, const TArray<FAcScenePlacement>& Placements)
 {
-	const UWorld* World = Mesh.GetWorld();
-	if (!World) { return false; }
-	const FVector Absolute = Mesh.GetComponentLocation() + FVector(World->OriginLocation);
-	// Only this support crosses the fitted front jamb. Other placements keep their full width.
-	return Absolute.Equals(FVector(3259715.700, -3469061.600, 6798.500), 1.0);
+	if (Brace.ModelId != 0x01000AEF) { return false; }
+	// Only this support, of the four along the mage building's front, crosses the fitted front jamb. Other
+	// placements keep their full width. AC metres in the building's frame.
+	for (const FAcScenePlacement& Building : Placements)
+	{
+		if (Building.ModelId == 0x0100082E &&
+			Building.AcRot.UnrotateVector(Brace.AcPos - Building.AcPos).Equals(FVector(-2.0, -4.93, 1.99), 0.05))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool IsStructure(uint32 SetupId)
+{
+	switch (SetupId)
+	{
+	case 0x01000AEF: case 0x02000279: case 0x020003C7: case 0x0200040B: case 0x01000C20:
+	case 0x0200020E: case 0x0100081A: case 0x01000C16:
+		return true;
+	default:
+		return false;
+	}
 }
 
 void AttachStructure(UStaticMeshComponent& Mesh, uint32 SetupId)
@@ -268,7 +295,7 @@ void AttachStructure(UStaticMeshComponent& Mesh, uint32 SetupId)
 	if (SetupId == 0x01000AEF)
 	{
 		// This diagonal support uses the post oak with grain along its slope.
-		AttachShared(Mesh, Mesh.GetMaterialIndex(TEXT("surface_0x080002D2")), IsMageDoorBrace(Mesh)
+		AttachShared(Mesh, Mesh.GetMaterialIndex(TEXT("surface_0x080002D2")), Mesh.ComponentHasTag(MageDoorBraceTag)
 			? TEXT("Town/Remaster/M_MageDoorBrace") : TEXT("Town/Remaster/M_KneeBrace"));
 		return;
 	}

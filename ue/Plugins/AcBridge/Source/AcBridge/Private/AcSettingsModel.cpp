@@ -37,6 +37,7 @@ FMattekarLocalSettingsValues FMattekarLocalSettingsValues::FromSettings(
 	Values.bItemTooltipComparison = Settings.GetItemTooltipComparison();
 	Values.ExamineSpellDescriptions = Settings.GetExamineSpellDescriptions();
 	Values.bDungeonMapRevealAll = Settings.GetDungeonMapRevealAll();
+	Values.bWindowDocking = Settings.GetWindowDocking();
 	Values.bFloatingCombatTextHideSelfEvades = Settings.GetFloatingCombatTextHideSelfEvades();
 	Values.bFloatingCombatTextHideNoDamageTaken = Settings.GetFloatingCombatTextHideNoDamageTaken();
 	Values.bFloatingCombatTextHideSelfResists = Settings.GetFloatingCombatTextHideSelfResists();
@@ -49,6 +50,7 @@ FMattekarLocalSettingsValues FMattekarLocalSettingsValues::FromSettings(
 	Values.NameplateVisibility = Settings.GetNameplateVisibility();
 	Values.NameplateDistance = Settings.GetNameplateDistance();
 	Values.NameplateEstimatedEffects = Settings.GetNameplateEstimatedEffects();
+	Values.NameplateEffectIconSize = Settings.GetNameplateEffectIconSize();
 	Values.bLowHealthWarning = Settings.GetLowHealthWarning();
 	Values.LowHealthWarningThreshold = Settings.GetLowHealthWarningThreshold();
 	Values.TextScale = Settings.GetTextScale();
@@ -105,6 +107,7 @@ void FMattekarLocalSettingsValues::ApplyTo(UMattekarPlayerSettings& Settings) co
 	Settings.SetItemTooltipComparison(bItemTooltipComparison);
 	Settings.SetExamineSpellDescriptions(ExamineSpellDescriptions);
 	Settings.SetDungeonMapRevealAll(bDungeonMapRevealAll);
+	Settings.SetWindowDocking(bWindowDocking);
 	Settings.SetFloatingCombatTextHideSelfEvades(bFloatingCombatTextHideSelfEvades);
 	Settings.SetFloatingCombatTextHideNoDamageTaken(bFloatingCombatTextHideNoDamageTaken);
 	Settings.SetFloatingCombatTextHideSelfResists(bFloatingCombatTextHideSelfResists);
@@ -117,6 +120,7 @@ void FMattekarLocalSettingsValues::ApplyTo(UMattekarPlayerSettings& Settings) co
 	Settings.SetNameplateVisibility(NameplateVisibility);
 	Settings.SetNameplateDistance(NameplateDistance);
 	Settings.SetNameplateEstimatedEffects(NameplateEstimatedEffects);
+	Settings.SetNameplateEffectIconSize(NameplateEffectIconSize);
 	Settings.SetLowHealthWarning(bLowHealthWarning);
 	Settings.SetLowHealthWarningThreshold(LowHealthWarningThreshold);
 	Settings.SetTextScale(TextScale);
@@ -238,6 +242,9 @@ void FMattekarLocalSettingsValues::Validate()
 	{
 		NameplateEstimatedEffects = EAcNameplateEstimatedEffects::Off;
 	}
+	NameplateEffectIconSize = FMath::IsFinite(NameplateEffectIconSize)
+		? FMath::Clamp(NameplateEffectIconSize, MinNameplateEffectIconSize, MaxNameplateEffectIconSize)
+		: DefaultNameplateEffectIconSize;
 	LowHealthWarningThreshold = FMath::IsFinite(LowHealthWarningThreshold)
 		? FMath::Clamp(LowHealthWarningThreshold, MinLowHealthWarningThreshold, MaxLowHealthWarningThreshold)
 		: DefaultLowHealthWarningThreshold;
@@ -302,6 +309,7 @@ bool FMattekarLocalSettingsValues::Equals(
 		bItemTooltipComparison == Other.bItemTooltipComparison &&
 		ExamineSpellDescriptions == Other.ExamineSpellDescriptions &&
 		bDungeonMapRevealAll == Other.bDungeonMapRevealAll &&
+		bWindowDocking == Other.bWindowDocking &&
 		bFloatingCombatTextHideSelfEvades == Other.bFloatingCombatTextHideSelfEvades &&
 		bFloatingCombatTextHideNoDamageTaken == Other.bFloatingCombatTextHideNoDamageTaken &&
 		bFloatingCombatTextHideSelfResists == Other.bFloatingCombatTextHideSelfResists &&
@@ -314,6 +322,7 @@ bool FMattekarLocalSettingsValues::Equals(
 		NameplateVisibility == Other.NameplateVisibility &&
 		FMath::IsNearlyEqual(NameplateDistance, Other.NameplateDistance) &&
 		NameplateEstimatedEffects == Other.NameplateEstimatedEffects &&
+		FMath::IsNearlyEqual(NameplateEffectIconSize, Other.NameplateEffectIconSize) &&
 		bLowHealthWarning == Other.bLowHealthWarning &&
 		FMath::IsNearlyEqual(LowHealthWarningThreshold, Other.LowHealthWarningThreshold) &&
 		FMath::IsNearlyEqual(TextScale, Other.TextScale) &&

@@ -3,8 +3,8 @@ import_assets_terrain.build_splat_array_material): the authored water terrain-ty
 wet capillary bank rim, Beer-Lambert shallow-water see-through, archetype-matched water palette,
 and the ADR 0031 visible-owner cut against the dedicated water surface."""
 import unreal
-import precision_field
 from import_assets_materials import (
+    COASTAL_SURF_INCLUDE,
     RUNTIME_CONTENT_ROOT,
     WATER_BREEZE_FILM_HLSL,
     WATER_FRESH_DEEP_COLOR,
@@ -22,6 +22,7 @@ from import_assets_materials import (
     WATER_SWAMP_FROTH_COLOR,
     WATER_SWAMP_MAT_HLSL,
     _coverage_default_texture,
+    _shore_default_texture,
     _expr,
     build_wading_wake_node,
 )
@@ -153,6 +154,15 @@ def build_classic_water(mat, tools, wmask, base_idx, over_idx, wt_r, wt_g, base_
     water_boundary.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
     water_boundary.set_editor_property("sampler_source", unreal.SamplerSourceMode.SSM_CLAMP_WORLD_GROUP_SETTINGS)
     MEL.connect_material_expressions(water_uv_clamp, "", water_boundary, "UVs")
+    # The two local terrain slices can both be sand partway up an ocean bank.
+    # Read the dedicated sheet's water type there, reusing its texture and UVs.
+    water_shore = _expr(mat, unreal.MaterialExpressionTextureSampleParameter2D, 2040, 1560)
+    water_shore.set_editor_property("parameter_name", "WaterShoreDistance")
+    water_shore.set_editor_property("texture", unreal.load_asset(_shore_default_texture(tools)))
+    water_shore.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+    water_shore.set_editor_property("sampler_source", unreal.SamplerSourceMode.SSM_CLAMP_WORLD_GROUP_SETTINGS)
+    if not MEL.connect_material_expressions(water_uv_clamp, "", water_shore, "UVs"):
+        raise RuntimeError("failed to connect terrain shore type UVs")
     water_fade_texels = _expr(mat, unreal.MaterialExpressionScalarParameter, 2040, 1320)
     water_fade_texels.set_editor_property("parameter_name", "WaterShoreFadeTexels")
     water_fade_texels.set_editor_property("default_value", WATER_SHORE_FADE_TEXELS)
@@ -165,7 +175,10 @@ def build_classic_water(mat, tools, wmask, base_idx, over_idx, wt_r, wt_g, base_
     cov_flow_out = unreal.CustomOutput()
     cov_flow_out.set_editor_property("output_name", "FlowMask")
     cov_flow_out.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT1)
-    dedicated_fraction.set_editor_property("additional_outputs", [cov_marsh_out, cov_flow_out])
+    coast_out = unreal.CustomOutput()
+    coast_out.set_editor_property("output_name", "Coast")
+    coast_out.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+    dedicated_fraction.set_editor_property("additional_outputs", [cov_marsh_out, cov_flow_out, coast_out])
     dedicated_fraction_inputs = []
     for input_name in ("CovTex", "UV", "FadeTexels", "Owner"):
         ci = unreal.CustomInput(); ci.set_editor_property("input_name", input_name)
@@ -234,11 +247,11 @@ def build_classic_water(mat, tools, wmask, base_idx, over_idx, wt_r, wt_g, base_
                        "GroundWater", "WtR", "RoadCov", "SeaMask", "BaseType", "OverType",
                        "CovMarsh", "Flow", "WaterOwner", "AbsXY", "ClassicPalette", "ClassicStrength",
                        "HorizonScale", "WaterClock", "WaterWind", "WaterRain", "Reduced", "CamVec",
-                       "WakePush"):
+                       "WakePush", "Coverage"):
         ci = unreal.CustomInput(); ci.set_editor_property("input_name", input_name)
         sb_inputs.append(ci)
     shallow_blend.set_editor_property("inputs", sb_inputs)
-    shallow_blend.set_editor_property("include_file_paths", [precision_field.INCLUDE])
+    shallow_blend.set_editor_property("include_file_paths", [COASTAL_SURF_INCLUDE])
     shallow_blend.set_editor_property("code", f"""
 float bt = round(BaseType);
 float ot = round(OverType);
@@ -264,13 +277,16 @@ float n1 = AcWorldValueNoise2(LWCAbsXY, 240.0, 0.0);
 float n2 = AcWorldValueNoise2(LWCAbsXY, 85.0, 1.0);
 float n = n1 * 0.6 + n2 * 0.4;
 float wRaw = saturate(rawW + (n - 0.5) * 0.07 * smoothstep(0.0, 0.14, rawW) * (1.0 - smoothstep(0.78, 1.0, rawW)));
-// Capillary wet-bank discoloration rim right above the waterline (even in dry weather).
-float wetRim = smoothstep(0.012, 0.13, wRaw) * (1.0 - smoothstep(0.24, 0.42, wRaw)) * saturate(ClassicStrength);
+// Capillary wet-bank discoloration rim right above the waterline (wider wave-washed wet swash
+// sand strip on ocean beaches, compact capillary rim on inland rivers/ponds).
+float wetRimFresh = smoothstep(0.012, 0.13, wRaw) * (1.0 - smoothstep(0.24, 0.42, wRaw));
+float wetRimSea = smoothstep(0.004, 0.08, wRaw) * (1.0 - smoothstep(0.26, 0.46, wRaw));
+float wetRim = lerp(wetRimFresh, wetRimSea, sea) * saturate(ClassicStrength);
 WetBankRim = wetRim;
 // Water surface boundary starts cleanly after the wet bank rim.
 float waterSurf = smoothstep(0.18, 0.34, wRaw);
 WaterSurfaceMask = waterSurf;
-float3 dryToWetBank = A * lerp(1.0, 0.44, wetRim);
+float3 dryToWetBank = A * lerp(1.0, lerp(0.44, 0.48, sea), wetRim);
 FilmRoughAdd = 0.0;
 SwampMatOut = 0.0;
 SwampMatCover = 0.0;
@@ -283,15 +299,20 @@ SwampMatCover = 0.0;
 }}
 // Beer-Lambert shallow transmittance: use pure non-water bank slice once inside the water so
 // bright cyan retail water pixels never bleed into the submerged bed, while staying continuous
-// with authored bank materials (Holtburg turf, marsh clay) right at the waterline.
+// with authored bank materials (Holtburg turf, marsh clay, desert sand) right at the waterline.
 float bothWater = step(0.5, BaseIsWater) * step(0.5, OverIsWater);
 float3 pureBankSlice = (BaseIsWater < 0.5 && OverIsWater > 0.5) ? BaseCol : ((OverIsWater < 0.5 && BaseIsWater > 0.5) ? OverCol : A);
 float3 bedSrc = lerp(A, pureBankSlice, smoothstep(0.14, 0.40, wRaw));
 float depth01 = saturate((wRaw - 0.18) / 0.76);
-float extinction = lerp(2.8, 7.0, marsh);
-float transmittance = exp(-depth01 * extinction) * (1.0 - smoothstep(0.84, 0.98, depth01)) * (1.0 - bothWater);
-float3 bedTint = lerp(float3(0.86, 0.96, 0.92), float3(0.70, 0.66, 0.40), marsh);
-float3 bedCol = bedSrc * lerp(0.54, 0.34, depth01) * bedTint;
+float extinction = lerp(lerp(2.8, 7.0, marsh), 1.38, sea);
+float transmittance = exp(-depth01 * extinction) * (1.0 - smoothstep(0.86, 0.99, depth01)) * (1.0 - bothWater);
+float3 bedTint = lerp(lerp(float3(0.86, 0.96, 0.92), float3(0.70, 0.66, 0.40), marsh), float3(0.78, 0.98, 0.92), sea);
+float3 bedCol = bedSrc * lerp(lerp(0.54, 0.72, sea), lerp(0.34, 0.46, sea), depth01) * bedTint;
+float motion = lerp(1.0, 0.35, saturate(Reduced));
+float T = WaterClock * motion;
+float windSpeed = saturate(length(WaterWind.xy));
+float2 windDrift = WaterWind.zw;
+float rainLevel = saturate(WaterRain);
 float3 seaDeep = float3({WATER_SEA_DEEP_COLOR[0]}, {WATER_SEA_DEEP_COLOR[1]}, {WATER_SEA_DEEP_COLOR[2]});
 float3 seaShallow = float3({WATER_SEA_SHALLOW_COLOR[0]}, {WATER_SEA_SHALLOW_COLOR[1]}, {WATER_SEA_SHALLOW_COLOR[2]});
 float3 seaHoriz = float3({WATER_SEA_HORIZON_COLOR[0]}, {WATER_SEA_HORIZON_COLOR[1]}, {WATER_SEA_HORIZON_COLOR[2]});
@@ -305,14 +326,12 @@ float3 frothCol = float3({WATER_SWAMP_FROTH_COLOR[0]}, {WATER_SWAMP_FROTH_COLOR[
 float3 deepCol = lerp(lerp(freshDeep, marshDeep, marsh), seaDeep, sea);
 float3 shallowCol = lerp(lerp(freshShallow, marshShallow, marsh), seaShallow, sea);
 float3 horizCol = lerp(lerp(freshHoriz, marshHoriz, marsh), seaHoriz, sea);
-float3 waterCol = lerp(deepCol, shallowCol, (1.0 - depth01) * lerp(0.50, 0.88, marsh));
-float motion = lerp(1.0, 0.35, saturate(Reduced));
-float T = WaterClock * motion;
-float windSpeed = saturate(length(WaterWind.xy));
-float2 windDrift = WaterWind.zw;
-float rainLevel = saturate(WaterRain);
+float3 waterCol = lerp(deepCol, shallowCol, lerp((1.0 - depth01) * lerp(0.50, 0.88, marsh), lerp(0.68, 0.96, 1.0 - depth01), sea));
 """ + WATER_BREEZE_FILM_HLSL + """
 waterCol = lerp(waterCol, marshShallow * 1.15, filmPatch * marsh * 0.32);
+float coastWeight = lerp(sea, saturate(Coverage), saturate(WaterOwner));
+waterCol = AcShoalColor(waterCol, LWCAbsXY, AcBeachDistance(coastWeight),
+    smoothstep(0.10, 0.42, sea) * (1.0 - smoothstep(0.97, 1.0, coastWeight)), T, CamVec.z, HorizonScale);
 FilmRoughAdd = breezeRough;
 float fresnel = lerp(0.03, 1.0, pow(1.0 - saturate(abs(CamVec.z)), 3.5)) * lerp(1.0, 0.72, marsh);
 waterCol = lerp(waterCol, horizCol * saturate(HorizonScale), fresnel);
@@ -364,7 +383,8 @@ return outCol;
             (water_rain, "", "WaterRain"),
             (water_reduced, "", "Reduced"),
             (cam_vec, "", "CamVec"),
-            (wading_wake, "WakePush", "WakePush")):
+            (wading_wake, "WakePush", "WakePush"),
+            (dedicated_fraction, "", "Coverage")):
         if not MEL.connect_material_expressions(src, pin, shallow_blend, dst):
             raise RuntimeError(f"failed to connect terrain shallow water input {dst}")
 
@@ -402,6 +422,7 @@ return outCol;
         (shallow_blend, "SwampMatCover"),
         wading_wake,
         water_boundary,
+        water_shore,
         water_flow_valid,
         water_clock,
         water_wind,

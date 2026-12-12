@@ -11,6 +11,7 @@
 #include "AcUiWindowManager.h"
 #include "AcFrameContext.h"
 #include "AcInventoryDomain.h"
+#include "AcInventoryHelpers.h"
 #include "AcUiInventoryModel.h"
 #include "AcUiModel.h"
 #include "AcMagicDomain.h"
@@ -21,6 +22,7 @@
 #include "HAL/PlatformTime.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/Texture2D.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
@@ -415,6 +417,8 @@ void UAcActionBarDomain::Initialize(UAcBridgeSubsystem& Owner)
 	ResolvedActionBarClass = nullptr;
 	bActionBarClassResolved = false;
 	LoadedIcons.Reset();
+	SpellIconRims.Reset();
+	SpellIconRimLookup.Reset();
 	LoadedIconCandidateIdentities.Reset();
 	LoadedIconCatalogEpochs.Reset();
 	FailedIconCandidateIdentities.Reset();
@@ -444,6 +448,8 @@ void UAcActionBarDomain::Deinitialize()
 	PendingIconLoads.Reset();
 	IconStreamableManager.Reset();
 	LoadedIcons.Reset();
+	SpellIconRims.Reset();
+	SpellIconRimLookup.Reset();
 	LoadedIconCandidateIdentities.Reset();
 	LoadedIconCatalogEpochs.Reset();
 	FailedIconCandidateIdentities.Reset();
@@ -615,17 +621,14 @@ FString UAcActionBarDomain::GetResolvedActionBarClassPath() const
 	return ResolvedActionBarClass ? ResolvedActionBarClass->GetPathName() : FString();
 }
 
-UTexture2D* UAcActionBarDomain::ResolveSpellIcon(uint32 IconId, bool bReversed)
+UTexture2D* UAcActionBarDomain::ResolveSpellIcon(uint32 IconId, bool bReversed, bool* bOutReversedFill)
 {
+	if (bOutReversedFill)
+	{
+		*bOutReversedFill = false;
+	}
 	UAcAssetLibrary* Assets =
 		Subsystem != nullptr ? Subsystem->GetDomain<UAcAssetLibrary>() : nullptr;
-	// Decision 1a: a Reversed spell shows the Classic red fill under every rendition (null while it
-	// builds; the Classic plain icon in a corpus without it); the plain icon keeps the rendition plan
-	// below, as does every icon while the runtime corpus is not open.
-	if (bReversed && Assets != nullptr && Assets->IsSpellIconRuntimeReady())
-	{
-		return Assets->ResolveSpellIconTexture(IconId, true);
-	}
 	const uint8 EffectiveRendition = GetRequestedInterfaceArtRendition();
 	const bool bClassicEffective =
 		EffectiveRendition == static_cast<uint8>(EMattekarRenditionChoiceV1::Classic);
@@ -635,10 +638,13 @@ UTexture2D* UAcActionBarDomain::ResolveSpellIcon(uint32 IconId, bool bReversed)
 	// and retained fallback. At a higher effective rendition (ADR 0027 P3 Restored slice)
 	// the runtime corpus is Classic-only, so it must NOT short-circuit the rendition plan;
 	// it becomes the honest requested-constrained fallback for an icon with no higher
-	// provider and while a higher-rendition texture is still loading.
+	// provider and while a higher-rendition texture is still loading. Reversed or not, every spell takes
+	// the same gates (#7821); the runtime texture says whether it carries retail's red fill.
 	if (bClassicEffective && Assets != nullptr)
 	{
-		if (UTexture2D* Runtime = Assets->ResolveSpellIconTexture(IconId))
+		UTexture2D* Runtime = Assets->ResolveSpellIconTexture(IconId, bReversed, bOutReversedFill);
+		// A Reversed icon still building waits for its red fill rather than show the plain cooked icon.
+		if (Runtime || (bReversed && Assets->IsSpellIconRuntimeReady()))
 		{
 			return Runtime;
 		}
@@ -653,7 +659,7 @@ UTexture2D* UAcActionBarDomain::ResolveSpellIcon(uint32 IconId, bool bReversed)
 	{
 		if (!bClassicEffective && Assets != nullptr)
 		{
-			return Assets->ResolveSpellIconTexture(IconId);
+			return Assets->ResolveSpellIconTexture(IconId, bReversed, bOutReversedFill);
 		}
 		return nullptr;
 	}
@@ -681,9 +687,45 @@ UTexture2D* UAcActionBarDomain::ResolveSpellIcon(uint32 IconId, bool bReversed)
 	// than a blank slot; the resident higher-rendition texture replaces it once loaded.
 	if (!bClassicEffective && Assets != nullptr)
 	{
-		return Assets->ResolveSpellIconTexture(IconId);
+		return Assets->ResolveSpellIconTexture(IconId, bReversed, bOutReversedFill);
 	}
 	return nullptr;
+}
+
+UMaterialInterface* UAcActionBarDomain::ResolveSpellIconRim(UTexture2D& Icon, UTexture2D* Mark)
+{
+	UAcAssetLibrary* Assets = Subsystem != nullptr ? Subsystem->GetDomain<UAcAssetLibrary>() : nullptr;
+	// Retail's red fill (DidMapper 0x2500000B key 1) rides the item icon corpus, which carries the whole 0x06
+	// namespace; null until it is resident, so the icon shows without the rim for that moment.
+	UTexture2D* Fill = Assets != nullptr ? Assets->ResolveItemIconTexture(AcSpellIconArt::ReversedFillDid) : nullptr;
+	UMaterialInterface* Master = Fill != nullptr ? AcInventoryHelpers::EffectRimMaterial() : nullptr;
+	if (Master == nullptr)
+	{
+		return nullptr;
+	}
+	TObjectPtr<UMaterialInstanceDynamic>& Rim = SpellIconRimLookup.FindOrAdd({FObjectKey(&Icon), FObjectKey(Mark)});
+	if (Rim == nullptr || Rim->Parent != Master)
+	{
+		Rim = UMaterialInstanceDynamic::Create(Master, this);
+		if (Rim == nullptr)
+		{
+			return nullptr;
+		}
+		SpellIconRims.Add(Rim);
+		Rim->SetTextureParameterValue(TEXT("BaseArt"), &Icon);
+		if (Mark)
+		{
+			// The corner mark sits over the icon: the rim leaves out the art under it, so no red rings the mark.
+			Rim->SetTextureParameterValue(TEXT("Mask"), Mark);
+			Rim->SetScalarParameterValue(TEXT("UseMask"), 1.0f);
+		}
+		// Drawn ReversedRimScale times the icon's size, centred on it (FAcUiItemArt::EffectScale): the
+		// material maps its quad back onto the icon, so the rim has room past the icon's edge.
+		Rim->SetScalarParameterValue(TEXT("Expand"), AcSpellIconArt::ReversedRimScale);
+		Rim->SetScalarParameterValue(TEXT("RimWidth"), AcSpellIconArt::ReversedRimWidth);
+	}
+	Rim->SetTextureParameterValue(TEXT("EffectColor"), Fill);
+	return Rim;
 }
 
 UTexture2D* UAcActionBarDomain::ResolveSpellChrome(uint32 Did)
@@ -707,8 +749,9 @@ FAcUiItemArt UAcActionBarDomain::SpellArt(int64 IconId, int32 ScarabLevel, int32
 		return FAcUiItemArt();
 	}
 	return AcSpellIconArt::SpellArt(static_cast<uint32>(IconId), ScarabLevel, static_cast<uint32>(Bitfield),
-		[this](uint32 Did, bool bReversed) { return ResolveSpellIcon(Did, bReversed); },
-		[this](uint32 Did) { return ResolveSpellChrome(Did); });
+		[this](uint32 Did, bool bReversed, bool& bOutReversedFill) { return ResolveSpellIcon(Did, bReversed, &bOutReversedFill); },
+		[this](uint32 Did) { return ResolveSpellChrome(Did); },
+		[this](UTexture2D& Icon, UTexture2D* Mark) { return ResolveSpellIconRim(Icon, Mark); });
 }
 
 FAcUiItemArt UAcActionBarDomain::EndowmentArt(const FAcUiSpellEndowment& Endowment)

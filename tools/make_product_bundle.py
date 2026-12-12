@@ -582,7 +582,7 @@ def _set_aside_held_outputs(output: str) -> None:
                       f"{os.path.basename(aside)}")
 
 
-def _copy_decal_host(repo: str, game: str) -> None:
+def _copy_decal_host(repo: str, game: str, copy_file=shutil.copy2) -> None:
     source = os.path.join(repo, DECAL_HOST_OUTPUT)
     missing = [name for name in DECAL_HOST_FILES if not os.path.isfile(os.path.join(source, name))]
     if missing:
@@ -590,7 +590,7 @@ def _copy_decal_host(repo: str, game: str) -> None:
     for name in DECAL_HOST_FILES:
         target = os.path.join(game, DECAL_HOST_DIR, name)
         os.makedirs(os.path.dirname(target), exist_ok=True)
-        shutil.copy2(os.path.join(source, name), target)
+        copy_file(Path(source) / name, Path(target))
 
 
 def shipped_plugins(receipt_path: str) -> dict:

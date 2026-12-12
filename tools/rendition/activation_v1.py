@@ -420,9 +420,9 @@ def _referenced_content_ids(root: Path, active: active_record.ActivePackRecord,
 
 def _remove_entry(path: Path) -> None:
     if _is_ordinary_directory(path):
-        shutil.rmtree(path)
+        remove_tree(path)
     else:
-        path.unlink()
+        remove_name(path)
 
 
 def _retire_locked(root: Path, active: active_record.ActivePackRecord,
@@ -546,10 +546,10 @@ def _clear_root_locked(root: Path) -> None:
     entries = [entry for entry in root.iterdir() if entry.name != LOCK_NAME]
     for entry in entries:
         if not _is_ordinary_directory(entry):
-            entry.unlink()
+            remove_name(entry)
     for entry in entries:
         if _is_ordinary_directory(entry):
-            shutil.rmtree(entry)
+            remove_tree(entry)
 
 
 def _remove_stale_staging_locked(root: Path) -> None:
@@ -574,9 +574,9 @@ def _remove_stale_staging_locked(root: Path) -> None:
     for entry in entries:
         try:
             if _is_ordinary_directory(entry):
-                shutil.rmtree(entry)
+                remove_tree(entry)
             else:
-                entry.unlink()
+                remove_name(entry)
         except OSError as exc:
             _report(f"cannot remove stale {STAGING_NAME}/{entry.name} ({exc}); "
                     "left for the next activation")
@@ -714,6 +714,63 @@ def _seal(path: Path) -> None:
     path.chmod(mode & ~(stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH))
 
 
+# Wine keeps the seal's DACL as Unix mode bits, so under Proton a sealed file -- every name of it,
+# the export cache's included -- reports the read-only attribute, and Wine (like Windows) refuses
+# to rename over or delete a read-only name (#7802). The helpers below replace or remove such a
+# name by clearing the attribute first. That lifts the Wine seal on the file's other names too;
+# nothing rewrites those in place (every writer replaces a name), and the next activation seals
+# what it stages again. On Windows the seal is the DACL, which clearing the attribute leaves.
+_READ_ONLY_ATTRIBUTE = getattr(stat, "FILE_ATTRIBUTE_READONLY", 0x1)
+
+
+def _clear_read_only_if_set(path) -> bool:
+    """Clear ``path``'s read-only attribute; whether it had one (never true off Windows)."""
+    try:
+        metadata = os.lstat(path)
+    except OSError:
+        return False
+    attributes = getattr(metadata, "st_file_attributes", 0)
+    reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+    # os.chmod follows a link (3.12 has no follow_symlinks on Windows): never touch its target.
+    if not attributes & _READ_ONLY_ATTRIBUTE or stat.S_ISLNK(metadata.st_mode) or attributes & reparse_flag:
+        return False
+    os.chmod(path, stat.S_IREAD | stat.S_IWRITE)  # on Windows this sets only the attribute
+    return True
+
+
+def replace_name(source, destination) -> None:
+    """``os.replace``, also over a read-only destination name (a sealed file under Wine)."""
+    try:
+        os.replace(source, destination)
+    except PermissionError:
+        if not _clear_read_only_if_set(destination):
+            raise
+        os.replace(source, destination)
+
+
+def remove_name(path, *, missing_ok: bool = False) -> None:
+    """Unlink one name, also a read-only one (a sealed file under Wine)."""
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        if not missing_ok:
+            raise
+    except PermissionError:
+        if not _clear_read_only_if_set(path):
+            raise
+        os.unlink(path)
+
+
+def remove_tree(path) -> None:
+    """``shutil.rmtree``, also removing read-only files (sealed files under Wine)."""
+    def retry_read_only(function, failed, error):
+        if function in (os.unlink, os.remove) and _clear_read_only_if_set(failed):
+            function(failed)
+        else:
+            raise error
+    shutil.rmtree(path, onexc=retry_read_only)
+
+
 def _link_sealed(source: Path, destination: Path) -> bool:
     """Stage ``destination`` as a sealed hard link to ``source``.
 
@@ -730,7 +787,7 @@ def _link_sealed(source: Path, destination: Path) -> bool:
             _flush_file(destination)
         _seal(destination)
     except OSError:
-        destination.unlink()
+        remove_name(destination)
         return False
     return True
 
@@ -873,7 +930,7 @@ def activate(local_root: Path, complete_record: install_record.InstallRecord,
             _safe_existing(root, f"{SETS_NAME}/{content_id}")
             if not final_set.is_dir():
                 _raise("existing content-id path is not an immutable directory")
-            shutil.rmtree(final_set)
+            remove_tree(final_set)
         staging_parent = _ensure_directory(root, STAGING_NAME)
         staging = staging_parent / uuid.uuid4().hex
         staging.mkdir()
@@ -901,7 +958,7 @@ def activate(local_root: Path, complete_record: install_record.InstallRecord,
             _replace_write_through(staging, final_set)
         finally:
             if staging.exists():
-                shutil.rmtree(staging)
+                remove_tree(staging)
 
         current_snapshot = (root / ACTIVE_NAME).read_bytes() if (root / ACTIVE_NAME).is_file() else None
         if current_snapshot != active_snapshot:

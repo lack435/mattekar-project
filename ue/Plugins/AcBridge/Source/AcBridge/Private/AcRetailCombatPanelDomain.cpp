@@ -1,7 +1,6 @@
 #include "AcRetailCombatPanelDomain.h"
 
 #include "AcActionBarDomain.h"
-#include "AcAssetLibrary.h"
 #include "AcBridgeSubsystem.h"
 #include "AcCharacterDomain.h"
 #include "AcCharacterModel.h"
@@ -22,7 +21,6 @@
 #include "AcRetailWindowSurface.h"
 #include "AcSettingsDomain.h"
 #include "AcSpellDragOperation.h"
-#include "AcSpellIconArt.h"
 #include "AcTargetedUseDomain.h"
 #include "AcUiInventoryModel.h"
 #include "AcUiModel.h"
@@ -754,13 +752,10 @@ UDragDropOperation* UAcRetailCombatPanelDomain::BeginFavoriteDrag(uint32 ListId,
 	const UWorld* World = Subsystem->GetWorld();
 	const bool bOriginalView = AcHudVisibility::IsOriginalViewPresented(World);
 	FAcUiItemArt Art{};
-	if (UAcAssetLibrary* Assets = Subsystem->GetDomain<UAcAssetLibrary>(); Assets && bHasIcon && !bOriginalView)
+	// The spell bar's own art, so the drag follows the rendition as every spell surface does (#7821).
+	if (UAcActionBarDomain* ActionBar = Subsystem->GetDomain<UAcActionBarDomain>(); ActionBar && bHasIcon && !bOriginalView)
 	{
-		Art = AcSpellIconArt::SpellArt(static_cast<uint32>(Spell.IconId), Spell.IconPowerLevel,
-			static_cast<uint32>(Spell.Bitfield), [Assets](uint32 Did, bool bReversed)
-			{
-				return bReversed ? Assets->ResolveSpellIconTexture(Did, true) : Assets->ResolveSpellChromeTexture(Did);
-			}, [Assets](uint32 Did) { return Assets->ResolveSpellChromeTexture(Did); });
+		Art = ActionBar->SpellArt(Spell.IconId, Spell.IconPowerLevel, Spell.Bitfield);
 	}
 	UAcSpellDragOperation* Drag = AcSpellDrag::MakeOperation(*this, World, SpellId,
 		Spell.IconId, Spell.IconPowerLevel, Spell.Name, Art);

@@ -107,14 +107,14 @@ class LooseRootTidyTests(unittest.TestCase):
     def test_a_removal_failure_is_reported_and_the_rest_continue(self):
         _touch(self.root / "landblock_envcell_sweep.bin")
         _touch(self.root / "landblock_olthoi_wide_rooms.bin")
-        real_unlink = Path.unlink
+        real_unlink = os.unlink
 
         def unlink(path, *args, **kwargs):
-            if path.name == "landblock_envcell_sweep.bin":
+            if Path(path).name == "landblock_envcell_sweep.bin":
                 raise PermissionError("held open")
             return real_unlink(path, *args, **kwargs)
 
-        with mock.patch.object(Path, "unlink", unlink):
+        with mock.patch.object(activation.os, "unlink", unlink):
             output = self.tidy()
         self.assertIn("could not remove retired landblock_envcell_sweep.bin", output)
         self.assertFalse((self.root / "landblock_olthoi_wide_rooms.bin").exists())

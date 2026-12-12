@@ -6,6 +6,7 @@
 
 class FSlateTextLayout;
 class SAcChatLineHighlight;
+class SAcChatLineTimestampText;
 
 /**
  * One line of Chat's log (ADR 0046 P3-27c): a text block that also shows a selection (a range of its
@@ -42,6 +43,12 @@ public:
 	/** Every link's row rectangles, in Geometry's local space (what the underline paints along their bottoms). */
 	void GetLinkRects(const FGeometry& Geometry, TArray<FSlateRect>& OutRects) const;
 
+	/** #7805: the line's first Length characters are its timestamp, drawn muted (0: none). */
+	void SetTimestampLength(int32 Length);
+	int32 GetTimestampLength() const { return TimestampLength; }
+	/** The timestamp's rectangle on its first row, in Geometry's local space; false with none. */
+	bool GetTimestampRect(const FGeometry& Geometry, FSlateRect& OutRect) const;
+
 	void ReleaseSlateResources(bool bReleaseChildren) override;
 
 protected:
@@ -56,10 +63,12 @@ private:
 	void AddRangeRects(const FSlateTextLayout& Laid, int32 Begin, int32 End, TArray<FSlateRect>& OutRects) const;
 
 	TArray<TPair<int32, int32>> LinkRanges;
+	int32 TimestampLength = 0;
 	int32 SelectionBegin = 0;
 	int32 SelectionEnd = 0;
 	bool bSelectionBreak = false;
 	TSharedPtr<SAcChatLineHighlight> Highlight;
+	TSharedPtr<SAcChatLineTimestampText> TimestampText;
 	mutable TSharedPtr<FSlateTextLayout> Layout;
 	/** What Layout was built from (LayOut rebuilds when any differs). */
 	mutable FString LayoutText;

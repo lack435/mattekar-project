@@ -7,6 +7,7 @@
 #include "AcRuntimeContentCacheMeshRep.h"
 #include "AcAssetLibraryTypes.h"
 #include "AcIconResolver.h"
+#include "AcSpellIconArt.h"
 #include "AcPaletteResolver.h"
 #include "AcPortalAssetResolver.h"
 #include "AcSetupMeshResolver.h"
@@ -361,28 +362,21 @@ uint64 UAcAssetLibrary::GetRuntimeSpellIconResidencyGeneration() const
 {
 	return (SpellIconResolver ? SpellIconResolver->GetResidencyGeneration() : 0) +
 		(RestoredTextureResolver ? RestoredTextureResolver->GetResidencyGeneration() : 0) +
+		// A Reversed spell's rim colour is retail's red fill from the item corpus (#7821): moves once it lands.
+		(ItemIconResolver && ItemIconResolver->FindResidentTexture(AcSpellIconArt::ReversedFillDid) ? 1 : 0) +
 		// Magic polls this signal without an action-bar transition participant. A
 		// warm Classic/Restored switch must refresh even when no texture is built.
 		(RenditionSubsystem ? static_cast<uint64>(RenditionSubsystem->GetStatusSnapshotRef().CommittedGeneration) : 0);
 }
 
-UTexture2D* UAcAssetLibrary::ResolveSpellIconTexture(uint32 IconDid, bool bReversed)
+UTexture2D* UAcAssetLibrary::ResolveSpellIconTexture(uint32 IconDid, bool bReversed, bool* bOutReversedFill)
 {
-	if (bReversed && SpellIconResolver != nullptr && SpellIconResolver->IsRuntimeReady())
+	if (bOutReversedFill)
 	{
-		if (UTexture2D* Reversed = SpellIconResolver->ResolveTextureVariant(IconDid, 1))
-		{
-			return Reversed;
-		}
-		if (SpellIconResolver->IsVariantPending(IconDid, 1))
-		{
-			return nullptr;
-		}
-		// A corpus from before the Reversed fill (S1) has no variant 1: the Classic plain icon, never a
-		// higher rendition's (decision 1a keeps a Reversed spell Classic).
-		return SpellIconResolver->ResolveTexture(IconDid);
+		*bOutReversedFill = false;
 	}
-	// Magic's spell list consumes this direct route as well as the action bar.
+	// Magic's spell list consumes this direct route as well as the action bar. Every spell, Reversed or
+	// not, takes the requested rendition's Restored icon first (#7821).
 	FMattekarRenditionAssetResolution Resolution;
 	EMattekarRenditionChoiceV1 Requested = EMattekarRenditionChoiceV1::Classic;
 	if (RenditionSubsystem)
@@ -397,6 +391,22 @@ UTexture2D* UAcAssetLibrary::ResolveSpellIconTexture(uint32 IconDid, bool bRever
 		IsRuntimeRestoredTexture(Resolution, IconDid, 1))
 	{
 		if (UTexture2D* Restored = ResolveRestoredTexture(IconDid, 1)) { return Restored; }
+	}
+	if (bReversed && SpellIconResolver != nullptr && SpellIconResolver->IsRuntimeReady())
+	{
+		if (UTexture2D* Reversed = SpellIconResolver->ResolveTextureVariant(IconDid, 1))
+		{
+			if (bOutReversedFill)
+			{
+				*bOutReversedFill = true;
+			}
+			return Reversed;
+		}
+		if (SpellIconResolver->IsVariantPending(IconDid, 1))
+		{
+			return nullptr;
+		}
+		// A corpus from before the Reversed fill (S1) has no variant 1: the plain icon, drawn with the rim.
 	}
 	return SpellIconResolver != nullptr ? SpellIconResolver->ResolveTexture(IconDid) : nullptr;
 }

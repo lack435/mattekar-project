@@ -6,6 +6,7 @@
 #include "AcHoltburgDoorComponent.h"
 #include "AcHoltburgPresentationComponent.h"
 #include "AcTownDecorationAssets.h"
+#include "AcWorldStreamerTypes.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StaticMesh.h"
@@ -118,8 +119,24 @@ bool FAcSharedBuildingTest::RunTest(const FString&)
 		TestTrue(TEXT("Doorway finish retains original geometry"), Source->GetStaticMesh() == Original);
 		TestEqual(TEXT("Doorway finish retains native collision"), Source->GetCollisionEnabled(), ECollisionEnabled::QueryOnly);
 	}
-	const FVector BracePlacement(3259715.700, -3469061.600, 6798.500);
-	for (const FVector& Offset : {FVector::ZeroVector, FVector(1000, 0, 0)})
+	// The mage building's front braces, at Holtburg's yaw: only the one by the door is the door brace (#7845).
+	FAcScenePlacement Mage;
+	Mage.ModelId = 0x0100082E;
+	Mage.AcPos = FVector(154.057, 132.7, 66.0);
+	Mage.AcRot = FQuat(0, 0, 0.381878, -0.924213);
+	const TArray<FAcScenePlacement> Placements{Mage};
+	for (const FVector& Along : {FVector(-2.0, -4.93, 1.99), FVector(1.99, -4.93, 1.99)})
+	{
+		FAcScenePlacement Brace;
+		Brace.ModelId = 0x01000AEF;
+		Brace.AcPos = Mage.AcPos + Mage.AcRot.RotateVector(Along);
+		TestEqual(TEXT("The door brace is found by its place at the mage building"),
+			AcHoltburgInteriors::IsMageDoorBrace(Brace, Placements), Along.X == -2.0);
+		Brace.AcPos += FVector(500, 0, 0);
+		TestFalse(TEXT("A brace away from any mage building is not the door brace"),
+			AcHoltburgInteriors::IsMageDoorBrace(Brace, Placements));
+	}
+	for (const bool bDoorBrace : {true, false})
 	{
 		AActor* Actor = World->SpawnActor<AActor>();
 		UStaticMeshComponent* Source = NewObject<UStaticMeshComponent>(Actor);
@@ -127,7 +144,7 @@ bool FAcSharedBuildingTest::RunTest(const FString&)
 		UStaticMesh* Original = NewObject<UStaticMesh>(Source);
 		Original->GetStaticMaterials().Add(FStaticMaterial(UMaterial::GetDefaultMaterial(MD_Surface), TEXT("surface_0x080002D2")));
 		Source->SetStaticMesh(Original);
-		Source->SetWorldLocation(BracePlacement + Offset - FVector(World->OriginLocation));
+		if (bDoorBrace) { Source->ComponentTags.Add(AcHoltburgInteriors::MageDoorBraceTag); }
 		Source->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 		Source->RegisterComponent();
 		AcHoltburgInteriors::AttachStructure(*Source, 0x01000AEF);
@@ -135,7 +152,7 @@ bool FAcSharedBuildingTest::RunTest(const FString&)
 		if (TestNotNull(TEXT("Brace has its native presentation owner"), Owner))
 		{
 			Owner->Present(true);
-			const FName Expected(Offset.IsZero() ? TEXT("M_MageDoorBrace") : TEXT("M_KneeBrace"));
+			const FName Expected(bDoorBrace ? TEXT("M_MageDoorBrace") : TEXT("M_KneeBrace"));
 			TestEqual(TEXT("Only the front-door placement is shaved"), Source->GetMaterial(0)->GetMaterial()->GetFName(), Expected);
 		}
 		TestTrue(TEXT("Brace retains the native mesh"), Source->GetStaticMesh() == Original);

@@ -18,6 +18,7 @@ from material_graph_edit import clear_expressions
 # under CONTENT_ROOT and are supplied by the cookless Local install instead.
 CONTENT_ROOT = "/Game/AcAssets"
 RUNTIME_CONTENT_ROOT = "/Game/Mattekar/RuntimeContent"
+COASTAL_SURF_INCLUDE = "/Plugin/AcBridge/Private/AcCoastalSurf.ush"
 
 # The outputs the generators connect. Keep this a fixed list: GetMaterialPropertyInputNode
 # dereferences null for enum entries outside the standard property set (MP_MAX and friends),
@@ -39,54 +40,18 @@ _CLEARABLE_MATERIAL_OUTPUTS = (
 # off, no function bound) take the palette unscaled.
 WATER_MF_DEEP_COLOR_FACTOR = 0.5
 
-# Issue #1119 round 4 (user verdict: "looks more like milk moving on the river"): a soft
-# smooth-alpha white blend reads as milk, not foam. Fine BUBBLE texture -- two octaves of
-# world-anchored value noise with 20 cm and 7.7 cm cells, drifting slowly -- sharpened into a lacy
-# mask `Lace` in [0, 1] that punches bubble-scale holes in the foam so it reads as ragged froth with
-# a crisp edge instead of a solid milky wash. The host custom node feeds `AbsXY` a large-world
-# position (precision_field) and includes precision_field.INCLUDE: these cells are far finer than
-# a float absolute position resolves far from the origin (#3975). Expects `T`; leaves `Lace`.
-WATER_FOAM_BUBBLE_HLSL = """
-float FoamB = 0.0;
-{
-    float CellsCm[2] = { 20.0, 7.6923 };
-    float Wt[2] = { 0.6, 0.4 };
-    [unroll]
-    for (int J = 0; J < 2; ++J)
-    {
-        FoamB += Wt[J] * AcWorldValueNoise2(LWCAbsXY, CellsCm[J], T * 0.015 * float2(0.7, -0.3), J + 2.0);
-    }
-}
-float Lace = lerp(0.25, 1.0, smoothstep(0.30, 0.74, FoamB));
-"""
-
-# Issue #1119: the foam patch break-up shared by both foam owners (the dedicated surface and the
-# terrain splat's classic-water path) so a shore that changes owner keeps one texture. Two octaves
-# of world-anchored value noise (~2.5 m and ~0.9 m), taken exactly from the host's large-world
-# `AbsXY` (see WATER_FOAM_BUBBLE_HLSL); leaves `Noise` in [0, 1]. A smooth band alone read as a
-# solid painted stripe (#1102 round 2).
-WATER_FOAM_NOISE_HLSL = """
-float Noise = 0.0;
-{
-    float CellsCm[2] = { 250.0, 90.909 };
-    float Weights[2] = { 0.6, 0.4 };
-    [unroll]
-    for (int I = 0; I < 2; ++I)
-    {
-        Noise += Weights[I] * AcWorldValueNoise2(LWCAbsXY, CellsCm[I], I);
-    }
-}
-"""
-
-# Foam whitening colour, both owners. A bright near-white (issue #1119 round 4: the old blue-grey
-# 0.8 read milky); true bubble structure comes from WATER_FOAM_BUBBLE_HLSL, not the colour.
+# Shared whitening colour for the swash and offshore caps. AcSeaFoamSheet supplies the lace.
 WATER_FOAM_COLOR = (0.92, 0.94, 0.96)
 
-# Issue #7686 holistic water palettes (linear RGB), shared between M_AcWaterSurface and
+# Issue #7686 / #7768 holistic water palettes (linear RGB), shared between M_AcWaterSurface and
 # M_AcTerrainSplat so the dedicated surface and classic/fringe water blend seamlessly.
-WATER_SEA_DEEP_COLOR = (0.006, 0.025, 0.038)
-WATER_SEA_SHALLOW_COLOR = (0.012, 0.044, 0.050)
-WATER_SEA_HORIZON_COLOR = (0.018, 0.036, 0.050)
+WATER_SEA_DEEP_COLOR = (0.005, 0.024, 0.045)
+WATER_SEA_SHALLOW_COLOR = (0.010, 0.058, 0.058)
+WATER_SEA_HORIZON_COLOR = (0.020, 0.046, 0.068)
+# Issue #7768: foreboding midnight-indigo abyssal trench color marking impassable all-water blocks
+# and subtle backlit emerald-teal subsurface scatter tint for raised ocean wave crests.
+WATER_SEA_ABYSS_COLOR = (0.0012, 0.0042, 0.014)
+WATER_SEA_CREST_SSS_COLOR = (0.0035, 0.024, 0.024)
 WATER_FRESH_DEEP_COLOR = (0.005, 0.014, 0.016)
 WATER_FRESH_SHALLOW_COLOR = (0.011, 0.020, 0.014)
 WATER_FRESH_HORIZON_COLOR = (0.008, 0.014, 0.016)
@@ -298,6 +263,55 @@ float2 freshSlope = float2(0.0, 0.0);
 }
 """
 
+# Issue #7768: shared multi-scale ocean chop and capillary micro-wavelets evaluated identically on
+# M_AcWaterSurface and M_AcTerrainSplat (zero flat-vs-rippled coastal seam) so oceans stay crisp
+# from open sea all the way to wet beach sand and scale dramatically from calm breeze to hurricane
+# storms. Zero ALU cost on freshwater, rivers, and swamps via [branch] on seaGate.
+# Expects LWCAbsXY, T, Wind, seaGate, seaAbyss; leaves float2 seaChopSlope.
+WATER_OCEAN_CHOP_HLSL = """
+float2 seaChopSlope = float2(0.0, 0.0);
+[branch] if (seaGate > 0.01)
+{
+    float owLen = length(Wind.xy);
+    float owSpd = saturate(owLen);
+    float owBoost = smoothstep(0.25, 1.0, owSpd);
+    float owGale = owBoost * owBoost;
+    float2 odMain = Wind.zw + float2(T * 0.14, T * 0.06);
+    float2 odPerp = float2(-odMain.y, odMain.x);
+    // Medium coastal & open-sea rolling chop (~360 cm cells)
+    float2 co1 = -(odMain * 0.115 + odPerp * 0.045);
+    float c10 = AcWorldValueNoise2(LWCAbsXY, 360.0, co1, 21.0);
+    float c1x = AcWorldValueNoise2(LWCAbsXY, 360.0, co1 + float2(0.18, 0.0), 21.0);
+    float c1y = AcWorldValueNoise2(LWCAbsXY, 360.0, co1 + float2(0.0, 0.18), 21.0);
+    float2 cg1 = float2(c1x - c10, c1y - c10) * (1.0 / 0.18);
+    // Cross-angled facet chop (~145 cm cells) breaking up parallel sine bands
+    float2 co2 = -(odMain * 0.175 - odPerp * 0.115);
+    float c20 = AcWorldValueNoise2(LWCAbsXY, 145.0, co2, 22.0);
+    float c2x = AcWorldValueNoise2(LWCAbsXY, 145.0, co2 + float2(0.18, 0.0), 22.0);
+    float c2y = AcWorldValueNoise2(LWCAbsXY, 145.0, co2 + float2(0.0, 0.18), 22.0);
+    float2 cg2 = float2(c2x - c20, c2y - c20) * (1.0 / 0.18);
+    // Crisp wind ripples (~54 cm cells)
+    float2 co3 = -(odMain * 0.285 + odPerp * 0.105);
+    float c30 = AcWorldValueNoise2(LWCAbsXY, 54.0, co3, 23.0);
+    float c3x = AcWorldValueNoise2(LWCAbsXY, 54.0, co3 + float2(0.20, 0.0), 23.0);
+    float c3y = AcWorldValueNoise2(LWCAbsXY, 54.0, co3 + float2(0.0, 0.20), 23.0);
+    float2 cg3 = float2(c3x - c30, c3y - c30) * (1.0 / 0.20);
+    // Fine sunlit capillary sparkle micro-wavelets (~24 cm cells) shattering specular highlights
+    float2 co4 = -(odMain * 0.410 - odPerp * 0.210);
+    float c40 = AcWorldValueNoise2(LWCAbsXY, 24.0, co4, 55.0);
+    float c4x = AcWorldValueNoise2(LWCAbsXY, 24.0, co4 + float2(0.22, 0.0), 55.0);
+    float c4y = AcWorldValueNoise2(LWCAbsXY, 24.0, co4 + float2(0.0, 0.22), 55.0);
+    float2 cg4 = float2(c4x - c40, c4y - c40) * (1.0 / 0.22);
+    float oGust = lerp(0.65, 1.45, AcWorldValueNoise2(LWCAbsXY, 1100.0, -odMain * 0.025, 24.0));
+    float abyssEnergy = 1.0 + 0.20 * saturate(seaAbyss);
+    float oa1 = lerp(0.185, 0.440, owBoost) + 0.160 * owGale;
+    float oa2 = lerp(0.140, 0.340, owBoost) + 0.125 * owGale;
+    float oa3 = lerp(0.088, 0.225, owBoost) + 0.085 * owGale;
+    float oa4 = lerp(0.052, 0.140, owBoost) + 0.055 * owGale;
+    seaChopSlope = (cg1 * oa1 + cg2 * oa2 + cg3 * oa3 + cg4 * oa4) * oGust * abyssEnergy;
+}
+"""
+
 # Shared LWC-exact 2-layer procedural raindrop impact ripples for both M_AcWaterSurface and
 # M_AcTerrainSplat. Zero cost when dry; scales drop density and ripple slope smoothly from light
 # drizzle to heavy storm downpour with zero grid seams. Expects LWCAbsXY, T, rainLevel; leaves
@@ -379,33 +393,32 @@ T *= saturate(min(Margin.x, Margin.y) / max(FadeTexels * 0.5, 1e-3));
 float C = 0.0;
 float M = 0.0;
 float F = 0.0;
+float2 Slope = 0.0;
 [unroll] for (int i = 0; i < 4; ++i)
 {
     float2 O = float2((i & 1) ? T.x : -T.x, (i & 2) ? T.y : -T.y);
-    float4 S = Texture2DSample(CovTex, CovTexSampler, saturate(UV + O));
-    C += S.r * S.g;
+    float4 S = Texture2DSampleLevel(CovTex, CovTexSampler, saturate(UV + O), 0);
+    float Wet = S.r * S.g;
+    C += Wet;
+    // Land is down the coverage gradient. Texture rows run opposite UE Y.
+    Slope += Wet * float2((i & 1) ? -1.0 : 1.0, (i & 2) ? 1.0 : -1.0);
     M += S.b;
     F += S.a;
 }
 MarshTint = saturate(M * 0.25 * Owner);
 FlowMask = saturate(F * 0.25 * Owner);
-return saturate(C * 0.25 * Owner);
+float Amount = saturate(C * 0.25 * Owner);
+Coast = float3(Amount, Slope * Owner);
+return Amount;
 """
 
 # ADR 0031 P2 / ADR 0041 s5 / issue #1102: the dedicated-water shoreline transaction.
-# The ownership texture (R = coverage, G = validity, bilinear, ~1.5 m texels) used to be resolved
-# per pixel to exactly ONE owner by a static world-anchored hash shared by both consumers, and the
-# dedicated tiles end on texel boundaries -- so the shoreline was a hard texel staircase. Retail's
-# shore is the water TEXTURE cross-fading over the bank. The transaction is now:
-#   * both owners evaluate the SAME blurred, validity-gated coverage C (WATER_SHORE_COVERAGE_HLSL:
-#     4 taps at +-WaterShoreFadeTexels/2 texels, so the fade spans ~2 m instead of one texel);
-#   * the dedicated surface sits WaterShoreRaiseCm ABOVE the classic water plane and keeps pixels
-#     through a temporal, TAA/TSR-resolved dither at Opacity = smoothstep(0.5, 0.95, C): zero on
-#     the tile edge (C = 0.5 is the bilinear half-way contour, where the geometry ends), fully
-#     opaque well inside -- so the water thins over the bank and the bank reads through;
-#   * the terrain cut is a HARD threshold C > WATER_SHORE_CORE_CUT, strictly inside the water's
-#     fully opaque region, so discarded terrain can never show through thinning water; in the
-#     fringe the terrain draws its own classic-water/bank splat blend under the raised surface.
+# Both materials gather the same validity-weighted coverage and landward
+# gradient. Ocean water takes over at 0.735, fresh water at 0.965. The
+# terrain cut remains farther out at 0.97 so there is never an uncovered
+# strip, even at a wave trough. The ocean tapers its displacement near the
+# cut and uses the terrain's shore coordinates there. The flat bank then
+# carries the same wash up the sand. No temporal mixing of the two planes.
 #   * (issue #1118) a wave trough never takes the surface below terrain that still exists. The
 #     WPO stage floors the trough at -0.8 * WaterShoreRaiseCm unless the vertex is CONSERVATIVELY
 #     interior: every ownership texel across +-1 mesh cell (the whole footprint of every triangle
@@ -422,17 +435,6 @@ return saturate(C * 0.25 * Owner);
 #     blurred C > WATER_SHORE_CORE_CUT, which coverage 1 across the footprint implies), except
 #     a steep texel the flatness gate kept -- which is land above the plane. Mean surface height
 #     is unchanged (no lift), so the waterline on a wading character is the recipe's.
-#   * (issue #1119) shore foam has ONE owner per shoreline. The dedicated surface keeps its band
-#     just inside the opaque contour (Cw 0.92..0.995, never in the dithered fringe), but only where
-#     the runtime land-proximity plane (WaterShoreDistance.G, built from the terrain types) says
-#     the edge is a real shore -- an edge that ends inside a body (classic water beyond it) gets
-#     no foam, so the band no longer stops at an arbitrary line mid-body. Classic terrain water
-#     (the sea and standing-water types, the only water most coasts have) gets its own foam term
-#     in M_AcTerrainSplat from the same world-anchored shoreline mask the weather function uses,
-#     broken up by the same noise (WATER_FOAM_NOISE_HLSL), and suppressed within reach of a
-#     dedicated tile (blurred C > ~0) so it can never sit under the thinning water.
-# Opacity 0 always discards and 1 always keeps (InterleavedGradientNoise is in [0, 1)), which
-# preserves the NaN-safety of the #1048 fix; the engine DitherTemporalAA stays banned.
 WATER_SHORE_FADE_TEXELS = 2.5
 
 TerrainBaker_RoadType = 0x20

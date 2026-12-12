@@ -114,9 +114,10 @@ FReply UAcHudPanel::NativeOnMouseButtonUp(
 				WindowManager->RecordPanelSize(GetHudPanelId(), DockOwnSize);
 			}
 		}
-		else if (bLayoutInteractionMoved && bWasResize && IsUnplacedDockGuest())
+		else if (bLayoutInteractionMoved && bWasResize && (IsUnplacedDockGuest() || bFreedFromDock))
 		{
-			// So is the resize of a contextual window the player has not dragged away: a size, not a place.
+			// So is the resize of a contextual window the player has not dragged away (nor one its host's drag left
+			// in place with Window Docking off, a place for this session only): a size, not a place.
 			if (WindowManager != nullptr && GetResizableSize(Resized))
 			{
 				WindowManager->RecordPanelSize(GetHudPanelId(), Resized);
@@ -147,7 +148,9 @@ FReply UAcHudPanel::NativeOnMouseButtonUp(
 		}
 		else if (bLayoutInteractionMoved)
 		{
-			// A contextual window's title drag places it away from its host: saved with `detached`.
+			// A contextual window's title drag places it away from its host: saved with `detached`. Released, a
+			// title drag makes the place the player's, so a window its host's drag left in place is free of that now.
+			bFreedFromDock = bFreedFromDock && bWasResize;
 			PersistLayout(!bWasResize && bGuest);
 		}
 		else
@@ -502,6 +505,12 @@ bool UAcHudPanel::HasLayoutInteractionMoved(const FVector2D& ScreenPosition)
 		}
 	}
 	PlacementOrigin = EAcHudPlacementOrigin::Player;
+	UAcUiWindowManager* WindowManager = PresentingWindowManager.Get();
+	if (WindowManager != nullptr && !WindowManager->IsDockingEnabled() && UAcUiWindowManager::IsDockHost(GetHudPanelId()))
+	{
+		// Window Docking off: the Inventory moves alone, and the windows docked beside it stay where they are.
+		WindowManager->FreeDockGuestsInPlace(GetHudPanelId());
+	}
 	return true;
 }
 

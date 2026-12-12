@@ -113,6 +113,18 @@ TArray<FAcChatLogLine> UAcChatDomain::SelectChatLines(const FString& TabId, TCon
 	{
 		return Line.Serial <= Serial || (Line.LocalCommandTab && *Line.LocalCommandTab != TabId);
 	});
+	const FAcLayoutChatTab* Tab = FindTab(TabId);
+	if (Tab && Tab->bShowTimestamps)
+	{
+		const uint64* StampSerial = TimestampTabSerials.Find(TabId);
+		for (FAcChatLogLine& Line : Lines)
+		{
+			if (!StampSerial || Line.Serial >= *StampSerial)
+			{
+				Line = Line.WithTimestamp();
+			}
+		}
+	}
 	return Lines;
 }
 

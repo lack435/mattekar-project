@@ -1,5 +1,6 @@
 #include "AcNameplateModel.h"
 
+#include "AcSettingsModel.h"
 #include "MattekarPlayerSettings.h"
 
 #include "Math/UnrealMathUtility.h"
@@ -357,16 +358,26 @@ AcNameplates::FPlateShape AcNameplates::ShapePlate(float TextWidth, float TextHe
 	return Shape;
 }
 
-void AcNameplates::AddIconRow(FPlateShape& Shape, int32 IconCount, float MoreWidth, float MoreHeight)
+float AcNameplates::EffectIconSize(float Percent)
 {
-	if (IconCount <= 0)
+	const float Clamped = FMath::IsFinite(Percent)
+		? FMath::Clamp(Percent, FMattekarLocalSettingsValues::MinNameplateEffectIconSize,
+			FMattekarLocalSettingsValues::MaxNameplateEffectIconSize)
+		: FMattekarLocalSettingsValues::DefaultNameplateEffectIconSize;
+	// Whole units, so the icons and the gaps between them land on the same pixels.
+	return FMath::RoundToFloat(IconSize * Clamped / 100.0f);
+}
+
+void AcNameplates::AddIconRow(FPlateShape& Shape, int32 IconCount, float MoreWidth, float MoreHeight, float Size)
+{
+	if (IconCount <= 0 || Size <= 0.0f)
 	{
 		return;
 	}
 	const bool bMore = MoreWidth > 0.0f;
-	const float IconsWidth = static_cast<float>(IconCount) * IconSize + static_cast<float>(IconCount - 1) * IconGap;
+	const float IconsWidth = static_cast<float>(IconCount) * Size + static_cast<float>(IconCount - 1) * IconGap;
 	const float RowWidth = IconsWidth + (bMore ? IconMoreGap + MoreWidth : 0.0f);
-	const float RowHeight = FMath::Max(IconSize, bMore ? MoreHeight : 0.0f);
+	const float RowHeight = FMath::Max(Size, bMore ? MoreHeight : 0.0f);
 	const float Width = FMath::Max(Shape.Width, FMath::CeilToFloat(RowWidth));
 	const float Shift = FMath::RoundToFloat((Width - Shape.Width) * 0.5f);
 	Shape.Width = Width;
@@ -379,8 +390,8 @@ void AcNameplates::AddIconRow(FPlateShape& Shape, int32 IconCount, float MoreWid
 	Shape.Icons.Reset(IconCount);
 	for (int32 Index = 0; Index < IconCount; ++Index)
 	{
-		Shape.Icons.Add({Left, Top + FMath::RoundToFloat((RowHeight - IconSize) * 0.5f), IconSize, IconSize});
-		Left += IconSize + IconGap;
+		Shape.Icons.Add({Left, Top + FMath::RoundToFloat((RowHeight - Size) * 0.5f), Size, Size});
+		Left += Size + IconGap;
 	}
 	Shape.bMore = bMore;
 	if (bMore)

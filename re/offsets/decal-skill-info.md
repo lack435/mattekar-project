@@ -48,9 +48,15 @@ tables. It does not keep a second copy of the skill math.
   Loyalty, Salvaging).
 - **Unusable skills.** A skill that needs training reads Training 0 and Base 0.
   Its Buffed is the skill's own bonuses and enchantments.
-- **Missing skills.** A skill id the character's description does not list
-  fails with E_FAIL (0x80004005). That covers the retired weapon skills and
-  any id outside the list. Both calls fail the same way.
+- **Missing skills.** On the Decal 3.0 oracle a skill id the character's
+  description does not list failed with E_FAIL (0x80004005). The native host
+  does not follow that: VTank reads skills every combat tick and stopped its
+  macro on the failure for a player on a custom server (#7810). Every selector
+  from 1 up to the highest skill the SDK (Summoning, 54), the session's own
+  portal skill table or the server's description defines answers (capped at
+  255); an unlisted one reads as untrained with no ranks (Unusable where the
+  skill table requires training), Base and Buffed from the same formulas.
+  SkillCount reports the same extent. Ids outside it still fail with E_FAIL.
 
 ## Decal's buffed values
 

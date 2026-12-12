@@ -9,6 +9,7 @@
 #include "Engine/Texture2D.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Materials/MaterialInterface.h"
 #include "Rendering/SlateRenderer.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateBrush.h"
@@ -40,9 +41,10 @@ FAcUiRichTooltipContent& FAcUiRichTooltipContent::AddSection(const FText& Text)
 }
 
 FAcUiRichTooltipContent& FAcUiRichTooltipContent::AddRow(const FText& Label, const FText& Value, EAcUiTone Tone,
-	UTexture2D* Icon)
+	UTexture2D* Icon, UMaterialInterface* IconRim)
 {
-	Lines.Add({EAcUiRichTooltipLineKind::Row, Label, Value, Tone, Icon});
+	FAcUiRichTooltipLine& Line = Lines.Add_GetRef({EAcUiRichTooltipLineKind::Row, Label, Value, Tone, Icon});
+	Line.IconRim = Icon ? IconRim : nullptr;
 	return *this;
 }
 
@@ -490,6 +492,25 @@ void UAcUiRichTooltip::RebuildLines()
 				Brush->SetResourceObject(Line.Icon);
 				Brush->ImageSize = FVector2D(IconSide, IconSide);
 				IconBrushes.Add(Brush);
+				TSharedRef<SOverlay> IconLayers = SNew(SOverlay);
+				if (Line.IconRim != nullptr)
+				{
+					TSharedPtr<FSlateBrush> RimBrush = MakeShared<FSlateBrush>();
+					RimBrush->SetResourceObject(Line.IconRim);
+					RimBrush->ImageSize = FVector2D(IconSide, IconSide);
+					IconBrushes.Add(RimBrush);
+					// A rim that reaches past the icon's edge draws its material's Expand times the icon, centred.
+					float Expand = 1.0f;
+					Line.IconRim->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Expand")), Expand);
+					IconLayers->AddSlot()
+					[
+						SNew(SImage)
+						.Image(RimBrush.Get())
+						.RenderTransform(FSlateRenderTransform(FScale2D(FMath::Max(1.0f, Expand))))
+						.RenderTransformPivot(FVector2D(0.5, 0.5))
+					];
+				}
+				IconLayers->AddSlot()[SNew(SImage).Image(Brush.Get())];
 				Row->AddSlot()
 					.AutoWidth()
 					.VAlign(VAlign_Center)
@@ -497,7 +518,7 @@ void UAcUiRichTooltip::RebuildLines()
 					[
 						SNew(SBox).WidthOverride(IconSide).HeightOverride(IconSide)
 						[
-							SNew(SImage).Image(Brush.Get())
+							IconLayers
 						]
 					];
 			}

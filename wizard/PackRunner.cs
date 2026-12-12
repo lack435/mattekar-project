@@ -24,6 +24,8 @@ public sealed class PackRunner
         RegexOptions.Compiled);
     private static readonly Regex InputFingerprintRx = new(
         @"^\[ACPACK\] input_fingerprint ([0-9a-f]{64}:[0-9a-f]{64})$", RegexOptions.Compiled);
+    private static readonly Regex ItemIconProgressRx = new(
+        @"^\[ACPACK\] item_icons (\d+)/(\d+)$", RegexOptions.Compiled);
     private static readonly Regex SourceSlotRx = new(
         @"^\[cookless\] Local DAT source: ([0-9]+-[0-9]+-[0-9]+-[0-9a-f]{64})$", RegexOptions.Compiled);
     private const string ExportFailurePrefix = "[cookless] export step failed: ";
@@ -40,6 +42,7 @@ public sealed class PackRunner
 
     public event Action<PackMark>? Marker;
     public event Action<string>? Line;
+    internal event Action<int, int>? ItemIconProgress;
 
     internal int MissingLandblocks { get; private set; }
     internal string? DatError { get; private set; }
@@ -219,6 +222,15 @@ public sealed class PackRunner
             Marker?.Invoke(new PackMark(
                 int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value),
                 m.Groups[3].Value, m.Groups[4].Value, double.Parse(m.Groups[5].Value)));
+            return;
+        }
+        Match icons = ItemIconProgressRx.Match(line);
+        if (icons.Success &&
+            int.TryParse(icons.Groups[1].Value, out int processed) &&
+            int.TryParse(icons.Groups[2].Value, out int total) &&
+            total > 0 && processed <= total)
+        {
+            ItemIconProgress?.Invoke(processed, total);
         }
     }
 

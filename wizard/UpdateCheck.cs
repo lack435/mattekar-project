@@ -14,8 +14,10 @@ public sealed record UpdateCheckResult(UpdateOffer? Offer, string Reason)
     internal WorldComponentOffer? ComponentOffer { get; init; }
 }
 
+/// <summary>Pending components for one DAT input. Owner names its game files for the player
+/// (WorldComponentSummary.Owner).</summary>
 internal sealed record WorldComponentCandidate(DatWorldInput Input, string SourceIdentity,
-    IReadOnlyList<WorldComponentEntry> Entries);
+    IReadOnlyList<WorldComponentEntry> Entries, string Owner);
 
 internal sealed record WorldComponentOffer(string Version, Uri BaseUri,
     IReadOnlyList<WorldComponentCandidate> Candidates);
@@ -129,8 +131,9 @@ public static class UpdateCheck
         string gameDirectory = Path.Combine(versionDirectory, "game");
         var defaultFolder = PlayerDatFolders.Default(settings.DatFolders)
             ?? new(PlayerDatFolders.LegacyId, "Existing DAT folder", settings.DatDirectory!);
+        IReadOnlyList<PlayerDatFolder> folders = settings.DatFolders ?? [defaultFolder];
         IEnumerable<DatWorldInput> inputs = DatFolderSlots.IsPrepared(tools)
-            ? DatFolderSlots.WorldInputs(root, tools, settings.DatFolders ?? [defaultFolder], defaultFolder.Id)
+            ? DatFolderSlots.WorldInputs(root, tools, folders, defaultFolder.Id)
             : [new(defaultFolder.Path, MapSourceIdentityProcess.LastServerOverlay(PlayerLayout.CacheDirectory(root)))];
         List<WorldComponentCandidate> candidates = [];
         foreach (DatWorldInput input in inputs.Distinct())
@@ -144,7 +147,7 @@ public static class UpdateCheck
                     && ChannelInstaller.ReadActiveWorldComponentDigest(gameDirectory, entry) != entry.ManifestSha256).ToArray();
                 if (changed.Length > 0)
                 {
-                    candidates.Add(new(input, source, changed));
+                    candidates.Add(new(input, source, changed, WorldComponentSummary.Owner(input, folders)));
                 }
             }
             catch (Exception exception) when (ChannelInstaller.IsWorldComponentFailure(exception))

@@ -148,6 +148,7 @@ internal static class SupportLogs
                 summary.WriteLine($"Mattekar version: {version ?? "Not installed"}");
                 summary.WriteLine($"Channel: {(PlayerRelease.Channels.Contains(channel ?? "") ? channel : "Unknown")}");
                 summary.WriteLine($"Windows: {RuntimeInformation.OSDescription}");
+                summary.WriteLine($"Installed RAM: {InstalledMemory()}");
                 summary.WriteLine($"Free space on the install drive: {FreeSpace(root)}");
                 summary.WriteLine($"GPU: {GraphicsAdapters()}");
                 if (skipped.Count != 0)
@@ -259,6 +260,11 @@ internal static class SupportLogs
         }
     }
 
+    private static string InstalledMemory() =>
+        GetPhysicallyInstalledSystemMemory(out ulong memoryKilobytes)
+            ? $"{memoryKilobytes / (double)(1L << 20):F1} GiB"
+            : "Unavailable";
+
     private static string GraphicsAdapters()
     {
         HashSet<string> names = new(StringComparer.Ordinal);
@@ -291,4 +297,8 @@ internal static class SupportLogs
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool EnumDisplayDevices(string? device, uint index, ref DisplayDevice display, uint flags);
+
+    [DllImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetPhysicallyInstalledSystemMemory(out ulong memoryKilobytes);
 }

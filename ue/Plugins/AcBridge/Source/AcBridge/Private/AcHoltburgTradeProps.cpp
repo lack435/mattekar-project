@@ -1,5 +1,4 @@
 #include "AcHoltburgTradeProps.h"
-#include "AcWorldSet.h"
 #include "AcAuthoredPropPolicy.h"
 #include "AcDungeonAmbientChannels.h"
 #include "AcHoltburgPresentationComponent.h"
@@ -7,9 +6,9 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 
-void AcHoltburgTradeProps::Attach(UStaticMeshComponent& Source, uint32 ModelId, uint32 Landblock, bool bInSharedRoom)
+void AcHoltburgTradeProps::Attach(UStaticMeshComponent& Source, uint32 ModelId)
 {
-	if (!AcWorldSet::IsRetailWorld() || Source.ComponentHasTag(TEXT("HoltburgTradeProp")))
+	if (Source.ComponentHasTag(TEXT("HoltburgTradeProp")))
 	{
 		return;
 	}
@@ -18,7 +17,6 @@ void AcHoltburgTradeProps::Attach(UStaticMeshComponent& Source, uint32 ModelId, 
 	for (const FProp& Prop : Props)
 	{
 		if (Prop.Model != ModelId) { continue; }
-		if (Landblock != 0xA9B4 && !bInSharedRoom && !Prop.bGlobal) { return; }
 		if (UStaticMesh* Mesh = AcTownDecorationAssets::Resolve<UStaticMesh>(*AssetPath(Prop.Name)))
 		{
 			// The client keeps gameplay collision and the exact placement; the drawn prop stops the camera.

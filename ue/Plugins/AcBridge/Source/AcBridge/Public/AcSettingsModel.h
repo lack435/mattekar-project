@@ -26,6 +26,11 @@ struct ACBRIDGE_API FMattekarLocalSettingsValues
 	static constexpr float MinNameplateDistance = 10.0f;
 	static constexpr float MaxNameplateDistance = 100.0f;
 	static constexpr float DefaultNameplateDistance = 40.0f;
+	/** #7818: the estimated-effect icons' size under a plate, in percent of their original size, in 5% steps. */
+	static constexpr float MinNameplateEffectIconSize = 75.0f;
+	static constexpr float MaxNameplateEffectIconSize = 200.0f;
+	static constexpr float DefaultNameplateEffectIconSize = 100.0f;
+	static constexpr float NameplateEffectIconSizeStep = 5.0f;
 	/** #2400: the low-health warning's threshold slider, percent of max health. */
 	static constexpr float MinLowHealthWarningThreshold = 25.0f;
 	static constexpr float MaxLowHealthWarningThreshold = 75.0f;
@@ -86,6 +91,7 @@ struct ACBRIDGE_API FMattekarLocalSettingsValues
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Settings")
 	EAcExamineSpellDescriptions ExamineSpellDescriptions = EAcExamineSpellDescriptions::AtEnd;
 	bool bDungeonMapRevealAll = false;
+	bool bWindowDocking = false;
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Settings")
 	bool bFloatingCombatTextHideSelfEvades = false;
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Settings")
@@ -110,6 +116,9 @@ struct ACBRIDGE_API FMattekarLocalSettingsValues
 	float NameplateDistance = DefaultNameplateDistance;
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Settings")
 	EAcNameplateEstimatedEffects NameplateEstimatedEffects = EAcNameplateEstimatedEffects::Off;
+	/** #7818: percent, MinNameplateEffectIconSize to MaxNameplateEffectIconSize. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Settings")
+	float NameplateEffectIconSize = DefaultNameplateEffectIconSize;
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Settings")
 	bool bLowHealthWarning = true;
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Settings")

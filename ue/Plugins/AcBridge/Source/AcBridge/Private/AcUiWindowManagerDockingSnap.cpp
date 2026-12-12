@@ -39,6 +39,11 @@ bool UAcUiWindowManager::FindDockSnap(const UAcHudPanel& Guest, const FBox2D& Fr
 {
 	using namespace AcUiDockingSnap;
 	OutSnap = FAcUiDockSnap();
+	if (!IsDockingEnabled())
+	{
+		// Window Docking off: a drag never docks (no hold, no highlighted edge, no re-dock on release).
+		return false;
+	}
 	const FName Id = Guest.GetHudPanelId();
 	const FName HostId = DockHostOf(Id);
 	const FAcUiDockRuntime* Dock = HostId.IsNone() ? nullptr : Docks.Find(HostId);

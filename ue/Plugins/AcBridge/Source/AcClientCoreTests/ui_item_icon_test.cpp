@@ -108,6 +108,21 @@ int main()
 	assert(At(LayeredRow, 1, 0) == Green && At(Dragged, 1, 0) == Clear);
 	assert(At(Dragged, 0, 0) == Red && At(Dragged, 31, 31) == Blue);
 
+	// The overlay as its own layer (an Aetheria's level digit): its opaque white takes the effect art, its outline
+	// and its transparent pixels stay, and the icon under it is not part of it.
+	FUiSurface Digit = Solid(Clear);
+	Digit.Pixels[2] = White;
+	Digit.Pixels[3] = 0xFF000000u;
+	Art.Images[0x06000013u] = Digit;
+	FUiItemIconSource Leveled;
+	Leveled.Icon = 0x06000010u;
+	Leveled.Overlay = 0x06000013u;
+	Leveled.Effects = 0x1;
+	const FUiSurface LevelDigit = AcCore::ComposeUiItemOverlay(Leveled, Art.Get());
+	assert(At(LevelDigit, 2, 0) == Blue && At(LevelDigit, 3, 0) == 0xFF000000u);
+	assert(At(LevelDigit, 0, 0) == Clear && At(LevelDigit, 31, 31) == Clear);
+	assert(At(AcCore::ComposeUiDragIcon(Leveled, Art.Get()), 2, 0) == Blue);
+
 	// No type and no effect fall back to value 0x21 in both maps; the white stays white.
 	FUiItemIconSource Plain;
 	Plain.Icon = 0x06000010u;

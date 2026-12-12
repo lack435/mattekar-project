@@ -15,6 +15,8 @@ import time
 from functools import lru_cache
 from pathlib import Path
 
+from tools.rendition.activation_v1 import remove_name, replace_name
+
 EXPORT_CACHE_SCHEMA = 1
 
 
@@ -288,12 +290,13 @@ def _set_aside_outputs(outputs) -> dict[Path, Path]:
     priors = {}
     for output in outputs:
         prior = _prior_path(output)
+        # A sealed name is read-only under Wine; remove_name clears that first (#7802).
         if prior.is_file():
-            output.unlink(missing_ok=True)
+            remove_name(output, missing_ok=True)
         elif output.is_file():
             os.replace(output, prior)
         else:
-            output.unlink(missing_ok=True)
+            remove_name(output, missing_ok=True)
             continue
         priors[output] = prior
     return priors
@@ -318,10 +321,10 @@ def _settle_priors(label, priors) -> bool:
             identical = False
         try:
             if identical:
-                os.replace(prior, output)
+                replace_name(prior, output)
                 kept += 1
             else:
-                prior.unlink(missing_ok=True)
+                remove_name(prior, missing_ok=True)
         except OSError as exc:
             settled = False
             print(f"[cookless] {label}: cannot settle {prior}: {exc}")

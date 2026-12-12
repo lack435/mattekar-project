@@ -58,4 +58,29 @@ namespace AcWorldStreamerWaterFlow
 		TArray<uint8>& OutDirX,
 		TArray<uint8>& OutDirY,
 		TArray<uint8>& OutSpeed);
+
+	/**
+	 * Issue #7768: True iff every terrain vertex in the landblock has a water type in 0x10..0x14,
+	 * matching AC's bWholeBlockWet impassable-water collision rule (AcTransitionGeometry.cpp).
+	 */
+	bool IsWholeLandblockImpassableWater(
+		const FAcLandblockTerrain* Terrain,
+		int32 VertexDim);
+
+	/**
+	 * Issue #7768: Rasterize a world-continuous signed distance ramp to the nearest impassable
+	 * all-water landblock boundary onto a landblock's padded ownership grid (packed into
+	 * WaterShoreDistance.A):
+	 *   0   = >= 900 cm inside passable water
+	 *   128 = exact bWholeBlockWet physics collision boundary
+	 *   255 = >= 900 cm inside an impassable all-water landblock
+	 */
+	void SampleImpassableWaterDropOffPlane(
+		const FAcWaterTerrainOwnershipBindingV1& Binding,
+		int32 PaddedSide,
+		int32 VertexDim,
+		float CellCm,
+		int32 GutterTexels,
+		const TMap<uint32, FAcLandblockTerrain>& WorldTerrain,
+		TArray<uint8>& OutDropOff);
 }

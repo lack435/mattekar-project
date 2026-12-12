@@ -32,18 +32,24 @@ void UAcAuthoredPropComponent::SettleOnTable()
 	if (Cast<UInstancedStaticMeshComponent>(Source)) { return; }
 	// Offsets add to the parts' mount; measurements use the kit's own (setup) frame.
 	const FTransform Mount = PartMount();
-	// Smith upstairs alcove, cell A9B40105: this retail basin is both raised
-	// and beyond the table edge. Match its absolute placement so origin rebasing
-	// and streaming preserve this one correction without moving other basins.
+	// The smith's upstairs alcove (room 0x034F0005, in Holtburg and Glenden Wood) stands its basin about a metre
+	// over a small table and up to half a metre beside it, past the table's edge (#7845). It centres over that
+	// table with sub-millimetre foot clearance, wherever the alcove stands; other basins keep their placement.
 	const FVector Absolute = Source->GetComponentLocation() + FVector(GetWorld()->OriginLocation);
-	if (Value == ERole::Basin && Cast<UStaticMeshComponent>(Source) &&
-		Absolute.Equals(FVector(3252791.79, -3469904.20, 7057.50), 1.0))
+	if (Value == ERole::Basin && Cast<UStaticMeshComponent>(Source))
 	{
-		// Centre over the accepted small table with sub-millimetre foot clearance.
-		const FVector LocalOffset = Source->GetComponentTransform().InverseTransformVector(
-			FVector(2.5, -47.5, -12.97));
-		for (UStaticMeshComponent* Part : Parts) { Part->SetRelativeLocation(Mount.GetLocation() + LocalOffset); }
-		return;
+		const FVector Position = Source->GetComponentLocation();
+		for (TObjectIterator<UAcAuthoredPropComponent> It; It; ++It)
+		{
+			if (It->GetWorld() != GetWorld() || !IsValid(It->Source) || Role(It->Identity) != ERole::SmallTable) { continue; }
+			const FVector Table = It->Source->GetComponentLocation();
+			const FVector Rise = Position - Table;
+			if (Rise.Z < 100. || Rise.Z > 108. || Rise.Size2D() > 60.) { continue; }
+			const FVector LocalOffset = Source->GetComponentTransform().InverseTransformVector(
+				Table + FVector(0, 0, 91.78) - Position);
+			for (UStaticMeshComponent* Part : Parts) { Part->SetRelativeLocation(Mount.GetLocation() + LocalOffset); }
+			return;
+		}
 	}
 	float Offset = 0.f;
 	// Glenden Wood pavilion, cell A1A40165: one retail jar floats above the

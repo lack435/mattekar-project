@@ -103,6 +103,7 @@ void UAcWorldStreamer::RetireWorldDatEnvCellPresentation(uint32 Id)
 	EnvCellSetupMeshGenerations.Remove(Id);
 	EnvCellContextualMeshGenerations.Remove(Id);
 	EnvCellContainedStatics.Remove(Id);
+	EnvCellRoomOverlap.Forget(Id); // the record changed: its room is measured again when it builds
 	StreamSteadyKey = {};
 }
 
@@ -173,6 +174,7 @@ void UAcWorldStreamer::RefreshDatRoomPortalOverlay()
 		// fallback inputs on a portal patch, including previous dependency misses.
 		InvalidateDatRooms();
 		InvalidateDatOutdoorMeshes();
+		SharedBuildingChecks.Reset();
 	}
 	if (Changes.bReset || std::find(Changes.Ids.begin(), Changes.Ids.end(), 0x13000000u) != Changes.Ids.end())
 	{

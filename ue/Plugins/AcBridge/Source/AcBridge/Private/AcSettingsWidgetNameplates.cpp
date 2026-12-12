@@ -100,6 +100,8 @@ void UAcSettingsWidget::ClearNameplateRowWidgets()
 	NameplateNpcsValue = nullptr;
 	NameplateDistanceSlider = nullptr;
 	NameplateDistanceValue = nullptr;
+	NameplateEffectIconSizeSlider = nullptr;
+	NameplateEffectIconSizeValue = nullptr;
 }
 
 void UAcSettingsWidget::RefreshNameplateRows(const FMattekarLocalSettingsValues& Draft,
@@ -181,6 +183,29 @@ void UAcSettingsWidget::HandleNameplateDistanceChanged(float Value)
 	if (!Shell.bRefreshing && SettingsSubsystem) { SettingsSubsystem->SetDraftNameplateDistance(Value); }
 }
 
+void UAcSettingsWidget::HandleNameplateEffectIconSizeChanged(float Value)
+{
+	if (!Shell.bRefreshing && SettingsSubsystem) { SettingsSubsystem->SetDraftNameplateEffectIconSize(Value); }
+}
+
+void UAcSettingsWidget::HandleNameplateEffectIconSizeDown()
+{
+	if (SettingsSubsystem && SettingsSubsystem->GetSettingsModel())
+	{
+		SettingsSubsystem->SetDraftNameplateEffectIconSize(SettingsSubsystem->GetSettingsModel()->GetDraft().NameplateEffectIconSize -
+			FMattekarLocalSettingsValues::NameplateEffectIconSizeStep);
+	}
+}
+
+void UAcSettingsWidget::HandleNameplateEffectIconSizeUp()
+{
+	if (SettingsSubsystem && SettingsSubsystem->GetSettingsModel())
+	{
+		SettingsSubsystem->SetDraftNameplateEffectIconSize(SettingsSubsystem->GetSettingsModel()->GetDraft().NameplateEffectIconSize +
+			FMattekarLocalSettingsValues::NameplateEffectIconSizeStep);
+	}
+}
+
 void UAcSettingsWidget::HandleNameplateDistanceDown()
 {
 	if (SettingsSubsystem && SettingsSubsystem->GetSettingsModel())
@@ -199,8 +224,8 @@ void UAcSettingsWidget::HandleNameplateDistanceUp()
 	}
 }
 
-// #2345: Interface's EXPERIMENTAL section, last on the page (after HUD LAYOUT, #2562's heading style), with one choice
-// row: Estimated Effects on Nameplates, Off / My Casts / All Observed. Machine scope, applied with Apply, Off by default.
+// #2345: Interface's EXPERIMENTAL section, last on the page (after HUD LAYOUT, #2562's heading style): Estimated Effects
+// on Nameplates, Off / My Casts / All Observed, and (#7818) Effect Icon Size, a 75-200% slider. Machine scope, applied with Apply, Off by default.
 // All Observed (#2345 S2) adds guesses from the spell effects seen on creatures, whoever cast them.
 
 static FText AcEstimatedEffectsText(EAcNameplateEstimatedEffects Value)
@@ -220,6 +245,12 @@ static FText AcEstimatedEffectsLabel()
 	return NSLOCTEXT("MattekarSettings", "EstimatedEffects", "Estimated Effects on Nameplates");
 }
 
+static FText AcEffectIconSizeText(float Percent)
+{
+	return FText::Format(NSLOCTEXT("MattekarSettings", "EffectIconSizeValue", "{0}%"),
+		FText::AsNumber(FMath::RoundToInt(Percent)));
+}
+
 void UAcSettingsWidget::AddExperimentalRows()
 {
 	AcSettingsWidgetPrivate::AddSectionHeading(WidgetTree, SettingsRows, TEXT("ExperimentalHeading"),
@@ -229,12 +260,31 @@ void UAcSettingsWidget::AddExperimentalRows()
 		NSLOCTEXT("MattekarSettings", "EstimatedEffectsDescription",
 			"Small icons under a nameplate for the spells on that creature, counting down from the spell's usual duration. My Casts shows the spells you cast. All Observed also guesses, dimmed, from the spell effects you see land (on players, only harmful ones): the spell line and its level may be uncertain. An estimate: the game doesn't say how long another creature's effects last.")),
 		FMargin(0.0f, 8.0f));
+	AddVertical(SettingsRows, MakeSliderRow(TEXT("NameplateEffectIconSize"),
+		NSLOCTEXT("MattekarSettings", "EffectIconSize", "Effect Icon Size"),
+		NSLOCTEXT("MattekarSettings", "EffectIconSizeDescription",
+			"How big those icons draw under a nameplate. The plate makes room, so larger icons sit lower and spread wider."),
+		NameplateEffectIconSizeSlider, NameplateEffectIconSizeValue,
+		FMattekarLocalSettingsValues::MinNameplateEffectIconSize, FMattekarLocalSettingsValues::MaxNameplateEffectIconSize,
+		FMattekarLocalSettingsValues::NameplateEffectIconSizeStep), FMargin(0.0f, 8.0f));
+	if (NameplateEffectIconSizeSlider) { NameplateEffectIconSizeSlider->OnValueChanged.AddUniqueDynamic(this, &UAcSettingsWidget::HandleNameplateEffectIconSizeChanged); }
 }
 
 void UAcSettingsWidget::RefreshExperimentalRows(const FMattekarLocalSettingsValues& Draft,
 	const FMattekarLocalSettingsValues& Committed)
 {
 	const EAcNameplateEstimatedEffects Shown = Draft.NameplateEstimatedEffects;
+	if (NameplateEffectIconSizeSlider) { NameplateEffectIconSizeSlider->SetValue(Draft.NameplateEffectIconSize); }
+	const bool bIconSizeChanged = !FMath::IsNearlyEqual(Draft.NameplateEffectIconSize, Committed.NameplateEffectIconSize);
+	SetRowValue(NameplateEffectIconSizeValue, AcEffectIconSizeText(Draft.NameplateEffectIconSize), bIconSizeChanged);
+	if (NameplateEffectIconSizeSlider)
+	{
+		AcSettingsWidgetPrivate::SetSettingsAccessibleText(NameplateEffectIconSizeSlider, FText::Format(
+			NSLOCTEXT("MattekarSettings", "EffectIconSizeAccessible",
+				"Effect Icon Size, current {0}{1}, default 100%. How big the estimated effects' icons draw under a nameplate. Apply to commit."),
+			AcEffectIconSizeText(Draft.NameplateEffectIconSize),
+			AcSettingsWidgetPrivate::ChangedText(bIconSizeChanged, Presentation.bChangedMarkersSuppressed)));
+	}
 	SetChoiceRow(TEXT("NameplateEstimatedEffects"), AcEstimatedEffectsLabel(), AcEstimatedEffectsText(Shown),
 		AcEstimatedEffectsText(EAcNameplateEstimatedEffects::Off),
 		NSLOCTEXT("MattekarSettings", "EstimatedEffectsAccessibleDescription",

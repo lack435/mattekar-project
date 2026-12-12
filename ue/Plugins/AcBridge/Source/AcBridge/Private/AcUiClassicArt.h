@@ -7,6 +7,7 @@
 class UProgressBar;
 class UTexture2D;
 struct FSlateBrush;
+namespace AcOriginalView { struct FDatSource; }
 
 /**
  * #7636 (the Classic interface theme): retail's own window art, read from the player's
@@ -106,10 +107,21 @@ namespace AcUiClassicArt
 	 * The icon for a skill (its id in the skill table) or for an attribute or vital (the character model's id, as the
 	 * retail character pages take it), as a texture; null when it does not resolve. Classic shows retail's own; any
 	 * other theme shows the promoted Remastered icon for retail's DID when Interface Art is Remastered (#7662), read
-	 * through WorldContext's rendition catalog, and retail's while there is none.
+	 * through WorldContext's rendition catalog, and retail's while there is none. A skill retail's table does not draw
+	 * (a server's own, as Dark Destiny's re-added weapon skills) takes the icon a native session's own DATs name.
 	 */
 	UTexture2D* FindSkillIcon(uint32 Skill, const UObject* WorldContext);
+	/** FindSkillIcon with the session's DATs given: Session is a native session's source, else empty. */
+	UTexture2D* FindSkillIcon(uint32 Skill, const AcOriginalView::FDatSource& Session, const UObject* WorldContext);
 	UTexture2D* FindAttributeIcon(uint32 Attribute, bool bVital, const UObject* WorldContext);
+
+	/**
+	 * An item's overlay (OverlayDid, an 0x06 icon) as retail's icon shows it, for any theme: its opaque white (an
+	 * Aetheria's level digit's fill) is the effect art's for UiEffects (re/wire/ui-items.md). The icon corpus keys that
+	 * white out, as a base icon's white contour is the effect rim's, which left a level digit an empty outline. Null
+	 * when the overlay has no opaque white (the corpus texture is right) or does not resolve (no DATs).
+	 */
+	UTexture2D* FindItemOverlay(uint32 OverlayDid, uint32 UiEffects);
 
 	/**
 	 * The radar's art (#7636): the authored kit's disc, bezel ring and compass plaque, else retail's radar (layout

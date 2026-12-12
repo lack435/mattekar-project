@@ -162,6 +162,10 @@ void UAcMagicWidget::SetMagicDomain(UAcMagicDomain* InDomain)
 	{
 		Model->OnMagicChanged.RemoveDynamic(this, &UAcMagicWidget::HandleModelChanged);
 	}
+	if (InventoryModel)
+	{
+		InventoryModel->OnInventoryChanged.RemoveDynamic(this, &UAcMagicWidget::HandleInventoryChanged);
+	}
 	if (Domain && EffectPinsChangedHandle.IsValid())
 	{
 		Domain->OnEffectPinsChanged().Remove(EffectPinsChangedHandle);
@@ -179,10 +183,17 @@ void UAcMagicWidget::SetMagicDomain(UAcMagicDomain* InDomain)
 	{
 		Model->OnMagicChanged.AddUniqueDynamic(this, &UAcMagicWidget::HandleModelChanged);
 	}
+	// #7798: what the player carries is the Components tab's In inventory count.
+	InventoryModel = Domain ? Domain->GetInventoryModel() : nullptr;
+	if (InventoryModel)
+	{
+		InventoryModel->OnInventoryChanged.AddUniqueDynamic(this, &UAcMagicWidget::HandleInventoryChanged);
+	}
 	if (Domain)
 	{
 		// The character's saved school and level filters (the profile may have been pushed before this window was made).
 		FollowSavedSpellFilters();
+		FollowSavedComponentView();
 	}
 	ApplyModel();
 }

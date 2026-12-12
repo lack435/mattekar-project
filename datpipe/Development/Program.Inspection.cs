@@ -234,6 +234,7 @@ internal static partial class Program
 		var cellRotation = ec.Position.Orientation;
 		Console.WriteLine($"  Frame: origin=({cellOrigin.X:F3},{cellOrigin.Y:F3},{cellOrigin.Z:F3}) " +
 		                  $"rotation=({cellRotation.W:F4},{cellRotation.X:F4},{cellRotation.Y:F4},{cellRotation.Z:F4})");
+        Console.WriteLine($"  SeenOutside={ec.SeenOutside}  Visible ({ec.VisibleCells.Count}): {string.Join(" ", ec.VisibleCells.Select(v => $"0x{v:X4}"))}");
         Console.WriteLine($"  Statics ({ec.StaticObjects.Count}):");
         foreach (var stab in ec.StaticObjects)
         {

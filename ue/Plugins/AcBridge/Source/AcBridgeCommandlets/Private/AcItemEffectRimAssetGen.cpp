@@ -7,6 +7,7 @@
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTextureObjectParameter.h"
+#include "Materials/MaterialExpressionVertexColor.h"
 #include "Misc/PackageName.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
@@ -36,10 +37,23 @@ namespace
 	// outer edge smooth rather than stair-stepped. The envelope grows from every edge of the
 	// alpha, so the rim also traces the inner edges of the base art's openings (a ring's centre,
 	// a bow's string gap) and never fills them, as retail's 1-px white contour does (#3309).
+	// Expand (#7821): the quad is that many times the base art's size, centred on it, so a rim round
+	// art that reaches its tile's edge has room past that edge; outside the art's square its alpha is
+	// none. At 1 (the default, every item) the rim is exactly the one above.
+	// Mask (#7821, with UseMask 1): a layer drawn over the base art in the same square (a spell's corner
+	// mark); the rim leaves out the base art under it, so nothing rings the layer on top. UseMask 0, the
+	// default, leaves nothing out.
+	// Desaturation and Shade: the rim in greys, as M_ItemDesaturate shows the art it rings (a desaturated
+	// slot, a greyed cooldown); 0 and 1, the defaults, leave its colour alone. The brush's tint (a slot's or
+	// a nameplate's fade) arrives as the vertex colour and multiplies the rim's colour and alpha.
 	const TCHAR* RimCode()
 	{
 		return TEXT(
-			"float centerA = Texture2DSample(BaseArt, BaseArtSampler, UV).a;\n"
+			"float2 c = (UV - 0.5) * Expand + 0.5;\n"
+			"float edge = Expand > 1.0 ? 1.0 : 0.0;\n"
+			"float centerA = Texture2DSample(BaseArt, BaseArtSampler, c).a\n"
+			"    * lerp(1.0, step(0.0, c.x) * step(c.x, 1.0) * step(0.0, c.y) * step(c.y, 1.0), edge)\n"
+			"    * (1.0 - UseMask * Texture2DSample(Mask, MaskSampler, c).a);\n"
 			"float cover = centerA;\n"
 			"const int N = 24;\n"
 			"const int K = 3;\n"
@@ -50,12 +64,16 @@ namespace
 			"    [unroll] for (int k = 1; k <= K; ++k)\n"
 			"    {\n"
 			"        float r = RimWidth * (float)k / (float)K;\n"
-			"        cover = max(cover, Texture2DSample(BaseArt, BaseArtSampler, UV + d * r).a);\n"
+			"        float2 p = c + d * r;\n"
+			"        float inside = lerp(1.0, step(0.0, p.x) * step(p.x, 1.0) * step(0.0, p.y) * step(p.y, 1.0), edge);\n"
+			"        float keep = 1.0 - UseMask * Texture2DSample(Mask, MaskSampler, p).a;\n"
+			"        cover = max(cover, Texture2DSample(BaseArt, BaseArtSampler, p).a * inside * keep);\n"
 			"    }\n"
 			"}\n"
 			"float ring = saturate(cover - centerA);\n"
-			"float3 col = saturate(Texture2DSample(EffectColor, EffectColorSampler, UV).rgb * ColorBoost);\n"
-			"return float4(col, ring);");
+			"float3 col = saturate(Texture2DSample(EffectColor, EffectColorSampler, saturate(c)).rgb * ColorBoost);\n"
+			"col = lerp(col, dot(col, float3(0.2126, 0.7152, 0.0722)).xxx, saturate(Desaturation)) * Shade;\n"
+			"return float4(col * TintColor, ring * TintAlpha);");
 	}
 
 	UMaterial* BuildItemEffectRimMaterial()
@@ -108,8 +126,35 @@ namespace
 		ColorBoost->ParameterName = TEXT("ColorBoost");
 		ColorBoost->DefaultValue = 1.15f;
 
+		UMaterialExpressionScalarParameter* Expand =
+			AddRimExpression<UMaterialExpressionScalarParameter>(*Material);
+		Expand->ParameterName = TEXT("Expand");
+		Expand->DefaultValue = 1.0f;
+
+		UMaterialExpressionTextureObjectParameter* Mask =
+			AddRimExpression<UMaterialExpressionTextureObjectParameter>(*Material);
+		Mask->ParameterName = TEXT("Mask");
+		Mask->Texture = Fallback;
+
+		UMaterialExpressionScalarParameter* UseMask =
+			AddRimExpression<UMaterialExpressionScalarParameter>(*Material);
+		UseMask->ParameterName = TEXT("UseMask");
+		UseMask->DefaultValue = 0.0f;
+
+		UMaterialExpressionScalarParameter* Desaturation =
+			AddRimExpression<UMaterialExpressionScalarParameter>(*Material);
+		Desaturation->ParameterName = TEXT("Desaturation");
+		Desaturation->DefaultValue = 0.0f;
+
+		UMaterialExpressionScalarParameter* Shade =
+			AddRimExpression<UMaterialExpressionScalarParameter>(*Material);
+		Shade->ParameterName = TEXT("Shade");
+		Shade->DefaultValue = 1.0f;
+
 		UMaterialExpressionTextureCoordinate* TexCoord =
 			AddRimExpression<UMaterialExpressionTextureCoordinate>(*Material);
+
+		UMaterialExpressionVertexColor* Tint = AddRimExpression<UMaterialExpressionVertexColor>(*Material);
 
 		UMaterialExpressionCustom* Rim = AddRimExpression<UMaterialExpressionCustom>(*Material);
 		Rim->Description = TEXT("Item effect silhouette rim");
@@ -125,7 +170,15 @@ namespace
 		AddInput(TEXT("EffectColor"), EffectColor);
 		AddInput(TEXT("RimWidth"), RimWidth);
 		AddInput(TEXT("ColorBoost"), ColorBoost);
+		AddInput(TEXT("Expand"), Expand);
+		AddInput(TEXT("Mask"), Mask);
+		AddInput(TEXT("UseMask"), UseMask);
+		AddInput(TEXT("Desaturation"), Desaturation);
+		AddInput(TEXT("Shade"), Shade);
 		AddInput(TEXT("UV"), TexCoord);
+		// The vertex colour's outputs: 0 is its RGB, 4 its alpha.
+		AddInput(TEXT("TintColor"), Tint, 0);
+		AddInput(TEXT("TintAlpha"), Tint, 4);
 
 		UMaterialExpressionComponentMask* Rgb =
 			AddRimExpression<UMaterialExpressionComponentMask>(*Material);

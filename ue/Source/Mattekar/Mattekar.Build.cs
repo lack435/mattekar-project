@@ -13,6 +13,6 @@ public class Mattekar : ModuleRules
 		CppCompileWarningSettings.DeprecationWarningLevel = WarningLevel.Off;
 
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore" });
-		PrivateDependencyModuleNames.Add("RHI");
+		PrivateDependencyModuleNames.AddRange(new string[] { "Json", "RHI" });
 	}
 }

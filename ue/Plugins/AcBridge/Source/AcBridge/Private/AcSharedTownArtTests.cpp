@@ -124,7 +124,7 @@ bool FAcSharedTownArtTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("Short ruin retains its height"), Part->GetStaticMesh()->GetBounds().BoxExtent.Z < 100.0);
 		}
 	}
-	AcHoltburgTradeProps::Attach(*Necklace, 0x020000F8, 0x1234);
+	AcHoltburgTradeProps::Attach(*Necklace, 0x020000F8);
 	TestNotNull(TEXT("Necklace routes globally"), Necklace->GetOwner()->FindComponentByClass<UAcHoltburgPresentationComponent>());
 	for (UStaticMeshComponent* Drawn : {Broken, Necklace})
 	{
@@ -135,8 +135,8 @@ bool FAcSharedTownArtTest::RunTest(const FString& Parameters)
 		}
 	}
 	UStaticMeshComponent* OtherProp = Spawn();
-	AcHoltburgTradeProps::Attach(*OtherProp, 0x02000120, 0x1234);
-	TestNull(TEXT("Unpromoted town props stay scoped"), OtherProp->GetOwner()->FindComponentByClass<UAcHoltburgPresentationComponent>());
+	AcHoltburgTradeProps::Attach(*OtherProp, 0x02000120);
+	TestNull(TEXT("A setup with no trade prop keeps retail"), OtherProp->GetOwner()->FindComponentByClass<UAcHoltburgPresentationComponent>());
 	UStaticMeshComponent* Room = Spawn();
 	AcAncientSanctuary::AttachRoom(*Room, 0x03D60001);
 	AcAncientSanctuary::AttachRoom(*Room, 0x03D60001);

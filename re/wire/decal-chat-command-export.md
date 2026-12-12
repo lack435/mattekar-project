@@ -18,3 +18,10 @@ The native export offers the supplied line to the plugin chat parser and
 normalizes the result to 1 when a plugin eats it and 0 otherwise. The
 caller may send an uneaten line through `InvokeChatParser`. The compatibility
 export itself does not send the line to the game.
+
+A plugin may call the export from inside its own chat parser handler:
+UtilityBelt's aliases run their `ChatCommand` action this way while they
+answer the typed line. The nested line is offered to the plugins too, so a
+command another plugin (or the same one) handles is eaten rather than sent to
+the server (#7806). The host bounds this nesting at a few levels. Plugin chat
+text and `InvokeChatParser` still raise no interception from inside a handler.

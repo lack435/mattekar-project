@@ -70,7 +70,7 @@ namespace AcPlayerOptionCatalog
 			{DisplayChatTimestamps,
 				AC_PLAYER_OPTION_DISPLAY_TIMESTAMPS,
 				NSLOCTEXT("MattekarSettings", "DisplayChatTimestamps", "Display Timestamps"),
-				NSLOCTEXT("MattekarSettings", "DisplayChatTimestampsDescription", "Shows the local time on new lines in Original View chat."),
+				NSLOCTEXT("MattekarSettings", "DisplayChatTimestampsDescription", "Shows the local time on new lines in Original View chat. In the Remastered chat, right-click a tab and choose Show timestamps."),
 				false, EAcPlayerOptionSection::Chat},
 			{TEXT("gameplay.run_as_default_movement"), AcCore::RunAsDefaultMovementOptionId,
 				NSLOCTEXT("MattekarSettings", "RunAsDefaultMovement", "Run as Default Movement"),

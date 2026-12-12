@@ -17,7 +17,8 @@ struct FAcVolcanicGroundEnvelope;
  * smoothly; they drift round the spot and breathe. A black card (retail's darkness cards) shades its
  * spot instead (a modulating volume, AcDarkVolume, counted only within its cell as retail drew the
  * card only where its cell shows, #4635), and lights nothing. A card standing on a fixture with its own
- * light (a candle, a torch) was that fixture's glow and gets nothing. A lightless fixture's own halo
+ * light (a candle, a torch) was that fixture's glow and gets nothing. Its tint is its own texture's, read
+ * from the session's DATs where there are any. A lightless fixture's own halo
  * (a torch with a flame but no light, #3727) gets one too, while no remastered fixture lights it
  * (FAcFixtureOwnLight). Outdoors a card's stand-in is its air alone, with no light (retail set many
  * into crystals, which a light inside blows out, and a card's faint light adds nothing out there), drawn

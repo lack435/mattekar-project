@@ -29,6 +29,7 @@
 
 #include "AcCore/AcLoginMessages.h"
 #include "AcCore/AcClientRuleProfile.h"
+#include "AcCore/AcDatOverlay.h"
 #include "AcCore/AcPhysicsMessages.h"
 #include "AcCore/AcPlayerMovement.h"
 #include "AcCore/AcPlayerDescription.h"
@@ -96,11 +97,18 @@ static AcCore::FTransportEndpoint ToEndpoint(const FInternetAddr& Address)
 		static_cast<uint8>(Ip >> 8), static_cast<uint8>(Ip)}, static_cast<uint16>(Address.GetPort())};
 }
 
+static uint32 ReadInstalledPortalIteration(const FString& DatDirectory)
+{
+	return DatDirectory.IsEmpty() ? 0u
+		: AcCore::ReadInstalledDatIteration(std::filesystem::path(*(DatDirectory / TEXT("client_portal.dat"))));
+}
+
 FAcNativeSessionWorker::FAcNativeSessionWorker(ISocketSubsystem& InSockets, const FString& InHost, uint16 InPort,
 	const FString& InAccount, FString& InOutPassword, const FString& InDatDirectory, bool bInDecalEndpoint,
 	const FString& InOverlaySourceKey)
 	: Sockets(InSockets), Host(InHost), Port(InPort),
-	  ClientRules(AcCore::FindClientRuleProfile(TCHAR_TO_UTF8(*InHost), InPort)),
+	  ClientRules(AcCore::FindClientRuleProfile(TCHAR_TO_UTF8(*InHost), InPort,
+		  ReadInstalledPortalIteration(InDatDirectory))),
 	  Account(InAccount), DatDirectory(InDatDirectory), OverlaySourceKey(InOverlaySourceKey),
 	  bDecalEndpoint(bInDecalEndpoint), Password(MoveTemp(InOutPassword))
 {

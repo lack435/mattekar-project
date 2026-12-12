@@ -265,7 +265,7 @@ def produce_block(buildings, instances, block, control, fine_mask, cut, coarse, 
 class Inputs:
     """Every world input read once, with the identities the artifact binds."""
 
-    def __init__(self, world_paths, words=None):
+    def __init__(self, world_paths, words=None, *, allow_custom_water_source=False):
         self.paths = {key: Path(value) for key, value in world_paths.items()}
         self.hashes = tuple(file_hash(self.paths[key]) for key in codec.WORLD_INPUTS)
         self.index = town_index.TownIndex(self.paths['index'].read_bytes())
@@ -280,7 +280,8 @@ class Inputs:
         ring = {neighbour for word in self.words for neighbour in neighbourhood(word).values()}
         self.cuts = paths.read_terrain_cuts(self.paths['cut'], tuple(sorted(
             set(self.words) | {word for word in ring if word in self.source.blocks})))
-        self.water_cells, _ = production.read_water_cells(self.paths['water'])
+        self.water_cells, _ = production.read_water_cells(
+            self.paths['water'], allow_custom_source=allow_custom_water_source)
         self.water_words = production.water_word_sets(self.water_cells)
         self.shoreline = production._global_dry_shoreline_cells(self.water_cells)
         self._coarse = {}
@@ -354,14 +355,15 @@ def merge_spill(blocks, results):
     return merged
 
 
-def generate(world_paths, *, words=None, road_threshold_q8=ROAD_THRESHOLD_Q8, workers=None):
+def generate(world_paths, *, words=None, road_threshold_q8=ROAD_THRESHOLD_Q8, workers=None,
+             allow_custom_water_source=False):
     """(ACBW bytes, report) for every town, or for `words` only."""
     if type(road_threshold_q8) is not int or not 1 <= road_threshold_q8 <= 255:
         raise ValueError('invalid road threshold')
     if set(world_paths) != set(codec.WORLD_INPUTS):
         raise ValueError('town wear requires every world input path')
     started = time.perf_counter()
-    inputs = Inputs(world_paths, words)
+    inputs = Inputs(world_paths, words, allow_custom_water_source=allow_custom_water_source)
     tasks = [inputs.task(word, road_threshold_q8) for word in inputs.words]
     worker_count = min(max(workers or compact.default_worker_count(), 1), len(tasks))
     if not tasks:
@@ -397,12 +399,12 @@ def generate(world_paths, *, words=None, road_threshold_q8=ROAD_THRESHOLD_Q8, wo
     return data, report
 
 
-def build_tier(tier_directory, world_paths, *, report_path=None, workers=None):
+def build_tier(tier_directory, world_paths, *, report_path=None, workers=None, allow_custom_water_source=False):
     """Bake the shipped Base tier: every town's wear as its one chunk (`acbw_0000_255.acbw`),
     then the version marker, written last."""
     from tools.rendition import biome_town_wear_tier_v1 as tier
 
-    data, report = generate(world_paths, workers=workers)
+    data, report = generate(world_paths, workers=workers, allow_custom_water_source=allow_custom_water_source)
     side = tier.WORLD_CHUNK_SIDE
     (origin,) = tier.world_chunk_origins(side)
     chunk_name = tier.chunk_file_name(origin, side)

@@ -19,6 +19,8 @@ struct FAcUiItemSlotSlatePaint
 	bool bRow = false;
 	/** The art in retail's order: backdrop, effect, underlay, base, overlay (NoDrawType where missing). */
 	FSlateBrush Layers[5];
+	/** The effect layer's size as a multiple of the art's, centred on it (FAcUiItemArt::EffectScale). */
+	float EffectScale = 1.0f;
 	/** What an empty slot shows in its art's place (retail's slot-type underlay); NoDrawType: the well. */
 	FSlateBrush EmptyArt;
 	/** A drag verdict's art over the item's (retail's accept ring, drop-in arrow, reject slash); NoDrawType: none. */

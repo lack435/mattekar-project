@@ -16,6 +16,7 @@ from tools.biome import town_wear as producer, town_wear_v2 as c
 from tools.biome import town_wear_geometry as g
 from tools.biome import town_paths as paths
 from tools.biome.contracts_v1 import MaskClass
+from tools.harness.biome_production_fixtures import BiomeProductionFixtures
 from tools.harness.test_town_paths import flat_block, make_grid
 from tools.rendition import biome_town_wear_tier_v1 as tier
 
@@ -298,7 +299,7 @@ class FlatGrid(REAL_GRID):
 
 
 @contextmanager
-def world_fixture(words=(WORD, WORD + 1), exported=(WORD, WORD + 1)):
+def world_fixture(words=(WORD, WORD + 1), exported=(WORD, WORD + 1), *, water_source=None):
     """Real input files and publishing; tiny stand-ins for the world decoders."""
     with tempfile.TemporaryDirectory() as folder, ExitStack() as stack:
         root = Path(folder)
@@ -318,7 +319,10 @@ def world_fixture(words=(WORD, WORD + 1), exported=(WORD, WORD + 1)):
         stack.enter_context(patch.object(producer.production, 'read_source', return_value=source))
         stack.enter_context(patch.object(producer, 'parse_footprints', return_value=scenery))
         stack.enter_context(patch.object(paths, 'read_terrain_cuts', return_value={w: None for w in words}))
-        stack.enter_context(patch.object(producer.production, 'read_water_cells', return_value=({}, b'')))
+        if water_source is None:
+            stack.enter_context(patch.object(producer.production, 'read_water_cells', return_value=({}, b'')))
+        else:
+            world['water'] = BiomeProductionFixtures().write_water(root, source_identity=water_source)
         stack.enter_context(patch.object(producer, 'coarse_cells', return_value=(0,) * 64))
         stack.enter_context(patch.object(producer.production, 'read_terrain_control', return_value=object()))
         stack.enter_context(patch.object(producer.production, '_bank_neighbours_present', return_value=True))
@@ -330,6 +334,23 @@ def world_fixture(words=(WORD, WORD + 1), exported=(WORD, WORD + 1)):
 
 
 class WorldProducerTests(unittest.TestCase):
+    def test_custom_water_requires_opt_in_and_still_validates_the_mask(self):
+        custom_source = hashlib.sha256(b'custom water source').digest()
+        with world_fixture(words=(WORD,), exported=(WORD,), water_source=custom_source) as (root, world, _), \
+                patch.object(producer, 'town_words', return_value=(WORD,)):
+            destination = root / tier.DIRECTORY_NAME
+            with self.assertRaisesRegex(producer.production.ProductionError, 'another source corpus'):
+                producer.build_tier(destination, world, workers=1)
+            self.assertFalse(destination.exists())
+
+            producer.build_tier(destination, world, workers=1, allow_custom_water_source=True)
+            artifact = c.read(destination / tier.chunk_file_name(0, 255))
+            self.assertEqual(artifact.blocks[WORD].status, 0)
+
+            world['water'].write_bytes(b'bad water mask')
+            with self.assertRaisesRegex(producer.production.ProductionError, 'ACWM is invalid'):
+                producer.build_tier(destination, world, workers=1, allow_custom_water_source=True)
+
     def test_every_scoped_town_is_one_block_and_the_artifact_binds_its_inputs(self):
         with world_fixture(exported=(WORD,)) as (_root, world, admission):
             data, report = producer.generate(world, words=(WORD, WORD + 1), road_threshold_q8=96, workers=1)

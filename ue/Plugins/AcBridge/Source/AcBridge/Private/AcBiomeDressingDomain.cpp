@@ -378,7 +378,8 @@ void UAcBiomeDressingDomain::RefreshWorldSetTiers()
 	GroundFields.Reset();
 	DestroyAll();
 	FailedBlocks.Reset();
-	if (WorldTierRoot.IsEmpty())
+	bWorldTiersLoading = !WorldTierRoot.IsEmpty();
+	if (!bWorldTiersLoading)
 	{
 		return;
 	}
@@ -389,6 +390,10 @@ void UAcBiomeDressingDomain::RefreshWorldSetTiers()
 		AsyncTask(ENamedThreads::GameThread, [WeakOwner, Root, Tiers = MoveTemp(Tiers)]() mutable
 		{
 			UAcBiomeDressingDomain* Owner = WeakOwner.Get();
+			if (Owner && Owner->WorldTierRoot == Root)
+			{
+				Owner->bWorldTiersLoading = false;
+			}
 			if (Owner && Owner->Artifact && Owner->WorldTierRoot == Root && AcWorldSet::GetTierRoot() == Root)
 			{
 				Owner->CompactCoverageArtifact = MoveTemp(Tiers.Coverage);
@@ -570,8 +575,48 @@ FAcBiomeMesoCullReadiness UAcBiomeDressingDomain::GetMesoCullReadiness(
 	return MesoResolver ? MesoResolver->GetMesoCullReadiness(Landblock) : FAcBiomeMesoCullReadiness{};
 }
 
+bool UAcBiomeDressingDomain::IsBlockDressingSettled(uint32 Landblock) const
+{
+	if (!WantedLandblocks.Contains(Landblock) || FailedBlocks.Contains(Landblock))
+	{
+		return true;
+	}
+	if (const FCommittedBlock* Block = CommittedActors.Find(Landblock))
+	{
+		return Block->bRevealed;
+	}
+	const bool bHasSparseBlock = Artifact && Artifact->FindBlock(Landblock) != nullptr;
+	if (!bHasSparseBlock && !HasCompactBlock(Landblock) && !HasFamilyBlock(Landblock))
+	{
+		return true;
+	}
+	// A block the residency cap keeps out is never built, so it cannot hold the reveal.
+	return CommittedActors.Num() >= MaximumActiveLandblocks;
+}
+
 bool UAcBiomeDressingDomain::IsLandblockRevealSafe(uint32 Landblock) const
 {
+	if (bWorldTiersLoading && !WantedLandblocks.IsEmpty())
+	{
+		return false;
+	}
+	// The player sees the ground cover of the blocks beside theirs as soon as the tunnel lifts,
+	// so the reveal waits for those too; the rings beyond stream in under distance fade.
+	const int32 CenterX = static_cast<int32>((Landblock >> 8) & 0xFFu);
+	const int32 CenterY = static_cast<int32>(Landblock & 0xFFu);
+	for (int32 DeltaX = -1; DeltaX <= 1; ++DeltaX)
+	{
+		for (int32 DeltaY = -1; DeltaY <= 1; ++DeltaY)
+		{
+			const int32 X = CenterX + DeltaX;
+			const int32 Y = CenterY + DeltaY;
+			if (X >= 0 && X <= 0xFF && Y >= 0 && Y <= 0xFF &&
+				!IsBlockDressingSettled(static_cast<uint32>((X << 8) | Y)))
+			{
+				return false;
+			}
+		}
+	}
 	const FCommittedBlock* Block = CommittedActors.Find(Landblock);
 	if (!Block || Block->MesoInstances.IsEmpty() || !Block->bMesoVisible)
 	{
@@ -651,6 +696,7 @@ void UAcBiomeDressingDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 			DestroyAll();
 			ResetMesoState();
 		}
+		WantedLandblocks.Reset();
 		return;
 	}
 #if WITH_DEV_AUTOMATION_TESTS
@@ -690,6 +736,7 @@ void UAcBiomeDressingDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		FilterResidentLandblocksToBiomeRadius(Resident, Presentation->PlayerLandblock,
 			BiomeStreamingRadius(BiomeDressingQuality));
 	}
+	WantedLandblocks = Resident;
 	{
 		AcDomainProfile::FScopedMs Scope(bProfile, MsPrune);
 		TArray<uint32> Remove;

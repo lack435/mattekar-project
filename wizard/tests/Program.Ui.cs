@@ -263,7 +263,12 @@ internal static partial class Program
         yield return ("07d-game-data-folders", folders);
 
         yield return ("10-update-prompt", new UpdatePrompt("2026.09.27.1", "2026.10.02.1"));
-        yield return ("10b-world-update-prompt", MainWindow.WorldComponentUpdatePrompt());
+        yield return ("10b-world-update-prompt", MainWindow.WorldComponentUpdatePrompt(WorldComponentSummary.Describe(
+        [
+            new("world-set", "your \"Dark Destiny\" game files", (long)(1.2 * (1 << 30))),
+            new("world-map", "your \"Dark Destiny\" game files", 40L << 20),
+            new("world-map", "your \"Retail\" game files as patched by play.example.test:9000", 3L << 20),
+        ])));
         yield return ("12-stop-setup", MainWindow.StopDialog(null));
         yield return ("13-game-not-found", MainWindow.GameNotFoundDialog("Folder not found."));
         yield return ("14-update-not-finished", MainWindow.UpdateNotFinishedDialog(

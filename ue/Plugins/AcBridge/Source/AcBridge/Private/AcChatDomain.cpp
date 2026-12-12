@@ -204,6 +204,10 @@ void UAcChatDomain::SyncTabsFromProfile()
 	}
 	TArray<FAcLayoutChatTab> ProfileTabs;
 	Tabs = WindowManager->GetChatTabs(ProfileTabs) ? MoveTemp(ProfileTabs) : AcChatTabs::Defaults();
+	// A pushed tab with timestamps on stamps every line it shows, as one read at start does (#7805).
+	TimestampTabSerials.Reset();
+	// That can stamp lines a selection's offsets name unstamped: every selection ends with the push.
+	ClearLogSelections(nullptr);
 	TSet<FString> DetachedEntries;
 	for (const FAcLayoutChatTab& Tab : Tabs)
 	{
@@ -507,9 +511,12 @@ void UAcChatDomain::AnnounceNewestLine(TOptional<uint32> RetailSequence, TOption
 		ChatLog.SetNewestRetailWindowRoutes(RetailRoutes ? RetailRoutes :
 			ResolveRetailWindowRoutes(*Reader, ChatLog.GetLines().Last().RetailTextType));
 	}
+	const FDateTime Now = FDateTime::Now();
+	// Every line keeps its arrival time: a Remastered tab with timestamps on shows it (#7805).
+	ChatLog.SetNewestArrivalTimestamp(Now);
 	if (Reader && UiModel && AcChatRetail::IsTimestampEnabled(*Reader, UiModel->GetVitals().PlayerIid))
 	{
-		ChatLog.SetNewestRetailTimestamp(FDateTime::Now());
+		ChatLog.SetNewestRetailTimestamp(Now);
 	}
 	// A copy: a listener may add to the log.
 	const FAcChatLogLine Newest = ChatLog.GetLines().Last();
@@ -737,6 +744,7 @@ bool UAcChatDomain::RemoveTab(const FString& TabId)
 	}
 	PendingPlacements.Remove(Id);
 	ClearedTabSerials.Remove(Id);
+	TimestampTabSerials.Remove(Id);
 	if (UAcUiWindowManager* WindowManager = GetWindowManager())
 	{
 		WindowManager->RecordPanelRemoved(TabPanelId(Id));
@@ -785,6 +793,46 @@ bool UAcChatDomain::SetTabCountsUnread(const FString& TabId, bool bOn)
 	TellAlertTabIds.Remove(Tabs[Index].Id);
 	CommitTabs();
 	return true;
+}
+
+bool UAcChatDomain::SetTabShowsTimestamps(const FString& TabId, bool bOn)
+{
+	const int32 Index = IndexOfTab(TabId);
+	if (!Tabs.IsValidIndex(Index) || Tabs[Index].bShowTimestamps == bOn)
+	{
+		return false;
+	}
+	Tabs[Index].bShowTimestamps = bOn;
+	if (bOn)
+	{
+		// Lines from now on: the ones already shown keep their look, as Original View's option does.
+		TimestampTabSerials.Add(Tabs[Index].Id, ChatLog.GetNextSerial());
+	}
+	else
+	{
+		TimestampTabSerials.Remove(Tabs[Index].Id);
+	}
+	// The stamps move the tab's text under a selection: one on it ends (its offsets name the old text).
+	ClearLogSelections(&Tabs[Index].Id);
+	CommitTabs();
+	return true;
+}
+
+void UAcChatDomain::ClearLogSelections(const FString* TabId)
+{
+	TArray<UAcChatWidget*> Windows = {MainChatWidget.Get()};
+	for (const TPair<FString, TObjectPtr<UAcChatWidget>>& Detached : DetachedWindows)
+	{
+		Windows.Add(Detached.Value.Get());
+	}
+	for (UAcChatWidget* Window : Windows)
+	{
+		if (Window && (!TabId || Window->GetShownTabId() == *TabId))
+		{
+			// The Remastered log's alone: Original View's logs show their own lines, which neither change touches.
+			Window->ClearRemasteredLogSelection();
+		}
+	}
 }
 
 bool UAcChatDomain::ConsumeInputAction(FName ActionId)

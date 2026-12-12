@@ -379,6 +379,106 @@ bool FAcChatUnreadToggleTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// #7805: the tab menu's "Show timestamps" / "Hide timestamps". Turned on, the tab shows each new line's local
+// arrival time before it (the lines it already showed stay unstamped) and another tab shows none; turned off, none.
+// The choice is recorded as the tab's `timestamps`, and a tab read on with it stamps its lines.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcChatTimestampToggleTest,
+	"Mattekar.UI.Chat.TimestampToggle",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcChatTimestampToggleTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcChatWindowTests;
+	if (!FApp::CanEverRender())
+	{
+		AddWarning(TEXT("No renderer: the chat window checks are skipped"));
+		return true;
+	}
+	const FName Timestamps(TEXT("Timestamps"));
+	const auto IsStamped = [](const FString& Text)
+	{
+		// "h:mm:ss " (retail's form): one or two hour digits.
+		int32 Colon = INDEX_NONE;
+		return Text.FindChar(TEXT(':'), Colon) && (Colon == 1 || Colon == 2) && Text.Len() > Colon + 6 &&
+			Text[Colon + 3] == TEXT(':') && Text[Colon + 6] == TEXT(' ') && FChar::IsDigit(Text[0]);
+	};
+	const auto ShownLines = [](const UAcChatWidget& Window)
+	{
+		TArray<FString> Result;
+		FString Text;
+		FLinearColor Color;
+		for (int32 Index = 0; Window.GetShownLine(Index, Text, Color); ++Index)
+		{
+			Result.Add(Text);
+		}
+		return Result;
+	};
+	{
+		FChatFixture Fixture;
+		Fixture.Open();
+		UAcChatDomain& Domain = *Fixture.Domain;
+		UAcChatWidget* Chat = Fixture.Chat();
+		UAcUiContextMenu* TabMenu = Chat != nullptr ? Fixture.Menu(*Chat, TEXT("ChatTabMenu")) : nullptr;
+		if (!TestNotNull(TEXT("the Chat window's tab menu"), TabMenu))
+		{
+			return false;
+		}
+		Fixture.Model->OnChatMessage.Broadcast(Speech(TEXT("before")));
+		Chat->OpenTabMenu(AcChatTabs::MainTabId, FVector2D(200.0, 700.0));
+		const FAcUiMenuItem* Entry = FChatFixture::Item(*TabMenu, Timestamps);
+		TestTrue(TEXT("the menu offers Show timestamps"), Entry != nullptr && Entry->bEnabled &&
+			Entry->Label.ToString() == TEXT("Show timestamps"));
+		TestTrue(TEXT("choosing it"), FChatFixture::Choose(*TabMenu, Timestamps));
+		Fixture.Model->OnChatMessage.Broadcast(Speech(TEXT("after"), true));
+		TArray<FString> Lines = ShownLines(*Chat);
+		if (TestEqual(TEXT("both lines shown"), Lines.Num(), 2))
+		{
+			TestTrue(TEXT("the earlier line stays unstamped"), !IsStamped(Lines[0]) && Lines[0].EndsWith(TEXT("before")));
+			TestTrue(TEXT("the new line is stamped"), IsStamped(Lines[1]) && Lines[1].EndsWith(TEXT("after")));
+		}
+		TArray<FAcLayoutChatTab> Recorded;
+		TestTrue(TEXT("the choice is recorded on its tab alone"), Fixture.Manager->GetChatTabs(Recorded) &&
+			Recorded.Num() == 2 && Recorded[0].bShowTimestamps && !Recorded[1].bShowTimestamps);
+
+		Fixture.Model->OnCombatHit.Broadcast(Hit(5));
+		Domain.SelectTab(AcChatTabs::CombatTabId);
+		Lines = ShownLines(*Chat);
+		TestTrue(TEXT("a tab without the choice shows no stamp"), Lines.Num() == 1 && !IsStamped(Lines[0]));
+
+		Domain.SelectTab(AcChatTabs::MainTabId);
+		Chat->OpenTabMenu(AcChatTabs::MainTabId, FVector2D(200.0, 700.0));
+		Entry = FChatFixture::Item(*TabMenu, Timestamps);
+		TestTrue(TEXT("the menu then offers Hide timestamps"), Entry != nullptr &&
+			Entry->Label.ToString() == TEXT("Hide timestamps"));
+		TestTrue(TEXT("choosing it"), FChatFixture::Choose(*TabMenu, Timestamps));
+		Lines = ShownLines(*Chat);
+		TestTrue(TEXT("takes every stamp away"), Lines.Num() == 2 && !IsStamped(Lines[0]) && !IsStamped(Lines[1]));
+		Fixture.Manager->GetChatTabs(Recorded);
+		TestTrue(TEXT("and is recorded"), Recorded.Num() == 2 && !Recorded[0].bShowTimestamps);
+	}
+	{
+		FChatFixture Fixture;
+		Fixture.Open(TEXT(R"("Chat":{"tabs":[{"id":"Main","name":"Chat","filters":["chat"],"timestamps":true},)")
+			TEXT(R"({"id":"Combat","name":"Combat","filters":["combat"]}]})"));
+		Fixture.Model->OnChatMessage.Broadcast(Speech(TEXT("hail")));
+		const TArray<FString> Lines = Fixture.Chat() != nullptr ? ShownLines(*Fixture.Chat()) : TArray<FString>();
+		TestTrue(TEXT("a saved tab with timestamps stamps its lines"), Lines.Num() == 1 && IsStamped(Lines[0]));
+	}
+	{
+		// A pushed profile's tab with timestamps on stamps every line it shows, whatever cutoff the same id had.
+		FChatFixture Fixture;
+		Fixture.Open();
+		Fixture.Model->OnChatMessage.Broadcast(Speech(TEXT("earlier")));
+		Fixture.Domain->SetTabShowsTimestamps(AcChatTabs::MainTabId, true);
+		Fixture.Manager->GetLayoutProfiles().SetRoot(Fixture.Root);
+		Fixture.Manager->ActivateLayoutProfile(FChatFixture::Scope(), Gid);
+		const TArray<FString> Lines = Fixture.Chat() != nullptr ? ShownLines(*Fixture.Chat()) : TArray<FString>();
+		TestTrue(TEXT("a profile push stamps the tab's earlier line too"), Lines.Num() == 1 && IsStamped(Lines[0]));
+	}
+	return true;
+}
+
 // #2656: chat.magic is the combat group's, so a tab that shows only magic lines says so while its log is
 // empty ("No combat events yet."), never "This tab shows nothing".
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcChatMagicOnlyEmptyTest,

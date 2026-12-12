@@ -657,7 +657,6 @@ private:
 		double Deadline = 0.0;
 		EChatOfferState State = EChatOfferState::Open;
 		bool bAcknowledged = false;
-		bool bPreserveCombatFeedback = false;
 	};
 	void PublishServerChatOfferLocked(FServerChatOffer& Offer);
 	TArray<FServerChatOffer> PendingServerChatOffers; // UpdateMutex, in publication order

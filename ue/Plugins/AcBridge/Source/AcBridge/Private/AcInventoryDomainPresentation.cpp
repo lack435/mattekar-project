@@ -405,10 +405,15 @@ const UAcCharacterModel* UAcInventoryDomain::GetCharacterModel() const
 	return CharacterDomain != nullptr ? CharacterDomain->GetModel() : nullptr;
 }
 
-UTexture2D* UAcInventoryDomain::ResolveSpellIcon(uint32 IconId, bool bReversed) const
+UTexture2D* UAcInventoryDomain::ResolveSpellIcon(uint32 IconId, bool bReversed, UMaterialInterface** OutReversedRim) const
 {
+	if (OutReversedRim)
+	{
+		*OutReversedRim = nullptr;
+	}
 	const UAcMagicDomain* MagicDomain = FindMagicDomain();
-	return MagicDomain != nullptr && IconId != 0u ? MagicDomain->ResolveSpellIcon(IconId, bReversed) : nullptr;
+	return MagicDomain != nullptr && IconId != 0u ? MagicDomain->ResolveSpellIcon(IconId, bReversed, OutReversedRim)
+		: nullptr;
 }
 
 UTexture2D* UAcInventoryDomain::ResolveItemIcon(uint32 IconDid, bool bRequired)

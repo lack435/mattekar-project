@@ -4,6 +4,7 @@
 #include "AcDomain.h"
 #include "AcActionBarSpellDrop.h"
 #include "Engine/StreamableManager.h"
+#include "UObject/ObjectKey.h"
 #include "AcActionBarDomain.generated.h"
 
 class UAcActionBarWidget;
@@ -11,6 +12,8 @@ class UAcBridgeSubsystem;
 class UAcNotificationsDomain;
 class UAcSpellBarWindows;
 class UTexture2D;
+class UMaterialInterface;
+class UMaterialInstanceDynamic;
 class UMattekarRenditionSubsystem;
 struct FAcUiActionBarState;
 struct FAcSpellFavoriteAckState;
@@ -41,10 +44,20 @@ public:
 	/**
 	 * A spell's icon at the player's Interface Art rendition, for every surface that shows one (the spell
 	 * bar, the Magic window, effect pins, examine, nameplates): the authored Remastered texture once it has
-	 * loaded, the runtime Restored or Classic texture while it loads and when there is none. bReversed
-	 * (#2334, decision 1a): a Reversed spell's red fill, the Classic corpus's under every rendition.
+	 * loaded, the runtime Restored or Classic texture while it loads and when there is none. A Reversed
+	 * spell (bReversed) takes the same gates (#7821); bOutReversedFill says whether the texture carries
+	 * retail's red fill (the Classic one does), and where it does not the surface draws ResolveSpellIconRim
+	 * under it.
 	 */
-	UTexture2D* ResolveSpellIcon(uint32 IconId, bool bReversed = false);
+	UTexture2D* ResolveSpellIcon(uint32 IconId, bool bReversed = false, bool* bOutReversedFill = nullptr);
+	/**
+	 * #7821: a Reversed spell's red rim for Icon, drawn under it: retail's red fill traced round the icon's
+	 * outline (M_ItemEffectRim), as the Classic icon's red-filled contour marks a harmful spell. Mark is the
+	 * corner mark drawn over the icon, if any: the rim leaves out the art under it, so the mark sits on top
+	 * with no red round it. One instance per icon and mark, shared by every surface; null while the fill or
+	 * the material is not there.
+	 */
+	UMaterialInterface* ResolveSpellIconRim(UTexture2D& Icon, UTexture2D* Mark = nullptr);
 	/**
 	 * A spell's level bubble or corner mark (#2334): its authored Remastered texture where one is promoted for the
 	 * spell usage (the Classic one while it loads), else the Classic corpus record under every rendition.
@@ -54,7 +67,7 @@ public:
 	uint64 GetSpellIconLoadGeneration() const { return SpellIconLoadGeneration; }
 	/**
 	 * A spell's icon composed as retail's (AcSpellIconArt, #2334): the bubble of its scarab level, its
-	 * icon by the rendition plan (a Reversed spell's red fill, the Classic corpus's), its corner mark.
+	 * icon by the rendition plan (a Reversed spell's red fill, or its red rim), its corner mark.
 	 */
 	struct FAcUiItemArt SpellArt(int64 IconId, int32 ScarabLevel, int32 Bitfield);
 	bool RequestAttackPower(float Power);
@@ -282,6 +295,11 @@ private:
 
 	UPROPERTY(Transient)
 	TMap<uint32, TObjectPtr<UTexture2D>> LoadedIcons;
+
+	/** #7821: each icon and mark's Reversed rim (ResolveSpellIconRim), held for the collector by SpellIconRims. */
+	TMap<TPair<FObjectKey, FObjectKey>, TObjectPtr<UMaterialInstanceDynamic>> SpellIconRimLookup;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> SpellIconRims;
 
 	TMap<uint32, FString> LoadedIconCandidateIdentities;
 	TMap<uint32, uint64> LoadedIconCatalogEpochs;

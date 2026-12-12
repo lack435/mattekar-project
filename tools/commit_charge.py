@@ -49,6 +49,13 @@ class CommitStatus(NamedTuple):
         return self.committed_bytes / self.limit_bytes
 
 
+class AvailableMemory(NamedTuple):
+    """Available physical RAM and remaining system commit, in bytes."""
+
+    physical_bytes: int
+    commit_bytes: int
+
+
 class _MemoryStatusEx(ctypes.Structure):
     # MEMORYSTATUSEX, <sysinfoapi.h>. TotalPageFile/AvailPageFile are the
     # system commit limit and the amount still committable, i.e. Task Manager's
@@ -78,10 +85,16 @@ def _memory_status() -> _MemoryStatusEx | None:
     return status if ok and status.ullTotalPageFile else None
 
 
+def available_memory() -> AvailableMemory | None:
+    """Return Windows memory headroom, or None off Windows / on failure."""
+    status = _memory_status()
+    return AvailableMemory(status.ullAvailPhys, status.ullAvailPageFile) if status is not None else None
+
+
 def available_worker_memory() -> int:
     """Memory available both physically and within Windows' commit limit, or zero if unknown."""
-    status = _memory_status()
-    return min(status.ullAvailPhys, status.ullAvailPageFile) if status is not None else 0
+    memory = available_memory()
+    return min(memory) if memory is not None else 0
 
 
 def commit_status() -> CommitStatus | None:

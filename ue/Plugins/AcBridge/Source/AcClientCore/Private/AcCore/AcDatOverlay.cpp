@@ -354,6 +354,27 @@ namespace AcCore
 		return ToIndex(File) < DatOverlayFileCount ? DatFileNames[ToIndex(File)] : "";
 	}
 
+	uint32_t ReadInstalledDatIteration(const std::filesystem::path& DatPath)
+	{
+		std::vector<uint8_t> Record;
+		std::vector<FDddIterationSpan> Spans;
+		if (!FDatContainer::ReadInstalledRecord(DatPath, DatIterationRecordId, Record) ||
+			!DecodeDddIterationSet(Record.data(), Record.size(), Spans))
+		{
+			return 0;
+		}
+		uint32_t Highest = 0;
+		for (const FDddIterationSpan& Span : Spans)
+		{
+			if (Span.Count == 0 || Span.FirstIteration > UINT32_MAX - (Span.Count - 1))
+			{
+				return 0;
+			}
+			Highest = std::max(Highest, Span.FirstIteration + (Span.Count - 1));
+		}
+		return Highest;
+	}
+
 	std::string MakeDatOverlayServerKey(const std::string& Host, uint16_t Port)
 	{
 		std::string Key;

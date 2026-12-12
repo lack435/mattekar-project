@@ -100,28 +100,43 @@ namespace AcCore
 		return Art.FindEnumImage ? Art.FindEnumImage(Category, Value) : nullptr;
 	}
 
+	// The effect art whose pixels take the front layer's opaque white: the effects' lowest bit's, else the fallback's.
+	static const FUiSurface* FindItemEffectImage(const FUiItemIconSource& Item, const FUiItemIconArt& Art)
+	{
+		const FUiSurface* Effect = FindIconEnumImage(Art, UiItemEffectCategory, GetLowestBitValue(Item.Effects));
+		return Effect ? Effect : FindIconEnumImage(Art, UiItemEffectCategory, UiItemFallbackEnumValue);
+	}
+
+	static FUiSurface ToIconSurface(FUiCanvas&& Canvas)
+	{
+		FUiSurface Surface;
+		Surface.Width = IconSize;
+		Surface.Height = IconSize;
+		Surface.Format = FormatA8R8G8B8;
+		Surface.Pixels = std::move(Canvas.Pixels);
+		return Surface;
+	}
+
 	static FUiSurface ComposeItemFront(const FUiItemIconSource& Item, const FUiItemIconArt& Art)
 	{
 		const FUiSurface* Icon = Item.bIsPlayer ? FindIconEnumImage(Art, UiPackIconCategory, UiPackIconValue)
 			: FindIconImage(Art, Item.Icon);
-		const FUiSurface* Effect = FindIconEnumImage(Art, UiItemEffectCategory, GetLowestBitValue(Item.Effects));
-		if (!Effect)
-		{
-			Effect = FindIconEnumImage(Art, UiItemEffectCategory, UiItemFallbackEnumValue);
-		}
 
 		// The front layer (retail's drag icon): the icon, its overlay, and the effect art wherever
 		// the result is opaque white.
 		FUiCanvas Front{IconSize, IconSize, std::vector<uint32_t>(IconSize * IconSize, 0)};
 		Blit(Front, Icon, EUiBlitMode::Normal);
 		Blit(Front, FindIconImage(Art, Item.Overlay), EUiBlitMode::BlendAll);
-		ReplaceWhite(Front, Effect);
-		FUiSurface Surface;
-		Surface.Width = IconSize;
-		Surface.Height = IconSize;
-		Surface.Format = FormatA8R8G8B8;
-		Surface.Pixels = std::move(Front.Pixels);
-		return Surface;
+		ReplaceWhite(Front, FindItemEffectImage(Item, Art));
+		return ToIconSurface(std::move(Front));
+	}
+
+	FUiSurface ComposeUiItemOverlay(const FUiItemIconSource& Item, const FUiItemIconArt& Art)
+	{
+		FUiCanvas Front{IconSize, IconSize, std::vector<uint32_t>(IconSize * IconSize, 0)};
+		Blit(Front, FindIconImage(Art, Item.Overlay), EUiBlitMode::BlendAll);
+		ReplaceWhite(Front, FindItemEffectImage(Item, Art));
+		return ToIconSurface(std::move(Front));
 	}
 
 	FUiSurface ComposeUiDragIcon(const FUiItemIconSource& Item, const FUiItemIconArt& Art)

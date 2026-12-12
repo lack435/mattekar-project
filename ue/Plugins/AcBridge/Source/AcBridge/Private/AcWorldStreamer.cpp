@@ -1006,6 +1006,7 @@ void UAcWorldStreamer::TickEnvCellSystem(FAcWorldStreamerTickState& Tick)
 		EnsureEnvCellBlockLoaded(Tick.PlayerLandblock);
 		KeepEnvCellBlocks.Add(Tick.PlayerLandblock);
 		AddCellAndPvs(Tick.PlayerLandblock, static_cast<uint16>(Tick.PlayerCellId & 0xFFFF));
+		EnvCellRoomOverlap.Prune((Tick.PlayerLandblock << 16) | (Tick.PlayerCellId & 0xFFFF), EnvCellsByCell.Find((Tick.PlayerLandblock << 16) | (Tick.PlayerCellId & 0xFFFF)), Tick.DesiredEnvCells, Tick.PortalRequiredEnvCells);
 	}
 	// (c) Diagnostic probe cells (ac.DungeonCoverage), wherever they stand; never part of a portal release.
 	for (const uint32 FullId : ProbeEnvCells)

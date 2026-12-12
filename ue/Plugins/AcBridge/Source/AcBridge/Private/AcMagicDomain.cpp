@@ -489,11 +489,25 @@ void UAcMagicDomain::ToggleEffects(int32 Filter)
 // The spell bar's resolver is the one rendition plan for spell icons, so Magic, its effect pins and
 // examine show the same Remastered art the bar does (the asset library alone knows only the runtime
 // Restored and Classic corpora).
-UTexture2D* UAcMagicDomain::ResolveSpellIcon(uint32 IconId, bool bReversed) const
+UTexture2D* UAcMagicDomain::ResolveSpellIcon(uint32 IconId, bool bReversed, UMaterialInterface** OutReversedRim) const
 {
+	if (OutReversedRim)
+	{
+		*OutReversedRim = nullptr;
+	}
 	UAcActionBarDomain* ActionBar = Subsystem != nullptr
 		? Subsystem->GetDomain<UAcActionBarDomain>() : nullptr;
-	return ActionBar != nullptr ? ActionBar->ResolveSpellIcon(IconId, bReversed) : nullptr;
+	if (ActionBar == nullptr)
+	{
+		return nullptr;
+	}
+	bool bReversedFill = false;
+	UTexture2D* Icon = ActionBar->ResolveSpellIcon(IconId, bReversed, &bReversedFill);
+	if (Icon && bReversed && !bReversedFill && OutReversedRim)
+	{
+		*OutReversedRim = ActionBar->ResolveSpellIconRim(*Icon);
+	}
+	return Icon;
 }
 
 FAcUiItemArt UAcMagicDomain::SpellArt(int64 IconId, int32 ScarabLevel, int32 Bitfield) const

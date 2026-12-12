@@ -3,6 +3,8 @@
 
 #include "AcMagicWidget.h"
 
+#include "AcMagicComponentView.h"
+
 #include "AcMagicDomain.h"
 #include "AcMagicEffectOrder.h"
 #include "AcMagicModel.h"
@@ -235,6 +237,10 @@ void UAcMagicWidget::HandleStateAction(UAcUiStateBlock& Block, const FAcUiPayloa
 	else if (Payload.Key == GAcMagicShowAllEffectsKey)
 	{
 		SetEffectFilter(0);
+	}
+	else if (Payload.Key == AcMagicComponentView::ShowAllActionKey)
+	{
+		SetComponentView(0, ComponentSort);
 	}
 }
 

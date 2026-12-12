@@ -51,6 +51,7 @@ void UAcMagicDomain::HandleLayoutProfilePushed()
 		if (MagicWidget)
 		{
 			MagicWidget->FollowSavedSpellFilters();
+			MagicWidget->FollowSavedComponentView();
 		}
 	}
 }

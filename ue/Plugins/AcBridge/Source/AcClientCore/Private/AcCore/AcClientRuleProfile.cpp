@@ -33,8 +33,13 @@ namespace AcCore
 		{"darkdestiny.xyz", 9000, DarkDestinyRules},
 	};
 
-	const FClientRuleProfile& FindClientRuleProfile(std::string_view Host, uint16_t Port)
+	const FClientRuleProfile& FindClientRuleProfile(std::string_view Host, uint16_t Port, uint32_t PortalIteration)
 	{
+		// A Dark Destiny server boots a client that does not send its logon version, so its DATs decide (#7832).
+		if (PortalIteration >= DarkDestinyFirstPortalIteration)
+		{
+			return DarkDestinyRules;
+		}
 		const auto LowerAscii = [](char Character)
 		{
 			return Character >= 'A' && Character <= 'Z' ? Character + ('a' - 'A') : Character;

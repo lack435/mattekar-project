@@ -117,8 +117,17 @@ public:
 
 private:
 	bool AreDestinationAssetsReady();
+	/**
+	 * The ground cover alone holds an otherwise ready destination for at most a grace period, so
+	 * a tier that never builds cannot keep the player in portal space.
+	 */
+	bool ResolveBiomeReadiness(bool bBiomeReady, bool bOthersReady, double NowSeconds);
 	uint8 LastReadinessMask = MAX_uint8;
 	double LastReadinessHoldStart = 0.0;
+	double BiomeWaitStartSeconds = 0.0;
+	double BiomeWaitHoldStart = 0.0;
+	bool bBiomeGraceLogged = false;
+	friend class FAcTeleportGateBiomeGraceTest;
 	friend class FAcPortalWorldRenderingTest;
 	friend class FAcPortalLogoutLifecycleTest;
 	friend class FAcNativeLogoutWorldSourceSyncTest;

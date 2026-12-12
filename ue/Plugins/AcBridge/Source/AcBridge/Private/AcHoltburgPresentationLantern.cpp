@@ -1,18 +1,17 @@
 #include "AcHoltburgPresentationComponent.h"
 
 #include "AcTownDecorationAssets.h"
-#include "AcWorldSet.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/Actor.h"
 #include "Util/AcMeshCollision.h"
 
-void UAcHoltburgPresentationComponent::AddCottageLantern(UStaticMeshComponent& SourceMesh, uint32 FullCellId)
+void UAcHoltburgPresentationComponent::AddCottageLantern(UStaticMeshComponent& SourceMesh)
 {
-	// This is dressing for one cottage instance, never part of the shared prefab.
+	// Dressing for the cottage rooms without a lamp, never part of the shared prefab. The caller chooses the room.
 	AActor* Actor = SourceMesh.GetOwner();
-	if (!AcWorldSet::IsRetailWorld() || FullCellId != 0xBA9E0100 || !Actor || !SourceMesh.GetStaticMesh() ||
+	if (!Actor || !SourceMesh.GetStaticMesh() ||
 		SourceMesh.ComponentHasTag(TEXT("CottageInstanceLanternAttached")))
 	{
 		return;

@@ -252,6 +252,7 @@ struct TAcNativeSessionWorkerTestAccess<FAcNativeDecalSessionTestAccessTag>
 	{
 		Worker.HandleMessage(Bytes, Size, 0, Now);
 	}
+	static uint32 LastServerChatOffer(const FAcNativeSessionWorker& Worker) { return Worker.NextServerChatOfferSequence; }
 	static TArray<FAcNativeCombatFeedback> CombatFeedback(const FAcNativeSessionWorker& Worker)
 	{
 		TArray<FAcNativeCombatFeedback> Feedback;
@@ -722,27 +723,35 @@ bool FAcNativeDecalCombatChatTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("kill filter eats its line"),
 		Access::Exchange(*Worker, EAction::ServerChatResult, Access::Player, Killer, 1), EResult::Succeeded);
 	Access::TickServerText(*Worker, 5.0);
-	TestTrue(TEXT("eaten kill text stays hidden"), Access::CombatFeedback(*Worker).IsEmpty());
+	// #7834: the eaten line leaves chat, but the kill still reaches the skull and the other combat consumers.
+	TArray<FAcNativeCombatFeedback> Feedback = Access::CombatFeedback(*Worker);
+	if (TestEqual(TEXT("eaten kill text keeps its combat event"), Feedback.Num(), 1))
+	{
+		TestTrue(TEXT("eaten kill text is hidden in chat"), Feedback[0].bChatHidden);
+		TestEqual(TEXT("eaten kill keeps its flags"), Feedback[0].Flags,
+			static_cast<uint32>(AC_UI_COMBAT_TEXT | AC_UI_COMBAT_OUTGOING));
+	}
 	const uint32 Victim = Access::CombatText(*Worker, 0x1AC, 'V', 6.0);
-	TestTrue(TEXT("victim text has its own offer"), Victim != Killer && Access::CombatFeedback(*Worker).IsEmpty());
+	TestTrue(TEXT("victim text has its own offer"), Victim != Killer && Access::CombatFeedback(*Worker).Num() == 1);
 	TestEqual(TEXT("victim filter allows its line"),
 		Access::Exchange(*Worker, EAction::ServerChatResult, Access::Player, Victim, 0, 6.0), EResult::Succeeded);
 	Access::TickServerText(*Worker, 6.0);
-	TArray<FAcNativeCombatFeedback> Feedback = Access::CombatFeedback(*Worker);
-	if (TestEqual(TEXT("one allowed combat line"), Feedback.Num(), 1))
+	Feedback = Access::CombatFeedback(*Worker);
+	if (TestEqual(TEXT("then one allowed combat line"), Feedback.Num(), 2))
 	{
-		TestEqual(TEXT("victim sentence preserved"), Feedback[0].Text, FString(TEXT("V")));
-		TestEqual(TEXT("victim flags preserved"), Feedback[0].Flags, static_cast<uint32>(AC_UI_COMBAT_TEXT));
+		TestEqual(TEXT("victim sentence preserved"), Feedback[1].Text, FString(TEXT("V")));
+		TestEqual(TEXT("victim flags preserved"), Feedback[1].Flags, static_cast<uint32>(AC_UI_COMBAT_TEXT));
+		TestFalse(TEXT("allowed victim line shows in chat"), Feedback[1].bChatHidden);
 	}
 	TestEqual(TEXT("another player's feedback creates no offer"),
 		Access::CombatText(*Worker, 0x1AD, 'N', 7.0, Access::Player + 1), Victim);
 	Worker->SetDecalHostActive(false);
 	Access::CombatText(*Worker, 0x1AD, 'U', 8.0);
 	Feedback = Access::CombatFeedback(*Worker);
-	if (TestEqual(TEXT("absent host publishes immediately"), Feedback.Num(), 2))
+	if (TestEqual(TEXT("absent host publishes immediately"), Feedback.Num(), 3))
 	{
-		TestEqual(TEXT("kill sentence preserved"), Feedback[1].Text, FString(TEXT("U")));
-		TestEqual(TEXT("outgoing kill flags preserved"), Feedback[1].Flags,
+		TestEqual(TEXT("kill sentence preserved"), Feedback[2].Text, FString(TEXT("U")));
+		TestEqual(TEXT("outgoing kill flags preserved"), Feedback[2].Flags,
 			static_cast<uint32>(AC_UI_COMBAT_TEXT | AC_UI_COMBAT_OUTGOING));
 	}
 	return true;
@@ -767,23 +776,119 @@ bool FAcNativeDecalEvasionChatTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("filter eats incoming evasion"),
 		Access::Exchange(*Worker, EAction::ServerChatResult, Access::Player, Eaten, 1), EResult::Succeeded);
 	Access::TickServerText(*Worker, 5.0);
-	TestTrue(TEXT("eaten evasion stays hidden"), Access::CombatFeedback(*Worker).IsEmpty());
+	// #7834: an eaten evasion still floats "Evaded"; only its chat line goes.
+	TArray<FAcNativeCombatFeedback> Feedback = Access::CombatFeedback(*Worker);
+	if (TestEqual(TEXT("eaten evasion keeps its combat event"), Feedback.Num(), 1))
+	{
+		TestTrue(TEXT("eaten evasion is hidden in chat"), Feedback[0].bChatHidden);
+		TestEqual(TEXT("eaten evasion name preserved"), Feedback[0].Name, FString(TEXT("E")));
+	}
 	const uint32 Allowed = Access::CombatText(*Worker, 0x1B4, 'A', 6.0);
-	TestTrue(TEXT("next evasion has its own offer"), Allowed != Eaten && Access::CombatFeedback(*Worker).IsEmpty());
+	TestTrue(TEXT("next evasion has its own offer"), Allowed != Eaten && Access::CombatFeedback(*Worker).Num() == 1);
 	TestEqual(TEXT("filter allows incoming evasion"),
 		Access::Exchange(*Worker, EAction::ServerChatResult, Access::Player, Allowed, 0, 6.0), EResult::Succeeded);
 	Access::TickServerText(*Worker, 6.0);
-	const TArray<FAcNativeCombatFeedback> Feedback = Access::CombatFeedback(*Worker);
-	if (TestEqual(TEXT("one allowed evasion"), Feedback.Num(), 1))
+	Feedback = Access::CombatFeedback(*Worker);
+	if (TestEqual(TEXT("then one allowed evasion"), Feedback.Num(), 2))
 	{
-		TestEqual(TEXT("evasion name preserved"), Feedback[0].Name, FString(TEXT("A")));
-		TestEqual(TEXT("incoming evasion flags preserved"), Feedback[0].Flags, static_cast<uint32>(AC_UI_COMBAT_EVASION));
+		TestEqual(TEXT("evasion name preserved"), Feedback[1].Name, FString(TEXT("A")));
+		TestEqual(TEXT("incoming evasion flags preserved"), Feedback[1].Flags, static_cast<uint32>(AC_UI_COMBAT_EVASION));
+		TestFalse(TEXT("allowed evasion shows in chat"), Feedback[1].bChatHidden);
 	}
 	TestEqual(TEXT("another player's evasion creates no offer"),
 		Access::CombatText(*Worker, 0x1B4, 'N', 7.0, Access::Player + 1), Allowed);
 	Worker->SetDecalHostActive(false);
 	Access::CombatText(*Worker, 0x1B4, 'U', 8.0);
-	TestEqual(TEXT("absent host publishes evasion immediately"), Access::CombatFeedback(*Worker).Num(), 2);
+	TestEqual(TEXT("absent host publishes evasion immediately"), Access::CombatFeedback(*Worker).Num(), 3);
+	return true;
+}
+
+// #7834: on Dark Destiny with Virindi Chat System, whose filter eats every line it re-routes, the incoming
+// evades never floated. Each combat line a filter eats keeps its event for floating text, with chat hidden.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeDecalEatenCombatFeedbackTest,
+	"Mattekar.NativeCore.Gameplay.DecalEatenCombatFeedback", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeDecalEatenCombatFeedbackTest::RunTest(const FString& Parameters)
+{
+	using Access = FAcNativeDecalSessionTestAccess;
+	using AcDecal::EAction;
+	using AcDecal::EResult;
+	TUniquePtr<FAcNativeSessionWorker> Worker = Access::MakeCharacterListWorker();
+	if (!TestNotNull(TEXT("local endpoint"), Worker.Get()))
+	{
+		return false;
+	}
+	Access::EnterWorld(*Worker);
+	const auto AppendWord = [](TArray<uint8>& Bytes, uint32 Word)
+	{
+		Bytes.Append(reinterpret_cast<const uint8*>(&Word), sizeof(Word));
+	};
+	const auto AppendName = [](TArray<uint8>& Bytes, const ANSICHAR* Name)
+	{
+		const uint16 Length = static_cast<uint16>(FCStringAnsi::Strlen(Name));
+		Bytes.Append(reinterpret_cast<const uint8*>(&Length), sizeof(Length));
+		Bytes.Append(reinterpret_cast<const uint8*>(Name), Length);
+		Bytes.SetNumZeroed(Align(Bytes.Num(), 4));
+	};
+	const auto Eat = [&](TArray<uint8> Packet, double Now)
+	{
+		const uint32 Before = Access::LastServerChatOffer(*Worker);
+		Access::CombatPacket(*Worker, Packet.GetData(), Packet.Num(), Now);
+		const uint32 Offer = Access::LastServerChatOffer(*Worker);
+		TestTrue(TEXT("the line waits for its filter"), Offer != Before);
+		TestEqual(TEXT("the filter eats the line"),
+			Access::Exchange(*Worker, EAction::ServerChatResult, Access::Player, Offer, 1, Now), EResult::Succeeded);
+		Access::TickServerText(*Worker, Now);
+	};
+
+	// Dark Destiny's DefenderNotification as its server writes it: attack conditions as a u64.
+	TArray<uint8> Defender;
+	for (const uint32 Word : {0xF7B0u, Access::Player, 1u, 0x01B2u})
+	{
+		AppendWord(Defender, Word);
+	}
+	AppendName(Defender, "Drudge Skulker");
+	const double Fraction = 0.02;
+	AppendWord(Defender, 0x2); // piercing
+	Defender.Append(reinterpret_cast<const uint8*>(&Fraction), sizeof(Fraction));
+	for (const uint32 Word : {7u, 6u, 0u, 0u, 0u}) // damage, hand, not critical, u64 conditions
+	{
+		AppendWord(Defender, Word);
+	}
+	Eat(Defender, 5.0);
+
+	// Its EvasionDefenderNotification: the dodge the maintainer saw go missing.
+	TArray<uint8> Evasion;
+	for (const uint32 Word : {0xF7B0u, Access::Player, 2u, 0x01B4u})
+	{
+		AppendWord(Evasion, Word);
+	}
+	AppendName(Evasion, "Drudge Skulker");
+	Eat(Evasion, 6.0);
+
+	// A spell hit on you arrives as Magic text.
+	TArray<uint8> Magic;
+	AppendWord(Magic, 0xF7E0);
+	AppendName(Magic, "Drudge Skulker burns you for 12 points with Flame Bolt I.");
+	AppendWord(Magic, 7);
+	Eat(Magic, 7.0);
+
+	const TArray<FAcNativeCombatFeedback> Feedback = Access::CombatFeedback(*Worker);
+	if (!TestEqual(TEXT("every eaten combat line keeps its event"), Feedback.Num(), 3))
+	{
+		return false;
+	}
+	for (const FAcNativeCombatFeedback& Hit : Feedback)
+	{
+		TestTrue(TEXT("an eaten line is hidden in chat"), Hit.bChatHidden);
+	}
+	TestEqual(TEXT("the hit's damage"), Feedback[0].Amount, 7);
+	TestEqual(TEXT("the hit's attacker"), Feedback[0].Name, FString(TEXT("Drudge Skulker")));
+	TestEqual(TEXT("the hit is incoming"), Feedback[0].Flags & AC_UI_COMBAT_OUTGOING, 0u);
+	TestEqual(TEXT("the dodge is an incoming evasion"), Feedback[1].Flags, static_cast<uint32>(AC_UI_COMBAT_EVASION));
+	TestEqual(TEXT("the dodge names the attacker"), Feedback[1].Name, FString(TEXT("Drudge Skulker")));
+	TestEqual(TEXT("the spell hit's damage"), Feedback[2].Amount, 12);
+	TestEqual(TEXT("the spell hit is incoming"), Feedback[2].Flags & AC_UI_COMBAT_OUTGOING, 0u);
 	return true;
 }
 

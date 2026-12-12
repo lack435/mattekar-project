@@ -290,10 +290,12 @@ private:
 	bool PrepareTerrainDerivedDedicatedSurface(
 		FStagedLandblock& Staged, AActor& Actor, USceneComponent& Root,
 		UMaterialInterface& SurfaceMaterial, float Width, float Height,
+		bool bSeaMesh, TConstArrayView<uint8> SurfProximity,
 		TFunctionRef<void(UMaterialInstanceDynamic*)> ConfigureSurfaceMid, FString& OutError);
 	bool PrepareTiledDedicatedSurface(
 		FStagedLandblock& Staged, AActor& Actor, USceneComponent& Root,
 		UMaterialInterface& SurfaceMaterial, float Width, float Height,
+		bool bSeaMesh, TConstArrayView<uint8> SurfProximity,
 		TFunctionRef<void(UMaterialInstanceDynamic*)> ConfigureSurfaceMid, FString& OutError);
 	// Decode one ACWT tile's vertex rows into actor-frame positions, normals, UVs, the hover
 	// guard flags, and the per-vertex base z.

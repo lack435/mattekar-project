@@ -873,7 +873,8 @@ struct FAcUiModelTestAccess
 
 	/**
 	 * Make Map (a NewObject, never Initialized: that loads the real account's markers) an in-world
-	 * map with a Ready model and the default location filters, whose marker store writes
+	 * map with a Ready model and every location filter on (SetOptionsConfigForTesting loads the
+	 * player's defaults instead, Settlements off), whose marker store writes
 	 * ScratchDir/markers.json. No map pack is loaded, so the surface draws no tiles.
 	 */
 	static void PrepareMapSubsystem(UMattekarMapSubsystem& Map, const FString& ScratchDir)

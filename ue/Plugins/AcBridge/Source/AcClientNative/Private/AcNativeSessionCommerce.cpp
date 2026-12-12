@@ -54,10 +54,22 @@ EAcNativeGameplayResult FAcNativeSessionWorker::RequestVendor(const FAcNativeVen
 	}
 	if (Command.StageRevision && !MatchesVendorStageLocked(Command))
 	{
+		// #7812: name what differs, since the window only says the trade couldn't start.
+		UE_LOG(LogAcNativeSession, Warning,
+			TEXT("Vendor %s refused: the shared stage differs (vendor 0x%08X/0x%08X gen %u/%u, stage vendor 0x%08X gen %u ")
+			TEXT("rev %llu asked %llu, split 0x%08X, lines %d asked %d whole=%d)"),
+			Command.bSell ? TEXT("sale") : TEXT("purchase"), Vendor.Id, Command.Order.VendorId, Vendor.Generation,
+			Command.SessionGeneration, DecalVendorStage.VendorId, DecalVendorStage.Generation,
+			static_cast<unsigned long long>(DecalVendorStage.Revision), static_cast<unsigned long long>(Command.StageRevision),
+			DecalVendorStage.SplitSourceId,
+			(Command.bSell ? DecalVendorStage.SellItems : DecalVendorStage.BuyItems).Num(),
+			static_cast<int32>(Command.Order.Items.size()), Command.bWholeStageSide ? 1 : 0);
 		return EAcNativeGameplayResult::Unavailable;
 	}
 	if (IsInventoryBusyLocked())
 	{
+		UE_LOG(LogAcNativeSession, Warning, TEXT("Vendor %s refused: another inventory action is still in flight"),
+			Command.bSell ? TEXT("sale") : TEXT("purchase"));
 		return EAcNativeGameplayResult::Busy;
 	}
 	const EAcNativeGameplayResult Result = GameplayCommands.Enqueue(Command);

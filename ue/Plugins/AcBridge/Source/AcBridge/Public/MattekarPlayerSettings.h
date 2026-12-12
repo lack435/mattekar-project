@@ -332,6 +332,7 @@ public:
 	bool GetItemTooltipComparison() const { return bItemTooltipComparison; }
 	EAcExamineSpellDescriptions GetExamineSpellDescriptions() const { return ExamineSpellDescriptions; }
 	bool GetDungeonMapRevealAll() const { return bDungeonMapRevealAll; }
+	bool GetWindowDocking() const { return bWindowDocking; }
 	EAcFloatingCombatText GetFloatingCombatText() const { return FloatingCombatText; }
 	bool GetFloatingCombatTextMisses() const { return bFloatingCombatTextMisses; }
 	bool GetFloatingCombatTextHideSelfEvades() const { return bFloatingCombatTextHideSelfEvades; }
@@ -346,6 +347,7 @@ public:
 	EAcNameplateVisibility GetNameplateVisibility() const { return NameplateVisibility; }
 	float GetNameplateDistance() const { return NameplateDistance; }
 	EAcNameplateEstimatedEffects GetNameplateEstimatedEffects() const { return NameplateEstimatedEffects; }
+	float GetNameplateEffectIconSize() const { return NameplateEffectIconSize; }
 	bool GetLowHealthWarning() const { return bLowHealthWarning; }
 	float GetLowHealthWarningThreshold() const { return LowHealthWarningThreshold; }
 	float GetTextScale() const { return TextScale; }
@@ -406,6 +408,7 @@ public:
 	void SetItemTooltipComparison(bool bValue) { bItemTooltipComparison = bValue; }
 	void SetExamineSpellDescriptions(EAcExamineSpellDescriptions Value) { ExamineSpellDescriptions = Value; }
 	void SetDungeonMapRevealAll(bool bValue) { bDungeonMapRevealAll = bValue; }
+	void SetWindowDocking(bool bValue) { bWindowDocking = bValue; }
 	void SetFloatingCombatText(EAcFloatingCombatText Value) { FloatingCombatText = Value; }
 	void SetFloatingCombatTextMisses(bool bValue) { bFloatingCombatTextMisses = bValue; }
 	void SetFloatingCombatTextHideSelfEvades(bool bValue) { bFloatingCombatTextHideSelfEvades = bValue; }
@@ -420,6 +423,7 @@ public:
 	void SetNameplateVisibility(EAcNameplateVisibility Value) { NameplateVisibility = Value; }
 	void SetNameplateDistance(float Value) { NameplateDistance = Value; }
 	void SetNameplateEstimatedEffects(EAcNameplateEstimatedEffects Value) { NameplateEstimatedEffects = Value; }
+	void SetNameplateEffectIconSize(float Value) { NameplateEffectIconSize = Value; }
 	void SetLowHealthWarning(bool bValue) { bLowHealthWarning = bValue; }
 	void SetLowHealthWarningThreshold(float Value) { LowHealthWarningThreshold = Value; }
 	void SetTextScale(float Value) { TextScale = Value; }
@@ -568,6 +572,11 @@ private:
 	UPROPERTY(Config)
 	bool bDungeonMapRevealAll = false;
 
+	// Additive: contextual windows (loot, Vendor, Crafting, ...) dock to the Inventory when dragged to it, off by
+	// default (docking confused players), so a profile written before the key moves windows freely.
+	UPROPERTY(Config)
+	bool bWindowDocking = false;
+
 	// #2341 S2, additive: a profile written before these keys shows both directions and misses.
 	UPROPERTY(Config)
 	EAcFloatingCombatText FloatingCombatText = EAcFloatingCombatText::Both;
@@ -618,6 +627,11 @@ private:
 	// #2345, additive: a profile written before the key shows no estimated effects.
 	UPROPERTY(Config)
 	EAcNameplateEstimatedEffects NameplateEstimatedEffects = EAcNameplateEstimatedEffects::Off;
+
+	// #7818, additive: a profile written before the key draws the icons at 100%. Percent,
+	// FMattekarLocalSettingsValues::MinNameplateEffectIconSize to MaxNameplateEffectIconSize.
+	UPROPERTY(Config)
+	float NameplateEffectIconSize = 100.0f;
 
 	// #2400, additive: a profile written before these keys warns under half health.
 	UPROPERTY(Config)

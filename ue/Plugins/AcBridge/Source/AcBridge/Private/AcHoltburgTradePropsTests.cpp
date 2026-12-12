@@ -55,11 +55,11 @@ bool FAcHoltburgTradePropsTest::RunTest(const FString& Parameters)
 	Source->RegisterComponent();
 	const auto* OriginalBody = Source->GetBodySetup();
 	const UStaticMesh* OriginalMesh = Source->GetStaticMesh();
-	AcHoltburgTradeProps::Attach(*Source, 0x02000398, 0xA9B4);
+	AcHoltburgTradeProps::Attach(*Source, 0x02000398);
 	TestNull(TEXT("Trade props leave the guardian to its global presentation owner"), Actor->FindComponentByClass<UAcHoltburgPresentationComponent>());
 	TestTrue(TEXT("Scholar guardian retains its source mesh"), Source->GetStaticMesh() == OriginalMesh);
 	UAcAuthoredPropComponent::Attach(*Source, 0x02000A4A);
-	AcHoltburgTradeProps::Attach(*Source, 0x02000A4A, 0xA9B4);
+	AcHoltburgTradeProps::Attach(*Source, 0x02000A4A);
 	UAcAuthoredPropComponent* SharedStair = Actor->FindComponentByClass<UAcAuthoredPropComponent>();
 	TestNotNull(TEXT("Shared stair has its global owner in Holtburg"), SharedStair);
 	TestNull(TEXT("Superseded local ladder cannot add a second owner"), Actor->FindComponentByClass<UAcHoltburgPresentationComponent>());
@@ -67,8 +67,6 @@ bool FAcHoltburgTradePropsTest::RunTest(const FString& Parameters)
 	{
 		SharedStair->DestroyComponent();
 	}
-	AcHoltburgTradeProps::Attach(*Source, 0x020001C0, 0xA8B4);
-	TestNull(TEXT("Other towns keep their existing prop"), Actor->FindComponentByClass<UAcHoltburgPresentationComponent>());
 	{
 		// The hay is global: a dungeon's straw pile (the Drudge Hideout, 0x019E) takes the barn's remaster.
 		AActor* DungeonActor = World->SpawnActor<AActor>();
@@ -77,7 +75,7 @@ bool FAcHoltburgTradePropsTest::RunTest(const FString& Parameters)
 		Straw->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
 		Straw->ComponentTags.Add(AcDungeonAmbientChannels::DungeonCellTag);
 		Straw->RegisterComponent();
-		AcHoltburgTradeProps::Attach(*Straw, 0x0100069A, 0x019E);
+		AcHoltburgTradeProps::Attach(*Straw, 0x0100069A);
 		TestNotNull(TEXT("A dungeon's straw pile takes the remastered hay"),
 			DungeonActor->FindComponentByClass<UAcHoltburgPresentationComponent>());
 		TInlineComponentArray<UStaticMeshComponent*> StrawMeshes(DungeonActor);
@@ -88,23 +86,25 @@ bool FAcHoltburgTradePropsTest::RunTest(const FString& Parameters)
 			TestEqual(TEXT("Underground the drawn hay takes the prop ambient, not the cell shell's"),
 				GetLightingChannelMaskForStruct((*Hay)->LightingChannels), AcDungeonAmbientChannels::PropExact);
 		}
-		// Attach only resolves loaded art: any cell placing the straw must ask for its set.
+		// Attach only resolves loaded art: any cell placing a trade prop must ask for its set (#7845).
 		TestTrue(TEXT("A dungeon's straw pile loads the trade props"),
 			AcTownDecorationAssets::RequiredSets(0x01E9, 0x0100069A).Contains(AcTownDecorationAssets::ESet::TradeProps));
+		TestTrue(TEXT("A dungeon's hanging chain loads the trade props"),
+			AcTownDecorationAssets::RequiredSets(0x01E9, 0x01000E0E).Contains(AcTownDecorationAssets::ESet::TradeProps));
 	}
 	{
-		// A shared room carries Holtburg's interior to every copy, its furnishings included (#3104).
+		// A trade prop is replaced wherever its setup stands, not only in Holtburg (#7845).
 		AActor* RoomActor = World->SpawnActor<AActor>();
 		auto* Rail = NewObject<UStaticMeshComponent>(RoomActor);
 		RoomActor->SetRootComponent(Rail);
 		Rail->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
 		Rail->RegisterComponent();
-		AcHoltburgTradeProps::Attach(*Rail, 0x0200022D, 0xB0C6, true);
-		TestNotNull(TEXT("A shared room's prop is replaced outside Holtburg"),
+		AcHoltburgTradeProps::Attach(*Rail, 0x0200022D);
+		TestNotNull(TEXT("A trade prop is replaced outside Holtburg"),
 			RoomActor->FindComponentByClass<UAcHoltburgPresentationComponent>());
 	}
-	AcHoltburgTradeProps::Attach(*Source, 0x020001C0, 0xA9B4);
-	AcHoltburgTradeProps::Attach(*Source, 0x020001C0, 0xA9B4);
+	AcHoltburgTradeProps::Attach(*Source, 0x020001C0);
+	AcHoltburgTradeProps::Attach(*Source, 0x020001C0);
 	TInlineComponentArray<UStaticMeshComponent*> Components(Actor);
 	TestEqual(TEXT("Repeated attachment creates one visual"), Components.Num(), 2);
 	TestTrue(TEXT("Original collision body preserved"), Source->GetBodySetup() == OriginalBody);
@@ -165,7 +165,7 @@ bool FAcDiscardedTradePropsTest::RunTest(const FString& Parameters)
 		Source->RegisterComponent();
 		UAcAuthoredPropComponent::Attach(*Source, Identity);
 		TestNotNull(TEXT("Remade good has the global authored owner"), Actor->FindComponentByClass<UAcAuthoredPropComponent>());
-		AcHoltburgTradeProps::Attach(*Source, Identity, 0xA9B4);
+		AcHoltburgTradeProps::Attach(*Source, Identity);
 		TestNull(TEXT("Remade good has no Holtburg town owner"),Actor->FindComponentByClass<UAcHoltburgPresentationComponent>());
 	}
 	for (const uint32 Identity : Discarded)
@@ -179,10 +179,8 @@ bool FAcDiscardedTradePropsTest::RunTest(const FString& Parameters)
 		const UBodySetup* NativeBody = Source->GetBodySetup();
 		UAcAuthoredPropComponent::Attach(*Source, Identity);
 		TestNull(TEXT("Discarded identity has no global authored owner"), Actor->FindComponentByClass<UAcAuthoredPropComponent>());
-		AcHoltburgTradeProps::Attach(*Source, Identity, 0xA9B4);
-		TestNull(TEXT("Discarded identity retains retail in Holtburg"), Actor->FindComponentByClass<UAcHoltburgPresentationComponent>());
-		AcHoltburgTradeProps::Attach(*Source, Identity, 0xB0C6, true);
-		TestNull(TEXT("Discarded identity retains retail in shared room copies"), Actor->FindComponentByClass<UAcHoltburgPresentationComponent>());
+		AcHoltburgTradeProps::Attach(*Source, Identity);
+		TestNull(TEXT("Discarded identity retains retail"), Actor->FindComponentByClass<UAcHoltburgPresentationComponent>());
 		TestTrue(TEXT("Retail geometry remains bound and visible"), Source->GetStaticMesh() == NativeMesh && Source->IsVisible());
 		TestTrue(TEXT("Retail collision body is unchanged"), Source->GetBodySetup() == NativeBody);
 		TestEqual(TEXT("Retail collision mode is unchanged"), Source->GetCollisionEnabled(), ECollisionEnabled::QueryOnly);

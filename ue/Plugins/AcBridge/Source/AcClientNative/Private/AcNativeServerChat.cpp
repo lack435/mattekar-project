@@ -102,12 +102,16 @@ void FAcNativeSessionWorker::PublishServerChatOfferLocked(FServerChatOffer& Offe
 {
 	if (Offer.State == EChatOfferState::Eaten)
 	{
-		if (!Offer.bPreserveCombatFeedback)
+		FAcNativeCombatFeedback* Feedback = std::get_if<FAcNativeCombatFeedback>(&Offer.Event.Payload);
+		if (!Feedback)
 		{
 			return;
 		}
-		// The filter eats the chat line. Floating combat text and other hit consumers still need the event.
-		std::get<FAcNativeCombatFeedback>(Offer.Event.Payload).bChatHidden = true;
+		// #7834: the filter eats only the chat line. Floating combat text, the kill skull and the other combat
+		// consumers still need the event, whether the line was offered raw (an evasion, victim or killer prose,
+		// a magic hit) or as the line the session prints (a weapon hit). Chat filters such as Virindi Chat
+		// System eat every line they re-route.
+		Feedback->bChatHidden = true;
 	}
 	PublishResolvedServerChatLocked(MoveTemp(Offer.Event));
 }
@@ -133,7 +137,6 @@ void FAcNativeSessionWorker::PublishServerChatLocked(FAcNativeUiEvent Event, con
 	Offer.Sequence = NextServerChatOfferSequence;
 	Offer.Event = MoveTemp(Event);
 	Offer.Deadline = Now + ChatOfferSeconds;
-	Offer.bPreserveCombatFeedback = !bServerMessage && std::holds_alternative<FAcNativeCombatFeedback>(Offer.Event.Payload);
 	const bool bRecorded = bServerMessage ? Decal->RecordServerChat(Offer.Sequence, Data, static_cast<uint32>(Size))
 		: Decal->RecordServerChatLine(Offer.Sequence, ChatType, Line);
 	if (!bRecorded)

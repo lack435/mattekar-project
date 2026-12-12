@@ -1,27 +1,45 @@
 #include "AcMagicWidget.h"
 
+#include "AcMagicComponentView.h"
 #include "AcMagicDomain.h"
 #include "AcNativePlayerState.h"
+#include "AcUiInventoryModel.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
 #include "Components/ScrollBox.h"
+#include "Components/Spacer.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Kit/AcUiButton.h"
+#include "Kit/AcUiDropdown.h"
+#include "Kit/AcUiKitStyle.h"
 #include "Kit/AcUiListRow.h"
+#include "Kit/AcUiStateBlock.h"
+#include "Kit/AcUiTabStrip.h"
 #include "Kit/AcUiTextField.h"
+
+// The space under the filter row and over the edit row.
+static constexpr float GAcComponentControlGap = 6.0f;
+static const FName GAcComponentSortKeys[] = {TEXT("Name"), TEXT("Carried"), TEXT("Desired")};
+
+enum EAcComponentColumn : int32 { ComponentName = 0, ComponentCarried, ComponentDesired, ComponentColumnCount };
 
 static const TArray<FAcUiListColumn>& ComponentColumns()
 {
 	static const TArray<FAcUiListColumn> Columns = []
 	{
 		TArray<FAcUiListColumn> Result;
-		Result.SetNum(2);
-		Result[0].FillWeight = 1.0f;
-		Result[1].FixedWidth = 100.0f;
-		Result[1].Align = HAlign_Right;
-		Result[1].Kind = EAcUiCellKind::Number;
+		Result.SetNum(ComponentColumnCount);
+		Result[ComponentName].FillWeight = 1.0f;
+		for (const int32 Count : {static_cast<int32>(ComponentCarried), static_cast<int32>(ComponentDesired)})
+		{
+			Result[Count].FixedWidth = 80.0f;
+			Result[Count].Align = HAlign_Right;
+			Result[Count].Kind = EAcUiCellKind::Number;
+		}
 		return Result;
 	}();
 	return Columns;
@@ -31,12 +49,63 @@ UWidget* UAcMagicWidget::BuildComponentsPage()
 {
 	UWidgetTree& Tree = *WidgetTree;
 	UVerticalBox* Page = Tree.ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("MagicComponentsPage"));
+
+	// #7798: a filter (tooling reaches a segment as MagicComponentFilter/Tab<n>) and, at the row's end, the sort.
+	UHorizontalBox* ViewRow = Tree.ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("MagicComponentView"));
+	ComponentFilterStrip = Tree.ConstructWidget<UAcUiTabStrip>(UAcUiTabStrip::StaticClass(), TEXT("MagicComponentFilter"));
+	ComponentFilterStrip->SetStyle(EAcUiTabStripStyle::Segmented);
+	ComponentFilterStrip->SetLabels({
+		NSLOCTEXT("MattekarMagic", "ComponentFilterAll", "All"),
+		NSLOCTEXT("MattekarMagic", "ComponentFilterCarried", "In inventory"),
+		NSLOCTEXT("MattekarMagic", "ComponentFilterDesired", "Desired")});
+	ComponentFilterStrip->SetSelectedIndex(ComponentFilter);
+	ComponentFilterStrip->OnTabSelected.AddUniqueDynamic(this, &UAcMagicWidget::HandleComponentFilterSelected);
+	if (UHorizontalBoxSlot* FilterSlot = ViewRow->AddChildToHorizontalBox(ComponentFilterStrip))
+	{
+		FilterSlot->SetVerticalAlignment(VAlign_Center);
+	}
+	ViewRow->AddChildToHorizontalBox(Tree.ConstructWidget<USpacer>(USpacer::StaticClass(), TEXT("MagicComponentViewGap")))
+		->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	ComponentSortDropdown = Tree.ConstructWidget<UAcUiDropdown>(UAcUiDropdown::StaticClass(), TEXT("MagicComponentSort"));
+	ComponentSortDropdown->SetAccessibleLabel(NSLOCTEXT("MattekarMagic", "ComponentSortLabel", "Sort components"));
+	ComponentSortDropdown->SetOptions({
+		{GAcComponentSortKeys[0], NSLOCTEXT("MattekarMagic", "ComponentSortName", "By name")},
+		{GAcComponentSortKeys[1], NSLOCTEXT("MattekarMagic", "ComponentSortCarried", "Most carried")},
+		{GAcComponentSortKeys[2], NSLOCTEXT("MattekarMagic", "ComponentSortDesired", "Most desired")}});
+	ComponentSortDropdown->SetSelectedKey(GAcComponentSortKeys[ComponentSort]);
+	ComponentSortDropdown->OnDropdownKeyChanged().AddUObject(this, &UAcMagicWidget::HandleComponentSortChanged);
+	if (UHorizontalBoxSlot* SortSlot = ViewRow->AddChildToHorizontalBox(ComponentSortDropdown))
+	{
+		SortSlot->SetVerticalAlignment(VAlign_Center);
+		SortSlot->SetPadding(FMargin(GAcComponentControlGap, 0.0f, 0.0f, 0.0f));
+	}
+	if (UVerticalBoxSlot* ViewSlot = Page->AddChildToVerticalBox(ViewRow))
+	{
+		ViewSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, GAcComponentControlGap));
+	}
+
 	ComponentHeader = UAcUiListRow::MakeHeader(Tree, TEXT("MagicComponentHeader"), ComponentColumns(), {
 		NSLOCTEXT("MattekarMagic", "ComponentName", "Component"),
+		NSLOCTEXT("MattekarMagic", "ComponentCarried", "Carried"),
 		NSLOCTEXT("MattekarMagic", "ComponentDesired", "Desired")});
 	Page->AddChildToVerticalBox(ComponentHeader);
+	UOverlay* ListArea = Tree.ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("MagicComponentListArea"));
+	Page->AddChildToVerticalBox(ListArea)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	ComponentRows = Tree.ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("MagicComponentRows"));
-	Page->AddChildToVerticalBox(ComponentRows)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	ComponentRows->SetScrollbarThickness(FVector2D(AcUiKitStyle::ScrollBarThickness()));
+	if (UOverlaySlot* RowsSlot = ListArea->AddChildToOverlay(ComponentRows))
+	{
+		RowsSlot->SetHorizontalAlignment(HAlign_Fill);
+		RowsSlot->SetVerticalAlignment(VAlign_Fill);
+	}
+	ComponentState = Tree.ConstructWidget<UAcUiStateBlock>(UAcUiStateBlock::StaticClass(), TEXT("MagicComponentState"));
+	ComponentState->OnPayloadActionClicked().AddUObject(this, &UAcMagicWidget::HandleStateAction);
+	ComponentState->SetVisibility(ESlateVisibility::Collapsed);
+	if (UOverlaySlot* StateSlot = ListArea->AddChildToOverlay(ComponentState))
+	{
+		StateSlot->SetHorizontalAlignment(HAlign_Fill);
+		StateSlot->SetVerticalAlignment(VAlign_Top);
+	}
 
 	UHorizontalBox* EditRow = Tree.ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("MagicComponentEdit"));
 	ComponentLevel = Tree.ConstructWidget<UAcUiTextField>(UAcUiTextField::StaticClass(), TEXT("MagicComponentLevel"));
@@ -47,7 +116,10 @@ UWidget* UAcMagicWidget::BuildComponentsPage()
 	ComponentApply->SetLabel(NSLOCTEXT("MattekarMagic", "ComponentApply", "Set amount"));
 	ComponentApply->OnClicked.AddUniqueDynamic(this, &UAcMagicWidget::HandleComponentApply);
 	EditRow->AddChildToHorizontalBox(ComponentApply);
-	Page->AddChildToVerticalBox(EditRow);
+	if (UVerticalBoxSlot* EditSlot = Page->AddChildToVerticalBox(EditRow))
+	{
+		EditSlot->SetPadding(FMargin(0.0f, GAcComponentControlGap, 0.0f, 0.0f));
+	}
 	return Page;
 }
 
@@ -57,32 +129,188 @@ void UAcMagicWidget::RefreshComponentsPage()
 	{
 		return;
 	}
-	if (ComponentRowPool.IsEmpty())
+	TArray<FAcNativeComponentDefinition> Components;
+	Domain->CopyNativeComponents(Components);
+	// Until the inventory snapshot is whole, a zero count is unknown, not none carried.
+	const bool bCarriedKnown = InventoryModel && InventoryModel->IsValid() && InventoryModel->IsComplete();
+	const AcMagicComponentView::EFilter Filter = static_cast<AcMagicComponentView::EFilter>(ComponentFilter);
+	const bool bWaitingForInventory = !bCarriedKnown && Filter == AcMagicComponentView::EFilter::Carried;
+	TArray<AcMagicComponentView::FEntry> Shown;
+	Shown.Reserve(Components.Num());
+	for (const FAcNativeComponentDefinition& Component : Components)
 	{
-		TArray<FAcNativeComponentDefinition> Components;
-		Domain->CopyNativeComponents(Components);
-		for (const FAcNativeComponentDefinition& Component : Components)
+		AcMagicComponentView::FEntry& Entry = Shown.AddDefaulted_GetRef();
+		Entry.Id = Component.Id;
+		Entry.Name = Component.Name;
+		Entry.Carried = bCarriedKnown ? InventoryModel->CountHeld(Component.Id) : 0;
+		Entry.Desired = Domain->GetNativeComponentLevel(Component.Id);
+	}
+	if (bWaitingForInventory)
+	{
+		Shown.Reset();
+	}
+	AcMagicComponentView::Arrange(Shown, Filter, static_cast<AcMagicComponentView::ESort>(ComponentSort));
+
+	// Rows are pooled by slot and rebound to what the filter and sort show; none leaves or joins the list.
+	bool bSelectedShown = false;
+	for (int32 Index = 0; Index < Shown.Num(); ++Index)
+	{
+		if (!ComponentRowPool.IsValidIndex(Index))
 		{
 			UAcUiListRow* Row = WidgetTree->ConstructWidget<UAcUiListRow>(UAcUiListRow::StaticClass(),
-				FName(*FString::Printf(TEXT("MagicComponentRow%d"), ComponentRowPool.Num())));
+				FName(*FString::Printf(TEXT("MagicComponentRow%d"), Index)));
 			Row->SetColumns(ComponentColumns());
-			Row->SetCellText(0, FText::FromString(Component.Name));
-			FAcUiPayload Payload;
-			Payload.Id = Component.Id;
-			Row->SetPayload(Payload);
 			Row->OnPayloadClicked().AddUObject(this, &UAcMagicWidget::HandleComponentSelected);
 			ComponentRows->AddChild(Row);
 			ComponentRowPool.Add(Row);
 		}
+		const AcMagicComponentView::FEntry& Entry = Shown[Index];
+		UAcUiListRow* Row = ComponentRowPool[Index];
+		Row->SetCellText(ComponentName, FText::FromString(Entry.Name));
+		Row->SetCellText(ComponentCarried, bCarriedKnown ? FText::AsNumber(Entry.Carried) : FText::GetEmpty());
+		Row->SetCellText(ComponentDesired, FText::AsNumber(Entry.Desired));
+		FAcUiPayload Payload;
+		Payload.Id = Entry.Id;
+		Row->SetPayload(Payload);
+		Row->SetSelected(Entry.Id == SelectedComponent);
+		Row->SetVisibility(ESlateVisibility::Visible);
+		bSelectedShown |= Entry.Id == SelectedComponent;
 	}
-	for (UAcUiListRow* Row : ComponentRowPool)
+	for (int32 Index = Shown.Num(); Index < ComponentRowPool.Num(); ++Index)
 	{
-		const uint32 Id = static_cast<uint32>(Row->GetPayload().Id);
-		Row->SetSelected(Id == SelectedComponent);
-		Row->SetCellText(1, FText::AsNumber(Domain->GetNativeComponentLevel(Id)));
+		ComponentRowPool[Index]->SetSelected(false);
+		ComponentRowPool[Index]->SetVisibility(ESlateVisibility::Collapsed);
 	}
+	if (!bSelectedShown && SelectedComponent != 0)
+	{
+		// A component the filter no longer shows is no longer the one the amount field edits.
+		SelectedComponent = 0;
+		ComponentLevel->SetError(FText::GetEmpty());
+		ComponentLevel->SetText(FText::GetEmpty());
+	}
+
+	if (Shown.IsEmpty())
+	{
+		FAcUiPayload ShowAll;
+		ShowAll.Key = AcMagicComponentView::ShowAllActionKey;
+		if (Components.IsEmpty())
+		{
+			ComponentState->SetState(EAcUiStateKind::Loading, NSLOCTEXT("MattekarMagic", "ComponentsLoadingTitle",
+				"Waiting for the spell components"), FText::GetEmpty());
+			ComponentState->SetAction(FText::GetEmpty(), FAcUiPayload());
+		}
+		else if (bWaitingForInventory)
+		{
+			ComponentState->SetState(EAcUiStateKind::Loading, NSLOCTEXT("MattekarMagic", "ComponentsInventoryLoadingTitle",
+				"Waiting for your inventory"), FText::GetEmpty());
+			ComponentState->SetAction(FText::GetEmpty(), FAcUiPayload());
+		}
+		else if (Filter == AcMagicComponentView::EFilter::Carried)
+		{
+			ComponentState->SetState(EAcUiStateKind::Empty, NSLOCTEXT("MattekarMagic", "NoCarriedComponentsTitle",
+				"You aren't carrying any spell components"), FText::GetEmpty());
+			ComponentState->SetAction(NSLOCTEXT("MattekarMagic", "ShowAllComponents", "Show all components"), ShowAll);
+		}
+		else
+		{
+			ComponentState->SetState(EAcUiStateKind::Empty, NSLOCTEXT("MattekarMagic", "NoDesiredComponentsTitle",
+				"No component has a desired amount"), NSLOCTEXT("MattekarMagic", "NoDesiredComponentsDetail",
+				"Select a component under All and set the amount you want to keep."));
+			ComponentState->SetAction(NSLOCTEXT("MattekarMagic", "ShowAllComponents", "Show all components"), ShowAll);
+		}
+	}
+	ComponentState->SetVisibility(Shown.IsEmpty() ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	ComponentHeader->SetVisibility(Shown.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	ComponentLevel->SetIsEnabled(SelectedComponent != 0);
 	ComponentApply->SetIsEnabled(SelectedComponent != 0);
+}
+
+void UAcMagicWidget::FollowSavedComponentView()
+{
+	if (!Domain)
+	{
+		return;
+	}
+	const AcMagicComponentView::EFilter Filter =
+		AcMagicComponentView::ParseFilter(Domain->GetSavedComponentOption(AcMagicComponentView::FilterOptionKey));
+	const AcMagicComponentView::ESort Sort =
+		AcMagicComponentView::ParseSort(Domain->GetSavedComponentOption(AcMagicComponentView::SortOptionKey));
+	ComponentFilter = static_cast<int32>(Filter);
+	ComponentSort = static_cast<int32>(Sort);
+	if (ComponentFilterStrip)
+	{
+		ComponentFilterStrip->SetSelectedIndex(ComponentFilter);
+	}
+	if (ComponentSortDropdown)
+	{
+		ComponentSortDropdown->SetSelectedKey(GAcComponentSortKeys[ComponentSort]);
+	}
+	if (ComponentRows && ActiveTab == 2)
+	{
+		RefreshComponentsPage();
+		RequestLayoutSettle();
+	}
+}
+
+void UAcMagicWidget::SetComponentView(int32 Filter, int32 Sort)
+{
+	const int32 NewFilter = FMath::Clamp(Filter, 0, 2);
+	const int32 NewSort = FMath::Clamp(Sort, 0, 2);
+	if (NewFilter == ComponentFilter && NewSort == ComponentSort)
+	{
+		return;
+	}
+	ComponentFilter = NewFilter;
+	ComponentSort = NewSort;
+	// A view set other than by a click is marked on its controls too.
+	if (ComponentFilterStrip)
+	{
+		ComponentFilterStrip->SetSelectedIndex(ComponentFilter);
+	}
+	if (ComponentSortDropdown)
+	{
+		ComponentSortDropdown->SetSelectedKey(GAcComponentSortKeys[ComponentSort]);
+	}
+	if (Domain)
+	{
+		Domain->SaveComponentOption(AcMagicComponentView::FilterOptionKey,
+			AcMagicComponentView::FilterValue(static_cast<AcMagicComponentView::EFilter>(ComponentFilter)));
+		Domain->SaveComponentOption(AcMagicComponentView::SortOptionKey,
+			AcMagicComponentView::SortValue(static_cast<AcMagicComponentView::ESort>(ComponentSort)));
+	}
+	if (ComponentRows)
+	{
+		ComponentRows->ScrollToStart();
+		RefreshComponentsPage();
+		RequestLayoutSettle();
+	}
+}
+
+void UAcMagicWidget::HandleComponentFilterSelected(int32 Filter)
+{
+	SetComponentView(Filter, ComponentSort);
+}
+
+void UAcMagicWidget::HandleComponentSortChanged(UAcUiDropdown& Dropdown, FName Key)
+{
+	(void)Dropdown;
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(GAcComponentSortKeys); ++Index)
+	{
+		if (GAcComponentSortKeys[Index] == Key)
+		{
+			SetComponentView(ComponentFilter, Index);
+			return;
+		}
+	}
+}
+
+void UAcMagicWidget::HandleInventoryChanged()
+{
+	// Only the Components tab shows what is carried; it re-reads the counts when it is shown again.
+	if (bMagicOpen && ActiveTab == 2)
+	{
+		RefreshComponentsPage();
+	}
 }
 
 void UAcMagicWidget::HandleComponentSelected(UAcUiListRow& Row, const FAcUiPayload& Payload)

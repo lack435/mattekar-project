@@ -53,6 +53,10 @@ namespace AcCore
 	// (the fellowship mark, else the self-targeted one).
 	AC_CORE_API FUiSurface ComposeUiItemIcon(const FUiItemIconSource& Item, const FUiItemIconArt& Art);
 
+	// The item's overlay alone as its front layer shows it: its opaque white (a level digit's fill) is the
+	// effect art's, as ComposeUiItemIcon fills it. For a UI that draws the overlay as its own layer.
+	AC_CORE_API FUiSurface ComposeUiItemOverlay(const FUiItemIconSource& Item, const FUiItemIconArt& Art);
+
 	// An item drag carries its front layer over the destination. Spells carry their composed spell icon.
 	AC_CORE_API FUiSurface ComposeUiDragIcon(const FUiItemIconSource& Item, const FUiItemIconArt& Art);
 }

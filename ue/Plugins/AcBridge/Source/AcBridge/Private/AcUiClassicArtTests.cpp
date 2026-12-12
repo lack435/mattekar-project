@@ -2,14 +2,22 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AcOriginalViewDatSource.h"
 #include "AcUiPresentation.h"
 #include "AcUiTheme.h"
 #include "Kit/AcUiKitMetrics.h"
 #include "Kit/AcUiKitStyle.h"
 
+#include "AcCore/AcCharacterGenerationDat.h"
+#include "AcCore/AcDatOverlay.h"
+#include "Engine/Texture2D.h"
+#include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/Guid.h"
+#include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
+#include "../../AcClientCoreTests/DatTestFile.h"
 
 // #7636: in Classic the kit's controls draw retail's own control art from the player's DATs; every other theme, and
 // Classic without the DATs, keeps the kit's drawing.
@@ -154,6 +162,62 @@ bool FAcUiClassicRadarArtTest::RunTest(const FString& Parameters)
 	TestNull(TEXT("retail's disc carries its own ring"), Retail->Ring);
 	TestTrue(TEXT("retail's tokens carry their letters"), Retail->bLetteredPlaques);
 	TestNotEqual(TEXT("each token is its own image"), Retail->Plaques[0], Retail->Plaques[1]);
+	return true;
+}
+
+// MATTEKAR-10: a server's own skill table (Dark Destiny re-adds retail's retired weapon skills) names skills retail's
+// table lacks; the Character window draws their icon from the native session's own DATs.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcUiSessionSkillIconTest,
+	"Mattekar.UI.Theme.SessionSkillIcon",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcUiSessionSkillIconTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	if (AcCore::IsDatOverlayActive())
+	{
+		// A native DAT opens through the live server's overlay, whose records would replace the fixture's.
+		AddWarning(TEXT("A native session's DAT overlay is active: the session skill icon check is skipped"));
+		return true;
+	}
+	const FString Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectIntermediateDir()) /
+		TEXT("Automation") / FGuid::NewGuid().ToString();
+	IFileManager& Files = IFileManager::Get();
+	ON_SCOPE_EXIT { Files.DeleteDirectory(*Root, false, true); };
+	if (!TestTrue(TEXT("create the session DAT directory"), Files.MakeDirectory(*Root, true)))
+	{
+		return false;
+	}
+	// A skill id past any retail table's, and its icon (2 x 2, opaque green so the black key keeps it).
+	constexpr uint32 ServerSkill = 0x7E;
+	constexpr uint32 IconId = 0x06FF0001;
+	constexpr uint32 Pixel = 0xFF00FF00;
+	std::vector<uint8> SkillTable;
+	AcCoreTest::AppendWords(SkillTable, {AcCore::CharacterSkillTableDatId, 1, ServerSkill});
+	SkillTable.insert(SkillTable.end(), 8, 0); // Empty description and name (packed, each padded to a word).
+	AcCoreTest::AppendWords(SkillTable, {IconId, 4, 8, 1, 1, 1, 0, 0, 0, 0, 0, 0});
+	SkillTable.insert(SkillTable.end(), 3 * sizeof(double), 0); // Scaling.
+	std::vector<uint8> Icon;
+	AcCoreTest::AppendWords(Icon, {IconId, 0, 2, 2, 21, 16, Pixel, Pixel, Pixel, Pixel});
+	std::vector<uint8> Properties;
+	AcCoreTest::AppendWords(Properties, {0x39000001, 0, 0, 0}); // The UI library's (empty) master property table.
+	if (!TestTrue(TEXT("write the session's portal and language DATs"),
+		AcCoreTest::WriteMovementDat(*(Root / TEXT("client_portal.dat")),
+			{{AcCore::CharacterSkillTableDatId, SkillTable}, {IconId, Icon}, {0x39000001, Properties}}) &&
+		AcCoreTest::WriteMovementDat(*(Root / TEXT("client_local_English.dat")), {})))
+	{
+		return false;
+	}
+
+	const AcOriginalView::FDatSource Session = AcOriginalView::FDatSource::Select(true, &Root, FString());
+	const UTexture2D* Drawn = AcUiClassicArt::FindSkillIcon(ServerSkill, Session, nullptr);
+	if (TestNotNull(TEXT("a skill only the session's table has draws the session's icon"), Drawn))
+	{
+		TestEqual(TEXT("at that icon's size"), Drawn->GetSizeX(), 2);
+	}
+	TestNull(TEXT("a skill neither table has stays blank"), AcUiClassicArt::FindSkillIcon(ServerSkill + 1, Session, nullptr));
+	TestNull(TEXT("a retail session reads no server table"),
+		AcUiClassicArt::FindSkillIcon(ServerSkill, AcOriginalView::FDatSource{Root, false}, nullptr));
 	return true;
 }
 
