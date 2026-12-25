@@ -23,6 +23,7 @@ namespace
 
 	struct FNamedBatchesEditorState
 	{
+		UMattekarRenditionSubsystem::FPrepareDeadlineHoldForTesting DeadlineHold;
 		TWeakObjectPtr<UMattekarSettingsSubsystem> Settings;
 		TWeakObjectPtr<UMattekarRenditionSubsystem> Rendition;
 		FMattekarRenditionSelection Baseline;

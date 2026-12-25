@@ -104,7 +104,18 @@ void FAcNativeSessionWorker::HandleMessage(const uint8* Data, size_t Size, uint3
 		{
 			// Before the object can reach a frame, so the game thread reads no DAT record for it (#8623).
 			WorldAppearance.Prepare(Created, DatDirectory, UpdateMutex);
+			// And before the lock below, which the game thread takes every frame: a person's motion table alone takes
+			// milliseconds to decode (#9564).
+			RemoteMovement.PrepareObject(Created);
+			if (const uint32 Script = PlayerMovement.FindSetupDefaultScript(Created.Physics.SetupId))
+			{
+				DoesScriptPlaySound(Script);
+			}
 		}
+		// Before the lock: the game thread takes it every frame, and a dungeon's collision takes 40 ms to read (#9462).
+		PlayerMovement.PrepareArrival(Data, Size);
+		RemoteMovement.PrepareMotion(Data, Size);
+		PrepareScripts(Data, Size);
 		AcCore::FInboundMessage Message;
 		bool bApplied = false;
 		{
@@ -157,6 +168,7 @@ void FAcNativeSessionWorker::HandleMessage(const uint8* Data, size_t Size, uint3
 				{
 					PublishServerChatLocked({MoveTemp(Feedback)}, Data, Size, Now);
 				}
+				ObserveNearbyDeathLocked(Applied, Now);
 				ObservePlayerState(Applied);
 				ObserveRoomMembershipLocked(Applied);
 				if (AcChangesNativeInventory(Applied))
@@ -188,7 +200,8 @@ void FAcNativeSessionWorker::HandleMessage(const uint8* Data, size_t Size, uint3
 				{
 					const FString Name = AcDecodeNativeCombatNarrowText(Spell->second.Name);
 					FAcNativeGameplayText Line;
-					Line.Text = FString::Printf(TEXT("%s has expired."), *Name);
+					Line.Text = FString::Printf(TEXT("%s%s has expired."), *Name,
+						Observation.ExpiredSpellId == AcCore::VitaeSpellId ? TEXT(" penalty") : TEXT(""));
 					Line.ChatType = AcNativeMagicChatType;
 					AppendUiEvent({MoveTemp(Line)});
 				}
@@ -203,8 +216,21 @@ void FAcNativeSessionWorker::HandleMessage(const uint8* Data, size_t Size, uint3
 			ObserveServerPopup(Message);
 			ObserveAbandonHouseQuery(Message);
 			ObserveInventory(Message);
+			ObserveInventoryRefusal(Message);
 			ObserveSalvage(Message);
+			const bool bWasAttacking = Combat.IsAttacking();
 			Combat.Observe(Message, PlayerId);
+			const auto* CombatEvent = std::get_if<AcCore::FMagicCombatEvent>(&Message.Payload);
+			if (CombatEvent && CombatEvent->IsDeathOf(PlayerId))
+			{
+				RefuseUsesHeldForAttack();
+			}
+			else if (bWasAttacking && !Combat.IsAttacking())
+			{
+				// Before the next message: GDLE starts the next attack of a repeat right behind AttackDone (#9623).
+				PumpDeferredItemUse(Now);
+				PumpHeldRynthItems(Now);
+			}
 			AcLogNativeEnchantmentUpdate(Message);
 			ObserveAppraisal(Message);
 		}

@@ -48,6 +48,7 @@ public:
 	bool TakesDroppedSelectionAt(const FVector2D& ScreenPosition) const override { return IsPointerOverShownFrame(ScreenPosition); }
 	/** While a salvage session is open, an Inventory double-click stages the item (or the footer says why not). */
 	bool TakeDoubleClickedItem(int64 Iid) override;
+	FText GetDoubleClickedItemLabel() const override;
 
 	/** Tooling (ac_inventory crafting_stage): drop owned Iids on the window, as a drag of them would. */
 	bool DropOwnedItemsForTooling(const TArray<int64>& Iids);

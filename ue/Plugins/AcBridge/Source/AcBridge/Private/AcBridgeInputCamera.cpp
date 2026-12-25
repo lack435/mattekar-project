@@ -882,6 +882,10 @@ bool UAcBridgeInput::DispatchCameraBinding(FName ActionId)
 	{
 		ResetCameraView();
 	}
+	else if (ActionId == TEXT("camera.recenter"))
+	{
+		bCameraRecenterRequested |= !GamepadLockOn.Toggle();
+	}
 	else if (ActionId == TEXT("camera.look_down"))
 	{
 		LookDown();

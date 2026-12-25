@@ -8,6 +8,7 @@
 #include "AcSettingsModel.h"
 #include "AcDungeonMapService.h"
 #include "AcDungeonMapSurface.h"
+#include "AcGamepadWindow.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Components/TextBlock.h"
 #include "Kit/AcUiButton.h"
@@ -179,6 +180,56 @@ bool FAcMapDungeonTabTest::RunTest(const FString& Parameters)
 	FAcUiModelTestAccess::SyncMapDungeon(*Open.Window);
 	TestEqual(TEXT("leaving the dungeon removes the tabs"), Tabs->GetTabCount(), 0);
 	TestTrue(TEXT("and the world map stays"), WorldMap->IsVisible());
+	return true;
+}
+
+// #9506: in a dungeon a gamepad opens on it, one part on from Dereth's map, steps its levels, and comes back to the player's.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcMapDungeonGamepadTest, "Mattekar.UI.Map.GamepadDungeon",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcMapDungeonGamepadTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcMapWindowTests;
+	FOpenMap Open;
+	if (!Open.Open(*this))
+	{
+		return false;
+	}
+	UAcDungeonMapService* Service = Open.Map->GetDungeonMaps();
+	UAcDungeonMapSurface* Surface = Open.Find<UAcDungeonMapSurface>(TEXT("MapDungeonSurface"));
+	UWidget* WorldMap = Open.Find<UWidget>(TEXT("MapSurface"));
+	if (!TestTrue(TEXT("the dungeon view is built"), Service && Surface && WorldMap))
+	{
+		return false;
+	}
+	FAcUiModelTestAccess::SetMapPlayer(Open.Model(), false, true);
+	FAcDungeonMapServiceTestAccess::Enter(*Service, MakeTwoLevelArea(), FVector(5.0, 5.0, 0.0));
+	FAcUiModelTestAccess::SyncMapDungeon(*Open.Window);
+	const auto Describe = [&Open]()
+	{
+		FAcGamepadWindow Offer;
+		Open.Window->DescribeForGamepad(Offer);
+		return Offer;
+	};
+	const FAcGamepadWindow Offer = Describe();
+	if (!TestTrue(TEXT("it opens on the dungeon, with its levels to step"), Offer.Panes.Num() == 4 && Offer.StartPane == 3 &&
+		Offer.View && Offer.View->StepFloor && Offer.Main))
+	{
+		return false;
+	}
+	TestTrue(TEXT("and the player's arrow left clear"), Offer.View->bOnPlayer);
+	Offer.View->StepFloor(1);
+	TestEqual(TEXT("down a level"), Surface->GetShownLevel(), 1);
+	Offer.View->StepFloor(1);
+	TestEqual(TEXT("and no further"), Surface->GetShownLevel(), 1);
+	Offer.Panes[2].Show();
+	const FAcGamepadWindow Dereth = Describe();
+	TestTrue(TEXT("Dereth's map is the part before it"), WorldMap->IsVisible() && Dereth.StartPane == 2 &&
+		Dereth.View && !Dereth.View->StepFloor);
+	Dereth.Main();
+	TestTrue(TEXT("from where the player, not on it, is back in the dungeon"), !WorldMap->IsVisible());
+	TestEqual(TEXT("on the player's level"), Surface->GetShownLevel(), 0);
 	return true;
 }
 

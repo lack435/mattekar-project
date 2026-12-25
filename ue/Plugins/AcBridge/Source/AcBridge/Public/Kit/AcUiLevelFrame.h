@@ -50,11 +50,17 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Mattekar|Kit|LevelFrame")
 	void SetFrameSize(EAcUiLevelFrameSize InFrameSize);
 
+	/** #9476: how much of its outline shows, 0 to 1, for a screen that fades in (UAcUiButton::SetEdgeShare). C++ only. */
+	void SetEdgeShare(float Share);
+
 	UFUNCTION(BlueprintPure, Category = "Mattekar|Kit|LevelFrame")
 	EAcUiLevelFrameSize GetFrameSize() const { return FrameSize; }
 
 	/** The muted caption over the number ("Level" until set; the Character sheet's says "Character level"). */
 	void SetCaption(const FText& InCaption);
+
+	/** #9476: what SetUnknown shows in place of "???" (a list of characters shows a dash); empty puts it back. C++ only. */
+	void SetUnknownText(const FText& InUnknownText);
 
 	/** The number as it shows (grouped by the culture). Pure. */
 	static FText FormatLevel(int32 InLevel);
@@ -82,6 +88,8 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Level Frame", meta = (AllowPrivateAccess = "true"))
 	EAcUiLevelFrameSize FrameSize = EAcUiLevelFrameSize::Regular;
 
+	/** Empty: "???". */
+	FText UnknownText;
 	/** Empty: "Level". */
 	FText Caption;
 
@@ -94,4 +102,6 @@ private:
 	TSharedPtr<SBox> NumberBox;
 	TSharedPtr<STextBlock> NumberBlock;
 	FDelegateHandle PresentationRefreshHandle;
+	/** SetEdgeShare. */
+	float EdgeShare = 1.0f;
 };

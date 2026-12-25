@@ -2,12 +2,15 @@
 
 #include "AcBridgeInput.h"
 #include "AcBridgeSubsystem.h"
+#include "AcGamepad.h"
 #include "AcHudPanel.h"
 #include "AcPreWorldScreen.h"
 #include "AcRetailWindowSurface.h"
 #include "AcSettingsWidget.h"
+#include "AcShellGamepad.h"
 #include "AcUiPanelRegistry.h"
 #include "AcUiWindowManager.h"
+#include "Kit/AcUiDropdown.h"
 #include "Blueprint/UserWidget.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
@@ -221,7 +224,9 @@ namespace
 		{
 			AcUiFocusPolicy::FFocusState State = CaptureFocus(Owner.Get());
 			State.bFocusClearedInGame = bFocusClearedInGame;
-			if (AcUiFocusPolicy::ShouldReturnFocusToGame(State))
+			// A pad steps through a window's open list, which taking the focus would shut (#9506).
+			const bool bSteppingList = Event.GetKey().IsGamepadKey() && AcGamepad::IsEnabled() && UAcUiDropdown::IsAnyListOpen();
+			if (!bSteppingList && AcUiFocusPolicy::ShouldReturnFocusToGame(State))
 			{
 				Slate.SetAllUserFocusToGameViewport(EFocusCause::SetDirectly);
 			}
@@ -315,6 +320,12 @@ namespace
 	};
 }
 
+bool AcUiFocusPolicy::IsFocusInGameOrNowhere(const UMattekarSettingsSubsystem& Owner)
+{
+	const FFocusState State = CaptureFocus(&Owner);
+	return State.bInGameViewport || State.bNoFocus;
+}
+
 /**
  * The nearest surface the panel registry names -- a HUD panel, the System Menu, or a
  * pre-world screen -- that contains the widget.
@@ -394,14 +405,22 @@ public:
 		FSlateApplication& Slate = FSlateApplication::Get();
 		Preprocessor = MakeShared<FAcFocusReturnPreprocessor>(&InOwner);
 		Slate.RegisterInputPreProcessor(Preprocessor, 0);
+		// Before the System Menu's keys, so Start reaches an open on-screen keyboard; the game's own go in between later.
+		ShellGamepad = MakeShared<FAcShellGamepad>(&InOwner);
+		Slate.RegisterInputPreProcessor(ShellGamepad, 1);
 		FocusChangingHandle = Slate.OnFocusChanging().AddLambda(
-			[WeakPreprocessor = TWeakPtr<FAcFocusReturnPreprocessor>(Preprocessor)](
-				const FFocusEvent&, const FWeakWidgetPath& OldPath, const TSharedPtr<SWidget>&,
+			[WeakPreprocessor = TWeakPtr<FAcFocusReturnPreprocessor>(Preprocessor),
+				WeakGamepad = TWeakPtr<FAcShellGamepad>(ShellGamepad)](
+				const FFocusEvent& Event, const FWeakWidgetPath& OldPath, const TSharedPtr<SWidget>&,
 				const FWidgetPath&, const TSharedPtr<SWidget>& NewWidget)
 			{
 				if (const TSharedPtr<FAcFocusReturnPreprocessor> Pinned = WeakPreprocessor.Pin())
 				{
 					Pinned->NoteFocusChanging(OldPath, NewWidget);
+				}
+				if (const TSharedPtr<FAcShellGamepad> Pinned = WeakGamepad.Pin())
+				{
+					Pinned->NoteFocusChanging(Event.GetCause());
 				}
 			});
 		RegisteredOwners().Add(Owner);
@@ -427,6 +446,7 @@ public:
 		FSlateApplication& Slate = FSlateApplication::Get();
 		Slate.OnFocusChanging().Remove(FocusChangingHandle);
 		Slate.UnregisterInputPreProcessor(Preprocessor);
+		Slate.UnregisterInputPreProcessor(ShellGamepad);
 		FSharedNavigation& Navigation = SharedNavigation();
 		if (RegisteredOwners().IsEmpty() && Navigation.Installed.IsValid())
 		{
@@ -442,6 +462,7 @@ public:
 private:
 	TWeakObjectPtr<UMattekarSettingsSubsystem> Owner;
 	TSharedPtr<FAcFocusReturnPreprocessor> Preprocessor;
+	TSharedPtr<FAcShellGamepad> ShellGamepad;
 	FDelegateHandle FocusChangingHandle;
 };
 

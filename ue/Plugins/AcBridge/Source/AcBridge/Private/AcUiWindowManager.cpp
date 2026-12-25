@@ -3,6 +3,7 @@
 #include "AcBridgeLog.h"
 #include "AcBridgeSubsystem.h"
 #include "AcEditHudNameBarPlacement.h"
+#include "AcGamepadWindow.h"
 #include "AcHudPanel.h"
 #include "AcUiHudZones.h"
 #include "AcUiPanelRegistry.h"
@@ -484,6 +485,20 @@ TArray<UAcHudPanel*> UAcUiWindowManager::GetStack() const
 		}
 	}
 	return Stack;
+}
+
+bool UAcUiWindowManager::FindGamepadQuestion(FAcGamepadQuestion& Out) const
+{
+	for (int32 Index = PresentedPanels.Num() - 1; Index >= 0; --Index)
+	{
+		const UAcHudPanel* Panel = PresentedPanels[Index].Get();
+		if (Panel && Panel->IsEffectivelyShown() && Panel->DescribeGamepadQuestion(Out))
+		{
+			Out.Id = Panel;
+			return true;
+		}
+	}
+	return false;
 }
 
 int32 UAcUiWindowManager::GetStackIndex(const UAcHudPanel* Panel) const

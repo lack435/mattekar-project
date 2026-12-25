@@ -136,6 +136,11 @@ departure times before admitting new members to a locked fellowship
 (`0x5BA5C0`). The shadow still applies the server's member updates directly
 and leaves this time-based admission policy to retail.
 
+## Allegiance logins
+
+Retail prints `<name> is logged in.` or `<name> has logged out.` (chat type 0) for AllegianceLoginNotification
+(`0x492500`). The name comes from the local allegiance profile by character ID. An ID outside the profile prints nothing.
+
 ## Bounds and comparisons
 
 Retail's outer dispatchers ignore some unpack failures. The profile can pass

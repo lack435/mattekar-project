@@ -232,7 +232,8 @@ void UAcPreWorldScreen::RebuildCreationControls()
 		// #8259: Randomize rolls the face (the Remastered creator's scope), so it shows only on Appearance, where
 		// that is what the page is about; elsewhere it changed something the page does not show. Hidden, not
 		// collapsed: the create action and Cancel keep their places from page to page.
-		RandomizeButton->SetVisibility(CreationPage == 3 ? ESlateVisibility::Visible : ESlateVisibility::Hidden);
+		// Over the scene it rolls each step's own subject (HandleRandomize), where there is one to roll.
+		RandomizeButton->SetVisibility(CreationPage == 3 || (CreateStage && CreationPage < 3) ? ESlateVisibility::Visible : ESlateVisibility::Hidden);
 	}
 	if (RosterBox != nullptr && RosterBox->GetVisibility() != ESlateVisibility::Collapsed)
 	{
@@ -255,8 +256,16 @@ void UAcPreWorldScreen::RebuildCreationControls()
 		(IsValid(CancelCreateButton) && CancelCreateButton->HasKeyboardFocus()))
 	{
 		AppearanceEditor->ForgetFocus();
+		if (ClothingEditor)
+		{
+			ClothingEditor->ForgetFocus();
+		}
 	}
 	AppearanceEditor->RememberFocus();
+	if (ClothingEditor)
+	{
+		ClothingEditor->RememberFocus();
+	}
 
 	const bool bHasDraft = Model->HasCreationCatalog() && Model->HasCreationState();
 	TArray<FAcPreWorldCreationChoiceRow> Rows = bHasDraft ? GatherCreationChoiceRows()
@@ -264,7 +273,7 @@ void UAcPreWorldScreen::RebuildCreationControls()
 	// The page's note: the choices loading, or the summary's review note.
 	const FText Note = !bHasDraft
 		? NSLOCTEXT("MattekarPreWorld", "CreationChoicesLoading", "Character choices are loading...")
-		: CreationPage == AC_PREWORLD_CREATION_PAGE_COUNT - 1
+		: CreationPage == AC_PREWORLD_CREATION_PAGE_COUNT - 1 && !CreateStage
 			? NSLOCTEXT("MattekarPreWorld", "CreationSummaryNote",
 				"Check your choices, the preview, your name and the remaining credits, then create your character.")
 			: FText::GetEmpty();
@@ -328,7 +337,23 @@ void UAcPreWorldScreen::RebuildCreationControls()
 		Row.bCanDecrease = Arrows.Key;
 		Row.bCanIncrease = Arrows.Value;
 	}
-	AppearanceEditor->ShowRows(Rows, Pickers);
+	const uint32 Heritage = Domain->GetPresentedCreation().heritage_key;
+	if (ClothingEditor)
+	{
+		const TArray<FAcPreWorldCreationChoiceRow> Worn = Rows.FilterByPredicate(
+			[](const FAcPreWorldCreationChoiceRow& Row) { return IsWornField(Row.Field); });
+		Rows.RemoveAll([](const FAcPreWorldCreationChoiceRow& Row) { return IsWornField(Row.Field); });
+		// Each editor paints only its own rows' swatches: both sit in this screen's tree, under the same names.
+		const TMap<int32, FAcPreWorldAppearancePicker> WornPickers = Pickers.FilterByPredicate(
+			[](const TPair<int32, FAcPreWorldAppearancePicker>& Entry)
+			{ return IsWornField(static_cast<EAcPreWorldCreationField>(Entry.Key)); });
+		for (const TPair<int32, FAcPreWorldAppearancePicker>& Entry : WornPickers)
+		{
+			Pickers.Remove(Entry.Key);
+		}
+		ClothingEditor->ShowRows(ShortenCreateRows(Worn, Heritage), WornPickers);
+	}
+	AppearanceEditor->ShowRows(CreateStage ? ShortenCreateRows(Rows, Heritage) : Rows, Pickers);
 }
 
 void UAcPreWorldScreen::RefreshCreationPoints()
@@ -355,8 +380,10 @@ void UAcPreWorldScreen::RefreshCreationPoints()
 		: NSLOCTEXT("MattekarPreWorld", "CreationSkillCreditsRemaining", "Skill Credits Remaining"));
 	CreationPointsValue->SetText(FText::AsNumber(Remaining));
 	// Points left to spend in horn, all spent in the positive tone, overspent (a draft past the credits) negative.
+	// Over the scene, all spent is quiet: there is nothing left to do about it.
 	AcTextStyle::RegisterTextColor(CreationPointsValue, Remaining > 0 ? AcTextStyle::EAcPaletteRole::Accent
-		: Remaining == 0 ? AcTextStyle::EAcPaletteRole::Positive : AcTextStyle::EAcPaletteRole::Negative);
+		: Remaining < 0 ? AcTextStyle::EAcPaletteRole::Negative
+		: CreateStage ? AcTextStyle::EAcPaletteRole::TextMuted : AcTextStyle::EAcPaletteRole::Positive);
 	const FText Spoken = FText::Format(NSLOCTEXT("MattekarPreWorld", "CreationPointsSpoken", "{0}: {1}"),
 		CreationPointsLabel->GetText(), CreationPointsValue->GetText());
 	AcPreWorldScreenPrivate::SetPreWorldAccessibleText(CreationPointsValue, Spoken);
@@ -386,6 +413,11 @@ TArray<FAcPreWorldCreationChoiceRow> UAcPreWorldScreen::GatherCreationChoiceRows
 	};
 	// Pages follow the client's own taxonomy: heritage and gender here, profession with its dependent
 	// attributes next, exactly as the retail pages group them.
+	// Over the scene the heritages, professions and towns are lists (PresentCreateChoices).
+	if (CreateStage && (CreationPage == 0 || CreationPage == 4))
+	{
+		return Rows;
+	}
 	if (CreationPage == 0)
 	{
 		AddOption(TEXT("Heritage"), AC_PREWORLD_CREATION_OPTION_HERITAGE, static_cast<int32>(Echo.heritage_key),
@@ -395,8 +427,11 @@ TArray<FAcPreWorldCreationChoiceRow> UAcPreWorldScreen::GatherCreationChoiceRows
 	}
 	else if (CreationPage == 1)
 	{
-		AddOption(TEXT("Profession"), AC_PREWORLD_CREATION_OPTION_TEMPLATE, Echo.template_index,
-			EAcPreWorldCreationField::Template, Echo.heritage_key, 0u);
+		if (!CreateStage)
+		{
+			AddOption(TEXT("Profession"), AC_PREWORLD_CREATION_OPTION_TEMPLATE, Echo.template_index,
+				EAcPreWorldCreationField::Template, Echo.heritage_key, 0u);
+		}
 		static const TCHAR* AttributeNames[6] = {TEXT("Strength"), TEXT("Endurance"), TEXT("Coordination"),
 			TEXT("Quickness"), TEXT("Focus"), TEXT("Self")};
 		// #8259: each attribute is a slider over 10..100, as retail's, beside a number to type or hold an arrow on. #8332:
@@ -436,6 +471,7 @@ void UAcPreWorldScreen::HandleAppearanceStep(EAcPreWorldCreationField Field, int
 {
 	if (Field != EAcPreWorldCreationField::Attribute)
 	{
+		FrameCreationField(Field);
 		AdjustCreationField(Field, Index, Direction);
 		return;
 	}
@@ -465,7 +501,8 @@ void UAcPreWorldScreen::HandleAppearanceStep(EAcPreWorldCreationField Field, int
 UAcUiStepper* UAcPreWorldScreen::FindFocusedCreationStepper(int32& OutDirection) const
 {
 	OutDirection = 0;
-	return AppearanceEditor ? AppearanceEditor->FindFocusedStepper(OutDirection) : nullptr;
+	UAcUiStepper* const Stepper = AppearanceEditor ? AppearanceEditor->FindFocusedStepper(OutDirection) : nullptr;
+	return Stepper || !ClothingEditor ? Stepper : ClothingEditor->FindFocusedStepper(OutDirection);
 }
 
 void UAcPreWorldScreen::AdjustCreationField(

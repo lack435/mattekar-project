@@ -4,6 +4,7 @@
 #include "AcAssetLibrary.h"
 #include "AcParticlePresentation.h"
 #include "AcParticlePrograms.h"
+#include "AcPrimitiveDataSlots.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -47,7 +48,7 @@ bool FAcTextureScrollTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("An unset mesh stays still"), AcTextureScroll::Get(*Mesh).IsZero());
 	AcTextureScroll::ApplyToActor(*Sheet, FVector2f(.03f, .05f));
 	TestEqual(TEXT("The sheet's mesh scrolls at the rate"), AcTextureScroll::Get(*Mesh), FVector2f(.03f, .05f));
-	TestEqual(TEXT("In the slots the masters read"), Mesh->GetCustomPrimitiveData().Data[AcTextureScroll::VRateIndex], .05f);
+	TestEqual(TEXT("In the slots the masters read"), Mesh->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::TextureScrollV], .05f);
 	TestTrue(TEXT("Its particles do not"), AcTextureScroll::Get(*Sprite).IsZero());
 	AcTextureScroll::Apply(*Mesh, FVector2f::ZeroVector);
 	TestTrue(TEXT("A zero rate stops it (a mirror reused for another object)"), AcTextureScroll::Get(*Mesh).IsZero());

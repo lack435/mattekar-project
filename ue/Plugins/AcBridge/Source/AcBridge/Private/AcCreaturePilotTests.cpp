@@ -10,6 +10,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include <limits>
 #include "AcCreaturePilotTestRig.h"
+#include "AcPrimitiveDataSlots.h"
 #include "Animation/Skeleton.h"
 #include "Animation/SkeletalMeshActor.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -222,23 +223,23 @@ bool FAcCreaturePilotHostSwapTest::RunTest(const FString& Parameters)
 	FirstDriver->SetSkeletalMesh(Mesh);
 	SecondDriver->SetSkeletalMesh(Mesh);
 	// The streamer's occupant glow (custom primitive data 1) on the driver reaches the pilot (#3204).
-	FirstDriver->SetCustomPrimitiveDataFloat(1,4.5f);
+	FirstDriver->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::InteriorAmbient,4.5f);
 	// So does the occupant dungeon ambient carried in its lighting channels (#4221).
 	FirstDriver->SetLightingChannels(true,true,true);
 	TestTrue(TEXT("initial host adopted"),Pilot->AdoptDriver(FirstDriver,Error));
 	TestEqual(TEXT("pilot takes the driver's occupant ambient channels"),
 		uint32(GetLightingChannelMaskForStruct(Pilot->LightingChannels)),7u);
 	TestFalse(TEXT("initial retail driver suppressed"),FirstDriver->bRenderInMainPass);
-	TestEqual(TEXT("pilot takes the driver's occupant glow"),Pilot->GetCustomPrimitiveData().Data[1],4.5f);
-	FirstDriver->SetCustomPrimitiveDataFloat(1,2.0f);
+	TestEqual(TEXT("pilot takes the driver's occupant glow"),Pilot->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::InteriorAmbient],4.5f);
+	FirstDriver->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::InteriorAmbient,2.0f);
 	Pilot->AdoptDriver(FirstDriver,Error);
-	TestEqual(TEXT("pilot follows the glow as it changes"),Pilot->GetCustomPrimitiveData().Data[1],2.0f);
-	SecondDriver->SetCustomPrimitiveDataFloat(1,3.0f);
+	TestEqual(TEXT("pilot follows the glow as it changes"),Pilot->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::InteriorAmbient],2.0f);
+	SecondDriver->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::InteriorAmbient,3.0f);
 	Second->SetActorLocationAndRotation(FVector(100,200,30),FRotator(0,90,0));
 	TestTrue(TEXT("replacement host adopted"),Pilot->AdoptDriver(SecondDriver,Error));
 	TestTrue(TEXT("old driver rendering restored on switch"),FirstDriver->bRenderInMainPass);
 	TestFalse(TEXT("new driver rendering suppressed"),SecondDriver->bRenderInMainPass);
-	TestEqual(TEXT("replacement host's glow followed"),Pilot->GetCustomPrimitiveData().Data[1],3.0f);
+	TestEqual(TEXT("replacement host's glow followed"),Pilot->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::InteriorAmbient],3.0f);
 	TestEqual(TEXT("replacement host's default channels followed"),
 		uint32(GetLightingChannelMaskForStruct(Pilot->LightingChannels)),1u);
 	TestTrue(TEXT("replacement position and rotation followed"),Pilot->GetComponentTransform().Equals(SecondDriver->GetComponentTransform(),0.0001));
@@ -263,7 +264,7 @@ bool FAcCreaturePilotHostSwapTest::RunTest(const FString& Parameters)
 	ThirdDriver->SetCastShadow(false);
 	TestTrue(TEXT("pilot resumes after host retirement"),Pilot->AdoptDriver(ThirdDriver,Error));
 	TestTrue(TEXT("pilot visible again"),Pilot->IsVisible());
-	TestEqual(TEXT("a fresh host with no glow clears the old one"),Pilot->GetCustomPrimitiveData().Data[1],0.0f);
+	TestEqual(TEXT("a fresh host with no glow clears the old one"),Pilot->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::InteriorAmbient],0.0f);
 	Pilot->TickComponent(0,LEVELTICK_All,nullptr);
 	TestFalse(TEXT("no committed Remastered owner hides replacement"),Pilot->IsVisible());
 	TestTrue(TEXT("rendition gate restores original driver"),ThirdDriver->bRenderInMainPass);

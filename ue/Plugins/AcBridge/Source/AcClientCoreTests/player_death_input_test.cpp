@@ -162,6 +162,25 @@ int main()
 		}
 		assert(Forward() != MotionCommand::Dead && Forward() != MotionCommand::Ready);
 		assert(!TakeMotions().empty());
+
+		// #9506: circling a locked target, the heading follows it every frame. A swing of the server's keeps the player
+		// through that, and gives way to a heading the player turned to.
+		FPlayerMovementInput Circle;
+		Circle.bEnabled = true;
+		Circle.Sidestep = 1;
+		Circle.Heading = 90.0f;
+		Circle.bHeadingYields = true;
+		Player.ApplyInput(Circle, Now);
+		assert(!Player.GetSnapshot().bServerControlled);
+		ReceiveForward(3, 0x0003u);
+		assert(Player.GetSnapshot().bServerControlled);
+		Circle.Heading = 95.0f;
+		Player.ApplyInput(Circle, Now);
+		assert(Player.GetSnapshot().bServerControlled);
+		Circle.Heading = 100.0f;
+		Circle.bHeadingYields = false;
+		Player.ApplyInput(Circle, Now);
+		assert(!Player.GetSnapshot().bServerControlled);
 	}
 	std::filesystem::remove_all(Folder);
 	return 0;

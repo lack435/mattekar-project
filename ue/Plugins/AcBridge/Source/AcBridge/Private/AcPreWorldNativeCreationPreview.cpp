@@ -1,13 +1,14 @@
 #include "AcPreWorldNativeCreation.h"
 
 #include "AcCore/AcCharacterCreationAppearance.h"
+#include "AcNativeCharacterLook.h"
 
-void FAcPreWorldNativeCreation::BuildPreview(FAcPreWorldCreationStateState& OutState) const
+void FAcPreWorldNativeCreation::BuildPreview(const AcCore::FCharacterCreation& Of, FAcPreWorldCreationStateState& OutState) const
 {
 	AcCore::FBarberPreview Preview;
 	AcCore::FDatSetup Setup;
 	std::vector<uint8_t> Bytes;
-	if (!AcCore::BuildCharacterCreationPreview(Portal, Tables, Choice, OutState.PreviewSetupId, Preview) ||
+	if (!AcCore::BuildCharacterCreationPreview(Portal, Tables, Of, OutState.PreviewSetupId, Preview) ||
 		!Portal.ReadBytes(OutState.PreviewSetupId, Bytes) ||
 		!AcCore::DecodeDatSetup(Bytes.data(), Bytes.size(), Setup) || Preview.PaletteColors.empty() ||
 		Preview.PaletteColors.size() > AC_PALETTE_MAX_COLORS)
@@ -46,4 +47,50 @@ void FAcPreWorldNativeCreation::BuildPreview(FAcPreWorldCreationStateState& OutS
 	}
 	OutState.bPreviewValid = true;
 	OutState.Flags |= AC_PREWORLD_CREATION_STATE_PREVIEW_VALID;
+}
+
+void FAcPreWorldNativeCreation::CopyBareHeaded(FAcPreWorldCreationStateState& OutState) const
+{
+	AcCore::FCharacterCreation Bare = Choice;
+	Bare.Headgear.Style = -1;
+	OutState = {};
+	OutState.CatalogGeneration = Generation;
+	OutState.StateGeneration = StateGeneration;
+	BuildPreview(Bare, OutState);
+}
+
+bool FAcPreWorldNativeCreation::CopyLook(FAcNativeCharacterLook& OutLook) const
+{
+	OutLook = FAcNativeCharacterLook();
+	AcCore::FBarberPreview Preview;
+	if (!AcCore::BuildCharacterCreationPreview(Portal, Tables, Choice, OutLook.Body.SetupId, Preview))
+	{
+		return false;
+	}
+	OutLook.Level = 1;
+	OutLook.Heritage = static_cast<int32>(Choice.Heritage);
+	OutLook.Gender = static_cast<int32>(Choice.Gender);
+	const AcCore::FObjDesc& Dress = Preview.Parts;
+	OutLook.Body.PaletteId = Dress.PaletteId;
+	OutLook.Body.Subpalettes.Append(Dress.Subpalettes.data(), static_cast<int32>(Dress.Subpalettes.size()));
+	for (const AcCore::FTextureMapChange& Change : Dress.TextureChanges)
+	{
+		// Where two garments dress one part (the hips), the one put on last shows, as in the world.
+		AcCore::FTextureMapChange* const Under = OutLook.Body.TextureChanges.FindByPredicate(
+			[&Change](const AcCore::FTextureMapChange& Each)
+			{
+				return Each.PartIndex == Change.PartIndex && Each.OldTextureId == Change.OldTextureId;
+			});
+		if (Under)
+		{
+			*Under = Change;
+		}
+		else
+		{
+			OutLook.Body.TextureChanges.Add(Change);
+		}
+	}
+	OutLook.Body.PartChanges.Append(
+		Dress.AnimationPartChanges.data(), static_cast<int32>(Dress.AnimationPartChanges.size()));
+	return true;
 }

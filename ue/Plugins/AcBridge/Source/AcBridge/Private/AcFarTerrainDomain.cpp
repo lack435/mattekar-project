@@ -1,13 +1,18 @@
 #include "AcFarTerrainDomain.h"
 
+#include "AcAheadAllowance.h"
 #include "AcBridgeLog.h"
 #include "AcBridgeSubsystem.h"
 #include "AcFarTerrainMesh.h"
+#include "AcFarTerrainPrefetch.h"
 #include "AcFrameContext.h"
 #include "AcGroundWindow.h"
+#include "AcHoldPacing.h"
 #include "AcLightingController.h"
 #include "AcRegionalScenery.h"
 #include "AcSeasonDomain.h"
+#include "AcTeleportGate.h"
+#include "AcUploadedMeshComponent.h"
 #include "AcWeatherDomain.h"
 #include "AcWorldStreamer.h"
 #include "AcWorldStreamerHelpers.h"
@@ -16,6 +21,7 @@
 #include "Util/AcSeasonTerrainCover.h"
 #include "Util/AcFrameMath.h"
 
+#include "Algo/MinElement.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -49,11 +55,37 @@ static TAutoConsoleVariable<int32> CVarFarTerrainForestCards(TEXT("ac.FarTerrain
 static TAutoConsoleVariable<float> CVarFarTerrainForestCardHeightScale(TEXT("ac.FarTerrain.ForestCardHeightScale"), 1.0f,
 	TEXT("Height scale for distant forest ridge silhouette cards (#8998). Applies live."));
 
-struct UAcFarTerrainDomain::FTileSources
+// As for the streamer's terrain data: at a full run this leaves the workers some four seconds.
+static constexpr double FarTilePrefetchMarginMeters = 64.0;
+// Prepared tiles are kept to a wider margin, so walking along the start of the margin does not prepare them twice.
+static constexpr double FarTilePrefetchKeepMarginMeters = 80.0;
+
+static FProcMeshSection MakeSection(const TArray<FVector>& Positions, const TArray<int32>& Triangles,
+	const TArray<FVector>& Normals, const TArray<FVector2D>& UV0, const TArray<FVector2D>& UV1,
+	const TArray<FVector2D>& UV2, const TArray<FVector2D>& UV3, const TArray<FLinearColor>& Colors)
 {
-	AcFarTerrainMesh::FTileGround Ground;
-	AcFarTerrainMesh::FForestCardBlocks Cards;
-};
+	const int32 Count = Positions.Num();
+	FProcMeshSection Section;
+	Section.ProcVertexBuffer.SetNum(Count);
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		FProcMeshVertex& Vertex = Section.ProcVertexBuffer[Index];
+		Vertex.Position = Positions[Index];
+		Vertex.Normal = Normals.Num() == Count ? Normals[Index] : FVector::UpVector;
+		Vertex.UV0 = UV0.Num() == Count ? UV0[Index] : FVector2D::ZeroVector;
+		Vertex.UV1 = UV1.Num() == Count ? UV1[Index] : FVector2D::ZeroVector;
+		Vertex.UV2 = UV2.Num() == Count ? UV2[Index] : FVector2D::ZeroVector;
+		Vertex.UV3 = UV3.Num() == Count ? UV3[Index] : FVector2D::ZeroVector;
+		Vertex.Color = Colors.Num() == Count ? Colors[Index].ToFColor(false) : FColor::White;
+		Section.SectionLocalBox += Vertex.Position;
+	}
+	Section.ProcIndexBuffer.Reserve(Triangles.Num());
+	for (const int32 Index : Triangles)
+	{
+		Section.ProcIndexBuffer.Add(static_cast<uint32>(Index));
+	}
+	return Section;
+}
 
 static UTexture2D* CreateFarTerrainTileTexture(UObject* Outer, int32 Size, bool bSRGB, const TArray<FColor>& Pixels)
 {
@@ -95,6 +127,7 @@ void UAcFarTerrainDomain::Initialize(UAcBridgeSubsystem& Owner)
 	Streamer = Owner.GetDomain<UAcWorldStreamer>();
 	Season = Owner.GetDomain<UAcSeasonDomain>();
 	Weather = Owner.GetDomain<UAcWeatherDomain>();
+	TeleportGate = Owner.GetDomain<UAcTeleportGate>();
 }
 
 void UAcFarTerrainDomain::Deinitialize()
@@ -130,19 +163,36 @@ void UAcFarTerrainDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	const UAcRegionalScenerySubsystem* Regional = Ctx.World->GetSubsystem<UAcRegionalScenerySubsystem>();
 	const uint64 GroundVisibilityRevision = Regional ? Regional->GetGroundVisibilityRevision() : 0;
 	if (PlayerX != BuiltPlayerX || PlayerY != BuiltPlayerY || WindowRadius != BuiltWindowRadius ||
-		FarRadius != BuiltFarRadius || ResidencyRevision != BuiltResidencyRevision ||
+		FarRadius != BuiltFarRadius || BuiltSceneRevision != AcGroundWindow::GetSceneRevision() || ResidencyRevision != BuiltResidencyRevision ||
 		GroundVisibilityRevision != BuiltGroundVisibilityRevision)
 	{
+		BuiltSceneRevision = AcGroundWindow::GetSceneRevision();
 		BuiltResidencyRevision = ResidencyRevision;
 		BuiltGroundVisibilityRevision = GroundVisibilityRevision;
 		Rebuild(PlayerX, PlayerY, WindowRadius, FarRadius, Regional);
 	}
 	if (!PendingTiles.IsEmpty())
 	{
-		BuildPendingTiles(*Ctx.World);
+		// What a place behind character select shows for its first build costs no frame the player sees move.
+		if (!Ctx.bStreamRests && !FAcAheadAllowance::IsSpent())
+		{
+			const FAcAheadAllowance::FSpend Spend;
+			BuildPendingTiles(*Ctx.World, Ctx.bStreamsCovered ? AcHoldPacing::GetSceneBudgetScale(true) : 1.0);
+		}
+	}
+	else if (!AcGroundWindow::IsScene() && Streamer->IsStreamingSettled())
+	{
+		PrepareCrossing(Presentation.PlayerAcLocalOrigin, Regional);
 	}
 	ApplyTone(WindowRadius, FarRadius);
 	SetVisible(true);
+}
+
+bool UAcFarTerrainDomain::IsSettled() const
+{
+	return bRigFailed || AcGroundWindow::GetFarRadius() <= AcGroundWindow::GetRadius() ||
+		(PendingTiles.IsEmpty() && Streamer && BuiltPlayerX >= 0 && BuiltSceneRevision == AcGroundWindow::GetSceneRevision() &&
+			BuiltResidencyRevision == Streamer->GetResidencyRevision());
 }
 
 bool UAcFarTerrainDomain::EnsureRig(UWorld& World)
@@ -193,55 +243,28 @@ void UAcFarTerrainDomain::Rebuild(int32 PlayerX, int32 PlayerY, int32 WindowRadi
 	using namespace AcFarTerrainMesh;
 	const bool bAdjacentStep = BuiltPlayerX >= 0 &&
 		FMath::Abs(PlayerX - BuiltPlayerX) <= 2 && FMath::Abs(PlayerY - BuiltPlayerY) <= 2;
+	if (PlayerX != BuiltPlayerX || PlayerY != BuiltPlayerY || WindowRadius != BuiltWindowRadius || FarRadius != BuiltFarRadius)
+	{
+		// What was asked for ahead belongs to this crossing or to none: PrepareCrossing starts over from the new block.
+		PrefetchQueue.Reset();
+		PrefetchSteps = FIntPoint::ZeroValue;
+		bDrawingCrossing = true;
+	}
 	BuiltPlayerX = PlayerX;
 	BuiltPlayerY = PlayerY;
 	BuiltWindowRadius = WindowRadius;
 	BuiltFarRadius = FarRadius;
-	const FBlockRect Window = FBlockRect::Around(PlayerX, PlayerY, WindowRadius);
-	const FBlockRect Far = FBlockRect::Around(PlayerX, PlayerY, FarRadius);
-	const auto IsRealized = [this, Regional](uint32 Word)
-	{
-		return Streamer->HasRealizedTerrainBlock(Word) &&
-			(!Regional || !Regional->IsTerrainVisibilityDeferred(Word));
-	};
 	PendingTiles.Reset();
 	TSet<FIntPoint> Wanted;
 	TSet<FIntPoint> BesideWindow;
-	for (int32 TileX = TileOf(Far.MinX); TileX <= TileOf(Far.MaxX); ++TileX)
+	CollectChangedTiles(PlayerX, PlayerY, WindowRadius, FarRadius, Regional, PendingTiles, Wanted, BesideWindow);
+	for (FPendingTile& Tile : PendingTiles)
 	{
-		for (int32 TileY = TileOf(Far.MinY); TileY <= TileOf(Far.MaxY); ++TileY)
-		{
-			const uint64 Drawn = DrawnBlocks(TileX, TileY, Window, Far, IsRealized);
-			if (Drawn == 0)
-			{
-				continue;
-			}
-			const FIntPoint Key(TileX, TileY);
-			Wanted.Add(Key);
-			// Skirts follow the window's edge where it passes within a block of the tile.
-			const FBlockRect Near{TileX * TileBlocks - 1, TileY * TileBlocks - 1,
-				TileX * TileBlocks + TileBlocks, TileY * TileBlocks + TileBlocks};
-			const bool bWindowNear = Window.MaxX >= Near.MinX && Window.MinX <= Near.MaxX &&
-				Window.MaxY >= Near.MinY && Window.MinY <= Near.MaxY;
-			uint64 Signature = Drawn;
-			if (bWindowNear)
-			{
-				BesideWindow.Add(Key);
-				Signature = HashCombine(GetTypeHash(Drawn), HashCombine(GetTypeHash(FIntPoint(Window.MinX, Window.MinY)),
-					GetTypeHash(FIntPoint(Window.MaxX, Window.MaxY)))) | (1ull << 63);
-			}
-			const uint64* Built = TileSignatures.Find(Key);
-			if (!Built || *Built != Signature)
-			{
-				const uint64 OldDrawn = TileDrawnMasks.FindRef(Key);
-				const bool bUrgentSeamUpdate = bAdjacentStep && bWindowNear && (Drawn != OldDrawn);
-				PendingTiles.Add({Key, Drawn, Signature, bUrgentSeamUpdate, bWindowNear});
-			}
-		}
+		Tile.bUrgentSeamUpdate = bAdjacentStep && Tile.bWindowNear && Tile.Drawn != TileDrawnMasks.FindRef(Tile.Key);
 	}
 	// Tiles past the far edge go at once; urgent window-seam handoff tiles rebuild first, then nearest to horizon.
 	TArray<FIntPoint> EvictKeys;
-	for (const TPair<FIntPoint, TObjectPtr<UProceduralMeshComponent>>& Pair : TileMeshes)
+	for (const TPair<FIntPoint, TObjectPtr<UAcUploadedMeshComponent>>& Pair : TileMeshes)
 	{
 		if (!Wanted.Contains(Pair.Key))
 		{
@@ -252,9 +275,11 @@ void UAcFarTerrainDomain::Rebuild(int32 PlayerX, int32 PlayerY, int32 WindowRadi
 	{
 		DestroyTile(Key);
 	}
-	for (TMap<FIntPoint, TSharedPtr<FTileSources>>::TIterator It(TileSources); It; ++It)
+	for (TMap<FIntPoint, TSharedPtr<FAcFarTileSources>>::TIterator It(TileSources); It; ++It)
 	{
-		if (!BesideWindow.Contains(It.Key())) { It.RemoveCurrent(); }
+		// A tile that no longer lies beside the window is drawn once more, from the sources it has.
+		if (!BesideWindow.Contains(It.Key()) && !PendingTiles.ContainsByPredicate(
+			[&It](const FPendingTile& Tile) { return Tile.Key == It.Key(); })) { It.RemoveCurrent(); }
 	}
 	const FIntPoint PlayerTile(TileOf(PlayerX), TileOf(PlayerY));
 	PendingTiles.Sort([PlayerTile](const FPendingTile& A, const FPendingTile& B)
@@ -267,10 +292,89 @@ void UAcFarTerrainDomain::Rebuild(int32 PlayerX, int32 PlayerY, int32 WindowRadi
 	});
 }
 
-void UAcFarTerrainDomain::BuildPendingTiles(UWorld& World)
+void UAcFarTerrainDomain::CollectChangedTiles(int32 PlayerX, int32 PlayerY, int32 WindowRadius, int32 FarRadius,
+	const UAcRegionalScenerySubsystem* Regional, TArray<FPendingTile>& OutChanged, TSet<FIntPoint>& OutWanted,
+	TSet<FIntPoint>& OutBesideWindow) const
 {
 	using namespace AcFarTerrainMesh;
-	const FBlockRect Window = FBlockRect::Around(BuiltPlayerX, BuiltPlayerY, BuiltWindowRadius);
+	// Around the player, or around every place of the scene behind character select at once, so that a change of place
+	// builds nothing (#9476). Of a place there, only what its camera, which never turns, may see.
+	const TConstArrayView<AcGroundWindow::FScenePlace> Places = AcGroundWindow::GetScenePlaces();
+	TArray<FFarView, TInlineAllocator<6>> Views;
+	for (const AcGroundWindow::FScenePlace& Place : Places)
+	{
+		const int32 PlaceX = (Place.Landblock >> 8) & 0xFF;
+		const int32 PlaceY = Place.Landblock & 0xFF;
+		Views.Add({FBlockRect::Around(PlaceX, PlaceY, WindowRadius), FBlockRect::Around(PlaceX, PlaceY, FarRadius)});
+	}
+	if (Views.IsEmpty())
+	{
+		Views.Add({FBlockRect::Around(PlayerX, PlayerY, WindowRadius), FBlockRect::Around(PlayerX, PlayerY, FarRadius)});
+	}
+	const auto IsRealized = [this, Regional](uint32 Word)
+	{
+		return Streamer->HasRealizedTerrainBlock(Word) &&
+			(!Regional || !Regional->IsTerrainVisibilityDeferred(Word));
+	};
+	TSet<FIntPoint> Visited;
+	for (const FFarView& Reach : Views)
+	{
+		for (int32 TileX = TileOf(Reach.Far.MinX); TileX <= TileOf(Reach.Far.MaxX); ++TileX)
+		{
+			for (int32 TileY = TileOf(Reach.Far.MinY); TileY <= TileOf(Reach.Far.MaxY); ++TileY)
+			{
+				Visited.Add(FIntPoint(TileX, TileY));
+			}
+		}
+	}
+	for (const FIntPoint& Key : Visited)
+	{
+		const int32 TileX = Key.X;
+		const int32 TileY = Key.Y;
+		TArray<FFarView, TInlineAllocator<6>> Seeing = Views;
+		for (int32 Index = 0; Index < Places.Num(); ++Index)
+		{
+			if (!AcGroundWindow::MaySeeBlocks(Places[Index], TileX * TileBlocks, TileY * TileBlocks,
+				(TileX + 1) * TileBlocks - 1, (TileY + 1) * TileBlocks - 1))
+			{
+				Seeing[Index].Far = FBlockRect{0, 0, -1, -1};
+			}
+		}
+		const uint64 Drawn = DrawnBlocks(TileX, TileY, Seeing, IsRealized);
+		if (Drawn == 0)
+		{
+			continue;
+		}
+		OutWanted.Add(Key);
+		const FBlockRect& Window = Algo::MinElementBy(Views, [&Key](const FFarView& View)
+		{
+			return FMath::Square(View.Window.MinX + View.Window.MaxX - (2 * Key.X + 1) * TileBlocks + 1) +
+				FMath::Square(View.Window.MinY + View.Window.MaxY - (2 * Key.Y + 1) * TileBlocks + 1);
+		})->Window;
+		// Skirts follow the window's edge where it passes within a block of the tile.
+		const FBlockRect Near{TileX * TileBlocks - 1, TileY * TileBlocks - 1,
+			TileX * TileBlocks + TileBlocks, TileY * TileBlocks + TileBlocks};
+		const bool bWindowNear = Window.MaxX >= Near.MinX && Window.MinX <= Near.MaxX &&
+			Window.MaxY >= Near.MinY && Window.MinY <= Near.MaxY;
+		uint64 Signature = Drawn;
+		if (bWindowNear)
+		{
+			OutBesideWindow.Add(Key);
+			Signature = HashCombine(GetTypeHash(Drawn), HashCombine(GetTypeHash(FIntPoint(Window.MinX, Window.MinY)),
+				GetTypeHash(FIntPoint(Window.MaxX, Window.MaxY)))) | (1ull << 63);
+		}
+		const uint64* Built = TileSignatures.Find(Key);
+		if (!Built || *Built != Signature)
+		{
+			OutChanged.Add({Key, Drawn, Signature, false, bWindowNear,
+				FIntRect(Window.MinX, Window.MinY, Window.MaxX, Window.MaxY)});
+		}
+	}
+}
+
+void UAcFarTerrainDomain::BuildPendingTiles(UWorld& World, double BudgetScale)
+{
+	using namespace AcFarTerrainMesh;
 	const auto Sample = [this](uint32 Word, int32 VertexX, int32 VertexY, float& OutHeightCm, uint8& OutType)
 	{
 		return Streamer->GetTerrainVertex(Word, VertexX, VertexY, OutHeightCm, OutType);
@@ -295,45 +399,58 @@ void UAcFarTerrainDomain::BuildPendingTiles(UWorld& World)
 	if (const uint64 Revision = Streamer->GetTerrainSourceRevision(); Revision != TileSourcesRevision)
 	{
 		TileSources.Reset();
+		if (Prefetch) { Prefetch->Reset(); }
 		TileSourcesRevision = Revision;
 	}
 	// A few milliseconds of tiles a tick (#8327): the first build after world entry is a whole far window, which
 	// would otherwise land in the entry frame. At least one tile a tick, so a slow machine still finishes.
-	const double Deadline = FPlatformTime::Seconds() + TileBuildBudgetSeconds;
+	// An urgent seam tile ignores that budget, as a gap would show. Behind an arrival's cover nothing shows, and the
+	// gate has any still waiting finished in the frame it opens (FinishSeamTiles, #9512). Nor does a place built
+	// behind the one on show.
+	const bool bSeamsShow = !FAcAheadAllowance::IsOn() && (!TeleportGate || !TeleportGate->HidesWorld());
+	const double Deadline = FPlatformTime::Seconds() + FMath::Min(FAcAheadAllowance::GetSecondsLeft(),
+		AcHoldPacing::ScaleSeconds(Prefetch && !Prefetch->IsEmpty() ? PreparedTileBudgetSeconds : TileBuildBudgetSeconds, BudgetScale));
 	do
 	{
 		const FPendingTile Tile = PendingTiles.Pop(EAllowShrinking::No);
 		FAcStreamSplit Split(AcWorldStreamerPrivate::StreamProfileEnabled());
 		FTileMesh Mesh;
-		TSharedPtr<FTileSources> Sources = TileSources.FindRef(Tile.Key);
+		const TSharedPtr<FAcPreparedFarTile> Prepared = Prefetch ? Prefetch->Take(Tile.Key) : nullptr;
+		TSharedPtr<FAcFarTileSources> Sources = TileSources.FindRef(Tile.Key);
 		if (!Sources)
 		{
-			Sources = MakeShared<FTileSources>();
-			BuildTileGround(Tile.Key.X, Tile.Key.Y, Sample, CoverAffinity, SpringArid, WinterShelter, Sources->Ground);
-			if (Tile.bWindowNear) { TileSources.Add(Tile.Key, Sources); }
+			if (Prepared)
+			{
+				Sources = Prepared->Sources;
+			}
+			else
+			{
+				Sources = MakeShared<FAcFarTileSources>();
+				BuildTileGround(Tile.Key.X, Tile.Key.Y, Sample, CoverAffinity, SpringArid, WinterShelter, Sources->Ground);
+			}
 		}
-		BuildTileFaces(Tile.Key.X, Tile.Key.Y, Tile.Drawn, Window, Sources->Ground, Mesh);
+		if (Tile.bWindowNear) { TileSources.Add(Tile.Key, Sources); }
+		else { TileSources.Remove(Tile.Key); }
+		BuildTileFaces(Tile.Key.X, Tile.Key.Y, Tile.Drawn,
+			FBlockRect{Tile.Window.Min.X, Tile.Window.Min.Y, Tile.Window.Max.X, Tile.Window.Max.Y}, Sources->Ground, Mesh);
 		Split.Mark(TEXT("tile"));
 		if (Mesh.Triangles.IsEmpty())
 		{
 			DestroyTile(Tile.Key);
 			continue;
 		}
-		TObjectPtr<UProceduralMeshComponent>* Existing = TileMeshes.Find(Tile.Key);
-		UProceduralMeshComponent* Component = Existing ? Existing->Get() : nullptr;
+		TObjectPtr<UAcUploadedMeshComponent>* Existing = TileMeshes.Find(Tile.Key);
+		UAcUploadedMeshComponent* Component = Existing ? Existing->Get() : nullptr;
 		if (!Component)
 		{
-			Component = NewObject<UProceduralMeshComponent>(Rig);
+			Component = NewObject<UAcUploadedMeshComponent>(Rig);
 			Component->SetMobility(EComponentMobility::Movable);
-			Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-			Component->SetCanEverAffectNavigation(false);
 			Component->SetCastShadow(false);
 			Component->bReceivesDecals = false;
 			// Ground only, past Lumen's reach: no cards, distance field or ray-traced copies.
 			Component->bAffectDynamicIndirectLighting = false;
 			Component->bAffectDistanceFieldLighting = false;
 			Component->bVisibleInRayTracing = false;
-			Component->bUseAsyncCooking = false;
 			Component->AttachToComponent(Rig->GetRootComponent(), FAttachmentTransformRules::KeepRelativeTransform);
 			Component->RegisterComponent();
 			Component->SetVisibility(bVisible);
@@ -355,7 +472,14 @@ void UAcFarTerrainDomain::BuildPendingTiles(UWorld& World)
 		if (!TilesWithMaps.Contains(Tile.Key) && Res.Material)
 		{
 			FTileMaps Maps;
-			BuildTileMaps(Tile.Key.X, Tile.Key.Y, SampleWord, Maps);
+			if (Prepared && Prepared->bHasMaps)
+			{
+				Maps = MoveTemp(Prepared->Maps);
+			}
+			else
+			{
+				BuildTileMaps(Tile.Key.X, Tile.Key.Y, SampleWord, Maps);
+			}
 			Res.NormalCanopyTex = CreateFarTerrainTileTexture(this, MapResolution, false, Maps.NormalCanopyPixels);
 			Res.AlbedoFeatureTex = CreateFarTerrainTileTexture(this, MapResolution, true, Maps.AlbedoFeaturePixels);
 			if (Res.NormalCanopyTex)
@@ -374,8 +498,8 @@ void UAcFarTerrainDomain::BuildPendingTiles(UWorld& World)
 		const FVector TileOriginAc(Tile.Key.X * TileBlocks * AcUtil::AcLandblockMeters,
 			Tile.Key.Y * TileBlocks * AcUtil::AcLandblockMeters, 0.0);
 		Component->SetWorldLocation(AcUtil::AcWorldToUe(TileOriginAc, &World));
-		Component->CreateMeshSection_LinearColor(0, Mesh.Positions, Mesh.Triangles, Mesh.Normals,
-			Mesh.SpringMeadow, Mesh.AutumnMeadow, Mesh.WaterMask, Mesh.TileUV, Mesh.Colors, TArray<FProcMeshTangent>(), false);
+		Component->SetSection(0, MakeSection(Mesh.Positions, Mesh.Triangles, Mesh.Normals,
+			Mesh.SpringMeadow, Mesh.AutumnMeadow, Mesh.WaterMask, Mesh.TileUV, Mesh.Colors));
 		if (Res.Material)
 		{
 			Component->SetMaterial(0, Res.Material);
@@ -390,16 +514,15 @@ void UAcFarTerrainDomain::BuildPendingTiles(UWorld& World)
 			Split.Mark(TEXT("cards"));
 			if (!Cards.Triangles.IsEmpty())
 			{
-				Component->CreateMeshSection_LinearColor(1, Cards.Positions, Cards.Triangles, Cards.Normals,
-					Cards.CardUV, Cards.CardMeta, Cards.CardHeight, TArray<FVector2D>(), Cards.Colors,
-					TArray<FProcMeshTangent>(), false);
+				Component->SetSection(1, MakeSection(Cards.Positions, Cards.Triangles, Cards.Normals,
+					Cards.CardUV, Cards.CardMeta, Cards.CardHeight, TArray<FVector2D>(), Cards.Colors));
 				Component->SetMaterial(1, ForestCardsMaterial);
-				Component->SetMeshSectionVisible(1, bForestCardsVisible);
+				Component->SetSectionVisible(1, bForestCardsVisible);
 				TilesWithForestCards.Add(Tile.Key);
 			}
 			else if (TilesWithForestCards.Remove(Tile.Key) > 0)
 			{
-				Component->ClearMeshSection(1);
+				Component->ClearSection(1);
 			}
 		}
 		TileSignatures.Add(Tile.Key, Tile.Signature);
@@ -407,11 +530,77 @@ void UAcFarTerrainDomain::BuildPendingTiles(UWorld& World)
 		Split.Mark(TEXT("cards section"));
 		if (Split.GetTotalMs() > 0.0)
 		{
-			UE_LOG(LogAcBridge, Log, TEXT("[far-tile] %d,%d%s %.2fms%s"), Tile.Key.X, Tile.Key.Y,
-				Tile.bUrgentSeamUpdate ? TEXT(" urgent") : TEXT(""), Split.GetTotalMs(), *Split.GetParts());
+			UE_LOG(LogAcBridge, Log, TEXT("[far-tile] %d,%d%s%s %.2fms%s"), Tile.Key.X, Tile.Key.Y,
+				Tile.bUrgentSeamUpdate ? TEXT(" urgent") : TEXT(""), Prepared ? TEXT(" prepared") : TEXT(""), Split.GetTotalMs(), *Split.GetParts());
 		}
 	}
-	while (!PendingTiles.IsEmpty() && (PendingTiles.Last().bUrgentSeamUpdate || FPlatformTime::Seconds() < Deadline));
+	while (!PendingTiles.IsEmpty() && ((bSeamsShow && PendingTiles.Last().bUrgentSeamUpdate) || FPlatformTime::Seconds() < Deadline));
+	if (PendingTiles.IsEmpty() && bDrawingCrossing)
+	{
+		// Tiles this crossing did not redraw, such as those behind the other of two near edges.
+		bDrawingCrossing = false;
+		if (Prefetch) { Prefetch->Reset(); }
+	}
+}
+
+void UAcFarTerrainDomain::FinishSeamTiles(UWorld& World)
+{
+	if (!FAcAheadAllowance::IsOn() && bVisible && Rig && Rig->GetWorld() == &World && !PendingTiles.IsEmpty() && PendingTiles.Last().bUrgentSeamUpdate)
+	{
+		BuildPendingTiles(World, 1.0);
+	}
+}
+
+void UAcFarTerrainDomain::PrepareCrossing(const FVector& PlayerAcLocalOrigin, const UAcRegionalScenerySubsystem* Regional)
+{
+	const auto NearEdges = [&PlayerAcLocalOrigin](double Margin)
+	{
+		const auto NearEdge = [Margin](double Local)
+		{
+			return Local < Margin ? -1 : (Local > AcUtil::AcLandblockMeters - Margin ? 1 : 0);
+		};
+		return FIntPoint(NearEdge(PlayerAcLocalOrigin.X), NearEdge(PlayerAcLocalOrigin.Y));
+	};
+	const FIntPoint Steps = NearEdges(FarTilePrefetchMarginMeters);
+	if (Steps == FIntPoint::ZeroValue)
+	{
+		if (Prefetch && NearEdges(FarTilePrefetchKeepMarginMeters) == FIntPoint::ZeroValue)
+		{
+			Prefetch.Reset();
+			PrefetchSteps = FIntPoint::ZeroValue;
+		}
+		return;
+	}
+	if (Steps != PrefetchSteps)
+	{
+		PrefetchSteps = Steps;
+		PrefetchQueue.Reset();
+		const auto QueueCrossing = [this, Regional](int32 StepX, int32 StepY)
+		{
+			TArray<FPendingTile> Changed;
+			TSet<FIntPoint> Wanted;
+			TSet<FIntPoint> BesideWindow;
+			CollectChangedTiles(BuiltPlayerX + StepX, BuiltPlayerY + StepY, BuiltWindowRadius, BuiltFarRadius, Regional,
+				Changed, Wanted, BesideWindow);
+			for (const FPendingTile& Tile : Changed)
+			{
+				if (!TileSources.Contains(Tile.Key)) { PrefetchQueue.Emplace(Tile.Key, Tile.Drawn); }
+			}
+		};
+		if (Steps.X != 0) { QueueCrossing(Steps.X, 0); }
+		if (Steps.Y != 0) { QueueCrossing(0, Steps.Y); }
+	}
+	if (!Prefetch) { Prefetch = MakeShared<FAcFarTerrainPrefetch>(); }
+	while (!PrefetchQueue.IsEmpty())
+	{
+		const TPair<FIntPoint, uint64> Next = PrefetchQueue.Pop(EAllowShrinking::No);
+		if (!Prefetch->Contains(Next.Key))
+		{
+			// Copying a tile's terrain is the game thread's whole part of this: one a tick.
+			Prefetch->Request(*Streamer, Next.Key, Next.Value, !TilesWithMaps.Contains(Next.Key));
+			break;
+		}
+	}
 }
 
 void UAcFarTerrainDomain::ApplyToneToMaterial(UMaterialInstanceDynamic& Mid, const FTone& Tone) const
@@ -482,9 +671,9 @@ void UAcFarTerrainDomain::ApplyForestCardVisibility(bool bShowCards)
 	bForestCardsVisible = bShowCards;
 	for (const FIntPoint& Key : TilesWithForestCards)
 	{
-		if (TObjectPtr<UProceduralMeshComponent>* Found = TileMeshes.Find(Key); Found && *Found)
+		if (TObjectPtr<UAcUploadedMeshComponent>* Found = TileMeshes.Find(Key); Found && *Found)
 		{
-			(*Found)->SetMeshSectionVisible(1, bForestCardsVisible);
+			(*Found)->SetSectionVisible(1, bForestCardsVisible);
 		}
 	}
 }
@@ -496,7 +685,7 @@ void UAcFarTerrainDomain::SetVisible(bool bInVisible)
 		return;
 	}
 	bVisible = bInVisible;
-	for (const TPair<FIntPoint, TObjectPtr<UProceduralMeshComponent>>& Tile : TileMeshes)
+	for (const TPair<FIntPoint, TObjectPtr<UAcUploadedMeshComponent>>& Tile : TileMeshes)
 	{
 		if (Tile.Value)
 		{
@@ -507,7 +696,7 @@ void UAcFarTerrainDomain::SetVisible(bool bInVisible)
 
 void UAcFarTerrainDomain::DestroyTile(const FIntPoint& Key)
 {
-	if (TObjectPtr<UProceduralMeshComponent>* Found = TileMeshes.Find(Key))
+	if (TObjectPtr<UAcUploadedMeshComponent>* Found = TileMeshes.Find(Key))
 	{
 		if (*Found)
 		{
@@ -545,6 +734,10 @@ void UAcFarTerrainDomain::DestroyAll()
 	TilesWithMaps.Reset();
 	TilesWithForestCards.Reset();
 	PendingTiles.Reset();
+	Prefetch.Reset();
+	PrefetchQueue.Reset();
+	PrefetchSteps = FIntPoint::ZeroValue;
+	bDrawingCrossing = false;
 	ParentMaterial = nullptr;
 	ForestCardsParentMaterial = nullptr;
 	ForestCardsMaterial = nullptr;

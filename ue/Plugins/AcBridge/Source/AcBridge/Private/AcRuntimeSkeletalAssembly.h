@@ -5,6 +5,7 @@
 #include "AcRuntimeRigidAnimation.h"
 #include "AcRuntimeSkeletalMesh.h"
 #include "AcRuntimeTexture.h"
+#include "AcTextureBorderClamp.h"
 #include "Templates/Atomic.h"
 
 class FAcRuntimeContentArchive;
@@ -29,6 +30,12 @@ struct FAcRuntimeSkeletalMaterialSlot
 	int32 PaletteIndexMap = INDEX_NONE;
 	/** An earlier material slot with the same default surface, for a split textured slot. */
 	int32 SharedDefaultSlot = INDEX_NONE;
+	/** How a texture recoloured for this slot meets its borders. */
+	FAcTextureBorderClamp BorderClamp;
+
+	/** The clamp for a slot that stands for every slot here with SurfaceId, of one part or (INDEX_NONE) of any. */
+	static FAcTextureBorderClamp FindSharedBorderClamp(
+		TConstArrayView<FAcRuntimeSkeletalMaterialSlot> Slots, uint32 SurfaceId, int32 Part);
 };
 
 /**
@@ -60,10 +67,12 @@ struct FAcRuntimePaletteIndexMap
 
 /** A palette-indexed section's texture rebuilt from Map's indices and a composed palette (Colors, ARGB with A high,
  *  NumColors of them), as the client draws it; a clipmap or inverted-alpha surface takes its alpha as the flattened
- *  texture does. Original View's ordinary opaque palette draws can request a linear encoded mip chain.
+ *  texture does. Original View's ordinary opaque palette draws can request a linear encoded mip chain, which
+ *  keeps retail's wrapping; BorderClamp applies to the others.
  *  A transient the caller roots; null when Map or the palette is empty. */
 class UTexture2D* BuildRuntimeRecolorTexturePixels(const FAcRuntimePaletteIndexMap& Map, const uint32* Colors,
-	uint32 NumColors, bool bClipmap, bool bInvAlpha, bool bGenerateLinearMips = false);
+	uint32 NumColors, bool bClipmap, bool bInvAlpha, bool bGenerateLinearMips = false,
+	const FAcTextureBorderClamp& BorderClamp = FAcTextureBorderClamp());
 
 /**
  * A base Palette DID's full ARGB colour ramp (ACPL record, kind DefaultPalette). Lets the runtime

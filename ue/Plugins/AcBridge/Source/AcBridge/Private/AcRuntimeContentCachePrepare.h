@@ -9,6 +9,7 @@
 
 #include "CoreMinimal.h"
 
+#include "AcHoltburgDetailMesh.h"         // FRenderData
 #include "AcRuntimeContentArchive.h"      // FAcRuntimeContentArchive, EAcRuntimeContentKind
 #include "AcRuntimeMaterialBinding.h"     // FAcRuntimeMaterialBindingData, FAcRuntimeTextureData
 #include "AcRuntimeSkeletalAssembly.h"    // FAcRuntimePaletteIndexMap
@@ -26,6 +27,7 @@ namespace AcRuntimeContentCachePrivate
 		FAcRuntimeMaterialBindingData Binding;
 		int32 TextureIndex = INDEX_NONE;
 		int32 PaletteIndexMap = INDEX_NONE;   // A2b-2b: into FPreparedBoundMesh::IndexMaps, or none
+		FAcTextureBorderClamp BorderClamp;
 	};
 
 	struct FPreparedBoundMesh
@@ -33,6 +35,8 @@ namespace AcRuntimeContentCachePrivate
 		uint64 Key = 0;
 		uint64 ChargeBytes = 0;
 		FAcRuntimeStaticMeshData Mesh;
+		/** Built from Mesh on the worker (BuildRenderData), whose vertices and indices are then freed. */
+		AcHoltburgDetailMesh::FRenderData RenderData;
 		TArray<FPreparedMaterial> Materials;
 		TArray<FAcRuntimeTextureData> Textures;
 		// A2b-2b: per-section palette index buffers (for live recolor), decoded on the worker.
@@ -41,6 +45,8 @@ namespace AcRuntimeContentCachePrivate
 		uint64 RejectedBudgetBytes = 0;
 		/** The preparation-pool bytes this item holds until the game thread has handled it (#4507). */
 		uint64 ReservedBytes = 0;
+		/** What the item holds with RenderData in place of the vertices and indices ChargeBytes counts; 0 without it. */
+		uint64 BuiltBytes = 0;
 		bool bCancelled = false;
 		bool bBudgetRejected = false;
 		bool bTextureOnly = false;

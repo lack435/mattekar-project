@@ -12,6 +12,7 @@
 #include "AcSeasonAssets.h"
 #include "AcSeasonDomain.h"
 #include "AcWallArtAmbient.h"
+#include "AcWorldStreamerHelpers.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SkinnedMeshComponent.h"
@@ -185,19 +186,6 @@ namespace AcSceneryAmbientAudit
 }
 
 
-static uint32 SourceModelOf(const USceneComponent& Component)
-{
-	for (const FName& Tag : Component.ComponentTags)
-	{
-		const FString Text = Tag.ToString();
-		if (Text.StartsWith(TEXT("AcSource_0x")))
-		{
-			return static_cast<uint32>(FCString::Strtoui64(*Text.Mid(11), nullptr, 16));
-		}
-	}
-	return 0;
-}
-
 static FString SpeciesOf(const USceneComponent& Component)
 {
 	for (const FName& Tag : Component.ComponentTags)
@@ -214,7 +202,7 @@ static FString SpeciesOf(const USceneComponent& Component)
 /** The component's kind and setup, or false for a primitive the audit does not cover (terrain, occupants, effects). */
 static bool ResolveKind(const UMeshComponent& Component, AcSceneryAmbientAudit::EKind& OutKind, uint32& OutSetup, FString& OutSpecies)
 {
-	OutSetup = SourceModelOf(Component);
+	OutSetup = AcWorldStreamerPrivate::FindSourceModel(Component);
 	if (OutSetup != 0)
 	{
 		OutKind = Component.IsA<UInstancedStaticMeshComponent>() ? AcSceneryAmbientAudit::EKind::Scenery : AcSceneryAmbientAudit::EKind::Static;
@@ -240,7 +228,7 @@ static bool ResolveKind(const UMeshComponent& Component, AcSceneryAmbientAudit::
 	// A presentation piece: the nearest source-tagged parent, else a placed static's actor root.
 	for (const USceneComponent* Parent = Component.GetAttachParent(); Parent; Parent = Parent->GetAttachParent())
 	{
-		if (const uint32 Setup = SourceModelOf(*Parent))
+		if (const uint32 Setup = AcWorldStreamerPrivate::FindSourceModel(*Parent))
 		{
 			OutKind = AcSceneryAmbientAudit::EKind::Piece;
 			OutSetup = Setup;
@@ -312,7 +300,7 @@ static bool DescribeWinterAlternate(const UStaticMeshComponent& Component, AcSce
 	return true;
 }
 
-/** A roof addition UAcWinterRoofSnow relit to the native share for Winter's snow (its IsSnowRoof), or one of the
+/** A roof addition UAcWinterRoofSnow relit to the native share for Winter's snow (its FindSnowRoof), or one of the
  *  snow caps it generates, lit the same way (#7986). */
 static bool IsWinterSnowRoof(const UMeshComponent& Component, const TArray<AcSceneryAmbientAudit::FSlot>& Slots, bool bWinter)
 {

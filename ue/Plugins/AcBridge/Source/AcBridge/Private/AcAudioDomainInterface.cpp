@@ -83,7 +83,7 @@ bool UAcAudioDomain::PlayInterfaceSound(EAcInterfaceSoundCue Cue)
 		++InterfaceRejected;
 		return false;
 	}
-	if (Ownership != EOwnership::Active && Ownership != EOwnership::DirectPending)
+	if (Ownership != EOwnership::Active && Ownership != EOwnership::DirectPending && !bPreWorldInterface)
 	{
 		// Native UI has no client-side counterpart to remain audible during the one-way REPLAY
 		// handshake. Preserve a bounded trigger window and render it once ownership arms.

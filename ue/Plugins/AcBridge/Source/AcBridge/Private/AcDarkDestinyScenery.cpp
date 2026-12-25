@@ -1,5 +1,6 @@
 #include "AcDarkDestinyScenery.h"
 
+#include "AcPrimitiveDataSlots.h"
 #include "AcWorldSet.h"
 #include "Util/AcSceneryExactAliases.h"
 #include "Util/AcSeasonVegetation.h"
@@ -96,7 +97,7 @@ void AcDarkDestinyScenery::ApplySpringTree(uint32 SetupId, UInstancedStaticMeshC
 	}
 	if (Component.GetInstanceCount() == 0)
 	{
-		Component.SetCustomPrimitiveDataFloat(AcSeasonVegetation::SpringPaletteIndex, 1.0f);
+		Component.SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::SpringPalette, 1.0f);
 	}
 	for (FTransform& Transform : VisualTransforms)
 	{
@@ -161,7 +162,7 @@ bool FAcDarkDestinySceneryTest::RunTest(const FString&)
 	TestTrue(TEXT("retail and fallback leave palette alone"), Trees->GetCustomPrimitiveData().Data.IsEmpty());
 	ApplySpringTree(0x020022D7, *Trees, Batch);
 	const TArray<float>& PrimitiveData = Trees->GetCustomPrimitiveData().Data;
-	constexpr int32 Palette = AcSeasonVegetation::SpringPaletteIndex;
+	constexpr int32 Palette = AcPrimitiveDataSlots::SpringPalette;
 	TestTrue(TEXT("early twin pins spring independently of the season"),
 		PrimitiveData.IsValidIndex(Palette) && PrimitiveData[Palette] == 1.0f);
 	TestTrue(TEXT("fit keeps the root and narrows the crown"),

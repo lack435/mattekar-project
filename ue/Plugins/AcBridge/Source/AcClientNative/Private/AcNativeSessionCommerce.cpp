@@ -197,7 +197,7 @@ void FAcNativeSessionWorker::TickApproachRanges(double Now)
 		if (ExternalContainerRange.HasLeft(ContainerId, AcNativeUseRadius(WorldState, ContainerId), WorldState,
 			PlayerMovement, MovementSnapshot, Now))
 		{
-			// A close the player already asked for has sent its Use: a second one could reopen the container.
+			// A close the player already asked for has sent its Use.
 			LeftContainer = ExternalContainer.CloseForRange() ? ContainerId : 0;
 		}
 		bLeftTrade = TradeRange.HasLeft(WorldState.GetTrade().PartnerId, TradeRangeMeters, WorldState, PlayerMovement,
@@ -210,9 +210,12 @@ void FAcNativeSessionWorker::TickApproachRanges(double Now)
 	}
 	if (LeftContainer)
 	{
-		// Retail's close uses the container again, which the server takes as the end of viewing it.
+		// Retail uses the container again here. A Use also stops the server walking the player to whatever they
+		// used on leaving (an NPC, a door, the next corpse), and its UseDone then ends that use (#9569). This
+		// ends the viewing alone.
 		const uint32 Sequence = LastActionSequence.load() + 1u;
-		SendGameAction(Sequence, AcCore::EncodeInventoryAction(Sequence, AcCore::EInventoryActionType::Use, LeftContainer));
+		SendGameAction(Sequence, AcCore::EncodeInventoryAction(Sequence,
+			AcCore::EInventoryActionType::StopViewingContents, LeftContainer));
 	}
 	if (bLeftTrade)
 	{

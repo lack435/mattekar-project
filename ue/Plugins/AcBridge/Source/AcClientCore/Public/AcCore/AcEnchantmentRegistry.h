@@ -9,6 +9,8 @@
 
 namespace AcCore
 {
+	inline constexpr uint32_t VitaeSpellId = 666u;
+
 	enum class EEnchantmentQuality : uint32_t
 	{
 		Attribute = 0x01u,

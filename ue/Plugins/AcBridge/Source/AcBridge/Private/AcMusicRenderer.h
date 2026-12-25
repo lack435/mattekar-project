@@ -8,6 +8,7 @@
 #include "Templates/SharedPointer.h"
 
 class FAcMusicSampleBank;
+class FAcMusicStream;
 struct FAcMusicSample;
 enum class EAcMusicSampleInstrument : uint8;
 
@@ -75,6 +76,10 @@ public:
 	void SetParameters(const FAcMusicParameters& InParameters);
 	// Adopts a bank that finished loading after the renderer started.
 	void SetSampleBank(const TSharedPtr<const FAcMusicSampleBank, ESPMode::ThreadSafe>& InSampleBank);
+	// Plays recordings past their locked openings from InStream, which must outlive the renderer's
+	// last Render. The game always sets one; without it whole recordings are read through their
+	// mapping, which can wait on the disk: offline renders and tests only.
+	void SetStream(FAcMusicStream* InStream) { Stream = InStream; }
 	void Render(float* OutStereo, int32 NumFrames);
 	FAcMusicDiagnostics GetDiagnostics() const;
 
@@ -155,6 +160,11 @@ private:
 		// The pitch curve and the frames the note has sounded, which it follows.
 		FAcMusicPitchWobble Wobble{};
 		int32 WobbleFrame = 0;
+		// Whether the stream took the note, and the frame it may read up to.
+		bool bStreamed = false;
+		int32 StreamEndFrame = 0;
+		// Counts down once the next block is late: the note fades out on what it has.
+		int32 LateFramesLeft = 0;
 	};
 	void AdvanceScore();
 	void BeginRegionTransition(int32 EighthsRemaining);
@@ -409,6 +419,12 @@ private:
 	bool UsesDesertPalette() const;
 	static ETimbre SynthesisTimbre(ETimbre Timbre);
 	float RenderVoice(FVoice& Voice);
+	void BeginStream(FVoice& Voice);
+	// The gain a late block leaves the note, 1 while everything arrives in time. Step is how far the
+	// note moves in the recording per output frame.
+	float FadeLateStream(FVoice& Voice, double Step);
+	// Tells the stream where each note is and which have ended.
+	void UpdateStream();
 	// This frame's playback-rate multiplier from the voice's pitch curve; exactly 1 without one.
 	double PitchWobble(FVoice& Voice) const;
 	uint32 Variation(uint64 Bar) const;
@@ -522,6 +538,8 @@ private:
 	float Peak = 0.0f;
 	float DryPeak = 0.0f;
 	uint64 MissingSamples = 0;
+	uint64 LateStreams = 0;
+	FAcMusicStream* Stream = nullptr;
 	bool bDarkMode = false;
 	// Danger alone, without the dungeon's standing dark palette: what a creature cue's
 	// danger-only additions follow, so a quiet dungeon keeps them silent.

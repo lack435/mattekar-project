@@ -63,6 +63,7 @@ UAcUiConfirmation* UAcSettingsWidget::AddLayoutProfileActionRow(FName Name, cons
 {
 	// Never "<Name>Label": that is the kit button's own label (UAcUiButton names it so), and a second widget of that
 	// name would rebuild the heading in place as the button's label, leaving the painted heading behind (#2333).
+	const int32 FirstRow = SettingsRows->GetChildrenCount();
 	AddVertical(SettingsRows, MakeRowLabel(WidgetTree, *FString::Printf(TEXT("%sHeading"), *Name.ToString()), Label),
 		FMargin(0.0f, 10.0f, 0.0f, 0.0f));
 	AddVertical(SettingsRows, MakeBody(WidgetTree, *FString::Printf(TEXT("%sDescription"), *Name.ToString()),
@@ -86,6 +87,7 @@ UAcUiConfirmation* UAcSettingsWidget::AddLayoutProfileActionRow(FName Name, cons
 	UAcUiConfirmation* Prompt = WidgetTree->ConstructWidget<UAcUiConfirmation>(UAcUiConfirmation::StaticClass(),
 		*FString::Printf(TEXT("%sPrompt"), *Name.ToString()));
 	Prompt->SetContent(OutButton);
+	Prompt->SetPadFocusable(true);
 	if (UHorizontalBoxSlot* PromptSlot = Controls->AddChildToHorizontalBox(Prompt))
 	{
 		PromptSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
@@ -100,6 +102,7 @@ UAcUiConfirmation* UAcSettingsWidget::AddLayoutProfileActionRow(FName Name, cons
 	Prompt->OnPayloadConfirmed().AddUObject(this, &UAcSettingsWidget::HandleLayoutPromptConfirmed);
 	Prompt->OnPayloadDismissed().AddUObject(this, &UAcSettingsWidget::HandleLayoutPromptDismissed);
 	AddVertical(SettingsRows, Controls, FMargin(0.0f, 6.0f, 0.0f, 0.0f));
+	JoinSearchRows(FirstRow, Label);
 	return Prompt;
 }
 
@@ -110,11 +113,13 @@ void UAcSettingsWidget::AddLayoutProfileRows()
 		NSLOCTEXT("MattekarSettings", "LayoutProfileHeading", "HUD Layout"));
 	LayoutProfileNote = MakeBody(WidgetTree, TEXT("LayoutProfileNote"), FText::GetEmpty(), true);
 	AddVertical(SettingsRows, LayoutProfileNote, FMargin(0.0f, 3.0f, 0.0f, 0.0f));
+	AddSearchSectionNote(*LayoutProfileNote);
 
 	// Edit HUD is a mode with its own Cancel, so it asks nothing (as the System Menu's and the menu bar's).
 	const FText EditHudLabel = NSLOCTEXT("MattekarSettings", "EditHudRow", "Edit HUD");
 	const FText EditHudDescription = NSLOCTEXT("MattekarSettings", "EditHudRowDescription",
 		"Move, hide, resize and fade this character's HUD. Closes Settings without applying unapplied changes.");
+	const int32 FirstRow = SettingsRows->GetChildrenCount();
 	AddVertical(SettingsRows, MakeRowLabel(WidgetTree, TEXT("EditHudRowHeading"), EditHudLabel),
 		FMargin(0.0f, 10.0f, 0.0f, 0.0f));
 	AddVertical(SettingsRows, MakeBody(WidgetTree, TEXT("EditHudRowDescription"), EditHudDescription, true),
@@ -128,6 +133,8 @@ void UAcSettingsWidget::AddLayoutProfileRows()
 		TEXT("EditHudRowControls"));
 	EditHudControls->AddChildToHorizontalBox(EditHudRowButton);
 	AddVertical(SettingsRows, EditHudControls, FMargin(0.0f, 6.0f, 0.0f, 0.0f));
+	JoinSearchRows(FirstRow, EditHudLabel, NSLOCTEXT("MattekarSettings", "EditHudSearchWords",
+		"interface UI drag unlock position opacity transparency"));
 
 	// #2590: the character's spell bar mode (AcSettingsWidgetSpellBarMode.cpp).
 	AddSpellBarModeRow();
@@ -154,6 +161,7 @@ void UAcSettingsWidget::AddLayoutProfileRows()
 	SaveDefaultLayoutButton->OnClicked.AddUniqueDynamic(this, &UAcSettingsWidget::HandleSaveDefaultLayout);
 
 	CopyLayoutSource = WidgetTree->ConstructWidget<UAcUiDropdown>(UAcUiDropdown::StaticClass(), TEXT("CopyLayoutSource"));
+	CopyLayoutSource->SetShellFocusable(true);
 	CopyLayoutSource->SetAccessibleLabel(NSLOCTEXT("MattekarSettings", "CopyLayoutSource", "Character to Copy From"));
 	CopyLayoutPrompt = AddLayoutProfileActionRow(TEXT("CopyLayout"),
 		NSLOCTEXT("MattekarSettings", "CopyLayout", "Copy Layout From"),

@@ -106,6 +106,21 @@ carrying one arrives: WeapSpeed (218103839) is its weapon time, EquipSkill
 Atlatl, a launcher whose profile carries no damage of its own, reported 20, 47,
 0 and 0, so a zero is present (#6753).
 
+The same profile answers four double keys (#9569): Variance (167772171) is its
+damage variance, AttackBonus (167772172) its offense, Range (167772173) its
+maximum velocity and DamageBonus (167772174) its damage modifier. Stock values:
+
+| Weapon | Variance | AttackBonus | Range | DamageBonus |
+| --- | --- | --- | --- | --- |
+| Singularity Sword | 0.16 | 1.07 | 0 | 1 |
+| Singularity Bow | 0 | 1 | 27.3 | 1.9 |
+| Singularity Crossbow | 0 | 1 | 27.3 | 2.1 |
+| Gertarh's Throwing Dagger | 0.25 | 1 | 1 | 1 |
+| Training Knife | 0.5 | 1 | 0 | 1 |
+
+A zero is present here too. A caster and armour list none of the four. Mag-Tools
+reads them for its item line: without Variance it shows no damage range.
+
 The item mana reply (game event 0x0264: object, mana fraction, success), which
 the client asks for when an owned item is selected, fires a ManaChange world
 event and sets CurrentMana (107) and MaximumMana (108), listing both, whether or

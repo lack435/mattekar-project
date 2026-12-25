@@ -6,6 +6,7 @@
 
 #include "AcWaterDomain.h"
 #include "AcWaterDomainInternal.h"
+#include "AcUploadedMeshComponent.h"
 
 #include "AcAssetLibrary.h"
 #include "AcBridgeLog.h"
@@ -20,7 +21,6 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
-#include "ProceduralMeshComponent.h"
 
 namespace
 {
@@ -423,9 +423,9 @@ void UAcWaterDomain::BindDedicatedSurfaceRegion(
 	}
 	else
 	{
-		TArray<UProceduralMeshComponent*> Components;
+		TArray<UAcUploadedMeshComponent*> Components;
 		Actor.GetComponents(Components);
-		for (UProceduralMeshComponent* Component : Components)
+		for (UAcUploadedMeshComponent* Component : Components)
 		{
 			UMaterialInstanceDynamic* Mid = Component
 				? Cast<UMaterialInstanceDynamic>(Component->GetMaterial(0)) : nullptr;

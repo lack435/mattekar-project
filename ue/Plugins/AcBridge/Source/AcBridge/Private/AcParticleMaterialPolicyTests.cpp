@@ -5,6 +5,7 @@
 #include "AcEffectsDomain.h"
 #include "AcStaticParticles.h"
 #include "AcParticleTestWorld.h"
+#include "AcPrimitiveDataSlots.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -88,7 +89,7 @@ bool FAcParticlePrimitiveMaterialsTest::RunTest(const FString&)
 		TestTrue(TEXT("Fade selects each section's own variant"), Second->GetMaterial(Slot) == Visual.Surfaces[Slot].Fading);
 		TestTrue(TEXT("Another particle's materials were not mutated"), First->GetMaterial(Slot) == Visual.Surfaces[Slot].FullOpacity);
 	}
-	TestEqual(TEXT("Per-primitive opacity is independent"), Second->GetCustomPrimitiveData().Data[UAcParticlePrimitive::OpacityDataIndex], 0.3f);
+	TestEqual(TEXT("Per-primitive opacity is independent"), Second->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::ParticleOpacity], 0.3f);
 	const FVector LeftCamera(-1000.0, 0.0, 0.0), RightCamera(2000.0, 0.0, 0.0);
 	TestTrue(TEXT("Separate bounds reverse their global distance ordering with the camera"),
 		(FVector::DistSquared(First->Bounds.Origin, LeftCamera) < FVector::DistSquared(Second->Bounds.Origin, LeftCamera)) !=
@@ -106,12 +107,12 @@ bool FAcParticlePrimitiveMaterialsTest::RunTest(const FString&)
 	TestFalse(TEXT("A particle at the camera is hidden"), First->IsVisible());
 	const FVector NearCamera = Middle + FVector(Radius * 2.5, 0.0, 0.0);
 	First->Present(Unfaced, AcCenter, EAcParticleFacingMode::Fixed, &NearCamera, 1.0f);
-	const float NearOpacity = First->GetCustomPrimitiveData().Data[UAcParticlePrimitive::OpacityDataIndex];
+	const float NearOpacity = First->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::ParticleOpacity];
 	TestTrue(TEXT("A particle near the camera is partly faded"), First->IsVisible() && NearOpacity > 0.0f && NearOpacity < 1.0f);
 	const FVector FarCamera = Middle + FVector(Radius * 10.0, 0.0, 0.0);
 	First->Present(Unfaced, AcCenter, EAcParticleFacingMode::Fixed, &FarCamera, 1.0f);
 	TestEqual(TEXT("A particle away from the camera keeps its opacity"),
-		First->GetCustomPrimitiveData().Data[UAcParticlePrimitive::OpacityDataIndex], 1.0f);
+		First->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::ParticleOpacity], 1.0f);
 	First->Present(Unfaced, AcCenter, EAcParticleFacingMode::Fixed, nullptr, 1.0f);
 	TestTrue(TEXT("Reused primitive restores full-opacity slot"), First->GetMaterial(0) == Visual.Surfaces[0].FullOpacity);
 	const FVector Rebase(10000.0, -20000.0, 0.0);

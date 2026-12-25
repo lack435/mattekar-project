@@ -81,6 +81,11 @@ legacy-section migration, or repairs; an untouched profile retains its exact byt
 | `controls.look_vertical` | Vertical Look Sensitivity | Mattekar, `MattekarUser.ini` | Machine | 1.0; 0.10-3.00 | Preview; live multiplier |
 | `controls.invert_vertical` | Invert Vertical Look | Mattekar, `MattekarUser.ini` | Machine | Off; boolean | Preview; live multiplier sign |
 | `controls.default_camera_distance` | Default Camera Distance | Mattekar, `MattekarUser.ini` (`DefaultCameraDistance`) | Machine | 6.0 m; 1.2-12 m (the zoom's range) in 0.2 m steps (#8415). A profile written before the key existed reads 6 m. "Use Current Distance" takes the Remastered camera's distance now (off out of world, in first person or map mode, and in Original View) | Apply; `camera.view_default` returns the Remastered follow camera to it, and a camera still at its old default moves to it (so a new session starts there); a distance the player zoomed to stays. Original View's retail camera keeps retail's default |
+| `controls.gamepad_look` | Gamepad Look Sensitivity | Mattekar, `MattekarUser.ini` (`GamepadLookSensitivity`) | Machine | 1.0; 0.10-3.00. On Settings > Gamepad, as the next three are, which is there only while `ac.Gamepad` is on (#9506); kept either way | Preview; live multiplier |
+| `controls.gamepad_invert_vertical` | Invert Gamepad Vertical Look | Mattekar, `MattekarUser.ini` (`bGamepadInvertVerticalLook`) | Machine | Off; boolean | Preview; live sign |
+| `controls.gamepad_dead_zone` | Gamepad Stick Dead Zone | Mattekar, `MattekarUser.ini` (`GamepadStickDeadZone`) | Machine | 0.24 (XInput's own for the left stick); 0.05-0.50, both sticks | Preview; live |
+| `controls.gamepad_vibration` | Gamepad Vibration Strength | Mattekar, `MattekarUser.ini` (`GamepadVibrationStrength`) | Machine | 0.6; 0-1, 0 is off | Preview; live multiplier |
+| `controls.gamepad_lock_on` | Lock On in Combat | Mattekar, `MattekarUser.ini` (`bGamepadLockOnInCombat`) | Machine | Off; boolean | Preview; live |
 | `controls.bindings` | Action Bindings | Mattekar account section in `MattekarUser.ini` | Account | Action defaults below; valid non-reserved keys, no conflicts | Apply; input-quiescence sequence then atomic mapping rebuild |
 | `interface.ui_scale` | UI Scale | Mattekar, `MattekarUser.ini` | Machine | 1.0; 0.75-1.50 | Preview; reconstruct native layout |
 | `interface.hud_layout_locked` | (none; retired) | Mattekar, `MattekarUser.ini` (`bHudLayoutLocked`) | Machine | Kept and saved so a profile round-trips; ignored since ADR 0046 P5-1 (#2304, the user's Q3(a)) | None: the HUD unlocks only in Edit HUD mode (a session state, never saved); `ac.HudLayoutUnlocked` stays as a diagnostic |
@@ -512,6 +517,213 @@ order the spell-selection keys step through.
 users can enter and leave the shell. It remains reserved and non-rebindable for the same
 recovery reason as Escape.
 
+### Gamepad play
+
+`ac.Gamepad` (#9506) switches play by gamepad: off by default everywhere, the editor included, and on for an
+install on the `test` channel. It needs the native backend. Off, the `gamepad.*` and `camera.recenter` actions are neither mapped nor
+listed, Settings has no Gamepad page, and only pad buttons the player bound by hand act.
+
+On, `AcGamepad::DefaultButtons` (`AcGamepad.cpp`, the one table to edit) gives unbound pad buttons their actions:
+
+| Button | Action |
+|---|---|
+| Left stick | Move, relative to the camera; a light push walks (`gamepad.move`) |
+| Right stick | Look around (`gamepad.look`) |
+| A | Use the target, or what is in front when the target cannot be used (`gamepad.use`) |
+| B | Close a window, else stop the attack and clear the target (`gamepad.cancel`) |
+| X | Medium attack, or cast the selected spell in magic mode; hold for power |
+| Y | Jump; hold to charge |
+| LB / RB | Previous / next target: hostile ones in a combat stance, people (other players too) and things to use in peace |
+| LT / RT, held | A set of eight shortcuts or spells (`gamepad.cross_left`, `gamepad.cross_right`), below |
+| D-pad up / down | Nearest target (in peace another player only when there is nothing to use) / toggle combat |
+| L3 / R3 | Autorun / lock on to the target, or recenter the camera with none (`camera.recenter`), below |
+| D-pad left | Back into an open window, else the free cursor on or off (`gamepad.cursor`), below |
+| D-pad right | Inventory |
+| View | World Map, as it is let go; held 0.25 s, the wheel of windows (`gamepad.windows`), below |
+
+A text field that has the keyboard, such as chat's, holds the pad's other buttons back: B or View leaves it first.
+
+While a trigger is held, a set of eight slots shows over the action bar and the D-pad and face buttons press them, each
+four clockwise from its left. What the triggers open is one table, `FAcGamepadCrosses::PlaceOf`:
+
+| Held | Magic stance | Any other stance |
+|---|---|---|
+| LT | Item shortcuts 1-8 | Item shortcuts 1-8 |
+| RT | Spells 1-8 of the open tab | Item shortcuts 9-16 |
+| LT and RT | Spells 9-16 of the open tab | Item shortcuts 17-18 |
+
+Beside spells, LB and RB step the spell tab. A button pressed under a trigger does nothing else, and letting go of a
+trigger does nothing. The slots are the item shortcut bar's and the spell bar's own (`UAcGamepadCrossDomain`).
+
+Locked on (`FAcGamepadLockOn`, given its target by `UAcGamepadLockOnDomain`), the camera is kept toward the target and the
+movement stick is read against it. Only movement a keyboard player has is sent, at AC's own speeds:
+
+| Left stick | Movement, facing the target |
+|---|---|
+| Up | Forward: a light push walks, a full one runs |
+| Down | Backstep |
+| Within 35 degrees of sideways | Sidestep alone |
+| Between | Forward or back with a sidestep |
+
+A push already sideways stays a sidestep 8 degrees further, and one that is not has to come 8 degrees nearer, because a
+new forward or backward press breaks off a repeating attack and a sidestep does not. The heading follows the target while
+the stick is pushed; it yields to the server's own turns (`bHeadingYields`), and a heading alone sends nothing: position
+updates keep retail's cadence. The right stick still tilts the camera. Anything that can be attacked can be locked on in a
+combat stance; in peace any creature, but no player. The lock goes with the selection, to the game's own next target after
+a kill too; while it lasts, LB and RB step only among targets it can hold. It ends with
+R3, B, no target for a second, 40 m, three seconds out of sight, a portal, death, or the mouse and
+keyboard; the camera stays where it was. Settings > Gamepad > Lock On in Combat (off) turns it on by itself in a combat
+stance, until R3 lets go for the rest of that fight. While locked, the markers around the target close into corner brackets, and
+the target panel has brackets too.
+
+Held, View opens a wheel of the menu bar's eight entries (`FAcGamepadWheel`, run and drawn by `UAcGamepadWheelDomain`), in
+the world and over a window. Either stick or the D-pad marks one; letting go of View, or A, opens it. With nothing marked,
+or with B, nothing opens. A window that is open already is marked by a bar on its rim, and choosing it goes back to it; an
+entry the menu bar greys out is greyed here and does nothing. The world goes on, but the character and the camera rest
+until both sticks have been let go; autorun and a lock on a target stay as they were. The mouse, a shell menu or leaving
+the world closes it. On a button that does nothing else the wheel opens at once; on any other it leaves the tap to the
+action there, so sharing a button with it is no conflict (`bSharesButton`).
+
+A window that opens while a pad is in use has the pad, with a mark on one item or control (`FAcGamepadFocus`, run by
+`UAcGamepadCursorDomain`; `FAcGamepadCursor` is the pointer under it). It opens on the first item, or where the window
+was last left. The character and the camera rest meanwhile, and a line along the foot of the screen names the buttons:
+
+| Button | In a window |
+|---|---|
+| D-pad, left stick | Step to what is that way, into the window beside it too; held, repeats, speeds up and stops at the end of the list |
+| A | An item's obvious action (use, equip, take, take off, store, sell; add, for a vendor's goods; put on a button, for a spell); any other control, press it |
+| A, held 0.3 s on an item | Pick it up; then step, A puts it down and B puts it back. On a vendor's goods, go on adding, by 10 and 100 in time |
+| X | The item's or the spell's menu, stepped the same way |
+| Y | The window's main action (Loot All, Buy, Cast the marked spell); one that takes something away (Sell) is held 0.6 s, a ring filling round its picture |
+| LB / RB | Previous / next tab; in the Inventory, pack; at a vendor, category |
+| LT / RT | Previous / next part of the window (equipment, items, packs), then the next window, where it opens |
+| Right stick | Scroll |
+| R3 | More detail in the tooltip |
+| B | Put back, else answer a question no, else what Escape closes |
+| L3 | The free cursor on or off, below |
+| View | Back to the game with the window left open, as it is let go; D-pad left returns to it. Held, the wheel, below |
+
+A question in a window is stepped too, on Cancel first when the answer can't be undone. Asked how many, left and right
+change it by 1 (faster when held), up, down, LB and RB by 10, and LT and RT go to the least and the most. A line of a
+vendor's trade is one stop: left and right change a purchase by 1, LB and RB by 10, and A takes the line off. A menu's
+entry that is off can be stepped to, for its reason; A does nothing there. What A does to an item is settled when it
+goes down, and stays the same while a chest or a vendor is open. A on a text
+field opens the on-screen keyboard. Every kit window is stepped with nothing of its own; what a window adds is in its
+`DescribeForGamepad` (`AcGamepadWindow.h`).
+
+On the character sheet the row under the mark is the selected one, so its cost shows with no press. A on an attribute, a
+vital or a trained skill goes to the +1 button, and there each press raises it by one (held, once); +10 is under it, B goes
+back to the row, and nothing else leads there. A on an untrained skill asks whether to train it, on Cancel first, and on a
+title makes it the character's.
+
+In Social the member under the mark is the selected one, and A goes into the tab's buttons, on what is done with that
+member first (dismiss, kick, break, tell, remove); B goes back. Stepping over members leaves the target in the world
+as it is, which Recruit and Swear are about; X targets the member. With another player targeted, Y recruits them or swears
+to them, named on the button line. An invitation or an oath asked on the tab that shows is answered first, from Decline, as
+one on the HUD is. In the Journal the text of the contract under the mark shows beside the list, where the right stick
+scrolls it, and X asks to abandon it. On its pages A opens the one under the mark and X deletes it. Among a window's
+buttons (`FAcGamepadWindow::Actions`) Y does nothing, and once the row they were about is gone the mark goes back to the list. In any
+window, when the control under the mark turns off, the mark goes to what is beside it, and from such a button back to its row.
+
+The Map is looked at through a ring in its middle, which the map moves under (`FAcGamepadView`, `FAcGamepadWindow::FView`):
+
+| Button | On the Map |
+|---|---|
+| Left stick | Move the map |
+| D-pad | On to the next place in sight that way; in a dungeon with several levels, up and down change the level shown |
+| A | What a click does to the place in the ring; over nothing, lets go of a selected one |
+| X | The map's menu there: a marker, copy the coordinates |
+| Y | Back to the player, on the player's own level in a dungeon; zoom, search and filters stay as they are |
+| LT / RT, right stick | Zoom out and in |
+| LB / RB | Previous / next of the search field, the filters, Dereth's map and the dungeon's |
+
+Pushed lightly, or let go, the ring is drawn onto a place just ahead (`PullReach`, `PullSpeed`, `PullPush`); nudged off a
+place it stays off. At rest it names the place beside it, and a zoom, or A's flight there, keeps that place in it. The Map
+opens on the player, whose own arrow the ring goes wider about and leaves clear. A marker's form is stepped through alone: Y saves it, B cancels it.
+
+What the game asks by itself on the HUD (an invitation to a fellowship, an oath of allegiance, the server's Yes or No, a
+notice to close) is stepped before anything else while a window has the pad, on the answer that changes nothing first, as
+soon as the player has nothing in hand; B gives that answer. In its first 0.5 s neither A nor B answers it: a press then was
+meant for the window. While the pad plays the game a question never takes it: a line under it names the button that goes to
+it (D-pad left) and, for the server's own, the one that says no or OK (B); answered, the pad is the game's again. A panel
+says what it asks in `DescribeGamepadQuestion`.
+
+A on a spell in the spellbook asks which button is to cast it (`FAcGamepadSpellAsk`): the picture of the spell set opens,
+in any stance, and the player holds RT, or both triggers, and presses the button that will cast it later. LB and RB pick
+the spell tab, B cancels, and nothing pressed there casts. On a button with a spell the new one takes its place and no
+other spell moves; the picture shows what every button has, and says what a press did ("Replaces Force Bolt I"). A spell that is on the
+tab already trades places instead, because retail keeps one of each on a tab (the same spell may be on several). The bar
+has no gaps, so a button past its end takes the next free place. The spell tabs are read outside the magic stance only
+while the switch is on. The mouse's drop still pushes the rest along. On the Effects tab A pins the effect to the HUD or
+unpins it; on the Components tab it asks how many to keep.
+
+The free cursor is for what can't be stepped through: the HUD, a plugin's window, and Chess and the barber, which open
+with it. L3 gives it over a window, and any D-pad press goes back to stepping; with no window open D-pad left
+does either. Using the mouse puts mark and cursor away, using the pad brings them back.
+
+| Button | Free cursor |
+|---|---|
+| Left stick | Move it: slow for a light push and over a control, faster the longer it is held at the edge |
+| Right stick | Scroll |
+| A | Left button: press, or hold to drag |
+| X | Right button: an item's menu |
+| Y | Double-click: use, wear, stage |
+| LB / RB | Previous / next tab of the window under it |
+| B | Drop a drag, else what Escape closes, else the cursor itself |
+| D-pad | Back to stepping, over a window |
+| View | Back to the game |
+
+The triggers keep their sets. It is Slate's stand-in cursor: the desktop's own is hidden, never moved. It presses only
+the interface, never the world, though an item dragged out may be let go over the world. The System Menu and Settings
+take the pad themselves.
+
+These are laid over the player's set at run time and never saved. A hand binding wins, for its action and for its
+button. Clear on a pad slot therefore shows the default again; bind the button to something else to be rid of it.
+Settings > Gamepad holds the sticks' settings and two buttons for every action, each drawn as its picture; Controls then
+lists only keys. A press on a binding takes the next button, Start cancels, X clears the focused one, and the status line
+names an action left without a button. Its Reset puts the sticks and every pad binding back and leaves the keys.
+Original View keeps retail's controls and takes none of them.
+
+The controls picture (`AcGamepadControls`, `SAcGamepadControls`) is a pad with every button named by what it does now,
+the player's changes included, and what the triggers open. The System Menu ("Gamepad Controls") and the Gamepad page
+("Show Controls") open it, and any button closes it without doing anything else. It also comes up by itself once per
+computer (`MattekarUser.ini`, `bGamepadControlsSeen`), when a pad has been in use for a calm moment in the world at peace;
+a hit, a combat stance, a menu or a portal takes it down, and the sticks move the character under it
+(`UAcGamepadControlsDomain`). `ac.Gamepad.Controls` is -1 for that, 0 for never and 1 for once in every run, which
+records nothing; the editor shows it only with 1.
+
+The pad vibrates (`UAcGamepadVibrationDomain`) for a hit taken, by the share of health it cost; for a critical hit
+landed, or one that takes a quarter of the target's health; for a fall that hurts; for death; and for a new level.
+Each is under a second and a stronger one is never cut short by a weaker one. Damage over time does not shake it. It
+plays only while the pad is the device used last and the game takes its buttons, so a menu, a pause, a portal, another
+program in front, a log-off or a change of pads stops it; only the strength's own slider shakes once, wherever it is
+moved. It goes through the player controller's force feedback.
+
+While a pad is the device used last, the camera keeps the yaw the player gave it: only the recenter action, or an
+arrival through a portal, puts it behind the character. `UAcBridgeInput::GetLastInputDevice` says which device that is,
+for button pictures. A pad is read through XInput; another make of pad works through Steam Input.
+
+The same switch plays the screens before the world: the server lobby, character select, the character creator, and
+Settings and the System Menu opened from them. The pad's layer over them is `FAcShellGamepad` (`AcShellGamepad.h`); each
+screen's own part is in its `*Gamepad.cpp` or `*ShellPad.cpp`. While the pad was used last, the focused control always
+shows it and a line along the foot of the view names the buttons:
+
+| Button | Before the world |
+|---|---|
+| D-pad, left stick | Go to the control that way; on a stepper, slider, color row or dropdown, left and right change it |
+| Right stick | Turn the figure, and zoom |
+| A | Press the control; on a text field, open the on-screen keyboard; on a selected server, Play |
+| B | Back one step, page or prompt |
+| LB / RB | Previous / next page, character or create step |
+| LT / RT | In the creator, the panel on the left / right |
+| Start | The System Menu; from the on-screen keyboard, Done |
+
+On the on-screen keyboard X deletes, Y is a space, LB and RB move the cursor, LT is shift and RT shows the symbols.
+Deleting a character still takes typing its whole name (ADR 0020).
+
+`ac.Gamepad.Sim` (editor) plays a pad from a script and shows its state and both motors on screen, to check this with no pad attached:
+`ac.Gamepad.Sim ls=0/1 wait=2 +Y wait=0.4 -Y ls=0/0`. `to=0.5/0.3` steers the free cursor to that share of the view.
+
 An input mapping rebuild first publishes zero held buttons, releases capture, and clears
 local latches. Every actuated digital key enters `KeysRequiringRelease`; every active
 analog control remains suppressed until it returns inside its neutral dead zone. Only a
@@ -588,7 +800,7 @@ remain hypotheses until their exact runtime semantic is proved.
 | 49 | UseMouseTurning | Off | Excluded; hidden-client input presentation |
 | 50 | ShowCloak | Off | Allowlist (#7156); Gameplay > Appearance |
 | 51 | LockUI | Off | Excluded; Mattekar HUD layout has separate authority |
-| 52 | HearPkDeathMessages | Off | Candidate |
+| 52 | HearPkDeathMessages | Off | Allowlist (#9637); Gameplay > Chat. ACE turns it on for a new character, as retail captures show |
 
 ### Production gameplay allowlist
 
@@ -596,6 +808,7 @@ remain hypotheses until their exact runtime semantic is proved.
 |---|---|---|---|
 | `gameplay.show_helm` | Show Helm | 47, direct | Shows the helm or head gear this character wears; the server sends the new appearance to everyone around. |
 | `gameplay.show_cloak` | Show Cloak | 50, direct | Shows the cloak this character wears; the server sends the new appearance to everyone around. |
+| `gameplay.hear_pk_death_messages` | Listen to PK Death Messages | 52, direct | Shows a line in chat when one player kills another, wherever it happens. Off, the native session drops the line. |
 | `gameplay.accept_allegiance_requests` | Accept Allegiance Requests | 1, inverted `IgnoreAllegianceRequests` | Allows other players to send allegiance requests to this character. |
 | `gameplay.accept_fellowship_requests` | Accept Fellowship Requests | 2, inverted `IgnoreFellowshipRequests` | Allows other players to send fellowship requests to this character. |
 | `gameplay.accept_trade_requests` | Accept Trade Requests | 3, inverted `IgnoreTradeRequests` | Allows other players to open secure trade with this character. |

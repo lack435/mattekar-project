@@ -1,4 +1,5 @@
 #include "AcTundraStream.h"
+#include "AcRegionalPageFile.h"
 #include "AcRegionalScenery.h"
 #include "AcRegionalSceneryData.h"
 #include "Engine/AssetManager.h"
@@ -8,8 +9,6 @@
 #include "ImageUtils.h"
 #include "Materials/MaterialInterface.h"
 #include "Math/RotationMatrix.h"
-#include "Misc/Crc.h"
-#include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Serialization/MemoryReader.h"
 
@@ -30,22 +29,16 @@ static FSoftObjectPath TundraAssetPath(const FString& Folder, const FString& Nam
 bool FAcTundraStream::Open()
 {
 	const FString Path = FPaths::ProjectContentDir() / TEXT("Mattekar/Rendition/BiomeTundra/outcrops.actu");
-	if (!FFileHelper::LoadFileToArray(Bytes, *Path) || Bytes.Num() < 40)
-	{
-		return false;
-	}
-	FMemoryReader Reader(Bytes);
 	uint32 Magic = 0;
-	uint32 Checksum = 0;
-	Reader << Magic;
-	Reader.Seek(36); // The nightly checks the 32-byte recipe and world source identity.
-	Reader << Checksum;
+	// The nightly checks the 32-byte recipe and world source identity in the header.
+	File = FAcRegionalPageFile::Open(Path, Magic);
 	const bool bHasCover = Magic == 0x32544341u;
-	if ((!bHasCover && Magic != 0x31544341u) || FCrc::MemCrc32(Bytes.GetData() + 40, Bytes.Num() - 40) != Checksum)
+	if (!File || (!bHasCover && Magic != 0x31544341u))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Invalid tundra outcrop tier: %s"), *Path);
+		UE_LOG(LogTemp, Warning, TEXT("Missing or invalid tundra outcrop tier: %s"), *Path);
 		return false;
 	}
+	FArchive& Reader = File->GetArchive();
 	while (Reader.Tell() < Reader.TotalSize())
 	{
 		uint16 Word = 0;
@@ -91,14 +84,14 @@ bool FAcTundraStream::Open()
 	return true;
 }
 
-UAcRegionalSceneryData* FAcTundraStream::Realize(UAcRegionalScenerySubsystem& Owner, uint32 Word, const FPage& Page)
+UAcRegionalSceneryData* FAcTundraStream::Realize(UAcRegionalScenerySubsystem& Owner, uint32 Word, const FPage& Page, const TArray<uint8>& Bytes)
 {
 	UAcRegionalSceneryData* Region = NewObject<UAcRegionalSceneryData>(&Owner);
 	Region->MaterialOriginCm = Page.MaterialOrigin;
 	if (Page.MaskSize)
 	{
 		Region->TundraContactMask = FImageUtils::ImportBufferAsTexture2D(
-			TArrayView64<const uint8>(Bytes.GetData() + Page.MaskOffset, Page.MaskSize));
+			TArrayView64<const uint8>(Bytes.GetData(), Page.MaskSize));
 		if (!Region->TundraContactMask || Region->TundraContactMask->GetSizeX() != 128 || Region->TundraContactMask->GetSizeY() != 128)
 		{
 			return nullptr;
@@ -107,7 +100,7 @@ UAcRegionalSceneryData* FAcTundraStream::Realize(UAcRegionalScenerySubsystem& Ow
 	if (Page.PaintSize)
 	{
 		Region->TundraSlatePaint = FImageUtils::ImportBufferAsTexture2D(
-			TArrayView64<const uint8>(Bytes.GetData() + Page.MaskOffset + Page.MaskSize, Page.PaintSize));
+			TArrayView64<const uint8>(Bytes.GetData() + Page.MaskSize, Page.PaintSize));
 		if (!Region->TundraSlatePaint || Region->TundraSlatePaint->GetSizeX() != 130 || Region->TundraSlatePaint->GetSizeY() != 130)
 		{
 			return nullptr;
@@ -127,7 +120,7 @@ UAcRegionalSceneryData* FAcTundraStream::Realize(UAcRegionalScenerySubsystem& Ow
 	Cell.Landblocks.Add(Word);
 	Cell.OriginCm = FVector((Word >> 8) * 19200.0, -double(Word & 255) * 19200.0, 0.0);
 	FMemoryReader Reader(Bytes);
-	Reader.Seek(Page.MaskOffset + Page.MaskSize + Page.PaintSize);
+	Reader.Seek(Page.GetImageBytes());
 	TMap<uint8, int32> Groups;
 	for (int32 Index = 0; Index < Page.PieceCount; ++Index)
 	{
@@ -212,6 +205,7 @@ void FAcTundraStream::Clear(UAcRegionalScenerySubsystem& Owner)
 			Owner.RemoveRegion(*Region);
 		}
 		Page.Installed.Reset();
+		Page.Read = {};
 		Page.bFailed = false;
 	}
 	KitLoad.Reset();
@@ -221,6 +215,7 @@ void FAcTundraStream::Update(UAcRegionalScenerySubsystem& Owner, const TSet<uint
 {
 	bool bKitWanted = false;
 	int32 Budget = 2;
+	int32 Reads = 0;
 	for (auto& [Word, Page] : Pages)
 	{
 		if (!Resident.Contains(Word))
@@ -230,10 +225,11 @@ void FAcTundraStream::Update(UAcRegionalScenerySubsystem& Owner, const TSet<uint
 				Owner.RemoveRegion(*Region);
 				Page.Installed.Reset();
 			}
+			Page.Read = {};
 			continue;
 		}
 		bKitWanted = true;
-		if (Page.Installed.IsValid() || Page.bFailed || Budget == 0)
+		if (Page.Installed.IsValid() || Page.bFailed)
 		{
 			continue;
 		}
@@ -241,12 +237,15 @@ void FAcTundraStream::Update(UAcRegionalScenerySubsystem& Owner, const TSet<uint
 		{
 			KitLoad = UAssetManager::GetStreamableManager().RequestAsyncLoad(KitPaths);
 		}
-		if (KitLoad && !KitLoad->HasLoadCompleted())
+		const bool bRead = File->PollPage(Page.Read, Page.MaskOffset, Page.GetBytes(), Reads);
+		if (!bRead || Budget == 0 || (KitLoad && !KitLoad->HasLoadCompleted()))
 		{
 			continue;
 		}
 		--Budget;
-		if (UAcRegionalSceneryData* Region = Realize(Owner, Word, Page))
+		const TArray<uint8> Bytes = MoveTemp(Page.Read.GetResult());
+		Page.Read = {};
+		if (UAcRegionalSceneryData* Region = Bytes.IsEmpty() ? nullptr : Realize(Owner, Word, Page, Bytes))
 		{
 			Owner.AddRegion(*Region);
 			Page.Installed = Region;

@@ -56,6 +56,10 @@ static constexpr double RynthCombatWaitSeconds = 20.0;
 // Rynth opens the salvage panel when its items are still in the pack 3 s after it asked.
 static constexpr double RynthSalvageHoldSeconds = 2.5;
 
+// Rynth gives a weapon swap up 4 s after it asked for the hands to be emptied.
+static constexpr double RynthStowHoldSeconds = 3.5;
+static constexpr int32 MaxRynthHeldItems = 8;
+
 // Unknown action types named in the log, per connection.
 static constexpr int32 MaxRynthInvalidActionsLogged = 64;
 
@@ -175,10 +179,89 @@ void FAcNativeSessionWorker::PumpHeldRynthSalvage(double Now)
 	RynthHeldSalvage.Reset();
 }
 
+bool FAcNativeSessionWorker::HoldRynthItemAction(const FAcRynthLinkAction& Request, double Now)
+{
+	const bool bUse = Request.Action.Type == RynthActionTypes::Use;
+	if ((!bUse && Request.Action.Type != RynthActionTypes::PutItemInContainer) || RynthHeldItems.Num() >= MaxRynthHeldItems ||
+		RynthHeldItems.ContainsByPredicate([&Request](const FRynthHeldItem& Held)
+		{
+			return Held.Action.Object == Request.Action.Object;
+		}))
+	{
+		return false;
+	}
+	{
+		FScopeLock Lock(&UpdateMutex);
+		if (bUse)
+		{
+			// A kit or potion asked for during a swing or shot goes once the server ends it, as retail would take it
+			// (#9623): Rynth asks again only seconds later, which can miss every gap in a repeating attack.
+			if (!Combat.IsAttacking() || !IsCarriedItemUse({AcCore::EInventoryIntent::Use, Request.Action.Object}))
+			{
+				return false;
+			}
+			LogUseWhileAttacking(TEXT("held for Rynth"), Request.Action.Object, Now);
+			RynthHeldItems.Add({Request.Action, Request.Id, Request.bTracked, Now + AttackUseHoldSeconds});
+			return true;
+		}
+		// Rynth empties both hands for a two-handed weapon with two moves in one go, never asks again, and wields only
+		// when both are away (#9569). The game client sends such moves as they come; here the second waits for the first.
+		const auto Item = WorldState.GetItems().find(Request.Action.Object);
+		if (Item == WorldState.GetItems().end() || !Item->second.bWielded ||
+			Item->second.ParentId != WorldState.GetPlayerId() ||
+			(RynthHeldItems.IsEmpty() && !RynthHeldSalvage && !IsInventoryBusyLocked()))
+		{
+			return false;
+		}
+	}
+	RynthHeldItems.Add({Request.Action, Request.Id, Request.bTracked, Now + RynthStowHoldSeconds});
+	return true;
+}
+
+void FAcNativeSessionWorker::PumpHeldRynthItems(double Now)
+{
+	while (!RynthHeldItems.IsEmpty())
+	{
+		RynthActionStatus Status = RynthActionStatus::Busy;
+		if (Now < RynthHeldItems[0].Deadline)
+		{
+			{
+				FScopeLock Lock(&UpdateMutex);
+				if (RynthHeldSalvage || IsInventoryBusyLocked() || Combat.IsAttacking())
+				{
+					return;
+				}
+			}
+			RynthSend = {};
+			RynthSend.bActive = true;
+			Status = RunRynthAction(RynthHeldItems[0].Action, Now);
+			RynthSend = {};
+			if (RynthHeldItems[0].Action.Type == RynthActionTypes::Use && Status == RynthActionStatus::Accepted)
+			{
+				UE_LOG(LogAcNativeRynthActions, Log, TEXT("Rynth's use of item 0x%08x sent after waiting %.1f s for the attack to end"),
+					RynthHeldItems[0].Action.Object, Now - (RynthHeldItems[0].Deadline - AttackUseHoldSeconds));
+			}
+		}
+		else if (RynthHeldItems[0].Action.Type == RynthActionTypes::Use)
+		{
+			LogUseWhileAttacking(TEXT("refused for Rynth"), RynthHeldItems[0].Action.Object, Now);
+			NotePluginRefusal({EAcNativePlugin::Rynth, TEXT("use"), RynthHeldItems[0].Action.Object, 0, true,
+				TEXT("the attack or item action before it did not end in time")}, Now);
+		}
+		const FRynthHeldItem Held = RynthHeldItems[0];
+		RynthHeldItems.RemoveAt(0);
+		if (Held.bTracked && RynthLink)
+		{
+			RynthLink->SendActionResult(Held.Id, Status, 0);
+		}
+	}
+}
+
 void FAcNativeSessionWorker::RunRynthActions(const TArray<FAcRynthLinkAction>& Actions, double Now)
 {
-	// The held salvage first: an action that came after it would take the item route again.
+	// The held ones first: an action that came after them would take the item route again.
 	PumpHeldRynthSalvage(Now);
+	PumpHeldRynthItems(Now);
 	for (const FAcRynthLinkAction& Request : Actions)
 	{
 		RynthActionStatus Status = RynthActionStatus::Refused;
@@ -187,6 +270,10 @@ void FAcNativeSessionWorker::RunRynthActions(const TArray<FAcRynthLinkAction>& A
 		{
 			Status = RynthActionStatus::Busy;
 			LogRynthSalvageUnsent(Status, TEXT("an earlier one still waits to be sent"));
+		}
+		else if (Request.bValid && HoldRynthItemAction(Request, Now))
+		{
+			continue;
 		}
 		else if (Request.bValid)
 		{
@@ -418,7 +505,12 @@ RynthActionStatus FAcNativeSessionWorker::RunRynthInventory(const AcCore::FInven
 	{
 		// #9334: Rynth counts its use busy until a UseDone. The server sends none for a use that went as a move or a wield.
 		const bool bUse = Intent.Kind == AcCore::EInventoryIntent::Use || Intent.Kind == AcCore::EInventoryIntent::UseOnTarget;
-		bRynthAwaitsUseDone = bUse && !RynthSend.SentTypes.ContainsByPredicate(&IsRynthUse);
+		const bool bSentUse = bUse && RynthSend.SentTypes.ContainsByPredicate(&IsRynthUse);
+		bRynthAwaitsUseDone = bUse && !bSentUse;
+		if (bUse)
+		{
+			RynthUseDeadline = bSentUse ? InventoryDeadline : 0.0;
+		}
 		return RynthActionStatus::Accepted;
 	}
 	if (RynthSend.InventoryError == AC_INVENTORY_ERROR_NONE || RynthSend.InventoryError == AC_INVENTORY_ERROR_NOT_IMPLEMENTED)
@@ -653,6 +745,22 @@ void FAcNativeSessionWorker::ExpireRynthCombatResults(double Now)
 
 RynthActionStatus FAcNativeSessionWorker::RunRynthChat(const AcCore::RynthLink::FAction& Action)
 {
+	if (Action.Type == RynthActionTypes::Talk && !Action.Text.empty() && Action.Text[0] == '@')
+	{
+		// RynthHost sends a plugin's "/command" as a Talk of "@command" (#9569). Retail's own commands (a recall, a
+		// ping) are the client's to run, as for a typed line; any other goes on to the server as this Talk.
+		FScopeLock Lock(&UpdateMutex);
+		// The player's /retell stays with the player's own last tell, as it does for Rynth's Tell action.
+		const FString PlayerTellRecipient = LastNamedTellRecipient;
+		const EAcNativeGameplayResult Result = bCharacterLogoffRequested.load() ? EAcNativeGameplayResult::Unavailable
+			: SubmitChatCommand(RynthLatin1(Action.Text), 0, true);
+		LastNamedTellRecipient = PlayerTellRecipient;
+		// A typed line takes printable ASCII only; Rynth's text may be any Latin-1.
+		if (Result != EAcNativeGameplayResult::InvalidText)
+		{
+			return RynthStatusOf(Result);
+		}
+	}
 	FAcNativeChatCommand Command;
 	Command.Text = RynthLatin1(Action.Text);
 	Command.bFromPlugin = true;

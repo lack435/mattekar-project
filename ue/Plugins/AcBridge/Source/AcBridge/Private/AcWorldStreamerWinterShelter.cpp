@@ -38,7 +38,7 @@ EAcMusicNamedRegion AcWinterShelter::RegionAt(uint32 LandblockWord)
 	return Regions.IsValidIndex(LandblockWord) ? Regions[LandblockWord] : EAcMusicNamedRegion::None;
 }
 
-float UAcWorldStreamer::SampleWinterShelter(double AcXM, double AcYM) const
+float UAcWorldStreamer::WinterShelterBlock(int32 X, int32 Y) const
 {
 	using namespace AcSpringAridity;
 	if (State().WinterShelterBlocks.Num() != BlocksPerSide * BlocksPerSide)
@@ -46,32 +46,34 @@ float UAcWorldStreamer::SampleWinterShelter(double AcXM, double AcYM) const
 		State().WinterShelterBlocks.Init(-1.0f, BlocksPerSide * BlocksPerSide);
 	}
 	const int32 Dimension = State().WorldVertexDim > 1 ? State().WorldVertexDim : 9;
-	const auto Ground = [this, Dimension](int32 X, int32 Y)
+	const auto Ground = [this, Dimension](int32 GroundX, int32 GroundY)
 	{
-		if (X < 0 || Y < 0 || X >= BlocksPerSide || Y >= BlocksPerSide)
+		if (GroundX < 0 || GroundY < 0 || GroundX >= BlocksPerSide || GroundY >= BlocksPerSide)
 		{
 			return AcWinterShelter::FBlockClimate{};
 		}
-		const uint32 Word = static_cast<uint32>(X << 8 | Y);
+		const uint32 Word = static_cast<uint32>(GroundX << 8 | GroundY);
 		const FAcLandblockTerrain* Terrain = FindRenderTerrain(Word);
 		return Terrain
 			? AcWinterShelter::CountBlock(Terrain->Terrain, Dimension, AcWinterShelter::RegionAt(Word))
 			: AcWinterShelter::FBlockClimate{};
 	};
-	return Sample(AcXM, AcYM, [this, &Ground](int32 X, int32 Y)
+	const int32 Clamped = BlocksPerSide - 1;
+	const int32 BlockX = FMath::Clamp(X, 0, Clamped);
+	const int32 BlockY = FMath::Clamp(Y, 0, Clamped);
+	float& Value = State().WinterShelterBlocks[BlockX * BlocksPerSide + BlockY];
+	if (Value < 0.0f)
 	{
-		const int32 Clamped = BlocksPerSide - 1;
-		const int32 BlockX = FMath::Clamp(X, 0, Clamped);
-		const int32 BlockY = FMath::Clamp(Y, 0, Clamped);
-		float& Value = State().WinterShelterBlocks[BlockX * BlocksPerSide + BlockY];
-		if (Value < 0.0f)
-		{
-			// #8138: joined with the desert's Spring aridity, block by block.
-			Value = AcWinterShelter::Combine(AcWinterShelter::BlockValue(BlockX, BlockY, Ground),
-				SpringAridityBlock(BlockX, BlockY));
-		}
-		return Value;
-	});
+		// #8138: joined with the desert's Spring aridity, block by block.
+		Value = AcWinterShelter::Combine(AcWinterShelter::BlockValue(BlockX, BlockY, Ground),
+			SpringAridityBlock(BlockX, BlockY));
+	}
+	return Value;
+}
+
+float UAcWorldStreamer::SampleWinterShelter(double AcXM, double AcYM) const
+{
+	return AcSpringAridity::Sample(AcXM, AcYM, [this](int32 X, int32 Y) { return WinterShelterBlock(X, Y); });
 }
 
 bool UAcWorldStreamer::IsWinterClimateProtected(uint32 LandblockWord) const

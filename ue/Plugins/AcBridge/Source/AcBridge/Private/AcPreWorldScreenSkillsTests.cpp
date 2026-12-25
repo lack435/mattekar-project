@@ -10,14 +10,20 @@
 #include "Kit/AcUiKitGlyphs.h"
 #include "Kit/AcUiListRow.h"
 #include "Kit/AcUiSection.h"
+#include "Util/AcConsoleVariableOverride.h"
 
 #include "Components/ScrollBox.h"
 #include "Components/TextBlock.h"
 #include "Containers/Ticker.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Input/HittestGrid.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "RenderingThread.h"
+#include "Slate/WidgetRenderer.h"
+#include "UObject/StrongObjectPtr.h"
 
 #include "AcHudLayoutTestViewport.h"
 #include "AcUiModelTestAccess.h"
@@ -570,6 +576,74 @@ bool FAcPreWorldSkillsDetailPlacementTest::RunTest(const FString& Parameters)
 		TestEqual(FString::Printf(TEXT("%s, Appearance: the screen's title shows"), Case.Name),
 			IsShown(*Screen, TEXT("PreWorldTitle")), !Case.bBeside);
 	}
+	return true;
+}
+
+// #9476: over the scene, a skill that can go neither down nor up is still reached, to read about it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcPreWorldLockedSkillTest, "Mattekar.UI.PreWorld.LockedSkillIsReached",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcPreWorldLockedSkillTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcPreWorldSkillsTests;
+	if (!FSlateApplication::IsInitialized())
+	{
+		AddWarning(TEXT("No Slate application: the skill list's keys are skipped"));
+		return true;
+	}
+	FAcConsoleVariableOverride Switch;
+	ON_SCOPE_EXIT { Switch.Restore(); };
+	Switch.Apply(TEXT("ac.CharacterScreens"), TEXT("1"));
+	ExpectNoPlayerFocus(*this);
+	FHudLayoutTestViewport Viewport;
+	UAcPreWorldScreen* Screen = CreateWidget<UAcPreWorldScreen>(Viewport.World, UAcPreWorldScreen::StaticClass());
+	if (!TestNotNull(TEXT("the screen is created"), Screen))
+	{
+		return false;
+	}
+	FAcPreWorldScreenTestAccess::Initialize(*Screen);
+	FAcUiSlateTestHost Host(Screen->TakeWidget(), FVector2D(1920.0, 1080.0));
+	ON_SCOPE_EXIT { static_cast<UWidget*>(Screen)->ReleaseSlateResources(true); };
+	UAcPreWorldDomain* Domain = FAcUiModelTestAccess::MakePreWorldDomain();
+	PublishRoster(*Domain->GetModel());
+	Screen->SetPreWorldDomain(Domain);
+	PublishSkillDefinitions(*Domain);
+	OpenCreation(*Domain->GetModel());
+	Click(*Screen, PageButtons[2]);
+	if (!FApp::CanEverRender())
+	{
+		AddWarning(TEXT("Nothing is painted here: the moves by place are skipped"));
+		return true;
+	}
+	FWidgetRenderer* Renderer = new FWidgetRenderer(true);
+	ON_SCOPE_EXIT { BeginCleanup(Renderer); };
+	TStrongObjectPtr<UTextureRenderTarget2D> Target(
+		FWidgetRenderer::CreateTargetFor(FVector2D(1920.0, 1080.0), TF_Bilinear, true));
+	for (int32 Pass = 0; Pass < 2; ++Pass)
+	{
+		FAcPreWorldScreenTestAccess::Tick(*Screen);
+		Host.Prepass();
+		// The arrows go by where things are, which a paint works out.
+		FHittestGrid Grid;
+		Renderer->DrawWindow(Target.Get(), Grid, Host.Window, 1.0f, FVector2D(1920.0, 1080.0), 0.0f);
+		FlushRenderingCommands();
+	}
+
+	UAcUiButton* AxeRaise = Find<UAcUiButton>(*Screen, TEXT("CreationSkill0Raise"));
+	if (!TestNotNull(TEXT("Axe's raise button"), AxeRaise))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Life Magic can go neither way"), !IsEnabled(*Screen, TEXT("CreationSkill3Lower")) &&
+		!IsEnabled(*Screen, TEXT("CreationSkill3Raise")));
+	AxeRaise->SetKeyboardFocus();
+	FAcUiSlateTestHost::PressKey(EKeys::Down, FModifierKeysState());
+	TestEqual(TEXT("Down from Axe: Life Magic's row"), Screen->GetFocusedControlName(), FString(TEXT("CreationSkill3")));
+	TestEqual(TEXT("and the detail is its"), TextOf(*Screen, TEXT("CreationSkillDetailTitle")), FString(TEXT("Life Magic")));
+	FAcUiSlateTestHost::PressKey(EKeys::Up, FModifierKeysState());
+	TestTrue(FString::Printf(TEXT("Up goes back to Axe (%s)"), *Screen->GetFocusedControlName()),
+		Screen->GetFocusedControlName().StartsWith(TEXT("CreationSkill0")));
 	return true;
 }
 

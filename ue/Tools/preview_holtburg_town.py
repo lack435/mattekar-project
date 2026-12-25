@@ -28,7 +28,7 @@ def preview(directory,binary_path,shape_path):
     required=['building_material-02.hlsl','building_material-03.hlsl',
               'building_material-05.hlsl','surrounds.py','eaves.py',
               'surround_detail.hlsl','surround_normal.hlsl',
-              'interior.hlsl','interior_normal.hlsl']
+              'interior.hlsl']
     for path in [directory/name for name in required]+[Path(binary_path),Path(shape_path)]:
         if not path.is_file(): raise FileNotFoundError(path)
     interiors.read_bindings(binary_path,shape_path)

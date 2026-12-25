@@ -44,7 +44,15 @@ What an install does, in order:
    rate (MB/s and Mbit/s), and each retried transfer; the completion line gives the whole
    pass's time and rate.
 3. Run that version's content processor in place (`--in-place --cache <root>\cache`): the
-   DAT export and its cache are shared by all versions.
+   DAT export and its cache are shared by all versions. On the version already installed, a
+   running game holds that content: the processor stops before it changes anything and names
+   the lock (`[ACPACK] install_in_use`). Setup waits up to 60 s for a game with no window (one
+   that is still exiting) and runs the processor again; it tells the player at once to close a
+   game that has a window (`RunningGame`, #9473). After the 60 s the player can wait again or
+   force the close, which ends only a process that runs this version's
+   `Mattekar-Win64-Shipping.exe`, holds the lock and has no window. The game hides its window
+   before its last saves, so a forced close can lose the last moments of seen places and dungeon
+   exploration, the last recalled chat line or an unsaved layout move.
 4. Stage and activate the release's world map inside `versions\<version>\game\map\`.
 5. Place the `Mattekar.exe` front door at the root, then write `current.json` -- the commit
    point, last, so a failed or cancelled run leaves any earlier install untouched.

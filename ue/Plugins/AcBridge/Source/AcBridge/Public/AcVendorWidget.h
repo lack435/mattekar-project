@@ -108,6 +108,8 @@ public:
 	bool TakesDroppedSelectionAt(const FVector2D& ScreenPosition) const override { return IsPointerOverShownFrame(ScreenPosition); }
 	/** While a vendor is open, an Inventory double-click puts the item on the sell list (or says why not). */
 	bool TakeDoubleClickedItem(int64 Iid) override;
+	FText GetDoubleClickedItemLabel() const override;
+	void DescribeForGamepad(FAcGamepadWindow& Out) override;
 	/** #1989: the footer's prompt asks how many of a stack to sell (not the commit's question). */
 	bool IsAskingSellQuantity() const;
 
@@ -207,8 +209,11 @@ private:
 	int64 FindSellableCount(int64 Iid) const;
 	/** The answer to "Sell how many": all of it whole, else the part split off; the footer says what failed. */
 	void StageSellQuantity(int64 Iid, int64 Quantity);
-	/** Stage a double-clicked row: one more of the vendor's item. */
-	void StageRow(const FAcUiPayload& Payload);
+	/** Stage a double-clicked row: one more of the vendor's item, or with a Size up to the next multiple of it. */
+	void StageRow(const FAcUiPayload& Payload, int64 Size = 1);
+	void StepCategory(int32 Way);
+	/** The empty trade list's hint, in the words of the device in use. */
+	void ApplyTradeHint();
 	/**
 	 * What dropping Operation on the window would do: Accept when at least one dragged item would go on
 	 * the sell list; Reject when none would (the vendor won't buy it, the trade or another request is
@@ -273,6 +278,8 @@ private:
 	EAcUiTone NoteTone = EAcUiTone::Normal;
 	/** The prompt is being put away because the trade stopped waiting (not the player's answer). */
 	bool bPromptSettling = false;
+	/** The trade list's hint speaks of the gamepad's buttons. */
+	bool bHintsGamepad = false;
 	/** #1989: the name "Sell how many" falls back to until the stack's plural is known. */
 	FString AskedSellName;
 	/** The trade's status the window last showed (NativeTick applies a change). */

@@ -111,16 +111,16 @@ means sent to the server, as the spec says. Chat and the recalls are the excepti
 order behind the player's lines and are answered when queued (they are sent unless the session closes; a full queue is busy).
 The combat bar holds an attack or a stance change until the character is ready for it: a tracked
 one is answered when it is sent, or refused when the bar drops it unsent (it allows 8 s for a stance
-and 15 s for an attack). A Talk starting with `@` is an ACE admin command, which the server runs from Talk, as it does the
-player's typed one.
+and 15 s for an attack). A Talk starting with `@` runs as the player's typed command does: here when the retail client
+runs it itself, else on the server.
 
 | Actions | Native operation |
 |---|---|
-| Use, use with target, put in container, split to container, get and wield, merge, give, drop, stop viewing contents | The inventory route: held as `RequestInventory` holds the player's (one item action at a time, so one behind another is busy), then planned and sent by `SendInventory`. A use or move the plan refuses is refused; one that is not ready (attacking, the use pacing) is busy. Rynth counts a use busy until a UseDone (`0x01C7`), and the server sends none for a use that goes out as a move or a wield (an item on the ground is picked up), so the session sends Rynth alone one with no error when that action completes, fails or times out (#9334). A craft that would ask the player locally is refused, as a Decal plugin's is. A drop (`0x001B`, the item id) drops the whole stack. A refusal repeated for the same action, item, target and reason is shown on screen and logged once per run (the log adds a count); a busy one is only logged (#9333). So are refused casts, and vendor and trade actions in the log. |
+| Use, use with target, put in container, split to container, get and wield, merge, give, drop, stop viewing contents | The inventory route: held as `RequestInventory` holds the player's (one item action at a time, so one behind another is busy), then planned and sent by `SendInventory`. A use or move the plan refuses is refused; one that is not ready (the use pacing, a move while attacking) is busy. During a shot or swing of our own, a plain use of a carried item (a potion, a one-click healing kit) is held until the server says the attack ended (at most 10 s, when an attack that never ends is given up), since Rynth asks again only after 3.5 s; asking for the same item again meanwhile is busy; a use with target goes out at once, as RynthHost's direct call of `Event_UseWithTargetEvent` does in the retail client (#9623). Rynth counts a use busy until a UseDone (`0x01C7`), and the server sends none for a use that goes out as a move or a wield (an item on the ground is picked up), so the session sends Rynth alone one with no error when that action completes, fails or times out (#9334), and when a use that did go out is still unanswered at the item timeout (#9533). A use with target goes out at once, as a Decal plugin's does (but the plugin's use of a carried item waits for our own shot or swing to end), also where the player's own click asks locally first (salvage with the crafting chance dialog off, an empty mana stone): retail asks there only when the player picks the target with the cursor. With "Use Crafting Chance of Success Dialog" on, the server asks its chance question, which Rynth can answer (`0x0275`) or the player on screen; with no answer in 30 seconds the session answers no. ACE sends the UseDone with that question, not after the answer. While a crafting question is up, another use with target is busy. A move of a worn item into the pack behind another item action is not busy: it is held and sent when that settles, for at most 3.5 s, since RynthHost empties both hands for a two-handed weapon with two moves in one go, asks once, and gives the swap up after 4 s (#9569). A drop (`0x001B`, the item id) drops the whole stack. A refusal repeated for the same action, item, target and reason is shown on screen and logged once per run (the log adds a count); a busy one is only logged (#9333). So are refused casts, and vendor and trade actions in the log. |
 | Cast, targeted or not | `SendSpellCast`: the spell table checks, then the cast. |
 | Melee and missile attack | The combat bar: Rynth's power, then a press and release at its height, and the bar's step at once. Refused outside the matching stance and with the advanced combat interface on. The target becomes the selection (the ordinary interface attacks what is selected). |
 | Cancel attack, change combat mode | The combat bar's cancel (refused when there is nothing to cancel); the stance request (busy while a change is pending, refused when already in it). |
-| Talk, tell, emote, soul emote | A chat command straight into the gameplay queue (Latin-1 text): not parsed as a typed line, nor offered to Rynth or Decal. |
+| Talk, tell, emote, soul emote | A chat command straight into the gameplay queue (Latin-1 text), not offered to Rynth or Decal. Only a Talk starting with `@` is parsed as a typed line: RynthHost sends a plugin's `/house recall` as a Talk of `@house recall`, and retail's own commands are the client's to run (#9569). Any other `@` line goes to the server as that Talk. |
 | Recall to the lifestone (`0x0063`), house (`0x0262`), mansion (`0x0278`), marketplace (`0x028D`) or allegiance hometown (`0x02AB`) | No payload. The player's own command (`/lifestone`, `/marketplace`, `/house recall`, `/house mansion_recall`, `/allegiance hometown`) through `SubmitChatCommand`. Accepted means asked: the server decides whether the recall starts, and its refusal comes as its usual message. |
 | Identify | An appraisal (`SendAppraise`). |
 | Query health | Accepted for the selection, which the session already queries; refused for anything else, which would take the server's one health target from it. |
@@ -234,6 +234,9 @@ rings, and RynthVision's unclimbable slopes and water.
   The points are in the player's landblock's frame (D3D axes: X east, Y up, Z north, metres from its
   south-west corner), placed through `AcUtil::AcWorldToUe`, and placed again when the world origin
   is rebased. `ac.Rynth.Shapes 0` hides them.
+- `M_RynthShape` raises a shape by 1.5 pixels' width at its distance. Its pass draws without the
+  temporal jitter that the scene depth has, and Rynth's own lift (0.15 to 0.2 m) is less than that
+  error far away, so RynthVision's water and slopes flickered (issue 9461).
 - `CAMERA` is the player's view: the landblock under the camera and UE's view-projection with that
   landblock's frame in front and depth turned to the spec's 0 at the near plane (UE draws reversed
   Z), and the view's size in pixels. Rynth puts its windows' labels over things with it
@@ -241,8 +244,6 @@ rings, and RynthVision's unclimbable slopes and water.
 - Tests: `rynth_link_test` (decoding and the camera's bytes), `Mattekar.NativeCore.RynthLink.Draw3D`
   (over the link) and `.WorldShapes` (the placement, and a point the camera puts where UE's does).
   `log LogAcRynthLink Verbose` logs each `DRAW3D` received, `log LogAcRynthWorld Verbose` each set drawn.
-- Not done yet: the shapes draw darker than their colour, as UE's exposure scales the unlit colour
-  (issue 8335).
 - The HELLO's `datDir` is the session's DAT folder, the one holding `client_portal.dat` and
   `client_cell_1.dat` (an extra-DAT server's own folder). rynth-host takes `--ac-folder`, then
   `datDir`, then the default install, and gives it to plugins (API v102 `GetClientDataFolder`):
@@ -255,6 +256,6 @@ rings, and RynthVision's unclimbable slopes and water.
 `py tools/rynthlink/stand_in_host.py` writes the discovery file and answers as a minimal Rynth
 with the prefixes `/ra` and `/rynth`, and the plugin lists a RynthHost 0.5 answers (it runs no plugin
 code; `/rynth` lists and switches them): `/ra status` reports what it has received (message kinds, pose, selection,
-server time, own actions, cameras, coordinate clicks), `/ra select <hex id>` selects, `/ra draw` sends a ring at the player and a line north of it (`/ra draw off` clears them), `/ra panel [x y w h|off]` (or `--panel`) draws a clickable test panel and logs clicks, `/ra keys [off]` lets a click in it take the keyboard, `/ra stall <seconds>` stops answering with the connection open, `/ra say <text>`, `/ra use|drop|unview <hex id>`, `/ra loot <item> <container>` and `/ra salvage <ust> <item>...` send tracked actions
+server time, own actions, cameras, coordinate clicks), `/ra select <hex id>` selects, `/ra draw` sends a ring at the player and a line north of it (`/ra draw off` clears them), `/ra panel [x y w h|off]` (or `--panel`) draws a clickable test panel and logs clicks, `/ra keys [off]` lets a click in it take the keyboard, `/ra stall <seconds>` stops answering with the connection open, `/ra say <text>`, `/ra use|drop|unview <hex id>`, `/ra apply <tool> <target>` (use with target), `/ra answer yes|no` (the server's last question), `/ra loot <item> <container>` and `/ra salvage <ust> <item>...` send tracked actions
 (their results show in chat), as does `/ra raise vital|attribute|skill|train <id> <xp or credits>`, `/ra action` sends one Mattekar refuses, actions joined with ` ; ` go out back to back, `/ra bye`
 drops the connection to exercise the retry. A `COORDINATE_CLICK` is logged and echoed to chat.

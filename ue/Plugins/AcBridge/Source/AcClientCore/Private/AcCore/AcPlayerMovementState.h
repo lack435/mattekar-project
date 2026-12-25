@@ -18,7 +18,11 @@ namespace AcCore
 			Dat.SetCollisionOccupant([this]() { return FindCollisionOccupant(); });
 		}
 		bool Open(const std::filesystem::path& Directory) { return Dat.Open(Directory); }
+		void ObserveTargetTeleport(const FShadowState& World, uint32_t Id, double Now);
+		void PrepareArrival(uint32_t Id, const FPositionPack& Packet);
 		uint32_t Observe(const FShadowState& World, const FInboundMessage& Message, double Now);
+		void PrepareMotion(const FMovementData& Data) { Dat.PrepareMotion(Sequence, *Table, Data); }
+		void PrepareCollisionObject(const FCreateObject& Description) { Dat.PrepareCollisionObject(Description); }
 		void UpdateCollisionObject(uint32_t Id, const FCreateObject* Description,
 			const FObjectPosition* Pose, const FMotionCursor* Cursor)
 		{
@@ -48,11 +52,11 @@ namespace AcCore
 		uint16_t GetTeleportStamp() const { return Timestamps.Teleport; }
 		std::vector<uint32_t> FindShadowCells(uint32_t SetupId, uint16_t Instance);
 		const FDatSetup* FindSetup(uint32_t Id) { return Dat.FindSetup(Id); }
-		uint32_t ResolveScript(uint32_t TableId, uint32_t ScriptType, float Intensity) const
+		uint32_t ResolveScript(uint32_t TableId, uint32_t ScriptType, float Intensity)
 		{
 			return Dat.ResolveScript(TableId, ScriptType, Intensity);
 		}
-		bool LoadScriptSounds(uint32_t ScriptId, FDatSoundScript& OutScript) const
+		bool LoadScriptSounds(uint32_t ScriptId, FDatSoundScript& OutScript)
 		{
 			FDatPhysicsStateScript Script;
 			if (!Dat.LoadPhysicsStateScript(ScriptId, Script))
@@ -62,7 +66,7 @@ namespace AcCore
 			OutScript = {Script.Length, std::move(Script.SoundHooks)};
 			return true;
 		}
-		bool SelectSound(uint32_t TableId, uint32_t SoundType, float Roll, FDatSound& OutSound) const
+		bool SelectSound(uint32_t TableId, uint32_t SoundType, float Roll, FDatSound& OutSound)
 		{
 			return Dat.SelectSound(TableId, SoundType, Roll, OutSound);
 		}
@@ -145,7 +149,7 @@ namespace AcCore
 		FPlayerMovementDat Dat;
 		FRemoteMovementScene* const& RemoteScene;
 		FPlayerMovementReports Reports;
-		FDatMotionTable Table;
+		const FDatMotionTable* Table = &EmptyMotionTable; // Owned by Dat.
 		FMotionSequence Sequence;
 		FMotionInterpreter Interpreter;
 		FObjectUpdateState Object;
@@ -179,6 +183,12 @@ namespace AcCore
 		std::optional<uint32_t> MovingToTarget;
 		std::optional<float> MoveToRunRate;
 		std::optional<uint16_t> WaitingForTeleport;
+		// The notice came, the position it announces has not.
+		bool bAwaitingArrival = false;
+		uint32_t TeleportTrip = 0;
+		// The server movement's target, as it was when the movement started: a new instance restarts its stamps.
+		uint16_t TargetInstance = 0;
+		uint16_t TargetTeleportStamp = 0;
 		uint32_t ObjectId = 0;
 		// #5848: the sounds the player's animation hooks played since the last take.
 		std::vector<FHookSound> HookSounds;

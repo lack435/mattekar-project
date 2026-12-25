@@ -2,7 +2,9 @@
 
 #include "AcDungeonMap.h"
 #include "AcDungeonMapService.h"
+#include "AcGamepadView.h"
 #include "AcMapMarkerGlyphs.h"
+#include "AcMapPlayerArrow.h"
 #include "AcTextStyle.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
@@ -130,6 +132,66 @@ void UAcDungeonMapSurface::MoveHoverPointer(const FVector2f& Local, const FVecto
 	HoverSize = Size;
 }
 
+void UAcDungeonMapSurface::ForEachShownLandmark(const FAcDungeonMapView& View,
+	TFunctionRef<void(const FAcDungeonLandmark&)> Visit) const
+{
+	if (!View.Area.IsValid() || !View.Landmarks)
+	{
+		return;
+	}
+	const int32 Shown = GetShownLevel();
+	for (const FAcDungeonLandmark& Landmark : *View.Landmarks)
+	{
+		if (AcDungeonMap::IsDoorInKnownRoom(*View.Area, Landmark.Cell, View.Visited, View.Glimpsed, View.bRevealAll) &&
+			AcDungeonMap::FindLevel(*View.Area, static_cast<float>(Landmark.Position.Z)) == Shown)
+		{
+			Visit(Landmark);
+		}
+	}
+}
+
+void UAcDungeonMapSurface::MoveView(const FVector2D& Way)
+{
+	if (const float Scale = GetCachedGeometry().Scale; Scale > 0.0f)
+	{
+		PanBy(FVector2f(-Way / Scale));
+	}
+}
+
+bool UAcDungeonMapSurface::IsPlayerInMiddle() const
+{
+	FAcDungeonMapView View;
+	return GetView(View) && View.Area.IsValid() &&
+		MarkerToScreen(View.Position, FVector2f::ZeroVector, GetCenter(View), GetPixelsPerMetre()).Size() < AcMapPlayerArrow::HaloRadius;
+}
+
+TOptional<FVector2D> UAcDungeonMapSurface::FindPlace(const FVector2D& Way, double Least, const FVector2D& Within) const
+{
+	FAcDungeonMapView View;
+	if (!GetView(View) || !View.Area.IsValid())
+	{
+		return {};
+	}
+	const int32 Shown = GetShownLevel();
+	const float Scale = GetPixelsPerMetre();
+	const FVector2f Center = GetCenter(View);
+	const double PixelScale = GetCachedGeometry().Scale;
+	FAcGamepadPlaceChoice Choice(Way, Least, Within);
+	for (const FAcMapMarkerRecord& Marker : Markers)
+	{
+		FVector Position;
+		if (IsMarkerShown(*View.Area, Marker, false, Shown, FVector::ZeroVector, Position))
+		{
+			Choice.Consider(FVector2D(MarkerSymbolCentre(Marker, MarkerToScreen(Position, FVector2f::ZeroVector, Center, Scale))) * PixelScale);
+		}
+	}
+	ForEachShownLandmark(View, [&Choice, &Center, Scale, PixelScale](const FAcDungeonLandmark& Landmark)
+	{
+		Choice.Consider(FVector2D(MarkerToScreen(Landmark.Position, FVector2f::ZeroVector, Center, Scale)) * PixelScale);
+	});
+	return Choice.Get();
+}
+
 void UAcDungeonMapSurface::HoverAt(const FVector2f& Local, const FVector2f& Size)
 {
 	bHoverPointer = true;
@@ -147,20 +209,13 @@ void UAcDungeonMapSurface::HoverAt(const FVector2f& Local, const FVector2f& Size
 	{
 		return; // a marker wins over a landmark under it
 	}
-	// The landmarks drawn on the level shown (the page's own rule: in or beside a known room), the nearest one.
-	const FAcDungeonMapArea& Area = *View.Area;
-	const int32 Shown = GetShownLevel();
+	// The nearest landmark.
 	const FVector2f Middle = Size * 0.5f;
 	const float Scale = GetPixelsPerMetre();
 	const FVector2f Center = GetCenter(View);
 	float Nearest = GetLandmarkRadius(Scale) + GDungeonLandmarkHitSlack;
-	for (const FAcDungeonLandmark& Landmark : *View.Landmarks)
+	ForEachShownLandmark(View, [&](const FAcDungeonLandmark& Landmark)
 	{
-		if (!AcDungeonMap::IsDoorInKnownRoom(Area, Landmark.Cell, View.Visited, View.Glimpsed, View.bRevealAll) ||
-			AcDungeonMap::FindLevel(Area, static_cast<float>(Landmark.Position.Z)) != Shown)
-		{
-			continue;
-		}
 		const float Distance = FVector2f::Distance(MarkerToScreen(Landmark.Position, Middle, Center, Scale), Local);
 		if (Distance <= Nearest)
 		{
@@ -168,7 +223,7 @@ void UAcDungeonMapSurface::HoverAt(const FVector2f& Local, const FVector2f& Size
 			HoveredLandmarkKind = static_cast<int32>(Landmark.Kind);
 			HoveredLandmarkPosition = Landmark.Position;
 		}
-	}
+	});
 }
 
 /** The hovered landmark's record, by kind and place. */

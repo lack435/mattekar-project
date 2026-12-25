@@ -211,6 +211,10 @@ namespace AcCore::Tests
 		assert(ValidateCharacterCreation(Tables, Choice) == ECharacterCreationError::None);
 		assert(Tables.GetClothingColors(Gender, Gender.Footwear[0]) == std::vector<uint32_t>{11});
 		assert(Tables.GetClothingColors(Gender, Gender.Trousers[0]).empty());
+		// In the garment's own order, whatever the gender's list says.
+		Gender.ClothingColors = {11, 7};
+		assert(Tables.GetClothingColors(Gender, Gender.Footwear[0]) == (std::vector<uint32_t>{7, 11}));
+		Gender.ClothingColors = {11};
 		// An empty list has only -1, and a style with colours needs one of them.
 		Choice.Eyes = 0;
 		assert(ValidateCharacterCreation(Tables, Choice) == ECharacterCreationError::Appearance);

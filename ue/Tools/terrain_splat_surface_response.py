@@ -3,20 +3,17 @@ import_assets_terrain.build_splat_array_material): composes MF_AcSurfaceWeather 
 ground (wetness, puddles, snow, the classic-water shoreline foam, bedrock and volcanic dry response)
 and wires BaseColor / Roughness / Specular / Normal, or plain matte when there is no function."""
 import unreal
-import precision_field
 from import_assets_materials import (
     COASTAL_SURF_INCLUDE,
     RUNTIME_CONTENT_ROOT,
     WATER_FOAM_COLOR,
-    WATER_FRESH_BREEZE_HLSL,
-    WATER_OCEAN_CHOP_HLSL,
-    WATER_RAIN_SPLASH_HLSL,
     WATER_SWAMP_FROTH_COLOR,
     _expr,
     _matte,
     _static_switch,
     build_sea_exposure,
 )
+from terrain_splat_water import WATER_NORMAL_HLSL, WATER_NORMAL_INCLUDES
 
 
 def _split_pin(source):
@@ -329,44 +326,8 @@ return r;
             ci = unreal.CustomInput(); ci.set_editor_property("input_name", input_name)
             wn_inputs.append(ci)
         water_normal.set_editor_property("inputs", wn_inputs)
-        water_normal.set_editor_property("include_file_paths", [precision_field.INCLUDE])
-        water_normal.set_editor_property("code", """
-float w = saturate(WaterMask);
-[branch] if (w <= 1e-4) { return NormalIn; }
-float motion = lerp(1.0, 0.35, saturate(Reduced));
-float velScale = lerp(1.0, 0.4, saturate(Reduced));
-float T = Clock * velScale;
-float seaGate = saturate(SeaMask);
-float seaAbyss = 0.0;
-float marsh = saturate(MarshTint) * (1.0 - seaGate);
-float flow = saturate(Flow) * (1.0 - seaGate);
-float3 flowField = FlowField.gba;
-float flowOwner = saturate(FlowOwner);
-""" + WATER_FRESH_BREEZE_HLSL + WATER_OCEAN_CHOP_HLSL + """
-float rainLevel = saturate(Rain);
-""" + WATER_RAIN_SPLASH_HLSL + """
-float matCover = saturate(SwampMatCover);
-float2 baseWaterSlope = lerp(freshSlope, freshSlope * 0.72 + seaChopSlope, seaGate);
-float2 totalSlope = (baseWaterSlope + rainSlope * lerp(1.0, 0.65, seaGate)) * motion * (1.0 - matCover * 0.78) + WakeGrad;
-float3 r0 = Parameters.TangentToWorld[0];
-float3 r1 = Parameters.TangentToWorld[1];
-float3 r2 = Parameters.TangentToWorld[2];
-float3 meshN = normalize(r2);
-float levelGate = smoothstep(0.88, 0.96, saturate(meshN.z));
-float3 worldWaterN = normalize(float3(-totalSlope.x, -totalSlope.y, 1.0));
-// Exact 3x3 adjugate inverse of mul(T, TangentToWorld) = W so interpolated tangent bases
-// always reconstruct the exact world-up ripple normal with zero seam across cell edges.
-float3 c0 = cross(r1, r2);
-float3 c1 = cross(r2, r0);
-float3 c2 = cross(r0, r1);
-float det = dot(r0, c0);
-float3 tanUpN = (abs(det) > 1e-5)
-    ? normalize(float3(dot(worldWaterN, c0), dot(worldWaterN, c1), dot(worldWaterN, c2)) * (det < 0.0 ? -1.0 : 1.0))
-    : normalize(float3(dot(worldWaterN, r0), dot(worldWaterN, r1), dot(worldWaterN, meshN)));
-float3 tanSlopeN = normalize(float3(-totalSlope.x, -totalSlope.y, 1.0));
-float3 waterN = normalize(lerp(tanSlopeN, tanUpN, levelGate));
-return normalize(lerp(NormalIn, waterN, w));
-""")
+        water_normal.set_editor_property("include_file_paths", WATER_NORMAL_INCLUDES)
+        water_normal.set_editor_property("code", WATER_NORMAL_HLSL)
         if normal_enabled is call:
             connect_weather_output(normal_enabled_pin, water_normal, "NormalIn")
         elif not MEL.connect_material_expressions(

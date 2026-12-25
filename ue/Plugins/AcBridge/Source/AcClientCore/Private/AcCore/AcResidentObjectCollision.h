@@ -39,6 +39,8 @@ namespace AcCore
 			float Scale);
 		void UpdateLive(uint32_t Id, const FCreateObject* Object, const FObjectPosition* Position = nullptr,
 			const std::vector<FDatFrame>* AnimationParts = nullptr);
+		/** Read the models UpdateLive would for this object. */
+		void PrepareLive(const FCreateObject& Object);
 		std::optional<FTransitionPosition> FindLivePosition(uint32_t Id) const;
 		FObjectShadowCells FindLiveShadowCells(uint32_t Id) const;
 		/** #9103: the live objects held passable until whatever stands in them is clear, in id order. */

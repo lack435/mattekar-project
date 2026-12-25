@@ -180,7 +180,7 @@ def install_distant(asset, owner, policy, *, source=SOURCE, root=ROOT):
     """Append (or replace) the payload's distant bake as the last LOD of a mesh holding only its close
     levels, at the screen size of the authored level it stands in for, and save it."""
     name, _ = distant_bake(source, root, owner)
-    finish = distant.material(source, root + 'Distant/', name, weather.OAK)
+    finish = distant.material(source, root + 'Distant/', name, weather.OAK, winter_cap='shingle_and_walls')
     distant.install(source, root + 'Distant/', name, asset, finish, SCREENS[chain_levels(owner, policy)[-1]],
                     prefix='SHO_')
     saved = ([asset.get_num_triangles(index) for index in range(asset.get_num_lods())],

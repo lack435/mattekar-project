@@ -4,6 +4,7 @@
 
 #include "AcCharacterPreviewStage.h"
 #include "AcOwnPrimitiveData.h"
+#include "AcPrimitiveDataSlots.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/SpotLightComponent.h"
@@ -124,22 +125,22 @@ bool FAcExaminePreviewAmbientGlowSuppressionTest::RunTest(const FString&)
 {
 	TStrongObjectPtr<UStaticMeshComponent> CharacterMesh(NewObject<UStaticMeshComponent>(GetTransientPackage()));
 	TStrongObjectPtr<UStaticMeshComponent> OwnedEffectMesh(NewObject<UStaticMeshComponent>(GetTransientPackage()));
-	CharacterMesh->SetCustomPrimitiveDataFloat(1, 48.5f);
+	CharacterMesh->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::InteriorAmbient, 48.5f);
 	AcOwnPrimitiveData::Mark(*OwnedEffectMesh);
-	OwnedEffectMesh->SetCustomPrimitiveDataFloat(1, 3.25f);
+	OwnedEffectMesh->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::InteriorAmbient, 3.25f);
 
 	UPrimitiveComponent* Components[] = {CharacterMesh.Get(), OwnedEffectMesh.Get()};
 	{
 		const AcExaminePreview::FScopedAmbientGlowSuppression Guard(Components);
 		TestEqual(TEXT("character night/interior ambient glow is zeroed during capture"),
-			CharacterMesh->GetCustomPrimitiveData().Data[1], 0.0f);
+			CharacterMesh->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::InteriorAmbient], 0.0f);
 		TestEqual(TEXT("components with own primitive data layout are untouched"),
-			OwnedEffectMesh->GetCustomPrimitiveData().Data[1], 3.25f);
+			OwnedEffectMesh->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::InteriorAmbient], 3.25f);
 	}
 	TestEqual(TEXT("character night/interior ambient glow is restored after capture"),
-		CharacterMesh->GetCustomPrimitiveData().Data[1], 48.5f);
+		CharacterMesh->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::InteriorAmbient], 48.5f);
 	TestEqual(TEXT("owned component custom primitive data stays intact after capture"),
-		OwnedEffectMesh->GetCustomPrimitiveData().Data[1], 3.25f);
+		OwnedEffectMesh->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::InteriorAmbient], 3.25f);
 	return true;
 }
 

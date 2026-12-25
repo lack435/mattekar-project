@@ -79,7 +79,7 @@ namespace AcCore
 			const FDatAnimation* Record = Dat.FindAnimation(Animation);
 			return Record ? static_cast<uint32_t>(Record->Frames.size()) : 0u;
 		};
-		if (Sequence.Initialize(Table, FindFrameCount, DefaultAnimationId).bAccepted)
+		if (Sequence.Initialize(*Table, FindFrameCount, DefaultAnimationId).bAccepted)
 		{
 			Movement.Style = Sequence.GetStyle();
 			Movement.Forward = {Sequence.GetSubstate(), Sequence.GetSubstateRate()};
@@ -122,7 +122,7 @@ namespace AcCore
 
 	bool FPhysicsShadowRemote::CarryPlaybackFrom(FPhysicsShadowRemote& Previous)
 	{
-		if (SetupId != Previous.SetupId || Table.Id != Previous.Table.Id)
+		if (SetupId != Previous.SetupId || Table->Id != Previous.Table->Id)
 		{
 			return false;
 		}
@@ -259,7 +259,7 @@ namespace AcCore
 		}
 		FMotionSequence ResumedSequence = Sequence;
 		ResumedSequence.CancelLinks();
-		if (!ResumedSequence.Select(Table, Forward.Command, Forward.Rate, FindFrameCount).bAccepted)
+		if (!ResumedSequence.Select(*Table, Forward.Command, Forward.Rate, FindFrameCount).bAccepted)
 		{
 			return false;
 		}
@@ -669,8 +669,8 @@ namespace AcCore
 			return;
 		}
 		// Accurate Creature Paths draw creatures only: another player keeps the simulation's own clip (#7283).
-		const bool bCanPresent = Drawn && bHasSetup && Table.Id && bIsCreature && !IsPlayer() && Object.bHasMovementManager;
-		Presentation.Update(Table, FindFrameCount, FindAnimation, Sequence, Movement,
+		const bool bCanPresent = Drawn && bHasSetup && Table->Id && bIsCreature && !IsPlayer() && Object.bHasMovementManager;
+		Presentation.Update(*Table, FindFrameCount, FindAnimation, Sequence, Movement,
 			bCanPresent ? Drawn : std::nullopt, Time, Body.Scale, Tuning);
 	}
 
@@ -763,7 +763,7 @@ namespace AcCore
 		}
 		FMoveToTarget Result{TopLevelId};
 		FObjectUpdateBody TargetBody{};
-		FDatMotionTable UnusedTable{};
+		const FDatMotionTable* UnusedTable = nullptr;
 		Dat.LoadObjectBody(bSticky ? TopLevel->second.Description.Physics : Physics,
 			TargetBody, Result.Height, UnusedTable);
 		Result.Radius = TargetBody.Radius * TargetBody.Scale;
@@ -794,7 +794,7 @@ namespace AcCore
 		const bool bOuterStyleChanged = Next.Style != Movement.Style;
 		if (bOuterStyleChanged)
 		{
-			Sequence.Select(Table, Next.Style, 1.0f, FindFrameCount);
+			Sequence.Select(*Table, Next.Style, 1.0f, FindFrameCount);
 			Movement.Style = Next.Style;
 		}
 		if (const FInterpretedMotionState* State = std::get_if<FInterpretedMotionState>(&Data.Motion))
@@ -836,7 +836,7 @@ namespace AcCore
 					LastActionStamp = Action.Stamp;
 					if (const uint32_t Command = ExpandMotionCommand(Action.CommandIndex))
 					{
-						Sequence.Select(Table, Command, Action.Speed, FindFrameCount);
+						Sequence.Select(*Table, Command, Action.Speed, FindFrameCount);
 						if (!Object.bCellResolved)
 						{
 							Sequence.CancelLinks();
@@ -928,7 +928,7 @@ namespace AcCore
 
 	void FPhysicsShadowRemote::StopMovement()
 	{
-		Sequence.StopCompletely(Table, FindFrameCount);
+		Sequence.StopCompletely(*Table, FindFrameCount);
 		Movement.Forward = {MotionCommand::Ready, 1.0f};
 		Movement.Sidestep = {};
 		Movement.Turn = {};
@@ -940,7 +940,7 @@ namespace AcCore
 		const bool bStyleChanged = Movement.Style != Next.Style;
 		if (bStyleChanged)
 		{
-			Sequence.Select(Table, Next.Style, 1.0f, FindFrameCount);
+			Sequence.Select(*Table, Next.Style, 1.0f, FindFrameCount);
 		}
 		const uint32_t Forward = Next.Forward.Command;
 		if (bIsCreature && Forward == MotionCommand::Dead && Movement.Forward.Command != MotionCommand::Dead)
@@ -956,11 +956,11 @@ namespace AcCore
 				(bRedispatch || bReapplyLanes ||
 					Previous.Command != Desired.Command || Previous.Rate != Desired.Rate))
 			{
-				Sequence.Select(Table, Desired.Command, Desired.Rate, FindFrameCount);
+				Sequence.Select(*Table, Desired.Command, Desired.Rate, FindFrameCount);
 			}
 			else if (Previous.Command && !Desired.Command)
 			{
-				Sequence.Stop(Table, Previous.Command, FindFrameCount);
+				Sequence.Stop(*Table, Previous.Command, FindFrameCount);
 			}
 		};
 		if (bAirborneFromGround && !Object.bWalkable && (Object.PhysicsFlags & Gravity) &&
@@ -1055,7 +1055,7 @@ namespace AcCore
 			FMotionCommandRate& Lane = bTurn ? Next.Turn : Next.Forward;
 			if (Change.Type == EMoveToMotionChange::Stop)
 			{
-				Sequence.Stop(Table, Lane.Command, FindFrameCount);
+				Sequence.Stop(*Table, Lane.Command, FindFrameCount);
 				Lane = {bTurn ? 0u : MotionCommand::Ready, 1.0f};
 				Movement = Next;
 			}
@@ -1092,6 +1092,21 @@ namespace AcCore
 		{
 			ApplyMoveTo(MoveTo.UpdateTarget(TargetId, std::nullopt, MakeActor(Time)), World, Time);
 		}
+	}
+
+	void FPhysicsShadowRemote::ObserveTargetTeleport(const FShadowState& World, uint32_t TargetId, double Time)
+	{
+		// Retail's teleport_hook: a mover to the object stops, and one stuck to it lets go (#9637).
+		Constraints.UpdateTarget(TargetId, std::nullopt);
+		if (MoveTarget == TargetId)
+		{
+			ReceiveTarget(World, TargetId, std::nullopt, Time);
+		}
+	}
+
+	bool FPhysicsShadowRemote::IsTeleportNewerThan(uint16_t Stamp) const
+	{
+		return IsNewer(Position.Timestamps.Teleport, Stamp);
 	}
 
 	void FPhysicsShadowRemote::AdvanceMovement(const FShadowState& World, double Time)
@@ -1158,7 +1173,7 @@ namespace AcCore
 			AdvanceLightScripts(Time);
 			return;
 		}
-		const bool bHasSequence = Table.Id || Sequence.GetClipCount();
+		const bool bHasSequence = Table->Id || Sequence.GetClipCount();
 		FObjectUpdateInput Input{bHasSequence ? &Sequence : nullptr, FindAnimation, Player, &Position, &Constraints,
 			[&](uint32_t TargetId) -> std::optional<FTransitionPosition>
 			{

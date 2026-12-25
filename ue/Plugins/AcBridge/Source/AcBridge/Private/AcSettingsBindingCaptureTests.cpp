@@ -3,12 +3,14 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AcBridgeInputPreprocessor.h"
+#include "AcGamepadTestSwitch.h"
 #include "AcInputActionCatalog.h"
 #include "AcSettingsBindingButton.h"
 #include "AcSettingsModel.h"
 #include "AcUiSlateTestHost.h"
 #include "AcUiPointerTestWindow.h"
 #include "Kit/AcUiButton.h"
+#include "Kit/AcUiButtonPrompt.h"
 #include "MattekarSettingsSubsystem.h"
 
 #include "Blueprint/WidgetTree.h"
@@ -92,15 +94,27 @@ namespace AcSettingsBindingCaptureTests
 			return Cast<UAcUiButton>(Widget->WidgetTree->FindWidget(Name));
 		}
 
-		/** Action's keyboard and mouse primary binding button on the page. */
-		UAcSettingsBindingButton* Binding(FName Action) const
+		/** How many binding buttons of Device the shown page has. */
+		int32 CountBindings(EAcInputBindingDevice Device) const
+		{
+			int32 Count = 0;
+			UWidgetTree::ForWidgetAndChildren(FAcSettingsWidgetTestAccess::Rows(*Widget), [&Count, Device](UWidget* Child)
+			{
+				const UAcSettingsBindingButton* const Button = Cast<UAcSettingsBindingButton>(Child);
+				Count += Button && Button->GetDevice() == Device ? 1 : 0;
+			});
+			return Count;
+		}
+
+		/** Action's primary binding button on the page, the keyboard and mouse's unless told. */
+		UAcSettingsBindingButton* Binding(FName Action, EAcInputBindingDevice Device = EAcInputBindingDevice::KeyboardMouse) const
 		{
 			UAcSettingsBindingButton* Found = nullptr;
-			Widget->WidgetTree->ForEachWidget([&Found, Action](UWidget* Child)
+			Widget->WidgetTree->ForEachWidget([&Found, Action, Device](UWidget* Child)
 			{
 				UAcSettingsBindingButton* Candidate = Cast<UAcSettingsBindingButton>(Child);
 				if (Candidate != nullptr && Candidate->GetActionId() == Action &&
-					Candidate->GetDevice() == EAcInputBindingDevice::KeyboardMouse &&
+					Candidate->GetDevice() == Device &&
 					Candidate->GetBindingSlot() == EAcInputBindingSlot::Primary)
 				{
 					Found = Candidate;
@@ -432,6 +446,115 @@ bool FAcSettingsBindingKeyboardClearTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Enter on it starts a capture"), FAcSettingsWidgetTestAccess::IsCapturingBinding(*Shell.Widget));
 	FAcUiSlateTestHost::PressKey(EKeys::Delete);
 	TestEqual(TEXT("in which Delete binds Delete"), Shell.Draft(SelectPrevious), Display(EKeys::Delete));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcSettingsGamepadPageOffTest, "Mattekar.UI.Settings.Gamepad.OffChangesNothing",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+/** #9506: off, there is no page, no way to it, and Controls keeps the pad's columns. */
+bool FAcSettingsGamepadPageOffTest::RunTest(const FString&)
+{
+	using namespace AcSettingsBindingCaptureTests;
+	const FScopedGamepadSwitch Switch(false);
+	FShell Shell(*this);
+	if (!TestNotNull(TEXT("the Settings shell is built"), Shell.Widget))
+	{
+		return false;
+	}
+	const auto IsShown = [&Shell](const TCHAR* Name)
+	{
+		const UWidget* Widget = Shell.Button(Name);
+		for (; Widget && Widget->GetVisibility() != ESlateVisibility::Collapsed; Widget = Widget->GetParent())
+		{
+			if (Widget->GetParent() == nullptr)
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+	TestTrue(TEXT("the rail has Controls"), IsShown(TEXT("CategoryControls")));
+	TestFalse(TEXT("and no Gamepad"), IsShown(TEXT("CategoryGamepad")));
+	TestTrue(TEXT("nor has the menu its picture"), Shell.Button(TEXT("SystemGamepadControls"))->GetVisibility() ==
+		ESlateVisibility::Collapsed);
+	TestTrue(TEXT("a link to the page is refused"), FAcSettingsWidgetTestAccess::ResolveOpenCategory(*Shell.Settings,
+		TEXT("Gamepad"), NAME_None).IsNone());
+	TestEqual(TEXT("Controls has two pad buttons an action"), Shell.CountBindings(EAcInputBindingDevice::Gamepad),
+		Shell.CountBindings(EAcInputBindingDevice::KeyboardMouse));
+	TestNull(TEXT("and none of the pad's own actions"), Shell.Binding(TEXT("gamepad.use")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcSettingsGamepadPageTest, "Mattekar.UI.Settings.Gamepad.RebindsAndResets",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+/** #9506: the page's buttons: the defaults show, a binding takes the button, clearing and Reset put them back. */
+bool FAcSettingsGamepadPageTest::RunTest(const FString&)
+{
+	using namespace AcSettingsBindingCaptureTests;
+	constexpr EAcInputBindingDevice Pad = EAcInputBindingDevice::Gamepad;
+	FScopedGamepadSwitch Switch(true);
+	FShell Shell(*this);
+	if (!TestNotNull(TEXT("the Settings shell is built"), Shell.Widget))
+	{
+		return false;
+	}
+	TestEqual(TEXT("Controls leaves the pad to its page"), Shell.CountBindings(Pad), 0);
+	Shell.Widget->ShowSettings(false, TEXT("Gamepad"));
+	int32 Listed = 0;
+	for (const FAcInputActionDefinition& Definition : AcInputActionCatalog::Definitions())
+	{
+		Listed += AcInputActionCatalog::IsListedInSettings(Definition) ? 1 : 0;
+	}
+	TestEqual(TEXT("every action has its two buttons"), Shell.CountBindings(Pad), Listed * 2);
+	const FName Jump(TEXT("move.jump"));
+	const FName Previous(TEXT("gamepad.target_previous"));
+	const auto Shown = [&Shell](FName Action)
+	{
+		const UAcSettingsBindingButton* const Button = Shell.Binding(Action, EAcInputBindingDevice::Gamepad);
+		return Button && Button->GetPicture() ? Button->GetPicture()->GetPadKey() : FKey();
+	};
+	const auto Capture = [&Shell](FName Action, const FKey& Key)
+	{
+		Shell.Widget->BeginBindingCapture(Action, EAcInputBindingDevice::Gamepad, EAcInputBindingSlot::Primary);
+		FAcSettingsWidgetTestAccess::PreviewKey(*Shell.Widget, Key);
+	};
+	TestEqual(TEXT("Jump shows the button it has"), Shown(Jump), EKeys::Gamepad_FaceButton_Top);
+	Capture(Jump, EKeys::Gamepad_LeftStick_Up);
+	TestEqual(TEXT("a push of the stick is no button for it"), Shown(Jump), EKeys::Gamepad_FaceButton_Top);
+	TestEqual(TEXT("and leaves Move its stick"), Shown(TEXT("gamepad.move")), EKeys::Gamepad_Left2D);
+	Capture(Previous, EKeys::Gamepad_FaceButton_Top);
+	TestEqual(TEXT("Y goes to another action"), Shown(Previous), EKeys::Gamepad_FaceButton_Top);
+	TestFalse(TEXT("and Jump is without"), Shown(Jump).IsValid());
+	const FString Jumps = AcInputActionCatalog::Find(Jump)->DisplayName.ToString();
+	TestTrue(TEXT("which the page says"), Shell.Model->GetStatusText().ToString().Contains(Jumps));
+
+	Shell.Widget->BeginBindingCapture(Previous, Pad, EAcInputBindingSlot::Primary);
+	Shell.Button(TEXT("ClearBinding"))->OnClicked.Broadcast();
+	TestEqual(TEXT("cleared, its own button is back"), Shown(Previous), EKeys::Gamepad_LeftShoulder);
+	TestEqual(TEXT("and Jump's"), Shown(Jump), EKeys::Gamepad_FaceButton_Top);
+
+	const FKey Other = UnusedKey(*Shell.Model);
+	Shell.Capture(SelectPrevious, Other);
+	Capture(Previous, EKeys::Gamepad_FaceButton_Top);
+	FAcGamepadSettings Sticks;
+	Sticks.LookSensitivity = 2.0f;
+	Sticks.VibrationStrength = 0.0f;
+	Sticks.bLockOnInCombat = true;
+	Shell.Settings->SetDraftGamepad(Sticks);
+	Shell.Button(TEXT("ResetGamepad"))->OnClicked.Broadcast();
+	TestEqual(TEXT("Reset gives Jump its button"), Shown(Jump), EKeys::Gamepad_FaceButton_Top);
+	TestEqual(TEXT("and the stick its speed"), Shell.Model->GetDraft().Gamepad.LookSensitivity,
+		FAcGamepadSettings().LookSensitivity);
+	TestEqual(TEXT("and the vibration its strength"), Shell.Model->GetDraft().Gamepad.VibrationStrength,
+		FAcGamepadSettings::DefaultVibrationStrength);
+	TestFalse(TEXT("and the lock waits for its button again"), Shell.Model->GetDraft().Gamepad.bLockOnInCombat);
+	TestEqual(TEXT("and leaves the keys"), Shell.Draft(SelectPrevious), Display(Other));
+
+	Switch.Set(false);
+	FAcSettingsWidgetTestAccess::FollowGamepadSwitch(*Shell.Widget);
+	TestEqual(TEXT("switched off, the menu is on Controls"), Shell.Model->GetSelectedCategory(), FName(TEXT("Controls")));
 	return true;
 }
 

@@ -48,6 +48,8 @@ public:
 	void Request(uint32 LandblockWord, int32 Padding, bool bKeepPaddedIdx);
 	/** The block's planes: the prepared ones, or prepared here. Forgets the block. */
 	FAcTerrainControlPlanes Take(uint32 LandblockWord, int32 Padding, bool bKeepPaddedIdx);
+	/** A requested block's planes are there to take. */
+	bool IsReady(uint32 LandblockWord) const;
 	/** Forgets every finished block Keep refuses; one still being prepared goes on a later call. */
 	void Prune(TFunctionRef<bool(uint32 LandblockWord)> Keep);
 	/** Waits for the workers and forgets everything; the reader's files may close afterwards. */

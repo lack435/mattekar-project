@@ -1,5 +1,6 @@
 #include "AcTombAtmosphere.h"
 
+#include "AcPrimitiveDataSlots.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
@@ -23,9 +24,9 @@ UStaticMeshComponent* UAcTombAtmosphere::CreateLens(UStaticMeshComponent& Roof, 
 	Lens->SetMaterial(0, Material);
 	Lens->SetRelativeLocation(Pocket.Local);
 	Lens->SetRelativeScale3D(FVector(1, 1, Flatness) * (Pocket.Radius / 50));
-	Lens->SetCustomPrimitiveDataFloat(2, 0);
-	Lens->SetCustomPrimitiveDataFloat(3, bPlume ? FMath::Frac(Pocket.Seed + .37f) : Pocket.Seed);
-	Lens->SetCustomPrimitiveDataFloat(4, Pocket.Radius);
+	Lens->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::ParticleOpacity, 0);
+	Lens->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::HazeSeed, bPlume ? FMath::Frac(Pocket.Seed + .37f) : Pocket.Seed);
+	Lens->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::HazeRadius, Pocket.Radius);
 	Lens->ComponentTags.Add(bPlume ? TEXT("MattekarTombPlume") : TEXT("MattekarTombHaze"));
 	Lens->RegisterComponent();
 	return Lens;
@@ -126,14 +127,14 @@ void UAcTombAtmosphere::UpdatePockets(double Now)
 				RemoveLens(Pocket.Plume);
 				continue;
 			}
-			Lens->SetCustomPrimitiveDataFloat(2, .68 + .10 * FMath::Sin(Now * .28 + Pocket.Seed * 18));
+			Lens->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::ParticleOpacity, .68 + .10 * FMath::Sin(Now * .28 + Pocket.Seed * 18));
 			if (Density * Pocket.Weight <= 0) { RemoveLens(Pocket.Plume); continue; }
 			if (!Pocket.Plume.IsValid()) { Pocket.Plume = CreateLens(*Roof, Pocket, true); }
 			const double Growth = 1 + .72 * (1 - FMath::Exp(-Age / 2.6));
 			Pocket.Plume->SetRelativeLocation(Pocket.Local + Pocket.Travel * (1 - FMath::Exp(-Age / 5)));
 			Pocket.Plume->SetRelativeScale3D(FVector(1, 1, Pocket.Flatness / 1.72) * (Pocket.Radius * Growth / 50));
-			Pocket.Plume->SetCustomPrimitiveDataFloat(4, Pocket.Radius * Growth);
-			Pocket.Plume->SetCustomPrimitiveDataFloat(2, 1.30 * Pocket.Weight * Density);
+			Pocket.Plume->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::HazeRadius, Pocket.Radius * Growth);
+			Pocket.Plume->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::ParticleOpacity, 1.30 * Pocket.Weight * Density);
 		}
 	}
 }

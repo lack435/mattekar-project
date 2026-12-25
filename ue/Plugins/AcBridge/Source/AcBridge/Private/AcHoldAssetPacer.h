@@ -22,6 +22,8 @@ class FAcHoldAssetPacer
 public:
 	/** The render thread's upload time one frame may be given. */
 	static constexpr double UploadBudgetSeconds = 0.025;
+	/** The same with no cover over it, where a longer frame shows (#9552). */
+	static constexpr double InViewUploadSeconds = 0.006;
 	/** Assumed at the start of a hold, until its uploads have been measured (0.7 ms on a desktop 3080 Ti). */
 	static constexpr double InitialSecondsPerMegabyte = 0.001;
 
@@ -34,12 +36,13 @@ public:
 
 	/**
 	 * Call once a frame with AcHoldPacing's budget scale; loads this frame's slice while bHolding. The first
-	 * call without it gives the engine its slice back, so make one if the calls stop in a hold.
+	 * call without it gives the engine its slice back, so make one if the calls stop in a hold. bInView is for
+	 * loading beside a picture the player watches: its uploads get InViewUploadSeconds of a frame.
 	 */
-	void Tick(bool bHolding, double BudgetScale);
+	void Tick(bool bHolding, double BudgetScale, bool bInView = false);
 
 	/** How much mesh data one frame may take in, at SecondsPerMegabyte of render-thread time. */
-	static double GetMegabytesPerFrame(double SecondsPerMegabyte, double BudgetScale);
+	static double GetMegabytesPerFrame(double SecondsPerMegabyte, double BudgetScale, bool bInView = false);
 
 private:
 	/** Written by the render thread when it reaches the end of a step's commands. */

@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "AcAuthoredPropComponent.h"
 #include "AcDungeonAmbientChannels.h"
+#include "AcPrimitiveDataSlots.h"
 #include "AcSetupLightService.h"
 #include "AcWallArtAmbient.h"
 #include "Components/StaticMeshComponent.h"
@@ -52,8 +53,8 @@ bool FAcGreatStandardTest::RunTest(const FString& Parameters)
 				AcWallArtAmbient::Select(*Fresh, Setup, bOutdoors);
 				TestEqual(*(Place + TEXT(" is marked for it")), AcWallArtAmbient::IsOutdoorBanner(Part), bOutdoors);
 				TestEqual(*(Place + TEXT(" has its channels")), Channels(Part), Channels(*Fresh));
-				TestEqual(*(Place + TEXT(" has its share")), Part.GetCustomPrimitiveData().Data.IsValidIndex(14)
-					? Part.GetCustomPrimitiveData().Data[14] : 0.0f, bOutdoors ? AcWallArtAmbient::OutdoorBannerShare() : 0.0f);
+				TestEqual(*(Place + TEXT(" has its share")), Part.GetCustomPrimitiveData().Data.IsValidIndex(AcPrimitiveDataSlots::OutdoorSkyShare)
+					? Part.GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::OutdoorSkyShare] : 0.0f, bOutdoors ? AcWallArtAmbient::OutdoorBannerShare() : 0.0f);
 			}
 		}
 		Owner->DestroyComponent();

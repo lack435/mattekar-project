@@ -36,8 +36,6 @@ class ACBRIDGE_API UAcParticlePrimitive final : public UStaticMeshComponent
 	GENERATED_BODY()
 
 public:
-	// Runtime base materials already reserve 0/1 for fixture emission/interior ambient.
-	static constexpr int32 OpacityDataIndex = 2;
 	UAcParticlePrimitive();
 	void SetVisual(const FAcParticleVisual& InVisual);
 	/** Fixture-owned presentation only. Clearing restores the current native fade material. */

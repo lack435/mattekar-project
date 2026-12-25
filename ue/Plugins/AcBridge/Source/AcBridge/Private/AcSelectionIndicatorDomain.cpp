@@ -103,6 +103,23 @@ static void AcAppendPyramid(TArray<FSlateVertex>& Vertices, TArray<SlateIndex>& 
 	Outline = { Apex, BaseLeft, BaseRight, Apex };
 }
 
+/** Four corner brackets on Box: a dark line under a bright one, so they stand out from any ground and from the pyramids. */
+static void AcPaintLockBrackets(const FGeometry& Geometry, FSlateWindowElementList& Elements, int32 Layer, const FBox2f& Box,
+	const FLinearColor& Color)
+{
+	const FVector2f Size = Box.GetSize();
+	const float Arm = FMath::Clamp(FMath::Min(Size.X, Size.Y) * 0.25f, 9.0f, 24.0f);
+	for (const FVector2f& Corner : {Box.Min, FVector2f(Box.Max.X, Box.Min.Y), Box.Max, FVector2f(Box.Min.X, Box.Max.Y)})
+	{
+		const FVector2f Inward(Corner.X == Box.Min.X ? Arm : -Arm, Corner.Y == Box.Min.Y ? Arm : -Arm);
+		const TArray<FVector2f> Line{Corner + FVector2f(Inward.X, 0.0f), Corner, Corner + FVector2f(0.0f, Inward.Y)};
+		FSlateDrawElement::MakeLines(Elements, Layer, Geometry.ToPaintGeometry(), Line, ESlateDrawEffect::None,
+			FLinearColor(0.0f, 0.0f, 0.0f, 0.85f * Color.A), true, 6.5f);
+		FSlateDrawElement::MakeLines(Elements, Layer + 1, Geometry.ToPaintGeometry(), Line, ESlateDrawEffect::None, Color,
+			true, 3.0f);
+	}
+}
+
 class SAcSelectionIndicator : public SLeafWidget
 {
 public:
@@ -176,6 +193,13 @@ public:
 		TArray<TArray<FVector2f>> Outlines;
 		FLinearColor Color = Placement.Color;
 		Color.A *= InWidgetStyle.GetColorAndOpacityTint().A;
+		if (Placement.bOnScreen && Placement.LockedOn > 0.0f)
+		{
+			AcPaintLockBrackets(AllottedGeometry, OutDrawElements, LayerId + 2,
+				AcSelectionIndicatorLayout::PlaceLockBrackets(Placement.Corners, GCornerMarkerSize, Placement.LockedOn),
+				Color.CopyWithNewOpacity(Color.A * Placement.LockedOn));
+			Color.A *= 1.0f - Placement.LockedOn;
+		}
 		if (Placement.bOnScreen)
 		{
 			const FVector2f Half = GCornerMarkerSize * 0.5f;
@@ -211,7 +235,7 @@ public:
 				AllottedGeometry.ToPaintGeometry(), MoveTemp(Outline), ESlateDrawEffect::None, Rim,
 				true, 1.0f);
 		}
-		return LayerId + 1;
+		return LayerId + 3;
 	}
 
 private:
@@ -336,6 +360,8 @@ void UAcSelectionIndicatorDomain::TickDomain(const FAcFrameContextV2& Ctx, float
 	}
 	// Every out-of-world dispatch is followed by OnBridgeLost, which tears the overlay down.
 	const FAcBridgeReader* Reader = Subsystem ? Subsystem->GetReader() : nullptr;
+	constexpr float ChangeSeconds = 0.2f;
+	LockShown = FMath::FInterpConstantTo(LockShown, bLockedOn ? 1.0f : 0.0f, Dt, 1.0f / ChangeSeconds);
 	if (!Ctx.bInWorld || Reader == nullptr)
 	{
 		return;
@@ -435,6 +461,7 @@ bool UAcSelectionIndicatorDomain::ResolvePlacement(
 	const double Up = FVector::DotProduct(Delta, Axes.GetScaledAxis(EAxis::Z));
 
 	OutPlacement.Color = Color;
+	OutPlacement.LockedOn = bRetail ? 0.0f : FMath::InterpEaseInOut(0.0f, 1.0f, LockShown, 2.0f);
 	FVector2D CenterPixels = FVector2D::ZeroVector;
 	FVector2D EdgePixels = FVector2D::ZeroVector;
 	bool bProjected = false;
@@ -548,4 +575,5 @@ void UAcSelectionIndicatorDomain::ResetTarget()
 {
 	LastSeq = 0;
 	TargetIid = 0;
+	LockShown = 0.0f;
 }

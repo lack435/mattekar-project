@@ -28,6 +28,7 @@ namespace
 
 	struct FCustomRestartEditorState
 	{
+		UMattekarRenditionSubsystem::FPrepareDeadlineHoldForTesting DeadlineHold;
 		TWeakObjectPtr<UMattekarSettingsSubsystem> Settings;
 		TWeakObjectPtr<UMattekarRenditionSubsystem> Rendition;
 		FMattekarRenditionSelection Baseline;

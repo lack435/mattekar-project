@@ -168,6 +168,14 @@ enum class EAcNativeEmote : uint8
 	Soul,
 };
 
+/** The mark a server puts at the end of a speaker's name; SpeakerName is shown without it. */
+enum class EAcNativeSpeakerMarker : uint8
+{
+	None,
+	Olthoi, // '&': an Olthoi, whom only Olthoi understand.
+	Understood, // '^': everyone understands this speaker.
+};
+
 struct FAcNativeGameplayText
 {
 	FString Text;
@@ -179,6 +187,7 @@ struct FAcNativeGameplayText
 	uint32 TargetId = 0;
 	uint32 ChatType = 0;
 	uint32 SecretFlags = 0;
+	EAcNativeSpeakerMarker SpeakerMarker = EAcNativeSpeakerMarker::None;
 	int32 SpeakerStart = INDEX_NONE;
 	bool bSpeech = false;
 	bool bDirect = false;
@@ -215,6 +224,8 @@ struct FAcNativeMovementInput
 	// Physical direction presses that began and ended before the held mask was published.
 	uint32 TapButtons = 0;
 	bool bTapRun = false;
+	// The heading follows a target by itself: a change of it alone never takes the character back from the server.
+	bool bHeadingYields = false;
 };
 
 /** #5767, #5771: the movement keys that act once when pressed, as retail's command interpreter takes them. */
@@ -229,6 +240,21 @@ enum class EAcNativeMovementAction : uint8
 	InHeadTurnLeft,
 	InHeadTurnRight
 };
+
+/** #9506: a gamepad's use and target buttons, which the session answers from its own world and stance. */
+enum class EAcNativeFocusAction : uint8
+{
+	Use,
+	NearestTarget,
+	PreviousTarget,
+	NextTarget,
+	// While locked on: only among targets near enough to stay locked on to.
+	PreviousLockTarget,
+	NextLockTarget
+};
+
+/** How far off a gamepad can be locked on to a target, along the ground. */
+inline constexpr float AcNativeLockOnReachMeters = 40.0f;
 
 enum class EAcNativeCombatInputKind : uint8
 {

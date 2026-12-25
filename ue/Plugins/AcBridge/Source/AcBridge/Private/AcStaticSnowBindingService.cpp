@@ -78,6 +78,7 @@ bool UAcStaticSnowBindingService::GetPlacementChanges(uint64& InOutRevision,
 		Sample.OrientationRetention = Binding.OrientationRetention;
 		Sample.ResponseRetention = Binding.ResponseRetention;
 		Sample.WinterRestingFloor = Binding.WinterRestingFloor;
+		Sample.ShoreSite = Binding.ShoreSite;
 	};
 	if (bOutFullSnapshot)
 	{

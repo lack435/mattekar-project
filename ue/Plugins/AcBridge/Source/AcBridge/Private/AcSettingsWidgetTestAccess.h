@@ -4,6 +4,8 @@
 
 #include "AcBrightnessCalibrationLayer.h"
 #include "AcSettingsBindingButton.h"
+#include "AcSettingsPageBox.h"
+#include "AcSettingsSearch.h"
 #include "AcSettingsWidget.h"
 #include "AcUiWindowManager.h"
 #include "MattekarPlayerSettings.h"
@@ -11,7 +13,9 @@
 
 #include "Components/Border.h"
 #include "Components/Slider.h"
+#include "Components/ScrollBox.h"
 #include "Kit/AcUiSlider.h"
+#include "Kit/AcUiTextField.h"
 #include "Components/VerticalBox.h"
 #include "Input/Events.h"
 #include "Layout/Geometry.h"
@@ -56,9 +60,10 @@ struct FAcSettingsWidgetTestAccess
 	}
 
 	/** #2440: a key as the shell's preview sees it first (the calibration's keys, Escape). */
-	static bool PreviewKey(UAcSettingsWidget& Shell, const FKey& Key)
+	static bool PreviewKey(UAcSettingsWidget& Shell, const FKey& Key,
+		const FModifierKeysState& Modifiers = FModifierKeysState())
 	{
-		const FKeyEvent Event(Key, FModifierKeysState(), 0, false, 0, 0);
+		const FKeyEvent Event(Key, Modifiers, 0, false, 0, 0);
 		return Shell.NativeOnPreviewKeyDown(FGeometry(), Event).IsEventHandled();
 	}
 
@@ -83,11 +88,48 @@ struct FAcSettingsWidgetTestAccess
 	static void RefreshFromModel(UAcSettingsWidget& Shell) { Shell.RefreshFromModel(); }
 	/** What NativeTick does about ac.Seasons.Available: the open page follows a change. */
 	static void FollowSeasonAvailability(UAcSettingsWidget& Shell) { Shell.FollowSeasonAvailability(); }
+	/** #9506: what NativeTick does about ac.Gamepad. */
+	static void FollowGamepadSwitch(UAcSettingsWidget& Shell) { Shell.FollowGamepadSwitch(); }
 	/** #2511: how many pages' widgets are built, and a built page's rows box (null when it is not built). */
 	static int32 PagesBuilt(const UAcSettingsWidget& Shell) { return Shell.SettingsPageCache.Num(); }
 	static UVerticalBox* PageRows(const UAcSettingsWidget& Shell, FName Category)
 	{
 		return Shell.SettingsPageRows.FindRef(Category);
+	}
+	/** #9542: the search field takes Text as typed. */
+	static void Search(UAcSettingsWidget& Shell, const FString& Text)
+	{
+		Shell.SearchField->SetText(FText::FromString(Text));
+		Shell.SearchField->OnTextChanged.Broadcast(Shell.SearchField->GetText());
+	}
+	static bool IsSearching(const UAcSettingsWidget& Shell) { return Shell.IsSearching(); }
+	static UAcUiTextField& SearchField(const UAcSettingsWidget& Shell) { return *Shell.SearchField; }
+	static UAcUiStateBlock* SearchState(const UAcSettingsWidget& Shell) { return Shell.SearchState; }
+	static FAcSettingsSearchIndex& SearchIndex(const UAcSettingsWidget& Shell) { return *Shell.SearchIndex; }
+	static const TArray<FAcSettingsTextMarks>& Marks(const UAcSettingsWidget& Shell) { return Shell.SettingsPages->GetMarks(); }
+	/** A display change waits for its answer, with no change made to this machine's display. */
+	static void SetDisplayConfirmationPending(UMattekarSettingsSubsystem& Settings, bool bPending)
+	{
+		Settings.bDisplayConfirmationPending = bPending;
+	}
+	static bool IsShowingSettings(const UAcSettingsWidget& Shell) { return Shell.Shell.bShowingSettings; }
+	static UScrollBox& Scroll(const UAcSettingsWidget& Shell) { return *Shell.SettingsScroll; }
+	/** Every row on screen or scrolled off it, by name in order, during a search or on a page. */
+	static TArray<FString> ShownRows(const UAcSettingsWidget& Shell)
+	{
+		TArray<FString> Names;
+		for (UWidget* Page : Shell.SettingsPages->GetShownChildren())
+		{
+			const UAcSettingsPageBox* Rows = Page->GetVisibility() == ESlateVisibility::Collapsed ? nullptr : Cast<UAcSettingsPageBox>(Page);
+			for (const UWidget* Row : Rows ? Rows->GetShownChildren() : TArray<UWidget*>())
+			{
+				if (Row->GetVisibility() != ESlateVisibility::Collapsed)
+				{
+					Names.Add(Row->GetName());
+				}
+			}
+		}
+		return Names;
 	}
 	static USlider* UiScaleSlider(const UAcSettingsWidget& Shell) { return Shell.UiScaleSlider; }
 

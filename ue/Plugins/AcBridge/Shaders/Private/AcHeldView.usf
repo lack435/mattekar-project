@@ -1,0 +1,24 @@
+#include "/Engine/Public/Platform.ush"
+
+Texture2D Held;
+SamplerState HeldSampler;
+float2 ViewportOrigin;
+float2 ViewportSize;
+float Opacity;
+float Warp;
+float4 Motion;
+
+// M_AcPortalComposite's bounds for the same pull (import_assets_portal_effects.py): the picture is drawn into its
+// middle, then thrown aside, and never sampled past its edge.
+static const float LeastRadius = 0.0015;
+static const float MostOffset = 0.04;
+
+float4 MainPS(float4 Position : SV_Position) : SV_Target0
+{
+	const float2 Screen = (Position.xy - ViewportOrigin) / ViewportSize - 0.5;
+	const float Radius = max(2.0 * max(abs(Screen.x), abs(Screen.y)), LeastRadius);
+	const float2 Offset = clamp(Motion.xy, -MostOffset, MostOffset);
+	const float2 Scale = min(1.0 - saturate(Motion.zw), 1.0 - 2.0 * abs(Offset));
+	const float2 Place = 0.5 + Screen * pow(Radius, -Warp) * Scale + Offset;
+	return float4(Held.SampleLevel(HeldSampler, Place, 0).rgb, Opacity);
+}

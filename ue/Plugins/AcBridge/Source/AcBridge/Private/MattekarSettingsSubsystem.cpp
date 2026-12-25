@@ -1,4 +1,5 @@
 #include "MattekarSettingsSubsystem.h"
+#include "AcGamepadControls.h"
 #include "AcUiZBands.h"
 #include "AcAudioAccessibilityEffect.h"
 
@@ -84,7 +85,7 @@ public:
 		}
 		if (UMattekarSettingsSubsystem* Subsystem = Owner.Get())
 		{
-			if (Subsystem->HandleEscape())
+			if (Subsystem->HandleEscape(true, Event.GetKey() == EKeys::Gamepad_Special_Right))
 			{
 				bEscapePressOwned = true;
 				OwnedKey = Event.GetKey();
@@ -296,6 +297,7 @@ void UMattekarSettingsSubsystem::HandleAccountScopeChanged()
 
 void UMattekarSettingsSubsystem::Deinitialize()
 {
+	AcGamepadControls::EndSession(GetGameInstance() ? GetGameInstance()->GetGameViewportClient() : nullptr);
 	if (AccountScopeChangedHandle.IsValid())
 	{
 		AcLocalSettingsScope::OnAccountScopeChanged().Remove(AccountScopeChangedHandle);
@@ -677,15 +679,20 @@ bool UMattekarSettingsSubsystem::ValidateDeepLink(
 {
 	static const TSet<FName> Categories = {
 		TEXT("Presentation"), TEXT("Graphics"), TEXT("Controls"), TEXT("Interface"),
-		TEXT("Accessibility"), TEXT("Audio"), TEXT("Gameplay")};
+		TEXT("Accessibility"), TEXT("Audio"), TEXT("Gameplay"), TEXT("Gamepad")};
+	const auto IsShown = [](FName Category)
+	{
+		// #9506: the Gamepad page is there only while ac.Gamepad is on.
+		return Categories.Contains(Category) && (Category != TEXT("Gamepad") || AcGamepad::IsEnabled());
+	};
 	if (CategoryId.IsNone())
 	{
 		// #2974: a general open (no category named) returns to the page last shown this session, which the model
 		// tracks across every rail switch and deep link; Interface the first time, or for a page no longer known.
 		const FName Remembered = SettingsModel != nullptr ? SettingsModel->GetSelectedCategory() : NAME_None;
-		CategoryId = Categories.Contains(Remembered) ? Remembered : FName(TEXT("Interface"));
+		CategoryId = IsShown(Remembered) ? Remembered : FName(TEXT("Interface"));
 	}
-	if (!Categories.Contains(CategoryId))
+	if (!IsShown(CategoryId))
 	{
 		return false;
 	}
@@ -743,6 +750,12 @@ bool UMattekarSettingsSubsystem::ValidateDeepLink(
 			return true;
 		}
 		return AcInputActionCatalog::Find(SettingId) != nullptr;
+	}
+	if (CategoryId == TEXT("Gamepad"))
+	{
+		static const TSet<FName> Settings = {NAME_None, TEXT("GamepadLook"), TEXT("GamepadInvertVertical"),
+			TEXT("GamepadDeadZone"), TEXT("GamepadVibration"), TEXT("GamepadLockOn"), TEXT("ResetGamepad")};
+		return Settings.Contains(SettingId) || AcInputActionCatalog::Find(SettingId) != nullptr;
 	}
 	if (CategoryId == TEXT("Accessibility"))
 	{
@@ -1120,7 +1133,7 @@ void UMattekarSettingsSubsystem::BuildEscapePlan(TArray<FAcUiEscapeStep>& OutSte
 	AcUiEscape::BuildEscapePlan(Inputs, OutSteps);
 }
 
-bool UMattekarSettingsSubsystem::HandleEscape()
+bool UMattekarSettingsSubsystem::HandleEscape(bool bMayOpenSystemMenu, bool bFromStart)
 {
 	LastEscapeSurface.Reset();
 	EscapeDismissables.RemoveAll([](const TWeakObjectPtr<UObject>& Entry) { return !Entry.IsValid(); });
@@ -1152,6 +1165,11 @@ bool UMattekarSettingsSubsystem::HandleEscape()
 		case EAcUiEscapeStepKind::Surface:
 		{
 			UObject* Surface = Surfaces.IsValidIndex(Step.SurfaceIndex) ? Surfaces[Step.SurfaceIndex] : nullptr;
+			const IAcEscapeDismissable* Dismissable = Cast<IAcEscapeDismissable>(Surface);
+			if (bFromStart && Dismissable && Dismissable->LeavesStartToSystemMenu())
+			{
+				break;
+			}
 			if (TryDismissRegisteredSurface(Surface))
 			{
 				UE_LOG(LogAcUi, Log, TEXT("Escape consumed by %s"), *Label);
@@ -1172,6 +1190,10 @@ bool UMattekarSettingsSubsystem::HandleEscape()
 			{
 				if (bOpenSystemMenu)
 				{
+					if (!bMayOpenSystemMenu)
+					{
+						return true;
+					}
 					// A second Escape on an operation that still blocks the window's close.
 					const bool bOpened = OpenSystemMenu();
 					UE_LOG(LogAcUi, Log, TEXT("Escape on %s (its close is blocked) %s the System Menu"), *Label,
@@ -1189,6 +1211,10 @@ bool UMattekarSettingsSubsystem::HandleEscape()
 		}
 		case EAcUiEscapeStepKind::OpenSystemMenu:
 		{
+			if (!bMayOpenSystemMenu)
+			{
+				return false;
+			}
 			const bool bOpened = OpenSystemMenu();
 			UE_LOG(LogAcUi, Log, TEXT("Escape %s the System Menu"),
 				bOpened ? TEXT("opened") : TEXT("could not open"));

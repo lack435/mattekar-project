@@ -60,6 +60,12 @@ TextboxString is also the [login MOTD](login-messages.md#world-info-motd-and-fri
 TransientString's display type (0x1A) comes from the leaf at `0x57E170`. No
 chat type is sent. The codec keeps the wire fields.
 
+### Player killer deaths
+
+The TextboxString handler (`0x581570`) looks for `[PKDe]` in the text: the server's tag for one player killing
+another, sent to everyone. With player option 52 ("Listen to PK death messages") off, the line
+is dropped. With it on, every tag is removed and the line prints in the message's chat type.
+
 ### WeenieError text
 
 Neither error event carries its sentence. The client's failure handler

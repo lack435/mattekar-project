@@ -8,6 +8,7 @@
 #include "AcPreWorldScreenTestFixture.h"
 #include "AcRetailWindowSurface.h"
 #include "AcUiPanelRegistry.h"
+#include "Engine/UserInterfaceSettings.h"
 #include "Kit/AcUiTextField.h"
 #include "Misc/ScopeExit.h"
 #include "Widgets/SNullWidget.h"
@@ -26,6 +27,11 @@ bool FAcRetailCreationHostTest::RunTest(const FString&)
 	}
 	using namespace AcPreWorldScreenTests;
 	ExpectNoPlayerFocus(*this);
+	// The master divides its 800 x 600 by the player's UI Scale, which rounds at most scales (#9577).
+	UUserInterfaceSettings* Interface = GetMutableDefault<UUserInterfaceSettings>();
+	const float ScaleBefore = Interface->ApplicationScale;
+	ON_SCOPE_EXIT { Interface->ApplicationScale = ScaleBefore; };
+	Interface->ApplicationScale = 0.95f;
 	FHudLayoutTestViewport Viewport;
 	UAcPreWorldDomain* Domain = FAcUiModelTestAccess::MakePreWorldDomain();
 	OpenCreation(*Domain->GetModel());
@@ -50,7 +56,7 @@ bool FAcRetailCreationHostTest::RunTest(const FString&)
 	Host->SlatePrepass(1.0f);
 	const FVector2D MasterSize = Retail->GetDesiredSize();
 	TestTrue(TEXT("the master has its installed aspect ratio"), MasterSize.Y > 0.0 &&
-		FMath::IsNearlyEqual(MasterSize.X / MasterSize.Y, 800.0 / 600.0));
+		FMath::IsNearlyEqual(MasterSize.X / MasterSize.Y, 800.0 / 600.0, 1.e-5));
 	for (int32 Page = 0; Page < 6; ++Page)
 	{
 		Retail->Activate(0x100003EFu + Page);

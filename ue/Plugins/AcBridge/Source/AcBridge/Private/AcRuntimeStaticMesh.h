@@ -5,6 +5,10 @@
 class UMaterialInterface;
 class UStaticMesh;
 struct FMeshDescription;
+namespace AcHoltburgDetailMesh
+{
+	struct FRenderData;
+}
 
 struct FAcRuntimeStaticMeshSection
 {
@@ -71,6 +75,14 @@ public:
 	static UStaticMesh* CreateTransient(
 		const UObject* Owner, TConstArrayView<FAcRuntimeStaticMeshLod> Lods, FString& OutError,
 		bool bUseFullPrecisionUVs = false);
+	/**
+	 * Any thread: the slow part of making Data's mesh, for CreatePrepared. One big structure took the game thread
+	 * 50 ms and its collision another 28 (#9650). False on data CreateTransient would refuse.
+	 */
+	static bool Prepare(const FAcRuntimeStaticMeshData& Data, bool bUseFullPrecisionUVs, AcHoltburgDetailMesh::FRenderData& OutRenderData);
+	/** Game thread: the mesh CreateTransient makes, from what Prepare built. One material per section. */
+	static UStaticMesh* CreatePrepared(const UObject* Owner, AcHoltburgDetailMesh::FRenderData&& RenderData,
+		TConstArrayView<FAcRuntimeStaticMeshSection> Sections, TConstArrayView<UMaterialInterface*> Materials, FString& OutError);
 	/** Any thread: LodIndex's mesh description as CreateTransient builds it (the authored normals and UVs,
 	 *  MikkTSpace tangents), polygon group N for section N, named for its slot (SlotName). */
 	static void BuildDescription(const FAcRuntimeStaticMeshData& Data, int32 LodIndex, FMeshDescription& OutDescription);

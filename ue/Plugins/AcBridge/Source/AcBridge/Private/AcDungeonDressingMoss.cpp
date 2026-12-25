@@ -20,6 +20,7 @@ void UAcDungeonDressing::AttachMoss(UStaticMeshComponent& Shell, const TArray<TP
 {
 	if (UStaticMeshComponent* Addition = UAcHoltburgPresentationComponent::AddMesh(Shell, Shell, &Mesh, EAcPresentationLighting::RetainSource))
 	{
+		NoteWorn(Mesh, &Shell);
 		Addition->ComponentTags.Add(TEXT("MattekarMossGarden"));
 		AcUtil::OptOutOfCameraCollision(*Addition);
 		Addition->SetEvaluateWorldPositionOffset(true);
@@ -111,7 +112,7 @@ void UAcDungeonDressing::DressMoss(UStaticMeshComponent& Shell, const FAcEnvCell
 			Lods.Add(&Descriptions[Lod]);
 		}
 		TSharedRef<AcHoltburgDetailMesh::FRenderData> Data = MakeShared<AcHoltburgDetailMesh::FRenderData>();
-		if (Lods.Num() == 4) { *Data = AcHoltburgDetailMesh::BuildRenderData(Lods, 4); }
+		if (Lods.Num() == 4) { *Data = AcHoltburgDetailMesh::BuildRenderData(Lods, 4, AcHoltburgDetailMesh::ECpuCopy::Shape); }
 		const double Seconds = FPlatformTime::Seconds() - Begin;
 		AsyncTask(ENamedThreads::GameThread, [WeakThis, Key, Data, Seconds, Generation]()
 		{
@@ -140,6 +141,7 @@ void UAcDungeonDressing::FinishMoss(uint64 Key, AcHoltburgDetailMesh::FRenderDat
 	UStaticMesh* Mesh = RenderData.IsValid() ? AcHoltburgDetailMesh::Create(this, MoveTemp(RenderData), Materials) : nullptr;
 	MossMeshes.Add(Key, Mesh);
 	if (!Mesh) { return; }
+	NoteWorn(*Mesh, nullptr);
 	Mesh->SetPositiveBoundsExtension(FVector(24));
 	Mesh->SetNegativeBoundsExtension(FVector(24));
 	for (const FMossWaiting& Entry : Waiting)

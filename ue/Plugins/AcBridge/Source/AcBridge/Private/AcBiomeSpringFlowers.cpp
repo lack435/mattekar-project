@@ -1,6 +1,7 @@
 #include "AcBiomeDressingDomain.h"
 #include "AcBiomeDressingMaterial.h"
 #include "AcInstancedLod.h"
+#include "AcPrimitiveDataSlots.h"
 #include "AcSeasonAssets.h"
 #include "AcSeasonCover.ush"
 #include "AcSeasonDomain.h"
@@ -345,7 +346,7 @@ void UAcBiomeDressingDomain::UpdateFlowers(uint32 Landblock, FCommittedBlock& Bl
 		Component->SetStaticMesh(Mesh);
 		Component->BatchUpdateInstancesTransforms(0, Transforms, false, true, true);
 		Component->SetMaterial(0, bSpring ? Mesh->GetMaterial(0) : Grass.Material.Get());
-		Component->SetCustomPrimitiveDataFloat(0, bSpring ? 0.0f : 1.0f);
+		Component->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::BiomeGrassSurface, bSpring ? 0.0f : 1.0f);
 		const FAcBiomeAuthoredMotion Motion = bSpring ? FAcBiomeAuthoredMotion{.42f, 26.f, 2.6f, false} :
 			FAcBiomeAuthoredMotion::ForSpecies(Grass.SpeciesKey);
 		Streamer->ApplySurfaceWeatherMaterials(Component, Landblock, .95f, 1, 0, 0, 0, 0,

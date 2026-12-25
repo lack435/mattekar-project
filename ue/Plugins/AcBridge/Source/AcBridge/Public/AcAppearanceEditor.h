@@ -37,6 +37,8 @@ struct FAcPreWorldCreationChoiceRow
 	int32 Index = 0;
 	bool bCanDecrease = false;
 	bool bCanIncrease = false;
+	/** The first row of a group (a garment and its colours): it stands a little apart from the row before it. */
+	bool bStartsGroup = false;
 	/**
 	 * A number (an attribute, #8259) rather than a choice: NumericValue in NumericMinimum..NumericMaximum (what the
 	 * credits allow), shown on a slider over SliderMinimum..SliderMaximum beside a Numeric stepper the player may
@@ -99,6 +101,12 @@ public:
 	 * text; on the pre-world shell they are shell-focusable at the shell's size.
 	 */
 	void Initialize(UWidgetTree& InWidgetTree, UVerticalBox& InPanel, bool bInWindow = false);
+	/**
+	 * For a narrow panel on the shell (character create over its scene, #9476): the labels take one column as wide as the
+	 * widest needs, and a row with swatches is those alone, in line with its label and shell-focusable, with no arrows and
+	 * no "3 of 9"; the other rows step with quiet drawn arrows. Before the first rows are shown.
+	 */
+	void SetCompact(bool bInCompact) { bCompact = bInCompact; }
 
 	/**
 	 * Show Rows in order, each with its arrows, and the pickers (by field) under their rows. The panel collapses
@@ -137,6 +145,14 @@ public:
 	void ShowNumber(EAcPreWorldCreationField Field, int32 Index, int32 Value);
 	/** The shown steppers, top to bottom. */
 	TArray<UAcUiStepper*> GetShownSteppers() const;
+	/** The shown swatches, top to bottom, where they are how the keyboard chooses (SetCompact); else none. */
+	TArray<UAcUiButton*> GetShownSwatches() const;
+	/** The chosen swatch of the shown row Swatch is in: where the keyboard enters the row. Null when it is no swatch. */
+	UAcUiButton* FindChosenSwatch(const UWidget& Swatch) const;
+	/** The swatch Direction places along the row from Swatch; null past an end, or where Swatch is none of this editor's. */
+	UAcUiButton* FindSwatchBeside(const UWidget& Swatch, int32 Direction) const;
+	/** Pick a shown swatch, as a click on it does. */
+	void PickSwatch(UAcUiButton& Swatch);
 	/** How many rows and pickers the panel holds now. */
 	int32 GetLaidOutCount() const { return LaidOutKeys.Num(); }
 
@@ -166,6 +182,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UVerticalBox> Panel = nullptr;
 	/** Built in a window, not the shell (Initialize). */
 	bool bWindowHost = false;
+	/** SetCompact. */
+	bool bCompact = false;
 	/** Choice steppers pooled by row key (AcAppearanceEditorRows::RowKey), with their rows and labels. */
 	UPROPERTY(Transient) TMap<int32, TObjectPtr<UAcUiStepper>> Steppers;
 	UPROPERTY(Transient) TMap<int32, TObjectPtr<UWidget>> StepperRows;

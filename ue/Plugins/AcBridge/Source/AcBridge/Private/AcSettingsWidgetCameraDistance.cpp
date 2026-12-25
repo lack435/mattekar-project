@@ -3,6 +3,7 @@
 #include "AcSettingsModel.h"
 #include "AcSettingsWidgetHelpers.h"
 #include "Blueprint/WidgetTree.h"
+#include "Components/HorizontalBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Kit/AcUiButton.h"
@@ -32,6 +33,7 @@ static FText AcUseCurrentCameraDistanceLabel()
 
 void UAcSettingsWidget::AddDefaultCameraDistanceRows()
 {
+	const int32 FirstRow = SettingsRows->GetChildrenCount();
 	AddVertical(SettingsRows, MakeSliderRow(TEXT("DefaultCameraDistance"),
 		NSLOCTEXT("MattekarSettings", "DefaultCameraDistance", "Default Camera Distance"),
 		NSLOCTEXT("MattekarSettings", "DefaultCameraDistanceDescription",
@@ -49,6 +51,9 @@ void UAcSettingsWidget::AddDefaultCameraDistanceRows()
 	UseCurrentCameraDistanceButton->OnClicked.AddUniqueDynamic(this,
 		&UAcSettingsWidget::HandleUseCurrentCameraDistance);
 	AddVertical(SettingsRows, UseCurrentCameraDistanceButton, FMargin(0.0f, 0.0f, 0.0f, 6.0f));
+	// There is no field of view option; how far the camera sits is what a player after one can change.
+	JoinSearchRows(FirstRow, NSLOCTEXT("MattekarSettings", "DefaultCameraDistance", "Default Camera Distance"),
+		NSLOCTEXT("MattekarSettings", "DefaultCameraDistanceSearchWords", "zoom fov field of view third person"));
 }
 
 void UAcSettingsWidget::ClearDefaultCameraDistanceRowWidgets()

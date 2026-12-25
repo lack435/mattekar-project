@@ -177,11 +177,11 @@ namespace AcCore
 	bool DecodeUpdatePosition(const uint8_t* Message, size_t Size, FUpdatePosition& OutMessage);
 	bool DecodeParentEvent(const uint8_t* Message, size_t Size, FParentEvent& OutMessage);
 	bool DecodePickupEvent(const uint8_t* Message, size_t Size, FPickupEvent& OutMessage);
-	bool DecodeSetState(const uint8_t* Message, size_t Size, FSetState& OutMessage);
+	AC_CORE_API bool DecodeSetState(const uint8_t* Message, size_t Size, FSetState& OutMessage);
 	bool DecodeVectorUpdate(const uint8_t* Message, size_t Size, FVectorUpdate& OutMessage);
 	bool DecodeSoundEvent(const uint8_t* Message, size_t Size, FSoundEvent& OutMessage);
 	bool DecodePlayerTeleport(const uint8_t* Message, size_t Size, FPlayerTeleport& OutMessage);
 	AC_CORE_API std::vector<uint8_t> EncodeTravelRecall(uint32_t Sequence, ETravelRecall Destination);
-	bool DecodePlayScriptId(const uint8_t* Message, size_t Size, FPlayScriptId& OutMessage);
-	bool DecodePlayScriptType(const uint8_t* Message, size_t Size, FPlayScriptType& OutMessage);
+	AC_CORE_API bool DecodePlayScriptId(const uint8_t* Message, size_t Size, FPlayScriptId& OutMessage);
+	AC_CORE_API bool DecodePlayScriptType(const uint8_t* Message, size_t Size, FPlayScriptType& OutMessage);
 }

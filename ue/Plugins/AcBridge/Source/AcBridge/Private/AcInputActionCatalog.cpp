@@ -1,5 +1,6 @@
 #include "AcInputActionCatalog.h"
 
+#include "AcGamepad.h"
 #include "AcOriginalViewKeymap.h"
 #include "Algo/StableSort.h"
 #include "Input/Events.h"
@@ -131,6 +132,7 @@ namespace
 		const FAcInputChord& Candidate, const FAcInputActionDefinition& CandidateDefinition)
 	{
 		return Existing.Chord.IsValid() && Existing.Chord.Equals(Candidate) &&
+			!ExistingDefinition.bSharesButton && !CandidateDefinition.bSharesButton &&
 			AcInputActionCatalog::ContextsOverlap(
 				ExistingDefinition.Context, CandidateDefinition.Context) &&
 			AcInputActionCatalog::CombatModesConflict(
@@ -279,6 +281,8 @@ static FText ShortKeyName(const FKey& Key)
 		{EKeys::Gamepad_RightStick_Down, NSLOCTEXT("MattekarInput", "KeyShortPadRightStickDown", "RS Down")},
 		{EKeys::Gamepad_RightStick_Left, NSLOCTEXT("MattekarInput", "KeyShortPadRightStickLeft", "RS Left")},
 		{EKeys::Gamepad_RightStick_Right, NSLOCTEXT("MattekarInput", "KeyShortPadRightStickRight", "RS Right")},
+		{EKeys::Gamepad_Left2D, NSLOCTEXT("MattekarInput", "KeyShortPadLeft2D", "Left Stick")},
+		{EKeys::Gamepad_Right2D, NSLOCTEXT("MattekarInput", "KeyShortPadRight2D", "Right Stick")},
 		{EKeys::Gamepad_LeftX, NSLOCTEXT("MattekarInput", "KeyShortPadLeftX", "LS X")},
 		{EKeys::Gamepad_LeftY, NSLOCTEXT("MattekarInput", "KeyShortPadLeftY", "LS Y")},
 		{EKeys::Gamepad_RightX, NSLOCTEXT("MattekarInput", "KeyShortPadRightX", "RS X")},
@@ -990,6 +994,27 @@ const TArray<FAcInputActionDefinition>& AcInputActionCatalog::Definitions()
 		// player may unbind them (the key then reaches the game) or bind another key (UAcChatDomain::HandleStartKeyDown).
 		Add(Result, *AcInputActionCatalog::ChatStartSlashAction.ToString(), NSLOCTEXT("MattekarInput", "ChatStartSlash", "Start Chat Command (/)"), EAcInputCategory::Interface, EAcInputContext::Ui, EAcInputValueType::Digital, Chord(AcInputKeys::TypedSlash));
 		Add(Result, *AcInputActionCatalog::ChatStartAtAction.ToString(), NSLOCTEXT("MattekarInput", "ChatStartAt", "Start Chat Tell (@)"), EAcInputCategory::Interface, EAcInputContext::Ui, EAcInputValueType::Digital, Chord(AcInputKeys::TypedAt));
+		// #9506: gamepad play. Their pad buttons are AcGamepad::DefaultButtons, laid over the player's set at run time
+		// and never saved, so none is a default here.
+		const auto AddGamepadPlay = [&Result](const TCHAR* Id, const FText& Label, EAcInputCategory Category,
+			EAcInputValueType Type = EAcInputValueType::Digital) -> FAcInputActionDefinition&
+		{
+			FAcInputActionDefinition& Definition = Add(Result, Id, Label, Category, EAcInputContext::Gameplay, Type);
+			Definition.bGamepadPlay = true;
+			return Definition;
+		};
+		AddGamepadPlay(TEXT("gamepad.move"), NSLOCTEXT("MattekarInput", "GamepadMove", "Move (Stick)"), EAcInputCategory::Movement, EAcInputValueType::Axis2D);
+		AddGamepadPlay(TEXT("gamepad.look"), NSLOCTEXT("MattekarInput", "GamepadLook", "Look Around (Stick)"), EAcInputCategory::Camera, EAcInputValueType::Axis2D);
+		AddGamepadPlay(TEXT("gamepad.use"), NSLOCTEXT("MattekarInput", "GamepadUse", "Use Target or What Is in Front"), EAcInputCategory::Interaction);
+		AddGamepadPlay(TEXT("gamepad.cancel"), NSLOCTEXT("MattekarInput", "GamepadCancel", "Close Window or Clear Target"), EAcInputCategory::Interaction);
+		AddGamepadPlay(TEXT("gamepad.target_nearest"), NSLOCTEXT("MattekarInput", "GamepadTargetNearest", "Nearest Target (by Stance)"), EAcInputCategory::Selection);
+		AddGamepadPlay(TEXT("gamepad.target_previous"), NSLOCTEXT("MattekarInput", "GamepadTargetPrevious", "Previous Target (by Stance)"), EAcInputCategory::Selection);
+		AddGamepadPlay(TEXT("gamepad.target_next"), NSLOCTEXT("MattekarInput", "GamepadTargetNext", "Next Target (by Stance)"), EAcInputCategory::Selection);
+		AddGamepadPlay(TEXT("gamepad.cross_left"), NSLOCTEXT("MattekarInput", "GamepadCrossLeft", "Left Shortcuts (Hold)"), EAcInputCategory::Interaction);
+		AddGamepadPlay(TEXT("gamepad.cross_right"), NSLOCTEXT("MattekarInput", "GamepadCrossRight", "Right Shortcuts or Spells (Hold)"), EAcInputCategory::Interaction);
+		AddGamepadPlay(TEXT("gamepad.cursor"), NSLOCTEXT("MattekarInput", "GamepadCursor", "Window Cursor On or Off"), EAcInputCategory::Interface);
+		AddGamepadPlay(TEXT("gamepad.windows"), NSLOCTEXT("MattekarInput", "GamepadWindows", "Window Wheel (Hold)"), EAcInputCategory::Interface).bSharesButton = true;
+		AddGamepadPlay(TEXT("camera.recenter"), NSLOCTEXT("MattekarInput", "CameraRecenter", "Lock On or Recenter Camera"), EAcInputCategory::Camera);
 		return Result;
 	}();
 	return Catalog;
@@ -1005,6 +1030,17 @@ const FAcInputActionDefinition* AcInputActionCatalog::Find(FName ActionId)
 		}
 	}
 	return nullptr;
+}
+
+bool AcInputActionCatalog::IsMapped(const FAcInputActionDefinition& Definition, bool bOriginalView)
+{
+	// #9506: Original View keeps retail's controls.
+	return Definition.bEnhancedInput && (!Definition.bGamepadPlay || (AcGamepad::IsEnabled() && !bOriginalView));
+}
+
+bool AcInputActionCatalog::IsListedInSettings(const FAcInputActionDefinition& Definition)
+{
+	return Definition.bRebindable && (!Definition.bGamepadPlay || AcGamepad::IsEnabled());
 }
 
 bool AcInputActionCatalog::ContextsOverlap(EAcInputContext A, EAcInputContext B)
@@ -1129,6 +1165,13 @@ bool AcInputActionCatalog::IsChordAllowed(FName ActionId, const FAcInputChord& C
 	{
 		return ActionId == TypedOwner && !ChordValue.bShift && !ChordValue.bControl && !ChordValue.bAlt &&
 			!ChordValue.bCommand;
+	}
+	// #9506: a stick action takes a whole stick, and only a stick action does.
+	const FAcInputActionDefinition* Definition = Find(ActionId);
+	const bool bStickAction = Definition && Definition->ValueType == EAcInputValueType::Axis2D;
+	if (bStickAction || AcGamepad::IsWholeStick(ChordValue.Key))
+	{
+		return bStickAction && AcGamepad::IsWholeStick(ChordValue.Key);
 	}
 	static const FName Look(TEXT("camera.look"));
 	const bool bLookButton = IsMouseLookButton(ChordValue.Key);

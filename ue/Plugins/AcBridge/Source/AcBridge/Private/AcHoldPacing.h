@@ -22,6 +22,8 @@ namespace AcHoldPacing
 	inline constexpr float ReferenceFramesPerSecond = 60.0f;
 	// Bounds one frame's slice under a very low limit (or an editor throttled in the background).
 	inline constexpr double MaximumBudgetScale = 8.0;
+	// How much more of a frame a covered scene's build takes.
+	inline constexpr double CoveredSceneScale = 2.0;
 
 	// How many reference frames of hold work one frame does under FrameRateLimit (t.MaxFPS, 0 = no
 	// limit): 1 with no limit or a limit at or above the reference rate, up to MaximumBudgetScale.
@@ -29,6 +31,9 @@ namespace AcHoldPacing
 	double GetBudgetScaleForFrameRateLimit(float FrameRateLimit);
 	// GetBudgetScaleForFrameRateLimit for the engine's current t.MaxFPS.
 	double GetBudgetScale();
+
+	// The scale behind character select (#9476), larger while a loading screen covers what is built (bCovered).
+	double GetSceneBudgetScale(bool bCovered);
 
 	double ScaleSeconds(double Seconds, double Scale);
 	// Never below Count, so a scale of 1 keeps a cap exactly as it was.

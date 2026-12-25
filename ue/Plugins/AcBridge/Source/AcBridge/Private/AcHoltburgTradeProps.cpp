@@ -3,6 +3,7 @@
 #include "AcDarkChamber.h"
 #include "AcDungeonAmbientChannels.h"
 #include "AcHoltburgPresentationComponent.h"
+#include "AcPrimitiveDataSlots.h"
 #include "AcTownDecorationAssets.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -40,7 +41,7 @@ void AcHoltburgTradeProps::Attach(UStaticMeshComponent& Source, uint32 ModelId, 
 			if (!Visual) { return; }
 			if (ChamberStraw > 0.f)
 			{
-				Visual->SetCustomPrimitiveDataFloat(0, ChamberStraw);
+				Visual->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::ChamberStraw, ChamberStraw);
 			}
 			// Underground it is a prop, not a retail cell shell: the shell's flat fill washes it out.
 			if (AcDungeonAmbientChannels::IsInDungeonCell(Source))

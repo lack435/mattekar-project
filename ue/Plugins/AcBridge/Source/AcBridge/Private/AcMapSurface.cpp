@@ -878,6 +878,19 @@ public:
 		return FReply::Handled();
 	}
 
+	void ReleaseHover() { bPoiHoverHeldUntilMove = false; }
+	bool IsViewMoving() const
+	{
+		const UAcMapModel* Model = Owner.IsValid() ? Owner->GetMapModel() : nullptr;
+		return bAnimatingZoom || bPendingSurfaceFlyTo || (Model && Model->GetZoomLevel() != LastTargetZoom);
+	}
+	bool GetShownView(FVector2D& OutCenter, double& OutZoom) const
+	{
+		OutCenter = CurrentCenter();
+		OutZoom = CurrentZoom();
+		return bVisualInitialized;
+	}
+
 #if WITH_EDITOR
 	FVector2D GetRightClickNormalizedForTesting() const
 	{
@@ -1259,6 +1272,24 @@ UAcMapModel* UAcMapSurface::GetMapModel() const
 void UAcMapSurface::ResetPointerGesture()
 {
 	if (MapSlate.IsValid()) MapSlate->ResetPointerGesture();
+}
+
+bool UAcMapSurface::GetShownView(FVector2D& OutCenter, double& OutZoom) const
+{
+	return MapSlate && MapSlate->GetShownView(OutCenter, OutZoom);
+}
+
+bool UAcMapSurface::IsViewMoving() const
+{
+	return MapSlate && MapSlate->IsViewMoving();
+}
+
+void UAcMapSurface::ReleaseHover()
+{
+	if (MapSlate)
+	{
+		MapSlate->ReleaseHover();
+	}
 }
 
 void UAcMapSurface::RequestContextMenu(double EastWest, double NorthSouth, const FMattekarMapPoiFeature& Under,

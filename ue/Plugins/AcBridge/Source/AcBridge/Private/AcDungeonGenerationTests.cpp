@@ -341,6 +341,66 @@ bool FAcDungeonReleaseUnusedTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcDungeonFinishNearestTest, "AcBridge.Dungeons.Generation.FinishNearest",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// Hundreds of tunnel pieces under a town finish together (#9613): each frame takes the nearest, one at least and no
+// more than its time allows. A piece no cell waits for comes last, but not for ever.
+bool FAcDungeonFinishNearestTest::RunTest(const FString&)
+{
+	UWorld* const World = UWorld::CreateWorld(EWorldType::Game, false);
+	UAcWorldStreamer* const Streamer = NewObject<UAcWorldStreamer>();
+	UAcDungeonGenerationService* const Service = NewObject<UAcDungeonGenerationService>();
+	Service->AddToRoot();
+	ON_SCOPE_EXIT { Service->Reset(); Service->RemoveFromRoot(); World->DestroyWorld(false); };
+	TUniquePtr<FAcUnsettledDungeonFamily> Owned = MakeUnique<FAcUnsettledDungeonFamily>();
+	Owned->bSettled = true;
+	Service->Initialize(*Streamer, MoveTemp(Owned));
+
+	// Records without pieces, on shells at these distances; the last two have no shell.
+	AcDungeonGeneration::FGeneratedBlock Block;
+	const double Distances[] = {9000.0, 500.0, 40000.0};
+	for (int32 Record = 0; Record < 5; ++Record)
+	{
+		const TSharedRef<FJsonObject> Empty = MakeShared<FJsonObject>();
+		Empty->SetArrayField(TEXT("pieces"), {});
+		Block.Records.Add(Empty);
+		Block.Cells.Add({0x01000100u + Record, Record, {}});
+	}
+	Service->Cache->AddBlock(0x0100, MoveTemp(Block));
+	const FVector Player(100000.0, 0.0, 0.0);
+	for (int32 Record : {2, 3, 4, 0, 1})
+	{
+		UAcDungeonGenerationService::FPending& Waiting = Service->Pending.Add(Record);
+		Waiting.bStarted = true;
+		if (Record < 3)
+		{
+			AActor* const Actor = World->SpawnActor<AActor>();
+			UStaticMeshComponent* const Shell = NewObject<UStaticMeshComponent>(Actor);
+			Actor->SetRootComponent(Shell);
+			Shell->SetWorldLocation(Player + FVector(0.0, Distances[Record], 0.0));
+			Shell->RegisterComponent();
+			Waiting.Shells.Add(Shell);
+		}
+		Service->Finished.Add({Record, {}});
+	}
+	Service->Player = Player;
+	const auto IsFinished = [Service](int32 Record) { return Service->Built.Contains(Record); };
+	Service->FinishUntil(0.0);
+	TestTrue(TEXT("a frame with no time left still finishes the nearest"), IsFinished(1) && Service->Built.Num() == 1);
+	TestFalse(TEXT("so the block is not ready"), Service->IsBuilt(0x0100));
+	Service->Finished.FindByPredicate([](const auto& Entry) { return Entry.Record == 4; })->QueuedSeconds -= 60.0;
+	Service->FinishUntil(0.0);
+	TestTrue(TEXT("one that has waited long goes first"), IsFinished(4) && Service->Built.Num() == 2);
+	Service->FinishUntil(0.0);
+	TestTrue(TEXT("then the next nearest"), IsFinished(0) && Service->Built.Num() == 3);
+	Service->FinishUntil(0.0);
+	TestTrue(TEXT("a waiting cell goes before a record none waits for"), IsFinished(2) && !IsFinished(3));
+	Service->FinishBuilt(Player, true);
+	TestTrue(TEXT("a loading hold completes the block"), Service->IsBuilt(0x0100) && Service->Finished.IsEmpty());
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcDungeonDeferredWithoutFitTest, "AcBridge.Dungeons.Generation.DeferredWithoutFit",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

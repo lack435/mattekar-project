@@ -1,6 +1,7 @@
 #include "AcFireComponent.h"
 
 #include "AcFireProfiles.h"
+#include "AcSetupLightService.h"
 #include "AcTownDecorationAssets.h"
 #include "AcWorldPick.h"
 #include "AcWorldTeardownHelpers.h"
@@ -453,8 +454,15 @@ void UAcFireComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActo
 	}
 }
 
+void UAcFireComponent::PostInitProperties()
+{
+	Super::PostInitProperties();
+	UAcSetupLightService::NoteOwnerPartsChanged();
+}
+
 void UAcFireComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
 {
+	UAcSetupLightService::NoteOwnerPartsChanged();
 	const bool bTearingDown = AcWorldTeardown::IsWorldTearingDown(GetWorld());
 	if (!bTearingDown)
 	{

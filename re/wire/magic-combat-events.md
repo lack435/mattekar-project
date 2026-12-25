@@ -74,7 +74,7 @@ terminal NUL, preserves other bytes and requires all padding bytes.
 | 0x01B2 | DefenderNotification | packed attacker name, u32 damage type, f64 damage fraction, i32 damage amount, i32 hit part, i32 critical word, u32 attack conditions | `0x55C5E2` -> `0x56D670` |
 | 0x01B3 | EvasionAttackerNotification | packed defender name | `0x55C6EB` -> `0x56D4F0` |
 | 0x01B4 | EvasionDefenderNotification | packed attacker name | `0x55C6A4` -> `0x56D370` |
-| 0x019E | PlayerDeath | packed message | `0x55C78F` -> `0x56D070` |
+| 0x019E | PlayerDeath | packed message, u32 victim ID, u32 killer ID | `0x55C78F` -> `0x56D070` |
 | 0x01AC | VictimNotification | packed message | `0x55C7A8` -> `0x56D160` |
 | 0x01AD | KillerNotification | packed message | `0x55C7C1` -> `0x56D160` |
 | 0x01C0 | QueryHealthResponse | u32 target ID, f32 health fraction | `0x6AA900` -> `0x56B2A0` |
@@ -96,6 +96,13 @@ branches ignore the packed string's unpack result. The core requires the
 whole selected layout, clears the output on wrong type or truncation and
 ignores trailing bytes.
 
+### Lines from these events
+
+- PlayerDeath (`0x56D070`) prints its message as chat type 0 unless the player is the victim or the killer, who
+  get their own notifications.
+- RemoveEnchantment (`0x569460`) prints `<spell> has expired.` as chat type 7. Vitae (spell 666) reads
+  `Vitae penalty has expired.`
+
 ### Combat feedback in the UI
 
 AttackerNotification is outgoing and DefenderNotification is incoming. The
@@ -110,7 +117,9 @@ state signals. QueryHealthResponse is a selection update.
 VictimNotification and KillerNotification carry the original sentence as
 combat prose. Only KillerNotification is outgoing. The separate
 PlayerDeath handler (`0x56D070`) can print a bystander message in general
-chat. It is not a structured hit or an evasion.
+chat. It is not a structured hit or an evasion. ACE sends it without an
+envelope to everyone near, the victim included, so only the victim ID says
+whose death it is; retail prints nothing when the player is either ID.
 
 On ACE, damaging spells can arrive as Magic text (`TextboxString` `0xF7E0`,
 chat type `0x07`) without a hit notification. The retail-backed path

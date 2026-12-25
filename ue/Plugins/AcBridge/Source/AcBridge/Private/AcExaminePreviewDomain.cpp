@@ -22,6 +22,7 @@
 #include "AcWorldTooltipDomain.h"
 #include "AcParticlePresentation.h"
 #include "AcCharacterPreviewStage.h"
+#include "AcPrimitiveDataSlots.h"
 #include "Components/PointLightComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
@@ -60,9 +61,6 @@ static constexpr double GAcExaminePreviewFlatPitch = 40.0;
 /** A pack item's stand-in stands this far above the player's feet: near enough to keep Niagara weapon effects within
  *  normal tick/cull range, while view-lighting channel isolation keeps every world light off it (#8728). */
 static constexpr double GAcExaminePreviewStandInHeight = 220.0;
-/** Custom primitive data slot 1 carries the world's exposure-scaled ambient glow (AcWorldStreamerEnvCells:
- *  ac.NightCharacterAmbient outdoors at night and ac.InteriorObjectAmbient in building interiors). */
-static constexpr int32 GAcExaminePreviewAmbientGlowCpdIndex = 1;
 
 /** How long an object with only its icon to show waits before showing it (its actor may be a frame or two away). */
 static constexpr float GAcExaminePreviewIconGraceSeconds = 0.5f;
@@ -168,11 +166,11 @@ AcExaminePreview::FScopedAmbientGlowSuppression::FScopedAmbientGlowSuppression(
 			continue;
 		}
 		const TArray<float>& Data = Component->GetCustomPrimitiveData().Data;
-		if (Data.IsValidIndex(GAcExaminePreviewAmbientGlowCpdIndex) &&
-			Data[GAcExaminePreviewAmbientGlowCpdIndex] != 0.0f)
+		if (Data.IsValidIndex(AcPrimitiveDataSlots::InteriorAmbient) &&
+			Data[AcPrimitiveDataSlots::InteriorAmbient] != 0.0f)
 		{
-			Saved.Add({Component, Data[GAcExaminePreviewAmbientGlowCpdIndex]});
-			Component->SetCustomPrimitiveDataFloat(GAcExaminePreviewAmbientGlowCpdIndex, 0.0f);
+			Saved.Add({Component, Data[AcPrimitiveDataSlots::InteriorAmbient]});
+			Component->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::InteriorAmbient, 0.0f);
 		}
 	}
 }
@@ -183,7 +181,7 @@ AcExaminePreview::FScopedAmbientGlowSuppression::~FScopedAmbientGlowSuppression(
 	{
 		if (IsValid(Entry.Component))
 		{
-			Entry.Component->SetCustomPrimitiveDataFloat(GAcExaminePreviewAmbientGlowCpdIndex, Entry.Value);
+			Entry.Component->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::InteriorAmbient, Entry.Value);
 		}
 	}
 }

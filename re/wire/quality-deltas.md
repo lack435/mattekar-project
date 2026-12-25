@@ -38,7 +38,9 @@ public:
 - Int64: 0x02B8 and 0x02B9 (`0x6AF5D0`, `0x6AFC20`).
 
 A removal shares its kind's stamp. The core erases the key from the player's
-quality table, or from the target's quality deltas. A boolean removal also
+quality table, or from the target's quality deltas. The other public description
+fields keep their last value, as in retail: the removal (`0x5590B0`) erases the quality
+and tells the listeners, and does not touch the description. A boolean removal here also
 clears the boolean's public description bit. Before #5817 the core routed none
 of the removals, nor the Float, DataID, private String or public Position
 updates. PrivateUpdateBool (0x02D1, `0x6AF880`) is in the
@@ -119,6 +121,20 @@ Integer quality 92 (Structure) updates the item's current public count,
 which the inventory uses for remaining healing-kit charges. The native
 shadow copies the accepted value when it fits the public count's unsigned
 16-bit field. Zero is a valid count.
+
+The same callback copies these integers too: 1 (item type), 4 (priority), 6 and 7
+(item and pack capacity), 9 (valid locations), 11 (maximum stack), 16
+(useability), 19 (value), 50 and 51 (ammunition type, combat use), 91 (maximum
+structure), 95 and 133 (radar colour and behaviour), 151 and 152 (hook type and
+hook item types). Key 134 (killer status) goes through
+`PublicWeenieDesc::SetPlayerKillerStatus` (`0x5AD870`), which clears flags 0x20,
+0x200000 and 0x2000000 and sets the first for status 4, the second for 0x20 and the
+third for 0x40. The data-id callback (`0x58EFB0`) copies 8 (icon), 50 (overlay), 52
+(underlay) and 44 (physics script); the instance-id callback (`0x58F050`) copies 26
+(monarch), 32 (house owner) and 44 (pet owner). The native shadow does the same.
+Integer 10 (current location) and instance ids 2 and 3 (container, wielder) are
+skipped by retail for an item the player owns or is moving; the shadow takes only
+the container, and leaves the other two to the item's own move messages.
 
 `WTimeStamper::UpdateTS` (`0x6B3CB0`) accepts the first and equal stamps.
 When the unsigned byte values differ by at most 127, it accepts the greater

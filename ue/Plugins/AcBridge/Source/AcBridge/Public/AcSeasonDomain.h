@@ -143,6 +143,7 @@ public:
 	virtual void Initialize(UAcBridgeSubsystem& Owner) override;
 	virtual void Deinitialize() override;
 	virtual void TickDomain(const FAcFrameContextV2& Ctx, float Dt) override;
+	bool DrawsCharacterScene() const override { return true; }
 
 	/**
 	 * The season whose content stands in the world (ADR 0062 section 8): a season from the frame it starts easing in
@@ -183,6 +184,8 @@ public:
 	static bool IsClimateProtectedLandblock(uint32 LandblockWord);
 	/** Rain and low sun soften Spring's fill. VerticalSun is the client's unnormalised sunlight Z. */
 	FAcSeasonLightingOverlay GetLightingOverlay(float RainIntensity = 0.0f, float VerticalSun = 1.0f) const;
+	/** The light of the places behind character select (#9476): Winter's, which they were lit in, whatever the season. */
+	FAcSeasonLightingOverlay GetCharacterSceneLighting() const;
 	/** Broadcast after every change of the effective season. */
 	FAcSeasonChanged& OnSeasonChanged() { return SeasonChanged; }
 
@@ -252,6 +255,8 @@ private:
 	void UpdatePreloads();
 	/** Write the seasonal weights to this world's MPC_AcWorld instance. */
 	void WriteMaterialDriver();
+	/** Winter's light at Weight, less of it where the player's place is sheltered. */
+	FAcSeasonLightingOverlay GetWinterLighting(float Weight) const;
 	/** Ease PlayerWinterShelter toward the shelter at the player's position. */
 	void UpdatePlayerWinterShelter(const FAcFrameContextV2& Ctx, float Dt);
 	/** Write the season weights to World's instance of Collection wherever the value it holds differs. */

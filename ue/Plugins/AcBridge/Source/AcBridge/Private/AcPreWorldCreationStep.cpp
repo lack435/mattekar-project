@@ -164,6 +164,42 @@ static void SetPreWorldChoice(AcPreWorldCreationProposal& Proposal, EAcPreWorldC
 	}
 }
 
+/** How many colours the style worn in a clothing colour field's slot has of its own; -1 where the catalog does not say. */
+static int32 PreWorldStyleColorCount(const FAcPreWorldCreationCatalogState& Catalog,
+	const AcPreWorldCreationProposal& Proposal, EAcPreWorldCreationField Field)
+{
+	uint32 Kind = 0u;
+	int32 Style = -1;
+	switch (Field)
+	{
+	case EAcPreWorldCreationField::HeadgearColor:
+		Kind = AC_PREWORLD_CREATION_OPTION_HEADGEAR_STYLE;
+		Style = Proposal.headgear_style_index;
+		break;
+	case EAcPreWorldCreationField::ShirtColor:
+		Kind = AC_PREWORLD_CREATION_OPTION_SHIRT_STYLE;
+		Style = Proposal.shirt_style_index;
+		break;
+	case EAcPreWorldCreationField::TrousersColor:
+		Kind = AC_PREWORLD_CREATION_OPTION_TROUSERS_STYLE;
+		Style = Proposal.trousers_style_index;
+		break;
+	case EAcPreWorldCreationField::FootwearColor:
+		Kind = AC_PREWORLD_CREATION_OPTION_FOOTWEAR_STYLE;
+		Style = Proposal.footwear_style_index;
+		break;
+	default:
+		return -1;
+	}
+	const FAcPreWorldCreationOptionState* Worn = Catalog.Options.FindByPredicate(
+		[Kind, Style, &Proposal](const FAcPreWorldCreationOptionState& Option)
+		{
+			return Option.Kind == Kind && static_cast<int32>(Option.NativeIndex) == Style &&
+				Option.HeritageKey == Proposal.heritage_key && Option.GenderKey == Proposal.gender_key;
+		});
+	return Worn && (Worn->Flags & AC_PREWORLD_CREATION_OPTION_FLAG_VALUE0_VALID) != 0u ? Worn->Value0 : -1;
+}
+
 /** A choice field's values in its scope, in catalog order (a headgear style's list starts with none, -1). */
 static TArray<int32> PreWorldChoiceValues(const FAcPreWorldCreationCatalogState& Catalog,
 	const AcPreWorldCreationProposal& Proposal, EAcPreWorldCreationField Field)
@@ -194,6 +230,11 @@ static TArray<int32> PreWorldChoiceValues(const FAcPreWorldCreationCatalogState&
 		{
 			Values.Add(static_cast<int32>(Option.NativeIndex));
 		}
+	}
+	// The gender lists every colour; a style may have fewer, and its index counts its own.
+	if (const int32 Count = PreWorldStyleColorCount(Catalog, Proposal, Field); Count >= 0 && Count < Values.Num())
+	{
+		Values.SetNum(Count);
 	}
 	return Values;
 }

@@ -295,7 +295,7 @@ void UAcEffectsDomain::UpdateParticleCellAdmission(const FAcFrameContextV2& Ctx)
 		ParticleCells.Reset();
 		return;
 	}
-	if (!Ctx.Reader || !Ctx.Reader->IsNative())
+	if (!Ctx.bCharacterScene && (!Ctx.Reader || !Ctx.Reader->IsNative()))
 	{
 		ParticleCells.Consume(Ctx.Frame->particle_cells, Ctx.Frame->particles.epoch,
 			Ctx.BridgeEpoch, Presentation->SourceEpoch.WorldEpoch);

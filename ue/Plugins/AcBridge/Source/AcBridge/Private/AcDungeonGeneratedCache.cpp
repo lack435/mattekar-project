@@ -1,5 +1,6 @@
 #include "AcDungeonGeneratedCache.h"
 
+#include "Async/Async.h"
 #include "Dom/JsonValue.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeRWLock.h"
@@ -116,16 +117,34 @@ bool FAcDungeonGeneratedCache::ReadRawLevels(const FJsonObject& Piece, TArray<ui
 	return true;
 }
 
+void FAcDungeonGeneratedCache::DropLevels(const TArray<const FJsonObject*>& Pieces)
+{
+	TArray<TSharedPtr<const TArray<uint8>, ESPMode::ThreadSafe>> DroppedLevels;
+	TArray<TSharedPtr<const TArray<FProcMeshSection>, ESPMode::ThreadSafe>> DroppedSections;
+	{
+		FWriteScopeLock Guard(LevelsLock);
+		for (const FJsonObject* Piece : Pieces)
+		{
+			Levels.RemoveAndCopyValue(Piece, DroppedLevels.AddDefaulted_GetRef());
+			Sections.RemoveAndCopyValue(Piece, DroppedSections.AddDefaulted_GetRef());
+		}
+	}
+	// Freeing a chamber's geometry takes milliseconds: a worker lets it go.
+	AsyncTask(ENamedThreads::AnyBackgroundThreadNormalTask,
+		[DroppedLevels = MoveTemp(DroppedLevels), DroppedSections = MoveTemp(DroppedSections)]() mutable
+	{
+		DroppedLevels.Empty();
+		DroppedSections.Empty();
+	});
+}
+
 void FAcDungeonGeneratedCache::ReleaseLevels(int32 Record)
 {
 	const FJsonObject* Object = FindRecord(Record);
 	if (!Object) { return; }
-	FWriteScopeLock Guard(LevelsLock);
-	for (const TSharedPtr<FJsonValue>& Piece : Object->GetArrayField(TEXT("pieces")))
-	{
-		Levels.Remove(Piece->AsObject().Get());
-		Sections.Remove(Piece->AsObject().Get());
-	}
+	TArray<const FJsonObject*> Pieces;
+	for (const TSharedPtr<FJsonValue>& Piece : Object->GetArrayField(TEXT("pieces"))) { Pieces.Add(Piece->AsObject().Get()); }
+	DropLevels(Pieces);
 }
 
 TArray<int32> FAcDungeonGeneratedCache::BoundRecords(uint32 Word) const
@@ -168,20 +187,21 @@ TArray<int32> FAcDungeonGeneratedCache::RemoveBlock(uint32 Word)
 			for (const TSharedPtr<FJsonValue>& Piece : Object->GetArrayField(TEXT("pieces"))) { KeptPieces.Add(Piece->AsObject().Get()); }
 		}
 	}
+	TArray<const FJsonObject*> DroppedPieces;
 	for (const int32 Record : Freed)
 	{
 		if (const FJsonObject* Object = FindRecord(Record))
 		{
-			FWriteScopeLock Guard(LevelsLock);
 			for (const TSharedPtr<FJsonValue>& Piece : Object->GetArrayField(TEXT("pieces")))
 			{
-				if (!KeptPieces.Contains(Piece->AsObject().Get()))
-				{
-					Levels.Remove(Piece->AsObject().Get());
-					Sections.Remove(Piece->AsObject().Get());
-				}
+				if (!KeptPieces.Contains(Piece->AsObject().Get())) { DroppedPieces.Add(Piece->AsObject().Get()); }
 			}
 		}
+	}
+	// By address, so before the records that own the pieces go.
+	DropLevels(DroppedPieces);
+	for (const int32 Record : Freed)
+	{
 		if (Records.IsValidIndex(Record) && Records[Record])
 		{
 			RecordIndex.Remove(Records[Record].Get());
@@ -194,13 +214,16 @@ TArray<int32> FAcDungeonGeneratedCache::RemoveBlock(uint32 Word)
 
 bool FAcDungeonGeneratedCache::ReadLevels(const FJsonObject& Piece, TArray<FProcMeshSection>& OutLevels) const
 {
+	TSharedPtr<const TArray<FProcMeshSection>, ESPMode::ThreadSafe> Built;
 	{
 		FReadScopeLock Guard(LevelsLock);
-		if (const TSharedPtr<const TArray<FProcMeshSection>, ESPMode::ThreadSafe>* Built = Sections.Find(&Piece))
-		{
-			OutLevels = **Built;
-			return !OutLevels.IsEmpty() && OutLevels.Num() <= AcDungeonGeneration::MaxLevels;
-		}
+		if (const TSharedPtr<const TArray<FProcMeshSection>, ESPMode::ThreadSafe>* Stored = Sections.Find(&Piece)) { Built = *Stored; }
+	}
+	if (Built)
+	{
+		// Copied outside the lock: the game thread waited for these copies whenever it dropped a finished record (#9613).
+		OutLevels = *Built;
+		return !OutLevels.IsEmpty() && OutLevels.Num() <= AcDungeonGeneration::MaxLevels;
 	}
 	TArray<uint8> Raw;
 	return ReadRawLevels(Piece, Raw) && AcDungeonGeneration::DecodeLevels(Raw, OutLevels);

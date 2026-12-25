@@ -31,6 +31,30 @@ The private typed observer, calls and captures are retained locally under
 `out/decal-trade-add/` in the measuring checkout. Unknown objects, foreign ownership and
 nonempty-container behavior were not qualified by this control.
 
+## Trade answers
+
+`IWorldEvents` reports what the server says about an open trade (#9569). The
+host raises each one from its game event, before the message reaches plugins:
+
+| Game event | Dispatch id | Event |
+| --- | --- | --- |
+| 0x0202 AcceptTrade | 9 | `AcceptTrade(trader)` |
+| 0x0203 DeclineTrade | 10 | `DeclineTrade(trader)` |
+| 0x0205 ResetTrade | 11 | `ResetTrade(trader)` |
+| 0x0207 TradeFailure | 12 | `FailToAddTradeItem(item, reason)` |
+| 0x0208 ClearTradeAcceptance | 13 | `FailToCompleteTrade()` |
+
+Message order in a stock session with Mag-Tools' Auto Trade Accept on:
+
+- The partner's AcceptTrade arrives, Mag-Tools sends one accept, the server
+  echoes AcceptTrade for the player, and the completed trade is a ResetTrade.
+- An item added after an accept brings AddToTrade alone, with no clear message.
+  The server drops the earlier accept: completion waits for a fresh one.
+- A completion the server refuses (an overburdened receiver) is both
+  AcceptTrade events, then ClearTradeAcceptance. Mag-Tools does not accept again.
+
+The native client did the same in all three cases, for an add from either side.
+
 ## Native route
 
 Action protocol v17 appends TradeAdd (29) after v16's buy-list actions. First

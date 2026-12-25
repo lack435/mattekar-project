@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AcGamepad.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
 
@@ -24,6 +25,8 @@ struct FAcRetailBackendTestScope
 
 	~FAcRetailBackendTestScope()
 	{
+		// A world made in this scope named the running session's backend, which would leave the pad off in later tests.
+		AcGamepad::SetSessionBackend({});
 		if (!Variable)
 		{
 			return;

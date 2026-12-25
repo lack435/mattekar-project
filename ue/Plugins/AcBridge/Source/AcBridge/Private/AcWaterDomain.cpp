@@ -14,7 +14,6 @@
 #include "AcFrameContext.h"
 #include "AcWorldStreamer.h"
 #include "MattekarRenditionSubsystem.h"
-#include "ProceduralMeshComponent.h"
 #include "Util/AcFrameMath.h"
 #include "Util/AcManifest.h"
 
@@ -47,6 +46,7 @@
 #include "UObject/SoftObjectPath.h"
 
 #include "AcWaterDomainInternal.h"
+#include "AcUploadedMeshComponent.h"
 
 namespace
 {
@@ -168,9 +168,9 @@ void UAcWaterDomain::SetWaterQuality(EAcWaterQuality InQuality)
 		{
 			continue;
 		}
-		TArray<UProceduralMeshComponent*> Components;
+		TArray<UAcUploadedMeshComponent*> Components;
 		Actor->GetComponents(Components);
-		for (UProceduralMeshComponent* Component : Components)
+		for (UAcUploadedMeshComponent* Component : Components)
 		{
 			if (UMaterialInstanceDynamic* Mid = Component
 				? Cast<UMaterialInstanceDynamic>(Component->GetMaterial(0)) : nullptr)
@@ -1067,10 +1067,10 @@ bool UAcWaterDomain::DedicatedComponentsArePresentationOnlyForTesting(uint32 Lan
 	{
 		return false;
 	}
-	TArray<UProceduralMeshComponent*> Components;
+	TArray<UAcUploadedMeshComponent*> Components;
 	Actor->GetComponents(Components);
 	if (Components.IsEmpty()) { return false; }
-	for (const UProceduralMeshComponent* Component : Components)
+	for (const UAcUploadedMeshComponent* Component : Components)
 	{
 		if (!Component || Component->GetCollisionEnabled() != ECollisionEnabled::NoCollision ||
 			Component->GetGenerateOverlapEvents() || Component->CanEverAffectNavigation())
@@ -1089,15 +1089,15 @@ double UAcWaterDomain::GetDedicatedMinWaterSectionHalfHeightForTesting(uint32 La
 	{
 		return -1.0;
 	}
-	TArray<UProceduralMeshComponent*> Components;
+	TArray<UAcUploadedMeshComponent*> Components;
 	Actor->GetComponents(Components);
 	double Smallest = -1.0;
-	for (UProceduralMeshComponent* Component : Components)
+	for (UAcUploadedMeshComponent* Component : Components)
 	{
 		// Section 0 is the water sheet; the spray section carries its own padded box.
-		if (const FProcMeshSection* Water = Component ? Component->GetProcMeshSection(0) : nullptr)
+		if (Component)
 		{
-			const double HalfHeight = Water->SectionLocalBox.GetExtent().Z;
+			const double HalfHeight = Component->GetSectionBox(0).GetExtent().Z;
 			Smallest = Smallest < 0.0 ? HalfHeight : FMath::Min(Smallest, HalfHeight);
 		}
 	}
@@ -1113,13 +1113,13 @@ bool UAcWaterDomain::DedicatedComponentsUseWaterQualityForTesting(
 	{
 		return false;
 	}
-	TArray<UProceduralMeshComponent*> Components;
+	TArray<UAcUploadedMeshComponent*> Components;
 	Actor->GetComponents(Components);
 	if (Components.IsEmpty())
 	{
 		return false;
 	}
-	for (const UProceduralMeshComponent* Component : Components)
+	for (const UAcUploadedMeshComponent* Component : Components)
 	{
 		const UMaterialInstanceDynamic* Mid = Component
 			? Cast<UMaterialInstanceDynamic>(Component->GetMaterial(0)) : nullptr;
@@ -1149,6 +1149,14 @@ void UAcWaterDomain::PumpStagingForTesting()
 	TSet<uint32> Resident;
 	CollectResidentLandblocks(Resident);
 	PumpStaging(Resident);
+}
+
+void UAcWaterDomain::WaitForStagingWorkersForTesting()
+{
+	for (const TFuture<void>& Task : WorkerTasks)
+	{
+		Task.Wait();
+	}
 }
 
 void UAcWaterDomain::ClearResolvedCandidateForTesting()
@@ -1194,9 +1202,9 @@ bool UAcWaterDomain::GetDedicatedComponentScalarForTesting(
 	{
 		return false;
 	}
-	TArray<UProceduralMeshComponent*> Components;
+	TArray<UAcUploadedMeshComponent*> Components;
 	Actor->GetComponents(Components);
-	for (const UProceduralMeshComponent* Component : Components)
+	for (const UAcUploadedMeshComponent* Component : Components)
 	{
 		const UMaterialInstanceDynamic* Mid = Component
 			? Cast<UMaterialInstanceDynamic>(Component->GetMaterial(0)) : nullptr;
@@ -1218,9 +1226,9 @@ bool UAcWaterDomain::GetDedicatedComponentVectorForTesting(
 	{
 		return false;
 	}
-	TArray<UProceduralMeshComponent*> Components;
+	TArray<UAcUploadedMeshComponent*> Components;
 	Actor->GetComponents(Components);
-	for (const UProceduralMeshComponent* Component : Components)
+	for (const UAcUploadedMeshComponent* Component : Components)
 	{
 		const UMaterialInstanceDynamic* Mid = Component
 			? Cast<UMaterialInstanceDynamic>(Component->GetMaterial(0)) : nullptr;
@@ -1352,17 +1360,14 @@ int32 UAcWaterDomain::GetDedicatedSeaTriangleCountForTesting(uint32 Landblock, b
 	{
 		return 0;
 	}
-	const TArray<TWeakObjectPtr<UProceduralMeshComponent>>& List =
+	const TArray<TWeakObjectPtr<UAcUploadedMeshComponent>>& List =
 		bFar ? (*Found)->FarComponents : (*Found)->NearComponents;
 	int32 Total = 0;
-	for (const TWeakObjectPtr<UProceduralMeshComponent>& Weak : List)
+	for (const TWeakObjectPtr<UAcUploadedMeshComponent>& Weak : List)
 	{
-		if (UProceduralMeshComponent* Component = Weak.Get())
+		if (UAcUploadedMeshComponent* Component = Weak.Get())
 		{
-			if (const FProcMeshSection* Section = Component->GetProcMeshSection(0))
-			{
-				Total += Section->ProcIndexBuffer.Num() / 3;
-			}
+			Total += Component->GetSectionTriangleCount(0);
 		}
 	}
 	return Total;
@@ -1375,7 +1380,7 @@ bool UAcWaterDomain::DoesFarSeaMaterialUseWpoForTesting(uint32 Landblock) const
 	{
 		return true;
 	}
-	UProceduralMeshComponent* Component = (*Found)->FarComponents[0].Get();
+	UAcUploadedMeshComponent* Component = (*Found)->FarComponents[0].Get();
 	UMaterialInterface* Mat = Component ? Component->GetMaterial(0) : nullptr;
 	if (!Mat)
 	{

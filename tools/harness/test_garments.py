@@ -220,6 +220,12 @@ class WearTest(unittest.TestCase):
         self.assertEqual(wear.entries_for(self.survey, robe, FEMALE, exclude_parts={3, 4}),
                          [[0, '0x01001A19'], [1, '0x01001A0D']])
 
+    def test_a_part_drawn_as_another_gfxobj_also_registers_the_tables_own(self):
+        by_wcid = {w['wcid']: w for w in WEENIES}
+        self.assertEqual(wear.cuts_for(self.survey, by_wcid[7000], FEMALE),
+                         [[[0, '0x01001808'], [9, '0x0100182D']], [[0, '0x0100123C'], [9, '0x0100123A']]])
+        self.assertEqual(len(wear.cuts_for(self.survey, by_wcid[6061], FEMALE)), 1)
+
     def test_one_payload_takes_each_wearers_cut(self):
         robe = next(w for w in WEENIES if w['wcid'] == 6061)
         lord = next(w for w in WEENIES if w['wcid'] == 5868)
@@ -243,21 +249,26 @@ class WearTest(unittest.TestCase):
                          [('skirt', 1), ('gown', 2)])
         self.assertFalse(wear.could_tie([[0, '0x01001A19']], [[0, '0x01001A16']]))
 
-    def test_piece_registers_under_the_items_texture_set(self):
+    def test_piece_registers_under_the_drawn_and_table_gfxobjs_in_the_items_texture_set(self):
         girth = next(w for w in WEENIES if w['wcid'] == 6043)
-        textures = wear.piece_textures(self.survey, girth, ALTERNATE, 0x01001808)
-        self.assertEqual(textures, {'0x05000BB0': '0x0500009B'})
-        wear.wear_piece(self.ue, self.payload, 0x01001808, textures)
+        rows = []
+        # Retail reports the drawn GfxObj, a native session the table's (#9519). A second payload takes over both keys.
+        for name in ('girth-r01', 'girth-r02'):
+            payload = Path(self.tmp.name).resolve() / name
+            payload.mkdir()
+            (payload / 'mesh.json').write_text('{}')
+            wear.wear_piece(self.ue, payload, wear.piece_for(self.survey, girth, ALTERNATE, 0x01001808))
+            rows.append([{'gfxobj': key, 'directory': payload.as_posix(), 'textures': {'0x05000BB0': '0x0500009B'}}
+                         for key in ('0x01001808', '0x0100123C')])
         catalog = json.loads((self.ue / wear.OVERRIDE).read_text())
-        self.assertEqual(catalog['pieces'], [{'gfxobj': '0x01001808', 'directory': self.payload.resolve().as_posix(),
-                                              'textures': textures}])
-        self.assertEqual(wear.clear(self.ue), [self.payload.resolve().as_posix()])
+        self.assertEqual(catalog['pieces'], rows[1])
+        self.assertEqual(set(wear.clear(self.ue)), {rows[1][0]['directory']})
         self.assertFalse((self.ue / wear.OVERRIDE).exists())
 
     def test_piece_refuses_an_item_that_does_not_draw_it(self):
         girth = next(w for w in WEENIES if w['wcid'] == 6043)
         with self.assertRaises(LookupError):
-            wear.piece_textures(self.survey, girth, FEMALE, 0x0100182D)
+            wear.piece_for(self.survey, girth, FEMALE, 0x0100182D)
 
     def test_clear_one_payload(self):
         wear.wear(self.ue, self.payload, [[[0, '0x01001A19']]])

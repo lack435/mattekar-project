@@ -39,6 +39,11 @@ py tools\run_ubt.py MattekarEditor Win64 Development ^
 `BuildSettingsVersion.Latest` to match the source engine (shared editor build products
 require identical warning-level settings).
 
+How many files include a header does not predict what an edit to it costs, because unity units
+compile together: touch it, build, and read the units and time before splitting it (#9570). New private
+`UAcWorldStreamer` state that needs no GC rooting goes in `AcWorldStreamerState.h` (about 65 s per
+edit), not `AcWorldStreamer.h` (about 151 s).
+
 ## Run the UE mirror
 
 The editor is the default for all live UE work (see [running.md](running.md)).
@@ -123,6 +128,16 @@ written.
   also gets `-UBARootDir`), serialize around UE's shared generated XmlConfig, and resolve
   a linked worktree's engine from Git's common directory. Do not invoke raw UAT/UBT, wait
   out the loop, or grant a machine-global `ProgramData` path.
+- **The editor has its own local cache server** (`Zen/Data_Mattekar` below `%LOCALAPPDATA%\UnrealEngine\Common`,
+  port 8559; `[DerivedDataCacheStores]` in `DefaultEngine.ini`). Unreal projects share `Zen/Data` by default, and an
+  engine of another version stops the running server to start its own, which froze our editor for 9-16 s (#9388). The new
+  folder starts empty and fills as it is used; all checkouts on a machine share it. **No step is needed** where the engine
+  checkout already has a filled `engine/Engine/DerivedDataCache`, which supplies what the folder lacks. Where both are
+  empty but other Unreal work has filled `Zen/Data`, `py tools\seed_zen_cache.py` can copy that (20-30 GB more disk):
+  run it before our editor's first start, as it leaves an existing `Data_Mattekar` alone, and with every Unreal editor
+  closed. Never move the cache with `[Zen.AutoLaunch] DataPath`: the engine deletes the old folder, which other
+  projects use. An extra `-ddc=(ZenLocal(Sandbox=X))` run needs `-ini:Engine:[Zen.AutoLaunch]:DesiredPort=8578` beside
+  it, or it stops the server an open editor is using.
 - **A git command that fails partway leaves a half checkout.** A rebase, merge, pull,
   switch/checkout, reset or stash push/pop that stops partway leaves changes that look
   like edits you never made; a build against it proves nothing. Two causes:
@@ -281,6 +296,16 @@ written.
     in open sky without bleeding wind motion onto foreground trees or roofs.
     Changes `DiaphragmDOF.{h,cpp}`, `DOFCommon.ush`, `VolumetricRenderTarget.{h,cpp,usf}`, and
     `DeferredShadingRenderer.cpp`: rebuild Renderer.
+  - `perf/cooling-down-tick-array` (optional) -- tick functions waiting for their `TickInterval`
+    are kept in an array instead of a linked list, whose walk cost the game thread 0.4 to 0.7 ms a
+    frame with the 1,900 to 3,400 we have waiting (#9532). Who ticks, when and in what order is
+    unchanged. If an upstream merge conflicts, taking upstream's list only costs the time back.
+    One source file, `TickTaskManager.cpp`, and its test `System.Engine.TickInterval`: rebuild Engine.
+  - `perf/vsm-static-transition-light-radius` (optional) -- when a primitive turns static in the
+    virtual shadow map cache, only lights whose radius reaches it are told, by the test already used
+    when one is added, moved or removed. Told to every light, a town that appears at once cost one 40 to 50 ms
+    frame 100 frames later (#9557). What is drawn is unchanged. One source file,
+    `VirtualShadowMapCacheManager.cpp`: rebuild Renderer.
   - `fix/editor-layout-per-project` -- a project whose `EditorPerProjectUserSettings` sets
     `[Slate] bEditorLayoutPerProject` (ours does) keeps the editor's current panel layout in
     `<project>/Saved/Config/EditorLayout.json`, first copied from the

@@ -6,7 +6,9 @@
 
 #include "AcPreWorldScreen.h"
 
+#include "AcCharacterCreateStage.h"
 #include "AcCharacterDomain.h"
+#include "AcCharacterScreenStyle.h"
 #include "AcPreWorldCreationCredits.h"
 #include "AcPreWorldCreationSkills.h"
 #include "AcPreWorldCreationStep.h"
@@ -17,6 +19,7 @@
 #include "AcUiPresentation.h"
 #include "Kit/AcUiButton.h"
 #include "Kit/AcUiCheckBox.h"
+#include "Kit/AcUiChevron.h"
 #include "Kit/AcUiKitChrome.h"
 #include "Kit/AcUiKitGlyphs.h"
 #include "Kit/AcUiListRow.h"
@@ -51,6 +54,10 @@ enum EAcPreWorldSkillColumn : int32
 	SkillColumnRaise = 5,
 	SkillColumnCount = 6,
 };
+
+/** Over the scene (#9476): a row's text, and its drawn arrows. */
+static constexpr int32 CreateSkillTextSize = 16;
+static constexpr float CreateSkillChevronHeight = 28.0f;
 
 static TArray<FAcUiListColumn> PreWorldSkillColumns()
 {
@@ -320,8 +327,8 @@ void UAcPreWorldScreen::ShowCreationSkillDetail(bool bShow)
 
 bool UAcPreWorldScreen::IsCreatorCompact() const
 {
-	if (!Domain || !Domain->GetModel() || Domain->GetModel()->GetMode() != EAcPreWorldPresentationMode::Creating ||
-		LastResponsiveAppliedSize.Y <= 1.0 || !FSlateApplication::IsInitialized())
+	if (CreateStage || !Domain || !Domain->GetModel() ||
+		Domain->GetModel()->GetMode() != EAcPreWorldPresentationMode::Creating || LastResponsiveAppliedSize.Y <= 1.0 || !FSlateApplication::IsInitialized())
 	{
 		return false;
 	}
@@ -334,7 +341,8 @@ bool UAcPreWorldScreen::IsCreatorCompact() const
 
 bool UAcPreWorldScreen::UpdateCreatorCompactLayout()
 {
-	if (!CreationSkillDetail || !CreationSkillDetailUnder || !CreationSkillDetailBeside || !Domain ||
+	// Over the scene everything has its place at every size (UAcCharacterCreateStage::Fit).
+	if (CreateStage || !CreationSkillDetail || !CreationSkillDetailUnder || !CreationSkillDetailBeside || !Domain ||
 		!Domain->GetModel())
 	{
 		return false;
@@ -420,6 +428,13 @@ UAcUiListRow* UAcPreWorldScreen::FindOrAddCreationSkillRow(int32 SkillId)
 	UOverlay* Box = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), FName(Stem + TEXT("Row")));
 	UAcUiListRow* Row = WidgetTree->ConstructWidget<UAcUiListRow>(UAcUiListRow::StaticClass(), FName(Stem));
 	Row->SetColumns(PreWorldSkillColumns());
+	if (CreateStage)
+	{
+		Row->SetFlat(true);
+		Row->SetTextSize(CreateSkillTextSize);
+		// For a skill with neither button on: the keyboard still reaches it, to read about it.
+		Row->SetShellFocusable(true);
+	}
 	Row->SetCellTone(SkillColumnLower, EAcUiTone::Muted);
 	FAcUiPayload Payload;
 	Payload.Key = TEXT("CreationSkill");
@@ -446,8 +461,18 @@ UAcUiListRow* UAcPreWorldScreen::FindOrAddCreationSkillRow(int32 SkillId)
 			FName(Stem + Suffix));
 		Button->SetShellFocusable(true);
 		Button->SetRole(EAcUiButtonRole::Compact);
+		if (CreateStage)
+		{
+			UAcUiChevron* Chevron = WidgetTree->ConstructWidget<UAcUiChevron>(UAcUiChevron::StaticClass(),
+				FName(Stem + Suffix + TEXT("Chevron")));
+			Chevron->Configure(true, CreateSkillChevronHeight);
+			Chevron->SetMarksUsable(true);
+			Chevron->SetRenderTransformAngle(Direction < 0 ? 90.0f : -90.0f);
+			Button->SetRole(EAcUiButtonRole::Icon);
+			Button->SetContent(Chevron);
+		}
 		// Down and up arrows, not the stepper's "-" and "+" (review 18: a skill steps down and up a level).
-		if (Direction < 0)
+		else if (Direction < 0)
 		{
 			AcUiKitGlyphs::SetStepDown(*Button);
 		}
@@ -487,8 +512,9 @@ UAcUiListRow* UAcPreWorldScreen::FindOrAddCreationSkillRow(int32 SkillId)
 			Cell->SetContent(Content);
 			if (USizeBoxSlot* ContentSlot = Cast<USizeBoxSlot>(Content->Slot))
 			{
-				ContentSlot->SetHorizontalAlignment(HAlign_Center);
-				ContentSlot->SetVerticalAlignment(VAlign_Center);
+				// Over the scene there is no box to aim at, so the whole cell takes the click.
+				ContentSlot->SetHorizontalAlignment(CreateStage ? HAlign_Fill : HAlign_Center);
+				ContentSlot->SetVerticalAlignment(CreateStage ? VAlign_Fill : VAlign_Center);
 			}
 		}
 		Buttons->AddChildToHorizontalBox(Cell);
@@ -591,6 +617,10 @@ void UAcPreWorldScreen::LayoutCreationSkills()
 		{
 			FocusControl(Target);
 		}
+		else if (CreateStage)
+		{
+			FocusControl(CreationSkillRows.FindRef(FocusedSkill));
+		}
 	}
 }
 
@@ -682,7 +712,11 @@ void UAcPreWorldScreen::RebuildCreationSkills()
 			}
 			Button.Key->SetIsEnabled(Button.Value);
 			// An off button lets the pointer through to its row, so a click on it still selects the skill.
-			Button.Key->SetVisibility(Button.Value ? ESlateVisibility::Visible : ESlateVisibility::HitTestInvisible);
+			// Over the scene a step that does not exist has no arrow at all.
+			const bool bExists = !CreateStage || (Button.Key == Lower ? Line.Level > 1u && !Line.bLocked
+				: Line.Level < 3u && !bRaiseUnavailable);
+			Button.Key->SetVisibility(Button.Value ? ESlateVisibility::Visible
+				: bExists ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
 		}
 		// Each button says what it does: "Train Axe", "Unspecialize Axe" (also its tooltip).
 		if (Lower)
@@ -757,7 +791,8 @@ void UAcPreWorldScreen::RefreshCreationSkillDetail()
 		}
 	}
 	CreationSkillDetailTitle->SetText(FText::FromString(Line->Name));
-	CreationSkillDetailText->SetText(FText::Join(FText::FromString(TEXT("\n")), Body));
+	const FText Words = FText::Join(FText::FromString(TEXT("\n")), Body);
+	CreationSkillDetailText->SetText(CreateStage ? FText::FromString(AcCharacterScreenStyle::TidyWords(Words.ToString())) : Words);
 	// Why a button is off: the credits, a skill that can't go higher, or the heritage's training.
 	TArray<FText> Reasons;
 	const UAcUiButton* Raise = CreationSkillRaiseButtons.FindRef(Line->SkillId);
@@ -844,6 +879,10 @@ int32 UAcPreWorldScreen::FindFocusedCreationSkill(int32& OutDirection) const
 		if (const UAcUiButton* Raise = CreationSkillRaiseButtons.FindRef(Entry.Key); Raise && Raise->HasKeyboardFocus())
 		{
 			OutDirection = 1;
+			return Entry.Key;
+		}
+		if (const UAcUiListRow* Row = CreationSkillRows.FindRef(Entry.Key); Row && Row->HasKeyboardFocus())
+		{
 			return Entry.Key;
 		}
 	}
@@ -941,4 +980,24 @@ FString UAcPreWorldScreen::DescribeCreationSkills() const
 			Raise && Raise->GetIsEnabled() ? TEXT("(on)") : TEXT("(off)")));
 	}
 	return FString::Join(Parts, TEXT(" "));
+}
+
+void UAcPreWorldScreen::GatherCreateSkillFacts(TArray<FAcCharacterCreateFact>& OutFacts) const
+{
+	const AcPreWorldCreationProposal& Draft = Domain->GetPresentedCreation();
+	ESection Section = ESection::Hidden;
+	for (const FPreWorldSkillLine& Line : GatherPreWorldSkills(*Domain))
+	{
+		if (Line.Section != ESection::Specialized && Line.Section != ESection::Trained)
+		{
+			continue;
+		}
+		if (Line.Section != Section)
+		{
+			Section = Line.Section;
+			OutFacts.Add({PreWorldSkillSectionTitle(static_cast<int32>(Section)), FText(), true});
+		}
+		OutFacts.Add({FText::FromString(Line.Name), Line.Definition ? FText::AsNumber(
+			AcPreWorldCreationSkills::SkillScore(Line.Definition, Draft, static_cast<uint32>(Line.SkillId))) : FText()});
+	}
 }

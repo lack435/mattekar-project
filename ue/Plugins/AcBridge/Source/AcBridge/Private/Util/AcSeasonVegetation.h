@@ -64,7 +64,7 @@ namespace AcSeasonVegetation
 	float OasisWinterCover(const UAcWorldStreamer& Streamer, uint32 Word, uint32 Model,
 		const FVector& Root, float Cover);
 	/**
-	 * Marks an outdoor deciduous crown (AutumnCrownIndex) or water lily (WaterLilyAutumnIndex) outside protected
+	 * Marks an outdoor deciduous crown (AutumnCrown slot) or water lily (WaterLilyAutumn slot) outside protected
 	 * climates. bOasisRoot (IsOasisDeciduous for every placement the component draws) lets an oasis tree in a
 	 * sheltered block turn too (#8578).
 	 */
@@ -78,20 +78,6 @@ namespace AcSeasonVegetation
 	 */
 	inline constexpr uint32 ShrubStonesBrush = 0x0200035F;
 	inline constexpr int32 SceneryFernStandCustomData = 3;
-
-	/** Spring variant, wetland pigment or mound climate admission, on disjoint meshes. */
-	inline constexpr int32 SpringPaletteIndex = 13;
-
-	// Eligible broadleaves and their leaf drifts. Mirrors seasonal_vegetation_material.AUTUMN_CROWN_INDEX.
-	inline constexpr int32 AutumnCrownIndex = 15;
-
-	// #8578: a water lily component outside protected climates fades in Autumn. Its own slot, so ponds never count
-	// as leaf-drift crowns (AutumnCrownIndex). Mirrors import_water_lilies.AUTUMN_INDEX.
-	inline constexpr int32 WaterLilyAutumnIndex = 17;
-
-	// M_RuntimeContentSurface also draws unrelated props and characters. Only these
-	// scenery components opt in to reading instance float 2 as a flower's root cover.
-	inline constexpr int32 GroundFlowerPrimitiveData = 11;
 
 	inline bool IsEarlyWildflower(uint32 ModelId)
 	{

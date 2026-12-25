@@ -63,6 +63,21 @@ struct TAcNativeSessionWorkerTestAccess<FAcNativeSelectionKeyTestAccessTag>
 		return Result;
 	}
 
+	/** #9506: a gamepad's target or use button, taken as Press takes a key. */
+	static EAcNativeGameplayResult PressFocus(FAcNativeSessionWorker& Worker, EAcNativeFocusAction Action)
+	{
+		const EAcNativeGameplayResult Result = Worker.RequestFocusAction(Action);
+		FAcNativeGameplayCommand Command;
+		if (Worker.GameplayCommands.Dequeue(Command))
+		{
+			if (const EAcNativeFocusAction* Focus = std::get_if<EAcNativeFocusAction>(&Command))
+			{
+				Worker.ApplyFocusAction(*Focus, 0.0);
+			}
+		}
+		return Result;
+	}
+
 	static void PlaceCorpse(FAcNativeSessionWorker& Worker, uint32 Id, float East, uint16 Instance = 0)
 	{
 		uint32 EastWord = 0;
@@ -310,6 +325,40 @@ bool FAcNativeSelectionKeyTest::RunTest(const FString& Parameters)
 	Access::SetPhase(*Worker, EAcNativeSessionPhase::Closing);
 	TestTrue(TEXT("nothing is taken once closing"),
 		Worker->RequestSelectionKey(PreviousSelection) == EAcNativeGameplayResult::Unavailable);
+	return true;
+}
+
+// #9506: the gamepad's target buttons select in world and only there. Which object each picks is
+// AcClientCoreTests/selection_cycle_test.cpp.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeFocusActionTest,
+	"Mattekar.NativeCore.Selection.GamepadTargets", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeFocusActionTest::RunTest(const FString&)
+{
+	using Access = FAcNativeSelectionKeyTestAccess;
+	constexpr uint32 Near = 0x80001201;
+	constexpr uint32 Far = 0x80001202;
+	TUniquePtr<FAcNativeSessionWorker> Worker = Access::MakeWorker();
+	TestTrue(TEXT("nothing is taken out of world"),
+		Worker->RequestFocusAction(EAcNativeFocusAction::NearestTarget) == EAcNativeGameplayResult::Unavailable);
+	Access::SetPhase(*Worker, EAcNativeSessionPhase::InWorld);
+	Access::Deliver(*Worker, {0xF746, Access::Player});
+	Access::Deliver(*Worker, {0xF7B0, Access::Player, 1, 0x13, 0, 1, 0, Access::Player, 0, 0, 0, 0, 0});
+	Access::PlaceCreature(*Worker, Access::Player, 10.0f, 0x8);
+	Access::PlaceCreature(*Worker, Near, 13.0f, 0);
+	Access::PlaceCreature(*Worker, Far, 18.0f, 0);
+	Access::PressFocus(*Worker, EAcNativeFocusAction::NearestTarget);
+	TestEqual(TEXT("nearest"), Access::Selection(*Worker), Near);
+	Access::PressFocus(*Worker, EAcNativeFocusAction::NextTarget);
+	TestEqual(TEXT("next"), Access::Selection(*Worker), Far);
+	Access::PressFocus(*Worker, EAcNativeFocusAction::PreviousTarget);
+	TestEqual(TEXT("previous"), Access::Selection(*Worker), Near);
+	Access::PressFocus(*Worker, EAcNativeFocusAction::NextLockTarget);
+	TestEqual(TEXT("next while locked on"), Access::Selection(*Worker), Far);
+	Access::PlaceCreature(*Worker, Far, 55.0f, 0);
+	Access::PressFocus(*Worker, EAcNativeFocusAction::PreviousLockTarget);
+	Access::PressFocus(*Worker, EAcNativeFocusAction::NextLockTarget);
+	TestEqual(TEXT("but none too far to stay locked on to"), Access::Selection(*Worker), Near);
 	return true;
 }
 

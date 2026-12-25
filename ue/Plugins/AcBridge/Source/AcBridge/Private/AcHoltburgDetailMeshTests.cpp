@@ -3,12 +3,17 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 #include "Async/Async.h"
+#include "AcWallReliefDepth.h"
+#include "Chaos/TriangleMeshImplicitObject.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/Material.h"
 #include "MeshDescription.h"
+#include "PhysicsEngine/BodySetup.h"
 #include "ProceduralMeshComponent.h"
 #include "StaticMeshResources.h"
 #include "UObject/Package.h"
+#include "Util/AcMeshCollision.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcHoltburgDetailMeshTest,
     "Mattekar.Rendering.HoltburgStaticDetail",
@@ -100,6 +105,35 @@ bool FAcHoltburgDetailMeshTest::RunTest(const FString& Parameters)
         }
     }
 
+    // A body cooked on a worker is the one the engine cooks from the same level.
+    const auto CreateWithBody = [&Description, &Slots](bool bWorker)
+    {
+        AcHoltburgDetailMesh::FRenderData Data = AcHoltburgDetailMesh::BuildRenderData(Description, 2);
+        if (bWorker) { Async(EAsyncExecution::ThreadPool, [&Data]() { AcHoltburgDetailMesh::CookCollision(Data, 0); }).Wait(); }
+        UStaticMesh* WithBody = AcHoltburgDetailMesh::Create(GetTransientPackage(), MoveTemp(Data), Slots);
+        AcUtil::PrepareCameraBodySetup(WithBody);
+        return WithBody->GetBodySetup();
+    };
+    UBodySetup* Cooked = CreateWithBody(true);
+    UBodySetup* Expected = CreateWithBody(false);
+    TestTrue(TEXT("a mesh with a worker's body has it at once"), Cooked->bCreatedPhysicsMeshes);
+    TestFalse(TEXT("the other still has to cook"), Expected->bCreatedPhysicsMeshes);
+    Expected->CreatePhysicsMeshes();
+    if (TestEqual(TEXT("one triangle mesh each"), Cooked->TriMeshGeometries.Num(), 1) &&
+        TestEqual(TEXT("the engine's too"), Expected->TriMeshGeometries.Num(), 1))
+    {
+        const Chaos::FTriangleMeshImplicitObject& Ours = *Cooked->TriMeshGeometries[0];
+        const Chaos::FTriangleMeshImplicitObject& Theirs = *Expected->TriMeshGeometries[0];
+        TestEqual(TEXT("the same triangles"), Ours.Elements().GetNumTriangles(), Theirs.Elements().GetNumTriangles());
+        TestEqual(TEXT("the same corners"), Ours.Particles().Size(), Theirs.Particles().Size());
+        for (int32 Face = 0; Face < Ours.Elements().GetNumTriangles(); ++Face)
+        {
+            TestTrue(TEXT("facing the same way"), Ours.GetFaceNormal(Face).Equals(Theirs.GetFaceNormal(Face)));
+            TestEqual(TEXT("with the same material"), Ours.GetMaterialIndex(Face), Theirs.GetMaterialIndex(Face));
+        }
+        TestEqual(TEXT("and for queries only"), Ours.GetDoCollide(), Theirs.GetDoCollide());
+    }
+
     // A 100 cm square over one UV unit measures 100 cm per UV, carried from the worker to the slot.
     FProcMeshSection Square;
     Square.ProcIndexBuffer = {0, 1, 2, 0, 2, 3};
@@ -124,6 +158,36 @@ bool FAcHoltburgDetailMeshTest::RunTest(const FString& Parameters)
             Measured->GetRenderData()->LODResources[0].VertexBuffers.PositionVertexBuffer.GetNumVertices(), 4u);
         TestEqual(TEXT("slot carries the measured UV density"),
             Measured->GetStaticMaterials()[0].UVChannelData.LocalUVDensities[0], 100.0f, 0.01f);
+    }
+    // A generated dungeon room keeps in RAM only the triangles that are read there (#9608).
+    const FMeshDescription* Levels[3] = {&SquareDescription, &SquareDescription, &SquareDescription};
+    const AcHoltburgDetailMesh::FRenderData Kept = AcHoltburgDetailMesh::BuildRenderData(Levels, 1);
+    UStaticMesh* Trimmed = AcHoltburgDetailMesh::Create(GetTransientPackage(),
+        AcHoltburgDetailMesh::BuildRenderData(Levels, 1, AcHoltburgDetailMesh::ECpuCopy::Shape), SquareSlots);
+    if (TestTrue(TEXT("three whole levels built"), Kept.IsValid()) && TestNotNull(TEXT("trimmed mesh created"), Trimmed))
+    {
+        for (int32 Index = 0; Index < 3; ++Index)
+        {
+            const FStaticMeshLODResources& Whole = Kept.Mesh->LODResources[Index];
+            TestTrue(TEXT("a whole level keeps everything"), Whole.IndexBuffer.GetAllowCPUAccess() &&
+                Whole.VertexBuffers.PositionVertexBuffer.GetAllowCPUAccess() &&
+                Whole.VertexBuffers.StaticMeshVertexBuffer.GetAllowCPUAccess() &&
+                Whole.VertexBuffers.ColorVertexBuffer.GetAllowCPUAccess());
+            const FStaticMeshLODResources& Level = Trimmed->GetRenderData()->LODResources[Index];
+            const bool bKept = Index != 1;
+            TestEqual(TEXT("the first and last level keep their indices"), Level.IndexBuffer.GetAllowCPUAccess(), bKept);
+            TestEqual(TEXT("and their positions"), Level.VertexBuffers.PositionVertexBuffer.GetAllowCPUAccess(), bKept);
+            TestFalse(TEXT("no level keeps its attributes"), Level.VertexBuffers.StaticMeshVertexBuffer.GetAllowCPUAccess() ||
+                Level.VertexBuffers.ColorVertexBuffer.GetAllowCPUAccess());
+        }
+        UStaticMeshComponent* Stone = NewObject<UStaticMeshComponent>();
+        Stone->SetStaticMesh(Trimmed);
+        // The square lies in X and Y, so a wall whose way out is up sees it 7 cm out.
+        FAcWallReliefDepth Relief(FTransform(FRotationMatrix::MakeFromXY(FVector::XAxisVector, FVector::ZAxisVector).ToQuat(),
+            FVector(50, 50, -7)), FVector2D(-20, -20), FVector2D(20, 20), 5.0, -10.0, 50.0);
+        Relief.Add(*Stone);
+        TestTrue(TEXT("a wall mount still reads the stone"), Relief.Read() && Relief.HasRead());
+        TestEqual(TEXT("where it stands"), Relief.GetDepth(0), 7.0, 0.01);
     }
     for (int32 Difference = 0; Difference < 3; ++Difference)
     {

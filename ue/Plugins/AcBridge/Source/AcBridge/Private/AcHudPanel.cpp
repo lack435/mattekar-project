@@ -222,13 +222,15 @@ TSharedRef<SWidget> UAcHudPanel::RebuildWidget()
 	// cannot replace the ShowHUD attribute on the inner box.
 	// #2475: the outer box is the settle box, which ticks after this panel's NativeTick (a subclass's included) and
 	// before its content is arranged, so the layout settle pass sees what this paint shows.
-	return MakeLayoutSettleBox(SNew(SBox)
+	const TSharedRef<SWidget> Gate = SNew(SBox)
 		.Visibility(TAttribute<EVisibility>::Create(
 			TAttribute<EVisibility>::FGetter::CreateUObject(
 				this, &UAcHudPanel::GetShowHudVisibility)))
 		[
 			PanelContent
-		]);
+		];
+	ShowHudBox = Gate;
+	return MakeLayoutSettleBox(Gate);
 }
 
 void UAcHudPanel::AdoptWindowFrame()
@@ -308,7 +310,7 @@ bool UAcHudPanel::IsLayoutInteractionAlwaysEnabled() const
 
 EVisibility UAcHudPanel::GetShowHudVisibility() const
 {
-	return AcHudVisibility::ForWorld(GetWorld());
+	return AcHudVisibility::ForWorld(GetWorld(), ComesInWithWorld());
 }
 
 bool UAcHudPanel::IsEffectivelyShown() const
@@ -364,6 +366,10 @@ void UAcHudPanel::NativeDestruct()
 void UAcHudPanel::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
+	if (const TSharedPtr<SWidget> Gate = ShowHudBox.Pin())
+	{
+		Gate->SetRenderOpacity(ComesInWithWorld() ? AcHudVisibility::GetShare(GetWorld()) : 1.0f);
+	}
 	ResolveHudLayoutRoot();
 	CaptureDefaultLayout();
 	// Docking places a docked window first (ADR 0046 P3), for this canvas, before the panel paints.

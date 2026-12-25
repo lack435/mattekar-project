@@ -616,7 +616,7 @@ float Lead = C.g - max(C.r, C.b);
 float Green = saturate(Lead / max(L, 1e-4) * 3.0);
 C = lerp(C, L.xxx, Green * GreenDesaturation * Strength);
 // Keep detail in dark timbers against a bright field. Fade the bounce into the midtones and leave black black.
-float Sky = step(SkyDepth, Depth.r);
+float Sky = step(SkyDepth, Depth.r) * SkyShare;
 float Bounce = Day * (1.0 - Sky) * ShadowLift / (1.0 + 16.0 * max(L, 0.0));
 C *= 1.0 + Bounce * Strength;
 float Shadow = 1.0 - smoothstep(ShadowLow, ShadowHigh, L);
@@ -733,6 +733,7 @@ static bool BuildWinterGrade()
 			  { TEXT("HighlightHigh"), Graph.Scalar(TEXT("HighlightHigh"), 40.0f) },
 			  { TEXT("HighlightTint"), Graph.Vector(TEXT("HighlightTint"), FLinearColor(0.81f, 0.76f, 0.72f)) },
 			  { TEXT("SkyDepth"), Graph.Scalar(TEXT("SkyDepth"), 1000000.0f) },
+			  { TEXT("SkyShare"), Graph.Scalar(TEXT("SkyShare"), 1.0f) },
 			  { TEXT("HorizonHeight"), Graph.Scalar(TEXT("HorizonHeight"), 0.85f) },
 			  { TEXT("HorizonAmount"), Graph.Scalar(TEXT("HorizonAmount"), 0.88f) },
 			  { TEXT("HorizonTint"), Graph.Vector(TEXT("HorizonTint"), FLinearColor(1.8f, 2.36f, 3.72f)) },

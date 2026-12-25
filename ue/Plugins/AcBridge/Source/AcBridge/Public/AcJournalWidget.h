@@ -50,6 +50,7 @@ public:
 	/** The page-list search (ui.window_search); focusing it switches to the Pages tab. */
 	virtual bool HasSearchField() const override;
 	virtual bool FocusSearchField() override;
+	virtual void DescribeForGamepad(FAcGamepadWindow& Out) override;
 	/** Select a contract (or a page) by its id, as a click on its row does. */
 	void ActivateContract(int64 ContractId);
 	void ActivatePage(int32 PageNumber);
@@ -177,6 +178,7 @@ private:
 	bool bJournalOpen = false;
 	bool bApplyingPage = false;
 	int32 ActiveTab = 0;
+	int32 PagesOpenedByGamepad = 0;
 	int64 SelectedContractId = 0;
 	/** The contract generation Abandon's question was asked under; a new one dismisses it. */
 	int64 AbandonPromptGeneration = 0;

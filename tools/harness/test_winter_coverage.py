@@ -8,8 +8,8 @@ from tools.seasons import town_dressing, winter_coverage as winter
 class WinterCoverageTests(unittest.TestCase):
     def setUp(self):
         self.model = "0x01001234"
-        self.rules = {"1234": winter.Rule("Village", 2, (-4, 4, -4, 4, 0, 7))}
-        self.source = {"model": self.model, "at": [180, 70, 10], "part": "StaticMeshComponent_2"}
+        self.rules = {"1234": winter.Rule("Village", "SM_Village", (-4, 4, -4, 4, 0, 7))}
+        self.source = {"model": self.model, "at": [180, 70, 10], "part": "SM_Village"}
         self.rows = [
             dict(town="Village", landblock="0x4040", host=self.source, mount=[x, -4, 3],
                  meshes=["/Game/Trim.SM_Trim"]) for x in (-2, 2)]
@@ -56,7 +56,7 @@ class WinterCoverageTests(unittest.TestCase):
         for block, data in self.blocks.items():
             building = data["buildings"][0]
             building["model"] = "0x01000830"
-            host = dict(model=building["model"], at=building["pos"], part="StaticMeshComponent_1")
+            host = dict(model=building["model"], at=building["pos"], part=winter.DETAIL)
             for x in (-2.64, 2.64):
                 rows.append(dict(town="Village", landblock=block, host=host, mount=[x, -5.94, 3.32],
                                  meshes=["/Game/Trim.SM_VelvetBow"]))
@@ -81,7 +81,7 @@ class WinterCoverageTests(unittest.TestCase):
 
     def test_cottage_variants_stay_with_the_building(self):
         self.rules = {"0BC3": winter.RULES["0BC3"]}
-        self.source.update(model="0x01000BC3", part="StaticMeshComponent_8")
+        self.source.update(model="0x01000BC3", part="SM_Gable_timber")
         self.blocks["0x4040"]["buildings"][0]["model"] = self.source["model"]
         self.rows = [dict(self.rows[0], town="Plateau Village", meshes=[f"/Game/Trim.SM_{name}"],
                           mount=[x, -5.34, 3.32])
@@ -111,7 +111,7 @@ class WinterCoverageTests(unittest.TestCase):
         for i, (key, name, mount) in enumerate([("1124", "SmithSwag", [-5.7, 1.76, 3.71]),
                                                 ("1130", "SmithWreath", [0, 5.74, 4.06])]):
             model = "0x0100" + key
-            host = dict(model=model, at=[12 + 24 * i, 84, 0], part="StaticMeshComponent_1")
+            host = dict(model=model, at=[12 + 24 * i, 84, 0], part="SM_"+key)
             self.rows.append(dict(town="Beach Fort", landblock="0x4040", host=host, mount=mount,
                                   meshes=[f"/Game/Trim.SM_{name}"]))
             for block in self.blocks.values():

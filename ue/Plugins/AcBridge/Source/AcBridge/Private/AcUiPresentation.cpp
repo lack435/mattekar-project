@@ -16,6 +16,8 @@ namespace
 	TOptional<EAcUiStyle> GUiStyleOverride;
 	/** The developer's saved theme while the running automation test is held on the default (InstallTestThemeHold). */
 	TOptional<EAcUiStyle> GTestHeldStyle;
+	/** The UI Scale in effect when the running automation test started. */
+	float GUiScaleBeforeTest = 1.0f;
 	FDelegateHandle TestStartHandle;
 	FDelegateHandle TestEndHandle;
 	/** The UI Scale in effect before the override, which its end puts back. */
@@ -176,8 +178,11 @@ namespace AcUiPresentation
 		// The UI tests assert the shipped theme's colours and the default layout; a developer who chose Classic must
 		// not fail them.
 		// A test that previews a theme or saves one sets its own over this; a Settings apply inside a test keeps it.
+		// A test that starts play applies the developer's saved UI Scale to the whole process, and the end of play leaves
+		// it there, so the next tests would lay out at that scale (#9577).
 		TestStartHandle = Framework.OnTestStartEvent.AddLambda([](FAutomationTestBase*)
 		{
+			GUiScaleBeforeTest = GetUiScale();
 			UMattekarPlayerSettings* Settings = UMattekarPlayerSettings::Get();
 			if (Settings->GetUiStyle() != EAcUiStyle::Mattekar)
 			{
@@ -190,6 +195,7 @@ namespace AcUiPresentation
 		});
 		TestEndHandle = Framework.OnTestEndEvent.AddLambda([](FAutomationTestBase*)
 		{
+			GetMutableDefault<UUserInterfaceSettings>()->ApplicationScale = GUiScaleBeforeTest;
 			if (GTestHeldStyle.IsSet())
 			{
 				const FSnapshot Previous = Capture();

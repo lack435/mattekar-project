@@ -36,7 +36,7 @@ AUTUMN_INCLUDE = '/Plugin/AcBridge/Private/AcAutumnCrown.ush'
 SPRING_GROWTH = 'Spring growth at tree root'
 FIR_TIP = 'Spring outer fir sprays'
 COVER_INDEX = 2
-# AcSeasonCollisionGuard::VanishPermissionPrimitiveData: 1 lets a season retire a whole placement, 0 (unset) keeps it.
+# AcPrimitiveDataSlots::SeasonVanishAllowed: 1 lets a season retire a whole placement, 0 (unset) keeps it.
 VANISH_PERMISSION_INDEX = 23
 
 # Needles classify by vertex colour (green above red) and carry baked sky visibility in UV3.x.
@@ -116,7 +116,7 @@ NORMAL_EXPOSURE = 'smoothstep(0.15,0.75,abs(normalize(Sky).z))'
 # A bare broadleaf crown (#7943). Trees go bare with the climate, not with the snow at their own root: a tree on
 # a marsh edge or a cleared yard beside winter land is still a winter tree. The weight is the season times the
 # larger of the scenery instance's root cover (HISM float 2) and a static placement's winter affinity (custom
-# primitive data 12, AcWinterCap::AffinityDataIndex, written for every outdoor static), reaching full winter from
+# primitive data 12, AcPrimitiveDataSlots::WinterAffinity, written for every outdoor static), reaching full winter from
 # 16% cover. Clamp the climate first so even a fully covered tree follows the entire toggle ease.
 # Riverbank root cover can be as low as 0.18 in a fully wintry stand.
 # Finish dropping leaves before the reduced scaffold can be selected.

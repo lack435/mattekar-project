@@ -1,7 +1,10 @@
 #include "AcNativeSessionWorker.h"
 
+#include "AcNativeCombat.h"
 #include "AcNativeDecalChannel.h"
+#include "AcNativeSpeakerMarker.h"
 #include "AcCore/AcCommunicationEvents.h"
+#include "Math/UnrealMathUtility.h"
 #include "Misc/ScopeLock.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogAcNativeServerChat, Log, All);
@@ -31,6 +34,23 @@ void FAcNativeSessionWorker::HandleGameplayText(const uint8* Data, size_t Size)
 		return;
 	}
 	ObserveTellLocked(Text);
+	// A plugin gets a rewritten line as retail printed it, not the message it came from.
+	bool bRewritten = false;
+	if (!Text.bSpeech && !Text.bChannelBroadcast && !FilterPlayerKillerDeathLocked(Text, bRewritten))
+	{
+		return;
+	}
+	if (Text.bSpeech && Text.Emote != EAcNativeEmote::Soul && Text.SpeakerId != PlayerId &&
+		AcNativeSpeakerMarker::IsGarbled(Text.SpeakerMarker, WorldState.GetQualities()))
+	{
+		AcNativeSpeakerMarker::Garble(Text, FMath::RandHelper(AcNativeSpeakerMarker::GestureCount));
+		bRewritten = true;
+	}
+	if (bRewritten)
+	{
+		PublishServerChatLocked({MoveTemp(Text)}, nullptr, 0, FPlatformTime::Seconds());
+		return;
+	}
 	FAcNativeCombatFeedback Feedback;
 	if (AcParseNativeMagicCombatFeedback(Text, Feedback))
 	{
@@ -38,6 +58,45 @@ void FAcNativeSessionWorker::HandleGameplayText(const uint8* Data, size_t Size)
 		return;
 	}
 	PublishServerChatLocked({MoveTemp(Text)}, Data, Size, FPlatformTime::Seconds());
+}
+
+// Retail's TextboxString handler (re/wire/communication-events.md, "Player killer deaths"): a server tags its
+// announcement of one player killing another. Only a player who asked to hear those sees it, without the tag.
+bool FAcNativeSessionWorker::FilterPlayerKillerDeathLocked(FAcNativeGameplayText& InOutText, bool& bOutRewritten) const
+{
+	static const TCHAR* const Tag = TEXT("[PKDe]");
+	constexpr uint32 HearPlayerKillerDeathsOptionId = 52;
+	bOutRewritten = false;
+	if (!InOutText.Text.Contains(Tag, ESearchCase::CaseSensitive))
+	{
+		return true;
+	}
+	if (!IsPlayerOptionEnabled(HearPlayerKillerDeathsOptionId))
+	{
+		return false;
+	}
+	InOutText.Text.ReplaceInline(Tag, TEXT(""), ESearchCase::CaseSensitive);
+	InOutText.Text.TrimEndInline();
+	bOutRewritten = true;
+	return !InOutText.Text.IsEmpty();
+}
+
+// Retail prints a death to everyone near except the two in it, who get their own lines (re/wire/magic-combat-events.md).
+void FAcNativeSessionWorker::ObserveNearbyDeathLocked(const AcCore::FInboundMessage& Message, double Now)
+{
+	const auto* Event = std::get_if<AcCore::FMagicCombatEvent>(&Message.Payload);
+	if (!Event || Event->Type != AcCore::EMagicCombatEventType::PlayerDeath || !Event->VictimId || !Event->KillerId ||
+		*Event->VictimId == PlayerId || *Event->KillerId == PlayerId ||
+		Phase != EAcNativeSessionPhase::InWorld || bCloseRequested.load())
+	{
+		return;
+	}
+	if (const std::string* Text = std::get_if<std::string>(&Event->Payload); Text && !Text->empty())
+	{
+		FAcNativeGameplayText Line;
+		Line.Text = AcDecodeNativeCombatNarrowText(*Text);
+		PublishServerChatLocked({MoveTemp(Line)}, nullptr, 0, Now);
+	}
 }
 
 // Only the observed server text forms the host projects through ChatBoxMessage.

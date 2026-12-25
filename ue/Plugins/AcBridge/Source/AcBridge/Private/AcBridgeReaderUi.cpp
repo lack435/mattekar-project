@@ -6,6 +6,7 @@
 #include "AcBridgeLog.h"
 #include "AcBridgeReaderHelpers.h"
 #include "AcBridgeReaderScratch.h"
+#include "AcGamepad.h"
 #include "AcLobbyDomain.h"
 #include "AcLobbyNativePlayerState.h"
 #include "AcNativePlayerState.h"
@@ -188,6 +189,11 @@ bool FAcBridgeReader::ReadActionBarChannel(uint32& InOutLastSeq, FAcActionBarSta
 		FAcActionBarState State;
 		AcCombatBar Combat{};
 		FAcNativeSpellFavorites Favorites;
+		if (bNativeSpellTabsAlways != AcGamepad::IsEnabled())
+		{
+			bNativeSpellTabsAlways = AcGamepad::IsEnabled();
+			bNativeSpellBarChanged = true;
+		}
 		uint32 Revision = bNativeSpellBarChanged ? 0u : InOutLastSeq;
 		if (!NativeLobby->ReadNativeCombatBar(Revision, State.CombatMode, Combat, Favorites))
 		{
@@ -195,7 +201,7 @@ bool FAcBridgeReader::ReadActionBarChannel(uint32& InOutLastSeq, FAcActionBarSta
 		}
 		InOutLastSeq = Revision;
 		bNativeSpellBarChanged = false;
-		if (Favorites.bReady)
+		if (Favorites.bReady || (bNativeSpellTabsAlways && Favorites.bKnown))
 		{
 			NativeSpellTabs.SetNum(AC_ACTION_BAR_TAB_COUNT);
 			for (int32 Index = 0; Index < AC_ACTION_BAR_TAB_COUNT; ++Index)

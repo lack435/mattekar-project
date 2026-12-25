@@ -29,6 +29,8 @@ public:
 	bool IsWorldPresentationDomain() const override { return true; }
 
 private:
+	/** Compiles what the shapes draw with, once, when Rynth connects: a procedural mesh does not ask for it itself. */
+	void RequestShapePipelines();
 	void Redraw(UWorld& World);
 	void ClearShapes();
 	void SendCamera(class FAcNativeSession& Session, UWorld& World);
@@ -45,4 +47,5 @@ private:
 	/** The world origin the drawn shapes were placed for: a rebase moves them. */
 	FIntVector DrawnOrigin = FIntVector::ZeroValue;
 	bool bDrawn = false;
+	bool bPipelinesRequested = false;
 };

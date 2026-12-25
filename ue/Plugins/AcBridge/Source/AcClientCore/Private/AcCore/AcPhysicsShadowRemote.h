@@ -49,6 +49,9 @@ namespace AcCore
 		std::optional<FRemoteMovementSnapshot> GetMovementSnapshot(uint32_t PlaybackGeneration,
 			bool bHasResidentPlayerCell) const;
 		uint16_t GetInstance() const { return Instance; }
+		uint16_t GetTeleportStamp() const { return Position.Timestamps.Teleport; }
+		bool IsTeleportNewerThan(uint16_t Stamp) const;
+		void ObserveTargetTeleport(const FShadowState& World, uint32_t TargetId, double Time);
 		std::optional<FRemoteMotionProbe> GetMotionProbe() const;
 		/** #7283: a placed, moving creature that is not a player, for the Modern separation; else nothing. */
 		std::optional<FSeparationBody> GetSeparationBody() const;
@@ -101,7 +104,7 @@ namespace AcCore
 		FRemoteMovementScene& Scene;
 		FObjectUpdateState Object;
 		FObjectUpdateBody Body;
-		FDatMotionTable Table;
+		const FDatMotionTable* Table = &EmptyMotionTable; // Owned by Dat.
 		FMotionSequence Sequence;
 		// #7283 option A: presentation only; never feeds the simulation, its hooks or collision.
 		FPresentationLocomotion Presentation;

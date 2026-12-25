@@ -299,6 +299,18 @@ namespace AcAssetLibraryPrivate
 
 }
 
+/** The Classic terrain array being read again after it was let go, its mips built (AcAssetLibraryTerrain.cpp). */
+struct FAcClassicTerrainArrayLoad
+{
+	struct FPayload
+	{
+		TUniquePtr<FTexturePlatformData> Data;
+		FString Error;
+	};
+	FString Path;
+	TFuture<FPayload> Result;
+};
+
 /** One off-game-thread read and validation of the Restored terrain archive (issue #1682), owned by
  *  UAcAssetLibrary: the worker fills Result, the game thread builds the array from it. */
 struct FAcRestoredTerrainArrayLoad

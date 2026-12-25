@@ -29,6 +29,8 @@ namespace AcWinterRoofSnowMesh
 		FVector3f C{ForceInit};
 		/** False: the triangle shelters and raises the field (a chimney) but never carries snow itself. */
 		bool bTakesSnow = true;
+		/** A building's bare stone, which sheds snow at a pitch where shingles and thatch still hold it (#9504). */
+		bool bStone = false;
 	};
 
 	struct FDripSite
@@ -55,6 +57,8 @@ namespace AcWinterRoofSnowMesh
 		float CellCm = 5.0f;
 		/** Cells per mesh step. */
 		int32 MeshStep = 4;
+		/** Meshes everything this many times as coarsely, narrow tops too: a slab seen from afar. */
+		int32 Coarseness = 1;
 		/** Sho gates and tiers carry snow right over their narrow, upturned fascia. */
 		bool bSweptEaves = false;
 		/** The finish shows this placement's own settled snow, so a round pole stays white without a slab. */
@@ -72,6 +76,13 @@ namespace AcWinterRoofSnowMesh
 		/** Surface normal Z below which nothing lies (about 65 degrees), and where the full slab starts. */
 		float BareSlope = 0.42f;
 		float FullSlope = 0.82f;
+		/**
+		 * The same for stone on a building with leaning walls: about 49, 37 and 28 degrees. Snow lies in patches
+		 * between the last two. From the first to the second it only laps down from the snow above.
+		 */
+		float StoneBareSlope = 0.66f;
+		float StoneThinSlope = 0.80f;
+		float StoneFullSlope = 0.88f;
 		/** The horizontal direction, in the placement's space, the prevailing wind blows from. */
 		FVector2f WindFrom{1.0f, 0.0f};
 		void SetWorldWind(const FTransform& Placement, const FVector& WindFromWorld)
@@ -114,8 +125,12 @@ namespace AcWinterRoofSnowMesh
 		int32 Triangles = 0;
 	};
 
-	/** R is depth (255 = 51 cm) or ice frost, G the rolled edge, B the ice fringe. A=0 marks deck wear in R. */
+	/**
+	 * R is depth (255 = 51 cm) or ice frost, G the rolled edge, B the ice fringe. A=0 marks deck wear in R.
+	 * B up to ThinColor is how far the snow on stone has broken up, where ThinColor is bare.
+	 */
 	inline constexpr float DepthColorScaleCm = 0.2f;
+	inline constexpr float ThinColor = 120.0f;
 
 	/** Pure; any thread. False, with an empty section, when no top holds snow. */
 	bool Build(TConstArrayView<FTriangle> Triangles, const FSettings& Settings, FProcMeshSection& OutSection,

@@ -1,6 +1,7 @@
 #include "AcExteriorLightSchedule.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "AcGroundWindow.h"
 #include "Components/PointLightComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -84,6 +85,12 @@ bool FAcExteriorLightScheduleTest::RunTest(const FString&)
 	TestTrue(TEXT("Restored follows the schedule"), IsEnabled(1));
 	TestTrue(TEXT("Remastered follows the schedule"), IsEnabled(2));
 	TestEqual(TEXT("off means lit"), CurrentLitFraction(1.0f, 0), 1.0f);
+	// A character scene's hour is before dusk, and its lamps burn all the same (#9551).
+	const AcGroundWindow::FScenePlace Place{0xDA55};
+	AcGroundWindow::SetScene(1, MakeArrayView(&Place, 1));
+	TestEqual(TEXT("a character scene's lamps are lit"), CurrentLitFraction(1.0f, 2), 1.0f);
+	AcGroundWindow::ClearScene();
+	TestTrue(TEXT("and the world's follow the schedule again"), IsEnabled(2));
 	Mode->Set(0, ECVF_SetByConsole);
 	TestFalse(TEXT("0 forces retail"), IsEnabled(2));
 	Mode->Set(1, ECVF_SetByConsole);

@@ -969,7 +969,14 @@ bool FMattekarRenditionTimeoutRetryTest::RunTest(const FString&)
 	TestTrue(TEXT("second transition starts"), Coordinator.RequestTransition(
 		FMattekarRenditionRequestVector::Uniform(EMattekarRenditionChoiceV1::Classic),
 		EMattekarRenditionCause::Rendition, 300.0, Error));
-	Coordinator.OnBeginFrame(300.0 + FMattekarRenditionP1Limits::PrepareDeadlineSeconds + 0.1);
+	const double SecondTimeout = 300.0 + FMattekarRenditionP1Limits::PrepareDeadlineSeconds + 0.1;
+	const int64 SecondGeneration = Coordinator.GetStatus().RequestedGeneration;
+	Coordinator.OnBeginFrame(SecondTimeout, /*bHoldPrepareDeadline=*/true);
+	TestEqual(TEXT("a held deadline retries nothing"),
+		Coordinator.GetStatus().RequestedGeneration, SecondGeneration);
+	Coordinator.OnBeginFrame(SecondTimeout);
+	TestTrue(TEXT("a new request's timeout is a new generation"),
+		Coordinator.GetStatus().RequestedGeneration > SecondGeneration);
 	TestTrue(TEXT("a new request's timeout retries again"),
 		Coordinator.GetStatus().State == EMattekarRenditionTransitionState::Preparing);
 	return true;

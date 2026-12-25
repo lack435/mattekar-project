@@ -106,6 +106,8 @@ public:
 	/** Expand or collapse a section as a click on its header does. */
 	void ToggleSection(FName Section);
 
+	virtual void DescribeForGamepad(FAcGamepadWindow& Out) override;
+
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;

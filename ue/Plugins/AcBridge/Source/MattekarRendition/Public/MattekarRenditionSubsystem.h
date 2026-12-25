@@ -311,7 +311,8 @@ public:
 		EMattekarRenditionCause Cause,
 		double NowSeconds,
 		FString& OutError);
-	void OnBeginFrame(double NowSeconds);
+	/** bHoldPrepareDeadline lets a prepare run past its deadline this frame. Only tests hold it. */
+	void OnBeginFrame(double NowSeconds, bool bHoldPrepareDeadline = false);
 	const FMattekarRenditionStatusSnapshot& GetStatus() const;
 	bool IsTransitionActive() const;
 	bool ParticipantHasServiceCapability(
@@ -1007,6 +1008,17 @@ public:
 	static uint64 GetDeinitializeCountForTesting();
 	static uint64 GetCleanDeinitializeCountForTesting();
 	static void ArmPackageProofForTesting();
+
+	/**
+	 * While one lives, no subsystem's prepare times out. The deadline is wall clock, so a machine that starves the
+	 * workers fails it with nothing wrong; a test about something else waits for the prepare itself. Game thread only.
+	 */
+	struct MATTEKARRENDITION_API FPrepareDeadlineHoldForTesting
+	{
+		FPrepareDeadlineHoldForTesting();
+		~FPrepareDeadlineHoldForTesting();
+		UE_NONCOPYABLE(FPrepareDeadlineHoldForTesting)
+	};
 #endif
 
 private:

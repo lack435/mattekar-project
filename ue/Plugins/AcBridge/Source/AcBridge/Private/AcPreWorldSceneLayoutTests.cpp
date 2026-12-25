@@ -1,0 +1,388 @@
+#include "AcPreWorldScreen.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "AcPreWorldScreenTestFixture.h"
+#include "AcUiKitConformance.h"
+#include "AcUiPresentation.h"
+#include "Kit/AcUiButton.h"
+#include "Kit/AcUiSoftLight.h"
+#include "AcUiSettleTestHelpers.h"
+#include "AcUiSlateTestHost.h"
+#include "AcUiTextCheck.h"
+#include "Util/AcConsoleVariableOverride.h"
+
+#include "Framework/Application/SlateApplication.h"
+#include "Misc/App.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+
+// #9476: character select over the character's scene (ac.CharacterScreens 1), with no scene drawn: the same roster,
+// guards and waits as the current screen, laid out by the stage.
+
+namespace AcPreWorldSceneLayoutTests
+{
+	using namespace AcPreWorldScreenTests;
+
+	/** The new screens on while it lives. */
+	struct FScreensOn
+	{
+		FScreensOn() { Switch.Apply(TEXT("ac.CharacterScreens"), TEXT("1")); }
+		~FScreensOn() { Switch.Restore(); }
+		FAcConsoleVariableOverride Switch;
+	};
+
+	/** Count characters who can be entered, the first selected; the last waits for deletion when bLastDeleted. */
+	void PublishMany(UAcPreWorldModel& Model, int32 Count, bool bLastDeleted = false)
+	{
+		TArray<FAcPreWorldIdentityValue> Identities;
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			Identities.Add(MakeIdentity(AldricGid + Index,
+				Index == 1 ? TEXT("Bartholomew Everwinter of Eastham") : *FString::Printf(TEXT("Aldric %c"), TEXT('A') + Index),
+				Index, bLastDeleted && Index == Count - 1));
+		}
+		FAcUiModelTestAccess::SetPreWorldRoster(Model, AC_PREWORLD_MODE_CHARACTER_LIST, Count > 0 ? AldricGid : 0u, 20u,
+			MoveTemp(Identities), false);
+	}
+
+	FSlateRect RectOf(const UAcPreWorldScreen& Screen, const TCHAR* Name)
+	{
+		const UWidget* Widget = Find<UWidget>(Screen, Name);
+		return Widget && Widget->GetCachedWidget().IsValid()
+			? Widget->GetCachedWidget()->GetPaintSpaceGeometry().GetLayoutBoundingRect() : FSlateRect();
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcPreWorldSceneLayoutRosterTest,
+	"Mattekar.UI.PreWorld.SceneLayout.Roster",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcPreWorldSceneLayoutRosterTest::RunTest(const FString&)
+{
+	using namespace AcPreWorldSceneLayoutTests;
+	ExpectNoPlayerFocus(*this);
+	FHudLayoutTestViewport Viewport;
+	{
+		UAcPreWorldScreen* Current = MakeScreen(*this, Viewport);
+		TestFalse(TEXT("switched off: the current layout"), !Current || Current->UsesSceneLayout());
+		TestNull(TEXT("with none of the stage built"), Find<UWidget>(*Current, TEXT("PreWorldSelectStage")));
+		Current->RemoveFromParent();
+	}
+	const FScreensOn On;
+	UAcPreWorldScreen* Screen = MakeScreen(*this, Viewport);
+	if (!TestTrue(TEXT("switched on: the scene layout"), Screen && Screen->UsesSceneLayout()))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { Screen->RemoveFromParent(); };
+	TestFalse(TEXT("no game yet: the wait, not the stage"), IsShown(*Screen, TEXT("PreWorldSelectStage")));
+	UAcPreWorldDomain* Domain = FAcUiModelTestAccess::MakePreWorldDomain();
+	UAcPreWorldModel& Model = *Domain->GetModel();
+	PublishRoster(Model);
+	Screen->SetPreWorldDomain(Domain);
+	TestTrue(TEXT("the roster: the stage"), IsShown(*Screen, TEXT("PreWorldSelectStage")));
+	TestEqual(TEXT("a row for each character"), ChildCount(*Screen, TEXT("PreWorldRoster")), 2);
+	TestEqual(TEXT("the slots used"), TextOf(*Screen, TEXT("PreWorldSelectListHeadingNote")), FString(TEXT("1 of 5")));
+	TestEqual(TEXT("the selected character's name"), TextOf(*Screen, TEXT("PreWorldSelectName")), FString(TEXT("Aldric")));
+	TestEqual(TEXT("one never seen here says so"), TextOf(*Screen, TEXT("PreWorldSelectDetail")),
+		FString(TEXT("Enter the world once to see them here.")));
+	TestEqual(TEXT("in the row too"), TextOf(*Screen, TEXT("PreWorldRosterRow0Status")), FString(TEXT("New to this PC")));
+	TestEqual(TEXT("a deleted one's row"), TextOf(*Screen, TEXT("PreWorldRosterRow1Status")), FString(TEXT("Deleted")));
+	TestFalse(TEXT("one to choose from: no arrows"), IsShown(*Screen, TEXT("PreWorldNext")));
+	const UAcUiButton* Enter = Find<UAcUiButton>(*Screen, TEXT("PreWorldEnter"));
+	TestTrue(TEXT("Enter World is the one that is lit"), Enter && Enter->IsLuminous());
+	{
+		const FColor Ground = AcUiSoftLight::PlateInk().ToFColor(true);
+		FAcConsoleVariableOverride Style;
+		Style.Apply(TEXT("ac.Ui.Style"), TEXT("0"));
+		const auto InkNow = [Enter]() { return Enter->GetStyle().NormalForeground.GetSpecifiedColor().ToFColor(true); };
+		TestEqual(TEXT("dark words on its gold"), InkNow(), Ground);
+		const TOptional<bool> Prior = AcUiPresentation::GetHighContrastOverride();
+		AcUiPresentation::SetHighContrastOverride(true);
+		TestNotEqual(TEXT("High Contrast keeps the kit's plate and label"), InkNow(), Ground);
+		AcUiPresentation::SetHighContrastOverride(Prior);
+		Style.Restore();
+	}
+	TestFalse(TEXT("nothing to report"), IsShown(*Screen, TEXT("PreWorldSelectStatus")));
+
+	Click(*Screen, TEXT("PreWorldDelete"));
+	TestTrue(TEXT("Delete asks"), IsShown(*Screen, TEXT("PreWorldDeleteName")));
+	TestFalse(TEXT("and wants the name first"), IsEnabled(*Screen, TEXT("PreWorldConfirmDelete")));
+	TestTrue(TEXT("in place of the name and Enter World"), IsShown(*Screen, TEXT("PreWorldSelectQuestion")) &&
+		!IsShown(*Screen, TEXT("PreWorldSelectNameRow")) && !IsShown(*Screen, TEXT("PreWorldSelectEnterSlot")));
+	const auto ListTakesClicks = [Screen]()
+	{
+		return Find<UWidget>(*Screen, TEXT("PreWorldSelectList"))->GetVisibility() == ESlateVisibility::SelfHitTestInvisible;
+	};
+	TestFalse(TEXT("the list beside it cannot choose another meanwhile"), ListTakesClicks());
+	Click(*Screen, TEXT("PreWorldCancelDelete"));
+	TestTrue(TEXT("Cancel brings them back"), !IsShown(*Screen, TEXT("PreWorldSelectQuestion")) &&
+		IsShown(*Screen, TEXT("PreWorldSelectNameRow")) && IsShown(*Screen, TEXT("PreWorldSelectEnterSlot")) &&
+		ListTakesClicks());
+
+	FAcUiModelTestAccess::SetPreWorldOperation(Model, EAcPreWorldOperationStatus::Rejected, TEXT("That name is taken."));
+	PublishRoster(Model);
+	TestEqual(TEXT("a refusal shows over Enter World"), TextOf(*Screen, TEXT("PreWorldSelectStatus")),
+		FString(TEXT("That name is taken.")));
+	TestTrue(TEXT("in sight"), IsShown(*Screen, TEXT("PreWorldSelectStatus")));
+	FAcUiModelTestAccess::SetPreWorldOperation(Model, EAcPreWorldOperationStatus::Idle, FString());
+
+	PublishMany(Model, 0);
+	TestFalse(TEXT("an empty account: nobody to enter"), IsShown(*Screen, TEXT("PreWorldSelectEnterSlot")));
+	TestTrue(TEXT("Create is offered"), IsShown(*Screen, TEXT("PreWorldCreate")));
+	OpenCreation(Model);
+	TestFalse(TEXT("the creator covers the stage"), IsShown(*Screen, TEXT("PreWorldSelectStage")));
+	PublishRoster(Model);
+	TestTrue(TEXT("which comes back"), IsShown(*Screen, TEXT("PreWorldSelectStage")));
+	FAcUiModelTestAccess::SetPreWorldOperation(Model, EAcPreWorldOperationStatus::Pending, TEXT("Entering the world..."));
+	PublishRoster(Model, AC_PREWORLD_MODE_ENTERING);
+	TestTrue(TEXT("entering with no scene to look at: the wait"), !IsShown(*Screen, TEXT("PreWorldSelectStage")) &&
+		IsShown(*Screen, TEXT("PreWorldBrandStatus")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcPreWorldSceneLayoutKeyboardTest,
+	"Mattekar.UI.PreWorld.SceneLayout.Keyboard",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcPreWorldSceneLayoutKeyboardTest::RunTest(const FString&)
+{
+	using namespace AcPreWorldSceneLayoutTests;
+	if (!FSlateApplication::IsInitialized())
+	{
+		AddWarning(TEXT("No Slate application: the key checks are skipped"));
+		return true;
+	}
+	ExpectNoPlayerFocus(*this);
+	const FScreensOn On;
+	FHudLayoutTestViewport Viewport;
+	UAcPreWorldScreen* Screen = CreateWidget<UAcPreWorldScreen>(Viewport.World, UAcPreWorldScreen::StaticClass());
+	if (!TestNotNull(TEXT("the pre-world screen is created"), Screen))
+	{
+		return false;
+	}
+	FAcPreWorldScreenTestAccess::Initialize(*Screen);
+	FAcUiSlateTestHost Host(Screen->TakeWidget(), FVector2D(1920.0, 1080.0));
+	ON_SCOPE_EXIT { static_cast<UWidget*>(Screen)->ReleaseSlateResources(true); };
+	UAcPreWorldDomain* Domain = FAcUiModelTestAccess::MakePreWorldDomain();
+	UAcPreWorldModel& Model = *Domain->GetModel();
+	PublishRoster(Model);
+	Screen->SetPreWorldDomain(Domain);
+	if (UWidget* Row = Find<UWidget>(*Screen, TEXT("PreWorldRosterRow0")))
+	{
+		Row->SetKeyboardFocus();
+	}
+	const auto Expect = [this, Screen](const TCHAR* What, const FKey& Key, const TCHAR* Focused)
+	{
+		FAcUiSlateTestHost::PressKey(Key, FModifierKeysState());
+		TestEqual(What, Screen->GetFocusedControlName(), FString(Focused));
+	};
+	Expect(TEXT("Down past the usable rows: Create"), EKeys::Down, TEXT("PreWorldCreate"));
+	Expect(TEXT("Down: Delete"), EKeys::Down, TEXT("PreWorldDelete"));
+	Expect(TEXT("Up"), EKeys::Up, TEXT("PreWorldCreate"));
+	Expect(TEXT("Up: the selected character"), EKeys::Up, TEXT("PreWorldRosterRow0"));
+	Expect(TEXT("Left: Enter World"), EKeys::Left, TEXT("PreWorldEnter"));
+	Expect(TEXT("Left: the nearest quiet action"), EKeys::Left, TEXT("PreWorldQuit"));
+	Expect(TEXT("Right: back to Enter World"), EKeys::Right, TEXT("PreWorldEnter"));
+	Expect(TEXT("a pad goes the same way"), EKeys::Gamepad_DPad_Right, TEXT("PreWorldRosterRow0"));
+
+	// The focus edge follows the keyboard, not a click: also when a refresh gives a row its focus back.
+	const UAcPreWorldRosterButton* Row = Find<UAcPreWorldRosterButton>(*Screen, TEXT("PreWorldRosterRow0"));
+	const auto Refocus = [&]()
+	{
+		FSlateApplication::Get().ClearKeyboardFocus();
+		FAcPreWorldScreenTestAccess::Refresh(*Screen);
+	};
+	Refocus();
+	TestTrue(TEXT("after a key the row's focus shows"), Row && Row->HasKeyboardFocus() && Row->IsShowingFocusEdge());
+	FAcPreWorldScreenTestAccess::PressScene(*Screen);
+	Refocus();
+	TestTrue(TEXT("after a click it does not"), Row && Row->HasKeyboardFocus() && !Row->IsShowingFocusEdge());
+	// And on the row that already has the focus, which gets no focus event for either.
+	FAcUiSlateTestHost::PressKey(EKeys::LeftShift);
+	TestTrue(TEXT("a key on the focused row shows it"), Row && Row->HasKeyboardFocus() && Row->IsShowingFocusEdge());
+	FAcPreWorldScreenTestAccess::PressScene(*Screen);
+	TestTrue(TEXT("a click on it takes it away"), Row && Row->HasKeyboardFocus() && !Row->IsShowingFocusEdge());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcPreWorldSceneLayoutFitTest,
+	"Mattekar.UI.PreWorld.SceneLayout.Fit",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcPreWorldSceneLayoutFitTest::RunTest(const FString&)
+{
+	using namespace AcPreWorldSceneLayoutTests;
+	if (!FApp::CanEverRender())
+	{
+		AddWarning(TEXT("No renderer: the painted checks are skipped"));
+		return true;
+	}
+	ExpectNoPlayerFocus(*this);
+	const FScreensOn On;
+	const TOptional<float> PriorTextScale = AcUiPresentation::GetTextScaleOverride();
+	ON_SCOPE_EXIT { AcUiPresentation::SetTextScaleOverride(PriorTextScale); };
+	struct FCase
+	{
+		const TCHAR* Name;
+		FIntPoint Pixels;
+		float Scale;
+		float TextScale;
+	};
+	const FCase Cases[] = {
+		{TEXT("1920x1080"), FIntPoint(1920, 1080), 1.0f, 1.0f},
+		{TEXT("3440x1440"), FIntPoint(3440, 1440), 1.333f, 1.0f},
+		{TEXT("1080p at UI Scale 1.5"), FIntPoint(1920, 1080), 1.5f, 1.0f},
+		{TEXT("1280x720, UI Scale 1.25, Text Scale 1.5"), FIntPoint(1280, 720), 1.25f, 1.5f},
+	};
+	for (const FCase& Case : Cases)
+	{
+		AcUiPresentation::SetTextScaleOverride(Case.TextScale);
+		FHudLayoutTestViewport Viewport;
+		UAcPreWorldScreen* Screen = MakeScreen(*this, Viewport);
+		if (!Screen)
+		{
+			return false;
+		}
+		ON_SCOPE_EXIT { Screen->RemoveFromParent(); };
+		UAcPreWorldDomain* Domain = FAcUiModelTestAccess::MakePreWorldDomain();
+		UAcPreWorldModel& Model = *Domain->GetModel();
+		PublishMany(Model, 2);
+		Screen->SetPreWorldDomain(Domain);
+		FFramePainter Painter(Case.Pixels);
+		Painter.Scale = Case.Scale;
+		TArray<FColor> Pixels;
+		const auto Paint = [&]()
+		{
+			Pixels.Reset();
+			Painter.Paint(Viewport, Pixels);
+		};
+		const FString Prefix = FString(Case.Name) + TEXT(": ");
+		// Centre: what stands under the figure, Enter World or the question in its place.
+		const auto CheckPlaces = [&](const TCHAR* When, const TCHAR* Centre = TEXT("PreWorldEnter"))
+		{
+			const FSlateRect List = RectOf(*Screen, TEXT("PreWorldSelectList"));
+			const FSlateRect Create = RectOf(*Screen, TEXT("PreWorldCreate"));
+			const FSlateRect Under = RectOf(*Screen, Centre);
+			const FSlateRect Quiet = RectOf(*Screen, TEXT("PreWorldSelectQuietActions"));
+			const FSlateRect View(0.0f, 0.0f, Case.Pixels.X + 0.5f, Case.Pixels.Y + 0.5f);
+			for (const TPair<const TCHAR*, FSlateRect>& Part : {TPair<const TCHAR*, FSlateRect>(TEXT("the list"), List),
+				TPair<const TCHAR*, FSlateRect>(TEXT("Create"), Create), TPair<const TCHAR*, FSlateRect>(Centre, Under),
+				TPair<const TCHAR*, FSlateRect>(TEXT("the quiet actions"), Quiet)})
+			{
+				TestTrue(FString::Printf(TEXT("%s%s: %s is laid out within the view (%s)"), *Prefix, When, Part.Key,
+					*Part.Value.ToString()), Part.Value.GetSize().X > 1.0f && FSlateRect::IsRectangleContained(View, Part.Value));
+			}
+			TestTrue(FString::Printf(TEXT("%s%s: %s is clear of the quiet actions"), *Prefix, When, Centre),
+				!FSlateRect::DoRectanglesIntersect(Under, Quiet));
+			TestTrue(FString::Printf(TEXT("%s%s: and of the list"), *Prefix, When),
+				!FSlateRect::DoRectanglesIntersect(Under, List));
+			TestTrue(FString::Printf(TEXT("%s%s: Create is in the list's panel"), *Prefix, When),
+				FSlateRect::IsRectangleContained(List, Create));
+		};
+		TArray<AcUiSettleTests::FStep> Steps;
+		Steps.Add({Prefix + TEXT("two characters"), []() {}});
+		Steps.Add({Prefix + TEXT("twenty, the last deleted"), [&]()
+		{
+			CheckPlaces(TEXT("two"));
+			PublishMany(Model, 20, true);
+		}});
+		Steps.Add({Prefix + TEXT("the delete prompt"), [&]()
+		{
+			CheckPlaces(TEXT("twenty"));
+			Click(*Screen, TEXT("PreWorldDelete"));
+		}});
+		Steps.Add({Prefix + TEXT("the prompt cancelled"), [&]()
+		{
+			CheckPlaces(TEXT("the delete prompt"), TEXT("PreWorldDeleteConfirmation"));
+			const FSlateRect Name = RectOf(*Screen, TEXT("PreWorldDeleteName"));
+			TestEqual(Prefix + TEXT("Delete starts where the name field does"),
+				RectOf(*Screen, TEXT("PreWorldConfirmDelete")).Left, Name.Left, 1.0f);
+			TestEqual(Prefix + TEXT("and Cancel ends where it does"),
+				RectOf(*Screen, TEXT("PreWorldCancelDelete")).Right, Name.Right, 1.0f);
+			Click(*Screen, TEXT("PreWorldCancelDelete"));
+		}});
+		Steps.Add({Prefix + TEXT("the creator"), [&]() { OpenCreation(Model); }});
+		Steps.Add({Prefix + TEXT("back"), [&]()
+		{
+			TestEqual(Prefix + TEXT("Next is as tall as Cancel"), RectOf(*Screen, TEXT("CreationNext")).GetSize().Y,
+				RectOf(*Screen, TEXT("CreationCancel")).GetSize().Y, 1.0f);
+			PublishMany(Model, 2);
+		}});
+		AcUiSettleTests::CheckSteps(*this, *Screen, Paint, Steps);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcPreWorldSceneLayoutCheckTest,
+	"Mattekar.UI.PreWorld.SceneLayout.KitAndText",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcPreWorldSceneLayoutCheckTest::RunTest(const FString&)
+{
+	using namespace AcPreWorldSceneLayoutTests;
+	if (!FApp::CanEverRender())
+	{
+		AddWarning(TEXT("No renderer: the rendered text checks are skipped"));
+		return true;
+	}
+	ExpectNoPlayerFocus(*this);
+	const FScreensOn On;
+	FHudLayoutTestViewport Viewport;
+	UAcPreWorldScreen* Screen = MakeScreen(*this, Viewport);
+	if (!Screen)
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { Screen->RemoveFromParent(); };
+	UAcPreWorldDomain* Domain = FAcUiModelTestAccess::MakePreWorldDomain();
+	PublishMany(*Domain->GetModel(), 3, true);
+	Screen->SetPreWorldDomain(Domain);
+	FFramePainter Painter(FIntPoint(1920, 1080));
+	const auto Check = [&](const TCHAR* When)
+	{
+		TArray<FColor> Pixels;
+		for (int32 Paint = 0; Paint < 3; ++Paint)
+		{
+			Painter.Paint(Viewport, Pixels);
+		}
+		TArray<AcUiKitConformance::FFinding> Findings;
+		AcUiKitConformance::Check(*Screen, Findings);
+		for (const AcUiKitConformance::FFinding& Finding : Findings)
+		{
+			if (Finding.Rule != FName(TEXT("engine_class")))
+			{
+				AddError(FString::Printf(TEXT("%s: %s: %s"), When, *Finding.Widget, *Finding.Rule.ToString()));
+			}
+		}
+		TArray<FAcUiTextRun> Runs;
+		bool bTruncated = false;
+		if (const TSharedPtr<SWidget> Slate = Screen->GetCachedWidget())
+		{
+			AcUiTextCheck::CollectSlateRuns(*Slate, FVector2D::ZeroVector, Runs, bTruncated);
+		}
+		bool bSawName = false;
+		for (const FAcUiTextRun& Run : Runs)
+		{
+			bSawName |= Run.Text == TEXT("Aldric A");
+			for (const FAcUiTextFinding& Finding : Run.Findings)
+			{
+				AddError(FString::Printf(TEXT("%s: '%s' is flagged %s ('%s')"), When, *Run.Text, *Finding.Rule.ToString(),
+					*Finding.Match));
+			}
+			// A long name ends in an ellipsis in the list; the selected one is whole under the figure.
+			if (!Run.Text.StartsWith(TEXT("Bartholomew")))
+			{
+				TestEqual(FString::Printf(TEXT("%s: '%s' is not cut off"), When, *Run.Text), Run.OverflowPx, 0);
+			}
+		}
+		TestTrue(FString::Printf(TEXT("%s: the check read the roster (%d runs)"), When, Runs.Num()), bSawName);
+	};
+	Check(TEXT("select"));
+	Click(*Screen, TEXT("PreWorldDelete"));
+	Check(TEXT("the delete prompt"));
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

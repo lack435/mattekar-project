@@ -2,6 +2,7 @@
 
 #include "AcLobbyScreen.h"
 
+#include "AcCharacterScreenStyle.h"
 #include "AcPreWorldArt.h"
 #include "AcPreWorldScreenInternal.h"
 #include "AcTextStyle.h"
@@ -203,6 +204,7 @@ void UAcLobbyScreen::BuildLayout()
 	BuildServersPage();
 	BuildAccountsPage();
 	BuildFooter(*Root);
+	DressForScene();
 	PaintCodexSurfaces();
 	AcTextStyle::OnPresentationRefresh().AddWeakLambda(this, [this]() { PaintCodexSurfaces(); });
 }
@@ -360,6 +362,10 @@ void UAcLobbyScreen::PaintCodexSurfaces()
 		AlignBrowseHeader();
 	}
 	ApplyRuleTheme();
+	if (Stage)
+	{
+		PaintStagePanels();
+	}
 }
 
 UBorder* UAcLobbyScreen::MakeLobbyRule(FName Name)
@@ -393,6 +399,14 @@ void UAcLobbyScreen::ApplyRuleTheme()
 
 bool UAcLobbyScreen::ApplyScrollBarTheme()
 {
+	if (Stage)
+	{
+		for (UScrollBox* Scroll : LobbyScrolls)
+		{
+			AcCharacterScreenStyle::StyleScroll(*Scroll);
+		}
+		return false;
+	}
 	bool bAnySkinned = false;
 	for (UScrollBox* Scroll : LobbyScrolls)
 	{
@@ -502,6 +516,7 @@ void UAcLobbyScreen::BuildPlayPage()
 	LobbyScrolls.Add(PlayOptionsScroll);
 
 	PlayAccount = WidgetTree->ConstructWidget<UAcUiDropdown>(UAcUiDropdown::StaticClass(), TEXT("LobbyPlayAccount"));
+	PlayAccount->SetShellFocusable(true);
 	PlayAccount->SetAccessibleLabel(NSLOCTEXT("MattekarLobby", "PlayAccountLabel", "Account"));
 	PlayAccount->OnDropdownKeyChanged().AddUObject(this, &UAcLobbyScreen::HandleAccountChosen);
 	AcLobbyAddLabeled(*WidgetTree, *PlayOptionsBox, TEXT("LobbyPlayAccountCaption"),
@@ -636,6 +651,7 @@ void UAcLobbyScreen::BuildServersPage()
 	AcLobbyAddLabeled(*WidgetTree, *Right, TEXT("LobbyServerPortCaption"),
 		NSLOCTEXT("MattekarLobby", "ServerPortCaption", "Port"), *ServerPortField);
 	ServerEmulator = WidgetTree->ConstructWidget<UAcUiDropdown>(UAcUiDropdown::StaticClass(), TEXT("LobbyServerEmulator"));
+	ServerEmulator->SetShellFocusable(true);
 	ServerEmulator->SetOptions({
 		{TEXT("ACE"), NSLOCTEXT("MattekarLobby", "EmulatorAce", "ACE")},
 		{TEXT("GDLE"), NSLOCTEXT("MattekarLobby", "EmulatorGdle", "GDLE")}});
@@ -644,6 +660,7 @@ void UAcLobbyScreen::BuildServersPage()
 		NSLOCTEXT("MattekarLobby", "ServerEmulatorCaption", "Server Software"), *ServerEmulator);
 	ServerDataFolderRow = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("LobbyServerDataFolderRow"));
 	ServerDataFolder = WidgetTree->ConstructWidget<UAcUiDropdown>(UAcUiDropdown::StaticClass(), TEXT("LobbyServerDataFolder"));
+	ServerDataFolder->SetShellFocusable(true);
 	const FText DataFolderLabel = NSLOCTEXT("MattekarLobby", "ServerDataFolderLabel", "Game Data Folder");
 	ServerDataFolder->SetAccessibleLabel(DataFolderLabel);
 	AcLobbyAddLabeled(*WidgetTree, *ServerDataFolderRow, TEXT("LobbyServerDataFolderCaption"), DataFolderLabel, *ServerDataFolder);
@@ -663,6 +680,7 @@ void UAcLobbyScreen::BuildServersPage()
 	ServerRemoveButton->OnClicked.AddUniqueDynamic(this, &UAcLobbyScreen::HandleRemoveServer);
 	ServerRemovePrompt = WidgetTree->ConstructWidget<UAcUiConfirmation>(UAcUiConfirmation::StaticClass(),
 		TEXT("LobbyServerRemovePrompt"));
+	ServerRemovePrompt->SetPadFocusable(true);
 	ServerRemovePrompt->SetCancelLabel(NSLOCTEXT("MattekarLobby", "Keep", "Keep"));
 	ServerRemovePrompt->OnPayloadConfirmed().AddUObject(this, &UAcLobbyScreen::HandleRemoveServerConfirmed);
 	UHorizontalBox* Actions = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(),
@@ -716,6 +734,7 @@ void UAcLobbyScreen::BuildAccountsPage()
 	AccountRemoveButton->OnClicked.AddUniqueDynamic(this, &UAcLobbyScreen::HandleRemoveAccount);
 	AccountRemovePrompt = WidgetTree->ConstructWidget<UAcUiConfirmation>(UAcUiConfirmation::StaticClass(),
 		TEXT("LobbyAccountRemovePrompt"));
+	AccountRemovePrompt->SetPadFocusable(true);
 	AccountRemovePrompt->SetCancelLabel(NSLOCTEXT("MattekarLobby", "Keep", "Keep"));
 	AccountRemovePrompt->OnPayloadConfirmed().AddUObject(this, &UAcLobbyScreen::HandleRemoveAccountConfirmed);
 	UHorizontalBox* Actions = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(),

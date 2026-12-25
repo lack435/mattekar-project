@@ -258,6 +258,10 @@ namespace AcSettingsWidgetPrivate
 		{
 			return NSLOCTEXT("MattekarSettings", "CategoryControls", "Controls");
 		}
+		if (CategoryId == TEXT("Gamepad"))
+		{
+			return NSLOCTEXT("MattekarSettings", "CategoryGamepad", "Gamepad");
+		}
 		if (CategoryId == TEXT("Accessibility"))
 		{
 			return NSLOCTEXT("MattekarSettings", "CategoryAccessibility", "Accessibility");
@@ -271,6 +275,11 @@ namespace AcSettingsWidgetPrivate
 			return NSLOCTEXT("MattekarSettings", "CategoryGameplay", "Gameplay");
 		}
 		return NSLOCTEXT("MattekarSettings", "CategoryInterface", "Interface");
+	}
+
+	FText AcuiOnlyText()
+	{
+		return NSLOCTEXT("MattekarSettings", "AcuiOnly", "Only with the ACUI theme");
 	}
 
 	FText OnOffText(bool bValue)
@@ -339,6 +348,11 @@ namespace AcSettingsWidgetPrivate
 		return Slot == EAcInputBindingSlot::Secondary
 			? NSLOCTEXT("MattekarSettings", "SlotSecondary", "secondary")
 			: NSLOCTEXT("MattekarSettings", "SlotPrimary", "primary");
+	}
+
+	FText ChordText(const FAcInputChord& Chord, bool bGamepadPage)
+	{
+		return FText::FromString(bGamepadPage ? Chord.ToShortDisplayString() : Chord.ToDisplayString());
 	}
 
 	bool IsCertificationWidgetRendered(const UWidget* Widget)

@@ -3,6 +3,7 @@
 // size ceiling; behavior is unchanged apart from the shared cached realized set.
 
 #include "AcBiomeDressingDomain.h"
+#include "AcGroundWindow.h"
 #include "AcVolcanicWallDressing.h"
 #include "AcWorldStreamer.h"
 
@@ -32,18 +33,14 @@ void UAcBiomeDressingDomain::CollectResidentLandblocks(TSet<uint32>& OutLandbloc
 void UAcBiomeDressingDomain::FilterResidentLandblocksToBiomeRadius(
 	TSet<uint32>& Resident, uint32 PlayerLandblock, int32 Radius) const
 {
-	const int32 PlayerX = static_cast<int32>((PlayerLandblock >> 8) & 0xFFu);
-	const int32 PlayerY = static_cast<int32>(PlayerLandblock & 0xFFu);
 	TArray<uint32> OutsideBiomeRadius;
 	for (uint32 Landblock : Resident)
 	{
-		const int32 DeltaX = FMath::Abs(
-			static_cast<int32>((Landblock >> 8) & 0xFFu) - PlayerX);
-		const int32 DeltaY = FMath::Abs(
-			static_cast<int32>(Landblock & 0xFFu) - PlayerY);
 		const int32 EffectiveRadius = bRemasteredOnlyAdmitted && AcVolcanicWall::IsCalderaBlock(Landblock)
 			? FMath::Max(Radius, 5) : Radius;
-		if (DeltaX > EffectiveRadius || DeltaY > EffectiveRadius)
+		// Every place of a character scene keeps its cover, so the next town is dressed when it is shown (#9476).
+		if (!AcGroundWindow::IsNear(Landblock, PlayerLandblock, EffectiveRadius) ||
+			!AcGroundWindow::WantsPlacements(Landblock))
 		{
 			OutsideBiomeRadius.Add(Landblock);
 		}
@@ -52,4 +49,20 @@ void UAcBiomeDressingDomain::FilterResidentLandblocksToBiomeRadius(
 	{
 		Resident.Remove(Landblock);
 	}
+}
+
+bool UAcBiomeDressingDomain::IsSettled() const
+{
+	if (bRegionalWaits || (bWorldTiersLoading && !WantedLandblocks.IsEmpty()))
+	{
+		return false;
+	}
+	for (const uint32 Landblock : WantedLandblocks)
+	{
+		if (!IsBlockDressingSettled(Landblock))
+		{
+			return false;
+		}
+	}
+	return true;
 }

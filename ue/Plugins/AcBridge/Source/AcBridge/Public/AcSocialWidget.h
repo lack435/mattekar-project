@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "AcEscapeDismissable.h"
+#include "AcGamepadWindow.h"
 #include "AcHudPanel.h"
 #include "AcUiModel.h"
 #include "Kit/AcUiKitTypes.h"
@@ -49,6 +50,8 @@ public:
 	void SetSocialOpen(bool bOpen);
 	bool IsSocialOpen() const { return bSocialOpen; }
 	virtual bool DismissForEscape() override;
+	virtual void DescribeForGamepad(FAcGamepadWindow& Out) override;
+	virtual bool DescribeGamepadQuestion(FAcGamepadQuestion& Out) const override;
 	void ActivateFellow(uint32 ObjectIid);
 	void ActivateVassal(uint32 ObjectIid);
 	void ActivateFriend(uint32 ObjectIid);
@@ -115,6 +118,14 @@ private:
 	void DismissStalePrompts();
 	/** Whether a question still stands: nothing is under way, and the one it names is still there. */
 	bool IsPromptCurrent(const FAcUiPayload& Payload) const;
+
+	/** The gamepad's mark came to a member's row. */
+	void MarkMember(const FAcUiPayload& Payload);
+	FAcGamepadWindow::FItemPress DescribeMemberPress(const FAcUiPayload& Payload);
+	/** Whether the player targeted in the world is one to recruit now. */
+	bool CanRecruitTarget() const;
+	/** What the window does with the player targeted in the world. */
+	void DescribeTargetAction(FAcGamepadWindow& Out);
 
 	void ApplyModel();
 	/** Repaint what the kit controls leave to the window (the lists' scroll bars and themed footer spacing). */

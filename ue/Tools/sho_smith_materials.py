@@ -9,9 +9,11 @@ from gharundim_terrace_materials import door_dissolve
 from gharundim_tower_house_materials import detail_gate
 from import_cottage_props import promote, save
 from material_graph_edit import batch, quiet, surface_node
+from winter_cap_graph import compose_winter_cap
 
 SOURCE = Path(__file__).resolve().parents[1] / 'SourceArt/Mattekar/Rendition/WorldArt/Sho/Smith'
 ROOT = '/Game/Mattekar/Rendition/WorldArt/Sho/Smith/'
+WINTER_CAPS = {'roof': 'shingle_and_walls', 'eaves': 'shingle_and_walls'}
 
 
 def stone_texture():
@@ -120,5 +122,7 @@ def build():
             detail_gate(material)
         if row.get('dissolve'):
             door_dissolve(material)
+        if role in WINTER_CAPS:
+            compose_winter_cap(material, WINTER_CAPS[role])
         result[role] = promote(material, ROOT + 'M_' + role)
     return result

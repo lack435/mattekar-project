@@ -293,9 +293,16 @@ FVector2D UAcTooltipWidget::GetTooltipViewport(const UWidget& Source)
 	return Viewport;
 }
 
+static UAcTooltipWidget::FGamepadView GGamepadView;
+
+void UAcTooltipWidget::SetGamepadView(const FGamepadView& View)
+{
+	GGamepadView = View;
+}
+
 bool UAcTooltipWidget::IsFullDetailHeld()
 {
-	return bBuildingFullDetail ||
+	return bBuildingFullDetail || GGamepadView.bFullDetail ||
 		(FSlateApplication::IsInitialized() && FSlateApplication::Get().GetModifierKeys().IsControlDown());
 }
 
@@ -616,7 +623,8 @@ void UAcTooltipWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime
 	// it. Asked of the kit, not the application's menu stack, so an editor menu during PIE hides
 	// nothing; the kit context menu keeps its entries' tooltips.
 	const bool bMenuOpen = UAcUiDropdown::IsAnyListOpen();
-	const bool bSuppressTooltip = bDragging || bMenuOpen || AcHudVisibility::IsOriginalViewPresented(GetWorld());
+	const bool bSuppressTooltip = bDragging || bMenuOpen || GGamepadView.bHidden ||
+		AcHudVisibility::IsOriginalViewPresented(GetWorld());
 	if (TooltipPanel == nullptr)
 	{
 		return;
@@ -818,6 +826,23 @@ void UAcTooltipWidget::UpdateCursorPlacement(const FGeometry& MyGeometry, const 
 	const FVector2D RootSize = MyGeometry.GetLocalSize();
 	const double MaxX = FMath::Max(0.0, RootSize.X - TooltipSize.X);
 	const double MaxY = FMath::Max(0.0, RootSize.Y - TooltipSize.Y);
+	if (GGamepadView.Windows.bIsValid)
+	{
+		constexpr double Gap = 10.0;
+		const double Left = MyGeometry.AbsoluteToLocal(GGamepadView.Windows.Min).X - Gap - TooltipSize.X;
+		const double Right = MyGeometry.AbsoluteToLocal(GGamepadView.Windows.Max).X + Gap;
+		if (Right <= MaxX || Left >= 0.0)
+		{
+			const double X = Right <= MaxX ? Right : Left;
+			double Lowest = MaxY;
+			if (GGamepadView.Hints.bIsValid && X < MyGeometry.AbsoluteToLocal(GGamepadView.Hints.Max).X)
+			{
+				Lowest = FMath::Clamp(MyGeometry.AbsoluteToLocal(GGamepadView.Hints.Min).Y - Gap - TooltipSize.Y, 0.0, MaxY);
+			}
+			PanelSlot->SetPosition(FVector2D(X, FMath::Clamp(CursorLocal.Y - 24.0, 0.0, Lowest)));
+			return;
+		}
+	}
 	const double AboveY = CursorLocal.Y - TooltipSize.Y - 8.0;
 	const double BelowY = CursorLocal.Y + 12.0;
 	PanelSlot->SetPosition(FVector2D(

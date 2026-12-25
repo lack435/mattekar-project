@@ -7,6 +7,7 @@
 #include "Templates/SharedPointer.h"
 
 class FAcMusicSampleBank;
+class FAcMusicStream;
 class FJsonObject;
 
 // Offline audition: renders the shipped score over a scripted state timeline with no
@@ -49,10 +50,11 @@ struct FAcMusicAuditionReport
 // the previous one. Keys: region, biome, creature, danger, town, instrument, melody, seed.
 bool ParseAcMusicAuditionTimeline(const FString& Spec, TArray<FAcMusicAuditionStep>& OutSteps, FString& OutError);
 
-// Interleaved stereo, samples-only playback from Bank.
+// Interleaved stereo, samples-only playback from Bank: whole recordings, or through an unthreaded
+// Stream as the game plays them, on the render's own clock.
 void RenderAcMusicAudition(const TArray<FAcMusicAuditionStep>& Steps, double Seconds, int32 SampleRate,
 	const TSharedPtr<const FAcMusicSampleBank, ESPMode::ThreadSafe>& Bank, TArray<float>& OutStereo,
-	FAcMusicAuditionReport& OutReport);
+	FAcMusicAuditionReport& OutReport, FAcMusicStream* Stream = nullptr);
 
 // Fills peak, silence gaps (every sample below -70 dBFS for a second or more) and the
 // brightest audible windows.

@@ -74,6 +74,9 @@ namespace AcHoltburgBuildings
 
 	int32 SurfaceRole(uint32 Surface);
 
+	// Smaller shells keep rendering themselves.
+	bool IsLargeEnough(const UStaticMesh& Shell);
+
 	// Null when this component gets no Holtburg detail (not a shared building model, wrong rendition,
 	// size or CPU access). A shared building model is dressed the same wherever it stands (#7845).
 	TSharedPtr<FShell> Capture(const UStaticMeshComponent& Source, uint8 Rendition, uint32 ModelId);

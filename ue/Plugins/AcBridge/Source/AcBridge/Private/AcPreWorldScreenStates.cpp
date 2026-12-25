@@ -7,6 +7,8 @@
 #include "AcPreWorldScreen.h"
 #include "AcAppearanceEditor.h"
 #include "Kit/AcUiButton.h"
+#include "AcCharacterLeaveQuestion.h"
+#include "AcCharacterScreens.h"
 #include "AcTooltipWidget.h"
 
 #include "AcPreWorldArt.h"
@@ -41,12 +43,19 @@
 #include "MattekarSettingsSubsystem.h"
 
 #include "AcPreWorldScreenInternal.h"
+#include "AcCharacterSelectStage.h"
 
 void UAcPreWorldScreen::Refresh()
 {
 	// What the screen shows may change: its next paint lays it out again (#2475 S3).
 	RequestLayoutSettle();
 	if (StatusText == nullptr || RosterBox == nullptr)
+	{
+		return;
+	}
+	// Between the character screens the old one leaves as it was; TickScene refreshes once it has.
+	bRefreshHeld = IsChangingStage();
+	if (bRefreshHeld)
 	{
 		return;
 	}
@@ -78,6 +87,7 @@ void UAcPreWorldScreen::Refresh()
 			BrandStatusText->SetText(Waiting);
 		}
 		ApplyWaitingState(true);
+		UpdateSceneLayer();
 		return;
 	}
 	const bool bEnteredCreation = bCreating && !bWasCreating;
@@ -86,6 +96,10 @@ void UAcPreWorldScreen::Refresh()
 		CreationPage = Domain->NativeCreationPage;
 	}
 	bWasCreating = bCreating;
+	if (IsLeaveQuestionOpen() && (!bCreating || !AcCharacterScreens::IsEnabled()))
+	{
+		LeaveQuestion->Withdraw();
+	}
 	if (TitleText != nullptr)
 	{
 		const FText Title = FText::FromString(
@@ -126,9 +140,12 @@ void UAcPreWorldScreen::Refresh()
 		CreationActions->SetVisibility(
 			bCreating ? ESlateVisibility::Visible :
 				ESlateVisibility::Collapsed);
-		RosterActions->GetParent()->SetVisibility(
-			bCreating ? ESlateVisibility::Collapsed :
-				ESlateVisibility::SelfHitTestInvisible);
+		if (RosterActions)
+		{
+			RosterActions->GetParent()->SetVisibility(
+				bCreating ? ESlateVisibility::Collapsed :
+					ESlateVisibility::SelfHitTestInvisible);
+		}
 		// Every creation-only surface collapses on the way back to the roster;
 		// RefreshCreation is not reached in that direction.
 		if (!bCreating)
@@ -144,6 +161,7 @@ void UAcPreWorldScreen::Refresh()
 	}
 	ApplyWaitingState(!bCreating && IsWaitingState(Model));
 	RefreshPluginChoices(!bCreating);
+	UpdateSceneLayer();
 	if (bCreating)
 	{
 		RefreshCreation();
@@ -237,7 +255,8 @@ bool UAcPreWorldScreen::IsWaitingState(const UAcPreWorldModel* Model)
 void UAcPreWorldScreen::ApplyWaitingState(bool bWaiting)
 {
 	RequestLayoutSettle();
-	if (bWaiting && ControlsPanel != nullptr && ControlsPanel->HasFocusedDescendants())
+	if (bWaiting && (SelectStage ? HasFocusedDescendants()
+		: ControlsPanel != nullptr && ControlsPanel->HasFocusedDescendants()))
 	{
 		// A hidden control must not keep the keyboard: the screen takes it, so Escape still reaches
 		// the System Menu, and the roster's remembered focus comes back with the roster.
@@ -293,18 +312,33 @@ UAcPreWorldRosterButton* UAcPreWorldScreen::FindOrAddRosterRow(int32 RowSlot)
 		UTextBlock* NameText = AcTextStyle::MakeText(WidgetTree, FName(Stem + TEXT("Name")), FText(),
 			AcTextStyle::EAcTextRole::Identity, 20);
 		NameText->SetAutoWrapText(false);
-		RowBox->AddChildToVerticalBox(NameText);
 		UTextBlock* StatusLine = AcTextStyle::MakeText(WidgetTree, FName(Stem + TEXT("Status")), FText(),
 			AcTextStyle::EAcTextRole::Caption, 13);
 		StatusLine->SetVisibility(ESlateVisibility::Collapsed);
-		RowBox->AddChildToVerticalBox(StatusLine);
-		Button->SetContent(RowBox);
+		if (SelectStage)
+		{
+			SelectStage->DressRow(*Button, NewSlot, *NameText, *StatusLine);
+		}
+		else
+		{
+			RowBox->AddChildToVerticalBox(NameText);
+			RowBox->AddChildToVerticalBox(StatusLine);
+			Button->SetContent(RowBox);
+		}
 		Button->SetNameTextBlock(NameText);
 		RosterRowPool.Add(Button);
 		RosterRowNames.Add(NameText);
 		RosterRowStatuses.Add(StatusLine);
 	}
 	return RosterRowPool[RowSlot];
+}
+
+void UAcPreWorldScreen::ApplyCreateTooltip()
+{
+	UAcTooltipWidget::Apply(CreateButton, bToldAccountFull
+		? NSLOCTEXT("MattekarPreWorld", "CreateFullTooltip", "All of this account's character slots are in use. "
+			"A deleted character keeps its slot until the server removes it.")
+		: NSLOCTEXT("MattekarPreWorld", "CreateTooltip", "Create a new character."));
 }
 
 void UAcPreWorldScreen::RefreshRoster(UAcPreWorldModel* Model)
@@ -412,7 +446,11 @@ void UAcPreWorldScreen::RefreshRoster(UAcPreWorldModel* Model)
 		if (bRowCountChanged)
 		{
 			RosterBox->AddChildToVerticalBox(Button)->SetPadding(
-				FMargin(0.0f, 4.0f));
+				FMargin(0.0f, SelectStage ? 1.0f : 4.0f));
+		}
+		if (SelectStage)
+		{
+			PresentSceneRow(RowSlot, Identity, bSelected);
 		}
 		if (bSelected || FocusButton == nullptr)
 		{
@@ -475,8 +513,17 @@ void UAcPreWorldScreen::RefreshRoster(UAcPreWorldModel* Model)
 		!Model->IsStale() && Model->CanCreate() &&
 		ActiveIdentityCount < Model->GetAllowedCharacters() &&
 		!bOperationPending);
+	if (const bool bFull = SelectStage && Model->IsValid() && Model->GetAllowedCharacters() > 0 &&
+			ActiveIdentityCount >= Model->GetAllowedCharacters();
+		bFull != bToldAccountFull)
+	{
+		bToldAccountFull = bFull;
+		ApplyCreateTooltip();
+	}
 	const bool bShowRestore = bCharacterList && Selected.bRestoreEligible;
-	DeleteButton->SetVisibility(bShowRestore ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+	// An empty scene layout offers only what can be done there: Create.
+	const bool bShowDelete = !bShowRestore && !(SelectStage && Model->GetIdentities().IsEmpty());
+	DeleteButton->SetVisibility(bShowDelete ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 	RestoreButton->SetVisibility(bShowRestore ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 	RestoreButton->SetIsEnabled(bShowRestore && bFocusedSelectionReady && !bDeleteConfirmationOpen &&
 		Domain && Domain->CanRestoreSelectedCharacter());
@@ -494,6 +541,10 @@ void UAcPreWorldScreen::RefreshRoster(UAcPreWorldModel* Model)
 		 (CancelDeleteButton != nullptr &&
 		  CancelDeleteButton->HasKeyboardFocus()));
 	RefreshDeleteConfirmation(Model, bOperationPending);
+	if (SelectStage)
+	{
+		PresentSceneSelection();
+	}
 	// While waiting the controls are hidden: the rows and actions keep up with the model, but focus
 	// stays where ApplyWaitingState put it, and the remembered row takes it back when the roster returns.
 	// The same while the brightness calibration covers them: its buttons keep the keyboard.
@@ -519,9 +570,9 @@ void UAcPreWorldScreen::RefreshRoster(UAcPreWorldModel* Model)
 			RosterFocusGid =
 				RestoredFocusButton->GetCharacterGid();
 			FocusControl(RestoredFocusButton);
-			if (RosterScroll != nullptr)
+			if (RosterListScroll != nullptr)
 			{
-				RosterScroll->ScrollWidgetIntoView(
+				RosterListScroll->ScrollWidgetIntoView(
 					RestoredFocusButton);
 			}
 		}
@@ -530,9 +581,9 @@ void UAcPreWorldScreen::RefreshRoster(UAcPreWorldModel* Model)
 		{
 			RosterFocusGid = FocusButton->GetCharacterGid();
 			FocusControl(FocusButton);
-			if (RosterScroll != nullptr)
+			if (RosterListScroll != nullptr)
 			{
-				RosterScroll->ScrollWidgetIntoView(FocusButton);
+				RosterListScroll->ScrollWidgetIntoView(FocusButton);
 			}
 		}
 		else if (AcPreWorldShouldFocusEmptyRosterAction(
@@ -597,8 +648,10 @@ void UAcPreWorldScreen::RefreshDeleteConfirmation(
 		DeleteTitleText->SetText(FText::Format(
 			NSLOCTEXT("MattekarPreWorld", "DeleteConfirmationTitle", "Delete {0}?"),
 			FText::FromString(DeleteConfirmationName)));
-		DeleteWarningText->SetText(FText::Format(
-			NSLOCTEXT("MattekarPreWorld", "DeleteConfirmationDetail",
+		DeleteWarningText->SetText(FText::Format(UsesSceneLayout()
+			? NSLOCTEXT("MattekarPreWorld", "DeleteConfirmationDetailScene",
+				"Type the name to confirm. {0} stays on the list, grayed out, until the deletion completes.")
+			: NSLOCTEXT("MattekarPreWorld", "DeleteConfirmationDetail",
 				"Type the name to confirm. {0} stays on the list, greyed out, until the deletion completes."),
 			FText::FromString(DeleteConfirmationName)));
 		ConfirmDeleteButton->SetIsEnabled(

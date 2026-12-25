@@ -15,12 +15,12 @@ public:
 	bool Observe(const AcCore::FPlayerTeleportState& Teleport, double Now)
 	{
 		bool bStarted = false;
-		if (!State.bActive || Stamp != Teleport.Stamp)
+		if (!State.bActive || Trip != Teleport.Trip)
 		{
 			++State.Sequence;
 			State.bActive = true;
 			State.DestinationCell = 0;
-			Stamp = Teleport.Stamp;
+			Trip = Teleport.Trip;
 			bReady = false;
 			bStarted = true;
 		}
@@ -65,7 +65,7 @@ public:
 
 private:
 	FAcNativeTeleportState State{};
-	uint16 Stamp = 0;
+	uint32 Trip = 0;
 	double Deadline = 0.0;
 	bool bReady = false;
 };

@@ -82,6 +82,16 @@ namespace AcCore
 		std::variant<std::monostate, FSpellbookChange, FPlayerDescriptionEnchantment,
 			std::vector<FPlayerDescriptionEnchantment>, FEnchantmentRemoval, std::vector<uint32_t>,
 			FCombatHit, std::string, FAttackDone, FQueryHealthResponse> Payload;
+		// PlayerDeath goes to everyone near, without an envelope: the victim's ID and the killer's follow it.
+		std::optional<uint32_t> VictimId;
+		std::optional<uint32_t> KillerId;
+
+		bool IsDeathOf(uint32_t PlayerId) const
+		{
+			const bool bEnvelopeIsPlayer = Envelope && Envelope->ObjectId == PlayerId;
+			return (Type == EMagicCombatEventType::PlayerDeath && (VictimId ? *VictimId == PlayerId : bEnvelopeIsPlayer)) ||
+				(Type == EMagicCombatEventType::VictimNotification && bEnvelopeIsPlayer);
+		}
 	};
 
 	enum class EMagicCombatActionType : uint32_t

@@ -3,6 +3,12 @@
 #include "CoreMinimal.h"
 #include "AcInputActionCatalog.h"
 #include "AcCameraOrbit.h"
+#include "AcGamepad.h"
+#include "AcGamepadCross.h"
+#include "AcGamepadCursor.h"
+#include "AcGamepadFocus.h"
+#include "AcGamepadLockOn.h"
+#include "AcGamepadWheel.h"
 #include "AcHeldKeyReport.h"
 #include "AcLookCursorHold.h"
 #include "AcRetailUserPreferences.h"
@@ -112,6 +118,38 @@ public:
 	void AddCameraOrbitYaw(float DeltaDeg);
 	/** #3698: true once after the view-default key: the camera's free orbit returns behind the character. */
 	bool ConsumeCameraRecenter();
+	/** #9506: the camera keeps its own yaw while a gamepad plays; only the recenter action puts it behind the character. */
+	bool HoldsCameraForGamepad() const;
+	/** The camera domain feeds the yaw it shows (UE degrees), which the movement stick steers by. */
+	void SetCameraYawDeg(float UeYaw) { CameraHeadingDeg = FRotator3f::ClampAxis(UeYaw + 90.0f); }
+	/** The device used last, for button pictures. Always mouse and keyboard while ac.Gamepad is off. */
+	EAcInputDevice GetLastInputDevice() const;
+	void SetGamepadSettings(const FAcGamepadSettings& Settings);
+	const FAcGamepadSettings& GetGamepadSettings() const { return GamepadSettings; }
+	/** Whether the trigger sets may open: the world has the pad, and nothing holds gameplay input back. */
+	bool CanUseGamepadCrosses() const;
+	FAcGamepadCrosses& GetGamepadCrosses() { return GamepadCrosses; }
+	const FAcGamepadCrosses& GetGamepadCrosses() const { return GamepadCrosses; }
+	/** Whether the window cursor may be on: the world, with no shell menu over it. */
+	bool CanUseGamepadCursor() const;
+	FAcGamepadCursor& GetGamepadCursor() { return GamepadCursor; }
+	const FAcGamepadCursor& GetGamepadCursor() const { return GamepadCursor; }
+	/** Whether a target may be locked on: the native world, seen from behind or through the character's eyes. */
+	bool CanUseGamepadLockOn() const;
+	FAcGamepadLockOn& GetGamepadLockOn() { return GamepadLockOn; }
+	const FAcGamepadLockOn& GetGamepadLockOn() const { return GamepadLockOn; }
+	/** The windows' mark, which has the pad's buttons while it is on. */
+	FAcGamepadFocus& GetGamepadFocus() { return GamepadFocus; }
+	const FAcGamepadFocus& GetGamepadFocus() const { return GamepadFocus; }
+	FAcGamepadWheel& GetGamepadWheel() { return GamepadWheel; }
+	const FAcGamepadWheel& GetGamepadWheel() const { return GamepadWheel; }
+	/** The button the wheel of windows is on does something else when tapped. */
+	bool IsGamepadWheelShared() const;
+	float GetStickDeadZone() const { return GamepadSettings.StickDeadZone; }
+	/** Hide the mouse's pointer while a gamepad plays. */
+	void SetMouseHiddenForGamepad(bool bHidden);
+	/** The pad button that runs ActionId now, for its picture; invalid when none does. */
+	FKey FindGamepadKey(FName ActionId) const;
 	/** The character heading (AC degrees) UE is commanding this frame. */
 	float GetHeadingDeg() const { return HeadingDeg; }
 	/** Subsystem feeds the live character heading (AC degrees) so RMB-press seeds without a snap. */
@@ -439,10 +477,40 @@ private:
 		SettingsCommit,
 		OriginalViewKeymap,
 		NativeViewSwitch,
+		GamepadSwitch,
 	};
 	/** Make Bindings the live set (the rebuild ApplyCommittedBindings asks for, whoever's set it is). */
 	bool CommitBindings(const FAcInputBindingSet& Bindings,
 		EBindingUpdateReason Reason = EBindingUpdateReason::SettingsCommit);
+	/** Make the player's own set live, with the pad's default buttons laid over it while ac.Gamepad is on. */
+	bool CommitPlayerBindings(FAcInputBindingSet Player, EBindingUpdateReason Reason);
+	/** Remap when ac.Gamepad was switched at run time. */
+	void FollowGamepadSwitch();
+	bool IsAxisActuated(const APlayerController& PlayerController, const FKey& Key) const;
+	bool HasWorldForGamepad() const;
+	/** A menu, a prompt or a text field has the pad, or there is no world for it to act in. */
+	bool IsGamepadOutsideWorld() const;
+	struct FGamepadStick
+	{
+		FVector2D Value{FVector2D::ZeroVector};
+		uint64 Frame = 0;
+	};
+	void RecordStick(FName ActionId, const FVector2D& Value);
+	FVector2D ReadStick(const FGamepadStick& Stick) const;
+	void ApplyLookStick(float DeltaSeconds);
+	/** The movement stick as buttons, and the heading that goes with them; unset leaves the buttons as they are. */
+	TOptional<float> ApplyMoveStick(uint32& InOutButtons, float DeltaSeconds);
+	bool DispatchGamepadBinding(FName ActionId);
+	/** A key press on its way to the game: true when the wheel of windows takes it, before all else of the pad's. */
+	bool HandleGamepadWheelPress(const FKeyEvent& Event);
+	/** The same for a held trigger's set. */
+	bool HandleGamepadCrossPress(const FKey& Key, bool bRepeat, bool bGameHasPad);
+	/** The same for the window cursor, after the trigger sets. */
+	bool HandleGamepadCursorPress(const FKey& Key, bool bRepeat);
+	/** What Escape closes, without opening the System Menu; whether there was anything. */
+	bool CloseTopForGamepad();
+	/** While the pad plays the game, B and View take the keyboard from a text field, which holds every other button back. */
+	bool LeaveTextFieldForGamepad(const FKey& Key);
 	void ResetBindings();
 	/** Drop held input when Enhanced Input loses the key or when a view switch changes its action. */
 	void ReleaseHeldInput(uint32 RetainedNativeMovement = 0, bool bRetainNativeAttack = false);
@@ -473,6 +541,7 @@ private:
 	FString DescribeViewportPointerBlocker(const struct FPointerEvent& Event) const;
 	void ReconcileActivePhysicalState();
 	bool IsRuntimeBindingSuppressed(int32 BindingIndex) const;
+	bool IsGamepadBindingHeldByUi(const FRuntimeBinding& Binding) const;
 	void RecordSuppressedRuntimeControl(int32 BindingIndex);
 	bool RuntimeBindingModifiersMatch(int32 BindingIndex) const;
 	bool RuntimeBindingModifiersMatch(const FRuntimeBinding& Candidate,
@@ -637,6 +706,22 @@ private:
 	uint64 CommittedBindingsGeneration = 0;
 	/** #5940: the player's set, held while Original View's keys are live. */
 	FAcInputBindingSet PlayerBindings;
+	/** #9506: the player's set under the live one's default pad buttons; unset while none are laid. */
+	TOptional<FAcInputBindingSet> UnlayeredBindings;
+	/** ac.Gamepad as the live set was made with it. */
+	bool bGamepadApplied = false;
+	FAcGamepadSettings GamepadSettings;
+	FAcInputDeviceTracker DeviceTracker;
+	FAcGamepadMovement GamepadMovement;
+	FAcGamepadCrosses GamepadCrosses;
+	FAcGamepadCursor GamepadCursor;
+	FAcGamepadLockOn GamepadLockOn;
+	FAcGamepadFocus GamepadFocus;
+	FAcGamepadWheel GamepadWheel;
+	bool bMouseHiddenForGamepad = false;
+	FGamepadStick MoveStick;
+	FGamepadStick LookStick;
+	TOptional<float> CameraHeadingDeg;
 	TSharedPtr<const FAcOriginalViewKeymap> OriginalViewKeymap;
 	/**
 	 * #6113: Original View's keymap as last loaded or saved, and the set it projects from OriginalViewProjectionSource

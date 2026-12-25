@@ -14,6 +14,7 @@
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "HAL/PlatformTime.h"
 #include "Layout/WidgetPath.h"
 #include "Slate/SGameLayerManager.h"
 #include "UnrealEngine.h"
@@ -313,9 +314,23 @@ bool FAcGameInputPreprocessor::HandleKeyDownEvent(FSlateApplication& SlateApp, c
 	{
 		return false;
 	}
+	In->DeviceTracker.NoteKey(Event.GetKey());
 	In->NotifyModifierKeysChanged(Event.GetModifierKeys());
 	In->NotifyPhysicalKeyPressed(Event.GetKey(), Event.IsRepeat());
 	if (In->TryHandleShellChord(Event))
+	{
+		return true;
+	}
+	if (In->HandleGamepadWheelPress(Event))
+	{
+		return true;
+	}
+	if (AcGamepad::IsEnabled() && In->HandleGamepadCrossPress(Event.GetKey(), Event.IsRepeat(),
+		IsInsideKeyboardRoots(SlateApp.GetUserFocusedWidget(Event.GetUserIndex()), KeyboardRoots)))
+	{
+		return true;
+	}
+	if (AcGamepad::IsEnabled() && In->HandleGamepadCursorPress(Event.GetKey(), Event.IsRepeat()))
 	{
 		return true;
 	}
@@ -336,7 +351,13 @@ bool FAcGameInputPreprocessor::HandleKeyUpEvent(FSlateApplication& SlateApp, con
 		const bool bNumPadHeld = In->HeldNumPadKeys.Contains(Event.GetKey());
 		In->NotifyModifierKeysChanged(Event.GetModifierKeys());
 		In->NotifyPhysicalKeyReleased(Event.GetKey());
-		return bNumPadHeld;
+		if (!In->GamepadWheel.IsSending() && In->GamepadWheel.Release(Event.GetKey()))
+		{
+			return true;
+		}
+		const bool bCrossHeld = In->GamepadCrosses.Release(Event.GetKey());
+		const bool bFocusHeld = In->GamepadFocus.Release(Event.GetKey());
+		return In->GamepadCursor.Release(Event.GetKey()) || bFocusHeld || bCrossHeld || bNumPadHeld;
 	}
 	return false;
 }
@@ -345,6 +366,11 @@ bool FAcGameInputPreprocessor::HandleAnalogInputEvent(FSlateApplication& SlateAp
 {
 	if (UAcBridgeInput* In = Owner.Get())
 	{
+		In->DeviceTracker.NoteAnalog(Event.GetKey(), Event.GetAnalogValue(), In->GamepadSettings.StickDeadZone);
+		In->GamepadWheel.NoteStick(Event.GetKey(), Event.GetAnalogValue());
+		const float Push = In->GamepadWheel.HoldsSticks() ? 0.0f : Event.GetAnalogValue();
+		In->GamepadCursor.NoteStick(Event.GetKey(), Push);
+		In->GamepadFocus.NoteStick(Event.GetKey(), Push);
 		In->NotifyAnalogInput(Event.GetKey(), Event.GetAnalogValue());
 	}
 	return false;
@@ -447,8 +473,22 @@ bool FAcGameInputPreprocessor::IsPressKeptFromWorld(const FPointerEvent& Event) 
 	return false;
 }
 
+bool FAcGameInputPreprocessor::IsGamepadCursorSending() const
+{
+	const UAcBridgeInput* In = Owner.Get();
+	return In && In->GamepadCursor.IsSending();
+}
+
 bool FAcGameInputPreprocessor::HandleMouseButtonDownEvent(FSlateApplication& SlateApp, const FPointerEvent& Event)
 {
+	if (IsGamepadCursorSending())
+	{
+		return false;
+	}
+	if (UAcBridgeInput* In = Owner.Get())
+	{
+		In->DeviceTracker.NoteKey(Event.GetEffectingButton());
+	}
 	if (IsPressKeptFromWorld(Event))
 	{
 		return false;
@@ -510,6 +550,14 @@ bool FAcGameInputPreprocessor::HandleMouseButtonDownEvent(FSlateApplication& Sla
 
 bool FAcGameInputPreprocessor::HandleMouseButtonDoubleClickEvent(FSlateApplication& SlateApp, const FPointerEvent& Event)
 {
+	if (IsGamepadCursorSending())
+	{
+		return false;
+	}
+	if (UAcBridgeInput* In = Owner.Get())
+	{
+		In->DeviceTracker.NoteKey(Event.GetEffectingButton());
+	}
 	if (AcInputActionCatalog::IsAuxiliaryMouseButton(Event.GetEffectingButton()))
 	{
 		return HandleMouseButtonDownEvent(SlateApp, Event);
@@ -534,8 +582,13 @@ bool FAcGameInputPreprocessor::HandleMouseButtonDoubleClickEvent(FSlateApplicati
 
 bool FAcGameInputPreprocessor::HandleMouseMoveEvent(FSlateApplication& SlateApp, const FPointerEvent& Event)
 {
+	if (IsGamepadCursorSending())
+	{
+		return false;
+	}
 	if (UAcBridgeInput* In = Owner.Get())
 	{
+		In->DeviceTracker.NoteMouseMove(Event.GetCursorDelta(), FPlatformTime::Seconds());
 		In->NotifyExamineClickMove(Event);
 		return In->NotifyViewportPointerMove(Event);
 	}
@@ -547,6 +600,10 @@ bool FAcGameInputPreprocessor::HandleMouseWheelOrGestureEvent(FSlateApplication&
 {
 	if (UAcBridgeInput* In = Owner.Get())
 	{
+		if (!IsGamepadCursorSending())
+		{
+			In->DeviceTracker.NoteKey(EKeys::MouseWheelAxis);
+		}
 		In->NotifyWheelPointer(WheelEvent);
 	}
 	return false;
@@ -554,6 +611,10 @@ bool FAcGameInputPreprocessor::HandleMouseWheelOrGestureEvent(FSlateApplication&
 
 bool FAcGameInputPreprocessor::HandleMouseButtonUpEvent(FSlateApplication& SlateApp, const FPointerEvent& Event)
 {
+	if (IsGamepadCursorSending())
+	{
+		return false;
+	}
 	if (ForwardedMouseButtons.Remove(Event.GetEffectingButton()) > 0)
 	{
 		if (UAcBridgeInput* Input = Owner.Get())

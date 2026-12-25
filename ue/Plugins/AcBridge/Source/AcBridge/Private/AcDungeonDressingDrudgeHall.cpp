@@ -25,6 +25,7 @@ void UAcDungeonDressing::AttachDrudgeHall(UStaticMeshComponent& Shell, UStaticMe
 	if (UStaticMeshComponent* Addition = UAcHoltburgPresentationComponent::AddMesh(Shell, Shell, &Mesh,
 		EAcPresentationLighting::SourceProxy))
 	{
+		NoteWorn(Mesh, &Shell);
 		// The dungeon's own ambient, as the Drudge kit's linings take it.
 		Addition->SetLightingChannels(true, true, Addition->LightingChannels.bChannel2);
 		Addition->ComponentTags.Add(TEXT("MattekarDrudgeHall"));
@@ -152,7 +153,7 @@ void UAcDungeonDressing::DressDrudgeHall(UStaticMeshComponent& Shell, const FAcE
 		TSharedRef<AcHoltburgDetailMesh::FRenderData> Data = MakeShared<AcHoltburgDetailMesh::FRenderData>();
 		if (Lods.Num() == 4)
 		{
-			*Data = AcHoltburgDetailMesh::BuildRenderData(Lods, 1);
+			*Data = AcHoltburgDetailMesh::BuildRenderData(Lods, 1, AcHoltburgDetailMesh::ECpuCopy::Shape);
 		}
 		const double Seconds = FPlatformTime::Seconds() - Begin;
 		AsyncTask(ENamedThreads::GameThread, [WeakThis, Key, Data, Seconds, Generation]()
@@ -192,6 +193,7 @@ void UAcDungeonDressing::FinishDrudgeHall(const FIntVector4& Key, AcHoltburgDeta
 	{
 		return;
 	}
+	NoteWorn(*Mesh, nullptr);
 	for (const TWeakObjectPtr<UStaticMeshComponent>& Entry : Waiting)
 	{
 		if (UStaticMeshComponent* Shell = Entry.Get())

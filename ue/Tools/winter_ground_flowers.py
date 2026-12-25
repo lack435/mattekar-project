@@ -33,7 +33,7 @@ def apply(material, *, authored):
         enabled = mel.create_material_expression(material, unreal.MaterialExpressionScalarParameter, 2500, 1800)
         enabled.set_editor_property('parameter_name', 'WinterGroundFlower')
         enabled.set_editor_property('use_custom_primitive_data', True)
-        enabled.set_editor_property('primitive_data_index', 11)  # AcSeasonVegetation::GroundFlowerPrimitiveData
+        enabled.set_editor_property('primitive_data_index', 11)  # AcPrimitiveDataSlots::GroundFlower
         random = mel.create_material_expression(material, unreal.MaterialExpressionPerInstanceRandom, 2500, 1900)
         weight = custom_node(material, prefix + 'response', WEIGHT,
                              [('Season', season, ''), ('Cover', cover, ''), ('Enabled', enabled, ''),

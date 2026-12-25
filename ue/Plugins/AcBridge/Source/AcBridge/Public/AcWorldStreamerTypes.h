@@ -8,6 +8,7 @@
 #include "Math/BoxSphereBounds.h"
 #include "Math/Quat.h"
 #include "Math/Vector.h"
+#include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/TypeHash.h"
 #include "UObject/NameTypes.h"
@@ -43,6 +44,13 @@ enum class EAcStaticSnowSpatialKindV1 : uint8
 	HismGroup,
 };
 
+/** The land a placement standing over water takes its snow climate from. */
+struct FAcShoreSnowSite
+{
+	uint32 LandblockWord = 0;
+	FVector AcLocalOrigin = FVector::ZeroVector;
+};
+
 /** Immutable placement facts consumed by the bounded P6A static-snow history and ADR 0029 P2C
  *  registration migration. Key remains the durable per-placement history identity; the group
  *  fields describe the component/HISM lifetime without changing that identity. */
@@ -62,6 +70,8 @@ struct FAcStaticSnowPlacementSample
 	float ResponseRetention = 1.0f;
 	/** FAcStaticSnowBinding::WinterRestingFloor. */
 	float WinterRestingFloor = 0.0f;
+	/** FAcStaticSnowBinding::ShoreSite. */
+	TOptional<FAcShoreSnowSite> ShoreSite;
 };
 
 /** WorldStreamer-owned original component offered to ADR 0030 for motion-field opt-in only. */

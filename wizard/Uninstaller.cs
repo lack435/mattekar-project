@@ -436,7 +436,7 @@ public static class Uninstaller
                     }
                 }
                 return $"Mattekar {name} is in use (a game or host running from it, or a file open in it). "
-                       + "Close Mattekar first, then try again.";
+                       + RunningGame.CloseFirst;
             }
         }
         return null;

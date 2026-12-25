@@ -28,6 +28,8 @@ class UAcUiWindowFrame;
 class UAcUiWindowManager;
 class UMattekarCursorSubsystem;
 class FModifierKeysState;
+struct FAcGamepadQuestion;
+struct FAcGamepadWindow;
 struct FAcLayoutEntry;
 struct FAcUiHudSnapResult;
 
@@ -396,6 +398,17 @@ public:
 	 * The topmost open window that claims wins. False by default.
 	 */
 	virtual bool TakeDoubleClickedItem(int64 Iid) { return false; }
+	/**
+	 * What TakeDoubleClickedItem does with an item, for the gamepad's button line; empty: nothing. The same for as long as
+	 * the window is open, so that the button never means something else under the thumb.
+	 */
+	virtual FText GetDoubleClickedItemLabel() const { return FText::GetEmpty(); }
+	/** #9506: what a gamepad stepping through the window needs beyond its controls (AcGamepadWindow.h). */
+	virtual void DescribeForGamepad(FAcGamepadWindow& Out) {}
+	/** #9506: the question this panel asks the player now, for the gamepad to answer; false while it asks none. */
+	virtual bool DescribeGamepadQuestion(FAcGamepadQuestion& Out) const { return false; }
+	/** The gamepad's mark went into the described pane Pane, or out of them all (INDEX_NONE). */
+	virtual void SetGamepadPane(int32 Pane) {}
 	/** The window is shown and ScreenPosition is over its frame (the layout root). */
 	bool IsPointerOverShownFrame(const FVector2D& ScreenPosition) const;
 
@@ -752,6 +765,8 @@ protected:
 	 * blocker); it paints where it authors itself and passes the pointer through (Notifications).
 	 */
 	virtual bool TakesHudLayout() const { return true; }
+	/** False: the panel shows at once however the HUD comes in with the world a character enters (AcHudVisibility::GetShare). */
+	virtual bool ComesInWithWorld() const { return true; }
 	/** #2402: the profile's option values changed (ApplyElementLook): restyle for GetElementOptionChoice. */
 	virtual void OnElementOptionsChanged() {}
 	/** #2402: the frame sizes its width to its zone's reserved width for the canvas (the layout check models it so). */
@@ -819,6 +834,8 @@ protected:
 private:
 	/** Slate-level ShowHUD gate; leaves the panel's own UMG visibility state untouched. */
 	EVisibility GetShowHudVisibility() const;
+	/** The box that gate is on, which also fades the panel in with the world a character enters. */
+	TWeakPtr<SWidget> ShowHudBox;
 	void ApplyHudLayoutMode(bool bUnlocked);
 	/** Register the frame and drag handle as pointer blockers while shown; drop them otherwise. */
 	void UpdateHudPointerBlockers();

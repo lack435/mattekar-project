@@ -2,6 +2,7 @@
 #include "AcAuthoredMeshCollision.h"
 #include "AcFoliageCameraCore.h"
 #include "AcReducedLodSectionsSaveGuard.h"
+#include "AcSharedMeshVertices.h"
 #include "AcSurfaceTierSaveHook.h"
 #include "AcRenditionCommandletLog.h"
 
@@ -34,6 +35,11 @@ static void AcApplyCollisionLodOnSave(UObject* Object, FObjectPreSaveContext Con
 	if (!AcAuthoredMeshCollision::IsInScope(PackageName))
 	{
 		return;
+	}
+	// #9560: the importers' default left a lightmap channel on over a thousand meshes; each drops it at its next save.
+	if (UAcSharedMeshVertices::ClearLightmapChannel(Mesh))
+	{
+		UE_LOG(LogAcRenditionCommandlet, Display, TEXT("%s saves without a generated lightmap channel (#9560)."), *Mesh->GetPathName());
 	}
 	// Foliage answers the camera only at its trunk and keeps the rain off with its leaves, whichever
 	// importer or editor action wrote it.

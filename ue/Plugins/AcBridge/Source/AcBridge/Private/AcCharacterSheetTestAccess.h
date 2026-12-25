@@ -362,7 +362,8 @@ namespace AcCharacterSheetTestData
 	 * Level 10, halfway to 11: three primaries, three vitals, six skills and five augmentations; Arcane Lore at
 	 * ArcaneLore (a change a snapshot brings).
 	 */
-	inline void FillCharacter(UAcCharacterModel& Model, int32 ArcaneLore = 150)
+	inline void FillCharacter(UAcCharacterModel& Model, int32 ArcaneLore = 150,
+		EAcCharacterAdvancementClass Alchemy = EAcCharacterAdvancementClass::Untrained)
 	{
 		TArray<int64> Thresholds;
 		for (int32 Level = 0; Level <= 10; ++Level)
@@ -385,7 +386,7 @@ namespace AcCharacterSheetTestData
 				Skill(6, TEXT("Melee Defense"), EAcCharacterAdvancementClass::Specialized, 1, 300, 310),
 				Skill(14, TEXT("Arcane Lore"), EAcCharacterAdvancementClass::Trained, 2, 150, ArcaneLore,
 					TEXT("Identifies magic items and alchemical reagents.")),
-				Skill(34, TEXT("Alchemy"), EAcCharacterAdvancementClass::Untrained, 3, 40, 40,
+				Skill(34, TEXT("Alchemy"), Alchemy, 3, 40, 40,
 					TEXT("Combines reagents into potions.")),
 				// Untrained, but the client says it cannot be trained now (no TRAINABLE flag).
 				Skill(38, TEXT("Cooking"), EAcCharacterAdvancementClass::Untrained, 4, 30, 25, TEXT(""),

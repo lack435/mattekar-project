@@ -880,6 +880,11 @@ std::vector<uint8_t> AcEncodeNativeChatCommand(uint32 Sequence, const FAcNativeC
 		return Command.Text.IsEmpty() ? std::vector<uint8_t>{} : AcCore::EncodeEmote(Sequence,
 			{Text.Get(), static_cast<size_t>(Text.Length())});
 	}
+	if (Command.Emote == EAcNativeEmote::Soul)
+	{
+		return Command.Text.IsEmpty() ? std::vector<uint8_t>{} : AcCore::EncodeSoulEmote(Sequence,
+			{Text.Get(), static_cast<size_t>(Text.Length())});
+	}
 	if (Command.GroupChannel != EAcNativeGroupChatChannel::None)
 	{
 		return AcCore::EncodeChannelBroadcast(Sequence, static_cast<uint32>(Command.GroupChannel),

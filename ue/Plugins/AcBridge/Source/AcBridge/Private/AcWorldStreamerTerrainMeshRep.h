@@ -2,6 +2,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Math/Box.h"
 #include "Math/Color.h"
 #include "Math/Transform.h"
 #include "MattekarMeshRepresentation.h"
@@ -48,7 +49,16 @@ namespace AcTerrainMeshRep
 	{
 		uint32 ShapeKey = 0;
 		FTransform3f Placement = FTransform3f::Identity;
+		// Open sea (AppendSeaCarves): this box itself, with no cell shape.
+		FBox3f Bounds = FBox3f(ForceInit);
 	};
+
+	// Open the slab under the sea (#9489). Wave troughs dip below the terrain's flat sheet, so a reflection ray
+	// that Lumen starts there began inside the solid slab and hit the sheet's bright copy from underneath.
+	// Types and HeightsCm are the block's vertices, [X * VertexDim + Y]. Takes level cells whose four corners are
+	// all sea; a trough never forms in another cell (#1118).
+	void AppendSeaCarves(TConstArrayView<uint8> Types, TConstArrayView<float> HeightsCm, int32 VertexDim, float CellCm,
+		TArray<FTerrainCarveCell>& OutCells);
 
 	// The carve boxes for a landblock's cells: each cell shape's mesh bounds, read from the runtime
 	// EnvCell archive and kept per shape for the session, placed by its cell frame. A shape the

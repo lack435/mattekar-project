@@ -13,6 +13,7 @@ class UAcDungeonMapService;
 struct FGeometry;
 class UTexture2D;
 struct FAcDungeonMapArea;
+struct FAcDungeonLandmark;
 struct FAcDungeonMapView;
 
 /** The dungeon page's authored layers (ue/SourceArt/Mattekar/UI/MapVellum and MapOrnaments), white on alpha. */
@@ -100,6 +101,10 @@ public:
 
 	/** A drag of Delta screen units (layout units) moves the view and stops following. */
 	void PanBy(const FVector2f& Delta);
+	/** A gamepad's ring in the page's middle, as UAcMapSurface's: every distance is in absolute pixels, Y down. */
+	void MoveView(const FVector2D& Way);
+	TOptional<FVector2D> FindPlace(const FVector2D& Way, double Least, const FVector2D& Within) const;
+	bool IsPlayerInMiddle() const;
 	/** Zoom by Steps keeping the landblock point under Anchor (offset from the surface centre) fixed. */
 	void ZoomAbout(int32 Steps, const FVector2f& Anchor);
 
@@ -166,6 +171,9 @@ protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 
 private:
+	/** The landmarks drawn on the level shown: in or beside a known room. */
+	void ForEachShownLandmark(const FAcDungeonMapView& View, TFunctionRef<void(const FAcDungeonLandmark&)> Visit) const;
+
 	TWeakObjectPtr<UAcDungeonMapService> DungeonMaps;
 	TSharedPtr<SAcDungeonMapSurface> SurfaceSlate;
 	FSimpleMulticastDelegate ViewChanged;

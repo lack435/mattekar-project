@@ -29,7 +29,8 @@ public partial class MainWindow : Window
     /// <summary>The welcome page's disk line, set from DiskSpace.</summary>
     private const int DiskNeedIndex = 1;
 
-    private const int WelcomeStep = 0, DatsStep = 1, RunStep = 2, DoneStep = 3, ModsStep = 4, DatFoldersStep = 5;
+    private const int WelcomeStep = 0, DatsStep = 1, RunStep = 2, DoneStep = 3, ModsStep = 4, DatFoldersStep = 5,
+        ClosingGameStep = 6;
 
     private readonly StartOptions _opts;
     private readonly string? _fixedRoot;
@@ -63,6 +64,7 @@ public partial class MainWindow : Window
     private UpdateOffer? _updating;      // the launch-time update being installed (else a setup run)
     private StreamWriter? _checkLog;     // update-check.log while a launch-time check runs
     private string? _refusal;            // why the last run could not install here, for the player
+    private bool _gameRunning;           // _refusal is a game that has to close first
     private bool _securityBlocked;       // the last run failed because Windows Security stopped a file
     private string? _datRefusal;         // a DAT validation failure after the release download
     private int _modsReturn = WelcomeStep;   // the page Back leaves the Mods page for
@@ -90,7 +92,8 @@ public partial class MainWindow : Window
                 : ChannelInstaller.StartingChannel(null, option);
         }
         InitializeComponent();
-        _steps.AddRange(new[] { StepWelcome, StepDats, StepRun, StepDone, StepMods, StepDatFolders });
+        _steps.AddRange(new[] { StepWelcome, StepDats, StepRun, StepDone, StepMods, StepDatFolders,
+                                StepClosingGame });
         // An existing install's mods are one link away (ADR 0050).
         WelcomeModsLink.Visibility = PlayerLayout.CurrentVersion(Root) is null ? Visibility.Collapsed : Visibility.Visible;
         WelcomeDatFoldersLink.Visibility = WelcomeModsLink.Visibility;
@@ -124,6 +127,9 @@ public partial class MainWindow : Window
         _runner.Line += l => Dispatcher.Invoke(() => Log(l));
         _runner.ItemIconProgress += (processed, total) => Dispatcher.Invoke(() => OnItemIconProgress(processed, total));
     }
+
+    /// <summary>Why the last run could not go on, for the player; or null.</summary>
+    internal string? Refusal => _refusal;
 
     private string Root => _installRoot ?? _fixedRoot ?? PlayerLayout.DefaultRootFor(_startingChannel);
 
@@ -454,14 +460,15 @@ public partial class MainWindow : Window
         AgreeRow.Visibility = IsInstallStep ? Visibility.Visible : Visibility.Collapsed;
         NextBtn.Content = step switch
         {
-            RunStep => "Cancel",
+            RunStep or ClosingGameStep => "Cancel",
             DoneStep when _canPlay => "Play now",
             DoneStep or ModsStep or DatFoldersStep => "Close",
             _ => "Install",
         };
         // Cancel is never the page's purpose, so it is the plain button, and Enter does not press it.
-        NextBtn.Style = (Style)FindResource(step == RunStep ? "Codex.Button" : "Codex.PrimaryButton");
-        NextBtn.IsDefault = step != RunStep;
+        bool cancels = step is RunStep or ClosingGameStep;
+        NextBtn.Style = (Style)FindResource(cancels ? "Codex.Button" : "Codex.PrimaryButton");
+        NextBtn.IsDefault = !cancels;
         UpdateInstallEnabled();
         if (step == DatsStep)
         {
@@ -506,7 +513,7 @@ public partial class MainWindow : Window
                 Show(RunStep);
                 await StartRun();
                 break;
-            case RunStep: CancelRun(); break;
+            case RunStep or ClosingGameStep: CancelRun(); break;
             case DoneStep when _canPlay: PlayNow(); break;
             case DoneStep: Close(); break;
             case ModsStep: Close(); break;
@@ -745,6 +752,7 @@ public partial class MainWindow : Window
     internal async Task<int> InstallAsync(CancellationToken ct, FileStream? heldLock = null)
     {
         _refusal = null;
+        _gameRunning = false;
         _securityBlocked = false;
         _datRefusal = null;
         try
@@ -764,6 +772,7 @@ public partial class MainWindow : Window
         {
             Log($"[wizard] install failed: {exception.Message}");
             _refusal = exception is SetupRefusalException ? exception.Message : null;
+            _gameRunning = exception is GameRunningException;
             _securityBlocked = !ct.IsCancellationRequested && WindowsSecurityBlock.Caused(exception);
             return MapStageFailurePolicy.ExitCode(exception, ct.IsCancellationRequested);
         }
@@ -1060,6 +1069,18 @@ public partial class MainWindow : Window
         UpdateBar();
     }
 
+    /// <summary>The run page while a closed game is still exiting: the bar stays where it is, and Cancel
+    /// works as in any other step.</summary>
+    private void ShowWaitingForGame()
+    {
+        Log("[wizard] a running Mattekar holds this content; waiting for it to close");
+        _tick?.Stop();
+        _processing = false;
+        _current = null;
+        PhaseText.Text = "Waiting for Mattekar to finish closing";
+        EtaText.Text = "Setup goes on by itself once it has closed.";
+    }
+
     private void OnItemIconProgress(int processed, int total)
     {
         if (_current is { Step: "export" } step)
@@ -1213,6 +1234,12 @@ public partial class MainWindow : Window
             DoneTitle.Text = "Setup cannot use your Asheron's Call files";
             DoneText.Text = _datRefusal;
             DoneNote.Text = "If you contact support, send them the saved logs.";
+        }
+        else if (refusal is not null && _gameRunning)
+        {
+            DoneTitle.Text = "Mattekar is still running";
+            DoneText.Text = refusal;
+            DoneNote.Text = "Your installed Mattekar was not changed. If you contact support, send them the saved logs.";
         }
         else if (refusal is not null)
         {

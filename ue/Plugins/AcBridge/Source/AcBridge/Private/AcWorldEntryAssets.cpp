@@ -1,5 +1,6 @@
 #include "AcWorldEntryAssets.h"
 
+#include "AcMapAtlas.h"
 #include "AcSeasonAssets.h"
 
 TArray<FSoftObjectPath> AcWorldEntryAssets::Gather()
@@ -71,6 +72,7 @@ TArray<FSoftObjectPath> AcWorldEntryAssets::Gather()
 		TEXT("/Game/Mattekar/RuntimeContent/Effects/Glow/M_AcDarkVolume.M_AcDarkVolume"),
 		TEXT("/Game/Mattekar/RuntimeContent/M_AcRemasteredGeyser.M_AcRemasteredGeyser"),
 		TEXT("/Game/Mattekar/RuntimeContent/M_CreaturePilotPbr.M_CreaturePilotPbr"),
+		TEXT("/Game/Mattekar/RuntimeContent/M_CreaturePilotPbrTranslucent.M_CreaturePilotPbrTranslucent"),
 		TEXT("/Game/Mattekar/RuntimeContent/M_AcBodyDissolve.M_AcBodyDissolve"),
 		TEXT("/Game/Mattekar/RuntimeContent/M_RuntimeContentSurfaceDissolve.M_RuntimeContentSurfaceDissolve"),
 		TEXT("/Game/Mattekar/RuntimeContent/M_CreaturePilotPbrDissolve.M_CreaturePilotPbrDissolve"),
@@ -78,7 +80,27 @@ TArray<FSoftObjectPath> AcWorldEntryAssets::Gather()
 		TEXT("/Game/Mattekar/RuntimeContent/M_AcBodyDissolveFront.M_AcBodyDissolveFront"),
 		TEXT("/Game/Mattekar/RuntimeContent/M_RuntimeContentSurfaceDissolveFront.M_RuntimeContentSurfaceDissolveFront"),
 		TEXT("/Game/Mattekar/RuntimeContent/M_CreaturePilotPbrDissolveFront.M_CreaturePilotPbrDissolveFront"),
-		// UAcCreaturePilotComponent: the flare a Virindi's crystal draws.
+		// What hides the replaced parts of town fixtures and portals (AcBodyPipelines asks for their pipelines with the first body).
+		TEXT("/Game/Mattekar/Rendition/Holtburg/Grocer/M_Hidden.M_Hidden"),
+		TEXT("/Game/Mattekar/Rendition/Holtburg/LifeStone/M_HiddenSupports.M_HiddenSupports"),
+		TEXT("/Game/Mattekar/RuntimeContent/Effects/WorldPortal/M_AcWorldPortalHidden.M_AcWorldPortalHidden"),
+		// The rest of what AcBodyPipelines asks for with the first body: put on later, or by a spell.
+		TEXT("/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Windmill/M_Millstone.M_Millstone"),
+		TEXT("/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Windmill/SurfaceTiers/MI_Millstone_SurfaceOff.MI_Millstone_SurfaceOff"),
+		TEXT("/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Windmill/SurfaceTiers/MI_Millstone_SurfaceLow.MI_Millstone_SurfaceLow"),
+		TEXT("/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Windmill/SurfaceTiers/MI_Millstone_SurfaceHigh.MI_Millstone_SurfaceHigh"),
+		TEXT("/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Windmill/SurfaceTiers/MI_Millstone_SurfaceUltra.MI_Millstone_SurfaceUltra"),
+		TEXT("/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Spire/M_SanctuarySpireShafts.M_SanctuarySpireShafts"),
+		TEXT("/Game/Mattekar/RuntimeContent/Effects/SpellAuras/M_AcSpellAttribdownSheen.M_AcSpellAttribdownSheen"),
+		TEXT("/Game/Mattekar/RuntimeContent/Effects/SpellAuras/M_AcSpellAttribupSheen.M_AcSpellAttribupSheen"),
+		TEXT("/Game/Mattekar/RuntimeContent/Effects/SpellAuras/M_AcSpellShielddownSheen.M_AcSpellShielddownSheen"),
+		TEXT("/Game/Mattekar/RuntimeContent/Effects/SpellAuras/M_AcSpellShieldupSheen.M_AcSpellShieldupSheen"),
+		TEXT("/Game/Mattekar/UI/M_PreviewHighlight.M_PreviewHighlight"),
+		// UAcRynthWorldDomain.
+		TEXT("/Game/Mattekar/RuntimeContent/M_RynthShape.M_RynthShape"),
+		// UAcCreaturePilotComponent: what joins the parts of crystal and magma golems, and the flare a Virindi's crystal draws.
+		TEXT("/Game/Mattekar/RuntimeContent/M_CreaturePrismRay.M_CreaturePrismRay"),
+		TEXT("/Game/Mattekar/RuntimeContent/M_CreatureMagmaBridge.M_CreatureMagmaBridge"),
 		TEXT("/Game/Mattekar/RuntimeContent/Effects/Creatures/NS_AcCreatureFlare.NS_AcCreatureFlare"),
 		TEXT("/Game/Mattekar/UI/M_ItemEffectRim.M_ItemEffectRim"),
 		// UAcWorldStreamer: volcanic ash clutter prototypes loaded on the first volcanic block.
@@ -136,10 +158,18 @@ TArray<FSoftObjectPath> AcWorldEntryAssets::Gather()
 		TEXT("/Game/Mattekar/UI/MenuBarIcons/T_MenuBar_StancePeace.T_MenuBar_StancePeace"),
 		// The Classic HUD's empty item slot (AcUiClassicArt).
 		TEXT("/Game/Mattekar/UI/ClassicKit/T_ClassicKit_SlotWell.T_ClassicKit_SlotWell"),
+		// The banner of the dungeon map's page (AcDungeonMapSurface); the rest of its art is the world map's, below.
+		TEXT("/Game/Mattekar/UI/MapOrnaments/T_MapOrnament_BannerInk.T_MapOrnament_BannerInk"),
+		TEXT("/Game/Mattekar/UI/MapOrnaments/T_MapOrnament_BannerFill.T_MapOrnament_BannerFill"),
 	};
 	TArray<FSoftObjectPath> Result;
 	Result.Reserve(UE_ARRAY_COUNT(Paths));
 	for (const TCHAR* Path : Paths)
+	{
+		Result.Emplace(Path);
+	}
+	// The world map's, for the first time it is opened.
+	for (const TCHAR* Path : AcMapAtlas::GetArtPaths())
 	{
 		Result.Emplace(Path);
 	}

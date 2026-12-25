@@ -6,6 +6,7 @@
 #include "AcBridgeLog.h"
 #include "AcBridgeReader.h"
 #include "AcBridgeSubsystem.h"
+#include "AcCharacterScreens.h"
 #include "AcLobbyLink.h"
 #include "AcLobbyScreen.h"
 #include "AcLocalSettingsScope.h"
@@ -481,7 +482,11 @@ void UAcLobbyDomain::TeardownScreen()
 	{
 		return;
 	}
-	Screen->RemoveFromParent();
+	// On to character select over the same scene, it fades out by itself.
+	if (Phase != EAcLobbyPhase::Ready || !Screen->LeaveOverScene())
+	{
+		Screen->RemoveFromParent();
+	}
 	Screen = nullptr;
 	const UWorld* World = GetWorld();
 	if (UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr)
@@ -950,7 +955,9 @@ bool UAcLobbyDomain::CanPlay(const FString& ServerId, const FString& AccountId, 
 	{
 		OutReason = Phase == EAcLobbyPhase::Connecting || Phase == EAcLobbyPhase::Waiting
 			? NSLOCTEXT("MattekarLobby", "PlayWaiting", "The lobby is still starting.")
-			: NSLOCTEXT("MattekarLobby", "PlayBusy", "A login is already under way.");
+			: Phase == EAcLobbyPhase::ClientEnding && AcCharacterScreens::IsEnabled()
+				? NSLOCTEXT("MattekarLobby", "PlayEnding", "Logging out of the last session. You can play again in a moment.")
+				: NSLOCTEXT("MattekarLobby", "PlayBusy", "A login is already under way.");
 		return false;
 	}
 	// Native terminal updates precede reader publication; its phase already owns closure.

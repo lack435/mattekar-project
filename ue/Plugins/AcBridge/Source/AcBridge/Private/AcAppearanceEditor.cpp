@@ -8,6 +8,7 @@
 #include "AcPreWorldCreationAppearance.h"
 #include "AcPreWorldCreationStep.h"
 #include "AcTextStyle.h"
+#include "AcUiPresentation.h"
 #include "Blueprint/WidgetTree.h"
 #include "Brushes/SlateColorBrush.h"
 #include "Components/Border.h"
@@ -21,6 +22,7 @@
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Kit/AcUiButton.h"
+#include "Kit/AcUiChevron.h"
 #include "Kit/AcUiKitMetrics.h"
 #include "Kit/AcUiKitTypes.h"
 #include "Kit/AcUiSlider.h"
@@ -30,6 +32,9 @@
 
 /** A swatch's colour well height, in layout units (the ring around it is the kit's Swatch inset). */
 static constexpr float AppearanceEditorSwatchHeight = 16.0f;
+/** Its height in a compact editor, where the swatches are the row's only control, and the drawn arrows' beside them. */
+static constexpr float AppearanceEditorCompactSwatchHeight = 24.0f;
+static constexpr float AppearanceEditorChevronHeight = 25.0f;
 
 /** The panel key of a row's picker (#2156): its row's key with a bit no row index reaches. */
 static int32 AppearanceEditorPickerKey(EAcPreWorldCreationField Field)
@@ -121,7 +126,7 @@ void UAcAppearanceEditor::ShowRows(const TArray<FAcPreWorldCreationChoiceRow>& R
 	for (const FAcPreWorldCreationChoiceRow& Row : Rows)
 	{
 		Keys.Add(AcAppearanceEditorRows::RowKey(Row.Field, Row.Index));
-		if (Pickers.Contains(static_cast<int32>(Row.Field)))
+		if (!bCompact && Pickers.Contains(static_cast<int32>(Row.Field)))
 		{
 			Keys.Add(AppearanceEditorPickerKey(Row.Field));
 		}
@@ -132,11 +137,11 @@ void UAcAppearanceEditor::ShowRows(const TArray<FAcPreWorldCreationChoiceRow>& R
 		for (const FAcPreWorldCreationChoiceRow& Row : Rows)
 		{
 			FindOrAddStepper(Row);
-			const bool bPicker = Pickers.Contains(static_cast<int32>(Row.Field));
+			const bool bPicker = !bCompact && Pickers.Contains(static_cast<int32>(Row.Field));
 			if (UWidget* RowWidget = StepperRows.FindRef(AcAppearanceEditorRows::RowKey(Row.Field, Row.Index)))
 			{
 				Panel->AddChildToVerticalBox(RowWidget)->SetPadding(
-					FMargin(0.0f, 3.0f, 0.0f, bPicker ? 1.0f : 3.0f));
+					FMargin(0.0f, Row.bStartsGroup && &Row != &Rows[0] ? 14.0f : 3.0f, 0.0f, bPicker ? 1.0f : 3.0f));
 			}
 			if (bPicker)
 			{
@@ -156,6 +161,24 @@ void UAcAppearanceEditor::ShowRows(const TArray<FAcPreWorldCreationChoiceRow>& R
 			Label->SetText(FText::FromString(Row.Label));
 		}
 		Stepper->SetValueName(FText::FromString(Row.Label.ToLower()));
+		if (bCompact && !Row.bNumeric)
+		{
+			// Its swatches in the stepper's place, where it has them.
+			const bool bPicker = Pickers.Contains(static_cast<int32>(Row.Field));
+			UHorizontalBox* RowBox = Cast<UHorizontalBox>(StepperRows.FindRef(
+				AcAppearanceEditorRows::RowKey(Row.Field, Row.Index)));
+			if (bPicker && RowBox && !PickerRows.Contains(static_cast<int32>(Row.Field)))
+			{
+				UHorizontalBoxSlot* PickerSlot = RowBox->AddChildToHorizontalBox(FindOrAddPicker(Row.Field));
+				PickerSlot->SetSize(AppearanceEditorFill(1.0f));
+				PickerSlot->SetVerticalAlignment(VAlign_Center);
+			}
+			Stepper->SetVisibility(bPicker ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
+			if (UHorizontalBox* Picker = PickerRows.FindRef(static_cast<int32>(Row.Field)))
+			{
+				Picker->SetVisibility(bPicker ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+			}
+		}
 		if (Row.bNumeric)
 		{
 			// The range is what the arrows may reach: an arrow that has nowhere to go holds its end at the value.
@@ -246,6 +269,32 @@ void UAcAppearanceEditor::ShowRows(const TArray<FAcPreWorldCreationChoiceRow>& R
 
 void UAcAppearanceEditor::RefreshChoiceRowSizing()
 {
+	if (bCompact)
+	{
+		if (!FSlateApplication::IsInitialized() || !FSlateApplication::Get().GetRenderer())
+		{
+			return;
+		}
+		const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+		// Short labels keep a common column, so two editors side by side read as one.
+		float Widest = 84.0f * AcUiPresentation::GetTextScale();
+		for (const int32 Key : LaidOutKeys)
+		{
+			if (const UTextBlock* Label = StepperLabels.FindRef(Key))
+			{
+				Widest = FMath::Max(Widest, static_cast<float>(Measure->Measure(Label->GetText(), Label->GetFont()).X));
+			}
+		}
+		for (const int32 Key : LaidOutKeys)
+		{
+			if (UTextBlock* Label = StepperLabels.FindRef(Key))
+			{
+				Label->SetMinDesiredWidth(FMath::CeilToFloat(Widest));
+				CastChecked<UHorizontalBoxSlot>(Label->Slot)->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
+			}
+		}
+		return;
+	}
 	float StepperShare = 0.58f;
 	if (!WidestChoiceValue.IsEmpty() && FSlateApplication::IsInitialized() && FSlateApplication::Get().GetRenderer())
 	{
@@ -389,6 +438,50 @@ TArray<UAcUiStepper*> UAcAppearanceEditor::GetShownSteppers() const
 	return Shown;
 }
 
+TArray<UAcUiButton*> UAcAppearanceEditor::GetShownSwatches() const
+{
+	TArray<UAcUiButton*> Shown;
+	for (const int32 Key : LaidOutKeys)
+	{
+		const UAcUiStepper* Stepper = bCompact ? Steppers.FindRef(Key) : nullptr;
+		const int32 Field = Stepper ? static_cast<int32>(Stepper->GetPayload().Id) : INDEX_NONE;
+		const FAcPreWorldAppearancePicker* Picker = ShownPickers.Find(Field);
+		const UHorizontalBox* Row = PickerRows.FindRef(Field);
+		for (int32 Index = 0; Picker && Row && Index < Picker->Colors.Num(); ++Index)
+		{
+			Shown.Add(CastChecked<UAcUiButton>(Row->GetChildAt(Index)));
+		}
+	}
+	return Shown;
+}
+
+UAcUiButton* UAcAppearanceEditor::FindChosenSwatch(const UWidget& Swatch) const
+{
+	for (const TPair<int32, FAcPreWorldAppearancePicker>& Entry : ShownPickers)
+	{
+		const UHorizontalBox* Row = PickerRows.FindRef(Entry.Key);
+		if (bCompact && Row && Row == Swatch.GetParent())
+		{
+			return Cast<UAcUiButton>(Row->GetChildAt(FMath::Max(Entry.Value.Selected, 0)));
+		}
+	}
+	return nullptr;
+}
+
+UAcUiButton* UAcAppearanceEditor::FindSwatchBeside(const UWidget& Swatch, int32 Direction) const
+{
+	const TArray<UAcUiButton*> Shown = GetShownSwatches();
+	const int32 Index = Shown.IndexOfByPredicate([&Swatch](const UAcUiButton* Each) { return Each == &Swatch; });
+	const int32 Beside = Index + Direction;
+	return Index != INDEX_NONE && Shown.IsValidIndex(Beside) && Shown[Beside]->GetParent() == Swatch.GetParent()
+		? Shown[Beside] : nullptr;
+}
+
+void UAcAppearanceEditor::PickSwatch(UAcUiButton& Swatch)
+{
+	HandleSwatchClicked(Swatch, Swatch.GetPayload());
+}
+
 UAcUiStepper* UAcAppearanceEditor::FindOrAddStepper(const FAcPreWorldCreationChoiceRow& Row)
 {
 	const int32 Key = AcAppearanceEditorRows::RowKey(Row.Field, Row.Index);
@@ -414,6 +507,20 @@ UAcUiStepper* UAcAppearanceEditor::FindOrAddStepper(const FAcPreWorldCreationCho
 	Payload.Id = static_cast<int64>(Row.Field);
 	Payload.Aux = Row.Index;
 	Stepper->SetPayload(Payload);
+	if (bCompact && !Row.bNumeric)
+	{
+		Stepper->BuildControls();
+		Stepper->SetShrinksChoice();
+		for (UAcUiButton* Arrow : {Stepper->GetDecreaseButton(), Stepper->GetIncreaseButton()})
+		{
+			UAcUiChevron* Chevron = WidgetTree->ConstructWidget<UAcUiChevron>(UAcUiChevron::StaticClass(),
+				FName(Stem + Arrow->GetName() + TEXT("Chevron")));
+			Chevron->Configure(Arrow == Stepper->GetIncreaseButton(), AppearanceEditorChevronHeight);
+			Arrow->SetRole(EAcUiButtonRole::Icon);
+			Arrow->SetSkinFamily(NAME_None, false);
+			Arrow->SetContent(Chevron);
+		}
+	}
 	Stepper->OnStepperStepRequested().AddUObject(this, &UAcAppearanceEditor::HandleStep);
 	Stepper->OnStepperValueChanged().AddUObject(this, &UAcAppearanceEditor::HandleNumberChanged);
 	UHorizontalBoxSlot* LabelSlot = RowBox->AddChildToHorizontalBox(Label);
@@ -480,6 +587,7 @@ void UAcAppearanceEditor::PaintPickers(const TMap<int32, FAcPreWorldAppearancePi
 			const int32 Index = Row->GetChildrenCount();
 			UAcUiButton* Swatch = WidgetTree->ConstructWidget<UAcUiButton>(UAcUiButton::StaticClass(),
 				FName(FString::Printf(TEXT("%s%d"), *Stem, Index)));
+			Swatch->SetShellFocusable(bCompact);
 			Swatch->SetRole(EAcUiButtonRole::Swatch);
 			// Labelled before it is built (a glyph role needs one); the bind below says which it is.
 			Swatch->SetAccessibleLabel(Picker.bShadeStops
@@ -487,7 +595,7 @@ void UAcAppearanceEditor::PaintPickers(const TMap<int32, FAcPreWorldAppearancePi
 				: NSLOCTEXT("MattekarPreWorld", "CreationSwatchName", "Color"));
 			USizeBox* Well = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(),
 				FName(FString::Printf(TEXT("%s%dWell"), *Stem, Index)));
-			Well->SetHeightOverride(AppearanceEditorSwatchHeight);
+			Well->SetHeightOverride(bCompact ? AppearanceEditorCompactSwatchHeight : AppearanceEditorSwatchHeight);
 			Well->SetVisibility(ESlateVisibility::HitTestInvisible);
 			UBorder* Fill = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(),
 				FName(FString::Printf(TEXT("%s%dColor"), *Stem, Index)));

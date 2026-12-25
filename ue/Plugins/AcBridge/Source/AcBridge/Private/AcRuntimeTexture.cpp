@@ -1,6 +1,7 @@
 #include "AcRuntimeTexture.h"
 
 #include "AcBridgeLog.h"
+#include "AcTextureBorderClamp.h"
 #include "Engine/Texture2D.h"
 #include "Engine/Texture2DArray.h"
 #include "HAL/IConsoleManager.h"
@@ -500,6 +501,28 @@ UTexture2D* FAcRuntimeTexture::CreateTransientImpl(
 		// resources, and a sampler refresh (anisotropy, mip bias) keeps the texture.
 		DestinationMip.BulkData.SetBulkDataFlags(BULKDATA_SingleUse);
 	}
+	Texture->UpdateResource();
+	return Texture;
+}
+
+UTexture2D* FAcRuntimeTexture::CreatePixels(int32 Width, int32 Height, TConstArrayView<FColor> Pixels,
+	const FAcTextureBorderClamp& BorderClamp)
+{
+	if (Pixels.Num() != static_cast<int64>(Width) * Height)
+	{
+		return nullptr;
+	}
+	UTexture2D* Texture = UTexture2D::CreateTransient(Width, Height, PF_B8G8R8A8);
+	if (!Texture)
+	{
+		return nullptr;
+	}
+	Texture->SRGB = true;
+	BorderClamp.ApplyTo(*Texture);
+	FTexture2DMipMap& Mip = Texture->GetPlatformData()->Mips[0];
+	FMemory::Memcpy(Mip.BulkData.Lock(LOCK_READ_WRITE), Pixels.GetData(), Pixels.NumBytes());
+	Mip.BulkData.Unlock();
+	FreeMipsOnUpload(*Texture->GetPlatformData());
 	Texture->UpdateResource();
 	return Texture;
 }

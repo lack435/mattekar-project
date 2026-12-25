@@ -394,7 +394,13 @@ private:
 		                         // drives the Modern concurrency class (#1498)
 		bool   bWorldIndependent = false;   // a UE-owned unplaced voice that may sound out of world (the logout
 		                                    // tunnel's portal-space loop, #7338); ring events never set it
+		bool   bAwaitedEmitter = false;     // already held once for its emitter (AwaitingEmitter)
 	};
+	/** Voices whose emitter this tick's native frame does not hold yet, retried once on the next tick (#9457). */
+	TArray<FAcSoundVoice> AwaitingEmitter;
+	uint32 AwaitingEmitterEpoch = 0; // the session they were drained from; one tick's drain, so one epoch
+	void RetryAwaitingEmitter(const FAcFrameContextV2& Ctx);
+	void DiscardAwaitingEmitter();
 	TArray<FAcSoundVoice> RetainBuffer; // held only in Pending; split + cleared at the arm token
 	// The retention is bounded: the drain fires every render tick and the pending window is a few
 	// frames, so this is generous. Exceeding it means the producer outran the handoff -> fail + retry.
@@ -476,6 +482,7 @@ private:
 		FaithfulPlayed, FaithfulDeviceDeclined, FaithfulPolicyCulled,
 		CenterPlayed, CenterDeviceDeclined, CenterPolicyCulled,
 		ClientResolvedPlayed, ClientResolvedDeviceDeclined, ClientResolvedPolicyCulled,
+		AwaitingEmitter,       // not terminal: the sound is newer than this tick's native frame; held for the next one
 		EmitterLost,           // no mirror or valid published position -- never placed at the listener
 		MirroredPlayed, MirroredDeviceDeclined, MirroredPolicyCulled,
 		PublishedPlayed,       // actor pending; placed using this tick's coherent object publication
@@ -615,6 +622,8 @@ private:
 	bool AreRequiredAssetsReady() const;
 	bool IsAudioOutputUsable(const FAcFrameContextV2& Ctx) const;
 	TArray<EAcInterfaceSoundCue> DeferredInterfaceCues;
+	/** The new character screens (#9476) are up on the native backend: their controls sound before any session does. */
+	bool bPreWorldInterface = false;
 
 	// --- PR-E: Faithful model (ADR sec 8) ---
 	// True when the durable fidelity setting selects Faithful, unless ac.audio.Faithful explicitly

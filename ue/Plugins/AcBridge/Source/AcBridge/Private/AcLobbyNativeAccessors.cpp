@@ -6,6 +6,7 @@
 #include "AcCore/AcClientRuleProfile.h"
 #include "AcNativeBookSnapshot.h"
 #include "AcNativeCharacterData.h"
+#include "AcNativeCharacterLook.h"
 #include "AcNativeContracts.h"
 #include "AcNativeInscription.h"
 #include "AcNativeObjectAppearance.h"
@@ -175,6 +176,12 @@ EAcNativeGameplayResult UAcLobbyDomain::RequestNativeSelectionKey(uint32 RetailA
 {
 	return Native && Native->Session && Phase == EAcLobbyPhase::NativeInWorld
 		? Native->Session->RequestSelectionKey(RetailAction) : EAcNativeGameplayResult::Unavailable;
+}
+
+EAcNativeGameplayResult UAcLobbyDomain::RequestNativeFocusAction(EAcNativeFocusAction Action)
+{
+	return Native && Native->Session && Phase == EAcLobbyPhase::NativeInWorld
+		? Native->Session->RequestFocusAction(Action) : EAcNativeGameplayResult::Unavailable;
 }
 
 EAcNativeGameplayResult UAcLobbyDomain::RequestNativeAnimationEmote(uint32 Command)
@@ -377,6 +384,16 @@ bool UAcLobbyDomain::CopyNativeObjectAppearance(uint32 Iid, FAcNativeObjectAppea
 {
 	return Native && Native->Session && Phase == EAcLobbyPhase::NativeInWorld &&
 		Native->Session->CopyObjectAppearance(Iid, Out);
+}
+
+bool UAcLobbyDomain::CopyNativeCharacterLook(FAcNativeCharacterLook& Out) const
+{
+	return Native && Native->Session && Phase == EAcLobbyPhase::NativeInWorld && Native->Session->CopyCharacterLook(Out);
+}
+
+bool UAcLobbyDomain::ComposeNativeCharacterLook(const FAcNativeCharacterLook& Look, FAcNativeCharacterAppearance& Out) const
+{
+	return Native && Native->Session && Native->Session->ComposeCharacterLook(Look, Out);
 }
 
 bool UAcLobbyDomain::CopyNativeSelectionIndicator(uint32& InOutRevision, AcSelectionIndicator& Out) const

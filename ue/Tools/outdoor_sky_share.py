@@ -4,7 +4,7 @@ import unreal
 import surface_weather_graph
 from autumn_birch_material import custom
 
-# AcWallArtAmbient's OutdoorSkyShareData: the share of the sky light an outdoor crest banner takes, 0 for all of it.
+# AcPrimitiveDataSlots::OutdoorSkyShare: the share of the sky light an outdoor crest banner takes, 0 for all of it.
 SKY_SHARE_DATA = 14
 
 # Lumen brightens a material's occlusion on bright dyes (AOMultiBounce, on the albedo up to .5) to stand in for

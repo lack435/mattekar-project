@@ -28,8 +28,8 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FAcUiDropdownKeyEvent, UAcUiDropdown&, FNam
  * ADR 0046 P3 kit: the dropdown, a choice of one option from a short list (a sort order, a
  * filter). Options are keyed (SetOptions): the window reads and sets the key, never the label, so
  * relabelling a choice changes nothing it acts on. The closed box paints as a Secondary kit
- * button with its arrow; the open list's chosen row sits on the selection plate. It never takes
- * keyboard focus, so in-world the keyboard stays with the game; a click opens it.
+ * button with its arrow; the open list's chosen row sits on the selection plate. In a window it never
+ * takes keyboard focus, so in-world the keyboard stays with the game; a click opens it.
  *
  * Its accessible label (SetAccessibleLabel, "Sort items") is also its tooltip. Repaints itself,
  * the shown choice included, on a High Contrast, Text Scale or theme change. Name it
@@ -67,6 +67,19 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Mattekar|Kit|Dropdown")
 	bool SelectKey(FName Key);
 
+	/** Choose the option Delta places on, as SelectKey; false at the end of the list. C++ only. */
+	bool Step(int32 Delta);
+
+	/**
+	 * The box takes the keyboard while a gamepad may play (ac.Gamepad), on a shell surface only: it draws the shell focus
+	 * edge, left and right choose, and A or Enter opens the list. Build time only. C++ only.
+	 */
+	void SetShellFocusable(bool bInShellFocusable);
+	bool IsShellFocusable() const { return bShellFocusable; }
+
+	/** The choices' text size on a shell surface, before the player's Text Scale; 0, a window's own. Build time only. C++ only. */
+	void SetTextSize(int32 InTextSize) { TextSize = InTextSize; }
+
 	/** What a screen reader says for the dropdown ("Sort items"), also shown as its tooltip. */
 	UFUNCTION(BlueprintCallable, Category = "Mattekar|Kit|Dropdown")
 	void SetAccessibleLabel(const FText& InAccessibleLabel);
@@ -83,6 +96,8 @@ public:
 
 	/** True while a kit dropdown's list is open (the kit tooltip shows nothing then, #2467). */
 	static bool IsAnyListOpen();
+	/** Marks the option Rows on in the open list, for a gamepad; nothing is chosen until Enter. False when none is open. */
+	static bool MoveInOpenList(int32 Rows);
 
 	/** True when the open list's scroll bar carries an active skin painter (tests). */
 	bool IsListScrollBarFitted() const;
@@ -150,6 +165,9 @@ private:
 	FDelegateHandle PresentationRefreshHandle;
 	/** Set while the dropdown changes its own selection, so the base class's broadcast is not the player's. */
 	bool bSettingSelection = false;
+	bool bShellFocusable = false;
+	/** SetTextSize. */
+	int32 TextSize = 0;
 	/** Optional skin family overrides (SetSkinFamilies); None uses AcUiKitStyle's default drop families. */
 	FName SkinFaceFamily;
 	FName SkinListFamily;

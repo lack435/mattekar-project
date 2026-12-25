@@ -8,6 +8,7 @@
 
 class STextBlock;
 class UAcUiButton;
+class UTexture2D;
 struct FAcUiPayload;
 
 /**
@@ -66,6 +67,12 @@ public:
 	 */
 	void SetSkinFamily(FName Family);
 
+	/**
+	 * A white glyph before the text (a search's magnifier), this many layout units square at Text Scale 1.0, in the
+	 * text's colour. Set before the field is built. C++ only.
+	 */
+	void SetLeadingGlyph(UTexture2D& Glyph, float Size);
+
 	/** The placeholder is on screen: the field is built and empty. */
 	bool IsPlaceholderShown() const;
 	/** Put the caret after the last character, nothing selected (a recalled chat line, review C9-5). */
@@ -94,6 +101,8 @@ protected:
 private:
 	/** Paint the well, its edges, the text and the placeholder from the current theme and contrast. */
 	void ApplyTheme();
+	/** The room the leading glyph takes before the text, its inset included; 0 without one. */
+	float GetLeadingGlyphRoom() const;
 	/** The role's own behaviour on the built box (a Numeric field's key filter and alignment). */
 	void ApplyRole();
 	/** The skin family the well draws from (SetSkinFamily's, else input). */
@@ -130,6 +139,11 @@ private:
 	TObjectPtr<UAcUiButton> ClearButton = nullptr;
 	/** ApplyRole right-aligned the field for the Numeric role (and so undoes it for another role). */
 	bool bJustifiedForNumeric = false;
+	/** SetLeadingGlyph's glyph; null: none. */
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> LeadingGlyph = nullptr;
+	float LeadingGlyphSize = 0.0f;
+	FSlateBrush LeadingGlyphBrush;
 	/** SetSkinFamily's family; none: input. */
 	FName SkinFamily;
 	FDelegateHandle PresentationRefreshHandle;

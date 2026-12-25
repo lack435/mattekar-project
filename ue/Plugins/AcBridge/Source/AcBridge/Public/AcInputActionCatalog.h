@@ -132,6 +132,10 @@ struct ACBRIDGE_API FAcInputActionDefinition
 	bool bRebindable = true;
 	bool bEnhancedInput = true;
 	uint32 BridgeButtonBit = 0;
+	/** #9506: an action of gamepad play, which neither maps nor shows in Settings while ac.Gamepad is off. */
+	bool bGamepadPlay = false;
+	/** #9506: held only, it leaves the button's tap to the action bound with it, so sharing one is no conflict. */
+	bool bSharesButton = false;
 	/**
 	 * #3698: retail's own keymap action this one runs, by its input action id and the input map that binds it
 	 * (re/offsets/retail-input-actions.md); 0 for none. A press queues it for the client's own handler (v154).
@@ -230,6 +234,10 @@ namespace AcInputActionCatalog
 {
 	ACBRIDGE_API const TArray<FAcInputActionDefinition>& Definitions();
 	ACBRIDGE_API const FAcInputActionDefinition* Find(FName ActionId);
+	/** Whether Settings > Controls lists the action: rebindable, and not switched off with ac.Gamepad. */
+	ACBRIDGE_API bool IsListedInSettings(const FAcInputActionDefinition& Definition);
+	/** Whether Definition reaches Enhanced Input: a gamepad play action does only while ac.Gamepad is on. */
+	ACBRIDGE_API bool IsMapped(const FAcInputActionDefinition& Definition, bool bOriginalView);
 	ACBRIDGE_API bool ContextsOverlap(EAcInputContext A, EAcInputContext B);
 	ACBRIDGE_API bool IsReservedChord(const FAcInputChord& Chord, FName& OutActionId);
 	ACBRIDGE_API bool MatchesReservedAction(

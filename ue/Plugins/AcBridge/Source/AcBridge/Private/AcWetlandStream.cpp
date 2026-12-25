@@ -1,4 +1,5 @@
 #include "AcWetlandStream.h"
+#include "AcRegionalPageFile.h"
 #include "AcRegionalScenery.h"
 #include "AcRegionalSceneryData.h"
 #include "AcRuntimeTexture.h"
@@ -9,8 +10,6 @@
 #include "Materials/MaterialInterface.h"
 #include "Math/RotationMatrix.h"
 #include "Misc/Compression.h"
-#include "Misc/Crc.h"
-#include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Serialization/MemoryReader.h"
 
@@ -25,20 +24,14 @@ static FSoftObjectPath WetlandAsset(const FString& Directory, const FString& Nam
 bool FAcWetlandStream::Open()
 {
 	const FString Path = FPaths::ProjectContentDir() / TEXT("Mattekar/Rendition/BiomeWetland/banks.acwl");
-	if (!FFileHelper::LoadFileToArray(Bytes, *Path) || Bytes.Num() <= 40)
+	uint32 Magic = 0;
+	File = FAcRegionalPageFile::Open(Path, Magic);
+	if (!File || Magic != 0x32574341)
 	{
+		UE_LOG(LogTemp, Warning, TEXT("Missing or invalid wetland tier: %s"), *Path);
 		return false;
 	}
-	FMemoryReader Reader(Bytes);
-	uint32 Magic = 0, Checksum = 0;
-	Reader << Magic;
-	Reader.Seek(36);
-	Reader << Checksum;
-	if (Magic != 0x32574341 || FCrc::MemCrc32(Bytes.GetData()+40, Bytes.Num()-40) != Checksum)
-	{
-		UE_LOG(LogTemp, Warning, TEXT("Invalid wetland tier: %s"), *Path);
-		return false;
-	}
+	FArchive& Reader = File->GetArchive();
 	while (Reader.Tell() < Reader.TotalSize())
 	{
 		FPage Page;
@@ -82,10 +75,10 @@ bool FAcWetlandStream::Open()
 	return true;
 }
 
-UAcRegionalSceneryData* FAcWetlandStream::Realize(UAcRegionalScenerySubsystem& Owner, uint32 Word, const FPage& Page) const
+UAcRegionalSceneryData* FAcWetlandStream::Realize(UAcRegionalScenerySubsystem& Owner, uint32 Word, const FPage& Page, const TArray<uint8>& Bytes) const
 {
 	UAcRegionalSceneryData* Region = NewObject<UAcRegionalSceneryData>(&Owner);
-	const uint8* Data = Bytes.GetData()+Page.Offset;
+	const uint8* Data = Bytes.GetData();
 	Region->WetlandBank = FAcRuntimeTexture::CreateLinearField(Data, Page.BankBytes, FieldSide);
 	Data += Page.BankBytes;
 	if (Page.FloorBytes)
@@ -126,7 +119,7 @@ UAcRegionalSceneryData* FAcWetlandStream::Realize(UAcRegionalScenerySubsystem& O
 	Cell.Landblocks.Add(Word);
 	Cell.OriginCm = FVector((Word >> 8)*19200., -double(Word & 255)*19200., 0.);
 	FMemoryReader Reader(Bytes);
-	Reader.Seek(Page.Offset + Page.BankBytes + Page.FloorBytes + Page.FloodBytes + Page.GrassBytes);
+	Reader.Seek(Page.GetFieldBytes());
 	TMap<uint8, int32> Groups;
 	for (uint32 Index = 0; Index < Page.Count; ++Index)
 	{
@@ -182,6 +175,7 @@ void FAcWetlandStream::Update(UAcRegionalScenerySubsystem& Owner, const TSet<uin
 {
 	bool bWanted = false;
 	int32 Budget = 2;
+	int32 Reads = 0;
 	for (auto& [Word, Page] : Pages)
 	{
 		if (!Resident.Contains(Word))
@@ -191,10 +185,11 @@ void FAcWetlandStream::Update(UAcRegionalScenerySubsystem& Owner, const TSet<uin
 				Owner.RemoveRegion(*Region);
 				Page.Installed.Reset();
 			}
+			Page.Read = {};
 			continue;
 		}
 		bWanted = true;
-		if (Page.Installed.IsValid() || Page.bFailed || Budget == 0)
+		if (Page.Installed.IsValid() || Page.bFailed)
 		{
 			continue;
 		}
@@ -202,12 +197,15 @@ void FAcWetlandStream::Update(UAcRegionalScenerySubsystem& Owner, const TSet<uin
 		{
 			KitLoad = UAssetManager::GetStreamableManager().RequestAsyncLoad(KitPaths);
 		}
-		if (KitLoad && !KitLoad->HasLoadCompleted())
+		const bool bRead = File->PollPage(Page.Read, Page.Offset, Page.GetBytes(), Reads);
+		if (!bRead || Budget == 0 || (KitLoad && !KitLoad->HasLoadCompleted()))
 		{
 			continue;
 		}
 		--Budget;
-		if (UAcRegionalSceneryData* Region = Realize(Owner, Word, Page))
+		const TArray<uint8> Bytes = MoveTemp(Page.Read.GetResult());
+		Page.Read = {};
+		if (UAcRegionalSceneryData* Region = Bytes.IsEmpty() ? nullptr : Realize(Owner, Word, Page, Bytes))
 		{
 			Owner.AddRegion(*Region);
 			Page.Installed = Region;

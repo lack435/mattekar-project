@@ -151,8 +151,8 @@ struct UAcWaterDomain::FStagedLandblock
 	bool bSeaMesh = false;
 	bool bUsingFarSeaLod = false;
 	TWeakObjectPtr<AActor> SurfaceActor;
-	TArray<TWeakObjectPtr<class UProceduralMeshComponent>> NearComponents;
-	TArray<TWeakObjectPtr<class UProceduralMeshComponent>> FarComponents;
+	TArray<TWeakObjectPtr<class UAcUploadedMeshComponent>> NearComponents;
+	TArray<TWeakObjectPtr<class UAcUploadedMeshComponent>> FarComponents;
 	int32 ComponentCount = 0;
 	// ADR 0031 section 5/7: the rain-route cursor transferred to DedicatedWater and the typed
 	// surface-response handle composed over it. Both are set at commit and released on inverse.
@@ -342,12 +342,12 @@ namespace AcWaterDomainInternal
 		TEXT("/Game/Mattekar/RuntimeContent/Water/MI_AcWaterSurface_Far.MI_AcWaterSurface_Far");
 	float GetFarSeaDistanceOverrideM();
 	void ApplySeaLodVisibility(
-		const TArray<TWeakObjectPtr<class UProceduralMeshComponent>>& NearComponents,
-		const TArray<TWeakObjectPtr<class UProceduralMeshComponent>>& FarComponents,
+		const TArray<TWeakObjectPtr<class UAcUploadedMeshComponent>>& NearComponents,
+		const TArray<TWeakObjectPtr<class UAcUploadedMeshComponent>>& FarComponents,
 		bool bUseFar);
 	/** A registered water component of Root that draws Section with Material and touches nothing else. */
-	class UProceduralMeshComponent& AddWaterMesh(
-		AActor& Actor, USceneComponent& Root, UMaterialInstanceDynamic& Material, FProcMeshSection&& Section);
+	class UAcUploadedMeshComponent& AddWaterMesh(
+		AActor& Actor, USceneComponent& Root, UMaterialInstanceDynamic& Material, const FProcMeshSection& Section);
 
 	constexpr int32 MaxWaterWaveBandsV1 = 3;
 	// Issue #1164: the runtime-only body class of a terrain-derived water region (the open sea,

@@ -1,5 +1,7 @@
 #include "AcDefaultAnimatedSceneryComponent.h"
 
+#include "AcAssetLibrary.h"
+#include "AcBodyPipelines.h"
 #include "AcBridgeSubsystem.h"
 #include "AcAuthoredSceneryMotion.h"
 #include "AcCharacterPresentationDomain.h"
@@ -316,6 +318,14 @@ bool UAcDefaultAnimatedSceneryComponent::WasAttachedChildRecentlyRendered(float 
 void UAcDefaultAnimatedSceneryComponent::OnRegister()
 {
 	Super::OnRegister();
+	// Binding asked too, but before the streamer put the weather materials on and took this out of the skin cache, which
+	// draws with other pipelines (#9564).
+	const UWorld* World = GetWorld();
+	const UAcBridgeSubsystem* Bridge = World ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
+	if (const UAcAssetLibrary* Assets = Bridge ? Bridge->GetDomain<UAcAssetLibrary>() : nullptr)
+	{
+		AcBodyPipelines::Request(*this, Assets);
+	}
 	if (bWinterHidden)
 	{
 		SetVisibility(false, true);

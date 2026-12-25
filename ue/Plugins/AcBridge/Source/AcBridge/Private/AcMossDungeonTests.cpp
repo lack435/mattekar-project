@@ -8,6 +8,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInterface.h"
 #include "MeshDescription.h"
@@ -385,6 +386,26 @@ bool FAcMossDungeonTest::RunTest(const FString&)
 		Owner->Present(false);
 		TestTrue(TEXT("Classic restores native and hides additions"), Shell->GetMaterial(0) == Original && Shell->GetMaterial(1) == Original &&
 			!Owner->Additions.ContainsByPredicate([](const UStaticMeshComponent* Addition) { return Addition->IsVisible(); }));
+	}
+	// #9608: two rooms share the mesh. It stays while either stands, and for ten minutes after the last has gone.
+	{
+		TArray<AActor*> Rooms;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->FindComponentByClass<UAcHoltburgPresentationComponent>()) { Rooms.Add(*It); }
+		}
+		const double Start = FPlatformTime::Seconds();
+		if (TestEqual(TEXT("two dressed rooms"), Rooms.Num(), 2))
+		{
+			TestEqual(TEXT("a worn mesh stays however long"), Dressing->ReleaseUnworn(Start + 10000.0), 0);
+			Rooms[0]->Destroy();
+			TestEqual(TEXT("the other room keeps the shared mesh"), Dressing->ReleaseUnworn(Start + 20000.0), 0);
+			Rooms[1]->Destroy();
+			TestEqual(TEXT("a mesh just left is kept"), Dressing->ReleaseUnworn(Start + 20590.0), 0);
+			TestTrue(TEXT("and is still cached for a return"), Dressing->MossMeshes.FindRef(Key) == Generated);
+			TestEqual(TEXT("ten minutes later it goes"), Dressing->ReleaseUnworn(Start + 20600.0), 1);
+			TestFalse(TEXT("so a later visit builds it again"), Dressing->MossMeshes.Contains(Key));
+		}
 	}
 	World->DestroyWorld(false); Dressing->Reset();
 	TestTrue(TEXT("teardown clears pending work and cache"), Dressing->MossMeshes.IsEmpty() && Dressing->PendingMoss.IsEmpty());

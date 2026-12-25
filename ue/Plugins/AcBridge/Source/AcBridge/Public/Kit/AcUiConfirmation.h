@@ -152,6 +152,13 @@ public:
 	FAcUiConfirmationEvent& OnPayloadConfirmed() { return Confirmed; }
 	FAcUiConfirmationEvent& OnPayloadDismissed() { return Dismissed; }
 
+	/**
+	 * On a shell surface, whose keyboard is the player's: both answers take a gamepad's focus, and a question asked while
+	 * the pad leads starts on Cancel. Nothing with ac.Gamepad off. C++ only.
+	 */
+	void SetPadFocusable(bool bInPadFocusable);
+
+	EAcUiButtonRole GetConfirmRole() const { return ConfirmRole; }
 	/** The prompt's buttons and the focusable container its claim holds, once it has been built. */
 	UAcUiButton* GetConfirmButton() const { return ConfirmButton; }
 	UAcUiButton* GetCancelButton() const { return CancelButton; }
@@ -161,6 +168,8 @@ public:
 
 	/** A confirmation in Tree is asking (a window's Escape dismisses it before the window closes). */
 	static bool IsAnyPendingIn(const UWidgetTree& Tree);
+	/** Every question now waiting for its answer, the latest last. */
+	static TArray<UAcUiConfirmation*> FindPending();
 	/** Dismiss every pending confirmation in Tree (its window closed, or Escape reached it); how many. */
 	static int32 DismissAllIn(const UWidgetTree& Tree);
 
@@ -256,4 +265,5 @@ private:
 	bool bPending = false;
 	bool bAskingQuantity = false;
 	bool bAskingText = false;
+	bool bPadFocusable = false;
 };

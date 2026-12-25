@@ -1,4 +1,5 @@
 #include "AcCharacterPresentationDomain.h"
+#include "AcRecolorMaterialCache.h"
 #include "AcRestoredOutfits.h"
 #include "AcCharacterPresentationParticipants.h"
 #include "AcCharacterTextureRemaps.h"
@@ -284,9 +285,10 @@ void UAcCharacterPresentationDomain::OnWorldPresentationHibernated()
 	OnBridgeLost();
 	ClearCreatureReplacements();
 	ResetRestoredCharacters();
-	RuntimeComposeMIDCache.Reset();
-	RuntimeComposeTextureCache.Reset();
-	RuntimeComposeOverrideMIDCache.Reset();
+	if (RecolorMaterials)
+	{
+		RecolorMaterials->Reset();
+	}
 	WornGarmentMaterials.Reset();
 	StaticItemRecolors.Reset();
 }
@@ -296,21 +298,44 @@ void UAcCharacterPresentationDomain::TickDomain(const FAcFrameContextV2& Ctx, fl
 	check(IsInGameThread());
 	const bool bProfile = AcDomainProfile::IsEnabled();
 	double MsBindings = 0.0;
+	AcDomainProfile::Steps().Reset();
 	{
 		FAcScopedMs Scope(bProfile, MsBindings);
+		if (RecolorMaterials)
+		{
+			AcDomainProfile::FStep Step(TEXT("recolor sweep"));
+			RecolorMaterials->Tick(FPlatformTime::Seconds());
+		}
 		AcPollRestoredCharactersHotkey(GetWorld());
 		if (RestoredOutfits)
 		{
 			RestoredOutfits->SetHoldBuildPacing(TeleportGate && TeleportGate->IsHolding(),
 				TeleportGate ? TeleportGate->GetHoldBudgetScale() : 1.0);
 		}
-		if (!bCreatureReplacementsLoaded) { LoadCreatureReplacements(); }
-		UpdateCreaturePayloads();
-		UpdateCreatureReplacementTicks(Ctx.PresentationFrame());
+		if (!bCreatureReplacementsLoaded)
+		{
+			AcDomainProfile::FStep Step(TEXT("load registrations"));
+			LoadCreatureReplacements();
+		}
+		{
+			AcDomainProfile::FStep Step(TEXT("creature payloads"));
+			UpdateCreaturePayloads();
+		}
+		{
+			AcDomainProfile::FStep Step(TEXT("registration ticks"));
+			UpdateCreatureReplacementTicks(Ctx.PresentationFrame());
+		}
 		// Mirrored actors and destroyed scenery every frame; the full check of the thousands of
 		// live scenery bindings every 32nd (#3816).
-		ReconcileRuntimeSkeletalBindings((GFrameCounter % LocalBindingSweepFrames) == 0);
+		{
+			AcDomainProfile::FStep Step(TEXT("reconcile"));
+			ReconcileRuntimeSkeletalBindings((GFrameCounter % LocalBindingSweepFrames) == 0);
+		}
 		RefreshRuntimePlanEpoch();
+	}
+	if (MsBindings > SlowObjectMilliseconds)
+	{
+		UE_LOG(LogAcCharacter, Log, TEXT("[char-prof] slow bindings %.2fms%s"), MsBindings, *AcDomainProfile::TakeSteps());
 	}
 
 	const FAcCoherentPresentationFrameV1& Presentation = Ctx.PresentationFrame();
@@ -481,6 +506,7 @@ void UAcCharacterPresentationDomain::TickDomain(const FAcFrameContextV2& Ctx, fl
 		};
 		{
 			FAcScopedMs Scope(bProfile, MsRig);
+			AcDomainProfile::FStep Step(TEXT("rig"));
 			ApplyCommittedCharacterRigSteady(Object, *SkeletalActor, State, PartTextureChanges);
 		}
 		const TArray<int32>* SwapIndices = PartSwapsByObject.Find(Object.object_id);
@@ -492,6 +518,7 @@ void UAcCharacterPresentationDomain::TickDomain(const FAcFrameContextV2& Ctx, fl
 			// Composition uses the same complete-channel rules as the truncated-frame path.
 			{
 				FAcScopedMs Scope(bProfile, MsCompose);
+				AcDomainProfile::FStep Step(TEXT("compose"));
 				if (!MaintainRuntimeRigComposition(State, Actor, Object.setup_id,
 					SwapIndices, OverrideIndices, ShiftIndices, Frame, PalHashes, bNoDraw, PartTextureChanges, bNativeSource))
 				{

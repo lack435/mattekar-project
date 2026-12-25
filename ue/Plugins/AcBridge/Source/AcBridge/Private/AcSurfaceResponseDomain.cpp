@@ -10,6 +10,8 @@
 #include "AcBridgeSubsystem.h"
 #include "AcFrameContext.h"
 #include "AcLightingController.h"
+#include "AcLobbyDomain.h"
+#include "AcNativeSessionTypes.h"
 #include "AcObjectMirror.h"
 #include "AcCharacterPresentationDomain.h"
 #include "AcSeasonDomain.h"
@@ -40,6 +42,7 @@
 #include "Materials/MaterialParameterCollectionInstance.h"
 
 #include "AcSurfaceResponseInternal.h"
+#include "AcTeleportGate.h"
 
 static EAcWeatherEffectsQualityV1 EnvironmentWeatherQuality(int32 Quality)
 {
@@ -296,8 +299,19 @@ void UAcSurfaceResponseDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt
 		Weather != nullptr && Weather->IsWeatherFrameValid(), bCoverageValid);
 	if (Assets)
 	{
-		Assets->SetSurfaceShaderTier(
-			AcSurfaceResponsePrivate::SelectShaderTier(QualityPolicy, bFrameContextValid));
+		const UAcLobbyDomain* Lobby = !Ctx.bInWorld && Subsystem ? Subsystem->GetDomain<UAcLobbyDomain>() : nullptr;
+		const FAcNativeSessionUpdate* Session = Lobby ? Lobby->GetNativeUpdate() : nullptr;
+		const bool bEntering = Session && (Session->Phase == EAcNativeSessionPhase::Entering || Session->Phase == EAcNativeSessionPhase::InWorld);
+		// The first frame in the world spawns its landblocks before this domain ticks. Without the tier already set, each asked
+		// for the Off tier's pipelines, seconds of driver work that nothing draws (#9472).
+		// The world left keeps its tier while it is taken down behind the cover: changing it dressed every actor again (#9567).
+		const UAcTeleportGate* Gate = !Ctx.bInWorld && Subsystem ? Subsystem->GetTeleportGate() : nullptr;
+		const bool bWorldGoes = Gate && Gate->HidesWorldLeft() && (Gate->IsHolding() || (Streamer && Streamer->HasWorldStanding()));
+		Assets->SetSurfaceShaderTier(AcSurfaceResponsePrivate::SelectShaderTier(QualityPolicy, bFrameContextValid || bEntering || bWorldGoes));
+		if (bEntering || (Session && Session->Phase == EAcNativeSessionPhase::CharacterList))
+		{
+			Assets->RequestEntryPipelines(AcSurfaceResponsePrivate::SelectShaderTier(QualityPolicy, true));
+		}
 	}
 	const bool bWinterSeason = Season && Season->GetEffectiveSeason() == EAcSeason::Winter;
 	const bool bWinterPrintsActive = QualityPolicy.bWinterFootprints && bWinterSeason &&
@@ -383,6 +397,10 @@ void UAcSurfaceResponseDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt
 			return;
 		}
 		AdvanceSnowGroundBuffer(Ctx, Dt, bUltra, bSnowfallActive, SnowfallRate, bWinterTracks);
+	}
+	else if (QualityPolicy.bGroundBuffer && !bSnowSimulationActive)
+	{
+		PrewarmDrySnowWindow(Ctx, Dt);
 	}
 	else if (!QualityPolicy.bGroundBuffer)
 	{
@@ -741,7 +759,7 @@ void UAcSurfaceResponseDomain::AdvanceSnowGroundBuffer(const FAcFrameContextV2& 
 		ReanchorSnowWindow(Ctx.World, Ctx.PresentationFrame().PlayerLandblock, SnowfallRate);
 	}
 	PrewarmSnowSettlementGate(Ctx.PresentationFrame().PlayerLandblock,
-		Ctx.PresentationFrame().PlayerAcLocalOrigin);
+		Ctx.PresentationFrame().PlayerAcLocalOrigin, false);
 	const float PlayerSnowGate = SamplePlayerSnowGate(Ctx);
 	// ReanchorSnowWindow fails while coverage/control planes are still streaming (common in
 	// the first PIE seconds). Without an anchor the gate and seed textures have never been
@@ -1106,6 +1124,8 @@ void UAcSurfaceResponseDomain::ClearDrivers()
 
 void UAcSurfaceResponseDomain::ReleaseSurfaceResources()
 {
+	// Tiles are built before the first snowfall creates anything else here, so drop them first (#9431).
+	SnowSettlementGateCache.Reset();
 	if (!SnowDepthA && !SnowDepthB && !SnowGate && !SnowHistorySeed && !SnowUpdateMID)
 	{
 		return;
@@ -1122,7 +1142,6 @@ void UAcSurfaceResponseDomain::ReleaseSurfaceResources()
 	SnowHistorySeed = nullptr;
 	SnowUpdateMID = nullptr;
 	SnowGateCpu.Reset();
-	SnowSettlementGateCache.Reset();
 	SnowTexelsPerBlock = 0;
 	SnowBufferResolution = 0;
 	bSnowUltra = false;
@@ -1130,7 +1149,10 @@ void UAcSurfaceResponseDomain::ReleaseSurfaceResources()
 
 void UAcSurfaceResponseDomain::OnBridgeLost()
 {
-	if (Assets) { Assets->SetSurfaceShaderTier(0); }
+	const UAcTeleportGate* Gate = Subsystem ? Subsystem->GetTeleportGate() : nullptr;
+	// What still stands behind the cover would be dressed again only to go, and a character's scene that comes next wears the
+	// same tier: dropping it would have the ground's shaders made twice.
+	if (Assets && !(Gate && Gate->HidesWorldLeft())) { Assets->SetSurfaceShaderTier(0); }
 	UpdateContactDemand(false);
 	// Weather resets the impact epoch on bridge loss. Drop the bounded per-region ledger too;
 	// the monotonic allocator prevents a surviving stale handle from matching a later route.

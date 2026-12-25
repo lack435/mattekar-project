@@ -99,6 +99,9 @@ TConstArrayView<FAcUiPanelDescriptor> AcUiPanels::GetDescriptors()
 		// #2902: the server's popups and yes/no questions (its words), centred a little high as retail's dialogs, above
 		// every window; OK, or Yes and No, take the pointer. Never placed.
 		{TEXT("ServerDialog"), ETier::Hud, EZone::Notifications, EControl::ReadOnly, NAME_None, true},
+		// #9506: the shortcuts or spells under a held gamepad trigger, over the action bar and above every window, only
+		// while it is held. Never placed.
+		{TEXT("GamepadCross"), ETier::Hud, EZone::Notifications, EControl::ReadOnly},
 		// #2209: the name of what is under the pointer (names the server authored); read-only, it places
 		// itself and passes the pointer through.
 		{TEXT("WorldTooltip"), ETier::Hud, EZone::WorldTooltip, EControl::ReadOnly, NAME_None, true},
@@ -264,6 +267,7 @@ FText AcUiPanels::GetDisplayName(FName Id)
 		{TEXT("ActionBar"), NSLOCTEXT("MattekarPanels", "ActionBar", "Action Bar")},
 		{TEXT("JumpBar"), NSLOCTEXT("MattekarPanels", "JumpBar", "Jump Meter")},
 		{TEXT("ItemShortcuts"), NSLOCTEXT("MattekarPanels", "ItemShortcuts", "Item Shortcuts")},
+		{TEXT("GamepadCross"), NSLOCTEXT("MattekarPanels", "GamepadCross", "Gamepad Shortcuts")},
 		{TEXT("Chat"), NSLOCTEXT("MattekarPanels", "Chat", "Chat")},
 		{TEXT("Notifications"), NSLOCTEXT("MattekarPanels", "Notifications", "Messages")},
 		{TEXT("FellowshipInvite"), NSLOCTEXT("MattekarPanels", "FellowshipInvite", "Fellowship Invitation")},

@@ -20,7 +20,7 @@ static constexpr int32 AcLobbyProbeConcurrency = 8;
 
 struct FAcLobbyServerStatus::FRequest
 {
-	FRequest(ISocketSubsystem& Sockets, const FAcLobbyServerAddress& Address, double Now);
+	FRequest(ISocketSubsystem& Sockets, const FResolver& Resolver, const FAcLobbyServerAddress& Address, double Now);
 	TOptional<EAcLobbyServerStatus> Poll(double Now);
 	bool IsResolving() const { return !Socket; }
 
@@ -35,7 +35,15 @@ private:
 	double Deadline = 0.0;
 };
 
-FAcLobbyServerStatus::FRequest::FRequest(ISocketSubsystem& InSockets,
+static void AcLobbyResolveHost(const FString& Host, FAcLobbyServerStatus::FResolved Done)
+{
+	ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetAddressInfoAsync([Done = MoveTemp(Done)](FAddressInfoResult Result)
+	{
+		Done(Result.Results.IsEmpty() ? nullptr : TSharedPtr<FInternetAddr>(Result.Results[0].Address));
+	}, *Host, nullptr, EAddressInfoFlags::Default, FNetworkProtocolTypes::IPv4, SOCKTYPE_Datagram);
+}
+
+FAcLobbyServerStatus::FRequest::FRequest(ISocketSubsystem& InSockets, const FResolver& Resolver,
 	const FAcLobbyServerAddress& Address, double Now)
 	: Sockets(InSockets)
 	, Port(Address.Port)
@@ -53,15 +61,7 @@ FAcLobbyServerStatus::FRequest::FRequest(ISocketSubsystem& InSockets,
 
 	const TSharedRef<TPromise<TSharedPtr<FInternetAddr>>> Promise = MakeShared<TPromise<TSharedPtr<FInternetAddr>>>();
 	Resolution = Promise->GetFuture();
-	Sockets.GetAddressInfoAsync([Promise](FAddressInfoResult Result)
-	{
-		TSharedPtr<FInternetAddr> Resolved;
-		if (!Result.Results.IsEmpty())
-		{
-			Resolved = Result.Results[0].Address;
-		}
-		Promise->SetValue(MoveTemp(Resolved));
-	}, *Address.Host, nullptr, EAddressInfoFlags::Default, FNetworkProtocolTypes::IPv4, SOCKTYPE_Datagram);
+	Resolver(Address.Host, [Promise](TSharedPtr<FInternetAddr> Resolved) { Promise->SetValue(MoveTemp(Resolved)); });
 }
 
 bool FAcLobbyServerStatus::FRequest::Send()
@@ -130,7 +130,16 @@ TOptional<EAcLobbyServerStatus> FAcLobbyServerStatus::FRequest::Poll(double Now)
 	return {};
 }
 
-FAcLobbyServerStatus::FAcLobbyServerStatus() = default;
+FAcLobbyServerStatus::FAcLobbyServerStatus()
+	: FAcLobbyServerStatus(FResolver(&AcLobbyResolveHost))
+{
+}
+
+FAcLobbyServerStatus::FAcLobbyServerStatus(FResolver InResolver)
+	: Resolver(MoveTemp(InResolver))
+{
+}
+
 FAcLobbyServerStatus::~FAcLobbyServerStatus() = default;
 
 bool FAcLobbyServerStatus::FEntry::IsDue(double Now, bool bIsSelected) const
@@ -224,7 +233,7 @@ bool FAcLobbyServerStatus::Tick(double Now)
 		NextLaunch = Now + AcLobbyProbeSpacing;
 		Entry.LastCheck = Now;
 		Entry.Jitter = FMath::FRandRange(0.0, Address == Priority ? 2.0 : 5.0);
-		Entry.Request = MakeUnique<FRequest>(*Sockets, Address, Now);
+		Entry.Request = MakeUnique<FRequest>(*Sockets, Resolver, Address, Now);
 		Poll(Entry);
 	};
 	if (FEntry* Selected = Entries.Find(Priority))

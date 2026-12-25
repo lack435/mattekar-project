@@ -3,6 +3,7 @@
 #include "AcHilltopTorchLayout.h"
 #include "AcFireComponent.h"
 #include "AcFireProfiles.h"
+#include "AcPrimitiveDataSlots.h"
 #include "AcSetupLightService.h"
 #include "AcTownDecorationAssets.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -196,7 +197,7 @@ void UAcHilltopTorchesComponent::TickComponent(float DeltaTime, ELevelTick TickT
 	const TArray<float>& Data = Source->GetCustomPrimitiveData().Data;
 	for (UStaticMeshComponent* Part : Parts)
 	{
-		Part->SetCustomPrimitiveDataFloat(1, Data.IsValidIndex(1) ? Data[1] : 0);
+		Part->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::InteriorAmbient, Data.IsValidIndex(AcPrimitiveDataSlots::InteriorAmbient) ? Data[AcPrimitiveDataSlots::InteriorAmbient] : 0);
 	}
 	if (VisibleMask) { Lights->UpdateSpawnedLights(); }
 }

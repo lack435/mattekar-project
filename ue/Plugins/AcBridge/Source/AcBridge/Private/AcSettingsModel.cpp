@@ -89,6 +89,7 @@ FMattekarLocalSettingsValues FMattekarLocalSettingsValues::FromSettings(
 	Values.LookVerticalSensitivity = Settings.GetLookVerticalSensitivity();
 	Values.bInvertVerticalLook = Settings.GetInvertVerticalLook();
 	Values.DefaultCameraDistance = Settings.GetDefaultCameraDistance();
+	Values.Gamepad = Settings.GetGamepad();
 	for (const FMattekarModernBehaviour& Behaviour : MattekarModernBehaviours::Registered())
 	{
 		Values.ModernSettings.Add(Behaviour.Id,
@@ -176,6 +177,7 @@ void FMattekarLocalSettingsValues::ApplyTo(UMattekarPlayerSettings& Settings) co
 	Settings.SetLookVerticalSensitivity(LookVerticalSensitivity);
 	Settings.SetInvertVerticalLook(bInvertVerticalLook);
 	Settings.SetDefaultCameraDistance(DefaultCameraDistance);
+	Settings.SetGamepad(Gamepad);
 	Settings.SetModernSettings(ModernSettings);
 }
 
@@ -335,6 +337,7 @@ void FMattekarLocalSettingsValues::Validate()
 	DefaultCameraDistance = FMath::IsFinite(DefaultCameraDistance)
 		? FMath::Clamp(DefaultCameraDistance, MinDefaultCameraDistance, MaxDefaultCameraDistance)
 		: DefaultDefaultCameraDistance;
+	Gamepad = Gamepad.Validated();
 }
 
 bool FMattekarLocalSettingsValues::Equals(
@@ -417,6 +420,7 @@ bool FMattekarLocalSettingsValues::Equals(
 		FMath::IsNearlyEqual(LookVerticalSensitivity, Other.LookVerticalSensitivity) &&
 		bInvertVerticalLook == Other.bInvertVerticalLook &&
 		FMath::IsNearlyEqual(DefaultCameraDistance, Other.DefaultCameraDistance) &&
+		Gamepad.Equals(Other.Gamepad) &&
 		MattekarModernBehaviours::SettingsEqual(ModernSettings, Other.ModernSettings);
 }
 

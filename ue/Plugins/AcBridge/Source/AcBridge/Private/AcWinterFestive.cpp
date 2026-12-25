@@ -3,6 +3,18 @@
 #include "Dom/JsonObject.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "UObject/Class.h"
+
+bool AcWinterFestive::IsGeneratedName(FName Name, const UClass& Class)
+{
+	return Name.GetNumber() != NAME_NO_NUMBER_INTERNAL && FName(Name, NAME_NO_NUMBER_INTERNAL) == Class.GetFName();
+}
+
+/** A part spelled like a generated component name (StaticMeshComponent_1) binds in no packaged game. */
+static bool IsGeneratedPart(FName Part)
+{
+	return Part.GetNumber() != NAME_NO_NUMBER_INTERNAL && Part.GetPlainNameString().EndsWith(TEXT("Component"));
+}
 
 static bool ParseHex(const TSharedPtr<FJsonObject>& Row, const TCHAR* Field, uint32 Max, uint32& OutValue)
 {
@@ -145,6 +157,12 @@ bool AcWinterFestive::Parse(const FString& Text, TArray<FPlacement>& OutPlacemen
 			{
 				OutErrors.Add(FString::Printf(TEXT("placement %d: a hosted row needs host {model, at [x, y, z] in the ")
 					TEXT("landblock, part, within_m 0..8} and mount [x, y, z]"), Index));
+				continue;
+			}
+			if (IsGeneratedPart(FName(*Part)))
+			{
+				OutErrors.Add(FString::Printf(TEXT("placement %d: host part %s is a generated name, which a packaged ")
+					TEXT("game numbers differently; ac.Seasons.FestiveMount names the parts"), Index, *Part));
 				continue;
 			}
 			if (Placement.Meshes.IsEmpty())

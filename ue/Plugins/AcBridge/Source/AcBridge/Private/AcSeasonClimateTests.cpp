@@ -121,6 +121,11 @@ bool FAcSeasonSnowFenceTest::RunTest(const FString&)
 	TestEqual(TEXT("a placement keeps its powder (no global reset)"), Rebased.DepthM, 0.1f);
 	TestEqual(TEXT("a placement's cursor moves to the change"), Rebased.FallIntegral, 50.0);
 
+	// Gate tiles are built in dry weather too (#9431), so losing the world drops them even with no snow buffer yet.
+	Domain->SnowSettlementGateCache.Add(Block, TArray<uint8>());
+	Domain->ReleaseSurfaceResources();
+	TestTrue(TEXT("gate tiles built ahead of the snow are dropped with the world"), Domain->SnowSettlementGateCache.IsEmpty());
+
 	// Five more seconds of snow under Winter, then the player walks back into the block, whose gate Winter opened.
 	Domain->TerrainSnowTotalIntegral = 65.0;
 	Domain->TerrainSnowFallIntegral = 55.0;

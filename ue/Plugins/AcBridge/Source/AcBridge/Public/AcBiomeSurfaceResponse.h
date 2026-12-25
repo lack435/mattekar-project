@@ -123,7 +123,9 @@ private:
 	static float AdvanceHistory(float Current, float Target, float Dt);
 	bool Resolve(const FBiomeSurfaceResponseHandleV1& Handle,
 		const FRegistrationRecord*& OutRecord) const;
+	/** Recounts every registered placement: only for a whole-table change, never per registration (#9462). */
 	void RefreshCounts();
+	void RefreshTableCounts();
 
 	FAcBiomeArtifactGenerationV2 ActiveArtifact;
 	int64 ActivePresentationGeneration = 0;

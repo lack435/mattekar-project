@@ -26,6 +26,10 @@ bool FAcPreWorldTipsTest::RunTest(const FString&)
 	Context.Bindings = &Classic;
 	TestTrue(TEXT("the toggle tip names the player's key"),
 		AcPreWorldTips::Describe(ETip::OriginalViewToggle, Context).ToString().StartsWith(TEXT("Press F7 ")));
+	Context.bOverScene = true;
+	TestEqual(TEXT("over the scene it only informs"), AcPreWorldTips::Describe(ETip::OriginalViewToggle, Context).ToString(),
+		FString(TEXT("Press F7 to switch to Original View and back.")));
+	Context.bOverScene = false;
 	TestTrue(TEXT("the Edit HUD tip names its key"),
 		AcPreWorldTips::Describe(ETip::EditHud, Context).ToString().Contains(TEXT(" press Ctrl+H ")));
 	TestFalse(TEXT("feedback off leaves its tip out"), AcPreWorldTips::Applicable(Context).Contains(ETip::Feedback));

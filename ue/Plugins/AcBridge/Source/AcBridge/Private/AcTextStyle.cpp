@@ -1,4 +1,6 @@
 #include "AcTextStyle.h"
+
+#include "AcCharacterScreenStyle.h"
 #include "AcPreWorldRosterButton.h"
 #include "AcUiPresentation.h"
 #include "AcUiSkin.h"
@@ -1097,8 +1099,16 @@ namespace AcTextStyle
 			&& AcUiSkin::Find(RowFamily, TEXT("hover")) != nullptr
 			&& AcUiSkin::Find(RowFamily, TEXT("held")) != nullptr
 			&& AcUiSkin::Find(RowFamily, TEXT("selected")) != nullptr;
-		if (bSkinRow)
+		const bool bQuiet = RosterButton && RosterButton->IsPaintedQuiet();
+		if (bQuiet)
 		{
+			const FMargin QuietPadding(AcCharacterScreenStyle::RowInset, 10.0f);
+			Style.SetNormalPadding(QuietPadding);
+			Style.SetPressedPadding(QuietPadding);
+		}
+		if (bSkinRow || bQuiet)
+		{
+			// #9476: a quiet row paints its own light and focus edge.
 			// #8689: ACUI roster rows draw `row` pieces and map shell focus to hover rather than a white focus box.
 			const FSlateBrush NoPlate = AcUiKitSkin::MakeNoDrawBrush();
 			Style.SetNormal(NoPlate);

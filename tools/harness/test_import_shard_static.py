@@ -253,6 +253,16 @@ class ArgValidation(unittest.TestCase):
         with mock.patch.object(iss, "editor_exe", return_value=r"C:/nonexistent/editor.exe"):
             self.assertEqual(self._main(["--workers", "auto"]), 2)
 
+    def test_only_a_cold_run_asks_for_its_own_cache_port(self):
+        # On the normal port a cold run's cache server would stop the one an open editor uses (#9388).
+        def passthrough(*extra):
+            args = mock.Mock(passthrough=list(extra), config="Development", workers="1")
+            return iss._start_report(args, "editor.exe", "source")[3]
+
+        for cold in ("-ddc=Cold", "-ddc=(ZenLocal(Sandbox=AcRunA1))"):
+            self.assertIn(iss._COLD_PORT_ARG, passthrough(cold))
+        self.assertEqual(passthrough("-nullrhi"), ["-nullrhi"])
+
 
 if __name__ == "__main__":
     unittest.main()

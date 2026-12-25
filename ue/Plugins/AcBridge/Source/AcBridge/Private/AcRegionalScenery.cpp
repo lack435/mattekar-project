@@ -11,13 +11,17 @@
 #include "AcDungeonAmbientChannels.h"
 #include "AcRegionalSceneryData.h"
 #include "AcSeasonCollisionGuard.h"
+#include "AcTerrainGroundCoverage.h"
 #include "AcInstancedLod.h"
+#include "AcPlacedContent.h"
 #include "AcWorldStreamer.h"
 #include "AcGroundWindow.h"
 #include "AcBridgeSubsystem.h"
+#include "AcPrimitiveDataSlots.h"
 #include "AcVegetationWindDomain.h"
 #include "AcWaterDomain.h"
 #include "Util/AcAutumnGround.h"
+#include "Util/AcMeshPipelines.h"
 #include "Util/AcSeasonVegetation.h"
 #include "Util/AcWinterShelter.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -31,9 +35,9 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "HAL/PlatformTime.h"
-#include "LocalVertexFactory.h"
 #include "MaterialShared.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/App.h"
 #include "Misc/PackageName.h"
 #include "PSOPrecache.h"
 #include "PSOPrecacheComponent.h"
@@ -122,9 +126,7 @@ void UAcRegionalScenerySubsystem::Initialize(FSubsystemCollectionBase& Collectio
 	Super::Initialize(Collection);
 	if (GetWorld()->IsGameWorld())
 	{
-#if WITH_EDITOR
-		RequestProceduralSurfacesEarly();
-#endif
+		RequestFirstViewPipelines();
 		Obsidian = MakeShared<FAcObsidianStream>();
 		BarrenMountains = MakeShared<FAcBarrenMountainStream>();
 		if (!BarrenMountains->Open())
@@ -522,6 +524,7 @@ void UAcRegionalScenerySubsystem::ClearVisible()
 		}
 		Cell.Actor.Reset();
 		Cell.NextGroup = 0;
+		Cell.CoveredGroups.Reset();
 	}
 	for (const auto& Pair : Ground)
 	{
@@ -534,15 +537,6 @@ void UAcRegionalScenerySubsystem::ClearVisible()
 
 #if WITH_EDITOR
 // Returns what is still compiling. The first request also asks for the shaders the material is missing.
-static FGraphEventArray RequestSurfacePipelines(UMaterialInterface& Material, FPSOPrecacheParams Params, EPSOPrecachePriority Priority)
-{
-	Params.bStaticLighting = false;
-	FPSOPrecacheVertexFactoryDataList VertexFactories;
-	VertexFactories.Add(FPSOPrecacheVertexFactoryData(&FLocalVertexFactory::StaticType));
-	TArray<FMaterialPSOPrecacheRequestID> RequestIDs;
-	return Material.PrecachePSOs(VertexFactories, Params, Priority, RequestIDs);
-}
-
 static FGraphEventArray RequestGroundPipelines(UMaterialInterface& Material, const UStaticMeshComponent& Surface, EPSOPrecachePriority Priority)
 {
 	FPSOPrecacheParams Params;
@@ -550,7 +544,7 @@ static FGraphEventArray RequestGroundPipelines(UMaterialInterface& Material, con
 	Params.bCastShadowAsTwoSided = Surface.bCastShadowAsTwoSided;
 	Params.bAffectDynamicIndirectLighting = Surface.bAffectDynamicIndirectLighting;
 	Params.SetMobility(Surface.Mobility);
-	return RequestSurfacePipelines(Material, Params, Priority);
+	return AcUtil::RequestMeshPipelines(Material, Params, Priority);
 }
 #endif
 
@@ -572,33 +566,46 @@ static bool IsGroundMaterialReady(UMaterialInterface& Material, const UStaticMes
 #endif
 }
 
-#if WITH_EDITOR
-void UAcRegionalScenerySubsystem::RequestProceduralSurfacesEarly()
+void UAcRegionalScenerySubsystem::RequestFirstViewPipelines()
 {
-	if (!PipelineStateCache::IsPSOPrecachingEnabled())
+	if (!FApp::CanEverRender() || !PipelineStateCache::IsPSOPrecachingEnabled())
 	{
 		return;
 	}
-	const TArray<FSoftObjectPath> Paths = {
+	const auto Request = [this](TArray<FSoftObjectPath> Paths, FPSOPrecacheParams Params)
+	{
+		UAssetManager::GetStreamableManager().RequestAsyncLoad(Paths, FStreamableDelegate::CreateWeakLambda(this, [this, Paths, Params]()
+		{
+			for (const FSoftObjectPath& Path : Paths)
+			{
+				// A missing material is reported by what draws it.
+				if (UMaterialInterface* Material = Cast<UMaterialInterface>(Path.ResolveObject()))
+				{
+					AcUtil::RequestMeshPipelines(*Material, Params, EPSOPrecachePriority::High);
+					EarlySurfaces.Add(Material);
+				}
+			}
+		}));
+	};
+	// Each as its component draws it. Water, far terrain and the horizon fill are procedural meshes. The water's components are
+	// static, but the far water still draws velocity, which only a movable mesh's request covers.
+	FPSOPrecacheParams Procedural;
+	Procedural.bCastShadow = false;
+	Procedural.SetMobility(EComponentMobility::Movable);
+	Request({
 		FSoftObjectPath(TEXT("/Game/Mattekar/RuntimeContent/Water/M_AcWaterSurface.M_AcWaterSurface")),
 		FSoftObjectPath(TEXT("/Game/Mattekar/RuntimeContent/Water/MI_AcWaterSurface_Far.MI_AcWaterSurface_Far")),
-		FSoftObjectPath(TEXT("/Game/Mattekar/Rendition/Sky/M_AcFarTerrain.M_AcFarTerrain"))};
-	UAssetManager::GetStreamableManager().RequestAsyncLoad(Paths, FStreamableDelegate::CreateWeakLambda(this, [this, Paths]()
-	{
-		FPSOPrecacheParams Params;
-		Params.bCastShadow = false;
-		Params.SetMobility(EComponentMobility::Movable);
-		for (const FSoftObjectPath& Path : Paths)
-		{
-			if (UMaterialInterface* Material = Cast<UMaterialInterface>(Path.ResolveObject()))
-			{
-				RequestSurfacePipelines(*Material, Params, EPSOPrecachePriority::High);
-				EarlySurfaces.Add(Material);
-			}
-		}
-	}));
+		FSoftObjectPath(TEXT("/Game/Mattekar/RuntimeContent/Water/M_AcBreakerSpray.M_AcBreakerSpray"))},
+		Procedural);
+	Procedural.bAffectDynamicIndirectLighting = false;
+	Request({
+		FSoftObjectPath(TEXT("/Game/Mattekar/Rendition/Sky/M_AcFarTerrain.M_AcFarTerrain")),
+		FSoftObjectPath(TEXT("/Game/Mattekar/Rendition/Sky/M_AcFarForestCards.M_AcFarForestCards")),
+		FSoftObjectPath(TEXT("/Game/Mattekar/Rendition/Sky/M_AcHorizonFill.M_AcHorizonFill"))},
+		Procedural);
 }
 
+#if WITH_EDITOR
 void UAcRegionalScenerySubsystem::RequestGroundEarly(const UAcWorldStreamer& Streamer, const TSet<uint32>& Resident)
 {
 	if (!PipelineStateCache::IsPSOPrecachingEnabled())
@@ -838,11 +845,45 @@ bool UAcRegionalScenerySubsystem::EnsureCellActor(FCellState& Cell, UWorld& Worl
 	return true;
 }
 
+// A page's pieces without those rooted under a building floor, whether it is level with the ground or stands
+// just above it (#9369).
+static TArray<FTransform> InstancesOnOpenGround(const FVector& OriginCm, const TArray<FTransform>& Instances,
+	UAcWorldStreamer& Streamer)
+{
+	constexpr double BlockCm = FAcTerrainGroundCoverage::BlockCm;
+	TMap<uint32, TSharedPtr<const FAcTerrainGroundCoverage>> Grounds; // a page has one block, or a few
+	TArray<FTransform> Open = Instances;
+	Open.RemoveAll([&OriginCm, &Streamer, &Grounds](const FTransform& Instance)
+	{
+		const FVector Root = OriginCm + Instance.GetLocation();
+		const int32 BlockX = FMath::FloorToInt32(Root.X / BlockCm);
+		const int32 BlockY = FMath::FloorToInt32(-Root.Y / BlockCm);
+		if (BlockX < 0 || BlockX > 0xFF || BlockY < 0 || BlockY > 0xFF)
+		{
+			return false;
+		}
+		const uint32 Word = static_cast<uint32>((BlockX << 8) | BlockY);
+		const TSharedPtr<const FAcTerrainGroundCoverage>* Ground = Grounds.Find(Word);
+		if (!Ground)
+		{
+			Ground = &Grounds.Add(Word, Streamer.FindOpenGround(Word));
+		}
+		return Ground->IsValid() && !(*Ground)->Contains(Root.X - BlockX * BlockCm, -Root.Y - BlockY * BlockCm);
+	});
+	return Open;
+}
+
 void UAcRegionalScenerySubsystem::BuildGroup(FCellState& Cell, AActor& Actor, UAcWorldStreamer& Streamer)
 {
 	const FAcRegionalMeshGroup& Group = Cell.Source->Groups[Cell.NextGroup++];
 	if (!Group.Mesh || Group.Instances.IsEmpty())
 	{
+		return;
+	}
+	const TArray<FTransform> Instances = InstancesOnOpenGround(Cell.Source->OriginCm, Group.Instances, Streamer);
+	if (Instances.IsEmpty())
+	{
+		Cell.CoveredGroups.Add(Cell.NextGroup - 1);
 		return;
 	}
 	UInstancedStaticMeshComponent* Component = AcInstancedLod::NewComponent(Actor);
@@ -866,7 +907,7 @@ void UAcRegionalScenerySubsystem::BuildGroup(FCellState& Cell, AActor& Actor, UA
 	{
 		Component->SetEvaluateWorldPositionOffset(true);
 		Component->SetWorldPositionOffsetDisableDistance(10000);
-		Component->SetCustomPrimitiveDataFloat(0, Group.bGrassFiber ? 1.0f : 0.0f);
+		Component->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::BiomeGrassSurface, Group.bGrassFiber ? 1.0f : 0.0f);
 		Component->SetBoundsScale(1.65f);
 	}
 	for (int32 Slot = 0; Slot < Group.Materials.Num(); ++Slot)
@@ -886,7 +927,7 @@ void UAcRegionalScenerySubsystem::BuildGroup(FCellState& Cell, AActor& Actor, UA
 	{
 		// Upright sedge dries even beside open water. Leave its unbound load at one.
 		const EAcBiomeWinterRole Role = bWetlandGrass ? EAcBiomeWinterRole::Sedge : EAcBiomeWinterRole::CreepingHerb;
-		Component->SetCustomPrimitiveDataFloat(BiomeWinterRolePrimitiveData, static_cast<float>(Role));
+		Component->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::BiomeWinterRole, static_cast<float>(Role));
 		AcSeasonCollisionGuard::BindVanishPermission(*Component, /*bMayVanish=*/true); // generated, no collision
 	}
 	const bool bSampleWinterLoad = bMountainGrass || Group.bLowGroundCover;
@@ -894,7 +935,7 @@ void UAcRegionalScenerySubsystem::BuildGroup(FCellState& Cell, AActor& Actor, UA
 	{
 		Component->SetNumCustomDataFloats(bMountainGrass ? GrassCustomDataFloats : DressingCustomDataFloats);
 	}
-	Component->AddInstances(Group.Instances, false, false, false);
+	Component->AddInstances(Instances, false, false, false);
 	if (bSampleWinterLoad)
 	{
 		// #8123: the frost sheet follows the terrain vertices only where the dedicated water is terrain-derived.
@@ -904,9 +945,9 @@ void UAcRegionalScenerySubsystem::BuildGroup(FCellState& Cell, AActor& Actor, UA
 			Water->UsesTerrainDerivedWater(Cell.Source->Landblocks[0]);
 		const TArray<bool> RiverBank = bDerivedWater ? RunningWaterReach(Streamer, Cell.Source->Landblocks[0]) : TArray<bool>();
 		const AcAutumnGround::FGrassField Autumn(Cell.Source->Landblocks[0], bMountainGrass ? &Streamer : nullptr);
-		for (int32 Index = 0; Index < Group.Instances.Num(); ++Index)
+		for (int32 Index = 0; Index < Instances.Num(); ++Index)
 		{
-			const FVector Position = Group.Instances[Index].GetLocation();
+			const FVector Position = Instances[Index].GetLocation();
 			const uint32 East = FMath::RoundToInt(Position.X);
 			const uint32 North = FMath::RoundToInt(-Position.Y);
 			const uint32 Variation = (East * 73856093u) ^ (North * 19349663u);
@@ -1001,6 +1042,46 @@ void UAcRegionalScenerySubsystem::RefreshSurfaceShaderMaterials(UAcWorldStreamer
 	}
 }
 
+void UAcRegionalScenerySubsystem::CountPlaced(uint32 Landblock, FAcPlacedContentCount& OutCount) const
+{
+	for (const FCellState& Cell : Cells)
+	{
+		// A cell over several blocks counts once, for the first.
+		if (!Cell.Source || Cell.Source->Landblocks.IsEmpty() || static_cast<uint32>(Cell.Source->Landblocks[0]) != Landblock)
+		{
+			continue;
+		}
+		for (int32 Index = 0; Index < Cell.Source->Groups.Num(); ++Index)
+		{
+			const FAcRegionalMeshGroup& Group = Cell.Source->Groups[Index];
+			if (Group.Instances.IsEmpty())
+			{
+				continue;
+			}
+			if (!Cell.bWanted)
+			{
+				OutCount.AddLeftOut(TEXT("out of range"));
+			}
+			else if (Cell.CoveredGroups.Contains(Index))
+			{
+				OutCount.AddLeftOut(TEXT("under a building"));
+			}
+			else if (Group.Mesh && Cell.Actor.IsValid() && Index < Cell.NextGroup)
+			{
+				OutCount.AddStanding();
+			}
+			else
+			{
+				OutCount.AddMissing([&Cell, &Group, Index]()
+				{
+					return FString::Printf(TEXT("%s group %d %s"), *GetNameSafe(Cell.Region), Index,
+						Group.Mesh ? TEXT("is not built") : TEXT("has no mesh"));
+				});
+			}
+		}
+	}
+}
+
 void UAcRegionalScenerySubsystem::Update(UAcWorldStreamer& Streamer, const TSet<uint32>& Resident,
 	uint32 PlayerWord, int32 Radius)
 {
@@ -1041,9 +1122,9 @@ void UAcRegionalScenerySubsystem::Update(UAcWorldStreamer& Streamer, const TSet<
 	{
 		const bool bWanted = Cell.Source->Landblocks.ContainsByPredicate([&](int32 Word)
 		{
-			return Resident.Contains(Word) && FMath::Abs((Word >> 8) - int32(PlayerWord >> 8)) <= Radius
-				&& FMath::Abs((Word & 255) - int32(PlayerWord & 255)) <= Radius;
+			return Resident.Contains(Word) && AcGroundWindow::IsNear(Word, PlayerWord, Radius);
 		});
+		Cell.bWanted = bWanted;
 		if (!bWanted)
 		{
 			if (AActor* Actor = Cell.Actor.Get())
@@ -1052,6 +1133,7 @@ void UAcRegionalScenerySubsystem::Update(UAcWorldStreamer& Streamer, const TSet<
 			}
 			Cell.Actor.Reset();
 			Cell.NextGroup = 0;
+			Cell.CoveredGroups.Reset();
 			continue;
 		}
 		if (Budget > 0 && !Cell.Actor.IsValid() &&

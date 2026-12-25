@@ -26,7 +26,10 @@ RUNTIME = '/Game/Mattekar/RuntimeContent'
 WORLD_MPC = RUNTIME + '/MPC_AcWorld'
 COVERAGE_DEFAULT = RUNTIME + '/T_AcCoverageDefault'
 AFFINITY = 'WinterCapAffinity'
-AFFINITY_DATA_INDEX = 12  # Util/AcWinterCap.h AffinityDataIndex
+AFFINITY_DATA_INDEX = 12  # AcPrimitiveDataSlots::WinterAffinity
+SKY_FILL = 'WinterCapSkyFill'
+SKY_FILL_DATA_INDEX = 22  # AcPrimitiveDataSlots::WinterCapSkyFill
+UPRIGHT = 'WinterCapUpright'  # On finishes that cover walls too: UAcWinterRoofSnow never relights a piece that wears one
 MARKER = 'Winter resting snow cap'
 
 # slope: geometric N.z where the cap starts and reaches full; amount: the cap's opacity at full
@@ -39,6 +42,18 @@ _MODELLED = dict(shade=(0.97, 5.0), relief=(0.90, 1.0))
 PROFILES = {
     # Steep modelled shingle: the tavern's pitch is about 55 degrees (N.z 0.57), which must read white.
     'shingle': dict(slope=(0.20, 0.48), amount=1.0, edge=0.24, coverage=False, **_MODELLED),
+    # Finishes that cover walls as well as a roof (the Sho eaves and thatch, a building's baked far model). The meshes
+    # share a vertex normal between a roof and the wall under its eave, so an upright face stays bare whatever its
+    # normal says.
+    'shingle_and_walls': dict(slope=(0.20, 0.48), amount=1.0, edge=0.24, coverage=True, upright=True, **_MODELLED),
+    'thatch_and_walls': dict(slope=(0.22, 0.48), amount=0.98, edge=0.32, coverage=True, upright=True, **_MODELLED),
+    # Roofs that nothing overhangs, or whose owner binds no landblock coverage (the fort and castle kits, whose parts
+    # under a roof wear sheltered finishes of their own).
+    'open_roof_and_walls': dict(slope=(0.20, 0.48), amount=1.0, edge=0.24, coverage=False, upright=True, **_MODELLED),
+    # The forts' cleft masonry: the tops of walls, merlons and sills. beds: a wall's own stones stay bare, whose level
+    # beds would stripe every course of a tower in lines a pixel wide.
+    'open_masonry': dict(slope=(0.80, 0.95), amount=0.90, edge=0.55, coverage=False, upright=True, beds=True,
+                         shade=(0.85, 5.0), relief=(0.65, 0.95)),
     # Shingles painted on a flat roof plane (the remastered town houses): no modelled courses catch
     # the light, so the courses' dark gaps and normal relief must read through the snow instead.
     'painted_shingle': dict(slope=(0.24, 0.50), amount=0.99, edge=0.28, coverage=False,
@@ -129,6 +144,24 @@ Snow = AcSnowShadeAlbedo(Snow, Geo, 1.0, Parameters.CameraVector);
 return lerp(Base, Snow, Alpha);
 """
 
+# A roof in one mesh with its walls takes their share of the sky light, about a quarter, where the slab, the ground and
+# a roof piece of its own take all of it. The snow gives itself the rest (Fill, from UAcWinterRoofSnow), as light the
+# mesh's own lighting leaves out: the walls stay as they are. Not into Lumen's cards, which hold the whole of it.
+SKY_FILL_HLSL = '''
+// Value may be a scalar, so the light needs a colour of its own.
+float3 Light = 0.0;
+#if !LUMEN_CARD_CAPTURE
+[branch] if (Alpha * Fill > 0.0)
+{
+    // The game's outdoor sky light is a white cube: one colour from every side, SkyLightColor. Lumen's gather gives
+    // a surface under it twice that (measured on the slab, at low sun and at night), so the snow adds as much.
+    // Occlusion may arrive as the wider node behind the channel (the fort finishes), which reads its first value.
+    Light = Alpha * Fill * Occlusion.x * Snow * (2.0 * View.SkyLightColor.rgb);
+}
+#endif
+return Value + Light;
+'''
+
 SCALAR_HLSL = 'return Alpha > 0.0 ? lerp(Value, Target, Alpha) : Value;'
 # Roughness and specular take the shared snow's (Target is unused there).
 SNOW_SCALAR_HLSL = {
@@ -154,8 +187,17 @@ if (dot(G, Camera) < 0.0) G = -G;
 float3 V = normalize(Vertex);
 return dot(V, G) < 0.0 ? -V : V;
 """
-CAP_CHANNELS = ('MP_BASE_COLOR', 'MP_ROUGHNESS', 'MP_SPECULAR', 'MP_NORMAL', 'MP_AMBIENT_OCCLUSION')
-KEPT_CHANNELS = CAP_CHANNELS + ('MP_METALLIC', 'MP_EMISSIVE_COLOR', 'MP_OPACITY', 'MP_OPACITY_MASK',
+UPRIGHT_HLSL = GEOMETRY_HLSL.replace('return dot(V, G) < 0.0 ? -V : V;', '''V = dot(V, G) < 0.0 ? -V : V;
+return normalize(lerp(G, V, smoothstep(0.10, Upright, G.z)));''')
+# The fort kits map every face of a stone: a cleft stone's front to U .05...95, V 0..1, a dressed block's six faces to
+# U .21...79, V .18...82 (U's whole part is the finish). A stone in a wall shows no more than its rim upward, a block
+# on a wall's top the middle of its upper face. Plain coping and cores, tops all, sit at one point: U .5, V 0.
+BEDS_HLSL = """float2 Face = float2(frac(UV.x + 0.0001), UV.y);
+float Rim = min(min(Face.x - 0.21, 0.79 - Face.x), min(Face.y - 0.18, 0.82 - Face.y));
+return Face.y < 0.002 && abs(Face.x - 0.5) < 0.01 ? 1.0 : smoothstep(0.10, 0.16, Rim);"""
+CAP_CHANNELS = ('MP_BASE_COLOR', 'MP_ROUGHNESS', 'MP_SPECULAR', 'MP_NORMAL', 'MP_AMBIENT_OCCLUSION',
+                'MP_EMISSIVE_COLOR')
+KEPT_CHANNELS = CAP_CHANNELS + ('MP_METALLIC', 'MP_OPACITY', 'MP_OPACITY_MASK',
                                 'MP_WORLD_POSITION_OFFSET', 'MP_PIXEL_DEPTH_OFFSET', 'MP_SUBSURFACE_COLOR')
 
 
@@ -252,7 +294,14 @@ def compose_winter_cap(mat, profile, open_sky=None, grip=None):
         create = lambda cls, x, y: mel.create_material_expression(mat, cls, x, y)
 
         geometry = _custom(mat, 'Winter cap surface direction', unreal.CustomMaterialOutputType.CMOT_FLOAT3,
-                           ('P', 'Camera', 'Vertex'), GEOMETRY_HLSL)
+                           ('P', 'Camera', 'Vertex') + (('Upright',) if settings.get('upright') else ()),
+                           UPRIGHT_HLSL if settings.get('upright') else GEOMETRY_HLSL)
+        if settings.get('upright'):
+            # The triangle plane's Z from which a face may take its smooth direction.
+            leaning = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter)
+            leaning.set_editor_property('parameter_name', UPRIGHT)
+            leaning.set_editor_property('default_value', 0.25)
+            _connect(leaning, geometry, 'Upright')
         # Interpolated: derivatives of the depth-rebuilt pixel position are noisy (material_graph_edit).
         _connect(interpolated(mat, mel.create_material_expression(mat, unreal.MaterialExpressionWorldPosition)),
                  geometry, 'P')
@@ -268,7 +317,11 @@ def compose_winter_cap(mat, profile, open_sky=None, grip=None):
         affinity.set_editor_property('use_custom_primitive_data', True)
         affinity.set_editor_property('primitive_data_index', AFFINITY_DATA_INDEX)
         if settings['coverage']:
-            exposure = weather.build_sky_open(mat, WORLD_MPC, COVERAGE_DEFAULT, x=-5200, y=2600)
+            # Behind the season: outside Winter, or with no cover, the finish does not read the coverage at all.
+            snows = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply)
+            _connect(season, snows, 'A')
+            _connect(affinity, snows, 'B')
+            exposure = weather.build_sky_open(mat, WORLD_MPC, COVERAGE_DEFAULT, x=-5200, y=2600, sample_enable=snows)
             # An unbound exterior finish (the gate's default 0) has no landblock coverage: keep it bare.
             gate = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter)
             gate.set_editor_property('parameter_name', 'AuthoredExterior')
@@ -290,6 +343,11 @@ def compose_winter_cap(mat, profile, open_sky=None, grip=None):
                         ('Season', 'Affinity', 'Exposure', 'Geo', 'WorldPos', 'SlopeMin', 'SlopeMax',
                          'Amount', 'Edge', 'MinDepth'),
                         COVER_HLSL)
+        if settings.get('beds'):
+            if grip:
+                raise RuntimeError('Winter cap: a profile with beds takes no grip')
+            grip = _custom(mat, 'Winter cap stone beds', unreal.CustomMaterialOutputType.CMOT_FLOAT1, ('UV',), BEDS_HLSL)
+            _connect(mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate), grip, 'UV')
         if grip:
             entry = unreal.CustomInput()
             entry.set_editor_property('input_name', 'Grip')
@@ -298,7 +356,8 @@ def compose_winter_cap(mat, profile, open_sky=None, grip=None):
             _connect(grip, cover, 'Grip')
         # Only dedicated roof pieces can switch the whole component to the snow's
         # sky fill. AcWinterRoofSnow recognizes those finishes by this parameter.
-        if profile in ('ledge', 'fixture', 'carving', 'point'):
+        roof = profile not in ('ledge', 'fixture', 'carving', 'point')
+        if not roof:
             minimum = _constant(mat, 0.76)
         else:
             minimum = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter)
@@ -327,6 +386,18 @@ def compose_winter_cap(mat, profile, open_sky=None, grip=None):
                             (_constant(mat, settings['shade'][1]), 'ShadeGain'), (geometry, 'Geo')):
             _connect(source, capped_color, pin)
         outputs = [(capped_color, prop.MP_BASE_COLOR)]
+        if roof:
+            fill = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter)
+            for key, value in dict(parameter_name=SKY_FILL, default_value=0.0, use_custom_primitive_data=True,
+                                   primitive_data_index=SKY_FILL_DATA_INDEX).items():
+                fill.set_editor_property(key, value)
+            glow = weather.property_source(mat, prop.MP_EMISSIVE_COLOR) or _constant(mat, 0.0)
+            lit = _custom(mat, 'Winter cap sky light', unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+                          ('Value', 'Snow', 'Alpha', 'Fill', 'Occlusion'), SKY_FILL_HLSL)
+            for source, pin in ((glow, 'Value'), (capped_color, 'Snow'), (alpha, 'Alpha'), (fill, 'Fill'),
+                                (occlusion if occlusion is not None else _constant(mat, 1.0), 'Occlusion')):
+                _connect(source, lit, pin)
+            outputs.append((lit, prop.MP_EMISSIVE_COLOR))
         scalars = [(roughness, 0.84, prop.MP_ROUGHNESS), (specular, 0.30, prop.MP_SPECULAR)]
         if occlusion is not None:
             scalars.append((occlusion, 1.0, prop.MP_AMBIENT_OCCLUSION))

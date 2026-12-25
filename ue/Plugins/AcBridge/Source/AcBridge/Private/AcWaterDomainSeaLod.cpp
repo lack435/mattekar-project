@@ -8,6 +8,7 @@
 
 #include "AcAssetLibrary.h"
 #include "AcSeaSurfaceMesh.h"
+#include "AcUploadedMeshComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -31,37 +32,34 @@ float AcWaterDomainInternal::GetFarSeaDistanceOverrideM()
 }
 
 void AcWaterDomainInternal::ApplySeaLodVisibility(
-	const TArray<TWeakObjectPtr<UProceduralMeshComponent>>& NearComponents,
-	const TArray<TWeakObjectPtr<UProceduralMeshComponent>>& FarComponents,
+	const TArray<TWeakObjectPtr<UAcUploadedMeshComponent>>& NearComponents,
+	const TArray<TWeakObjectPtr<UAcUploadedMeshComponent>>& FarComponents,
 	bool bUseFar)
 {
-	for (const TWeakObjectPtr<UProceduralMeshComponent>& Weak : NearComponents)
+	for (const TWeakObjectPtr<UAcUploadedMeshComponent>& Weak : NearComponents)
 	{
-		if (UProceduralMeshComponent* Component = Weak.Get())
+		if (UAcUploadedMeshComponent* Component = Weak.Get())
 		{
 			Component->SetVisibility(!bUseFar, false);
 		}
 	}
-	for (const TWeakObjectPtr<UProceduralMeshComponent>& Weak : FarComponents)
+	for (const TWeakObjectPtr<UAcUploadedMeshComponent>& Weak : FarComponents)
 	{
-		if (UProceduralMeshComponent* Component = Weak.Get())
+		if (UAcUploadedMeshComponent* Component = Weak.Get())
 		{
 			Component->SetVisibility(bUseFar, false);
 		}
 	}
 }
 
-UProceduralMeshComponent& AcWaterDomainInternal::AddWaterMesh(
-	AActor& Actor, USceneComponent& Root, UMaterialInstanceDynamic& Material, FProcMeshSection&& Section)
+UAcUploadedMeshComponent& AcWaterDomainInternal::AddWaterMesh(
+	AActor& Actor, USceneComponent& Root, UMaterialInstanceDynamic& Material, const FProcMeshSection& Section)
 {
-	UProceduralMeshComponent* Mesh = NewObject<UProceduralMeshComponent>(&Actor);
+	UAcUploadedMeshComponent* Mesh = NewObject<UAcUploadedMeshComponent>(&Actor);
 	Mesh->SetupAttachment(&Root);
 	Mesh->SetMobility(EComponentMobility::Static);
 	Mesh->RegisterComponent();
-	AcSeaSurfaceMesh::SetSection(*Mesh, 0, MoveTemp(Section));
-	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	Mesh->SetGenerateOverlapEvents(false);
-	Mesh->SetCanEverAffectNavigation(false);
+	Mesh->SetSection(0, Section);
 	Mesh->SetCastShadow(false);
 	Mesh->bAffectDistanceFieldLighting = false;
 	Mesh->SetMaterial(0, &Material);

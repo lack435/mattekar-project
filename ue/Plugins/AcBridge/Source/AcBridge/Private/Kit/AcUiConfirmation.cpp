@@ -2,6 +2,7 @@
 
 #include "AcConfirmationFocusScope.h"
 #include "AcHudPanel.h"
+#include "AcShellGamepad.h"
 #include "AcTextStyle.h"
 #include "AcUiPresentation.h"
 #include "AcUiWindowManager.h"
@@ -37,6 +38,9 @@ UAcUiConfirmation::UAcUiConfirmation(const FObjectInitializer& ObjectInitializer
 	SetVisibilityInternal(ESlateVisibility::SelfHitTestInvisible);
 }
 
+/** #9506: a gamepad answers the open question, wherever its window keeps it. */
+static TArray<TWeakObjectPtr<UAcUiConfirmation>> GPendingConfirmations;
+
 void UAcUiConfirmation::Ask(const FText& InQuestion, const FText& InConfirmLabel, EAcUiButtonRole InConfirmRole,
 	const FAcUiPayload& InPayload, EAcUiClaim InClaim)
 {
@@ -51,6 +55,8 @@ void UAcUiConfirmation::Ask(const FText& InQuestion, const FText& InConfirmLabel
 	Payload = InPayload;
 	Claim = InClaim;
 	bPending = true;
+	GPendingConfirmations.Remove(this);
+	GPendingConfirmations.Add(this);
 	bAskingQuantity = false;
 	bAskingText = false;
 	EnsurePrompt();
@@ -63,6 +69,23 @@ void UAcUiConfirmation::Ask(const FText& InQuestion, const FText& InConfirmLabel
 		RequestClaim();
 	}
 	ScrollPromptIntoView();
+	if (bPadFocusable && AcShellGamepad::IsLeading() && CancelButton)
+	{
+		CancelButton->SetKeyboardFocus();
+	}
+}
+
+void UAcUiConfirmation::SetPadFocusable(bool bInPadFocusable)
+{
+	bPadFocusable = bInPadFocusable;
+	EnsurePrompt();
+	for (UAcUiButton* Button : {ConfirmButton.Get(), CancelButton.Get()})
+	{
+		if (Button)
+		{
+			Button->SetPadFocusable(bPadFocusable);
+		}
+	}
 }
 
 void UAcUiConfirmation::ScrollPromptIntoView()
@@ -211,6 +234,7 @@ bool UAcUiConfirmation::Answer(bool bConfirmed)
 		return false;
 	}
 	bPending = false;
+	GPendingConfirmations.Remove(this);
 	// The keyboard goes back before the handlers run: one may ask again, and claim again. An AskText area that
 	// still holds it hands it back to the game, as the area's own Escape does (it is about to collapse).
 	ReleaseClaim();
@@ -450,6 +474,19 @@ void UAcUiConfirmation::HandleCancelClicked(UAcUiButton& Button, const FAcUiPayl
 	(void)Button;
 	(void)ButtonPayload;
 	Dismiss();
+}
+
+TArray<UAcUiConfirmation*> UAcUiConfirmation::FindPending()
+{
+	TArray<UAcUiConfirmation*> Pending;
+	for (const TWeakObjectPtr<UAcUiConfirmation>& Each : GPendingConfirmations)
+	{
+		if (Each.IsValid())
+		{
+			Pending.Add(Each.Get());
+		}
+	}
+	return Pending;
 }
 
 bool UAcUiConfirmation::IsAnyPendingIn(const UWidgetTree& Tree)

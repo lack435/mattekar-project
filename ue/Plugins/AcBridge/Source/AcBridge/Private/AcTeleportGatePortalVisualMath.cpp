@@ -123,8 +123,8 @@ namespace AcTeleportGatePortalPrivate
 		// Arrive already under tension, peak in 55 ms, then let go into ordinary travel.
 		// One lateral jolt, not an oscillating shake or an added camera roll. This affects
 		// only the opaque tunnel image; neither the departing world nor the destination.
-		const float Snatch = Strength * (0.40f + 0.60f * FMath::SmoothStep(0.0f, 0.055f, T))
-			* (1.0f - FMath::SmoothStep(0.055f, float(kPortalEntrySeconds), T));
+		const float Snatch = Strength * (0.40f + 0.60f * FMath::SmoothStep(0.0f, float(kPortalEntryPeakSeconds), T))
+			* (1.0f - FMath::SmoothStep(float(kPortalEntryPeakSeconds), float(kPortalEntrySeconds), T));
 		const float Jolt = Strength * (1.0f - FMath::SmoothStep(0.0f, 0.240f, T));
 		Result.Warp = 0.90f * Snatch;
 		Result.Motion = FLinearColor(0.026f * Jolt, -0.014f * Jolt, 0.06f * Snatch, 0.22f * Snatch);

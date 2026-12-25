@@ -1,75 +1,22 @@
 #include "AcWinterRoofSnowMesh.h"
 
+#include "AcWinterSnowField.h"
+#include "Algo/AllOf.h"
 #include "Containers/Array.h"
-#include "Containers/BitArray.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Math/Box.h"
 #include "Math/UnrealMathUtility.h"
 #include "ProceduralMeshComponent.h"
+#include "Templates/Function.h"
 
 static constexpr int32 MaxDripStrips = 24;
-// A post head, a pole or a lamp arm is at most this wide. Crates, barrels and sills are wider.
-static constexpr float SnowThinTopCm = 30.0f;
-// The height field's cell over something that small.
-static constexpr float SnowFineCellCm = 2.5f;
+
+using AcWinterSnow::FSnowField;
+using AcWinterSnow::FSnowSurfaceCells;
 
 namespace
 {
-	// The placement's top-down height field. Top is the highest surface over each cell centre.
-	struct FSnowField
-	{
-		int32 NX = 0;
-		int32 NY = 0;
-		float Cell = 5.0f;
-		bool bSmallProp = false;
-		bool bSweptEaves = false;
-		TConstArrayView<AcWinterRoofSnowMesh::FDripSite> DripSites;
-		FVector2f Origin{ForceInit};
-		TArray<float> Top;
-		TArray<uint8> Takes;
-		TArray<int32> Surface; // connected surface label, INDEX_NONE where nothing lies
-		TArray<float> Smooth;  // Top averaged over its own surface: the shingle courses filled in
-		TArray<float> GradientX;
-		TArray<float> GradientY;
-		TArray<float> Depth; // the slab's depth; 0 where none lies
-		TArray<float> EdgeDistance;
-		TArray<float> HalfWidth; // per surface label: its widest inscribed half-width, in cells
-		TArray<int32> Area; // per surface label: its cells
-		TArray<uint8> Border; // a separately placed post or rail stands on this cell's top
-		bool bHasBorders = false;
-
-		// Only little props like barrels and deck rails keep a thin layer. A similar
-		// width along the top of a full wall or gate holds an architectural cornice.
-		bool IsNarrow(int32 Label) const
-		{
-			const float Width = 2.0f * HalfWidth[Label] * Cell;
-			if (bSmallProp) { return Width <= 95.0f; }
-			// The 20 cm crown of a gate carries a continuous lip, unlike a deck rail.
-			return bSweptEaves ? Width < 20.0f : Width <= 20.0f;
-		}
-		float WidthCm(int32 Label) const { return 2.0f * HalfWidth[Label] * Cell; }
-		// The head of a post: about as long as it is wide, where a rail runs on (#9210).
-		bool IsPostHead(int32 Label) const
-		{
-			return bSmallProp && WidthCm(Label) <= SnowThinTopCm && Area[Label] <= 2.5f * FMath::Square(2.0f * HalfWidth[Label]);
-		}
-		// Laid out for one small thing, so that its top's own slopes show.
-		bool IsFine() const { return Cell <= SnowFineCellCm; }
-		int32 Index(int32 X, int32 Y) const { return Y * NX + X; }
-		bool Contains(int32 X, int32 Y) const { return X >= 0 && Y >= 0 && X < NX && Y < NY; }
-	};
-
-	// One connected surface's snow, meshed on its own node grid.
-	struct FSnowSurfaceCells
-	{
-		TArray<int32> Cells;
-		int32 MinX = MAX_int32;
-		int32 MinY = MAX_int32;
-		int32 MaxX = MIN_int32;
-		int32 MaxY = MIN_int32;
-	};
-
 	struct FDripEdge
 	{
 		int32 Start = INDEX_NONE;
@@ -113,7 +60,6 @@ namespace
 	};
 }
 
-static constexpr float SnowNoSurface = -1.0e30f;
 // Stay just off exact half coverage so the contour never lies on a corner of the grid.
 static constexpr float SnowIso = 0.49f;
 
@@ -150,7 +96,7 @@ static float SnowValueNoise(float X, float Y, uint32 Seed)
 	return FMath::Lerp(Bottom, Top, FY);
 }
 
-static void SnowRasterize(FSnowField& Field, const AcWinterRoofSnowMesh::FTriangle& Triangle, float BareSlope)
+static void SnowRasterize(FSnowField& Field, const AcWinterRoofSnowMesh::FTriangle& Triangle, float BareSlope, bool bStone)
 {
 	const FVector2f A(Triangle.A.X, Triangle.A.Y);
 	const FVector2f B(Triangle.B.X, Triangle.B.Y);
@@ -166,6 +112,7 @@ static void SnowRasterize(FSnowField& Field, const AcWinterRoofSnowMesh::FTriang
 	const FVector3f Face = FVector3f::CrossProduct(Triangle.B - Triangle.A, Triangle.C - Triangle.A);
 	const uint8 Takes = !Triangle.bTakesSnow ? 0 :
 		(Area * Area >= FMath::Square(BareSlope) * Face.SizeSquared() ? 2 : 1);
+	const float StoneSlope = bStone ? FMath::Abs(Area) * FMath::InvSqrt(Face.SizeSquared()) : 0.0f;
 	const float InvArea = 1.0f / Area;
 	const float MinX = FMath::Min3(A.X, B.X, C.X);
 	const float MaxX = FMath::Max3(A.X, B.X, C.X);
@@ -191,26 +138,22 @@ static void SnowRasterize(FSnowField& Field, const AcWinterRoofSnowMesh::FTriang
 			{
 				Field.Top[Index] = Z;
 				Field.Takes[Index] = Takes;
+				Field.StoneSlope[Index] = StoneSlope;
 			}
 		}
 	}
 }
 
 // Maximum vertical step between neighbouring cells of one connected surface (about a 67 degree pitch plus a course).
-static float SnowStepMax(float CellCm)
-{
-	return CellCm * 2.4f + 4.0f;
-}
-
 // Connected surfaces: neighbours whose tops differ by no more than a 67 degree pitch and a shingle course.
 static int32 SnowLabelSurfaces(FSnowField& Field)
 {
-	const float StepMax = SnowStepMax(Field.Cell);
+	const float StepMax = AcWinterSnow::StepMaxCm(Field.Cell);
 	int32 Count = 0;
 	TArray<int32> Stack;
 	for (int32 Start = 0; Start < Field.Top.Num(); ++Start)
 	{
-		if (Field.Top[Start] == SnowNoSurface || Field.Surface[Start] != INDEX_NONE) { continue; }
+		if (Field.Top[Start] == AcWinterSnow::NoSurface || Field.Surface[Start] != INDEX_NONE) { continue; }
 		Field.Surface[Start] = Count;
 		Stack.Reset();
 		Stack.Add(Start);
@@ -224,7 +167,7 @@ static int32 SnowLabelSurfaces(FSnowField& Field)
 			{
 				if (!Field.Contains(N[0], N[1])) { continue; }
 				const int32 Next = Field.Index(N[0], N[1]);
-				if (Field.Surface[Next] != INDEX_NONE || Field.Top[Next] == SnowNoSurface ||
+				if (Field.Surface[Next] != INDEX_NONE || Field.Top[Next] == AcWinterSnow::NoSurface || Field.AreSplit(Index, Next) ||
 					FMath::Abs(Field.Top[Next] - Field.Top[Index]) > StepMax) { continue; }
 				Field.Surface[Next] = Count;
 				Stack.Add(Next);
@@ -239,6 +182,8 @@ static int32 SnowLabelSurfaces(FSnowField& Field)
 static void SnowMeasureWidths(FSnowField& Field, int32 SurfaceCount)
 {
 	constexpr float Diagonal = 1.41421356f;
+	constexpr float StoneRiseCm = 15.0f;
+	constexpr float MaxDistance = 1000.0f; // stone with no free edge at all
 	TArray<float> Distance;
 	Distance.Init(0.0f, Field.Top.Num());
 	auto Relax = [&Field, &Distance](int32 X, int32 Y, int32 DX, int32 DY, float Step)
@@ -246,6 +191,11 @@ static void SnowMeasureWidths(FSnowField& Field, int32 SurfaceCount)
 		const int32 Index = Field.Index(X, Y);
 		if (!Field.Contains(X + DX, Y + DY)) { Distance[Index] = FMath::Min(Distance[Index], Step); return; }
 		const int32 Other = Field.Index(X + DX, Y + DY);
+		if (Field.IsStone(Index) && (Field.IsPastJoint(X + DX, Y + DY) || Field.Top[Other] > Field.Top[Index] + StoneRiseCm))
+		{
+			// The snow runs on into the next section, or up against a wall: neither is an edge.
+			return;
+		}
 		const float Through = Field.Surface[Other] == Field.Surface[Index] ? Distance[Other] + Step : Step;
 		Distance[Index] = FMath::Min(Distance[Index], Through);
 	};
@@ -281,6 +231,7 @@ static void SnowMeasureWidths(FSnowField& Field, int32 SurfaceCount)
 	{
 		if (Field.Surface[Index] != INDEX_NONE)
 		{
+			Distance[Index] = FMath::Min(Distance[Index], MaxDistance);
 			Field.HalfWidth[Field.Surface[Index]] = FMath::Max(Field.HalfWidth[Field.Surface[Index]], Distance[Index]);
 			++Field.Area[Field.Surface[Index]];
 		}
@@ -366,7 +317,7 @@ static void SnowBridgeSteepRibs(FSnowField& Field, float BareSlope)
 		for (int32 X = 0; X < Field.NX; ++X)
 		{
 			const int32 Index = Field.Index(X, Y);
-			if (Source[Index] != 1) { continue; }
+			if (Source[Index] != 1 || Field.IsStone(Index)) { continue; }
 			const float GX = Field.GradientX[Index];
 			const float GY = Field.GradientY[Index];
 			const float NormalZ = FMath::InvSqrt(1.0f + GX * GX + GY * GY);
@@ -384,14 +335,58 @@ static void SnowBridgeSteepRibs(FSnowField& Field, float BareSlope)
 	}
 }
 
-static float SnowCellDepth(const FSnowField& Field, int32 X, int32 Y, const AcWinterRoofSnowMesh::FSettings& Settings)
+// The stone's own slope evened out over the same surface, so that snow on a flat laps a little way down the steep
+// face below it instead of ending on the crease.
+static float SnowStoneLap(const FSnowField& Field, int32 X, int32 Y)
+{
+	constexpr float LapCm = 90.0f;
+	const int32 Index = Field.Index(X, Y);
+	float Sum = Field.StoneSlope[Index];
+	int32 Count = 1;
+	for (const float Reach : {0.5f * LapCm / Field.Cell, LapCm / Field.Cell})
+	{
+		for (int32 Direction = 0; Direction < 8; ++Direction)
+		{
+			static constexpr float Cosine[] = {1, 0.707f, 0, -0.707f, -1, -0.707f, 0, 0.707f};
+			const int32 PX = X + FMath::RoundToInt32(Cosine[Direction] * Reach);
+			const int32 PY = Y + FMath::RoundToInt32(Cosine[(Direction + 6) % 8] * Reach);
+			if (!Field.Contains(PX, PY)) { continue; }
+			const int32 Other = Field.Index(PX, PY);
+			if (Field.Surface[Other] != Field.Surface[Index] || !Field.IsStone(Other)) { continue; }
+			Sum += Field.StoneSlope[Other];
+			++Count;
+		}
+	}
+	return Sum / Count;
+}
+
+// How much of the full slab bare stone holds at a cell: less on a steeper face and toward a free edge.
+static float SnowStoneCover(FSnowField& Field, int32 X, int32 Y, float Swing, const FVector2f& At,
+	const AcWinterRoofSnowMesh::FSettings& Settings)
+{
+	const int32 Index = Field.Index(X, Y);
+	const float Own = Field.StoneSlope[Index];
+	const float Lap = SnowStoneLap(Field, X, Y);
+	const float Ragged = Settings.Variation * SnowValueNoise(At.X / 38.0f, At.Y / 38.0f, Settings.Seed + 29);
+	// Loose patches lie only on a face that holds snow. On a steeper one it hangs together with the snow above.
+	const float Loose = Own >= Settings.StoneThinSlope ? 1.0f : FMath::Clamp((Lap - Own) / 0.04f, 0.0f, 1.0f);
+	const float Slope = Lap + Loose * (0.05f * Settings.Variation * Swing + 0.12f * (Ragged - 0.5f * Settings.Variation));
+	const float Pitch = FMath::SmoothStep(Settings.StoneThinSlope, Settings.StoneFullSlope, Slope);
+	const float ReachCm = FMath::Min(45.0f, 0.8f * Field.HalfWidth[Field.Surface[Index]] * Field.Cell);
+	const float Edge = FMath::SmoothStep(0.0f, 1.0f, Field.EdgeDistance[Index] * Field.Cell / FMath::Max(ReachCm, 1.0f) - 0.6f * Ragged);
+	Field.Thin[Index] = 1.0f - Pitch * Edge;
+	return Pitch * Edge;
+}
+
+static float SnowCellDepth(FSnowField& Field, int32 X, int32 Y, const AcWinterRoofSnowMesh::FSettings& Settings)
 {
 	const int32 Index = Field.Index(X, Y);
 	if (Field.Takes[Index] < 2 || Field.Top[Index] < Settings.MinHeightCm) { return 0.0f; }
 	const float GX = Field.GradientX[Index];
 	const float GY = Field.GradientY[Index];
 	const float NormalZ = FMath::InvSqrt(1.0f + GX * GX + GY * GY);
-	if (NormalZ < Settings.BareSlope) { return 0.0f; }
+	const bool bStone = Field.IsStone(Index);
+	if (NormalZ < (bStone ? Settings.StoneBareSlope : Settings.BareSlope)) { return 0.0f; }
 	if (Field.IsFine() && Field.IsPostHead(Field.Surface[Index]))
 	{
 		// A small top holds its cap only where a roof would hold the full slab: a bag's flap sheds it.
@@ -424,7 +419,7 @@ static float SnowCellDepth(const FSnowField& Field, int32 X, int32 Y, const AcWi
 			const int32 PY = Y + FMath::RoundToInt32(Sin * Reach);
 			if (!Field.Contains(PX, PY)) { continue; }
 			const float Other = Field.Top[Field.Index(PX, PY)];
-			if (Other == SnowNoSurface) { continue; }
+			if (Other == AcWinterSnow::NoSurface) { continue; }
 			const float Plane = Here + (GX * (PX - X) + GY * (PY - Y)) * Field.Cell;
 			Above += FMath::Clamp(Other - Plane, 0.0f, 60.0f);
 			Below += FMath::Clamp(Plane - Other, 0.0f, 60.0f);
@@ -463,6 +458,16 @@ static float SnowCellDepth(const FSnowField& Field, int32 X, int32 Y, const AcWi
 		const float Pillow = Field.IsPostHead(Field.Surface[Index]) ? 0.3f * WidthCm :
 			(Field.bSmallProp ? FMath::Min(12.0f, 6.0f + 0.22f * WidthCm) : 4.0f + 0.04f * WidthCm);
 		return Settings.Affinity * FMath::Min(Depth, Pillow * (Field.bSmallProp ? 0.6f + 0.4f * Scoured : Scoured));
+	}
+	if (bStone)
+	{
+		// Leaning stone keeps what lies on its tops and ledges. The cover breaks up as the face steepens and
+		// toward a ragged edge where the stone falls away, so it never ends as a cut slab. What drifts against
+		// the wall behind a ledge stays.
+		const float Cover = SnowStoneCover(Field, X, Y, Swing, At, Settings);
+		Depth = Settings.ThicknessCm * (1.0f + 0.5f * Settings.Variation * Swing) + FMath::Min(Settings.MaxBuildupCm, 0.9f * Above);
+		Depth = FMath::Min(Depth, 4.0f + 0.8f * Field.HalfWidth[Field.Surface[Index]] * Field.Cell);
+		return Cover > 0.0f ? FMath::Max(Depth * Cover, 1.0f) * Settings.Affinity : 0.0f;
 	}
 	// The short, steep windward faces shed most of their blanket. Let hollow patches
 	// sink down between shingle courses, leaving the lips and ridge visible. Concave
@@ -615,181 +620,6 @@ static void SnowIcicles(const FSnowField& Field, FSnowMeshBuilder& Mesh, int32 R
 	}
 }
 
-// A landing meets the terrain. Only a known crossing can use a raised
-// border in lieu of a ground connection: flat roofs can have parapets too.
-static bool IsWalkableDeck(const FSnowField& Field, const FSnowSurfaceCells& Surface, int32 Label,
-	const AcWinterRoofSnowMesh::FSettings& Settings)
-{
-	const int32 Span = FMath::Max(Surface.MaxX - Surface.MinX, Surface.MaxY - Surface.MinY) + 1;
-	if (Field.HalfWidth[Label] * Field.Cell < 50.0f || Span * Field.Cell < 160.0f) { return false; }
-	int32 Steep = 0;
-	int32 Rail = 0;
-	for (const int32 Index : Surface.Cells)
-	{
-		if (FMath::Square(Field.GradientX[Index]) + FMath::Square(Field.GradientY[Index]) > FMath::Square(0.52f))
-		{
-			if (++Steep * 8 > Surface.Cells.Num()) { return false; }
-		}
-		if (!Settings.bBridge) { continue; }
-		for (const int32 Offset : {-1, 1, -Field.NX, Field.NX})
-		{
-			// The raster's margin leaves at least one empty row on all sides.
-			const int32 Other = Index + Offset;
-			if (Field.Surface[Other] == Label) { continue; }
-			const float Rise = Field.Top[Other] - Field.Top[Index];
-			if (Rise >= 22.0f && Rise <= 145.0f) { ++Rail; }
-		}
-	}
-	if (Settings.DockDistanceM >= 0.0f || (Settings.bBridge && Rail >= Span && Rail * Field.Cell >= 300.0f))
-	{
-		return true;
-	}
-	// Posts and rails placed on their own along a floor mark a balcony or gallery (#8156).
-	int32 Fence = 0;
-	for (const int32 Index : Surface.Cells)
-	{
-		Fence += Field.Border[Index];
-	}
-	if (Fence * 2 >= Span && Fence * Field.Cell >= 300.0f)
-	{
-		return true;
-	}
-	// Short unrailed modules over water can be above the bank by the
-	// height of the access ramp. Require a low, platform-sized footprint.
-	const float Reach = Field.HalfWidth[Label] * Field.Cell >= 75.0f && Span * Field.Cell >= 200.0f ? 95.0f : 45.0f;
-	for (const FVector3f& Point : Settings.Approaches)
-	{
-		const FVector2f Grid = (FVector2f(Point.X, Point.Y) - Field.Origin) / Field.Cell;
-		const int32 X = FMath::Clamp(FMath::FloorToInt32(Grid.X), Surface.MinX, Surface.MaxX);
-		const int32 Y = FMath::Clamp(FMath::FloorToInt32(Grid.Y), Surface.MinY, Surface.MaxY);
-		if ((FVector2f(X, Y) - Grid).SizeSquared() * FMath::Square(Field.Cell) > FMath::Square(45.0f)) { continue; }
-		const int32 Index = Field.Index(X, Y);
-		if (Field.Surface[Index] == Label && FMath::Abs(Field.Top[Index] - Point.Z) <= Reach) { return true; }
-	}
-	return false;
-}
-
-// An open-riser ladder or flight of stairs (e.g. fort wall stairs 0x020003FB) has horizontal treads
-// separated by vertical jumps larger than StepMax, welded into a single connected surface by sloped
-// side stringers. Meshing that surface as one sheet bridges across the open risers into a solid ramp
-// (#8307). Detect a surface dominated by repeated sharp riser steps (>= 3 distinct elevation steps
-// across a narrow mean tread run) so ladders and steep open stairs stay open and readable.
-static bool IsSteppedFlight(const FSnowField& Field, const FSnowSurfaceCells& Surface, int32 Label)
-{
-	if (Surface.Cells.IsEmpty())
-	{
-		return false;
-	}
-	const float StepMax = SnowStepMax(Field.Cell);
-	const int32 MinRiserCells = FMath::Max(2, FMath::CeilToInt32(20.0f / Field.Cell));
-	TArray<float> CliffHeights;
-	for (const int32 Index : Surface.Cells)
-	{
-		const int32 X = Index % Field.NX;
-		const int32 Y = Index / Field.NX;
-		const float Here = Field.Top[Index];
-		const int32 Directions[2][2] = {{1, 0}, {0, 1}};
-		for (const int32 (&Direction)[2] : Directions)
-		{
-			const int32 NX1 = X + Direction[0];
-			const int32 NY1 = Y + Direction[1];
-			if (!Field.Contains(NX1, NY1))
-			{
-				continue;
-			}
-			int32 Other = Field.Index(NX1, NY1);
-			if (Field.Top[Other] == SnowNoSurface)
-			{
-				const int32 NX2 = X + 2 * Direction[0];
-				const int32 NY2 = Y + 2 * Direction[1];
-				if (!Field.Contains(NX2, NY2))
-				{
-					continue;
-				}
-				Other = Field.Index(NX2, NY2);
-				if (Field.Top[Other] == SnowNoSurface)
-				{
-					continue;
-				}
-			}
-			if (Field.Surface[Other] == Label && FMath::Abs(Field.Top[Other] - Here) > StepMax)
-			{
-				CliffHeights.Add(FMath::Min(Here, Field.Top[Other]));
-			}
-		}
-	}
-	if (CliffHeights.Num() < MinRiserCells * 3)
-	{
-		return false;
-	}
-	const float MeanRunCm = static_cast<float>(Surface.Cells.Num()) / CliffHeights.Num() * Field.Cell;
-	if (MeanRunCm > 125.0f)
-	{
-		return false;
-	}
-	CliffHeights.Sort();
-	int32 RiserLevels = 0;
-	int32 BandCount = 1;
-	float BandStart = CliffHeights[0];
-	for (int32 Index = 1; Index < CliffHeights.Num(); ++Index)
-	{
-		if (CliffHeights[Index] - BandStart <= StepMax)
-		{
-			++BandCount;
-		}
-		else
-		{
-			if (BandCount >= MinRiserCells)
-			{
-				++RiserLevels;
-			}
-			BandStart = CliffHeights[Index];
-			BandCount = 1;
-		}
-	}
-	if (BandCount >= MinRiserCells)
-	{
-		++RiserLevels;
-	}
-	return RiserLevels >= 3;
-}
-
-// Mark the tops a post or rail stands on: its foot just above the top and its own top at railing height.
-static void SnowMarkBorders(FSnowField& Field, TConstArrayView<AcWinterRoofSnowMesh::FBorder> Borders)
-{
-	Field.Border.Init(0, Field.Top.Num());
-	for (const AcWinterRoofSnowMesh::FBorder& Border : Borders)
-	{
-		const FVector2f Across(-Border.Axis.Y, Border.Axis.X);
-		// A flat rail card still covers the row of cells beneath it.
-		const float HalfLength = Border.HalfExtent.X + 0.5f * Field.Cell;
-		const float HalfWidth = Border.HalfExtent.Y + 0.5f * Field.Cell;
-		const float Reach = FMath::Sqrt(FMath::Square(HalfLength) + FMath::Square(HalfWidth));
-		const int32 MinX = FMath::Max(0, FMath::FloorToInt32((Border.Center.X - Reach - Field.Origin.X) / Field.Cell));
-		const int32 MinY = FMath::Max(0, FMath::FloorToInt32((Border.Center.Y - Reach - Field.Origin.Y) / Field.Cell));
-		const int32 MaxX = FMath::Min(Field.NX - 1, FMath::FloorToInt32((Border.Center.X + Reach - Field.Origin.X) / Field.Cell));
-		const int32 MaxY = FMath::Min(Field.NY - 1, FMath::FloorToInt32((Border.Center.Y + Reach - Field.Origin.Y) / Field.Cell));
-		for (int32 Y = MinY; Y <= MaxY; ++Y)
-		{
-			for (int32 X = MinX; X <= MaxX; ++X)
-			{
-				const int32 Index = Field.Index(X, Y);
-				if (Field.Top[Index] == SnowNoSurface) { continue; }
-				const FVector2f Offset = Field.Origin + FVector2f(X + 0.5f, Y + 0.5f) * Field.Cell - Border.Center;
-				if (FMath::Abs(FVector2f::DotProduct(Offset, Border.Axis)) > HalfLength ||
-					FMath::Abs(FVector2f::DotProduct(Offset, Across)) > HalfWidth) { continue; }
-				const float Foot = Border.BottomZ - Field.Top[Index];
-				const float Rise = Border.TopZ - Field.Top[Index];
-				if (Foot >= -15.0f && Foot <= 60.0f && Rise >= 22.0f && Rise <= 145.0f)
-				{
-					Field.Border[Index] = 1;
-					Field.bHasBorders = true;
-				}
-			}
-		}
-	}
-}
-
 // How far a thin top's slab would hang clear of it, summed over the cells at its edge. The slab rests on the
 // highest point around each cell, which a rail's flat top nearly matches. A round pole, or a cloth's rings
 // around one, leaves it in the air (#9204). A pitch lifts every cell alike and doesn't count.
@@ -883,89 +713,52 @@ static void SnowRoundCap(FSnowField& Field, FSnowSurfaceCells& Surface)
 	}
 }
 
-static void SnowAddCell(const FSnowField& Field, int32 Index, FSnowSurfaceCells& Cells)
+/**
+ * A node's average cuts across a ridge or a hip, and on a coarse grid by enough to let its timbers through. Raise the
+ * nodes round each cell that would show until the skin between them clears it.
+ */
+static void SnowLiftOverRidges(const FSnowField& Field, const FSnowSurfaceCells& Surface, int32 Step, const FIntRect& Nodes,
+	const TArray<float>& Coverage, TFunctionRef<float(int32)> GetHeight, TFunctionRef<void(int32, float)> Raise)
 {
-	const int32 X = Index % Field.NX;
-	const int32 Y = Index / Field.NX;
-	Cells.Cells.Add(Index);
-	Cells.MinX = FMath::Min(Cells.MinX, X);
-	Cells.MinY = FMath::Min(Cells.MinY, Y);
-	Cells.MaxX = FMath::Max(Cells.MaxX, X);
-	Cells.MaxY = FMath::Max(Cells.MaxY, Y);
-}
-
-// A balcony floor can meet its own roof's eave at the same height, so the two label as one surface. Find the
-// level, railed floors within it (#8156). OutRest is the remainder, filled only when a floor is found.
-static void SnowSplitRailedFloors(const FSnowField& Field, const FSnowSurfaceCells& Surface, int32 Label,
-	const AcWinterRoofSnowMesh::FSettings& Settings, TArray<FSnowSurfaceCells>& OutFloors, FSnowSurfaceCells& OutRest)
-{
-	if (!Surface.Cells.ContainsByPredicate([&Field](int32 Index) { return Field.Border[Index] != 0; })) { return; }
-	TBitArray<> Level(false, Field.Top.Num());
-	for (const int32 Index : Surface.Cells)
+	constexpr float ClearanceCm = 3.0f;
+	TArray<float> Lifts;
+	Lifts.Init(0.0f, Coverage.Num());
+	for (const int32 Cell : Surface.Cells)
 	{
-		if (FMath::Square(Field.GradientX[Index]) + FMath::Square(Field.GradientY[Index]) < FMath::Square(0.15f))
+		const int32 X = Cell % Field.NX;
+		const int32 Y = Cell / Field.NX;
+		const float AcrossX = (X % Step + 0.5f) / Step;
+		const float AcrossY = (Y % Step + 0.5f) / Step;
+		const int32 First = (Y / Step - Nodes.Min.Y) * Nodes.Width() + X / Step - Nodes.Min.X;
+		const int32 Around[4] = {First, First + 1, First + Nodes.Width(), First + Nodes.Width() + 1};
+		const float Weights[4] = {(1.0f - AcrossX) * (1.0f - AcrossY), AcrossX * (1.0f - AcrossY), (1.0f - AcrossX) * AcrossY, AcrossX * AcrossY};
+		float Skin = 0.0f;
+		float Total = 0.0f;
+		float Squares = 0.0f;
+		for (int32 K = 0; K < 4; ++K)
 		{
-			Level[Index] = true;
+			// Only a node inside the slab carries the skin: the rim takes its height from the one next to it.
+			if (Coverage[Around[K]] < SnowIso) { continue; }
+			Skin += Weights[K] * GetHeight(Around[K]);
+			Total += Weights[K];
+			Squares += Weights[K] * Weights[K];
 		}
-	}
-	TBitArray<> Floor(false, Field.Top.Num());
-	TArray<int32> Stack;
-	for (const int32 Start : Surface.Cells)
-	{
-		if (!Level[Start]) { continue; }
-		FSnowSurfaceCells Part;
-		Level[Start] = false;
-		Stack.Reset();
-		Stack.Add(Start);
-		while (!Stack.IsEmpty())
+		if (Total < 0.5f) { continue; }
+		const float Wanted = FMath::Max(Field.Top[Cell] + ClearanceCm, Field.Smooth[Cell] + 0.5f * Field.Depth[Cell]);
+		const float Short = Wanted - Skin / Total;
+		// More than a ridge can lose between two nodes is a step from one tier to the next.
+		if (Short <= 0.0f || Short > 0.75f * Step * Field.Cell) { continue; }
+		for (int32 K = 0; K < 4; ++K)
 		{
-			const int32 Index = Stack.Pop(EAllowShrinking::No);
-			SnowAddCell(Field, Index, Part);
-			// The raster's margin leaves at least one empty row on all sides.
-			for (const int32 Offset : {-1, 1, -Field.NX, Field.NX})
+			if (Coverage[Around[K]] >= SnowIso)
 			{
-				const int32 Next = Index + Offset;
-				// A floor is one level: never step up a shingle course or a sill.
-				if (Level[Next] && Field.Surface[Next] == Label && FMath::Abs(Field.Top[Next] - Field.Top[Index]) <= 4.0f)
-				{
-					Level[Next] = false;
-					Stack.Add(Next);
-				}
+				Lifts[Around[K]] = FMath::Max(Lifts[Around[K]], Short * Weights[K] * Total / Squares);
 			}
 		}
-		if (!IsWalkableDeck(Field, Part, Label, Settings)) { continue; }
-		// Take in the floor's trimmed edge and joints: the level test leaves them as a strip that would roll a
-		// cornice. Stay at the floor's own height so the film never climbs a pitch.
-		TArray<float> Heights;
-		Heights.Reserve(Part.Cells.Num());
-		for (const int32 Index : Part.Cells)
-		{
-			Floor[Index] = true;
-			Heights.Add(Field.Top[Index]);
-		}
-		Heights.Sort();
-		const float FloorZ = Heights[Heights.Num() / 2];
-		Stack = Part.Cells;
-		while (!Stack.IsEmpty())
-		{
-			const int32 Index = Stack.Pop(EAllowShrinking::No);
-			for (const int32 Offset : {-1, 1, -Field.NX, Field.NX})
-			{
-				const int32 Next = Index + Offset;
-				if (Floor[Next] || Field.Surface[Next] != Label || FMath::Abs(Field.Top[Next] - FloorZ) > 8.0f ||
-					FMath::Abs(Field.Top[Next] - Field.Top[Index]) > 4.0f) { continue; }
-				Floor[Next] = true;
-				Level[Next] = false;
-				SnowAddCell(Field, Next, Part);
-				Stack.Add(Next);
-			}
-		}
-		OutFloors.Add(MoveTemp(Part));
 	}
-	if (OutFloors.IsEmpty()) { return; }
-	for (const int32 Index : Surface.Cells)
+	for (int32 Node = 0; Node < Lifts.Num(); ++Node)
 	{
-		if (!Floor[Index]) { SnowAddCell(Field, Index, OutRest); }
+		if (Lifts[Node] > 0.0f) { Raise(Node, Lifts[Node]); }
 	}
 }
 
@@ -984,20 +777,27 @@ static void SnowMeshSurface(const FSnowField& Field, const FSnowSurfaceCells& Su
 	TArray<float> Coverage;
 	TArray<double> Height;
 	TArray<double> Depth;
+	TArray<double> Thin;
 	TArray<double> SlopeX;
 	TArray<double> SlopeY;
 	TArray<double> CentreX;
 	TArray<double> CentreY;
 	TArray<int32> Count;
+	TArray<int32> StoneCount;
 	CentreX.SetNumZeroed(NodeCount);
 	CentreY.SetNumZeroed(NodeCount);
 	Coverage.SetNumZeroed(NodeCount);
 	Height.SetNumZeroed(NodeCount);
 	Depth.SetNumZeroed(NodeCount);
+	Thin.SetNumZeroed(NodeCount);
 	SlopeX.SetNumZeroed(NodeCount);
 	SlopeY.SetNumZeroed(NodeCount);
 	Count.SetNumZeroed(NodeCount);
-	const float Share = 1.0f / (4.0f * Step * Step);
+	StoneCount.SetNumZeroed(NodeCount);
+	// A far mesh takes every other node of the near one, so it keeps the same gaps, steps and edges. A narrow top would
+	// fall between those nodes, so there each one looks over all it stands for.
+	const int32 Box = bNarrow ? Step : FMath::Max(1, Step / Settings.Coarseness);
+	const float Share = 1.0f / (4.0f * Box * Box);
 	for (const int32 Cell : Surface.Cells)
 	{
 		const int32 X = Cell % Field.NX;
@@ -1005,22 +805,25 @@ static void SnowMeshSurface(const FSnowField& Field, const FSnowSurfaceCells& Su
 		// A floor that meets its roof's eave (#8156) smooths up the pitch at the join. The film keeps to the tread.
 		const bool bTread = !bDeck ||
 			FMath::Square(Field.GradientX[Cell]) + FMath::Square(Field.GradientY[Cell]) <= FMath::Square(0.52f);
-		// A node's box is the 2 Step square of cells centred on its corner: each cell falls in four.
+		// A node's box is the 2 Box square of cells centred on its corner: up close each cell falls in four.
 		for (int32 NY = Y / Step; NY <= Y / Step + 1; ++NY)
 		{
 			for (int32 NX = X / Step; NX <= X / Step + 1; ++NX)
 			{
+				if (FMath::Abs(X + 0.5f - NX * Step) > Box || FMath::Abs(Y + 0.5f - NY * Step) > Box) { continue; }
 				const int32 Node = (NY - NodeY0) * NodesX + (NX - NodeX0);
 				Coverage[Node] += Share;
 				// A traffic film follows the tread itself. The roof's smoothing
 				// raises each cell onto the uphill shingle lip, lifting ramp ends.
 				Height[Node] += bDeck ? Field.Top[Cell] + 1.25f : Field.Smooth[Cell] + Field.Depth[Cell];
 				Depth[Node] += Field.Depth[Cell];
+				Thin[Node] += Field.Thin[Cell];
 				SlopeX[Node] += bTread ? Field.GradientX[Cell] : 0.0f;
 				SlopeY[Node] += bTread ? Field.GradientY[Cell] : 0.0f;
 				CentreX[Node] += Field.Origin.X + (X + 0.5f) * Field.Cell;
 				CentreY[Node] += Field.Origin.Y + (Y + 0.5f) * Field.Cell;
 				++Count[Node];
+				StoneCount[Node] += Field.IsStone(Cell) ? 1 : 0;
 			}
 		}
 	}
@@ -1037,11 +840,25 @@ static void SnowMeshSurface(const FSnowField& Field, const FSnowSurfaceCells& Su
 		const double OffsetY = At.Y - CentreY[Node] * Inverse;
 		return static_cast<float>((Height[Node] + SlopeX[Node] * OffsetX + SlopeY[Node] * OffsetY) * Inverse);
 	};
+	if (Settings.Coarseness > 1 && !bDeck)
+	{
+		SnowLiftOverRidges(Field, Surface, Step, FIntRect(NodeX0, NodeY0, NodeX0 + NodesX, NodeY0 + NodesY), Coverage,
+			[&](int32 Node) { return NodeHeight(Node, NodePosition(Node)); },
+			[&](int32 Node, float Lift) { Height[Node] += static_cast<double>(Lift) * Count[Node]; });
+	}
 	TArray<int32> Corners;
 	Corners.Init(INDEX_NONE, NodeCount);
 	TMap<uint64, int32> Edges;
 	TMap<int32, FVector2f> Outward;
 	TArray<TPair<int32, int32>> Boundary;
+	// Stone and a roof that meets it at one height are one surface. Only a node with nothing but stone in its box
+	// breaks up or runs out: its box holds every triangle it touches, so none of that reaches the roof.
+	TSet<int32> StoneEdges;
+	auto IsStoneNode = [&](int32 Node) { return StoneCount[Node] == Count[Node]; };
+	auto SetThin = [&Mesh](int32 Vertex, float Value)
+	{
+		Mesh.Colors[Vertex].B = static_cast<uint8>(FMath::RoundToInt32(FMath::Clamp(Value, 0.0f, 1.0f) * AcWinterRoofSnowMesh::ThinColor));
+	};
 	auto Corner = [&](int32 Node)
 	{
 		if (Corners[Node] == INDEX_NONE)
@@ -1049,6 +866,7 @@ static void SnowMeshSurface(const FSnowField& Field, const FSnowSurfaceCells& Su
 			const FVector2f At = NodePosition(Node);
 			const float NodeDepth = static_cast<float>(Depth[Node] / Count[Node]);
 			Corners[Node] = Mesh.Add(FVector3f(At.X, At.Y, NodeHeight(Node, At)), NodeDepth, false);
+			if (IsStoneNode(Node)) { SetThin(Corners[Node], static_cast<float>(Thin[Node] / Count[Node])); }
 		}
 		return Corners[Node];
 	};
@@ -1060,6 +878,11 @@ static void SnowMeshSurface(const FSnowField& Field, const FSnowSurfaceCells& Su
 		const FVector2f At = FMath::Lerp(NodePosition(In), NodePosition(Out), T);
 		const float NodeDepth = static_cast<float>(Depth[In] / Count[In]);
 		const int32 Vertex = Mesh.Add(FVector3f(At.X, At.Y, NodeHeight(In, At)), NodeDepth, false);
+		if (IsStoneNode(In))
+		{
+			SetThin(Vertex, static_cast<float>(Thin[In] / Count[In]));
+			StoneEdges.Add(Vertex);
+		}
 		Edges.Add(Key, Vertex);
 		return Vertex;
 	};
@@ -1189,6 +1012,30 @@ static void SnowMeshSurface(const FSnowField& Field, const FSnowSurfaceCells& Su
 				Lip = FMath::Min(Mesh.Depths[Vertex], 12.0f);
 			}
 		}
+		if (StoneEdges.Contains(Vertex) && !bNarrow && !bUnderTier)
+		{
+			// Run out on to the stone. A cornice here would hang under an arch or a lip as a loose sheet.
+			const FVector2f Beyond = (FVector2f(Top.X, Top.Y) - Field.Origin) / Field.Cell + Out * Step;
+			// The corner where the edge meets a joint faces both ways: it runs out like the rest of the edge.
+			const bool bCorner = FMath::Min(FMath::Abs(Out.X), FMath::Abs(Out.Y)) > 0.25f;
+			if (bCorner || !Field.IsPastJoint(FMath::FloorToInt32(Beyond.X), FMath::FloorToInt32(Beyond.Y)))
+			{
+				Mesh.Positions[Vertex].Z -= 0.7f * Mesh.Depths[Vertex];
+				Mesh.Depths[Vertex] *= 0.3f;
+				SetThin(Vertex, 1.0f);
+			}
+			const FVector3f Edge = Mesh.Positions[Vertex];
+			const uint8 EdgeThin = Mesh.Colors[Vertex].B;
+			const int32 First = Mesh.Positions.Num();
+			for (int32 K = 1; K < SnowRollSteps; ++K)
+			{
+				const int32 Skirt = Mesh.Add(Edge - FVector3f(0, 0, SnowRollDown[K] * (Mesh.Depths[Vertex] + 1.0f)), Mesh.Depths[Vertex], true);
+				Mesh.Colors[Skirt].B = EdgeThin;
+			}
+			Mesh.Colors[Vertex].G = 255;
+			Rings.Add(Vertex, First);
+			return First;
+		}
 		const float EaveRadius = FMath::Clamp(1.1f * Mesh.Depths[Vertex] + Lip, 5.0f, 45.0f);
 		const float NarrowRadius = bPostHead ? 0.0f : (Field.bSmallProp ? 4.0f : 0.9f);
 		const float Radius = bUnderTier ? 0.0f : (bNarrow ? NarrowRadius : EaveRadius);
@@ -1209,7 +1056,8 @@ static void SnowMeshSurface(const FSnowField& Field, const FSnowSurfaceCells& Su
 	{
 		const int32 RingA = Ring(Segment.Key);
 		const int32 RingB = Ring(Segment.Value);
-		if (!bNarrow && Step >= 4) { SnowIcicles(Field, Mesh, RingA, RingB, Seed); }
+		const bool bStone = StoneEdges.Contains(Segment.Key) || StoneEdges.Contains(Segment.Value);
+		if (!bNarrow && !bStone && Step >= 4) { SnowIcicles(Field, Mesh, RingA, RingB, Seed); }
 		for (int32 K = 0; K + 1 < SnowRollSteps; ++K)
 		{
 			const int32 A0 = K == 0 ? Segment.Key : RingA + K - 1;
@@ -1222,13 +1070,31 @@ static void SnowMeshSurface(const FSnowField& Field, const FSnowSurfaceCells& Su
 	}
 }
 
+// Whether the building has stone faces that lean like a steep roof, more than a few chamfered corners.
+static bool HasLeaningStone(TConstArrayView<AcWinterRoofSnowMesh::FTriangle> Triangles, const AcWinterRoofSnowMesh::FSettings& Settings)
+{
+	constexpr float LeastAreaCm2 = 20000.0f;
+	float Leaning = 0.0f;
+	for (const AcWinterRoofSnowMesh::FTriangle& Triangle : Triangles)
+	{
+		if (!Triangle.bStone) { continue; }
+		const FVector3f Face = FVector3f::CrossProduct(Triangle.B - Triangle.A, Triangle.C - Triangle.A);
+		const float Size = Face.Size();
+		const float NormalZ = FMath::Abs(Face.Z);
+		if (NormalZ < Settings.BareSlope * Size || NormalZ >= Settings.StoneBareSlope * Size) { continue; }
+		Leaning += 0.5f * Size;
+		if (Leaning >= LeastAreaCm2) { return true; }
+	}
+	return false;
+}
+
 bool AcWinterRoofSnowMesh::Build(TConstArrayView<FTriangle> Triangles, const FSettings& Settings,
 	FProcMeshSection& OutSection, FStats* OutStats)
 {
 	OutSection.Reset();
-	if (Triangles.IsEmpty() || Settings.Affinity <= 0.0f || Settings.MeshStep < 1) { return false; }
+	if (Triangles.IsEmpty() || Settings.Affinity <= 0.0f || Settings.MeshStep < 1 || Settings.Coarseness < 1) { return false; }
 	FBox2f Bounds(ForceInit);
-	float Top = SnowNoSurface;
+	float Top = AcWinterSnow::NoSurface;
 	for (const FTriangle& Triangle : Triangles)
 	{
 		Bounds += FVector2f(Triangle.A.X, Triangle.A.Y);
@@ -1241,33 +1107,42 @@ bool AcWinterRoofSnowMesh::Build(TConstArrayView<FTriangle> Triangles, const FSe
 	Field.bSmallProp = FMath::Max(Size.X, Size.Y) < 300.0f;
 	Field.bSweptEaves = Settings.bSweptEaves;
 	Field.DripSites = Settings.DripSites.Left(MaxDripStrips);
+	// Long walls and halls are built from sections on the 24 m terrain grid, each centred on its own origin.
+	constexpr float SectionHalfCm = 1200.0f;
+	auto Joint = [](float Bound) { return FMath::Abs(FMath::Abs(Bound) - SectionHalfCm) < 5.0f ? Bound : MAX_flt; };
+	Field.Joints = FBox2f(FVector2f(-FMath::Abs(Joint(Bounds.Min.X)), -FMath::Abs(Joint(Bounds.Min.Y))),
+		FVector2f(Joint(Bounds.Max.X), Joint(Bounds.Max.Y)));
 	Field.Cell = FMath::Max(Settings.CellCm, FMath::Sqrt(Size.X * Size.Y / FMath::Max(Settings.MaxCells, 1)));
 	// Margin enough for the node grid's outside ring.
-	const float Margin = Field.Cell * (Settings.MeshStep * 2 + 2);
+	const float Margin = Field.Cell * (Settings.MeshStep * Settings.Coarseness * 2 + 2);
 	Field.Origin = Bounds.Min - FVector2f(Margin);
 	Field.NX = FMath::CeilToInt32((Size.X + 2.0f * Margin) / Field.Cell);
 	Field.NY = FMath::CeilToInt32((Size.Y + 2.0f * Margin) / Field.Cell);
 	const int32 Cells = Field.NX * Field.NY;
 	if (Cells <= 0 || Cells > Settings.MaxCells * 2) { return false; }
-	Field.Top.Init(SnowNoSurface, Cells);
+	Field.Top.Init(AcWinterSnow::NoSurface, Cells);
 	Field.Takes.Init(0, Cells);
+	Field.StoneSlope.Init(0.0f, Cells);
+	Field.Thin.Init(0.0f, Cells);
+	const bool bLeaningStone = HasLeaningStone(Triangles, Settings);
 	Field.Surface.Init(INDEX_NONE, Cells);
 	for (const FTriangle& Triangle : Triangles)
 	{
-		SnowRasterize(Field, Triangle, Settings.BareSlope);
+		const bool bStone = bLeaningStone && Triangle.bStone;
+		SnowRasterize(Field, Triangle, bStone ? Settings.StoneBareSlope : Settings.BareSlope, bStone);
 	}
 	const int32 SurfaceCount = SnowLabelSurfaces(Field);
 	SnowMeasureWidths(Field, SurfaceCount);
 	// The slab rests on the courses' upper lips, not their mean, so no course edge pokes through a thin slab.
 	// Stay within StepMax so a riser cliff inside a connected surface never lifts a lower tread onto the next.
-	const float StepMax = SnowStepMax(Field.Cell);
+	const float StepMax = AcWinterSnow::StepMaxCm(Field.Cell);
 	TArray<float> Lips = Field.Top;
 	for (int32 Y = 0; Y < Field.NY; ++Y)
 	{
 		for (int32 X = 0; X < Field.NX; ++X)
 		{
 			const int32 Index = Field.Index(X, Y);
-			if (Field.Top[Index] == SnowNoSurface) { continue; }
+			if (Field.Top[Index] == AcWinterSnow::NoSurface) { continue; }
 			for (int32 DY = -1; DY <= 1; ++DY)
 			{
 				for (int32 DX = -1; DX <= 1; ++DX)
@@ -1283,8 +1158,8 @@ bool AcWinterRoofSnowMesh::Build(TConstArrayView<FTriangle> Triangles, const FSe
 			}
 		}
 	}
-	SnowAverageOnSurface(Field, Lips, 2, [&Field](int32 Index) { return Field.Top[Index] != SnowNoSurface; }, Field.Smooth);
-	SnowMarkBorders(Field, Settings.Borders);
+	SnowAverageOnSurface(Field, Lips, 2, [&Field](int32 Index) { return Field.Top[Index] != AcWinterSnow::NoSurface; }, Field.Smooth);
+	AcWinterSnow::MarkBorders(Field, Settings.Borders);
 	Field.GradientX.Init(0.0f, Cells);
 	Field.GradientY.Init(0.0f, Cells);
 	TArray<float> Raw;
@@ -1294,7 +1169,7 @@ bool AcWinterRoofSnowMesh::Build(TConstArrayView<FTriangle> Triangles, const FSe
 		for (int32 X = 0; X < Field.NX; ++X)
 		{
 			const int32 Index = Field.Index(X, Y);
-			if (Field.Top[Index] == SnowNoSurface) { continue; }
+			if (Field.Top[Index] == AcWinterSnow::NoSurface) { continue; }
 			Field.GradientX[Index] = SnowSlope(Field, Field.Smooth, X, Y, 1, 0);
 			Field.GradientY[Index] = SnowSlope(Field, Field.Smooth, X, Y, 0, 1);
 		}
@@ -1304,7 +1179,7 @@ bool AcWinterRoofSnowMesh::Build(TConstArrayView<FTriangle> Triangles, const FSe
 	{
 		for (int32 X = 0; X < Field.NX; ++X)
 		{
-			if (Field.Top[Field.Index(X, Y)] != SnowNoSurface) { Raw[Field.Index(X, Y)] = SnowCellDepth(Field, X, Y, Settings); }
+			if (Field.Top[Field.Index(X, Y)] != AcWinterSnow::NoSurface) { Raw[Field.Index(X, Y)] = SnowCellDepth(Field, X, Y, Settings); }
 		}
 	}
 	// Soften the depth across each surface so the buildup and scour drift rather than step.
@@ -1356,7 +1231,7 @@ bool AcWinterRoofSnowMesh::Build(TConstArrayView<FTriangle> Triangles, const FSe
 				Field.Smooth[Index] -= Pitch * Thin * Pocket * (Field.Cell * Slope + 5.0f);
 			}
 		}
-		SnowAddCell(Field, Index, Surfaces.FindOrAdd(Field.Surface[Index]));
+		AcWinterSnow::AddCell(Field, Index, Surfaces.FindOrAdd(Field.Surface[Index]));
 		++SnowCells;
 	}
 	FSnowMeshBuilder Mesh;
@@ -1379,12 +1254,21 @@ bool AcWinterRoofSnowMesh::Build(TConstArrayView<FTriangle> Triangles, const FSe
 		const int32 Span = FMath::Max(Surface.MaxX - Surface.MinX, Surface.MaxY - Surface.MinY) + 1;
 		if (Surfaces.Num() > 1 && Span < 8 && Surface.Cells.Num() < 36) { continue; }
 		const bool bNarrow = Field.IsNarrow(Pair.Key);
-		if (!bNarrow && IsSteppedFlight(Field, Surface, Pair.Key)) { continue; }
+		if (!bNarrow && AcWinterSnow::IsSteppedFlight(Field, Surface, Pair.Key)) { continue; }
 		const bool bPostHead = Field.IsPostHead(Pair.Key);
-		int32 Step = FMath::Clamp(FMath::FloorToInt32(HalfWidth * 0.65f), 1, Settings.MeshStep);
+		// A ledge's ragged edge takes up more of it than a cornice does. A roof that stone runs into keeps its own grid.
+		const bool bAllStone = Algo::AllOf(Surface.Cells, [&Field](int32 Cell) { return Field.IsStone(Cell); });
+		const float Fineness = bAllStone ? 0.22f : 0.65f;
+		int32 Step = FMath::Clamp(FMath::FloorToInt32(HalfWidth * Fineness), 1, Settings.MeshStep);
+		if (Settings.Coarseness > 1)
+		{
+			// A top that carries snow up close must not lose it from afar.
+			const int32 Coarsest = FMath::FloorToInt32(FMath::Sqrt(0.5f * Surface.Cells.Num()));
+			Step = FMath::Max(Step, FMath::Min(FMath::FloorToInt32(FMath::Min<float>(HalfWidth * Fineness, Settings.MeshStep) * Settings.Coarseness), Coarsest));
+		}
 		// Too small for any node's box to be half covered: a rail top or a sill.
 		if (Surface.Cells.Num() < 2 * Step * Step) { continue; }
-		if (Field.WidthCm(Pair.Key) > SnowThinTopCm)
+		if (Field.WidthCm(Pair.Key) > AcWinterSnow::ThinTopCm)
 		{
 			bThinTopsOnly = false;
 		}
@@ -1397,27 +1281,27 @@ bool AcWinterRoofSnowMesh::Build(TConstArrayView<FTriangle> Triangles, const FSe
 		{
 			Step = 1;
 			// A lone post's head is four of the usual cells across: too few to round off.
-			if (!Field.IsFine() && FMath::Max(Size.X, Size.Y) <= 2.0f * SnowThinTopCm && 2 * Surface.Cells.Num() > SnowCells)
+			if (!Field.IsFine() && FMath::Max(Size.X, Size.Y) <= 2.0f * AcWinterSnow::ThinTopCm && 2 * Surface.Cells.Num() > SnowCells)
 			{
 				FSettings Finer = Settings;
-				Finer.CellCm = SnowFineCellCm;
+				Finer.CellCm = AcWinterSnow::FineCellCm;
 				if (Build(Triangles, Finer, OutSection, OutStats)) { return true; }
 			}
 			SnowRoundCap(Field, Surface);
 			if (Surface.Cells.IsEmpty()) { continue; }
 		}
-		const bool bDeck = !bNarrow && IsWalkableDeck(Field, Surface, Pair.Key, Settings);
+		const bool bDeck = !bNarrow && AcWinterSnow::IsWalkableDeck(Field, Surface, Pair.Key, Settings);
 		// Keep short landings square at the joints without subdividing large spans.
-		auto DeckStep = [&Field, Step](const FSnowSurfaceCells& Deck)
+		auto DeckStep = [&Field, &Settings, Step](const FSnowSurfaceCells& Deck)
 		{
 			const int32 DeckSpan = FMath::Max(Deck.MaxX - Deck.MinX, Deck.MaxY - Deck.MinY) + 1;
-			return DeckSpan * Field.Cell < 350.0f ? FMath::Min(3, Step) : Step;
+			return DeckSpan * Field.Cell < 350.0f ? FMath::Min(3 * Settings.Coarseness, Step) : Step;
 		};
 		if (!bNarrow && !bDeck && Field.bHasBorders)
 		{
 			TArray<FSnowSurfaceCells> Floors;
 			FSnowSurfaceCells Rest;
-			SnowSplitRailedFloors(Field, Surface, Pair.Key, Settings, Floors, Rest);
+			AcWinterSnow::SplitRailedFloors(Field, Surface, Pair.Key, Settings, Floors, Rest);
 			if (!Floors.IsEmpty())
 			{
 				for (const FSnowSurfaceCells& Floor : Floors)

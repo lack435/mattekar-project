@@ -1,5 +1,7 @@
 #include "AcSettingsWidget.h"
 
+#include "AcGamepad.h"
+
 #include "AcHudPanel.h"
 #include "AcBridgeLog.h"
 #include "AcAudioDomain.h"
@@ -154,6 +156,7 @@ void UAcSettingsWidget::NativeConstruct()
 			ApplyFooterSpacing();
 			ApplyHeaderRuleTheme();
 			ApplyCategorySelection();
+			MarkSearchResults();
 			AcSettingsWidgetPrivate::RefreshHeadingTexts();
 			if (ApplyScrollBarTheme())
 			{
@@ -164,10 +167,12 @@ void UAcSettingsWidget::NativeConstruct()
 	}
 	// #2511: the pages are built ahead again from a frame or two after the menu shows.
 	ResetPagePrebuild();
+	StartPad();
 }
 
 void UAcSettingsWidget::NativeDestruct()
 {
+	StopPad();
 	if (PresentationRefreshHandle.IsValid())
 	{
 		AcTextStyle::OnPresentationRefresh().Remove(PresentationRefreshHandle);
@@ -178,6 +183,7 @@ void UAcSettingsWidget::NativeDestruct()
 	// on screen). #2509: its pages leave the tree, so the next open builds no page's Slate until that page shows,
 	// and are kept, so showing one builds none of its widgets. #2591: the shown page keeps its offset for then.
 	RememberPageScroll();
+	StopSearch();
 	Shell.bShowingSettings = false;
 	Shell.bShowingCredits = false;
 	Shell.bDirectSettingsEntry = false;
@@ -207,6 +213,7 @@ void UAcSettingsWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 	// ADR 0046 P5-4: the layout rows follow the world and the profile (a no-op until either changes).
 	RefreshLayoutProfileRows(false);
 	// #2511: a little of the pages not built yet, while the menu shows.
+	FollowGamepadSwitch();
 	TickPagePrebuild();
 	TickVideoMemoryRow();
 	FollowSeasonAvailability();
@@ -453,7 +460,14 @@ FReply UAcSettingsWidget::NativeOnPreviewKeyDown(
 	if (BindingCapture.bActive)
 	{
 		const FKey Key = InKeyEvent.GetKey();
-		if (Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right)
+		// #9506: B is a button like any other to bind; Start (the menu's own button) cancels.
+		const bool bGamepadCapture = IsGamepadCapture();
+		if (bGamepadCapture && InKeyEvent.IsRepeat())
+		{
+			// The A that began this, still held.
+			return FReply::Handled();
+		}
+		if (Key == EKeys::Escape || Key == (bGamepadCapture ? EKeys::Gamepad_Special_Right : EKeys::Gamepad_FaceButton_Right))
 		{
 			CancelBindingCapture(NSLOCTEXT(
 				"MattekarSettings", "BindingCaptureCancelled", "Binding capture cancelled."));
@@ -499,6 +513,10 @@ FReply UAcSettingsWidget::NativeOnPreviewKeyDown(
 		BindingCapture.bBareModifierEligible = false;
 		BindingCapture.bMultipleModifiers = false;
 		HandleCapturedChord(Chord);
+		return FReply::Handled();
+	}
+	if (HandleSearchKey(InKeyEvent) || HandlePadKey(InKeyEvent))
+	{
 		return FReply::Handled();
 	}
 	if (InKeyEvent.GetKey() == EKeys::Escape ||
@@ -575,6 +593,11 @@ FReply UAcSettingsWidget::NativeOnAnalogValueChanged(
 	}
 	FAcInputChord Chord;
 	Chord.Key = InAnalogEvent.GetKey();
+	if (IsGamepadCapture() && !AcGamepad::IsWholeStick(AcGamepad::PhysicalControl(Chord.Key)))
+	{
+		// #9506: a trigger sends its travel before its press.
+		Chord.Key = AcGamepad::PhysicalControl(Chord.Key);
+	}
 	BindingCapture.PendingModifierKey = FKey();
 	BindingCapture.bBareModifierEligible = false;
 	BindingCapture.bMultipleModifiers = false;

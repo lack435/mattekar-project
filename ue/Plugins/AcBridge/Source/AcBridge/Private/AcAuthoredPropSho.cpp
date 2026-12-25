@@ -1,6 +1,7 @@
 #include "AcAuthoredPropComponent.h"
 
 #include "AcAuthoredPropPolicy.h"
+#include "AcPrimitiveDataSlots.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -55,7 +56,7 @@ void UAcAuthoredPropComponent::UpdateShoLantern()
 	}
 	for (UStaticMeshComponent* Part : Parts)
 	{
-		Part->SetCustomPrimitiveDataFloat(0, bLit ? 1.f : 0.f);
+		Part->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::HeatEnabled, bLit ? 1.f : 0.f);
 	}
 }
 
@@ -243,19 +244,94 @@ static bool FindTowerLanternMount(const FVector& Local, FTransform& OutMount)
 	return true;
 }
 
+// The Sho building shells in World whose authored geometry is bound, in object order. One pass over every static
+// mesh component: callers that fit many lanterns share its result (#9512).
+static TArray<UStaticMeshComponent*> FindShoBuildings(const UWorld& World)
+{
+	static const FName BoundTags[] = {TEXT("ShoArchmageBound"), TEXT("ShoTraderBound"), TEXT("ShoScribeBound"),
+		TEXT("ShoInnBound"), TEXT("ShoTowerBound"), TEXT("ShoGrocerBound"), TEXT("ShoSmithBound"), TEXT("ShoFletcherBound")};
+	TArray<UStaticMeshComponent*> Buildings;
+	for (TObjectIterator<UStaticMeshComponent> It; It; ++It)
+	{
+		// The tags first: nearly every component has none of these.
+		if (It->ComponentTags.ContainsByPredicate([](const FName& Tag) { return MakeArrayView(BoundTags).Contains(Tag); }) &&
+			IsValid(*It) && It->GetWorld() == &World)
+		{
+			Buildings.Add(*It);
+		}
+	}
+	return Buildings;
+}
+
+namespace
+{
+	/** The frame's one search for Sho buildings, for the lanterns of a town that retry in the same frames. */
+	struct FShoBuildingSearch
+	{
+		uint64 Frame = MAX_uint64;
+		TWeakObjectPtr<const UWorld> World;
+		TArray<TWeakObjectPtr<UStaticMeshComponent>> Found;
+
+		void Refresh(const UWorld& InWorld, TConstArrayView<UStaticMeshComponent*> Buildings)
+		{
+			Frame = GFrameCounter;
+			World = &InWorld;
+			Found.Reset();
+			for (UStaticMeshComponent* Building : Buildings)
+			{
+				Found.Add(Building);
+			}
+		}
+	};
+}
+
+static FShoBuildingSearch GShoBuildingSearch;
+
 void UAcAuthoredPropComponent::RefreshShoLanternMounts(UWorld& World)
 {
+	const TArray<UStaticMeshComponent*> Buildings = FindShoBuildings(World);
+	// A building was just bound: a retry later this frame must see it too.
+	GShoBuildingSearch.Refresh(World, Buildings);
 	for (TObjectIterator<UAcAuthoredPropComponent> Lamp; Lamp; ++Lamp)
 	{
 		if (Lamp->GetWorld() == &World && IsValid(Lamp->Source) &&
 			AcAuthoredProp::Role(Lamp->Identity) == AcAuthoredProp::ERole::ShoLanternVariant)
 		{
-			Lamp->FitShoLantern();
+			Lamp->FitShoLantern(Buildings);
 		}
 	}
 }
 
 void UAcAuthoredPropComponent::FitShoLantern()
+{
+	if (AcAuthoredProp::Role(Identity) == AcAuthoredProp::ERole::ShoLanternVariant && GetWorld())
+	{
+		FitShoLantern(FindShoBuildings(*GetWorld()));
+	}
+}
+
+void UAcAuthoredPropComponent::RetryShoLantern()
+{
+	if (AcAuthoredProp::Role(Identity) != AcAuthoredProp::ERole::ShoLanternVariant || !GetWorld())
+	{
+		return;
+	}
+	if (GShoBuildingSearch.Frame != GFrameCounter || GShoBuildingSearch.World != GetWorld())
+	{
+		GShoBuildingSearch.Refresh(*GetWorld(), FindShoBuildings(*GetWorld()));
+	}
+	TArray<UStaticMeshComponent*> Buildings;
+	for (const TWeakObjectPtr<UStaticMeshComponent>& Building : GShoBuildingSearch.Found)
+	{
+		if (Building.IsValid())
+		{
+			Buildings.Add(Building.Get());
+		}
+	}
+	FitShoLantern(Buildings);
+}
+
+void UAcAuthoredPropComponent::FitShoLantern(TConstArrayView<UStaticMeshComponent*> Buildings)
 {
 	bHideShoLanternHousing = false;
 	if (AcAuthoredProp::Role(Identity) != AcAuthoredProp::ERole::ShoLanternVariant)
@@ -271,9 +347,9 @@ void UAcAuthoredPropComponent::FitShoLantern()
 		{
 			NativeInstances->GetInstanceTransform(Index, Native, true);
 		}
-		for (TObjectIterator<UStaticMeshComponent> Building; Building; ++Building)
+		for (const UStaticMeshComponent* Building : Buildings)
 		{
-			if (!IsValid(*Building) || !Building->IsRegistered() || !IsValid(Building->GetOwner()) ||
+			if (!IsValid(Building) || !Building->IsRegistered() || !IsValid(Building->GetOwner()) ||
 				Building->GetOwner()->IsActorBeingDestroyed() || Building->GetOwner()->IsHidden())
 			{
 				continue;
@@ -284,8 +360,7 @@ void UAcAuthoredPropComponent::FitShoLantern()
 			const bool bInn = Building->ComponentHasTag(TEXT("ShoInnBound"));
 			const bool bTower = Building->ComponentHasTag(TEXT("ShoTowerBound"));
 			const bool bGrocer = Building->ComponentHasTag(TEXT("ShoGrocerBound"));
-			if (Building->GetWorld() != GetWorld() ||
-				(bArchmage ? Identity != 0x02000337u : Identity == 0x02000337u) ||
+			if ((bArchmage ? Identity != 0x02000337u : Identity == 0x02000337u) ||
 				(!Building->ComponentHasTag(TEXT("ShoSmithBound")) && !Building->ComponentHasTag(TEXT("ShoFletcherBound")) && !bTrader && !bScribe && !bArchmage && !bInn && !bTower && !bGrocer))
 			{
 				continue;

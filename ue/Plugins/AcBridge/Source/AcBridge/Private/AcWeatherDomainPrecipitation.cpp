@@ -12,6 +12,7 @@
 #include "AcWeatherDomainInternal.h"
 
 #include "AcBridgeSubsystem.h"
+#include "AcCharacterSceneDomain.h"
 #include "AcCinematicCameraDomain.h"
 #include "AcFrameContext.h"
 #include "AcBridgeLog.h"
@@ -105,11 +106,32 @@ namespace
 		TEXT("Draw shelter rays and log coverage/exposure (0 = off, 1 = on)."));
 }
 
+/** Half the snow field's width, with what wind and flutter carry a flake past it. */
+static constexpr double SnowFieldReachCm = 2600.0;
+
+/** The snow material's ClimateFamily: AcClimateParticleOpacity's crystals, or a character scene's soft specks. */
+static constexpr float SnowCrystals = 3.0f;
+static constexpr float SnowSpecks = 4.0f;
+/** Specks far behind a figure are small: this many times the flakes make the same light snowfall felt. */
+static constexpr float SceneSnowCrowding = 2.0f;
+
+void AcWeatherDomainInternal::StartPrecipitationLayer(UNiagaraComponent& Layer, const FVector& Anchor)
+{
+	// A stopped lightweight emitter keeps its spawns, and the next activation adds its own beside them: every
+	// teleport thickened the snow, rain and ash until the engine's eight were full (#9502). A new instance starts
+	// with none.
+	Layer.DestroyInstance();
+	Layer.SetWorldLocation(Anchor);
+	Layer.SetWorldRotation(FRotator::ZeroRotator);
+	Layer.SetWorldScale3D(FVector::OneVector);
+	Layer.Activate(true);
+}
+
 void UAcWeatherDomain::ResetPrecipitationField(float RestartDelaySeconds)
 {
 	// Teleport / world-origin rebase: hard-clear both slots at once so the old field never
-	// drags across the view. DeactivateImmediate kills the analytic spawn history rather
-	// than letting particles finish (that graceful path is only for in-place travel recycles).
+	// drags across the view, rather than letting particles finish (that graceful path is only
+	// for in-place travel recycles).
 	for (int32 Index = 0; Index < PrecipitationComponents.Num(); ++Index)
 	{
 		if (UNiagaraComponent* Component = PrecipitationComponents[Index])
@@ -466,6 +488,14 @@ FVector UAcWeatherDomain::PrecipitationViewCenter(const FAcFrameContextV2& Ctx, 
 {
 	// The field surrounds the viewer: the player, or the cinematic camera while it drives the
 	// view, so a capture framed away from the player still stands in falling snow or rain.
+	// A character scene's lies behind its figure: a flake at the lens would cross the face.
+	const UAcCharacterSceneDomain* Scene =
+		Ctx.bCharacterScene && Subsystem ? Subsystem->GetDomain<UAcCharacterSceneDomain>() : nullptr;
+	if (Scene)
+	{
+		if (bOutCinematic) { *bOutCinematic = false; }
+		return Scene->FindFieldBehind(Ctx.PresentationFrame().PlayerUeLocation, SnowFieldReachCm);
+	}
 	FAcCinematicPose CinematicPose;
 	const UAcCinematicCameraDomain* Cinematic = Subsystem ? Subsystem->GetDomain<UAcCinematicCameraDomain>() : nullptr;
 	const bool bCinematic = Cinematic && Cinematic->GetViewPose(CinematicPose);
@@ -599,11 +629,17 @@ void UAcWeatherDomain::UpdateRoofHeightMask(const FAcFrameContextV2& Ctx, bool b
 }
 
 static bool ApplySnowLayerDensity(UMaterialInstanceDynamic* MidA, UMaterialInstanceDynamic* MidB,
-	float Intensity, int32 Quality, int32 LayerIndex)
+	float Intensity, int32 Quality, int32 LayerIndex, bool bSceneSnow)
 {
-	const float Density = AcSnowLayerDensity(Intensity, Quality, LayerIndex);
-	if (MidA) { MidA->SetScalarParameterValue(TEXT("SnowDensity"), Density); }
-	if (MidB) { MidB->SetScalarParameterValue(TEXT("SnowDensity"), Density); }
+	const float Density = FMath::Min(1.0f, AcSnowLayerDensity(Intensity, Quality, LayerIndex) * (bSceneSnow ? SceneSnowCrowding : 1.0f));
+	for (UMaterialInstanceDynamic* Mid : {MidA, MidB})
+	{
+		if (Mid)
+		{
+			Mid->SetScalarParameterValue(TEXT("SnowDensity"), Density);
+			Mid->SetScalarParameterValue(TEXT("ClimateFamily"), bSceneSnow ? SnowSpecks : SnowCrystals);
+		}
+	}
 	return Density > 0.0f;
 }
 
@@ -936,6 +972,17 @@ void UAcWeatherDomain::FadeOutPrecipitationField(float Dt)
 void UAcWeatherDomain::UpdateActivePrecipitationField(const FAcFrameContextV2& Ctx, EPrecipitation FieldDesired,
 	float Intensity, int32 Quality, float Dt)
 {
+	if (bSceneSnow != Ctx.bCharacterScene)
+	{
+		// Neither the scene nor the world starts with the other's flakes.
+		ResetPrecipitationField(0.0f);
+		bSceneSnow = Ctx.bCharacterScene;
+		if (bSceneSnow)
+		{
+			// A wait left over from the world is not the scene's.
+			PrecipitationRestartDelay = 0.0f;
+		}
+	}
 	if (Ctx.PresentationFrame().bHavePlayerPose)
 	{
 		UWorld* World = Subsystem ? Subsystem->GetWorld() : nullptr;
@@ -955,7 +1002,7 @@ void UAcWeatherDomain::UpdateActivePrecipitationField(const FAcFrameContextV2& C
 		}
 		if (bResetField)
 		{
-			ResetPrecipitationField(0.10f);
+			ResetPrecipitationField(bSceneSnow ? 0.0f : 0.10f);
 			ResetRainImpacts();
 			bRoofMaskValid = false;
 			Travel = FVector::ZeroVector;
@@ -984,7 +1031,7 @@ void UAcWeatherDomain::UpdateActivePrecipitationField(const FAcFrameContextV2& C
 			const int32 LayerIndex = Index % 3;
 			const bool bActiveFamily = FamilyIndex == static_cast<int32>(FieldDesired) - 1;
 			const bool bTierLayer = LayerIndex < ActiveLayerCount && (!bSnowField ||
-				ApplySnowLayerDensity(MidA, MidB, Intensity, Quality, LayerIndex));
+				ApplySnowLayerDensity(MidA, MidB, Intensity, Quality, LayerIndex, bSceneSnow));
 			const uint8 LiveSlot = PrecipitationLiveSlot.IsValidIndex(Index) ? PrecipitationLiveSlot[Index] : 0;
 			UNiagaraComponent* const LiveComp = LiveSlot == 0 ? SlotA : SlotB;
 			UNiagaraComponent* const FreeComp = LiveSlot == 0 ? SlotB : SlotA;
@@ -1028,14 +1075,13 @@ void UAcWeatherDomain::UpdateActivePrecipitationField(const FAcFrameContextV2& C
 				else if (!bAnchorValid)
 				{
 					// First placement for this layer: nothing to cross-fade from. Fade the live
-					// slot in from zero so weather onset is not an abrupt appearance.
+					// slot in from zero so weather onset is not an abrupt appearance. A character scene
+					// fades from one place to the next itself, and it is snowing there already.
+					const float Onset = bSceneSnow ? 1.0f : 0.0f;
 					if (FreeComp->IsActive()) { FreeComp->DeactivateImmediate(); }
-					LiveComp->SetWorldLocation(DesiredAnchor);
-					LiveComp->SetWorldRotation(FRotator::ZeroRotator);
-					LiveComp->SetWorldScale3D(FVector::OneVector);
-					LiveComp->Activate(true);
-					if (LiveSlot == 0) { PrecipitationOpacity[Index] = 0.0f; TargetA = 1.0f; }
-					else { PrecipitationOpacityB[Index] = 0.0f; TargetB = 1.0f; }
+					AcWeatherDomainInternal::StartPrecipitationLayer(*LiveComp, DesiredAnchor);
+					if (LiveSlot == 0) { PrecipitationOpacity[Index] = Onset; TargetA = 1.0f; }
+					else { PrecipitationOpacityB[Index] = Onset; TargetB = 1.0f; }
 					PrecipitationAnchors[Index] = DesiredAnchor;
 					PrecipitationAnchorValid[Index] = 1;
 				}
@@ -1059,14 +1105,7 @@ void UAcWeatherDomain::UpdateActivePrecipitationField(const FAcFrameContextV2& C
 					// gap nor a density pulse shows, and a live component is still never moved.
 					// The free slot is fully faded out here (guarded above), so clearing its
 					// spent analytic history is invisible.
-					if (FreeComp->IsActive())
-					{
-						FreeComp->DeactivateImmediate();
-					}
-					FreeComp->SetWorldLocation(DesiredAnchor);
-					FreeComp->SetWorldRotation(FRotator::ZeroRotator);
-					FreeComp->SetWorldScale3D(FVector::OneVector);
-					FreeComp->Activate(true);
+					AcWeatherDomainInternal::StartPrecipitationLayer(*FreeComp, DesiredAnchor);
 					if (LiveComp->IsActive()) { LiveComp->Deactivate(); }
 					if (LiveSlot == 0)
 					{

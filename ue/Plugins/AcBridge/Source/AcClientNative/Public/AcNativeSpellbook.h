@@ -20,7 +20,10 @@ struct FAcNativeSpellFavorites
 	TArray<FAcNativeKnownSpell> Bars[8];
 	uint32 EndowmentItemId = 0;
 	FAcNativeKnownSpell Endowment;
+	/** The spell bar is out: the magic stance. */
 	bool bReady = false;
+	/** Bars is what the character has, in any stance. */
+	bool bKnown = false;
 };
 
 struct FAcNativeSpellbook

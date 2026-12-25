@@ -53,7 +53,11 @@ static void TestDerivedValues()
 	assert(!Qualities.GetAttribute(7) && !Qualities.GetAttribute(3));
 	assert(Qualities.GetVital(1, true) == 23u);
 	assert(Qualities.GetVital(1) == 15u);
-	assert(Qualities.GetVital(2) == 44u);
+	assert(Qualities.GetVital(2) == 15u); // The server's 44 stops at the maximum.
+	Player.Attributes.Vitals[0].CurrentValue = 12;
+	assert(Qualities.GetVital(2) == 12u);
+	Player.Attributes.Vitals[0].CurrentValue = 0xFFFFFFFFu;
+	assert(Qualities.GetVital(2) == 0u);
 	assert(Qualities.GetVital(3) == 19u);
 	assert(!Qualities.GetVital(4) && !Qualities.GetVital(5));
 	assert(Qualities.GetSkill(44, true) == 62u);

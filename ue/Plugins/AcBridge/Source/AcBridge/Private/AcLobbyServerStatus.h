@@ -3,8 +3,12 @@
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
+#include "Templates/Function.h"
+#include "Templates/SharedPointer.h"
 #include "Templates/TypeHash.h"
 #include "Templates/UniquePtr.h"
+
+class FInternetAddr;
 
 enum class EAcLobbyServerStatus : uint8
 {
@@ -33,7 +37,13 @@ struct FAcLobbyServerAddress
 class FAcLobbyServerStatus final
 {
 public:
+	using FResolved = TFunction<void(TSharedPtr<FInternetAddr>)>;
+	/** Looks a hostname up and reports its IPv4 address, or null, once and on any thread. */
+	using FResolver = TFunction<void(const FString& Host, FResolved Done)>;
+
+	/** Uses the platform's asynchronous DNS lookup. */
 	FAcLobbyServerStatus();
+	explicit FAcLobbyServerStatus(FResolver InResolver);
 	~FAcLobbyServerStatus();
 
 	void SetTargets(TArray<FAcLobbyServerAddress> InAddresses, const FAcLobbyServerAddress& InPriority);
@@ -54,6 +64,7 @@ private:
 		bool IsDue(double Now, bool bIsSelected) const;
 	};
 
+	FResolver Resolver;
 	TArray<FAcLobbyServerAddress> Targets;
 	TMap<FAcLobbyServerAddress, FEntry> Entries;
 	FAcLobbyServerAddress Priority;

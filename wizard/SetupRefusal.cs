@@ -7,6 +7,10 @@ namespace ACSetupWizard;
 /// is downloaded or written first.</summary>
 public class SetupRefusalException(string message) : IOException(message) { }
 
+/// <summary>A running game holds the content Setup has to change (#9473). Nothing was changed; closing
+/// the game is the fix, and its message says so.</summary>
+public sealed class GameRunningException(string message) : SetupRefusalException(message) { }
+
 /// <summary>The release host has no pointer for the channel (HTTP 404): nothing has been published
 /// or promoted to it yet (#7494). Choosing another channel is the fix.</summary>
 public sealed class ChannelNotPublishedException(string channel)

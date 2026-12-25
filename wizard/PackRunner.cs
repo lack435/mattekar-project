@@ -31,6 +31,7 @@ public sealed class PackRunner
     private const string ExportFailurePrefix = "[cookless] export step failed: ";
     private const string DatWarningPrefix = "[ACPACK] dat_warning ";
     private const string DatErrorPrefix = "[ACPACK] dat_error ";
+    private const string InstallInUsePrefix = "[ACPACK] install_in_use ";
 
     /// <summary>Cookless in-place ETA from the 2026-09-26 release rehearsal (a first install:
     /// about four minutes). Completed markers self-correct.</summary>
@@ -46,6 +47,8 @@ public sealed class PackRunner
 
     internal int MissingLandblocks { get; private set; }
     internal string? DatError { get; private set; }
+    /// <summary>The install.lock a running game held, which stopped the last run; or null.</summary>
+    internal string? InstallInUse { get; private set; }
     internal string? InputFingerprint { get; private set; }
     internal string? SourceSlotKey { get; private set; }
     private Process? _proc;
@@ -102,6 +105,7 @@ public sealed class PackRunner
     {
         MissingLandblocks = 0;
         DatError = null;
+        InstallInUse = null;
         InputFingerprint = null;
         SourceSlotKey = null;
         // Absolutize before setting WorkingDirectory: a relative tools path would
@@ -188,6 +192,10 @@ public sealed class PackRunner
                     if (line.StartsWith(DatErrorPrefix, StringComparison.Ordinal))
                     {
                         DatError = line[DatErrorPrefix.Length..];
+                    }
+                    if (line.StartsWith(InstallInUsePrefix, StringComparison.Ordinal))
+                    {
+                        InstallInUse = line[InstallInUsePrefix.Length..];
                     }
                     if (line.StartsWith(DatWarningPrefix, StringComparison.Ordinal)
                         && int.TryParse(line.AsSpan(DatWarningPrefix.Length), NumberStyles.None,

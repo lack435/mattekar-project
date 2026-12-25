@@ -56,6 +56,24 @@ void UAcUiLevelFrame::SetCaption(const FText& InCaption)
 	}
 }
 
+void UAcUiLevelFrame::SetUnknownText(const FText& InUnknownText)
+{
+	if (!UnknownText.IdenticalTo(InUnknownText))
+	{
+		UnknownText = InUnknownText;
+		ApplyTheme();
+	}
+}
+
+void UAcUiLevelFrame::SetEdgeShare(float Share)
+{
+	if (EdgeShare != Share)
+	{
+		EdgeShare = Share;
+		ApplyTheme();
+	}
+}
+
 void UAcUiLevelFrame::SetFrameSize(EAcUiLevelFrameSize InFrameSize)
 {
 	if (FrameSize != InFrameSize)
@@ -123,6 +141,7 @@ void UAcUiLevelFrame::ApplyTheme()
 	const bool bLarge = FrameSize == EAcUiLevelFrameSize::Large;
 	const AcUiKitStyle::FLevelFramePaint Paint = AcUiKitStyle::ResolveLevelFrame(AcUiPresentation::IsHighContrast());
 	PlateBrush = AcUiKitStyle::MakeLevelFramePlate(Paint);
+	AcUiKitStyle::FadeEdge(PlateBrush, EdgeShare);
 	Plate->SetBorderImage(&PlateBrush);
 	Plate->SetPadding(bCompact ? FMargin(LevelFrameCompactPaddingX, LevelFrameCompactPaddingY)
 		: bLarge ? FMargin(LevelFrameLargePaddingX, LevelFrameLargePaddingY) : FMargin(LevelFramePaddingX, LevelFramePaddingY));
@@ -150,7 +169,8 @@ void UAcUiLevelFrame::ApplyTheme()
 	NumberBlock->SetFont(NumberFont);
 	// Unknown reads "???" muted, as retail's examine panel prints a value it lacks (an attribute's row).
 	NumberBlock->SetColorAndOpacity(FSlateColor(bUnknown ? Paint.Caption : Paint.Number));
-	NumberBlock->SetText(bUnknown ? LOCTEXT("LevelFrameUnknown", "???") : FormatLevel(Level));
+	NumberBlock->SetText(!bUnknown ? FormatLevel(Level)
+		: UnknownText.IsEmpty() ? LOCTEXT("LevelFrameUnknown", "???") : UnknownText);
 }
 
 void UAcUiLevelFrame::SynchronizeProperties()

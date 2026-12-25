@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
 #include "Math/Color.h"
 #include "Math/Vector2D.h"
@@ -41,6 +42,9 @@ namespace AcMapAtlas
 {
 	/** The textures, indexed by EAcMapAtlasArt; the map surface holds them (UAcMapSurface). */
 	using FArt = TArray<TObjectPtr<UTexture2D>>;
+
+	/** The textures' paths, in the same order. */
+	TConstArrayView<const TCHAR*> GetArtPaths();
 
 	/** Loads each texture OutArt does not hold yet; one that does not load is reported once and drawn without. */
 	void LoadArt(FArt& OutArt);

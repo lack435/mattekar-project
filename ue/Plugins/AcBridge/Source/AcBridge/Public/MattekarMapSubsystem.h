@@ -145,7 +145,15 @@ public:
 	FString GetPoiDiagnostic() const { return PoiDiagnostic; }
 	FString GetPoiDetails() const;
 	int32 GetPoiFeatureCount(int32 Level) const;
+	/** The town or outpost at these map coordinates, by the game's own locations (not the player's); empty in the wild. */
+	FString FindTownName(double EastWest, double NorthSouth) const;
 	bool IsPoiHovered(const FString& Id) const { return HoveredPoiId == Id; }
+	const FString& GetHoveredPoi() const { return HoveredPoiId; }
+	/** The hovered location's, marker's or group's; empty with none. */
+	FString GetHoveredPoiName() const;
+	bool HasPinnedPoi() const { return !PinnedPoiId.IsEmpty(); }
+	/** Where Feature's symbol is drawn, normalized: on the grid by GridStrength, and a pin's head above its spot. */
+	static FVector2D FindPoiSymbol(const FMattekarMapPoiFeature& Feature, int32 Level, double GridStrength, double PixelNormalized);
 	bool IsPoiFocused(const FString& Id) const { return FocusedPoiId == Id; }
 	bool IsPoiPinned(const FString& Id) const { return PinnedPoiId == Id; }
 	bool IsPoiCategoryVisible(const FString& Category) const;
@@ -270,8 +278,11 @@ private:
 	void HandleAccountScopeChanged();
 	/** Each seen place the Map draws as a location, with the most zoomed-out level that shows it. */
 	void ForEachSeenPlaceRecord(TFunctionRef<void(const FMattekarMapPoiFeature&, int32)> Visit) const;
-	/** Writes the seen places if they changed; Seconds is when (the client's clock). */
-	void SaveSeenPlaces(double Seconds);
+	/**
+	 * Writes the seen places if they changed; Seconds is when (the client's clock). In play that is on a worker
+	 * (bInBackground); else the file is written when this returns.
+	 */
+	void SaveSeenPlaces(double Seconds, bool bInBackground = false);
 	/** Saves the current character's places and lets them go; what does not save is kept in UnsavedSeenPlaces. */
 	void SetAsideSeenPlaces(double Seconds);
 	FDelegateHandle AccountScopeChangedHandle;

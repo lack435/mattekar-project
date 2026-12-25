@@ -1,7 +1,10 @@
 #include "AcSettingsWidget.h"
 
+#include "AcSettingsPageBox.h"
+#include "AcSettingsSearch.h"
 #include "AcSettingsWidgetHelpers.h"
 #include "AcBridgeSubsystem.h"
+#include "AcCharacterScreens.h"
 #include "AcMenuBarDomain.h"
 #include "AcMenuBarWidget.h"
 #include "AcPlayerOptionCatalog.h"
@@ -10,7 +13,9 @@
 #include "AcTooltipWidget.h"
 #include "AcUiPresentation.h"
 #include "AcUiTheme.h"
+#include "AcGamepad.h"
 #include "Kit/AcUiButton.h"
+#include "Kit/AcUiButtonPrompt.h"
 #include "Kit/AcUiCheckBox.h"
 #include "Kit/AcUiKitStyle.h"
 #include "Kit/AcUiSkinFrame.h"
@@ -202,14 +207,19 @@ void UAcSettingsWidget::BuildLayout(UContentWidget* AuthoredHost)
 		NSLOCTEXT("MattekarSettings", "Settings", "Settings"));
 	EditHudButton = MakeActionButton(TEXT("SystemEditHud"),
 		NSLOCTEXT("MattekarSettings", "EditHud", "Edit HUD"));
+	SystemGamepadButton = MakeActionButton(TEXT("SystemGamepadControls"),
+		NSLOCTEXT("MattekarSettings", "SystemGamepadControls", "Gamepad Controls"));
+	SystemGamepadButton->SetVisibility(bHasGamepadPage ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	SystemGamepadButton->OnClicked.AddUniqueDynamic(this, &UAcSettingsWidget::HandleShowGamepadControls);
 	CreditsButton = MakeActionButton(TEXT("SystemCredits"),
 		NSLOCTEXT("MattekarSettings", "Credits", "Credits"));
 	FeedbackButton = MakeActionButton(TEXT("SystemFeedback"),
 		NSLOCTEXT("MattekarSettings", "Feedback", "Send Feedback"));
 	ReturnButton = MakeActionButton(TEXT("SystemReturn"), FText::GetEmpty());
 	QuitButton = MakeActionButton(TEXT("SystemQuit"),
-		NSLOCTEXT("MattekarSettings", "QuitDesktop", "Quit Desktop"), false, true);
-	for (UButton* Button : {ResumeButton, SettingsButton, EditHudButton, CreditsButton, FeedbackButton, ReturnButton,
+		AcCharacterScreens::IsEnabled() ? NSLOCTEXT("MattekarSettings", "QuitToDesktop", "Quit to Desktop")
+			: NSLOCTEXT("MattekarSettings", "QuitDesktop", "Quit Desktop"), false, true);
+	for (UButton* Button : {ResumeButton, SettingsButton, SystemGamepadButton, EditHudButton, CreditsButton, FeedbackButton, ReturnButton,
 		QuitButton})
 	{
 		AddVertical(RootPanel, Button, FMargin(0.0f, 5.0f));
@@ -285,7 +295,7 @@ void UAcSettingsWidget::BuildLayout(UContentWidget* AuthoredHost)
 		EAcTextRole::Title, AcTextStyle::EAcTextSurface::Settings);
 	AcSettingsWidgetPrivate::RegisterHeadingText(SettingsTitle, SettingsTitleCanonical);
 	SettingsTitle->SetJustification(ETextJustify::Center);
-	AddVertical(SettingsPanel, SettingsTitle, FMargin(0.0f, 0.0f, 0.0f, 8.0f));
+	BuildTitleLine();
 
 	DisplayConfirmationPanel = WidgetTree->ConstructWidget<UVerticalBox>(
 		UVerticalBox::StaticClass(), TEXT("DisplayConfirmationPanel"));
@@ -332,12 +342,13 @@ void UAcSettingsWidget::BuildLayout(UContentWidget* AuthoredHost)
 		CategoryDisplayName(TEXT("Presentation")));
 	GraphicsButton = MakeActionButton(TEXT("CategoryGraphics"), CategoryDisplayName(TEXT("Graphics")));
 	ControlsButton = MakeActionButton(TEXT("CategoryControls"), CategoryDisplayName(TEXT("Controls")));
+	GamepadButton = MakeActionButton(TEXT("CategoryGamepad"), CategoryDisplayName(TEXT("Gamepad")));
 	InterfaceButton = MakeActionButton(TEXT("CategoryInterface"), CategoryDisplayName(TEXT("Interface")));
 	AccessibilityButton = MakeActionButton(TEXT("CategoryAccessibility"), CategoryDisplayName(TEXT("Accessibility")));
 	AudioButton = MakeActionButton(TEXT("CategoryAudio"), CategoryDisplayName(TEXT("Audio")));
 	GameplayButton = MakeActionButton(TEXT("CategoryGameplay"), CategoryDisplayName(TEXT("Gameplay")));
 	// #2974: Interface heads the rail, the page Settings opens on the first time.
-	for (UButton* Button : {InterfaceButton, PresentationButton, GraphicsButton, ControlsButton,
+	for (UButton* Button : {InterfaceButton, PresentationButton, GraphicsButton, ControlsButton, GamepadButton,
 		AccessibilityButton, AudioButton, GameplayButton})
 	{
 		USizeBox* Width = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
@@ -345,6 +356,9 @@ void UAcSettingsWidget::BuildLayout(UContentWidget* AuthoredHost)
 		CategoryWidthBoxes.Add(Width);
 		AddVertical(Rail, Width, FMargin(0.0f, 4.0f));
 	}
+	GamepadButton->GetParent()->SetVisibility(
+		bHasGamepadPage ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	GamepadButton->OnClicked.AddUniqueDynamic(this, &UAcSettingsWidget::HandleCategoryGamepad);
 	PresentationButton->OnClicked.AddUniqueDynamic(
 		this, &UAcSettingsWidget::HandleCategoryPresentation);
 	GraphicsButton->OnClicked.AddUniqueDynamic(this, &UAcSettingsWidget::HandleCategoryGraphics);
@@ -362,8 +376,8 @@ void UAcSettingsWidget::BuildLayout(UContentWidget* AuthoredHost)
 		ScrollSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	}
 	// #2509: each page's rows are a box of their own under this one, built when the page first shows (ShowSettingsPage).
-	SettingsPages = WidgetTree->ConstructWidget<UVerticalBox>(
-		UVerticalBox::StaticClass(), TEXT("SettingsPages"));
+	SettingsPages = WidgetTree->ConstructWidget<UAcSettingsPageBox>(
+		UAcSettingsPageBox::StaticClass(), TEXT("SettingsPages"));
 	SettingsScroll->AddChild(SettingsPages);
 	SettingsRows = nullptr;
 
@@ -396,7 +410,7 @@ void UAcSettingsWidget::BuildLayout(UContentWidget* AuthoredHost)
 	BuildCreditsPage(Main);
 	if (UAcUiSkinPanel* SkinPanel = Cast<UAcUiSkinPanel>(FramePanel))
 	{
-		SkinPanel->SetTitleWidgets({RootTitle, SettingsTitle, CreditsTitle});
+		SkinPanel->SetTitleWidgets({RootTitle, SettingsTitle->GetParent(), CreditsTitle});
 	}
 	ApplyScrollBarTheme();
 	BuildBrightnessCalibration(*Root);
@@ -791,6 +805,21 @@ UHorizontalBox* UAcSettingsWidget::MakeSliderRow(
 		Down->OnClicked.AddUniqueDynamic(this, &UAcSettingsWidget::HandleDefaultCameraDistanceDown);
 		Up->OnClicked.AddUniqueDynamic(this, &UAcSettingsWidget::HandleDefaultCameraDistanceUp);
 	}
+	else if (Name == TEXT("GamepadLook"))
+	{
+		Down->OnClicked.AddUniqueDynamic(this, &UAcSettingsWidget::HandleGamepadLookDown);
+		Up->OnClicked.AddUniqueDynamic(this, &UAcSettingsWidget::HandleGamepadLookUp);
+	}
+	else if (Name == TEXT("GamepadDeadZone"))
+	{
+		Down->OnClicked.AddUniqueDynamic(this, &UAcSettingsWidget::HandleGamepadDeadZoneDown);
+		Up->OnClicked.AddUniqueDynamic(this, &UAcSettingsWidget::HandleGamepadDeadZoneUp);
+	}
+	else if (Name == TEXT("GamepadVibration"))
+	{
+		Down->OnClicked.AddUniqueDynamic(this, &UAcSettingsWidget::HandleGamepadVibrationDown);
+		Up->OnClicked.AddUniqueDynamic(this, &UAcSettingsWidget::HandleGamepadVibrationUp);
+	}
 	else if (Name == TEXT("MusicVolume"))
 	{
 		Down->OnClicked.AddUniqueDynamic(this, &UAcSettingsWidget::HandleMusicVolumeDown);
@@ -915,6 +944,7 @@ UHorizontalBox* UAcSettingsWidget::MakeChoiceRow(
 		// and the arrows (their own tooltips cleared by SetChoiceRow) bubble up to it too.
 		UAcTooltipWidget::Apply(Row, FText::Format(
 			NSLOCTEXT("MattekarSettings", "ChoiceLabelTooltip", "{0}. {1}"), Label, Tooltip));
+		SearchIndex->Notes.FindOrAdd(Row).Tooltip = Tooltip;
 	}
 	return Row;
 }
@@ -950,7 +980,7 @@ float UAcSettingsWidget::SettingsRowsWidth(float ScrollBarRoom) const
 
 void UAcSettingsWidget::ApplyRowWrapWidths()
 {
-	if (!SettingsRows || !SettingsScroll || !Shell.bShowingSettings || !Shell.bUsesNativeLayout)
+	if (!SettingsPages || !SettingsScroll || !Shell.bShowingSettings || !Shell.bUsesNativeLayout)
 	{
 		return;
 	}
@@ -959,9 +989,21 @@ void UAcSettingsWidget::ApplyRowWrapWidths()
 	{
 		return;
 	}
-	for (int32 Index = 0; Index < SettingsRows->GetChildrenCount(); ++Index)
+	TArray<UWidget*> Rows;
+	if (IsSearching())
 	{
-		UWidget* Row = SettingsRows->GetChildAt(Index);
+		for (UWidget* Page : SettingsPages->GetShownChildren())
+		{
+			const UAcSettingsPageBox* PageBox = Cast<UAcSettingsPageBox>(Page);
+			Rows.Append(PageBox ? PageBox->GetShownChildren() : TArray<UWidget*>{Page});
+		}
+	}
+	else if (SettingsRows)
+	{
+		Rows = SettingsRows->GetAllChildren();
+	}
+	for (UWidget* Row : Rows)
+	{
 		if (Row == nullptr)
 		{
 			continue;
@@ -981,7 +1023,16 @@ void UAcSettingsWidget::ApplyRowWrapWidths()
 }
 
 /**
- * One binding row: the action name in the shared copy column, then four fixed-width
+ * The columns of a page's binding rows. While ac.Gamepad is on, the pad's two are on the Gamepad page, not on Controls.
+ */
+static TConstArrayView<EAcInputBindingDevice> BindingRowDevices(bool bGamepadPage, bool bHasGamepadPage)
+{
+	static const EAcInputBindingDevice Devices[] = {EAcInputBindingDevice::KeyboardMouse, EAcInputBindingDevice::Gamepad};
+	return bGamepadPage ? MakeArrayView(Devices + 1, 1) : MakeArrayView(Devices, bHasGamepadPage ? 1 : 2);
+}
+
+/**
+ * One binding row: the action name in the shared copy column, then two or four fixed-width
  * cells. The cells are what let MakeBindingHeader's labels sit over real columns --
  * previously the four device/slot names were a single run of text above buttons that
  * happened to be laid out horizontally, so they aligned to nothing.
@@ -989,12 +1040,12 @@ void UAcSettingsWidget::ApplyRowWrapWidths()
  * The action's internal id (move.forward) is deliberately not shown. It is a lookup key
  * for the binding store, not something a player needs or can act on.
  */
-UHorizontalBox* UAcSettingsWidget::MakeBindingHeader()
+UHorizontalBox* UAcSettingsWidget::MakeBindingHeader(bool bGamepadPage)
 {
 	UHorizontalBox* Header = WidgetTree->ConstructWidget<UHorizontalBox>(
-		UHorizontalBox::StaticClass(), TEXT("BindingColumns"));
+		UHorizontalBox::StaticClass(), bGamepadPage ? TEXT("GamepadBindingColumns") : TEXT("BindingColumns"));
 	USizeBox* NameGutter = WidgetTree->ConstructWidget<USizeBox>(
-		USizeBox::StaticClass(), TEXT("BindingColumnsGutter"));
+		USizeBox::StaticClass(), bGamepadPage ? TEXT("GamepadBindingColumnsGutter") : TEXT("BindingColumnsGutter"));
 	NameGutter->SetWidthOverride(ScaledUnits(SettingsCopyColumnWidth));
 	if (UHorizontalBoxSlot* GutterSlot = Header->AddChildToHorizontalBox(NameGutter))
 	{
@@ -1002,16 +1053,21 @@ UHorizontalBox* UAcSettingsWidget::MakeBindingHeader()
 		// Must match AddCopyColumn's padding exactly, or the headers drift off the cells.
 		GutterSlot->SetPadding(FMargin(0.0f, 0.0f, ScaledUnits(SettingsCopyColumnGutter), 0.0f));
 	}
+	SearchIndex->Notes.FindOrAdd(Header).bColumns = true;
 	const FText Labels[] = {
 		NSLOCTEXT("MattekarSettings", "BindingColumnKeyboardPrimary", "Key 1"),
 		NSLOCTEXT("MattekarSettings", "BindingColumnKeyboardSecondary", "Key 2"),
-		NSLOCTEXT("MattekarSettings", "BindingColumnGamepadPrimary", "Pad 1"),
-		NSLOCTEXT("MattekarSettings", "BindingColumnGamepadSecondary", "Pad 2")};
-	int32 Index = 0;
-	for (const FText& Label : Labels)
+		bGamepadPage ? NSLOCTEXT("MattekarSettings", "BindingColumnButtonPrimary", "Button")
+			: NSLOCTEXT("MattekarSettings", "BindingColumnGamepadPrimary", "Pad 1"),
+		bGamepadPage ? NSLOCTEXT("MattekarSettings", "BindingColumnButtonSecondary", "Second")
+			: NSLOCTEXT("MattekarSettings", "BindingColumnGamepadSecondary", "Pad 2")};
+	const TConstArrayView<EAcInputBindingDevice> Devices = BindingRowDevices(bGamepadPage, bHasGamepadPage);
+	const int32 First = bGamepadPage ? 2 : 0;
+	for (int32 Index = First; Index < First + 2 * Devices.Num(); ++Index)
 	{
 		UTextBlock* Cell = MakeBody(WidgetTree,
-			*FString::Printf(TEXT("BindingColumn%d"), Index), Label, true);
+			*FString::Printf(TEXT("%sBindingColumn%d"), bGamepadPage ? TEXT("Gamepad") : TEXT(""), Index),
+			Labels[Index], true);
 		Cell->SetJustification(ETextJustify::Center);
 		USizeBox* Width = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
 		Width->SetWidthOverride(ScaledUnits(BindingCellWidth));
@@ -1020,23 +1076,33 @@ UHorizontalBox* UAcSettingsWidget::MakeBindingHeader()
 		{
 			CellSlot->SetPadding(FMargin(3.0f, 0.0f));
 		}
-		++Index;
 	}
 	return Header;
 }
 
 UHorizontalBox* UAcSettingsWidget::MakeBindingRow(
-	const FAcInputActionDefinition& Definition)
+	const FAcInputActionDefinition& Definition, bool bGamepadPage)
 {
 	FString SafeId = Definition.Id.ToString();
 	SafeId.ReplaceInline(TEXT("."), TEXT("_"));
+	// An action has a row on both pages, so the Gamepad page's names are its own; the buttons' name their device.
+	const TCHAR* const Prefix = bGamepadPage ? TEXT("Gamepad") : TEXT("");
 	UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(
-		UHorizontalBox::StaticClass(), *FString::Printf(TEXT("BindingRow_%s"), *SafeId));
+		UHorizontalBox::StaticClass(), *FString::Printf(TEXT("%sBindingRow_%s"), Prefix, *SafeId));
 	UVerticalBox* Copy = WidgetTree->ConstructWidget<UVerticalBox>(
 		UVerticalBox::StaticClass());
 	AddVertical(Copy, MakeRowLabel(WidgetTree,
-		*FString::Printf(TEXT("BindingLabel_%s"), *SafeId), Definition.DisplayName));
-	if (Definition.CombatModes == EAcInputCombatModes::Any)
+		*FString::Printf(TEXT("%sBindingLabel_%s"), Prefix, *SafeId), Definition.DisplayName));
+	if (bGamepadPage)
+	{
+		if (Definition.CombatModes != EAcInputCombatModes::Any)
+		{
+			AddVertical(Copy, MakeBody(WidgetTree, *FString::Printf(TEXT("GamepadBindingModes_%s"), *SafeId),
+				FText::Format(NSLOCTEXT("MattekarSettings", "GamepadBindingModes", "In {0}."),
+					AcSettingsWidgetPrivate::CombatModesText(Definition.CombatModes)), true));
+		}
+	}
+	else if (Definition.CombatModes == EAcInputCombatModes::Any)
 	{
 		// #3698: which of its keys a mode-specific action takes over, and in which modes.
 		UTextBlock* LayerNote = MakeBody(WidgetTree, *FString::Printf(TEXT("BindingLayerNote_%s"), *SafeId),
@@ -1052,10 +1118,9 @@ UHorizontalBox* UAcSettingsWidget::MakeBindingRow(
 			LayerNote->SetVisibility(ESlateVisibility::Collapsed);
 		}
 	}
-	AddCopyColumn(Row, Copy, *FString::Printf(TEXT("BindingName_%s"), *SafeId));
+	AddCopyColumn(Row, Copy, *FString::Printf(TEXT("%sBindingName_%s"), Prefix, *SafeId));
 	UHorizontalBox* Slots = Row;
-	for (EAcInputBindingDevice Device : {
-		EAcInputBindingDevice::KeyboardMouse, EAcInputBindingDevice::Gamepad})
+	for (const EAcInputBindingDevice Device : BindingRowDevices(bGamepadPage, bHasGamepadPage))
 	{
 		for (EAcInputBindingSlot BindingSlotValue : {
 			EAcInputBindingSlot::Primary, EAcInputBindingSlot::Secondary})
@@ -1071,6 +1136,22 @@ UHorizontalBox* UAcSettingsWidget::MakeBindingRow(
 			Button->SetRole(EAcUiButtonRole::Secondary);
 			Button->SetLow(true);
 			Button->Configure(this, Definition.Id, Device, BindingSlotValue);
+			UWidget* Cell = Button;
+			if (bGamepadPage)
+			{
+				UAcUiButtonPrompt* const Picture = WidgetTree->ConstructWidget<UAcUiButtonPrompt>();
+				Picture->ShowOnly(EAcInputDevice::Gamepad);
+				Picture->SetPictureHeight(20.0f);
+				Button->SetPicture(Picture);
+				UOverlay* const Both = WidgetTree->ConstructWidget<UOverlay>();
+				for (UWidget* const Part : {static_cast<UWidget*>(Button), static_cast<UWidget*>(Picture)})
+				{
+					UOverlaySlot* const PartSlot = Both->AddChildToOverlay(Part);
+					PartSlot->SetHorizontalAlignment(Part == Button ? HAlign_Fill : HAlign_Center);
+					PartSlot->SetVerticalAlignment(Part == Button ? VAlign_Fill : VAlign_Center);
+				}
+				Cell = Both;
+			}
 			// #2511: built with its chord, so showing the page sets no label (each set restyles the button).
 			if (const UAcSettingsModel* Model = GetSettingsModel())
 			{
@@ -1087,7 +1168,7 @@ UHorizontalBox* UAcSettingsWidget::MakeBindingRow(
 			FocusButtons.Add(Button);
 			USizeBox* Width = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
 			Width->SetWidthOverride(ScaledUnits(BindingCellWidth));
-			Width->AddChild(Button);
+			Width->AddChild(Cell);
 			if (UHorizontalBoxSlot* ButtonSlot = Slots->AddChildToHorizontalBox(Width))
 			{
 				ButtonSlot->SetPadding(FMargin(3.0f));

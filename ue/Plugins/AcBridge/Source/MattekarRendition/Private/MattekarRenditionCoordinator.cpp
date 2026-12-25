@@ -834,14 +834,14 @@ struct FMattekarRenditionCoordinator::FImpl
 		}
 	}
 
-	void BeginFrame(double NowSeconds)
+	void BeginFrame(double NowSeconds, bool bHoldPrepareDeadline)
 	{
 		++BeginFrameNumber;
 		if (Status.RetiringGeneration != 0 && BeginFrameNumber >= RetiringReleaseFrame)
 		{
 			Status.RetiringGeneration = 0;
 		}
-		if (Status.State == EMattekarRenditionTransitionState::Preparing &&
+		if (Status.State == EMattekarRenditionTransitionState::Preparing && !bHoldPrepareDeadline &&
 			NowSeconds >= Context.DeadlineSeconds)
 		{
 			TimeoutPrepare(NowSeconds);
@@ -1179,9 +1179,9 @@ bool FMattekarRenditionCoordinator::RequestTransition(
 	return true;
 }
 
-void FMattekarRenditionCoordinator::OnBeginFrame(double NowSeconds)
+void FMattekarRenditionCoordinator::OnBeginFrame(double NowSeconds, bool bHoldPrepareDeadline)
 {
-	Impl->BeginFrame(NowSeconds);
+	Impl->BeginFrame(NowSeconds, bHoldPrepareDeadline);
 }
 
 const FMattekarRenditionStatusSnapshot&

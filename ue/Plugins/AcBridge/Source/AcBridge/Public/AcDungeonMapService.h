@@ -194,11 +194,19 @@ private:
 	 * ForgetAfterSeconds of complete observations there is gone. True when the record changed.
 	 */
 	bool ForgetGone(const FAcDungeonMapObservation& Observation);
-	/**
-	 * Writes the exploration when it changed since the last write, and retries the set-aside stores: on
-	 * the save interval, or at once when bForce (a switch, shutdown).
-	 */
-	void FlushExploration(bool bForce = false);
+	enum class EExplorationSave : uint8
+	{
+		/** In play: on a worker, once the save interval passed. */
+		WhenDue,
+		/** In play: on a worker, now (the player left a dungeon). */
+		Now,
+		/** The files are written when this returns (a switch, log-off, shutdown). */
+		NowAndWait,
+	};
+	/** Writes the exploration when it changed since the last write, and retries the set-aside stores. */
+	void FlushExploration(EExplorationSave When);
+	/** The exploration is dirty again when its write on a worker failed. */
+	void FinishExplorationSave(bool bWait);
 	/** Loads the player's exploration, or takes back its own store if a failed write set it aside. */
 	void AcquireExploration(uint32 PlayerIid);
 	/** Before the store changes owner (another player or account): flush it, and set it aside unsaved if that failed. */

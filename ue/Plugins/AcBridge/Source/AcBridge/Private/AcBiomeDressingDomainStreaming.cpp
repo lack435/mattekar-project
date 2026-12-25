@@ -30,7 +30,9 @@
 #include "AcEnvironmentInteractionDomain.h"
 #include "AcFrameContext.h"
 #include "AcHoldPacing.h"
+#include "AcPrimitiveDataSlots.h"
 #include "AcSurfaceResponseDomain.h"
+#include "AcTeleportGate.h"
 #include "AcWorldStreamer.h"
 #include "AcWorldStreamerState.h"
 #include "Util/AcFrameMath.h"
@@ -275,7 +277,7 @@ bool UAcBiomeDressingDomain::StartBlock(uint32 Landblock, UWorld& World)
 		Component->SetStaticMesh(ClumpMesh ? ClumpMesh : Group.Binding->Mesh.Get());
 		if (ClumpMesh && (Group.ClumpVariant == 1 || Group.ClumpVariant == 2))
 		{
-			Component->SetCustomPrimitiveDataFloat(BiomeLawnFlowersPrimitiveData, 1.0f);
+			Component->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::BiomeLawnFlowers, 1.0f);
 		}
 		ConfigureBiomeGrassSurface(*Component, Group.Binding->SpeciesKey);
 		const EAcBiomeWinterRole WinterRole = ConfigureBiomeWinterRole(*Component, Group.Binding->SpeciesKey);
@@ -775,10 +777,19 @@ void UAcBiomeDressingDomain::DestroyAll()
 		}
 		PendingBlock.Reset();
 	}
+	// The world left for the character list goes a slice at a time behind its cover, the ground cover with it (#9567).
+	const bool bInSlices = Streamer && TeleportGate && TeleportGate->HidesWorldLeft();
 	TArray<uint32> Landblocks;
 	CommittedActors.GetKeys(Landblocks);
 	for (uint32 Landblock : Landblocks)
 	{
+		FCommittedBlock& Block = CommittedActors.FindChecked(Landblock);
+		AActor* Actor = bInSlices ? Block.Actor.Get() : nullptr;
+		if (Actor)
+		{
+			Block.Actor.Reset();
+			Streamer->RetireDepartedActor(*Actor);
+		}
 		DestroyBlock(Landblock);
 	}
 	CommittedActors.Reset();

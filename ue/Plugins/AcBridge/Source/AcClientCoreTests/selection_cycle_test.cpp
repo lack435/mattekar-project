@@ -3,7 +3,9 @@
 #include "AcCore/AcShadowState.h"
 
 #include <cassert>
+#include <cmath>
 #include <cstring>
+#include <functional>
 #include <optional>
 #include <vector>
 
@@ -199,9 +201,107 @@ static void VerifySelectionRange()
 	assert(Range.ShouldClear(Indoors, Target, 25.0, false));
 }
 
+/** #9506: what a gamepad's target and use buttons pick. */
+static void VerifyGamepadTargets()
+{
+	constexpr uint32_t Townsfolk = 0x80000001u;
+	constexpr uint32_t Vendor = 0x80000002u;
+	constexpr uint32_t Lifestone = 0x80000003u;
+	constexpr uint32_t NearMonster = 0x80000004u;
+	constexpr uint32_t FarMonster = 0x80000005u;
+	constexpr uint32_t Corpse = 0x80000006u;
+	constexpr uint32_t Item = 0x80000007u;
+	constexpr uint32_t OtherPlayer = 0x50000002u;
+	FScene Scene;
+	std::vector<uint8_t> Login;
+	PutU32(Login, AcCore::CreatePlayerMessageType);
+	PutU32(Login, Player);
+	Scene.Consume(Login);
+	std::vector<uint8_t> Description;
+	for (const uint32_t Word : {0xF7B0u, Player, 1u, 0x13u, 0u, 1u, 0u, Player, 0u, 0u, 0u, 0u, 0u})
+	{
+		PutU32(Description, Word);
+	}
+	Scene.Consume(Description);
+	Scene.Place(Player, 0.0f, CreatureType, PlayerFlag, 4);
+	Scene.Place(OtherPlayer, 1.0f, CreatureType, PlayerFlag, 4);
+	Scene.Place(NearMonster, 2.0f, CreatureType, Attackable, 4);
+	Scene.Place(Corpse, 3.0f, 0x200, 0x2001u, 0);
+	Scene.Place(Item, 3.5f, 1, 0, 0);
+	Scene.Place(Townsfolk, 5.0f, CreatureType, 0, 4);
+	Scene.Place(FarMonster, 9.0f, CreatureType, Attackable, 4);
+	Scene.Place(Vendor, 12.0f, CreatureType, Attackable | 0x200u, 4);
+	Scene.Place(Lifestone, 20.0f, 0x10000, 0x4000, 0);
+
+	FSelectionKeyContext Context;
+	Context.Player.CellId = Cell;
+	Context.Player.Origin = {10.0f, 10.0f, 0.0f};
+	const auto Step = [&](AcCore::ETargetStep Target, uint32_t Selection)
+	{
+		Context.Selection = Selection;
+		return AcCore::FindStanceTarget(Scene.World, Target, Context);
+	};
+	using AcCore::ETargetStep;
+	assert(Step(ETargetStep::Nearest, 0) == Townsfolk);
+	assert(Step(ETargetStep::Nearest, OtherPlayer) == Townsfolk);
+	assert(Step(ETargetStep::Next, 0) == OtherPlayer); // unlike retail's keys, a first press takes the nearest
+	assert(Step(ETargetStep::Next, FarMonster) == OtherPlayer);
+	assert(Step(ETargetStep::Next, OtherPlayer) == Townsfolk);
+	assert(Step(ETargetStep::Next, Townsfolk) == Vendor);
+	assert(Step(ETargetStep::Next, Vendor) == Lifestone);
+	assert(Step(ETargetStep::Next, Lifestone) == OtherPlayer);
+	assert(Step(ETargetStep::Previous, OtherPlayer) == Lifestone);
+
+	const auto SetCombatMode = [&Scene](uint8_t Mode, uint8_t Stamp)
+	{
+		Scene.Consume({0xCD, 0x02, 0, 0, Stamp, 0x28, 0, 0, 0, Mode, 0, 0, 0});
+	};
+	for (const uint8_t Mode : {uint8_t{2}, uint8_t{4}, uint8_t{8}})
+	{
+		SetCombatMode(Mode, Mode);
+		assert(Step(ETargetStep::Nearest, Townsfolk) == NearMonster);
+		assert(Step(ETargetStep::Next, NearMonster) == FarMonster);
+		assert(Step(ETargetStep::Next, FarMonster) == NearMonster);
+	}
+	Context.Reach = 5.0f; // locked on: the far monster is out of reach
+	assert(Step(ETargetStep::Next, NearMonster) != FarMonster);
+	assert(Step(ETargetStep::Previous, FarMonster) == NearMonster);
+	Context.Reach.reset();
+
+	std::function<bool(uint32_t)> CanUse = [](uint32_t) { return true; };
+	const auto Use = [&](uint32_t Selection)
+	{
+		Context.Selection = Selection;
+		return AcCore::FindUseTarget(Scene.World, Context, CanUse);
+	};
+	// Everything lies east. Facing east, the corpse is in front; the player and the living monster nearer are not used.
+	const float Half = std::sqrt(0.5f);
+	Context.Player.Rotation = {Half, 0.0f, 0.0f, -Half};
+	assert(Use(0) == Corpse);
+	assert(Use(Corpse) == Corpse);
+	assert(!Use(NearMonster)); // still in the magic stance: a fight is not broken off
+	SetCombatMode(1, 9);
+	assert(Use(NearMonster) == Corpse);
+	assert(Use(OtherPlayer) == Corpse);
+	assert(Use(Townsfolk) == Townsfolk); // a usable selection near by is what the player means
+	assert(Use(Vendor) == Corpse);       // one far off yields to what is in front
+	Context.IsCorpseOpened = [=](uint32_t Id) { return Id == Corpse; };
+	assert(Use(0) == Item);
+	assert(Use(Corpse) == Corpse); // selected, an opened corpse opens again
+	// Facing away: nothing in front, so the far selection, else the nearest usable thing.
+	Context.Player.Rotation = {Half, 0.0f, 0.0f, Half};
+	assert(Use(Vendor) == Vendor);
+	assert(Use(0) == Item);
+	CanUse = [=](uint32_t Id) { return Id == Vendor; };
+	assert(Use(Vendor) == Vendor);
+	assert(!Use(Townsfolk));
+	assert(!Use(0));
+}
+
 int main()
 {
 	VerifySelectionRange();
+	VerifyGamepadTargets();
 	constexpr uint32_t Near = 0x80000001u;
 	constexpr uint32_t Middle = 0x80000002u;
 	constexpr uint32_t Far = 0x80000003u;

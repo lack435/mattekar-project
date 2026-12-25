@@ -1,6 +1,7 @@
 #include "AcPlankDock.h"
 
 #include "AcAuthoredPropPolicy.h"
+#include "AcPrimitiveDataSlots.h"
 #include "AcWorldStreamerTypes.h"
 #include "Components/StaticMeshComponent.h"
 
@@ -77,6 +78,6 @@ const FAcScenePlacement* AcPlankDock::Bind(UStaticMeshComponent& Source, const F
 		if (OtherDistance < DistanceSquared || (OtherDistance == DistanceSquared && Before(Other.AcPos, Piece.AcPos))) { ++Bay; }
 	}
 	// Copied to the saved replacement by the authored-prop renderer. Slots match import_plank_dock.py.
-	Source.SetCustomPrimitiveDataVector4(24, FVector4(Bay, ShoreEdge, Trim * 100., (Trim > 0. ? Ends.Y : Ends.X) * 100.));
+	Source.SetCustomPrimitiveDataVector4(AcPrimitiveDataSlots::DockBay, FVector4(Bay, ShoreEdge, Trim * 100., (Trim > 0. ? Ends.Y : Ends.X) * 100.));
 	return ShoreRamp;
 }

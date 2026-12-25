@@ -10,6 +10,8 @@ class UWidget;
 class UWidgetTree;
 enum class EAcInputBindingDevice : uint8;
 enum class EAcInputBindingSlot : uint8;
+enum class EAcInputCombatModes : uint8;
+struct FAcInputChord;
 
 namespace AcSettingsWidgetPrivate
 {
@@ -40,6 +42,10 @@ namespace AcSettingsWidgetPrivate
 	void SetSettingsAccessibleText(UWidget* Widget, const FText& Text);
 	FText CategoryDisplayName(FName CategoryId);
 	FText OnOffText(bool bValue);
+	/** Why an option only the ACUI theme has is off (its line in a search). */
+	FText AcuiOnlyText();
+	/** "magic mode", for a binding that works only there (AcSettingsWidgetBindings.cpp). */
+	FText CombatModesText(EAcInputCombatModes Modes);
 	FText ChangedText(bool bChanged, bool bSuppressChangedMarker);
 	FText ValueWithChanged(const FText& Value, bool bChanged,
 		bool bSuppressChangedMarker);
@@ -48,5 +54,7 @@ namespace AcSettingsWidgetPrivate
 	FText BindingDeviceText(EAcInputBindingDevice Device);
 	FText BindingActionText(FName ActionId);
 	FText BindingSlotText(EAcInputBindingSlot Slot);
+	/** A chord in a message: in full, or on the Gamepad page as its button reads there ("Pad B"). */
+	FText ChordText(const FAcInputChord& Chord, bool bGamepadPage);
 	bool IsCertificationWidgetRendered(const UWidget* Widget);
 }

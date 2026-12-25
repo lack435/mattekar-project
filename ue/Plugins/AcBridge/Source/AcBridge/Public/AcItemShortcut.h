@@ -37,6 +37,11 @@ public:
 	void ClearGridShapePreview();
 	/** #2528: the bar's columns x rows, from its slot area's size (6x1 by default). */
 	FIntPoint GetGridShape() const;
+	/** Shortcut SlotIndex's own tile, whether or not the bar's shape shows it; null past the last. */
+	const UAcUiItemSlot* GetTile(int32 SlotIndex) const
+	{
+		return SlotWidgets.IsValidIndex(SlotIndex) ? SlotWidgets[SlotIndex]->GetTile() : nullptr;
+	}
 	/** The shortcuts the bar can show: all 18 of retail's. */
 	static int32 GetMaxItemShortcuts();
 	virtual void NativeConstruct() override;

@@ -22,6 +22,11 @@ double AcHoldPacing::GetBudgetScale()
 	return GEngine ? GetBudgetScaleForFrameRateLimit(GEngine->GetMaxFPS()) : 1.0;
 }
 
+double AcHoldPacing::GetSceneBudgetScale(bool bCovered)
+{
+	return GetBudgetScale() * (bCovered ? CoveredSceneScale : 1.0);
+}
+
 double AcHoldPacing::ScaleSeconds(double Seconds, double Scale)
 {
 	return Seconds * FMath::Max(1.0, Scale);

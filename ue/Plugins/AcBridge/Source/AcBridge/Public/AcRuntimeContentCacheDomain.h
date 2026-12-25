@@ -251,6 +251,12 @@ public:
 	 */
 	const FAcRuntimeDefaultPalette* FindRuntimeDefaultPalette(uint32 BasePaletteId);
 	/**
+	 * Have a worker read what the two finds above would read for these textures (with each map's own default palette)
+	 * and palettes, so a find does not wait for the disk on the game thread (#9434). True once all of them are in;
+	 * false while any is still being read: ask again next frame. Zero ids are skipped.
+	 */
+	bool PreparePaletteRecords(TConstArrayView<uint32> Textures, TConstArrayView<uint32> Palettes = {});
+	/**
 	 * A3 in-world surface textures: build (once) and return the runtime MID for a bare 0x08 Surface
 	 * DID from this domain's mounted corpus -- the ACMB MaterialBinding record plus its ACTX texture,
 	 * decoded through FAcRuntimeMaterialBinding::CreateTransient. Lets ResolveSurfaceMIC texture an
@@ -339,6 +345,12 @@ private:
 	// A2b-2b clipmap/inverted-alpha overrides: decoded default-palette ramps, cached like the index
 	// maps above. Keyed by base Palette DID (0x04......); a null value marks a checked-absent record.
 	TMap<uint32, TSharedPtr<FAcRuntimeDefaultPalette>> DefaultPaletteCache;
+	/** A PreparePaletteRecords read, running or not yet taken. Its task owns all it touches, so it can be dropped. */
+	struct FPaletteRead;
+	TArray<TSharedPtr<FPaletteRead>> PaletteReads;
+	void TakeFinishedPaletteReads();
+	/** IsStaticMeshEmptyByDesign's answers: a character asks for each removed part whenever it recomposes (#9434). */
+	mutable TMap<uint64, bool> EmptyByDesignCache;
 	// In-world surface MIDs keyed by the Surface DID and requested detail. The MID
 	// roots its own transient texture, so this map is the only owner; a null value marks a
 	// checked-absent surface. Bounded and cleared wholesale on overflow / reconfiguration.

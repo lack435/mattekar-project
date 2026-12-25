@@ -416,13 +416,13 @@ namespace
 	{
 		// The broad stateless field preserves dense, smoothly recycled area rain. A separate
 		// classic CPU emitter owns the collision-capable near-ground impact subset.
-		{ TEXT("NS_AcWeatherRain"), TEXT("RainStreaks"), 680.0f,
+		{ TEXT("NS_AcWeatherRain"), TEXT("RainStreaks"), 2720.0f,
 			FVector3f(2600.0f, 2600.0f, 1500.0f), FVector3f(0.0f, 0.0f, 1600.0f),
 			FVector3f(80.0f, 25.0f, -2400.0f), FVector3f(220.0f, 90.0f, -1800.0f),
 			FVector2f(5.0f, 45.0f), FVector2f(8.0f, 75.0f), 0.6f, 0.6f,
 			FLinearColor(0.62f, 0.74f, 0.90f, 0.34f), FVector3f::ZeroVector,
 			0.0f, 0.0f, 0.0f, 0.0f, 0.0f, true },
-		{ TEXT("NS_AcWeatherSnow"), TEXT("SnowFlakes"), 5000.0f,
+		{ TEXT("NS_AcWeatherSnow"), TEXT("SnowFlakes"), 10000.0f,
 			FVector3f(3600.0f, 3600.0f, 1900.0f), FVector3f(0.0f, 0.0f, 550.0f),
 			FVector3f(45.0f, -35.0f, -210.0f), FVector3f(150.0f, 70.0f, -110.0f),
 			FVector2f(5.0f, 5.0f), FVector2f(13.0f, 13.0f), 4.0f, 6.0f,
@@ -434,7 +434,7 @@ namespace
 			FVector2f(200.0f, 75.0f), FVector2f(460.0f, 175.0f), 3.0f, 5.0f,
 			FLinearColor(0.38f, 0.29f, 0.18f, 0.23f), FVector3f::ZeroVector,
 			0.12f, 24.0f, 0.0010f, -8.0f, 8.0f, false },
-		{ TEXT("NS_AcWeatherAsh"), TEXT("AshFlakes"), 240.0f,
+		{ TEXT("NS_AcWeatherAsh"), TEXT("AshFlakes"), 720.0f,
 			FVector3f(3600.0f, 3600.0f, 1800.0f), FVector3f(0.0f, 0.0f, 500.0f),
 			FVector3f(20.0f, -45.0f, -150.0f), FVector3f(130.0f, 60.0f, -70.0f),
 			FVector2f(4.0f, 6.0f), FVector2f(12.0f, 18.0f), 4.0f, 7.0f,

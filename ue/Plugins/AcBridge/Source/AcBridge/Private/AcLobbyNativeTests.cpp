@@ -18,10 +18,14 @@
 #include "AcHudLayoutTestViewport.h"
 #include "AcPreWorldScreenTestFixture.h"
 #include "AcTeleportGate.h"
+#include "AcWorldStreamer.h"
+#include "AcWorldStreamerState.h"
+#include "Components/SceneComponent.h"
 #include "Kit/AcUiCheckBox.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
 #include "Misc/ScopeExit.h"
+#include "Util/AcConsoleVariableOverride.h"
 #endif
 
 #if WITH_DEV_AUTOMATION_TESTS && PLATFORM_WINDOWS
@@ -477,6 +481,51 @@ bool FAcNativeLogoutWorldSourceSyncTest::RunTest(const FString&)
 	TestTrue(TEXT("final portal frame survives until next tick"), Gate->bPortalActive);
 	Gate->OnBridgeLost();
 	TestTrue(TEXT("subsequent OnBridgeLost retains the completed portal frame"), Gate->bPortalActive);
+
+	// The world left goes a slice at a time while the list that fills the screen, or the next character's entry, is over it,
+	// and at once as soon as nothing is (#9567).
+	FAcConsoleVariableOverride Screens;
+	ON_SCOPE_EXIT { Screens.Restore(); };
+	Screens.Apply(TEXT("ac.CharacterScreens"), TEXT("0"));
+	UAcWorldStreamer* Streamer = Subsystem->GetDomain<UAcWorldStreamer>();
+	if (!TestNotNull(TEXT("test world owns the world streamer"), Streamer))
+	{
+		return false;
+	}
+	TestFalse(TEXT("nothing stands yet"), Streamer->HasWorldStanding());
+	Streamer->State().TerrainActors.Add(0xA9B4FFFFu, World->SpawnActor<AActor>());
+	TestTrue(TEXT("the world left stands before its first slice, with no portal space holding"), Streamer->HasWorldStanding() && !Gate->IsHolding());
+	Streamer->OnBridgeLost();
+	TestTrue(TEXT("and while it goes"), Streamer->HasWorldStanding());
+	Streamer->FlushRetirement();
+	TestFalse(TEXT("until the last of it is gone"), Streamer->HasWorldStanding());
+	const auto Depart = [Streamer, World]
+	{
+		AActor* Actor = World->SpawnActor<AActor>();
+		USceneComponent* Root = NewObject<USceneComponent>(Actor);
+		Actor->SetRootComponent(Root);
+		Root->RegisterComponent();
+		Streamer->RetireDepartedActor(*Actor);
+		return Root;
+	};
+	for (const EAcNativeSessionPhase Phase : {EAcNativeSessionPhase::CharacterList, EAcNativeSessionPhase::Entering})
+	{
+		Lobby->Native->Update.Phase = Phase;
+		USceneComponent* Left = Depart();
+		Gate->ClearDeparturesOnceVisible();
+		TestTrue(TEXT("behind the list and the next entry, what is left waits for its slice"), Left->IsRegistered());
+		Streamer->DrainRetirement(false);
+		TestFalse(TEXT("which takes it"), Left->IsRegistered());
+	}
+	USceneComponent* Exposed = Depart();
+	Lobby->Native->Update.Phase = EAcNativeSessionPhase::Failed;
+	Gate->ClearDeparturesOnceVisible();
+	TestFalse(TEXT("a session lost meanwhile leaves nothing standing"), Exposed->IsRegistered());
+	Screens.Restore();
+	Screens.Apply(TEXT("ac.CharacterScreens"), TEXT("1"));
+	Lobby->Native->Update.Phase = EAcNativeSessionPhase::CharacterList;
+	TestFalse(TEXT("the list built around the character shows its scene, so there nothing may be left"), Gate->HidesWorldLeft());
+	Streamer->FlushRetirement();
 	Gate->DespawnPortal();
 	Gate->ResetState();
 	return true;

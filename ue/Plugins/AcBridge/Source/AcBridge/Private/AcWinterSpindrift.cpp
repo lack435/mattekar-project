@@ -4,10 +4,12 @@
 #include "AcBridgeLog.h"
 #include "AcBridgeSubsystem.h"
 #include "AcPresentationFrame.h"
+#include "AcPrimitiveDataSlots.h"
 #include "AcSeasonAssets.h"
 #include "AcSeasonDomain.h"
 #include "AcVegetationWind.h"
 #include "AcWinterRoofSnow.h"
+#include "AcWinterRoofSnowMesh.h"
 #include "AcWorldStreamer.h"
 #include "AcWorldStreamerState.h"
 #include "MattekarPlayerSettings.h"
@@ -55,9 +57,9 @@ TOptional<AcSpindrift::FRoofRun> AcSpindrift::FindRidge(const FProcMeshSection& 
 		Slices.AddZeroed(1 + FMath::FloorToInt32(Bounds.GetSize()[Axis] / Step));
 		for (const FProcMeshVertex& Vertex : Section.ProcVertexBuffer)
 		{
-			// Ice, worn decks, undersides and a mere dusting cannot shed powder.
+			// Ice, bare stone, worn decks, undersides and a mere dusting cannot shed powder.
 			const FVector& Point = Vertex.Position;
-			if (Vertex.Color.B || !Vertex.Color.A || Vertex.Color.R < 15 || Point.Z < 200.0 || Vertex.Normal.Z < 0.20) { continue; }
+			if (Vertex.Color.B >= AcWinterRoofSnowMesh::ThinColor || !Vertex.Color.A || Vertex.Color.R < 15 || Point.Z < 200.0 || Vertex.Normal.Z < 0.20) { continue; }
 			const FVector*& High = Slices[FMath::FloorToInt32((Point[Axis] - Bounds.Min[Axis]) / Step)];
 			if (!High || Point.Z > High->Z) { High = &Point; }
 		}
@@ -267,7 +269,7 @@ namespace
 			else
 			{
 				const FCustomPrimitiveData& Data = Tree.GetCustomPrimitiveData();
-				constexpr int32 Slot = AcWinterCap::AffinityDataIndex;
+				constexpr int32 Slot = AcPrimitiveDataSlots::WinterAffinity;
 				if (Data.Data.IsValidIndex(Slot)) { Sample(Tree.GetComponentTransform(), Data.Data[Slot], 0); }
 			}
 		}
@@ -447,7 +449,7 @@ bool FAcSpindriftTest::RunTest(const FString&)
 	TestFalse(TEXT("worn decks and ice do not shed"), AcSpindrift::FindRidge(Section).IsSet());
 	for (int32 X = -300; X <= 300; X += 75)
 	{
-		Add(FVector(X, 0, 450), FColor(75, 0, 0, 255));
+		Add(FVector(X, 0, 450), FColor(75, 0, 60, 255)); // stone with its cover half broken up
 		Add(FVector(X, -300, 320), FColor(55, 255, 0, 255));
 	}
 	Add(FVector(0, 0, 660), FColor(70, 0, 0, 255)); // chimney

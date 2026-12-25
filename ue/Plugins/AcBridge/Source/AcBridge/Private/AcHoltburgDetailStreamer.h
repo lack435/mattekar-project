@@ -14,6 +14,7 @@ class UAcWorldStreamer;
 class UStaticMesh;
 class UStaticMeshComponent;
 namespace AcHoltburgBuildings { struct FDetail; }
+struct FAcPlacedContentCount;
 
 /** Builds detail from copied building shells and keeps generated meshes by model. */
 UCLASS()
@@ -26,6 +27,12 @@ private:
 
 	bool Request(UAcWorldStreamer& Streamer, UStaticMeshComponent& Source, uint32 ModelId, uint32 Landblock);
 	void Tick(UAcWorldStreamer& Streamer);
+	/** Adds one placed shell to OutCount (#9563). */
+	void CountPlaced(UAcWorldStreamer& Streamer, const UStaticMeshComponent& Source, uint32 ModelId,
+		FAcPlacedContentCount& OutCount) const;
+	/** The model's own saved replacement is whole: its shell asks for no detail. */
+	static bool HasWholeReplacement(const UStaticMeshComponent& Source, uint32 ModelId);
+	bool IsSettled() const { return HoltburgDetailJobs.IsEmpty(); }
 	void CancelPending();
 	void ResetCache();
 

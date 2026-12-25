@@ -16,7 +16,7 @@ ROOT = "/Game/Mattekar/Rendition/WorldArt/TemperateCorner"
 SOURCE = Path(unreal.Paths.project_dir()) / "SourceArt/Mattekar/Rendition/WorldArt/TemperateCorner"
 EDIT = unreal.MaterialEditingLibrary
 WORLD_MPC = "/Game/Mattekar/RuntimeContent/MPC_AcWorld"
-# Set to 1 on a lily component outside protected climates (AcSeasonVegetation::WaterLilyAutumnIndex).
+# Set to 1 on a lily component outside protected climates (AcPrimitiveDataSlots::WaterLilyAutumn).
 AUTUMN_INDEX = 17
 AUTUMN_FADE = "Autumn lily pad fade"
 # #8578: in Autumn the green pads fade to a straw olive, some further toward a brown edge, while the ivory
@@ -30,7 +30,7 @@ float3 Faded=L*lerp(float3(1.42,1.22,0.56),float3(1.62,0.98,0.48),Random);
 return lerp(Surface,Faded,A*Pad*lerp(0.55,0.85,Random));
 """
 
-# AcSeasonCollisionGuard::VanishPermissionPrimitiveData. The lilies carry retail collision (a flat cylinder), so the
+# AcPrimitiveDataSlots::SeasonVanishAllowed. The lilies carry retail collision (a flat cylinder), so the
 # guard leaves this 0 on them and Winter keeps every pad, dormant and frosted, instead of retiring it (#8621). Only a
 # lily the guard finds collision-free (a DAT that drops the cylinder) still retracts and retires.
 VANISH_PERMISSION_INDEX = 23

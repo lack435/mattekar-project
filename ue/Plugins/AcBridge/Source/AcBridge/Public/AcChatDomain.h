@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AcBackgroundSave.h"
 #include "AcChatColors.h"
 #include "AcChatCombatOptions.h"
 #include "AcChatHistory.h"
@@ -141,6 +142,8 @@ public:
 	 * (FAcUiToolingLayoutScope), the layout session is read-only, or the account has no writable folder.
 	 * A line sent while saving is blocked is recalled until the next saved line, which starts again from
 	 * the file, so it never reaches the file.
+	 * The file is written on a worker (#9446), one write at a time: the next line, an account switch and the domain's
+	 * end wait for a write still running.
 	 */
 	void RecordSentChat(const FString& Line);
 	/** Up (bOlder) or Down in the entry, whose text is Current: the text it shows next; false when it stays. */
@@ -355,6 +358,7 @@ public:
 private:
 	friend class UAcChatWidget;
 	friend class FAcChatEntryToggleTest;
+	friend class FAcChatHistoryTest;
 	friend class FAcChatStartKeyActionsTest;
 	friend struct FAcChatRetailTestAccess;
 	const TArray<FAcOriginalViewTextRun>* FindRetailHistory(int32 FloatingIndex) const;
@@ -429,6 +433,8 @@ private:
 	void HandleLayoutProfilePushed();
 	/** Follow the active account's chat-history.json: a new account's (or none) is read now. */
 	void SyncChatHistoryPath();
+	/** Logs a history write that failed, once it is done; bWait waits for one still running. */
+	void FinishChatHistorySave(bool bWait);
 	/** Keep each window's shown tab one of its own; forget counts of gone or shown tabs. */
 	void NormalizeSessionState();
 	/** Record the tab list (the player's edit) and tell the windows. */
@@ -514,6 +520,8 @@ private:
 	const TCHAR* FindStartKeyDeclineReason(const UAcBridgeInput& Input) const;
 	FAcChatHistory ChatHistory;
 	FString ChatHistoryPath;
+	/** The write of the last sent line. */
+	FAcBackgroundSave ChatHistorySave;
 	/** Lines sent while saving was blocked are in ChatHistory: the next save reads the file again first. */
 	bool bChatHistoryHasUnsavedLines = false;
 	FAcOnChatLogLine ChatLineAdded;

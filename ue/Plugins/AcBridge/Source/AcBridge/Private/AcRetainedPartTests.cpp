@@ -373,8 +373,13 @@ bool FAcRetainedPartComponentTest::RunTest(const FString&)
 	UAcPartFollowerComponent* StaleFollower = NewObject<UAcPartFollowerComponent>(Preview);
 	StaleFollower->SlotIndex = 0;
 	StaleFollower->RegisterComponent();
+	const float MidClip = Components[0]->GetSingleNodeInstance()->GetLength() * 0.5f;
+	Components[0]->SetPosition(MidClip, false);
 	TestTrue(TEXT("preview composes resident runtime data without cooked authorization"),
 		Domain->ApplyPreviewComposition(Preview, 0x02000001, {}, {}, {}, {}));
+	// The creator dresses the figure where it stands (#9476): a changed option must not restart its idle.
+	TestTrue(TEXT("the clip has a middle to keep"), MidClip > 0.0f);
+	TestEqual(TEXT("a new dress leaves the clip where it was"), Components[0]->GetPosition(), MidClip);
 	TestFalse(TEXT("empty preview equipment removes the previous runtime follower"), StaleFollower->IsRegistered());
 	TArray<AcPartSwap> OversizedSwaps;
 	OversizedSwaps.SetNum(AC_BRIDGE_MAX_PART_SWAPS + 1);

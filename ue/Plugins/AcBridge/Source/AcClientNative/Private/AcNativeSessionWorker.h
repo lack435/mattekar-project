@@ -199,11 +199,15 @@ public:
 	void ObserveSelectionView(uint64 WorldEntrySequence, EAcNativeSelectionViewEvent Event,
 		TFunctionRef<bool(uint32)> WasDrawn);
 	EAcNativeGameplayResult RequestSelectionKey(uint32 RetailAction);
+	EAcNativeGameplayResult RequestFocusAction(EAcNativeFocusAction Action);
 	bool ReadSelection(uint32& InOutRevision, uint32& OutObjectId, FString& OutName, AcSelectionUse& OutUse,
 		bool& bOutHealthValid, float& OutHealthFraction, AcSelectionMana& OutMana, uint32& OutCastFlags) const;
 	bool QueryWorldName(uint32 ObjectId, FAcNativeWorldName& Out) const;
 	// #8701: the object's model and dress from its CreateObject (an item in a pack too); false when unknown.
 	bool CopyObjectAppearance(uint32 ObjectId, struct FAcNativeObjectAppearance& Out) const;
+	// #9476: the player's own look as ids, and a look composed through this login's DATs (AcNativeCharacterLook.cpp).
+	bool CopyCharacterLook(struct FAcNativeCharacterLook& Out) const;
+	bool ComposeCharacterLook(const struct FAcNativeCharacterLook& Look, struct FAcNativeCharacterAppearance& Out) const;
 	// The Vivid Targeting Indicator's inputs (#5672), when they changed since InOutRevision.
 	bool CopySelectionIndicator(uint32& InOutRevision, AcSelectionIndicator& Out) const;
 	// The ADR 0039 link sample (#5677) while in world, when it changed since InOutRevision.
@@ -302,6 +306,9 @@ private:
 	AcDecal::EResult SendDecalTradeAdd(const AcDecal::FRequest& Request);
 	AcDecal::EResult SendDecalTradeOperation(const AcDecal::FRequest& Request);
 	AcDecal::EResult SendDecalFellowship(const AcDecal::FRequest& Request);
+	/** OutValue is the option's value, 0 or 1, after a successful get or set. */
+	AcDecal::EResult HandleDecalPlayerOption(const AcDecal::FRequest& Request, double Now, uint32& OutValue);
+	AcDecal::EResult SendDecalTell(const AcDecal::FRequest& Request, const FString& Line);
 	AcDecal::EResult SendDecalExperience(const AcDecal::FRequest& Request);
 	AcDecal::EResult HandleDecalVendorBuy(const AcDecal::FRequest& Request, double Now);
 	bool SyncDecalVendorLocked(double Now);
@@ -341,6 +348,7 @@ private:
 	void PumpFellowshipUpdates();
 	void PumpAllegianceRefresh();
 	void AppendAllegianceInfoLocked(const AcCore::FAllegianceInfoResponse& Info);
+	void AppendAllegianceLoginLocked(const AcCore::FAllegianceLoginNotification& Login);
 	void ObserveSocialConfirmation(const AcCore::FConfirmationEvent& Event);
 	void SendSocial(const FAcNativeSocialCommand& Command);
 	AcDecal::EResult ReplyToSocialConfirmation(uint32 Type, uint32 Context, bool bAccepted);
@@ -433,7 +441,10 @@ private:
 	void PlayLocalPlacementSoundsLocked(double Now);
 	bool RefreshLocalPlacementSoundsLocked(uint32 CellId, double Now);
 	const AcCore::FDatSoundScript& LoadScriptSoundProgram(uint32 ScriptId);
+	/** Loads the script and every script it calls. */
 	bool DoesScriptPlaySound(uint32 ScriptId);
+	/** The session thread, before UpdateMutex: read the scripts this message will play (#9564). */
+	void PrepareScripts(const uint8* Data, size_t Size);
 	bool PassesSoundProbability(float Probability);
 	void PlaySoundLocked(uint32 ObjectId, uint32 WaveId, uint32 SoundType, float Priority, float RingPriority,
 		float Volume, uint64 Ticket = 0, const AcCore::FObjectPosition* LocalSource = nullptr);
@@ -451,6 +462,7 @@ private:
 	// Post a local command's reply to the chat window without sending a server action.
 	void AnswerLocalCommand(const FAcNativeLocalCommand& Command);
 	void ObserveTellLocked(const FAcNativeGameplayText& Text);
+	void ObserveNearbyDeathLocked(const AcCore::FInboundMessage& Message, double Now);
 	bool IsChatSquelchedLocked(const FAcNativeGameplayText& Text, bool bCheckSpeaker) const;
 	EAcNativeGameplayResult RequestSquelch(const FAcNativeSquelchCommand& Command);
 	void SendSquelch(const FAcNativeSquelchCommand& Command);
@@ -487,6 +499,8 @@ private:
 	void LogRynthSalvageUnsent(AcCore::RynthLink::EActionStatus Status, const FString& Reason);
 	// Sends the held salvage once nothing is in its way, or answers it busy at its deadline.
 	void PumpHeldRynthSalvage(double Now);
+	bool HoldRynthItemAction(const FAcRynthLinkAction& Request, double Now);
+	void PumpHeldRynthItems(double Now);
 	// Tells Rynth that its use ended, when that use went out as something the server answers with no UseDone.
 	void FinishRynthUse();
 	AcCore::RynthLink::EActionStatus RunRynthAdvance(const AcCore::RynthLink::FAction& Action, double Now);
@@ -548,7 +562,12 @@ private:
 	void SendHousingPayment(const FAcNativeHousingPayment& Payment, double Now);
 	void SendHousingManagement(const FAcNativeHousingManagement& Request, double Now);
 	void SendInventory(const FAcNativeInventoryCommand& Command, double Now);
-	// Sends the deferred use once ItemUseInterval has passed since the last one.
+	// Whether an intent is a use of something the player carries that goes to the server as a use, not as a wield.
+	bool IsCarriedItemUse(const AcCore::FInventoryIntent& Intent) const;
+	void LogUseWhileAttacking(const TCHAR* Outcome, uint32 ItemId, double Now) const;
+	// The player died: the uses still waiting for an attack to end are not sent.
+	void RefuseUsesHeldForAttack();
+	// Sends the deferred use once ItemUseInterval has passed since the last one and no swing or shot is under way.
 	void PumpDeferredItemUse(double Now);
 	void PostInventoryUseNotice(uint32 ItemId, uint32 TargetId = 0);
 	void CreateItemShortcut(uint32 ObjectId, TOptional<double> PickupTime, uint32 OpenPackId = 0);
@@ -562,6 +581,7 @@ private:
 	void HoldInventoryLocked();
 	void ReleaseUseAwaitingDone();
 	void ObserveInventory(const AcCore::FInboundMessage& Message);
+	void ObserveInventoryRefusal(const AcCore::FInboundMessage& Message);
 	void ResumeInventoryWield(double Now);
 	void ObserveRemoteMovementLocked(const AcCore::FInboundMessage& Message, double Now, bool bAfterPhysics);
 	void UpdateObjectVisibilityLocked(uint32 PlayerCell, double Now);
@@ -594,7 +614,9 @@ private:
 	void ObserveSplitPlacementLocked(const AcCore::FInboundMessage& Message, double Now);
 	void ObserveInventorySelectionLocked(const AcCore::FInboundMessage& Message, uint32 OwnedSelection,
 		uint32 OwnedPreviousSelection, double Now);
+	AcCore::FSelectionKeyContext MakeSelectionContextLocked() const;
 	void ApplySelectionKey(uint32 RetailAction, double Now);
+	void ApplyFocusAction(EAcNativeFocusAction Action, double Now);
 	void ObserveSelectionQueriesLocked(const AcCore::FInboundMessage& Message);
 	void PumpRequests(double Now);
 	void PumpCharacterEntry(double Now);
@@ -621,6 +643,7 @@ private:
 	FString CharacterCreationFailureText(uint32 Result) const;
 	FString ReadLocalizedCharacterMessage(uint32 TableKey, const char* Token, const FString& Fallback) const;
 	FString CharacterLoginFailureText(uint32 Result) const;
+	static FString AddAccountInUseAdvice(FString Reason);
 	void ObserveCharacterLoginError(const uint8* Data, size_t Size, bool bLoggingOff);
 	void FinishCharacterCreation(FAcNativeSessionUpdate::FCharacterMutationResult::EState Result, const FString& Message);
 	bool IsCharacterMutationPendingLocked() const;
@@ -634,6 +657,8 @@ private:
 	void HandleMessage(const uint8* Data, size_t Size, uint32 DecalRecordSequence, double Now, bool bAfterPhysics = false,
 		uint32 StartupAdmission = 0);
 	void HandleGameplayText(const uint8* Data, size_t Size);
+	/** False when the line is not for this player; else takes the server's tag out of it. */
+	bool FilterPlayerKillerDeathLocked(FAcNativeGameplayText& InOutText, bool& bOutRewritten) const;
 	void HoldEntryText(const uint8* Data, size_t Size);
 	void StartEntryUiEventsLocked();
 	void TakeEntryReplayLocked(uint32& InOutLastSeq) const;
@@ -651,6 +676,8 @@ private:
 	static constexpr uint16 UiQueue = 9;
 	static constexpr double LoginTimeoutSeconds = 45.0;
 	static constexpr double ItemUseInterval = 0.2;
+	// How long a use asked for during a swing or shot waits for it to end: as long as one can last.
+	static constexpr double AttackUseHoldSeconds = FAcNativeCombat::StartedAttackSeconds;
 	static constexpr double InventoryResponseSeconds = 15.0;
 	// How long a late UseDone is waited for after its action timed out, before plugin casts and uses go on.
 	static constexpr double LateUseDoneSeconds = 15.0;
@@ -736,9 +763,21 @@ private:
 		double Deadline = 0.0;
 	};
 	TOptional<FRynthHeldSalvage> RynthHeldSalvage;
+	// Rynth's moves of worn items into the pack behind another item action (#9569), and its uses of carried items
+	// asked for during a swing or shot (#9623), in the order asked.
+	struct FRynthHeldItem
+	{
+		AcCore::RynthLink::FAction Action;
+		uint32 Id = 0;
+		bool bTracked = false;
+		double Deadline = 0.0;
+	};
+	TArray<FRynthHeldItem> RynthHeldItems;
 	FString RynthSalvageBusyReason;
 	// Rynth's use is in flight as a move or a wield (FinishRynthUse).
 	bool bRynthAwaitsUseDone = false;
+	// When a use of Rynth's that the server should end is given up, whatever replaced it here since; 0 when none is.
+	double RynthUseDeadline = 0.0;
 	TOptional<uint32> RynthSentSelection;
 	// Rynth's panels, shared with the game thread under UpdateMutex.
 	struct FRynthUiShared
@@ -1169,6 +1208,8 @@ private:
 	// (#8878). It holds the inventory route meanwhile, with its plugin ticket still unanswered.
 	TOptional<FAcNativeInventoryCommand> DeferredItemUse;
 	uint64 DeferredItemUseTicket = 0;
+	// Worker thread: set while the deferred use waits for the swing or shot under way to end (#9623); until then.
+	double AttackUseHoldDeadline = 0.0;
 	bool bInventoryQueued = false;
 	// UpdateMutex: the pending action is a sent direct Use that only waits for its UseDone, and the next action
 	// queued behind it will release that wait.

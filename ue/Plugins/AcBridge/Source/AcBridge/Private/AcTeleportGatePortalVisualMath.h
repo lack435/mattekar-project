@@ -42,6 +42,10 @@ namespace AcTeleportGatePortalPrivate
 	FInboundExitVisual EvaluateInboundExitVisual(bool bPlaying, double ElapsedSeconds, bool bAuthored,
 		double TimeScale = 1.0, float GlareCurve = 4.0f);
 
+	/** The snatch is at its tightest here. A scene with a held last frame is pulled in until then, and the tunnel opens from it. */
+	constexpr double kPortalEntryPeakSeconds = 0.055;
+	/** ac.Portal.EntryStrength. */
+	float GetPortalEntryStrength();
 	constexpr double kPortalEntrySeconds = 0.400;
 	struct FPortalEntryVisual
 	{

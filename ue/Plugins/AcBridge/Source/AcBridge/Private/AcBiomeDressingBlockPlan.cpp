@@ -148,13 +148,13 @@ void UAcBiomeDressingDomain::ApplyGroundCutout(const FBlockPlanInput& Input,
 	{
 		Reaches.Add(Species.SpeciesKey, Species.FootprintRadiusCm);
 	}
-	// A root beside a floor is not enough: its blades lean through the wall above it, including a
-	// wall across the block edge.
+	// A tuft's root beside a floor is not enough: its blades lean through the wall above it, including a
+	// wall across the block edge. A shrub or stone (Meso) may stand against a wall, so only its root counts.
 	const auto IsUnsupported = [&Ground, &Reaches](const FAcBiomeDressingPlacement& Placement)
 	{
 		if (Placement.Layer != EAcBiomeDressingLayer::Micro)
 		{
-			return false;
+			return !Ground.CoversDisc(Placement.LocalXcm, Placement.LocalYcm, 0.0);
 		}
 		const float* Reach = Reaches.Find(Placement.SpeciesKey);
 		const double Scale = static_cast<double>(Placement.ScaleQ16_16) / 65536.0;

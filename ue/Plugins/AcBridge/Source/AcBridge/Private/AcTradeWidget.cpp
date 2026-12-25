@@ -519,6 +519,12 @@ bool UAcTradeWidget::DropOwnedItemsForTooling(const TArray<int64>& Iids)
 	return true;
 }
 
+FText UAcTradeWidget::GetDoubleClickedItemLabel() const
+{
+	return IsEffectivelyShown() && Domain && Domain->IsWindowShown()
+		? LOCTEXT("GamepadOffer", "Offer") : FText::GetEmpty();
+}
+
 bool UAcTradeWidget::TakeDoubleClickedItem(int64 Iid)
 {
 	if (Iid <= 0 || !IsEffectivelyShown() || !Domain || !Domain->IsWindowShown())

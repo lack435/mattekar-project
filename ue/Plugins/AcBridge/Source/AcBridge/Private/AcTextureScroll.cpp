@@ -1,6 +1,7 @@
 #include "AcTextureScroll.h"
 
 #include "AcParticlePresentation.h"
+#include "AcPrimitiveDataSlots.h"
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/Actor.h"
 
@@ -12,7 +13,7 @@ static float ReadSlot(const UPrimitiveComponent& Component, int32 Index)
 
 FVector2f AcTextureScroll::Get(const UPrimitiveComponent& Component)
 {
-	return FVector2f(ReadSlot(Component, URateIndex), ReadSlot(Component, VRateIndex));
+	return FVector2f(ReadSlot(Component, AcPrimitiveDataSlots::TextureScrollU), ReadSlot(Component, AcPrimitiveDataSlots::TextureScrollV));
 }
 
 void AcTextureScroll::Apply(UPrimitiveComponent& Component, const FVector2f& Rate)
@@ -22,8 +23,8 @@ void AcTextureScroll::Apply(UPrimitiveComponent& Component, const FVector2f& Rat
 	{
 		return;
 	}
-	Component.SetCustomPrimitiveDataFloat(URateIndex, Rate.X);
-	Component.SetCustomPrimitiveDataFloat(VRateIndex, Rate.Y);
+	Component.SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::TextureScrollU, Rate.X);
+	Component.SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::TextureScrollV, Rate.Y);
 }
 
 void AcTextureScroll::ApplyToActor(AActor& Actor, const FVector2f& Rate)

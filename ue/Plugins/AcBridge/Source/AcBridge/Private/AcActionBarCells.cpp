@@ -206,23 +206,23 @@ EAcUiItemSlotDrop UAcActionBarWidget::DeliverSpellCellDrop(UAcSpellDragOperation
 	return Verdict;
 }
 
-void UAcActionBarWidget::CastKeySlot(int32 KeyIndex)
+int32 UAcActionBarWidget::FindKeySlot(int32 KeyIndex) const
 {
 	if (bSplitViewShown && bShownCellsValid)
 	{
 		// The key casts the spell in its cell: a gap, or a cell past the last spell, casts nothing.
-		if (!ShownCells.IsValidIndex(KeyIndex) || ShownCells[KeyIndex] == 0)
-		{
-			return;
-		}
-		const int32 SlotIndex = SlotCells.IndexOfByKey(KeyIndex);
-		if (SlotIndex != INDEX_NONE)
-		{
-			CastSlot(SlotIndex);
-		}
-		return;
+		return ShownCells.IsValidIndex(KeyIndex) && ShownCells[KeyIndex] != 0 ? SlotCells.IndexOfByKey(KeyIndex) : INDEX_NONE;
 	}
-	CastSlot(KeyIndex);
+	return KeyIndex;
+}
+
+void UAcActionBarWidget::CastKeySlot(int32 KeyIndex)
+{
+	const int32 SlotIndex = FindKeySlot(KeyIndex);
+	if (SlotIndex != INDEX_NONE)
+	{
+		CastSlot(SlotIndex);
+	}
 }
 
 //~ #2590 PR6: the slot keys' labels, the cast-selected key and the window last used

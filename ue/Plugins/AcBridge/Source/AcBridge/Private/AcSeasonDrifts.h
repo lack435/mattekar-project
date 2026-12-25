@@ -4,10 +4,12 @@
 #include "Containers/Map.h"
 #include "Math/IntPoint.h"
 #include "Math/Vector.h"
+#include "Misc/Optional.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "Templates/Function.h"
+#include "Templates/SharedPointer.h"
 #include "Util/AcPresentationAssetLoad.h"
 #include "AcSeasonDrifts.generated.h"
 
@@ -27,7 +29,11 @@ class UAcSeasonDrifts final : public UObject
 	GENERATED_BODY()
 
 public:
-	void Tick(UAcWorldStreamer& Streamer, const FVector& Viewer, EAcSeason Season);
+	/** OtherViewers: the character scenes standing beside the one shown (#9476), whose ground is dressed as well. */
+	void Tick(UAcWorldStreamer& Streamer, const FVector& Viewer, EAcSeason Season,
+		TConstArrayView<FVector> OtherViewers = {});
+	/** As of the last Tick, no cell in reach waits for a build it could take. */
+	bool IsSettled() const { return !bPending; }
 	void RegisterFixture(AActor& Fixture);
 	/** Invalidate Winter drift cells overlapping a newly realized EnvCell shell so interior floors stay clear (#8228). */
 	void NotifyEnvCellBuilt(AActor& Shell);
@@ -60,6 +66,8 @@ private:
 	using FBuilder = TUniqueFunction<void(FProcMeshSection&, TArray<AcAutumnLeafMesh::FContact>&)>;
 	void Dispatch(FIntPoint Key, FBuilder BuildSection);
 	void Finish(FIntPoint Key, uint64 Request, FAcSeasonDriftResult& Result);
+	/** Attach what came back while places are built ahead, as far as the frame's allowance goes (#9552). */
+	void FinishBuilds();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> Material = nullptr;
@@ -74,6 +82,14 @@ private:
 	int32 Triangles = 0;
 	int32 LastActiveBudget = 0;
 	int32 InFlight = 0;
+	struct FFinished
+	{
+		FIntPoint Key = FIntPoint::ZeroValue;
+		uint64 Request = 0;
+		TSharedPtr<FAcSeasonDriftResult> Result;
+	};
+	TArray<FFinished> Finished;
+	bool bPending = false;
 	float WearStrength = 1.0f;
 	bool bBudgetFreed = false;
 	bool bTriedMaterial = false;

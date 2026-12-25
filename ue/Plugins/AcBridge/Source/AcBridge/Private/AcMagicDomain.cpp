@@ -10,6 +10,7 @@
 #include "AcMagicWidget.h"
 #include "AcSpellIconArt.h"
 #include "AcEffectsIndicatorWidget.h"
+#include "AcGamepadCrossDomain.h"
 #include "AcMessageShadowDomain.h"
 #include "AcRetailSpellbookDomain.h"
 #include "AcRetailUiDomain.h"
@@ -24,6 +25,11 @@ bool UAcMagicDomain::UsesNativeCasting() const
 {
 	const UAcBridgeInput* Input = Subsystem ? Subsystem->GetInputSource() : nullptr;
 	return Input && Input->UsesNativeGameplayInput();
+}
+
+UAcGamepadCrossDomain* UAcMagicDomain::GetGamepadCrosses() const
+{
+	return Subsystem ? Subsystem->GetDomain<UAcGamepadCrossDomain>() : nullptr;
 }
 
 void UAcMagicDomain::CastLearnedSpell(int64 SpellId)

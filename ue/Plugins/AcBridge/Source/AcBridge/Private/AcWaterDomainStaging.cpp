@@ -48,6 +48,7 @@
 
 #include "AcWaterBuild.h"
 #include "AcWaterDomainInternal.h"
+#include "AcUploadedMeshComponent.h"
 #include "AcWaterTerrainGrid.h"
 #include "Misc/ScopeExit.h"
 
@@ -311,6 +312,10 @@ void UAcWaterDomain::BuildWaterBlock(const FAcWaterArtifactGroup& Artifacts,
 {
 	FAcWaterTerrainOwnershipBindingV1& Binding = Completion.OwnershipBinding;
 	FString PlaneError;
+	if (!Binding.bTerrainDerived)
+	{
+		AcWaterBuild::AddRuntimeSeaCoverage(Terrain.View(), Binding);
+	}
 	Completion.bHasPlanes =
 		(!Binding.bTerrainDerived || AcWaterBuild::FillTerrainDerivedCoverage(Terrain.View(), Binding)) &&
 		AcWaterBuild::BuildPlanes(Terrain, Binding, Artifacts, Completion.Planes, PlaneError);
@@ -325,7 +330,7 @@ void UAcWaterDomain::BuildWaterBlock(const FAcWaterArtifactGroup& Artifacts,
 	}
 	else
 	{
-		AcWaterBuild::BuildTiledSurface(Completion.Plan, Completion.PayloadBytes, HoverVertices, Binding,
+		AcWaterBuild::BuildTiledSurface(Terrain.View(), Completion.Plan, Completion.PayloadBytes, HoverVertices, Binding,
 			Completion.bSeaMesh, Completion.Planes.SurfProximity, Completion.Surface, Completion.SurfaceError);
 	}
 }
@@ -597,9 +602,10 @@ bool UAcWaterDomain::PrepareDedicatedSurface(
 		return false;
 	}
 	// Body-class wave recipe (static per body) and per-body phase seed (ADR 0031 section 6).
-	const AcWaterDomainInternal::FAcWaterWaveRecipeV1 WaveRecipe = AcWaterDomainInternal::SelectWaterWaveRecipe(
+	const AcWaterDomainInternal::FAcWaterWaveRecipeV1 BodyWaveRecipe = AcWaterDomainInternal::SelectWaterWaveRecipe(
 		FindBodyClass(*Candidate->Artifacts, Binding));
-	const float BodyPhaseSeed = AcWaterDomainInternal::ComputeBodyPhaseSeed(Binding.BodyId);
+	const AcWaterDomainInternal::FAcWaterWaveRecipeV1 SeaWaveRecipe = AcWaterDomainInternal::SelectWaterWaveRecipe(
+		AcWaterDomainInternal::TerrainDerivedSeaBodyClass);
 	const bool bSeaMesh = Staged.bSeaMesh;
 	const FVector ActorLocation = AcUtil::AcWorldToUe(FVector(
 		static_cast<double>(Binding.MinimumXcm) / 100.0,
@@ -622,8 +628,12 @@ bool UAcWaterDomain::PrepareDedicatedSurface(
 	Actor->SetActorEnableCollision(false);
 
 	// One MID per component, configured identically for an ACWT tile and a terrain-derived sheet.
-	auto ConfigureSurfaceMid = [&](UMaterialInstanceDynamic* Mid)
+	// The sea in a river's block wears the sea's recipe and phase, so it runs on into the next block (#8572).
+	auto ConfigureSurfaceMid = [&](UMaterialInstanceDynamic* Mid, bool bRuntimeSea)
 	{
+		const AcWaterDomainInternal::FAcWaterWaveRecipeV1& WaveRecipe = bRuntimeSea ? SeaWaveRecipe : BodyWaveRecipe;
+		const float BodyPhaseSeed = AcWaterDomainInternal::ComputeBodyPhaseSeed(
+			bRuntimeSea ? UAcWorldStreamer::TerrainDerivedWaterBodyId() : Binding.BodyId);
 		Mid->SetTextureParameterValue(TEXT("WaterCoverageValidity"), CoverageValidity);
 		Mid->SetTextureParameterValue(TEXT("WaterRouteBoundary"), RouteBoundary);
 		// ADR 0031 P4B shore texture (R = ACWM shore distance; G = the issue #1119 runtime
@@ -695,20 +705,20 @@ bool UAcWaterDomain::PrepareDedicatedSurface(
 			Actor->Destroy();
 			return false;
 		}
-		ConfigureSurfaceMid(Mid);
-		UProceduralMeshComponent& Mesh = AcWaterDomainInternal::AddWaterMesh(*Actor, *Root, *Mid, MoveTemp(Built.Near));
+		ConfigureSurfaceMid(Mid, Built.bRuntimeSea);
+		UAcUploadedMeshComponent& Mesh = AcWaterDomainInternal::AddWaterMesh(*Actor, *Root, *Mid, Built.Near);
 		++ComponentCount;
 		if (bSeaMesh)
 		{
 			Mesh.SetBoundsScale(1.08f);
-			AcSeaSurfaceMesh::AddSpray(Mesh, *Mid, MoveTemp(Built.Spray));
+			AcSeaSurfaceMesh::AddSpray(Mesh, *Mid, Built.Spray);
 		}
 		if (FarMid)
 		{
-			ConfigureSurfaceMid(FarMid);
+			ConfigureSurfaceMid(FarMid, Built.bRuntimeSea);
 			Staged.NearComponents.Add(&Mesh);
 			Staged.FarComponents.Add(
-				&AcWaterDomainInternal::AddWaterMesh(*Actor, *Root, *FarMid, MoveTemp(Built.Far)));
+				&AcWaterDomainInternal::AddWaterMesh(*Actor, *Root, *FarMid, Built.Far));
 			++ComponentCount;
 		}
 	}

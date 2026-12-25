@@ -84,7 +84,7 @@ static AcCore::FPlayerMovementInput ToCoreMovementInput(const FAcNativeMovementI
 		NativeMovementDirection(Buttons, AC_IN_STRAFE_RIGHT, AC_IN_STRAFE_LEFT),
 		(Buttons & AC_IN_RUN) != 0, (Buttons & AC_IN_JUMP) != 0, true,
 		Input.bEnabled && Input.Heading.IsSet() ? std::optional<float>{Input.Heading.GetValue()} : std::nullopt,
-		Input.TurnSpeed};
+		Input.TurnSpeed, Input.bHeadingYields};
 }
 
 void FAcNativeSessionWorker::SetMovementInput(const FAcNativeMovementInput& Input)

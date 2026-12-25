@@ -2,17 +2,21 @@
 
 #include "AcDomain.h"
 #include "Math/IntPoint.h"
+#include "Math/IntRect.h"
 #include "AcFarTerrainDomain.generated.h"
 
 class AActor;
 class UAcRegionalScenerySubsystem;
 class UAcSeasonDomain;
+class UAcTeleportGate;
 class UAcWeatherDomain;
 class UAcWorldStreamer;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
-class UProceduralMeshComponent;
+class UAcUploadedMeshComponent;
 class UTexture2D;
+class FAcFarTerrainPrefetch;
+struct FAcFarTileSources;
 
 /**
  * The far terrain (#4719, #8816): ground past the streamed window, so distant land stands on the horizon instead
@@ -36,11 +40,19 @@ public:
 	virtual void TickDomain(const FAcFrameContextV2& Ctx, float Dt) override;
 	virtual void OnBridgeLost() override;
 	bool IsWorldPresentationDomain() const override { return true; }
+	bool DrawsCharacterScene() const override { return true; }
+
+	/** Draw every seam tile still waiting, whatever the frame budget: the teleport gate, which ticks after this domain,
+	 * calls it in the frame the world stops being hidden. */
+	void FinishSeamTiles(UWorld& World);
 
 	/** Tiles holding drawn ground now. */
 	int32 GetTileCount() const { return TileMeshes.Num(); }
+	/** Every tile the present places ask for is built, or none is drawn at all. */
+	bool IsSettled() const;
 
 private:
+	friend class FAcWorldStreamerHeldDepartureTest;
 	struct FTileRenderResources
 	{
 		TObjectPtr<UMaterialInstanceDynamic> Material = nullptr;
@@ -48,11 +60,18 @@ private:
 		TObjectPtr<UTexture2D> AlbedoFeatureTex = nullptr;
 	};
 
+	struct FPendingTile;
 	bool EnsureRig(UWorld& World);
+	/** The tiles a player in block (PlayerX, PlayerY) sees drawn differently from what is built, and every tile drawn there. */
+	void CollectChangedTiles(int32 PlayerX, int32 PlayerY, int32 WindowRadius, int32 FarRadius,
+		const UAcRegionalScenerySubsystem* Regional, TArray<FPendingTile>& OutChanged, TSet<FIntPoint>& OutWanted,
+		TSet<FIntPoint>& OutBesideWindow) const;
+	/** Near a landblock edge, have the workers build the tiles that crossing it redraws, one request a tick (#9385). */
+	void PrepareCrossing(const FVector& PlayerAcLocalOrigin, const UAcRegionalScenerySubsystem* Regional);
 	/** Queue the tiles the player's block, residency, window or far radius now draw differently; drop those past the far edge. */
 	void Rebuild(int32 PlayerX, int32 PlayerY, int32 WindowRadius, int32 FarRadius, const UAcRegionalScenerySubsystem* Regional);
 	/** Build queued tiles, nearest first, for up to TileBuildBudgetSeconds (at least one). */
-	void BuildPendingTiles(UWorld& World);
+	void BuildPendingTiles(UWorld& World, double BudgetScale);
 	void SetVisible(bool bVisible);
 	/** Push the tone (ac.FarTerrain.*) and the fade distances (the window's and the far edge) to the tiles'
 	 *  materials when they change. */
@@ -71,6 +90,9 @@ private:
 	/** Weather fog state, so far terrain avoids double-hazing with active ExponentialHeightFog. */
 	UPROPERTY(Transient)
 	TObjectPtr<UAcWeatherDomain> Weather = nullptr;
+	/** Whether an arrival hides the world; registered after this domain, so its last frame's state is read. */
+	UPROPERTY(Transient)
+	TObjectPtr<UAcTeleportGate> TeleportGate = nullptr;
 	/** Shared parent material asset: M_AcFarTerrain. Each tile owns a lightweight MID binding its 24 m maps. */
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInterface> ParentMaterial = nullptr;
@@ -83,7 +105,7 @@ private:
 	TObjectPtr<AActor> Rig = nullptr;
 	/** One component a tile, at the tile's AC origin. Section 0 = ground, section 1 = forest cards. */
 	UPROPERTY(Transient)
-	TMap<FIntPoint, TObjectPtr<UProceduralMeshComponent>> TileMeshes;
+	TMap<FIntPoint, TObjectPtr<UAcUploadedMeshComponent>> TileMeshes;
 	/** Tiles that currently carry a non-empty section 1 forest silhouette mesh. */
 	TSet<FIntPoint> TilesWithForestCards;
 	/** Per-tile MID + 65x65 24 m baked textures; kept alive via GC-visible arrays below. */
@@ -94,8 +116,14 @@ private:
 	TMap<FIntPoint, uint64> TileSignatures;
 	/** What a tile beside the window is built from, whichever of its blocks are drawn (#9385): such a tile redraws,
 	 *  in the same frame, for every block that streams in or out. Dropped when the window moves away. */
-	struct FTileSources;
-	TMap<FIntPoint, TSharedPtr<FTileSources>> TileSources;
+	TMap<FIntPoint, TSharedPtr<FAcFarTileSources>> TileSources;
+	/** The tiles of the crossing ahead, and those still to ask the workers for. */
+	TSharedPtr<FAcFarTerrainPrefetch> Prefetch;
+	TArray<TPair<FIntPoint, uint64>> PrefetchQueue;
+	/** The edges PrefetchQueue was filled for: -1, 0 or 1 along each axis. */
+	FIntPoint PrefetchSteps{0, 0};
+	/** The player crossed an edge and its tiles are being drawn; what is prepared beyond them is for no crossing now. */
+	bool bDrawingCrossing = false;
 	/** The streamer's terrain sources TileSources was read from. */
 	uint64 TileSourcesRevision = 0;
 	/** The 64-bit drawn-block mask currently present in each built tile mesh (for urgent seam-change detection). */
@@ -110,15 +138,20 @@ private:
 		uint64 Signature = 0;
 		bool bUrgentSeamUpdate = false;
 		bool bWindowNear = false;
+		/** The window whose edge its skirts follow: of the place nearest to it. */
+		FIntRect Window;
 	};
 	/** Tiles still to build, farthest first (built from the back); urgent window-seam tiles build first. */
 	TArray<FPendingTile> PendingTiles;
 	static constexpr double TileBuildBudgetSeconds = 0.003;
+	/** While prepared tiles are drawn: each costs a fraction of a whole build, so they still finish in fewer ticks. */
+	static constexpr double PreparedTileBudgetSeconds = 0.0015;
 	/** The inputs of the last rebuild; -1 = none. */
 	int32 BuiltPlayerX = -1;
 	int32 BuiltPlayerY = -1;
 	int32 BuiltWindowRadius = -1;
 	int32 BuiltFarRadius = -1;
+	uint32 BuiltSceneRevision = 0;
 	uint64 BuiltResidencyRevision = 0;
 	uint64 BuiltGroundVisibilityRevision = 0;
 	/** The material parameters last set; -1 = none. */

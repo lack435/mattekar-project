@@ -396,6 +396,12 @@ bool FAcNativeHiddenStateScriptTest::RunTest(const FString& Parameters)
 	{
 		TestEqual(TEXT("the pending teleport's hidden script"), Events[0].ScriptId, HiddenScript);
 	}
+	// GDLE's PlayerTeleport carries the stamp the player still has (6); its arrival's is newer (#9637).
+	Access::ObservePlayerTeleport(*Worker, 6);
+	Access::AppendParticle(*Worker, HiddenScript);
+	Access::ObserveTeleportStamp(*Worker, 8);
+	TestEqual(TEXT("a notice with the current stamp marks its teleport's boundary"),
+		Access::TeleportParticleSequence(*Worker), uint64{8});
 	return true;
 }
 

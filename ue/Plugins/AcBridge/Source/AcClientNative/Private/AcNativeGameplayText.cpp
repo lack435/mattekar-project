@@ -1,5 +1,6 @@
 #include "AcNativeGameplay.h"
 #include "AcNativeCombat.h"
+#include "AcNativeSpeakerMarker.h"
 #include "AcNativeWeenieErrorText.h"
 
 #include "AcCore/AcCommunicationEvents.h"
@@ -21,10 +22,15 @@ static void DecodeEmote(const AcCore::FEmote& Emote, bool bSoul, FAcNativeGamepl
 	Out.bSpeech = true;
 	Out.SpeakerId = Emote.SpeakerId;
 	Out.SpeakerName = DecodeNativeText(Emote.SpeakerName);
-	const TCHAR Marker = bSoul || Out.SpeakerName.Contains(TEXT("^")) ? TEXT('^') : TEXT('&');
-	while (!Out.SpeakerName.IsEmpty() && Out.SpeakerName[Out.SpeakerName.Len() - 1] == Marker)
+	if (!bSoul)
 	{
-		Out.SpeakerName.LeftChopInline(1, EAllowShrinking::No);
+		Out.SpeakerMarker = AcNativeSpeakerMarker::Take(Out.SpeakerName);
+	}
+	else
+	{
+		while (Out.SpeakerName.RemoveFromEnd(TEXT("^")))
+		{
+		}
 	}
 	Out.ChatType = 0x0C;
 	Out.SpeakerStart = Out.SpeakerName.IsEmpty() ? INDEX_NONE : 0;
@@ -181,6 +187,7 @@ bool AcDecodeNativeGameplayText(const uint8* Data, size_t Size, FAcNativeGamepla
 		Out.bSpeech = true;
 		Out.SpeakerId = Speech->SpeakerId;
 		Out.SpeakerName = DecodeNativeText(Speech->SpeakerName);
+		Out.SpeakerMarker = AcNativeSpeakerMarker::Take(Out.SpeakerName);
 		Out.ChatType = Speech->ChatType;
 		Out.Text = DecodeNativeText(Speech->Text);
 	}

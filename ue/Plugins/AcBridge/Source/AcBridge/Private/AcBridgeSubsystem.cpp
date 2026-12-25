@@ -1,4 +1,6 @@
 #include "AcBridgeSubsystem.h"
+#include "AcAheadAllowance.h"
+#include "AcCharacterSceneDomain.h"
 #include "AcBridgeReader.h"
 // The implicit FAcBridgeReader ctor needs Scratch complete at its sole construction site.
 #include "AcBridgeReaderScratch.h"
@@ -87,6 +89,7 @@
 #include "AcUiModDomain.h"
 #include "AcSeasonDomain.h"
 #include "AcWinterFestiveDomain.h"
+#include "AcPlacedContent.h"
 #include "AcSettingsDomain.h"
 #include "AcSocialDomain.h"
 #include "AcServerDialogDomain.h"
@@ -98,6 +101,7 @@
 #include "AcMagicDomain.h"
 #include "AcJournalDomain.h"
 #include "AcMapDomain.h"
+#include "AcCharacterLookDomain.h"
 #include "AcMenuBarDomain.h"
 #include "AcTeleportGate.h"
 #include "AcLowHealthWarningDomain.h"
@@ -105,6 +109,13 @@
 #include "AcMessageShadowDomain.h"
 #include "AcWriterStartToken.h"
 #include "AcFrameContext.h"
+#include "AcGamepadControlsDomain.h"
+#include "AcGamepadVibrationDomain.h"
+#include "AcGamepadWheelDomain.h"
+#include "AcGamepadCrossDomain.h"
+#include "AcGamepadCursorDomain.h"
+#include "AcGamepadLockOnDomain.h"
+#include "AcGamepad.h"
 #include "AcDomainProfile.h"
 #include "AcWorldTeardownHelpers.h"
 #include "AcWorldHibernateRenderer.h"
@@ -191,6 +202,7 @@ void UAcBridgeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Super::Initialize(Collection);
 	Lobby = NewObject<UAcLobbyDomain>(this);
 	const bool bNative = UAcLobbyDomain::IsNativeBackendRequested();
+	AcGamepad::SetSessionBackend(bNative);
 	Reader = new FAcBridgeReader(bNative ? Lobby.Get() : nullptr);
 	HibernateRenderer = new FAcWorldHibernateRenderer();
 	Input = NewObject<UAcBridgeInput>(this);
@@ -259,6 +271,9 @@ void UAcBridgeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	// ADR 0054: the lobby before the pre-world, which asks it whether a lost client returns there.
 	Domains.Add(Lobby);
 	Domains.Add(NewObject<UAcPreWorldDomain>(this));
+	// The world behind character select (#9476): the pre-world domain says which.
+	CharacterScene = NewObject<UAcCharacterSceneDomain>(this);
+	Domains.Add(CharacterScene);
 	// ADR 0059: drain the message ring before any domain reads the optional core state.
 	Domains.Add(NewObject<UAcMessageShadowDomain>(this));
 	// Retain current-player options before Weather and the presentation/UI consumers read them.
@@ -324,6 +339,8 @@ void UAcBridgeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	// follows SurfaceResponse in the accepted environment suffix. Until ADR 0028 installs a
 	// prepared candidate it is a bounded no-op and owns no artifact discovery or settings.
 	Domains.Add(NewObject<UAcBiomeDressingDomain>(this));
+	// #9563: counts what the seasonal, building, prop, light and regional owners above stand, so it follows them all.
+	Domains.Add(NewObject<UAcPlacedContentDomain>(this));
 	// #4719 / #8996: the far terrain reads the streamer's terrain record, this frame's weather fog,
 	// and regional ground visibility deferral (updated by BiomeDressing above) so near/far handoffs
 	// stay atomic across both approach and retreat.
@@ -402,6 +419,11 @@ void UAcBridgeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	// Phase 7 action bar (ADR 0013 A5): reads the model's independent v35 snapshot and
 	// owns the generic mutually exclusive container plus the first spell child.
 	Domains.Add(NewObject<UAcActionBarDomain>(this));
+	// #9506: the gamepad's wheel of windows, then what rests while it is open: the shortcuts and spells under a held
+	// trigger, which use and show the two bars above, and the cursor, which follows the open windows and gives way to them.
+	Domains.Add(NewObject<UAcGamepadWheelDomain>(this));
+	Domains.Add(NewObject<UAcGamepadCrossDomain>(this));
+	Domains.Add(NewObject<UAcGamepadCursorDomain>(this));
 	// Phase 7 radar (ADR 0013 R2): consumes the semantic frame copied by UAcUiModel and owns
 	// the modern heading-up panel lifecycle. It must tick after the model and before UI mods.
 	Domains.Add(NewObject<UAcRadarDomain>(this));
@@ -500,18 +522,24 @@ void UAcBridgeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	// This narrow adapter only publishes bridge-derived position and remains before the
 	// final teleport gate, as required by the domain-order contract.
 	Domains.Add(NewObject<UAcMapDomain>(this));
+	// #9476: the look records read the lobby's native session and the map's place names, which the map domain fed.
+	Domains.Add(NewObject<UAcCharacterLookDomain>(this));
 	// #5403: retail's World page on the host, opened by the map domain's key and hooks above this frame, from the
 	// housing model, the legacy view and the retail UI host above.
 	Domains.Add(NewObject<UAcRetailMapDomain>(this));
 	// ADR 0046 P4-7 (#2225): the menu bar toggles windows through their owners' hooks (every window
 	// domain above, the Map last) and reads the character's skill credits, so it follows them all.
 	Domains.Add(NewObject<UAcMenuBarDomain>(this));
-	// Portal-space load handshake (ADR 0012 P1): registered at the end (only the low-health warning,
-	// which reads its hold, follows) so it can query the world
-	// streamer's realized-landblock state (backward dependency). It reads the AcTeleport
-	// channel, holds a camera fade during the transition, and publishes ue_ready when the
-	// destination has streamed.
-	Domains.Add(NewObject<UAcTeleportGate>(this));
+	// Portal-space load handshake (ADR 0012 P1): registered at the end (only what reads its hold follows) so it can
+	// query the world streamer's realized-landblock state (backward dependency). It reads the AcTeleport channel,
+	// holds a camera fade during the transition, and publishes ue_ready when the destination has streamed.
+	Domains.Add(PortalGate = NewObject<UAcTeleportGate>(this));
+	// #9506: the controls picture of a gamepad's first use waits for the gate to show the world.
+	Domains.Add(NewObject<UAcGamepadControlsDomain>(this));
+	// After the object mirror, the UI model, the target frame and the teleport gate, all of which it reads.
+	Domains.Add(NewObject<UAcGamepadLockOnDomain>(this));
+	// #9506: the pad's vibration reads the gate too, and the UI model's hits and vitals and the character's level.
+	Domains.Add(NewObject<UAcGamepadVibrationDomain>(this));
 	// #2400: the low-health warning reads the UI model's vitals, the legacy view's mode and the teleport
 	// gate's hold this frame, so it follows the gate; it only draws (its own band, under the world overlays).
 	Domains.Add(NewObject<UAcLowHealthWarningDomain>(this));
@@ -620,6 +648,7 @@ void UAcBridgeSubsystem::Deinitialize()
 	RuntimeContentCache = nullptr;
 	AssetLibrary = nullptr;
 	Lobby = nullptr;
+	PortalGate = nullptr;
 	SurfaceResponse = nullptr;
 	Super::Deinitialize();
 }
@@ -725,6 +754,20 @@ void UAcBridgeSubsystem::DispatchDomains(const AcBridgeFrame* Frame, UWorld* Wor
 	SetSyncLoadLogging(bProfile);
 	const double MinMs = static_cast<double>(CVarDomainProfileMinMs.GetValueOnGameThread());
 	const bool bTickLine = bProfile && MinMs >= 0.0;
+	// The scene waits for the teardown of the world just left (HandleOutOfWorldFrame).
+	const FAcFrameContextV2* SceneCtx = nullptr;
+	if (CharacterScene && (bInWorld || bOutOfWorldTornDown))
+	{
+		bool bSceneReleased = false;
+		SceneCtx = CharacterScene->BeginFrame(Ctx, bSceneReleased);
+		for (UAcDomain* D : Domains)
+		{
+			if (bSceneReleased && D && D->DrawsCharacterScene())
+			{
+				D->OnBridgeLost();
+			}
+		}
+	}
 	FString ProfileLine;
 	double TotalMs = 0.0;
 	for (UAcDomain* D : Domains)
@@ -740,16 +783,17 @@ void UAcBridgeSubsystem::DispatchDomains(const AcBridgeFrame* Frame, UWorld* Wor
 		{
 			continue;
 		}
+		const FAcFrameContextV2& DomainCtx = SceneCtx && D->DrawsCharacterScene() ? *SceneCtx : Ctx;
 		// Each domain's tick as its own scope in an Insights CPU trace (free when the channel is off).
 		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(D->GetClass()->GetFName());
 		if (!bProfile)
 		{
-			D->TickDomain(Ctx, DeltaTime);
+			D->TickDomain(DomainCtx, DeltaTime);
 			continue;
 		}
 		const double T0 = FPlatformTime::Seconds();
 		ProfiledDomain = D->GetClass()->GetFName();
-		D->TickDomain(Ctx, DeltaTime);
+		D->TickDomain(DomainCtx, DeltaTime);
 		ProfiledDomain = NAME_None;
 		const double Ms = (FPlatformTime::Seconds() - T0) * 1000.0;
 		TotalMs += Ms;
@@ -758,6 +802,10 @@ void UAcBridgeSubsystem::DispatchDomains(const AcBridgeFrame* Frame, UWorld* Wor
 		{
 			ProfileLine += FString::Printf(TEXT(" | %s %.1fms"), *D->GetClass()->GetName(), Ms);
 		}
+	}
+	if (SceneCtx)
+	{
+		CharacterScene->EndFrame(*World);
 	}
 	if (bProfile)
 	{
@@ -975,6 +1023,7 @@ void UAcBridgeSubsystem::Tick(float DeltaTime)
 		}
 		return;
 	}
+	if (PortalGate) { PortalGate->DropWorldLeft(*Frame); }
 	uint32 ObservedBridgeEpoch = 0u;
 	Reader->GetBridgeEpoch(ObservedBridgeEpoch);
 	if (Input) Input->SynchronizeBridgeEpoch(ObservedBridgeEpoch);
@@ -1069,6 +1118,7 @@ void UAcBridgeSubsystem::Tick(float DeltaTime)
 
 void UAcBridgeSubsystem::TickProviderPrefix(float DeltaTime, bool bTickProfile, double& OutProvidersMs)
 {
+	const FAcAheadAllowance::FSpend Spend;
 	// Archive preparation and the asset participant are presentation providers, not bridge
 	// consumers. Pump this ordered prefix exactly once per UE frame so work can complete while
 	// the client is starting, disconnected, or intentionally absent in a packaged smoke.
@@ -1367,7 +1417,7 @@ void UAcBridgeSubsystem::RebaseForFrame(const AcBridgeFrame& Frame)
 	const AcCamera& Camera = Frame.header.camera;
 	uint32 CellId = Camera.mode ? Camera.cell_id : 0;
 	AcVec3 Origin = Camera.origin;
-	if (Reader->IsNative() && Frame.header.object_count)
+	if (Reader && Reader->IsNative() && Frame.header.object_count)
 	{
 		const AcObject& Player = Frame.objects[0]; // The native publisher places the player first.
 		CellId = Player.cell_id;
@@ -1385,8 +1435,9 @@ void UAcBridgeSubsystem::RebaseForFrame(const AcBridgeFrame& Frame)
 void UAcBridgeSubsystem::MaybeRebaseWorldOrigin(const FVector& AnchorAcWorldMeters, const AcBridgeFrame& Frame)
 {
 	UWorld* World = GetWorld();
-	if (World == nullptr)
+	if (!World || !World->Scene)
 	{
+		// The engine moves the render scene with it, and the world of a layout test has none.
 		return;
 	}
 	// Anchor absolute UE cm (X/Y only). If the view has drifted past the threshold from the current

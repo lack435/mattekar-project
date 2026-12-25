@@ -23,6 +23,7 @@ public:
 	/** The active native swirl owns color and eligibility, even while its quads are replaced. */
 	void SetNativeAppearance(class UMaterialInterface* Material);
 	class UMaterialInterface* GetNativeAppearance() const { return NativeAppearance; }
+	void PostInitProperties() override;
 	void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	void OnComponentDestroyed(bool bDestroyingHierarchy) override;
 private:

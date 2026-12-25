@@ -43,4 +43,6 @@ enum class EAcPreWorldCreationRandomScope : uint8
 	Face,
 	Clothing,
 	Town,
+	/** The face and the clothing, for a page that holds both. */
+	Appearance,
 };

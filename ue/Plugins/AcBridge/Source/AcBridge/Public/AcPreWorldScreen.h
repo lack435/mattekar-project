@@ -23,6 +23,12 @@ class UAcBrightnessCalibrationLayer;
 class UAcKeybindPresetLayer;
 class UAcUiThemePickerLayer;
 class UAcPreWorldSnowfall;
+struct FAcCharacterLook;
+struct FAcPreWorldIdentityValue;
+class UAcCharacterSceneDomain;
+class UAcCharacterCreateStage;
+class UAcCharacterSelectStage;
+struct FAcCharacterCreateFact;
 enum class EAcUiStyle : uint8;
 namespace AcKeybindPresetPrompt
 {
@@ -38,6 +44,7 @@ class UAcUiSection;
 class UBorder;
 class UCanvasPanel;
 class UScaleBox;
+class UOverlay;
 class UScrollBox;
 class UTextBlock;
 class UVerticalBox;
@@ -81,8 +88,11 @@ public:
 	}
 	int32 GetCreationPage() const { return CreationPage; }
 	FString GetFocusedControlName() const;
+	/** #9476: the player last used the pointer, not a key or the pad. */
+	bool IsPointerLeading() const { return bPointerLeads; }
 	void RestoreFocusAfterModal();
 	virtual bool DismissForEscape() override;
+	virtual bool LeavesStartToSystemMenu() const override;
 
 	/**
 	 * #1961 part 2: the first-run brightness calibration layer. Character select opens it by itself
@@ -135,6 +145,13 @@ public:
 	 * confirmation, Create, the unused-attributes Create, Quit), which ac_ui presses only when asked to.
 	 */
 	bool IsDestructiveControl(const UWidget& Widget) const;
+	/**
+	 * #9476: this screen is laid out over the character's scene. Decided once, as it is built; the domain builds
+	 * another screen when WantsSceneLayout changes its answer.
+	 */
+	bool UsesSceneLayout() const { return SelectStage != nullptr; }
+	/** The scene is switched on, and World's backend has the look records it draws from (the native one). */
+	static bool WantsSceneLayout(const UWorld* World);
 	/** Tooling: the skills page as it reads now: the credits line, the selection, and each shown row. */
 	FString DescribeCreationSkills() const;
 
@@ -152,6 +169,8 @@ protected:
 	virtual FReply NativeOnPreviewKeyDown(
 		const FGeometry& InGeometry,
 		const FKeyEvent& InKeyEvent) override;
+	virtual FReply NativeOnPreviewMouseButtonDown(
+		const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual FReply NativeOnMouseButtonDown(
 		const FGeometry& InGeometry,
 		const FPointerEvent& InMouseEvent) override;
@@ -170,6 +189,7 @@ protected:
 private:
 	/** Automation tests initialize the screen without a player (Private/AcPreWorldScreenTests.cpp). */
 	friend struct FAcPreWorldScreenTestAccess;
+	friend class FAcPreWorldPadShell;
 	friend class FAcRetailCreationHostTest;
 	UFUNCTION()
 	void HandleModelChanged();
@@ -229,7 +249,7 @@ private:
 	/** The Codex block's emblem on its vellum plate (collapsed when the emblem file is missing). */
 	void BuildBrandEmblem();
 	/** The tip card under the Codex block (PreWorldTipCard): one tip, shown on the character list only. */
-	void BuildTipCard();
+	void BuildTipCard(UVerticalBox& Column);
 	/** Chooses the screen's tip once and rewords it when the player's bindings change (AcPreWorldTips). */
 	void RefreshTip();
 	void UpdateTipVisibility();
@@ -254,6 +274,10 @@ private:
 	void BuildCreationNav(UVerticalBox* Root);
 	void BuildRosterPanel(UVerticalBox* ControlsColumn);
 	void BuildRosterActions(UVerticalBox* ControlsColumn);
+	/** Load Decal and Load RynthCore, in Column. */
+	void BuildPluginChoices(UVerticalBox& Column);
+	/** Enter World to Quit, bound to what they do and not yet placed. */
+	void MakeRosterControls();
 	void BuildDeleteConfirmation(UVerticalBox* ControlsColumn);
 	/** Paint the delete prompt's plate for the current contrast and theme. */
 	void PaintDeleteConfirmation();
@@ -279,6 +303,7 @@ private:
 	/** Refresh's roster half: the status line, then the rows and actions, then the delete confirmation. */
 	void RefreshRosterStatus(UAcPreWorldModel* Model);
 	void RefreshRoster(UAcPreWorldModel* Model);
+	void ApplyCreateTooltip();
 	void RefreshDeleteConfirmation(UAcPreWorldModel* Model, bool bOperationPending);
 	void RefreshCreation();
 	void RefreshCreationContext();
@@ -419,6 +444,104 @@ private:
 	void AnnounceContext(const FString& Context);
 	bool IsPreviewInteractive() const;
 
+	/**
+	 * Character select over the character's scene (#9476, AcPreWorldScreenScene.cpp). SelectStage lays it out; the
+	 * controls, the rows and what they do are the ones above.
+	 */
+	void BuildSceneLayer(UOverlay& FrameStack);
+	/** Puts the select controls in the stage, in place of the controls column. */
+	void PlaceSceneControls();
+	/** Which of the frame's layers shows for the state the screen is in: the stage, or Root (the creator, a wait). */
+	void UpdateSceneLayer();
+	/** The scene, or the ground it stands on, can be seen behind the interface. */
+	bool IsSceneThrough() const;
+	/** From select to the creator or back over the scene, the old interface is still leaving: nothing changes until it has. */
+	bool IsChangingStage() const;
+	/** That, or the new interface is not in sight yet: no key and no pad acts on either. */
+	bool AreStagesUnready() const;
+	/** A row's words, and the light it shows, from the character's record. */
+	void PresentSceneRow(int32 RowSlot, const FAcPreWorldIdentityValue& Identity, bool bSelected);
+	/** The selected character's name and what is known of them, and the view's other words. */
+	void PresentSceneSelection();
+	void TickScene(float DeltaSeconds);
+	/** The scene's domain, while there is one. */
+	UAcCharacterSceneDomain* FindScene() const;
+	const FAcCharacterLook* FindLook(const FAcPreWorldIdentityValue& Identity, bool& bOutLoading) const;
+	/** The roster's controls are out of sight (a wait), so none may hold the keyboard. */
+	bool AreRosterControlsHidden() const;
+	/** Select the next (1) or previous (-1) character that can be, round the end. False with no other. */
+	bool StepSelection(int32 Direction, bool bFocusRow);
+	/** The arrow keys over the scene, by where things are: Direction is (-1, 0) for Left, (0, 1) for Down. */
+	bool MoveSceneFocus(const FIntPoint& Direction);
+	bool FocusSelectedRow();
+	/** A key at the list over the scene: the arrows, the shoulder buttons, and Enter on the selected row. */
+	bool HandleSceneKey(const FKeyEvent& KeyEvent);
+	/** The delete confirmation as a small dialog under the figure it is about. */
+	void DressDeleteConfirmation();
+	/** The tip as words on the scene, without its panel. */
+	void UndressTipCard();
+	/** A drag on the open scene turns the figure. */
+	bool BeginFigureDrag(const FGeometry& Geometry, const FPointerEvent& MouseEvent);
+	void DragFigure(const FGeometry& Geometry, const FPointerEvent& MouseEvent);
+	/**
+	 * Character create over its scene (#9476, AcPreWorldScreenCreateScene.cpp). CreateStage lays it out; the controls it
+	 * holds and what they do are the creator's own.
+	 */
+	void PlaceCreateControls();
+	/** Fill the stage for the page and the presented draft. */
+	void PresentCreateStage();
+	/** A page's choices as a list: its options, in the catalog's order, by the art's names. */
+	void PresentCreateChoices(EAcPreWorldCreationField Field);
+	/** The summary: who the character is at the left, what they can do at the right. */
+	void GatherCreateFacts(TArray<FAcCharacterCreateFact>& OutPerson, TArray<FAcCharacterCreateFact>& OutSkills) const;
+	/** The trained and specialized skills with their scores (AcPreWorldScreenSkills.cpp). */
+	void GatherCreateSkillFacts(TArray<FAcCharacterCreateFact>& OutFacts) const;
+	/** The appearance choice just made: the camera comes in for the head and goes back out for the clothes. */
+	void FrameCreationField(EAcPreWorldCreationField Field);
+	/** The arrow keys over the scene, by where things are: Direction is (-1, 0) for Left, (0, 1) for Down. */
+	bool MoveCreateFocus(const FIntPoint& Direction);
+	/** Tab and Shift+Tab over the scene: through the step's controls as they read, round from the last to the first. */
+	bool CycleCreateFocus(int32 Direction);
+	/** A key in the creator over its scene, before the creator's own keys. */
+	bool HandleCreateSceneKey(const FKeyEvent& KeyEvent);
+	/** Gamepad play (#9506): the pad's layer asks this shell through PadShell, and its keys come here before the keyboard's. */
+	void StartPad();
+	void StopPad();
+	void TickPad(float DeltaSeconds);
+	/** A step on what holds the keyboard: a choice's value, or a skill lowered or raised. */
+	bool StepPadValue(int32 Direction, bool bRepeat);
+	void FocusPadStep();
+	/** Over to the left or the right panel, level with where the pad is. */
+	void FocusPadPanel(bool bRight);
+	bool HandlePadKey(const FKeyEvent& KeyEvent);
+	TSharedPtr<class IAcGamepadShell> PadShell;
+
+	/** The wheel over the open scene moves the camera nearer or back. */
+	bool WheelFigure(const FPointerEvent& MouseEvent);
+	/** The creator's controls that can hold the keyboard now, over the scene. */
+	TArray<UWidget*> GatherCreateControls() const;
+	/** Where the keyboard goes from the step line: the step's current choice, or its first control. */
+	UWidget* FindCreateEntry() const;
+	/** Give Widget the keyboard and bring it into its list's view; a skill's button selects its skill. */
+	void FocusCreateControl(UWidget& Widget);
+	void HandleCreateChoice(int32 Value, EAcPreWorldCreationField Field);
+	/** Something worn (headgear too), whose rows go across the figure from the face's. */
+	static bool IsWornField(EAcPreWorldCreationField Field);
+	/** The appearance rows as the scene's narrow panels say them: each part's name once, then its color and shade. */
+	static TArray<FAcPreWorldCreationChoiceRow> ShortenCreateRows(const TArray<FAcPreWorldCreationChoiceRow>& Rows,
+		uint32 Heritage);
+	void StepCreationPage(int32 Direction);
+	UFUNCTION()
+	void HandleCreationGender(int32 TabIndex);
+	UFUNCTION()
+	void HandleCreationBack();
+	UFUNCTION()
+	void HandleCreationNext();
+	UFUNCTION()
+	void HandlePreviousCharacter();
+	UFUNCTION()
+	void HandleNextCharacter();
+
 	UPROPERTY(Transient) TObjectPtr<UAcPreWorldDomain> Domain;
 	UPROPERTY(Transient) TObjectPtr<UAcPreWorldArtSubsystem> PreWorldArt;
 	/** The first-run brightness calibration, a layer over the frame (#1961 part 2). */
@@ -435,6 +558,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UImage> BackdropArt;
 	UPROPERTY(Transient) TObjectPtr<USizeBox> Frame;
 	UPROPERTY(Transient) TObjectPtr<UScrollBox> RosterScroll;
+	/** The scroll box the rows are in: RosterScroll, or the stage's own over the scene. */
+	UPROPERTY(Transient) TObjectPtr<UScrollBox> RosterListScroll = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UVerticalBox> RosterBox;
 	/** The creation page's choice rows (PreWorldCreationSteps), beside the roster in its scroll box. */
 	UPROPERTY(Transient) TObjectPtr<UVerticalBox> CreationStepsBox;
@@ -506,6 +631,17 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAcUiButton> SeasonsNoticeOptionsButton = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiButton> SeasonsNoticeDismissButton = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcPreWorldSnowfall> Snowfall = nullptr;
+	/** #9476: character select over its scene; null in the current layout. */
+	UPROPERTY(Transient) TObjectPtr<UAcCharacterSelectStage> SelectStage = nullptr;
+	/** #9476: character create over its scene, with SelectStage. */
+	UPROPERTY(Transient) TObjectPtr<UAcCharacterCreateStage> CreateStage = nullptr;
+	/** Asked before the creator over the scene is left with a changed character. */
+	UPROPERTY(Transient) TObjectPtr<class UAcCharacterLeaveQuestion> LeaveQuestion = nullptr;
+	bool IsLeaveQuestionOpen() const;
+	/** The clothing's choice rows over the scene, across the figure from the face's (AppearanceEditor). */
+	UPROPERTY(Transient) TObjectPtr<UAcAppearanceEditor> ClothingEditor = nullptr;
+	/** The current layout's column, which the scene layout keeps for the waits. */
+	UPROPERTY(Transient) TObjectPtr<UVerticalBox> RootBox = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UImage> WinterHat = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> CreationSummaryText;
 	/** The creator's page tabs (PreWorldCreationNav/Tab<n>), shell-focusable. */
@@ -589,6 +725,10 @@ private:
 	bool bWasCreating = false;
 	int64 RosterFocusGid = 0;
 	FString DraftName;
+	/** What the server refused, once the player has changed the name since: the creator's scene no longer shows it. */
+	FString AnsweredRefusal;
+	/** The create action is off because the account is full, as its tooltip was last told. */
+	bool bToldAccountFull = false;
 	bool bDeleteConfirmationOpen = false;
 	/** This screen opened the calibration once already (by itself or for tooling); it never re-offers. */
 	bool bBrightnessCalibrationOffered = false;
@@ -632,6 +772,27 @@ private:
 	/** Tests only (no art is installed there): the reference passages to size the lore budget to. */
 	TArray<FString> ReferenceLoreOverride;
 	FVector2D LastPreviewPointerPosition = FVector2D::ZeroVector;
+	/** #9476: how solid the ground behind the interface is: 1 hides the scene while it is not whole. */
+	float BackdropOpacity = 1.0f;
+	/** The pointer is turning the figure in the scene, from where it was last seen. */
+	bool bFigureDragging = false;
+	/** The player last used the pointer: focus the scene layout hands back shows no keyboard edge. */
+	bool bPointerLeads = true;
+	/** How much of the snowfall shows: it falls only where the scene has snow. */
+	float SnowLight = 0.0f;
+	/** The scene still shows the character before the one selected, and the screen says so. */
+	bool bSceneOnTheWay = false;
+	/** A refresh waits for the old screen's interface to leave (IsChangingStage). */
+	bool bRefreshHeld = false;
+	/** How long the way into the world has taken so far, over the scene. */
+	float EnteringSeconds = 0.0f;
+	float LastFigurePointer = 0.0f;
+	/** The appearance choice last made was a piece of clothing (FrameCreationField). */
+	bool bCreationShowsClothing = false;
+	/** What the gender strip was last labelled: it is relabelled only on a change, as a rebuild drops its focus. */
+	FText CreationGenderLabels;
+	/** The look records' revision the rows were last filled from. */
+	uint32 PresentedLookRevision = 0;
 	FString LastNarratedStatus;
 	bool bPreviewDragging = false;
 	bool bPreviewPanning = false;

@@ -11,6 +11,7 @@
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/Object.h"
+#include "UObject/ObjectKey.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/WeakObjectPtr.h"
 #include "AcDungeonDressing.generated.h"
@@ -21,6 +22,7 @@ class UMaterialInterface;
 class UStaticMesh;
 class UStaticMeshComponent;
 class UAcDungeonGenerationService;
+class FAcDungeonBlockSource;
 struct FAcEnvCell;
 struct FAcEnvCellRegion;
 struct FProcMeshSection;
@@ -59,9 +61,13 @@ public:
 	/**
 	 * Game thread, each streamer tick after cells retire: the generated families re-host what rode a retired cell.
 	 * About once a second they also release the blocks no cell has used for a while (ReleaseUnused, #8590): a block
-	 * is in use while any of its cells is wanted (DesiredEnvCells, this tick's), building or built.
+	 * is in use while any of its cells is wanted (DesiredEnvCells, this tick's), building or built. The Drudge hall,
+	 * moss and sanctuary meshes no shell has worn for a long while go the same way (ReleaseUnworn, #9608).
 	 */
 	void Maintain(const TSet<uint32>& DesiredEnvCells);
+
+	/** Game thread, each streamer tick: the generated families put up what their workers finished (FinishBuilt). */
+	void FinishBuilt(const FVector& PlayerLocation, bool bCovered);
 
 	/** Game thread, idempotent: start generating the landblock's dressing. */
 	void Prefetch(uint32 LandblockWord);
@@ -117,6 +123,10 @@ private:
 	void LoadRecipeKits();
 	/** Maintain's release pass, at most once a second. */
 	void ReleaseUnused(const TSet<uint32>& DesiredEnvCells);
+	/** Shell now wears one of the per-shape meshes below; null as the mesh is made. */
+	void NoteWorn(UStaticMesh& Mesh, UStaticMeshComponent* Shell);
+	/** Drop the per-shape meshes no shell has worn for UnwornMeshSeconds; how many went. */
+	int32 ReleaseUnworn(double Now);
 	/** A recipe's ceiling pieces on each complete ceiling region drawn with its CeilingSurfaces. */
 	void DressCeilings(UStaticMeshComponent& Shell, const FAcEnvCell& Cell, const TMap<FName, int32>& Slots);
 	void DressSanctuary(UStaticMeshComponent& Shell, const FAcEnvCell& Cell, const TMap<FName, int32>& Slots);
@@ -131,6 +141,8 @@ private:
 	 */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UAcDungeonGenerationService>> GeneratedFamilies;
+	/** The landblock those families last asked about, held until the next Maintain. */
+	TSharedPtr<FAcDungeonBlockSource> FamilyBlocks;
 #if WITH_EDITOR
 	/** A saved or unsaved edit to a recipe asset: reload its family on the next Maintain (one rebuild per tick). */
 	void OnRecipeEdited(UObject* Object, struct FPropertyChangedEvent& Event);
@@ -148,6 +160,13 @@ private:
 	/** When ReleaseUnused next looks at the generated blocks. */
 	double NextReleaseCheck = 0.0;
 	uint32 RegionGeneration = 0;
+	/** Who wears each mesh of SanctuaryMeshes, MossMeshes and DrudgeHallMeshes, and when one last did. */
+	struct FWornMesh
+	{
+		TArray<TWeakObjectPtr<UStaticMeshComponent>> Shells;
+		double LastWornSeconds = 0.0;
+	};
+	TMap<TObjectKey<UStaticMesh>, FWornMesh> WornMeshes;
 	UPROPERTY(Transient)
 	TMap<uint64, TObjectPtr<UStaticMesh>> SanctuaryMeshes;
 	UPROPERTY(Transient)

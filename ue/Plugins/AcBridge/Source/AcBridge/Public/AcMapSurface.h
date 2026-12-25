@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/Widget.h"
+#include "Misc/Optional.h"
 
 #include "AcMapSurface.generated.h"
 
@@ -31,6 +32,16 @@ public:
 	UMattekarMapSubsystem* GetMapSubsystem() const;
 	UAcMapModel* GetMapModel() const;
 	void ResetPointerGesture();
+	/** Moves the map Way under its middle, in absolute pixels (X right, Y down), and stops following the player. */
+	void MoveView(const FVector2D& Way);
+	/** How far from its middle the location or marker lies that FAcGamepadView::FFindPlace asks for. */
+	TOptional<FVector2D> FindPlace(const FVector2D& Way, double Least, const FVector2D& Within) const;
+	/** How far from it the location or marker of that id is drawn, while it is near. */
+	TOptional<FVector2D> FindKept(const FString& Id) const;
+	/** The player's arrow is drawn in its middle, or almost. */
+	bool IsPlayerInMiddle() const;
+	/** On its way to another zoom or place. */
+	bool IsViewMoving() const;
 	/**
 	 * A right-click here: the window opens its context menu for the spot and what is under it; with nobody bound,
 	 * a gold pin named "Marker" is placed on the spot.
@@ -52,6 +63,13 @@ protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 
 private:
+	/** The view as it is drawn, on its way to the model's or there; false with nothing drawn. */
+	bool GetShownView(FVector2D& OutCenter, double& OutZoom) const;
+	/** Each location and marker drawn within Within of the middle, in absolute pixels, and how far off it is. */
+	void ForEachPlace(const FVector2D& Within, TFunctionRef<void(const FMattekarMapPoiFeature&, const FVector2D& Off)> Visit) const;
+	/** The view moves under a pointer that stays: what comes under it is hovered. */
+	void ReleaseHover();
+
 	TSharedPtr<SAcMapSurface> MapSlate;
 	UPROPERTY(Transient)
 	TObjectPtr<UMattekarMapSubsystem> MapSubsystem = nullptr;

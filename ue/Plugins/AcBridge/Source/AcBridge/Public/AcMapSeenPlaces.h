@@ -1,6 +1,8 @@
 #pragma once
 
+#include "AcBackgroundSave.h"
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
 #include "Math/Vector2D.h"
 
@@ -50,17 +52,26 @@ public:
 	void LoadFromPath(uint32 PlayerIid, const FString& Path, FString& OutDiagnostic);
 	void Reset();
 
-	/** Records a sighting; true when what the map draws changed (a new place, a move, a name or destination learned). */
-	bool Observe(const FAcSeenPlace& Sighting);
+	/**
+	 * Records a sighting; true when what the map draws changed (a new place, a move, a name or destination learned).
+	 * SeenTogether is every sighting of the same moment: two of one kind and name a few metres apart share one place, which
+	 * stays with the one standing at it instead of moving to and fro between them, a save each time (#9436).
+	 */
+	bool Observe(const FAcSeenPlace& Sighting, TConstArrayView<FAcSeenPlace> SeenTogether = {});
 	/** Forgets every place; true when there were any. */
 	bool ForgetAll();
-	/** Writes the places when they changed since the last save. */
+	/** Writes the places when they changed since the last save, after waiting for a write still running. */
 	bool SaveIfDirty(FString& OutDiagnostic);
+	/**
+	 * Starts writing the places on a worker when they changed since the last save. They stay dirty until that write
+	 * succeeded, which the next save of either kind finds out; one still running is left to finish first.
+	 */
+	void SaveInBackground(FString& OutDiagnostic);
 
 	const TArray<FAcSeenPlace>& GetPlaces() const { return Places; }
 	uint32 GetPlayerIid() const { return PlayerIid; }
 	bool IsLoaded() const { return PlayerIid != 0u; }
-	bool IsDirty() const { return bDirty; }
+	bool IsDirty() const { return bDirty || BackgroundSave.IsPending(); }
 	bool IsWritable() const { return bWritable; }
 
 	static FString Encode(uint32 PlayerIid, const TArray<FAcSeenPlace>& Places);
@@ -70,6 +81,10 @@ public:
 	static const TCHAR* KindKey(EAcSeenPlaceKind Kind);
 
 private:
+	/** Takes the result of a write on a worker; the places are dirty again when it failed. */
+	void FinishBackgroundSave(bool bWait, FString& OutDiagnostic);
+
+	FAcBackgroundSave BackgroundSave;
 	TArray<FAcSeenPlace> Places;
 	FString StorePath;
 	uint32 PlayerIid = 0;

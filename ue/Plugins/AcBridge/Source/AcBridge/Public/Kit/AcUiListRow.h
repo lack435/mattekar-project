@@ -157,6 +157,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Mattekar|Kit|List Row")
 	FAcUiPayload GetPayload() const { return Payload; }
 
+	/** Whether a double click on the row does something of its own (its window listens for one). */
+	bool TakesDoubleClick() const;
+
 	/** The row's tooltip, on the shared Mattekar tooltip surface; empty clears it. */
 	UFUNCTION(BlueprintCallable, Category = "Mattekar|Kit|List Row")
 	void SetRowTooltip(const FText& Text);
@@ -197,6 +200,28 @@ public:
 	 */
 	void SetStackPrimaryColumn(bool bStack);
 	bool IsPrimaryColumnStacked() const { return bStackPrimaryColumn; }
+
+	/** Draws no plate at rest, for a long list on a panel of its own; the pointer and a selection still draw theirs. */
+	void SetFlat(bool bInFlat);
+
+	/**
+	 * For a list on a panel over a scene (#9476): no plate at rest, a soft wash for the pointer and the choice, a horn
+	 * edge for the choice. HeadlineSize: a stacked first column (SetStackPrimaryColumn) in the identity face at this
+	 * size; 0 leaves it as it is. High Contrast and the other themes keep their plates. C++ only.
+	 */
+	void SetQuiet(bool bInQuiet, int32 InHeadlineSize = 0);
+
+	/**
+	 * The row takes the keyboard, on a shell surface only (a window's row never does), as UAcUiButton::SetShellFocusable.
+	 * It draws a focus edge for a gamepad only: a shell selects the row it focuses, so the plate shows the keyboard.
+	 * Build time only. C++ only.
+	 */
+	void SetShellFocusable(bool bInShellFocusable);
+	/** The same only while a gamepad may play (ac.Gamepad): a list the keyboard steps without focusing its rows. C++ only. */
+	void SetPadFocusable(bool bInPadFocusable);
+
+	/** The size its cells' text is set at, before Text Scale; 0, the default, is the HUD's body size. */
+	void SetTextSize(int32 InTextSize);
 
 	/**
 	 * A column header for rows of these columns, constructed in Tree under Name (MagicSpellHeader):
@@ -342,4 +367,10 @@ private:
 	bool bHeader = false;
 	bool bSkinDrawn = false;
 	bool bStackPrimaryColumn = false;
+	bool bFlat = false;
+	bool bQuiet = false;
+	int32 HeadlineSize = 0;
+	bool bPadFocusable = false;
+	/** SetTextSize. */
+	int32 TextSize = 0;
 };

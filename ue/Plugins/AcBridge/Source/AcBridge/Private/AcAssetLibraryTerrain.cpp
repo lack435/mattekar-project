@@ -13,38 +13,41 @@
 #include "Engine/Texture2DArray.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/FileHelper.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "TextureResource.h"
 #include "UObject/Package.h"
 
-static UTexture2DArray* LoadCooklessTerrainArray()
+CSV_DEFINE_CATEGORY(AcTerrainArray, true);
+
+// Any thread: the Classic array's texels and the mips built from them, ready to upload. Null with OutError when the
+// file cannot be used.
+static TUniquePtr<FTexturePlatformData> ReadClassicTerrainArray(const FString& Path, FString& OutError)
 {
-	const FString Path = AcUtil::AcLooseArtifactPath(TEXT("runtime-terrain-array.acta"));
 	TArray<uint8> Bytes;
 	if (Path.IsEmpty() || !FFileHelper::LoadFileToArray(Bytes, *Path))
 	{
-		UE_LOG(LogAcAssets, Error, TEXT("cookless terrain array unavailable: %s"), *Path);
+		OutError = TEXT("unavailable");
 		return nullptr;
 	}
 	AcAssetLibraryPrivate::FRuntimeTerrainArrayHeader Header;
 	if (!AcAssetLibraryPrivate::ParseRuntimeTerrainArrayHeader(Bytes, Header) ||
 		Header.Version != 1)
 	{
-		UE_LOG(LogAcAssets, Error, TEXT("cookless terrain array malformed: %s"), *Path);
+		OutError = TEXT("malformed");
 		return nullptr;
 	}
-	UTexture2DArray* Array = UTexture2DArray::CreateTransient(
-		static_cast<int32>(Header.Width), static_cast<int32>(Header.Height),
-		static_cast<int32>(Header.Slices),
-		PF_B8G8R8A8, TEXT("AcRuntimeTerrainArray"));
-	if (Array == nullptr || Array->GetPlatformData() == nullptr ||
-		Array->GetPlatformData()->Mips.IsEmpty())
-	{
-		return nullptr;
-	}
-	void* Dest = Array->GetPlatformData()->Mips[0].BulkData.Lock(LOCK_READ_WRITE);
-	const uint8* BasePixels = Bytes.GetData() + 24;
-	FMemory::Memcpy(Dest, BasePixels, static_cast<SIZE_T>(Header.PixelBytes));
-	Array->GetPlatformData()->Mips[0].BulkData.Unlock();
+	TUniquePtr<FTexturePlatformData> Data = MakeUnique<FTexturePlatformData>();
+	Data->SizeX = static_cast<int32>(Header.Width);
+	Data->SizeY = static_cast<int32>(Header.Height);
+	Data->SetNumSlices(static_cast<int32>(Header.Slices));
+	Data->PixelFormat = PF_B8G8R8A8;
+	FTexture2DMipMap* Top = new FTexture2DMipMap(Data->SizeX, Data->SizeY, static_cast<int32>(Header.Slices));
+	Data->Mips.Add(Top);
+	const uint8* BasePixels = Bytes.GetData() + Header.HeaderBytes;
+	Top->BulkData.Lock(LOCK_READ_WRITE);
+	FMemory::Memcpy(Top->BulkData.Realloc(static_cast<int64>(Header.PixelBytes)), BasePixels,
+		static_cast<SIZE_T>(Header.PixelBytes));
+	Top->BulkData.Unlock();
 
 	// The imported array had generated mips. Build the same simple box-filter chain once at
 	// startup so a 512px loose slice does not shimmer across the broad terrain view.
@@ -116,7 +119,7 @@ static UTexture2DArray* LoadCooklessTerrainArray()
 		}
 		FTexture2DMipMap* Mip = new FTexture2DMipMap(
 			MipWidth, MipHeight, static_cast<int32>(Header.Slices));
-		Array->GetPlatformData()->Mips.Add(Mip);
+		Data->Mips.Add(Mip);
 		Mip->BulkData.Lock(LOCK_READ_WRITE);
 		void* MipDest = Mip->BulkData.Realloc(MipPixels.Num());
 		FMemory::Memcpy(MipDest, MipPixels.GetData(), MipPixels.Num());
@@ -126,14 +129,35 @@ static UTexture2DArray* LoadCooklessTerrainArray()
 		PreviousOwned = MoveTemp(MipPixels);
 		PreviousPixels = PreviousOwned.GetData();
 	}
+	FAcRuntimeTexture::FreeMipsOnUpload(*Data);
+	return Data;
+}
+
+// Game thread: the texture over what ReadClassicTerrainArray read, uploading it.
+static UTexture2DArray* CreateClassicTerrainArray(TUniquePtr<FTexturePlatformData>&& Data)
+{
+	CSV_SCOPED_TIMING_STAT(AcTerrainArray, CreateClassic);
+	const int32 Width = Data->SizeX;
+	const int32 Height = Data->SizeY;
+	const int32 Slices = Data->GetNumSlices();
+	const int32 MipCount = Data->Mips.Num();
+	UTexture2DArray* Array = NewObject<UTexture2DArray>(GetTransientPackage(),
+		MakeUniqueObjectName(GetTransientPackage(), UTexture2DArray::StaticClass(), TEXT("AcRuntimeTerrainArray")),
+		RF_Transient);
+	Array->SetPlatformData(Data.Release());
+	Array->bNotOfflineProcessed = true;
 	Array->SRGB = true;
 	Array->NeverStream = true;
 	Array->Filter = TF_Default; // Honor the world's anisotropic texture-group sampler.
-	FAcRuntimeTexture::FreeMipsOnUpload(*Array->GetPlatformData());
 	Array->UpdateResource();
-	UE_LOG(LogAcAssets, Display, TEXT("loaded cookless terrain array: %ux%u x %u, %d mips"),
-		Header.Width, Header.Height, Header.Slices, Array->GetPlatformData()->Mips.Num());
+	UE_LOG(LogAcAssets, Display, TEXT("loaded cookless terrain array: %dx%d x %d, %d mips"),
+		Width, Height, Slices, MipCount);
 	return Array;
+}
+
+static FString FindClassicTerrainArrayPath()
+{
+	return AcUtil::AcLooseArtifactPath(TEXT("runtime-terrain-array.acta"));
 }
 
 void UAcAssetLibrary::LoadTerrainSplatManifest()
@@ -142,7 +166,15 @@ void UAcAssetLibrary::LoadTerrainSplatManifest()
 		TerrainRepeatCentimeters);
 	// The Classic terrain array is always the runtime-built one: the authored splat manifest carries
 	// no imported Classic array (DAT-derived Classic world art is runtime-only for every session kind).
-	ClassicSplatArray = LoadCooklessTerrainArray();
+	// Read on the game thread: the first ground needs an array, and the Restored one, where it is used, comes later.
+	const FString Path = FindClassicTerrainArrayPath();
+	FString Error;
+	TUniquePtr<FTexturePlatformData> Data = ReadClassicTerrainArray(Path, Error);
+	ClassicSplatArray = Data ? CreateClassicTerrainArray(MoveTemp(Data)) : nullptr;
+	if (!ClassicSplatArray)
+	{
+		UE_LOG(LogAcAssets, Error, TEXT("cookless terrain array %s: %s"), *Error, *Path);
+	}
 	SplatArray = ClassicSplatArray;
 }
 
@@ -162,7 +194,14 @@ void UAcAssetLibrary::ApplyWorldArtRenditionToTerrain(
 	{
 		StartRestoredTerrainArrayLoad();
 	}
-	const bool bRestored = AcAssetLibraryPrivate::SelectTerrainArrayRendition(
+	// The Classic array is let go while the Restored one draws. Back on Classic the ground keeps the Restored array until
+	// PollClassicTerrainArray has read the other again.
+	const bool bWaitsForClassic = !bWantsRestored && !ClassicSplatArray && RestoredSplatArray;
+	if (bWaitsForClassic)
+	{
+		StartClassicTerrainArrayRead(FindClassicTerrainArrayPath());
+	}
+	const bool bRestored = bWaitsForClassic || AcAssetLibraryPrivate::SelectTerrainArrayRendition(
 		Effective, RestoredSplatArray != nullptr) == EMattekarRenditionChoiceV1::Restored;
 	UTexture* Desired = bRestored ? RestoredSplatArray.Get() : ClassicSplatArray.Get();
 	const uint8 DesiredRendition = bRestored
@@ -174,6 +213,10 @@ void UAcAssetLibrary::ApplyWorldArtRenditionToTerrain(
 		return; // idempotent: already applied (an unrelated family's transition is a no-op here)
 	}
 	SplatArray = Desired;
+	if (bRestored && bWantsRestored)
+	{
+		ClassicSplatArray = nullptr;   // 44 MB of video memory nothing draws (#9608)
+	}
 	AppliedTerrainRendition = DesiredRendition;
 	RequestedTerrainRendition = WorldArtRequested;
 	// Name all three: the array alone misled a packaged-player investigation (issue #1542) into
@@ -199,7 +242,49 @@ void UAcAssetLibrary::ApplyWorldArtRenditionToTerrain(
 			: TEXT(""));
 	// The world streamer (subscribed) rebinds TerrainArray on already-resident per-landblock terrain
 	// MIDs and the shared region MID; blocks streamed after this read SplatArray at spawn (655).
+	CSV_SCOPED_TIMING_STAT(AcTerrainArray, ApplyToGround);
 	OnTerrainSplatArrayChanged.Broadcast();
+}
+
+void UAcAssetLibrary::StartClassicTerrainArrayRead(const FString& Path)
+{
+	if (ClassicTerrainArrayLoad.IsValid() || bClassicTerrainArrayFailed)
+	{
+		return;
+	}
+	ClassicTerrainArrayLoad = MakeShared<FAcClassicTerrainArrayLoad>();
+	ClassicTerrainArrayLoad->Path = Path;
+	ClassicTerrainArrayLoad->Result = Async(EAsyncExecution::ThreadPool, [Path]()
+	{
+		FAcClassicTerrainArrayLoad::FPayload Payload;
+		Payload.Data = ReadClassicTerrainArray(Path, Payload.Error);
+		return Payload;
+	});
+}
+
+void UAcAssetLibrary::PollClassicTerrainArray()
+{
+	// While hibernated the result waits: uploading it would take back the memory hibernation freed.
+	if (bWorldPresentationHibernated || !ClassicTerrainArrayLoad.IsValid() || !ClassicTerrainArrayLoad->Result.IsReady())
+	{
+		return;
+	}
+	const FString Path = ClassicTerrainArrayLoad->Path;
+	FAcClassicTerrainArrayLoad::FPayload Payload = ClassicTerrainArrayLoad->Result.Consume();
+	ClassicTerrainArrayLoad.Reset();
+	if (!Payload.Data)
+	{
+		bClassicTerrainArrayFailed = true;
+		UE_LOG(LogAcAssets, Error, TEXT("Classic terrain array %s: %s; the ground keeps the Restored one"),
+			*Payload.Error, *Path);
+		return;
+	}
+	if (static_cast<EMattekarRenditionChoiceV1>(CommittedWorldArtEffective) != EMattekarRenditionChoiceV1::Classic)
+	{
+		return;   // switched back meanwhile
+	}
+	ClassicSplatArray = CreateClassicTerrainArray(MoveTemp(Payload.Data));
+	ApplyWorldArtRenditionToTerrain(CommittedWorldArtEffective, RequestedTerrainRendition);
 }
 
 void UAcAssetLibrary::StartRestoredTerrainArrayLoad()

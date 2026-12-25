@@ -10,8 +10,13 @@ namespace AcHudVisibility
 	/** Keep panels drawn but noninteractive during retail-frame entry; collapse at the cut or when ShowHUD is off. */
 	EVisibility FromPresentation(bool bHasHud, bool bShowHud, EAcLegacyViewMode Mode);
 
-	/** Read ShowHUD and the view's native presentation mode. */
-	EVisibility ForWorld(UWorld* World);
+	/** Read ShowHUD, the view's native presentation mode and, for a panel that comes in with the world, GetShare. */
+	EVisibility ForWorld(UWorld* World, bool bComesInWithWorld = true);
+
+	/** How much of the HUD shows, 0 to 1: it comes in with the world a character enters (UAcTeleportGate::GetHudShare). */
+	float GetShare(const UWorld* World);
+	/** The same for the plugins' drawing (UAcTeleportGate::GetPluginShare). */
+	float GetPluginShare(const UWorld* World);
 
 	/** Combine a widget's own visibility with presentation for input and layout decisions. */
 	bool IsEffectivelyVisible(bool bWidgetVisible, bool bHasHud, bool bShowHud,

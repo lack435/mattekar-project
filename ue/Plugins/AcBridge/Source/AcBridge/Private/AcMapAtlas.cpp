@@ -33,7 +33,7 @@ static constexpr float GRoseMinimumHeight = 315.0f;
 static constexpr double GSymbolTipShare = 0.44;
 
 /** Each EAcMapAtlasArt's texture. */
-static const TCHAR* GArtPaths[] = {
+static const TCHAR* const GArtPaths[] = {
 	TEXT("/Game/Mattekar/UI/MapVellum/T_MapVellum_Fibre.T_MapVellum_Fibre"),
 	TEXT("/Game/Mattekar/UI/MapVellum/T_MapVellum_Edge.T_MapVellum_Edge"),
 	TEXT("/Game/Mattekar/UI/MapOrnaments/T_MapOrnament_RoseInk.T_MapOrnament_RoseInk"),
@@ -89,6 +89,11 @@ static EAcMapAtlasArt SymbolFor(const FString& IconKey)
 static FLinearColor PageGround(float Opacity)
 {
 	return AcTextStyle::Color(AcTextStyle::EAcPaletteRole::DocumentGround, Opacity);
+}
+
+TConstArrayView<const TCHAR*> AcMapAtlas::GetArtPaths()
+{
+	return GArtPaths;
 }
 
 void AcMapAtlas::LoadArt(FArt& OutArt)

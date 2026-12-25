@@ -385,7 +385,7 @@ public class AcBridge : ModuleRules
 		// Promoted worn garments and pieces (ADR 0056 section 7) stage the same way, from their home in
 		// SourceArt/Mattekar/Worn (fetched by tools/garments/fetch_payloads.py, ADR 0052) into
 		// Content/Mattekar/WornPayloads, which UAcWornGarments reads. The allowlist mirrors
-		// tools/garments/payload_store.py FILES: a garment's meshes, palette.json, widths.json and maps (with
+		// tools/garments/payload_store.py FILES: a garment's meshes, palette.json, widths.json, male.json and maps (with
 		// the region mask), a piece's maps per level.
 		string WornSource = Path.GetFullPath(Path.Combine(ModuleDirectory,
 			"..", "..", "..", "..", "SourceArt", "Mattekar", "Worn"));
@@ -420,7 +420,8 @@ public class AcBridge : ModuleRules
 					throw new BuildException("Invalid worn payload directory: " + Directory);
 				if (!WornDirectories.Add(Directory))
 					continue;
-				List<string> WornFiles = new List<string> { "mesh.json", "palette.json", "widths.json", "lod1/mesh.json" };
+				List<string> WornFiles = new List<string> { "mesh.json", "palette.json", "widths.json", "male.json",
+					"lod1/mesh.json" };
 				foreach (string Level in new string[] { "", "lod1/" })
 				{
 					if (System.IO.File.Exists(Path.Combine(WornSource, Directory, Level + "textures.json")))

@@ -381,9 +381,9 @@ namespace AcCore
 		const auto Found = ClothingPaletteTemplates.find(Style.ClothingTableId);
 		if (Found != ClothingPaletteTemplates.end())
 		{
-			for (const uint32_t Color : Gender.ClothingColors)
+			for (const uint32_t Color : Found->second)
 			{
-				if (std::find(Found->second.begin(), Found->second.end(), Color) != Found->second.end())
+				if (std::find(Gender.ClothingColors.begin(), Gender.ClothingColors.end(), Color) != Gender.ClothingColors.end())
 				{
 					Offered.push_back(Color);
 				}

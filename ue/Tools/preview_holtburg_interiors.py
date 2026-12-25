@@ -87,17 +87,11 @@ def build_material(path,kind):
     color.set_editor_property('output_type',unreal.CustomMaterialOutputType.CMOT_FLOAT3)
     color.set_editor_property('inputs',inputs)
     for name,source in bindings.items(): link(source,color,name)
-    normal_path=Path(path).with_name('interior_normal.hlsl')
-    if normal_path.exists():
-        normal=node(unreal.MaterialExpressionCustom)
-        normal.set_editor_property('code',helper+normal_path.read_text(encoding='ascii'))
-        normal.set_editor_property('output_type',unreal.CustomMaterialOutputType.CMOT_FLOAT3)
-        normal.set_editor_property('inputs',inputs)
-        for name,source in bindings.items(): link(source,normal,name)
-        mel.connect_material_property(normal,'',unreal.MaterialProperty.MP_NORMAL)
-    else:
-        normal=node(unreal.MaterialExpressionConstant3Vector)
-        normal.set_editor_property('constant',unreal.LinearColor(0,0,1,0))
+    # The same body writes the relief it samples around the pixel. Two nodes would compile every
+    # surface twice, and the driver takes seconds for each copy on a cold cache (#9472).
+    relief=unreal.CustomOutput(); relief.set_editor_property('output_name','Normal')
+    relief.set_editor_property('output_type',unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+    color.set_editor_property('additional_outputs',[relief])
     # Retail smooths normals across architectural corners. Facing those interpolated
     # normals toward the camera flips patches inside a flat face (moving dark ovals).
     # Build an architectural face/UV basis from geometry, then apply authored relief.
@@ -122,7 +116,8 @@ float3 B=normalize(cross(G,T));
 B*=dot(B,V)<0 ? -1 : 1;
 return normalize(T*N.x+B*N.y+G*N.z);
 ''')
-    for name,source in (('N',normal),('P',local),('UV',uv),('C',camera)):
+    if not mel.connect_material_expressions(color,'Normal',facing,'N'): raise RuntimeError('Normal')
+    for name,source in (('P',local),('UV',uv),('C',camera)):
         link(source,facing,name)
     mel.connect_material_property(facing,'',unreal.MaterialProperty.MP_NORMAL)
     mat.set_editor_property('tangent_space_normal',False)

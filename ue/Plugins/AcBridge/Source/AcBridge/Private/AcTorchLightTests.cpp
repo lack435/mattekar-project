@@ -144,6 +144,30 @@ bool FAcTorchLightLifecycleTest::RunTest(const FString&)
 	Fire->DestroyComponent(); Service->UpdateSpawnedLights();
 	TestEqual(TEXT("teardown restores brightness"), Light->Intensity, OriginalIntensity);
 	TestTrue(TEXT("teardown restores colour"), Light->GetLightColor().Equals(OriginalColour));
+
+	// The owner's parts and placement are kept while nothing changes (#9386): a change is still seen on the next update.
+	for (int32 Tick = 0; Tick < 5; ++Tick) { Service->UpdateSpawnedLights(); }
+	UAcFireComponent* Later = NewObject<UAcFireComponent>(Actor);
+	Actor->AddInstanceComponent(Later); Later->SetupAttachment(Light); Later->RegisterComponent();
+	Later->bLit = true; Service->UpdateSpawnedLights();
+	TestEqual(TEXT("a fire that joins a settled owner reaches its light"), Light->Intensity, WarmIntensity);
+	Later->DestroyComponent(); Service->UpdateSpawnedLights();
+	TestEqual(TEXT("and leaves it when it goes"), Light->Intensity, OriginalIntensity);
+
+	FAcConsoleVariableOverride VirtualShadows;
+	FAcConsoleVariableOverride RoomShadow;
+	ON_SCOPE_EXIT { VirtualShadows.Restore(); RoomShadow.Restore(); };
+	VirtualShadows.Apply(TEXT("r.Shadow.Virtual.Enable"), TEXT("1"));
+	RoomShadow.Apply(TEXT("ac.LightRoomShadowResolutionScale"), TEXT("8"));
+	Actor->Tags.Add(TEXT("MattekarPlacement"));
+	TGuardValue<bool> Production(GIsAutomationTesting, false);
+	for (const bool bOutdoor : {false, true, false, true})
+	{
+		UAcSetupLightService::SetOutdoorPlacement(*Actor, bOutdoor);
+		Service->UpdateSpawnedLights();
+		TestEqual(TEXT("an owner that crosses a doorway has its light's shadow scale on the next update"),
+			Light->ShadowResolutionScale, bOutdoor ? 1.0f : 8.0f);
+	}
 	return true;
 }
 #endif

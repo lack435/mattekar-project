@@ -129,6 +129,8 @@ struct FAcMusicDiagnostics
 	int32 LoadedSamples = 0;
 	int32 SampleVoices = 0;
 	uint64 MissingSamples = 0;
+	// The missing samples that were notes faded out early, because the disk was too slow for them (#9629).
+	uint64 LateStreams = 0;
 	EAcMusicPhrase Phrase = EAcMusicPhrase::Passage;
 	// Zero-based position within this phrase, with the current bar included in remaining.
 	int32 PhraseBar = 0;

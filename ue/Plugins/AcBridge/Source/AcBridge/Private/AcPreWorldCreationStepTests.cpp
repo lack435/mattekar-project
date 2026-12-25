@@ -53,6 +53,8 @@ bool FAcPreWorldCreationStepTest::RunTest(const FString& Parameters)
 		// A base option free to train (retail's Run, Jump, Loyalty): locked at trained wherever it is trained.
 		MakeStepOption(AC_PREWORLD_CREATION_OPTION_SKILL, 2u, 0u, 0u, 0u, 4)};
 	Catalog.Options[8].Value0 = 4;
+	// A clothing style says how many colours it has.
+	Catalog.Options[4].Value0 = 2;
 	AcPreWorldCreationProposal Echo{};
 	Echo.heritage_key = 1u;
 	Echo.gender_key = 1u;

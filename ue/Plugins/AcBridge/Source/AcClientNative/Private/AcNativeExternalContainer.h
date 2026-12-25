@@ -21,7 +21,7 @@ public:
 	void ExpireOpen(double Now);
 	/**
 	 * #6481: the player walked out of the open container's range: the window closes here, as retail's does. True
-	 * when the closing Use still has to go; false when the player's own close already sent it.
+	 * when the server still has to hear of it; false when the player's own close already told it.
 	 */
 	bool CloseForRange()
 	{

@@ -1,0 +1,71 @@
+#pragma once
+
+#include "AcDomain.h"
+#include "AcGamepadFocus.h"
+#include "Math/Box2D.h"
+#include "Math/Vector2D.h"
+#include "Misc/Optional.h"
+#include "UObject/WeakObjectPtr.h"
+
+#include "AcGamepadCursorDomain.generated.h"
+
+class SAcGamepadCursor;
+class SViewport;
+class UAcActionBarDomain;
+class UAcBridgeSubsystem;
+class UAcHudPanel;
+class UGameViewportClient;
+
+/**
+ * #9506: runs what a gamepad moves in the windows (the mark, FAcGamepadFocus, and the free cursor, FAcGamepadCursor,
+ * both the input source's) and draws it. They come and go with the windows the window manager has open. Nothing exists
+ * while ac.Gamepad is off.
+ */
+UCLASS()
+class ACBRIDGE_API UAcGamepadCursorDomain final : public UAcDomain
+{
+	GENERATED_BODY()
+
+public:
+	virtual void Initialize(UAcBridgeSubsystem& Owner) override;
+	virtual void Deinitialize() override;
+	virtual void TickDomain(const FAcFrameContextV2& Ctx, float Dt) override;
+	virtual void OnBridgeLost() override;
+
+private:
+	/** The window the tab buttons act on: the one under the cursor, else the top one. */
+	static const UAcHudPanel* FindWindow(TConstArrayView<UAcHudPanel*> Stack, const FVector2D& Position);
+	static FAcGamepadFocus::FScene FindScene(UWorld& World);
+	/** The free cursor's frame: with its window as that opens, and by the stick. */
+	void MoveCursor(TConstArrayView<UAcHudPanel*> Stack, const FBox2D& View, float DeltaSeconds);
+	/** What just came has no final place yet for the mark or the free cursor to go to. */
+	bool IsAwaitingPlace(const FAcGamepadFocus& Focus) const;
+	void DescribeCursorButtons(const UAcHudPanel* Window, TArray<FAcGamepadHint>& Out) const;
+	/** Tells the marked window which of its panes the mark is in, and the last one that it left. */
+	void FollowPane(TConstArrayView<UAcHudPanel*> Stack);
+	void Show(TConstArrayView<UAcHudPanel*> Stack, float DeltaSeconds);
+	/** Which buttons answer the question that shows while the pad plays the game; none with none. */
+	void DescribeQuestionButtons(TArray<FAcGamepadHint>& Out) const;
+	void PlaceOverlay(UGameViewportClient& Viewport);
+	void Hide();
+	void RemoveOverlay();
+	void Close();
+
+	UPROPERTY(Transient) TObjectPtr<UAcBridgeSubsystem> Subsystem = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcActionBarDomain> ActionBar = nullptr;
+
+	TWeakObjectPtr<UGameViewportClient> OverlayViewport;
+	TSharedPtr<SAcGamepadCursor> Overlay;
+	/** The top window the cursor was last put on, where it lay last frame, where that put the cursor, and until when
+	 * the cursor goes with it. */
+	TWeakObjectPtr<const UAcHudPanel> TopWindow;
+	FBox2D TopWindowRect{ForceInit};
+	bool bWasOn = false;
+	/** The player took the pad from the game to answer a question: it goes back after. */
+	bool bCameForQuestion = false;
+	TOptional<FVector2D> PlacedAt;
+	double FollowsWindowUntil = 0.0;
+	double ShowsCursorFrom = 0.0;
+	TWeakObjectPtr<UAcHudPanel> PaneWindow;
+	int32 Pane = INDEX_NONE;
+};

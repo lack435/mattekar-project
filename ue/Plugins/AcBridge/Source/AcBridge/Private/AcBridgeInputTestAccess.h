@@ -54,6 +54,60 @@ struct FAcBridgeInputTestAccess
 		Input.OnCatalogTriggered(FInputActionValue(Notches), BindingIndex);
 	}
 
+	/** A stick on one of the gamepad's stick actions, as RebuildMappings binds it: its binding index. */
+	static int32 AddStickBinding(UAcBridgeInput& Input, FName ActionId, const FKey& Key)
+	{
+		const int32 Index = AddBinding(Input, ActionId, Key);
+		Input.RuntimeBindings[Index].ValueType = EAcInputValueType::Axis2D;
+		return Index;
+	}
+
+	/** Enhanced Input's Triggered for a stick, which it sends every frame the stick is off center. */
+	static void PushStick(UAcBridgeInput& Input, int32 BindingIndex, const FVector2D& Value)
+	{
+		Input.OnCatalogTriggered(FInputActionValue(Value), BindingIndex);
+	}
+
+	/** Enhanced Input's Triggered for an analog trigger. */
+	static void PushTrigger(UAcBridgeInput& Input, int32 BindingIndex, float Value)
+	{
+		Input.RuntimeBindings[BindingIndex].ValueType = EAcInputValueType::Axis1D;
+		Input.OnCatalogTriggered(FInputActionValue(Value), BindingIndex);
+	}
+
+	/** A tick's use of the two sticks. */
+	static TOptional<float> TickMoveStick(UAcBridgeInput& Input, uint32& InOutButtons, float DeltaSeconds)
+	{
+		return Input.ApplyMoveStick(InOutButtons, DeltaSeconds);
+	}
+	static void TickLookStick(UAcBridgeInput& Input, float DeltaSeconds)
+	{
+		Input.ApplyLookStick(DeltaSeconds);
+	}
+	/** A pad button on its way to the game: whether a held trigger's set took it. */
+	static bool PressForCross(UAcBridgeInput& Input, const FKey& Key, bool bRepeat, bool bGameHasPad)
+	{
+		return Input.HandleGamepadCrossPress(Key, bRepeat, bGameHasPad);
+	}
+	/** The same for the wheel of windows. */
+	static bool PressForWheel(UAcBridgeInput& Input, const FKey& Key, bool bRepeat = false)
+	{
+		return Input.HandleGamepadWheelPress(FKeyEvent(Key, FModifierKeysState(), 0, bRepeat, 0, 0));
+	}
+	/** The same for the window cursor. */
+	static bool PressForCursor(UAcBridgeInput& Input, const FKey& Key, bool bRepeat = false)
+	{
+		return Input.HandleGamepadCursorPress(Key, bRepeat);
+	}
+	static void FollowGamepadSwitch(UAcBridgeInput& Input)
+	{
+		Input.FollowGamepadSwitch();
+	}
+	static FAcInputDeviceTracker& DeviceTracker(UAcBridgeInput& Input)
+	{
+		return Input.DeviceTracker;
+	}
+
 	/** Enhanced Input's Started and Completed for a digital binding. */
 	static void Press(UAcBridgeInput& Input, int32 BindingIndex)
 	{
@@ -265,6 +319,11 @@ struct FAcBridgeInputTestAccess
 	static uint32 ReadOriginalViewMouseTurn(const UAcBridgeInput& Input, float& OutTurnSpeed)
 	{
 		return Input.GetOriginalViewMouseTurnButtons(OutTurnSpeed);
+	}
+
+	static bool HasWorldDrag(const UAcBridgeInput& Input)
+	{
+		return Input.OrbitGesture.IsHeld();
 	}
 
 	static void StartWorldDrag(UAcBridgeInput& Input, const FVector2D& Screen)

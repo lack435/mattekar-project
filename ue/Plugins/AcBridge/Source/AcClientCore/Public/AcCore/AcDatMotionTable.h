@@ -39,5 +39,5 @@ namespace AcCore
 	};
 
 	/** Decode a complete 0x09 DAT record. On failure OutTable is empty. */
-	bool DecodeDatMotionTable(const uint8_t* Bytes, size_t Size, FDatMotionTable& OutTable);
+	AC_CORE_API bool DecodeDatMotionTable(const uint8_t* Bytes, size_t Size, FDatMotionTable& OutTable);
 }

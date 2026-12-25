@@ -35,7 +35,7 @@ internal static partial class PreWorldArt
                 {
                     ["heritage_key"] = (int)heritageKey,
                     ["gender_key"] = genderKey,
-                    ["skin"] = colors.Set(sex.SkinPalSet, null, $"{where} skin"),
+                    ["skin"] = colors.SkinSet(sex, $"{where} skin"),
                     ["hair_colors"] = sex.HairColorList
                         .Select((set, index) => colors.Set(set, null, $"{where} hair color {index}"))
                         .ToList(),
@@ -123,32 +123,35 @@ internal static partial class PreWorldArt
 
     /// <summary>
     /// The representative colour of one palette: the sRGB mean of the entries the choice recolours
-    /// (Indices), as "RRGGBB". Null when none of the indices is inside the palette.
+    /// (Indices), as "RRGGBB", each counted by its Usage when given. Null when no index with a weight
+    /// is inside the palette.
     /// </summary>
-    internal static string? MeanColor(IReadOnlyList<uint> palette, IEnumerable<int> indices)
+    internal static string? MeanColor(IReadOnlyList<uint> palette, IEnumerable<int> indices,
+        IReadOnlyDictionary<int, double>? usage = null)
     {
-        long red = 0;
-        long green = 0;
-        long blue = 0;
-        var count = 0;
+        double red = 0;
+        double green = 0;
+        double blue = 0;
+        double total = 0;
         foreach (var index in indices)
         {
             if (index < 0 || index >= palette.Count)
             {
                 continue;
             }
+            var weight = usage is null ? 1 : usage.GetValueOrDefault(index);
             var argb = palette[index];
-            red += (argb >> 16) & 0xFF;
-            green += (argb >> 8) & 0xFF;
-            blue += argb & 0xFF;
-            ++count;
+            red += weight * ((argb >> 16) & 0xFF);
+            green += weight * ((argb >> 8) & 0xFF);
+            blue += weight * (argb & 0xFF);
+            total += weight;
         }
-        if (count == 0)
+        if (total <= 0)
         {
             return null;
         }
-        return $"{(int)Math.Round((double)red / count):X2}{(int)Math.Round((double)green / count):X2}" +
-            $"{(int)Math.Round((double)blue / count):X2}";
+        return $"{(int)Math.Round(red / total):X2}{(int)Math.Round(green / total):X2}" +
+            $"{(int)Math.Round(blue / total):X2}";
     }
 
     /// <summary>
@@ -177,7 +180,8 @@ internal static partial class PreWorldArt
     /// <summary>
     /// DAT-independent fixtures for the appearance colour rules: retail's per-style colour order (a
     /// table order that differs from ClothingColorsList, a colliding bucket kept in table order, an
-    /// unoffered template dropped), the varying-entry range and one stop colour.
+    /// unoffered template dropped), the varying-entry range, one stop colour, and a skin stop weighted
+    /// by what the front of the face shows.
     /// </summary>
     public static int AppearanceSelfTest()
     {
@@ -211,6 +215,14 @@ internal static partial class PreWorldArt
             VaryingEntries(new IReadOnlyList<uint>[] { dark }).Count == 0);
         Check("no entry in range gives no colour", MeanColor(dark, new[] { 9 }) is null);
 
+        // Entries 1 and 2 face the viewer, 2 covering nine times the area; the larger entry 3 faces away.
+        var head = TriangleMesh((1, -1), (3, -1), (5, 1));
+        var usage = FrontUsage(head, surface => new IndexedTexels(1, 1, new[] { surface + 1 }));
+        Check("only the front of the face weighs a skin entry", usage.Keys.Order().SequenceEqual(new[] { 1, 2 }));
+        Check("a skin stop weighs its entries by the area they show", MeanColor(light, varying, usage) == "3E4E5E");
+        Check("a face that shows no skin entry gives no colour",
+            MeanColor(light, varying, new Dictionary<int, double>()) is null);
+
         Console.WriteLine(
             failures == 0
                 ? "preworld appearance self-test: all cases passed"
@@ -232,11 +244,35 @@ internal static partial class PreWorldArt
         }
 
         /// <summary>
+        /// Register a gender's skin set, each stop the colour the front of its face shows most (issue #9498).
+        /// Genders that share a set keep the first one's face.
+        /// </summary>
+        public string SkinSet(DatCharGenSex sex, string where)
+        {
+            if (PaletteSets.ContainsKey($"0x{sex.SkinPalSet:X8}"))
+            {
+                return Set(sex.SkinPalSet, null, where);
+            }
+            Dictionary<int, double>? usage = null;
+            try
+            {
+                usage = SkinUsage(sex);
+            }
+            catch (Exception ex)
+            {
+                // The swatch falls back to the plain mean; a custom DAT's odd head must not fail the export.
+                Console.Error.WriteLine($"  warning: {where}: no face to weigh the colours by: {ex.Message}");
+            }
+            return Set(sex.SkinPalSet, null, where, usage);
+        }
+
+        /// <summary>
         /// Register a 0x0F set and return its key. Each stop's colour is the mean of the entries that vary
         /// across the set; a set of one stop falls back to its clothing ranges (Ranges, null for skin
-        /// and hair), else to the whole palette.
+        /// and hair), else to the whole palette. Usage weighs the entries when it covers any of them.
         /// </summary>
-        public string Set(uint setId, IReadOnlyList<DatCloSubPaletteRange>? ranges, string where)
+        public string Set(uint setId, IReadOnlyList<DatCloSubPaletteRange>? ranges, string where,
+            IReadOnlyDictionary<int, double>? usage = null)
         {
             var key = $"0x{setId:X8}";
             if (PaletteSets.ContainsKey(key))
@@ -276,10 +312,14 @@ internal static partial class PreWorldArt
                     : Enumerable.Range(0, family[0].Count);
             }
             var indexList = indices.ToList();
+            if (usage is not null && !indexList.Any(usage.ContainsKey))
+            {
+                usage = null;
+            }
             var stops = new List<string>();
             foreach (var palette in family)
             {
-                var color = MeanColor(palette, indexList);
+                var color = MeanColor(palette, indexList, usage);
                 if (color is null)
                 {
                     Problems.Add($"{where}: palette set {key} has a stop with no colour in its range");

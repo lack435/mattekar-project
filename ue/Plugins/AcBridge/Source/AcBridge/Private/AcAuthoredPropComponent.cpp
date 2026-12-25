@@ -13,6 +13,7 @@
 #include "AcEffectsDomain.h"
 #include "AcFireComponent.h"
 #include "AcFireProfiles.h"
+#include "AcGroundWindow.h"
 #include "AcPropFireProfiles.h"
 #include "AcParticles.h"
 #include "AcPartFollowerComponent.h"
@@ -24,6 +25,7 @@
 #include "AcTownDecorationAssets.h"
 #include "AcBridgeLog.h"
 #include "AcBridgeSubsystem.h"
+#include "AcPrimitiveDataSlots.h"
 #include "AcRestingPropSettleComponent.h"
 #include "AcWorldTeardownHelpers.h"
 #include "AcWorldStreamer.h"
@@ -121,6 +123,7 @@ void UAcAuthoredPropComponent::Attach(UMeshComponent& Mesh, uint32 ModelId, bool
 				AcAuthoredProp::HasForgeHeat(Role) || Role == AcAuthoredProp::ERole::FlamePillar ||
 				AcFire::FindPropFire(Role).OwnLight ? 1.f / 30.f : .25f));
 			Component->bLoadAttempted = false;
+			Component->KeepsSourceReason = nullptr;
 			Component->PresentationLoad.Reset();
 		}
 		const bool bStoppedResting = Component->bRestingPose && !bResting;
@@ -156,7 +159,8 @@ void UAcAuthoredPropComponent::Attach(UMeshComponent& Mesh, uint32 ModelId, bool
 	if (!AcAuthoredProp::IsHearth(Role) && !AcAuthoredProp::HasForgeHeat(Role) &&
 		Role != AcAuthoredProp::ERole::WallLantern && Role != AcAuthoredProp::ERole::GharundimHangingLantern &&
 		Role != AcAuthoredProp::ERole::FlamePillar)
-	{ Component->SetComponentTickInterval(.25f); }
+	// Behind character select whole towns of props come and go together: they must not all tick in one frame.
+	{ Component->SetComponentTickInterval(AcGroundWindow::IsScene() ? FMath::FRandRange(.2f, .3f) : .25f); }
 	// A prop that casts its own firelight (the wood stove) flickers it smoothly, as a hearth does.
 	if (AcFire::FindPropFire(Role).OwnLight) { Component->SetComponentTickInterval(1.f / 30.f); }
 	// Sample the latest available source intensity every frame.
@@ -197,8 +201,8 @@ void UAcAuthoredPropComponent::SetPaletteTint(const UMeshComponent& Source, floa
 		{
 			if (IsValid(Part))
 			{
-				Part->SetCustomPrimitiveDataFloat(19, CosDelta);
-				Part->SetCustomPrimitiveDataFloat(20, SinFactor);
+				Part->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::PaletteCosDelta, CosDelta);
+				Part->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::PaletteSinFactor, SinFactor);
 			}
 		}
 		return;
@@ -831,6 +835,7 @@ bool UAcAuthoredPropComponent::LoadParts()
 		// retain their native presentation rather than showing the wrong destination.
 		if (Source->IsA<UInstancedStaticMeshComponent>() || SignWeenieClassId == 0)
 		{
+			KeepsSourceReason = TEXT("road sign without a destination");
 			return false;
 		}
 		SignMaterial = AcTownDecorationAssets::Resolve<UMaterialInterface>(AcAuthoredPropCatalog::RoadSignMaterialPath(SignWeenieClassId));
@@ -841,17 +846,23 @@ bool UAcAuthoredPropComponent::LoadParts()
 	if (Role == AcAuthoredProp::ERole::FlamePillar &&
 		(Source->IsA<UInstancedStaticMeshComponent>() || !Source->DoesSocketExist(TEXT("Part00"))))
 	{
+		KeepsSourceReason = TEXT("placement the kit does not fit");
 		return false;
 	}
 	if (Role == AcAuthoredProp::ERole::DarkCrystalSpire && !Source->DoesSocketExist(TEXT("Part00")))
 	{
+		KeepsSourceReason = TEXT("placement the kit does not fit");
 		return false;
 	}
 	// The native program/light belongs to one env-cell actor. A shared scenery
 	// instance cannot associate its program and light with each separate copy.
-	if (Role == AcAuthoredProp::ERole::OlthoiAcidBasin && Source->IsA<UInstancedStaticMeshComponent>()) { return false; }
-	if (Role == AcAuthoredProp::ERole::OlthoiAcidGeyser &&
-		(Source->IsA<UInstancedStaticMeshComponent>() || !UAcOlthoiAcidGeyserMotion::AreAssetsReady())) { return false; }
+	if ((Role == AcAuthoredProp::ERole::OlthoiAcidBasin || Role == AcAuthoredProp::ERole::OlthoiAcidGeyser) &&
+		Source->IsA<UInstancedStaticMeshComponent>())
+	{
+		KeepsSourceReason = TEXT("placement the kit does not fit");
+		return false;
+	}
+	if (Role == AcAuthoredProp::ERole::OlthoiAcidGeyser && !UAcOlthoiAcidGeyserMotion::AreAssetsReady()) { return false; }
 	if (Role == AcAuthoredProp::ERole::StandingLantern &&
 		(!AcTownDecorationAssets::Resolve<UMaterialInterface>(TEXT("/Game/Mattekar/Rendition/WorldArt/Dungeons/StandingLantern/M_OutputFilter")) ||
 		 !AcTownDecorationAssets::Resolve<UMaterialInterface>(TEXT("/Game/Mattekar/Rendition/WorldArt/Dungeons/StandingLantern/M_NativeHidden"))))
@@ -871,6 +882,7 @@ bool UAcAuthoredPropComponent::LoadParts()
 		{
 			if (PartSocket(*Source, Name).IsNone())
 			{
+				KeepsSourceReason = TEXT("placement the kit does not fit");
 				return false;
 			}
 		}
@@ -946,12 +958,12 @@ bool UAcAuthoredPropComponent::LoadParts()
 		}
 		if (AcChestFinish::HasStainedSlots(ChestFinish))
 		{
-			Part->SetCustomPrimitiveDataFloat(18, Role == AcAuthoredProp::ERole::ChestLid ? 1.f : 0.f);
+			Part->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::ChestLid, Role == AcAuthoredProp::ERole::ChestLid ? 1.f : 0.f);
 		}
 		if (bHasPaletteTint)
 		{
-			Part->SetCustomPrimitiveDataFloat(19, PaletteCosDelta);
-			Part->SetCustomPrimitiveDataFloat(20, PaletteSinFactor);
+			Part->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::PaletteCosDelta, PaletteCosDelta);
+			Part->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::PaletteSinFactor, PaletteSinFactor);
 		}
 		if (FrameFinish) { Part->SetMaterial(0, FrameFinish); }
 		if (RoleMaterial) { Part->SetMaterial(0, RoleMaterial); }
@@ -1301,6 +1313,7 @@ void UAcAuthoredPropComponent::TickComponent(float Dt, ELevelTick Type, FActorCo
 			{ bEffects = Family.Requested == EMattekarRenditionChoiceV1::Remastered; }
 		}
 	}
+	bArtInEffect = bArt;
 	Present(Dt, bArt, bEffects);
 }
 
@@ -1410,11 +1423,11 @@ void UAcAuthoredPropComponent::Present(float DeltaSeconds, bool bArt, bool bEffe
 		{
 			for (int32 Index = 0; Index < FMath::Max(PrimitiveData.Num(), LastPrimitiveData.Num()); ++Index)
 			{
-				// The stained wood reserves 18 for strap contact; palette-tinted props reserve 19-20 for live hue shift.
+				// The stained wood owns its strap contact, and palette-tinted props their live hue shift.
 				// The housing rule writes 0 on the street lamp's lantern itself; its hidden source has no such glow.
-				if ((Index == 0 && CurrentRole == AcAuthoredProp::ERole::ViamontianStreetLamp) ||
-					(Index == 18 && AcChestFinish::HasStainedSlots(ChestFinish)) ||
-					((Index == 19 || Index == 20) && bHasPaletteTint))
+				if ((Index == AcPrimitiveDataSlots::FixtureGlow && CurrentRole == AcAuthoredProp::ERole::ViamontianStreetLamp) ||
+					(Index == AcPrimitiveDataSlots::ChestLid && AcChestFinish::HasStainedSlots(ChestFinish)) ||
+					((Index == AcPrimitiveDataSlots::PaletteCosDelta || Index == AcPrimitiveDataSlots::PaletteSinFactor) && bHasPaletteTint))
 				{
 					continue;
 				}
@@ -1438,7 +1451,7 @@ void UAcAuthoredPropComponent::Present(float DeltaSeconds, bool bArt, bool bEffe
 	{
 		SupportRetrySeconds -= DeltaSeconds;
 		SupportCountdown -= DeltaSeconds;
-		if (SupportCountdown <= 0.f) { SettleOnTable(); FitShoLantern(); SupportCountdown = .5f; }
+		if (SupportCountdown <= 0.f) { SettleOnTable(); RetryShoLantern(); SupportCountdown = .5f; }
 	}
 	UpdateHeat(bEffects && bSourceVisible && !bSourceHidden);
 	// This is a counted room light, like prefab torches, independent of Effects styling.
@@ -1465,8 +1478,15 @@ void UAcAuthoredPropComponent::Present(float DeltaSeconds, bool bArt, bool bEffe
 	}
 }
 
+void UAcAuthoredPropComponent::PostInitProperties()
+{
+	Super::PostInitProperties();
+	UAcSetupLightService::NoteOwnerPartsChanged();
+}
+
 void UAcAuthoredPropComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
 {
+	UAcSetupLightService::NoteOwnerPartsChanged();
 	PresentationLoad.Reset();
 	if (!AcWorldTeardown::IsWorldTearingDown(GetWorld()))
 	{

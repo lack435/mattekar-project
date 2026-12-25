@@ -124,7 +124,9 @@ void AcObserveNativeCommerce(AcCore::FShadowState& World, FAcNativeVendorStatus&
 	{
 		AcCloseNativeVendor(World, Vendor, AC_VENDOR_CLOSE_RANGE);
 	}
-	if (std::holds_alternative<AcCore::FCreateObject>(Message.Payload))
+	// A quality update changes what a listed item is worth or how it looks as much as a new description does.
+	if (std::holds_alternative<AcCore::FCreateObject>(Message.Payload) ||
+		std::holds_alternative<AcCore::FQualityDelta>(Message.Payload))
 	{
 		if (Vendor.Id && World.IsItemOwned(Message.ObjectId))
 		{

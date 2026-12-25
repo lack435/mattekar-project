@@ -28,6 +28,8 @@ struct ACBRIDGE_API FAcPlayerOptionDefinition
 	FText Description;
 	bool bInvertNativeValue = false;
 	EAcPlayerOptionSection Section = EAcPlayerOptionSection::Social;
+	/** Other words players use for it, for Settings' search. */
+	FText SearchWords;
 };
 
 namespace AcPlayerOptionCatalog

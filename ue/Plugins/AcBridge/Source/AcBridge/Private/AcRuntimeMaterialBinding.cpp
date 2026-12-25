@@ -1,5 +1,6 @@
 #include "AcRuntimeMaterialBinding.h"
 
+#include "AcDomainProfile.h"
 #include "AcCore/AcByteReader.h"
 #include "AcRuntimeContentArchive.h"
 #include "AcRuntimeTexture.h"
@@ -308,8 +309,11 @@ bool FAcRuntimeMaterialBinding::CreateTransientWithTexture(
 		EmissiveScale = 1.0f;
 	}
 	const TCHAR* MasterPath = AcmbMasterPath(Data.BlendMode, EmissiveScale);
-	UMaterialInterface* Master = MasterPath == nullptr
-		? nullptr : LoadObject<UMaterialInterface>(nullptr, MasterPath);
+	UMaterialInterface* Master = nullptr;
+	{
+		AcDomainProfile::FStep Step(TEXT("material master"));
+		Master = MasterPath == nullptr ? nullptr : LoadObject<UMaterialInterface>(nullptr, MasterPath);
+	}
 	if (Master == nullptr)
 	{
 		return AcmbFail(OutError, TEXT("cooked runtime material master is unavailable"));

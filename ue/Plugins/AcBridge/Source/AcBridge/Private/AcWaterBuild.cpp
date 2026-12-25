@@ -46,8 +46,9 @@ static FVector DecodeWaterNormal(int16 OctX, int16 OctY)
 // OutError) when a triangle escapes the validated tile span.
 static bool FilterAcWaterDedicatedTileTriangles(
 	const FAcWaterTilePayload& Tile, const uint8* TriangleRows, const TArray<FVector>& Positions,
-	TConstArrayView<bool> HoverVertices, TArray<int32>& OutTriangles, TArray<bool>& OutKeptVertices,
-	int32& OutDroppedSteepTriangles, FString& OutError)
+	TConstArrayView<bool> HoverVertices, TFunctionRef<bool(const FVector&)> IsRuntimeSea,
+	TArray<int32>& OutTriangles, TArray<bool>& OutKeptVertices,
+	int32& OutDroppedSteepTriangles, int32& OutSeaTriangles, FString& OutError)
 {
 	for (uint32 TriangleIndex = 0; TriangleIndex < Tile.TriangleCount; ++TriangleIndex)
 	{
@@ -62,6 +63,13 @@ static bool FilterAcWaterDedicatedTileTriangles(
 		{
 			OutError = TEXT("dedicated water triangle escaped its validated tile span");
 			return false;
+		}
+		// Tiles are built from whole terrain cells, so a triangle's centre names its cell.
+		if (IsRuntimeSea((Positions[static_cast<int32>(A - Tile.FirstVertex)] + Positions[static_cast<int32>(B - Tile.FirstVertex)] +
+			Positions[static_cast<int32>(C - Tile.FirstVertex)]) / 3.0))
+		{
+			++OutSeaTriangles;
+			continue;
 		}
 		// ACWT cascade-bridge guard (ADR 0041 s5, user-flagged at the 0x1CBB/0x1DBA canyon):
 		// the offline mesher triangulates a body across elevation discontinuities, emitting
@@ -186,23 +194,39 @@ static AcWaterBuild::FMesh BuildMesh(TArray<FVector>&& Positions, TArray<FVector
 	return Mesh;
 }
 
-bool AcWaterBuild::BuildTerrainDerivedSurface(const FTerrainView& Terrain,
+namespace
+{
+	/** The heights of the vertices a surface draws. */
+	struct FBaseZ
+	{
+		double SumCm = 0.0;
+		int64 Count = 0;
+		int32 MinCm = MAX_int32;
+		int32 MaxCm = MIN_int32;
+
+		void Add(int32 Zcm)
+		{
+			SumCm += static_cast<double>(Zcm);
+			++Count;
+			MinCm = FMath::Min(MinCm, Zcm);
+			MaxCm = FMath::Max(MaxCm, Zcm);
+		}
+	};
+}
+
+// The terrain-derived sheet as one more mesh of the surface. False when no cell qualifies.
+static bool AddTerrainDerivedMesh(const AcWaterBuild::FTerrainView& Terrain,
 	const FAcWaterTerrainOwnershipBindingV1& Binding, bool bSea, TConstArrayView<uint8> SurfProximity,
-	FSurface& OutSurface, FString& OutError)
+	bool bRuntimeSeaOnly, AcWaterBuild::FSurface& OutSurface, FBaseZ& BaseZ)
 {
 	const float Width = static_cast<float>(Binding.MaximumXcm - Binding.MinimumXcm);
 	const float Height = static_cast<float>(Binding.MaximumYcm - Binding.MinimumYcm);
-	double BaseZSumCm = 0.0;
-	int64 BaseZCount = 0;
-	int32 BaseZMinCm = MAX_int32;
-	int32 BaseZMaxCm = MIN_int32;
 	// Issue #1164: the flat terrain-derived sheet. Positions arrive in absolute AC cm and
 	// map into the actor frame exactly as an ACWT tile does (x - MinX, -(y - MinY), z).
 	TArray<FVector> SheetAcCm;
 	TArray<int32> Triangles;
-	if (!BuildTerrainDerivedSheet(Terrain, Binding.BoundLandblock, SheetAcCm, Triangles))
+	if (!AcWaterBuild::BuildTerrainDerivedSheet(Terrain, Binding.BoundLandblock, SheetAcCm, Triangles, bRuntimeSeaOnly))
 	{
-		OutError = TEXT("terrain-derived water sheet has no renderable geometry");
 		return false;
 	}
 	TArray<FVector> Positions;
@@ -220,25 +244,35 @@ bool AcWaterBuild::BuildTerrainDerivedSurface(const FTerrainView& Terrain,
 		UVs.Add(FVector2D(
 			(P.X - static_cast<double>(Binding.MinimumXcm)) / Width,
 			(P.Y - static_cast<double>(Binding.MinimumYcm)) / Height));
-		const int32 Zcm = FMath::RoundToInt(static_cast<float>(P.Z));
-		BaseZSumCm += static_cast<double>(Zcm);
-		++BaseZCount;
-		BaseZMinCm = FMath::Min(BaseZMinCm, Zcm);
-		BaseZMaxCm = FMath::Max(BaseZMaxCm, Zcm);
+		BaseZ.Add(FMath::RoundToInt(static_cast<float>(P.Z)));
 	}
 	OutSurface.Meshes.Add(BuildMesh(
 		MoveTemp(Positions), MoveTemp(Normals), MoveTemp(UVs), MoveTemp(Triangles), bSea, SurfProximity));
-	OutSurface.BaseZcm = static_cast<float>(BaseZSumCm / static_cast<double>(BaseZCount));
-	OutSurface.BaseZMinCm = static_cast<float>(BaseZMinCm);
-	OutSurface.BaseZMaxCm = static_cast<float>(BaseZMaxCm);
-	UE_LOG(LogAcWaterDomain, Verbose,
-		TEXT("terrain-derived water landblock=0x%08X vertices=%d triangles=%d base_z=[%d..%d]cm"),
-		Binding.BoundLandblock, OutSurface.Meshes[0].Near.ProcVertexBuffer.Num(),
-		OutSurface.Meshes[0].Near.ProcIndexBuffer.Num() / 3, BaseZMinCm, BaseZMaxCm);
+	OutSurface.Meshes.Last().bRuntimeSea = bRuntimeSeaOnly;
 	return true;
 }
 
-bool AcWaterBuild::BuildTiledSurface(const FAcWaterTileStagePlan& Plan, TConstArrayView<uint8> Payload,
+bool AcWaterBuild::BuildTerrainDerivedSurface(const FTerrainView& Terrain,
+	const FAcWaterTerrainOwnershipBindingV1& Binding, bool bSea, TConstArrayView<uint8> SurfProximity,
+	FSurface& OutSurface, FString& OutError)
+{
+	FBaseZ BaseZ;
+	if (!AddTerrainDerivedMesh(Terrain, Binding, bSea, SurfProximity, false, OutSurface, BaseZ))
+	{
+		OutError = TEXT("terrain-derived water sheet has no renderable geometry");
+		return false;
+	}
+	OutSurface.BaseZcm = static_cast<float>(BaseZ.SumCm / static_cast<double>(BaseZ.Count));
+	OutSurface.BaseZMinCm = static_cast<float>(BaseZ.MinCm);
+	OutSurface.BaseZMaxCm = static_cast<float>(BaseZ.MaxCm);
+	UE_LOG(LogAcWaterDomain, Verbose,
+		TEXT("terrain-derived water landblock=0x%08X vertices=%d triangles=%d base_z=[%d..%d]cm"),
+		Binding.BoundLandblock, OutSurface.Meshes[0].Near.ProcVertexBuffer.Num(),
+		OutSurface.Meshes[0].Near.ProcIndexBuffer.Num() / 3, BaseZ.MinCm, BaseZ.MaxCm);
+	return true;
+}
+
+bool AcWaterBuild::BuildTiledSurface(const FTerrainView& Terrain, const FAcWaterTileStagePlan& Plan, TConstArrayView<uint8> Payload,
 	TConstArrayView<bool> HoverVertices, const FAcWaterTerrainOwnershipBindingV1& Binding,
 	bool bSea, TConstArrayView<uint8> SurfProximity, FSurface& OutSurface, FString& OutError)
 {
@@ -246,10 +280,14 @@ bool AcWaterBuild::BuildTiledSurface(const FAcWaterTileStagePlan& Plan, TConstAr
 	const float Height = static_cast<float>(Binding.MaximumYcm - Binding.MinimumYcm);
 	int64 Cursor = 0;
 	int32 FirstVertex = 0;
-	double BaseZSumCm = 0.0;
-	int64 BaseZCount = 0;
-	int32 BaseZMinCm = MAX_int32;
-	int32 BaseZMaxCm = MIN_int32;
+	FBaseZ BaseZ;
+	const int32 Cells = Terrain.VertexDim - 1;
+	const auto IsRuntimeSea = [&](const FVector& Local)
+	{
+		return Cells > 0 && IsRuntimeSeaCell(Terrain, Binding.BoundLandblock,
+			FMath::Clamp(FMath::FloorToInt32(Local.X / Width * Cells), 0, Cells - 1),
+			FMath::Clamp(FMath::FloorToInt32(-Local.Y / Height * Cells), 0, Cells - 1));
+	};
 	for (const FAcWaterTilePayload& Tile : Plan.Tiles)
 	{
 		const uint64 TileBytes = Tile.TotalBytes();
@@ -283,9 +321,10 @@ bool AcWaterBuild::BuildTiledSurface(const FAcWaterTileStagePlan& Plan, TConstAr
 		TArray<bool> KeptVertices;
 		KeptVertices.SetNumZeroed(static_cast<int32>(Tile.VertexCount));
 		int32 DroppedSteepTriangles = 0;
+		int32 SeaTriangles = 0;
 		if (!FilterAcWaterDedicatedTileTriangles(Tile, TriangleRows, Positions,
-				HoverVertices.Slice(FirstVertex, static_cast<int32>(Tile.VertexCount)), Triangles, KeptVertices,
-				DroppedSteepTriangles, OutError))
+				HoverVertices.Slice(FirstVertex, static_cast<int32>(Tile.VertexCount)), IsRuntimeSea, Triangles, KeptVertices,
+				DroppedSteepTriangles, SeaTriangles, OutError))
 		{
 			return false;
 		}
@@ -296,11 +335,7 @@ bool AcWaterBuild::BuildTiledSurface(const FAcWaterTileStagePlan& Plan, TConstAr
 			{
 				continue;
 			}
-			const int32 BaseZcm = VertexBaseZcm[VertexIndex];
-			BaseZSumCm += static_cast<double>(BaseZcm);
-			++BaseZCount;
-			BaseZMinCm = FMath::Min(BaseZMinCm, BaseZcm);
-			BaseZMaxCm = FMath::Max(BaseZMaxCm, BaseZcm);
+			BaseZ.Add(VertexBaseZcm[VertexIndex]);
 		}
 		if (DroppedSteepTriangles > 0)
 		{
@@ -310,15 +345,15 @@ bool AcWaterBuild::BuildTiledSurface(const FAcWaterTileStagePlan& Plan, TConstAr
 				TEXT("mesher item)"),
 				Binding.BoundLandblock, DroppedSteepTriangles);
 		}
-		if (Positions.IsEmpty() || (Triangles.IsEmpty() && DroppedSteepTriangles == 0))
+		if (Positions.IsEmpty() || (Triangles.IsEmpty() && DroppedSteepTriangles == 0 && SeaTriangles == 0))
 		{
 			OutError = TEXT("dedicated water tile contains no renderable geometry");
 			return false;
 		}
 		if (Triangles.IsEmpty())
 		{
-			// Every triangle in this tile was a cascade bridge; the mask claims no flat water
-			// here, so there is nothing to present. Skip the component, keep the commit.
+			// Every triangle in this tile was a cascade bridge or lies in the sea sheet's cells,
+			// so the tile itself has nothing to present. Skip the component, keep the commit.
 			Cursor += static_cast<int64>(TileBytes);
 			continue;
 		}
@@ -331,9 +366,10 @@ bool AcWaterBuild::BuildTiledSurface(const FAcWaterTileStagePlan& Plan, TConstAr
 		OutError = TEXT("dedicated water payload has trailing bytes after tile decode");
 		return false;
 	}
-	OutSurface.BaseZcm = BaseZCount > 0
-		? static_cast<float>(BaseZSumCm / static_cast<double>(BaseZCount)) : 0.0f;
-	OutSurface.BaseZMinCm = BaseZCount > 0 ? static_cast<float>(BaseZMinCm) : 0.0f;
-	OutSurface.BaseZMaxCm = BaseZCount > 0 ? static_cast<float>(BaseZMaxCm) : 0.0f;
+	AddTerrainDerivedMesh(Terrain, Binding, bSea, SurfProximity, true, OutSurface, BaseZ);
+	OutSurface.BaseZcm = BaseZ.Count > 0
+		? static_cast<float>(BaseZ.SumCm / static_cast<double>(BaseZ.Count)) : 0.0f;
+	OutSurface.BaseZMinCm = BaseZ.Count > 0 ? static_cast<float>(BaseZ.MinCm) : 0.0f;
+	OutSurface.BaseZMaxCm = BaseZ.Count > 0 ? static_cast<float>(BaseZ.MaxCm) : 0.0f;
 	return true;
 }

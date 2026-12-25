@@ -1,6 +1,7 @@
 #include "AcBiomeDressingArtifact.h"
 #include "AcBiomeAuthoredMotion.h"
 #include "AcBiomeDressingMaterial.h"
+#include "AcPrimitiveDataSlots.h"
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
@@ -68,14 +69,14 @@ bool FAcBiomeGrassSurfaceTest::RunTest(const FString&)
 	// must remain local to each primitive, including when a component is reused.
 	ConfigureBiomeGrassSurface(*Grass, TEXT("species/desert-seedhead-grass"));
 	ConfigureBiomeGrassSurface(*Herb, TEXT("species/herb-wormwood"));
-	TestEqual(TEXT("seedhead grass opts in"), Grass->GetCustomPrimitiveData().Data[0], 1.0f);
-	TestEqual(TEXT("herb sharing its MID stays unchanged"), Herb->GetCustomPrimitiveData().Data[0], 0.0f);
+	TestEqual(TEXT("seedhead grass opts in"), Grass->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::BiomeGrassSurface], 1.0f);
+	TestEqual(TEXT("herb sharing its MID stays unchanged"), Herb->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::BiomeGrassSurface], 0.0f);
 	ConfigureBiomeGrassSurface(*Grass, TEXT("species/short-grass-bent"));
-	TestEqual(TEXT("short-grass variants opt in"), Grass->GetCustomPrimitiveData().Data[0], 1.0f);
+	TestEqual(TEXT("short-grass variants opt in"), Grass->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::BiomeGrassSurface], 1.0f);
 	ConfigureBiomeGrassSurface(*Grass, TEXT("species/holtburg-dry-grass"));
-	TestEqual(TEXT("dry grass opts in independently of short-grass shading"), Grass->GetCustomPrimitiveData().Data[0], 1.0f);
+	TestEqual(TEXT("dry grass opts in independently of short-grass shading"), Grass->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::BiomeGrassSurface], 1.0f);
 	ConfigureBiomeGrassSurface(*Grass, TEXT("species/forest-mushrooms"));
-	TestEqual(TEXT("non-grass reuse clears the flag"), Grass->GetCustomPrimitiveData().Data[0], 0.0f);
+	TestEqual(TEXT("non-grass reuse clears the flag"), Grass->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::BiomeGrassSurface], 0.0f);
 	return true;
 }
 

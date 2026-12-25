@@ -2,6 +2,7 @@
 
 #include "AcAudioDomain.h"
 #include "AcBridgeLog.h"
+#include "AcGamepad.h"
 #include "AcTextStyle.h"
 #include "AcUiPresentation.h"
 #include "Kit/AcUiKitMetrics.h"
@@ -20,6 +21,13 @@ public:
 	void Construct(const SSlider::FArguments& InArgs)
 	{
 		SSlider::Construct(InArgs);
+	}
+
+	/** #9506: a pad's left and right set the value at once, with no A before and after, while a gamepad may play. */
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override
+	{
+		SetRequiresControllerLock(!AcGamepad::IsEnabled());
+		return SSlider::OnKeyDown(MyGeometry, InKeyEvent);
 	}
 
 	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,

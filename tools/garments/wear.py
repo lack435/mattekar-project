@@ -2,11 +2,11 @@
 (ue/Saved/WornPilot/registrations.json, ADR 0056), without a promoted catalog.
 
 A piece (tools.garments.piece) replaces one part GfxObj in one texture set; `piece` registers it under the texture set
-the item draws that GfxObj in. A garment replaces the parts an item swaps on a body; `set` reads those (part, drawn
+the item draws that GfxObj in, and under the table's own GfxObj too where that differs. A garment replaces the parts an item swaps on a body; `set` reads those (part, drawn
 GfxObj) entries from the survey (tools.garments.survey; run its `export` first), so nothing is typed by hand. One
 payload serves several cuts: each `--item` adds the entries its clothing table makes, a worn item's on `--body`, a
 creature's on its own body (the Gelidite Lord's and Lady Aerfalle's robes are the Gelidite Robe's parts on the
-Undead). A hidden part's entry is its blank GfxObj, which is what the client reports for it. `--exclude-part` leaves a
+Undead). A part whose table GfxObj draws as another one adds a second cut with the table's own ids. A hidden part's entry is its blank GfxObj, which is what the client reports for it. `--exclude-part` leaves a
 part to the wearer's own presentation (the Gelidite Robe's hood, part 16, when the payload has no hood).
 
 Any player, NPC or creature wearing those parts draws the payload when Characters is Remastered (a remastered creature
@@ -50,15 +50,22 @@ def _write(path, catalog):
         path.unlink()
 
 
-def entries_for(survey, weenie, body, exclude_parts=()):
+def entries_for(survey, weenie, body, exclude_parts=(), drawn=True):
     """The (part, GfxObj) entries an item's clothing table makes on a body: the drawn GfxObj, or for a hidden part
-    the blank GfxObj the client reports."""
+    the blank GfxObj the client reports. drawn=False gives the table's own GfxObjs."""
     swaps = survey.swaps(weenie['clothing_base'], body)
-    entries = [[swap['part'], f"0x{(swap['drawn'] or swap['gfxobj']):08X}"]
+    entries = [[swap['part'], f"0x{(drawn and swap['drawn'] or swap['gfxobj']):08X}"]
                for swap in sorted(swaps, key=lambda s: s['part']) if swap['part'] not in exclude_parts]
     if not entries:
         raise LookupError(f'{weenie.get("name", weenie["wcid"])} swaps no part of body 0x{survey.body(body):08X}')
     return entries
+
+
+def cuts_for(survey, weenie, body, exclude_parts=()):
+    """An item's cuts on a body: the drawn GfxObjs, which the retail client reports, and the table's own where they
+    differ, which a native session reports as the server sent them (#9288)."""
+    cuts = [entries_for(survey, weenie, body, exclude_parts, drawn) for drawn in (True, False)]
+    return cuts[:1] if cuts[0] == cuts[1] else cuts
 
 
 body_for = garment_survey.body_for
@@ -93,28 +100,36 @@ def wear(ue, payload, entry_sets):
     return path
 
 
-def piece_textures(survey, weenie, body, gfxobj):
-    """The texture set {old: new} an item's clothing table draws gfxobj (a drawn part GfxObj) in on a body: the key
-    a piece payload is registered under."""
+def piece_for(survey, weenie, body, gfxobj):
+    """The keys a piece payload is registered under, {'gfxobjs', 'textures'}: gfxobj (a drawn part GfxObj), which the
+    retail client reports, and the table's own where it differs, which a native session reports (#9519), both in the
+    texture set {old: new} the item's clothing table draws it in on a body. The table's GfxObj is baked with the drawn
+    one's mesh, so one set names both."""
     for swap in survey.swaps(weenie['clothing_base'], body):
         if swap['drawn'] == gfxobj:
-            return {f'0x{old:08X}': f'0x{new:08X}' for old, new in swap['textures'] if old != new}
+            return {'gfxobjs': [f'0x{key:08X}' for key in dict.fromkeys((gfxobj, swap['gfxobj']))],
+                    'textures': {f'0x{old:08X}': f'0x{new:08X}' for old, new in swap['textures'] if old != new}}
     raise LookupError(f'{weenie.get("name", weenie["wcid"])} does not draw 0x{gfxobj:08X} on body '
                       f'0x{survey.body(body):08X}')
 
 
-def wear_piece(ue, payload, gfxobj, textures):
-    """Register a piece payload for gfxobj in one texture set, replacing a piece with the same payload or key."""
+def add_piece(catalog, directory, piece, is_same):
+    """Add a piece's row for each of its GfxObjs (piece_for's keys) to a catalog, replacing the rows is_same picks (the
+    payload's earlier ones) and any with one of its keys."""
+    catalog['pieces'] = [row for row in catalog.get('pieces', []) if not is_same(row['directory'])
+                         and not (row['gfxobj'] in piece['gfxobjs'] and row['textures'] == piece['textures'])]
+    catalog['pieces'] += [{'gfxobj': gfxobj, 'directory': directory, 'textures': piece['textures']}
+                          for gfxobj in piece['gfxobjs']]
+
+
+def wear_piece(ue, payload, piece):
+    """Register a piece payload under piece_for's keys, replacing a piece with the same payload or a same key."""
     payload = Path(payload).resolve()
     if not (payload / 'mesh.json').is_file():
         raise ValueError(f'{payload} has no mesh.json: export the payload first')
     path = Path(ue) / OVERRIDE
     catalog = _read(path)
-    key = f'0x{gfxobj:08X}'
-    catalog['pieces'] = [piece for piece in catalog.get('pieces', [])
-                         if Path(piece['directory']).resolve() != payload
-                         and not (piece['gfxobj'] == key and piece['textures'] == textures)]
-    catalog['pieces'].append({'gfxobj': key, 'directory': payload.as_posix(), 'textures': textures})
+    add_piece(catalog, payload.as_posix(), piece, lambda directory: Path(directory).resolve() == payload)
     catalog['version'] = VERSION
     _write(path, catalog)
     return path
@@ -159,8 +174,8 @@ def main(argv=None):
             if args.payload is None or not args.item:
                 parser.error('set needs --payload and at least one --item')
             survey, weenies = garment_survey.load(args.export, ace_folder=args.ace_world)
-            entry_sets = [entries_for(survey, weenie, body_for(weenie, args.body), set(args.exclude_part))
-                          for weenie in (_weenie(weenies, wcid) for wcid in args.item)]
+            entry_sets = [cut for weenie in (_weenie(weenies, wcid) for wcid in args.item)
+                          for cut in cuts_for(survey, weenie, body_for(weenie, args.body), set(args.exclude_part))]
             path = wear(args.ue, args.payload, entry_sets)
             print(json.dumps({'override': path.as_posix(), 'cuts': entry_sets}))
             print('Run ac.WornReload in the editor (or restart Play) to load it.', file=sys.stderr)
@@ -169,9 +184,9 @@ def main(argv=None):
                 parser.error('piece needs --payload, --gfxobj and one --item')
             survey, weenies = garment_survey.load(args.export, ace_folder=args.ace_world)
             weenie = _weenie(weenies, args.item[0])
-            textures = piece_textures(survey, weenie, args.body, args.gfxobj)
-            path = wear_piece(args.ue, args.payload, args.gfxobj, textures)
-            print(json.dumps({'override': path.as_posix(), 'gfxobj': f'0x{args.gfxobj:08X}', 'textures': textures}))
+            piece = piece_for(survey, weenie, args.body, args.gfxobj)
+            path = wear_piece(args.ue, args.payload, piece)
+            print(json.dumps({'override': path.as_posix(), **piece}))
             print('Run ac.WornReload in the editor (or restart Play) to load it.', file=sys.stderr)
         elif args.command == 'show':
             print(json.dumps(_read(args.ue / OVERRIDE), indent=2))

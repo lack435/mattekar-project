@@ -181,6 +181,25 @@ bool FAcUiHoverCardItemSectionsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("foot value"), Card.ValueText.ToString(), TEXT("50,000"));
 	TestEqual(TEXT("foot burden"), Card.BurdenText.ToString(), TEXT("810"));
 
+	// #9637: the server changed the value after the appraisal: the card shows what the item is worth now.
+	Item.BaseValue = 64000;
+	const FAcUiRichTooltipContent Changed = AcHoverCardBuilder::BuildItemCard(
+		Ctx, FAcUiItemArt(), FAcUiRichTooltipContent(), AcHoverCardBuilder::FItemStatus(), NoIcon);
+	TestEqual(TEXT("a value changed since the appraisal"), Changed.HoverCard->ValueText.ToString(), TEXT("64,000"));
+	FAcUiRichTooltipContent Lines;
+	AcItemExamineLines::AppendBasics(Ctx, Lines);
+	TestTrue(TEXT("and in the tooltip's lines"), Lines.ToText().ToString().Contains(TEXT("64,000")));
+	FAcUiRichTooltipContent Examined;
+	Ctx.bRetailExamination = true;
+	AcItemExamineLines::AppendBasics(Ctx, Examined);
+	Ctx.bRetailExamination = false;
+	TestTrue(TEXT("retail's examine panel keeps its appraisal's"), Examined.ToText().ToString().Contains(TEXT("50,000")));
+	Item.BaseValue = 0;
+	const FAcUiRichTooltipContent Worthless = AcHoverCardBuilder::BuildItemCard(
+		Ctx, FAcUiItemArt(), FAcUiRichTooltipContent(), AcHoverCardBuilder::FItemStatus(), NoIcon);
+	TestEqual(TEXT("a value that fell to nothing"), Worthless.HoverCard->ValueText.ToString(), TEXT("0"));
+	Item.BaseValue = 50000;
+
 	const FVector2D Measured = UAcUiRichTooltip::MeasureContentSize(Rich);
 	if (Measured.X > 0.0)
 	{

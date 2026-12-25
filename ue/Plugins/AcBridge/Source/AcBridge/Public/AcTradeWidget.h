@@ -48,6 +48,7 @@ public:
 
 	/** While the window shows, an Inventory double-click adds the item (or says why not, in the footer). */
 	bool TakeDoubleClickedItem(int64 Iid) override;
+	FText GetDoubleClickedItemLabel() const override;
 	/** A dropped selection is added whole. */
 	bool TakesDroppedSelectionAt(const FVector2D& ScreenPosition) const override { return IsPointerOverShownFrame(ScreenPosition); }
 	/** Tooling and tests: Iids dropped on the window as a drag of them would. */

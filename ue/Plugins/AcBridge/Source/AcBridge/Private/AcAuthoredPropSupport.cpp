@@ -24,6 +24,13 @@ static double TableSurfaceDrop(AcAuthoredProp::ERole TableRole, const FVector& L
 	return TableRole == ERole::LargeTable ? 1.6 : TableRole == ERole::RoundTable ? .8 : 0.;
 }
 
+void UAcAuthoredPropComponent::ApplyWorldOffset(const FVector& InOffset, bool bWorldShift)
+{
+	Super::ApplyWorldOffset(InOffset, bWorldShift);
+	// An origin rebase moves the prop and what it stands on alike: nothing to look for again (#9476).
+	LastSupportTransform.AddToTranslation(InOffset);
+}
+
 void UAcAuthoredPropComponent::SettleOnTable()
 {
 	// Small presentation-only corrections. Never move authoritative source geometry.

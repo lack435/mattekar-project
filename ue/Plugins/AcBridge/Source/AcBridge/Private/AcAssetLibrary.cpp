@@ -225,8 +225,10 @@ void UAcAssetLibrary::Deinitialize()
 	RestoredTextureCache = nullptr;
 	// A pending Restored terrain read finishes on its worker and is discarded with its future.
 	RestoredTerrainArrayLoad.Reset();
+	ClassicTerrainArrayLoad.Reset();
 	RestoredSplatArray = nullptr;
 	bRestoredTerrainArrayFailed = false;
+	bClassicTerrainArrayFailed = false;
 	bRestoredSplatArrayFlushed = false;
 	bWorldPresentationHibernated = false;
 	SurfaceIdentityLoadFuture = {};
@@ -247,7 +249,8 @@ void UAcAssetLibrary::FlushWorldPresentationCaches()
 	if (RestoredTextureResolver) { RestoredTextureResolver->FlushForHibernation(); }
 	if (RestoredTextureCache) { RestoredTextureCache->FlushForHibernation(); }
 	SurfaceShaderMaterials.Reset();
-	if (RestoredSplatArray != nullptr || RestoredTerrainArrayLoad.IsValid())
+	// Without the Classic array the Restored one is the only ground there is: keep it.
+	if (ClassicSplatArray && (RestoredSplatArray != nullptr || RestoredTerrainArrayLoad.IsValid()))
 	{
 		RestoredTerrainArrayLoad.Reset();
 		RestoredSplatArray = nullptr;
@@ -975,6 +978,7 @@ void UAcAssetLibrary::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	if (PortalResolver && !bWorldPresentationHibernated) { PortalResolver->Prepare(GetPortalEffectsRendition()); }
 	if (ParticleResolver) { ParticleResolver->Tick(); }
 	PollRestoredTerrainArray();
+	PollClassicTerrainArray();
 	if (ReleasedStaleLoads > 0)
 	{
 		UE_LOG(LogAcAssets, Display,

@@ -703,6 +703,8 @@ private:
 	uint32 NativeEpoch = 0;
 	uint32 NativeSpellTab = 0;
 	mutable bool bNativeSpellBarChanged = false;
+	/** #9506: the tabs are read in every stance, for a gamepad to put spells on. */
+	mutable bool bNativeSpellTabsAlways = false;
 	mutable TArray<FAcActionBarTabState> NativeSpellTabs;
 	mutable FAcSpellEndowmentState NativeSpellEndowment;
 	mutable uint32 NativeEndowmentSelectedTabs = 0;

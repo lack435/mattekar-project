@@ -30,6 +30,11 @@ FText AcPreWorldTips::Describe(ETip Tip, const FContext& Context)
 		{
 			return FText();
 		}
+		if (Context.bOverScene)
+		{
+			return FText::Format(NSLOCTEXT("MattekarPreWorld", "TipOriginalViewQuiet",
+				"Press {0} to switch to Original View and back."), FText::FromString(Keys));
+		}
 		// The toggle works at character select too, so the player can try it on the spot.
 		return FText::Format(NSLOCTEXT("MattekarPreWorld", "TipOriginalView",
 			"Press {0} to switch to Original View and back. Try it now!"), FText::FromString(Keys));

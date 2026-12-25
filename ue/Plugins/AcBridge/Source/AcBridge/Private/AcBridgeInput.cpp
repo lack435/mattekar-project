@@ -151,6 +151,9 @@ void UAcBridgeInput::ReleaseHeldInput(uint32 RetainedNativeMovement, bool bRetai
 	CancelCameraOrbitGesture(); // with bMouseLook clear, this also lets go of a button look's capture
 	PendingOrbitYawDelta = 0.0f;
 	bOrbitRotated = false;
+	MoveStick = {};
+	LookStick = {};
+	GamepadMovement.Reset();
 	SetLookCursorHidden(false); // released mid-drag: the RMB-up never reaches the
 	                            // preprocessor, so unhide here (idempotent)
 }
@@ -373,6 +376,12 @@ bool UAcBridgeInput::EnsureBound()
 		++CommittedBindingsGeneration;
 	}
 	CommittedBindings.ValidateAndRepair();
+	if (AcGamepad::IsEnabled() && !bOriginalViewBindings && !UnlayeredBindings)
+	{
+		UnlayeredBindings = CommittedBindings;
+		AcGamepad::LayDefaultButtons(CommittedBindings);
+		bGamepadApplied = true;
+	}
 	if (!RebuildMappings(CommittedBindings))
 	{
 		BoundPC = nullptr;
@@ -410,7 +419,7 @@ bool UAcBridgeInput::RebuildMappings(const FAcInputBindingSet& Validated, bool b
 	TArray<FRuntimeBinding> NewRuntimeBindings;
 	for (const FAcInputActionDefinition& Definition : AcInputActionCatalog::Definitions())
 	{
-		if (!Definition.bEnhancedInput)
+		if (!AcInputActionCatalog::IsMapped(Definition, OriginalViewKeymap.IsValid()))
 		{
 			continue;
 		}
@@ -658,7 +667,7 @@ bool UAcBridgeInput::ApplyCommittedBindings(const FAcInputBindingSet& Bindings)
 		PlayerBindings.ValidateAndRepair();
 		return true;
 	}
-	return CommitBindings(Bindings);
+	return CommitPlayerBindings(Bindings, EBindingUpdateReason::SettingsCommit);
 }
 
 void UAcBridgeInput::SetOriginalViewBindingsActive(bool bActive, bool bUseNativeCamera)
@@ -681,7 +690,8 @@ void UAcBridgeInput::SetOriginalViewBindingsActive(bool bActive, bool bUseNative
 		? EBindingUpdateReason::NativeViewSwitch : EBindingUpdateReason::OriginalViewKeymap;
 	if (bActive)
 	{
-		PlayerBindings = CommittedBindings;
+		PlayerBindings = UnlayeredBindings.Get(CommittedBindings);
+		UnlayeredBindings.Reset();
 		if (!SavedOriginalViewKeymap)
 		{
 			const TSharedRef<FAcOriginalViewKeymap> Keymap = MakeShared<FAcOriginalViewKeymap>();
@@ -703,7 +713,7 @@ void UAcBridgeInput::SetOriginalViewBindingsActive(bool bActive, bool bUseNative
 	}
 	bOriginalViewBindings = false;
 	OriginalViewKeymap.Reset();
-	CommitBindings(PlayerBindings, ViewSwitch);
+	CommitPlayerBindings(PlayerBindings, ViewSwitch);
 	PlayerBindings = FAcInputBindingSet();
 	UE_LOG(LogAcBridgeInput, Log, TEXT("The player's keys are live again"));
 }
@@ -873,6 +883,7 @@ void UAcBridgeInput::Tick()
 	{
 		return;
 	}
+	FollowGamepadSwitch();
 	if (Writer && !Writer->IsConnected() && !Writer->EnsureOpen())
 	{
 		return; // bridge not present yet
@@ -958,6 +969,7 @@ void UAcBridgeInput::Tick()
 	}
 	if (IsGameplayInputSuppressed())
 	{
+		GamepadLockOn.Pause();
 		// The retail keyboard cleared holds when it opened. Preserve its queued
 		// view and Options close actions until their domains can consume them.
 		if (IsGameplayInputSuppressedOutsideRetailKeyboard())
@@ -982,6 +994,7 @@ void UAcBridgeInput::Tick()
 	PollOriginalViewCameraPreferences();
 	PollOriginalViewMouse(FPlatformTime::Seconds(), DeltaSeconds);
 	ApplyHeldCameraKeys(DeltaSeconds);
+	ApplyLookStick(DeltaSeconds);
 
 	UAcLobbyDomain* Lobby = Writer ? nullptr : NativeLobby.Get();
 	uint32 Mask = ButtonMask | (Lobby ? TakeDecalMovementButtons() : 0u);
@@ -1010,10 +1023,18 @@ void UAcBridgeInput::Tick()
 			Heading = HeadingDeg;
 		}
 	}
+	const TOptional<float> StickHeading = ApplyMoveStick(Mask, DeltaSeconds);
 	if (Writer)
 	{
 		// The bridge mailbox consumes the effective gait.
 		Writer->Write(Flags, Mask ^ AC_IN_RUN, Heading, CombatAttackHeight);
+	}
+	else if (StickHeading)
+	{
+		// The stick's push already chose the gait.
+		FAcNativeMovementInput Push{Mask, StickHeading, true, false};
+		Push.bHeadingYields = GamepadLockOn.IsLocked();
+		Lobby->SetNativeMovementInput(Push);
 	}
 	else if (Lobby)
 	{

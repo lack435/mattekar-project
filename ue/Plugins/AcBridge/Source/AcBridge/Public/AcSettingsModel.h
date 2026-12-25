@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AcGamepad.h"
 #include "AcInputBindingProfiles.h"
 #include "MattekarGameUserSettings.h"
 #include "MattekarPlayerSettings.h"
@@ -201,6 +202,8 @@ struct ACBRIDGE_API FMattekarLocalSettingsValues
 	bool bInvertVerticalLook = false;
 	/** #8415: metres, MinDefaultCameraDistance to MaxDefaultCameraDistance. Takes effect on Apply. */
 	float DefaultCameraDistance = DefaultDefaultCameraDistance;
+	/** #9506: what Settings > Controls shows of the gamepad while ac.Gamepad is on. */
+	FAcGamepadSettings Gamepad;
 	/** ADR 0060: each registered behaviour's switch. Takes effect on Apply; never previewed. */
 	FMattekarModernSettings ModernSettings;
 

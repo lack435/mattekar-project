@@ -5,7 +5,6 @@
 #include "AcLobbyServerStatus.h"
 
 #include "AcCore/AcServerStatusProbe.h"
-#include "HAL/PlatformTime.h"
 #include "IPAddress.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Timespan.h"
@@ -122,17 +121,35 @@ bool FAcLobbyServerStatusStateTest::RunTest(const FString&)
 	Monitor.Tick(110.0);
 	TestFalse(TEXT("Removed targets stop receiving traffic"), Server->HasPendingData(PendingBytes));
 
-	const FAcLobbyServerAddress Hostname{TEXT("localhost"), Target.Port};
-	FAcLobbyServerStatus HostnameMonitor;
-	HostnameMonitor.SetTargets({Hostname}, Hostname);
-	bool bHostnameProbeReceived = false;
-	const double ResolveDeadline = FPlatformTime::Seconds() + 1.0;
-	while (!bHostnameProbeReceived && FPlatformTime::Seconds() < ResolveDeadline)
+	// The test answers the lookup itself: the machine's resolver takes as long as it likes under load (#9609).
+	const FAcLobbyServerAddress Hostname{TEXT("status.test"), Target.Port};
+	FAcLobbyServerStatus::FResolved AnswerLookup;
+	FAcLobbyServerStatus HostnameMonitor([this, &AnswerLookup](const FString& Host, FAcLobbyServerStatus::FResolved Done)
 	{
-		HostnameMonitor.Tick(FPlatformTime::Seconds());
-		bHostnameProbeReceived = Server->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromMilliseconds(20));
+		TestEqual(TEXT("Looks up the target's host"), Host, FString(TEXT("status.test")));
+		AnswerLookup = MoveTemp(Done);
+	});
+	HostnameMonitor.SetTargets({Hostname}, Hostname);
+	HostnameMonitor.Tick(10.0);
+	if (!TestTrue(TEXT("A hostname is looked up"), static_cast<bool>(AnswerLookup)))
+	{
+		return false;
 	}
-	TestTrue(TEXT("A hostname resolves and receives the same probe"), bHostnameProbeReceived);
+	HostnameMonitor.Tick(12.0);
+	TestFalse(TEXT("Nothing is sent before the lookup answers"), Server->HasPendingData(PendingBytes));
+	const TSharedRef<FInternetAddr> Resolved = Sockets->CreateInternetAddr(FNetworkProtocolTypes::IPv4);
+	Resolved->SetLoopbackAddress();
+	AnswerLookup(Resolved);
+	HostnameMonitor.Tick(12.2);
+	TestTrue(TEXT("A resolved hostname receives the same probe"), ReceiveProbe());
+	TestTrue(TEXT("Send the hostname's reply"), SendReply());
+	HostnameMonitor.Tick(15.1);
+	TestEqual(TEXT("The reply wait starts once the lookup answers"), HostnameMonitor.GetStatus(Hostname), EAcLobbyServerStatus::Up);
+
+	FAcLobbyServerStatus UnknownMonitor([](const FString&, FAcLobbyServerStatus::FResolved Done) { Done(nullptr); });
+	UnknownMonitor.SetTargets({Hostname}, Hostname);
+	UnknownMonitor.Tick(10.0);
+	TestEqual(TEXT("An unknown hostname is down"), UnknownMonitor.GetStatus(Hostname), EAcLobbyServerStatus::Down);
 	return true;
 }
 

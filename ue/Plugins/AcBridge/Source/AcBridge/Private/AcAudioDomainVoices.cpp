@@ -214,7 +214,10 @@ UAcAudioDomain::EVoiceDisposition UAcAudioDomain::RenderVoiceInternal(
 	const FAcSoundVoice& Voice, const FAcFrameContextV2& Ctx)
 {
 	const EVoiceDisposition Disposition = RouteVoice(Voice, Ctx);
-	RecordVoice(Voice, Disposition);
+	if (Disposition != EVoiceDisposition::AwaitingEmitter)
+	{
+		RecordVoice(Voice, Disposition);
+	}
 	return Disposition;
 }
 
@@ -474,6 +477,10 @@ UAcAudioDomain::EVoiceDisposition UAcAudioDomain::RouteVoice(
 	}
 	if (Placement.Kind == EAcWorldSoundPlacement::Missing)
 	{
+		if (!Voice.bAwaitedEmitter && IsAcSoundNewerThanFrame(Voice.FrameIndex, Ctx.PresentationFrame()))
+		{
+			return EVoiceDisposition::AwaitingEmitter;
+		}
 		++EmitterLost; // no valid position in either source -- never played at the listener
 		return EVoiceDisposition::EmitterLost;
 	}
@@ -589,6 +596,7 @@ const TCHAR* UAcAudioDomain::VoiceDispositionName(EVoiceDisposition Disposition)
 	case EVoiceDisposition::ClientResolvedPlayed:        return TEXT("CLIENTMIX-PLAYED");
 	case EVoiceDisposition::ClientResolvedDeviceDeclined:return TEXT("CLIENTMIX-DEVICE-DECLINED");
 	case EVoiceDisposition::ClientResolvedPolicyCulled:  return TEXT("CLIENTMIX-POLICY-CULLED");
+	case EVoiceDisposition::AwaitingEmitter:             return TEXT("AWAITING-EMITTER");
 	case EVoiceDisposition::EmitterLost:                 return TEXT("EMITTER-LOST");
 	case EVoiceDisposition::MirroredPlayed:              return TEXT("MIRRORED-PLAYED");
 	case EVoiceDisposition::PublishedPlayed:             return TEXT("PUBLISHED-PLAYED");
@@ -647,9 +655,61 @@ void UAcAudioDomain::WarnIfVoiceDropped(const FAcSoundVoice& Voice, EVoiceDispos
 	}
 }
 
+void UAcAudioDomain::RetryAwaitingEmitter(const FAcFrameContextV2& Ctx)
+{
+	if (AwaitingEmitter.IsEmpty())
+	{
+		return;
+	}
+	// The session or the view they were meant for ended while they waited: never play them in the next one. One
+	// tick held them all, so they share a generation.
+	if (SoundEpoch != AwaitingEmitterEpoch ||
+		AwaitingEmitter[0].PresentationGeneration != PresentationPolicy.GetCommittedGeneration())
+	{
+		DiscardAwaitingEmitter();
+		return;
+	}
+	const TArray<FAcSoundVoice> Voices = MoveTemp(AwaitingEmitter);
+	AwaitingEmitter.Reset();
+	for (const FAcSoundVoice& Voice : Voices)
+	{
+		RenderVoice(Voice, Ctx);
+	}
+}
+
+void UAcAudioDomain::DiscardAwaitingEmitter()
+{
+	const FAcBridgeReader* const Reader = Subsystem ? Subsystem->GetReader() : nullptr;
+	const TSharedPtr<FAcNativePresentationAudit, ESPMode::ThreadSafe> Audit =
+		Reader ? Reader->GetNativePresentationAudit() : nullptr;
+	for (const FAcSoundVoice& Voice : AwaitingEmitter)
+	{
+		++EmitterLost;
+		RecordVoice(Voice, EVoiceDisposition::EmitterLost);
+		if (Audit)
+		{
+			Audit->CompleteDelivery(EAcNativePresentationKind::Sound,
+				(static_cast<uint64>(AwaitingEmitterEpoch) << 32) | Voice.Ordinal, EAcNativePresentationResult::Failed,
+				FPlatformTime::Seconds(), VoiceDispositionName(EVoiceDisposition::EmitterLost));
+		}
+	}
+	AwaitingEmitter.Reset();
+}
+
 void UAcAudioDomain::RenderVoice(const FAcSoundVoice& Voice, const FAcFrameContextV2& Ctx)
 {
 	const EVoiceDisposition Disposition = RenderVoiceInternal(Voice, Ctx);
+	if (Disposition == EVoiceDisposition::AwaitingEmitter)
+	{
+		AwaitingEmitter.Add_GetRef(Voice).bAwaitedEmitter = true;
+		AwaitingEmitterEpoch = SoundEpoch;
+		if (CVarAudioTraceCast.GetValueOnGameThread() != 0)
+		{
+			UE_LOG(LogAcAudio, Log, TEXT("[audio] cast-trace: ord=%u frame=%llu obj=0x%08X did=0x%08X -> %s"),
+				Voice.Ordinal, Voice.FrameIndex, Voice.ObjectId, Voice.SoundId, VoiceDispositionName(Disposition));
+		}
+		return;
+	}
 	WarnIfVoiceDropped(Voice, Disposition);
 	if (const TSharedPtr<FAcNativePresentationAudit, ESPMode::ThreadSafe> Audit =
 		Ctx.Reader ? Ctx.Reader->GetNativePresentationAudit() : nullptr)
@@ -959,6 +1019,7 @@ void UAcAudioDomain::StopAllOwnedVoices()
 	}
 	BusVoices.Empty();
 	DeferredInterfaceCues.Reset();
+	DiscardAwaitingEmitter();
 
 	// Stop every Faithful ring voice and reset the ring (cursor + occupancy).
 	for (FAcFaithfulVoiceRing::FSlot& Slot : FaithfulRing.Slots)

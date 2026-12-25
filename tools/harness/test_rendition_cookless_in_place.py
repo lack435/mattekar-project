@@ -19,6 +19,7 @@ from tools.rendition import classic_runtime_policy_v1 as classic_runtime_policy
 from tools.rendition import cookless_content_pack_v1 as pack
 from tools.rendition import cookless_install_v1
 from tools.rendition import dat_source_v1 as dat_source
+from tools.rendition import activation_v1 as activation
 from tools.rendition import authority_v1 as authority
 from tools.rendition import artifact_v1 as artifact
 from tools.rendition import base_manifest_v1 as base_manifest
@@ -132,6 +133,33 @@ class InPlaceTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("changed the release's Base files", output)
         self.assertIn("step=place status=fail", output)
+
+    @unittest.skipUnless(os.name == "nt", "Windows sharing")
+    def test_a_running_game_stops_it_before_any_work_and_names_the_lock(self):
+        # #9473: Setup reads the marker, waits for a closing game and runs this again.
+        slot = self.game / "Mattekar/Content/Mattekar/Rendition/Local" / self.SOURCE_KEY
+        slot.mkdir(parents=True)
+        lock = slot / activation.LOCK_NAME
+        lock.write_bytes(b"\0")
+        with lock.open("r+b"):  # Python shares read and write, as a game does
+            code, output, prepare, _copier = self.run_main()
+        self.assertNotEqual(code, 0)
+        prefix = "[ACPACK] install_in_use "
+        named = [line.removeprefix(prefix) for line in output.splitlines() if line.startswith(prefix)]
+        self.assertEqual(len(named), 1, output)
+        self.assertTrue(os.path.samefile(named[0], lock))
+        self.assertNotIn("step=base status=start", output)
+        prepare.assert_not_called()
+
+        code, output, _prepare, _copier = self.run_main()
+        self.assertEqual(code, 0, output)
+
+        def game_started_meanwhile(*_args, **_kwargs):
+            raise activation.InstallLockHeld("in use", lock)
+
+        code, output, _prepare, _copier = self.run_main(prepare_effect=game_started_meanwhile)
+        self.assertEqual(code, 1)
+        self.assertIn(f"[ACPACK] install_in_use {lock}", output.splitlines())
 
     def test_skip_export_requires_a_prepared_source_cache(self):
         code, output, prepare, _copier = self.run_main(cached_source=False)

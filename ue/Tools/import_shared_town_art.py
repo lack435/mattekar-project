@@ -7,6 +7,7 @@ import sys
 import unreal
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from apply_winter_caps import ensure_cap
 from preview_holtburg_tavern_patch import material
 from material_graph_edit import model_normal
 import authored_roof_weather as weather
@@ -32,6 +33,7 @@ def validate_source():
 
 def save_material(candidate, path, two_sided=False):
     candidate.set_editor_property('two_sided', two_sided)
+    ensure_cap(candidate, path)
     unreal.MaterialEditingLibrary.recompile_material(candidate)
     errors = unreal.AcHoltburgPreviewLibrary.verify_material_shader_maps(candidate)
     if errors:

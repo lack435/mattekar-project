@@ -1,5 +1,6 @@
 #include "AcSandstoneVariation.h"
 
+#include "AcPrimitiveDataSlots.h"
 #include "Components/StaticMeshComponent.h"
 #include "Math/UnrealMathUtility.h"
 #include "Util/AcFrameMath.h"
@@ -136,8 +137,8 @@ void AcSandstoneVariation::BindStatic(UStaticMeshComponent& Component, uint32 Mo
 	const float Seed = static_cast<float>(
 		PlacementSeed(ModelId, NativeAbsoluteCentimetres(LandblockWord, LandblockLocalMeters)));
 	const TArray<float>& Data = Component.GetCustomPrimitiveData().Data;
-	if (!Data.IsValidIndex(PrimitiveDataIndex) || Data[PrimitiveDataIndex] != Seed)
+	if (!Data.IsValidIndex(AcPrimitiveDataSlots::SandstoneSeed) || Data[AcPrimitiveDataSlots::SandstoneSeed] != Seed)
 	{
-		Component.SetCustomPrimitiveDataFloat(PrimitiveDataIndex, Seed);
+		Component.SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::SandstoneSeed, Seed);
 	}
 }

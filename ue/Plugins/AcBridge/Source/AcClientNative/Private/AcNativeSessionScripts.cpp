@@ -34,12 +34,45 @@ void FAcNativeSessionWorker::ObserveTeleportStampLocked(uint16 TeleportStamp)
 	}
 	if (TeleportParticleStamp.IsSet())
 	{
-		// Only this stamp's own PlayerTeleport marks its boundary; a rejected or repeated one does not.
-		TeleportParticleSequence = TeleportParticleMark && TeleportParticleMark->Stamp == TeleportStamp
+		// Only this teleport's own PlayerTeleport marks its boundary; a rejected or repeated one does not. GDLE's
+		// carries the stamp the player still had, not the arrival's (#9637).
+		TeleportParticleSequence = TeleportParticleMark && (TeleportParticleMark->Stamp == TeleportStamp ||
+			TeleportParticleMark->Stamp == TeleportParticleStamp)
 			? TeleportParticleMark->Sequence : ParticleEvents.GetSequence();
 	}
 	TeleportParticleStamp = TeleportStamp;
 	TeleportParticleMark.Reset();
+}
+
+static uint32 GetHiddenScriptType(uint32 StateFlags)
+{
+	constexpr uint32 HiddenScriptType = 0x76u;
+	constexpr uint32 UnhideScriptType = 0x75u;
+	return StateFlags & AcCore::PhysicsStateFlags::Hidden ? HiddenScriptType : UnhideScriptType;
+}
+
+void FAcNativeSessionWorker::PrepareScripts(const uint8* Data, size_t Size)
+{
+	const auto Prepare = [this](uint32 ScriptId)
+	{
+		if (ScriptId)
+		{
+			DoesScriptPlaySound(ScriptId);
+			RemoteMovement.PrepareScript(ScriptId);
+		}
+	};
+	if (AcCore::FPlayScriptId Direct; AcCore::DecodePlayScriptId(Data, Size, Direct))
+	{
+		Prepare(Direct.ScriptDataId);
+	}
+	else if (AcCore::FPlayScriptType Typed; AcCore::DecodePlayScriptType(Data, Size, Typed))
+	{
+		Prepare(PlayerMovement.ResolveScript(WorldState, Typed.ObjectId, Typed.ScriptType, Typed.Intensity));
+	}
+	else if (AcCore::FSetState Changed; AcCore::DecodeSetState(Data, Size, Changed))
+	{
+		Prepare(PlayerMovement.ResolveScript(WorldState, Changed.ObjectId, GetHiddenScriptType(Changed.StateFlags), 1.0f));
+	}
 }
 
 // UpdateMutex; the transport thread (the player movement resolves a type through the object's script table).
@@ -55,7 +88,7 @@ void FAcNativeSessionWorker::ObservePlayScriptLocked(const AcCore::FInboundMessa
 		// A teleport starts a new presentation world in UE; it replays this teleport's events, never older ones (#7244).
 		// A stale or repeated one, which the player movement rejects, leaves the current and any pending mark alone.
 		const auto* Teleport = std::get_if<AcCore::FPlayerTeleport>(&Message.Payload);
-		if (Teleport && ((TeleportParticleStamp && !IsNewerTeleportStamp(Teleport->TeleportTimestamp, *TeleportParticleStamp)) ||
+		if (Teleport && ((TeleportParticleStamp && IsNewerTeleportStamp(*TeleportParticleStamp, Teleport->TeleportTimestamp)) ||
 			(TeleportParticleMark && !IsNewerTeleportStamp(Teleport->TeleportTimestamp, TeleportParticleMark->Stamp))))
 		{
 			return;
@@ -87,11 +120,8 @@ void FAcNativeSessionWorker::ObservePlayScriptLocked(const AcCore::FInboundMessa
 	{
 		// Retail CPhysicsObj::set_hidden plays Hidden on entry and UnHide on exit.
 		// UnHide stops the persistent portal emitters by ID on this same object.
-		constexpr uint32 HiddenScriptType = 0x76u;
-		constexpr uint32 UnhideScriptType = 0x75u;
-		const bool bHidden = (StateUpdate->StateFlags & AcCore::PhysicsStateFlags::Hidden) != 0;
 		ObjectId = StateUpdate->ObjectId;
-		ScriptId = PlayerMovement.ResolveScript(WorldState, ObjectId, bHidden ? HiddenScriptType : UnhideScriptType, 1.0f);
+		ScriptId = PlayerMovement.ResolveScript(WorldState, ObjectId, GetHiddenScriptType(StateUpdate->StateFlags), 1.0f);
 	}
 	else if (const AcCore::FCommunicationEvent* Notice = std::get_if<AcCore::FCommunicationEvent>(&Message.Payload);
 		Notice && (Notice->Type == AcCore::ECommunicationEventType::PortalStormBrewing ||

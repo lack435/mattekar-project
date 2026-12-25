@@ -21,6 +21,7 @@ import preview_store_stair_railings as railing
 import section_preserving_lods
 from preview_iron_chandelier import material as chandelier_material
 from preview_holtburg_tavern_patch import material as surface_material
+from apply_winter_caps import ensure_cap
 from authored_prop_materials import import_texture
 from holtburg_town_source import validate as town_source
 from holtburg_town_geometry import build as town_geometry
@@ -49,6 +50,10 @@ def require(path):
 
 def save(asset):
     if isinstance(asset, unreal.StaticMesh):
+        # Triangles that agree on normal and color share vertices, not a UV chart and tangent each (#9560).
+        shared = str(unreal.AcSharedMeshVertices.share_vertices(asset))
+        if shared:
+            print('SHARED_VERTICES', asset.get_path_name(), shared)
         collision_lod.apply(asset)  # a coarse camera body, not a second cooked LOD0 (#3510)
         problem = unreal.AcArchitectureLightingLibrary.check_dungeon_mesh_winding(asset)
         if problem:
@@ -61,6 +66,7 @@ def save(asset):
 
 def promote(candidate, path):
     if unreal.EditorAssetLibrary.does_asset_exist(path): require(path)
+    ensure_cap(candidate, path)
     errors = unreal.AcHoltburgPreviewLibrary.verify_material_shader_maps(candidate)
     if errors: raise RuntimeError('Shader error: ' + path + ': ' + str(errors))
     return save(unreal.AcHoltburgPreviewLibrary.promote_holtburg_material(candidate, path))

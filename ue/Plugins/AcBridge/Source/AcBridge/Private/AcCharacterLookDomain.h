@@ -1,0 +1,92 @@
+#pragma once
+
+#include "AcCharacterLooks.h"
+#include "AcDomain.h"
+#include "Tasks/Task.h"
+#include "AcCharacterLookDomain.generated.h"
+
+class UAcBridgeSubsystem;
+
+/** A held item of a composed look: how it is dressed, and where it hangs on the figure (UE axes, centimetres). */
+struct FAcComposedHeldItem
+{
+	FAcNativeObjectAppearance Appearance;
+	float Scale = 1.0f;
+	uint32 PlacementId = 0;
+	/** The figure's part (its setup's part index) it rides, and its transform on that part. */
+	uint32 ParentPart = 0;
+	FTransform PartRelative = FTransform::Identity;
+};
+
+/** A record ready for UAcCharacterPreviewStage: Body's setup, Signature (the generation) and dress. */
+struct FAcComposedLook
+{
+	FAcNativeObjectAppearance Body;
+	float Scale = 1.0f;
+	TArray<FAcComposedHeldItem> Held;
+
+	static FAcComposedLook Make(FAcNativeCharacterAppearance&& Appearance);
+};
+
+/**
+ * The look records (#9476): remembers how the character in world looks on the native backend, while ac.CharacterScreens
+ * is on, and answers character select from what was remembered. FAcCharacterLookRecorder says when a record is written;
+ * files are read and written on workers.
+ *
+ * Game thread. The records are of the account logged in now. The server's roster says which characters exist: ask for
+ * those, by the roster's id and name, and never list a character because of a record.
+ */
+UCLASS()
+class UAcCharacterLookDomain final : public UAcDomain
+{
+	GENERATED_BODY()
+
+public:
+	virtual void Initialize(UAcBridgeSubsystem& Owner) override;
+	virtual void Deinitialize() override;
+	virtual void TickDomain(const FAcFrameContextV2& Ctx, float Dt) override;
+	virtual void OnBridgeLost() override;
+
+	/**
+	 * How CharacterId looked when last played here. Null with no record, while the records still load, for a file that
+	 * is damaged or of another version, when the record is of another Name (a reused id), and with the switch off. The
+	 * pointer is good until the next call on this domain; keep a copy.
+	 */
+	const FAcCharacterLook* FindLook(uint32 CharacterId, const FString& Name);
+	/** Look is of a character just created here, so character select shows them before they are first played. */
+	void RememberCreated(const FAcCharacterLook& Look);
+	/** Changes whenever an answer of FindLook may have changed. */
+	uint32 GetRevision();
+	/** The records are still being read, so FindLook does not know yet. */
+	bool IsLoading();
+	/**
+	 * Look through the DATs of the login that is open, at the character list or in world. False when they lack its body
+	 * (it was recorded with other DATs): show no figure. It reads the DATs, so call it when the look changes.
+	 */
+	bool ComposeLook(const FAcCharacterLook& Look, FAcComposedLook& Out) const;
+
+private:
+	/** How often the character in world is looked at. */
+	static constexpr double ObserveSeconds = 1.0;
+
+	/** The account scope of the native login, empty without one. */
+	FString FindAccountScope() const;
+	/** Brings Looks in line with the account logged in: starts its load, or takes a finished one. */
+	void Synchronize();
+	void Remember(const FAcCharacterLook& Look);
+	void EndRecording();
+	bool ReadCharacter(const FAcFrameContextV2& Ctx, FAcCharacterLook& Out) const;
+	FAcCharacterPlace ReadPlace(const FAcFrameContextV2& Ctx) const;
+
+	UPROPERTY(Transient) TObjectPtr<UAcBridgeSubsystem> Subsystem = nullptr;
+	FAcCharacterLookRecorder Recorder;
+	/** The account whose records Looks holds or is loading. */
+	FString LoadedScope;
+	TMap<uint32, FAcCharacterLook> Looks;
+	UE::Tasks::TTask<TMap<uint32, FAcCharacterLook>> Loading;
+	uint32 Revision = 1;
+	/** The character being recorded, and their entry into the world. */
+	uint32 RecordedCharacter = 0;
+	uint64 RecordedEntry = 0;
+	double NextObserveSeconds = 0.0;
+};

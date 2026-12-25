@@ -143,6 +143,7 @@ public:
 	void TickDomain(const FAcFrameContextV2& Ctx, float Dt) override;
 	void OnBridgeLost() override;
 	bool IsWorldPresentationDomain() const override { return true; }
+	bool DrawsCharacterScene() const override { return true; }
 
 	/** Provider commit seam. Failed validation retains the complete prior candidate. */
 	bool CommitResolvedCandidate(
@@ -197,6 +198,8 @@ public:
 	void SetResidentLandblocksForTesting(const TSet<uint32>& InLandblocks);
 	void SetMaximumPayloadBytesForTesting(uint64 InMaximumPayloadBytes);
 	void PumpStagingForTesting();
+	/** Blocks until every staging worker dispatched so far has queued its result. */
+	void WaitForStagingWorkersForTesting();
 	void ClearResolvedCandidateForTesting();
 	TSharedRef<IMattekarRenditionParticipant> CreateRenditionParticipantForTesting(
 		const FMattekarWaterPresentationResolution& Resolution,

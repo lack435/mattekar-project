@@ -164,4 +164,85 @@ namespace AcCoreTest
 		Remotes.CollectSnapshots(Snapshots);
 		assert(Find(ArrivingId) && Find(ArrivingId)->Position.CellId == DestinationCell);
 	}
+
+	/** #9564: a prepared object's creation, and a prepared motion, are observed without reading the DAT, which the caller's lock would hold up. */
+	inline void CheckPreparedObjectReadsNothing(const std::filesystem::path& Folder, uint32_t SetupId, uint32_t CellId,
+		uint32_t RunAnimation)
+	{
+		using namespace AcCore;
+		constexpr uint32_t PlayerId = 0x50000001u;
+		constexpr uint32_t PreparedId = 0x80000001u;
+		constexpr uint32_t UnpreparedId = 0x80000002u;
+		constexpr uint32_t Ten = 0x41200000u;
+		constexpr uint32_t One = 0x3F800000u;
+		const std::filesystem::path Copy = Folder / "prepared";
+		assert(std::filesystem::create_directory(Copy));
+		for (const char* Name : {"client_portal.dat", "client_cell_1.dat"})
+		{
+			assert(std::filesystem::copy_file(Folder / Name, Copy / Name));
+		}
+		FShadowState World;
+		FPlayerMovement Player;
+		assert(Player.Open(Folder));
+		const auto Consume = [&World](std::initializer_list<uint32_t> Words)
+		{
+			std::vector<uint8_t> Bytes;
+			AppendWords(Bytes, Words);
+			FInboundMessage Message{};
+			assert(World.Consume(Bytes.data(), Bytes.size(), Message, 1.0) == EInboundDecode::Decoded);
+			return Message;
+		};
+		const auto Create = [&](uint32_t Id, uint32_t BodySetup)
+		{
+			return Consume({CreateObjectMessageType, Id, 0x11, PhysicsDescFlags::HasPosition | PhysicsDescFlags::HasSetup,
+				0x400, CellId, Ten, Ten, 0, One, 0, 0, 0, BodySetup, 0, 0, 0, 0, 1, 0, 0, 1, 0x10, 0});
+		};
+		Consume({CreatePlayerMessageType, PlayerId});
+		Create(PlayerId, SetupId);
+		Player.Advance(World, 1.0);
+		{
+			FRemoteMovement Remotes;
+			assert(Remotes.Open(Copy, Player, World, 1.0));
+			Remotes.Advance(World, 1.0);
+			const FInboundMessage Prepared = Create(PreparedId, SetupId);
+			const FInboundMessage Unprepared = Create(UnpreparedId, RemoteResidencyLitSetup);
+			Remotes.PrepareObject(World.GetObjects().at(PreparedId).Description);
+			assert(WriteFile(Copy / "client_portal.dat",
+				std::vector<uint8_t>(static_cast<size_t>(std::filesystem::file_size(Folder / "client_portal.dat")))));
+			Remotes.Observe(World, Prepared, 1.1, true);
+			Remotes.Observe(World, Unprepared, 1.1, true);
+			Remotes.Advance(World, 1.15);
+			std::vector<FRemoteMovementSnapshot> Snapshots;
+			Remotes.CollectSnapshots(Snapshots);
+			const auto IsAnimated = [&Snapshots](uint32_t Id)
+			{
+				return std::any_of(Snapshots.begin(), Snapshots.end(),
+					[Id](const FRemoteMovementSnapshot& Snapshot) { return Snapshot.ObjectId == Id && Snapshot.Cursor; });
+			};
+			assert(IsAnimated(PreparedId));
+			assert(!IsAnimated(UnpreparedId));
+		}
+		assert(std::filesystem::copy_file(Folder / "client_portal.dat", Copy / "client_portal.dat",
+			std::filesystem::copy_options::overwrite_existing));
+		{
+			FRemoteMovement Remotes;
+			assert(Remotes.Open(Copy, Player, World, 1.2));
+			std::vector<uint8_t> Bytes;
+			AppendWords(Bytes, {UpdateMotionMessageType, PreparedId, 0x00010001u, 0, 0x003D0000u, 2u, 7u}); // Run forward.
+			Remotes.PrepareMotion(Bytes.data(), Bytes.size());
+			assert(WriteFile(Copy / "client_portal.dat",
+				std::vector<uint8_t>(static_cast<size_t>(std::filesystem::file_size(Folder / "client_portal.dat")))));
+			FInboundMessage Motion{};
+			assert(World.Consume(Bytes.data(), Bytes.size(), Motion, 1.2) == EInboundDecode::Decoded);
+			Remotes.Observe(World, Motion, 1.2, true);
+			Remotes.Advance(World, 1.25);
+			std::vector<FRemoteMovementSnapshot> Snapshots;
+			Remotes.CollectSnapshots(Snapshots);
+			assert(std::any_of(Snapshots.begin(), Snapshots.end(), [&](const FRemoteMovementSnapshot& Snapshot)
+			{
+				return Snapshot.ObjectId == PreparedId && Snapshot.Cursor && Snapshot.Cursor->Clip.AnimationId == RunAnimation;
+			}));
+		}
+		assert(std::filesystem::remove_all(Copy) == 3);
+	}
 }

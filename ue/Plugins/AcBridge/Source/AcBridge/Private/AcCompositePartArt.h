@@ -27,6 +27,9 @@ namespace AcCompositePartArt
 		case 0x01004D45: // 02001BF6
 		// The herb sprig on the alchemist's table, beside retail flasks and a retail mortar.
 		case 0x01003693: // 020012A0
+		// The hide standard, behind its retail skull crest. Carried clan banners share the part; their recolour keeps
+		// them whole, so each shows its own device (#9127).
+		case 0x010026BB: // 02000B01
 			return true;
 		default:
 			return false;

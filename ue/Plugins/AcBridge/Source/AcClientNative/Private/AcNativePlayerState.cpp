@@ -31,14 +31,18 @@ bool FAcNativeSessionWorker::CopyCombatBar(uint32& InOutRevision, uint32& OutMod
 	OutMode = PublishedCombatMode;
 	Out = PublishedCombatBar;
 	OutFavorites = {};
-	if (PlayerState && OutMode == static_cast<uint32>(AcCore::ECombatMode::Magic))
+	OutFavorites.bReady = PlayerState && OutMode == static_cast<uint32>(AcCore::ECombatMode::Magic);
+	if (OutFavorites.bReady)
 	{
-		OutFavorites.bReady = true;
 		if (const auto Spell = SpellDat.Spells.find(ObservedEndowment.SpellId); Spell != SpellDat.Spells.end())
 		{
 			OutFavorites.EndowmentItemId = ObservedEndowment.ItemId;
 			OutFavorites.Endowment = {ObservedEndowment.SpellId, Spell->second, false};
 		}
+	}
+	OutFavorites.bKnown = PlayerState.has_value();
+	if (PlayerState)
+	{
 		const auto& Bars = PlayerState->GetOptions().SpellFavorites;
 		for (int32 Bar = 0; Bar < AcCore::SpellFavoriteBarCount; ++Bar)
 		{
@@ -279,6 +283,10 @@ static std::vector<AcCore::FPlayerStateAction> EditNativeFavorite(AcCore::FPlaye
 	if (!Edit.SpellId || Edit.Bar < 0 || Edit.Bar >= AcCore::SpellFavoriteBarCount)
 	{
 		return {};
+	}
+	if (Edit.ReplacedId)
+	{
+		return PlayerActions.ReplaceSpellFavorite(Edit.Bar, Edit.SpellId, Edit.ReplacedId);
 	}
 	std::vector<AcCore::FPlayerStateAction> Actions = PlayerActions.AddSpellFavorite(
 		Edit.Bar, Edit.SpellId, Edit.Position, Edit.bForce);

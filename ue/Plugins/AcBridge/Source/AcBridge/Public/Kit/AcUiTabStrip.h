@@ -190,6 +190,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Mattekar|Kit|Tabs")
 	void SetStyle(EAcUiTabStripStyle InStyle);
 
+	/** C++ windows: page tabs that stay on one line however little room they are given, for a strip with its room to itself. */
+	void SetKeepsOneLine(bool bInKeepsOneLine);
+
 	UFUNCTION(BlueprintPure, Category = "Mattekar|Kit|Tabs")
 	EAcUiTabStripStyle GetStyle() const { return Style; }
 
@@ -278,6 +281,7 @@ private:
 	/** The pre-world shell's tabs take the keyboard (SetShellFocusable); not a designer property. */
 	UPROPERTY()
 	bool bShellFocusable = false;
+	bool bKeepsOneLine = false;
 	/** ClearSelection: no tab shows selected until the next SetSelectedIndex or SelectTab. */
 	bool bSelectionCleared = false;
 

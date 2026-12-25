@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AcEscapeDismissable.h"
+#include "AcGamepadWindow.h"
 #include "AcTargetHud.h"
 #include "Types/SlateEnums.h"
 
@@ -92,6 +93,7 @@ public:
 	bool DismissForEscape() override;
 	/** The marker dialog is open (Add, Edit or Remove). */
 	bool IsMarkerDialogOpen() const;
+	virtual void DescribeForGamepad(FAcGamepadWindow& Out) override;
 #if !UE_BUILD_SHIPPING
 	/**
 	 * Tooling (ac.Map.MarkerMenu, the UI gallery): open the right-click menu at the map's middle as a right click there
@@ -180,6 +182,11 @@ private:
 	FText DungeonTitle() const;
 	UFUNCTION()
 	void HandleMapTabSelected(int32 TabIndex);
+	/** The dungeon's map, else Dereth's. */
+	void ShowMapTab(bool bDungeon);
+	void DescribeDungeonView(FAcGamepadWindow::FView& Out);
+	/** A gamepad's way back to the player, on whichever map shows the player now. */
+	void GoToPlayer();
 	void HandleLevelChosen(int32 Level);
 	/** The dungeon page's marker requests: select (empty: let go), move. */
 	void HandleDungeonMarkerSelected(const FString& Id);
@@ -263,6 +270,8 @@ private:
 	/** The player is in an enclosed area with a built map, and the dungeon tab exists. */
 	bool bDungeonAvailable = false;
 	bool bShowingDungeon = false;
+	/** Shown since a gamepad last started on it. */
+	bool bGamepadStarts = false;
 	FText DungeonTabTitle;
 	/** What the open (or last) menu was opened on. */
 	FAcMapMenuContext MenuContext;

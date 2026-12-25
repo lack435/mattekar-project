@@ -42,6 +42,13 @@ struct FAcPreWorldScreenTestAccess
 	static void Initialize(UAcPreWorldScreen& Screen) { Screen.NativeOnInitialized(); }
 	/** One frame of the screen's own tick, which a painted frame does not run. */
 	static void Tick(UAcPreWorldScreen& Screen) { Screen.NativeTick(Screen.GetCachedGeometry(), 1.0f / 60.0f); }
+	/** What a model change runs. */
+	static void Refresh(UAcPreWorldScreen& Screen) { Screen.Refresh(); }
+	/** A mouse button going down anywhere on the screen, as the screen sees it first. */
+	static void PressScene(UAcPreWorldScreen& Screen)
+	{
+		Screen.NativeOnPreviewMouseButtonDown(FGeometry(), FPointerEvent());
+	}
 	static int32 StepperCount(const UAcPreWorldScreen& Screen)
 	{
 		return Screen.AppearanceEditor ? Screen.AppearanceEditor->GetLaidOutCount() : 0;

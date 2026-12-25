@@ -527,8 +527,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCreaturePilotBakedMapsTest,
 static bool WriteBaseColorDds(const FString& Directory, UE::DDS::EDXGIFormat Format)
 {
 	const TUniquePtr<UE::DDS::FDDSFile> Dds(UE::DDS::FDDSFile::CreateEmpty2D(4, 4, 3, Format, UE::DDS::FDDSFile::CREATE_FLAG_NONE));
+	if (!Dds) { return false; }
+	// Mips that differ, so the map is not one the loader reduces to a single block (#9608).
+	for (uint32 Mip = 0; Mip < Dds->MipCount; ++Mip) { Dds->Mips[Mip].Data[0] = static_cast<uint8>(Mip); }
 	TArray64<uint8> Bytes;
-	return Dds && Dds->WriteDDS(Bytes, UE::DDS::EDDSFormatVersion::D3D10) == UE::DDS::EDDSError::OK &&
+	return Dds->WriteDDS(Bytes, UE::DDS::EDDSFormatVersion::D3D10) == UE::DDS::EDDSError::OK &&
 		FFileHelper::SaveArrayToFile(Bytes, *FPaths::Combine(Directory, TEXT("base-color.dds")));
 }
 
@@ -662,6 +665,61 @@ bool FAcCreaturePilotBakedMapsTest::RunTest(const FString& Parameters)
 	Error.Reset();
 	TestFalse(TEXT("a format the bake never writes is refused"), FAcCreaturePilotPayloadLoads::Load(Root,Error).IsValid());
 	TestTrue(TEXT("the refusal names the file"), Error.Contains(TEXT("base-color.dds")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCreaturePilotFlatMapsTest,
+	"AcBridge.CreaturePilot.FlatMaps", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// #9608: a map of one block throughout loads as that block alone, so every sample still decodes the same bytes; a map
+// that differs in any block of any mip, or within its block, loads whole.
+bool FAcCreaturePilotFlatMapsTest::RunTest(const FString& Parameters)
+{
+	const FString Root = FPaths::Combine(AcTestScratch::Dir(), TEXT("CreatureFlatMaps"), FGuid::NewGuid().ToString());
+	ON_SCOPE_EXIT { IFileManager::Get().DeleteDirectory(*Root, false, true); };
+	if (!TestTrue(TEXT("fixture written"), WriteTinyCreaturePayload(Root))) { return false; }
+	using EFormat = UE::DDS::EDXGIFormat;
+	// The two blocks the shipped payloads' flat maps repeat: a normal of 128, 127, 255 and a metallic of 0.
+	const TArray<uint8> Normal = {0x20,0xC0,0x1F,0xF0,0xF7,0xFF,0xFF,0x03,0xAC,0xAA,0xAA,0xAA,0,0,0,0};
+	const TArray<uint8> Metallic = {0,1,0,0,0,0,0,0};
+	// Endpoints 100 and 101 with one selector apart: equal in 8 bits, not to the GPU.
+	const TArray<uint8> NearlyFlat = {101,100,0x02,0,0,0,0,0};
+	const auto Read = [this, &Root](EFormat Format, const TArray<uint8>& Block, bool bChangeLastMip,
+		FAcCreaturePilotMaterialMaps& OutMaps)
+	{
+		const TUniquePtr<UE::DDS::FDDSFile> Dds(UE::DDS::FDDSFile::CreateEmpty2D(16, 16, 5, Format,
+			UE::DDS::FDDSFile::CREATE_FLAG_NONE));
+		if (!Dds) { return false; }
+		for (uint32 Mip = 0; Mip < Dds->MipCount; ++Mip)
+		{
+			for (int64 Byte = 0; Byte < Dds->Mips[Mip].DataSize; ++Byte) { Dds->Mips[Mip].Data[Byte] = Block[Byte % Block.Num()]; }
+		}
+		if (bChangeLastMip) { Dds->Mips[4].Data[1] ^= 1; }
+		TArray64<uint8> Bytes;
+		FString Error;
+		return Dds->WriteDDS(Bytes, UE::DDS::EDDSFormatVersion::D3D10) == UE::DDS::EDDSError::OK &&
+			FFileHelper::SaveArrayToFile(Bytes, *FPaths::Combine(Root, TEXT("base-color.dds"))) &&
+			AcReadCreaturePilotMaterialMaps(Root, OutMaps, Error);
+	};
+	struct FCase { const TCHAR* Name; EFormat Format; const TArray<uint8>& Block; bool bFlat; };
+	for (const FCase& Case : {FCase{TEXT("linear BC7"), EFormat::BC7_UNORM, Normal, true},
+		FCase{TEXT("sRGB BC7"), EFormat::BC7_UNORM_SRGB, Normal, true}, FCase{TEXT("BC4"), EFormat::BC4_UNORM, Metallic, true},
+		FCase{TEXT("nearly flat BC4"), EFormat::BC4_UNORM, NearlyFlat, false}})
+	{
+		FAcCreaturePilotMaterialMaps Maps, Changed;
+		if (!TestTrue(FString::Printf(TEXT("%s reads"), Case.Name), Read(Case.Format, Case.Block, false, Maps) &&
+			Read(Case.Format, Case.Block, true, Changed))) { continue; }
+		const FAcCreaturePilotMaterialMaps::FMipChain& Chain = Maps.Maps[0].Dds;
+		TestEqual(FString::Printf(TEXT("%s keeps its mips only when not flat"), Case.Name), Chain.Mips.Num(), Case.bFlat ? 1 : 5);
+		TestEqual(FString::Printf(TEXT("%s keeps its color space"), Case.Name), Chain.bSRGB, Case.Format == EFormat::BC7_UNORM_SRGB);
+		if (Case.bFlat)
+		{
+			TestTrue(FString::Printf(TEXT("%s is its own block, 4x4"), Case.Name), Chain.Mips[0].Width == 4 &&
+				Chain.Mips[0].Height == 4 && Chain.Bytes.Num() == Case.Block.Num() &&
+				FMemory::Memcmp(Chain.Bytes.GetData(), Case.Block.GetData(), Case.Block.Num()) == 0);
+		}
+		TestEqual(FString::Printf(TEXT("%s with another smallest mip is whole"), Case.Name), Changed.Maps[0].Dds.Mips.Num(), 5);
+	}
 	return true;
 }
 

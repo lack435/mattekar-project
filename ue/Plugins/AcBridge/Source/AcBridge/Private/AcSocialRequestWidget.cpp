@@ -1,6 +1,7 @@
 #include "AcSocialRequestWidget.h"
 
 #include "AcCore/AcUiDialog.h"
+#include "AcGamepadWindow.h"
 #include "AcRetailDialogSurface.h"
 #include "AcSocialDomain.h"
 #include "AcSocialWidgetParts.h"
@@ -144,6 +145,7 @@ void UAcSocialRequestWidget::ApplyThemeSpacing()
 
 void UAcSocialRequestWidget::ShowInvite(bool bShow, const FString& PlayerName)
 {
+	ShownSerial += bShow && (!bShowing || Requester != PlayerName) ? 1 : 0;
 	Requester = bShow ? PlayerName : FString();
 	ApplyInviteText();
 	if (bShow != bShowing)
@@ -157,6 +159,26 @@ void UAcSocialRequestWidget::ShowInvite(bool bShow, const FString& PlayerName)
 		SetVisibility(bShow ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	}
 	SyncPointerBlocker();
+}
+
+bool UAcSocialRequestWidget::DescribeGamepadQuestion(FAcGamepadQuestion& Out) const
+{
+	if (!bShowing || !Plate || !DeclineButton)
+	{
+		return false;
+	}
+	Out.Serial = ShownSerial;
+	Out.Root = Plate->GetCachedWidget();
+	Out.Safe = DeclineButton->GetCachedWidget();
+	Out.DeclineLabel = LOCTEXT("Decline", "Decline");
+	Out.Decline = [Weak = TWeakObjectPtr<const UAcSocialRequestWidget>(this)]()
+	{
+		if (const UAcSocialRequestWidget* Asking = Weak.Get())
+		{
+			Asking->Answer(false);
+		}
+	};
+	return true;
 }
 
 void UAcSocialRequestWidget::NativeConstruct()
@@ -292,7 +314,7 @@ void UAcSocialRequestWidget::SyncRetailDialog(UAcRetailUiDomain* Host, const IAc
 	}
 }
 
-void UAcSocialRequestWidget::Answer(bool bAccept)
+void UAcSocialRequestWidget::Answer(bool bAccept) const
 {
 	if (!Domain)
 	{

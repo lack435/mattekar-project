@@ -353,6 +353,8 @@ namespace AcUiKitStyle
 
 	/** The level frame's plate brush: Paint's plate in its edge, square as retail's box. */
 	FSlateBrush MakeLevelFramePlate(const FLevelFramePaint& Paint);
+	/** Shows Share of Plate's outline, which no opacity of its widget reaches. */
+	void FadeEdge(FSlateBrush& Plate, float Share);
 
 	/**
 	 * A collapsible section's header (UAcUiSection), drawn as a heading rather than another row (#2532):

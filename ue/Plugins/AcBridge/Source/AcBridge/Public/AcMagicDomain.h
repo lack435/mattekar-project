@@ -32,6 +32,8 @@ public:
 	UAcMagicModel* GetModel() const { return Model; }
 	bool UsesNativeCasting() const;
 	void CastLearnedSpell(int64 SpellId);
+	/** #9506: asks a gamepad's player for the button a spell goes on; null without a bridge. */
+	class UAcGamepadCrossDomain* GetGamepadCrosses() const;
 	bool ForgetNativeSpell(int64 SpellId);
 	bool CopyNativeComponents(TArray<FAcNativeComponentDefinition>& Out) const;
 	int32 GetNativeComponentLevel(uint32 Id) const;

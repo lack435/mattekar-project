@@ -5,7 +5,9 @@
 #include "Containers/ArrayView.h"
 #include "MeshUVChannelInfo.h"
 #include "StaticMeshResources.h"
+#include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
+#include "UObject/NameTypes.h"
 
 class UMaterialInterface;
 class UObject;
@@ -17,14 +19,33 @@ struct FProcMeshSection;
 
 namespace AcHoltburgDetailMesh
 {
+    // The component tag Attach gives a building's detail copy, which has only generated names otherwise.
+    inline const FName DetailTag{TEXT("HoltburgBuildingDetail")};
+
+    struct FCollision;
+
     // Worker output for Create: the render data and each slot's texture-streaming density, measured
     // with the geometry because neither the game thread nor a cooked build can afford to later (#3671).
     struct FRenderData
     {
         TUniquePtr<FStaticMeshRenderData> Mesh;
         TArray<FMeshUVChannelInfo> UVChannels;
+        // The triangle body CookCollision made, for a mesh whose triangles answer queries; else the mesh cooks its
+        // own on the game thread when a component first asks for it.
+        TSharedPtr<FCollision, ESPMode::ThreadSafe> Collision;
 
         bool IsValid() const { return Mesh.IsValid(); }
+        // The memory this holds. The triangle body's part is an estimate on the high side.
+        uint64 GetBytes() const;
+    };
+
+    // What a cooked build keeps in RAM once a mesh is on the graphics card (the editor keeps everything).
+    enum class ECpuCopy : uint8
+    {
+        Whole,
+        // The triangles of the nearest and coarsest levels: wall mounts measure the stone's relief on the first
+        // (FAcWallReliefDepth), and a body cooks from the last. Generated dungeon rooms, tens of MB each (#9608).
+        Shape
     };
 
     // Any thread: one polygon group per section, named detail_<index>, basis and colors preserved.
@@ -34,11 +55,15 @@ namespace AcHoltburgDetailMesh
     // material slot N. Invalid on an empty description or one whose group count is not MaterialCount.
     FRenderData BuildRenderData(const FMeshDescription& Description, int32 MaterialCount);
     // Any thread: preserve a donor's reduced LODs after fitting each to the same region.
-    FRenderData BuildRenderData(TConstArrayView<const FMeshDescription*> Descriptions, int32 MaterialCount);
+    FRenderData BuildRenderData(TConstArrayView<const FMeshDescription*> Descriptions, int32 MaterialCount,
+        ECpuCopy CpuCopy = ECpuCopy::Whole);
     // Any thread: levels with their own slots (a Remastered item, #4526): level I's group N draws slot FirstSlots[I] + N,
     // of SlotCount. Invalid when a level's groups run past SlotCount.
     FRenderData BuildRenderData(TConstArrayView<const FMeshDescription*> Descriptions, TConstArrayView<int32> FirstSlots,
-        int32 SlotCount);
+        int32 SlotCount, ECpuCopy CpuCopy = ECpuCopy::Whole, bool bFullPrecisionUVs = false);
+    // Any thread: cook the level's triangles as the body the engine would cook from it (LODForCollision) on the game
+    // thread, which took 22-72 ms for one tunnel piece (#9613). The caller sets the created mesh's LODForCollision.
+    void CookCollision(FRenderData& Data, int32 Level);
     // Game thread: a transient static mesh over prepared render data; one material per section slot.
     // bRayTracing false builds no ray-tracing geometry (dressing whose drawn native shell traces for it).
     // SlotNames names the slots (detail_<index> for each it does not).

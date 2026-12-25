@@ -5,6 +5,7 @@
 #include "AcFireComponent.h"
 #include "AcHoltburgPresentationComponent.h"
 #include "AcPrefabLightSlots.h"
+#include "AcPrimitiveDataSlots.h"
 #include "AcTownDecorationAssets.h"
 #include "AcTownDecorationLoadTestHelpers.h"
 #include "Components/PointLightComponent.h"
@@ -75,7 +76,7 @@ bool FAcTownWallTorchesTest::RunTest(const FString& Parameters)
 		UAcHoltburgPresentationComponent* Owner = Actor->FindComponentByClass<UAcHoltburgPresentationComponent>();
 		if (TestNotNull(TEXT("Presentation owner"), Owner))
 		{
-			Source->SetCustomPrimitiveDataFloat(1, .17f);
+			Source->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::InteriorAmbient, .17f);
 			Owner->UpdateAdditions(true);
 			for (UStaticMeshComponent* Part : Parts)
 			{

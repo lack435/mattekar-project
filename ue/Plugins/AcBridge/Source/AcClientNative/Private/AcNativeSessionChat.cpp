@@ -1,6 +1,7 @@
 #include "AcNativeSession.h"
 #include "AcNativeSessionWorker.h"
 #include "AcNativeGameplay.h"
+#include "AcNativeSpeakerMarker.h"
 #include "AcNativeWeenieErrorText.h"
 
 #include "AcCore/AcCommunicationEvents.h"
@@ -20,25 +21,10 @@ static constexpr uint16 TurbineChatQueue = 4;
 static constexpr int32 MaxChatReceipts = 16;
 static constexpr double ChatReceiptSeconds = 15.0;
 
-static bool IsOlthoi(const std::optional<AcCore::FPlayerDescriptionQualities>& Qualities)
-{
-	if (!Qualities)
-	{
-		return false;
-	}
-	constexpr uint32 HeritageProperty = 188;
-	constexpr int32 OlthoiHeritage = 12;
-	constexpr int32 OlthoiAcidHeritage = 13;
-	const std::map<uint32_t, int32_t>& Integers = Qualities->Properties.Integers.Entries;
-	const auto Heritage = Integers.find(HeritageProperty);
-	return Heritage != Integers.end() &&
-		(Heritage->second == OlthoiHeritage || Heritage->second == OlthoiAcidHeritage);
-}
-
 uint32 FAcNativeSessionWorker::ResolveRoomChatLocked(EAcNativeChatRoom Room) const
 {
 	const uint64 Options = PlayerState ? AcCore::GetPlayerOptionBits(PlayerState->GetOptions()) : 0;
-	const bool bOlthoi = Room == EAcNativeChatRoom::Olthoi && IsOlthoi(WorldState.GetQualities());
+	const bool bOlthoi = Room == EAcNativeChatRoom::Olthoi && AcNativeSpeakerMarker::IsOlthoi(WorldState.GetQualities());
 	return AcResolveNativeRoom(ChatRooms, Room, Options, bOlthoi);
 }
 
@@ -254,27 +240,13 @@ void FAcNativeSessionWorker::ObserveTellLocked(const FAcNativeGameplayText& Text
 		return;
 	}
 
-	const std::optional<AcCore::FPlayerDescriptionQualities>& Qualities = WorldState.GetQualities();
-	const bool bGarbled = !Text.SpeakerName.Contains(TEXT("^")) &&
-		(Text.SpeakerName.Contains(TEXT("&")) != IsOlthoi(Qualities));
-	if (bGarbled)
+	// The receive leaf can display garbled text without recording a teller.
+	if (AcNativeSpeakerMarker::IsGarbled(Text.SpeakerMarker, WorldState.GetQualities()))
 	{
-		// The receive leaf can display garbled text without recording a teller.
-		constexpr uint32 SuppressGarbleProperty = 0x81u;
-		if (!Qualities)
-		{
-			return;
-		}
-		const std::map<uint32_t, int32_t>& Flags = Qualities->Properties.WireBooleans.Entries;
-		const auto SuppressGarble = Flags.find(SuppressGarbleProperty);
-		if (SuppressGarble == Flags.end() || SuppressGarble->second == 0)
-		{
-			return;
-		}
+		return;
 	}
 	LastIncomingTeller = Text.SpeakerId;
 	LastIncomingTellerName = Text.SpeakerName;
-	LastIncomingTellerName.RemoveFromEnd(Text.SpeakerName.Contains(TEXT("^")) ? TEXT("^") : TEXT("&"));
 }
 
 void FAcNativeSessionWorker::ObserveRoomMembershipLocked(const AcCore::FInboundMessage& Message)
@@ -310,9 +282,11 @@ void FAcNativeSessionWorker::HoldEntryText(const uint8* Data, size_t Size)
 	if (AcDecodeNativeGameplayText(Data, Size, Text) && !Text.Text.IsEmpty())
 	{
 		FScopeLock Lock(&UpdateMutex);
-		if (EntryText.Num() < MaxEntryText)
+		bool bRewritten = false;
+		if (EntryText.Num() < MaxEntryText && FilterPlayerKillerDeathLocked(Text, bRewritten))
 		{
-			PublishServerChatLocked({MoveTemp(Text)}, Data, Size, FPlatformTime::Seconds());
+			PublishServerChatLocked({MoveTemp(Text)}, bRewritten ? nullptr : Data, bRewritten ? 0 : Size,
+				FPlatformTime::Seconds());
 		}
 	}
 }

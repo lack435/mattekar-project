@@ -147,6 +147,13 @@ clothing, cloak) goes to `AutoWear`, any other to `AutoWield(id, side, 0, 1, 0, 
 `this` is the `CPlayerSystem` singleton at global RVA `0x47119C`. `UI_SLOT_SIDE`: 0 none, 1 left,
 2 right (wrist and finger slots pick their side; the doll passes left for the shield slot).
 
+**Left-hand Tether (#9547).** A tethered weapon keeps `_valid_locations` `0x100000`; the server sets bit
+`0x40000000` (wield left) in the weenie bitfield (`+0x100`) and Bool 130. `ItemHolder::DetermineUseResult` (VA
+`0x589290`) then answers 8 instead of 3, and the jump table in `CPlayerSystem::UsingItem` (VA `0x563D10`) sends 8 to
+`AutoWield(iid, LEFT, 0, 1, 0, 1)`: `0x200000`, moving the off hand's occupant to the pack first. Only a use reads the
+bit; a direct `AutoWield` with side 0 still takes the main hand. The description was read live on native against ACE
+(2026-12-24, before and after a relog); the two functions by disassembly.
+
 Live-verified against ACE on 2026-09-27 with `re/tools/frida/equip_swap_probe.js` (the `ret`
 immediates first, then one call on the main thread from a `Client::UseTime` listener), and again
 through the bridge's `EQUIP_SLOT` and `MOVE_EXACT` from the editor:

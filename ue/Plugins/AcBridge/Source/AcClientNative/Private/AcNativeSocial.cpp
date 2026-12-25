@@ -133,6 +133,11 @@ void FAcNativeSessionWorker::ObserveSocial(const AcCore::FInboundMessage& Messag
 			AppendAllegianceInfoLocked(*Info);
 			return;
 		}
+		if (const auto* Login = std::get_if<AcCore::FAllegianceLoginNotification>(&Event->Payload))
+		{
+			AppendAllegianceLoginLocked(*Login);
+			return;
+		}
 		if (Event->Envelope.EventType == AcCore::FellowshipFullUpdateEventType ||
 			!WorldState.GetFellowship().Profile)
 		{
@@ -236,6 +241,26 @@ static FString FormatAllegianceInfoName(const AcCore::FAllegianceNode& Node, con
 		Name += TEXT(" *");
 	}
 	return Name;
+}
+
+// Retail's CM_Allegiance login notification (re/wire/social-events.md). Only a member of the profile has a name.
+void FAcNativeSessionWorker::AppendAllegianceLoginLocked(const AcCore::FAllegianceLoginNotification& Login)
+{
+	const std::optional<AcCore::FAllegianceProfile>& Allegiance = WorldState.GetAllegiance();
+	if (!Allegiance || Phase != EAcNativeSessionPhase::InWorld || bCloseRequested.load())
+	{
+		return;
+	}
+	const auto Member = std::find_if(Allegiance->Nodes.begin(), Allegiance->Nodes.end(),
+		[&Login](const AcCore::FAllegianceNode& Node) { return Node.CharacterId == Login.CharacterId; });
+	if (Member == Allegiance->Nodes.end() || Member->Name.empty())
+	{
+		return;
+	}
+	FAcNativeGameplayText Line;
+	Line.Text = FString::Printf(TEXT("%s %s"), UTF8_TO_TCHAR(Member->Name.c_str()),
+		Login.LoginFlag ? TEXT("is logged in.") : TEXT("has logged out."));
+	PublishServerChatLocked({MoveTemp(Line)}, nullptr, 0, FPlatformTime::Seconds());
 }
 
 void FAcNativeSessionWorker::AppendAllegianceInfoLocked(const AcCore::FAllegianceInfoResponse& Info)

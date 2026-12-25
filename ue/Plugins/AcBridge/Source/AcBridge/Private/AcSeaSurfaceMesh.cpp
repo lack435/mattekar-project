@@ -1,5 +1,6 @@
 #include "AcSeaSurfaceMesh.h"
 
+#include "AcUploadedMeshComponent.h"
 #include "AcWorldStreamer.h"
 #include "AcWaterTerrainGrid.h"
 #include "Containers/Map.h"
@@ -163,17 +164,8 @@ void AcSeaSurfaceMesh::PadWaveBounds(FProcMeshSection& Water)
 	Water.SectionLocalBox = Water.SectionLocalBox.ExpandBy(FVector(0.0, 0.0, WaveBoundsPadCm));
 }
 
-void AcSeaSurfaceMesh::SetSection(UProceduralMeshComponent& Mesh, int32 Index, FProcMeshSection&& Section)
-{
-	Mesh.SetProcMeshSection(Index, FProcMeshSection());
-	FProcMeshSection* Slot = Mesh.GetProcMeshSection(Index);
-	*Slot = MoveTemp(Section);
-	// Self-assignment: recomputes the component bounds and pushes them to the render thread.
-	Mesh.SetProcMeshSection(Index, *Slot);
-}
-
 void AcSeaSurfaceMesh::AddSpray(
-	UProceduralMeshComponent& Mesh, UMaterialInstanceDynamic& Surface, FProcMeshSection&& Spray)
+	UAcUploadedMeshComponent& Mesh, UMaterialInstanceDynamic& Surface, const FProcMeshSection& Spray)
 {
 	if (Spray.ProcVertexBuffer.IsEmpty() || Surface.K2_GetScalarParameterValue(TEXT("WaterQuality")) < 1.5f ||
 		Surface.K2_GetScalarParameterValue(TEXT("WaterFoamClassGate")) <= 0.0f)
@@ -194,6 +186,6 @@ void AcSeaSurfaceMesh::AddSpray(
 			Instance->SetTextureParameterValue(Name, Surface.K2_GetTextureParameterValue(Name));
 		}
 		Mesh.SetMaterial(1, Instance);
-		SetSection(Mesh, 1, MoveTemp(Spray));
+		Mesh.SetSection(1, Spray);
 	}
 }

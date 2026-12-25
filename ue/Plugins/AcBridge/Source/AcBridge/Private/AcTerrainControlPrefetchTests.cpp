@@ -108,6 +108,10 @@ bool FAcTerrainControlPrefetchTest::RunTest(const FString& Parameters)
 	Reader.WorldControlV3.GetKeys(Words);
 	for (const uint32 Word : Words) { Prefetch.Request(Word, Padding, (Word & 1) != 0); }
 	TestEqual(TEXT("Each block is prepared once"), Prefetch.Num(), Words.Num());
+	TestFalse(TEXT("A block nobody asked for is not ready"), Prefetch.IsReady(0x1111));
+	const double GiveUp = FPlatformTime::Seconds() + 30.0;
+	while (!Prefetch.IsReady(Words[0]) && FPlatformTime::Seconds() < GiveUp) { FPlatformProcess::Sleep(0.001f); }
+	TestTrue(TEXT("One a worker has prepared is"), Prefetch.IsReady(Words[0]));
 	// While the workers read, the game thread reads through the same file.
 	for (const uint32 Word : Words)
 	{

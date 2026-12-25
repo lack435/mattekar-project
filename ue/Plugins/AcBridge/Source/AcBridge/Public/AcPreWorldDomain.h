@@ -16,6 +16,7 @@ THIRD_PARTY_INCLUDES_START
 THIRD_PARTY_INCLUDES_END
 #include "AcPreWorldDomain.generated.h"
 
+class UAcCharacterSceneDomain;
 class UAcBridgeSubsystem;
 class UAcCharacterPreviewStage;
 class UAcLobbyDomain;
@@ -78,6 +79,8 @@ public:
 	bool RequestShutdown();
 	/** ADR 0054: in lobby mode, character select offers the server list (the host closes the client). */
 	bool IsServerListOffered() const;
+	/** The server the character list is from, as it names itself; empty on the retail backend. */
+	const FString& GetServerName() const { return ServerName; }
 	bool RequestServerList();
 	/**
 	 * #5934: on the native backend, where Decal and the plugin host are installed, character select offers the
@@ -137,7 +140,10 @@ public:
 		const FString& RequestedName);
 	/** The creator action waiting for the draft to settle (None without one). */
 	EAcPreWorldQueuedCreationAction GetQueuedCreationAction() const { return QueuedCreationAction; }
-	bool RequestCancelCreation();
+	/** bKeepDraft: the native creator opens on this character again, while the session lasts. */
+	bool RequestCancelCreation(bool bKeepDraft = false);
+	/** The native creator's character is no longer the one it opened on. */
+	bool HasCreationChanged() const;
 	void RotatePreview(float DeltaDegrees);
 	/** Moves the view by these world units (right and up on screen), within the pan limit at its distance. */
 	void PanPreview(float DeltaHorizontal, float DeltaVertical);
@@ -229,6 +235,7 @@ private:
 	friend class FAcPreWorldCreationLockLifetimeTest;
 	friend class FAcPreWorldKitIgnoresLocksTest;
 	friend class FAcLoginLobbyOptionsScenarioTest;
+	friend class FAcCharacterLeaveQuestionTest;
 	void TickNative(const struct FAcNativeSessionUpdate* Update, float Dt);
 	void ApplyNativeRoster(const struct FAcNativeSessionUpdate& Update, uint32 DesiredId, bool bCreating = false);
 	bool SubmitNativeCreationOperation(uint32 Operation, const AcPreWorldCreationProposal* Proposal);
@@ -263,11 +270,33 @@ private:
 	/** Unsent presentation state survives switching between the two native creators. */
 	int32 NativeCreationPage = 0;
 	TOptional<FString> NativeCreationName;
+	/** What the native creator opened on (HasCreationChanged), and whether that was a character left there before. */
+	struct FNativeCreationOpening
+	{
+		AcPreWorldCreationProposal Choices{};
+		FString Name;
+		bool bKept = false;
+	};
+	FNativeCreationOpening NativeCreationOpening;
+	/** A character left in the native creator (RequestCancelCreation), for it to open on again. */
+	struct FKeptNativeCreation
+	{
+		TSharedPtr<FAcPreWorldNativeCreation> Creation;
+		FString Name;
+		int32 Page = 0;
+		/** It was left there; false for a character the creator made to open on. */
+		bool bKept = false;
+	};
+	FKeptNativeCreation KeptNativeCreation;
+	bool bKeepNativeCreation = false;
+	void OpenNativeCreation(const FAcNativeSessionUpdate& Update, FKeptNativeCreation&& Opening);
+	void LeaveNativeCreation(const FAcNativeSessionUpdate& Update);
 	uint32 NativeCreationRequestId = 0;
 	uint32 NativeDeletionRequestId = 0;
 	uint32 NativeRestoreRequestId = 0;
 	bool SubmitNativeDeletion(uint32 CharacterId, const FString& ConfirmedName);
 	uint64 NativeRevision = 0;
+	FString ServerName;
 	void ApplySnapshot(const struct FAcPreWorldSnapshotState& Snapshot);
 	void ProcessOperationResult(
 		const struct FAcPreWorldOperationResultState& Result);
@@ -301,6 +330,20 @@ private:
 	void TeardownRetailRosterScreen();
 	FAcCoveredWorldRendering CoveredWorldRendering;
 	void UpdatePreview(float Dt);
+	/** Stands the draft's figure in its heritage's scene (#9476) and moves its view; false with no scene to stand in. */
+	bool UpdateCreationScene(float Dt);
+	/** Has the scene make the places near Place in the list of heritages ready, the towns' first once one is to be chosen. */
+	void WantCreationPlaces(UAcCharacterSceneDomain& Scene, uint32 Place);
+	/** Over the scene, show the draft's figure without its headgear while the player chooses its hair. The draft keeps it. */
+	void SetCreationBareHeaded(bool bBareHeaded) { bCreationBareHeaded = bBareHeaded; }
+	/** The server made the draft's character: character select is told how they look. */
+	void RememberCreatedLook(const FAcNativeSessionUpdate& Update);
+	/** The creator has closed: the scene's camera steps back for the character list. */
+	void LeaveCreationScene();
+	/** Turns the scene's figure back to face the camera. */
+	void FaceCreationCamera();
+	/** The scene the creator's figure stands in; null while there is none. */
+	class UAcCharacterSceneDomain* FindCreationScene() const;
 	void TeardownPreview();
 	/** True when tearing down a world of this type at the roster should close the hidden client. */
 	bool ShouldCloseClientOnTeardown(EWorldType::Type WorldType) const;
@@ -326,6 +369,18 @@ private:
 	 * reuses in world). A default subobject, so a domain exercised without Initialize (tests) frames it too.
 	 */
 	UPROPERTY(Transient) TObjectPtr<UAcCharacterPreviewStage> PreviewStage = nullptr;
+	/** The look the scene was last given (UpdateCreationScene); 0 while the creator is closed. */
+	uint32 CreationSceneSignature = 0;
+	/** The heritage whose scene it was last shown in. */
+	uint32 CreationScenePlace = 0;
+	/** What the scene was last told to make ready ahead for the creator (WantCreationPlaces); 0 while it is closed. */
+	uint32 CreationPlacesWanted = 0;
+	/** The creator's view over the scene: how near the camera is asked to stand, and the turn still to make. */
+	float CreationCloseUp = 0.0f;
+	float CreationTurn = 0.0f;
+	bool bCreationBareHeaded = false;
+	/** The draft's preview without headgear, as last built (UpdateCreationScene). */
+	FAcPreWorldCreationStateState CreationBareHead;
 	uint32 PreviewBarberHeritage = 0;
 	uint32 PreviewBarberGender = 0;
 	uint32 PreviewBarberEnvironment = 0;

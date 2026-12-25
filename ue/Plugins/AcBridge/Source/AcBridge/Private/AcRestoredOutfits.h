@@ -9,6 +9,9 @@
 #include "Tasks/Task.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectKey.h"
+
+#include <atomic>
+
 #include "AcRestoredOutfits.generated.h"
 
 struct FAcGarmentSeams;
@@ -71,8 +74,9 @@ enum class EAcRestoredOutfitResult : uint8
 	/** An input is not ready yet (a piece still rounding or a follower mesh not resident); keep the current look and
 	 *  ask again later. */
 	Pending,
-	/** Every input is in and the outfit is being put together off the game thread, or waits for a later frame's build
-	 *  allowance: a few frames at most. Keep the current look and ask again. */
+	/** A few frames at most: its joint table or a piece is still being read off the disk (#9434), or every input is in and
+	 *  the outfit is being put together off the game thread or waits for a later frame's build allowance. Keep the current
+	 *  look and ask again. */
 	Building,
 	/** This outfit cannot be Restored (no joint table, or the mesh build failed); present Classic. */
 	Unavailable,
@@ -98,8 +102,17 @@ class UAcRestoredOutfits final : public UObject
 public:
 	/** Whether the parts archive carries this Setup's joint table. */
 	bool CoversSetup(uint32 SetupId);
-	/** This Setup's joint table (each part's parent part), or null when the archive has none. */
-	const FAcRestoredPartJoints* FindJoints(uint32 SetupId);
+	/** Whether the last FindOrBuild still waited for a record a worker reads. */
+	bool IsReadingInputs() const { return bReadingInputs; }
+	/** Whether one of those records was a part's piece. */
+	bool IsReadingPieces() const { return bReadingPieces; }
+	/** Whether any of these parts draws a rounded piece, not a Classic mesh too dense to round. */
+	bool HasRoundedPiece(TConstArrayView<uint32> PartGfx) const;
+	/** Start reading what an outfit of these parts needs (0 for a part not known yet), before its rig is in (#9434). */
+	void Prefetch(uint32 SetupId, TConstArrayView<uint32> PartGfx);
+	/** This Setup's joint table (each part's parent part), or null when the archive has none or, with bOutPending, while a
+	 *  worker reads it: ask again next frame. */
+	const FAcRestoredPartJoints* FindJoints(uint32 SetupId, bool* bOutPending = nullptr);
 
 	/** The outfit mesh for PartGfx (one GfxObj per rig part, 0 = no geometry), built on demand. With
 	 *  bWornGarments (Characters Remastered), registered worn garments (ADR 0056) take the parts they replace, and a
@@ -226,8 +239,21 @@ private:
 	bool AddGarmentTint(const struct FAcWornGarmentDraw& Garment, FAcCreaturePilotPalette&& Palette,
 		TConstArrayView<uint32> PartGfx, const FAcCharacterTextureRemaps& Remaps, UAcRuntimeContentCacheDomain& Content,
 		int32 Slot, FAcRestoredOutfitCompose& Out);
-	/** Gfx's Restored piece; null with bOutPending while it rounds, or null when it has no geometry. */
-	const FAcRuntimeStaticMeshData* FindPiece(uint32 Gfx, bool& bOutPending);
+	enum class EPiece : uint8
+	{
+		Ready,
+		/** A worker is reading it off the disk. */
+		Reading,
+		/** It is read, and a worker rounds it. */
+		Rounding,
+		/** It has no geometry: the part draws nothing, as in Classic. */
+		Missing,
+	};
+	/** Gfx's Restored piece, null unless OutState is Ready. Reads and rounds it off the game thread when first asked. */
+	const FAcRuntimeStaticMeshData* FindPiece(uint32 Gfx, EPiece& OutState);
+	/** Ask for every part's piece, and for the Classic mesh of each part a garment covers, so all of an outfit's reading
+	 *  and rounding runs in parallel. Sets the flags for what is still in work and leaves them otherwise. */
+	void RequestPieces(TConstArrayView<uint32> PartGfx, const TBitArray<>& Covered, bool& bOutReading, bool& bOutRounding);
 	void PruneOutfits();
 
 	TSharedPtr<FAcRuntimeContentArchive, ESPMode::ThreadSafe> Archive;
@@ -236,11 +262,14 @@ private:
 	bool bClassicArchiveTried = false;
 	struct FPieceJob
 	{
-		FAcRuntimeStaticMeshData Source;
-		FAcRuntimeStaticMeshData Result;
-		UE::Tasks::FTask Task;
+		/** The rounded mesh, or the Classic one when it is too dense to round; unset when the record cannot be read. */
+		TOptional<FAcRuntimeStaticMeshData> Result;
+		/** Ready once a worker is done with Result. */
+		std::atomic<EPiece> State = EPiece::Reading;
+		/** Whether Result is rounded. */
+		bool bRounded = false;
 	};
-	/** Shared with the worker that rounds it, so thread-safe reference counting. */
+	/** Shared with the worker that reads and rounds it, so thread-safe reference counting. */
 	TMap<uint32, TSharedPtr<FPieceJob, ESPMode::ThreadSafe>> PendingPieces;
 	/** Outfits being put together, or ready and not yet asked for again. */
 	TMap<FOutfitKey, TSharedPtr<FOutfitJob, ESPMode::ThreadSafe>> OutfitJobs;
@@ -250,6 +279,11 @@ private:
 	bool bHolding = false;
 	TMap<uint32, FAcRestoredPartJoints> Joints;
 	TSet<uint32> MissingJoints;
+	bool bReadingInputs = false;
+	bool bReadingPieces = false;
+	TSet<uint32> RoundedPieces;
+	/** Joint tables a worker is reading; unset when the record cannot be read. */
+	TMap<uint32, UE::Tasks::TTask<TOptional<FAcRestoredPartJoints>>> PendingJoints;
 	/** Boxed: an outfit holds piece pointers across later inserts. */
 	TMap<uint32, TUniquePtr<FAcRuntimeStaticMeshData>> Pieces;
 	TSet<uint32> MissingPieces;

@@ -22,6 +22,7 @@ struct TAcNativeSessionWorkerTestAccess<FAcNativeItemUsePacingTestAccessTag>
 {
 	static constexpr uint32 Player = 0x50001234;
 	static constexpr double Interval = FAcNativeSessionWorker::ItemUseInterval;
+	static constexpr double AttackHold = FAcNativeSessionWorker::AttackUseHoldSeconds;
 
 	static TUniquePtr<FAcNativeSessionWorker> MakeWorker()
 	{
@@ -62,9 +63,9 @@ struct TAcNativeSessionWorkerTestAccess<FAcNativeItemUsePacingTestAccessTag>
 		return Worker.Connection.Receive(Endpoint, Confirm, sizeof(Confirm), Now).State == AcCore::ETransportState::Connected;
 	}
 
-	static void Deliver(FAcNativeSessionWorker& Worker, std::initializer_list<uint32> Words)
+	static void Deliver(FAcNativeSessionWorker& Worker, std::initializer_list<uint32> Words, double Now = 0.0)
 	{
-		Worker.HandleMessage(reinterpret_cast<const uint8*>(Words.begin()), Words.size() * sizeof(uint32), 0, 0.0);
+		Worker.HandleMessage(reinterpret_cast<const uint8*>(Words.begin()), Words.size() * sizeof(uint32), 0, Now);
 	}
 
 	/** A remotely useable object on the ground near the player: a corpse, or (bCorpse false) an object that opens nothing. */
@@ -83,6 +84,24 @@ struct TAcNativeSessionWorkerTestAccess<FAcNativeItemUsePacingTestAccessTag>
 		Deliver(Worker, {0xF745, Id, 0x11, HasPosition, 0, 0xDA55001D, Fifteen, Ten, 0, One, 0, 0, 0,
 			0, 0, 0, 0, 0, HasUseability, 0, 0x03450321, bCorpse ? ContainerType : MiscType,
 			bCorpse ? OpenableStuckCorpse : CannotPickUp, UsableRemote});
+	}
+
+	/** An item in the player's pack, usable from there (weenie flag 0x10). */
+	static void Carry(FAcNativeSessionWorker& Worker, uint32 Id)
+	{
+		Deliver(Worker, {AcCore::CreateObjectMessageType, Id, 0x11, 0, 0, 0, 0, 0, 0, 0, 0x10, 0, 0, 0x80, 0, 0x8});
+		Deliver(Worker, {0xF7B0, Player, 1, 0x0022, Id, Player, 0, 0});
+	}
+
+	/** The server begins (CombatCommenceAttack) or ends (AttackDone) a swing. */
+	static void SetAttacking(FAcNativeSessionWorker& Worker, bool bAttacking, double Now = 0.0)
+	{
+		if (bAttacking)
+		{
+			Deliver(Worker, {0xF7B0, Player, 1, 0x01B8}, Now);
+			return;
+		}
+		Deliver(Worker, {0xF7B0, Player, 1, 0x01A7, 0}, Now);
 	}
 
 	/** The player in world, with a useable object and a corpse near it. */
@@ -212,6 +231,69 @@ bool FAcNativeItemUsePacingTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("a plugin use behind an opening corpse is not held"), Access::DeferredTicket(*Worker), uint64{0});
 		TestEqual(TEXT("nor sent"), Access::Sent(*Worker), 2u);
 		TestEqual(TEXT("and the corpse is still the pending use"), Access::PendingItem(*Worker), Second);
+	}
+
+	// #9623: a potion or one-click kit asked for during a swing or shot goes once the server ends it.
+	{
+		TUniquePtr<FAcNativeSessionWorker> Worker = Access::MakeWorker();
+		FUniqueSocket Peer;
+		TSharedRef<FInternetAddr> Destination = Sockets.CreateInternetAddr(FNetworkProtocolTypes::IPv4);
+		if (!TestTrue(TEXT("loopback transport connects"), Access::ConnectLoopback(*Worker, Peer, Destination)))
+		{
+			return false;
+		}
+		Access::EnterWorld(*Worker, First, Second);
+		constexpr uint32 Potion = 0x80002005u;
+		Access::Carry(*Worker, Potion);
+		const AcCore::FInventoryIntent Drink{AcCore::EInventoryIntent::Use, Potion};
+		FAcNativeInventoryResult Settled{};
+
+		Access::SetAttacking(*Worker, true);
+		TestTrue(TEXT("the potion queues"), Worker->RequestInventory(Drink, 50) == Result::Queued);
+		TestTrue(TEXT("and is dispatched"), Access::SendQueued(*Worker, 10.0));
+		Access::PumpDeferred(*Worker, 11.0);
+		TestEqual(TEXT("it is not sent during the swing"), Access::Sent(*Worker), 0u);
+		TestFalse(TEXT("nor refused"), Worker->TakeInventoryResult(Settled));
+		// GDLE starts the next swing of a repeat right behind the last one's end.
+		Access::SetAttacking(*Worker, false, 11.2);
+		Access::SetAttacking(*Worker, true, 11.2);
+		TestEqual(TEXT("it is sent once the swing ends"), Access::Sent(*Worker), 1u);
+		TestEqual(TEXT("and is the potion's use"), Access::PendingItem(*Worker), Potion);
+
+		// The attack never ends: refused after a bounded wait.
+		Access::SetAttacking(*Worker, true);
+		TestTrue(TEXT("a second one queues"), Worker->RequestInventory(Drink, 51) == Result::Queued);
+		TestTrue(TEXT("and is dispatched"), Access::SendQueued(*Worker, 20.0));
+		Access::PumpDeferred(*Worker, 20.0 + Access::AttackHold);
+		TestFalse(TEXT("it stops waiting"), Access::IsDeferred(*Worker));
+		while (Worker->TakeInventoryResult(Settled) && Settled.RequestId != 51)
+		{
+		}
+		TestTrue(TEXT("and is refused as not ready"), Settled.RequestId == 51 &&
+			Settled.State == AC_INVENTORY_OPERATION_FAILED && Settled.Error == AC_INVENTORY_ERROR_NATIVE_NOT_READY);
+
+		// The player dies while a use waits: it is refused, not sent. Another player's death nearby changes nothing.
+		TestTrue(TEXT("a third one queues"), Worker->RequestInventory(Drink, 53) == Result::Queued);
+		TestTrue(TEXT("and is dispatched"), Access::SendQueued(*Worker, 35.0));
+		TestTrue(TEXT("and waits"), Access::IsDeferred(*Worker));
+		Access::Deliver(*Worker, {0x019E, 0, Access::Player + 1, 0}, 35.2);
+		Access::PumpDeferred(*Worker, 35.3);
+		TestTrue(TEXT("a bystander's death leaves it waiting"), Access::IsDeferred(*Worker));
+		Access::Deliver(*Worker, {0x019E, 0, Access::Player, 0}, 35.5);
+		Access::PumpDeferred(*Worker, 36.0);
+		TestFalse(TEXT("death ends the wait"), Access::IsDeferred(*Worker));
+		TestEqual(TEXT("with nothing sent"), Access::Sent(*Worker), 1u);
+		while (Worker->TakeInventoryResult(Settled) && Settled.RequestId != 53)
+		{
+		}
+		TestTrue(TEXT("and the use refused"), Settled.RequestId == 53 && Settled.State == AC_INVENTORY_OPERATION_FAILED);
+		Access::SetAttacking(*Worker, true, 37.0);
+
+		// Something in the world is refused at once, as before.
+		TestTrue(TEXT("a use of a world object queues"), Worker->RequestInventory(UseFirst, 52) == Result::Queued);
+		TestTrue(TEXT("and is dispatched"), Access::SendQueued(*Worker, 38.0));
+		TestFalse(TEXT("it does not wait for the swing"), Access::IsDeferred(*Worker));
+		TestEqual(TEXT("nor is it sent"), Access::Sent(*Worker), 1u);
 	}
 	return true;
 }

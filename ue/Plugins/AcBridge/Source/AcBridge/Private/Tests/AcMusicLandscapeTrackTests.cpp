@@ -3,6 +3,7 @@
 #include "AcMusicRenderer.h"
 #include "AcMusicSampleBank.h"
 #include "AcMusicTestBank.h"
+#include "Async/ParallelFor.h"
 #include "Containers/Array.h"
 #include "Misc/AutomationTest.h"
 
@@ -104,13 +105,20 @@ bool FAcMusicLandscapeTrackTurnsTest::RunTest(const FString&)
 
 	// A real stay: the renderer moves to the next track when a piece and its rest are over, and each
 	// piece lasts its own track's length (pieces of different tracks differ in bars and tempo).
-	for (const FAcRotatingScore& Rotating : AcRotatingScores)
+	struct FStay
 	{
+		TArray<int32> Tracks;
+		TArray<float> Starts;
+	};
+	FStay Stays[UE_ARRAY_COUNT(AcRotatingScores)];
+	ParallelFor(UE_ARRAY_COUNT(AcRotatingScores), [&Stays](int32 Index)
+	{
+		const FAcRotatingScore& Rotating = AcRotatingScores[Index];
+		TArray<int32>& Tracks = Stays[Index].Tracks;
+		TArray<float>& Starts = Stays[Index].Starts;
 		const int32 Count = GetAcRotationTrackCount(Rotating.Rotation);
 		FAcMusicRenderer Renderer(8000);
 		Renderer.SetParameters(MakeAcLandscapeTrackScore(Rotating.Biome, -1, Rotating.Interior, Rotating.Region));
-		TArray<int32> Tracks;
-		TArray<float> Starts;
 		float Now = 0.0f;
 		RenderAcLandscapeTrack(Renderer, 200.0f * Count, [&](const FAcMusicDiagnostics& State)
 		{
@@ -121,6 +129,13 @@ bool FAcMusicLandscapeTrackTurnsTest::RunTest(const FString&)
 				Starts.Add(Now);
 			}
 		});
+	}, EParallelForFlags::Unbalanced);
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(AcRotatingScores); ++Index)
+	{
+		const FAcRotatingScore& Rotating = AcRotatingScores[Index];
+		const TArray<int32>& Tracks = Stays[Index].Tracks;
+		const TArray<float>& Starts = Stays[Index].Starts;
+		const int32 Count = GetAcRotationTrackCount(Rotating.Rotation);
 		const FString Context = FString::Printf(TEXT("Rotation %d"), static_cast<int32>(Rotating.Rotation));
 		if (!TestTrue(Context + TEXT(" plays a piece of every track"), Tracks.Num() >= Count))
 		{
@@ -460,30 +475,45 @@ bool FAcMusicLandscapeTrackCoverageTest::RunTest(const FString&)
 	// Each alternate through a whole piece (every statement, the climax included), calm and then
 	// threatened, in its own key: every note has a recording. The approved scores are covered by
 	// the shipped coverage test.
+	struct FPiece
+	{
+		const FAcRotatingScore* Rotating = nullptr;
+		int32 Track = 0;
+		float Danger = 0.0f;
+		FAcMusicDiagnostics State{};
+	};
+	TArray<FPiece> Pieces;
 	for (const FAcRotatingScore& Rotating : AcRotatingScores)
 	{
 		for (int32 Track = 1; Track < GetAcRotationTrackCount(Rotating.Rotation); ++Track)
 		{
-			const float PieceSeconds = GetAcTrackPieceSeconds(GetAcRotationTrack(Rotating.Rotation, Track));
-			for (const float Danger : {0.0f, 0.8f})
-			{
-				FAcMusicParameters Parameters = MakeAcLandscapeTrackScore(Rotating.Biome, Track, Rotating.Interior, Rotating.Region);
-				Parameters.bSamplesOnly = true;
-				Parameters.Danger = Danger;
-				FAcMusicRenderer Renderer(8000, Bank);
-				Renderer.SetParameters(Parameters);
-				float Buffer[4000]{};
-				for (int32 Frame = 0; Frame < FMath::CeilToInt(PieceSeconds * 8000.0f); Frame += 2000)
-				{
-					Renderer.Render(Buffer, 2000);
-				}
-				const FAcMusicDiagnostics State = Renderer.GetDiagnostics();
-				const FString Context = FString::Printf(TEXT("Rotation %d track %d danger %.1f"), static_cast<int32>(Rotating.Rotation),
-					Track, Danger);
-				TestEqual(Context + TEXT(" has every note recorded"), State.MissingSamples, uint64(0));
-				TestEqual(Context + TEXT(" plays its chosen track"), State.Theme, Track);
-			}
+			Pieces.Add({&Rotating, Track, 0.0f});
+			Pieces.Add({&Rotating, Track, 0.8f});
 		}
+	}
+	ParallelFor(Pieces.Num(), [&Pieces, &Bank](int32 Index)
+	{
+		FPiece& Piece = Pieces[Index];
+		const FAcRotatingScore& Rotating = *Piece.Rotating;
+		const float PieceSeconds = GetAcTrackPieceSeconds(GetAcRotationTrack(Rotating.Rotation, Piece.Track));
+		FAcMusicParameters Parameters = MakeAcLandscapeTrackScore(Rotating.Biome, Piece.Track, Rotating.Interior, Rotating.Region);
+		Parameters.bSamplesOnly = true;
+		Parameters.Danger = Piece.Danger;
+		FAcMusicRenderer Renderer(8000, Bank);
+		Renderer.SetParameters(Parameters);
+		float Buffer[4000]{};
+		for (int32 Frame = 0; Frame < FMath::CeilToInt(PieceSeconds * 8000.0f); Frame += 2000)
+		{
+			Renderer.Render(Buffer, 2000);
+		}
+		Piece.State = Renderer.GetDiagnostics();
+	}, EParallelForFlags::Unbalanced);
+	for (const FPiece& Piece : Pieces)
+	{
+		const FString Context = FString::Printf(TEXT("Rotation %d track %d danger %.1f"),
+			static_cast<int32>(Piece.Rotating->Rotation), Piece.Track, Piece.Danger);
+		TestEqual(Context + TEXT(" has every note recorded"), Piece.State.MissingSamples, uint64(0));
+		TestEqual(Context + TEXT(" plays its chosen track"), Piece.State.Theme, Piece.Track);
 	}
 	return true;
 }

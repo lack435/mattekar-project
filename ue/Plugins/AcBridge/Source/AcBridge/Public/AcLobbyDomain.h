@@ -31,6 +31,7 @@ enum class EAcNativeChatRoom : uint8;
 struct FAcNativeInventoryResult;
 struct FAcNativeCombatInput;
 enum class EAcNativeMovementAction : uint8;
+enum class EAcNativeFocusAction : uint8;
 struct FAcNativeCharacterData;
 struct FAcNativeBookSnapshot;
 struct FAcNativeBookCommand;
@@ -158,6 +159,8 @@ public:
 	uint32 ReadNativeRequestedCombatMode() const;
 	EAcNativeGameplayResult RequestNativeMovementAction(EAcNativeMovementAction Action);
 	EAcNativeGameplayResult RequestNativeSelectionKey(uint32 RetailAction);
+	/** #9506: a gamepad's use and target buttons. */
+	EAcNativeGameplayResult RequestNativeFocusAction(EAcNativeFocusAction Action);
 	EAcNativeGameplayResult RequestNativeAnimationEmote(uint32 Command);
 	EAcNativeGameplayResult RequestNativeSpellCast(uint32 SpellId);
 	bool CopyNativeBook(uint32& InOutRevision, FAcNativeBookSnapshot& Out) const;
@@ -187,6 +190,9 @@ public:
 	bool QueryNativeWorldName(uint32 Iid, struct FAcWorldNameAckState& Out) const;
 	/** #8701: the native session's model and dress for Iid (an item in a pack too); false off the native backend or unknown. */
 	bool CopyNativeObjectAppearance(uint32 Iid, struct FAcNativeObjectAppearance& Out) const;
+	/** #9476: the look of the character in world, and a recorded look composed through the open login's DATs. */
+	bool CopyNativeCharacterLook(struct FAcNativeCharacterLook& Out) const;
+	bool ComposeNativeCharacterLook(const struct FAcNativeCharacterLook& Look, struct FAcNativeCharacterAppearance& Out) const;
 	/** The native session's Vivid Targeting Indicator inputs (#5672), when they changed. */
 	bool CopyNativeSelectionIndicator(uint32& InOutRevision, struct AcSelectionIndicator& Out) const;
 	/** The native session's link sample (#5677), when it changed. */
@@ -233,6 +239,8 @@ public:
 	const FAcLobbyState& GetState() const { return State; }
 	/** The account name of the last login this lobby started (it keys the spell formulas); empty for none. */
 	const FString& GetLoginAccountName() const { return LoginAccountName; }
+	/** The saved name of the server last logged in to; empty for one that is not saved. */
+	FString GetSessionServerName() const;
 	bool HasSavedPassword(const FString& AccountId) const { return AccountsWithPassword.Contains(AccountId); }
 	/** Add (an empty Id) or update a saved server; returns its id, or empty with OutError. */
 	FString SaveServer(const FAcLobbyServer& Server, FText& OutError);
@@ -363,6 +371,7 @@ public:
 
 private:
 	friend class FAcLobbyServerStatusLifecycleTest;
+	friend struct FAcLobbySceneTestAccess;
 	friend struct FAcNativeDecalChoiceTestAccess;
 	friend class FAcNativeLobbyGameplayCaptureTest;
 	friend class FAcNativeLogoutWorldSourceSyncTest;

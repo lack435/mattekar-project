@@ -471,10 +471,10 @@ bool FAcDungeonRecipeFamily::HasSettled()
 	// The snapshot only reads the recipe and its loaded art, which both loads keep resident until it is done.
 	if (!SnapshotTask.IsValid())
 	{
-		SnapshotTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Recipe]()
+		SnapshotTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Recipe, Art = Recipe->FindArt()]()
 		{
 			FString Error;
-			TSharedPtr<const FAcDungeonRecipeInputs, ESPMode::ThreadSafe> Snapshot = Recipe->Snapshot(Error);
+			TSharedPtr<const FAcDungeonRecipeInputs, ESPMode::ThreadSafe> Snapshot = Recipe->Snapshot(Art, Error);
 			return FSnapshotResult(MoveTemp(Snapshot), MoveTemp(Error));
 		});
 	}

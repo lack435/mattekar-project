@@ -130,6 +130,7 @@ bool FAcBiomeBlockPlanTest::RunTest(const FString&)
 		MakePlacement(TEXT("species/holtburg-fine-grass"), 8960, 0.5, 1.0f),
 		MakePlacement(TEXT("species/holtburg-fine-grass"), 8959, 0.5, 2.0f),
 		MakePlacement(TEXT("species/holtburg-fine-grass"), 9500, 1.0, 1.0f, EAcBiomeDressingLayer::Meso),
+		MakePlacement(TEXT("species/holtburg-fine-grass"), 8995, 1.0, 1.0f, EAcBiomeDressingLayer::Meso),
 		MakePlacement(TEXT("species/unbound-weed"), 8990, 1.0, 1.0f),
 		MakePlacement(TEXT("species/holtburg-fine-grass"), 19170, 1.0, 1.0f),
 		MakePlacement(TEXT("species/holtburg-fine-grass"), 19190, 1.0, 1.0f)};
@@ -144,7 +145,8 @@ bool FAcBiomeBlockPlanTest::RunTest(const FString&)
 	};
 	TestTrue(TEXT("a tuft whose scaled reach stops short of the wall stays"), Kept(Rows, 8960));
 	TestFalse(TEXT("a field-scaled tuft that reaches the floor is dropped"), Kept(Rows, 8959));
-	TestTrue(TEXT("Meso rows are not the cutout's to drop"), Kept(Rows, 9500));
+	TestFalse(TEXT("a shrub rooted on the floor is dropped"), Kept(Rows, 9500));
+	TestTrue(TEXT("a shrub against the wall stays"), Kept(Rows, 8995));
 	TestTrue(TEXT("a species with no reach tests its root alone"), Kept(Rows, 8990));
 	TestTrue(TEXT("an edge tuft that stops short of the neighbour's floor stays"), Kept(Rows, 19170));
 	TestFalse(TEXT("an edge tuft that reaches the neighbour's floor is dropped"), Kept(Rows, 19190));

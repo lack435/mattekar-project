@@ -13,6 +13,7 @@ class UAcSetupLightService;
 class UPointLightComponent;
 class UStaticMeshComponent;
 struct FAcEnvCell;
+struct FAcPlacedContentCount;
 struct FMattekarRenditionFamilyStatus;
 
 /**
@@ -47,6 +48,8 @@ public:
 	uint32 GetAnchorCell() const { return AnchorCellId; }
 	bool IsBuilt() const { return bBuilt; }
 	bool IsGhost() const { return bGhost; }
+	/** Adds this lit slot to OutCount (#9563). */
+	void CountPlaced(FAcPlacedContentCount& OutCount) const;
 
 	void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	void OnComponentDestroyed(bool bDestroyingHierarchy) override;
@@ -69,6 +72,7 @@ private:
 	};
 	/** The gate keeping a slot dark although Remastered World Art is requested; null when nothing holds it (#8625). */
 	static const TCHAR* HoldingGate(const FHoldState& State);
+	FHoldState FindHoldState(const FMattekarRenditionFamilyStatus* WorldArt) const;
 	/** Count how long the slot has been held dark and warn once past the limit, naming the gate. */
 	void ReportHold(float DeltaTime, const FMattekarRenditionFamilyStatus* WorldArt);
 

@@ -2,6 +2,7 @@
 #include "AcMusicRenderer.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "Async/ParallelFor.h"
 #include "Containers/Array.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/AutomationTest.h"
@@ -308,7 +309,7 @@ bool FAcMusicLandscapePieceTest::RunTest(const FString&)
 		EAcMusicBiome Biome;
 		EAcMusicNamedRegion NamedRegion;
 	};
-	for (const FAcLandscapeCase& Landscape : {
+	static constexpr FAcLandscapeCase Landscapes[] = {
 		FAcLandscapeCase{TEXT("Grassland"), EAcMusicBiome::Grassland, EAcMusicNamedRegion::None},
 		FAcLandscapeCase{TEXT("Forest"), EAcMusicBiome::Forest, EAcMusicNamedRegion::None},
 		FAcLandscapeCase{TEXT("Highlands"), EAcMusicBiome::Highlands, EAcMusicNamedRegion::None},
@@ -325,13 +326,23 @@ bool FAcMusicLandscapePieceTest::RunTest(const FString&)
 		FAcLandscapeCase{TEXT("Asheron\'s Isle"), EAcMusicBiome::Grassland, EAcMusicNamedRegion::AsheronsIsle},
 		FAcLandscapeCase{TEXT("the Dark Isle"), EAcMusicBiome::Grassland, EAcMusicNamedRegion::DarkIsle},
 		FAcLandscapeCase{TEXT("Aphus Lassel"), EAcMusicBiome::Grassland, EAcMusicNamedRegion::AphusLassel},
-		FAcLandscapeCase{TEXT("Vissidal"), EAcMusicBiome::Grassland, EAcMusicNamedRegion::Vissidal}})
+		FAcLandscapeCase{TEXT("Vissidal"), EAcMusicBiome::Grassland, EAcMusicNamedRegion::Vissidal}};
+	struct FPiece
 	{
-		const FString Name = Landscape.Name;
+		TArray<float> BarPeaks;
+		TArray<EAcMusicPhrase> BarPhrases;
+	};
+	FPiece Pieces[UE_ARRAY_COUNT(Landscapes)];
+	const auto IsMarsh = [](const FAcLandscapeCase& Landscape)
+	{
+		return Landscape.Biome == EAcMusicBiome::Marsh && Landscape.NamedRegion == EAcMusicNamedRegion::None;
+	};
+	ParallelFor(UE_ARRAY_COUNT(Landscapes), [&](int32 Index)
+	{
+		const FAcLandscapeCase& Landscape = Landscapes[Index];
 		const EAcMusicBiome Biome = Landscape.Biome;
-		const bool bMarsh = Biome == EAcMusicBiome::Marsh && Landscape.NamedRegion == EAcMusicNamedRegion::None;
+		const bool bMarsh = IsMarsh(Landscape);
 		const int32 BarFrames = bMarsh ? 28800 : 12000;
-		const float BarSeconds = BarFrames / 8000.0f;
 		const int32 PieceBars = bMarsh ? AcMarshPieceBars : AcLandscapePieceBars;
 		FAcMusicRenderer Renderer(8000);
 		FAcMusicParameters Parameters{};
@@ -340,9 +351,9 @@ bool FAcMusicLandscapePieceTest::RunTest(const FString&)
 		Parameters.NamedRegion = Landscape.NamedRegion;
 		Renderer.SetParameters(Parameters);
 		float Buffer[Chunk * 2]{};
-		TArray<float> BarPeaks;
+		TArray<float>& BarPeaks = Pieces[Index].BarPeaks;
 		BarPeaks.SetNumZeroed(PieceBars + 1);
-		TArray<EAcMusicPhrase> BarPhrases;
+		TArray<EAcMusicPhrase>& BarPhrases = Pieces[Index].BarPhrases;
 		BarPhrases.SetNum(PieceBars + 1);
 		for (int32 Frame = 0; Frame < (PieceBars + 1) * BarFrames; Frame += Chunk)
 		{
@@ -355,6 +366,15 @@ bool FAcMusicLandscapePieceTest::RunTest(const FString&)
 				BarPhrases[Frame / BarFrames] = State.Phrase;
 			}
 		}
+	}, EParallelForFlags::Unbalanced);
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Landscapes); ++Index)
+	{
+		const FString Name = Landscapes[Index].Name;
+		const bool bMarsh = IsMarsh(Landscapes[Index]);
+		const float BarSeconds = bMarsh ? 3.6f : 1.5f;
+		const int32 PieceBars = bMarsh ? AcMarshPieceBars : AcLandscapePieceBars;
+		const TArray<float>& BarPeaks = Pieces[Index].BarPeaks;
+		const TArray<EAcMusicPhrase>& BarPhrases = Pieces[Index].BarPhrases;
 		int32 FirstRestBar = 0;
 		while (FirstRestBar < PieceBars && BarPhrases[FirstRestBar] != EAcMusicPhrase::Rest)
 		{

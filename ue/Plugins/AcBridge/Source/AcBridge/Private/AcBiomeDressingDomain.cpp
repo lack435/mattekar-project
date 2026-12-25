@@ -1,4 +1,5 @@
 #include "AcBiomeDressingDomain.h"
+#include "AcAheadAllowance.h"
 #include "AcSeasonDomain.h"
 #include "AcBiomeDressingMaterial.h"
 #include "AcRegionalScenery.h"
@@ -15,6 +16,7 @@
 #include "AcDomainProfile.h"
 #include "AcEnvironmentInteractionDomain.h"
 #include "AcFrameContext.h"
+#include "AcHoldPacing.h"
 #include "AcLightingController.h"
 #include "AcObjectMirror.h"
 #include "AcRuntimeContentCacheDomain.h"
@@ -23,6 +25,7 @@
 #include "AcTeleportGate.h"
 #include "AcVegetationWindDomain.h"
 #include "AcWorldStreamer.h"
+#include "AcWorldStreamerHelpers.h"
 #include "AcWorldSet.h"
 #include "MattekarContentBootstrap.h"
 #include "Util/AcFrameMath.h"
@@ -743,8 +746,10 @@ void UAcBiomeDressingDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	const bool bProfile = AcDomainProfile::IsEnabled();
 	double MsResponse = 0.0, MsCollect = 0.0, MsRadius = 0.0, MsPrune = 0.0, MsPending = 0.0,
 		MsScan = 0.0, MsMeso = 0.0, MsRetire = 0.0;
+	const FAcAheadAllowance::FSpend Spend;
 	// While a loading hold covers the world the per-tick build caps follow the Frame Rate Limit (#4480).
-	HoldBudgetScale = TeleportGate ? TeleportGate->GetHoldBudgetScale() : 1.0;
+	// So does the character scene, but for the cover of a place made ready beside the one shown.
+	HoldBudgetScale = Ctx.bCharacterScene && !Ctx.bStreamsAhead ? AcHoldPacing::GetSceneBudgetScale(Ctx.bStreamsCovered) : TeleportGate ? TeleportGate->GetHoldBudgetScale() : 1.0;
 	UpdateNightGrass();
 	ApplySmallCoverDistanceScaleIfChanged();
 	{
@@ -806,10 +811,16 @@ void UAcBiomeDressingDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	{
 		if (Streamer && bPresentationValid && Presentation->bHavePlayerLandblock && bRemasteredOnlyAdmitted)
 		{
-			Regional->Update(*Streamer, Resident, Presentation->PlayerLandblock, BiomeStreamingRadius(BiomeDressingQuality));
+			// One landblock of it can take several milliseconds.
+			bRegionalWaits = !FAcAheadAllowance::HasRoomForStep();
+			if (!bRegionalWaits)
+			{
+				Regional->Update(*Streamer, Resident, Presentation->PlayerLandblock, BiomeStreamingRadius(BiomeDressingQuality));
+			}
 		}
 		else
 		{
+			bRegionalWaits = false;
 			Regional->ClearVisible();
 		}
 	}
@@ -841,9 +852,16 @@ void UAcBiomeDressingDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 				bUpdatedFlowersThisTick = true;
 			}
 		}
+		// Behind a loading hold's cover the window that was left goes a slice a frame, not all at once (#9462).
+		const bool bCovered = TeleportGate && TeleportGate->HidesWorld();
+		const double PruneDeadline = FPlatformTime::Seconds() + AcHoldPacing::ScaleSeconds(0.001, HoldBudgetScale);
+		int32 Pruned = 0;
 		for (uint32 Landblock : Remove)
 		{
+			if (bCovered && AcWorldStreamerPrivate::ShouldYieldIncrementalBuild(
+				PruneDeadline, FPlatformTime::Seconds(), Pruned)) { break; }
 			DestroyBlock(Landblock, true);
+			++Pruned;
 		}
 		if (PendingBlock && !Resident.Contains(PendingBlock->Landblock))
 		{
@@ -861,12 +879,12 @@ void UAcBiomeDressingDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 			PendingBlock.Reset();
 		}
 	}
-	if (PendingBlock)
+	if (PendingBlock && !Ctx.bStreamRests && !FAcAheadAllowance::IsSpent())
 	{
 		AcDomainProfile::FScopedMs Scope(bProfile, MsPending);
 		AdvancePendingBlock();
 	}
-	if (!PendingBlock)
+	if (!PendingBlock && !Ctx.bStreamRests && FAcAheadAllowance::HasRoomForStep())
 	{
 		AcDomainProfile::FScopedMs Scope(bProfile, MsScan);
 		TArray<uint32> OrderedResident = Resident.Array();

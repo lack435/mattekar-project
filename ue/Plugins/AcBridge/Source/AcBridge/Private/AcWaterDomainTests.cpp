@@ -190,12 +190,12 @@ bool FAcWaterProviderActivationDomainTest::RunTest(const FString&)
 			FirstGeneration, TEXT("wrong-provider"), Landblock));
 	Domain->SetResidentLandblocksForTesting({});
 	TestTrue(TEXT("stream-out while pending drains the request"),
-		AcWaterDomainTestsPrivate::PumpUntilNoPending(*Domain, 5.0));
+		AcWaterDomainTestsPrivate::PumpUntilNoPending(*Domain));
 	TestFalse(TEXT("pending stream-out commits no staged payload"),
 		Domain->HasStagedLandblock(Landblock));
 	Domain->SetResidentLandblocksForTesting(TSet<uint32>{Landblock});
 	TestTrue(TEXT("resident landblock stages exact tile payloads asynchronously"),
-		AcWaterDomainTestsPrivate::PumpUntilStaged(*Domain, Landblock, 5.0));
+		AcWaterDomainTestsPrivate::PumpUntilStaged(*Domain, Landblock));
 	const FAcWaterStagingStatsV1 FirstStats = Domain->GetStagingStats();
 	TestEqual(TEXT("one landblock is staged"), FirstStats.StagedLandblockCount, 1);
 	TestTrue(TEXT("staged payload owns bounded bytes"),
@@ -236,7 +236,7 @@ bool FAcWaterProviderActivationDomainTest::RunTest(const FString&)
 			FirstGeneration, First.ProviderCandidateId, Landblock));
 	Domain->SetResidentLandblocksForTesting(TSet<uint32>{Landblock});
 	TestTrue(TEXT("replacement candidate restages the resident landblock"),
-		AcWaterDomainTestsPrivate::PumpUntilStaged(*Domain, Landblock, 5.0));
+		AcWaterDomainTestsPrivate::PumpUntilStaged(*Domain, Landblock));
 	TestEqual(TEXT("replacement provider becomes current"),
 		Domain->GetStagingStats().ProviderCandidateIdentity,
 		FString(TEXT("water-domain-second")));
@@ -257,7 +257,7 @@ bool FAcWaterProviderActivationDomainTest::RunTest(const FString&)
 		DeferredStats.FailedLandblockCount, 0);
 	Domain->SetMaximumPayloadBytesForTesting(FAcWaterTileStagePlanner::MaximumAsyncBytes);
 	TestTrue(TEXT("deferred landblock retries when budget becomes available"),
-		AcWaterDomainTestsPrivate::PumpUntilStaged(*Domain, Landblock, 5.0));
+		AcWaterDomainTestsPrivate::PumpUntilStaged(*Domain, Landblock));
 	const uint64 DedicatedGeneration = Domain->GetStagingStats().CandidateGeneration;
 	Domain->ClearResolvedCandidateForTesting();
 	const FAcWaterStagingStatsV1 ClassicStats = Domain->GetStagingStats();
@@ -304,7 +304,7 @@ bool FAcWaterProviderActivationDomainTest::RunTest(const FString&)
 		},
 		[&Failure](FName Reason) { Failure = Reason; });
 	TestTrue(TEXT("participant worker prepare reaches one terminal callback"),
-		AcWaterDomainTestsPrivate::PumpGameThreadUntil([&]() { return PreparedHandle.IsValid() || !Failure.IsNone(); }, 5.0));
+		AcWaterDomainTestsPrivate::PumpGameThreadUntil([&]() { return PreparedHandle.IsValid() || !Failure.IsNone(); }));
 	TestTrue(TEXT("participant fixture prepare succeeds"), PreparedHandle.IsValid());
 	if (!PreparedHandle)
 	{
@@ -313,7 +313,7 @@ bool FAcWaterProviderActivationDomainTest::RunTest(const FString&)
 	Participant->Commit(Context, *PreparedHandle);
 	Domain->SetResidentLandblocksForTesting(TSet<uint32>{Landblock});
 	TestTrue(TEXT("participant commit supplies the staged candidate"),
-		AcWaterDomainTestsPrivate::PumpUntilStaged(*Domain, Landblock, 5.0));
+		AcWaterDomainTestsPrivate::PumpUntilStaged(*Domain, Landblock));
 	const uint64 ParticipantGeneration = Domain->GetStagingStats().CandidateGeneration;
 
 	FMattekarRenditionPrepareContext SameContext = MakeContext(
@@ -325,9 +325,8 @@ bool FAcWaterProviderActivationDomainTest::RunTest(const FString&)
 			PreparedHandle = MoveTemp(Handle);
 		},
 		[&Failure](FName Reason) { Failure = Reason; });
-	TestTrue(TEXT("same participant candidate prepares"),
-		AcWaterDomainTestsPrivate::PumpGameThreadUntil([&]() { return PreparedHandle.IsValid(); }, 5.0));
-	if (!PreparedHandle)
+	AcWaterDomainTestsPrivate::PumpGameThreadUntil([&]() { return PreparedHandle.IsValid() || !Failure.IsNone(); });
+	if (!TestTrue(TEXT("same participant candidate prepares"), PreparedHandle.IsValid()))
 	{
 		return false;
 	}
@@ -374,9 +373,8 @@ bool FAcWaterProviderActivationDomainTest::RunTest(const FString&)
 		},
 		[&StaleFailureCount](FName) { ++StaleFailureCount; });
 	TestTrue(TEXT("abort acknowledges synchronously"), bAbortAcknowledged);
-	TestTrue(TEXT("same-token fallback prepare succeeds"),
-		AcWaterDomainTestsPrivate::PumpGameThreadUntil([&]() { return RetryHandle.IsValid(); }, 5.0));
-	if (!RetryHandle)
+	AcWaterDomainTestsPrivate::PumpGameThreadUntil([&]() { return RetryHandle.IsValid() || StaleFailureCount > 0; });
+	if (!TestTrue(TEXT("same-token fallback prepare succeeds"), RetryHandle.IsValid()))
 	{
 		return false;
 	}
@@ -475,7 +473,7 @@ bool FAcWaterVisibleOwnershipHandoffTest::RunTest(const FString&)
 		Domain->TryGetFlatWaterHeight(Landblock, PondCentre, SurfaceHeight));
 	Domain->SetResidentLandblocksForTesting(TSet<uint32>{Landblock});
 	TestTrue(TEXT("complete hidden surface stages and commits dedicated ownership"),
-		AcWaterDomainTestsPrivate::PumpUntilDedicated(*Domain, Landblock, 5.0));
+		AcWaterDomainTestsPrivate::PumpUntilDedicated(*Domain, Landblock));
 	TestTrue(TEXT("tiled pond admits floating detail without water vertices"),
 		Domain->TryGetFlatWaterHeight(Landblock, PondCentre, SurfaceHeight));
 	FVector Centre = FVector::ZeroVector;
@@ -594,7 +592,7 @@ bool FAcWaterVisibleOwnershipHandoffTest::RunTest(const FString&)
 		Domain->CommitResolvedCandidate(Resolution, Acwr, Acwb, Acwt, Acwm, Error));
 	Domain->SetResidentLandblocksForTesting(TSet<uint32>{Landblock});
 	TestTrue(TEXT("second dedicated handoff commits"),
-		AcWaterDomainTestsPrivate::PumpUntilDedicated(*Domain, Landblock, 5.0));
+		AcWaterDomainTestsPrivate::PumpUntilDedicated(*Domain, Landblock));
 	Streamer->ClearTerrainActorForWaterTesting(Landblock);
 	TestFalse(TEXT("typed Unrealizing acknowledgement removes dedicated before terrain"),
 		Domain->HasDedicatedLandblock(Landblock));

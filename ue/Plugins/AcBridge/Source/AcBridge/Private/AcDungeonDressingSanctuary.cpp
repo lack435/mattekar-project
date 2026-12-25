@@ -21,6 +21,7 @@ void UAcDungeonDressing::AttachSanctuary(UStaticMeshComponent& Shell, const TArr
 	if (!SanctuaryHidden) { return; }
 	if (UStaticMeshComponent* Addition = UAcHoltburgPresentationComponent::AddMesh(Shell, Shell, &Mesh, EAcPresentationLighting::RetainSource))
 	{
+		NoteWorn(Mesh, &Shell);
 		Addition->ComponentTags.Add(TEXT("MattekarSanctuaryDungeon"));
 		AcUtil::OptOutOfCameraCollision(*Addition);
 		for (int32 Slot : Slots) { UAcHoltburgPresentationComponent::AddSurface(Shell, Slot, SanctuaryHidden); }
@@ -91,7 +92,7 @@ void UAcDungeonDressing::DressSanctuary(UStaticMeshComponent& Shell, const FAcEn
 			Lods.Add(&Descriptions[Lod]);
 		}
 		TSharedRef<AcHoltburgDetailMesh::FRenderData> Data = MakeShared<AcHoltburgDetailMesh::FRenderData>();
-		if (Lods.Num() == 4) { *Data = AcHoltburgDetailMesh::BuildRenderData(Lods, 3); }
+		if (Lods.Num() == 4) { *Data = AcHoltburgDetailMesh::BuildRenderData(Lods, 3, AcHoltburgDetailMesh::ECpuCopy::Shape); }
 		const double Seconds = FPlatformTime::Seconds() - Begin;
 		AsyncTask(ENamedThreads::GameThread, [WeakThis, Key, Data, Seconds, Generation]()
 		{
@@ -118,6 +119,7 @@ void UAcDungeonDressing::FinishSanctuary(uint64 Key, AcHoltburgDetailMesh::FRend
 	UStaticMesh* Mesh = RenderData.IsValid() ? AcHoltburgDetailMesh::Create(this, MoveTemp(RenderData), Materials) : nullptr;
 	SanctuaryMeshes.Add(Key, Mesh);
 	if (!Mesh) { return; }
+	NoteWorn(*Mesh, nullptr);
 	for (const FSanctuaryWaiting& Entry : Waiting)
 	{
 		if (UStaticMeshComponent* Shell = Entry.Shell.Get()) { AttachSanctuary(*Shell, Entry.Slots, *Mesh); }

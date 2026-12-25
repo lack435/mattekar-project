@@ -33,6 +33,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "AcCameraDomain.h"
+#include "AcPrimitiveDataSlots.h"
 #include "Kismet/KismetRenderingLibrary.h"
 #include "PipelineStateCache.h"
 #include "UnrealClient.h"
@@ -269,6 +270,11 @@ namespace
 		     "(no counter-roll), 0 = sky fixed to the rig (full counter-roll against the camera)."));
 	// Retail portal space was framed at 4:3; ac.Portal.Fov is the horizontal FOV at this aspect.
 	constexpr float kPortalRefAspect = 4.0f / 3.0f;
+}
+
+float AcTeleportGatePortalPrivate::GetPortalEntryStrength()
+{
+	return CVarPortalEntryStrength.GetValueOnGameThread();
 }
 
 static FIntPoint GetPortalCaptureSize(FIntPoint ViewportSize)
@@ -563,7 +569,7 @@ void UAcTeleportGate::UpdatePortal(UWorld* World, float Alpha, float Warp)
 	{
 		// M_AcPortalRemasteredFlow reads accent/settle/straighten in slots 0/1/2.
 		// No shared material edits or per-layer dynamic instances are needed.
-		TunnelComp->SetCustomPrimitiveDataVector3(0,
+		TunnelComp->SetCustomPrimitiveDataVector3(AcPrimitiveDataSlots::PortalCollapse,
 			FVector(Collapse.Accent, Collapse.Settle, Collapse.Straighten));
 	}
 
@@ -654,8 +660,8 @@ void UAcTeleportGate::UpdatePortal(UWorld* World, float Alpha, float Warp)
 		PortalFirstVisibleSeconds = VisualNow;
 	}
 	const AcTeleportGatePortalPrivate::FPortalEntryVisual Entry = AcTeleportGatePortalPrivate::EvaluatePortalEntryVisual(
-		bRemasteredArrival && bHolding && !bInboundExitPlaying && !bRevealing && !bDebugWarpActive && Alpha > 0.0f,
-		VisualNow - PortalFirstVisibleSeconds, CVarPortalEntryStrength.GetValueOnGameThread());
+		bRemasteredArrival && bHolding && !bInboundExitPlaying && !bRevealing && !bDebugWarpActive && Alpha > 0.0f && EntryFade <= 0.0f,
+		VisualNow - PortalFirstVisibleSeconds, AcTeleportGatePortalPrivate::GetPortalEntryStrength());
 	const UAcLegacyViewDomain* Legacy = Subsystem->GetDomain<UAcLegacyViewDomain>();
 	const bool bEmulatedReveal = Legacy && Legacy->IsSceneEmulationActive() && Warp > 0.0f && Alpha <= 0.0f;
 	if (CompositeMID != nullptr)
@@ -726,7 +732,9 @@ void UAcTeleportGate::UpdatePortal(UWorld* World, float Alpha, float Warp)
 		else
 #endif
 		{
-			PortalWidget->SetRenderOpacity(bEmulatedReveal ? 1.0f : Alpha);
+			// Slate draws nothing at 0, so under the scene's picture a share nobody sees has the image ready for its cue.
+			static constexpr float UnseenOpacity = 0.002f;
+			PortalWidget->SetRenderOpacity(bEmulatedReveal ? 1.0f : bEntryFades ? FMath::Max(Alpha, UnseenOpacity) : Alpha);
 			bOpaqueCover = bEmulatedReveal || Alpha >= 1.0f;
 		}
 	}
@@ -1012,7 +1020,8 @@ bool UAcTeleportGate::AdvancePortalVisual(UWorld* World)
 		{
 			// Enter: SNAP the portal on -- no crossfade. The instant hit is the "yanked into portal space"
 			// feel; UpdatePortal adds Remastered's bounded entry snatch over the already-moving tunnel.
-			Alpha = 1.0f;
+			// Entering from the character's scene, Classic comes up softly over that scene's last frame instead.
+			Alpha = AdvanceEntryFade(World ? World->GetDeltaSeconds() : 0.0f);
 		}
 		UpdatePortal(World, Alpha, Warp);
 		const AcTeleportGatePortalPrivate::FInboundExitVisual InboundExit = AcTeleportGatePortalPrivate::EvaluateInboundExitVisual(

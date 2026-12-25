@@ -80,7 +80,8 @@ namespace AcUiDockingTests
 				Test.TestTrue(Name + TEXT(": against the host's left edge, tops aligned"),
 					FMath::IsNearlyEqual(Rect.Max.X, Host.Min.X, Tolerance) &&
 					FMath::IsNearlyEqual(Rect.Min.Y, Host.Min.Y, Tolerance));
-				Test.TestTrue(Name + TEXT(": no taller than the host"), Rect.Max.Y <= Host.Max.Y + Tolerance);
+				Test.TestTrue(Name + TEXT(": no taller than the host, or its own minimum"),
+					Rect.Max.Y <= FMath::Max(Host.Max.Y, Host.Min.Y + Guest.MinSize.Y) + Tolerance);
 			}
 			else
 			{
@@ -360,6 +361,41 @@ bool FAcUiDockingVendorPairInsideZoneTest::RunTest(const FString& Parameters)
 		}
 		CheckInvariants(*this, Case, Inputs, Layout);
 	}
+	return true;
+}
+
+// #9506: the Inventory is only as tall as a nearly empty pack makes it (#8710), shorter than the Vendor may be. The Vendor
+// stays docked beside it, at its own minimum height; where even that has no room above the combat cluster it undocks.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcUiDockingShortHostKeepsLeftGuestTest,
+	"Mattekar.UI.WindowManager.Docking.ShortHostKeepsLeftGuest",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcUiDockingShortHostKeepsLeftGuestTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcUiDockingTests;
+	FAcUiDockInputs Inputs = MakeInputs(*this, FVector2D(1743.0, 1081.0), {GVendor});
+	Inputs.HostSize.Y = 424.0;
+	const double Minimum = Inputs.Guests[0].MinSize.Y;
+	TestTrue(TEXT("the Inventory is shorter than the Vendor's minimum"), Inputs.HostSize.Y < Minimum);
+	const FAcUiDockedLayout Layout = UAcUiWindowManager::ComputeDockedLayout(Inputs);
+	CheckInvariants(*this, TEXT("a short Inventory"), Inputs, Layout);
+	const FAcUiDockedWindow* Vendor = FindGuest(Layout, GVendor);
+	if (TestTrue(TEXT("the Vendor stays docked on its left"), Vendor && Vendor->Edge == EAcUiDockEdge::Left))
+	{
+		TestEqual(TEXT("at its own minimum height"), Vendor->Rect.GetSize().Y, Minimum, 0.01);
+	}
+	TestEqual(TEXT("the Inventory keeps its height"), Layout.HostRect.GetSize().Y, 424.0, 0.01);
+
+	// Saved so low that the Vendor's minimum would reach past the zone's bottom.
+	const FBox2D Zone = UAcUiWindowManager::GetDefaultWindowZone(Inputs.ViewportUnits);
+	Inputs.bHostFixed = true;
+	Inputs.HostTopLeft = FVector2D(Zone.Max.X - Inputs.HostSize.X, Zone.Max.Y - Inputs.HostSize.Y);
+	Inputs.bQuiet = true;
+	const FAcUiDockedLayout Low = UAcUiWindowManager::ComputeDockedLayout(Inputs);
+	const FAcUiDockedWindow* LowVendor = FindGuest(Low, GVendor);
+	TestTrue(TEXT("with no room for its minimum it undocks"), LowVendor && !LowVendor->IsDocked() &&
+		LowVendor->UndockReason == EAcUiUndockReason::NoRoom);
 	return true;
 }
 

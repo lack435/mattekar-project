@@ -34,10 +34,24 @@ namespace AcCoreTest
 		Destination.InstanceTimestamp = 1;
 		Destination.PositionTimestamp = 1;
 		Destination.TeleportTimestamp = 1;
-		Movement.Observe(World, {{UpdatePositionMessageType, 0}, PlayerId, nullptr,
-			FUpdatePosition{PlayerId, Destination}}, 1.2);
+		// The arrival's raw bytes read the destination ahead of Observe, but only the player's own current ones (#9462).
+		const auto Prepare = [&](uint32_t ObjectId, uint32_t Instance)
+		{
+			std::vector<uint8_t> Bytes;
+			AppendWords(Bytes, {UpdatePositionMessageType, ObjectId, 0, DestinationCell, 0x41200000u, 0x41200000u,
+				0x3E800000u, 0x3F800000u, 0, 0, 0, (1u << 16) | Instance, 1});
+			Movement.PrepareArrival(Bytes.data(), Bytes.size());
+		};
+		Prepare(PlayerId + 1, 1);
+		Prepare(PlayerId, 2);
+		assert(TakeWorldDatRequests().empty());
+		Prepare(PlayerId, 1);
 		const std::vector<FDddWorldRequest> Requests = TakeWorldDatRequests();
 		assert(Requests.size() == 1 && Requests[0].Id == Landblock);
+		assert(Movement.GetSnapshot().ObjectId == PlayerId && Movement.GetSnapshot().Position.CellId != DestinationCell);
+		Movement.Observe(World, {{UpdatePositionMessageType, 0}, PlayerId, nullptr,
+			FUpdatePosition{PlayerId, Destination}}, 1.2);
+		assert(TakeWorldDatRequests().empty());
 		assert(!Movement.GetSnapshot().ObjectId && !Movement.CompleteTeleport(1, 1.2));
 		std::vector<uint8_t> Heights;
 		AppendWords(Heights, {Landblock, 0});
@@ -276,5 +290,32 @@ namespace AcCoreTest
 		assert(DecodeMoveToState(ArrivalBytes.data(), ArrivalBytes.size(), Arrived));
 		assert(Arrived.State.ForwardCommand == MotionCommand::Ready && Arrived.State.Style == 0x8000003Du);
 		assert(Movement.GetSnapshot().bServerControlled && Movement.TakeAction(9).empty());
+
+		// GDLE announces a portal with the stamp the player still has (#9637). The player waits, but the place they
+		// stand in is not the destination: only the position with a newer stamp is the arrival.
+		Movement.Observe(World, {{PlayerTeleportMessageType, 0}, 0, nullptr, FPlayerTeleport{3}}, 5.5);
+		const std::optional<FPlayerTeleportState> Announced = Movement.GetPendingTeleport();
+		assert(Announced && !Announced->DestinationCell);
+		Movement.Advance(World, 5.6);
+		assert(!Movement.CompleteTeleport(3, 5.6) && Movement.GetPendingTeleport() && Movement.TakeAction(9).empty());
+		++Destination.PositionTimestamp;
+		Destination.TeleportTimestamp += 2;
+		Movement.Observe(World, {{UpdatePositionMessageType, 0}, PlayerId, nullptr,
+			FUpdatePosition{PlayerId, Destination}}, 5.7);
+		const std::vector<uint8_t> PortalCompletion = Movement.TakeAction(9);
+		assert(DecodeLoginComplete(PortalCompletion.data(), PortalCompletion.size(), Complete));
+		assert(!Movement.GetPendingTeleport() && Movement.GetSnapshot().TeleportStamp == 5);
+		// An older stamp than the player's is still ignored.
+		Movement.Observe(World, {{PlayerTeleportMessageType, 0}, 0, nullptr, FPlayerTeleport{4}}, 5.8);
+		assert(!Movement.GetPendingTeleport());
+		// A server that shows the player again without moving them ends the wait.
+		constexpr uint32_t HiddenState = 0x4400u;
+		Movement.Observe(World, {{PlayerTeleportMessageType, 0}, 0, nullptr, FPlayerTeleport{5}}, 5.9);
+		Movement.Observe(World, Consume({SetStateMessageType, PlayerId, HiddenState, 0x00030001u}), 5.95);
+		// A state older than that one changes nothing.
+		Movement.Observe(World, Consume({SetStateMessageType, PlayerId, 0x400u, 0x00020001u}), 5.97);
+		assert(Movement.GetPendingTeleport());
+		Movement.Observe(World, Consume({SetStateMessageType, PlayerId, 0x400u, 0x00040001u}), 6.0);
+		assert(!Movement.GetPendingTeleport());
 	}
 }

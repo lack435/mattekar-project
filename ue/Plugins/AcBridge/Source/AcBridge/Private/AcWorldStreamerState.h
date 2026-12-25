@@ -7,6 +7,7 @@
 #include "AcWeatherExemptionAudit.h"
 #include "AcWorldStreamer.h"
 #include "AcWorldStreamerRecords.h"
+#include "AcWorldStreamerTick.h"
 #include "Async/Future.h"
 #include "Containers/Queue.h"
 #include "Templates/Atomic.h"
@@ -67,6 +68,16 @@ struct FAcWorldStreamerState
 	TArray<uint64> VolcanicThermalPoolKeys;
 	// Removed from active maps immediately; hidden/non-colliding while destruction drains.
 	TQueue<TWeakObjectPtr<AActor>> RetiredActors;
+	/** Actors that left the window behind a loading hold's cover, still registered: DrainRetirement retires them a slice
+	 *  at a time (#9462). No streaming key owns them, and the hold does not release while any is left. */
+	TArray<TWeakObjectPtr<AActor>> DepartingActors;
+	/** Those are a whole world left behind, until the last is gone. */
+	bool bWholeWorldDeparts = false;
+	/** The frame the last one was added: a window leaving is a long frame already, so other slices wait it out. */
+	uint64 DepartingFrame = MAX_uint64;
+	bool IsRetirementPending() const { return !RetiredActors.IsEmpty() || !DepartingActors.IsEmpty(); }
+	/** Since when RunDeferrableWork has been putting work off (0 = it is not). */
+	double WorkDeferredSince = 0.0;
 	uint64 QueuedTerrainDistanceFieldBytes = 0;
 	uint64 RetiredTerrainDistanceFieldBytes = 0;
 	/** Desired imported-terrain blocks whose mesh resolution finished definitively absent. They do
@@ -83,6 +94,8 @@ struct FAcWorldStreamerState
 	// its tasks (and pending terrain fills it dropped): a cancellation flag every build checks, and
 	// the futures, pruned each drain and handed to the module in Deinitialize (#7307).
 	TSharedPtr<TAtomic<bool>, ESPMode::ThreadSafe> TerrainMeshRepCancellation;
+	/** Builds no pool task has started. Replaced together with the cancellation flag. */
+	TSharedPtr<class FAcTerrainMeshRepQueue, ESPMode::ThreadSafe> TerrainMeshRepWaiting;
 	TArray<TFuture<void>> TerrainMeshRepTasks;
 	TMap<uint32, TSharedPtr<struct FAcPendingTerrainBuild>> PendingTerrainBuilds;
 	TMap<uint32, uint64> TerrainContextualMeshGenerations;
@@ -102,7 +115,10 @@ struct FAcWorldStreamerState
 	int32 WorldTerrainDeclaredCount = 0;
 	int32 WorldVertexDim = 0;       // 9
 	float WorldCellSizeM = 0.0f;    // 24
-	/** FindTerrainGround's decoded cuts by landblock word, least recently used first in the order. */
+	/** The decoded grounds by landblock word, least recently used first in the order: FindTerrainGround's
+	 *  under the word itself, FindOpenGround's under the word with OpenGroundCacheFlag
+	 *  (null when the whole block is open). */
+	static constexpr uint32 OpenGroundCacheFlag = 0x10000;
 	TMap<uint32, TSharedPtr<const FAcTerrainGroundCoverage>> TerrainGroundCache;
 	TArray<uint32> TerrainGroundCacheOrder;
 	TMap<uint32, UTexture2D*> CoverageTextureCache;
@@ -226,6 +242,11 @@ struct FAcWorldStreamerState
 	/** Active landblock word (0xXXYY) -> the static scene actors spawned for it. Spawned when the
 	 *  block comes in range and destroyed when it leaves, mirroring TerrainActors. */
 	TMap<uint32, TArray<TWeakObjectPtr<AActor>>> SceneActors;
+	/** FindSceneActors' answers, (landblock << 32 | model) -> the actors stamped with it, kept while the residency and
+	 *  source-model revisions repeat: a seasonal piece whose host is missing asks again every tick (#9386). */
+	mutable TMap<uint64, TArray<TWeakObjectPtr<AActor>>> SceneActorsByModel;
+	mutable uint64 SceneActorsByModelResidency = 0;
+	mutable uint32 SceneActorsByModelSource = 0;
 	TMap<uint32, FAcPendingSceneBuild> PendingSceneBuilds;
 	TMap<uint32, uint64> SceneSetupMeshGenerations;
 
@@ -242,6 +263,7 @@ struct FAcWorldStreamerState
 	TMap<uint32, FAcPendingSceneryBuild> PendingSceneryBuilds;
 	TMap<uint32, uint64> ScenerySetupMeshGenerations;
 	int32 NextTravelSpawnSystem = 0;
+	FAcPortalLayerUse PortalLayerUse;
 	/** Destination whose complete desired terrain/scene/scenery/EnvCell window was observed realized
 	 *  this tick while the protocol portal hold was active. Zero everywhere else (fail-closed). */
 	uint32 PortalBulkCompleteLandblock = 0;

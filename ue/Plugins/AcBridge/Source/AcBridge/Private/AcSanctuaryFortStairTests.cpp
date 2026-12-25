@@ -26,6 +26,10 @@ bool FAcSanctuaryFortStairTest::RunTest(const FString&)
 	UMaterialInterface* Stone = LoadObject<UMaterialInterface>(nullptr,
 		TEXT("/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Hilltop/M_2.M_2"));
 	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	// The presentation only takes loaded assets, so the test loads both finishes it expects.
+	UMaterialInterface* Rock = LoadObject<UMaterialInterface>(nullptr,
+		TEXT("/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Shelter/M_Shaft.M_Shaft"));
+	if (!TestNotNull(TEXT("Shaft rock"), Rock)) { return false; }
 	if (!TestNotNull(TEXT("Shared stone finish"), Stone) || !TestNotNull(TEXT("Test source"), Cube)) { return false; }
 	UStaticMesh* Native = DuplicateObject<UStaticMesh>(Cube, GetTransientPackage());
 	UMaterialInterface* Original = Native->GetMaterial(0);

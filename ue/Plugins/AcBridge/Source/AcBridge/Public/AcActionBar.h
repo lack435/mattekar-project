@@ -197,10 +197,14 @@ public:
 	int32 GetShownGapCell() const { return ShownGapCell; }
 	/** A slot key (action_bar.<n>, KeyIndex n - 1) casts the spell in that cell; a gap casts nothing. */
 	void CastKeySlot(int32 KeyIndex);
+	/** The slot CastKeySlot casts for KeyIndex, INDEX_NONE for a gap; past the last spell there is no slot widget. */
+	int32 FindKeySlot(int32 KeyIndex) const;
 
 	/** The insertion marker shown now (INDEX_NONE for none; a cell edge in the split view), and its verdict. */
 	int32 GetShownInsertIndex() const { return ShownInsertIndex; }
 	EAcUiItemSlotDrop GetShownInsertVerdict() const { return ShownInsertVerdict; }
+	/** The spell tab the bar shows, 0 the first; INDEX_NONE for none. */
+	int32 GetShownSpellTab() const { return ShownSpellTab; }
 	UAcActionBarSlotWidget* GetSpellSlot(int32 Index) const
 	{
 		return SlotWidgets.IsValidIndex(Index) ? SlotWidgets[Index].Get() : nullptr;

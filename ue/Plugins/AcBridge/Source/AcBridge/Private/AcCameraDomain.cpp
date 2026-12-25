@@ -533,6 +533,7 @@ void UAcCameraDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		const FAcCoherentPresentationFrameV1& Frame = Ctx.PresentationFrame();
 		const double Now = FPlatformTime::Seconds();
 		const FVector AbsoluteLocation = Frame.PlayerUeLocation + FVector(Ctx.World->OriginLocation);
+		bool bTeleported = false;
 		const bool bNewCameraSource = !(OrbitSourceEpoch == Frame.SourceEpoch);
 		if (bNewCameraSource)
 		{
@@ -560,11 +561,14 @@ void UAcCameraDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 			{
 				LastPlayerMovementSeconds = Now;
 			}
+			bTeleported = FVector::DistSquaredXY(LastPlayerAbsoluteLocation, AbsoluteLocation) >= 1000000.0;
 			LastPlayerAbsoluteLocation = AbsoluteLocation;
 			LastPlayerYaw = Frame.PlayerUeYaw;
 			LastMovementFrameIndex = Frame.SourceFrameIndex;
 		}
-		const bool bRecentered = Input && Input->ConsumeCameraRecenter();
+		// #9506: a gamepad's camera stays where the player left it, so an arrival starts it behind the character.
+		const bool bHoldYaw = Input && Input->HoldsCameraForGamepad();
+		const bool bRecentered = (Input && Input->ConsumeCameraRecenter()) || (bHoldYaw && bTeleported);
 		if (bRecentered)
 		{
 			OrbitYaw.Recenter();
@@ -697,12 +701,16 @@ void UAcCameraDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		{
 			StopNativeViewer();
 		}
-		const float LiveYaw = OrbitYaw.Update(FollowYaw, OrbitDelta, bRotated,
-			bMouseOrbitsCamera || (Input && Input->IsCameraOrbitDragging()), bMouseTurnsCharacter,
+		const float LiveYaw = OrbitYaw.Update(FollowYaw, OrbitDelta, bRotated || (bHoldYaw && !bRecentered),
+			bHoldYaw || bMouseOrbitsCamera || (Input && Input->IsCameraOrbitDragging()), bMouseTurnsCharacter,
 			Now - LastPlayerMovementSeconds < 0.15, Now, Dt);
 		const float YawOverride = CVarCameraYawOverride.GetValueOnGameThread();
 		const float Yaw = View == EAcCameraView::Follow && YawOverride >= -180.0f && YawOverride <= 180.0f
 			? Frame.PlayerUeYaw + CamYawOffsetDeg + YawOverride : LiveYaw;
+		if (Input)
+		{
+			Input->SetCameraYawDeg(Yaw);
+		}
 		const float PivotHeight = ResolvePivotHeight(Ctx, Dt);
 
 		// Scale shoulder separation from the same visual height used for the eye target.

@@ -47,6 +47,7 @@ _BOOTSTRAP_HEADER = struct.Struct("<4sIQ32s32s32s")
 _TRANSIENT_WINERRORS = frozenset((5, 32, 33))
 _TRANSIENT_RETRY_DELAYS = (0.05, 0.1, 0.2, 0.4)
 _ERROR_ACCESS_DENIED = 5
+_ERRORS_HELD = frozenset((32, 33))
 
 
 def _retry_transient(operation: Callable[[], object]):
@@ -63,6 +64,14 @@ def _retry_transient(operation: Callable[[], object]):
 
 class ActivationError(RuntimeError):
     """A candidate cannot be activated without risking mixed content bytes."""
+
+
+class InstallLockHeld(ActivationError):
+    """A running game or another activator holds ``path``; it is free again once that process ends."""
+
+    def __init__(self, message: str, path: Path):
+        super().__init__(message)
+        self.path = path
 
 
 class CandidateMismatch(ActivationError):
@@ -230,7 +239,10 @@ def _open_install_lock(path: Path, root: Path):
             # the runtime to exit would never help.
             _raise(f"Local install lock {path} is not accessible to this account; "
                    "run Mattekar Setup again without administrator")
-        _raise(f"Local install lock is in use by the runtime or another installer (error {error})")
+        if error in _ERRORS_HELD:
+            raise InstallLockHeld(
+                f"Local install lock is in use by the runtime or another installer (error {error})", path)
+        _raise(f"Local install lock could not be opened (error {error})")
     try:
         if _is_reparse(path):
             _raise("Local install lock is a symbolic/reparse point")
@@ -319,7 +331,7 @@ def exclusive_install_lock(root: Path):
                 fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             locked = True
         except OSError as exc:
-            raise ActivationError("Local content is in use or another activator owns install.lock") from exc
+            raise InstallLockHeld("Local content is in use or another activator owns install.lock", path) from exc
         yield root
     finally:
         try:
@@ -652,6 +664,20 @@ def inspect_active(local_root: Path) -> tuple[
         if isinstance(exc, ActivationError):
             raise
         raise ActivationError(f"active Local set is unavailable: {exc}") from exc
+
+
+def require_unheld(local_root: Path) -> None:
+    """Raise ``InstallLockHeld`` when a running game holds an existing Local root, so an installer can
+    stop before it does any work. Any other problem is left for activation to report."""
+    if not (local_root / LOCK_NAME).is_file():
+        return
+    try:
+        with exclusive_install_lock(local_root):
+            pass
+    except InstallLockHeld:
+        raise
+    except (OSError, ActivationError):
+        pass
 
 
 def reuse_unchanged_active(local_root: Path, content_id: str, base_content_id: str,

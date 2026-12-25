@@ -12,6 +12,7 @@
 #include "AcDungeonAmbientChannels.h"
 #include "AcEffectsDomain.h"
 #include "AcGharundimBazaarInterior.h"
+#include "AcGroundWindow.h"
 #include "AcInstancedLod.h"
 #include "AcParticlePrograms.h"
 #include "AcSandstoneVariation.h"
@@ -235,8 +236,16 @@ static FName SourceModelTag(uint32 ModelId)
 	return FName(*FString::Printf(TEXT("AcSource_0x%08X"), ModelId));
 }
 
+static uint32 SourceModelRevision = 1;
+
+uint32 AcWorldStreamerPrivate::GetSourceModelRevision()
+{
+	return SourceModelRevision;
+}
+
 void AcWorldStreamerPrivate::TagSourceModel(USceneComponent& Component, uint32 ModelId)
 {
+	++SourceModelRevision;
 	Component.ComponentTags.AddUnique(SourceModelTag(ModelId));
 }
 
@@ -320,6 +329,19 @@ void AcWorldStreamerPrivate::SelectStaticAmbient(const UStaticMesh& Asset, uint3
 		AcWallArtAmbient::Select(Mesh, ModelId, bOutdoors);
 		AcWallArtAmbient::Select(Presented, ModelId, bOutdoors);
 	}
+}
+
+uint32 AcWorldStreamerPrivate::FindSourceModel(const USceneComponent& Component)
+{
+	for (const FName& Tag : Component.ComponentTags)
+	{
+		const FString Text = Tag.ToString();
+		if (Text.StartsWith(TEXT("AcSource_0x")))
+		{
+			return static_cast<uint32>(FCString::Strtoui64(*Text.Mid(11), nullptr, 16));
+		}
+	}
+	return 0;
 }
 
 bool AcWorldStreamerPrivate::HasSourceModel(const AActor& Actor, uint32 ModelId)
@@ -461,4 +483,10 @@ void AcWorldStreamerPrivate::BuildSceneryBatchGroups(const TArray<FAcScenePlacem
 		}
 		EmitGroup(ModelId, bDefaultAnimated, false, MoveTemp(ModelPlacements));
 	}
+}
+
+double AcWorldStreamerPrivate::GetNextMeshPassSeconds()
+{
+	constexpr double SceneMeshPassSeconds = 0.05;
+	return AcGroundWindow::IsScene() ? FPlatformTime::Seconds() + SceneMeshPassSeconds : 0.0;
 }

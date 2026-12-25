@@ -952,6 +952,12 @@ namespace AcUiKitStyle
 		return Paint;
 	}
 
+	void FadeEdge(FSlateBrush& Plate, float Share)
+	{
+		const FLinearColor Edge = Plate.OutlineSettings.Color.GetSpecifiedColor();
+		Plate.OutlineSettings.Color = FSlateColor(FLinearColor(Edge.R, Edge.G, Edge.B, Edge.A * Share));
+	}
+
 	FSlateBrush MakeLevelFramePlate(const FLevelFramePaint& Paint)
 	{
 		return MakePlate(Paint.Plate, Paint.Edge, AcUiKitMetrics::LevelFrameEdgeWidth, 0.0f);

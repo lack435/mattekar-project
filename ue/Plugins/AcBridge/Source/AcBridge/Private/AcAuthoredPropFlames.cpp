@@ -10,6 +10,7 @@
 #include "AcSetupLightService.h"
 #include "AcTownDecorationAssets.h"
 #include "AcParticlePresentation.h"
+#include "AcPrimitiveDataSlots.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -66,7 +67,7 @@ void UAcAuthoredPropComponent::UpdateLamp()
 		{ Intensity = FMath::Max(Intensity, Light->Intensity); }
 	}
 	const float Glow = AcAuthoredProp::LampGlow(Intensity, UAcLightingController::GetGlowGain());
-	for (UStaticMeshComponent* Part : Parts) { Part->SetCustomPrimitiveDataFloat(0, Glow); }
+	for (UStaticMeshComponent* Part : Parts) { Part->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::LampGlow, Glow); }
 }
 
 // The street lamp's haze: retail's blue glow sprite, about as wide. It fades as the camera comes near, as the glow card
@@ -217,5 +218,5 @@ void UAcAuthoredPropComponent::UpdateHangingLantern(bool bEnabled)
 	if (HangingLanternService) { HangingLanternService->UpdateSpawnedLights(); }
 	const float Intensity = bEnabled && !Lights.IsEmpty() ? Lights[0]->Intensity : 0.f;
 	const float Glow = .25f * AcAuthoredProp::LampGlow(Intensity, UAcLightingController::GetGlowGain());
-	for (UStaticMeshComponent* Part : Parts) { Part->SetCustomPrimitiveDataFloat(0, Glow); }
+	for (UStaticMeshComponent* Part : Parts) { Part->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::LampGlow, Glow); }
 }

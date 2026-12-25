@@ -297,7 +297,8 @@ void UAcCharacterPresentationDomain::ApplyStaticItemRecolors(const AcBridgeFrame
 			{
 				const FAcRuntimeSkeletalMaterialSlot& Binding = Compose->Slots[Slot];
 				if (UMaterialInstanceDynamic* Material = ResolveRuntimeShiftMID(
-						Binding, Compose->IndexMaps, Retarget.FindRef(Binding.Binding.TextureSourceId), *Palette, PalHash))
+						Binding, Compose->IndexMaps, Retarget.FindRef(Binding.Binding.TextureSourceId), *Palette, PalHash,
+						*Component))
 				{
 					Component->SetMaterial(Slot, Material);
 				}
@@ -378,7 +379,8 @@ bool UAcCharacterPresentationDomain::ApplyStaticPreviewRecolor(UStaticMeshCompon
 		{
 			const FAcRuntimeSkeletalMaterialSlot& Binding = Compose->Slots[Slot];
 			if (UMaterialInstanceDynamic* Material = ResolveRuntimeShiftMID(
-					Binding, Compose->IndexMaps, Retarget.FindRef(Binding.Binding.TextureSourceId), *Palette, PalHash))
+					Binding, Compose->IndexMaps, Retarget.FindRef(Binding.Binding.TextureSourceId), *Palette, PalHash,
+					Component))
 			{
 				Component.SetMaterial(Slot, Material);
 			}

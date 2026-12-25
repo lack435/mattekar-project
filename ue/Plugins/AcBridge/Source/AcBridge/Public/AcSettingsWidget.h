@@ -36,6 +36,8 @@ class UAcUiSlider;
 class UAcUiStepper;
 class UAcUiTabStrip;
 class UAcUiTextField;
+class UAcUiStateBlock;
+class UAcSettingsPageBox;
 class UAcUiConfirmation;
 class UAcUiDropdown;
 class UAcUiWindowManager;
@@ -62,6 +64,8 @@ public:
 	void ShowSystemRoot();
 	UFUNCTION(BlueprintCallable, Category = "Mattekar|Settings")
 	void ShowSettings(bool bDirectEntry, FName CategoryId = TEXT("Interface"));
+	/** Search the open Settings as if Typed were typed; empty clears the search. */
+	void SearchFor(const FString& Typed);
 	UFUNCTION(BlueprintCallable, Category = "Mattekar|Settings")
 	bool HandleShellEscape();
 	/** The Credits page (#1809): Mattekar, the software it is built with, and the notices
@@ -123,6 +127,13 @@ protected:
 	virtual bool SupportsAuthoredPresentation_Implementation() const;
 
 private:
+	friend class FAcSettingsPadShell;
+	/** Gamepad play (#9506): the pad's layer asks this shell through PadShell, and its keys come here before the keyboard's. */
+	void StartPad();
+	void StopPad();
+	bool HandlePadKey(const FKeyEvent& KeyEvent);
+	TSharedPtr<class IAcGamepadShell> PadShell;
+
 	/** Builds the native layout in a test world, which has no player to run initialization. */
 	friend struct FAcSettingsWidgetTestAccess;
 
@@ -200,6 +211,48 @@ private:
 	};
 
 	void BuildLayout(UContentWidget* AuthoredHost = nullptr);
+	/**
+	 * #9542: search every page's options (AcSettingsWidgetSearch.cpp). While the field over the rail has words, every
+	 * page shows at once and lays out only the rows that match (UAcSettingsPageBox), under its category's name: the
+	 * real rows, so a change made there is the page's own.
+	 */
+	/** The page title, centered, and the search field at the end of its line. */
+	void BuildTitleLine();
+	bool IsSearching() const;
+	UFUNCTION() void HandleSearchTextChanged(const FText& Text);
+	/** Search for the field's words from the pages' rows as they are now. */
+	void RunSearch();
+	/** Read what every page offers to be found, building the pages not built yet. */
+	void ReadSearchPages();
+	/** Lay out what was found, as far as it is offered now (a value may show or hide a row), its place kept. */
+	void LayOutSearchResults();
+	void MarkSearchResults();
+	/** No search: the field empty and no page laid out, for the caller to show one. False when there was none. */
+	bool StopSearch();
+	/** Drop the pages, as RebuildSettingsRows, and search the new ones, the player's page keeping its place. */
+	void RebuildSearchedRows();
+	/** A binding changed: its page's rows again, or while searching only their values (the results stay put). */
+	void ShowBindingChange();
+	/** Defaults resets every page, so a search, which shows a few rows of some, has it off. */
+	void RefreshDefaultsButton(bool bReady);
+	/** The keyboard to the search field, where it can be used now. */
+	bool FocusSearchField();
+	bool IsSearchFieldFocused() const;
+	bool FocusFirstSearchResult();
+	/** The search's keys: Ctrl+F, and Enter or Down from the field to the first result. */
+	bool HandleSearchKey(const FKeyEvent& KeyEvent);
+	/** Other words players use for the option last added to SettingsRows. */
+	void AddSearchWords(const FText& Words);
+	/** SettingsRows' children from FirstRow on are one option, found and shown together. */
+	void JoinSearchRows(int32 FirstRow, const FText& Name, const FText& Words = FText::GetEmpty());
+	/** Row, a line of SettingsRows, says something of its whole section and shows with any of its options. */
+	void AddSearchSectionNote(UWidget& Row);
+	/**
+	 * A line only a search shows, for an option that can't be changed now: its name, what it does and why it is off.
+	 * StandsFor is the option's own row, which shows instead while it is offered; null when the page has none.
+	 */
+	void AddUnavailableRow(FName Name, const FText& Label, const FText& Description, const FText& Reason,
+		const UWidget* StandsFor = nullptr);
 	/** #8714: apply the skin's standard scroll bar to SettingsScroll and CreditsScroll (or restore defaults on leave). */
 	bool ApplyScrollBarTheme();
 	/** The Credits page's panel inside the frame (AcSettingsWidgetCredits.cpp). */
@@ -251,10 +304,10 @@ private:
 	void TickPagePrebuild();
 	/** The menu shows again: build pages ahead from a frame or two later. */
 	void ResetPagePrebuild();
-	/** Finish what building Category ahead left (Controls' binding rows), before it shows. */
+	/** Finish what building Category ahead left (its binding rows), before it shows. */
 	void FinishPageBuiltAhead(FName Category);
-	/** Controls' next binding rows (at most MaxRows) into its kept page; true when every row is built. */
-	bool AddBindingRowsAhead(int32 MaxRows);
+	/** Category's next binding rows (at most MaxRows) into its kept page; true when every row is built. */
+	bool AddBindingRowsAhead(FName Category, int32 MaxRows);
 	/** Gameplay's page is built and no longer matches whether its options are available (they come with the world). */
 	bool IsGameplayPageStale() const;
 	/**
@@ -270,10 +323,12 @@ private:
 	void RebuildPresentationRows();
 	void RebuildGraphicsRows();
 	void RebuildControlsRows();
-	/** Controls' binding rows from Prebuild.NextBindingRow (at most MaxRows) into SettingsRows; true when all are. */
-	bool AddBindingRows(int32 MaxRows);
+	/** Category's binding rows not built yet (at most MaxRows) into SettingsRows; true when all are. */
+	bool AddBindingRows(FName Category, int32 MaxRows);
+	/** Whether Category has binding rows still to build. */
+	bool HasBindingRowsLeft(FName Category) const { return Prebuild.BindingRows.Contains(Category); }
 	/** #3698: a binding category's heading (and its line, for the mode-bound ones) into SettingsRows. */
-	void AddBindingCategoryHeading(EAcInputCategory Category);
+	void AddBindingCategoryHeading(EAcInputCategory Category, bool bGamepadPage);
 	/** #3698: a binding row's line naming the mode-specific actions that win its keys, and where; collapsed when none. */
 	void RefreshBindingLayerNote(FName ActionId, UTextBlock& Note, const UAcSettingsModel& Model) const;
 	void RebuildInterfaceRows();
@@ -324,6 +379,16 @@ private:
 	void RefreshLowHealthWarningRows(const FMattekarLocalSettingsValues& Draft,
 		const FMattekarLocalSettingsValues& Committed);
 	/** #8415: Controls' default camera distance rows (AcSettingsWidgetCameraDistance.cpp). */
+	/** AcSettingsWidgetGamepad.cpp (#9506). */
+	void RebuildGamepadRows();
+	/** The Gamepad page is there while ac.Gamepad is on: its rail button, and the pad's rows on it instead of Controls. */
+	void FollowGamepadSwitch();
+	bool IsGamepadCapture() const;
+	/** What a pad binding just made leaves behind: the default action whose button it took, or its own default back. */
+	FText DescribeGamepadChange(FName ActionId, const FAcInputChord& Chord) const;
+	void ClearGamepadRowWidgets();
+	void RefreshGamepadRows(const FMattekarLocalSettingsValues& Draft, const FMattekarLocalSettingsValues& Committed);
+	void EditGamepadDraft(TFunctionRef<void(struct FAcGamepadSettings&)> Edit);
 	void AddDefaultCameraDistanceRows();
 	void ClearDefaultCameraDistanceRowWidgets();
 	void RefreshDefaultCameraDistanceRows(const FMattekarLocalSettingsValues& Draft,
@@ -509,6 +574,8 @@ private:
 	 */
 	static constexpr float CategoryRailWidth = 170.0f;
 	static constexpr float CategoryRailGutter = 18.0f;
+	/** The search field on the title line; a short question fits. */
+	static constexpr float SearchFieldWidth = 340.0f;
 	void ApplyCategoryRailWidth();
 	void ApplyFooterSpacing();
 	/** #8689: the header rule shows only on a card without skin window art (ACUI's title bar stands in for it). */
@@ -599,9 +666,9 @@ private:
 	 */
 	UHorizontalBox* MakeChoiceRow(FName Name, FName SettingId,
 		const FText& Label, const FText& Description, const FText& Tooltip = FText::GetEmpty());
-	UHorizontalBox* MakeBindingRow(const FAcInputActionDefinition& Definition);
+	UHorizontalBox* MakeBindingRow(const FAcInputActionDefinition& Definition, bool bGamepadPage);
 	/** Column headers sized to match MakeBindingRow's cells exactly. */
-	UHorizontalBox* MakeBindingHeader();
+	UHorizontalBox* MakeBindingHeader(bool bGamepadPage);
 	bool HandleCapturedChord(const FAcInputChord& Chord);
 	/** A binding button's label and accessible label from the model's draft, each set only when its words change. */
 	void RefreshBindingButton(UAcSettingsBindingButton& Button, const UAcSettingsModel& Model);
@@ -613,6 +680,8 @@ private:
 	 * Backspace on it); false when none does, or a capture or conflict question is open.
 	 */
 	bool ClearFocusedBinding();
+	/** #9506: the pad binding button that holds the keyboard; null for a key's or none. */
+	const UAcSettingsBindingButton* FindFocusedGamepadBinding() const;
 	/**
 	 * #2637: the binding capture's prompt (its line; Clear and Cancel while a capture waits, Replace and Cancel on a
 	 * conflict), built once into Panel, the Settings page's footer over the status line, so it shows wherever the
@@ -672,11 +741,14 @@ private:
 	UFUNCTION() void HandleCategoryInterface();
 	UFUNCTION() void HandleCategoryGraphics();
 	UFUNCTION() void HandleCategoryControls();
+	UFUNCTION() void HandleCategoryGamepad();
 	UFUNCTION() void HandleCategoryAccessibility();
 	UFUNCTION() void HandleCategoryAudio();
 	UFUNCTION() void HandleCategoryGameplay();
 	UFUNCTION() void HandleApply();
 	UFUNCTION() void HandleCancel();
+	/** Escape's and Cancel's next step back; from a search, back to its page first when bFromSearch. */
+	bool StepBack(bool bFromSearch);
 	UFUNCTION() void HandleDefaults();
 	UFUNCTION() void HandleResetHudLayout();
 	UFUNCTION() void HandleRevertLayout();
@@ -749,6 +821,19 @@ private:
 	UFUNCTION() void HandleLowHealthWarningThresholdChanged(float Value);
 	UFUNCTION() void HandleLowHealthWarningThresholdDown();
 	UFUNCTION() void HandleLowHealthWarningThresholdUp();
+	UFUNCTION() void HandleGamepadLookChanged(float Value);
+	UFUNCTION() void HandleGamepadLookDown();
+	UFUNCTION() void HandleGamepadLookUp();
+	UFUNCTION() void HandleGamepadInvertVerticalChanged(bool bChecked);
+	UFUNCTION() void HandleGamepadDeadZoneChanged(float Value);
+	UFUNCTION() void HandleGamepadDeadZoneDown();
+	UFUNCTION() void HandleGamepadDeadZoneUp();
+	UFUNCTION() void HandleGamepadVibrationChanged(float Value);
+	UFUNCTION() void HandleGamepadVibrationDown();
+	UFUNCTION() void HandleGamepadVibrationUp();
+	UFUNCTION() void HandleGamepadLockOnChanged(bool bChecked);
+	UFUNCTION() void HandleResetGamepad();
+	UFUNCTION() void HandleShowGamepadControls();
 	UFUNCTION() void HandleDefaultCameraDistanceChanged(float Value);
 	UFUNCTION() void HandleDefaultCameraDistanceDown();
 	UFUNCTION() void HandleDefaultCameraDistanceUp();
@@ -831,7 +916,14 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UVerticalBox> SettingsPanel;
 	UPROPERTY(Transient) TObjectPtr<UScrollBox> SettingsScroll;
 	/** #2509: the scroll box's content: the rows box of each page shown since the menu opened (only the shown one visible). */
-	UPROPERTY(Transient) TObjectPtr<UVerticalBox> SettingsPages = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcSettingsPageBox> SettingsPages = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcUiTextField> SearchField = nullptr;
+	UPROPERTY(Transient) TObjectPtr<USizeBox> SearchWidth = nullptr;
+	/** "No settings match", with the way back; in SettingsPages only during a search, as the category names are. */
+	UPROPERTY(Transient) TObjectPtr<UAcUiStateBlock> SearchState = nullptr;
+	UPROPERTY(Transient) TMap<FName, TObjectPtr<UWidget>> SearchCategoryHeadings;
+	/** What the pages offer to be found, and what was. */
+	TSharedPtr<class FAcSettingsSearchIndex> SearchIndex;
 	/** The shown page's rows (one of SettingsPages' children); null before a page is built. */
 	UPROPERTY(Transient) TObjectPtr<UVerticalBox> SettingsRows;
 	/**
@@ -862,12 +954,17 @@ private:
 		int32 TicksToWait = 0;
 		/** A page was shown this frame: the next tick builds nothing ahead. */
 		bool bPageShownThisFrame = false;
-		/** Inside a build ahead: Controls leaves its binding rows for AddBindingRowsAhead. */
+		/** Inside a build ahead: a page leaves its binding rows for AddBindingRowsAhead. */
 		bool bBuildingAhead = false;
-		/** The next AcInputActionCatalog::PresentationOrder position Controls' binding rows are built from; INDEX_NONE when all are. */
-		int32 NextBindingRow = INDEX_NONE;
-		/** #3698: the category of the last binding row built, whose heading is above it; INDEX_NONE before the first. */
-		int32 LastBindingCategory = INDEX_NONE;
+		struct FBindingRows
+		{
+			/** The next row to build, in the page's own order. */
+			int32 Next = 0;
+			/** #3698: the category of the last row built, whose heading is above it; INDEX_NONE before the first. */
+			int32 LastCategory = INDEX_NONE;
+		};
+		/** The pages with binding rows still to build (Controls, and Gamepad while it is there). */
+		TMap<FName, FBindingRows> BindingRows;
 	};
 	FAcSettingsPrebuildBehavior Prebuild;
 	UPROPERTY(Transient) TObjectPtr<UHorizontalBox> SettingsBody;
@@ -901,6 +998,14 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAcUiButton> InterfaceButton;
 	UPROPERTY(Transient) TObjectPtr<UAcUiButton> GraphicsButton;
 	UPROPERTY(Transient) TObjectPtr<UAcUiButton> ControlsButton;
+	/** #9506: collapsed, with no page behind it, while ac.Gamepad is off. */
+	UPROPERTY(Transient) TObjectPtr<UAcUiButton> GamepadButton = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcUiButton> ResetGamepadButton = nullptr;
+	/** The controls picture (AcGamepadControls), from the Gamepad page and from the System Menu's root. */
+	UPROPERTY(Transient) TObjectPtr<UAcUiButton> ShowGamepadControlsButton = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcUiButton> SystemGamepadButton = nullptr;
+	/** The switch the pages were built for (FollowGamepadSwitch). */
+	bool bHasGamepadPage = false;
 	UPROPERTY(Transient) TObjectPtr<UAcUiButton> AccessibilityButton;
 	UPROPERTY(Transient) TObjectPtr<UAcUiButton> AudioButton;
 	UPROPERTY(Transient) TObjectPtr<UAcUiButton> GameplayButton;
@@ -1050,6 +1155,14 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAcUiCheckBox> OpenInventoryWhenLootingCheckBox = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiSlider> LowHealthWarningThresholdSlider = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> LowHealthWarningThresholdValue = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcUiSlider> GamepadLookSlider = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> GamepadLookValue = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcUiCheckBox> GamepadInvertVerticalCheckBox = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcUiSlider> GamepadDeadZoneSlider = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> GamepadDeadZoneValue = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcUiSlider> GamepadVibrationSlider = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> GamepadVibrationValue = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcUiCheckBox> GamepadLockOnCheckBox = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiSlider> DefaultCameraDistanceSlider = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> DefaultCameraDistanceValue = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiButton> UseCurrentCameraDistanceButton = nullptr;

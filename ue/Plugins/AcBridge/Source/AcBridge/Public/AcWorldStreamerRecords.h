@@ -68,6 +68,8 @@ struct FAcStaticSnowBinding
 	/** Winter cover the placement rests under in clear weather when no roof slab can be built for it
 	 *  (its mesh keeps no CPU geometry): the slab's affinity, scaled by the season's winter weight. */
 	float WinterRestingFloor = 0.0f;
+	/** Set on a structure that stands clear of the water under it (#9285). */
+	TOptional<FAcShoreSnowSite> ShoreSite;
 	uint64 StableGroupKey = 0;
 	uint64 StreamGeneration = 0;
 	uint32 GroupPlacementCount = 0;
@@ -94,9 +96,18 @@ struct FAcPendingEnvCellBuild
 	 *  slots, so their meshes join the readiness pass (#3088). */
 	TArray<FAcScenePlacement> ContainedStatics;
 	int32 NextStaticMeshCheckIndex = 0;
+	void RestartMeshPass(double NextSeconds)
+	{
+		bShapeMeshChecked = false;
+		NextStaticMeshCheckIndex = 0;
+		bMeshPassSawPending = false;
+		NextMeshPassSeconds = NextSeconds;
+	}
 	int32 NextStaticIndex = 0;
 	bool bShapeMeshChecked = false;
 	bool bMeshPassSawPending = false;
+	/** Behind character select: its meshes are asked for, and not looked at again before this. */
+	double NextMeshPassSeconds = 0.0;
 	bool bMeshesReady = false;
 	bool bGeometryComplete = false;
 	/** The shell took the furnished-chamber kit, so its hearth may too (#3398). */
@@ -140,6 +151,8 @@ struct FAcStreamSteadyKey
 	uint32 PlayerCellId = 0;
 	/** The ground window's radius (AcGroundWindow): a Landscape change re-derives every window. */
 	int32 GroundRadius = 0;
+	/** The character scenes streamed (AcGroundWindow::GetSceneRevision). */
+	uint32 SceneRevision = 0;
 	bool bIndoors = false;
 	bool bInEnvCell = false;
 	bool bPortalBulk = false;
@@ -162,6 +175,8 @@ struct FAcPendingSceneBuild
 	int32 NextMeshCheckIndex = 0;
 	int32 NextPlacementIndex = 0;
 	bool bMeshPassSawPending = false;
+	/** Behind character select: its meshes are asked for, and not looked at again before this. */
+	double NextMeshPassSeconds = 0.0;
 	bool bMeshesReady = false;
 	uint64 SetupMeshGeneration = 0;
 };

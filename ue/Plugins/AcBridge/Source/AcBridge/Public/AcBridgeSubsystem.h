@@ -13,6 +13,8 @@ class UAcAssetLibrary;
 class UAcLobbyDomain;
 class UAcCharacterPresentationDomain;
 class UAcObjectMirror;
+class UAcCharacterSceneDomain;
+class UAcTeleportGate;
 class UAcPresentationFrameDomain;
 class UAcRuntimeContentCacheDomain;
 class UAcRuntimeSkeletalCacheDomain;
@@ -108,6 +110,8 @@ public:
 	UAcPreWorldModel* GetPreWorldModel() const;
 	/** Internal ADR 0020 pre-world orchestration seam. */
 	UAcPreWorldDomain* GetPreWorldDomain() const;
+	/** Portal space, which every HUD panel asks each frame. */
+	const UAcTeleportGate* GetTeleportGate() const { return PortalGate; }
 	/** ADR 0034 immutable Social read model. */
 	UAcSocialModel* GetSocialModel() const;
 	/** Internal ADR 0034 Social domain seam. */
@@ -223,6 +227,10 @@ public:
 	 *  the icon caches; the asset library takes it from here to resolve the published sky bodies. */
 	UAcRuntimeContentCacheDomain* GetRuntimeCelestialArtCache() const { return RuntimeCelestialArtCache; }
 
+	/** Moves the world's origin to Frame's player or camera when that is far from it. Before any place in Unreal's
+	 *  coordinates is worked out for the frame: one from before the move is kilometres off after it. */
+	void RebaseForFrame(const struct AcBridgeFrame& Frame);
+
 private:
 #if WITH_DEV_AUTOMATION_TESTS
 	friend class FAcOriginalViewNativePresentationTest;
@@ -315,6 +323,13 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UAcPresentationFrameDomain> PresentationFrame;
 
+	/** The world behind character select (#9476). */
+	UPROPERTY(Transient)
+	TObjectPtr<UAcCharacterSceneDomain> CharacterScene;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAcTeleportGate> PortalGate = nullptr;
+
 	/** ADR 0029 environment snapshot owner, cached for the transient frame-read freshness fence. */
 	UPROPERTY(Transient)
 	TObjectPtr<UAcSurfaceResponseDomain> SurfaceResponse;
@@ -347,6 +362,7 @@ private:
 
 	// Tick phases, called only from Tick in this order (each at most once per tick).
 	friend class FAcNativeLogoutWorldSourceSyncTest;
+	friend class FAcEntryFromCharacterSceneTest;
 	friend struct FAcNativeDecalChoiceTestAccess;
 	/** Pump the bridge-independent provider prefix (runtime caches, asset library) before the
 	 *  reader gate. OutProvidersMs receives its wall time for the tick profile. */
@@ -379,7 +395,6 @@ private:
 	 *  render. CSM shadow-map precision fails ~20km+ from the origin and AC coords reach ~32-49km.
 	 *  No-op on worlds that reject rebasing. */
 	void MaybeRebaseWorldOrigin(const FVector& AnchorAcWorldMeters, const AcBridgeFrame& Frame);
-	void RebaseForFrame(const AcBridgeFrame& Frame);
 
 	/** Plain (non-UObject) backend reader. */
 	FAcBridgeReader* Reader = nullptr;

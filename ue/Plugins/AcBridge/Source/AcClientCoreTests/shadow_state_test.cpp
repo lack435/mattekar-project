@@ -616,6 +616,18 @@ namespace AcCore::Tests
 		assert(State.GetEnchantments().count(Ordinary) == 0);
 		assert(State.IsCooldownOrVitae(Cooldown));
 		assert(State.IsCooldownOrVitae(Vitae));
+
+		// Worked off vitae is told like any expired spell; a cooldown is not.
+		const auto Expire = [&](uint32_t Id)
+		{
+			std::vector<uint8_t> Wire;
+			AppendWords(Wire, {0xF7B0, Player, ++Sequence, 0x02C3, Id});
+			AcCore::FInboundDispatchObservation Observation;
+			assert(State.Consume(Wire.data(), Wire.size(), Message, 0.0, {}, &Observation) == EInboundDecode::Decoded);
+			return Observation.ExpiredSpellId;
+		};
+		assert(Expire(Cooldown) == 0);
+		assert(Expire(Vitae) == Vitae);
 	}
 
 	static void TestKeepsPlayerOptionsAndWorldName()
@@ -819,6 +831,7 @@ int main()
 	AcCore::Tests::TestExternalStackPlacement();
 	AcCore::Tests::TestWeaponReadyReplacement();
 	AcCore::Tests::TestOffHandSlotPlacement();
+	AcCore::Tests::TestTetheredWeaponUse();
 	AcCore::Tests::TestPairedJewellery();
 	AcCore::Tests::TestClothingCoverage();
 	AcCore::Tests::TestOccupiedEquipmentDrop();

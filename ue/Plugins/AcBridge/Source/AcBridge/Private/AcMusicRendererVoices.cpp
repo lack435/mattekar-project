@@ -3,6 +3,7 @@
 
 #include "AcMusicRenderer.h"
 #include "AcMusicSampleBank.h"
+#include "AcMusicStream.h"
 
 #include "Math/UnrealMathUtility.h"
 
@@ -272,8 +273,71 @@ double FAcMusicRenderer::PitchWobble(FVoice& Voice) const
 	return GetAcMusicPitchWobble(Voice.Wobble, Seconds);
 }
 
+// How long a note whose next block is late takes to fade out: short, but no click.
+static constexpr double LateFadeSeconds = 0.15;
+
+void FAcMusicRenderer::BeginStream(FVoice& Voice)
+{
+	const double BendCents = FMath::Abs(Voice.Wobble.BendCents) + FMath::Abs(Voice.Wobble.DepthCents) + FMath::Abs(Voice.Wobble.ScoopCents);
+	const double FastestStep = Voice.SampleIncrement * FMath::Pow(2.0, BendCents / 1200.0);
+	Voice.StreamEndFrame = static_cast<int32>(FMath::Min<double>(Voice.Recording->Frames.Num(),
+		FMath::CeilToDouble(Voice.Remaining * FastestStep) + 2.0));
+	Voice.bStreamed = Voice.StreamEndFrame > Voice.Recording->ResidentFrames
+		&& Stream->Begin(UE_PTRDIFF_TO_INT32(&Voice - Voices), SampleBank, *Voice.Recording, Voice.StreamEndFrame, FastestStep * SampleRate);
+}
+
+float FAcMusicRenderer::FadeLateStream(FVoice& Voice, double Step)
+{
+	const int32 FadeFrames = FMath::Max(1, FMath::RoundToInt32(LateFadeSeconds * SampleRate));
+	if (Voice.LateFramesLeft == 0)
+	{
+		const int32 Index = static_cast<int32>(Voice.SamplePosition);
+		const int32 NextBlock = FAcMusicStream::GetNextBlockStart(*Voice.Recording, Index + 1);
+		// The fade must end on frames the note has, so the next block has to be here a little before
+		// the note could finish one (a tenth more, as a pitch curve may still speed the note up).
+		if (NextBlock >= Voice.StreamEndFrame || Index + FadeFrames * Step * 1.1 + 2.0 < NextBlock
+			|| Index + Voice.Remaining * Step + 2.0 < NextBlock
+			|| Stream->IsReady(UE_PTRDIFF_TO_INT32(&Voice - Voices), *Voice.Recording, NextBlock))
+		{
+			return 1.0f;
+		}
+		++LateStreams;
+		++MissingSamples;
+		Voice.LateFramesLeft = FadeFrames;
+	}
+	if (--Voice.LateFramesLeft == 0)
+	{
+		Voice.bPlaying = false;
+	}
+	return FMath::SmoothStep(0.0f, 1.0f, static_cast<float>(Voice.LateFramesLeft) / FadeFrames);
+}
+
+void FAcMusicRenderer::UpdateStream()
+{
+	static_assert(MaxVoices == FAcMusicStream::MaxVoices);
+	for (int32 Index = 0; Index < MaxVoices; ++Index)
+	{
+		const FVoice& Voice = Voices[Index];
+		if (Voice.bPlaying && Voice.bStreamed)
+		{
+			Stream->Advance(Index, static_cast<int32>(Voice.SamplePosition));
+		}
+		else if (Stream->IsActive(Index))
+		{
+			Stream->End(Index);
+		}
+	}
+}
+
 float FAcMusicRenderer::RenderVoice(FVoice& Voice)
 {
+	// As soon as the note is written, though it may sound later. The reader may still be taking the
+	// voice's last note, so a refusal is asked again.
+	const bool bPastOpening = Stream && Voice.Recording && Voice.Recording->ResidentFrames < Voice.Recording->Frames.Num();
+	if (bPastOpening && !Voice.bStreamed && (Voice.StreamEndFrame == 0 || Voice.StreamEndFrame > Voice.Recording->ResidentFrames))
+	{
+		BeginStream(Voice);
+	}
 	if (Voice.DelayFrames > 0)
 	{
 		--Voice.DelayFrames;
@@ -289,8 +353,30 @@ float FAcMusicRenderer::RenderVoice(FVoice& Voice)
 			return 0.0f;
 		}
 		const float Fraction = static_cast<float>(Voice.SamplePosition - Index);
-		const float Sample = FMath::Lerp(Recording.FrameAt(Index), Recording.FrameAt(Index + 1), Fraction);
-		Voice.SamplePosition += Voice.SampleIncrement * PitchWobble(Voice);
+		const double Step = Voice.SampleIncrement * PitchWobble(Voice);
+		float StreamGain = 1.0f;
+		float First = 0.0f;
+		float Second = 0.0f;
+		if (bPastOpening)
+		{
+			const int32 VoiceIndex = UE_PTRDIFF_TO_INT32(&Voice - Voices);
+			StreamGain = FadeLateStream(Voice, Step);
+			// The late fade ends the note first; this only keeps a stale block from ever sounding.
+			if (!Stream->IsReady(VoiceIndex, Recording, Index) || !Stream->IsReady(VoiceIndex, Recording, Index + 1))
+			{
+				Voice.bPlaying = false;
+				return 0.0f;
+			}
+			First = Stream->FrameAt(VoiceIndex, Recording, Index);
+			Second = Stream->FrameAt(VoiceIndex, Recording, Index + 1);
+		}
+		else
+		{
+			First = Recording.FrameAt(Index);
+			Second = Recording.FrameAt(Index + 1);
+		}
+		const float Sample = FMath::Lerp(First, Second, Fraction) * StreamGain;
+		Voice.SamplePosition += Step;
 		Voice.Attack = FMath::Min(1.0f, Voice.Attack + Voice.AttackStep);
 		const float Release = FMath::Min(1.0f, static_cast<float>(Voice.Remaining) / Voice.ReleaseFrames);
 		if (--Voice.Remaining <= 0)

@@ -537,7 +537,7 @@ bool FAcSettingsRowsPageShownMidBuildTest::RunTest(const FString& Parameters)
 	int32 Rebindable = 0;
 	for (const FAcInputActionDefinition& Definition : AcInputActionCatalog::Definitions())
 	{
-		Rebindable += Definition.bRebindable ? 1 : 0;
+		Rebindable += AcInputActionCatalog::IsListedInSettings(Definition) ? 1 : 0;
 	}
 	const auto CountBindingButtons = [](UVerticalBox* Page)
 	{

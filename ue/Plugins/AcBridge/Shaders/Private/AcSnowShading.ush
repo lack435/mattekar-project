@@ -22,6 +22,7 @@ static const float3 AcSnowShadeTint = float3(0.78, 0.83, 1.0);
 #define AC_SNOW_GLINT_ROUGHNESS 0.16
 #define AC_SNOW_GLINT_SPECULAR 1.0
 #define AC_SNOW_GLINT_TILT 0.30
+#define AC_SNOW_GLINT_FLASH 0.6
 
 // The primary atmosphere light follows the moon at night, so its elevation alone cannot distinguish day.
 // Fade the highlights with the rig's illuminance (250 lux in clear daylight, about 25 in moonlight).
@@ -105,13 +106,26 @@ float3 AcSnowGlintWithBasis(float3 Cell, float DistanceCm, float3 ToEye, float3 
 	{
 		return float3(0.0, 0.0, 0.0);
 	}
-	// A camera just above the ground resolves the square grid. Give each facet a small, soft
-	// footprint within its cell, widening to the full sample as the cell becomes subpixel.
+	// Any view that resolves a cell would show it as a square tile. Give each facet a small, soft footprint within
+	// its cell, and widen it to the full sample only as the cell shrinks to about one rendered pixel (#9063).
+	float ViewDepth = IsOrthoProjection() ? 1.0 : DistanceCm; // an orthographic pixel spans the same at any depth
+	float PixelCells = ViewDepth * 2.0 * View.ClipToView[1][1] * View.ViewSizeAndInvSize.w / AC_SNOW_GLINT_CELL_CM;
 	float2 Offset = frac(Cell.xy) - (0.5 + 0.16 * Tilt);
 	float Radius = lerp(0.16, 0.33, saturate(DistanceCm / 460.0));
-	float Facet = 1.0 - smoothstep(0.12, 1.0, dot(Offset, Offset) / (Radius * Radius));
-	Fade *= Align * lerp(Facet, 1.0, smoothstep(300.0, 800.0, DistanceCm));
-	return float3(Fade, Tilt * AC_SNOW_GLINT_TILT);
+	// The bright core reaches a pixel out from its centre, so a distant flake is small rather than averaged away.
+	float Core = clamp(PixelCells * PixelCells / (Radius * Radius), 0.12, 0.9);
+	float Facet = 1.0 - smoothstep(Core, 1.0, dot(Offset, Offset) / (Radius * Radius));
+	float Filled = smoothstep(0.4, 1.0, PixelCells);
+	Fade *= Align * lerp(Facet, 1.0, Filled);
+	// A small flake sends less light than its whole cell would. From mid range, turn it part of the way to the
+	// exact mirror angle: the same flakes in the same places flash brighter instead of larger.
+	float Flash = AC_SNOW_GLINT_FLASH * smoothstep(600.0, 1200.0, DistanceCm) * (1.0 - Filled);
+	float3 Lean = normalize(lerp(FacetN, Half, Flash)) * sqrt(FacetLenSq) - NormalWS;
+#if MATERIAL_TANGENTSPACENORMAL
+	return float3(Fade, dot(Lean, TangentX), dot(Lean, TangentY));
+#else
+	return float3(Fade, Lean.xy);
+#endif
 }
 
 #define AcSnowGlint(Cell, DistanceCm) AcSnowGlintWithBasis((Cell), (DistanceCm), Parameters.CameraVector, Parameters.TangentToWorld[0], Parameters.TangentToWorld[1], Parameters.TangentToWorld[2])

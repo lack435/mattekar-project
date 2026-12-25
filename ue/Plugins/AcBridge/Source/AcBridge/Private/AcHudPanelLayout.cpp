@@ -694,6 +694,17 @@ void UAcHudPanel::ApplyProfileResizableSize()
 	HudResizableRoot->SetHeightOverride(Size.Y);
 }
 
+/**
+ * The canvas a panel's frame is placed on fills the panel, so it is as large as the panel is in this paint
+ * (CanvasSize), and with no paint under way as it was in the last one. Its own geometry is always the last paint's: a
+ * window closed while the resolution or the UI Scale changed opened for a frame where the old one put it.
+ */
+static FVector2D FindCanvasSize(const UWidget& Frame, const FVector2D& CanvasSize)
+{
+	return (CanvasSize.X > 1.0 && CanvasSize.Y > 1.0) || !Frame.GetParent() ? CanvasSize
+		: FVector2D(Frame.GetParent()->GetCachedGeometry().GetLocalSize());
+}
+
 bool UAcHudPanel::ApplyContentFittedHeight(float DesiredHeight)
 {
 	if (HudResizableRoot == nullptr || bDraggingLayout || bResizingLayout || bHasPlayerResizableSize)
@@ -726,10 +737,12 @@ bool UAcHudPanel::ApplyContentFittedHeight(float DesiredHeight)
 	HudResizableRoot->SetHeightOverride(TargetHeight);
 	if (bHasSavedLayoutAnchor && OldHeight > 1.0f && HudLayoutRoot != nullptr && HudLayoutRoot->GetParent() != nullptr)
 	{
-		const FVector2D ParentSize(HudLayoutRoot->GetParent()->GetCachedGeometry().GetLocalSize());
+		const FVector2D ParentSize = FindCanvasSize(*HudLayoutRoot, ElementCanvasSize);
 		if (ParentSize.Y > 1.0)
 		{
-			// Keep the title bar's top edge pinned while the window grows or shrinks to its content.
+			// Keep the title bar's top edge pinned while the window grows or shrinks to its content, and keep it on the
+			// canvas at its new height.
+			RemeasureFrame();
 			const double DeltaY = static_cast<double>(TargetHeight - OldHeight);
 			SavedLayoutAnchor.Y = FMath::Clamp(SavedLayoutAnchor.Y + (DeltaY * 0.5) / ParentSize.Y, 0.0, 1.0);
 			ApplyViewportRelativeLayout(ParentSize);
@@ -765,9 +778,10 @@ bool UAcHudPanel::ClampPlayerHeightToMinimum(float InMinHeight)
 	HudResizableRoot->SetHeightOverride(MinHeight);
 	if (bHasSavedLayoutAnchor && OldHeight > 1.0f && HudLayoutRoot != nullptr && HudLayoutRoot->GetParent() != nullptr)
 	{
-		const FVector2D ParentSize(HudLayoutRoot->GetParent()->GetCachedGeometry().GetLocalSize());
+		const FVector2D ParentSize = FindCanvasSize(*HudLayoutRoot, ElementCanvasSize);
 		if (ParentSize.Y > 1.0)
 		{
+			RemeasureFrame();
 			const double DeltaY = static_cast<double>(MinHeight - OldHeight);
 			SavedLayoutAnchor.Y = FMath::Clamp(SavedLayoutAnchor.Y + (DeltaY * 0.5) / ParentSize.Y, 0.0, 1.0);
 			ApplyViewportRelativeLayout(ParentSize);
@@ -854,13 +868,7 @@ void UAcHudPanel::ResolveDefaultPlacement(const FVector2D& CanvasSize)
 	{
 		return;
 	}
-	// The canvas fills the panel; before its first paint only the panel's own size is known.
-	FVector2D ParentSize = HudLayoutRoot->GetParent() != nullptr
-		? FVector2D(HudLayoutRoot->GetParent()->GetCachedGeometry().GetLocalSize()) : FVector2D::ZeroVector;
-	if (ParentSize.X <= 1.0 || ParentSize.Y <= 1.0)
-	{
-		ParentSize = CanvasSize;
-	}
+	const FVector2D ParentSize = FindCanvasSize(*HudLayoutRoot, CanvasSize);
 	// A window still at its default placement is placed again for a new viewport size (a
 	// resolution or UI Scale change), rather than carrying the old viewport's anchor over.
 	if (PendingPlacementCascade == INDEX_NONE && DefaultPlacementCascade != INDEX_NONE &&
@@ -924,13 +932,7 @@ void UAcHudPanel::ApplyHudZoneDefault(const FVector2D& CanvasSize)
 	{
 		return;
 	}
-	// The canvas fills the panel; before its first paint only the panel's own size is known.
-	FVector2D ParentSize = HudLayoutRoot->GetParent() != nullptr
-		? FVector2D(HudLayoutRoot->GetParent()->GetCachedGeometry().GetLocalSize()) : FVector2D::ZeroVector;
-	if (ParentSize.X <= 1.0 || ParentSize.Y <= 1.0)
-	{
-		ParentSize = CanvasSize;
-	}
+	const FVector2D ParentSize = FindCanvasSize(*HudLayoutRoot, CanvasSize);
 	if (ParentSize.X <= 1.0 || ParentSize.Y <= 1.0)
 	{
 		return;
@@ -984,14 +986,9 @@ void UAcHudPanel::ApplyViewportRelativeLayout(const FVector2D& CanvasSize)
 	{
 		return;
 	}
-	// #2535: a window's first open is its canvas's first paint, which has no geometry yet. The canvas fills the
-	// panel, so the panel's own size this tick stands in, and a frame never laid out is measured now: the saved
+	// #2535: a window's first open is its canvas's first paint. A frame never laid out is measured now: the saved
 	// place applies on that first paint, not a frame later (a window first painted at its authored slot).
-	FVector2D ParentSize = HudLayoutRoot->GetParent()->GetCachedGeometry().GetLocalSize();
-	if (ParentSize.X <= 1.0 || ParentSize.Y <= 1.0)
-	{
-		ParentSize = CanvasSize;
-	}
+	const FVector2D ParentSize = FindCanvasSize(*HudLayoutRoot, CanvasSize);
 	FVector2D PanelSize = GetLaidOutFrameSize();
 	if ((PanelSize.X <= 1.0 || PanelSize.Y <= 1.0) && HudLayoutRoot->GetVisibility() != ESlateVisibility::Collapsed)
 	{

@@ -3,6 +3,7 @@
 #include "AcCore/AcCombatGameplay.h"
 #include "AcCore/AcShadowState.h"
 
+#include <algorithm>
 #include <cmath>
 
 // Retail's keyboard selection (re/wire/native-selection-keys.md): CPlayerSystem::OnAction dispatches the keys to
@@ -29,7 +30,7 @@ namespace AcCore
 	// SelectNext's sentinel score: farther than anything the radar shows.
 	static constexpr float FarScore = 73728.0f;
 
-	enum class ECandidateKind : uint8_t { Item, Compass, Monster, Player, UnopenedCorpse };
+	enum class ECandidateKind : uint8_t { Item, Compass, Monster, Player, UnopenedCorpse, Interactable, Anyone };
 
 	struct FSelectionKey
 	{
@@ -191,6 +192,14 @@ namespace AcCore
 		case ECandidateKind::UnopenedCorpse:
 			return (Description.DescriptionFlags & CorpseFlag) != 0 &&
 				(!IsCorpseOpened || !IsCorpseOpened(Id));
+		case ECandidateKind::Anyone:
+			return IsOfKind(World, Player, Id, Object, ECandidateKind::Player, IsCorpseOpened) ||
+				IsOfKind(World, Player, Id, Object, ECandidateKind::Interactable, IsCorpseOpened);
+		case ECandidateKind::Interactable:
+			return !(Description.DescriptionFlags & PlayerFlag) && !Description.PetOwnerId &&
+				((Description.DescriptionFlags & (CompassFlags | VendorFlag)) ||
+					((Description.ItemType & CreatureItemType) && IsShowableOnRadar(Description) &&
+						!IsAttackable(Player, Description)));
 		}
 		return false;
 	}
@@ -220,7 +229,7 @@ namespace AcCore
 			ReferenceKey = {bBackward ? FarScore : 0.0f, 0};
 		}
 		FSelectionKey Best{bBackward ? 0.0f : FarScore, 0};
-		const float Radius = RadarRadius(Context.Player);
+		const float Radius = std::min(RadarRadius(Context.Player), Context.Reach.value_or(FarScore));
 		for (const auto& [Id, Object] : World.GetObjects())
 		{
 			const FPublicWeenieDesc& Description = Object.Description.Weenie;
@@ -320,6 +329,109 @@ namespace AcCore
 			return std::nullopt;
 		}
 		return Attacker;
+	}
+
+	static bool IsInCombatStance(const FShadowState& World)
+	{
+		const ECombatMode Mode = GetPlayerCombatMode(World);
+		return Mode == ECombatMode::Melee || Mode == ECombatMode::Missile || Mode == ECombatMode::Magic;
+	}
+
+	std::optional<uint32_t> FindStanceTarget(const FShadowState& World, ETargetStep Step,
+		const FSelectionKeyContext& Context)
+	{
+		const bool bFighting = IsInCombatStance(World);
+		if (Step == ETargetStep::Nearest && !bFighting)
+		{
+			// A crowd of players never stands in front of the vendor.
+			if (const std::optional<uint32_t> Found = Cycle(World, Context, ECandidateKind::Interactable, 0))
+			{
+				return Found;
+			}
+		}
+		const ECandidateKind Kind = bFighting ? ECandidateKind::Monster : ECandidateKind::Anyone;
+		const auto PlayerObject = World.GetObjects().find(World.GetPlayerId());
+		const FShadowObject* Selected = Context.Selection ? FindPlaced(World, Context.Selection) : nullptr;
+		if (PlayerObject == World.GetObjects().end() || !Selected ||
+			!IsOfKind(World, PlayerObject->second.Description.Weenie, Context.Selection, *Selected, Kind, {}))
+		{
+			Step = ETargetStep::Nearest;
+		}
+		return Cycle(World, Context, Kind, Step == ETargetStep::Nearest ? 0 : Step == ETargetStep::Next ? 1 : -1);
+	}
+
+	std::optional<uint32_t> FindUseTarget(const FShadowState& World, const FSelectionKeyContext& Context,
+		const std::function<bool(uint32_t)>& CanUse)
+	{
+		constexpr float SelectionReach = 10.0f;
+		constexpr float FrontReach = 4.0f;
+		constexpr float FrontCosine = 0.5f; // 60 degrees to either side
+		constexpr float TouchReach = 1.5f;
+		constexpr float NearbyReach = 6.0f;
+		constexpr float HeightReach = 3.0f;
+		const auto PlayerObject = World.GetObjects().find(World.GetPlayerId());
+		if (PlayerObject == World.GetObjects().end() || !Context.Player.CellId)
+		{
+			return std::nullopt;
+		}
+		const FPublicWeenieDesc& Player = PlayerObject->second.Description.Weenie;
+		const auto IsUsable = [&](uint32_t Id, const FShadowObject& Object)
+		{
+			const FPublicWeenieDesc& Description = Object.Description.Weenie;
+			return !(Description.DescriptionFlags & (PlayerFlag | HiddenFlag)) &&
+				!(Object.Description.Physics.State & CloakedState) &&
+				(!IsAttackable(Player, Description) || (Description.DescriptionFlags & VendorFlag)) && CanUse(Id);
+		};
+		const FShadowObject* Selected = Context.Selection ? FindPlaced(World, Context.Selection) : nullptr;
+		// In a fight the button never turns to a bystander, which would break off the attack.
+		if (Selected && IsInCombatStance(World) && IsAttackable(Player, Selected->Description.Weenie) &&
+			!(Selected->Description.Weenie.DescriptionFlags & VendorFlag) &&
+			Distance2D(Context.Player, Selected->Description.Physics.Position) <= SelectionReach)
+		{
+			return std::nullopt;
+		}
+		if (Selected && !IsUsable(Context.Selection, *Selected))
+		{
+			Selected = nullptr;
+		}
+		if (Selected && Distance2D(Context.Player, Selected->Description.Physics.Position) <= SelectionReach)
+		{
+			return Context.Selection;
+		}
+		const FQuaternion& Turn = Context.Player.Rotation;
+		const float FacingX = 2.0f * (Turn.X * Turn.Y - Turn.W * Turn.Z);
+		const float FacingY = 1.0f - 2.0f * (Turn.X * Turn.X + Turn.Z * Turn.Z);
+		FSelectionKey Front{FarScore, 0};
+		FSelectionKey Nearest{FarScore, 0};
+		for (const auto& [Id, Object] : World.GetObjects())
+		{
+			if (Id == World.GetPlayerId() || Id == Context.Selection || !FindPlaced(World, Id))
+			{
+				continue;
+			}
+			float X = 0.0f;
+			float Y = 0.0f;
+			float Z = 0.0f;
+			Offset(Context.Player, Object.Description.Physics.Position, X, Y, Z);
+			const float Distance = std::sqrt(X * X + Y * Y);
+			if (Distance > NearbyReach || std::abs(Z) > HeightReach || !IsUsable(Id, Object) ||
+				((Object.Description.Weenie.DescriptionFlags & CorpseFlag) && Context.IsCorpseOpened &&
+					Context.IsCorpseOpened(Id)))
+			{
+				continue;
+			}
+			const FSelectionKey Near{Distance, Id};
+			Nearest = IsFarther(Nearest, Near) ? Near : Nearest;
+			const float Cosine = Distance > 0.01f ? (X * FacingX + Y * FacingY) / Distance : 1.0f;
+			if (Distance <= TouchReach || (Distance <= FrontReach && Cosine >= FrontCosine))
+			{
+				// What the player faces beats something as close off to the side.
+				const FSelectionKey Ahead{Distance + 2.0f * (1.0f - Cosine), Id};
+				Front = IsFarther(Front, Ahead) ? Ahead : Front;
+			}
+		}
+		const uint32_t Found = Front.Id ? Front.Id : Selected ? Context.Selection : Nearest.Id;
+		return Found ? std::optional<uint32_t>{Found} : std::nullopt;
 	}
 
 	std::optional<uint32_t> FindCombatAutoTarget(const FShadowState& World, const FSelectionKeyContext& Context,

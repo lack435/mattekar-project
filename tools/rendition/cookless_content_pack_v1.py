@@ -1151,6 +1151,13 @@ def _scope_runtime_base(stage: Path, shared_cache: Path | None) -> Path:
     return fallback
 
 
+def _report_install_in_use(held: activation.InstallLockHeld) -> None:
+    """The line Setup reads (PackRunner.InstallInUse): it waits for a game that is closing and runs this
+    again, or tells the player to close one that is open."""
+    print(f"[cookless] {held}", flush=True)
+    print(f"[ACPACK] install_in_use {held.path}", flush=True)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dat", required=True, help="folder holding the client DAT files")
@@ -1260,6 +1267,12 @@ def main(argv=None):
                 raise ValueError("No matching DAT source export cache; run without --skip-export to prepare it")
             configure_cache(source_cache)
             print(f"[cookless] Local DAT source: {source_record['key']}", flush=True)
+        if valid and args.in_place:
+            local = stage / "Mattekar" / "Content" / "Mattekar" / "Rendition" / "Local"
+            activation.require_unheld(local / source_record["key"] if source_record else local)
+    except activation.InstallLockHeld as exc:
+        _report_install_in_use(exc)
+        valid = False
     except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
         print(f"[cookless] install validation failed: {exc}")
         valid = False
@@ -1401,6 +1414,8 @@ def main(argv=None):
             # Defense in depth: activate_in_place never publishes, so this cannot move.
             raise production.ProductionPackError("the processor changed the release's Base files")
     except (OSError, ValueError, production.ProductionPackError, activation.ActivationError) as exc:
+        if isinstance(exc, activation.InstallLockHeld):
+            _report_install_in_use(exc)
         print(f"[cookless] install failed: {exc}")
         _mark(phase_number, len(phases), "place", "fail",
               time.monotonic() - place_started)

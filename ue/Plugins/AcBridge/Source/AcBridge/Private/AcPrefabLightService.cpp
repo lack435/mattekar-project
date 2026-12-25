@@ -1,4 +1,5 @@
 #include "AcPrefabLightService.h"
+#include "AcPlacedContent.h"
 
 #include "Components/PointLightComponent.h"
 #include "Engine/World.h"
@@ -959,6 +960,43 @@ void UAcPrefabLightService::Resolve(FRoomState& State, double NowSeconds)
 	UE_LOG(LogAcBridge, Verbose, TEXT("Prefab lights %s/%s @%04X%s: %d of %d lights;%s"), *Room->Prefab, *Room->Name,
 		State.Landblock, State.bGloomy ? TEXT(" (gloomy)") : TEXT(""), State.Resolution.LightCount,
 		State.bGloomy && Room->GloomyMinimum >= 0 ? Room->GloomyMinimum : Room->Minimum, *Summary);
+}
+
+void UAcPrefabLightService::CountPlaced(uint32 Landblock, FAcPlacedContentCount& OutCount) const
+{
+	for (const TPair<FString, FRoomState>& Pair : Rooms)
+	{
+		const FRoomState& State = Pair.Value;
+		const FAcLightRoom* Room = State.Landblock == Landblock ? RoomOf(State) : nullptr;
+		if (!Room)
+		{
+			continue;
+		}
+		if (!State.bResolved || State.Resolution.States.Num() != Room->Slots.Num())
+		{
+			OutCount.AddLeftOut(TEXT("room not resolved yet"));
+			continue;
+		}
+		for (int32 Index = 0; Index < Room->Slots.Num(); ++Index)
+		{
+			const FAcLightSlot& Slot = Room->Slots[Index];
+			if (State.Resolution.States[Index] != EAcLightSlotState::Lit)
+			{
+				OutCount.AddLeftOut(AcPrefabLightSlots::StateName(State.Resolution.States[Index]));
+				continue;
+			}
+			const TWeakObjectPtr<UAcPrefabLightSlotComponent>* Placed = State.Placed.Find(Slot.Id);
+			if (const UAcPrefabLightSlotComponent* Component = Placed ? Placed->Get() : nullptr)
+			{
+				Component->CountPlaced(OutCount);
+				continue;
+			}
+			OutCount.AddMissing([Room, &Slot]()
+			{
+				return FString::Printf(TEXT("light slot %s of %s/%s was not placed"), *Slot.Id, *Room->Prefab, *Room->Name);
+			});
+		}
+	}
 }
 
 bool UAcPrefabLightService::IsGloomy(const FRoomState& State) const

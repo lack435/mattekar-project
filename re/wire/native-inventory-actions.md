@@ -12,6 +12,29 @@ for an outstanding inventory request and active attack, in that order. Put,
 drop, give, merge and split record their item as pending after invoking their
 wire builders (`0x58E450` through `0x58E6EF`).
 
+The attack flag it reads (`0x871EE0`) is set by AttackCommence (`0x01B8`,
+`0x56BA60`) and cleared only by AttackDone (`0x01A7`, `0x56D250`), so a
+repeating attack leaves it clear between shots: on ACE about 1 s of every 2 s
+with a bow and of every 3 s with a thrown axe. ACE sends AttackCommence only
+from the second shot of a repeat (its source says retail did too), so nothing
+is refused during the first. GDLE sends the next AttackCommence right behind
+AttackDone. `ItemHolder::UseObject` checks it; the target click
+(`ItemHolder::TargetAcquired`, `0x589D20`) and a plugin that calls
+`Event_UseWithTargetEvent` (`0x6AD3E0`) itself, as RynthCore does, do not. ACE
+takes a healing kit in the middle of a shot, and heals after it (live,
+2026-12-25).
+
+The native session does not lose a use of a carried item (a potion, a kit)
+asked for during a swing or shot. It holds it until AttackDone and sends it
+then, before the next message is read (#9623). If the player dies first, it is
+refused. An attack the server started
+and never ends is ended here after 10 s, with a cancel and a warning in the
+log. Retail has no such bound. The slowest attack measured on ACE, a two-handed
+axe at the lowest attack speed, lasts 3.8 s. A player's or
+Decal plugin's use with target waits too: retail would have refused the first
+click on the kit. RynthHost's use with target goes out at once. A move, and a
+use of something in the world, is refused at once as in retail.
+
 `ItemHolder::UseObject` (`0x5898B0`) requires a resolved object and spaces
 attempts at least 0.2 seconds apart. It checks inventory readiness next and
 skips items held by the open vendor. `DetermineUseResult` (`0x589290`) can

@@ -99,6 +99,8 @@ namespace AcCore
 		uint32_t BlockingItemId = 0;
 		bool bChooseWieldSlotAfterStow = false;
 		bool bAnnounceWieldStow = false;
+		// The wield that follows this stow goes to the off hand, not the place an ordinary wield would choose.
+		bool bWieldOffHandAfterStow = false;
 	};
 
 	AC_CORE_API uint32_t FindEquippedWeaponBlockingOffHand(const FShadowState& State);

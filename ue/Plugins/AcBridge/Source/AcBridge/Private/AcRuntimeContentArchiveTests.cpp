@@ -4,6 +4,7 @@
 #include "AcRuntimeSkeletalAssembly.h"
 #include "AcRuntimeStaticMesh.h"
 #include "AcRuntimeTexture.h"
+#include "AcTestScratch.h"
 
 #include "HAL/FileManager.h"
 #include "Misc/App.h"
@@ -539,6 +540,82 @@ bool FAcRuntimeEmptyByDesignStaticMeshTest::RunTest(const FString&)
 		Domain->IsStaticMeshEmptyByDesign(0x01000002, 7));
 	TestFalse(TEXT("a source absent from the corpus is missing, not empty"),
 		Domain->IsStaticMeshEmptyByDesign(0x01009999, 0));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcRuntimePreparePaletteRecordsTest,
+	"Mattekar.Rendition.PreparePaletteRecords",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcRuntimePreparePaletteRecordsTest::RunTest(const FString&)
+{
+	// A character's palette records are read by a worker before it is composed (#9434), with each map's own palette.
+	const FString Fixture = FPaths::ConvertRelativePathToFull(FPaths::Combine(
+		FPaths::ProjectDir(), TEXT(".."), TEXT("tests"), TEXT("runtime_content"),
+		TEXT("fixtures"), TEXT("synthetic.accontent")));
+	TArray<uint8> Bytes;
+	if (!TestTrue(TEXT("fixture reads"), FFileHelper::LoadFileToArray(Bytes, *Fixture)))
+	{
+		return false;
+	}
+	// Turn the fixture's last two records into an 82 x 1 index map and the 5 colour palette it names.
+	constexpr uint32 Texture = 0x05000001;
+	constexpr uint32 UnpalettedTexture = 0x05000002;
+	constexpr uint32 Palette = 0x04000001;
+	const auto Rewrite = [&Bytes](int32 Record, EAcRuntimeContentKind Kind, uint32 SourceId, const TArray<uint32>& Header,
+		const char* RecordMagic)
+	{
+		const int32 Entry = 256 + Record * 96;
+		const int32 Payload = static_cast<int32>(ReadTestLittle32(Bytes, Entry + 16));
+		const int32 Size = static_cast<int32>(ReadTestLittle32(Bytes, Entry + 24));
+		WriteTestLittle32(Bytes, Entry, static_cast<uint32>(Kind));
+		WriteTestLittle32(Bytes, Entry + 4, SourceId);
+		WriteTestLittle32(Bytes, Entry + 8, 0);
+		FMemory::Memzero(Bytes.GetData() + Payload, Size);
+		FMemory::Memcpy(Bytes.GetData() + Payload, RecordMagic, 4);
+		WriteTestLittle16(Bytes, Payload + 4, 1);
+		for (int32 Index = 0; Index < Header.Num(); ++Index)
+		{
+			WriteTestLittle32(Bytes, Payload + 8 + Index * 4, Header[Index]);
+		}
+		uint8 Digest[32]{};
+		TestDigest(Bytes, Payload, Size, Digest);
+		FMemory::Memcpy(Bytes.GetData() + Entry + 48, Digest, 32);
+	};
+	Rewrite(3, EAcRuntimeContentKind::PaletteIndex, Texture, {82, 1, Palette, 82}, "ACPI");
+	Rewrite(4, EAcRuntimeContentKind::DefaultPalette, Palette, {5, 0xFF112233}, "ACPL");
+	RehashTestIndexAndHeader(Bytes);
+	const FString Path = FPaths::CreateTempFilename(*AcTestScratch::Dir(), TEXT("palettes"), TEXT(".accontent"));
+	if (!TestTrue(TEXT("archive writes"), FFileHelper::SaveArrayToFile(Bytes, *Path)))
+	{
+		return false;
+	}
+	{
+		TStrongObjectPtr<UAcRuntimeContentCacheDomain> Domain(NewObject<UAcRuntimeContentCacheDomain>());
+		Domain->InitializeStandalone();
+		TestTrue(TEXT("nothing to wait for without an archive"), Domain->PreparePaletteRecords({Texture}));
+		FString Error;
+		TestTrue(TEXT("archive configures"), Domain->ConfigureArchive(Path, 64ull * 1024ull * 1024ull, Error));
+		TestTrue(TEXT("no wait for no id or a texture without a map"),
+			Domain->PreparePaletteRecords({0u, UnpalettedTexture}, {0u}));
+		TestFalse(TEXT("the first ask starts the read"), Domain->PreparePaletteRecords({Texture}));
+		const double End = FPlatformTime::Seconds() + 10.0;
+		bool bReady = false;
+		while (!bReady && FPlatformTime::Seconds() < End)
+		{
+			FPlatformProcess::Sleep(0.001f);
+			bReady = Domain->PreparePaletteRecords({Texture});
+		}
+		TestTrue(TEXT("the read finishes"), bReady);
+		TestTrue(TEXT("the map's own palette came with it"), Domain->PreparePaletteRecords({}, {Palette}));
+		const FAcRuntimePaletteIndexMap* Map = Domain->FindRuntimePaletteIndexMap(Texture);
+		TestTrue(TEXT("the find answers with the map"), Map && Map->Width == 82 && Map->BasePaletteId == Palette);
+		const FAcRuntimeDefaultPalette* Default = Domain->FindRuntimeDefaultPalette(Palette);
+		TestTrue(TEXT("and with the palette"), Default && Default->Colors.Num() == 5 && Default->Colors[0] == 0xFF112233);
+		TestNull(TEXT("a texture without a map has none"), Domain->FindRuntimePaletteIndexMap(UnpalettedTexture));
+	}
+	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+	IFileManager::Get().Delete(*Path);
 	return true;
 }
 

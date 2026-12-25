@@ -39,12 +39,18 @@
 #include "AcPreWorldScreenInternal.h"
 #include "AcBrightnessCalibrationLayer.h"
 #include "AcInputActionCatalog.h"
+#include "AcCharacterLeaveQuestion.h"
 #include "AcKeybindPresetLayer.h"
 #include "AcUiTheme.h"
+#include "AcUiPresentation.h"
 #include "AcUiSkin.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
+#include "Rendering/DrawElements.h"
+#include "Styling/AppStyle.h"
 #include "AcUiThemePickerLayer.h"
 #include "Components/ButtonSlot.h"
 #include "Kit/AcUiKitSkin.h"
+#include "Kit/AcUiQuietRow.h"
 #include "Widgets/Input/SButton.h"
 #include "AcRetailKeymap.h"
 #include "AcPreWorldTips.h"
@@ -89,6 +95,16 @@ namespace
 	class SAcPreWorldRosterButton final : public SButton
 	{
 	public:
+		/** Whether the player last used the pointer, asked at each paint: a quiet row is volatile. */
+		void SetPointerLeads(TAttribute<bool> InPointerLeads) { PointerLeads = MoveTemp(InPointerLeads); }
+
+		void SetQuiet(bool bInQuiet)
+		{
+			bQuiet = bInQuiet;
+			// It moves while a light settles.
+			ForceVolatile(bQuiet);
+		}
+
 		void SetSkinRowState(bool bInSkinRow, bool bInSelected, bool bInShellFocused)
 		{
 			if (bSkinRow != bInSkinRow || bSelected != bInSelected || bShellFocused != bInShellFocused)
@@ -100,10 +116,22 @@ namespace
 			}
 		}
 
+		/** A quiet row's focus edge says where the keyboard is, as the kit's buttons do: a click shows none (#7714). */
+		bool IsQuietEdgeShown() const { return bShellFocused && !PointerLeads.Get(false); }
+
 		int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
 			FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle,
 			bool bParentEnabled) const override
 		{
+			if (bQuiet)
+			{
+				const bool bEnabled = ShouldBeEnabled(bParentEnabled);
+				QuietLight.Paint(OutDrawElements, LayerId, AllottedGeometry,
+					{bEnabled && IsHovered(), bEnabled && IsPressed(), bSelected, IsQuietEdgeShown()}, Args.GetCurrentTime(),
+					InWidgetStyle.GetColorAndOpacityTint().A);
+				return SButton::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId + 2,
+					InWidgetStyle, bParentEnabled);
+			}
 			if (!bSkinRow)
 			{
 				return SButton::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId,
@@ -129,9 +157,12 @@ namespace
 		}
 
 	private:
+		bool bQuiet = false;
 		bool bSkinRow = false;
 		bool bSelected = false;
 		bool bShellFocused = false;
+		TAttribute<bool> PointerLeads;
+		FAcUiQuietRow QuietLight;
 	};
 }
 
@@ -160,8 +191,9 @@ void UAcPreWorldRosterButton::SetSkinRowState(bool bInSkinRow, bool bInSelected,
 	bSkinShellFocused = bInShellFocused;
 	if (MyButton.IsValid())
 	{
-		StaticCastSharedPtr<SAcPreWorldRosterButton>(MyButton)->SetSkinRowState(bSkinRow, bSkinSelected,
-			bSkinShellFocused);
+		const TSharedPtr<SAcPreWorldRosterButton> Row = StaticCastSharedPtr<SAcPreWorldRosterButton>(MyButton);
+		Row->SetQuiet(IsPaintedQuiet());
+		Row->SetSkinRowState(bSkinRow, bSkinSelected, bSkinShellFocused);
 	}
 	if (UTextBlock* Text = NameText.Get())
 	{
@@ -173,6 +205,22 @@ void UAcPreWorldRosterButton::SetSkinRowState(bool bInSkinRow, bool bInSelected,
 		Text->SetShadowOffset(FVector2D(0.0, 1.0));
 		Text->SetShadowColorAndOpacity(bGold ? FLinearColor(0.0f, 0.0f, 0.0f, 0.85f) : FLinearColor::Transparent);
 	}
+}
+
+bool UAcPreWorldRosterButton::IsPaintedQuiet() const
+{
+	return bQuiet && AcUiTheme::GetStyle() == EAcUiStyle::Mattekar && !AcUiPresentation::IsHighContrast();
+}
+
+bool UAcPreWorldRosterButton::IsPointerLeading() const
+{
+	return OwnerScreen.IsValid() && OwnerScreen->IsPointerLeading();
+}
+
+bool UAcPreWorldRosterButton::IsShowingFocusEdge() const
+{
+	return IsPaintedQuiet() && MyButton
+		? StaticCastSharedPtr<SAcPreWorldRosterButton>(MyButton)->IsQuietEdgeShown() : bSkinShellFocused;
 }
 
 TSharedRef<SWidget> UAcPreWorldRosterButton::RebuildWidget()
@@ -193,6 +241,9 @@ TSharedRef<SWidget> UAcPreWorldRosterButton::RebuildWidget()
 		.IsFocusable(IsFocusable);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	TSharedRef<SAcPreWorldRosterButton> RosterSlate = SArgumentNew(Args, SAcPreWorldRosterButton);
+	RosterSlate->SetPointerLeads(TAttribute<bool>::Create(
+		TAttribute<bool>::FGetter::CreateUObject(this, &UAcPreWorldRosterButton::IsPointerLeading)));
+	RosterSlate->SetQuiet(IsPaintedQuiet());
 	RosterSlate->SetSkinRowState(bSkinRow, bSkinSelected, bSkinShellFocused);
 	MyButton = RosterSlate;
 	if (GetChildrenCount() > 0)
@@ -306,10 +357,12 @@ void UAcPreWorldScreen::NativeConstruct()
 	// turn, the lore's scroll bar) is taken by the world camera's raw-input capture (review 15).
 	UAcHudPanel::RegisterHudPointerBlocker(this);
 	BindInterfaceAudio();
+	StartPad();
 }
 
 void UAcPreWorldScreen::NativeDestruct()
 {
+	StopPad();
 	UAcHudPanel::UnregisterHudPointerBlocker(this);
 	if (PreWorldArt)
 	{
@@ -353,6 +406,8 @@ void UAcPreWorldScreen::NativeTick(
 	OfferThemePickerIfDue();
 	RefreshTip();
 	RefreshSeasons();
+	TickScene(InDeltaTime);
+	TickPad(InDeltaTime);
 	if (BrightnessCalibration)
 	{
 		BrightnessCalibration->Tick();
@@ -382,6 +437,7 @@ void UAcPreWorldScreen::RefreshTip()
 	AcPreWorldTips::FContext Context;
 	Context.Bindings = SettingsModel ? &SettingsModel->GetCommittedBindings() : nullptr;
 	Context.bFeedbackAvailable = bFeedbackAvailable;
+	Context.bOverScene = SelectStage != nullptr;
 	const TArray<AcPreWorldTips::ETip> Tips = AcPreWorldTips::Applicable(Context);
 	// One tip for the screen's life, chosen at random among those that apply; another only when it stops applying.
 	if (!Tips.Contains(static_cast<AcPreWorldTips::ETip>(TipChoice)))
@@ -400,7 +456,7 @@ void UAcPreWorldScreen::UpdateTipVisibility()
 {
 	if (TipCard)
 	{
-		const bool bShown = !bTipWaiting && !bTipNoRoom && TipText && !TipText->GetText().IsEmpty();
+		const bool bShown = !bTipWaiting && !bTipNoRoom && !(SelectStage && bSeasonsNoticeShowing) && TipText && !TipText->GetText().IsEmpty();
 		TipCard->SetVisibility(bShown ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 }
@@ -938,7 +994,11 @@ void UAcPreWorldScreen::HandleRandomize()
 {
 	if (Domain != nullptr)
 	{
-		Domain->RequestRandomizeCreation();
+		// Over the scene the whole character is always in sight, so it rolls what its page is about.
+		Domain->RequestRandomizeCreation(!CreateStage ? EAcPreWorldCreationRandomScope::Face
+			: CreationPage == 3 ? EAcPreWorldCreationRandomScope::Appearance
+			: CreationPage == 0 ? EAcPreWorldCreationRandomScope::Character
+			: CreationPage == 1 ? EAcPreWorldCreationRandomScope::Profession : EAcPreWorldCreationRandomScope::Skills);
 	}
 }
 
@@ -946,6 +1006,7 @@ void UAcPreWorldScreen::HandleSubmitCreate()
 {
 	if (Domain != nullptr)
 	{
+		AnsweredRefusal.Reset();
 		Domain->RequestSubmitCreation(DraftName);
 	}
 }
@@ -954,6 +1015,7 @@ void UAcPreWorldScreen::HandleConfirmAttributes()
 {
 	if (Domain != nullptr)
 	{
+		AnsweredRefusal.Reset();
 		Domain->RequestConfirmUnusedAttributes(DraftName);
 	}
 }
@@ -962,7 +1024,12 @@ void UAcPreWorldScreen::HandleCancelCreate()
 {
 	if (Domain != nullptr)
 	{
-		Domain->RequestCancelCreation();
+		if (LeaveQuestion && Domain->HasCreationChanged())
+		{
+			LeaveQuestion->Ask(DraftName.TrimStartAndEnd());
+			return;
+		}
+		Domain->RequestCancelCreation(CreateStage != nullptr);
 	}
 }
 
@@ -1010,6 +1077,11 @@ void UAcPreWorldScreen::HandlePreviewReset()
 void UAcPreWorldScreen::HandleNameChanged(const FText& Text)
 {
 	DraftName = Text.ToString();
+	if (const UAcPreWorldModel* Model = Domain ? Domain->GetModel() : nullptr;
+		Model && Model->GetOperationStatus() == EAcPreWorldOperationStatus::Rejected)
+	{
+		AnsweredRefusal = Model->GetStatusMessage();
+	}
 	if (Domain && Domain->NativeCreation)
 	{
 		Domain->NativeCreationName = DraftName;
@@ -1040,10 +1112,18 @@ void UAcPreWorldScreen::SetCreationPage(int32 Page)
 	{
 		// Leaving the map gives up the marker focus memory.
 		FocusedStartArea = INDEX_NONE;
+		bCreationShowsClothing = false;
+		if (Domain)
+		{
+			Domain->SetCreationBareHeaded(false);
+		}
 	}
-	if (AppearanceEditor != nullptr)
+	for (UAcAppearanceEditor* Editor : {AppearanceEditor.Get(), ClothingEditor.Get()})
 	{
-		AppearanceEditor->ForgetFocus();
+		if (Editor)
+		{
+			Editor->ForgetFocus();
+		}
 	}
 	RebuildCreationControls();
 	RefreshCreationContext();
@@ -1077,9 +1157,13 @@ void UAcPreWorldScreen::RefreshCreationContext()
 		Model->GetMode() == EAcPreWorldPresentationMode::Creating;
 	// A short Skills page puts its detail box where the preview would be (#2192).
 	UpdateCreatorCompactLayout();
+	if (CreateStage && bCreating && ClothingEditor)
+	{
+		PresentCreateStage();
+	}
 	// The Appearance page frames the face, as retail's zooms in on it, for the heritage shown; every other page the
 	// whole body. The preview shows with or without the art.
-	Domain->SetPreviewFraming(bCreating && CreationPage == 3
+	Domain->SetPreviewFraming(bCreating && CreationPage == 3 && !bCreationShowsClothing
 		? EAcCharacterPreviewFraming::Face : EAcCharacterPreviewFraming::Body,
 		Domain->GetPresentedCreation().heritage_key);
 	if (!PreWorldArt)

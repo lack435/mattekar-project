@@ -203,6 +203,35 @@ bool AcSpellBarCells::ApplyDrop(TConstArrayView<int32> Cells, int32 SpellId, con
 	return true;
 }
 
+bool AcSpellBarCells::Put(TConstArrayView<int32> Cells, int32 SpellId, int32 Cell, bool bGaps, FPut& OutPut)
+{
+	TArray<int32> Next(Cells.GetData(), Cells.Num());
+	TrimTrailingGaps(Next);
+	const int32 Old = Next.IndexOfByKey(SpellId);
+	const int32 Replaced = Next.IsValidIndex(Cell) ? Next[Cell] : 0;
+	if (Replaced == 0)
+	{
+		const bool bNextFree = Cell == Next.Num() && Old == INDEX_NONE;
+		return (bGaps || bNextFree) && ApplyDrop(Next, SpellId, {Cell, true}, OutPut.Edit);
+	}
+	if (SpellId <= 0 || Old == Cell)
+	{
+		return false;
+	}
+	Next[Cell] = SpellId;
+	if (Old != INDEX_NONE)
+	{
+		Next[Old] = Replaced;
+	}
+	OutPut.ReplacedId = Replaced;
+	OutPut.bTrades = Old != INDEX_NONE;
+	OutPut.Edit.FinalIndex = SpellsOf(Next).IndexOfByKey(SpellId);
+	OutPut.Edit.Position = OutPut.Edit.FinalIndex;
+	OutPut.Edit.bOrderChanged = true;
+	OutPut.Edit.Cells = MoveTemp(Next);
+	return true;
+}
+
 int32 AcSpellBarCells::CellOfInsertIndex(TConstArrayView<int32> Cells, int32 InsertIndex)
 {
 	int32 Seen = 0;

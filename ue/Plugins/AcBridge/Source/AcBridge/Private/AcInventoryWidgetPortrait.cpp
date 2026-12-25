@@ -65,7 +65,8 @@ void UAcInventoryWidget::SetPortraitFigure(UMaterialInterface* Figure, UAcPaperD
 
 bool UAcInventoryWidget::AreDollSlotsShown() const
 {
-	return ToolingDollSlots.IsSet() ? ToolingDollSlots.GetValue() : Domain != nullptr && Domain->AreDollSlotsShown();
+	return ToolingDollSlots.IsSet() ? ToolingDollSlots.GetValue()
+		: bGamepadInDoll || (Domain != nullptr && Domain->AreDollSlotsShown());
 }
 
 bool UAcInventoryWidget::SetDollSlotsShownForTooling(TOptional<bool> bShown)

@@ -11,9 +11,9 @@ namespace AcWaterDomainTestsPrivate
 {
 	FMattekarWaterPresentationResolution MakeWaterResolution(
 		const TCHAR* CandidateIdentity, uint64 CatalogEpoch);
-	bool PumpUntilStaged(UAcWaterDomain& Domain, uint32 Landblock, double TimeoutSeconds);
-	bool PumpUntilNoPending(UAcWaterDomain& Domain, double TimeoutSeconds);
-	bool PumpGameThreadUntil(TFunctionRef<bool()> Predicate, double TimeoutSeconds);
-	bool PumpUntilDedicated(UAcWaterDomain& Domain, uint32 Landblock, double TimeoutSeconds);
+	bool PumpUntilStaged(UAcWaterDomain& Domain, uint32 Landblock);
+	bool PumpUntilNoPending(UAcWaterDomain& Domain);
+	bool PumpGameThreadUntil(TFunctionRef<bool()> Predicate);
+	bool PumpUntilDedicated(UAcWaterDomain& Domain, uint32 Landblock);
 	AActor* SpawnWaterTerrainActorForTesting(UWorld* World, UMaterialInterface* TerrainMaterial);
 }

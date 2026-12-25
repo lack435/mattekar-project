@@ -31,7 +31,12 @@ static const FAcLowerBodySplit* FindLowerBodySplit(uint32 SetupId, const USkelet
 	}
 	FAcLowerBodySplit Split;
 	FString Reason = TEXT("no joint table");
-	const FAcRestoredPartJoints* Joints = Outfits.FindJoints(SetupId);
+	bool bPending = false;
+	const FAcRestoredPartJoints* Joints = Outfits.FindJoints(SetupId, &bPending);
+	if (bPending)
+	{
+		return nullptr;   // still being read: ask again, and store no answer
+	}
 	const bool bSplits = Joints && FAcLowerBodySplit::Build(Mesh.GetRefSkeleton(), Joints->Parents, Split, Reason);
 	if (bSplits)
 	{

@@ -1,6 +1,7 @@
 #include "AcPlayerMovementDat.h"
 
 #include "AcCore/AcDatOverlay.h"
+#include "AcCore/AcMotionInterpreter.h"
 #include "AcDatReader.h"
 #include "AcObjectFrame.h"
 
@@ -33,6 +34,10 @@ namespace AcCore
 		LoadQualityTables(Portal, Qualities);
 		std::vector<FDatAmbientProfile> AmbientProfiles;
 		ReadDatSceneryLookup(Region, SceneryLookup, AmbientProfiles);
+		for (const FDatAmbientProfile& Profile : AmbientProfiles)
+		{
+			FindTableRecord(Profile.SoundTableId);
+		}
 		TerrainAmbience.Load(std::move(AmbientProfiles));
 		SceneryScenes.clear();
 		CellIds = Cells.GetIds();
@@ -40,32 +45,28 @@ namespace AcCore
 	}
 
 	bool FPlayerMovementDat::LoadBody(const FPhysicsDesc& Physics, FObjectUpdateBody& OutBody,
-		float& OutHeight, FDatMotionTable& OutTable) const
+		float& OutHeight, const FDatMotionTable*& OutTable)
 	{
-		return LoadObjectBody(Physics, OutBody, OutHeight, OutTable) && OutBody.Sphere && OutTable.Id;
+		return LoadObjectBody(Physics, OutBody, OutHeight, OutTable) && OutBody.Sphere && OutTable->Id;
 	}
 
 	bool FPlayerMovementDat::LoadObjectBody(const FPhysicsDesc& Physics, FObjectUpdateBody& OutBody,
-		float& OutHeight, FDatMotionTable& OutTable, uint32_t* OutDefaultAnimationId, uint32_t* OutPartCount,
-		bool* bOutHasLights) const
+		float& OutHeight, const FDatMotionTable*& OutTable, uint32_t* OutDefaultAnimationId, uint32_t* OutPartCount,
+		bool* bOutHasLights)
 	{
-		std::vector<uint8_t> Bytes;
-		if (!std::isfinite(Physics.Scale) || Physics.Scale <= 0.0f ||
-			!Physics.SetupId || !Portal.ReadBytes(Physics.SetupId, Bytes))
+		OutTable = &EmptyMotionTable;
+		// FindSetup makes up the setup of a GfxObj that stands alone, whether or not the DAT has it.
+		if (!std::isfinite(Physics.Scale) || Physics.Scale <= 0.0f || !Physics.SetupId || !Portal.FindEntry(Physics.SetupId))
 		{
 			return false;
 		}
-		FDatSetup Setup{};
-		if ((Physics.SetupId >> 24) != 1 && !DecodeDatSetup(Bytes.data(), Bytes.size(), Setup))
+		const FDatSetup* const Found = FindSetup(Physics.SetupId);
+		if (!Found)
 		{
 			return false;
 		}
-		const uint32_t MotionTable = Physics.MotionTableId ? Physics.MotionTableId : Setup.DefaultMotionTableId;
-		OutTable = {};
-		if (MotionTable && Portal.ReadBytes(MotionTable, Bytes))
-		{
-			DecodeDatMotionTable(Bytes.data(), Bytes.size(), OutTable);
-		}
+		const FDatSetup& Setup = *Found;
+		OutTable = &FindMotionTable(Physics.MotionTableId ? Physics.MotionTableId : Setup.DefaultMotionTableId);
 		OutBody.Sphere = !Setup.Spheres.empty() && Setup.Spheres[0].Radius > 0.0f
 			? std::optional<FDatSphere>{Setup.Spheres[0]} : std::nullopt;
 		OutBody.SecondarySphere = Setup.Spheres.size() > 1 ? std::optional<FDatSphere>{Setup.Spheres[1]} : std::nullopt;
@@ -81,14 +82,102 @@ namespace AcCore
 		}
 		if (OutPartCount)
 		{
-			// A GfxObj stands alone as one part.
-			*OutPartCount = (Physics.SetupId >> 24) == 1 ? 1u : static_cast<uint32_t>(Setup.Parts.size());
+			*OutPartCount = static_cast<uint32_t>(Setup.Parts.size());
 		}
 		if (bOutHasLights)
 		{
 			*bOutHasLights = Setup.LightCount != 0;
 		}
 		return true;
+	}
+
+	void FPlayerMovementDat::PrepareObject(const FCreateObject& Object)
+	{
+		FObjectUpdateBody Body{};
+		float Height = 0.0f;
+		const FDatMotionTable* Table = nullptr;
+		uint32_t DefaultAnimationId = 0;
+		if (!LoadObjectBody(Object.Physics, Body, Height, Table, &DefaultAnimationId))
+		{
+			return;
+		}
+		// The clip it starts in is the one its first pose is sampled from.
+		FMotionSequence().Initialize(*Table, [this](uint32_t Id)
+		{
+			const FDatAnimation* Animation = FindAnimation(Id);
+			return Animation ? static_cast<uint32_t>(Animation->Frames.size()) : 0u;
+		}, DefaultAnimationId);
+		PrepareCollisionObject(Object);
+	}
+
+	void FPlayerMovementDat::PrepareMotion(FMotionSequence Sequence, const FDatMotionTable& Table, const FMovementData& Data)
+	{
+		const auto Select = [this, &Sequence, &Table](uint32_t Command, float Rate)
+		{
+			if (Command)
+			{
+				Sequence.Select(Table, Command, Rate, [this](uint32_t Id)
+				{
+					const FDatAnimation* Animation = FindAnimation(Id);
+					return Animation ? static_cast<uint32_t>(Animation->Frames.size()) : 0u;
+				});
+			}
+		};
+		Select(ExpandMotionCommand(Data.StyleIndex), 1.0f);
+		if (const FInterpretedMotionState* State = std::get_if<FInterpretedMotionState>(&Data.Motion))
+		{
+			Select(ExpandMotionCommand(State->StyleIndex), 1.0f);
+			Select(ExpandMotionCommand(State->ForwardCommandIndex), State->ForwardSpeed);
+			Select(State->SidestepCommandIndex ? ExpandMotionCommand(State->SidestepCommandIndex) : 0u, State->SidestepSpeed);
+			Select(State->TurnCommandIndex ? ExpandMotionCommand(State->TurnCommandIndex) : 0u, State->TurnSpeed);
+			for (const FMotionAction& Action : State->Actions)
+			{
+				Select(ExpandMotionCommand(Action.CommandIndex), Action.Speed);
+			}
+			return;
+		}
+		// A move or a turn to somewhere picks among these from where the object stands.
+		for (const uint32_t Command : {MotionCommand::TurnRight, MotionCommand::TurnLeft, MotionCommand::WalkForward,
+			MotionCommand::RunForward})
+		{
+			Select(Command, 1.0f);
+		}
+	}
+
+	void FPlayerMovementDat::PrepareCollisionObject(const FCreateObject& Object)
+	{
+		CollisionObjects.PrepareLive(Object);
+		FindTableRecord(Object.Physics.SoundTableId);
+		const FDatSetup* const Setup = Object.Physics.PhysicsScriptTableId ? nullptr : FindSetup(Object.Physics.SetupId);
+		FindTableRecord(Setup ? Setup->DefaultScriptTableId : Object.Physics.PhysicsScriptTableId);
+	}
+
+	const std::vector<uint8_t>& FPlayerMovementDat::FindTableRecord(uint32_t Id)
+	{
+		const auto [Entry, bNew] = TableRecords.try_emplace(Id);
+		if (bNew && Id)
+		{
+			Portal.ReadBytes(Id, Entry->second);
+		}
+		return Entry->second;
+	}
+
+	const FDatMotionTable& FPlayerMovementDat::FindMotionTable(uint32_t Id)
+	{
+		if (!Id)
+		{
+			return EmptyMotionTable;
+		}
+		const auto [Entry, bNew] = MotionTables.try_emplace(Id);
+		if (bNew)
+		{
+			std::vector<uint8_t> Bytes;
+			if (Portal.ReadBytes(Id, Bytes))
+			{
+				DecodeDatMotionTable(Bytes.data(), Bytes.size(), Entry->second);
+			}
+		}
+		return Entry->second;
 	}
 
 	const FDatAnimation* FPlayerMovementDat::FindAnimation(uint32_t Id)
@@ -120,25 +209,23 @@ namespace AcCore
 		CollisionObjects.UpdateLive(Id, Object, Position, AnimationParts);
 	}
 
-	bool FPlayerMovementDat::LoadPhysicsStateScript(uint32_t ScriptId, FDatPhysicsStateScript& OutScript) const
+	bool FPlayerMovementDat::LoadPhysicsStateScript(uint32_t ScriptId, FDatPhysicsStateScript& OutScript)
 	{
-		std::vector<uint8_t> Bytes;
-		return ScriptId && Portal.ReadBytes(ScriptId, Bytes) &&
+		const std::vector<uint8_t>& Bytes = FindTableRecord(ScriptId);
+		return !Bytes.empty() &&
 			DecodeDatPhysicsStateScript(Bytes.data(), Bytes.size(), OutScript);
 	}
 
-	uint32_t FPlayerMovementDat::ResolveScript(uint32_t TableId, uint32_t ScriptType, float Intensity) const
+	uint32_t FPlayerMovementDat::ResolveScript(uint32_t TableId, uint32_t ScriptType, float Intensity)
 	{
-		std::vector<uint8_t> Bytes;
-		return TableId && Portal.ReadBytes(TableId, Bytes)
-			? SelectDatPhysicsScript(Bytes.data(), Bytes.size(), ScriptType, Intensity) : 0;
+		const std::vector<uint8_t>& Bytes = FindTableRecord(TableId);
+		return !Bytes.empty() ? SelectDatPhysicsScript(Bytes.data(), Bytes.size(), ScriptType, Intensity) : 0;
 	}
 
-	bool FPlayerMovementDat::SelectSound(uint32_t TableId, uint32_t SoundType, float Roll, FDatSound& OutSound) const
+	bool FPlayerMovementDat::SelectSound(uint32_t TableId, uint32_t SoundType, float Roll, FDatSound& OutSound)
 	{
-		std::vector<uint8_t> Bytes;
-		return TableId && Portal.ReadBytes(TableId, Bytes) &&
-			SelectDatSound(Bytes.data(), Bytes.size(), SoundType, Roll, OutSound);
+		const std::vector<uint8_t>& Bytes = FindTableRecord(TableId);
+		return !Bytes.empty() && SelectDatSound(Bytes.data(), Bytes.size(), SoundType, Roll, OutSound);
 	}
 
 	bool FPlayerMovementDat::CopyResidentSoundPlacements(uint32_t CellId, std::vector<FDatPlacedSound>& Out) const
@@ -168,7 +255,8 @@ namespace AcCore
 		double Now, const std::function<float()>& Draw)
 	{
 		return World && HasResidentCell(Listener.CellId)
-			? TerrainAmbience.Tick(SceneryLookup, *World, Heights, Portal, Listener, Now, Draw)
+			? TerrainAmbience.Tick(SceneryLookup, *World, Heights,
+				[this](uint32_t Id) -> const std::vector<uint8_t>& { return FindTableRecord(Id); }, Listener, Now, Draw)
 			: std::vector<FTerrainAmbientPlay>{};
 	}
 

@@ -434,8 +434,106 @@ bool UAcWorldStreamer::GetWaterSurfaceHeightAtAcCm(double AcXcm, double AcYcm,
 	return true;
 }
 
+bool AcWaterBuild::IsRuntimeSeaCell(const FTerrainView& Terrain, uint32 Landblock, int32 CellX, int32 CellY)
+{
+	constexpr float MaxLevelSpanCm = 300.0f; // the tiles' own cascade guard
+	const int32 VD = Terrain.VertexDim;
+	const FAcLandblockTerrain* T = Terrain.World.Find(Landblock);
+	if (!T || VD <= 1 || T->Terrain.Num() != VD * VD) { return false; }
+	const FIntPoint Corners[4] = {{CellX, CellY}, {CellX + 1, CellY}, {CellX, CellY + 1}, {CellX + 1, CellY + 1}};
+	bool bSea = false;
+	for (const FIntPoint& Corner : Corners)
+	{
+		const uint8 Type = static_cast<uint8>((T->Terrain[Corner.X * VD + Corner.Y] >> 2) & 0x1f);
+		bSea |= Type >= 0x12 && Type <= 0x14;
+	}
+	if (!bSea) { return false; }
+	float Lowest = TNumericLimits<float>::Max();
+	float Highest = TNumericLimits<float>::Lowest();
+	for (const FIntPoint& Corner : Corners)
+	{
+		float SheetZcm = 0.0f;
+		bool bWater = false;
+		if (!ResolveSheetVertexZ(Terrain, static_cast<int32>((Landblock >> 8) & 0xffu), static_cast<int32>(Landblock & 0xffu),
+			Corner.X, Corner.Y, SheetZcm, bWater))
+		{
+			return false;
+		}
+		Lowest = FMath::Min(Lowest, SheetZcm);
+		Highest = FMath::Max(Highest, SheetZcm);
+	}
+	return Highest - Lowest <= MaxLevelSpanCm;
+}
+
+TArray<bool> AcWaterBuild::BuildRuntimeSeaTexels(
+	const FTerrainView& Terrain, const FAcWaterTerrainOwnershipBindingV1& Binding)
+{
+	const int32 N = static_cast<int32>(Binding.GridSide);
+	const int32 G = AcWaterTerrainGrid::WaterOwnershipGutter(Binding.GridSide);
+	const int32 M = N + 2 * G;
+	const int32 Cells = Terrain.VertexDim - 1;
+	TArray<bool> Texels;
+	Texels.SetNumZeroed(M * M);
+	if (N <= 0 || Cells <= 0) { return Texels; }
+	const int32 LbX = static_cast<int32>((Binding.BoundLandblock >> 8) & 0xffu);
+	const int32 LbY = static_cast<int32>(Binding.BoundLandblock & 0xffu);
+	// The gutter is less than a block wide, so every texel is in the 3x3 blocks around this one.
+	const int32 Side = 3 * Cells;
+	const auto CellOf = [&](int32 Texel) { return (Texel - G + N) * Cells / N; };
+	TArray<bool> Sea;
+	Sea.SetNumZeroed(Side * Side);
+	for (int32 Y = CellOf(0); Y <= CellOf(M - 1); ++Y)
+	{
+		for (int32 X = CellOf(0); X <= CellOf(M - 1); ++X)
+		{
+			const int32 BlockX = LbX + X / Cells - 1;
+			const int32 BlockY = LbY + Y / Cells - 1;
+			if (BlockX < 0 || BlockX > 0xff || BlockY < 0 || BlockY > 0xff) { continue; }
+			Sea[Y * Side + X] = IsRuntimeSeaCell(Terrain,
+				(static_cast<uint32>(BlockX) << 8) | static_cast<uint32>(BlockY), X % Cells, Y % Cells);
+		}
+	}
+	for (int32 Row = 0; Row < M; ++Row)
+	{
+		for (int32 Col = 0; Col < M; ++Col)
+		{
+			Texels[Row * M + Col] = Sea[CellOf(Row) * Side + CellOf(Col)];
+		}
+	}
+	return Texels;
+}
+
+void AcWaterBuild::AddRuntimeSeaCoverage(const FTerrainView& Terrain, FAcWaterTerrainOwnershipBindingV1& Binding)
+{
+	const int32 N = static_cast<int32>(Binding.GridSide);
+	if (N <= 0 || Binding.Coverage.Num() != N * N || Binding.Validity.Num() != N * N ||
+		Binding.RouteBoundary.Num() != N * N)
+	{
+		return;
+	}
+	const int32 G = AcWaterTerrainGrid::WaterOwnershipGutter(Binding.GridSide);
+	const TArray<bool> Sea = BuildRuntimeSeaTexels(Terrain, Binding);
+	const double TexelXcm = static_cast<double>(Binding.MaximumXcm - Binding.MinimumXcm) / N;
+	const double TexelYcm = static_cast<double>(Binding.MaximumYcm - Binding.MinimumYcm) / N;
+	for (int32 Row = 0; Row < N; ++Row)
+	{
+		for (int32 Col = 0; Col < N; ++Col)
+		{
+			if (!Sea[(Row + G) * (N + 2 * G) + Col + G]) { continue; }
+			float LandWeight = 1.0f;
+			float TypeWeight = 0.0f;
+			SampleTerrainDerivedWater(Terrain, Binding.MinimumXcm + (Col + 0.5) * TexelXcm,
+				Binding.MinimumYcm + (Row + 0.5) * TexelYcm, LandWeight, TypeWeight);
+			const int32 Index = Row * N + Col;
+			Binding.Coverage[Index] = static_cast<uint8>(FMath::RoundToInt(255.0f * (1.0f - LandWeight)));
+			Binding.Validity[Index] = 1;
+			Binding.RouteBoundary[Index] = 0;
+		}
+	}
+}
+
 bool AcWaterBuild::BuildTerrainDerivedSheet(const FTerrainView& Terrain, uint32 Landblock,
-	TArray<FVector>& OutPositionsAcCm, TArray<int32>& OutTriangles)
+	TArray<FVector>& OutPositionsAcCm, TArray<int32>& OutTriangles, bool bRuntimeSeaOnly)
 {
 	OutPositionsAcCm.Reset();
 	OutTriangles.Reset();
@@ -547,7 +645,8 @@ bool AcWaterBuild::BuildTerrainDerivedSheet(const FTerrainView& Terrain, uint32 
 			const int32 TLi = CellX * VD + CellY + 1;
 			const int32 TRi = (CellX + 1) * VD + CellY + 1;
 			if (!(bWaterVertex[LLi] || bWaterVertex[LRi] || bWaterVertex[TLi] || bWaterVertex[TRi]) ||
-				!(bHasZ[LLi] && bHasZ[LRi] && bHasZ[TLi] && bHasZ[TRi]))
+				!(bHasZ[LLi] && bHasZ[LRi] && bHasZ[TLi] && bHasZ[TRi]) ||
+				(bRuntimeSeaOnly && !IsRuntimeSeaCell(Terrain, Landblock, CellX, CellY)))
 			{
 				continue;
 			}

@@ -21,6 +21,7 @@ class UMaterialInstanceDynamic;
 class UMattekarRenditionSubsystem;
 struct FAcUiActionBarState;
 struct FAcSpellFavoriteAckState;
+struct FAcNativeFavoriteEdit;
 class IMattekarRenditionParticipant;
 class FAcActionBarRenditionParticipant;
 class FAcActionBarRenditionParticipantStateTest;
@@ -185,6 +186,18 @@ public:
 	void ApplyKeyLabels(UAcActionBarWidget& Widget) const;
 	/** Whether the request in flight is a tab switch (false while none is pending). */
 	bool IsSpellTabSwitchPending() const;
+	//~ #9506: a spell put on a key by a gamepad, on the native backend (AcActionBarDomainPut.cpp)
+	/** The tab whose spells the spell bar's keys cast (INDEX_NONE: none yet), and the one beside Tab, round the ends. */
+	int32 GetKeyedTab() const;
+	int32 StepKeyedTab(int32 Tab, int32 Way) const;
+	/** The spell on each of Tab's keys, 0 for a gap (a split bar has them); false while they are not all known. */
+	bool GetKeyedSpells(int32 Tab, TArray<int32>& OutSpells) const;
+	bool CanPutSpell(int64 SpellId, int32 Tab, int32 Key) const;
+	/**
+	 * Put SpellId on that key, in place of the spell there; one Tab holds already trades places with it. The others keep
+	 * their keys. In any combat stance. False when nothing was sent.
+	 */
+	bool PutSpell(int64 SpellId, int32 Tab, int32 Key);
 	/** 1 when the Magic snapshot lists SpellId as learned, 0 when it does not, -1 without a snapshot. */
 	int32 GetSpellLearnedState(int64 SpellId) const;
 	/** The bar the UI model shows now, or null without one. */
@@ -231,6 +244,8 @@ private:
 	friend class FAcSpellBarSplitWindowsTest;
 	friend class FAcSpellBarTabDragTest;
 	friend class FAcSpellBarGapsTest;
+	friend class FAcGamepadSpellAskTest;
+	friend class FAcSpellBarSplitPutTest;
 	friend class FAcSpellBarSlotKeysTest;
 	friend class FAcSpellBarEndowmentTest;
 	friend class FAcSpellBarEndowmentSplitTest;
@@ -341,6 +356,8 @@ private:
 	 * sequence or 0.
 	 */
 	TFunction<uint32(uint32, uint32, uint32, uint32, uint32, uint32)> TestFavoriteSender;
+	/** Tests only (#9506): where a native favorite edit goes; whether it was sent. */
+	TFunction<bool(const FAcNativeFavoriteEdit&)> TestNativeFavoriteSender;
 	/** Tests only (#2536): where a spell selection goes; whether it was sent. */
 	TFunction<bool(int64)> TestSpellSelectionSender;
 	/** Tests only (#2590): where a favorite cast goes; whether it was sent. */

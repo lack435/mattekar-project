@@ -136,6 +136,12 @@ namespace AcCore
 		AC_CORE_API bool Open(const std::filesystem::path& Directory, FPlayerMovement& Player,
 			const FShadowState& World, double Time);
 		AC_CORE_API void Reset();
+		/** Read all that observing this object's creation needs, so that Observe, which the caller locks, reads nothing. */
+		AC_CORE_API void PrepareObject(const FCreateObject& Object);
+		/** Likewise the script an object is about to play. */
+		AC_CORE_API void PrepareScript(uint32_t ScriptId);
+		/** Likewise the animations of a raw message that starts a motion, the player's own included. */
+		AC_CORE_API void PrepareMotion(const uint8_t* Message, size_t Size);
 		AC_CORE_API void Observe(const FShadowState& World, const FInboundMessage& Message,
 			double Time, bool bAfterPhysics);
 		AC_CORE_API void ForgetObject(const FShadowState& World, uint32_t Id, double Time);

@@ -49,6 +49,22 @@ namespace AcCore
 		State.reset();
 	}
 
+	void FPlayerMovement::PrepareArrival(const uint8_t* Message, size_t Size)
+	{
+		if (!State)
+		{
+			return;
+		}
+		if (FUpdatePosition Update; DecodeUpdatePosition(Message, Size, Update))
+		{
+			State->PrepareArrival(Update.ObjectId, Update.Position);
+		}
+		else if (FUpdatePositionAndMovement Combined; DecodeUpdatePositionAndMovement(Message, Size, Combined))
+		{
+			State->PrepareArrival(Combined.ObjectId, Combined.Position);
+		}
+	}
+
 	uint32_t FPlayerMovement::Observe(const FShadowState& World, const FInboundMessage& Message, double Now)
 	{
 		return State ? State->Observe(World, Message, Now) : 0;
@@ -113,6 +129,22 @@ namespace AcCore
 	bool FPlayerMovement::PlayAnimationEmote(uint32_t Command, double Now)
 	{
 		return State && State->PlayAnimationEmote(Command, Now);
+	}
+
+	void FPlayerMovement::PrepareMotion(const FMovementData& Data)
+	{
+		if (State)
+		{
+			State->PrepareMotion(Data);
+		}
+	}
+
+	void FPlayerMovement::PrepareCollisionObject(const FCreateObject& Description)
+	{
+		if (State)
+		{
+			State->PrepareCollisionObject(Description);
+		}
 	}
 
 	void FPlayerMovement::UpdateCollisionObject(uint32_t ObjectId, const FCreateObject* Description,
@@ -188,7 +220,7 @@ namespace AcCore
 		return TableId ? State->ResolveScript(TableId, ScriptType, Intensity) : 0;
 	}
 
-	bool FPlayerMovement::LoadScriptSounds(uint32_t ScriptId, FDatSoundScript& OutScript) const
+	bool FPlayerMovement::LoadScriptSounds(uint32_t ScriptId, FDatSoundScript& OutScript)
 	{
 		OutScript = {};
 		return State && State->LoadScriptSounds(ScriptId, OutScript);
@@ -209,7 +241,7 @@ namespace AcCore
 			SelectSound(Object->second.Description.Physics.SoundTableId, SoundType, Roll, OutSound);
 	}
 
-	bool FPlayerMovement::SelectSound(uint32_t TableId, uint32_t SoundType, float Roll, FDatSound& OutSound) const
+	bool FPlayerMovement::SelectSound(uint32_t TableId, uint32_t SoundType, float Roll, FDatSound& OutSound)
 	{
 		OutSound = {};
 		return State && State->SelectSound(TableId, SoundType, Roll, OutSound);
@@ -430,7 +462,7 @@ namespace AcCore
 			const FDatAnimation* Animation = Dat.FindAnimation(Id);
 			return Animation ? static_cast<uint32_t>(Animation->Frames.size()) : 0u;
 		};
-		if (!Sequence.Initialize(Table, FindFrames).bAccepted)
+		if (!Sequence.Initialize(*Table, FindFrames).bAccepted)
 		{
 			return false;
 		}
@@ -552,7 +584,7 @@ namespace AcCore
 		const bool bStyleChanged = Sequence.GetStyle() != Motion.Style;
 		if (bStyleChanged)
 		{
-			Sequence.Select(Table, Motion.Style, 1.0f, FindFrames);
+			Sequence.Select(*Table, Motion.Style, 1.0f, FindFrames);
 		}
 		const auto SelectLane = [&](const FMotionCommandRate& Previous, const FMotionCommandRate& Next, bool bDispatch = false)
 		{
@@ -560,11 +592,11 @@ namespace AcCore
 			{
 				if (!Next.Command && Previous.Command)
 				{
-					Sequence.Stop(Table, Previous.Command, FindFrames);
+					Sequence.Stop(*Table, Previous.Command, FindFrames);
 				}
 				else if (Next.Command)
 				{
-					Sequence.Select(Table, Next.Command, Next.Rate, FindFrames);
+					Sequence.Select(*Table, Next.Command, Next.Rate, FindFrames);
 				}
 			}
 		};
@@ -642,7 +674,7 @@ namespace AcCore
 			const FDatAnimation* Animation = Dat.FindAnimation(Id);
 			return Animation ? static_cast<uint32_t>(Animation->Frames.size()) : 0u;
 		};
-		if (!Sequence.Select(Table, Command, 1.0f, FindFrames).bAccepted)
+		if (!Sequence.Select(*Table, Command, 1.0f, FindFrames).bAccepted)
 		{
 			return false;
 		}
@@ -750,7 +782,7 @@ namespace AcCore
 		const bool bNewControl = Input.bEnabled && !bHoldRunEvent &&
 			((Input.Forward && Input.Forward != HeldInput.Forward) || (Input.Turn && Input.Turn != HeldInput.Turn) ||
 				(Input.Sidestep && Input.Sidestep != HeldInput.Sidestep) || bJumpPressed ||
-				(Input.Heading && Input.Heading != HeldInput.Heading) ||
+				(Input.Heading && !Input.bHeadingYields && Input.Heading != HeldInput.Heading) ||
 				(!RunOnTakeover && bRunChanged && HeldInput.bEnabled && !bRefreshInterpretedAction));
 		if (RunOnTakeover && bNewControl && bServerControlled)
 		{
@@ -945,8 +977,8 @@ namespace AcCore
 		}
 		const uint32_t Style = ExpandMotionCommand(static_cast<uint16_t>(MotionState >> 16));
 		const uint32_t Forward = ExpandMotionCommand(static_cast<uint16_t>(MotionState));
-		const auto StyleDefault = Table.StyleDefaults.find(Style);
-		if (StyleDefault == Table.StyleDefaults.end() || (Forward != StyleDefault->second && !(Forward & MotionActionBit)))
+		const auto StyleDefault = Table->StyleDefaults.find(Style);
+		if (StyleDefault == Table->StyleDefaults.end() || (Forward != StyleDefault->second && !(Forward & MotionActionBit)))
 		{
 			return false;
 		}
@@ -957,7 +989,7 @@ namespace AcCore
 			return Animation ? static_cast<uint32_t>(Animation->Frames.size()) : 0u;
 		};
 		FMotionSequence Settled;
-		if (!Settled.Initialize(Table, FindFrames).bAccepted || !Settled.Select(Table, Style, 1.0f, FindFrames).bAccepted)
+		if (!Settled.Initialize(*Table, FindFrames).bAccepted || !Settled.Select(*Table, Style, 1.0f, FindFrames).bAccepted)
 		{
 			return false;
 		}

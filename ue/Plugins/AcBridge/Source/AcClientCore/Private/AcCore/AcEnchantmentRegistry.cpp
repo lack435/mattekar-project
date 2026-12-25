@@ -16,7 +16,6 @@ namespace AcCore
 	static constexpr uint32_t VitaeModifier = 1u << 23;
 	static constexpr uint32_t CooldownModifier = 0x1000000u;
 	static constexpr uint32_t HelpfulModifier = 0x2000000u;
-	static constexpr uint32_t VitaeSpellId = 666u;
 
 	static uint32_t GetSpellId(const FPlayerDescriptionEnchantment& Record)
 	{

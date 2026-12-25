@@ -8,6 +8,8 @@
 
 #include "AcWorldStreamer.h"
 #include "AcWorldStreamerState.h"
+#include "AcGroundWindow.h"
+#include "AcHoldPacing.h"
 #include "AcRoadPavingStreamer.h"
 #include "AcAssetLibrary.h"
 #include "AcWorldStreamerHelpers.h"
@@ -40,12 +42,6 @@ namespace
 	constexpr int32 PavingCacheEntries = 24;
 	constexpr int32 PavingInputCacheEntries = 64;
 	constexpr int32 RoadPresenceThreshold = 25; // control byte above which the road channel supports paving
-
-	int32 ChebyshevBlocks(uint32 A, uint32 B)
-	{
-		return FMath::Max(FMath::Abs(int32((A >> 8) & 0xFF) - int32((B >> 8) & 0xFF)),
-			FMath::Abs(int32(A & 0xFF) - int32(B & 0xFF)));
-	}
 
 	template <typename TValue>
 	void TouchBounded(TMap<uint32, TValue>& Map, TArray<uint32>& Order, uint32 Word, int32 Limit)
@@ -126,11 +122,11 @@ UMaterialInstanceDynamic* UAcWorldStreamer::FindTerrainSplatMid(uint32 Word) con
 	return nullptr;
 }
 
-void UAcWorldStreamer::TickRoadPaving(bool bHavePlayerLandblock, uint32 PlayerLandblock, bool bIndoors)
+void UAcWorldStreamer::TickRoadPaving(bool bHavePlayerLandblock, uint32 PlayerLandblock, bool bIndoors, bool bDeferUnseen)
 {
 	if (RoadPaving)
 	{
-		RoadPaving->TickRoadPaving(*this, bHavePlayerLandblock, PlayerLandblock, bIndoors);
+		RoadPaving->TickRoadPaving(*this, bHavePlayerLandblock, PlayerLandblock, bIndoors, bDeferUnseen);
 	}
 }
 
@@ -228,8 +224,8 @@ bool UAcRoadPavingStreamer::PrepareRoadPaving(UAcWorldStreamer& Streamer, uint32
 				}
 				TSharedRef<AcRoadPaving::FBlockInputs> Read = MakeShared<AcRoadPaving::FBlockInputs>();
 				Read->Weights = MoveTemp(Wt);
-				// Paving follows the rendered terrain, so no stone stands inside a building floor.
-				Read->Ground = Streamer.FindTerrainGround(NeighborWord);
+				// Paving follows the open ground, so no stone stands inside a building floor.
+				Read->Ground = Streamer.FindOpenGround(NeighborWord);
 				Inputs = Read;
 				RoadPavingInputCache.Add(NeighborWord, Inputs);
 			}
@@ -357,9 +353,11 @@ bool UAcRoadPavingStreamer::FindRoadPavingRise(uint32 Landblock, const FVector& 
 	return bFound;
 }
 
-void UAcRoadPavingStreamer::TickRoadPaving(UAcWorldStreamer& Streamer, bool bHavePlayerLandblock, uint32 PlayerLandblock, bool bIndoors)
+void UAcRoadPavingStreamer::TickRoadPaving(UAcWorldStreamer& Streamer, bool bHavePlayerLandblock, uint32 PlayerLandblock, bool bIndoors,
+	bool bDeferUnseen)
 {
 	const int32 Radius = CVarPavingRadius.GetValueOnGameThread();
+	bSettled = false;
 	// Drop bookkeeping for terrain that retired; its components went with the actor.
 	for (auto It = RoadPavingBlocks.CreateIterator(); It; ++It)
 	{
@@ -370,27 +368,35 @@ void UAcRoadPavingStreamer::TickRoadPaving(UAcWorldStreamer& Streamer, bool bHav
 		TArray<uint32> Words;
 		RoadPavingBlocks.GetKeys(Words);
 		for (const uint32 Word : Words) { RemoveRoadPaving(Streamer, Word); }
+		bSettled = true;
 		return;
 	}
 	// Retire paving that fell outside the window plus one block of hysteresis.
 	TArray<uint32> Outside;
 	for (const TPair<uint32, FAcRoadPavingBlock>& Pair : RoadPavingBlocks)
 	{
-		if (ChebyshevBlocks(PlayerLandblock, Pair.Key) > Radius + 1) { Outside.Add(Pair.Key); }
+		if (AcGroundWindow::DistanceTo(Pair.Key, PlayerLandblock) > Radius + 1) { Outside.Add(Pair.Key); }
 	}
 	for (const uint32 Word : Outside) { RemoveRoadPaving(Streamer, Word); }
 
+	// Blocks whose nearest ground lies past the stones' cull distance can wait (#9385).
+	const auto CanWait = [bDeferUnseen](int32 Distance)
+	{
+		return bDeferUnseen && (Distance - 1) * AcUtil::AcLandblockMeters * AcUtil::AcToUe > CVarPavingCullEndCm.GetValueOnGameThread();
+	};
 	const double Deadline = FPlatformTime::Seconds() +
-		FMath::Max(0.1f, CVarPavingBudgetMs.GetValueOnGameThread()) / 1000.0;
+		AcHoldPacing::ScaleSeconds(FMath::Max(0.1f, CVarPavingBudgetMs.GetValueOnGameThread()) / 1000.0,
+			AcGroundWindow::IsScene() ? Streamer.State().HoldBudgetScale : 1.0);
 	// Continue builds already in flight, nearest first.
 	TArray<uint32> InFlight;
 	for (const TPair<uint32, FAcRoadPavingBlock>& Pair : RoadPavingBlocks)
 	{
-		if (Pair.Value.Pending.IsValid() || Pair.Value.Placing.IsValid()) { InFlight.Add(Pair.Key); }
+		if ((Pair.Value.Pending.IsValid() || Pair.Value.Placing.IsValid()) &&
+			!CanWait(AcGroundWindow::DistanceTo(Pair.Key, PlayerLandblock))) { InFlight.Add(Pair.Key); }
 	}
 	InFlight.Sort([PlayerLandblock](uint32 A, uint32 B)
 	{
-		const int32 DA = ChebyshevBlocks(PlayerLandblock, A), DB = ChebyshevBlocks(PlayerLandblock, B);
+		const int32 DA = AcGroundWindow::DistanceTo(A, PlayerLandblock), DB = AcGroundWindow::DistanceTo(B, PlayerLandblock);
 		return DA == DB ? A < B : DA < DB;
 	});
 	for (const uint32 Word : InFlight)
@@ -402,30 +408,47 @@ void UAcRoadPavingStreamer::TickRoadPaving(UAcWorldStreamer& Streamer, bool bHav
 	}
 	if (FPlatformTime::Seconds() >= Deadline) { return; }
 	// Nothing to start until the prototypes are resident (or known to be unavailable).
-	if (!EnsureRoadPavingAssets()) { return; }
-	// Start the nearest unpaved road block in the window; one per tick keeps the frame bounded.
-	const int32 CenterX = static_cast<int32>((PlayerLandblock >> 8) & 0xFF);
-	const int32 CenterY = static_cast<int32>(PlayerLandblock & 0xFF);
+	if (!EnsureRoadPavingAssets())
+	{
+		bSettled = bRoadPavingAssetsResolved;
+		return;
+	}
+	// Start the nearest unpaved road block in the window, or in that of a town that stands ready behind character
+	// select (#9476); one per tick keeps the frame bounded.
 	uint32 Best = 0;
 	int32 BestDistance = INT32_MAX;
-	for (int32 DX = -Radius; DX <= Radius; ++DX)
+	const auto FindNearest = [&](uint32 Center)
 	{
-		for (int32 DY = -Radius; DY <= Radius; ++DY)
+		const int32 CenterX = static_cast<int32>((Center >> 8) & 0xFF);
+		const int32 CenterY = static_cast<int32>(Center & 0xFF);
+		for (int32 DX = -Radius; DX <= Radius; ++DX)
 		{
-			const int32 X = CenterX + DX, Y = CenterY + DY;
-			if (X < 0 || X > 0xFF || Y < 0 || Y > 0xFF) { continue; }
-			const uint32 Word = static_cast<uint32>((X << 8) | Y);
-			const int32 Distance = FMath::Max(FMath::Abs(DX), FMath::Abs(DY));
-			if (Distance >= BestDistance || RoadPavingBlocks.Contains(Word) ||
-				!Streamer.State().TerrainRoadPresence.FindRef(Word) || !Streamer.State().TerrainActors.Contains(Word))
+			for (int32 DY = -Radius; DY <= Radius; ++DY)
 			{
-				continue;
+				const int32 X = CenterX + DX, Y = CenterY + DY;
+				if (X < 0 || X > 0xFF || Y < 0 || Y > 0xFF) { continue; }
+				const uint32 Word = static_cast<uint32>((X << 8) | Y);
+				const int32 Distance = FMath::Max(FMath::Abs(DX), FMath::Abs(DY));
+				if (Distance >= BestDistance || CanWait(Distance) || RoadPavingBlocks.Contains(Word) ||
+					!Streamer.State().TerrainRoadPresence.FindRef(Word) || !Streamer.State().TerrainActors.Contains(Word))
+				{
+					continue;
+				}
+				Best = Word;
+				BestDistance = Distance;
 			}
-			Best = Word;
-			BestDistance = Distance;
 		}
+	};
+	FindNearest(PlayerLandblock);
+	for (const AcGroundWindow::FScenePlace& Place : AcGroundWindow::GetScenePlaces())
+	{
+		FindNearest(Place.Landblock);
 	}
-	if (BestDistance == INT32_MAX) { return; }
+	if (BestDistance == INT32_MAX)
+	{
+		bSettled = InFlight.IsEmpty();
+		return;
+	}
 	if (PrepareRoadPaving(Streamer, Best))
 	{
 		AdvanceRoadPaving(Streamer, Best, RoadPavingBlocks[Best], Deadline);

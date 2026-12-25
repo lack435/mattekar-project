@@ -142,6 +142,33 @@ void UAcWorldStreamer::ApplyWorldDatEnvCell(uint32 Id)
 	++State().DatRoomGeometryRevision;
 }
 
+void UAcWorldStreamer::OverlayWorldDatEnvCells(uint32 LandblockWord, TMap<uint32, FAcEnvCell>& InOutCells) const
+{
+	if (!State().WorldDatOverlayGeneration)
+	{
+		return;
+	}
+	for (uint32 Id : AcCore::GetWorldDatOverlayIds(LandblockWord << 16))
+	{
+		if (!IsEnvCellRecord(Id))
+		{
+			continue;
+		}
+		std::vector<uint8> Bytes;
+		const AcCore::EDatOverlayRecord Record = AcCore::ReadWorldDatOverlayRecord(Id, Bytes);
+		FAcEnvCell Decoded;
+		if (Record == AcCore::EDatOverlayRecord::Purged)
+		{
+			InOutCells.Remove(Id);
+		}
+		else if (Record == AcCore::EDatOverlayRecord::Available && DecodeStreamedEnvCell(Id, Bytes, Decoded))
+		{
+			State().EnvCellPortals.FillStreamedCellShape(Decoded);
+			InOutCells.Add(Id, MoveTemp(Decoded));
+		}
+	}
+}
+
 void UAcWorldStreamer::RestoreWorldDatEnvCells()
 {
 	for (TPair<uint32, TOptional<FAcEnvCell>>& Entry : State().OverriddenEnvCells)
@@ -223,6 +250,7 @@ void UAcWorldStreamer::RefreshWorldDatOverlay()
 	}
 	for (uint32 Id : Changes.Ids)
 	{
+		ForgetOpenGround(Id >> 16); // read for blocks whose rooms are not loaded too
 		if (State().LoadedEnvCellBlocks.Contains(Id >> 16))
 		{
 			ApplyWorldDatEnvCell(Id);

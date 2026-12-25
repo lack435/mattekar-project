@@ -44,6 +44,79 @@ namespace AcCore
 		}
 	}
 
+	static uint32_t GetPlayerKillerFlag(int32_t Status)
+	{
+		switch (Status)
+		{
+		case 4: return 0x20u; // Player killer
+		case 0x20: return 0x200000u; // Free
+		case 0x40: return 0x2000000u; // Player killer lite
+		default: return 0;
+		}
+	}
+
+	// The integers retail copies onto the object's public description, so its icon, tooltip, price and radar dot
+	// follow the server (re/wire/quality-deltas.md). The current wield location comes with the item's move instead.
+	static void ApplyPublicInteger(FPublicWeenieDesc& Description, uint32_t Key, int32_t Value)
+	{
+		const uint32_t Word = static_cast<uint32_t>(Value);
+		switch (Key)
+		{
+		case 1: Description.ItemType = Word; break;
+		case 4: Description.Priority = Word; break;
+		case 6: Description.ItemCapacity = static_cast<int8_t>(Value); break;
+		case 7: Description.ContainerCapacity = static_cast<int8_t>(Value); break;
+		case 9: Description.ValidLocations = Word; break;
+		case 11: Description.MaxStackSize = static_cast<uint16_t>(Value); break;
+		case 16: Description.Useability = Word; break;
+		case EffectsQuality: Description.Effects = Word; break;
+		case 19: Description.Value = Word; break;
+		case 50: Description.AmmoType = static_cast<uint16_t>(Value); break;
+		case 51: Description.CombatUse = static_cast<uint8_t>(Value); break;
+		case 91: Description.MaxStructure = static_cast<uint16_t>(Value); break;
+		case StructureQuality:
+			if (Value >= 0 && Value <= std::numeric_limits<uint16_t>::max())
+			{
+				Description.Structure = static_cast<uint16_t>(Value);
+			}
+			break;
+		case 95: Description.RadarBlipColor = static_cast<uint8_t>(Value); break;
+		case 133: Description.RadarBehavior = static_cast<uint8_t>(Value); break;
+		case 134:
+		{
+			constexpr uint32_t PlayerKillerFlags = 0x2200020u;
+			Description.DescriptionFlags = (Description.DescriptionFlags & ~PlayerKillerFlags) | GetPlayerKillerFlag(Value);
+			break;
+		}
+		case 151: Description.HookType = static_cast<uint16_t>(Value); break;
+		case 152: Description.HookItemTypes = Word; break;
+		default: break;
+		}
+	}
+
+	static void ApplyPublicDataId(FPublicWeenieDesc& Description, uint32_t Key, uint32_t Value)
+	{
+		switch (Key)
+		{
+		case 8: Description.IconId = Value; break;
+		case 44: Description.PhysicsScript = static_cast<uint16_t>(Value); break;
+		case 50: Description.IconOverlayId = Value; break;
+		case 52: Description.IconUnderlayId = Value; break;
+		default: break;
+		}
+	}
+
+	static void ApplyPublicInstanceId(FPublicWeenieDesc& Description, uint32_t Key, uint32_t Value)
+	{
+		switch (Key)
+		{
+		case 26: Description.MonarchId = Value; break;
+		case 32: Description.HouseOwnerId = Value; break;
+		case 44: Description.PetOwnerId = Value; break;
+		default: break;
+		}
+	}
+
 	void FShadowState::ApplyQualityDelta(const FQualityDelta& Delta, FInboundMessageType Source)
 	{
 		const uint32_t Id = Delta.ObjectId.value_or(PlayerId);
@@ -141,11 +214,19 @@ namespace AcCore
 			break;
 		case EPrivateQualityType::DataId:
 			Properties.DataIds.Entries.insert_or_assign(Delta.Key, std::get<uint32_t>(Delta.Value));
+			if (Object != Objects.end())
+			{
+				ApplyPublicDataId(Object->second.Description.Weenie, Delta.Key, std::get<uint32_t>(Delta.Value));
+			}
 			break;
 		case EPrivateQualityType::InstanceId:
 		{
 			const uint32_t Value = std::get<uint32_t>(Delta.Value);
 			Properties.InstanceIds.Entries.insert_or_assign(Delta.Key, Value);
+			if (Object != Objects.end())
+			{
+				ApplyPublicInstanceId(Object->second.Description.Weenie, Delta.Key, Value);
+			}
 			if (Delta.Key == ContainerInstanceId && Value != 0 && Value != Id)
 			{
 				if (Object != Objects.end())
@@ -179,19 +260,9 @@ namespace AcCore
 			Item.StackSize = static_cast<uint32_t>(Value);
 			Item.StackSource = Source;
 		}
-		else if (Key == EffectsQuality)
+		else if (const auto Object = Objects.find(Id); Object != Objects.end())
 		{
-			if (const auto Object = Objects.find(Id); Object != Objects.end())
-			{
-				Object->second.Description.Weenie.Effects = static_cast<uint32_t>(Value);
-			}
-		}
-		else if (Key == StructureQuality && Value >= 0 && Value <= std::numeric_limits<uint16_t>::max())
-		{
-			if (const auto Object = Objects.find(Id); Object != Objects.end())
-			{
-				Object->second.Description.Weenie.Structure = static_cast<uint16_t>(Value);
-			}
+			ApplyPublicInteger(Object->second.Description.Weenie, Key, Value);
 		}
 	}
 

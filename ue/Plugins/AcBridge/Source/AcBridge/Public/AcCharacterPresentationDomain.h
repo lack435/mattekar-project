@@ -238,6 +238,12 @@ public:
 	 *  *bOutPending true while the worker build is in flight, or null-not-pending on terminal fallback. */
 	UAnimSequence* ResolveRuntimeDefaultAnimation(
 		uint32 SetupId, USkeletalMesh*& OutMesh, bool* bOutPending = nullptr);
+	/**
+	 * The pose of a raw retail clip for a rig of SetupId that shows Mesh, by mesh bone index, Fraction (0 to 1) of the way
+	 * through it. False while the clip loads, which this asks for, and for one the setup does not have.
+	 */
+	bool SampleRuntimeClip(uint32 SetupId, uint32 AnimationId, float Fraction, const USkeletalMesh& Mesh,
+		TArray<FTransform>& OutPose);
 	/** Pin and bind resident default-animation scenery, including before component registration. */
 	bool BindRuntimeDefaultAnimation(USkeletalMeshComponent& Component, uint32 SetupId);
 	/** Unbind every rig on a streamed actor being retired, releasing its pins before the time-sliced
@@ -323,12 +329,34 @@ private:
 	 *  none or has kept it too long. Set and cleared by ApplyCommittedCharacterRigSteady, as is whether it was kept. */
 	USkeletalMesh* PresentingHeldOutfit = nullptr;
 	bool bPresentedHeldOutfit = false;
-	/** That object's outfit is being put together off the game thread. */
+	/** That object's outfit is being put together off the game thread, or what it draws with is still being read. */
 	bool bPresentingOutfitBuilding = false;
+	/** That object can wait for its palette records (#9434): it is still unseen, or keeps the outfit it draws. */
+	bool bPresentingMayAwaitPalettes = false;
+	/** That object has not been drawn yet. */
+	bool bPresentingUnseen = false;
+	/** FAcActorMirrorState::bOutfitAwaitedPieces of that object. */
+	bool bPresentingAwaitedPieces = false;
+	/** Its outfit's joint table or pieces were still being read this frame. */
+	bool bPresentingReadsInputs = false;
+	/** When this frame's short wait for new characters' records ends (WaitForPresentingReads), and which frame that is. */
+	double ReadWaitEndSeconds = 0.0;
+	uint64 ReadWaitFrame = 0;
+	/** Give a worker reading an unseen character's records a moment, so on a fast disk it still appears in the frame it
+	 *  comes into view. False once this frame's time for that is spent. */
+	bool WaitForPresentingReads();
 	/** Objects this domain keeps unseen while a new character's first outfit is put together: the character and what it
 	 *  holds (#9372). */
 	TSet<uint32> HiddenForOutfit;
 	void HideCharactersAwaitingOutfits(const struct FAcCoherentPresentationFrameV1& Presentation);
+	void EnsureRestoredOutfits();
+	/** The presenting object's texture overrides; null while they are unknown. */
+	const TMap<uint32, uint32>* FindPresentingRetarget() const;
+	/** Start the reads the presenting object's outfit will need while its rig is still loading (#9434). */
+	void PrefetchPresentingOutfit(uint32 SetupId);
+	/** Whether the palette records the presenting object's colours are composed from are in; asks for those that are not. */
+	bool ArePresentingPalettesRead(
+		TConstArrayView<struct FAcRuntimePaletteIndexMap> IndexMaps, const class FAcCharacterTextureRemaps& Remaps);
 	TMap<uint32, FAcReviewClip> ReviewClips;
 	/** Cleared overrides whose actor still carries the review clip; the next apply drops it so a
 	 *  source-cursor gap holds the live rig rather than the review pose. */
@@ -485,7 +513,7 @@ private:
 	class UMaterialInstanceDynamic* ResolveRuntimeRecolorMID(
 		const struct FAcRuntimeSkeletalMaterialSlot& Slot,
 		const struct FAcRuntimePaletteIndexMap& Map, uint32 TextureKeyId,
-		const struct AcPalette& Pal, uint32 PalHash);
+		const struct AcPalette& Pal, uint32 PalHash, class UMeshComponent& Wearer);
 	/** A2b-2b dyed clothing: resolve the recolor MID for one palette-shifted slot, honoring texture-map
 	 *  overrides. If the slot's current texture is overridden (old_tex -> new_tex), recolor the OVERRIDE
 	 *  texture's palette index map (read from the mounted corpus) so a dyed re-textured piece samples the
@@ -499,7 +527,7 @@ private:
 		const struct FAcRuntimeSkeletalMaterialSlot& Slot,
 		const TArray<struct FAcRuntimePaletteIndexMap>& OwnIndexMaps,
 		uint32 RemappedTexture,
-		const struct AcPalette& Pal, uint32 PalHash);
+		const struct AcPalette& Pal, uint32 PalHash, class UMeshComponent& Wearer);
 	/** A2b-2b: apply this object's live texture-map overrides (old_tex -> new_tex) to one mesh component's
 	 *  sections. Shared by the base rig (the skeletal component) AND every part-swap follower (a static
 	 *  mesh component): a fully/partly part-swapped character carries its clothing/face re-textures as
@@ -571,18 +599,13 @@ private:
 	};
 	TMap<uint32, FStaticSurfaceWeatherState> StaticSurfaceWeatherStates;
 
-	/** A2b-2b: per-instance runtime-rig composition MIDs and recolored/override textures, cached and
-	 *  shared across actors by content key (a re-dyed palette or an override texture builds once). The
-	 *  rig's shared cache MIDs must never be mutated, so composition installs these via SetMaterial. */
+	/** A2b-2b: per-instance runtime-rig composition MIDs and recolored/override textures, shared across actors by
+	 *  content key (a re-dyed palette or an override texture builds once). The rig's shared cache MIDs must never be
+	 *  mutated, so composition installs these via SetMaterial. Composition re-applies on every motion change (the sig
+	 *  folds the motion key), so an uncached MID there floods the UObject pool. Made on first use. */
 	UPROPERTY(Transient)
-	TMap<uint64, TObjectPtr<UMaterialInstanceDynamic>> RuntimeComposeMIDCache;
-	UPROPERTY(Transient)
-	TMap<uint64, TObjectPtr<UTexture2D>> RuntimeComposeTextureCache;
-	/** A2b-2b: texture-override MIDs, cached by (new_tex, surface) so a re-textured slot is not rebuilt
-	 *  every apply. Composition re-applies on every motion change (the sig folds the motion key), so an
-	 *  uncached per-apply MID here floods the UObject pool -- exactly what crashed a first live attempt. */
-	UPROPERTY(Transient)
-	TMap<uint64, TObjectPtr<UMaterialInstanceDynamic>> RuntimeComposeOverrideMIDCache;
+	TObjectPtr<class UAcRecolorMaterialCache> RecolorMaterials = nullptr;
+	class UAcRecolorMaterialCache& GetRecolorMaterials();
 	/** Restored outfits of Restored part pieces (issue #2722), created on first use. */
 	UPROPERTY(Transient)
 	TObjectPtr<class UAcRestoredOutfits> RestoredOutfits = nullptr;

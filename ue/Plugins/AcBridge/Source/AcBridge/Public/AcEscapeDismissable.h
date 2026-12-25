@@ -17,4 +17,6 @@ class ACBRIDGE_API IAcEscapeDismissable
 
 public:
 	virtual bool DismissForEscape() = 0;
+	/** The gamepad's Start, which works as Escape elsewhere, opens the System Menu over this surface instead. */
+	virtual bool LeavesStartToSystemMenu() const { return false; }
 };

@@ -58,6 +58,8 @@ void UAcSettingsWidget::AddVideoMemoryRow()
 {
 	VideoMemoryValue = MakeBody(WidgetTree, TEXT("VideoMemoryValue"), FText::GetEmpty());
 	AddVertical(SettingsRows, VideoMemoryValue, FMargin(0.0f, 2.0f));
+	JoinSearchRows(SettingsRows->GetChildrenCount() - 1, NSLOCTEXT("MattekarSettings", "VideoMemorySearchName", "Video Memory"),
+		NSLOCTEXT("MattekarSettings", "VideoMemorySearchWords", "vram gpu graphics card stutter"));
 	VideoMemoryRefreshedSeconds = 0.0;
 }
 

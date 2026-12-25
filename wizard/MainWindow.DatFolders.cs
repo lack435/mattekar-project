@@ -398,13 +398,110 @@ public partial class MainWindow
     private static bool SupportsDatSlots(string tools) =>
         File.Exists(Path.Combine(tools, "rendition", "dat_source_v1.py"));
 
-    private Task<int> RunContentPassAsync(string tools, string cache, string dat, CancellationToken ct,
+    /// <summary>How long a pass waits for a closed game that is still exiting (#9473).</summary>
+    internal TimeSpan ClosingGameLimit { get; init; } = TimeSpan.FromSeconds(60);
+
+    // The content can be taken again between two passes (another game starting); not for ever.
+    private const int MaximumPassAttempts = 4;
+
+    private TaskCompletionSource<bool>? _forceCloseChoice;   // open while the closing-game page asks; true = force
+
+    /// <summary>One processor pass. A game that holds the content stops it before it changes anything: once
+    /// that game has gone the pass runs again, and a game that stays is a GameRunningException.</summary>
+    private async Task<int> RunContentPassAsync(string tools, string cache, string dat, CancellationToken ct,
         DatSlotRequest? slot = null, string? passLabel = null, bool includesMap = false)
     {
-        Dispatcher.Invoke(() => BeginProcessing(passLabel, includesMap, slot));
-        return _runner.RunInPlaceAsync(ResolvePython(tools), tools, dat, cache, ct,
-            Headless ? null : ConfirmIncompleteDats, slot);
+        bool? incompleteAccepted = null;   // the player answers once, however often the pass runs
+        bool ConfirmOnce(int missing) => incompleteAccepted ??= ConfirmIncompleteDats(missing);
+        for (int attempt = 1; ; attempt++)
+        {
+            Dispatcher.Invoke(() => BeginProcessing(passLabel, includesMap, slot));
+            int code = await _runner.RunInPlaceAsync(ResolvePython(tools), tools, dat, cache, ct,
+                Headless ? null : ConfirmOnce, slot);
+            if (code is 0 or -1 || _runner.InstallInUse is not string heldLock)
+            {
+                return code;
+            }
+            await WaitForGameAsync(heldLock, RunningGame.ProgramFor(tools), ct);
+            if (attempt == MaximumPassAttempts)
+            {
+                throw new GameRunningException(RunningGame.StillClosing);
+            }
+            Dispatcher.Invoke(() => Log("[wizard] Mattekar has closed; going on"));
+        }
     }
+
+    /// <summary>Return once no game holds the lock. One that has not finished closing after ClosingGameLimit
+    /// is the player's choice: another wait, or a forced close.</summary>
+    private async Task WaitForGameAsync(string heldLock, string gameProgram, CancellationToken ct)
+    {
+        while (true)
+        {
+            Dispatcher.Invoke(ShowWaitingForGame);
+            InstallLockState state = await RunningGame.WaitAsync(heldLock, ClosingGameLimit, ct);
+            if (state == InstallLockState.Closing && !Headless)
+            {
+                (state, bool force) = await AskAboutClosingGameAsync(heldLock, ct);
+                if (state == InstallLockState.Closing && !force)
+                {
+                    continue;
+                }
+                if (state == InstallLockState.Closing)
+                {
+                    Dispatcher.Invoke(() => PhaseText.Text = "Closing Mattekar");
+                    state = await Task.Run(() => RunningGame.ForceCloseAsync(heldLock, gameProgram,
+                        line => Dispatcher.Invoke(() => Log($"[wizard] {line}")), ct), ct);
+                    if (state == InstallLockState.Closing)
+                    {
+                        throw new GameRunningException(RunningGame.CouldNotClose);
+                    }
+                }
+            }
+            if (state == InstallLockState.Free)
+            {
+                return;
+            }
+            throw new GameRunningException(
+                state == InstallLockState.Open ? RunningGame.StillOpen : RunningGame.StillClosing);
+        }
+    }
+
+    /// <summary>Show the choice until the player makes it, or until the game goes or shows a window by
+    /// itself (then the state says which).</summary>
+    private async Task<(InstallLockState State, bool Force)> AskAboutClosingGameAsync(string heldLock,
+        CancellationToken ct)
+    {
+        TaskCompletionSource<bool> choice = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using CancellationTokenSource watch = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        Dispatcher.Invoke(() =>
+        {
+            Log("[wizard] Mattekar has not finished closing; asking what to do");
+            _forceCloseChoice = choice;
+            Show(ClosingGameStep);
+        });
+        try
+        {
+            Task<InstallLockState> change = RunningGame.WaitAsync(heldLock, TimeSpan.MaxValue, watch.Token);
+            if (await Task.WhenAny(choice.Task, change) == change)
+            {
+                return (await change, false);
+            }
+            return (InstallLockState.Closing, await choice.Task);
+        }
+        finally
+        {
+            watch.Cancel();
+            Dispatcher.Invoke(() =>
+            {
+                _forceCloseChoice = null;
+                Show(RunStep);
+            });
+        }
+    }
+
+    private void OnKeepWaiting(object sender, RoutedEventArgs e) => _forceCloseChoice?.TrySetResult(false);
+
+    private void OnForceClose(object sender, RoutedEventArgs e) => _forceCloseChoice?.TrySetResult(true);
 
     private void RequireDatSlot(int code, CancellationToken ct)
     {

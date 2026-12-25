@@ -6,6 +6,7 @@
 #include "AcTeleportGate.generated.h"
 
 class UAcBridgeSubsystem;
+class UAcFarTerrainDomain;
 class UAcWorldStreamer;
 class UAcObjectMirror;
 class UAcAssetLibrary;
@@ -20,6 +21,7 @@ class UTextureRenderTarget2D;
 class UGameViewportClient;
 class AAcPortalRig;
 class FAcHoldAssetPacer;
+struct AcBridgeFrame;
 class SWidget;
 struct FSlateBrush;
 struct FAcTeleportState;
@@ -55,6 +57,19 @@ class ACBRIDGE_API UAcTeleportGate : public UAcDomain
 public:
 	/** True while the transition surface owns presentation for a live load. */
 	bool IsHolding() const { return bHolding; }
+	/** The transition hides the world completely: a hold that has not begun to open onto it. */
+	bool HidesWorld() const { return bHolding && !bRevealing && !bInboundExitPlaying && !bVisualCompleteAwaitingRelease; }
+	/** On the way back to the character screens built around the character (#9476), portal space covers everything and the
+	 *  log-off cannot be called back: nothing of the world is wanted any more, though the server has yet to confirm. */
+	bool HasLeftWorld() const;
+	/** The world just left can go a slice at a time: portal space, or the character list that fills the screen, is over it
+	 *  until the next character's world begins (#9567). Original View and the retail client take it down at once. */
+	bool HidesWorldLeft() const;
+	/** On the way in from the ordinary character list, portal space has yet to be drawn: the entering screen stays over
+	 *  its first draw, which may be black (#9566). */
+	bool AwaitsFirstTunnel() const;
+	/** Takes a frame still in the world left (HasLeftWorld) out of it, for every domain. */
+	void DropWorldLeft(AcBridgeFrame& Frame);
 	/** Seconds the current hold has covered the world (0 when not holding). */
 	double GetHoldSeconds(double NowSeconds) const { return bHolding ? NowSeconds - HoldStartSeconds : 0.0; }
 #if WITH_DEV_AUTOMATION_TESTS
@@ -68,6 +83,23 @@ public:
 	double GetHoldBudgetScale() const;
 	/** Transition holds begun since the gate started; a script waits for one newer than it saw (ac.Teleport.Status). */
 	int32 GetHoldsBegun() const { return HoldsBegun; }
+	/**
+	 * How much of the HUD, the chat and the plugins' drawing shows, 0 to 1: entering from the screens built around the
+	 * character (ac.CharacterScreens) they come in with the world, or at once for a player who is hurt before that, and
+	 * they leave as portal space opens on the way back.
+	 */
+	float GetHudShare() const { return HudShare; }
+	/** The same for the plugins' drawing, which can reach the screen before the hold begins. */
+	float GetPluginShare() const { return bEntryAhead ? 0.0f : HudShare; }
+	/** A character is on their way in from those screens, up to the world's first frame. */
+	bool IsEntryAhead() const { return bEntryAhead; }
+	/** The logout tunnel is fading out over the character's scene, which the list then shows without its backdrop. */
+	bool IsOpeningOntoRoster() const { return RosterFade > 0.0f; }
+	/** How much of that scene shows through the tunnel, 0 to 1. */
+	float GetRosterShare() const
+	{
+		return IsOpeningOntoRoster() ? FMath::SmoothStep(0.0f, 1.0f, RosterFade) : 1.0f;
+	}
 	/** Retained across the world teardown until the logout visual hands off to the roster. */
 	bool IsPreWorldPresentationPending() const { return bObservedWorldSession; }
 	/** True once the destination satisfies the exact ACK-release readiness predicate. */
@@ -144,16 +176,55 @@ private:
 	friend class FAcPartTextureRemapCompositionTest;
 	friend class FAcPortalWorldRenderingTest;
 	friend class FAcPortalLogoutLifecycleTest;
+	friend class FAcEntryFromCharacterSceneTest;
 	friend class FAcNativeLogoutWorldSourceSyncTest;
 	friend class FAcPortalRenditionSwitchTest;
 	friend class FAcLoginLobbyEntryScenarioTest;
 	friend class FAcPortalAuthoredTunnelKeyLightTest;
 	friend class FAcWorldHibernationTeleportGateTest;
+	friend class FAcWorldStreamerHeldDepartureTest;
 	void TickHibernatedTeleport(const FAcFrameContextV2& Ctx, bool bHaveT, const FAcTeleportState& T);
 	void TrackWorldExit(const FAcFrameContextV2& Ctx, const FAcTeleportState& Teleport);
 	bool IsNativeReturningToRoster() const;
 	bool IsWorldExitSnapshot(const FAcPreWorldSnapshotState& Snapshot);
 	void ConfirmWorldExit(double Now);
+	// The hand-over between portal space and the character's scene (AcTeleportGateCharacterScene.cpp, #9476).
+	/** A hold begins: whether it comes up over the scene's last frame, and whether the HUD waits for the world. */
+	void BeginSceneHandOver(bool bWorldEntry, bool bWorldExit);
+	/** Portal space's opacity as it comes up over the scene: Classic fades in, Remastered is there at once with its snatch.
+	 *  1 once it covers the scene, and for every other hold. */
+	float AdvanceEntryFade(float DeltaSeconds);
+	/** The Remastered tunnel can be seen: before the engine has its pipelines it is not drawn, and the snatch would be lost. */
+	bool IsTunnelDrawn();
+	/** Has those pipelines made ahead, while a character is chosen. */
+	void ReadyEntryPipelines();
+	void TickHudShare(bool bInWorld, float DeltaSeconds);
+	/** The way in opens onto the world: past the cut from portal space, or over. */
+	bool ShowsArrival(double NowSeconds) const;
+	void EndSceneHandOver();
+	bool DrawsRemasteredView() const;
+	/** The way back leads to the character screens built around the character, and is drawn in the Remastered view. */
+	bool LetsWorldGoEarly() const;
+	/** The logout tunnel runs on while the character is dressed. */
+	bool WaitsForCharacterScene(double NowSeconds) const;
+	bool CanOpenOntoRoster() const;
+	bool bEntryFades = false;
+	float EntryFade = 0.0f;
+	/** How far the snatch has drawn the scene in. */
+	double EntryPullSeconds = 0.0;
+	bool bTunnelStands = false;
+	bool bEntryPipelinesAsked = false;
+	bool bHudWaits = false;
+	bool bHudLeaves = false;
+	bool bEntryAhead = false;
+	float HudShare = 1.0f;
+	/** The player's health when last read while the HUD waits; negative before that. */
+	int32 HudWaitHealth = -1;
+	bool bSaidStillLoading = false;
+	/** How far the logout tunnel has faded; 0 before it begins to. */
+	float RosterFade = 0.0f;
+	/** When the server let the character go. */
+	double RosterWaitStartSeconds = 0.0;
 	bool AdvanceWorldExitVisual(class UWorld* World, double Now);
 	/** PendingPsoPrecaches defers a periodic covered render while background PSO compiles run. */
 	bool ShouldSuspendCoveredWorld(bool bEligible, double NowSeconds, uint32 PendingPsoPrecaches = 0);
@@ -197,6 +268,10 @@ private:
 	/** Publish ue_ready once the bridge is withholding, the destination is ready, and the visual allows control. */
 	void PublishDestinationReadyIfAllowed(const FAcTeleportState& Teleport);
 	/** Resolve the hold's release edge: restore control, begin the portal reveal, or hand off to the black fade. */
+	/** The streamer ticks first, so what it left waiting behind the cover must go before the world shows (#9462). */
+	void ClearDeparturesOnceVisible();
+	/** Far terrain ticks first too: the seam tiles it left to its budget must be drawn before the world shows (#9512). */
+	void FinishGroundOnceVisible(UWorld& World);
 	void TickHoldRelease(class UWorld* World, const FAcTeleportState& T, bool bClientExitedEdge);
 
 	// --- P2 portal visual (fullscreen SceneCapture + Slate composite) ---
@@ -228,6 +303,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAcWorldStreamer> Streamer;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAcFarTerrainDomain> FarTerrain = nullptr;
 
 	// The object mirror, cached at Initialize -- consulted alongside Streamer so the portal-space hold
 	// waits for the destination's mirrored objects (NPCs: mesh + anims resident) too, not just its
@@ -308,6 +386,7 @@ private:
 
 	bool   bHolding = false;      // a transition is on-screen (fade held black)
 	int32  HoldsBegun = 0;        // BeginTransitionHold calls; never reset, so a teleport's own hold is told apart
+	bool   bDropsWorld = false;   // the last frame was taken out of the world left
 	bool   bReadySent = false;    // we published ue_ready for this transition's destination
 	bool   bDestinationReady = false; // terrain, scenery, actors, and actor appearance are all realized
 	double DestinationReadyStartSeconds = 0.0; // begins the bounded missing-intent grace

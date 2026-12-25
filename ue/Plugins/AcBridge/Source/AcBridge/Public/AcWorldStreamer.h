@@ -25,6 +25,7 @@ class UAcPresentationFrameDomain;
 struct FWorldPresentationContextV1;
 struct FAcCoherentPresentationFrameV1;
 struct FAcParticleCells;
+struct FAcPlacedContentCount;
 struct FAcWorldStreamerTickState; // AcWorldStreamerTick.h -- per-tick state for TickDomain's phases
 struct AcBridgeFrame;
 class UPointLightComponent;
@@ -74,6 +75,7 @@ public:
 	bool PrepareForWorldOriginShift(const AcBridgeFrame& Frame);
 	void OnBridgeLost() override;
 	bool IsWorldPresentationDomain() const override { return true; }
+	bool DrawsCharacterScene() const override { return true; }
 	void OnWorldPresentationHibernated() override;
 	void ReloadLocalWorldData();
 	/** Cancels pending async asset handles and terrain mesh-rep tasks before PIE FlushAsyncLoading (#7359). */
@@ -85,6 +87,16 @@ public:
 
 	/** The current streamer window has finished realizing its requested actors. */
 	bool IsStreamingSettled() const;
+	/** Something that left the window is still being let go of. */
+	bool IsRetiring() const;
+	/** Anything of the world still stands, whether it streams or is being let go of. */
+	bool HasWorldStanding() const;
+	/** Lets go of something drawn with the world (its rigs' cache pins at once): now, or behind a cover a slice at a time. */
+	void RetireDepartedActor(AActor& Actor);
+	/** What of the generated detail, paving, drifts and roof snow of what stands is still being built; null once all is. */
+	const TCHAR* FindUnsettledDressing() const;
+	/** Unregisters and hides the actors still waiting for a retirement slice: before a hold uncovers the world. */
+	void RetireWaitingDepartures();
 	int32 GetTerrainActorCount() const;
 	/** Total spawned scene-object actors across active landblocks (the log's "scene" count). */
 	int32 GetSceneActorCount() const;
@@ -194,6 +206,11 @@ public:
 	bool IsLandblockSceneBuilt(uint32 LandblockWord) const;
 	/** Realized standalone placements of one source model in this block. Excludes instanced scenery. */
 	void FindSceneActors(uint32 LandblockWord, uint32 ModelId, TArray<AActor*>& OutActors) const;
+	/** Every landblock whose statics, scenery or cells stand now, and what stands in one of them (#9563). */
+	void GetPlacedBlocks(TSet<uint32>& OutLandblocks) const;
+	void GetPlacedActors(uint32 LandblockWord, TArray<AActor*>& OutActors) const;
+	/** Adds the landblock's shared buildings, which Remastered World Art dresses in generated detail, to OutCount. */
+	void CountBuildingDetails(uint32 LandblockWord, FAcPlacedContentCount& OutCount);
 	/** Broadleaves eligible for autumn colour, or just the oasis orchard. Standalone trees use INDEX_NONE. */
 	void VisitSeasonCrowns(uint32 Word, const FBox& Search, bool bOasisOrchard,
 		TFunctionRef<void(UStaticMeshComponent&, const FTransform&, int32)> Visit) const;
@@ -361,6 +378,9 @@ public:
 	float SampleWinterCover(uint32 LandblockWord, const FVector& AcLocalOrigin) const; // The load capped at full cover.
 	float SampleSpringAridity(double AcXM, double AcYM) const; // #8111: 0..1 at absolute AC metres (AcSpringAridity.h).
 	float SampleWinterShelter(double AcXM, double AcYM) const; // #8155: 0..1 at absolute AC metres (AcWinterShelter.h).
+	/** One landblock's value of each field, which the samples above blend. */
+	float SpringAridityBlock(int32 BlockX, int32 BlockY) const;
+	float WinterShelterBlock(int32 BlockX, int32 BlockY) const;
 	bool IsWinterClimateProtected(uint32 LandblockWord) const; // A protected landblock, or a sheltered block centre.
 
 	/** Build the ADR 0016 snow-settling gate around CenterWord. Each output texel is snow-climate
@@ -471,13 +491,18 @@ public:
 	bool BuildTerrainRepresentationGeometry(uint32 LandblockWord,
 		TArray<FVector3f>& OutPositions, TArray<uint32>& OutIndices,
 		TArray<AcTerrainMeshRep::FTerrainCarveCell>& OutCarveCells);
-	/** The block's EnvCells in its terrain mesh's frame, which the terrain distance field carves
-	 *  out of its closed slab (#4021). Reads the cells without changing the resident set. False when
-	 *  the block's cells did not read. */
+	/** The block's EnvCells and open sea in its terrain mesh's frame, which the terrain distance field
+	 *  carves out of its closed slab (#4021, #9489). Reads the cells without changing the resident set.
+	 *  False when the block's cells did not read; the sea is there all the same. */
 	bool GatherTerrainCarveCells(uint32 LandblockWord, TArray<AcTerrainMeshRep::FTerrainCarveCell>& OutCells) const;
-	/** The rendered ground of a landblock (its terrain cut, AC-local cm), decoded once and shared by
-	 *  road paving and the ground-cover cutout. Null for an uncut block. Game thread. */
+	/** The rendered ground of a landblock (its terrain cut, AC-local cm), decoded once and cached.
+	 *  Null for an uncut block. Game thread. */
 	TSharedPtr<const FAcTerrainGroundCoverage> FindTerrainGround(uint32 LandblockWord);
+	/** The ground that what grows or lies on it may use: the rendered ground without the parts under a
+	 *  building floor standing just above them, where a plant would come up through the floor (#9369).
+	 *  Ground cover, regional scenery, road paving and the seasonal drifts follow it. Null where it is the
+	 *  whole block. */
+	TSharedPtr<const FAcTerrainGroundCoverage> FindOpenGround(uint32 LandblockWord);
 	/** Trace the mouse cursor (camera-center fallback) and log exact terrain heights and slope gates. */
 	void DebugInspectTerrainSlope();
 	/** Log every nominated thermal candidate per landblock and the live nearest pool (density review). */
@@ -534,6 +559,8 @@ public:
 	bool IsCurrentSurfaceWeather(const UMaterialInterface* Material) const;
 
 private:
+	// New private state that needs no GC rooting goes in FAcWorldStreamerState (AcWorldStreamerState.h), and a helper that needs
+	// no private member of this class there or in a .cpp: about 65 s to rebuild, against 151 s for an edit here (#9570).
 	static constexpr float DefaultObjectWeatherResponseStrength = 0.95f;
 	friend class UAcSurfaceWeatherService;
 	friend class UAcWaterOwnershipService;
@@ -545,6 +572,8 @@ private:
 	friend class FAcWorldStreamerSteadyStateTest;
 	friend class FAcWorldStreamerOriginRetirementTest;
 	friend class FAcWorldStreamerEnvCellRetirementTest;
+	friend class FAcWorldStreamerHeldDepartureTest;
+	friend class FAcNativeLogoutWorldSourceSyncTest;
 	friend class FAcWorldTeardownSkipsRedundantDestroyTest;
 	friend class FAcNativeParticleRoomAdmissionTest;
 	friend class FAcWorldStreamerInteriorAmbientTest;
@@ -555,11 +584,14 @@ private:
 	friend class FAcOlthoiWholeRoomLightTest;
 	friend class FAcStaticSnowBindingDeltaTest;
 	friend class FAcStaticSnowRestingFloorDeltaTest;
+	friend class FAcShoreSnowSiteTest;
 	friend class FAcWinterFinishCoverTest;
 	friend class FAcSmithExteriorTest;
 	friend class FAcCeilingArtTest;
 	friend class FAcFloatingTowerRoomRetryTest;
 	friend class FAcAuthoredSurfaceTierTest;
+	friend class FAcFindSceneActorsTest;
+	friend class FAcPlacedContentFestiveTest;
 	friend class FAcAuthoredSurfaceTierAsyncTest;
 	friend class FAcMirroredStaticWeatherTest;
 	friend class FAcSharedStaticWeatherTest;
@@ -632,6 +664,8 @@ private:
 	void PrefetchApproachingBlocks(const FAcWorldStreamerTickState& Tick);
 	void WarmPlacementBlocks(const TSet<uint32>& Approaching);
 	void PrefetchMissingTerrainControl(const FAcWorldStreamerTickState& Tick);
+	/** Spawning the block's terrain waits for no worker and prepares nothing itself. */
+	bool IsTerrainControlReady(uint32 LandblockWord) const;
 	// SpawnTerrainGenerated phases, called only from it in this order: the per-landblock splat MID, and the
 	// volcanic thermal-light nomination from the unpadded planes (AcWorldStreamerVolcanicGround.cpp).
 	void BindGeneratedTerrainSplatMaterial(uint32 LandblockWord, int32 LbX, int32 LbY, AActor* Actor,
@@ -647,6 +681,13 @@ private:
 	/** The block's clipped terrain triangles as landblock-local (x, y) metre pairs, three per
 	 *  triangle, straight from landblock_terrain_cut.bin. False for an uncut block or a bad entry. */
 	bool ReadTerrainCutPlan(uint32 LandblockWord, TArray<float>& OutMetres);
+	/** Cache a decoded ground as the most recently used one. */
+	void KeepTerrainGround(uint32 CacheKey, const TSharedPtr<const FAcTerrainGroundCoverage>& Ground);
+	/** The plan outlines (AC-local cm) of the block's floors standing just above its terrain (AcRaisedFloors).
+	 *  Reads the cells without changing the resident set. False when they did not read. */
+	bool GatherRaisedFloors(uint32 LandblockWord, TArray<TArray<FVector2D, TInlineAllocator<16>>>& OutFloors);
+	/** Drops the block's cached FindOpenGround: its rooms or buildings changed. */
+	void ForgetOpenGround(uint32 LandblockWord);
 	void RefreshVolcanicThermalLights(const FVector& PlayerUeLocation, bool bHavePlayerPose);
 	void RemoveVolcanicThermalLightCandidates(uint32 LandblockWord);
 	// Dungeon/interior EnvCell streaming (ADR 0003 P3): load the geometry map + per-cell manifest, and
@@ -727,6 +768,8 @@ private:
 	void InvalidateDatRooms();
 	void RestoreWorldDatEnvCells();
 	void ApplyWorldDatEnvCell(uint32 Id);
+	/** Puts the server's cell records over the block's exported ones, without changing the resident set. */
+	void OverlayWorldDatEnvCells(uint32 LandblockWord, TMap<uint32, FAcEnvCell>& InOutCells) const;
 	void SetWorldDatEnvCell(uint32 Id, TOptional<FAcEnvCell> Cell);
 	void RetireWorldDatEnvCellPresentation(uint32 Id);
 	const FString* FindWorldDatDirectory() const;
@@ -736,6 +779,8 @@ private:
 	 * whose building was removed is not there. Every SeenOutside room when the DATs cannot say.
 	 */
 	const TArray<uint16>& FindRoomsSeenFromOutside(uint32 LandblockWord);
+	/** The same for any of a block's SeenOutside rooms, resident or not: read from the DATs on every call. */
+	TArray<uint16> ReadRoomsSeenFromOutside(uint32 LandblockWord, TConstArrayView<uint16> SeenOutsideRooms) const;
 	static void CollectRoomsSeenFromOutside(TConstArrayView<uint16> SeenOutsideRooms,
 		const std::vector<AcCore::FDatBuilding>& Buildings, TArray<uint16>& OutRooms);
 	void ForgetRoomsSeenFromOutside(uint32 LandblockWord);
@@ -776,6 +821,17 @@ private:
 	bool RetireSceneryOutside(const TSet<uint32>& Desired, uint32 ImmediatePlayerLandblock = 0);
 	/** RetireStreamedActor, and its default-animated rigs give up their cache pins at once. */
 	void RetireActor(AActor& Actor);
+	/** Destroys retired actors for one slice, and at least one of them. */
+	void DrainRetirement(bool bProfile);
+	/** The character scene's last picture covers the world until portal space does (#9476). */
+	bool IsUnderSceneCover() const;
+	/** Nothing of the world can be seen, so what departs waits for DrainRetirement's slice. */
+	bool IsWorldCovered() const;
+	/** Destroys everything that is still retiring now (bridge loss and shutdown). */
+	void FlushRetirement();
+	/** What a tick that spawned something leaves for the next one that does not: destroying retired actors, and paving
+	 *  roads too far away to show their stones. */
+	void RunDeferrableWork(FAcWorldStreamerTickState& Tick, bool bHolding);
 	void TickEnvCellSystem(FAcWorldStreamerTickState& Tick);
 	bool RetireEnvCellsOutside(const TSet<uint32>& Desired, uint32 PlayerLandblock, double DeadlineSeconds);
 	// Paving state is private; terrain actor ownership and road-presence input stay here.
@@ -785,7 +841,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAcWinterSpindrift> WinterSpindrift = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcSeasonDrifts> SeasonDrifts = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcRoadPavingStreamer> RoadPaving = nullptr;
-	void TickRoadPaving(bool bHavePlayerLandblock, uint32 PlayerLandblock, bool bIndoors);
+	void TickRoadPaving(bool bHavePlayerLandblock, uint32 PlayerLandblock, bool bIndoors, bool bDeferUnseen);
 	bool GetTerrainGridPositions(uint32 Word, TArray<FVector>& OutGrid) const;
 	class UMaterialInstanceDynamic* FindTerrainSplatMid(uint32 Word) const;
 
@@ -793,7 +849,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAcHoltburgDetailStreamer> HoltburgDetail = nullptr;
 	/** Winter's lying snow slabs on outdoor placements' tops (#7940). */
 	UPROPERTY(Transient) TObjectPtr<UAcWinterRoofSnow> WinterRoofSnow = nullptr;
-	/** The generated dressing that finishes over later ticks: Holtburg building detail, then winter roof snow. */
+	/** The generated dressing that finishes over later ticks: Holtburg building detail, generated dungeon pieces, then winter roof snow. */
 	void TickPlacementDressing(const FVector& PlayerLocation);
 	// World-owned, source-local fits survive placement stream-out without retaining actors; SandEntranceFit is one a worker fits (#8623).
 	UPROPERTY(Transient) TObjectPtr<class UStaticMesh> SandEntranceDressing = nullptr;
@@ -889,7 +945,8 @@ private:
 	const FAcWorldStreamerState& State() const { return *StreamerState; }
 	void GetTerrainControlDimensions(int32& OutResolution, int32& OutBytesPerTexel) const;
 
-	static constexpr int32 TerrainGroundCacheEntries = 64;
+	/** Room for a dressing window's rendered and open grounds. */
+	static constexpr int32 TerrainGroundCacheEntries = 192;
 
 	/** Read one landblock's control planes (idx then wt, resolution^2 * bytes-per-texel
 	 *  bytes each) from the world control blob, expanding v3 uniform records to full planes. Returns
@@ -947,7 +1004,6 @@ private:
 	void LoadTownWear();
 	void BindTownWear(UMaterialInstanceDynamic* Material, uint32 Word);
 	void PruneTownWear(const TSet<uint32>& KeepWords);
-	float SpringAridityBlock(int32 BlockX, int32 BlockY) const; // #8111: one block's value, cached in SpringAridityBlocks.
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInterface> VolcanicPillarMaterial;
 	UPROPERTY(Transient)
@@ -959,7 +1015,11 @@ private:
 	{
 		return (static_cast<uint64>(LandblockWord) << 32) | PlacementId;
 	}
-	void BindStaticSurfaceSnow(UMeshComponent* Mesh, uint32 LandblockWord, uint32 PlacementId);
+	void BindStaticSurfaceSnow(UMeshComponent* Mesh, uint32 LandblockWord, uint32 PlacementId,
+		const TOptional<FAcShoreSnowSite>& ShoreSite = {});
+	/** The nearest land to a posed structure whose top clears the water under it (#9285). Unset over land, below the
+	 *  water, for plants and rocks that belong in the water, and with no land within a landblock's width. */
+	TOptional<FAcShoreSnowSite> FindShoreSnowSite(const UStaticMeshComponent& Mesh, uint32 ModelId) const;
 	/** Put a per-placement snow MID on each of Mesh's slots (bWrappedOnly: those wearing a weather wrapper) and add
 	 *  it to Binding. */
 	void AddStaticSnowMaterials(UMeshComponent& Mesh, FAcStaticSnowBinding& Binding, bool bWrappedOnly = false);

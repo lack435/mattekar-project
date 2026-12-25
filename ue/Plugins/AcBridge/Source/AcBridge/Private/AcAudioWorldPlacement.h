@@ -56,3 +56,11 @@ inline FAcWorldSoundPlacement ResolveAcWorldSoundPlacement(uint32 ObjectId, uint
 	}
 	return {};
 }
+
+/** Whether a sound with no placement should wait for the next frame. The native worker keeps receiving after this
+ *  tick's copy of its state, so the ring can hold the sound of an object that copy does not (#9457). A sound the
+ *  frame already covers has lost its emitter. */
+inline bool IsAcSoundNewerThanFrame(uint64 SoundFrameIndex, const FAcCoherentPresentationFrameV1& Frame)
+{
+	return Frame.bNativeSource && SoundFrameIndex > Frame.SourceFrameIndex;
+}

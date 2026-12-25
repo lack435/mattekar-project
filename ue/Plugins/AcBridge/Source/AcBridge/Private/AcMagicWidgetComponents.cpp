@@ -15,6 +15,7 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Kit/AcUiButton.h"
+#include "Kit/AcUiConfirmation.h"
 #include "Kit/AcUiDropdown.h"
 #include "Kit/AcUiHeadedList.h"
 #include "Kit/AcUiKitStyle.h"
@@ -109,7 +110,10 @@ UWidget* UAcMagicWidget::BuildComponentsPage()
 	ComponentApply->SetLabel(NSLOCTEXT("MattekarMagic", "ComponentApply", "Set Amount"));
 	ComponentApply->OnClicked.AddUniqueDynamic(this, &UAcMagicWidget::HandleComponentApply);
 	EditRow->AddChildToHorizontalBox(ComponentApply);
-	if (UVerticalBoxSlot* EditSlot = Page->AddChildToVerticalBox(EditRow))
+	ComponentPrompt = Tree.ConstructWidget<UAcUiConfirmation>(UAcUiConfirmation::StaticClass(), TEXT("MagicComponentPrompt"));
+	ComponentPrompt->OnPayloadConfirmed().AddUObject(this, &UAcMagicWidget::HandleComponentPromptConfirmed);
+	ComponentPrompt->SetContent(EditRow);
+	if (UVerticalBoxSlot* EditSlot = Page->AddChildToVerticalBox(ComponentPrompt))
 	{
 		EditSlot->SetPadding(FMargin(0.0f, GAcComponentControlGap, 0.0f, 0.0f));
 	}
@@ -319,12 +323,17 @@ void UAcMagicWidget::HandleComponentApply()
 	FString Text = ComponentLevel->GetText().ToString();
 	Text.ReplaceInline(TEXT(","), TEXT(""));
 	int64 Level = 0;
-	if (!LexTryParseString(Level, *Text) || Level < 0 || Level > 5000)
+	if (!LexTryParseString(Level, *Text) || Level < 0 || Level > MaxComponentLevel)
 	{
 		ComponentLevel->SetError(NSLOCTEXT("MattekarMagic", "ComponentRange", "Enter an amount from 0 to 5,000."));
 		return;
 	}
-	if (Domain && Domain->SetNativeComponentLevel(SelectedComponent, static_cast<int32>(Level)))
+	SetComponentLevel(SelectedComponent, static_cast<int32>(Level));
+}
+
+void UAcMagicWidget::SetComponentLevel(uint32 Id, int32 Level)
+{
+	if (Domain && Domain->SetNativeComponentLevel(Id, Level))
 	{
 		ComponentLevel->SetError(FText::GetEmpty());
 		ComponentLevel->SetText(FText::AsNumber(Level));

@@ -1,0 +1,181 @@
+#pragma once
+
+#include "AcCharacterLookDomain.h"
+#include "AcCharacterSceneGestures.h"
+#include "UObject/Object.h"
+#include "AcCharacterSceneFigure.generated.h"
+
+class AActor;
+class UDecalComponent;
+class UMaterialInterface;
+class UAcBridgeSubsystem;
+class UWorld;
+
+/** How a figure is shown, beyond its look. */
+struct FAcCharacterSceneStance
+{
+	/** Nobody known: lit from behind only. */
+	bool bShadowed = false;
+	/** Turned and lit the other way round, for a bow: carried in the left hand, it would hang across the view. */
+	bool bMirrored = false;
+};
+
+/** A dressed body with what it holds. */
+USTRUCT()
+struct FAcCharacterSceneBody
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Transient)
+	TObjectPtr<AActor> Actor;
+	/** By FAcComposedLook::Held's index; null while an item's model still loads. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<AActor>> Held;
+	TArray<bool> HeldDressed;
+	bool bDressed = false;
+	bool bEmittersPending = true;
+	/** All it wears can be drawn; until then, since when it has only waited for that. */
+	bool bDrawable = false;
+	double DrawableSeconds = 0.0;
+	double NextEmitterSeconds = 0.0;
+	/** The soft dark under the body and under each foot, where the ground is too shaded to take a shadow. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UDecalComponent>> Shadows;
+	/** Mesh bones of the head and what rides it; empty for a body whose head is not where a person's is. */
+	TArray<int32> HeadBones;
+	float HeadYaw = 0.0f;
+};
+
+/** What a body that stood was made of. */
+USTRUCT()
+struct FAcCharacterSceneBodyAssets
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UObject>> Assets;
+};
+
+/** A body dressed before it is asked for, or one that stood and may be asked for again; out of sight. */
+USTRUCT()
+struct FAcCharacterSceneReadyBody
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Transient)
+	FAcCharacterSceneBody Body;
+	FAcComposedLook Look;
+	/** The character it is. */
+	int64 Key = 0;
+	bool bWhole = false;
+};
+
+/**
+ * The character standing in a character scene (#9476): the body and held items of a look, in the main view and lit by
+ * the scene. A new look is dressed out of sight until whole and stands when the scene says so (TakeNext), so a switch
+ * never shows a bare body, an empty spot or a figure in another's town. A body that only changes its dress then takes
+ * it where it stands, its clip running on; any other gives way to the new one, which goes on from its pose. The
+ * character screens place and turn it.
+ */
+UCLASS()
+class UAcCharacterSceneFigure final : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	/** The look to stand here next; unset for nobody. Key names the character it is, whose body is then kept for the next
+	 *  time (KeepReady); 0 for one that is seen once. */
+	void SetLook(TOptional<FAcComposedLook> InLook, const FAcCharacterSceneStance& InStance = FAcCharacterSceneStance(),
+		int64 Key = 0);
+	/** Key's body stands here, is on its way, or is ready or being made so. */
+	bool Holds(int64 Key) const;
+	/** Dresses Key's body out of sight, a little a frame while nothing else is on its way. */
+	void MakeReady(int64 Key, FAcComposedLook InLook);
+	/** A body is being made ready. */
+	bool IsMakingReady() const;
+	/** The bodies to keep out of sight; every other one goes. */
+	void KeepReady(TConstArrayView<int64> Keys);
+	/** The looks have changed: no body dressed so far is any character's now, but for the one shown if it is to be kept. */
+	void ForgetReady(bool bKeepShown = false);
+	/** The stance of the figure standing now. */
+	const FAcCharacterSceneStance& GetStance() const { return ShownStance; }
+	/** What the one standing wears; null while nobody stands. */
+	const FAcComposedLook* GetShownLook() const { return ShownLook.GetPtrOrNull(); }
+	/** Once a frame, with the feet's place and facing and the camera the figure looks toward; bMayMove lets it do more
+	 *  than stand, bTakeNow has the next look stand as soon as it is dressed. */
+	void Update(UWorld& World, UAcBridgeSubsystem& Subsystem, const FTransform& Place, const FVector& Eye, bool bMayMove,
+		bool bTakeNow);
+	/** The figure was just chosen: it nods once it stands. */
+	void Greet() { Gestures.Greet(); }
+	void TryGesture(uint32 Command) { Gestures.Try(Command); }
+	/** The look set last is the one standing. */
+	bool IsWhole() const { return !bChanging; }
+	/** The look set last is dressed, whether it stands yet or not. */
+	bool IsNextWhole() const { return bChanging ? bNextWhole : !bRestoring; }
+	/** The look set last takes the place of the one standing, if it is dressed. */
+	void TakeNext(UAcBridgeSubsystem& Subsystem);
+	/** The one standing leaves; whoever was asked for comes once dressed. */
+	void Leave();
+	/** Somebody stands here. */
+	bool IsShown() const { return Shown.Actor != nullptr; }
+	void Turn(float DeltaDegrees);
+	/** The next one stands facing as the scene places it, however far the one standing is turned. */
+	void ResetTurn() { bTurnBack = true; }
+	float GetTurn() const { return YawDegrees; }
+	/** Nobody stands here, from now until SetLook. */
+	void Clear();
+
+private:
+	/** Brings Body, out of sight, closer to all of the look Of; true once it is. */
+	bool Dress(UWorld& World, UAcBridgeSubsystem& Subsystem, const FTransform& Place, const FAcComposedLook& Of,
+		FAcCharacterSceneBody& Body);
+	/** Shown is whole: it comes into view. */
+	void Reveal(UAcBridgeSubsystem& Subsystem);
+	/** Puts the look on the body standing, once Next has shown that all of it is loaded; false: it needs another body. */
+	bool RedressShown(UAcBridgeSubsystem& Subsystem);
+	/** To stands as From does: as far through the idle, the head turned as far. */
+	static void TakePose(const FAcCharacterSceneBody& From, FAcCharacterSceneBody& To);
+	void AttachEffects(UAcBridgeSubsystem& Subsystem, FAcCharacterSceneBody& Body, uint32 SetupId);
+	void LookTowards(FAcCharacterSceneBody& Body, const FVector& Eye, float DeltaSeconds) const;
+	void GroundShadows(FAcCharacterSceneBody& Body);
+	static void Destroy(FAcCharacterSceneBody& Body);
+	/** Everything Body is made of is lit and seen as the figure. */
+	static void Present(const FAcCharacterSceneBody& Body);
+	static void SetHidden(const FAcCharacterSceneBody& Body, bool bHidden);
+	/** Out of sight with Body: kept ready when it is a character's and whole, else gone. */
+	void PutAway(FAcCharacterSceneBody& Body, int64& Key, const TOptional<FAcComposedLook>& Of, bool bWhole);
+	/** Holds on to what Body is made of, so the player finds it at once when they come back to it. */
+	void KeepAssets(const FAcCharacterSceneBody& Body);
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> ShadowMaterial;
+
+	UPROPERTY(Transient)
+	FAcCharacterSceneBody Shown;
+	UPROPERTY(Transient)
+	FAcCharacterSceneBody Next;
+	/** Newest last. */
+	UPROPERTY(Transient)
+	TArray<FAcCharacterSceneReadyBody> Ready;
+	/** Who Shown and Next are; 0 for no character. */
+	int64 ShownKey = 0;
+	int64 NextKey = 0;
+	/** The last few bodies that stood, newest last. */
+	UPROPERTY(Transient)
+	TArray<FAcCharacterSceneBodyAssets> Kept;
+	TOptional<FAcComposedLook> Look;
+	FAcCharacterSceneStance Stance;
+	FAcCharacterSceneStance ShownStance;
+	/** The look Shown wears. */
+	TOptional<FAcComposedLook> ShownLook;
+	FAcCharacterSceneGestures Gestures;
+	float YawDegrees = 0.0f;
+	bool bChanging = false;
+	/** Next is all there, out of sight. */
+	bool bNextWhole = false;
+	bool bTurnBack = false;
+	/** Shown lost its mesh and is being dressed anew. */
+	bool bRestoring = false;
+	/** The shown body has not drawn a frame yet. */
+	bool bNewBody = false;
+};

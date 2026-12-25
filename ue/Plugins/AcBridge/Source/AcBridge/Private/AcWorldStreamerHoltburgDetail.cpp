@@ -8,6 +8,8 @@
 // ============================================================================
 
 #include "AcWorldStreamer.h"
+#include "AcPlacedContent.h"
+#include "AcWorldStreamerHelpers.h"
 #include "AcWorldStreamerState.h"
 #include "AcSurfaceWeatherService.h"
 #include "AcWorldSet.h"
@@ -368,15 +370,81 @@ bool UAcWorldStreamer::CanDressSharedRoom(uint32 ShapeKey)
 	return CanDressSharedBuilding(AcRetailBuildingShells::RoomEnvironment(ShapeKey));
 }
 
-bool UAcHoltburgDetailStreamer::Request(UAcWorldStreamer& Streamer, UStaticMeshComponent& Source,
-	uint32 ModelId, uint32 Landblock)
+bool UAcHoltburgDetailStreamer::HasWholeReplacement(const UStaticMeshComponent& Source, uint32 ModelId)
 {
 	// The saved global replacement already contains its complete shell and trim.
-	if (ModelId == AcShoSmith::ExteriorId || Source.ComponentHasTag(TEXT("ShoSmithCorner")) || AcGharundimTent::IsExterior(ModelId) || ModelId == AcGharundimBazaar::ExteriorId || AcCragstoneStructures::IsExterior(ModelId) || ModelId == AcTowerHouse::ExteriorId || ModelId == AcTraderShack::ExteriorId ||
+	return ModelId == AcShoSmith::ExteriorId || Source.ComponentHasTag(TEXT("ShoSmithCorner")) || AcGharundimTent::IsExterior(ModelId) || ModelId == AcGharundimBazaar::ExteriorId || AcCragstoneStructures::IsExterior(ModelId) || ModelId == AcTowerHouse::ExteriorId || ModelId == AcTraderShack::ExteriorId ||
 		ModelId == AcDryreachCottage::ExteriorId || ModelId == AcLogCottage::ExteriorId ||
 		ModelId == AcCanvasPavilion::ExteriorId || ModelId == AcCanvasPavilion::WeddingExteriorId || AcArcanum::IsExterior(ModelId) ||
 		AcSharedFortifications::IsSupported(ModelId) || AcRiverBridge::IsSupported(ModelId) ||
-		AcCastleFortifications::IsSupported(ModelId))
+		AcCastleFortifications::IsSupported(ModelId);
+}
+
+void UAcHoltburgDetailStreamer::CountPlaced(UAcWorldStreamer& Streamer, const UStaticMeshComponent& Source, uint32 ModelId,
+	FAcPlacedContentCount& OutCount) const
+{
+	const UStaticMesh* Shell = Source.GetStaticMesh();
+	if (!Shell || !AcRetailBuildingShells::IsSharedBuilding(ModelId) || HasWholeReplacement(Source, ModelId))
+	{
+		return;
+	}
+	const FAcHoltburgDetailCacheEntry* Cached = HoltburgDetailCache.Find(ModelId);
+	const AcHoltburgBuildings::FDetail* Detail = Cached && Cached->Shell.Get() == Shell ? Cached->Detail.Get() : nullptr;
+	const AActor* Owner = Source.GetOwner();
+	if (Source.ComponentHasTag(TEXT("HoltburgBuildingShell")))
+	{
+		OutCount.AddStanding();
+	}
+	else if (!Streamer.Assets || Streamer.Assets->GetRequestedWorldArtTerrainRendition() != 2)
+	{
+		OutCount.AddLeftOut(TEXT("World Art is not Remastered"));
+	}
+	else if (!Owner || Owner->IsHidden())
+	{
+		OutCount.AddLeftOut(TEXT("not shown here"));
+	}
+	else if (!Streamer.CanDressSharedBuilding(ModelId))
+	{
+		OutCount.AddLeftOut(TEXT("the server's own building"));
+	}
+	else if (!AcHoltburgBuildings::IsLargeEnough(*Shell) ||
+		(Detail && !Detail->SkipReason.IsEmpty() && !Detail->bSkipIsWarning))
+	{
+		OutCount.AddLeftOut(TEXT("no detail to add"));
+	}
+	else
+	{
+		OutCount.AddMissing([Shell, Detail, ModelId]()
+		{
+			const FString Reason = !Shell->bAllowCPUAccess ? FString(TEXT("its mesh cannot be read"))
+				: Detail && !Detail->SkipReason.IsEmpty() ? Detail->SkipReason : FString(TEXT("its detail is not built"));
+			return FString::Printf(TEXT("building 0x%08X (%s): %s"), ModelId, *Shell->GetName(), *Reason);
+		});
+	}
+}
+
+void UAcWorldStreamer::CountBuildingDetails(uint32 LandblockWord, FAcPlacedContentCount& OutCount)
+{
+	const TArray<TWeakObjectPtr<AActor>>* Actors = State().SceneActors.Find(LandblockWord);
+	if (!Actors || !HoltburgDetail)
+	{
+		return;
+	}
+	for (const TWeakObjectPtr<AActor>& Weak : *Actors)
+	{
+		const AActor* Actor = Weak.Get();
+		const UStaticMeshComponent* Source = Actor ? Cast<UStaticMeshComponent>(Actor->GetRootComponent()) : nullptr;
+		if (const uint32 ModelId = Source ? AcWorldStreamerPrivate::FindSourceModel(*Source) : 0)
+		{
+			HoltburgDetail->CountPlaced(*this, *Source, ModelId, OutCount);
+		}
+	}
+}
+
+bool UAcHoltburgDetailStreamer::Request(UAcWorldStreamer& Streamer, UStaticMeshComponent& Source,
+	uint32 ModelId, uint32 Landblock)
+{
+	if (HasWholeReplacement(Source, ModelId))
 	{
 		return false;
 	}

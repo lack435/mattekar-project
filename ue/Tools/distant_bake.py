@@ -11,6 +11,7 @@ import authored_roof_weather as weather
 from gharundim_bazaar_materials import expression
 from import_cottage_props import promote, save
 from material_graph_edit import batch, quiet
+from winter_cap_graph import compose_winter_cap
 
 
 def texture(source, root, name, channel):
@@ -36,7 +37,7 @@ def texture(source, root, name, channel):
     return asset
 
 
-def material(source, root, name, response=weather.STONE):
+def material(source, root, name, response=weather.STONE, winter_cap=None):
     editing = unreal.MaterialEditingLibrary
     prop = unreal.MaterialProperty
     textures = {channel: texture(source, root, name, channel) for channel in ('base', 'normal', 'mrs', 'ao')}
@@ -63,6 +64,8 @@ def material(source, root, name, response=weather.STONE):
         weather.compose_exterior(candidate, {'response': response})
     if compiled.errors:
         raise RuntimeError(name + ': ' + str(compiled.errors))
+    if winter_cap:
+        compose_winter_cap(candidate, winter_cap)
     return promote(candidate, root + 'M_' + name)
 
 

@@ -375,6 +375,7 @@ bool AcWaterBuild::BuildPlanes(const FTerrain& Terrain, const FAcWaterTerrainOwn
 		const double TexelXcm = Width / N;
 		const double TexelYcm = Height / N;
 		TypeWeight.SetNumUninitialized(static_cast<int64>(PaddedSide) * PaddedSide);
+		const TArray<bool> RuntimeSea = BuildRuntimeSeaTexels(Terrain.View(), Binding);
 		for (int32 Row = 0; Row < PaddedSide; ++Row)
 		{
 			const double Ycm = static_cast<double>(Binding.MinimumYcm) + (Row - G + 0.5) * TexelYcm;
@@ -383,6 +384,8 @@ bool AcWaterBuild::BuildPlanes(const FTerrain& Terrain, const FAcWaterTerrainOwn
 				const double Xcm = static_cast<double>(Binding.MinimumXcm) + (Col - G + 0.5) * TexelXcm;
 				float LandW = 1.0f;
 				float TypeW = 0.0f;
+				// The sea's cells keep the dilated weight, or their dry texels would freeze a frost ribbon (#8445).
+				if (RuntimeSea[Row * PaddedSide + Col]) { continue; }
 				SampleTerrainDerivedWater(Terrain.View(), Xcm, Ycm, LandW, TypeW);
 				// Dry ACWM texels carry the fresh default so a river bank cannot seed surf.
 				const uint8 Quantized = (LandW < 0.999f)
@@ -507,8 +510,8 @@ bool AcWaterBuild::BuildPaddedPlanes(const FTerrainView& Terrain,
 	const int32 LbY = static_cast<int32>(Binding.BoundLandblock & 0xffu);
 	// Issue #1164: which of the 3x3 blocks around the bound block fall back to their
 	// terrain-derived planes (no ACWM region, record carries water). The centre block does so
-	// exactly when the binding itself is terrain-derived; an ACWM centre keeps its ACWM planes
-	// even where its own record carries sea texels (the offline region is the one owner there).
+	// exactly when the binding itself is terrain-derived. An ACWM block keeps its ACWM planes
+	// except in its runtime-sea cells (#8572), which are derived like the sea blocks beside it.
 	bool bDerived[3][3] = {};
 	bDerived[1][1] = Binding.bTerrainDerived;
 	TArray<uint8> NbCoverage;
@@ -557,7 +560,8 @@ bool AcWaterBuild::BuildPaddedPlanes(const FTerrainView& Terrain,
 	// transform to the nearest land texel (coverage < 128, ACWM or derived alike -- a 0x10 channel
 	// beside sea is water, not shore) over the same 800 cm range the ACWM reader quantizes to, so a
 	// derived edge fades and foams like an offline one.
-	bool bAnyDerived = false;
+	const TArray<bool> RuntimeSea = BuildRuntimeSeaTexels(Terrain, Binding);
+	bool bAnyDerived = RuntimeSea.Contains(true);
 	for (int32 By = 0; By < 3 && !bAnyDerived; ++By)
 	{
 		for (int32 Bx = 0; Bx < 3 && !bAnyDerived; ++Bx)
@@ -582,7 +586,7 @@ bool AcWaterBuild::BuildPaddedPlanes(const FTerrainView& Terrain,
 		for (int32 Col = 0; Col < M; ++Col)
 		{
 			const int32 Bx = Col < G ? 0 : (Col < G + N ? 1 : 2);
-			if (!bDerived[By][Bx])
+			if (!bDerived[By][Bx] && !RuntimeSea[Row * M + Col])
 			{
 				continue;
 			}

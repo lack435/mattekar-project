@@ -4,6 +4,7 @@
 #include "AcWaterDomain.h"
 #include "AcWaterBuild.h"
 #include "AcWaterDomainInternal.h"
+#include "AcWaterDomainTestHelpers.h"
 #include "AcWaterTerrainGrid.h"
 #include "AcSeaSurfaceMesh.h"
 #include "AcWorldStreamer.h"
@@ -14,9 +15,6 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
 #include "HAL/IConsoleManager.h"
-#include "HAL/PlatformProcess.h"
-#include "HAL/PlatformTime.h"
-#include "Async/TaskGraphInterfaces.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -52,19 +50,6 @@ namespace
 		Resolution.Family = EMattekarRenditionFamily::Water;
 		Resolution.EffectiveRendition = EMattekarRenditionChoiceV1::Restored;
 		return Resolution;
-	}
-
-	bool PumpDerivedUntilDedicated(UAcWaterDomain& Domain, uint32 Landblock, double TimeoutSeconds)
-	{
-		const double Deadline = FPlatformTime::Seconds() + TimeoutSeconds;
-		while (FPlatformTime::Seconds() < Deadline)
-		{
-			Domain.PumpStagingForTesting();
-			if (Domain.HasDedicatedLandblock(Landblock)) { return true; }
-			FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
-			FPlatformProcess::SleepNoStats(0.001f);
-		}
-		return false;
 	}
 
 	AActor* SpawnDerivedWaterTerrainActorForTesting(UWorld* World, UMaterialInterface* TerrainMaterial)
@@ -294,9 +279,9 @@ bool FAcWaterTerrainDerivedSeaSurfaceTest::RunTest(const FString&)
 	}
 	Domain->SetResidentLandblocksForTesting(TSet<uint32>{SeaA, SeaB});
 	TestTrue(TEXT("deep-sea block commits a terrain-derived dedicated surface"),
-		PumpDerivedUntilDedicated(*Domain, SeaA, 5.0));
+		AcWaterDomainTestsPrivate::PumpUntilDedicated(*Domain, SeaA));
 	TestTrue(TEXT("mixed block commits a terrain-derived dedicated surface"),
-		PumpDerivedUntilDedicated(*Domain, SeaB, 5.0));
+		AcWaterDomainTestsPrivate::PumpUntilDedicated(*Domain, SeaB));
 	float FloatingHeight = -1.0f;
 	TestTrue(TEXT("the shallow side admits small floating details"),
 		Domain->TryGetFlatWaterHeight(SeaB, FVector2D(BX + 6.5 * 2400.0, -BY - 4.5 * 2400.0), FloatingHeight));
@@ -427,7 +412,7 @@ bool FAcWaterTerrainDerivedSeaSurfaceTest::RunTest(const FString&)
 	SurfaceResponse->UnregisterWaterRainRoute(Probe);
 	Domain->SetResidentLandblocksForTesting(TSet<uint32>{SeaA, SeaB});
 	TestTrue(TEXT("the same derived region commits again after WorldGone"),
-		PumpDerivedUntilDedicated(*Domain, SeaA, 5.0));
+		AcWaterDomainTestsPrivate::PumpUntilDedicated(*Domain, SeaA));
 
 	Domain->ClearResolvedCandidateForTesting();
 	TestFalse(TEXT("inverse releases the derived owner"), Domain->HasDedicatedLandblock(SeaA));

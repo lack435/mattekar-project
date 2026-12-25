@@ -6,6 +6,7 @@
 #include "AcNativeCombat.h"
 #include "AcNativeDecalChannel.h"
 #include "AcNativeSessionWorker.h"
+#include "AcNativeRynthLink.h"
 #include "AcNativeWeenieErrorText.h"
 #include "Containers/StringConv.h"
 #include "Logging/LogMacros.h"
@@ -13,6 +14,8 @@
 #include "Math/Vector.h"
 #include "Math/Vector2D.h"
 #include "Misc/ScopeLock.h"
+
+#include <utility>
 
 THIRD_PARTY_INCLUDES_START
 #include "inventory_player_traits_policy.h"
@@ -216,7 +219,9 @@ FAcNativeInventoryCompletion AcMatchNativeInventoryResponse(const AcCore::FInbou
 	if (Event->Type == EInventoryEventType::InventoryFailure)
 	{
 		const auto& Failure = std::get<AcCore::FInventoryError>(Event->Payload);
-		if (Failure.ItemId == ItemId || Failure.ItemId == 0)
+		// ACE names the stack merged into when that one is the reason.
+		const AcCore::FStackMerge* Merge = std::get_if<AcCore::FStackMerge>(&Pending.Payload);
+		if (Failure.ItemId == ItemId || Failure.ItemId == 0 || (Merge && Failure.ItemId == Merge->DestinationId))
 		{
 			return {true, Failure.ErrorCode, true};
 		}
@@ -561,6 +566,14 @@ EAcNativeGameplayResult FAcNativeSessionWorker::RequestInventory(const AcCore::F
 void FAcNativeSessionWorker::ExpireInventory(double Now)
 {
 	ExpirePluginRefusals(Now);
+	if (RynthUseDeadline && Now >= RynthUseDeadline)
+	{
+		// The server never ended Rynth's use. One that still comes is passed on as any server message is: it names no
+		// use, so holding it back could cost a later use its only end.
+		RynthUseDeadline = 0.0;
+		bRynthAwaitsUseDone = true;
+		FinishRynthUse();
+	}
 	if (PendingInventory.Type == AcCore::EInventoryActionType::None || Now < InventoryDeadline)
 	{
 		return;
@@ -721,6 +734,42 @@ void FAcNativeSessionWorker::FinishInventory(uint32 ResultState, uint32 ResultEr
 	}
 }
 
+// Retail's InventoryFailure handler prints the code's own sentence after the item's line, for any item
+// (re/offsets/chat.md, "InventoryServerSaveFailed"). The seven codes it leaves out come with an explanation of their own.
+void FAcNativeSessionWorker::ObserveInventoryRefusal(const AcCore::FInboundMessage& Message)
+{
+	const auto* Event = std::get_if<AcCore::FInventoryEvent>(&Message.Payload);
+	const auto* Failure = Event && Event->Type == AcCore::EInventoryEventType::InventoryFailure &&
+		Event->Envelope.ObjectId == PlayerId ? std::get_if<AcCore::FInventoryError>(&Event->Payload) : nullptr;
+	if (!Failure)
+	{
+		return;
+	}
+	switch (Failure->ErrorCode)
+	{
+	case 0x001E:
+	case 0x002B:
+	case 0x03EF:
+	case 0x043E:
+	case 0x046A:
+	case 0x04CE:
+	case 0x04CF:
+		return;
+	default:
+		break;
+	}
+	FAcNativeGameplayText Notice;
+	if (AcFormatNativeWeenieError(Failure->ErrorCode, {}, Notice.Text, Notice.ChatType) && !Notice.Text.IsEmpty())
+	{
+		Notice.bScreen = Notice.ChatType == 0x1A;
+		FScopeLock Lock(&UpdateMutex);
+		if (!bCloseRequested.load())
+		{
+			AppendUiEvent({MoveTemp(Notice)});
+		}
+	}
+}
+
 void FAcNativeSessionWorker::ObserveInventory(const AcCore::FInboundMessage& Message)
 {
 	using AcCore::EInventoryEventType;
@@ -729,6 +778,7 @@ void FAcNativeSessionWorker::ObserveInventory(const AcCore::FInboundMessage& Mes
 	const bool bUseDone = Event && Event->Type == EInventoryEventType::UseDone && Event->Envelope.ObjectId == PlayerId;
 	if (bUseDone)
 	{
+		RynthUseDeadline = 0.0; // Rynth got this one too.
 		// UseDone is uncorrelated: with an item action also waiting, this one may be the item's.
 		if (CastAwaitingDone && PendingInventory.Type == AcCore::EInventoryActionType::None && !bUseDoneUncertain)
 		{
@@ -849,14 +899,18 @@ void FAcNativeSessionWorker::ResumeInventoryWield(double Now)
 		return;
 	}
 	const AcCore::FInventoryIntent Intent = *PendingInventoryWield;
+	FString Reason;
 	{
 		FScopeLock Lock(&UpdateMutex);
 		PendingInventory = AcCore::PlanInventoryAction(WorldState, Intent, ExternalContainer.GetOpenId(), &Salvage);
+		// The packs can fill up between the two stows of a two-handed swap: say so.
+		Reason = PendingInventory.Refusal == AcCore::EInventoryRefusal::ContainerFull
+			? AcNativeInventoryRefusalText(PendingInventory, WorldState, Intent.ItemId)
+			: FString(TEXT("The equipment changed before the new item could be wielded."));
 	}
 	if (PendingInventory.Refusal != AcCore::EInventoryRefusal::None || Combat.IsAttacking())
 	{
-		FinishInventory(AC_INVENTORY_OPERATION_FAILED, AC_INVENTORY_ERROR_NATIVE_REJECTED, 0,
-			TEXT("The equipment changed before the new item could be wielded."));
+		FinishInventory(AC_INVENTORY_OPERATION_FAILED, AC_INVENTORY_ERROR_NATIVE_REJECTED, 0, *Reason);
 		return;
 	}
 	uint32 ItemId = Intent.ItemId;
@@ -994,7 +1048,23 @@ void FAcNativeSessionWorker::SendInventory(const FAcNativeInventoryCommand& Comm
 	const bool bUse = Intent.Kind == AcCore::EInventoryIntent::Use || Intent.Kind == AcCore::EInventoryIntent::UseOnTarget ||
 		bEndowment;
 	const bool bPaced = bUse && Now < LastItemUse + ItemUseInterval;
-	if (bPaced && !Combat.IsAttacking() && !bUseDoneUncertain && !RynthSend.bActive && Intent.ItemId != LastItemUseId)
+	// Retail's attack check is in ItemHolder::UseObject, which RynthCore's use on a target does not go through: it calls
+	// Event_UseWithTargetEvent (0x6AD3E0) itself, so its kit goes out during a swing (#9623).
+	const bool bAttacking = Combat.IsAttacking() &&
+		!(RynthSend.bActive && Intent.Kind == AcCore::EInventoryIntent::UseOnTarget);
+	const double AttackHoldDeadline = std::exchange(AttackUseHoldDeadline, 0.0);
+	if (bAttacking && !AttackHoldDeadline && !RynthSend.bActive && !bUseDoneUncertain && IsCarriedItemUse(Intent))
+	{
+		// Retail refuses it until the server ends the swing or shot, and takes it before the next one starts. With a
+		// repeating attack that gap is about a second, so the use waits for it instead of being lost (#9623).
+		LogUseWhileAttacking(TEXT("held"), Intent.ItemId, Now);
+		AttackUseHoldDeadline = Now + AttackUseHoldSeconds;
+		DeferredItemUse = Command;
+		DeferredItemUseTicket = std::exchange(DecalInventoryTicket, 0);
+		PendingInventoryRequestId = 0;
+		return;
+	}
+	if (bPaced && !bAttacking && !bUseDoneUncertain && !RynthSend.bActive && Intent.ItemId != LastItemUseId)
 	{
 		// Retail's ItemHolder::UseObject (0x5898B0) drops a use inside 0.2 s of the last one, but a plugin is told it
 		// went (#5643) and waits for a reply that never comes (#8878). Send a use of another object once the interval
@@ -1006,10 +1076,14 @@ void FAcNativeSessionWorker::SendInventory(const FAcNativeInventoryCommand& Comm
 		bPendingExternalClose = false;
 		return;
 	}
-	if (Combat.IsAttacking() || (bUse && (bUseDoneUncertain || bPaced)))
+	if (bAttacking || (bUse && (bUseDoneUncertain || bPaced)))
 	{
-		const TCHAR* Reason = Combat.IsAttacking() ? TEXT("You cannot move or use an item while attacking.") :
+		const TCHAR* Reason = bAttacking ? TEXT("You cannot move or use an item while attacking.") :
 			TEXT("Wait before using another item.");
+		if (bAttacking && bUse)
+		{
+			LogUseWhileAttacking(TEXT("refused"), Intent.ItemId, Now);
+		}
 		const bool bShow = ShowInventoryFailure(Intent, AC_INVENTORY_ERROR_NATIVE_NOT_READY, Reason, Now);
 		FinishInventory(AC_INVENTORY_OPERATION_FAILED, AC_INVENTORY_ERROR_NATIVE_NOT_READY, 0, bShow ? Reason : nullptr);
 		return;
@@ -1134,6 +1208,12 @@ void FAcNativeSessionWorker::SendInventory(const FAcNativeInventoryCommand& Comm
 		{
 			PendingInventoryWield->Slot = 0;
 		}
+		if (PendingInventory.bWieldOffHandAfterStow)
+		{
+			static constexpr uint32 OffHandLocation = 0x00200000u;
+			PendingInventoryWield->Kind = AcCore::EInventoryIntent::WieldSlot;
+			PendingInventoryWield->Slot = OffHandLocation;
+		}
 		if (PendingInventory.bAnnounceWieldStow)
 		{
 			const auto Blocker = WorldState.GetObjects().find(Stow->ItemId);
@@ -1158,9 +1238,29 @@ void FAcNativeSessionWorker::SendInventory(const FAcNativeInventoryCommand& Comm
 	}
 }
 
+bool FAcNativeSessionWorker::IsCarriedItemUse(const AcCore::FInventoryIntent& Intent) const
+{
+	if ((Intent.Kind != AcCore::EInventoryIntent::Use && Intent.Kind != AcCore::EInventoryIntent::UseOnTarget) ||
+		!WorldState.IsItemOwned(Intent.ItemId))
+	{
+		return false;
+	}
+	const AcCore::FInventoryDecision Decision =
+		AcCore::PlanInventoryAction(WorldState, Intent, ExternalContainer.GetOpenId(), &Salvage);
+	return Decision.Refusal == AcCore::EInventoryRefusal::None &&
+		(Decision.Type == AcCore::EInventoryActionType::Use || Decision.Type == AcCore::EInventoryActionType::UseWithTarget);
+}
+
+void FAcNativeSessionWorker::LogUseWhileAttacking(const TCHAR* Outcome, uint32 ItemId, double Now) const
+{
+	UE_LOG(LogAcNativeInventory, Log, TEXT("Use of item 0x%08x %s: the attack under way started %.1f s ago, repeat=%d"),
+		ItemId, Outcome, Combat.GetAttackSeconds(Now), Combat.IsRepeatingAttack());
+}
+
 void FAcNativeSessionWorker::PumpDeferredItemUse(double Now)
 {
-	if (!DeferredItemUse || Now < LastItemUse + ItemUseInterval || bCloseRequested.load())
+	if (!DeferredItemUse || Now < LastItemUse + ItemUseInterval || bCloseRequested.load() ||
+		(Combat.IsAttacking() && Now < AttackUseHoldDeadline))
 	{
 		return;
 	}
@@ -1168,7 +1268,39 @@ void FAcNativeSessionWorker::PumpDeferredItemUse(double Now)
 	DeferredItemUse.Reset();
 	DecalInventoryTicket = DeferredItemUseTicket;
 	DeferredItemUseTicket = 0;
+	const double HoldDeadline = AttackUseHoldDeadline;
+	const uint32 Sequence = LastActionSequence.load();
 	SendInventory(Command, Now);
+	if (HoldDeadline && LastActionSequence.load() != Sequence)
+	{
+		UE_LOG(LogAcNativeInventory, Log, TEXT("Use of item 0x%08x sent after waiting %.1f s for the attack to end"),
+			Command.Intent.ItemId, Now - (HoldDeadline - AttackUseHoldSeconds));
+	}
+}
+
+void FAcNativeSessionWorker::RefuseUsesHeldForAttack()
+{
+	if (DeferredItemUse && AttackUseHoldDeadline)
+	{
+		PendingInventoryRequestId = DeferredItemUse->RequestId;
+		DecalInventoryTicket = std::exchange(DeferredItemUseTicket, 0);
+		DeferredItemUse.Reset();
+		AttackUseHoldDeadline = 0.0;
+		FinishInventory(AC_INVENTORY_OPERATION_FAILED, AC_INVENTORY_ERROR_NATIVE_NOT_READY, 0, nullptr);
+	}
+	for (int32 Index = RynthHeldItems.Num() - 1; Index >= 0; --Index)
+	{
+		const FRynthHeldItem Held = RynthHeldItems[Index];
+		if (Held.Action.Type != AcCore::RynthLink::ActionType::Use)
+		{
+			continue;
+		}
+		RynthHeldItems.RemoveAt(Index);
+		if (Held.bTracked && RynthLink)
+		{
+			RynthLink->SendActionResult(Held.Id, AcCore::RynthLink::EActionStatus::Refused, 0);
+		}
+	}
 }
 
 bool FAcNativeSessionWorker::SendInventoryDecision(uint32 ItemId, double Now, bool bObserveWorldUse)

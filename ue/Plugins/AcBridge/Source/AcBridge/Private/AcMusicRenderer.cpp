@@ -2,6 +2,7 @@
 #include "AcMusicLandscapePiece.h"
 #include "AcMusicResidentTable.h"
 #include "AcMusicSampleBank.h"
+#include "AcMusicStream.h"
 #include "AcMusicScoreRouting.h"
 #include "AcMusicVenuePieces.h"
 #include "AcMusicDungeonPiece.h"
@@ -1068,6 +1069,10 @@ void FAcMusicRenderer::Render(float* OutStereo, int32 NumFrames)
 		Peak = FMath::Max(Peak, FMath::Max(FMath::Abs(Left), FMath::Abs(Right)));
 		++Frames;
 	}
+	if (Stream)
+	{
+		UpdateStream();
+	}
 }
 
 FAcMusicDiagnostics FAcMusicRenderer::GetDiagnostics() const
@@ -1120,6 +1125,7 @@ FAcMusicDiagnostics FAcMusicRenderer::GetDiagnostics() const
 			? RegionTheme(GetAcLandscapePosition(Result.ScoreBar).Piece) : -1;
 	Result.LoadedSamples = SampleBank ? SampleBank->Num() : 0;
 	Result.MissingSamples = MissingSamples;
+	Result.LateStreams = LateStreams;
 	Result.Phrase = GetMusicPhrase(Result.ScoreBar, Meter, Result.PhraseBar, Result.PhraseBarsRemaining);
 	for (const FVoice& Voice : Voices)
 	{

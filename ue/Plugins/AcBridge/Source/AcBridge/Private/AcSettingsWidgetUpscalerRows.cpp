@@ -40,6 +40,7 @@ void UAcSettingsWidget::AddUpscalerRows()
 			"recent GPUs. Overall Quality sets the internal resolution per tier; Resolution Scale "
 			"overrides it.")),
 		FMargin(0.0f, 6.0f));
+	AddSearchWords(NSLOCTEXT("MattekarSettings", "UpscalerSearchWords", "NVIDIA AMD FidelityFX super resolution supersampling performance fps"));
 	// ADR 0042 stage 3. The generator follows the upscaler above it; the row offers only the
 	// levels this machine has and is disabled, with the reason, where none can run.
 	AddVertical(SettingsRows, MakeChoiceRow(TEXT("FrameGeneration"), TEXT("FrameGeneration"),
@@ -49,12 +50,14 @@ void UAcSettingsWidget::AddUpscalerRows()
 			"FSR frame interpolation under FSR, XeSS Frame Generation under XeSS on Intel Arc. "
 			"Adds latency; Frame Rate Limit caps rendered frames, not presented ones.")),
 		FMargin(0.0f, 6.0f));
+	AddSearchWords(NSLOCTEXT("MattekarSettings", "FrameGenerationSearchWords", "fps framegen framerate interpolation"));
 	AddVertical(SettingsRows, MakeChoiceRow(TEXT("LowLatency"), TEXT("LowLatency"),
 		NSLOCTEXT("MattekarSettings", "LowLatency", "Low Latency"),
 		NSLOCTEXT("MattekarSettings", "LowLatencyDescription",
 			"NVIDIA Reflex on GeForce GPUs, Intel XeLL on Intel Arc. Shortens the render queue; "
 			"Boost also holds the GPU clocks up (Reflex only). No effect on other hardware.")),
 		FMargin(0.0f, 6.0f));
+	AddSearchWords(NSLOCTEXT("MattekarSettings", "LowLatencySearchWords", "input lag delay responsive"));
 }
 
 void UAcSettingsWidget::SetChoiceRowEnabled(FName Id, bool bEnabled)

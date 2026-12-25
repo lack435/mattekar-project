@@ -7,6 +7,7 @@
 #include "AcCreaturePilotMeshBin.h"
 #include "AcCreaturePilotPayload.h"
 #include "AcCreatureVariantTint.h"
+#include "AcDomainProfile.h"
 #include "AcVideoMemory.h"
 #include "Algo/AnyOf.h"
 #include "CoreGlobals.h"
@@ -432,6 +433,7 @@ EAcCreaturePayloadTier FAcCreaturePilotPayloadLoads::WantedTier(const FString& D
 int64 FAcCreaturePilotPayloadLoads::NearBytes(const FString& Directory)
 {
 	if (const int64* Known = NearCosts.Find(Directory)) { return *Known; }
+	AcDomainProfile::FStep Step(TEXT("near sizes"));
 	return NearCosts.Add(Directory, AcCreaturePilotPayload::EstimateNearBytes(Directory));
 }
 

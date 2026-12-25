@@ -4,16 +4,21 @@
 
 #include "AcWorldStreamer.h"
 #include "AcWorldStreamerState.h"
+#include "AcAheadAllowance.h"
 #include "AcBridgeLog.h"
 #include "AcBridgeSubsystem.h"
+#include "AcCharacterSceneDomain.h"
 #include "AcCompositePartArt.h"
 #include "AcWorldStreamerHelpers.h"
 #include "AcWorldStreamerTick.h"
 #include "AcGroundWindow.h"
+#include "AcHoldPacing.h"
 #include "AcAssetLibrary.h"
 #include "AcParticleCells.h"
 #include "AcPresentationFrame.h"
+#include "AcTeleportGate.h"
 
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h"
@@ -24,6 +29,98 @@ bool UAcWorldStreamer::IsStreamingSettled() const
 	const FAcStreamSteadyKey& Key = State().StreamSteadyKey;
 	return Key.Matches(MakeStreamSteadyKey(Key.PlayerLandblock, Key.PlayerCellId,
 		Key.bIndoors, Key.bInEnvCell, Key.bPortalBulk, Key.bTeleportActive));
+}
+
+bool UAcWorldStreamer::IsRetiring() const
+{
+	return State().IsRetirementPending();
+}
+
+bool UAcWorldStreamer::HasWorldStanding() const
+{
+	return IsRetiring() || !State().TerrainActors.IsEmpty() || !State().EnvCellActors.IsEmpty();
+}
+
+void UAcWorldStreamer::DrainRetirement(bool bProfile)
+{
+	using namespace AcWorldStreamerPrivate;
+	// One shared slice, not one per streamed layer: 2 ms, and more for a whole world that nobody sees go.
+	const double Start = FPlatformTime::Seconds();
+	const double Slice = State().bWholeWorldDeparts ? 0.006 : 0.002;
+	const double Deadline = Start + AcHoldPacing::ScaleSeconds(Slice, State().HoldBudgetScale);
+	const bool bCovered = IsWorldCovered();
+	TArray<TWeakObjectPtr<AActor>>& Departing = State().DepartingActors;
+	if (!bCovered) { RetireWaitingDepartures(); }
+	for (int32 Unregistered = 0; !Departing.IsEmpty() &&
+		!ShouldYieldIncrementalBuild(Deadline, FPlatformTime::Seconds(), Unregistered); ++Unregistered)
+	{
+		if (AActor* Actor = Departing.Pop(EAllowShrinking::No).Get()) { RetireActor(*Actor); }
+	}
+	const int32 Drained = DrainRetiredStreamActors(State().RetiredActors, Deadline);
+	State().bWholeWorldDeparts &= State().IsRetirementPending();
+	if (State().QueuedTerrainDistanceFieldBytes > 0 && !State().IsRetirementPending())
+	{
+		State().RetiredTerrainDistanceFieldBytes += State().QueuedTerrainDistanceFieldBytes;
+		State().QueuedTerrainDistanceFieldBytes = 0;
+	}
+	if (bProfile && Drained > 0)
+	{
+		UE_LOG(LogAcWorldStream, Log, TEXT("[stream-retire] destroy %.1fms / %d actors | pending %d"),
+			(FPlatformTime::Seconds() - Start) * 1000.0, Drained, State().IsRetirementPending());
+	}
+}
+
+bool UAcWorldStreamer::IsUnderSceneCover() const
+{
+	const UAcCharacterSceneDomain* Scene = Subsystem ? Subsystem->GetDomain<UAcCharacterSceneDomain>() : nullptr;
+	return Scene && Scene->CoversEntry();
+}
+
+bool UAcWorldStreamer::IsWorldCovered() const
+{
+	return (TeleportGate && (TeleportGate->HidesWorld() || TeleportGate->HidesWorldLeft())) || IsUnderSceneCover();
+}
+
+void UAcWorldStreamer::RetireDepartedActor(AActor& Actor)
+{
+	// A rig gives up its cache pin at once, for the next block to use, so it must unregister at once too.
+	if (IsWorldCovered() && !Actor.FindComponentByClass<USkeletalMeshComponent>())
+	{
+		State().DepartingActors.Add(&Actor);
+		State().DepartingFrame = GFrameCounter;
+		return;
+	}
+	RetireActor(Actor);
+}
+
+void UAcWorldStreamer::RetireWaitingDepartures()
+{
+	for (const TWeakObjectPtr<AActor>& Departed : State().DepartingActors)
+	{
+		if (AActor* Actor = Departed.Get()) { RetireActor(*Actor); }
+	}
+	State().DepartingActors.Reset();
+}
+
+void UAcWorldStreamer::FlushRetirement()
+{
+	for (const TWeakObjectPtr<AActor>& Actor : State().DepartingActors) { State().RetiredActors.Enqueue(Actor); }
+	State().DepartingActors.Reset();
+	AcWorldStreamerPrivate::DrainRetiredStreamActors(State().RetiredActors, 0.0);
+}
+
+void UAcWorldStreamer::RunDeferrableWork(FAcWorldStreamerTickState& Tick, bool bHolding)
+{
+	const bool bDefer = AcWorldStreamerPrivate::ShouldDeferWork(Tick.SpawnBudget->IsBusy(), bHolding,
+		FPlatformTime::Seconds(), State().WorkDeferredSince);
+	// A hold has drained its slice at the start of the tick.
+	// Departed actors a hold left behind are still drawn, so they never wait.
+	if ((!bDefer || !State().DepartingActors.IsEmpty()) && !(TeleportGate && TeleportGate->IsHolding())) { DrainRetirement(Tick.bProfile); }
+	// Road paving follows the player inside the resident terrain and time-slices its own builds, so it runs in the
+	// streamer's steady state too (a stationary player still needs its in-flight blocks to finish) and outside the
+	// shared spawn budget. Paving nobody can see waits for the destruction as well, so that one tick does not do both.
+	TickRoadPaving(Tick.bHavePlayerLandblock, Tick.PlayerLandblock, Tick.bIndoors,
+		bDefer || FAcAheadAllowance::IsSpent() || (!bHolding && State().IsRetirementPending()));
 }
 
 static void RunStreamStatus(const TArray<FString>&, UWorld* World, FOutputDevice& Output)
@@ -64,6 +161,7 @@ FAcStreamSteadyKey UAcWorldStreamer::MakeStreamSteadyKey(uint32 PlayerLandblock,
 	Key.PlayerLandblock = PlayerLandblock;
 	Key.PlayerCellId = PlayerCellId;
 	Key.GroundRadius = AcGroundWindow::GetRadius();
+	Key.SceneRevision = AcGroundWindow::GetSceneRevision();
 	Key.bIndoors = bIndoors;
 	Key.bInEnvCell = bInEnvCell;
 	Key.bPortalBulk = bPortalBulk;
@@ -87,7 +185,7 @@ bool UAcWorldStreamer::IsStreamRealizationSettled(const FAcStreamSteadyKey& Key,
 	return bHavePlayerLandblock && !Key.bPortalBulk && !Key.bTeleportActive &&
 		State().UnresolvableTerrain.IsEmpty() && State().bLastTouchPassComplete &&
 		State().PendingSceneBuilds.IsEmpty() && State().PendingSceneryBuilds.IsEmpty() &&
-		State().PendingEnvCellBuilds.IsEmpty() && State().RetiredActors.IsEmpty() && State().bSceneryRetirementComplete &&
+		State().PendingEnvCellBuilds.IsEmpty() && !State().IsRetirementPending() && State().bSceneryRetirementComplete &&
 		State().bEnvCellRetirementComplete &&
 		ContainsEveryDesiredKey(DesiredTerrain, State().TerrainActors) &&
 		ContainsEveryDesiredKey(DesiredScene, State().SceneActors) &&
@@ -103,7 +201,8 @@ bool UAcWorldStreamer::IsStreamRealizationSettled(const FAcStreamSteadyKey& Key,
 bool FAcStreamSteadyKey::Matches(const FAcStreamSteadyKey& Other) const
 {
 	return bValid && Other.bValid && PlayerLandblock == Other.PlayerLandblock &&
-		PlayerCellId == Other.PlayerCellId && GroundRadius == Other.GroundRadius && bIndoors == Other.bIndoors &&
+		PlayerCellId == Other.PlayerCellId && GroundRadius == Other.GroundRadius &&
+		SceneRevision == Other.SceneRevision && bIndoors == Other.bIndoors &&
 		bInEnvCell == Other.bInEnvCell && bPortalBulk == Other.bPortalBulk &&
 		bTeleportActive == Other.bTeleportActive &&
 		SetupMeshGeneration == Other.SetupMeshGeneration &&

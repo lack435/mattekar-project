@@ -138,7 +138,10 @@ Native applies its missing-reply deadline until it receives a newly accepted
 player MoveToObject for the sent target or CommenceAttack. Once the server
 has acknowledged the request, the pending or swing state follows the combat
 events. A stale, autonomous or unrelated movement update leaves the
-deadline armed.
+deadline armed. A started attack
+that gets no AttackDone within 10 s (from CommenceAttack, or from a later
+walk to its target) is cancelled and ended here, because item uses are refused
+until an attack ends (#9623). Retail has no such bound.
 
 With Auto Repeat Attack enabled, changing selection after an attack has
 been sent or during the swing sends CancelAttack (0x01B7). Retail's selection callback

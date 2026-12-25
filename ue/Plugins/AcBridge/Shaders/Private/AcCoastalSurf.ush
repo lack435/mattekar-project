@@ -179,6 +179,41 @@ float AcBeachDistance(float Coverage)
 	return (Coverage - 0.5) * 24.0 - 0.75;
 }
 
+// Where a pixel sits between sea and fresh water, for its colour. The sea surface and the terrain's
+// shallows meet at a hard cut, so both must read the same planes here (#9475). A quiet sea's type weight is just
+// above a river's, so that ramp alone turns within 3 m. The river mask fades the sea over the whole cell.
+float AcSeaShare(float TypeWeight, float RiverMask, float Coverage)
+{
+	float River = saturate(RiverMask / max(Coverage, 0.1)); // Land carries no river, so a bank would dilute it.
+	return smoothstep(0.32, 0.42, TypeWeight) * (1.0 - smoothstep(0.0, 1.0, River));
+}
+
+// The depth proxy on both sides of that cut: coverage at the bank, the measured distance to land past it.
+float AcShoalDistance(float Coverage, float ShoreProximity)
+{
+	return lerp(AcBeachDistance(Coverage), 36.0 * (1.0 - ShoreProximity), smoothstep(0.76, 0.91, Coverage));
+}
+
+// A wave face turned to a low camera mirrors a ray that goes down into the sea. Lumen meets its own flat copy
+// of the shallows there, brightened by the diffuse boost interiors need, and draws a turquoise or sandy patch
+// (#9485). Ease such a ray up past the horizon. Both water materials use it. World space, Z up.
+float3 AcLevelWaterReflection(float3 Normal, float3 ToCamera)
+{
+	float3 Ray = 2.0 * dot(Normal, ToCamera) * Normal - ToCamera;
+	// Level views need the lift too. Fade it out only below the surface, where the sum at the end loses its direction.
+	float Above = smoothstep(-0.04, 0.0, ToCamera.z);
+	[branch] if (Ray.z >= 0.5 || Above <= 0.0)
+	{
+		return Normal;
+	}
+	// A smooth bend, never lower than 0.05. A steeper face still sends its ray higher, as a second bounce off
+	// the water would. One height for all of them would lay a flat sheen over the waves.
+	float Lifted = 0.3 * Ray.z + 0.7 * sqrt(Ray.z * Ray.z + 0.0064);
+	Ray.z = lerp(Lifted, Ray.z, smoothstep(0.25, 0.5, Ray.z));
+	// The bent normal always points up here, so the fade cannot pass through zero.
+	return normalize(lerp(Normal, normalize(normalize(Ray) + ToCamera), Above));
+}
+
 // Foam, shallow film and residual wetness on the terrain.
 float3 AcBeachWash(FWSVector2 RestXY, float Sea, float3 Coast, float Wet, float Strength, float Time,
 	float ShoreType = 0.0, float RoadCov = 0.0)

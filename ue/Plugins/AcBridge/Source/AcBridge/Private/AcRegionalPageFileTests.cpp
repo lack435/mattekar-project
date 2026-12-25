@@ -1,0 +1,73 @@
+#include "AcRegionalPageFile.h"
+
+#include "HAL/FileManager.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/Crc.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcRegionalPageFileTest, "AcBridge.RegionalScenery.PageFile",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcRegionalPageFileTest::RunTest(const FString&)
+{
+	const FString Path = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("PageFile"), TEXT(".bin"));
+	ON_SCOPE_EXIT { IFileManager::Get().Delete(*Path); };
+	// Longer than one checksum chunk, so the running checksum is covered.
+	TArray<uint8> Bytes;
+	Bytes.SetNumZeroed(static_cast<int32>(FAcRegionalPageFile::HeaderBytes) + 1024 * 1024 + 777);
+	for (int32 Index = FAcRegionalPageFile::HeaderBytes; Index < Bytes.Num(); ++Index)
+	{
+		Bytes[Index] = static_cast<uint8>(Index * 31 + Index / 251);
+	}
+	const uint32 Magic = 0x31545354;
+	const uint32 Checksum = FCrc::MemCrc32(Bytes.GetData() + 40, Bytes.Num() - 40);
+	FMemory::Memcpy(Bytes.GetData(), &Magic, 4);
+	FMemory::Memcpy(Bytes.GetData() + 36, &Checksum, 4);
+	TestTrue(TEXT("The test file is written"), FFileHelper::SaveArrayToFile(Bytes, *Path));
+
+	uint32 ReadMagic = 0;
+	{
+		const TSharedPtr<FAcRegionalPageFile, ESPMode::ThreadSafe> File = FAcRegionalPageFile::Open(Path, ReadMagic);
+		if (!TestTrue(TEXT("A sound file opens"), File.IsValid()))
+		{
+			return false;
+		}
+		TestEqual(TEXT("Magic"), ReadMagic, Magic);
+		TestEqual(TEXT("The file is left at the first page"), File->GetArchive().Tell(), FAcRegionalPageFile::HeaderBytes);
+		const auto IsPage = [&Bytes](const TArray<uint8>& Page, int64 Offset, int32 Size)
+		{
+			return Page.Num() == Size && FMemory::Memcmp(Page.GetData(), Bytes.GetData() + Offset, Size) == 0;
+		};
+		// More pages than are read at once, from the file's end to its start.
+		FAcRegionalPageFile::FPageRead Reads[7];
+		const auto OffsetOf = [&Bytes](int32 Index) { return static_cast<int64>(Bytes.Num()) - 5000 - Index * 100000; };
+		int32 Under = 0;
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(Reads); ++Index)
+		{
+			File->PollPage(Reads[Index], OffsetOf(Index), 5000, Under);
+		}
+		TestTrue(TEXT("The first page is under way"), Reads[0].IsValid());
+		TestFalse(TEXT("The last page waits its turn"), Reads[6].IsValid());
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(Reads); ++Index)
+		{
+			int32 None = 0;
+			File->PollPage(Reads[Index], OffsetOf(Index), 5000, None);
+			TestTrue(TEXT("A page read on a worker has its bytes"), IsPage(Reads[Index].GetResult(), OffsetOf(Index), 5000));
+		}
+		TestTrue(TEXT("A page past the end is refused"), File->ReadPage(OffsetOf(0), 5001).IsEmpty());
+		TestTrue(TEXT("The next page still reads"), IsPage(File->ReadPage(100, 64), 100, 64));
+	}
+	Bytes.Last() ^= 1;
+	FFileHelper::SaveArrayToFile(Bytes, *Path);
+	TestFalse(TEXT("A damaged file is refused"), FAcRegionalPageFile::Open(Path, ReadMagic).IsValid());
+	Bytes.SetNum(40);
+	FFileHelper::SaveArrayToFile(Bytes, *Path);
+	TestFalse(TEXT("A file without pages is refused"), FAcRegionalPageFile::Open(Path, ReadMagic).IsValid());
+	return true;
+}
+
+#endif

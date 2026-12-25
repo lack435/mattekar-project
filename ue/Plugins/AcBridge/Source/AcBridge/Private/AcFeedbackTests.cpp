@@ -908,4 +908,38 @@ bool FAcFeedbackDecalCrashDumpTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+#if WITH_EDITOR
+// #9569: a checkout's plugin host older than its sources is named in the log; build_editor does not rebuild it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeDecalStaleHostTest,
+	"Mattekar.NativeDecal.FindsSourceNewerThanHost",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeDecalStaleHostTest::RunTest(const FString& Parameters)
+{
+	const FString Folder = FPaths::Combine(AcTestScratch::Dir(), TEXT("DecalStaleHost"),
+		FGuid::NewGuid().ToString(EGuidFormats::Digits));
+	IFileManager& Files = IFileManager::Get();
+	const FDateTime Now = FDateTime::UtcNow();
+	auto Write = [&](const TCHAR* Name, const FTimespan Age)
+	{
+		const FString Path = FPaths::Combine(Folder, Name);
+		TestTrue(FString::Printf(TEXT("%s is written"), Name), FFileHelper::SaveStringToFile(TEXT("x"), *Path));
+		Files.SetTimeStamp(*Path, Now - Age);
+		return Path;
+	};
+	const FString Host = Write(TEXT("Host.exe"), FTimespan::FromHours(2.0));
+	Write(TEXT("Sources/Old.cpp"), FTimespan::FromHours(3.0));
+	Write(TEXT("Sources/Notes.md"), FTimespan::FromHours(1.0));
+	const FString Sources = FPaths::Combine(Folder, TEXT("Sources"));
+	const FString Missing = FPaths::Combine(Folder, TEXT("Missing"));
+	TestEqual(TEXT("a host built after its sources"), FAcNativeDecalSidecar::FindNewerSource(Host, {Sources, Missing}), FString());
+	Write(TEXT("Sources/New.cpp"), FTimespan::FromHours(1.0));
+	const FString Newest = Write(TEXT("Sources/Deeper/Newest.h"), FTimespan::FromMinutes(30.0));
+	TestEqual(TEXT("the newest later source"), FPaths::GetCleanFilename(
+		FAcNativeDecalSidecar::FindNewerSource(Host, {Sources, Missing})), FPaths::GetCleanFilename(Newest));
+	Files.DeleteDirectory(*Folder, false, true);
+	return true;
+}
+#endif
+
 #endif

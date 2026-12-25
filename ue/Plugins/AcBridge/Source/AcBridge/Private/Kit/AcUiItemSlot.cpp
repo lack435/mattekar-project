@@ -162,6 +162,25 @@ void UAcUiItemSlot::SetArt(const FAcUiItemArt& InArt)
 	Repaint();
 }
 
+void UAcUiItemSlot::ShowItemOf(const UAcUiItemSlot& Source)
+{
+	Art = Source.Art;
+	bEmpty = Source.bEmpty;
+	Count = Source.Count;
+	Fullness = Source.Fullness;
+	FullnessTone = Source.FullnessTone;
+	CooldownRatio = Source.CooldownRatio;
+	CooldownText = Source.CooldownText;
+	bFavorite = Source.bFavorite;
+	bProtected = Source.bProtected;
+	bPending = Source.bPending;
+	bDimmed = Source.bDimmed;
+	bLocked = Source.bLocked;
+	LootTier = Source.LootTier;
+	RefreshCountText();
+	Repaint();
+}
+
 void UAcUiItemSlot::ClearArt()
 {
 	Art = FAcUiItemArt();
@@ -453,6 +472,7 @@ TSharedRef<SWidget> UAcUiItemSlot::RebuildWidget()
 			FPointerEventHandler::CreateUObject(this, &ThisClass::HandleSlateRightPressed))) <<= Args;
 	MyButton = Slate;
 	MySlot = Slate;
+	Slate->SetOwner(this);
 	// Every real click comes through the built Slate button; AddUnique keeps one binding.
 	OnClicked.AddUniqueDynamic(this, &UAcUiItemSlot::HandleClicked);
 	OnPressed.AddUniqueDynamic(this, &UAcUiItemSlot::HandlePressed);

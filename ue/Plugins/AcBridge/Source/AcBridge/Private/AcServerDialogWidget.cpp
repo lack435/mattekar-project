@@ -1,6 +1,7 @@
 #include "AcServerDialogWidget.h"
 
 #include "AcCore/AcUiDialog.h"
+#include "AcGamepadWindow.h"
 #include "AcRetailDialogSurface.h"
 #include "AcServerDialogDomain.h"
 #include "AcSocialWidgetParts.h"
@@ -159,6 +160,7 @@ void UAcServerDialogWidget::ShowDialog(bool bShow, const FString& InText, bool b
 {
 	if (bShow)
 	{
+		ShownSerial += !bShowing || Text != InText || bQuestion != bInQuestion ? 1 : 0;
 		Text = InText;
 		bQuestion = bInQuestion;
 		ApplyDialog();
@@ -175,6 +177,29 @@ void UAcServerDialogWidget::ShowDialog(bool bShow, const FString& InText, bool b
 		}
 	}
 	SyncPointerBlocker();
+}
+
+bool UAcServerDialogWidget::DescribeGamepadQuestion(FAcGamepadQuestion& Out) const
+{
+	const UAcUiButton* Safe = bQuestion ? DeclineButton : AcceptButton;
+	if (!bShowing || !Plate || !Safe || !Domain)
+	{
+		return false;
+	}
+	Out.Serial = ShownSerial;
+	Out.Root = Plate->GetCachedWidget();
+	Out.Safe = Safe->GetCachedWidget();
+	Out.DeclineLabel = bQuestion ? LOCTEXT("No", "No") : LOCTEXT("Ok", "OK");
+	Out.Decline = [Weak = TWeakObjectPtr<UAcServerDialogDomain>(Domain)]()
+	{
+		if (UAcServerDialogDomain* Asking = Weak.Get())
+		{
+			Asking->Answer(false);
+		}
+	};
+	Out.bNotice = !bQuestion;
+	Out.bCancelDeclines = true;
+	return true;
 }
 
 void UAcServerDialogWidget::NativeConstruct()

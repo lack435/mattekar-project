@@ -1,0 +1,523 @@
+// UAcBridgeInput's gamepad play (#9506): the default pad buttons laid over the player's bindings, the two sticks, and
+// the pad's own actions. AcGamepad.h holds the switch, the scheme and the stick maths.
+
+#include "AcBridgeInput.h"
+
+#include "AcBridgeSubsystem.h"
+#include "AcLobbyDomain.h"
+#include "AcNativeSessionTypes.h"
+#include "AcShellGamepad.h"
+#include "AcUiFocusPolicy.h"
+#include "AcUiWindowManager.h"
+#include "Engine/GameInstance.h"
+#include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerInput.h"
+#include "Kit/AcOnScreenKeyboard.h"
+#include "Kit/AcUiConfirmation.h"
+#include "Kit/AcUiContextMenu.h"
+#include "Kit/AcUiDropdown.h"
+#include "MattekarCursorSubsystem.h"
+#include "MattekarSettingsSubsystem.h"
+
+THIRD_PARTY_INCLUDES_START
+#include "ac_bridge_protocol.h"
+THIRD_PARTY_INCLUDES_END
+
+EAcInputDevice UAcBridgeInput::GetLastInputDevice() const
+{
+	return AcGamepad::IsEnabled() ? DeviceTracker.Get() : EAcInputDevice::MouseKeyboard;
+}
+
+void UAcBridgeInput::SetGamepadSettings(const FAcGamepadSettings& Settings)
+{
+	GamepadSettings = Settings.Validated();
+}
+
+bool UAcBridgeInput::CommitPlayerBindings(FAcInputBindingSet Player, EBindingUpdateReason Reason)
+{
+	bGamepadApplied = AcGamepad::IsEnabled();
+	if (!bGamepadApplied)
+	{
+		UnlayeredBindings.Reset();
+		return CommitBindings(Player, Reason);
+	}
+	Player.ValidateAndRepair();
+	FAcInputBindingSet Live = Player;
+	AcGamepad::LayDefaultButtons(Live);
+	UnlayeredBindings = MoveTemp(Player);
+	return CommitBindings(Live, Reason);
+}
+
+void UAcBridgeInput::FollowGamepadSwitch()
+{
+	if (!AcGamepad::IsEnabled())
+	{
+		// Before this tick's sticks are read; the domain would only end the lock after them.
+		GamepadLockOn.Follow({}, 0.0f);
+		LookStick = {};
+		MoveStick = {};
+	}
+	if (!bOriginalViewBindings && bGamepadApplied != AcGamepad::IsEnabled())
+	{
+		GamepadMovement.Reset();
+		CommitPlayerBindings(UnlayeredBindings.Get(CommittedBindings), EBindingUpdateReason::GamepadSwitch);
+	}
+}
+
+bool UAcBridgeInput::IsAxisActuated(const APlayerController& PlayerController, const FKey& Key) const
+{
+	if (AcGamepad::IsWholeStick(Key))
+	{
+		return PlayerController.PlayerInput &&
+			PlayerController.PlayerInput->GetRawVectorKeyValue(Key).Size2D() > GamepadSettings.StickDeadZone;
+	}
+	return FMath::Abs(PlayerController.GetInputAnalogKeyState(Key)) > 0.2f;
+}
+
+bool UAcBridgeInput::HasWorldForGamepad() const
+{
+#if WITH_DEV_AUTOMATION_TESTS
+	if (InWorldOverrideForTest.IsSet())
+	{
+		return InWorldOverrideForTest.GetValue();
+	}
+#endif
+	const UAcLobbyDomain* Lobby = NativeLobby.Get();
+	return Lobby ? Lobby->FindNativeInWorldSession() != nullptr : Writer != nullptr;
+}
+
+bool UAcBridgeInput::IsGamepadOutsideWorld() const
+{
+	if (!HasWorldForGamepad())
+	{
+		return true;
+	}
+	if (!FSlateApplication::IsInitialized())
+	{
+		return false;
+	}
+	FSlateApplication& Slate = FSlateApplication::Get();
+	const TSharedPtr<SWidget> Focused = Slate.GetUserFocusedWidget(0);
+	if (!Focused)
+	{
+		return false;
+	}
+	const UAcUiWindowManager* Windows = UAcUiWindowManager::Get(World.Get());
+	return AcUiFocusPolicy::IsInsideShellWidget(Focused) || AcUiFocusPolicy::IsTextEntryWidget(*Focused) ||
+		AcUiFocusPolicy::IsInsideKeyboardOwner(Slate, *Focused) ||
+		(Windows && Windows->IsInsideKeyboardClaimScope(Focused));
+}
+
+bool UAcBridgeInput::IsGamepadBindingHeldByUi(const FRuntimeBinding& Binding) const
+{
+	// Cancel answers a prompt and the menus open over one, so only the world's own actions wait.
+	static const FName Cancel(TEXT("gamepad.cancel"));
+	return Binding.Chord.Key.IsGamepadKey() && Binding.Context == EAcInputContext::Gameplay &&
+		Binding.ActionId != Cancel && AcGamepad::IsEnabled() && IsGamepadOutsideWorld();
+}
+
+void UAcBridgeInput::RecordStick(FName ActionId, const FVector2D& Value)
+{
+	FGamepadStick* Stick = ActionId == TEXT("gamepad.move") ? &MoveStick
+		: ActionId == TEXT("gamepad.look") ? &LookStick : nullptr;
+	if (!Stick)
+	{
+		return;
+	}
+	// Two sticks may share an action: the one pushed further speaks.
+	if (Stick->Frame != GFrameCounter || Value.SizeSquared() > Stick->Value.SizeSquared())
+	{
+		*Stick = {Value, GFrameCounter};
+	}
+}
+
+FVector2D UAcBridgeInput::ReadStick(const FGamepadStick& Stick) const
+{
+	if (GamepadWheel.HoldsSticks())
+	{
+		return FVector2D::ZeroVector;
+	}
+	// Enhanced Input reports a stick every frame it is off center, and says nothing when a flush drops it.
+	return Stick.Frame + 1 >= GFrameCounter
+		? AcGamepad::ApplyDeadZone(Stick.Value, GamepadSettings.StickDeadZone) : FVector2D::ZeroVector;
+}
+
+void UAcBridgeInput::ApplyLookStick(float DeltaSeconds)
+{
+	const FVector2D Rate = AcGamepad::LookRate(ReadStick(LookStick), GamepadSettings);
+	const bool bLockedOn = GamepadLockOn.IsLocked() && CameraHeadingDeg.IsSet();
+	if ((Rate.IsZero() && !bLockedOn) || bUseNativeOriginalViewCamera || GamepadCursor.IsOn())
+	{
+		return;
+	}
+	// A locked target has the camera's turning; the stick keeps its tilt.
+	PendingOrbitYawDelta += bLockedOn ? GamepadLockOn.TurnCamera(CameraHeadingDeg.GetValue() - 90.0f, DeltaSeconds)
+		: static_cast<float>(Rate.X) * DeltaSeconds;
+	bOrbitRotated = true;
+	PitchDeg = ClampCameraPitch(PitchDeg + static_cast<float>(Rate.Y) * DeltaSeconds);
+}
+
+TOptional<float> UAcBridgeInput::ApplyMoveStick(uint32& InOutButtons, float DeltaSeconds)
+{
+	constexpr uint32 Directions = AC_IN_FORWARD | AC_IN_BACKWARD | AC_IN_TURN_LEFT | AC_IN_TURN_RIGHT |
+		AC_IN_STRAFE_LEFT | AC_IN_STRAFE_RIGHT;
+	// Held keys and a mouse that turns the character win; the native session alone takes a heading with a gait.
+	if (!UsesNativeGameplayInput() || !bHaveCharHeading || !CameraHeadingDeg.IsSet() || bUseNativeOriginalViewCamera ||
+		(InOutButtons & Directions) || IsMouseLookTurning() || GamepadCursor.IsOn())
+	{
+		if (GamepadCursor.IsOn())
+		{
+			GamepadLockOn.Pause();
+		}
+		GamepadMovement.Reset();
+		return {};
+	}
+	if (GamepadLockOn.IsLocked())
+	{
+		GamepadMovement.Reset();
+		const TOptional<FAcGamepadLockOn::FMove> Circling = GamepadLockOn.Move(ReadStick(MoveStick), CharHeadingDeg, DeltaSeconds);
+		if (!Circling)
+		{
+			return {};
+		}
+		InOutButtons = (InOutButtons & ~AC_IN_RUN) | Circling->Buttons;
+		return Circling->HeadingDeg;
+	}
+	const TOptional<FAcGamepadMovement::FCommand> Command = GamepadMovement.Update(ReadStick(MoveStick),
+		CameraHeadingDeg.GetValue(), CharHeadingDeg, DeltaSeconds);
+	if (!Command)
+	{
+		return {};
+	}
+	InOutButtons = (InOutButtons & ~AC_IN_RUN) | AC_IN_FORWARD | (Command->bRun ? AC_IN_RUN : 0u);
+	return Command->HeadingDeg;
+}
+
+bool UAcBridgeInput::HoldsCameraForGamepad() const
+{
+	// While the stick steers by the camera, a camera swinging behind the character would turn it again.
+	return UsesNativeGameplayInput() && !bUseNativeOriginalViewCamera && AcGamepad::IsEnabled() &&
+		(DeviceTracker.Get() == EAcInputDevice::Gamepad || GamepadMovement.IsMoving());
+}
+
+bool UAcBridgeInput::CanUseGamepadCrosses() const
+{
+	return AcGamepad::IsEnabled() && UsesNativeGameplayInput() && !bOriginalViewBindings &&
+		!IsGameplayInputSuppressed() && !IsGamepadOutsideWorld() && !GamepadFocus.IsOn();
+}
+
+bool UAcBridgeInput::CanUseGamepadLockOn() const
+{
+	const EAcCameraView View = GetCameraView();
+	return AcGamepad::IsEnabled() && UsesNativeGameplayInput() && !bOriginalViewBindings && !bUseNativeOriginalViewCamera &&
+		(View == EAcCameraView::Follow || View == EAcCameraView::FirstPerson) && HasWorldForGamepad();
+}
+
+FKey UAcBridgeInput::FindGamepadKey(FName ActionId) const
+{
+	const FAcInputBindingEntry* Entry = CommittedBindings.Entries.FindByPredicate(
+		[ActionId](const FAcInputBindingEntry& Candidate)
+		{
+			return Candidate.ActionId == ActionId && Candidate.Device == EAcInputBindingDevice::Gamepad &&
+				Candidate.Chord.IsValid();
+		});
+	return Entry ? Entry->Chord.Key : FKey();
+}
+
+bool UAcBridgeInput::IsGamepadWheelShared() const
+{
+	const FName Wheel(TEXT("gamepad.windows"));
+	const FKey Key = FindGamepadKey(Wheel);
+	// A window has a use of its own for every button.
+	return GamepadCursor.IsOn() || CommittedBindings.Entries.ContainsByPredicate([&Key, Wheel](const FAcInputBindingEntry& Entry)
+	{
+		return Entry.ActionId != Wheel && Entry.Chord.IsValid() && AcGamepad::PhysicalControl(Entry.Chord.Key) == Key;
+	});
+}
+
+bool UAcBridgeInput::HandleGamepadWheelPress(const FKeyEvent& Event)
+{
+	const FKey Key = Event.GetKey();
+	if (GamepadWheel.IsSending())
+	{
+		// The button may be down again by now, and that press is the wheel's.
+		return false;
+	}
+	if (!AcGamepad::IsEnabled())
+	{
+		if (!Event.IsRepeat())
+		{
+			GamepadWheel.Forget(Key);
+		}
+		return false;
+	}
+	if (GamepadWheel.Press(Key, Event.IsRepeat()))
+	{
+		return true;
+	}
+	if (Event.IsRepeat() || !Key.IsGamepadKey() || Key != FindGamepadKey(TEXT("gamepad.windows")) ||
+		!CanUseGamepadCursor() || AcOnScreenKeyboard::IsOpen())
+	{
+		return false;
+	}
+	GamepadWheel.Hold(Event, !IsGamepadWheelShared());
+	return true;
+}
+
+bool UAcBridgeInput::HandleGamepadCrossPress(const FKey& Key, bool bRepeat, bool bGameHasPad)
+{
+	if (!AcGamepad::IsEnabled())
+	{
+		return false;
+	}
+	const auto HoldTrigger = [this, &Key]()
+	{
+		for (const EAcGamepadCrossTrigger Trigger : {EAcGamepadCrossTrigger::Left, EAcGamepadCrossTrigger::Right})
+		{
+			const FName ActionId(Trigger == EAcGamepadCrossTrigger::Left ? TEXT("gamepad.cross_left") : TEXT("gamepad.cross_right"));
+			if (CommittedBindings.Entries.ContainsByPredicate([ActionId, &Key](const FAcInputBindingEntry& Entry)
+				{
+					return Entry.ActionId == ActionId && Entry.Chord.IsValid() && Entry.Chord.Key == Key;
+				}))
+			{
+				GamepadCrosses.HoldTrigger(Trigger, Key);
+				return true;
+			}
+		}
+		return false;
+	};
+	if (GamepadCrosses.IsAsking())
+	{
+		// Back to the game, the free cursor and the System Menu end it and do what they do.
+		if (!GamepadFocus.IsOn() || Key == EKeys::Gamepad_Special_Left || Key == EKeys::Gamepad_Special_Right ||
+			Key == EKeys::Gamepad_LeftThumbstick)
+		{
+			GamepadCrosses.StopAsking();
+		}
+		else if (!bRepeat && Key.IsGamepadKey() && GamepadCrosses.IsAnswerOver())
+		{
+			if (GamepadCrosses.EndAnswerWith(Key))
+			{
+				return true;
+			}
+		}
+		else
+		{
+			const bool bTaken = Key.IsGamepadKey() && GamepadCrosses.Press(Key, bRepeat);
+			if (bTaken && !bRepeat)
+			{
+				HoldTrigger();
+			}
+			return bTaken;
+		}
+	}
+	if (GamepadFocus.IsOn())
+	{
+		// The windows have the triggers.
+		GamepadCrosses.LetGo();
+		return bRepeat && GamepadCrosses.IsTaken(Key);
+	}
+	if (!bGameHasPad || !CanUseGamepadCrosses())
+	{
+		GamepadCrosses.LetGo();
+	}
+	else if (!bRepeat && HoldTrigger())
+	{
+		return false;
+	}
+	return GamepadCrosses.Press(Key, bRepeat);
+}
+
+bool UAcBridgeInput::CanUseGamepadCursor() const
+{
+	if (!AcGamepad::IsEnabled() || !UsesNativeGameplayInput() || bOriginalViewBindings || bApplicationInactive ||
+		!HasWorldForGamepad())
+	{
+		return false;
+	}
+	// The System Menu and Settings are stepped through by the pad itself. A prompt or a text field in a window is not.
+	const TSharedPtr<SWidget> Focused = FSlateApplication::IsInitialized()
+		? FSlateApplication::Get().GetUserFocusedWidget(0) : nullptr;
+	return !Focused || !AcUiFocusPolicy::IsInsideShellWidget(Focused);
+}
+
+bool UAcBridgeInput::HandleGamepadCursorPress(const FKey& Key, bool bRepeat)
+{
+	if (!AcGamepad::IsEnabled())
+	{
+		return false;
+	}
+	// The shells' layer types with it.
+	if (AcOnScreenKeyboard::IsOpen())
+	{
+		return false;
+	}
+	if (bRepeat)
+	{
+		return GamepadFocus.Press(Key, true) || GamepadCursor.Press(Key, true);
+	}
+	if (!GamepadCursor.IsOn())
+	{
+		if (LeaveTextFieldForGamepad(Key))
+		{
+			GamepadCursor.Take(Key);
+			return true;
+		}
+		return GamepadCursor.Press(Key, false);
+	}
+	// Here and not through their bindings, which a text field or a prompt in the window would hold back.
+	const bool bStepping = GamepadFocus.IsOn();
+	if (Key == EKeys::Gamepad_Special_Left ||
+		(!GamepadFocus.HasWindows() && !bStepping && Key == FindGamepadKey(TEXT("gamepad.cursor"))))
+	{
+		GamepadCursor.Take(Key);
+		GamepadCursor.Dismiss();
+		FSlateApplication& Slate = FSlateApplication::Get();
+		const TSharedPtr<SWidget> Focused = Slate.GetUserFocusedWidget(0);
+		if (Focused && AcUiFocusPolicy::IsTextEntryWidget(*Focused))
+		{
+			Slate.SetAllUserFocusToGameViewport();
+		}
+		return true;
+	}
+	if (GamepadFocus.HasWindows() && (Key == EKeys::Gamepad_LeftThumbstick ||
+		(!bStepping && !GamepadCursor.IsPressed() && AcShellGamepad::FindDirection(Key) != FIntPoint::ZeroValue)))
+	{
+		GamepadCursor.Take(Key);
+		GamepadFocus.ToggleCursor();
+		return true;
+	}
+	if (Key == (bStepping ? EKeys::Gamepad_FaceButton_Right : FindGamepadKey(TEXT("gamepad.cancel"))))
+	{
+		GamepadCursor.Take(Key);
+		if (GamepadFocus.IsCarrying())
+		{
+			GamepadFocus.PutBack(GamepadCursor);
+		}
+		else if (FSlateApplication::Get().IsDragDropping())
+		{
+			FSlateApplication::Get().CancelDragDrop();
+		}
+		else if (UAcUiDropdown::IsAnyListOpen())
+		{
+			FSlateApplication::Get().DismissAllMenus();
+		}
+		else if (!GamepadFocus.DeclineQuestion() && !GamepadFocus.LeaveActions() && !CloseTopForGamepad())
+		{
+			GamepadCursor.Dismiss();
+		}
+		return true;
+	}
+	return bStepping ? GamepadFocus.Press(Key, false) : GamepadCursor.Press(Key, false);
+}
+
+bool UAcBridgeInput::LeaveTextFieldForGamepad(const FKey& Key)
+{
+	const bool bCancel = Key == FindGamepadKey(TEXT("gamepad.cancel"));
+	if ((!bCancel && Key != EKeys::Gamepad_Special_Left) || !CanUseGamepadCursor() || !FSlateApplication::IsInitialized())
+	{
+		return false;
+	}
+	FSlateApplication& Slate = FSlateApplication::Get();
+	const TSharedPtr<SWidget> Focused = Slate.GetUserFocusedWidget(0);
+	if (!Focused || !AcUiFocusPolicy::IsTextEntryWidget(*Focused))
+	{
+		return false;
+	}
+	// A prompt's field goes with the prompt, answered no.
+	if (!bCancel || !CloseTopForGamepad())
+	{
+		Slate.SetAllUserFocusToGameViewport();
+	}
+	return true;
+}
+
+bool UAcBridgeInput::CloseTopForGamepad()
+{
+	const UWorld* CurrentWorld = World.Get();
+	// A window's question first, whichever window is on top.
+	TArray<UAcUiConfirmation*> Asking = UAcUiConfirmation::FindPending();
+	Asking.RemoveAll([CurrentWorld](const UAcUiConfirmation* Each) { return Each->GetWorld() != CurrentWorld; });
+	if (!Asking.IsEmpty() && !UAcUiContextMenu::GetOpenMenu())
+	{
+		return Asking.Last()->Dismiss();
+	}
+	const UGameInstance* GameInstance = CurrentWorld ? CurrentWorld->GetGameInstance() : nullptr;
+	UMattekarSettingsSubsystem* Settings = GameInstance ? GameInstance->GetSubsystem<UMattekarSettingsSubsystem>() : nullptr;
+	return Settings && Settings->HandleEscape(/*bMayOpenSystemMenu=*/false);
+}
+
+void UAcBridgeInput::SetMouseHiddenForGamepad(bool bHidden)
+{
+	static const FName Lease(TEXT("input.gamepad"));
+	if (bMouseHiddenForGamepad == bHidden)
+	{
+		return;
+	}
+	if (UMattekarCursorSubsystem* Cursor = FindCursorSubsystem())
+	{
+		bMouseHiddenForGamepad = bHidden;
+		if (bHidden)
+		{
+			Cursor->SetVisibilityLease(Lease, false, 800, EMattekarCursorLeaseScope::LocalGameplay);
+		}
+		else
+		{
+			Cursor->ClearVisibilityLease(Lease);
+		}
+	}
+}
+
+bool UAcBridgeInput::DispatchGamepadBinding(FName ActionId)
+{
+	if (ActionId == TEXT("gamepad.cursor"))
+	{
+		GamepadCursor.Toggle();
+		return true;
+	}
+	static const TPair<FName, EAcNativeFocusAction> FocusActions[] = {
+		{TEXT("gamepad.use"), EAcNativeFocusAction::Use},
+		{TEXT("gamepad.target_nearest"), EAcNativeFocusAction::NearestTarget},
+		{TEXT("gamepad.target_previous"), EAcNativeFocusAction::PreviousTarget},
+		{TEXT("gamepad.target_next"), EAcNativeFocusAction::NextTarget},
+	};
+	for (const TPair<FName, EAcNativeFocusAction>& Focus : FocusActions)
+	{
+		if (Focus.Key == ActionId)
+		{
+			if (UAcLobbyDomain* Lobby = NativeLobby.Get())
+			{
+				const bool bLockedOn = GamepadLockOn.IsLocked();
+				Lobby->RequestNativeFocusAction(bLockedOn && Focus.Value == EAcNativeFocusAction::NextTarget
+					? EAcNativeFocusAction::NextLockTarget
+					: bLockedOn && Focus.Value == EAcNativeFocusAction::PreviousTarget
+					? EAcNativeFocusAction::PreviousLockTarget : Focus.Value);
+			}
+			return true;
+		}
+	}
+	if (ActionId == TEXT("gamepad.cross_left") || ActionId == TEXT("gamepad.cross_right") ||
+		ActionId == TEXT("gamepad.windows"))
+	{
+		// Held: HandleGamepadCrossPress and HandleGamepadWheelPress follow them, in the order the pad sent its buttons.
+		return true;
+	}
+	if (ActionId != TEXT("gamepad.cancel"))
+	{
+		return false;
+	}
+	// In a fight a press may just have been on its way as a question came up: it is no answer.
+	if (!GamepadFocus.IsQuestionFresh() && CloseTopForGamepad())
+	{
+		return true;
+	}
+	if (UsesNativeGameplayInput() && !IsGamepadOutsideWorld())
+	{
+		GamepadLockOn.Release();
+		RequestNativeCombat({EAcNativeCombatInputKind::Cancel});
+		SendObjectCommand(AC_USE_VERB_SELECT, 0);
+	}
+	return true;
+}

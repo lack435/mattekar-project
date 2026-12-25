@@ -175,6 +175,10 @@ public:
 
 	/** The leading-edge accent (UAcTargetHudDomain pushes it each frame); repaints only on a change. */
 	void SetAccent(const TOptional<FLinearColor>& Accent);
+	/** A gamepad is locked on to the target (#9506): the plate's corners are marked. */
+	void SetLockedOn(bool bLocked);
+	virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
+		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 	/** What the Details section shows now (empty while no matching appraisal is shown). */
 	const FAcUiRichTooltipContent& GetDetailsContent() const { return DetailsContent; }
 	/** The level the header's framed box shows (0: none: no matching appraisal said, or not a creature). */
@@ -359,6 +363,7 @@ private:
 	 */
 	int64 DetailsShownIid = 0;
 	TOptional<FLinearColor> AccentColor;
+	bool bLockedOn = false;
 	/** The Details section's session state. */
 	AcTargetHud::FDetailsState DetailsState;
 

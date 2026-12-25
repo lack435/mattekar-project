@@ -56,6 +56,8 @@ namespace AcWaterBuild
 		FProcMeshSection Near;
 		FProcMeshSection Far;
 		FProcMeshSection Spray;
+		/** Open sea in a river's block: it wears the runtime sea's look and phase, not the river's. */
+		bool bRuntimeSea = false;
 	};
 
 	struct FSurface
@@ -74,15 +76,23 @@ namespace AcWaterBuild
 	 *  into the neighbour). False when the vertex is land with no water neighbour. */
 	bool ResolveSheetVertexZ(const FTerrainView& Terrain, int32 LbX, int32 LbY, int32 GX, int32 GY,
 		float& OutSheetZcm, bool& bOutWaterVertex);
+	/** #8572: a cell of an ACWM block that the runtime sea draws. The offline reconstruction covers type 0x10
+	 *  only, so the sea at a river's mouth has no mask or tile of its own. True for a cell with a sea-typed
+	 *  corner, except a cascade that drops into the sea. */
+	bool IsRuntimeSeaCell(const FTerrainView& Terrain, uint32 Landblock, int32 CellX, int32 CellY);
+	/** Those cells as a mask over the block's padded planes (row-major, gutter included). */
+	TArray<bool> BuildRuntimeSeaTexels(const FTerrainView& Terrain, const FAcWaterTerrainOwnershipBindingV1& Binding);
+	/** Give those cells of an ACWM binding the terrain-derived coverage the neighbouring sea blocks have. */
+	void AddRuntimeSeaCoverage(const FTerrainView& Terrain, FAcWaterTerrainOwnershipBindingV1& Binding);
 	/** Issue #1164: the flat sheet a terrain-derived region renders, in absolute AC centimetres
 	 *  (x, y, z). One cell is emitted per 24 m terrain cell that has at least one water-typed
 	 *  corner; a water corner keeps its authored height, a land corner takes the lowest water
 	 *  height among its eight neighbours (across landblock edges) so the sheet stays level under
 	 *  the bank instead of climbing it, and shared vertices resolve identically in both blocks.
 	 *  Triangles use the terrain's own diagonal split. False without a terrain record or when no
-	 *  cell qualifies. */
+	 *  cell qualifies. bRuntimeSeaOnly keeps only the cells of IsRuntimeSeaCell. */
 	bool BuildTerrainDerivedSheet(const FTerrainView& Terrain, uint32 Landblock,
-		TArray<FVector>& OutPositionsAcCm, TArray<int32>& OutTriangles);
+		TArray<FVector>& OutPositionsAcCm, TArray<int32>& OutTriangles, bool bRuntimeSeaOnly = false);
 
 	/** Rasterize the bilinear coverage of a binding from PrepareTerrainDerivedWaterBinding, with full
 	 *  validity and no route boundary. False when no texel holds water. */
@@ -96,8 +106,9 @@ namespace AcWaterBuild
 	// reads agree across landblock joints and the #1118 trough-floor scan sees a full cell of
 	// neighbour. Issue #1164: a neighbour (or the bound block itself) without an ACWM region takes
 	// its TERRAIN-DERIVED planes when its record carries water, else it is land (coverage 0,
-	// validity 0, shore 255). OutTypeWeight is the per-texel wave/foam weight (255 on every ACWM
-	// texel, the per-type weight on derived ones).
+	// validity 0, shore 255). The runtime-sea cells of an ACWM block take derived planes too (#8572).
+	// OutTypeWeight is the per-texel wave/foam weight (255 on every ACWM texel, the per-type weight
+	// on derived ones).
 	bool BuildPaddedPlanes(const FTerrainView& Terrain,
 		const FAcWaterTerrainOwnershipBindingV1& Binding, const FAcWaterArtifactGroup& Artifacts,
 		TArray<uint8>& OutCoverageValidity, TArray<uint8>& OutRouteBoundary,
@@ -109,8 +120,9 @@ namespace AcWaterBuild
 	bool BuildTerrainDerivedSurface(const FTerrainView& Terrain, const FAcWaterTerrainOwnershipBindingV1& Binding,
 		bool bSea, TConstArrayView<uint8> SurfProximity, FSurface& OutSurface, FString& OutError);
 	/** One mesh per ACWT tile in Payload. HoverVertices has a flag per vertex of every tile in order:
-	 *  true where the water hangs more than 4 m above the land. */
-	bool BuildTiledSurface(const FAcWaterTileStagePlan& Plan, TConstArrayView<uint8> Payload,
+	 *  true where the water hangs more than 4 m above the land. The block's sea cells leave their tile for
+	 *  one terrain-derived sheet, the last mesh. */
+	bool BuildTiledSurface(const FTerrainView& Terrain, const FAcWaterTileStagePlan& Plan, TConstArrayView<uint8> Payload,
 		TConstArrayView<bool> HoverVertices, const FAcWaterTerrainOwnershipBindingV1& Binding,
 		bool bSea, TConstArrayView<uint8> SurfProximity, FSurface& OutSurface, FString& OutError);
 }

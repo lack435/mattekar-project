@@ -249,6 +249,15 @@ namespace AcRuntimeContentCachePrivate
 			Out.ChargeBytes = AddCharge(Out.ChargeBytes, MaterialObjectChargeBytes);
 			if (Prepared.Binding.TextureSourceId != 0)
 			{
+				// Whatever this texture is: an override's can be recoloured where the original has no index map.
+				TArray<FAcTextureCorner> Corners;
+				Corners.Reserve(Section.IndexCount);
+				for (uint32 Index = 0; Index < Section.IndexCount; ++Index)
+				{
+					const FAcRuntimeStaticMeshVertex& Vertex = Out.Mesh.Vertices[Out.Mesh.Indices[Section.FirstIndex + Index]];
+					Corners.Add({ Vertex.Position, Vertex.Uv });
+				}
+				Prepared.BorderClamp = FAcTextureBorderClamp::Find(Corners);
 				const uint64 TextureKey =
 					(static_cast<uint64>(Prepared.Binding.TextureSourceId) << 32) |
 					Prepared.Binding.TextureVariant;

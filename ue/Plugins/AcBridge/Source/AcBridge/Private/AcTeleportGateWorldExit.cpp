@@ -9,6 +9,12 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Kismet/GameplayStatics.h"
 
+/** The logout tunnel clears over the character's scene this fast, the most of it one slow frame may pass. */
+static constexpr float RosterFadeSeconds = 0.6f;
+static constexpr float LongestFadeStepSeconds = 0.1f;
+/** The least of portal space on the way back; past it, it clears as soon as the character stands there. */
+static constexpr double ShortestRosterTunnelSeconds = 0.45;
+
 void UAcTeleportGate::TrackWorldExit(const FAcFrameContextV2& Ctx, const FAcTeleportState& Teleport)
 {
 	if (Ctx.bInWorld)
@@ -68,6 +74,11 @@ bool UAcTeleportGate::IsWorldExitSnapshot(const FAcPreWorldSnapshotState& Snapsh
 
 void UAcTeleportGate::ConfirmWorldExit(double Now)
 {
+	if (!bWorldExitConfirmed)
+	{
+		// Confirmed again on every tick out of the world: the character's time to be dressed counts from the first.
+		RosterWaitStartSeconds = Now;
+	}
 	bWorldExitConfirmed = true;
 	if (!bWorldExitPortalPhase)
 	{
@@ -95,7 +106,18 @@ bool UAcTeleportGate::AdvanceWorldExitVisual(UWorld* World, double Now)
 	const float Warp = bWorldExitPortalPhase
 		? 1.0f - FMath::SmoothStep(0.0f, 1.0f, Progress)
 		: FMath::SmoothStep(0.0f, 1.0f, Progress);
-	if (bPortalActive)
+	if (RosterFade > 0.0f && bPortalActive)
+	{
+		// The world is left and the character stands behind this: portal space only has to clear.
+		RosterFade += static_cast<float>(FMath::Min(World ? World->GetDeltaSeconds() : 0.0f, LongestFadeStepSeconds)) /
+			RosterFadeSeconds;
+		UpdatePortal(World, 1.0f - GetRosterShare(), Warp);
+		if (RosterFade < 1.0f)
+		{
+			return false;
+		}
+	}
+	else if (bPortalActive)
 	{
 		UpdatePortal(World, bWorldExitPortalPhase ? 1.0f : 0.0f, Warp);
 	}
@@ -110,10 +132,24 @@ bool UAcTeleportGate::AdvanceWorldExitVisual(UWorld* World, double Now)
 			bReadySent = Lobby->RequestNativeLogoffCovered(NativeWorldExitEpoch);
 		}
 	}
-	if (bWorldExitConfirmed && bWorldExitPortalPhase
-		&& PortalElapsed >= AcTeleportGatePortalPrivate::kInboundRevealSeconds)
+	const bool bOntoRoster = RosterFade > 0.0f || (bPortalActive && CanOpenOntoRoster());
+	if (bWorldExitConfirmed && bWorldExitPortalPhase && PortalElapsed >=
+		(bOntoRoster ? ShortestRosterTunnelSeconds : AcTeleportGatePortalPrivate::kInboundRevealSeconds))
 	{
+		if (RosterFade <= 0.0f && WaitsForCharacterScene(Now))
+		{
+			return false;
+		}
 		bObservedWorldSession = false;
+		if (RosterFade <= 0.0f && bOntoRoster)
+		{
+			// The list may mount from its next tick on; the tunnel clears over the scene under it.
+			RosterFade = UE_SMALL_NUMBER;
+			UE_LOG(LogAcTeleport, Log, TEXT("[teleport] logout opens onto the character after %.0f ms in portal space"),
+				PortalElapsed * 1000.0);
+			return false;
+		}
+		RosterFade = 0.0f;
 		bHolding = false;
 		bWorldExitHold = false;
 		NativeWorldExitEpoch = 0;

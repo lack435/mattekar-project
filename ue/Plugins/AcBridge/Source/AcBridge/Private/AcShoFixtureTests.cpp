@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "AcAuthoredPropPolicy.h"
+#include "AcPrimitiveDataSlots.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -45,7 +46,7 @@ bool FAcShoFixtureTest::RunTest(const FString& Parameters)
 		if (!TestTrue(TEXT("Saved Sho fixture loads"), Overlay->LoadParts())) { return false; }
 		if (!TestEqual(TEXT("One consolidated lantern"), Overlay->Parts.Num(), 1)) { return false; }
 		Overlay->UpdateShoLantern();
-		TestEqual(TEXT("Native lit state enables glazing"), Overlay->Parts[0]->GetCustomPrimitiveData().Data[0], 1.f);
+		TestEqual(TEXT("Native lit state enables glazing"), Overlay->Parts[0]->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::HeatEnabled], 1.f);
 		TestFalse(TEXT("Housing does not swallow its source light"), Overlay->Parts[0]->CastShadow);
 		TestEqual(TEXT("Fixture has no gameplay collision"), Overlay->Parts[0]->GetCollisionEnabled(), ECollisionEnabled::NoCollision);
 		TestTrue(TEXT("Native emitter position is retained"), Light->GetRelativeLocation().Equals(FVector(3, 5, 7)));
@@ -77,11 +78,11 @@ bool FAcShoFixtureTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Repeated updates do not accumulate an emitter offset"), NativeLights[1]->GetComponentLocation().Equals(Emitter, .001));
 	NativeLights[0]->SetVisibility(false);
 	for (UAcAuthoredPropComponent* Lamp : Lamps) { Lamp->UpdateShoLantern(); }
-	TestEqual(TEXT("Extinguished fixture glazing is dark"), Lamps[0]->Parts[0]->GetCustomPrimitiveData().Data[0], 0.f);
-	TestEqual(TEXT("Its neighbour remains independently lit"), Lamps[1]->Parts[0]->GetCustomPrimitiveData().Data[0], 1.f);
+	TestEqual(TEXT("Extinguished fixture glazing is dark"), Lamps[0]->Parts[0]->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::HeatEnabled], 0.f);
+	TestEqual(TEXT("Its neighbour remains independently lit"), Lamps[1]->Parts[0]->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::HeatEnabled], 1.f);
 	NativeLights[1]->SetIntensity(0.f);
 	Lamps[1]->UpdateShoLantern();
-	TestEqual(TEXT("Native day schedule extinguishes glazing"), Lamps[1]->Parts[0]->GetCustomPrimitiveData().Data[0], 0.f);
+	TestEqual(TEXT("Native day schedule extinguishes glazing"), Lamps[1]->Parts[0]->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::HeatEnabled], 0.f);
 	for (UAcAuthoredPropComponent* Lamp : Lamps)
 	{
 		Lamp->bApplied = true;

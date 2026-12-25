@@ -37,6 +37,7 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "MattekarSettingsSubsystem.h"
 #include "AcBrightnessCalibrationLayer.h"
+#include "AcCharacterLeaveQuestion.h"
 #include "AcKeybindPresetLayer.h"
 #include "AcUiThemePickerLayer.h"
 
@@ -44,10 +45,27 @@ FReply UAcPreWorldScreen::NativeOnPreviewKeyDown(
 	const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
 	(void)InGeometry;
+	bPointerLeads = false;
+	if (AreStagesUnready() || HandlePadKey(InKeyEvent))
+	{
+		return FReply::Handled();
+	}
 	const FKey Key = InKeyEvent.GetKey();
 	const bool bBack =
 		Key == EKeys::Escape ||
 		Key == EKeys::Gamepad_FaceButton_Right;
+	// Over its scene the creator's pad goes back a step, as its Back button does; from the first step it leaves.
+	const bool bStepsBack = Key == EKeys::Gamepad_FaceButton_Right && CreateStage && CreationPage > 0 &&
+		Domain && Domain->GetModel() && Domain->GetModel()->GetMode() == EAcPreWorldPresentationMode::Creating &&
+		!IsBrightnessCalibrationOpen() && !IsKeybindPresetOpen() && !IsThemePickerOpen() && !IsLeaveQuestionOpen();
+	if (bStepsBack)
+	{
+		if (!InKeyEvent.IsRepeat())
+		{
+			HandleCreationBack();
+		}
+		return FReply::Handled();
+	}
 	if (bBack)
 	{
 		if (UGameInstance* GameInstance = GetGameInstance())
@@ -81,6 +99,11 @@ FReply UAcPreWorldScreen::NativeOnPreviewKeyDown(
 	if (IsThemePickerOpen())
 	{
 		return ThemePicker->HandleKey(InKeyEvent)
+			? FReply::Handled() : Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
+	}
+	if (IsLeaveQuestionOpen())
+	{
+		return LeaveQuestion->HandleKey(InKeyEvent)
 			? FReply::Handled() : Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
 	}
 	if (bDeleteConfirmationOpen)
@@ -140,6 +163,10 @@ FReply UAcPreWorldScreen::NativeOnPreviewKeyDown(
 	if (Model != nullptr &&
 		Model->GetMode() == EAcPreWorldPresentationMode::Creating)
 	{
+		if (CreateStage && HandleCreateSceneKey(InKeyEvent))
+		{
+			return FReply::Handled();
+		}
 		const bool bPreviewShortcutAllowed =
 			NameBox == nullptr ||
 			(!NameBox->HasKeyboardFocus() &&
@@ -214,6 +241,13 @@ FReply UAcPreWorldScreen::NativeOnPreviewKeyDown(
 			return FReply::Handled();
 		}
 	}
+	else if (SelectStage)
+	{
+		if (HandleSceneKey(InKeyEvent))
+		{
+			return FReply::Handled();
+		}
+	}
 	else
 	{
 		if ((Key == EKeys::Left ||
@@ -264,6 +298,11 @@ bool UAcPreWorldScreen::DismissForEscape()
 		ThemePicker->Answer(false);
 		return true;
 	}
+	if (IsLeaveQuestionOpen())
+	{
+		LeaveQuestion->Answer(false);
+		return true;
+	}
 	if (bDeleteConfirmationOpen)
 	{
 		HandleCancelDelete();
@@ -276,6 +315,13 @@ bool UAcPreWorldScreen::DismissForEscape()
 		return true;
 	}
 	return false;
+}
+
+FReply UAcPreWorldScreen::NativeOnPreviewMouseButtonDown(
+	const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	bPointerLeads = true;
+	return Super::NativeOnPreviewMouseButtonDown(InGeometry, InMouseEvent);
 }
 
 FReply UAcPreWorldScreen::NativeOnMouseButtonDown(
@@ -295,6 +341,10 @@ FReply UAcPreWorldScreen::NativeOnMouseButtonDown(
 			InMouseEvent.GetScreenSpacePosition();
 		return FReply::Handled().CaptureMouse(TakeWidget());
 	}
+	if (BeginFigureDrag(InGeometry, InMouseEvent))
+	{
+		return FReply::Handled().CaptureMouse(TakeWidget());
+	}
 	return Super::NativeOnMouseButtonDown(InGeometry, InMouseEvent);
 }
 
@@ -308,6 +358,11 @@ FReply UAcPreWorldScreen::NativeOnMouseButtonUp(
 	{
 		bPreviewDragging = false;
 		bPreviewPanning = false;
+		return FReply::Handled().ReleaseMouseCapture();
+	}
+	if (bFigureDragging && InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+	{
+		bFigureDragging = false;
 		return FReply::Handled().ReleaseMouseCapture();
 	}
 	return Super::NativeOnMouseButtonUp(InGeometry, InMouseEvent);
@@ -328,6 +383,11 @@ FReply UAcPreWorldScreen::NativeOnMouseMove(
 			PreviewGeometry.AbsoluteToLocal(LastPreviewPointerPosition);
 		DragPreview(Delta, bPreviewPanning);
 		LastPreviewPointerPosition = Position;
+		return FReply::Handled();
+	}
+	if (bFigureDragging)
+	{
+		DragFigure(InGeometry, InMouseEvent);
 		return FReply::Handled();
 	}
 	return Super::NativeOnMouseMove(InGeometry, InMouseEvent);
@@ -382,6 +442,10 @@ FReply UAcPreWorldScreen::NativeOnMouseWheel(
 		WheelPreview(InMouseEvent.GetWheelDelta());
 		return FReply::Handled();
 	}
+	if (WheelFigure(InMouseEvent))
+	{
+		return FReply::Handled();
+	}
 	return Super::NativeOnMouseWheel(InGeometry, InMouseEvent);
 }
 
@@ -390,6 +454,7 @@ void UAcPreWorldScreen::NativeOnMouseCaptureLost(
 {
 	bPreviewDragging = false;
 	bPreviewPanning = false;
+	bFigureDragging = false;
 	Super::NativeOnMouseCaptureLost(CaptureLostEvent);
 }
 
@@ -398,7 +463,7 @@ bool UAcPreWorldScreen::IsPreviewInteractive() const
 	const UAcPreWorldModel* Model =
 		Domain != nullptr ? Domain->GetModel() : nullptr;
 	return Model != nullptr &&
-		Model->GetMode() == EAcPreWorldPresentationMode::Creating &&
+		Model->GetMode() == EAcPreWorldPresentationMode::Creating && !CreateStage &&
 		CreationPreviewColumn != nullptr &&
 		CreationPreviewColumn->IsVisible() &&
 		PreviewFrame != nullptr && PreviewFrame->IsVisible();

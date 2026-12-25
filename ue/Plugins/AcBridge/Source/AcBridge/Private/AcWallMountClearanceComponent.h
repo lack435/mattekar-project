@@ -48,9 +48,6 @@ public:
 	void OnComponentDestroyed(bool bDestroyingHierarchy) override;
 	void ApplyWorldOffset(const FVector& InOffset, bool bWorldShift) override;
 
-	/** The custom primitive data slot that tells a cloth's material which way its room is along its flat axis. */
-	static constexpr int32 WallSideData = 12;
-
 private:
 	friend class FAcWallMountClearanceTest;
 	friend class FAcClothClearanceTest;

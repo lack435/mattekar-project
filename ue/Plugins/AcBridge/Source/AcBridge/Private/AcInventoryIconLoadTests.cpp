@@ -4,36 +4,11 @@
 
 #include "AcInventoryItemWidget.h"
 #include "AcInventoryTestAccess.h"
+#include "AcTestStreamableDelay.h"
 #include "Curves/CurveFloat.h"
 #include "Engine/Texture2D.h"
-#include "HAL/IConsoleManager.h"
 #include "Kit/AcUiItemSlot.h"
 #include "UObject/Package.h"
-
-namespace
-{
-	/** Streamable delegates run inside their request, not the frame after, for the guard's lifetime. */
-	struct FNoStreamableDelegateDelay
-	{
-		IConsoleVariable* Delay = IConsoleManager::Get().FindConsoleVariable(TEXT("s.StreamableDelegateDelayFrames"));
-		int32 Previous = Delay ? Delay->GetInt() : 0;
-
-		FNoStreamableDelegateDelay()
-		{
-			if (Delay)
-			{
-				Delay->Set(0, ECVF_SetByCode);
-			}
-		}
-		~FNoStreamableDelegateDelay()
-		{
-			if (Delay)
-			{
-				Delay->Set(Previous, ECVF_SetByCode);
-			}
-		}
-	};
-}
 
 // #3031: with the Remastered item-icon textures not fetched, every failed load refreshed the icon widgets, the
 // refresh resolved the icon again, and that re-requested the same missing asset: a failure -> refresh -> request

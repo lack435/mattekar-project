@@ -1,6 +1,7 @@
 #include "AcDungeonGenerationService.h"
 
 #include "AcBridgeLog.h"
+#include "AcHoldPacing.h"
 #include "AcHoltburgPresentationComponent.h"
 #include "AcTownDecorationAssets.h"
 #include "AcWorldStreamer.h"
@@ -23,32 +24,63 @@ static bool RecordFlag(const FJsonObject& Object, const TCHAR* Field)
 	return bValue;
 }
 
-void UAcDungeonGenerationService::Initialize(const UAcWorldStreamer& InStreamer, TUniquePtr<IAcDungeonGenerationFamily> InFamily)
+// Dressing on a room's surfaces lets the camera through; its walls and floors do not.
+static bool BlocksCamera(const FJsonObject& Piece)
 {
+	return RecordFlag(Piece, TEXT("structure")) || RecordFlag(Piece, TEXT("architecture"));
+}
+
+TSharedPtr<const AcDungeonGeneration::FBlockSnapshot, ESPMode::ThreadSafe> FAcDungeonBlockSource::Take(
+	const UAcWorldStreamer& Streamer, uint32 Word)
+{
+	if (!Last || Last->Word != Word)
+	{
+		Last.Reset();
+		const TSharedRef<AcDungeonGeneration::FBlockSnapshot, ESPMode::ThreadSafe> Block =
+			MakeShared<AcDungeonGeneration::FBlockSnapshot, ESPMode::ThreadSafe>();
+		Block->Word = Word;
+		Block->FeatureCache = Features;
+		if (Streamer.SnapshotEnvCellBlock(Word, Block->Cells))
+		{
+			Block->Index();
+			Last = Block;
+		}
+	}
+	return Last;
+}
+
+void FAcDungeonBlockSource::Reset()
+{
+	Last.Reset();
+	Features = MakeShared<AcDungeonGeneration::FFeatureCache, ESPMode::ThreadSafe>();
+}
+
+void UAcDungeonGenerationService::Initialize(const UAcWorldStreamer& InStreamer, TUniquePtr<IAcDungeonGenerationFamily> InFamily,
+	TSharedPtr<FAcDungeonBlockSource> InBlocks)
+{
+	Blocks = InBlocks ? MoveTemp(InBlocks) : MakeShared<FAcDungeonBlockSource>();
 	Streamer = &InStreamer;
 	Family = MoveTemp(InFamily);
 	// Every record is generated at run time (ADR 0055); the cache starts empty and gains blocks as they generate.
 	Cache = MakeShared<FAcDungeonGeneratedCache, ESPMode::ThreadSafe>();
 	// Start loading the family's inputs now, so they are usually in before the first dungeon is asked for.
 	if (Family) { Family->HasSettled(); }
-	FeatureCache = MakeShared<AcDungeonGeneration::FFeatureCache, ESPMode::ThreadSafe>();
 }
 
 void UAcDungeonGenerationService::Reset()
 {
 	++Generation;
-	Cache.Reset(); Pending.Reset(); Built.Reset(); Generating.Reset(); Unannounced.Reset(); LastUsed.Reset();
-	Deferred.Reset(); GeneratedLoads.Reset(); ReadyWaits.Reset(); FeatureCache.Reset(); AwaitingFamily.Reset();
+	Cache.Reset(); Pending.Reset(); Finished.Reset(); Built.Reset(); Generating.Reset(); Unannounced.Reset(); LastUsed.Reset();
+	Deferred.Reset(); GeneratedLoads.Reset(); ReadyWaits.Reset(); AwaitingFamily.Reset();
 	if (Family) { Family->Reset(); }
 }
 
 void UAcDungeonGenerationService::Regenerate()
 {
 	++Generation;
-	Pending.Reset(); Built.Reset(); Generating.Reset(); Unannounced.Reset(); LastUsed.Reset();
+	Pending.Reset(); Finished.Reset(); Built.Reset(); Generating.Reset(); Unannounced.Reset(); LastUsed.Reset();
 	Deferred.Reset(); GeneratedLoads.Reset(); ReadyWaits.Reset(); AwaitingFamily.Reset();
 	Cache = MakeShared<FAcDungeonGeneratedCache, ESPMode::ThreadSafe>();
-	FeatureCache = MakeShared<AcDungeonGeneration::FFeatureCache, ESPMode::ThreadSafe>();
 	if (Family)
 	{
 		Family->Reload();
@@ -106,6 +138,8 @@ bool UAcDungeonGenerationService::IsReady(uint32 Word)
 {
 	if (!Cache) { return true; }
 	Prefetch(Word);
+	// The streamer does not tick through all of a hold.
+	FinishBuilt(Player, true);
 	if (IsBuilt(Word))
 	{
 		ReadyWaits.Remove(Word);
@@ -169,16 +203,14 @@ void UAcDungeonGenerationService::Generate(uint32 Word)
 		AwaitingFamily.Add(Word);
 		return;
 	}
-	const TSharedRef<AcDungeonGeneration::FBlockSnapshot, ESPMode::ThreadSafe> Block =
-		MakeShared<AcDungeonGeneration::FBlockSnapshot, ESPMode::ThreadSafe>();
-	Block->Word = Word;
-	Block->FeatureCache = FeatureCache;
 	const UAcWorldStreamer* Source = Streamer.Get();
 	IAcDungeonGenerationFamily::FJob Job;
-	if (Family && Source && Source->SnapshotEnvCellBlock(Word, Block->Cells))
+	if (Family && Source)
 	{
-		Block->Index();
-		Job = Family->MakeJob(Block);
+		if (const TSharedPtr<const AcDungeonGeneration::FBlockSnapshot, ESPMode::ThreadSafe> Block = Blocks->Take(*Source, Word))
+		{
+			Job = Family->MakeJob(Block.ToSharedRef());
+		}
 	}
 	if (!Job)
 	{
@@ -325,11 +357,81 @@ void UAcDungeonGenerationService::Maintain()
 	{
 		if (!Load.Value->IsComplete()) { return; }
 	}
-	TArray<int32> Keys;
-	Pending.GetKeys(Keys);
-	for (const int32 Record : Keys)
+	// Nearest first: the workers take them in this order.
+	TArray<TPair<double, int32>> Waiting;
+	for (const TPair<int32, FPending>& Entry : Pending)
 	{
-		if (!Pending[Record].bStarted) { Begin(Record); }
+		if (!Entry.Value.bStarted) { Waiting.Emplace(GetDistanceSquared(Entry.Key), Entry.Key); }
+	}
+	Waiting.Sort();
+	for (const TPair<double, int32>& Next : Waiting) { Begin(Next.Value); }
+}
+
+double UAcDungeonGenerationService::GetDistanceSquared(int32 Record) const
+{
+	double Nearest = TNumericLimits<double>::Max();
+	if (const FPending* Waiting = Pending.Find(Record))
+	{
+		for (const TWeakObjectPtr<UStaticMeshComponent>& Weak : Waiting->Shells)
+		{
+			if (const UStaticMeshComponent* Shell = Weak.Get())
+			{
+				Nearest = FMath::Min(Nearest, Shell->Bounds.GetBox().ComputeSquaredDistanceToPoint(Player));
+			}
+		}
+	}
+	return Nearest;
+}
+
+void UAcDungeonGenerationService::FinishBuilt(const FVector& PlayerLocation, bool bCovered)
+{
+	Player = PlayerLocation;
+	if (Finished.IsEmpty()) { return; }
+	constexpr double PlaySeconds = 0.002;
+	// Behind a loading screen, and for a piece the player can reach within seconds: neither may wait long.
+	constexpr double UrgentSeconds = 0.004;
+	constexpr double UrgentDistance = 3000.0;
+	double Nearest = TNumericLimits<double>::Max();
+	for (const FFinished& Entry : Finished) { Nearest = FMath::Min(Nearest, GetDistanceSquared(Entry.Record)); }
+	const double Budget = bCovered ? AcHoldPacing::ScaleSeconds(UrgentSeconds, AcHoldPacing::GetBudgetScale())
+		: Nearest < FMath::Square(UrgentDistance) ? UrgentSeconds : PlaySeconds;
+	// Every family's records come out of one frame's time.
+	static uint64 BudgetFrame = 0;
+	static double SpentSeconds = 0.0;
+	if (BudgetFrame != GFrameCounter)
+	{
+		BudgetFrame = GFrameCounter;
+		SpentSeconds = 0.0;
+	}
+	if (SpentSeconds >= Budget) { return; }
+	const double Start = FPlatformTime::Seconds();
+	FinishUntil(Start + Budget - SpentSeconds);
+	SpentSeconds += FPlatformTime::Seconds() - Start;
+}
+
+void UAcDungeonGenerationService::FinishUntil(double Deadline)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(AcDungeonFinishBuilt);
+	// Nearer pieces that keep arriving may not hold one back for ever: its block could not be released.
+	constexpr double LongestWaitSeconds = 10.0;
+	const double Now = FPlatformTime::Seconds();
+	TArray<TPair<double, int32>> Order;
+	for (const FFinished& Entry : Finished)
+	{
+		Order.Emplace(Now - Entry.QueuedSeconds > LongestWaitSeconds ? 0.0 : GetDistanceSquared(Entry.Record), Entry.Record);
+	}
+	Order.Sort();
+	for (const TPair<double, int32>& Next : Order)
+	{
+		// Finishing one can dress cells and so change the list: look each up again.
+		const int32 Index = Finished.IndexOfByPredicate([&Next](const FFinished& Entry) { return Entry.Record == Next.Value; });
+		if (Index != INDEX_NONE)
+		{
+			FFinished Entry = MoveTemp(Finished[Index]);
+			Finished.RemoveAtSwap(Index);
+			Finish(Entry.Record, MoveTemp(Entry.Data));
+		}
+		if (FPlatformTime::Seconds() >= Deadline) { return; }
 	}
 }
 
@@ -362,8 +464,9 @@ void UAcDungeonGenerationService::Begin(int32 Record)
 				Pointers.Add(&Descriptions[Index]);
 			}
 			if (Pointers.Num() != Count) { break; }
-			Data = AcHoltburgDetailMesh::BuildRenderData(Pointers, 1);
+			Data = AcHoltburgDetailMesh::BuildRenderData(Pointers, 1, AcHoltburgDetailMesh::ECpuCopy::Shape);
 			if (!Data.IsValid()) { break; }
+			if (BlocksCamera(*Piece)) { AcHoltburgDetailMesh::CookCollision(Data, Count - 1); }
 			if (Count == 1) { continue; }
 			// One swap distance between each pair of levels.
 			const TArray<TSharedPtr<FJsonValue>>* Distances = nullptr;
@@ -378,14 +481,15 @@ void UAcDungeonGenerationService::Begin(int32 Record)
 		}
 		AsyncTask(ENamedThreads::GameThread, [WeakThis, Record, Output, Epoch]()
 		{
-			if (UAcDungeonGenerationService* This = WeakThis.Get()) { This->Finish(Record, MoveTemp(*Output), Epoch); }
+			UAcDungeonGenerationService* This = WeakThis.Get();
+			if (This && This->Generation == Epoch) { This->Finished.Add({Record, MoveTemp(*Output)}); }
 		});
 	});
 }
 
-void UAcDungeonGenerationService::Finish(int32 Record, TArray<AcHoltburgDetailMesh::FRenderData>&& Data, uint32 Epoch)
+void UAcDungeonGenerationService::Finish(int32 Record, TArray<AcHoltburgDetailMesh::FRenderData>&& Data)
 {
-	if (Epoch != Generation || !Cache) { return; }
+	if (!Cache) { return; }
 	FPending Waiting;
 	if (!Pending.RemoveAndCopyValue(Record, Waiting)) { return; }
 	ON_SCOPE_EXIT { AnnounceReady(); };
@@ -478,7 +582,7 @@ void UAcDungeonGenerationService::Attach(UStaticMeshComponent& Shell, int32 Reco
 		Component->SetMaterial(0, Materials[Index]);
 		Component->ComponentTags.Add(PieceTag);
 		Component->ComponentTags.Add(FName(*Piece.GetStringField(TEXT("name"))));
-		if (!RecordFlag(Piece, TEXT("structure")) && !RecordFlag(Piece, TEXT("architecture"))) { AcUtil::OptOutOfCameraCollision(*Component); }
+		if (!BlocksCamera(Piece)) { AcUtil::OptOutOfCameraCollision(*Component); }
 		if (RecordFlag(Piece, TEXT("no_shadow"))) { Component->SetCastShadow(false); }
 		// Dressing over a native shell that stays drawn: the shell answers shadow and GI rays (#3444).
 		if (RecordFlag(Piece, TEXT("untraced"))) { Component->SetVisibleInRayTracing(false); }

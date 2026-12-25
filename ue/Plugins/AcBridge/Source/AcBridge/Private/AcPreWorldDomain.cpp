@@ -13,6 +13,8 @@
 #include "AcBridgeReader.h"
 #include "AcBridgeSubsystem.h"
 #include "AcCharacterPreviewStage.h"
+#include "AcCharacterSceneDomain.h"
+#include "AcCharacterSceneDomain.h"
 #include "AcFrameContext.h"
 #include "AcLegacyViewDomain.h"
 #include "AcLobbyDomain.h"
@@ -865,8 +867,9 @@ void UAcPreWorldDomain::PumpCreationDraft(bool bSnapBackOnFailure)
 	}
 }
 
-bool UAcPreWorldDomain::RequestCancelCreation()
+bool UAcPreWorldDomain::RequestCancelCreation(bool bKeepDraft)
 {
+	bKeepNativeCreation = bKeepDraft;
 	// Cancel is the recovery escape from an already-open native creator. It
 	// remains available when a malformed catalog/state disables every action
 	// that reads or submits that draft.
@@ -1268,6 +1271,11 @@ void UAcPreWorldDomain::EnsureScreen()
 	{
 		return;
 	}
+	if (Screen && Screen->UsesSceneLayout() != UAcPreWorldScreen::WantsSceneLayout(GetWorld()))
+	{
+		// ac.CharacterScreens changed while it was up.
+		TeardownScreen();
+	}
 	if (!Screen)
 	{
 		Screen = CreateWidget<UAcPreWorldScreen>(GetWorld(), UAcPreWorldScreen::StaticClass());
@@ -1280,7 +1288,9 @@ void UAcPreWorldDomain::EnsureScreen()
 	}
 	// The screen is opaque across the viewport. Preview CaptureScene() remains
 	// independent of the skipped main view, including appearance and camera edits.
-	CoveredWorldRendering.SetViewport(Screen && Screen->IsInViewport()
+	const UAcCharacterSceneDomain* Scene = Subsystem ? Subsystem->GetDomain<UAcCharacterSceneDomain>() : nullptr;
+	const bool bSceneDrawn = Scene && Scene->DrawsView();
+	CoveredWorldRendering.SetViewport(Screen && Screen->IsInViewport() && !bSceneDrawn
 		? GetWorld()->GetGameViewport() : nullptr);
 }
 
@@ -1307,6 +1317,10 @@ void UAcPreWorldDomain::UpdatePreview(float Dt)
 	if (!State.bPreviewValid || State.PreviewSetupId == 0u)
 	{
 		TeardownPreview();
+		return;
+	}
+	if (UpdateCreationScene(Dt))
+	{
 		return;
 	}
 	UMaterialInterface* const ShownFigure = PreviewStage->GetFigureMaterial();
@@ -1343,6 +1357,9 @@ void UAcPreWorldDomain::UpdatePreview(float Dt)
 
 void UAcPreWorldDomain::RotatePreview(float DeltaDegrees)
 {
+	// A press is a step here; the scene's figure takes a bolder one, and turns to it (UpdateCreationScene).
+	static constexpr float SceneTurnScale = 3.0f;
+	CreationTurn += DeltaDegrees * SceneTurnScale;
 	if (PreviewStage)
 	{
 		PreviewStage->Rotate(DeltaDegrees);
@@ -1359,6 +1376,8 @@ void UAcPreWorldDomain::PanPreview(float DeltaHorizontal, float DeltaVertical)
 
 void UAcPreWorldDomain::ZoomPreview(float Notches)
 {
+	static constexpr float SceneZoomStep = 0.2f;
+	CreationCloseUp = FMath::Clamp(CreationCloseUp + Notches * SceneZoomStep, 0.0f, 1.0f);
 	if (PreviewStage)
 	{
 		PreviewStage->Zoom(Notches);
@@ -1367,6 +1386,8 @@ void UAcPreWorldDomain::ZoomPreview(float Notches)
 
 void UAcPreWorldDomain::ResetPreviewView()
 {
+	CreationCloseUp = GetPreviewFraming() == EAcCharacterPreviewFraming::Face ? 1.0f : 0.0f;
+	FaceCreationCamera();
 	if (PreviewStage)
 	{
 		PreviewStage->ResetView();
@@ -1375,6 +1396,15 @@ void UAcPreWorldDomain::ResetPreviewView()
 
 void UAcPreWorldDomain::SetPreviewFraming(EAcCharacterPreviewFraming Framing, uint32 HeritageKey)
 {
+	if (Framing != GetPreviewFraming())
+	{
+		// The player's own zoom stands until the page is about something else.
+		CreationCloseUp = Framing == EAcCharacterPreviewFraming::Face ? 1.0f : 0.0f;
+		if (Framing == EAcCharacterPreviewFraming::Face)
+		{
+			FaceCreationCamera();
+		}
+	}
 	if (PreviewStage)
 	{
 		PreviewStage->SetFraming(Framing, HeritageKey);
@@ -1416,6 +1446,7 @@ uint64 UAcPreWorldDomain::GetAppliedPreviewGeneration() const
 
 void UAcPreWorldDomain::TeardownPreview()
 {
+	LeaveCreationScene();
 	PreviewBarberHeritage = 0;
 	PreviewBarberGender = 0;
 	PreviewBarberEnvironment = 0;

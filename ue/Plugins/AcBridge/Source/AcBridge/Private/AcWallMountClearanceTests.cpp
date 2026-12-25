@@ -4,6 +4,7 @@
 #include "AcDungeonAmbientChannels.h"
 #include "AcHoltburgPresentationComponent.h"
 #include "AcObjectMirror.h"
+#include "AcPrimitiveDataSlots.h"
 #include "AcRuntimeStaticMesh.h"
 #include "AcWallReliefDepth.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -306,7 +307,7 @@ bool FAcClothClearanceTest::RunTest(const FString& Parameters)
 				// Its flat axis runs along the wall here, so either end will do; without a side the wind could push it in.
 				const TArray<float>& Data = Cast<UStaticMeshComponent>(Hung->GetRootComponent())->GetCustomPrimitiveData().Data;
 				TestTrue(TEXT("Its material knows which way the room is"),
-					Data.IsValidIndex(UAcWallMountClearanceComponent::WallSideData) && FMath::Abs(Data[UAcWallMountClearanceComponent::WallSideData]) == 1.f);
+					Data.IsValidIndex(AcPrimitiveDataSlots::WallSide) && FMath::Abs(Data[AcPrimitiveDataSlots::WallSide]) == 1.f);
 			}
 		}
 		Bare->DestroyWorld(false);

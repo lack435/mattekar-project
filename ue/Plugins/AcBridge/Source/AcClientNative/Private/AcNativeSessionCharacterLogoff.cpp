@@ -289,6 +289,7 @@ void FAcNativeSessionWorker::ResetCharacterLocked()
 	LastItemUseId = 0;
 	DeferredItemUse.Reset();
 	DeferredItemUseTicket = 0;
+	AttackUseHoldDeadline = 0.0;
 	DecalInventoryTicket = 0;
 	PublishedBurdenWeight = 0;
 	PublishedBurdenCapacity = 0;

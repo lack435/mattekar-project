@@ -3,11 +3,14 @@
 // capping technique -- is documented in re/offsets/particles.md.
 
 #include "AcParticles.h"
+
+#include "AcGroundWindow.h"
 #include "AcBridgeLog.h"
 #include "AcAssetLibrary.h"
 #include "AcBridgeSubsystem.h"
 #include "AcEffectsDomain.h"
 #include "AcParticleGlowCard.h"
+#include "AcPrimitiveDataSlots.h"
 #include "AcWorldTeardownHelpers.h"
 
 #include "Camera/PlayerCameraManager.h"
@@ -208,6 +211,11 @@ float UAcParticleComponent::MaximumViewDistanceM() const
 	const float CullM = ParticleCullDistanceM();
 	const bool bGeyserRequested = GeyserRole && Assets.IsValid() &&
 		Assets->GetRequestedEffectsRendition() == 2;
+	if (AcGroundWindow::IsScene())
+	{
+		// The scene behind character select keeps its chimneys smoking in the distance (#9476).
+		return CullM;
+	}
 	// The fire burst keeps retail's reach; it only fades out toward it instead of popping.
 	const float AuthoredM = bGeyserRequested && GeyserRole != FireBurstRole ? AcUtil::RemasteredGeyserDistanceM :
 		AcUtil::ParticleMaxDegradeDistance(DrawPolicy);
@@ -612,11 +620,11 @@ void UAcParticleComponent::UpdateInstance(int32 Index, const FParticle& P, const
 	if (bGeyser)
 	{
 		// Birth seeds stay stable while the procedural wisps advect through the card.
-		Primitives[Index]->SetCustomPrimitiveDataFloat(3, FMath::Frac(static_cast<float>(P.Birth * 0.61803398875)));
+		Primitives[Index]->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::GeyserSeed, FMath::Frac(static_cast<float>(P.Birth * 0.61803398875)));
 		// The steam's base mist, or how far through its life a burst puff is (it cools as it ages).
-		Primitives[Index]->SetCustomPrimitiveDataFloat(4, GeyserRole == FireBurstRole ? Interval : GeyserRole == 2 ? 1.0f : 0.0f);
+		Primitives[Index]->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::GeyserPhase, GeyserRole == FireBurstRole ? Interval : GeyserRole == 2 ? 1.0f : 0.0f);
 		// A dungeon vent's burst rather than a chimney's (M_AcFireBurst's BurstVent).
-		Primitives[Index]->SetCustomPrimitiveDataFloat(6, GeyserRole == FireBurstRole && bVentBurst ? 1.0f : 0.0f);
+		Primitives[Index]->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::BurstVent, GeyserRole == FireBurstRole && bVentBurst ? 1.0f : 0.0f);
 	}
 }
 

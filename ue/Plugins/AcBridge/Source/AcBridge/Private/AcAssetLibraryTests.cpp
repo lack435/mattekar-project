@@ -883,6 +883,18 @@ bool FAcRestoredTerrainArraySelectionTest::RunTest(const FString&)
 		AcTestScratch::Dir() / TEXT("RestoredTerrainArraySelection"));
 	const FString ValidPath = Directory / TEXT("valid.acta");
 	const FString InvalidPath = Directory / TEXT("invalid.acta");
+	const FString ClassicPath = Directory / TEXT("classic.acta");
+	TArray<uint8> ClassicBytes;
+	ClassicBytes.SetNumZeroed(24 + 4 * 4 * RestoredTerrainFixtureSlices * 4);
+	FMemory::Memcpy(ClassicBytes.GetData(), "ACTA", 4);
+	const uint16 ClassicVersion[] = {1, 24};
+	const uint32 ClassicShape[] = {4, 4, RestoredTerrainFixtureSlices, 1};
+	FMemory::Memcpy(ClassicBytes.GetData() + 4, ClassicVersion, sizeof(ClassicVersion));
+	FMemory::Memcpy(ClassicBytes.GetData() + 8, ClassicShape, sizeof(ClassicShape));
+	if (!TestTrue(TEXT("Classic fixture written"), FFileHelper::SaveArrayToFile(ClassicBytes, *ClassicPath)))
+	{
+		return false;
+	}
 	TArray<uint8> Invalid = MakeRestoredTerrainArrayFixture();
 	Invalid.Pop();
 	if (!TestTrue(TEXT("valid fixture written"),
@@ -924,15 +936,53 @@ bool FAcRestoredTerrainArraySelectionTest::RunTest(const FString&)
 	Apply(*Library, EChoice::Remastered, EChoice::Remastered);
 	TestTrue(TEXT("a Remastered commit draws the Restored array"),
 		Library->SplatArray == Library->RestoredSplatArray);
+	TestNull(TEXT("the Classic array is let go while the Restored one draws"), Library->ClassicSplatArray.Get());
 	TestEqual(TEXT("a Remastered commit applies the Restored tier"),
 		Library->AppliedTerrainRendition, static_cast<uint8>(EChoice::Restored));
 	TestEqual(TEXT("a Remastered commit keeps the requested tier for authored surfaces"),
 		Library->GetRequestedWorldArtTerrainRendition(), static_cast<uint8>(EChoice::Remastered));
+	Library->FlushWorldPresentationCaches();
+	TestTrue(TEXT("hibernation keeps the only array there is"),
+		Library->SplatArray && Library->SplatArray == Library->RestoredSplatArray);
+	Library->ResumeWorldPresentationCaches();
+
+	// Back to Classic: the ground keeps an array while the Classic file is read, then draws it.
+	Library->StartClassicTerrainArrayRead(ClassicPath);
 	Apply(*Library, EChoice::Classic, EChoice::Classic);
-	TestTrue(TEXT("a Classic commit draws the Classic array"), Library->SplatArray == ClassicArray);
+	TestTrue(TEXT("the ground keeps the Restored array while the Classic one is read"),
+		Library->SplatArray && Library->SplatArray == Library->RestoredSplatArray);
+	TestEqual(TEXT("the switch itself applies at once"),
+		Library->GetRequestedWorldArtTerrainRendition(), static_cast<uint8>(EChoice::Classic));
+	auto PollClassic = [this](UAcAssetLibrary& Waiting)
+	{
+		TestTrue(TEXT("the Classic terrain read finished"), Waiting.ClassicTerrainArrayLoad.IsValid() &&
+			Waiting.ClassicTerrainArrayLoad->Result.WaitFor(FTimespan::FromSeconds(10.0)));
+		Waiting.PollClassicTerrainArray();
+	};
+	Library->bWorldPresentationHibernated = true;
+	PollClassic(*Library);
+	TestTrue(TEXT("a read that ends during hibernation waits for the resume"),
+		!Library->ClassicSplatArray && Library->ClassicTerrainArrayLoad.IsValid());
+	Library->ResumeWorldPresentationCaches();
+	PollClassic(*Library);
+	const UTexture2DArray* Classic = Cast<UTexture2DArray>(Library->ClassicSplatArray.Get());
+	if (TestNotNull(TEXT("the Classic array is built again"), Classic))
+	{
+		TestTrue(TEXT("a Classic commit draws the Classic array"), Library->SplatArray == Classic);
+		TestEqual(TEXT("the Classic array has its slices"), Classic->GetArraySize(), RestoredTerrainFixtureSlices);
+		TestEqual(TEXT("the Classic array has its mips"), Classic->GetNumMips(), 3);
+	}
 	Apply(*Library, EChoice::Restored, EChoice::Restored);
 	TestTrue(TEXT("a Restored commit draws the Restored array"),
 		Library->SplatArray == Library->RestoredSplatArray);
+
+	// Changing one's mind while the file is read builds nothing.
+	Library->StartClassicTerrainArrayRead(ClassicPath);
+	Apply(*Library, EChoice::Classic, EChoice::Classic);
+	Apply(*Library, EChoice::Remastered, EChoice::Remastered);
+	PollClassic(*Library);
+	TestNull(TEXT("a read nothing wants any more is dropped"), Library->ClassicSplatArray.Get());
+	TestTrue(TEXT("the ground still draws the Restored array"), Library->SplatArray == Library->RestoredSplatArray);
 
 	UAcAssetLibrary* Broken = NewObject<UAcAssetLibrary>();
 	Broken->ClassicSplatArray = ClassicArray;

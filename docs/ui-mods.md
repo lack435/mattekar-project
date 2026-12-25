@@ -209,8 +209,11 @@ for players and [Making a UI mod](modding/getting-started-authors.md) for author
   press it), draws the shell focus edge (its own plate's edge, 2 px `color.text`) while it holds
   it from the keyboard (a focus a click gave it draws none, #7714), sets its label at the shell's text size (a word button on the shell's larger plate), and owns `UButton`'s single-cast `OnReceivedFocus`
   and `OnLostFocus`. C++ only: `SetShellFocusable(true, Surface)` sets its label and glyph on that text surface (#2397:
-  the System Menu and Settings keep their 13 pt `Settings` surface; the one-argument form is `Shell`). A window never sets
-  it (`Kit.Conformance` flags `shell_focusable_in_window`).
+  the System Menu and Settings keep their 13 pt `Settings` surface; the one-argument form is `Shell`), and `SetLabelSize`
+  gives one button's label or glyph another base size before Text Scale (the character screens' primary action and their
+  arrows, #9476), `SetLuminous(bool, bStill)` lights a screen's one Primary action from within (a bright gold plate, dark
+  ink and a slow glow, still for reduced motion; the Mattekar theme in normal contrast only) and `SetQuietLabel` mutes a
+  plateless word button until the pointer is on it. A window never sets it (`Kit.Conformance` flags `shell_focusable_in_window`).
   - `UAcUiTextField` ([Kit/AcUiTextField.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiTextField.h)),
     "Text Field (Mattekar)": a single-line `UEditableTextBox` that paints itself from the theme
     (the well `control.fieldFill` with a 1 px `control.fieldEdge`, a 2 px `color.accent` edge
@@ -229,6 +232,8 @@ for players and [Making a UI mod](modding/getting-started-authors.md) for author
     `SetSurface(Vellum)` paints it for a vellum page (`UAcUiPage`) from the `document` tokens: a
     well a shade darker than `document.ground` with a `document.rule` edge, `document.link` while
     it holds the keyboard, `document.ink` text and a `document.inkMuted` placeholder.
+    `SetLeadingGlyph` (C++ only, before the field is built) puts a white glyph, a search's magnifier, before the
+    text in the text's colour; it grows with Text Scale.
   - `UAcUiTextArea` ([Kit/AcUiTextArea.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiTextArea.h)),
     "Text Area (Mattekar)": a multi-line `UMultiLineEditableTextBox` for notes, painted from the
     theme as the text field is (the same well, edges and text, and the kit's list scroll bar) and
@@ -261,7 +266,8 @@ for players and [Making a UI mod](modding/getting-started-authors.md) for author
   only) builds its arrows shell-focusable and sets a choice's name at the shell's text size; C++ only,
   `SetShellFocusable(true, Surface)` sets them on that text surface (#2397). C++ only, `BuildControls()`
   creates its arrows (and field or name) without building its Slate, for a window that needs them first
-  (#2511).
+  (#2511). C++ only, `SetShrinksChoice()` shrinks a choice's name that is too long for the room between the
+  arrows, as a kit label does, instead of ending it in an ellipsis.
   - `UAcUiCurrency` ([Kit/AcUiCurrency.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiCurrency.h)),
     "Currency (Mattekar)": an amount of money. `SetAmount` (shown grouped by the culture, its
     sign kept: `UAcUiCurrency::FormatAmount`), `SetIcon` (the currency's own item art, 16 layout
@@ -275,7 +281,8 @@ for players and [Making a UI mod](modding/getting-started-authors.md) for author
     `UAcUiLevelFrame::FormatLevel`; 0 or less collapses it, so an owner sets what it knows), `SetUnknown` ("???" in
     muted text, for something that has a level not known yet) and `SetFrameSize`
     (`EAcUiLevelFrameSize`: `Regular`, the target frame's header, `Compact`, a tooltip's title line, or `Large`, a
-    page's header); in C++ `SetCaption` names it otherwise (the Character sheet's "Character level"). It takes no
+    page's header); in C++ `SetCaption` names it otherwise (the Character sheet's "Character level") and `SetUnknownText`
+    replaces "???" (character select's dash, #9476). It takes no
     clicks. Name it `<Window><Control>` (`TargetLevel`).
   - `UAcUiLevelColumn` ([Kit/AcUiLevelColumn.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiLevelColumn.h)),
     "Level Column (Mattekar)", Experimental (its levels and choice are C++ only so far; one consumer, the Map's
@@ -286,6 +293,20 @@ for players and [Making a UI mod](modding/getting-started-authors.md) for author
     `color.negative` dot at its leading edge and says "Level 3 of 8, where you are" in its accessible label. A click raises
     `OnLevelChosen` with the level's index; the window decides what to show. It never takes the keyboard. Name it
     `<Window><Control>` (`MapDungeonLevels`).
+  - `UAcUiButtonPrompt` ([Kit/AcUiButtonPrompt.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiButtonPrompt.h)),
+    C++ only (#9506): the picture of the button to press. `SetKeys` takes the pad's button and the keyboard's short key
+    name, and the control shows the one for the device in use, changing as the player does; with nothing for that device
+    it takes no room. While `ac.Gamepad` is off it always shows the key. Every picture is drawn by the control from
+    shapes, letters and theme colors (`Private/Kit/SAcUiButtonPrompt.cpp`), for a pad with the Xbox layout.
+    `SetPictureHeight` is 24 layout units by default and grows with Text Scale. `ShowOnly` keeps it on one device's
+    button whatever the player uses.
+  - `AcOnScreenKeyboard` (`Private/Kit/AcOnScreenKeyboard.h`), C++ only and private to the plugin (#9506): the
+    gamepad's keyboard. `Open(Field, Viewport, Options)` types into the text field that holds the keyboard focus, so the
+    field keeps its own rules (its limit, a password's dots) and the keyboard never holds the text. `Options` give the
+    Done key's word, what Done does, what up from the top row does, and whether names start with a capital. The shells
+    open it when A is pressed on a field; a mouse click, a real key or the field losing the focus closes it.
+  - `UAcUiItemSlot::ShowItemOf`, C++ only (#9506): show what another slot shows of its item (art, count, cooldown,
+    fades, marks), for a second view of a slot another widget owns.
   - `AcUiKitTypes.h` ([Kit/AcUiKitTypes.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiKitTypes.h))
     holds the shared types: `FAcUiPayload`, `EAcUiButtonRole`, `EAcUiTone` (`Normal`,
     `Muted`, `Positive`, `Warning`, `Negative`: body text, muted text and the three status
@@ -342,6 +363,7 @@ for players and [Making a UI mod](modding/getting-started-authors.md) for author
     Space select it as a click does), draws the shell focus edge (2 px `color.text`) while it
     holds it from the keyboard (not after a click, #7714), and sets its text at the shell's size. The strip adds no arrow keys; its owner
     moves the focus. A window never sets it (conformance flags `shell_focusable_in_window`).
+    C++ only, `SetKeepsOneLine(true)` keeps page tabs on one line however little room they are given.
     `SetTabEnabled(Index, bEnabled, DisabledReason)` turns one tab off (C++ only; safe before the
     strip is built and kept across `SetLabels` for the tabs that stay): a click, `SelectTab` and the
     keyboard pass it by, a segment draws on the `button.disabledFill` plate (the Classic theme's
@@ -371,7 +393,9 @@ for players and [Making a UI mod](modding/getting-started-authors.md) for author
     click, as a plain button does. In C++, `OnPayloadHovered()` and `OnPayloadUnhovered()` carry
     the payload as the pointer enters and leaves the row (the Vendor appraises the goods a player
     reads). `SetActionCursor(true)` asks for the action cursor while the
-    pointer is over a row that acts when used (a vendor's goods). `SetDragProvider` (C++) lets
+    pointer is over a row that acts when used (a vendor's goods). `SetQuiet(bQuiet, HeadlineSize)` (C++ only)
+    draws it as character select's rows over a scene: no plate or hairline until hovered or selected, its first
+    cell in the display face at that size. `SetDragProvider` (C++) lets
     the row start a UMG drag and drop (the Magic window's learned spells drag onto the action
     bar); unbound, the default, the row never drags. Pool rows by slot:
     name them `<Window><List>Row<n>` (`MagicSpellRow0`), keep them, and rebind their cells,
@@ -384,7 +408,10 @@ for players and [Making a UI mod](modding/getting-started-authors.md) for author
     (a fixed column's cell is a `USizeBox`, given the column's width; call it again after a Text
     Scale change). A cell
     with an ellipsis that is too narrow for its text is reported `elided` by the text check,
-    not as overflow.
+    not as overflow. C++ only, `SetFlat(true)` draws no plate at rest, for a long list on a panel of its
+    own, and `SetTextSize(Size)` sets its cells' text size before Text Scale (0, the default, is the HUD's).
+    `SetShellFocusable(true)` (build time) lets a shell surface's row take the keyboard; the shell selects
+    the row it focuses, and the selection plate is its focus mark.
   - `UAcUiItemSlot` ([Kit/AcUiItemSlot.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiItemSlot.h)),
     "Item Slot (Mattekar)": one square tile that shows an item's art (`SetArt` with an
     `FAcUiItemArt`: its type's backdrop, the magical effect as a flat texture or a rim material,
@@ -558,6 +585,8 @@ for players and [Making a UI mod](modding/getting-started-authors.md) for author
     `AskQuantity(Question, ConfirmLabel, Minimum, Maximum, Value, ValueName, ...)` asks for a
     quantity ("Drop how many Pyreals?"): a stepper sits between the question and the buttons,
     and the answer's handler reads `GetQuantity()`; tooling reaches it as `<Confirmation>/Quantity`.
+    `SetPadFocusable(true)` (C++ only, also on `UAcUiButton` and `UAcUiListRow`) lets a shell's gamepad focus its two
+    answers, starting on Cancel, while `ac.Gamepad` is on; the keyboard still never does.
     `Reword(Question)` (C++ only) changes a pending question's words and nothing else (a name
     that arrived after it was asked: "Take how many Pyreal?" becomes "... Pyreals?").
   - `UAcUiDropdown` ([Kit/AcUiDropdown.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiDropdown.h)),
@@ -570,7 +599,11 @@ for players and [Making a UI mod](modding/getting-started-authors.md) for author
     The closed box paints as a `Secondary` button with its arrow; the
     open list's chosen row sits on the selection plate. `SetAccessibleLabel` ("Sort items") is
     also its tooltip. While any dropdown's list is open no kit tooltip shows (its own included).
-    It never takes keyboard focus. `ac_ui` does not pick from an open list.
+    It takes no keyboard focus from a click. In a shell played by gamepad (`ac.Gamepad`, #9506) the pad's focus
+    reaches the closed box: left and right choose the option before or after, A opens the list, up and down mark an
+    option in it, A takes the marked one and B shuts the list with nothing chosen (#3782). `ac_ui` does not pick from
+    an open list.
+    `SetTextSize` (C++ only) sets its text at a shell's size.
   - `UAcUiRichTooltip` ([Kit/AcUiRichTooltip.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiRichTooltip.h)),
     "Rich Tooltip (Mattekar)": a tooltip's body laid out from an `FAcUiRichTooltipContent`: a
     title, subtitles, section headings, label-and-value rows (the value in its `EAcUiTone`, and

@@ -1,0 +1,318 @@
+#include "AcGamepad.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "AcBridgeInputTestAccess.h"
+#include "AcCameraOrbit.h"
+#include "AcGamepadTestSwitch.h"
+#include "AcInputActionCatalog.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#include "UObject/Package.h"
+
+THIRD_PARTY_INCLUDES_START
+#include "ac_bridge_protocol.h"
+THIRD_PARTY_INCLUDES_END
+
+// #9506: gamepad play. What the target and use buttons pick is AcClientCoreTests/selection_cycle_test.cpp.
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcGamepadChannelTest, "Mattekar.Input.Gamepad.OnForTestOnly",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcGamepadChannelTest::RunTest(const FString&)
+{
+	IConsoleManager& Console = IConsoleManager::Get();
+	const TCHAR* const Name = TEXT("Mattekar.Test.Gamepad");
+	ON_SCOPE_EXIT { Console.UnregisterConsoleObject(Name, false); };
+	for (const TCHAR* Channel : {TEXT("test"), TEXT("beta"), TEXT("stable"), TEXT("")})
+	{
+		IConsoleVariable* Variable = Console.RegisterConsoleVariable(Name, 0, TEXT("test only"), ECVF_Default);
+		AcGamepad::ApplyChannelDefault(*Variable, Channel);
+		TestEqual(FString::Printf(TEXT("the default on '%s'"), Channel), Variable->GetInt() != 0,
+			FCString::Strcmp(Channel, TEXT("test")) == 0);
+		Console.UnregisterConsoleObject(Name, false);
+	}
+	return true;
+}
+
+// Off, nothing differs: the player's set goes live as it is, none of the new actions is mapped or listed, and neither
+// stick, button nor camera does anything.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcGamepadOffTest, "Mattekar.Input.Gamepad.OffChangesNothing",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcGamepadOffTest::RunTest(const FString&)
+{
+	using Access = FAcBridgeInputTestAccess;
+	const FScopedGamepadSwitch Switch(false);
+	for (const EAcInputPreset Preset : {EAcInputPreset::Modern, EAcInputPreset::Classic})
+	{
+		for (const bool bHandBound : {false, true})
+		{
+			FAcInputBindingSet Bindings;
+			Bindings.ResetToPreset(Preset);
+			if (bHandBound)
+			{
+				Bindings.FindMutable(TEXT("move.jump"), EAcInputBindingDevice::Gamepad, EAcInputBindingSlot::Primary)->Key =
+					EKeys::Gamepad_FaceButton_Bottom;
+			}
+			Bindings.ValidateAndRepair();
+			UAcBridgeInput* Input = NewObject<UAcBridgeInput>(GetTransientPackage());
+			Input->ApplyCommittedBindings(Bindings);
+			TestTrue(TEXT("the player's set is live as it is"),
+				Input->GetCommittedBindingsForDiagnostics().Equals(Bindings));
+			Access::FollowGamepadSwitch(*Input);
+			TestTrue(TEXT("and stays so"), Input->GetCommittedBindingsForDiagnostics().Equals(Bindings));
+		}
+	}
+	int32 GamepadActions = 0;
+	for (const FAcInputActionDefinition& Definition : AcInputActionCatalog::Definitions())
+	{
+		GamepadActions += Definition.bGamepadPlay ? 1 : 0;
+		TestTrue(TEXT("a gamepad action has no default of its own"), !Definition.bGamepadPlay || Definition.Defaults.IsEmpty());
+		TestEqual(TEXT("only the older actions are mapped"), AcInputActionCatalog::IsMapped(Definition, false),
+			Definition.bEnhancedInput && !Definition.bGamepadPlay);
+		TestEqual(TEXT("and listed in Settings"), AcInputActionCatalog::IsListedInSettings(Definition),
+			Definition.bRebindable && !Definition.bGamepadPlay);
+	}
+	TestEqual(TEXT("the new actions were checked"), GamepadActions, 12);
+
+	UAcBridgeInput* Input = NewObject<UAcBridgeInput>(GetTransientPackage());
+	UAcLobbyDomain* Lobby = NewObject<UAcLobbyDomain>();
+	Access::SetNativeLobby(*Input, *Lobby);
+	Access::SetInWorld(*Input, true);
+	Input->SetCharacterHeadingDeg(90.0f);
+	Input->SetCameraYawDeg(0.0f);
+	const float Pitch = Input->GetCameraPitchDeg();
+	uint32 Buttons = AC_IN_RUN;
+	TestFalse(TEXT("nothing steers"), Access::TickMoveStick(*Input, Buttons, 0.1f).IsSet());
+	Access::TickLookStick(*Input, 0.1f);
+	float Yaw = 0.0f;
+	TestTrue(TEXT("nothing looks"), !Input->ConsumeCameraOrbitRotation(Yaw) && Input->GetCameraPitchDeg() == Pitch);
+	TestEqual(TEXT("the buttons are left alone"), Buttons, uint32(AC_IN_RUN));
+	Access::DeviceTracker(*Input).NoteKey(EKeys::Gamepad_FaceButton_Bottom);
+	TestTrue(TEXT("a pad the player bound by hand changes no picture"),
+		Input->GetLastInputDevice() == EAcInputDevice::MouseKeyboard);
+	TestFalse(TEXT("and holds no camera"), Input->HoldsCameraForGamepad());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcGamepadDefaultsTest, "Mattekar.Input.Gamepad.DefaultButtons",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcGamepadDefaultsTest::RunTest(const FString&)
+{
+	using Access = FAcBridgeInputTestAccess;
+	FScopedGamepadSwitch Switch(true);
+	const auto PadKey = [](const FAcInputBindingSet& Bindings, FName ActionId)
+	{
+		const FAcInputChord* Chord = Bindings.Find(ActionId, EAcInputBindingDevice::Gamepad, EAcInputBindingSlot::Primary);
+		return Chord ? Chord->Key : FKey();
+	};
+	FAcInputBindingSet Player;
+	Player.ResetToPreset(EAcInputPreset::Modern);
+	Player.ValidateAndRepair();
+	UAcBridgeInput* Input = NewObject<UAcBridgeInput>(GetTransientPackage());
+	Input->ApplyCommittedBindings(Player);
+	FAcInputBindingSet Live = Input->GetCommittedBindingsForDiagnostics();
+	for (const AcGamepad::FDefaultButton& Button : AcGamepad::DefaultButtons())
+	{
+		const FAcInputActionDefinition* Definition = AcInputActionCatalog::Find(Button.ActionId);
+		if (!TestNotNull(Button.ActionId, Definition))
+		{
+			continue;
+		}
+		TestTrue(FString::Printf(TEXT("%s has its default"), Button.ActionId), PadKey(Live, Button.ActionId) == Button.Key);
+		TestTrue(TEXT("and is mapped"), AcInputActionCatalog::IsMapped(*Definition, false));
+	}
+	FAcInputBindingSet Repaired = Live;
+	Repaired.ValidateAndRepair();
+	TestTrue(TEXT("no default clashes with another"), Repaired.Equals(Live));
+
+	// A hand binding wins, for its action and for its button.
+	Player.FindMutable(TEXT("move.jump"), EAcInputBindingDevice::Gamepad, EAcInputBindingSlot::Primary)->Key =
+		EKeys::Gamepad_FaceButton_Bottom;
+	Input->ApplyCommittedBindings(Player);
+	Live = Input->GetCommittedBindingsForDiagnostics();
+	TestTrue(TEXT("jump is where the player put it"), PadKey(Live, TEXT("move.jump")) == EKeys::Gamepad_FaceButton_Bottom);
+	TestFalse(TEXT("so use has no button"), PadKey(Live, TEXT("gamepad.use")).IsValid());
+	TestTrue(TEXT("and the rest keep theirs"), PadKey(Live, TEXT("camera.recenter")) == EKeys::Gamepad_RightThumbstick);
+
+	Switch.Set(false);
+	Access::FollowGamepadSwitch(*Input);
+	TestTrue(TEXT("turned off while playing, the player's own set is back"),
+		Input->GetCommittedBindingsForDiagnostics().Equals(Player));
+	Switch.Set(true);
+	Input->ApplyCommittedBindings(Player);
+	Input->SetOriginalViewBindingsActive(true, true);
+	Input->SetOriginalViewBindingsActive(false, false);
+	Switch.Set(false);
+	Input->ApplyCommittedBindings(Player);
+	TestTrue(TEXT("nor does Original View keep a default"), Input->GetCommittedBindingsForDiagnostics().Equals(Player));
+
+	// The retail client has its own controls: this slice is the native backend's.
+	ON_SCOPE_EXIT { AcGamepad::SetSessionBackend({}); };
+	Switch.Set(true);
+	AcGamepad::SetSessionBackend(false);
+	Input->ApplyCommittedBindings(Player);
+	TestTrue(TEXT("nor does the retail backend get any"), Input->GetCommittedBindingsForDiagnostics().Equals(Player));
+	TestFalse(TEXT("or map the pad's own actions"),
+		AcInputActionCatalog::IsMapped(*AcInputActionCatalog::Find(TEXT("gamepad.look")), false));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcGamepadStickTest, "Mattekar.Input.Gamepad.StickMaths",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcGamepadStickTest::RunTest(const FString&)
+{
+	constexpr float DeadZone = FAcGamepadSettings::DefaultStickDeadZone;
+	TestTrue(TEXT("drift is nothing"), AcGamepad::ApplyDeadZone({0.15, -0.15}, DeadZone).IsZero());
+	TestTrue(TEXT("nor is the edge of the dead zone a jump"),
+		AcGamepad::ApplyDeadZone({DeadZone + 0.01, 0.0}, DeadZone).Size() < 0.05);
+	const FVector2D Shallow = AcGamepad::ApplyDeadZone({0.9, 0.1}, DeadZone);
+	TestEqual(TEXT("a small sideways push keeps its direction"), Shallow.Y / Shallow.X, 0.1 / 0.9, 0.001);
+	TestEqual(TEXT("a worn stick still reaches the end"), AcGamepad::ApplyDeadZone({0.0, 0.96}, DeadZone).Y, 1.0, 0.001);
+	TestEqual(TEXT("a corner is no further than the end"), AcGamepad::ApplyDeadZone({1.0, 1.0}, DeadZone).Size(), 1.0, 0.001);
+
+	FAcGamepadSettings Settings;
+	const double Full = AcGamepad::LookRate({1.0, 0.0}, Settings).X;
+	TestTrue(TEXT("half a push turns at well under half the rate"),
+		AcGamepad::LookRate({0.5, 0.0}, Settings).X < Full * 0.4);
+	const FVector2D Up = AcGamepad::LookRate({0.0, 1.0}, Settings);
+	Settings.bInvertVerticalLook = true;
+	TestTrue(TEXT("invert turns up over"), AcGamepad::LookRate({0.0, 1.0}, Settings).Equals(-Up));
+	Settings.LookSensitivity = 2.0f;
+	TestEqual(TEXT("sensitivity scales it"), AcGamepad::LookRate({1.0, 0.0}, Settings).X, Full * 2.0, 0.01);
+	Settings.StickDeadZone = 0.0f;
+	Settings.LookSensitivity = NAN;
+	TestTrue(TEXT("a hand-edited setting is repaired"),
+		Settings.Validated().Equals({1.0f, true, FAcGamepadSettings::MinStickDeadZone}));
+
+	FAcGamepadMovement Movement;
+	TestFalse(TEXT("a resting stick moves nobody"), Movement.Update(FVector2D::ZeroVector, 0.0f, 0.0f, 0.016f).IsSet());
+	const auto Settle = [&Movement](const FVector2D& Stick, float Camera)
+	{
+		TOptional<FAcGamepadMovement::FCommand> Command;
+		for (int32 Frame = 0; Frame < 60; ++Frame)
+		{
+			Command = Movement.Update(Stick, Camera, 0.0f, 1.0f / 60.0f);
+		}
+		return Command.Get({});
+	};
+	TestEqual(TEXT("right of a camera looking east is south"), Settle({1.0, 0.0}, 90.0f).HeadingDeg, 180.0f, 0.1f);
+	TestEqual(TEXT("toward the camera is west"), Settle({0.0, -1.0}, 90.0f).HeadingDeg, 270.0f, 0.1f);
+	TestTrue(TEXT("a full push runs"), Settle({0.0, 1.0}, 0.0f).bRun);
+	const TOptional<FAcGamepadMovement::FCommand> Released = Movement.Update({0.0, 0.3}, 0.0f, 0.0f, 0.016f);
+	TestTrue(TEXT("a stick springing back does not flick to a walk"), Released && Released->bRun);
+	TestFalse(TEXT("a light push held walks"), Settle({0.0, 0.3}, 0.0f).bRun);
+	TestFalse(TEXT("and between the two thresholds it goes on walking"), Settle({0.0, 0.55}, 0.0f).bRun);
+	Movement.Reset();
+	const TOptional<FAcGamepadMovement::FCommand> First = Movement.Update({0.0, -1.0}, 0.0f, 0.0f, 0.016f);
+	TestTrue(TEXT("an about turn is quick, not instant"), First &&
+		FMath::Abs(FMath::FindDeltaAngleDegrees(0.0f, First->HeadingDeg)) < 15.0f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcGamepadDeviceTest, "Mattekar.Input.Gamepad.LastDevice",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcGamepadDeviceTest::RunTest(const FString&)
+{
+	FAcInputDeviceTracker Tracker;
+	const auto IsPad = [&Tracker]() { return Tracker.Get() == EAcInputDevice::Gamepad; };
+	constexpr float DeadZone = FAcGamepadSettings::DefaultStickDeadZone;
+	Tracker.NoteAnalog(EKeys::Gamepad_LeftX, 0.2f, DeadZone);
+	Tracker.NoteAnalog(EKeys::Gamepad_RightY, 0.2f, DeadZone);
+	Tracker.NoteKey(EKeys::Gamepad_LeftStick_Right);
+	TestFalse(TEXT("a drifting stick is not the player"), IsPad());
+	Tracker.NoteAnalog(EKeys::Gamepad_LeftX, -0.25f, DeadZone);
+	Tracker.NoteAnalog(EKeys::Gamepad_LeftY, 0.25f, DeadZone);
+	TestTrue(TEXT("a light push that walks is, on a diagonal too"), IsPad());
+	Tracker.NoteMouseMove(FVector2D(3.0, 0.0), 1.0);
+	Tracker.NoteMouseMove(FVector2D(3.0, 0.0), 5.0);
+	Tracker.NoteMouseMove(FVector2D::ZeroVector, 5.1);
+	TestTrue(TEXT("a nudged desk is not the mouse"), IsPad());
+	Tracker.NoteMouseMove(FVector2D(8.0, 0.0), 9.0);
+	Tracker.NoteMouseMove(FVector2D(8.0, 0.0), 9.02);
+	TestFalse(TEXT("a moved mouse is"), IsPad());
+	Tracker.NoteKey(EKeys::Gamepad_FaceButton_Bottom);
+	TestTrue(TEXT("a pad button"), IsPad());
+	Tracker.NoteKey(EKeys::W);
+	TestFalse(TEXT("a key"), IsPad());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcGamepadPlayTest, "Mattekar.Input.Gamepad.Play",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcGamepadPlayTest::RunTest(const FString&)
+{
+	using Access = FAcBridgeInputTestAccess;
+	const FScopedGamepadSwitch Switch(true);
+	UAcBridgeInput* Input = NewObject<UAcBridgeInput>(GetTransientPackage());
+	UAcLobbyDomain* Lobby = NewObject<UAcLobbyDomain>();
+	Access::SetNativeLobby(*Input, *Lobby);
+	Access::SetInWorld(*Input, true);
+	Input->SetCharacterHeadingDeg(0.0f);
+	// AC heading 90 (east) is UE yaw 0.
+	Input->SetCameraYawDeg(0.0f);
+	const int32 Move = Access::AddStickBinding(*Input, TEXT("gamepad.move"), EKeys::Gamepad_Left2D);
+	const int32 Look = Access::AddStickBinding(*Input, TEXT("gamepad.look"), EKeys::Gamepad_Right2D);
+	const int32 Jump = Access::AddBinding(*Input, TEXT("move.jump"), EKeys::Gamepad_FaceButton_Top);
+
+	Access::PushStick(*Input, Move, FVector2D(0.0, 1.0));
+	uint32 Buttons = 0;
+	const TOptional<float> Heading = Access::TickMoveStick(*Input, Buttons, 1.0f);
+	TestTrue(TEXT("a push away from the camera runs where it looks"), Heading && FMath::IsNearlyEqual(*Heading, 90.0f, 0.1f));
+	TestEqual(TEXT("forward, at a run"), Buttons, uint32(AC_IN_FORWARD | AC_IN_RUN));
+	TestTrue(TEXT("and the camera holds"), Input->HoldsCameraForGamepad());
+	Buttons = AC_IN_STRAFE_LEFT;
+	TestFalse(TEXT("a held key wins over the stick"), Access::TickMoveStick(*Input, Buttons, 0.1f).IsSet());
+	TestEqual(TEXT("unchanged"), Buttons, uint32(AC_IN_STRAFE_LEFT));
+
+	const float Pitch = Input->GetCameraPitchDeg();
+	Access::PushStick(*Input, Look, FVector2D(0.7, 0.7));
+	Access::TickLookStick(*Input, 0.1f);
+	float Yaw = 0.0f;
+	TestTrue(TEXT("the right stick turns the camera right and up"),
+		Input->ConsumeCameraOrbitRotation(Yaw) && Yaw > 0.0f && Input->GetCameraPitchDeg() > Pitch);
+
+	Access::Press(*Input, Jump);
+	TestEqual(TEXT("jump charges while held"), Access::HeldButtons(*Input), uint32(AC_IN_JUMP));
+	Access::Release(*Input, Jump);
+	TestEqual(TEXT("and goes on release"), Access::HeldButtons(*Input), 0u);
+
+	// Out of the world, as at the character list.
+	Access::ReleasePhysical(*Input);
+	Access::SetInWorld(*Input, false);
+	Access::PushStick(*Input, Move, FVector2D(0.0, 1.0));
+	Access::PushStick(*Input, Look, FVector2D(1.0, 0.0));
+	Access::Press(*Input, Jump);
+	Buttons = 0;
+	TestFalse(TEXT("the stick does not walk"), Access::TickMoveStick(*Input, Buttons, 0.1f).IsSet());
+	Access::TickLookStick(*Input, 0.1f);
+	TestFalse(TEXT("or look"), Input->ConsumeCameraOrbitRotation(Yaw));
+	TestEqual(TEXT("and no button acts"), Access::HeldButtons(*Input), 0u);
+	const int32 Zoom = Access::AddBinding(*Input, TEXT("camera.zoom"), EKeys::Gamepad_RightTriggerAxis);
+	const float ArmLength = Input->GetCameraArmLengthCm();
+	Access::PushTrigger(*Input, Zoom, 1.0f);
+	TestEqual(TEXT("nor does a trigger bound to the zoom"), Input->GetCameraArmLengthCm(), ArmLength);
+	Access::SetInWorld(*Input, true);
+	Access::PushTrigger(*Input, Zoom, 1.0f);
+	TestTrue(TEXT("which zooms in the world"), Input->GetCameraArmLengthCm() < ArmLength);
+
+	// The stick turns the character under a camera that stays put, and a rest does not call it back.
+	FAcCameraOrbitYaw Orbit;
+	const float Start = Orbit.Update(0.0f, 0.0f, true, true, false, false, 0.0, 0.016f);
+	for (int32 Frame = 1; Frame < 300; ++Frame)
+	{
+		Orbit.Update(120.0f, 0.0f, true, true, false, Frame < 200, Frame * 0.016, 0.016f);
+	}
+	TestEqual(TEXT("the camera keeps its yaw"), Orbit.Update(120.0f, 0.0f, true, true, false, false, 5.0, 0.016f), Start);
+	Orbit.Recenter();
+	TestEqual(TEXT("until it is recentered"), Orbit.Update(120.0f, 0.0f, false, true, false, false, 5.1, 0.016f), 120.0f);
+	return true;
+}
+
+#endif

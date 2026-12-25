@@ -18,6 +18,7 @@
 #include "AcGroundWindWisps.h"
 #include "Util/AcClimateWeather.h"
 #include "Util/AcFrameMath.h"
+#include "Util/AcMeshPipelines.h"
 #include "Util/AcWindGust.h"
 #include "AcLightingController.h"
 #include "AcPlayerOptionCatalog.h"
@@ -37,6 +38,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/OutputDevice.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
@@ -222,7 +224,49 @@ void UAcWeatherDomain::SetupAtmosphere()
 	{
 		GroundWindWisps = NewObject<UAcGroundWindWisps>(this);
 	}
+	RequestWeatherMeshPipelines();
 	UE_LOG(LogAcWeather, Log, TEXT("AC weather: atmosphere presentation rig ready"));
+}
+
+void UAcWeatherDomain::RequestWeatherMeshPipelines()
+{
+	// The rain and snow sprites are Niagara's, which asks for its own. These are procedural meshes, which do not, and they
+	// first appear in the middle of play. All are movable and cast no shadow.
+	WeatherMeshMaterials.Reset();
+	const auto Request = [this](TConstArrayView<const TCHAR*> Paths, bool bAffectDynamicIndirectLighting)
+	{
+		FPSOPrecacheParams Params;
+		Params.bCastShadow = false;
+		Params.bAffectDynamicIndirectLighting = bAffectDynamicIndirectLighting;
+		Params.SetMobility(EComponentMobility::Movable);
+		for (const TCHAR* Path : Paths)
+		{
+			// A missing material is reported by the effect that draws it.
+			if (UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, Path))
+			{
+				AcUtil::RequestMeshPipelines(*Material, Params, EPSOPrecachePriority::Medium);
+				WeatherMeshMaterials.Add(Material);
+			}
+		}
+	};
+	Request({
+		TEXT("/Game/Mattekar/Rendition/Sky/M_AcRainCurtain.M_AcRainCurtain"),
+		TEXT("/Game/Mattekar/Rendition/Sky/M_AcGroundWindWisp.M_AcGroundWindWisp"),
+		TEXT("/Game/Mattekar/Rendition/Sky/M_AcRainbow.M_AcRainbow"),
+		TEXT("/Game/Mattekar/Rendition/Sky/M_AcLightningBolt.M_AcLightningBolt")}, false);
+	// The night sky and the desert's noon heat (#9442). Both looks' stars and moons: the player can switch at any time.
+	Request({
+		TEXT("/Game/Mattekar/Rendition/Sky/M_AcStars.M_AcStars"),
+		TEXT("/Game/Mattekar/Rendition/Sky/M_AcSkyStarsRemastered.M_AcSkyStarsRemastered"),
+		TEXT("/Game/Mattekar/Rendition/Sky/M_AcSkyDust.M_AcSkyDust"),
+		TEXT("/Game/Mattekar/Rendition/Sky/M_AcSkyMeteor.M_AcSkyMeteor"),
+		TEXT("/Game/Mattekar/Rendition/Sky/M_AcMoon.M_AcMoon"),
+		TEXT("/Game/Mattekar/Rendition/Sky/M_AcMoonGlow.M_AcMoonGlow"),
+		TEXT("/Game/Mattekar/Rendition/Sky/M_AcMoonHalo.M_AcMoonHalo"),
+		TEXT("/Game/Mattekar/Rendition/Sky/M_AcMoonAtmosphere.M_AcMoonAtmosphere"),
+		TEXT("/Game/Mattekar/Rendition/Sky/M_AcMoonRemastered.M_AcMoonRemastered"),
+		TEXT("/Game/Mattekar/Rendition/Sky/M_AcWinterAurora.M_AcWinterAurora"),
+		TEXT("/Game/Mattekar/Weather/M_AcDesertHeat.M_AcDesertHeat")}, true);
 }
 
 void UAcWeatherDomain::ApplyClouds(float Coverage, bool bVisible)
@@ -835,10 +879,9 @@ void UAcWeatherDomain::ApplyFog(const FAcFrameContextV2& Context, const FAcWeath
 	const float HazeDensity = DayPart + NightPart;
 	// Color and start follow each anchor's share of the haze, so an unused anchor never tints it.
 	const float NightShare = HazeDensity > 0.0f ? NightPart / HazeDensity : 0.0f;
-	const float Seconds = FMath::Max(0.01f, AcWeatherDomainInternal::CVarTransitionSeconds.GetValueOnGameThread());
-	CurrentFogDensity = FMath::FInterpTo(CurrentFogDensity, WeatherDensity, Dt, 1.0f / Seconds);
+	CurrentFogDensity = FMath::FInterpTo(CurrentFogDensity, WeatherDensity, Dt, 1.0f / TransitionSeconds);
 	// The floors' own smoothed share, so only they (not a client-fog fade) extend the sky cutoff.
-	CurrentFogFloor = FMath::FInterpTo(CurrentFogFloor, bVisible ? WeatherFloor : 0.0f, Dt, 1.0f / Seconds);
+	CurrentFogFloor = FMath::FInterpTo(CurrentFogFloor, bVisible ? WeatherFloor : 0.0f, Dt, 1.0f / TransitionSeconds);
 	const float CombinedDensity = FMath::Max(CurrentFogDensity, HazeDensity);
 	// Blend only the extra haze into the existing Weather-owned volume. The clock already
 	// fades HazeDensity. Do not smooth it into the weather density: a residual would gain
@@ -922,6 +965,29 @@ void UAcWeatherDomain::UpdateFogAnchor(bool bHavePlayer, double PlayerZ)
 		HeightFog->SetActorLocation(FVector(0.0, 0.0, TargetZ));
 	}
 }
+
+static void RunWeatherStatus(const TArray<FString>&, UWorld* World, FOutputDevice& Output)
+{
+	const UAcBridgeSubsystem* Bridge = World ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
+	const UAcWeatherDomain* Weather = Bridge ? Bridge->GetDomain<UAcWeatherDomain>() : nullptr;
+	if (!Weather || !Bridge->IsBridgeConnected())
+	{
+		Output.Log(TEXT("AC_WEATHER connected=0 valid=0 settled=0"));
+		return;
+	}
+	Output.Logf(TEXT("AC_WEATHER connected=1 valid=%d settled=%d epoch=%u residual=%.3f samples=%u ")
+		TEXT("terrain=%u climate=%d snow_climate=%d snowfall=%.2f rain=%.2f meadow=%.2f"),
+		Weather->IsWeatherFrameValid() ? 1 : 0, Weather->IsTransitionSettled() ? 1 : 0,
+		Weather->GetWeatherEpoch(), Weather->GetTransitionResidual(), Weather->GetTransitionSamples(),
+		Weather->GetPlayerTerrainType(), static_cast<int32>(Weather->GetTerrainClimate()),
+		Weather->IsPlayerRegionSnowClimate() ? 1 : 0, Weather->GetSnowfallRate(),
+		Weather->GetSurfaceRainIntensity(), Weather->GetMeadowActivity());
+}
+
+static FAutoConsoleCommandWithWorldArgsAndOutputDevice GAcWeatherStatusCommand(
+	TEXT("ac.weather.Status"),
+	TEXT("Report whether the rendered sky, fog and lighting have reached the current weather (AC_WEATHER settled=1)."),
+	FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateStatic(&RunWeatherStatus));
 
 #if WITH_DEV_AUTOMATION_TESTS
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcAutumnMistTest, "Mattekar.Seasons.Autumn.MorningMist",

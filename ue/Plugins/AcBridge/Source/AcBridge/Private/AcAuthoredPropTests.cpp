@@ -27,6 +27,7 @@
 #include "Misc/ScopeExit.h"
 #include "Util/AcMeshCollision.h"
 #include "AcParticleTestWorld.h"
+#include "AcPrimitiveDataSlots.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -848,7 +849,7 @@ bool FAcWallLanternLightTest::RunTest(const FString& Parameters)
 		!FlameCentre.Equals(Source->GetComponentTransform().TransformPosition(NativeLightLocation), 1.0));
 	for (UStaticMeshComponent* Part : Overlay->Parts)
 	{
-		TestEqual(TEXT("Glow follows source light"), Part->GetCustomPrimitiveData().Data[0], .5f);
+		TestEqual(TEXT("Glow follows source light"), Part->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::LampGlow], .5f);
 		TestFalse(TEXT("Housing does not shadow its own emitter"), Part->CastShadow);
 		TestEqual(TEXT("Replacement adds no collision"), Part->GetCollisionEnabled(), ECollisionEnabled::NoCollision);
 		TestTrue(TEXT("Lantern stays at the source placement"),
@@ -884,21 +885,21 @@ bool FAcWallLanternLightTest::RunTest(const FString& Parameters)
 		SetupLights->ApplyFixtureHousingTreatment(Actor, bActive);
 		for (UStaticMeshComponent* Part : Overlay->Parts)
 		{
-			TestEqual(TEXT("Fixture apply/restore preserves sampled glow"), Part->GetCustomPrimitiveData().Data[0], .5f);
+			TestEqual(TEXT("Fixture apply/restore preserves sampled glow"), Part->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::LampGlow], .5f);
 			TestFalse(TEXT("Fixture apply/restore preserves authored shadow policy"), Part->CastShadow);
 		}
 		TestFalse(TEXT("Fixture apply/restore keeps a shadowless part shadowless"), Shadowless->CastShadow);
 		TestEqual(TEXT("Source housing keeps normal shadow treatment"), bool(Source->CastShadow), !bActive);
-		TestEqual(TEXT("Source housing keeps normal glow treatment"), Source->GetCustomPrimitiveData().Data[0] > 0.f, bActive);
+		TestEqual(TEXT("Source housing keeps normal glow treatment"), Source->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::FixtureGlow] > 0.f, bActive);
 	}
 	Light->SetIntensity(720.f);
 	Overlay->UpdateLamp();
 	for (UStaticMeshComponent* Part : Overlay->Parts)
-	{ TestEqual(TEXT("Bright flicker peaks are not flattened"), Part->GetCustomPrimitiveData().Data[0], 2.f); }
+	{ TestEqual(TEXT("Bright flicker peaks are not flattened"), Part->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::LampGlow], 2.f); }
 	Light->SetVisibility(false);
 	Overlay->UpdateLamp();
 	for (UStaticMeshComponent* Part : Overlay->Parts)
-	{ TestEqual(TEXT("Hidden light extinguishes glass and flame"), Part->GetCustomPrimitiveData().Data[0], 0.f); }
+	{ TestEqual(TEXT("Hidden light extinguishes glass and flame"), Part->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::LampGlow], 0.f); }
 	TestEqual(TEXT("Source intensity remains authoritative"), Light->Intensity, 720.f);
 	TInlineComponentArray<UPointLightComponent*> Lights(Actor);
 	TestEqual(TEXT("No new fixture lights"), Lights.Num(), 1);

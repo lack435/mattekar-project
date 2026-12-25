@@ -1,6 +1,7 @@
 #include "AcItemReplacement.h"
 
 #include "AcBridgeLog.h"
+#include "AcCharacterReads.h"
 #include "AcCreaturePilotMaterial.h"
 #include "AcItemReplacementPrivate.h"
 #include "AcRuntimeContentArchive.h"
@@ -17,6 +18,7 @@
 #include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "Tasks/Task.h"
 #include "UObject/ObjectKey.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "Util/AcManifest.h"
@@ -825,7 +827,7 @@ FString AcItemReplacement::LodDirectory(const FString& Directory, int32 Lod)
 }
 
 // The player's Classic bound-mesh corpus (Setup meshes and their wield-pose variants), loaded once.
-static FAcRuntimeContentArchive* AcClassicArchive()
+static const TSharedPtr<FAcRuntimeContentArchive, ESPMode::ThreadSafe>& AcSharedClassicArchive()
 {
 	static TSharedPtr<FAcRuntimeContentArchive, ESPMode::ThreadSafe> Archive;
 	static bool bTried = false;
@@ -841,7 +843,12 @@ static FAcRuntimeContentArchive* AcClassicArchive()
 				*Path, *Error);
 		}
 	}
-	return Archive.Get();
+	return Archive;
+}
+
+static FAcRuntimeContentArchive* AcClassicArchive()
+{
+	return AcSharedClassicArchive().Get();
 }
 
 // A retail surface's Classic material binding from the player's corpus; false, with the reason, when it has none.
@@ -1179,24 +1186,58 @@ const TMap<uint32, AcItemReplacement::FSurfaceTint>& AcItemReplacement::FindSurf
 	return Tints;
 }
 
-const FAcRuntimeStaticMeshData* AcItemReplacement::FindClassicMesh(uint32 SetupId)
+using FAcClassicMeshPtr = TSharedPtr<FAcRuntimeStaticMeshData, ESPMode::ThreadSafe>;
+
+/** The Classic meshes read so far, null for one that is missing. Game thread only. */
+static TMap<uint32, FAcClassicMeshPtr> AcClassicMeshes;
+/** Those PrepareClassicMesh has a worker reading. */
+static TMap<uint32, UE::Tasks::TTask<FAcClassicMeshPtr>> AcClassicMeshReads;
+
+static FAcClassicMeshPtr AcReadClassicMesh(const FAcRuntimeContentArchive& Archive, uint32 SetupId)
 {
-	static TMap<uint32, TSharedPtr<FAcRuntimeStaticMeshData>> Meshes;
-	if (const TSharedPtr<FAcRuntimeStaticMeshData>* Cached = Meshes.Find(SetupId))
-	{
-		return Cached->Get();
-	}
-	TSharedPtr<FAcRuntimeStaticMeshData>& Entry = Meshes.Add(SetupId);
-	FAcRuntimeContentArchive* Archive = AcClassicArchive();
 	TArray<uint8> Bytes;
 	FString Error;
 	FAcRuntimeStaticMeshData Mesh;
-	if (Archive && Archive->Read(EAcRuntimeContentKind::StaticMesh, SetupId, 0, Bytes, Error) &&
-		FAcRuntimeStaticMesh::Decode(Bytes, Mesh, Error))
+	if (!Archive.Read(EAcRuntimeContentKind::StaticMesh, SetupId, 0, Bytes, Error) ||
+		!FAcRuntimeStaticMesh::Decode(Bytes, Mesh, Error))
 	{
-		Entry = MakeShared<FAcRuntimeStaticMeshData>(MoveTemp(Mesh));
+		return nullptr;
 	}
-	return Entry.Get();
+	return MakeShared<FAcRuntimeStaticMeshData, ESPMode::ThreadSafe>(MoveTemp(Mesh));
+}
+
+const FAcRuntimeStaticMeshData* AcItemReplacement::FindClassicMesh(uint32 SetupId)
+{
+	if (const FAcClassicMeshPtr* Cached = AcClassicMeshes.Find(SetupId))
+	{
+		return Cached->Get();
+	}
+	const FAcRuntimeContentArchive* Archive = AcClassicArchive();
+	return AcClassicMeshes.Add(SetupId, Archive ? AcReadClassicMesh(*Archive, SetupId) : nullptr).Get();
+}
+
+bool AcItemReplacement::PrepareClassicMesh(uint32 SetupId)
+{
+	const TSharedPtr<FAcRuntimeContentArchive, ESPMode::ThreadSafe>& Archive = AcSharedClassicArchive();
+	if (AcClassicMeshes.Contains(SetupId) || !Archive || !Archive->Contains(EAcRuntimeContentKind::StaticMesh, SetupId, 0))
+	{
+		AcClassicMeshReads.Remove(SetupId);
+		return true;
+	}
+	UE::Tasks::TTask<FAcClassicMeshPtr>* Read = AcClassicMeshReads.Find(SetupId);
+	if (!Read)
+	{
+		Read = &AcClassicMeshReads.Add(SetupId, UE::Tasks::Launch(TEXT("AcClassicMesh"),
+			[Archive, SetupId] { return AcReadClassicMesh(*Archive, SetupId); }, UE::Tasks::ETaskPriority::High));
+		AcCharacterReads::Add(*Read);
+	}
+	if (!Read->IsCompleted())
+	{
+		return false;
+	}
+	AcClassicMeshes.Add(SetupId, Read->GetResult());
+	AcClassicMeshReads.Remove(SetupId);
+	return true;
 }
 
 AcItemReplacement::FFinish AcItemReplacement::FindClassicFinish(uint32 SurfaceId)

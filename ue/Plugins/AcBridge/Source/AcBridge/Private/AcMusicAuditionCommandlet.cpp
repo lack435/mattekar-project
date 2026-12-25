@@ -3,6 +3,7 @@
 #include "AcBridgeLog.h"
 #include "AcMusicAudition.h"
 #include "AcMusicSampleBank.h"
+#include "AcMusicStream.h"
 #include "Dom/JsonObject.h"
 #include "Misc/DateTime.h"
 #include "Misc/FileHelper.h"
@@ -101,7 +102,22 @@ int32 UAcMusicAuditionCommandlet::Main(const FString& Params)
 	constexpr int32 SampleRate = 48000;
 	TArray<float> Stereo;
 	FAcMusicAuditionReport Report{};
-	RenderAcMusicAudition(Steps, Seconds, SampleRate, Bank, Stereo, Report);
+	// -Streamed plays past the recordings' openings from disk, as the game does, with every read
+	// held back -ReadDelayMs.
+	TUniquePtr<FAcMusicStream> Stream;
+	if (FParse::Param(*Params, TEXT("Streamed")))
+	{
+		float ReadDelayMs = 0.0f;
+		FParse::Value(*Params, TEXT("ReadDelayMs="), ReadDelayMs);
+		Stream = MakeUnique<FAcMusicStream>(false, ReadDelayMs / 1000.0);
+	}
+	RenderAcMusicAudition(Steps, Seconds, SampleRate, Bank, Stereo, Report, Stream.Get());
+	if (Stream)
+	{
+		const FAcMusicStreamStats Stats = Stream->GetStats();
+		UE_LOG(LogAcAudio, Display, TEXT("AC_MUSIC_AUDITION streamed blocks=%u failed_reads=%u tightest_margin_s=%.2f"),
+			Stats.Blocks, Stats.FailedReads, Stats.Blocks > 0 ? Stats.TightestMarginSeconds : 0.0f);
+	}
 	if (!WriteAcMusicAuditionWav(OutPath, Stereo, SampleRate))
 	{
 		UE_LOG(LogAcAudio, Error, TEXT("AC_MUSIC_AUDITION could not write %s"), *OutPath);

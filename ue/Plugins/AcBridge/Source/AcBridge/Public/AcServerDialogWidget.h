@@ -62,6 +62,7 @@ public:
 	bool IsPointerBlockerRegisteredForTesting() const;
 
 	bool TakesHudLayout() const override { return false; }
+	bool DescribeGamepadQuestion(FAcGamepadQuestion& Out) const override;
 
 protected:
 	TSharedRef<SWidget> RebuildWidget() override;
@@ -109,5 +110,7 @@ private:
 	bool bShownQuestion = false;
 	bool bApplied = false;
 	bool bShowing = false;
+	/** Counts the dialogs shown. */
+	int32 ShownSerial = 0;
 	bool bBlockerRegistered = false;
 };

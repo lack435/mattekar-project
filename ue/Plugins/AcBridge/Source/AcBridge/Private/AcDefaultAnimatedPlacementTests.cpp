@@ -4,6 +4,7 @@
 #include "AcCameraBodyTestHelpers.h"
 #include "AcCharacterPresentationDomain.h"
 #include "AcDefaultAnimatedSceneryComponent.h"
+#include "AcPrimitiveDataSlots.h"
 #include "AcSeasonDomain.h"
 #include "AcRuntimeAnimCodec.h"
 #include "AcRuntimeAnimSequence.h"
@@ -122,7 +123,7 @@ bool FAcDefaultAnimatedPlacementTest::RunTest(const FString& Parameters)
 	Actor->SetRootComponent(Static);
 	Actor->SetActorTransform(Placement);
 	Static->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-	Static->SetCustomPrimitiveDataFloat(1, 3.5f); // an interior cell's ambient glow
+	Static->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::InteriorAmbient, 3.5f); // an interior cell's ambient glow
 	UAcDefaultAnimatedSceneryComponent* Animated = UAcDefaultAnimatedSceneryComponent::CreateBound(
 		*Domain, *Actor, SetupId, FVector3f::ZeroVector);
 	if (!TestNotNull(TEXT("a default-animated setup binds its loop"), Animated))
@@ -147,7 +148,7 @@ bool FAcDefaultAnimatedPlacementTest::RunTest(const FString& Parameters)
 		Animated->GetComponentTransform().Equals(Static->GetComponentTransform()));
 	const TArray<float>& Data = Animated->GetCustomPrimitiveData().Data;
 	TestTrue(TEXT("the rig carries the static's primitive data"),
-		Data.IsValidIndex(1) && FMath::IsNearlyEqual(Data[1], 3.5f));
+		Data.IsValidIndex(AcPrimitiveDataSlots::InteriorAmbient) && FMath::IsNearlyEqual(Data[AcPrimitiveDataSlots::InteriorAmbient], 3.5f));
 	const UAnimSingleNodeInstance* Instance = Animated->GetSingleNodeInstance();
 	TestTrue(TEXT("registration plays the default loop"),
 		Instance && Instance->GetAnimationAsset() == Sequence && Instance->IsLooping() && Instance->IsPlaying());

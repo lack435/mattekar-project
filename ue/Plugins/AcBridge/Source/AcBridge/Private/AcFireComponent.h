@@ -88,6 +88,7 @@ public:
 	/** The light whose flicker the flame follows (read only). */
 	void SetPulseLight(UPointLightComponent* Light);
 
+	void PostInitProperties() override;
 	void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	void OnComponentDestroyed(bool bDestroyingHierarchy) override;
 

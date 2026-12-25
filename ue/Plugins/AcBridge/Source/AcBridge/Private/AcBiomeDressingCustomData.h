@@ -21,7 +21,7 @@ static constexpr int32 FieldTintCustomData = 3;
 // ACBD-HISM-v3 (ADR 0062, #7915) appends the winter load at 4, computed once at the instance root as the block
 // streams (UAcWorldStreamer::SampleWinterLoad). Excess over one buries grass. M_BiomeFoliage multiplies the
 // capped fraction by MPC_AcWorld.SeasonWinter for the components whose winter
-// role (custom primitive float BiomeWinterRolePrimitiveData) asks for a response. The volcanic wall has no float 4.
+// role (AcPrimitiveDataSlots::BiomeWinterRole) asks for a response. The volcanic wall has no float 4.
 static constexpr int32 WinterCoverCustomData = 4;
 // ACBD-HISM-v4 (#8111) appends Spring aridity at 5, sampled at the root (UAcWorldStreamer::SampleSpringAridity). The
 // short grass's Spring flush keeps only AcSeasonSpringAridMeadow of its green-up there.
@@ -36,13 +36,8 @@ static constexpr int32 GrassCustomDataFloats = 8;
 static constexpr int32 AutumnStandCustomData = 8;
 static constexpr int32 PastureCustomDataFloats = AutumnStandCustomData + 1;
 
-// M_BiomeFoliage's custom primitive float 1: how a dressing component responds to winter. 0 (the default, and every
-// component that never sets it) is no response. Float 0 stays BiomeGrassSurface.
-static constexpr int32 BiomeWinterRolePrimitiveData = 1;
-// M_BiomeFoliage: slot 2 is the sway radius. Only lawn clumps B/C use the flower head UV convention.
-static constexpr int32 BiomeLawnFlowersPrimitiveData = 3;
-// M_BiomeFoliage: slot 4 is 1 once settled Winter settle/cull has been baked into HISM instance transforms (#8514).
-static constexpr int32 BiomeWinterPoseBakedPrimitiveData = 4;
+// How a dressing component responds to winter, in AcPrimitiveDataSlots::BiomeWinterRole. 0 (the default, and every
+// component that never sets it) is no response.
 enum class EAcBiomeWinterRole : uint8
 {
 	/** Stones, mushrooms and anything unclassified keep their look. */

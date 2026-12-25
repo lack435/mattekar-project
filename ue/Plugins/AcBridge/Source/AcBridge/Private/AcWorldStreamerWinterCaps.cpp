@@ -6,15 +6,23 @@
 
 #include "AcWorldStreamer.h"
 #include "AcWorldStreamerState.h"
+#include "AcAheadAllowance.h"
 #include "AcBakedTerrainReader.h"
 #include "AcBridgeSubsystem.h"
 #include "AcDefaultAnimatedSceneryComponent.h"
+#include "AcDungeonDressing.h"
 #include "AcPresentationFrameDomain.h"
 #include "AcSeasonDomain.h"
 #include "AcSetupLightService.h"
+#include "AcTeleportGate.h"
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/PlayerController.h"
+#include "AcGroundWindow.h"
+#include "AcHoltburgDetailStreamer.h"
+#include "AcPrimitiveDataSlots.h"
+#include "AcRoadPavingStreamer.h"
+#include "AcTeleportGate.h"
 #include "AcWinterRoofSnow.h"
 #include "AcSeasonDrifts.h"
 #include "AcWorldStreamerHelpers.h"
@@ -27,7 +35,7 @@
 #include "HAL/PlatformTime.h"
 
 // Writes the affinity of the landblock point under Mesh's centre, with its sky exposure tested at Mesh's top,
-// into custom primitive data slot AcWinterCap::AffinityDataIndex. Placements call it before they register (the
+// into custom primitive data slot AcPrimitiveDataSlots::WinterAffinity. Placements call it before they register (the
 // presentation owners then copy it onto their authored pieces); a shop sign, a mirrored object, calls it once
 // its parts are drawn. It writes nothing -- the zero default every reader sees -- when the coverage world is
 // invalid, the terrain control is missing, an expected coverage record cannot be read or the affinity is zero.
@@ -99,7 +107,7 @@ float UAcWorldStreamer::BindWinterCapAffinity(UStaticMeshComponent& Mesh, float 
 	// Zero is the default every reader already sees: only a snowy placement grows its primitive data.
 	if (Affinity > 0.0f)
 	{
-		Mesh.SetCustomPrimitiveDataFloat(AcWinterCap::AffinityDataIndex, Affinity);
+		Mesh.SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::WinterAffinity, Affinity);
 	}
 	return Affinity;
 }
@@ -125,28 +133,65 @@ void UAcWorldStreamer::RegisterWinterFixture(UStaticMeshComponent& Part)
 void UAcWorldStreamer::FindSceneActors(uint32 LandblockWord, uint32 ModelId, TArray<AActor*>& OutActors) const
 {
 	OutActors.Reset();
-	if (const TArray<TWeakObjectPtr<AActor>>* Actors = State().SceneActors.Find(LandblockWord))
+	const uint32 SourceRevision = AcWorldStreamerPrivate::GetSourceModelRevision();
+	if (State().SceneActorsByModelResidency != State().ResidencyRevision ||
+		State().SceneActorsByModelSource != SourceRevision)
 	{
-		for (const TWeakObjectPtr<AActor>& Weak : *Actors)
+		State().SceneActorsByModel.Reset();
+		State().SceneActorsByModelResidency = State().ResidencyRevision;
+		State().SceneActorsByModelSource = SourceRevision;
+	}
+	const uint64 Key = (static_cast<uint64>(LandblockWord) << 32) | ModelId;
+	const TArray<TWeakObjectPtr<AActor>>* Stamped = State().SceneActorsByModel.Find(Key);
+	if (!Stamped)
+	{
+		TArray<TWeakObjectPtr<AActor>>& Found = State().SceneActorsByModel.Add(Key);
+		if (const TArray<TWeakObjectPtr<AActor>>* Actors = State().SceneActors.Find(LandblockWord))
 		{
-			AActor* Actor = Weak.Get();
-			if (Actor && AcWorldStreamerPrivate::HasSourceModel(*Actor, ModelId))
+			for (const TWeakObjectPtr<AActor>& Weak : *Actors)
 			{
-				OutActors.Add(Actor);
+				const AActor* Actor = Weak.Get();
+				if (Actor && AcWorldStreamerPrivate::HasSourceModel(*Actor, ModelId)) { Found.Add(Weak); }
 			}
+		}
+		Stamped = &Found;
+	}
+	for (const TWeakObjectPtr<AActor>& Weak : *Stamped)
+	{
+		// A stamped component can go without a residency change.
+		AActor* Actor = Weak.Get();
+		if (Actor && AcWorldStreamerPrivate::HasSourceModel(*Actor, ModelId))
+		{
+			OutActors.Add(Actor);
 		}
 	}
 }
 
 void UAcWorldStreamer::TickPlacementDressing(const FVector& PlayerLocation)
 {
+	if (!FAcAheadAllowance::HasRoomForStep())
+	{
+		return;
+	}
 	TickHoltburgDetail();
+	if (DungeonDressing) { DungeonDressing->FinishBuilt(PlayerLocation, TeleportGate && TeleportGate->IsHolding()); }
 	const UAcSeasonDomain* Season = Subsystem ? Subsystem->GetDomain<UAcSeasonDomain>() : nullptr;
+	// Every place of a character scene but the one shown, where the player stands.
+	TArray<FVector, TInlineAllocator<4>> OtherScenes;
+	if (const UWorld* World = Subsystem ? Subsystem->GetWorld() : nullptr)
+	{
+		const TConstArrayView<AcGroundWindow::FScenePlace> Places = AcGroundWindow::GetScenePlaces();
+		for (int32 Index = 1; Index < Places.Num(); ++Index)
+		{
+			OtherScenes.Add(Places[Index].FigureCm - FVector(World->OriginLocation));
+		}
+	}
 	if (SeasonDrifts)
 	{
-		SeasonDrifts->Tick(*this, PlayerLocation, Season ? Season->GetEffectiveSeason() : EAcSeason::Default);
+		SeasonDrifts->Tick(*this, PlayerLocation, Season ? Season->GetEffectiveSeason() : EAcSeason::Default, OtherScenes);
 	}
-	if (WinterRoofSnow)
+	// Behind character select the snow is asked for early (Register): not before the roofs have all their shingles.
+	if (WinterRoofSnow && !(AcGroundWindow::IsScene() && HoltburgDetail && !HoltburgDetail->IsSettled()))
 	{
 		FVector CameraLocation = PlayerLocation;
 		if (const UWorld* World = Subsystem ? Subsystem->GetWorld() : nullptr)
@@ -179,9 +224,18 @@ void UAcWorldStreamer::TickPlacementDressing(const FVector& PlayerLocation)
 		{
 			Interior.Rooms.Add(UAcWinterRoofSnow::FInteriorRoom::FromLocalBox(Room.Key, Room.Value));
 		}
+		const UAcTeleportGate* Gate = Subsystem ? Subsystem->GetDomain<UAcTeleportGate>() : nullptr;
 		WinterRoofSnow->Tick(Season ? Season->GetWinterWeight() : 0.0f, FPlatformTime::Seconds(),
-			PlayerLocation, Interior);
+			PlayerLocation, Interior, OtherScenes, Gate && Gate->HidesWorld());
 	}
+}
+
+const TCHAR* UAcWorldStreamer::FindUnsettledDressing() const
+{
+	return HoltburgDetail && !HoltburgDetail->IsSettled() ? TEXT("detail")
+		: RoadPaving && !RoadPaving->IsSettled() ? TEXT("paving")
+		: SeasonDrifts && !SeasonDrifts->IsSettled() ? TEXT("drifts")
+		: WinterRoofSnow && !WinterRoofSnow->IsSettled() ? TEXT("roof snow") : nullptr;
 }
 
 bool UAcWorldStreamer::IsInBuildingCell(const FVector& UeLocation) const

@@ -1,6 +1,7 @@
 #include "AcGroundWindWisps.h"
 
 #include "AcBridgeLog.h"
+#include "AcCharacterSceneVeil.h"
 #include "AcWorldStreamer.h"
 #include "AcWorldTeardownHelpers.h"
 #include "Util/AcFrameMath.h"
@@ -469,7 +470,8 @@ bool UAcGroundWindWisps::EnsureRig(UWorld& World)
 
 void UAcGroundWindWisps::Update(UWorld& World, const FAcGroundWindWispParams& Params)
 {
-	const float OpacityScale = FMath::Clamp(CVarWindGroundOpacity.GetValueOnGameThread(), 0.0f, 3.0f);
+	const float OpacityScale = FMath::Clamp(CVarWindGroundOpacity.GetValueOnGameThread(), 0.0f, 3.0f) *
+		UAcCharacterSceneVeil::GetPlaceShare();
 	const float SnowIntensity = FMath::Clamp(Params.SnowWispIntensity, 0.0f, 1.0f);
 	const float SandIntensity = FMath::Clamp(Params.SandWispIntensity, 0.0f, 1.0f);
 	const float OpenExposure = 1.0f - FMath::Clamp(Params.Shelter, 0.0f, 1.0f);

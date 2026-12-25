@@ -2,6 +2,7 @@
 
 #include "AcMusicRenderer.h"
 #include "AcMusicSampleBank.h"
+#include "AcMusicStream.h"
 #include "AcBridgeLog.h"
 #include "HAL/CriticalSection.h"
 #include "Math/UnrealMathUtility.h"
@@ -18,6 +19,7 @@ struct FAcMusicSharedState
 	FCriticalSection Mutex{};
 	FAcMusicParameters Parameters{};
 	FAcMusicDiagnostics Diagnostics{};
+	FAcMusicStreamStats StreamStats{};
 	TSharedPtr<const FAcMusicSampleBank, ESPMode::ThreadSafe> SampleBank = nullptr;
 	bool bDestroyed = false;
 };
@@ -30,8 +32,15 @@ namespace
 		// The bank may still be loading; it is adopted under the try-lock in OnGenerateAudio,
 		// never read here without the mutex.
 		FAcMusicGenerator(int32 SampleRate, const TSharedRef<FAcMusicSharedState, ESPMode::ThreadSafe>& InState)
-			: Renderer(SampleRate, nullptr), State(InState)
+			: Renderer(SampleRate, nullptr), Stream(MakeUnique<FAcMusicStream>(true)), State(InState)
 		{
+			Renderer.SetStream(Stream.Get());
+		}
+
+		virtual ~FAcMusicGenerator()
+		{
+			// Generators end on the audio render thread, which must not wait for the stream's reads.
+			RunAcMusicRelease([Released = MoveTemp(Stream)]() mutable { Released.Reset(); });
 		}
 
 		int32 OnGenerateAudio(float* OutAudio, int32 NumSamples) override
@@ -52,6 +61,7 @@ namespace
 			if (State->Mutex.TryLock())
 			{
 				State->Diagnostics = Renderer.GetDiagnostics();
+				State->StreamStats = Stream->GetStats();
 				State->Mutex.Unlock();
 			}
 			return NumSamples;
@@ -64,6 +74,7 @@ namespace
 
 	private:
 		FAcMusicRenderer Renderer;
+		TUniquePtr<FAcMusicStream> Stream;
 		TSharedRef<FAcMusicSharedState, ESPMode::ThreadSafe> State;
 	};
 }
@@ -146,6 +157,12 @@ FAcMusicDiagnostics UAcMusicSynthComponent::GetDiagnostics() const
 {
 	FScopeLock Lock(&SharedState->Mutex);
 	return SharedState->Diagnostics;
+}
+
+FAcMusicStreamStats UAcMusicSynthComponent::GetStreamStats() const
+{
+	FScopeLock Lock(&SharedState->Mutex);
+	return SharedState->StreamStats;
 }
 
 ISoundGeneratorPtr UAcMusicSynthComponent::CreateSoundGenerator(const FSoundGeneratorInitParams& InParameters)

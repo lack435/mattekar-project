@@ -117,7 +117,10 @@ void FAcPreWorldNativeCreation::BuildCatalog()
 					FAcPreWorldCreationOptionState& Style = Add(Kind, Index, HeritageId, GenderId, CreationLabel(Styles[Index].Name));
 					Style.DataId0 = Styles[Index].ClothingTableId;
 					Style.DataId1 = Styles[Index].StartingItemId;
-					Style.Flags |= AC_PREWORLD_CREATION_OPTION_FLAG_DATA_ID0_VALID | AC_PREWORLD_CREATION_OPTION_FLAG_DATA_ID1_VALID;
+					// How many colours it has of its own (AcPreWorldCreationStep::ChoiceValues).
+					Style.Value0 = static_cast<int32>(Tables.GetClothingColors(Gender, Styles[Index]).size());
+					Style.Flags |= AC_PREWORLD_CREATION_OPTION_FLAG_DATA_ID0_VALID | AC_PREWORLD_CREATION_OPTION_FLAG_DATA_ID1_VALID |
+						AC_PREWORLD_CREATION_OPTION_FLAG_VALUE0_VALID;
 				}
 			};
 			AddStyles(AC_PREWORLD_CREATION_OPTION_HEADGEAR_STYLE, Gender.Headgear);
@@ -180,19 +183,23 @@ void FAcPreWorldNativeCreation::CopyPresentation(FAcPreWorldCreationCatalogState
 	Echo.hair_style_index = Choice.HairStyle;
 	Echo.skin_shade = static_cast<float>(Choice.SkinShade);
 	Echo.hair_shade = static_cast<float>(Choice.HairShade);
-	const auto ColorIndex = [&](const AcCore::FCreationClothing& Clothing)
+	// Counted among the style's own colours, as Apply reads it back.
+	const auto ColorIndex = [&](const AcCore::FCreationClothing& Clothing,
+		const std::vector<AcCore::FCreationClothingStyle>& Styles)
 	{
-		const auto Found = std::find(Gender.ClothingColors.begin(), Gender.ClothingColors.end(), Clothing.PaletteTemplateId);
-		return Found == Gender.ClothingColors.end() ? 0 : static_cast<int32>(Found - Gender.ClothingColors.begin());
+		const std::vector<uint32> Offered = Clothing.Style >= 0 && static_cast<size_t>(Clothing.Style) < Styles.size() ?
+			Tables.GetClothingColors(Gender, Styles[Clothing.Style]) : std::vector<uint32>();
+		const auto Found = std::find(Offered.begin(), Offered.end(), Clothing.PaletteTemplateId);
+		return Found == Offered.end() ? 0 : static_cast<int32>(Found - Offered.begin());
 	};
 	Echo.headgear_style_index = Choice.Headgear.Style;
-	Echo.headgear_color_index = ColorIndex(Choice.Headgear);
+	Echo.headgear_color_index = ColorIndex(Choice.Headgear, Gender.Headgear);
 	Echo.shirt_style_index = Choice.Shirt.Style;
-	Echo.shirt_color_index = ColorIndex(Choice.Shirt);
+	Echo.shirt_color_index = ColorIndex(Choice.Shirt, Gender.Shirts);
 	Echo.trousers_style_index = Choice.Trousers.Style;
-	Echo.trousers_color_index = ColorIndex(Choice.Trousers);
+	Echo.trousers_color_index = ColorIndex(Choice.Trousers, Gender.Trousers);
 	Echo.footwear_style_index = Choice.Footwear.Style;
-	Echo.footwear_color_index = ColorIndex(Choice.Footwear);
+	Echo.footwear_color_index = ColorIndex(Choice.Footwear, Gender.Footwear);
 	Echo.headgear_shade = static_cast<float>(Choice.Headgear.Shade);
 	Echo.shirt_shade = static_cast<float>(Choice.Shirt.Shade);
 	Echo.trousers_shade = static_cast<float>(Choice.Trousers.Shade);
@@ -206,5 +213,5 @@ void FAcPreWorldNativeCreation::CopyPresentation(FAcPreWorldCreationCatalogState
 	{
 		Echo.skill_levels[Index] = static_cast<uint32>(Choice.Skills[Index]);
 	}
-	BuildPreview(OutState);
+	BuildPreview(Choice, OutState);
 }

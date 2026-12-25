@@ -173,6 +173,13 @@ public:
 	void ReconcileCells(const FAcUiActionBarState& Bar);
 	/** A drop that keeps the server's order (a slide into a gap): Tab's cells are Cells now, recorded; nothing is sent. */
 	bool SetTabCells(int32 Tab, TArray<int32> Cells);
+	/**
+	 * An order asked of the native session, which answers only through the bar: Tab's cells are Cells once the bar shows
+	 * the order they say, and dropped when it does not in time.
+	 */
+	void ExpectTabCells(int32 Tab, TArray<int32> Cells);
+	/** An order asked for is not on the bar yet, nor given up. */
+	bool AwaitsCells() const { return PendingCellsTab != INDEX_NONE; }
 	/** The tab whose drop's cells wait for its request (INDEX_NONE: none). */
 	int32 GetPendingCellsTab() const { return PendingCellsTab; }
 
@@ -286,4 +293,6 @@ private:
 	/** A drop's cells waiting for its request, and their tab (INDEX_NONE: none). */
 	int32 PendingCellsTab = INDEX_NONE;
 	TArray<int32> PendingCells;
+	/** ExpectTabCells: when they are dropped (0: they wait for a request's answer). */
+	double ExpectedCellsUntil = 0.0;
 };

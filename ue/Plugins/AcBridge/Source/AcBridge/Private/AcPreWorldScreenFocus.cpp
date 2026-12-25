@@ -6,6 +6,8 @@
 #include "AcPreWorldScreen.h"
 #include "AcAppearanceEditor.h"
 
+#include "AcCharacterCreateStage.h"
+#include "AcCharacterSelectStage.h"
 #include "AcPreWorldArt.h"
 #include "AcAudioDomain.h"
 #include "AcBridgeSubsystem.h"
@@ -43,11 +45,14 @@
 #include "Components/VerticalBoxSlot.h"
 #include "Engine/GameInstance.h"
 #include "Engine/Texture2D.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Engine/LocalPlayer.h"
 #include "Input/Reply.h"
 #include "Kismet/GameplayStatics.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "MattekarSettingsSubsystem.h"
 #include "AcBrightnessCalibrationLayer.h"
+#include "AcCharacterLeaveQuestion.h"
 #include "AcKeybindPresetLayer.h"
 #include "AcUiThemePickerLayer.h"
 
@@ -61,6 +66,14 @@ FString UAcPreWorldScreen::GetFocusedControlName() const
 	if (BrightnessCalibration)
 	{
 		const FString Name = BrightnessCalibration->GetFocusedControlName();
+		if (!Name.IsEmpty())
+		{
+			return Name;
+		}
+	}
+	if (LeaveQuestion)
+	{
+		const FString Name = LeaveQuestion->GetFocusedControlName();
 		if (!Name.IsEmpty())
 		{
 			return Name;
@@ -96,11 +109,22 @@ FString UAcPreWorldScreen::GetFocusedControlName() const
 		// The name tooling reaches the arrow by: CreationHeritage/Increase.
 		return Stepper->GetName() + (StepperDirection < 0 ? TEXT("/Decrease") : TEXT("/Increase"));
 	}
+	for (const UAcAppearanceEditor* Editor : {AppearanceEditor.Get(), ClothingEditor.Get()})
+	{
+		for (const UAcUiButton* Swatch : Editor ? Editor->GetShownSwatches() : TArray<UAcUiButton*>())
+		{
+			if (Swatch->HasKeyboardFocus())
+			{
+				return Swatch->GetName();
+			}
+		}
+	}
 	int32 SkillDirection = 0;
 	if (const int32 Skill = FindFocusedCreationSkill(SkillDirection); Skill != INDEX_NONE)
 	{
-		// A skill row's own buttons: CreationSkill14Lower, CreationSkill14Raise.
-		return FString::Printf(TEXT("CreationSkill%d%s"), Skill, SkillDirection < 0 ? TEXT("Lower") : TEXT("Raise"));
+		// A skill row's own buttons, CreationSkill14Lower and CreationSkill14Raise, or the row itself, CreationSkill14.
+		return FString::Printf(TEXT("CreationSkill%d%s"), Skill,
+			SkillDirection == 0 ? TEXT("") : SkillDirection < 0 ? TEXT("Lower") : TEXT("Raise"));
 	}
 	for (const UAcPreWorldTownMarkerButton* Button : TownMarkerButtons)
 	{
@@ -115,12 +139,22 @@ FString UAcPreWorldScreen::GetFocusedControlName() const
 		// The name tooling reaches the tab by: PreWorldCreationNav/Tab0.
 		return CreationNav->GetName() + AcUiKitChrome::NameSeparator + CreationNav->GetTabButton(FocusedTab)->GetName();
 	}
+	if (CreateStage)
+	{
+		const FString Name = CreateStage->GetFocusedName();
+		if (!Name.IsEmpty())
+		{
+			return Name;
+		}
+	}
 	for (const UWidget* Widget :
 		 {static_cast<const UWidget*>(LoadDecalCheck),
 		  static_cast<const UWidget*>(LoadRynthCoreCheck),
 		  static_cast<const UWidget*>(EnterButton),
 		  static_cast<const UWidget*>(CreateButton),
 		  static_cast<const UWidget*>(DeleteButton),
+		  static_cast<const UWidget*>(RestoreButton),
+		  static_cast<const UWidget*>(ServerListButton),
 		  static_cast<const UWidget*>(SettingsButton),
 		  static_cast<const UWidget*>(QuitButton),
 		  static_cast<const UWidget*>(DeleteNameBox),
@@ -145,7 +179,8 @@ void UAcPreWorldScreen::RestoreFocusAfterModal()
 {
 	// Over the open calibration (the System Menu closing on it), focus goes back to its buttons.
 	if ((BrightnessCalibration && BrightnessCalibration->RestoreFocus()) ||
-		(KeybindPreset && KeybindPreset->RestoreFocus()) || (ThemePicker && ThemePicker->RestoreFocus()))
+		(KeybindPreset && KeybindPreset->RestoreFocus()) || (ThemePicker && ThemePicker->RestoreFocus()) ||
+		(LeaveQuestion && LeaveQuestion->RestoreFocus()))
 	{
 		return;
 	}
@@ -161,7 +196,7 @@ void UAcPreWorldScreen::RestoreFocusAfterModal()
 		}
 		return;
 	}
-	if (ControlsPanel != nullptr && ControlsPanel->GetVisibility() == ESlateVisibility::Collapsed)
+	if (AreRosterControlsHidden())
 	{
 		// A waiting state hides the controls: the screen holds the keyboard until they return.
 		FocusControl(this);
@@ -173,9 +208,9 @@ void UAcPreWorldScreen::RestoreFocusAfterModal()
 			(Button->GetCharacterGid() == RosterFocusGid || RosterFocusGid == 0))
 		{
 			FocusControl(Button);
-			if (RosterScroll != nullptr)
+			if (RosterListScroll != nullptr)
 			{
-				RosterScroll->ScrollWidgetIntoView(Button);
+				RosterListScroll->ScrollWidgetIntoView(Button);
 			}
 			return;
 		}
@@ -235,7 +270,7 @@ void UAcPreWorldScreen::TickLayoutSettle(SWidget& Content, const FGeometry& Geom
 	if (bPass)
 	{
 		// The lists that switch between fitting and scrolling keep their bar's room, so their rows keep their width.
-		for (UScrollBox* Scroll : {RosterScroll.Get(), LoreScroll.Get()})
+		for (UScrollBox* Scroll : {RosterScroll.Get(), RosterListScroll.Get(), LoreScroll.Get()})
 		{
 			if (Scroll)
 			{
@@ -349,7 +384,7 @@ void UAcPreWorldScreen::FitTipCard(SWidget& Content, const FGeometry& Geometry)
 {
 	// The tip and optional branding (emblem, rule, tagline) yield in order when a small screen or large UI/Text
 	// scale leaves too little height, keeping the wordmark and selected character name inside the column.
-	bTipNoRoom = false;
+	bTipNoRoom = SelectStage && !SelectStage->HasTipRoom();
 	bBrandEmblemCollapsed = false;
 	bBrandTaglineCollapsed = false;
 	UpdateTipVisibility();
@@ -383,7 +418,7 @@ void UAcPreWorldScreen::FitTipCard(SWidget& Content, const FGeometry& Geometry)
 		return AcUiTextWrap::FindArrangedGeometry(Content, Geometry, LimitWidget, Bounds)
 			&& ColumnSlate->GetDesiredSize().Y > Bounds.GetLocalSize().Y + 0.5;
 	};
-	if (TipCard && TipCard->GetVisibility() != ESlateVisibility::Collapsed && OverflowsColumn())
+	if (!SelectStage && TipCard && TipCard->GetVisibility() != ESlateVisibility::Collapsed && OverflowsColumn())
 	{
 		bTipNoRoom = true;
 		UpdateTipVisibility();
@@ -453,7 +488,7 @@ bool UAcPreWorldScreen::UpdateResponsiveFrame()
 				320.0f,
 				static_cast<float>(ViewportSize.X),
 				static_cast<float>(ViewportSize.Y),
-				8.0f
+				SelectStage ? 0.0f : 8.0f
 			});
 	const FVector2D DesiredSize(
 		Responsive.Width, Responsive.Height);
@@ -466,6 +501,27 @@ bool UAcPreWorldScreen::UpdateResponsiveFrame()
 		++ResponsiveUpdateCount;
 		MarkLaidOutGeometryStale();
 	}
+	bool bStageMoved = false;
+	if (SelectStage && SelectStage->IsShown() && SelectStage->Fit(DesiredSize))
+	{
+		bStageMoved = true;
+		if (bTipNoRoom == SelectStage->HasTipRoom())
+		{
+			// The tip comes or goes with the room, and the rest is placed round what is left, in this same paint.
+			bTipNoRoom = !bTipNoRoom;
+			UpdateTipVisibility();
+			const TSharedRef<SWidget> Utilities = SelectStage->GetUtilityColumn().TakeWidget();
+			Utilities->MarkPrepassAsDirty();
+			Utilities->SlatePrepass(BackdropGeometry.Scale);
+			SelectStage->Fit(DesiredSize);
+		}
+		MarkLaidOutGeometryStale();
+	}
+	if (CreateStage && CreateStage->IsShown() && CreateStage->Fit(DesiredSize))
+	{
+		bStageMoved = true;
+		MarkLaidOutGeometryStale();
+	}
 	// A short Skills page puts its detail box beside the list (#2192): the column changed, so its pictures and
 	// blocks are chosen again.
 	bool bCompactChanged = false;
@@ -475,7 +531,7 @@ bool UAcPreWorldScreen::UpdateResponsiveFrame()
 		MarkLaidOutGeometryStale();
 		bCompactChanged = true;
 	}
-	return bFrameChanged || bCompactChanged;
+	return bFrameChanged || bCompactChanged || bStageMoved;
 }
 
 void UAcPreWorldScreen::UpdateResponsiveLayout(bool bFrameChanged)
@@ -551,7 +607,7 @@ void UAcPreWorldScreen::UpdateResponsiveLayout(bool bFrameChanged)
 	}
 	if (MapFrame)
 	{
-		const float MapEdge = AcPreWorldFitContextExtent(
+		const float MapEdge = CreateStage ? CreateStage->GetMapEdge() : AcPreWorldFitContextExtent(
 			AcPreWorldMapPresentedEdge(PreviewSize.Width, DesiredSize.Y), ArtHeight, 0.0f);
 		MapFrame->SetWidthOverride(MapEdge);
 		MapFrame->SetHeightOverride(MapEdge);
@@ -715,9 +771,9 @@ bool UAcPreWorldScreen::MoveRosterFocus(int32 Direction)
 							continue;
 						}
 						FocusControl(Candidate);
-						if (RosterScroll != nullptr)
+						if (RosterListScroll != nullptr)
 						{
-							RosterScroll->ScrollWidgetIntoView(
+							RosterListScroll->ScrollWidgetIntoView(
 								Candidate);
 						}
 						if (AcPreWorldShouldResubmitRosterSelection(
@@ -735,9 +791,9 @@ bool UAcPreWorldScreen::MoveRosterFocus(int32 Direction)
 				if (Fallback != nullptr)
 				{
 					FocusControl(Fallback);
-					if (RosterScroll != nullptr)
+					if (RosterListScroll != nullptr)
 					{
-						RosterScroll->ScrollWidgetIntoView(
+						RosterListScroll->ScrollWidgetIntoView(
 							Fallback);
 					}
 					ActivateRosterIdentity(
@@ -771,9 +827,9 @@ bool UAcPreWorldScreen::MoveRosterFocus(int32 Direction)
 		{
 			RosterFocusGid = Candidate->GetCharacterGid();
 			FocusControl(Candidate);
-			if (RosterScroll != nullptr)
+			if (RosterListScroll != nullptr)
 			{
-				RosterScroll->ScrollWidgetIntoView(Candidate);
+				RosterListScroll->ScrollWidgetIntoView(Candidate);
 			}
 			ActivateRosterIdentity(Candidate->GetCharacterGid());
 			return true;
@@ -876,6 +932,22 @@ void UAcPreWorldScreen::FocusControl(UWidget* Widget)
 	if (Widget == nullptr)
 	{
 		return;
+	}
+	const TSharedPtr<SWidget> Target = SelectStage && bPointerLeads && Widget->IsA<UButton>()
+		? Widget->GetCachedWidget() : nullptr;
+	if (Target)
+	{
+		// The player has the pointer in hand (a row that was off while its click was applied, or the list just
+		// arriving): the focus moves without the keyboard's edge, now or, for a control not painted yet, next frame.
+		if (FSlateApplication::Get().SetKeyboardFocus(Target, EFocusCause::Mouse))
+		{
+			return;
+		}
+		if (ULocalPlayer* LocalPlayer = GetOwningLocalPlayer())
+		{
+			LocalPlayer->GetSlateOperations().SetUserFocus(Target.ToSharedRef(), EFocusCause::Mouse);
+			return;
+		}
 	}
 	if (APlayerController* Player = GetOwningPlayer())
 	{
@@ -1134,7 +1206,8 @@ int32 UAcPreWorldScreen::FindFocusedCreationTab() const
 
 bool UAcPreWorldScreen::IsCreationFocused() const
 {
-	if (NameBox != nullptr && (NameBox->HasKeyboardFocus() || NameBox->HasFocusedDescendants()))
+	if ((NameBox != nullptr && (NameBox->HasKeyboardFocus() || NameBox->HasFocusedDescendants())) ||
+		(CreateStage && CreateStage->HasFocus()))
 	{
 		return true;
 	}

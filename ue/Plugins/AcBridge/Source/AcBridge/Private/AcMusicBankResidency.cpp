@@ -1,6 +1,5 @@
 #include "AcMusicBankResidency.h"
 
-#include "Async/MappedFileHandle.h"
 #include "Containers/Array.h"
 #include "HAL/CriticalSection.h"
 #include "Math/UnrealMathUtility.h"
@@ -31,22 +30,22 @@ static bool AdjustAcMusicWorkingSet(int64 DeltaBytes)
 }
 #endif
 
-int64 PinAcMusicBankPages(TConstArrayView<IMappedFileRegion*> Regions)
+int64 PinAcMusicBankPages(TConstArrayView<TConstArrayView<uint8>> Openings)
 {
 #if PLATFORM_WINDOWS
 	SYSTEM_INFO System{};
 	::GetSystemInfo(&System);
 	const int64 PageSize = System.dwPageSize;
 	TArray<WIN32_MEMORY_RANGE_ENTRY> Ranges;
-	Ranges.Reserve(Regions.Num());
+	Ranges.Reserve(Openings.Num());
 	int64 QuotaBytes = 0;
-	for (IMappedFileRegion* Region : Regions)
+	for (const TConstArrayView<uint8>& Opening : Openings)
 	{
 		WIN32_MEMORY_RANGE_ENTRY& Range = Ranges.AddDefaulted_GetRef();
-		Range.VirtualAddress = const_cast<uint8*>(Region->GetMappedPtr());
-		Range.NumberOfBytes = static_cast<SIZE_T>(Region->GetMappedSize());
+		Range.VirtualAddress = const_cast<uint8*>(Opening.GetData());
+		Range.NumberOfBytes = static_cast<SIZE_T>(Opening.Num());
 		// A range that does not start on a page boundary spans one page more than its length.
-		QuotaBytes += Align(Region->GetMappedSize(), PageSize) + PageSize;
+		QuotaBytes += Align(static_cast<int64>(Opening.Num()), PageSize) + PageSize;
 	}
 	if (Ranges.IsEmpty())
 	{
@@ -72,9 +71,13 @@ int64 PinAcMusicBankPages(TConstArrayView<IMappedFileRegion*> Regions)
 		AdjustAcMusicWorkingSet(-QuotaBytes);
 	}
 #endif
-	for (IMappedFileRegion* Region : Regions)
+	for (const TConstArrayView<uint8>& Opening : Openings)
 	{
-		Region->PreloadHint();
+		constexpr int32 SmallestPage = 4096;
+		for (int32 Offset = 0; Offset < Opening.Num(); Offset += SmallestPage)
+		{
+			static_cast<void>(*static_cast<const volatile uint8*>(&Opening[Offset]));
+		}
 	}
 	return 0;
 }

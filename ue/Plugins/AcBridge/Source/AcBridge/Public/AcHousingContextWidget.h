@@ -47,6 +47,7 @@ public:
 	bool TakesDroppedSelectionAt(const FVector2D& ScreenPosition) const override { return IsPointerOverShownFrame(ScreenPosition); }
 	/** While the window is shown, an Inventory double-click stages the item (or the footer says why not). */
 	bool TakeDoubleClickedItem(int64 Iid) override;
+	FText GetDoubleClickedItemLabel() const override;
 	/** Show what the domain holds now (or hide, with no marker's window to show). */
 	void RefreshContext();
 

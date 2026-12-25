@@ -333,16 +333,16 @@ bool FAcWaterWaveRecipeTest::RunTest(const FString&)
 	// Only OceanA resident: it has no dedicated cardinal neighbor yet.
 	Domain->SetResidentLandblocksForTesting(TSet<uint32>{OceanA});
 	TestTrue(TEXT("first ocean region commits dedicated"),
-		AcWaterDomainTestsPrivate::PumpUntilDedicated(*Domain, OceanA, 5.0));
+		AcWaterDomainTestsPrivate::PumpUntilDedicated(*Domain, OceanA));
 	TestEqual(TEXT("isolated dedicated region reports no dedicated neighbors"),
 		NeighborSum(Streamer->GetWaterNeighborOwners(OceanA)), 0.0f);
 
 	// Both adjacent ocean regions resident: OceanA now sees exactly one dedicated neighbor.
 	Domain->SetResidentLandblocksForTesting(TSet<uint32>{OceanA, OceanB, Lake, River});
 	TestTrue(TEXT("second ocean region commits dedicated"),
-		AcWaterDomainTestsPrivate::PumpUntilDedicated(*Domain, OceanB, 5.0));
-	TestTrue(TEXT("lake region commits dedicated"), AcWaterDomainTestsPrivate::PumpUntilDedicated(*Domain, Lake, 5.0));
-	TestTrue(TEXT("river region commits dedicated"), AcWaterDomainTestsPrivate::PumpUntilDedicated(*Domain, River, 5.0));
+		AcWaterDomainTestsPrivate::PumpUntilDedicated(*Domain, OceanB));
+	TestTrue(TEXT("lake region commits dedicated"), AcWaterDomainTestsPrivate::PumpUntilDedicated(*Domain, Lake));
+	TestTrue(TEXT("river region commits dedicated"), AcWaterDomainTestsPrivate::PumpUntilDedicated(*Domain, River));
 	TestEqual(TEXT("adjacent dedicated region is reported as a dedicated neighbor"),
 		NeighborSum(Streamer->GetWaterNeighborOwners(OceanA)), 1.0f);
 
@@ -641,7 +641,7 @@ bool FAcWaterUnderwaterPassTest::RunTest(const FString&)
 	Resolution.SurfaceResponseMaterialPath = Resolution.RouteMaterialPath;
 	if (!Domain->CommitResolvedCandidate(Resolution, Acwr, Acwb, Acwt, Acwm, Error)) { return false; }
 	Domain->SetResidentLandblocksForTesting(TSet<uint32>{Landblock});
-	if (!AcWaterDomainTestsPrivate::PumpUntilDedicated(*Domain, Landblock, 5.0)) { return false; }
+	if (!AcWaterDomainTestsPrivate::PumpUntilDedicated(*Domain, Landblock)) { return false; }
 
 	// F7/F9: a freshly committed region is underwater-eligible.
 	TestTrue(TEXT("committed region is underwater-eligible"),

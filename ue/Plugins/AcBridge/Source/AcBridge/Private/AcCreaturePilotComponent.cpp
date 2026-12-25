@@ -1,5 +1,7 @@
 #include "AcCreaturePilotComponent.h"
 #include "CoreGlobals.h"
+#include "AcAssetLibrary.h"
+#include "AcBodyPipelines.h"
 #include "AcCharacterLod.h"
 #include "AcCharacterLodDomain.h"
 #include "AcCreaturePilotPayload.h"
@@ -173,6 +175,7 @@ bool UAcCreaturePilotComponent::InitializePilot(USkeletalMeshComponent& SourceCo
 	const UMaterialInterface* BodyMaterial = BodyMaterials.IsEmpty() ? nullptr : BodyMaterials[0].MaterialInterface.Get();
 	bSeeThroughBody = BodyMaterial && BodyMaterial->GetBlendMode() == BLEND_Translucent;
 	SetRenderCustomDepth(bSeeThroughBody);
+	AcBodyPipelines::Request(*this, Bridge ? Bridge->GetDomain<UAcAssetLibrary>() : nullptr);
 	SetAbsolute(false,false,true);
 	SetWorldScale3D(FVector(SourceScale));
 	SourceMesh = LocalMesh;

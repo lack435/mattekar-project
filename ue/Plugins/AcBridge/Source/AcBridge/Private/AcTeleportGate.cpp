@@ -4,6 +4,7 @@
 #include "AcBridgeSubsystem.h"
 #include "AcBiomeDressingDomain.h"
 #include "AcCharacterPresentationDomain.h"
+#include "AcFarTerrainDomain.h"
 #include "AcAudioDomain.h"
 #include "AcBridgeReader.h"
 #include "AcLobbyDomain.h"
@@ -23,6 +24,7 @@
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/OutputDevice.h"
+#include "Misc/ScopeExit.h"
 #include "Engine/GameViewportClient.h"
 #include "GameFramework/Actor.h"
 #include "Components/SceneComponent.h"
@@ -155,6 +157,7 @@ void UAcTeleportGate::Initialize(UAcBridgeSubsystem& Owner)
 {
 	Subsystem = &Owner;
 	Streamer = Owner.GetDomain<UAcWorldStreamer>();
+	FarTerrain = Owner.GetDomain<UAcFarTerrainDomain>();
 	Mirror = Owner.GetDomain<UAcObjectMirror>();
 	Assets = Owner.GetDomain<UAcAssetLibrary>();
 	BiomeDressing = Owner.GetDomain<UAcBiomeDressingDomain>();
@@ -170,6 +173,7 @@ void UAcTeleportGate::Deinitialize()
 	AssetPacer.Reset();
 	Subsystem = nullptr;
 	Streamer = nullptr;
+	FarTerrain = nullptr;
 	Mirror = nullptr;
 	Assets = nullptr;
 	BiomeDressing = nullptr;
@@ -215,6 +219,7 @@ void UAcTeleportGate::ResetState()
 	DestinationReadyStartSeconds = 0.0;
 	ResetTunnelPerf(0.0);
 	bWarpStateInit = false;
+	EndSceneHandOver();
 	bFastHold = false;
 	FastCell = 0;
 	FastStartCell = 0;
@@ -387,6 +392,16 @@ void UAcTeleportGate::StopPacingAssets()
 	}
 }
 
+void UAcTeleportGate::ClearDeparturesOnceVisible()
+{
+	if (Streamer && (!HidesWorld() || IsOpeningOntoRoster()) && !HidesWorldLeft()) { Streamer->RetireWaitingDepartures(); }
+}
+
+void UAcTeleportGate::FinishGroundOnceVisible(UWorld& World)
+{
+	if (FarTerrain && !HidesWorld()) { FarTerrain->FinishSeamTiles(World); }
+}
+
 void UAcTeleportGate::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 {
 	UWorld* World = Ctx.World;
@@ -395,6 +410,8 @@ void UAcTeleportGate::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		StopPacingAssets();
 		return;
 	}
+	TickHudShare(Ctx.bInWorld, Dt);
+	ON_SCOPE_EXIT { ClearDeparturesOnceVisible(); FinishGroundOnceVisible(*World); };
 	// The destination's assets load through this slice while the hold covers the world, not the engine's own:
 	// it spreads their uploads (#9364) and grows with a Frame Rate Limit's frames (#4480).
 	AssetPacer->Tick(bHolding, GetHoldBudgetScale());
@@ -716,6 +733,7 @@ void UAcTeleportGate::BeginTransitionHold(UWorld* World, const FAcFrameContextV2
 	PortalFirstVisibleSeconds = 0.0;
 	bPortalActive = !bFastHold && EnsurePortalSpawned(World);
 	bPortalReplacementPending = !bFastHold && bReplacingPortal && !bPortalActive;
+	BeginSceneHandOver(bWorldEntry, bWorldExitWarp);
 	if (bPortalActive)
 	{
 		if (PortalRig.IsValid())
@@ -1018,6 +1036,10 @@ void UAcTeleportGate::OnBridgeLost()
 	{
 		// Character-select tears down world actors through this callback too. The isolated
 		// portal capture must survive that teardown and finish before the roster appears.
+		if (HasLeftWorld() && !IsNativeReturningToRoster())
+		{
+			return; // let go of early: the roster is still to come, and the tunnel runs on until it does
+		}
 		ConfirmWorldExit(FPlatformTime::Seconds());
 		AdvanceWorldExitVisual(Subsystem->GetWorld(), FPlatformTime::Seconds());
 		return;
@@ -1093,6 +1115,7 @@ void UAcTeleportGate::OnWorldPresentationHibernated()
 			}
 		}
 		DespawnPortal();
+		EndSceneHandOver();
 		bHolding = false;
 		bDestinationReady = false;
 		bWorldEntryHold = false;

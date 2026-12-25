@@ -114,11 +114,13 @@ void UAcSettingsWidget::HandleCategoryPresentation() { SetCategory(TEXT("Present
 void UAcSettingsWidget::HandleCategoryInterface() { SetCategory(TEXT("Interface")); }
 void UAcSettingsWidget::HandleCategoryGraphics() { SetCategory(TEXT("Graphics")); }
 void UAcSettingsWidget::HandleCategoryControls() { SetCategory(TEXT("Controls")); }
+void UAcSettingsWidget::HandleCategoryGamepad() { SetCategory(TEXT("Gamepad")); }
 void UAcSettingsWidget::HandleCategoryAccessibility() { SetCategory(TEXT("Accessibility")); }
 void UAcSettingsWidget::HandleCategoryAudio() { SetCategory(TEXT("Audio")); }
 void UAcSettingsWidget::HandleCategoryGameplay() { SetCategory(TEXT("Gameplay")); }
 void UAcSettingsWidget::HandleApply() { if (SettingsSubsystem) { SettingsSubsystem->ApplyDraft(); } }
-void UAcSettingsWidget::HandleCancel() { HandleShellEscape(); }
+// During a search too, Cancel drops the changes and leaves; only Escape clears the search first.
+void UAcSettingsWidget::HandleCancel() { StepBack(false); }
 void UAcSettingsWidget::HandleDefaults() { if (SettingsSubsystem) { SettingsSubsystem->ResetDraftToDefaults(); } }
 void UAcSettingsWidget::HandleDetectRecommendedGraphics() { if (SettingsSubsystem) { SettingsSubsystem->DetectRecommendedGraphics(); } }
 void UAcSettingsWidget::HandleResetBindingsModern()
@@ -204,14 +206,21 @@ void UAcSettingsWidget::HandleReplaceBinding()
 		const EAcInputBindingSlot ChangedSlot = BindingCapture.Slot;
 		CancelBindingCapture(NSLOCTEXT("MattekarSettings", "BindingConflictReplaced",
 			"Conflicting binding replaced. Apply to commit."));
-		RebuildSettingsRows();
+		ShowBindingChange();
 		FocusBindingButton(ChangedActionId, ChangedDevice, ChangedSlot);
 	}
 }
 void UAcSettingsWidget::HandleCancelBindingConflict()
 {
+	const bool bGamepad = IsGamepadCapture();
+	const FName ActionId = BindingCapture.ActionId;
+	const EAcInputBindingSlot BindingSlot = BindingCapture.Slot;
 	CancelBindingCapture(NSLOCTEXT("MattekarSettings", "BindingConflictCancelled",
 		"Binding conflict cancelled; bindings unchanged."));
+	if (bGamepad)
+	{
+		FocusBindingButton(ActionId, EAcInputBindingDevice::Gamepad, BindingSlot);
+	}
 }
 void UAcSettingsWidget::HandleKeepDisplayChanges() { if (SettingsSubsystem) { SettingsSubsystem->ConfirmDisplayChanges(); } }
 void UAcSettingsWidget::HandleRevertDisplayChanges() { if (SettingsSubsystem) { SettingsSubsystem->RevertDisplayChanges(); } }
@@ -285,7 +294,7 @@ void UAcSettingsWidget::HandleModelChanged()
 		return;
 	}
 	// #2509: only the shown page; a kept Gameplay page is checked when it shows again.
-	if (Shell.bUsesNativeLayout && Shell.bShowingSettings && Shell.ActiveCategory == TEXT("Gameplay") &&
+	if (Shell.bUsesNativeLayout && Shell.bShowingSettings && (IsSearching() || Shell.ActiveCategory == TEXT("Gameplay")) &&
 		IsGameplayPageStale())
 	{
 		RebuildSettingsRows();

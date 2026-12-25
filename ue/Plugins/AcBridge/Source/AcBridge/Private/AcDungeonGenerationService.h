@@ -4,6 +4,7 @@
 #include "AcDungeonGenerationFamily.h"
 #include "AcHoltburgDetailMesh.h"
 #include "Containers/Map.h"
+#include "HAL/PlatformTime.h"
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/Object.h"
@@ -16,6 +17,27 @@ class UAcWorldStreamer;
 class UStaticMesh;
 class UStaticMeshComponent;
 struct FAcEnvCell;
+
+/**
+ * One parsed landblock, shared by the families that ask about it together: each parsed its own copy, 71 ms in the
+ * frame a new landblock's first cell was dressed (#9650). Game thread; the workers only read what Take returned.
+ */
+class FAcDungeonBlockSource
+{
+public:
+	/** The landblock's cells, or null without a bin-backed export of it. */
+	TSharedPtr<const AcDungeonGeneration::FBlockSnapshot, ESPMode::ThreadSafe> Take(const UAcWorldStreamer& Streamer, uint32 Word);
+	/** Let the landblock go; jobs still reading it keep it alive. */
+	void Release() { Last.Reset(); }
+	/** Release, and forget the shape features. */
+	void Reset();
+
+private:
+	TSharedPtr<const AcDungeonGeneration::FBlockSnapshot, ESPMode::ThreadSafe> Last;
+	/** Shape features for the family jobs, extracted once per shape and session (AcDungeonFeatures). */
+	TSharedRef<AcDungeonGeneration::FFeatureCache, ESPMode::ThreadSafe> Features =
+		MakeShared<AcDungeonGeneration::FFeatureCache, ESPMode::ThreadSafe>();
+};
 
 /** One built record's meshes, in its pieces' order; empty when it failed and the shell stays native. */
 USTRUCT()
@@ -43,7 +65,9 @@ class UAcDungeonGenerationService final : public UObject
 	GENERATED_BODY()
 
 public:
-	void Initialize(const UAcWorldStreamer& InStreamer, TUniquePtr<IAcDungeonGenerationFamily> InFamily);
+	/** InBlocks is the dressing's, shared by all its families; without one this parses its own landblocks. */
+	void Initialize(const UAcWorldStreamer& InStreamer, TUniquePtr<IAcDungeonGenerationFamily> InFamily,
+		TSharedPtr<FAcDungeonBlockSource> InBlocks = nullptr);
 	void Reset();
 	/**
 	 * Authoring preview: forget everything generated and reload the family's inputs. Work in flight lands in
@@ -62,6 +86,12 @@ public:
 		TFunctionRef<const FAcEnvCell*(uint16)> FindCell);
 	/** Game thread, each streamer tick: start the mesh builds whose assets have loaded. */
 	void Maintain();
+	/**
+	 * Game thread, once or more a frame: turn built records into meshes on their cells, those nearest PlayerLocation
+	 * first, for a few milliseconds a frame shared by every family. Under Al-Arqas 344 owners finished together and the
+	 * arrival stuttered for 2.8 s (#9613). bCovered: a loading hold hides the world and waits for them.
+	 */
+	void FinishBuilt(const FVector& PlayerLocation, bool bCovered);
 	/** Game thread, idempotent: start generating the block and building its records. */
 	void Prefetch(uint32 Word);
 	/**
@@ -106,6 +136,7 @@ public:
 private:
 	friend class FAcDungeonSettledPastBudgetTest;
 	friend class FAcDungeonReleaseUnusedTest;
+	friend class FAcDungeonFinishNearestTest;
 	struct FDeferred
 	{
 		TWeakObjectPtr<UStaticMeshComponent> Shell;
@@ -116,6 +147,13 @@ private:
 	{
 		TArray<TWeakObjectPtr<UStaticMeshComponent>> Shells;
 		bool bStarted = false;
+	};
+	/** A record whose workers are done, waiting for its turn on the game thread. */
+	struct FFinished
+	{
+		int32 Record = INDEX_NONE;
+		TArray<AcHoltburgDetailMesh::FRenderData> Data;
+		double QueuedSeconds = FPlatformTime::Seconds();
 	};
 	/**
 	 * The hold's budget for the dressing. The bridge's load-complete fail-safe (30 s,
@@ -132,15 +170,21 @@ private:
 	/** Log each generated block whose owners have all finished building, once. */
 	void AnnounceReady();
 	void Begin(int32 Record);
-	void Finish(int32 Record, TArray<AcHoltburgDetailMesh::FRenderData>&& Data, uint32 Epoch);
+	/** How far the nearest shell waiting for the record is from the player, squared; the largest number when none waits. */
+	double GetDistanceSquared(int32 Record) const;
+	/** Finish the nearest record, and more until the deadline (FPlatformTime::Seconds) passes. */
+	void FinishUntil(double Deadline);
+	void Finish(int32 Record, TArray<AcHoltburgDetailMesh::FRenderData>&& Data);
 	void Attach(UStaticMeshComponent& Shell, int32 Record);
 
 	TUniquePtr<IAcDungeonGenerationFamily> Family;
 	/** Thread-safe reads of levels; shared with the mesh workers so Reset never frees what they read. */
 	TSharedPtr<FAcDungeonGeneratedCache, ESPMode::ThreadSafe> Cache;
-	/** Shape features for the family jobs, extracted once per shape and session (AcDungeonFeatures). */
-	TSharedPtr<AcDungeonGeneration::FFeatureCache, ESPMode::ThreadSafe> FeatureCache;
+	TSharedPtr<FAcDungeonBlockSource> Blocks;
 	TMap<int32, FPending> Pending;
+	TArray<FFinished> Finished;
+	/** Where the player was when the streamer last asked (FinishBuilt). */
+	FVector Player{FVector::ZeroVector};
 	TSet<uint32> Generating;
 	/** Blocks asked for before the family's inputs settled; Maintain starts them. */
 	TSet<uint32> AwaitingFamily;

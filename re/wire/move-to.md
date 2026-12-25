@@ -80,6 +80,14 @@ predicted bearing plus the requested heading. A move-to-self finishes
 with a stop. A later valid observation updates actual and predicted
 origins and resets the progress baselines.
 
+A target's teleport ends the pursuit. `CPhysicsObj::teleport_hook` (VA 0x5159D0)
+tells every observer, whatever the notification clock says: a MoveTo or TurnTo
+cancels with 0x37 (0x38 before its first observation) and a sticky attachment is
+released. `MoveOrTeleport` (VA 0x516E30) runs the hook only for a newer teleport
+stamp or an object with no cell; a far correction with the same stamp does not end
+the pursuit. The core leaves out the no-cell case, because its cells can be
+unloaded for reasons retail did not have.
+
 The target owns the periodic notification clock (VA 0x51B5C0). When it
 commits a physics substep, it checks that clock after installing its
 frame and cached displacement velocity and before running its own

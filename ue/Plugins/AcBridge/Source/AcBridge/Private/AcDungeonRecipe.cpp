@@ -133,16 +133,27 @@ static bool MaterialPaths(const UStaticMesh& Mesh, TArray<FString>& OutPaths)
 	return !OutPaths.IsEmpty();
 }
 
-TSharedPtr<const FAcDungeonRecipeInputs, ESPMode::ThreadSafe> UAcDungeonRecipe::Snapshot(FString& OutError) const
+FAcDungeonRecipeArt UAcDungeonRecipe::FindArt() const
+{
+	check(IsInGameThread());
+	FAcDungeonRecipeArt Art;
+	for (const TSoftObjectPtr<UStaticMesh>& Strip : Strips) { Art.Strips.Add(Strip.Get()); }
+	Art.Floor = Floor.Get();
+	Art.FloorBacking = FloorBacking.Get();
+	return Art;
+}
+
+TSharedPtr<const FAcDungeonRecipeInputs, ESPMode::ThreadSafe> UAcDungeonRecipe::Snapshot(const FAcDungeonRecipeArt& Art, FString& OutError) const
 {
 	const TSharedRef<FAcDungeonRecipeInputs, ESPMode::ThreadSafe> Inputs = MakeShared<FAcDungeonRecipeInputs, ESPMode::ThreadSafe>();
 	Inputs->SkipShellTags = SkipShellTags;
 	for (const int64 Surface : WallSurfaces) { Inputs->WallSurfaces.Add(static_cast<uint32>(Surface)); }
 	for (const int64 Surface : FloorSurfaces) { Inputs->FloorSurfaces.Add(static_cast<uint32>(Surface)); }
 	// Every strip, readable and on the same material slots, or no sweep at all (never a partial style).
-	for (const TSoftObjectPtr<UStaticMesh>& Path : Strips)
+	for (int32 Index = 0; Index < Strips.Num(); ++Index)
 	{
-		const UStaticMesh* Mesh = Path.Get();
+		const TSoftObjectPtr<UStaticMesh>& Path = Strips[Index];
+		const UStaticMesh* Mesh = Art.Strips.IsValidIndex(Index) ? Art.Strips[Index] : nullptr;
 		TArray<AcDungeonSweep::FStripSourceSection> Source;
 		AcDungeonSweep::FStrip Strip;
 		TArray<FString> Materials;
@@ -161,10 +172,10 @@ TSharedPtr<const FAcDungeonRecipeInputs, ESPMode::ThreadSafe> UAcDungeonRecipe::
 	}
 	if (!Inputs->FloorSurfaces.IsEmpty())
 	{
-		const UStaticMesh* Donor = Floor.Get();
+		const UStaticMesh* Donor = Art.Floor;
 		const FStaticMeshRenderData* Render = Donor ? Donor->GetRenderData() : nullptr;
 		if (!Donor || !Render || !AcDungeonRegionMesh::Read(*Donor, Inputs->FloorLevels) || !MaterialPaths(*Donor, Inputs->FloorMaterials) ||
-			Inputs->FloorLevels.Num() > AcDungeonGeneration::MaxLevels || FloorBacking.IsNull() || !FloorBacking.Get())
+			Inputs->FloorLevels.Num() > AcDungeonGeneration::MaxLevels || !Art.FloorBacking)
 		{
 			OutError = FString::Printf(TEXT("floor %s or its backing is missing or unreadable"), *Floor.ToString());
 			return nullptr;

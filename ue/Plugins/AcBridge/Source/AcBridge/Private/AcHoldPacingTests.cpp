@@ -1,8 +1,10 @@
 #include "AcHoldPacing.h"
+#include "AcAheadAllowance.h"
 #include "AcHoldAssetPacer.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformProcess.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 
@@ -56,6 +58,10 @@ bool FAcHoldAssetPacerTest::RunTest(const FString&)
 	TestEqual(TEXT("very dear uploads still make progress"), FAcHoldAssetPacer::GetMegabytesPerFrame(1.0, 1.0), 8.0);
 	TestEqual(TEXT("free uploads are still bounded"), FAcHoldAssetPacer::GetMegabytesPerFrame(0.0, 1.0), 48.0);
 	TestEqual(TEXT("a 10 fps limit leaves room for more"), FAcHoldAssetPacer::GetMegabytesPerFrame(0.001, 6.0), 75.0, 1e-9);
+	// #9552: a town made ready behind the one on show held its frame for 137 ms.
+	TestEqual(TEXT("uploads in view of the player take less of a frame"), FAcHoldAssetPacer::GetMegabytesPerFrame(0.001, 1.0, true), 6.0, 1e-9);
+	TestEqual(TEXT("dear ones too"), FAcHoldAssetPacer::GetMegabytesPerFrame(1.0, 6.0, true), 1.0);
+	TestEqual(TEXT("and cheap ones are bounded sooner"), FAcHoldAssetPacer::GetMegabytesPerFrame(0.0, 6.0, true), 8.0);
 
 	IConsoleVariable* const Slice = IConsoleManager::Get().FindConsoleVariable(TEXT("s.AsyncLoadingTimeLimit"));
 	if (!TestNotNull(TEXT("the engine's loading slice exists"), Slice))
@@ -81,6 +87,47 @@ bool FAcHoldAssetPacerTest::RunTest(const FString&)
 		Pacer.Tick(true, 1.0);
 	}
 	TestEqual(TEXT("so does tearing down in a hold"), Slice->GetFloat(), Original);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcAheadAllowanceTest,
+	"Mattekar.CharacterScene.AheadAllowance",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcAheadAllowanceTest::RunTest(const FString&)
+{
+	ON_SCOPE_EXIT
+	{
+		FAcAheadAllowance::StartFrame(false);
+	};
+	const auto Spend = [](double Seconds)
+	{
+		const FAcAheadAllowance::FSpend Outer;
+		const FAcAheadAllowance::FSpend Inner;
+		FPlatformProcess::Sleep(static_cast<float>(Seconds));
+		return FAcAheadAllowance::GetSecondsLeft();
+	};
+	FAcAheadAllowance::StartFrame(false);
+	Spend(0.002);
+	TestTrue(TEXT("off, nothing is limited"), !FAcAheadAllowance::IsSpent() && FAcAheadAllowance::HasRoomForStep() &&
+		FAcAheadAllowance::GetSecondsLeft() > 1000.0);
+
+	FAcAheadAllowance::StartFrame(true, 10.0);
+	TestTrue(TEXT("a new frame has room for everything"), FAcAheadAllowance::HasRoomForStep());
+	const double During = Spend(0.02);
+	const double After = FAcAheadAllowance::GetSecondsLeft();
+	TestTrue(TEXT("work counts while it runs"), During < 9.985);
+	TestTrue(TEXT("once, however deep"), After <= During && After > 2.0 * During - 10.0);
+	FPlatformProcess::Sleep(0.002f);
+	TestEqual(TEXT("time between pieces of work is not counted"), FAcAheadAllowance::GetSecondsLeft(), After);
+
+	FAcAheadAllowance::StartFrame(true, 0.03);
+	Spend(0.02);
+	TestTrue(TEXT("past half, a long step waits"), !FAcAheadAllowance::HasRoomForStep());
+	Spend(0.02);
+	TestTrue(TEXT("and then everything does"), FAcAheadAllowance::IsSpent() && FAcAheadAllowance::GetSecondsLeft() == 0.0);
+	FAcAheadAllowance::StartFrame(true, 0.03);
+	TestTrue(TEXT("until the next frame"), !FAcAheadAllowance::IsSpent() && FAcAheadAllowance::HasRoomForStep());
 	return true;
 }
 

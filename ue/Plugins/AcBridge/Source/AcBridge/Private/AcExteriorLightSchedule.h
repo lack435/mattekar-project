@@ -30,7 +30,8 @@ namespace AcExteriorLightSchedule
 	/** True when the owner carries a light that follows the schedule. */
 	bool OwnsScheduledLight(const AActor& Owner);
 
-	/** ac.ExteriorLightsByNight, -1 = the Effects rendition decides (Classic keeps retail). */
+	/** ac.ExteriorLightsByNight, -1 = the Effects rendition decides (Classic keeps retail); never in a character
+	 *  scene, whose lamps are always lit. */
 	bool IsEnabled(uint8 EffectsRendition);
 
 	/** Where in the dusk window this lamp lights (0 first .. 1 last), stable for its world position. */

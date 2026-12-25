@@ -179,6 +179,19 @@
                              FontFamily="Consolas" FontSize="11"/>
                 </StackPanel>
 
+                <!-- step 6: part of the run, while a closed game has not finished closing (#9473) -->
+                <StackPanel x:Name="StepClosingGame" Visibility="Collapsed">
+                    <TextBlock Style="{StaticResource Codex.Heading}" Text="Mattekar is still running"/>
+                    <Border Style="{StaticResource Codex.Rule}"/>
+                    <TextBlock x:Name="ClosingGameText" Style="{StaticResource Codex.Body}"
+                               Text="Mattekar has not finished closing. You can wait a little longer, or force it to close."/>
+                    <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+                        <Button x:Name="KeepWaitingBtn" Style="{StaticResource Codex.PrimaryButton}"
+                                Content="Keep waiting" Click="OnKeepWaiting"/>
+                        <Button x:Name="ForceCloseBtn" Margin="10,0,0,0" Content="Force close" Click="OnForceClose"/>
+                    </StackPanel>
+                </StackPanel>
+
                 <!-- step 3: done -->
                 <StackPanel x:Name="StepDone" Visibility="Collapsed">
                     <TextBlock x:Name="DoneTitle" Style="{StaticResource Codex.Heading}" Text="Ready to play"/>

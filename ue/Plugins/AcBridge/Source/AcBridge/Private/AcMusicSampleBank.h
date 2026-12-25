@@ -79,16 +79,35 @@ struct FAcMusicSample
 	// The recording's own PCM16 frames, half the memory of float; FrameAt scales one. A view the
 	// bank owns: straight over the mapped WAV where the platform maps it, else over a copy of it.
 	FAcMusicPcm16View Frames;
+	// How many frames from the start stay in RAM: all of a copied or short recording, else the first
+	// AcMusicResidentSeconds. The game streams the rest (FAcMusicStream); reading them through Frames
+	// may wait on the disk, which only offline renders and tests may do.
+	int32 ResidentFrames = 0;
+	// Where the stream reads them: the WAV, and the byte its first frame starts at.
+	FString File;
+	int64 DataOffset = 0;
 
+	static float ToFloat(int16 Frame)
+	{
+		return Frame * (1.0f / 32768.0f);
+	}
 	float FrameAt(int32 Index) const
 	{
-		return Frames[Index] * (1.0f / 32768.0f);
+		return ToFloat(Frames[Index]);
 	}
 	// The first MaxFrames as floats, for offline analysis.
 	TArray<float> CopyFloatFrames(int32 MaxFrames) const;
 };
 
-// Waits for every bank release still finishing on a background task, and makes later releases finish
+// Seconds of each recording locked in RAM. A stream's first read is due that long after its note is
+// written: over 200 measured timelines of the score, no note was late with every read taking 0.35 s.
+inline constexpr double AcMusicResidentSeconds = 2.5;
+
+// Runs Release on a tracked background task, so the audio render thread can let go of something that
+// takes a while to free; inline once the module is closing.
+void RunAcMusicRelease(TUniqueFunction<void()>&& Release);
+
+// Waits for every release still finishing on a background task, and makes later releases finish
 // inline, so none runs after the module unloads. Called from the module's shutdown.
 void WaitForAcMusicSampleBankReleases();
 
@@ -135,7 +154,7 @@ public:
 	int32 NumMapped() const { return MappedRegions.Num(); }
 	// Why the first recording that was copied could not be mapped; empty when every one mapped.
 	const FString& GetFirstMapFailure() const { return FirstMapFailure; }
-	// The bytes of mapped recordings locked in RAM; 0 where the platform or its quota refused.
+	// The bytes of the recordings' openings locked in RAM; 0 where the platform or its quota refused.
 	int64 GetPinnedBytes() const { return PinnedBytes; }
 
 	FAcMusicSampleBank() = default;

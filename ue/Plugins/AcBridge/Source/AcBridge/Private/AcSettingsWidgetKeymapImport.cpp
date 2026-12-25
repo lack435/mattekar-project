@@ -25,6 +25,7 @@ void UAcSettingsWidget::AddBindingProfileRows()
 	using AcSettingsWidgetPrivate::SetSettingsAccessibleText;
 	const FText Description = NSLOCTEXT("MattekarSettings", "BindingProfilesDescription",
 		"Switch between profiles to keep separate bindings. Apply to save your changes.");
+	const int32 FirstRow = SettingsRows->GetChildrenCount();
 	AddVertical(SettingsRows, MakeBody(WidgetTree, TEXT("BindingProfilesDescription"), Description, true));
 	UHorizontalBox* ProfileRow = WidgetTree->ConstructWidget<UHorizontalBox>(
 		UHorizontalBox::StaticClass(), TEXT("BindingProfileRow"));
@@ -66,6 +67,8 @@ void UAcSettingsWidget::AddBindingProfileRows()
 	BindingProfileNameRow->AddChildToHorizontalBox(SaveBindingProfileNameButton)->SetPadding(FMargin(8.0f, 0.0f, 0.0f, 0.0f));
 	BindingProfileNameRow->SetVisibility(ESlateVisibility::Collapsed);
 	AddVertical(SettingsRows, BindingProfileNameRow, FMargin(0.0f, 6.0f));
+	JoinSearchRows(FirstRow, NSLOCTEXT("MattekarSettings", "BindingProfilesSearchName", "Binding Profile"),
+		NSLOCTEXT("MattekarSettings", "BindingProfilesSearchWords", "key keybind hotkey shortcut layout save preset"));
 }
 
 void UAcSettingsWidget::HandleBindingProfileStep(UAcUiStepper&, int32 Direction)
@@ -129,6 +132,7 @@ void UAcSettingsWidget::AddBindingPresetRows()
 	AddBindingProfileRows();
 	const FText ResetDescription = NSLOCTEXT("MattekarSettings", "ResetBindingsDescription",
 		"Reset the selected profile to the Modern or Classic default keys.");
+	const int32 FirstResetRow = SettingsRows->GetChildrenCount();
 	AddVertical(SettingsRows, MakeBody(WidgetTree, TEXT("ResetBindingsDescription"), ResetDescription, true));
 	UHorizontalBox* ResetRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(),
 		TEXT("ResetBindingsRow"));
@@ -145,6 +149,8 @@ void UAcSettingsWidget::AddBindingPresetRows()
 		ResetRow->AddChildToHorizontalBox(Button)->SetPadding(FMargin(0.0f, 0.0f, 8.0f, 0.0f));
 	}
 	AddVertical(SettingsRows, ResetRow, FMargin(0.0f, 6.0f));
+	JoinSearchRows(FirstResetRow, NSLOCTEXT("MattekarSettings", "ResetBindingsSearchName", "Reset Bindings"),
+		NSLOCTEXT("MattekarSettings", "ResetBindingsSearchWords", "key keybind hotkey shortcut default restore preset"));
 
 	// #3700: the player's retail keymaps, the one the client uses first; the arrows pick another.
 	KeymapFiles.Reset();
@@ -157,12 +163,17 @@ void UAcSettingsWidget::AddBindingPresetRows()
 			: FText::FromString(File.Name);
 	}
 	KeymapFileIndex = 0;
+	const int32 FirstImportRow = SettingsRows->GetChildrenCount();
+	const FText ImportName = NSLOCTEXT("MattekarSettings", "ImportKeymap", "Import from Asheron's Call");
+	const FText ImportWords = NSLOCTEXT("MattekarSettings", "ImportKeymapSearchWords",
+		"key keybind keymap hotkey shortcut retail original");
 	if (KeymapFiles.IsEmpty())
 	{
 		AddVertical(SettingsRows, MakeBody(WidgetTree, TEXT("ImportKeymapNone"), FText::Format(
 			NSLOCTEXT("MattekarSettings", "KeymapNone", "No Asheron's Call keymap was found in {0} to import."),
 			FText::FromString(FPaths::ConvertRelativePathToFull(AcRetailKeymap::KeymapDirectory()))), true),
 			FMargin(0.0f, 6.0f, 0.0f, 0.0f));
+		JoinSearchRows(FirstImportRow, ImportName, ImportWords);
 		return;
 	}
 	const FText ImportDescription = NSLOCTEXT("MattekarSettings", "ImportKeymapDescription",
@@ -185,11 +196,11 @@ void UAcSettingsWidget::AddBindingPresetRows()
 		}
 	}
 	ImportRow->AddChildToHorizontalBox(KeymapStepper)->SetVerticalAlignment(VAlign_Center);
-	ImportKeymapButton = MakeActionButton(TEXT("ImportKeymap"),
-		NSLOCTEXT("MattekarSettings", "ImportKeymap", "Import from Asheron's Call"), false, false);
+	ImportKeymapButton = MakeActionButton(TEXT("ImportKeymap"), ImportName, false, false);
 	ImportKeymapButton->OnClicked.AddUniqueDynamic(this, &UAcSettingsWidget::HandleImportKeymap);
 	ImportRow->AddChildToHorizontalBox(ImportKeymapButton)->SetPadding(FMargin(8.0f, 0.0f, 0.0f, 0.0f));
 	AddVertical(SettingsRows, ImportRow, FMargin(0.0f, 6.0f));
+	JoinSearchRows(FirstImportRow, ImportName, ImportWords);
 	RefreshKeymapChoice();
 }
 

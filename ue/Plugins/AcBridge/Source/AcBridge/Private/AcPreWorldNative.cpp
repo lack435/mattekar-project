@@ -21,6 +21,7 @@ void UAcPreWorldDomain::TickNative(const FAcNativeSessionUpdate* Update, float D
 		{
 			NativeRevision = 0;
 			NativeCreation.Reset();
+			KeptNativeCreation = {};
 			NativeCreationRequestId = 0;
 			NativeDeletionRequestId = 0;
 			NativeRestoreRequestId = 0;
@@ -35,9 +36,15 @@ void UAcPreWorldDomain::TickNative(const FAcNativeSessionUpdate* Update, float D
 		return;
 	}
 
+	const UAcTeleportGate* Portal = Subsystem ? Subsystem->GetDomain<UAcTeleportGate>() : nullptr;
+	if (Update->Phase == EAcNativeSessionPhase::InWorld && Screen && Portal && Portal->AwaitsFirstTunnel())
+	{
+		return;
+	}
 	if (NativeRevision != Update->Revision)
 	{
 		NativeRevision = Update->Revision;
+		ServerName = Update->WorldName;
 		switch (Update->Phase)
 		{
 		case EAcNativeSessionPhase::CharacterList:
@@ -82,6 +89,7 @@ void UAcPreWorldDomain::TickNative(const FAcNativeSessionUpdate* Update, float D
 				PendingOperation = {};
 				if (Update->Creation.State == EResult::Succeeded)
 				{
+					RememberCreatedLook(*Update);
 					NativeCreation.Reset();
 					NativeCreationRequestId = 0;
 					CreationDraft.Reset();
@@ -117,7 +125,6 @@ void UAcPreWorldDomain::TickNative(const FAcNativeSessionUpdate* Update, float D
 			break;
 		}
 	}
-	const UAcTeleportGate* Portal = Subsystem ? Subsystem->GetDomain<UAcTeleportGate>() : nullptr;
 	if (Update->Phase != EAcNativeSessionPhase::CharacterList)
 	{
 		bPreferRetailRoster = false;

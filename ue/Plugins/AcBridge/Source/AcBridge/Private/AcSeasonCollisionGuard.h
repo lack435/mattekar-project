@@ -18,17 +18,14 @@ namespace AcCore { struct FDatSetup; }
  * - C++ hides (UAcDefaultAnimatedSceneryComponent's winter hide) and opt-ins that let a material cull a whole
  *   placement (the ground flowers' winter mask) ask MayVanish first.
  * - Materials that can retire a whole placement (the tall fern's dieback, the water lily's retire and collapse) read
- *   VanishPermissionPrimitiveData, which only BindVanishPermission writes. Its default 0 keeps the placement, so a
- *   component nobody asked about can never vanish.
+ *   AcPrimitiveDataSlots::SeasonVanishAllowed, which only BindVanishPermission writes. Its default 0 keeps the
+ *   placement, so a component nobody asked about can never vanish.
  * - A seasonal mesh swap (the bare-tree wood) must land on IsVisibleReplacement.
  *
  * Partial responses (shed leaves, culled blooms, browning, snow) need no permission: the placement stays drawn.
  */
 namespace AcSeasonCollisionGuard
 {
-	/** Custom primitive data a seasonal material reads before it retires a whole placement: 1 may vanish, 0 keeps it. */
-	inline constexpr int32 VanishPermissionPrimitiveData = 23;
-
 	/** The rule itself: only a placement with no collision may vanish for a season. */
 	inline bool MayVanish(bool bCollides)
 	{
@@ -53,7 +50,7 @@ namespace AcSeasonCollisionGuard
 	/** ModelCollidesIn for the session's DATs (AcResolveSessionDatDirectory). */
 	bool ModelCollides(const UAcBridgeSubsystem* Subsystem, uint32 ModelId);
 
-	/** Writes VanishPermissionPrimitiveData. Generated dressing (no collision) passes true; retail placements MayVanish. */
+	/** Writes AcPrimitiveDataSlots::SeasonVanishAllowed. Generated dressing (no collision) passes true; retail placements MayVanish. */
 	void BindVanishPermission(UPrimitiveComponent& Component, bool bMayVanish);
 
 	/** BindVanishPermission for a retail model in the session's DATs; returns the permission it wrote. */

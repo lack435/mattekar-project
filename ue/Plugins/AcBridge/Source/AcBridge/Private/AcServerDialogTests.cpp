@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AcBridgeReaderTypes.h"
+#include "AcGamepadWindow.h"
 #include "AcNotificationsDomain.h"
 #include "AcServerDialogWidget.h"
 #include "AcUiPanelRegistry.h"
@@ -273,6 +274,35 @@ bool FAcServerDialogEscapeTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Escape dismisses the popup"), Fixture.Domain->DismissForEscape());
 	TestEqual(TEXT("sending nothing"), Fixture.Sent.Num(), 1);
 	TestFalse(TEXT("then nothing shows"), Fixture.Prompt->IsShowingDialog());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcServerDialogGamepadTest,
+	"Mattekar.UI.ServerDialog.GamepadAnswers",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcServerDialogGamepadTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcServerDialogTests;
+	FDialogFixture Fixture;
+	Fixture.Publish();
+	FAcGamepadQuestion Question;
+	TestFalse(TEXT("nothing is asked"), Fixture.WindowManager->FindGamepadQuestion(Question));
+	Fixture.Add(AC_SERVER_DIALOG_KIND_NOTICE, TEXT("Make sure you talk to Eiichi."));
+	Fixture.Publish();
+	TestTrue(TEXT("a notice"), Fixture.WindowManager->FindGamepadQuestion(Question) && Question.bNotice);
+	TestTrue(TEXT("closes with OK"), Question.Safe && Question.Safe == Fixture.Prompt->GetAcceptButton()->GetCachedWidget());
+	const int32 Notice = Question.Serial;
+	Fixture.Add(AC_SERVER_DIALOG_KIND_YES_NO, TEXT("Continue?"));
+	Fixture.Publish();
+	Question = FAcGamepadQuestion();
+	TestTrue(TEXT("a question over it is another one"), Fixture.WindowManager->FindGamepadQuestion(Question) &&
+		!Question.bNotice && Question.Serial != Notice);
+	TestTrue(TEXT("whose safe answer is No"), Question.Safe &&
+		Question.Safe == Fixture.Prompt->GetDeclineButton()->GetCachedWidget());
+	Question.Decline();
+	TestTrue(TEXT("which B gives"), Fixture.Sent.Num() == 1 && !Fixture.Sent[0].bYes);
 	return true;
 }
 

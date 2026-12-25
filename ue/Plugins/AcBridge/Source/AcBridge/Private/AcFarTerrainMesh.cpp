@@ -103,6 +103,20 @@ namespace AcFarTerrainMesh
 		return Drawn;
 	}
 
+	uint64 DrawnBlocks(int32 TileX, int32 TileY, TConstArrayView<FFarView> Views, FBlockRealized IsRealized)
+	{
+		uint64 Drawn = 0;
+		uint64 Realized = 0;
+		for (const FFarView& View : Views)
+		{
+			const uint64 Reached = DrawnBlocks(TileX, TileY, View.Far, View.Far, [](uint32) { return false; });
+			Drawn |= Reached;
+			const uint64 InWindow = DrawnBlocks(TileX, TileY, View.Window, View.Window, [](uint32) { return false; });
+			Realized |= InWindow & ~DrawnBlocks(TileX, TileY, View.Window, View.Window, IsRealized);
+		}
+		return Drawn & ~Realized;
+	}
+
 	float WoodlandCanopy(uint16 TerrainWord)
 	{
 		const uint8 Type = static_cast<uint8>((TerrainWord >> 2) & 0x1fu);

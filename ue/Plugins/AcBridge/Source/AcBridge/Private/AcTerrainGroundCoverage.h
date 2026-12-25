@@ -2,6 +2,7 @@
 
 #include "Algo/Reverse.h"
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Math/Box2D.h"
 #include "Math/Vector2D.h"
 #include "Templates/SharedPointer.h"
@@ -12,9 +13,33 @@
 class FAcTerrainGroundCoverage final
 {
 public:
-	explicit FAcTerrainGroundCoverage(const TArray<FVector2D>& InTriangles)
+	using FPolygon = TArray<FVector2D, TInlineAllocator<16>>;
+
+	static constexpr double CellCm = 2400.0;
+	static constexpr double BlockCm = CellCm * 8;
+
+	/** InFloors: convex outlines that are not ground although the terrain under them is drawn, such as a
+	 *  building floor standing just above it (AcRaisedFloors). They may overlap. */
+	explicit FAcTerrainGroundCoverage(const TArray<FVector2D>& InTriangles, TConstArrayView<FPolygon> InFloors = {})
 		: Triangles(InTriangles)
+		, Floors(InFloors)
 	{
+		for (int32 Index = 0; Index < Floors.Num(); ++Index)
+		{
+			FPolygon& Floor = Floors[Index];
+			if (SignedArea(Floor) < 0)
+			{
+				Algo::Reverse(Floor);
+			}
+			const FBox2D Bounds(Floor.GetData(), Floor.Num());
+			for (int32 X = Cell(Bounds.Min.X); X <= Cell(Bounds.Max.X); ++X)
+			{
+				for (int32 Y = Cell(Bounds.Min.Y); Y <= Cell(Bounds.Max.Y); ++Y)
+				{
+					FloorBins[X * 8 + Y].Add(Index);
+				}
+			}
+		}
 		for (int32 Index = 0; Index + 2 < Triangles.Num(); Index += 3)
 		{
 			const FVector2D& A = Triangles[Index];
@@ -43,6 +68,24 @@ public:
 		}
 	}
 
+	/** An uncut block's triangles: two for each land cell. */
+	static TArray<FVector2D> WholeBlock()
+	{
+		TArray<FVector2D> Triangles;
+		Triangles.Reserve(8 * 8 * 6);
+		for (int32 X = 0; X < 8; ++X)
+		{
+			for (int32 Y = 0; Y < 8; ++Y)
+			{
+				const double Left = X * CellCm, Bottom = Y * CellCm;
+				const FVector2D LowerRight(Left + CellCm, Bottom), UpperLeft(Left, Bottom + CellCm);
+				Triangles.Append({FVector2D(Left, Bottom), LowerRight, UpperLeft,
+					LowerRight, FVector2D(Left + CellCm, Bottom + CellCm), UpperLeft});
+			}
+		}
+		return Triangles;
+	}
+
 	bool Contains(double Xcm, double Ycm) const
 	{
 		if (Xcm < 0 || Ycm < 0 || Xcm > BlockCm || Ycm > BlockCm)
@@ -50,6 +93,13 @@ public:
 			return false;
 		}
 		const FVector2D Point(Xcm, Ycm);
+		for (const int32 Index : FloorBins[Cell(Xcm) * 8 + Cell(Ycm)])
+		{
+			if (IsInside(Floors[Index], Point))
+			{
+				return false;
+			}
+		}
 		for (const int32 Index : Bins[Cell(Xcm) * 8 + Cell(Ycm)])
 		{
 			const FVector2D& A = Triangles[Index];
@@ -78,11 +128,6 @@ public:
 			Visit(Triangles[Index], Triangles[Index + 1], Triangles[Index + 2]);
 		}
 	}
-
-	using FPolygon = TArray<FVector2D, TInlineAllocator<16>>;
-
-	static constexpr double CellCm = 2400.0;
-	static constexpr double BlockCm = CellCm * 8;
 
 	// True when the ground covers this block's part of a plant's footprint disc (#3082): a root on the
 	// block is ground and no floor cut reaches under the radius, so a clump rooted beside a wall
@@ -162,6 +207,20 @@ public:
 		{
 			for (int32 Y = MinY; Y <= MaxY; ++Y)
 			{
+				for (const int32 Index : FloorBins[X * 8 + Y])
+				{
+					Clip(Floors[Index], Clipper, Piece);
+					if (SignedArea(Piece) > CoverToleranceCm2)
+					{
+						return false;
+					}
+				}
+			}
+		}
+		for (int32 X = MinX; X <= MaxX; ++X)
+		{
+			for (int32 Y = MinY; Y <= MaxY; ++Y)
+			{
 				for (const int32 Index : Bins[X * 8 + Y])
 				{
 					const FPolygon Triangle = {Triangles[Index], Triangles[Index + 1], Triangles[Index + 2]};
@@ -226,6 +285,19 @@ private:
 	// Area a polygon may miss and still count as covered: float seams in the cut, far below a stone.
 	static constexpr double CoverToleranceCm2 = .5;
 
+	static bool IsInside(const FPolygon& CounterClockwise, const FVector2D& Point)
+	{
+		for (int32 Index = 0, Previous = CounterClockwise.Num() - 1; Index < CounterClockwise.Num(); Previous = Index++)
+		{
+			const FVector2D& From = CounterClockwise[Previous];
+			if (FVector2D::CrossProduct(CounterClockwise[Index] - From, Point - From) < 0)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
 	static int32 Cell(double Coordinate)
 	{
 		return FMath::Clamp(FMath::FloorToInt(Coordinate / CellCm), 0, 7);
@@ -233,6 +305,8 @@ private:
 
 	TArray<FVector2D> Triangles;
 	TArray<int32> Bins[64];
+	TArray<FPolygon> Floors; // counter-clockwise
+	TArray<int32> FloorBins[64];
 	// Land cells the ground covers whole (no floor cut), where a footprint needs no clipping.
 	bool WholeBins[64] = {};
 };

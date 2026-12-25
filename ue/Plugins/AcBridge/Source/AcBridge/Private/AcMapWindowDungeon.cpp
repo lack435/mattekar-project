@@ -187,7 +187,11 @@ void UAcMapWindow::ShowDungeonView(bool bShow)
 
 void UAcMapWindow::HandleMapTabSelected(int32 TabIndex)
 {
-	const bool bDungeon = TabIndex == GDungeonTab;
+	ShowMapTab(TabIndex == GDungeonTab);
+}
+
+void UAcMapWindow::ShowMapTab(bool bDungeon)
+{
 	if (bDungeon != bShowingDungeon)
 	{
 		ShowDungeonView(bDungeon);

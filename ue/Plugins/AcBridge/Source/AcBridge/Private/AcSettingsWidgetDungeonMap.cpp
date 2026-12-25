@@ -23,6 +23,7 @@ void UAcSettingsWidget::AddDungeonMapRevealAllRow()
 		NSLOCTEXT("MattekarSettings", "DungeonMapRevealAllDescription",
 			"Dungeon maps show every room. Off, they show only where you have been."),
 		DungeonMapRevealAllCheckBox), FMargin(0.0f, 8.0f));
+	AddSearchWords(NSLOCTEXT("MattekarSettings", "DungeonMapRevealAllSearchWords", "minimap automap fog of war explore"));
 	if (DungeonMapRevealAllCheckBox)
 	{
 		DungeonMapRevealAllCheckBox->OnCheckStateChanged.AddUniqueDynamic(this,
@@ -37,6 +38,7 @@ void UAcSettingsWidget::AddRotateCompassRow()
 		NSLOCTEXT("MattekarSettings", "RotateCompassWithCharacterDescription",
 			"The radar turns so the way you face is up. Off, north stays up."),
 		RotateCompassCheckBox), FMargin(0.0f, 8.0f));
+	AddSearchWords(NSLOCTEXT("MattekarSettings", "RotateCompassSearchWords", "minimap radar north heading"));
 	if (RotateCompassCheckBox)
 	{
 		RotateCompassCheckBox->OnCheckStateChanged.AddUniqueDynamic(this, &UAcSettingsWidget::HandleRotateCompassChanged);
@@ -64,6 +66,9 @@ void UAcSettingsWidget::AddCompassTerrainRows()
 		NSLOCTEXT("MattekarSettings", "CompassImpassableTerrain", "Compass Impassable Terrain"),
 		CompassImpassableDescription(), CompassImpassableCheckBox);
 	AddVertical(SettingsRows, CompassImpassableRow, FMargin(0.0f, 8.0f));
+	AddUnavailableRow(TEXT("CompassImpassableUnavailable"),
+		NSLOCTEXT("MattekarSettings", "CompassImpassableTerrain", "Compass Impassable Terrain"),
+		CompassImpassableDescription(), AcSettingsWidgetPrivate::AcuiOnlyText(), CompassImpassableRow);
 	if (CompassImpassableCheckBox)
 	{
 		CompassImpassableCheckBox->OnCheckStateChanged.AddUniqueDynamic(this, &UAcSettingsWidget::HandleCompassImpassableChanged);
@@ -72,6 +77,9 @@ void UAcSettingsWidget::AddCompassTerrainRows()
 		NSLOCTEXT("MattekarSettings", "CompassContourLines", "Compass Contour Lines"),
 		CompassContourDescription(), CompassContourCheckBox);
 	AddVertical(SettingsRows, CompassContourRow, FMargin(0.0f, 8.0f));
+	AddUnavailableRow(TEXT("CompassContourUnavailable"),
+		NSLOCTEXT("MattekarSettings", "CompassContourLines", "Compass Contour Lines"),
+		CompassContourDescription(), AcSettingsWidgetPrivate::AcuiOnlyText(), CompassContourRow);
 	if (CompassContourCheckBox)
 	{
 		CompassContourCheckBox->OnCheckStateChanged.AddUniqueDynamic(this, &UAcSettingsWidget::HandleCompassContourChanged);
@@ -101,6 +109,7 @@ void UAcSettingsWidget::AddEnableFindTargetRow()
 		NSLOCTEXT("MattekarSettings", "EnableFindTargetDescription",
 			"Watch for the names on your Find Target list and mark them on the radar. Bind its key in Controls."),
 		EnableFindTargetCheckBox), FMargin(0.0f, 8.0f));
+	AddSearchWords(NSLOCTEXT("MattekarSettings", "EnableFindTargetSearchWords", "track search radar"));
 	if (EnableFindTargetCheckBox)
 	{
 		EnableFindTargetCheckBox->OnCheckStateChanged.AddUniqueDynamic(this, &UAcSettingsWidget::HandleEnableFindTargetChanged);

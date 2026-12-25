@@ -235,6 +235,7 @@ bool FAcChatHistoryTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("and there is none yet"), !FPaths::FileExists(Path) && Domain.GetChatHistory().GetLines().IsEmpty());
 		Domain.RecordSentChat(TEXT("hello"));
 		Domain.RecordSentChat(TEXT("/e waves"));
+		Domain.FinishChatHistorySave(/*bWait=*/true);
 		FString Saved;
 		TestTrue(TEXT("each sent line is saved"), FFileHelper::LoadFileToString(Saved, *Path) &&
 			FAcChatHistory::Parse(Saved, Parsed, Error) && Parsed == TArray<FString>({TEXT("hello"), TEXT("/e waves")}));
@@ -251,6 +252,7 @@ bool FAcChatHistoryTest::RunTest(const FString& Parameters)
 			FAcChatHistory::Parse(Saved, Parsed, Error) && Parsed.Num() == 2);
 		Fixture.Manager->SetLayoutSessionReadOnly(false);
 		Domain.RecordSentChat(TEXT("after"));
+		Domain.FinishChatHistorySave(/*bWait=*/true);
 		TestTrue(TEXT("the next saved line leaves the unsaved ones out of the file"), FFileHelper::LoadFileToString(Saved, *Path) &&
 			FAcChatHistory::Parse(Saved, Parsed, Error) && Parsed == TArray<FString>({TEXT("hello"), TEXT("/e waves"), TEXT("after")}));
 		TestEqual(TEXT("and out of the recall"), Domain.GetChatHistory().GetLines(), Parsed);

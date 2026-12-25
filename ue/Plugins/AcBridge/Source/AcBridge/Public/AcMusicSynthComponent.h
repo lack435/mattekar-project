@@ -6,6 +6,7 @@
 #include "AcMusicSynthComponent.generated.h"
 
 struct FAcMusicSharedState;
+struct FAcMusicStreamStats;
 
 UCLASS(Transient)
 class ACBRIDGE_API UAcMusicSynthComponent final : public USynthComponent
@@ -16,6 +17,7 @@ public:
 	UAcMusicSynthComponent(const FObjectInitializer& ObjectInitializer);
 	void SetParameters(const FAcMusicParameters& Parameters);
 	FAcMusicDiagnostics GetDiagnostics() const;
+	FAcMusicStreamStats GetStreamStats() const;
 
 private:
 	void OnRegister() override;

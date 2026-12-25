@@ -1133,13 +1133,9 @@ FAcUiRichTooltipContent AcHoverCardBuilder::BuildItemCard(const AcItemExamineLin
 	Card->HeldItemId = Item.Iid;
 	Card->AvailableRoom = Status.AvailableRoom;
 	const bool bResidentValue = (Item.MetadataFlags & AC_INVENTORY_META_BURDEN_VALUE) != 0;
-	if (Detail != nullptr && AcHoverCardFacts::IsStatPresent(*Detail, EAcComparableStat::ItemValue))
+	if (const TOptional<int32> Value = AcItemExamineLines::CurrentValue(Context))
 	{
-		Card->ValueText = FText::AsNumber(Detail->Value);
-	}
-	else if (bResidentValue)
-	{
-		Card->ValueText = FText::AsNumber(Item.BaseValue);
+		Card->ValueText = FText::AsNumber(Value.GetValue());
 	}
 	if (Detail != nullptr && AcHoverCardFacts::IsStatPresent(*Detail, EAcComparableStat::Encumbrance))
 	{

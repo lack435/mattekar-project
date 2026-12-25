@@ -131,6 +131,29 @@ public:
 	 */
 	void SetLabelRoom(const FMargin& Room);
 
+	/**
+	 * #9476: the word label's size in place of the surface's (a screen's one large primary action); 0 puts it back.
+	 * It follows Text Scale and still shrinks to fit. C++ only.
+	 */
+	void SetLabelSize(int32 InLabelSize);
+
+	/**
+	 * #9476: a screen's one primary action, lit from within: a bright gold plate with a soft inner light, a slow glow
+	 * around it (held still with bStill, for reduced motion) and its own hover and press. Only a Primary button under
+	 * the Mattekar theme in normal contrast draws it; elsewhere the button keeps its role's look. C++ only.
+	 */
+	void SetLuminous(bool bInLuminous, bool bStill);
+	bool IsLuminous() const { return bLuminous; }
+
+	/** #9476: a plateless word button's label is muted at rest and lifts to body text under the pointer. C++ only. */
+	void SetQuietLabel(bool bInQuietLabel);
+
+	/**
+	 * #9476: how much of the plate's outline shows, 0 to 1. Slate draws an outline at full strength whatever the
+	 * opacity of the widget, so a screen that fades in fades them with it. C++ only.
+	 */
+	void SetEdgeShare(float Share);
+
 	/** The button is shown as on (SetToggled), whatever its role paints. */
 	UFUNCTION(BlueprintPure, Category = "Mattekar|Kit|Button")
 	bool IsToggled() const { return bToggled; }
@@ -160,6 +183,12 @@ public:
 	void SetShellFocusable(bool bInShellFocusable, AcTextStyle::EAcTextSurface Surface);
 
 	bool IsShellFocusable() const { return bShellFocusable; }
+
+	/**
+	 * The button takes the keyboard, with an edge, only while a gamepad may play (ac.Gamepad): for a button on a shell that
+	 * the keyboard reaches another way (a confirmation's Enter and Escape). C++ only.
+	 */
+	void SetPadFocusable(bool bInPadFocusable);
 
 	/** The text surface a shell-focusable button's label is set on (Shell unless SetShellFocusable chose one). */
 	AcTextStyle::EAcTextSurface GetShellSurface() const { return ShellSurface; }
@@ -262,6 +291,7 @@ private:
 	 */
 	UPROPERTY()
 	bool bShellFocusable = false;
+	bool bPadFocusable = false;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> LabelText = nullptr;
@@ -300,6 +330,15 @@ private:
 	bool bSkinDrawn = false;
 	/** SetLabelRoom's room, kept through ApplyTheme; unset, the theme's default slot padding. */
 	TOptional<FMargin> LabelRoom;
+	/** SetLabelSize's size; 0, the surface's. */
+	int32 LabelSize = 0;
+	/** SetLuminous, and its glow held still. */
+	bool bLuminous = false;
+	bool bLuminousStill = false;
+	/** SetQuietLabel. */
+	bool bQuietLabel = false;
+	/** SetEdgeShare. */
+	float EdgeShare = 1.0f;
 	/** The tooltip's own words (SetTooltip); empty, the accessible label. */
 	FText TooltipText;
 	/** The tooltip fits its words (SetTooltip). */

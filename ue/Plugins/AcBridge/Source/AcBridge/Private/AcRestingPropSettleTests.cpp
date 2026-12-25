@@ -320,6 +320,13 @@ bool FAcRestingPropSettleTest::RunTest(const FString& Parameters)
 							BookOverlay->Parts[0]->GetRelativeLocation().Equals(MountLocation, 0.1));
 						// Expire the retry window, then hide/restore the table.
 						BookOverlay->SupportRetrySeconds = 0.0f;
+						// An origin rebase moves all alike: no prop looks for its table again (#9476).
+						const FVector OriginShift(1000.0, 0.0, 0.0);
+						BookMesh->GetOwner()->ApplyWorldOffset(OriginShift, false);
+						BookOverlay->Present(0.25f, true, false);
+						TestTrue(TEXT("Moving the world's origin keeps the settled tableware as it is"),
+							BookOverlay->SupportRetrySeconds <= 0.0f);
+						BookMesh->GetOwner()->ApplyWorldOffset(-OriginShift, false);
 						BookSettle->SettleUntilSeconds = -1.0;
 						TableOverlay->Present(0.25f, false, false);
 						TestFalse(TEXT("Removing the Remastered table clears HasSettledSupport"),

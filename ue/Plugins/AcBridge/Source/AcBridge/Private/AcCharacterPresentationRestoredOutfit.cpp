@@ -83,9 +83,14 @@ bool UAcCharacterPresentationDomain::ApplyRestoredOutfitComposition(USkeletalMes
 		Component.UnHideBoneByName(Component.GetBoneName(Bone));
 	}
 	AcDomainProfile::FStep Step(TEXT("outfit compose"));
-	bool bComplete = ApplyRuntimeTextureOverrides(&Component, Outfit.Slots, Remaps);
+	bool bComplete = true;
+	{
+		AcDomainProfile::FStep OverrideStep(TEXT("texture overrides"));
+		bComplete = ApplyRuntimeTextureOverrides(&Component, Outfit.Slots, Remaps);
+	}
 	if (ShiftIdx != nullptr)
 	{
+		AcDomainProfile::FStep ShiftStep(TEXT("palette shifts"));
 		// A shift recolors the slots its part draws with -- the same part scope the Classic rig
 		// uses, over the outfit's own slots (base and swapped pieces alike).
 		for (const int32 Idx : *ShiftIdx)
@@ -107,7 +112,7 @@ bool UAcCharacterPresentationDomain::ApplyRestoredOutfitComposition(USkeletalMes
 				const FAcRuntimeSkeletalMaterialSlot& Slot = Outfit.Slots[SlotIndex];
 				const uint32 Target = Remaps.FindTarget(Slot.PartIndex, Slot.Binding.TextureSourceId);
 				if (UMaterialInstanceDynamic* MID = ResolveRuntimeShiftMID(
-						Slot, Outfit.IndexMaps, Target, Palette, PaletteHash))
+						Slot, Outfit.IndexMaps, Target, Palette, PaletteHash, Component))
 				{
 					Component.SetMaterial(SlotIndex, MID);
 				}

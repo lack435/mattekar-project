@@ -59,6 +59,10 @@ internal static partial class Program
         {
             return await RenderSetupScreens(args[1]);
         }
+        if (args.Length == 3 && args[0] == HoldInstallLock)
+        {
+            return HoldLockLikeAGame(args[1], withWindow: args[2] == "window");
+        }
         if (args.Length >= 1 && args[0] == "throttling-probe")
         {
             return await ThrottlingProbeAsync();
@@ -263,6 +267,12 @@ internal static partial class Program
             ("mods list survives an unreadable folder", ModsListSurvivesUnreadableFolder),
             ("unreadable update settings are not overwritten", UnreadableUpdateSettingsAreNotOverwritten),
             ("an elevated run warns, a watched run asks", ElevationWarningFollowsTheRun),
+            ("setup waits for a closed game that is still exiting", SetupWaitsForAClosingGameAsync),
+            ("setup goes on after a forced close", SetupGoesOnAfterAForcedCloseAsync),
+            ("a forced close never ends another program or an open game", ForcedCloseEndsOnlyTheLeftoverGameAsync),
+            ("setup says at once when a game is open", SetupSaysWhenAGameIsOpenAsync),
+            ("setup gives up on a game that never finishes closing", SetupGivesUpOnAGameThatStaysAsync),
+            ("cancel works while setup waits for a game", CancelWorksWhileWaitingForAGameAsync),
         ];
 
         int failures = 0;

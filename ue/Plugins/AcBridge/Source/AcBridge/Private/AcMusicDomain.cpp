@@ -7,6 +7,7 @@
 #include "AcLegacyViewDomain.h"
 #include "AcLobbyDomain.h"
 #include "AcFrameContext.h"
+#include "AcMusicStream.h"
 #include "AcMusicSynthComponent.h"
 #include "AcMusicInteriorTable.h"
 #include "AcMusicNamedRegionTable.h"
@@ -16,6 +17,7 @@
 #include "AcMusicWorldState.h"
 #include "AcMusicTownContext.h"
 #include "AcPreWorldModel.h"
+#include "AcTeleportGate.h"
 #include "AcUiModel.h"
 #include "AcUiWindowManager.h"
 #include "AcWorldStreamer.h"
@@ -395,7 +397,8 @@ void UAcMusicDomain::TickDomain(const FAcFrameContextV2& Context, float DeltaSec
 	const UAcPreWorldModel* PreWorld = Subsystem ? Subsystem->GetPreWorldModel() : nullptr;
 	const EAcPreWorldPresentationMode PreWorldMode = PreWorld && PreWorld->IsValid() && !PreWorld->IsStale()
 		? PreWorld->GetMode() : EAcPreWorldPresentationMode::Disconnected;
-	const bool bAtSelect = bGameWorld && !Context.bInWorld && (IsLobbyScreenUp()
+	const UAcTeleportGate* Gate = Subsystem ? Subsystem->GetTeleportGate() : nullptr;
+	const bool bAtSelect = bGameWorld && !Context.bInWorld && (IsLobbyScreenUp() || (Gate && Gate->HasLeftWorld())
 		|| PreWorldMode == EAcPreWorldPresentationMode::CharacterList
 		|| PreWorldMode == EAcPreWorldPresentationMode::Creating || PreWorldMode == EAcPreWorldPresentationMode::Entering);
 	if (!bGameWorld || !(Context.bInWorld || bAtSelect) || !bEnabled || !UiModel)
@@ -640,6 +643,7 @@ void UAcMusicDomain::ResetLabControls()
 FString UAcMusicDomain::DescribeState() const
 {
 	const FAcMusicDiagnostics Diagnostics = Synth ? Synth->GetDiagnostics() : FAcMusicDiagnostics{};
+	const FAcMusicStreamStats StreamStats = Synth ? Synth->GetStreamStats() : FAcMusicStreamStats{};
 	return FString::Printf(TEXT("active=%d source=%d biome=%d danger=%.3f creatures=%d creature=%d instrument=%d melody=%d music_volume=%.2f frames=%llu bar=%llu peak=%.5f voices=%d dark=%d presentation_gain=%.2f phrase=%d phrase_bar=%d remaining=%d ambient=%d creature_voices=%d danger_voices=%d instrument_voices=%d recording=%d acoustic=%d samples=%d sample_voices=%d town=%.3f town_auto=%.3f"),
 		Parameters.bActive ? 1 : 0, Synth ? 1 : 0, static_cast<int32>(Diagnostics.Biome),
 		SmoothedDanger, NearbyCreatures, static_cast<int32>(Parameters.Creature),
@@ -663,6 +667,9 @@ FString UAcMusicDomain::DescribeState() const
 				? FMath::Clamp(CVarMusicNamedRegion.GetValueOnGameThread(), 0, AcMusicNamedRegionCount - 1)
 				: static_cast<int32>(Parameters.NamedRegion),
 			static_cast<int32>(Parameters.NamedRegion), Diagnostics.RootMidi, static_cast<int32>(Diagnostics.DangerDrive))
+		+ FString::Printf(TEXT(" late_streams=%llu stream_blocks=%u stream_failed=%u stream_slowest_s=%.3f stream_margin_s=%.2f"),
+			Diagnostics.LateStreams, StreamStats.Blocks, StreamStats.FailedReads, StreamStats.SlowestReadSeconds,
+			StreamStats.Blocks > 0 ? StreamStats.TightestMarginSeconds : 0.0f)
 		// The recording path stays last: it may contain spaces.
 		+ FString::Printf(TEXT(" theme=%d saving=%d record_limit=%.0f last_recording=%s"), Diagnostics.Theme,
 			bSavingRecording ? 1 : 0,

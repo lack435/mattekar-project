@@ -55,7 +55,13 @@ TSR/DLSS/FSR and tonemap), so wide low-alpha sheets sweeping across the sky neve
 temporal upscaler history for clouds behind them (#8959). Rain, snow and ash spawn as
 one infinite-duration loop (LoopBehavior Once + Infinite duration), which the engine runs
 as one coalesced GPU spawn info -- a finite looping duration overflows the eight-slot
-stateless limit when the field resets during fast travel. Dust uses two-second loops to
+stateless limit when the field resets during fast travel. Every start of a layer takes a new Niagara
+instance (`StartPrecipitationLayer`): a stopped one keeps its spawn, and the next start would add
+another beside it (#9502). The amount that falls is the `SpawnRate` in the generator's `Specs`
+table; splashes, wetness and sound follow the weather's intensity, not the particle count. A snow
+rate change needs the inverse change to `SceneSnowCrowding`, or character select's snowfall
+changes too. That holds its visible flakes to within a few percent, not exactly, because each flake
+fades over a fixed band of density. Dust uses two-second loops to
 refresh wind-bound spawn rates; its five-second maximum lifetime keeps live generations
 below that limit.
 

@@ -164,3 +164,27 @@ void UMattekarMapSubsystem::EnsurePoiFeatures(int32 Level) const
 		Buckets.FindOrAdd(Y * TileCount + X).Add(Index);
 	}
 }
+
+FString UMattekarMapSubsystem::FindTownName(double EastWest, double NorthSouth) const
+{
+	// The music's settlement reach (AcMusicTownContext.cpp): past 420 m from the middle it is countryside.
+	constexpr double MetresPerCoordinate = 240.0;
+	double Nearest = 420.0 / MetresPerCoordinate;
+	FString Name;
+	for (const FAcMapPoiRecord& Record : PoiStore.GetEffectiveRecords())
+	{
+		if (Record.Origin != EAcMapPoiOrigin::Canonical ||
+			(Record.Category != TEXT("city") && Record.Category != TEXT("outpost")))
+		{
+			continue;
+		}
+		const double Distance = FVector2D::Distance(FVector2D(Record.EastWest, Record.NorthSouth),
+			FVector2D(EastWest, NorthSouth));
+		if (Distance <= Nearest)
+		{
+			Nearest = Distance;
+			Name = Record.Name;
+		}
+	}
+	return Name;
+}

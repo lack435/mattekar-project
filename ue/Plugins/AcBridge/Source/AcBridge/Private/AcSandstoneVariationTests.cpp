@@ -1,4 +1,5 @@
 #if WITH_DEV_AUTOMATION_TESTS
+#include "AcPrimitiveDataSlots.h"
 #include "AcSandstoneVariation.h"
 #include "Components/StaticMeshComponent.h"
 #include "Misc/AutomationTest.h"
@@ -39,7 +40,7 @@ bool FAcSandstoneVariationTest::RunTest(const FString&)
 	const TArray<float>& Data = Component->GetCustomPrimitiveData().Data;
 	TestEqual(TEXT("native primitive value retained"), Data[0], .25f);
 	TestEqual(TEXT("neighbouring primitive value retained"), Data[6], .75f);
-	TestEqual(TEXT("static placement binds the native placement's seed"), Data[7], 46744.f);
+	TestEqual(TEXT("static placement binds the native placement's seed"), Data[AcPrimitiveDataSlots::SandstoneSeed], 46744.f);
 	TestFalse(TEXT("unrelated gray cave rock excluded"), AcSandstoneVariation::IsSupported(0x020005C9));
 	return true;
 }

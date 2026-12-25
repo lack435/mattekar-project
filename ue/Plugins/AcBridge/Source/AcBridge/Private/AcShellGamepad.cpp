@@ -1,0 +1,529 @@
+// The gamepad's layer over the shells (#9506): AcShellGamepad.h.
+
+#include "AcShellGamepad.h"
+
+#include "AcBridgeInput.h"
+#include "AcBridgeSubsystem.h"
+#include "AcGamepadControls.h"
+#include "AcGamepadStops.h"
+#include "AcUiFocusPolicy.h"
+#include "AcUiZBands.h"
+#include "Kit/AcOnScreenKeyboard.h"
+#include "Kit/AcUiDropdown.h"
+#include "Kit/AcUiScrollIntoView.h"
+#include "Kit/SAcGamepadHintBar.h"
+#include "MattekarSettingsSubsystem.h"
+
+#include "Blueprint/UserWidget.h"
+#include "Engine/GameInstance.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/SViewport.h"
+
+static TArray<IAcGamepadShell*> GGamepadShells;
+static bool bGPadLeads = false;
+static FVector2D GFigureStick{FVector2D::ZeroVector};
+/** The layer that keeps the two above: with several play sessions in one editor, the one played. */
+static const FAcShellGamepad* GActiveLayer = nullptr;
+
+/** A stick silent this long is at rest: a pad pulled out mid-push says nothing more. */
+static constexpr float StickSilenceSeconds = 0.25f;
+
+void AcShellGamepad::Register(IAcGamepadShell& Shell)
+{
+	Unregister(Shell);
+	GGamepadShells.Add(&Shell);
+}
+
+void AcShellGamepad::Unregister(IAcGamepadShell& Shell)
+{
+	GGamepadShells.Remove(&Shell);
+}
+
+bool AcShellGamepad::IsLeading()
+{
+	return bGPadLeads && AcGamepad::IsEnabled();
+}
+
+FVector2D AcShellGamepad::GetFigureStick()
+{
+	return IsLeading() ? GFigureStick : FVector2D::ZeroVector;
+}
+
+bool AcShellGamepad::IsPadKey(const FKey& Key)
+{
+	return Key.IsGamepadKey() && AcGamepad::IsEnabled();
+}
+
+FIntPoint AcShellGamepad::FindDirection(const FKey& Key)
+{
+	return Key == EKeys::Gamepad_DPad_Left ? FIntPoint(-1, 0) : Key == EKeys::Gamepad_DPad_Right ? FIntPoint(1, 0)
+		: Key == EKeys::Gamepad_DPad_Up ? FIntPoint(0, -1) : Key == EKeys::Gamepad_DPad_Down ? FIntPoint(0, 1)
+		: FIntPoint::ZeroValue;
+}
+
+bool AcShellGamepad::IsUnder(const TSharedPtr<SWidget>& Widget, const SWidget& Root)
+{
+	for (TSharedPtr<SWidget> Each = Widget; Each; Each = Each->GetParentWidget())
+	{
+		if (Each.Get() == &Root)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+TSharedPtr<SWidget> AcShellGamepad::FindBeside(SWidget& Root, const TSharedRef<SWidget>& Held, const FIntPoint& Direction)
+{
+	static const FName ScrollBoxType(TEXT("SScrollBox"));
+	static const FName UserWidgetType(TEXT("SObjectWidget"));
+	TArray<FArrangedWidget> Controls;
+	// Held stays among them while it is off, a request in flight.
+	AcGamepadStops::Gather(Root, [](const SWidget& Widget)
+	{
+		return Widget.SupportsKeyboardFocus() && Widget.GetType() != ScrollBoxType && Widget.GetType() != UserWidgetType;
+	}, [](const SWidget&) { return true; }, &*Held, Controls);
+	const FArrangedWidget* const HeldPlace = Controls.FindByPredicate(
+		[&Held](const FArrangedWidget& Each) { return Each.Widget == Held; });
+	const FArrangedWidget* const Beside = HeldPlace
+		? AcGamepadStops::FindBeside(Controls, AcGamepadStops::FindRect(HeldPlace->Geometry), Held, Direction) : nullptr;
+	return Beside ? Beside->Widget.ToSharedPtr() : nullptr;
+}
+
+void AcShellGamepad::PressInOpenList(FSlateApplication& Slate, const FKey& Key, bool bRepeat)
+{
+	// Its list takes Enter, not a pad's A, and B only shuts it.
+	if (Key == EKeys::Gamepad_FaceButton_Bottom)
+	{
+		const TSharedPtr<SWidget> Focused = Slate.GetKeyboardFocusedWidget();
+		if (Focused && !bRepeat)
+		{
+			Focused->OnKeyDown(Focused->GetCachedGeometry(),
+				FKeyEvent(EKeys::Enter, FModifierKeysState(), Slate.GetUserIndexForKeyboard(), false, 0, 0));
+		}
+	}
+	else if (Key == EKeys::Gamepad_FaceButton_Right)
+	{
+		Slate.DismissAllMenus();
+	}
+	else if (const int32 Rows = FindDirection(Key).Y; Rows != 0)
+	{
+		UAcUiDropdown::MoveInOpenList(Rows);
+	}
+}
+
+void AcShellGamepad::FocusWidget(const TSharedRef<SWidget>& Widget)
+{
+	FSlateApplication& Slate = FSlateApplication::Get();
+	Slate.SetUserFocus(Slate.GetUserIndexForKeyboard(), Widget, EFocusCause::Navigation);
+	if (const TSharedPtr<SScrollBox> Scroll = AcUiScrollIntoView::FindScrollBox(Widget))
+	{
+		AcUiScrollIntoView::BringIntoView(*Scroll, Widget);
+		AcUiScrollIntoView::ClampToEnd(*Scroll);
+	}
+}
+
+FKey FAcStickDirection::Update(const FVector2D& Stick, float DeltaSeconds, bool& bOutRepeat)
+{
+	static constexpr double Engage = 0.55;
+	static constexpr double Release = 0.4;
+	bOutRepeat = false;
+	const bool bAcross = FMath::Abs(Stick.X) > FMath::Abs(Stick.Y);
+	const double Push = bAcross ? Stick.X : Stick.Y;
+	const FKey Way = bAcross ? (Push > 0.0 ? EKeys::Gamepad_DPad_Right : EKeys::Gamepad_DPad_Left)
+		: (Push > 0.0 ? EKeys::Gamepad_DPad_Up : EKeys::Gamepad_DPad_Down);
+	if (FMath::Abs(Push) < (Held.IsValid() ? Release : Engage))
+	{
+		Held = FKey();
+		return FKey();
+	}
+	if (Way != Held)
+	{
+		// Rolling round to another way takes a push as firm as the first.
+		if (FMath::Abs(Push) < Engage)
+		{
+			return FKey();
+		}
+		Held = Way;
+		Repeat.Start();
+		return Way;
+	}
+	bOutRepeat = Repeat.Advance(DeltaSeconds);
+	return bOutRepeat ? Way : FKey();
+}
+
+FAcShellGamepad::FAcShellGamepad(UMattekarSettingsSubsystem* InOwner)
+	: Owner(InOwner)
+{
+}
+
+FAcShellGamepad::~FAcShellGamepad()
+{
+	if (GActiveLayer == this)
+	{
+		GActiveLayer = nullptr;
+		bGPadLeads = false;
+		GFigureStick = FVector2D::ZeroVector;
+		AcOnScreenKeyboard::Close();
+		AcGamepadControls::Close();
+	}
+	if (HintBar)
+	{
+		HintBar->Remove();
+	}
+}
+
+static UAcBridgeInput* FindShellInput(const UMattekarSettingsSubsystem* Owner)
+{
+	const UWorld* World = Owner ? Owner->GetWorld() : nullptr;
+	const UAcBridgeSubsystem* Bridge = World ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
+	return Bridge ? Bridge->GetInputSource() : nullptr;
+}
+
+EAcInputDevice FAcShellGamepad::GetDevice() const
+{
+	const UAcBridgeInput* Input = FindShellInput(Owner.Get());
+	return Input ? Input->GetLastInputDevice() : EAcInputDevice::MouseKeyboard;
+}
+
+float FAcShellGamepad::GetStickDeadZone() const
+{
+	const UAcBridgeInput* Input = FindShellInput(Owner.Get());
+	return Input ? Input->GetGamepadSettings().StickDeadZone : FAcGamepadSettings::DefaultStickDeadZone;
+}
+
+bool FAcShellGamepad::MayTakeFocus() const
+{
+	return Owner.IsValid() && AcUiFocusPolicy::IsFocusInGameOrNowhere(*Owner);
+}
+
+bool FAcShellGamepad::HoldsKeyboard(FSlateApplication& Slate) const
+{
+	const UGameInstance* Game = Owner.IsValid() ? Owner->GetGameInstance() : nullptr;
+	const UGameViewportClient* Viewport = Game ? Game->GetGameViewportClient() : nullptr;
+	const TSharedPtr<SViewport> Root = Viewport ? Viewport->GetGameViewportWidget() : nullptr;
+	return Root && AcShellGamepad::IsUnder(Slate.GetKeyboardFocusedWidget(), *Root);
+}
+
+IAcGamepadShell* FAcShellGamepad::FindShell() const
+{
+	const UGameInstance* Game = Owner.IsValid() ? Owner->GetGameInstance() : nullptr;
+	IAcGamepadShell* Found = nullptr;
+	for (int32 Index = GGamepadShells.Num() - 1; Index >= 0; --Index)
+	{
+		IAcGamepadShell* Shell = GGamepadShells[Index];
+		const UUserWidget& Widget = Shell->GetShellWidget();
+		if ((Game && Widget.GetGameInstance() != Game) || !Widget.GetCachedWidget() || !Widget.IsVisible())
+		{
+			continue;
+		}
+		if (Shell->IsOverOtherShells())
+		{
+			return Shell;
+		}
+		Found = Found ? Found : Shell;
+	}
+	return Found;
+}
+
+void FAcShellGamepad::NoteFocusChanging(EFocusCause Cause)
+{
+	bFocusFromPointer = Cause == EFocusCause::Mouse;
+}
+
+bool FAcShellGamepad::FocusLast(FSlateApplication& Slate, const SWidget& Root)
+{
+	while (!LastFocuses.IsEmpty())
+	{
+		const TSharedPtr<SWidget> Last = LastFocuses.Pop().Pin();
+		if (Last && AcGamepadStops::IsShownUnder(Last, Root) && AcGamepadStops::IsEnabledUnder(Last, Root))
+		{
+			Slate.SetUserFocus(Slate.GetUserIndexForKeyboard(), Last, EFocusCause::Navigation);
+			if (Slate.GetKeyboardFocusedWidget() == Last)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+bool FAcShellGamepad::RevealFocus(FSlateApplication& Slate, IAcGamepadShell& Shell)
+{
+	const TSharedPtr<SWidget> Focused = Slate.GetKeyboardFocusedWidget();
+	const TSharedPtr<SWidget> Root = Shell.GetShellWidget().GetCachedWidget();
+	if (!Root || !MayTakeFocus())
+	{
+		return false;
+	}
+	// The shell itself holding the keyboard shows nowhere.
+	if (Focused != Root && AcShellGamepad::IsUnder(Focused, *Root) && AcGamepadStops::IsShownUnder(Focused, *Root))
+	{
+		if (!bFocusFromPointer || AcUiFocusPolicy::IsTextEntryWidget(*Focused))
+		{
+			return false;
+		}
+		// Slate leaves a control that already has the focus alone, whatever the new cause.
+		const uint32 User = Slate.GetUserIndexForKeyboard();
+		Slate.ClearUserFocus(User, EFocusCause::SetDirectly);
+		Slate.SetUserFocus(User, Focused, EFocusCause::Navigation);
+		return true;
+	}
+	if (!FocusLast(Slate, *Root))
+	{
+		Shell.RestoreGamepadFocus();
+	}
+	return Slate.GetKeyboardFocusedWidget() != Focused;
+}
+
+void FAcShellGamepad::KeepFocus(FSlateApplication& Slate, IAcGamepadShell& Shell, float DeltaSeconds)
+{
+	/** A control off for a moment (a request in flight) keeps the focus it will want back. */
+	static constexpr float DisabledSeconds = 0.6f;
+	static constexpr int32 KeptFocuses = 6;
+	const TSharedPtr<SWidget> Root = Shell.GetShellWidget().GetCachedWidget();
+	if (!Root || Slate.AnyMenusVisible() || Slate.IsDragDropping() || RevealFocus(Slate, Shell))
+	{
+		SecondsDisabled = 0.0f;
+		return;
+	}
+	const TSharedPtr<SWidget> Focused = Slate.GetKeyboardFocusedWidget();
+	if (Focused == Root || !AcShellGamepad::IsUnder(Focused, *Root))
+	{
+		return;
+	}
+	if (AcGamepadStops::IsEnabledUnder(Focused, *Root))
+	{
+		SecondsDisabled = 0.0f;
+		if (LastFocuses.IsEmpty() || LastFocuses.Last() != Focused)
+		{
+			LastFocuses.RemoveAll([&Focused](const TWeakPtr<SWidget>& Each) { return !Each.IsValid() || Each == Focused; });
+			LastFocuses.Add(Focused);
+			if (LastFocuses.Num() > KeptFocuses)
+			{
+				LastFocuses.RemoveAt(0);
+			}
+		}
+		return;
+	}
+	SecondsDisabled += DeltaSeconds;
+	if (SecondsDisabled > DisabledSeconds && MayTakeFocus())
+	{
+		SecondsDisabled = 0.0f;
+		if (!FocusLast(Slate, *Root))
+		{
+			Slate.ClearUserFocus(Slate.GetUserIndexForKeyboard(), EFocusCause::SetDirectly);
+			Shell.RestoreGamepadFocus();
+		}
+	}
+}
+
+void FAcShellGamepad::ShowHints(IAcGamepadShell* Shell)
+{
+	const UGameInstance* Game = Owner.IsValid() ? Owner->GetGameInstance() : nullptr;
+	UGameViewportClient* Viewport = Game ? Game->GetGameViewportClient() : nullptr;
+	const bool bShow = Shell && Viewport && bGPadLeads && !AcOnScreenKeyboard::IsOpen() && !AcGamepadControls::IsOpen();
+	if (!bShow)
+	{
+		if (HintBar)
+		{
+			HintBar->Remove();
+		}
+		return;
+	}
+	if (!HintBar)
+	{
+		HintBar = SNew(SAcGamepadHintBar);
+	}
+	HintBar->Show(*Viewport, Shell->GetGamepadHints());
+}
+
+void FAcShellGamepad::Tick(const float DeltaSeconds, FSlateApplication& Slate, TSharedRef<ICursor>)
+{
+	if (!AcGamepad::IsEnabled())
+	{
+		AcGamepadControls::Close();
+		if (bGPadLeads || AcOnScreenKeyboard::IsOpen())
+		{
+			AcOnScreenKeyboard::Close();
+			ShowHints(nullptr);
+		}
+		bGPadLeads = false;
+		GFigureStick = FVector2D::ZeroVector;
+		return;
+	}
+	IAcGamepadShell* Shell = FindShell();
+	if (!GActiveLayer || (Shell && GActiveLayer != this && (HoldsKeyboard(Slate) || !GActiveLayer->FindShell())))
+	{
+		GActiveLayer = this;
+		AcOnScreenKeyboard::Close();
+	}
+	if (GActiveLayer != this)
+	{
+		ShowHints(nullptr);
+		Direction.Reset();
+		return;
+	}
+	AcOnScreenKeyboard::Tick(Slate);
+	if (AcGamepadControls::IsOverMenu() && !Shell)
+	{
+		// Its menu closed under it.
+		AcGamepadControls::Close();
+	}
+	bGPadLeads = GetDevice() == EAcInputDevice::Gamepad;
+	for (FStick* Stick : {&Left, &Right})
+	{
+		Stick->Age += DeltaSeconds;
+		if (Stick->Age > StickSilenceSeconds)
+		{
+			Stick->Value = FVector2D::ZeroVector;
+		}
+	}
+	const bool bPlays = Shell && Shell->TakesGamepad() && !AcGamepadControls::IsOpen();
+	GFigureStick = bPlays && Shell->TurnsFigure() ? AcGamepad::ApplyDeadZone(Right.Value, GetStickDeadZone())
+		: FVector2D::ZeroVector;
+	if (bPlays && bGPadLeads)
+	{
+		KeepFocus(Slate, *Shell, DeltaSeconds);
+	}
+	ShowHints(Shell);
+	if (!bPlays && !AcOnScreenKeyboard::IsOpen())
+	{
+		Direction.Reset();
+		return;
+	}
+	bool bRepeat = false;
+	if (const FKey Key = Direction.Update(Left.Value, DeltaSeconds, bRepeat); Key.IsValid())
+	{
+		const FKeyEvent Press(Key, FModifierKeysState(), StickDevice, bRepeat, 0, 0);
+		Slate.ProcessKeyDownEvent(Press);
+		Slate.ProcessKeyUpEvent(Press);
+	}
+}
+
+bool FAcShellGamepad::HandleKeyDownEvent(FSlateApplication& Slate, const FKeyEvent& Event)
+{
+	const bool bOtherLeads = GActiveLayer && GActiveLayer != this;
+	if (!AcGamepad::IsEnabled() || bOtherLeads || !TakeKeyDown(Slate, Event))
+	{
+		TakenKeys.Remove(Event.GetKey());
+		return false;
+	}
+	TakenKeys.Add(Event.GetKey());
+	return true;
+}
+
+bool FAcShellGamepad::TakeKeyDown(FSlateApplication& Slate, const FKeyEvent& Event)
+{
+	const FKey Key = Event.GetKey();
+	if (AcGamepadControls::IsOpen())
+	{
+		return AcGamepadControls::HandlePress(Key, Event.IsRepeat());
+	}
+	const bool bLeftStick = Key == EKeys::Gamepad_LeftStick_Up || Key == EKeys::Gamepad_LeftStick_Down ||
+		Key == EKeys::Gamepad_LeftStick_Left || Key == EKeys::Gamepad_LeftStick_Right;
+	if (AcOnScreenKeyboard::IsOpen())
+	{
+		if (!Key.IsGamepadKey())
+		{
+			// Typing at the real one.
+			AcOnScreenKeyboard::Close();
+			return false;
+		}
+		if (!bLeftStick)
+		{
+			AcOnScreenKeyboard::HandlePadKey(Slate, Event);
+		}
+		return true;
+	}
+	IAcGamepadShell* Shell = FindShell();
+	if (!Shell || !Shell->TakesGamepad() || !Key.IsGamepadKey() || !MayTakeFocus())
+	{
+		return false;
+	}
+	if (bLeftStick)
+	{
+		// The stick's direction buttons repeat what Tick makes of its axes.
+		return true;
+	}
+	const bool bAccept = Key == EKeys::Gamepad_FaceButton_Bottom;
+	const TSharedPtr<SWidget> Focused = Slate.GetKeyboardFocusedWidget();
+	if (Slate.AnyMenusVisible())
+	{
+		// The shell under the list would take these for its own.
+		AcShellGamepad::PressInOpenList(Slate, Key, Event.IsRepeat());
+		return true;
+	}
+	// The first press after the mouse only shows where the pad is.
+	if (RevealFocus(Slate, *Shell) && (bAccept || AcShellGamepad::FindDirection(Key) != FIntPoint::ZeroValue))
+	{
+		return true;
+	}
+	if (bAccept && Focused && AcUiFocusPolicy::IsTextEntryWidget(*Focused))
+	{
+		if (!Event.IsRepeat())
+		{
+			AcOnScreenKeyboard::FOptions Options;
+			Options.bCapitalizeNames = Shell->TakesName(*Focused);
+			Options.OnDone = [WeakWidget = TWeakObjectPtr<UUserWidget>(&Shell->GetShellWidget())]()
+			{
+				for (IAcGamepadShell* Each : TArray<IAcGamepadShell*>(GGamepadShells))
+				{
+					if (WeakWidget.IsValid() && &Each->GetShellWidget() == WeakWidget.Get())
+					{
+						Each->FinishGamepadTyping();
+						return;
+					}
+				}
+			};
+			const UGameInstance* Game = Shell->GetShellWidget().GetGameInstance();
+			AcOnScreenKeyboard::Open(Focused.ToSharedRef(), Game ? Game->GetGameViewportClient() : nullptr,
+				MoveTemp(Options));
+		}
+		return true;
+	}
+	return false;
+}
+
+bool FAcShellGamepad::HandleKeyUpEvent(FSlateApplication&, const FKeyEvent& Event)
+{
+	return TakenKeys.Remove(Event.GetKey()) > 0;
+}
+
+bool FAcShellGamepad::HandleAnalogInputEvent(FSlateApplication&, const FAnalogInputEvent& Event)
+{
+	if (!AcGamepad::IsEnabled())
+	{
+		return false;
+	}
+	const FKey Key = Event.GetKey();
+	const bool bLeft = Key == EKeys::Gamepad_LeftX || Key == EKeys::Gamepad_LeftY;
+	if (!bLeft && Key != EKeys::Gamepad_RightX && Key != EKeys::Gamepad_RightY)
+	{
+		return false;
+	}
+	FStick& Stick = bLeft ? Left : Right;
+	(Key == EKeys::Gamepad_LeftX || Key == EKeys::Gamepad_RightX ? Stick.Value.X : Stick.Value.Y) = Event.GetAnalogValue();
+	Stick.Age = 0.0f;
+	StickDevice = Event.GetInputDeviceId();
+	if (AcOnScreenKeyboard::IsOpen())
+	{
+		return true;
+	}
+	const IAcGamepadShell* Shell = FindShell();
+	// Slate would make its own moves of the left stick, and scroll the focused list with the right.
+	return Shell && Shell->TakesGamepad() && MayTakeFocus() && (bLeft || Shell->TurnsFigure());
+}
+
+bool FAcShellGamepad::HandleMouseButtonDownEvent(FSlateApplication&, const FPointerEvent& Event)
+{
+	if (AcGamepadControls::IsOpen() && (!GActiveLayer || GActiveLayer == this))
+	{
+		return AcGamepadControls::HandlePress(Event.GetEffectingButton(), false);
+	}
+	AcOnScreenKeyboard::Close();
+	return false;
+}

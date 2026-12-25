@@ -19,6 +19,8 @@ struct FAcRetainedPartAnimProxy : FAnimSingleNodeInstanceProxy
 	TArray<FTransform> Legs;
 	FAcLowerBodySplit LowerBodySplit;
 	float LegsWeight = 0.0f;
+	TArray<int32> HeadBones;
+	float HeadYawDegrees = 0.0f;
 
 	/** The evaluated pose, by mesh bone index, for FAcLowerBodySplit::Apply. */
 	struct FMeshPose
@@ -78,11 +80,36 @@ struct FAcRetainedPartAnimProxy : FAnimSingleNodeInstanceProxy
 			FMeshPose MeshPose{Output.Pose};
 			LowerBodySplit.Apply(MeshPose, Legs, LegsWeight);
 		}
+		if (HeadYawDegrees != 0.0f && !HeadBones.IsEmpty())
+		{
+			TurnHead(Output);
+		}
 		if (Seams)
 		{
 			PoseSeams(*Seams, Output);
 		}
 		return true;
+	}
+
+	/** The rig is flat, so what rides the head is carried round its axis by hand. */
+	void TurnHead(FPoseContext& Output) const
+	{
+		FMeshPose MeshPose{Output.Pose};
+		const FTransform* Head = MeshPose.Find(HeadBones[0]);
+		if (!Head)
+		{
+			return;
+		}
+		const FVector Axis = Head->GetTranslation();
+		const FQuat Turn(FVector::UpVector, FMath::DegreesToRadians(HeadYawDegrees));
+		for (const int32 MeshBone : HeadBones)
+		{
+			if (FTransform* Bone = MeshPose.Find(MeshBone))
+			{
+				Bone->SetTranslation(Axis + Turn.RotateVector(Bone->GetTranslation() - Axis));
+				Bone->SetRotation(Turn * Bone->GetRotation());
+			}
+		}
 	}
 
 	/** Each seam ghost from the evaluated parts: on its source part while their joint holds, riding its island's once
@@ -159,4 +186,11 @@ void UAcRetainedPartAnimInstance::SetLowerBody(const TArray<FTransform>& Legs, c
 		Proxy.Legs = Legs;
 		Proxy.LowerBodySplit = Split;
 	}
+}
+
+void UAcRetainedPartAnimInstance::SetHeadTurn(TConstArrayView<int32> Bones, float YawDegrees)
+{
+	FAcRetainedPartAnimProxy& Proxy = GetProxyOnGameThread<FAcRetainedPartAnimProxy>();
+	Proxy.HeadBones = TArray<int32>(Bones);
+	Proxy.HeadYawDegrees = YawDegrees;
 }

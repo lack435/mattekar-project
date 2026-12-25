@@ -300,6 +300,40 @@ bool FAcNativeMeleeApproachReplyTest::RunTest(const FString&)
 		Approach.ObserveCombatEvent({0xF7B0, Approach.Player, 3, 0x01A7, 0}));
 	TestNull(TEXT("completion allows a new attack"), Approach.Input(EInput::Press, 70.9));
 
+	// #9623: the server starts an attack and its AttackDone never comes. Item uses are refused while it lasts.
+	FStanceAttackFixture Lost;
+	if (!TestTrue(TEXT("the lost attack fixture sends an attack"), Lost.SendMeleeAttack()) ||
+		!TestTrue(TEXT("the server starts it"), Lost.ObserveCombatEvent({0xF7B0, Lost.Player, 2, 0x01B8})))
+	{
+		return false;
+	}
+	constexpr double Cap = FAcNativeCombat::StartedAttackSeconds;
+	Lost.Advance(20.0);
+	Lost.Advance(20.0 + Cap - 0.1);
+	TestTrue(TEXT("a long attack is left alone"), Lost.Combat.IsAttacking());
+	Lost.Combat.ObserveMoveToObject(Lost.Target);
+	Lost.Advance(30.0);
+	Lost.Advance(20.0 + Cap + 1.0);
+	TestTrue(TEXT("the server's walk to the target starts the wait again"), Lost.Combat.IsAttacking());
+	TestTrue(TEXT("one that never ends is cancelled"),
+		Lost.Advance(30.0 + Cap).Bytes == AcCore::EncodeCancelAttack(Lost.Sequence));
+	TestFalse(TEXT("and is over"), Lost.Combat.IsAttacking());
+	TestNull(TEXT("so a new attack is allowed"), Lost.Input(EInput::Press, 30.1 + Cap));
+
+	// The same with a stance change waiting for that attack: the count starts at the attack, not after the wait.
+	FStanceAttackFixture Waiting;
+	if (!TestTrue(TEXT("the waiting fixture sends an attack"), Waiting.SendMeleeAttack()) ||
+		!TestTrue(TEXT("the server starts it"), Waiting.ObserveCombatEvent({0xF7B0, Waiting.Player, 2, 0x01B8})))
+	{
+		return false;
+	}
+	Waiting.Motion.PendingActionCount = 1;
+	TestNull(TEXT("a stance change is accepted"), Waiting.Input(EInput::Toggle, 20.0));
+	TestTrue(TEXT("it cancels the attack"), Waiting.Advance(20.0).Bytes == AcCore::EncodeCancelAttack(Waiting.Sequence));
+	Waiting.Advance(20.5);
+	Waiting.Advance(20.0 + Cap);
+	TestFalse(TEXT("the attack is given up on time"), Waiting.Combat.IsAttacking());
+
 	FStanceAttackFixture Cancelled;
 	if (!TestTrue(TEXT("the cancelled approach fixture sends an attack"), Cancelled.SendMeleeAttack()))
 	{
@@ -821,6 +855,9 @@ bool FAcNativeRepeatHoldChargeTest::RunTest(const FString&)
 		TestTrue(TEXT("it waits for the swing to finish"), Fixture.Advance(10.9, Repeat).Bytes.empty());
 		TestEqual(TEXT("no build before the swing is done"), Bar(10.9).charge_power, 0.0f);
 		Fixture.Input(EInput::Release, 10.95);
+		// A walk to the target within the swing keeps it from being given up (StartedAttackSeconds).
+		Fixture.Combat.ObserveMoveToObject(Fixture.Target);
+		Fixture.Advance(20.0, Repeat);
 		const FAcNativeCombatStep LateWait = Fixture.Advance(27.0, Repeat);
 		TestTrue(TEXT("a kept press outlasts the attack deadline while the swing runs"),
 			LateWait.Bytes.empty() && !LateWait.Notice);

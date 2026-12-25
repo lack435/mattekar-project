@@ -48,39 +48,44 @@ namespace AcWaterDomainTestsPrivate
 		return Resolution;
 	}
 
-	bool PumpUntilStaged(UAcWaterDomain& Domain, uint32 Landblock, double TimeoutSeconds)
+	// Pumps until Done holds, waiting between pumps for the workers themselves: on a busy machine one block has kept
+	// its worker for tens of seconds (#9505). A pump installs at least one finished block, so a few settle any test.
+	static bool PumpWorkersUntil(UAcWaterDomain& Domain, TFunctionRef<bool()> Done)
 	{
-		const double Deadline = FPlatformTime::Seconds() + TimeoutSeconds;
-		while (FPlatformTime::Seconds() < Deadline)
+		constexpr int32 MaximumPumps = 32;
+		for (int32 Pump = 0; Pump < MaximumPumps; ++Pump)
 		{
 			Domain.PumpStagingForTesting();
-			if (Domain.HasStagedLandblock(Landblock))
+			if (Done())
 			{
 				return true;
 			}
-			FPlatformProcess::SleepNoStats(0.001f);
+			Domain.WaitForStagingWorkersForTesting();
+			FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
 		}
 		return false;
 	}
 
-	bool PumpUntilNoPending(UAcWaterDomain& Domain, double TimeoutSeconds)
+	bool PumpUntilStaged(UAcWaterDomain& Domain, uint32 Landblock)
 	{
-		const double Deadline = FPlatformTime::Seconds() + TimeoutSeconds;
-		while (FPlatformTime::Seconds() < Deadline)
-		{
-			Domain.PumpStagingForTesting();
-			if (Domain.GetStagingStats().PendingLandblockCount == 0)
-			{
-				return true;
-			}
-			FPlatformProcess::SleepNoStats(0.001f);
-		}
-		return false;
+		return PumpWorkersUntil(Domain, [&Domain, Landblock]() { return Domain.HasStagedLandblock(Landblock); });
 	}
 
-	bool PumpGameThreadUntil(TFunctionRef<bool()> Predicate, double TimeoutSeconds)
+	bool PumpUntilNoPending(UAcWaterDomain& Domain)
 	{
-		const double Deadline = FPlatformTime::Seconds() + TimeoutSeconds;
+		return PumpWorkersUntil(Domain, [&Domain]() { return Domain.GetStagingStats().PendingLandblockCount == 0; });
+	}
+
+	bool PumpUntilDedicated(UAcWaterDomain& Domain, uint32 Landblock)
+	{
+		return PumpWorkersUntil(Domain, [&Domain, Landblock]() { return Domain.HasDedicatedLandblock(Landblock); });
+	}
+
+	bool PumpGameThreadUntil(TFunctionRef<bool()> Predicate)
+	{
+		// Only a callback that never comes takes this long; a busy machine has made one take tens of seconds.
+		constexpr double HungSeconds = 300.0;
+		const double Deadline = FPlatformTime::Seconds() + HungSeconds;
 		while (FPlatformTime::Seconds() < Deadline)
 		{
 			FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
@@ -88,19 +93,6 @@ namespace AcWaterDomainTestsPrivate
 			{
 				return true;
 			}
-			FPlatformProcess::SleepNoStats(0.001f);
-		}
-		return false;
-	}
-
-	bool PumpUntilDedicated(UAcWaterDomain& Domain, uint32 Landblock, double TimeoutSeconds)
-	{
-		const double Deadline = FPlatformTime::Seconds() + TimeoutSeconds;
-		while (FPlatformTime::Seconds() < Deadline)
-		{
-			Domain.PumpStagingForTesting();
-			if (Domain.HasDedicatedLandblock(Landblock)) { return true; }
-			FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
 			FPlatformProcess::SleepNoStats(0.001f);
 		}
 		return false;

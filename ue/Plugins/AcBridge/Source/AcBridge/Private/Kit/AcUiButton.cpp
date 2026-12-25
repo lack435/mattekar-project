@@ -169,9 +169,53 @@ void UAcUiButton::SetLabelRoom(const FMargin& Room)
 	ApplyTheme();
 }
 
+void UAcUiButton::SetLabelSize(int32 InLabelSize)
+{
+	LabelSize = InLabelSize;
+	EnsureLabel();
+	ApplyTheme();
+}
+
+void UAcUiButton::SetLuminous(bool bInLuminous, bool bStill)
+{
+	if (bLuminous != bInLuminous || bLuminousStill != bStill)
+	{
+		bLuminous = bInLuminous;
+		bLuminousStill = bStill;
+		ApplyTheme();
+	}
+}
+
+void UAcUiButton::SetEdgeShare(float Share)
+{
+	if (EdgeShare != Share)
+	{
+		EdgeShare = Share;
+		ApplyTheme();
+	}
+}
+
+void UAcUiButton::SetQuietLabel(bool bInQuietLabel)
+{
+	if (bQuietLabel != bInQuietLabel)
+	{
+		bQuietLabel = bInQuietLabel;
+		ApplyTheme();
+	}
+}
+
 void UAcUiButton::SetShellFocusable(bool bInShellFocusable)
 {
 	SetShellFocusable(bInShellFocusable, AcTextStyle::EAcTextSurface::Shell);
+}
+
+void UAcUiButton::SetPadFocusable(bool bInPadFocusable)
+{
+	bPadFocusable = bInPadFocusable;
+	if (MyButton.IsValid())
+	{
+		StaticCastSharedPtr<SAcUiPlateButton>(MyButton)->SetPadFocusable(bPadFocusable);
+	}
 }
 
 void UAcUiButton::SetShellFocusable(bool bInShellFocusable, AcTextStyle::EAcTextSurface Surface)
@@ -268,6 +312,24 @@ void UAcUiButton::ApplyTheme()
 		// #8689: skinned buttons show shell keyboard focus via the skin's gold hover state rather than a white box.
 		AcUiKitStyle::ApplyShellFocusEdge(ButtonStyle, bHighContrast);
 	}
+	const bool bDrawsLuminous = bLuminous && Role == EAcUiButtonRole::Primary && !bSkinDrawn && !bHighContrast &&
+		AcUiTheme::GetStyle() == EAcUiStyle::Mattekar;
+	if (bDrawsLuminous)
+	{
+		// SAcUiPlateButton draws the plate and its focus edge; disabled keeps the role's own.
+		const FSlateBrush NoPlate = AcUiKitSkin::MakeNoDrawBrush();
+		ButtonStyle.SetNormal(NoPlate);
+		ButtonStyle.SetHovered(NoPlate);
+		ButtonStyle.SetPressed(NoPlate);
+		const FSlateColor Ink(AcUiSoftLight::PlateInk());
+		ButtonStyle.SetNormalForeground(Ink);
+		ButtonStyle.SetHoveredForeground(Ink);
+		ButtonStyle.SetPressedForeground(Ink);
+	}
+	else if (bQuietLabel && Role == EAcUiButtonRole::Ghost && !bHighContrast && !bShowsShellFocus)
+	{
+		ButtonStyle.SetNormalForeground(FSlateColor(AcTextStyle::Color(AcTextStyle::EAcPaletteRole::TextMuted)));
+	}
 	const FAcUiThemeSizes& ThemeSizes = AcUiTheme::Get().Refs.Size;
 	const AcTextStyle::EAcTextSurface Surface = bShellFocusable ? ShellSurface : AcTextStyle::EAcTextSurface::Hud;
 	if (bShellFocusable && !IsGlyphRole() &&
@@ -340,6 +402,13 @@ void UAcUiButton::ApplyTheme()
 		ButtonStyle.SetHoveredForeground(Lit);
 		ButtonStyle.SetPressedForeground(Lit);
 	}
+	if (EdgeShare < 1.0f)
+	{
+		for (FSlateBrush* Plate : {&ButtonStyle.Normal, &ButtonStyle.Hovered, &ButtonStyle.Pressed, &ButtonStyle.Disabled})
+		{
+			AcUiKitStyle::FadeEdge(*Plate, EdgeShare);
+		}
+	}
 	SetStyle(ButtonStyle);
 	// #7687 Classic: a button on bar art lights its middle under the pointer, as retail's rollover.
 	const bool bPlated = Role == EAcUiButtonRole::Primary || Role == EAcUiButtonRole::Secondary ||
@@ -352,6 +421,9 @@ void UAcUiButton::ApplyTheme()
 		SAcUiPlateButton* PlateButton = StaticCastSharedPtr<SAcUiPlateButton>(MyButton).Get();
 		PlateButton->SetHoverGlow(HoverGlowLight());
 		PlateButton->SetSkin(Skin);
+		PlateButton->SetLuminous(bDrawsLuminous
+			? TOptional<SAcUiPlateButton::FLuminous>({bShowsShellFocus, bLuminousStill})
+			: TOptional<SAcUiPlateButton::FLuminous>());
 		PlateButton->SetMinBoxSize(ComputeThemeMinBoxSize(Skin));
 	}
 	SetBackgroundColor(FLinearColor::White);
@@ -360,13 +432,13 @@ void UAcUiButton::ApplyTheme()
 	{
 		// A glyph (the close's cross, a stepper's - and +) is set larger than a word; a shell
 		// button's words and glyphs are its shell surface's size (the pre-world's, or Settings').
-		const int32 GlyphSize = !bShellFocusable ? AcUiKitMetrics::IconGlyphSize
+		const int32 GlyphSize = LabelSize > 0 ? LabelSize : !bShellFocusable ? AcUiKitMetrics::IconGlyphSize
 			: ShellSurface == AcTextStyle::EAcTextSurface::Settings ? AcUiKitMetrics::SettingsGlyphSize
 			: AcUiKitMetrics::ShellGlyphSize;
 		LabelText->SetFont(IsGlyphRole()
 			? AcTextStyle::Font(AcTextStyle::EAcTextRole::Body, Surface, GlyphSize)
-			: AcTextStyle::Font(AcTextStyle::EAcTextRole::Button, Surface));
-		if (!IsGlyphRole())
+			: AcTextStyle::Font(AcTextStyle::EAcTextRole::Button, Surface, LabelSize));
+		if (!IsGlyphRole() && !bDrawsLuminous)
 		{
 			AcTextStyle::ApplyTextShadow(LabelText, AcTextStyle::EAcTextRole::Button, Surface);
 		}
@@ -546,6 +618,7 @@ TSharedRef<SWidget> UAcUiButton::RebuildWidget()
 	PlateButton->SetHoverGlow(HoverGlowLight());
 	PlateButton->SetSkin(InitialSkin);
 	PlateButton->SetMinBoxSize(ComputeThemeMinBoxSize(InitialSkin));
+	PlateButton->SetPadFocusable(bPadFocusable);
 	if (bShellFocusable)
 	{
 		// A key on a button a click focused: the keyboard has it now, so its edge shows (#7714).

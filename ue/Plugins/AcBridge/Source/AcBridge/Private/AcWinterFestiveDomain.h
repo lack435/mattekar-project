@@ -6,6 +6,7 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "AcWinterFestiveDomain.generated.h"
 
+struct FAcPlacedContentCount;
 struct FStreamableHandle;
 
 class AActor;
@@ -45,6 +46,7 @@ public:
 	void Initialize(UAcBridgeSubsystem& Owner) override;
 	void Deinitialize() override;
 	void TickDomain(const FAcFrameContextV2& Ctx, float Dt) override;
+	bool DrawsCharacterScene() const override { return true; }
 	void OnBridgeLost() override;
 	bool IsWorldPresentationDomain() const override { return true; }
 
@@ -61,8 +63,15 @@ public:
 	void RequestMount(uint32 Landblock, uint32 HostModelId, FName Part, const FVector& At);
 	/** The ac.Seasons.Festive line: placements loaded and standing, window lamps and their weight. */
 	FString DescribeStatus() const;
+	/** Adds Landblock's rows to OutCount (#9563): a hosted row counts where its host is drawn. Frame names the mirrored
+	 *  hosts. */
+	void CountPlaced(uint32 Landblock, const AcBridgeFrame* Frame, FAcPlacedContentCount& OutCount);
 
 private:
+	/** Whether a hosted row belongs to the season as the last tick had it. */
+	static bool IsRowInSeason(const AcWinterFestive::FPlacement& Row, EAcSeason Active, float Weight, bool bAllowDefault);
+	/** Why a hosted row whose host is drawn has no piece. */
+	FString DescribeMissing(const AcWinterFestive::FPlacement& Row, const USceneComponent& HostRoot) const;
 	void TickPlacements(EAcSeason Active, float Weight, bool bAllowDefault);
 	void TickWindows(const FAcFrameContextV2& Ctx, bool bWinter, float Dt);
 	void ApplyWindows(float Weight);
@@ -78,6 +87,10 @@ private:
 	USceneComponent* FindHostAnchor(const AcWinterFestive::FPlacement& Placement) const;
 	AActor* SpawnHosted(const AcWinterFestive::FPlacement& Placement, USceneComponent& Anchor);
 	FString DescribeMount(const AcWinterFestive::FPlacement& Probe) const;
+	/** What a hosted row calls this component (FHost::Part), the same in the editor and a packaged game; none for a
+	 *  component with nothing but generated names. */
+	static FName HostPartName(const USceneComponent& Component);
+	static USceneComponent* FindHostPart(const AActor& Host, FName Part);
 	static bool IsAnchorShown(const USceneComponent& Anchor);
 	struct FHostedPieceState
 	{
@@ -101,6 +114,8 @@ private:
 	static void ApplyHostedWeight(AActor& Piece, FHostedPieceState& State, float Weight, float LitFraction,
 		float FlickerStrength, uint32 FlickerStride, uint32 CurrentFlickerSlot, float GlowExposureComp);
 	void DestroyAll();
+	friend class FAcPlacedContentFestiveTest;
+	friend class FAcWinterFestiveHostPartTest;
 	friend class FAcWinterFestiveHostedTest;
 	friend class FAcWinterFestiveLanternLightTest;
 	friend class FAcWinterFestiveLifecycleTest;
@@ -128,7 +143,13 @@ private:
 	TArray<TWeakObjectPtr<USceneComponent>> Anchors;
 	/** Each hosted placement's cached light, glow meshes, schedule and flicker state (parallel to Placements). */
 	TArray<FHostedPieceState> HostedPieces;
+	/** The season the last tick placed for. */
+	EAcSeason PlacedSeason = EAcSeason::Default;
+	float PlacedWeight = 0.0f;
+	bool bPlacedDefault = false;
 	uint32 FlickerTick = 0;
+	/** Counts ticks, for spreading the pieces that go up as a season starts (AcWinterFestive::SpawnSpreadTicks). */
+	uint32 SpawnTick = 0;
 	uint32 NextFlickerSlot = 0;
 	/** Async mesh loads for hosted festive pieces so world entry never stalls on LoadObject (#8357). */
 	TMap<FSoftObjectPath, TSharedPtr<FStreamableHandle>> HostedMeshLoads;

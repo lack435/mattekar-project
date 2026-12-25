@@ -30,6 +30,13 @@ uses null profile pointers and a mode of zero. Native vendor presentation
 will own the profile and shop mode. A close queued by the UI uses a separate
 notification from the incoming VendorInfo event.
 
+The patched vendor-close call sits in `ClientUISystem::CloseVendor`, whose only
+caller is `gmVendorUI::OnVisibilityChanged` when the shop window hides. A
+VendorInfo for a shop already open, which the server sends after every purchase
+and sale, or for another vendor, reaches the helper as an open only. The host
+must not raise a close for it: UtilityBelt's AutoVendor ends its job on one, and
+the job it then restarts waits out a 15 second timeout (#9597).
+
 | Sidecar-owned data VA | Length | Contents |
 | --- | --- | --- |
 | 0x00439381 | 4 | Minimum display width, written by the helper |
@@ -92,6 +99,7 @@ directory (owned objects only) after each inbound message:
 | Player physics projection | 0x12C | The player's weenie |
 | Weenie | 0x08 | Object ID |
 | Weenie | 0x50 | Inventory, or null for an object that holds no items |
+| Weenie | 0x54 | `valid`: one while the player holds the object. The helper's move, split and merge calls do nothing without it (#9597) |
 | Weenie | 0xA4 | Weenie class ID (UtilityBelt's `getinventorycountbytemplatetype`) |
 | Weenie | 0xB4, 0xB8 | Container and wielder IDs |
 | Weenie | 0xC4 | Wielded location mask |
@@ -112,6 +120,16 @@ owned object's weenie, or null for any other ID. A weenie keeps its address
 for the character's session, readable after its object leaves the inventory,
 because a plugin may keep the pointer. Plugins restart with the next character.
 
+`Weenie.MoveTo`, `StackTo` and `Split` call `CM_Inventory::Event_PutItemInContainer`
+(VA 0x006ACC80: item, container, slot), `Event_StackableMerge` (VA 0x006ACDD0:
+from, to, amount) and `Event_StackableSplitToContainer` (VA 0x006AD030: stack,
+container, slot, amount), all cdecl. The redirects send them as the action
+channel's item moves. UtilityBelt's autostack and autocram ask for a whole pack's
+worth in one frame, and the session takes one at a time, so the sidecar keeps them
+in order and retries a busy one for up to 30 seconds. `Weenie.Delete` calls
+`CObjectMaint::DeleteObject` (VA 0x00508FA0; thiscall, the object ID), which only
+forgets the client's copy of an item: the redirect does nothing.
+
 `Weenie.GetName` calls `ACCWeenieObject::GetObjectName` (VA 0x0058F510;
 thiscall, with the name type and a player-is-backpack flag on the stack) and
 reads the result as an ANSI string. UtilityBelt calls it on owned weenies every
@@ -127,6 +145,43 @@ thiscall, the motion and on/off on the stack) on the interpreter at
 `*(*(0x0083DA58) + 0xB8)`. The sidecar publishes a read-only root at 0x0083DA58
 whose `+0xB8` names a host-owned token, and redirects both entries
 ([decal-physics-projection.md](../wire/decal-physics-projection.md#player-motion-state)).
+
+## Options, allegiance, fellowship and tells
+
+The client calls behind `/ub playeroption`, `/ub swearallegiance`, `/ub breakallegiance`,
+`/ub fellow` and `/ub professor`, and the `getcharquadprop` expression (#9614). Each raised a
+managed error until the sidecar redirected it. The addresses and prototypes are those in the
+[published helper](https://gitlab.com/utilitybelt/utilitybelt.helper/). The bool results are
+marshalled as 32-bit BOOLs.
+
+| Entry | Calling convention | Arguments | Answer |
+| --- | --- | --- | --- |
+| 0x005D4AF0 `PlayerModule::GetOption` | thiscall | option | The session's option value |
+| 0x005D4F20 `PlayerModule::SetOption` | thiscall | option, on | Sets the option and saves it at once |
+| 0x0059B670 `CPlayerModule::SaveToServer` | thiscall | force | Nothing: each set has saved |
+| 0x006A80F0, 0x006A78E0 swear and break allegiance | cdecl | target | The raw social action |
+| 0x006A7700 create fellowship | cdecl | string pointer, share | The raw social action |
+| 0x006A6ED0, 0x006A7070, 0x006A7210 new leader, dismiss, recruit | cdecl | target | The raw social action |
+| 0x006A6FA0 openness, 0x006A7140 quit | cdecl | open; disband | The raw social action |
+| 0x006A54A0 `Event_TalkDirect` | cdecl | string pointer, target | A tell; the retell target stays |
+| 0x0048C3E0 narrow string constructor | thiscall | text | The host's string ([layout](../wire/decal-vtank-fellowship-create.md)) |
+| 0x00590C70 `CBaseQualities::InqInt64` | thiscall | property, out value | 1 and the player's value, or 0 |
+
+`UBHelper.Fellow` reads the fellowship from memory: `*(0x0087150C) + 0x10` names it, or null.
+The sidecar rebuilds it after each inbound game event from the core's fellowship.
+
+| Read | Offset | Contents |
+| --- | --- | --- |
+| Fellowship | 0x0C, 0x10 | Member buckets and their count, a power of two (an ID's low bits pick one) |
+| Fellowship | 0x14, 0x18, 0x1C | Member count, name string, leader ID |
+| Fellowship | 0x20, 0x24, 0x28, 0x2C | Share experience, even split, open, locked (each 0 or 1) |
+| Member | 0x00, 0x08, 0x0C, 0x18 | ID, name string, level, share loot |
+| Member | 0x1C, 0x28 | Maximum and current health, stamina and mana |
+| Member | 0x34 | Next member in the bucket |
+
+UtilityBelt's calls that act on the retail window or its own UI stay unanswered, as there is
+nothing here for them to act on: `/ub element`, `/ub getui`, `/ub resolution`, `/ub textures`,
+the video patch and the packet capture.
 
 ## Jump
 

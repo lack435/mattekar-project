@@ -49,16 +49,21 @@ bool TAcNativeSessionWorkerTestAccess<FAcNativeLoginLobbyScenarioTest>::Run(FAcN
 	};
 	constexpr uint8 Confirm[] = {1, 0, 0, 0, 0, 0, 0, 0, 0xE9, 0x70, 0xFD, 0xBA, 11, 0, 5, 0, 0, 0, 7, 0};
 	const AcCore::FTransportEndpoint Endpoint{{127, 0, 0, 1}, Port};
-	const double Now = FPlatformTime::Seconds();
-	if (!Test.TestTrue(TEXT("recorded challenge and confirmation connect"), Worker.Socket &&
-		Worker.Connection.BeginLogin(Endpoint, {}, Now).State == AcCore::ETransportState::AwaitingConnect &&
-		Worker.Connection.Receive(Endpoint, Challenge, sizeof(Challenge), Now).State == AcCore::ETransportState::AwaitingConfirmation &&
-		Worker.Connection.Receive(Endpoint, Confirm, sizeof(Confirm), Now).State == AcCore::ETransportState::Connected))
+	const auto Connect = [&](FAcNativeSessionWorker& Target)
+	{
+		const double Now = FPlatformTime::Seconds();
+		const bool bConnected = Target.Socket &&
+			Target.Connection.BeginLogin(Endpoint, {}, Now).State == AcCore::ETransportState::AwaitingConnect &&
+			Target.Connection.Receive(Endpoint, Challenge, sizeof(Challenge), Now).State == AcCore::ETransportState::AwaitingConfirmation &&
+			Target.Connection.Receive(Endpoint, Confirm, sizeof(Confirm), Now).State == AcCore::ETransportState::Connected;
+		Target.State = AcCore::ETransportState::Connected;
+		Target.bSentDatEnd = true;
+		return bConnected;
+	};
+	if (!Test.TestTrue(TEXT("recorded challenge and confirmation connect"), Connect(Worker)))
 	{
 		return false;
 	}
-	Worker.State = AcCore::ETransportState::Connected;
-	Worker.bSentDatEnd = true;
 	const auto Receive = [&Worker](std::initializer_list<uint32> Words)
 	{
 		Worker.HandleMessage(reinterpret_cast<const uint8*>(Words.begin()), Words.size() * sizeof(uint32), 0,
@@ -148,15 +153,71 @@ bool TAcNativeSessionWorkerTestAccess<FAcNativeLoginLobbyScenarioTest>::Run(FAcN
 	// A separate attempt receives the server's account-in-use refusal, never a local substitute.
 	FString RefusalPassword;
 	FAcNativeSessionWorker Refused(Sockets, TEXT("127.0.0.1"), Port, TEXT("MiXeDLogin"), RefusalPassword, FString());
-	const std::vector<uint8> Refusal = FAcNativeSessionWorker::Words({AcCore::CharacterErrorMessageType, 1});
+	const std::vector<uint8> Refusal = FAcNativeSessionWorker::Words({AcCore::CharacterErrorMessageType, AcCore::CharacterErrorAccountInUse});
 	Refused.HandleMessage(Refusal.data(), Refusal.size(), 0, FPlatformTime::Seconds());
 	Refused.Poll(Update);
 	Test.TestTrue(TEXT("account-in-use reason reaches the lobby update"), Update.Phase == EAcNativeSessionPhase::Closing &&
 		Update.ErrorText.Contains(TEXT("account is already logged in")));
 	const FString RefusalText = Update.ErrorText;
+	const FString Advice = TEXT("If you just quit, wait a few seconds, then press Play again.");
+	Test.TestTrue(TEXT("the account-in-use reason ends with what to do"), RefusalText.EndsWith(TEXT(". ") + Advice));
+	for (const TCHAR* Reason : {TEXT("In use."), TEXT("In use"), TEXT("In use. "), TEXT("In use ")})
+	{
+		Test.TestEqual(TEXT("the reason and the advice read as two sentences"),
+			FAcNativeSessionWorker::AddAccountInUseAdvice(Reason), TEXT("In use. ") + Advice);
+	}
 	Refused.Finish(Refused.Error);
 	Refused.Poll(Update);
 	Test.TestTrue(TEXT("refusal survives final cleanup"), Update.Phase == EAcNativeSessionPhase::Failed && Update.ErrorText == RefusalText);
+
+	// #9456: only a character the server put in the world has a logoff to wait for.
+	enum class EEntry : uint8 { Refused, FailedAfterPlayerArrived, InWorld };
+	for (const EEntry Entry : {EEntry::Refused, EEntry::FailedAfterPlayerArrived, EEntry::InWorld})
+	{
+		FString EntryPassword;
+		FAcNativeSessionWorker Entering(Sockets, TEXT("127.0.0.1"), Port, TEXT("MiXeDLogin"), EntryPassword, FString());
+		Entering.Socket = Sockets.CreateUniqueSocket(NAME_DGram, TEXT("Lobby entry client"), FNetworkProtocolTypes::IPv4);
+		Entering.SendAddress = &Destination.Get();
+		if (!Test.TestTrue(TEXT("the entry attempt connects"), Connect(Entering)))
+		{
+			return false;
+		}
+		const auto ReceiveEntry = [&Entering](std::initializer_list<uint32> Words)
+		{
+			Entering.HandleMessage(reinterpret_cast<const uint8*>(Words.begin()), Words.size() * sizeof(uint32), 0,
+				FPlatformTime::Seconds());
+		};
+		Entering.SelectedId = Character;
+		Entering.Publish(EAcNativeSessionPhase::Entering);
+		ReceiveEntry({0xF7DF});
+		Test.TestEqual(TEXT("the entry was sent for this character"), Entering.PlayerId, Character);
+		if (Entry != EEntry::Refused)
+		{
+			ReceiveEntry({0xF7B0, Character, 1, 0x13, 0, 1, 0, Character, 0, 0, 0, 0, 0});
+		}
+		if (Entry == EEntry::InWorld)
+		{
+			ReceiveEntry({0xF745, Character, 0x11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10, 0});
+			Test.TestEqual(TEXT("the character is in the world"), Entering.Phase, EAcNativeSessionPhase::InWorld);
+			Entering.Stop();
+			Entering.PumpRequests(FPlatformTime::Seconds());
+		}
+		else
+		{
+			ReceiveEntry({AcCore::CharacterErrorMessageType, AcCore::CharacterErrorCharacterInWorld});
+			Update = {}; // a snapshot of this worker, not of an earlier one
+			Entering.Poll(Update);
+			Test.TestEqual(TEXT("the player is told what to do"), Update.ErrorText,
+				FString(TEXT("Your character is still leaving the world. Wait a few seconds, then press Play again.")));
+		}
+		const bool bWaits = Entry != EEntry::Refused;
+		Test.TestEqual(TEXT("the session is closing"), Entering.Phase, EAcNativeSessionPhase::Closing);
+		Test.TestEqual(TEXT("only a character that was in the world is logged off"), Entering.bAwaitingLogoff, bWaits);
+		Test.TestEqual(TEXT("a refused entry disconnects at once"),
+			Entering.State == AcCore::ETransportState::Connected, bWaits);
+		// The run loop ends, and the lobby frees Play, once the transport has no deadline.
+		Test.TestEqual(TEXT("the worker runs on only for the logoff"), Entering.Deadline.has_value(), bWaits);
+	}
 	return true;
 }
 

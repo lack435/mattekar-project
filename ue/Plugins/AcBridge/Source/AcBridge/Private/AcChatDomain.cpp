@@ -70,6 +70,7 @@ void UAcChatDomain::Deinitialize()
 {
 	// Stock's shutdown closes an open /log with its closing line; logoff does not.
 	CloseLogFile(/*bAnnounce=*/false);
+	FinishChatHistorySave(/*bWait=*/true);
 	if (UAcUiWindowManager* WindowManager = GetWindowManager())
 	{
 		WindowManager->OnLayoutProfilePushed().Remove(LayoutPushedHandle);
@@ -148,6 +149,7 @@ void UAcChatDomain::SyncChatHistoryPath()
 	{
 		return;
 	}
+	FinishChatHistorySave(/*bWait=*/true);
 	ChatHistoryPath = Path;
 	bChatHistoryHasUnsavedLines = false;
 	FString Error;
@@ -161,6 +163,14 @@ void UAcChatDomain::SyncChatHistoryPath()
 	}
 }
 
+void UAcChatDomain::FinishChatHistorySave(bool bWait)
+{
+	if (const TOptional<FAcBackgroundSave::FResult> Result = ChatHistorySave.Take(bWait); Result && !Result->bSaved)
+	{
+		UE_LOG(LogAcUi, Warning, TEXT("Chat history %s"), *Result->Diagnostic);
+	}
+}
+
 void UAcChatDomain::RecordSentChat(const FString& Line)
 {
 	if (!ChatHistoryPath.IsEmpty() && IsColorWriteBlocked())
@@ -169,9 +179,11 @@ void UAcChatDomain::RecordSentChat(const FString& Line)
 		bChatHistoryHasUnsavedLines |= ChatHistory.Record(Line);
 		return;
 	}
-	FString Error;
+	// Lines are typed, so the last one's write is as good as always done by now.
+	FinishChatHistorySave(/*bWait=*/true);
 	if (bChatHistoryHasUnsavedLines)
 	{
+		FString Error;
 		// The next saved line never carries those: the file's own lines come back first.
 		bChatHistoryHasUnsavedLines = false;
 		if (!ChatHistory.Load(ChatHistoryPath, Error))
@@ -183,10 +195,17 @@ void UAcChatDomain::RecordSentChat(const FString& Line)
 	{
 		return;
 	}
-	if (!ChatHistory.Save(ChatHistoryPath, Error))
+	ChatHistorySave.Start([History = ChatHistory, Path = ChatHistoryPath]
 	{
-		UE_LOG(LogAcUi, Warning, TEXT("Chat history %s not saved: %s"), *ChatHistoryPath, *Error);
-	}
+		FAcBackgroundSave::FResult Result;
+		FString Error;
+		Result.bSaved = History.Save(Path, Error);
+		if (!Result.bSaved)
+		{
+			Result.Diagnostic = FString::Printf(TEXT("%s not saved: %s"), *Path, *Error);
+		}
+		return Result;
+	});
 }
 
 bool UAcChatDomain::RecallChatHistory(bool bOlder, const FString& Current, FString& OutText)
@@ -333,6 +352,7 @@ void UAcChatDomain::NormalizeSessionState()
 
 void UAcChatDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 {
+	FinishChatHistorySave(/*bWait=*/false);
 	if (TabDrag.IsSourceLost())
 	{
 		// The window the tab was dragged from is gone (its tab can no longer end the drag).

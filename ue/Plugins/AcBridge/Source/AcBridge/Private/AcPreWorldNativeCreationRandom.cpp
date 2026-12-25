@@ -173,13 +173,29 @@ bool FAcPreWorldNativeCreation::RandomizePrimaryStartingArea(AcCore::FCharacterC
 
 bool FAcPreWorldNativeCreation::Randomize(EAcPreWorldCreationRandomScope Scope)
 {
+	return Roll(Scope, 0);
+}
+
+bool FAcPreWorldNativeCreation::RandomizeFirst(uint32 Heritage)
+{
+	const int32 HeritageCount = ClientRules.GetRandomHeritageCount(Rules.bAllowHeritageFourAndSanamar);
+	if (!Roll(EAcPreWorldCreationRandomScope::Character, Heritage <= static_cast<uint32>(HeritageCount) ? Heritage : 0))
+	{
+		return false;
+	}
+	Choice.Headgear.Style = -1;
+	return true;
+}
+
+bool FAcPreWorldNativeCreation::Roll(EAcPreWorldCreationRandomScope Scope, uint32 Heritage)
+{
 	AcCore::FCharacterCreation Next = Choice;
 	const int32 HeritageCount = ClientRules.GetRandomHeritageCount(Rules.bAllowHeritageFourAndSanamar);
 	bool bRolled = true;
 	switch (Scope)
 	{
 	case EAcPreWorldCreationRandomScope::Character:
-		Next.Heritage = static_cast<uint32>(FMath::RandHelper(HeritageCount) + 1);
+		Next.Heritage = Heritage ? Heritage : static_cast<uint32>(FMath::RandHelper(HeritageCount) + 1);
 		Next.Gender = static_cast<uint32>(FMath::RandHelper(2) + 1);
 		bRolled = Refit(Next, true, true);
 		if (bRolled)
@@ -204,6 +220,10 @@ bool FAcPreWorldNativeCreation::Randomize(EAcPreWorldCreationRandomScope Scope)
 		RandomizeFace(Next);
 		break;
 	case EAcPreWorldCreationRandomScope::Clothing:
+		RandomizeClothing(Next);
+		break;
+	case EAcPreWorldCreationRandomScope::Appearance:
+		RandomizeFace(Next);
 		RandomizeClothing(Next);
 		break;
 	case EAcPreWorldCreationRandomScope::Town:

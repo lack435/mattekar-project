@@ -5,7 +5,8 @@ always travel together (garment candidates).
 Reads two local files, neither committed: the DAT export `datpipe export-clothing-tables`
 (out/garments/clothing_tables.json; `survey export` writes it) and the ACE weenie index (tools.ace_world). A part
 is identified by the GfxObj the client draws (the export's `drawn`, the closest drawn degrade level), which is what a
-live part swap (read_object part_swaps) reports and what a remastered piece is keyed by.
+retail part swap (read_object part_swaps) reports; a native session reports the table's `gfxobj`, so a remastered piece
+is registered under both where they differ (tools.garments.wear).
 
     py -m tools.garments.survey export [--dat <dir>]
     py -m tools.garments.survey item <wcid> [--body <setup>]

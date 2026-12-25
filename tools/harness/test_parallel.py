@@ -41,7 +41,7 @@ class ParallelRunnerTests(unittest.TestCase):
         self.assertEqual(parallel._default_jobs(16, 64 * budget), 16)
         self.assertEqual(parallel._default_jobs(16, 6 * budget + budget // 2), 6)
         self.assertEqual(parallel._default_jobs(16, budget // 4), 1)
-        available = parallel._available_memory()
+        available = parallel.available_memory()
         self.assertTrue(available is None or available > 0)
 
     def forget_probe(self, top):

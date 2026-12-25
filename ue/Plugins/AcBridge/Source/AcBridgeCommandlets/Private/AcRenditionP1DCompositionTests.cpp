@@ -17,6 +17,7 @@ namespace
 {
 	struct FCompositionLifecycleState
 	{
+		UMattekarRenditionSubsystem::FPrepareDeadlineHoldForTesting DeadlineHold;
 		TWeakObjectPtr<UMattekarRenditionSubsystem> Rendition;
 		uint64 DeinitializeCountBefore = 0;
 		uint64 CleanDeinitializeCountBefore = 0;

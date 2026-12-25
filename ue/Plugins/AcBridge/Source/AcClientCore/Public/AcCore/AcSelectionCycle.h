@@ -48,6 +48,8 @@ namespace AcCore
 		uint32_t PreviousSelection = 0;
 		/** Retail's ACCWeenieObject::HasCorpseBeenOpened: true for corpses already opened this session. */
 		std::function<bool(uint32_t)> IsCorpseOpened;
+		/** Meters the walk looks out to when that is less than the radar's. */
+		std::optional<float> Reach;
 	};
 
 	/** What a selection key selects (#5765): the object, 0 to clear the selection, or nothing to leave it (retail
@@ -57,6 +59,22 @@ namespace AcCore
 	 *  to the farthest. */
 	AC_CORE_API std::optional<uint32_t> FindSelectionKeyTarget(const FShadowState& World, ESelectionKey Key,
 		const FSelectionKeyContext& Context);
+
+	enum class ETargetStep : uint8_t { Nearest, Previous, Next };
+
+	/** What a gamepad's target buttons select (#9506): monsters in a combat stance, else who and what the player can
+	 *  deal with (townsfolk, vendors, portals, lifestones) and other players, whom Nearest only takes when there is
+	 *  nothing else. Ordered as the selection keys are; a step from anything
+	 *  that is not such a target starts at the nearest. Nothing when none is in radar range. */
+	AC_CORE_API std::optional<uint32_t> FindStanceTarget(const FShadowState& World, ETargetStep Step,
+		const FSelectionKeyContext& Context);
+
+	/** What a gamepad's use button uses (#9506): the selection when it is usable and near, else the best usable thing
+	 *  in front of the player, else the selection from farther off, else the nearest usable thing close by. Never
+	 *  another player nor a living monster, and nothing at all while a living monster near by is selected in a combat
+	 *  stance. CanUse answers for an object the world holds. */
+	AC_CORE_API std::optional<uint32_t> FindUseTarget(const FShadowState& World, const FSelectionKeyContext& Context,
+		const std::function<bool(uint32_t)>& CanUse);
 
 	/** A recent, still-present attacker takes precedence over the Closest Monster search. Both skip excluded ids. */
 	AC_CORE_API std::optional<uint32_t> FindCombatAutoTarget(const FShadowState& World,

@@ -5,6 +5,7 @@
 #include "AcDungeonAmbientChannels.h"
 #include "AcHoltburgPresentationComponent.h"
 #include "AcObjectMirror.h"
+#include "AcPrimitiveDataSlots.h"
 #include "AcWallReliefDepth.h"
 #include "AcWorldStreamer.h"
 #include "AcWorldTeardownHelpers.h"
@@ -197,7 +198,7 @@ UAcWallMountClearanceComponent* UAcWallMountClearanceComponent::AttachIfHanging(
 	if (bCloth)
 	{
 		// The wind blows a cloth out into its room, never into its wall (hanging_cloth_motion.py).
-		Mesh->SetCustomPrimitiveDataFloat(WallSideData, Outward[Flat]);
+		Mesh->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::WallSide, Outward[Flat]);
 	}
 	Clearance->NativeLocation = Mesh->GetComponentLocation();
 	Actor.AddInstanceComponent(Clearance);

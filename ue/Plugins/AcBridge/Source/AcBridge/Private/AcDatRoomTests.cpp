@@ -179,6 +179,27 @@ bool FAcDatRoomPortalRefreshTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("the room moves to its updated origin"), Streamer->State().EnvCellsByCell.FindChecked(CellId).AcPos,
 		FVector(3.0, 0.0, 0.0));
 	TestEqual(TEXT("Cell replacement expires the old map"), Streamer->GetDatRoomGeometryRevision(), PortalRevision + 1);
+
+	// The open ground of a block follows its rooms, loaded or not (#9369).
+	constexpr uint32 Block = CellId >> 16;
+	constexpr uint32 OpenGroundKey = Block | FAcWorldStreamerState::OpenGroundCacheFlag;
+	AcCore::EnableWorldDatRequests(true);
+	ON_SCOPE_EXIT { AcCore::EnableWorldDatRequests(false); };
+	Streamer->RefreshWorldDatOverlay();
+	TMap<uint32, FAcEnvCell> Cells;
+	Cells.Add(CellId); // The exported placement is at the origin.
+	Streamer->OverlayWorldDatEnvCells(Block, Cells);
+	TestEqual(TEXT("the floors are read from the moved room"), Cells.FindChecked(CellId).AcPos, FVector(3.0, 0.0, 0.0));
+	Streamer->KeepTerrainGround(OpenGroundKey, nullptr);
+	Streamer->RefreshWorldDatOverlay();
+	TestTrue(TEXT("steady Cell data keeps the open ground"), Streamer->State().TerrainGroundCache.Contains(OpenGroundKey));
+	if (!TestTrue(TEXT("a further Cell record arrives"), AcCore::StoreDatOverlayRecord(AcCore::EDatOverlayFile::Cell,
+		CellId, 2, false, reinterpret_cast<const uint8*>(Placement), sizeof(Placement))))
+	{
+		return false;
+	}
+	Streamer->RefreshWorldDatOverlay();
+	TestFalse(TEXT("a changed room drops the open ground"), Streamer->State().TerrainGroundCache.Contains(OpenGroundKey));
 	return true;
 }
 

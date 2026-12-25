@@ -29,6 +29,8 @@ bool TAcNativeSessionWorkerTestAccess<FAcNativeRynthItemActionsTest>::Run(FAcNat
 	constexpr uint32 Junk = 0x80001241;
 	constexpr uint32 Loot = 0x80001242;
 	constexpr uint32 Kit = 0x80001243;
+	constexpr uint32 Stone = 0x80001244;
+	constexpr uint32 Sword = 0x80001245;
 	constexpr uint32 UseDone = 0x01C7;
 	constexpr uint32 Accepted = 0;
 	constexpr uint32 Busy = 1;
@@ -219,6 +221,103 @@ bool TAcNativeSessionWorkerTestAccess<FAcNativeRynthItemActionsTest>::Run(FAcNat
 	Test.TestTrue(TEXT("A plain use goes as a use"), Sent() == TArray<uint32>{0x0036});
 	Inbound({0xF7B0, Player, 1, UseDone, 0});
 	Test.TestEqual(TEXT("Its end is the server's alone"), Heard(Results), 0);
+	Worker.ExpireInventory(Now + 60.0);
+	Test.TestEqual(TEXT("and nothing ends it again"), Heard(Results), 0);
+
+	// #9533: a use with target the server never ends is ended by the client's own timeout.
+	// An uncharged mana stone, usable from the pack on a held weapon.
+	Inbound({AcCore::CreateObjectMessageType, Stone, 0x11, 0, 0, 0, 0, 0, 0, 0,
+		0x00080010, 0x74530005, 0x00656E6F, 1, 0x00080000, 0, 0x00080008, 1});
+	Own(Stone);
+	Inbound({AcCore::CreateObjectMessageType, Sword, 0x11, 0, 0, 0, 0, 0, 0, 0, 0, 0x77530005, 0x0064726F, 1, 1, 0});
+	Own(Sword);
+	FAcRynthLinkAction Drain = Request(12, Types::UseWithTarget, Stone);
+	Drain.Action.Second = Sword;
+	// Another item action that takes the place of a use does not lose its end.
+	Worker.RunRynthActions({Drain}, Now + 9.0);
+	Worker.RunRynthActions({Request(13, Types::Drop, Kit)}, Now + 9.5);
+	Test.TestTrue(TEXT("A drop goes out behind an unanswered use"), Sent() == TArray<uint32>{0x0035, 0x001B});
+	Test.TestEqual(TEXT("which has not ended"), Heard(Results), 0);
+	Worker.ExpireInventory(Now + 60.0);
+	Test.TestEqual(TEXT("Rynth hears the replaced use end"), Heard(Results), 1);
+	// Alone, it ends the same way.
+	Worker.RunRynthActions({Drain}, Now + 11.0);
+	Test.TestTrue(TEXT("The drain goes out"), Sent() == TArray<uint32>{0x0035});
+	Test.TestEqual(TEXT("and has not ended yet"), Heard(Results), 0);
+	Worker.ExpireInventory(Now + 60.0);
+	Test.TestEqual(TEXT("Rynth hears that an unanswered use ended"), Heard(Results), 1);
+	Worker.ExpireInventory(Now + 120.0);
+	Test.TestEqual(TEXT("once as well"), Heard(Results), 0);
+
+	// #9569: RynthHost empties both hands for a two-handed weapon with two moves in one go, asks once, and wields only
+	// when both are away. The second goes out when the first settles.
+	constexpr uint32 Shield = 0x80001246;
+	Describe(Shield, 2);
+	Own(Shield);
+	Inbound({0xF7B0, Player, 1, 0x0023, Sword, 0x00100000});
+	Inbound({0xF7B0, Player, 1, 0x0023, Shield, 0x00200000});
+	Sent();
+	Heard(Results);
+	Worker.RunRynthActions({Request(14, Types::PutItemInContainer, Sword), Request(15, Types::PutItemInContainer, Shield)},
+		Now + 130.0);
+	Test.TestTrue(TEXT("One hand empties at once"), Sent() == TArray<uint32>{0x0019});
+	Heard(Results);
+	Test.TestTrue(TEXT("and only that move is answered"), Results == Result(14, Accepted));
+	Own(Sword);
+	Worker.RunRynthActions({}, Now + 130.5);
+	Test.TestTrue(TEXT("Then the other hand empties"), Sent() == TArray<uint32>{0x0019});
+	Heard(Results);
+	Test.TestTrue(TEXT("and is answered"), Results == Result(15, Accepted));
+	Own(Shield);
+
+	// #9623: a kit asked for during a shot of a repeating attack. The server ends each shot (AttackDone) and starts the
+	// next about a second later (CombatCommenceAttack).
+	const auto Commence = [&] { Inbound({0xF7B0, Player, 1, 0x01B8}); };
+	const auto Done = [&](double Time)
+	{
+		const uint32 Words[] = {0xF7B0, Player, 1, 0x01A7, 0};
+		Worker.HandleMessage(reinterpret_cast<const uint8*>(Words), sizeof(Words), 0, Time);
+	};
+	Own(Kit);
+	// The late end of the use that timed out above.
+	Inbound({0xF7B0, Player, 1, UseDone, 0});
+	Sent();
+	Heard(Results);
+	Commence();
+	Worker.RunRynthActions({Request(16, Types::Use, Kit), Request(17, Types::Use, Kit)}, Now + 140.0);
+	Worker.RunRynthActions({}, Now + 140.5);
+	Test.TestTrue(TEXT("A one-click kit is not sent during the shot"), Sent().IsEmpty());
+	Heard(Results);
+	Test.TestTrue(TEXT("A repeat is busy; the first is not answered yet"), Results == Result(17, Busy));
+	Done(Now + 141.0);
+	Test.TestTrue(TEXT("The kit goes once the shot ends"), Sent() == TArray<uint32>{0x0036});
+	Heard(Results);
+	Test.TestTrue(TEXT("and is accepted then"), Results == Result(16, Accepted));
+	Inbound({0xF7B0, Player, 1, UseDone, 0});
+	Heard(Results);
+	// An attack that never ends does not keep it for ever.
+	Commence();
+	Worker.RunRynthActions({Request(18, Types::Use, Kit)}, Now + 150.0);
+	Worker.RunRynthActions({}, Now + 150.0 + FAcNativeSessionWorker::AttackUseHoldSeconds);
+	Heard(Results);
+	Test.TestTrue(TEXT("It is busy in the end"), Results == Result(18, Busy));
+	// Nor does a dead player use it.
+	Worker.RunRynthActions({Request(20, Types::Use, Kit)}, Now + 161.0);
+	const uint32 Death[] = {0xF7B0, Player, 1, 0x01AC, 0};
+	Sent();
+	Worker.HandleMessage(reinterpret_cast<const uint8*>(Death), sizeof(Death), 0, Now + 161.5);
+	Heard(Results);
+	Test.TestTrue(TEXT("Death refuses the held kit"), Results == Result(20, Refused) && Sent().IsEmpty());
+	// A use on a target goes during the shot: on the retail client RynthCore's own call skips the attack check.
+	Own(Stone);
+	FAcRynthLinkAction OnTarget = Request(19, Types::UseWithTarget, Stone);
+	OnTarget.Action.Second = Sword;
+	Sent();
+	Worker.RunRynthActions({OnTarget}, Now + 165.0);
+	Test.TestTrue(TEXT("A use on a target does not wait"), Sent() == TArray<uint32>{0x0035});
+	Heard(Results);
+	Test.TestTrue(TEXT("and is accepted"), Results == Result(19, Accepted));
+	Done(Now + 166.0);
 	return true;
 }
 

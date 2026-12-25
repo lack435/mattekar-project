@@ -81,11 +81,23 @@ placements (sparse, compact and family) whose footprint disc leaves the retained
 triangles, so baked grass follows a regenerated cutout and no tuft rooted beside a wall
 leans through it (#3082). The disc is the species' horizontal mesh reach (the widest of its
 own mesh, its short-grass stand variants and resident lawn clumps) at the placement's scale
-and field scale; it does not alter Meso-layer scenery. A disc that crosses a block edge is
-tested against the neighbouring landblock's cut too (#3111), as road paving does, so an
-edge tuft cannot overhang a building across it. `export-envcells --all --no-shapes` is enough for a
-cutout-only iteration. `geometry-self-test` covers the intersection and portal-side
-rules; `AcBridge.Terrain.GroundCoverCutout` covers runtime ground coverage.
+and field scale; a Meso shrub or stone goes only when its root stands off the ground.
+A disc that crosses a block edge is tested against the neighbouring landblock's cut too
+(#3111), as road paving does, so an edge tuft cannot overhang a building across it.
+
+A floor standing just above the terrain (about 650 buildings; 10 cm in the halls of
+0x31D6) has no cut: the ground under it is still drawn, and grass would come up through it
+(#9369). The streamer finds those floors when it plans a block, from the planar faces of
+the rooms seen from outside (`landblock_envcell_portals.bin`, ACEP v5) against each
+terrain triangle's plane. `FindOpenGround` is the rendered ground without the parts 0 to
+0.8 m under such a floor; ground cover, regional scenery, road paving and the seasonal
+drifts follow it, while Original View and the terrain itself use `FindTerrainGround`. The
+limit is about the height of ordinary grass, and stays below the window sills of some
+2,500 cottages (0.85 m), whose grass outside it would clear.
+`AcBridge.Terrain.RaisedFloors` covers it.
+
+`export-envcells --all --no-shapes` is enough for a cutout-only iteration.
+`geometry-self-test` covers the intersection and portal-side rules; `AcBridge.Terrain.GroundCoverCutout` covers runtime ground coverage.
 
 ### Icons
 

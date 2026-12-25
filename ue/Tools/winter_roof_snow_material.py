@@ -2,7 +2,7 @@
 
 UAcWinterRoofSnow attaches a generated slab (AcWinterRoofSnowMesh) under each snowy outdoor placement while Winter
 is in effect, and hides it otherwise, so this master needs no season gate of its own. The slab's vertex colour
-carries its depth (R, 255 = 51 cm, or frost on ice), rolled edge (G) and ice fringe (B). Patches on the metre grid (UV0)
+carries its depth (R, 255 = 51 cm, or frost on ice), rolled edge (G) and ice fringe (B, or how far snow on stone has broken up). Patches on the metre grid (UV0)
 modulate the same settled snow and world-space facets as the underlying cap. A=0 marks a walkable deck, with
 traffic wear in R. Snow takes no rain.
 
@@ -100,6 +100,16 @@ DeckMask = 1.0;
     float Rim = 1.0 - saturate(dot(Parameters.TangentToWorld[2], Parameters.CameraVector));
     float3 Glacier = lerp(float3(0.38, 0.49, 0.60), float3(0.79, 0.88, 0.92), Rim * Rim);
     return lerp(Glacier, AcSnowAlbedo, Depth);
+}
+// Snow on leaning stone breaks into crusts and flecks as it runs out (AcWinterRoofSnowMesh::ThinColor is bare).
+[branch] if (Ice > 0.0)
+{
+    float Whole = 1.0 - saturate(Ice * 255.0 / 120.0);
+    float Crust = 0.26 * AcThawNoise(LWCAbsXY, 31.0, float2(0.819152, 0.573576), float2(6.4, -3.9))
+        + 0.16 * AcThawNoise(LWCAbsXY, 11.0, float2(-0.258819, 0.965926), float2(-9.1, 5.2))
+        + 0.10 * AcThawNoise(LWCAbsXY, 3.7, float2(0.529919, 0.848048), float2(2.7, 14.6));
+    float Bare = clamp(0.5 + Crust, 0.14, 0.86);
+    DeckMask = smoothstep(Bare - 0.12, Bare + 0.12, Whole);
 }
 // Two octaves of value noise on the slab's own metre grid, hashed on integer cells.
 float Patches = 0.0;

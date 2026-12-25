@@ -29,6 +29,12 @@ FAcTerrainControlPlanes FAcTerrainControlPrefetch::Take(uint32 LandblockWord, in
 	return Build(Reader, LandblockWord, Padding, bKeepPaddedIdx);
 }
 
+bool FAcTerrainControlPrefetch::IsReady(uint32 LandblockWord) const
+{
+	const UE::Tasks::TTask<FAcTerrainControlPlanes>* const Task = Tasks.Find(LandblockWord);
+	return Task && Task->IsCompleted();
+}
+
 void FAcTerrainControlPrefetch::Prune(TFunctionRef<bool(uint32 LandblockWord)> Keep)
 {
 	for (auto It = Tasks.CreateIterator(); It; ++It)

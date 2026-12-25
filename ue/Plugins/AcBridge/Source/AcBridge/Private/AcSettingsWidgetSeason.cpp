@@ -124,6 +124,7 @@ void UAcSettingsWidget::AddSeasonRows()
 	SeasonModeStrip->OnTabSelected.AddUniqueDynamic(this, &UAcSettingsWidget::HandleSeasonModeSelected);
 	SeasonRow = MakeSeasonStripRow(TEXT("Season"), SeasonRowLabel(), SeasonRowDescription(), *SeasonModeStrip);
 	SeasonRow->SetVisibility(Shown(bAvailable));
+	const int32 FirstRow = SettingsRows->GetChildrenCount();
 	AddVertical(SettingsRows, SeasonRow, FMargin(0.0f, 6.0f, 0.0f, 2.0f));
 
 	// A mode's own row, in under the Season row; only the mode's shows (RefreshSeasonRows).
@@ -162,6 +163,7 @@ void UAcSettingsWidget::AddSeasonRows()
 	SeasonStatus->SetAutoWrapText(true);
 	SeasonStatus->SetVisibility(Shown(bAvailable));
 	AddVertical(SettingsRows, SeasonStatus, FMargin(0.0f, 4.0f, 0.0f, 6.0f));
+	JoinSearchRows(FirstRow, SeasonRowLabel(), NSLOCTEXT("MattekarSettings", "SeasonSearchWords", "snow winter fall holiday weather"));
 }
 
 void UAcSettingsWidget::ClearSeasonRowWidgets()

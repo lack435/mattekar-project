@@ -845,7 +845,7 @@ namespace AcCore
 				Event.Envelope && Event.Envelope->ObjectId == PlayerId)
 			{
 				const auto Effect = Enchantments.find(Id);
-				if (Effect != Enchantments.end() && !IsCooldownOrVitae(Id))
+				if (Effect != Enchantments.end() && (!IsCooldownOrVitae(Id) || (Id & 0xFFFFu) == VitaeSpellId))
 				{
 					OutObservation->ExpiredSpellId = static_cast<uint16_t>(Id);
 				}

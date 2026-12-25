@@ -28,7 +28,9 @@ namespace AcCore
 	constexpr uint32_t WorldInfoMessageType = 0xF7E1u;
 	constexpr uint32_t FriendsUpdateEventType = 0x21u;
 	constexpr uint32_t LoginCompleteActionType = 0xA1u;
+	constexpr uint32_t CharacterErrorAccountInUse = 1u;
 	constexpr uint32_t CharacterErrorSessionEnded = 4u;
+	constexpr uint32_t CharacterErrorCharacterInWorld = 13u;
 
 	struct FCharacterIdentity
 	{

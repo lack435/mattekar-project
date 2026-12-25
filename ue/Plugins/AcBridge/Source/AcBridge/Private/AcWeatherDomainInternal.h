@@ -18,6 +18,8 @@
 #include "CoreMinimal.h"
 #include "HAL/IConsoleManager.h"
 
+class UNiagaraComponent;
+
 namespace AcWeatherDomainInternal
 {
 	// Roof-depth capture footprint. Resolution/extent scale together so the texel size stays 50 uu
@@ -29,6 +31,9 @@ namespace AcWeatherDomainInternal
 
 	// Rain-drop landing pool size. Shared by SetupEffects (pool allocation) and UpdateRainImpacts.
 	constexpr int32 RainDropPoolSize = 32;
+
+	// Starts a precipitation layer at an anchor, as thick as its first start however it was stopped before.
+	void StartPrecipitationLayer(UNiagaraComponent& Layer, const FVector& Anchor);
 
 	// Defined once in AcWeatherDomain.cpp; read by the core tick and the precipitation, lightning,
 	// and atmosphere TUs. CVarWeatherEnabled is the master presentation gate; the next two

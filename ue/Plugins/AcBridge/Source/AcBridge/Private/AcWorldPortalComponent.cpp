@@ -5,6 +5,7 @@
 #include "AcLightingController.h"
 #include "AcRuntimeSkeletalAssembly.h"
 #include "AcRuntimeSkeletalCacheDomain.h"
+#include "AcSetupLightService.h"
 #include "AcWorldPick.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/PointLightComponent.h"
@@ -340,8 +341,15 @@ void UAcWorldPortalComponent::TickComponent(float DeltaTime, ELevelTick TickType
 	UpdateLighting(Phase, Distance);
 }
 
+void UAcWorldPortalComponent::PostInitProperties()
+{
+	Super::PostInitProperties();
+	UAcSetupLightService::NoteOwnerPartsChanged();
+}
+
 void UAcWorldPortalComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
 {
+	UAcSetupLightService::NoteOwnerPartsChanged();
 	// Unconditionally: a portal destroyed because its source went away no longer reads as presenting, though the
 	// native rows may still be held back from its last walk.
 	UAcEffectsDomain::InvalidateNativePresentationFor(*this);

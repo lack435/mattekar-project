@@ -7,6 +7,7 @@ from import_assets_materials import (
     COASTAL_SURF_INCLUDE,
     RUNTIME_CONTENT_ROOT,
     WATER_BREEZE_FILM_HLSL,
+    WATER_FRESH_BREEZE_HLSL,
     WATER_FRESH_DEEP_COLOR,
     WATER_FRESH_HORIZON_COLOR,
     WATER_FRESH_SHALLOW_COLOR,
@@ -14,6 +15,8 @@ from import_assets_materials import (
     WATER_MARSH_HORIZON_COLOR,
     WATER_MARSH_SHALLOW_COLOR,
     WATER_MF_DEEP_COLOR_FACTOR,
+    WATER_OCEAN_CHOP_HLSL,
+    WATER_RAIN_SPLASH_HLSL,
     WATER_SEA_DEEP_COLOR,
     WATER_SEA_HORIZON_COLOR,
     WATER_SEA_SHALLOW_COLOR,
@@ -29,6 +32,8 @@ from import_assets_materials import (
 
 WATER_SHORE_CORE_CUT = 0.97
 SHORE_ICE_INCLUDE = "/Plugin/AcBridge/Private/AcShoreIce.ush"
+# The shallows' inputs from the sea surface's shore texture, and the channel each one reads (#9475).
+SHORE_PLANE_PINS = {"ShoreType": "B", "ShoreProx": "G"}
 
 # Terrain types used by the generated splat response (match TerrainBaker). The authored water
 # types are the contiguous range 0x10 WaterRunning .. 0x14 WaterDeepSea (issue #1118) plus 0x16
@@ -248,7 +253,7 @@ def build_classic_water(mat, tools, wmask, base_idx, over_idx, wt_r, wt_g, base_
                        "GroundWater", "WtR", "RoadCov", "SeaMask", "BaseType", "OverType",
                        "CovMarsh", "Flow", "WaterOwner", "AbsXY", "ClassicPalette", "ClassicStrength",
                        "HorizonScale", "WaterClock", "WaterWind", "WaterRain", "Reduced", "CamVec",
-                       "WakePush", "Coverage"):
+                       "WakePush", "Coverage", *SHORE_PLANE_PINS):
         ci = unreal.CustomInput(); ci.set_editor_property("input_name", input_name)
         sb_inputs.append(ci)
     shallow_blend.set_editor_property("inputs", sb_inputs)
@@ -279,7 +284,8 @@ def build_classic_water(mat, tools, wmask, base_idx, over_idx, wt_r, wt_g, base_
             (water_reduced, "", "Reduced"),
             (cam_vec, "", "CamVec"),
             (wading_wake, "WakePush", "WakePush"),
-            (dedicated_fraction, "", "Coverage")):
+            (dedicated_fraction, "", "Coverage"),
+            *((water_shore, channel, pin) for pin, channel in SHORE_PLANE_PINS.items())):
         if not MEL.connect_material_expressions(src, pin, shallow_blend, dst):
             raise RuntimeError(f"failed to connect terrain shallow water input {dst}")
 
@@ -326,6 +332,48 @@ def build_classic_water(mat, tools, wmask, base_idx, over_idx, wt_r, wt_g, base_
     )
 
 
+# Terrain water's normal: the sea surface's ripples levelled toward world up. apply_settled_snow refreshes it on every
+# terrain master, so a change here needs no regional rebuild.
+WATER_NORMAL_INCLUDES = [COASTAL_SURF_INCLUDE]
+WATER_NORMAL_HLSL = """
+float w = saturate(WaterMask);
+[branch] if (w <= 1e-4) { return NormalIn; }
+float motion = lerp(1.0, 0.35, saturate(Reduced));
+float velScale = lerp(1.0, 0.4, saturate(Reduced));
+float T = Clock * velScale;
+float seaGate = saturate(SeaMask);
+float seaAbyss = 0.0;
+float marsh = saturate(MarshTint) * (1.0 - seaGate);
+float flow = saturate(Flow) * (1.0 - seaGate);
+float3 flowField = FlowField.gba;
+float flowOwner = saturate(FlowOwner);
+""" + WATER_FRESH_BREEZE_HLSL + WATER_OCEAN_CHOP_HLSL + """
+float rainLevel = saturate(Rain);
+""" + WATER_RAIN_SPLASH_HLSL + """
+float matCover = saturate(SwampMatCover);
+float2 baseWaterSlope = lerp(freshSlope, freshSlope * 0.72 + seaChopSlope, seaGate);
+float2 totalSlope = (baseWaterSlope + rainSlope * lerp(1.0, 0.65, seaGate)) * motion * (1.0 - matCover * 0.78) + WakeGrad;
+float3 r0 = Parameters.TangentToWorld[0];
+float3 r1 = Parameters.TangentToWorld[1];
+float3 r2 = Parameters.TangentToWorld[2];
+float3 meshN = normalize(r2);
+float levelGate = smoothstep(0.88, 0.96, saturate(meshN.z));
+float3 worldWaterN = AcLevelWaterReflection(normalize(float3(-totalSlope.x, -totalSlope.y, 1.0)), Parameters.CameraVector);
+// Exact 3x3 adjugate inverse of mul(T, TangentToWorld) = W so interpolated tangent bases
+// always reconstruct the exact world-up ripple normal with zero seam across cell edges.
+float3 c0 = cross(r1, r2);
+float3 c1 = cross(r2, r0);
+float3 c2 = cross(r0, r1);
+float det = dot(r0, c0);
+float3 tanUpN = (abs(det) > 1e-5)
+    ? normalize(float3(dot(worldWaterN, c0), dot(worldWaterN, c1), dot(worldWaterN, c2)) * (det < 0.0 ? -1.0 : 1.0))
+    : normalize(float3(dot(worldWaterN, r0), dot(worldWaterN, r1), dot(worldWaterN, meshN)));
+float3 tanSlopeN = normalize(float3(-totalSlope.x, -totalSlope.y, 1.0));
+float3 waterN = normalize(lerp(tanSlopeN, tanUpN, levelGate));
+return normalize(lerp(NormalIn, waterN, w));
+"""
+
+
 def shallow_water_code(winter="0.0"):
     """The base splat compiles before apply_settled_snow binds the season collection."""
     return f"""
@@ -347,6 +395,12 @@ float localFlow = (BaseIsWater < 0.5 && OverIsWater > 0.5) ? of
 float flow = lerp(localFlow, saturate(Flow), saturate(WaterOwner)) * (1.0 - sea);
 MarshOut = marsh;
 FlowOut = flow;
+// The sea surface takes over from these shallows at a hard cut. Move from the local splat types to the planes
+// it reads before that cut, so the two agree there (#9475). Classic-only tiles have no such planes.
+float coastWeight = lerp(sea, saturate(Coverage), saturate(WaterOwner));
+float sharedPlanes = saturate(WaterOwner) * smoothstep(0.30, 0.50, saturate(Coverage));
+float seaShare = AcSeaShare(ShoreType, saturate(Flow), saturate(Coverage));
+float seaTint = lerp(sea, seaShare, sharedPlanes);
 float roadCut = 1.0 - smoothstep(0.02, 0.25, saturate(RoadCov));
 float rawW = saturate(GroundWater) * roadCut;
 float n1 = AcWorldValueNoise2(LWCAbsXY, 240.0, 0.0);
@@ -382,6 +436,8 @@ float3 bedSrc = lerp(A, pureBankSlice, smoothstep(0.14, 0.40, wRaw));
 float depth01 = saturate((wRaw - 0.18) / 0.76);
 float extinction = lerp(lerp(2.8, 7.0, marsh), 1.38, sea);
 float transmittance = exp(-depth01 * extinction) * (1.0 - smoothstep(0.86, 0.99, depth01)) * (1.0 - bothWater);
+// The sea surface is opaque: let the last of the bed go before its cut at 0.735 coverage.
+transmittance *= 1.0 - sharedPlanes * seaShare * smoothstep(0.50, 0.72, coastWeight);
 float3 bedTint = lerp(lerp(float3(0.86, 0.96, 0.92), float3(0.70, 0.66, 0.40), marsh), float3(0.78, 0.98, 0.92), sea);
 float3 bedCol = bedSrc * lerp(lerp(0.54, 0.72, sea), lerp(0.34, 0.46, sea), depth01) * bedTint;
 float motion = lerp(1.0, 0.35, saturate(Reduced));
@@ -399,15 +455,15 @@ float3 marshDeep = float3({WATER_MARSH_DEEP_COLOR[0]}, {WATER_MARSH_DEEP_COLOR[1
 float3 marshShallow = float3({WATER_MARSH_SHALLOW_COLOR[0]}, {WATER_MARSH_SHALLOW_COLOR[1]}, {WATER_MARSH_SHALLOW_COLOR[2]});
 float3 marshHoriz = float3({WATER_MARSH_HORIZON_COLOR[0]}, {WATER_MARSH_HORIZON_COLOR[1]}, {WATER_MARSH_HORIZON_COLOR[2]});
 float3 frothCol = float3({WATER_SWAMP_FROTH_COLOR[0]}, {WATER_SWAMP_FROTH_COLOR[1]}, {WATER_SWAMP_FROTH_COLOR[2]});
-float3 deepCol = lerp(lerp(freshDeep, marshDeep, marsh), seaDeep, sea);
-float3 shallowCol = lerp(lerp(freshShallow, marshShallow, marsh), seaShallow, sea);
-float3 horizCol = lerp(lerp(freshHoriz, marshHoriz, marsh), seaHoriz, sea);
-float3 waterCol = lerp(deepCol, shallowCol, lerp((1.0 - depth01) * lerp(0.50, 0.88, marsh), lerp(0.68, 0.96, 1.0 - depth01), sea));
+float3 deepCol = lerp(lerp(freshDeep, marshDeep, marsh), seaDeep, seaTint);
+float3 shallowCol = lerp(lerp(freshShallow, marshShallow, marsh), seaShallow, seaTint);
+float3 horizCol = lerp(lerp(freshHoriz, marshHoriz, marsh), seaHoriz, seaTint);
+float3 waterCol = lerp(deepCol, shallowCol, lerp((1.0 - depth01) * lerp(0.50, 0.88, marsh), lerp(0.68, 0.96, 1.0 - depth01), seaTint));
 """ + WATER_BREEZE_FILM_HLSL + """
 waterCol = lerp(waterCol, marshShallow * 1.15, filmPatch * marsh * 0.32);
-float coastWeight = lerp(sea, saturate(Coverage), saturate(WaterOwner));
-waterCol = AcShoalColor(waterCol, LWCAbsXY, AcBeachDistance(coastWeight),
-    smoothstep(0.10, 0.42, sea) * (1.0 - smoothstep(0.97, 1.0, coastWeight)), T, CamVec.z, HorizonScale);
+float shoalDistance = lerp(AcBeachDistance(coastWeight), AcShoalDistance(coastWeight, ShoreProx), saturate(WaterOwner));
+waterCol = AcShoalColor(waterCol, LWCAbsXY, shoalDistance,
+    lerp(smoothstep(0.10, 0.42, sea), seaShare, sharedPlanes) * (1.0 - smoothstep(0.97, 1.0, coastWeight)), T, CamVec.z, HorizonScale);
 FilmRoughAdd = breezeRough;
 float fresnel = lerp(0.03, 1.0, pow(1.0 - saturate(abs(CamVec.z)), 3.5)) * lerp(1.0, 0.72, marsh);
 waterCol = lerp(waterCol, horizCol * saturate(HorizonScale), fresnel);

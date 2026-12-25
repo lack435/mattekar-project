@@ -27,6 +27,8 @@ namespace AcPreWorldTips
 		/** The player's active bindings; null leaves out every tip that names a key. */
 		const FAcInputBindingSet* Bindings = nullptr;
 		bool bFeedbackAvailable = false;
+		/** The character screens built around the character (#9476), whose tips only inform. */
+		bool bOverScene = false;
 	};
 
 	/** The keyboard and mouse keys bound to an action, as a player reads them ("G or F7"); empty when it has none. */

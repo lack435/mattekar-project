@@ -1,9 +1,14 @@
 #pragma once
 
+#include "AcGamepad.h"
+#include "AcShellGamepad.h"
 #include "AcUiClassicArt.h"
+#include "AcUiPresentation.h"
 #include "AcUiSkin.h"
 #include "Kit/AcUiKitSkin.h"
+#include "Kit/AcUiKitStyle.h"
 #include "Kit/AcUiKitTypes.h"
+#include "Kit/AcUiSoftLight.h"
 #include "Layout/FlowDirection.h"
 #include "Misc/Optional.h"
 #include "Rendering/DrawElements.h"
@@ -151,8 +156,36 @@ public:
 	}
 	bool HasHoverGlow() const { return Light.IsSet(); }
 
+	/** #9476: the plate is lit from within (UAcUiButton::SetLuminous); unset, the style's own plate. */
+	struct FLuminous
+	{
+		bool bFocusEdge = false;
+		/** Reduced motion: the glow holds still. */
+		bool bStill = false;
+		bool operator==(const FLuminous& Other) const { return bFocusEdge == Other.bFocusEdge && bStill == Other.bStill; }
+	};
+	void SetLuminous(const TOptional<FLuminous>& InLuminous)
+	{
+		if (Luminous != InLuminous)
+		{
+			Luminous = InLuminous;
+			// It breathes, and its light eases.
+			ForceVolatile(Luminous.IsSet());
+			Invalidate(EInvalidateWidgetReason::Paint);
+		}
+	}
+	bool IsLuminous() const { return Luminous.IsSet(); }
+
 	/** The focus it holds came from a pointer press: a shell button shows its focus edge for the keyboard's only (#7714). */
 	bool WasFocusedByPointer() const { return bFocusedByPointer; }
+
+	/** #9506: the button takes the focus while a gamepad may play, and is the mouse's alone otherwise. */
+	void SetPadFocusable(bool bInPadFocusable) { bPadFocusable = bInPadFocusable; }
+
+	virtual bool SupportsKeyboardFocus() const override
+	{
+		return SButton::SupportsKeyboardFocus() || (bPadFocusable && AcGamepad::IsEnabled());
+	}
 
 	virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override
 	{
@@ -178,7 +211,30 @@ public:
 		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle,
 		bool bParentEnabled) const override
 	{
+		const int32 Layer = PaintButton(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle,
+			bParentEnabled);
+		if (!bPadFocusable || !AcShellGamepad::IsLeading() || !HasAnyUserFocus().IsSet())
+		{
+			return Layer;
+		}
+		FocusOutline = AcUiKitStyle::MakeShellFocusOutline(AcUiPresentation::IsHighContrast());
+		FSlateDrawElement::MakeBox(OutDrawElements, Layer + 1, AllottedGeometry.ToPaintGeometry(), &FocusOutline,
+			ESlateDrawEffect::None, FocusOutline.GetTint(InWidgetStyle));
+		return Layer + 1;
+	}
+
+private:
+	int32 PaintButton(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
+		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle,
+		bool bParentEnabled) const
+	{
 		const bool bEnabled = ShouldBeEnabled(bParentEnabled);
+		if (Luminous && bEnabled)
+		{
+			LayerId = PaintLuminous(Args, AllottedGeometry, OutDrawElements, LayerId, InWidgetStyle) + 1;
+			return SButton::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle,
+				bParentEnabled);
+		}
 		if (Skin.Kind != FAcUiButtonSkin::EKind::None)
 		{
 			AcUiKitSkin::EInteraction Interaction = AcUiKitSkin::GetInteraction(bEnabled, IsPressed(), IsHovered());
@@ -209,7 +265,21 @@ public:
 			bEnabled);
 	}
 
-private:
+	int32 PaintLuminous(const FPaintArgs& Args, const FGeometry& AllottedGeometry,
+		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle) const
+	{
+		const double Now = Args.GetCurrentTime();
+		// The first paint shows the state it is in; later ones ease to it.
+		const float Step = LightSeconds > 0.0 ? static_cast<float>(FMath::Clamp(Now - LightSeconds, 0.0, 0.25)) : 1.0f;
+		LightSeconds = Now;
+		PlateLight.Hover = FMath::FInterpConstantTo(PlateLight.Hover, IsHovered() ? 1.0f : 0.0f, Step, 7.0f);
+		PlateLight.Press = FMath::FInterpConstantTo(PlateLight.Press, IsPressed() ? 1.0f : 0.0f, Step, 14.0f);
+		PlateLight.Glow = AcUiSoftLight::GlowAt(Now, Luminous->bStill);
+		PlateLight.bFocusEdge = Luminous->bFocusEdge;
+		return AcUiSoftLight::PaintPlate(OutDrawElements, LayerId, AllottedGeometry, PlateLight,
+			InWidgetStyle.GetColorAndOpacityTint().A);
+	}
+
 	/** Under RTL flow, mirror horizontal page-arrow families so previous/first and next/last point in flow direction. */
 	FName EffectiveFixedFamily() const
 	{
@@ -351,6 +421,12 @@ private:
 	FVector2f MinBoxSize = FVector2f::ZeroVector;
 	/** SetHoverGlow's light; unset draws none. */
 	TOptional<FLinearColor> Light;
+	TOptional<FLuminous> Luminous;
+	mutable AcUiSoftLight::FPlateLight PlateLight;
+	mutable double LightSeconds = 0.0;
 	FSimpleDelegate KeyboardTookFocus;
 	bool bFocusedByPointer = false;
+	bool bPadFocusable = false;
+	/** The pad's edge, resolved each paint (a draw element keeps a pointer to it). */
+	mutable FSlateBrush FocusOutline;
 };

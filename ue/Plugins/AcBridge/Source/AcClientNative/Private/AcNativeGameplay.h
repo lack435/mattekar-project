@@ -190,7 +190,7 @@ using FAcNativeGameplayCommand = std::variant<FAcNativeChatCommand, FAcNativeInv
 	FAcNativePlayerStateCommand, FAcNativeServerDialogAnswer, EAcNativeClientQuestionAction, FAcNativeHousingPayment,
 	FAcNativeHousingManagement, FAcNativeBookCommand, FAcNativeAppraiseCommand, EAcNativeMovementAction,
 	FAcNativeSelectionKeyCommand, FAcNativeAnimationEmoteCommand, FAcNativeAbandonContractCommand,
-	FAcNativeInscriptionCommand>;
+	FAcNativeInscriptionCommand, EAcNativeFocusAction>;
 
 /** /die and /house abandon open retail's confirmation questions (#8173); unset for any other line. */
 TOptional<EAcNativeClientQuestionAction> AcParseNativeClientQuestion(const FString& Command);

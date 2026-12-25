@@ -96,6 +96,25 @@ bool FAcSelectionIndicatorArrowTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcSelectionIndicatorLockBracketsTest,
+	"AcBridge.SelectionIndicator.LockBrackets", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FAcSelectionIndicatorLockBracketsTest::RunTest(const FString&)
+{
+	using namespace AcSelectionIndicatorLayout;
+	const FVector2f Marker(12.0f, 12.0f);
+	const FCorners Near = PlaceCorners(FBox2f(FVector2f(300, 200), FVector2f(500, 400)), Marker, FVector2f(800, 600), 8.0f);
+	const FBox2f Open = PlaceLockBrackets(Near, Marker, 0.0f);
+	const FBox2f Half = PlaceLockBrackets(Near, Marker, 0.5f);
+	const FBox2f Closed = PlaceLockBrackets(Near, Marker, 1.0f);
+	TestTrue(TEXT("they start where the markers are"), Open.Min.Equals(Near.TopLeft) && Open.Max.Equals(Near.BottomRight + Marker));
+	TestTrue(TEXT("and close in evenly"), Open.IsInside(Half) && Half.IsInside(Closed) &&
+		Closed.GetCenter().Equals(Open.GetCenter(), 0.01f));
+	const FCorners Far = PlaceCorners(FBox2f(FVector2f(400, 300), FVector2f(401, 301)), Marker, FVector2f(800, 600), 8.0f);
+	const FVector2f Smallest = PlaceLockBrackets(Far, Marker, 1.0f).GetSize();
+	TestTrue(TEXT("a far target's do not touch"), Smallest.X > 18.0f && Smallest.Y > 18.0f);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcSelectionIndicatorRetailTintTest,
 	"AcBridge.SelectionIndicator.RetailTint", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FAcSelectionIndicatorRetailTintTest::RunTest(const FString&)

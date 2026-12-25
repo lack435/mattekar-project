@@ -1,5 +1,7 @@
 #include "AcRuntimeContentArchive.h"
 
+#include "AcDomainProfile.h"
+
 #include "AcBridgeLog.h"
 #include "Algo/Sort.h"
 #include "HAL/PlatformFileManager.h"
@@ -554,7 +556,10 @@ bool FAcRuntimeContentArchive::Read(
 	}
 	OutPayload.SetNumUninitialized(static_cast<int32>(Entry->StoredBytes));
 	uint8 Digest[SHA256_DIGEST_LENGTH]{};
+	// A read on the game thread waits for the disk, and for any worker reading through the same handle.
+	const bool bProfile = IsInGameThread() && AcDomainProfile::IsEnabled();
 	{
+		AcDomainProfile::FStep Step(TEXT("archive read"), bProfile);
 		FScopeLock Lock(&FileMutex);
 		if (!File || !ReadAt(*File, Entry->Offset, OutPayload.GetData(), OutPayload.Num()))
 		{
@@ -562,6 +567,7 @@ bool FAcRuntimeContentArchive::Read(
 			return Fail(OutError, TEXT("runtime content record read failed"));
 		}
 	}
+	AcDomainProfile::FStep HashStep(TEXT("archive hash"), bProfile);
 	if (!HashBytes(OutPayload.GetData(), Entry->StoredBytes, Digest) ||
 		FMemory::Memcmp(Digest, Entry->Digest.GetData(), SHA256_DIGEST_LENGTH) != 0)
 	{

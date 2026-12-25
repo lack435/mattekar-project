@@ -61,8 +61,24 @@ FString FAcNativeSessionWorker::ReadLocalizedCharacterMessage(uint32 TableKey, c
 	return Fallback;
 }
 
+FString FAcNativeSessionWorker::AddAccountInUseAdvice(FString Reason)
+{
+	// The reason is the player's DAT text, which may or may not end its sentence.
+	Reason.TrimEndInline();
+	if (!Reason.EndsWith(TEXT(".")) && !Reason.EndsWith(TEXT("!")))
+	{
+		Reason += TEXT(".");
+	}
+	return Reason + TEXT(" If you just quit, wait a few seconds, then press Play again.");
+}
+
 FString FAcNativeSessionWorker::CharacterLoginFailureText(uint32 Result) const
 {
+	if (Result == AcCore::CharacterErrorCharacterInWorld)
+	{
+		// The usual cause is a login right after quitting, so say what to do (#9456).
+		return TEXT("Your character is still leaving the world. Wait a few seconds, then press Play again.");
+	}
 	// gmUIFlow::RecvNotice_CharacterError (0x47ABC0), installed-client jump table.
 	struct FMessage
 	{
@@ -95,7 +111,7 @@ FString FAcNativeSessionWorker::CharacterLoginFailureText(uint32 Result) const
 		{0x1000000A, "ID_CHAR_ERROR_ENTER_GAME_CHARACTER_LOCKED"},
 		{0x10000002, "ID_CHAR_ERROR_SUBSCRIPTION_EXPIRED"}
 	};
-	const FString Fallback = Result == 1
+	const FString Fallback = Result == AcCore::CharacterErrorAccountInUse
 		? TEXT("This account is already logged in. Close its other session and try again.")
 		: FString::Printf(TEXT("The server refused the character login (error %u)."), Result);
 	if (!Result || Result > UE_ARRAY_COUNT(Messages) || !Messages[Result - 1].Token)
@@ -103,7 +119,9 @@ FString FAcNativeSessionWorker::CharacterLoginFailureText(uint32 Result) const
 		return Fallback;
 	}
 	const FMessage& Message = Messages[Result - 1];
-	return ReadLocalizedCharacterMessage(Message.Table, Message.Token, Fallback);
+	const FString Text = ReadLocalizedCharacterMessage(Message.Table, Message.Token, Fallback);
+	// Repeated presses keep this refusal going, so say that waiting is what helps (#9464).
+	return Result == AcCore::CharacterErrorAccountInUse ? AddAccountInUseAdvice(Text) : Text;
 }
 
 void FAcNativeSessionWorker::ObserveCharacterLoginError(const uint8* Data, size_t Size, bool bLoggingOff)
@@ -117,6 +135,11 @@ void FAcNativeSessionWorker::ObserveCharacterLoginError(const uint8* Data, size_
 		{
 			FScopeLock Lock(&UpdateMutex);
 			Update.ErrorText = MoveTemp(Text);
+		}
+		if (Phase == EAcNativeSessionPhase::Entering && !WorldState.GetPlayerId())
+		{
+			// The server refused the entry before it sent the player, so there is no logoff of ours to wait for (#9456).
+			PlayerId = 0;
 		}
 		BeginClose(EAcNativeSessionError::Character);
 	}

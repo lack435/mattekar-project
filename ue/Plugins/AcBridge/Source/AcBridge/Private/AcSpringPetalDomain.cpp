@@ -3,6 +3,7 @@
 #include "AcBridgeSubsystem.h"
 #include "AcAutumnCrown.ush"
 #include "AcPresentationFrame.h"
+#include "AcPrimitiveDataSlots.h"
 #include "AcSeasonAssets.h"
 #include "AcSeasonCover.ush"
 #include "AcSeasonDomain.h"
@@ -128,7 +129,7 @@ void UAcSpringPetalDomain::FitBlossom(UStaticMeshComponent& Host, int32 Instance
 	Flowers->SetCastShadow(Host.CastShadow);
 	Flowers->SetAffectDistanceFieldLighting(false);
 	Flowers->SetVisibleInRayTracing(false);
-	Flowers->SetCustomPrimitiveDataFloat(0, Window);
+	Flowers->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::BlossomWindow, Window);
 	Flowers->RegisterComponent();
 	Streamer->ApplySurfaceWeatherMaterials(Flowers, Word, .95f, 1);
 	Blossoms.Add(Key, Flowers);

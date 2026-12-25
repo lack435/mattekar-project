@@ -67,6 +67,7 @@ void UAcSettingsWidget::AddNameplateRows()
 	{
 		AddVertical(SettingsRows, MakeToggleRow(Toggle.Name, Toggle.Label, Toggle.Description, *Toggle.CheckBox),
 			FMargin(0.0f, 8.0f));
+		AddSearchWords(NSLOCTEXT("MattekarSettings", "NameplateTogglesSearchWords", "name tag health bar overhead show hide"));
 	}
 	if (NameplateHostilesCheckBox) { NameplateHostilesCheckBox->OnCheckStateChanged.AddUniqueDynamic(this, &UAcSettingsWidget::HandleNameplateHostilesChanged); }
 	if (NameplatePlayersCheckBox) { NameplatePlayersCheckBox->OnCheckStateChanged.AddUniqueDynamic(this, &UAcSettingsWidget::HandleNameplatePlayersChanged); }

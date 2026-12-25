@@ -41,6 +41,9 @@ public:
 	/** Paint-time placement in the overlay's local space; false when nothing should draw. */
 	bool ResolvePlacement(const FVector2f& LocalSize, bool bRetail, FAcSelectionIndicatorPlacement& OutPlacement) const;
 
+	/** A gamepad is locked on to the target: its markers close into brackets, and open again when the lock lets go. */
+	void SetLockedOn(bool bLocked) { bLockedOn = bLocked; }
+
 	/** Harness/editor introspection: whether the overlay is in the viewport. */
 	bool IsOverlayPresent() const { return Overlay.IsValid(); }
 	/** Harness/editor introspection: the accepted target currently presented (0 = none). */
@@ -82,4 +85,7 @@ private:
 	/** Selection sphere in the target actor's frame, UE centimeters. */
 	FVector SphereCenter = FVector::ZeroVector;
 	double SphereRadius = 0.0;
+	bool bLockedOn = false;
+	/** FAcSelectionIndicatorPlacement::LockedOn. */
+	float LockShown = 0.0f;
 };

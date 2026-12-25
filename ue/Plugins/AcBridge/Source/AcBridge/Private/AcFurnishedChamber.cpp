@@ -2,6 +2,7 @@
 #include "AcAuthoredPropComponent.h"
 #include "AcHoltburgPresentationComponent.h"
 #include "AcDungeonAmbientChannels.h"
+#include "AcPrimitiveDataSlots.h"
 #include "AcTownDecorationAssets.h"
 #include "AcWorldStreamerTypes.h"
 #include "Components/StaticMeshComponent.h"
@@ -22,8 +23,6 @@ static constexpr uint32 AcChamberUpperWall = 0x0800037C;
 // The kit's ceiling is fitted under a 6 m room; an upper storey is 4 m tall.
 static constexpr float AcChamberRoomHeightCm = 600.0f;
 static constexpr float AcChamberUpperHeightCm = 400.0f;
-// Custom primitive data the plaster reads: 1 on an upper-storey shell turns off the bedding band.
-static constexpr int32 AcChamberUpperStoreyCpdIndex = 2;
 static constexpr float AcChamberFitToleranceMeters = 0.1f;
 
 /** A centred opening the side modules are cut for. */
@@ -489,7 +488,7 @@ bool AcFurnishedChamber::AttachRoom(UStaticMeshComponent& Shell, const FAcEnvCel
 	}
 	if (Plan.bUpperStorey)
 	{
-		Shell.SetCustomPrimitiveDataFloat(AcChamberUpperStoreyCpdIndex, 1.0f);
+		Shell.SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::UpperStorey, 1.0f);
 	}
 	Shell.ComponentTags.Add(RoomTag);
 	return true;

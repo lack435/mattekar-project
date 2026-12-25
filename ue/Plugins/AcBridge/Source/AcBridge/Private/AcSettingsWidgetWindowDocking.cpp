@@ -71,6 +71,7 @@ void UAcSettingsWidget::AddOpenInventoryWhenLootingRow()
 		NSLOCTEXT("MattekarSettings", "OpenInventoryWhenLootingDescription",
 			"Opening a corpse or chest also opens your Inventory. Off, only the loot window opens."),
 		OpenInventoryWhenLootingCheckBox), FMargin(0.0f, 8.0f));
+	AddSearchWords(NSLOCTEXT("MattekarSettings", "OpenInventoryWhenLootingSearchWords", "keep close closed corpse chest bag pack backpack automatically"));
 	if (OpenInventoryWhenLootingCheckBox)
 	{
 		OpenInventoryWhenLootingCheckBox->OnCheckStateChanged.AddUniqueDynamic(this,

@@ -14,6 +14,7 @@
 #include "AcEffectsDomain.h"
 #include "AcFireComponent.h"
 #include "AcFireProfiles.h"
+#include "AcPrimitiveDataSlots.h"
 #include "AcWorldStreamer.h"
 #include "AcWorldTeardownHelpers.h"
 #include "AcSetupLightService.h"
@@ -912,7 +913,7 @@ void UAcHoltburgPresentationComponent::UpdateAdditions(bool bVisible)
 		{
 			if (IsValid(Mesh) && Mesh->ComponentHasTag(TEXT("CottageInstanceLantern")))
 			{
-				Mesh->SetCustomPrimitiveDataFloat(0, Glow);
+				Mesh->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::LampGlow, Glow);
 			}
 		}
 	}

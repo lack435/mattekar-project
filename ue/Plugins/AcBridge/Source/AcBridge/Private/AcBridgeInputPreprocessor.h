@@ -123,6 +123,8 @@ private:
 	void AddKeyboardRoot(const TSharedRef<SWidget>& Root);
 	/** Suppressed input, a HUD panel or a Decal window keeps this press out of the world (and the orbit). */
 	bool IsPressKeptFromWorld(const FPointerEvent& Event) const;
+	/** The event is the gamepad cursor's own, for the interface alone: not the mouse's, and nothing of the world's. */
+	bool IsGamepadCursorSending() const;
 	bool TryForwardAuxiliaryMousePress(FSlateApplication& SlateApp, const FPointerEvent& Event);
 	void ForwardMouseButton(const FPointerEvent& Event, bool bPressed);
 	TWeakObjectPtr<UAcBridgeInput> Owner;

@@ -161,8 +161,8 @@ namespace AcCore
 	}
 
 	std::vector<FTerrainAmbientPlay> FTerrainAmbience::Tick(const FDatSceneryLookup& Lookup,
-		const FSphereTransitionWorld& World, const std::array<float, 256>& Heights, const FDatContainer& Portal,
-		const FObjectPosition& Listener, double Now, const std::function<float()>& Draw)
+		const FSphereTransitionWorld& World, const std::array<float, 256>& Heights,
+		const std::function<const std::vector<uint8_t>&(uint32_t)>& FindSoundTable, const FObjectPosition& Listener, double Now, const std::function<float()>& Draw)
 	{
 		std::vector<FTerrainAmbientPlay> Plays;
 		if (Profiles.empty())
@@ -179,7 +179,7 @@ namespace AcCore
 				continue;
 			}
 			const float Share = Blend.Weight / TotalWeight;
-			std::vector<uint8_t> Sounds;
+			const std::vector<uint8_t>& Sounds = FindSoundTable(Profile.SoundTableId);
 			for (size_t SoundIndex = 0; SoundIndex < Profile.Sounds.size(); ++SoundIndex)
 			{
 				const FDatAmbientSound& Entry = Profile.Sounds[SoundIndex];
@@ -199,7 +199,7 @@ namespace AcCore
 				const float Interval = bCentered ? Entry.MinInterval :
 					Entry.MinInterval + (Entry.MaxInterval - Entry.MinInterval) * Draw();
 				Next = Now + std::max(0.001f, Interval);
-				if (!bPlay || (Sounds.empty() && !Portal.ReadBytes(Profile.SoundTableId, Sounds)))
+				if (!bPlay || Sounds.empty())
 				{
 					continue;
 				}

@@ -27,6 +27,7 @@ void UAcSettingsWidget::AddThemeRows()
 	const FText ThemeLabel = NSLOCTEXT("MattekarSettings", "ChooseTheme", "Choose Theme");
 	const FText ThemeDescription = NSLOCTEXT("MattekarSettings", "ChooseThemeDescription",
 		"How the windows look. Pick one to see it on screen, then Apply to keep it.");
+	const int32 FirstRow = SettingsRows->GetChildrenCount();
 	AddVertical(SettingsRows, MakeBody(WidgetTree, TEXT("ChooseThemeDescription"), ThemeDescription, true));
 	ThemeValue = MakeBody(WidgetTree, TEXT("ThemeValue"), FText::GetEmpty());
 	AddVertical(SettingsRows, ThemeValue);
@@ -35,12 +36,17 @@ void UAcSettingsWidget::AddThemeRows()
 		"MattekarSettings", "ChooseThemeAccessible", "{0}. {1}"), ThemeLabel, ThemeDescription));
 	ChooseThemeButton->OnClicked.AddUniqueDynamic(this, &UAcSettingsWidget::HandleChooseTheme);
 	AddVertical(SettingsRows, ChooseThemeButton, FMargin(0.0f, 6.0f));
+	JoinSearchRows(FirstRow, ThemeLabel, NSLOCTEXT("MattekarSettings", "ChooseThemeSearchWords",
+		"skin style look appearance window color Mattekar Classic ACUI"));
 	// #8689: the ACUI theme's Background Color, shown only while ACUI is the draft's theme (RefreshThemeRows).
 	AcuiGroundRow = MakeChoiceRow(TEXT("AcuiGround"), TEXT("AcuiGround"),
 		NSLOCTEXT("MattekarSettings", "AcuiGround", "Background Color"),
 		NSLOCTEXT("MattekarSettings", "AcuiGroundDescription",
 			"The color of the ground gvbz's ACUI windows sit on."));
 	AddVertical(SettingsRows, AcuiGroundRow, FMargin(0.0f, 8.0f));
+	AddUnavailableRow(TEXT("AcuiGroundUnavailable"), NSLOCTEXT("MattekarSettings", "AcuiGround", "Background Color"),
+		NSLOCTEXT("MattekarSettings", "AcuiGroundDescription", "The color of the ground gvbz's ACUI windows sit on."),
+		AcSettingsWidgetPrivate::AcuiOnlyText(), AcuiGroundRow);
 }
 
 FText UAcSettingsWidget::AcuiGroundText(EAcUiGround Ground)

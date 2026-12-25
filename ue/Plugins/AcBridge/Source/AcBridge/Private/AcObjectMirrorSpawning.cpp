@@ -23,7 +23,7 @@
 #include "AcBridgeLog.h"
 
 AActor* UAcObjectMirror::SpawnPreWorldPreviewActor(
-	uint32 SetupId, const FTransform& InitialTransform)
+	uint32 SetupId, const FTransform& InitialTransform, uint32 PlacementId)
 {
 	// The pre-world preview (character creation) has NO per-tick mirror reconcile to assign/bind a
 	// late-arriving mesh, so anchor-first does not apply here. Pass bAllowPendingAnchor=false so a
@@ -32,10 +32,10 @@ AActor* UAcObjectMirror::SpawnPreWorldPreviewActor(
 	// mesh is resident. A null return with bMeshPending is the gate-on-resident path; otherwise it is a
 	// genuine spawn (resident mesh, or the visible static placeholder for an absent one).
 	bool bMeshPending = false;
-	// Pre-world preview: a character on the creation screen, with no live placement_id. Pass Resting
+	// Pre-world preview: a character on the creation screen, with no live placement_id. The default is Resting
 	// (101) -- a non-self-placement that WieldPlacementVariant maps to the canonical mesh -- so a static
 	// fallback preview does not resolve the Default (0) wield variant (issue #1515).
-	AActor* Actor = SpawnSkeletal(0u, SetupId, /*PlacementId=*/101u, InitialTransform, false, &bMeshPending,
+	AActor* Actor = SpawnSkeletal(0u, SetupId, PlacementId, InitialTransform, false, &bMeshPending,
 		/*bAllowPendingAnchor=*/false);
 	if (bMeshPending)
 	{

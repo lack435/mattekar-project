@@ -37,6 +37,9 @@ public:
 	 *  that pauses and tears down during Status-only hibernation (#8437). Semantic, network,
 	 *  UI, and teleport-ack domains keep returning false. */
 	virtual bool IsWorldPresentationDomain() const { return false; }
+	/** True when this domain draws the outdoor scene behind character select (#9476): while one is shown it ticks on the
+	 *  scene's stand-in frame (Ctx.bCharacterScene) instead of the session's, and OnBridgeLost ends it. */
+	virtual bool DrawsCharacterScene() const { return false; }
 	/** Tear down 3D world actors and flush GPU caches for Status-only hibernation (#8437).
 	 *  Default reaps actors via OnBridgeLost(); domains retaining GPU caches across OnBridgeLost
 	 *  override this to release them too while keeping session configuration intact for resume. */

@@ -237,6 +237,15 @@ static void TestCombatEvents()
 		});
 	}
 	CheckEvent(0x019eu, {0, 0, 0x11, 0x22}, CheckEmpty<std::string>);
+	// The two in it follow the message.
+	FBytes Death;
+	for (const uint32_t Word : {0x019eu, 0x00410001u, 0x50000011u, 0x80000022u})
+	{
+		Put(Death, Word);
+	}
+	FMagicCombatEvent DeathEvent;
+	assert(DecodeMagicCombatEvent(Death.data(), Death.size(), DeathEvent));
+	assert(DeathEvent.VictimId == 0x50000011u && DeathEvent.KillerId == 0x80000022u);
 	CheckEvent(0x01b8u, {}, CheckPayloadFree);
 
 	FBytes Body;

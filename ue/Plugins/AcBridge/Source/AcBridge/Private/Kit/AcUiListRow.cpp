@@ -109,6 +109,51 @@ void UAcUiListRow::SetColumns(const TArray<FAcUiListColumn>& InColumns)
 	ApplyTheme();
 }
 
+void UAcUiListRow::SetShellFocusable(bool bInShellFocusable)
+{
+	if (ensure(!MyButton.IsValid()))
+	{
+		InitIsFocusable(bInShellFocusable);
+	}
+}
+
+void UAcUiListRow::SetPadFocusable(bool bInPadFocusable)
+{
+	bPadFocusable = bInPadFocusable;
+	if (MyButton.IsValid())
+	{
+		StaticCastSharedPtr<SAcUiListRowButton>(MyButton)->SetPadFocusable(bPadFocusable);
+	}
+}
+
+void UAcUiListRow::SetTextSize(int32 InTextSize)
+{
+	if (TextSize != InTextSize)
+	{
+		TextSize = InTextSize;
+		ApplyTheme();
+	}
+}
+
+void UAcUiListRow::SetFlat(bool bInFlat)
+{
+	if (bFlat != bInFlat)
+	{
+		bFlat = bInFlat;
+		ApplyTheme();
+	}
+}
+
+void UAcUiListRow::SetQuiet(bool bInQuiet, int32 InHeadlineSize)
+{
+	if (bQuiet != bInQuiet || HeadlineSize != InHeadlineSize)
+	{
+		bQuiet = bInQuiet;
+		HeadlineSize = InHeadlineSize;
+		ApplyTheme();
+	}
+}
+
 void UAcUiListRow::SetStackPrimaryColumn(bool bStack)
 {
 	if (bStackPrimaryColumn == bStack)
@@ -563,6 +608,8 @@ TSharedRef<SWidget> UAcUiListRow::RebuildWidget()
 		FPointerEventHandler::CreateUObject(this, &ThisClass::HandleSlateDoubleClicked),
 		FPointerEventHandler::CreateUObject(this, &ThisClass::HandleSlateRightPressed));
 	MyButton = SlateButton;
+	SlateButton->SetRow(this);
+	SlateButton->SetPadFocusable(bPadFocusable);
 	if (GetChildrenCount() > 0)
 	{
 		CastChecked<UButtonSlot>(GetContentSlot())->BuildSlot(MyButton.ToSharedRef());
@@ -821,8 +868,13 @@ void UAcUiListRow::ApplyTheme()
 	else
 	{
 		FButtonStyle Style = AcUiKitStyle::MakeListRowStyle(AcUiKitStyle::ResolveListRow(bSelected, bHighContrast));
+		if (bFlat && !bSelected)
+		{
+			Style.SetNormal(AcUiKitSkin::MakeNoDrawBrush());
+		}
 		bSkinDrawn = AcUiHasSkinRowPlates();
-		if (bSkinDrawn)
+		const bool bPaintQuiet = bQuiet && !bSkinDrawn && !bHighContrast && AcUiTheme::GetStyle() == EAcUiStyle::Mattekar;
+		if (bSkinDrawn || bPaintQuiet)
 		{
 			// #8689: SAcUiListRowButton paints the skin's row piece at density; SButton's own plates draw nothing.
 			const FSlateBrush NoPlate = AcUiKitSkin::MakeNoDrawBrush();
@@ -834,7 +886,9 @@ void UAcUiListRow::ApplyTheme()
 		SetStyle(Style);
 		if (MyButton.IsValid())
 		{
-			StaticCastSharedPtr<SAcUiListRowButton>(MyButton)->SetSkinRow(bSkinDrawn, bSelected);
+			const TSharedPtr<SAcUiListRowButton> RowButton = StaticCastSharedPtr<SAcUiListRowButton>(MyButton);
+			RowButton->SetSkinRow(bSkinDrawn, bSelected);
+			RowButton->SetQuiet(bPaintQuiet, bSelected);
 		}
 	}
 	SetBackgroundColor(FLinearColor::White);
@@ -888,7 +942,10 @@ void UAcUiListRow::ApplyCell(int32 Column)
 	}
 	else
 	{
-		Text->SetFont(AcTextStyle::Font(AcTextStyle::EAcTextRole::Body, AcTextStyle::EAcTextSurface::Hud));
+		const bool bHeadline = Column == 0 && bQuiet && HeadlineSize > 0 && bStackPrimaryColumn && Columns.Num() > 1;
+		Text->SetFont(bHeadline
+			? AcTextStyle::Font(AcTextStyle::EAcTextRole::Identity, AcTextStyle::EAcTextSurface::Shell, HeadlineSize)
+			: AcTextStyle::Font(AcTextStyle::EAcTextRole::Body, AcTextStyle::EAcTextSurface::Hud, TextSize));
 		// An unavailable row reads muted throughout; otherwise each cell keeps its tone.
 		// #8689: under ACUI's row skin, selected normal-tone row text is gold (#F6EAB3) with a [0, 1] black shadow.
 		const EAcUiTone CellTone = bUnavailable ? EAcUiTone::Muted : GetCellTone(Column);
@@ -946,12 +1003,17 @@ void UAcUiListRow::HandleClicked()
 	PayloadClicked.Broadcast(*this, Clicked);
 }
 
+bool UAcUiListRow::TakesDoubleClick() const
+{
+	return !bHeader && (OnDoubleClickedPayload.IsBound() || PayloadDoubleClicked.IsBound());
+}
+
 FReply UAcUiListRow::HandleSlateDoubleClicked(const FGeometry& Geometry, const FPointerEvent& Event)
 {
 	(void)Geometry;
 	(void)Event;
 	// Nobody listening: SButton takes it as a second press, as for any plain button.
-	if (bHeader || (!OnDoubleClickedPayload.IsBound() && !PayloadDoubleClicked.IsBound()))
+	if (!TakesDoubleClick())
 	{
 		return FReply::Unhandled();
 	}

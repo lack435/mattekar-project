@@ -11,6 +11,7 @@
 
 class SBox;
 class UAcUiButton;
+class UAcUiLabelFit;
 class UAcUiStepper;
 class UAcUiTextField;
 class UTextBlock;
@@ -191,6 +192,10 @@ public:
 	 */
 	void BuildControls() { EnsureControls(); }
 
+	/** Choice mode: a name too long for the room between the arrows shrinks to fit it, as a kit label does, rather than
+	 *  end in an ellipsis. Call before the stepper builds its Slate. C++ only. */
+	void SetShrinksChoice();
+
 	/** The stepper's own controls, once it has built them (on first use, never on the class default). */
 	UAcUiButton* GetDecreaseButton() const { return DecreaseButton; }
 	UAcUiButton* GetIncreaseButton() const { return IncreaseButton; }
@@ -284,6 +289,10 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> ChoiceBlock = nullptr;
+
+	/** Holds ChoiceBlock where its name shrinks to fit (SetShrinksChoice). */
+	UPROPERTY(Transient)
+	TObjectPtr<UAcUiLabelFit> ChoiceFit = nullptr;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAcUiButton> DecreaseButton = nullptr;

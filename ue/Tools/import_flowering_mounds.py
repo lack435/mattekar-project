@@ -12,7 +12,7 @@ import material_weather_intent
 import seasonal_vegetation_material as seasons
 import temperate_conifer_authored_lods
 import tree_mesh_import
-from material_graph_edit import batch, clear_expressions, mesh_position, model_normal, quiet, require_no_play_session, surface_node
+from material_graph_edit import batch, clear_expressions, mesh_position, model_normal, pivot_position, quiet, require_no_play_session, surface_node
 from tools.world_art import temperate_tree_catalog as trees
 
 SOURCE = trees.SOURCE.with_name('TemperateCorner')
@@ -87,7 +87,8 @@ def material(name='M_FloweringMounds'):
             shader += '\n' + (SOURCE/'dungeon_plants.hlsl').read_text(encoding='ascii')
         elif name == 'M_Copperthorn':
             bindings['Season'], bindings['Cover'] = seasons.season_inputs(result, 2600, 1400)
-            bindings['Rest'] = resting_position()
+            # Settled snow keeps to the same leaves, whatever the rebased origin (#9416).
+            bindings['Rest'] = pivot_position(result, resting_position())
             shader += '\n' + (SOURCE/'copperthorn.hlsl').read_text(encoding='ascii')
         surface = surface_node(result, shader, bindings,
                                (('Colour', 3), ('Normal', 3), ('Roughness', 1), ('Subsurface', 3)))

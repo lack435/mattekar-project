@@ -1,5 +1,6 @@
 #include "Util/AcSeasonVegetation.h"
 
+#include "AcPrimitiveDataSlots.h"
 #include "AcSeasonDomain.h"
 #include "AcWorldStreamer.h"
 #include "Components/StaticMeshComponent.h"
@@ -80,12 +81,12 @@ void AcSeasonVegetation::BindAutumnCrown(UStaticMeshComponent& Mesh, const UAcWo
 	// Select the wetland finish even in protected climates. The fork still follows normal crown admission.
 	if (ModelId == OliveWeepingTree || ModelId == GoldenSwampTree)
 	{
-		Mesh.SetCustomPrimitiveDataFloat(SpringPaletteIndex, 1.0f);
+		Mesh.SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::SpringPalette, 1.0f);
 	}
 	// Shrubs, flowers and bank plants change colour but never feed the canopy leaf-drift emitter.
 	if (IsFloweringMound(ModelId) || IsGiantFlower(ModelId) || IsBankPlant(ModelId) || IsEarlyWildflower(ModelId))
 	{
-		Mesh.SetCustomPrimitiveDataFloat(SpringPaletteIndex, Streamer.IsWinterClimateProtected(LandblockWord) ? 0.0f : 1.0f);
+		Mesh.SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::SpringPalette, Streamer.IsWinterClimateProtected(LandblockWord) ? 0.0f : 1.0f);
 		return;
 	}
 	// The round saplings in each fir stand share the autumn palette.
@@ -98,6 +99,6 @@ void AcSeasonVegetation::BindAutumnCrown(UStaticMeshComponent& Mesh, const UAcWo
 	}
 	if ((bCrown && bOasisRoot) || !Streamer.IsWinterClimateProtected(LandblockWord))
 	{
-		Mesh.SetCustomPrimitiveDataFloat(bCrown ? AutumnCrownIndex : WaterLilyAutumnIndex, 1.0f);
+		Mesh.SetCustomPrimitiveDataFloat(bCrown ? AcPrimitiveDataSlots::AutumnCrown : AcPrimitiveDataSlots::WaterLilyAutumn, 1.0f);
 	}
 }

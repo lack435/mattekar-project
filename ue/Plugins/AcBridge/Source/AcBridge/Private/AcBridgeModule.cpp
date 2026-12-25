@@ -5,7 +5,10 @@
 #include "AcDomainSources.h"
 #include "AcAutomationScalabilityHold.h"
 #include "AcAutomationWorldReclaim.h"
+#include "AcFirstUseWaits.h"
 #include "AcGameThreadStallWatch.h"
+#include "AcCharacterScreens.h"
+#include "AcGamepad.h"
 #include "AcCrowdMenu.h"
 #include "AcInputActionCatalog.h"
 #include "AcLobbyDomain.h"
@@ -31,6 +34,7 @@
 #include "AcPixelStreamingOrigins.h"
 #include "AcUiThemeOverlays.h"
 #include "AcWindowsApplication.h"
+#include "Util/AcRendererPipelines.h"
 #include "Engine/Engine.h"
 #include "Misc/CoreDelegates.h"
 #if !UE_BUILD_SHIPPING
@@ -76,10 +80,13 @@ public:
 		AcRuntimeAnimCodecProof::RunIfRequested();
 		AcUpscalerDebugViewGuard::Startup();
 		AcSeason::ApplyAvailabilityStartupDefault();
+		AcCharacterScreens::ApplyStartupDefault();
+		AcGamepad::ApplyStartupDefault();
 		AcShadowCasterRefresh::Startup();
 		AcAutomationWorldReclaim::Startup();
 		AcAutomationScalabilityHold::Startup();
 		AcGameThreadStallWatchdog::Startup();
+		AcFirstUseWaits::StartupIfRequested();
 		AcUiPresentation::InstallTestThemeHold();
 #if AC_WITH_MCP_SERVER
 		AcMcpServer::StartupIfRequested();
@@ -93,21 +100,21 @@ public:
 		});
 		if (GEngine != nullptr && GEngine->IsInitialized())
 		{
-			AcUiTheme::LoadAtStartup();
+			LoadWithEngine();
 		}
 		else
 		{
-			ThemeLoadHandle = FCoreDelegates::GetOnPostEngineInit().AddStatic(&AcUiTheme::LoadAtStartup);
+			EngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddStatic(&LoadWithEngine);
 		}
 	}
 
 	virtual void ShutdownModule() override
 	{
 		AcDomainSources::Unregister();
-		if (ThemeLoadHandle.IsValid())
+		if (EngineInitHandle.IsValid())
 		{
-			FCoreDelegates::GetOnPostEngineInit().Remove(ThemeLoadHandle);
-			ThemeLoadHandle.Reset();
+			FCoreDelegates::GetOnPostEngineInit().Remove(EngineInitHandle);
+			EngineInitHandle.Reset();
 		}
 		AcCrowdMenu::Shutdown();
 		AcUiThemeOverlays::Shutdown();
@@ -116,6 +123,7 @@ public:
 		AcAutomationWorldReclaim::Shutdown();
 		AcAutomationScalabilityHold::Shutdown();
 		AcGameThreadStallWatchdog::Shutdown();
+		AcFirstUseWaits::Shutdown();
 		AcUiPresentation::UninstallTestThemeHold();
 #if !UE_BUILD_SHIPPING
 		AcOriginalViewProbe::Shutdown();
@@ -147,7 +155,15 @@ public:
 	}
 
 private:
-	FDelegateHandle ThemeLoadHandle;
+	/** What needs the engine up. */
+	static void LoadWithEngine()
+	{
+		AcUiTheme::LoadAtStartup();
+		AcRendererPipelines::RequestAtStartup();
+		AcRendererPipelines::DrawOffscreenOnce();
+	}
+
+	FDelegateHandle EngineInitHandle;
 	FDelegateHandle PreExitHandle;
 };
 

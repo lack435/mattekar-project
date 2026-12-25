@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 #include "HAL/PlatformProcess.h"
@@ -48,6 +49,15 @@ public:
 
 	/** The plugin host this install carries (DecalHost beside the game, out/decal_plugin_host in a checkout); empty when absent. */
 	static FString FindExecutable();
+
+#if WITH_EDITOR
+	/**
+	 * #9569: the newest file under Directories (searched recursively, notes in .md left out) written after Executable
+	 * was, or empty when none.
+	 * build_editor does not build the host, so a checkout can run one older than its sources.
+	 */
+	static FString FindNewerSource(const FString& Executable, TConstArrayView<FString> Directories);
+#endif
 
 	/**
 	 * #8961: where the host writes a minidump when it dies of an unhandled exception (Saved/DecalHostDumps, given to

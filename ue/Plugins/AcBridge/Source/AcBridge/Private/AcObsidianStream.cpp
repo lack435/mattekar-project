@@ -130,7 +130,7 @@ UTexture2D* FAcObsidianStream::MakeSurface()
 	{
 		return nullptr;
 	}
-	UTexture2D* Texture = UTexture2D::CreateTransient(1024, 1024, PF_B8G8R8A8, NAME_None, Mips[0]);
+	UTexture2D* Texture = UTexture2D::CreateTransient(1024, 1024, PF_B8G8R8A8);
 	if (!Texture)
 	{
 		return nullptr;
@@ -138,6 +138,9 @@ UTexture2D* FAcObsidianStream::MakeSurface()
 	Texture->SRGB = false;
 	Texture->NeverStream = true;
 	Texture->Filter = TF_Trilinear;
+	FTexture2DMipMap& First = Texture->GetPlatformData()->Mips[0];
+	FMemory::Memcpy(First.BulkData.Lock(LOCK_READ_WRITE), Mips[0].GetData(), Mips[0].Num());
+	First.BulkData.Unlock();
 	for (int32 Level = 1, Side = 512; Level < Mips.Num(); ++Level, Side /= 2)
 	{
 		FTexture2DMipMap* Mip = new FTexture2DMipMap(Side, Side, 1);

@@ -5,8 +5,8 @@
 #include "UObject/NameTypes.h"
 
 /**
- * Meshes whose custom primitive data is their own material's layout: a particle primitive, and the
- * volumes the effects draw on the engine sphere (the glow sphere, the darkness volume, the haze
+ * Meshes whose custom primitive data is their own material's layout: a particle primitive, the lying
+ * snow on a roof (slot 0 its weight), and the volumes the effects draw on the engine sphere (the glow sphere, the darkness volume, the haze
  * lens), whose slots carry colour, radius, seed and the like. The passes that write one shared slot
  * onto every mesh of an actor -- the interior ambient (slot 1) and the fixture glow (slot 0) -- leave
  * them alone. Written onto a glow sphere in a building, the ambient was its green and the glow card

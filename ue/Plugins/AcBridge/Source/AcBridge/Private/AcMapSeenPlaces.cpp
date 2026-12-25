@@ -1,6 +1,7 @@
 #include "AcMapSeenPlaces.h"
 
 #include "AcLocalSettingsScope.h"
+#include "Algo/AnyOf.h"
 #include "Containers/StringConv.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
@@ -41,6 +42,19 @@ static FVector2D StoredLocal(const FVector2D& Local)
 static FString CleanText(const FString& Text)
 {
 	return Text.TrimStartAndEnd().Left(FAcSeenPlaceStore::MaximumTextChars);
+}
+
+// Whether one of Sightings surely is Place (its kind and name) and stands where it was recorded; with bSameDestination,
+// one that also leads where Place does.
+static bool IsPlaceStillSeen(const FAcSeenPlace& Place, TConstArrayView<FAcSeenPlace> Sightings, bool bSameDestination)
+{
+	const FVector2D At = WorldMetres(Place.Landblock, Place.Local);
+	return Algo::AnyOf(Sightings, [&Place, &At, bSameDestination](const FAcSeenPlace& Sighting)
+	{
+		return Sighting.Kind == Place.Kind && CleanText(Sighting.Name) == Place.Name &&
+			(!bSameDestination || CleanText(Sighting.Destination) == Place.Destination) &&
+			FVector2D::Distance(At, WorldMetres(Sighting.Landblock, Sighting.Local)) <= FAcSeenPlaceStore::MoveMetres;
+	});
 }
 
 static bool ParseKind(const FString& Key, EAcSeenPlaceKind& OutKind)
@@ -203,6 +217,7 @@ FString FAcSeenPlaceStore::ResolvePath(uint32 InPlayerIid)
 
 void FAcSeenPlaceStore::Reset()
 {
+	BackgroundSave.Take(/*bWait*/ true); // the file may be read again right after this
 	Places.Reset();
 	StorePath.Reset();
 	PlayerIid = 0;
@@ -260,7 +275,7 @@ void FAcSeenPlaceStore::LoadFromPath(uint32 InPlayerIid, const FString& Path, FS
 	OutDiagnostic = FString::Printf(TEXT("seen places are read-only this session: %s"), *Error);
 }
 
-bool FAcSeenPlaceStore::Observe(const FAcSeenPlace& Sighting)
+bool FAcSeenPlaceStore::Observe(const FAcSeenPlace& Sighting, TConstArrayView<FAcSeenPlace> SeenTogether)
 {
 	if (!IsLoaded() || !IsPlaceInWorld(Sighting.Landblock, Sighting.Local))
 	{
@@ -293,6 +308,10 @@ bool FAcSeenPlaceStore::Observe(const FAcSeenPlace& Sighting)
 		// the place nor gives it a destination, and adds nothing; its own name, once the client has it, adds it.
 		const bool bSurelyThisPlace = !Name.IsEmpty() || Place.Name.IsEmpty();
 		bool bChanged = false;
+		if (Place.Name == Name && MatchDistance > MoveMetres && IsPlaceStillSeen(Place, SeenTogether, false))
+		{
+			return false;  // a neighbour of its kind and name, not the one the place was recorded for
+		}
 		if (bSurelyThisPlace && MatchDistance > MoveMetres)
 		{
 			Place.Landblock = Sighting.Landblock;
@@ -304,7 +323,8 @@ bool FAcSeenPlaceStore::Observe(const FAcSeenPlace& Sighting)
 			Place.Name = Name;
 			bChanged = true;
 		}
-		if (bSurelyThisPlace && !Destination.IsEmpty() && Place.Destination != Destination)
+		if (bSurelyThisPlace && !Destination.IsEmpty() && Place.Destination != Destination &&
+			!IsPlaceStillSeen(Place, SeenTogether, true))
 		{
 			Place.Destination = Destination;
 			bChanged = true;
@@ -337,9 +357,36 @@ bool FAcSeenPlaceStore::ForgetAll()
 	return true;
 }
 
+static FAcBackgroundSave::FResult WriteSeenPlaces(const FString& Path, uint32 PlayerIid, const TArray<FAcSeenPlace>& Places)
+{
+	const FString Text = FAcSeenPlaceStore::Encode(PlayerIid, Places);
+	const FTCHARToUTF8 Utf8(*Text);
+	if (Utf8.Length() > FAcSeenPlaceStore::MaximumDocumentBytes)
+	{
+		return {false, TEXT("seen places file would exceed its bounded size")};
+	}
+	if (AcUtil::AcWriteFileAtomically(Path,
+		TArrayView<const uint8>(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length())) !=
+		AcUtil::EAcAtomicWriteResult::Written)
+	{
+		return {false, TEXT("seen places file could not be written")};
+	}
+	return {true, FString()};
+}
+
+void FAcSeenPlaceStore::FinishBackgroundSave(bool bWait, FString& OutDiagnostic)
+{
+	if (TOptional<FAcBackgroundSave::FResult> Result = BackgroundSave.Take(bWait))
+	{
+		bDirty |= !Result->bSaved;
+		OutDiagnostic = MoveTemp(Result->Diagnostic);
+	}
+}
+
 bool FAcSeenPlaceStore::SaveIfDirty(FString& OutDiagnostic)
 {
-	OutDiagnostic.Reset();
+	FinishBackgroundSave(/*bWait*/ true, OutDiagnostic);
+	OutDiagnostic.Reset(); // a write that failed is tried again here
 	if (!bDirty)
 	{
 		return true;
@@ -348,20 +395,20 @@ bool FAcSeenPlaceStore::SaveIfDirty(FString& OutDiagnostic)
 	{
 		return false;
 	}
-	const FString Text = Encode(PlayerIid, Places);
-	const FTCHARToUTF8 Utf8(*Text);
-	if (Utf8.Length() > MaximumDocumentBytes)
+	FAcBackgroundSave::FResult Result = WriteSeenPlaces(StorePath, PlayerIid, Places);
+	OutDiagnostic = MoveTemp(Result.Diagnostic);
+	bDirty = !Result.bSaved;
+	return Result.bSaved;
+}
+
+void FAcSeenPlaceStore::SaveInBackground(FString& OutDiagnostic)
+{
+	OutDiagnostic.Reset();
+	FinishBackgroundSave(/*bWait*/ false, OutDiagnostic);
+	if (!bDirty || BackgroundSave.IsPending() || !bWritable || StorePath.IsEmpty() || PlayerIid == 0u)
 	{
-		OutDiagnostic = TEXT("seen places file would exceed its bounded size");
-		return false;
+		return;
 	}
-	if (AcUtil::AcWriteFileAtomically(StorePath,
-		TArrayView<const uint8>(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length())) !=
-		AcUtil::EAcAtomicWriteResult::Written)
-	{
-		OutDiagnostic = TEXT("seen places file could not be written");
-		return false;
-	}
+	BackgroundSave.Start([Path = StorePath, Iid = PlayerIid, Copy = Places]() { return WriteSeenPlaces(Path, Iid, Copy); });
 	bDirty = false;
-	return true;
 }

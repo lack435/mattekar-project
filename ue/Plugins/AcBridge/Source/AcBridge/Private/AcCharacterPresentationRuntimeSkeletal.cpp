@@ -298,6 +298,37 @@ UAnimSequence* UAcCharacterPresentationDomain::ResolveRuntimeDefaultAnimation(
 		: nullptr;
 }
 
+bool UAcCharacterPresentationDomain::SampleRuntimeClip(uint32 SetupId, uint32 AnimationId, float Fraction,
+	const USkeletalMesh& Mesh, TArray<FTransform>& OutPose)
+{
+	if (!RuntimeSkeletalCache || !RuntimeSkeletalCache->ContainsMotion(SetupId, AnimationId) ||
+		!ResolveRuntimeSkeletalMesh(SetupId, AnimationId))
+	{
+		return false;
+	}
+	const UAcRuntimeAnimSequence* Sequence = RuntimeSkeletalCache->FindBoundSkeletalSequence(SetupId, AnimationId);
+	const USkeleton* Skeleton = Sequence ? Sequence->GetSkeleton() : nullptr;
+	if (!Skeleton)
+	{
+		return false;
+	}
+	// The clip's skeleton is shared, so each rig bone is found in it by name.
+	const FReferenceSkeleton& ClipBones = Skeleton->GetReferenceSkeleton();
+	const FReferenceSkeleton& MeshBones = Mesh.GetRefSkeleton();
+	const double Time = FMath::Clamp(Fraction, 0.0f, 1.0f) *
+		FMath::Max(0.0, static_cast<double>(Sequence->GetPlayLength()) - UE_KINDA_SMALL_NUMBER);
+	OutPose = MeshBones.GetRefBonePose();
+	for (int32 Bone = 0; Bone < OutPose.Num(); ++Bone)
+	{
+		const int32 ClipBone = ClipBones.FindBoneIndex(MeshBones.GetBoneName(Bone));
+		if (ClipBone != INDEX_NONE)
+		{
+			Sequence->GetBoneTransform(OutPose[Bone], FSkeletonPoseBoneIndex(ClipBone), FAnimExtractContext(Time), false);
+		}
+	}
+	return true;
+}
+
 USkeletalMesh* UAcCharacterPresentationDomain::ResolveRuntimeSkeletalMesh(
 	uint32 SetupId, uint32 MotionKey, bool* bOutPending,
 	FMattekarRenditionAssetResolution* OutResolution)

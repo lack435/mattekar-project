@@ -476,9 +476,9 @@ TSharedPtr<const FAcTerrainGroundCoverage> UAcWorldStreamer::FindTerrainGround(u
 	// Neighbouring blocks share their cuts, so each is decoded once and kept in a small bounded cache.
 	if (const TSharedPtr<const FAcTerrainGroundCoverage>* Cached = State().TerrainGroundCache.Find(LandblockWord))
 	{
-		State().TerrainGroundCacheOrder.Remove(LandblockWord);
-		State().TerrainGroundCacheOrder.Add(LandblockWord);
-		return *Cached;
+		const TSharedPtr<const FAcTerrainGroundCoverage> Ground = *Cached;
+		KeepTerrainGround(LandblockWord, Ground);
+		return Ground;
 	}
 	// Only the plan is needed, so the cut is read straight from the blob rather than rebuilding the
 	// block's render geometry.
@@ -494,14 +494,20 @@ TSharedPtr<const FAcTerrainGroundCoverage> UAcWorldStreamer::FindTerrainGround(u
 		Triangles.Emplace(Cut[Index] * AcToUe, Cut[Index + 1] * AcToUe);
 	}
 	TSharedPtr<const FAcTerrainGroundCoverage> Ground = MakeShared<const FAcTerrainGroundCoverage>(Triangles);
-	State().TerrainGroundCache.Add(LandblockWord, Ground);
-	State().TerrainGroundCacheOrder.Add(LandblockWord);
+	KeepTerrainGround(LandblockWord, Ground);
+	return Ground;
+}
+
+void UAcWorldStreamer::KeepTerrainGround(uint32 CacheKey, const TSharedPtr<const FAcTerrainGroundCoverage>& Ground)
+{
+	State().TerrainGroundCacheOrder.Remove(CacheKey);
+	State().TerrainGroundCacheOrder.Add(CacheKey);
+	State().TerrainGroundCache.Add(CacheKey, Ground);
 	if (State().TerrainGroundCacheOrder.Num() > TerrainGroundCacheEntries)
 	{
 		State().TerrainGroundCache.Remove(State().TerrainGroundCacheOrder[0]);
 		State().TerrainGroundCacheOrder.RemoveAt(0);
 	}
-	return Ground;
 }
 
 bool UAcWorldStreamer::BuildTerrainRepresentationGeometry(uint32 LandblockWord,
@@ -534,15 +540,16 @@ bool UAcWorldStreamer::GatherTerrainCarveCells(uint32 LandblockWord,
 			FVector3f(Cell.AcPos.X, -Cell.AcPos.Y, Cell.AcPos.Z) * AcToUe);
 		Ordered.Emplace(Index, Carve);
 	};
+	bool bCellsRead = true;
 	if (State().EnvCellsBin.IsBacked())
 	{
 		TArray<TPair<uint16, FAcEnvCell>> Cells;
 		uint32 Declared = 0;
-		if (!ReadEnvCellBlock(LandblockWord, Cells, Declared))
+		bCellsRead = ReadEnvCellBlock(LandblockWord, Cells, Declared);
+		if (bCellsRead)
 		{
-			return false;
+			for (const TPair<uint16, FAcEnvCell>& Cell : Cells) { Add(Cell.Key, Cell.Value); }
 		}
-		for (const TPair<uint16, FAcEnvCell>& Cell : Cells) { Add(Cell.Key, Cell.Value); }
 	}
 	else
 	{
@@ -554,7 +561,26 @@ bool UAcWorldStreamer::GatherTerrainCarveCells(uint32 LandblockWord,
 	Ordered.Sort([](const auto& A, const auto& B) { return A.Key < B.Key; });
 	OutCells.Reserve(Ordered.Num());
 	for (const TPair<uint16, AcTerrainMeshRep::FTerrainCarveCell>& Cell : Ordered) { OutCells.Add(Cell.Value); }
-	return true;
+
+	const bool bDat = UsesDatOutdoorTerrain(LandblockWord);
+	const int32 VertexDim = bDat ? 9 : State().WorldVertexDim;
+	const FAcLandblockTerrain* Terrain = FindRenderTerrain(LandblockWord);
+	if (Terrain && VertexDim > 1 && Terrain->Terrain.Num() == VertexDim * VertexDim)
+	{
+		TArray<uint8> Types;
+		TArray<float> HeightsCm;
+		for (int32 X = 0; X < VertexDim; ++X)
+		{
+			for (int32 Y = 0; Y < VertexDim; ++Y)
+			{
+				Types.Add(static_cast<uint8>((Terrain->Terrain[X * VertexDim + Y] >> 2) & 0x1f));
+				HeightsCm.Add(RenderTerrainHeight(LandblockWord, X, Y, *Terrain));
+			}
+		}
+		AcTerrainMeshRep::AppendSeaCarves(Types, HeightsCm, VertexDim,
+			(bDat ? 24.0f : State().WorldCellSizeM) * AcToUe, OutCells);
+	}
+	return bCellsRead;
 }
 
 // SpawnTerrainGenerated's bOutPending (#8357): non-null lets a volcanic block fill its subdivided
@@ -827,8 +853,8 @@ AActor* UAcWorldStreamer::SpawnTerrainGenerated(uint32 LandblockWord, bool* bOut
 		TArray<FVector3f> RepPositions;
 		TArray<uint32> RepIndices;
 		AcTerrainMeshRep::CopyRepresentationGeometry(Geometry, RepPositions, RepIndices);
-		// An unreadable cell block builds the field uncarved, under the key the block had before
-		// carving: valid, and replaced by the carved key on a later visit that reads the cells.
+		// An unreadable cell block builds the field with only its sea carved, under a key of its own:
+		// valid, and replaced by the full key on a later visit that reads the cells.
 		TArray<AcTerrainMeshRep::FTerrainCarveCell> CarveCells;
 		if (!GatherTerrainCarveCells(LandblockWord, CarveCells))
 		{

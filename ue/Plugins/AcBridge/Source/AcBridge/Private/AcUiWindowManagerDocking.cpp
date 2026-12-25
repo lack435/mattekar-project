@@ -187,9 +187,11 @@ namespace AcUiWindowDocking
 			FBox2D Rect(ForceInit);
 			if (Placement.Edge == EAcUiDockEdge::Left)
 			{
-				// Tops aligned, and no taller than the host (nor shorter than its own minimum).
-				const double Height = FMath::Min(Guest.Size.Y, HostHeight);
-				if (Height < Guest.MinSize.Y - Tolerance)
+				// Tops aligned, and no taller than the host, except as far as its own minimum: the Inventory is as short
+				// as a nearly empty pack makes it (#8710), and opening one must not undock the Vendor. Past the host it
+				// keeps to the zone, and off a guest below.
+				const double Height = FMath::Max(FMath::Min(Guest.Size.Y, HostHeight), Guest.MinSize.Y);
+				if (Height > HostHeight + Tolerance && (Below || HostTopLeft.Y + Height > Zone.Max.Y + Tolerance))
 				{
 					return false;
 				}

@@ -9,6 +9,8 @@
 #include "Math/Vector.h"
 #include "UObject/NameTypes.h"
 
+class UClass;
+
 /**
  * Winter's festive dressing (ADR 0062 section 7, #7916): the curated placements a town wears while Winter is
  * effective. Mattekar data, never retail's seasonal DATs: each row stands an existing remastered prop (a candle
@@ -22,6 +24,13 @@
  */
 namespace AcWinterFestive
 {
+	/** FHost::Part of the host's root component, the building as the streamer placed it. */
+	inline const FName ShellPart{TEXT("Shell")};
+
+	/** Whether the engine numbered this name after the object's class (StaticMeshComponent_1). The editor counts up
+	 *  from 0 and a packaged game down from about 2147483646, so such a name never identifies anything (#9531). */
+	bool IsGeneratedName(FName Name, const UClass& Class);
+
 	/** The retail object a hosted row dresses. */
 	struct FHost
 	{
@@ -30,9 +39,10 @@ namespace AcWinterFestive
 		/** Where the host stands, landblock-local AC metres; the nearest placement of ModelId within WithinM binds. */
 		FVector At{FVector::ZeroVector};
 		float WithinM = 1.0f;
-		/** The host's remastered mesh component the piece hangs on and shows with (the remastered well's drawn mesh,
-		 *  HoltburgWell): a host that is not remastered, or whose remaster has not loaded, has none, so its piece
-		 *  waits. Required; its frame is the mount's. */
+		/** The host's remastered mesh component the piece hangs on and shows with: a host that is not remastered, or
+		 *  whose remaster has not loaded, has none, so its piece waits. Required; its frame is the mount's. Named by
+		 *  what the editor and a packaged game share: ShellPart, AcHoltburgDetailMesh::DetailTag, the static mesh
+		 *  asset it draws (SM_SmithExterior), or the name our code gave the component (HoltburgWell). */
 		FName Part;
 	};
 
@@ -81,6 +91,13 @@ namespace AcWinterFestive
 	/** The mesh visibility threshold of a fading piece: its light follows the eased Winter weight, and the piece
 	 *  itself stands from the middle of the ease, since the remastered props are opaque. */
 	inline constexpr float PieceShowWeight = 0.5f;
+
+	/**
+	 * As its season starts, a hosted piece is hidden and its light all but out, so the pieces go up over this many
+	 * ticks (#9433); at SpawnSpreadWeight whatever is still missing goes up at once.
+	 */
+	inline constexpr uint32 SpawnSpreadTicks = 8;
+	inline constexpr float SpawnSpreadWeight = 0.01f;
 
 	/** Default small warm light for Winter hosted lanterns carrying a _Glow mesh without an explicit light (#8449). */
 	inline const FLinearColor DefaultLanternColor{1.0f, 0.445f, 0.15f, 1.0f};

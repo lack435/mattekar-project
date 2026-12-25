@@ -51,6 +51,17 @@ const TArray<uint16>& UAcWorldStreamer::FindRoomsSeenFromOutside(uint32 Landbloc
 	{
 		return *SeenOutsideRooms; // the retail client's backend: no DATs to ask
 	}
+	return State().RoomsSeenFromOutside.Add(LandblockWord, ReadRoomsSeenFromOutside(LandblockWord, *SeenOutsideRooms));
+}
+
+TArray<uint16> UAcWorldStreamer::ReadRoomsSeenFromOutside(uint32 LandblockWord,
+	TConstArrayView<uint16> SeenOutsideRooms) const
+{
+	const FString* Directory = FindWorldDatDirectory();
+	if (!Directory || Directory->IsEmpty())
+	{
+		return TArray<uint16>(SeenOutsideRooms);
+	}
 	constexpr size_t MaximumRecordBytes = 4 * 1024 * 1024;
 	const uint32 InfoId = (LandblockWord << 16) | 0xFFFEu;
 	const std::filesystem::path CellDat(*(*Directory / TEXT("client_cell_1.dat")));
@@ -69,15 +80,12 @@ const TArray<uint16>& UAcWorldStreamer::FindRoomsSeenFromOutside(uint32 Landbloc
 		// A block may have rooms and no record of its buildings; the ground it always has tells that from an unreadable DAT.
 		bKnown = AcCore::FDatContainer::ReadInstalledRecord(CellDat, InfoId | 1u, Bytes, MaximumRecordBytes);
 	}
-	TArray<uint16>& Rooms = State().RoomsSeenFromOutside.Add(LandblockWord);
-	if (bKnown)
+	if (!bKnown)
 	{
-		CollectRoomsSeenFromOutside(*SeenOutsideRooms, Buildings, Rooms);
+		return TArray<uint16>(SeenOutsideRooms);
 	}
-	else
-	{
-		Rooms = *SeenOutsideRooms;
-	}
+	TArray<uint16> Rooms;
+	CollectRoomsSeenFromOutside(SeenOutsideRooms, Buildings, Rooms);
 	return Rooms;
 }
 

@@ -192,6 +192,14 @@ bool FAcPreWorldNativeRandomScopeTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	for (int32 Round = 0; Round < 8; ++Round)
+	{
+		TestTrue(TEXT("the first character rolls"), Creator.RandomizeFirst(3));
+		TestEqual(TEXT("and is of the heritage whose place stands"), Creator.Choice.Heritage, 3u);
+		TestEqual(TEXT("with nothing on its head"), Creator.Choice.Headgear.Style, -1);
+	}
+	TestTrue(TEXT("a heritage the draw never gives rolls any"), Creator.RandomizeFirst(11));
+	TestNotEqual(TEXT("but not that one"), Creator.Choice.Heritage, 11u);
 	const auto SameFace = [](const AcCore::FCharacterCreation& A, const AcCore::FCharacterCreation& B)
 	{
 		return A.Eyes == B.Eyes && A.Nose == B.Nose && A.Mouth == B.Mouth && A.HairColor == B.HairColor &&
@@ -229,6 +237,12 @@ bool FAcPreWorldNativeRandomScopeTest::RunTest(const FString& Parameters)
 			Clothes.Shirt.Style != Before.Shirt.Style && Clothes.Shirt.PaletteTemplateId != Before.Shirt.PaletteTemplateId &&
 			Clothes.Footwear.Style != Before.Footwear.Style);
 		TestTrue(TEXT("Clothing keeps the face and build"), SameFace(Clothes, Before) && SameBuild(Clothes, Before));
+
+		Before = Creator.Choice;
+		TestTrue(TEXT("Appearance rolls"), Creator.Randomize(EAcPreWorldCreationRandomScope::Appearance));
+		TestTrue(TEXT("Appearance picks another face and other clothes"),
+			!SameFace(Creator.Choice, Before) && !SameClothing(Creator.Choice, Before));
+		TestTrue(TEXT("Appearance keeps the build"), SameBuild(Creator.Choice, Before));
 
 		Before = Creator.Choice;
 		TestTrue(TEXT("Profession rolls"), Creator.Randomize(EAcPreWorldCreationRandomScope::Profession));

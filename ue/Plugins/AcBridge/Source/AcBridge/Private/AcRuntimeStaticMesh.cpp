@@ -1,5 +1,6 @@
 #include "AcRuntimeStaticMesh.h"
 
+#include "AcHoltburgDetailMesh.h"
 #include "AcMeshTextureDensity.h"
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
@@ -298,6 +299,65 @@ void FAcRuntimeStaticMesh::BuildDescription(const FAcRuntimeStaticMeshData& Data
 	// 60/87 -- exactly inverted. Without it, 87/60.
 }
 
+// Every component of these meshes answers queries with the drawn triangles, from both sides.
+static bool ConfigureBody(UStaticMesh& Mesh)
+{
+	UBodySetup* const BodySetup = Mesh.GetBodySetup();
+	if (!BodySetup)
+	{
+		return false;
+	}
+	BodySetup->CollisionTraceFlag = CTF_UseComplexAsSimple;
+	BodySetup->bDoubleSidedGeometry = true;
+	return true;
+}
+
+bool FAcRuntimeStaticMesh::Prepare(const FAcRuntimeStaticMeshData& Data, bool bUseFullPrecisionUVs,
+	AcHoltburgDetailMesh::FRenderData& OutRenderData)
+{
+	if (Data.Vertices.IsEmpty() || Data.Indices.IsEmpty() || Data.Sections.IsEmpty())
+	{
+		return false;
+	}
+	FMeshDescription Description;
+	BuildDescription(Data, 0, Description);
+	const FMeshDescription* const Levels[] = {&Description};
+	const int32 FirstSlots[] = {0};
+	OutRenderData = AcHoltburgDetailMesh::BuildRenderData(Levels, FirstSlots, Data.Sections.Num(),
+		AcHoltburgDetailMesh::ECpuCopy::Whole, bUseFullPrecisionUVs);
+	// A small mesh cooks in well under a millisecond when a component first asks, and many never collide.
+	constexpr int32 LeastTrianglesToCook = 2000;
+	if (OutRenderData.IsValid() && Data.Indices.Num() / 3 >= LeastTrianglesToCook)
+	{
+		AcHoltburgDetailMesh::CookCollision(OutRenderData, 0);
+	}
+	return OutRenderData.IsValid();
+}
+
+UStaticMesh* FAcRuntimeStaticMesh::CreatePrepared(const UObject* Owner, AcHoltburgDetailMesh::FRenderData&& RenderData,
+	TConstArrayView<FAcRuntimeStaticMeshSection> Sections, TConstArrayView<UMaterialInterface*> Materials, FString& OutError)
+{
+	OutError.Reset();
+	if (Materials.Num() != Sections.Num() || Materials.Contains(nullptr))
+	{
+		AcsmFail(OutError, TEXT("runtime static mesh material is unavailable"));
+		return nullptr;
+	}
+	TArray<FName> SlotNames;
+	SlotNames.Reserve(Sections.Num());
+	for (const FAcRuntimeStaticMeshSection& Section : Sections)
+	{
+		SlotNames.Add(SlotName(0, Section.SurfaceId));
+	}
+	UStaticMesh* const Mesh = AcHoltburgDetailMesh::Create(RuntimeMeshOuter(Owner), MoveTemp(RenderData), Materials, true, SlotNames);
+	if (!Mesh || !ConfigureBody(*Mesh))
+	{
+		AcsmFail(OutError, TEXT("runtime static mesh did not build"));
+		return nullptr;
+	}
+	return Mesh;
+}
+
 UStaticMesh* FAcRuntimeStaticMesh::CreateTransient(
 	const UObject* Owner, const FAcRuntimeStaticMeshData& Data,
 	TConstArrayView<UMaterialInterface*> Materials, FString& OutError, bool bUseFullPrecisionUVs)
@@ -436,13 +496,10 @@ UStaticMesh* FAcRuntimeStaticMesh::CreateTransient(
 	// BuildFromMeshDescriptions always creates a BodySetup, even when simple collision is disabled.
 	// Configure the transient asset once, before any component can create its physics state; the
 	// component helper applies the same policy to imported assets and owns per-instance responses.
-	UBodySetup* BodySetup = Mesh->GetBodySetup();
-	if (BodySetup == nullptr)
+	if (!ConfigureBody(*Mesh))
 	{
 		AcsmFail(OutError, TEXT("runtime static mesh body setup is missing"));
 		return nullptr;
 	}
-	BodySetup->CollisionTraceFlag = CTF_UseComplexAsSimple;
-	BodySetup->bDoubleSidedGeometry = true;
 	return Mesh;
 }

@@ -4,6 +4,7 @@
 #include "AcCore/AcPhysicsDat.h"
 #include "AcDatRoomSurface.h"
 #include "AcNativeDatDirectory.h"
+#include "AcPrimitiveDataSlots.h"
 #include "Components/PrimitiveComponent.h"
 #include "Containers/Map.h"
 #include "Engine/StaticMesh.h"
@@ -111,7 +112,7 @@ bool AcSeasonCollisionGuard::ModelCollides(const UAcBridgeSubsystem* Subsystem, 
 
 void AcSeasonCollisionGuard::BindVanishPermission(UPrimitiveComponent& Component, bool bMayVanish)
 {
-	Component.SetCustomPrimitiveDataFloat(VanishPermissionPrimitiveData, bMayVanish ? 1.0f : 0.0f);
+	Component.SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::SeasonVanishAllowed, bMayVanish ? 1.0f : 0.0f);
 }
 
 bool AcSeasonCollisionGuard::BindVanishPermission(

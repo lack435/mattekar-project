@@ -51,6 +51,20 @@ struct FAcWornPieceDraw
 	TArray<UMaterialInterface*> Materials;
 };
 
+/** The shape some bodies wear a garment in (male.json, #4940): its levels with the reshaped vertices, on the same
+ *  bones, unwrap and maps. */
+struct FAcWornShape
+{
+	TSet<uint32> Setups;
+	/** A listed body that draws one of these (part, GfxObj) keeps the garment's own shape: a woman on a Setup both sexes
+	 *  share. */
+	TArray<TPair<int32, uint32>> Unless;
+	FAcRuntimeSkeletalMeshData Mesh;
+	TOptional<FAcRuntimeSkeletalMeshData> Coarse;
+
+	bool IsFor(uint32 SetupId, TConstArrayView<uint32> PartGfx) const;
+};
+
 /** A garment drawn on one body: its fitted payload and the parts it takes over. Non-owning; valid
  *  until the service's next Reset. */
 struct FAcWornGarmentDraw
@@ -198,10 +212,17 @@ namespace AcWornGarments
 		TConstArrayView<FTransform> Fitted, TConstArrayView<int32> BoneParts, TConstArrayView<FTransform> PartBinds,
 		TConstArrayView<FAcWornPartWidths> Widths, TConstArrayView<FAcWornPartWidths> ReferenceWidths, bool bWiden, bool bPlace);
 
+	/** A DAT id written "0xKKxxxxxx", of the given Kind (its high byte). */
+	bool ParseId(const FString& Text, uint32 Kind, uint32& OutId);
 	/** Parse a payload's widths.json ({"version": 1, "setup": "0x02xxxxxx", "parts": {"<part>": {"slices": [[width,
 	 *  depth], ... one per slice], "center": [along, across, front to back]}}}, cm; setup names the reference body, for
 	 *  people): OutWidths is indexed by part, unmeasured for a part not listed. */
 	bool ReadWidths(const FString& Json, TArray<FAcWornPartWidths>& OutWidths, FString& OutError);
+	/** Parse a payload's male.json over its levels (Coarse null when it has one level): {"version": 1, "setups":
+	 *  ["0x02xxxxxx", ...], "unless": [[part, "0x01xxxxxx"], ...], "mesh": {"vertices": <mesh.json's count>, "moved":
+	 *  [[index, x, y, z, normal x, y, z, tangent x, y, z], ...]}, "coarse": <the same for lod1>}. */
+	bool ReadShape(const FString& Json, const FAcRuntimeSkeletalMeshData& Mesh, const FAcRuntimeSkeletalMeshData* Coarse,
+		FAcWornShape& Out, FString& OutError);
 	/** A widths.json for Widths measured on SetupId (ac.WornWriteWidths). */
 	FString WriteWidths(uint32 SetupId, TConstArrayView<FAcWornPartWidths> Widths);
 
@@ -263,9 +284,10 @@ class UAcWornGarments final : public UObject
 	GENERATED_BODY()
 
 public:
-	/** The garments RigidMesh's body draws for PartGfx, fitted to its rest pose. A garment whose payload or fit
+	/** The garments the body SetupId on RigidMesh draws for PartGfx, fitted to its rest pose. A garment whose payload or fit
 	 *  fails is left out (its parts stay Restored) and logged once. */
-	void Resolve(const USkeletalMesh& RigidMesh, TConstArrayView<uint32> PartGfx, TArray<FAcWornGarmentDraw>& Out);
+	void Resolve(uint32 SetupId, const USkeletalMesh& RigidMesh, TConstArrayView<uint32> PartGfx,
+		TArray<FAcWornGarmentDraw>& Out);
 	/** Whether any piece is registered for GfxObj. */
 	bool HasPieces(uint32 GfxObj);
 	/** The piece a part drawing GfxObj takes (SelectPiece), loaded; false when none applies or it cannot load (logged
@@ -285,6 +307,7 @@ private:
 	{
 		FAcRuntimeSkeletalMeshData Mesh;
 		TOptional<FAcRuntimeSkeletalMeshData> Coarse;
+		TOptional<FAcWornShape> Male;
 		TArray<FTransform> Rest;
 		/** What every body's fit measures on Mesh, taken once with the read. */
 		TSharedPtr<const FAcCreaturePilotSurface> Surface;

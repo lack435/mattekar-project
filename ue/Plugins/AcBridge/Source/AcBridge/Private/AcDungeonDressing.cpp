@@ -26,6 +26,7 @@
 #include "AcWorldStreamerTypes.h"
 #include "Async/Async.h"
 #include "Components/StaticMeshComponent.h"
+#include "CoreGlobals.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"
@@ -111,15 +112,16 @@ void UAcDungeonDressing::Initialize(UAcWorldStreamer& InStreamer)
 			return Source->FindEnvCellData((FullCellId & 0xFFFF0000u) | Other);
 		});
 	};
+	FamilyBlocks = MakeShared<FAcDungeonBlockSource>();
 	// The families in claim order.
 	UAcDungeonGenerationService* OlthoiWideRooms = GeneratedFamilies.Add_GetRef(NewObject<UAcDungeonGenerationService>(this));
-	OlthoiWideRooms->Initialize(InStreamer, MakeUnique<FAcOlthoiWideRoomFamily>());
-	GeneratedFamilies.Add_GetRef(NewObject<UAcDungeonGenerationService>(this))->Initialize(InStreamer, MakeUnique<FAcExcavatedPassage>());
+	OlthoiWideRooms->Initialize(InStreamer, MakeUnique<FAcOlthoiWideRoomFamily>(), FamilyBlocks);
+	GeneratedFamilies.Add_GetRef(NewObject<UAcDungeonGenerationService>(this))->Initialize(InStreamer, MakeUnique<FAcExcavatedPassage>(), FamilyBlocks);
 	// The recipe families (docs/dungeon-generation.md "Recipes"): every saved UAcDungeonRecipe, one generic family each.
 	RecipePaths = FindRecipes();
 	for (const FSoftObjectPath& Path : RecipePaths)
 	{
-		GeneratedFamilies.Add_GetRef(NewObject<UAcDungeonGenerationService>(this))->Initialize(InStreamer, MakeUnique<FAcDungeonRecipeFamily>(Path));
+		GeneratedFamilies.Add_GetRef(NewObject<UAcDungeonGenerationService>(this))->Initialize(InStreamer, MakeUnique<FAcDungeonRecipeFamily>(Path), FamilyBlocks);
 	}
 	LoadRecipeKits();
 	for (UAcDungeonGenerationService* Family : GeneratedFamilies) { Family->SetRedress(Redress); }
@@ -181,10 +183,12 @@ void UAcDungeonDressing::OnRecipeEdited(UObject* Object, FPropertyChangedEvent& 
 TArray<FSoftObjectPath> UAcDungeonDressing::FindRecipes()
 {
 	IAssetRegistry& Registry = IAssetRegistry::GetChecked();
-	// A packaged build reads its cooked registry, which can still be loading; the editor may still be gathering.
+	// A packaged build reads its cooked registry, which can still be loading.
 	Registry.WaitForPremadeAssetRegistry();
 #if WITH_EDITOR
-	if (Registry.IsLoadingAssets()) { Registry.ScanPathsSynchronous({RecipeRoot}); }
+	// Uncooked, the registry may still be gathering, or under -game not have started, which IsLoadingAssets does not say.
+	// Scanning a folder it already has costs little.
+	Registry.ScanPathsSynchronous({RecipeRoot});
 #endif
 	FARFilter Filter;
 	Filter.PackagePaths.Add(FName(RecipeRoot));
@@ -266,6 +270,7 @@ void UAcDungeonDressing::Reset()
 {
 	PassageFits.Reset();
 	for (UAcDungeonGenerationService* Family : GeneratedFamilies) { Family->Reset(); }
+	if (FamilyBlocks) { FamilyBlocks->Reset(); }
 #if WITH_EDITOR
 	FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(RecipeEditHandle);
 	EditedRecipes.Reset();
@@ -277,6 +282,7 @@ void UAcDungeonDressing::Reset()
 	SanctuaryMeshes.Reset();
 	PendingDrudgeHall.Reset();
 	DrudgeHallMeshes.Reset();
+	WornMeshes.Reset();
 	++RegionGeneration;
 }
 
@@ -284,6 +290,7 @@ void UAcDungeonDressing::Hibernate()
 {
 	PassageFits.Reset();
 	for (UAcDungeonGenerationService* Family : GeneratedFamilies) { Family->Reset(); }
+	if (FamilyBlocks) { FamilyBlocks->Reset(); }
 	RecipeKitLoad.Reset();
 	bRecipeKitsHibernated = true;
 	PendingSanctuary.Reset();
@@ -298,6 +305,7 @@ void UAcDungeonDressing::Hibernate()
 	bSanctuaryRead = false;
 	PendingDrudgeHall.Reset();
 	DrudgeHallMeshes.Reset();
+	WornMeshes.Reset();
 	DrudgeHallDonor = nullptr;
 	bDrudgeHallRead = false;
 	++RegionGeneration;
@@ -448,19 +456,80 @@ void UAcDungeonDressing::Maintain(const TSet<uint32>& DesiredEnvCells)
 	EditedRecipes.Reset();
 #endif
 	for (UAcDungeonGenerationService* Family : GeneratedFamilies) { Family->Maintain(); }
+	if (FamilyBlocks) { FamilyBlocks->Release(); }
 	ReleaseUnused(DesiredEnvCells);
 }
 
 void UAcDungeonDressing::ReleaseUnused(const TSet<uint32>& DesiredEnvCells)
 {
 	const double Now = FPlatformTime::Seconds();
-	if (Now < NextReleaseCheck || GeneratedFamilies.IsEmpty() || !Streamer) { return; }
+	if (Now < NextReleaseCheck) { return; }
 	NextReleaseCheck = Now + 1.0;
+	ReleaseUnworn(Now);
+	if (GeneratedFamilies.IsEmpty() || !Streamer) { return; }
 	TSet<uint32> Streamed;
 	for (const uint32 FullId : DesiredEnvCells) { Streamed.Add(FullId >> 16); }
 	for (const TPair<uint32, TArray<TWeakObjectPtr<AActor>>>& Built : Streamer->State().EnvCellActors) { Streamed.Add(Built.Key >> 16); }
 	for (const TPair<uint32, FAcPendingEnvCellBuild>& Building : Streamer->State().PendingEnvCellBuilds) { Streamed.Add(Building.Key >> 16); }
 	for (UAcDungeonGenerationService* Family : GeneratedFamilies) { Family->ReleaseUnused(Streamed, Now); }
+}
+
+// A moss or hall mesh takes a worker up to seconds to rebuild, which can show as rooms dressing late. Long
+// enough for a trip to town and back to the same dungeon.
+static constexpr double UnwornMeshSeconds = 600.0;
+
+void UAcDungeonDressing::NoteWorn(UStaticMesh& Mesh, UStaticMeshComponent* Shell)
+{
+	FWornMesh& Worn = WornMeshes.FindOrAdd(&Mesh);
+	Worn.LastWornSeconds = FPlatformTime::Seconds();
+	if (Shell) { Worn.Shells.AddUnique(Shell); }
+}
+
+int32 UAcDungeonDressing::ReleaseUnworn(double Now)
+{
+	TSet<TObjectKey<UStaticMesh>> Unworn;
+	for (auto It = WornMeshes.CreateIterator(); It; ++It)
+	{
+		FWornMesh& Worn = It.Value();
+		Worn.Shells.RemoveAllSwap([](const TWeakObjectPtr<UStaticMeshComponent>& Shell) { return !Shell.IsValid(); });
+		if (!Worn.Shells.IsEmpty()) { Worn.LastWornSeconds = Now; }
+		else if (Now - Worn.LastWornSeconds >= UnwornMeshSeconds)
+		{
+			Unworn.Add(It.Key());
+			It.RemoveCurrent();
+		}
+	}
+	if (Unworn.IsEmpty()) { return 0; }
+	int32 Released = 0;
+	uint64 Bytes = 0;
+	const auto Release = [&Unworn, &Released, &Bytes](auto& Meshes)
+	{
+		for (auto It = Meshes.CreateIterator(); It; ++It)
+		{
+			if (UStaticMesh* Mesh = It.Value(); Mesh && Unworn.Contains(Mesh))
+			{
+				Bytes += Mesh->GetResourceSizeBytes(EResourceSizeMode::Exclusive);
+				++Released;
+				It.RemoveCurrent();
+			}
+		}
+	};
+	Release(SanctuaryMeshes);
+	Release(MossMeshes);
+	Release(DrudgeHallMeshes);
+	UE_LOG(LogAcWorldStream, Log, TEXT("Dungeon dressing: released %d unworn room meshes, %.0f MB"),
+		Released, static_cast<double>(Bytes) / (1024.0 * 1024.0));
+	return Released;
+}
+
+void UAcDungeonDressing::FinishBuilt(const FVector& PlayerLocation, bool bCovered)
+{
+	// The families share one frame's time: take turns at being first, so a busy one cannot keep it from the others.
+	const int32 Count = GeneratedFamilies.Num();
+	for (int32 Turn = 0; Turn < Count; ++Turn)
+	{
+		GeneratedFamilies[static_cast<int32>((GFrameCounter + Turn) % Count)]->FinishBuilt(PlayerLocation, bCovered);
+	}
 }
 
 void UAcDungeonDressing::Prefetch(uint32 LandblockWord)

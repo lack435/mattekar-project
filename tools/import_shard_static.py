@@ -160,6 +160,11 @@ def _available_loopback_port(excluded):
     raise RuntimeError("could not reserve a distinct editor MCP port")
 
 
+# A sandbox server stops whichever server holds its port, and an open editor's own cache is a sandbox too
+# (DefaultEngine.ini [DerivedDataCacheStores], #9388): a cold run asks for another port.
+_COLD_PORT_ARG = "-ini:Engine:[Zen.AutoLaunch]:DesiredPort=8578"
+
+
 def _rewrite_cold_ddc(passthrough, sandbox):
     """Rewrite a `-ddc=Cold` request to one unique ZenLocal sandbox shared by harvest + workers.
 
@@ -541,6 +546,8 @@ def _start_report(args, exe, src):
     else:
         sandbox = ddc_identity.sandbox_name(run_stamp, nonce=run_id[:8], prefix="AcStaticShard")
         passthrough, cold_replaced = _rewrite_cold_ddc(args.passthrough, sandbox)
+    if cold_replaced:
+        passthrough.append(_COLD_PORT_ARG)
     base_command = _base_command(exe)
     report = {
         "schema": "mattekar.static-shard-run.v1",

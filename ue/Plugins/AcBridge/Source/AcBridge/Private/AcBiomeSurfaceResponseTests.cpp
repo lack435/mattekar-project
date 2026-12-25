@@ -109,6 +109,17 @@ bool FAcBiomeSurfaceResponseRegistryTest::RunTest(const FString&)
 		Registry.Register(Micro, Duplicate, Error));
 	TestEqual(TEXT("duplicate rejection is counted"),
 		Registry.GetStatus().DuplicateRegisterRejectCount, static_cast<uint64>(1));
+	const uint32 MicroPlacements = Registry.GetStatus().RegisteredPlacementCount;
+	TestEqual(TEXT("a registration counts its placements"), MicroPlacements,
+		static_cast<uint32>(Micro.PlacementKeys.Num()));
+	const FBiomeSurfaceResponseRegistrationV1 Second = TestRegistration(Artifact, 40, EAcBiomeResponseClass::Rigid);
+	FBiomeSurfaceResponseHandleV1 SecondHandle;
+	TestTrue(TEXT("a second group registers"), Registry.Register(Second, SecondHandle, Error));
+	TestEqual(TEXT("placements add up"), Registry.GetStatus().RegisteredPlacementCount,
+		MicroPlacements + static_cast<uint32>(Second.PlacementKeys.Num()));
+	TestTrue(TEXT("the second group unregisters"), Registry.Unregister(SecondHandle));
+	TestEqual(TEXT("its placements are given back"), Registry.GetStatus().RegisteredPlacementCount, MicroPlacements);
+	TestEqual(TEXT("one group is left"), Registry.GetStatus().RegisteredGroupCount, 1u);
 
 	float History = 0.0f;
 	TestTrue(TEXT("registered Micro group advances aggregate history"),

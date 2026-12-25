@@ -1,5 +1,6 @@
 #include "AcRuntimeContentCacheDomain.h"
 
+#include "AcAheadAllowance.h"
 #include "AcBridgeLog.h"
 #include "AcBridgeSubsystem.h"
 #include "AcDomainProfile.h"
@@ -115,6 +116,7 @@ struct UAcRuntimeContentCacheDomain::FAsyncState
 		bool bTextureOnly = false;
 		bool bTextureForUI = true;
 		bool bBuildingSource = false;
+		bool bUseFullPrecisionUVs = false;
 		FAcMeshRepSolidShell SolidShell;
 	};
 	TArray<FReadyRequest> Ready;
@@ -304,11 +306,18 @@ bool UAcRuntimeContentCacheDomain::ContainsBoundStaticMesh(uint32 SourceId, uint
 bool UAcRuntimeContentCacheDomain::IsStaticMeshEmptyByDesign(uint32 SourceId, uint32 Variant) const
 {
 	check(IsInGameThread());
+	const uint64 Key = MakeKey(SourceId, Variant);
+	if (const bool* Known = EmptyByDesignCache.Find(Key))
+	{
+		return *Known;
+	}
 	FString Reason;
 	EUnsupportedStaticMeshReason ReasonCode = EUnsupportedStaticMeshReason::None;
-	return ReadUnsupportedStaticMesh(Archive, SourceId, Variant, Reason, &ReasonCode) ==
+	const bool bEmpty = ReadUnsupportedStaticMesh(Archive, SourceId, Variant, Reason, &ReasonCode) ==
 			EUnsupportedStaticMeshRecord::Valid &&
 		ReasonCode == EUnsupportedStaticMeshReason::NoDrawableTriangles;
+	EmptyByDesignCache.Add(Key, bEmpty);
+	return bEmpty;
 }
 
 bool UAcRuntimeContentCacheDomain::RequestRuntimeTexture(uint32 SourceId, uint32 Variant, bool bForUI)
@@ -511,68 +520,6 @@ UTexture2D* UAcRuntimeContentCacheDomain::FindRuntimeTexture(uint32 SourceId, ui
 	}
 	Entry->LastUse = ++UseSerial;
 	return Entry->Textures[0];
-}
-
-const FAcRuntimePaletteIndexMap* UAcRuntimeContentCacheDomain::FindRuntimePaletteIndexMap(
-	uint32 SourceId, uint32 Variant)
-{
-	check(IsInGameThread());
-	const uint64 Key = MakeKey(SourceId, Variant);
-	if (const TSharedPtr<FAcRuntimePaletteIndexMap>* Cached = OverrideIndexMapCache.Find(Key))
-	{
-		return Cached->Get();   // may be null: a previously checked-absent record
-	}
-	// Bound the decode cache like the compose MID caches: each entry roots a decoded index buffer, so an
-	// unbounded cache (a world of distinct override textures) would grow without end. Drop it wholesale on
-	// overflow -- the maps re-read from the still-mounted archive on the next lookup -- rather than leak.
-	if (OverrideIndexMapCache.Num() >= 8192)
-	{
-		OverrideIndexMapCache.Reset();
-	}
-	TSharedPtr<FAcRuntimePaletteIndexMap> Decoded;
-	if (Archive.IsValid())
-	{
-		TArray<uint8> Payload;
-		FString Error;
-		FAcRuntimePaletteIndexMap Map;
-		if (Archive->Read(EAcRuntimeContentKind::PaletteIndex, SourceId, Variant, Payload, Error) &&
-			FAcRuntimePaletteIndexMap::Decode(Payload, Map, Error))
-		{
-			Decoded = MakeShared<FAcRuntimePaletteIndexMap>(MoveTemp(Map));
-		}
-	}
-	OverrideIndexMapCache.Add(Key, Decoded);   // cache even absence (null) so a miss is not re-read
-	return Decoded.Get();
-}
-
-const FAcRuntimeDefaultPalette* UAcRuntimeContentCacheDomain::FindRuntimeDefaultPalette(
-	uint32 BasePaletteId)
-{
-	check(IsInGameThread());
-	if (const TSharedPtr<FAcRuntimeDefaultPalette>* Cached = DefaultPaletteCache.Find(BasePaletteId))
-	{
-		return Cached->Get();   // may be null: a previously checked-absent record
-	}
-	// Bound the decode cache like the override index-map cache: each entry roots a decoded colour ramp.
-	// Drop it wholesale on overflow -- the ramps re-read from the still-mounted archive -- rather than leak.
-	if (DefaultPaletteCache.Num() >= 8192)
-	{
-		DefaultPaletteCache.Reset();
-	}
-	TSharedPtr<FAcRuntimeDefaultPalette> Decoded;
-	if (Archive.IsValid())
-	{
-		TArray<uint8> Payload;
-		FString Error;
-		FAcRuntimeDefaultPalette Palette;
-		if (Archive->Read(EAcRuntimeContentKind::DefaultPalette, BasePaletteId, 0, Payload, Error) &&
-			FAcRuntimeDefaultPalette::Decode(Payload, BasePaletteId, Palette, Error))
-		{
-			Decoded = MakeShared<FAcRuntimeDefaultPalette>(MoveTemp(Palette));
-		}
-	}
-	DefaultPaletteCache.Add(BasePaletteId, Decoded);   // cache even absence (null) so a miss is not re-read
-	return Decoded.Get();
 }
 
 UMaterialInstanceDynamic* UAcRuntimeContentCacheDomain::FindRuntimeSurfaceMaterial(
@@ -834,6 +781,8 @@ void UAcRuntimeContentCacheDomain::ResetState()
 	++ResidentRevision;
 	OverrideIndexMapCache.Reset();
 	DefaultPaletteCache.Reset();
+	PaletteReads.Reset();
+	EmptyByDesignCache.Reset();
 	SurfaceMaterialCache.Reset();
 	RequestQueue.Reset();
 	PendingKeys.Reset();
@@ -973,6 +922,7 @@ void UAcRuntimeContentCacheDomain::StartQueuedWork()
 			Ready.Key = Request.Key;
 			Ready.bTextureOnly = Request.bTextureOnly;
 			Ready.bTextureForUI = Request.bTextureForUI;
+			Ready.bUseFullPrecisionUVs = bUseFullPrecisionMeshUVs;
 			Ready.SolidShell = MeshRepSolidShell;
 			if (const FAcMeshRepSolidShell* SourceShell = BuildingSources.Find(static_cast<uint32>(Request.Key >> 32)))
 			{
@@ -1066,13 +1016,15 @@ void UAcRuntimeContentCacheDomain::RunPreparationLane(
 		// balances regardless of which path ran.
 		auto EnqueuePrepared = [&State, ItemReservation](TUniquePtr<FPreparedBoundMesh> Done)
 		{
-			const uint64 PreparedChargeBytes = Done->ChargeBytes;
-			// Keep only the item's own charge reserved until the game thread has handled it.
-			Done->ReservedBytes = FMath::Min(PreparedChargeBytes, ItemReservation);
+			// Keep only the item's own bytes reserved until the game thread has handled it. Built render data
+			// can outgrow the item's budget; it then holds the next item back for what it really takes.
+			const uint64 HeldBytes = Done->BuiltBytes > 0 ? Done->BuiltBytes : FMath::Min(Done->ChargeBytes, ItemReservation);
+			Done->ReservedBytes = HeldBytes;
 			FScopeLock Lock(&State->Mutex);
-			State->ReservedBytes -= FMath::Min(State->ReservedBytes, ItemReservation - Done->ReservedBytes);
+			State->ReservedBytes = AddCharge(State->ReservedBytes - FMath::Min(State->ReservedBytes, ItemReservation), HeldBytes);
+			State->MaximumReservedBytes = FMath::Max(State->MaximumReservedBytes, State->ReservedBytes);
 			State->Completed.Enqueue(MoveTemp(Done));
-			State->PreparedBytes = AddCharge(State->PreparedBytes, PreparedChargeBytes);
+			State->PreparedBytes = AddCharge(State->PreparedBytes, HeldBytes);
 			++State->EnqueuedCount;
 			++State->FinishedWorkerCount;
 			++State->CompletedCount;
@@ -1102,8 +1054,25 @@ void UAcRuntimeContentCacheDomain::RunPreparationLane(
 			&& Prepared->Mesh.Vertices.Num() > 0 && Prepared->Mesh.Indices.Num() >= 3
 			&& bMeshRepEnabled;
 
+		const auto BuildRenderData = [&Prepared, &Request]()
+		{
+			if (Request.bTextureOnly || !Prepared->Error.IsEmpty() || Prepared->bCancelled)
+			{
+				return;
+			}
+			if (!FAcRuntimeStaticMesh::Prepare(Prepared->Mesh, Request.bUseFullPrecisionUVs, Prepared->RenderData))
+			{
+				Prepared->Error = TEXT("runtime static mesh data does not build");
+			}
+			const uint64 DecodedBytes = Prepared->Mesh.Vertices.GetAllocatedSize() + Prepared->Mesh.Indices.GetAllocatedSize();
+			Prepared->BuiltBytes = AddCharge(Prepared->ChargeBytes - FMath::Min(Prepared->ChargeBytes, DecodedBytes),
+				Prepared->RenderData.GetBytes());
+			Prepared->Mesh.Vertices.Empty();
+			Prepared->Mesh.Indices.Empty();
+		};
 		if (!bDeferMeshRep)
 		{
+			BuildRenderData();
 			EnqueuePrepared(MoveTemp(Prepared));
 			continue;
 		}
@@ -1115,6 +1084,7 @@ void UAcRuntimeContentCacheDomain::RunPreparationLane(
 			Positions.Add(Vertex.Position);
 		}
 		TArray<uint32> Indices = Prepared->Mesh.Indices;
+		BuildRenderData();
 		EnqueuePrepared(MoveTemp(Prepared));
 
 		{
@@ -1158,7 +1128,7 @@ void UAcRuntimeContentCacheDomain::DrainCompletions()
 	const double DrainStartSeconds = FPlatformTime::Seconds();
 	// Bounded by time, not count (#4507): most streamed meshes commit far under a millisecond, and one
 	// commit is indivisible, so at least one goes ahead each tick.
-	for (int32 Count = 0; ; ++Count)
+	for (int32 Count = 0; !FAcAheadAllowance::IsSpent(); ++Count)
 	{
 		if (Count > 0 &&
 			(FPlatformTime::Seconds() - DrainStartSeconds) * 1000.0 >=
@@ -1187,8 +1157,7 @@ void UAcRuntimeContentCacheDomain::DrainCompletions()
 				break;
 			}
 			ItemReservation = Prepared->ReservedBytes;
-			AsyncState->PreparedBytes = Prepared->ChargeBytes > AsyncState->PreparedBytes
-				? 0 : AsyncState->PreparedBytes - Prepared->ChargeBytes;
+			AsyncState->PreparedBytes -= FMath::Min(AsyncState->PreparedBytes, ItemReservation);
 			AsyncState->CompletedCount = FMath::Max(0, AsyncState->CompletedCount - 1);
 			++AsyncState->DequeuedCount;
 		}
@@ -1309,8 +1278,8 @@ void UAcRuntimeContentCacheDomain::DrainCompletions()
 		}
 		else if (bCreated)
 		{
-			Entry.Mesh = FAcRuntimeStaticMesh::CreateTransient(
-				this, Prepared->Mesh, MaterialInterfaces, LastError, bUseFullPrecisionMeshUVs);
+			Entry.Mesh = FAcRuntimeStaticMesh::CreatePrepared(
+				this, MoveTemp(Prepared->RenderData), Prepared->Mesh.Sections, MaterialInterfaces, LastError);
 			bCreated = Entry.Mesh != nullptr;
 			if (bCreated) MeshOwner.Reset(Entry.Mesh);
 		}
@@ -1369,6 +1338,7 @@ void UAcRuntimeContentCacheDomain::DrainCompletions()
 				Slot.bHasBinding = true;
 				Slot.TextureIndex = PreparedMaterial.TextureIndex;
 				Slot.PaletteIndexMap = PreparedMaterial.PaletteIndexMap;
+				Slot.BorderClamp = PreparedMaterial.BorderClamp;
 				Entry.Compose->Slots.Add(Slot);
 			}
 		}

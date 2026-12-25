@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AcGamepadWindow.h"
 #include "AcEscapeDismissable.h"
 #include "AcTargetHud.h"
 #include "AcUiInventoryModel.h"
@@ -134,6 +135,8 @@ public:
 	bool IsPointerOverMultiItemDropTarget(const FVector2D& ScreenPosition) const;
 	/** A selection dropped on the open Inventory stays whole. */
 	bool TakesDroppedSelectionAt(const FVector2D& ScreenPosition) const override;
+	void DescribeForGamepad(FAcGamepadWindow& Out) override;
+	void SetGamepadPane(int32 Pane) override;
 	/**
 	 * An owned item's drag lifted from Source (its slot, or the paper doll's figure): the selection when Item is in
 	 * it, and its picture at TileSize (the tile it came from).
@@ -588,6 +591,10 @@ private:
 	bool HandleEmptyPackSlotDrop(UAcUiItemSlot& PackSlot, UDragDropOperation* Operation, const FVector2D& ScreenPosition);
 	bool HandleEmptyCellDrop(UAcUiItemSlot& Cell, UDragDropOperation* Operation, const FVector2D& ScreenPosition);
 	void HandlePackSlotClicked(UAcUiItemSlot& PackSlot, const FAcUiPayload& Payload);
+	// The gamepad (AcInventoryWidgetGamepad.cpp).
+	FAcGamepadWindow::FItemPress DescribeItemPress(const UAcUiItemSlot& Place) const;
+	/** Open the pack before or after the open one. */
+	void StepPack(int32 Way);
 	/** ADR 0046 P3-23: a pack's drag from the column (the main pack too), which only the salvage window takes. */
 	UDragDropOperation* HandlePackSlotDrag(UAcUiItemSlot& PackSlot, const FPointerEvent& Event);
 	/** The slot of Slots (its first Active) under ScreenPosition while Container shows them, or null. */
@@ -822,6 +829,8 @@ private:
 	/** Tooling's band state and Slots option for this session (unset: the player's). */
 	TOptional<bool> ToolingEquipmentOpen;
 	TOptional<bool> ToolingDollSlots;
+	/** #9506: a gamepad steps through the armour places, which the figure hides, while it is in the equipment. */
+	bool bGamepadInDoll = false;
 	UPROPERTY(Transient) TObjectPtr<UAcUiStateBlock> NoMatchState;
 	UPROPERTY(Transient) TObjectPtr<UWidget> BurdenBlock;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> BurdenLabel;

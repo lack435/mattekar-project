@@ -3,9 +3,12 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AcUiPresentation.h"
+#include "AcUiTheme.h"
 #include "Kit/AcUiKitStyle.h"
 
 #include "Framework/Application/SlateApplication.h"
+#include "HAL/IConsoleManager.h"
+#include "Layout/ArrangedChildren.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "UObject/Package.h"
@@ -174,11 +177,162 @@ bool FAcUiKitDropdownOpenListSurvivesRefreshTest::RunTest(const FString& Paramet
 	TestTrue(TEXT("the same options leave it open too"), Dropdown->IsOpen());
 	TestEqual(TEXT("none of that is the player's change"), Changes.Num(), 0);
 
+	// #9506: a gamepad marks options in the open list, and only its A chooses.
+	TestTrue(TEXT("a gamepad moves in the list"), UAcUiDropdown::MoveInOpenList(1));
+	TestTrue(TEXT("which stays open"), Dropdown->IsOpen());
+	TestEqual(TEXT("with nothing chosen yet"), Changes.Num(), 0);
+
 	TestTrue(TEXT("the window shows another key"), Dropdown->SetSelectedKey(Value));
 	TestFalse(TEXT("which closes the list"), Dropdown->IsOpen());
 	TestFalse(TEXT("and the kit knows it"), UAcUiDropdown::IsAnyListOpen());
 	TestEqual(TEXT("and shows its label"), Dropdown->GetSelectedOption(), FString(TEXT("Value")));
 	TestEqual(TEXT("still not the player's change"), Changes.Num(), 0);
+	return true;
+}
+
+namespace AcUiKitDropdownTests
+{
+	/** The first widget under Root, Root included, whose type name starts with Type. */
+	TSharedPtr<SWidget> FindByType(const TSharedRef<SWidget>& Root, const TCHAR* Type)
+	{
+		if (Root->GetType().ToString().StartsWith(Type))
+		{
+			return Root;
+		}
+		FChildren* Children = Root->GetChildren();
+		for (int32 Index = 0; Children && Index < Children->Num(); ++Index)
+		{
+			if (TSharedPtr<SWidget> Found = FindByType(Children->GetChildAt(Index), Type))
+			{
+				return Found;
+			}
+		}
+		return nullptr;
+	}
+
+	/** Lays the open list out as a painted frame would, which is when it makes its rows. */
+	void LayOutList(SWidget& List)
+	{
+		List.SlatePrepass(1.0f);
+		List.Tick(FGeometry::MakeRoot(FVector2f(200.0f, 200.0f), FSlateLayoutTransform()), 0.0, 0.0f);
+		List.SlatePrepass(1.0f);
+	}
+
+	/**
+	 * How far the first label under Widget sits below the middle of the row holding it. Walks arranged
+	 * geometry: the list's panel does not offer its rows through GetChildren.
+	 */
+	TOptional<float> LabelOffsetFromMiddle(const TSharedRef<SWidget>& Widget, const FGeometry& Geometry,
+		const FGeometry* Row = nullptr)
+	{
+		if (Row && Widget->GetType() == FName(TEXT("STextBlock")))
+		{
+			// A text block draws from its top, however tall it is arranged.
+			return static_cast<float>(Geometry.GetAbsolutePosition().Y + Widget->GetDesiredSize().Y * 0.5
+				- Row->GetAbsolutePosition().Y - Row->GetLocalSize().Y * 0.5);
+		}
+		// SNew names a widget by the word it is given: SComboRow<OptionType>.
+		if (Widget->GetType().ToString().StartsWith(TEXT("SComboRow")))
+		{
+			Row = &Geometry;
+		}
+		FArrangedChildren Arranged(EVisibility::Visible);
+		Widget->ArrangeChildren(Geometry, Arranged);
+		for (int32 Index = 0; Index < Arranged.Num(); ++Index)
+		{
+			const TOptional<float> Found =
+				LabelOffsetFromMiddle(Arranged[Index].Widget, Arranged[Index].Geometry, Row);
+			if (Found)
+			{
+				return Found;
+			}
+		}
+		return {};
+	}
+
+	bool IsLabelCentred(const TSharedRef<SWidget>& List)
+	{
+		const TOptional<float> Offset = LabelOffsetFromMiddle(List,
+			FGeometry::MakeRoot(FVector2f(200.0f, 200.0f), FSlateLayoutTransform()));
+		return Offset && FMath::Abs(*Offset) <= 1.0f;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcUiKitDropdownListFollowsThemeTest,
+	"Mattekar.UI.Kit.Dropdown.ListFollowsThemeChange",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcUiKitDropdownListFollowsThemeTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcUiKitDropdownTests;
+	// #9530: the open list's rows were never made again after a style change.
+	if (!FSlateApplication::IsInitialized())
+	{
+		AddInfo(TEXT("Slate is not initialized; the open list cannot be hosted here."));
+		return true;
+	}
+	IConsoleVariable* Forced = IConsoleManager::Get().FindConsoleVariable(TEXT("ac.Ui.Style"));
+	if (!TestNotNull(TEXT("ac.Ui.Style exists"), Forced))
+	{
+		return false;
+	}
+	const int32 ForcedBefore = Forced->GetInt();
+	const TOptional<EAcUiStyle> OverrideBefore = AcUiPresentation::GetUiStyleOverride();
+	ON_SCOPE_EXIT
+	{
+		Forced->Set(ForcedBefore, ECVF_SetByConsole);
+		AcUiPresentation::SetUiStyleOverride(OverrideBefore);
+		AcUiTheme::Reload();
+	};
+	Forced->Set(-1, ECVF_SetByConsole);
+	const auto UseStyle = [](EAcUiStyle Style)
+	{
+		AcUiPresentation::SetUiStyleOverride(Style);
+		AcUiTheme::Reload();
+	};
+	UseStyle(EAcUiStyle::Mattekar);
+
+	UAcUiDropdown* Dropdown = NewObject<UAcUiDropdown>(GetTransientPackage(),
+		MakeUniqueObjectName(GetTransientPackage(), UAcUiDropdown::StaticClass(), TEXT("ThemedList")));
+	Dropdown->SetOptions(Options());
+	using FComboType = SComboBox<TSharedPtr<FString>>;
+	const TSharedRef<FComboType> Combo = StaticCastSharedRef<FComboType>(Dropdown->TakeWidget());
+	const TSharedRef<SWindow> Window = SNew(SWindow)
+		.ClientSize(FVector2D(400.0, 300.0))
+		.SizingRule(ESizingRule::FixedSize)
+		[
+			SNew(SAcDropdownTestHost)
+			[
+				Combo
+			]
+		];
+	FSlateApplication::Get().AddWindow(Window, false);
+	ON_SCOPE_EXIT
+	{
+		Combo->SetIsOpen(false);
+		FSlateApplication::Get().RequestDestroyWindow(Window);
+	};
+	Window->SlatePrepass(1.0f);
+	Combo->SetIsOpen(true, false);
+	const TSharedPtr<SWidget> List = FindByType(Window, TEXT("SComboListType"));
+	if (!TestTrue(TEXT("the open list is in the hosting window"), List.IsValid()))
+	{
+		return false;
+	}
+	LayOutList(*List);
+	TestTrue(TEXT("a row's label starts in its middle"), IsLabelCentred(List.ToSharedRef()));
+	TestTrue(TEXT("a gamepad marks the second option"), UAcUiDropdown::MoveInOpenList(1));
+
+	// ACUI gives rows a set height, which the other themes leave to the label.
+	UseStyle(EAcUiStyle::Acui);
+	LayOutList(*List);
+	TestTrue(TEXT("the theme change leaves the list open"), Dropdown->IsOpen());
+	TestTrue(TEXT("and its rows take the new theme's layout, the label still in the middle"),
+		IsLabelCentred(List.ToSharedRef()));
+	const TArray<TSharedPtr<FString>> Marked =
+		StaticCastSharedPtr<FComboType::SComboListType>(List)->GetSelectedItems();
+	TestTrue(TEXT("and the marked option is kept"), Marked.Num() == 1 && *Marked[0] == TEXT("Name"));
 	return true;
 }
 

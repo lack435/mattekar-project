@@ -47,6 +47,14 @@ namespace AcCore
 		}
 	}
 
+	void FRemoteMovementScene::NotifyTargetTeleport(const FShadowState& World, uint32_t Id, double Time)
+	{
+		for (const auto& Entry : Actors)
+		{
+			Entry.second.Predictor->ObserveTargetTeleport(World, Id, Time);
+		}
+	}
+
 	void FRemoteMovementScene::RemoveTarget(const FShadowState& World, uint32_t Id, double Time)
 	{
 		for (const uint32_t ObserverId : TargetNotifications.Remove(Id))
@@ -79,6 +87,7 @@ namespace AcCore
 		PlayerId = World.GetPlayerId();
 		for (const auto& [Id, State] : World.GetObjects())
 		{
+			Player.PrepareCollisionObject(State.Description);
 			if (Id && Id != PlayerId && !State.VisibilityExpiry)
 			{
 				FActor Actor = MakeActor(State.Description, Time);
@@ -94,6 +103,25 @@ namespace AcCore
 		FActor Actor;
 		Actor.Predictor = std::make_unique<FPhysicsShadowRemote>(Dat, Object, Time, *this);
 		return Actor;
+	}
+
+	void FRemoteMovementScene::PrepareObject(const FCreateObject& Object)
+	{
+		Dat.PrepareObject(Object);
+		Player.PrepareCollisionObject(Object);
+	}
+
+	void FRemoteMovementScene::PrepareMotion(uint32_t Id, const FMovementData& Data)
+	{
+		if (const auto Actor = Actors.find(Id); Actor != Actors.end())
+		{
+			const FPhysicsShadowRemote& Predictor = *Actor->second.Predictor;
+			Dat.PrepareMotion(Predictor.Sequence, *Predictor.Table, Data);
+		}
+		else if (Id && Id == PlayerId)
+		{
+			Player.PrepareMotion(Data);
+		}
 	}
 
 	void FRemoteMovementScene::Observe(const FShadowState& World, const FInboundMessage& Message,
@@ -121,6 +149,9 @@ namespace AcCore
 		const uint16_t Instance = Object.Physics.Timestamps[8];
 		const FCreateObject* Create = std::get_if<FCreateObject>(&Message.Payload);
 		const bool bRefreshed = Create && Create->Physics.Timestamps[8] == Instance;
+		const std::optional<uint16_t> PreviousTeleport = Actor != Actors.end() &&
+			Actor->second.Predictor->GetInstance() == Instance
+			? std::optional<uint16_t>{Actor->second.Predictor->GetTeleportStamp()} : std::nullopt;
 		if (Actor == Actors.end() || Actor->second.Predictor->GetInstance() != Instance || bRefreshed)
 		{
 			FActor Replacement = MakeActor(Object, Time);
@@ -147,6 +178,10 @@ namespace AcCore
 		else
 		{
 			Actor->second.Predictor->Observe(Description->second, Message, World, LastPlayerPose, Time, bAfterPhysics);
+		}
+		if (PreviousTeleport && Actor->second.Predictor->IsTeleportNewerThan(*PreviousTeleport))
+		{
+			NotifyTargetTeleport(World, Id, Time);
 		}
 		UpdatePlayback(Actor->second, true);
 		UpdateCollision(Object, *Actor->second.Predictor);
@@ -455,6 +490,38 @@ namespace AcCore
 		{
 			Scene->Reset();
 			Scene.reset();
+		}
+	}
+
+	void FRemoteMovement::PrepareObject(const FCreateObject& Object)
+	{
+		if (Scene)
+		{
+			Scene->PrepareObject(Object);
+		}
+	}
+
+	void FRemoteMovement::PrepareScript(uint32_t ScriptId)
+	{
+		if (Scene)
+		{
+			Scene->PrepareScript(ScriptId);
+		}
+	}
+
+	void FRemoteMovement::PrepareMotion(const uint8_t* Message, size_t Size)
+	{
+		if (!Scene)
+		{
+			return;
+		}
+		if (FUpdateMotion Motion; DecodeUpdateMotion(Message, Size, Motion))
+		{
+			Scene->PrepareMotion(Motion.ObjectId, Motion.Update.Movement);
+		}
+		else if (FUpdatePositionAndMovement Combined; DecodeUpdatePositionAndMovement(Message, Size, Combined))
+		{
+			Scene->PrepareMotion(Combined.ObjectId, Combined.Update.Movement);
 		}
 	}
 

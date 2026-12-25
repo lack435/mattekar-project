@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AcRegionalPageFile.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Math/Vector.h"
@@ -28,12 +29,17 @@ private:
 		int32 PaintSize = 0;
 		int32 CoverCount = 0;
 		int32 PieceCount = 0;
+
+		int64 GetImageBytes() const { return int64(MaskSize) + PaintSize; }
+		int64 GetBytes() const { return GetImageBytes() + int64(PieceCount) * 41 + int64(CoverCount) * 17; }
+
 		TWeakObjectPtr<UAcRegionalSceneryData> Installed;
+		FAcRegionalPageFile::FPageRead Read;
 		bool bFailed = false;
 	};
 	TMap<uint32, FPage> Pages;
-	TArray<uint8> Bytes;
+	TSharedPtr<FAcRegionalPageFile, ESPMode::ThreadSafe> File;
 	TArray<FSoftObjectPath> KitPaths;
 	TSharedPtr<FStreamableHandle> KitLoad;
-	UAcRegionalSceneryData* Realize(UAcRegionalScenerySubsystem& Owner, uint32 Word, const FPage& Page);
+	UAcRegionalSceneryData* Realize(UAcRegionalScenerySubsystem& Owner, uint32 Word, const FPage& Page, const TArray<uint8>& Bytes);
 };

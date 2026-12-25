@@ -35,6 +35,7 @@ namespace
 {
 #if WITH_DEV_AUTOMATION_TESTS
 	uint64 GRenditionSubsystemDeinitializeCount = 0;
+	int32 GRenditionPrepareDeadlineHolds = 0;
 	uint64 GRenditionSubsystemCleanDeinitializeCount = 0;
 	uint64 GRenditionPackageProofDeinitializeCountBefore = 0;
 	bool GRenditionPackageProofArmed = false;
@@ -1377,15 +1378,27 @@ void UMattekarRenditionSubsystem::ArmPackageProofForTesting()
 		GRenditionSubsystemDeinitializeCount;
 	GRenditionPackageProofArmed = true;
 }
+
+UMattekarRenditionSubsystem::FPrepareDeadlineHoldForTesting::FPrepareDeadlineHoldForTesting()
+{
+	++GRenditionPrepareDeadlineHolds;
+}
+
+UMattekarRenditionSubsystem::FPrepareDeadlineHoldForTesting::~FPrepareDeadlineHoldForTesting()
+{
+	--GRenditionPrepareDeadlineHolds;
+}
 #endif
 
 void UMattekarRenditionSubsystem::HandleBeginFrame()
 {
+	bool bHoldPrepareDeadline = false;
 #if WITH_DEV_AUTOMATION_TESTS
 	++BeginFrameInvocationCountForTesting;
+	bHoldPrepareDeadline = GRenditionPrepareDeadlineHolds > 0;
 #endif
 	if (Coordinator.IsValid())
 	{
-		Coordinator->OnBeginFrame(FPlatformTime::Seconds());
+		Coordinator->OnBeginFrame(FPlatformTime::Seconds(), bHoldPrepareDeadline);
 	}
 }

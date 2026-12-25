@@ -6,7 +6,7 @@
 #include "Math/Vector2D.h"
 
 class UMaterialInstanceDynamic;
-class UProceduralMeshComponent;
+class UAcUploadedMeshComponent;
 struct FProcMeshSection;
 
 namespace AcSeaSurfaceMesh
@@ -20,12 +20,9 @@ namespace AcSeaSurfaceMesh
 	// tile drops out every other frame or so (#8140). Pad it to cover the displacement.
 	void PadWaveBounds(FProcMeshSection& Water);
 
-	/** Give Mesh a section without copying its arrays, which SetProcMeshSection does. */
-	void SetSection(UProceduralMeshComponent& Mesh, int32 Index, FProcMeshSection&& Section);
-
 	void BuildSpraySection(const FProcMeshSection& Water, TConstArrayView<uint8> SurfProximity,
 		FProcMeshSection& OutSection);
-	void AddSpray(UProceduralMeshComponent& Mesh, UMaterialInstanceDynamic& Surface, FProcMeshSection&& Spray);
+	void AddSpray(UAcUploadedMeshComponent& Mesh, UMaterialInstanceDynamic& Surface, const FProcMeshSection& Spray);
 
 	// Positions and UVs are local to one ownership rectangle. UVs run south to north.
 	void Subdivide(TArray<FVector>& InOutPositions, TArray<FVector>& InOutNormals,

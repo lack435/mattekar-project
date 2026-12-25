@@ -50,7 +50,7 @@ struct FAcDungeonFrameBay
 
 /**
  * A recipe's inputs as the generator's workers read them: plain, immutable data copied from the
- * asset and its loaded art on the game thread, so no worker touches a UObject.
+ * asset and its loaded art once (UAcDungeonRecipe::Snapshot), so no generation job touches a UObject.
  */
 struct FAcDungeonRecipeInputs
 {
@@ -80,6 +80,18 @@ struct FAcDungeonRecipeInputs
 	TArray<TArray<FTriangleIndex>> FloorIndex;
 	FString FloorBacking;
 	TArray<FName> SkipShellTags;
+};
+
+/**
+ * A recipe's loaded art for its snapshot; null where it did not load. Found on the game thread, because looking an
+ * object up on a worker is fatal while garbage is collected (#9626).
+ */
+struct FAcDungeonRecipeArt
+{
+	/** One per recipe strip, in its order. */
+	TArray<const UStaticMesh*> Strips;
+	const UStaticMesh* Floor = nullptr;
+	const UMaterialInterface* FloorBacking = nullptr;
 };
 
 /**
@@ -132,8 +144,10 @@ class UAcDungeonRecipe final : public UDataAsset
 public:
 	/** The recipe and every asset its operators need, for one async request. */
 	TArray<FSoftObjectPath> ArtPaths() const;
-	/** Game thread, once the art has loaded: the workers' copy. Null, with OutError, when any art is unusable. */
-	TSharedPtr<const FAcDungeonRecipeInputs, ESPMode::ThreadSafe> Snapshot(FString& OutError) const;
+	/** Game thread, once the art has loaded: what Snapshot reads. The caller keeps the art loaded until that is done. */
+	FAcDungeonRecipeArt FindArt() const;
+	/** Any thread: the generation jobs' copy. Null, with OutError, when any art is unusable. */
+	TSharedPtr<const FAcDungeonRecipeInputs, ESPMode::ThreadSafe> Snapshot(const FAcDungeonRecipeArt& Art, FString& OutError) const;
 	/** What the dungeon kits read (no art loaded). */
 	FAcDungeonRecipeKit Kit() const;
 

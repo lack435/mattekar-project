@@ -109,7 +109,7 @@ bool FAcWaterSurfaceResponseHandoffTest::RunTest(const FString&)
 	// Partial residency: only the first ocean landblock is resident.
 	Domain->SetResidentLandblocksForTesting(TSet<uint32>{LandblockA});
 	TestTrue(TEXT("first ocean region stages and commits dedicated"),
-		AcWaterDomainTestsPrivate::PumpUntilDedicated(*Domain, LandblockA, 5.0));
+		AcWaterDomainTestsPrivate::PumpUntilDedicated(*Domain, LandblockA));
 
 	const FWaterSurfaceResponseHandleV1 HandleA =
 		Domain->GetSurfaceResponseHandleForTesting(LandblockA);
@@ -200,7 +200,7 @@ bool FAcWaterSurfaceResponseHandoffTest::RunTest(const FString&)
 	// Full residency: both ocean regions dedicated -> DedicatedRestored.
 	Domain->SetResidentLandblocksForTesting(TSet<uint32>{LandblockA, LandblockB});
 	TestTrue(TEXT("second ocean region commits dedicated"),
-		AcWaterDomainTestsPrivate::PumpUntilDedicated(*Domain, LandblockB, 5.0));
+		AcWaterDomainTestsPrivate::PumpUntilDedicated(*Domain, LandblockB));
 	Domain->GetWaterBodyStatus(Bodies);
 	Ocean = Bodies.FindByPredicate(
 		[&OceanBody](const FAcWaterBodyStatusV1& Body) { return Body.BodyId == OceanBody; });

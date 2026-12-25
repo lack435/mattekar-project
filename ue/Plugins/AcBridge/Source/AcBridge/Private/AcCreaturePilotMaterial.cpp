@@ -36,6 +36,44 @@ bool AcCreaturePilotMaterialFiles(const FString& Directory, TArray<FString>& Fil
 	return true;
 }
 
+// Any thread: every pixel of the block decodes to the same value.
+static bool AcIsFlatBlock(const uint8* Block, EPixelFormat Format)
+{
+	if (Format == PF_BC4)
+	{
+		// The GPU interpolates BC4 finer than 8 bits, so equal 8-bit pixels do not prove one value; equal selectors do.
+		// Sixteen of 3 bits follow the two endpoints.
+		uint64 Bits = 0;
+		FMemory::Memcpy(&Bits, Block, BCDEC_BC4_BLOCK_SIZE);
+		const uint64 Selectors = Bits >> 16;
+		constexpr uint64 EverySelectorOne = 0x249249249249ull;
+		return Selectors == (Selectors & 7) * EverySelectorOne;
+	}
+	// BC7 decodes to exact 8-bit values.
+	FColor Pixels[4 * 4];
+	bcdec_bc7(Block, Pixels, 4 * sizeof(FColor));
+	return FMemory::Memcmp(Pixels, Pixels + 1, sizeof(Pixels) - sizeof(FColor)) == 0;
+}
+
+/**
+ * Any thread: a map holding one value throughout, as most items' normal maps do, becomes a single block of it (#9608):
+ * every sample reads what it did, from 16 bytes instead of up to several megabytes. Only where one block repeats
+ * through every mip; any other map is left alone.
+ */
+static void AcCollapseFlatMipChain(FAcCreaturePilotMaterialMaps::FMipChain& Chain)
+{
+	const int64 BlockBytes = Chain.Format == PF_BC4 ? BCDEC_BC4_BLOCK_SIZE : BCDEC_BC7_BLOCK_SIZE;
+	const uint8* Bytes = Chain.Bytes.GetData();
+	// Equal to itself one block further on: every block is the first one.
+	if (Chain.Bytes.Num() <= BlockBytes || FMemory::Memcmp(Bytes, Bytes + BlockBytes, Chain.Bytes.Num() - BlockBytes) != 0 ||
+		!AcIsFlatBlock(Bytes, Chain.Format))
+	{
+		return;
+	}
+	Chain.Bytes = TArray64<uint8>(Bytes, BlockBytes);
+	Chain.Mips = {{4, 4, 0, BlockBytes}};
+}
+
 /**
  * A baked map (#4394): block-compressed with its whole mip chain, uploaded as it is. The DDS carries
  * the colour space (BC7 sRGB for colour maps, BC7 linear for data, BC4 for single-channel masks), so a
@@ -90,6 +128,7 @@ static bool AcReadPayloadDds(const FString& Path, int32 MaxEdge, FAcCreaturePilo
 	File->Seek(HeaderBytes + Skip);
 	File->Serialize(Out.Bytes.GetData(), Out.Bytes.Num());
 	if (File->IsError()) { Error = TEXT("cannot read"); Out = {}; return false; }
+	AcCollapseFlatMipChain(Out);
 	return true;
 }
 

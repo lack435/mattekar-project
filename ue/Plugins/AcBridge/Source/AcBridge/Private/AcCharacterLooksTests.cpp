@@ -1,0 +1,284 @@
+#include "AcCharacterLooks.h"
+#include "AcTestScratch.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "HAL/FileManager.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Guid.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+
+static constexpr uint32 GAcTestCharacter = 0x5000000Au;
+
+static FAcCharacterLook MakeLook(uint32 CharacterId, const TCHAR* Name)
+{
+	FAcCharacterLook Look;
+	Look.Name = Name;
+	Look.Look.CharacterId = CharacterId;
+	Look.Look.Level = 126;
+	Look.Look.Heritage = 3;
+	Look.Look.Gender = 2;
+	Look.Look.Body.SetupId = 0x0200004Eu;
+	Look.Look.Body.WeenieClassId = 1;
+	Look.Look.Body.Scale = 1.05f;
+	Look.Look.Body.PaletteId = 0x0400007Eu;
+	Look.Look.Body.Subpalettes.Add({0x04001FE3u, 192, 64});
+	Look.Look.Body.Subpalettes.Add({0x04001FE4u, 0, 2048});
+	Look.Look.Body.TextureChanges.Add({16, 0x05000001u, 0x05000002u});
+	Look.Look.Body.PartChanges.Add({9, 0x010004D6u});
+	FAcNativeHeldLook& Sword = Look.Look.Held.AddDefaulted_GetRef();
+	Sword.Object.SetupId = 0x02000161u;
+	Sword.Object.WeenieClassId = 4000000000u;
+	Sword.LocationId = 1;
+	Sword.PlacementId = 1;
+	Look.Place.CellId = 0xA9B40019u;
+	Look.Place.Local = FVector(84.0, 7.1, 94.005);
+	Look.Place.Name = TEXT("Holtburg");
+	Look.LastPlayedUtc = FDateTime(2026, 12, 23, 10, 30, 5);
+	return Look;
+}
+
+static bool IsSameRecord(const FAcCharacterLook& Left, const FAcCharacterLook& Right)
+{
+	return Left.Name == Right.Name && Left.Look == Right.Look && Left.Place.CellId == Right.Place.CellId &&
+		Left.Place.Local.Equals(Right.Place.Local, 1.0e-6) && Left.Place.bDungeon == Right.Place.bDungeon &&
+		Left.Place.Name == Right.Place.Name && Left.LastPlayedUtc == Right.LastPlayedUtc;
+}
+
+static FString MakeScratch()
+{
+	return FPaths::Combine(AcTestScratch::Dir(), TEXT("Looks"), FGuid::NewGuid().ToString(EGuidFormats::Digits).Left(8));
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCharacterLookFormatTest,
+	"Mattekar.UI.PreWorld.CharacterLooks.Format",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcCharacterLookFormatTest::RunTest(const FString&)
+{
+	const FAcCharacterLook Look = MakeLook(GAcTestCharacter, TEXT("Asheron \u00C9 \"the\" Tester"));
+	const FString Text = AcCharacterLooks::Encode(Look);
+	FAcCharacterLook Read;
+	TestTrue(TEXT("a record reads back"), AcCharacterLooks::Decode(Text, GAcTestCharacter, Read));
+	TestTrue(TEXT("unchanged"), IsSameRecord(Look, Read));
+
+	FAcCharacterLook Nowhere = Look;
+	Nowhere.Place = FAcCharacterPlace();
+	Nowhere.Look.Held.Reset();
+	TestTrue(TEXT("a record with no place and empty hands reads back"),
+		AcCharacterLooks::Decode(AcCharacterLooks::Encode(Nowhere), GAcTestCharacter, Read) &&
+		IsSameRecord(Nowhere, Read));
+
+	const auto Refuses = [this, &Read](const TCHAR* What, const FString& Damaged)
+	{
+		Read = MakeLook(1, TEXT("Left over"));
+		TestFalse(What, AcCharacterLooks::Decode(Damaged, GAcTestCharacter, Read));
+		TestTrue(TEXT("and leaves nothing behind"), Read.Name.IsEmpty() && Read.Look.Body.SetupId == 0u);
+	};
+	const auto Changed = [this, &Text](const TCHAR* From, const TCHAR* To)
+	{
+		const FString Result = Text.Replace(From, To, ESearchCase::CaseSensitive);
+		TestNotEqual(TEXT("the damage is really there"), Result, Text);
+		return Result;
+	};
+	Refuses(TEXT("a newer version is no record"), Changed(TEXT("\"version\":1"), TEXT("\"version\":2")));
+	Refuses(TEXT("another character's file is no record"), Changed(TEXT("0x5000000A"), TEXT("0x5000000B")));
+	Refuses(TEXT("a wrong type is refused"), Changed(TEXT("\"level\":126"), TEXT("\"level\":\"126\"")));
+	Refuses(TEXT("a palette range past the palette is refused"), Changed(TEXT(",192,64]"), TEXT(",2000,64]")));
+	Refuses(TEXT("a part past the last index is refused"), Changed(TEXT("[9,\"0x010004D6\"]"), TEXT("[999,\"0x010004D6\"]")));
+	Refuses(TEXT("a malformed id is refused"), Changed(TEXT("0x010004D6"), TEXT("0x01000ZD6")));
+	Refuses(TEXT("a missing field is refused"), Changed(TEXT("\"body\""), TEXT("\"torso\"")));
+	Refuses(TEXT("an empty file is refused"), FString());
+	Refuses(TEXT("something else's JSON is refused"), TEXT("[1,2,3]"));
+	for (int32 Length = 1; Length < Text.Len(); Length += 37)
+	{
+		if (AcCharacterLooks::Decode(Text.Left(Length), GAcTestCharacter, Read))
+		{
+			AddError(FString::Printf(TEXT("a file cut off after %d characters read as a record"), Length));
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCharacterLookLastPlayedTest,
+	"Mattekar.UI.PreWorld.CharacterLooks.LastPlayed",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcCharacterLookLastPlayedTest::RunTest(const FString&)
+{
+	const FDateTime Now(2026, 12, 24, 12, 0, 0);
+	const TPair<FTimespan, const TCHAR*> Cases[] = {
+		{FTimespan::FromMinutes(-10.0), TEXT("Just now")},
+		{FTimespan::FromSeconds(90.0), TEXT("Just now")},
+		{FTimespan::FromMinutes(59.0), TEXT("59 min")},
+		{FTimespan::FromMinutes(61.0), TEXT("1 hr")},
+		{FTimespan::FromHours(25.0), TEXT("Yesterday")},
+		{FTimespan::FromDays(29.0), TEXT("29 days")},
+	};
+	for (const TPair<FTimespan, const TCHAR*>& Case : Cases)
+	{
+		TestEqual(Case.Value, AcCharacterLooks::DescribeLastPlayed(Now - Case.Key, Now).ToString(), FString(Case.Value));
+	}
+	TestFalse(TEXT("older ones give the date"),
+		AcCharacterLooks::DescribeLastPlayed(Now - FTimespan::FromDays(60.0), Now).ToString().Contains(TEXT("days")));
+	TestTrue(TEXT("never: nothing"), AcCharacterLooks::DescribeLastPlayed(FDateTime(0), Now).IsEmpty());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCharacterLookStoreTest,
+	"Mattekar.UI.PreWorld.CharacterLooks.Store",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcCharacterLookStoreTest::RunTest(const FString&)
+{
+	const FString Scratch = MakeScratch();
+	ON_SCOPE_EXIT
+	{
+		IFileManager::Get().DeleteDirectory(*Scratch, false, true);
+	};
+	const FString First = FPaths::Combine(Scratch, TEXT("v1-first"));
+	const FString Second = FPaths::Combine(Scratch, TEXT("v1-second"));
+	TestTrue(TEXT("each server and account has its own folder"),
+		AcCharacterLooks::Directory(TEXT("v1-first")) != AcCharacterLooks::Directory(TEXT("v1-second")));
+	TestEqual(TEXT("a folder that is not there holds nothing"), AcCharacterLooks::LoadAll(First).Num(), 0);
+
+	// The same character id on two servers.
+	const FAcCharacterLook Here = MakeLook(GAcTestCharacter, TEXT("Here"));
+	const FAcCharacterLook There = MakeLook(GAcTestCharacter, TEXT("There"));
+	TestTrue(TEXT("written on the first server"), AcCharacterLooks::Write(First, Here).bSaved);
+	TestTrue(TEXT("written on the second"), AcCharacterLooks::Write(Second, There).bSaved);
+	const TMap<uint32, FAcCharacterLook> OnFirst = AcCharacterLooks::LoadAll(First);
+	const TMap<uint32, FAcCharacterLook> OnSecond = AcCharacterLooks::LoadAll(Second);
+	TestTrue(TEXT("the first server's character is its own"),
+		OnFirst.Num() == 1 && IsSameRecord(OnFirst.FindChecked(GAcTestCharacter), Here));
+	TestTrue(TEXT("the second server's too"),
+		OnSecond.Num() == 1 && IsSameRecord(OnSecond.FindChecked(GAcTestCharacter), There));
+
+	// Damage to one record costs that record only.
+	const uint32 Other = GAcTestCharacter + 1;
+	const uint32 Oversized = GAcTestCharacter + 2;
+	TestTrue(TEXT("a second character"), AcCharacterLooks::Write(First, MakeLook(Other, TEXT("Other"))).bSaved);
+	TestTrue(TEXT("damaged"), FFileHelper::SaveStringToFile(TEXT("{\"version\":1,"),
+		*AcCharacterLooks::FilePath(First, GAcTestCharacter)));
+	TArray<uint8> Large;
+	Large.Init(' ', static_cast<int32>(AcCharacterLooks::MaximumFileBytes) + 1);
+	TestTrue(TEXT("oversized"), FFileHelper::SaveArrayToFile(Large, *AcCharacterLooks::FilePath(First, Oversized)));
+	const TMap<uint32, FAcCharacterLook> Damaged = AcCharacterLooks::LoadAll(First);
+	TestTrue(TEXT("only the whole record reads"), Damaged.Num() == 1 && Damaged.Contains(Other));
+
+	// A deleted character's record goes, so its id starts with none when another character gets it.
+	const FString Unrelated = FPaths::Combine(First, TEXT("notes.json"));
+	TestTrue(TEXT("a file that is no record"), FFileHelper::SaveStringToFile(TEXT("{}"), *Unrelated));
+	AcCharacterLooks::DeleteOthers(First, {GAcTestCharacter});
+	TestFalse(TEXT("the character gone from the roster is forgotten"),
+		IFileManager::Get().FileExists(*AcCharacterLooks::FilePath(First, Other)));
+	TestTrue(TEXT("one still on it is kept"),
+		IFileManager::Get().FileExists(*AcCharacterLooks::FilePath(First, GAcTestCharacter)));
+	TestTrue(TEXT("other files are left alone"), IFileManager::Get().FileExists(*Unrelated));
+	TestTrue(TEXT("so is the other server"), IFileManager::Get().FileExists(
+		*AcCharacterLooks::FilePath(Second, GAcTestCharacter)));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCharacterLookRecorderTest,
+	"Mattekar.UI.PreWorld.CharacterLooks.Recorder",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcCharacterLookRecorderTest::RunTest(const FString&)
+{
+	const FString Scratch = MakeScratch();
+	ON_SCOPE_EXIT
+	{
+		IFileManager::Get().DeleteDirectory(*Scratch, false, true);
+	};
+	constexpr double Settle = FAcCharacterLookRecorder::SettleSeconds;
+	constexpr double Refresh = FAcCharacterLookRecorder::RefreshSeconds;
+	FAcCharacterLookRecorder Recorder;
+	const auto Observe = [&Recorder](int32 Level, double Now, const TCHAR* Place = TEXT("Holtburg"))
+	{
+		FAcCharacterLook Look = MakeLook(GAcTestCharacter, TEXT("Tester"));
+		Look.Look.Level = Level;
+		Look.Place.Name = Place;
+		return Recorder.Observe(MoveTemp(Look), Now);
+	};
+	const auto Saved = [&Recorder, &Scratch]()
+	{
+		Recorder.Finish();
+		return AcCharacterLooks::LoadAll(Scratch).FindRef(GAcTestCharacter);
+	};
+
+	TestFalse(TEXT("nothing is recorded before a character enters"), Observe(1, 0.0));
+	Recorder.Begin(Scratch);
+	TestFalse(TEXT("not on arrival"), Observe(1, 0.0));
+	TestFalse(TEXT("nor while gear still arrives"), Observe(2, Settle - 1.0));
+	TestFalse(TEXT("which starts the wait again"), Observe(2, Settle + 1.0));
+	TestTrue(TEXT("leaving nothing on disk"), Saved().Name.IsEmpty());
+	TestTrue(TEXT("once it stands still, it is written"), Observe(2, 2.0 * Settle));
+	TestEqual(TEXT("as it is"), Saved().Look.Level, 2);
+
+	double Now = 2.0 * Settle;
+	TestFalse(TEXT("walking about writes nothing"), Observe(2, Now + 60.0, TEXT("Shoushi")));
+	TestTrue(TEXT("until the place is due"), Observe(2, Now + Refresh, TEXT("Shoushi")));
+	TestEqual(TEXT("with the new place"), Saved().Place.Name, FString(TEXT("Shoushi")));
+
+	Now += Refresh + 1.0;
+	TestFalse(TEXT("a change waits"), Observe(3, Now));
+	TestTrue(TEXT("and is then written"), Observe(3, Now + Settle));
+	TestEqual(TEXT("once, as it settled"), Saved().Look.Level, 3);
+
+	FAcCharacterLook Between = MakeLook(GAcTestCharacter, TEXT("Tester"));
+	Between.Look.Level = 4;
+	Between.Place = FAcCharacterPlace();
+	Recorder.Observe(MoveTemp(Between), Now + Settle + 1.0);
+	TestTrue(TEXT("leaving writes at once"), Recorder.End());
+	const FAcCharacterLook Left = Saved();
+	TestEqual(TEXT("with a change that had not settled"), Left.Look.Level, 4);
+	TestEqual(TEXT("and the last place known, portal space being none"), Left.Place.Name, FString(TEXT("Holtburg")));
+	TestFalse(TEXT("leaving twice writes once"), Recorder.End());
+
+	Recorder.Begin(Scratch);
+	Observe(5, 0.0);
+	TestFalse(TEXT("leaving before the gear arrived writes nothing"), Recorder.End());
+	TestEqual(TEXT("and keeps the older record"), Saved().Look.Level, 4);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCharacterLookNameTest,
+	"Mattekar.UI.PreWorld.CharacterLooks.SameName",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcCharacterLookNameTest::RunTest(const FString& Parameters)
+{
+	TestTrue(TEXT("made here, then an administrator's on the roster"),
+		AcCharacterLooks::IsSameName(TEXT("Aldwen Marsh"), TEXT("+Aldwen Marsh")));
+	TestTrue(TEXT("and the other way"), AcCharacterLooks::IsSameName(TEXT("+Aldwen Marsh"), TEXT("Aldwen Marsh")));
+	TestFalse(TEXT("another name on a reused id"), AcCharacterLooks::IsSameName(TEXT("+Aldwen Marsh"), TEXT("Aldwen")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCharacterLookPlaceTest,
+	"Mattekar.UI.PreWorld.CharacterLooks.Place",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcCharacterLookPlaceTest::RunTest(const FString&)
+{
+	FAcCharacterPlace Place;
+	TestTrue(TEXT("no place has no words"), AcCharacterLooks::DescribePlace(Place).IsEmpty());
+	Place.CellId = 0xA9B40019u;
+	Place.Local = FVector(84.0, 7.1, 94.0);
+	// Holtburg's drop point, 42.1N 33.6E.
+	TestEqual(TEXT("the wilderness has its coordinates"), AcCharacterLooks::DescribePlace(Place).ToString(),
+		FString(TEXT("42.1N, 33.6E")));
+	Place.Name = TEXT("Holtburg");
+	TestEqual(TEXT("a town its name"), AcCharacterLooks::DescribePlace(Place).ToString(), Place.Name);
+	Place.Name.Reset();
+	Place.bDungeon = true;
+	TestTrue(TEXT("an unnamed dungeon has no words"), AcCharacterLooks::DescribePlace(Place).IsEmpty());
+	Place.Name = TEXT("Glenden Wood Dungeon");
+	TestEqual(TEXT("a named one its name"), AcCharacterLooks::DescribePlace(Place).ToString(), Place.Name);
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

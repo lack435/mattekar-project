@@ -32,6 +32,7 @@ public:
 	static bool IsAcuiStyled();
 
 	virtual bool TakesHudLayout() const override { return false; }
+	virtual bool ComesInWithWorld() const override { return false; }
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;

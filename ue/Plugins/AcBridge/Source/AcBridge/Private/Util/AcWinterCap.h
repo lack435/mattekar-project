@@ -12,13 +12,10 @@
 // placement's two blended terrain types, before roads are cleared -- a roof beside a lane is still a winter roof)
 // times its sky exposure at its own top (the ACCV two-layer roof test the weather materials run per pixel, so a well
 // under a pavilion stays bare while the pavilion's own roof never shelters itself). The streamer writes it once at
-// stream-in into the custom primitive data slot below; the presentation owners copy their source's data onto the
+// stream-in into AcPrimitiveDataSlots::WinterAffinity; the presentation owners copy their source's data onto the
 // authored pieces, and the cap masters multiply it by MPC_AcWorld.SeasonWinter, so Default draws nothing.
 namespace AcWinterCap
 {
-	/** Custom primitive data slot of the placement's winter affinity, read by the cap masters (winter_cap_graph.py). */
-	inline constexpr int32 AffinityDataIndex = 12;
-
 	/**
 	 * Minimum winter cover load that supports a visible resting cap or 3D roof snow slab (#8309).
 	 * Below this, AcSeasonCoverFromBreakup leaves the surrounding ground virtually bare (e.g. arid-edge

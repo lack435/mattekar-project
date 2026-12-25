@@ -78,6 +78,38 @@ bool FAcLocalShadowTierTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcShadowScreenRayTierTest,
+	"Mattekar.Settings.Shadows.OnlyMediumLengthensTheScreenRay",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcShadowScreenRayTierTest::RunTest(const FString&)
+{
+	IConsoleVariable* RayLength = IConsoleManager::Get().FindConsoleVariable(
+		TEXT("r.Shadow.Virtual.ScreenRayLength"));
+	if (!TestNotNull(TEXT("Shadow screen ray length exists"), RayLength))
+	{
+		return false;
+	}
+	const float OldRayLength = RayLength->GetFloat();
+	const EConsoleVariableFlags OldRayLengthFlags = RayLength->GetFlags();
+	const Scalability::FQualityLevels Original = Scalability::GetQualityLevels();
+	Scalability::FQualityLevels Quality = Original;
+	// Each tier is applied after Medium, so a tier that does not restore the engine length would show. Tier 4 is Cine.
+	for (const int32 Tier : {0, 2, 3, 4})
+	{
+		Quality.ShadowQuality = 1;
+		Scalability::SetQualityLevels(Quality, true);
+		TestTrue(TEXT("Medium lengthens the ray"), RayLength->GetFloat() > 0.03f);
+		Quality.ShadowQuality = Tier;
+		Scalability::SetQualityLevels(Quality, true);
+		TestEqual(*FString::Printf(TEXT("Shadow tier %d keeps the engine length"), Tier), RayLength->GetFloat(), 0.015f);
+	}
+	Scalability::SetQualityLevels(Original, true);
+	RayLength->Set(OldRayLength, ECVF_SetByConsole);
+	RayLength->SetFlags(OldRayLengthFlags);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcHardShadowFixtureTest,
 	"Mattekar.Settings.Shadows.HardShadowsStopLampPostsShadowingTheirOwnLight",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

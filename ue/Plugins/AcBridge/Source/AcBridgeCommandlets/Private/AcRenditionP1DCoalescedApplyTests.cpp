@@ -28,6 +28,7 @@ namespace
 
 	struct FCoalescedApplyEditorState
 	{
+		UMattekarRenditionSubsystem::FPrepareDeadlineHoldForTesting DeadlineHold;
 		TWeakObjectPtr<UMattekarSettingsSubsystem> Settings;
 		TWeakObjectPtr<UMattekarRenditionSubsystem> Rendition;
 		TWeakObjectPtr<UAcBiomeDressingDomain> Biome;

@@ -9,6 +9,7 @@
 #include "AcWorldStreamer.h"
 #include "AcCameraDomain.h"
 #include "AcCharacterPresentationDomain.h"
+#include "AcCharacterScreens.h"
 #include "AcCore/AcMotionMessages.h"
 #include "AcLobbyDomain.h"
 #include "AcWeatherDomain.h"
@@ -449,6 +450,8 @@ void UAcAudioDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	}
 	UpdatePresentationMix(Dt);
 	TickDirectEndpointCleanup();
+	const FAcBridgeReader* Session = Subsystem->GetReader();
+	bPreWorldInterface = !Ctx.bInWorld && Session && Session->IsNative() && AcCharacterScreens::IsEnabled();
 
 	// PR-B verification hook: `ac.audio.ResolveTest <decimal DID>` test-resolves one DID through the
 	// registry (async), logging the outcome + counters. Edge-detected on the CVar VALUE so it fires
@@ -695,6 +698,7 @@ void UAcAudioDomain::ConsumeDrainedEvents(const TArray<AcSoundEvent>& Events, co
 		PresentationPolicy.GetTarget() == EAcAudioPresentation::OriginalView;
 	if (Ownership == EOwnership::Active || Ownership == EOwnership::DirectPending)
 	{
+		RetryAwaitingEmitter(Ctx); // older than anything drained this tick
 		// Deferred arm flush (rv-708-2 #2): if we armed on an out-of-world tick the retained window was
 		// held rather than count-dropped; render it (split at the baseline) on the first in-world tick,
 		// BEFORE this tick's drain so ordinals stay in order. FlushRetained clears the buffer.

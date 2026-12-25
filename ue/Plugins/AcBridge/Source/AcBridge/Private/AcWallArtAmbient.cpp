@@ -1,6 +1,7 @@
 #include "AcWallArtAmbient.h"
 
 #include "AcDungeonAmbientChannels.h"
+#include "AcPrimitiveDataSlots.h"
 #include "Components/MeshComponent.h"
 #include "HAL/IConsoleManager.h"
 #include "UObject/UObjectIterator.h"
@@ -14,8 +15,6 @@ static TAutoConsoleVariable<float> CVarOutdoorBannerAmbientScale(TEXT("ac.Outdoo
 	TEXT("(society, Creeping Blight) take outdoors: the whole model, cloth with its rod, rings and post.\n")
 	TEXT("0.6 default; 1 = as native geometry; -1 lights them as loose props. Indoors they are always lit as props."));
 
-/** The OutdoorSkyShare parameter of M_TornHangings and M_RailFlags (outdoor_sky_share.py). 0 leaves the ambient alone. */
-static constexpr int32 OutdoorSkyShareData = 14;
 static const FName OutdoorBannerTag(TEXT("MattekarOutdoorBanner"));
 
 /** The banners painted with a crest, on a wall or a post, each one model with its rod, rings and post.
@@ -50,7 +49,7 @@ static void LightOutdoorBanner(UPrimitiveComponent& Component, float Share)
 	{
 		AcDungeonAmbientChannels::SelectProp(Component);
 	}
-	Component.SetCustomPrimitiveDataFloat(OutdoorSkyShareData, Share);
+	Component.SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::OutdoorSkyShare, Share);
 }
 
 /** Add a model here to opt it in. Architecture is what a Remastered wall gets in a dungeon; outdoors it equals the
@@ -88,7 +87,7 @@ void AcWallArtAmbient::Select(UPrimitiveComponent& Component, uint32 ModelId, bo
 	// A banner brought in from the open gives its share back to the material.
 	if (Component.ComponentTags.Remove(OutdoorBannerTag) > 0)
 	{
-		Component.SetCustomPrimitiveDataFloat(OutdoorSkyShareData, 0.0f);
+		Component.SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::OutdoorSkyShare, 0.0f);
 	}
 	const AcDungeonAmbientChannels::EReceiver Receiver = CVarWallArtAmbient.GetValueOnGameThread()
 		? ListedReceiver(ModelId) : AcDungeonAmbientChannels::EReceiver::Prop;

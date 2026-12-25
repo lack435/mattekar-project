@@ -36,11 +36,13 @@
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
-#include "Misc/OutputDevice.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
 #include "ProceduralMeshComponent.h"
 #include "Sound/SoundWaveProcedural.h"
+
+/** How hard it snows behind character select where the place has snow: a few flakes. */
+static constexpr float CharacterSceneSnowfall = 0.35f;
 
 namespace
 {
@@ -365,6 +367,7 @@ void UAcWeatherDomain::Deinitialize()
 	ApplyCloudWindVelocity(FVector2D::ZeroVector);
 	HeightFog = nullptr;
 	if (EffectsActor) { EffectsActor->Destroy(); }
+	WeatherMeshMaterials.Reset();
 	EffectsActor = nullptr;
 	PrecipitationComponents.Reset();
 	PrecipitationComponentsB.Reset();
@@ -587,6 +590,9 @@ void UAcWeatherDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		SetupEffects();
 		bConfigured = true;
 	}
+	// A character scene cuts from town to town: each has the whole of its sky at once.
+	TransitionSeconds = Ctx.bCharacterScene ? 0.001f
+		: FMath::Max(0.01f, AcWeatherDomainInternal::CVarTransitionSeconds.GetValueOnGameThread());
 
 	const AcWeather& Weather = Ctx.Frame->weather;
 	const bool bValid = (Weather.flags & AC_WEATHER_VALID) != 0;
@@ -668,10 +674,14 @@ void UAcWeatherDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	const double ResolveStart = bProfile ? FPlatformTime::Seconds() : 0.0;
 	const FAcWeatherProfile Profile = ResolveRenderedProfile(Weather,
 		(Lighting.flags & AC_LIGHTING_STATE_VALID) != 0 ? Lighting.game_time : -1.0);
+	if (Ctx.bCharacterScene && bPlayerRegionSnowClimate)
+	{
+		// A few flakes under the evening sky the scene holds, whatever the hour's own snowfall is (#9476).
+		SnowCycleIntensity = CharacterSceneSnowfall;
+	}
 	bProfileStormCapable = Profile.bStormCapable;
 	if (bProfile) { MsResolve = (FPlatformTime::Seconds() - ResolveStart) * 1000.0; }
-	const float Seconds = FMath::Max(0.01f, AcWeatherDomainInternal::CVarTransitionSeconds.GetValueOnGameThread());
-	const float Speed = 1.0f / Seconds;
+	const float Speed = 1.0f / TransitionSeconds;
 	const bool bLightingValid = (Lighting.flags & AC_LIGHTING_STATE_VALID) != 0;
 	const double SkySeconds = bLightingValid ? Lighting.game_time : -1.0;
 	const float ForcedCharacter = CVarForceSkyCharacter.GetValueOnGameThread();
@@ -779,7 +789,9 @@ void UAcWeatherDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		// Resolve per-phase cloud visual profile after UpdatePrecipitation so snow, rain, storm,
 		// dust and volcanic ash all reflect this frame's exact precipitation family with zero lag.
 		const bool bProfileDry = Profile.Kind != EAcWeatherKind::Rain && Profile.RainIntensity <= 0.0f;
-		const bool bDriftAllowed = bMaster && AcSkyCharacter::IsDriftAllowed(
+		// The towns behind character select share the sky of their light snowfall, whatever the season and climate
+		// bring down (#9476).
+		const bool bDriftAllowed = bMaster && !Ctx.bCharacterScene && AcSkyCharacter::IsDriftAllowed(
 			bProfileDry, CurrentPrecipitation, CurrentPrecipitationIntensity);
 		AcSkyCharacter::FCloudPhaseInput PhaseInput;
 		PhaseInput.GameSeconds = SkySeconds;
@@ -792,6 +804,10 @@ void UAcWeatherDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		PhaseInput.RainIntensity = CurrentPrecipitation == EPrecipitation::Snow ? 0.0f : Profile.RainIntensity;
 		PhaseInput.SnowIntensity = CurrentPrecipitation == EPrecipitation::Snow
 			? FMath::Max(SurfaceSnowIntensity, CurrentPrecipitationIntensity) : SurfaceSnowIntensity;
+		if (Ctx.bCharacterScene)
+		{
+			PhaseInput.SnowIntensity = CharacterSceneSnowfall;
+		}
 		PhaseInput.BlizzardBlend = FMath::Max(CurrentSnowStormAtmosphere,
 			AcWeatherMath::SnowStormAtmosphere(PhaseInput.SnowIntensity));
 		PhaseInput.DustActivity = CurrentPrecipitation == EPrecipitation::Dust
@@ -965,29 +981,6 @@ bool UAcWeatherDomain::IsTransitionSettled() const
 {
 	return bHaveEasedValues && TransitionResidual <= CVarSettledResidual.GetValueOnGameThread();
 }
-
-static void RunWeatherStatus(const TArray<FString>&, UWorld* World, FOutputDevice& Output)
-{
-	const UAcBridgeSubsystem* Bridge = World ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
-	const UAcWeatherDomain* Weather = Bridge ? Bridge->GetDomain<UAcWeatherDomain>() : nullptr;
-	if (!Weather || !Bridge->IsBridgeConnected())
-	{
-		Output.Log(TEXT("AC_WEATHER connected=0 valid=0 settled=0"));
-		return;
-	}
-	Output.Logf(TEXT("AC_WEATHER connected=1 valid=%d settled=%d epoch=%u residual=%.3f samples=%u ")
-		TEXT("terrain=%u climate=%d snow_climate=%d snowfall=%.2f rain=%.2f meadow=%.2f"),
-		Weather->IsWeatherFrameValid() ? 1 : 0, Weather->IsTransitionSettled() ? 1 : 0,
-		Weather->GetWeatherEpoch(), Weather->GetTransitionResidual(), Weather->GetTransitionSamples(),
-		Weather->GetPlayerTerrainType(), static_cast<int32>(Weather->GetTerrainClimate()),
-		Weather->IsPlayerRegionSnowClimate() ? 1 : 0, Weather->GetSnowfallRate(),
-		Weather->GetSurfaceRainIntensity(), Weather->GetMeadowActivity());
-}
-
-static FAutoConsoleCommandWithWorldArgsAndOutputDevice GAcWeatherStatusCommand(
-	TEXT("ac.weather.Status"),
-	TEXT("Report whether the rendered sky, fog and lighting have reached the current weather (AC_WEATHER settled=1)."),
-	FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateStatic(&RunWeatherStatus));
 
 void UAcWeatherDomain::SetupEffects()
 {
@@ -1449,8 +1442,7 @@ void UAcWeatherDomain::UpdateLightingOverlay(const FAcWeatherProfile& Profile, b
 		}
 	}
 
-	const float Seconds = FMath::Max(0.01f, AcWeatherDomainInternal::CVarTransitionSeconds.GetValueOnGameThread());
-	const float Speed = 1.0f / Seconds;
+	const float Speed = 1.0f / TransitionSeconds;
 	FAcWeatherLightingOverlay& Eased = EasedLightingOverlay;
 	Eased.CloudShadow = FMath::FInterpTo(Eased.CloudShadow, Target.CloudShadow, Dt, Speed);
 	Eased.SkylightMultiplier = FMath::FInterpTo(Eased.SkylightMultiplier, Target.SkylightMultiplier, Dt, Speed);

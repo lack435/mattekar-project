@@ -1,6 +1,7 @@
 #include "AcExteriorLightSchedule.h"
 
 #include "AcAuthoredPropPolicy.h"
+#include "AcGroundWindow.h"
 #include "AcLightingController.h"
 #include "Components/LightComponent.h"
 #include "Engine/World.h"
@@ -9,7 +10,8 @@
 
 static TAutoConsoleVariable<int32> CVarExteriorLightsByNight(TEXT("ac.ExteriorLightsByNight"), -1,
 	TEXT("Exterior flame-coloured fixture lights go dark by day and light at dusk (#3010).\n")
-	TEXT("1 = on, 0 = retail (lit around the clock), -1 (default) = on unless Effects is Classic."));
+	TEXT("1 = on, 0 = retail (lit around the clock), -1 (default) = on unless Effects is Classic or a character\n")
+	TEXT("scene is drawn."));
 // Night blend units (0 day, 1 authored night). Each lamp draws its own point in this window
 // from its world position, so a street lights lamp by lamp as the sun goes down. Chosen by eye
 // at Holtburg: the stagger starts at sunset and every lamp is lit (~0.29) before the scene reads
@@ -49,7 +51,9 @@ bool AcExteriorLightSchedule::OwnsScheduledLight(const AActor& Owner)
 bool AcExteriorLightSchedule::IsEnabled(uint8 EffectsRendition)
 {
 	const int32 Mode = CVarExteriorLightsByNight.GetValueOnGameThread();
-	return Mode < 0 ? EffectsRendition >= 1 : Mode > 0;
+	// A character scene (#9476) stands at one hour before dusk, chosen for its light on the figure: its lamps are
+	// part of the picture, so they burn whatever that hour is (#9551).
+	return Mode < 0 ? EffectsRendition >= 1 && !AcGroundWindow::IsScene() : Mode > 0;
 }
 
 float AcExteriorLightSchedule::DuskFraction(const FVector& AbsoluteLocation)

@@ -168,6 +168,7 @@ namespace AcCoreTest
 		CheckResidentPatrolStartup(Folder, SetupId, StartCell, AnimationId);
 		CheckRemoteStartupStyle(Folder, SetupId, StartCell, WakeLinkAnimation, StyleLinkAnimation, CombatReadyAnimation);
 		CheckRemoteMoveToDispatch(Folder, SetupId, StartCell, TurnAnimation, StyleLinkAnimation, AnimationId);
+		CheckRemoteTargetTeleport(Folder, SetupId, StartCell);
 		CheckNativeRemoteMoveToPublication(Folder, SetupId, StartCell, TurnAnimation, StyleLinkAnimation);
 		CheckServerStallHold(Folder, SetupId, StartCell, false);
 		CheckServerStallHold(Folder, SetupId, StartCell, true);
@@ -390,9 +391,47 @@ namespace AcCoreTest
 				assert(Arrived.Movement.Forward.Command == MotionCommand::Ready);
 				assert(Arrived.Position.Origin.Y >= 10.5f && Arrived.Position.Origin.Y < 10.7f);
 				Consume({DeleteObjectMessageType, TargetId, 1});
+
+				// Retail stops a mover only when its target's teleport stamp advances; one that just jumps far is
+				// still followed (#9637).
+				constexpr uint32_t Twenty = 0x41A00000u;
+				constexpr uint32_t TwentyEight = 0x41E00000u;
+				Consume({CreateObjectMessageType, TargetId, 0x11,
+					PhysicsDescFlags::HasPosition | PhysicsDescFlags::HasSetup, 4, StartCell, Ten, Twenty,
+					0, One, 0, 0, 0, SetupId, 0, 0, 0, 0, 1, 0, 0, 1, 0x10, 0});
+				FPlayerMovement Follower;
+				assert(Follower.Open(Folder, true));
+				Follower.Advance(World, 1.0);
+				Follower.Observe(World, Consume({UpdateMotionMessageType, PlayerId, 0x00050001u, 0,
+					MoveToObject, TargetId, StartCell, Ten, Twenty, 0, WalkTowardsUsingCylinders, One, 0,
+					Ten, One, Ten, 0, One}), 1.0);
+				Follower.Advance(World, 1.1);
+				assert(Follower.GetSnapshot().MoveToTarget == TargetId);
+				Follower.Observe(World, Consume({UpdatePositionMessageType, TargetId, 0, StartCell, Ten, TwentyEight,
+					0, One, 0, 0, 0, 0x00020001u, 0}), 1.15);
+				Follower.Advance(World, 1.2);
+				assert(Follower.GetSnapshot().MoveToTarget == TargetId);
+				assert(Follower.GetSnapshot().Movement.Forward.Command == MotionCommand::WalkForward);
+				Follower.Observe(World, Consume({UpdatePositionMessageType, TargetId, 0, StartCell, Ten, Twenty,
+					0, One, 0, 0, 0, 0x00030001u, 1}), 1.25);
+				Follower.Advance(World, 1.3);
+				assert(!Follower.GetSnapshot().MoveToTarget);
+				assert(Follower.GetSnapshot().Movement.Forward.Command == MotionCommand::Ready);
+				// Another object under the same id ends the follow too, though its own stamps start over.
+				Follower.Observe(World, Consume({UpdateMotionMessageType, PlayerId, 0x00060001u, 0,
+					MoveToObject, TargetId, StartCell, Ten, Twenty, 0, WalkTowardsUsingCylinders, One, 0,
+					Ten, One, Ten, 0, One}), 1.35);
+				Follower.Advance(World, 1.4);
+				assert(Follower.GetSnapshot().MoveToTarget == TargetId);
+				Follower.Observe(World, Consume({CreateObjectMessageType, TargetId, 0x11,
+					PhysicsDescFlags::HasPosition | PhysicsDescFlags::HasSetup, 4, StartCell, Ten, Twenty,
+					0, One, 0, 0, 0, SetupId, 0, 0, 0, 0, 2, 0, 0, 1, 0x10, 0}), 1.45);
+				Follower.Advance(World, 1.5);
+				assert(!Follower.GetSnapshot().MoveToTarget);
+				Consume({DeleteObjectMessageType, TargetId, 2});
 			}
 			// An autonomous echo in the input backlog records the previous takeover.
-			Consume({UpdateMotionMessageType, PlayerId, 0x00050001u, 0x00010000u, 0x003D0000u, 0});
+			Consume({UpdateMotionMessageType, PlayerId, 0x00070001u, 0x00010000u, 0x003D0000u, 0});
 			CheckRecordedRunHandoff(Folder, World, MotionCommand::WalkForward);
 			AcCoreTest::CheckPlayerTeleportWithMissingLandblock(Folder, World);
 			AcCoreTest::CheckPlayerTeleportAndObstacleMovement(Folder, World, EndCell, PropSetupId);
@@ -413,6 +452,7 @@ namespace AcCoreTest
 		CheckNativeSmartBoxMovement(Folder, SetupId, StartCell, TimingRunAnimation);
 		AcCoreTest::CheckPlayerMovementEnchantments(Folder, SetupId, StartCell, TimingRunAnimation);
 		AcCoreTest::CheckNativeRemoteResidency(Folder, SetupId, StartCell, 0x12360001u);
+		AcCoreTest::CheckPreparedObjectReadsNothing(Folder, SetupId, StartCell, TimingRunAnimation);
 		assert(std::filesystem::remove(PortalPath));
 		assert(std::filesystem::remove(CellPath));
 	}

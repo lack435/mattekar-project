@@ -244,6 +244,124 @@ bool FAcMapSeenPlacesShowTest::RunTest(const FString&)
 	return true;
 }
 
+// #9436: two vendors the client has not named, a few metres apart in one shop, share a place. It used to move to each in
+// turn on every feed, so standing in Shoushi rewrote the file every five seconds, on the game thread.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcMapSeenPlacesNeighboursTest,
+	"Mattekar.UI.Map.SeenPlaces.NeighboursDoNotSaveAgain",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcMapSeenPlacesNeighboursTest::RunTest(const FString&)
+{
+	const FString ScratchDir = FPaths::Combine(AcTestScratch::Dir(), TEXT("SeenPlacesTests"),
+		FGuid::NewGuid().ToString());
+	ON_SCOPE_EXIT
+	{
+		IFileManager::Get().DeleteDirectory(*ScratchDir, false, true);
+	};
+	UGameInstance* GameInstance = NewObject<UGameInstance>(GEngine);
+	UMattekarMapSubsystem* Map = NewObject<UMattekarMapSubsystem>(GameInstance);
+	FAcUiModelTestAccess::PrepareMapSubsystem(*Map, ScratchDir);
+	constexpr uint32 Player = 0x5000000Au;
+	const FString Path = FPaths::Combine(ScratchDir, TEXT("SeenPlaces"), TEXT("5000000A.json"));
+	const FAcSeenPlace Near = MakeSighting(EAcSeenPlaceKind::Vendor, 0xDA55, 138.0, 178.0, TEXT(""));
+	const FAcSeenPlace Far = MakeSighting(EAcSeenPlaceKind::Vendor, 0xDA55, 143.0, 178.0, TEXT(""));
+	Map->ObserveSeenPlaces(Player, {Near, Far}, 100.0);
+	Map->ObserveSeenPlaces(Player, {Near, Far}, 106.0);
+	Map->FlushSeenPlaces(); // the save in play is on a worker
+	TestTrue(TEXT("the new place saves"), IFileManager::Get().Delete(*Path));
+	Map->ObserveSeenPlaces(Player, {Near, Far}, 112.0);
+	Map->ObserveSeenPlaces(Player, {Far, Near}, 118.0);
+	Map->FlushSeenPlaces();
+	TestFalse(TEXT("both still standing there, in either order, nothing saves again"), IFileManager::Get().FileExists(*Path));
+
+	// A vendor that walked off alone still takes its place along.
+	const FAcSeenPlace Walked = MakeSighting(EAcSeenPlaceKind::Vendor, 0xDA55, 134.0, 178.0, TEXT(""));
+	Map->ObserveSeenPlaces(Player, {Walked}, 124.0);
+	Map->FlushSeenPlaces();
+	TestTrue(TEXT("a move saves"), IFileManager::Get().FileExists(*Path));
+
+	// Two examined portals of one name: the place keeps the destination of the one it was recorded for, 1 m or 5 m off.
+	for (const double East : {11.0, 15.0})
+	{
+		FAcSeenPlaceStore Portals;
+		FString PortalDiagnostic;
+		Portals.LoadFromPath(Player, FPaths::Combine(ScratchDir, TEXT("Portals.json")), PortalDiagnostic);
+		const FAcSeenPlace First = MakeSighting(EAcSeenPlaceKind::Portal, 0xDA55, 10.0, 10.0, TEXT("Portal"), TEXT("Hebian-to"));
+		const FAcSeenPlace Second = MakeSighting(EAcSeenPlaceKind::Portal, 0xDA55, East, 10.0, TEXT("Portal"), TEXT("Yaraq"));
+		TestTrue(TEXT("a portal is added"), Portals.Observe(First, {First, Second}));
+		TestFalse(TEXT("its neighbour's destination does not replace its own"), Portals.Observe(Second, {First, Second}));
+		TestFalse(TEXT("and it changes nothing itself"), Portals.Observe(First, {First, Second}));
+		TestTrue(TEXT("seen alone with a new destination, it learns it"), Portals.Observe(
+			MakeSighting(EAcSeenPlaceKind::Portal, 0xDA55, 10.0, 10.0, TEXT("Portal"), TEXT("Lin"))));
+		Portals.Reset();
+		Portals.LoadFromPath(Player, FPaths::Combine(ScratchDir, TEXT("Portals.json")), PortalDiagnostic);
+		const FAcSeenPlace Unexamined = MakeSighting(EAcSeenPlaceKind::Portal, 0xDA55, 10.0, 10.0, TEXT("Portal"));
+		TestTrue(TEXT("an unexamined portal is added"), Portals.Observe(Unexamined, {Unexamined, Second}));
+		TestFalse(TEXT("it does not take its neighbour's destination"), Portals.Observe(Second, {Unexamined, Second}));
+	}
+
+	// The client names the far one: the place becomes that vendor's and goes to where it stands.
+	FAcSeenPlaceStore Store;
+	FString Diagnostic;
+	Store.LoadFromPath(Player, FPaths::Combine(ScratchDir, TEXT("Named.json")), Diagnostic);
+	Store.Observe(Near, {Near, Far});
+	const FAcSeenPlace Named = MakeSighting(EAcSeenPlaceKind::Vendor, 0xDA55, 143.0, 178.0, TEXT("Qing"));
+	TestTrue(TEXT("a name is learned"), Store.Observe(Named, {Near, Named}));
+	if (TestEqual(TEXT("by the one place"), Store.GetPlaces().Num(), 1))
+	{
+		TestTrue(TEXT("which goes to the named vendor"), Store.GetPlaces()[0].Local.Equals(FVector2D(143.0, 178.0), 1e-9));
+	}
+	return true;
+}
+
+// #9438: in play the file is written on a worker; the places stay dirty until that write succeeded.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcMapSeenPlacesBackgroundSaveTest,
+	"Mattekar.UI.Map.SeenPlaces.SavedInBackground",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcMapSeenPlacesBackgroundSaveTest::RunTest(const FString&)
+{
+	const FString ScratchDir = FPaths::Combine(AcTestScratch::Dir(), TEXT("SeenPlacesTests"),
+		FGuid::NewGuid().ToString());
+	ON_SCOPE_EXIT
+	{
+		IFileManager::Get().DeleteDirectory(*ScratchDir, false, true);
+	};
+	constexpr uint32 Player = 0x5000000Cu;
+	const FString Path = FPaths::Combine(ScratchDir, TEXT("SeenPlaces"), TEXT("5000000C.json"));
+	const auto CountOnDisk = [&Path]()
+	{
+		FAcSeenPlaceStore OnDisk;
+		FString Diagnostic;
+		OnDisk.LoadFromPath(Player, Path, Diagnostic);
+		return OnDisk.GetPlaces().Num();
+	};
+	FString Diagnostic;
+	FAcSeenPlaceStore Store;
+	Store.LoadFromPath(Player, Path, Diagnostic);
+	Store.Observe(MakeSighting(EAcSeenPlaceKind::Lifestone, 0xA9B4, 100.0, 50.0, TEXT("Life Stone")));
+	Store.SaveInBackground(Diagnostic);
+	TestTrue(TEXT("a write whose result is not known yet leaves the places dirty"), Store.IsDirty());
+	Store.Observe(MakeSighting(EAcSeenPlaceKind::Vendor, 0xA9B4, 20.0, 50.0, TEXT("Shopkeeper Renald")));
+	TestTrue(TEXT("a save that waits succeeds after it"), Store.SaveIfDirty(Diagnostic));
+	TestFalse(TEXT("and leaves nothing to save"), Store.IsDirty());
+	TestEqual(TEXT("the file holds both places"), CountOnDisk(), 2);
+
+	// A directory in the file's place: it can not be replaced.
+	IFileManager::Get().Delete(*Path);
+	IFileManager::Get().MakeDirectory(*Path, true);
+	AddExpectedMessagePlain(TEXT("AtomicFile: could not replace"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
+	Store.Observe(MakeSighting(EAcSeenPlaceKind::Portal, 0xA9B4, 60.0, 90.0, TEXT("Portal to Shoushi")));
+	Store.SaveInBackground(Diagnostic);
+	TestFalse(TEXT("a write that failed is not taken for a save"), Store.SaveIfDirty(Diagnostic));
+	TestTrue(TEXT("and the places are still dirty"), Store.IsDirty() && !Diagnostic.IsEmpty());
+	IFileManager::Get().DeleteDirectory(*Path, false, true);
+	Store.SaveInBackground(Diagnostic);
+	Store.Reset();
+	TestEqual(TEXT("letting the places go waits for the write"), CountOnDisk(), 3);
+	return true;
+}
+
 // ADR 0026: a character's places whose save fails at a character switch are kept, not lost to the switch.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcMapSeenPlacesUnsavedTest,
 	"Mattekar.UI.Map.SeenPlaces.KeptWhenASaveFails",

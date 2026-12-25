@@ -233,7 +233,7 @@ struct TAcNativeSessionWorkerTestAccess<FAcNativeDecalSessionTestAccessTag>
 	}
 
 	static AcDecal::EResult ExchangeRequest(FAcNativeSessionWorker& Worker, AcDecal::FRequest Request, double Now = 5.0,
-		const FString& Text = FString())
+		const FString& Text = FString(), uint32* OutDetail = nullptr)
 	{
 		PumpEndpoint(Worker, Now);
 		const FString Pipe = FString(AcDecal::ActionsPrefix) + Worker.Decal->GetEndpoint();
@@ -264,8 +264,16 @@ struct TAcNativeSessionWorkerTestAccess<FAcNativeDecalSessionTestAccessTag>
 		}
 		CloseHandle(Client);
 		PumpEndpoint(Worker, Now);
+		if (OutDetail)
+		{
+			*OutDetail = Reply.Detail;
+		}
 		return Reply.Result;
 	}
+
+	/** The player's options as an empty description leaves them. */
+	static void BeginPlayerState(FAcNativeSessionWorker& Worker) { Worker.PlayerState.emplace(AcCore::FPlayerDescriptionOptions{}); }
+	static uint32 NextActionSequence(const FAcNativeSessionWorker& Worker) { return Worker.LastActionSequence.load() + 1u; }
 
 	static AcDecal::EResult Exchange(FAcNativeSessionWorker& Worker, AcDecal::EAction Action, uint32 PlayerId,
 		uint32 First, uint32 Second = 0, double Now = 5.0)

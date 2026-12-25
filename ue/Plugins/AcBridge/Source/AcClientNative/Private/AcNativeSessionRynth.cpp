@@ -79,6 +79,7 @@ void FAcNativeSessionWorker::ObserveRynthPhase(EAcNativeSessionPhase InPhase, EA
 		RynthCombatResults.Reset();
 		// Leaving the world drops the item action itself.
 		bRynthAwaitsUseDone = false;
+		RynthUseDeadline = 0.0;
 	}
 	if (PreviousPhase == EAcNativeSessionPhase::InWorld && InPhase != EAcNativeSessionPhase::InWorld)
 	{
@@ -149,7 +150,9 @@ void FAcNativeSessionWorker::PumpRynthLink(double Now)
 		// The last Rynth's waiting actions are not this one's to hear about.
 		RynthCombatResults.Reset();
 		RynthHeldSalvage.Reset();
+		RynthHeldItems.Reset();
 		bRynthAwaitsUseDone = false;
+		RynthUseDeadline = 0.0;
 		// A lost connection lets go of every key Rynth held; a new one starts with none.
 		RynthDrive.Release();
 	}

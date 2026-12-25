@@ -52,8 +52,13 @@ namespace AcDomainProfile
 	struct FStep
 	{
 		explicit FStep(const TCHAR* InName)
+			: FStep(InName, IsEnabled())
+		{
+		}
+		/** For code that also runs on workers: pass false there, as only the game thread may keep steps. */
+		FStep(const TCHAR* InName, bool bInEnabled)
 			: Name(InName)
-			, Scope(IsEnabled(), Milliseconds)
+			, Scope(bInEnabled, Milliseconds)
 		{
 		}
 		~FStep()

@@ -178,6 +178,59 @@ namespace AcCore::Tests
 		Consume(QualityMessage(0x02CE, 3, {Item, 92, 0}));
 		assert(StoneDescription.Structure == 0);
 
+		// The rest of what retail copies onto the public description (#9637).
+		const auto PublicInteger = [&](uint32_t Quality, uint32_t Value)
+		{
+			Consume(QualityMessage(0x02CE, 1, {Item, Quality, Value}));
+		};
+		PublicInteger(1, 0x100);
+		PublicInteger(4, 0x400);
+		PublicInteger(6, 24);
+		PublicInteger(7, 3);
+		PublicInteger(9, 0x200000);
+		PublicInteger(11, 100);
+		PublicInteger(16, 0x20);
+		PublicInteger(19, 750);
+		PublicInteger(50, 2);
+		PublicInteger(51, 3);
+		PublicInteger(91, 30);
+		PublicInteger(95, 6);
+		PublicInteger(133, 4);
+		PublicInteger(151, 2);
+		PublicInteger(152, 0x80);
+		assert(StoneDescription.ItemType == 0x100 && StoneDescription.Priority == 0x400);
+		assert(StoneDescription.ItemCapacity == 24 && StoneDescription.ContainerCapacity == 3);
+		assert(StoneDescription.ValidLocations == 0x200000 && StoneDescription.MaxStackSize == 100);
+		assert(StoneDescription.Useability == 0x20 && StoneDescription.Value == 750);
+		assert(StoneDescription.AmmoType == 2 && StoneDescription.CombatUse == 3 && StoneDescription.MaxStructure == 30);
+		assert(StoneDescription.RadarBlipColor == 6 && StoneDescription.RadarBehavior == 4);
+		assert(StoneDescription.HookType == 2 && StoneDescription.HookItemTypes == 0x80);
+		Consume(QualityMessage(0x02CE, 0, {Item, 19, 9})); // An older value is not taken.
+		assert(StoneDescription.Value == 750);
+		Consume(QualityMessage(0x01D2, 2, {Item, 19})); // A removal leaves the description alone, as in retail.
+		assert(StoneDescription.Value == 750);
+
+		// A player's killer status sets one of three flags and leaves the others alone.
+		constexpr uint32_t KillerFlags = 0x2200020;
+		const uint32_t OtherFlags = StoneDescription.DescriptionFlags & ~KillerFlags;
+		const std::pair<uint32_t, uint32_t> Statuses[]{{4, 0x20}, {0x40, 0x2000000}, {0x20, 0x200000}, {2, 0}};
+		for (const auto& [Status, Flag] : Statuses)
+		{
+			PublicInteger(134, Status);
+			assert(StoneDescription.DescriptionFlags == (OtherFlags | Flag));
+		}
+
+		Consume(QualityMessage(0x02D8, 1, {Item, 8, 0x06001234}));
+		Consume(QualityMessage(0x02D8, 1, {Item, 50, 0x06001235}));
+		Consume(QualityMessage(0x02D8, 1, {Item, 52, 0x06001236}));
+		assert(StoneDescription.IconId == 0x06001234 && StoneDescription.IconOverlayId == 0x06001235 &&
+			StoneDescription.IconUnderlayId == 0x06001236);
+		Consume(QualityMessage(0x02DA, 1, {Item, 26, 0x50000010}));
+		Consume(QualityMessage(0x02DA, 1, {Item, 32, 0x50000011}));
+		Consume(QualityMessage(0x02DA, 1, {Item, 44, 0x50000012}));
+		assert(StoneDescription.MonarchId == 0x50000010 && StoneDescription.HouseOwnerId == 0x50000011 &&
+			StoneDescription.PetOwnerId == 0x50000012);
+
 		Consume(QualityMessage(0x02D2, 1, {Player, Key, 0xFFFFFFFE}));
 		Consume(QualityMessage(0x02D2, 0, {Player, Key, 0}));
 		assert(State.GetQualities()->Properties.WireBooleans.Entries.at(Key) == -2);

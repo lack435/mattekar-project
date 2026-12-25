@@ -454,7 +454,23 @@ void FAcDungeonExplorationStore::Load(uint32 InPlayerIid, FString& OutDiagnostic
 		*Error, *RecoveryError);
 }
 
-bool FAcDungeonExplorationStore::Save(FString& OutDiagnostic) const
+static FAcBackgroundSave::FResult WriteExploration(const FString& Path, uint32 PlayerIid,
+	const FAcDungeonExplorationStore::FVisited& Visited, const FAcDungeonExplorationStore::FDoors& Doors,
+	const FAcDungeonExplorationStore::FLandmarks& Landmarks)
+{
+	FString Error;
+	if (!FAcDungeonExplorationStore::SaveDocument(Path, PlayerIid, Visited, Error, &Doors, &Landmarks))
+	{
+		return {false, Error};
+	}
+	if (!FAcDungeonExplorationStore::SaveDocument(Path + TEXT(".lkg"), PlayerIid, Visited, Error, &Doors, &Landmarks))
+	{
+		return {true, FString::Printf(TEXT("saved; recovery copy unavailable: %s"), *Error)};
+	}
+	return {true, FString()};
+}
+
+bool FAcDungeonExplorationStore::Save(FString& OutDiagnostic)
 {
 	OutDiagnostic.Reset();
 	if (!bWritable || StorePath.IsEmpty() || PlayerIid == 0u)
@@ -462,22 +478,27 @@ bool FAcDungeonExplorationStore::Save(FString& OutDiagnostic) const
 		OutDiagnostic = TEXT("dungeon exploration is not writable");
 		return false;
 	}
-	FString Error;
-	if (!SaveDocument(StorePath, PlayerIid, Visited, Error, &Doors, &Landmarks))
+	BackgroundSave.Take(/*bWait*/ true); // this write has everything that one had
+	FAcBackgroundSave::FResult Result = WriteExploration(StorePath, PlayerIid, Visited, Doors, Landmarks);
+	OutDiagnostic = MoveTemp(Result.Diagnostic);
+	return Result.bSaved;
+}
+
+void FAcDungeonExplorationStore::SaveInBackground()
+{
+	if (BackgroundSave.IsPending() || !bWritable || StorePath.IsEmpty() || PlayerIid == 0u)
 	{
-		OutDiagnostic = Error;
-		return false;
+		return;
 	}
-	FString RecoveryError;
-	if (!SaveDocument(StorePath + TEXT(".lkg"), PlayerIid, Visited, RecoveryError, &Doors, &Landmarks))
+	BackgroundSave.Start([Path = StorePath, Iid = PlayerIid, VisitedCopy = Visited, DoorsCopy = Doors, LandmarksCopy = Landmarks]()
 	{
-		OutDiagnostic = FString::Printf(TEXT("saved; recovery copy unavailable: %s"), *RecoveryError);
-	}
-	return true;
+		return WriteExploration(Path, Iid, VisitedCopy, DoorsCopy, LandmarksCopy);
+	});
 }
 
 void FAcDungeonExplorationStore::Reset()
 {
+	BackgroundSave.Take(/*bWait*/ true); // the file may be read again right after this
 	StorePath.Reset();
 	PlayerIid = 0;
 	bWritable = false;

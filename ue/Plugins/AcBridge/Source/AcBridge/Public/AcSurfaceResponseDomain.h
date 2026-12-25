@@ -129,6 +129,7 @@ public:
 	virtual void TickDomain(const FAcFrameContextV2& Ctx, float Dt) override;
 	virtual void OnBridgeLost() override;
 	bool IsWorldPresentationDomain() const override { return true; }
+	bool DrawsCharacterScene() const override { return true; }
 	void SetSurfaceDetailEnabled(bool bEnabled);
 	/**
 	 * Frame-pump freshness fence for a still-mapped reader whose seqlock copy could not settle.
@@ -251,7 +252,10 @@ private:
 	bool EnsureSnowResources(class UWorld* World, bool bUltra);
 	bool ReanchorSnowWindow(class UWorld* World, uint32 CenterWord, float SnowfallRate);
 	const TArray<uint8>* ResolveSnowSettlementGateTile(uint32 LandblockWord, bool& bOutBuilt);
-	void PrewarmSnowSettlementGate(uint32 CenterWord, const FVector& AcLocalOrigin);
+	/** Builds at most one tile. bWholeWindow also covers the player's own 3x3 window, for a snowfall that has yet to start. */
+	void PrewarmSnowSettlementGate(uint32 CenterWord, const FVector& AcLocalOrigin, bool bWholeWindow);
+	/** While snow could fall here but does not, build its window's tiles ahead, so its first frame does not build all nine (#9431). */
+	void PrewarmDrySnowWindow(const FAcFrameContextV2& Ctx, float Dt);
 	void AdvanceSnow(class UWorld* World, float SnowfallRate, float FixedDt,
 		const FVector2D& ReprojectOffset, const TArray<FLinearColor>& TrackSamples);
 	float SamplePlayerSnowGate(const FAcFrameContextV2& Ctx);
@@ -311,6 +315,7 @@ private:
 	friend class FAcWaterRainRouteCursorTest;
 	friend class FAcStaticSpatialRegistrationTest;
 	friend class FAcStaticSnowBindingDeltaTest;
+	friend class FAcShoreSnowSiteTest;
 	friend class FAcSeasonSnowFenceTest;
 	friend class FAcSeasonSpringWeatherIsolationTest;
 	friend class FAcSeasonAutumnHandoffTest;
@@ -354,6 +359,7 @@ private:
 	TObjectPtr<class UMaterialInstanceDynamic> SnowUpdateMID;
 	TArray<uint8> SnowGateCpu;
 	TMap<uint32, TArray<uint8>> SnowSettlementGateCache;
+	float DryPrewarmRemainder = 0.0f;
 	// Fixed session table keyed directly by the 16-bit landblock word (ADR 0016 P6A). Full-resolution
 	// pixels remain GPU-local; bounded low-resolution CPU tiles survive every stream/revisit.
 	TArray<float> TerrainSnowDepthHistory;

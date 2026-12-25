@@ -195,6 +195,7 @@ bool FAcBiomeSurfaceResponseRegistryV1::Register(
 	checkf(NextRegistrationSerial != 0, TEXT("biome response registration serial exhausted"));
 	OutHandle = Record.Handle;
 	Registrations.Add(Registration.StableGroupKey, MoveTemp(Record));
+	Status.RegisteredPlacementCount += Registration.PlacementKeys.Num();
 
 	if (Registration.ResponseClass == EAcBiomeResponseClass::MicroAggregate &&
 		!MicroHistory.Contains(Registration.StableGroupKey))
@@ -241,7 +242,7 @@ bool FAcBiomeSurfaceResponseRegistryV1::Register(
 			MesoHistory.Add(Key);
 		}
 	}
-	RefreshCounts();
+	RefreshTableCounts();
 	return true;
 }
 
@@ -267,8 +268,9 @@ bool FAcBiomeSurfaceResponseRegistryV1::Unregister(
 		++Status.StaleUnregisterRejectCount;
 		return false;
 	}
+	Status.RegisteredPlacementCount -= Record->Registration.PlacementKeys.Num();
 	Registrations.Remove(Handle.StableGroupKey);
-	RefreshCounts();
+	RefreshTableCounts();
 	return true;
 }
 
@@ -340,12 +342,17 @@ bool FAcBiomeSurfaceResponseRegistryV1::AdvanceMesoHistory(
 
 void FAcBiomeSurfaceResponseRegistryV1::RefreshCounts()
 {
-	Status.RegisteredGroupCount = Registrations.Num();
 	Status.RegisteredPlacementCount = 0;
 	for (const TPair<uint64, FRegistrationRecord>& Pair : Registrations)
 	{
 		Status.RegisteredPlacementCount += Pair.Value.Registration.PlacementKeys.Num();
 	}
+	RefreshTableCounts();
+}
+
+void FAcBiomeSurfaceResponseRegistryV1::RefreshTableCounts()
+{
+	Status.RegisteredGroupCount = Registrations.Num();
 	Status.MicroHistoryCount = MicroHistory.Num();
 	Status.MesoHistoryCount = MesoHistory.Num();
 }

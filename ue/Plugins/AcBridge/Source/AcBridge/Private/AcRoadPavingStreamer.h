@@ -39,12 +39,15 @@ private:
 		bool bCached = false;
 	};
 
-	void TickRoadPaving(UAcWorldStreamer& Streamer, bool bHavePlayerLandblock, uint32 PlayerLandblock, bool bIndoors);
+	void TickRoadPaving(UAcWorldStreamer& Streamer, bool bHavePlayerLandblock, uint32 PlayerLandblock, bool bIndoors,
+		bool bDeferUnseen);
 	bool FindRoadPavingRise(uint32 Landblock, const FVector& WorldPoint, double& OutRiseCm, double& OutGroundZ) const;
 	bool PrepareRoadPaving(UAcWorldStreamer& Streamer, uint32 Word);
 	void AdvanceRoadPaving(UAcWorldStreamer& Streamer, uint32 Word, FAcRoadPavingBlock& Block, double Deadline);
 	void RemoveRoadPaving(UAcWorldStreamer& Streamer, uint32 Word);
 	void ResetForHibernation();
+	/** Every road in reach that has stones shows them. */
+	bool IsSettled() const { return bSettled; }
 	void RememberRoadPavingLayout(uint32 Word, const TSharedPtr<AcRoadPaving::FLayout>& Layout);
 	bool EnsureRoadPavingAssets();
 
@@ -63,6 +66,7 @@ private:
 	TObjectPtr<class UMaterialInterface> RoadPavingMaterial = nullptr;
 	/** Prototypes stream in asynchronously on the first in-world tick; paving waits for them. */
 	TSharedPtr<struct FStreamableHandle> RoadPavingLoadHandle;
+	bool bSettled = false;
 	bool bRoadPavingAssetsRequested = false;
 	bool bRoadPavingAssetsResolved = false;
 	bool bRoadPavingAssetsValid = false;

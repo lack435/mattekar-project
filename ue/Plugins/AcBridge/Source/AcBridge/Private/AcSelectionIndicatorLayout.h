@@ -37,6 +37,12 @@ namespace AcSelectionIndicatorLayout
 		FVector2f (&OutDirections)[4]);
 
 	/**
+	 * Box the lock-on brackets close (#9506): the four markers' own box at 0, drawn in around the target at 1, and never
+	 * so small that opposite brackets touch.
+	 */
+	FBox2f PlaceLockBrackets(const FCorners& Corners, const FVector2f& MarkerSize, float LockedOn);
+
+	/**
 	 * Center of the off-screen arrow: where the ray from the screen center along AngleDegrees
 	 * (clockwise from screen-up) meets the screen border inset by Margin plus half the arrow.
 	 * Retail snaps the ray to octant edges; this intersection is the continuous equivalent.
@@ -73,6 +79,8 @@ struct FAcSelectionIndicatorPlacement
 	/** Valid when !bOnScreen. */
 	FVector2f ArrowCenter = FVector2f::ZeroVector;
 	float ArrowAngleDegrees = 0.0f;
+	/** 0 selected, 1 locked on to with a gamepad; between while the markers change into brackets and back. */
+	float LockedOn = 0.0f;
 	/** Retail art and its positions are expressed in physical pixels, within the 3D view's box: its size here, and its
 	 *  top-left corner on the viewport in ViewOrigin (#7206). */
 	FVector2f PixelSize = FVector2f::ZeroVector;

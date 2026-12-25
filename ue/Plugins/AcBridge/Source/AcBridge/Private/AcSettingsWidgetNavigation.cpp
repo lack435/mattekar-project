@@ -1,5 +1,6 @@
 #include "AcSettingsWidget.h"
 
+#include "AcSettingsPageBox.h"
 #include "AcSettingsWidgetHelpers.h"
 #include "AcBrightnessCalibrationLayer.h"
 #include "AcBridgeSubsystem.h"
@@ -14,6 +15,7 @@
 #include "Kit/AcUiSlider.h"
 #include "Kit/AcUiStepper.h"
 #include "Kit/AcUiTabStrip.h"
+#include "Kit/AcUiTextField.h"
 #include "Components/VerticalBox.h"
 #include "MattekarFeedbackSubsystem.h"
 #include "MattekarSettingsSubsystem.h"
@@ -27,7 +29,8 @@ void UAcSettingsWidget::SetCategory(FName CategoryId)
 	{
 		CancelBindingCapture();
 	}
-	const bool bOtherPage = Shell.ActiveCategory != CategoryId;
+	// #9542: out of a search a page shows where the player left it, the one they came from too.
+	const bool bOtherPage = StopSearch() || Shell.ActiveCategory != CategoryId;
 	if (bOtherPage)
 	{
 		RememberPageScroll();
@@ -181,6 +184,7 @@ void UAcSettingsWidget::ShowSystemRoot()
 	}
 	CancelThemePicker();
 	RememberPageScroll();
+	StopSearch();
 	Shell.bShowingSettings = false;
 	Shell.bDirectSettingsEntry = false;
 	Shell.bShowingCredits = false;
@@ -255,9 +259,11 @@ void UAcSettingsWidget::ShowSettings(bool bDirectEntry, FName CategoryId)
 	CancelThemePicker();
 	// A deep link while a page shows leaves that page.
 	RememberPageScroll();
+	StopSearch();
 	Shell.bShowingSettings = true;
 	Shell.bShowingCredits = false;
 	Shell.bDirectSettingsEntry = bDirectEntry;
+	FollowGamepadSwitch();
 	Shell.ActiveCategory = CategoryId.IsNone() ? FName(TEXT("Interface")) : CategoryId;
 	if (RootPanel) { RootPanel->SetVisibility(ESlateVisibility::Collapsed); }
 	if (SettingsPanel) { SettingsPanel->SetVisibility(ESlateVisibility::Visible); }
@@ -290,6 +296,7 @@ UAcUiButton* UAcSettingsWidget::GetActiveCategoryButton() const
 	return Shell.ActiveCategory == TEXT("Presentation") ? PresentationButton
 		: Shell.ActiveCategory == TEXT("Graphics") ? GraphicsButton
 		: Shell.ActiveCategory == TEXT("Controls") ? ControlsButton
+		: Shell.ActiveCategory == TEXT("Gamepad") ? GamepadButton
 		: Shell.ActiveCategory == TEXT("Accessibility") ? AccessibilityButton
 		: Shell.ActiveCategory == TEXT("Audio") ? AudioButton
 		: Shell.ActiveCategory == TEXT("Gameplay") ? GameplayButton : InterfaceButton;
@@ -308,9 +315,9 @@ void UAcSettingsWidget::ApplyCategorySelection()
 	// The open category draws on ACUI's red plate, held down: the grey plate held down is too close to its rest to
 	// read as selected. A word button's toggle also draws held down on Classic's bar, so only a skin with window art
 	// sets either: Classic and Mattekar keep the rail as it was.
-	const UAcUiButton* Active = AcUiSkinFrame::IsShown() ? GetActiveCategoryButton() : nullptr;
+	const UAcUiButton* Active = AcUiSkinFrame::IsShown() && !IsSearching() ? GetActiveCategoryButton() : nullptr;
 	for (UAcUiButton* Button : {InterfaceButton.Get(), PresentationButton.Get(), GraphicsButton.Get(),
-		ControlsButton.Get(), AccessibilityButton.Get(), AudioButton.Get(), GameplayButton.Get()})
+		ControlsButton.Get(), GamepadButton.Get(), AccessibilityButton.Get(), AudioButton.Get(), GameplayButton.Get()})
 	{
 		if (Button)
 		{
@@ -418,6 +425,12 @@ bool UAcSettingsWidget::FocusDeepLinkedSetting(FName SettingId)
 	else if (SettingId == TEXT("LookVertical")) { Target = LookVerticalSlider; }
 	else if (SettingId == TEXT("InvertVerticalLook")) { Target = InvertVerticalCheckBox; }
 	else if (SettingId == TEXT("DefaultCameraDistance")) { Target = DefaultCameraDistanceSlider; }
+	else if (SettingId == TEXT("GamepadLook")) { Target = GamepadLookSlider; }
+	else if (SettingId == TEXT("GamepadInvertVertical")) { Target = GamepadInvertVerticalCheckBox; }
+	else if (SettingId == TEXT("GamepadDeadZone")) { Target = GamepadDeadZoneSlider; }
+	else if (SettingId == TEXT("GamepadVibration")) { Target = GamepadVibrationSlider; }
+	else if (SettingId == TEXT("GamepadLockOn")) { Target = GamepadLockOnCheckBox; }
+	else if (SettingId == TEXT("ResetGamepad")) { Target = ResetGamepadButton; }
 	else if (TObjectPtr<UAcUiCheckBox>* Gameplay = GameplayCheckBoxes.Find(SettingId))
 	{
 		Target = Gameplay->Get();
@@ -432,10 +445,12 @@ bool UAcSettingsWidget::FocusDeepLinkedSetting(FName SettingId)
 	}
 	if (Target == nullptr)
 	{
+		const EAcInputBindingDevice Device = Shell.ActiveCategory == TEXT("Gamepad")
+			? EAcInputBindingDevice::Gamepad : EAcInputBindingDevice::KeyboardMouse;
 		for (UAcSettingsBindingButton* Button : BindingButtons)
 		{
 			if (Button != nullptr && Button->GetActionId() == SettingId &&
-				Button->GetDevice() == EAcInputBindingDevice::KeyboardMouse &&
+				Button->GetDevice() == Device &&
 				Button->GetBindingSlot() == EAcInputBindingSlot::Primary)
 			{
 				Target = Button;
@@ -465,6 +480,11 @@ bool UAcSettingsWidget::FocusDeepLinkedSetting(FName SettingId)
 
 bool UAcSettingsWidget::HandleShellEscape()
 {
+	return StepBack(true);
+}
+
+bool UAcSettingsWidget::StepBack(bool bFromSearch)
+{
 	if (BindingCapture.bActive || BindingCapture.PendingConflictChord.IsValid())
 	{
 		CancelBindingCapture(NSLOCTEXT(
@@ -490,6 +510,14 @@ bool UAcSettingsWidget::HandleShellEscape()
 	// ADR 0046 section 7: a pending question (a layout profile action's) is answered no before the page goes.
 	if (DismissLayoutPrompts())
 	{
+		return true;
+	}
+	// #9542: a search goes before Settings does, back to the page it began on. A pending display change hides the field,
+	// and Escape is that question's.
+	const bool bDisplayPending = SettingsSubsystem && SettingsSubsystem->IsDisplayConfirmationPending();
+	if (bFromSearch && Shell.bShowingSettings && !bDisplayPending && SearchField && SearchField->ClearSearch())
+	{
+		FocusSearchField();
 		return true;
 	}
 	// A page of the system menu, like Settings entered from it: Escape goes back to the menu.

@@ -14,6 +14,7 @@
 #include "AcSeasonDomain.h"
 #include "AcSeasonAssets.h"
 #include "AcCameraCVars.h"                 // ac.ExposureEV / ac.BloomIntensity (camera domain)
+#include "AcCharacterSceneVeil.h"
 #include "AcDungeonMode.h"
 #include "AcMegaLightsPolicy.h"
 #include "AcNightMode.h"
@@ -568,12 +569,13 @@ void UAcLightingController::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	// Surface building interiors (cellars, shops, taverns: bLightingViewInBuildingCell) keep Default's lighting
 	// and grade, easing smoothly across doorways on the same OutdoorShadowGradeWeight ramp as night shadows (#8265).
 	const FAcSeasonLightingOverlay SeasonOverlay = Season && !bSuppressOverworld
-		? Season->GetLightingOverlay(Weather ? Weather->GetSurfaceRainIntensity() : 0.0f,
-			Ctx.Frame->header.lighting.sun_direction.z).Scaled(OutdoorShadowGradeWeight)
+		? (Ctx.bCharacterScene ? Season->GetCharacterSceneLighting()
+			: Season->GetLightingOverlay(Weather ? Weather->GetSurfaceRainIntensity() : 0.0f,
+				Ctx.Frame->header.lighting.sun_direction.z)).Scaled(OutdoorShadowGradeWeight)
 		: FAcSeasonLightingOverlay{};
 	float ClearAfternoonWeight = 0.0f;
 	const AcSky& Sky = Ctx.Frame->sky;
-	if (!bSuppressOverworld && Season && Weather && Season->GetInputs().bRemasteredWorldArt &&
+	if (!bSuppressOverworld && !Ctx.bCharacterScene && Season && Weather && Season->GetInputs().bRemasteredWorldArt &&
 		!Season->GetInputs().bOriginalView && (Sky.flags & AC_SKY_DAY_FRACTION_VALID) != 0)
 	{
 		// Off and calendar Summer both use Default. Only one season has weight at a time.
@@ -1158,6 +1160,7 @@ void UAcLightingController::ApplySeasonGrade(float Strength)
 	// Use the client sun here. The primary atmospheric light can be following a moon instead.
 	SeasonGradeMaterial->SetScalarParameterValue(TEXT("Day"), 1.0f - GAcNightBlend);
 	SeasonGradeMaterial->SetScalarParameterValue(TEXT("SunHeight"), GAcSunHeight);
+	SeasonGradeMaterial->SetScalarParameterValue(TEXT("SkyShare"), UAcCharacterSceneVeil::GetPlaceShare());
 }
 
 void UAcLightingController::ApplyWeatherOverlay(

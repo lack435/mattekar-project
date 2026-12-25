@@ -258,8 +258,21 @@ const TArray<uint8>* UAcSurfaceResponseDomain::ResolveSnowSettlementGateTile(
 	return &SnowSettlementGateCache.Add(LandblockWord, MoveTemp(Tile));
 }
 
+void UAcSurfaceResponseDomain::PrewarmDrySnowWindow(const FAcFrameContextV2& Ctx, float Dt)
+{
+	const FAcCoherentPresentationFrameV1& Presentation = Ctx.PresentationFrame();
+	const bool bSnowCanFall = LastSnowClimateOverride > 0.0f || (Weather && Weather->IsPlayerRegionSnowClimate());
+	if (!Presentation.bHavePlayerLandblock || !bSnowCanFall) { return; }
+	// Nothing waits for these, so space the tiles out: each costs a few milliseconds of its frame.
+	constexpr float SecondsPerTile = 0.25f;
+	DryPrewarmRemainder += FMath::Max(Dt, 0.0f);
+	if (DryPrewarmRemainder < SecondsPerTile) { return; }
+	DryPrewarmRemainder = 0.0f;
+	PrewarmSnowSettlementGate(Presentation.PlayerLandblock, Presentation.PlayerAcLocalOrigin, true);
+}
+
 void UAcSurfaceResponseDomain::PrewarmSnowSettlementGate(uint32 CenterWord,
-	const FVector& AcLocalOrigin)
+	const FVector& AcLocalOrigin, bool bWholeWindow)
 {
 	const int32 CenterX = static_cast<int32>((CenterWord >> 8) & 0xff);
 	const int32 CenterY = static_cast<int32>(CenterWord & 0xff);
@@ -293,7 +306,18 @@ void UAcSurfaceResponseDomain::PrewarmSnowSettlementGate(uint32 CenterWord,
 		return bBuilt || BuildAttempts >= 3;
 	};
 
-	// Only warm strips the player is actually approaching. This avoids a cold 5x5 cache causing
+	if (bWholeWindow)
+	{
+		constexpr int32 Radius = AcSurfaceResponsePrivate::SnowWindowRadius;
+		for (int32 Y = CenterY - Radius; Y <= CenterY + Radius; ++Y)
+		{
+			for (int32 X = CenterX - Radius; X <= CenterX + Radius; ++X)
+			{
+				if (TryPrewarm(X, Y)) { return; }
+			}
+		}
+	}
+	// Beyond the window, only warm strips the player is actually approaching. This avoids a cold 5x5 cache causing
 	// 25 consecutive build frames after initial spawn or a distant teleport, while retaining ample
 	// lookahead for ordinary traversal and both strips of a diagonal crossing.
 	const float BlockMeters = AcUtil::AcLandblockMeters;

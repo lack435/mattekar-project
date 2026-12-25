@@ -1,10 +1,13 @@
 #include "AcCanyonStream.h"
 #include "AcCanyonRelief.h"
+#include "AcGroundWindow.h"
 #include "AcRegionalScenery.h"
 #include "AcRegionalSceneryData.h"
 #include "AcWorldStreamerHelpers.h"
 #include "Async/Async.h"
+#include "Engine/AssetManager.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StreamableManager.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/Paths.h"
@@ -17,6 +20,41 @@ static constexpr const TCHAR* CanyonKindNames[] = {
 	TEXT("lichen"), TEXT("gravel"), TEXT("grass"), TEXT("chips")
 };
 static constexpr const TCHAR* CanyonFieldNames[] = {TEXT("CanyonPaint"), TEXT("CanyonBanks"), TEXT("CanyonWeight")};
+static constexpr const TCHAR* CanyonTerrainLevels[] = {TEXT("Off"), TEXT("Low"), TEXT("High"), TEXT("Ultra")};
+
+static FString CanyonNativeTerrainPath(bool bVolcanic, const TCHAR* Level)
+{
+	return FString::Printf(TEXT("/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfaceTerrain_%s_%s"),
+		bVolcanic ? TEXT("Common") : TEXT("NoVolcanic"), Level);
+}
+
+static FString CanyonTerrainPath(bool bVolcanic, const TCHAR* Level)
+{
+	return FString::Printf(TEXT("%s/Shared/MI_Terrain_%s%s"), CanyonRoot, bVolcanic ? TEXT("") : TEXT("NoVolcanic_"), Level);
+}
+
+static FString CanyonRockPath(const TCHAR* Suffix)
+{
+	return FString::Printf(TEXT("%s/Shared/MI_Rock_%s"), CanyonRoot, Suffix);
+}
+
+static FString CanyonGrassMaterialPath()
+{
+	return FString::Printf(TEXT("%s/Kit/M_grass_0_0"), CanyonRoot);
+}
+
+/** Group is a kind * 16 + a variant. */
+static FString CanyonMeshPath(int32 Group, int32 Part)
+{
+	return static_cast<EAcCanyonKind>(Group / 16) == EAcCanyonKind::Grass
+		? TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_HoltburgDryGrass")
+		: FString::Printf(TEXT("%s/Kit/SM_%s_%d_%d"), CanyonRoot, CanyonKindNames[Group / 16], Group % 16, Part);
+}
+
+static int32 CountCanyonMeshParts(int32 Group)
+{
+	return static_cast<EAcCanyonKind>(Group / 16) <= EAcCanyonKind::Rust ? 2 : 1;
+}
 
 bool FAcCanyonStream::Open()
 {
@@ -40,7 +78,44 @@ void FAcCanyonStream::Clear(UAcRegionalScenerySubsystem& Owner)
 	}
 	Installed.Reset();
 	Loads.Reset();
+	Kits.Reset();
 	Failed.Reset();
+}
+
+bool FAcCanyonStream::IsKitLoaded(uint32 Word, const FPrepared& Prepared)
+{
+	if (const TSharedPtr<FStreamableHandle>* Kit = Kits.Find(Word))
+	{
+		// What could not be loaded, Realize finds out.
+		return !Kit->IsValid() || !(*Kit)->IsLoadingInProgress();
+	}
+	TArray<FSoftObjectPath> Assets;
+	const auto Add = [&Assets](const FString& Package)
+	{
+		Assets.Emplace(FString::Printf(TEXT("%s.%s"), *Package, *FPaths::GetBaseFilename(Package)));
+	};
+	for (const TCHAR* Level : CanyonTerrainLevels)
+	{
+		for (const bool bVolcanic : {true, false})
+		{
+			Add(CanyonNativeTerrainPath(bVolcanic, Level));
+			Add(CanyonTerrainPath(bVolcanic, Level));
+		}
+	}
+	for (const TCHAR* Suffix : {TEXT("4"), TEXT("3"), TEXT("N4")})
+	{
+		Add(CanyonRockPath(Suffix));
+	}
+	Add(CanyonGrassMaterialPath());
+	for (const TPair<int32, TArray<FTransform>>& Group : Prepared.Groups)
+	{
+		for (int32 Part = 0; Part < CountCanyonMeshParts(Group.Key); ++Part)
+		{
+			Add(CanyonMeshPath(Group.Key, Part));
+		}
+	}
+	Kits.Add(Word, UAssetManager::GetStreamableManager().RequestAsyncLoad(MoveTemp(Assets)));
+	return false;
 }
 
 void FAcCanyonStream::ApplyFields(UMaterialInstanceDynamic& Material, const UAcRegionalSceneryData& Region)
@@ -75,15 +150,12 @@ UAcRegionalSceneryData* FAcCanyonStream::Realize(UAcRegionalScenerySubsystem& Ow
 		}
 		Region->CanyonFields.Add(Texture);
 	}
-	for (const TCHAR* Level : {TEXT("Off"), TEXT("Low"), TEXT("High"), TEXT("Ultra")})
+	for (const TCHAR* Level : CanyonTerrainLevels)
 	{
-		for (const TCHAR* Family : {TEXT("Common"), TEXT("NoVolcanic")})
+		for (const bool bVolcanic : {true, false})
 		{
-			const FString Native = FString::Printf(TEXT("/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfaceTerrain_%s_%s"), Family, Level);
-			const FString Shared = FString::Printf(TEXT("%s/Shared/MI_Terrain_%s%s"), CanyonRoot,
-				FCString::Strcmp(Family, TEXT("Common")) == 0 ? TEXT("") : TEXT("NoVolcanic_"), Level);
-			UMaterialInterface* Original = LoadObject<UMaterialInterface>(nullptr, *Native);
-			UMaterialInterface* Variant = LoadObject<UMaterialInterface>(nullptr, *Shared);
+			UMaterialInterface* Original = LoadObject<UMaterialInterface>(nullptr, *CanyonNativeTerrainPath(bVolcanic, Level));
+			UMaterialInterface* Variant = LoadObject<UMaterialInterface>(nullptr, *CanyonTerrainPath(bVolcanic, Level));
 			if (!Original || !Variant)
 			{
 				return nullptr;
@@ -94,8 +166,7 @@ UAcRegionalSceneryData* FAcCanyonStream::Realize(UAcRegionalScenerySubsystem& Ow
 	const FVector FrameOffset = FVector(Owner.GetWorld()->OriginLocation) - CanyonOriginCm;
 	auto Rock = [&](const TCHAR* Suffix)
 	{
-		const FString Path = FString::Printf(TEXT("%s/Shared/MI_Rock_%s"), CanyonRoot, Suffix);
-		UMaterialInterface* Template = LoadObject<UMaterialInterface>(nullptr, *Path);
+		UMaterialInterface* Template = LoadObject<UMaterialInterface>(nullptr, *CanyonRockPath(Suffix));
 		UMaterialInstanceDynamic* Material = Template ? UMaterialInstanceDynamic::Create(Template, Region) : nullptr;
 		if (Material)
 		{
@@ -122,15 +193,11 @@ UAcRegionalSceneryData* FAcCanyonStream::Realize(UAcRegionalScenerySubsystem& Ow
 	}
 	for (auto& Entry : Prepared.Groups)
 	{
-		const int32 KindIndex = Entry.Key / 16;
-		const int32 Variant = Entry.Key % 16;
-		const EAcCanyonKind Kind = static_cast<EAcCanyonKind>(KindIndex);
+		const EAcCanyonKind Kind = static_cast<EAcCanyonKind>(Entry.Key / 16);
 		const bool bShrub = Kind <= EAcCanyonKind::Rust;
-		for (int32 Part = 0; Part < (bShrub ? 2 : 1); ++Part)
+		for (int32 Part = 0; Part < CountCanyonMeshParts(Entry.Key); ++Part)
 		{
-			const FString MeshPath = Kind == EAcCanyonKind::Grass ? TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_HoltburgDryGrass")
-				: FString::Printf(TEXT("%s/Kit/SM_%s_%d_%d"), CanyonRoot, CanyonKindNames[KindIndex], Variant, Part);
-			UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *MeshPath);
+			UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *CanyonMeshPath(Entry.Key, Part));
 			if (!Mesh)
 			{
 				return nullptr;
@@ -139,8 +206,7 @@ UAcRegionalSceneryData* FAcCanyonStream::Realize(UAcRegionalScenerySubsystem& Ow
 			Group.Mesh = Mesh;
 			if (Kind == EAcCanyonKind::Grass)
 			{
-				Group.Materials.Add(LoadObject<UMaterialInterface>(nullptr,
-					*FString::Printf(TEXT("%s/Kit/M_grass_0_0"), CanyonRoot)));
+				Group.Materials.Add(LoadObject<UMaterialInterface>(nullptr, *CanyonGrassMaterialPath()));
 			}
 			else if (Kind == EAcCanyonKind::Chips)
 			{
@@ -185,7 +251,14 @@ void FAcCanyonStream::Update(UAcRegionalScenerySubsystem& Owner, const UAcWorldS
 		}
 		const uint32 Word = It.Key();
 		const TSharedPtr<FPrepared> Result = It.Value().Get();
+		if (AcGroundWindow::IsScene() && Result && Resident.Contains(Word) && !IsKitLoaded(Word, *Result))
+		{
+			continue;
+		}
 		It.RemoveCurrent();
+		// Held until what is realized below refers to it.
+		TSharedPtr<FStreamableHandle> Kit;
+		Kits.RemoveAndCopyValue(Word, Kit);
 		if (Resident.Contains(Word))
 		{
 			if (UAcRegionalSceneryData* Region = Result ? Realize(Owner, Word, *Result) : nullptr)

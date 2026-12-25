@@ -91,6 +91,9 @@ def build(roles=None):
             [unreal.Vector2D(*p) for p in data['uvs']], finish, path, vertex_color_encoding=unreal.AcPreviewVertexColorEncoding.LEGACY_SRGB)
         if not mesh:
             raise RuntimeError('Cannot create ' + path)
+        # Winter snow reads the stand's own shape only when every part keeps CPU access. With one part
+        # missing, the slab is cut to the original stand and hangs under the pan (#9290).
+        mesh.set_editor_property('allow_cpu_access', True)
         options = unreal.StaticMeshReductionOptions()
         options.auto_compute_lod_screen_size = False
         options.reduction_settings = [unreal.StaticMeshReductionSettings(percent_triangles=p, screen_size=s)

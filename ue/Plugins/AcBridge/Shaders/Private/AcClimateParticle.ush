@@ -64,13 +64,19 @@ float3 AcSnowFlakeTumble(float3 VertexOffset, float Random, float Time)
 	return Rotated - VertexOffset;
 }
 
-// Presentation profiles: dust=1, ash=2, snow=3. Contacts retain family zero.
+// Presentation profiles: dust=1, ash=2, snow=3, snow behind a character scene's figure=4. Contacts retain family zero.
 // Weather owns the family and the prevailing velocity.
 float AcClimateParticleOpacity(float2 UV, float Family, float Random, float Time, float ViewDepth)
 {
 	float2 q = UV * 2.0 - 1.0;
 	float Phase = Random * 6.283185;
 	float NearFade = smoothstep(100.0, 350.0, ViewDepth);
+	if (Family > 3.5)
+	{
+		// Seen past a figure through a long lens: soft specks out of focus, never a crystal to look at.
+		float Size = lerp(0.3, 0.6, frac(sin(Random * 127.1 + 31.7) * 43758.5453));
+		return 0.8 * (1.0 - smoothstep(0.0, Size, length(q))) * lerp(0.6, 1.0, Random) * NearFade;
+	}
 	if (Family > 2.5)
 	{
 		// Stable per-particle choices: four original crystal families, independent

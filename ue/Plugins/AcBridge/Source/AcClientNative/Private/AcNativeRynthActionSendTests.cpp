@@ -1,6 +1,7 @@
 #include "AcNativeDecalSessionTestAccess.h"
 #include "AcNativeCharacterData.h"
 #include "AcNativeRynthLink.h"
+#include "AcCore/AcPlayerStateActions.h"
 #include "AcCore/AcRynthLink.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -259,6 +260,49 @@ bool TAcNativeSessionWorkerTestAccess<FAcNativeRynthRecallTest>::Run(FAcNativeRy
 			&& Session.Peer->Recv(Datagram, sizeof(Datagram), Read) && Read >= static_cast<int32>(sizeof(Expected))
 			&& FMemory::Memcmp(Datagram + Read - sizeof(Expected), Expected, sizeof(Expected)) == 0);
 	}
+	// #9569: RynthHost turns a plugin's "/house recall" into a Talk of "@house recall". Retail's own commands are the
+	// client's to run: the server knows none of them.
+	// Its emotes go out as emotes, not as speech.
+	struct FChatLine
+	{
+		uint32 Type = 0;
+		const char* Text = nullptr;
+		uint32 Sent = 0;
+	};
+	namespace Types = AcCore::RynthLink::ActionType;
+	const FChatLine Lines[] = {{Types::Talk, "@house recall", 0x0262u}, {Types::Talk, "@house mansion_recall", 0x0278u},
+		{Types::Talk, "@allegiance hometown", 0x02ABu}, {Types::Talk, "@mp", 0x028Du}, {Types::Talk, "@acehelp", 0x0015u},
+		{Types::Emote, "waves.", 0x01DFu}, {Types::SoulEmote, "bows.", 0x01E1u}};
+	for (const FChatLine& Line : Lines)
+	{
+		AcCore::RynthLink::FAction Talk{};
+		Talk.Type = Line.Type;
+		Talk.Text = Line.Text;
+		const FString Name(Line.Text);
+		Test.TestEqual(Name + TEXT(" is accepted"), Worker.RunRynthAction(Talk, Now), EActionStatus::Accepted);
+		Worker.PumpGameplay(Now);
+		const uint32 Expected[] = {0xF7B1, Worker.LastActionSequence.load(), Line.Sent};
+		uint8 Datagram[512]{};
+		int32 Read = 0;
+		bool bFound = false;
+		if (Session.Peer->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromSeconds(1))
+			&& Session.Peer->Recv(Datagram, sizeof(Datagram), Read))
+		{
+			for (int32 Offset = 0; Offset + static_cast<int32>(sizeof(Expected)) <= Read && !bFound; Offset += 4)
+			{
+				bFound = FMemory::Memcmp(Datagram + Offset, Expected, sizeof(Expected)) == 0;
+			}
+		}
+		Test.TestTrue(FString::Printf(TEXT("%s goes out as 0x%04X"), *Name, Line.Sent), bFound);
+	}
+	// A plugin's tell leaves the player's /retell alone.
+	Worker.LastNamedTellRecipient = TEXT("Friend");
+	AcCore::RynthLink::FAction PluginTell{};
+	PluginTell.Type = Types::Talk;
+	PluginTell.Text = "@tell Stranger, hello";
+	Test.TestEqual(TEXT("a plugin's @tell is accepted"), Worker.RunRynthAction(PluginTell, Now), EActionStatus::Accepted);
+	Test.TestEqual(TEXT("a plugin's @tell keeps the player's retell name"), Worker.LastNamedTellRecipient, FString(TEXT("Friend")));
+	Worker.PumpGameplay(Now);
 	// A full command queue is the player's "busy" too.
 	EActionStatus Status = EActionStatus::Accepted;
 	for (int32 Index = 0; Index < 64 && Status == EActionStatus::Accepted; ++Index)
@@ -266,6 +310,163 @@ bool TAcNativeSessionWorkerTestAccess<FAcNativeRynthRecallTest>::Run(FAcNativeRy
 		Status = Worker.RunRynthAction(Recall, Now);
 	}
 	Test.TestEqual(TEXT("A recall behind a full queue is busy"), Status, EActionStatus::Busy);
+	return true;
+}
+
+// #9533: Rynth's use with target goes out at once, as a Decal plugin's does, where the player's own click asks first.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeRynthUseWithTargetTest,
+	"Mattekar.NativeCore.RynthLink.UseWithTarget", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+template <>
+struct TAcNativeSessionWorkerTestAccess<FAcNativeRynthUseWithTargetTest>
+{
+	static bool Run(FAcNativeRynthUseWithTargetTest& Test);
+};
+
+bool FAcNativeRynthUseWithTargetTest::RunTest(const FString& Parameters)
+{
+	return TAcNativeSessionWorkerTestAccess<FAcNativeRynthUseWithTargetTest>::Run(*this);
+}
+
+bool TAcNativeSessionWorkerTestAccess<FAcNativeRynthUseWithTargetTest>::Run(FAcNativeRynthUseWithTargetTest& Test)
+{
+	using Fixture = FAcNativeDecalSessionTestAccess;
+	using AcCore::RynthLink::EActionStatus;
+	namespace Types = AcCore::RynthLink::ActionType;
+	constexpr uint32 Player = Fixture::Player;
+	constexpr uint32 Stone = 0x80001234;
+	constexpr uint32 Salvage = 0x80001235;
+	constexpr uint32 Sword = 0x80002345;
+	constexpr uint32 Shirt = 0x80002346;
+	constexpr uint32 CraftQuestion = 5;
+	Fixture::FLoopbackSession Session;
+	if (!Test.TestTrue(TEXT("The loopback session opens"), Fixture::OpenLoopbackSession(Session)))
+	{
+		return false;
+	}
+	FAcNativeSessionWorker& Worker = *Session.Worker;
+	Worker.RynthLink = MakeUnique<FAcNativeRynthLink>(*ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM),
+		FAcRynthLinkHello{}, FString());
+	double Now = FPlatformTime::Seconds();
+	const auto Run = [&](uint32 Type, uint32 Object, uint32 Second, uint32 Third = 0)
+	{
+		Now += 1.0;
+		Worker.RynthSend = {};
+		Worker.RynthSend.bActive = true;
+		AcCore::RynthLink::FAction Action{};
+		Action.Type = Type;
+		Action.Object = Object;
+		Action.Second = Second;
+		Action.Third = Third;
+		const EActionStatus Status = Worker.RunRynthAction(Action, Now);
+		Worker.RynthSend = {};
+		return Status;
+	};
+	const auto WasSent = [&](std::initializer_list<uint32> Action)
+	{
+		TArray<uint32> Expected{0xF7B1, Worker.LastActionSequence.load()};
+		Expected.Append(Action);
+		const int32 Size = Expected.Num() * sizeof(uint32);
+		uint8 Datagram[512]{};
+		int32 Read = 0;
+		return Session.Peer->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromSeconds(1))
+			&& Session.Peer->Recv(Datagram, sizeof(Datagram), Read) && Read >= Size
+			&& FMemory::Memcmp(Datagram + Read - Size, Expected.GetData(), Size) == 0;
+	};
+	const auto Inbound = [&](std::initializer_list<uint32> Words) { Fixture::SalvageInbound(Worker, Words); };
+	const auto EndUse = [&] { Inbound({0xF7B0, Player, 1, 0x01C7, 0}); };
+	const auto Ask = [&](uint32 Context) { Inbound({0xF7B0, Player, 1, 0x0274, CraftQuestion, Context, 0x3F410002}); };
+	const auto IsFree = [&]
+	{
+		return !Worker.bInventoryQueued && !Worker.CraftingPrompt.bActive
+			&& Worker.PendingInventory.Type == AcCore::EInventoryActionType::None;
+	};
+
+	Inbound({AcCore::CreatePlayerMessageType, Player});
+	Inbound({0xF7B0, Player, 1, 0x13, 0, 1, 0, Player, 0, 0, 0, 0, 0});
+	// An uncharged mana stone and a salvage bag, both for weapons held in the pack; a weapon and a piece of clothing.
+	Inbound({AcCore::CreateObjectMessageType, Stone, 0x11, 0, 0, 0, 0, 0, 0, 0,
+		0x00080010, 0x74530005, 0x00656E6F, 1, 0x00080000, 0, 0x00080008, 1});
+	Inbound({AcCore::CreateObjectMessageType, Salvage, 0x11, 0, 0, 0, 0, 0, 0, 0,
+		0x00080010, 0x72490004, 0x00006E6F, 1, 0x40000000, 0, 0x00080008, 1});
+	Inbound({AcCore::CreateObjectMessageType, Sword, 0x11, 0, 0, 0, 0, 0, 0, 0, 0, 0x77530005, 0x0064726F, 1, 1, 0});
+	Inbound({AcCore::CreateObjectMessageType, Shirt, 0x11, 0, 0, 0, 0, 0, 0, 0, 0, 0x68530005, 0x00747269, 1, 4, 0});
+	for (const uint32 Item : {Stone, Salvage, Sword, Shirt})
+	{
+		Inbound({0xF7B0, Player, 1, 0x0022, Item, Player, 0, 0});
+	}
+	const auto SetChanceDialog = [&](bool bEnabled)
+	{
+		if (Worker.PlayerState)
+		{
+			Worker.PlayerState->SetPlayerOption(AC_PLAYER_OPTION_USE_CRAFT_SUCCESS_DIALOG, bEnabled, 0.0);
+		}
+		return Worker.PlayerState.has_value()
+			&& Worker.IsPlayerOptionEnabled(AC_PLAYER_OPTION_USE_CRAFT_SUCCESS_DIALOG) == bEnabled;
+	};
+
+	if (!Test.TestTrue(TEXT("The chance dialog is off"), SetChanceDialog(false)))
+	{
+		return false;
+	}
+	Test.TestEqual(TEXT("Salvage on a weapon, option off"), Run(Types::UseWithTarget, Salvage, Sword), EActionStatus::Accepted);
+	Test.TestTrue(TEXT("goes to the server at once"), WasSent({Types::UseWithTarget, Salvage, Sword}));
+	Test.TestTrue(TEXT("and nobody is asked"), Fixture::LocalCraftQuestion(Worker).IsEmpty());
+	EndUse();
+	Test.TestTrue(TEXT("Its UseDone ends it"), IsFree());
+
+	Test.TestEqual(TEXT("An empty mana stone"), Run(Types::UseWithTarget, Stone, Sword), EActionStatus::Accepted);
+	Test.TestTrue(TEXT("drains at once too"), WasSent({Types::UseWithTarget, Stone, Sword}));
+	Test.TestTrue(TEXT("unasked"), Fixture::LocalCraftQuestion(Worker).IsEmpty());
+	EndUse();
+
+	const uint32 Unsent = Worker.LastActionSequence.load();
+	Test.TestEqual(TEXT("Salvage for weapons on clothing"), Run(Types::UseWithTarget, Salvage, Shirt), EActionStatus::Refused);
+	Test.TestEqual(TEXT("sends nothing"), Worker.LastActionSequence.load(), Unsent);
+	Test.TestTrue(TEXT("and holds nothing"), IsFree());
+
+	Test.TestTrue(TEXT("The chance dialog is on"), SetChanceDialog(true));
+	Test.TestEqual(TEXT("Salvage, option on"), Run(Types::UseWithTarget, Salvage, Sword), EActionStatus::Accepted);
+	Test.TestTrue(TEXT("goes at once as well"), WasSent({Types::UseWithTarget, Salvage, Sword}));
+	Ask(41);
+	EndUse();
+	Test.TestEqual(TEXT("Behind the server's question another use is busy"), Run(Types::UseWithTarget, Stone, Sword),
+		EActionStatus::Busy);
+	Test.TestEqual(TEXT("Rynth answers it"), Run(Types::AnswerConfirmation, CraftQuestion, 41, 1), EActionStatus::Accepted);
+	Test.TestTrue(TEXT("and the server hears yes"), WasSent({Types::AnswerConfirmation, CraftQuestion, 41, 1}));
+	Test.TestEqual(TEXT("once"), Run(Types::AnswerConfirmation, CraftQuestion, 41, 1), EActionStatus::Refused);
+	Worker.ExpireCraftingPrompt(Now);
+	// The craft fails and destroys the weapon.
+	Inbound({AcCore::DeleteObjectMessageType, Sword, 0});
+	EndUse();
+	Test.TestTrue(TEXT("A failed craft leaves nothing busy"), IsFree());
+
+	Inbound({AcCore::CreateObjectMessageType, Sword, 0x11, 0, 0, 0, 0, 0, 0, 0, 0, 0x77530005, 0x0064726F, 1, 1, 0});
+	Inbound({0xF7B0, Player, 1, 0x0022, Sword, Player, 0, 0});
+	Test.TestEqual(TEXT("The next craft goes"), Run(Types::UseWithTarget, Salvage, Sword), EActionStatus::Accepted);
+	Test.TestTrue(TEXT("to the server"), WasSent({Types::UseWithTarget, Salvage, Sword}));
+	Ask(42);
+	EndUse();
+	Worker.SendConfirmation({Worker.CraftingPrompt.Generation, CraftQuestion, 42, false}, Now);
+	Test.TestTrue(TEXT("The player can decline it on screen"), WasSent({Types::AnswerConfirmation, CraftQuestion, 42, 0}));
+	Worker.ExpireCraftingPrompt(Now);
+	Test.TestTrue(TEXT("A declined craft leaves nothing busy"), IsFree());
+
+	Test.TestEqual(TEXT("One nobody answers"), Run(Types::UseWithTarget, Salvage, Sword), EActionStatus::Accepted);
+	Test.TestTrue(TEXT("goes out"), WasSent({Types::UseWithTarget, Salvage, Sword}));
+	Ask(43);
+	EndUse();
+	Worker.ExpireCraftingPrompt(Now + 31.0);
+	Test.TestTrue(TEXT("is declined at its deadline"), WasSent({Types::AnswerConfirmation, CraftQuestion, 43, 0}));
+	Test.TestTrue(TEXT("and leaves nothing busy"), IsFree());
+
+	// The player's own click still asks first with the option off.
+	SetChanceDialog(false);
+	Now += 1.0;
+	const uint32 BeforeClick = Worker.LastActionSequence.load();
+	Worker.SendInventory(FAcNativeInventoryCommand{{AcCore::EInventoryIntent::UseOnTarget, Salvage, Sword}, 7}, Now);
+	Test.TestTrue(TEXT("The player is asked"), Fixture::LocalCraftQuestion(Worker).Contains(TEXT("Are you sure")));
+	Test.TestEqual(TEXT("before anything is sent"), Worker.LastActionSequence.load(), BeforeClick);
 	return true;
 }
 

@@ -4,6 +4,7 @@
 
 #include "AcNativeSessionTypes.h"
 #include "AcPreWorldNativeCreation.h"
+#include "AcPreWorldCreationStep.h"
 #include "AcPreWorldScreenTestFixture.h"
 #include "Kit/AcUiButton.h"
 #include "Kit/AcUiSlider.h"
@@ -256,7 +257,7 @@ bool FAcPreWorldNativeCustomDatTest::RunTest(const FString& Parameters)
 	Gender.Noses.resize(2);
 	Gender.HairStyles.resize(2);
 	Gender.EyePaletteIds.resize(2);
-	Gender.ClothingColors = {7};
+	Gender.ClothingColors = {7, 8, 9};
 	Gender.Shirts = {{"Dyed", 0x10000001, 1}};
 	Gender.Trousers = {{"No table", 0x10000002, 2}};
 	AcCore::FCreationHeritage Heritage{};
@@ -270,7 +271,7 @@ bool FAcPreWorldNativeCustomDatTest::RunTest(const FString& Parameters)
 	Creator.Generation = 1;
 	Creator.Tables.CharacterGeneration.Heritages.emplace(HeritageId, Heritage);
 	Creator.Tables.CharacterGeneration.StartingAreas = {{"Haven", {}}, {"Outpost", {}}};
-	Creator.Tables.ClothingPaletteTemplates[0x10000001] = {7};
+	Creator.Tables.ClothingPaletteTemplates[0x10000001] = {9, 5, 7};
 	Creator.Tables.Skills[1].Costs = {4, 8};
 	Creator.Tables.Skills[1].Name = "Tracking";
 	Creator.Tables.Skills[1].Description = "The server's own words.";
@@ -299,6 +300,17 @@ bool FAcPreWorldNativeCustomDatTest::RunTest(const FString& Parameters)
 	Proposal.skill_levels[1] = static_cast<uint32>(AcCore::ECreationSkill::Trained);
 	TestTrue(TEXT("an edit applies"), Creator.Apply(Proposal, false));
 	TestEqual(TEXT("the feature is chosen"), Creator.Choice.Nose, 1);
+	// A colour counts the garment's own colours in its own order, as its swatches do, not the gender's list.
+	for (const TPair<int32, uint32>& Color : {TPair<int32, uint32>(0, 9u), TPair<int32, uint32>(1, 7u)})
+	{
+		Proposal.shirt_color_index = Color.Key;
+		TestTrue(TEXT("a garment's colour applies"), Creator.Apply(Proposal, false));
+		TestEqual(TEXT("as the swatch chosen"), Creator.Choice.Shirt.PaletteTemplateId, Color.Value);
+		Creator.CopyPresentation(Catalog, State);
+		TestEqual(TEXT("and reads back as that swatch"), State.Echo.shirt_color_index, Color.Key);
+	}
+	TestEqual(TEXT("only the garment's own two colours are offered, of the gender's three"),
+		AcPreWorldCreationStep::ChoiceValues(Catalog, State.Echo, EAcPreWorldCreationField::ShirtColor), TArray<int32>({0, 1}));
 	TestTrue(TEXT("the skill is trained"), Creator.Choice.Skills[1] == AcCore::ECreationSkill::Trained);
 	TestTrue(TEXT("a disabled skill stays out"), Creator.Choice.Skills[Disabled] == AcCore::ECreationSkill::Undefined);
 	TestTrue(TEXT("a skill past the proposal's slots keeps its level"),

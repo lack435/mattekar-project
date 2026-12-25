@@ -41,10 +41,14 @@ namespace AcCore
 			return 0;
 		}
 		if (const FPlayerTeleport* Teleport = std::get_if<FPlayerTeleport>(&Message.Payload);
-			Teleport && IsNewerPlayerStamp(Teleport->TeleportTimestamp, Timestamps.Teleport) &&
+			Teleport && !IsNewerPlayerStamp(Timestamps.Teleport, Teleport->TeleportTimestamp) &&
 			(!WaitingForTeleport || IsNewerPlayerStamp(Teleport->TeleportTimestamp, *WaitingForTeleport)))
 		{
+			// As retail's HandlePlayerTeleport, the player's current stamp counts too: GDLE announces a
+			// portal with it, and only the arrival's position carries a newer one (#9637).
 			WaitingForTeleport = Teleport->TeleportTimestamp;
+			bAwaitingArrival = true;
+			++TeleportTrip;
 			ResetRelativeTurn();
 			Stance = MotionCommand::Ready;
 			if (!LocalMotion.Actions.empty())
@@ -66,6 +70,10 @@ namespace AcCore
 			{
 				Constraints.UpdateTarget(Message.ObjectId, std::nullopt);
 			}
+			else
+			{
+				ObserveTargetTeleport(World, ChangedId, Now);
+			}
 			return 0;
 		}
 		const auto Player = World.GetObjects().find(ObjectId);
@@ -73,6 +81,7 @@ namespace AcCore
 		{
 			Body.DescriptionFlags = Player->second.Description.Weenie.DescriptionFlags;
 		}
+		const uint16_t PreviousTeleport = Timestamps.Teleport;
 		uint32_t MoveTarget = 0;
 		if (const FUpdatePosition* Position = std::get_if<FUpdatePosition>(&Message.Payload))
 		{
@@ -102,6 +111,20 @@ namespace AcCore
 			{
 				Object.PhysicsFlags = Player->second.Description.Physics.State;
 			}
+			const bool bAccepted = Player != World.GetObjects().end() &&
+				Player->second.Description.Physics.Timestamps[2] == Update->StateTimestamp;
+			if (bAwaitingArrival && bAccepted && !(Update->StateFlags & PhysicsStateFlags::Hidden))
+			{
+				// Retail's DoSetState: a player shown again is no longer waiting for the teleport.
+				WaitingForTeleport.reset();
+				bAwaitingArrival = false;
+				Object.UpdateTime = Now;
+				if (!bServerControlled && Object.bCellResolved)
+				{
+					UpdateLocalMotion(HeldInput);
+					PublishMotion(Now);
+				}
+			}
 		}
 		else if (std::holds_alternative<FMagicCombatEvent>(Message.Payload) ||
 			std::holds_alternative<FPlayerDescription>(Message.Payload) ||
@@ -109,6 +132,10 @@ namespace AcCore
 			std::holds_alternative<FQualityDelta>(Message.Payload))
 		{
 			UpdateQualities(World);
+		}
+		if (RemoteScene && IsNewerPlayerStamp(Timestamps.Teleport, PreviousTeleport))
+		{
+			RemoteScene->NotifyTargetTeleport(World, ObjectId, Now);
 		}
 		// After any position the message applied, so the poses start from the player's final frame (#5728).
 		if (Player != World.GetObjects().end())
@@ -121,6 +148,50 @@ namespace AcCore
 			UpdatePartPoses();
 		}
 		return MoveTarget;
+	}
+
+	void FPlayerMovement::FState::ObserveTargetTeleport(const FShadowState& World, uint32_t Id, double Now)
+	{
+		if (!Id || (MovingToTarget != Id && Constraints.GetStickyId() != Id))
+		{
+			return;
+		}
+		const auto Target = World.GetObjects().find(Id);
+		if (Target == World.GetObjects().end())
+		{
+			return;
+		}
+		const FPhysicsDesc& Physics = Target->second.Description.Physics;
+		if (Physics.Timestamps[8] == TargetInstance && !IsNewerPlayerStamp(Physics.Timestamps[4], TargetTeleportStamp))
+		{
+			return;
+		}
+		// Retail's teleport_hook tells whoever follows the object, and they stop. Only a newer teleport
+		// stamp runs it: a target that merely jumps far is still followed (#9637). A new instance means the object
+		// followed has left the world, which ends the follow as well.
+		TargetInstance = Physics.Timestamps[8];
+		TargetTeleportStamp = Physics.Timestamps[4];
+		Constraints.UpdateTarget(Id, std::nullopt);
+		if (MovingToTarget == Id)
+		{
+			ApplyMoveTo(MoveTo.UpdateTarget(Id, std::nullopt, MakeMoveToActor(Now)), Now);
+		}
+	}
+
+	void FPlayerMovement::FState::PrepareArrival(uint32_t Id, const FPositionPack& Packet)
+	{
+		// Only for a packet ApplyPosition will place the player from: PrepareCell drops the cells it moves away from.
+		if (!ObjectId || Id != ObjectId || Packet.InstanceTimestamp != Timestamps.Instance || !Packet.CellId ||
+			IsNewerPlayerStamp(Timestamps.Teleport, Packet.TeleportTimestamp))
+		{
+			return;
+		}
+		const bool bRelocates = !Object.bCellResolved || IsNewerPlayerStamp(Packet.TeleportTimestamp, Timestamps.Teleport);
+		if (IsNewerPlayerStamp(Packet.ForcePositionTimestamp, Timestamps.ForcePosition) ||
+			(bRelocates && IsNewerPlayerStamp(Packet.PositionTimestamp, PositionStamp)))
+		{
+			Dat.PrepareCell(Packet.CellId);
+		}
 	}
 
 	void FPlayerMovement::FState::ApplyPosition(const FPositionPack& Packet, double Now)
@@ -174,6 +245,11 @@ namespace AcCore
 			if (bTeleport && (!WaitingForTeleport || !IsNewerPlayerStamp(*WaitingForTeleport, Timestamps.Teleport)))
 			{
 				WaitingForTeleport = Timestamps.Teleport;
+				if (!bAwaitingArrival)
+				{
+					++TeleportTrip; // A teleport no notice announced.
+				}
+				bAwaitingArrival = false;
 			}
 			ApplyMoveTo(MoveTo.Cancel(0x3C), Now);
 			Constraints.OnTeleport();
@@ -206,12 +282,12 @@ namespace AcCore
 			return std::nullopt;
 		}
 		return FPlayerTeleportState{*WaitingForTeleport,
-			Object.bCellResolved && WaitingForTeleport == Timestamps.Teleport ? Object.CellId : 0u};
+			Object.bCellResolved && !bAwaitingArrival ? Object.CellId : 0u, TeleportTrip};
 	}
 
 	bool FPlayerMovement::FState::CompleteTeleport(uint16_t Stamp, double Now)
 	{
-		if (!Object.bCellResolved || WaitingForTeleport != Stamp || Timestamps.Teleport != Stamp)
+		if (!Object.bCellResolved || bAwaitingArrival || WaitingForTeleport != Stamp || Timestamps.Teleport != Stamp)
 		{
 			return false;
 		}
@@ -278,8 +354,10 @@ namespace AcCore
 			return {};
 		}
 		const FPhysicsDesc& TopLevelPhysics = World.GetObjects().at(TopLevelId).Description.Physics;
+		TargetInstance = TopLevelPhysics.Timestamps[8];
+		TargetTeleportStamp = TopLevelPhysics.Timestamps[4];
 		FObjectUpdateBody TargetBody{};
-		FDatMotionTable UnusedTable{};
+		const FDatMotionTable* UnusedTable = nullptr;
 		float TargetHeight = 0.0f;
 		Dat.LoadObjectBody(TopLevelPhysics, TargetBody, TargetHeight, UnusedTable);
 		return FMoveToTarget{TopLevelId, TargetBody.Radius * TargetBody.Scale, TargetHeight * TargetBody.Scale, Sample};
@@ -399,7 +477,7 @@ namespace AcCore
 					ServerActionStamp = Action.Stamp;
 					if (const uint32_t Command = ExpandMotionCommand(Action.CommandIndex))
 					{
-						Sequence.Select(Table, Command, Action.Speed, FindFrames);
+						Sequence.Select(*Table, Command, Action.Speed, FindFrames);
 					}
 				}
 			}

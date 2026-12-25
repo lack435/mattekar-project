@@ -364,7 +364,7 @@ void FAcNativeSessionWorker::ObserveCombatAutoTargetLocked(const AcCore::FInboun
 		LastDefendedAttackTime = Now;
 		bCombatAutoTargetPending |= SelectedObjectId == 0;
 	}
-	else if (Event->Type == EMagicCombatEventType::PlayerDeath)
+	else if (Event->Type == EMagicCombatEventType::PlayerDeath && Event->IsDeathOf(PlayerId))
 	{
 		LastDefendedAttackTime.Reset();
 		bCombatAutoTargetPending = false;

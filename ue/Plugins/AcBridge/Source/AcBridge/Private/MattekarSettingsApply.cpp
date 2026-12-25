@@ -887,6 +887,28 @@ void UMattekarSettingsSubsystem::ResetDraftBindingsToPreset(EAcInputPreset Prese
 	SettingsModel->RefreshDirty();
 }
 
+void UMattekarSettingsSubsystem::ResetDraftGamepad()
+{
+	if (SettingsModel == nullptr)
+	{
+		return;
+	}
+	SettingsModel->EditDraftBindings([](FAcInputBindingSet& Bindings)
+	{
+		FAcInputBindingSet Defaults;
+		Defaults.ResetToDefaults();
+		for (FAcInputBindingEntry& Entry : Bindings.Entries)
+		{
+			if (Entry.Device == EAcInputBindingDevice::Gamepad)
+			{
+				const FAcInputChord* const Default = Defaults.Find(Entry.ActionId, Entry.Device, Entry.Slot);
+				Entry.Chord = Default ? *Default : FAcInputChord();
+			}
+		}
+	});
+	SetDraftGamepad(FAcGamepadSettings());
+}
+
 bool UMattekarSettingsSubsystem::ImportKeymapIntoDraft(const FString& Path)
 {
 	if (SettingsModel == nullptr)
@@ -1210,6 +1232,7 @@ void UMattekarSettingsSubsystem::ApplyInputRuntimeValues(UAcBridgeInput* Input)
 		PlayerSettings->GetLookHorizontalSensitivity(),
 		PlayerSettings->GetLookVerticalSensitivity(),
 		PlayerSettings->GetInvertVerticalLook());
+	Input->SetGamepadSettings(PlayerSettings->GetGamepad());
 	Input->SetDefaultFollowDistanceCm(PlayerSettings->GetDefaultCameraDistance() * 100.0f);
 	if (SettingsModel != nullptr && !bBindingsCurrent)
 	{

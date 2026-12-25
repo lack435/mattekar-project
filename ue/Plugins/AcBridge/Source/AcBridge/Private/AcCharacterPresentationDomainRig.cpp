@@ -201,16 +201,33 @@ void UAcCharacterPresentationDomain::ApplyCommittedCharacterRigSteady(
 	TGuardValue<USkeletalMesh*> HeldOutfit(PresentingHeldOutfit, bMayHold ? Drawn : nullptr);
 	TGuardValue<bool> PresentedHeld(bPresentedHeldOutfit, false);
 	TGuardValue<bool> OutfitBuilding(bPresentingOutfitBuilding, false);
+	const double WaitingSince = State.BodyPresentedFrame == 0 ? State.OutfitAwaitedSinceSeconds : State.OutfitHeldSinceSeconds;
+	TGuardValue<bool> MayAwaitPalettes(bPresentingMayAwaitPalettes, (State.BodyPresentedFrame == 0 || bMayHold) &&
+		(WaitingSince == 0.0 || Now - WaitingSince < AcOutfitAwaitSeconds));
+	TGuardValue<bool> Unseen(bPresentingUnseen, State.BodyPresentedFrame == 0);
+	TGuardValue<bool> AwaitedPieces(bPresentingAwaitedPieces, State.bOutfitAwaitedPieces);
+	TGuardValue<bool> ReadsInputs(bPresentingReadsInputs, false);
+	if (!Drawn && State.BodyPresentedFrame == 0)
+	{
+		PrefetchPresentingOutfit(Object.setup_id);
+	}
 	ON_SCOPE_EXIT
 	{
+		State.bOutfitAwaitedPieces = bPresentingUnseen && bPresentingAwaitedPieces;
 		// The build may have finished between two asks this frame, so go by what the actor draws in the end.
 		const USkeletalMeshComponent* Component = Actor.GetSkeletalMeshComponent();
 		const bool bHeld = bPresentedHeldOutfit && Component && Component->GetSkeletalMeshAsset() == PresentingHeldOutfit;
 		State.OutfitHeldSinceSeconds = !bHeld ? 0.0
 			: State.OutfitHeldSinceSeconds != 0.0 ? State.OutfitHeldSinceSeconds : Now;
 		const USkeletalMesh* Presented = Component ? Component->GetSkeletalMeshAsset() : nullptr;
+		// The build has its whole wait after the reads, as it had when they held the frame. They may have held this one: ask the clock again.
+		if (bPresentingReadsInputs && State.OutfitAwaitedSinceSeconds != 0.0)
+		{
+			State.OutfitReadSeconds = FPlatformTime::Seconds() - State.OutfitAwaitedSinceSeconds;
+		}
 		const bool bAwaits = State.BodyPresentedFrame == 0 && bPresentingOutfitBuilding && Presented && !FindRestoredOutfit(*Presented) &&
-			(State.OutfitAwaitedSinceSeconds == 0.0 || Now - State.OutfitAwaitedSinceSeconds < AcOutfitAwaitSeconds);
+			(State.OutfitAwaitedSinceSeconds == 0.0 ||
+				Now - State.OutfitAwaitedSinceSeconds < AcOutfitAwaitSeconds + State.OutfitReadSeconds);
 		if (!bAwaits && State.OutfitAwaitedSinceSeconds != 0.0)
 		{
 			UE_LOG(LogAcCharacter, Verbose, TEXT("new character setup 0x%08X shown %.0f ms after it appeared, %s its outfit"),
@@ -219,6 +236,7 @@ void UAcCharacterPresentationDomain::ApplyCommittedCharacterRigSteady(
 		}
 		State.OutfitAwaitedSinceSeconds = !bAwaits ? 0.0
 			: State.OutfitAwaitedSinceSeconds != 0.0 ? State.OutfitAwaitedSinceSeconds : Now;
+		State.OutfitReadSeconds = bAwaits ? State.OutfitReadSeconds : 0.0;
 		if (State.BodyPresentedFrame == 0 && Presented && !bAwaits)
 		{
 			State.BodyPresentedFrame = GFrameCounter;

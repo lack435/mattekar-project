@@ -360,7 +360,8 @@ bool FAcSettingsGameplaySectionsTest::RunTest(const FString& Parameters)
 			TEXT("gameplay_vivid_targeting_indicatorCheck")}},
 		{TEXT("GameplaySection3Heading"), TEXT("Crafting"), {TEXT("gameplay_use_craft_success_dialogCheck"),
 			TEXT("gameplay_salvage_multipleCheck")}},
-		{TEXT("GameplaySection4Heading"), TEXT("Chat"), {TEXT("gameplay_display_chat_timestampsCheck")}},
+		{TEXT("GameplaySection4Heading"), TEXT("Chat"), {TEXT("gameplay_display_chat_timestampsCheck"),
+			TEXT("gameplay_hear_pk_death_messagesCheck")}},
 	}, false);
 
 	// Only option 14 offered: one section, one heading.

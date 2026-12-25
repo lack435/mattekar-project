@@ -3,6 +3,7 @@
 #include "Containers/Array.h"
 #include "Internationalization/Text.h"
 #include "Kit/AcUiRichTooltip.h"
+#include "Misc/Optional.h"
 
 class UAcCharacterModel;
 class UAcInventoryDomain;
@@ -83,6 +84,11 @@ namespace AcItemExamineLines
 	/** A protection's short label (the Armor block's heading says what they are): 0 Slashing .. 7 Nether, cold before fire. */
 	FText ProtectionLabel(int32 Index);
 
+	/**
+	 * What the item is worth: the client's own record of it, which the server keeps current (#9637), else the
+	 * appraisal's word, which is as old as the appraisal. Retail's examine panel shows its appraisal's. Unset: not known.
+	 */
+	TOptional<int32> CurrentValue(const FContext& Context);
 	/** Value and burden, then its make: workmanship, material, gems, tinkering, set and ratings. Detail may be null. */
 	void AppendBasics(const FContext& Context, FAcUiRichTooltipContent& Out);
 	/** The weapon and caster lines (Detail required). */

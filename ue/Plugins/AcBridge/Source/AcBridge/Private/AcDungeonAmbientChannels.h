@@ -27,6 +27,9 @@ namespace AcDungeonAmbientChannels
 		return (Channels & ArchitectureMask) != 0 ? EReceiver::Architecture : EReceiver::Native;
 	}
 
+	/** The share of the outdoor sky light architecture takes now, day or night; 1 is all of it. Game thread. */
+	float GetOutdoorArchitectureShare();
+
 	/** Marks a static placed in a dungeon cell (an EnvCell never seen from outside). Dungeon cell
 	 *  geometry carries MattekarDungeonShell instead; both keep the dungeon's own channel policy. */
 	inline const FName DungeonCellTag(TEXT("MattekarDungeonCell"));

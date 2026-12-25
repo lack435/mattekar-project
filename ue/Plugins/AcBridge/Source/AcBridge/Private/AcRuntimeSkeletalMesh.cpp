@@ -428,8 +428,15 @@ USkeletalMesh* FAcRuntimeSkeletalMesh::BuildPrepared(const FAcRuntimeSkeletalMes
 		// must survive a setup gaining default animation without relying on slot order.
 		Mesh->GetMaterials().Add(FSkeletalMaterial(SlotMaterial, true, false, SlotNames[SlotIndex]));
 	}
+#if WITH_EDITOR
 	{
-		// In the editor this also measures every material's UV density (UpdateUVChannelData), which a cooked build skips.
+		// InitResources would measure every material's UV density itself, in the editor only: a cooked build skips it, so
+		// it is timed apart from what players pay.
+		AcDomainProfile::FStep Step(TEXT("editor UV density"));
+		Mesh->UpdateUVChannelData(false);
+	}
+#endif
+	{
 		AcDomainProfile::FStep Step(TEXT("mesh resources"));
 		Mesh->InitResources();
 	}

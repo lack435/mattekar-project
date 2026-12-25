@@ -1,0 +1,542 @@
+#include "AcGamepadCursorDomain.h"
+
+#include "AcActionBar.h"
+#include "AcActionBarDomain.h"
+#include "AcBridgeInput.h"
+#include "AcBridgeSubsystem.h"
+#include "AcFrameContext.h"
+#include "AcGamepad.h"
+#include "AcGamepadCrossWidget.h"
+#include "AcGamepadStops.h"
+#include "AcHudPanel.h"
+#include "AcShellGamepad.h"
+#include "AcTooltipWidget.h"
+#include "AcUiHudZones.h"
+#include "AcUiWindowManager.h"
+#include "AcUiZBands.h"
+#include "Kit/AcOnScreenKeyboard.h"
+#include "Kit/AcUiButton.h"
+#include "Kit/AcUiConfirmation.h"
+#include "Kit/AcUiContextMenu.h"
+#include "Kit/AcUiTabStrip.h"
+#include "Kit/AcUiWindowFrame.h"
+#include "SAcGamepadCursor.h"
+
+#include "Components/Border.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/World.h"
+#include "HAL/PlatformTime.h"
+#include "Math/NumericLimits.h"
+#include "Misc/App.h"
+#include "Widgets/SViewport.h"
+
+#define LOCTEXT_NAMESPACE "MattekarGamepadCursor"
+
+/** How long after its first place a new window may still move, as one that docks beside another does. */
+static constexpr double WindowSettleSeconds = 0.6;
+/** How long the free cursor waits at most to be shown in one that has no place yet. */
+static constexpr double WindowPlaceSeconds = 0.6;
+
+static FBox2D GetAbsoluteRect(const FGeometry& Geometry)
+{
+	const FVector2D Size(Geometry.GetAbsoluteSize());
+	const FVector2D Corner(Geometry.GetAbsolutePosition());
+	return Size.GetMin() > 1.0 ? FBox2D(Corner, Corner + Size) : FBox2D(ForceInit);
+}
+
+static FBox2D GetWindowRect(const UAcHudPanel* Panel)
+{
+	FVector2D Corner{FVector2D::ZeroVector};
+	FVector2D Size{FVector2D::ZeroVector};
+	return Panel && Panel->GetFrameScreenRect(Corner, Size) ? FBox2D(Corner, Corner + Size) : FBox2D(ForceInit);
+}
+
+static UAcUiTabStrip* FindTabs(const UAcHudPanel* Panel)
+{
+	const UAcUiWindowFrame* Frame = Panel ? Panel->GetWindowFrame() : nullptr;
+	UAcUiTabStrip* Tabs = Frame ? Frame->GetTabStrip() : nullptr;
+	return Tabs && Tabs->IsVisible() && Tabs->GetTabCount() > 1 ? Tabs : nullptr;
+}
+
+static void StepTab(UAcUiTabStrip& Tabs, int32 Way)
+{
+	const int32 Count = Tabs.GetTabCount();
+	int32 Tab = FMath::Max(Tabs.GetSelectedIndex(), 0);
+	for (int32 Tried = 0; Tried < Count; ++Tried)
+	{
+		Tab = (Tab + (Way > 0 ? 1 : -1) + Count) % Count;
+		if (Tabs.IsTabEnabled(Tab))
+		{
+			Tabs.SelectTab(Tab);
+			return;
+		}
+	}
+}
+
+/** Pictures to point at, with little to step through. */
+static bool UsesCursor(const UAcHudPanel& Panel)
+{
+	static const FName Pictures[] = {TEXT("MiniGame"), TEXT("Barber")};
+	return MakeArrayView(Pictures).Contains(Panel.GetHudPanelId());
+}
+
+void UAcGamepadCursorDomain::Initialize(UAcBridgeSubsystem& Owner)
+{
+	Subsystem = &Owner;
+	ActionBar = Owner.GetDomain<UAcActionBarDomain>();
+}
+
+void UAcGamepadCursorDomain::Deinitialize()
+{
+	Close();
+	ActionBar = nullptr;
+	Subsystem = nullptr;
+}
+
+void UAcGamepadCursorDomain::OnBridgeLost()
+{
+	Close();
+}
+
+const UAcHudPanel* UAcGamepadCursorDomain::FindWindow(TConstArrayView<UAcHudPanel*> Stack, const FVector2D& Position)
+{
+	for (int32 Index = Stack.Num() - 1; Index >= 0; --Index)
+	{
+		const FBox2D Rect = GetWindowRect(Stack[Index]);
+		if (Rect.bIsValid && Rect.IsInside(Position))
+		{
+			return Stack[Index];
+		}
+	}
+	return Stack.IsEmpty() ? nullptr : Stack.Last();
+}
+
+void UAcGamepadCursorDomain::TickDomain(const FAcFrameContextV2& Ctx, float)
+{
+	UAcBridgeInput* Input = Subsystem ? Subsystem->GetInputSource() : nullptr;
+	UWorld* World = Subsystem ? Subsystem->GetWorld() : nullptr;
+	UGameViewportClient* Viewport = World ? World->GetGameViewport() : nullptr;
+	const TSharedPtr<SViewport> Screen = Viewport ? Viewport->GetGameViewportWidget() : nullptr;
+	if (!Input || !Screen || !AcGamepad::IsEnabled() || !Ctx.bInWorld)
+	{
+		Close();
+		return;
+	}
+	const UAcUiWindowManager* Windows = UAcUiWindowManager::Get(World);
+	const TArray<UAcHudPanel*> Stack = Windows ? Windows->GetStack() : TArray<UAcHudPanel*>();
+	TArray<const void*, TInlineAllocator<16>> Open;
+	for (const UAcHudPanel* Panel : Stack)
+	{
+		Open.Add(Panel);
+	}
+	FAcGamepadCursor& Cursor = Input->GetGamepadCursor();
+	const bool bCanUse = Input->CanUseGamepadCursor();
+	const bool bPadInUse = Input->GetLastInputDevice() == EAcInputDevice::Gamepad;
+	Input->SetMouseHiddenForGamepad(bCanUse && bPadInUse);
+	const float DeltaSeconds = static_cast<float>(FApp::GetDeltaTime());
+	FAcGamepadFocus& Focus = Input->GetGamepadFocus();
+	FAcGamepadQuestion Question;
+	Focus.Ask(Windows && Windows->FindGamepadQuestion(Question) ? &Question : nullptr,
+		Cursor.IsPressed() || AcOnScreenKeyboard::IsOpen(), DeltaSeconds);
+	const bool bWasInGame = !Cursor.IsOn();
+	Cursor.Follow(bCanUse, bPadInUse, Open);
+	bCameForQuestion &= Cursor.IsOn() && Stack.IsEmpty();
+	if (bCameForQuestion && !Focus.GetQuestion() && !UAcUiContextMenu::GetOpenMenu())
+	{
+		bCameForQuestion = false;
+		Cursor.Dismiss();
+	}
+	bCameForQuestion |= bWasInGame && Cursor.IsOn() && Stack.IsEmpty() && Focus.GetQuestion();
+	const UAcHudPanel* Top = Stack.IsEmpty() ? nullptr : Stack.Last();
+	Focus.Follow(Cursor, Open, Top && UsesCursor(*Top));
+	UAcTooltipWidget::FGamepadView Tooltips;
+	Tooltips.bFullDetail = Focus.ShowsDetail();
+	// While the pad plays the game the pointer is not shown, and points at nothing: not at a window that opens over it
+	// either.
+	Tooltips.bHidden = Input->GetGamepadWheel().IsOpen() || (bCanUse && bPadInUse && !Cursor.IsOn());
+	for (const UAcHudPanel* Panel : Focus.IsOn() ? Stack : TArray<UAcHudPanel*>())
+	{
+		if (const FBox2D Rect = GetWindowRect(Panel); Rect.bIsValid)
+		{
+			Tooltips.Windows += Rect;
+		}
+	}
+	if (const TOptional<FBox2D> Entry = Focus.IsInMenu() ? Focus.GetMark() : TOptional<FBox2D>())
+	{
+		// Why a menu's entry is off stands beside the menu.
+		Tooltips.Windows = *Entry;
+	}
+	if (Focus.IsOn() && Overlay)
+	{
+		Tooltips.Hints = Overlay->GetHintsRect();
+	}
+	UAcTooltipWidget::SetGamepadView(Tooltips);
+	if (!Cursor.IsOn())
+	{
+		FollowPane({});
+		SAcGamepadCursor::FState State;
+		if (bCanUse && bPadInUse)
+		{
+			DescribeQuestionButtons(State.Hints);
+		}
+		if (State.Hints.IsEmpty())
+		{
+			Hide();
+			return;
+		}
+		const FBox2D Plate = GetAbsoluteRect(Focus.GetQuestion()->Root->GetTickSpaceGeometry());
+		State.Under = FVector2D(Plate.GetCenter().X, Plate.Max.Y);
+		bWasOn = false;
+		FollowsWindowUntil = 0.0;
+		PlaceOverlay(*Viewport);
+		Overlay->Show(State, DeltaSeconds);
+		return;
+	}
+	if (FAcGamepadCrosses& Crosses = Input->GetGamepadCrosses(); Crosses.IsAnswerOver() && Focus.IsStepping(Input->GetStickDeadZone()))
+	{
+		// As a D-pad press does.
+		Crosses.StopAsking();
+	}
+	if (Input->GetGamepadWheel().IsOpen())
+	{
+		// The wheel has the pad; the mark or the cursor is where it was once it closes.
+	}
+	else if (Input->GetGamepadCrosses().IsAsking())
+	{
+		// Every button is an answer now; the mark waits where it is.
+		bWasOn = false;
+	}
+	else if (Focus.IsOn())
+	{
+		bWasOn = false;
+		Focus.Tick([World]() { return FindScene(*World); }, Cursor, Input->GetStickDeadZone(), DeltaSeconds);
+	}
+	else
+	{
+		MoveCursor(Stack, GetAbsoluteRect(Screen->GetCachedGeometry()), DeltaSeconds);
+	}
+	if (IsAwaitingPlace(Focus))
+	{
+		// The pointer still lies where it was before the window came.
+		Tooltips.bHidden = true;
+		UAcTooltipWidget::SetGamepadView(Tooltips);
+	}
+	FollowPane(Stack);
+	PlaceOverlay(*Viewport);
+	Show(Stack, DeltaSeconds);
+}
+
+void UAcGamepadCursorDomain::PlaceOverlay(UGameViewportClient& Viewport)
+{
+	if (!Overlay || OverlayViewport.Get() != &Viewport)
+	{
+		RemoveOverlay();
+		Overlay = SNew(SAcGamepadCursor);
+		OverlayViewport = &Viewport;
+		Viewport.AddViewportWidgetContent(Overlay.ToSharedRef(), AcUiZBands::GamepadCursor);
+	}
+}
+
+void UAcGamepadCursorDomain::DescribeQuestionButtons(TArray<FAcGamepadHint>& Out) const
+{
+	const UAcBridgeInput& Input = *Subsystem->GetInputSource();
+	const FAcGamepadQuestion* Question = Input.GetGamepadFocus().GetQuestion();
+	if (!Question || !Question->Root || !GetAbsoluteRect(Question->Root->GetTickSpaceGeometry()).bIsValid ||
+		Input.GetGamepadWheel().IsOpen() || Input.GetGamepadCrosses().IsAsking() ||
+		Input.GetGamepadCrosses().GetSet() != EAcGamepadCrossSet::None)
+	{
+		return;
+	}
+	if (const FKey Go = Input.FindGamepadKey(TEXT("gamepad.cursor")); Go.IsValid() && !Question->bNotice)
+	{
+		Out.Add({Go, LOCTEXT("Answer", "Answer")});
+	}
+	if (const FKey Cancel = Input.FindGamepadKey(TEXT("gamepad.cancel")); Cancel.IsValid() && Question->bCancelDeclines)
+	{
+		Out.Add({Cancel, Question->DeclineLabel});
+	}
+}
+
+FAcGamepadFocus::FScene UAcGamepadCursorDomain::FindScene(UWorld& World)
+{
+	FAcGamepadFocus::FScene Scene;
+	Scene.Viewport = World.GetGameViewport();
+	UAcUiWindowManager* Windows = UAcUiWindowManager::Get(&World);
+	for (UAcHudPanel* Panel : Windows ? Windows->GetStack() : TArray<UAcHudPanel*>())
+	{
+		const TSharedPtr<SWidget> Root = Panel->GetCachedWidget();
+		if (!Root || !GetWindowRect(Panel).bIsValid)
+		{
+			continue;
+		}
+		FAcGamepadFocus::FWindow& Window = Scene.Windows.AddDefaulted_GetRef();
+		Window.Id = Panel;
+		Window.Name = Panel->GetHudPanelId();
+		Window.Root = Root;
+		Window.Place = GetWindowRect(Panel);
+		FAcUiDockReport Dock;
+		Window.bCameAlong = Windows->DescribeDock(Window.Name, Dock) && Dock.bOpenedByDocking;
+		Window.Raise = [Windows, Name = Window.Name]() { Windows->Activate(Name); };
+		if (const UAcUiWindowFrame* Frame = Panel->GetWindowFrame())
+		{
+			for (const UWidget* Skipped : {static_cast<const UWidget*>(Frame->GetCloseButton()), static_cast<const UWidget*>(Frame->GetTabStrip())})
+			{
+				if (Skipped)
+				{
+					Window.Skipped.Add(Skipped->GetCachedWidget());
+				}
+			}
+		}
+		if (UAcUiTabStrip* Tabs = FindTabs(Panel))
+		{
+			Window.Tab = Tabs->GetSelectedIndex();
+			Window.StepTab = [Tabs](int32 Way) { StepTab(*Tabs, Way); };
+		}
+		Panel->DescribeForGamepad(Window.Offer);
+		if (Window.Offer.Over)
+		{
+			Window.Root = Window.Offer.Over;
+			Window.StepTab = nullptr;
+		}
+	}
+	const UAcUiContextMenu* Menu = UAcUiContextMenu::GetOpenMenu();
+	Scene.Menu = Menu && Menu->GetPlate() ? Menu->GetPlate()->GetCachedWidget() : nullptr;
+	for (UAcUiConfirmation* Prompt : UAcUiConfirmation::FindPending())
+	{
+		const TSharedPtr<SWidget> Asked = Prompt->GetCachedWidget();
+		if (const FAcGamepadFocus::FWindow* Asking = Scene.Windows.FindByPredicate([&Asked](const FAcGamepadFocus::FWindow& Window)
+			{
+				return AcGamepadStops::IsShownUnder(Asked, *Window.Root);
+			}))
+		{
+			Scene.Prompt = Prompt;
+			Scene.bPromptOnCancel = Asking->Offer.bAsksOnCancel;
+		}
+	}
+	return Scene;
+}
+
+void UAcGamepadCursorDomain::MoveCursor(TConstArrayView<UAcHudPanel*> Stack, const FBox2D& View, float DeltaSeconds)
+{
+	UAcBridgeInput& Input = *Subsystem->GetInputSource();
+	FAcGamepadCursor& Cursor = Input.GetGamepadCursor();
+	const UAcHudPanel* Top = Stack.IsEmpty() ? nullptr : Stack.Last();
+	if (!bWasOn || TopWindow.Get() != Top)
+	{
+		FollowsWindowUntil = Top ? TNumericLimits<double>::Max() : 0.0;
+		ShowsCursorFrom = FPlatformTime::Seconds() + WindowPlaceSeconds;
+		PlacedAt.Reset();
+		TopWindowRect = FBox2D(ForceInit);
+		if (!Top && View.bIsValid && !View.IsInside(Cursor.GetPosition()))
+		{
+			Cursor.PlaceAt(View.GetCenter());
+		}
+	}
+	bWasOn = true;
+	TopWindow = Top;
+	if (FPlatformTime::Seconds() < FollowsWindowUntil)
+	{
+		// A new window's first layouts are not yet at its place, and one docked beside another moves once more: the cursor
+		// goes with it until the player takes over.
+		const FBox2D Rect = GetWindowRect(Top);
+		const bool bSettled = Rect.bIsValid && Rect == TopWindowRect && View.bIsValid && View.IsInside(Rect.GetCenter());
+		TopWindowRect = Rect;
+		if (Cursor.IsPressed() || (PlacedAt && *PlacedAt != Cursor.GetPosition()))
+		{
+			FollowsWindowUntil = 0.0;
+		}
+		else if (bSettled)
+		{
+			// Counted from its first place: opening it can hold a frame up for longer than this.
+			FollowsWindowUntil = FMath::Min(FollowsWindowUntil, FPlatformTime::Seconds() + WindowSettleSeconds);
+			if (!Rect.IsInside(Cursor.GetPosition()))
+			{
+				PlacedAt = Rect.GetCenter();
+				Cursor.PlaceAt(*PlacedAt);
+			}
+		}
+	}
+	Cursor.Move(View, Input.GetStickDeadZone(), DeltaSeconds);
+	const int32 Step = Cursor.TakeTabStep();
+	if (UAcUiTabStrip* Tabs = Step != 0 ? FindTabs(FindWindow(Stack, Cursor.GetPosition())) : nullptr)
+	{
+		StepTab(*Tabs, Step);
+	}
+}
+
+bool UAcGamepadCursorDomain::IsAwaitingPlace(const FAcGamepadFocus& Focus) const
+{
+	return Focus.IsOn() ? Focus.IsArriving()
+		: FollowsWindowUntil == TNumericLimits<double>::Max() && FPlatformTime::Seconds() < ShowsCursorFrom;
+}
+
+void UAcGamepadCursorDomain::FollowPane(TConstArrayView<UAcHudPanel*> Stack)
+{
+	const FAcGamepadFocus& Focus = Subsystem->GetInputSource()->GetGamepadFocus();
+	UAcHudPanel* const* Found = Focus.IsOn() ? Stack.FindByPredicate(
+		[&Focus](const UAcHudPanel* Panel) { return Panel == Focus.GetMarkedWindow(); }) : nullptr;
+	UAcHudPanel* const Window = Found ? *Found : nullptr;
+	const int32 NewPane = Window ? Focus.GetMarkedPane() : INDEX_NONE;
+	if (PaneWindow.Get() == Window && Pane == NewPane)
+	{
+		return;
+	}
+	if (UAcHudPanel* Left = PaneWindow.Get(); Left && Left != Window)
+	{
+		Left->SetGamepadPane(INDEX_NONE);
+	}
+	PaneWindow = Window;
+	Pane = NewPane;
+	if (Window)
+	{
+		Window->SetGamepadPane(Pane);
+	}
+}
+
+void UAcGamepadCursorDomain::DescribeCursorButtons(const UAcHudPanel* Window, TArray<FAcGamepadHint>& Out) const
+{
+	const UAcBridgeInput& Input = *Subsystem->GetInputSource();
+	Out.Add({EKeys::Gamepad_FaceButton_Bottom, LOCTEXT("Select", "Select")});
+	Out.Add({EKeys::Gamepad_FaceButton_Left, LOCTEXT("Options", "Options")});
+	Out.Add({EKeys::Gamepad_FaceButton_Top, LOCTEXT("Use", "Use")});
+	Out.Add({EKeys::Gamepad_Right2D, LOCTEXT("Scroll", "Scroll")});
+	if (FindTabs(Window))
+	{
+		Out.Add({EKeys::Gamepad_LeftShoulder, LOCTEXT("Tab", "Tab"), EKeys::Gamepad_RightShoulder});
+	}
+	const bool bWindows = Input.GetGamepadFocus().HasWindows();
+	if (const FKey Close = Input.FindGamepadKey(TEXT("gamepad.cancel")); Close.IsValid())
+	{
+		Out.Add({Close, LOCTEXT("Close", "Close")});
+	}
+	if (bWindows)
+	{
+		Out.Add({EKeys::Gamepad_LeftThumbstick, LOCTEXT("CursorOff", "Cursor Off")});
+	}
+	Out.Add({EKeys::Gamepad_Special_Left, LOCTEXT("BackToGame", "Back to Game")});
+}
+
+void UAcGamepadCursorDomain::Show(TConstArrayView<UAcHudPanel*> Stack, float DeltaSeconds)
+{
+	const UAcBridgeInput& Input = *Subsystem->GetInputSource();
+	const FAcGamepadCursor& Cursor = Input.GetGamepadCursor();
+	const FAcGamepadFocus& Focus = Input.GetGamepadFocus();
+	SAcGamepadCursor::FState State;
+	if (Input.GetGamepadWheel().IsOpen())
+	{
+		Overlay->Show(State, DeltaSeconds);
+		return;
+	}
+	if (IsAwaitingPlace(Focus))
+	{
+		// The line that was there spoke of another window; a menu's or a question's is known before its place is.
+		if (Focus.IsInLayer())
+		{
+			Focus.DescribeButtons(FindScene(*Subsystem->GetWorld()), State.Hints);
+		}
+	}
+	else if (Focus.IsOn())
+	{
+		const FAcGamepadFocus::FScene Scene = FindScene(*Subsystem->GetWorld());
+		if (const TOptional<FAcGamepadRing> Ring = Focus.FindRing(Scene))
+		{
+			State.Ring = Ring->At;
+			State.bRingOnPlace = Ring->bOnPlace;
+			State.bRingOnPlayer = Ring->bOnPlayer;
+			State.RingName = Ring->Name;
+		}
+		else
+		{
+			State.Mark = Focus.GetMark();
+			State.MarkRoom = Focus.FindMarkRoom(Scene, SAcGamepadCursor::MarkReach * Overlay->GetTickSpaceGeometry().Scale);
+		}
+		State.MarkOn = Focus.GetMarkedWidget();
+		State.CarriedFrom = Focus.GetCarriedFrom(Scene);
+		State.bPressed = Focus.IsPressed();
+		State.bCarrying = Focus.IsCarrying();
+		State.MainHeld = Focus.GetMainHeld();
+		Focus.DescribeButtons(Scene, State.Hints);
+	}
+	else
+	{
+		State.Cursor = Cursor.GetPosition();
+		State.bPressed = Cursor.IsPressed();
+		DescribeCursorButtons(FindWindow(Stack, Cursor.GetPosition()), State.Hints);
+	}
+	const FKey Wheel = Input.FindGamepadKey(TEXT("gamepad.windows"));
+	if (Wheel.IsValid() && !State.Hints.IsEmpty())
+	{
+		State.Hints.Add({Wheel, LOCTEXT("Wheel", "Hold: Windows")});
+	}
+	if (AcOnScreenKeyboard::IsOpen() || Input.GetGamepadCrosses().IsAsking() ||
+		Input.GetGamepadCrosses().GetSet() != EAcGamepadCrossSet::None)
+	{
+		State.Hints.Reset();
+	}
+	const FVector2D View(Overlay->GetTickSpaceGeometry().GetLocalSize());
+	if (View.GetMin() > 1.0)
+	{
+		const FAcUiHudZoneOptions Options = UAcUiWindowManager::FindHudZoneOptions(Subsystem->GetWorld());
+		State.Foot = UAcGamepadCrossWidget::FindFoot(ActionBar ? ActionBar->GetActionBarWidget() : nullptr, View, Options);
+		// A long line would run into the chat or the menu bar beside it.
+		constexpr double Gap = 8.0;
+		const double Center = View.X * 0.5 + State.Foot.X;
+		State.Free = FVector2D(Gap, View.X - Gap);
+		for (const FName Beside : {FName(TEXT("Chat")), FName(TEXT("MenuBar"))})
+		{
+			FBox2D Rect(ForceInit);
+			if (!AcUiHudZones::FindReservedRect(Beside, View, Rect, Options) || View.Y - State.Foot.Y <= Rect.Min.Y)
+			{
+				continue;
+			}
+			if (Rect.Max.X < Center)
+			{
+				State.Free.X = FMath::Max(State.Free.X, Rect.Max.X + Gap);
+			}
+			else if (Rect.Min.X > Center)
+			{
+				State.Free.Y = FMath::Min(State.Free.Y, Rect.Min.X - Gap);
+			}
+		}
+	}
+	Overlay->Show(State, DeltaSeconds);
+}
+
+void UAcGamepadCursorDomain::Hide()
+{
+	RemoveOverlay();
+	bWasOn = false;
+	FollowsWindowUntil = 0.0;
+}
+
+void UAcGamepadCursorDomain::RemoveOverlay()
+{
+	if (Overlay)
+	{
+		if (UGameViewportClient* Viewport = OverlayViewport.Get())
+		{
+			Viewport->RemoveViewportWidgetContent(Overlay.ToSharedRef());
+		}
+	}
+	Overlay.Reset();
+	OverlayViewport.Reset();
+}
+
+void UAcGamepadCursorDomain::Close()
+{
+	if (UAcBridgeInput* Input = Subsystem ? Subsystem->GetInputSource() : nullptr)
+	{
+		Input->GetGamepadCursor().Follow(false, false, {});
+		Input->GetGamepadCursor().Dismiss();
+		Input->GetGamepadFocus().Ask(nullptr, false, 0.0f);
+		Input->GetGamepadFocus().Follow(Input->GetGamepadCursor(), {}, false);
+		FollowPane({});
+		UAcTooltipWidget::SetGamepadView({});
+		Input->SetMouseHiddenForGamepad(false);
+	}
+	Hide();
+	bCameForQuestion = false;
+	TopWindow = nullptr;
+}
+
+#undef LOCTEXT_NAMESPACE

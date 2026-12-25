@@ -203,29 +203,91 @@ EAcNativeGameplayResult FAcNativeSessionWorker::RequestSelectionKey(uint32 Retai
 	return GameplayCommands.Enqueue(FAcNativeSelectionKeyCommand{RetailAction});
 }
 
+EAcNativeGameplayResult FAcNativeSessionWorker::RequestFocusAction(EAcNativeFocusAction Action)
+{
+	FScopeLock Lock(&UpdateMutex);
+	if (bCloseRequested.load() || Update.Phase != EAcNativeSessionPhase::InWorld)
+	{
+		return EAcNativeGameplayResult::Unavailable;
+	}
+	return GameplayCommands.Enqueue(Action);
+}
+
+// Transport thread, under UpdateMutex.
+AcCore::FSelectionKeyContext FAcNativeSessionWorker::MakeSelectionContextLocked() const
+{
+	AcCore::FSelectionKeyContext Context;
+	Context.Player = PlayerMovement.GetSnapshot().Position;
+	if (!Context.Player.CellId)
+	{
+		if (const auto PlayerObject = WorldState.GetObjects().find(PlayerId); PlayerObject != WorldState.GetObjects().end())
+		{
+			Context.Player = PlayerObject->second.Description.Physics.Position;
+		}
+	}
+	Context.Selection = SelectedObjectId;
+	Context.PreviousSelection = PreviousSelectedObjectId;
+	Context.IsCorpseOpened = [this](uint32 ObjectId)
+	{
+		return ExternalContainer.HasCorpseBeenOpened(ObjectId);
+	};
+	return Context;
+}
+
+void FAcNativeSessionWorker::ApplyFocusAction(EAcNativeFocusAction Action, double Now)
+{
+	uint32 UseId = 0;
+	{
+		FScopeLock Lock(&UpdateMutex);
+		AcCore::FSelectionKeyContext Context = MakeSelectionContextLocked();
+		std::optional<uint32> Target;
+		if (Action == EAcNativeFocusAction::Use)
+		{
+			if (IsInventoryBusyLocked())
+			{
+				return;
+			}
+			Target = AcCore::FindUseTarget(WorldState, Context, [this](uint32 ObjectId)
+			{
+				return AcCore::PlanInventoryAction(WorldState, {AcCore::EInventoryIntent::Use, ObjectId},
+					ExternalContainer.GetOpenId(), &Salvage).Refusal == AcCore::EInventoryRefusal::None;
+			});
+		}
+		else
+		{
+			const bool bNext = Action == EAcNativeFocusAction::NextTarget || Action == EAcNativeFocusAction::NextLockTarget;
+			if (Action == EAcNativeFocusAction::NextLockTarget || Action == EAcNativeFocusAction::PreviousLockTarget)
+			{
+				Context.Reach = AcNativeLockOnReachMeters;
+			}
+			Target = AcCore::FindStanceTarget(WorldState, Action == EAcNativeFocusAction::NearestTarget
+				? AcCore::ETargetStep::Nearest : bNext ? AcCore::ETargetStep::Next : AcCore::ETargetStep::Previous, Context);
+		}
+		if (!Target || !FindSelectionDescriptionLocked(*Target))
+		{
+			return;
+		}
+		ChangeSelectionLocked(*Target);
+		if (Action == EAcNativeFocusAction::Use)
+		{
+			HoldInventoryLocked();
+			UseId = *Target;
+		}
+	}
+	if (UseId)
+	{
+		SendInventory(FAcNativeInventoryCommand{AcCore::FInventoryIntent{AcCore::EInventoryIntent::Use, UseId}, 0}, Now);
+	}
+}
+
 // Transport thread: the world and the player's movement are this thread's; the selection is UpdateMutex's.
 void FAcNativeSessionWorker::ApplySelectionKey(uint32 RetailAction, double Now)
 {
 	const AcCore::ESelectionKey Key = static_cast<AcCore::ESelectionKey>(RetailAction);
 	uint32 UseCorpseId = 0;
 	{
-		AcCore::FSelectionKeyContext Context;
-		Context.Player = PlayerMovement.GetSnapshot().Position;
 		FScopeLock Lock(&UpdateMutex);
-		if (!Context.Player.CellId)
-		{
-			if (const auto PlayerObject = WorldState.GetObjects().find(PlayerId);
-				PlayerObject != WorldState.GetObjects().end())
-			{
-				Context.Player = PlayerObject->second.Description.Physics.Position;
-			}
-		}
-		Context.Selection = SelectedObjectId;
-		Context.PreviousSelection = PreviousSelectedObjectId;
-		Context.IsCorpseOpened = [this](uint32 ObjectId)
-		{
-			return ExternalContainer.HasCorpseBeenOpened(ObjectId);
-		};
+		const AcCore::FSelectionKeyContext Context = MakeSelectionContextLocked();
 		if (const std::optional<uint32> Target = AcCore::FindSelectionKeyTarget(WorldState, Key, Context))
 		{
 			ChangeSelectionLocked(*Target && FindSelectionDescriptionLocked(*Target) ? *Target : 0u);

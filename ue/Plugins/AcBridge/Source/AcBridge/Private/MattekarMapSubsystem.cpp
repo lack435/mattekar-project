@@ -253,6 +253,22 @@ void UMattekarMapSubsystem::QueryPoiFeatures(int32 Level, const FBox2D& Bounds,
 	}
 }
 
+/** A symbol's drawn size, normalized. */
+static double FindSymbolSize(int32 Level, bool bGroup, double PixelNormalized)
+{
+	return AcMapInteraction::EffectivePoiPixelSize(Level, bGroup) * AcMapInteraction::PoiArtScale * PixelNormalized;
+}
+
+FVector2D UMattekarMapSubsystem::FindPoiSymbol(const FMattekarMapPoiFeature& Feature, int32 Level, double GridStrength,
+	double PixelNormalized)
+{
+	const bool bGroup = Feature.Count > 1;
+	const double Lift = AcMapAtlas::SymbolLift(bGroup ? FString(TEXT("group")) : Feature.IconKey) *
+		FindSymbolSize(Level, bGroup, PixelNormalized);
+	// North is up in normalized space, so the drawn head is at a larger Y.
+	return Feature.Normalized + Feature.GridOffset * GridStrength + FVector2D(0.0, Lift);
+}
+
 bool UMattekarMapSubsystem::FindPoiFeatureAt(int32 Level, FVector2D Normalized,
 	double RadiusNormalized, double GridStrength, double PixelNormalized, FMattekarMapPoiFeature& OutFeature) const
 {
@@ -262,14 +278,9 @@ bool UMattekarMapSubsystem::FindPoiFeatureAt(int32 Level, FVector2D Normalized,
 	const FMattekarMapPoiFeature* Best = nullptr;
 	double BestDistanceSquared = RadiusNormalized * RadiusNormalized;
 	TArray<FMattekarMapPoiFeature> Candidates;
-	// A symbol's drawn size here, normalized: how far a pin's head stands above its spot.
-	const auto ArtSize = [Level, PixelNormalized](bool bGroup)
-	{
-		return AcMapInteraction::EffectivePoiPixelSize(Level, bGroup) * AcMapInteraction::PoiArtScale * PixelNormalized;
-	};
 	// Building the level first sizes its grid's reach, which widens the query to a symbol drawn away from its place.
 	EnsurePoiFeatures(Level);
-	const FVector2D Reach(RadiusNormalized + LargestGridOffsetByLevel[Level] * GridStrength + ArtSize(true));
+	const FVector2D Reach(RadiusNormalized + LargestGridOffsetByLevel[Level] * GridStrength + FindSymbolSize(Level, true, PixelNormalized));
 	QueryPoiFeatures(Level, FBox2D(Normalized - Reach, Normalized + Reach), Candidates);
 	for (const FMattekarMapPoiFeature& Feature : Candidates)
 	{
@@ -278,11 +289,7 @@ bool UMattekarMapSubsystem::FindPoiFeatureAt(int32 Level, FVector2D Normalized,
 		{
 			continue;
 		}
-		const bool bGroup = Feature.Count > 1;
-		const double Lift = AcMapAtlas::SymbolLift(bGroup ? FString(TEXT("group")) : Feature.IconKey) * ArtSize(bGroup);
-		// North is up in normalized space, so the drawn head is at a larger Y.
-		const FVector2D DrawnAt = Feature.Normalized + Feature.GridOffset * GridStrength + FVector2D(0.0, Lift);
-		const double DistanceSquared = FVector2D::DistSquared(DrawnAt, Normalized);
+		const double DistanceSquared = FVector2D::DistSquared(FindPoiSymbol(Feature, Level, GridStrength, PixelNormalized), Normalized);
 		if (DistanceSquared <= BestDistanceSquared)
 		{
 			Best = &Feature;
@@ -666,6 +673,23 @@ static FString ShortenMapMarkerNote(const FString& Note)
 		Text += TEXT("...");
 	}
 	return Text;
+}
+
+FString UMattekarMapSubsystem::GetHoveredPoiName() const
+{
+	if (const FAcMapMarkerRecord* Marker = MarkerStore.Find(HoveredPoiId))
+	{
+		return Marker->Name;
+	}
+	if (!Model || HoveredPoiId.IsEmpty())
+	{
+		return FString();
+	}
+	const int32 PoiLevel = AcMapInteraction::TileLevelForZoom(Model->GetZoomLevel());
+	EnsurePoiFeatures(PoiLevel);
+	const FMattekarMapPoiFeature* Feature = PoiFeaturesByLevel[PoiLevel].FindByPredicate(
+		[this](const FMattekarMapPoiFeature& Value) { return Value.Id == HoveredPoiId; });
+	return Feature ? Feature->Name : FString();
 }
 
 FString UMattekarMapSubsystem::GetPoiDetails() const

@@ -13,7 +13,7 @@ from canvas_pavilion_material import add_cloth_motion
 from material_graph_edit import interpolated, mesh_position, quiet
 from precision_field import add_world_origin_cm
 
-# UAcWallMountClearanceComponent::WallSideData: which way along its own Y a cloth faces its room.
+# AcPrimitiveDataSlots::WallSide: which way along its own Y a cloth faces its room.
 WALL_SIDE_DATA = 12
 FARTHEST_CM = 135.
 WIND = 'SourceArt/Mattekar/Rendition/Holtburg/CanvasPavilion/pavilion-wind.hlsl'

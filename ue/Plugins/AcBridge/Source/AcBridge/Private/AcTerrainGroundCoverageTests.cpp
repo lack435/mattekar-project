@@ -1,4 +1,6 @@
+#include "AcRaisedFloors.h"
 #include "AcTerrainGroundCoverage.h"
+#include "AcWorldStreamerTypes.h"
 #include "Algo/Reverse.h"
 #include "Misc/AutomationTest.h"
 
@@ -127,6 +129,72 @@ bool FAcTerrainGroundCoverageTest::RunTest(const FString&)
 	TestFalse(TEXT("an edge tuft that reaches the north neighbour's floor fails"),
 		Edge.CoversDisc(9500, BlockCm - 20, 70));
 	TestFalse(TEXT("a root on a neighbour's floor fails"), Edge.CoversDisc(BlockCm + 500, 9500, 0));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcRaisedFloorsTest,
+	"AcBridge.Terrain.RaisedFloors", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcRaisedFloorsTest::RunTest(const FString&)
+{
+	// A 10 x 4 m room at (20, 20) m, turned a quarter so that it runs north: x 16..20, y 20..30.
+	constexpr uint32 Block = 0x31D6;
+	const auto Room = [](double FloorM)
+	{
+		FAcEnvCell Cell;
+		Cell.AcPos = FVector(20, 20, FloorM);
+		Cell.AcRot = FQuat(FVector::UpVector, UE_DOUBLE_HALF_PI);
+		FAcEnvCellPatch& Floor = Cell.Patches.AddDefaulted_GetRef();
+		Floor.Outline = {FVector2D(0, 0), FVector2D(10, 0), FVector2D(10, 4), FVector2D(0, 4)};
+		FAcEnvCellPatch& Ceiling = Cell.Patches.AddDefaulted_GetRef();
+		Ceiling.Normal = FVector::DownVector;
+		Ceiling.Distance = -0.05f;
+		Ceiling.Outline = Floor.Outline;
+		return Cell;
+	};
+	const auto Floors = [](const FAcEnvCell& Cell, double RisePerMetre = 0)
+	{
+		AcRaisedFloors::FHeights Heights;
+		for (int32 X = 0; X < 9; ++X)
+		{
+			for (int32 Y = 0; Y < 9; ++Y)
+			{
+				Heights[X * 9 + Y] = static_cast<float>(Y * 2400.0 * RisePerMetre);
+			}
+		}
+		TArray<FAcTerrainGroundCoverage::FPolygon> Result;
+		AcRaisedFloors::Append(Block, Heights, Cell, Result);
+		return Result;
+	};
+	const auto AreaM2 = [](const TArray<FAcTerrainGroundCoverage::FPolygon>& Polygons)
+	{
+		double Area = 0;
+		for (const FAcTerrainGroundCoverage::FPolygon& Polygon : Polygons)
+		{
+			Area += FMath::Abs(FAcTerrainGroundCoverage::SignedArea(Polygon)) / 10000.0;
+		}
+		return Area;
+	};
+	const TArray<FAcTerrainGroundCoverage::FPolygon> Low = Floors(Room(0.1));
+	TestNearlyEqual(TEXT("a floor 10 cm up counts whole, its ceiling not at all"), AreaM2(Low), 40.0, 0.01);
+	TestTrue(TEXT("a floor above the grass does not count"), Floors(Room(1)).IsEmpty());
+	TestTrue(TEXT("a floor below the ground does not count"), Floors(Room(-1)).IsEmpty());
+	// Ground rising 0.1 m per metre north under a floor at 2.7 m: the grass reaches it from y = 19 m and
+	// the ground passes above it at y = 27 m.
+	TestNearlyEqual(TEXT("a floor over a slope counts where it is low"), AreaM2(Floors(Room(2.7), 0.1)), 28.0, 0.05);
+	FAcEnvCell Passage = Room(0.1);
+	FAcEnvCellPortal& Opening = Passage.Portals.AddDefaulted_GetRef();
+	Opening.OtherCell = 0xFFFF;
+	Opening.bHasBounds = true;
+	Opening.Max = FVector(10, 4, 0);
+	TestTrue(TEXT("an opening onto the landscape is no floor"), Floors(Passage).IsEmpty());
+
+	const FAcTerrainGroundCoverage Ground(FAcTerrainGroundCoverage::WholeBlock(), Low);
+	TestFalse(TEXT("a root under the floor fails"), Ground.Contains(1800, 2500));
+	TestTrue(TEXT("a root beside it stays"), Ground.Contains(1500, 2500));
+	TestFalse(TEXT("a tuft that reaches under the floor fails"), Ground.CoversDiscOnBlock(1560, 2500, 50));
+	TestTrue(TEXT("one that stops short stays"), Ground.CoversDiscOnBlock(1560, 2500, 30));
+	TestTrue(TEXT("a land cell without the floor is whole"), Ground.CoversDiscOnBlock(9000, 9000, 140));
 	return true;
 }
 #endif

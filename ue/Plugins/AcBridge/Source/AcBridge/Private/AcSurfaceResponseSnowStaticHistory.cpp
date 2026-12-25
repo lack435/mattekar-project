@@ -104,8 +104,13 @@ void UAcSurfaceResponseDomain::UpdateStaticSnowHistory()
 			if (StaticSnowHistory.Num() >= MaxStaticRecords) { continue; }
 			FAcStaticSnowHistory NewRecord;
 			NewRecord.DepthM = SampleDrawnTerrainSnowDepth(
-				Placement.LandblockWord, Placement.AcLocalOrigin) *
-				Placement.OrientationRetention * Placement.ResponseRetention;
+				Placement.LandblockWord, Placement.AcLocalOrigin);
+			if (Placement.ShoreSite)
+			{
+				NewRecord.DepthM = FMath::Max(NewRecord.DepthM, SampleDrawnTerrainSnowDepth(
+					Placement.ShoreSite->LandblockWord, Placement.ShoreSite->AcLocalOrigin));
+			}
+			NewRecord.DepthM *= Placement.OrientationRetention * Placement.ResponseRetention;
 			NewRecord.TotalIntegral = TerrainSnowTotalIntegral;
 			NewRecord.FallIntegral = TerrainSnowFallIntegral;
 			NewRecord.DryIntegral = TerrainSnowDryIntegral;
@@ -475,8 +480,14 @@ bool UAcSurfaceResponseDomain::IsStaticSpatialPlacementAdmitted(
 float UAcSurfaceResponseDomain::ResolveStaticSnowGate(
 	const FAcStaticSnowPlacementSample& Placement)
 {
-	const float Gate = SampleHistorySnowGate(
+	float Gate = SampleHistorySnowGate(
 		Placement.LandblockWord, Placement.AcLocalOrigin);
+	if (Placement.ShoreSite)
+	{
+		// Water takes no snow, but a deck above it does (#9285).
+		Gate = FMath::Max(Gate, SampleHistorySnowGate(
+			Placement.ShoreSite->LandblockWord, Placement.ShoreSite->AcLocalOrigin));
+	}
 	return AcSurfaceMath::Clamp01(Gate * Placement.OrientationRetention *
 		Placement.ResponseRetention);
 }

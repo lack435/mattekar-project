@@ -48,7 +48,9 @@ def terrain_variants(scene):
         exposed = editing.create_material_expression(terrain, u.MaterialExpressionMultiply)
         wire(weight, "", exposed, "A")
         wire(bare, "", exposed, "B")
-        blend(root, "False", color, exposed)
+        # The Off tier's colour enters below the shore foam (#9490).
+        foam = season["_source"](terrain, root, "False")[0]
+        blend(season["_source"](terrain, foam, "BaseCol")[0], "False", color, exposed)
         blend(weather, "BaseColor", color, exposed)
         tangent = editing.create_material_expression(terrain, u.MaterialExpressionTransform)
         tangent.set_editor_property("transform_source_type",

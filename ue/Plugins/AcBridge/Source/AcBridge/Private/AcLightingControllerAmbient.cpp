@@ -85,6 +85,19 @@ static TAutoConsoleVariable<float> CVarCharacterWorldAmbientScale(
 	TEXT("Share of the traced ambient characters, creatures and corpses (and what they wield or wear)\n")
 	TEXT("take outside dungeons under Remastered world art. 0.35 default; 1 = as native geometry; 0 removes it."));
 
+static float AmbientShare(const TAutoConsoleVariable<float>& Variable, float Fallback)
+{
+	const float Value = Variable.GetValueOnGameThread();
+	return FMath::IsFinite(Value) && Value >= 0.0f ? Value : Fallback;
+}
+
+float AcDungeonAmbientChannels::GetOutdoorArchitectureShare()
+{
+	const float Day = AmbientShare(CVarRemasteredWorldAmbientScale, 1.0f);
+	return FMath::Lerp(Day, AmbientShare(CVarRemasteredWorldAmbientScaleNight, Day),
+		FMath::Clamp(UAcLightingController::GetNightBlend(), 0.0f, 1.0f));
+}
+
 // A scale on the dungeon's ambient, held constant on screen across the day/night exposure ramp.
 static float ScreenConstantScale(float Setting, float Fallback, float EffectiveExposureEV)
 {
@@ -164,19 +177,13 @@ void UAcLightingController::UpdateWorldIndirectScale(FSceneInterface& Scene, boo
 	FPerChannelIndirectScale Scale;
 	if (bWorld)
 	{
-		const auto Setting = [](const TAutoConsoleVariable<float>& Variable, float Fallback)
-		{
-			const float Value = Variable.GetValueOnGameThread();
-			return FMath::IsFinite(Value) && Value >= 0.0f ? Value : Fallback;
-		};
 		const float Night = FMath::Clamp(GetNightBlend(), 0.0f, 1.0f);
-		const float ArchitectureDay = Setting(CVarRemasteredWorldAmbientScale, 1.0f);
-		const float PropDay = Setting(CVarRemasteredPropWorldAmbientScale, ArchitectureDay);
-		const float ArchitectureScale = FMath::Lerp(ArchitectureDay,
-			Setting(CVarRemasteredWorldAmbientScaleNight, ArchitectureDay), Night);
+		const float PropDay = AmbientShare(CVarRemasteredPropWorldAmbientScale,
+			AmbientShare(CVarRemasteredWorldAmbientScale, 1.0f));
+		const float ArchitectureScale = AcDungeonAmbientChannels::GetOutdoorArchitectureShare();
 		const float PropScale = FMath::Lerp(PropDay,
-			Setting(CVarRemasteredPropWorldAmbientScaleNight, PropDay), Night);
-		const float OccupantScale = Setting(CVarCharacterWorldAmbientScale, 1.0f);
+			AmbientShare(CVarRemasteredPropWorldAmbientScaleNight, PropDay), Night);
+		const float OccupantScale = AmbientShare(CVarCharacterWorldAmbientScale, 1.0f);
 		for (uint32 Channels = 0; Channels < AcDungeonAmbientChannels::NumChannelSets; ++Channels)
 		{
 			switch (AcDungeonAmbientChannels::ReceiverFor(Channels))

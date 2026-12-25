@@ -37,6 +37,9 @@ bool FAcPortalLogoutLifecycleTest::RunTest(const FString&)
 	Gate->ConfirmWorldExit(101.1);
 	TestEqual(TEXT("world teardown preserves an opening already in progress"),
 		Gate->WorldExitPortalStartSeconds, 101.0);
+	Gate->ConfirmWorldExit(101.3);
+	TestEqual(TEXT("confirmed on every tick, the wait for the character counts from the first"),
+		Gate->RosterWaitStartSeconds, 101.1);
 	TestFalse(TEXT("loss of native warp cannot shorten the portal opening"),
 		Gate->AdvanceWorldExitVisual(nullptr, 101.5));
 	TestTrue(TEXT("roster waits while the portal opens"), Gate->IsPreWorldPresentationPending());

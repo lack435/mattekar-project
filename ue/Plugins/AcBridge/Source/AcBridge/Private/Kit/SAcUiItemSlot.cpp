@@ -223,6 +223,22 @@ void SAcUiItemSlot::Construct(const SButton::FArguments& InArgs, FPointerEventHa
 	SButton::Construct(InArgs);
 }
 
+void SAcUiItemSlot::SetOwner(UAcUiItemSlot* InOwner)
+{
+	Owner = InOwner;
+}
+
+const UAcUiItemSlot* SAcUiItemSlot::GetOwner() const
+{
+	return Owner.Get();
+}
+
+const SAcUiItemSlot* SAcUiItemSlot::Cast(const SWidget& Widget)
+{
+	static const FName Type(TEXT("SAcUiItemSlot"));
+	return Widget.GetType() == Type ? static_cast<const SAcUiItemSlot*>(&Widget) : nullptr;
+}
+
 void SAcUiItemSlot::SetPaint(const FAcUiItemSlotSlatePaint& InPaint, SWidget* RepaintTarget)
 {
 	Paint = InPaint;

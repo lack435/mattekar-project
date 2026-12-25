@@ -89,6 +89,10 @@ void FAcNativeSessionWorker::PumpGameplay(double Now)
 	{
 		ApplySelectionKey(SelectionKey->RetailAction, Now);
 	}
+	else if (const EAcNativeFocusAction* Focus = std::get_if<EAcNativeFocusAction>(&Command))
+	{
+		ApplyFocusAction(*Focus, Now);
+	}
 	else if (const FAcNativeAnimationEmoteCommand* Emote = std::get_if<FAcNativeAnimationEmoteCommand>(&Command))
 	{
 		ApplyAnimationEmote(Emote->Command, Now);

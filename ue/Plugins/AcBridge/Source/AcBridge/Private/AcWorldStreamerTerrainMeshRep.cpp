@@ -18,6 +18,7 @@
 #include "AcMeshTextureDensity.h"
 #include "AcRuntimeContentArchive.h"
 #include "AcRuntimeStaticMesh.h"
+#include "AcTerrainMeshRepQueue.h"
 
 #include "AcWorldStreamer.h"
 #include "AcWorldStreamerState.h"
@@ -238,11 +239,98 @@ namespace AcTerrainMeshRep
 		}
 	}
 
+	void AppendSeaCarves(TConstArrayView<uint8> Types, TConstArrayView<float> HeightsCm, int32 VertexDim, float CellCm,
+		TArray<FTerrainCarveCell>& OutCells)
+	{
+		// Below the deepest trough (AcWaterDomainInternal.h's open-water recipe), and above the slab's own floor.
+		constexpr float DepthCm = 250.0f;
+		// A box's own faces read as surface, so it reaches well past the water's top and the block's edge.
+		constexpr float OverreachCm = 1000.0f;
+		const int32 Side = VertexDim - 1;
+		if (Side <= 0 || Types.Num() != VertexDim * VertexDim || HeightsCm.Num() != Types.Num())
+		{
+			return;
+		}
+		// A cell's sheet height, or NotSea.
+		constexpr float NotSea = TNumericLimits<float>::Max();
+		TArray<float> Level;
+		Level.Init(NotSea, Side * Side);
+		for (int32 X = 0; X < Side; ++X)
+		{
+			for (int32 Y = 0; Y < Side; ++Y)
+			{
+				const int32 Corners[4] = {X * VertexDim + Y, X * VertexDim + Y + 1,
+					(X + 1) * VertexDim + Y, (X + 1) * VertexDim + Y + 1};
+				bool bOpenSea = true;
+				for (const int32 Corner : Corners)
+				{
+					bOpenSea &= Types[Corner] >= 0x12 && Types[Corner] <= 0x14 &&
+						HeightsCm[Corner] == HeightsCm[Corners[0]];
+				}
+				if (bOpenSea)
+				{
+					Level[X * Side + Y] = HeightsCm[Corners[0]];
+				}
+			}
+		}
+		auto IsLevelRow = [&Level, Side](int32 X, int32 MinY, int32 MaxY, float Height)
+		{
+			for (int32 Y = MinY; Y <= MaxY; ++Y)
+			{
+				if (X < 0 || X >= Side || Level[X * Side + Y] != Height) { return false; }
+			}
+			return true;
+		};
+		auto IsLevelColumn = [&Level, Side](int32 Y, int32 MinX, int32 MaxX, float Height)
+		{
+			for (int32 X = MinX; X <= MaxX; ++X)
+			{
+				if (Y < 0 || Y >= Side || Level[X * Side + Y] != Height) { return false; }
+			}
+			return true;
+		};
+		// Every rectangle of sea that cannot grow. They overlap, where boxes that only touch would leave a wall.
+		for (int32 MinX = 0; MinX < Side; ++MinX)
+		{
+			for (int32 MinY = 0; MinY < Side; ++MinY)
+			{
+				const float Height = Level[MinX * Side + MinY];
+				if (Height == NotSea) { continue; }
+				for (int32 MaxY = MinY; MaxY < Side && IsLevelRow(MinX, MinY, MaxY, Height); ++MaxY)
+				{
+					if (IsLevelRow(MinX - 1, MinY, MaxY, Height)) { continue; }
+					int32 MaxX = MinX;
+					while (IsLevelRow(MaxX + 1, MinY, MaxY, Height)) { ++MaxX; }
+					if (IsLevelColumn(MinY - 1, MinX, MaxX, Height) || IsLevelColumn(MaxY + 1, MinX, MaxX, Height))
+					{
+						continue;
+					}
+					// The mesh's Y runs south from the block's origin, the grid's north.
+					FTerrainCarveCell& Carve = OutCells.AddDefaulted_GetRef();
+					Carve.Bounds = FBox3f(
+						FVector3f(MinX * CellCm - (MinX == 0 ? OverreachCm : 0.0f),
+							-(MaxY + 1) * CellCm - (MaxY + 1 == Side ? OverreachCm : 0.0f), Height - DepthCm),
+						FVector3f((MaxX + 1) * CellCm + (MaxX + 1 == Side ? OverreachCm : 0.0f),
+							-MinY * CellCm + (MinY == 0 ? OverreachCm : 0.0f), Height + OverreachCm));
+				}
+			}
+		}
+	}
+
 	void ResolveCarveBoxes(const FAcRuntimeContentArchive* Archive, TConstArrayView<FTerrainCarveCell> Cells,
 		TArray<MattekarMeshRepresentation::FCarveBox>& OutBoxes)
 	{
 		OutBoxes.Reset();
-		if (!Archive || Cells.IsEmpty())
+		for (const FTerrainCarveCell& Cell : Cells)
+		{
+			if (Cell.Bounds.IsValid)
+			{
+				MattekarMeshRepresentation::FCarveBox& Box = OutBoxes.AddDefaulted_GetRef();
+				Box.Center = Cell.Bounds.GetCenter();
+				Box.HalfExtent = Cell.Bounds.GetExtent();
+			}
+		}
+		if (!Archive || OutBoxes.Num() == Cells.Num())
 		{
 			return;
 		}
@@ -262,6 +350,10 @@ namespace AcTerrainMeshRep
 		}
 		for (const FTerrainCarveCell& Cell : Cells)
 		{
+			if (Cell.Bounds.IsValid)
+			{
+				continue; // open sea, added above
+			}
 			FBox3f Bounds(ForceInit);
 			bool bKnown = false;
 			{
@@ -325,13 +417,14 @@ namespace AcTerrainMeshRep
 		Geometry.bGenerateAsIfTwoSided = true;
 		// A two-sided build emits one full-extent box card per direction, so the heightsheet
 		// would also carry a card facing straight DOWN: 512 texels of surface cache per block
-		// (a sixth of the block's atlas cost) that no Lumen ray ever samples, because the
-		// closed-slab distance field below keeps every ray origin above the sheet. Drop it
-		// (issue #1177). The four side cards stay: they only cover surfels that actually face
-		// sideways, so a flat block gets none and a caldera wall keeps its cliff coverage.
+		// (a sixth of the block's atlas cost) that no Lumen ray needs: the closed-slab distance
+		// field below keeps rays off the sheet's underside, and where the field is carved open, under
+		// the sea (#9489) or for a basement, it has no surface at the sheet to stop a ray. Drop the card (issue #1177).
+		// The four side cards stay: they only cover surfels that actually face sideways, so a flat
+		// block gets none and a caldera wall keeps its cliff coverage.
 		Geometry.CardDirectionMask = static_cast<uint8>(
 			MattekarMeshRepresentation::CardDirectionsAll & ~MattekarMeshRepresentation::CardDirectionNegZ);
-		// The landblock's EnvCells, open space inside the closed slab (#4021). Only the field
+		// Open space inside the closed slab: the landblock's EnvCells (#4021) and its sea (#9489). Only the field
 		// reads them; they enter the shared key, so a carved block regenerates once.
 		Geometry.CarveBoxes = CarveBoxes;
 
@@ -654,7 +747,7 @@ void UAcWorldStreamer::KickTerrainMeshRepresentation(uint32 LandblockWord,
 		MattekarMeshRepresentation::IsRuntimeDistanceFieldGenerationEnabled();
 	const bool bWantCards = MattekarMeshRepresentation::IsRuntimeLumenCardGenerationEnabled();
 	if ((!bWantDistanceField && !bWantCards) || !State().TerrainMeshRepCompleted.IsValid() ||
-		!State().TerrainMeshRepCancellation.IsValid() ||
+		!State().TerrainMeshRepCancellation.IsValid() || !State().TerrainMeshRepWaiting.IsValid() ||
 		Component == nullptr || Mesh == nullptr ||
 		Positions.Num() < 3 || Indices.Num() < 3)
 	{
@@ -673,7 +766,8 @@ void UAcWorldStreamer::KickTerrainMeshRepresentation(uint32 LandblockWord,
 	// that pool is FIFO and shared with the content cache's decode workers, so a cold-cache
 	// login's 225 multi-second terrain builds queued there held every landblock's buildings,
 	// scenery and EnvCells behind a minutes-long backlog while the terrain itself drew at once.
-	State().TerrainMeshRepTasks.Add(AsyncPool(MattekarMeshRepresentation::GetRepresentationBuildPool(),
+	// The task takes the waiting block nearest the player when it starts, not this one (#9500).
+	State().TerrainMeshRepWaiting->Add(LandblockWord,
 		[Queue, Cancellation, LandblockWord, WeakComponent, WeakMesh, bWantDistanceField, bWantCards,
 			DistanceFieldResolutionScale, EnvCellArchive,
 			Positions = MoveTemp(Positions), Indices = MoveTemp(Indices),
@@ -701,7 +795,9 @@ void UAcWorldStreamer::KickTerrainMeshRepresentation(uint32 LandblockWord,
 		Result->bCardsFromDisk = Build.bCardsFromDisk;
 		Result->BuildSeconds = FPlatformTime::Seconds() - StartSeconds;
 		Queue->Enqueue(MoveTemp(Result));
-	}));
+	});
+	State().TerrainMeshRepTasks.Add(AsyncPool(MattekarMeshRepresentation::GetRepresentationBuildPool(),
+		[Waiting = State().TerrainMeshRepWaiting]() { Waiting->RunNearest(); }));
 }
 
 uint64 UAcWorldStreamer::GetTerrainDistanceFieldBulkBytes(const AActor& Actor) const

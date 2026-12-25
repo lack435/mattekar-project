@@ -5,9 +5,11 @@
 #include "AcDungeonFeatures.h"
 #include "AcDungeonFrame.h"
 #include "AcDungeonGeneration.h"
+#include "AcDungeonRecipe.h"
 #include "AcDungeonRecipeFamily.h"
 #include "AcEnvCellPatch.h"
 #include "AcHoltburgPresentationComponent.h"
+#include "AcTestStreamableDelay.h"
 #include "AcWorldStreamerTypes.h"
 #include "Algo/Reverse.h"
 #include "Components/StaticMeshComponent.h"
@@ -15,10 +17,17 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "HAL/PlatformProcess.h"
 #include "Materials/Material.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "ProceduralMeshComponent.h"
+#include "StaticMeshCompiler.h"
+#include "UObject/GCObject.h"
+#include "UObject/GarbageCollection.h"
+#include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectGlobals.h"
 
 static constexpr uint32 Plaster = 0x08000374;
 static constexpr uint32 DungeonSlateSurface = 0x08000373;
@@ -742,6 +751,59 @@ bool FAcDungeonRecipeOperatorsTest::RunTest(const FString&)
 			20 * 6);
 	}
 	TestNull(TEXT("the raised cell's wall is above the origin floor"), PieceLevels(Result, Records[0x01000104], TEXT("courses")));
+	return true;
+}
+
+namespace
+{
+// A collection visits this while it holds the object tables locked: long enough for a task to look something up.
+class FSlowCollection final : public FGCObject
+{
+public:
+	void AddReferencedObjects(FReferenceCollector&) override { FPlatformProcess::Sleep(0.05f); }
+	FString GetReferencerName() const override { return TEXT("FSlowCollection"); }
+};
+}
+
+// #9626: the snapshot task looked the recipe's art up by path, which is fatal while the game thread collects garbage.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcDungeonRecipeSnapshotTest, "AcBridge.Dungeons.Generation.Recipe.SnapshotDuringCollection",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcDungeonRecipeSnapshotTest::RunTest(const FString&)
+{
+	const FNoStreamableDelegateDelay NoDelay;
+	const TStrongObjectPtr<UAcDungeonRecipe> Saved(LoadObject<UAcDungeonRecipe>(nullptr,
+		TEXT("/Game/Mattekar/Rendition/WorldArt/Dungeons/FurnishedChamber/DA_AcademyCorridors.DA_AcademyCorridors")));
+	if (!TestTrue(TEXT("the Academy corridor recipe loads"), Saved.IsValid())) { return false; }
+	TArray<TStrongObjectPtr<UObject>> Art;
+	for (const FSoftObjectPath& Path : Saved->ArtPaths()) { Art.Emplace(Path.TryLoad()); }
+#if WITH_EDITOR
+	FStaticMeshCompilingManager::Get().FinishAllCompilation();
+#endif
+
+	const TSharedRef<AcDungeonGeneration::FBlockSnapshot, ESPMode::ThreadSafe> Block =
+		MakeShared<AcDungeonGeneration::FBlockSnapshot, ESPMode::ThreadSafe>();
+	Block->Word = 0x0100;
+	Block->Cells.Emplace(0x01000101, TileCell(0x00E60001, -5, 5, 0));
+	Block->Index();
+	const FSlowCollection SlowCollection;
+	for (int32 Attempt = 0; Attempt < 3; ++Attempt)
+	{
+		// A copy has looked up none of its art yet.
+		const TStrongObjectPtr<UAcDungeonRecipe> Recipe(DuplicateObject<UAcDungeonRecipe>(Saved.Get(), GetTransientPackage()));
+		FAcDungeonRecipeFamily Family{FSoftObjectPath(Recipe.Get())};
+		bool bSettled = false;
+		// The task starts as a collection begins, and that collection keeps the object tables locked while it runs.
+		const FDelegateHandle Started = FCoreUObjectDelegates::GetGarbageCollectStartedDelegate().AddLambda(
+			[&Family, &bSettled]() { bSettled = Family.HasSettled(); });
+		ON_SCOPE_EXIT { FCoreUObjectDelegates::GetGarbageCollectStartedDelegate().Remove(Started); };
+		for (int32 Frame = 0; Frame < 50 && !bSettled; ++Frame) { CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS); }
+		if (!TestTrue(TEXT("the recipe settles while garbage is collected"), bSettled) ||
+			!TestTrue(TEXT("the recipe's art was read"), static_cast<bool>(Family.MakeJob(Block))))
+		{
+			return false;
+		}
+	}
 	return true;
 }
 

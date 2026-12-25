@@ -218,6 +218,7 @@ public:
 	virtual void Initialize(UAcBridgeSubsystem& Owner) override;
 	virtual void Deinitialize() override;
 	virtual void TickDomain(const FAcFrameContextV2& Ctx, float Dt) override;
+	bool DrawsCharacterScene() const override { return true; }
 	virtual void OnBridgeLost() override;
 	bool IsWorldPresentationDomain() const override { return true; }
 

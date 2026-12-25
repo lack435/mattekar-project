@@ -16,6 +16,7 @@ class UMaterialInstanceDynamic;
 class UAcParticlePrimitive;
 class UInstancedStaticMeshComponent;
 class UAcSetupLightService;
+struct FAcPlacedContentCount;
 namespace AcFire { struct FProfile; struct FPropFireLight; }
 
 /** Global, identity-selected presentation overlay. The source retains all collision. */
@@ -86,8 +87,12 @@ public:
 	static void RefreshShoLanternMounts(UWorld& World);
 	/** The mesh this overlay presents (a composite's part mesh, for a part with a kit of its own: #4467). */
 	const UMeshComponent* GetSource() const { return Source; }
+	/** Adds this prop to OutCount (#9563). */
+	void CountPlaced(FAcPlacedContentCount& OutCount) const;
+	void PostInitProperties() override;
 	void TickComponent(float Dt, ELevelTick Type, FActorComponentTickFunction* Tick) override;
 	void OnComponentDestroyed(bool bDestroyingHierarchy) override;
+	void ApplyWorldOffset(const FVector& InOffset, bool bWorldShift) override;
 
 private:
 	friend class FAcStandingLanternTest;
@@ -231,6 +236,10 @@ private:
 	/** The cooking tripod's kettle is off its straight hang (UpdateHangingKettle). */
 	bool bKettleSwaying = false;
 	bool bLoadAttempted = false;
+	/** Remastered World Art was in effect at the last tick. */
+	bool bArtInEffect = false;
+	/** Why LoadParts leaves this source as it is on purpose; null when it does not. */
+	const TCHAR* KeepsSourceReason = nullptr;
 	FAcPresentationAssetLoad PresentationLoad;
 	bool PrepareAssets();
 	float SupportRetrySeconds = 5.f;
@@ -282,7 +291,12 @@ private:
 	/** The glow a retail street lamp drew round its lantern as a sprite, while its light burns. */
 	void UpdateLampHaze(bool bEnabled);
 	void UpdateShoLantern();
+	/** Mount the lantern where its Sho building's authored wall wants it, from a fresh search for the buildings. */
 	void FitShoLantern();
+	/** The same among Buildings, the bound Sho shells of this world. */
+	void FitShoLantern(TConstArrayView<UStaticMeshComponent*> Buildings);
+	/** The same on a streamed lantern's retry ticks, whose search every lantern shares for the frame. */
+	void RetryShoLantern();
 	void UpdateHangingLantern(bool bEnabled);
 	void UpdateFortFixture(bool bEnabled);
 	void UpdateFlamePillar(bool bEnabled);

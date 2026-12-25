@@ -356,14 +356,14 @@ namespace
 	{
 		FCriticalSection Mutex;
 		// Serializes cold/revalidation LoadShipped calls so concurrent PIE cycles never double-map
-		// or double-pin 808 MB of sample buffers at once.
+		// or double-pin the recordings at once.
 		FCriticalSection LoadMutex;
 		bool bClosed = false;
 		FShippedMusicBankStamp Stamp;
 		TSharedPtr<const FAcMusicSampleBank, ESPMode::ThreadSafe> StrongBank;
 		TWeakPtr<const FAcMusicSampleBank, ESPMode::ThreadSafe> WeakBank;
 		// Previously cached shipped banks that were invalidated or cleared. A replacement load waits
-		// for every retiring bank to expire and finish unmapping before pinning a second 808 MB bank.
+		// for every retiring bank to expire and finish unmapping before pinning a second bank.
 		TArray<TWeakPtr<const FAcMusicSampleBank, ESPMode::ThreadSafe>> RetiringBanks;
 		TArray<UE::Tasks::FTask> ActiveLoadTasks;
 	};
@@ -418,32 +418,48 @@ static FAutoConsoleCommand GAcMusicClearSampleCacheCommand(
 			bUnmapped ? TEXT("all handles unmapped") : TEXT("waiting for active audio consumer to stop"));
 	}));
 
-static void DeleteAcMusicSampleBank(FAcMusicSampleBank* Bank)
+void RunAcMusicRelease(TUniqueFunction<void()>&& Release)
 {
-	if (!IsInGameThread() && FTaskGraphInterface::IsRunning())
+	if (FTaskGraphInterface::IsRunning())
 	{
 		FScopeLock Lock(&GAcMusicBankReleaseMutex);
 		if (!bAcMusicBankReleasesClosed)
 		{
-			GAcMusicBankReleases.RemoveAllSwap([](const UE::Tasks::FTask& Release) { return Release.IsCompleted(); });
-			GAcMusicBankReleases.Add(UE::Tasks::Launch(UE_SOURCE_LOCATION, [Bank]()
-			{
-				delete Bank;
-			}));
+			GAcMusicBankReleases.RemoveAllSwap([](const UE::Tasks::FTask& Task) { return Task.IsCompleted(); });
+			GAcMusicBankReleases.Add(UE::Tasks::Launch(UE_SOURCE_LOCATION, MoveTemp(Release)));
 			return;
 		}
 	}
-	delete Bank;
+	Release();
+}
+
+static void DeleteAcMusicSampleBank(FAcMusicSampleBank* Bank)
+{
+	if (IsInGameThread())
+	{
+		delete Bank;
+		return;
+	}
+	RunAcMusicRelease([Bank]() { delete Bank; });
 }
 
 static void WaitForPendingAcMusicBankReleasesOnly()
 {
-	TArray<UE::Tasks::FTask> Pending;
+	// A stream's release drops its references to the bank, which may queue the bank's own.
+	while (true)
 	{
-		FScopeLock Lock(&GAcMusicBankReleaseMutex);
-		Pending = MoveTemp(GAcMusicBankReleases);
+		TArray<UE::Tasks::FTask> Pending;
+		{
+			FScopeLock Lock(&GAcMusicBankReleaseMutex);
+			Pending = MoveTemp(GAcMusicBankReleases);
+			GAcMusicBankReleases.Reset();
+		}
+		if (Pending.IsEmpty())
+		{
+			return;
+		}
+		UE::Tasks::Wait(Pending);
 	}
-	UE::Tasks::Wait(Pending);
 }
 
 void WaitForAcMusicSampleBankReleases()
@@ -659,7 +675,7 @@ static TSharedPtr<const FAcMusicSampleBank, ESPMode::ThreadSafe> LoadShippedInte
 			}
 		}
 		// Track any displaced bank by weak reference and release the cache's strong reference first
-		// so we never map and pin a second 808 MB bank while a previous bank is still alive.
+		// so we never map and pin a second bank while a previous bank is still alive.
 		if (Cache.StrongBank.IsValid())
 		{
 			RecordRetiringShippedBankLocked(Cache, Cache.StrongBank);
@@ -906,6 +922,10 @@ TSharedPtr<const FAcMusicSampleBank, ESPMode::ThreadSafe> FAcMusicSampleBank::Lo
 		Entry.Sample.SampleRate = static_cast<int32>(*Wave.pSamplesPerSec);
 		const int32 NumFrames = static_cast<int32>(Wave.SampleDataSize / 2);
 		Entry.Sample.Frames = FAcMusicPcm16View{Wave.SampleDataStart, NumFrames};
+		Entry.Sample.File = Spec.Path;
+		Entry.Sample.DataOffset = Wave.SampleDataStart - FileData;
+		Entry.Sample.ResidentFrames = Entry.MappedRegion
+			? FMath::Min(NumFrames, FMath::CeilToInt32(AcMusicResidentSeconds * Entry.Sample.SampleRate)) : NumFrames;
 		Entry.bValid = true;
 	}, ParallelFlags);
 
@@ -951,13 +971,16 @@ TSharedPtr<const FAcMusicSampleBank, ESPMode::ThreadSafe> FAcMusicSampleBank::Lo
 		Bank->InstrumentStart[Instrument] = Next;
 	}
 	// The audio render thread must never wait on the disk for a note (PinAcMusicBankPages).
-	TArray<IMappedFileRegion*> Regions;
-	Regions.Reserve(Bank->MappedRegions.Num());
-	for (const TUniquePtr<IMappedFileRegion>& Region : Bank->MappedRegions)
+	if (!Bank->MappedRegions.IsEmpty())
 	{
-		Regions.Add(Region.Get());
+		TArray<TConstArrayView<uint8>> Openings;
+		Openings.Reserve(Bank->Samples.Num());
+		for (const FAcMusicSample& Sample : Bank->Samples)
+		{
+			Openings.Emplace(Sample.Frames.Bytes, Sample.ResidentFrames * 2);
+		}
+		Bank->PinnedBytes = PinAcMusicBankPages(Openings);
 	}
-	Bank->PinnedBytes = PinAcMusicBankPages(Regions);
 	Failure = EAcMusicBankLoadFailure::None;
 	return Bank;
 }

@@ -22,10 +22,11 @@ bool UAcEditHudDomain::CanHideElementId(FName Id)
 {
 	// The user's Q8(a) on #2304: every HUD element; Chat and its tab windows too since #8565 (a player drawing their own
 	// chat over RynthLink), behind a question (AsksBeforeHidingElementId). Notifications and the world tooltip (and the
-	// fellowship invitation, #2414, and the server's dialogs, #2902) take no HUD layout and keep their own settings; the
-	// toolbar is Edit HUD itself.
+	// fellowship invitation, #2414, the server's dialogs, #2902, and the gamepad's held shortcuts, #9506) take no HUD layout and
+	// keep their own settings; the toolbar is Edit HUD itself.
 	return !Id.IsNone() && Id != AcUiPanels::EditHudPanelId && Id != TEXT("Notifications") && Id != TEXT("WorldTooltip") &&
-		Id != TEXT("FellowshipInvite") && Id != TEXT("AllegianceRequest") && Id != TEXT("ServerDialog");
+		Id != TEXT("FellowshipInvite") && Id != TEXT("AllegianceRequest") && Id != TEXT("ServerDialog") &&
+		Id != TEXT("GamepadCross");
 }
 
 bool UAcEditHudDomain::AsksBeforeHidingElementId(FName Id)

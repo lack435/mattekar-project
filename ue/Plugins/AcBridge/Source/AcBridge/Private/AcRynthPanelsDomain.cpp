@@ -2,6 +2,7 @@
 
 #include "AcBridgeSubsystem.h"
 #include "AcHudPanel.h"
+#include "AcHudVisibility.h"
 #include "AcLobbyDomain.h"
 #include "AcNativeSession.h"
 #include "AcPresentationFrame.h"
@@ -373,6 +374,7 @@ void UAcRynthPanelsDomain::TickDomain(const FAcFrameContextV2& Context, float)
 	if (bShow)
 	{
 		EnsureOverlay(*Viewport);
+		Overlay->SetRenderOpacity(AcHudVisibility::GetPluginShare(Context.World));
 		const FGeometry& Geometry = Canvas->GetTickSpaceGeometry();
 		const FVector2D Size = Geometry.GetAbsoluteSize();
 		View.Width = static_cast<float>(FMath::RoundToInt(Size.X));

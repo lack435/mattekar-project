@@ -6,6 +6,7 @@
 #include "AcStaticSnowBindingService.h"
 #include "AcSurfaceWeatherService.h"
 #include "AcCanvasPavilion.h"
+#include "AcTestStreamableDelay.h"
 #include "AcTownDecorationAssets.h"
 #include "AcTowerHouse.h"
 #include "AcHoltburgPresentationComponent.h"
@@ -468,6 +469,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcAuthoredSurfaceTierAsyncTest,
 
 bool FAcAuthoredSurfaceTierAsyncTest::RunTest(const FString&)
 {
+	const FNoStreamableDelegateDelay NoDelay;
 	UAcAssetLibrary* Assets = NewObject<UAcAssetLibrary>();
 	Assets->SetAsyncAuthoredSurfaceTiersEnabled(true);
 	Assets->LoadSurfaceShaderVariants();
@@ -512,7 +514,8 @@ bool FAcAuthoredSurfaceTierAsyncTest::RunTest(const FString&)
 		return false;
 	}
 
-	// Drain any in-flight async load and flush ready families.
+	// Drain any in-flight async load and flush ready families. No frame passes here to deliver a finished load, so
+	// this only worked while an earlier test had loaded the tiers.
 	const double Deadline = FPlatformTime::Seconds() + 10.0;
 	while (Assets->HasPendingAsyncAuthoredSurfaceTiers() && FPlatformTime::Seconds() < Deadline)
 	{

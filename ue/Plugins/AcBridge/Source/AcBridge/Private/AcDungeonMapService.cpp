@@ -120,7 +120,7 @@ void UAcDungeonMapService::RecordExploration(const FAcDungeonMapObservation& Obs
 		RefreshGlimpsed();
 	}
 	const bool bLeftDungeon = bWasInEnclosedCell && !Observation.bInEnclosedCell;
-	FlushExploration(bLeftDungeon);
+	FlushExploration(bLeftDungeon ? EExplorationSave::Now : EExplorationSave::WhenDue);
 }
 
 int32 UAcDungeonMapService::ForgetExploration(bool bEverywhere)
@@ -135,7 +135,7 @@ int32 UAcDungeonMapService::ForgetExploration(bool bEverywhere)
 	bGlimpsedStale = true;
 	Glimpsed.Reset(); // the glimpses that come back are reveals again, and fade in
 	bExplorationDirty = true;
-	FlushExploration(true);
+	FlushExploration(EExplorationSave::NowAndWait);
 	return Forgotten;
 }
 
@@ -261,7 +261,7 @@ bool UAcDungeonMapService::ForgetGone(const FAcDungeonMapObservation& Observatio
 
 void UAcDungeonMapService::ReleaseExploration()
 {
-	FlushExploration(true);
+	FlushExploration(EExplorationSave::NowAndWait);
 	if (!bExplorationDirty)
 	{
 		return;
@@ -295,21 +295,54 @@ void UAcDungeonMapService::AcquireExploration(uint32 PlayerIid)
 	}
 }
 
-void UAcDungeonMapService::FlushExploration(bool bForce)
+static void LogExplorationSave(const FString& Diagnostic)
 {
+	if (!Diagnostic.IsEmpty())
+	{
+		UE_LOG(LogAcUi, Warning, TEXT("AC_DUNGEON_EXPLORATION save: %s"), *Diagnostic);
+	}
+}
+
+void UAcDungeonMapService::FinishExplorationSave(bool bWait)
+{
+	if (const TOptional<FAcBackgroundSave::FResult> Result = Exploration.TakeBackgroundSave(bWait))
+	{
+		bExplorationDirty |= !Result->bSaved;
+		LogExplorationSave(Result->Diagnostic);
+	}
+}
+
+void UAcDungeonMapService::FlushExploration(EExplorationSave When)
+{
+	const bool bWait = When == EExplorationSave::NowAndWait;
 	const double Now = FPlatformTime::Seconds();
-	if (!UnsavedExploration.IsEmpty() && (bForce || Now - LastUnsavedRetrySeconds >= ExplorationSaveSeconds))
+	FinishExplorationSave(bWait);
+	if (!UnsavedExploration.IsEmpty() && (bWait || Now - LastUnsavedRetrySeconds >= ExplorationSaveSeconds))
 	{
 		LastUnsavedRetrySeconds = Now;
-		UnsavedExploration.RemoveAll([](const FAcDungeonExplorationStore& Store)
+		UnsavedExploration.RemoveAll([bWait](FAcDungeonExplorationStore& Store)
 		{
-			FString Diagnostic;
-			return Store.Save(Diagnostic);
+			const TOptional<FAcBackgroundSave::FResult> Result = Store.TakeBackgroundSave(bWait);
+			if (Result && Result->bSaved)
+			{
+				return true; // a set-aside store no longer changes: that write had everything
+			}
+			if (bWait)
+			{
+				FString Diagnostic;
+				return Store.Save(Diagnostic);
+			}
+			Store.SaveInBackground();
+			return false;
 		});
 	}
-	if (!bExplorationDirty || (!bForce && Now - LastExplorationSaveSeconds < ExplorationSaveSeconds))
+	if (!bExplorationDirty || (When == EExplorationSave::WhenDue && Now - LastExplorationSaveSeconds < ExplorationSaveSeconds))
 	{
 		return; // between saves, a new cell (or a failed write) waits for the interval or a transition
+	}
+	if (Exploration.IsSavePending())
+	{
+		return; // still dirty: saved once that write ends
 	}
 	LastExplorationSaveSeconds = Now;
 	if (!Exploration.IsWritable())
@@ -317,15 +350,16 @@ void UAcDungeonMapService::FlushExploration(bool bForce)
 		bExplorationDirty = false; // kept for the session; the store said why when it loaded
 		return;
 	}
-	FString Diagnostic;
-	const bool bSaved = Exploration.Save(Diagnostic);
-	if (!bSaved || !Diagnostic.IsEmpty())
+	// A failed write stays pending: the save interval, leaving the dungeon, logout or shutdown tries again.
+	if (!bWait)
 	{
-		UE_LOG(LogAcUi, Warning, TEXT("AC_DUNGEON_EXPLORATION save: %s"), *Diagnostic);
+		Exploration.SaveInBackground();
+		bExplorationDirty = false; // FinishExplorationSave says so if the write fails
+		return;
 	}
-	// A failed write stays pending: the next new cell after the save interval, leaving the dungeon,
-	// logout or shutdown tries again.
-	bExplorationDirty = !bSaved;
+	FString Diagnostic;
+	bExplorationDirty = !Exploration.Save(Diagnostic);
+	LogExplorationSave(Diagnostic);
 }
 
 void UAcDungeonMapService::ObserveArea(const FAcDungeonMapObservation& Observation)
@@ -489,7 +523,7 @@ void UAcDungeonMapService::ClearPosition()
 		return;
 	}
 	// Called every frame out of world: forced once, as the player leaves; rate-limited after that.
-	FlushExploration(bInEnclosedCell || Current.IsValid());
+	FlushExploration(bInEnclosedCell || Current.IsValid() ? EExplorationSave::NowAndWait : EExplorationSave::WhenDue);
 	bInEnclosedCell = false;
 	Current.Reset();
 	bWanted = false;
@@ -497,7 +531,7 @@ void UAcDungeonMapService::ClearPosition()
 
 void UAcDungeonMapService::Shutdown()
 {
-	FlushExploration(true);
+	FlushExploration(EExplorationSave::NowAndWait);
 	bShutDown = true;
 	for (TFuture<void>& Task : Builds)
 	{
@@ -518,7 +552,7 @@ void UAcDungeonMapService::SetPreview(uint32 Landblock, uint16 Cell, const FVect
 	}
 	if (!bPreviewing)
 	{
-		FlushExploration(true); // the pose stands in for the player: what the player explored is saved first
+		FlushExploration(EExplorationSave::NowAndWait); // the pose stands in for the player: what the player explored is saved first
 	}
 	bPreviewing = true;
 	bInEnclosedCell = true;

@@ -1,5 +1,6 @@
 #include "AcRuntimeSkeletalCacheDomain.h"
 
+#include "AcAheadAllowance.h"
 #include "AcBridgeLog.h"
 #include "AcBridgeSubsystem.h"
 #include "AcHoldPacing.h"
@@ -894,7 +895,7 @@ void UAcRuntimeSkeletalCacheDomain::DrainCompletions()
 {
 	const double DrainStartSeconds = FPlatformTime::Seconds();
 	// Bounded by time, not count (#4507), at least one a tick.
-	for (int32 Count = 0; ; ++Count)
+	for (int32 Count = 0; !FAcAheadAllowance::IsSpent(); ++Count)
 	{
 		if (Count > 0 &&
 			(FPlatformTime::Seconds() - DrainStartSeconds) * 1000.0 >=

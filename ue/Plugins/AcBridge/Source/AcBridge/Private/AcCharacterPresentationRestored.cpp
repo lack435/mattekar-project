@@ -6,7 +6,10 @@
 
 #include "AcBridgeLog.h"
 #include "AcBridgeSubsystem.h"
+#include "AcCharacterReads.h"
+#include "AcCharacterTextureRemaps.h"
 #include "AcCreatureAppearance.h"
+#include "AcDomainProfile.h"
 #include "AcItemReplacement.h"
 #include "AcRestoredOutfits.h"
 #include "AcReviewHotkey.h"
@@ -144,23 +147,43 @@ bool UAcCharacterPresentationDomain::ResolvesToRestored(uint32 SetupId)
 	return Cached.bRestored;
 }
 
+/** The game thread's share of a frame for all new characters' reads together: a warm or fast disk answers within it, and
+ *  a slow one no longer holds the frame (#9434). */
+static constexpr double AcReadWaitSecondsPerFrame = 0.002;
+
 USkeletalMesh* UAcCharacterPresentationDomain::PresentedRuntimeMesh(
 	uint32 SetupId, uint32 MotionKey, USkeletalMesh* RigidMesh)
 {
-	if (RigidMesh == nullptr || PresentingObjectId == 0 || AcRestoredCharactersReviewedOff() ||
-		!ResolvesToRestored(SetupId))
+	if (RigidMesh == nullptr || PresentingObjectId == 0)
 	{
+		return RigidMesh;
+	}
+	// Its colours are composed in the frame it is first drawn, from palette records a worker reads meanwhile. An
+	// existing character without an outfit cannot wait (bPresentingMayAwaitPalettes).
+	const auto IsReadingPalettes = [this, SetupId, MotionKey]
+	{
+		AcDomainProfile::FStep Step(TEXT("palette wait"));
+		const FAcRuntimeSkeletalCompose* Compose =
+			bPresentingMayAwaitPalettes && RuntimeSkeletalCache && RuntimeContentCache
+			? RuntimeSkeletalCache->FindCompose(SetupId, MotionKey) : nullptr;
+		const FAcCharacterTextureRemaps Remaps(FindPresentingRetarget(), PresentingPartTextureChanges);
+		while (Compose && !ArePresentingPalettesRead(Compose->IndexMaps, Remaps))
+		{
+			if (!WaitForPresentingReads())
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+	if (AcRestoredCharactersReviewedOff() || !ResolvesToRestored(SetupId))
+	{
+		bPresentingOutfitBuilding |= IsReadingPalettes();
 		return RigidMesh;
 	}
 	const FFrameCustomizationIndexV1::FPartGfxV1* Swapped = CustomizationIndex.PartGfxByObject.Find(PresentingObjectId);
 	const TArray<uint32>* SwapGfx = Swapped && Swapped->SetupId == SetupId ? &Swapped->Parts : nullptr;
-	if (!RestoredOutfits)
-	{
-		RestoredOutfits = NewObject<UAcRestoredOutfits>(this);
-		// TickDomain paces an existing instance; a new one takes this frame's hold pacing too (#8607).
-		RestoredOutfits->SetHoldBuildPacing(TeleportGate && TeleportGate->IsHolding(),
-			TeleportGate ? TeleportGate->GetHoldBudgetScale() : 1.0);
-	}
+	EnsureRestoredOutfits();
 	// Per-part outfits (#2722) for every character and creature with a joint table, whatever it
 	// wears, and for their corpses, which wear the same parts (#6057). The joint tables also cover
 	// other animated Setups (doors, levers); those stay Classic.
@@ -184,16 +207,36 @@ USkeletalMesh* UAcCharacterPresentationDomain::PresentedRuntimeMesh(
 		}
 		USkeletalMesh* Outfit = nullptr;
 		const bool bWornGarments = CurrentCharactersRequest() == static_cast<uint8>(EMattekarRenditionChoiceV1::Remastered);
-		// An object's texture set is unknown until this epoch has had a complete override frame: no piece then.
-		static const TMap<uint32, uint32> NoOverrides;
-		const TMap<uint32, uint32>* Retarget = nullptr;
-		if (CustomizationIndex.bRetargetKnown)
-		{
-			Retarget = CustomizationIndex.RetargetByObject.Find(PresentingObjectId);
-			Retarget = Retarget ? Retarget : &NoOverrides;
-		}
-		const EAcRestoredOutfitResult Result = RestoredOutfits->FindOrBuild(SetupId, *Compose, *RigidMesh, PartGfx,
+		const TMap<uint32, uint32>* Retarget = FindPresentingRetarget();
+		EAcRestoredOutfitResult Result = RestoredOutfits->FindOrBuild(SetupId, *Compose, *RigidMesh, PartGfx,
 			*RuntimeContentCache, Outfit, bWornGarments, Retarget, PresentingPartTextureChanges);
+		bPresentingAwaitedPieces |= RestoredOutfits->IsReadingPieces();
+		while (RestoredOutfits->IsReadingInputs() && WaitForPresentingReads())
+		{
+			Result = RestoredOutfits->FindOrBuild(SetupId, *Compose, *RigidMesh, PartGfx,
+				*RuntimeContentCache, Outfit, bWornGarments, Retarget, PresentingPartTextureChanges);
+		}
+		bPresentingReadsInputs = RestoredOutfits->IsReadingInputs();
+		if (bPresentingReadsInputs && bPresentingUnseen && !bPresentingMayAwaitPalettes)
+		{
+			// It has waited as long as it may. Read now, as before #9434, rather than show the Classic body for a slow disk.
+			AcCharacterReads::FinishAll();
+			Result = RestoredOutfits->FindOrBuild(SetupId, *Compose, *RigidMesh, PartGfx,
+				*RuntimeContentCache, Outfit, bWornGarments, Retarget, PresentingPartTextureChanges);
+		}
+		// An outfit already drawn has its colours.
+		if ((!Outfit || Outfit != PresentingHeldOutfit) && IsReadingPalettes())
+		{
+			Result = EAcRestoredOutfitResult::Building;
+			Outfit = nullptr;
+		}
+		else if (Result == EAcRestoredOutfitResult::Building && bPresentingUnseen && bPresentingAwaitedPieces &&
+			!RestoredOutfits->IsReadingInputs() && RestoredOutfits->HasRoundedPiece(PartGfx))
+		{
+			// It has waited for the reads alone. A character whose pieces were still to be rounded when it came into view
+			// shows its Classic body meanwhile, so it does not go on to wait for the outfit's build as well.
+			Result = EAcRestoredOutfitResult::Pending;
+		}
 		bPresentingOutfitBuilding |= Result == EAcRestoredOutfitResult::Building;
 		if (Result == EAcRestoredOutfitResult::Pending || Result == EAcRestoredOutfitResult::Building)
 		{
@@ -210,7 +253,89 @@ USkeletalMesh* UAcCharacterPresentationDomain::PresentedRuntimeMesh(
 		}
 		return Outfit != nullptr ? Outfit : RigidMesh;
 	}
+	bPresentingOutfitBuilding |= IsReadingPalettes();
 	return RigidMesh;
+}
+
+void UAcCharacterPresentationDomain::EnsureRestoredOutfits()
+{
+	if (!RestoredOutfits)
+	{
+		RestoredOutfits = NewObject<UAcRestoredOutfits>(this);
+		// TickDomain paces an existing instance; a new one takes this frame's hold pacing too (#8607).
+		RestoredOutfits->SetHoldBuildPacing(TeleportGate && TeleportGate->IsHolding(),
+			TeleportGate ? TeleportGate->GetHoldBudgetScale() : 1.0);
+	}
+}
+
+const TMap<uint32, uint32>* UAcCharacterPresentationDomain::FindPresentingRetarget() const
+{
+	// An object's texture set is unknown until this epoch has had a complete override frame: no piece then.
+	static const TMap<uint32, uint32> NoOverrides;
+	if (!CustomizationIndex.bRetargetKnown)
+	{
+		return nullptr;
+	}
+	const TMap<uint32, uint32>* Retarget = CustomizationIndex.RetargetByObject.Find(PresentingObjectId);
+	return Retarget ? Retarget : &NoOverrides;
+}
+
+bool UAcCharacterPresentationDomain::WaitForPresentingReads()
+{
+	if (!bPresentingUnseen)
+	{
+		return false;
+	}
+	const double Now = FPlatformTime::Seconds();
+	if (ReadWaitFrame != GFrameCounter)
+	{
+		ReadWaitFrame = GFrameCounter;
+		ReadWaitEndSeconds = Now + AcReadWaitSecondsPerFrame;
+	}
+	if (Now >= ReadWaitEndSeconds)
+	{
+		return false;
+	}
+	// Never by waiting on a read's task: that can run the read here, for as long as the disk takes.
+	FPlatformProcess::Yield();
+	return true;
+}
+
+void UAcCharacterPresentationDomain::PrefetchPresentingOutfit(uint32 SetupId)
+{
+	if (!RuntimeContentCache || !AcIsCreatureBody((PresentingObjectFlags & AC_OBJ_IS_CREATURE) != 0, PresentingWeenieClassId) ||
+		AcRestoredCharactersReviewedOff() || !ResolvesToRestored(SetupId))
+	{
+		return;
+	}
+	EnsureRestoredOutfits();
+	if (!RestoredOutfits->CoversSetup(SetupId))
+	{
+		return;
+	}
+	const FFrameCustomizationIndexV1::FPartGfxV1* Swapped = CustomizationIndex.PartGfxByObject.Find(PresentingObjectId);
+	RestoredOutfits->Prefetch(SetupId,
+		Swapped && Swapped->SetupId == SetupId ? TConstArrayView<uint32>(Swapped->Parts) : TConstArrayView<uint32>());
+	ArePresentingPalettesRead({}, FAcCharacterTextureRemaps(FindPresentingRetarget(), PresentingPartTextureChanges));
+}
+
+bool UAcCharacterPresentationDomain::ArePresentingPalettesRead(
+	TConstArrayView<FAcRuntimePaletteIndexMap> IndexMaps, const FAcCharacterTextureRemaps& Remaps)
+{
+	TArray<uint32, TInlineAllocator<64>> Textures;
+	Remaps.ForEach([&Textures](int32 Part, uint32 Source, uint32 Target)
+	{
+		if (Source != 0)
+		{
+			Textures.Add(Target);
+		}
+	});
+	TArray<uint32, TInlineAllocator<32>> Palettes;
+	for (const FAcRuntimePaletteIndexMap& Map : IndexMaps)
+	{
+		Palettes.Add(Map.BasePaletteId);
+	}
+	return RuntimeContentCache->PreparePaletteRecords(Textures, Palettes);
 }
 
 void UAcCharacterPresentationDomain::HideCharactersAwaitingOutfits(const FAcCoherentPresentationFrameV1& Presentation)

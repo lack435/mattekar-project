@@ -697,6 +697,97 @@ namespace AcCore::Tests
 		assert(State.GetItems().at(Shield).WieldLocation == OffHandSlot);
 	}
 
+	// #9547: a Left-hand Tether sets the wield-left description flag and leaves the main-hand location alone.
+	inline void TestTetheredWeaponUse()
+	{
+		constexpr uint32_t Player = 0x50001234;
+		constexpr uint32_t Sword = 0x80000001;
+		constexpr uint32_t Tethered = 0x80000002;
+		constexpr uint32_t SecondTethered = 0x80000003;
+		constexpr uint32_t Shield = 0x80000004;
+		constexpr uint32_t Ammo = 0x80000005;
+		constexpr uint32_t Axe = 0x80000006;
+		constexpr uint32_t MeleeSlot = 0x00100000;
+		constexpr uint32_t OffHandSlot = 0x00200000;
+		constexpr uint32_t AmmoSlot = 0x00800000;
+		constexpr uint32_t TwoHandedSlot = 0x02000000;
+		constexpr uint32_t WieldLeft = 0x40000000;
+		FShadowState State;
+		FInboundMessage Message;
+		uint32_t Sequence = 0;
+		const auto Apply = [&](std::initializer_list<uint32_t> Words)
+		{
+			std::vector<uint8_t> Bytes;
+			AppendWords(Bytes, Words);
+			assert(State.Consume(Bytes.data(), Bytes.size(), Message) == EInboundDecode::Decoded);
+		};
+		const auto Describe = [&](uint32_t Id, uint32_t ItemType, uint32_t Flags, uint32_t Location)
+		{
+			Apply({0xF745, Id, 0x11, 0, 0, 0, 0, 0, 0, 0, 1u << 16, 0, 0, ItemType, Flags, Location});
+		};
+		const auto Carry = [&](uint32_t Id) { Apply({0xF7B0, Player, ++Sequence, 0x22, Id, Player, 0, 0}); };
+		const auto Hold = [&](uint32_t Id, uint32_t Location) { Apply({0xF7B0, Player, ++Sequence, 0x23, Id, Location}); };
+		const auto ExpectWield = [&](const FInventoryIntent& Intent, uint32_t Location)
+		{
+			const FInventoryDecision Decision = PlanInventoryAction(State, Intent, 0);
+			assert(Decision.Type == EInventoryActionType::GetAndWield && !Decision.bWieldOffHandAfterStow);
+			const FWieldItem& Wield = std::get<FWieldItem>(Decision.Payload);
+			assert(Wield.ItemId == Intent.ItemId && Wield.LocationMask == Location);
+		};
+		const auto ExpectStow = [&](const FInventoryIntent& Intent, uint32_t Blocker, bool bOffHand)
+		{
+			const FInventoryDecision Decision = PlanInventoryAction(State, Intent, 0);
+			assert(Decision.Type == EInventoryActionType::PutInContainer && Decision.bWieldOffHandAfterStow == bOffHand);
+			assert(std::get<FPutInContainer>(Decision.Payload).ItemId == Blocker);
+		};
+		Apply({0xF7B0, Player, ++Sequence, 0x13, 0, 1, 0, Player, 0, 0, 0, 0, 0});
+		Apply({0xF745, Player, 0x11, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0x10, 8, 16});
+		Describe(Sword, 1, 0, MeleeSlot);
+		Describe(Tethered, 1, WieldLeft, MeleeSlot);
+		Describe(SecondTethered, 1, WieldLeft, MeleeSlot);
+		Describe(Shield, 2, 0, OffHandSlot);
+		Describe(Ammo, 0x100, 0, AmmoSlot);
+		Describe(Axe, 1, 0, TwoHandedSlot);
+		for (uint32_t Id : {Sword, Tethered, SecondTethered, Shield, Axe})
+		{
+			Carry(Id);
+		}
+
+		// Empty hands, then a full main hand: the off hand either way.
+		const FInventoryIntent UseTethered{EInventoryIntent::Use, Tethered};
+		const FInventoryIntent UseSecond{EInventoryIntent::Use, SecondTethered};
+		ExpectWield(UseTethered, OffHandSlot);
+		Hold(Sword, MeleeSlot);
+		Hold(Ammo, AmmoSlot);
+		ExpectWield(UseTethered, OffHandSlot);
+
+		// An off hand holding a weapon, then a shield, is stowed first; the main hand and ammunition stay.
+		Hold(Tethered, OffHandSlot);
+		ExpectStow(UseSecond, Tethered, true);
+		Carry(Tethered);
+		ExpectWield({EInventoryIntent::WieldSlot, SecondTethered, 0, 0, OffHandSlot}, OffHandSlot);
+		Hold(Shield, OffHandSlot);
+		ExpectStow(UseSecond, Shield, true);
+		assert(State.GetItems().at(Sword).WieldLocation == MeleeSlot && State.GetItems().at(Ammo).WieldLocation == AmmoSlot);
+
+		// A plugin's side 0 wield names no use, so retail leaves the tether out of it. Removing the tether restores the main hand.
+		ExpectStow({EInventoryIntent::Wield, SecondTethered}, Sword, false);
+		Describe(SecondTethered, 1, 0, MeleeSlot);
+		ExpectStow(UseSecond, Sword, false);
+		Carry(Sword);
+		ExpectWield(UseSecond, MeleeSlot);
+
+		// The flag on an item that fits neither hand (ammunition) leaves its ordinary wield alone.
+		Describe(Ammo, 0x100, WieldLeft, AmmoSlot);
+		Carry(Ammo);
+		ExpectWield({EInventoryIntent::Use, Ammo}, AmmoSlot);
+
+		// A two-handed weapon leaves no off hand to fill.
+		Carry(Shield);
+		Hold(Axe, TwoHandedSlot);
+		assert(PlanInventoryAction(State, UseTethered, 0).Refusal == EInventoryRefusal::OffHandBlockedByReadyWeapon);
+	}
+
 	inline void TestTwoHandedWeaponReplacement()
 	{
 		constexpr uint32_t Player = 0x50001234;

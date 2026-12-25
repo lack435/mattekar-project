@@ -82,6 +82,10 @@ void UAcOverlayComposite::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	// stall/out-of-world ticks, where the composite kept tracking the Decal channel
 	// pre-extraction (char-select overlays hide/show through the channel's present flag).
 	UpdateOverlay();
+	if (OverlayWidget.IsValid())
+	{
+		OverlayWidget->SetRenderOpacity(bLegacyViewActive ? 1.0f : AcHudVisibility::GetPluginShare(Ctx.World));
+	}
 }
 
 void UAcOverlayComposite::UpdateOverlay()

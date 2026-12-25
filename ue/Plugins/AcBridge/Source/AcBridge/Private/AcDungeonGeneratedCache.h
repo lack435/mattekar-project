@@ -46,6 +46,8 @@ public:
 	TArray<int32> BoundRecords(uint32 Word) const;
 
 private:
+	/** Forget these pieces' geometry; a worker frees it. */
+	void DropLevels(const TArray<const FJsonObject*>& Pieces);
 	struct FBoundCell
 	{
 		int32 Record = INDEX_NONE;

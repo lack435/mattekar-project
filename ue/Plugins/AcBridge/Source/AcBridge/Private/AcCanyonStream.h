@@ -8,6 +8,7 @@
 class UAcRegionalSceneryData;
 class UAcRegionalScenerySubsystem;
 class UMaterialInstanceDynamic;
+struct FStreamableHandle;
 
 class FAcCanyonStream final
 {
@@ -30,5 +31,9 @@ private:
 	TMap<uint32, TFuture<TSharedPtr<FPrepared>>> Loads;
 	TMap<uint32, TWeakObjectPtr<UAcRegionalSceneryData>> Installed;
 	TSet<uint32> Failed;
+	/** Behind character select (#9476), what a prepared landblock is made of, on its way in: Realize then finds it in
+	 *  memory instead of stopping the frame for it. */
+	TMap<uint32, TSharedPtr<FStreamableHandle>> Kits;
+	bool IsKitLoaded(uint32 Word, const FPrepared& Prepared);
 	UAcRegionalSceneryData* Realize(UAcRegionalScenerySubsystem& Owner, uint32 Word, FPrepared& Prepared);
 };

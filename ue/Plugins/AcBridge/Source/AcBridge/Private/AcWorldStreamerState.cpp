@@ -82,6 +82,50 @@ uint64 UAcWorldStreamer::GetResidencyRevision() const
 	return State().ResidencyRevision;
 }
 
+void UAcWorldStreamer::GetPlacedBlocks(TSet<uint32>& OutLandblocks) const
+{
+	OutLandblocks.Reset();
+	State().SceneActors.GetKeys(OutLandblocks);
+	for (const TPair<uint32, TWeakObjectPtr<AActor>>& Scenery : State().SceneryActors)
+	{
+		OutLandblocks.Add(Scenery.Key);
+	}
+	for (const TPair<uint32, TArray<TWeakObjectPtr<AActor>>>& Cell : State().EnvCellActors)
+	{
+		OutLandblocks.Add(Cell.Key >> 16);
+	}
+}
+
+void UAcWorldStreamer::GetPlacedActors(uint32 LandblockWord, TArray<AActor*>& OutActors) const
+{
+	OutActors.Reset();
+	const auto Add = [&OutActors](const TArray<TWeakObjectPtr<AActor>>& Actors)
+	{
+		for (const TWeakObjectPtr<AActor>& Weak : Actors)
+		{
+			if (AActor* Actor = Weak.Get())
+			{
+				OutActors.Add(Actor);
+			}
+		}
+	};
+	if (const TArray<TWeakObjectPtr<AActor>>* Scene = State().SceneActors.Find(LandblockWord))
+	{
+		Add(*Scene);
+	}
+	if (AActor* Scenery = State().SceneryActors.FindRef(LandblockWord).Get())
+	{
+		OutActors.Add(Scenery);
+	}
+	for (const TPair<uint32, TArray<TWeakObjectPtr<AActor>>>& Cell : State().EnvCellActors)
+	{
+		if (Cell.Key >> 16 == LandblockWord)
+		{
+			Add(Cell.Value);
+		}
+	}
+}
+
 bool UAcWorldStreamer::IsLandblockSceneBuilt(uint32 LandblockWord) const
 {
 	return State().SceneActors.Contains(LandblockWord);

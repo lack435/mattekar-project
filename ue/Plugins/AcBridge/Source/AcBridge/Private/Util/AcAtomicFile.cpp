@@ -1,6 +1,7 @@
 #include "Util/AcAtomicFile.h"
 
 #include "AcBridgeLog.h"
+#include "AcFirstUseWaits.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformProcess.h"
@@ -95,6 +96,7 @@ bool AcUtil::AcReadFileWithRetry(const FString& Path, TArray<uint8>& OutBytes, i
 AcUtil::EAcAtomicWriteResult AcUtil::AcWriteFileAtomically(
 	const FString& Path, TArrayView<const uint8> Bytes)
 {
+	const AcFirstUseWaits::FFileWrite Timed(Path);
 	// Resolve relative segments once, before both the platform-file write and the native rename.
 	const FString Destination = FPaths::ConvertRelativePathToFull(Path);
 	IPlatformFile& Files = FPlatformFileManager::Get().GetPlatformFile();

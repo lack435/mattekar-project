@@ -75,6 +75,7 @@ public:
 	bool IsPointerBlockerRegisteredForTesting() const;
 
 	bool TakesHudLayout() const override { return false; }
+	bool DescribeGamepadQuestion(FAcGamepadQuestion& Out) const override;
 
 protected:
 	TSharedRef<SWidget> RebuildWidget() override;
@@ -96,7 +97,7 @@ private:
 	FText MakeInviteText() const;
 	/** This kind's widget-name prefix: its panel id. */
 	FString NamePrefix() const;
-	void Answer(bool bAccept);
+	void Answer(bool bAccept) const;
 	UFUNCTION()
 	void HandleAccept();
 	UFUNCTION()
@@ -123,5 +124,7 @@ private:
 	FString Requester;
 	FString ShownRequester;
 	bool bShowing = false;
+	/** Counts the requests shown. */
+	int32 ShownSerial = 0;
 	bool bBlockerRegistered = false;
 };

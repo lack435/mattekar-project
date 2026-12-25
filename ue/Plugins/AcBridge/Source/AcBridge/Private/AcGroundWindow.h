@@ -1,6 +1,10 @@
 #pragma once
 
+#include "Containers/ArrayView.h"
 #include "HAL/Platform.h"
+#include "Math/Box2D.h"
+#include "Math/Vector.h"
+#include "Math/Vector2D.h"
 #include "Math/UnrealMathUtility.h"
 #include "Util/AcFrameMath.h"
 
@@ -30,8 +34,68 @@ namespace AcGroundWindow
 	/** The far terrain's largest reach in landblocks (~9.6 km ahead); 0 (or one inside the window) draws none. */
 	constexpr int32 MaxFarRadius = 48;
 
-	/** ac.TerrainRadius, clamped to [MinRadius, MaxRadius]. */
+	/** ac.TerrainRadius, clamped to [MinRadius, MaxRadius]; the character scene's own while one is drawn. */
 	int32 GetRadius();
+	/** A place behind character select (#9476): what its camera can see of the window around it is streamed. */
+	struct FScenePlace
+	{
+		uint32 Landblock = 0;
+		/** Where the figure stands, in absolute Unreal centimetres (no world origin). */
+		FVector FigureCm = FVector::ZeroVector;
+		/** The Unreal yaw the camera looks along, in degrees. */
+		double CameraYaw = 0.0;
+		bool operator==(const FScenePlace& Other) const = default;
+	};
+	/** Streams Places, the one shown first, each with a window of Radius (under MinRadius), in the player's stead. */
+	void SetScene(int32 Radius, TConstArrayView<FScenePlace> Places);
+	/** The window is the player's again. */
+	void ClearScene();
+	/** A character scene is drawn. */
+	bool IsScene();
+	TConstArrayView<FScenePlace> GetScenePlaces();
+	/** The places to dress: the scene's, else the player's one. */
+	int32 CountViews();
+	/** Changes with the places streamed. */
+	uint32 GetSceneRevision();
+	/** How many landblocks Landblock is from the player's, or from the nearest place of a scene. */
+	int32 DistanceTo(uint32 Landblock, uint32 PlayerLandblock);
+	/** Landblock is within Radius of the player's, or of any place of a scene. */
+	bool IsNear(uint32 Landblock, uint32 PlayerLandblock, int32 Radius);
+	/** Landblock's buildings and scenery are wanted: always the player's, a scene's only where its camera may see them. */
+	bool WantsPlacements(uint32 Landblock);
+	/** The box, in absolute Unreal centimetres, may be in a scene's view; always so without one. */
+	bool MaySee(const FBox2D& AbsoluteCm);
+	/** Place's camera may see ground in the landblocks (MinX, MinY) to (MaxX, MaxY). */
+	bool MaySeeBlocks(const FScenePlace& Place, int32 MinX, int32 MinY, int32 MaxX, int32 MaxY);
+	/** The same for the room at Local, in metres in Landblock: one out of sight shows through no window. */
+	bool WantsRoom(uint32 Landblock, const FVector2D& Local);
+	/** Calls Visit(landblock, its distance from its window's centre) for the window around PlayerLandblock, and for
+	 *  every place of a scene (they may overlap). */
+	template <typename VisitType>
+	void ForEachLandblock(uint32 PlayerLandblock, VisitType&& Visit)
+	{
+		const int32 Radius = GetRadius();
+		const auto VisitWindow = [Radius, &Visit](uint32 Center)
+		{
+			const int32 CenterX = (Center >> 8) & 0xFF;
+			const int32 CenterY = Center & 0xFF;
+			for (int32 X = FMath::Max(CenterX - Radius, 0); X <= FMath::Min(CenterX + Radius, 0xFF); ++X)
+			{
+				for (int32 Y = FMath::Max(CenterY - Radius, 0); Y <= FMath::Min(CenterY + Radius, 0xFF); ++Y)
+				{
+					Visit(static_cast<uint32>((X << 8) | Y), FMath::Max(FMath::Abs(X - CenterX), FMath::Abs(Y - CenterY)));
+				}
+			}
+		};
+		VisitWindow(PlayerLandblock);
+		for (const FScenePlace& Place : GetScenePlaces())
+		{
+			if (Place.Landblock != PlayerLandblock)
+			{
+				VisitWindow(Place.Landblock);
+			}
+		}
+	}
 	/** ac.FarTerrainRadius, clamped to [0, MaxFarRadius]; 0 when ac.FarTerrain is off. */
 	int32 GetFarRadius();
 	/** How far ground reaches in landblocks: the larger of the window and the far terrain. */

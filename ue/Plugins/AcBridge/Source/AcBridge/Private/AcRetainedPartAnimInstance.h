@@ -23,6 +23,11 @@ public:
 	 * evaluated action, as Split assigns the bones; a Weight of 0 clears it. Game thread only.
 	 */
 	void SetLowerBody(const TArray<FTransform>& Legs, const FAcLowerBodySplit& Split, float Weight);
+	/**
+	 * Turn these bones (mesh bone indices, the first one the head) about the head's own upright axis over the evaluated
+	 * pose (#9476); 0 degrees leaves the pose alone. Game thread only.
+	 */
+	void SetHeadTurn(TConstArrayView<int32> Bones, float YawDegrees);
 protected:
 	virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override;
 };

@@ -1,5 +1,7 @@
 #include "AcSettingsWidget.h"
 
+#include "AcShellGamepad.h"
+
 #include "AcConfirmationFocusScope.h"
 #include "AcSettingsModel.h"
 #include "AcSettingsWidgetHelpers.h"
@@ -40,15 +42,18 @@ static FText AcSpellBarModeText(EAcSpellBarMode Mode)
 
 void UAcSettingsWidget::AddSpellBarModeRow()
 {
+	const int32 FirstRow = SettingsRows->GetChildrenCount();
 	AddVertical(SettingsRows, MakeChoiceRow(SpellBarModeSettingId, SpellBarModeSettingId, AcSpellBarModeLabel(),
 		AcSpellBarModeDescription()), FMargin(0.0f, 10.0f, 0.0f, 0.0f));
 	// The question asks under the row, in place, claiming nothing (the shell has the keyboard; Escape answers it no).
 	SpellBarModePrompt = WidgetTree->ConstructWidget<UAcUiConfirmation>(UAcUiConfirmation::StaticClass(),
 		TEXT("SpellBarModePrompt"));
+	SpellBarModePrompt->SetPadFocusable(true);
 	SpellBarModePrompt->SetCancelLabel(NSLOCTEXT("MattekarSettings", "SpellBarModeKeep", "Keep Single"));
 	SpellBarModePrompt->OnPayloadConfirmed().AddUObject(this, &UAcSettingsWidget::HandleSpellBarModePromptConfirmed);
 	SpellBarModePrompt->OnPayloadDismissed().AddUObject(this, &UAcSettingsWidget::HandleSpellBarModePromptDismissed);
 	AddVertical(SettingsRows, SpellBarModePrompt, FMargin(0.0f, 4.0f, 0.0f, 0.0f));
+	JoinSearchRows(FirstRow, AcSpellBarModeLabel(), NSLOCTEXT("MattekarSettings", "SpellBarModeSearchWords", "hotbar action bar magic tabs"));
 }
 
 void UAcSettingsWidget::RefreshSpellBarModeRow()
@@ -118,7 +123,7 @@ void UAcSettingsWidget::HandleSpellBarModeStep()
 		NSLOCTEXT("MattekarSettings", "SpellBarModeConfirm", "Use Split"), EAcUiButtonRole::Primary, FAcUiPayload(),
 		EAcUiClaim::None);
 	// The shell has the keyboard: the prompt takes it, so Enter answers yes and Escape no.
-	if (UAcConfirmationFocusScope* Scope = SpellBarModePrompt->GetFocusScope())
+	if (UAcConfirmationFocusScope* Scope = AcShellGamepad::IsLeading() ? nullptr : SpellBarModePrompt->GetFocusScope())
 	{
 		Scope->SetKeyboardFocus();
 	}

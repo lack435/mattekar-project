@@ -3,6 +3,7 @@
 #include "AcLobbyScreen.h"
 
 #include "AcAudioDomain.h"
+#include "AcCharacterScreenStyle.h"
 #include "AcHudPanel.h"
 #include "AcLobbyDomain.h"
 #include "AcLobbyServerStatus.h"
@@ -205,11 +206,13 @@ void UAcLobbyScreen::NativeConstruct()
 	}
 	ApplyScrollBarTheme();
 	AlignBrowseHeader();
+	StartPad();
 	bFocusPending = true;
 }
 
 void UAcLobbyScreen::NativeDestruct()
 {
+	StopPad();
 	UAcHudPanel::UnregisterHudPointerBlocker(this);
 	if (UGameInstance* GameInstance = GetGameInstance())
 	{
@@ -236,6 +239,7 @@ void UAcLobbyScreen::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	}
 	UpdateResponsivePlayLayout();
 	RefreshStatus();
+	TickScene(FVector2D(MyGeometry.GetLocalSize()), InDeltaTime);
 }
 
 void UAcLobbyScreen::UpdateResponsivePlayLayout()
@@ -251,7 +255,7 @@ void UAcLobbyScreen::UpdateResponsivePlayLayout()
 			const float FixedColumns = (56.0f + 88.0f) * TextScale;
 			// Scroll bar room (~16) + row horizontal padding (16) + two column gaps (16).
 			const float NameRoom = ListWidth - FixedColumns - 48.0f;
-			const bool bShouldStack = NameRoom < 120.0f * TextScale;
+			const bool bShouldStack = Stage || NameRoom < 120.0f * TextScale;
 			if (bShouldStack != bStackPlayRows)
 			{
 				bStackPlayRows = bShouldStack;
@@ -382,6 +386,10 @@ void UAcLobbyScreen::RefreshServerStatuses()
 	};
 	RefreshSaved(PlayRows);
 	RefreshSaved(ServersRows);
+	if (Stage)
+	{
+		PresentStageServer();
+	}
 
 	const TArray<FAcLobbyDirectoryEntry>& Directory = Domain->GetDirectory();
 	for (int32 RowIndex = 0; RowIndex < BrowseView.Num(); ++RowIndex)
@@ -399,6 +407,11 @@ UAcUiListRow* UAcLobbyScreen::FindOrAddRow(UScrollBox& List, TArray<TObjectPtr<U
 		UAcUiListRow* Row = WidgetTree->ConstructWidget<UAcUiListRow>(UAcUiListRow::StaticClass(),
 			FName(*FString::Printf(TEXT("%s%d"), Prefix, Pool.Num())));
 		Row->SetColumns(Columns);
+		if (Stage)
+		{
+			Row->SetQuiet(true, &List == PlayList ? AcCharacterScreenStyle::RowNameSize : 0);
+		}
+		Row->SetPadFocusable(true);
 		if (UScrollBoxSlot* RowSlot = Cast<UScrollBoxSlot>(List.AddChild(Row)))
 		{
 			RowSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 2.0f));
@@ -513,6 +526,10 @@ void UAcLobbyScreen::RefreshPlay()
 		: (bLoginShown ? NSLOCTEXT("MattekarLobby", "CancelLogin", "Cancel")
 			: NSLOCTEXT("MattekarLobby", "Play", "Play")));
 	AcLobbySetNote(PlayReason, bCanPlay || bLoginShown ? FText::GetEmpty() : Reason, EAcUiTone::Muted);
+	if (Stage)
+	{
+		PresentStagePlay(bLoginShown);
+	}
 }
 
 void UAcLobbyScreen::HandleDecalChanged(UAcUiCheckBox& CheckBox, bool bIsChecked, const FAcUiPayload& Payload)
@@ -1009,6 +1026,10 @@ bool UAcLobbyScreen::MoveSelection(int32 Direction)
 
 FReply UAcLobbyScreen::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
+	if (HandlePadKey(InKeyEvent))
+	{
+		return FReply::Handled();
+	}
 	const FKey Key = InKeyEvent.GetKey();
 	if (Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right)
 	{
@@ -1088,6 +1109,10 @@ void UAcLobbyScreen::HandleAccountChosen(UAcUiDropdown& Dropdown, FName Key)
 
 void UAcLobbyScreen::HandlePlay()
 {
+	if (Stage && TakePlayStep())
+	{
+		return;
+	}
 	if (Domain && (Domain->GetPhase() == EAcLobbyPhase::LoggingIn ||
 		Domain->GetPhase() == EAcLobbyPhase::NativeInWorld))
 	{
@@ -1144,11 +1169,13 @@ void UAcLobbyScreen::HandleBrowseAdd()
 	{
 		return;
 	}
+	const EAcLobbyPlayStep Step = GetPlayStep();
 	const FString ServerId = Domain->AddDirectoryServer(BrowseIndex);
 	if (!ServerId.IsEmpty())
 	{
 		PlayServerId = ServerId;
 		Refresh();
+		FinishPlayStep(Step);
 	}
 }
 
@@ -1202,6 +1229,7 @@ void UAcLobbyScreen::HandleSaveServer()
 	Server.Description = ServerDescriptionField->GetText().ToString();
 	FText Error;
 	const bool bNew = EditServerId.IsEmpty();
+	const EAcLobbyPlayStep Step = GetPlayStep();
 	const FString SavedId = Domain->SaveServer(Server, Error);
 	if (SavedId.IsEmpty())
 	{
@@ -1212,6 +1240,7 @@ void UAcLobbyScreen::HandleSaveServer()
 	RefreshServers();
 	AcLobbySetNote(ServerFormNote, bNew ? NSLOCTEXT("MattekarLobby", "ServerAdded", "Server added.")
 		: NSLOCTEXT("MattekarLobby", "ServerSaved", "Server saved."), EAcUiTone::Positive);
+	FinishPlayStep(Step);
 }
 
 void UAcLobbyScreen::HandleRemoveServer()
@@ -1265,6 +1294,7 @@ void UAcLobbyScreen::HandleSaveAccount()
 	const FString UserName = AccountNameField->GetText().ToString();
 	const FString Alias = AccountAliasField->GetText().ToString();
 	FText Error;
+	const EAcLobbyPlayStep Step = GetPlayStep();
 	const bool bNew = EditAccountId.IsEmpty();
 	bool bSaved = false;
 	if (bNew)
@@ -1289,6 +1319,7 @@ void UAcLobbyScreen::HandleSaveAccount()
 	RefreshAccounts();
 	AcLobbySetNote(AccountFormNote, bNew ? NSLOCTEXT("MattekarLobby", "AccountAdded", "Account added.")
 		: NSLOCTEXT("MattekarLobby", "AccountSaved", "Account saved."), EAcUiTone::Positive);
+	FinishPlayStep(Step);
 }
 
 void UAcLobbyScreen::HandleRemoveAccount()

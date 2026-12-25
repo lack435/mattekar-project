@@ -10,6 +10,7 @@
 #include "HAL/PlatformProcess.h"
 #include "Misc/AutomationTest.h"
 
+#include <vector>
 #include <initializer_list>
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeChannelDirectoryTest,
@@ -965,6 +966,29 @@ bool FAcNativeCommerceRepliesTest::RunTest(const FString& Parameters)
 	Apply({0xF7B0, Player, 3, 0x196, Pack, 0});
 	TestTrue(TEXT("opening a pack keeps the vendor and does not confirm an order"),
 		World.GetVendor() && Vendor.Id == VendorId && Vendor.Response == VendorResponse);
+
+	// A carried item's new value reaches the open sell list, and only a carried one's.
+	const auto ApplyValue = [&](uint32 ItemId)
+	{
+		std::vector<uint8> Packet{0xCE, 0x02, 0, 0, 1};
+		for (const uint32 Word : {ItemId, 19u, 750u})
+		{
+			for (uint32 Shift = 0; Shift < 32; Shift += 8)
+			{
+				Packet.push_back(static_cast<uint8>(Word >> Shift));
+			}
+		}
+		AcCore::FInboundMessage Message;
+		TestTrue(TEXT("the value update decodes"),
+			World.Consume(Packet.data(), Packet.size(), Message) == AcCore::EInboundDecode::Decoded);
+		AcObserveNativeCommerce(World, Vendor, Trade, Message);
+	};
+	Apply({0xF7B0, Player, 3, 0x22, Pack, Player, 0, 0});
+	const uint32 VendorRevision = Vendor.Revision;
+	ApplyValue(Other);
+	TestEqual(TEXT("an item the player does not carry leaves the vendor list"), Vendor.Revision, VendorRevision);
+	ApplyValue(Pack);
+	TestTrue(TEXT("a carried item's new value refreshes the vendor list"), Vendor.Revision != VendorRevision);
 
 	Apply({0xF7B0, Player, 4, 0x01FD, Player, Partner, 0, 0x40080000});
 	const uint32 Generation = World.GetTrade().Generation;

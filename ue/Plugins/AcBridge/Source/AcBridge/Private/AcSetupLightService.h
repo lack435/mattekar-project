@@ -86,6 +86,9 @@ public:
 	/** Whether AttachSetupLights saw this actor as a placement at all: a static or a mirrored object, not an
 	 *  env cell's room geometry. */
 	static bool IsPlacement(const AActor& Actor);
+	/** A fire, authored replacement or world portal joined or left an actor: the owner parts the lights read are
+	 *  gathered again on the next update. Those three components call it when created and when destroyed. */
+	static void NoteOwnerPartsChanged();
 
 	/** Whether a fixture's own light (not a bare light marker) stands within RadiusCm of Location. */
 	bool HasFixtureLightNear(const FVector& Location, float RadiusCm) const;
@@ -187,6 +190,12 @@ private:
 		bool bDerived = false;
 		bool bLiveLook = false;
 		float Intensity = 0.0f;
+		// The owner's placement tags as of PlacementRevision: they are read again only when some actor's changed.
+		uint32 PlacementRevision = 0;
+		bool bPlacement = false;
+		bool bOutdoorPlacement = false;
+		/** Whether the light's owner stands outdoors now; a light on no placement keeps its spawn-time flag. */
+		bool StandsOutdoors(const ULightComponent& OwnLight);
 	};
 	/**
 	 * A whole-room Olthoi remaster retires unclaimed lights. A dressing can also retire or soften a bare marker

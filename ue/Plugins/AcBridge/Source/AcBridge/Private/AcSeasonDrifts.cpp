@@ -1,11 +1,13 @@
 #include "AcSeasonDrifts.h"
 
+#include "AcAheadAllowance.h"
 #include "AcSeasonAssets.h"
 #include "AcSeasonTypes.h"
 #include "AcAssetLibrary.h"
 #include "AcAutumnLeafMesh.h"
 #include "AcBridgeLog.h"
 #include "AcBridgeSubsystem.h"
+#include "AcGroundWindow.h"
 #include "AcHoltburgDetailMesh.h"
 #include "AcTerrainGroundCoverage.h"
 #include "AcTownWearArtifact.h"
@@ -159,8 +161,11 @@ static uint32 DriftBlock(FIntPoint Key)
 	return static_cast<uint32>((Key.X / 8) << 8 | (Key.Y / 8));
 }
 
-void UAcSeasonDrifts::Tick(UAcWorldStreamer& Streamer, const FVector& Viewer, EAcSeason Season)
+void UAcSeasonDrifts::Tick(UAcWorldStreamer& Streamer, const FVector& Viewer, EAcSeason Season,
+	TConstArrayView<FVector> OtherViewers)
 {
+	bPending = false;
+	FinishBuilds();
 	const bool bWinter = Season == EAcSeason::Winter;
 	const bool bLeaves = Season == EAcSeason::Autumn;
 	// Only snow changes shape with the surface tier. Leaves keep their
@@ -224,18 +229,29 @@ void UAcSeasonDrifts::Tick(UAcWorldStreamer& Streamer, const FVector& Viewer, EA
 	}
 	// Keys stay in the absolute AC grid even when the UE origin rebases.
 	const FVector Absolute = Viewer + FVector(World->OriginLocation);
-	const FVector2D Position(Absolute.X, -Absolute.Y);
-	constexpr double Size = AcWinterDriftMesh::CellCm;
-	auto DistanceSquared = [&](FIntPoint Key)
+	TArray<FVector2D, TInlineAllocator<4>> Positions = {FVector2D(Absolute.X, -Absolute.Y)};
+	for (const FVector& Other : OtherViewers)
 	{
-		return (FVector2D((Key.X + 0.5) * Size, (Key.Y + 0.5) * Size) - Position).SizeSquared();
+		const FVector Place = Other + FVector(World->OriginLocation);
+		Positions.Emplace(Place.X, -Place.Y);
+	}
+	constexpr double Size = AcWinterDriftMesh::CellCm;
+	auto DistanceSquared = [&Positions](FIntPoint Key)
+	{
+		double Nearest = MAX_dbl;
+		for (const FVector2D& Position : Positions)
+		{
+			Nearest = FMath::Min(Nearest,
+				(FVector2D((Key.X + 0.5) * Size, (Key.Y + 0.5) * Size) - Position).SizeSquared());
+		}
+		return Nearest;
 	};
 	const bool bCheckSources = bAutumn && ResidencyRevision != Streamer.GetResidencyRevision();
 	ResidencyRevision = Streamer.GetResidencyRevision();
 	const bool bLowWinterDetail = IsLowWinterDriftDetail(bAutumn);
 	const double ActiveRadius = bAutumn ? AutumnBedRadius : (bLowWinterDetail ? 4200.0 : DriftRadius);
 	const double ActiveRetainRadius = bAutumn ? AutumnBedRetainRadius : (bLowWinterDetail ? 5400.0 : DriftRetainRadius);
-	const int32 ActiveBudget = ActiveDriftTriangleBudget(bAutumn);
+	const int32 ActiveBudget = Positions.Num() * ActiveDriftTriangleBudget(bAutumn);
 	const bool bBudgetGrew = ActiveBudget > LastActiveBudget;
 	LastActiveBudget = ActiveBudget;
 	if (bBudgetGrew)
@@ -310,7 +326,9 @@ void UAcSeasonDrifts::Tick(UAcWorldStreamer& Streamer, const FVector& Viewer, EA
 			}
 		}
 	}
-	if (InFlight >= 2)
+	bPending = InFlight > 0;
+	// The scene behind character select waits for its drifts, with nothing else going on (#9476).
+	if (InFlight >= (AcGroundWindow::IsScene() ? 6 : 2))
 	{
 		return;
 	}
@@ -320,56 +338,63 @@ void UAcSeasonDrifts::Tick(UAcWorldStreamer& Streamer, const FVector& Viewer, EA
 	{
 		return;
 	}
-	const FIntPoint Center(FMath::FloorToInt(Position.X / Size), FMath::FloorToInt(Position.Y / Size));
 	const int32 Reach = FMath::CeilToInt32(ActiveRadius / Size);
 	double Nearest = FMath::Square(ActiveRadius);
 	FIntPoint Best = FIntPoint::ZeroValue;
 	bool bBestBedsOnly = false;
 	AActor* Terrain = nullptr;
-	for (int32 X = Center.X - Reach; X <= Center.X + Reach; ++X)
+	const auto Consider = [&](const FIntPoint& Key)
 	{
-		for (int32 Y = Center.Y - Reach; Y <= Center.Y + Reach; ++Y)
+		const double Distance = DistanceSquared(Key);
+		if (Distance >= Nearest || Key.X < 0 || Key.Y < 0 || Key.X >= 255 * 8 || Key.Y >= 255 * 8)
 		{
-			const FIntPoint Key(X, Y);
-			const double Distance = DistanceSquared(Key);
-			if (Distance >= Nearest || X < 0 || Y < 0 || X >= 255 * 8 || Y >= 255 * 8)
+			return;
+		}
+		bool bBedsOnly = bAutumn && Distance > FMath::Square(AutumnFullRadius);
+		if (const FCell* Existing = Cells.Find(Key))
+		{
+			// A resident Autumn cell is rebuilt only to change tier: up to full detail inside the full radius,
+			// down to its beds beyond the full retain radius. Its current mesh stays until the new one lands.
+			const bool bUpgrade = bAutumn && Existing->bBedsOnly && !bBedsOnly;
+			const bool bDowngrade = bAutumn && !Existing->bBedsOnly &&
+				Distance > FMath::Square(AutumnFullRetainRadius);
+			if (!bUpgrade && !bDowngrade)
 			{
-				continue;
+				return;
 			}
-			bool bBedsOnly = bAutumn && Distance > FMath::Square(AutumnFullRadius);
-			if (const FCell* Existing = Cells.Find(Key))
+			bBedsOnly = bDowngrade;
+		}
+		if (bBudgetFull && !(bBedsOnly && Cells.Contains(Key)))
+		{
+			return;
+		}
+		const uint32 Word = DriftBlock(Key);
+		AActor* Candidate = Streamer.State().TerrainActors.FindRef(Word).Get();
+		if (!Candidate || Streamer.UsesDatOutdoors(Word) ||
+			(Streamer.BlockHasSceneObjects(Word) && !Streamer.State().SceneActors.Contains(Word)) ||
+			(Streamer.BlockHasScenery(Word) && !Streamer.State().SceneryActors.Contains(Word)))
+		{
+			return;
+		}
+		Terrain = Candidate;
+		Best = Key;
+		bBestBedsOnly = bBedsOnly;
+		Nearest = Distance;
+	};
+	for (const FVector2D& Position : Positions)
+	{
+		const FIntPoint Center(FMath::FloorToInt(Position.X / Size), FMath::FloorToInt(Position.Y / Size));
+		for (int32 X = Center.X - Reach; X <= Center.X + Reach; ++X)
+		{
+			for (int32 Y = Center.Y - Reach; Y <= Center.Y + Reach; ++Y)
 			{
-				// A resident Autumn cell is rebuilt only to change tier: up to full detail inside the full radius,
-				// down to its beds beyond the full retain radius. Its current mesh stays until the new one lands.
-				const bool bUpgrade = bAutumn && Existing->bBedsOnly && !bBedsOnly;
-				const bool bDowngrade = bAutumn && !Existing->bBedsOnly &&
-					Distance > FMath::Square(AutumnFullRetainRadius);
-				if (!bUpgrade && !bDowngrade)
-				{
-					continue;
-				}
-				bBedsOnly = bDowngrade;
+				Consider(FIntPoint(X, Y));
 			}
-			if (bBudgetFull && !(bBedsOnly && Cells.Contains(Key)))
-			{
-				continue;
-			}
-			const uint32 Word = DriftBlock(Key);
-			AActor* Candidate = Streamer.State().TerrainActors.FindRef(Word).Get();
-			if (!Candidate || Streamer.UsesDatOutdoors(Word) ||
-				(Streamer.BlockHasSceneObjects(Word) && !Streamer.State().SceneActors.Contains(Word)) ||
-				(Streamer.BlockHasScenery(Word) && !Streamer.State().SceneryActors.Contains(Word)))
-			{
-				continue;
-			}
-			Terrain = Candidate;
-			Best = Key;
-			bBestBedsOnly = bBedsOnly;
-			Nearest = Distance;
 		}
 	}
 	if (Terrain)
 	{
+		bPending = true;
 		Start(Streamer, Best, DriftBlock(Best), *Terrain, bBestBedsOnly);
 	}
 }
@@ -727,7 +752,7 @@ void UAcSeasonDrifts::Start(UAcWorldStreamer& Streamer, FIntPoint Key, uint32 Wo
 		return;
 	}
 
-	const TSharedPtr<const FAcTerrainGroundCoverage> Ground = Streamer.FindTerrainGround(Word);
+	const TSharedPtr<const FAcTerrainGroundCoverage> Ground = Streamer.FindOpenGround(Word);
 	const TSharedPtr<const FAcTownWearArtifact> Wear = Streamer.GetTownWear();
 	Dispatch(Key, [Patch = MoveTemp(Patch), Ground, Offset, Wear, Word, Strength = WearStrength]
 		(FProcMeshSection& Section, TArray<AcAutumnLeafMesh::FContact>&) mutable
@@ -782,12 +807,28 @@ void UAcSeasonDrifts::Dispatch(FIntPoint Key, FBuilder BuildSection)
 		}
 		AsyncTask(ENamedThreads::GameThread, [WeakThis, Key, Request, Result]()
 		{
-			if (UAcSeasonDrifts* Drifts = WeakThis.Get())
+			UAcSeasonDrifts* Drifts = WeakThis.Get();
+			if (Drifts && FAcAheadAllowance::IsOn())
+			{
+				Drifts->Finished.Add({Key, Request, Result});
+			}
+			else if (Drifts)
 			{
 				Drifts->Finish(Key, Request, *Result);
 			}
 		});
 	});
+}
+
+void UAcSeasonDrifts::FinishBuilds()
+{
+	int32 Done = 0;
+	while (Done < Finished.Num() && !FAcAheadAllowance::IsSpent())
+	{
+		const FFinished Build = Finished[Done++];
+		Finish(Build.Key, Build.Request, *Build.Result);
+	}
+	Finished.RemoveAt(0, Done);
 }
 
 void UAcSeasonDrifts::Finish(FIntPoint Key, uint64 Request, FAcSeasonDriftResult& Result)
@@ -819,7 +860,8 @@ void UAcSeasonDrifts::Finish(FIntPoint Key, uint64 Request, FAcSeasonDriftResult
 		ReleasePrevious(0);
 		return;
 	}
-	if (Triangles - Cell->Triangles + Result.Triangles > ActiveDriftTriangleBudget(bAutumn))
+	const int32 Views = AcGroundWindow::CountViews();
+	if (Triangles - Cell->Triangles + Result.Triangles > Views * ActiveDriftTriangleBudget(bAutumn))
 	{
 		Cell->bBudgetDeferred = true;
 		return;

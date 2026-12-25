@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "AcCameraBodyTestHelpers.h"
+#include "AcPrimitiveDataSlots.h"
 #include "AcTownDecorationAssets.h"
 #include "AcTownDecorationLoadTestHelpers.h"
 #include "AcWorldSet.h"
@@ -64,7 +65,7 @@ bool FAcCottageLanternTest::RunTest(const FString&)
 			FLinearColor(250.0f / 255.0f, 215.0f / 255.0f, 156.0f / 255.0f), 0.01f));
 		TestEqual(TEXT("Shared fixture intensity units"), Light->IntensityUnits, ELightUnits::Unitless);
 		TestFalse(TEXT("Shared non-inverse-square falloff"), Light->bUseInverseSquaredFalloff);
-		Source->SetCustomPrimitiveDataFloat(1, 0.17f);
+		Source->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::InteriorAmbient, 0.17f);
 		Owner->UpdateAdditions(true);
 		TestTrue(TEXT("Native service supplies light intensity"), Light->Intensity > 0.0f);
 		for (UStaticMeshComponent* Part : Parts)
@@ -72,9 +73,9 @@ bool FAcCottageLanternTest::RunTest(const FString&)
 			if (Part == Source) { continue; }
 			const TArray<float>& Data = Part->GetCustomPrimitiveData().Data;
 			TestTrue(TEXT("Glass and flame follow current native intensity"),
-				Data.IsValidIndex(0) && FMath::IsNearlyEqual(Data[0], Light->Intensity / 360.0f));
+				Data.IsValidIndex(AcPrimitiveDataSlots::LampGlow) && FMath::IsNearlyEqual(Data[AcPrimitiveDataSlots::LampGlow], Light->Intensity / 360.0f));
 			TestTrue(TEXT("Other cell presentation data is retained"),
-				Data.IsValidIndex(1) && FMath::IsNearlyEqual(Data[1], 0.17f));
+				Data.IsValidIndex(AcPrimitiveDataSlots::InteriorAmbient) && FMath::IsNearlyEqual(Data[AcPrimitiveDataSlots::InteriorAmbient], 0.17f));
 		}
 		Owner->Present(true);
 		ExpectCameraBodies(*this, *Actor);
@@ -84,7 +85,7 @@ bool FAcCottageLanternTest::RunTest(const FString&)
 		{
 			if (Part == Source) { continue; }
 			TestFalse(TEXT("Hidden room hides housing"), Part->IsVisible());
-			TestEqual(TEXT("Hidden room extinguishes glass"), Part->GetCustomPrimitiveData().Data[0], 0.0f);
+			TestEqual(TEXT("Hidden room extinguishes glass"), Part->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::LampGlow], 0.0f);
 		}
 		Owner->UpdateAdditions(true);
 		TestTrue(TEXT("Returning to the room relights the same lantern"), Light->IsVisible());

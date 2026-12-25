@@ -1,6 +1,7 @@
 #include "AcSeasonDrifts.h"
 
 #include "AcAutumnLeafMesh.h"
+#include "AcPrimitiveDataSlots.h"
 #include "AcTerrainGroundCoverage.h"
 #include "AcTownWearArtifact.h"
 #include "AcWorldStreamer.h"
@@ -43,7 +44,7 @@ uint8 UAcSeasonDrifts::LeafSourceMask(const UAcWorldStreamer& Streamer, FIntPoin
 
 static bool HasAutumnCrown(const UStaticMeshComponent& Mesh)
 {
-	constexpr int32 Index = AcSeasonVegetation::AutumnCrownIndex;
+	constexpr int32 Index = AcPrimitiveDataSlots::AutumnCrown;
 	const FCustomPrimitiveData& Data = Mesh.GetCustomPrimitiveData();
 	return Data.Data.IsValidIndex(Index) && Data.Data[Index] > 0.0f && Mesh.GetStaticMesh();
 }
@@ -246,7 +247,7 @@ void UAcSeasonDrifts::StartLeaves(UAcWorldStreamer& Streamer, FIntPoint Key, uin
 			}
 		}
 	}
-	Patch.GroundCuts = Streamer.FindTerrainGround(Word);
+	Patch.GroundCuts = Streamer.FindOpenGround(Word);
 	Patch.Wear = Streamer.GetTownWear();
 	Patch.WearStrength = WearStrength;
 	Dispatch(Key, [Patch = MoveTemp(Patch), bBedsOnly = Cells.FindChecked(Key).bBedsOnly]

@@ -1,5 +1,7 @@
 #include "Kit/AcUiDropdown.h"
 
+#include "AcGamepad.h"
+#include "AcShellGamepad.h"
 #include "AcTextStyle.h"
 #include "AcTooltipWidget.h"
 #include "AcUiClassicArt.h"
@@ -13,6 +15,7 @@
 #include "Kit/SAcUiSkinPaint.h"
 
 #include "Algo/Compare.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Layout/Children.h"
 #include "Layout/LayoutUtils.h"
 #include "Widgets/Input/SButton.h"
@@ -159,9 +162,10 @@ namespace
 					AcUiSkinScrollBar::SetActive(*ListScrollBar, false);
 				}
 			}
-			if (ListView.IsValid() && ListView->GetType() == TEXT("SListView"))
+			// The list keeps the rows it has made, open or shut, and a row's layout is fixed when it is made.
+			if (SComboListType* List = GetList())
 			{
-				StaticCastSharedPtr<SComboListType>(ListView)->RebuildList();
+				List->RebuildList();
 			}
 		}
 
@@ -192,6 +196,75 @@ namespace
 		}
 
 		float GetPopupGap() const { return PopupGap; }
+
+		/** #3782: Step chooses the option that many places on, for a gamepad's left and right on the shut box. */
+		void SetPadStep(TFunction<void(int32)> InStep) { PadStep = MoveTemp(InStep); }
+
+		/** Marks the option that many rows on in the open list, choosing nothing yet. */
+		bool MoveInList(int32 Rows)
+		{
+			SComboListType* List = GetList();
+			if (!List)
+			{
+				return false;
+			}
+			const TArrayView<const TSharedPtr<FString>> Items = List->GetItems();
+			if (Items.IsEmpty())
+			{
+				return false;
+			}
+			const TArray<TSharedPtr<FString>> Marked = List->GetSelectedItems();
+			const int32 From = Marked.IsEmpty() ? INDEX_NONE : Items.Find(Marked[0]);
+			const TSharedPtr<FString> To = Items[FMath::Clamp(From + Rows, 0, Items.Num() - 1)];
+			List->SetSelection(To, ESelectInfo::OnNavigation);
+			List->RequestScrollIntoView(To, 0);
+			return true;
+		}
+
+		/** A shell's box takes the focus while a gamepad may play (#9506), and is the mouse's alone otherwise. */
+		bool SupportsKeyboardFocus() const override
+		{
+			return Super::SupportsKeyboardFocus() || (PadStep && AcGamepad::IsEnabled());
+		}
+
+		FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override
+		{
+			if (!PadStep || !AcGamepad::IsEnabled())
+			{
+				return Super::OnKeyDown(MyGeometry, InKeyEvent);
+			}
+			const FKey Key = InKeyEvent.GetKey();
+			const EUINavigation Way = FSlateApplication::Get().GetNavigationDirectionFromKey(InKeyEvent);
+			if (Way == EUINavigation::Left || Way == EUINavigation::Right)
+			{
+				PadStep(Way == EUINavigation::Right ? 1 : -1);
+				return FReply::Handled();
+			}
+			if (Key.IsGamepadKey() && (Way == EUINavigation::Up || Way == EUINavigation::Down))
+			{
+				// On to the next control; the box's own up and down would choose.
+				return SWidget::OnKeyDown(MyGeometry, InKeyEvent);
+			}
+			return Super::OnKeyDown(MyGeometry, InKeyEvent);
+		}
+
+		int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
+			FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle,
+			bool bParentEnabled) const override
+		{
+			const int32 Layer = Super::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId,
+				InWidgetStyle, bParentEnabled);
+			// Shown to the pad, and to a keyboard that moved here; not after a click.
+			const TOptional<EFocusCause> Focus = HasAnyUserFocus();
+			if (!PadStep || !Focus || (!AcShellGamepad::IsLeading() && *Focus != EFocusCause::Navigation))
+			{
+				return Layer;
+			}
+			FocusOutline = AcUiKitStyle::MakeShellFocusOutline(AcUiPresentation::IsHighContrast());
+			FSlateDrawElement::MakeBox(OutDrawElements, Layer + 1, AllottedGeometry.ToPaintGeometry(), &FocusOutline,
+				ESlateDrawEffect::None, FocusOutline.GetTint(InWidgetStyle));
+			return Layer + 1;
+		}
 
 	protected:
 		void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override
@@ -242,6 +315,13 @@ namespace
 		}
 
 	private:
+		/** The open list itself. SNew names a widget by the word it is given, so it is this and not SListView. */
+		SComboListType* GetList() const
+		{
+			return ListView && ListView->GetType() == TEXT("SComboListType")
+				? static_cast<SComboListType*>(ListView.Get()) : nullptr;
+		}
+
 		TSharedPtr<SBorder> MenuBorder;
 		TSharedRef<FName> ListSkinFamily = MakeShared<FName>(AcUiKitStyle::DropdownListFamily);
 		TSharedPtr<SWidget> ListView;
@@ -249,6 +329,9 @@ namespace
 		TSharedPtr<SScrollBar> ListScrollBar;
 		TSharedPtr<SBox> ListScrollBarBox;
 		float PopupGap = 0.0f;
+		TFunction<void(int32)> PadStep;
+		/** The edge's brush, resolved each paint (a draw element keeps a pointer to it). */
+		mutable FSlateBrush FocusOutline;
 	};
 }
 
@@ -263,6 +346,18 @@ bool UAcUiDropdown::IsAnyListOpen()
 		if (Dropdown->IsOpen())
 		{
 			return true;
+		}
+	}
+	return false;
+}
+
+bool UAcUiDropdown::MoveInOpenList(int32 Rows)
+{
+	for (const TWeakObjectPtr<UAcUiDropdown>& Dropdown : GAcUiBuiltDropdowns)
+	{
+		if (Dropdown.IsValid() && Dropdown->MyComboBox && Dropdown->IsOpen())
+		{
+			return StaticCastSharedPtr<SAcUiComboBox>(Dropdown->MyComboBox)->MoveInList(Rows);
 		}
 	}
 	return false;
@@ -346,6 +441,22 @@ bool UAcUiDropdown::SelectKey(FName Key)
 		KeyChanged.Broadcast(*this, Key);
 	}
 	return true;
+}
+
+bool UAcUiDropdown::Step(int32 Delta)
+{
+	const int32 Current = DropdownOptions.IndexOfByPredicate(
+		[this](const FAcUiDropdownOption& Option) { return Option.Key == SelectedKey; });
+	const int32 Wanted = FMath::Clamp(Current + Delta, 0, DropdownOptions.Num() - 1);
+	return DropdownOptions.IsValidIndex(Wanted) && Wanted != Current && SelectKey(DropdownOptions[Wanted].Key);
+}
+
+void UAcUiDropdown::SetShellFocusable(bool bInShellFocusable)
+{
+	if (ensure(!MyComboBox.IsValid()))
+	{
+		bShellFocusable = bInShellFocusable;
+	}
 }
 
 void UAcUiDropdown::ShowSelected()
@@ -524,9 +635,10 @@ TSharedRef<SWidget> UAcUiDropdown::HandleGenerateWidget(TSharedPtr<FString> Item
 				SAssignNew(LabelBlock, STextBlock)
 				.Text(FText::FromString(Item.IsValid() ? *Item : FString()))
 				.ShadowOffset(FVector2D(0.0, 1.0))
-				.Font(MakeAttributeLambda([]()
+				.Font(MakeAttributeLambda([Size = TextSize]()
 				{
-					return AcTextStyle::Font(AcTextStyle::EAcTextRole::Body, AcTextStyle::EAcTextSurface::Hud);
+					return AcTextStyle::Font(AcTextStyle::EAcTextRole::Body,
+						Size > 0 ? AcTextStyle::EAcTextSurface::Shell : AcTextStyle::EAcTextSurface::Hud, Size);
 				}))
 			]
 		];
@@ -752,6 +864,17 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			SAssignNew(ComboBoxContent, SBox)
 		];
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (bShellFocusable)
+	{
+		StaticCastSharedRef<SAcUiComboBox>(MyComboBox.ToSharedRef())->SetPadStep(
+			[WeakThis = TWeakObjectPtr<UAcUiDropdown>(this)](int32 Delta)
+			{
+				if (UAcUiDropdown* Dropdown = WeakThis.Get())
+				{
+					Dropdown->Step(Delta);
+				}
+			});
+	}
 	if (!IsTemplate() && !IsDesignTime())
 	{
 		GAcUiBuiltDropdowns.AddUnique(this);

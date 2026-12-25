@@ -28,7 +28,13 @@ from holtburg_ground_material import DESCRIPTION as TOWN_GROUND_DESCRIPTION
 from material_graph_edit import batch, quiet, require_no_play_session
 from snow_glint_graph import SNOW_SHADING_INCLUDE, apply_glints
 from spell_scour_material import MF_OBJ as SPELL_SCOUR_MF, build_spell_scour_mf
-from terrain_splat_water import SHORE_ICE_INCLUDE, shallow_water_code
+from terrain_splat_water import (
+    SHORE_ICE_INCLUDE,
+    SHORE_PLANE_PINS,
+    WATER_NORMAL_HLSL,
+    WATER_NORMAL_INCLUDES,
+    shallow_water_code,
+)
 from winter_road import DRY_ROAD_INCLUDE, SLUSH_HLSL, WEATHER_MPC
 
 SEASON_COVER_INCLUDE = "/Plugin/AcBridge/Private/AcSeasonCover.ush"
@@ -39,6 +45,7 @@ SNOW_DESCRIPTION = "ADR 0062 settled winter snow (AcSeasonCover.ush)"
 LIVE_SCOUR_DESCRIPTION = "Spell scour clears live terrain snow (#8503)"
 LOW_DETAIL_DESCRIPTION = "Low tier settled snow (#8554)"
 WATER_DESCRIPTION_KEY = "wet bank rim"
+WATER_NORMAL_DESCRIPTION_KEY = "world-leveled freshwater breeze"
 PUDDLE_DESCRIPTION = "DAT-authored terrain puddle affinity"
 
 # The live snow depth at which the town ground's normal goes flat (holtburg_ground_material.normal: 1/4.55 m).
@@ -571,19 +578,33 @@ def _tracks_node(nodes):
     return next((node for node in nodes if _custom(lambda d: d == TRACKS_DESCRIPTION)(node)), None)
 
 
-def _freeze_shallows(water, snow):
-    """Classic water's shallows freeze with the settled snow's sheltered Winter weight (#8155)."""
+def _freeze_shallows(water, snow, nodes):
+    """Classic water's shallows freeze with the settled snow's sheltered Winter weight (#8155), and read the
+    sea surface's shore planes up to its cut (#9475)."""
     inputs = list(water.get_editor_property("inputs"))
-    if not any(str(pin.get_editor_property("input_name")) == "Winter" for pin in inputs):
+    named = {str(pin.get_editor_property("input_name")) for pin in inputs}
+    missing = [name for name in ("Winter", *SHORE_PLANE_PINS) if name not in named]
+    for name in missing:
         pin = unreal.CustomInput()
-        pin.set_editor_property("input_name", "Winter")
-        water.set_editor_property("inputs", inputs + [pin])
+        pin.set_editor_property("input_name", name)
+        inputs.append(pin)
+    if missing:
+        water.set_editor_property("inputs", inputs)
+    shore = _one(nodes, "water shore texture", lambda node:
+        isinstance(node, unreal.MaterialExpressionTextureSampleParameter2D) and
+        str(node.get_editor_property("parameter_name")) == "WaterShoreDistance")
+    for name, channel in SHORE_PLANE_PINS.items():
+        if not EDIT.connect_material_expressions(shore, channel, water, name):
+            raise RuntimeError(f"settled snow: cannot connect shallows to the shore texture for {name}")
     if not EDIT.connect_material_expressions(snow, "ShelteredWinter", water, "Winter"):
         raise RuntimeError("settled snow: cannot connect shallows to the sheltered Winter weight")
     includes = list(water.get_editor_property("include_file_paths"))
     if SHORE_ICE_INCLUDE not in includes:
         quiet(water, "include_file_paths", includes + [SHORE_ICE_INCLUDE])
     quiet(water, "code", shallow_water_code("Winter"))
+    ripples = _one(nodes, "terrain water normal", _custom(lambda d: WATER_NORMAL_DESCRIPTION_KEY in d))
+    quiet(ripples, "include_file_paths", WATER_NORMAL_INCLUDES)
+    quiet(ripples, "code", WATER_NORMAL_HLSL)
 
 
 def _add_tracks(material, snow, water, x, y):
@@ -635,6 +656,56 @@ def _add_tracks(material, snow, water, x, y):
     return tracks
 
 
+def _answer_shallows_on_off_tier(material):
+    """Keep the shore foam, water optics and ripples on the Off tier too (#9490); idempotent.
+
+    That tier skips MF_AcSurfaceWeather. It used to skip these nodes with it, so matte, still shallows met the sea
+    surface at a hard line along its cut (ADR 0031). They need only a dry colour, roughness and normal: a switch
+    feeds them those where the function is off, and the other tiers compile as before."""
+    nodes = list(EDIT.get_material_expressions(material))
+    foam = _one(nodes, "shore foam", _custom(lambda d: "shore foam and" in d))
+    optics = _one(nodes, "water-fringe optics", _custom(lambda d: "water-fringe" in d))
+    ripples = _one(nodes, "terrain water normal", _custom(lambda d: WATER_NORMAL_DESCRIPTION_KEY in d))
+    weather = _weather_node(nodes)
+
+    def is_tier_switch(node):
+        return isinstance(node, unreal.MaterialExpressionStaticSwitchParameter) and \
+            str(node.get_editor_property("parameter_name")) == "SurfaceTierEnabled"
+    if is_tier_switch(_source(material, foam, "BaseCol")[0]):
+        return
+    tiers = [node for node in nodes if is_tier_switch(node)]
+
+    def answered_by(node):
+        # Without volcanic ground the optics node feeds the specular switch directly too.
+        def takes_main_output(switch):
+            source, output = _source(material, switch, "True")
+            return source == node and output != "Specular"
+        return _one(tiers, "tier output of " + node.get_name(), takes_main_output)
+    colour, roughness, normal = (answered_by(node) for node in (foam, optics, ripples))
+    specular = _one(tiers, "specular tier output", lambda n: n not in (colour, roughness, normal))
+
+    def connect(source, output, target, pin):
+        if not EDIT.connect_material_expressions(source, output, target, pin):
+            raise RuntimeError(f"Off tier shallows: cannot connect {pin}")
+    # _source names a node's first match, so an output of the function or of the optics is named here.
+    for output, node, pin, node_output, enabled in (
+            (colour, foam, "BaseCol", "", (weather, "BaseColor")),
+            (roughness, optics, "RoughIn", "", (weather, "Roughness")),
+            (specular, optics, "SpecIn", "Specular", (weather, "Specular")),
+            (normal, ripples, "NormalIn", "", _source(material, ripples, "NormalIn"))):
+        dry = _source(material, output, "False")
+        switch = EDIT.create_material_expression(
+            material, unreal.MaterialExpressionStaticSwitchParameter,
+            node.get_editor_property("material_expression_editor_x") - 160,
+            node.get_editor_property("material_expression_editor_y"))
+        switch.set_editor_property("parameter_name", "SurfaceTierEnabled")
+        switch.set_editor_property("default_value", True)
+        connect(*enabled, switch, "True")
+        connect(*dry, switch, "False")
+        connect(switch, "", node, pin)
+        connect(node, node_output, output, "False")
+
+
 def apply_settled_snow(material):
     """Give a terrain master (the splat or a regional copy) the settled-snow branch; idempotent.
 
@@ -654,7 +725,7 @@ def apply_settled_snow(material):
         with batch(material) as build:
             _refresh_inputs(material, existing, nodes)
             _configure(existing)
-            _freeze_shallows(water, existing)
+            _freeze_shallows(water, existing, nodes)
             if tracks:
                 _configure_tracks(tracks)
             else:
@@ -664,6 +735,7 @@ def apply_settled_snow(material):
             _refresh_sheen(material, existing)
             _apply_live_snow_scour(material, list(EDIT.get_material_expressions(material)))
             apply_glints(material, existing)
+            _answer_shallows_on_off_tier(material)
         if build.errors:
             raise RuntimeError(f"{material.get_name()}: settled snow does not compile: {build.errors}")
         return existing
@@ -730,7 +802,7 @@ def apply_settled_snow(material):
         for name, (source, output) in bindings.items():
             connect(source, output, snow, name)
         connect(snow, "", water, "A")
-        _freeze_shallows(water, snow)
+        _freeze_shallows(water, snow, nodes)
 
         # Puddles vanish under the cover: affinity x (1 - cover).
         bare = make(unreal.MaterialExpressionOneMinus, 200, 60)
@@ -760,6 +832,7 @@ def apply_settled_snow(material):
         _add_tracks(material, snow, water, x, y)
         _apply_live_snow_scour(material, list(EDIT.get_material_expressions(material)))
         apply_glints(material, snow)
+        _answer_shallows_on_off_tier(material)
     if build.errors:
         raise RuntimeError(f"{material.get_name()}: settled snow does not compile: {build.errors}")
     return snow

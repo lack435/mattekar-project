@@ -20,6 +20,7 @@ class UPrimitiveComponent;
 class UStaticMeshComponent;
 struct FAcCoherentPresentationFrameV1;
 struct FAcEnvCell;
+struct FAcPlacedContentCount;
 namespace AcDungeonLightRules { struct FRuleSet; }
 
 /** One streamed copy of a slot room, as the in-PIE slot editor reads it (#2928). */
@@ -105,6 +106,8 @@ public:
 	void Reset();
 	/** One line per tracked room: its copy, light count against the minimum, and each slot's state. */
 	FString Describe() const;
+	/** Adds the slots Landblock's rooms light to OutCount (#9563). */
+	void CountPlaced(uint32 Landblock, FAcPlacedContentCount& OutCount) const;
 	/** How a kept cell is lit now; false when the service does not keep it. */
 	bool DescribeCellLighting(uint32 FullCellId, FAcCellLightingView& OutView) const;
 	/**

@@ -257,6 +257,10 @@ namespace AcItemReplacement
 	 *  corpus or the Setup is missing. Cached. */
 	const FAcRuntimeStaticMeshData* FindClassicMesh(uint32 SetupId);
 
+	/** Have a worker read SetupId's Classic mesh, so FindClassicMesh does not wait for the disk on the game thread
+	 *  (#9434). True once it can answer without a read; false while the read runs: ask again next frame. */
+	bool PrepareClassicMesh(uint32 SetupId);
+
 	/** The finish a Classic surface draws with (FinishFor its binding in the player's corpus); Plain without the
 	 *  corpus or the surface. Cached. */
 	FFinish FindClassicFinish(uint32 SurfaceId);

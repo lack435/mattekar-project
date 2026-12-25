@@ -588,6 +588,14 @@ void UMattekarSettingsSubsystem::SetDraftInvertVerticalLook(bool bValue)
 	ApplyPreviewValues();
 }
 
+void UMattekarSettingsSubsystem::SetDraftGamepad(const FAcGamepadSettings& Value)
+{
+	if (SettingsModel == nullptr || bDisplayConfirmationPending) { return; }
+	SettingsModel->EditDraft().Gamepad = Value.Validated();
+	SettingsModel->RefreshDirty();
+	ApplyPreviewValues();
+}
+
 void UMattekarSettingsSubsystem::SetDraftDefaultCameraDistance(float Metres)
 {
 	if (SettingsModel == nullptr || bDisplayConfirmationPending || !FMath::IsFinite(Metres)) { return; }

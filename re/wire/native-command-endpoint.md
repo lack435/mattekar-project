@@ -7,7 +7,7 @@ plugin host. The release rehearsal sends its admin teleports through it.
 ## Lifetime and name
 
 Every native session opens it next to its login, whether or not Decal is installed:
-`\\.\pipe\Mattekar.Commands.v27.<pid>.<session-id>`. The `<pid>.<session-id>` part
+`\\.\pipe\Mattekar.Commands.v28.<pid>.<session-id>`. The `<pid>.<session-id>` part
 is new for each login. After the character enters the world, the game log prints:
 
 ```
@@ -24,11 +24,11 @@ one request at a time. A client that finds it busy retries until its own deadlin
 
 The pipe speaks the [Decal action request](native-decal-actions.md) message format
 (`shared/include/ac_decal_action_channel.h`, `AcDecal::FRequest` and `AcDecal::FReply`,
-`ActionVersion` 27). The pipe name carries the same version, and both change together.
+`ActionVersion` 28). The pipe name carries the same version, and both change together.
 
 | Field | Value |
 |---|---|
-| `Version` | `ActionVersion` (27) |
+| `Version` | `ActionVersion` (28) |
 | `RequestId` | Nonzero, chosen by the client; the reply echoes it |
 | `PlayerId` | The id from the log line above |
 | `Action` | 10 (`RunCommand`) |

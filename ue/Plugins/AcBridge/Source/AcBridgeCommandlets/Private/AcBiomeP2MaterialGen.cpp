@@ -2,6 +2,7 @@
 
 #include "AcBiomeP2AssetGenShared.h"
 #include "AcPrecisionFieldGraph.h"
+#include "AcPrimitiveDataSlots.h"
 #include "AcSurfaceMaterialGeneratorLibrary.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -102,7 +103,7 @@ namespace AcBiomeP2AssetGenPrivate
 		Grass->ParameterName = TEXT("BiomeGrassSurface");
 		Grass->DefaultValue = 0.0f;
 		Grass->bUseCustomPrimitiveData = true;
-		Grass->PrimitiveDataIndex = 0;
+		Grass->PrimitiveDataIndex = AcPrimitiveDataSlots::BiomeGrassSurface;
 		Surface->Description = TEXT("Grass pigment, root shading and filtered lengthwise fibers");
 		Surface->OutputType = CMOT_Float3;
 		Surface->IncludeFilePaths.Add(TEXT("/Plugin/AcBridge/Private/AcBiomeGrassSurface.ush"));
@@ -319,15 +320,15 @@ return lerp(Surface, Snow, Amount);
 		Role->ParameterName = TEXT("BiomeWinterRole");
 		Role->DefaultValue = 0.0f;
 		Role->bUseCustomPrimitiveData = true;
-		Role->PrimitiveDataIndex = 1;
+		Role->PrimitiveDataIndex = AcPrimitiveDataSlots::BiomeWinterRole;
 		LawnFlowers->ParameterName = TEXT("BiomeLawnFlowers");
 		LawnFlowers->DefaultValue = 0.0f;
 		LawnFlowers->bUseCustomPrimitiveData = true;
-		LawnFlowers->PrimitiveDataIndex = 3;
+		LawnFlowers->PrimitiveDataIndex = AcPrimitiveDataSlots::BiomeLawnFlowers;
 		PoseBaked->ParameterName = TEXT("BiomeWinterPoseBaked");
 		PoseBaked->DefaultValue = 0.0f;
 		PoseBaked->bUseCustomPrimitiveData = true;
-		PoseBaked->PrimitiveDataIndex = 4;
+		PoseBaked->PrimitiveDataIndex = AcPrimitiveDataSlots::BiomeWinterPoseBaked;
 		Position->WorldPositionShaderOffset = WPT_ExcludeAllShaderOffsets;
 		Zero->Constant = FLinearColor(0.0f, 0.0f, 0.0f, 0.0f);
 		Up->Constant = FLinearColor(0.0f, 0.0f, 100.0f, 0.0f);

@@ -5,8 +5,11 @@
 // ============================================================================
 
 #include "AcWorldStreamer.h"
+#include "AcAuthoredPropPolicy.h"
 #include "AcStaticSnowBindingService.h"
 #include "AcSurfaceWeatherService.h"
+#include "AcWaterTerrainGrid.h"
+#include "AcWorldStreamerState.h"
 #include "AcBridgeSubsystem.h"
 #include "Util/AcFrameMath.h"
 
@@ -95,8 +98,71 @@ uint64 UAcWorldStreamer::AllocateStaticSnowStreamGeneration()
 	return StaticSnow->AllocateStreamGeneration();
 }
 
+// Hand-placed copies of what the world also scatters in its water: they match their scattered neighbours.
+static bool BelongsInWater(uint32 ModelId)
+{
+	switch (ModelId)
+	{
+	case 0x01000A6F: case 0x0100369E: case 0x0100369F: case 0x010036AD: case 0x010036E6: case 0x010036E7:
+	case 0x010036E8: case 0x010036E9: case 0x020003C6: case 0x020003CB: case 0x020003D1: case 0x020003D2:
+	case 0x020003D3: case 0x020003E0: case 0x020003E3: case 0x020003F7: case 0x020004BF: case 0x02000585:
+	case 0x020005C9: case 0x02000686: case 0x02000A38: case 0x020014A1: case 0x020014A2: case 0x020014A3:
+	case 0x020014AF: case 0x020014B0: case 0x020014B1: case 0x020014B5: case 0x020014B6:
+		return true;
+	default:
+		break;
+	}
+	const AcAuthoredProp::ERole Role = AcAuthoredProp::Role(ModelId);
+	return Role == AcAuthoredProp::ERole::RockPile || Role == AcAuthoredProp::ERole::RockPileLight ||
+		Role == AcAuthoredProp::ERole::DarkRockPile || Role == AcAuthoredProp::ERole::FlatRock;
+}
+
+TOptional<FAcShoreSnowSite> UAcWorldStreamer::FindShoreSnowSite(const UStaticMeshComponent& Mesh, uint32 ModelId) const
+{
+	constexpr double ClearOfWaterCm = 5.0;
+	const UStaticMesh* Asset = Mesh.GetStaticMesh();
+	const int32 Cells = State().WorldVertexDim - 1;
+	if (!Asset || Cells <= 0 || BelongsInWater(ModelId)) { return {}; }
+	FVector OriginCm = Mesh.GetComponentLocation();
+	// Placements are posed before they register, so their component bounds are not built yet: take the asset's.
+	double TopCm = Asset->GetBounds().GetBox().TransformBy(Mesh.GetComponentTransform()).Max.Z;
+	if (const UWorld* World = Subsystem ? Subsystem->GetWorld() : nullptr)
+	{
+		OriginCm += FVector(World->OriginLocation);
+		TopCm += World->OriginLocation.Z;
+	}
+	float WaterCm = 0.0f;
+	if (!GetWaterSurfaceHeightAtAcCm(OriginCm.X, -OriginCm.Y, WaterCm) || TopCm < WaterCm + ClearOfWaterCm) { return {}; }
+
+	const double CellCm = State().WorldCellSizeM * AcUtil::AcToUe;
+	const FVector2D Origin(OriginCm.X / CellCm, -OriginCm.Y / CellCm);
+	const FIntPoint Center(FMath::RoundToInt32(Origin.X), FMath::RoundToInt32(Origin.Y));
+	TOptional<FAcShoreSnowSite> Nearest;
+	double NearestSquared = FMath::Square(static_cast<double>(Cells)); // a landblock's width
+	for (int32 X = FMath::Max(0, Center.X - Cells); X <= Center.X + Cells; ++X)
+	{
+		for (int32 Y = FMath::Max(0, Center.Y - Cells); Y <= Center.Y + Cells; ++Y)
+		{
+			const double Squared = FVector2D::DistSquared(FVector2D(X, Y), Origin);
+			if (Squared >= NearestSquared || X / Cells > 0xff || Y / Cells > 0xff) { continue; }
+			FAcShoreSnowSite Site;
+			Site.LandblockWord = (static_cast<uint32>(X / Cells) << 8) | static_cast<uint32>(Y / Cells);
+			Site.AcLocalOrigin = FVector(X % Cells, Y % Cells, 0.0) * State().WorldCellSizeM;
+			uint8 Type = 0;
+			if (!SampleTerrainType(Site.LandblockWord, Site.AcLocalOrigin, Type) ||
+				AcWaterTerrainGrid::IsWaterTerrainType(Type))
+			{
+				continue;
+			}
+			NearestSquared = Squared;
+			Nearest = Site;
+		}
+	}
+	return Nearest;
+}
+
 void UAcWorldStreamer::BindStaticSurfaceSnow(UMeshComponent* Mesh, uint32 LandblockWord,
-	uint32 PlacementId)
+	uint32 PlacementId, const TOptional<FAcShoreSnowSite>& ShoreSite)
 {
 	if (!Mesh) { return; }
 	FAcStaticSnowBinding Binding;
@@ -106,6 +172,7 @@ void UAcWorldStreamer::BindStaticSurfaceSnow(UMeshComponent* Mesh, uint32 Landbl
 	Binding.StreamGeneration = AllocateStaticSnowStreamGeneration();
 	Binding.GroupPlacementCount = PlacementId != 0 ? 1 : 0;
 	Binding.SpatialKind = EAcStaticSnowSpatialKindV1::StaticComponent;
+	Binding.ShoreSite = ShoreSite;
 	PopulateStaticSnowPlacement(Binding, LandblockWord, Mesh->GetComponentTransform());
 	AddStaticSnowMaterials(*Mesh, Binding);
 	if (PlacementId != 0 && Binding.MaterialInstances.Num() > 0)

@@ -175,7 +175,7 @@ bool UAcBiomeDressingDomain::EnsureBlockPlanReady(uint32 Landblock)
 			if (NeighborX >= 0 && NeighborX <= 0xFF && NeighborY >= 0 && NeighborY <= 0xFF)
 			{
 				Input.Ground[DX + 1][DY + 1] =
-					Streamer->FindTerrainGround(static_cast<uint32>((NeighborX << 8) | NeighborY));
+					Streamer->FindOpenGround(static_cast<uint32>((NeighborX << 8) | NeighborY));
 			}
 		}
 	}

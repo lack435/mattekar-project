@@ -39,6 +39,7 @@ void UAcPreWorldScreen::HandleAppearanceChoose(EAcPreWorldCreationField Field, i
 {
 	// The draft shows the colour at once and sends it when the mailbox is free; the swatch already chosen sends
 	// nothing (ADR 0020 optimistic draft).
+	FrameCreationField(Field);
 	if (Domain != nullptr)
 	{
 		Domain->ChooseCreation(Field, Value);
@@ -47,6 +48,7 @@ void UAcPreWorldScreen::HandleAppearanceChoose(EAcPreWorldCreationField Field, i
 
 void UAcPreWorldScreen::HandleAppearanceShade(EAcPreWorldCreationField Field, float Shade)
 {
+	FrameCreationField(Field);
 	if (Domain != nullptr)
 	{
 		Domain->ChooseCreationShade(Field, Shade);

@@ -37,6 +37,15 @@ bool FAcNativeDecalFellowshipTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("solo quit returns transport failure normally"), Access::Fellowship(*Worker, Request), EResult::Unavailable);
 	Request.Action = EAction::FellowshipDisband;
 	TestEqual(TEXT("solo disband returns transport failure normally"), Access::Fellowship(*Worker, Request), EResult::Unavailable);
+	for (const EAction Action : {EAction::FellowshipDismiss, EAction::FellowshipAssignLeader, EAction::SwearAllegiance,
+		EAction::BreakAllegiance})
+	{
+		Request.Action = Action;
+		Request.First = 0;
+		TestEqual(TEXT("a target is required"), Access::Fellowship(*Worker, Request), EResult::InvalidArgument);
+		Request.First = 0x50004321;
+		TestEqual(TEXT("a target reaches transport"), Access::Fellowship(*Worker, Request), EResult::Unavailable);
+	}
 	TestFalse(TEXT("requests never invent a fellowship"), Access::HasFellowship(*Worker));
 	TestEqual(TEXT("raw sends leave no queued UI action"), Access::GameplayCommandCount(*Worker), 0);
 	return true;
@@ -881,6 +890,67 @@ bool FAcNativeDecalFellowshipCreateTest::RunTest(const FString&)
 		&& Peer->Recv(Datagram, sizeof(Datagram), Read) && Read >= static_cast<int32>(sizeof(Expected))
 		&& FMemory::Memcmp(Datagram + Read - sizeof(Expected), Expected, sizeof(Expected)) == 0);
 	TestFalse(TEXT("the request never invents a fellowship"), Access::HasFellowship(*Worker));
+	return true;
+}
+
+// #9614: UtilityBelt's player option, allegiance, fellowship leader and professor commands.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeDecalUtilityCallsTest,
+	"Mattekar.NativeCore.Gameplay.DecalUtilityCalls", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeDecalUtilityCallsTest::RunTest(const FString&)
+{
+	using Access = FAcNativeDecalSessionTestAccess;
+	using AcDecal::EAction;
+	using AcDecal::EResult;
+	Access::FLoopbackSession Session;
+	if (!TestTrue(TEXT("native transport and pipe open"), Access::OpenLoopbackSession(Session)))
+	{
+		return false;
+	}
+	const FUniqueSocket& Peer = Session.Peer;
+	const TUniquePtr<FAcNativeSessionWorker>& Worker = Session.Worker;
+	const auto Sent = [&Peer](TConstArrayView<uint32> Expected)
+	{
+		uint8 Datagram[1024]{};
+		int32 Read = 0;
+		const int32 Size = Expected.Num() * sizeof(uint32);
+		return Peer->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromSeconds(1))
+			&& Peer->Recv(Datagram, sizeof(Datagram), Read) && Read >= Size
+			&& FMemory::Memcmp(Datagram + Read - Size, Expected.GetData(), Size) == 0;
+	};
+	constexpr uint32 Target = 0x50004321;
+	AcDecal::FRequest Request{};
+	Request.PlayerId = Access::Player;
+	uint32 Detail = 0;
+	const auto Ask = [&](EAction Action, uint32 First, uint32 Second = 0, const FString& Text = FString())
+	{
+		Request.Action = Action;
+		Request.First = First;
+		Request.Second = Second;
+		return Access::ExchangeRequest(*Worker, Request, 5.0, Text, &Detail);
+	};
+	constexpr uint32 ShareExperience = AC_PLAYER_OPTION_FELLOWSHIP_SHARE_XP;
+	TestTrue(TEXT("no options before the description"), Ask(EAction::GetPlayerOption, ShareExperience) == EResult::Unavailable);
+	Access::BeginPlayerState(*Worker);
+	TestTrue(TEXT("an option reads as off"), Ask(EAction::GetPlayerOption, ShareExperience) == EResult::Succeeded && Detail == 0);
+	TestTrue(TEXT("an option past the last is malformed"),
+		Ask(EAction::GetPlayerOption, AC_PLAYER_OPTION_COUNT) == EResult::InvalidArgument);
+	TestTrue(TEXT("a value past one is malformed"), Ask(EAction::SetPlayerOption, ShareExperience, 2) == EResult::InvalidArgument);
+	TestTrue(TEXT("an option turns on"), Ask(EAction::SetPlayerOption, ShareExperience, 1) == EResult::Succeeded && Detail == 1);
+	TestTrue(TEXT("the server hears of it"), Sent({0xF7B1, 1, 0x0005, ShareExperience, 1}));
+	TestTrue(TEXT("and it reads as on"), Ask(EAction::GetPlayerOption, ShareExperience) == EResult::Succeeded && Detail == 1);
+	while (Peer->Wait(ESocketWaitConditions::WaitForRead, FTimespan::Zero()))
+	{
+		uint8 Saved[1024]; // The option save, whose layout the player state tests cover.
+		int32 Read = 0;
+		Peer->Recv(Saved, sizeof(Saved), Read);
+	}
+	const uint32 Next = Access::NextActionSequence(*Worker);
+	TestTrue(TEXT("swear is acknowledged"), Ask(EAction::SwearAllegiance, Target) == EResult::Succeeded);
+	TestTrue(TEXT("swear is sent"), Sent({0xF7B1, Next, 0x001D, Target}));
+	TestTrue(TEXT("a tell needs its text"), Ask(EAction::TalkDirect, Target) == EResult::Unavailable);
+	TestTrue(TEXT("a tell is acknowledged"), Ask(EAction::TalkDirect, Target, 0, TEXT("ab")) == EResult::Succeeded);
+	TestTrue(TEXT("a tell carries its text and target"), Sent({0xF7B1, Next + 1, 0x0032, 0x62610002, Target}));
 	return true;
 }
 

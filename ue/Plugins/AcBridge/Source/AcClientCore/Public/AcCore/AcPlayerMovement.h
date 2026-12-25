@@ -34,6 +34,8 @@ namespace AcCore
 		bool bEnabled = false;
 		std::optional<float> Heading;
 		float TurnSpeed = 1.0f;
+		/** A heading that differs is no new control: it waits while the server has the character. */
+		bool bHeadingYields = false;
 	};
 
 	enum class EPlayerMovementInputResult : uint8_t
@@ -81,6 +83,8 @@ namespace AcCore
 	{
 		uint16_t Stamp = 0;
 		uint32_t DestinationCell = 0;
+		// Counts the teleports waited for: a notice's stamp and its arrival's can differ, so the stamp cannot name one.
+		uint32_t Trip = 0;
 	};
 
 	// One character's player prediction. Called only by the transport owner.
@@ -92,8 +96,17 @@ namespace AcCore
 
 		AC_CORE_API bool Open(const std::filesystem::path& DatDirectory, bool bRecordedDrive = false);
 		AC_CORE_API void Reset();
+		/**
+		 * Reads the destination's collision ahead of Observe when Message (its raw bytes) will place the player somewhere
+		 * new. A dungeon takes tens of milliseconds, and Observe runs under a lock that the game thread waits for (#9462).
+		 */
+		AC_CORE_API void PrepareArrival(const uint8_t* Message, size_t Size);
 		// Returns the target of a newly accepted server MoveToObject, or zero.
 		AC_CORE_API uint32_t Observe(const FShadowState& World, const FInboundMessage& Message, double Now);
+		/** Read the animations the player would play for this motion. */
+		void PrepareMotion(const FMovementData& Data);
+		/** Read what colliding with this object and playing its sounds and scripts need. */
+		void PrepareCollisionObject(const FCreateObject& Description);
 		void UpdateCollisionObject(uint32_t ObjectId, const FCreateObject* Description,
 			const FObjectPosition* Pose = nullptr, const FMotionCursor* Cursor = nullptr);
 		AC_CORE_API EPlayerMovementInputResult ApplyInput(const FPlayerMovementInput& Input, double Now);
@@ -144,13 +157,13 @@ namespace AcCore
 		 *  object's PhysicsScriptTable (else its Setup's default table) for the type at Intensity; 0 when unknown. */
 		AC_CORE_API uint32_t ResolveScript(const FShadowState& World, uint32_t ObjectId, uint32_t ScriptType,
 			float Intensity);
-		AC_CORE_API bool LoadScriptSounds(uint32_t ScriptId, FDatSoundScript& OutScript) const;
+		AC_CORE_API bool LoadScriptSounds(uint32_t ScriptId, FDatSoundScript& OutScript);
 		AC_CORE_API uint32_t FindSetupDefaultScript(uint32_t SetupId);
 		/** #5819: the sound a SoundEvent plays on an object, as retail's play_sound picks it: the object's SoundTable
 		 *  (from its physics description; retail has no Setup fallback) for the type, entry by Roll. */
 		AC_CORE_API bool ResolveSound(const FShadowState& World, uint32_t ObjectId, uint32_t SoundType, float Roll,
 			FDatSound& OutSound);
-		AC_CORE_API bool SelectSound(uint32_t TableId, uint32_t SoundType, float Roll, FDatSound& OutSound) const;
+		AC_CORE_API bool SelectSound(uint32_t TableId, uint32_t SoundType, float Roll, FDatSound& OutSound);
 		AC_CORE_API bool CopyResidentSoundPlacements(uint32_t CellId, std::vector<FDatPlacedSound>& Out) const;
 		/** The cells retail keeps around a resident enclosed cell (CEnvCell::grab_visible_cells), or false. */
 		AC_CORE_API bool CopyEnclosedVisibleCells(uint32_t CellId, std::vector<uint16_t>& Out) const;

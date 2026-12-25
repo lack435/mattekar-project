@@ -104,6 +104,7 @@ bool UAcMapWindow::HasRequiredMapBindings() const
 
 void UAcMapWindow::SetMapPresentationVisible(bool bVisible)
 {
+	bGamepadStarts = bVisible;
 	if (!bVisible)
 	{
 		CancelHudLayoutPointerInteraction();

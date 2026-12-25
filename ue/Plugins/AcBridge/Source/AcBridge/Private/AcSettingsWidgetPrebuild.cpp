@@ -1,6 +1,8 @@
 #include "AcSettingsWidget.h"
 
 #include "AcAudioDomain.h"
+#include "AcSettingsPageBox.h"
+#include "AcSettingsSearch.h"
 #include "Kit/AcUiCheckBox.h"
 #include "Kit/AcUiKitChrome.h"
 #include "Kit/AcUiSlider.h"
@@ -19,7 +21,7 @@
  * it shows (Controls, Graphics), so a page shown before its turn costs the least it can.
  */
 static const TCHAR* const PagePrebuildOrder[] = {TEXT("Interface"), TEXT("Controls"), TEXT("Graphics"),
-	TEXT("Presentation"), TEXT("Audio"), TEXT("Accessibility"), TEXT("Gameplay")};
+	TEXT("Gamepad"), TEXT("Presentation"), TEXT("Audio"), TEXT("Accessibility"), TEXT("Gameplay")};
 
 /**
  * The wall time a frame may spend building pages ahead. A page's widgets are built in one step (one page's at most a
@@ -30,7 +32,7 @@ static constexpr double PagePrebuildBudgetSeconds = 0.002;
 /** Frames the menu shows before pages are built ahead, so its opening frame pays for nothing more. */
 static constexpr int32 PagePrebuildWaitTicks = 2;
 
-/** Controls' binding rows added per step while it is built ahead (each is four kit buttons). */
+/** Binding rows added per step while a page is built ahead (each is four kit buttons at most). */
 static constexpr int32 BindingRowsPerStep = 3;
 
 /**
@@ -63,9 +65,10 @@ void UAcSettingsWidget::BuildPageWidgets(FName Category)
 	const FText ShownTitle = SettingsTitle != nullptr ? SettingsTitle->GetText() : FText::GetEmpty();
 
 	// Built out of the tree (each row added to a box in it would build its Slate there), hidden until it shows.
-	SettingsRows = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(),
+	SettingsRows = WidgetTree->ConstructWidget<UAcSettingsPageBox>(UAcSettingsPageBox::StaticClass(),
 		*FString::Printf(TEXT("SettingsRows%s"), *Category.ToString()));
 	SettingsRows->SetVisibility(ESlateVisibility::Collapsed);
+	SearchIndex->bStale = true;
 	ResetFocusLists();
 	const int32 ShellFocusButtons = FocusButtons.Num();
 
@@ -80,6 +83,10 @@ void UAcSettingsWidget::BuildPageWidgets(FName Category)
 	else if (Category == TEXT("Controls"))
 	{
 		RebuildControlsRows();
+	}
+	else if (Category == TEXT("Gamepad"))
+	{
+		RebuildGamepadRows();
 	}
 	else if (Category == TEXT("Interface"))
 	{
@@ -164,23 +171,23 @@ void UAcSettingsWidget::BuildPageWidgets(FName Category)
 	}
 }
 
-bool UAcSettingsWidget::AddBindingRowsAhead(int32 MaxRows)
+bool UAcSettingsWidget::AddBindingRowsAhead(FName Category, int32 MaxRows)
 {
-	UVerticalBox* Controls = SettingsPageRows.FindRef(TEXT("Controls"));
-	FSettingsPage* Page = SettingsPageCache.Find(TEXT("Controls"));
-	if (Controls == nullptr || Page == nullptr)
+	UVerticalBox* PageRows = SettingsPageRows.FindRef(Category);
+	FSettingsPage* Page = SettingsPageCache.Find(Category);
+	if (PageRows == nullptr || Page == nullptr)
 	{
-		Prebuild.NextBindingRow = INDEX_NONE;
+		Prebuild.BindingRows.Remove(Category);
 		return true;
 	}
 	UVerticalBox* const ShownRows = SettingsRows;
 	const TArray<TObjectPtr<UButton>> ShownFocusButtons = FocusButtons;
 	const TArray<TObjectPtr<UWidget>> ShownFocusControls = FocusControls;
-	SettingsRows = Controls;
+	SettingsRows = PageRows;
 	FocusButtons.Reset();
 	FocusControls.Reset();
-	const int32 FirstNewRow = Controls->GetChildrenCount();
-	const bool bDone = AddBindingRows(MaxRows);
+	const int32 FirstNewRow = PageRows->GetChildrenCount();
+	const bool bDone = AddBindingRows(Category, MaxRows);
 	// The rows' controls follow the page's in its focus order, as they would built in one go.
 	for (const TObjectPtr<UButton>& Button : FocusButtons)
 	{
@@ -190,9 +197,9 @@ bool UAcSettingsWidget::AddBindingRowsAhead(int32 MaxRows)
 	{
 		Page->FocusControls.Add(Control.Get());
 	}
-	for (int32 Index = FirstNewRow; Index < Controls->GetChildrenCount(); ++Index)
+	for (int32 Index = FirstNewRow; Index < PageRows->GetChildrenCount(); ++Index)
 	{
-		if (UWidget* Row = Controls->GetChildAt(Index))
+		if (UWidget* Row = PageRows->GetChildAt(Index))
 		{
 			BindPageInterfaceAudio(*Row);
 		}
@@ -205,9 +212,9 @@ bool UAcSettingsWidget::AddBindingRowsAhead(int32 MaxRows)
 
 void UAcSettingsWidget::FinishPageBuiltAhead(FName Category)
 {
-	if (Category == TEXT("Controls") && Prebuild.NextBindingRow != INDEX_NONE)
+	if (HasBindingRowsLeft(Category))
 	{
-		AddBindingRowsAhead(MAX_int32);
+		AddBindingRowsAhead(Category, MAX_int32);
 	}
 }
 
@@ -241,6 +248,10 @@ void UAcSettingsWidget::TickPagePrebuild()
 	for (const TCHAR* Name : PagePrebuildOrder)
 	{
 		const FName Category(Name);
+		if (Category == TEXT("Gamepad") && !bHasGamepadPage)
+		{
+			continue;
+		}
 		if (!SettingsPageCache.Contains(Category))
 		{
 			if (bWorked)
@@ -251,13 +262,13 @@ void UAcSettingsWidget::TickPagePrebuild()
 			BuildPageWidgets(Category);
 			bWorked = true;
 		}
-		while (Category == TEXT("Controls") && Prebuild.NextBindingRow != INDEX_NONE)
+		while (HasBindingRowsLeft(Category))
 		{
 			if (IsBudgetSpent())
 			{
 				return;
 			}
-			AddBindingRowsAhead(BindingRowsPerStep);
+			AddBindingRowsAhead(Category, BindingRowsPerStep);
 			bWorked = true;
 		}
 		UVerticalBox* Rows = SettingsPageRows.FindRef(Category);

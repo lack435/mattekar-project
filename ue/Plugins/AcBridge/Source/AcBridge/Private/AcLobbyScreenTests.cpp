@@ -19,6 +19,7 @@
 #include "Kit/AcUiSkinBorder.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "Util/AcConsoleVariableOverride.h"
 
 static bool AcLobbyTestIsUnder(const UWidget* Widget, const UWidget* Ancestor)
 {
@@ -41,6 +42,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcLobbyScreenLayoutTest,
 
 bool FAcLobbyScreenLayoutTest::RunTest(const FString& Parameters)
 {
+	// The layout with the character screens off (AcLobbySceneTests.cpp has the other).
+	FAcConsoleVariableOverride Screens;
+	Screens.Apply(TEXT("ac.CharacterScreens"), TEXT("0"));
+	ON_SCOPE_EXIT { Screens.Restore(); };
 	FHudLayoutTestViewport Viewport;
 	UAcLobbyScreen* Screen = CreateWidget<UAcLobbyScreen>(Viewport.World, UAcLobbyScreen::StaticClass());
 	if (!TestNotNull(TEXT("the lobby screen is created"), Screen) || !TestNotNull(TEXT("with its tree"),
@@ -152,6 +157,10 @@ bool FAcLobbyScreenRulesTest::RunTest(const FString& Parameters)
 	AcUiPresentation::SetUiStyleOverride(EAcUiStyle::Mattekar);
 	AcUiTheme::Reload();
 
+	// The layout with the character screens off (AcLobbySceneTests.cpp has the other).
+	FAcConsoleVariableOverride Screens;
+	Screens.Apply(TEXT("ac.CharacterScreens"), TEXT("0"));
+	ON_SCOPE_EXIT { Screens.Restore(); };
 	FHudLayoutTestViewport Viewport;
 	UAcLobbyScreen* Screen = CreateWidget<UAcLobbyScreen>(Viewport.World, UAcLobbyScreen::StaticClass());
 	if (!TestNotNull(TEXT("the lobby screen is created"), Screen) || !TestNotNull(TEXT("with its tree"),

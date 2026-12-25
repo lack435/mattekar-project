@@ -5,6 +5,7 @@
 #include "AcInventoryHelpers.h"
 #include "AcUiPresentation.h"
 #include "AcInventoryPackDragOperation.h"
+#include "AcShellGamepad.h"
 #include "AcTextStyle.h"
 #include "AcTooltipWidget.h"
 #include "AcUiPanelRegistry.h"
@@ -120,6 +121,10 @@ void UAcVendorWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		ApplyVendor();
 	}
 	WatchSellQuestion();
+	if (bHintsGamepad != AcShellGamepad::IsLeading())
+	{
+		ApplyTradeHint();
+	}
 }
 
 void UAcVendorWidget::HandleVendorChanged()
@@ -191,7 +196,7 @@ void UAcVendorWidget::HandleRowRightPressed(UAcUiListRow& Row, const FAcUiPayloa
 	}
 }
 
-void UAcVendorWidget::StageRow(const FAcUiPayload& Payload)
+void UAcVendorWidget::StageRow(const FAcUiPayload& Payload, int64 Size)
 {
 	if (Domain == nullptr || BoundModel == nullptr)
 	{
@@ -205,7 +210,7 @@ void UAcVendorWidget::StageRow(const FAcUiPayload& Payload)
 	});
 	if (!Staged)
 	{
-		Domain->StageVendorBuy(Payload.Id, 1);
+		Domain->StageVendorBuy(Payload.Id, Size);
 	}
 	else
 	{
@@ -213,7 +218,7 @@ void UAcVendorWidget::StageRow(const FAcUiPayload& Payload)
 		const int64 Cap = FMath::Min(Staged->MaximumQuantity, AcVendorMaxLineQuantity);
 		if (Staged->Quantity < Cap)
 		{
-			Domain->AdjustVendorStage(Payload.Id, false, Staged->Quantity + 1);
+			Domain->AdjustVendorStage(Payload.Id, false, FMath::Min((Staged->Quantity / Size + 1) * Size, Cap));
 		}
 		else
 		{
@@ -588,6 +593,29 @@ UWidget* UAcVendorWidget::BuildGoods()
 	return Column;
 }
 
+void UAcVendorWidget::ApplyTradeHint()
+{
+	bHintsGamepad = AcShellGamepad::IsLeading();
+	if (!TradeState)
+	{
+		return;
+	}
+	if (bHintsGamepad)
+	{
+		TradeState->SetState(EAcUiStateKind::Empty,
+			LOCTEXT("TradeEmptyGamepad", "Press A on an item for sale to add it, then Y to buy."),
+			LOCTEXT("TradeEmptyDetailGamepad",
+				"To sell, press A on items in your inventory (for a stack, choose how many), then hold Y."));
+		return;
+	}
+	// A double-click only puts an item on the Buying or Selling list; the trade button completes the trade (#7166).
+	TradeState->SetState(EAcUiStateKind::Empty,
+		LOCTEXT("TradeEmpty", "Double-click an item for sale to add it, then select Buy."),
+		LOCTEXT("TradeEmptyDetail",
+			"To sell, drag items here from your inventory or double-click them there (for a stack, choose how many and "
+			"select Add to Sale), then select Sell."));
+}
+
 UWidget* UAcVendorWidget::BuildTrade()
 {
 	UWidgetTree& Tree = *WidgetTree;
@@ -656,12 +684,7 @@ UWidget* UAcVendorWidget::BuildTrade()
 	TradeList = Tree.ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("VendorTradeList"));
 	TradeScroll->AddChild(TradeList);
 	TradeState = Tree.ConstructWidget<UAcUiStateBlock>(UAcUiStateBlock::StaticClass(), TEXT("VendorTradeState"));
-	// A double-click only puts an item on the Buying or Selling list; the trade button completes the trade (#7166).
-	TradeState->SetState(EAcUiStateKind::Empty,
-		LOCTEXT("TradeEmpty", "Double-click an item for sale to add it, then select Buy."),
-		LOCTEXT("TradeEmptyDetail",
-			"To sell, drag items here from your inventory or double-click them there (for a stack, choose how many and "
-			"select Add to Sale), then select Sell."));
+	ApplyTradeHint();
 	if (UOverlaySlot* StateSlot = Area->AddChildToOverlay(TradeState))
 	{
 		StateSlot->SetHorizontalAlignment(HAlign_Fill);
@@ -848,6 +871,12 @@ bool UAcVendorWidget::NativeOnDrop(const FGeometry& InGeometry,
 	}
 	StageSellDrop(Drag->SourceIids);
 	return true;
+}
+
+FText UAcVendorWidget::GetDoubleClickedItemLabel() const
+{
+	return IsEffectivelyShown() && BoundModel && BoundModel->GetVendor().bActive
+		? LOCTEXT("GamepadSell", "Sell") : FText::GetEmpty();
 }
 
 bool UAcVendorWidget::TakeDoubleClickedItem(int64 Iid)

@@ -55,6 +55,12 @@ bool FAcNativeSessionWorker::UpdateTeleportLocked(double Now)
 	const std::optional<AcCore::FPlayerTeleportState> Teleport = PlayerMovement.GetPendingTeleport();
 	if (!Teleport)
 	{
+		if (TeleportHold.GetState().bActive)
+		{
+			// The server showed the player again without an arrival: the wait is over, and so is its cover (#9637).
+			TeleportHold.Reset();
+			TeleportParticleMark.Reset();
+		}
 		return false;
 	}
 	if (TeleportHold.Observe(*Teleport, Now))

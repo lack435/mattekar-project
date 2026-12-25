@@ -1,4 +1,5 @@
 #include "AcRestoredOutfits.h"
+#include "AcCharacterReads.h"
 #include "AcCharacterTextureRemaps.h"
 #include "AcRuntimeTexture.h"
 
@@ -189,51 +190,83 @@ bool UAcRestoredOutfits::EnsureArchive()
 	return Archive.IsValid();
 }
 
-const FAcRestoredPartJoints* UAcRestoredOutfits::FindJoints(uint32 SetupId)
+const FAcRestoredPartJoints* UAcRestoredOutfits::FindJoints(uint32 SetupId, bool* bOutPending)
 {
+	if (bOutPending)
+	{
+		*bOutPending = false;
+	}
 	if (const FAcRestoredPartJoints* Found = Joints.Find(SetupId))
 	{
 		return Found;
 	}
-	if (MissingJoints.Contains(SetupId) || !EnsureArchive())
+	if (!CoversSetup(SetupId))
 	{
 		return nullptr;
 	}
-	TArray<uint8> Payload;
-	FString Error;
-	FAcRestoredPartJoints Decoded;
-	if (!Archive->Contains(EAcRuntimeContentKind::Skeleton, SetupId, 1) ||
-		!Archive->Read(EAcRuntimeContentKind::Skeleton, SetupId, 1, Payload, Error) ||
-		!FAcRestoredPartJoints::Decode(Payload, SetupId, Decoded, Error))
+	UE::Tasks::TTask<TOptional<FAcRestoredPartJoints>>* Pending = PendingJoints.Find(SetupId);
+	if (!Pending)
 	{
-		if (!Error.IsEmpty())
+		// Off the game thread, like the pieces: a slow or busy disk held the frame for it (#9434).
+		Pending = &PendingJoints.Add(SetupId, UE::Tasks::Launch(TEXT("AcRestoredJoints"), [Source = Archive, SetupId]
 		{
-			UE_LOG(LogAcCharacter, Warning, TEXT("Restored part joints for setup 0x%08X invalid: %s"), SetupId, *Error);
+			TArray<uint8> Payload;
+			FString Error;
+			TOptional<FAcRestoredPartJoints> Table;
+			if (!Source->Read(EAcRuntimeContentKind::Skeleton, SetupId, 1, Payload, Error) ||
+				!FAcRestoredPartJoints::Decode(Payload, SetupId, Table.Emplace(), Error))
+			{
+				UE_LOG(LogAcCharacter, Warning, TEXT("Restored part joints for setup 0x%08X invalid: %s"), SetupId, *Error);
+				Table.Reset();
+			}
+			return Table;
+		}, UE::Tasks::ETaskPriority::High));
+		AcCharacterReads::Add(*Pending);
+	}
+	if (!Pending->IsCompleted())
+	{
+		if (bOutPending)
+		{
+			*bOutPending = true;
 		}
+		return nullptr;
+	}
+	TOptional<FAcRestoredPartJoints> Table = MoveTemp(Pending->GetResult());
+	PendingJoints.Remove(SetupId);
+	if (!Table)
+	{
 		MissingJoints.Add(SetupId);
 		return nullptr;
 	}
-	return &Joints.Add(SetupId, MoveTemp(Decoded));
+	return &Joints.Add(SetupId, MoveTemp(*Table));
 }
 
-const FAcRuntimeStaticMeshData* UAcRestoredOutfits::FindPiece(uint32 Gfx, bool& bOutPending)
+const FAcRuntimeStaticMeshData* UAcRestoredOutfits::FindPiece(uint32 Gfx, EPiece& OutState)
 {
-	bOutPending = false;
+	OutState = EPiece::Ready;
 	if (const TUniquePtr<FAcRuntimeStaticMeshData>* Found = Pieces.Find(Gfx))
 	{
 		return Found->Get();
 	}
-	if (const TSharedPtr<FPieceJob, ESPMode::ThreadSafe>* Job = PendingPieces.Find(Gfx))
+	if (const TSharedPtr<FPieceJob, ESPMode::ThreadSafe> Job = PendingPieces.FindRef(Gfx))
 	{
-		if (!(*Job)->Task.IsCompleted())
+		OutState = Job->State;
+		if (OutState != EPiece::Ready)
 		{
-			bOutPending = true;
 			return nullptr;
 		}
-		TUniquePtr<FAcRuntimeStaticMeshData> Rounded = MakeUnique<FAcRuntimeStaticMeshData>(MoveTemp((*Job)->Result));
 		PendingPieces.Remove(Gfx);
-		return Pieces.Add(Gfx, MoveTemp(Rounded)).Get();
+		if (Job->Result)
+		{
+			if (Job->bRounded)
+			{
+				RoundedPieces.Add(Gfx);
+			}
+			return Pieces.Add(Gfx, MakeUnique<FAcRuntimeStaticMeshData>(MoveTemp(*Job->Result))).Get();
+		}
+		MissingPieces.Add(Gfx);
 	}
+	OutState = EPiece::Missing;
 	if (MissingPieces.Contains(Gfx))
 	{
 		return nullptr;
@@ -245,31 +278,43 @@ const FAcRuntimeStaticMeshData* UAcRestoredOutfits::FindPiece(uint32 Gfx, bool& 
 		const FString Path = AcUtil::AcLooseArtifactPath(TEXT("runtime-bound-mesh-corpus.accontent"));
 		ClassicArchive = Path.IsEmpty() ? nullptr : FAcRuntimeContentArchive::Load(Path, Error);
 	}
-	TArray<uint8> Payload;
-	FString Error;
-	FAcRuntimeStaticMeshData Classic;
-	if (!ClassicArchive.IsValid() || !ClassicArchive->Contains(EAcRuntimeContentKind::StaticMesh, Gfx, 0) ||
-		!ClassicArchive->Read(EAcRuntimeContentKind::StaticMesh, Gfx, 0, Payload, Error) ||
-		!FAcRuntimeStaticMesh::Decode(Payload, Classic, Error))
+	if (!ClassicArchive.IsValid() || !ClassicArchive->Contains(EAcRuntimeContentKind::StaticMesh, Gfx, 0))
 	{
-		MissingPieces.Add(Gfx);   // no geometry: the part draws nothing, as in Classic
+		MissingPieces.Add(Gfx);
 		return nullptr;
 	}
-	const int32 Level = AcRestoredPartRounding::LevelFor(Classic.Indices.Num() / 3);
-	if (Level < 2)
-	{
-		// Too dense to round within budget: the Classic mesh is the piece.
-		return Pieces.Add(Gfx, MakeUnique<FAcRuntimeStaticMeshData>(MoveTemp(Classic))).Get();
-	}
-	// Round off the game thread; the outfit presents Classic until every piece is in.
+	// Read and rounded off the game thread. Reading here held the frame a character came into view for as long as the
+	// disk took over 17 records (#9434). The read goes ahead of the world's streaming, whose backlog would keep the
+	// character unseen; the rounding takes its turn.
 	TSharedPtr<FPieceJob, ESPMode::ThreadSafe> NewJob = MakeShared<FPieceJob, ESPMode::ThreadSafe>();
-	NewJob->Source = MoveTemp(Classic);
-	NewJob->Task = UE::Tasks::Launch(TEXT("AcRestoredPartRound"), [Job = NewJob, Level]
+	AcCharacterReads::Add(UE::Tasks::Launch(TEXT("AcRestoredPart"), [Job = NewJob.ToSharedRef(), Source = ClassicArchive, Gfx]
 	{
-		AcRestoredPartRounding::Round(Job->Source, Level, Job->Result);
-	});
+		TArray<uint8> Payload;
+		FString Error;
+		FAcRuntimeStaticMeshData Classic;
+		const bool bDecoded = Source->Read(EAcRuntimeContentKind::StaticMesh, Gfx, 0, Payload, Error) &&
+			FAcRuntimeStaticMesh::Decode(Payload, Classic, Error);
+		const int32 Level = bDecoded ? AcRestoredPartRounding::LevelFor(Classic.Indices.Num() / 3) : 0;
+		if (Level < 2)
+		{
+			if (bDecoded)
+			{
+				// Too dense to round within budget: the Classic mesh is the piece.
+				Job->Result = MoveTemp(Classic);
+			}
+			Job->State = EPiece::Ready;
+			return;
+		}
+		Job->State = EPiece::Rounding;
+		UE::Tasks::Launch(TEXT("AcRestoredPartRound"), [Job, Classic = MoveTemp(Classic), Level]
+		{
+			AcRestoredPartRounding::Round(Classic, Level, Job->Result.Emplace());
+			Job->bRounded = true;
+			Job->State = EPiece::Ready;
+		});
+	}, UE::Tasks::ETaskPriority::High));
 	PendingPieces.Add(Gfx, MoveTemp(NewJob));
-	bOutPending = true;
+	OutState = EPiece::Reading;
 	return nullptr;
 }
 
@@ -282,9 +327,50 @@ void UAcRestoredOutfits::PrewarmWornGarments()
 	WornGarments->Prewarm();
 }
 
+void UAcRestoredOutfits::RequestPieces(
+	TConstArrayView<uint32> PartGfx, const TBitArray<>& Covered, bool& bOutReading, bool& bOutRounding)
+{
+	for (int32 Part = 0; Part < PartGfx.Num(); ++Part)
+	{
+		if (PartGfx[Part] != 0 && !Covered[Part])
+		{
+			AcDomainProfile::FStep Step(TEXT("pieces"));
+			EPiece State = EPiece::Missing;
+			FindPiece(PartGfx[Part], State);
+			bReadingPieces |= State == EPiece::Reading;
+			bOutReading |= State == EPiece::Reading;
+			bOutRounding |= State == EPiece::Rounding;
+		}
+		else if (PartGfx[Part] != 0)
+		{
+			AcDomainProfile::FStep Step(TEXT("covered parts"));
+			bOutReading |= !AcItemReplacement::PrepareClassicMesh(PartGfx[Part]);
+		}
+	}
+}
+
+bool UAcRestoredOutfits::HasRoundedPiece(TConstArrayView<uint32> PartGfx) const
+{
+	return PartGfx.ContainsByPredicate([this](uint32 Gfx) { return RoundedPieces.Contains(Gfx); });
+}
+
+void UAcRestoredOutfits::Prefetch(uint32 SetupId, TConstArrayView<uint32> PartGfx)
+{
+	FindJoints(SetupId);
+	for (const uint32 Gfx : PartGfx)
+	{
+		if (Gfx != 0)
+		{
+			EPiece State = EPiece::Missing;
+			FindPiece(Gfx, State);
+		}
+	}
+}
+
 bool UAcRestoredOutfits::CoversSetup(uint32 SetupId)
 {
-	return FindJoints(SetupId) != nullptr;
+	return Joints.Contains(SetupId) || (!MissingJoints.Contains(SetupId) && EnsureArchive() &&
+		Archive->Contains(EAcRuntimeContentKind::Skeleton, SetupId, 1));
 }
 
 const FAcRestoredOutfitCompose* UAcRestoredOutfits::FindCompose(const USkeletalMesh* Mesh) const
@@ -321,6 +407,8 @@ EAcRestoredOutfitResult UAcRestoredOutfits::FindOrBuild(uint32 SetupId, const FA
 	USkeletalMesh*& OutMesh, bool bWornGarments, const TMap<uint32, uint32>* Retarget,
 	TConstArrayView<AcCore::FTextureMapChange> PartTextureChanges)
 {
+	bReadingInputs = false;
+	bReadingPieces = false;
 	const FAcCharacterTextureRemaps Remaps(Retarget, PartTextureChanges);
 	const bool bOverridesKnown = Retarget || !PartTextureChanges.IsEmpty();
 	OutMesh = nullptr;
@@ -333,7 +421,7 @@ EAcRestoredOutfitResult UAcRestoredOutfits::FindOrBuild(uint32 SetupId, const FA
 			WornGarments = NewObject<UAcWornGarments>(this);
 		}
 		AcDomainProfile::FStep Step(TEXT("garment resolve"));
-		WornGarments->Resolve(RigidMesh, PartGfx, Garments);
+		WornGarments->Resolve(SetupId, RigidMesh, PartGfx, Garments);
 	}
 	TBitArray<> Covered(false, PartGfx.Num());
 	uint32 WornHash = 0;
@@ -375,23 +463,19 @@ EAcRestoredOutfitResult UAcRestoredOutfits::FindOrBuild(uint32 SetupId, const FA
 			return EAcRestoredOutfitResult::Building;
 		}
 	}
-	const FAcRestoredPartJoints* SetupJoints = FindJoints(SetupId);
+	bool bReading = false;
+	const FAcRestoredPartJoints* SetupJoints = FindJoints(SetupId, &bReading);
 	USkeleton* Skeleton = RigidMesh.GetSkeleton();
-	if (!SetupJoints || !Skeleton)
+	if ((!SetupJoints && !bReading) || !Skeleton)
 	{
 		return EAcRestoredOutfitResult::Unavailable;
 	}
-	// Ask for every piece first, so all of an outfit's rounding runs in parallel.
 	bool bAnyPending = false;
-	for (int32 Part = 0; Part < PartGfx.Num(); ++Part)
+	RequestPieces(PartGfx, Covered, bReading, bAnyPending);
+	bReadingInputs = bReading;
+	if (bReading)
 	{
-		bool bPending = false;
-		if (PartGfx[Part] != 0 && !Covered[Part])
-		{
-			AcDomainProfile::FStep Step(TEXT("pieces"));
-			FindPiece(PartGfx[Part], bPending);
-		}
-		bAnyPending |= bPending;
+		return EAcRestoredOutfitResult::Building;
 	}
 	if (bAnyPending)
 	{
@@ -450,8 +534,8 @@ EAcRestoredOutfitResult UAcRestoredOutfits::FindOrBuild(uint32 SetupId, const FA
 		{
 			continue;
 		}
-		bool bPending = false;
-		const FAcRuntimeStaticMeshData* Piece = FindPiece(Gfx, bPending);
+		EPiece PieceState = EPiece::Missing;
+		const FAcRuntimeStaticMeshData* Piece = FindPiece(Gfx, PieceState);
 		if (!Piece)
 		{
 			continue;   // no geometry (an empty placeholder GfxObj): the part draws nothing, as in Classic
@@ -490,6 +574,7 @@ EAcRestoredOutfitResult UAcRestoredOutfits::FindOrBuild(uint32 SetupId, const FA
 					PartTextures.AddUnique(Slot.Binding.TextureSourceId);
 				}
 				bool bPiecePending = false;
+				AcDomainProfile::FStep Step(TEXT("piece resolve"));
 				const bool bPiece = WornGarments->ResolvePiece(
 					Gfx, PartTextures, Remaps.BuildPartTargets(Part), Worn, bPiecePending);
 				// A piece's mesh is prepared off the game thread on first sight (#4526): the outfit waits for it.
@@ -532,9 +617,14 @@ EAcRestoredOutfitResult UAcRestoredOutfits::FindOrBuild(uint32 SetupId, const FA
 			int32 OutfitSlot = INDEX_NONE;
 			if (SourceSlot != INDEX_NONE)
 			{
+				// The base parts share a slot by surface, but one part's texture may tile where another's ends (#9501).
+				const FAcTextureBorderClamp PartClamp = FAcRuntimeSkeletalMaterialSlot::FindSharedBorderClamp(
+					*SourceSlots, Section.SurfaceId, bSwapped ? INDEX_NONE : Part);
 				if (const int32* Existing = OutfitSlotBySource.Find({SourceKey, SourceSlot}))
 				{
 					OutfitSlot = *Existing;
+					FAcTextureBorderClamp& SlotClamp = OutfitCompose.Slots[OutfitSlot].BorderClamp;
+					SlotClamp = SlotClamp.Combine(PartClamp);
 				}
 				else
 				{
@@ -546,6 +636,7 @@ EAcRestoredOutfitResult UAcRestoredOutfits::FindOrBuild(uint32 SetupId, const FA
 					}
 					FAcRuntimeSkeletalMaterialSlot Slot = (*SourceSlots)[SourceSlot];
 					Slot.PartIndex = Part;
+					Slot.BorderClamp = PartClamp;
 					if (Slot.PaletteIndexMap != INDEX_NONE)
 					{
 						Slot.PaletteIndexMap += IndexMapBase[SourceKey];
@@ -1111,7 +1202,9 @@ void UAcRestoredOutfits::Reset()
 	bArchiveTried = false;
 	Joints.Reset();
 	MissingJoints.Reset();
+	PendingJoints.Reset();
 	Pieces.Reset();
+	RoundedPieces.Reset();
 	MissingPieces.Reset();
 	PendingPieces.Reset();   // a running job owns its data and finishes harmlessly
 	ClassicArchive.Reset();

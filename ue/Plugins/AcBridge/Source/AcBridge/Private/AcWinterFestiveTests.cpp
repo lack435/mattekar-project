@@ -3,6 +3,8 @@
 #include "AcBridgeSubsystem.h"
 #include "AcDungeonAmbientChannels.h"
 #include "AcExteriorLightSchedule.h"
+#include "AcHoltburgDetailMesh.h"
+#include "AcPrimitiveDataSlots.h"
 #include "AcWinterFestiveDomain.h"
 #include "Util/AcConsoleVariableOverride.h"
 #include "Util/AcWinterWindows.h"
@@ -71,6 +73,75 @@ bool FAcWinterFestiveLifecycleTest::RunTest(const FString&)
 	TestTrue(TEXT("stands again"), Second.IsValid());
 	Domain->OnBridgeLost();
 	TestFalse(TEXT("disconnect destroys prop"), Second.IsValid());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcWinterFestiveHostPartTest,
+	"Mattekar.Seasons.Festive.HostPart",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcWinterFestiveHostPartTest::RunTest(const FString&)
+{
+	// #9531: the editor numbers unnamed components up from 0, a packaged game down from about 2147483646, and a
+	// remaster's parts do not always come up in one order. The same part must bind each time.
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	UStaticMesh* Art = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Mattekar/Rendition/Holtburg/Fixtures/SM_iron.SM_iron"));
+	if (!TestNotNull(TEXT("test world"), World))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+	if (!TestNotNull(TEXT("stand-in part art"), Art))
+	{
+		return false;
+	}
+	enum class EPart : uint8 { Shell, Detail, Asset, Named };
+	auto Check = [&](const TCHAR* What, int32 FirstNumber, int32 Step, TConstArrayView<EPart> Order)
+	{
+		AActor* Host = World->SpawnActor<AActor>();
+		TMap<EPart, UStaticMeshComponent*> Parts;
+		int32 Number = FirstNumber;
+		for (const EPart Kind : Order)
+		{
+			const FName Name = Kind == EPart::Named ? FName(TEXT("HoltburgWell"))
+				: FName(TEXT("StaticMeshComponent"), NAME_EXTERNAL_TO_INTERNAL(Number));
+			Number += Step;
+			UStaticMeshComponent* Component = NewObject<UStaticMeshComponent>(Host, Name);
+			Parts.Add(Kind, Component);
+			if (Kind == EPart::Shell)
+			{
+				Host->SetRootComponent(Component);
+			}
+			// The shell and its detail copy draw meshes built at run time, which have generated names of their own.
+			Component->SetStaticMesh(Kind == EPart::Asset ? Art : NewObject<UStaticMesh>(Host));
+			if (Kind == EPart::Detail)
+			{
+				Component->ComponentTags.Add(AcHoltburgDetailMesh::DetailTag);
+			}
+		}
+		auto Find = [Host](FName Part) { return UAcWinterFestiveDomain::FindHostPart(*Host, Part); };
+		TestTrue(FString::Printf(TEXT("%s: the shell"), What), Find(TEXT("Shell")) == Parts[EPart::Shell]);
+		TestTrue(FString::Printf(TEXT("%s: the detail copy"), What), Find(TEXT("HoltburgBuildingDetail")) == Parts[EPart::Detail]);
+		TestTrue(FString::Printf(TEXT("%s: a mesh asset"), What), Find(TEXT("SM_iron")) == Parts[EPart::Asset]);
+		TestTrue(FString::Printf(TEXT("%s: a named component"), What), Find(TEXT("HoltburgWell")) == Parts[EPart::Named]);
+		TestNull(FString::Printf(TEXT("%s: a part the host has not got"), What), Find(TEXT("SM_SmithExterior")));
+		Host->Destroy();
+	};
+	const EPart Usual[] = {EPart::Shell, EPart::Detail, EPart::Asset, EPart::Named};
+	const EPart Late[] = {EPart::Asset, EPart::Named, EPart::Shell, EPart::Detail};
+	Check(TEXT("editor names"), 0, 1, Usual);
+	Check(TEXT("packaged names"), 2147483646, -1, Usual);
+	Check(TEXT("another order"), 0, 1, Late);
+
+	TArray<FString> Errors;
+	TArray<AcWinterFestive::FPlacement> Rows;
+	AcWinterFestive::Parse(TEXT(R"({"schema":"mattekar.seasons.festive.v1","placements":[
+		{"landblock":"0xA9B4","host":{"model":"0x01000C17","at":[90,157,66],"part":"StaticMeshComponent_1"},
+		 "mount":[0,0,1],"meshes":["/Game/StandIn/SM_Lantern"]},
+		{"landblock":"0xA9B4","host":{"model":"0x01000C17","at":[90,157,66],"part":"StaticMeshComponent0"},
+		 "mount":[0,0,1],"meshes":["/Game/StandIn/SM_Lantern"]}]})"), Rows, Errors);
+	TestEqual(TEXT("a generated part name is refused"), Errors.Num(), 1);
+	TestEqual(TEXT("a mesh actor's own component name is kept"), Rows.Num(), 1);
 	return true;
 }
 
@@ -251,6 +322,19 @@ bool FAcWinterFestiveHostedTest::RunTest(const FString&)
 		return Piece ? Piece->FindComponentByClass<UPointLightComponent>() : nullptr;
 	};
 
+	// As the ease starts, a piece waits for its turn among SpawnSpreadTicks ticks (#9433); this one is row 0.
+	Domain->SpawnTick = 1;
+	for (uint32 Turn = 1; Turn < AcWinterFestive::SpawnSpreadTicks; ++Turn)
+	{
+		Tick(0.001f);
+	}
+	TestEqual(TEXT("a piece waits for its turn"), Spawns, 0);
+	Tick(0.001f);
+	TestEqual(TEXT("and goes up on it"), Spawns, 1);
+	// A season that is already under way does not wait.
+	Domain->Standing[0]->Destroy();
+	Spawns = 0;
+	Domain->SpawnTick = 1;
 	Tick(0.25f);
 	TestEqual(TEXT("the piece stands on its host"), Spawns, 1);
 	if (!TestNotNull(TEXT("piece mesh"), PieceMesh()) || !TestNotNull(TEXT("piece light"), PieceLight()))
@@ -353,8 +437,8 @@ bool FAcWinterFestiveHostedTest::RunTest(const FString&)
 		const UStaticMeshComponent* Fitting = PieceMesh();
 		const float ExpectedFade = FMath::Min(1.0f, 2.0f * (1.0f - Weight));
 		TestTrue(TEXT("the garland fades in and back out after the Default half of the ease"), Fitting &&
-			Fitting->GetCustomPrimitiveData().Data.IsValidIndex(0) &&
-			Fitting->GetCustomPrimitiveData().Data[0] == ExpectedFade);
+			Fitting->GetCustomPrimitiveData().Data.IsValidIndex(AcPrimitiveDataSlots::DressingFade) &&
+			Fitting->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::DressingFade] == ExpectedFade);
 	}
 	Tick(1.0f, EAcSeason::Autumn);
 	TestNull(TEXT("Autumn removes the garland"), PieceMesh());
@@ -374,7 +458,7 @@ bool FAcWinterFestiveHostedTest::RunTest(const FString&)
 		Tick(0.25f, Active);
 		const UStaticMeshComponent* Shade = PieceMesh();
 		TestTrue(TEXT("shade half dissolved during the ease"), Shade && Shade->IsVisible() &&
-			Shade->GetCustomPrimitiveData().Data.IsValidIndex(0) && Shade->GetCustomPrimitiveData().Data[0] == 0.5f);
+			Shade->GetCustomPrimitiveData().Data.IsValidIndex(AcPrimitiveDataSlots::DressingFade) && Shade->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::DressingFade] == 0.5f);
 		Tick(AcWinterFestive::PieceShowWeight, Active);
 		TestNull(TEXT("shade gone when the seasonal fitting appears"), PieceMesh());
 	}
@@ -549,7 +633,7 @@ bool FAcWinterFestiveLanternLightTest::RunTest(const FString&)
 			return -1.0f;
 		}
 		const TArray<float>& Data = Mesh->GetCustomPrimitiveData().Data;
-		return Data.IsValidIndex(1) ? Data[1] : -1.0f;
+		return Data.IsValidIndex(AcPrimitiveDataSlots::WinterLanternGlow) ? Data[AcPrimitiveDataSlots::WinterLanternGlow] : -1.0f;
 	};
 
 	// Daytime: dusk threshold above NightBlend (0) -> light hidden and 0 cd, glow mesh stays visible with CPD 1 == 0.

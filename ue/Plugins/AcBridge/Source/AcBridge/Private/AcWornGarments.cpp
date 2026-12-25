@@ -21,7 +21,7 @@
 // The human-order parts the pilot's fit binds (ADR 0045): every humanoid body's first 17 parts.
 static constexpr int32 AcWornFitParts = 17;
 
-static bool AcWornParseId(const FString& Text, uint32 Kind, uint32& OutId)
+bool AcWornGarments::ParseId(const FString& Text, uint32 Kind, uint32& OutId)
 {
 	if (Text.Len() != 10 || !Text.StartsWith(TEXT("0x")))
 	{
@@ -101,7 +101,7 @@ static bool AcWornReadPieces(const TArray<TSharedPtr<FJsonValue>>& Rows, const F
 		FString GfxText;
 		FAcWornPieceRegistration Piece;
 		if (!Value || !Value->TryGetObject(Row) || !Row || !(*Row)->TryGetStringField(TEXT("gfxobj"), GfxText) ||
-			!AcWornParseId(GfxText, 0x01, Piece.GfxObj) || !(*Row)->TryGetObjectField(TEXT("textures"), Textures) ||
+			!AcWornGarments::ParseId(GfxText, 0x01, Piece.GfxObj) || !(*Row)->TryGetObjectField(TEXT("textures"), Textures) ||
 			(*Row)->Values.Num() != 3)
 		{
 			OutError = TEXT("each piece needs a 0x01 gfxobj, a directory and a textures object");
@@ -115,8 +115,8 @@ static bool AcWornReadPieces(const TArray<TSharedPtr<FJsonValue>>& Rows, const F
 		{
 			FString NewText;
 			uint32 Old = 0, New = 0;
-			if (!AcWornParseId(Texture.Key, 0x05, Old) || !Texture.Value || !Texture.Value->TryGetString(NewText) ||
-				!AcWornParseId(NewText, 0x05, New))
+			if (!AcWornGarments::ParseId(Texture.Key, 0x05, Old) || !Texture.Value || !Texture.Value->TryGetString(NewText) ||
+				!AcWornGarments::ParseId(NewText, 0x05, New))
 			{
 				OutError = TEXT("piece textures map 0x05 SurfaceTexture ids to 0x05 ids");
 				return false;
@@ -1236,60 +1236,6 @@ void UAcWornGarments::EnsureCatalog()
 #endif
 }
 
-void UAcWornGarments::ReadPayload(const FString& Directory, FPayloadRead& Out)
-{
-	FString Json;
-	FPayload& Payload = Out.Payload;
-	if (!FFileHelper::LoadFileToString(Json, *FPaths::Combine(Directory, TEXT("mesh.json"))))
-	{
-		Out.Error = TEXT("cannot read mesh.json");
-		return;
-	}
-	if (!AcReadCreaturePilotPayload(Json, Payload.Mesh, Out.Error) ||
-		!AcReadCreaturePilotMaterialMaps(Directory, Out.Maps, Out.Error) || !AcPrepareCreaturePilotMaterialMaps(Out.Maps, Out.Error))
-	{
-		return;
-	}
-	Out.Error.Reset();
-	Payload.Surface = MakeShared<const FAcCreaturePilotSurface>(FAcCreaturePilotSurface::Measure(Payload.Mesh, {}));
-	for (const FAcRuntimeSkeletalBone& Bone : Payload.Mesh.Bones)
-	{
-		Payload.Rest.Add(Bone.ParentIndex >= 0 ? Bone.Pose * Payload.Rest[Bone.ParentIndex] : Bone.Pose);
-	}
-	// An optional coarser level, drawn far away: the same bones, unwrap and maps with fewer triangles.
-	const FString CoarsePath = FPaths::Combine(Directory, TEXT("lod1"), TEXT("mesh.json"));
-	FAcRuntimeSkeletalMeshData Coarse;
-	FString Error;
-	if (FPaths::FileExists(CoarsePath))
-	{
-		const bool bRead = FFileHelper::LoadFileToString(Json, *CoarsePath) && AcReadCreaturePilotPayload(Json, Coarse, Error);
-		const bool bSameBones = bRead && Coarse.Bones.Num() == Payload.Mesh.Bones.Num() &&
-			Algo::Compare(Coarse.Bones, Payload.Mesh.Bones, [](const FAcRuntimeSkeletalBone& Left, const FAcRuntimeSkeletalBone& Right)
-			{
-				return Left.Name == Right.Name && Left.ParentIndex == Right.ParentIndex;
-			});
-		if (bSameBones)
-		{
-			Payload.Coarse = MoveTemp(Coarse);
-		}
-		else
-		{
-			Out.Warnings.Add(FString::Printf(TEXT("AC_WORN garment %s draws its detail level everywhere: lod1 %s"),
-				*Directory, bRead ? TEXT("has other bones") : *Error));
-		}
-	}
-	// Optional: the retail part widths of the body it was made on, which widening on other bodies compares to (#4892).
-	const FString WidthsPath = FPaths::Combine(Directory, TEXT("widths.json"));
-	Error = TEXT("cannot be read");
-	if (FPaths::FileExists(WidthsPath) &&
-		!(FFileHelper::LoadFileToString(Json, *WidthsPath) && AcWornGarments::ReadWidths(Json, Payload.ReferenceWidths, Error)))
-	{
-		Out.Warnings.Add(FString::Printf(TEXT("AC_WORN garment %s does not widen to other bodies: widths.json %s"),
-			*Directory, *Error));
-		Payload.ReferenceWidths.Reset();
-	}
-}
-
 void UAcWornGarments::Prewarm()
 {
 	EnsureCatalog();
@@ -1397,7 +1343,8 @@ const UAcWornGarments::FFit* UAcWornGarments::FindFit(const FString& Directory, 
 	return Fits.Add(Key, MoveTemp(Result)).Get();
 }
 
-void UAcWornGarments::Resolve(const USkeletalMesh& RigidMesh, TConstArrayView<uint32> PartGfx, TArray<FAcWornGarmentDraw>& Out)
+void UAcWornGarments::Resolve(uint32 SetupId, const USkeletalMesh& RigidMesh, TConstArrayView<uint32> PartGfx,
+	TArray<FAcWornGarmentDraw>& Out)
 {
 	Out.Reset();
 	EnsureCatalog();
@@ -1412,13 +1359,16 @@ void UAcWornGarments::Resolve(const USkeletalMesh& RigidMesh, TConstArrayView<ui
 		}
 		FAcWornGarmentDraw& Draw = Out.AddDefaulted_GetRef();
 		Draw.Directory = Garment.Directory;
-		Draw.Authored = &Payload->Mesh;
+		// A body the garment has another shape for wears that one, on the fit and the widening every body shares (#4940).
+		const FAcWornShape* Shape =
+			Payload->Male && Payload->Male->IsFor(SetupId, PartGfx) ? Payload->Male.GetPtrOrNull() : nullptr;
+		Draw.Authored = Shape ? &Shape->Mesh : &Payload->Mesh;
 		Draw.AuthoredRest = &Payload->Rest;
 		Draw.Fitted = &Fit->Fitted;
 		Draw.BoneParts = &Fit->BoneParts;
 		Draw.ReferenceWidths = &Payload->ReferenceWidths;
 		Draw.Material = Payload->Material;
-		Draw.Coarse = Payload->Coarse.GetPtrOrNull();
+		Draw.Coarse = (Shape ? Shape->Coarse : Payload->Coarse).GetPtrOrNull();
 		Draw.Covered.Init(false, PartGfx.Num());
 		for (const TPair<int32, uint32>& Entry : Garment.Entries)
 		{

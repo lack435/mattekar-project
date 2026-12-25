@@ -28,6 +28,7 @@ namespace
 
 	struct FCancelPreviewEditorState
 	{
+		UMattekarRenditionSubsystem::FPrepareDeadlineHoldForTesting DeadlineHold;
 		TWeakObjectPtr<UMattekarSettingsSubsystem> Settings;
 		TWeakObjectPtr<UMattekarRenditionSubsystem> Rendition;
 		FMattekarLocalSettingsValues Baseline;

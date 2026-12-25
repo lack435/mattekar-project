@@ -48,6 +48,18 @@ namespace AcSelectionIndicatorLayout
 		}
 	}
 
+	FBox2f PlaceLockBrackets(const FCorners& Corners, const FVector2f& MarkerSize, float LockedOn)
+	{
+		constexpr float Tighter = 0.82f;
+		constexpr float SmallestHalf = 14.0f;
+		const FVector2f End = Corners.BottomRight + MarkerSize;
+		const FVector2f Middle = (Corners.TopLeft + End) * 0.5f;
+		const FVector2f Open = (End - Corners.TopLeft) * 0.5f;
+		const FVector2f Closed(FMath::Max(Open.X * Tighter, SmallestHalf), FMath::Max(Open.Y * Tighter, SmallestHalf));
+		const FVector2f Half = FMath::Lerp(Open, Closed, LockedOn);
+		return FBox2f(Middle - Half, Middle + Half);
+	}
+
 	FVector2f PlaceArrow(float AngleDegrees, const FVector2f& ArrowSize, const FVector2f& ScreenSize,
 		float Margin)
 	{

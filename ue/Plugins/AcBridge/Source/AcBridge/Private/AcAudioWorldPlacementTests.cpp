@@ -77,6 +77,16 @@ bool FAcAudioUnavailableEmitterTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("out-of-world publication cannot supply a pose"), Placement(), EAcWorldSoundPlacement::Missing);
 	Frame.bInWorld = true;
 	TestEqual(TEXT("new coherent publication becomes usable immediately"), Placement(), EAcWorldSoundPlacement::Published);
+
+	// #9457: the native worker can publish a new object's sound after this frame's copy was taken.
+	Frame.bNativeSource = true;
+	Frame.SourceFrameIndex = 10u;
+	TestTrue(TEXT("a sound first held by the next frame waits for it"), IsAcSoundNewerThanFrame(11u, Frame));
+	TestFalse(TEXT("a sound this frame holds does not wait"), IsAcSoundNewerThanFrame(10u, Frame));
+	TestFalse(TEXT("nor does an older one"), IsAcSoundNewerThanFrame(9u, Frame));
+	Frame.bNativeSource = false;
+	TestFalse(TEXT("the retail bridge's sounds never wait"), IsAcSoundNewerThanFrame(11u, Frame));
+
 	Frame.Objects.Reset();
 	Frame.ObjectIndexById.Reset();
 	TestEqual(TEXT("object removal does not reuse an earlier position"), Placement(), EAcWorldSoundPlacement::Missing);

@@ -3,6 +3,7 @@
 #include "AcBridgeSubsystem.h"
 #include "AcLegacyViewDomain.h"
 #include "AcPreWorldDomain.h"
+#include "AcTeleportGate.h"
 
 #include "Engine/World.h"
 #include "GameFramework/HUD.h"
@@ -21,7 +22,7 @@ EVisibility AcHudVisibility::FromPresentation(bool bHasHud, bool bShowHud, EAcLe
 		: EVisibility::SelfHitTestInvisible;
 }
 
-EVisibility AcHudVisibility::ForWorld(UWorld* World)
+EVisibility AcHudVisibility::ForWorld(UWorld* World, bool bComesInWithWorld)
 {
 	const APlayerController* PlayerController = World != nullptr
 		? World->GetFirstPlayerController() : nullptr;
@@ -29,7 +30,25 @@ EVisibility AcHudVisibility::ForWorld(UWorld* World)
 	const UAcBridgeSubsystem* Bridge = World ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
 	const UAcLegacyViewDomain* Legacy = Bridge ? Bridge->GetDomain<UAcLegacyViewDomain>() : nullptr;
 	const EAcLegacyViewMode Mode = Legacy ? Legacy->GetHudPresentationMode() : EAcLegacyViewMode::Remastered;
+	if (bComesInWithWorld && GetShare(World) <= 0.0f)
+	{
+		return EVisibility::Collapsed;
+	}
 	return FromPresentation(Hud != nullptr, Hud == nullptr || Hud->bShowHUD, Mode);
+}
+
+float AcHudVisibility::GetShare(const UWorld* World)
+{
+	const UAcBridgeSubsystem* Bridge = World ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
+	const UAcTeleportGate* Portal = Bridge ? Bridge->GetTeleportGate() : nullptr;
+	return Portal ? Portal->GetHudShare() : 1.0f;
+}
+
+float AcHudVisibility::GetPluginShare(const UWorld* World)
+{
+	const UAcBridgeSubsystem* Bridge = World ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
+	const UAcTeleportGate* Portal = Bridge ? Bridge->GetTeleportGate() : nullptr;
+	return Portal ? Portal->GetPluginShare() : 1.0f;
 }
 
 bool AcHudVisibility::IsEffectivelyVisible(

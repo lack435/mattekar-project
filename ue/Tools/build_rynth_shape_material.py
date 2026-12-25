@@ -6,6 +6,11 @@ tests and composes onto the tonemapped, display-encoded image, so the vertex col
 bytes, unconverted) lands there as Rynth drew it: the emissive divides out the View.PreExposure the base
 pass multiplies back in, and nothing applies the tone curve or fog.
 
+That pass draws without the temporal jitter the scene depth it tests against was drawn with, so the
+depth under a shape is off by up to half a pixel. Rynth lifts a shape only 0.15 to 0.2 m off the
+ground, less than that far away, and the shape flickered (#9461): the vertices are raised by
+LIFT_PIXELS pixels at their distance.
+
 Run inside the editor: py ue/Tools/build_rynth_shape_material.py (or through the editor's Python).
 """
 
@@ -20,6 +25,8 @@ from material_graph_edit import batch, quiet, clear_expressions
 
 MATERIAL_DIR = "/Game/Mattekar/RuntimeContent"
 NAME = "M_RynthShape"
+# Half a pixel clears the jitter on level ground; the rest is for slopes, where less of a lift is off the face.
+LIFT_PIXELS = 1.5
 
 
 def build():
@@ -51,6 +58,26 @@ def build():
             raise RuntimeError("could not connect the emissive colour")
         if not editing.connect_material_property(color, "A", prop.MP_OPACITY):
             raise RuntimeError("could not connect the opacity")
+        position = editing.create_material_expression(material, unreal.MaterialExpressionWorldPosition, -900, 400)
+        quiet(position, "world_position_shader_offset",
+              unreal.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS)
+        camera = editing.create_material_expression(material, unreal.MaterialExpressionCameraPositionWS, -900, 550)
+        distance = editing.create_material_expression(material, unreal.MaterialExpressionDistance, -600, 450)
+        lift = editing.create_material_expression(material, unreal.MaterialExpressionCustom, -300, 450)
+        lift.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+        view_distance = unreal.CustomInput()
+        view_distance.set_editor_property("input_name", "ViewDistance")
+        lift.set_editor_property("inputs", [view_distance])
+        lift.set_editor_property("code", (
+            "// A pixel's width in the world at this distance: the view's width there over its pixels.\n"
+            "float pixelWidth = 2.0 * ViewDistance * View.ViewSizeAndInvSize.z / View.ViewToClip[0][0];\n"
+            f"return float3(0.0, 0.0, {LIFT_PIXELS} * pixelWidth);"))
+        for source, target, target_input in (
+                (position, distance, "A"), (camera, distance, "B"), (distance, lift, "ViewDistance")):
+            if not editing.connect_material_expressions(source, "", target, target_input):
+                raise RuntimeError(f"could not connect to {target_input}")
+        if not editing.connect_material_property(lift, "", prop.MP_WORLD_POSITION_OFFSET):
+            raise RuntimeError("could not connect the world position offset")
         quiet(material, "blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
         quiet(material, "shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
         quiet(material, "two_sided", False)  # the shapes carry both windings (AcRynthWorldGeometry)

@@ -302,6 +302,42 @@ bool FAcDungeonExplorationSaveTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// #9438: a write on a worker holds the store as it was when it started; a later save has the rest.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcDungeonExplorationBackgroundSaveTest, "Mattekar.DungeonMap.Exploration.BackgroundSave",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcDungeonExplorationBackgroundSaveTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	const FString Directory = FPaths::Combine(AcTestScratch::Dir(), TEXT("DungeonExploration"),
+		FGuid::NewGuid().ToString());
+	ON_SCOPE_EXIT { IFileManager::Get().DeleteDirectory(*Directory, false, true); };
+	const FString Path = FPaths::Combine(Directory, TEXT("50000047.json"));
+	FAcDungeonExplorationStore Store;
+	FAcDungeonExplorationTestAccess::PointAt(Store, Path, ExplorationTestIid);
+	Store.MarkVisited(0x01E3, 0x30A);
+	Store.SaveInBackground();
+	Store.MarkVisited(0x01E3, 0x30B);
+	TestTrue(TEXT("the write counts as pending until its result is taken"), Store.IsSavePending());
+	const TOptional<FAcBackgroundSave::FResult> Result = Store.TakeBackgroundSave(/*bWait*/ true);
+	TestTrue(TEXT("the write on a worker succeeds"), Result.IsSet() && Result->bSaved && Result->Diagnostic.IsEmpty());
+	TestFalse(TEXT("its result is taken once"), Store.IsSavePending() || Store.TakeBackgroundSave(true).IsSet());
+	FAcDungeonExplorationStore::FVisited Read;
+	FString Error;
+	for (const FString& File : {Path, Path + TEXT(".lkg")})
+	{
+		TestTrue(TEXT("both files hold the store as it was when the write started"),
+			FAcDungeonExplorationStore::LoadDocument(File, ExplorationTestIid, Read, Error) &&
+			Read.FindChecked(0x01E3).Num() == 1);
+	}
+	Store.SaveInBackground();
+	Store.MarkVisited(0x01E3, 0x30C);
+	TestTrue(TEXT("a save while one runs waits for it"), Store.Save(Error));
+	TestTrue(TEXT("and has the last word"), FAcDungeonExplorationStore::LoadDocument(Path, ExplorationTestIid, Read, Error) &&
+		Read.FindChecked(0x01E3).Num() == 3);
+	return true;
+}
+
 // What is saved always reads back: a landblock never gets more ranges than the file allows, though a
 // cell that extends or joins existing ranges is still recorded.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcDungeonExplorationRangeBudgetTest, "Mattekar.DungeonMap.Exploration.RangeBudget",

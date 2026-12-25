@@ -20,6 +20,7 @@ namespace AcCore
 	static constexpr uint32_t CapacityContainer = 1u << 23;
 	static constexpr uint32_t NotUseable = 0x01;
 	static constexpr uint32_t WieldedUse = 0x04;
+	static constexpr uint32_t WieldLeft = 0x40000000u; // The description flag a Left-hand Tether sets.
 	static constexpr uint32_t GameBoardItemType = 0x80000000u;
 
 	static FInventoryDecision Refuse(EInventoryRefusal Refusal, uint32_t BlockingItemId = 0)
@@ -654,9 +655,16 @@ namespace AcCore
 			return PlaceInBackpack(State, Intent.ItemId, Item, bOwned ? 0 : Intent.OpenPackId,
 				0, ExternalContainerId, Salvage);
 		}
-		if (!bUseOnTarget && bOwned && !bWielded && Item.ValidLocations &&
-			!(Item.DescriptionFlags & 0x40000000))
+		if (!bUseOnTarget && bOwned && !bWielded && Item.ValidLocations)
 		{
+			if ((Item.DescriptionFlags & WieldLeft) && (Item.ValidLocations & (MeleeWeaponLocation | OffHandLocation)))
+			{
+				// CPlayerSystem::UsingItem passes AutoWield the left side for a tethered weapon, which still
+				// lists only its main-hand location (#9547). The off hand's occupant is stowed, never the main hand's.
+				FInventoryDecision Decision = PlanWield(State, Intent.ItemId, Item, OffHandLocation, Intent.Quantity, true);
+				Decision.bWieldOffHandAfterStow = Decision.Type == EInventoryActionType::PutInContainer;
+				return Decision;
+			}
 			return PlanWield(State, Intent.ItemId, Item, Item.ValidLocations, Intent.Quantity);
 		}
 		return PlanUseRequest(State, Intent, Item, bOwned, bWielded, Salvage);

@@ -10,6 +10,7 @@
 #include "AcWorldStreamerHelpers.h"
 #include "AcWorldTeardownHelpers.h"
 #include "AcAssetLibrary.h"
+#include "AcBridgeReader.h"
 #include "AcBridgeSubsystem.h"
 #include "AcCharacterPresentationDomain.h"
 #include "AcDungeonDressing.h"
@@ -25,6 +26,7 @@
 #include "UObject/UObjectIterator.h"
 #include "AcPresentationFrameDomain.h"
 #include "AcTeleportGate.h"
+#include "AcTerrainMeshRepQueue.h"
 #include "AcVegetationWindDomain.h"
 #include "MattekarMeshRepresentation.h"
 #include "MattekarRenditionSubsystem.h"
@@ -37,7 +39,6 @@
 
 #include "AcBridgeLog.h"
 
-using AcWorldStreamerPrivate::DrainRetiredStreamActors;
 using AcWorldStreamerPrivate::SurfaceDebugOpenObjects;
 
 UAcWorldStreamer::UAcWorldStreamer()
@@ -99,6 +100,7 @@ void UAcWorldStreamer::Initialize(UAcBridgeSubsystem& Owner)
 	State().TerrainMeshRepCompleted = MakeShared<
 		TQueue<TUniquePtr<FAcTerrainMeshRepResult>, EQueueMode::Mpsc>, ESPMode::ThreadSafe>();
 	State().TerrainMeshRepCancellation = MakeShared<TAtomic<bool>, ESPMode::ThreadSafe>(false);
+	State().TerrainMeshRepWaiting = MakeShared<FAcTerrainMeshRepQueue, ESPMode::ThreadSafe>();
 	FCoreUObjectDelegates::GetPostGarbageCollect().AddWeakLambda(this,
 		[this]() { State().RetiredTerrainDistanceFieldBytes = 0; });
 }
@@ -156,7 +158,7 @@ void UAcWorldStreamer::Deinitialize()
 	TArray<uint32> PendingSceneryWords;
 	State().PendingSceneryBuilds.GetKeys(PendingSceneryWords);
 	for (const uint32 Word : PendingSceneryWords) { CancelPendingScenery(Word); }
-	DrainRetiredStreamActors(State().RetiredActors, 0.0);
+	FlushRetirement();
 	// Cancel the terrain mesh-representation tasks and hand them to the module, which waits for
 	// them at shutdown (#7307), as the content cache does with its own builds (#5679). They sit
 	// on the shared FIFO pool behind every cache's backlog, and those caches cancel only after
@@ -178,6 +180,7 @@ void UAcWorldStreamer::Deinitialize()
 	AcRuntimeContentCachePrivate::DetachMeshRepresentationBuilds(MoveTemp(State().TerrainMeshRepTasks));
 	State().TerrainMeshRepTasks.Reset();
 	State().TerrainMeshRepCancellation.Reset();
+	State().TerrainMeshRepWaiting.Reset();
 	State().TerrainMeshRepCompleted.Reset();
 	ResetHoltburgDetail(/*bKeepCache*/ false);
 	WaterOwnership->UnregisterRenditionParticipant();
@@ -240,7 +243,23 @@ void UAcWorldStreamer::OnBridgeLost()
 	State().WorldDatOverlayGeneration = 0;
 	State().UnreadableTerrainGridWarned.Reset();
 	State().PendingDungeonMapStart = 0;
-	DrainRetiredStreamActors(State().RetiredActors, 0.0);
+	// On the way between the world and the character list or scene nobody sees what is left, so it goes a slice at a time
+	// instead of in one long frame (#9476, #9567).
+	const FAcBridgeReader* Reader = Subsystem ? Subsystem->GetReader() : nullptr;
+	const bool bInSlices = (TeleportGate && TeleportGate->HidesWorldLeft()) || (Reader && Reader->IsConnected() && IsUnderSceneCover());
+	State().bWholeWorldDeparts = bInSlices;
+	const auto LetGo = [this, bInSlices](AActor* Actor)
+	{
+		if (Actor && bInSlices)
+		{
+			RetireDepartedActor(*Actor);
+		}
+		else if (Actor)
+		{
+			AcWorldTeardown::DestroyActorUnlessTearingDown(Actor);
+		}
+	};
+	if (!bInSlices) { FlushRetirement(); }
 	State().QueuedTerrainDistanceFieldBytes = 0;
 	State().RetiredTerrainDistanceFieldBytes = 0;
 	State().PortalBulkCompleteLandblock = 0;
@@ -256,10 +275,7 @@ void UAcWorldStreamer::OnBridgeLost()
 	{
 		PublishWaterLifecycle(EAcWaterLandblockLifecycleV1::WorldGone, Pair.Key,
 			State().TerrainStreamGenerations.FindRef(Pair.Key));
-		if (AActor* Actor = Pair.Value.Get())
-		{
-			AcWorldTeardown::DestroyActorUnlessTearingDown(Actor);
-		}
+		LetGo(Pair.Value.Get());
 	}
 	ClearTerrainActorEntries();
 	State().VolcanicThermalLightCandidatesAc.Reset();
@@ -287,10 +303,7 @@ void UAcWorldStreamer::OnBridgeLost()
 	{
 		for (TWeakObjectPtr<AActor>& Weak : Pair.Value)
 		{
-			if (AActor* Actor = Weak.Get())
-			{
-				AcWorldTeardown::DestroyActorUnlessTearingDown(Actor);
-			}
+			LetGo(Weak.Get());
 		}
 	}
 	State().SceneActors.Reset();
@@ -305,17 +318,14 @@ void UAcWorldStreamer::OnBridgeLost()
 	// Scenery actors (one per landblock, holding HISM components) share the terrain lifecycle.
 	for (TPair<uint32, TWeakObjectPtr<AActor>>& Pair : State().SceneryActors)
 	{
-		if (AActor* Actor = Pair.Value.Get())
-		{
-			AcWorldTeardown::DestroyActorUnlessTearingDown(Actor);
-		}
+		LetGo(Pair.Value.Get());
 	}
 	State().SceneryActors.Reset();
 	MarkResidencyChanged();
 	TArray<uint32> PendingSceneryWords;
 	State().PendingSceneryBuilds.GetKeys(PendingSceneryWords);
 	for (const uint32 Word : PendingSceneryWords) { CancelPendingScenery(Word); }
-	DrainRetiredStreamActors(State().RetiredActors, 0.0);
+	if (!bInSlices) { FlushRetirement(); }
 	State().NextTravelSpawnSystem = 0;
 	StaticSnow->ResetSession();
 
@@ -324,7 +334,7 @@ void UAcWorldStreamer::OnBridgeLost()
 	{
 		for (TWeakObjectPtr<AActor>& Weak : Pair.Value)
 		{
-			if (AActor* Actor = Weak.Get()) { AcWorldTeardown::DestroyActorUnlessTearingDown(Actor); }
+			LetGo(Weak.Get());
 		}
 	}
 	State().EnvCellActors.Reset();
@@ -362,6 +372,7 @@ void UAcWorldStreamer::OnWorldPresentationHibernated()
 	State().TerrainMeshRepCompleted = MakeShared<
 		TQueue<TUniquePtr<FAcTerrainMeshRepResult>, EQueueMode::Mpsc>, ESPMode::ThreadSafe>();
 	State().TerrainMeshRepCancellation = MakeShared<TAtomic<bool>, ESPMode::ThreadSafe>(false);
+	State().TerrainMeshRepWaiting = MakeShared<FAcTerrainMeshRepQueue, ESPMode::ThreadSafe>();
 	PendingTerrainTextures.Reset();
 	ResetHoltburgDetail(/*bKeepCache*/ false);
 	ResetTownDecorationAssets();

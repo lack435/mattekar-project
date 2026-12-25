@@ -144,17 +144,24 @@ bool FAcPreWorldNativeCreation::Apply(const AcPreWorldCreationProposal& Proposal
 	{
 		return false;
 	}
-	const auto SetClothing = [&](AcCore::FCreationClothing& Clothing, int32 Style, int32 Color, float Shade)
+	// A colour's index counts the style's own colours, as the swatches do (GetClothingColors).
+	const auto SetClothing = [&](AcCore::FCreationClothing& Clothing, const std::vector<AcCore::FCreationClothingStyle>& Styles,
+		int32 Style, int32 Color, float Shade)
 	{
+		const std::vector<uint32> Offered = Style >= 0 && static_cast<size_t>(Style) < Styles.size() ?
+			Tables.GetClothingColors(*Gender, Styles[Style]) : std::vector<uint32>();
 		Clothing.Style = Style;
 		Clothing.Shade = Shade;
-		Clothing.PaletteTemplateId = Color >= 0 && static_cast<size_t>(Color) < Gender->ClothingColors.size() ?
-			Gender->ClothingColors[Color] : 0;
+		Clothing.PaletteTemplateId = Color >= 0 && static_cast<size_t>(Color) < Offered.size() ? Offered[Color] : 0;
 	};
-	SetClothing(Next.Headgear, Proposal.headgear_style_index, Proposal.headgear_color_index, Proposal.headgear_shade);
-	SetClothing(Next.Shirt, Proposal.shirt_style_index, Proposal.shirt_color_index, Proposal.shirt_shade);
-	SetClothing(Next.Trousers, Proposal.trousers_style_index, Proposal.trousers_color_index, Proposal.trousers_shade);
-	SetClothing(Next.Footwear, Proposal.footwear_style_index, Proposal.footwear_color_index, Proposal.footwear_shade);
+	SetClothing(Next.Headgear, Gender->Headgear, Proposal.headgear_style_index, Proposal.headgear_color_index,
+		Proposal.headgear_shade);
+	SetClothing(Next.Shirt, Gender->Shirts, Proposal.shirt_style_index, Proposal.shirt_color_index,
+		Proposal.shirt_shade);
+	SetClothing(Next.Trousers, Gender->Trousers, Proposal.trousers_style_index, Proposal.trousers_color_index,
+		Proposal.trousers_shade);
+	SetClothing(Next.Footwear, Gender->Footwear, Proposal.footwear_style_index, Proposal.footwear_color_index,
+		Proposal.footwear_shade);
 	for (size_t Index = 0; Index < Next.Attributes.size(); ++Index)
 	{
 		Next.Attributes[Index] = static_cast<int32>(Proposal.attributes[Index]);

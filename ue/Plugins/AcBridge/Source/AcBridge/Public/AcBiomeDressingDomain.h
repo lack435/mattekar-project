@@ -100,6 +100,7 @@ public:
 	void TickDomain(const FAcFrameContextV2& Ctx, float Dt) override;
 	void OnBridgeLost() override;
 	bool IsWorldPresentationDomain() const override { return true; }
+	bool DrawsCharacterScene() const override { return true; }
 	void OnWorldPresentationHibernated() override;
 	/** Cancels pending async asset handles and block plans before PIE FlushAsyncLoading (#7359). */
 	void CancelPendingLoadsForTeardown();
@@ -143,6 +144,9 @@ public:
 		const TSharedPtr<const FAcBiomeDynamicBoundsArtifact, ESPMode::ThreadSafe>& InDynamicBounds,
 		const TArray<FAcBiomeSpeciesBinding>& InSpeciesBindings,
 		uint64 InGeneration, FString& OutError) const;
+
+	/** Every block wanted near the player, or near a place of a character scene, shows its ground cover. */
+	bool IsSettled() const;
 
 	int32 GetCommittedLandblockCount() const;
 	int32 GetCommittedComponentCount() const { return CommittedComponentCount; }
@@ -447,7 +451,7 @@ private:
 	void ApplySmallCoverDistanceScaleIfChanged();
 	float AppliedSmallCoverDistanceScale = -1.0f;
 	void CollectResidentLandblocks(TSet<uint32>& OutLandblocks) const;
-	/** Drop resident landblocks outside the biome streaming radius around the player's block
+	/** Drop resident landblocks outside the biome streaming radius around the player's block, or a character scene's places
 	 *  (the caldera keeps at least a five-block radius under Remastered). AcBiomeDressingResidency.cpp. */
 	void FilterResidentLandblocksToBiomeRadius(
 		TSet<uint32>& Resident, uint32 PlayerLandblock, int32 Radius) const;
@@ -526,6 +530,8 @@ private:
 	void RefreshWorldSetTiers();
 	/** The blocks this domain wants dressed: last tick's resident set inside the biome radius. */
 	TSet<uint32> WantedLandblocks;
+	/** The regional scenery was put off to a later frame (FAcAheadAllowance). */
+	bool bRegionalWaits = false;
 	/** Landblock's ground cover is shown, failed, capped out, or has nothing to build. */
 	bool IsBlockDressingSettled(uint32 Landblock) const;
 	TSharedPtr<IMattekarRenditionParticipant> RenditionParticipant;

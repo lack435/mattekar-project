@@ -3,6 +3,7 @@ from pathlib import Path
 import unreal
 from material_graph_edit import batch,quiet,surface_node
 import authored_roof_weather as weather
+from winter_cap_graph import compose_winter_cap
 
 ROOT=Path(__file__).resolve().parents[1]/'SourceArt/Mattekar/Rendition/WorldArt/Sho/Fletcher/shaders'
 
@@ -31,6 +32,7 @@ def build():
         editing.connect_material_property(specular,'',unreal.MaterialProperty.MP_SPECULAR)
         weather.compose_exterior(material,{'response':dict(weather.OAK,SurfaceWetRoughnessTarget=.64)})
     if compiled.errors:raise RuntimeError(str(compiled.errors))
+    compose_winter_cap(material,'thatch_and_walls')
     errors=unreal.AcHoltburgPreviewLibrary.verify_material_shader_maps(material)
     if errors:raise RuntimeError(str(errors))
     return material

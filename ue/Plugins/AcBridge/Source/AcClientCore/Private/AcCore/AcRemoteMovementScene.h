@@ -17,6 +17,9 @@ namespace AcCore
 		void Reset();
 		void Seed(const FShadowState& World, double Time);
 		void Observe(const FShadowState& World, const FInboundMessage& Message, double Time, bool bAfterPhysics = false);
+		void PrepareObject(const FCreateObject& Object);
+		void PrepareScript(uint32_t ScriptId) { Dat.PrepareScript(ScriptId); }
+		void PrepareMotion(uint32_t Id, const FMovementData& Data);
 		void ForgetObject(const FShadowState& World, uint32_t Id, double Time);
 		std::optional<FRemoteMovementSnapshot> InitializeCorpsePose(
 			const FShadowState& World, const FInboundMessage& Message, double Time);
@@ -43,6 +46,7 @@ namespace AcCore
 		}
 		void NotifyTargetSubstep(const FShadowState& World, uint32_t Id, const FShadowTargetKinematics& Target,
 			double SubstepTime, double FrameTime);
+		void NotifyTargetTeleport(const FShadowState& World, uint32_t Id, double Time);
 		void SetServerStallHold(bool bEnabled) { bServerStallHold = bEnabled; }
 		void SetCreatureSeparation(ERemoteCreatureSeparation Mode) { CreatureSeparation = Mode; }
 		void SetDrawnMotions(std::map<uint32_t, FPresentationDrawnMotion>&& Motions) { DrawnMotions = std::move(Motions); }

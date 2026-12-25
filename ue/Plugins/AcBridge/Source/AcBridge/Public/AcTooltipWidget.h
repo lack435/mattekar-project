@@ -61,6 +61,20 @@ public:
 	 * when asked; the surface asks again at once when it changes.
 	 */
 	static bool IsFullDetailHeld();
+	/** #9506: how the tooltips serve a gamepad that steps through the windows. */
+	struct FGamepadView
+	{
+		/** Full detail is asked for, as holding Ctrl does. */
+		bool bFullDetail = false;
+		/** The window wheel is up (AcGamepadWheel.h): what the pad was on shows none until it closes. */
+		bool bHidden = false;
+		/** The open windows, in absolute pixels: an item's tooltip stands beside them, off the items next to it. In an open
+		 *  menu, the marked entry. */
+		FBox2D Windows{ForceInit};
+		/** What the buttons do, along the screen's foot: a tooltip that has the room keeps off it. */
+		FBox2D Hints{ForceInit};
+	};
+	static void SetGamepadView(const FGamepadView& View);
 	/**
 	 * #2238: the room a rich tooltip's body has on Source's screen, in layout units: the viewport (as
 	 * the shared surface last laid itself out, else the game viewport) less the panel's padding and a

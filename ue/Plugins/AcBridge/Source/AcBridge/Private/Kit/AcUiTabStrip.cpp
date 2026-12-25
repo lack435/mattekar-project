@@ -1108,6 +1108,15 @@ void UAcUiTabStrip::SyncTabs()
 	ApplyTheme();
 }
 
+void UAcUiTabStrip::SetKeepsOneLine(bool bInKeepsOneLine)
+{
+	bKeepsOneLine = bInKeepsOneLine;
+	if (MyTabRow.IsValid())
+	{
+		RebuildTabRow();
+	}
+}
+
 void UAcUiTabStrip::RebuildTabRow()
 {
 	using namespace AcUiKitMetrics;
@@ -1115,7 +1124,7 @@ void UAcUiTabStrip::RebuildTabRow()
 	// Segments on a track are joined, with their own padding; page tabs keep a gap, and get back
 	// their padding beyond the compressed while they all fit on one line.
 	// A segmented strip is one control: it stays on one line (a page strip short of room wraps).
-	MyTabRow->SetSingleLine(Style == EAcUiTabStripStyle::Segmented);
+	MyTabRow->SetSingleLine(bKeepsOneLine || Style == EAcUiTabStripStyle::Segmented);
 	if (Style == EAcUiTabStripStyle::Segmented)
 	{
 		MyTabRow->SetSpacing(0.0f, 0.0f, 0.0f);

@@ -197,6 +197,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Mattekar|Kit|Item Slot")
 	void SetArt(const FAcUiItemArt& InArt);
 
+	/**
+	 * Show what Source shows of its item: art, count, cooldown, fades, lock, marks and tier. The slot keeps its own size,
+	 * key label, selection, payload and tooltip. For a second view of a slot another widget owns; C++ only (#9506).
+	 */
+	void ShowItemOf(const UAcUiItemSlot& Source);
+
 	/** Show no item: the slot is empty (its count, marks and fullness go too). */
 	UFUNCTION(BlueprintCallable, Category = "Mattekar|Kit|Item Slot")
 	void ClearArt();

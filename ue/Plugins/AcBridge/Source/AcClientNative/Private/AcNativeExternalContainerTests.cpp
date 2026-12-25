@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AcCore/AcShadowState.h"
+#include "AcNativeDecalSessionTestAccess.h"
 #include "AcNativeInventory.h"
 #include "Misc/AutomationTest.h"
 
@@ -136,11 +137,11 @@ bool FAcNativeExternalContainerTest::RunTest(const FString& Parameters)
 	Apply({0xF7B0, Player, 17, 0x196, Root, 0});
 	TestTrue(TEXT("an expired approach cannot reopen from an old list"), Copy() && !Header.external_flags);
 
-	// #6481: walking out of range closes the window and owes the server the closing Use, unless the player's own
-	// close already sent it (a second could reopen the container).
+	// #6481: walking out of range closes the window and owes the server the end of the viewing, unless the player's
+	// own close already sent it.
 	Session.BeginUse(World, OtherRoot, false, 9.0);
 	Apply({0xF7B0, Player, 18, 0x196, OtherRoot, 0});
-	TestTrue(TEXT("a range close sends the closing Use"), Session.CloseForRange());
+	TestTrue(TEXT("a range close tells the server"), Session.CloseForRange());
 	TestTrue(TEXT("and ends the session for range"), Copy() && Header.close_reason == AC_EXTERNAL_CLOSE_RANGE);
 	Session.BeginUse(World, OtherRoot, false, 10.0);
 	Apply({0xF7B0, Player, 19, 0x196, OtherRoot, 0});
@@ -148,6 +149,56 @@ bool FAcNativeExternalContainerTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("a range close during the player's own close sends nothing more"), Session.CloseForRange());
 	TestTrue(TEXT("but still closes"), Copy() && !Session.GetOpenId() && Header.close_reason == AC_EXTERNAL_CLOSE_RANGE);
 	return true;
+}
+
+class FAcNativeContainerRangeCloseTest;
+template <>
+struct TAcNativeSessionWorkerTestAccess<FAcNativeContainerRangeCloseTest>
+{
+	static bool Run(FAutomationTestBase& Test);
+};
+
+// #9569: the player used an NPC, a door or another corpse and is being walked there when the open corpse goes out of
+// range. A second Use would cancel that walk on the server; the end of the viewing must not be one.
+bool TAcNativeSessionWorkerTestAccess<FAcNativeContainerRangeCloseTest>::Run(FAutomationTestBase& Test)
+{
+	using Fixture = FAcNativeDecalSessionTestAccess;
+	constexpr uint32 Root = 0x80002000;
+	Fixture::FLoopbackSession Session;
+	if (!Test.TestTrue(TEXT("the loopback session opens"), Fixture::OpenLoopbackSession(Session)))
+	{
+		return false;
+	}
+	FAcNativeSessionWorker& Worker = *Session.Worker;
+	const double Now = FPlatformTime::Seconds();
+	const auto Inbound = [&](std::initializer_list<uint32> Words)
+	{
+		Worker.HandleMessage(reinterpret_cast<const uint8*>(Words.begin()), Words.size() * sizeof(uint32), 0, Now);
+	};
+	Inbound({AcCore::CreatePlayerMessageType, Fixture::Player});
+	Inbound({0xF745, Root, 0x11, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0x1022008Fu, 0x200, 5, 0xFFFF});
+	Worker.ExternalContainer.BeginUse(Worker.WorldState, Root, false, Now + 15.0);
+	Inbound({0xF7B0, Fixture::Player, 1, 0x196, Root, 0});
+	Test.TestEqual(TEXT("the container is open"), Worker.ExternalContainer.GetOpenId(), Root);
+	Worker.TickApproachRanges(Now);
+	Worker.TickApproachRanges(Now + 1.5);
+	Test.TestEqual(TEXT("out of range, the window closes"), Worker.ExternalContainer.GetOpenId(), 0u);
+	const uint32 Expected[] = {0xF7B1, Worker.LastActionSequence.load(), 0x0195, Root};
+	uint8 Datagram[512]{};
+	int32 Read = 0;
+	return Test.TestTrue(TEXT("and the server hears only that the viewing ended"),
+		Session.Peer->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromSeconds(1))
+		&& Session.Peer->Recv(Datagram, sizeof(Datagram), Read) && Read >= static_cast<int32>(sizeof(Expected))
+		&& FMemory::Memcmp(Datagram + Read - sizeof(Expected), Expected, sizeof(Expected)) == 0);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeContainerRangeCloseTest,
+	"Mattekar.NativeCore.Gameplay.ContainerRangeClose",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeContainerRangeCloseTest::RunTest(const FString& Parameters)
+{
+	return TAcNativeSessionWorkerTestAccess<FAcNativeContainerRangeCloseTest>::Run(*this);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeHouseHookPlacementTest,
@@ -252,6 +303,11 @@ bool FAcNativeInventoryFailureTest::RunTest(const FString& Parameters)
 		Match({0xF7B0, Player, 3, 0xA0, Item + 1, 0}).bComplete);
 	TestTrue(TEXT("a request-wide refusal with no item still fails"),
 		Match({0xF7B0, Player, 4, 0xA0, 0, 0}).HasFailed());
+	const AcCore::FInventoryDecision Merge{AcCore::EInventoryRefusal::None,
+		AcCore::EInventoryActionType::MergeStacks, AcCore::FStackMerge{Item, Item + 2, 1}};
+	Match({0xF7B0, Player, 6, 0xA0, Item + 2, 0});
+	TestTrue(TEXT("a refusal naming the stack merged into ends the merge"),
+		AcMatchNativeInventoryResponse(Message, Player, Item, Merge, false).HasFailed());
 	const FAcNativeInventoryCompletion Success = Match({0xF7B0, Player, 5, 0x22, Item, Container, 0, 0});
 	TestTrue(TEXT("a matching Put completes successfully"), Success.bComplete && !Success.HasFailed());
 	return true;

@@ -43,6 +43,7 @@ class FAcStaticMeshRenditionOwnerPolicyTest;
 class FAcStaticMeshRenditionParticipantStateTest;
 class FAcRestoredTerrainArraySelectionTest;
 struct FMattekarRenditionAssetResolution;
+struct FAcClassicTerrainArrayLoad;
 struct FAcRestoredTerrainArrayLoad;
 enum class EMattekarRepresentationFallbackReason : uint8;
 enum class EMattekarRenditionFamily : uint8;
@@ -448,6 +449,9 @@ public:
 	uint64 GetAuthoredSurfaceMaterialGeneration() const { return SurfaceShaderGeneration + AuthoredSurfaceTierGeneration; }
 	/** Publish only an effective tier change. Invalid metadata forces tier zero and never loads here. */
 	bool SetSurfaceShaderTier(uint8 Tier);
+	/** Compile in the background, for the tier the world will use, the pipelines of the ground, the clouds and Holtburg's rooms.
+	 *  Some take seconds with a cold driver cache, and the game cannot close while one compiles: call it once the player has signed in. */
+	void RequestEntryPipelines(uint8 Tier);
 	/** Resolve an eligible stable source to its already-preloaded tier MIC; ineligible sources pass through.
 	 *  Terrain only: neither flag selects the Common ground, bNeedsObsidianTerrain alone the NoVolcanic one. */
 	UMaterialInterface* ResolveSurfaceShaderVariant(UMaterialInterface* Source,
@@ -584,6 +588,8 @@ public:
 	TMap<TObjectPtr<UMaterialInterface>, TObjectPtr<UMaterialInterface>> SurfaceShaderMaterials;
 	uint64 SurfaceShaderGeneration = 1;
 	uint8 SurfaceShaderTier = 0;
+	int32 RequestedEntryTier = INDEX_NONE;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> EntryRoomMaterial = nullptr;
 	bool bSurfaceShaderTierReady = false;
 
 	/** Global terrain Texture2DArray (slice = terrain type value); shared by all terrain. This is
@@ -593,7 +599,8 @@ public:
 	TObjectPtr<UTexture> SplatArray;
 
 	/** Classic terrain array, built at runtime from the cookless terrain archive
-	 *  (LoadCooklessTerrainArray). The baseline SplatArray points at on load. */
+	 *  (AcAssetLibraryTerrain.cpp). The baseline SplatArray points at on load. Null while the Restored
+	 *  array draws; a switch to Classic reads it again (PollClassicTerrainArray). */
 	UPROPERTY(Transient)
 	TObjectPtr<UTexture> ClassicSplatArray;
 
@@ -607,6 +614,10 @@ public:
 	TObjectPtr<UTexture> RestoredSplatArray;
 	/** In-flight read of the Restored terrain archive, polled by PollRestoredTerrainArray. */
 	TSharedPtr<FAcRestoredTerrainArrayLoad> RestoredTerrainArrayLoad;
+	/** In-flight read of the Classic terrain archive, polled by PollClassicTerrainArray. */
+	TSharedPtr<FAcClassicTerrainArrayLoad> ClassicTerrainArrayLoad;
+	/** The Classic archive could not be read again: do not retry this session. */
+	bool bClassicTerrainArrayFailed = false;
 	/** The Restored archive was missing or malformed: do not retry this session. */
 	bool bRestoredTerrainArrayFailed = false;
 	/** RestoredSplatArray was flushed for Status-only hibernation and should reload on resume. */
@@ -686,6 +697,9 @@ private:
 	void StartRestoredTerrainArrayLoad();
 	void StartRestoredTerrainArrayRead(const FString& Path);
 	void PollRestoredTerrainArray();
+	/** The same for the Classic array, read again after it was let go. The ground keeps the Restored array until then. */
+	void StartClassicTerrainArrayRead(const FString& Path);
+	void PollClassicTerrainArray();
 	// Setup-mesh participant lifecycle: thin delegators to the owned UAcSetupMeshResolver, called
 	// from Initialize / Deinitialize (the resolver owns the participant + its registration state).
 	void RegisterStaticMeshRenditionParticipant();

@@ -76,6 +76,8 @@ namespace AcUiZBands
 
 	// An open kit context menu (raw Slate, UAcUiContextMenu): over every window, under the raw tools.
 	constexpr int32 KitMenu = 480;
+	/** #9506: the gamepad's window cursor and its button hints (raw Slate), over every window and menu it presses. */
+	constexpr int32 GamepadCursor = 485;
 	/** The ac.PickDebug readout (raw Slate): a dev overlay over every window and menu. */
 	constexpr int32 PickDebug = 490;
 
@@ -107,7 +109,14 @@ namespace AcUiZBands
 	/** A notice posted for outside the world (#9030): over the character list and the lobby, which fill the screen. */
 	constexpr int32 NotificationsOverShells = 10200;
 	constexpr int32 SystemMenu = 20000;
+	/** #9506: what a gamepad's buttons do on the shell shown, and the pad's on-screen keyboard over it (raw Slate). */
+	constexpr int32 GamepadHints = 29000;
+	/** #9506: the controls picture, over the play or the menu it was opened from. */
+	constexpr int32 GamepadControls = 29200;
+	constexpr int32 OnScreenKeyboard = 29500;
 	constexpr int32 Tooltip = 30000;
+	/** #9506: the gamepad's wheel of windows (raw Slate), over the tooltip of what the pad was on. */
+	constexpr int32 GamepadWheel = 30050;
 
 	/** The runtime-content rendition proof (raw Slate): the end of the chain. */
 	constexpr int32 RenditionProof = MAX_int32;
@@ -211,5 +220,6 @@ namespace AcUiZBands
 	static_assert(HostedUmg(Lobby) < HostedUmg(NotificationsOverShells) &&
 		HostedUmg(NotificationsOverShells) < HostedUmg(SystemMenu), "System Menu above the lobby and its notices");
 	static_assert(HostedUmg(SystemMenu) < HostedUmg(Tooltip), "tooltips above the System Menu");
-	static_assert(HostedUmg(Tooltip) < RenditionProof, "the rendition proof ends the chain");
+	static_assert(HostedUmg(Tooltip) < GamepadWheel, "the gamepad's wheel above tooltips");
+	static_assert(GamepadWheel < RenditionProof, "the rendition proof ends the chain");
 }

@@ -190,6 +190,27 @@ namespace AcCore
 		}
 	}
 
+	void FResidentObjectCollision::PrepareLive(const FCreateObject& Object)
+	{
+		const FDatSetup* const Setup = FindSetup(Object.Physics.SetupId);
+		if (!World || !bPopulated || !Setup || !(Object.Physics.State & HasPhysicsBsp))
+		{
+			return;
+		}
+		std::vector<uint32_t> Parts = Setup->Parts;
+		for (const FAnimationPartChange& Change : Object.Appearance.AnimationPartChanges)
+		{
+			if (Change.PartIndex < Parts.size())
+			{
+				Parts[Change.PartIndex] = Change.PartId;
+			}
+		}
+		for (const uint32_t Part : Parts)
+		{
+			LoadModel(Part);
+		}
+	}
+
 	std::optional<FTransitionPosition> FResidentObjectCollision::FindLivePosition(uint32_t Id) const
 	{
 		const auto Found = Live.find(Id);

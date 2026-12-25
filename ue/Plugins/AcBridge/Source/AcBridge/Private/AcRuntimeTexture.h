@@ -5,6 +5,7 @@
 
 class FString;
 class UTexture2D;
+struct FAcTextureBorderClamp;
 struct FColor;
 struct FTexturePlatformData;
 
@@ -46,6 +47,9 @@ public:
 	/** UI sampling: clamp addressing, nearest filter, TEXTUREGROUP_UI -- for UMG/Slate brushes. */
 	static UTexture2D* CreateTransientUI(
 		const FAcRuntimeTextureData& Data, FString& OutError);
+	/** An sRGB BGRA8 texture of one mip holding Pixels, row by row; its upload frees them. */
+	static UTexture2D* CreatePixels(int32 Width, int32 Height, TConstArrayView<FColor> Pixels,
+		const FAcTextureBorderClamp& BorderClamp);
 	/** Mip 0's texels, row by row, as their stored bytes (BC1 and BC3 decoded on the CPU). False, leaving OutTexels
 	 *  empty, when the mip is empty or malformed. */
 	static bool DecodeTexels(const FAcRuntimeTextureData& Data, TArray<FColor>& OutTexels);

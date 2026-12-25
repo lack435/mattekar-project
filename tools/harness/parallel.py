@@ -294,7 +294,7 @@ def _contain_workers():
     # The handle stays open for the life of this process; the system closes it at exit.
 
 
-def _available_memory():
+def available_memory():
     """The bytes of physical memory free for new work now, or None when unknown."""
     try:
         with open("/proc/meminfo", encoding="ascii") as meminfo:
@@ -434,7 +434,7 @@ def main(argv=None):
             return 2
     capped_note = ""
     if args.jobs is None:
-        args.jobs = _default_jobs(cores, _available_memory())
+        args.jobs = _default_jobs(cores, available_memory())
         if args.jobs < cores:
             capped_note = f" (of {cores} cores: free memory carries {args.jobs})"
     if args.jobs < 1:

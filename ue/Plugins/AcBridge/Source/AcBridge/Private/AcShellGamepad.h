@@ -1,0 +1,136 @@
+#pragma once
+
+#include "AcGamepad.h"
+#include "AcGamepadRepeat.h"
+#include "Framework/Application/IInputProcessor.h"
+#include "InputCoreTypes.h"
+#include "Internationalization/Text.h"
+#include "UObject/WeakObjectPtrTemplates.h"
+
+class FSlateApplication;
+class SWidget;
+class UMattekarSettingsSubsystem;
+class UUserWidget;
+
+/** What a pad button does now, for the line along a shell's foot. */
+struct FAcGamepadHint
+{
+	FKey Key;
+	FText Label;
+	/** The key's other half, where the two make one pair (LB and RB). */
+	FKey OtherKey{};
+	/** The key is held for it, and a ring about its picture fills meanwhile. */
+	bool bHeld = false;
+};
+
+/**
+ * A full-screen shell a gamepad can play (#9506): the server lobby, the pre-world screens, the System Menu and Settings.
+ * It keeps answering keys as it does the keyboard's; this is what the pad layer needs beyond them.
+ */
+class IAcGamepadShell
+{
+public:
+	virtual ~IAcGamepadShell() = default;
+	virtual UUserWidget& GetShellWidget() = 0;
+	/** False while every press is the shell's to read raw (a binding capture). */
+	virtual bool TakesGamepad() const { return true; }
+	/** Lies over the other shells while it is open. */
+	virtual bool IsOverOtherShells() const { return false; }
+	/** The right stick turns a figure here, and scrolls nothing. */
+	virtual bool TurnsFigure() const { return false; }
+	/** Put the keyboard on the control the player should be on. */
+	virtual void RestoreGamepadFocus() = 0;
+	virtual TArray<FAcGamepadHint> GetGamepadHints() const = 0;
+	/** The field takes a name, whose words start with a capital. */
+	virtual bool TakesName(const SWidget& Field) const { return false; }
+	/** Start on the on-screen keyboard: the text is typed, go on from it. */
+	virtual void FinishGamepadTyping() {}
+};
+
+namespace AcShellGamepad
+{
+	/** A shell answers from its construction to its destruction. */
+	void Register(IAcGamepadShell& Shell);
+	void Unregister(IAcGamepadShell& Shell);
+
+	/**
+	 * The gamepad play switch is on and the pad was used last: a control that holds the keyboard shows it whatever gave
+	 * it the keyboard, and what a pad would press is named. Always false with the switch off.
+	 */
+	bool IsLeading();
+	/** The right stick, dead-zoned (X right, Y up); zero at rest and unless the pad leads. */
+	FVector2D GetFigureStick();
+	/** A pad key in a shell with the switch on, so it means what the pad scheme says. */
+	bool IsPadKey(const FKey& Key);
+
+	/**
+	 * The control inside Root a step in Direction (X right, Y down) goes to from Held, which is in Root too: straight on
+	 * first, then what is least to the side. A row scrolled out of sight is only reached from its own list. Null when
+	 * nothing lies that way.
+	 */
+	TSharedPtr<SWidget> FindBeside(SWidget& Root, const TSharedRef<SWidget>& Held, const FIntPoint& Direction);
+	/** Gives Widget the keyboard as a pad's step does, with its focus edge, and scrolls it into view. */
+	void FocusWidget(const TSharedRef<SWidget>& Widget);
+	bool IsUnder(const TSharedPtr<SWidget>& Widget, const SWidget& Root);
+	/** A pad key while a dropdown's list is open: up and down mark an option, A chooses it, B shuts the list. */
+	void PressInOpenList(FSlateApplication& Slate, const FKey& Key, bool bRepeat);
+	/** The D-pad key's direction (X right, Y down); zero for any other key. */
+	FIntPoint FindDirection(const FKey& Key);
+}
+
+/**
+ * The pad's layer over the shells, after the game's own preprocessor (which knows the device used last) and before the
+ * System Menu's Start: the left stick moves as the D-pad does, the focus is never lost while the pad leads, and A on a text
+ * field opens the on-screen keyboard. Nothing with ac.Gamepad off, and nothing in the world but the keyboard.
+ */
+class FAcShellGamepad : public IInputProcessor
+{
+public:
+	explicit FAcShellGamepad(UMattekarSettingsSubsystem* InOwner);
+	virtual ~FAcShellGamepad() override;
+
+	virtual void Tick(const float DeltaSeconds, FSlateApplication& Slate, TSharedRef<ICursor> Cursor) override;
+	virtual bool HandleKeyDownEvent(FSlateApplication& Slate, const FKeyEvent& Event) override;
+	virtual bool HandleKeyUpEvent(FSlateApplication& Slate, const FKeyEvent& Event) override;
+	virtual bool HandleAnalogInputEvent(FSlateApplication& Slate, const FAnalogInputEvent& Event) override;
+	virtual bool HandleMouseButtonDownEvent(FSlateApplication& Slate, const FPointerEvent& Event) override;
+	virtual const TCHAR* GetDebugName() const override { return TEXT("MattekarShellGamepad"); }
+
+	void NoteFocusChanging(EFocusCause Cause);
+
+protected:
+	virtual EAcInputDevice GetDevice() const;
+	virtual float GetStickDeadZone() const;
+	/** The keyboard is the game's, or nobody's, so a shell may take it. */
+	virtual bool MayTakeFocus() const;
+
+private:
+	struct FStick
+	{
+		FVector2D Value{FVector2D::ZeroVector};
+		float Age = 0.0f;
+	};
+
+	/** The keyboard focus is in this session's own viewport. */
+	bool HoldsKeyboard(FSlateApplication& Slate) const;
+	IAcGamepadShell* FindShell() const;
+	void KeepFocus(FSlateApplication& Slate, IAcGamepadShell& Shell, float DeltaSeconds);
+	/** Gives the focused control its focus again as the pad's, or the shell its focus back; whether that was needed. */
+	bool FocusLast(FSlateApplication& Slate, const SWidget& Root);
+	bool RevealFocus(FSlateApplication& Slate, IAcGamepadShell& Shell);
+	void ShowHints(IAcGamepadShell* Shell);
+	bool TakeKeyDown(FSlateApplication& Slate, const FKeyEvent& Event);
+
+	TWeakObjectPtr<UMattekarSettingsSubsystem> Owner;
+	FStick Left;
+	FStick Right;
+	FAcStickDirection Direction;
+	FInputDeviceId StickDevice;
+	/** Where the keyboard was in the shell, the latest last: what is still usable takes it back. */
+	TArray<TWeakPtr<SWidget>> LastFocuses;
+	/** Keys whose press was taken here, so their release is too. */
+	TSet<FKey> TakenKeys;
+	TSharedPtr<class SAcGamepadHintBar> HintBar;
+	float SecondsDisabled = 0.0f;
+	bool bFocusFromPointer = false;
+};

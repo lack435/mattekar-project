@@ -1,7 +1,15 @@
 #include "AcAssetLibrary.h"
 #include "AcBridgeLog.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Misc/App.h"
+#include "PSOPrecache.h"
+#include "PipelineStateCache.h"
+#include "RHIGlobals.h"
 #include "StaticParameterSet.h"
+#include "Util/AcMeshPipelines.h"
+#include "Util/AcRendererPipelines.h"
 
 static void LoadRegionVariants(UMaterialInterface* SplatMaterial, const TCHAR* Region,
 bool bRegionalLayers, TArray<TObjectPtr<UMaterialInterface>>& Variants)
@@ -55,4 +63,54 @@ void UAcAssetLibrary::LoadNonVolcanicTerrainVariants()
 {
 	LoadRegionVariants(SplatMaterial, TEXT("NoVolcanic"), true, NonVolcanicTerrainVariants);
 	LoadRegionVariants(SplatMaterial, TEXT("Common"), false, CommonTerrainVariants);
+}
+
+void UAcAssetLibrary::RequestEntryPipelines(uint8 Tier)
+{
+	if (RequestedEntryTier == Tier || !bSurfaceShaderTierReady)
+	{
+		return;
+	}
+	const bool bFirst = RequestedEntryTier == INDEX_NONE;
+	RequestedEntryTier = Tier;
+	if (!FApp::CanEverRender() || !PipelineStateCache::IsPSOPrecachingEnabled())
+	{
+		return;
+	}
+	for (const TArray<TObjectPtr<UMaterialInterface>>* Variants : {&CommonTerrainVariants, &NonVolcanicTerrainVariants})
+	{
+		if (UMaterialInterface* Material = Variants->IsValidIndex(Tier) ? (*Variants)[Tier].Get() : nullptr)
+		{
+			// As a landblock's component draws it (UAcWorldStreamer::SpawnTerrainGenerated).
+			FPSOPrecacheParams Params;
+			Params.bCastShadowAsTwoSided = true;
+			Params.bAnyMaterialHasWorldPositionOffset = Material->IsUsingWorldPositionOffset_Concurrent(GMaxRHIShaderPlatform);
+			Params.SetMobility(EComponentMobility::Static);
+			AcUtil::RequestMeshPipelines(*Material, Params, EPSOPrecachePriority::Medium);
+		}
+	}
+	if (bFirst)
+	{
+		const FSoftObjectPath CloudPath(TEXT("/Game/Mattekar/Rendition/Sky/M_AcVolumetricCloud.M_AcVolumetricCloud"));
+		UAssetManager::GetStreamableManager().RequestAsyncLoad(CloudPath, FStreamableDelegate::CreateWeakLambda(this, [CloudPath]()
+		{
+			if (const UMaterialInterface* Clouds = Cast<UMaterialInterface>(CloudPath.ResolveObject()))
+			{
+				AcRendererPipelines::RequestClouds(*Clouds);
+			}
+		}));
+		// Holtburg's rooms ask for their own, but only on arrival, when the portal would wait for them.
+		const FSoftObjectPath Path(TEXT("/Game/Mattekar/Rendition/Holtburg/Town/M_Interior.M_Interior"));
+		UAssetManager::GetStreamableManager().RequestAsyncLoad(Path, FStreamableDelegate::CreateWeakLambda(this, [this, Path]()
+		{
+			EntryRoomMaterial = Cast<UMaterialInterface>(Path.ResolveObject());
+			if (EntryRoomMaterial)
+			{
+				FPSOPrecacheParams Params;
+				Params.bCastShadowAsTwoSided = true;
+				Params.SetMobility(EComponentMobility::Static);
+				AcUtil::RequestMeshPipelines(*EntryRoomMaterial, Params, EPSOPrecachePriority::High);
+			}
+		}));
+	}
 }

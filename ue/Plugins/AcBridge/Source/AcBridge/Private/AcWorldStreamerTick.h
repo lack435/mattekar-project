@@ -11,12 +11,22 @@
 #include "AcAssetLibrary.h"           // UAcAssetLibrary::ProfLoadSeconds / ProfLoadCount (profiler deltas)
 #include "AcWorldStreamerHelpers.h"   // AcWorldStreamerPrivate::ShouldYieldIncrementalBuild
 #include "HAL/PlatformTime.h"
+#include "Math/UnrealMathUtility.h"
 
 struct FAcCoherentPresentationFrameV1;
 
-// Cooperative per-tick spawn budget. Travel shares one slice across every layer; a portal hold keeps
-// a per-layer slice so it drains the destination window before releasing the client. Rotated across
-// PROF_* systems so a budget-truncated tick resumes where it stopped.
+/** What each layer did with its slice on the last portal tick, carried into the next one. */
+struct FAcPortalLayerUse
+{
+	double SpentSeconds[UAcWorldStreamer::PROF_COUNT]{};
+	/** Its slice ran out before its work did. */
+	bool bWantsMore[UAcWorldStreamer::PROF_COUNT]{};
+};
+
+// Cooperative per-tick spawn budget. Travel shares one slice across every layer; a portal hold gives
+// each layer its own slice, plus what the others leave of theirs (#9483), so it drains the destination
+// window before releasing the client. Rotated across PROF_* systems so a budget-truncated travel tick
+// resumes where it stopped.
 class FStreamSpawnBudget
 {
 public:
@@ -26,17 +36,39 @@ public:
 	{
 	}
 
-	double GetDeadline(double Now) const
+	/** Portal only: let a layer that ran out of time last tick use what the others leave of the tick's total. */
+	void Share(const FAcPortalLayerUse& InLastUse)
 	{
-		return bPortal && Seconds > 0.0 ? Now + Seconds : SharedDeadline;
+		LastUse = InLastUse;
+		bShare = bPortal && Seconds > 0.0;
 	}
 
-	bool CanAdvance(int32 System, double Deadline, int32 SystemAdvanced, double Now) const
+	/** Start a layer's turn, in PROF_* order; its work stops at the returned time. */
+	double BeginLayer(int32 System, double Now)
 	{
+		LayerStart = Now;
+		LayerSeconds = GetLayerSeconds(System);
+		return bPortal && Seconds > 0.0 ? Now + LayerSeconds : SharedDeadline;
+	}
+
+	void EndLayer(int32 System, double Now)
+	{
+		Use.SpentSeconds[System] = Now - LayerStart;
+		Use.bWantsMore[System] |= Seconds > 0.0 && Use.SpentSeconds[System] >= LayerSeconds;
+		SpentSeconds += Use.SpentSeconds[System];
+	}
+
+	const FAcPortalLayerUse& GetUse() const { return Use; }
+
+	bool CanAdvance(int32 System, double Deadline, int32 SystemAdvanced, double Now)
+	{
+		if (bResting) { return false; }
 		if (Seconds <= 0.0) { return true; }
 		if (!bPortal && System < FirstSystem) { return false; }
-		return !AcWorldStreamerPrivate::ShouldYieldIncrementalBuild(
+		const bool bYield = AcWorldStreamerPrivate::ShouldYieldIncrementalBuild(
 			Deadline, Now, bPortal ? SystemAdvanced : TotalAdvanced);
+		Use.bWantsMore[System] |= bYield;
+		return !bYield;
 	}
 
 	void RecordAdvance(int32 System)
@@ -45,18 +77,57 @@ public:
 		NextSystem = (System + 1) % UAcWorldStreamer::PROF_COUNT;
 	}
 
+	/** Spawns nothing this tick; the next one starts over from terrain. */
+	void Rest() { bResting = true; }
+	/** This tick has no time to spare for work that can wait. */
+	bool IsBusy() const { return bResting || TotalAdvanced > 0; }
+
 	// Rotate after the last attempted layer. If the tail had no work, wrap to terrain rather
 	// than starving the skipped prefix. Pending async requests do not claim completion.
 	int32 GetNextSystem() const { return TotalAdvanced > 0 ? NextSystem : 0; }
 
 private:
+	/** Never less than the layer's own slice. What is left of the tick's total, less what the layers after this
+	 *  one used last tick, is split between this layer and those of them that also ran out. */
+	double GetLayerSeconds(int32 System) const
+	{
+		if (!bShare || !LastUse.bWantsMore[System]) { return Seconds; }
+		double Left = Seconds * static_cast<double>(UAcWorldStreamer::PROF_COUNT) - SpentSeconds;
+		int32 Sharers = 1;
+		for (int32 Later = System + 1; Later < UAcWorldStreamer::PROF_COUNT; ++Later)
+		{
+			if (LastUse.bWantsMore[Later]) { ++Sharers; }
+			else { Left -= LastUse.SpentSeconds[Later]; }
+		}
+		return FMath::Max(Seconds, Left / Sharers);
+	}
+
 	double Seconds = 0.0;
+	double SpentSeconds = 0.0;
+	double LayerStart = 0.0;
+	double LayerSeconds = 0.0;
+	FAcPortalLayerUse LastUse;
+	FAcPortalLayerUse Use;
+	bool bShare = false;
 	bool bPortal = false;
+	bool bResting = false;
 	int32 FirstSystem = 0;
 	double SharedDeadline = 0.0;
 	int32 TotalAdvanced = 0;
 	int32 NextSystem = 0;
 };
+
+/** The player stepped into a neighbouring block under the open sky, and everything the last window wanted is there.
+ *  Never in a building: the room just entered, and its collision, must not wait a tick. */
+inline bool IsStepBetweenSettledWindows(const FAcStreamSteadyKey& Last, const FAcStreamSteadyKey& Now)
+{
+	const int32 StepX = static_cast<int32>((Now.PlayerLandblock >> 8) & 0xFF) - static_cast<int32>((Last.PlayerLandblock >> 8) & 0xFF);
+	const int32 StepY = static_cast<int32>(Now.PlayerLandblock & 0xFF) - static_cast<int32>(Last.PlayerLandblock & 0xFF);
+	return Last.bValid && FMath::Max(FMath::Abs(StepX), FMath::Abs(StepY)) == 1 &&
+		!Last.bIndoors && !Now.bIndoors && !Last.bInEnvCell && !Now.bInEnvCell &&
+		!Now.bPortalBulk && !Now.bTeleportActive &&
+		Last.SetupMeshGeneration == Now.SetupMeshGeneration && Last.GroundRadius == Now.GroundRadius;
+}
 
 // Everything TickDomain computes once per tick and threads through the per-system phase methods: the
 // cold-stream profiler harness (stage timings + per-system spawn costs), the presentation-derived

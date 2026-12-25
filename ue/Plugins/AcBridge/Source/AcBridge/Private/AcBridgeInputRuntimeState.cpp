@@ -472,7 +472,7 @@ void UAcBridgeInput::BeginPhysicalReleaseGate(const TCHAR* Source, const FAcInpu
 			}
 			if (ChordValue.Key.IsAnalog())
 			{
-				if (FMath::Abs(PC->GetInputAnalogKeyState(ChordValue.Key)) > 0.2f)
+				if (IsAxisActuated(*PC, ChordValue.Key))
 				{
 					AnalogAxesRequiringNeutral.Add(ChordValue.Key);
 				}
@@ -592,7 +592,7 @@ void UAcBridgeInput::ReconcilePhysicalReleaseGate()
 	}
 	for (auto It = AnalogAxesRequiringNeutral.CreateIterator(); It; ++It)
 	{
-		if (FMath::Abs(PC->GetInputAnalogKeyState(*It)) <= 0.2f)
+		if (!IsAxisActuated(*PC, *It))
 		{
 			It.RemoveCurrent();
 		}
@@ -735,7 +735,7 @@ void UAcBridgeInput::ReconcileActivePhysicalState()
 		else
 		{
 			bActuated = HeldNumPadKeys.Contains(Key) || (Key.IsAnalog()
-				? FMath::Abs(PC->GetInputAnalogKeyState(Key)) > 0.2f
+				? IsAxisActuated(*PC, Key)
 				: PC->IsInputKeyDown(Key));
 		}
 		if (!bActuated)
@@ -890,6 +890,7 @@ void UAcBridgeInput::DispatchCatalogStarted(const FInputActionValue& Value, int3
 	const FModifierKeysState& Modifiers, TOptional<EAcInputCombatModes> ResolvedAttackMode)
 {
 	if (IsRuntimeBindingSuppressed(BindingIndex) || IsGameTextEntryFocused() ||
+		IsGamepadBindingHeldByUi(RuntimeBindings[BindingIndex]) ||
 		!RuntimeBindingModifiersMatch(RuntimeBindings[BindingIndex], RuntimeBindings, Modifiers, ResolvedAttackMode))
 	{
 		RecordSuppressedRuntimeControl(BindingIndex);
@@ -917,7 +918,7 @@ void UAcBridgeInput::DispatchCatalogStarted(const FInputActionValue& Value, int3
 	{
 		ActiveRuntimeBindings.Add(BindingIndex);
 	}
-	if (DispatchNativeBinding(Runtime, false))
+	if (DispatchGamepadBinding(Runtime.ActionId) || DispatchNativeBinding(Runtime, false))
 	{
 		return;
 	}
@@ -991,12 +992,25 @@ void UAcBridgeInput::OnCatalogTriggered(const FInputActionValue& Value, int32 Bi
 		return;
 	}
 	const FRuntimeBinding& Runtime = RuntimeBindings[BindingIndex];
+	if (Runtime.ValueType == EAcInputValueType::Axis2D)
+	{
+		if (IsRuntimeBindingSuppressed(BindingIndex) || !RuntimeBindingModifiersMatch(BindingIndex))
+		{
+			RecordSuppressedRuntimeControl(BindingIndex);
+		}
+		else if (!IsGameTextEntryFocused() && !IsGamepadBindingHeldByUi(Runtime))
+		{
+			RecordStick(Runtime.ActionId, Value.Get<FVector2D>());
+		}
+		return;
+	}
 	if (Runtime.ValueType == EAcInputValueType::Axis1D)
 	{
 		if (!IsRuntimeBindingSuppressed(BindingIndex) &&
 			RuntimeBindingModifiersMatch(BindingIndex))
 		{
 			if (!bUseNativeOriginalViewCamera && Runtime.ActionId == TEXT("camera.zoom") &&
+				!IsGamepadBindingHeldByUi(Runtime) &&
 				(!OriginalViewKeymap || Runtime.Chord.Key != EKeys::MouseWheelAxis ||
 					OriginalViewKeymap->HasWheelZoomBinding(Value.Get<float>() > 0.0f)))
 			{

@@ -139,6 +139,7 @@ public:
 	virtual void TickDomain(const FAcFrameContextV2& Ctx, float Dt) override;
 	virtual void OnBridgeLost() override;
 	bool IsWorldPresentationDomain() const override { return true; }
+	bool DrawsCharacterScene() const override { return true; }
 	void OnWorldPresentationHibernated() override;
 
 	// Stable surface-response seam for the follow-up wetness/accumulation ADR.
@@ -210,11 +211,16 @@ private:
 	using EPrecipitation = EAcEnvironmentPrecipitationFamilyV1;
 
 	void SetupAtmosphere();
+	/** Compile the pipelines of the weather's and the sky's procedural meshes in the background, before the first storm
+	 *  or night draws them (#9432, #9442). */
+	void RequestWeatherMeshPipelines();
 	void SetupEffects();
 	FAcWeatherProfile ResolveProfile(const struct AcWeather& Weather) const;
 	FAcWeatherProfile ResolveRenderedProfile(const struct AcWeather& Weather, double GameSeconds);
 	void UpdateTerrainClimate(const FAcFrameContextV2& Ctx);
 	float SnowCycleIntensity = -1.0f;
+	/** The snow falling is a character scene's (#9476), behind its figure. */
+	bool bSceneSnow = false;
 	float ClimateWindStrength = -1.0f;
 	float AshActivity = 0.0f;
 	float CurrentDustHaze = 0.0f;
@@ -323,6 +329,9 @@ private:
 	/** Ground-hugging snow spindrift and desert sand wisps (#8997). */
 	UPROPERTY(Transient)
 	TObjectPtr<class UAcGroundWindWisps> GroundWindWisps = nullptr;
+	/** Kept loaded, so the pipelines requested for them stay in memory until they are drawn. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<class UMaterialInterface>> WeatherMeshMaterials;
 	// Each logical precipitation layer owns an A/B component pair. Relocation activates a
 	// fresh component at the new anchor (slot B) while the previous one (slot A) keeps its
 	// world-placed particles falling to their end, so the field never pops in the near view.
@@ -456,6 +465,8 @@ private:
 	bool bLightningBoltVisible = false;
 	float CurrentCloudStormBreakup = 0.0f;
 	float CurrentSnowStormAtmosphere = 0.0f;
+	/** How long the sky, fog and light take to follow the weather this tick. */
+	float TransitionSeconds = 1.0f;
 	float CurrentSnowWindBlend = 0.0f;
 	float DungeonBreezeBlend = 0.0f;
 	// Integrated advection, independent of player travel and weather profile changes.

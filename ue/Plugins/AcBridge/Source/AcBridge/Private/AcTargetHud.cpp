@@ -605,6 +605,44 @@ void UAcTargetHudWidget::SetAccent(const TOptional<FLinearColor>& Accent)
 	}
 }
 
+void UAcTargetHudWidget::SetLockedOn(bool bLocked)
+{
+	if (bLockedOn != bLocked)
+	{
+		bLockedOn = bLocked;
+		Invalidate(EInvalidateWidgetReason::Paint);
+	}
+}
+
+int32 UAcTargetHudWidget::NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
+	FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
+{
+	const int32 Layer = Super::NativePaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+	const UWidget* const Plate = bLockedOn && DisplayedSelection.bHasTarget && WidgetTree
+		? WidgetTree->FindWidget(TEXT("InnerPanel")) : nullptr;
+	if (!Plate)
+	{
+		return Layer;
+	}
+	constexpr double Arm = 14.0;
+	constexpr double Outset = 4.0;
+	constexpr float Thickness = 2.5f;
+	// The plate's geometry is in tick space, this paint's is not; local space is the same in both.
+	const FGeometry& Mine = GetTickSpaceGeometry();
+	const FGeometry& Its = Plate->GetTickSpaceGeometry();
+	const FVector2D Start = FVector2D(Mine.AbsoluteToLocal(Its.LocalToAbsolute(FVector2D::ZeroVector))) - FVector2D(Outset);
+	const FVector2D End = FVector2D(Mine.AbsoluteToLocal(Its.LocalToAbsolute(FVector2D(Its.GetLocalSize())))) + FVector2D(Outset);
+	const FLinearColor Color = AcTextStyle::Accent() * InWidgetStyle.GetColorAndOpacityTint();
+	for (const FVector2D& Corner : {Start, FVector2D(End.X, Start.Y), End, FVector2D(Start.X, End.Y)})
+	{
+		const FVector2D Inward(Corner.X == Start.X ? Arm : -Arm, Corner.Y == Start.Y ? Arm : -Arm);
+		FSlateDrawElement::MakeLines(OutDrawElements, Layer + 1, AllottedGeometry.ToPaintGeometry(),
+			TArray<FVector2D>{Corner + FVector2D(Inward.X, 0.0), Corner, Corner + FVector2D(0.0, Inward.Y)},
+			ESlateDrawEffect::None, Color, true, Thickness);
+	}
+	return Layer + 1;
+}
+
 void UAcTargetHudWidget::PaintAccent()
 {
 	if (AccentBar != nullptr)

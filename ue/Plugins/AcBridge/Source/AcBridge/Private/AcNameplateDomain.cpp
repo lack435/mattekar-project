@@ -302,7 +302,8 @@ bool UAcNameplateDomain::IsPresentationSuppressed() const
 	{
 		return true;
 	}
-	return TeleportGate && TeleportGate->IsHolding();
+	// The world's first frame is dispatched before portal space begins to cover it.
+	return TeleportGate && (TeleportGate->IsHolding() || TeleportGate->IsEntryAhead());
 }
 
 void UAcNameplateDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)

@@ -233,6 +233,7 @@ bool FAcSeasonDomainPublishTest::RunTest(const FString&)
 	TestEqual(TEXT("starts Default"), Domain->GetEffectiveSeason(), EAcSeason::Default);
 	TestEqual(TEXT("Default has no winter weight"), Domain->GetWinterWeight(), 0.0f);
 	TestTrue(TEXT("Default leaves lighting alone"), Domain->GetLightingOverlay().IsIdentity());
+	const FAcSeasonLightingOverlay SceneInDefault = Domain->GetCharacterSceneLighting();
 	for (int32 Type = 0; Type < 256; ++Type)
 	{
 		if (Domain->GetTerrainCoverAffinity(static_cast<uint8>(Type)) != 0.0f)
@@ -259,6 +260,10 @@ bool FAcSeasonDomainPublishTest::RunTest(const FString&)
 	ON_SCOPE_EXIT { Grade.Restore(); };
 	const FAcSeasonLightingOverlay Overlay = Domain->GetLightingOverlay();
 	TestEqual(TEXT("winter grade is active"), Overlay.GradeStrength, 1.0f);
+	TestTrue(TEXT("a character scene has Winter's light in Default too (#9476)"),
+		SceneInDefault.GradeStrength == Overlay.GradeStrength && SceneInDefault.AmbientTint == Overlay.AmbientTint &&
+		SceneInDefault.AmbientTintNight == Overlay.AmbientTintNight && SceneInDefault.AmbientScale == Overlay.AmbientScale &&
+		SceneInDefault.AmbientScaleNight == Overlay.AmbientScaleNight);
 	TestTrue(TEXT("winter bounce is cool and stronger by day"), Overlay.AmbientTint.B > Overlay.AmbientTint.R &&
 		Overlay.AmbientScale > Overlay.AmbientScaleNight && Overlay.AmbientScaleNight >= 1.0f);
 	TestTrue(TEXT("winter night sky-light tint lifts green over day to cancel purple night ambient"),

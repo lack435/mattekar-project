@@ -1,5 +1,8 @@
 #include "AcPreWorldDomain.h"
 
+#include "AcBridgeSubsystem.h"
+#include "AcCharacterSceneDomain.h"
+#include "AcCharacterScreens.h"
 #include "AcLobbyDomain.h"
 #include "AcNativeSessionTypes.h"
 #include "AcPreWorldNativeCreation.h"
@@ -30,6 +33,53 @@ void UAcPreWorldDomain::PublishNativeCreation(bool bAcknowledgeProposal)
 	Model->ReplaceCreationState(MoveTemp(State));
 }
 
+void UAcPreWorldDomain::OpenNativeCreation(const FAcNativeSessionUpdate& Update, FKeptNativeCreation&& Opening)
+{
+	NativeCreation = MoveTemp(Opening.Creation);
+	NativeCreationPage = Opening.Page;
+	NativeCreationName.Reset();
+	if (!Opening.Name.IsEmpty())
+	{
+		NativeCreationName = Opening.Name;
+	}
+	ClearCreationAttributeLocks();
+	CreationDraft.Reset();
+	bCreationDraftAppliedThisTick = false;
+	ApplyNativeRoster(Update, static_cast<uint32>(Model->GetSelectedGid()), true);
+	PublishNativeCreation();
+	NativeCreationOpening = {Model->GetCreationState().Echo, Opening.Name, Opening.bKept};
+	Model->SetOperationState(EAcPreWorldOperationStatus::Idle, FString());
+}
+
+void UAcPreWorldDomain::LeaveNativeCreation(const FAcNativeSessionUpdate& Update)
+{
+	if (bKeepNativeCreation && (NativeCreationOpening.bKept || HasCreationChanged()))
+	{
+		KeptNativeCreation = {NativeCreation, NativeCreationName.Get(FString()), NativeCreationPage, true};
+	}
+	NativeCreation.Reset();
+	CreationDraft.Reset();
+	bCreationDraftAppliedThisTick = false;
+	Model->ClearCreationDraft();
+	ApplyNativeRoster(Update, static_cast<uint32>(Model->GetSelectedGid()));
+	Model->SetOperationState(EAcPreWorldOperationStatus::Idle, FString());
+}
+
+bool UAcPreWorldDomain::HasCreationChanged() const
+{
+	if (!NativeCreation || !Model->HasCreationState())
+	{
+		return false;
+	}
+	AcPreWorldCreationProposal Now = GetPresentedCreation();
+	AcPreWorldCreationProposal Opened = NativeCreationOpening.Choices;
+	// The name is only sent with the finished character; until then the screen's own is the one that counts.
+	FMemory::Memzero(Now.requested_name);
+	FMemory::Memzero(Opened.requested_name);
+	return FMemory::Memcmp(&Now, &Opened, sizeof(Now)) != 0 ||
+		!NativeCreationName.Get(FString()).Equals(NativeCreationOpening.Name, ESearchCase::CaseSensitive);
+}
+
 bool UAcPreWorldDomain::SubmitNativeCreationOperation(uint32 Operation, const AcPreWorldCreationProposal* Proposal)
 {
 	const FAcNativeSessionUpdate* Update = Lobby->GetNativeUpdate();
@@ -39,6 +89,16 @@ bool UAcPreWorldDomain::SubmitNativeCreationOperation(uint32 Operation, const Ac
 	}
 	if (Operation == AC_PREWORLD_OPERATION_BEGIN_CREATE)
 	{
+		if (!AcCharacterScreens::IsEnabled())
+		{
+			KeptNativeCreation = {};
+		}
+		if (KeptNativeCreation.Creation && Model->CanCreate())
+		{
+			OpenNativeCreation(*Update, MoveTemp(KeptNativeCreation));
+			KeptNativeCreation = {};
+			return true;
+		}
 		TSharedPtr<FAcPreWorldNativeCreation> Creator = MakeShared<FAcPreWorldNativeCreation>();
 		const FString* DatDirectory = Lobby->FindNativeSessionDatDirectory();
 		if (!Model->CanCreate() || !DatDirectory || !Creator->Open(*DatDirectory, Update->bHasThroneOfDestiny,
@@ -48,15 +108,14 @@ bool UAcPreWorldDomain::SubmitNativeCreationOperation(uint32 Operation, const Ac
 				TEXT("The installed character creation tables are unavailable."));
 			return false;
 		}
-		NativeCreation = MoveTemp(Creator);
-		NativeCreationPage = 0;
-		NativeCreationName.Reset();
-		ClearCreationAttributeLocks();
-		CreationDraft.Reset();
-		bCreationDraftAppliedThisTick = false;
-		ApplyNativeRoster(*Update, static_cast<uint32>(Model->GetSelectedGid()), true);
-		PublishNativeCreation();
-		Model->SetOperationState(EAcPreWorldOperationStatus::Idle, FString());
+		if (AcCharacterScreens::IsEnabled())
+		{
+			// Retail opens its creator on a random character (gmCharGenMainUI, CharGenState_RandomizeCharacter 0x5C7D60);
+			// the first choice of everything is bald and all in black. One of the place already standing shows at once.
+			const UAcCharacterSceneDomain* Scene = Subsystem ? Subsystem->GetDomain<UAcCharacterSceneDomain>() : nullptr;
+			Creator->RandomizeFirst(Scene ? Scene->GetPlaceHeritage() : 0u);
+		}
+		OpenNativeCreation(*Update, {MoveTemp(Creator)});
 		return true;
 	}
 	if (!NativeCreation || Model->GetMode() != EAcPreWorldPresentationMode::Creating)
@@ -65,12 +124,7 @@ bool UAcPreWorldDomain::SubmitNativeCreationOperation(uint32 Operation, const Ac
 	}
 	if (Operation == AC_PREWORLD_OPERATION_CANCEL_CREATE)
 	{
-		NativeCreation.Reset();
-		CreationDraft.Reset();
-		bCreationDraftAppliedThisTick = false;
-		Model->ClearCreationDraft();
-		ApplyNativeRoster(*Update, static_cast<uint32>(Model->GetSelectedGid()));
-		Model->SetOperationState(EAcPreWorldOperationStatus::Idle, FString());
+		LeaveNativeCreation(*Update);
 		return true;
 	}
 	if (Operation == AC_PREWORLD_OPERATION_APPLY_PROPOSAL)
@@ -95,6 +149,7 @@ bool UAcPreWorldDomain::SubmitNativeCreationOperation(uint32 Operation, const Ac
 	}
 	if (Operation == AC_PREWORLD_OPERATION_RANDOMIZE)
 	{
+		SetCreationBareHeaded(false);
 		NativeCreation->Randomize(RandomizeScope);
 		CreationDraft.Reset();
 		PublishNativeCreation();

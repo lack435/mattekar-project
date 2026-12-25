@@ -241,6 +241,8 @@ void UAcWorldStreamer::ClearDatOutdoorCache()
 	State().DatOutdoorMeshes.Reset();
 	State().CheckedDatOutdoorBlocks.Reset();
 	State().RoomsSeenFromOutside.Reset();
+	State().TerrainGroundCache.Reset(); // the open ground is read from the rooms and buildings in force
+	State().TerrainGroundCacheOrder.Reset();
 	State().StreamSteadyKey = {};
 	State().LoggedDatOutdoorBlocks.Reset();
 	State().DatOutdoorHeightTable.Reset();

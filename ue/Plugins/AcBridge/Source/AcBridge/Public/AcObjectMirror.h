@@ -191,6 +191,10 @@ struct FAcActorMirrorState
 	 *  (#9372); 0 when it is not waiting. BodyPresentedFrame: the frame (GFrameCounter) that first showed it, 0 before; a body
 	 *  shown once never waits unseen again. */
 	double OutfitAwaitedSinceSeconds = 0.0;
+	/** A character not drawn yet has waited for a piece of its outfit to be read (#9434). */
+	bool bOutfitAwaitedPieces = false;
+	/** How much of that wait went to reads; the outfit's build has the usual wait on top. */
+	double OutfitReadSeconds = 0.0;
 	uint64 BodyPresentedFrame = 0;
 	uint64 RuntimeComposeContentRevision = 0;
 	uint64 RuntimeComposeSkeletalRevision = 0;
@@ -458,9 +462,10 @@ public:
 			!LandblocksWithPendingCharacterPresentation.Contains(LandblockWord);
 	}
 
-	/** Spawn one transient DAT-backed actor for the pre-world creation preview. */
+	/** Spawn one transient DAT-backed actor for the pre-world creation preview. PlacementId is how it is held (101:
+	 *  resting, as anything not held). */
 	AActor* SpawnPreWorldPreviewActor(
-		uint32 SetupId, const FTransform& InitialTransform);
+		uint32 SetupId, const FTransform& InitialTransform, uint32 PlacementId = 101u);
 
 	//~ Presentation transform overrides (issue #1504). A creature replacement that fits its own
 	//~ hands re-seats the client's wielded child objects on those hands. The override replaces

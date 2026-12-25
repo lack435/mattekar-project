@@ -13,19 +13,29 @@
 
 namespace AcCore
 {
+	/** What an object without a motion table plays from. */
+	inline const FDatMotionTable EmptyMotionTable{};
+
 	class FPlayerMovementDat final
 	{
 	public:
 		bool Open(const std::filesystem::path& Directory);
 		bool LoadBody(const FPhysicsDesc& Physics, FObjectUpdateBody& OutBody,
-			float& OutHeight, FDatMotionTable& OutTable) const;
+			float& OutHeight, const FDatMotionTable*& OutTable);
 		bool LoadObjectBody(const FPhysicsDesc& Physics, FObjectUpdateBody& OutBody,
-			float& OutHeight, FDatMotionTable& OutTable, uint32_t* OutDefaultAnimationId = nullptr,
-			uint32_t* OutPartCount = nullptr, bool* bOutHasLights = nullptr) const;
+			float& OutHeight, const FDatMotionTable*& OutTable, uint32_t* OutDefaultAnimationId = nullptr,
+			uint32_t* OutPartCount = nullptr, bool* bOutHasLights = nullptr);
+		/** Read what colliding with this object and playing its sounds and scripts need, so that neither reads (#9564). */
+		void PrepareCollisionObject(const FCreateObject& Object);
+		/** Read all that placing this object needs, so that observing it reads nothing (#9564). */
+		void PrepareObject(const FCreateObject& Object);
+		/** Read the animations a sequence would play for this motion. It works on a copy, so nothing starts (#9564). */
+		void PrepareMotion(FMotionSequence Sequence, const FDatMotionTable& Table, const FMovementData& Data);
+		void PrepareScript(uint32_t ScriptId) { FindTableRecord(ScriptId); }
 		const FDatAnimation* FindAnimation(uint32_t Id);
-		bool LoadPhysicsStateScript(uint32_t ScriptId, FDatPhysicsStateScript& OutScript) const;
-		uint32_t ResolveScript(uint32_t TableId, uint32_t ScriptType, float Intensity) const;
-		bool SelectSound(uint32_t TableId, uint32_t SoundType, float Roll, FDatSound& OutSound) const;
+		bool LoadPhysicsStateScript(uint32_t ScriptId, FDatPhysicsStateScript& OutScript);
+		uint32_t ResolveScript(uint32_t TableId, uint32_t ScriptType, float Intensity);
+		bool SelectSound(uint32_t TableId, uint32_t SoundType, float Roll, FDatSound& OutSound);
 		bool CopyResidentSoundPlacements(uint32_t CellId, std::vector<FDatPlacedSound>& Out) const;
 		std::vector<FTerrainAmbientPlay> TickTerrainAmbience(const FObjectPosition& Listener,
 			double Now, const std::function<float()>& Draw);
@@ -54,6 +64,8 @@ namespace AcCore
 		}
 
 	private:
+		const FDatMotionTable& FindMotionTable(uint32_t Id);
+		const std::vector<uint8_t>& FindTableRecord(uint32_t Id);
 		bool RefreshCellRecords(uint32_t Block);
 		bool ReadCellRecord(uint32_t Id, std::vector<uint8_t>& OutBytes) const;
 		void RequestMissingCell(uint32_t Id) const;
@@ -67,6 +79,10 @@ namespace AcCore
 
 		FDatContainer Portal;
 		std::map<uint32_t, FDatAnimation> Animations;
+		// Every object that uses a table shares this one: a person's takes milliseconds to decode, copy or free.
+		std::map<uint32_t, FDatMotionTable> MotionTables;
+		// The scripts, and the sound and script tables every sound and script played looks up; empty for one the DAT lacks.
+		std::map<uint32_t, std::vector<uint8_t>> TableRecords;
 		FResidentObjectCollision CollisionObjects{Portal};
 		FDatContainer Cells;
 		uint64_t CellOverlayGeneration = 0;

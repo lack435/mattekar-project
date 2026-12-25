@@ -151,6 +151,11 @@ bool FMattekarSettingsUntouchedProfileTest::RunTest(const FString&)
 			Trimmed.StartsWith(TEXT("bLowHealthWarning=")) ||
 			Trimmed.StartsWith(TEXT("LowHealthWarningThreshold=")) ||
 			Trimmed.StartsWith(TEXT("DefaultCameraDistance=")) ||
+			Trimmed.StartsWith(TEXT("GamepadLookSensitivity=")) ||
+			Trimmed.StartsWith(TEXT("bGamepadInvertVerticalLook=")) ||
+			Trimmed.StartsWith(TEXT("GamepadStickDeadZone=")) ||
+			Trimmed.StartsWith(TEXT("GamepadVibrationStrength=")) ||
+			Trimmed.StartsWith(TEXT("bGamepadLockOnInCombat=")) ||
 			// ADR 0060: a missing switch reads ticked, while one of the old three-way values migrates and saves.
 			Trimmed.StartsWith(TEXT("Modern."));
 	});
@@ -199,6 +204,7 @@ bool FMattekarSettingsUntouchedProfileTest::RunTest(const FString&)
 	TestTrue(TEXT("missing low-health warning inherits On"), Settings->GetLowHealthWarning());
 	TestEqual(TEXT("missing low-health threshold inherits 50%"), Settings->GetLowHealthWarningThreshold(), 50.0f);
 	TestEqual(TEXT("missing default camera distance inherits 6 m"), Settings->GetDefaultCameraDistance(), 6.0f);
+	TestTrue(TEXT("missing gamepad keys inherit the defaults"), Settings->GetGamepad().Equals({}));
 
 	UGameInstance* GameInstance = NewObject<UGameInstance>();
 	UMattekarSettingsSubsystem* Subsystem = NewObject<UMattekarSettingsSubsystem>(GameInstance);

@@ -99,7 +99,17 @@ namespace AcCore
 		if (!(Id & 1u))
 		{
 			// The retail secondary-quality filter permits only maximum IDs 1, 3, and 5.
-			return bHasRecord ? std::optional<uint32_t>{Vital.CurrentValue} : std::nullopt;
+			if (!bHasRecord)
+			{
+				return std::nullopt;
+			}
+			// As retail's bounds check: never below zero, nor above the maximum.
+			if (Vital.CurrentValue > static_cast<uint32_t>(std::numeric_limits<int32_t>::max()))
+			{
+				return 0u;
+			}
+			const std::optional<uint32_t> Maximum = GetVital(Id - 1u);
+			return Maximum ? std::min(Vital.CurrentValue, *Maximum) : Vital.CurrentValue;
 		}
 		const std::optional<uint32_t> Formula = Calculate(Tables.VitalFormulas[Index], bRaw);
 		if (!Formula)

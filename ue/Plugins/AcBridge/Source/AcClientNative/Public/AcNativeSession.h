@@ -123,6 +123,8 @@ public:
 		TFunctionRef<bool(uint32)> WasDrawn);
 	/** #5765: retail's keyboard selection keys (Closest, Next and Previous Monster, ...), by retail input action. */
 	EAcNativeGameplayResult RequestSelectionKey(uint32 RetailAction);
+	/** #9506: a gamepad's use and target buttons. */
+	EAcNativeGameplayResult RequestFocusAction(EAcNativeFocusAction Action);
 	bool ReadSelection(uint32& InOutRevision, uint32& OutObjectId, FString& OutName, AcSelectionUse& OutUse,
 		bool& bOutHealthValid, float& OutHealthFraction, AcSelectionMana& OutMana, uint32& OutCastFlags) const;
 	/** The object's name and weenie facts as retail's world-name query returns them; false when unknown. */
@@ -132,6 +134,13 @@ public:
 	 * item in a pack included, which the world frame never carries); false when unknown or modelless.
 	 */
 	bool CopyObjectAppearance(uint32 ObjectId, struct FAcNativeObjectAppearance& Out) const;
+	/** #9476: what the character in world looks like now, as ids (AcNativeCharacterLook.h); false until it is known. */
+	bool CopyCharacterLook(struct FAcNativeCharacterLook& Out) const;
+	/**
+	 * Look composed through this login's DATs, at the character list too; false when they lack its body. A held item
+	 * they lack is left out. Reads the DATs, so call it when the look changes, not every frame.
+	 */
+	bool ComposeCharacterLook(const struct FAcNativeCharacterLook& Look, struct FAcNativeCharacterAppearance& Out) const;
 	/** The Vivid Targeting Indicator's inputs, as the bridge's AcSelectionIndicator (#5672). */
 	bool CopySelectionIndicator(uint32& InOutRevision, AcSelectionIndicator& Out) const;
 	/** The ADR 0039 link sample from the native transport while in world, as the bridge's AcLinkStatusSnapshot (#5677). */

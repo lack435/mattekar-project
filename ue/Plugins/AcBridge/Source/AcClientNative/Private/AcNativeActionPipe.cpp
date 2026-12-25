@@ -105,9 +105,10 @@ bool FAcNativeActionPipe::Receive(AcDecal::FRequest& OutRequest, uint64& OutTick
 		FMemory::Memcpy(&Candidate, Message, sizeof(Candidate));
 	}
 	const uint32 TextBytes = Read >= sizeof(Candidate) ? Read - sizeof(Candidate) : 0;
-	// A ChatText or RunCommand line, or a FellowshipCreate name, follows its request; no other request carries text.
+	// A ChatText, RunCommand or TalkDirect line, or a FellowshipCreate name, follows its request; no other request
+	// carries text.
 	const bool bText = Candidate.Action == AcDecal::EAction::ChatText || Candidate.Action == AcDecal::EAction::RunCommand
-		|| Candidate.Action == AcDecal::EAction::FellowshipCreate;
+		|| Candidate.Action == AcDecal::EAction::FellowshipCreate || Candidate.Action == AcDecal::EAction::TalkDirect;
 	const uint32 MaxTextBytes = (Candidate.Action == AcDecal::EAction::ChatText
 		? AcDecal::ChatTextMaxChars : AcDecal::ChatCommandMaxChars) * 2u;
 	const bool bTextValid = bText ? TextBytes != 0 && TextBytes % 2 == 0 && TextBytes <= MaxTextBytes : TextBytes == 0;

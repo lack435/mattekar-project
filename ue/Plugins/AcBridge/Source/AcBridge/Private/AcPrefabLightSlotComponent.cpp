@@ -1,4 +1,5 @@
 #include "AcPrefabLightSlotComponent.h"
+#include "AcPlacedContent.h"
 
 #include "AcAssetLibrary.h"
 #include "AcAuthoredPropComponent.h"
@@ -17,6 +18,7 @@
 #include "AcSetupLightService.h"
 #include "AcStaticParticles.h"
 #include "AcFixtureLight.h"
+#include "AcPrimitiveDataSlots.h"
 #include "AcTownDecorationAssets.h"
 #include "AcWorldStreamerHelpers.h"
 #include "AcWorldStreamerTypes.h"
@@ -420,7 +422,7 @@ bool UAcPrefabLightSlotComponent::BuildWallTorch(UStaticMeshComponent& Anchor)
 			// The shared glass and flame read LampGlow from primitive data 0.
 			if (bWickFlame) { LanternFlame = Mesh; }
 			else { LanternGlass = Mesh; }
-			Mesh->SetCustomPrimitiveDataFloat(0, 0.f);
+			Mesh->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::LampGlow, 0.f);
 		}
 		if (bQuartz && !bGhost)
 		{
@@ -621,14 +623,9 @@ const TCHAR* UAcPrefabLightSlotComponent::HoldingGate(const FHoldState& State)
 	return nullptr;
 }
 
-void UAcPrefabLightSlotComponent::ReportHold(float DeltaTime, const FMattekarRenditionFamilyStatus* WorldArt)
+UAcPrefabLightSlotComponent::FHoldState UAcPrefabLightSlotComponent::FindHoldState(
+	const FMattekarRenditionFamilyStatus* WorldArt) const
 {
-	// A shown slot is held only when its recessed light still waits on the wall.
-	if (bHoldReported || bGhost || (bPresented && !bRecessedQuartz))
-	{
-		HeldSeconds = 0.0f;
-		return;
-	}
 	constexpr uint8 RemasteredBit = 1u << static_cast<uint8>(EMattekarRenditionChoiceV1::Remastered);
 	FHoldState State;
 	State.bBuilt = bBuilt;
@@ -637,14 +634,49 @@ void UAcPrefabLightSlotComponent::ReportHold(float DeltaTime, const FMattekarRen
 		(WorldArt->AvailableMask & RemasteredBit) != 0;
 	if (!State.bRemasteredWanted)
 	{
-		HeldSeconds = 0.0f;
-		return;
+		return State;
 	}
 	State.bEffectiveRemastered = WorldArt && WorldArt->Effective == EMattekarRenditionChoiceV1::Remastered;
 	State.bOwnerHidden = GetOwner()->IsHidden();
 	State.bAnchorDrawn = IsValid(AnchorMesh) && UAcHoltburgPresentationComponent::IsDrawn(*AnchorMesh);
 	State.bWallMissing = bRecessedQuartz && bPresented && IsValid(TorchLight) && !TorchLight->IsVisible();
-	const TCHAR* Gate = HoldingGate(State);
+	return State;
+}
+
+void UAcPrefabLightSlotComponent::CountPlaced(FAcPlacedContentCount& OutCount) const
+{
+	if (bPresented && !bRecessedQuartz)
+	{
+		OutCount.AddStanding();
+		return;
+	}
+	const FHoldState State = FindHoldState(FindWorldArtStatus(GetWorld()));
+	if (const TCHAR* Gate = HoldingGate(State))
+	{
+		OutCount.AddMissing([this, Gate]()
+		{
+			return FString::Printf(TEXT("light slot %s in cell 0x%08X: %s"), *SlotId, AnchorCellId, Gate);
+		});
+	}
+	else if (bPresented)
+	{
+		OutCount.AddStanding();
+	}
+	else
+	{
+		OutCount.AddLeftOut(State.bRemasteredWanted ? TEXT("room not shown") : TEXT("World Art is not Remastered"));
+	}
+}
+
+void UAcPrefabLightSlotComponent::ReportHold(float DeltaTime, const FMattekarRenditionFamilyStatus* WorldArt)
+{
+	// A shown slot is held only when its recessed light still waits on the wall.
+	if (bHoldReported || bGhost || (bPresented && !bRecessedQuartz))
+	{
+		HeldSeconds = 0.0f;
+		return;
+	}
+	const TCHAR* Gate = HoldingGate(FindHoldState(WorldArt));
 	if (!Gate)
 	{
 		HeldSeconds = 0.0f;
@@ -735,10 +767,10 @@ void UAcPrefabLightSlotComponent::UpdateMineral(bool bEnabled)
 	// clears only its own two vectors as the room streams or changes view.
 	// The vault chart projects onto the horizontal plane in either direction.
 	const bool bHorizontal = bCeilingQuartz || (bRecessedQuartz && Mount.GetUnitAxis(EAxis::Y).Z > .8);
-	const int32 DataIndex = bHorizontal ? 8 : 0;
+	const int32 DataIndex = bHorizontal ? AcPrimitiveDataSlots::MineralVault : AcPrimitiveDataSlots::MineralBank;
 	if (UStaticMeshComponent* Previous = MineralWall.Get())
 	{
-		Previous->SetCustomPrimitiveDataVector3(DataIndex + 4, FVector::ZeroVector);
+		Previous->SetCustomPrimitiveDataVector3(DataIndex + AcPrimitiveDataSlots::MineralStrikeOffset, FVector::ZeroVector);
 	}
 	MineralWall = Wall;
 	const double Width = Mount.GetScale3D().X;
@@ -755,7 +787,7 @@ void UAcPrefabLightSlotComponent::UpdateMineral(bool bEnabled)
 		const double Seed = 1. + static_cast<double>(AnchorCellId % 127u) / 127.;
 		const double Growth = bCoolQuartz ? (bSeam ? .74 : Width > 2. ? 1.4 : 1.) : 0.;
 		Wall->SetCustomPrimitiveDataVector4(DataIndex, FVector4(Local.GetTranslation(), Growth));
-		Wall->SetCustomPrimitiveDataVector3(DataIndex + 4, FVector(Strike.X, Strike.Y, bFissure ? -Seed : Seed));
+		Wall->SetCustomPrimitiveDataVector3(DataIndex + AcPrimitiveDataSlots::MineralStrikeOffset, FVector(Strike.X, Strike.Y, bFissure ? -Seed : Seed));
 	}
 	// If the fitted wall is absent the original pocket still explains the light.
 	for (UStaticMeshComponent* Mesh : TorchMeshes)
@@ -844,8 +876,8 @@ void UAcPrefabLightSlotComponent::TickComponent(float DeltaTime, ELevelTick Tick
 				const float Glow = bLow
 					? FMath::Clamp(1.f + Strength * (3.5f * Wave + 2.f * AcFlameFlicker::Wave(Time * .31, Phase)), .10f, 1.65f)
 					: 1.f + Strength * Wave * .6f;
-				LanternGlass->SetCustomPrimitiveDataFloat(0, (bLow ? .12f : .32f) * Glow);
-				LanternFlame->SetCustomPrimitiveDataFloat(0, (bLow ? .41f : .82f) * Glow);
+				LanternGlass->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::LampGlow, (bLow ? .12f : .32f) * Glow);
+				LanternFlame->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::LampGlow, (bLow ? .41f : .82f) * Glow);
 				if (TorchLight) { TorchLight->SetIntensity(MineLanternIntensity(Kind) * Glow); }
 			}
 			else if (TorchLight)

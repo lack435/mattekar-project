@@ -33,13 +33,18 @@ int32 AcHoltburgBuildings::SurfaceRole(uint32 Surface)
     }
 }
 
+bool AcHoltburgBuildings::IsLargeEnough(const UStaticMesh& Shell)
+{
+    return Shell.GetBounds().BoxExtent.GetMax() >= 450.0;
+}
+
 TSharedPtr<AcHoltburgBuildings::FShell> AcHoltburgBuildings::Capture(const UStaticMeshComponent& Source, uint8 Rendition, uint32 ModelId)
 {
     const UStaticMesh* Original = Source.GetStaticMesh();
     if (!AcRetailBuildingShells::IsSharedBuilding(ModelId) ||
         Rendition != 2 || !Original || !Original->bAllowCPUAccess ||
         Source.ComponentHasTag(TEXT("HoltburgBuildingShell")) ||
-        Original->GetBounds().BoxExtent.GetMax() < 450.0) { return nullptr; }
+        !IsLargeEnough(*Original)) { return nullptr; }
     const FStaticMeshRenderData* Render = Original->GetRenderData();
     if (!Render || Render->LODResources.IsEmpty()) { return nullptr; }
     const FStaticMeshLODResources& Lod = Render->LODResources[0];

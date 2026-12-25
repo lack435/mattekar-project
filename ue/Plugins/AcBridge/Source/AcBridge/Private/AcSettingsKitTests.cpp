@@ -17,6 +17,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 
+#include "AcGamepadTestSwitch.h"
 #include "AcHudLayoutTestViewport.h"
 #include "AcSettingsWidgetTestAccess.h"
 
@@ -27,7 +28,7 @@
 namespace AcSettingsKitTests
 {
 	static const TCHAR* const Categories[] = {TEXT("Presentation"), TEXT("Graphics"), TEXT("Controls"),
-		TEXT("Interface"), TEXT("Accessibility"), TEXT("Audio"), TEXT("Gameplay")};
+		TEXT("Gamepad"), TEXT("Interface"), TEXT("Accessibility"), TEXT("Audio"), TEXT("Gameplay")};
 
 	static UAcSettingsWidget* MakeShell(FAutomationTestBase& Test, FHudLayoutTestViewport& Viewport)
 	{
@@ -54,6 +55,7 @@ bool FAcSettingsKitConformanceTest::RunTest(const FString& Parameters)
 {
 	(void)Parameters;
 	using namespace AcSettingsKitTests;
+	const FScopedGamepadSwitch GamepadPage(true);
 	FHudLayoutTestViewport Viewport;
 	UAcSettingsWidget* Shell = MakeShell(*this, Viewport);
 	if (Shell == nullptr)

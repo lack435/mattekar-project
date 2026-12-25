@@ -1,5 +1,6 @@
 #include "AcAuthoredPropComponent.h"
 #include "AcAuthoredPropPolicy.h"
+#include "AcPrimitiveDataSlots.h"
 
 #include "Camera/PlayerCameraManager.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -20,7 +21,7 @@ void UAcAuthoredPropComponent::UpdateSmithHeat(bool bEnabled)
 	{
 		for (UStaticMeshComponent* Part : Parts)
 		{
-			Part->SetCustomPrimitiveDataFloat(0, bEnabled ? 1.f : 0.f);
+			Part->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::HeatEnabled, bEnabled ? 1.f : 0.f);
 		}
 	}
 	for (UMaterialInstanceDynamic* Material : HeatMaterials)

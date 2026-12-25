@@ -5,6 +5,7 @@
 #include "AcMusicNamedRegionTable.h"
 #include "AcMusicRenderer.h"
 #include "AcMusicSampleBank.h"
+#include "AcMusicStream.h"
 #include "AcMusicWorldState.h"
 #include "Dom/JsonObject.h"
 #include "HAL/FileManager.h"
@@ -200,7 +201,7 @@ bool ParseAcMusicAuditionTimeline(const FString& Spec, TArray<FAcMusicAuditionSt
 
 void RenderAcMusicAudition(const TArray<FAcMusicAuditionStep>& Steps, double Seconds, int32 SampleRate,
 	const TSharedPtr<const FAcMusicSampleBank, ESPMode::ThreadSafe>& Bank, TArray<float>& OutStereo,
-	FAcMusicAuditionReport& OutReport)
+	FAcMusicAuditionReport& OutReport, FAcMusicStream* Stream)
 {
 	OutReport = FAcMusicAuditionReport{};
 	const int64 TotalFrames = FMath::Max<int64>(0, FMath::FloorToInt64(Seconds * SampleRate));
@@ -213,6 +214,7 @@ void RenderAcMusicAudition(const TArray<FAcMusicAuditionStep>& Steps, double Sec
 	// Callback-sized blocks; the renderer's timing is independent of block size.
 	constexpr int32 BlockFrames = 256;
 	FAcMusicRenderer Renderer(SampleRate, Bank);
+	Renderer.SetStream(Stream);
 	// The live domain resets both to zero and eases toward its targets.
 	float Danger = 0.0f;
 	float Town = 0.0f;
@@ -235,6 +237,10 @@ void RenderAcMusicAudition(const TArray<FAcMusicAuditionStep>& Steps, double Sec
 		Parameters.Danger = Danger;
 		Parameters.TownActivity = Town;
 		Renderer.SetParameters(Parameters);
+		if (Stream)
+		{
+			Stream->Pump(Now);
+		}
 		Renderer.Render(OutStereo.GetData() + Frame * 2, Count);
 		OutReport.MaxVoices = FMath::Max(OutReport.MaxVoices, Renderer.GetDiagnostics().ActiveVoices);
 	}

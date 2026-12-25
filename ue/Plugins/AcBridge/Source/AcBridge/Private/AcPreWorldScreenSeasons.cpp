@@ -111,6 +111,10 @@ UWidget* UAcPreWorldScreen::BuildEmblemWithHat(UImage& Emblem, float EmblemSize)
 
 void UAcPreWorldScreen::RefreshSeasons()
 {
+	if (IsChangingStage())
+	{
+		return;
+	}
 	const UAcPreWorldModel* Model = Domain ? Domain->GetModel() : nullptr;
 	UWorld* World = GetWorld();
 	const UAcBridgeSubsystem* Bridge = World ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;

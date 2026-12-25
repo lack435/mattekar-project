@@ -643,9 +643,6 @@ bool FAcNativeSessionWorker::PlanTargetedInventoryUse(const AcCore::FInventoryIn
 {
 	const AcCore::FPublicWeenieDesc* Source = FindDescription(WorldState, Intent.ItemId);
 	const AcCore::FPublicWeenieDesc* Target = FindDescription(WorldState, Intent.TargetId);
-	// Rynth's use (sent inside RunRynthActions) is answered at once and never waits on a local question: Accepted means
-	// sent (re/wire/native-rynthlink.md).
-	const bool bRynthUse = RynthSend.bActive;
 	AcCore::FCraftTargetDecision Decision;
 	{
 		FScopeLock Lock(&UpdateMutex);
@@ -654,7 +651,7 @@ bool FAcNativeSessionWorker::PlanTargetedInventoryUse(const AcCore::FInventoryIn
 			{Intent.TargetId, Target, Intent.TargetId == PlayerId || WorldState.IsItemOwned(Intent.TargetId),
 				Salvage.IsStaged(Intent.TargetId) || WorldState.GetTrade().SelfItems.count(Intent.TargetId) != 0 ||
 				WorldState.GetTrade().PartnerItems.count(Intent.TargetId) != 0},
-			!bRynthUse && IsPlayerOptionEnabled(AC_PLAYER_OPTION_USE_CRAFT_SUCCESS_DIALOG));
+			IsPlayerOptionEnabled(AC_PLAYER_OPTION_USE_CRAFT_SUCCESS_DIALOG));
 	}
 	if (std::holds_alternative<AcCore::ECraftTargetRefusal>(Decision))
 	{
@@ -671,18 +668,13 @@ bool FAcNativeSessionWorker::PlanTargetedInventoryUse(const AcCore::FInventoryIn
 		return false;
 	}
 	AcCore::FLocalCraftConfirmation* Prompt = std::get_if<AcCore::FLocalCraftConfirmation>(&Decision);
-	if (DecalInventoryTicket)
+	if (DecalInventoryTicket || RynthSend.bActive)
 	{
 		// Retail asks before draining a mana stone or applying salvage only when the player picks the target with the
-		// cursor (ItemHolder::TargetAcquired). A plugin's ApplyItem or UseItem(item, 1) is ItemHolder::UseObject on the
-		// selected target, which sends at once: VTank drains its loot into empty mana stones unattended, and a question
-		// nobody answered stopped it (#8420).
+		// cursor (ItemHolder::TargetAcquired). A Decal plugin's ApplyItem or UseItem(item, 1) is ItemHolder::UseObject on
+		// the selected target, which sends at once: VTank drains its loot into empty mana stones unattended, and a question
+		// nobody answered stopped it (#8420). Rynth's use with target is the same, and Accepted means sent (#9533).
 		Prompt = nullptr;
-	}
-	if (Prompt && bRynthUse)
-	{
-		FinishInventory(AC_INVENTORY_OPERATION_FAILED, AC_INVENTORY_ERROR_NOT_IMPLEMENTED, 0);
-		return false;
 	}
 	PostInventoryUseNotice(Intent.ItemId, Intent.TargetId);
 	if (Prompt)

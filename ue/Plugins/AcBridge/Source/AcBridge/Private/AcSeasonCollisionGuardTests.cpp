@@ -1,5 +1,7 @@
 #include "AcSeasonCollisionGuard.h"
 
+#include "AcPrimitiveDataSlots.h"
+
 #if WITH_DEV_AUTOMATION_TESTS
 #include "AcCore/AcDatOverlay.h"
 #include "AcCore/AcPhysicsDat.h"
@@ -164,7 +166,7 @@ bool FAcSeasonCollisionGuardTest::RunTest(const FString&)
 	const auto Permission = [&Component]()
 	{
 		const TArray<float>& Data = Component->GetCustomPrimitiveData().Data;
-		return Data.IsValidIndex(VanishPermissionPrimitiveData) ? Data[VanishPermissionPrimitiveData] : 0.0f;
+		return Data.IsValidIndex(AcPrimitiveDataSlots::SeasonVanishAllowed) ? Data[AcPrimitiveDataSlots::SeasonVanishAllowed] : 0.0f;
 	};
 	TestEqual(TEXT("an unasked component keeps its placement"), Permission(), 0.0f);
 	BindVanishPermission(*Component, MayVanish(ModelCollidesIn(Root, Flower)));

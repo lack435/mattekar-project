@@ -431,6 +431,12 @@ bool UAcHousingContextWidget::DropOwnedItemsForTooling(const TArray<int64>& Iids
 	return HandleInventoryDrop(Drag);
 }
 
+FText UAcHousingContextWidget::GetDoubleClickedItemLabel() const
+{
+	return IsEffectivelyShown() && Domain && Domain->IsContextPresented()
+		? LOCTEXT("GamepadPay", "Add to Payment") : FText::GetEmpty();
+}
+
 bool UAcHousingContextWidget::TakeDoubleClickedItem(int64 Iid)
 {
 	if (Iid <= 0 || !IsEffectivelyShown() || !Domain || !Domain->IsContextPresented())

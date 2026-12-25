@@ -3,6 +3,22 @@
 #include "AcRuntimeContentArchive.h"
 #include "AcRuntimeStaticMesh.h"
 
+FAcTextureBorderClamp FAcRuntimeSkeletalMaterialSlot::FindSharedBorderClamp(
+	TConstArrayView<FAcRuntimeSkeletalMaterialSlot> Slots, uint32 SurfaceId, int32 Part)
+{
+	FAcTextureBorderClamp Shared;
+	bool bFound = false;
+	for (const FAcRuntimeSkeletalMaterialSlot& Slot : Slots)
+	{
+		if (Slot.Binding.SurfaceId == SurfaceId && (Part == INDEX_NONE || Slot.PartIndex == Part))
+		{
+			Shared = bFound ? Shared.Combine(Slot.BorderClamp) : Slot.BorderClamp;
+			bFound = true;
+		}
+	}
+	return Shared;
+}
+
 namespace
 {
 	/** Free any partial mesh/stream/animation the assembly produced before a non-Success return,
@@ -194,6 +210,8 @@ namespace
 			const FAcRuntimeRigidRigData& Rig, TArray<uint32>& OutSlotSurfaces);
 		EAcSkeletalAssembleResult BuildMaterialSlots(const TArray<uint32>& SlotSurfaces);
 		void SplitMaterialSlotsByPart();
+		/** Finds each slot's border clamp from the geometry that draws it, so after the split. */
+		void FindBorderClamps();
 
 		FAcRuntimeContentArchive& Archive;
 		// The caller's out-params, kept under their Assemble() names.
@@ -285,6 +303,7 @@ namespace
 			return Result;
 		}
 		SplitMaterialSlotsByPart();
+		FindBorderClamps();
 
 		// The pose builder owns stream bounds and cancellation. Give it only the budget
 		// remaining after retained records and geometry so rejection precedes allocation.
@@ -489,6 +508,26 @@ namespace
 			}
 		}
 		return EAcSkeletalAssembleResult::Success;
+	}
+
+	void FAcRuntimeSkeletalAssembler::FindBorderClamps()
+	{
+		TArray<TArray<FAcTextureCorner>> CornersBySlot;
+		CornersBySlot.SetNum(Out.MaterialSlots.Num());
+		const FAcRuntimeSkeletalMeshData& Mesh = Out.MeshData;
+		for (const FAcRuntimeSkeletalMeshSection& Section : Mesh.Sections)
+		{
+			TArray<FAcTextureCorner>& Corners = CornersBySlot[Section.MaterialIndex];
+			for (uint32 Index = 0; Index < Section.IndexCount; ++Index)
+			{
+				const FAcRuntimeSkinnedVertex& Vertex = Mesh.Vertices[Mesh.Indices[Section.FirstIndex + Index]];
+				Corners.Add({ Vertex.Position, Vertex.UV });
+			}
+		}
+		for (int32 SlotIndex = 0; SlotIndex < CornersBySlot.Num(); ++SlotIndex)
+		{
+			Out.MaterialSlots[SlotIndex].BorderClamp = FAcTextureBorderClamp::Find(CornersBySlot[SlotIndex]);
+		}
 	}
 
 	void FAcRuntimeSkeletalAssembler::SplitMaterialSlotsByPart()

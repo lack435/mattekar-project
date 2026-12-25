@@ -129,11 +129,15 @@ void UAcWorldStreamer::PrefetchApproachingBlocks(const FAcWorldStreamerTickState
 	}
 	Prefetch.Prune([this, bAhead, Radius, &Approaching, Center = Tick.PlayerLandblock](uint32 Word)
 	{
-		const int32 Distance = FMath::Max(
-			FMath::Abs(static_cast<int32>(Word >> 8) - static_cast<int32>(Center >> 8)),
-			FMath::Abs(static_cast<int32>(Word & 0xFF) - static_cast<int32>(Center & 0xFF)));
-		return bAhead && (Approaching.Contains(Word) || (Distance <= Radius && !State().TerrainActors.Contains(Word)));
+		return bAhead && (Approaching.Contains(Word) ||
+			(AcGroundWindow::IsNear(Word, Center, Radius) && !State().TerrainActors.Contains(Word)));
 	});
+}
+
+bool UAcWorldStreamer::IsTerrainControlReady(uint32 LandblockWord) const
+{
+	return !FApp::CanEverRender() || !FindRenderTerrain(LandblockWord) || !UsesTerrainControl(LandblockWord) ||
+		BakedTerrain->ControlPrefetch.IsReady(LandblockWord);
 }
 
 void UAcWorldStreamer::PrefetchMissingTerrainControl(const FAcWorldStreamerTickState& Tick)

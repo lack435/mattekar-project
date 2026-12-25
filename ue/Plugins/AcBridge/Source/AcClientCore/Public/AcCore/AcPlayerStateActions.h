@@ -153,6 +153,10 @@ namespace AcCore
 		AC_CORE_API std::vector<FPlayerStateAction> AddSpellFavorite(int32_t Bar, uint32_t SpellId, int32_t Position = -1,
 			bool bForce = false);
 		AC_CORE_API std::optional<FPlayerStateAction> RemoveSpellFavorite(int32_t Bar, uint32_t SpellId);
+		// Mattekar's own (retail only inserts): SpellId takes ReplacedId's place and every other favorite keeps its own.
+		// One already on the bar trades places with it, as a bar holds a spell once; else ReplacedId leaves the bar, only
+		// after SpellId is on it, so an edit cut short loses neither. Nothing when ReplacedId is not on the bar.
+		AC_CORE_API std::vector<FPlayerStateAction> ReplaceSpellFavorite(int32_t Bar, uint32_t SpellId, uint32_t ReplacedId);
 		AC_CORE_API std::optional<FPlayerStateAction> SetSpellbookFilter(uint32_t FilterBit, bool bEnabled);
 		AC_CORE_API std::optional<FPlayerStateAction> SetDesiredComponent(uint32_t ComponentId, int32_t Level);
 		AC_CORE_API std::optional<FPlayerStateAction> RefreshDesiredComponent(uint32_t ComponentId);

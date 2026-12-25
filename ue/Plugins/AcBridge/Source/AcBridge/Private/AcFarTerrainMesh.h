@@ -142,6 +142,14 @@ namespace AcFarTerrainMesh
 	/** Residency-aware cutout: keeps far terrain drawn under a Window block until IsRealized(Word) returns true. */
 	uint64 DrawnBlocks(int32 TileX, int32 TileY, const FBlockRect& Window, const FBlockRect& Far,
 		FBlockRealized IsRealized);
+	/** A place far terrain is drawn around: the player's, or one behind character select (#9476). */
+	struct FFarView
+	{
+		FBlockRect Window;
+		FBlockRect Far;
+	};
+	/** The same around several places at once: inside any Far, and a block realized in any Window is left out. */
+	uint64 DrawnBlocks(int32 TileX, int32 TileY, TConstArrayView<FFarView> Views, FBlockRealized IsRealized);
 
 	/** #8111: Spring aridity at an absolute AC position in metres (UAcWorldStreamer::SampleSpringAridity). */
 	using FSpringArid = TFunctionRef<float(double AcXM, double AcYM)>;

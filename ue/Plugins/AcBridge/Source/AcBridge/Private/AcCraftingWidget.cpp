@@ -545,6 +545,12 @@ bool UAcCraftingWidget::DropOwnedItemsForTooling(const TArray<int64>& Iids)
 	return HandleInventoryDrop(Drag);
 }
 
+FText UAcCraftingWidget::GetDoubleClickedItemLabel() const
+{
+	return IsEffectivelyShown() && CraftingModel && CraftingModel->IsSessionOpen()
+		? LOCTEXT("GamepadSalvage", "Add to Salvage") : FText::GetEmpty();
+}
+
 bool UAcCraftingWidget::TakeDoubleClickedItem(int64 Iid)
 {
 	if (Iid <= 0 || !IsEffectivelyShown() || CraftingModel == nullptr || !CraftingModel->IsSessionOpen())

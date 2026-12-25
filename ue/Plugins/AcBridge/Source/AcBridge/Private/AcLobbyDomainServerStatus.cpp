@@ -63,6 +63,12 @@ EAcLobbyServerStatus UAcLobbyDomain::GetServerStatus(const FString& Host, int32 
 	return ServerStatus ? ServerStatus->GetStatus({Host, Port}) : EAcLobbyServerStatus::Checking;
 }
 
+FString UAcLobbyDomain::GetSessionServerName() const
+{
+	const FAcLobbyServer* Server = State.FindServerAt(LoginServerHost, LoginServerPort);
+	return Server ? Server->Name : FString();
+}
+
 void UAcLobbyDomain::SetServerStatusPriority(const FString& ServerId)
 {
 	if (ServerStatusPriorityId != ServerId)

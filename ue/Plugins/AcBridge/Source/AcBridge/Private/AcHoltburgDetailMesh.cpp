@@ -1,10 +1,12 @@
 #include "AcHoltburgDetailMesh.h"
 #include "AcDungeonAmbientChannels.h"
 #include "AcMeshTextureDensity.h"
+#include "Chaos/TriangleMeshImplicitObject.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h"
+#include "Interface_CollisionDataProviderCore.h"
 #include "Misc/App.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "ProceduralMeshComponent.h"
@@ -12,6 +14,36 @@
 #include "StaticMeshAttributes.h"
 #include "StaticMeshResources.h"
 #include "Util/AcMeshCollision.h"
+
+// Exported by the engine but declared in a header only engine modules can include (Engine/Internal/PhysicsEngine/
+// Experimental/ChaosCooking.h). A change of its signature fails the link.
+namespace Chaos::Cooking
+{
+    ENGINE_API Chaos::FTriangleMeshImplicitObjectPtr BuildSingleTrimesh(const FTriMeshCollisionData& Desc,
+        TArray<int32>& OutFaceRemap, TArray<int32>& OutVertexRemap);
+}
+
+struct AcHoltburgDetailMesh::FCollision
+{
+    Chaos::FTriangleMeshImplicitObjectPtr Triangles;
+};
+
+uint64 AcHoltburgDetailMesh::FRenderData::GetBytes() const
+{
+    if (!Mesh) { return 0; }
+    FResourceSizeEx Size(EResourceSizeMode::EstimatedTotal);
+    Mesh->GetResourceSizeEx(Size);
+    uint64 Bytes = Size.GetTotalMemoryBytes();
+    if (Collision && Collision->Triangles)
+    {
+        // Position and remap; and indices, material, remap, bounds and a share of the tree's nodes.
+        constexpr uint64 BytesPerVertex = 16;
+        constexpr uint64 BytesPerTriangle = 80;
+        Bytes += Collision->Triangles->Particles().Size() * BytesPerVertex +
+            Collision->Triangles->Elements().GetNumTriangles() * BytesPerTriangle;
+    }
+    return Bytes;
+}
 
 static FName DetailSlotName(int32 Slot)
 {
@@ -105,8 +137,9 @@ static bool AreDetailVerticesEqual(const FStaticMeshBuildVertex& A, const FStati
 // only to resolve section materials by slot name. Here section N draws slot N, as BuildDescription
 // names group N detail_N, so the fill needs no UObject and runs on the worker that generated the
 // geometry. Building a 20k-triangle building this way on the game thread cost 11-16 ms (#1864).
-// Group N draws slot FirstSlot + N.
-static bool BuildDetailLod(const FMeshDescription& Description, int32 FirstSlot, FStaticMeshLODResources& Lod)
+// Group N draws slot FirstSlot + N. A cooked build frees the triangles or the attributes after upload unless kept.
+static bool BuildDetailLod(const FMeshDescription& Description, int32 FirstSlot, bool bKeepTriangles, bool bKeepAttributes,
+    bool bFullPrecisionUVs, FStaticMeshLODResources& Lod)
 {
     const int32 NumVertexInstances = Description.VertexInstances().GetArraySize();
     const int32 NumTriangles = Description.Triangles().Num();
@@ -160,19 +193,21 @@ static bool BuildDetailLod(const FMeshDescription& Description, int32 FirstSlot,
         VertexIndices[Id.GetValue()] = static_cast<uint32>(Match);
     }
 
-    Lod.IndexBuffer.TrySetAllowCPUAccess(true);
-    Lod.VertexBuffers.PositionVertexBuffer.Init(BuildVertices);
+    Lod.IndexBuffer.TrySetAllowCPUAccess(bKeepTriangles);
+    Lod.VertexBuffers.PositionVertexBuffer.Init(BuildVertices, bKeepTriangles);
     FStaticMeshVertexBufferFlags VertexBufferFlags;
-    VertexBufferFlags.bNeedsCPUAccess = true;
+    VertexBufferFlags.bNeedsCPUAccess = bKeepAttributes;
     VertexBufferFlags.bUseBackwardsCompatibleF16TruncUVs = false;
+    Lod.VertexBuffers.StaticMeshVertexBuffer.SetUseFullPrecisionUVs(bFullPrecisionUVs);
     Lod.VertexBuffers.StaticMeshVertexBuffer.Init(BuildVertices, Uvs.GetNumChannels(), VertexBufferFlags);
     if (bHasVertexColors)
     {
-        Lod.VertexBuffers.ColorVertexBuffer.Init(BuildVertices);
+        Lod.VertexBuffers.ColorVertexBuffer.Init(BuildVertices, bKeepAttributes);
     }
     else
     {
-        Lod.VertexBuffers.ColorVertexBuffer.InitFromSingleColor(FColor::White, BuildVertices.Num());
+        // InitFromSingleColor, which always keeps its copy.
+        Lod.VertexBuffers.ColorVertexBuffer.InitFromColorArray(&FColor::White, BuildVertices.Num(), 0, bKeepAttributes);
     }
 
     TArray<uint32> Indices;
@@ -253,7 +288,8 @@ AcHoltburgDetailMesh::FRenderData AcHoltburgDetailMesh::BuildRenderData(const FM
     return BuildRenderData(MakeArrayView(Descriptions), MaterialCount);
 }
 
-AcHoltburgDetailMesh::FRenderData AcHoltburgDetailMesh::BuildRenderData(TConstArrayView<const FMeshDescription*> Descriptions, int32 MaterialCount)
+AcHoltburgDetailMesh::FRenderData AcHoltburgDetailMesh::BuildRenderData(TConstArrayView<const FMeshDescription*> Descriptions, int32 MaterialCount,
+    ECpuCopy CpuCopy)
 {
     for (const FMeshDescription* Description : Descriptions)
     {
@@ -261,11 +297,11 @@ AcHoltburgDetailMesh::FRenderData AcHoltburgDetailMesh::BuildRenderData(TConstAr
     }
     TArray<int32> FirstSlots;
     FirstSlots.Init(0, Descriptions.Num());
-    return BuildRenderData(Descriptions, FirstSlots, MaterialCount);
+    return BuildRenderData(Descriptions, FirstSlots, MaterialCount, CpuCopy);
 }
 
 AcHoltburgDetailMesh::FRenderData AcHoltburgDetailMesh::BuildRenderData(TConstArrayView<const FMeshDescription*> Descriptions,
-    TConstArrayView<int32> FirstSlots, int32 SlotCount)
+    TConstArrayView<int32> FirstSlots, int32 SlotCount, ECpuCopy CpuCopy, bool bFullPrecisionUVs)
 {
     FRenderData Result;
     if (Descriptions.IsEmpty() || Descriptions.Num() > MAX_STATIC_MESH_LODS || FirstSlots.Num() != Descriptions.Num()) { return Result; }
@@ -278,7 +314,10 @@ AcHoltburgDetailMesh::FRenderData AcHoltburgDetailMesh::BuildRenderData(TConstAr
     RenderData->AllocateLODResources(Descriptions.Num());
     for (int32 Index = 0; Index < Descriptions.Num(); ++Index)
     {
-        if (!BuildDetailLod(*Descriptions[Index], FirstSlots[Index], RenderData->LODResources[Index])) { return Result; }
+        const bool bWhole = CpuCopy == ECpuCopy::Whole;
+        const bool bKeepTriangles = bWhole || Index == 0 || Index == Descriptions.Num() - 1;
+        if (!BuildDetailLod(*Descriptions[Index], FirstSlots[Index], bKeepTriangles, bWhole, bFullPrecisionUVs,
+            RenderData->LODResources[Index])) { return Result; }
         RenderData->ScreenSize[Index].Default = FMath::Pow(0.5f, Index);
     }
     RenderData->Bounds = Descriptions[0]->GetBounds();
@@ -300,6 +339,42 @@ AcHoltburgDetailMesh::FRenderData AcHoltburgDetailMesh::BuildRenderData(TConstAr
     }
     Result.Mesh = MoveTemp(RenderData);
     return Result;
+}
+
+void AcHoltburgDetailMesh::CookCollision(FRenderData& Data, int32 Level)
+{
+    if (!Data.IsValid() || !Data.Mesh->LODResources.IsValidIndex(Level)) { return; }
+    // What UStaticMesh::GetPhysicsTriMeshData collects: the level's triangles over the vertices they use.
+    const FStaticMeshLODResources& Lod = Data.Mesh->LODResources[Level];
+    const FPositionVertexBuffer& Positions = Lod.VertexBuffers.PositionVertexBuffer;
+    const FIndexArrayView Indices = Lod.IndexBuffer.GetArrayView();
+    FTriMeshCollisionData Triangles;
+    TArray<int32> Used;
+    Used.Init(INDEX_NONE, Positions.GetNumVertices());
+    const auto UseVertex = [&Used, &Triangles, &Positions](uint32 Vertex)
+    {
+        if (Used[Vertex] == INDEX_NONE) { Used[Vertex] = Triangles.Vertices.Add(Positions.VertexPosition(Vertex)); }
+        return Used[Vertex];
+    };
+    for (const FStaticMeshSection& Section : Lod.Sections)
+    {
+        for (uint32 Offset = 0; Offset < Section.NumTriangles * 3; Offset += 3)
+        {
+            FTriIndices& Triangle = Triangles.Indices.AddDefaulted_GetRef();
+            Triangle.v0 = UseVertex(Indices[Section.FirstIndex + Offset]);
+            Triangle.v1 = UseVertex(Indices[Section.FirstIndex + Offset + 1]);
+            Triangle.v2 = UseVertex(Indices[Section.FirstIndex + Offset + 2]);
+            Triangles.MaterialIndices.Add(static_cast<uint16>(Section.MaterialIndex));
+        }
+    }
+    Triangles.bFlipNormals = true;
+    TArray<int32> FaceRemap;
+    TArray<int32> VertexRemap;
+    Chaos::FTriangleMeshImplicitObjectPtr Cooked = Chaos::Cooking::BuildSingleTrimesh(Triangles, FaceRemap, VertexRemap);
+    if (!Cooked) { return; }
+    Cooked->SetDoCollide(false); // as UBodySetup leaves its triangle meshes: for queries only
+    Data.Collision = MakeShared<FCollision, ESPMode::ThreadSafe>();
+    Data.Collision->Triangles = MoveTemp(Cooked);
 }
 
 UStaticMesh* AcHoltburgDetailMesh::Create(UObject* Outer, FRenderData RenderData, TConstArrayView<UMaterialInterface*> Materials,
@@ -374,7 +449,13 @@ UStaticMesh* AcHoltburgDetailMesh::Create(UObject* Outer, FRenderData RenderData
     }
     Mesh->CalculateExtendedBounds();
     Mesh->CreateBodySetup();
-    Mesh->GetBodySetup()->InvalidatePhysicsData();
+    UBodySetup& Body = *Mesh->GetBodySetup();
+    Body.InvalidatePhysicsData();
+    if (RenderData.Collision)
+    {
+        Body.TriMeshGeometries.Add(RenderData.Collision->Triangles);
+        Body.bCreatedPhysicsMeshes = true;
+    }
     return Mesh;
 }
 
@@ -406,7 +487,7 @@ UStaticMeshComponent* AcHoltburgDetailMesh::Attach(UStaticMeshComponent& Source,
     // The original shell remains the sole collision / Lumen representation.
     Detail->bAffectDistanceFieldLighting = false;
     Detail->bAffectDynamicIndirectLighting = false;
-    Detail->ComponentTags.Add(TEXT("HoltburgBuildingDetail"));
+    Detail->ComponentTags.Add(DetailTag);
     if (!AcDungeonAmbientChannels::IsInDungeonCell(Source))
     {
         AcDungeonAmbientChannels::SelectArchitecture(*Detail);

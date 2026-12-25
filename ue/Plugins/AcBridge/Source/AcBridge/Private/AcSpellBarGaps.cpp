@@ -2,9 +2,11 @@
 
 #include "AcActionBar.h"
 #include "AcActionBarDomain.h"
+#include "AcActionBarSpellDrop.h"
 #include "AcBridgeLog.h"
 #include "AcSpellBarCells.h"
 #include "AcUiModel.h"
+#include "HAL/PlatformTime.h"
 
 // #2590 PR5: gaps between spells in Split mode. Each tab keeps its cells (AcSpellBarCells: spell ids in fill order, 0 a
 // gap the player left), saved in the profile's `spellTabs[].cells` while the tab has a gap. The server owns the order:
@@ -52,6 +54,15 @@ void UAcSpellBarWindows::ReconcileCells(const FAcUiActionBarState& Bar)
 	if (!bSplit || !Bar.bValid || !Bar.bSpellsValid)
 	{
 		return;
+	}
+	if (PendingCellsTab != INDEX_NONE && ExpectedCellsUntil > 0.0 && Bar.Tabs.IsValidIndex(PendingCellsTab))
+	{
+		TArray<int32> Order;
+		const bool bShown = AcReadTabOrder(Bar.Tabs[PendingCellsTab], Order) && AcSpellBarCells::SpellsOf(PendingCells) == Order;
+		if (bShown || FPlatformTime::Seconds() >= ExpectedCellsUntil)
+		{
+			SettlePendingCells(PendingCellsTab, bShown);
+		}
 	}
 	bool bChanged = false;
 	for (int32 Tab = 0; Tab < FMath::Min(Bar.Tabs.Num(), AcLayoutProfileFormat::MaxSpellTabs); ++Tab)
@@ -117,8 +128,18 @@ void UAcSpellBarWindows::ReadCellsFromProfile()
 	}
 }
 
+void UAcSpellBarWindows::ExpectTabCells(int32 Tab, TArray<int32> Cells)
+{
+	if (bSplit && !TabId(Tab).IsEmpty())
+	{
+		SetPendingCells(Tab, MoveTemp(Cells));
+		ExpectedCellsUntil = FPlatformTime::Seconds() + FAcSpellFavoriteEditTracker::TimeoutSeconds;
+	}
+}
+
 void UAcSpellBarWindows::SetPendingCells(int32 Tab, TArray<int32> Cells)
 {
+	ExpectedCellsUntil = 0.0;
 	PendingCellsTab = Cells.IsEmpty() ? INDEX_NONE : Tab;
 	PendingCells = MoveTemp(Cells);
 	if (PendingCellsTab != INDEX_NONE)

@@ -87,6 +87,7 @@
 #include "Dom/JsonObject.h"
 
 #include "AcBridgeLog.h"
+#include "AcPrimitiveDataSlots.h"
 
 using AcUtil::AcToUe;             // AC meters -> UE centimeters (Util/AcFrameMath.h)
 using AcUtil::AcLandblockMeters;  // a landblock is 8x8 cells of 24m
@@ -818,6 +819,10 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 	int32 Advanced = 0;
 	if (!Pending->bMeshesReady)
 	{
+		if (FPlatformTime::Seconds() < Pending->NextMeshPassSeconds)
+		{
+			return false;
+		}
 		while (Pending->NextMeshCheckIndex < Placements->Num())
 		{
 			if (AcWorldStreamerPrivate::ShouldYieldIncrementalBuild(
@@ -842,6 +847,7 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 		{
 			Pending->NextMeshCheckIndex = 0;
 			Pending->bMeshPassSawPending = false;
+			Pending->NextMeshPassSeconds = AcWorldStreamerPrivate::GetNextMeshPassSeconds();
 			return false;
 		}
 		Pending->bMeshesReady = true;
@@ -981,15 +987,21 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 		{
 			Animated->ConfigureWinterHideForPlacement(Subsystem, LandblockWord, P.ModelId, P.PlacementId, P.AcPos);
 		}
+		const TOptional<FAcShoreSnowSite> ShoreSite = bOutdoor && !bAirborneOrbiter
+			? FindShoreSnowSite(*Mesh, P.ModelId) : TOptional<FAcShoreSnowSite>();
 		if (Animated == nullptr)
 		{
 			// Animated placements match animated scenery: no static snow binding on a moving rig.
-			BindStaticSurfaceSnow(Mesh, LandblockWord, P.PlacementId);
+			BindStaticSurfaceSnow(Mesh, LandblockWord, P.PlacementId, ShoreSite);
 		}
 		// Before the presentation owners below copy the shell's primitive data onto their pieces.
-		const float ShoreLoad = DockRamp && bOutdoor ? SampleWinterCover(LandblockWord, DockRamp->AcPos)
+		float ShoreLoad = DockRamp && bOutdoor ? SampleWinterCover(LandblockWord, DockRamp->AcPos)
 			: bOutdoor && UAcPalisadeComponent::IsPalisade(P.ModelId) ? AcWinterCap::WallLoad(
 				[this, LandblockWord](const FVector& At) { return SampleWinterCover(LandblockWord, At); }, P.AcPos) : 0.0f;
+		if (ShoreSite)
+		{
+			ShoreLoad = FMath::Max(ShoreLoad, SampleWinterCover(ShoreSite->LandblockWord, ShoreSite->AcLocalOrigin));
+		}
 		float WinterAffinity = bOutdoor && !bAirborneOrbiter ? BindWinterCapAffinity(*Mesh, ShoreLoad) : 0.0f;
 		if (bOutdoor)
 		{
@@ -997,7 +1009,7 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 			if (Oasis != WinterAffinity)
 			{
 				WinterAffinity = Oasis;
-				Mesh->SetCustomPrimitiveDataFloat(AcWinterCap::AffinityDataIndex, Oasis);
+				Mesh->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::WinterAffinity, Oasis);
 			}
 			AcSeasonVegetation::BindAutumnCrown(*Mesh, *this, LandblockWord, PresentationModelId,
 				AcSeasonVegetation::IsOasisDeciduous(*this, LandblockWord, PresentationModelId, P.AcPos));
@@ -1065,7 +1077,7 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 			const bool bBridge = AcRiverBridge::IsSupported(P.ModelId) ||
 				AcAuthoredPropCatalog::IsTimberBridge(AcAuthoredProp::Role(P.ModelId));
 			WinterRoofSnow->Register(*Actor, WinterAffinity, HashCombine(LandblockWord, GetTypeHash(P.AcPos)),
-				DockDistanceM, bBridge);
+				DockDistanceM, bBridge, IsBuildingPlacement(P));
 		}
 		const double ActorTRegistered = bActorProfile ? FPlatformTime::Seconds() : 0.0;
 		if (Effects)
@@ -1306,7 +1318,7 @@ bool UAcWorldStreamer::AdvanceScenery(uint32 LandblockWord, double DeadlineSecon
 			const bool bMayVanish = AcSeasonCollisionGuard::BindVanishPermission(*Hism, Subsystem, Batch.ModelId);
 			if (AcSeasonVegetation::IsGroundFlower(PresentationModelId) && bMayVanish)
 			{
-				Hism->SetCustomPrimitiveDataFloat(AcSeasonVegetation::GroundFlowerPrimitiveData, 1.0f);
+				Hism->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::GroundFlower, 1.0f);
 				// Authored plants already participate in seasonal shadow refresh. The
 				// runtime flower cards need the same refresh, without enabling wind.
 				if (VegetationWind && !AcVegetationWind::IsWindFamily(MeshAsset->GetPathName()))

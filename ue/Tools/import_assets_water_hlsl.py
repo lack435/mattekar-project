@@ -54,7 +54,7 @@ WATER_PALETTE_HLSL = f"""
 float typeW = lerp(1.0, saturate(TypeWeight), saturate(TypeWeightEnabled));
 // 8-bit UNORM quantizes 0.30 freshwater to 77/255 = 0.30196; start seaGate above 0.32 so
 // inland rivers and lakes never leak ocean palette, swell, or surf foam.
-float seaGate = smoothstep(0.32, 0.42, typeW) * smoothstep(0.75, 0.95, saturate(ClassGate));
+float seaGate = AcSeaShare(typeW, saturate(Flow), saturate(Coverage)) * smoothstep(0.75, 0.95, saturate(ClassGate));
 float marsh = saturate(MarshTint) * (1.0 - seaGate);
 float flow = saturate(Flow) * (1.0 - seaGate);
 // Issue #7768 / #8354: diegetic abyssal drop-off shelf packed in WaterShoreDistance.A (72 m
@@ -103,7 +103,7 @@ float obliqueView = 1.0 - smoothstep(0.28, 0.78, saturate(abs(CamVec.z)));
 float crestGlow = smoothstep(0.56, 0.96, saturate(Crest01)) * lerp(0.35, 1.0, obliqueView) * seaGate * (1.0 - abyssMask * 0.78);
 float troughShade = smoothstep(0.46, 0.06, saturate(Crest01)) * seaGate;
 bodyCol *= lerp(1.0, 0.70, troughShade);
-float bedDepth = lerp(AcBeachDistance(Coverage), 36.0 * (1.0 - ShoreProx), smoothstep(0.76, 0.91, Coverage));
+float bedDepth = AcShoalDistance(Coverage, ShoreProx);
 bodyCol = AcShoalColor(bodyCol, LWCAbsXY, bedDepth, seaGate, T, CamVec.z, HorizonScale);
 bodyCol *= lerp(1.0, 0.68, saturate(SurfShadow) * seaGate);
 bodyCol += seaCrestSss * crestGlow * (0.40 + 0.60 * saturate(HorizonScale));

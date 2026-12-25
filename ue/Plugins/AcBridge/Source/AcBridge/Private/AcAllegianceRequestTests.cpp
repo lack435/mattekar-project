@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AcGamepadWindow.h"
 #include "AcNotificationsDomain.h"
 #include "AcSocialDomain.h"
 #include "AcSocialModel.h"
@@ -163,8 +164,13 @@ bool FAcAllegianceRequestHudPromptTest::RunTest(const FString& Parameters)
 	// Unanswered, the server lets it lapse (ConfirmationDone): the record goes, and so does the prompt.
 	Fixture.Allegiance(TEXT("+Retwo"));
 	TestTrue(TEXT("a second request shows"), Prompt.IsShowingInvite());
+	FAcGamepadQuestion Question;
+	TestTrue(TEXT("a gamepad is told of it, and starts on Decline"), Prompt.DescribeGamepadQuestion(Question) &&
+		Question.Safe.IsValid() && Question.Safe == Prompt.GetDeclineButton()->GetCachedWidget());
+	TestFalse(TEXT("it is a question, and Cancel alone does not answer it"), Question.bNotice || Question.bCancelDeclines);
 	Fixture.Allegiance(FString());
 	TestFalse(TEXT("lapsed: the prompt closes"), Prompt.IsShowingInvite());
+	TestFalse(TEXT("and a gamepad has nothing to answer"), Prompt.DescribeGamepadQuestion(Question));
 	TestEqual(TEXT("and nothing was sent for it"), Fixture.Sent.Num(), 1);
 	return true;
 }

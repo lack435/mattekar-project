@@ -76,7 +76,7 @@ static void RunDungeonRecipeParity(const TArray<FString>& Arguments, UWorld* Wor
 	}
 	for (const FSoftObjectPath& Path : Recipe->ArtPaths()) { Path.TryLoad(); }
 	FString Error;
-	const TSharedPtr<const FAcDungeonRecipeInputs, ESPMode::ThreadSafe> Inputs = Recipe->Snapshot(Error);
+	const TSharedPtr<const FAcDungeonRecipeInputs, ESPMode::ThreadSafe> Inputs = Recipe->Snapshot(Recipe->FindArt(), Error);
 	if (!Inputs)
 	{
 		Output.Logf(TEXT("Recipe parity: %s"), *Error);

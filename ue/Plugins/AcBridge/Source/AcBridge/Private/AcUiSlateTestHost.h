@@ -10,6 +10,9 @@
 #include "CoreMinimal.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Input/Events.h"
+#include "Input/HittestGrid.h"
+#include "Rendering/DrawElements.h"
+#include "Types/PaintArgs.h"
 #include "Widgets/SVirtualWindow.h"
 
 struct FAcUiSlateTestHost
@@ -46,6 +49,17 @@ struct FAcUiSlateTestHost
 	void Prepass() const
 	{
 		Window->SlatePrepass(1.0f);
+	}
+
+	/** Paint once without a renderer, which places every widget. */
+	void Paint(const FVector2D& Size) const
+	{
+		FHittestGrid Grid;
+		Grid.SetHittestArea(FVector2f::ZeroVector, FVector2f(Size));
+		FSlateWindowElementList Elements(Window);
+		Window->Paint(FPaintArgs(nullptr, Grid, FVector2D::ZeroVector, 0.0, 0.0f),
+			FGeometry::MakeRoot(Size, FSlateLayoutTransform()), FSlateRect(FVector2D::ZeroVector, Size), Elements, 0,
+			FWidgetStyle(), true);
 	}
 
 	/** Type Text into whatever holds the keyboard, one character event each, as a keyboard does. */

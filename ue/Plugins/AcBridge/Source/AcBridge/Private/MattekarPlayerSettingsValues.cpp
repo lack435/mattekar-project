@@ -194,6 +194,7 @@ void UMattekarPlayerSettings::ValidateValues()
 		? FMath::Clamp(DefaultCameraDistance, FMattekarLocalSettingsValues::MinDefaultCameraDistance,
 			FMattekarLocalSettingsValues::MaxDefaultCameraDistance)
 		: FMattekarLocalSettingsValues::DefaultDefaultCameraDistance;
+	SetGamepad(GetGamepad().Validated());
 	const auto ValidRendition = [](EMattekarRendition& Value)
 	{
 		if (!StaticEnum<EMattekarRendition>()->IsValidEnumValue(
@@ -354,6 +355,7 @@ void UMattekarPlayerSettings::ResetPlayerFacingDefaults()
 	LookVerticalSensitivity = 1.0f;
 	bInvertVerticalLook = false;
 	DefaultCameraDistance = FMattekarLocalSettingsValues::DefaultDefaultCameraDistance;
+	SetGamepad({});
 	SetRenditionSelection(FMattekarRenditionSelection::Uniform(
 		MattekarFreshProfileRendition));
 	bReduceEnvironmentalMotion = false;

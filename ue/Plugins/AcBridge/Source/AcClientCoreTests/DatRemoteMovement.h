@@ -349,6 +349,57 @@ namespace AcCoreTest
 		assert(AfterStyleChange && AfterStyleChange->bCyclic);
 	}
 
+	// #9637: a creature on its way to another one stops when that one's teleport stamp advances, and only then.
+	inline void CheckRemoteTargetTeleport(const std::filesystem::path& Folder, uint32_t SetupId, uint32_t CellId)
+	{
+		using namespace AcCore;
+		constexpr uint32_t PlayerId = 0x50000001u;
+		constexpr uint32_t FollowerId = 0x80000001u;
+		constexpr uint32_t TargetId = 0x80000002u;
+		constexpr uint32_t One = 0x3F800000u;
+		constexpr uint32_t Eight = 0x41000000u;
+		constexpr uint32_t Ten = 0x41200000u;
+		constexpr uint32_t Twelve = 0x41400000u;
+		constexpr uint32_t Eighteen = 0x41900000u;
+		constexpr uint32_t PositionAndSetup = PhysicsDescFlags::HasPosition | PhysicsDescFlags::HasSetup;
+		constexpr uint32_t IdleMoveToObject = 0x003D0006u;
+		constexpr uint32_t MayWalkTowards = 0x201u;
+		FPhysicsShadow Shadow;
+		assert(Shadow.Open(Folder));
+		ObserveShadow(Shadow, {CreatePlayerMessageType, PlayerId});
+		ObserveShadow(Shadow, {CreateObjectMessageType, PlayerId, 0x11, PositionAndSetup,
+			0x400, CellId, Eight, Ten, 0, One, 0, 0, 0, SetupId, 0, 0, 0, 0, 1, 0, 0, 1, 0x10, 0});
+		ObserveShadow(Shadow, {CreateObjectMessageType, FollowerId, 0x11, PositionAndSetup,
+			0x400, CellId, Twelve, Ten, 0, One, 0, 0, 0, SetupId, 0, 0, 0, 0, 1, 0, 0, 1, 0x10, 0});
+		ObserveShadow(Shadow, {CreateObjectMessageType, TargetId, 0x11, PositionAndSetup,
+			0x400, CellId, Twelve, Eighteen, 0, One, 0, 0, 0, SetupId, 0, 0, 0, 0, 1, 0, 0, 1, 0x10, 0});
+		Shadow.SeedStartupAnimation(PlayerId, 1.0, {});
+		Shadow.BeginRecordedTick(1.0);
+		const auto Follow = [&](uint32_t Stamp, double Time)
+		{
+			ObserveShadow(Shadow, {UpdateMotionMessageType, FollowerId, (Stamp << 16) | 1u, Stamp, IdleMoveToObject,
+				TargetId, CellId, Twelve, Eighteen, 0, MayWalkTowards, One, 0, Ten, One, Ten, 0, One}, Time);
+		};
+		const auto MoveTarget = [&](uint32_t Position, uint32_t Teleport, uint32_t X, double Time)
+		{
+			ObserveShadow(Shadow, {UpdatePositionMessageType, TargetId, 0, CellId, X, Eighteen,
+				0, One, 0, 0, 0, (Position << 16) | 1u, Teleport}, Time);
+		};
+		const auto WalkedFrom = [&](double Time)
+		{
+			const float Before = Shadow.FindPose(FollowerId)->Origin.Y;
+			Shadow.AdvanceRecordedObject(FollowerId, Time + 0.1, Time, false);
+			Shadow.AdvanceRecordedObject(FollowerId, Time + 0.2, Time + 0.1, false);
+			return Shadow.FindPose(FollowerId)->Origin.Y - Before;
+		};
+		Follow(1, 1.0);
+		assert(WalkedFrom(1.0) > 0.01f);
+		MoveTarget(2, 0, Ten, 1.2);
+		assert(WalkedFrom(1.2) > 0.01f);
+		MoveTarget(3, 1, Twelve, 1.4);
+		assert(std::abs(WalkedFrom(1.4)) < 0.01f);
+	}
+
 	inline void CheckNativeRemoteMoveToPublication(const std::filesystem::path& Folder, uint32_t SetupId,
 		uint32_t CellId, uint32_t TurnAnimation, uint32_t StyleLinkAnimation)
 	{

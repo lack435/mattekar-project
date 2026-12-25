@@ -564,13 +564,15 @@ STATES = {
     # The System Menu shell (#2397): its root, then each Settings page (ROW_CALLS opens Settings and clicks the
     # page's category; the first rows of each page show), and #2317's Settings > Interface with Reset HUD Layout's
     # question asked (ROW_CALLS presses the button and answers Keep after the capture): the question in the
-    # button's place, from its leading edge. Each row closes the menu after its capture; a close over a settings
+    # button's place, from its leading edge, and #9542's search with results and with none. Each row closes the menu after its capture; a close over a settings
     # preview applies the player's settings and so ends the pass's contrast and Text Scale overrides, so the gallery
     # sets the pass's variant again after it (ends_variant).
     "SystemMenu": [
         ("root", {"character": {"skill_credits": 0}}, None),
         *((page.lower(), {"character": {"skill_credits": 0}}, None) for page in _SETTINGS_PAGES),
         ("layout_confirm", {"character": {"skill_credits": 0}}, None),
+        ("search", {"character": {"skill_credits": 0}}, None),
+        ("search_no_match", {"character": {"skill_credits": 0}}, None),
         ("controls_save_profile", {"character": {"skill_credits": 0}}, None),
         ("interface_nameplates", {"character": {"skill_credits": 0}}, None),
         ("interface_combat_text", {"character": {"skill_credits": 0}}, None),

@@ -6,6 +6,7 @@
 #include "Kit/AcUiButton.h"
 #include "Kit/AcUiKitMetrics.h"
 #include "Kit/AcUiKitSkin.h"
+#include "Kit/AcUiLabelFit.h"
 #include "Kit/AcUiTextField.h"
 
 #include "Components/TextBlock.h"
@@ -228,6 +229,19 @@ void UAcUiStepper::EnsureControls()
 	ApplyValue();
 }
 
+void UAcUiStepper::SetShrinksChoice()
+{
+	EnsureControls();
+	if (!ChoiceBlock || ChoiceFit)
+	{
+		return;
+	}
+	ChoiceBlock->SetTextOverflowPolicy(ETextOverflowPolicy::Clip);
+	ChoiceFit = NewObject<UAcUiLabelFit>(this, TEXT("ValueFit"), RF_Transient);
+	ChoiceFit->SetVisibility(ESlateVisibility::HitTestInvisible);
+	ChoiceFit->SetContent(ChoiceBlock);
+}
+
 void UAcUiStepper::ApplyValue()
 {
 	if (ChoiceBlock != nullptr)
@@ -291,8 +305,11 @@ TSharedRef<SWidget> UAcUiStepper::RebuildWidget()
 	EnsureControls();
 	if (ChoiceBlock != nullptr)
 	{
-		const TSharedRef<SWidget> ChoiceSlate = ChoiceBlock->TakeWidget();
-		ChoiceSlate->AddMetadata(MakeShared<FTagMetaData>(FName(AcUiTextCheck::ElidingTextTag)));
+		const TSharedRef<SWidget> ChoiceSlate = ChoiceFit ? ChoiceFit->TakeWidget() : ChoiceBlock->TakeWidget();
+		if (!ChoiceFit)
+		{
+			ChoiceSlate->AddMetadata(MakeShared<FTagMetaData>(FName(AcUiTextCheck::ElidingTextTag)));
+		}
 		// [<] the choice's name, centred in the room between the arrows [>].
 		TSharedRef<SHorizontalBox> ChoiceRow = SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
@@ -560,7 +577,8 @@ void UAcUiStepper::ReleaseSlateResources(bool bReleaseChildren)
 	Super::ReleaseSlateResources(bReleaseChildren);
 	EndHold();
 	for (UWidget* Control : {static_cast<UWidget*>(DecreaseButton.Get()), static_cast<UWidget*>(ValueField.Get()),
-		static_cast<UWidget*>(ChoiceBlock.Get()), static_cast<UWidget*>(IncreaseButton.Get())})
+		static_cast<UWidget*>(ChoiceBlock.Get()), static_cast<UWidget*>(ChoiceFit.Get()),
+		static_cast<UWidget*>(IncreaseButton.Get())})
 	{
 		if (Control != nullptr)
 		{

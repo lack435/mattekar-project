@@ -712,7 +712,7 @@ def build_water_surface_master(tools, world_mpc_obj, weather_mpc_obj,
     wake_foam_out.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT1)
     wake.set_editor_property("additional_outputs", [wake_foam_out])
     wake_inputs = []
-    for input_name in ("N", "WakeGrad", "WakeFoamIn", "SwampMatCover", "LandGate", "RouteTaper"):
+    for input_name in ("N", "WakeGrad", "WakeFoamIn", "SwampMatCover", "LandGate", "RouteTaper", "CamVec"):
         ci = unreal.CustomInput()
         ci.set_editor_property("input_name", input_name)
         wake_inputs.append(ci)
@@ -722,14 +722,16 @@ def build_water_surface_master(tools, world_mpc_obj, weather_mpc_obj,
         "float matCover = saturate(SwampMatCover);\n"
         "float2 finalXY = N.xy * (1.0 - matCover * 0.78) - WakeGrad * Gate;\n"
         "WakeFoam = saturate(WakeFoamIn * Gate);\n"
-        "return normalize(float3(finalXY.x, finalXY.y, N.z));")
+        "return AcLevelWaterReflection(normalize(float3(finalXY.x, finalXY.y, N.z)), CamVec);")
+    wake.set_editor_property("include_file_paths", [COASTAL_SURF_INCLUDE])
     for source, output, input_name in (
             (fields, "", "N"),
             (wading_wake, "", "WakeGrad"),
             (wading_wake, "Foam", "WakeFoamIn"),
             (water_palette, "SwampMatCover", "SwampMatCover"),
             (valid_coverage, "", "LandGate"),
-            (waves, "RouteTaper", "RouteTaper")):
+            (waves, "RouteTaper", "RouteTaper"),
+            (cam_vec, "", "CamVec")):
         if not MEL.connect_material_expressions(source, output, wake, input_name):
             raise RuntimeError(f"failed to connect wading wake compose input {input_name}")
     # The combined normal is a TANGENT-SPACE perturbation: with no waves/stamps it is (0,0,1),

@@ -18,6 +18,7 @@ class UAcUiWindowFrame;
 class UWorld;
 class FWeakWidgetPath;
 class FWidgetPath;
+struct FAcGamepadQuestion;
 struct FFocusEvent;
 
 /** A layout-profile generation was pushed to the presented panels (UAcUiWindowManager). */
@@ -445,6 +446,8 @@ public:
 	//~ Stacking
 	/** The open windows, bottom first; the last one paints on top. */
 	TArray<UAcHudPanel*> GetStack() const;
+	/** #9506: the question a shown HUD panel asks now, the panel presented last first; false with none. */
+	bool FindGamepadQuestion(FAcGamepadQuestion& Out) const;
 	/** Panel's index in the stack (0 = bottom), or INDEX_NONE when it is not an open window. */
 	int32 GetStackIndex(const UAcHudPanel* Panel) const;
 	/**
@@ -540,7 +543,7 @@ public:
 	 * Lay a host and its guests out: one guest per edge. Round by round, each guest not yet docked
 	 * tries its next edge, in the order the guests opened, and takes the first rung that fits with
 	 * the guests already docked:
-	 * - Left, tops aligned (the guest no taller than the host): both at their sizes in the window
+	 * - Left, tops aligned (the guest no taller than the host, or its own minimum): both at their sizes in the window
 	 *   zone; the guest narrower, down to its minimum; the pair over the player column; the pair
 	 *   over both HUD columns (never the loot tray, never a saved host). A guest over a column takes
 	 *   its own width when it fits, else fills the band down to its minimum.

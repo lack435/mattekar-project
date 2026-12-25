@@ -6,8 +6,9 @@ namespace DatPipe;
 /// <summary>
 /// Export every ClothingTable's part swaps per Setup as plain JSON, for the worn-clothing survey (tools/garments,
 /// ADR 0056). Each swap names the table's GfxObj and the GfxObj the client actually draws for it (its closest drawn
-/// degrade level, DegradeVisibility.ClosestDrawnGfxObj): a live part swap reports the drawn one, so a remastered piece
-/// is keyed by it, never by the table's id (#4485: the Celdon girth's table pelvis 0x0100123C draws 0x01001808).
+/// degrade level, DegradeVisibility.ClosestDrawnGfxObj): a retail part swap reports the drawn one and a native
+/// session the table's, so a remastered piece is registered under both (#9519: the Celdon girth's table pelvis
+/// 0x0100123C draws 0x01001808).
 /// Also lists the character-creation bodies and their hairstyle alternates, whose live Setup the clothing tables do not
 /// name. Generated locally from the player's DATs; never committed or shipped.
 /// </summary>

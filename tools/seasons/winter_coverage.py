@@ -20,6 +20,11 @@ from tools.biome import town_index_v1
 RESOURCE = Path("ue/Plugins/AcBridge/Resources/Seasons/winter_festive_v1.json")
 CAP = 64
 CURTAIN_WALL = "0x01001124"
+# A host part is named by what the editor and a packaged game share
+# (UAcWinterFestiveDomain::HostPartName): the building as the streamer placed
+# it, its tagged detail copy, or the static mesh asset the part draws.
+SHELL = "Shell"
+DETAIL = "HoltburgBuildingDetail"
 
 
 @dataclass(frozen=True)
@@ -27,7 +32,7 @@ class Rule:
     # A complete arrangement on one exterior part, identified by its example
     # town and exact GfxObj. Never scale it by the size of a different facade.
     town: str
-    part: int
+    part: str
     bounds: tuple[float, ...]
     omit: tuple[str, ...] = ()
 
@@ -36,49 +41,49 @@ class Rule:
 # Measured on visible PIE static mesh components with get_bounding_box(),
 # swapping and negating the UE Y limits. Only parts in the shell frame.
 RULES = {
-    # Aluvian. The tailor's part 4 includes the round tower's timber band.
-    "081C": Rule("", 1, (-5.82, 5.82, -6.62, 6.62, 0, 12.02)),
-    "0A2B": Rule("", 1, (-12, 8, -9, 9, 0, 10.4)),
-    "0827": Rule("Plateau Village", 4, (-4.92, 6.52, -6.52, 5.12, 2.92, 10.48)),
-    "082E": Rule("Arwic", 1, (-6.13, 7.6, -6.06, 5.26, 0, 12.48)),
-    "0830": Rule("Stonehold", 1, (-6.71, 7.6, -6.07, 5.47, 0, 9.28)),
-    "0BC3": Rule("Plateau Village", 8, (-4.11, 4.11, -6.23, 6.24, 2.93, 8.81), ("SmithLamp",)),
-    "0C1E": Rule("Arwic", 1, (-10, 9, -12, 11.5, 0, 10.25)),
+    # Aluvian. The tailor's exterior mesh includes the round tower's timber band.
+    "081C": Rule("", DETAIL, (-5.82, 5.82, -6.62, 6.62, 0, 12.02)),
+    "0A2B": Rule("", DETAIL, (-12, 8, -9, 9, 0, 10.4)),
+    "0827": Rule("Plateau Village", "SM_TailorExterior", (-4.92, 6.52, -6.52, 5.12, 2.92, 10.48)),
+    "082E": Rule("Arwic", DETAIL, (-6.13, 7.6, -6.06, 5.26, 0, 12.48)),
+    "0830": Rule("Stonehold", DETAIL, (-6.71, 7.6, -6.07, 5.47, 0, 9.28)),
+    "0BC3": Rule("Plateau Village", "SM_Gable_timber", (-4.11, 4.11, -6.23, 6.24, 2.93, 8.81), ("SmithLamp",)),
+    "0C1E": Rule("Arwic", DETAIL, (-10, 9, -12, 11.5, 0, 10.25)),
     # The sign-safe inn arrangement includes both supporting brackets.
-    "0C17": Rule("Lytelthorpe", 1, (-11.3, 12, -11, 12, -0.05, 10.25)),
-    "1130": Rule("Beach Fort", 1, (-12, 12, -1.83, 7.07, 0, 5), ("SmithSwag", "VelvetBow")),
-    "1161": Rule("Danby's Outpost", 1, (-12, 7.05, -7.05, 12.08, 0, 30.8)),
-    "1124": Rule("Beach Fort", 1, (-12, 12, -1.83, 1.89, 0, 5), ("VelvetBow",)),
+    "0C17": Rule("Lytelthorpe", DETAIL, (-11.3, 12, -11, 12, -0.05, 10.25)),
+    "1130": Rule("Beach Fort", "SM_01001130", (-12, 12, -1.83, 7.07, 0, 5), ("SmithSwag", "VelvetBow")),
+    "1161": Rule("Danby's Outpost", "SM_01001161", (-12, 7.05, -7.05, 12.08, 0, 30.8)),
+    "1124": Rule("Beach Fort", "SM_01001124", (-12, 12, -1.83, 1.89, 0, 5), ("VelvetBow",)),
     # Sho. Paired cords stay on the same eave as their lamps.
-    "0D15": Rule("Kara", 0, (-12, 12, -12, 12, 0, 31)),
-    "2E64": Rule("Wai Jhou", 0, (-12, 12, -12, 12, 0, 31)),
-    "0D36": Rule("Candeth Keep", 0, (-11, 11, -11.3, 11, 0, 12.5), ("PaperPendants",)),
-    "0E01": Rule("Wai Jhou", 0, (-12, 12, -12, 12, 0, 15.1), ("BellCord",)),
-    "0C87": Rule("Kara", 0, (-11, 11, -8.5, 8.5, 0, 9.95), ("BambooSpray",)),
-    "0D6B": Rule("Sawato", 0, (-10, 10, -10, 10, 0, 12.15), ("BambooSpray",)),
-    "0BFE": Rule("Sawato", 0, (-10, 10, -11, 7.5, 0, 10)),
-    "0DDA": Rule("Baishi", 0, (-6.25, 9.25, -9.25, 6.25, 0, 10.5)),
-    "09D4": Rule("Nanto", 0, (-6, 7, -9.15, 6, 0, 7.05), ("BellCord",)),
-    "0D67": Rule("", 0, (-12, 12, -9, 9, 0, 10.1)),
+    "0D15": Rule("Kara", SHELL, (-12, 12, -12, 12, 0, 31)),
+    "2E64": Rule("Wai Jhou", SHELL, (-12, 12, -12, 12, 0, 31)),
+    "0D36": Rule("Candeth Keep", SHELL, (-11, 11, -11.3, 11, 0, 12.5), ("PaperPendants",)),
+    "0E01": Rule("Wai Jhou", SHELL, (-12, 12, -12, 12, 0, 15.1), ("BellCord",)),
+    "0C87": Rule("Kara", SHELL, (-11, 11, -8.5, 8.5, 0, 9.95), ("BambooSpray",)),
+    "0D6B": Rule("Sawato", SHELL, (-10, 10, -10, 10, 0, 12.15), ("BambooSpray",)),
+    "0BFE": Rule("Sawato", SHELL, (-10, 10, -11, 7.5, 0, 10)),
+    "0DDA": Rule("Baishi", SHELL, (-6.25, 9.25, -9.25, 6.25, 0, 10.5)),
+    "09D4": Rule("Nanto", SHELL, (-6, 7, -9.15, 6, 0, 7.05), ("BellCord",)),
+    "0D67": Rule("", SHELL, (-12, 12, -9, 9, 0, 10.1)),
     # Gharu'ndim. The tents have their own tilted garland, never a wall swag.
-    "0E11": Rule("", 0, (-11.75, 7.5, -11, 11, 0, 10)),
-    "25E3": Rule("", 0, (-3.5, 9.87, -8.6, 3.56, 0, 12.7)),
-    "0E3B": Rule("Al-Arqas", 0, (-10, 10, -10, 10, 0, 14.08)),
-    "0E40": Rule("Samsur", 0, (-10, 7.5, -10, 10, 0, 8)),
-    "0EDC": Rule("Al-Arqas", 1, (-6, 6, -6, 6, -0.26, 3.76)),
-    "0EFC": Rule("Tufa", 1, (-8.75, 0.41, -4.75, 4.75, -0.69, 4.31)),
+    "0E11": Rule("", SHELL, (-11.75, 7.5, -11, 11, 0, 10)),
+    "25E3": Rule("", SHELL, (-3.5, 9.87, -8.6, 3.56, 0, 12.7)),
+    "0E3B": Rule("Al-Arqas", SHELL, (-10, 10, -10, 10, 0, 14.08)),
+    "0E40": Rule("Samsur", SHELL, (-10, 7.5, -10, 10, 0, 8)),
+    "0EDC": Rule("Al-Arqas", "SM_exterior", (-6, 6, -6, 6, -0.26, 3.76)),
+    "0EFC": Rule("Tufa", "SM_exterior", (-8.75, 0.41, -4.75, 4.75, -0.69, 4.31)),
     # Viamont and the island settlements.
-    "2294": Rule("", 3, (-4.17, 4.17, -4.17, 4.17, 2.15, 3.58)),
-    "3708": Rule("", 0, (-5.92, 4.25, -6.07, 6.07, 0, 11)),
-    "3AAE": Rule("", 0, (-5.48, 12, -12, 5.48, 0, 26.34)),
-    "3AA5": Rule("Sanamar", 0, (-12, 12, -6.09, 6.09, 0, 23.49)),
-    "36E3": Rule("Bluespire", 0, (-7, 7, -7, 7, 0, 25.25)),
-    "3624": Rule("Silyun", 0, (-11.31, 11.31, -11.05, 11.01, -0.01, 17.97)),
-    "3646": Rule("Silyun", 0, (-4.35, 5.34, -4.55, 6.31, -0.1, 7.41)),
-    "3906": Rule("Silyun", 0, (-9, 5.5, -7.68, 9.28, -0.11, 9.38)),
-    "229E": Rule("Greenspire", 0, (-12, 12, -9, 9, 0, 10.1)),
-    "22A2": Rule("Greenspire", 0, (-10, 10, -11, 7.5, 0, 10)),
-    "2297": Rule("Candeth Keep", 0, (-6.25, 9.25, -9.25, 6.25, 0, 10.5)),
+    "2294": Rule("", "SM_exterior_3", (-4.17, 4.17, -4.17, 4.17, 2.15, 3.58)),
+    "3708": Rule("", SHELL, (-5.92, 4.25, -6.07, 6.07, 0, 11)),
+    "3AAE": Rule("", SHELL, (-5.48, 12, -12, 5.48, 0, 26.34)),
+    "3AA5": Rule("Sanamar", SHELL, (-12, 12, -6.09, 6.09, 0, 23.49)),
+    "36E3": Rule("Bluespire", SHELL, (-7, 7, -7, 7, 0, 25.25)),
+    "3624": Rule("Silyun", SHELL, (-11.31, 11.31, -11.05, 11.01, -0.01, 17.97)),
+    "3646": Rule("Silyun", SHELL, (-4.35, 5.34, -4.55, 6.31, -0.1, 7.41)),
+    "3906": Rule("Silyun", SHELL, (-9, 5.5, -7.68, 9.28, -0.11, 9.38)),
+    "229E": Rule("Greenspire", SHELL, (-12, 12, -9, 9, 0, 10.1)),
+    "22A2": Rule("Greenspire", SHELL, (-10, 10, -11, 7.5, 0, 10)),
+    "2297": Rule("Candeth Keep", SHELL, (-6.25, 9.25, -9.25, 6.25, 0, 10.5)),
 }
 
 
@@ -230,7 +235,7 @@ def generate(authored, towns, blocks, index, rules=RULES):
                     or (word, building["ordinal"]) in occupied):
                 continue
             rule = rules[key]
-            host = dict(model=model, at=building["pos"], part=f"StaticMeshComponent_{rule.part}")
+            host = dict(model=model, at=building["pos"], part=rule.part)
             if not all(0 <= v <= 192 for v in host["at"][:2]):
                 raise ValueError(f"outside landblock {word}: {host}")
             destinations = index.get(int(word, 16), ())

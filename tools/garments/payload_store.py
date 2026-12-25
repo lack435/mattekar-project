@@ -8,10 +8,11 @@ AcBridge.Build.cs stages the registered directories into Content/Mattekar/WornPa
 
     py -m tools.garments.payload_store promote --payload out/worn-clothing/payload/robe-r01 --slug robe --item 6061 --item 8133 --item 5868 --body 0x0200004E --body 0x02000001 --exclude-part 16
     py -m tools.garments.payload_store release <art-lab checkout>
+    py -m tools.garments.payload_store register --slug robe --item 6061 --body 0x02000001 --exclude-part 16
 
 `promote` copies a payload's runtime files into its home, registers its cuts (as `wear set` does for the local
 override; a piece is registered with `wear piece` locally and is promoted the same way with --gfxobj), and drops its
-pins. `release` bakes the maps of every registered payload without pins (one editor start), pins it and copies it into
+pins. `register` adds cuts to a promoted garment and leaves its payload and pins alone. `release` bakes the maps of every registered payload without pins (one editor start), pins it and copies it into
 the art-lab checkout's release/worn/, and drops the pins of directories no longer registered.
 """
 from __future__ import annotations
@@ -44,8 +45,8 @@ MAPS = ('base-color.png', 'normal.png', 'roughness.png', 'metallic.png', 'region
 LEVELS = ('', 'lod1/')
 # What AcBridge.Build.cs stages from a registered directory (a game build only the .dds of a baked map): the meshes, a
 # garment's palette.json and widths.json (the retail part widths of the body it was made on, which widens it on broader
-# bodies, #4892) and each level's maps with their bake.
-FILES = ('mesh.json', 'palette.json', 'widths.json') + tuple(
+# bodies, #4892) and male.json (the shape men's bodies wear it in, #4940), and each level's maps with their bake.
+FILES = ('mesh.json', 'palette.json', 'widths.json', 'male.json') + tuple(
     level + name for level in LEVELS
     for name in ('mesh.json',) * bool(level) + MAPS + tuple(textures.dds_name(png) for png in MAPS) + (textures.MANIFEST,))
 SLUG = re.compile(r'\A[a-z0-9]+(?:-[a-z0-9]+)*\Z')
@@ -146,7 +147,7 @@ def unpin(slug: str, worn: Path = WORN) -> None:
 def promote(payload: Path, slug: str, cuts=(), piece=None, worn: Path = WORN) -> Path:
     """Copy a payload's runtime files into worn/<slug>/ and register it in the promoted catalog: a garment for each
     cut (its (part, GfxObj) entries), replacing the slug's earlier cuts and any garment that could tie with one, or a
-    piece ({'gfxobj', 'textures'}) replacing one with the same slug or key. Drops the slug's pins."""
+    piece (wear.piece_for's keys) replacing one with the same slug or a same key. Drops the slug's pins."""
     if not SLUG.match(slug) or len(slug) > 64:
         raise StoreError(f'invalid payload directory name: {slug!r}')
     payload = Path(payload)
@@ -173,23 +174,43 @@ def promote(payload: Path, slug: str, cuts=(), piece=None, worn: Path = WORN) ->
             raise StoreError(f'{slug}: {error}') from None
     catalog = load_catalog(worn)
     if cuts:
-        unique = []
-        for entries in cuts:
-            if entries not in unique:
-                unique.append(entries)
+        unique = _distinct(cuts)
         catalog['garments'] = [g for g in catalog['garments'] if g['directory'] != slug
                                and not any(wear.could_tie(g['entries'], entries) for entries in unique)]
         catalog['garments'] += [{'directory': slug, 'entries': entries} for entries in unique]
     else:
-        catalog['pieces'] = [p for p in catalog.get('pieces', []) if p['directory'] != slug
-                             and not (p['gfxobj'] == piece['gfxobj'] and p['textures'] == piece['textures'])]
-        catalog['pieces'].append({'gfxobj': piece['gfxobj'], 'directory': slug, 'textures': piece['textures']})
+        wear.add_piece(catalog, slug, piece, lambda directory: directory == slug)
     if not catalog.get('pieces'):
         catalog.pop('pieces', None)
     write_json_atomic(worn / 'registrations.json', catalog, indent=2, encoding='ascii', trailing_newline=True)
     unpin(slug, worn)
     print(f'worn payloads: promoted {slug} ({copied} files)')
     return target
+
+
+def _distinct(cuts) -> list:
+    unique = []
+    for entries in cuts:
+        if entries not in unique:
+            unique.append(entries)
+    return unique
+
+
+def register(slug: str, cuts, worn: Path = WORN) -> list:
+    """Add cuts to a promoted garment, leaving its payload, pins and earlier cuts alone. Returns the cuts added."""
+    catalog = load_catalog(worn)
+    garments = catalog['garments']
+    if not any(garment['directory'] == slug for garment in garments):
+        raise StoreError(f'{slug} is not a promoted garment: promote it first')
+    added = [entries for entries in _distinct(cuts) if {'directory': slug, 'entries': entries} not in garments]
+    for entries in added:
+        tied = next((g for g in garments if wear.could_tie(g['entries'], entries)), None)
+        if tied:
+            raise StoreError(f'a cut could tie with one of {tied["directory"]}: {entries}')
+        garments.append({'directory': slug, 'entries': entries})
+    if added:
+        write_json_atomic(worn / 'registrations.json', catalog, indent=2, encoding='ascii', trailing_newline=True)
+    return added
 
 
 def _levels(worn: Path, slug: str) -> list[Path]:
@@ -240,36 +261,41 @@ def main(argv=None) -> int:
     commands = parser.add_subparsers(dest='command', required=True)
     promoting = commands.add_parser('promote', help='copy a payload into its home and register it')
     promoting.add_argument('--payload', type=Path, required=True)
-    promoting.add_argument('--slug', required=True, help='the payload directory name under ue/SourceArt/Mattekar/Worn')
-    promoting.add_argument('--item', type=int, action='append', default=[],
-                           help='a worn item (or creature) wcid whose clothing table names the parts')
     promoting.add_argument('--gfxobj', type=lambda text: int(text, 0), help='a piece: the drawn part GfxObj')
-    promoting.add_argument('--body', type=lambda text: int(text, 0), action='append', default=[],
-                           help='a body a worn item is read on (each gives its cut; a creature uses its own); '
-                                'default the Aluvian female')
-    promoting.add_argument('--exclude-part', type=int, action='append', default=[])
-    promoting.add_argument('--export', type=Path, default=garment_survey.EXPORT)
-    promoting.add_argument('--ace-world', type=Path, default=ace_world.DUMP_FOLDER)
+    registering = commands.add_parser('register', help='add cuts to a promoted garment without touching its payload')
+    for command in (promoting, registering):
+        command.add_argument('--slug', required=True, help='the payload directory name under ue/SourceArt/Mattekar/Worn')
+        command.add_argument('--item', type=int, action='append', default=[],
+                             help='a worn item (or creature) wcid whose clothing table names the parts')
+        command.add_argument('--body', type=lambda text: int(text, 0), action='append', default=[],
+                             help='a body a worn item is read on (each gives its cut; a creature uses its own); '
+                                  'default the Aluvian female')
+        command.add_argument('--exclude-part', type=int, action='append', default=[])
+        command.add_argument('--export', type=Path, default=garment_survey.EXPORT)
+        command.add_argument('--ace-world', type=Path, default=ace_world.DUMP_FOLDER)
     releasing = commands.add_parser('release', help='bake, pin and copy unreleased payloads into art-lab')
     releasing.add_argument('artlab', type=Path)
     args = parser.parse_args(argv)
     try:
-        if args.command == 'promote':
+        if args.command in ('promote', 'register'):
             if not args.item:
-                parser.error('promote needs at least one --item')
+                parser.error(f'{args.command} needs at least one --item')
             survey, weenies = garment_survey.load(args.export, ace_folder=args.ace_world)
             chosen = [wear._weenie(weenies, wcid) for wcid in args.item]
             bodies = args.body or [garment_survey.DEFAULT_BODY]
-            if args.gfxobj is not None:
+            if args.command == 'promote' and args.gfxobj is not None:
                 if len(chosen) != 1:
                     parser.error('a piece takes one --item')
                 if len(bodies) != 1:
                     parser.error('a piece takes one --body')
-                textures_set = wear.piece_textures(survey, chosen[0], bodies[0], args.gfxobj)
-                promote(args.payload, args.slug, piece={'gfxobj': f'0x{args.gfxobj:08X}', 'textures': textures_set})
+                promote(args.payload, args.slug, piece=wear.piece_for(survey, chosen[0], bodies[0], args.gfxobj))
             else:
-                cuts = [wear.entries_for(survey, weenie, wear.body_for(weenie, body), set(args.exclude_part))
-                        for weenie in chosen for body in bodies]
+                cuts = [cut for weenie in chosen for body in bodies
+                        for cut in wear.cuts_for(survey, weenie, wear.body_for(weenie, body), set(args.exclude_part))]
+                if args.command == 'register':
+                    added = register(args.slug, cuts)
+                    print(f'worn payloads: {args.slug} gained {len(added)} cut(s)')
+                    return 0
                 promote(args.payload, args.slug, cuts=cuts)
             print('Release it with: py -m tools.garments.payload_store release <art-lab checkout>', file=sys.stderr)
         else:

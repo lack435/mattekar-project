@@ -19,8 +19,11 @@ public class MattekarTarget : TargetRules
 		// project: the distribution audience is enthusiasts running a locally-generated
 		// content pak (ADR 0004) -- a silent exe is undiagnosable for them and for us,
 		// and validation (manifest-load counts, pak mounts) needs the log. Changes
-		// engine compile flags, so Shipping needs its own build environment.
-		if (Target.Configuration == UnrealTargetConfiguration.Shipping)
+		// engine compile flags, so Shipping needs its own build environment. Test takes the
+		// same switch: tools/motion_perf.py reads its markers from the game log, and Test has
+		// check() off as Shipping does while keeping the CSV profiler.
+		if (Target.Configuration == UnrealTargetConfiguration.Shipping ||
+			Target.Configuration == UnrealTargetConfiguration.Test)
 		{
 			bUseLoggingInShipping = true;
 			BuildEnvironment = TargetBuildEnvironment.Unique;

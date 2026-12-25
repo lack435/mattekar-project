@@ -78,6 +78,29 @@ FString FAcNativeDecalSidecar::FindExecutable()
 #endif
 }
 
+#if WITH_EDITOR
+FString FAcNativeDecalSidecar::FindNewerSource(const FString& Executable, TConstArrayView<FString> Directories)
+{
+	IFileManager& Files = IFileManager::Get();
+	FDateTime NewestTime = Files.GetTimeStamp(*Executable);
+	FString Newest;
+	for (const FString& Directory : Directories)
+	{
+		Files.IterateDirectoryStatRecursively(*Directory, [&](const TCHAR* Path, const FFileStatData& Stat)
+		{
+			if (!Stat.bIsDirectory && Stat.ModificationTime > NewestTime
+				&& FPaths::GetExtension(Path) != TEXT("md"))
+			{
+				NewestTime = Stat.ModificationTime;
+				Newest = Path;
+			}
+			return true;
+		});
+	}
+	return Newest;
+}
+#endif
+
 FString FAcNativeDecalSidecar::GetCrashDumpDirectory()
 {
 	FString Directory = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("DecalHostDumps")));
@@ -124,6 +147,20 @@ bool FAcNativeDecalSidecar::Start(const FString& Endpoint)
 	{
 		return Refuse(TEXT("This install has no Decal plugin host, so Decal plugins won't load."));
 	}
+#if WITH_EDITOR
+	// What tools/decal_plugin_host/build.ps1 compiles or includes (DECAL_HOST in tools/ci_changes.py).
+	const FString Newer = FindNewerSource(Executable, {FPaths::ProjectDir() / TEXT("../tools/decal_plugin_host"),
+		FPaths::ProjectDir() / TEXT("../bridge/third_party/minhook"), FPaths::ProjectDir() / TEXT("../shared/include"),
+		FPaths::ProjectDir() / TEXT("../re/offsets"),
+		FPaths::ProjectDir() / TEXT("Plugins/AcBridge/Source/AcClientCore/Public"),
+		FPaths::ProjectDir() / TEXT("Plugins/AcBridge/Source/AcClientCore/Private/AcCore")});
+	if (!Newer.IsEmpty())
+	{
+		UE_LOG(LogAcDecalHost, Warning,
+			TEXT("The Decal plugin host is older than its sources (%s): run tools/decal_plugin_host/build.ps1."),
+			*FPaths::GetCleanFilename(Newer));
+	}
+#endif
 #if PLATFORM_WINDOWS
 	SECURITY_ATTRIBUTES Inherited{sizeof(SECURITY_ATTRIBUTES), nullptr, true};
 	if (!CreatePipe(&ReadPipe, &WritePipe, &Inherited, OutputPipeBytes) ||

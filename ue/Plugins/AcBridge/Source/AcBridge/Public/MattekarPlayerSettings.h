@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AcGamepad.h"
 #include "AcSeasonTypes.h"
 #include "MattekarModernBehaviours.h"
 #include "UObject/Object.h"
@@ -362,6 +363,8 @@ public:
 	bool IsUiStyleChosen() const { return bUiStyleChosen; }
 	bool IsUiStyleHintShown() const { return bUiStyleHintShown; }
 	bool IsSeasonsNoticeSeen() const { return bSeasonsNoticeSeen; }
+	/** #9506: the player has closed the gamepad controls picture before on this computer. */
+	bool IsGamepadControlsSeen() const { return bGamepadControlsSeen; }
 	/** #7636: the interface theme (an unknown value is Mattekar). */
 	EAcUiStyle GetUiStyle() const;
 	/** #8689: the ACUI theme's Background Color (an unknown value is Oxblood). */
@@ -434,6 +437,11 @@ public:
 	float GetLookVerticalSensitivity() const { return LookVerticalSensitivity; }
 	bool GetInvertVerticalLook() const { return bInvertVerticalLook; }
 	float GetDefaultCameraDistance() const { return DefaultCameraDistance; }
+	FAcGamepadSettings GetGamepad() const
+	{
+		return {GamepadLookSensitivity, bGamepadInvertVerticalLook, GamepadStickDeadZone, GamepadVibrationStrength,
+			bGamepadLockOnInCombat};
+	}
 	EMattekarRendition GetWorldArtRendition() const { return WorldArtRendition; }
 	EMattekarRendition GetCharactersRendition() const { return CharactersRendition; }
 	EMattekarRendition GetAnimationRendition() const { return AnimationRendition; }
@@ -464,6 +472,7 @@ public:
 	void SetUiStyleChosen(bool bValue) { bUiStyleChosen = bValue; }
 	void SetUiStyleHintShown(bool bValue) { bUiStyleHintShown = bValue; }
 	void SetSeasonsNoticeSeen(bool bValue) { bSeasonsNoticeSeen = bValue; }
+	void SetGamepadControlsSeen(bool bValue) { bGamepadControlsSeen = bValue; }
 	void SetUiStyle(EAcUiStyle Value);
 	void SetAcuiGround(EAcUiGround Value);
 	void SetBiomeDressingQuality(EAcBiomeDressingQuality Value) { BiomeDressingQuality = Value; }
@@ -529,6 +538,14 @@ public:
 	void SetLookVerticalSensitivity(float Value) { LookVerticalSensitivity = Value; }
 	void SetInvertVerticalLook(bool bValue) { bInvertVerticalLook = bValue; }
 	void SetDefaultCameraDistance(float Value) { DefaultCameraDistance = Value; }
+	void SetGamepad(const FAcGamepadSettings& Value)
+	{
+		GamepadLookSensitivity = Value.LookSensitivity;
+		bGamepadInvertVerticalLook = Value.bInvertVerticalLook;
+		GamepadStickDeadZone = Value.StickDeadZone;
+		GamepadVibrationStrength = Value.VibrationStrength;
+		bGamepadLockOnInCombat = Value.bLockOnInCombat;
+	}
 	void SetWorldArtRendition(EMattekarRendition Value) { WorldArtRendition = Value; }
 	void SetCharactersRendition(EMattekarRendition Value) { CharactersRendition = Value; }
 	void SetAnimationRendition(EMattekarRendition Value) { AnimationRendition = Value; }
@@ -616,6 +633,9 @@ private:
 	/** #8196: set once the player has answered character select's one-time "Seasons are here!" notice. Not player-facing. */
 	UPROPERTY(Config)
 	bool bSeasonsNoticeSeen = false;
+	/** #9506: set once the player has closed the gamepad controls picture. Not player-facing. */
+	UPROPERTY(Config)
+	bool bGamepadControlsSeen = false;
 	/** #7636: EAcUiStyle's value (0 Mattekar, 2 Classic, 3 ACUI), the interface theme; an unknown value, and 1 (the
 	 * retired Colorful), is Mattekar. */
 	UPROPERTY(Config)
@@ -867,6 +887,22 @@ private:
 	/** #8415: the follow camera's default distance in metres, FMattekarLocalSettingsValues' range. */
 	UPROPERTY(Config)
 	float DefaultCameraDistance = 6.0f;
+
+	/** #9506: FAcGamepadSettings, whose ranges and defaults these keep. */
+	UPROPERTY(Config)
+	float GamepadLookSensitivity = 1.0f;
+
+	UPROPERTY(Config)
+	bool bGamepadInvertVerticalLook = false;
+
+	UPROPERTY(Config)
+	float GamepadStickDeadZone = FAcGamepadSettings::DefaultStickDeadZone;
+
+	UPROPERTY(Config)
+	float GamepadVibrationStrength = FAcGamepadSettings::DefaultVibrationStrength;
+
+	UPROPERTY(Config)
+	bool bGamepadLockOnInCombat = false;
 
 	UPROPERTY(Config)
 	EMattekarRendition WorldArtRendition = MattekarFreshProfileRendition;

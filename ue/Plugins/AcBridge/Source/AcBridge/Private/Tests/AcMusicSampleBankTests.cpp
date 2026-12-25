@@ -545,7 +545,7 @@ bool FAcMusicShippedCacheTest::RunTest(const FString&)
 	const int32 ExpectedCount = First->Num();
 
 	// While a live consumer still holds the previous bank after ClearShippedCache, a replacement
-	// LoadShipped refuses to overlap two 808 MB pinned banks.
+	// LoadShipped refuses to overlap two pinned banks.
 	Cached.Reset();
 	Second.Reset();
 	TestFalse(TEXT("ClearShippedCache reports active consumer while First is still held"),

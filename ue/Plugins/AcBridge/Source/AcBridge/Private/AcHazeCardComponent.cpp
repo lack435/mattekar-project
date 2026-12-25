@@ -6,6 +6,7 @@
 #include "AcOwnPrimitiveData.h"
 #include "AcParticleHazeCard.h"
 #include "AcParticles.h"
+#include "AcPrimitiveDataSlots.h"
 #include "AcStaticParticles.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/HitResult.h"
@@ -26,12 +27,8 @@ static TAutoConsoleVariable<float> CVarHazeSpin(TEXT("ac.HazeCards.Spin"), 1.f,
 // File-local tuning, named apart from its siblings' in a unity build.
 namespace AcHazeCardPrivate
 {
-// The lens is drawn on the engine sphere, whose radius at scale 1 is this (cm); M_AcRemasteredHaze's
-// custom data (ue/Tools/remastered_haze.py): opacity 2, seed 3, radius 4.
+// The lens is drawn on the engine sphere, whose radius at scale 1 is this (cm).
 static constexpr double LensMeshRadiusCm = 50.;
-static constexpr int32 OpacityDataIndex = 2;
-static constexpr int32 SeedDataIndex = 3;
-static constexpr int32 RadiusDataIndex = 4;
 // How many lenses hold a haze's air, how far out they rest (a share of retail's scatter, most of
 // them nearer its middle as retail's quads are), how far up and down (a share of across: retail's
 // sheets lie low and level), and how far over the marker they scatter from.
@@ -338,9 +335,9 @@ void UAcHazeCardComponent::Animate(double Seconds, float Fade)
 			Lens->SetRelativeLocation(Homes[Index] + Drift + Climb);
 		}
 		Lens->SetWorldScale3D(FVector(1., 1., Flatness) * (FMath::Max(Size, 1.f) / AcHazeCardPrivate::LensMeshRadiusCm));
-		Lens->SetCustomPrimitiveDataFloat(AcHazeCardPrivate::OpacityDataIndex, Thickness * Fade);
-		Lens->SetCustomPrimitiveDataFloat(AcHazeCardPrivate::SeedDataIndex, FMath::Frac(static_cast<float>(Key * .618)));
-		Lens->SetCustomPrimitiveDataFloat(AcHazeCardPrivate::RadiusDataIndex, Size);
+		Lens->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::ParticleOpacity, Thickness * Fade);
+		Lens->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::HazeSeed, FMath::Frac(static_cast<float>(Key * .618)));
+		Lens->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::HazeRadius, Size);
 	}
 }
 

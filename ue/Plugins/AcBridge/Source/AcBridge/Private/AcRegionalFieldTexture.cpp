@@ -15,9 +15,14 @@ UTexture2D* FAcRuntimeTexture::CreateLinearField(const uint8* Buffer, int32 Size
 	{
 		return nullptr;
 	}
-	UTexture2D* Texture = UTexture2D::CreateTransient(Side, Side, PF_B8G8R8A8, NAME_None, Image.RawData);
+	// Given the pixels, CreateTransient uploads them at once, and the upload below, with the right sampling, would stop
+	// the frame until the render thread had finished that one (#9552).
+	UTexture2D* Texture = UTexture2D::CreateTransient(Side, Side, PF_B8G8R8A8);
 	if (Texture)
 	{
+		FTexture2DMipMap& Mip = Texture->GetPlatformData()->Mips[0];
+		FMemory::Memcpy(Mip.BulkData.Lock(LOCK_READ_WRITE), Image.RawData.GetData(), Image.RawData.Num());
+		Mip.BulkData.Unlock();
 		Texture->SRGB = false;
 		Texture->NeverStream = true;
 		Texture->Filter = TF_Bilinear;

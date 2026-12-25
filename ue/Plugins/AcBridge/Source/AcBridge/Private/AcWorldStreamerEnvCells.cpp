@@ -113,6 +113,7 @@
 #include "Dom/JsonObject.h"
 
 #include "AcBridgeLog.h"
+#include "AcPrimitiveDataSlots.h"
 
 using AcUtil::AcToUe;             // AC meters -> UE centimeters (Util/AcFrameMath.h)
 using AcUtil::AcLandblockMeters;  // a landblock is 8x8 cells of 24m
@@ -151,8 +152,6 @@ static TAutoConsoleVariable<float> CVarNightCharacterAmbient(TEXT("ac.NightChara
 	TEXT("Constant ambient glow on characters, creatures and corpses (and what they wield or wear)\n")
 	TEXT("outdoors at night (same exposure-relative scale as ac.InteriorCellAmbient; fades in with the\n")
 	TEXT("night blend). 10 default; 0 = off."));
-// Shares the CPD layout with AcObjectMirrorEffects.cpp (AcFixtureEmissiveBoostCpdIndex = 0).
-static constexpr int32 AcInteriorCellAmbientCpdIndex = 1;
 // The interior-cell and night-character ambient scale by
 // UAcLightingController::GetGlowExposureCompensation(), the same exposure compensation as the
 // fixture glow and interior lights, so they stay constant across the day cycle together.
@@ -597,6 +596,7 @@ bool UAcWorldStreamer::AdvanceEnvCell(uint32 FullCellId, double DeadlineSeconds)
 		}
 		Pending = &Added;
 	}
+	if (!Pending->bMeshesReady && FPlatformTime::Seconds() < Pending->NextMeshPassSeconds) { return false; }
 	const FAcDatMesh* DatRoom = ResolveDatRoom(FullCellId, *C);
 	AcFurnishedChamber::FRoomPlan ChamberPlan;
 	const auto FindNeighbor = [this, FullCellId](uint16 Index) -> const FAcEnvCell*
@@ -665,9 +665,7 @@ bool UAcWorldStreamer::AdvanceEnvCell(uint32 FullCellId, double DeadlineSeconds)
 		if (Pending->bMeshPassSawPending)
 		{
 			if (bProfile) { ++Profile.MeshPassesPending; }
-			Pending->bShapeMeshChecked = false;
-			Pending->NextStaticMeshCheckIndex = 0;
-			Pending->bMeshPassSawPending = false;
+			Pending->RestartMeshPass(AcWorldStreamerPrivate::GetNextMeshPassSeconds());
 			return false;
 		}
 		Pending->bMeshesReady = true;
@@ -737,7 +735,7 @@ bool UAcWorldStreamer::AdvanceEnvCell(uint32 FullCellId, double DeadlineSeconds)
 			UAcLightingController::GetGlowExposureCompensation();
 		if (bSurfaceBuildingCell && InteriorAmbient > 0.0f)
 		{
-			Mesh->SetCustomPrimitiveDataFloat(AcInteriorCellAmbientCpdIndex, InteriorAmbient);
+			Mesh->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::InteriorAmbient, InteriorAmbient);
 		}
 		AcWorldStreamerPrivate::ConfigureCellReceiver(*Mesh, FullCellId, ModelId);
 		const double ActorTConfigured = bActorProfile ? FPlatformTime::Seconds() : 0.0;
@@ -1376,10 +1374,10 @@ void UAcWorldStreamer::ReapplyEnvCellInteriorAmbient()
 				// unset CPD slot already reads as the parameter's 0 default), so a zero
 				// setting never dirties render state.
 				const bool bWritten = Mesh->GetCustomPrimitiveData().Data.IsValidIndex(
-					AcInteriorCellAmbientCpdIndex);
+					AcPrimitiveDataSlots::InteriorAmbient);
 				if (Ambient > 0.0f || bWritten)
 				{
-					Mesh->SetCustomPrimitiveDataFloat(AcInteriorCellAmbientCpdIndex, Ambient);
+					Mesh->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::InteriorAmbient, Ambient);
 				}
 			}
 		}
@@ -1474,12 +1472,12 @@ void UAcWorldStreamer::ReapplyMirroredOccupantLighting(const FAcCoherentPresenta
 				continue;
 			}
 			const TArray<float>& Data = Mesh->GetCustomPrimitiveData().Data;
-			const bool bWritten = Data.IsValidIndex(AcInteriorCellAmbientCpdIndex);
-			const float Current = bWritten ? Data[AcInteriorCellAmbientCpdIndex] : 0.0f;
+			const bool bWritten = Data.IsValidIndex(AcPrimitiveDataSlots::InteriorAmbient);
+			const float Current = bWritten ? Data[AcPrimitiveDataSlots::InteriorAmbient] : 0.0f;
 			if ((Target.Glow > 0.0f || bWritten) &&
 				!FMath::IsNearlyEqual(Current, Target.Glow, 0.001f + Target.Glow * 0.005f))
 			{
-				Mesh->SetCustomPrimitiveDataFloat(AcInteriorCellAmbientCpdIndex, Target.Glow);
+				Mesh->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::InteriorAmbient, Target.Glow);
 			}
 			AcWallArtAmbient::SelectOccupant(*Mesh, Target.bOccupantChannels);
 		}

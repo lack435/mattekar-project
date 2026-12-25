@@ -40,12 +40,16 @@ namespace AcWorldStreamerPrivate
 	 * is not a model identity. A mesh-less effects holder carries it on its root.
 	 */
 	void TagSourceModel(USceneComponent& Component, uint32 ModelId);
+	/** Changes whenever TagSourceModel stamps a component, so a search by model can be kept until then. */
+	uint32 GetSourceModelRevision();
 	/** Set up the room receiver and its camera body before component registration. */
 	void ConfigureCellReceiver(UStaticMeshComponent& Mesh, uint32 FullCellId, uint32 ModelId);
 	/** Tag a placed static and apply its model-specific draw policy. */
 	void ConfigureStaticModel(UStaticMeshComponent& Mesh, uint32 ModelId);
 	/** Whether any of the actor's components carries TagSourceModel's stamp for ModelId. */
 	bool HasSourceModel(const AActor& Actor, uint32 ModelId);
+	/** The model a component is stamped with (TagSourceModel), or 0. */
+	uint32 FindSourceModel(const USceneComponent& Component);
 	/** Where a placed static stands, for its ambient. */
 	enum class EStaticPlace : uint8
 	{
@@ -242,6 +246,12 @@ namespace AcWorldStreamerPrivate
 		return true;
 	}
 
+	/**
+	 * When to look again at a block or room whose meshes are still loading. A first place behind character select waits
+	 * seconds for them, and looking at every one in every frame took a third of the frames that load them (#9476).
+	 */
+	double GetNextMeshPassSeconds();
+
 	// A resumable actor builder always advances at least one step before honoring its deadline.
 	// That one-step floor guarantees progress even when an individual actor exceeds the budget.
 	inline bool ShouldYieldIncrementalBuild(
@@ -277,14 +287,31 @@ namespace AcWorldStreamerPrivate
 	{
 		// A return teleport or an interior transition must not expose retired geometry or camera
 		// collision while its components await destruction. It no longer owns a streaming key.
-		Actor->SetActorHiddenInGame(true);
 		// Remove query bodies instead of updating every instance's collision filter
 		// just to destroy those same bodies during retirement. Unregistering also
-		// stops component ticks and removes render proxies immediately.
+		// stops component ticks and removes render proxies immediately. It goes first, so that
+		// hiding the actor does not first queue every component for a new render state.
 		Actor->UnregisterAllComponents();
+		Actor->SetActorHiddenInGame(true);
 		Actor->SetActorEnableCollision(false);
 		Actor->SetActorTickEnabled(false);
 		Retired.Enqueue(Actor);
+	}
+
+	/** Work that nobody can see is put off at most this long. */
+	constexpr double MaxWorkDeferSeconds = 2.0;
+
+	/** #9385: the ticks after a landblock crossing build a strip of blocks. Work that cannot be seen waits for a tick
+	 *  that built none; under a loading hold nothing waits. */
+	inline bool ShouldDeferWork(bool bSpawning, bool bHolding, double NowSeconds, double& InOutDeferredSince)
+	{
+		if (!bSpawning || bHolding)
+		{
+			InOutDeferredSince = 0.0;
+			return false;
+		}
+		if (InOutDeferredSince == 0.0) { InOutDeferredSince = NowSeconds; }
+		return NowSeconds - InOutDeferredSince < MaxWorkDeferSeconds;
 	}
 
 	inline int32 DrainRetiredStreamActors(TQueue<TWeakObjectPtr<AActor>>& Retired, double DeadlineSeconds)

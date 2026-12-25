@@ -4,7 +4,10 @@
 #include "Fonts/SlateFontInfo.h"
 #include "Kit/AcUiKitStyle.h"
 #include "Styling/SlateBrush.h"
+#include "UObject/WeakObjectPtr.h"
 #include "Widgets/Input/SButton.h"
+
+class UAcUiItemSlot;
 
 /**
  * What an item slot's tile paints (UAcUiItemSlot resolves it from its state and the theme; the Slate
@@ -101,6 +104,12 @@ public:
 	void SetPaint(const FAcUiItemSlotSlatePaint& InPaint, SWidget* RepaintTarget = nullptr);
 	const FAcUiItemSlotSlatePaint& GetPaint() const { return Paint; }
 
+	/** The kit slot this draws; null for a slot built by hand. */
+	void SetOwner(UAcUiItemSlot* InOwner);
+	const UAcUiItemSlot* GetOwner() const;
+	/** Widget as an item slot, when it is one. */
+	static const SAcUiItemSlot* Cast(const SWidget& Widget);
+
 	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
 		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle,
 		bool bParentEnabled) const override;
@@ -128,6 +137,7 @@ private:
 	TWeakPtr<SWidget> RepaintThrough;
 	/** The throbber's repaint timer while it shows. */
 	TWeakPtr<FActiveTimerHandle> ThrobberTimer;
+	TWeakObjectPtr<UAcUiItemSlot> Owner;
 	FPointerEventHandler DoubleClicked;
 	FPointerEventHandler RightPressed;
 };

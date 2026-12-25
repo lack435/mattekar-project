@@ -2,6 +2,7 @@
 #include "AcTownDecorationAssets.h"
 #include "AcBridgeLog.h"
 #include "AcDungeonAmbientChannels.h"
+#include "AcPrimitiveDataSlots.h"
 #include "AcWorldStreamer.h"
 #include "AcWorldTeardownHelpers.h"
 #include "Components/StaticMeshComponent.h"
@@ -101,10 +102,10 @@ void UAcHoltburgCommonPropComponent::TickComponent(float Dt, ELevelTick Type, FA
             // The drawn well stands where its source placement does, so it shares the winter
             // cap affinity the streamer sampled for that placement (#7914).
             const TArray<float>& SourceData = Source->GetCustomPrimitiveData().Data;
-            if (SourceData.IsValidIndex(AcWinterCap::AffinityDataIndex))
+            if (SourceData.IsValidIndex(AcPrimitiveDataSlots::WinterAffinity))
             {
-                Well->SetCustomPrimitiveDataFloat(AcWinterCap::AffinityDataIndex,
-                    SourceData[AcWinterCap::AffinityDataIndex]);
+                Well->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::WinterAffinity,
+                    SourceData[AcPrimitiveDataSlots::WinterAffinity]);
             }
             Well->RegisterComponent();
             UAcWorldStreamer::RegisterWinterFixture(*Well);

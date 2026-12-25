@@ -1,5 +1,6 @@
 #include "AcMagicWidget.h"
 #include "Kit/AcUiConfirmation.h"
+#include "Kit/AcUiContextMenu.h"
 
 #include "AcMagicDomain.h"
 #include "AcMagicModel.h"
@@ -204,9 +205,13 @@ void UAcMagicWidget::SetMagicDomain(UAcMagicDomain* InDomain)
 void UAcMagicWidget::SetMagicOpen(bool bOpen)
 {
 	bMagicOpen = bOpen;
-	if (!bOpen && ForgetPrompt)
+	if (!bOpen)
 	{
-		ForgetPrompt->Dismiss();
+		UAcUiConfirmation::DismissAllIn(*WidgetTree);
+		if (SpellMenu)
+		{
+			SpellMenu->Close();
+		}
 	}
 	// Only the frame takes clicks; the viewport-sized root passes the rest through (ADR 0046 P2).
 	SetVisibility(bOpen ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
@@ -222,9 +227,8 @@ bool UAcMagicWidget::DismissForEscape()
 	{
 		return false;
 	}
-	if (ForgetPrompt && ForgetPrompt->IsPending())
+	if (UAcUiConfirmation::DismissAllIn(*WidgetTree) > 0)
 	{
-		ForgetPrompt->Dismiss();
 		return true;
 	}
 	SetMagicOpen(false);
@@ -726,10 +730,11 @@ void UAcMagicWidget::NextPage()
 
 void UAcMagicWidget::SetActiveTab(int32 Index)
 {
+	const int32 Previous = ActiveTab;
 	ActiveTab = FMath::Clamp(Index, 0, ComponentRows ? 2 : 1);
-	if (ActiveTab != 0 && ForgetPrompt)
+	if (ActiveTab != Previous)
 	{
-		ForgetPrompt->Dismiss();
+		UAcUiConfirmation::DismissAllIn(*WidgetTree);
 	}
 	if (TabSwitcher != nullptr)
 	{

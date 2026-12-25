@@ -244,7 +244,8 @@ void UAcSeasonDomain::UpdatePlayerWinterShelter(const FAcFrameContextV2& Ctx, fl
 		((Frame.PlayerLandblock >> 8) & 0xff) * BlockM + Frame.PlayerAcLocalOrigin.X,
 		(Frame.PlayerLandblock & 0xff) * BlockM + Frame.PlayerAcLocalOrigin.Y);
 	// The field is smooth over the sea between regions; the ease only softens a portal's jump.
-	PlayerWinterShelter = FMath::FInterpConstantTo(PlayerWinterShelter, Target, Dt, 0.5f);
+	// A character scene cuts from place to place under a held frame, and each has its light at once.
+	PlayerWinterShelter = Ctx.bCharacterScene ? Target : FMath::FInterpConstantTo(PlayerWinterShelter, Target, Dt, 0.5f);
 }
 
 float UAcSeasonDomain::GetTerrainCoverAffinity(uint8 TerrainType) const
@@ -267,9 +268,21 @@ FAcSeasonLightingOverlay UAcSeasonDomain::GetLightingOverlay(float RainIntensity
 		Overlay.AmbientScale = FMath::Lerp(1.0f, SpringAmbientScale, Fill);
 		return Overlay;
 	}
+	return GetWinterLighting(GetWinterWeight());
+}
+
+FAcSeasonLightingOverlay UAcSeasonDomain::GetCharacterSceneLighting() const
+{
+	return GetWinterLighting(1.0f);
+}
+
+FAcSeasonLightingOverlay UAcSeasonDomain::GetWinterLighting(float Weight) const
+{
+	FAcSeasonLightingOverlay Overlay;
+	const float Strength = FMath::Clamp(CVarSeasonsGrade.GetValueOnGameThread(), 0.0f, 1.0f);
 	// A climate-sheltered region (#8155) keeps a gentle cool grade: the full grade's muted greens frost a jungle.
 	constexpr float ShelteredGradeShare = 0.1f;
-	const float Grade = GetWinterWeight() * Strength * FMath::Lerp(1.0f, ShelteredGradeShare, PlayerWinterShelter);
+	const float Grade = Weight * Strength * FMath::Lerp(1.0f, ShelteredGradeShare, PlayerWinterShelter);
 	if (Grade <= 0.0f)
 	{
 		return Overlay;

@@ -49,7 +49,7 @@ void UMattekarMapSubsystem::ObserveSeenPlaces(uint32 PlayerIid, TConstArrayView<
 	bool bChanged = false;
 	for (const FAcSeenPlace& Sighting : Sightings)
 	{
-		bChanged |= SeenPlaces.Observe(Sighting);
+		bChanged |= SeenPlaces.Observe(Sighting, Sightings);
 	}
 	if (bChanged)
 	{
@@ -57,11 +57,11 @@ void UMattekarMapSubsystem::ObserveSeenPlaces(uint32 PlayerIid, TConstArrayView<
 	}
 	if (SeenPlaces.IsDirty() && Seconds - LastSeenPlacesSaveSeconds >= SeenPlacesSaveSeconds)
 	{
-		SaveSeenPlaces(Seconds);
+		SaveSeenPlaces(Seconds, /*bInBackground*/ true);
 	}
 }
 
-void UMattekarMapSubsystem::SaveSeenPlaces(double Seconds)
+void UMattekarMapSubsystem::SaveSeenPlaces(double Seconds, bool bInBackground)
 {
 	if (!SeenPlaces.IsDirty() || !SeenPlaces.IsWritable())
 	{
@@ -69,7 +69,15 @@ void UMattekarMapSubsystem::SaveSeenPlaces(double Seconds)
 	}
 	LastSeenPlacesSaveSeconds = Seconds;
 	FString Diagnostic;
-	if (!SeenPlaces.SaveIfDirty(Diagnostic))
+	if (bInBackground)
+	{
+		SeenPlaces.SaveInBackground(Diagnostic);
+	}
+	else
+	{
+		SeenPlaces.SaveIfDirty(Diagnostic);
+	}
+	if (!Diagnostic.IsEmpty())
 	{
 		UE_LOG(LogAcUi, Warning, TEXT("AC_MAP_SEEN_PLACES not saved: %s"), *Diagnostic);
 	}

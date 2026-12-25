@@ -8,6 +8,7 @@ class UAcWorldStreamer;
 class UStaticMeshComponent;
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
+struct FAcPlacedContentCount;
 struct FAcRegionalSceneryCell;
 class FAcCanyonStream;
 class FAcTundraStream;
@@ -28,6 +29,8 @@ public:
 	void Update(UAcWorldStreamer& Streamer, const TSet<uint32>& Resident, uint32 PlayerWord, int32 Radius);
 	void RefreshSurfaceShaderMaterials(UAcWorldStreamer& Streamer) const;
 	void ClearVisible();
+	/** Adds the scenery groups of the cells Landblock leads to OutCount (#9563). */
+	void CountPlaced(uint32 Landblock, FAcPlacedContentCount& OutCount) const;
 	TArray<uint8> CopyGrassExclusion(uint32 Landblock) const;
 	bool IsPagePending(uint32 Landblock) const;
 	bool IsGroundBindingPending(uint32 Landblock) const;
@@ -68,6 +71,10 @@ private:
 		UAcRegionalSceneryData* Region = nullptr;
 		TWeakObjectPtr<AActor> Actor;
 		int32 NextGroup = 0;
+		/** The built groups that stand nowhere: a building floor covers every instance. */
+		TArray<int32> CoveredGroups;
+		/** In range at the last update. */
+		bool bWanted = false;
 	};
 	TArray<FCellState> Cells;
 	struct FGroundBinding
@@ -96,14 +103,15 @@ private:
 
 	static int32 GroundRegionPriority(const UAcRegionalSceneryData& Region);
 	void UpdateGround(UAcWorldStreamer& Streamer, const TSet<uint32>& Resident);
+	/** Compile the slowest pipelines of the first view in the background, before login. Water, far terrain and horizon are
+	 *  procedural meshes, which never ask for their own: with a cold driver cache the frame that first drew each waited 1-2 s (#9467). */
+	void RequestFirstViewPipelines();
+	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> EarlySurfaces;
 #if WITH_EDITOR
-	/** Compile the pipelines of the water and the far terrain in the background. They are procedural meshes, which never ask for their own. */
-	void RequestProceduralSurfacesEarly();
 	/** Compile the ground pipelines of every region in the background, so they are usually ready before the player arrives. */
 	void RequestGroundEarly(const UAcWorldStreamer& Streamer, const TSet<uint32>& Resident);
 #endif
 #if WITH_EDITORONLY_DATA
-	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> EarlySurfaces;
 	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> EarlyGround;
 	FString EarlyGroundTier;
 #endif

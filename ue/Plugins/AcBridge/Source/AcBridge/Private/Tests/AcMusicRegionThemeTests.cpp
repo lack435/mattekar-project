@@ -4,6 +4,7 @@
 #include "AcMusicSampleBank.h"
 #include "AcMusicTestBank.h"
 #include "AcMusicScoreRouting.h"
+#include "Async/ParallelFor.h"
 #include "Containers/Array.h"
 #include "Misc/AutomationTest.h"
 
@@ -142,31 +143,46 @@ bool FAcMusicRegionThemeCoverageTest::RunTest(const FString&)
 	// included), calm and then threatened, in its region's key: every note has a recording.
 	// The approved themes are covered by the shipped coverage test.
 	constexpr int32 PieceFrames = 8000 * 3 * AcLandscapePieceBars / 2;
+	struct FPiece
+	{
+		EAcMusicNamedRegion Region = EAcMusicNamedRegion::None;
+		int32 Theme = 0;
+		float Danger = 0.0f;
+		FAcMusicDiagnostics State{};
+	};
+	TArray<FPiece> Pieces;
 	for (const EAcMusicNamedRegion Region : AcRotatingRegions)
 	{
 		for (int32 Theme = 1; Theme < AcRegionThemes; ++Theme)
 		{
-			for (const float Danger : {0.0f, 0.8f})
-			{
-				FAcMusicParameters Parameters{};
-				Parameters.bActive = true;
-				Parameters.bSamplesOnly = true;
-				Parameters.NamedRegion = Region;
-				Parameters.ForcedTheme = Theme;
-				Parameters.Danger = Danger;
-				FAcMusicRenderer Renderer(8000, Bank);
-				Renderer.SetParameters(Parameters);
-				float Buffer[4000]{};
-				for (int32 Frame = 0; Frame < PieceFrames; Frame += 2000)
-				{
-					Renderer.Render(Buffer, 2000);
-				}
-				const FAcMusicDiagnostics State = Renderer.GetDiagnostics();
-				const FString Context = FString::Printf(TEXT("Region %d theme %d danger %.1f"), static_cast<int32>(Region), Theme, Danger);
-				TestEqual(Context + TEXT(" has every note recorded"), State.MissingSamples, uint64(0));
-				TestEqual(Context + TEXT(" plays its chosen theme"), State.Theme, Theme);
-			}
+			Pieces.Add({Region, Theme, 0.0f});
+			Pieces.Add({Region, Theme, 0.8f});
 		}
+	}
+	ParallelFor(Pieces.Num(), [&Pieces, &Bank](int32 Index)
+	{
+		FPiece& Piece = Pieces[Index];
+		FAcMusicParameters Parameters{};
+		Parameters.bActive = true;
+		Parameters.bSamplesOnly = true;
+		Parameters.NamedRegion = Piece.Region;
+		Parameters.ForcedTheme = Piece.Theme;
+		Parameters.Danger = Piece.Danger;
+		FAcMusicRenderer Renderer(8000, Bank);
+		Renderer.SetParameters(Parameters);
+		float Buffer[4000]{};
+		for (int32 Frame = 0; Frame < PieceFrames; Frame += 2000)
+		{
+			Renderer.Render(Buffer, 2000);
+		}
+		Piece.State = Renderer.GetDiagnostics();
+	}, EParallelForFlags::Unbalanced);
+	for (const FPiece& Piece : Pieces)
+	{
+		const FString Context = FString::Printf(TEXT("Region %d theme %d danger %.1f"),
+			static_cast<int32>(Piece.Region), Piece.Theme, Piece.Danger);
+		TestEqual(Context + TEXT(" has every note recorded"), Piece.State.MissingSamples, uint64(0));
+		TestEqual(Context + TEXT(" plays its chosen theme"), Piece.State.Theme, Piece.Theme);
 	}
 	return true;
 }

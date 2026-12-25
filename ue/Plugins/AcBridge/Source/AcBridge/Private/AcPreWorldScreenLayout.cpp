@@ -19,6 +19,7 @@
 #include "AcTextStyle.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
+#include "Components/BorderSlot.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/EditableTextBox.h"
@@ -43,6 +44,9 @@
 #include "Styling/SlateTypes.h"
 
 #include "AcPreWorldScreenInternal.h"
+#include "AcCharacterCreateStage.h"
+#include "AcCharacterScreenStyle.h"
+#include "AcCharacterSelectStage.h"
 #include "AcBrightnessCalibrationLayer.h"
 #include "AcKeybindPresetLayer.h"
 #include "AcUiPresentation.h"
@@ -76,6 +80,7 @@ void UAcPreWorldScreen::BuildLayout()
 		return;
 	}
 	UVerticalBox* Root = BuildFrame();
+	RootBox = Root;
 	BuildTitleBlock(Root);
 	BuildCreationNav(Root);
 
@@ -118,10 +123,21 @@ void UAcPreWorldScreen::BuildLayout()
 	BuildCreationHeader(ControlsColumn);
 	BuildRosterPanel(ControlsColumn);
 	BuildCreationSkillDetail(ControlsColumn);
-	BuildSeasonsNotice(ControlsColumn);
-	BuildRosterActions(ControlsColumn);
-	BuildDeleteConfirmation(ControlsColumn);
+	if (SelectStage)
+	{
+		PlaceSceneControls();
+	}
+	else
+	{
+		BuildSeasonsNotice(ControlsColumn);
+		BuildRosterActions(ControlsColumn);
+		BuildDeleteConfirmation(ControlsColumn);
+	}
 	BuildCreationActions(Root);
+	if (CreateStage)
+	{
+		PlaceCreateControls();
+	}
 
 	PaintCodexSurfaces();
 	AcTextStyle::OnPresentationRefresh().AddWeakLambda(this, [this]() { PaintCodexSurfaces(); });
@@ -205,7 +221,7 @@ void UAcPreWorldScreen::ApplyActionSpacing()
 			RowSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, BottomExtra));
 		}
 	}
-	if (DeleteConfirmationActions)
+	if (DeleteConfirmationActions && !UsesSceneLayout()) // the scene's dialog spaces its own
 	{
 		const float HalfGap = bUseTheme ? ThemeGap * 0.5f : 4.0f;
 		for (int32 Index = 0; Index < DeleteConfirmationActions->GetChildrenCount(); ++Index)
@@ -247,7 +263,17 @@ bool UAcPreWorldScreen::ApplyScrollBarTheme()
 		Scroll->SetScrollbarThickness(Defaults->GetScrollbarThickness());
 	};
 	SyncScroll(RosterScroll, bRosterScrollSkinned);
+	if (SelectStage && RosterListScroll)
+	{
+		const FVector2D Thickness = RosterListScroll->GetScrollbarThickness();
+		AcCharacterScreenStyle::StyleScroll(*RosterListScroll);
+		bChanged |= !Thickness.Equals(RosterListScroll->GetScrollbarThickness());
+	}
 	SyncScroll(CreationSkillDetailScroll, bSkillDetailScrollSkinned);
+	if (CreateStage)
+	{
+		CreateStage->ApplyTheme(*RosterScroll);
+	}
 	return bChanged;
 }
 
@@ -307,7 +333,27 @@ UVerticalBox* UAcPreWorldScreen::BuildFrame()
 
 	UVerticalBox* Root = WidgetTree->ConstructWidget<UVerticalBox>(
 		UVerticalBox::StaticClass(), TEXT("PreWorldRoot"));
-	Frame->SetContent(Root);
+	// Root keeps the margin the backdrop and the frame give it without a scene.
+	static constexpr float SceneRootMargin = 16.0f;
+	if (WantsSceneLayout(GetWorld()))
+	{
+		// The scene shows to the view's edges: no border of the backdrop round it.
+		UBorderSlot* Ground = CastChecked<UBorderSlot>(BackdropStack->Slot);
+		Ground->SetPadding(FMargin(0.0f));
+		Ground->SetHorizontalAlignment(HAlign_Fill);
+		Ground->SetVerticalAlignment(VAlign_Fill);
+		UOverlay* FrameStack = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("PreWorldFrameStack"));
+		Frame->SetContent(FrameStack);
+		UOverlaySlot* RootSlot = FrameStack->AddChildToOverlay(Root);
+		RootSlot->SetHorizontalAlignment(HAlign_Fill);
+		RootSlot->SetVerticalAlignment(VAlign_Fill);
+		RootSlot->SetPadding(FMargin(SceneRootMargin));
+		BuildSceneLayer(*FrameStack);
+	}
+	else
+	{
+		Frame->SetContent(Root);
+	}
 
 	// The first-run brightness calibration: a layer over the frame, in this tree (#1961 part 2). An answer
 	// saves through the settings subsystem (ApplyDraft); the focus goes back to the roster.
@@ -532,10 +578,13 @@ void UAcPreWorldScreen::BuildRosterBrand(UHorizontalBox* MainContent)
 	BrandStatusText->SetVisibility(ESlateVisibility::Collapsed);
 	RosterBrandColumn->AddChildToVerticalBox(BrandStatusText)->SetPadding(
 		FMargin(0.0f, 22.0f, 0.0f, 0.0f));
-	BuildTipCard();
+	if (!SelectStage)
+	{
+		BuildTipCard(*RosterBrandColumn);
+	}
 }
 
-void UAcPreWorldScreen::BuildTipCard()
+void UAcPreWorldScreen::BuildTipCard(UVerticalBox& Column)
 {
 	UTextBlock* TipLabel = AcTextStyle::MakeText(
 		WidgetTree, TEXT("PreWorldTipLabel"), NSLOCTEXT("MattekarPreWorld", "TipLabel", "Tip"),
@@ -557,7 +606,7 @@ void UAcPreWorldScreen::BuildTipCard()
 	TipCard->SetMaxDesiredWidth(380.0f);
 	TipCard->SetContent(TipPanel);
 	TipCard->SetVisibility(ESlateVisibility::Collapsed);
-	UVerticalBoxSlot* TipSlot = RosterBrandColumn->AddChildToVerticalBox(TipCard);
+	UVerticalBoxSlot* TipSlot = Column.AddChildToVerticalBox(TipCard);
 	TipSlot->SetHorizontalAlignment(HAlign_Center);
 	TipSlot->SetPadding(FMargin(0.0f, 28.0f, 0.0f, 0.0f));
 }
@@ -691,7 +740,8 @@ void UAcPreWorldScreen::BuildRosterPanel(UVerticalBox* ControlsColumn)
 	RosterScroll->OnUserScrolled.AddDynamic(this, &UAcPreWorldScreen::HandleRosterUserScrolled);
 	RosterBox = WidgetTree->ConstructWidget<UVerticalBox>(
 		UVerticalBox::StaticClass(), TEXT("PreWorldRoster"));
-	RosterScroll->AddChild(RosterBox);
+	RosterListScroll = SelectStage ? &SelectStage->GetListScroll() : RosterScroll.Get();
+	RosterListScroll->AddChild(RosterBox);
 	// The creator's page shares the scroll box: its note, then its choice rows (RebuildCreationControls).
 	CreationNoteText = AcTextStyle::MakeText(WidgetTree, TEXT("PreWorldCreationNote"), FText(),
 		AcTextStyle::EAcTextRole::Body, AcTextStyle::EAcTextSurface::Shell);
@@ -739,7 +789,7 @@ void UAcPreWorldScreen::BuildRosterPanel(UVerticalBox* ControlsColumn)
 		FMargin(0.0f, 0.0f, 0.0f, 14.0f));
 }
 
-void UAcPreWorldScreen::BuildRosterActions(UVerticalBox* ControlsColumn)
+void UAcPreWorldScreen::BuildPluginChoices(UVerticalBox& Column)
 {
 	// #5934: the lobby's saved Load Decal choice, offered here too (a launcher login never shows the lobby).
 	LoadDecalCheck = WidgetTree->ConstructWidget<UAcUiCheckBox>(UAcUiCheckBox::StaticClass(), TEXT("PreWorldLoadDecal"));
@@ -749,7 +799,7 @@ void UAcPreWorldScreen::BuildRosterActions(UVerticalBox* ControlsColumn)
 	LoadDecalCheck->OnPayloadCheckChanged().AddUObject(this, &UAcPreWorldScreen::HandleLoadDecalChanged);
 	UAcTooltipWidget::Apply(LoadDecalCheck, NSLOCTEXT("MattekarPreWorld", "LoadDecalTooltip",
 		"Run your Decal plugins when you enter the world. The choice is saved for later logins."));
-	UVerticalBoxSlot* DecalSlot = ControlsColumn->AddChildToVerticalBox(LoadDecalCheck);
+	UVerticalBoxSlot* DecalSlot = Column.AddChildToVerticalBox(LoadDecalCheck);
 	DecalSlot->SetHorizontalAlignment(HAlign_Left);
 	// In by its focus edge's outset: the edge is drawn outside the box, and the column clips at its own edge.
 	DecalSlot->SetPadding(FMargin(AcUiKitMetrics::ShellFocusOutset, 0.0f, 0.0f, 10.0f));
@@ -763,9 +813,15 @@ void UAcPreWorldScreen::BuildRosterActions(UVerticalBox* ControlsColumn)
 	LoadRynthCoreCheck->OnPayloadCheckChanged().AddUObject(this, &UAcPreWorldScreen::HandleLoadRynthCoreChanged);
 	UAcTooltipWidget::Apply(LoadRynthCoreCheck, NSLOCTEXT("MattekarPreWorld", "LoadRynthCoreTooltip",
 		"Start RynthHost and run your RynthCore plugins. The choice is saved for later logins."));
-	UVerticalBoxSlot* RynthCoreSlot = ControlsColumn->AddChildToVerticalBox(LoadRynthCoreCheck);
+	UVerticalBoxSlot* RynthCoreSlot = Column.AddChildToVerticalBox(LoadRynthCoreCheck);
 	RynthCoreSlot->SetHorizontalAlignment(HAlign_Left);
 	RynthCoreSlot->SetPadding(FMargin(AcUiKitMetrics::ShellFocusOutset, 0.0f, 0.0f, 10.0f));
+}
+
+void UAcPreWorldScreen::BuildRosterActions(UVerticalBox* ControlsColumn)
+{
+	BuildPluginChoices(*ControlsColumn);
+	MakeRosterControls();
 
 	// Each button asks for its label and plate padding. If the column is narrower than
 	// their combined width, fit the whole row so the labels keep a common scale.
@@ -775,6 +831,15 @@ void UAcPreWorldScreen::BuildRosterActions(UVerticalBox* ControlsColumn)
 	RosterActions = WidgetTree->ConstructWidget<UHorizontalBox>(
 		UHorizontalBox::StaticClass(), TEXT("PreWorldActionButtons"));
 	ActionFit->SetContent(RosterActions);
+	for (UAcUiButton* Button :
+		{EnterButton, CreateButton, DeleteButton, RestoreButton, SettingsButton, ServerListButton, QuitButton})
+	{
+		RosterActions->AddChildToHorizontalBox(Button);
+	}
+}
+
+void UAcPreWorldScreen::MakeRosterControls()
+{
 	EnterButton = AcPreWorldScreenPrivate::MakeShellButton(*WidgetTree, TEXT("PreWorldEnter"),
 		NSLOCTEXT("MattekarPreWorld", "Enter", "Enter World"), EAcUiButtonRole::Primary);
 	CreateButton = AcPreWorldScreenPrivate::MakeShellButton(*WidgetTree, TEXT("PreWorldCreate"),
@@ -791,11 +856,6 @@ void UAcPreWorldScreen::BuildRosterActions(UVerticalBox* ControlsColumn)
 	ServerListButton = AcPreWorldScreenPrivate::MakeShellButton(*WidgetTree, TEXT("PreWorldServerList"),
 		NSLOCTEXT("MattekarPreWorld", "ServerList", "Server List"), EAcUiButtonRole::Secondary);
 	ServerListButton->SetVisibility(ESlateVisibility::Collapsed);
-	for (UAcUiButton* Button :
-		{EnterButton, CreateButton, DeleteButton, RestoreButton, SettingsButton, ServerListButton, QuitButton})
-	{
-		RosterActions->AddChildToHorizontalBox(Button);
-	}
 	EnterButton->OnClicked.AddUniqueDynamic(
 		this, &UAcPreWorldScreen::HandleEnter);
 	QuitButton->OnClicked.AddUniqueDynamic(
@@ -813,8 +873,7 @@ void UAcPreWorldScreen::BuildRosterActions(UVerticalBox* ControlsColumn)
 	RestoreButton->OnClicked.AddUniqueDynamic(
 		this, &UAcPreWorldScreen::HandleRestore);
 	// Tooltips, not accessible labels: an accessible label would replace them (the buttons read as their labels).
-	UAcTooltipWidget::Apply(CreateButton, NSLOCTEXT("MattekarPreWorld",
-		"CreateTooltip", "Create a new character."));
+	ApplyCreateTooltip();
 	UAcTooltipWidget::Apply(DeleteButton, NSLOCTEXT("MattekarPreWorld",
 		"DeleteTooltip", "Delete the selected character."));
 }

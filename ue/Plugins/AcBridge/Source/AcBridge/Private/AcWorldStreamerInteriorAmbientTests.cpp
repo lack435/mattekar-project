@@ -3,6 +3,7 @@
 #include "AcWorldStreamerState.h"
 #include "AcGlowSphere.h"
 #include "AcParticlePresentation.h"
+#include "AcPrimitiveDataSlots.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -45,7 +46,7 @@ bool FAcWorldStreamerInteriorAmbientTest::RunTest(const FString&)
 		Geometry.Add(Mesh);
 		UAcParticlePrimitive* Particle = NewObject<UAcParticlePrimitive>(Actor);
 		Actor->AddInstanceComponent(Particle);
-		Particle->SetCustomPrimitiveDataFloat(UAcParticlePrimitive::OpacityDataIndex, 0.4f);
+		Particle->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::ParticleOpacity, 0.4f);
 		Particles.Add(Particle);
 		UStaticMeshComponent* Glow = AcGlowSphere::Create(*Actor, *Mesh);
 		if (!TestNotNull(TEXT("glow sphere"), Glow)) { return false; }
@@ -70,18 +71,18 @@ bool FAcWorldStreamerInteriorAmbientTest::RunTest(const FString&)
 		for (int32 Index = 0; Index < Geometry.Num(); ++Index)
 		{
 			const TArray<float>& Data = Geometry[Index]->GetCustomPrimitiveData().Data;
-			if (!TestTrue(TEXT("room geometry receives ambient data"), Data.IsValidIndex(1)))
+			if (!TestTrue(TEXT("room geometry receives ambient data"), Data.IsValidIndex(AcPrimitiveDataSlots::InteriorAmbient)))
 			{
 				return false;
 			}
 			TestTrue(TEXT("room geometry responds to each ambient change"),
-				Setting > 0.0f ? Data[1] > PreviousGeometryAmbient : Data[1] == 0.0f);
+				Setting > 0.0f ? Data[AcPrimitiveDataSlots::InteriorAmbient] > PreviousGeometryAmbient : Data[AcPrimitiveDataSlots::InteriorAmbient] == 0.0f);
 			TestTrue(TEXT("ambient refresh preserves particle emission and opacity"),
 				Particles[Index]->GetCustomPrimitiveData().Data == ParticleData);
 			TestTrue(TEXT("ambient refresh preserves a glow sphere's colour and shape"),
 				Glows[Index]->GetCustomPrimitiveData().Data == GlowData);
 		}
-		PreviousGeometryAmbient = Geometry[0]->GetCustomPrimitiveData().Data[1];
+		PreviousGeometryAmbient = Geometry[0]->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::InteriorAmbient];
 	}
 	return true;
 }

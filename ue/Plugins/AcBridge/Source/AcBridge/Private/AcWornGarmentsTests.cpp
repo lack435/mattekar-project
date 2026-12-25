@@ -173,6 +173,43 @@ bool FAcWornGarmentsBakeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcWornGarmentsShapeTest, "AcBridge.WornGarments.Shape",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FAcWornGarmentsShapeTest::RunTest(const FString& Parameters)
+{
+	FAcRuntimeSkeletalMeshData Mesh;
+	Mesh.Vertices.SetNum(3);
+	Mesh.Vertices[1].Position = FVector3f(1, 2, 3);
+	Mesh.Vertices[1].UV = FVector2f(0.25f, 0.5f);
+	FAcRuntimeSkeletalMeshData Coarse;
+	Coarse.Vertices.SetNum(2);
+	const FString Header = TEXT("{\"version\": 1, \"setups\": [\"0x02000001\", \"0x02000197\"], \"unless\": [[2, \"0x01001962\"]], ");
+	const FString Json = Header + TEXT("\"mesh\": {\"vertices\": 3, \"moved\": [[1, 1, 5, 3, 0, 1, 0, 0, 0, 1]]}, ")
+		TEXT("\"coarse\": {\"vertices\": 2, \"moved\": []}}");
+	FAcWornShape Shape;
+	FString Error;
+	TestTrue(TEXT("a shape reads"), AcWornGarments::ReadShape(Json, Mesh, &Coarse, Shape, Error));
+	if (Shape.Mesh.Vertices.Num() != 3 || !Shape.Coarse)
+	{
+		AddError(TEXT("a shape carries both levels"));
+		return false;
+	}
+	TestTrue(TEXT("a moved vertex takes its place and normal"), Shape.Mesh.Vertices[1].Position.Equals(FVector3f(1, 5, 3)) &&
+		Shape.Mesh.Vertices[1].TangentZ.Equals(FVector3f(0, 1, 0)));
+	TestTrue(TEXT("it keeps its unwrap"), Shape.Mesh.Vertices[1].UV.Equals(FVector2f(0.25f, 0.5f)));
+	TestTrue(TEXT("the other vertices stay"), Shape.Mesh.Vertices[2].Position.Equals(Mesh.Vertices[2].Position));
+	const TArray<uint32> Man = {0x01001A16, 0, 0x01001868};
+	const TArray<uint32> Woman = {0x01001A19, 0, 0x01001962};
+	TestTrue(TEXT("a listed body takes the shape"), Shape.IsFor(0x02000001, Man));
+	TestFalse(TEXT("another body does not"), Shape.IsFor(0x0200004E, Man));
+	TestFalse(TEXT("a woman on a shared body does not"), Shape.IsFor(0x02000197, Woman));
+	TestFalse(TEXT("a shape made for another mesh is refused"),
+		AcWornGarments::ReadShape(Json, Coarse, &Coarse, Shape, Error));
+	TestFalse(TEXT("a level it leaves out is refused"), AcWornGarments::ReadShape(
+		Header + TEXT("\"mesh\": {\"vertices\": 3, \"moved\": []}}"), Mesh, &Coarse, Shape, Error));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcWornGarmentsWideningTest, "AcBridge.WornGarments.Widening",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FAcWornGarmentsWideningTest::RunTest(const FString& Parameters)

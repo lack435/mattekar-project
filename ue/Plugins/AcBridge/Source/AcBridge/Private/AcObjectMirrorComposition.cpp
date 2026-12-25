@@ -5,6 +5,7 @@
 #include "AcCharacterPresentationDomain.h"
 #include "AcCharacterTextureRemaps.h"
 #include "AcDomainProfile.h"
+#include "AcRecolorMaterialCache.h"
 #include "AcRuntimeTexture.h"
 #include "AcPartFollowerComponent.h"
 #include "AcRestoredOutfits.h"
@@ -535,52 +536,47 @@ static UTexture2D* BuildMipmappedPaletteTexture(
 // BaseColor replacement under identical UVs. Clipmap surfaces derive cut-out alpha from indices
 // below 8 exactly as the datpipe DecodeIndexed(clipMap) path does; inverted-alpha surfaces
 // invert the palette alpha to match the flattened ACTX's Encode(invertAlpha) step.
-UTexture2D* BuildRuntimeRecolorTexturePixels(
-	const FAcRuntimePaletteIndexMap& Map, const uint32* Colors, uint32 NumColors,
-	bool bClipmap, bool bInvAlpha, bool bGenerateLinearMips)
+static bool ExpandRecolorPixels(const FAcRuntimePaletteIndexMap& Map, const uint32* Colors, uint32 NumColors,
+	bool bClipmap, bool bInvAlpha, TArray<FColor>& OutPixels)
 {
 	if (Map.Width <= 0 || Map.Height <= 0 ||
 		Map.Indices.Num() != Map.Width * Map.Height || Colors == nullptr || NumColors == 0)
 	{
-		return nullptr;
+		return false;
 	}
-	if (bGenerateLinearMips && !bClipmap && !bInvAlpha &&
+	OutPixels.SetNumUninitialized(Map.Indices.Num());
+	ExpandRuntimePalettePixels(Map.Indices, Colors, NumColors, bClipmap, bInvAlpha, OutPixels);
+	return true;
+}
+
+UTexture2D* BuildRuntimeRecolorTexturePixels(
+	const FAcRuntimePaletteIndexMap& Map, const uint32* Colors, uint32 NumColors,
+	bool bClipmap, bool bInvAlpha, bool bGenerateLinearMips, const FAcTextureBorderClamp& BorderClamp)
+{
+	if (bGenerateLinearMips && !bClipmap && !bInvAlpha && Colors != nullptr && NumColors > 0 &&
+		Map.Width > 0 && Map.Height > 0 && Map.Indices.Num() == Map.Width * Map.Height &&
 		FMath::IsPowerOfTwo(Map.Width) && FMath::IsPowerOfTwo(Map.Height))
 	{
 		return BuildMipmappedPaletteTexture(Map, Colors, NumColors);
 	}
-	UTexture2D* Texture = UTexture2D::CreateTransient(Map.Width, Map.Height, PF_B8G8R8A8);
-	if (Texture == nullptr)
-	{
-		return nullptr;
-	}
-	Texture->SRGB = true;
-	FTexturePlatformData* PlatformData = Texture->GetPlatformData();
-	void* Mip = PlatformData->Mips[0].BulkData.Lock(LOCK_READ_WRITE);
-	ExpandRuntimePalettePixels(Map.Indices, Colors, NumColors, bClipmap, bInvAlpha,
-		MakeArrayView(static_cast<FColor*>(Mip), Map.Indices.Num()));
-	PlatformData->Mips[0].BulkData.Unlock();
-	FAcRuntimeTexture::FreeMipsOnUpload(*Texture->GetPlatformData());
-	Texture->UpdateResource();
-	return Texture;
+	TArray<FColor> Pixels;
+	return ExpandRecolorPixels(Map, Colors, NumColors, bClipmap, bInvAlpha, Pixels)
+		? FAcRuntimeTexture::CreatePixels(Map.Width, Map.Height, Pixels, BorderClamp) : nullptr;
 }
 
-namespace
+UAcRecolorMaterialCache& UAcCharacterPresentationDomain::GetRecolorMaterials()
 {
-	// Recolor against a LIVE composed palette (the dye path). Thin wrapper over the colour-array core,
-	// which the non-dyed clipmap/inverted-alpha override path shares with a baked default palette.
-	UTexture2D* BuildRuntimeRecolorTexture(
-		const FAcRuntimePaletteIndexMap& Map, const AcPalette& Pal, bool bClipmap, bool bInvAlpha)
+	if (!RecolorMaterials)
 	{
-		return BuildRuntimeRecolorTexturePixels(
-			Map, Pal.colors, Pal.num_colors, bClipmap, bInvAlpha);
+		RecolorMaterials = NewObject<UAcRecolorMaterialCache>(this);
 	}
+	return *RecolorMaterials;
 }
 
 UMaterialInstanceDynamic* UAcCharacterPresentationDomain::ResolveRuntimeRecolorMID(
 	const FAcRuntimeSkeletalMaterialSlot& Slot,
 	const FAcRuntimePaletteIndexMap& Map, uint32 TextureKeyId,
-	const AcPalette& Pal, uint32 PalHash)
+	const AcPalette& Pal, uint32 PalHash, UMeshComponent& Wearer)
 {
 	// Key by TextureKeyId (the sampled texture -- the slot's own, or an override target) so an overridden
 	// slot never reuses the original texture's recolor MID, and vice versa. Include TextureVariant: two
@@ -588,41 +584,33 @@ UMaterialInstanceDynamic* UAcCharacterPresentationDomain::ResolveRuntimeRecolorM
 	// the flattened pixels -- keying on source alone would reuse one recolor MID for both. Include SurfaceId
 	// (1:1 with the ACMB binding): the MID is built off Slot.Binding, so two surfaces sharing one texture +
 	// palette but differing in blend mode / translucency / luminosity / diffuse must not share a MID.
+	// Include the border clamp: one surface can cover a sleeve that wraps and a strip that does not.
 	const uint64 Key = (static_cast<uint64>(TextureKeyId) << 32)
 		^ (static_cast<uint64>(Slot.Binding.TextureVariant) * 0x9E3779B1u)
 		^ (static_cast<uint64>(Slot.Binding.SurfaceId) * 0xC2B2AE3D27D4EB4Full)
-		^ (static_cast<uint64>(PalHash) * 0x9E3779B97F4A7C15ull);
-	if (UMaterialInstanceDynamic* Cached = RuntimeComposeMIDCache.FindRef(Key))
-	{
-		return Cached;
-	}
-	if (RuntimeComposeMIDCache.Contains(Key))
-	{
-		return nullptr;   // cached build failure -- don't rebuild
-	}
-	// Bound the shared recolor caches: each entry roots a transient texture + MID, so an unbounded cache
-	// (a world of distinct dyes) would grow UObjects without end. On overflow, drop the caches wholesale
-	// -- live actors keep their current MIDs through the component override array until the next apply
-	// rebuilds them -- rather than leak. Generous cap: normal scenes stay well under it.
-	if (RuntimeComposeMIDCache.Num() >= 8192)
-	{
-		RuntimeComposeMIDCache.Reset();
-		RuntimeComposeTextureCache.Reset();
-	}
+		^ (static_cast<uint64>(PalHash) * 0x9E3779B97F4A7C15ull)
+		^ (static_cast<uint64>(Slot.BorderClamp.GetKey()) * 0xD6E8FEB86659FD93ull);
+	UAcRecolorMaterialCache& Cache = GetRecolorMaterials();
 	UMaterialInstanceDynamic* MID = nullptr;
+	if (Cache.Find(UAcRecolorMaterialCache::EKind::Recolor, Key, Wearer, MID))
+	{
+		return MID;   // null for a cached build failure -- don't rebuild
+	}
 	AcDomainProfile::FStep Step(TEXT("palette texture"));
 	const bool bClipmap = (Slot.Binding.TextureVariant & (1u << 30)) != 0;
 	const bool bInvAlpha = (Slot.Binding.TextureVariant & (1u << 31)) != 0;
-	UTexture2D* Texture = BuildRuntimeRecolorTexture(Map, Pal, bClipmap, bInvAlpha);
+	// Surfaces whose pixels come out the same share one texture (#9608).
+	TArray<FColor> Pixels;
+	UTexture2D* Texture = ExpandRecolorPixels(Map, Pal.colors, Pal.num_colors, bClipmap, bInvAlpha, Pixels)
+		? Cache.FindOrCreateTexture(Map.Width, Map.Height, Pixels, Slot.BorderClamp) : nullptr;
 	FAcRuntimeMaterialInstance Instance;
 	FString Error;
 	if (Texture != nullptr && FAcRuntimeMaterialBinding::CreateTransientWithTexture(
 			Slot.Binding, Texture, Instance, Error))
 	{
 		MID = Instance.Material;
-		RuntimeComposeTextureCache.Add(Key, Texture);
 	}
-	RuntimeComposeMIDCache.Add(Key, MID);   // cache even null
+	Cache.Add(UAcRecolorMaterialCache::EKind::Recolor, Key, Wearer, MID, Texture);   // cache even null
 	return MID;
 }
 
@@ -630,7 +618,7 @@ UMaterialInstanceDynamic* UAcCharacterPresentationDomain::ResolveRuntimeShiftMID
 	const FAcRuntimeSkeletalMaterialSlot& Slot,
 	const TArray<FAcRuntimePaletteIndexMap>& OwnIndexMaps,
 	uint32 RemappedTexture,
-	const AcPalette& Pal, uint32 PalHash)
+	const AcPalette& Pal, uint32 PalHash, UMeshComponent& Wearer)
 {
 	// Texture-map override: the dye must follow the slot's CURRENT texture. Recolor the OVERRIDE texture's
 	// index map (read from the corpus), not the slot's original -- otherwise a dyed re-textured piece
@@ -649,7 +637,7 @@ UMaterialInstanceDynamic* UAcCharacterPresentationDomain::ResolveRuntimeShiftMID
 		// because the composed palette is the authority. Gating on the authoring family falsely rejected dyed
 		// override slots: e.g. Tirenia's abdomen (override 0x05001E4C, default family 0x040011CF) showed its
 		// flat default (green) instead of the composed gold the recolor correctly produces.
-		return ResolveRuntimeRecolorMID(Slot, *OvMap, RemappedTexture, Pal, PalHash);
+		return ResolveRuntimeRecolorMID(Slot, *OvMap, RemappedTexture, Pal, PalHash, Wearer);
 	}
 	// No override on this slot: recolor its own baked index map.
 	// Do NOT gate on OwnIndexMaps[..].BasePaletteId == Pal.base_did either. The client binds ONE
@@ -666,7 +654,7 @@ UMaterialInstanceDynamic* UAcCharacterPresentationDomain::ResolveRuntimeShiftMID
 		return nullptr;
 	}
 	return ResolveRuntimeRecolorMID(
-		Slot, OwnIndexMaps[Slot.PaletteIndexMap], Slot.Binding.TextureSourceId, Pal, PalHash);
+		Slot, OwnIndexMaps[Slot.PaletteIndexMap], Slot.Binding.TextureSourceId, Pal, PalHash, Wearer);
 }
 
 // Request a runtime content source the composition needs and say whether the composition must stay
@@ -754,16 +742,13 @@ bool UAcCharacterPresentationDomain::ApplyRuntimeTextureOverrides(
 			// motion change reuses it instead of allocating a fresh UObject each frame. SurfaceId is 1:1
 			// with the binding, so a base rig and a follower section never collide on one MID (and the
 			// slot's clipmap/inverted-alpha variant is implied by the SurfaceId, so the rebuilt and flat
-			// variants of one override never share a key).
-			const uint64 Key = (static_cast<uint64>(Target) << 32) ^ Slot.Binding.SurfaceId;
-			UMaterialInstanceDynamic* MID = RuntimeComposeOverrideMIDCache.FindRef(Key);
-			if (MID == nullptr && !RuntimeComposeOverrideMIDCache.Contains(Key))
+			// variants of one override never share a key). One surface can need both border clamps.
+			const uint64 Key = (static_cast<uint64>(Target) << 32) ^ Slot.Binding.SurfaceId
+				^ (static_cast<uint64>(Slot.BorderClamp.GetKey()) * 0xD6E8FEB86659FD93ull);
+			UAcRecolorMaterialCache& Cache = GetRecolorMaterials();
+			UMaterialInstanceDynamic* MID = nullptr;
+			if (!Cache.Find(UAcRecolorMaterialCache::EKind::Override, Key, *MeshComp, MID))
 			{
-				if (RuntimeComposeOverrideMIDCache.Num() >= 8192)
-				{
-					RuntimeComposeOverrideMIDCache.Reset();
-					RuntimeComposeTextureCache.Reset();
-				}
 				// An override's new_tex is a bare 0x05 SurfaceTexture with no Surface, so its flat ACTX
 				// is baked as a plain Base1Image (variant 0) -- no clipmap cutout, non-inverted alpha.
 				// But the alpha semantic belongs to the SLOT being replaced (its original surface), which
@@ -786,9 +771,11 @@ bool UAcCharacterPresentationDomain::ApplyRuntimeTextureOverrides(
 						: nullptr;
 					if (OvMap != nullptr && DefPal != nullptr)
 					{
-						if (UTexture2D* Rebuilt = BuildRuntimeRecolorTexturePixels(
-								*OvMap, DefPal->Colors.GetData(),
-								static_cast<uint32>(DefPal->Colors.Num()), bClipmap, bInvAlpha))
+						TArray<FColor> Pixels;
+						UTexture2D* Rebuilt = ExpandRecolorPixels(*OvMap, DefPal->Colors.GetData(),
+							static_cast<uint32>(DefPal->Colors.Num()), bClipmap, bInvAlpha, Pixels)
+							? Cache.FindOrCreateTexture(OvMap->Width, OvMap->Height, Pixels, Slot.BorderClamp) : nullptr;
+						if (Rebuilt)
 						{
 							TextureForSlot = Rebuilt;
 						}
@@ -801,13 +788,9 @@ bool UAcCharacterPresentationDomain::ApplyRuntimeTextureOverrides(
 						Slot.Binding, TextureForSlot, Instance, Error))
 				{
 					MID = Instance.Material;
-					// Root a rebuilt transient (a resident cache texture roots itself elsewhere).
-					if (TextureForSlot != NewTexture)
-					{
-						RuntimeComposeTextureCache.Add(Key, TextureForSlot);
-					}
 				}
-				RuntimeComposeOverrideMIDCache.Add(Key, MID);   // cache even null
+				Cache.Add(UAcRecolorMaterialCache::EKind::Override, Key, *MeshComp, MID,
+					TextureForSlot != NewTexture ? TextureForSlot : nullptr);   // cache even null
 			}
 			if (MID != nullptr)
 			{
@@ -1028,7 +1011,7 @@ bool UAcCharacterPresentationDomain::ApplyRuntimeRigComposition(
 				const FAcRuntimeSkeletalMaterialSlot& Slot = FollowerCompose->Slots[SlotIndex];
 				if (UMaterialInstanceDynamic* MID = ResolveRuntimeShiftMID(
 							Slot, FollowerCompose->IndexMaps,
-							Remaps.FindTarget(Part, Slot.Binding.TextureSourceId), Pal, PalHash))
+							Remaps.FindTarget(Part, Slot.Binding.TextureSourceId), Pal, PalHash, *Follower))
 					{
 						Follower->SetMaterial(SlotIndex, MID);
 					}
@@ -1045,7 +1028,8 @@ bool UAcCharacterPresentationDomain::ApplyRuntimeRigComposition(
 					}
 					const FAcRuntimeSkeletalMaterialSlot& Slot = Compose->Slots[SlotIndex];
 					if (UMaterialInstanceDynamic* MID = ResolveRuntimeShiftMID(
-							Slot, Compose->IndexMaps, Remaps.FindTarget(Part, Slot.Binding.TextureSourceId), Pal, PalHash))
+							Slot, Compose->IndexMaps, Remaps.FindTarget(Part, Slot.Binding.TextureSourceId), Pal, PalHash,
+							*Component))
 					{
 						Component->SetMaterial(SlotIndex, MID);
 					}

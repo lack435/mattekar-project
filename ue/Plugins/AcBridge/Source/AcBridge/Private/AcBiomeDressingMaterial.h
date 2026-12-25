@@ -2,6 +2,7 @@
 
 #include "AcBiomeAuthoredMotion.h"
 #include "AcBiomeDressingCustomData.h"
+#include "AcPrimitiveDataSlots.h"
 #include "AcSeasonCollisionGuard.h"
 #include "Components/PrimitiveComponent.h"
 #include "Math/UnrealMathUtility.h"
@@ -13,7 +14,7 @@ inline void ConfigureBiomeGrassSurface(UPrimitiveComponent& Component, const FSt
 		Species.EndsWith(TEXT("-grass"));
 	// M_BiomeFoliage owns primitive float 0. Per-component selection keeps grass
 	// separate from herbs/sedges that share the same weather MID and motion bucket.
-	Component.SetCustomPrimitiveDataFloat(0, bGrass ? 1.0f : 0.0f);
+	Component.SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::BiomeGrassSurface, bGrass ? 1.0f : 0.0f);
 }
 
 /** How a dressing species responds to winter (ADR 0062, #7915); see EAcBiomeWinterRole. */
@@ -80,7 +81,7 @@ inline float BiomePathWinterLoad(EAcBiomeWinterRole Role, float Load, float Fiel
 inline EAcBiomeWinterRole ConfigureBiomeWinterRole(UPrimitiveComponent& Component, const FString& Species)
 {
 	const EAcBiomeWinterRole Role = ResolveBiomeWinterRole(Species);
-	Component.SetCustomPrimitiveDataFloat(BiomeWinterRolePrimitiveData, static_cast<float>(Role));
+	Component.SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::BiomeWinterRole, static_cast<float>(Role));
 	AcSeasonCollisionGuard::BindVanishPermission(Component, /*bMayVanish=*/true);
 	return Role;
 }

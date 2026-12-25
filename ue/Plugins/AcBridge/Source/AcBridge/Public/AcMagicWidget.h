@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "AcEscapeDismissable.h"
+#include "AcGamepadWindow.h"
 #include "AcHudPanel.h"
 #include "Kit/AcUiKitTypes.h"
 #include "AcMagicWidget.generated.h"
@@ -11,6 +12,7 @@ class UAcMagicModel;
 class UAcUiButton;
 class UAcUiCheckBox;
 class UAcUiConfirmation;
+class UAcUiContextMenu;
 class UAcUiDropdown;
 class UAcUiInventoryModel;
 class UAcUiListRow;
@@ -58,6 +60,7 @@ public:
 	void SetMagicOpen(bool bOpen);
 	bool IsMagicOpen() const { return bMagicOpen; }
 	virtual bool DismissForEscape() override;
+	void DescribeForGamepad(FAcGamepadWindow& Out) override;
 	/**
 	 * The search field ui.window_search focuses (ADR 0046 section 6): MagicSearch, which filters
 	 * the Spellbook tab, so the focus shows that tab first.
@@ -149,6 +152,17 @@ private:
 	void HandleFilterChanged(UAcUiCheckBox& CheckBox, bool bChecked, const FAcUiPayload& Payload);
 	void HandleStateAction(UAcUiStateBlock& Block, const FAcUiPayload& Payload);
 
+	/** Keep Level of the component Id, or say why not by the amount field. */
+	void SetComponentLevel(uint32 Id, int32 Level);
+
+	//~ A gamepad's presses (AcMagicWidgetGamepad.cpp)
+	FAcGamepadWindow::FItemPress DescribeSpellPress(const UAcUiListRow& Row);
+	FAcGamepadWindow::FItemPress DescribeEffectPress(const UAcUiListRow& Row);
+	FAcGamepadWindow::FItemPress DescribeComponentPress(const UAcUiListRow& Row);
+	void OpenSpellMenu(int64 SpellId, const UAcUiListRow& Row);
+	void HandleSpellMenuChosen(UAcUiContextMenu& Menu, const FAcUiPayload& Payload);
+	void HandleComponentPromptConfirmed(UAcUiConfirmation& Prompt, const FAcUiPayload& Payload);
+
 	/** The Spellbook page: search, filters, header, rows (and their state block), paging, detail. */
 	UWidget* BuildSpellbookPage();
 	UWidget* BuildComponentsPage();
@@ -225,6 +239,10 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAcUiStateBlock> ComponentState = nullptr;
 	/** The Inventory's model, bound while the window has its domain, for the carried counts. */
 	UPROPERTY(Transient) TObjectPtr<UAcUiInventoryModel> InventoryModel = nullptr;
+	/** Asks a gamepad's player how many of a component to keep, in place of the edit row. */
+	UPROPERTY(Transient) TObjectPtr<UAcUiConfirmation> ComponentPrompt = nullptr;
+	/** A gamepad's menu for a spell, made when it is first asked for. */
+	UPROPERTY(Transient) TObjectPtr<UAcUiContextMenu> SpellMenu = nullptr;
 	uint32 SelectedComponent = 0;
 	int32 ComponentFilter = 0;
 	int32 ComponentSort = 0;
@@ -263,4 +281,5 @@ private:
 	FDelegateHandle PresentationRefreshHandle;
 	FDelegateHandle EffectPinsChangedHandle;
 	static constexpr int32 PageSize = 200;
+	static constexpr int32 MaxComponentLevel = 5000;
 };

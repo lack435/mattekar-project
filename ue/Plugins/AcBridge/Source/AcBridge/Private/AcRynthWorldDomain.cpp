@@ -11,9 +11,11 @@
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInterface.h"
 #include "ProceduralMeshComponent.h"
+#include "PSOPrecache.h"
 #include "SceneManagement.h"
 #include "SceneView.h"
 #include "UnrealClient.h"
+#include "Util/AcMeshPipelines.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogAcRynthWorld, Log, All);
 
@@ -63,6 +65,10 @@ void UAcRynthWorldDomain::TickDomain(const FAcFrameContextV2& Context, float)
 		SessionEpoch = Lobby->GetNativeSessionEpoch();
 		Revision = MAX_uint32;
 	}
+	if (Session->IsRynthUiReady())
+	{
+		RequestShapePipelines();
+	}
 	bool bChanged = Session->TakeRynthShapes(Revision, Shapes);
 	const bool bShow = CVarRynthShapes.GetValueOnGameThread() && Shapes && !Shapes->Shapes.empty();
 	bChanged |= bShow != bDrawn || (bShow && Context.World->OriginLocation != DrawnOrigin)
@@ -82,6 +88,28 @@ void UAcRynthWorldDomain::TickDomain(const FAcFrameContextV2& Context, float)
 	if (Session->IsRynthUiReady())
 	{
 		SendCamera(*Session, *Context.World);
+	}
+}
+
+void UAcRynthWorldDomain::RequestShapePipelines()
+{
+	if (bPipelinesRequested)
+	{
+		return;
+	}
+	// Resident since the roster (AcWorldEntryAssets).
+	UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, ShapeMaterialPath);
+	if (Material && !Material->IsComplete())
+	{
+		return; // The editor is still compiling its shaders, and a request would do nothing: ask again next tick.
+	}
+	bPipelinesRequested = true;
+	if (Material)
+	{
+		FPSOPrecacheParams Params;
+		Params.bCastShadow = false;
+		Params.SetMobility(EComponentMobility::Movable);
+		AcUtil::RequestMeshPipelines(*Material, Params, EPSOPrecachePriority::Medium);
 	}
 }
 

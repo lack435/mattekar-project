@@ -1,5 +1,6 @@
 #include "AcCharacterPresentationDomain.h"
 
+#include "AcBodyPipelines.h"
 #include "AcDomainProfile.h"
 #include "AcRuntimeAnimSequence.h"
 #include "AcRetainedPartAnimInstance.h"
@@ -94,6 +95,7 @@ bool UAcCharacterPresentationDomain::BindRuntimeSkeletalAnimation(
 	Component.AnimationData.SavedPosition = 0.0f;
 	AcDomainProfile::FStep Step(TEXT("bind mesh"));
 	Component.SetSkeletalMesh(Mesh);
+	AcBodyPipelines::Request(Component, Assets);
 	Component.SetAnimInstanceClass(UAcRetainedPartAnimInstance::StaticClass());
 	if (Component.IsRegistered())
 	{
@@ -195,6 +197,21 @@ void UAcCharacterPresentationDomain::DetachRuntimeSkeletalBinding(ASkeletalMeshA
 	}
 }
 
+/** The actor is retired, but destruction is deferred. End socket attachments while the
+ *  rig still has its mesh, keeping the children's last real pose until they are destroyed.
+ *  A later transform update must not query PartNN on the released rig. */
+static void EndSocketAttachments(USkeletalMeshComponent& Rig)
+{
+	const TArray<TObjectPtr<USceneComponent>> Children = Rig.GetAttachChildren();
+	for (USceneComponent* Child : Children)
+	{
+		if (Child && !Child->GetAttachSocketName().IsNone())
+		{
+			Child->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+		}
+	}
+}
+
 void UAcCharacterPresentationDomain::ReleaseRetiredActorBindings(AActor& Actor)
 {
 	check(IsInGameThread());
@@ -206,17 +223,7 @@ void UAcCharacterPresentationDomain::ReleaseRetiredActorBindings(AActor& Actor)
 	{
 		if (RuntimeSkeletalBindings.Contains(TWeakObjectPtr<USkeletalMeshComponent>(Component)))
 		{
-			// The actor is retired, but destruction is deferred. End socket attachments while the
-			// rig still has its mesh, keeping the children's last real pose until they are destroyed.
-			// A later transform update must not query PartNN on the released rig.
-			const TArray<TObjectPtr<USceneComponent>> Children = Component->GetAttachChildren();
-			for (USceneComponent* Child : Children)
-			{
-				if (Child && !Child->GetAttachSocketName().IsNone())
-				{
-					Child->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
-				}
-			}
+			EndSocketAttachments(*Component);
 		}
 		DetachRuntimeSkeletalBinding(*Component);
 	});
@@ -233,6 +240,8 @@ void UAcCharacterPresentationDomain::DetachAllRuntimeSkeletalBindings(const AAct
 			if (PreservedPreview != nullptr && Component->GetOwner() == PreservedPreview) { continue; }
 			if (!AcWorldTeardown::IsWorldTearingDown(Component->GetWorld()))
 			{
+				// The world left behind goes in slices, so its rigs stand a moment longer without their mesh.
+				if (TeleportGate && TeleportGate->HidesWorldLeft()) { EndSocketAttachments(*Component); }
 				ClearRuntimeBindingReferences(*Component, Binding.Mesh.Get(), Binding.Sequence.Get());
 			}
 		}

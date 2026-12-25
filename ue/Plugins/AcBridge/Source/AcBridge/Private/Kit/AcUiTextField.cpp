@@ -8,14 +8,17 @@
 #include "Kit/AcUiKitStyle.h"
 #include "Kit/SAcUiSkinPaint.h"
 
+#include "Engine/Texture2D.h"
 #include "Input/Events.h"
 #include "Internationalization/Culture.h"
 #include "Internationalization/FastDecimalFormat.h"
 #include "Internationalization/Internationalization.h"
 #include "Input/Reply.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/SNullWidget.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -66,6 +69,19 @@ void UAcUiTextField::SetPlaceholder(const FText& InPlaceholder)
 	{
 		PlaceholderBlock->SetText(Placeholder);
 	}
+}
+
+void UAcUiTextField::SetLeadingGlyph(UTexture2D& Glyph, float Size)
+{
+	LeadingGlyph = &Glyph;
+	LeadingGlyphSize = Size;
+	LeadingGlyphBrush.SetResourceObject(&Glyph);
+	ApplyTheme();
+}
+
+float UAcUiTextField::GetLeadingGlyphRoom() const
+{
+	return LeadingGlyph ? static_cast<float>(LeadingGlyphBrush.ImageSize.X) + GetWidgetStyle().Padding.Left : 0.0f;
 }
 
 bool UAcUiTextField::IsPlaceholderShown() const
@@ -151,7 +167,24 @@ TSharedRef<SWidget> UAcUiTextField::RebuildWidget()
 		EnsureClearButton();
 		const TWeakObjectPtr<UAcUiTextField> WeakThis(this);
 		const TSharedRef<SWidget> BoxContent = MyEditableTextBlock->GetContent();
+		TSharedRef<SWidget> Glyph = SNullWidget::NullWidget;
+		if (LeadingGlyph)
+		{
+			Glyph = SNew(SImage).Image(&LeadingGlyphBrush).Visibility(EVisibility::HitTestInvisible);
+		}
 		TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(TAttribute<FMargin>::CreateLambda([WeakThis]()
+			{
+				// The text's own inset before the glyph; the text brings the same again after it.
+				const UAcUiTextField* Field = WeakThis.Get();
+				return FMargin(Field && Field->LeadingGlyph ? Field->GetWidgetStyle().Padding.Left : 0.0f, 0.0f, 0.0f, 0.0f);
+			}))
+			[
+				Glyph
+			]
 			+ SHorizontalBox::Slot()
 			.FillWidth(1.0f)
 			[
@@ -234,7 +267,8 @@ TSharedRef<SWidget> UAcUiTextField::RebuildWidget()
 			{
 				// The text's own inset, so the placeholder sits where typed text starts.
 				const UAcUiTextField* Field = WeakThis.Get();
-				return Field != nullptr ? Field->GetWidgetStyle().Padding : FMargin(0.0f);
+				return Field != nullptr ? Field->GetWidgetStyle().Padding + FMargin(Field->GetLeadingGlyphRoom(), 0.0f, 0.0f, 0.0f)
+					: FMargin(0.0f);
 			}))
 			[
 				SAssignNew(PlaceholderBlock, STextBlock)
@@ -364,6 +398,8 @@ void UAcUiTextField::ApplyTheme()
 	// the box would read again on its next font sync (a crash on a live contrast toggle). Point it
 	// back at the widget's own copy, as AcTextStyle does for the shell's text boxes.
 	SetWidgetStyle(GetWidgetStyle());
+	LeadingGlyphBrush.SetImageSize(FVector2f(LeadingGlyphSize * AcUiPresentation::GetTextScale()));
+	LeadingGlyphBrush.TintColor = FSlateColor(Paint.Text);
 	if (PlaceholderBlock.IsValid())
 	{
 		PlaceholderBlock->SetFont(Font);

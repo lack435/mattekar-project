@@ -2,9 +2,14 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AcGroundWindow.h"
 #include "AcWinterRoofSnow.h"
+#include "Components/SceneComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
 #include "Materials/Material.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 #include "ProceduralMeshComponent.h"
 
 // ADR 0062 / #7940: winter's lying snow slab, built on a gable roof over a floor, with a chimney on the south
@@ -635,6 +640,264 @@ bool FAcWinterRoofFinishTest::RunTest(const FString&)
 	TestFalse(TEXT("a cut-out leaf card stays bare"), Holds(MSM_TwoSidedFoliage, BLEND_Masked, false));
 	TestTrue(TEXT("a plain roof holds snow"), Holds(MSM_DefaultLit, BLEND_Opaque, false));
 	TestFalse(TEXT("a transparent effect stays bare"), Holds(MSM_DefaultLit, BLEND_Translucent, false));
+	return true;
+}
+
+// #9550: a town built beside another shared one triangle budget with it, so which roofs wore snow depended on the order
+// they finished in.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcWinterRoofSceneBudgetTest, "Mattekar.Seasons.WinterRoofSnow.SceneBudget",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcWinterRoofSceneBudgetTest::RunTest(const FString&)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	ON_SCOPE_EXIT
+	{
+		AcGroundWindow::ClearScene();
+		World->DestroyWorld(false);
+	};
+	UAcWinterRoofSnow* Snow = NewObject<UAcWinterRoofSnow>();
+	using EState = UAcWinterRoofSnow::EState;
+	const auto AddRoof = [World, Snow](uint32 Key, double X, int32 Triangles)
+	{
+		AActor* Actor = World->SpawnActor<AActor>();
+		USceneComponent* Root = NewObject<USceneComponent>(Actor);
+		Actor->SetRootComponent(Root);
+		Root->SetWorldLocation(FVector(X, 0.0, 0.0));
+		UAcWinterRoofSnow::FPlacement& Placement = Snow->Placements.Add(Key);
+		Placement.Actor = Actor;
+		Placement.State = EState::Built;
+		Placement.Triangles = Triangles;
+		Snow->ResidentTriangles += Triangles;
+		++Snow->ResidentSlabs;
+	};
+	// Two roofs around the first viewer, one around a second, 1 km away.
+	AddRoof(1, 1000.0, 400);
+	AddRoof(2, 3000.0, 500);
+	AddRoof(3, 101000.0, 900);
+	const FVector Other(100000.0, 0.0, 0.0);
+	const auto GetState = [Snow](uint32 Key) { return Snow->Placements.FindChecked(Key).State; };
+
+	Snow->MeasureViews(FVector::ZeroVector, MakeArrayView(&Other, 1));
+	TestEqual(TEXT("each viewer counts the roofs around it"), Snow->GetViewUse(0).Triangles, 900);
+	TestEqual(TEXT("and no others"), Snow->GetViewUse(1).Triangles, 900);
+
+	UAcWinterRoofSnow::FPlacement Near;
+	Near.DistanceSquared = FMath::Square(500.0);
+	TestTrue(TEXT("a roof that fits its viewer's budget goes up"), Snow->MakeRoom(Near, 100, 1000));
+	TestFalse(TEXT("in play one that does not fit waits while the others stand near the player"), Snow->MakeRoom(Near, 300, 1000));
+	TestTrue(TEXT("and nothing gives way to it"), GetState(1) == EState::Built && GetState(2) == EState::Built);
+
+	Snow->bUnseen = true;
+	const AcGroundWindow::FScenePlace Place{0xDA55};
+	AcGroundWindow::SetScene(1, MakeArrayView(&Place, 1));
+	UAcWinterRoofSnow::FPlacement Far;
+	Far.DistanceSquared = FMath::Square(5000.0);
+	TestFalse(TEXT("a scene's farthest roof takes no nearer one's place"), Snow->MakeRoom(Far, 300, 1000));
+	TestTrue(TEXT("its nearest does"), Snow->MakeRoom(Near, 300, 1000));
+	TestTrue(TEXT("from the farthest around the same viewer alone"),
+		GetState(1) == EState::Built && GetState(2) != EState::Built && GetState(3) == EState::Built);
+	TestEqual(TEXT("and the totals follow"), Snow->ResidentTriangles, 1300);
+
+	// Two at the same distance: where they stand decides, not which of them was built first.
+	UAcWinterRoofSnow::FPlacement West = Near;
+	UAcWinterRoofSnow::FPlacement East = Near;
+	West.Location = FVector(-500.0, 0.0, 0.0);
+	East.Location = FVector(500.0, 0.0, 0.0);
+	TestTrue(TEXT("of two equally far one comes first"), West.ComesBefore(East) && !East.ComesBefore(West));
+
+	// A full budget, all of it farther away than a roof still bare.
+	Snow->bMaterialResolved = true;
+	Snow->Material = UMaterial::GetDefaultMaterial(MD_Surface);
+	AddRoof(4, 3000.0, 300000);
+	AddRoof(5, 500.0, 0);
+	--Snow->ResidentSlabs;
+	Snow->Placements.FindChecked(5).State = EState::Settling;
+	for (TPair<uint32, UAcWinterRoofSnow::FPlacement>& Pair : Snow->Placements) { Pair.Value.RangeCm = 1.0e6f; }
+	AcGroundWindow::ClearScene();
+	Snow->Tick(1.0f, 10.0, FVector::ZeroVector, UAcWinterRoofSnow::FInteriorExclusion(), MakeArrayView(&Other, 1));
+	TestTrue(TEXT("in play it waits for room while that stands near"), GetState(5) == EState::Settling);
+	AcGroundWindow::SetScene(1, MakeArrayView(&Place, 1));
+	Snow->Tick(1.0f, 11.0, FVector::ZeroVector, UAcWinterRoofSnow::FInteriorExclusion(), MakeArrayView(&Other, 1));
+	TestTrue(TEXT("in a scene its turn comes all the same"), GetState(5) != EState::Settling);
+	return true;
+}
+
+// #9561: whichever roofs finished first kept their snow, so a lamp beside the player could stay bare.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcWinterRoofNearerWinsTest, "Mattekar.Seasons.WinterRoofSnow.NearerWins",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcWinterRoofNearerWinsTest::RunTest(const FString&)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+	UAcWinterRoofSnow* Snow = NewObject<UAcWinterRoofSnow>();
+	using EState = UAcWinterRoofSnow::EState;
+	// Too busy to build one: the test says when a slab is ready.
+	Snow->InFlight = 2;
+	// Metres along a street, every roof with a slab of 100 triangles.
+	const auto AddRoof = [World, Snow](uint32 Key, double Metres, EState State)
+	{
+		AActor* Actor = World->SpawnActor<AActor>();
+		USceneComponent* Root = NewObject<USceneComponent>(Actor);
+		Actor->SetRootComponent(Root);
+		Root->SetWorldLocation(FVector(Metres * 100.0, 0.0, 0.0));
+		UAcWinterRoofSnow::FPlacement& Placement = Snow->Placements.Add(Key);
+		Placement.Actor = Actor;
+		Placement.RangeCm = 13000.0f;
+		Placement.State = State;
+		Placement.Triangles = 100;
+		if (State == EState::Built)
+		{
+			Snow->ResidentTriangles += Placement.Triangles;
+			++Snow->ResidentSlabs;
+		}
+	};
+	// The player walks to Metres. Does the roof get its slab, with a budget for two?
+	const auto Claims = [Snow](uint32 Key, double Metres)
+	{
+		Snow->MeasureViews(FVector(Metres * 100.0, 0.0, 0.0), {});
+		return Snow->MakeRoom(Snow->Placements.FindChecked(Key), 100, 200);
+	};
+	const auto GetState = [Snow](uint32 Key) { return Snow->Placements.FindChecked(Key).State; };
+	const auto Attach = [Snow](uint32 Key)
+	{
+		Snow->Placements.FindChecked(Key).State = EState::Built;
+		Snow->ResidentTriangles += 100;
+		++Snow->ResidentSlabs;
+	};
+
+	AddRoof(1, 60.0, EState::Built);
+	AddRoof(2, 90.0, EState::Built);
+	AddRoof(3, 10.0, EState::Settling);
+	TestTrue(TEXT("a lamp beside the player gets its slab"), Claims(3, 0.0));
+	TestTrue(TEXT("from the farthest roof alone"), GetState(1) == EState::Built && GetState(2) == EState::Leaving);
+	TestEqual(TEXT("which no longer counts against the budget"), Snow->ResidentTriangles, 100);
+	Attach(3);
+
+	// In the player's sight it fades over several ticks, and only then is bare.
+	Snow->Tick(1.0f, 100.0, FVector::ZeroVector);
+	Snow->Tick(1.0f, 100.1, FVector::ZeroVector);
+	const float Fade = Snow->Placements.FindChecked(2).Fade;
+	TestTrue(TEXT("it fades rather than going at once"), GetState(2) == EState::Leaving && Fade > 0.5f && Fade < 1.0f);
+	for (int32 Index = 2; Index < 25; ++Index) { Snow->Tick(1.0f, 100.0 + Index * 0.1, FVector::ZeroVector); }
+	TestTrue(TEXT("then it waits for room"), GetState(2) == EState::Settling);
+	TestEqual(TEXT("and is taken off the totals once"), Snow->ResidentTriangles, 200);
+
+	// The margin: roof 1 at 60 m, roof 4 at 160 m along the street, the player between them.
+	Snow->Placements.Remove(2);
+	AddRoof(4, 160.0, EState::Settling);
+	Snow->Placements.FindChecked(3).Location = FVector::ZeroVector;
+	Snow->Placements.FindChecked(3).Actor->SetActorLocation(FVector(11000.0, 0.0, 0.0));
+	TestFalse(TEXT("a little nearer is not enough"), Claims(4, 115.0));
+	TestTrue(TEXT("15 m nearer is"), Claims(4, 118.0));
+	TestTrue(TEXT("and the farther one gives way"), GetState(1) == EState::Leaving && GetState(3) == EState::Built);
+	Attach(4);
+	Snow->DropSlab(1, Snow->Placements.FindChecked(1));
+	TestFalse(TEXT("walking back past the middle does not swap them again"), Claims(1, 105.0));
+	TestTrue(TEXT("walking well past it does"), Claims(1, 102.0));
+
+	// Behind a portal nobody sees it, so distance alone decides, and at once.
+	Attach(1);
+	Snow->DropSlab(4, Snow->Placements.FindChecked(4));
+	Snow->bUnseen = true;
+	TestTrue(TEXT("behind a portal the nearer one always wins"), Claims(4, 111.0));
+	TestTrue(TEXT("at once"), GetState(1) == EState::Settling);
+	return true;
+}
+
+// The slab's upper skin at (X, Y), or a very low height where it has none.
+static double RoofSnowSkinZ(const FProcMeshSection& Section, double X, double Y)
+{
+	double Best = -MAX_flt;
+	for (int32 Index = 0; Index + 2 < Section.ProcIndexBuffer.Num(); Index += 3)
+	{
+		const FVector& A = Section.ProcVertexBuffer[Section.ProcIndexBuffer[Index]].Position;
+		const FVector& B = Section.ProcVertexBuffer[Section.ProcIndexBuffer[Index + 1]].Position;
+		const FVector& C = Section.ProcVertexBuffer[Section.ProcIndexBuffer[Index + 2]].Position;
+		const double Area = (B.X - A.X) * (C.Y - A.Y) - (C.X - A.X) * (B.Y - A.Y);
+		if (FMath::Abs(Area) < 1.0e-3) { continue; }
+		const double U = ((X - A.X) * (C.Y - A.Y) - (C.X - A.X) * (Y - A.Y)) / Area;
+		const double V = ((B.X - A.X) * (Y - A.Y) - (X - A.X) * (B.Y - A.Y)) / Area;
+		if (U >= 0.0 && V >= 0.0 && U + V <= 1.0) { Best = FMath::Max(Best, A.Z + U * (B.Z - A.Z) + V * (C.Z - A.Z)); }
+	}
+	return Best;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcWinterRoofFarMeshTest, "Mattekar.Seasons.WinterRoofSnow.FarMesh",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcWinterRoofFarMeshTest::RunTest(const FString&)
+{
+	AcWinterRoofSnowMesh::FSettings Fine;
+	AcWinterRoofSnowMesh::FSettings Far;
+	Far.Coarseness = 2;
+	FProcMeshSection Section;
+	AcWinterRoofSnowMesh::FStats FineStats;
+	AcWinterRoofSnowMesh::FStats FarStats;
+	// The ridge falls anywhere between the coarse grid's nodes.
+	for (const float Ridge : {0.0f, 9.0f, 17.0f, 26.0f})
+	{
+		TArray<AcWinterRoofSnowMesh::FTriangle> Gable;
+		AddRoofSnowQuad(Gable, {-600, -400, 300}, {600, -400, 300}, {600, Ridge, 700}, {-600, Ridge, 700});
+		AddRoofSnowQuad(Gable, {-600, Ridge, 700}, {600, Ridge, 700}, {600, 400, 300}, {-600, 400, 300});
+		AcWinterRoofSnowMesh::Build(Gable, Fine, Section, &FineStats);
+		AcWinterRoofSnowMesh::Build(Gable, Far, Section, &FarStats);
+		TestTrue(FString::Printf(TEXT("the far mesh costs under half: %d of %d"), FarStats.Triangles, FineStats.Triangles),
+			FarStats.Triangles > 0 && 2 * FarStats.Triangles < FineStats.Triangles);
+		double Lowest = MAX_flt;
+		for (double X = -500.0; X <= 500.0; X += 23.0) { Lowest = FMath::Min(Lowest, RoofSnowSkinZ(Section, X, Ridge) - 700.0); }
+		TestTrue(FString::Printf(TEXT("and the ridge at %.0f stays under it: %.1f cm"), Ridge, Lowest), Lowest > 0.0);
+	}
+	// A narrow beam at a slant to the grid.
+	TArray<AcWinterRoofSnowMesh::FTriangle> Beam;
+	const FVector3f Along = FVector3f(400.0f, 230.0f, 0.0f);
+	const FVector3f Side = FVector3f(-Along.Y, Along.X, 0.0f).GetSafeNormal() * 20.0f;
+	const FVector3f Start(0.0f, 0.0f, 300.0f);
+	AddRoofSnowQuad(Beam, Start - Side, Start + Along - Side, Start + Along + Side, Start + Side);
+	const auto CountCovered = [&]()
+	{
+		int32 Covered = 0;
+		for (int32 Index = 1; Index < 20; ++Index)
+		{
+			const FVector3f At = Start + Along * (Index / 20.0f);
+			Covered += RoofSnowSkinZ(Section, At.X, At.Y) > 300.0 ? 1 : 0;
+		}
+		return Covered;
+	};
+	AcWinterRoofSnowMesh::Build(Beam, Fine, Section);
+	TestEqual(TEXT("a beam is covered up close"), CountCovered(), 19);
+	AcWinterRoofSnowMesh::Build(Beam, Far, Section);
+	TestEqual(TEXT("and from afar"), CountCovered(), 19);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcWinterRoofDetailTest, "Mattekar.Seasons.WinterRoofSnow.Detail",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcWinterRoofDetailTest::RunTest(const FString&)
+{
+	UAcWinterRoofSnow* Snow = NewObject<UAcWinterRoofSnow>();
+	UAcWinterRoofSnow::FPlacement Roof;
+	Roof.State = UAcWinterRoofSnow::EState::Built;
+	Roof.FullTriangles = 4000;
+	Roof.FarTriangles = 1500;
+	Roof.Triangles = Roof.FarTriangles;
+	Snow->ResidentTriangles = Roof.Triangles;
+	Snow->ResidentSlabs = 1;
+	const auto DrawnAt = [Snow, &Roof](double Metres)
+	{
+		Roof.DistanceSquared = FMath::Square(Metres * 100.0);
+		Snow->UpdateDetail(Roof, 5000);
+		return Roof.Triangles;
+	};
+	TestEqual(TEXT("far off it draws the coarse mesh"), DrawnAt(80.0), 1500);
+	TestEqual(TEXT("still so just inside the outer limit"), DrawnAt(55.0), 1500);
+	TestEqual(TEXT("and the fine one near the player"), DrawnAt(49.0), 4000);
+	TestEqual(TEXT("which the budget counts"), Snow->ResidentTriangles, 4000);
+	TestEqual(TEXT("it does not flicker at the limit"), DrawnAt(55.0), 4000);
+	TestEqual(TEXT("and is coarse again well past it"), DrawnAt(61.0), 1500);
+	TestEqual(TEXT("which frees the budget"), Snow->ResidentTriangles, 1500);
 	return true;
 }
 

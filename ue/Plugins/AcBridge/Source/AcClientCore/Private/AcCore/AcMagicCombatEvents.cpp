@@ -56,9 +56,26 @@ namespace AcCore
 		case EMagicCombatEventType::DefenderNotification:
 			return ReadHit(Reader, OutEvent.Type == EMagicCombatEventType::DefenderNotification,
 				OutEvent.Payload.emplace<FCombatHit>());
+		case EMagicCombatEventType::PlayerDeath:
+		{
+			if (!ReadPackedText(Reader, OutEvent.Payload.emplace<std::string>()))
+			{
+				return false;
+			}
+			uint32_t VictimId = 0;
+			if (Reader.ReadU32(VictimId))
+			{
+				OutEvent.VictimId = VictimId;
+				uint32_t KillerId = 0;
+				if (Reader.ReadU32(KillerId))
+				{
+					OutEvent.KillerId = KillerId;
+				}
+			}
+			return true;
+		}
 		case EMagicCombatEventType::EvasionAttackerNotification:
 		case EMagicCombatEventType::EvasionDefenderNotification:
-		case EMagicCombatEventType::PlayerDeath:
 		case EMagicCombatEventType::VictimNotification:
 		case EMagicCombatEventType::KillerNotification:
 			return ReadPackedText(Reader, OutEvent.Payload.emplace<std::string>());

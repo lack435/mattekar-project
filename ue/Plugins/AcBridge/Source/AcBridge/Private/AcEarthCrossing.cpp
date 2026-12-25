@@ -5,6 +5,7 @@
 #include "AcEarthTunnel.h"
 #include "AcFurnishedChamberDoorComponent.h"
 #include "AcHoltburgPresentationComponent.h"
+#include "AcPrimitiveDataSlots.h"
 #include "AcTownDecorationAssets.h"
 #include "AcWorldStreamerTypes.h"
 #include "Components/StaticMeshComponent.h"
@@ -241,8 +242,8 @@ bool AcEarthCrossing::Attach(UStaticMeshComponent& Shell, const FAcEnvCell& Cell
 		// Run the fissure from the approach across the pool, clear of
 		// the specular highlight seen at the entrance. Negative strike
 		// seed selects hot rock. The existing marker supplies all the light.
-		Body->SetCustomPrimitiveDataVector4(8, FVector4(-90., 0., 375., 0.));
-		Body->SetCustomPrimitiveDataVector3(12, FVector(.72, -.13, -1.6));
+		Body->SetCustomPrimitiveDataVector4(AcPrimitiveDataSlots::MineralVault, FVector4(-90., 0., 375., 0.));
+		Body->SetCustomPrimitiveDataVector3(AcPrimitiveDataSlots::MineralVault + AcPrimitiveDataSlots::MineralStrikeOffset, FVector(.72, -.13, -1.6));
 	}
 	if (Boundary)
 	{

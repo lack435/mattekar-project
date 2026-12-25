@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AcBackgroundSave.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
@@ -76,7 +77,13 @@ public:
 	const FString& GetPath() const { return StorePath; }
 	/** Loads the player's file for the current account scope; the store starts empty when there is none. */
 	void Load(uint32 PlayerIid, FString& OutDiagnostic);
-	bool Save(FString& OutDiagnostic) const;
+	/** Writes the file and its recovery copy, after waiting for a write still running. */
+	bool Save(FString& OutDiagnostic);
+	/** Starts the same write on a worker; nothing while one is pending. Its result comes from TakeBackgroundSave. */
+	void SaveInBackground();
+	bool IsSavePending() const { return BackgroundSave.IsPending(); }
+	/** The worker's result, once: unset while it runs (bWait waits for it) and when none was started. */
+	TOptional<FAcBackgroundSave::FResult> TakeBackgroundSave(bool bWait) { return BackgroundSave.Take(bWait); }
 	void Reset();
 
 	/**
@@ -129,6 +136,7 @@ public:
 private:
 	friend struct FAcDungeonExplorationTestAccess;
 
+	FAcBackgroundSave BackgroundSave;
 	FString StorePath;
 	uint32 PlayerIid = 0;
 	bool bWritable = false;

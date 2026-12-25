@@ -35,6 +35,15 @@ enum class EAcLobbyPage : uint8
 	Count,
 };
 
+/** What Play's button does over a scene (#9476): it leads a first launch to a server, an account and its password. */
+enum class EAcLobbyPlayStep : uint8
+{
+	Play,
+	FindServer,
+	AddAccount,
+	SetPassword,
+};
+
 /**
  * ADR 0054: the built-in server lobby, a full-screen shell like character select (UAcPreWorldScreen) on the
  * kit (ADR 0046): Play (a saved server, an account, Play), Browse servers (the community directory), My
@@ -53,6 +62,12 @@ public:
 
 	EAcLobbyPage GetPage() const { return Page; }
 	void ShowPage(EAcLobbyPage InPage);
+	/**
+	 * Character select is up under it, over the same scene: gives up the keyboard and pointer and its domain, fades out
+	 * and removes itself. False, with nothing done, where it is not laid out over a scene.
+	 */
+	bool LeaveOverScene();
+	static EAcLobbyPlayStep FindPlayStep(int32 ServerCount, int32 AccountCount, bool bHasPassword);
 	/** Tooling: select a page as a click on its tab does (through the tab strip). */
 	void ClickPageTab(EAcLobbyPage InPage);
 	/** The Play page's choice (tests and tooling). */
@@ -71,10 +86,20 @@ protected:
 	virtual FReply NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 
 private:
+	friend class FAcLobbyPadShell;
 	friend class FAcLobbyScreenLayoutTest;
 	friend class FAcLobbyScreenBrowseOrderTest;
 	friend class FAcLobbyScreenRulesTest;
+	friend struct FAcLobbySceneTestAccess;
+	friend class FAcShellPadLobbyTest;
 	friend class FAcUiKitSkinRemainingScrollBoxesTest;
+
+	/** Gamepad play (#9506): the pad's layer asks this shell through PadShell, and its keys come here before the keyboard's. */
+	void StartPad();
+	void StopPad();
+	void FocusPadPage();
+	bool HandlePadKey(const FKeyEvent& KeyEvent);
+	TSharedPtr<class IAcGamepadShell> PadShell;
 
 	void BuildLayout();
 	UVerticalBox* BuildFrame();
@@ -102,6 +127,20 @@ private:
 	void BuildServersPage();
 	void BuildAccountsPage();
 	void BuildFooter(UVerticalBox& Root);
+	/** With ac.CharacterScreens on: moves the controls onto Stage, over the last character's place (#9476). */
+	void DressForScene();
+	void DressPlayForScene();
+	void TickScene(const FVector2D& ViewSize, float DeltaSeconds);
+	/** The pages' inner panels, flat on Stage's one panel; again after a presentation change. */
+	void PaintStagePanels();
+	/** Play's parts as Stage says them, over what RefreshPlay set. */
+	void PresentStagePlay(bool bLoginShown);
+	void PresentStageServer();
+	EAcLobbyPlayStep GetPlayStep() const;
+	/** Goes where the button's step leads; false when that is to play. */
+	bool TakePlayStep();
+	/** Back to Play once a first launch's step, Before, is done. */
+	void FinishPlayStep(EAcLobbyPlayStep Before);
 
 	void Refresh();
 	void RefreshPlay();
@@ -287,6 +326,17 @@ private:
 	bool bFocusPending = true;
 	bool bScrollBarsSkinned = false;
 	bool bStackPlayRows = false;
+	/** The scene layout's; null with the switch off. */
+	UPROPERTY(Transient) TObjectPtr<class UAcLobbyStage> Stage = nullptr;
+	/** How much of the plain dark stage still covers the scene, 1 all of it. */
+	float Ground = 1.0f;
+	/** How far a place has come up behind the title, 1 all of it. */
+	float PlaceShare = 0.0f;
+	float LookWait = 0.0f;
+	/** How long the last session has been closing: a moment's close is not worth a line that comes and goes. */
+	float EndingSeconds = 0.0f;
+	bool bPlayWasReady = false;
+	bool bLeavingOverScene = false;
 	bool bStackServersRows = false;
 	float AppliedPlayOptionsMaxHeight = -1.0f;
 };

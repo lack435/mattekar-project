@@ -1,5 +1,6 @@
 #include "AcHoldAssetPacer.h"
 
+#include "AcAheadAllowance.h"
 #include "AcHoldPacing.h"
 #include "Engine/StaticMesh.h"
 #include "HAL/IConsoleManager.h"
@@ -20,6 +21,8 @@ static constexpr float HeldEngineSliceMs = 0.05f;
 // However dear uploads are, a hold must end: this takes a big dungeon's 1.2 GB in at most 150 frames. It only
 // overrides the time budget above 3 ms a megabyte, several times the cost on the slowest machine measured.
 static constexpr double MinimumMegabytesPerFrame = 8.0;
+// The least of it in view of the player, where nobody waits for the load to end.
+static constexpr double MinimumInViewMegabytes = 1.0;
 // The first big batch of a hold can cost several times what the last one did (new GPU heaps), so the
 // allowance stays bounded however cheap uploads have measured.
 static constexpr double MaximumMegabytesPerFrame = 48.0;
@@ -138,8 +141,13 @@ FAcHoldAssetPacer::~FAcHoldAssetPacer()
 	ReturnLoadingSlice();
 }
 
-double FAcHoldAssetPacer::GetMegabytesPerFrame(double SecondsPerMegabyte, double BudgetScale)
+double FAcHoldAssetPacer::GetMegabytesPerFrame(double SecondsPerMegabyte, double BudgetScale, bool bInView)
 {
+	if (bInView)
+	{
+		return FMath::Clamp(InViewUploadSeconds / FMath::Max(SecondsPerMegabyte, UE_DOUBLE_SMALL_NUMBER),
+			MinimumInViewMegabytes, MinimumMegabytesPerFrame);
+	}
 	// A Frame Rate Limit leaves most of a frame idle: three quarters of its period may go to uploads.
 	const double Budget = FMath::Max(UploadBudgetSeconds, 0.75 * BudgetScale / AcHoldPacing::ReferenceFramesPerSecond);
 	return FMath::Clamp(Budget / FMath::Max(SecondsPerMegabyte, UE_DOUBLE_SMALL_NUMBER), MinimumMegabytesPerFrame,
@@ -213,7 +221,7 @@ void FAcHoldAssetPacer::BeginHold()
 	}
 }
 
-void FAcHoldAssetPacer::Tick(bool bHolding, double BudgetScale)
+void FAcHoldAssetPacer::Tick(bool bHolding, double BudgetScale, bool bInView)
 {
 	if (!bHolding)
 	{
@@ -232,9 +240,11 @@ void FAcHoldAssetPacer::Tick(bool bHolding, double BudgetScale)
 	{
 		return;
 	}
-	const double Deadline = FPlatformTime::Seconds() + AcHoldPacing::ScaleSeconds(EngineSliceMs / 1000.0, BudgetScale);
+	const FAcAheadAllowance::FSpend Spend;
+	const double Deadline = FPlatformTime::Seconds() +
+		FMath::Min(AcHoldPacing::ScaleSeconds(EngineSliceMs / 1000.0, BudgetScale), FAcAheadAllowance::GetSecondsLeft());
 	// What the engine's own sliver of loading finished has used some of this frame's allowance.
-	double MegabytesLeft = GetMegabytesPerFrame(SecondsPerMegabyte, BudgetScale) - MeshArrivals->TakeArrivedMegabytes();
+	double MegabytesLeft = GetMegabytesPerFrame(SecondsPerMegabyte, BudgetScale, bInView) - MeshArrivals->TakeArrivedMegabytes();
 	while (MegabytesLeft > 0.0 && FPlatformTime::Seconds() < Deadline)
 	{
 		TSharedRef<double, ESPMode::ThreadSafe> Start = MakeShared<double, ESPMode::ThreadSafe>(0.0);

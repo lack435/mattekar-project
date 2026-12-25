@@ -40,6 +40,18 @@ bool FAcFarTerrainMeshTest::RunTest(const FString&)
 	TestEqual(TEXT("off the world's grid nothing is drawn"),
 		DrawnBlocks(-1, 0, FBlockRect::Around(0, 0, 2), FBlockRect::Around(0, 0, 12)), 0ull);
 
+	{
+		// Behind character select: two places at once, their windows 6 blocks apart in one tile.
+		const FFarView Here{Window, Far};
+		const FFarView There{FBlockRect::Around(102, 97, 1), FBlockRect::Around(102, 97, 12)};
+		const auto Everywhere = [](uint32) { return true; };
+		TestEqual(TEXT("one place draws what the player's window does"), DrawnBlocks(12, 12, MakeArrayView(&Here, 1), Everywhere), Drawn);
+		const FFarView Both[] = {Here, There};
+		TestEqual(TEXT("a block in either window is left out"), DrawnBlocks(12, 12, Both, Everywhere),
+			Drawn & DrawnBlocks(12, 12, There.Window, There.Far));
+		TestEqual(TEXT("until it is realized"), DrawnBlocks(12, 12, Both, [](uint32) { return false; }), ~0ull);
+	}
+
 	FTileMesh Mesh;
 	BuildTile(12, 12, Drawn, Window, Sample, NoCover, Mesh);
 	// SamplesPerBlock^2 * 2 triangles per drawn block (32 triangles at SamplesPerBlock = 4). The window (98..102

@@ -73,6 +73,8 @@ namespace AcUiFocusPolicy
 	/** Widget is inside the System Menu / Settings shell (a UAcSettingsWidget). */
 	bool IsInsideShellWidget(TSharedPtr<SWidget> Widget);
 	bool IsInsideBindingCapture(TSharedPtr<SWidget> Widget);
+	/** Keyboard focus is in Owner's game viewport or nowhere, never in an editor window beside it. */
+	bool IsFocusInGameOrNowhere(const UMattekarSettingsSubsystem& Owner);
 
 	/**
 	 * ADR 0046 P1 tooling: where keyboard focus sits for one game instance (its viewport,

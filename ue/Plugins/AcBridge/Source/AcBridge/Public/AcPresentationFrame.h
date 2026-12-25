@@ -186,6 +186,14 @@ struct FAcFrameContextV2
 	 */
 	double LocalPlayerSmoothingDelaySeconds = 0.0;
 	bool bInWorld = false;
+	/** The stand-in frame of the scene behind character select (#9476), not a session's. */
+	bool bCharacterScene = false;
+	/** Of a character scene: it only streams what may be shown later, so it takes the small budget of play. */
+	bool bStreamsAhead = false;
+	/** Of a character scene that streams ahead: the player is at the controls, which come first, so nothing is built. */
+	bool bStreamRests = false;
+	/** It builds under a loading screen: in larger slices, as nothing moves that they could disturb. */
+	bool bStreamsCovered = false;
 	FAcPresentationFrameProviderHandleV1 PresentationProvider;
 
 	const FAcCoherentPresentationFrameV1& PresentationFrame() const

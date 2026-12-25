@@ -3,6 +3,7 @@
 #include "AcMusicTestBank.h"
 #include "AcMusicRenderer.h"
 #include "AcMusicWorldState.h"
+#include "Async/ParallelFor.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/AutomationTest.h"
 
@@ -51,8 +52,21 @@ bool FAcMusicShippedCoverageTest::RunTest(const FString&)
 	constexpr int32 HoldSteps = 24;
 	constexpr int32 CueSteps = 2 * PassSteps * Creatures;
 	const int32 Steps = CueSteps + 2 * HoldSteps * ServantFamilies.Num();
-	for (int32 Arrangement = 0; Arrangement < Biomes + Regions + Interiors + NamedRegions; ++Arrangement)
+	constexpr int32 Arrangements = Biomes + Regions + Interiors + NamedRegions;
+	struct FHeard
 	{
+		double Energy = 0.0;
+		uint64 MissingSamples = 0;
+		bool bOnlySamples = true;
+		bool bFinite = true;
+		bool bCreature = false;
+		bool bPlayer = false;
+		bool bDanger = false;
+	};
+	FHeard Results[Arrangements];
+	ParallelFor(Arrangements, [&](int32 Arrangement)
+	{
+		FHeard& Heard = Results[Arrangement];
 		FAcMusicParameters Parameters{};
 		Parameters.bActive = true;
 		Parameters.bSamplesOnly = true;
@@ -72,12 +86,6 @@ bool FAcMusicShippedCoverageTest::RunTest(const FString&)
 		}
 		FAcMusicRenderer Renderer(8000, Bank);
 		float Buffer[4000]{};
-		double Energy = 0.0;
-		bool bOnlySamples = true;
-		bool bFinite = true;
-		bool bHeardCreature = false;
-		bool bHeardPlayer = false;
-		bool bHeardDanger = false;
 		for (int32 Step = 0; Step < Steps; ++Step)
 		{
 			if (Step < CueSteps)
@@ -99,21 +107,26 @@ bool FAcMusicShippedCoverageTest::RunTest(const FString&)
 			Renderer.SetParameters(Parameters);
 			Renderer.Render(Buffer, 2000);
 			const FAcMusicDiagnostics State = Renderer.GetDiagnostics();
-			bOnlySamples &= State.ActiveVoices == State.SampleVoices;
-			bHeardCreature |= State.CreatureVoices > 0;
-			bHeardPlayer |= State.InstrumentVoices > 0;
-			bHeardDanger |= State.DangerVoices > 0;
+			Heard.bOnlySamples &= State.ActiveVoices == State.SampleVoices;
+			Heard.bCreature |= State.CreatureVoices > 0;
+			Heard.bPlayer |= State.InstrumentVoices > 0;
+			Heard.bDanger |= State.DangerVoices > 0;
 			for (const float Sample : Buffer)
 			{
-				Energy += Sample * Sample;
-				bFinite &= FMath::IsFinite(Sample) && FMath::Abs(Sample) < 1.0f;
+				Heard.Energy += Sample * Sample;
+				Heard.bFinite &= FMath::IsFinite(Sample) && FMath::Abs(Sample) < 1.0f;
 			}
 		}
+		Heard.MissingSamples = Renderer.GetDiagnostics().MissingSamples;
+	}, EParallelForFlags::Unbalanced);
+	for (int32 Arrangement = 0; Arrangement < Arrangements; ++Arrangement)
+	{
+		const FHeard& Heard = Results[Arrangement];
 		const FString Context = FString::Printf(TEXT("Arrangement %d"), Arrangement);
-		TestEqual(Context + TEXT(" has no uncovered sample requests"), Renderer.GetDiagnostics().MissingSamples, uint64(0));
-		TestTrue(Context + TEXT(" uses only recordings"), bOnlySamples);
-		TestTrue(Context + TEXT(" produces audible finite music"), bFinite && Energy > 1.0);
-		TestTrue(Context + TEXT(" includes creature, player and danger voices"), bHeardCreature && bHeardPlayer && bHeardDanger);
+		TestEqual(Context + TEXT(" has no uncovered sample requests"), Heard.MissingSamples, uint64(0));
+		TestTrue(Context + TEXT(" uses only recordings"), Heard.bOnlySamples);
+		TestTrue(Context + TEXT(" produces audible finite music"), Heard.bFinite && Heard.Energy > 1.0);
+		TestTrue(Context + TEXT(" includes creature, player and danger voices"), Heard.bCreature && Heard.bPlayer && Heard.bDanger);
 	}
 	return true;
 }

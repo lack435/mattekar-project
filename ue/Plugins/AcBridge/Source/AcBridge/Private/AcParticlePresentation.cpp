@@ -1,5 +1,7 @@
 #include "AcParticlePresentation.h"
 
+#include "AcCharacterSceneVeil.h"
+#include "AcPrimitiveDataSlots.h"
 #include "Engine/StaticMesh.h"
 #include "Util/AcParticleFacingMath.h"
 
@@ -37,7 +39,7 @@ UAcParticlePrimitive::UAcParticlePrimitive()
 	bDisallowNanite = true;
 	SetAbsolute(true, true, true);
 	SetVisibility(false);
-	SetCustomPrimitiveDataFloat(OpacityDataIndex, 0.0f);
+	SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::ParticleOpacity, 0.0f);
 }
 
 void UAcParticlePrimitive::SetVisual(const FAcParticleVisual& InVisual)
@@ -69,6 +71,10 @@ void UAcParticlePrimitive::Present(const FTransform& UnfacedWorld, const FVector
 	EAcParticleFacingMode FacingMode, const FVector* ViewerPosition, float Opacity,
 	const FVector* SharedViewerCenter)
 {
+	if (TranslucencySortPriority != UAcCharacterSceneVeil::FigureSortPriority)
+	{
+		Opacity *= UAcCharacterSceneVeil::GetPlaceShare();
+	}
 	if (!FMath::IsFinite(Opacity) || Opacity <= 0.0f || UnfacedWorld.ContainsNaN() || AcSortCenter.ContainsNaN())
 	{
 		HideParticle();
@@ -126,14 +132,14 @@ void UAcParticlePrimitive::Present(const FTransform& UnfacedWorld, const FVector
 		bHasPresentedPose = true;
 	}
 	// Both engine setters are change-detected: an unchanged opacity or visibility writes nothing.
-	SetCustomPrimitiveDataFloat(OpacityDataIndex, Opacity);
+	SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::ParticleOpacity, Opacity);
 	SetVisibility(Visual.Mesh != nullptr);
 }
 
 void UAcParticlePrimitive::HideParticle()
 {
 	SetVisibility(false);
-	SetCustomPrimitiveDataFloat(OpacityDataIndex, 0.0f);
+	SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::ParticleOpacity, 0.0f);
 	// A recycled primitive re-poses on its next Present whatever slot it comes back as.
 	bHasPresentedPose = false;
 }

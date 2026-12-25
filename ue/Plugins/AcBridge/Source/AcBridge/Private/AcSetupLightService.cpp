@@ -34,6 +34,7 @@
 #include "HAL/IConsoleManager.h"
 
 #include "Engine/World.h"
+#include "UObject/ObjectKey.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/MeshComponent.h"
 #include "Components/PointLightComponent.h"
@@ -42,6 +43,7 @@
 #include "Components/LocalLightComponent.h"
 
 #include "AcBridgeLog.h"
+#include "AcPrimitiveDataSlots.h"
 
 using AcUtil::AcToUe;
 
@@ -430,6 +432,8 @@ static const FName AcOutdoorPlacementTag(TEXT("MattekarOutdoorPlacement"));
 // Marks every placed object's actor, indoors or out (a static or a mirrored server object), as opposed to
 // an env cell's own room geometry (#4596).
 static const FName AcPlacementTag(TEXT("MattekarPlacement"));
+// Counts every change to either tag on any actor, so a light reads its owner's tags once per change (#9386).
+static uint32 AcPlacementRevision = 1;
 
 bool UAcSetupLightService::IsOutdoorPlacement(const AActor& Actor)
 {
@@ -438,6 +442,7 @@ bool UAcSetupLightService::IsOutdoorPlacement(const AActor& Actor)
 
 void UAcSetupLightService::SetOutdoorPlacement(AActor& Actor, bool bOutdoor)
 {
+	++AcPlacementRevision;
 	if (bOutdoor)
 	{
 		Actor.Tags.AddUnique(AcOutdoorPlacementTag);
@@ -456,8 +461,6 @@ bool UAcSetupLightService::IsPlacement(const AActor& Actor)
 
 // Defined next to AttachSetupLights; also used by the SetLightHook toggle path above it.
 static void AcApplyFixtureHousingTreatment(AActor* Actor, bool bActive, float LitFraction);
-
-static constexpr int32 AcFixtureEmissiveBoostCpdIndex = 0;
 
 // Reversible: bActive true applies the treatment at the CURRENT cvar values, false restores
 // the authored state (cast shadows on, fixture boost 0 -- the per-primitive default, since
@@ -535,10 +538,10 @@ static void AcApplyFixtureHousingTreatment(AActor* Actor, bool bActive, float Li
 		// the sentinel-triggered first UpdateSpawnedLights pass and inactive spawns -- never
 		// dirties render state (review rv-58080-3 f5).
 		const bool bCpdWritten = Mesh->GetCustomPrimitiveData().Data.IsValidIndex(
-			AcFixtureEmissiveBoostCpdIndex);
+			AcPrimitiveDataSlots::FixtureGlow);
 		if (EmissiveTarget > 0.0f || bCpdWritten)
 		{
-			Mesh->SetCustomPrimitiveDataFloat(AcFixtureEmissiveBoostCpdIndex, EmissiveTarget);
+			Mesh->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::FixtureGlow, EmissiveTarget);
 		}
 	}
 }
@@ -553,6 +556,7 @@ void UAcSetupLightService::AttachSetupLights(AActor* Actor, uint32 SetupId, bool
 		UAcAuthoredPropComponent::RestingMount(PlacementModelId);
 	// Every placement passes through here, lit or not: a fixture whose light is authored (a lamp
 	// retail gave none) still needs to know where it stands.
+	++AcPlacementRevision;
 	Actor->Tags.AddUnique(AcPlacementTag);
 	if (bOutdoor)
 	{
@@ -751,26 +755,43 @@ void UAcSetupLightService::DescribeCellLights(const TSet<uint32>& Cells, TMap<ui
 
 namespace
 {
-	// An owner's fires and authored replacements, the parts its lights' treatment reads.
+	// An owner's fires, authored replacements and world portal, the parts its lights' treatment reads.
 	struct FAcLightOwnerParts
 	{
 		TArray<const UAcFireComponent*, TInlineAllocator<4>> Fires;
 		TArray<const UAcAuthoredPropComponent*, TInlineAllocator<4>> Replacements;
+		bool bWorldPortal = false;
+	};
+	// Every service's owners, kept until one of those components is created or destroyed anywhere.
+	struct FAcLightOwnerPartsCache
+	{
+		TMap<TObjectKey<AActor>, FAcLightOwnerParts> Owners;
+		bool bStale = false;
 	};
 }
+static FAcLightOwnerPartsCache AcLightOwnerPartsCache;
 
-// Each owner's parts, gathered once per update: a building in a dense town owns hundreds of components
-// and many lights, and every light used to scan them up to seven times (#4568). Nothing in the update
-// adds or removes components, so the sets hold for it; the tests on them still read each component's
-// live state.
-static const FAcLightOwnerParts& AcGatherLightOwnerParts(TMap<const AActor*, FAcLightOwnerParts>& Known,
-	const AActor& Owner)
+void UAcSetupLightService::NoteOwnerPartsChanged()
 {
-	if (const FAcLightOwnerParts* Found = Known.Find(&Owner))
+	AcLightOwnerPartsCache.bStale = true;
+}
+
+// Each owner's parts, gathered once: a building in a dense town owns hundreds of components and many
+// lights, and every light used to scan them up to seven times (#4568), then once per update (#9386).
+// The sets hold until one of these components is created or destroyed; the tests on them still read
+// each component's live state.
+static const FAcLightOwnerParts& AcGatherLightOwnerParts(const AActor& Owner)
+{
+	if (AcLightOwnerPartsCache.bStale)
+	{
+		AcLightOwnerPartsCache.Owners.Reset();
+		AcLightOwnerPartsCache.bStale = false;
+	}
+	if (const FAcLightOwnerParts* Found = AcLightOwnerPartsCache.Owners.Find(&Owner))
 	{
 		return *Found;
 	}
-	FAcLightOwnerParts& Parts = Known.Add(&Owner);
+	FAcLightOwnerParts& Parts = AcLightOwnerPartsCache.Owners.Add(&Owner);
 	for (const UActorComponent* Component : Owner.GetComponents())
 	{
 		if (const UAcFireComponent* Fire = Cast<UAcFireComponent>(Component))
@@ -781,6 +802,10 @@ static const FAcLightOwnerParts& AcGatherLightOwnerParts(TMap<const AActor*, FAc
 		{
 			Parts.Replacements.Add(Replacement);
 		}
+		else if (Component && Component->IsA<UAcWorldPortalComponent>())
+		{
+			Parts.bWorldPortal = true;
+		}
 	}
 	return Parts;
 }
@@ -789,6 +814,18 @@ uint32 UAcSetupLightService::AllocateDerivePhase()
 {
 	static uint32 NextPhase = 0;
 	return NextPhase++;
+}
+
+bool UAcSetupLightService::FSpawnedLight::StandsOutdoors(const ULightComponent& OwnLight)
+{
+	if (PlacementRevision != AcPlacementRevision)
+	{
+		const AActor* Owner = OwnLight.GetOwner();
+		PlacementRevision = AcPlacementRevision;
+		bPlacement = Owner && IsPlacement(*Owner);
+		bOutdoorPlacement = bPlacement && IsOutdoorPlacement(*Owner);
+	}
+	return bPlacement ? bOutdoorPlacement : bOutdoor;
 }
 
 void UAcSetupLightService::UpdateSpawnedLights()
@@ -922,19 +959,21 @@ void UAcSetupLightService::UpdateSpawnedLights()
 	TSet<AActor*> FixtureOwnersDone;
 	// Whether a whole-room Olthoi remaster owns a cell's lighting now, once per cell per update.
 	TMap<uint32, bool> CellOwnsLighting;
-	TMap<const AActor*, FAcLightOwnerParts> OwnerParts;
+	// Whether the exterior schedule applies at all; without it every lamp is lit.
+	const bool bNightSchedule = AcExteriorLightSchedule::IsEnabled(EffectsRendition);
 	for (int32 i = SpawnedLights.Num() - 1; i >= 0; --i)
 	{
 		ULightComponent* Light = SpawnedLights[i].Light.Get();
 		if (Light == nullptr)
 		{
+			NoteOwnerPartsChanged(); // Its owner may have streamed out: do not keep that entry.
 			SpawnedLights.RemoveAtSwap(i);
 			continue;
 		}
 		FSpawnedLight& Entry = SpawnedLights[i];
 		// The exterior night schedule (#3010) moves with the night blend, so it is evaluated every
 		// tick; only lights whose lit fraction moved (a lamp inside its dusk fade) are rewritten.
-		const float ScheduleLit = Entry.bExteriorSchedule
+		const float ScheduleLit = Entry.bExteriorSchedule && bNightSchedule
 			? AcExteriorLightSchedule::CurrentLitFraction(Entry.DuskFraction, EffectsRendition) : 1.0f;
 		const bool bScheduleChanged = ScheduleLit != Entry.ScheduleLit;
 		const bool bScheduleToggled = (ScheduleLit > 0.0f) != (Entry.ScheduleLit > 0.0f);
@@ -967,11 +1006,7 @@ void UAcSetupLightService::UpdateSpawnedLights()
 		}
 		// A mirrored object that walks out of (or into) a building moves its owner's outdoor tag without
 		// reattaching its lights, so the placement tag, not the spawn-time flag, says which scale it takes.
-		{
-			const AActor* Owner = Light->GetOwner();
-			const bool bOutdoorNow = Owner && IsPlacement(*Owner) ? IsOutdoorPlacement(*Owner) : Entry.bOutdoor;
-			AcApplyRoomShadowResolutionScale(*Light, Entry.bLocal && !bOutdoorNow ? RoomShadowScale : 1.0f);
-		}
+		AcApplyRoomShadowResolutionScale(*Light, Entry.bLocal && !Entry.StandsOutdoors(*Light) ? RoomShadowScale : 1.0f);
 		// Between derivations only the flicker moves: everything below repeats the last derivation.
 		if (!bDeriveAll && Entry.bDerived && !Entry.bLiveLook && !bScheduleChanged &&
 			Light->IsVisible() == Entry.bLastVisible && (Entry.FlickerSlot + DeriveSlot) % DeriveStride != 0)
@@ -987,13 +1022,15 @@ void UAcSetupLightService::UpdateSpawnedLights()
 		bool bReplacementShown = false;
 		bool bOwnerBurning = false;
 		bool bOwnerOpenFireBurning = false;
+		bool bWorldPortalLight = false;
 		if (Owner)
 		{
-			const FAcLightOwnerParts& Parts = AcGatherLightOwnerParts(OwnerParts, *Owner);
+			const FAcLightOwnerParts& Parts = AcGatherLightOwnerParts(*Owner);
 			bReplacementShown = UAcAuthoredPropComponent::HasVisibleReplacement(
 				Parts.Replacements, Entry.ReplacementModelId(), Owner->GetActorLocation());
 			bOwnerBurning = UAcFireComponent::IsBurning(Parts.Fires);
 			bOwnerOpenFireBurning = UAcFireComponent::IsOpenFireBurning(Parts.Fires);
+			bWorldPortalLight = Parts.bWorldPortal;
 		}
 		const bool bPoint = Light->IsA<UPointLightComponent>();
 		const AcFixtureLight::FProfile* LampLight = bPoint ? AcFixtureLight::FindLamp(Entry.SetupId, bInDungeon,
@@ -1037,7 +1074,7 @@ void UAcSetupLightService::UpdateSpawnedLights()
 		// A world portal keeps its light as remastered: retail's room formula leaves the portal and
 		// its hall dull (#3873). Decided once the portal component is on the actor.
 		bool bLeftRetailShape = false;
-		if (Entry.bRetailShape && UAcWorldPortalComponent::IsPortalLight(*Light))
+		if (Entry.bRetailShape && bWorldPortalLight)
 		{
 			Entry.bRetailShape = false;
 			bLeftRetailShape = true;
@@ -1072,7 +1109,7 @@ void UAcSetupLightService::UpdateSpawnedLights()
 		// light organ and the mushroom's underlight.
 		Entry.bLiveLook = AcOlthoiAcid::IsBasinSetup(Entry.SetupId) || (bPoint && Entry.SetupId == 0x02000817) ||
 			(bPoint && Entry.SetupId == UAcGiantMushroomLightComponent::RetailMarkerSetupId) ||
-			UAcWorldPortalComponent::IsPortalLight(*Light);
+			bWorldPortalLight;
 		// A remastered owner claims the light: the lilac or acid basin restyling it, the fire kit or an authored lamp
 		// taking it, its owner drawn as a remastered replacement, or the giant mushroom it stands at.
 		const EDungeonTreatment Treatment = ResolveDungeonTreatment(Entry, Owner, bOrganStyle || bAcidStyle ||

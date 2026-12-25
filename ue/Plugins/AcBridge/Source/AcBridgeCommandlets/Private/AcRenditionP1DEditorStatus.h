@@ -70,17 +70,12 @@ namespace AcRenditionP1DEditorStatus
 	}
 
 	/**
-	 * How long one latent step of a P1D editor proof may wait: PIE starting or ending, or a
-	 * transition settling or committing. A frame count is no bound. Editor frames take from a few
-	 * milliseconds to tens of them, so 1800 frames lasted about 14 s late in a full suite. That is
-	 * shorter than a slow prepare the coordinator still finishes on its own clock (#4523). The
-	 * coordinator settles every transition within two transactions (a timed-out prepare retries
-	 * once). Each transaction is its prepare deadline plus an abort acknowledgement for each
-	 * fallback attempt. The margin covers PIE start and the commit frame.
+	 * When one latent step of a P1D editor proof counts as hung: PIE starting or ending, or a
+	 * transition settling or committing. Each proof holds the prepare deadline and waits for the
+	 * step itself, so this only bounds a step that never ends. A busy machine has slowed the
+	 * workers more than a hundredfold, past the 15 s a prepare gets (see also #4523).
 	 */
-	constexpr double LatentWaitSeconds = 2.0 * (FMattekarRenditionP1Limits::PrepareDeadlineSeconds +
-		FMattekarRenditionP1Limits::MaxFallbackAttempts *
-			FMattekarRenditionP1Limits::AbortAckDeadlineSeconds) + 15.0;
+	constexpr double LatentWaitSeconds = 300.0;
 
 	/** A wall-clock bound on one latent wait, started by its first poll after construction or Reset. */
 	struct FLatentWait

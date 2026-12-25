@@ -34,6 +34,7 @@ bool FAcNativeSessionWorker::DoesScriptPlaySound(uint32 ScriptId)
 	{
 		return *bAudible;
 	}
+	bool bPlaysSound = false;
 	TArray<uint32> Pending({ScriptId});
 	TSet<uint32> Visited;
 	while (!Pending.IsEmpty())
@@ -52,13 +53,12 @@ bool FAcNativeSessionWorker::DoesScriptPlaySound(uint32 ScriptId)
 			}
 			else
 			{
-				AudibleScriptRoots.Add(ScriptId, true);
-				return true;
+				bPlaysSound = true;
 			}
 		}
 	}
-	AudibleScriptRoots.Add(ScriptId, false);
-	return false;
+	AudibleScriptRoots.Add(ScriptId, bPlaysSound);
+	return bPlaysSound;
 }
 
 void FAcNativeSessionWorker::StartPlacedScriptSoundsLocked(uint32 ObjectId, double Now)

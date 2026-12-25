@@ -24,6 +24,8 @@ namespace AcGraphicsQualityCopy
 		FText Description;
 		/** The row's tooltip: what the tiers do, and what the group leaves alone. */
 		FText Tooltip;
+		/** Other words players use for it, for Settings' search. */
+		FText SearchWords;
 	};
 
 	TArray<FRow> Rows();

@@ -14,13 +14,14 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
 from tools.world_art import cloud_scenery_catalog as catalog
 from art_preview_session import Session,world
-from biome_motion_material import biome_motion_mf_state,world_art_pins
+from biome_motion_material import REST_SLOTS,biome_motion_mf_state,world_art_pins
 from material_graph_edit import quiet
 from preview_holtburg_tavern_patch import material
 
 ROOT = '/Game/_LocalArtAuditions/CloudVegetation'
 PREPARED = '_cloud_vegetation_prepared'
 STATE = '_cloud_vegetation_preview'
+BODY_BEND = 'Stem lean from passing bodies'
 WEATHER = '/Game/Mattekar/RuntimeContent/MPC_AcWeather.MPC_AcWeather'
 FOLIAGE = ('020003F7','02001292','020007A6',*catalog.MOSS_BLOOMS,*catalog.SPOTTED_FANS,
            *catalog.MARSH_RUSHES,*catalog.MARSH_PARASOLS,*catalog.MARSH_SNAGS,*catalog.FLOWER_STALKS,
@@ -48,8 +49,20 @@ def custom(candidate,description,code,bindings,kind=unreal.CustomMaterialOutputT
 def spring_turn_code(record):
     angle = record['max_angle_radians']
     force_scale = record.get('force_scale_cm',35.0)
+    # A strand hangs below its pivot, so the turn that leans a stem downwind would swing it upwind.
+    axis = 'D.y,-D.x' if record.get('hanging') else '-D.y,D.x'
     return ('float A=length(Force.xy); float2 D=Force.xy/max(A,0.0001); '
-        'return float4(-D.y,D.x,0,'+str(angle)+'*tanh(A/'+str(force_scale)+')*saturate(Mask));')
+        'return float4('+axis+',0,'+str(angle)+'*tanh(A/'+str(force_scale)+')*saturate(Mask));')
+
+
+def rooted_turn_code(record):
+    code = 'float3 R=Position-Pivot; float S=sin(Turn.w), C=cos(Turn.w); '
+    if record.get('contact_mode')!='stem':
+        return code+'return R*(C-1)+cross(Turn.xyz,R)*S+Turn.xyz*dot(Turn.xyz,R)*(1-C);'
+    # The mask turns a stem's top further than its middle, which draws a hard lean out longer. Pull it
+    # back to its own length; within the wind's own limit nothing changes.
+    return code+('float Keep=1.0/(1.0+0.5*max(Turn.w*Turn.w-'+format(record['max_angle_radians']**2,'.4f')+',0.0)); '
+        'return Keep*(R*C+cross(Turn.xyz,R)*S+Turn.xyz*dot(Turn.xyz,R)*(1-C))-R;')
 
 
 def pigment_tint_code(record):
@@ -65,9 +78,14 @@ def pigment_tint_code(record):
 
 
 def motion_parameters(record):
+    # The motion mask already shapes a stem's or strand's bend. Weighting its push by height above
+    # ground too counted a rush's height twice and stilled the low ends of a hanging strand. Like the
+    # wetland trees, these plants take the whole push. Bodies bend them in body_bend_turn: read per
+    # vertex here, a body's push would kink a stem taller than it.
+    whole = record.get('whole_push',False)
     return dict(Archetype=1,CalmBreeze=0,Rooted=1,
-        RootHeightCm=max(1,record['source_bounds_m'][1][2]*100),
-        MaximumOffsetCm=30,ContactResponse=-1 if record.get('contact_mode')=='ground' else 1,
+        RootHeightCm=1 if whole else max(1,record['source_bounds_m'][1][2]*100),
+        MaximumOffsetCm=30,ContactResponse=-1 if whole or record.get('contact_mode')=='ground' else 1,
         **world_art_pins('CloudLeaf'))
 
 
@@ -104,6 +122,69 @@ def ground_contact_turn(candidate,record,position,pivot_world,color,instance_wor
          ('Position',position,''),('Pivot',pivot_world,''),('Mask',color,'A'),
          ('Origin',endpoints[0],''),('Up',endpoints[1],'')],
         unreal.CustomMaterialOutputType.CMOT_FLOAT4)
+
+
+def body_bend_turn(candidate,record,wind_turn,position,pivot_world,color):
+    """Lean a whole stem or hanging strand from the bodies walking through it.
+
+    Reads the footprints that part the grass (MF_AcBiomeMotion's character presses) once at the
+    plant's root, as the flowering bushes do, so no stem kinks where a body's reach ends. The result
+    replaces the wind's turn: a held plant feels less wind, so the two never add past either limit.
+    """
+    editing = unreal.MaterialEditingLibrary
+    collection = unreal.load_asset(WEATHER)
+
+    def parameter(name):
+        node = editing.create_material_expression(candidate,unreal.MaterialExpressionCollectionParameter)
+        # Set with notification: the node resolves the parameter's id from these.
+        node.set_editor_property('collection',collection)
+        node.set_editor_property('parameter_name',name)
+        return node
+
+    limit = str(float(record['body_contact_max_angle_radians']))
+    if record['contact_mode']=='strand':
+        # The mask grows along a strand as t^1.42, which gives the strand's length at every vertex.
+        # Only a strand that hangs below a body's shoulders is touched; its end swings about a body's
+        # half width, whatever its length.
+        reach,axis = 40,'Lean.y,-Lean.x'
+        shape = ('float Strand=length(Position-Pivot)/max(pow(saturate(Mask),0.704),0.05);\n'
+                 'float Angle=min('+limit+',45.0/max(Strand,1.0))*saturate(Mask);\n')
+        gate = '(1.0-smoothstep(145.0,185.0,Pivot.z-Strand-(C).z))*step((C).z,Pivot.z)'
+    else:
+        # A clump about 60 cm across its root leans as one.
+        reach,axis = 60,'-Lean.y,Lean.x'
+        shape = 'float Angle='+limit+'*saturate(Mask);\n'
+        gate = '(1.0-smoothstep(100.0,160.0,abs(Pivot.z-(C).z)))'
+    code = 'const float Reach='+str(float(reach))+';\n'+'''
+float2 FromBounds=Pivot.xy-Bounds.xy;
+[branch] if (Bounds.w<=0.0 || dot(FromBounds,FromBounds)>(Bounds.z+Reach)*(Bounds.z+Reach)) return Wind;
+'''+shape+'''
+float2 Lean=float2(0.0,0.0); float Most=0.0;
+#define BODY_BEND(C,E) [branch] if ((E).z>0.0 && (E).w>0.0) { \\
+    float2 Rel=Pivot.xy-(C).xy; float Near=(E).x+(E).y+Reach; \\
+    [branch] if (dot(Rel,Rel)<Near*Near) { \\
+        float Cs=cos((C).w), Sn=sin((C).w); \\
+        float2 Box=float2(dot(Rel,float2(Cs,Sn)),dot(Rel,float2(-Sn,Cs))); \\
+        float2 Half=max((E).xy,1.0); float Gap=length(Box-clamp(Box,-Half,Half)); \\
+        float Along=(clamp(Box.x,-Half.x,Half.x)+Half.x)/(2.0*Half.x); \\
+        float Held=(1.0-smoothstep(0.0,Reach,Gap))*saturate((E).z)*lerp(saturate((E).w-1.0),1.0,Along)*GATE; \\
+        float2 Away=normalize(float2(0.5,clamp(Box.y/Half.y,-1.5,1.5))); \\
+        Lean+=Held*(Away.x*float2(Cs,Sn)+Away.y*float2(-Sn,Cs)); Most=max(Most,Held); } }
+'''.replace('GATE',gate)
+    code += '\n'.join(f'BODY_BEND(Rest{i},Extent{i})' for i in range(REST_SLOTS))
+    code += '''
+#undef BODY_BEND
+[branch] if (Most<=0.0) return Wind;
+Lean*=Most/max(length(Lean),Most);
+float3 Total=Wind.xyz*Wind.w*(1.0-length(Lean))+float3('''+axis+''',0.0)*Angle;
+float Size=length(Total);
+return float4(Total/max(Size,0.0001),Size);'''
+    bindings = [('Wind',wind_turn,''),('Position',position,''),('Pivot',pivot_world,''),('Mask',color,'A'),
+                ('Bounds',parameter('BiomeRestBounds'),'')]
+    for index in range(REST_SLOTS):
+        bindings.extend([(f'Rest{index}',parameter(f'BiomeRest{index}'),''),
+                         (f'Extent{index}',parameter(f'BiomeRestExtent{index}'),'')])
+    return custom(candidate,BODY_BEND,code,bindings,unreal.CustomMaterialOutputType.CMOT_FLOAT4)
 
 
 def finish(path,record,level):
@@ -241,6 +322,8 @@ float AO=1.0, Metallic=0.0;
             [('Force',motion,'WorldPositionOffset'),('Mask',color,'A')],
             unreal.CustomMaterialOutputType.CMOT_FLOAT4)
         position = node(unreal.MaterialExpressionWorldPosition)
+        if record.get('contact_mode') in ('stem','strand'):
+            turn = body_bend_turn(candidate,record,turn,position,pivot_world,color)
         offset_code = 'float3 R=Position-Pivot; '
         offset_bindings = [('Turn',turn,''),('Position',position,''),('Pivot',pivot_world,'')]
         if grounded:
@@ -251,8 +334,7 @@ float AO=1.0, Metallic=0.0;
                 'return Bent*C+cross(Turn.xyz,Bent)*S+Turn.xyz*dot(Turn.xyz,Bent)*(1-C)-R;')
             offset_bindings.append(('BodyTurn',body_turn,''))
         else:
-            offset_code += ('float S=sin(Turn.w), C=cos(Turn.w); '
-                'return R*(C-1)+cross(Turn.xyz,R)*S+Turn.xyz*dot(Turn.xyz,R)*(1-C);')
+            offset_code = rooted_turn_code(record)
         offset = custom(candidate,'Rooted leaf rotation',offset_code,offset_bindings)
         editing.connect_material_property(offset,'',unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
         interpolator = node(unreal.MaterialExpressionVertexInterpolator)

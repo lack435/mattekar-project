@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "AcAssetLibrary.h"
+#include "AcPrimitiveDataSlots.h"
 #include "AcSetupLightService.h"
 #include "AcWinterRoofSnow.h"
 #include "Components/PointLightComponent.h"
@@ -64,7 +65,7 @@ bool FAcViamontianStreetLampTest::RunTest(const FString& Parameters)
 	const auto Glow = [](const UStaticMeshComponent& Part)
 	{
 		const TArray<float>& Data = Part.GetCustomPrimitiveData().Data;
-		return Data.IsEmpty() ? 0.0f : Data[0];
+		return Data.IsEmpty() ? 0.0f : Data[AcPrimitiveDataSlots::FixtureGlow];
 	};
 	TestTrue(TEXT("The lantern is lit by its light"), Glow(*Overlay->Parts[1]) > 0.0f);
 	TestFalse(TEXT("The lantern does not shadow its light"), bool(Overlay->Parts[1]->CastShadow));

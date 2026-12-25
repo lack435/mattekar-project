@@ -14,6 +14,8 @@ namespace AcCore
 }
 struct AcBridgeFrame;
 struct FAcNativeObjectAppearance;
+struct FAcNativeCharacterLook;
+struct FAcNativeCharacterAppearance;
 
 /** Cached DAT colors and part identities used to complete a native world frame. */
 class FAcNativeAppearance final
@@ -31,6 +33,9 @@ public:
 	 * composed palette), for an object the frame need not carry (an item in a pack). False with no model.
 	 */
 	bool ComposeObject(const AcCore::FCreateObject& Object, const FString& DatDirectory, FAcNativeObjectAppearance& Out);
+	/** #9476: a recorded character's body and held items through ComposeObject; false when the DATs lack the body. */
+	bool ComposeCharacterLook(const FAcNativeCharacterLook& Look, const FString& DatDirectory,
+		FAcNativeCharacterAppearance& Out);
 	/**
 	 * Filter wire TextureChanges to the surfaces each applied part actually draws, matching the
 	 * retail bridge's composed-vs-default surface diff (bridge/src/object_walk.cpp) and datpipe's

@@ -29,6 +29,7 @@ void UAcSettingsWidget::AddModernBehaviourRows()
 		NSLOCTEXT("MattekarSettings", "GameplayModernNote",
 			"Options to modernize the way the game feels outside Original View. Original View behavior doesn't "
 			"change.")));
+	AddSearchSectionNote(*SettingsRows->GetChildAt(SettingsRows->GetChildrenCount() - 1));
 	for (const FMattekarModernBehaviour& Behaviour : Behaviours)
 	{
 		const FString RowName = Behaviour.Id.ToString().Replace(TEXT("."), TEXT("_"));

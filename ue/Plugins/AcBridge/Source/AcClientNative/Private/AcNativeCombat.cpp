@@ -198,6 +198,7 @@ void FAcNativeCombat::ClearSentAttack()
 	UnansweredAttackTarget = 0;
 	bAttackReplyPending = false;
 	bAttackInProgress = false;
+	AttackStartedAt.reset();
 	bMeleeSwingInProgress = false;
 	bAttackResponsePending = false;
 	SliderFollowUp.reset();
@@ -243,6 +244,10 @@ FAcNativeCombatStep FAcNativeCombat::Advance(const AcCore::FShadowState& World,
 	using AcCore::IsCombatMotionReady;
 	const ECombatMode Mode = AcCore::GetPlayerCombatMode(World);
 	ObserveCombatMode(Mode, PlayerOptionBits);
+	if (bAttackInProgress && !AttackStartedAt)
+	{
+		AttackStartedAt = Now;
+	}
 	const bool bSelectionChanged = ObservedSelection != Selection;
 	ObservedSelection = Selection;
 	const bool bAutoRepeat = (PlayerOptionBits & AutoRepeatAttackOptionMask) != 0;
@@ -268,6 +273,16 @@ FAcNativeCombatStep FAcNativeCombat::Advance(const AcCore::FShadowState& World,
 	if (Motion.bInPortal || (Mode != ECombatMode::Unknown && !IsPhysicalCombat(Mode)))
 	{
 		ClearSentAttack();
+	}
+	if (bAttackInProgress && Now >= *AttackStartedAt + StartedAttackSeconds)
+	{
+		// Only AttackDone ends a started attack, and item uses are refused until then. Should it never come, end the
+		// attack here (#9623).
+		UE_LOG(LogAcNativeCombat, Warning, TEXT("Attack ended without the server's AttackDone after %.1f s repeat=%d"),
+			GetAttackSeconds(Now), IsRepeatingAttack());
+		ClearSentAttack();
+		ClearRepeatAttack();
+		return {AcCore::EncodeCancelAttack(Sequence), TEXT("The server did not finish the attack.")};
 	}
 	if (RefusalWatchMode != ECombatMode::Unknown)
 	{
@@ -503,6 +518,11 @@ void FAcNativeCombat::ObserveMoveToObject(uint32 TargetId)
 	{
 		UnansweredAttackTarget = 0;
 	}
+	// A server that walks the player to the target within a started attack (GDLE) is still at it.
+	if (bAttackInProgress && LastAttack.TargetId == TargetId)
+	{
+		AttackStartedAt.reset();
+	}
 }
 
 void FAcNativeCombat::Observe(const AcCore::FInboundMessage& Message, uint32 PlayerId)
@@ -538,6 +558,7 @@ void FAcNativeCombat::Observe(const AcCore::FInboundMessage& Message, uint32 Pla
 		UE_LOG(LogAcNativeCombat, Verbose, TEXT("Attack commenced repeat=%d held=%d"),
 			RepeatMode != ECombatMode::Unknown, bInputHeld);
 		bAttackInProgress = true;
+		AttackStartedAt.reset();
 		if (SliderFollowUp && SliderFollowUp->Stage == ESliderFollowUpStage::WaitForPreviousSwing)
 		{
 			break;
@@ -560,6 +581,7 @@ void FAcNativeCombat::Observe(const AcCore::FInboundMessage& Message, uint32 Pla
 			// The server was already swinging when this charge went out. Keep the pending order and
 			// wait for its own swing or completion before restoring the slider.
 			bAttackInProgress = false;
+			AttackStartedAt.reset();
 			bMeleeSwingInProgress = false;
 			SliderFollowUp->Stage = ESliderFollowUpStage::WaitForChargedSwing;
 			break;
@@ -581,6 +603,10 @@ void FAcNativeCombat::Observe(const AcCore::FInboundMessage& Message, uint32 Pla
 		break;
 	}
 	case EMagicCombatEventType::PlayerDeath:
+		if (!Event->IsDeathOf(PlayerId))
+		{
+			break;
+		}
 		ClearAttackInput();
 		ClearSentAttack();
 		ClearRepeatAttack();

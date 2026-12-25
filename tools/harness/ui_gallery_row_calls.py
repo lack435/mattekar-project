@@ -190,6 +190,13 @@ ROW_CALLS = {
         setup=({"action": "click", "id": "SystemMenu", "widget": "SystemSettings"},
                {"action": "click", "id": "SystemMenu", "widget": "CategoryInterface"},
                {"action": "scroll", "id": "SystemMenu", "widget": "ResetHudLayout"})),
+    # #9542: Settings' search with results (an option that is off among them) and with none; the row's close ends it.
+    **{
+        ("SystemMenu", state): RowCall(
+            "call_tool", _console(f"ac.Settings.Search {words}"), "ok", (), "",
+            setup=(_console("ac.Ui click SystemMenu SystemSettings"),))
+        for state, words in (("search", "compass"), ("search_no_match", "zzz"))
+    },
     # #2534: Settings > Interface scrolled to its Nameplates and Combat Text sections (a row of each centred, its
     # heading above it); nothing is changed, and the row's close ends it.
     **{

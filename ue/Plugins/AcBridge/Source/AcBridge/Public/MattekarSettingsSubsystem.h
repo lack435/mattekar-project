@@ -87,7 +87,8 @@ public:
 	/** The system menu, on its Credits page (#1809). */
 	UFUNCTION(BlueprintCallable, Category = "Mattekar|Settings")
 	bool OpenCredits();
-	bool HandleEscape();
+	/** Close the topmost thing open, else open the System menu (or, when it may not, return false). */
+	bool HandleEscape(bool bMayOpenSystemMenu = true, bool bFromStart = false);
 	bool IsSystemMenuOpen() const { return SettingsWidget != nullptr; }
 	bool IsSettingsPageOpen() const;
 	FString GetResolvedWidgetClassPath() const;
@@ -186,6 +187,8 @@ public:
 	void SetDraftUiStyle(EAcUiStyle Value);
 	/** #3699: Settings > Controls' Reset to Modern / Reset to Classic: the preset's bindings in the draft. */
 	void ResetDraftBindingsToPreset(EAcInputPreset Preset);
+	/** #9506: Settings > Gamepad's reset: the pad's settings and every pad button in the draft; the keys stay. */
+	void ResetDraftGamepad();
 	/**
 	 * #3700: Settings > Controls' import of a retail keymap (AcRetailKeymap): its bindings in the draft, for Apply to
 	 * keep, and what was imported and skipped on the status line. A file that cannot be imported changes nothing and
@@ -283,6 +286,7 @@ public:
 	void SetDraftLookHorizontalSensitivity(float Value);
 	void SetDraftLookVerticalSensitivity(float Value);
 	void SetDraftInvertVerticalLook(bool bValue);
+	void SetDraftGamepad(const FAcGamepadSettings& Value);
 	/** #8415: the follow camera's default distance (metres), snapped to its 0.2 m steps; applied with Apply. */
 	void SetDraftDefaultCameraDistance(float Metres);
 	/** #8415: the Remastered follow camera's distance now (metres); false with no camera, in first person or map mode, or in Original View. */

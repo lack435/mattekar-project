@@ -56,9 +56,15 @@ public:
 		uint32 Selection, uint64 PlayerOptionBits, uint32 Sequence, double Now);
 	void Observe(const AcCore::FInboundMessage& Message, uint32 PlayerId);
 	void ObserveMoveToObject(uint32 TargetId);
+	// How long an attack the server started may last without its AttackDone. The slowest measured on ACE is 3.8 s (a
+	// two-handed axe at the server's lowest speed); GDLE counts up to 2 s of charge into the attack as well.
+	static constexpr double StartedAttackSeconds = 10.0;
 	AcCombatBar MakeBar(AcCore::ECombatMode Mode, double Now, uint64 PlayerOptionBits,
 		std::optional<float> JumpCharge) const;
 	bool IsAttacking() const { return bAttackInProgress; }
+	// How long ago the server started the attack under way; 0 with none.
+	double GetAttackSeconds(double Now) const { return AttackStartedAt ? Now - *AttackStartedAt : 0.0; }
+	bool IsRepeatingAttack() const { return RepeatMode != AcCore::ECombatMode::Unknown; }
 	bool IsAwaitingAttackReply() const { return bAttackReplyPending; }
 	// The player's advanced combat interface option, as last latched (ObserveCombatMode).
 	bool IsAdvancedCombat() const { return bAdvancedCombat; }
@@ -116,6 +122,8 @@ private:
 	double ModeDeadline = 0.0;
 	double RefusalWatchDeadline = 0.0;
 	double AttackDeadline = 0.0;
+	// Stamped by the first Advance after CommenceAttack, whose Observe has no clock.
+	std::optional<double> AttackStartedAt;
 	double ResponseDeadline = 0.0;
 	// The player's power slider: only the player's own power input moves it.
 	float DesiredPower = 0.5f;

@@ -270,6 +270,18 @@ hand off from, and renders the ring as it renders the bridge's.
 The player is implicit. This notice carries no object id or destination. Retail reads
 the timestamp without a payload length check. The core requires six bytes.
 
+A stamp equal to the player's current one is accepted; only an older one is
+ignored. The handler starts the wait (`waiting_for_teleport`) and applies no
+stamp itself. ACE sends the arrival's stamp. GDLE sends the one the player still
+has when they enter a portal, and the arrival's position carries a newer one, so
+the wait must end on that position and never on the cell the player stands in.
+`SmartBox::DoSetState` (VA `0x452110`) also ends it: an accepted state that shows
+the player (no Hidden bit) clears the wait.
+
+Two differences in the core: while a notice is still waiting for its arrival, a
+second one must carry a newer stamp than the first (a repeat changes nothing), and
+an un-hidden state ends the wait only before the arrival has been accepted.
+
 ## 0xF754 PlayScriptID
 
 `CM_Physics::DispatchSB_PlayScriptID` (VA `0x6ADBA0`) -> `SmartBox::HandlePlayScriptID`.

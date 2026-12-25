@@ -9,6 +9,12 @@ namespace AcVegetationWind
 	/** How many slices the tracked casters are split into for the seasonal shadow refresh (one slice a tick). */
 	inline constexpr uint32 ShadowRefreshSlices = 32;
 
+	/** Over how many ticks the plants take on or leave their Winter pose as the season changes. */
+	inline constexpr uint32 WinterPoseSlices = 8;
+
+	/** Below this Winter weight the Winter pose does not show; at it every plant must have the pose. */
+	inline constexpr float WinterPoseVisibleWeight = 0.01f;
+
 	/** How far the signed season weight moves between two sweeps of the seasonal shadow refresh while it eases. */
 	inline constexpr float ShadowRefreshStep = 0.04f;
 
@@ -56,6 +62,7 @@ public:
 	virtual void TickDomain(const FAcFrameContextV2& Ctx, float Dt) override;
 	virtual void OnBridgeLost() override;
 	bool IsWorldPresentationDomain() const override { return true; }
+	bool DrawsCharacterScene() const override { return true; }
 
 	/** Tracks authored temperate trees and ground cover by mesh path; ignores anything else. A
 	 *  sheltered placement (an env cell's static: a potted plant in a shop) never sways, since
@@ -93,6 +100,8 @@ private:
 		uint32 Slice = 0;
 		FName LeafyTree = NAME_None;
 		bool bBare = false;
+		/** Whether its wind settings are the Winter pose's (UpdateWinterPose). */
+		bool bWinterPose = false;
 		bool bGroundCoverWinterBake = false;
 		bool bBakedGroundCover = false;
 		/** Preserves caller-assigned Rigid shadow caching (e.g. enclosed world art). */
@@ -111,6 +120,11 @@ private:
 	UPROPERTY(Transient)
 	TMap<FName, TObjectPtr<class UStaticMesh>> LeafyTrees;
 
+	/**
+	 * Whether a component takes on or leaves its Winter pose this tick. Every plant's draw commands are built again for
+	 * that, so the change is spread over WinterPoseSlices ticks (#9433).
+	 */
+	static bool IsWinterPoseDue(const FTracked& Entry, float WinterWeight, uint32 Tick);
 	void Track(UStaticMeshComponent& Mesh, const FTracked& Entry);
 	void Apply(UStaticMeshComponent& Mesh, const FTracked& Entry, const FVector& Camera,
 		float GroundCoverRadius, float TreeRadius) const;
@@ -129,7 +143,6 @@ private:
 	float LastPassEngineScale = -1.0f;
 	float LastPassTreeRadius = -1.0f;
 	float LastPassGroundCoverRadius = -1.0f;
-	bool bLastPassWinterPose = false;
 	bool bLastPassSettledWinter = false;
 	bool bGroundCoverBakePending = false;
 	uint32 SliceTick = 0;
@@ -146,5 +159,6 @@ private:
 #if WITH_DEV_AUTOMATION_TESTS
 	friend class FAcGroundCoverWinterBakeTest;
 	friend class FAcCeilingArtTest;
+	friend class FAcWinterPoseSpreadTest;
 #endif
 };

@@ -465,6 +465,7 @@ void FAcNativeSessionWorker::HandleDecalRequest(double Now)
 	}
 
 	EResult Result = EResult::Unsupported;
+	uint32 Detail = 0;
 	switch (Request.Action)
 	{
 	case EAction::SelectItem:
@@ -655,7 +656,18 @@ void FAcNativeSessionWorker::HandleDecalRequest(double Now)
 	case EAction::FellowshipQuit:
 	case EAction::FellowshipDisband:
 	case EAction::FellowshipCreate:
+	case EAction::FellowshipDismiss:
+	case EAction::FellowshipAssignLeader:
+	case EAction::SwearAllegiance:
+	case EAction::BreakAllegiance:
 		Result = SendDecalFellowship(Request);
+		break;
+	case EAction::GetPlayerOption:
+	case EAction::SetPlayerOption:
+		Result = HandleDecalPlayerOption(Request, Now, Detail);
+		break;
+	case EAction::TalkDirect:
+		Result = SendDecalTell(Request, Decal->GetRequestText());
 		break;
 	default:
 		break;
@@ -663,7 +675,7 @@ void FAcNativeSessionWorker::HandleDecalRequest(double Now)
 
 	if (Decal && !bCloseRequested.load())
 	{
-		Decal->Reply(Ticket, Result);
+		Decal->Reply(Ticket, Result, Detail);
 	}
 }
 

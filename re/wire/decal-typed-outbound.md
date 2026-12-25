@@ -23,6 +23,11 @@ bytes and for a bare `0x00A1`, and rejected a packet ending inside `action`.
 UtilityBelt [AutoVendor](https://gitlab.com/utilitybelt/utilitybelt/-/blob/master/UtilityBelt/Tools/AutoVendor.cs#L529-543)
 reads `action` to reset its pyreal tracking on a vendor buy or sell.
 
+`Decal.Adapter` parses a message itself, by its direction, and takes one it did not
+make as inbound, where `F7B1` has no fields. So Echo Filter 2 and the managed
+filters get an outbound message made by the adapter's own factory, as stock does
+(`HostServices.h` `AdapterMessage`, #7500, #9597).
+
 ## PutItemInContainer
 
 Action `0x0019` adds DWORDs `item`, `container`, and `slot` at offsets 12,

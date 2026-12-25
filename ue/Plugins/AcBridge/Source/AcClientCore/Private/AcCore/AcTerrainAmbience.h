@@ -9,7 +9,6 @@
 
 namespace AcCore
 {
-	class FDatContainer;
 	class FSphereTransitionWorld;
 
 	class FTerrainAmbience final
@@ -17,7 +16,8 @@ namespace AcCore
 	public:
 		void Load(std::vector<FDatAmbientProfile> InProfiles);
 		std::vector<FTerrainAmbientPlay> Tick(const FDatSceneryLookup& Lookup, const FSphereTransitionWorld& World,
-			const std::array<float, 256>& Heights, const FDatContainer& Portal, const FObjectPosition& Listener,
+			const std::array<float, 256>& Heights,
+			const std::function<const std::vector<uint8_t>&(uint32_t)>& FindSoundTable, const FObjectPosition& Listener,
 			double Now, const std::function<float()>& Draw);
 
 	private:
