@@ -132,17 +132,23 @@ void UAcCharacterSceneLights::Update(
 		Haze->SetupAttachment(Root);
 		Haze->RegisterComponent();
 	}
+	/** What is left of the key and the fill as they pass the front, where they meet the figure squarely. */
+	static constexpr float InPassing = 0.7f;
+	const float Beside = FMath::Lerp(InPassing, 1.0f, static_cast<float>(FMath::Min(1.0, FMath::Abs(KeySide))));
 	for (int32 Index = 0; Index < Lights.Num(); ++Index)
 	{
 		const FSceneLight& Setup = SceneLights[Index];
-		const FVector Out = FRotator(0.0, Spot.CameraYaw + 180.0 - KeySide * Setup.Around, 0.0).Vector();
+		// From one side to the other a light behind the figure goes round its back.
+		const double Back = FMath::Abs(Setup.Around) > 90.0 ? FMath::Sign(Setup.Around) * 180.0 : 0.0;
+		const double Around = Back + KeySide * (Setup.Around - Back);
+		const FVector Out = FRotator(0.0, Spot.CameraYaw + 180.0 - Around, 0.0).Vector();
 		const FVector Place = Feet + Out * Setup.Distance + FVector(0.0, 0.0, Setup.Height);
 		const FVector Aim = Feet + FVector(0.0, 0.0, Setup.AimHeight);
 		Lights[Index]->SetWorldLocationAndRotation(Place, (Aim - Place).Rotation());
 		const FLinearColor Tint = Setup.bShadow ? Spot.KeyColor : Setup.bFill ? Spot.FillColor : FLinearColor::White;
 		Lights[Index]->SetLightColor(Setup.Color * Tint, false);
 		const float Scale = Setup.bGround ? Spot.GroundScale
-			: Setup.Strength == &CVarRim ? Spot.RimScale : (Setup.bShadow ? Spot.KeyScale : Spot.FillScale) * Metering;
+			: Setup.Strength == &CVarRim ? Spot.RimScale : (Setup.bShadow ? Spot.KeyScale : Spot.FillScale) * Metering * Beside;
 		const float Intensity = Setup.Intensity * Scale * (bShadowed ? Setup.InShadow : 1.0f) * ExposureScale *
 			FMath::Max(0.0f, Setup.Strength->GetValueOnGameThread());
 		if (!FMath::IsNearlyEqual(Lights[Index]->Intensity, Intensity, 0.001f * Intensity + 0.0001f))

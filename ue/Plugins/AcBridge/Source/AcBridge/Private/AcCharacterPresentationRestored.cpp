@@ -147,6 +147,106 @@ bool UAcCharacterPresentationDomain::ResolvesToRestored(uint32 SetupId)
 	return Cached.bRestored;
 }
 
+bool UAcCharacterPresentationDomain::DrawsRestoredOutfits(uint32 SetupId)
+{
+	return !AcRestoredCharactersReviewedOff() && ResolvesToRestored(SetupId);
+}
+
+/** Each part draws what the client resolved it to: a swapped GfxObj, else the Setup's own. */
+static TArray<uint32> AcDrawnParts(const FAcRuntimeSkeletalCompose& Compose, const TArray<uint32>* SwapGfx)
+{
+	TArray<uint32> PartGfx(Compose.PartGfx);
+	for (int32 Part = 0; SwapGfx && Part < SwapGfx->Num() && Part < PartGfx.Num(); ++Part)
+	{
+		if ((*SwapGfx)[Part] != 0)
+		{
+			PartGfx[Part] = (*SwapGfx)[Part];
+		}
+	}
+	return PartGfx;
+}
+
+EAcRestoredOutfitResult UAcCharacterPresentationDomain::FindOutfit(uint32 SetupId, const FAcRuntimeSkeletalCompose& Compose,
+	USkeletalMesh& RigidMesh, const TArray<uint32>* SwapGfx, const TMap<uint32, uint32>* Retarget,
+	TConstArrayView<AcCore::FTextureMapChange> PartTextureChanges,
+	TFunctionRef<TConstArrayView<uint32>(int32 Part)> PaletteFor, USkeletalMesh*& OutOutfit)
+{
+	const bool bWornGarments = CurrentCharactersRequest() == static_cast<uint8>(EMattekarRenditionChoiceV1::Remastered);
+	// Painting a remastered creature's markings reads the outfit it follows (AcCreaturePilotMarkings.cpp), and the
+	// editor's creature tools read any. Everyone else's is only drawn.
+	const bool bKeepGeometry = GIsEditor || !bCreatureReplacementsLoaded || HasCreatureReplacement(SetupId);
+	return RestoredOutfits->FindOrBuild(SetupId, Compose, RigidMesh, AcDrawnParts(Compose, SwapGfx), *RuntimeContentCache,
+		OutOutfit, bWornGarments, Retarget, PartTextureChanges, bKeepGeometry, PaletteFor);
+}
+
+uint32 UAcCharacterPresentationDomain::GetPreviewBodyRevision() const
+{
+	return HashCombineFast(HashCombineFast(GetTypeHash(RuntimePlanEpoch), UAcRestoredOutfits::GetReloads()),
+		HashCombineFast(CurrentCharactersRequest(), AcRestoredCharactersReviewedOff() ? 1 : 0));
+}
+
+bool UAcCharacterPresentationDomain::PresentPreviewBody(USkeletalMeshComponent& Component, uint32 SetupId,
+	const AcBridgeFrame& Frame, TConstArrayView<AcCore::FTextureMapChange> PartTextureChanges)
+{
+	USkeletalMesh* RigidMesh = RuntimeSkeletalCache
+		? RuntimeSkeletalCache->FindBoundSkeletalMesh(SetupId, RuntimeSkeletalMotionKey) : nullptr;
+	const FAcRuntimeSkeletalCompose* Compose = RigidMesh
+		? RuntimeSkeletalCache->FindCompose(SetupId, RuntimeSkeletalMotionKey) : nullptr;
+	if (!Compose || !RuntimeContentCache)
+	{
+		// The composition asks for the rig again.
+		return true;
+	}
+	USkeletalMesh* Body = RigidMesh;
+	if (DrawsRestoredOutfits(SetupId))
+	{
+		EnsureRestoredOutfits();
+		TArray<uint32> SwapGfx;
+		for (uint32 Index = 0; Index < Frame.header.part_swap_count; ++Index)
+		{
+			const AcPartSwap& Swap = Frame.part_swaps[Index];
+			if (Swap.part_index < 256)
+			{
+				SwapGfx.SetNumZeroed(FMath::Max(SwapGfx.Num(), static_cast<int32>(Swap.part_index) + 1));
+				SwapGfx[Swap.part_index] = Swap.gfx_did;
+			}
+		}
+		TMap<uint32, uint32> Retarget;
+		for (uint32 Index = 0; Index < Frame.header.override_count; ++Index)
+		{
+			Retarget.Add(Frame.overrides[Index].old_tex, Frame.overrides[Index].new_tex);
+		}
+		const auto PaletteFor = [&Frame](int32 Part)
+		{
+			TConstArrayView<uint32> Colors;
+			for (uint32 Index = 0; Index < Frame.header.pal_shift_count; ++Index)
+			{
+				const AcPalShift& Shift = Frame.pal_shifts[Index];
+				if (static_cast<int32>(Shift.part_index) == Part && Shift.palette_index < Frame.header.palette_count)
+				{
+					const AcPalette& Palette = Frame.palettes[Shift.palette_index];
+					Colors = TConstArrayView<uint32>(
+						Palette.colors, static_cast<int32>(FMath::Min<uint32>(Palette.num_colors, AC_PALETTE_MAX_COLORS)));
+				}
+			}
+			return Colors;
+		};
+		USkeletalMesh* Outfit = nullptr;
+		const EAcRestoredOutfitResult Result =
+			FindOutfit(SetupId, *Compose, *RigidMesh, &SwapGfx, &Retarget, PartTextureChanges, PaletteFor, Outfit);
+		if (Result == EAcRestoredOutfitResult::Pending || Result == EAcRestoredOutfitResult::Building)
+		{
+			return false;
+		}
+		Body = Outfit ? Outfit : RigidMesh;
+	}
+	if (Component.GetSkeletalMeshAsset() != Body)
+	{
+		SwapRuntimeBody(Component, *Body);
+	}
+	return true;
+}
+
 /** The game thread's share of a frame for all new characters' reads together: a warm or fast disk answers within it, and
  *  a slow one no longer holds the frame (#9434). */
 static constexpr double AcReadWaitSecondsPerFrame = 0.002;
@@ -176,7 +276,7 @@ USkeletalMesh* UAcCharacterPresentationDomain::PresentedRuntimeMesh(
 		}
 		return false;
 	};
-	if (AcRestoredCharactersReviewedOff() || !ResolvesToRestored(SetupId))
+	if (!DrawsRestoredOutfits(SetupId))
 	{
 		bPresentingOutfitBuilding |= IsReadingPalettes();
 		return RigidMesh;
@@ -190,31 +290,35 @@ USkeletalMesh* UAcCharacterPresentationDomain::PresentedRuntimeMesh(
 	if (AcIsCreatureBody((PresentingObjectFlags & AC_OBJ_IS_CREATURE) != 0, PresentingWeenieClassId) &&
 		RestoredOutfits->CoversSetup(SetupId))
 	{
+		// A character still in the outfit last found for exactly these inputs keeps it: finding it matches every worn
+		// registration and sorts its textures, for each character each frame.
+		FAcPresentedOutfit Memo;
+		Memo.Outfit = PresentingHeldOutfit;
+		Memo.RigidMesh = RigidMesh;
+		Memo.SetupId = SetupId;
+		Memo.MotionKey = MotionKey;
+		Memo.PlanEpoch = RuntimePlanEpoch;
+		Memo.CustomizationRevision = CustomizationRows.Revision;
+		Memo.TextureSignature = FAcCharacterTextureRemaps::PartSignature(PresentingPartTextureChanges, 0u);
+		Memo.PaletteSignature = GetPresentingPaletteSignature();
+		Memo.Reloads = UAcRestoredOutfits::GetReloads();
+		Memo.CharactersRequest = CurrentCharactersRequest();
+		if (PresentingHeldOutfit && PresentingOutfitMemo && *PresentingOutfitMemo == Memo)
+		{
+			bPresentingReadsInputs = false;
+			return PresentingHeldOutfit;
+		}
 		const FAcRuntimeSkeletalCompose* Compose =
 			RuntimeSkeletalCache != nullptr ? RuntimeSkeletalCache->FindCompose(SetupId, MotionKey) : nullptr;
 		if (Compose == nullptr || RuntimeContentCache == nullptr)
 		{
 			return RigidMesh;
 		}
-		// Each part draws what the client resolved it to: a swapped GfxObj, else the Setup's own.
-		TArray<uint32, TInlineAllocator<64>> PartGfx(Compose->PartGfx);
-		for (int32 Part = 0; SwapGfx && Part < SwapGfx->Num() && Part < PartGfx.Num(); ++Part)
-		{
-			if ((*SwapGfx)[Part] != 0)
-			{
-				PartGfx[Part] = (*SwapGfx)[Part];
-			}
-		}
 		USkeletalMesh* Outfit = nullptr;
-		const bool bWornGarments = CurrentCharactersRequest() == static_cast<uint8>(EMattekarRenditionChoiceV1::Remastered);
-		const TMap<uint32, uint32>* Retarget = FindPresentingRetarget();
-		// Painting a remastered creature's markings reads the outfit it follows (AcCreaturePilotMarkings.cpp), and the
-		// editor's creature tools read any. Everyone else's is only drawn.
-		const bool bKeepGeometry = GIsEditor || !bCreatureReplacementsLoaded || HasCreatureReplacement(SetupId);
 		const auto FindOrBuild = [&]
 		{
-			return RestoredOutfits->FindOrBuild(SetupId, *Compose, *RigidMesh, PartGfx, *RuntimeContentCache, Outfit,
-				bWornGarments, Retarget, PresentingPartTextureChanges, bKeepGeometry);
+			return FindOutfit(SetupId, *Compose, *RigidMesh, SwapGfx, FindPresentingRetarget(), PresentingPartTextureChanges,
+				[this](int32 Part) { return FindPresentingPalette(Part); }, Outfit);
 		};
 		EAcRestoredOutfitResult Result = FindOrBuild();
 		bPresentingAwaitedPieces |= RestoredOutfits->IsReadingPieces();
@@ -236,7 +340,7 @@ USkeletalMesh* UAcCharacterPresentationDomain::PresentedRuntimeMesh(
 			Outfit = nullptr;
 		}
 		else if (Result == EAcRestoredOutfitResult::Building && bPresentingUnseen && bPresentingAwaitedPieces &&
-			!RestoredOutfits->IsReadingInputs() && RestoredOutfits->HasRoundedPiece(PartGfx))
+			!RestoredOutfits->IsReadingInputs() && RestoredOutfits->HasRoundedPiece(AcDrawnParts(*Compose, SwapGfx)))
 		{
 			// It has waited for the reads alone. A character whose pieces were still to be rounded when it came into view
 			// shows its Classic body meanwhile, so it does not go on to wait for the outfit's build as well.
@@ -255,6 +359,11 @@ USkeletalMesh* UAcCharacterPresentationDomain::PresentedRuntimeMesh(
 				bPresentedHeldOutfit = true;
 				return PresentingHeldOutfit;
 			}
+		}
+		if (Outfit && PresentingOutfitMemo)
+		{
+			Memo.Outfit = Outfit;
+			*PresentingOutfitMemo = Memo;
 		}
 		return Outfit != nullptr ? Outfit : RigidMesh;
 	}
@@ -285,6 +394,46 @@ const TMap<uint32, uint32>* UAcCharacterPresentationDomain::FindPresentingRetarg
 	return Retarget ? Retarget : &NoOverrides;
 }
 
+TConstArrayView<uint32> UAcCharacterPresentationDomain::FindPresentingPalette(int32 Part)
+{
+	TSharedPtr<const TArray<uint32>> Colors;
+	if (const TArray<int32>* Shifts = CustomizationIndex.PalShiftsByObject.Find(PresentingObjectId))
+	{
+		for (const int32 Shift : *Shifts)
+		{
+			const TPair<int32, int32>& Row = CustomizationIndex.ShiftPalettes[Shift];
+			if (Row.Key == Part && RetainedPalettes.IsValidIndex(Row.Value))
+			{
+				Colors = RetainedPalettes[Row.Value].Colors;
+			}
+		}
+	}
+	if (FAcActorMirrorState* State = PresentationStates.Find(PresentingObjectId))
+	{
+		TSharedPtr<const TArray<uint32>>& Kept = State->WornPalettes.FindOrAdd(Part);
+		Kept = Colors || !CustomizationIndex.bPalettesTruncated ? Colors : Kept;
+		Colors = Kept;
+	}
+	return Colors ? TConstArrayView<uint32>(*Colors) : TConstArrayView<uint32>();
+}
+
+uint32 UAcCharacterPresentationDomain::GetPresentingPaletteSignature() const
+{
+	// A part left out of a crowded frame draws with its last known colours (FindPresentingPalette); missing from a
+	// complete one, it has none.
+	uint32 Signature = CustomizationIndex.bPalettesTruncated ? 1 : 0;
+	if (const TArray<int32>* Shifts = CustomizationIndex.PalShiftsByObject.Find(PresentingObjectId))
+	{
+		for (const int32 Shift : *Shifts)
+		{
+			const TPair<int32, int32>& Row = CustomizationIndex.ShiftPalettes[Shift];
+			const uint32 Colors = CustomizationIndex.PalHashes.IsValidIndex(Row.Value) ? CustomizationIndex.PalHashes[Row.Value] : 0;
+			Signature = HashCombineFast(Signature, HashCombineFast(static_cast<uint32>(Row.Key), Colors));
+		}
+	}
+	return Signature;
+}
+
 bool UAcCharacterPresentationDomain::WaitForPresentingReads()
 {
 	if (!bPresentingUnseen)
@@ -309,7 +458,7 @@ bool UAcCharacterPresentationDomain::WaitForPresentingReads()
 void UAcCharacterPresentationDomain::PrefetchPresentingOutfit(uint32 SetupId)
 {
 	if (!RuntimeContentCache || !AcIsCreatureBody((PresentingObjectFlags & AC_OBJ_IS_CREATURE) != 0, PresentingWeenieClassId) ||
-		AcRestoredCharactersReviewedOff() || !ResolvesToRestored(SetupId))
+		!DrawsRestoredOutfits(SetupId))
 	{
 		return;
 	}

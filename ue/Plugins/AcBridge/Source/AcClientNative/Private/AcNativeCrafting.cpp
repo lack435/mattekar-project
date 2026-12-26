@@ -4,6 +4,7 @@
 #include "AcCore/AcRynthLink.h"
 #include "AcNativeDecalChannel.h"
 #include "AcNativeSession.h"
+#include "AcNativeWireText.h"
 #include "Logging/LogMacros.h"
 #include "Misc/ScopeLock.h"
 
@@ -283,7 +284,7 @@ AcCore::RynthLink::EActionStatus FAcNativeSessionWorker::RunRynthSalvage(
 			{
 				const AcCore::FPublicWeenieDesc* Item = FindDescription(WorldState, ItemId);
 				return NoteRynthSalvageUnsent(EActionStatus::Refused, FString::Printf(TEXT("%s (0x%08X): %s"),
-					Item ? UTF8_TO_TCHAR(Item->Name.Text.c_str()) : TEXT("an unknown item"), ItemId,
+					Item ? *AcDecodeNativeWireText(Item->Name.Text) : TEXT("an unknown item"), ItemId,
 					bHasContents ? TEXT("It has items inside.") : SalvageRefusalText(Refusal)));
 			}
 		}
@@ -375,7 +376,7 @@ static FString SalvageSkillName(uint32 SkillId, const AcCore::FQualityTables* Ta
 		const auto Skill = Tables->Skills.find(SkillId);
 		if (Skill != Tables->Skills.end() && !Skill->second.Name.empty())
 		{
-			return UTF8_TO_TCHAR(Skill->second.Name.c_str());
+			return AcDecodeNativeWireText(Skill->second.Name);
 		}
 	}
 	switch (SkillId)
@@ -402,7 +403,7 @@ static TArray<FString> SalvageResultLines(const AcCore::FSalvageResult& Result, 
 		const std::string Name = AcCore::GetMaterialName(Material.Material);
 		Obtained += FString::Printf(TEXT("%s%d %s (ws %.2f)"),
 			!Index ? TEXT("") : Index + 1 == Result.Materials.size() ? TEXT(" and ") : TEXT(", "),
-			Material.Units, Name.empty() ? TEXT("Unknown") : UTF8_TO_TCHAR(Name.c_str()), Material.Workmanship);
+			Material.Units, Name.empty() ? TEXT("Unknown") : *AcDecodeNativeWireText(Name), Material.Workmanship);
 	}
 	if (!Obtained.IsEmpty())
 	{
@@ -419,7 +420,7 @@ static TArray<FString> SalvageResultLines(const AcCore::FSalvageResult& Result, 
 		if (const AcCore::FPublicWeenieDesc* Description = FindDescription(World, Id))
 		{
 			Unsuitable += (Unsuitable.IsEmpty() ? TEXT(": ") : TEXT(", "));
-			Unsuitable += UTF8_TO_TCHAR(Description->Name.Text.c_str());
+			Unsuitable += AcDecodeNativeWireText(Description->Name.Text);
 		}
 	}
 	if (!Unsuitable.IsEmpty())
@@ -696,7 +697,7 @@ bool FAcNativeSessionWorker::PlanTargetedInventoryUse(const AcCore::FInventoryIn
 		CraftingPrompt.SourceId = Intent.ItemId;
 		CraftingPrompt.TargetId = Intent.TargetId;
 		CraftingPrompt.bActive = true;
-		CraftingPrompt.Text = UTF8_TO_TCHAR(LocalCraftConfirmation->Prompt.c_str());
+		CraftingPrompt.Text = AcDecodeNativeWireText(LocalCraftConfirmation->Prompt);
 		CraftingPromptDeadline = Now + CraftQuestionSeconds;
 		return false;
 	}
@@ -802,7 +803,7 @@ void FAcNativeSessionWorker::ObserveConfirmation(const uint8* Data, size_t Size,
 	// from the later question. Waiting another 30 seconds can miss the server's deadline.
 	const double QuestionDeadline = CraftingRequestDeadline > 0.0 ? CraftingRequestDeadline : Now + CraftQuestionSeconds;
 	CraftingRequestDeadline = 0.0;
-	PendingCraftChances.Add({Event.Context, UTF8_TO_TCHAR(Text->c_str()), QuestionDeadline});
+	PendingCraftChances.Add({Event.Context, AcDecodeNativeWireText(*Text), QuestionDeadline});
 	if (!CraftingPrompt.bActive)
 	{
 		AdvanceCraftingPrompt(Now);
@@ -942,6 +943,40 @@ bool FAcNativeSessionWorker::IsAimTarget(uint32 SourceId, uint32 TargetId) const
 	return Update.Phase == EAcNativeSessionPhase::InWorld &&
 		(TargetId == PlayerId || AcCore::IsPlaced(WorldState, TargetId)) &&
 		AcCore::IsAimTarget(WorldState, SourceId, TargetId, &Salvage);
+}
+
+bool FAcNativeSession::IsGiveTarget(uint32 TargetId) const
+{
+	return Worker && Worker->IsGiveTarget(TargetId);
+}
+
+bool FAcNativeSessionWorker::IsGiveTarget(uint32 TargetId) const
+{
+	FScopeLock Lock(&UpdateMutex);
+	return Update.Phase == EAcNativeSessionPhase::InWorld && AcCore::IsPlaced(WorldState, TargetId) &&
+		AcCore::IsGiveTarget(WorldState, TargetId);
+}
+
+uint32 FAcNativeSession::GetPlayerObjectId() const
+{
+	return Worker ? Worker->GetPlayerObjectId() : 0u;
+}
+
+uint32 FAcNativeSessionWorker::GetPlayerObjectId() const
+{
+	FScopeLock Lock(&UpdateMutex);
+	return Update.Phase == EAcNativeSessionPhase::InWorld ? WorldState.GetPlayerId() : 0u;
+}
+
+bool FAcNativeSession::IsPlaced(uint32 ObjectId) const
+{
+	return Worker && Worker->IsPlaced(ObjectId);
+}
+
+bool FAcNativeSessionWorker::IsPlaced(uint32 ObjectId) const
+{
+	FScopeLock Lock(&UpdateMutex);
+	return Update.Phase == EAcNativeSessionPhase::InWorld && AcCore::IsPlaced(WorldState, ObjectId);
 }
 
 EAcNativeGameplayResult FAcNativeSession::AnswerConfirmation(const FAcNativeConfirmationAnswer& Answer)

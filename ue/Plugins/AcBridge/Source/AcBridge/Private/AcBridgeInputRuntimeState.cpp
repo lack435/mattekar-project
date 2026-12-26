@@ -1000,7 +1000,13 @@ void UAcBridgeInput::OnCatalogTriggered(const FInputActionValue& Value, int32 Bi
 		}
 		else if (!IsGameTextEntryFocused() && !IsGamepadBindingHeldByUi(Runtime))
 		{
-			RecordStick(Runtime.ActionId, Value.Get<FVector2D>());
+			FVector2D Stick = Value.Get<FVector2D>();
+			if (Runtime.Chord.Key == EKeys::Gamepad_Right2D)
+			{
+				// FSceneViewport::OnAnalogValueChanged turns the right stick's Y over on its way to the game, and only its.
+				Stick.Y = -Stick.Y;
+			}
+			RecordStick(Runtime.ActionId, Stick);
 		}
 		return;
 	}

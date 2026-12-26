@@ -1,8 +1,11 @@
 #include "AcNativeCombat.h"
 
+#include "AcCore/AcInboundMessages.h"
+#include "AcCore/AcItemNames.h"
 #include "AcCore/AcMotionInterpreter.h"
 #include "AcCore/AcPlayerStateActions.h"
 #include "AcCore/AcShadowState.h"
+#include "AcNativeWireText.h"
 #include "Logging/LogMacros.h"
 #include "Math/UnrealMathUtility.h"
 
@@ -18,7 +21,13 @@ static const TCHAR* const IncompatibleStanceNotice =
 static constexpr double AttackWaitSeconds = 15.0;
 static constexpr uint64 AutoRepeatAttackOptionMask = uint64{1} << AC_PLAYER_OPTION_AUTO_REPEAT_ATTACK;
 static constexpr uint64 AdvancedCombatOptionMask = uint64{1} << AcCore::AdvancedCombatInterfaceOptionId;
-static const TCHAR* const NoTargetNotice = TEXT("You must select a valid combat target before attacking.");
+static const TCHAR* const NoTargetNotice = TEXT("You must select a valid combat target before attacking");
+
+// The server's errors that end an automatic attack in retail (ClientCombatSystem::AbortAutomaticAttack's callers).
+static bool EndsAutomaticAttack(uint32 ErrorCode)
+{
+	return ErrorCode == 0x23u || ErrorCode == 0x36u || ErrorCode == 0x3Eu || ErrorCode == 0x43u || ErrorCode == 0x3F7u;
+}
 
 static bool IsPhysicalCombat(ECombatMode Mode)
 {
@@ -44,10 +53,27 @@ const TCHAR* FAcNativeCombat::ApplyInput(const FAcNativeCombatInput& Input, cons
 	{
 	case EAcNativeCombatInputKind::Toggle:
 	{
-		const ECombatMode Target = Mode == ECombatMode::NonCombat ? AcCore::GetDefaultCombatMode(World) :
+		ECombatMode From = Mode;
+		if (RequestedMode != ECombatMode::Unknown)
+		{
+			// Retail's combatMode follows the change as it is sent, not the server's answer, so the key again turns a sent
+			// change back. One still waiting for the stance to be ready is only asked for again.
+			if (!bModeSent)
+			{
+				return nullptr;
+			}
+			UE_LOG(LogAcNativeCombat, Display, TEXT("Stance change turned back mode=%u target=%u"),
+				static_cast<uint32>(Mode), static_cast<uint32>(RequestedMode));
+			if (WaitingAttack && WaitingAttack->Mode == RequestedMode)
+			{
+				ClearAttackInput();
+			}
+			From = RequestedMode;
+			RequestedMode = ECombatMode::Unknown;
+		}
+		const ECombatMode Target = From == ECombatMode::NonCombat ? AcCore::GetDefaultCombatMode(World) :
 			ECombatMode::NonCombat;
-		const EAcNativeStanceRequest Result = RequestedMode != ECombatMode::Unknown ? EAcNativeStanceRequest::Pending :
-			RequestMode(Target, World, Motion, Now);
+		const EAcNativeStanceRequest Result = RequestMode(Target, World, Motion, Now);
 		if (Result != EAcNativeStanceRequest::Accepted)
 		{
 			UE_LOG(LogAcNativeCombat, Display, TEXT("Stance toggle refused mode=%u target=%u pending=%u result=%u"),
@@ -56,12 +82,17 @@ const TCHAR* FAcNativeCombat::ApplyInput(const FAcNativeCombatInput& Input, cons
 		}
 		switch (Result)
 		{
-		case EAcNativeStanceRequest::Pending:
-			return TEXT("Wait for the current combat mode change.");
 		case EAcNativeStanceRequest::InPortal:
-			return TEXT("You cannot change combat mode in portal space.");
+			return TEXT("You can't enter combat mode while in portal space");
 		case EAcNativeStanceRequest::Incompatible:
-			return IncompatibleStanceNotice;
+			// The key asks for the stance of what the player holds, so only a held item that is no caster refuses it.
+			if (const AcCore::FShadowObject* Held = AcCore::FindReadiedItem(World))
+			{
+				StanceRefusal = FString::Printf(TEXT("You can't enter combat mode while wielding the %s"),
+					*AcDecodeNativeWireText(AcCore::FormatItemDisplayName(Held->Description.Weenie)));
+				return *StanceRefusal;
+			}
+			return nullptr;
 		default:
 			return nullptr;
 		}
@@ -216,13 +247,13 @@ EAcNativeStanceRequest FAcNativeCombat::RequestMode(ECombatMode Target, const Ac
 	{
 		return EAcNativeStanceRequest::Accepted;
 	}
-	if (Motion.bInPortal)
-	{
-		return EAcNativeStanceRequest::InPortal;
-	}
 	if (Mode == ECombatMode::Unknown || !AcCore::IsCombatModeCompatible(World, Target))
 	{
 		return EAcNativeStanceRequest::Incompatible;
+	}
+	if (Motion.bInPortal)
+	{
+		return EAcNativeStanceRequest::InPortal;
 	}
 	RequestedMode = Target;
 	RefusalWatchMode = ECombatMode::Unknown;
@@ -544,6 +575,16 @@ void FAcNativeCombat::Observe(const AcCore::FInboundMessage& Message, uint32 Pla
 					SliderFollowUp->Stage = ESliderFollowUpStage::Ready;
 				}
 			}
+		}
+	}
+	if (const auto* Communication = std::get_if<AcCore::FCommunicationEvent>(&Message.Payload);
+		Communication && RepeatMode != ECombatMode::Unknown &&
+		(!Communication->Envelope || Communication->Envelope->ObjectId == PlayerId))
+	{
+		const auto* Error = std::get_if<AcCore::FCommunicationError>(&Communication->Payload);
+		if (Error && EndsAutomaticAttack(Error->ErrorCode))
+		{
+			AbortAutomaticAttack(TEXT("server_error"));
 		}
 	}
 	const auto* Event = std::get_if<AcCore::FMagicCombatEvent>(&Message.Payload);

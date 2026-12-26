@@ -2,6 +2,7 @@
 
 #include "Components/ActorComponent.h"
 #include "AcAuthoredSurfaceTier.h"
+#include "AcPlacedSleep.h"
 #include "Containers/Map.h"
 #include "Util/AcPresentationAssetLoad.h"
 #include "AcHoltburgPresentationComponent.generated.h"
@@ -29,7 +30,7 @@ enum class EAcPresentationLighting : uint8
 
 /** Authored Holtburg presentation follows the lifetime of its streamed source. */
 UCLASS()
-class UAcHoltburgPresentationComponent final : public UActorComponent
+class UAcHoltburgPresentationComponent final : public UActorComponent, public FAcPlacedSleeper
 {
 	GENERATED_BODY()
 public:
@@ -77,8 +78,10 @@ public:
 		FName Socket = NAME_None);
 	void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	void OnComponentDestroyed(bool bDestroyingHierarchy) override;
+	uint32 GetSleepSignature() const override;
 private:
 	friend class FAcPresentationSettleTest;
+	friend class FAcPlacedSleepBuildingTest;
 	friend class FAcMaskedSourceShadowTest;
 	friend class FAcCourtyardPavingTest;
 	friend class FAcInlandFortressTest;
@@ -281,8 +284,9 @@ private:
 	 *  An owner whose SettleSignature has not changed for SettleAfterSeconds ticks at SettledInterval;
 	 *  any change it finds, or a Wake from a new mesh, surface or doorway claim, returns it to its
 	 *  active interval. Owners that animate (torch flicker, the cottage lantern glow) or still finish a
-	 *  load never settle. */
+	 *  load never settle. A settled owner with nothing to follow then sleeps (FAcPlacedSleeper). */
 	uint32 SettleSignature() const;
+	bool IsAnimating() const;
 	void UpdateSettle(float DeltaTime);
 	void Wake();
 	/** The interval while active: every frame, or 0.25 s for a material-only owner (AddSurface). */

@@ -29,9 +29,6 @@ static TAutoConsoleVariable<float> CVarTreeWindRadius(
 	ECVF_Scalability);
 // Hill fern (0.02) is the only authored strength under this; the weakest visible sway is 0.08.
 static constexpr float MinimumVisibleMotionStrength = 0.05f;
-// A component turns wind back off only this far past the radius, so one that straddles the
-// edge does not flip every frame as the camera sways.
-static constexpr double HysteresisCm = 500.0;
 
 static TAutoConsoleVariable<float> CVarGroundCoverWindRadius(
 	TEXT("ac.vegetation.GroundCoverWindRadiusM"), 80.0f,

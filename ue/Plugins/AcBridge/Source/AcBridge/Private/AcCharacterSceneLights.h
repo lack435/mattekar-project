@@ -22,8 +22,9 @@ class UAcCharacterSceneLights final : public UObject
 	GENERATED_BODY()
 
 public:
-	/** Once a frame. Feet: where the figure stands. KeySide: 1 for the key at the camera's right, -1 for its left.
-	 *  Metering: MeterFigure's, for the lights on the figure's front. bShadowed: the light behind the figure alone.
+	/** Once a frame. Feet: where the figure stands. KeySide: 1 for the key at the camera's right, -1 for its left, between
+	 *  them on its way. Metering: MeterFigure's, for the lights on the figure's front. bShadowed: the light behind the
+	 *  figure alone.
 	 *  ExposureScale: the lighting controller's, so it reads alike by day and night. */
 	void Update(
 		UWorld& World, const FVector& Feet, const FAcCharacterSceneSpot& Spot, double KeySide, float Metering,

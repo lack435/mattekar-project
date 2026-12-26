@@ -34,13 +34,15 @@ FText AcGamepadControls::Describe(const FAcInputBindingSet& Live, const FKey& Bu
 			// Settings' "Attack Medium" and "Cast Selected Spell" say less to someone learning the pad.
 			static const FName Attack(TEXT("combat.attack_medium"));
 			static const FName Cast(TEXT("spell.cast_selected"));
+			static const FName Inspect(TEXT("selected.examine"));
 			if (Entry.ActionId == Attack)
 			{
 				Names.Insert(NSLOCTEXT("MattekarGamepad", "ControlsAttack", "Attack"), 0);
 			}
 			else
 			{
-				Names.Add(Entry.ActionId == Cast ? NSLOCTEXT("MattekarGamepad", "ControlsCast", "Cast Spell") : Definition->DisplayName);
+				Names.Add(Entry.ActionId == Cast ? NSLOCTEXT("MattekarGamepad", "ControlsCast", "Cast Spell")
+					: Entry.ActionId == Inspect ? NSLOCTEXT("MattekarGamepad", "ControlsInspect", "Inspect") : Definition->DisplayName);
 			}
 		}
 	}

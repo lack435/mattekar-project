@@ -7,6 +7,7 @@
 #include "AcRetailDialogSurface.h"
 #include "AcRetailUiDomain.h"
 #include "AcRetailWindowSurface.h"
+#include "AcServerFeatures.h"
 #include "AcSocialDomain.h"
 #include "AcSocialRetailLayout.h"
 #include "AcUiModel.h"
@@ -77,11 +78,21 @@ void UAcRetailSocialDomain::SetOpen(bool bInOpen)
 	}
 }
 
+bool UAcRetailSocialDomain::IsTabOffered(int32 Index) const
+{
+	return Index < 2 || AcServerFeatures::IsSupported(Subsystem,
+		Index == 2 ? AcCore::EServerFeature::Friends : AcCore::EServerFeature::Squelch);
+}
+
 bool UAcRetailSocialDomain::ShowTab(int32 Index)
 {
 	if (Index < 0 || Index >= UE_ARRAY_COUNT(AcSocialRetail::Tabs))
 	{
 		return false;
+	}
+	if (!IsTabOffered(Index))
+	{
+		Index = 0;
 	}
 	if (ActiveTab != Index)
 	{
@@ -159,9 +170,14 @@ void UAcRetailSocialDomain::TickDomain(const FAcFrameContextV2& Context, float D
 	const uint32 Selected = Social->GetWorldSelectionIid();
 	const UAcUiModel* Ui = Social->GetUiModel();
 	SelectedPlayerTarget = Ui && Ui->IsOtherPlayer(Selected) ? Selected : 0u;
+	if (!IsTabOffered(ActiveTab))
+	{
+		ShowTab(0);
+	}
 	for (int32 Index = 0; Index < UE_ARRAY_COUNT(AcSocialRetail::Tabs); ++Index)
 	{
 		const AcSocialRetail::FTab& Tab = AcSocialRetail::Tabs[Index];
+		Window->SetVisible(Tab.Button, IsTabOffered(Index));
 		Window->SetState(Tab.Button, Index == ActiveTab ? AcSocialRetail::OpenTab : AcSocialRetail::ClosedTab);
 		Window->SetVisible(Tab.Page, Index == ActiveTab);
 	}

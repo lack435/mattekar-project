@@ -873,6 +873,7 @@ void UAcUiInventoryModel::ReplaceSnapshot(bool bInValid, bool bInComplete,
 		PendingRequestId = 0;
 		PendingAction = 0;
 		PendingSourceIid = 0;
+		PendingTargetIid = 0;
 		PendingItemIids.Reset();
 	}
 	if (bIdentityChanged || (PreviousGeneration != 0 && PreviousGeneration != Generation))
@@ -978,6 +979,7 @@ void UAcUiInventoryModel::AppendOperationResult(const FAcUiInventoryOperationRes
 		PendingRequestId = 0;
 		PendingAction = 0;
 		PendingSourceIid = 0;
+		PendingTargetIid = 0;
 		PendingItemIids.Reset();
 	}
 	RecentResults.Add(Result);
@@ -989,11 +991,12 @@ void UAcUiInventoryModel::AppendOperationResult(const FAcUiInventoryOperationRes
 }
 
 void UAcUiInventoryModel::MarkOperationSubmitted(uint64 RequestId, uint32 Action,
-	uint32 SourceIid, TArray<int64> ItemIids)
+	uint32 SourceIid, TArray<int64> ItemIids, uint32 TargetIid)
 {
 	PendingRequestId = static_cast<int64>(RequestId);
 	PendingAction = static_cast<int32>(Action);
 	PendingSourceIid = static_cast<int64>(SourceIid);
+	PendingTargetIid = static_cast<int64>(TargetIid);
 	PendingItemIids = MoveTemp(ItemIids);
 }
 

@@ -7,6 +7,7 @@
 #include "AcPreWorldCreationCredits.h"
 #include "AcPreWorldCreationSkills.h"
 #include "AcPreWorldDomain.h"
+#include "AcServerFeatures.h"
 
 static constexpr uint32 CreationPartsLayout = 0x2100004C;
 /** The Summary page's how-to text (gmCGSummaryPage::m_pHowToText), scrolled by 0x10000401. */
@@ -149,7 +150,7 @@ void UAcRetailCreationScreen::PresentProfession()
 	Window->SetChildText(0x100003E5, 0x100002F3, FString::FromInt(Draft.attributes[5]));
 	if (const FAcPreWorldArtOption* Option = Art ? Art->FindProfession(Draft.template_index) : nullptr)
 	{
-		Window->SetTextDocument(0x100003E0, {Option->Lore});
+		Window->SetTextDocument(0x100003E0, {AcServerFeatures::GetProfessionText(*this, Option->Lore)});
 	}
 }
 

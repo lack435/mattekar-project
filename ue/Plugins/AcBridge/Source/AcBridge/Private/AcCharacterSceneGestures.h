@@ -13,11 +13,14 @@ namespace AcCore
 }
 
 class UAcCharacterPresentationDomain;
+class UAcRetainedPartAnimInstance;
+class USkeletalMesh;
 class USkeletalMeshComponent;
 
 /**
- * What a figure in a character scene does besides standing (#9476): a nod when the player chooses it, and every so often
- * one of retail's own small motions, blended over its idle. The clips are the body's own, from the player's DATs.
+ * What a figure in a character scene does besides standing (#9476): a nod when the player chooses it, every so often one of
+ * retail's own small motions, and the stand of a combat stance while it shows its weapon, blended over its idle. The clips
+ * are the body's own, from the player's DATs.
  */
 class FAcCharacterSceneGestures final
 {
@@ -27,6 +30,10 @@ public:
 
 	/** The body standing now, whose DATs it is from, and whether it holds something. */
 	void SetBody(const FString& DatDirectory, uint32 InSetupId, bool bInArmed);
+	/** Stands ready in one of retail's combat styles from now on, until 0: at ease. A style the body lacks is at ease. */
+	void SetStance(uint32 Style) { Stance = Style; }
+	/** The style it stands in or is on its way to; 0 at ease. */
+	uint32 GetStance() const { return Stance; }
 	/** The figure was just chosen: it nods once it may move. */
 	void Greet() { bGreets = true; }
 	/** Plays one of retail's motion commands next, to try it. */
@@ -52,6 +59,9 @@ private:
 	static uint32 FindMotionTable(const AcCore::FDatContainer& Portal, uint32 SetupId);
 	static FClips Read(const FString& DatDirectory, uint32 SetupId);
 	void Begin(uint32 Command, double Now);
+	/** The stance, coming, standing or going; false when it is all at ease and a gesture may show. */
+	bool UpdateStance(UAcCharacterPresentationDomain& Presentation, UAcRetainedPartAnimInstance& Instance,
+		const USkeletalMesh& Mesh, double Now);
 
 	FString Directory;
 	uint32 SetupId = 0;
@@ -69,4 +79,15 @@ private:
 	uint32 Tried = 0;
 	bool bGreets = false;
 	TArray<FTransform> Pose;
+	/** The combat style asked for, and the one whose stand shows; 0 at ease. */
+	uint32 Stance = 0;
+	uint32 ShownStance = 0;
+	/** 0 to 1: how much of the stand shows over the idle, and how far ShownStance has come over the one before it. */
+	double StanceShare = 0.0;
+	double StanceChange = 1.0;
+	double StanceSeconds = 0.0;
+	double LastSeconds = 0.0;
+	TArray<FTransform> StancePose;
+	/** The pose another stance took over from. */
+	TArray<FTransform> BeforeStance;
 };

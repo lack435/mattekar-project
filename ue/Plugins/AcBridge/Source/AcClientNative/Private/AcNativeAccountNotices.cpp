@@ -1,6 +1,7 @@
 #include "AcNativeSessionWorker.h"
 
 #include "AcCore/AcAccountNotices.h"
+#include "AcNativeWireText.h"
 #include "Containers/StringConv.h"
 #include "Logging/LogMacros.h"
 #include "Misc/DateTime.h"
@@ -10,8 +11,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogAcNativeAccountNotices, Log, All);
 
 static FString AccountReason(const std::string& Reason)
 {
-	const FUTF8ToTCHAR Converted(Reason.data(), static_cast<int32>(Reason.size()));
-	return FString(Converted.Length(), Converted.Get());
+	return AcDecodeNativeWireText(Reason);
 }
 
 bool FAcNativeSessionWorker::ObserveAccountNotice(const uint8* Data, size_t Size)
@@ -38,6 +38,13 @@ bool FAcNativeSessionWorker::ObserveAccountNotice(const uint8* Data, size_t Size
 	{
 		Text = FString::Printf(TEXT("You have been booted from Asheron's Call%s."),
 			Reason.IsEmpty() ? TEXT(" for Code of Conduct Violations") : *Reason);
+		if (bGdleServer && Connection.WasLoginRepeated() && Reason.IsEmpty() && Phase == EAcNativeSessionPhase::Connecting)
+		{
+			// A classic GDL server boots a login this way when the account's next login request arrives.
+			// It takes only the GDLE login form, and may not be known as classic yet.
+			Text += TEXT("\n\nThis is probably not a ban: the server got a second login for this account and dropped the ")
+				TEXT("first. Trying again usually works.");
+		}
 		Error = EAcNativeSessionError::AccountBooted;
 	}
 	else

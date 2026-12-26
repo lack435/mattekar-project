@@ -199,6 +199,7 @@ void UAcCharacterPresentationDomain::ApplyCommittedCharacterRigSteady(
 	const bool bMayHold = Drawn && FindRestoredOutfit(*Drawn) &&
 		(State.OutfitHeldSinceSeconds == 0.0 || Now - State.OutfitHeldSinceSeconds < AcOutfitHoldSeconds);
 	TGuardValue<USkeletalMesh*> HeldOutfit(PresentingHeldOutfit, bMayHold ? Drawn : nullptr);
+	TGuardValue<FAcPresentedOutfit*> OutfitMemo(PresentingOutfitMemo, &State.PresentedOutfit);
 	TGuardValue<bool> PresentedHeld(bPresentedHeldOutfit, false);
 	TGuardValue<bool> OutfitBuilding(bPresentingOutfitBuilding, false);
 	const double WaitingSince = State.BodyPresentedFrame == 0 ? State.OutfitAwaitedSinceSeconds : State.OutfitHeldSinceSeconds;

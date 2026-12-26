@@ -1,6 +1,8 @@
 #include "AcAudioDomain.h"
 #include "AcAudioDropWarning.h"
+#include "AcPresentationFrame.h"
 #include "Misc/AutomationTest.h"
+#include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -28,6 +30,82 @@ bool FAcAudioNativeArmTest::RunTest(const FString& Parameters)
 		UAcAudioDomain::IsCooklessPrewarmRunning(false, true, true, false, 0, 786));
 	TestFalse(TEXT("a missing registry has nothing to wait for"),
 		UAcAudioDomain::IsCooklessPrewarmRunning(true, false, false, true, 0, 0));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcAudioNewNativeSessionTest,
+	"Mattekar.Audio.PortalEnterCueOutlivesTheLastSession", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcAudioNewNativeSessionTest::RunTest(const FString& Parameters)
+{
+	// Entering the world a second time from character select: the portal gate asks for its cue within a frame of the new
+	// session's sounds, before or after.
+	TStrongObjectPtr<UAcAudioDomain> Audio(NewObject<UAcAudioDomain>());
+	FAcFrameContextV2 Context{};
+	Context.bInWorld = true;
+	const FName World(TEXT("World"));
+	const FName Interface(TEXT("Interface"));
+	for (const bool bCueFirst : {true, false})
+	{
+		const TCHAR* const Order = bCueFirst ? TEXT("cue first") : TEXT("session first");
+		Audio->bOwnershipLatched = true;
+		Audio->Ownership = UAcAudioDomain::EOwnership::Active;
+		Audio->bHaveBaseline = true;
+		Audio->RenderEpoch = 1u;
+		Audio->SoundEpoch = 2u;
+		Audio->SoundLastSeq = 0u;
+		Audio->BusVoices.Empty();
+		Audio->BusVoices.FindOrAdd(World).AddDefaulted();
+		if (bCueFirst)
+		{
+			Audio->BusVoices.FindOrAdd(Interface).AddDefaulted();
+		}
+		Audio->DriveNativeOwnership(Context);
+		TestFalse(FString::Printf(TEXT("%s: the last session's sounds stop"), Order), Audio->BusVoices.Contains(World));
+		if (!bCueFirst)
+		{
+			Audio->BusVoices.FindOrAdd(Interface).AddDefaulted();
+		}
+		Audio->DriveNativeOwnership(Context);
+		TestTrue(FString::Printf(TEXT("%s: the cue's voice is kept"), Order), Audio->BusVoices.Contains(Interface));
+	}
+	Audio->StopAllOwnedVoices();
+	TestFalse(TEXT("closing the sound down stops it too"), Audio->BusVoices.Contains(Interface));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcAudioPortalCueViewSwitchTest,
+	"Mattekar.Audio.PortalEnterCueOutlivesTheViewSwitch", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcAudioPortalCueViewSwitchTest::RunTest(const FString& Parameters)
+{
+	// A remembered Original View takes over about 0.7 s into the portal's 1.1 s opening sound (#9737).
+	TStrongObjectPtr<UAcAudioDomain> Audio(NewObject<UAcAudioDomain>());
+	const FName World(TEXT("World"));
+	const FName Interface(TEXT("Interface"));
+	Audio->BusVoices.FindOrAdd(World).AddDefaulted();
+	Audio->BusVoices.FindOrAdd(Interface).AddDefaulted();
+	Audio->CommitEmulatedPresentation(EAcAudioPresentation::OriginalView, 1u);
+	TestFalse(TEXT("the other view's world sounds stop"), Audio->BusVoices.Contains(World));
+	TestTrue(TEXT("the cue's voice is kept"), Audio->BusVoices.Contains(Interface));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcAudioPreWorldClickTest,
+	"Mattekar.Audio.PreWorldClickIsNotHeardInTheWorld", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcAudioPreWorldClickTest::RunTest(const FString& Parameters)
+{
+	// The Enter World click and the portal's opening can both wait for the first tick in the world.
+	TStrongObjectPtr<UAcAudioDomain> Audio(NewObject<UAcAudioDomain>());
+	Audio->DropPreWorldInterfaceSounds(false);
+	Audio->DeferredInterfaceCues = {EAcInterfaceSoundCue::ButtonPress, EAcInterfaceSoundCue::TeleportEnter};
+	Audio->DropPreWorldInterfaceSounds(true);
+	TestTrue(TEXT("only the portal's opening goes in"),
+		Audio->DeferredInterfaceCues == TArray<EAcInterfaceSoundCue>{EAcInterfaceSoundCue::TeleportEnter});
+	Audio->DeferredInterfaceCues = {EAcInterfaceSoundCue::ButtonPress};
+	Audio->DropPreWorldInterfaceSounds(true);
+	TestEqual(TEXT("a click in the world waits its turn"), Audio->DeferredInterfaceCues.Num(), 1);
 	return true;
 }
 

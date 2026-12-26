@@ -1,3 +1,4 @@
+#include "AcNativeCasting.h"
 #include "AcNativeCombat.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -164,6 +165,42 @@ bool FAcNativeStanceAttackInputTest::RunTest(const FString&)
 	TestTrue(TEXT("charge matures from the press rather than stance confirmation"),
 		BeforeCharge.Advance(10.55).Bytes == AcCore::EncodeTargetedMeleeAttack(BeforeCharge.Sequence,
 			{BeforeCharge.Target, AC_ATK_HEIGHT_LOW, 0.5f}));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeStanceTurnedBackTest, "Mattekar.NativeCore.Combat.StanceTurnedBack",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeStanceTurnedBackTest::RunTest(const FString&)
+{
+	using AcCore::ECombatMode;
+	using EInput = EAcNativeCombatInputKind;
+	FStanceAttackFixture Unsent;
+	if (!TestTrue(TEXT("combat fixture is populated"), Unsent.Initialize()))
+	{
+		return false;
+	}
+	Unsent.Motion.PendingActionCount = 1;
+	Unsent.Input(EInput::Toggle, 10.0);
+	TestTrue(TEXT("the change waits for the stance to be ready"), Unsent.Advance(10.0).Bytes.empty());
+	TestNull(TEXT("the key again while it waits is taken"), Unsent.Input(EInput::Toggle, 10.2));
+	Unsent.Motion.PendingActionCount = 0;
+	TestTrue(TEXT("and the change still goes"), Unsent.Advance(10.3).Bytes ==
+		AcCore::EncodeChangeCombatMode(Unsent.Sequence, static_cast<uint32>(ECombatMode::Melee)));
+
+	FStanceAttackFixture Sent;
+	if (!TestTrue(TEXT("combat fixture is populated"), Sent.Initialize()))
+	{
+		return false;
+	}
+	Sent.Input(EInput::Toggle, 10.0);
+	TestTrue(TEXT("the change is sent"), Sent.Advance(10.0).SentMode == ECombatMode::Melee &&
+		AcCore::SetSentPlayerCombatMode(Sent.World, ECombatMode::Melee));
+	TestNull(TEXT("the key again is taken before the server answers"), Sent.Input(EInput::Toggle, 10.05));
+	TestTrue(TEXT("and asks for peace"), Sent.Combat.GetRequestedMode() == ECombatMode::NonCombat);
+	Sent.Motion.Style = 0x8000003Eu;
+	TestTrue(TEXT("which goes once the stance is ready"), Sent.Advance(10.1).Bytes ==
+		AcCore::EncodeChangeCombatMode(Sent.Sequence, static_cast<uint32>(ECombatMode::NonCombat)));
 	return true;
 }
 
@@ -537,6 +574,21 @@ bool FAcNativeRepeatInterruptTest::RunTest(const FString&)
 		TestTrue(TEXT("moving again with nothing under way sends nothing"), Moved.Advance(12.0, Repeat).Bytes.empty());
 		TestNull(TEXT("the next attack request is accepted"), Moved.Input(EInput::Press, 12.1));
 
+		// #9712: "You are too tired to do that!" ends the repeat; an error about something else does not.
+		FStanceAttackFixture TooFar;
+		if (!StartRepeat(TooFar))
+		{
+			return false;
+		}
+		TestTrue(TEXT("another error arrives"), TooFar.ObserveCombatEvent({0xF7B0, TooFar.Player, 5, 0x028A, 0x1D}));
+		TestTrue(TEXT("the repeat goes on"), TooFar.Advance(11.0, Repeat).Bytes.empty());
+		TestTrue(TEXT("another object's error arrives"),
+			TooFar.ObserveCombatEvent({0xF7B0, TooFar.Player + 1, 6, 0x028A, 0x3E}));
+		TestTrue(TEXT("and does not stop it"), TooFar.Advance(11.0, Repeat).Bytes.empty());
+		TestTrue(TEXT("the exhaustion error arrives"), TooFar.ObserveCombatEvent({0xF7B0, TooFar.Player, 6, 0x028A, 0x3E}));
+		TestTrue(TEXT("the error cancels the repeat"),
+			TooFar.Advance(11.1, Repeat).Bytes == AcCore::EncodeCancelAttack(TooFar.Sequence));
+
 		FStanceAttackFixture Peace;
 		if (!StartRepeat(Peace))
 		{
@@ -565,7 +617,7 @@ bool FAcNativeRepeatInterruptTest::RunTest(const FString&)
 		}
 		Stuck.Input(EInput::Toggle, 11.0);
 		Stuck.Advance(11.0, Repeat);
-		TestNotNull(TEXT("a second toggle while one waits is refused"), Stuck.Input(EInput::Toggle, 12.0));
+		TestNull(TEXT("a second toggle while one waits says nothing"), Stuck.Input(EInput::Toggle, 12.0));
 		// The server never finishes the swing, so the stance never readies for the change.
 		const FAcNativeCombatStep Expired = Stuck.Advance(19.0, Repeat);
 		TestTrue(TEXT("the stance change ends at its deadline with a notice"), Expired.Bytes.empty() && Expired.Notice);
@@ -1042,6 +1094,41 @@ bool FAcNativeServerStanceRefusalTest::RunTest(const FString&)
 		return false;
 	}
 	TestNull(TEXT("the peace a death brings is not a refusal"), Died.Advance(10.5).Notice);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeCombatRefusalTextTest, "Mattekar.NativeCore.Combat.RefusalText",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// #9712: a refused stance or cast says what retail says, naming the object.
+bool FAcNativeCombatRefusalTextTest::RunTest(const FString&)
+{
+	using EInput = EAcNativeCombatInputKind;
+	constexpr uint32 Orb = 0x80004321u;
+	FStanceAttackFixture Fixture;
+	if (!TestTrue(TEXT("the fixture holds an orb that is no caster"), Fixture.Initialize() &&
+		Fixture.Apply({0xF745, Orb, 0x11, 0, 0, 0, 0, 0, 0, 0, 0, 0x724F0003, 0x62, 0, 0x80, 0}) &&
+		Fixture.Apply({0xF7B0, Fixture.Player, 2, 0x23, Orb, 1u << 24})))
+	{
+		return false;
+	}
+	TestEqual(TEXT("the held item is named"), FString(Fixture.Input(EInput::Toggle, 10.0)),
+		FString(TEXT("You can't enter combat mode while wielding the Orb")));
+
+	FStanceAttackFixture Portal;
+	if (!TestTrue(TEXT("the portal fixture initializes"), Portal.Initialize()))
+	{
+		return false;
+	}
+	Portal.Motion.bInPortal = true;
+	TestEqual(TEXT("portal space refuses"), FString(Portal.Input(EInput::Toggle, 10.0)),
+		FString(TEXT("You can't enter combat mode while in portal space")));
+
+	using AcCore::ESpellCastOutcome;
+	TestEqual(TEXT("a wrong target is named"), AcNativeCastRefusal(ESpellCastOutcome::IncompatibleTarget, TEXT("Orb")),
+		FString(TEXT("This spell cannot be cast on Orb")));
+	TestTrue(TEXT("a cast that goes has no refusal"),
+		AcNativeCastRefusal(ESpellCastOutcome::SendTargeted, TEXT("Orb")).IsEmpty());
 	return true;
 }
 

@@ -1,16 +1,10 @@
 #include "AcRuntimeSkeletalMesh.h"
 
 #include "AcDomainProfile.h"
-#include "AcBridgeLog.h"
-#include "AcRuntimeAnimCodec.h"
-#include "AcRuntimeAnimSequence.h"
 #include "AcReferenceMeshBounds.h"
 #include "Animation/Skeleton.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "Engine/Engine.h"
 #include "Engine/SkeletalMesh.h"
-#include "Engine/World.h"
-#include "GameFramework/PlayerController.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
@@ -486,6 +480,7 @@ FAcRuntimeSkeletalBoundsBasis FAcRuntimeSkeletalMesh::MakeBoundsBasis(const FAcR
 		Basis.ReferencePoses.Add(Bone.Pose);
 	}
 	Basis.BoneBoxes.Init(FBox3f(ForceInit), BoneCount);
+	Basis.OwnBoxes.Init(FBox3f(ForceInit), BoneCount);
 	// Each bone's rest inverted once: a creature body has tens of thousands of vertices, and a transform's
 	// own inverse per influence cost the binding most of its time.
 	TArray<FMatrix44f> ToBone;
@@ -493,13 +488,19 @@ FAcRuntimeSkeletalBoundsBasis FAcRuntimeSkeletalMesh::MakeBoundsBasis(const FAcR
 	for (const FTransform& Pose : ComponentPoses) { ToBone.Add(FMatrix44f(Pose.ToInverseMatrixWithScale())); }
 	for (const FAcRuntimeSkinnedVertex& Vertex : Data.Vertices)
 	{
+		int32 Strongest = 0;
 		for (int32 Influence = 0; Influence < 4; ++Influence)
 		{
+			Strongest = Vertex.BoneWeights[Influence] > Vertex.BoneWeights[Strongest] ? Influence : Strongest;
 			const int32 BoneIndex = Vertex.InfluenceBone(Influence);
 			if (Vertex.BoneWeights[Influence] > 0.0f && Basis.BoneBoxes.IsValidIndex(BoneIndex))
 			{
 				Basis.BoneBoxes[BoneIndex] += FVector3f(ToBone[BoneIndex].TransformPosition(Vertex.Position));
 			}
+		}
+		if (const int32 Owner = Vertex.InfluenceBone(Strongest); Basis.OwnBoxes.IsValidIndex(Owner))
+		{
+			Basis.OwnBoxes[Owner] += FVector3f(ToBone[Owner].TransformPosition(Vertex.Position));
 		}
 	}
 	return Basis;
@@ -616,227 +617,4 @@ void FAcRuntimeSkeletalMesh::IncludeBounds(USkeletalMesh& Mesh, const FBox& Box)
 			Component->MarkRenderTransformDirty();
 		}
 	}
-}
-
-namespace
-{
-	TWeakObjectPtr<USkeletalMeshComponent> GSpawnedComponent;
-	TWeakObjectPtr<UAcRuntimeAnimSequence> GSpawnedSequence;
-
-	/** Two bones, one quad each, matching the headless proof's fixture. */
-	void BuildSpawnFixture(FAcRuntimeSkeletalMeshData& OutData)
-	{
-		OutData.Bones.Add({TEXT("Root"), INDEX_NONE, FTransform::Identity});
-		OutData.Bones.Add({TEXT("Child"), 0, FTransform(FVector(0.0, 0.0, 50.0))});
-		for (int32 BoneIndex = 0; BoneIndex < 2; ++BoneIndex)
-		{
-			const float BaseZ = static_cast<float>(BoneIndex) * 50.0f;
-			const int32 BaseVertex = OutData.Vertices.Num();
-			for (int32 Corner = 0; Corner < 4; ++Corner)
-			{
-				FAcRuntimeSkinnedVertex Vertex;
-				Vertex.Position = FVector3f(
-					(Corner == 1 || Corner == 2) ? 25.0f : -25.0f,
-					0.0f,
-					BaseZ + ((Corner >= 2) ? 25.0f : -25.0f));
-				Vertex.TangentX = FVector3f(1.0f, 0.0f, 0.0f);
-				Vertex.TangentZ = FVector3f(0.0f, -1.0f, 0.0f);
-				Vertex.UV = FVector2f(
-					(Corner == 1 || Corner == 2) ? 1.0f : 0.0f, (Corner >= 2) ? 1.0f : 0.0f);
-				Vertex.BoneIndex = static_cast<uint16>(BoneIndex);
-				OutData.Vertices.Add(Vertex);
-			}
-			const uint32 Base = static_cast<uint32>(BaseVertex);
-			OutData.Indices.Append({Base, Base + 1, Base + 2, Base, Base + 2, Base + 3});
-		}
-	}
-
-	// Spike-only: spawns the runtime-built mesh in front of the PIE camera so the
-	// -nullrhi construction proof can be confirmed against a real RHI.
-	//
-	// The mesh renders here, but the ANIMATION cannot be verified from the editor.
-	// UAnimSequence::GetCompressedData_Internal (AnimSequence.cpp:2024) ignores the
-	// CompressedData member for an uncooked package and reads CurrentPlatformData /
-	// DataByPlatformKeyHash instead, falling back to a static empty default. Only the
-	// non-const overload returns CompressedData, which is what a runtime build reads and
-	// what BuildRuntime populates. So in PIE the pose is always identity by design, and
-	// animated playback has to be verified in a game or packaged target.
-	FAutoConsoleCommandWithWorld GRuntimeSkeletalSpawnCmd(
-		TEXT("ac.RuntimeSkeletalSpawn"),
-		TEXT("Build a skeletal mesh at runtime and spawn it in front of the camera."),
-		FConsoleCommandWithWorldDelegate::CreateLambda(
-			[](UWorld* World)
-			{
-				if (World == nullptr)
-				{
-					UE_LOG(LogAcRuntimeContent, Error,
-						TEXT("AC_RUNTIME_SKELETAL_SPAWN FAIL reason=no-world"));
-					return;
-				}
-
-				FAcRuntimeSkeletalMeshData MeshData;
-				BuildSpawnFixture(MeshData);
-				USkeleton* Skeleton = nullptr;
-				FString Error;
-				USkeletalMesh* Mesh =
-					FAcRuntimeSkeletalMesh::Build(MeshData, Skeleton, Error);
-				if (Mesh == nullptr)
-				{
-					UE_LOG(LogAcRuntimeContent, Error,
-						TEXT("AC_RUNTIME_SKELETAL_SPAWN FAIL reason=build error=%s"), *Error);
-					return;
-				}
-
-				FVector ViewLocation = FVector::ZeroVector;
-				FRotator ViewRotation = FRotator::ZeroRotator;
-				if (APlayerController* Controller = World->GetFirstPlayerController())
-				{
-					Controller->GetPlayerViewPoint(ViewLocation, ViewRotation);
-				}
-				// Offset laterally as well as forward: spawning straight ahead puts it
-				// behind the player character, which occludes it.
-				const FVector SpawnLocation = ViewLocation + ViewRotation.Vector() * 250.0
-					+ FRotationMatrix(ViewRotation).GetScaledAxis(EAxis::Y) * 150.0
-					- FVector(0.0, 0.0, 40.0);
-
-				// The quad's normal is local -Y, so yaw it back a quarter turn from the view
-				// direction or it spawns edge-on to the camera and renders nothing.
-				const FRotator SpawnRotation(0.0, ViewRotation.Yaw - 90.0, 0.0);
-				AActor* Actor = World->SpawnActor<AActor>(SpawnLocation, SpawnRotation);
-				if (Actor == nullptr)
-				{
-					UE_LOG(LogAcRuntimeContent, Error,
-						TEXT("AC_RUNTIME_SKELETAL_SPAWN FAIL reason=spawn"));
-					return;
-				}
-
-				USkeletalMeshComponent* Component =
-					NewObject<USkeletalMeshComponent>(Actor);
-				Actor->SetRootComponent(Component);
-				Component->SetSkeletalMesh(Mesh);
-				Component->SetVisibility(true);
-				Component->RegisterComponent();
-
-				GSpawnedComponent = Component;
-
-				// Build a matching two-track clip and play it, so the runtime mesh is
-				// driven by a runtime sequence rather than standing in the bind pose.
-				constexpr int32 AnimKeyCount = 9;
-				TArray<uint8> Stream;
-				Stream.SetNumUninitialized(static_cast<int32>(
-					FAcRuntimeCompressedAnimData::ExpectedByteCount(2, AnimKeyCount)));
-				int64 Offset = 0;
-				for (int32 KeyIndex = 0; KeyIndex < AnimKeyCount; ++KeyIndex)
-				{
-					const float Alpha =
-						static_cast<float>(KeyIndex) / static_cast<float>(AnimKeyCount - 1);
-					// Monotonic ramp, not a sine: a sine returns to zero at both ends, so a
-					// stuck playhead reads identical to a pose that is never applied.
-					const float Angle = Alpha * 60.0f;
-					const FTransform3f Samples[2] = {
-						FTransform3f::Identity,
-						FTransform3f(
-							FQuat4f(FVector3f(1.0f, 0.0f, 0.0f), FMath::DegreesToRadians(Angle)),
-							FVector3f(0.0f, 0.0f, 50.0f), FVector3f(1.0f))};
-					for (const FTransform3f& Sample : Samples)
-					{
-						FMemory::Memcpy(Stream.GetData() + Offset, &Sample, sizeof(FTransform3f));
-						Offset += sizeof(FTransform3f);
-					}
-				}
-
-				UAcRuntimeAnimSequence* Sequence = UAcRuntimeAnimSequence::CreateRuntime();
-				UAcRuntimeAnimCodec* Codec =
-					NewObject<UAcRuntimeAnimCodec>(GetTransientPackage());
-				FString AnimError;
-				if (Sequence->BuildRuntime(
-						Skeleton, Codec, MoveTemp(Stream), 2, AnimKeyCount,
-						FFrameRate(AnimKeyCount - 1, 1), 1.0, AnimError))
-				{
-					GSpawnedSequence = Sequence;
-					Component->PlayAnimation(Sequence, /*bLooping*/ true);
-				}
-				else
-				{
-					UE_LOG(LogAcRuntimeContent, Error,
-						TEXT("AC_RUNTIME_SKELETAL_SPAWN anim build failed: %s"), *AnimError);
-				}
-
-				UE_LOG(LogAcRuntimeContent, Display,
-					TEXT("AC_RUNTIME_SKELETAL_SPAWN OK location=%s bounds_radius=%.1f ")
-					TEXT("registered=%d visible=%d world=%d proxy=%d lods=%d"),
-					*SpawnLocation.ToCompactString(),
-					Component->Bounds.SphereRadius,
-					Component->IsRegistered() ? 1 : 0,
-					Component->IsVisible() ? 1 : 0,
-					static_cast<int32>(World->WorldType),
-					Component->SceneProxy != nullptr ? 1 : 0,
-					Mesh->GetLODNum());
-			}));
-
-	// The decisive signal: a primitive that rasterized has a scene proxy and a
-	// LastRenderTime that tracks world time. Visible+registered alone prove neither.
-	FAutoConsoleCommandWithWorld GRuntimeSkeletalCheckCmd(
-		TEXT("ac.RuntimeSkeletalCheck"),
-		TEXT("Report whether the spawned runtime skeletal mesh is actually being drawn."),
-		FConsoleCommandWithWorldDelegate::CreateLambda(
-			[](UWorld* World)
-			{
-				USkeletalMeshComponent* Component = GSpawnedComponent.Get();
-				if (World == nullptr || Component == nullptr)
-				{
-					UE_LOG(LogAcRuntimeContent, Error,
-						TEXT("AC_RUNTIME_SKELETAL_CHECK FAIL reason=no-component"));
-					return;
-				}
-
-				const float WorldTime = World->GetTimeSeconds();
-				const float LastRender = Component->GetLastRenderTime();
-
-				// The bone transform proves the pose is actually being driven: if playback
-				// were inert this would sit at the bind pose every time it is sampled.
-				const FTransform ChildBone =
-					Component->GetBoneTransform(1, FTransform::Identity);
-				// Sample the sequence directly at the component's own playhead. If this
-				// moves while the component's bone does not, the codec is fine and the gap
-				// is in component evaluation; if neither moves, the gap is upstream.
-				// Axis-agnostic magnitude, sampled at a fixed time rather than the moving
-				// playhead: the ramp reaches 30 degrees at the clip midpoint.
-				float SequenceAngle = -1.0f;
-				float SequenceZ = 0.0f;
-				int32 SequenceValid = -1;
-				int32 SequenceKeys = -1;
-				float SequenceLength = -1.0f;
-				int32 SequenceSkeletonMatches = -1;
-				if (UAcRuntimeAnimSequence* Sequence = GSpawnedSequence.Get())
-				{
-					SequenceValid = Sequence->IsCompressedDataValid() ? 1 : 0;
-					SequenceKeys = Sequence->GetNumberOfSampledKeys();
-					SequenceLength = Sequence->GetPlayLength();
-					SequenceSkeletonMatches =
-						Sequence->GetSkeleton() == Component->GetSkeletalMeshAsset()->GetSkeleton()
-							? 1 : 0;
-					FTransform Sampled;
-					Sequence->GetBoneTransform(
-						Sampled, FSkeletonPoseBoneIndex(1), FAnimExtractContext(0.5),
-						/*bUseRawData*/ false);
-					SequenceAngle = FMath::RadiansToDegrees(Sampled.GetRotation().GetAngle());
-					SequenceZ = static_cast<float>(Sampled.GetTranslation().Z);
-				}
-
-				UE_LOG(LogAcRuntimeContent, Display,
-					TEXT("AC_RUNTIME_SKELETAL_CHECK proxy=%d last_render=%.2f world_time=%.2f ")
-					TEXT("delta=%.2f visible=%d bounds_radius=%.1f playing=%d position=%.3f ")
-					TEXT("component_angle=%.2f component_z=%.1f sequence_angle=%.2f ")
-					TEXT("sequence_z=%.1f bones=%d valid=%d seq_keys=%d seq_len=%.3f ")
-					TEXT("skeleton_match=%d"),
-					Component->SceneProxy != nullptr ? 1 : 0, LastRender, WorldTime,
-					WorldTime - LastRender, Component->IsVisible() ? 1 : 0,
-					Component->Bounds.SphereRadius,
-					Component->IsPlaying() ? 1 : 0, Component->GetPosition(),
-					FMath::RadiansToDegrees(ChildBone.GetRotation().GetAngle()),
-					ChildBone.GetTranslation().Z, SequenceAngle, SequenceZ,
-					Component->GetNumBones(), SequenceValid, SequenceKeys, SequenceLength,
-					SequenceSkeletonMatches);
-			}));
 }

@@ -18,6 +18,7 @@
 
 #include "AcSettingsWidgetHelpers.h"
 #include "AcSettingsModel.h"
+#include "AcSettingsPadPane.h"
 #include "AcSeasonDomain.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
@@ -222,6 +223,7 @@ void UAcSettingsWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 	TickPagePrebuild();
 	TickVideoMemoryRow();
 	FollowSeasonAvailability();
+	TickPad();
 	if (BrightnessCalibration)
 	{
 		BrightnessCalibration->Tick();
@@ -438,6 +440,11 @@ int32 UAcSettingsWidget::GetCertificationAccessibleControlCount() const
 
 FString UAcSettingsWidget::GetCertificationFocusedControl() const
 {
+	if (PadPane && PadPane->IsEntered())
+	{
+		const UWidget* const On = PadPane->GetControl();
+		return On ? On->GetName() : FString();
+	}
 	for (UButton* Button : FocusButtons)
 	{
 		if (IsCertificationWidgetRendered(Button) && Button->HasAnyUserFocus())
@@ -527,7 +534,7 @@ FReply UAcSettingsWidget::NativeOnPreviewKeyDown(
 	if (InKeyEvent.GetKey() == EKeys::Escape ||
 		InKeyEvent.GetKey() == EKeys::Gamepad_FaceButton_Right)
 	{
-		return HandleShellEscape() ? FReply::Handled() : FReply::Unhandled();
+		return HandleShellEscape(InKeyEvent.GetKey() == EKeys::Gamepad_FaceButton_Right) ? FReply::Handled() : FReply::Unhandled();
 	}
 	// #2637: outside a capture, Delete or Backspace clears the binding button that holds the keyboard.
 	if ((InKeyEvent.GetKey() == EKeys::Delete || InKeyEvent.GetKey() == EKeys::BackSpace) &&

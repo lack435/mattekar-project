@@ -455,13 +455,13 @@ bool UAcWorldStreamer::EnsureDrudgeCellAssets(const FAcEnvCell& Cell, uint32 Ful
 {
 	if (DungeonDressing && (AcDrudgePassageFit::IsCandidate(Cell) || AcDrudgeArmory::IsCandidate(Cell)))
 	{
-		return DungeonDressing->EnsurePassageFit(Cell, [this, FullCellId](uint16 Index)
+		return DungeonDressing->EnsurePassageFit(Cell, FullCellId, [this, FullCellId](uint16 Index)
 		{
 			return static_cast<const FAcEnvCell*>(State().EnvCellsByCell.Find((FullCellId & 0xFFFF0000u) | Index));
 		});
 	}
 	return !(AcDrudgeCitadel::IsStyled(Cell) || AcDrudgeGallery::IsStyled(Cell) || AcDrudgeHall::StyledSlots(Cell) || AcDrudgeHall::CitadelPanels(Cell).Slots) ||
-		EnsureTownDecorationSet(AcTownDecorationAssets::ESet::DrudgeCitadel);
+		EnsureTownDecorationSet(AcTownDecorationAssets::ESet::DrudgeCitadel, FullCellId >> 16);
 }
 
 FName UAcWorldStreamer::RiverstonePassageRole(const FAcEnvCell& Cell, uint32 FullCellId) const
@@ -481,24 +481,24 @@ bool UAcWorldStreamer::EnsureDungeonCellAssets(const FAcEnvCell& Cell, uint32 Fu
 	bPending |= (bChamber || (DungeonDressing && DungeonDressing->IsDressed(Cell) && (!AcEarthTunnel::IsStyled(Cell) || AcEarthDoorReducer::IsCandidate(Cell)) && !AcSanctuaryDungeon::StyledSlots(Cell) && !AcMossDungeon::StyledSlots(Cell) && !AcOlthoiHive::IsStyled(Cell) &&
 		(!AcDrudgeCitadel::IsStyled(Cell) || AcDrudgeArmory::IsCandidate(Cell)) &&
 		!AcDrudgeGallery::IsStyled(Cell) && !AcDrudgeHall::StyledSlots(Cell) && !AcDrudgeHall::CitadelPanels(Cell).Slots)) &&
-		!EnsureTownDecorationSet(AcTownDecorationAssets::ESet::FurnishedChamber);
+		!EnsureTownDecorationSet(AcTownDecorationAssets::ESet::FurnishedChamber, FullCellId >> 16);
 	// A recipe's wall finish and ceiling pieces (docs/dungeon-generation.md "Recipes").
 	bPending |= DungeonDressing && DungeonDressing->IsDressed(Cell) && !DungeonDressing->AreRecipeKitsLoaded();
-	bPending |= AcEarthTunnel::IsStyled(Cell) && !EnsureTownDecorationSet(AcTownDecorationAssets::ESet::EarthTunnel);
-	bPending |= AcMossDungeon::StyledSlots(Cell) && !EnsureTownDecorationSet(AcTownDecorationAssets::ESet::MossGarden);
-	bPending |= AcOlthoiHive::IsStyled(Cell) && !EnsureTownDecorationSet(AcTownDecorationAssets::ESet::OlthoiHive);
-	bPending |= AcSanctuaryDungeon::StyledSlots(Cell) && !EnsureTownDecorationSet(AcTownDecorationAssets::ESet::SanctuaryDungeon);
+	bPending |= AcEarthTunnel::IsStyled(Cell) && !EnsureTownDecorationSet(AcTownDecorationAssets::ESet::EarthTunnel, FullCellId >> 16);
+	bPending |= AcMossDungeon::StyledSlots(Cell) && !EnsureTownDecorationSet(AcTownDecorationAssets::ESet::MossGarden, FullCellId >> 16);
+	bPending |= AcOlthoiHive::IsStyled(Cell) && !EnsureTownDecorationSet(AcTownDecorationAssets::ESet::OlthoiHive, FullCellId >> 16);
+	bPending |= AcSanctuaryDungeon::StyledSlots(Cell) && !EnsureTownDecorationSet(AcTownDecorationAssets::ESet::SanctuaryDungeon, FullCellId >> 16);
 	if (!RiverstonePassageRole(Cell, FullCellId).IsNone())
 	{
-		bPending |= !EnsureTownDecorationSet(AcTownDecorationAssets::ESet::RiverstonePassage);
+		bPending |= !EnsureTownDecorationSet(AcTownDecorationAssets::ESet::RiverstonePassage, FullCellId >> 16);
 	}
 	else if (UAcTombRoomKit::MayHaveStoryFit(Cell))
 	{
-		bPending |= !EnsureTownDecorationSet(AcTownDecorationAssets::ESet::TombRoom);
-		bPending |= !EnsureTownDecorationSet(AcTownDecorationAssets::ESet::WallTorch);
+		bPending |= !EnsureTownDecorationSet(AcTownDecorationAssets::ESet::TombRoom, FullCellId >> 16);
+		bPending |= !EnsureTownDecorationSet(AcTownDecorationAssets::ESet::WallTorch, FullCellId >> 16);
 	}
 	bPending |= !EnsureDrudgeCellAssets(Cell, FullCellId);
-	bPending |= AcDrudgeHall::IsLowerHallFloor(Cell) && !EnsureTownDecorationSet(AcTownDecorationAssets::ESet::WallTorch);
+	bPending |= AcDrudgeHall::IsLowerHallFloor(Cell) && !EnsureTownDecorationSet(AcTownDecorationAssets::ESet::WallTorch, FullCellId >> 16);
 	return !bPending;
 }
 

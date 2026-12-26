@@ -1,5 +1,6 @@
 #include "MattekarSettingsSubsystem.h"
 #include "AcGamepadControls.h"
+#include "AcGamepadFocusGate.h"
 #include "AcUiZBands.h"
 #include "AcAudioAccessibilityEffect.h"
 
@@ -258,6 +259,9 @@ void UMattekarSettingsSubsystem::Initialize(FSubsystemCollectionBase& Collection
 	ApplyRuntimeValues();
 	if (FSlateApplication::IsInitialized())
 	{
+		GamepadFocusGate = MakeShared<FAcGamepadFocusGate>([this] { return HasGamepadFocus(); },
+			[] { return UMattekarPlayerSettings::Get()->GetGamepad().StickDeadZone; });
+		FSlateApplication::Get().RegisterInputPreProcessor(GamepadFocusGate, EInputPreProcessorType::PreEngine);
 		ShellInputPreprocessor = MakeShared<FAcSettingsInputPreprocessor>(this);
 		FSlateApplication::Get().RegisterInputPreProcessor(ShellInputPreprocessor, 2);
 		FocusGuard = AcUiFocusPolicy::Install(*this);
@@ -332,6 +336,10 @@ void UMattekarSettingsSubsystem::Deinitialize()
 	FocusGuard.Reset();
 	if (FSlateApplication::IsInitialized())
 	{
+		if (GamepadFocusGate)
+		{
+			FSlateApplication::Get().UnregisterInputPreProcessor(GamepadFocusGate);
+		}
 		if (ShellInputPreprocessor.IsValid())
 		{
 			FSlateApplication::Get().UnregisterInputPreProcessor(ShellInputPreprocessor);
@@ -342,6 +350,7 @@ void UMattekarSettingsSubsystem::Deinitialize()
 				ActivationChangedHandle);
 		}
 	}
+	GamepadFocusGate.Reset();
 	ShellInputPreprocessor.Reset();
 	ActivationChangedHandle.Reset();
 	if (UGameViewportClient* Viewport = WindowCloseViewport.Get())
@@ -628,6 +637,24 @@ bool UMattekarSettingsSubsystem::HandleWindowCloseRequested()
 	return false;
 }
 
+bool UMattekarSettingsSubsystem::HasGamepadFocus() const
+{
+#if WITH_EDITOR
+	// ac.Gamepad.Sim plays a pad in an editor that is not in front. It passes the gates of all the editor's games.
+	for (const FWorldContext& Context : GEngine->GetWorldContexts())
+	{
+		const UWorld* World = Context.World();
+		const UAcBridgeSubsystem* Bridge = World ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
+		const UAcBridgeInput* Input = Bridge ? Bridge->GetInputSource() : nullptr;
+		if (Input && Input->HasDiagnosticPlatformFocusOverride())
+		{
+			return true;
+		}
+	}
+#endif
+	return AcAppFocus::HasInputFocus();
+}
+
 void UMattekarSettingsSubsystem::HandleApplicationActivationChanged(bool bActive)
 {
 	// The input source owns application focus (it also polls platform focus each tick). The shell's
@@ -754,7 +781,8 @@ bool UMattekarSettingsSubsystem::ValidateDeepLink(
 	if (CategoryId == TEXT("Gamepad"))
 	{
 		static const TSet<FName> Settings = {NAME_None, TEXT("GamepadLook"), TEXT("GamepadInvertVertical"),
-			TEXT("GamepadDeadZone"), TEXT("GamepadVibration"), TEXT("GamepadLockOn"), TEXT("ResetGamepad")};
+			TEXT("GamepadDeadZone"), TEXT("GamepadVibration"), TEXT("GamepadLockOn"),
+			TEXT("GamepadLightPushWalks"), TEXT("ResetGamepad")};
 		return Settings.Contains(SettingId) || AcInputActionCatalog::Find(SettingId) != nullptr;
 	}
 	if (CategoryId == TEXT("Accessibility"))
@@ -1133,7 +1161,8 @@ void UMattekarSettingsSubsystem::BuildEscapePlan(TArray<FAcUiEscapeStep>& OutSte
 	AcUiEscape::BuildEscapePlan(Inputs, OutSteps);
 }
 
-bool UMattekarSettingsSubsystem::HandleEscape(bool bMayOpenSystemMenu, bool bFromStart)
+bool UMattekarSettingsSubsystem::HandleEscape(bool bMayOpenSystemMenu, bool bFromStart,
+	const TFunction<bool(const FAcUiEscapeStep&)>& TakeWindowStep)
 {
 	LastEscapeSurface.Reset();
 	EscapeDismissables.RemoveAll([](const TWeakObjectPtr<UObject>& Entry) { return !Entry.IsValid(); });
@@ -1151,7 +1180,7 @@ bool UMattekarSettingsSubsystem::HandleEscape(bool bMayOpenSystemMenu, bool bFro
 		case EAcUiEscapeStepKind::SystemMenu:
 			UE_LOG(LogAcUi, Log, TEXT("Escape handled by the System Menu"));
 			LastEscapeOutcome = EAcEscapeOutcome::SystemMenuHandled;
-			return SettingsWidget->HandleShellEscape();
+			return SettingsWidget->HandleShellEscape(bFromStart);
 		case EAcUiEscapeStepKind::PassToDragDrop:
 			UE_LOG(LogAcUi, Log, TEXT("Escape left to Slate to cancel the drag-drop"));
 			LastEscapeOutcome = EAcEscapeOutcome::DragDropPassed;
@@ -1184,6 +1213,11 @@ bool UMattekarSettingsSubsystem::HandleEscape(bool bMayOpenSystemMenu, bool bFro
 		case EAcUiEscapeStepKind::WindowDismiss:
 		case EAcUiEscapeStepKind::WindowClose:
 		{
+			if (TakeWindowStep && TakeWindowStep(Step))
+			{
+				LastEscapeOutcome = EAcEscapeOutcome::Surface;
+				return true;
+			}
 			UObject* Consumer = nullptr;
 			bool bOpenSystemMenu = false;
 			if (WindowManager != nullptr && WindowManager->RunEscapeWindowStep(Step, Consumer, &bOpenSystemMenu))

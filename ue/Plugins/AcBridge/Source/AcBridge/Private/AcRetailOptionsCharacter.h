@@ -64,6 +64,8 @@ private:
 	uint32 PlayerId = 0;
 	uint32 BridgeEpoch = 0;
 	bool bRowsBuilt = false;
+	/** The options the page leaves out: the server has no use for them (AcServerFeatures). */
+	uint64 HiddenOptions = 0u;
 	bool bRevertPending = false;
 	/** Restores sent since the player last asked for one; a restore that keeps failing stops at a cap (Reset retries). */
 	int32 RevertAttempts = 0;

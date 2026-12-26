@@ -315,6 +315,8 @@ public:
 	bool GetTerrainVertexWord(uint32 LandblockWord, int32 VertexX, int32 VertexY, float& OutHeightCm, uint16& OutWord) const;
 	/** True while the streamed full-detail terrain actor for LandblockWord is realized in the world (#8816). */
 	bool HasRealizedTerrainBlock(uint32 LandblockWord) const;
+	/** Adds the ground of every streamed landblock more than Radius landblocks from Landblock. */
+	void AppendTerrainBeyond(uint32 Landblock, int32 Radius, TArray<TWeakObjectPtr<UPrimitiveComponent>>& Out) const;
 	/** Which terrain GetTerrainVertex reads for a landblock: changes when a world DAT overlay's record replaces the
 	 *  installed world's, or that overlay goes. Consumers that cache per-block terrain rebuild on a change. */
 	uint64 GetTerrainSourceStamp(uint32 LandblockWord) const;
@@ -569,6 +571,7 @@ private:
 	friend class UAcWaterOwnershipService;
 	friend class UAcStaticSnowBindingService;
 	friend class FAcSandEntrance;
+	friend class FAcCharacterSceneOtherGroundTest;
 	friend class FAcWorldStreamerBindingRetirementTest;
 	friend class FAcWorldStreamerWeatherPruningTest;
 	friend class FAcWorldStreamerSceneryLifecycleTest;
@@ -877,8 +880,8 @@ private:
 	friend class FAcTownDecorationAssetsTest;
 	friend class UAcDungeonDressing; // generated dungeon dressing loads its strips with the furnished chamber set
 	bool EnsureTownDecorationAssets(uint32 Landblock, uint32 ModelOrShape);
-	/** Request one set; true once loaded or failed. With no Landblock it stays for the session (FAcTownDecorationLoad). */
-	bool EnsureTownDecorationSet(AcTownDecorationAssets::ESet Set, TOptional<uint32> Landblock = {});
+	/** Request one set for a landblock; true once loaded or failed. It stays while that landblock is resident (FAcTownDecorationLoad). */
+	bool EnsureTownDecorationSet(AcTownDecorationAssets::ESet Set, uint32 Landblock);
 	FName RiverstonePassageRole(const FAcEnvCell& Cell, uint32 FullCellId) const;
 	bool EnsureDungeonCellAssets(const FAcEnvCell& Cell, uint32 FullCellId, bool bChamber);
 	bool EnsureDrudgeCellAssets(const FAcEnvCell& Cell, uint32 FullCellId);

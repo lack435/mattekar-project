@@ -91,6 +91,14 @@ struct FAcRuntimeSkeletalBoundsBasis
 	TArray<FTransform> ReferencePoses;
 	/** Invalid for a bone no vertex follows. */
 	TArray<FBox3f> BoneBoxes;
+	/**
+	 * Each vertex once, with the bone that moves it most: the figure as it is drawn, near enough to frame or point at.
+	 * A garment's skirt follows several bones, and BoneBoxes gives each the whole of it. Empty when it was not measured.
+	 */
+	TArray<FBox3f> OwnBoxes;
+
+	/** The boxes to frame or point at a figure with. */
+	const TArray<FBox3f>& GetFigureBoxes() const { return OwnBoxes.IsEmpty() ? BoneBoxes : OwnBoxes; }
 };
 
 /** A mesh's checked levels with their render buffers filled, ready for BuildPrepared (FAcRuntimeSkeletalMesh::Prepare). */

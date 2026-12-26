@@ -186,7 +186,8 @@ namespace AcCore
 		const FMotionSelection Result = SelectInternal(Table, Command, Rate, FindFrameCount, false);
 		if (Result.bAccepted)
 		{
-			QueueMotion(Command, Result.TransitionCount);
+			QueueMotion(Command, Result.TransitionCount, bSelectionHoldsJump || !MotionCommand::AllowsJump(Command) ||
+				(bForwardBlocksJump && !(Command & MotionActionBit)));
 		}
 		return Result;
 	}
@@ -403,6 +404,7 @@ namespace AcCore
 		const FMotionSelection Result = StopInternal(Table, Command, FindFrameCount);
 		if (Result.bAccepted)
 		{
+			// Retail queues a stop as free to jump whatever it ends, even in a change of control.
 			QueueMotion(MotionCommand::Ready, Result.TransitionCount);
 		}
 		return Result;
@@ -422,7 +424,7 @@ namespace AcCore
 			}
 		}
 		const FMotionSelection Result = StopInternal(Table, Substate, FindFrameCount);
-		QueueMotion(MotionCommand::Ready, Result.TransitionCount);
+		QueueMotion(MotionCommand::Ready, Result.TransitionCount, bForwardBlocksJump);
 	}
 
 	FMotionSelection FMotionSequence::StopInternal(const FDatMotionTable& Table, uint32_t Command,

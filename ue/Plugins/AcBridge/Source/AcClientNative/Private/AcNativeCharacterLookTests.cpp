@@ -25,8 +25,9 @@ bool FAcNativeCharacterLookComposeTest::RunTest(const FString& Parameters)
 	// Two parts; holding location 1 is on part 1, two metres along X.
 	AppendWords(Records[BodySetup], {BodySetup, 0, 2, 0x01000001, 0x01000002, 1, 1, 1, Two, 0, 0, One, 0, 0, 0});
 	Records[BodySetup].resize(Records[BodySetup].size() + 22 * sizeof(uint32)); // Empty sections and defaults.
-	AppendWords(Records[SwordSetup], {SwordSetup, 0, 1, 0x01000003});
-	Records[SwordSetup].resize(Records[SwordSetup].size() + 23 * sizeof(uint32));
+	// A frame for placement 3 alone.
+	AppendWords(Records[SwordSetup], {SwordSetup, 0, 1, 0x01000003, 0, 0, 1, 3, 0, 0, 0, One, 0, 0, 0, 0});
+	Records[SwordSetup].resize(Records[SwordSetup].size() + 20 * sizeof(uint32));
 	const FString DatDirectory = FPaths::Combine(AcTestScratch::Dir(),
 		FGuid::NewGuid().ToString(EGuidFormats::Digits).Left(8));
 	IFileManager::Get().MakeDirectory(*DatDirectory, true);
@@ -47,7 +48,9 @@ bool FAcNativeCharacterLookComposeTest::RunTest(const FString& Parameters)
 	UnknownModel.Object.SetupId = 0x020000FF;
 	FAcNativeHeldLook UnknownLocation = Sword;
 	UnknownLocation.LocationId = 9;
-	Look.Held = {UnknownModel, Sword, UnknownLocation};
+	FAcNativeHeldLook Unposed = Sword;
+	Unposed.PlacementId = 6;
+	Look.Held = {UnknownModel, Sword, UnknownLocation, Unposed};
 	{
 		FAcNativeAppearance Appearance;
 		FAcNativeCharacterAppearance Out;
@@ -56,11 +59,12 @@ bool FAcNativeCharacterLookComposeTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("the body's size"), Out.Scale, 1.5f);
 		TestTrue(TEXT("the worn part"), Out.Body.PartSwaps.Num() == 1 && Out.Body.PartSwaps[0].part_index == 1 &&
 			Out.Body.PartSwaps[0].gfx_did == 0x01000009);
-		if (TestEqual(TEXT("only the item these DATs can hang on the body"), Out.Held.Num(), 1))
+		if (TestEqual(TEXT("only the items these DATs can hang on the body"), Out.Held.Num(), 2))
 		{
 			TestEqual(TEXT("the item's model"), Out.Held[0].Appearance.SetupId, SwordSetup);
 			TestEqual(TEXT("the item's weenie"), Out.Held[0].Appearance.WeenieClassId, 7u);
 			TestEqual(TEXT("its placement"), Out.Held[0].PlacementId, 3u);
+			TestEqual(TEXT("a model without a frame for its placement takes the first"), Out.Held[1].PlacementId, 0u);
 			TestEqual(TEXT("the part it rides"), Out.Held[0].ParentPart, 1u);
 			TestEqual(TEXT("its place on the part"), Out.Held[0].PartRelative.Origin.X, 2.0f);
 		}

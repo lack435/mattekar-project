@@ -83,7 +83,7 @@ bool UAcAudioDomain::PlayInterfaceSound(EAcInterfaceSoundCue Cue)
 		++InterfaceRejected;
 		return false;
 	}
-	if (Ownership != EOwnership::Active && Ownership != EOwnership::DirectPending && !bPreWorldInterface)
+	if (Ownership != EOwnership::Active && Ownership != EOwnership::DirectPending && !bNativeInterface)
 	{
 		// Native UI has no client-side counterpart to remain audible during the one-way REPLAY
 		// handshake. Preserve a bounded trigger window and render it once ownership arms.
@@ -139,10 +139,19 @@ bool UAcAudioDomain::PlayInterfaceSound(EAcInterfaceSoundCue Cue)
 	return false;
 }
 
+void UAcAudioDomain::DropPreWorldInterfaceSounds(bool bInWorld)
+{
+	if (bInWorld && !bInterfaceWasInWorld)
+	{
+		DeferredInterfaceCues.RemoveAll([](EAcInterfaceSoundCue Cue) { return Cue != EAcInterfaceSoundCue::TeleportEnter; });
+	}
+	bInterfaceWasInWorld = bInWorld;
+}
+
 void UAcAudioDomain::FlushDeferredInterfaceSounds()
 {
 	if (DeferredInterfaceCues.IsEmpty() ||
-		(Ownership != EOwnership::Active && Ownership != EOwnership::DirectPending))
+		(Ownership != EOwnership::Active && Ownership != EOwnership::DirectPending && !bNativeInterface))
 	{
 		return;
 	}

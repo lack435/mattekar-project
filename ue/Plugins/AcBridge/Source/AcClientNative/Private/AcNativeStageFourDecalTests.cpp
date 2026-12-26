@@ -303,6 +303,16 @@ bool FAcNativeWorldNameTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("with its name"), Answer.Name, FString(TEXT("Sword")));
 	TestEqual(TEXT("and its item type"), Answer.ItemType, 1u);
 	TestFalse(TEXT("an object the world does not hold is not"), Worker->QueryWorldName(Sword + 1, Answer));
+
+	// The server's names are Windows-1252: "Caf" and the byte 0xE9.
+	constexpr uint32 Accented = Sword + 2;
+	TestTrue(TEXT("an accented object decodes"), Access::ConsumeIntoWorld(*Worker, {
+		AcCore::CreateObjectMessageType, Accented, 0x11,
+		AcCore::PhysicsDescFlags::HasPosition | AcCore::PhysicsDescFlags::HasSetup, 0,
+		0xA9B40019, 0, 0, 0, 0x3F800000u, 0, 0, 0, 0x02000001, 0, 0, 0, 0, 1,
+		0, 0x61430004, 0x0000E966, 1, 1, 0}));
+	TestTrue(TEXT("and is named with its accent"),
+		Worker->QueryWorldName(Accented, Answer) && Answer.Name == TEXT("Caf\u00E9"));
 	return true;
 }
 

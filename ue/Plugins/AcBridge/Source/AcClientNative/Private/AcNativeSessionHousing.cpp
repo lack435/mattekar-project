@@ -2,6 +2,7 @@
 
 #include "AcCore/AcHousingActions.h"
 #include "AcNativeSession.h"
+#include "AcNativeWireText.h"
 #include "Containers/StringConv.h"
 #include "Misc/ScopeLock.h"
 
@@ -102,9 +103,8 @@ void FAcNativeSessionWorker::ObserveAvailableHousesLocked(const AcCore::FInbound
 	}
 
 	const std::string Text = AcCore::FormatAvailableHouses(*Houses);
-	const FUTF8ToTCHAR Converted(Text.data(), static_cast<int32>(Text.size()));
 	FAcNativeGameplayText Line;
-	Line.Text = FString(Converted.Length(), Converted.Get());
+	Line.Text = AcDecodeNativeWireText(Text);
 	Line.ChatType = 0;
 	// Keep the reply together across the bounded UI event queue.
 	AppendUiEvent({MoveTemp(Line)});

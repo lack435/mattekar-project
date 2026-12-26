@@ -19,6 +19,7 @@
 #include "AcPreWorldDomain.h"
 #include "AcPreWorldModel.h"
 #include "AcPreWorldPresentationPolicy.h"
+#include "AcPreWorldScreenInternal.h"
 #include "AcPreWorldSnowfall.h"
 #include "AcTeleportGate.h"
 #include "AcTextStyle.h"
@@ -345,6 +346,7 @@ void UAcPreWorldScreen::TickScene(float DeltaSeconds)
 		? Domain->Subsystem->GetDomain<UAcNotificationsDomain>() : nullptr;
 	SelectStage->Tick(DeltaSeconds, Notices && !Notices->GetStack().IsEmpty());
 	CreateStage->Tick(DeltaSeconds);
+	TickCreateGear(DeltaSeconds);
 	if (bRefreshHeld && !IsChangingStage())
 	{
 		// Out of sight, the old screen gives way.
@@ -497,7 +499,7 @@ bool UAcPreWorldScreen::FocusSelectedRow()
 	if (Chosen)
 	{
 		FocusControl(Chosen);
-		RosterListScroll->ScrollWidgetIntoView(Chosen);
+		AcCharacterScreenStyle::ScrollIntoView(*RosterListScroll, *Chosen);
 	}
 	return Chosen != nullptr;
 }
@@ -523,7 +525,7 @@ bool UAcPreWorldScreen::StepSelection(int32 Direction, bool bFocusRow)
 				FocusControl(Row);
 			}
 			ActivateRosterIdentity(Row->GetCharacterGid());
-			RosterListScroll->ScrollWidgetIntoView(Row);
+			AcCharacterScreenStyle::ScrollIntoView(*RosterListScroll, *Row);
 			return true;
 		}
 	}
@@ -659,7 +661,7 @@ bool UAcPreWorldScreen::MoveSceneFocus(const FIntPoint& Direction)
 			FocusControl(List[To]);
 			if (UAcPreWorldRosterButton* Row = To < RowCount ? Cast<UAcPreWorldRosterButton>(List[To]) : nullptr)
 			{
-				RosterListScroll->ScrollWidgetIntoView(Row);
+				AcCharacterScreenStyle::ScrollIntoView(*RosterListScroll, *Row);
 				ActivateRosterIdentity(Row->GetCharacterGid());
 			}
 		}

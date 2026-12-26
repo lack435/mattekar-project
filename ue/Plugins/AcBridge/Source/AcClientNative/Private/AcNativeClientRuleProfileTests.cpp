@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AcCore/AcByteReader.h"
+#include "AcCore/AcCharacterCreation.h"
 #include "AcCore/AcClientRuleProfile.h"
 #include "AcCore/AcPlayerDescription.h"
 #include "AcCore/AcTransportConnection.h"
@@ -55,6 +56,17 @@ bool FAcNativeClientRuleProfileTest::RunTest(const FString&)
 	TestFalse(TEXT("Dark Destiny hides the band when the skill is missing"), Rules.CombatBand.IsVisible(Qualities));
 	TestEqual(TEXT("Retail expansion accounts can roll the fourth heritage"), Stock.GetRandomHeritageCount(true), 4);
 	TestEqual(TEXT("Dark Destiny rolls only the first three heritages"), Rules.GetRandomHeritageCount(true), 3);
+	const AcCore::FCharacterCreationRules Expanded = Stock.GetCreationRules(true);
+	const AcCore::FCharacterCreationRules Plain = Stock.GetCreationRules(false);
+	TestTrue(TEXT("Retail follows the server's expansion flag"), Expanded.IsHeritageOffered(4) &&
+		Expanded.IsHeritageOffered(13) && !Plain.IsHeritageOffered(4) && Plain.IsHeritageOffered(5));
+	const AcCore::FCharacterCreationRules Classic = AcCore::ClassicGdlClientRules.GetCreationRules(true);
+	TestTrue(TEXT("Classic GDL offers three heritages and no Sanamar, whatever the flag says"),
+		Classic.IsHeritageOffered(1) && Classic.IsHeritageOffered(3) && !Classic.IsHeritageOffered(4) &&
+		!Classic.IsHeritageOffered(5) && !Classic.bAllowHeritageFourAndSanamar);
+	const AcCore::FClientRuleProfile Combined = AcCore::MakeClassicGdlRules(Rules);
+	TestTrue(TEXT("Classic GDL keeps what the DATs set"), Combined.bOriginalHeritagesOnly &&
+		Combined.CombatBand.SkillId == Rules.CombatBand.SkillId);
 	TestTrue(TEXT("The starting town gets its display label"), Rules.GetStartingAreaLabel("Sanamar") == "Random");
 	TestTrue(TEXT("Retail keeps the DAT label"), Stock.GetStartingAreaLabel("Sanamar") == "Sanamar");
 	return true;

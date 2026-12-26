@@ -6,6 +6,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "ac_bridge_protocol.h"
 
 // A stereo PCM16 WAV of FrameCount frames, enough for the bank's structural checks.
 static TArray<uint8> MakeAcTestStereoWave(int32 FrameCount)

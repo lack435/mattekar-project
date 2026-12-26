@@ -325,8 +325,9 @@ void UAcActionBarWidget::HandleActionBarChanged(const FAcUiActionBarState& Actio
 	ApplyActionBar(ActionBar);
 }
 
-void UAcActionBarWidget::ApplyActionBar(const FAcUiActionBarState& ActionBar)
+void UAcActionBarWidget::ApplyActionBar(const FAcUiActionBarState& NewActionBar)
 {
+	const FAcUiActionBarState& ActionBar = ActionBarDomain ? ActionBarDomain->AsShown(NewActionBar) : NewActionBar;
 	if (!IsSplitView())
 	{
 		bSplitViewShown = false;

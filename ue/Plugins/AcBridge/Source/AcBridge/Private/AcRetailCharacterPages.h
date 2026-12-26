@@ -55,6 +55,8 @@ private:
 	void SelectRow(uint32 ListId, int32 Index);
 	void ClosePage(bool bInformation);
 	void HostPage(bool bInformation);
+	/** Whether the server has titles: no Titles tab otherwise. */
+	bool IsTitlesOffered() const;
 
 	UPROPERTY(Transient) TObjectPtr<UAcCharacterDomain> Owner = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcRetailWindowSurface> InformationSurface = nullptr;

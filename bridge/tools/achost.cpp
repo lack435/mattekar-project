@@ -76,6 +76,7 @@
 #include "display_wait.h"
 #include "lobby_login.h"
 #include "host_backend.h"
+#include "flavor.h"
 #include "host_windows.h"
 #include "achost_internal.h"
 #include "file_access.h"
@@ -236,9 +237,12 @@ namespace AcHostPrivate {
         const std::vector<bool> noMods = mod_scan::NoModsSwitches(arguments, rodat_detail::IsValueOption);
         // So is the backend switch (host_backend.h).
         const std::vector<bool> backendSwitch = host_backend::SwitchPositions(arguments);
+        // And -flavor with its value (flavor.h).
+        const std::vector<bool> flavorSwitch = flavor::Find(arguments).Positions;
         std::wstring out;
         for (int i = 1; i < argc; ++i) {
-            if (noMods[static_cast<size_t>(i - 1)] || backendSwitch[static_cast<size_t>(i - 1)]) continue;
+            const size_t position = static_cast<size_t>(i - 1);
+            if (noMods[position] || backendSwitch[position] || flavorSwitch[position]) continue;
             if (!out.empty()) out += L' ';
             // Correct CommandLineToArgvW-inverse quoting (escapes embedded quotes and
             // trailing backslashes), so a password like a"b survives -- both when
@@ -247,6 +251,24 @@ namespace AcHostPrivate {
         }
         LocalFree(argv);
         return out;
+    }
+
+    // The game's argument for this launch's -flavor switch (flavor.h); empty without one.
+    static std::wstring FlavorArgument() {
+        int argc = 0;
+        LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+        if (!argv) return L"";
+        const flavor::Switch found = flavor::Find(std::vector<std::wstring>(argv + 1, argv + argc));
+        LocalFree(argv);
+        if (!found.Value) return L"";
+        const std::wstring argument = flavor::GameArgument(*found.Value);
+        // The value itself is not logged: a mistyped launcher line could put a login there.
+        if (argument.empty()) {
+            Log("[host] -flavor ignored: its value is not test, beta or stable");
+        } else {
+            Log("[host] -flavor: starting the game with%s", Utf8(argument).c_str());
+        }
+        return argument;
     }
 
     static std::wstring DirOf(const std::wstring& file) {
@@ -774,6 +796,7 @@ namespace AcHostPrivate {
     }
     ucmd += ModArguments(InstallRoot, exedir);
         if (Release) ucmd += crash_report::GameArguments(*Release);
+        ucmd += FlavorArgument();
         ucmd += ExtraArguments;
         std::vector<wchar_t> umut(ucmd.begin(), ucmd.end()); umut.push_back(0);
         STARTUPINFOW usi{}; usi.cb = sizeof(usi); PROCESS_INFORMATION upi{};

@@ -7,6 +7,7 @@
 #include "AcWeatherDomain.h"
 #include "AcWeatherDomainInternal.h"
 
+#include "AcAdminFog.h"
 #include "AcAssetLibrary.h"
 #include "AcBridgeLog.h"
 #include "AcBridgeSubsystem.h"
@@ -21,9 +22,12 @@
 #include "Util/AcMeshPipelines.h"
 #include "Util/AcWindGust.h"
 #include "AcLightingController.h"
+#include "AcLobbyDomain.h"
+#include "AcNativeSession.h"
 #include "AcPlayerOptionCatalog.h"
 #include "AcSeasonDomain.h"
 #include "AcSettingsDomain.h"
+#include "AcTeleportGate.h"
 #include "AcWaterDomain.h"
 #include "AcWaterTerrainGrid.h"
 #include "AcWorldStreamer.h"
@@ -321,11 +325,14 @@ void UAcWeatherDomain::ApplySkyLook()
 				FLinearColor(CloudFieldState.WindDir.X, CloudFieldState.WindDir.Y,
 					CloudFieldState.DetailPhase, 0.0f));
 			CloudMID->SetScalarParameterValue(TEXT("CloudType"), CloudFieldState.CloudType);
-			CloudMID->SetScalarParameterValue(TEXT("Density"), CloudFieldState.Density);
+			// The height fog leaves the clouds alone (r.VolumetricCloud.HeightFog 0), so under a fog
+			// mode they dissolve here instead, early enough not to stand white in a coloured sky.
+			const float CloudShare = AdminFog ? FMath::Cube(1.0f - AdminFog->GetStrength()) : 1.0f;
+			CloudMID->SetScalarParameterValue(TEXT("Density"), CloudFieldState.Density * CloudShare);
 			CloudMID->SetScalarParameterValue(TEXT("Erosion"), CloudFieldState.Erosion);
 			CloudMID->SetScalarParameterValue(TEXT("LowerTopFrac"), CloudFieldState.LowerTopFrac);
 			CloudMID->SetScalarParameterValue(TEXT("AnvilStrength"), CloudFieldState.AnvilStrength);
-			CloudMID->SetScalarParameterValue(TEXT("CirrusAmount"), CloudFieldState.CirrusAmount);
+			CloudMID->SetScalarParameterValue(TEXT("CirrusAmount"), CloudFieldState.CirrusAmount * CloudShare);
 			CloudMID->SetVectorParameterValue(TEXT("BaseAlbedo"), CloudFieldState.BaseAlbedo);
 			CloudMID->SetVectorParameterValue(TEXT("TopAlbedo"), CloudFieldState.TopAlbedo);
 			CloudMID->SetScalarParameterValue(TEXT("UndersideAO"), CloudFieldState.UndersideAO);
@@ -948,6 +955,67 @@ void UAcWeatherDomain::ApplyFog(const FAcFrameContextV2& Context, const FAcWeath
 	CloudFieldState.HorizonMistStrength = bDisableDistanceFog ? 0.0f
 		: FMath::Clamp(CurrentFogDensity / 0.024f, 0.0f, 1.0f) * (1.0f - Night);
 	CloudFieldState.HorizonMistColor = FinalFogColor;
+	if (bVisible && AdminFog && AdminFog->GetStrength() > 0.0f)
+	{
+		ApplyAdminFog(*Fog, !bDisableDistanceFog);
+	}
+}
+
+static TAutoConsoleVariable<float> CVarAdminFogDensity(TEXT("ac.weather.AdminFogDensity"), 0.22f,
+	TEXT("Fog density of the server's fog mode (AdminEnvirons) in the Remastered look."));
+static TAutoConsoleVariable<float> CVarAdminFogBrightness(TEXT("ac.weather.AdminFogBrightness"), 2.2f,
+	TEXT("Brightness of the server's fog mode, day and night: exposure dims it with the rest of the night."));
+static TAutoConsoleVariable<int32> CVarAdminFogForce(TEXT("ac.weather.AdminFogForce"), 0,
+	TEXT("Testing: a fog mode's colour as decimal ARGB, 0 for the server's."));
+
+void UAcWeatherDomain::AdvanceAdminFog(float Dt)
+{
+	UAcLobbyDomain* Lobby = Subsystem ? Subsystem->GetDomain<UAcLobbyDomain>() : nullptr;
+	const FAcNativeSession* Session = Lobby ? Lobby->FindNativeInWorldSession() : nullptr;
+	uint32 Color = Session ? Session->GetAdminFogColor() : 0u;
+	if (const int32 Forced = CVarAdminFogForce.GetValueOnGameThread())
+	{
+		Color = static_cast<uint32>(Forced);
+	}
+	if (!AdminFog)
+	{
+		if (!Color)
+		{
+			return;
+		}
+		AdminFog = MakePimpl<FAcAdminFog>();
+	}
+	const UAcTeleportGate* Gate = Subsystem ? Subsystem->GetTeleportGate() : nullptr;
+	AdminFog->Advance(Color, Gate && Gate->HidesWorld(), Dt);
+}
+
+void UAcWeatherDomain::ApplyAdminFog(UExponentialHeightFogComponent& Fog, bool bDistanceFog)
+{
+	const float Strength = AdminFog->GetStrength();
+	const FLinearColor Color = AdminFog->GetFogColor() * CVarAdminFogBrightness.GetValueOnGameThread();
+	// The haze closes in evenly when its density grows slowly first.
+	const float BaseDensity = Fog.FogDensity;
+	const float Density = FMath::Lerp(BaseDensity,
+		FMath::Max(BaseDensity, CVarAdminFogDensity.GetValueOnGameThread()), Strength * Strength);
+	Fog.SetFogDensity(Density);
+	// The colour follows the share of the haze that is the mode's, so it never builds up in the weather's grey first.
+	const float ColorShare = FMath::Lerp(Density > 0.0f ? 1.0f - BaseDensity / Density : 0.0f, 1.0f, Strength);
+	Fog.SetStartDistance(FMath::Lerp(Fog.StartDistance, 300.0f, Strength));
+	Fog.SetFogMaxOpacity(FMath::Lerp(Fog.FogMaxOpacity, 0.94f, Strength));
+	Fog.SetFogHeightFalloff(FMath::Lerp(Fog.FogHeightFalloff, 0.02f, Strength));
+	Fog.SetFogInscatteringColor(FMath::Lerp(Fog.FogInscatteringLuminance, Color, ColorShare));
+	Fog.SetSkyAtmosphereAmbientContributionColorScale(
+		FMath::Lerp(Fog.SkyAtmosphereAmbientContributionColorScale, FLinearColor::Black, ColorShare));
+	// The sun and sky light scatter in the volumetric part, so its albedo carries the colour there.
+	Fog.SetVolumetricFogAlbedo(FMath::Lerp(
+		Fog.VolumetricFogAlbedo.ReinterpretAsLinear(), AdminFog->GetFogColor(), ColorShare).ToFColorSRGB());
+	// The sky takes the fog too, as in retail.
+	Fog.SetFogCutoffDistance(0.0f);
+	if (bDistanceFog)
+	{
+		// The clouds' grey horizon mist gives way to the fog's own colour.
+		CloudFieldState.HorizonMistStrength *= 1.0f - Strength;
+	}
 }
 
 void UAcWeatherDomain::UpdateFogAnchor(bool bHavePlayer, double PlayerZ)

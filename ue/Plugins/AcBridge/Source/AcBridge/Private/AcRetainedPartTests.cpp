@@ -7,6 +7,7 @@
 #include "AcRetainedPartAnimInstance.h"
 #include "AcRetainedPartPresentation.h"
 #include "AcRuntimeAnimCodec.h"
+#include "AcRuntimeContentCacheDomain.h"
 #include "AcRuntimeAnimSequence.h"
 #include "AcRuntimeSkeletalMesh.h"
 #include "AcRuntimeSkeletalAssembly.h"
@@ -14,8 +15,10 @@
 #include "Animation/SkeletalMeshActor.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/Engine.h"
+#include "Engine/GameInstance.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
+#include "MattekarRenditionSubsystem.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
@@ -381,6 +384,50 @@ bool FAcRetainedPartComponentTest::RunTest(const FString&)
 	TestTrue(TEXT("the clip has a middle to keep"), MidClip > 0.0f);
 	TestEqual(TEXT("a new dress leaves the clip where it was"), Components[0]->GetPosition(), MidClip);
 	TestFalse(TEXT("empty preview equipment removes the previous runtime follower"), StaleFollower->IsRegistered());
+	// A previewed character wears the body it has in the world, a Restored outfit on its own rig's skeleton.
+	{
+		TStrongObjectPtr<UGameInstance> GameInstance(NewObject<UGameInstance>(GetTransientPackage()));
+		TStrongObjectPtr<USkeletalMesh> Outfit(FAcRuntimeSkeletalMesh::BuildWithSkeleton(Data, {}, *Skeleton, Error));
+		if (!TestNotNull(*Error, Outfit.Get())) { return false; }
+		USceneComponent* HeldItem = NewObject<USceneComponent>(Preview);
+		HeldItem->SetupAttachment(Components[0], TEXT("Bone1"));
+		HeldItem->SetRelativeLocation(FVector(1, 2, 3));
+		HeldItem->RegisterComponent();
+		Components[0]->SetPlayRate(0.7f);
+		Domain->SwapRuntimeBody(*Components[0], *Outfit);
+		TestTrue(TEXT("the figure draws its outfit"), Components[0]->GetSkeletalMeshAsset() == Outfit.Get());
+		TestEqual(TEXT("which goes on from the clip's place"), Components[0]->GetPosition(), MidClip);
+		TestEqual(TEXT("at its rate"), Components[0]->GetPlayRate(), 0.7f);
+		TestTrue(TEXT("still holding what it held"), HeldItem->GetAttachSocketName() == TEXT("Bone1") &&
+			HeldItem->GetComponentLocation().Equals(
+				Components[0]->GetSocketTransform(TEXT("Bone1")).TransformPosition(FVector(1, 2, 3)), 0.01));
+
+		constexpr uint8 Remastered = static_cast<uint8>(EMattekarRenditionChoiceV1::Remastered);
+		TGuardValue<TObjectPtr<UMattekarRenditionSubsystem>> Renditions(
+			Domain->RenditionSubsystem, NewObject<UMattekarRenditionSubsystem>(GameInstance.Get()));
+		TGuardValue<bool> Committed(Domain->bCreatureRenditionCommitted, true);
+		TGuardValue<uint8> Request(Domain->CommittedCharactersRequest, Remastered);
+		UAcCharacterPresentationDomain::FRestoredResolution& Resolution = Domain->RestoredResolutions.Add(0x02000001);
+		Resolution.PlanEpoch = Domain->RuntimePlanEpoch;
+		Resolution.Request = Remastered;
+		Resolution.bRestored = true;
+		const auto Dress = [&](bool bCharacter)
+		{
+			return Domain->ApplyPreviewComposition(Preview, 0x02000001, {}, {}, {}, {}, {}, 0u, bCharacter);
+		};
+		TGuardValue<TObjectPtr<UAcRuntimeContentCacheDomain>> Content(
+			Domain->RuntimeContentCache, NewObject<UAcRuntimeContentCacheDomain>());
+		TestFalse(TEXT("a character waits for its outfit"), Dress(true));
+		TestTrue(TEXT("in the body it had"), Components[0]->GetSkeletalMeshAsset() == Outfit.Get());
+		const uint32 Restored = Domain->GetPreviewBodyRevision();
+		Domain->CommittedCharactersRequest = static_cast<uint8>(EMattekarRenditionChoiceV1::Classic);
+		TestNotEqual(TEXT("another choice for the world's bodies asks the figure to dress again"),
+			Domain->GetPreviewBodyRevision(), Restored);
+		TestTrue(TEXT("which the retail choice does at once"), Dress(true));
+		TestTrue(TEXT("in the retail body"), Components[0]->GetSkeletalMeshAsset() == Mesh.Get());
+		TestEqual(TEXT("from the clip's place again"), Components[0]->GetPosition(), MidClip);
+		HeldItem->DestroyComponent();
+	}
 	TArray<AcPartSwap> OversizedSwaps;
 	OversizedSwaps.SetNum(AC_BRIDGE_MAX_PART_SWAPS + 1);
 	TestFalse(TEXT("preview rejects composition exceeding the frame capacity"),

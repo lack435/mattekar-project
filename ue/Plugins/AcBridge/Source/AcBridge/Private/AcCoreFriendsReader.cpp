@@ -1,5 +1,6 @@
 #include "AcBridgeReader.h"
 
+#include "AcBookCodePage.h"
 #include "AcCore/AcShadowState.h"
 #include "AcDomainSources.h"
 #include "Containers/Set.h"
@@ -56,7 +57,7 @@ void FAcBridgeReader::PublishCoreFriends(const AcCore::FShadowState& State)
 		{
 			return;
 		}
-		Row.Name = UTF8_TO_TCHAR(Found->second.Name.c_str());
+		Row.Name = AcBookCodePage::Decode(Found->second.Name);
 		const FString FoldedName = Row.Name.ToLower();
 		if (Row.Name.IsEmpty() || SeenNames.Contains(FoldedName))
 		{

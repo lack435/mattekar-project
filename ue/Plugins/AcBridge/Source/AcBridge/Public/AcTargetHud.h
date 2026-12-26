@@ -190,6 +190,8 @@ public:
 	int64 GetDisplayedIid() const { return DisplayedSelection.bValid && DisplayedSelection.bHasTarget ? DisplayedSelection.SelectedIid : 0; }
 	/** #8701: whether the Details show now (open, with lines): the examine preview renders only then. */
 	bool IsShowingDetails() const { return AreDetailsShown(); }
+	/** Opens the Details as Examine does, or folds them while they show: the disclosure tab, and a gamepad's Inspect. */
+	void ToggleDetails();
 	/**
 	 * #8701: the examine preview at the Details' top (native build only): Figure, the object turning (UAcExaminePreviewDomain:
 	 * a capture set straight onto the plate), or, when the model can't be shown, its icon art. HoldExaminePreviewRoom draws

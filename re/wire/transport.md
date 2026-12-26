@@ -246,6 +246,13 @@ has a cookie, `0x546038` retries the response only after more than
 It keeps the login bytes for retries only until a connect request or failure,
 and reports the two wire NetError fields if the login is refused.
 
+What a server does with a repeated request, from their sources: ACE handles it in the
+session it already has for that address; the later GDLE refuses it ("account online");
+Classic Dereth 1.17 boots the account's first login with an empty boot message and
+starts a second one, so a server that takes over two seconds to answer throws out its own
+player, retail's client included. A server already known for a classic one gets 15 seconds
+(`FClientRuleProfile::LogonRetryInterval`).
+
 ### Old GDL login refusal
 
 Old GDL servers (Classic Dereth 1.17) refuse a login with flag `0x00800000` and one
@@ -366,10 +373,9 @@ impairment relay, retail sent 334 of its 402 acknowledgments inside keyed
 packets.
 
 The core does the same. A reliable packet sent while an acknowledgment is due
-carries it and resets the acknowledgment timestamp. EmptyAcks owed to the peer
-ride the same way. A coalesced NAK names as many of the lowest missing IDs as
-fit, and a coalesced EmptyAcks list as many of the owed sequences; the rest
-stay owed. The retained copy drops what was coalesced, as `AddSentPacket` does. A
+carries it and resets the acknowledgment timestamp. A coalesced NAK names as many
+of the lowest missing IDs as fit; the rest stay owed. The retained copy drops what
+was coalesced, as `AddSentPacket` does. A
 due interval probe goes out before the standalone check in the same step, so
 due controls ride in the probe. Its 12-byte body always leaves room, so full
 fragments sent back to back cannot hold an acknowledgment back for longer than
@@ -385,8 +391,15 @@ PositiveAck sent in the same step. So a standalone control (an acknowledgment
 or EmptyAcks) also waits until the newest keyed packet is at least 0.3 seconds
 old. The wait is longer than the relay's reorder delay. A retransmission of the
 newest keyed packet restarts the wait, because the control repeats its sequence
-too. If a keyed packet is sent during the wait, the controls ride in that
-packet instead.
+too. If a keyed packet is sent during the wait, a due acknowledgment rides in
+that packet instead.
+
+Second deliberate difference: EmptyAcks never rides in a keyed packet, on any
+server. Classic Dereth 1.17 requires its list to fill the rest of the packet and
+ends the session otherwise, and it ignores whatever follows. The later GDLE and
+ACE read it alone as well as combined, and retail sends it alone too when nothing
+is waiting. While keyed packets keep leaving less than 0.3 seconds apart it stays
+owed, and the peer asks for the sequence again.
 
 Reliability here tracks packets and admits verified fragments immediately.
 It does not add an in-order packet buffer ahead of `Indicator::CheckInPacket`

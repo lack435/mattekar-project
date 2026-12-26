@@ -38,6 +38,7 @@ bool FAcNativeSelectionQueries::Refresh(const AcCore::FShadowState& World, uint3
 	const uint32 ObjectId = Object == World.GetObjects().end() ? 0 : Selection;
 	const uint16 Instance = ObjectId ? Object->second.Description.Physics.Timestamps[8] : 0;
 	const EQueryKind Kind = Classify(World, ObjectId);
+	bAttackable = Kind == EQueryKind::Health && AcCore::ResolveCombatTarget(World, ObjectId) == ObjectId;
 	if (State.ObjectId == ObjectId && State.Instance == Instance && Desired == Kind)
 	{
 		return false;
@@ -50,7 +51,7 @@ bool FAcNativeSelectionQueries::Refresh(const AcCore::FShadowState& World, uint3
 	return true;
 }
 
-std::vector<uint8> FAcNativeSelectionQueries::TakeAction(uint32 Sequence)
+std::vector<uint8> FAcNativeSelectionQueries::TakeAction(uint32 Sequence, double Now, double HealthInterval)
 {
 	if (HealthTarget && (bHealthStopPending || Desired != EQueryKind::Health || HealthTarget != State.ObjectId || HealthInstance != State.Instance))
 	{
@@ -58,16 +59,19 @@ std::vector<uint8> FAcNativeSelectionQueries::TakeAction(uint32 Sequence)
 		bHealthStopPending = false;
 		return AcCore::EncodeQueryHealth(Sequence, 0);
 	}
+	const bool bDead = State.bHealthValid && State.HealthFraction <= 0.0f;
+	const bool bHealthDue = HealthInterval > 0.0 && bAttackable && !bDead && Now - HealthQueriedAt >= HealthInterval;
 	uint32 ItemId = 0;
 	if (ManaTarget && (bManaStopPending || Desired != EQueryKind::Mana || bManaFailed || ManaTarget != State.ObjectId || ManaInstance != State.Instance))
 	{
 		ManaTarget = 0;
 		bManaStopPending = false;
 	}
-	else if (Desired == EQueryKind::Health && !HealthTarget)
+	else if (Desired == EQueryKind::Health && (!HealthTarget || bHealthDue))
 	{
 		HealthTarget = State.ObjectId;
 		HealthInstance = State.Instance;
+		HealthQueriedAt = Now;
 		return AcCore::EncodeQueryHealth(Sequence, HealthTarget);
 	}
 	else if (Desired == EQueryKind::Mana && !bManaFailed && !ManaTarget)

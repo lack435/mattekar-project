@@ -52,6 +52,10 @@ public:
 	void RefreshItemIcons();
 	void RefreshLootAllStatus();
 	void RefreshStoreAvailability();
+	/** The list anew: an item taken with a gamepad leaves it at once (FAcGamepadLoot). */
+	void RefreshItems() { ApplyItems(); }
+	/** The footer says Action was refused, and why (an AC_INVENTORY_ERROR_*). */
+	void SayFailed(uint32 Action, int32 Error);
 	bool TakePreferred(int64 Iid);
 	bool TakeExactToSelectedBag(int64 Iid);
 	/**

@@ -15,7 +15,8 @@ Their category values are 0 through 6 in that order; 8 means all. A supplied
 price must be positive. Invalid input leaves staging alone.
 
 `clear` clears desired counts through the existing 0x0224 action (WCID 0,
-level -1), clears the local table and saves the module. It does not empty an
+level -1), clears the local table and prints "Component list cleared."
+(`0x570C1C`); it sends no options save. It does not empty an
 already staged order and requires no open vendor.
 Native requires `clear` to be the sole argument, so a malformed category/price
 command cannot erase the saved desired list.

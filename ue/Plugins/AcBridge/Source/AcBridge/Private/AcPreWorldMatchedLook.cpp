@@ -273,6 +273,28 @@ void AcPreWorldMatchedLook::Match(const AcCore::FCharacterGenerationTables& Tabl
 	MatchDye(Tables, *Gender, Gender->Footwear, Outfit.Footwear, 0.4, InOutChoice.Footwear);
 }
 
+void AcPreWorldMatchedLook::GiveHair(const AcCore::FCharacterGenerationTables& Tables, AcCore::FCharacterCreation& InOutChoice)
+{
+	const AcCore::FCreationGender* Gender = Tables.FindGender(InOutChoice.Heritage, InOutChoice.Gender);
+	const int32 Styles = Gender ? static_cast<int32>(Gender->HairStyles.size()) : 0;
+	if (InOutChoice.HairStyle < 0 || InOutChoice.HairStyle >= Styles || !Gender->HairStyles[InOutChoice.HairStyle].bIsBald)
+	{
+		return;
+	}
+	TArray<int32, TInlineAllocator<16>> Hairs;
+	for (int32 Style = 0; Style < Styles; ++Style)
+	{
+		if (!Gender->HairStyles[Style].bIsBald)
+		{
+			Hairs.Add(Style);
+		}
+	}
+	if (!Hairs.IsEmpty())
+	{
+		InOutChoice.HairStyle = Hairs[FMath::RandHelper(Hairs.Num())];
+	}
+}
+
 bool AcPreWorldMatchedLook::IsSame(const AcCore::FCharacterCreation& A, const AcCore::FCharacterCreation& B)
 {
 	// The creator's screen carries a shade as a float.

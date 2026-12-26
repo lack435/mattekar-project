@@ -61,22 +61,6 @@ namespace AcSpellBarCells
 	 */
 	bool ApplyDrop(TConstArrayView<int32> Cells, int32 SpellId, const FDrop& Drop, FEdit& OutEdit);
 
-	/** A spell put on the key of one cell (#9506). */
-	struct FPut
-	{
-		FEdit Edit;
-		/** The spell whose place it takes; 0 into a gap or past the end, where Edit.Position says where it goes. */
-		int32 ReplacedId = 0;
-		/** The tab held it already, once as ever: it and the replaced one trade places, else that one leaves the tab. */
-		bool bTrades = false;
-	};
-
-	/**
-	 * Put SpellId on the key of cell Cell, every other spell keeping its own. Without gaps (bGaps, the dense bar) a new
-	 * spell also goes on the next free key, and no further. False when it is there already or can't go there.
-	 */
-	bool Put(TConstArrayView<int32> Cells, int32 SpellId, int32 Cell, bool bGaps, FPut& OutPut);
-
 	/** The cell boundary a dense insert index (before the InsertIndex-th spell; past the last appends) names. */
 	int32 CellOfInsertIndex(TConstArrayView<int32> Cells, int32 InsertIndex);
 

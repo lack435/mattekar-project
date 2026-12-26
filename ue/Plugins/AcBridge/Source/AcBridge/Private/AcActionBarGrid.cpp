@@ -10,6 +10,7 @@
 #include "AcActionBarSlotWidget.h"
 #include "AcLayoutProfileStore.h"
 #include "AcSpellBarCells.h"
+#include "AcSpellBarWindows.h"
 #include "AcTextStyle.h"
 #include "AcUiSlotGrid.h"
 #include "Blueprint/WidgetTree.h"
@@ -483,6 +484,49 @@ void UAcActionBarWidget::SelectEndSpell(bool bLast)
 	}));
 }
 
+TArray<int64> UAcActionBarWidget::ReadSpells(const FAcUiActionBarState& Bar, int32 Tab) const
+{
+	TArray<int64> Read;
+	if (!Bar.Tabs.IsValidIndex(Tab))
+	{
+		return Read;
+	}
+	TArray<int32> Cells;
+	const UAcSpellBarWindows* Windows = IsSplitView() ? GetSpellBarWindows() : nullptr;
+	if (!Windows || !Windows->GetTabCells(Tab, Bar.Tabs[Tab], Cells))
+	{
+		Cells.Reset();
+		for (const FAcUiActionBarSpell& Spell : Bar.Tabs[Tab].Spells)
+		{
+			Cells.Add(static_cast<int32>(Spell.SpellId));
+		}
+	}
+	const FSpellBarLayout& Layout = AppliedLayout;
+	const bool bUnshaped = Layout.Shape == FIntPoint::ZeroValue;
+	for (const int32 Cell : AcUiSlotGrid::ReadingOrder(Cells.Num(), bUnshaped ? GetGridShape() : Layout.Shape,
+		SpellBarFill(bUnshaped ? IsVerticalScroll() : Layout.bVertical),
+		FLayoutLocalization::GetLocalizedLayoutDirection() == EFlowDirection::RightToLeft))
+	{
+		if (Cells.IsValidIndex(Cell) && Cells[Cell] != 0)
+		{
+			Read.Add(Cells[Cell]);
+		}
+	}
+	return Read;
+}
+
+void UAcActionBarWidget::ScrollSelectionIntoView()
+{
+	const FAcUiActionBarState* Bar = GetShownBar();
+	const FAcUiActionBarTab* Tab = Bar && Bar->Tabs.IsValidIndex(Bar->ActiveTab) ? &Bar->Tabs[Bar->ActiveTab] : nullptr;
+	if (!Tab || Tab->SelectedSpellId <= 0)
+	{
+		return;
+	}
+	ScrollSpellIntoView(bSplitViewShown && bShownCellsValid ? ShownCells.IndexOfByKey(static_cast<int32>(Tab->SelectedSpellId))
+		: Tab->Spells.IndexOfByPredicate([Tab](const FAcUiActionBarSpell& Each) { return Each.SpellId == Tab->SelectedSpellId; }));
+}
+
 void UAcActionBarWidget::StepSpellSelectionWithEndowment(const FIntPoint& Shape, bool bVertical, bool bNext,
 	bool bRightToLeft)
 {
@@ -573,7 +617,9 @@ void UAcActionBarWidget::LayoutCells()
 	const int32 VisibleLines = FMath::Max(1, Layout.bVertical ? Layout.Shape.Y : Layout.Shape.X);
 	const int32 Count = SlotWidgets.Num();
 	// #2590 PR5: the split view's spells sit in their cells, its gaps among them; the dense bar's in order.
-	LaidOutLines = FMath::Max(VisibleLines, FMath::DivideAndRoundUp(GetFilledCellCount(), Fixed));
+	// #9506: a free place after the last while a gamepad puts spells on the bar.
+	const int32 FreePlaces = ActionBarDomain && ActionBarDomain->IsShownForPlacing() ? 1 : 0;
+	LaidOutLines = FMath::Max(VisibleLines, FMath::DivideAndRoundUp(GetFilledCellCount() + FreePlaces, Fixed));
 	const int32 TotalCells = LaidOutLines * Fixed;
 	TArray<bool> Taken;
 	Taken.Init(false, TotalCells);

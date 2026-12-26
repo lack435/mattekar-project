@@ -88,6 +88,10 @@ struct FAcSettingsWidgetTestAccess
 	static void RefreshFromModel(UAcSettingsWidget& Shell) { Shell.RefreshFromModel(); }
 	/** What NativeTick does about ac.Seasons.Available: the open page follows a change. */
 	static void FollowSeasonAvailability(UAcSettingsWidget& Shell) { Shell.FollowSeasonAvailability(); }
+	/** #9506: the pad on the page, and what NativeTick does for it. */
+	static FAcSettingsPadPane& PadPane(const UAcSettingsWidget& Shell) { return *Shell.PadPane; }
+	static void TickPad(UAcSettingsWidget& Shell) { Shell.TickPad(); }
+	static const TArray<TWeakObjectPtr<UWidget>>& StepButtons(const UAcSettingsWidget& Shell) { return Shell.StepButtons; }
 	/** #9506: what NativeTick does about ac.Gamepad. */
 	static void FollowGamepadSwitch(UAcSettingsWidget& Shell) { Shell.FollowGamepadSwitch(); }
 	/** #2511: how many pages' widgets are built, and a built page's rows box (null when it is not built). */

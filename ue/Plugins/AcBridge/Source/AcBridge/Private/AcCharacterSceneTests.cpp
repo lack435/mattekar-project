@@ -12,10 +12,16 @@
 #include "AcCharacterSceneSpots.h"
 #include "AcCharacterScreenPresence.h"
 #include "AcCharacterScreenStyle.h"
+#include "AcFarTerrainDomain.h"
 #include "AcFrameContext.h"
 #include "AcGroundWindow.h"
 #include "AcHudLayoutTestViewport.h"
+#include "AcUploadedMeshComponent.h"
+#include "AcWorldStreamer.h"
+#include "AcWorldStreamerState.h"
+#include "Components/StaticMeshComponent.h"
 #include "Containers/Set.h"
+#include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
@@ -597,6 +603,49 @@ bool FAcOtherPipelinesHoldTest::RunTest(const FString&)
 		Hold.Update(true, false, 400.0);
 	}
 	TestTrue(TEXT("nor a scene that ends"), !FAcOtherPipelinesHold::IsHeld() && GetThreshold() == Before);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCharacterSceneOtherGroundTest,
+	"Mattekar.UI.PreWorld.CharacterScene.OtherPlacesGroundIsNotSeen",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcCharacterSceneOtherGroundTest::RunTest(const FString&)
+{
+	// Caul, kept ready, stood over the horizon of Yaraq.
+	const uint32 Yaraq = AcCharacterSceneSpots::Find(2).Landblock;
+	const uint32 Caul = AcCharacterSceneSpots::Find(5).Landblock;
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	UAcWorldStreamer* Streamer = NewObject<UAcWorldStreamer>();
+	UAcFarTerrainDomain* FarGround = NewObject<UAcFarTerrainDomain>();
+	const auto AddGround = [&](uint32 Landblock)
+	{
+		AActor* Actor = World->SpawnActor<AActor>();
+		UStaticMeshComponent* Ground = NewObject<UStaticMeshComponent>(Actor);
+		Actor->SetRootComponent(Ground);
+		Streamer->State().TerrainActors.Add(Landblock, Actor);
+		return Ground;
+	};
+	const auto AddTile = [FarGround](uint32 Landblock)
+	{
+		UAcUploadedMeshComponent* Tile = NewObject<UAcUploadedMeshComponent>(FarGround);
+		FarGround->TileMeshes.Add(FIntPoint(((Landblock >> 8) & 0xFF) / 8, (Landblock & 0xFF) / 8), Tile);
+		return Tile;
+	};
+	AddGround(Yaraq);
+	const UPrimitiveComponent* OtherGround = AddGround(Caul);
+	AddTile(Yaraq);
+	// The tile the far edge runs through is still this place's.
+	AddTile(Yaraq + 24);
+	const UPrimitiveComponent* OtherTile = AddTile(Caul);
+	TArray<TWeakObjectPtr<UPrimitiveComponent>> Hidden;
+	Streamer->AppendTerrainBeyond(Yaraq, 24, Hidden);
+	TestTrue(TEXT("only the other place's ground"), Hidden.Num() == 1 && Hidden[0].Get() == OtherGround);
+	Hidden.Reset();
+	FarGround->AppendTilesBeyond(Yaraq, 24, Hidden);
+	TestTrue(TEXT("only the other place's far land"), Hidden.Num() == 1 && Hidden[0].Get() == OtherTile);
+	Streamer->State().TerrainActors.Reset();
+	World->DestroyWorld(false);
 	return true;
 }
 

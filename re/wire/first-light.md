@@ -105,6 +105,13 @@ The retail readiness operations are CPlayerSystem::AttemptSendLoginCompleteNotif
 ACCWeenieObject::AllContainedObjectsExist. The last operation checks direct
 items for existence and recurses through the container list.
 
+The log-off button is refused without ground contact, "Cannot log off while
+in mid-air." (gmGamePlayUI::EndSession, `0x4EAE40`), and waits for an item
+move the server has not answered (CPlayerSystem::LogOffCharacter,
+`0x5642C0`); an item use is not waited for. Either way the chat says
+"Logging off..." (`0x563B70`). Native does both (#9712), but waits 15
+seconds at most, and closing the game waits for neither.
+
 Closing an active character sends the queue 4 logoff request. The driver
 keeps running transport maintenance while it waits, then disconnects on
 confirmation or after 25 seconds. Closing from the roster goes straight to

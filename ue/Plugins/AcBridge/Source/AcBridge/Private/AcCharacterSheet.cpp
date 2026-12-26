@@ -13,6 +13,7 @@
 #include "AcCharacterCantrips.h"
 #include "AcHousingDomain.h"
 #include "AcMagicModel.h"
+#include "AcServerFeatures.h"
 #include "AcSocialModel.h"
 #include "AcUiInventoryModel.h"
 #include "Kit/AcUiButton.h"
@@ -71,6 +72,7 @@ void UAcCharacterSheetWidget::SetCharacterSheetOpen(bool bOpen)
 		// Only the frame takes clicks; the viewport-sized root passes the rest through, and
 		// opening takes no keyboard focus: the keyboard stays with the game (ADR 0046 section 6).
 		SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		RefreshOfferedTabs();
 		// #2418: an open sheet follows the models as they change; opened again (a tab shown through
 		// ac_ui or the domain) it shows its page as it is.
 		if (!bWasOpen)
@@ -289,9 +291,51 @@ FVector2D UAcCharacterSheetWidget::GetFrameSize() const
 	return GetResizableSize(Size) ? Size : FVector2D::ZeroVector;
 }
 
+bool UAcCharacterSheetWidget::IsTabOffered(EAcCharacterSheetTab Tab) const
+{
+	switch (Tab)
+	{
+	case EAcCharacterSheetTab::Titles:
+		return AcServerFeatures::IsSupportedIn(*this, AcCore::EServerFeature::Titles);
+	case EAcCharacterSheetTab::Augmentations:
+	case EAcCharacterSheetTab::Luminance:
+		return AcServerFeatures::IsSupportedIn(*this, AcCore::EServerFeature::LaterAdvancement);
+	default:
+		return true;
+	}
+}
+
+void UAcCharacterSheetWidget::RefreshOfferedTabs()
+{
+	if (WindowChrome == nullptr || WindowChrome->GetTabStrip() == nullptr)
+	{
+		return;
+	}
+	for (const EAcCharacterSheetTab Tab : {EAcCharacterSheetTab::Augmentations, EAcCharacterSheetTab::Titles,
+		EAcCharacterSheetTab::Luminance})
+	{
+		WindowChrome->GetTabStrip()->SetTabShown(AcCharacterSheetPrivate::TabStripIndex(Tab), IsTabOffered(Tab));
+	}
+	if (!IsTabOffered(ActiveTab))
+	{
+		SelectTab(ActiveTab); // Shows Attributes instead.
+	}
+	else if (ReplacedTab && IsTabOffered(*ReplacedTab))
+	{
+		SelectTab(*ReplacedTab);
+	}
+}
+
 void UAcCharacterSheetWidget::SelectTab(EAcCharacterSheetTab InTab)
 {
-	const EAcCharacterSheetTab Tab = AcCharacterSheetPrivate::ShownTab(InTab);
+	EAcCharacterSheetTab Tab = AcCharacterSheetPrivate::ShownTab(InTab);
+	const bool bOffered = IsTabOffered(Tab);
+	ReplacedTab.Reset();
+	if (!bOffered)
+	{
+		ReplacedTab = Tab;
+		Tab = EAcCharacterSheetTab::Attributes;
+	}
 	if (ActiveTab != Tab)
 	{
 		// A tab change answers a pending question no before its prompt leaves the view.
@@ -312,9 +356,13 @@ void UAcCharacterSheetWidget::SelectTab(EAcCharacterSheetTab InTab)
 		}
 		ActiveTab = Tab;
 		ClearSelection();
-		NoteTabChanged();
-		// #2418: to the config now, to disk on close (as the search): a tab click writes no file.
-		SavePreferences(false);
+		if (bOffered)
+		{
+			// Not what stands in for a tab this server lacks: the player's own choice is kept for the next server.
+			NoteTabChanged();
+			// #2418: to the config now, to disk on close (as the search): a tab click writes no file.
+			SavePreferences(false);
+		}
 		RefreshTabs();
 		// #2418: the tab's kept page, refreshed only when what it shows changed since it last showed.
 		ShowActivePage();

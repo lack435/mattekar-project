@@ -7,6 +7,7 @@
 #include "AudioMixerDevice.h"
 #include "AudioThread.h"
 #include "AcHeldKeyReport.h"
+#include "AcInstallRelease.h"
 #include "AcBridgeSubsystem.h"
 #include "AcBugSnapshot.h"
 #include "AcCharacterPresentationDomain.h"
@@ -255,6 +256,10 @@ void UMattekarFeedbackSubsystem::FillReport(AcFeedback::FReport& Report) const
 	if (!Channel.IsEmpty())
 	{
 		Report.Tags.Emplace(TEXT("channel"), Channel);
+	}
+	if (const FString Flavor = AcInstallRelease::ReadFlavor(FCommandLine::Get()); !Flavor.IsEmpty())
+	{
+		Report.Tags.Emplace(TEXT("flavor"), Flavor);
 	}
 	const UWorld* World = GetGameInstance() ? GetGameInstance()->GetWorld() : nullptr;
 	const UAcBridgeSubsystem* Bridge = World ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;

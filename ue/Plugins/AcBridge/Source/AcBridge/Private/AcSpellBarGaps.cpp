@@ -128,15 +128,6 @@ void UAcSpellBarWindows::ReadCellsFromProfile()
 	}
 }
 
-void UAcSpellBarWindows::ExpectTabCells(int32 Tab, TArray<int32> Cells)
-{
-	if (bSplit && !TabId(Tab).IsEmpty())
-	{
-		SetPendingCells(Tab, MoveTemp(Cells));
-		ExpectedCellsUntil = FPlatformTime::Seconds() + FAcSpellFavoriteEditTracker::TimeoutSeconds;
-	}
-}
-
 void UAcSpellBarWindows::SetPendingCells(int32 Tab, TArray<int32> Cells)
 {
 	ExpectedCellsUntil = 0.0;

@@ -1,6 +1,7 @@
 #include "AcChat.h"
 
 #include "AcChatDomain.h"
+#include "AcServerFeatures.h"
 #include "AcTextStyle.h"
 #include "AcUiClassicArt.h"
 #include "AcUiHudZones.h"
@@ -543,7 +544,10 @@ void UAcChatWidget::OpenFilterMenu()
 	}
 	for (UAcUiCheckBox* Box : FilterBoxes)
 	{
-		Box->SetIsChecked(AcChatTabs::Selects(Tab->Filters, static_cast<EAcChatKind>(Box->GetPayload().Aux)));
+		const EAcChatKind Kind = static_cast<EAcChatKind>(Box->GetPayload().Aux);
+		Box->SetIsChecked(AcChatTabs::Selects(Tab->Filters, Kind));
+		Box->SetVisibility(AcServerFeatures::IsChatKindOffered(*this, Kind)
+			? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 	}
 	FilterMenu->OpenAt(MenuPoint);
 }

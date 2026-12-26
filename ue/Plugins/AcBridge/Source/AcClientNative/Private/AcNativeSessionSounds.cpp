@@ -95,6 +95,7 @@ void FAcNativeSessionWorker::ObserveEnvironmentLocked(const AcCore::FInboundMess
 		return;
 	}
 	EnvironmentOverride.Observe(Environs->Mode);
+	AdminFogColor.store(EnvironmentOverride.GetFogColor());
 	constexpr uint32 InterfaceSoundTableId = 0x2000004B;
 	const uint32 SoundType = AcCore::FindEnvironmentSoundType(Environs->Mode);
 	AcCore::FDatSound Chosen;

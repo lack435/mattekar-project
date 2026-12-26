@@ -22,6 +22,11 @@ FString AcBookCodePage::Decode(const char* Buffer, int32 Length)
 	return Text;
 }
 
+FString AcBookCodePage::Decode(std::string_view Text)
+{
+	return Decode(Text.data(), static_cast<int32>(Text.size()));
+}
+
 bool AcBookCodePage::EncodeCharacter(TCHAR Character, uint8& OutByte)
 {
 	const uint32 Code = static_cast<uint32>(Character);

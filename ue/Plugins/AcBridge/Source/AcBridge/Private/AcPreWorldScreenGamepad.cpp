@@ -356,6 +356,31 @@ bool UAcPreWorldScreen::HandlePadKey(const FKeyEvent& KeyEvent)
 			}
 			return true;
 		}
+		const int32 Way = KeyEvent.IsRepeat() ? 0 : AcShellGamepad::FindDirection(Key).Y;
+		if (Way == 0 || !SelectStage || AreRosterControlsHidden())
+		{
+			return false;
+		}
+		// The characters and the buttons under them are one column, which goes round. As between two rows, the character moved to is chosen.
+		UAcUiButton* const Foot = DeleteButton->GetIsEnabled() && DeleteButton->IsVisible() ? DeleteButton : CreateButton;
+		const TObjectPtr<UAcPreWorldRosterButton>* const First = RosterButtons.FindByPredicate(
+			[](const UAcPreWorldRosterButton* Row) { return Row && Row->GetIsEnabled(); });
+		if (!First || !Foot->GetIsEnabled())
+		{
+			return false;
+		}
+		if (Way > 0 && Foot->HasKeyboardFocus())
+		{
+			FocusControl(*First);
+			RosterListScroll->ScrollWidgetIntoView(*First);
+			ActivateRosterIdentity((*First)->GetCharacterGid());
+			return true;
+		}
+		if (Way < 0 && (*First)->HasKeyboardFocus())
+		{
+			FocusControl(Foot);
+			return true;
+		}
 		return false;
 	}
 	const int32 PageStep = Key == EKeys::Gamepad_LeftShoulder ? -1 : Key == EKeys::Gamepad_RightShoulder ? 1

@@ -34,6 +34,26 @@ enum class EAcActorRetireOwnerV1 : uint8
 	Effects = 1u << 1,
 };
 
+/** The Restored outfit a character was last found in, with everything that chose it: while none of it changes, the answer
+ *  stands (UAcCharacterPresentationDomain::PresentedRuntimeMesh). */
+struct FAcPresentedOutfit
+{
+	TWeakObjectPtr<USkeletalMesh> Outfit;
+	TWeakObjectPtr<USkeletalMesh> RigidMesh;
+	uint64 PlanEpoch = 0;
+	uint32 SetupId = 0;
+	uint32 MotionKey = 0;
+	/** The frame's part swaps and texture overrides, for all objects. */
+	uint32 CustomizationRevision = 0;
+	uint32 TextureSignature = 0;
+	/** Its palettes' colours: robes that share meshes and textures differ by them alone. */
+	uint32 PaletteSignature = 0;
+	uint32 Reloads = 0;
+	uint8 CharactersRequest = 0;
+
+	bool operator==(const FAcPresentedOutfit&) const = default;
+};
+
 /**
  * Presentation state owned by one mirrored object and erased on despawn.
  * Effect emitters retain their separate per-emitter lifecycle.
@@ -191,6 +211,8 @@ struct FAcActorMirrorState
 	 *  (#9372); 0 when it is not waiting. BodyPresentedFrame: the frame (GFrameCounter) that first showed it, 0 before; a body
 	 *  shown once never waits unseen again. */
 	double OutfitAwaitedSinceSeconds = 0.0;
+	/** The outfit it was last found in, kept while nothing that chooses it changes. */
+	FAcPresentedOutfit PresentedOutfit;
 	/** A character not drawn yet has waited for a piece of its outfit to be read (#9434). */
 	bool bOutfitAwaitedPieces = false;
 	/** How much of that wait went to reads; the outfit's build has the usual wait on top. */
@@ -205,6 +227,9 @@ struct FAcActorMirrorState
 	 *  keeps it stable, so the composition is NOT torn down and rebuilt palette-less -- the recolor
 	 *  from the last complete frame persists until a fresh palette frame arrives. 0 == none yet. */
 	uint32 LastRuntimePaletteSig = 0;
+	/** The palettes its garment-covered parts last drew with, by part (ADR 0056): a frame that leaves palettes out must
+	 *  not change which garment it wears. */
+	TMap<int32, TSharedPtr<const TArray<uint32>>> WornPalettes;
 	/** The composed runtime rig's palette-indexed texels by palette index (#3192): linear colour sum
 	 *  (RGB) and texel count (A), each part in its live shift or its surface's default palette; and the
 	 *  composition signature it was measured at. Unset without palette-indexed surfaces. */

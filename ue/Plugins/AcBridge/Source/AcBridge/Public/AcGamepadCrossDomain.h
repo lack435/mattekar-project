@@ -2,7 +2,7 @@
 
 #include "AcDomain.h"
 #include "AcGamepadCross.h"
-#include "AcGamepadSpellAsk.h"
+#include "AcGamepadItemAsk.h"
 #include "AcGamepadCrossDomain.generated.h"
 
 class UAcActionBarDomain;
@@ -12,10 +12,11 @@ class UAcGamepadCrossWidget;
 class UAcHudPanel;
 class UAcItemShortcutDomain;
 class UAcUiItemSlot;
+struct FAcUiActionBarSpell;
 
 /**
  * #9506: runs what is pressed under a held trigger (FAcGamepadCrosses) and shows the set on screen while it is held. It
- * owns no shortcut or spell: a slot uses and shows the item shortcut bar's or the spell bar's own, so it ticks after both.
+ * owns no shortcut: a slot uses and shows the item shortcut bar's own, so it ticks after that.
  * Nothing exists while ac.Gamepad is off.
  */
 UCLASS()
@@ -31,15 +32,20 @@ public:
 
 	const UAcGamepadCrossWidget* GetWidget() const { return Widget; }
 
-	/** Asks the player which button SpellId goes on (FAcGamepadSpellAsk), while Asker, its window, stays open. */
-	void AskForButton(const UAcHudPanel& Asker, int64 SpellId, const FString& Name);
-	bool CanAskForButton() const;
+	/** Asks the player which button an item of theirs goes on (FAcGamepadItemAsk), while Asker, its window, stays open. */
+	void AskForItemButton(const UAcHudPanel& Asker, int64 Iid, const FString& Name);
+	/** A pad is in use and has a trigger set to put an item on. */
+	bool CanAskForItemButton() const;
+	/** Spell is cast on others and helps them, so the target buttons step to players too. */
+	static bool HelpsOthers(const FAcUiActionBarSpell& Spell);
+	/** The same for the spell the cast button casts now; never outside the magic stance. */
+	bool IsHelpingOthers() const;
 
 private:
-	void RunPress(const FAcGamepadCrosses::FPress& Press, bool bMagicStance);
-	/** The bar's own tile for Place, null where it has none. */
-	const UAcUiItemSlot* FindTile(const FAcGamepadCrossPlace& Place) const;
-	void Show(const FAcGamepadCrosses& Crosses, bool bMagicStance);
+	void RunPress(const FAcGamepadCrosses::FPress& Press);
+	/** The bar's own tile for a slot, null where it has none. */
+	const UAcUiItemSlot* FindTile(EAcGamepadCrossSet Set, int32 Slot) const;
+	void Show(const FAcGamepadCrosses& Crosses);
 	/** False once the asking is over. */
 	bool TickAsk(FAcGamepadCrosses& Crosses);
 	void ShowAsk(const FAcGamepadCrosses& Crosses);
@@ -56,9 +62,6 @@ private:
 	FAcGamepadCrosses::FPress LastPress;
 	double LitUntil = 0.0;
 
-	FAcGamepadSpellAsk Ask;
+	FAcGamepadItemAsk ItemAsk;
 	TWeakObjectPtr<const UAcHudPanel> AskedBy;
-	/** The spell each shown slot's art is of (-1: none set yet), and the art's loads it was made after. */
-	int64 AskSpells[FAcGamepadCrosses::SlotCount] = {};
-	uint64 AskArtGeneration = 0;
 };

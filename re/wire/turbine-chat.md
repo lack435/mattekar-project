@@ -95,6 +95,12 @@ room ID is nonzero and the flag is set before taking the send path.
 | Society | Society (the character's faction room) | 6 | Listen to Society and a nonzero society room |
 | Olthoi | Olthoi | 10 | Olthoi player |
 
+The refusals, in retail's order: no text is error `0x26`; an Allegiance room
+ID of zero is `0x414` "You are not in an allegiance!"; another room ID of
+zero, or no transport, is "Turbine chat is not available."; a clear flag is
+`0x551` "You are not listening to the %s channel!". The handlers rejoin the
+command's words with single spaces.
+
 The receive route and its display category are separate. Stock publishes ordinary Allegiance room speech
 as chat type `0x12` for both a self echo and a peer's speech. The speaker link and `[Allegiance]` prefix
 are present in both cases. Stock's Trade room publishes `0x1C`.

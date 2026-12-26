@@ -1000,8 +1000,16 @@ UAcAudioDomain::ESpawnResult UAcAudioDomain::SpawnFaithfulVoice(UWorld* World, U
 	return ESpawnResult::Played;
 }
 
-void UAcAudioDomain::StopAllOwnedVoices()
+void UAcAudioDomain::StopAllOwnedVoices(bool bKeepInterfaceSounds)
 {
+	static const FName InterfaceBus(TEXT("Interface"));
+	TArray<FAcActiveVoice> KeptVoices;
+	TArray<EAcInterfaceSoundCue> KeptCues;
+	if (bKeepInterfaceSounds)
+	{
+		BusVoices.RemoveAndCopyValue(InterfaceBus, KeptVoices);
+		KeptCues = MoveTemp(DeferredInterfaceCues);
+	}
 	// Stop every Modern per-bus voice and drop the tracking. Our components set bStopWhenOwnerDestroyed
 	// =false and are world-registered, so a genuine reset must stop them explicitly (else the prior
 	// session's audio bleeds into the next, and resetting only the tracking would let the cap be
@@ -1018,7 +1026,11 @@ void UAcAudioDomain::StopAllOwnedVoices()
 		}
 	}
 	BusVoices.Empty();
-	DeferredInterfaceCues.Reset();
+	if (!KeptVoices.IsEmpty())
+	{
+		BusVoices.Add(InterfaceBus, MoveTemp(KeptVoices));
+	}
+	DeferredInterfaceCues = MoveTemp(KeptCues);
 	DiscardAwaitingEmitter();
 
 	// Stop every Faithful ring voice and reset the ring (cursor + occupancy).

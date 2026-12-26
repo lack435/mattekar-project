@@ -366,47 +366,36 @@ bool FAcSpellBarGapsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// #9506: a gamepad puts a spell on one key of a split bar: into a gap, in another's place, or trading places with one.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcSpellBarSplitPutTest, "Mattekar.UI.ActionBar.SplitPut",
+// The native session answers an edit of a split bar only through the bar: it is asked once, and the drop's cells wait for
+// the order they say.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcSpellBarNativeSplitTest, "Mattekar.UI.ActionBar.NativeSplitDrop",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FAcSpellBarSplitPutTest::RunTest(const FString&)
+bool FAcSpellBarNativeSplitTest::RunTest(const FString&)
 {
 	using namespace AcSpellBarGapsTests;
 	if (!FApp::CanEverRender())
 	{
-		AddWarning(TEXT("No renderer: the split bar's keys are skipped"));
+		AddWarning(TEXT("No renderer: the split bar's drops are skipped"));
 		return true;
 	}
 	FFixture Fixture(TEXT(R"({"spellBarMode":"split","spellTabs":[{"tab":1,"cells":[10,0,0,20]}]})"));
 	Fixture.Domain->TestNativeFavoriteSender = [&Fixture](const FAcNativeFavoriteEdit& Edit)
 	{
-		Fixture.Sent.Add(FString::Printf(TEXT("%u at %d for %u"), Edit.SpellId, Edit.Position, Edit.ReplacedId));
+		Fixture.Sent.Add(FString::Printf(TEXT("%u at %d"), Edit.SpellId, Edit.Position));
 		return true;
 	};
-	const auto Put = [&Fixture](int64 SpellId, int32 Key, const TArray<int64>& Order)
-	{
-		Fixture.Sent.Reset();
-		const bool bPut = Fixture.Domain->PutSpell(SpellId, 0, Key);
-		// A frame passes before the session's bar has it.
-		Fixture.Tick();
-		Fill(Fixture.Snapshot, 0, Order);
-		Fixture.Tick();
-		return bPut ? FString::Join(Fixture.Sent, TEXT(", ")) : FString(TEXT("no"));
-	};
-	TestEqual(TEXT("a new spell into a gap"), Put(30, 1, {10, 30, 20}), TEXT("30 at 1 for 0"));
-	TestEqual(TEXT("sits on that key"), Fixture.SavedCells(1), TEXT("10 30 _ 20"));
-	TestEqual(TEXT("one on a used key"), Put(40, 3, {10, 30, 40}), TEXT("40 at 2 for 20"));
-	TestEqual(TEXT("takes it, and the rest stay"), Fixture.SavedCells(1), TEXT("10 30 _ 40"));
-	TestEqual(TEXT("one of the tab"), Put(40, 0, {40, 30, 10}), TEXT("40 at 0 for 10"));
-	TestEqual(TEXT("trades places"), Fixture.SavedCells(1), TEXT("40 30 _ 10"));
-	TestTrue(TEXT("one is asked for"), Fixture.Domain->PutSpell(60, 0, 3));
-	TestFalse(TEXT("and the next waits until the bar shows it"), Fixture.Domain->PutSpell(70, 0, 0));
-	Fill(Fixture.Snapshot, 0, {40, 30, 60});
+	UAcSpellDragOperation* Drag = NewObject<UAcSpellDragOperation>();
+	Drag->SpellId = 30;
+	TestTrue(TEXT("a new spell before the second"), Fixture.SpellBar->DeliverSpellDrop(*Drag, 1) == EAcUiItemSlotDrop::Accept);
 	Fixture.Tick();
-	TestEqual(TEXT("so the first keeps its gap"), Fixture.SavedCells(1), TEXT("40 30 _ 60"));
-	TestEqual(TEXT("one the session never takes"), Put(50, 3, {40, 30, 60}), TEXT("50 at 2 for 60"));
-	TestEqual(TEXT("moves nothing"), Fixture.SavedCells(1), TEXT("40 30 _ 60"));
+	Fixture.Tick();
+	TestEqual(TEXT("is asked for once"), FString::Join(Fixture.Sent, TEXT(", ")), FString(TEXT("30 at 1")));
+	TestTrue(TEXT("and awaited"), Fixture.Domain->AwaitsSpellBar());
+	Fill(Fixture.Snapshot, 0, {10, 30, 20});
+	Fixture.Tick();
+	TestFalse(TEXT("until the bar shows it"), Fixture.Domain->AwaitsSpellBar());
+	TestEqual(TEXT("with the gaps it left"), Fixture.SavedCells(1), FString(TEXT("10 _ _ 30 20")));
 	return true;
 }
 

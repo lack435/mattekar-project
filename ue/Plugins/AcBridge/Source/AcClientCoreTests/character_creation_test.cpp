@@ -176,6 +176,8 @@ namespace AcCore::Tests
 		Extended.ClassId = 123;
 		assert(ValidateCharacterCreation(Tables, Extended, {true, {123}}) == EError::None);
 		assert(ValidateCharacterCreation(Tables, Extended, {true, {456}}) == EError::AdminClass);
+		// A classic GDL server creates the first three heritages only, whatever expansion the account has.
+		assert(ValidateCharacterCreation(Tables, Extended, {true, {123}, 3}) == EError::Heritage);
 	}
 
 	// #9049: a server's DATs may number heritages and genders its own way, disable a skill, and leave lists empty.

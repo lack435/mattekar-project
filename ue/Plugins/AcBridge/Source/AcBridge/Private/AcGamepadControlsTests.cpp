@@ -34,8 +34,8 @@ bool FAcGamepadControlsWordsTest::RunTest(const FString&)
 	FAcInputBindingSet Player;
 	Player.ResetToDefaults();
 	TestEqual(TEXT("Y jumps"), Describe(Player, EKeys::Gamepad_FaceButton_Top), Name(TEXT("move.jump")));
-	TestEqual(TEXT("X does one thing in a fight and one in magic, both in plain words"),
-		Describe(Player, EKeys::Gamepad_FaceButton_Left), FString(TEXT("Attack / Cast Spell")));
+	TestEqual(TEXT("X does one thing in a fight, one in magic and one in peace, all in plain words"),
+		Describe(Player, EKeys::Gamepad_FaceButton_Left), FString(TEXT("Attack / Cast Spell / Inspect")));
 	Player.FindMutable(TEXT("move.jump"), EAcInputBindingDevice::Gamepad, EAcInputBindingSlot::Primary)->Key =
 		EKeys::Gamepad_Special_Left;
 	TestEqual(TEXT("a rebound button says so"), Describe(Player, EKeys::Gamepad_Special_Left), Name(TEXT("move.jump")));

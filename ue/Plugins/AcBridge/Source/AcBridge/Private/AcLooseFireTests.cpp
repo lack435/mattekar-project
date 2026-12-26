@@ -14,16 +14,20 @@
 #include "AcRetailFlame.h"
 #include "AcStaticParticles.h"
 #include "AcWorldStreamerHelpers.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "UObject/UObjectGlobals.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcLooseFireVariantTest, "Mattekar.Rendering.AuthoredProps.LooseFireVariants",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -76,6 +80,46 @@ bool FAcLooseFireVariantTest::RunTest(const FString& Parameters)
 	}
 	TestNull(TEXT("The inferno keeps retail's"), PlaceRetailFire(0x02000D7F, 0x005E01F7));
 	TestNull(TEXT("The ice beacon keeps retail's"), PlaceRetailFire(0x02001312, 0x2BF4000E));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcFarFirePacingTest, "Mattekar.Rendering.AuthoredProps.FarFirePacing",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcFarFirePacingTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::EditorPreview, false);
+	GEngine->CreateNewWorldContext(EWorldType::EditorPreview).SetCurrentWorld(World);
+	ON_SCOPE_EXIT { GEngine->DestroyWorldContext(World); World->DestroyWorld(false); };
+	const FVector Tent(1000000, 0, 500);
+	UAcFireplaceFireComponent* First = FAcFireKitTestFixture::SpawnGameFire(*World, Tent);
+	UAcFireplaceFireComponent* Second = FAcFireKitTestFixture::SpawnGameFire(*World, Tent + FVector(300, 0, 0));
+	if (!TestNotNull(TEXT("The first fire attaches"), First) || !TestNotNull(TEXT("The second fire attaches"), Second))
+	{
+		return false;
+	}
+	TestFalse(TEXT("With no view to measure from, no fire waits"), First->WaitsItsTurn() || Second->WaitsItsTurn());
+
+	APlayerController* Controller = World->SpawnActor<APlayerController>();
+	World->AddController(Controller);
+	Controller->PlayerCameraManager = World->SpawnActor<APlayerCameraManager>();
+	Controller->PlayerCameraManager->InitializeFor(Controller);
+	const auto LookFrom = [Controller](const FVector& Where)
+	{
+		FMinimalViewInfo View;
+		View.Location = Where;
+		Controller->PlayerCameraManager->SetCameraCachePOV(View);
+	};
+	LookFrom(FVector::ZeroVector);
+	const TGuardValue<uint64> NextFrame(GFrameCounter, GFrameCounter + 1);
+	TestFalse(TEXT("One far fire is built in a frame"), First->WaitsItsTurn());
+	TestTrue(TEXT("The next far one waits"), Second->WaitsItsTurn());
+	{
+		const TGuardValue<uint64> FrameAfter(GFrameCounter, GFrameCounter + 1);
+		TestFalse(TEXT("Its turn comes in a later frame"), Second->WaitsItsTurn());
+		LookFrom(Tent);
+		TestFalse(TEXT("In view, every fire is built in the frame it is found"), First->WaitsItsTurn() || Second->WaitsItsTurn());
+	}
 	return true;
 }
 

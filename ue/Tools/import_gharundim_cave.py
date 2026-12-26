@@ -7,6 +7,7 @@ import unreal
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import authored_roof_weather as weather
+from holtburg_texture_settings import compress
 from import_cottage_props import promote, save
 from import_trader_shack import create_mesh
 from material_graph_edit import model_normal, quiet, mesh_position, surface_node, require_no_play_session
@@ -44,8 +45,8 @@ def finishes():
     texture = unreal.load_asset(ROOT+'T_Rock')
     if not texture:
         raise RuntimeError('Missing original cave mineral plate')
-    # The original non-power-of-two plate remains intact in SourceArt. Resize its
-    # runtime copy for complete streamed mips, retaining the accepted projection.
+    # The original non-power-of-two plate remains intact in SourceArt; its runtime
+    # copy is resized, retaining the accepted projection.
     texture.set_editor_property('power_of_two_mode', unreal.TexturePowerOfTwoSetting.RESIZE_TO_SPECIFIC_RESOLUTION)
     texture.set_editor_property('resize_during_build_x', 1024)
     texture.set_editor_property('resize_during_build_y', 1024)
@@ -53,6 +54,7 @@ def finishes():
     texture.set_editor_property('never_stream', False)
     texture.set_editor_property('address_x', unreal.TextureAddress.TA_WRAP)
     texture.set_editor_property('address_y', unreal.TextureAddress.TA_WRAP)
+    compress(texture)
     save(texture)
     def extend(mat):
         model_normal(mat); quiet(mat, 'two_sided', False)

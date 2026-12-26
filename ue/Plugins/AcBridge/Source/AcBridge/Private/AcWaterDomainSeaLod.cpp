@@ -53,13 +53,13 @@ void AcWaterDomainInternal::ApplySeaLodVisibility(
 }
 
 UAcUploadedMeshComponent& AcWaterDomainInternal::AddWaterMesh(
-	AActor& Actor, USceneComponent& Root, UMaterialInstanceDynamic& Material, const FProcMeshSection& Section)
+	AActor& Actor, USceneComponent& Root, UMaterialInstanceDynamic& Material, FAcPackedMeshSection&& Section)
 {
 	UAcUploadedMeshComponent* Mesh = NewObject<UAcUploadedMeshComponent>(&Actor);
 	Mesh->SetupAttachment(&Root);
 	Mesh->SetMobility(EComponentMobility::Static);
 	Mesh->RegisterComponent();
-	Mesh->SetSection(0, Section);
+	Mesh->SetSection(0, MoveTemp(Section));
 	Mesh->SetCastShadow(false);
 	Mesh->bAffectDistanceFieldLighting = false;
 	Mesh->SetMaterial(0, &Material);

@@ -103,12 +103,34 @@ void UAcBiomeMotionResolver::WriteBiomeMotionDrivers(
 	const FAcBiomeRestingPressV1& RestingPress,
 	const FVector& ViewAbsoluteCm,
 	bool bContactStamps, const UAcWinterFootprints* WinterFootprints,
-	const UAcSpellGroundDomain* SpellGround) const
+	const UAcSpellGroundDomain* SpellGround)
 {
 	if (!World || !MotionMPC) { return; }
 	UMaterialParameterCollectionInstance* Instance =
 		World->GetParameterCollectionInstance(MotionMPC);
 	if (!Instance) { return; }
+	if (DriverInstance != Instance)
+	{
+		DriverInstance = Instance;
+		DriverValues.Reset();
+	}
+	// Most slots repeat their value, mostly zero: only a changed one is worth its name lookups in the collection.
+	int32 Slot = 0;
+	const auto SetSlot = [this, Instance, &Slot](const TCHAR* Name, int32 Number, const FLinearColor& Value)
+	{
+		if (!DriverValues.IsValidIndex(Slot))
+		{
+			DriverValues.Add({FName(*FString::Printf(TEXT("%s%d"), Name, Number)), Value});
+		}
+		else if (DriverValues[Slot].Value == Value)
+		{
+			++Slot;
+			return;
+		}
+		DriverValues[Slot].Value = Value;
+		Instance->SetVectorParameterValue(DriverValues[Slot].Key, Value);
+		++Slot;
+	};
 	const FVector2D Wind = DeformationField.GetWind();
 	Instance->SetVectorParameterValue(TEXT("BiomeWind"),
 		FLinearColor(Wind.X, Wind.Y, Wind.Size(), 0.0f));
@@ -132,10 +154,8 @@ void UAcBiomeMotionResolver::WriteBiomeMotionDrivers(
 			Direction = FLinearColor(Stamp.Direction.X, Stamp.Direction.Y,
 				Stamp.Strength01, Stamp.bPlayer ? 1.0f : 0.0f);
 		}
-		Instance->SetVectorParameterValue(
-			*FString::Printf(TEXT("BiomeContact%d"), Index), Position);
-		Instance->SetVectorParameterValue(
-			*FString::Printf(TEXT("BiomeContactDirection%d"), Index), Direction);
+		SetSlot(TEXT("BiomeContact"), Index, Position);
+		SetSlot(TEXT("BiomeContactDirection"), Index, Direction);
 	}
 	// Resting presses (#2827): BiomeRest = centre (rebased) + yaw in radians; BiomeRestExtent = the
 	// footprint half extents + ease strength + kind. A zero strength leaves the slot inert in the shader.
@@ -177,9 +197,9 @@ void UAcBiomeMotionResolver::WriteBiomeMotionDrivers(
 			Spring = FLinearColor(Press.HeadAgeSeconds, Press.TailAgeSeconds,
 				Press.Strength01, Press.bCharacter && Press.bMoving ? 1.0f : 0.0f);
 		}
-		Instance->SetVectorParameterValue(*FString::Printf(TEXT("BiomeRest%d"), Index), Center);
-		Instance->SetVectorParameterValue(*FString::Printf(TEXT("BiomeRestExtent%d"), Index), Extent);
-		Instance->SetVectorParameterValue(*FString::Printf(TEXT("BiomeRestSpring%d"), Index), Spring);
+		SetSlot(TEXT("BiomeRest"), Index, Center);
+		SetSlot(TEXT("BiomeRestExtent"), Index, Extent);
+		SetSlot(TEXT("BiomeRestSpring"), Index, Spring);
 	}
 	// One circle around every live slot (centre, radius, live): grass outside it skips the presses
 	// with one distance check instead of testing each slot.

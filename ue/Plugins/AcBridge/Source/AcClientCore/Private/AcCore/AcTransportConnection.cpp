@@ -11,8 +11,8 @@
 
 namespace AcCore
 {
-	static constexpr double LogonRetry = 2;
-	static constexpr uint32_t MaxLogonAttempts = 20;
+	// Retail gives up on a silent server after 20 requests, 2 s apart.
+	static constexpr double LogonPatience = 40;
 	static constexpr double CookieRetry = 0.333333333;
 	static constexpr double PositiveAckDelay = 2;
 	static constexpr double NegativeAckDelay = 0.6;
@@ -162,12 +162,12 @@ namespace AcCore
 	}
 
 	FTransportStep FTransportConnection::BeginLogin(const FTransportEndpoint& Server,
-		const FTransportLogon& Auth, double Now)
+		const FTransportLogon& Auth, double Now, double RetryInterval)
 	{
 		FTransportOption Option;
 		std::vector<uint8_t> Bytes;
 		if (IsOpen() || State == ETransportState::AwaitingConnect || !std::isfinite(Now) || Now < 0 ||
-			Server.Port == 0 || !EncodeTransportLogon(Auth, Option) ||
+			!(RetryInterval >= 1) || RetryInterval > LogonPatience || Server.Port == 0 || !EncodeTransportLogon(Auth, Option) ||
 			!EncodeTransportPacket(MakeControlPacket(std::move(Option)), std::nullopt, Bytes))
 		{
 			return Finish({});
@@ -177,6 +177,7 @@ namespace AcCore
 		StartTime = LastNow = Now;
 		State = ETransportState::AwaitingConnect;
 		LoginAttempts = 1;
+		LogonRetry = RetryInterval;
 		HandshakeDeadline = std::floor(Now) + LogonRetry;
 		LoginDatagram = Bytes;
 		FTransportStep Step;
@@ -545,7 +546,7 @@ namespace AcCore
 			}
 			Retransmit(Sequence, Found->second, SessionTime, Now, OutStep);
 		}
-		// EmptyAcks is an unkeyed control too: it rides in the next keyed packet or waits out the guard.
+		// EmptyAcks is an unkeyed control too: it waits out the guard.
 		SendControls(Now, OutStep);
 		FlushBefore(First);
 	}
@@ -627,11 +628,10 @@ namespace AcCore
 		std::vector<uint8_t> Bytes;
 		const size_t OwnOptions = Packet.Options.size();
 		bool bCarriesAcknowledgment = false;
-		size_t CarriedEmptyAcks = 0;
 		if (bReliable)
 		{
 			FTransportPacket Coalesced = Packet;
-			CoalesceControls(Coalesced, Now, bCarriesAcknowledgment, CarriedEmptyAcks);
+			CoalesceAcknowledgment(Coalesced, Now, bCarriesAcknowledgment);
 			if (Coalesced.Options.size() != OwnOptions && EncodeTransportPacket(Coalesced, uint32_t{0}, Bytes))
 			{
 				Packet = std::move(Coalesced);
@@ -639,7 +639,6 @@ namespace AcCore
 			else
 			{
 				bCarriesAcknowledgment = false;
-				CarriedEmptyAcks = 0;
 				// The keystream advances once per keyed packet: never take a key for a packet that cannot be sent.
 				if (!EncodeTransportPacket(Packet, uint32_t{0}, Bytes))
 				{
@@ -656,7 +655,6 @@ namespace AcCore
 		{
 			LastAcknowledgment = Now;
 		}
-		PendingEmptyAcks.erase(PendingEmptyAcks.begin(), PendingEmptyAcks.begin() + static_cast<std::ptrdiff_t>(CarriedEmptyAcks));
 		if (Key)
 		{
 			HighestSent = Packet.Header.Sequence;
@@ -703,11 +701,11 @@ namespace AcCore
 		return Finish(std::move(Step));
 	}
 
-	void FTransportConnection::CoalesceControls(FTransportPacket& Packet, double Now, bool& bOutAcknowledgment,
-		size_t& OutEmptyAcks) const
+	void FTransportConnection::CoalesceAcknowledgment(FTransportPacket& Packet, double Now, bool& bOutAcknowledgment) const
 	{
 		// Retail coalesces due controls into the packet going out instead of sending them alone, when the
-		// packet has room and may carry them (re/wire/transport.md, "Acknowledgment coalescing").
+		// packet has room and may carry them (re/wire/transport.md, "Acknowledgment coalescing"). EmptyAcks
+		// always goes alone here: Classic Dereth 1.17 ends the session when anything else shares its packet.
 		size_t Body = 0;
 		for (const FTransportOption& Option : Packet.Options)
 		{
@@ -721,21 +719,10 @@ namespace AcCore
 		{
 			return;
 		}
-		size_t Room = CoalescedBodyLimit - Body;
-		if (std::optional<FTransportOption> Acknowledgment = GetDueAcknowledgment(Now, Room))
+		if (std::optional<FTransportOption> Acknowledgment = GetDueAcknowledgment(Now, CoalescedBodyLimit - Body))
 		{
-			Room -= Acknowledgment->Bytes.size();
 			Packet.Options.push_back(std::move(*Acknowledgment));
 			bOutAcknowledgment = true;
-		}
-		// Like a NAK, an EmptyAcks list carries as many of the owed sequences as fit; the rest stay owed.
-		if (!PendingEmptyAcks.empty() && Room >= 2 * sizeof(uint32_t))
-		{
-			const size_t Count = std::min(PendingEmptyAcks.size(), Room / sizeof(uint32_t) - 1);
-			const std::vector<uint32_t> Sequences(PendingEmptyAcks.begin(),
-				PendingEmptyAcks.begin() + static_cast<std::ptrdiff_t>(Count));
-			Packet.Options.push_back(MakeSequenceList(ETransportOption::EmptyAcks, Sequences));
-			OutEmptyAcks = Count;
 		}
 	}
 
@@ -825,7 +812,7 @@ namespace AcCore
 		}
 		if (State == ETransportState::AwaitingConnect && Now >= HandshakeDeadline)
 		{
-			if (LoginAttempts >= MaxLogonAttempts)
+			if (LoginAttempts >= std::floor(LogonPatience / LogonRetry))
 			{
 				End(ETransportState::TimedOut);
 			}

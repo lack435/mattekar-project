@@ -26,11 +26,13 @@ public:
 	 * first only while SetDecalHostActive says a host runs. bRynthLinkEndpoint opens the RynthLink the same way
 	 * (where RynthHost is installed, so a Load RynthCore ticked at character select can still connect it);
 	 * ac.Native.RynthLink decides whether it connects at login, and SetRynthLinkConnect changes that later.
-	 * bGdleServer sends the account and password as GDLE servers of every age take them.
+	 * bGdleServer sends the account and password as GDLE servers of every age take them. bKnownClassicGdl says the
+	 * server was seen to be a classic GDL one, so it gets longer to answer before the login
+	 * request is sent again, and its rules hold if the check gets no answer.
 	 */
 	static TUniquePtr<FAcNativeSession> Start(const FString& Host, uint16 Port, const FString& Account,
 		FString& Password, const FString& DatDirectory, bool bDecalEndpoint, const FString& OverlaySourceKey = {},
-		bool bRynthLinkEndpoint = false, bool bGdleServer = false);
+		bool bRynthLinkEndpoint = false, bool bGdleServer = false, bool bKnownClassicGdl = false);
 	~FAcNativeSession();
 
 	bool Poll(FAcNativeSessionUpdate& InOutUpdate) const;
@@ -103,6 +105,11 @@ public:
 	std::optional<bool> IsUseTargetCompatible(uint32 SourceId, uint32 TargetId) const;
 	/** #9506: AcCore::IsAimTarget for the player, or for something that stands in the world. */
 	bool IsAimTarget(uint32 SourceId, uint32 TargetId) const;
+	/** #9506: AcCore::IsGiveTarget for someone who stands in the world. */
+	bool IsGiveTarget(uint32 TargetId) const;
+	/** Whether the object stands or lies in the world, with nobody carrying or wearing it. */
+	bool IsPlaced(uint32 ObjectId) const;
+	uint32 GetPlayerObjectId() const;
 	EAcNativeGameplayResult AnswerConfirmation(const FAcNativeConfirmationAnswer& Answer);
 	bool CopySocial(uint32& InOutRevision, FAcNativeSocialSnapshot& Out) const;
 	EAcNativeGameplayResult RequestSocial(const FAcNativeSocialCommand& Command);
@@ -129,8 +136,10 @@ public:
 		TFunctionRef<bool(uint32)> WasDrawn);
 	/** #5765: retail's keyboard selection keys (Closest, Next and Previous Monster, ...), by retail input action. */
 	EAcNativeGameplayResult RequestSelectionKey(uint32 RetailAction);
-	/** #9506: a gamepad's use and target buttons. With AimSourceId, the target ones step among what that item can be used on. */
-	EAcNativeGameplayResult RequestFocusAction(EAcNativeFocusAction Action, uint32 AimSourceId = 0);
+	/** #9506: a gamepad's use and target buttons. With AimSourceId, the target ones step among what that item can be used on.
+	 *  BehindWall: objects near the player whose corpses the use one leaves alone. */
+	EAcNativeGameplayResult RequestFocusAction(EAcNativeFocusAction Action, uint32 AimSourceId = 0, bool bHelpsOthers = false,
+		bool bToGive = false, TArray<uint32> BehindWall = {});
 	bool ReadSelection(uint32& InOutRevision, uint32& OutObjectId, FString& OutName, AcSelectionUse& OutUse,
 		bool& bOutHealthValid, float& OutHealthFraction, AcSelectionMana& OutMana, uint32& OutCastFlags) const;
 	/** The object's name and weenie facts as retail's world-name query returns them; false when unknown. */
@@ -188,6 +197,8 @@ public:
 	void SetArrivalSlideScale(float Scale);
 	/** #8743: a zoomed-out Compass's radius in meters; the radar frame then carries contacts out to it (0: none). */
 	void SetCompassRadarRange(float Meters);
+	/** #9654: the server's fog mode as its fog colour (ARGB), or 0 while none is set. */
+	uint32 GetAdminFogColor() const;
 	/**
 	 * #8743: ask for the named objects near the player (FAcNativeNearbyObject, nearest first), built with the next world
 	 * frame; CopyNearby returns them once a list newer than InOutSerial is ready (an empty one out of world), never
@@ -203,6 +214,8 @@ public:
 	/** A click on a chat coordinate (NS then EW, S and W negative), for RynthLink plugins; false without a ready link. */
 	bool RequestChatCoordinateClick(double NorthSouth, double EastWest);
 	void SetMovementInput(const FAcNativeMovementInput& Input);
+	/** The player's own Autorun is on. */
+	bool IsAutorunning() const;
 	FAcNativeGameplayStatus GetGameplayStatus() const;
 	/** Copy new session text using the same cursor convention as the retail UI event reader. */
 	void ReadUiEvents(uint32& InOutLastSeq, TArray<FAcNativeUiEvent>& Out, uint32& OutDropped) const;

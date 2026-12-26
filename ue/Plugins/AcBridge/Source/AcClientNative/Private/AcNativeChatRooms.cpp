@@ -1,5 +1,7 @@
 #include "AcNativeChatRooms.h"
 
+#include "AcNativeWeenieErrorText.h"
+
 #include "AcCore/AcByteReader.h"
 #include "AcCore/AcInboundMessages.h"
 #include "AcCore/AcPlayerStateActions.h"
@@ -9,6 +11,8 @@
 
 static constexpr uint32 EnteredChatRoomNotice = 0x051B;
 static constexpr uint32 LeftChatRoomNotice = 0x051C;
+static constexpr uint32 NoAllegianceNotice = 0x0414;
+static constexpr uint32 NotListeningNotice = 0x0551;
 
 namespace
 {
@@ -96,6 +100,26 @@ uint32 AcResolveNativeRoom(const AcCore::FChatRoomTracker& Tracker, EAcNativeCha
 	const bool bEligible = Definition->ListenOption == INDEX_NONE
 		? bOlthoi : (OptionBits & (uint64{1} << Definition->ListenOption)) != 0;
 	return bEligible ? Tracker.*Definition->Id : 0;
+}
+
+FString AcNativeRoomRefusal(const AcCore::FChatRoomTracker& Tracker, EAcNativeChatRoom Room, uint32& OutChatType)
+{
+	OutChatType = 0;
+	FString Text;
+	const FAcNativeRoomDefinition* Definition = FindNativeRoomDefinition(Room);
+	if (Definition && Tracker.*Definition->Id)
+	{
+		AcFormatNativeWeenieError(NotListeningNotice, Definition->Name, Text, OutChatType);
+	}
+	else if (Room == EAcNativeChatRoom::Allegiance)
+	{
+		AcFormatNativeWeenieError(NoAllegianceNotice, FString(), Text, OutChatType);
+	}
+	else
+	{
+		Text = TEXT("Turbine chat is not available."); // 0x57E820
+	}
+	return Text.TrimEnd();
 }
 
 bool AcObserveNativeRoomMembership(const AcCore::FInboundMessage& Message, uint32 CharacterId,

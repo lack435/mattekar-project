@@ -166,6 +166,7 @@ bool FAcPreWorldNativeRandomScopeTest::RunTest(const FString& Parameters)
 	Gender.HairPaletteSetIds.resize(3);
 	Gender.EyePaletteIds.resize(3);
 	Gender.HairStyles.resize(3);
+	Gender.HairStyles[0].bIsBald = true;
 	Gender.ClothingColors = {7, 8};
 	Gender.Headgear = Gender.Shirts = Gender.Trousers = Gender.Footwear =
 		{{"Plain", 0x10000001, 1}, {"Fancy", 0x10000001, 2}};
@@ -199,7 +200,8 @@ bool FAcPreWorldNativeRandomScopeTest::RunTest(const FString& Parameters)
 	{
 		TestTrue(TEXT("the first character rolls"), Creator.RandomizeFirst(3));
 		TestEqual(TEXT("and is of the heritage whose place stands"), Creator.Choice.Heritage, 3u);
-		TestEqual(TEXT("with nothing on its head"), Creator.Choice.Headgear.Style, -1);
+		TestEqual(TEXT("with no hat"), Creator.Choice.Headgear.Style, -1);
+		TestNotEqual(TEXT("and with hair"), Creator.Choice.HairStyle, 0);
 	}
 	TestTrue(TEXT("a heritage the draw never gives rolls any"), Creator.RandomizeFirst(11));
 	TestNotEqual(TEXT("but not that one"), Creator.Choice.Heritage, 11u);
@@ -304,6 +306,17 @@ bool FAcPreWorldNativeRandomScopeTest::RunTest(const FString& Parameters)
 	{
 		TestEqual(TEXT("Character creation displays the profile's town name"), StartingArea->Label, FString(TEXT("Random")));
 	}
+
+	Creator.Tables.CharacterGeneration.Heritages[5] = Heritage;
+	Creator.ClientRules = AcCore::ClassicGdlClientRules;
+	Creator.Rules = Creator.ClientRules.GetCreationRules(true);
+	Creator.BuildCatalog();
+	TestEqual(TEXT("Classic GDL lists three heritages"), Creator.Catalog.HeritageCount, 3u);
+	TestFalse(TEXT("and no Sanamar"), Creator.Catalog.Options.ContainsByPredicate(
+		[](const FAcPreWorldCreationOptionState& Option)
+		{
+			return Option.Kind == AC_PREWORLD_CREATION_OPTION_START_AREA && Option.NativeIndex == 3;
+		}));
 	return true;
 }
 
@@ -360,6 +373,19 @@ bool FAcPreWorldMatchedLookTest::RunTest(const FString&)
 			Custom.Shirt.PaletteTemplateId == Red14 && Custom.Shirt.Shade == 1.0);
 	}
 	TestTrue(TEXT("most go bareheaded"), bBareheaded);
+
+	AcCore::FCreationGender& Haired = Tables.CharacterGeneration.Heritages[1].Genders.at(1);
+	Haired.HairStyles.resize(3);
+	Haired.HairStyles[0].bIsBald = Haired.HairStyles[2].bIsBald = true;
+	AcCore::FCharacterCreation Head = Rolled;
+	Head.Heritage = 1;
+	Head.HairStyle = 2;
+	AcPreWorldMatchedLook::GiveHair(Tables, Head);
+	TestEqual(TEXT("a bald roll is given the one style with hair"), Head.HairStyle, 1);
+	Haired.HairStyles[1].bIsBald = true;
+	Head.HairStyle = 2;
+	AcPreWorldMatchedLook::GiveHair(Tables, Head);
+	TestEqual(TEXT("a people without any keeps its own head"), Head.HairStyle, 2);
 
 	constexpr int32 UndeadSkins = 25;
 	Gender.SkinPaletteSetId = 0x0F000B41u;

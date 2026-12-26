@@ -3,6 +3,7 @@
 // ============================================================================
 
 #include "AcObjectMirror.h"
+#include "AcRigShadowDomain.h"
 #include "AcServerObjectOwner.h"
 #include "AcHoltburgCommonPropComponent.h"
 #include "AcTownNetworkScrolls.h"
@@ -51,7 +52,8 @@ bool UAcCharacterPresentationDomain::ApplyPreviewComposition(
 	const TArray<AcTextureOverride>& TextureOverrides,
 	const TArray<AcPalShift>& PaletteShifts,
 	const TArray<AcPalette>& Palettes,
-	TConstArrayView<AcCore::FTextureMapChange> PartTextureChanges, uint32 WeenieClassId)
+	TConstArrayView<AcCore::FTextureMapChange> PartTextureChanges, uint32 WeenieClassId,
+	bool bCharacter)
 {
 	if (Actor == nullptr ||
 		PartSwaps.Num() >
@@ -133,9 +135,15 @@ bool UAcCharacterPresentationDomain::ApplyPreviewComposition(
 			ColorCount * sizeof(uint32), Palette.base_did));
 	}
 	// False keeps the preview generation pending while follower/texture assets load.
-	if (Cast<ASkeletalMeshActor>(Actor) == nullptr)
+	const ASkeletalMeshActor* SkeletalActor = Cast<ASkeletalMeshActor>(Actor);
+	if (SkeletalActor == nullptr)
 	{
 		return ApplyStaticPreviewRecolor(*StaticComponent, SetupId, *Frame, OverrideIndices, ShiftIndices, PaletteHashes, WeenieClassId);
+	}
+	USkeletalMeshComponent* Rig = SkeletalActor->GetSkeletalMeshComponent();
+	if (bCharacter && Rig && !PresentPreviewBody(*Rig, SetupId, *Frame, PartTextureChanges))
+	{
+		return false;
 	}
 	return ApplyRuntimeRigComposition(Actor, SetupId, RuntimeSkeletalMotionKey,
 		&SwapIndices, &OverrideIndices, &ShiftIndices, Frame.Get(), PaletteHashes, PartTextureChanges);
@@ -287,6 +295,7 @@ AActor* UAcObjectMirror::SpawnSkeletal(uint32 ObjectId, uint32 SetupId, uint32 P
 	if (USkeletalMeshComponent* SMC = Actor->GetSkeletalMeshComponent())
 	{
 		SMC->SetMobility(EComponentMobility::Movable); // spawned actors must move to follow the AC object
+		if (UAcRigShadowDomain* RigShadows = Subsystem->GetDomain<UAcRigShadowDomain>()) { RigShadows->Keep(*SMC); }
 		// A pending anchor spawns with NO mesh bound; the per-tick reconcile binds + reveals it once the
 		// rig resolves. Binding now would need a resident mesh we do not have yet.
 		if (!bPendingAnchor && !CharacterPresentation->BindRuntimeSkeletalIdleMesh(*SMC, SetupId, ObjectId))

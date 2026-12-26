@@ -57,7 +57,9 @@ bool FAcNativeSessionWorker::PlanWorldDrop(uint32 ItemId, uint32 TargetId, uint3
 		return false;
 	}
 	AcCore::FWorldDropQuery Query{ItemId, TargetId, Quantity, ExternalContainer.GetOpenId()};
-	Query.bTradeOnPlayer = IsPlayerOptionEnabled(AcCore::DragItemOnPlayerOpensTradeOptionId);
+	// On a server without secure trade the item is given, as with the option off.
+	Query.bTradeOnPlayer = GetClientRules().Supports(AcCore::EServerFeature::Trade) &&
+		IsPlayerOptionEnabled(AcCore::DragItemOnPlayerOpensTradeOptionId);
 	Query.bPlayerAirborne = bPlayerAirborne;
 	Out = AcCore::PlanWorldDrop(WorldState, Query);
 	return true;

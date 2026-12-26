@@ -5,9 +5,6 @@
 #include "Misc/Crc.h"
 #include "Misc/ScopeLock.h"
 
-// Twice what a stream realizes in a frame, so that reading keeps up without many workers waiting for the one file.
-static constexpr int32 AcRegionalPageReadLimit = 4;
-
 TSharedPtr<FAcRegionalPageFile, ESPMode::ThreadSafe> FAcRegionalPageFile::Open(const FString& Path, uint32& OutMagic)
 {
 	OutMagic = 0;
@@ -62,17 +59,5 @@ TArray<uint8> FAcRegionalPageFile::ReadPage(int64 Offset, int64 Size)
 
 bool FAcRegionalPageFile::PollPage(FPageRead& Read, int64 Offset, int64 Size, int32& InOutReads)
 {
-	if (!Read.IsValid())
-	{
-		if (InOutReads >= AcRegionalPageReadLimit)
-		{
-			return false;
-		}
-		Read = UE::Tasks::Launch(UE_SOURCE_LOCATION, [File = AsShared(), Offset, Size]()
-		{
-			return File->ReadPage(Offset, Size);
-		}, UE::Tasks::ETaskPriority::BackgroundHigh);
-	}
-	++InOutReads;
-	return Read.IsCompleted();
+	return PollPage(Read, Offset, Size, InOutReads, [](TArray<uint8>&& Bytes) { return MoveTemp(Bytes); });
 }

@@ -7,6 +7,7 @@ import sys
 import unreal
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from holtburg_texture_settings import compress
 from import_cottage_props import promote
 from import_tower_house import create_mesh
 from material_graph_edit import batch, mesh_position, quiet, surface_node
@@ -46,6 +47,7 @@ def texture(filename, name):
     asset.set_editor_property('srgb',True)
     asset.set_editor_property('never_stream',False)
     asset.set_editor_property('power_of_two_mode',unreal.TexturePowerOfTwoSetting.STRETCH_TO_POWER_OF_TWO)
+    compress(asset)
     if not unreal.EditorAssetLibrary.save_loaded_asset(asset):
         raise RuntimeError('Failed texture save: '+filename)
     return asset

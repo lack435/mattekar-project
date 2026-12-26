@@ -236,6 +236,8 @@ void FAcNativeSessionWorker::ApplyMovementInput(const FAcNativeMovementInput& In
 {
 	const uint32 Held = Input.bEnabled ? Input.Buttons : 0u;
 	const uint32 Pressed = Held & ~HeldMovementButtons;
+	// The run key turns the gait over either way; regaining the input is not a press of it.
+	const bool bRunKey = Input.bEnabled && AppliedMovementInput.bEnabled && ((Held ^ HeldMovementButtons) & AC_IN_RUN) != 0;
 	HeldMovementButtons = Held;
 	StopLatchButtons &= Held;
 	const bool bNewForwardMovement = (Pressed & (AC_IN_FORWARD | AC_IN_BACKWARD)) != 0;
@@ -255,14 +257,21 @@ void FAcNativeSessionWorker::ApplyMovementInput(const FAcNativeMovementInput& In
 	const AcCore::EPlayerMovementInputResult Result = PlayerMovement.ApplyInput(ToCoreMovementInput(Input,
 		Held & ~StopLatchButtons, bAppliedAutorun, (AppliedPluginMotion & ~StopLatchPluginButtons) | AppliedRynthMotion), Time);
 	RynthDrive.ObserveApplied(AppliedRynthMotion);
-	// Retail's HandleNewForwardMovement and TakeControlFromServer both abort the automatic attack: running off, or
-	// taking the character back from a server turn, cancels the attack and pauses the repeat, which would otherwise
-	// turn the player back to the target for its next shot (#7431).
-	if (bNewForwardMovement || (bAppliedAutorun && !bWasAutorun))
+	// Every movement key takes control back in retail and with it ends the automatic attack: it cancels the attack and
+	// pauses the repeat, which would otherwise turn the player back to the target for its next shot (#7431, #9712).
+	// Retail does so on a key's release too, but there an attack has already stopped the held keys; ours keep going.
+	constexpr uint32 MovementKeys = AC_IN_FORWARD | AC_IN_BACKWARD | AC_IN_TURN_LEFT | AC_IN_TURN_RIGHT |
+		AC_IN_STRAFE_LEFT | AC_IN_STRAFE_RIGHT | AC_IN_JUMP;
+	const bool bTookControl = bWasServerControlled && !PlayerMovement.GetSnapshot().bServerControlled;
+	if ((Pressed & MovementKeys) || (bAppliedAutorun && !bWasAutorun) || bTookControl)
+	{
+		BreakOffFocusUse();
+	}
+	if ((Pressed & MovementKeys) || bRunKey || (bAppliedAutorun && !bWasAutorun))
 	{
 		Combat.AbortAutomaticAttack(TEXT("movement"));
 	}
-	else if (bWasServerControlled && !PlayerMovement.GetSnapshot().bServerControlled)
+	else if (bTookControl)
 	{
 		Combat.AbortAutomaticAttack(TEXT("took_control"));
 	}
@@ -514,6 +523,7 @@ void FAcNativeSessionWorker::PumpMovement(double Now)
 	{
 		FScopeLock Lock(&UpdateMutex);
 		bPlayerAirborne = !Movement.bGrounded;
+		bPlayerInMidAir = Movement.bInMidAir;
 		UpdateObjectVisibilityLocked(Movement.Position.CellId, Now);
 	}
 	AnnounceForgottenObjects();
@@ -595,6 +605,9 @@ bool FAcNativeSessionWorker::FlushMovementActions()
 		{
 			return true;
 		}
+#if WITH_EDITOR
+		TraceNativeMotionMessage(Bytes);
+#endif
 		if (!Send(GameQueue, std::move(Bytes)))
 		{
 			return false;

@@ -65,10 +65,25 @@ EAcLobbyServerStatus UAcLobbyDomain::GetServerStatus(const FString& Host, int32 
 	return ServerStatus ? ServerStatus->GetStatus({Host, Port}) : EAcLobbyServerStatus::Checking;
 }
 
+bool UAcLobbyDomain::IsKnownClassicGdl(const FString& Host, int32 Port) const
+{
+	if (ServerStatus && ServerStatus->GetStatus({Host, Port}) == EAcLobbyServerStatus::Up)
+	{
+		return ServerStatus->IsOldGdl({Host, Port});
+	}
+	return ClassicGdlServers.Contains(FString::Printf(TEXT("%s:%d"), *Host, Port));
+}
+
 FString UAcLobbyDomain::GetSessionServerName() const
 {
 	const FAcLobbyServer* Server = State.FindServerAt(LoginServerHost, LoginServerPort);
 	return Server ? Server->Name : FString();
+}
+
+bool UAcLobbyDomain::IsSessionServerAce() const
+{
+	const FAcLobbyServer* Server = State.FindServerAt(LoginServerHost, LoginServerPort);
+	return Server && Server->Emulator == EAcLobbyEmulator::Ace;
 }
 
 void UAcLobbyDomain::SetServerStatusPriority(const FString& ServerId)

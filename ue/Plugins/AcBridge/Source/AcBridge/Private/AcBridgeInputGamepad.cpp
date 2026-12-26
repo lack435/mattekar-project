@@ -4,8 +4,13 @@
 #include "AcBridgeInput.h"
 
 #include "AcBridgeSubsystem.h"
+#include "AcGamepadCrossDomain.h"
+#include "AcGamepadLoot.h"
+#include "AcInventoryDomain.h"
 #include "AcLobbyDomain.h"
+#include "AcNativeSession.h"
 #include "AcNativeSessionTypes.h"
+#include "AcObjectMirror.h"
 #include "AcShellGamepad.h"
 #include "AcUiFocusPolicy.h"
 #include "AcUiWindowManager.h"
@@ -135,7 +140,7 @@ void UAcBridgeInput::RecordStick(FName ActionId, const FVector2D& Value)
 
 FVector2D UAcBridgeInput::ReadStick(const FGamepadStick& Stick) const
 {
-	if (GamepadWheel.HoldsSticks())
+	if (GamepadWheel.HoldsSticks() || (&Stick == &LookStick && GamepadTabWheel.HoldsSticks()))
 	{
 		return FVector2D::ZeroVector;
 	}
@@ -174,30 +179,36 @@ TOptional<float> UAcBridgeInput::ApplyMoveStick(uint32& InOutButtons, float Delt
 		GamepadMovement.Reset();
 		return {};
 	}
-	if (GamepadLockOn.IsLocked())
-	{
-		GamepadMovement.Reset();
-		const TOptional<FAcGamepadLockOn::FMove> Circling = GamepadLockOn.Move(ReadStick(MoveStick), CharHeadingDeg, DeltaSeconds);
-		if (!Circling)
-		{
-			return {};
-		}
-		InOutButtons = (InOutButtons & ~AC_IN_RUN) | Circling->Buttons;
-		return Circling->HeadingDeg;
-	}
-	const TOptional<FAcGamepadMovement::FCommand> Command = GamepadMovement.Update(ReadStick(MoveStick),
-		CameraHeadingDeg.GetValue(), CharHeadingDeg, DeltaSeconds);
+	FAcGamepadMovement::FFacts Facts;
+	Facts.FacingDeg = GamepadLockOn.IsLocked() ? GamepadLockOn.GetTargetHeading() : CameraHeadingDeg;
+	Facts.CharacterHeadingDeg = CharHeadingDeg;
+	// The gait modifier, held, walks as it does for a keyboard player who runs by default.
+	Facts.Gait = (InOutButtons & AC_IN_RUN) ? EAcGamepadGait::Walk
+		: GamepadSettings.bLightPushWalks ? EAcGamepadGait::ByPush : EAcGamepadGait::Run;
+	Facts.bAutorun = IsGamepadSteeringAutorun();
+	const TOptional<FAcGamepadMovement::FCommand> Command = GamepadMovement.Update(ReadStick(MoveStick), Facts, DeltaSeconds);
 	if (!Command)
 	{
 		return {};
 	}
-	InOutButtons = (InOutButtons & ~AC_IN_RUN) | AC_IN_FORWARD | (Command->bRun ? AC_IN_RUN : 0u);
+	InOutButtons = (InOutButtons & ~AC_IN_RUN) | Command->Buttons;
 	return Command->HeadingDeg;
+}
+
+bool UAcBridgeInput::IsGamepadSteeringAutorun() const
+{
+	if (!AcGamepad::IsEnabled() || DeviceTracker.Get() != EAcInputDevice::Gamepad)
+	{
+		return false;
+	}
+	const UAcLobbyDomain* Lobby = NativeLobby.Get();
+	const FAcNativeSession* Session = Lobby ? Lobby->FindNativeInWorldSession() : nullptr;
+	return Session && Session->IsAutorunning();
 }
 
 bool UAcBridgeInput::HoldsCameraForGamepad() const
 {
-	// While the stick steers by the camera, a camera swinging behind the character would turn it again.
+	// The character follows the camera, so a camera swinging behind the character would chase its own tail.
 	return UsesNativeGameplayInput() && !bUseNativeOriginalViewCamera && AcGamepad::IsEnabled() &&
 		(DeviceTracker.Get() == EAcInputDevice::Gamepad || GamepadMovement.IsMoving());
 }
@@ -250,10 +261,11 @@ bool UAcBridgeInput::HandleGamepadWheelPress(const FKeyEvent& Event)
 		if (!Event.IsRepeat())
 		{
 			GamepadWheel.Forget(Key);
+			GamepadTabWheel.Forget(Key);
 		}
 		return false;
 	}
-	if (GamepadWheel.Press(Key, Event.IsRepeat()))
+	if (GamepadTabWheel.Press(Key, Event.IsRepeat()) || GamepadWheel.Press(Key, Event.IsRepeat()))
 	{
 		return true;
 	}
@@ -479,7 +491,14 @@ bool UAcBridgeInput::CloseTopForGamepad()
 	}
 	const UGameInstance* GameInstance = CurrentWorld ? CurrentWorld->GetGameInstance() : nullptr;
 	UMattekarSettingsSubsystem* Settings = GameInstance ? GameInstance->GetSubsystem<UMattekarSettingsSubsystem>() : nullptr;
-	return Settings && Settings->HandleEscape(/*bMayOpenSystemMenu=*/false);
+	UAcBridgeSubsystem* Bridge = CurrentWorld ? CurrentWorld->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
+	UAcInventoryDomain* Inventory = Bridge ? Bridge->GetInventoryDomain() : nullptr;
+	const UAcUiWindowManager* Windows = Bridge ? Bridge->GetDomain<UAcUiWindowManager>() : nullptr;
+	return Settings && Settings->HandleEscape(/*bMayOpenSystemMenu=*/false, /*bFromStart=*/false,
+		[Inventory, Windows](const FAcUiEscapeStep& Step)
+		{
+			return Inventory && Windows && AcGamepadLoot::IsLootStep(*Windows, Step) && Inventory->GetGamepadLoot().Close(*Inventory);
+		});
 }
 
 void UAcBridgeInput::SetMouseHiddenForGamepad(bool bHidden)
@@ -503,6 +522,13 @@ void UAcBridgeInput::SetMouseHiddenForGamepad(bool bHidden)
 	}
 }
 
+bool UAcBridgeInput::ConsumeGamepadInspect()
+{
+	const bool bInspects = bGamepadInspects;
+	bGamepadInspects = false;
+	return bInspects;
+}
+
 bool UAcBridgeInput::DispatchGamepadBinding(FName ActionId)
 {
 	if (ActionId == TEXT("gamepad.cursor"))
@@ -523,18 +549,31 @@ bool UAcBridgeInput::DispatchGamepadBinding(FName ActionId)
 			if (UAcLobbyDomain* Lobby = NativeLobby.Get())
 			{
 				const bool bLockedOn = GamepadLockOn.IsLocked();
+				TArray<uint32> BehindWall;
+				const UWorld* CurrentWorld = World.Get();
+				const UAcBridgeSubsystem* Bridge = CurrentWorld ? CurrentWorld->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
+				const UAcGamepadCrossDomain* Spells = Bridge ? Bridge->GetDomain<UAcGamepadCrossDomain>() : nullptr;
+				const UAcObjectMirror* Mirror = Bridge ? Bridge->GetDomain<UAcObjectMirror>() : nullptr;
+				if (const AActor* Player = Mirror && Focus.Value == EAcNativeFocusAction::Use
+					? Mirror->FindMirroredActor(Bridge->GetLastPublishedPlayerId()) : nullptr)
+				{
+					BehindWall = AcGamepadLoot::FindBehindWalls(*CurrentWorld, *Player, Mirror->GetMirroredActors());
+				}
 				Lobby->RequestNativeFocusAction(bLockedOn && Focus.Value == EAcNativeFocusAction::NextTarget
 					? EAcNativeFocusAction::NextLockTarget
 					: bLockedOn && Focus.Value == EAcNativeFocusAction::PreviousTarget
-					? EAcNativeFocusAction::PreviousLockTarget : Focus.Value);
+					? EAcNativeFocusAction::PreviousLockTarget : Focus.Value, 0u,
+					Spells && Spells->IsHelpingOthers(), /*bToGive=*/false, MoveTemp(BehindWall));
 			}
 			return true;
 		}
 	}
 	if (ActionId == TEXT("gamepad.cross_left") || ActionId == TEXT("gamepad.cross_right") ||
-		ActionId == TEXT("gamepad.windows"))
+		ActionId == TEXT("gamepad.windows") || ActionId == TEXT("gamepad.spell_previous") ||
+		ActionId == TEXT("gamepad.spell_next") || ActionId == TEXT("gamepad.spell_tabs"))
 	{
-		// Held: HandleGamepadCrossPress and HandleGamepadWheelPress follow them, in the order the pad sent its buttons.
+		// Held: HandleGamepadCrossPress, HandleGamepadWheelPress and HandleGamepadSpellPress follow them, in the order the
+		// pad sent its buttons.
 		return true;
 	}
 	if (ActionId != TEXT("gamepad.cancel"))

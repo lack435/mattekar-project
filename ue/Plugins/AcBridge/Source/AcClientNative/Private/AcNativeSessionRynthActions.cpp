@@ -9,6 +9,7 @@
 #include "AcNativeGameplay.h"
 #include "AcNativeInventory.h"
 #include "AcNativeRynthLink.h"
+#include "AcNativeWireText.h"
 #include "Misc/ScopeLock.h"
 
 #include <algorithm>
@@ -62,18 +63,6 @@ static constexpr int32 MaxRynthHeldItems = 8;
 
 // Unknown action types named in the log, per connection.
 static constexpr int32 MaxRynthInvalidActionsLogged = 64;
-
-// The game's strings are Latin-1: each byte is its own code point.
-static FString RynthLatin1(const std::string& Text)
-{
-	FString Out;
-	Out.Reserve(static_cast<int32>(Text.size()));
-	for (const char Character : Text)
-	{
-		Out.AppendChar(static_cast<TCHAR>(static_cast<uint8>(Character)));
-	}
-	return Out;
-}
 
 static bool IsRynthUse(uint32 Type)
 {
@@ -753,20 +742,20 @@ RynthActionStatus FAcNativeSessionWorker::RunRynthChat(const AcCore::RynthLink::
 		// The player's /retell stays with the player's own last tell, as it does for Rynth's Tell action.
 		const FString PlayerTellRecipient = LastNamedTellRecipient;
 		const EAcNativeGameplayResult Result = bCharacterLogoffRequested.load() ? EAcNativeGameplayResult::Unavailable
-			: SubmitChatCommand(RynthLatin1(Action.Text), 0, true);
+			: SubmitChatCommand(AcDecodeNativeWireText(Action.Text), 0, true);
 		LastNamedTellRecipient = PlayerTellRecipient;
-		// A typed line takes printable ASCII only; Rynth's text may be any Latin-1.
+		// A typed line takes printable characters only; Rynth's text may be any bytes.
 		if (Result != EAcNativeGameplayResult::InvalidText)
 		{
 			return RynthStatusOf(Result);
 		}
 	}
 	FAcNativeChatCommand Command;
-	Command.Text = RynthLatin1(Action.Text);
+	Command.Text = AcDecodeNativeWireText(Action.Text);
 	Command.bFromPlugin = true;
 	if (Action.Type == RynthActionTypes::Tell)
 	{
-		Command.Recipient = RynthLatin1(Action.Name);
+		Command.Recipient = AcDecodeNativeWireText(Action.Name);
 	}
 	else if (Action.Type == RynthActionTypes::Emote)
 	{

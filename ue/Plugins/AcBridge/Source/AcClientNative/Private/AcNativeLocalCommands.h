@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AcCore/AcClientRuleProfile.h"
 #include "AcNativeSessionTypes.h"
 #include "Containers/StringView.h"
 #include "Misc/Optional.h"
@@ -58,6 +59,8 @@ struct FAcNativeLocalContext
 	const AcCore::FDatChatPoseTable* Poses = nullptr;
 	/** The server's last outside death position, or zero when absent. */
 	uint32 LastOutdoorDeathCell = 0;
+	/** Help: commands for features the server does not have are left out. */
+	const AcCore::FClientRuleProfile* Rules = nullptr;
 	/** Friends: the friends list the server last sent, or null when none has arrived. */
 	const std::vector<AcCore::FFriendData>* Friends = nullptr;
 };

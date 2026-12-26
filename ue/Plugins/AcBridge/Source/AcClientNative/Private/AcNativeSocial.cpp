@@ -1,6 +1,7 @@
 #include "AcNativeSessionWorker.h"
 
 #include "AcNativeSession.h"
+#include "AcNativeWireText.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/Paths.h"
@@ -237,7 +238,7 @@ void FAcNativeSessionWorker::PumpAllegianceRefresh()
 
 static FString FormatAllegianceInfoName(const AcCore::FAllegianceNode& Node, const FAcNativeAllegianceTitles& Titles)
 {
-	FString Name = UTF8_TO_TCHAR(Node.Name.c_str());
+	FString Name = AcDecodeNativeWireText(Node.Name);
 	if (const FString* Title = Titles.Find(Node.Rank, Node.Heritage, Node.Gender))
 	{
 		if (!Title->IsEmpty())
@@ -267,7 +268,7 @@ void FAcNativeSessionWorker::AppendAllegianceLoginLocked(const AcCore::FAllegian
 		return;
 	}
 	FAcNativeGameplayText Line;
-	Line.Text = FString::Printf(TEXT("%s %s"), UTF8_TO_TCHAR(Member->Name.c_str()),
+	Line.Text = FString::Printf(TEXT("%s %s"), *AcDecodeNativeWireText(Member->Name),
 		Login.LoginFlag ? TEXT("is logged in.") : TEXT("has logged out."));
 	PublishServerChatLocked({MoveTemp(Line)}, nullptr, 0, FPlatformTime::Seconds());
 }
@@ -338,7 +339,7 @@ void FAcNativeSessionWorker::ObserveSocialConfirmation(const AcCore::FConfirmati
 	FAcNativeSocialRequest& Invite = Event.Type == FellowshipConfirmationType ? FellowshipInvite : AllegianceInvite;
 	if (Event.Envelope.EventType == AcCore::ConfirmationRequestEventType)
 	{
-		const FString Prompt = UTF8_TO_TCHAR(Event.Prompt.c_str());
+		const FString Prompt = AcDecodeNativeWireText(Event.Prompt);
 		if (!Invite.bPending || Invite.Context != Event.Context || Invite.Text != Prompt)
 		{
 			Invite = {Event.Context, Prompt, true};

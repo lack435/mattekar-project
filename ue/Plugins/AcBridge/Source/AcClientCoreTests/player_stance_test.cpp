@@ -26,6 +26,7 @@ static constexpr uint32_t BowDeepAnimationId = 0x03000003u;
 static constexpr uint32_t WaveHighAnimationId = 0x03000004u;
 static constexpr uint32_t LogoutAnimationId = 0x03000005u;
 static constexpr uint32_t LogoutCommand = 0x1000011Eu;
+static constexpr uint32_t CastWindupCommand = 0x10000070u;
 static constexpr uint32_t MotionTableId = 0x09000001u;
 static constexpr uint32_t BlockId = 0x1234FFFFu;
 static constexpr uint32_t BlockInfoId = 0x1234FFFEu;
@@ -59,9 +60,10 @@ static void WriteDats(const std::filesystem::path& Folder)
 		0x003D0014u, 1, AnimationId, 0, 0, Rate,
 		0x003D00ECu, 1, BowDeepAnimationId, 0, 5, Rate,
 		0x003D00F0u, 1, AnimationId, 0, 0, Rate,
-		0, 1, 0x003D0003u, 3,
+		0, 1, 0x003D0003u, 4,
 		AcCore::MotionCommand::Wave, 1, WaveAnimationId, 0, 11, Rate,
 		AcCore::MotionCommand::WaveHigh, 1, WaveHighAnimationId, 0, 11, Rate,
+		CastWindupCommand, 1, LogoutAnimationId, 0, 11, Rate,
 		LogoutCommand, 1, LogoutAnimationId, 0, 11, Rate});
 	AppendWords(Portal[0x0E000003u], {0x0E000003u});
 	Portal[0x0E000003u].resize(4 + 18 * 4);
@@ -251,18 +253,38 @@ int main()
 		ReceiveLogoutMotion(2);
 		assert(Player.GetSnapshot().Cursor && Player.GetSnapshot().Cursor->Clip.AnimationId == AnimationId);
 
-		// No stance while the player is in the air.
+		// #9712: a cast's windup forbids a jump until it is done; another one-shot the server plays does not.
+		Consume({0xF7B0u, PlayerId, 1, 0x0013u, 0, 1, 0, PlayerId, 0, 0, 0, 0, 0}); // Its attributes, light enough to jump.
 		FPlayerMovementInput Jump = Idle;
 		Jump.bJump = true;
-		Player.ApplyInput(Jump, Now);
-		Player.ApplyInput(Idle, Now);
-		Now += 0.02;
-		Player.Advance(World, Now);
-		if (!Player.GetSnapshot().bGrounded)
+		const auto PlayServerAction = [&](uint32_t UpdateStamp, uint32_t Command)
 		{
-			assert(!Player.SetStance(MotionCommand::Sitting, Now));
-			assert(!Player.PlayAnimationEmote(MotionCommand::Wave, Now));
+			Consume({UpdateMotionMessageType, PlayerId, (UpdateStamp << 16) | 1u, 1,
+				0x003D0000u, 0x83u, 0x0003003Du, ((UpdateStamp + 1) << 16) | (Command & 0xFFFFu), One});
+			assert(Player.GetSnapshot().Cursor && Player.GetSnapshot().Cursor->Clip.AnimationId == LogoutAnimationId);
+		};
+		const auto TapJump = [&]()
+		{
+			Player.ApplyInput(Jump, Now);
+			const EPlayerMovementInputResult Result = Player.ApplyInput(Idle, Now);
+			Now += 0.02;
+			Player.Advance(World, Now);
+			return Result;
+		};
+		PlayServerAction(3, CastWindupCommand);
+		assert(TapJump() == EPlayerMovementInputResult::JumpBlockedByPosition && Player.GetSnapshot().bGrounded);
+		for (int Index = 0; Index < 8; ++Index)
+		{
+			Step();
 		}
+		assert(!Player.GetSnapshot().bInMidAir);
+		PlayServerAction(4, LogoutCommand);
+		assert(TapJump() == EPlayerMovementInputResult::None && !Player.GetSnapshot().bGrounded);
+
+		// No stance while the player is in the air.
+		assert(Player.GetSnapshot().bInMidAir);
+		assert(!Player.SetStance(MotionCommand::Sitting, Now));
+		assert(!Player.PlayAnimationEmote(MotionCommand::Wave, Now));
 	}
 	std::filesystem::remove_all(Folder);
 	return 0;

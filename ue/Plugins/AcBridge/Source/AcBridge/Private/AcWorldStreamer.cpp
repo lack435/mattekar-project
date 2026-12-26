@@ -263,15 +263,15 @@ void UAcWorldStreamer::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	// A loading hold destroys what was retired first, behind its cover; play does it in RunDeferrableWork.
 	const bool bHolding = TeleportGate && TeleportGate->IsHolding();
 	if (bHolding) { DrainRetirement(Tick.bProfile); }
-	SurfaceWeather->RebuildSurfaceWeatherSourceRootsIfDirty();
+	{ TRACE_CPUPROFILER_EVENT_SCOPE(AcStream_WeatherRoots); SurfaceWeather->RebuildSurfaceWeatherSourceRootsIfDirty(); }
 	Tick.EndStage(EStg::Retirement);
 	// Maintain existing terrain DF/cards, interior overrides and animation during
 	// incoherent frames too. Powder can retire then, but needs a fresh frame to spawn.
-	DrainTerrainMeshRepresentation();
-	ReapplyEnvCellInteriorAmbient();
-	ReapplyEnvCellDepthNudge();
-	WakeAnimatedScenery();
-	if (WinterSpindrift) { WinterSpindrift->Tick(*this, Ctx); }
+	{ TRACE_CPUPROFILER_EVENT_SCOPE(AcStream_MeshRepresentation); DrainTerrainMeshRepresentation(); }
+	{ TRACE_CPUPROFILER_EVENT_SCOPE(AcStream_InteriorAmbient); ReapplyEnvCellInteriorAmbient(); }
+	{ TRACE_CPUPROFILER_EVENT_SCOPE(AcStream_DepthNudge); ReapplyEnvCellDepthNudge(); }
+	{ TRACE_CPUPROFILER_EVENT_SCOPE(AcStream_AnimatedScenery); WakeAnimatedScenery(); }
+	{ TRACE_CPUPROFILER_EVENT_SCOPE(AcStream_Spindrift); if (WinterSpindrift) { WinterSpindrift->Tick(*this, Ctx); } }
 	const FAcCoherentPresentationFrameV1& Presentation = Ctx.PresentationFrame();
 	if (!Presentation.bCoherent)
 	{
@@ -279,7 +279,7 @@ void UAcWorldStreamer::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		if (!bHolding) { DrainRetirement(Tick.bProfile); }
 		return;
 	}
-	RefreshWorldDatOverlay();
+	{ TRACE_CPUPROFILER_EVENT_SCOPE(AcStream_DatOverlay); RefreshWorldDatOverlay(); }
 	const FWorldPresentationContextV1 WorldContext = PublishWorldPresentationContext(Presentation);
 	// World-mirroring domain: pre-extraction the streaming blocks sat after the out-of-world
 	// gate in Tick, so streaming never ran on the stall / char-select ticks.
@@ -291,9 +291,9 @@ void UAcWorldStreamer::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	{
 		LoadTownWear();
 	}
-	ReapplyMirroredOccupantLighting(Presentation);
+	{ TRACE_CPUPROFILER_EVENT_SCOPE(AcStream_OccupantLighting); ReapplyMirroredOccupantLighting(Presentation); }
 	// After the object mirror: the prefab light slots count the room's lit server objects.
-	if (PrefabLights) { PrefabLights->Tick(Presentation, FPlatformTime::Seconds()); }
+	{ TRACE_CPUPROFILER_EVENT_SCOPE(AcStream_PrefabLights); if (PrefabLights) { PrefabLights->Tick(Presentation, FPlatformTime::Seconds()); } }
 	const int32 DebugOpenObjects = SurfaceDebugOpenObjects();
 	if (State().SurfaceDebugOpenObjectsValue != DebugOpenObjects)
 	{
@@ -304,11 +304,11 @@ void UAcWorldStreamer::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	// final for this frame, so re-wrap only newly changed or landblock-crossing live objects here.
 	if (CharacterPresentation)
 	{
-		CharacterPresentation->RefreshSurfaceWeatherMaterials(*this);
+		{ TRACE_CPUPROFILER_EVENT_SCOPE(AcStream_CharacterWeather); CharacterPresentation->RefreshSurfaceWeatherMaterials(*this); }
 	}
 	// Editor only (#4596): an interior-exempt master on a placement, or a gated finish left unbound outdoors.
 	// After the mirror's pass above, so a mirrored object's new parts are already wrapped.
-	if (Ctx.World) { State().WeatherExemptionAudit.Tick(*Ctx.World, FPlatformTime::Seconds()); }
+	{ TRACE_CPUPROFILER_EVENT_SCOPE(AcStream_ExemptionAudit); if (Ctx.World) { State().WeatherExemptionAudit.Tick(*Ctx.World, FPlatformTime::Seconds()); } }
 	// bIndoors here means "overworld suppressed" (an enclosed dungeon): terrain/scene/scenery are
 	// held off and every overworld actor despawned. A surface building (bInEnvCell && SeenOutside) is
 	// NOT bIndoors -- its landscape stays up so you can see out the windows. bInEnvCell is the raw
@@ -341,7 +341,7 @@ void UAcWorldStreamer::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	// outer scenery use the remaining cosmetic collapse/reveal time instead of waiting for ACK replay.
 	Tick.bPrioritizePortalRelease = ShouldPrioritizePortalScenery(
 		Tick.bPortalBulk, State().PortalBulkCompleteLandblock, Tick.PlayerLandblock);
-	PrefetchApproachingBlocks(Tick); // ahead of the steady-state skip too: it is for the next window
+	{ TRACE_CPUPROFILER_EVENT_SCOPE(AcStream_Prefetch); PrefetchApproachingBlocks(Tick); } // ahead of the steady-state skip too: it is for the next window
 	const float EffectiveBudgetMs = Ctx.bCharacterScene && !Ctx.bStreamsAhead ? CVarStreamSceneBudgetMs.GetValueOnGameThread() : Tick.bPortalBulk
 		? AcWorldStreamerPrivate::PortalSpawnBudgetMs(CVarStreamPortalBudgetMs.GetValueOnGameThread(), TeleportGate ? TeleportGate->GetHoldSeconds(FPlatformTime::Seconds()) : 0.0)
 		: CVarStreamBudgetMs.GetValueOnGameThread();
@@ -376,6 +376,7 @@ void UAcWorldStreamer::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		RefreshVolcanicThermalLights(
 			Presentation.PlayerUeLocation, Presentation.bHavePlayerPose && !Tick.bIndoors);
 		// The scene window repeats, so no shell retires this tick: a finished detail can attach.
+		TRACE_CPUPROFILER_EVENT_SCOPE(AcStream_SteadyRest);
 		TickPlacementDressing(Presentation.PlayerUeLocation);
 		RunDeferrableWork(Tick, bHolding);
 		Tick.EndStage(EStg::Setup);

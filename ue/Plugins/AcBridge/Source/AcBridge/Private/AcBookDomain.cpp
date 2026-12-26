@@ -12,6 +12,7 @@
 #include "AcNotificationsDomain.h"
 #include "AcRetailBookPage.h"
 #include "AcRetailUiDomain.h"
+#include "AcServerFeatures.h"
 #include "AcUiWindowManager.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
@@ -237,7 +238,8 @@ bool UAcBookDomain::IsAddPageOffered() const
 	// Retail adds a page on a turn to numPages while the book has room (gmBookUI::SetCurPage); the window offers it
 	// from the last page, or from a book with none.
 	const int32 Count = static_cast<int32>(Session.SourcePageCount);
-	return IsWindowShown() && Session.SourcePageCount < Session.MaxPages && Session.CurrentPage == Count - 1;
+	return IsWindowShown() && Session.SourcePageCount < Session.MaxPages && Session.CurrentPage == Count - 1 &&
+		AcServerFeatures::IsSupported(Subsystem, AcCore::EServerFeature::BookWriting);
 }
 
 bool UAcBookDomain::CanAddPage() const
@@ -267,7 +269,7 @@ bool UAcBookDomain::IsPageEditable() const
 	const FAcBookPageState* Page = FindCurrentPage();
 	// A page the bridge cut short stays as it is: a save would put the cut text in place of the whole.
 	return IsWindowShown() && Page && Page->bEditable && Page->bTextIncluded && !Page->bTextTruncated &&
-		!Session.bRequestPending;
+		!Session.bRequestPending && AcServerFeatures::IsSupported(Subsystem, AcCore::EServerFeature::BookWriting);
 }
 
 bool UAcBookDomain::IsBusy() const

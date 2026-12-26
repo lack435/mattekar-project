@@ -1,5 +1,8 @@
 #include "AcNativeLocalCommands.h"
 
+#include "AcNativeGameplay.h"
+#include "AcNativeWireText.h"
+
 #include "AcCore/AcDatChatPoses.h"
 #include "AcCore/AcLandCoordinates.h"
 #include "AcCore/AcLoginMessages.h"
@@ -181,7 +184,12 @@ static FStringView HelpEntryVerb(const FAcNativeHelpEntry& Entry)
 	return Usage.FindChar(TEXT(' '), Space) ? Usage.Left(Space) : Usage;
 }
 
-static TArray<FAcNativeGameplayText> AnswerHelp(const FString& Topic)
+static bool IsHelpEntryOffered(const FAcNativeHelpEntry& Entry, const AcCore::FClientRuleProfile& Rules)
+{
+	return Rules.MissingFeatures == 0 || Rules.Supports(AcFindNativeCommandFeature(Entry.Example));
+}
+
+static TArray<FAcNativeGameplayText> AnswerHelp(const FString& Topic, const AcCore::FClientRuleProfile& Rules)
 {
 	TArray<FAcNativeGameplayText> Lines;
 	FString Body;
@@ -190,7 +198,11 @@ static TArray<FAcNativeGameplayText> AnswerHelp(const FString& Topic)
 		Body = TEXT("Available help:");
 		for (const FAcNativeHelpTopic& Entry : HelpTopics)
 		{
-			Body += FString::Printf(TEXT("\n@help %s - %s"), Entry.Name, Entry.Description);
+			if (Algo::AnyOf(HelpEntries, [&Entry, &Rules](const FAcNativeHelpEntry& Command)
+				{ return FStringView(Command.Topic) == Entry.Name && IsHelpEntryOffered(Command, Rules); }))
+			{
+				Body += FString::Printf(TEXT("\n@help %s - %s"), Entry.Name, Entry.Description);
+			}
 		}
 		Body += TEXT("\n@help commands - Lists all commands.");
 	}
@@ -200,7 +212,8 @@ static TArray<FAcNativeGameplayText> AnswerHelp(const FString& Topic)
 		const bool bGroup = Algo::AnyOf(HelpTopics, [&Topic](const FAcNativeHelpTopic& Entry) { return Topic == Entry.Name; });
 		for (const FAcNativeHelpEntry& Entry : HelpEntries)
 		{
-			if (bAll || (bGroup ? Topic == Entry.Topic : HelpEntryVerb(Entry).Equals(Topic, ESearchCase::IgnoreCase)))
+			if ((bAll || (bGroup ? Topic == Entry.Topic : HelpEntryVerb(Entry).Equals(Topic, ESearchCase::IgnoreCase))) &&
+				IsHelpEntryOffered(Entry, Rules))
 			{
 				Body += TEXT("\n") + HelpEntryLine(Entry);
 			}
@@ -237,7 +250,7 @@ static TArray<FAcNativeGameplayText> AnswerFriends(const std::vector<AcCore::FFr
 	TArray<FRow> Rows;
 	for (const AcCore::FFriendData& Friend : Friends)
 	{
-		Rows.Add({UTF8_TO_TCHAR(Friend.Name.c_str()), Friend.Online != 0});
+		Rows.Add({AcDecodeNativeWireText(Friend.Name), Friend.Online != 0});
 	}
 	Algo::StableSort(Rows, [](const FRow& Left, const FRow& Right)
 	{
@@ -297,14 +310,14 @@ TArray<FAcNativeGameplayText> AcAnswerNativeLocalCommand(const FAcNativeLocalCom
 		FString List;
 		for (const std::string& Alias : Aliases)
 		{
-			List += (List.IsEmpty() ? TEXT("") : TEXT("; ")) + FString(UTF8_TO_TCHAR(Alias.c_str()));
+			List += (List.IsEmpty() ? TEXT("") : TEXT("; ")) + AcDecodeNativeWireText(Alias);
 		}
 		Lines.Add(LocalLine(TEXT("Standard Emotes:\nNote: These commands should be bound on either side by asterisks. ")
 			TEXT("(Example: *wave*)\n") + List));
 		break;
 	}
 	case EAcNativeLocalCommand::Help:
-		return AnswerHelp(Command.Topic);
+		return AnswerHelp(Command.Topic, Context.Rules ? *Context.Rules : AcCore::RetailClientRules);
 	case EAcNativeLocalCommand::Notice:
 		Lines.Add(LocalLine(Command.Topic, Command.ChatType));
 		break;

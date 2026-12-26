@@ -1,5 +1,6 @@
 #include "AcNativeSessionWorker.h"
 
+#include "AcNativeWireText.h"
 #include "Misc/ScopeLock.h"
 
 using ERestoreState = FAcNativeSessionUpdate::FCharacterMutationResult::EState;
@@ -104,8 +105,7 @@ bool FAcNativeSessionWorker::ObserveCharacterRestoreLocked(const AcCore::FCharac
 		});
 		if (Entry && Identity.SecondsGreyedOut == 0)
 		{
-			const FUTF8ToTCHAR Name(Identity.Name.data(), static_cast<int32>(Identity.Name.size()));
-			*Entry = {Identity.CharacterId, FString(Name.Length(), Name.Get()), 0, false};
+			*Entry = {Identity.CharacterId, AcDecodeNativeWireText(Identity.Name), 0, false};
 			Restore.State = ERestoreState::Succeeded;
 			Restore.Message = TEXT("Character restored.");
 		}

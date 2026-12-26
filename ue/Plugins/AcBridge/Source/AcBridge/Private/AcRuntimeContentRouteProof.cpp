@@ -23,7 +23,6 @@
 #include "Engine/GameViewportClient.h"
 #include "Engine/Texture2D.h"
 #include "HAL/PlatformMisc.h"
-#include "HAL/IConsoleManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/Optional.h"
@@ -33,53 +32,44 @@ namespace AcRuntimeContentPackageProofPrivate
 {
 	static bool bProductionRuntimeRouteProof = false;
 	static bool bExpectProductionRuntimeRoute = true;
-	static bool bProductionRouteExitOnComplete = true;
 	static int32 ProductionRouteWaitFrames = 0;
 	static bool bSkeletalRouteProof = false;
 	static bool bExpectSkeletalRuntimeRoute = true;
 	static bool bExpectSkeletalLocalSet = false;
-	static bool bSkeletalRouteExitOnComplete = true;
 	static int32 SkeletalRouteWaitFrames = 0;
 	static bool bEnvCellRouteProof = false;
 	static bool bExpectEnvCellRuntimeRoute = true;
 	static bool bExpectEnvCellLocalSet = false;
-	static bool bEnvCellRouteExitOnComplete = true;
 	static int32 EnvCellRouteWaitFrames = 0;
 	static uint32 EnvCellProofShape = 0;
 	static bool bParticleRouteProof = false;
 	static bool bExpectParticleRuntimeRoute = true;
 	static bool bExpectParticleLocalSet = false;
-	static bool bParticleRouteExitOnComplete = true;
 	static int32 ParticleRouteWaitFrames = 0;
 	static uint32 ParticleProofGfx = 0;
 	static bool bSoundRouteProof = false;
 	static bool bExpectSoundRuntimeRoute = true;
 	static bool bExpectSoundLocalSet = false;
-	static bool bSoundRouteExitOnComplete = true;
 	static int32 SoundRouteWaitFrames = 0;
 	static uint32 SoundProofWaveDid = 0x0A000002;
 	static bool bSpellIconRouteProof = false;
 	static bool bExpectSpellIconRuntimeRoute = true;
 	static bool bExpectSpellIconLocalSet = false;
-	static bool bSpellIconRouteExitOnComplete = true;
 	static int32 SpellIconRouteWaitFrames = 0;
 	static uint32 SpellIconProofDid = 0;
 	static bool bItemIconRouteProof = false;
 	static bool bExpectItemIconRuntimeRoute = true;
 	static bool bExpectItemIconLocalSet = false;
-	static bool bItemIconRouteExitOnComplete = true;
 	static int32 ItemIconRouteWaitFrames = 0;
 	static uint32 ItemIconProofDid = 0;
 	static bool bPreWorldArtRouteProof = false;
 	static bool bExpectPreWorldArtRuntimeRoute = true;
 	static bool bExpectPreWorldArtLocalSet = false;
-	static bool bPreWorldArtRouteExitOnComplete = true;
 	static int32 PreWorldArtRouteWaitFrames = 0;
 	static uint32 PreWorldArtProofDid = 0;
 	static bool bCursorRouteProof = false;
 	static bool bExpectCursorRuntimeRoute = true;
 	static bool bExpectCursorLocalSet = false;
-	static bool bCursorRouteExitOnComplete = true;
 	static int32 CursorRouteWaitFrames = 0;
 
 	static TOptional<bool> TickEnvCellRoute()
@@ -96,7 +86,7 @@ namespace AcRuntimeContentPackageProofPrivate
 				if (++EnvCellRouteWaitFrames < 600) { return true; }
 				UE_LOG(LogAcRuntimeContent, Error,
 					TEXT("MATTEKAR_RUNTIME_ENVCELL_ROUTE_PACKAGE FAIL reason=owners-unavailable"));
-				if (bEnvCellRouteExitOnComplete) { FPlatformMisc::RequestExit(false); }
+				FPlatformMisc::RequestExit(false);
 				bEnvCellRouteProof = false;
 				return false;
 			}
@@ -141,7 +131,7 @@ namespace AcRuntimeContentPackageProofPrivate
 				EnvCellProofShape, Mesh != nullptr ? 1 : 0, bReady ? 1 : 0, bFailed ? 1 : 0,
 				bLocalSet ? 1 : 0, bPending ? 1 : 0, GIsEditor ? 1 : 0, IsRunningCommandlet() ? 1 : 0,
 				RuntimeContentHasEditorData);
-			if (bEnvCellRouteExitOnComplete) { FPlatformMisc::RequestExit(false); }
+			FPlatformMisc::RequestExit(false);
 			bEnvCellRouteProof = false;
 			return false;
 		}
@@ -162,7 +152,7 @@ namespace AcRuntimeContentPackageProofPrivate
 				if (++ParticleRouteWaitFrames < 600) { return true; }
 				UE_LOG(LogAcRuntimeContent, Error,
 					TEXT("MATTEKAR_RUNTIME_PARTICLE_ROUTE_PACKAGE FAIL reason=owners-unavailable"));
-				if (bParticleRouteExitOnComplete) { FPlatformMisc::RequestExit(false); }
+				FPlatformMisc::RequestExit(false);
 				bParticleRouteProof = false;
 				return false;
 			}
@@ -207,7 +197,7 @@ namespace AcRuntimeContentPackageProofPrivate
 				ParticleProofGfx, bMeshRuntime ? 1 : 0, bMidBuilt ? 1 : 0, bTexRuntime ? 1 : 0,
 				bReady ? 1 : 0, bFailed ? 1 : 0, bLocalSet ? 1 : 0, bPending ? 1 : 0,
 				GIsEditor ? 1 : 0, IsRunningCommandlet() ? 1 : 0, RuntimeContentHasEditorData);
-			if (bParticleRouteExitOnComplete) { FPlatformMisc::RequestExit(false); }
+			FPlatformMisc::RequestExit(false);
 			bParticleRouteProof = false;
 			return false;
 		}
@@ -228,7 +218,7 @@ namespace AcRuntimeContentPackageProofPrivate
 				if (++SpellIconRouteWaitFrames < 600) { return true; }
 				UE_LOG(LogAcRuntimeContent, Error,
 					TEXT("MATTEKAR_RUNTIME_SPELL_ICON_ROUTE_PACKAGE FAIL reason=owners-unavailable"));
-				if (bSpellIconRouteExitOnComplete) { FPlatformMisc::RequestExit(false); }
+				FPlatformMisc::RequestExit(false);
 				bSpellIconRouteProof = false;
 				return false;
 			}
@@ -287,7 +277,7 @@ namespace AcRuntimeContentPackageProofPrivate
 				SpellIconProofDid, bRuntime ? 1 : 0, bLiveActionBar ? 1 : 0, bReady ? 1 : 0,
 				bFailed ? 1 : 0, bBudgetFailure ? 1 : 0, bLocalSet ? 1 : 0, bPending ? 1 : 0,
 				GIsEditor ? 1 : 0, IsRunningCommandlet() ? 1 : 0, RuntimeContentHasEditorData);
-			if (bSpellIconRouteExitOnComplete) { FPlatformMisc::RequestExit(false); }
+			FPlatformMisc::RequestExit(false);
 			bSpellIconRouteProof = false;
 			return false;
 		}
@@ -308,7 +298,7 @@ namespace AcRuntimeContentPackageProofPrivate
 				if (++ItemIconRouteWaitFrames < 600) { return true; }
 				UE_LOG(LogAcRuntimeContent, Error,
 					TEXT("MATTEKAR_RUNTIME_ITEM_ICON_ROUTE_PACKAGE FAIL reason=owners-unavailable"));
-				if (bItemIconRouteExitOnComplete) { FPlatformMisc::RequestExit(false); }
+				FPlatformMisc::RequestExit(false);
 				bItemIconRouteProof = false;
 				return false;
 			}
@@ -358,7 +348,7 @@ namespace AcRuntimeContentPackageProofPrivate
 				ItemIconProofDid, bRuntime ? 1 : 0, bLiveConsumer ? 1 : 0, bReady ? 1 : 0,
 				bFailed ? 1 : 0, bBudgetFailure ? 1 : 0, bLocalSet ? 1 : 0, bPending ? 1 : 0,
 				GIsEditor ? 1 : 0, IsRunningCommandlet() ? 1 : 0, RuntimeContentHasEditorData);
-			if (bItemIconRouteExitOnComplete) { FPlatformMisc::RequestExit(false); }
+			FPlatformMisc::RequestExit(false);
 			bItemIconRouteProof = false;
 			return false;
 		}
@@ -379,7 +369,7 @@ namespace AcRuntimeContentPackageProofPrivate
 				if (++PreWorldArtRouteWaitFrames < 600) { return true; }
 				UE_LOG(LogAcRuntimeContent, Error,
 					TEXT("MATTEKAR_RUNTIME_PREWORLD_ART_ROUTE_PACKAGE FAIL reason=owners-unavailable"));
-				if (bPreWorldArtRouteExitOnComplete) { FPlatformMisc::RequestExit(false); }
+				FPlatformMisc::RequestExit(false);
 				bPreWorldArtRouteProof = false;
 				return false;
 			}
@@ -442,7 +432,7 @@ namespace AcRuntimeContentPackageProofPrivate
 				PreWorldArtProofDid, bRuntime ? 1 : 0, bLiveConsumer ? 1 : 0, bReady ? 1 : 0,
 				bBudgetFailure ? 1 : 0, bLocalSet ? 1 : 0, bPending ? 1 : 0, GIsEditor ? 1 : 0,
 				IsRunningCommandlet() ? 1 : 0, RuntimeContentHasEditorData);
-			if (bPreWorldArtRouteExitOnComplete) { FPlatformMisc::RequestExit(false); }
+			FPlatformMisc::RequestExit(false);
 			bPreWorldArtRouteProof = false;
 			return false;
 		}
@@ -463,7 +453,7 @@ namespace AcRuntimeContentPackageProofPrivate
 				if (++CursorRouteWaitFrames < 600) { return true; }
 				UE_LOG(LogAcRuntimeContent, Error,
 					TEXT("MATTEKAR_RUNTIME_CURSOR_ROUTE_PACKAGE FAIL reason=owners-unavailable"));
-				if (bCursorRouteExitOnComplete) { FPlatformMisc::RequestExit(false); }
+				FPlatformMisc::RequestExit(false);
 				bCursorRouteProof = false;
 				return false;
 			}
@@ -503,7 +493,7 @@ namespace AcRuntimeContentPackageProofPrivate
 				bRuntime ? 1 : 0, bPixelsValid ? 1 : 0, bHandle ? 1 : 0, bReady ? 1 : 0,
 				bLocalSet ? 1 : 0, GIsEditor ? 1 : 0,
 				IsRunningCommandlet() ? 1 : 0, RuntimeContentHasEditorData);
-			if (bCursorRouteExitOnComplete) { FPlatformMisc::RequestExit(false); }
+			FPlatformMisc::RequestExit(false);
 			bCursorRouteProof = false;
 			return false;
 		}
@@ -527,7 +517,7 @@ namespace AcRuntimeContentPackageProofPrivate
 				if (++SkeletalRouteWaitFrames < 600) { return true; }
 				UE_LOG(LogAcRuntimeContent, Error,
 					TEXT("MATTEKAR_RUNTIME_SKELETAL_ROUTE_PACKAGE FAIL reason=owners-unavailable"));
-				if (bSkeletalRouteExitOnComplete) { FPlatformMisc::RequestExit(false); }
+				FPlatformMisc::RequestExit(false);
 				bSkeletalRouteProof = false;
 				return false;
 			}
@@ -630,7 +620,7 @@ namespace AcRuntimeContentPackageProofPrivate
 					static_cast<unsigned long long>(CacheStats.RequestErrors),
 					*Cache->GetLastError());
 			}
-			if (bSkeletalRouteExitOnComplete) { FPlatformMisc::RequestExit(false); }
+			FPlatformMisc::RequestExit(false);
 			bSkeletalRouteProof = false;
 			return false;
 		}
@@ -655,7 +645,7 @@ namespace AcRuntimeContentPackageProofPrivate
 				if (++SoundRouteWaitFrames < 600) { return true; }
 				UE_LOG(LogAcRuntimeContent, Error,
 					TEXT("MATTEKAR_RUNTIME_SOUND_ROUTE_PACKAGE FAIL reason=owners-unavailable"));
-				if (bSoundRouteExitOnComplete) { FPlatformMisc::RequestExit(false); }
+				FPlatformMisc::RequestExit(false);
 				bSoundRouteProof = false;
 				return false;
 			}
@@ -719,7 +709,7 @@ namespace AcRuntimeContentPackageProofPrivate
 				GIsEditor ? 1 : 0, IsRunningCommandlet() ? 1 : 0, RuntimeContentHasEditorData,
 				*Resolution.AttemptedRuntimeRouteId, *Resolution.RepresentationRouteId,
 				*Resolution.RepresentationPlanHash);
-			if (bSoundRouteExitOnComplete) { FPlatformMisc::RequestExit(false); }
+			FPlatformMisc::RequestExit(false);
 			bSoundRouteProof = false;
 			return false;
 		}
@@ -742,7 +732,7 @@ namespace AcRuntimeContentPackageProofPrivate
 				if (++ProductionRouteWaitFrames < 600) { return true; }
 				UE_LOG(LogAcRuntimeContent, Error,
 					TEXT("MATTEKAR_RUNTIME_ROUTE_PACKAGE FAIL reason=owners-unavailable"));
-				if (bProductionRouteExitOnComplete) { FPlatformMisc::RequestExit(false); }
+				FPlatformMisc::RequestExit(false);
 				bProductionRuntimeRouteProof = false;
 				return false;
 			}
@@ -815,7 +805,7 @@ namespace AcRuntimeContentPackageProofPrivate
 				}
 			}
 			Assets->SetSetupMeshProofResidency(0x02000001, false);
-			if (bProductionRouteExitOnComplete) { FPlatformMisc::RequestExit(false); }
+			FPlatformMisc::RequestExit(false);
 			bProductionRuntimeRouteProof = false;
 			return false;
 		}
@@ -862,51 +852,6 @@ namespace AcRuntimeContentPackageProofPrivate
 		}
 		return {};
 	}
-
-	static FAutoConsoleCommand RuntimeRouteProofCommand(
-		TEXT("ac.RuntimeRouteProof"),
-		TEXT("Run the ADR 0033 P1 production route proof; pass 'cooked' to expect fallback."),
-		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
-		{
-			if (bProductionRuntimeRouteProof) { return; }
-			bProductionRuntimeRouteProof = true;
-			bProductionRouteExitOnComplete = false;
-			bExpectProductionRuntimeRoute = Args.IsEmpty() ||
-				!Args[0].Equals(TEXT("cooked"), ESearchCase::IgnoreCase);
-			ProductionRouteWaitFrames = 0;
-			RuntimeContentProofTicker = FTSTicker::GetCoreTicker().AddTicker(
-				FTickerDelegate::CreateStatic(&TickRuntimeContentProof));
-		}));
-
-	static FAutoConsoleCommand SkeletalRouteProofCommand(
-		TEXT("ac.RuntimeSkeletalRouteProof"),
-		TEXT("Run the ADR 0033 P3 runtime-skeletal route proof; pass 'cooked' to expect fallback."),
-		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
-		{
-			if (bSkeletalRouteProof) { return; }
-			bSkeletalRouteProof = true;
-			bSkeletalRouteExitOnComplete = false;
-			bExpectSkeletalRuntimeRoute = Args.IsEmpty() ||
-				!Args[0].Equals(TEXT("cooked"), ESearchCase::IgnoreCase);
-			SkeletalRouteWaitFrames = 0;
-			RuntimeContentProofTicker = FTSTicker::GetCoreTicker().AddTicker(
-				FTickerDelegate::CreateStatic(&TickRuntimeContentProof));
-		}));
-
-	static FAutoConsoleCommand SoundRouteProofCommand(
-		TEXT("ac.RuntimeSoundRouteProof"),
-		TEXT("Run the ADR 0033 P3 runtime-sound route proof; pass 'cooked' to expect fallback."),
-		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
-		{
-			if (bSoundRouteProof) { return; }
-			bSoundRouteProof = true;
-			bSoundRouteExitOnComplete = false;
-			bExpectSoundRuntimeRoute = Args.IsEmpty() ||
-				!Args[0].Equals(TEXT("cooked"), ESearchCase::IgnoreCase);
-			SoundRouteWaitFrames = 0;
-			RuntimeContentProofTicker = FTSTicker::GetCoreTicker().AddTicker(
-				FTickerDelegate::CreateStatic(&TickRuntimeContentProof));
-		}));
 }
 
 bool AcRuntimeContentPackageProofPrivate::StartRouteProofIfRequested()
@@ -915,7 +860,6 @@ bool AcRuntimeContentPackageProofPrivate::StartRouteProofIfRequested()
 		FParse::Param(FCommandLine::Get(), TEXT("MattekarRuntimeRouteProof"));
 	if (bProductionRuntimeRouteProof)
 	{
-		bProductionRouteExitOnComplete = true;
 		bExpectProductionRuntimeRoute = !FParse::Param(
 			FCommandLine::Get(), TEXT("MattekarRuntimeRouteExpectCooked"));
 		RuntimeContentProofTicker = FTSTicker::GetCoreTicker().AddTicker(
@@ -926,7 +870,6 @@ bool AcRuntimeContentPackageProofPrivate::StartRouteProofIfRequested()
 		FParse::Param(FCommandLine::Get(), TEXT("MattekarSkeletalRouteProof"));
 	if (bSkeletalRouteProof)
 	{
-		bSkeletalRouteExitOnComplete = true;
 		bExpectSkeletalRuntimeRoute = !FParse::Param(
 			FCommandLine::Get(), TEXT("MattekarSkeletalRouteExpectCooked"));
 		bExpectSkeletalLocalSet = FParse::Param(
@@ -939,7 +882,6 @@ bool AcRuntimeContentPackageProofPrivate::StartRouteProofIfRequested()
 		FParse::Param(FCommandLine::Get(), TEXT("MattekarSoundRouteProof"));
 	if (bSoundRouteProof)
 	{
-		bSoundRouteExitOnComplete = true;
 		bExpectSoundRuntimeRoute = !FParse::Param(
 			FCommandLine::Get(), TEXT("MattekarSoundRouteExpectCooked"));
 		bExpectSoundLocalSet = FParse::Param(
@@ -958,7 +900,6 @@ bool AcRuntimeContentPackageProofPrivate::StartRouteProofIfRequested()
 		FParse::Param(FCommandLine::Get(), TEXT("MattekarEnvCellRouteProof"));
 	if (bEnvCellRouteProof)
 	{
-		bEnvCellRouteExitOnComplete = true;
 		bExpectEnvCellRuntimeRoute = !FParse::Param(
 			FCommandLine::Get(), TEXT("MattekarEnvCellRouteExpectCooked"));
 		bExpectEnvCellLocalSet = FParse::Param(
@@ -981,7 +922,6 @@ bool AcRuntimeContentPackageProofPrivate::StartRouteProofIfRequested()
 		FParse::Param(FCommandLine::Get(), TEXT("MattekarParticleRouteProof"));
 	if (bParticleRouteProof)
 	{
-		bParticleRouteExitOnComplete = true;
 		bExpectParticleRuntimeRoute = !FParse::Param(
 			FCommandLine::Get(), TEXT("MattekarParticleRouteExpectCooked"));
 		bExpectParticleLocalSet = FParse::Param(
@@ -1004,7 +944,6 @@ bool AcRuntimeContentPackageProofPrivate::StartRouteProofIfRequested()
 		FParse::Param(FCommandLine::Get(), TEXT("MattekarSpellIconRouteProof"));
 	if (bSpellIconRouteProof)
 	{
-		bSpellIconRouteExitOnComplete = true;
 		bExpectSpellIconRuntimeRoute = !FParse::Param(
 			FCommandLine::Get(), TEXT("MattekarSpellIconRouteExpectCooked"));
 		bExpectSpellIconLocalSet = FParse::Param(
@@ -1027,7 +966,6 @@ bool AcRuntimeContentPackageProofPrivate::StartRouteProofIfRequested()
 		FParse::Param(FCommandLine::Get(), TEXT("MattekarItemIconRouteProof"));
 	if (bItemIconRouteProof)
 	{
-		bItemIconRouteExitOnComplete = true;
 		bExpectItemIconRuntimeRoute = !FParse::Param(
 			FCommandLine::Get(), TEXT("MattekarItemIconRouteExpectCooked"));
 		bExpectItemIconLocalSet = FParse::Param(
@@ -1050,7 +988,6 @@ bool AcRuntimeContentPackageProofPrivate::StartRouteProofIfRequested()
 		FParse::Param(FCommandLine::Get(), TEXT("MattekarPreWorldArtRouteProof"));
 	if (bPreWorldArtRouteProof)
 	{
-		bPreWorldArtRouteExitOnComplete = true;
 		bExpectPreWorldArtRuntimeRoute = !FParse::Param(
 			FCommandLine::Get(), TEXT("MattekarPreWorldArtRouteExpectCooked"));
 		bExpectPreWorldArtLocalSet = FParse::Param(
@@ -1073,7 +1010,6 @@ bool AcRuntimeContentPackageProofPrivate::StartRouteProofIfRequested()
 		FParse::Param(FCommandLine::Get(), TEXT("MattekarCursorRouteProof"));
 	if (bCursorRouteProof)
 	{
-		bCursorRouteExitOnComplete = true;
 		bExpectCursorRuntimeRoute = !FParse::Param(
 			FCommandLine::Get(), TEXT("MattekarCursorRouteExpectCooked"));
 		bExpectCursorLocalSet = FParse::Param(

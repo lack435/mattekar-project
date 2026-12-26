@@ -16,6 +16,9 @@ namespace AcPreWorldMatchedLook
 {
 	void Match(const AcCore::FCharacterGenerationTables& Tables, AcCore::FCharacterCreation& InOutChoice);
 
+	/** A bald head gives way to one of the gender's with hair, where it has any: nobody starts bald, only chooses it. */
+	void GiveHair(const AcCore::FCharacterGenerationTables& Tables, AcCore::FCharacterCreation& InOutChoice);
+
 	/** Both look the same: face, hair, skin and clothes. */
 	bool IsSame(const AcCore::FCharacterCreation& A, const AcCore::FCharacterCreation& B);
 }

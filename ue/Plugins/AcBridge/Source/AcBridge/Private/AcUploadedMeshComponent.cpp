@@ -33,6 +33,8 @@ struct FAcUploadedMeshSection
 	FLocalVertexFactory VertexFactory;
 	int32 VertexCount = 0;
 	int32 TriangleCount = 0;
+	/** Whether the render thread has been asked to make the buffers, which it then releases too. */
+	bool bUploaded = false;
 #if RHI_RAYTRACING
 	/** Built by the first scene proxy made while ray tracing is on. */
 	FRayTracingGeometry RayTracingGeometry;
@@ -51,6 +53,8 @@ struct FAcUploadedMeshSection
 	}
 };
 
+static constexpr int32 UploadedTexCoords = 4;
+
 /** The vertex UProceduralMeshComponent's scene proxy makes from the same input. */
 static FDynamicMeshVertex MakeVertex(const FProcMeshVertex& Source)
 {
@@ -67,13 +71,25 @@ static FDynamicMeshVertex MakeVertex(const FProcMeshVertex& Source)
 	return Vertex;
 }
 
-static TSharedPtr<FAcUploadedMeshSection> UploadSection(
-	const FProcMeshSection& Source, ERHIFeatureLevel::Type FeatureLevel)
+FAcPackedMeshSection FAcPackedMeshSection::Pack(const FProcMeshSection& Source, ERHIFeatureLevel::Type FeatureLevel)
 {
-	// The last owner may be the component or a scene proxy; the buffers always go on the render thread.
+	FAcPackedMeshSection Packed;
+	Packed.LocalBox = Source.SectionLocalBox;
+	Packed.bVisible = Source.bSectionVisible;
+	if (Source.ProcVertexBuffer.IsEmpty() || Source.ProcIndexBuffer.IsEmpty())
+	{
+		return Packed;
+	}
+	// The last owner may be a worker that drops an unused section, the component or a scene proxy; buffers on the card
+	// always go on the render thread.
 	TSharedPtr<FAcUploadedMeshSection> Section(new FAcUploadedMeshSection(FeatureLevel),
 		[](FAcUploadedMeshSection* Released)
 		{
+			if (!Released->bUploaded)
+			{
+				delete Released;
+				return;
+			}
 			ENQUEUE_RENDER_COMMAND(AcReleaseUploadedMeshSection)([Released](FRHICommandListImmediate&)
 			{
 				Released->Release_RenderThread();
@@ -84,24 +100,51 @@ static TSharedPtr<FAcUploadedMeshSection> UploadSection(
 	Section->TriangleCount = Source.ProcIndexBuffer.Num() / 3;
 	Section->IndexBuffer.Indices = Source.ProcIndexBuffer;
 
-	TArray<FDynamicMeshVertex> Vertices;
-	Vertices.Reserve(Section->VertexCount);
-	for (const FProcMeshVertex& Vertex : Source.ProcVertexBuffer)
+	// What FStaticMeshVertexBuffers::InitFromDynamicVertex fills before it queues the upload.
+	FStaticMeshVertexBuffers& Buffers = Section->VertexBuffers;
+	Buffers.PositionVertexBuffer.Init(Section->VertexCount);
+	Buffers.StaticMeshVertexBuffer.Init(Section->VertexCount, UploadedTexCoords);
+	Buffers.ColorVertexBuffer.Init(Section->VertexCount);
+	for (int32 Index = 0; Index < Section->VertexCount; ++Index)
 	{
-		Vertices.Add(MakeVertex(Vertex));
+		const FDynamicMeshVertex Vertex = MakeVertex(Source.ProcVertexBuffer[Index]);
+		Buffers.PositionVertexBuffer.VertexPosition(Index) = Vertex.Position;
+		Buffers.StaticMeshVertexBuffer.SetVertexTangents(Index, Vertex.TangentX.ToFVector3f(), Vertex.GetTangentY(),
+			Vertex.TangentZ.ToFVector3f());
+		for (int32 Coordinate = 0; Coordinate < UploadedTexCoords; ++Coordinate)
+		{
+			Buffers.StaticMeshVertexBuffer.SetVertexUV(Index, Coordinate, Vertex.TextureCoordinate[Coordinate]);
+		}
+		Buffers.ColorVertexBuffer.VertexColor(Index) = Vertex.Color;
 	}
-	// This also queues the creation of the three vertex buffers and the vertex factory.
-	Section->VertexBuffers.InitFromDynamicVertex(&Section->VertexFactory, Vertices, 4);
-	BeginInitResource(&Section->IndexBuffer);
-	ENQUEUE_RENDER_COMMAND(AcFreeUploadedMeshRam)([Section](FRHICommandListImmediate&)
+	Packed.Section = MoveTemp(Section);
+	return Packed;
+}
+
+static void UploadSection(const TSharedRef<FAcUploadedMeshSection>& Section)
+{
+	Section->bUploaded = true;
+	ENQUEUE_RENDER_COMMAND(AcUploadMeshSection)([Section](FRHICommandListImmediate& RHICmdList)
 	{
+		FStaticMeshVertexBuffers& Buffers = Section->VertexBuffers;
+		Buffers.PositionVertexBuffer.InitResource(RHICmdList);
+		Buffers.StaticMeshVertexBuffer.InitResource(RHICmdList);
+		Buffers.ColorVertexBuffer.InitResource(RHICmdList);
+		FLocalVertexFactory::FDataType Data;
+		Buffers.PositionVertexBuffer.BindPositionVertexBuffer(&Section->VertexFactory, Data);
+		Buffers.StaticMeshVertexBuffer.BindTangentVertexBuffer(&Section->VertexFactory, Data);
+		Buffers.StaticMeshVertexBuffer.BindPackedTexCoordVertexBuffer(&Section->VertexFactory, Data);
+		Buffers.StaticMeshVertexBuffer.BindLightMapVertexBuffer(&Section->VertexFactory, Data, 0);
+		Buffers.ColorVertexBuffer.BindColorVertexBuffer(&Section->VertexFactory, Data);
+		Section->VertexFactory.SetData(RHICmdList, Data);
+		Section->VertexFactory.InitResource(RHICmdList);
+		Section->IndexBuffer.InitResource(RHICmdList);
 		// Creating a buffer copies its data, so nothing needs these arrays now.
-		Section->VertexBuffers.PositionVertexBuffer.CleanUp();
-		Section->VertexBuffers.StaticMeshVertexBuffer.CleanUp();
-		Section->VertexBuffers.ColorVertexBuffer.CleanUp();
+		Buffers.PositionVertexBuffer.CleanUp();
+		Buffers.StaticMeshVertexBuffer.CleanUp();
+		Buffers.ColorVertexBuffer.CleanUp();
 		Section->IndexBuffer.Indices.Empty();
 	});
-	return Section;
 }
 
 namespace
@@ -326,19 +369,25 @@ UAcUploadedMeshComponent::UAcUploadedMeshComponent()
 
 void UAcUploadedMeshComponent::SetSection(int32 Index, const FProcMeshSection& Section)
 {
+	const UWorld* World = GetWorld();
+	SetSection(Index, FAcPackedMeshSection::Pack(Section, World ? World->GetFeatureLevel() : GMaxRHIFeatureLevel));
+}
+
+void UAcUploadedMeshComponent::SetSection(int32 Index, FAcPackedMeshSection&& Section)
+{
 	if (Index >= Sections.Num())
 	{
 		Sections.SetNum(Index + 1);
 	}
 	FSectionSlot& Slot = Sections[Index];
 	Slot = FSectionSlot();
-	Slot.LocalBox = Section.SectionLocalBox;
-	Slot.bVisible = Section.bSectionVisible;
-	if (!Section.ProcVertexBuffer.IsEmpty() && !Section.ProcIndexBuffer.IsEmpty())
+	Slot.LocalBox = Section.LocalBox;
+	Slot.bVisible = Section.bVisible;
+	if (Section.Section)
 	{
-		const UWorld* World = GetWorld();
-		Slot.Uploaded = UploadSection(Section, World ? World->GetFeatureLevel() : GMaxRHIFeatureLevel);
-		Slot.TriangleCount = Section.ProcIndexBuffer.Num() / 3;
+		Slot.TriangleCount = Section.Section->TriangleCount;
+		Slot.Uploaded = MoveTemp(Section.Section);
+		UploadSection(Slot.Uploaded.ToSharedRef());
 	}
 	UpdateLocalBounds();
 	MarkRenderStateDirty();

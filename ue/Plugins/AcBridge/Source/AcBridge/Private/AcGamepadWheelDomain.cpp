@@ -94,6 +94,14 @@ void UAcGamepadWheelDomain::SendTap(UAcBridgeInput& Input)
 	FAcGamepadWheel& Wheel = Input.GetGamepadWheel();
 	const TOptional<FKeyEvent> Lift = Sent;
 	Sent = Lift ? TOptional<FKeyEvent>() : Wheel.TakeTap();
+	const FAcGamepadQuestion* const Question = Input.GetGamepadFocus().GetQuestion();
+	if (Sent && Question && !Question->bNotice && !Input.GetGamepadCursor().IsOn() && Input.CanUseGamepadSpells())
+	{
+		// The button that goes to a question is the spell bar's in the magic stance, so this one does.
+		Sent.Reset();
+		Input.GetGamepadCursor().Toggle();
+		return;
+	}
 	Wheel.SetSending(true);
 	if (Lift)
 	{
@@ -116,6 +124,8 @@ void UAcGamepadWheelDomain::TakePad(UAcBridgeInput& Input) const
 		Crosses.StopAsking();
 	}
 	Crosses.LetGo();
+	Input.GetGamepadTabWheel().Close();
+	Input.GetGamepadSpellWalk().LetGo();
 	UAcUiContextMenu::CloseOpenMenu();
 	if (UAcUiDropdown::IsAnyListOpen())
 	{
@@ -204,7 +214,9 @@ void UAcGamepadWheelDomain::Show(const UAcBridgeInput& Input)
 	if (!Overlay || OverlayViewport.Get() != Viewport)
 	{
 		Hide();
-		Overlay = SNew(SAcGamepadWheel);
+		Overlay = SNew(SAcGamepadWheel)
+			.Title(NSLOCTEXT("MattekarGamepadWheel", "Windows", "Windows"))
+			.LetGo(NSLOCTEXT("MattekarGamepadWheel", "LetGo", "Let Go to Open"));
 		OverlayViewport = Viewport;
 		Viewport->AddViewportWidgetContent(Overlay.ToSharedRef(), AcUiZBands::GamepadWheel);
 	}

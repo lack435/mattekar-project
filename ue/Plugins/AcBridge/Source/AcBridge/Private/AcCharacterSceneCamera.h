@@ -1,14 +1,21 @@
 #pragma once
 
+#include "HAL/Platform.h"
+
+class AActor;
 class ACameraActor;
+class APlayerController;
+class UAcBridgeSubsystem;
 class UWorld;
-struct FAcCharacterSceneView;
 
 /** The camera a character scene is seen through (#9476): UAcCharacterSceneDomain places it. */
 namespace AcCharacterSceneCamera
 {
 	/** Null when World can not spawn one. */
 	ACameraActor* Spawn(UWorld& World);
-	/** Focused on the figure as View says, or by WholeFocus (0 to 1) on the whole place instead. */
-	void SetLens(ACameraActor& Camera, const FAcCharacterSceneView& View, float WholeFocus);
+	/** Gives the player's view back to PreviousView (null: the player's own), and goes. */
+	void Retire(ACameraActor& Camera, AActor* PreviousView);
+	/** Leaves the ground of the other places kept ready out of Controller's view: they stand in the same world as the one
+	 *  at Landblock, and high land shows from tens of kilometres off. */
+	void HideOtherGround(APlayerController& Controller, uint32 Landblock, UAcBridgeSubsystem& Bridge);
 }

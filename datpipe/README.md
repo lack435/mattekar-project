@@ -61,7 +61,9 @@ Command families:
   studio's `palette` and `wcid` options, through `tools/items/loot_palette.py`, which looks the
   weenie's ids up in the ACE world database). `item-palette-ranges <clothing_base> <setup>` prints the
   texels per palette index of every surface the clothing base's parts draw, with its templates'
-  sub-palette ranges (`tools/garments/survey.py ranges`, a garment's palette zones). `setup-frames
+  sub-palette ranges (`tools/garments/survey.py ranges`, a garment's palette zones). `item-palette-shades
+  <clothing_base> <offset> <count>` prints the colours each template's palettes hold in one range
+  (`tools/garments/looks.py`, which items a garment is for). `setup-frames
   <setup>` prints each part's GfxObj and canonical-frame origin in Unreal cm, the joints the runtime
   rig binds (`tools/garments/fit_report.py`).
 - **DAT-independent self-tests** (run in CI): `*-self-test`, e.g. `geometry-self-test`,

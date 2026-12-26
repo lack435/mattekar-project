@@ -1,10 +1,14 @@
 #pragma once
 
+#include "AcPlacedSleep.h"
 #include "Components/ActorComponent.h"
 #include "AcItemReplacementComponent.generated.h"
 
 class UMaterialInterface;
 class UStaticMeshComponent;
+
+/** ac.RemasteredItems 0: every item presents Classic, for review (development builds only). Game thread. */
+bool AcRemasteredItemsReviewedOff();
 
 /**
  * Presentation overlay for a Remastered portable item (ADR 0045): draws the registered replacement mesh in
@@ -12,7 +16,7 @@ class UStaticMeshComponent;
  * only when the Characters family is Remastered (ADR 0027 places equipment presentation there).
  */
 UCLASS(Transient)
-class UAcItemReplacementComponent final : public UActorComponent
+class UAcItemReplacementComponent final : public UActorComponent, public FAcPlacedSleeper
 {
 	GENERATED_BODY()
 
@@ -52,8 +56,10 @@ public:
 
 	void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	void OnComponentDestroyed(bool bDestroyingHierarchy) override;
+	uint32 GetSleepSignature() const override;
 
 private:
+	friend class FAcPlacedSleepItemTest;
 	friend class FAcItemReplacementStaticOwnersTest;
 	friend class FAcItemReplacementPlacedGfxObjTest;
 	friend class FAcItemReplacementMaterialSwitchTest;
@@ -105,6 +111,8 @@ private:
 	bool bSourceVisible = true;
 	bool bReportedFailure = false;
 	bool bVariantResolved = false;
+	/** A fade held a slot at the last ApplyRecolor, so the wanted look may still be to come. */
+	bool bFadeUnresolved = false;
 	// The player wielded or held the item while this overlay drew it: its look is kept when it goes (RetainLook).
 	bool bPlayerHeld = false;
 	// When the wanted mesh started loading (world real time): the item hides meanwhile. Negative when none loads.

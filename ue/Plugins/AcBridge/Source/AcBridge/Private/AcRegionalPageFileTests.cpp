@@ -1,6 +1,10 @@
 #include "AcRegionalPageFile.h"
 
+#include "AcRuntimeTexture.h"
+#include "Engine/Texture2D.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformProcess.h"
+#include "ImageUtils.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Crc.h"
 #include "Misc/FileHelper.h"
@@ -58,6 +62,16 @@ bool FAcRegionalPageFileTest::RunTest(const FString&)
 			File->PollPage(Reads[Index], OffsetOf(Index), 5000, None);
 			TestTrue(TEXT("A page read on a worker has its bytes"), IsPage(Reads[Index].GetResult(), OffsetOf(Index), 5000));
 		}
+		// A page that the worker also unpacks.
+		UE::Tasks::TTask<int32> Unpacked;
+		int32 Count = 0;
+		File->PollPage(Unpacked, OffsetOf(2), 5000, Count, [&IsPage, &OffsetOf](TArray<uint8>&& Page)
+		{
+			return !IsInGameThread() && IsPage(Page, OffsetOf(2), 5000) ? Page.Num() : 0;
+		});
+		TestEqual(TEXT("It counts as a read"), Count, 1);
+		FPlatformProcess::ConditionalSleep([&Unpacked]() { return Unpacked.IsCompleted(); });
+		TestEqual(TEXT("A page is unpacked on the worker that read it"), Unpacked.GetResult(), 5000);
 		TestTrue(TEXT("A page past the end is refused"), File->ReadPage(OffsetOf(0), 5001).IsEmpty());
 		TestTrue(TEXT("The next page still reads"), IsPage(File->ReadPage(100, 64), 100, 64));
 	}
@@ -67,6 +81,36 @@ bool FAcRegionalPageFileTest::RunTest(const FString&)
 	Bytes.SetNum(40);
 	FFileHelper::SaveArrayToFile(Bytes, *Path);
 	TestFalse(TEXT("A file without pages is refused"), FAcRegionalPageFile::Open(Path, ReadMagic).IsValid());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcRegionalFieldTextureTest, "AcBridge.RegionalScenery.FieldTexture",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcRegionalFieldTextureTest::RunTest(const FString&)
+{
+	constexpr int32 Side = 260;
+	FImage Image(Side, Side, ERawImageFormat::BGRA8, EGammaSpace::Linear);
+	for (int64 Index = 0; Index < Image.RawData.Num(); ++Index)
+	{
+		Image.RawData[Index] = static_cast<uint8>(Index * 7 + Index / Side);
+	}
+	TArray64<uint8> Png;
+	if (!TestTrue(TEXT("The test field is packed"), FImageUtils::CompressImage(Png, TEXT("png"), Image)))
+	{
+		return false;
+	}
+	const TArray64<uint8> Pixels = FAcRuntimeTexture::DecodeLinearField(Png.GetData(), static_cast<int32>(Png.Num()), Side);
+	TestTrue(TEXT("A field unpacks to its own texels"), Pixels == Image.RawData);
+	TestTrue(TEXT("A field of another size is refused"),
+		FAcRuntimeTexture::DecodeLinearField(Png.GetData(), static_cast<int32>(Png.Num()), 516).IsEmpty());
+	TestNull(TEXT("A field that did not unpack has no texture"), FAcRuntimeTexture::CreateLinearField(TArray64<uint8>(), Side));
+	const UTexture2D* Texture = FAcRuntimeTexture::CreateLinearField(Pixels, Side);
+	if (TestNotNull(TEXT("An unpacked field has a texture"), Texture))
+	{
+		TestEqual(TEXT("Its width"), Texture->GetSizeX(), Side);
+		TestFalse(TEXT("It is linear"), Texture->SRGB);
+	}
 	return true;
 }
 

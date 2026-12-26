@@ -18,7 +18,7 @@ static FString CopyHousingName(const std::string& Name, size_t Capacity, uint32 
 		OutFlags |= TruncatedFlag;
 	}
 	const std::string Bounded = Name.substr(0, Capacity - 1);
-	return UTF8_TO_TCHAR(Bounded.c_str());
+	return AcBookCodePage::Decode(Bounded);
 }
 
 static FAcHousingPaymentState ProjectHousePayment(const AcCore::FHousePayment& Payment)

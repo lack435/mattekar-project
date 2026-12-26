@@ -45,7 +45,7 @@ void UAcAuthoredPropComponent::UpdateFortFixture(bool bEnabled)
 	}
 }
 
-void UAcAuthoredPropComponent::UpdateLamp()
+void UAcAuthoredPropComponent::UpdateLamp(bool bOnlyGlow)
 {
 	if (AcAuthoredProp::Role(Identity) != AcAuthoredProp::ERole::WallLantern) { return; }
 	// Both Effects modes already have native fixture lighting. Follow that light (its
@@ -67,6 +67,9 @@ void UAcAuthoredPropComponent::UpdateLamp()
 		{ Intensity = FMath::Max(Intensity, Light->Intensity); }
 	}
 	const float Glow = AcAuthoredProp::LampGlow(Intensity, UAcLightingController::GetGlowGain());
+	// A full tick may have copied the source's data over the parts'.
+	if (bOnlyGlow && Glow == LastLampGlow) { return; }
+	LastLampGlow = Glow;
 	for (UStaticMeshComponent* Part : Parts) { Part->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::LampGlow, Glow); }
 }
 

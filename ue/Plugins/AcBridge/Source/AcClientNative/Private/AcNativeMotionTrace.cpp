@@ -1,11 +1,14 @@
 #include "AcNativeMotionTrace.h"
 
 #if WITH_EDITOR
+#include "AcCore/AcMotionMessages.h"
 #include "AcCore/AcPlayerMovement.h"
 #include "AcCore/AcRemoteMovement.h"
 #include "Containers/UnrealString.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/UnrealMemory.h"
 #include "Logging/LogMacros.h"
+#include "Math/UnrealMathUtility.h"
 #include "Misc/DateTime.h"
 #include "Misc/OutputDevice.h"
 
@@ -75,6 +78,22 @@ static void WriteNativeMotionTraceRow(int64 TimeMilliseconds, uint32 ObjectId, c
 		Pose.Rotation.W, Pose.Rotation.X, Pose.Rotation.Y, Pose.Rotation.Z,
 		Movement.Style, Movement.Forward.Command, Movement.Turn.Command, Movement.Sidestep.Command, HoldKey,
 		Generation, *ActiveText, QueueText.IsEmpty() ? TEXT("-") : *QueueText);
+}
+
+void TraceNativeMotionMessage(const std::vector<uint8_t>& Bytes)
+{
+	if (NativeMotionTraceSubjects.load() == 0)
+	{
+		return;
+	}
+	const FDateTime Now = FDateTime::UtcNow();
+	const int64 TimeMilliseconds = Now.ToUnixTimestamp() * 1000 + Now.GetMillisecond();
+	// The action's type after the envelope's own words, then a move's flags: which commands differ from standing still.
+	uint32 Words[4] = {};
+	FMemory::Memcpy(Words, Bytes.data(), FMath::Min(Bytes.size(), sizeof(Words)));
+	UE_LOG(LogAcNativeMotionTrace, Display, TEXT("AC_MOTION_SENT %lld %s %X"), TimeMilliseconds,
+		Words[2] == AcCore::MoveToStateActionType ? TEXT("move") : Words[2] == AcCore::AutonomousPositionActionType
+		? TEXT("position") : TEXT("other"), Words[3]);
 }
 
 void TraceNativeMotionFrame(const AcCore::FPlayerMovement& Player, const AcCore::FRemoteMovement& Remote,

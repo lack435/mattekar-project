@@ -86,10 +86,14 @@ namespace AcCore
 	class FTransportConnection final
 	{
 	public:
-		AC_CORE_API FTransportStep BeginLogin(const FTransportEndpoint& Server, const FTransportLogon& Auth, double Now);
+		/** RetryInterval is how long the server gets to answer before the login request is sent again; retail's is 2 s. */
+		AC_CORE_API FTransportStep BeginLogin(const FTransportEndpoint& Server, const FTransportLogon& Auth, double Now,
+			double RetryInterval = 2.0);
 		AC_CORE_API FTransportStep Receive(const FTransportEndpoint& Source, const uint8_t* Data, size_t Size, double Now);
 		AC_CORE_API FTransportStep SendMessage(const FTransportMessage& Message, double Now);
 		AC_CORE_API FTransportStep Advance(double Now);
+		/** The login request was sent more than once. */
+		bool WasLoginRepeated() const { return LoginAttempts > 1; }
 		// Sends every keyed packet the peer has not acknowledged again, flagged as a retransmission, as a
 		// negative acknowledgment would. A client about to leave uses it so one lost datagram does not lose its logoff.
 		AC_CORE_API FTransportStep RetransmitUnacknowledged(double Now);
@@ -127,7 +131,7 @@ namespace AcCore
 			FTransportStep& OutStep);
 		void FlushBefore(uint32_t Sequence);
 		bool SendPacket(FTransportPacket Packet, bool bReliable, double Now, FTransportStep& OutStep);
-		void CoalesceControls(FTransportPacket& Packet, double Now, bool& bOutAcknowledgment, size_t& OutEmptyAcks) const;
+		void CoalesceAcknowledgment(FTransportPacket& Packet, double Now, bool& bOutAcknowledgment) const;
 		std::optional<FTransportOption> GetDueAcknowledgment(double Now, size_t MaxBytes) const;
 		bool IsStandaloneControlGuarded(double Now) const;
 		void SendControls(double Now, FTransportStep& OutStep);
@@ -137,6 +141,7 @@ namespace AcCore
 		FTransportEndpoint Peer;
 		std::vector<uint8_t> LoginDatagram;
 		uint32_t LoginAttempts = 0;
+		double LogonRetry = 2.0;
 		uint64_t Cookie = 0;
 		uint16_t RemoteId = 0;
 		uint16_t LocalId = 0;

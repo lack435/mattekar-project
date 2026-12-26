@@ -3,7 +3,10 @@
 
 #include "AcCharacterPreviewStage.h"
 
+#include "AcCharacterPresentationDomain.h"
+#include "AcGarmentSeams.h"
 #include "AcParticlePresentation.h"
+#include "AcRestoredOutfits.h"
 #include "AcPartFollowerComponent.h"
 #include "AcRuntimeSkeletalCacheDomain.h"
 #include "AcRuntimeSkeletalMesh.h"
@@ -30,6 +33,27 @@ static USkeletalMeshComponent* FigureMesh(AActor* Actor)
 	const ASkeletalMeshActor* Skeletal = Cast<ASkeletalMeshActor>(Actor);
 	USkeletalMeshComponent* Mesh = Skeletal != nullptr ? Skeletal->GetSkeletalMeshComponent() : nullptr;
 	return Mesh != nullptr && Mesh->GetSkeletalMeshAsset() != nullptr ? Mesh : nullptr;
+}
+
+/** The part a mesh bone moves: a Restored outfit's seam ghosts move cloth of the part they serve (FAcGarmentSeams). */
+static int32 FindBonePart(const USkeletalMesh& Mesh, int32 Bone)
+{
+	const int32 Rig = AcRigBoneCount(Mesh);
+	if (Bone < Rig)
+	{
+		return Bone - 1;
+	}
+	const UAcGarmentSeamData* Data = const_cast<USkeletalMesh&>(Mesh).GetAssetUserData<UAcGarmentSeamData>();
+	const TSharedPtr<const FAcGarmentSeams> Seams = Data ? Data->GetSeams() : nullptr;
+	return Seams && Seams->Ghosts.IsValidIndex(Bone - Rig) ? Seams->Ghosts[Bone - Rig].Island - 1 : INDEX_NONE;
+}
+
+/** Where each part's box lives: a Classic rig's in the skeletal cache, an outfit's with the outfits. */
+static const FAcRuntimeSkeletalBoundsBasis* FindFigureBasis(const UAcRuntimeSkeletalCacheDomain& SkeletalCache,
+	const UAcCharacterPresentationDomain* Characters, const USkeletalMesh& Mesh)
+{
+	const FAcRuntimeSkeletalBoundsBasis* Basis = SkeletalCache.FindBoundsBasis(Mesh);
+	return Basis || !Characters ? Basis : Characters->FindRestoredBoundsBasis(Mesh);
 }
 
 static AcWorldPick::FPickBox MakeFigurePickBox(const FBox& LocalBox, const FTransform& Transform)
@@ -71,16 +95,16 @@ void UAcCharacterPreviewStage::CollectPosedFigureParts(const UAcRuntimeSkeletalC
 		return;
 	}
 	const USkeletalMesh& Asset = *Mesh->GetSkeletalMeshAsset();
-	const FAcRuntimeSkeletalBoundsBasis* Basis = SkeletalCache.FindBoundsBasis(Asset);
-	if (Basis == nullptr || Basis->BoneBoxes.Num() != Asset.GetRefSkeleton().GetNum())
+	const FAcRuntimeSkeletalBoundsBasis* Basis = FindFigureBasis(SkeletalCache, Characters.Get(), Asset);
+	if (Basis == nullptr || Basis->GetFigureBoxes().Num() != Asset.GetRefSkeleton().GetNum())
 	{
 		return;
 	}
-	for (int32 Bone = 0; Bone < Basis->BoneBoxes.Num(); ++Bone)
+	for (int32 Bone = 0; Bone < Basis->GetFigureBoxes().Num(); ++Bone)
 	{
-		if (Basis->BoneBoxes[Bone].IsValid && !Mesh->IsBoneHidden(Bone))
+		if (Basis->GetFigureBoxes()[Bone].IsValid && !Mesh->IsBoneHidden(Bone))
 		{
-			OutParts.Add(FBox(Basis->BoneBoxes[Bone]).TransformBy(Mesh->GetBoneTransform(Bone)));
+			OutParts.Add(FBox(Basis->GetFigureBoxes()[Bone]).TransformBy(Mesh->GetBoneTransform(Bone)));
 		}
 	}
 	Actor->ForEachComponent<UAcPartFollowerComponent>(true, [&OutParts](const UAcPartFollowerComponent* Follower)
@@ -116,14 +140,14 @@ int32 UAcCharacterPreviewStage::PickPart(const FVector2D& Uv, const UAcRuntimeSk
 	if (USkeletalMeshComponent* Mesh = FigureMesh(Actor))
 	{
 		const USkeletalMesh& Asset = *Mesh->GetSkeletalMeshAsset();
-		const FAcRuntimeSkeletalBoundsBasis* Basis = SkeletalCache.FindBoundsBasis(Asset);
-		if (Basis != nullptr && Basis->BoneBoxes.Num() == Asset.GetRefSkeleton().GetNum())
+		const FAcRuntimeSkeletalBoundsBasis* Basis = FindFigureBasis(SkeletalCache, Characters.Get(), Asset);
+		if (Basis != nullptr && Basis->GetFigureBoxes().Num() == Asset.GetRefSkeleton().GetNum())
 		{
-			for (int32 Bone = 1; Bone < Basis->BoneBoxes.Num(); ++Bone)
+			for (int32 Bone = 1; Bone < Basis->GetFigureBoxes().Num(); ++Bone)
 			{
-				if (Basis->BoneBoxes[Bone].IsValid && !Mesh->IsBoneHidden(Bone))
+				if (Basis->GetFigureBoxes()[Bone].IsValid && !Mesh->IsBoneHidden(Bone))
 				{
-					Consider(MakeFigurePickBox(FBox(Basis->BoneBoxes[Bone]), Mesh->GetBoneTransform(Bone)), Bone - 1);
+					Consider(MakeFigurePickBox(FBox(Basis->GetFigureBoxes()[Bone]), Mesh->GetBoneTransform(Bone)), FindBonePart(Asset, Bone));
 				}
 			}
 		}
@@ -175,18 +199,11 @@ void UAcCharacterPreviewStage::ApplyHighlight()
 		HighlightMaterial->SetScalarParameterValue(TEXT("Intensity"), HighlightIntensity);
 	}
 	// The figure's own parts: a copy of it posed as it stands that shows only the lit ones (one mesh carries every
-	// part, so no material of the figure's own can light one part alone).
+	// part, so no material of the figure's own can light one part alone). A garment has a copy to itself.
 	if (bLit && Mesh != nullptr && HighlightMaterial != nullptr && HighlightMesh == nullptr)
 	{
-		HighlightMesh = NewObject<UPoseableMeshComponent>(Actor, TEXT("AcPreviewHighlight"));
-		HighlightMesh->SetSkinnedAssetAndUpdate(Mesh->GetSkeletalMeshAsset());
-		HighlightMesh->SetCastShadow(false);
-		HighlightMesh->SetupAttachment(Mesh);
-		HighlightMesh->RegisterComponent();
-		for (int32 MaterialIndex = 0; MaterialIndex < HighlightMesh->GetNumMaterials(); ++MaterialIndex)
-		{
-			HighlightMesh->SetMaterial(MaterialIndex, HighlightMaterial);
-		}
+		HighlightMesh = CreateHighlightMesh(*Mesh, TEXT("AcPreviewHighlight"));
+		GarmentHighlightMesh = CreateHighlightMesh(*Mesh, TEXT("AcPreviewGarmentHighlight"));
 	}
 	if (HighlightMesh != nullptr)
 	{
@@ -215,23 +232,90 @@ void UAcCharacterPreviewStage::ApplyHighlight()
 	}
 }
 
+UPoseableMeshComponent* UAcCharacterPreviewStage::CreateHighlightMesh(USkeletalMeshComponent& Mesh, const TCHAR* Name)
+{
+	UPoseableMeshComponent* Copy = NewObject<UPoseableMeshComponent>(Actor, Name);
+	Copy->SetCastShadow(false);
+	Copy->SetVisibility(false);
+	Copy->SetupAttachment(&Mesh);
+	Copy->RegisterComponent();
+	return Copy;
+}
+
+bool UAcCharacterPreviewStage::PoseHighlightMesh(UPoseableMeshComponent& Copy, const USkeletalMeshComponent& Mesh,
+	int32 FirstSlot, int32 EndSlot)
+{
+	if (Copy.GetSkinnedAsset() != Mesh.GetSkeletalMeshAsset())
+	{
+		// Every slot glows: an outfit has more of them than its rig.
+		Copy.SetSkinnedAssetAndUpdate(Mesh.GetSkeletalMeshAsset());
+		for (int32 MaterialIndex = 0; MaterialIndex < Copy.GetNumMaterials(); ++MaterialIndex)
+		{
+			Copy.SetMaterial(MaterialIndex, HighlightMaterial);
+		}
+	}
+	Copy.SetForcedLOD(1);
+	// The pose the figure is drawn in, not its bone-space transforms: a figure that was just given another body holds
+	// older ones.
+	const TArray<FTransform>& Drawn = Mesh.GetComponentSpaceTransforms();
+	if (Drawn.Num() != Copy.BoneSpaceTransforms.Num() || Drawn.IsEmpty())
+	{
+		return false;
+	}
+	Copy.BoneSpaceTransforms[0] = Drawn[0];
+	for (int32 Bone = 1; Bone < Drawn.Num(); ++Bone)
+	{
+		Copy.BoneSpaceTransforms[Bone] = Drawn[Bone].GetRelativeTransform(Drawn[0]);
+	}
+	for (int32 MaterialIndex = 0; MaterialIndex < Copy.GetNumMaterials(); ++MaterialIndex)
+	{
+		const bool bShow = MaterialIndex >= FirstSlot && MaterialIndex < EndSlot;
+		if (Copy.IsMaterialSectionShown(MaterialIndex, 0) != bShow)
+		{
+			Copy.ShowMaterialSection(MaterialIndex, INDEX_NONE, bShow, 0);
+		}
+	}
+	return true;
+}
+
 void UAcCharacterPreviewStage::RefreshHighlightPose()
 {
 	USkeletalMeshComponent* Mesh = FigureMesh(Actor);
-	if (HighlightMesh == nullptr || Mesh == nullptr || !HighlightMesh->IsVisible())
+	if (HighlightMesh == nullptr || GarmentHighlightMesh == nullptr || Mesh == nullptr)
 	{
 		return;
 	}
-	if (HighlightMesh->GetSkinnedAsset() != Mesh->GetSkeletalMeshAsset())
+	const FAcRestoredOutfitCompose* Outfit = HighlightMesh->IsVisible() && Characters.IsValid()
+		? Characters->FindRestoredOutfit(*Mesh->GetSkeletalMeshAsset()) : nullptr;
+	const int32 FirstGarmentSlot = Outfit && Outfit->FirstGarmentSlot != INDEX_NONE ? Outfit->FirstGarmentSlot : MAX_int32;
+	const bool bGarmentLit = FirstGarmentSlot != MAX_int32 && HighlightParts.ContainsByPredicate([Outfit](int32 Part)
 	{
-		HighlightMesh->SetSkinnedAssetAndUpdate(Mesh->GetSkeletalMeshAsset());
+		return Part >= 0 && Part < 64 && (Outfit->GarmentParts & (uint64(1) << Part)) != 0;
+	});
+	GarmentHighlightMesh->SetVisibility(bGarmentLit);
+	if (!HighlightMesh->IsVisible())
+	{
+		return;
 	}
-	HighlightMesh->CopyPoseFromSkeletalComponent(Mesh);
-	// Every part bone is the root's child, so a part scaled to nothing takes no other part with it. A part an
+	// The same level as the figure's: a coarser one lies under the finer one's cloth.
+	Mesh->SetForcedLOD(1);
+	// A garment is one skin that also hangs from parts it does not cover: with any of them scaled away its cloth sinks
+	// into the figure. So it is lit whole, by its own surfaces, on the whole pose.
+	if (bGarmentLit && PoseHighlightMesh(*GarmentHighlightMesh, *Mesh, FirstGarmentSlot, MAX_int32))
+	{
+		GarmentHighlightMesh->MarkRefreshTransformDirty();
+		GarmentHighlightMesh->RefreshBoneTransforms();
+	}
+	if (!PoseHighlightMesh(*HighlightMesh, *Mesh, 0, FirstGarmentSlot))
+	{
+		return;
+	}
+	// Every bone is the root's child, so a part scaled to nothing takes no other part with it. A part an
 	// armour piece covers is hidden on the figure: the piece's overlay lights it instead.
 	for (int32 Bone = 1; Bone < HighlightMesh->BoneSpaceTransforms.Num(); ++Bone)
 	{
-		if (!HighlightParts.Contains(Bone - 1) || Mesh->IsBoneHidden(Bone))
+		const int32 Part = FindBonePart(*Mesh->GetSkeletalMeshAsset(), Bone);
+		if (!HighlightParts.Contains(Part) || Mesh->IsBoneHidden(Bone))
 		{
 			HighlightMesh->BoneSpaceTransforms[Bone].SetScale3D(FVector::ZeroVector);
 		}
@@ -252,7 +336,7 @@ void UAcCharacterPreviewStage::IsolateFigureMaterials()
 	const float SnowMode = static_cast<float>(AcSurfaceMath::LocalActorSnowMode(true, 0));
 	Actor->ForEachComponent<UMeshComponent>(true, [this, Response, SnowMode](UMeshComponent* Mesh)
 	{
-		if (Mesh == HighlightMesh || Mesh->IsA<UAcParticlePrimitive>())
+		if (Mesh == HighlightMesh || Mesh == GarmentHighlightMesh || Mesh->IsA<UAcParticlePrimitive>())
 		{
 			return;
 		}
@@ -299,6 +383,11 @@ void UAcCharacterPreviewStage::ClearHighlight()
 	{
 		HighlightMesh->DestroyComponent();
 		HighlightMesh = nullptr;
+	}
+	if (GarmentHighlightMesh != nullptr)
+	{
+		GarmentHighlightMesh->DestroyComponent();
+		GarmentHighlightMesh = nullptr;
 	}
 	// A figure standing again (or dressed anew) is lit again as asked.
 	bHighlightDirty = !HighlightParts.IsEmpty();

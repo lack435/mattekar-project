@@ -30,6 +30,7 @@ bool FAcNativeExternalContainerTest::RunTest(const FString& Parameters)
 	AcCore::FInboundMessage Message{};
 	uint32 InventoryRevision = 0;
 	uint32 Revision = 0;
+	uint32 LeftId = 0;
 	const TUniquePtr<AcExternalContainerSnapshot> Snapshot = MakeUnique<AcExternalContainerSnapshot>();
 	const AcExternalContainerSnapshotHeader& Header = Snapshot->header;
 	const auto Apply = [this, &World, &Session, &Message, &InventoryRevision](std::initializer_list<uint32> Words)
@@ -55,11 +56,11 @@ bool FAcNativeExternalContainerTest::RunTest(const FString& Parameters)
 	}
 	Apply({0xF745, Pack, 0x11, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0x200, 1, 10});
 	Apply({0xF7B0, Player, 2, 0x22, Pack, Player, 0, 1});
-	Session.BeginUse(World, Pack, false, 5.0);
+	Session.BeginUse(World, Pack, false, 5.0, LeftId);
 	Apply({0xF7B0, Player, 3, 0x196, Pack, 0});
 	TestTrue(TEXT("an owned pack stays in the player inventory"), Copy() && !Header.external_flags);
 
-	Session.BeginUse(World, Root, false, 5.0);
+	Session.BeginUse(World, Root, false, 5.0, LeftId);
 	TestTrue(TEXT("the sent ground use exposes only an approach"), Copy() &&
 		Header.external_flags == AC_EXTERNAL_CONTAINER_OPENING && Header.requested_iid == Root && !Header.flags);
 	const uint32 OpenGeneration = Header.session_generation;
@@ -111,7 +112,7 @@ bool FAcNativeExternalContainerTest::RunTest(const FString& Parameters)
 
 	const auto Close = AcCore::PlanInventoryAction(World, {AcCore::EInventoryIntent::CloseContainer, Root}, Session.GetOpenId());
 	TestTrue(TEXT("Close uses the same root again"), Close.Type == AcCore::EInventoryActionType::Use);
-	Session.BeginUse(World, Root, true, 7.0);
+	Session.BeginUse(World, Root, true, 7.0, LeftId);
 	Apply({0xF7B0, Player, 11, 0x1C7, 0});
 	TestFalse(TEXT("successful UseDone does not confirm a close"),
 		AcMatchNativeInventoryResponse(Message, Player, Root, Close, true).bComplete);
@@ -122,30 +123,40 @@ bool FAcNativeExternalContainerTest::RunTest(const FString& Parameters)
 		Header.close_reason == AC_EXTERNAL_CLOSE_USER && Header.root_iid == Root && !Header.node_count &&
 		Header.session_generation == OpenGeneration);
 
-	Session.BeginUse(World, Root, false, 6.0);
+	Session.BeginUse(World, Root, false, 6.0, LeftId);
 	Apply({0xF7B0, Player, 13, 0x196, Root, 0});
-	Session.BeginUse(World, OtherRoot, false, 7.0);
+	Session.BeginUse(World, OtherRoot, false, 7.0, LeftId);
+	TestTrue(TEXT("using another container closes the open one, and the server hears of it"),
+		!Session.GetOpenId() && Session.IsOpening() && LeftId == Root);
+	Session.BeginUse(World, OtherRoot, false, 7.0, LeftId);
+	TestEqual(TEXT("using the one being walked to again ends nothing"), LeftId, 0u);
 	Apply({0xF7B0, Player, 14, 0x196, OtherRoot, 0});
+	TestTrue(TEXT("an unrelated error keeps it"), !Session.IsEndedBy(World, Message) &&
+		(Apply({0xF7B0, Player, 14, 0x1C7, 0x1D}), !Session.IsEndedBy(World, Message)));
+	Apply({0xF7B0, Player + 1, 14, 0x028A, 0x39});
+	TestFalse(TEXT("another object's error keeps it"), Session.IsEndedBy(World, Message));
+	Apply({0xF7B0, Player, 14, 0x028A, 0x39});
+	TestTrue(TEXT("a failed walk ends it"), Session.IsEndedBy(World, Message));
 	Apply({0xF7B0, Player, 15, 0x52, Root});
 	TestTrue(TEXT("the old close cannot clear the new empty root"), Copy() && Header.root_iid == OtherRoot &&
 		Header.session_generation > OpenGeneration && Header.external_flags == AC_EXTERNAL_CONTAINER_ACTIVE &&
 		(Header.flags & AC_INVENTORY_SNAPSHOT_COMPLETE) && !Header.node_count);
 	Apply({0xF7B0, Player, 16, 0x52, OtherRoot});
 	TestTrue(TEXT("a server close ends its own session"), Copy() && Header.close_reason == AC_EXTERNAL_CLOSE_SERVER);
-	Session.BeginUse(World, Root, false, 8.0);
+	Session.BeginUse(World, Root, false, 8.0, LeftId);
 	Session.ExpireOpen(8.0);
 	Apply({0xF7B0, Player, 17, 0x196, Root, 0});
 	TestTrue(TEXT("an expired approach cannot reopen from an old list"), Copy() && !Header.external_flags);
 
 	// #6481: walking out of range closes the window and owes the server the end of the viewing, unless the player's
 	// own close already sent it.
-	Session.BeginUse(World, OtherRoot, false, 9.0);
+	Session.BeginUse(World, OtherRoot, false, 9.0, LeftId);
 	Apply({0xF7B0, Player, 18, 0x196, OtherRoot, 0});
 	TestTrue(TEXT("a range close tells the server"), Session.CloseForRange());
 	TestTrue(TEXT("and ends the session for range"), Copy() && Header.close_reason == AC_EXTERNAL_CLOSE_RANGE);
-	Session.BeginUse(World, OtherRoot, false, 10.0);
+	Session.BeginUse(World, OtherRoot, false, 10.0, LeftId);
 	Apply({0xF7B0, Player, 19, 0x196, OtherRoot, 0});
-	Session.BeginUse(World, OtherRoot, true, 11.0);
+	Session.BeginUse(World, OtherRoot, true, 11.0, LeftId);
 	TestFalse(TEXT("a range close during the player's own close sends nothing more"), Session.CloseForRange());
 	TestTrue(TEXT("but still closes"), Copy() && !Session.GetOpenId() && Header.close_reason == AC_EXTERNAL_CLOSE_RANGE);
 	return true;
@@ -177,7 +188,8 @@ bool TAcNativeSessionWorkerTestAccess<FAcNativeContainerRangeCloseTest>::Run(FAu
 	};
 	Inbound({AcCore::CreatePlayerMessageType, Fixture::Player});
 	Inbound({0xF745, Root, 0x11, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0x1022008Fu, 0x200, 5, 0xFFFF});
-	Worker.ExternalContainer.BeginUse(Worker.WorldState, Root, false, Now + 15.0);
+	uint32 LeftId = 0;
+	Worker.ExternalContainer.BeginUse(Worker.WorldState, Root, false, Now + 15.0, LeftId);
 	Inbound({0xF7B0, Fixture::Player, 1, 0x196, Root, 0});
 	Test.TestEqual(TEXT("the container is open"), Worker.ExternalContainer.GetOpenId(), Root);
 	Worker.TickApproachRanges(Now);
@@ -216,6 +228,7 @@ bool TAcNativeSessionWorkerTestAccess<FAcNativeContainerVendorTest>::Run(FAutoma
 	constexpr uint32 Root = 0x80002000;
 	constexpr uint32 Pack = 0x80002002;
 	constexpr uint32 NextRoot = 0x80002003;
+	constexpr uint32 Locked = 0x80002004;
 	constexpr uint32 VendorId = 0x70001234;
 	Fixture::FLoopbackSession Session;
 	if (!Test.TestTrue(TEXT("the loopback session opens"), Fixture::OpenLoopbackSession(Session)))
@@ -279,29 +292,38 @@ bool TAcNativeSessionWorkerTestAccess<FAcNativeContainerVendorTest>::Run(FAutoma
 	Test.TestTrue(TEXT("a vendor's list ends the walk to a container too"),
 		!Worker.ExternalContainer.GetOpenId() && !Worker.ExternalContainer.IsOpening() && Worker.Vendor.Id == VendorId);
 
-	// One container open and the next still opening: the server hears about each, but not twice about one.
+	// Another container used while one is open: the first closes at the use and the server hears of it
+	// after the Use, as in retail (UseEvent 0x589B90, then UsingItem 0x589BAE).
 	Inbound({0xF745, NextRoot, 0x11, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0x1022008Fu, 0x200, 5, 0xFFFF});
-	const auto OpenThenUseNext = [&](uint32 InboundSequence)
-	{
-		Use(Root);
-		Inbound({0xF7B0, Fixture::Player, InboundSequence, 0x196, Root, 0});
-		Use(NextRoot);
-		Test.TestTrue(TEXT("one is open and the next is opening"),
-			Worker.ExternalContainer.GetOpenId() == Root && Worker.ExternalContainer.IsOpening());
-	};
-	OpenThenUseNext(8);
-	const uint32 BeforeBoth = Worker.LastActionSequence.load();
+	Use(Root);
+	Inbound({0xF7B0, Fixture::Player, 8, 0x196, Root, 0});
+	Use(NextRoot);
+	Test.TestTrue(TEXT("the first closes and the next is opening"),
+		!Worker.ExternalContainer.GetOpenId() && Worker.ExternalContainer.IsOpening());
+	Test.TestTrue(TEXT("the server hears that the first is left"),
+		LastSent({0xF7B1, Worker.LastActionSequence.load(), 0x0195, Root}));
 	OpenVendor(9);
-	Test.TestEqual(TEXT("both are ended"), Worker.LastActionSequence.load(), BeforeBoth + 2u);
-	Test.TestTrue(TEXT("the one still opening too"),
+	Test.TestTrue(TEXT("a vendor ends the one still opening"),
 		LastSent({0xF7B1, Worker.LastActionSequence.load(), 0x0195, NextRoot}));
-	OpenThenUseNext(10);
-	Worker.ExternalContainer.BeginUse(Worker.WorldState, Root, true, Now);
-	const uint32 BeforeOne = Worker.LastActionSequence.load();
+	Use(Root);
+	Inbound({0xF7B0, Fixture::Player, 10, 0x196, Root, 0});
+	Inbound({0xF745, Locked, 0x11, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0x1022008Fu, 0x200, 4, 0xFFFF});
+	Use(Locked);
+	Test.TestTrue(TEXT("a locked container sends its Use and leaves the open one open"),
+		LastSent({0xF7B1, Worker.LastActionSequence.load(), 0x0036, Locked}) &&
+		Worker.ExternalContainer.GetOpenId() == Root);
+	uint32 LeftId = 0;
+	Worker.ExternalContainer.BeginUse(Worker.WorldState, Root, true, Now, LeftId);
+	const uint32 BeforeClose = Worker.LastActionSequence.load();
 	OpenVendor(11);
-	Test.TestEqual(TEXT("a close already sent is not sent again"), Worker.LastActionSequence.load(), BeforeOne + 1u);
-	return Test.TestTrue(TEXT("and the one still opening is ended"),
-		LastSent({0xF7B1, Worker.LastActionSequence.load(), 0x0195, NextRoot}));
+	Test.TestEqual(TEXT("a close already sent is not sent again"), Worker.LastActionSequence.load(), BeforeClose);
+	Use(Root);
+	Inbound({0xF7B0, Fixture::Player, 12, 0x196, Root, 0});
+	Inbound({0xF7B0, Fixture::Player, 13, 0x22, Root, Fixture::Player, 0, 1});
+	Test.TestTrue(TEXT("the container itself moved: it closes and the server hears of it"),
+		!Worker.ExternalContainer.GetOpenId() &&
+		LastSent({0xF7B1, Worker.LastActionSequence.load(), 0x0195, Root}));
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeContainerVendorTest,
@@ -331,6 +353,7 @@ bool FAcNativeHouseHookPlacementTest::RunTest(const FString& Parameters)
 	constexpr uint32 FloorHookType = 0x1u;
 	AcCore::FShadowState World;
 	FAcNativeExternalContainer External;
+	uint32 LeftId = 0;
 	FInboundMessage Message{};
 	const auto Apply = [this, &World, &External, &Message](std::initializer_list<uint32> Words)
 	{
@@ -359,7 +382,7 @@ bool FAcNativeHouseHookPlacementTest::RunTest(const FString& Parameters)
 		return PlanInventoryAction(World, {EInventoryIntent::PlaceOnHook, Item, Hook, Hook}, External.GetOpenId());
 	};
 	TestTrue(TEXT("placing requires an open hook"), Plan(Furnishing).Refusal == EInventoryRefusal::InvalidDestination);
-	External.BeginUse(World, Hook, false, 5.0);
+	External.BeginUse(World, Hook, false, 5.0, LeftId);
 	Apply({0xF7B0, Player, 3, 0x196, Hook, 0});
 	uint32 Revision = 0;
 	const TUniquePtr<AcExternalContainerSnapshot> Snapshot = MakeUnique<AcExternalContainerSnapshot>();
@@ -453,6 +476,59 @@ bool FAcNativeEquippedGiveTest::RunTest(const FString& Parameters)
 	const FAcNativeInventoryCompletion Placed = Match({0xF7B0, Player, 3, 0x22, Item, Recipient, 0, 0});
 	TestTrue(TEXT("the item placed with the recipient finishes the give successfully"),
 		Placed.bComplete && !Placed.HasFailed());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeUseRefusalTextTest,
+	"Mattekar.NativeCore.Gameplay.UseRefusalText",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// #9712: a use that cannot go says what retail says, naming the object.
+bool FAcNativeUseRefusalTextTest::RunTest(const FString& Parameters)
+{
+	using namespace AcCore;
+	constexpr uint32 Player = 0x50001234;
+	constexpr uint32 Object = 0x80002000;
+	constexpr uint32 Useable = 1u << 4;
+	constexpr uint32 Capacity = 1u << 1;
+	constexpr uint32 CannotPickUp = 0x04;
+	constexpr uint32 AttackableFlag = 0x10;
+	FShadowState World;
+	const auto Apply = [this, &World](std::initializer_list<uint32> Words)
+	{
+		FInboundMessage Message{};
+		TestTrue(TEXT("the fixture decodes"), World.Consume(reinterpret_cast<const uint8*>(Words.begin()),
+			Words.size() * sizeof(uint32), Message) == EInboundDecode::Decoded);
+	};
+	// Named "Orb".
+	const auto Describe = [&](uint32 Fields, uint32 ItemType, uint32 Flags, uint32 Field)
+	{
+		if (World.GetObjects().count(Object))
+		{
+			Apply({0xF747, Object, 0});
+		}
+		Apply({0xF745, Object, 0x11, 0, 0, 0, 0, 0, 0, 0, Fields, 0x724F0003, 0x62, 0, ItemType, Flags, Field});
+	};
+	const auto UseText = [&]()
+	{
+		return AcNativeInventoryRefusalText(PlanInventoryAction(World, {EInventoryIntent::Use, Object}, 0), World, Object);
+	};
+	Apply({0xF7B0, Player, 1, 0x13, 0, 1, 0, Player, 0, 0, 0, 0, 0});
+	Apply({0xF745, Player, 0x11, 0, 0, 0, 0, 0, 0, 0, 0x16, 0, 0, 0x10, 8, 0x00010178, 0});
+	Describe(Useable, 0x80, CannotPickUp, 1);
+	TestEqual(TEXT("a thing with no use"), UseText(), FString(TEXT("The Orb cannot be used")));
+	Describe(Useable, 0x80, CannotPickUp, 4);
+	TestEqual(TEXT("a thing used only when wielded"), UseText(), FString(TEXT("You must wield the Orb to use it")));
+	Describe(Useable, 0x10, AttackableFlag, 1);
+	TestEqual(TEXT("a monster, in peace"), UseText(), FString(TEXT("To attack Orb, enter combat mode first")));
+	const uint8 Melee[] = {0xCD, 0x02, 0, 0, 1, 0x28, 0, 0, 0, 2, 0, 0, 0};
+	FInboundMessage Message{};
+	World.Consume(Melee, sizeof(Melee), Message);
+	TestTrue(TEXT("a monster, in combat, says nothing"), UseText().IsEmpty());
+	Describe(Capacity, 0x200, 0, 5);
+	TestTrue(TEXT("a chest that does not open is locked"), IsLockedContainer(World, Object));
+	Describe(Capacity, 0x200, 1, 5);
+	TestFalse(TEXT("one that opens is not"), IsLockedContainer(World, Object));
 	return true;
 }
 

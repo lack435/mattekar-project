@@ -1,4 +1,5 @@
 #include "AcTeleportGate.h"
+#include "AcAssetLibrary.h"
 #include "AcBiomeDressingDomain.h"
 #include "AcBridgeLog.h"
 #include "AcCharacterPresentationDomain.h"
@@ -6,7 +7,7 @@
 #include "AcObjectMirror.h"
 #include "AcWorldStreamer.h"
 
-#include "PipelineStateCache.h"
+#include "Engine/World.h"
 #include "Util/AcPlacePipelines.h"
 
 // How long the ground cover alone may hold a destination that is otherwise ready. A background editor
@@ -51,8 +52,7 @@ static constexpr double PsoDrainGraceSeconds = 8.0;
 
 bool UAcTeleportGate::ResolvePsoReadiness(uint32 PendingPsoPrecaches, bool bOthersReady, double NowSeconds)
 {
-	// The engine's count leaves out what is held back for portal space's own (#9672), and the destination's may be there.
-	const bool bDrained = PendingPsoPrecaches == 0 && !FAcOtherPipelinesHold::IsHeld();
+	const bool bDrained = PendingPsoPrecaches == 0;
 	if (bDrained && PsoWaitStartSeconds > 0.0 && PsoWaitHoldStart == HoldStartSeconds)
 	{
 		UE_LOG(LogAcTeleport, Log, TEXT("[teleport] PSO precache drained for lb=0x%04X after holding %.0f ms"),
@@ -108,8 +108,12 @@ bool UAcTeleportGate::AreDestinationAssetsReady()
 		BiomeDressing && BiomeDressing->IsLandblockRevealSafe(DestLandblock),
 		bLandblockReady && bWindowReady && bObjectsReady && bCharactersReady && bDungeonReady,
 		FPlatformTime::Seconds());
-	// Last, the pipelines those just-registered components asked to precache finish compiling.
-	const bool bPsosReady = ResolvePsoReadiness(PipelineStateCache::NumActivePrecacheRequests(),
+	// Last, the pipelines the destination draws with finish compiling. Only those: on a new driver cache the game compiles
+	// some two thousand others meanwhile, and portal space stood seconds longer for them (#9672). The count takes in what
+	// FAcOtherPipelinesHold holds back, which the engine's own leaves out, and moves the destination's ahead of the rest.
+	const UWorld* World = GetWorld();
+	const bool bPsosReady = ResolvePsoReadiness((World ? AcUtil::BoostWorldPipelines(*World) : 0) +
+			(Assets ? Assets->CountSnowPipelines() : 0),
 		bLandblockReady && bWindowReady && bObjectsReady && bCharactersReady && bDungeonReady && bBiomeReady,
 		FPlatformTime::Seconds());
 	if (AcDomainProfile::IsEnabled())

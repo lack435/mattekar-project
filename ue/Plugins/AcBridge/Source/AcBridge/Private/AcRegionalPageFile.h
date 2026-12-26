@@ -7,6 +7,7 @@
 #include "Tasks/Task.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
+#include "Templates/UnrealTemplate.h"
 
 /**
  * A biome tier's page file (magic, 32-byte source identity, checksum, pages). Its streams read a page when a
@@ -33,7 +34,30 @@ public:
 	 */
 	bool PollPage(FPageRead& Read, int64 Offset, int64 Size, int32& InOutReads);
 
+	/** PollPage for a page that the worker also unpacks: Decode takes the payload (empty if it cannot be read). */
+	template <typename ResultType, typename DecodeType>
+	bool PollPage(UE::Tasks::TTask<ResultType>& Read, int64 Offset, int64 Size, int32& InOutReads, DecodeType&& Decode)
+	{
+		if (!Read.IsValid())
+		{
+			if (InOutReads >= ReadLimit)
+			{
+				return false;
+			}
+			Read = UE::Tasks::Launch(UE_SOURCE_LOCATION,
+				[File = AsShared(), Offset, Size, Decode = Forward<DecodeType>(Decode)]() -> ResultType
+			{
+				return Decode(File->ReadPage(Offset, Size));
+			}, UE::Tasks::ETaskPriority::BackgroundHigh);
+		}
+		++InOutReads;
+		return Read.IsCompleted();
+	}
+
 private:
+	// Twice what a stream realizes in a frame, so that reading keeps up without many workers waiting for the one file.
+	static constexpr int32 ReadLimit = 4;
+
 	FCriticalSection Mutex;
 	TUniquePtr<FArchive> File;
 };

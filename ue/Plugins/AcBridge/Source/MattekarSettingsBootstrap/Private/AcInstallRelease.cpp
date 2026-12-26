@@ -2,6 +2,7 @@
 
 #include "Dom/JsonObject.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -29,9 +30,22 @@ static bool IsReleaseVersion(const FString& Version)
 	return true;
 }
 
+static bool IsChannel(const FString& Channel)
+{
+	return Channel.Equals(TEXT("test"), ESearchCase::CaseSensitive)
+		|| Channel.Equals(TEXT("beta"), ESearchCase::CaseSensitive)
+		|| Channel.Equals(TEXT("stable"), ESearchCase::CaseSensitive);
+}
+
 namespace AcInstallRelease
 {
-	TOptional<FAcInstallRelease> Find(const FString& ExecutablePath, bool bIsEditor)
+	FString ReadFlavor(const TCHAR* CommandLine)
+	{
+		FString Flavor;
+		return FParse::Value(CommandLine, TEXT("-MattekarFlavor="), Flavor) && IsChannel(Flavor) ? Flavor : FString();
+	}
+
+	TOptional<FAcInstallRelease> Find(const FString& ExecutablePath, bool bIsEditor, const TCHAR* CommandLine)
 	{
 		if (bIsEditor)
 		{
@@ -68,12 +82,12 @@ namespace AcInstallRelease
 			&& FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Contents), Current)
 			&& Current.IsValid() && Current->TryGetStringField(TEXT("version"), CurrentVersion)
 			&& CurrentVersion == Release.Version && Current->TryGetStringField(TEXT("channel"), Channel)
-			&& (Channel.Equals(TEXT("test"), ESearchCase::CaseSensitive)
-				|| Channel.Equals(TEXT("beta"), ESearchCase::CaseSensitive)
-				|| Channel.Equals(TEXT("stable"), ESearchCase::CaseSensitive)))
+			&& IsChannel(Channel))
 		{
-			Release.Channel = Channel;
+			Release.InstalledChannel = Channel;
 		}
+		const FString Flavor = ReadFlavor(CommandLine);
+		Release.Channel = Flavor.IsEmpty() ? Release.InstalledChannel : Flavor;
 		return Release;
 	}
 }
@@ -113,6 +127,20 @@ bool FAcInstallReleaseFindTest::RunTest(const FString&)
 	{
 		TestEqual(TEXT("its version"), Current->Version, FString(TEXT("2026.12.12.1")));
 		TestEqual(TEXT("its channel"), Current->Channel, FString(TEXT("test")));
+	}
+	const TOptional<FAcInstallRelease> AsBeta = AcInstallRelease::Find(Executable(TEXT("2026.12.12.1")), false,
+		TEXT("-MattekarRelease=2026.12.12.1 -MattekarChannel=test -MattekarFlavor=beta -MattekarBackend=native"));
+	if (TestTrue(TEXT("the current release under -flavor beta"), AsBeta.IsSet()))
+	{
+		TestEqual(TEXT("takes beta's defaults"), AsBeta->Channel, FString(TEXT("beta")));
+		TestEqual(TEXT("and stays a test install"), AsBeta->InstalledChannel, FString(TEXT("test")));
+	}
+	for (const TCHAR* Unknown : {TEXT("-MattekarFlavor=nightly"), TEXT("-MattekarFlavor="), TEXT("-flavor beta")})
+	{
+		const TOptional<FAcInstallRelease> Ignored =
+			AcInstallRelease::Find(Executable(TEXT("2026.12.12.1")), false, Unknown);
+		TestTrue(FString::Printf(TEXT("the install's channel under '%s'"), Unknown),
+			Ignored.IsSet() && Ignored->Channel == TEXT("test") && Ignored->InstalledChannel == TEXT("test"));
 	}
 	const TOptional<FAcInstallRelease> Older = AcInstallRelease::Find(Executable(TEXT("2026.12.11.123456")), false);
 	TestTrue(TEXT("another release, with no channel of its own"), Older.IsSet() && Older->Channel.IsEmpty());

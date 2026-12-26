@@ -78,8 +78,6 @@ struct FAcNativeFavoriteEdit
 	int32 Position = -1;
 	int32 SourceBar = -1;
 	bool bForce = false;
-	/** The favorite SpellId takes the place of (AcCore's ReplaceSpellFavorite); Position and the rest are not read then. */
-	uint32 ReplacedId = 0;
 };
 
 struct FAcNativeFilterEdit

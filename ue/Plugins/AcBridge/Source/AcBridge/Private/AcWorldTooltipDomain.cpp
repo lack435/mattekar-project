@@ -100,7 +100,7 @@ bool UAcWorldTooltipDomain::IsSuppressed(const FAcFrameContextV2& Ctx) const
 		return true;
 	}
 	if (const UAcBridgeInput* Input = Subsystem->GetInputSource();
-		Input != nullptr && (Input->IsMouseLook() || Input->IsCameraOrbitDragging() || Input->GetGamepadWheel().IsOpen()))
+		Input != nullptr && (Input->IsMouseLook() || Input->IsCameraOrbitDragging() || Input->IsAnyGamepadWheelOpen()))
 	{
 		return true;
 	}

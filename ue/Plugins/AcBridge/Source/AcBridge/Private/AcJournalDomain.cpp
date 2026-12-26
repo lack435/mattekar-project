@@ -67,15 +67,6 @@ namespace
 					AbandonReason.IsEmpty() ? TEXT("none") : *AbandonReason.Replace(TEXT(" "), TEXT("_")));
 			}));
 
-	FAutoConsoleCommandWithWorld GJournalSelectFirstCmd(
-		TEXT("ac.Journal.SelectFirst"),
-		TEXT("Select the first visible contract for ADR 0037 presentation verification."),
-		FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
-		{
-			if (UAcJournalDomain* Journal = FindJournalDomain(World))
-				Journal->SelectFirstContractForVerification();
-		}));
-
 	FAutoConsoleCommandWithWorldArgsAndOutputDevice GJournalTabCmd(
 		TEXT("ac.Journal.Tab"),
 		TEXT("Show Contracts (0), Journal (1), or Page List (2)."),
@@ -97,31 +88,6 @@ namespace
 				Journal->ShowJournalTab(Index);
 				Ar.Log(TEXT("ok"));
 			}));
-
-#if WITH_EDITOR
-	FAutoConsoleCommandWithWorldArgsAndOutputDevice GJournalFixtureCmd(
-		TEXT("ac.Journal.PageFixture"),
-		TEXT("Populate the current local page with the ADR 0037 retail test fixture."),
-		FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateLambda(
-			[](const TArray<FString>&, UWorld* World, FOutputDevice& Ar)
-			{
-				UAcJournalDomain* Journal = FindJournalDomain(World);
-				Ar.Log(Journal != nullptr && Journal->ConfigurePageForVerification()
-					? TEXT("ok") : TEXT("page_fixture_failed"));
-			}));
-
-	FAutoConsoleCommandWithWorldArgsAndOutputDevice GJournalAbandonFirstCmd(
-		TEXT("ac.Journal.AbandonFirst"),
-		TEXT("Invoke the selected Contract Abandon handler for editor verification."),
-		FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateLambda(
-			[](const TArray<FString>&, UWorld* World, FOutputDevice& Ar)
-			{
-				UAcJournalDomain* Journal = FindJournalDomain(World);
-				Ar.Log(Journal != nullptr &&
-					Journal->TriggerFirstContractAbandonForVerification()
-					? TEXT("ok") : TEXT("abandon_first_unavailable"));
-			}));
-#endif
 
 	EAcContractStage StageKind(uint32 Stage)
 	{
@@ -558,26 +524,6 @@ void UAcJournalDomain::ShowJournalTab(int32 Index)
 	}
 }
 
-void UAcJournalDomain::SelectFirstContractForVerification()
-{
-	EnsureJournalWidget();
-	if (JournalWidget == nullptr || Model == nullptr ||
-		Model->GetContractValues().IsEmpty()) return;
-	JournalWidget->ActivateContract(Model->GetContractValues()[0].ContractId);
-	JournalWidget->SetJournalOpen(true);
-}
-
-#if WITH_EDITOR
-bool UAcJournalDomain::TriggerFirstContractAbandonForVerification()
-{
-	if (JournalWidget == nullptr || Model == nullptr ||
-		Model->GetContractValues().IsEmpty()) return false;
-	JournalWidget->ActivateContract(Model->GetContractValues()[0].ContractId);
-	JournalWidget->TriggerAbandonForVerification();
-	return true;
-}
-#endif
-
 bool UAcJournalDomain::CanAbandonContract(
 	int64 ContractId, FString& OutReason) const
 {
@@ -941,17 +887,6 @@ bool UAcJournalDomain::RecordPageLocation()
 	const bool bSaved = SavePages();
 	PublishPages();
 	return bSaved;
-}
-
-bool UAcJournalDomain::ConfigurePageForVerification()
-{
-	FAcJournalPageValue* Page = CurrentPage();
-	if (Page == nullptr) return false;
-	if (Page->bTimerRunning && !TogglePageTimer()) return false;
-	if (!UpdateCurrentPage(TEXT("test label"), TEXT("test title"),
-		TEXT("test notes"), 7, 0, 0)) return false;
-	if (!RecordPageLocation()) return false;
-	return TogglePageTimer();
 }
 
 void UAcJournalDomain::EnsureJournalWidget()

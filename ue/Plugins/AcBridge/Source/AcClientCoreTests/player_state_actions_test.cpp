@@ -384,57 +384,6 @@ static void TestLoadedOptionTables()
 		0x30000105u, 44, 0x30000005u, 13, 0x3fffu, 0x02948700u));
 }
 
-// ACE's Character.AddSpellToBar and DeleteSpellFromBar in effect: a spell the bar holds is not added again, a place past
-// the end is the end, and a removal closes the gap.
-static void ApplyToServerBar(std::vector<uint32_t>& Bar, const FPlayerStateAction& Action)
-{
-	if (const auto* Added = std::get_if<FAddSpellFavorite>(&Action))
-	{
-		if (std::find(Bar.begin(), Bar.end(), Added->SpellId) == Bar.end())
-		{
-			Bar.insert(Bar.begin() + std::min<size_t>(Added->Position, Bar.size()), Added->SpellId);
-		}
-	}
-	else
-	{
-		Bar.erase(std::find(Bar.begin(), Bar.end(), std::get<FRemoveSpellFavorite>(Action).SpellId));
-	}
-}
-
-static void TestReplacedFavorites()
-{
-	const std::vector<uint32_t> Start{10, 20, 30, 40, 50};
-	const auto Replace = [&Start](uint32_t SpellId, uint32_t ReplacedId, const std::vector<uint32_t>& Expected)
-	{
-		FPlayerDescriptionOptions Initial{};
-		Initial.SpellFavorites[2] = Start;
-		Initial.SpellFavorites[3] = {99};
-		FPlayerStateActions State(Initial);
-		std::vector<uint32_t> Server = Start;
-		const std::vector<FPlayerStateAction> Actions = State.ReplaceSpellFavorite(2, SpellId, ReplacedId);
-		for (const FPlayerStateAction& Action : Actions)
-		{
-			ApplyToServerBar(Server, Action);
-		}
-		assert(State.GetOptions().SpellFavorites[2] == Expected && Server == Expected);
-		assert(State.GetOptions().SpellFavorites[3] == std::vector<uint32_t>{99});
-		return Actions;
-	};
-	const std::vector<FPlayerStateAction> Actions = Replace(99, 30, {10, 20, 99, 40, 50});
-	assert(Actions.size() == 2);
-	std::vector<uint32_t> CutShort = Start;
-	ApplyToServerBar(CutShort, Actions[0]);
-	assert((CutShort == std::vector<uint32_t>{10, 20, 99, 30, 40, 50}));
-	Replace(99, 10, {99, 20, 30, 40, 50});
-	Replace(99, 50, {10, 20, 30, 40, 99});
-	Replace(10, 40, {40, 20, 30, 10, 50});
-	Replace(50, 20, {10, 50, 30, 40, 20});
-	Replace(20, 30, {10, 30, 20, 40, 50});
-	Replace(30, 20, {10, 30, 20, 40, 50});
-	Replace(10, 50, {50, 20, 30, 40, 10});
-	assert(Replace(99, 77, Start).empty() && Replace(20, 20, Start).empty() && Replace(0, 20, Start).empty());
-}
-
 static void TestSpellAndComponentRules()
 {
 	FPlayerDescriptionOptions Initial{};
@@ -531,7 +480,6 @@ int main()
 	TestChatOptionPreview();
 	TestShortcutRules();
 	TestLoadedOptionTables();
-	TestReplacedFavorites();
 	TestSpellAndComponentRules();
 	std::puts("player_state_actions_test ok");
 }

@@ -26,6 +26,8 @@ enum class EAcTargetMode : uint8
 	Use,
 	/** EXAMINE (2): the pick is examined. */
 	Examine,
+	/** #9506, not retail's: the pick is given the item. Its menu arms it while a gamepad is in use, with nobody targeted. */
+	Give,
 };
 
 /**
@@ -53,8 +55,8 @@ public:
 	/** Escape declines a hosted crafting question or leaves an armed target mode. */
 	virtual bool DismissForEscape() override;
 
-	/** Arm target mode for the owned SourceIid. False when it can't be used now (a request is running). */
-	bool Begin(int64 SourceIid);
+	/** Arm target mode for the owned SourceIid, UseTarget or Give. False when it can't be used now (a request is running). */
+	bool Begin(int64 SourceIid, EAcTargetMode ItemMode = EAcTargetMode::UseTarget);
 	/**
 	 * Arm USE or EXAMINE (Mode), replacing an armed mode as retail's SetTargetMode does. False for UseTarget (Begin
 	 * arms that), and while a pick's question or use is still out.
@@ -73,6 +75,8 @@ public:
 	/** Leave target mode without using anything. */
 	void Cancel();
 	bool IsArmed() const { return State == EState::Armed; }
+	/** Armed, and what waits is to be given to the pick. */
+	bool IsGiving() const { return IsArmed() && Mode == EAcTargetMode::Give; }
 	/** Target mode is on, asking, or its use is running: the item can't be used again until it ends. */
 	bool IsBusy() const { return State != EState::Idle || ActiveConfirmationGeneration != 0u; }
 	int64 GetSourceIid() const { return SourceIid; }
@@ -162,6 +166,8 @@ private:
 	void SyncCursor();
 	/** Target mode speaks centre-screen (F6b): the prompt, and a use's result the game didn't show. */
 	void Notify(const FText& Text, bool bWarning);
+	/** Notify for a line that asks for the target: Disarm takes it off the screen again. */
+	void Ask(const FText& Text, bool bWarning);
 	/** The plain words for a use on something that failed (the target may be another character). */
 	FText RefusalText(const FAcUiInventoryOperationResult& Result) const;
 	FText ItemName(int64 Iid) const;
@@ -174,12 +180,14 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UMattekarSettingsSubsystem> SettingsSubsystem = nullptr;
 	TSharedPtr<FAcTargetedUsePressWatcher> PressWatcher;
 	EState State = EState::Idle;
-	/** The mode armed (or last armed); SourceIid is USE_TARGET's alone. */
+	/** The mode armed (or last armed); SourceIid is UseTarget's and Give's. */
 	EAcTargetMode Mode = EAcTargetMode::UseTarget;
 	int64 SourceIid = 0;
 	int64 TargetIid = 0;
 	uint32 ArmedPlayerIid = 0u;
 	uint64 PendingRequestId = 0u;
+	/** What Ask put on the screen since arming. */
+	TArray<FText> Asked;
 	bool bPressSinceArmed = false;
 	/** #1944, #2914: a left press on the doll's figure since arming, waiting for its release (it picks the player). */
 	bool bPortraitPressSinceArmed = false;

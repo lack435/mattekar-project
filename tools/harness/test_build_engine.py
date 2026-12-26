@@ -2,9 +2,11 @@
 cross-review server's nested-repository probe needs (it ignores Git for Windows' system config)."""
 
 import io
+import os
 import subprocess
 import tempfile
 import unittest
+import uuid
 from pathlib import Path
 from unittest import mock
 
@@ -28,6 +30,32 @@ class ConfigureEngineGitTest(unittest.TestCase):
             with mock.patch.object(build_engine.p, "ENGINE", str(engine)), \
                     mock.patch.object(build_engine.p, "run") as run:
                 build_engine.configure_engine_git()
+        run.assert_not_called()
+
+
+@unittest.skipUnless(os.name == "nt", "the registry is Windows only")
+class RegisterEngineTest(unittest.TestCase):
+    def test_the_engine_is_listed_once_and_no_program_asks_about_it(self):
+        import winreg
+
+        key = rf"Software\MattekarTest-{uuid.uuid4()}"
+
+        def entries():
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as opened:
+                return [winreg.EnumValue(opened, index)[:2] for index in range(winreg.QueryInfoKey(opened)[1])]
+
+        self.addCleanup(winreg.DeleteKey, winreg.HKEY_CURRENT_USER, key)
+        with mock.patch.object(build_engine, "ENGINE_BUILDS_KEY", key), \
+                mock.patch.object(build_engine.p, "ENGINE", r"C:\Some\engine"), \
+                mock.patch.object(build_engine.p, "run") as run, \
+                mock.patch("sys.stdout", new=io.StringIO()):
+            build_engine.register_engine()
+            registered = entries()
+            with mock.patch.object(build_engine.p, "ENGINE", r"c:\some\ENGINE"):
+                build_engine.register_engine()  # the same folder, spelled another way
+        self.assertEqual([path for _, path in registered], ["C:/Some/engine"])
+        self.assertRegex(registered[0][0], r"^\{[0-9A-F-]{36}\}$")
+        self.assertEqual(entries(), registered)
         run.assert_not_called()
 
 

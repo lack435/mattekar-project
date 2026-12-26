@@ -54,6 +54,8 @@ native snapshot or UI model.
 
 The native session requests incremental member updates with action
 `0x00A6`, value 1, once per Fellowship membership, as the retail bridge
-does. A full roster carries the server's split flag. Incremental member
+does. Retail sends 1 when its Fellowship panel opens and 0 when it closes
+(`0x48E740`); ours stays on because the HUD shows the fellows all the time.
+A full roster carries the server's split flag. Incremental member
 updates drive the [retail split recalculation](social-events.md#even-xp-split)
 and can change the presentation to weighted percentages.

@@ -3,6 +3,7 @@
 #include "AcCharacterDomain.h"
 #include "AcCharacterModel.h"
 #include "AcEditHudDomain.h"
+#include "AcServerFeatures.h"
 #include "AcTextStyle.h"
 #include "AcTooltipWidget.h"
 #include "AcUiHudZones.h"
@@ -244,7 +245,11 @@ void UAcExperienceBarWidget::GetElementOptions(TArray<FAcHudElementOption>& OutO
 	Mode.Caption = LOCTEXT("ModeCaption", "Mode");
 	Mode.Choices.Add({GAcExperienceModeAuto, LOCTEXT("ModeAuto", "Auto")});
 	Mode.Choices.Add({GAcExperienceModeXp, LOCTEXT("ModeXp", "XP")});
-	Mode.Choices.Add({GAcExperienceModeLuminance, LOCTEXT("ModeLuminance", "Luminance")});
+	// The last choice: a saved Luminance reads as Auto on a server without it.
+	if (AcServerFeatures::IsSupportedIn(*this, AcCore::EServerFeature::LaterAdvancement))
+	{
+		Mode.Choices.Add({GAcExperienceModeLuminance, LOCTEXT("ModeLuminance", "Luminance")});
+	}
 }
 
 EAcExperienceBarMode UAcExperienceBarWidget::GetMode() const

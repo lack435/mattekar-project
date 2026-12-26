@@ -4,6 +4,7 @@
 #include "AcCharacterPresentationDomain.h"
 #include "AcCharacterSceneLights.h"
 #include "AcEffectsDomain.h"
+#include "AcGarmentSeams.h"
 #include "AcItemReplacementComponent.h"
 #include "AcNativeDatDirectory.h"
 #include "AcObjectMirror.h"
@@ -39,6 +40,10 @@ static constexpr double LongestBodyCompileSeconds = 15.0;
 /** Built by ue/Tools/character_contact_shadow_material.py. */
 static const TCHAR* const ContactShadowPath =
 	TEXT("/Game/Mattekar/RuntimeContent/CharacterScreens/M_CharacterContactShadow.M_CharacterContactShadow");
+/** How far a figure turns to look past the shield it holds up. */
+static constexpr double GuardedTurn = 66.0;
+/** About as long as it takes up another stance. */
+static constexpr float StanceTurnSeconds = 0.2f;
 static const FName ContactShadowStrength(TEXT("Strength"));
 
 static USkeletalMeshComponent* FindRig(AActor* Actor)
@@ -69,6 +74,13 @@ static bool IsCompiling(const FAcCharacterSceneBody& Body)
 		Look(Held);
 	}
 	return bCompiling;
+}
+
+/** The body's own bones, the root and its parts, without the seam ghosts an outfit appends. */
+static int32 CountRigBones(const USkeletalMeshComponent& Rig)
+{
+	const USkeletalMesh* Mesh = Rig.GetSkeletalMeshAsset();
+	return Mesh ? AcRigBoneCount(*Mesh) : 0;
 }
 
 static bool HasLostMesh(AActor* Actor)
@@ -189,6 +201,16 @@ void UAcCharacterSceneFigure::Turn(float DeltaDegrees)
 	YawDegrees = FRotator::NormalizeAxis(YawDegrees + DeltaDegrees);
 }
 
+static double FindStanceTurn(const FAcCharacterSceneStance& Stance, double SpotTurn)
+{
+	return Stance.bGuarded ? GuardedTurn : Stance.bMirrored ? -SpotTurn : SpotTurn;
+}
+
+double UAcCharacterSceneFigure::FindStandTurn(double SpotTurn) const
+{
+	return FindStanceTurn(ShownStance, SpotTurn) + TurnLeft;
+}
+
 void UAcCharacterSceneFigure::Clear()
 {
 	ForgetReady();
@@ -222,7 +244,9 @@ void UAcCharacterSceneFigure::TakeNext(UAcBridgeSubsystem& Subsystem)
 	if (NextKey == 0 && ShownKey == 0 && RedressShown(Subsystem))
 	{
 		ShownLook = Look;
+		bStanceTaken = true;
 		Destroy(Next);
+		Reveal(Subsystem);
 		return;
 	}
 	TakePose(Shown, Next);
@@ -235,6 +259,7 @@ void UAcCharacterSceneFigure::TakeNext(UAcBridgeSubsystem& Subsystem)
 	Shown = MoveTemp(Next);
 	Next = FAcCharacterSceneBody();
 	bNewBody = true;
+	TurnLeft = TurnLeftRate = 0.0f;
 	Reveal(Subsystem);
 }
 
@@ -249,6 +274,7 @@ void UAcCharacterSceneFigure::Leave()
 void UAcCharacterSceneFigure::Reveal(UAcBridgeSubsystem& Subsystem)
 {
 	Gestures.SetBody(AcResolveSessionDatDirectory(&Subsystem), ShownLook->Body.SetupId, !Shown.Held.IsEmpty());
+	Gestures.SetStance(ShownStance.Style);
 	SetHidden(Shown, false);
 }
 
@@ -307,7 +333,8 @@ void UAcCharacterSceneFigure::Destroy(FAcCharacterSceneBody& Body)
 }
 
 void UAcCharacterSceneFigure::Update(
-	UWorld& World, UAcBridgeSubsystem& Subsystem, const FTransform& Place, const FVector& Eye, bool bMayMove, bool bTakeNow)
+	UWorld& World, UAcBridgeSubsystem& Subsystem, const FTransform& Place, const FVector& Eye, double SpotTurn,
+	bool bMayMove, bool bTakeNow)
 {
 	// The character presentation lets go of every rig when the world resets: such a body is dressed anew, also while the
 	// next one waits for its place.
@@ -321,6 +348,7 @@ void UAcCharacterSceneFigure::Update(
 		bRestoring = false;
 		Reveal(Subsystem);
 	}
+	RefreshBodies(Subsystem);
 	if (bChanging && Look)
 	{
 		// Dressed again while it waits to be taken: a world reset takes its mesh too.
@@ -334,10 +362,17 @@ void UAcCharacterSceneFigure::Update(
 			Waiting->bWhole = Dress(World, Subsystem, Place, Waiting->Look, Waiting->Body);
 		}
 	}
+	const double TurnBefore = FindStandTurn(SpotTurn);
 	if (bTakeNow)
 	{
 		TakeNext(Subsystem);
 	}
+	if (bStanceTaken)
+	{
+		bStanceTaken = false;
+		TurnLeft = static_cast<float>(TurnBefore - FindStanceTurn(ShownStance, SpotTurn));
+	}
+	FMath::CriticallyDampedSmoothing(TurnLeft, TurnLeftRate, 0.0f, 0.0f, World.GetDeltaSeconds(), StanceTurnSeconds);
 	if (Shown.Actor)
 	{
 		const FTransform Turned(FRotator(0.0, Place.Rotator().Yaw + YawDegrees, 0.0), Place.GetLocation());
@@ -365,13 +400,59 @@ void UAcCharacterSceneFigure::Update(
 	}
 }
 
+void UAcCharacterSceneFigure::RefreshBodies(UAcBridgeSubsystem& Subsystem)
+{
+	UAcCharacterPresentationDomain* Presentation = Subsystem.GetDomain<UAcCharacterPresentationDomain>();
+	if (!Presentation)
+	{
+		return;
+	}
+	if (const uint32 Revision = Presentation->GetPreviewBodyRevision(); Revision != BodyRevision)
+	{
+		BodyRevision = Revision;
+		bShownStale = Shown.Actor != nullptr;
+		Next.bDressed = false;
+		for (FAcCharacterSceneReadyBody& Other : Ready)
+		{
+			Other.Body.bDressed = Other.bWhole = false;
+		}
+	}
+	if (bShownStale && Shown.Actor && ShownLook && !bRestoring)
+	{
+		// It stands as it was until its other body is there.
+		const FAcNativeObjectAppearance& Skin = ShownLook->Body;
+		bShownStale = !Presentation->ApplyPreviewComposition(Shown.Actor, Skin.SetupId, Skin.PartSwaps, Skin.TextureOverrides,
+			Skin.PaletteShifts, Skin.Palettes, Skin.PartTextureChanges, Skin.WeenieClassId, /*bCharacter=*/true);
+	}
+}
+
 bool UAcCharacterSceneFigure::RedressShown(UAcBridgeSubsystem& Subsystem)
 {
 	const FAcNativeObjectAppearance& Body = Look->Body;
 	UAcCharacterPresentationDomain* Presentation = Subsystem.GetDomain<UAcCharacterPresentationDomain>();
-	return Presentation && Shown.Actor && !bRestoring && ShownLook->Body.SetupId == Body.SetupId &&
-		Shown.Held.IsEmpty() && Look->Held.IsEmpty() && Presentation->ApplyPreviewComposition(Shown.Actor, Body.SetupId, Body.PartSwaps, Body.TextureOverrides,
-			Body.PaletteShifts, Body.Palettes, Body.PartTextureChanges, Body.WeenieClassId);
+	const bool bRedressed = Presentation && Shown.Actor && !bRestoring && ShownLook->Body.SetupId == Body.SetupId &&
+		Presentation->ApplyPreviewComposition(Shown.Actor, Body.SetupId, Body.PartSwaps, Body.TextureOverrides,
+			Body.PaletteShifts, Body.Palettes, Body.PartTextureChanges, Body.WeenieClassId, /*bCharacter=*/true);
+	if (!bRedressed)
+	{
+		return false;
+	}
+	for (AActor* Held : Shown.Held)
+	{
+		if (Held)
+		{
+			Held->Destroy();
+		}
+	}
+	Shown.Held = MoveTemp(Next.Held);
+	Shown.HeldDressed = MoveTemp(Next.HeldDressed);
+	Next.Held.Reset();
+	Next.HeldDressed.Reset();
+	for (int32 Index = 0; Index < Shown.Held.Num(); ++Index)
+	{
+		Attach(Look->Held[Index], *Shown.Held[Index], Shown);
+	}
+	return true;
 }
 
 void UAcCharacterSceneFigure::TakePose(const FAcCharacterSceneBody& From, FAcCharacterSceneBody& To)
@@ -393,7 +474,7 @@ void UAcCharacterSceneFigure::LookTowards(FAcCharacterSceneBody& Body, const FVe
 {
 	USkeletalMeshComponent* Rig = FindRig(Body.Actor);
 	UAcRetainedPartAnimInstance* Instance = Rig ? Cast<UAcRetainedPartAnimInstance>(Rig->GetAnimInstance()) : nullptr;
-	if (!Instance || Rig->GetNumBones() <= HeadPart + 1)
+	if (!Instance || CountRigBones(*Rig) <= HeadPart + 1)
 	{
 		return;
 	}
@@ -412,7 +493,7 @@ void UAcCharacterSceneFigure::LookTowards(FAcCharacterSceneBody& Body, const FVe
 			}
 		}
 		Body.HeadBones.Add(HeadPart + 1);
-		for (int32 Index = HeadPart + 1; Index + 1 < Rig->GetNumBones(); ++Index)
+		for (int32 Index = HeadPart + 1; Index + 1 < CountRigBones(*Rig); ++Index)
 		{
 			if (Part(Index).Z >= Head.Z - 1.0)
 			{
@@ -462,7 +543,7 @@ void UAcCharacterSceneFigure::GroundShadows(FAcCharacterSceneBody& Body)
 	}
 	FVector Middle[] = {FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector};
 	int32 Count[] = {0, 0, 0};
-	for (int32 Bone = 1; Bone < Rig->GetNumBones(); ++Bone)
+	for (int32 Bone = 1; Bone < CountRigBones(*Rig); ++Bone)
 	{
 		const FVector Part = Rig->GetSocketTransform(Rig->GetBoneName(Bone), RTS_Component).GetTranslation();
 		// Ankles and toes, by side.
@@ -516,7 +597,7 @@ bool UAcCharacterSceneFigure::Dress(UWorld& World, UAcBridgeSubsystem& Subsystem
 	}
 	Body.Actor->SetActorTransform(FTransform(Place.GetRotation(), Place.GetLocation(), FVector(Of.Scale)));
 	Body.bDressed = Body.bDressed || Presentation->ApplyPreviewComposition(Body.Actor, Skin.SetupId, Skin.PartSwaps,
-		Skin.TextureOverrides, Skin.PaletteShifts, Skin.Palettes, Skin.PartTextureChanges, Skin.WeenieClassId);
+		Skin.TextureOverrides, Skin.PaletteShifts, Skin.Palettes, Skin.PartTextureChanges, Skin.WeenieClassId, /*bCharacter=*/true);
 	bool bWhole = Body.bDressed;
 	for (int32 Index = 0; Index < Of.Held.Num(); ++Index)
 	{
@@ -533,16 +614,7 @@ bool UAcCharacterSceneFigure::Dress(UWorld& World, UAcBridgeSubsystem& Subsystem
 			}
 			Held->SetActorEnableCollision(false);
 			Held->SetActorHiddenInGame(true);
-			USceneComponent* Root = Held->GetRootComponent();
-			USkeletalMeshComponent* Rig = FindRig(Body.Actor);
-			const FName Bone(*FString::Printf(TEXT("Part%02d"), Item.ParentPart));
-			if (Root && Rig && Rig->DoesSocketExist(Bone))
-			{
-				Root->SetMobility(EComponentMobility::Movable);
-				Held->AttachToComponent(Rig, FAttachmentTransformRules::KeepRelativeTransform, Bone);
-				Held->SetActorRelativeTransform(
-					FTransform(Item.PartRelative.GetRotation(), Item.PartRelative.GetLocation(), FVector(Item.Scale)));
-			}
+			Attach(Item, *Held, Body);
 			if (UAcEffectsDomain* Effects = Subsystem.GetDomain<UAcEffectsDomain>())
 			{
 				if (UAcStaticParticleComponent* Program = Effects->AttachStaticParticleProgram(Held, Dress.SetupId, 0u, true))
@@ -558,8 +630,8 @@ bool UAcCharacterSceneFigure::Dress(UWorld& World, UAcBridgeSubsystem& Subsystem
 		}
 		if (const AStaticMeshActor* Static = Cast<AStaticMeshActor>(Held))
 		{
-			UAcItemReplacementComponent::Attach(*Static->GetStaticMeshComponent(), Dress.SetupId, Item.PlacementId, false,
-				true, true, Dress.WeenieClassId);
+			UAcItemReplacementComponent::Attach(*Static->GetStaticMeshComponent(), Dress.SetupId,
+				UAcObjectMirror::WieldPlacementVariant(Item.PlacementId, true).Get(0), false, true, true, Dress.WeenieClassId);
 		}
 		bWhole = bWhole && Body.HeldDressed[Index];
 	}
@@ -571,6 +643,20 @@ bool UAcCharacterSceneFigure::Dress(UWorld& World, UAcBridgeSubsystem& Subsystem
 		Body.bDrawable = !IsCompiling(Body) || Now - Body.DrawableSeconds > LongestBodyCompileSeconds;
 	}
 	return bWhole && Body.bDrawable;
+}
+
+void UAcCharacterSceneFigure::Attach(const FAcComposedHeldItem& Item, AActor& Held, const FAcCharacterSceneBody& Body)
+{
+	USceneComponent* Root = Held.GetRootComponent();
+	USkeletalMeshComponent* Rig = FindRig(Body.Actor);
+	const FName Bone(*FString::Printf(TEXT("Part%02d"), Item.ParentPart));
+	if (Root && Rig && Rig->DoesSocketExist(Bone))
+	{
+		Root->SetMobility(EComponentMobility::Movable);
+		Held.AttachToComponent(Rig, FAttachmentTransformRules::KeepRelativeTransform, Bone);
+		Held.SetActorRelativeTransform(
+			FTransform(Item.PartRelative.GetRotation(), Item.PartRelative.GetLocation(), FVector(Item.Scale)));
+	}
 }
 
 void UAcCharacterSceneFigure::AttachEffects(UAcBridgeSubsystem& Subsystem, FAcCharacterSceneBody& Body, uint32 SetupId)

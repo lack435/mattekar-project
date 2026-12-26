@@ -17,6 +17,10 @@ namespace AcUtil
 	 */
 	uint32 BoostWorldPipelines(const UWorld& World);
 
+	/** The same for a character scene, which also waits for what the first view has still to ask for, once its materials
+	 *  have loaded: the engine knows nothing of those. Portal space does not wait for them. */
+	uint32 BoostScenePipelines(const UWorld& World);
+
 	/** While FAcOtherPipelinesHold holds the rest back on the way into World, what World itself draws goes on compiling. */
 	void KeepWorldFromHold(const UWorld& World);
 

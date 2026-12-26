@@ -671,6 +671,7 @@ void UAcUiTabStrip::SetLabels(const TArray<FText>& InLabels)
 	// A new tab is on.
 	Disabled.SetNum(Labels.Num());
 	DisabledReasons.SetNum(Labels.Num());
+	Hidden.SetNum(Labels.Num());
 	TabTooltips.SetNum(Labels.Num());
 	SyncTabs();
 }
@@ -784,7 +785,24 @@ void UAcUiTabStrip::SetTabEnabled(int32 Index, bool bEnabled, const FText& Disab
 
 bool UAcUiTabStrip::IsTabEnabled(int32 Index) const
 {
-	return Labels.IsValidIndex(Index) && !(Disabled.IsValidIndex(Index) && Disabled[Index]);
+	return IsTabShown(Index) && !(Disabled.IsValidIndex(Index) && Disabled[Index]);
+}
+
+void UAcUiTabStrip::SetTabShown(int32 Index, bool bShown)
+{
+	if (!Labels.IsValidIndex(Index) || IsTabShown(Index) == bShown)
+	{
+		return;
+	}
+	Hidden.SetNum(Labels.Num());
+	Hidden[Index] = !bShown;
+	bRowRestylePending = true;
+	SyncTabs();
+}
+
+bool UAcUiTabStrip::IsTabShown(int32 Index) const
+{
+	return Labels.IsValidIndex(Index) && !(Hidden.IsValidIndex(Index) && Hidden[Index]);
 }
 
 void UAcUiTabStrip::SetTabTooltip(int32 Index, const FText& Tooltip)
@@ -1044,7 +1062,12 @@ void UAcUiTabStrip::SyncTabs()
 		bSyncPending = true;
 		return;
 	}
-	bool bRowChanged = bRowRestylePending || MyTabRow->NumTabs() != TabButtons.Num();
+	int32 ShownTabs = 0;
+	for (int32 Index = 0; Index < TabButtons.Num(); ++Index)
+	{
+		ShownTabs += IsTabShown(Index) ? 1 : 0;
+	}
+	bool bRowChanged = bRowRestylePending || MyTabRow->NumTabs() != ShownTabs;
 	bRowRestylePending = false;
 	// Tabs past the new count leave: renamed out of the way first, so a later tab of the same
 	// index is a new object rather than one rebuilt in place over the old (NewObject reuses a
@@ -1133,9 +1156,12 @@ void UAcUiTabStrip::RebuildTabRow()
 	{
 		MyTabRow->SetSpacing(TabSpacing, TabCompactSpacing, 2.0f * (TabPaddingX - TabCompactPaddingX));
 	}
-	for (UAcUiKitButton* Button : TabButtons)
+	for (int32 Index = 0; Index < TabButtons.Num(); ++Index)
 	{
-		MyTabRow->AddTab(Button->TakeWidget());
+		if (IsTabShown(Index))
+		{
+			MyTabRow->AddTab(TabButtons[Index]->TakeWidget());
+		}
 	}
 }
 

@@ -152,7 +152,7 @@ void UAcTargetedUseDomain::OnBridgeLost()
 	LastConfirmationGeneration = 0u;
 }
 
-bool UAcTargetedUseDomain::Begin(int64 InSourceIid)
+bool UAcTargetedUseDomain::Begin(int64 InSourceIid, EAcTargetMode ItemMode)
 {
 	UAcUiInventoryModel* Model = Inventory != nullptr ? Inventory->GetModel() : nullptr;
 	FAcUiInventoryItem Source;
@@ -167,7 +167,7 @@ bool UAcTargetedUseDomain::Begin(int64 InSourceIid)
 	{
 		return false;
 	}
-	Mode = EAcTargetMode::UseTarget;
+	Mode = ItemMode;
 	SourceIid = InSourceIid;
 	TargetIid = 0;
 	ArmedPlayerIid = Model->GetPlayerIid();
@@ -178,8 +178,8 @@ bool UAcTargetedUseDomain::Begin(int64 InSourceIid)
 bool UAcTargetedUseDomain::BeginPick(EAcTargetMode PickMode)
 {
 	const UAcUiInventoryModel* Model = Inventory != nullptr ? Inventory->GetModel() : nullptr;
-	if (PickMode == EAcTargetMode::UseTarget || (State != EState::Idle && State != EState::Armed) || Model == nullptr ||
-		!Model->IsValid())
+	if (PickMode == EAcTargetMode::UseTarget || PickMode == EAcTargetMode::Give ||
+		(State != EState::Idle && State != EState::Armed) || Model == nullptr || !Model->IsValid())
 	{
 		return false;
 	}
@@ -212,7 +212,11 @@ void UAcTargetedUseDomain::Arm()
 	// Retail's own line, centre-screen: "Choose a target for the <item>." USE and EXAMINE print none.
 	if (Mode == EAcTargetMode::UseTarget)
 	{
-		Notify(FText::Format(LOCTEXT("ChooseTarget", "Choose a target for the {0}."), ItemName(SourceIid)), false);
+		Ask(FText::Format(LOCTEXT("ChooseTarget", "Choose a target for the {0}."), ItemName(SourceIid)), false);
+	}
+	else if (Mode == EAcTargetMode::Give)
+	{
+		Ask(FText::Format(LOCTEXT("ChooseRecipient", "Choose who to give the {0} to."), ItemName(SourceIid)), false);
 	}
 }
 
@@ -224,6 +228,14 @@ void UAcTargetedUseDomain::Disarm()
 	}
 	PressWatcher.Reset();
 	State = EState::Idle;
+	for (const FText& Line : Asked)
+	{
+		if (Inventory)
+		{
+			Inventory->WithdrawNotice(Line);
+		}
+	}
+	Asked.Reset();
 	RefreshEscapeRegistration();
 	bPressSinceArmed = false;
 	bPortraitPressSinceArmed = false;
@@ -258,7 +270,8 @@ bool UAcTargetedUseDomain::DismissForEscape()
 bool UAcTargetedUseDomain::Acquire(int64 InTargetIid)
 {
 	// The item itself is no target: its own trailing click after the double-click that armed it.
-	if (State != EState::Armed || InTargetIid <= 0 || InTargetIid > MAX_uint32 || InTargetIid == SourceIid)
+	if (State != EState::Armed || InTargetIid <= 0 || InTargetIid > MAX_uint32 || InTargetIid == SourceIid ||
+		(Mode == EAcTargetMode::Give && !IsGamepadTarget(static_cast<uint32>(InTargetIid))))
 	{
 		return false;
 	}
@@ -266,6 +279,18 @@ bool UAcTargetedUseDomain::Acquire(int64 InTargetIid)
 	TrailingIid = InTargetIid;
 	bTrailingWorld = false;
 	TrailingUntilSeconds = FPlatformTime::Seconds() + TrailingClickSeconds;
+	if (Mode == EAcTargetMode::Give)
+	{
+		const int64 GivenIid = SourceIid;
+		SourceIid = 0;
+		// The Inventory asks how many, and about a protected, worn or valuable item, as for any other gift.
+		if (UAcInventoryWidget* Widget = Inventory ? Inventory->GetInventoryWidget() : nullptr)
+		{
+			Inventory->SetInventoryVisible(true);
+			Widget->GiveItemTo(GivenIid, InTargetIid);
+		}
+		return true;
+	}
 	if (Mode != EAcTargetMode::UseTarget)
 	{
 		CompletePick(Mode, InTargetIid);
@@ -740,7 +765,7 @@ void UAcTargetedUseDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		// and a presentation whose input is UE's.
 		FAcUiInventoryItem Source;
 		if (!Ctx.bInWorld || Model == nullptr || !Model->IsValid() || Model->GetPlayerIid() != ArmedPlayerIid ||
-			(Mode == EAcTargetMode::UseTarget && !Model->FindItem(SourceIid, Source)) || !IsPresentationLive())
+			((Mode == EAcTargetMode::UseTarget || Mode == EAcTargetMode::Give) && !Model->FindItem(SourceIid, Source)) || !IsPresentationLive())
 		{
 			if (State == EState::Armed)
 			{
@@ -929,6 +954,12 @@ void UAcTargetedUseDomain::Notify(const FText& Text, bool bWarning)
 	{
 		Inventory->Notify(Text, bWarning ? EAcNotificationSeverity::Warning : EAcNotificationSeverity::Info);
 	}
+}
+
+void UAcTargetedUseDomain::Ask(const FText& Text, bool bWarning)
+{
+	Asked.Add(Text);
+	Notify(Text, bWarning);
 }
 
 FText UAcTargetedUseDomain::RefusalText(const FAcUiInventoryOperationResult& Result) const

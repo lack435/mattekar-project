@@ -1,3 +1,4 @@
+#include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -54,6 +55,8 @@ struct FAcChatRetailTestAccess
 	{
 		return Chat.IsTalkFocusEnabled(Row, Social);
 	}
+	/** As chosen while the room was open. */
+	static void KeepTalkFocus(UAcChatWidget& Chat, int32 Row) { Chat.TalkFocusChoice = Row; }
 	static bool ChooseTalkFocus(UAcChatWidget& Chat, int32 Row, UAcSocialModel& Social)
 	{
 		return Chat.ChooseTalkFocus(Row, &Social);
@@ -1141,6 +1144,20 @@ bool FAcChatTalkFocusTest::RunTest(const FString&)
 
 	UAcSocialDomain* SocialDomain = FAcUiModelTestAccess::MakeSocialDomain();
 	UAcSocialModel& Social = *SocialDomain->GetModel();
+	const UAcUiButton* Society = FindObject<UAcUiButton>(Chat->WidgetTree, TEXT("ChatTalkSociety"));
+	IConsoleVariable* Force = IConsoleManager::Get().FindConsoleVariable(TEXT("ac.Native.ForceClassicGdl"));
+	if (!TestNotNull(TEXT("The Society row"), Society) || !TestNotNull(TEXT("The forced profile"), Force))
+	{
+		return false;
+	}
+	FAcChatRetailTestAccess::KeepTalkFocus(*Chat, Society->GetPayload().Aux);
+	TestEqual(TEXT("Society is a route"), FAcChatRetailTestAccess::MakeSubmission(*Chat, TEXT("Test line")),
+		FString(TEXT("/society Test line")));
+	const bool bWasForced = Force->GetBool();
+	Force->Set(true, ECVF_SetByConsole);
+	TestEqual(TEXT("On a server without it, the same choice is ordinary speech"),
+		FAcChatRetailTestAccess::MakeSubmission(*Chat, TEXT("Test line")), FString(TEXT("Test line")));
+	Force->Set(bWasForced, ECVF_SetByConsole);
 	struct FAllegianceRoute
 	{
 		const TCHAR* Widget;

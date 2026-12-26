@@ -20,6 +20,14 @@ public:
 	void Update(UAcRegionalScenerySubsystem& Owner, const TSet<uint32>& Resident);
 
 private:
+	/** A page read and its fields unpacked, on a worker. */
+	struct FDecodedPage
+	{
+		TArray<uint8> Bytes;
+		TArray64<uint8> Bank;
+		TArray64<uint8> Floor;
+		TArray64<uint8> Flood;
+	};
 	struct FPage
 	{
 		FVector2f OffsetMetres = FVector2f::ZeroVector;
@@ -35,7 +43,7 @@ private:
 		int64 GetBytes() const { return GetFieldBytes() + int64(Count) * 17; }
 
 		TWeakObjectPtr<UAcRegionalSceneryData> Installed;
-		FAcRegionalPageFile::FPageRead Read;
+		UE::Tasks::TTask<FDecodedPage> Read;
 		bool bFailed = false;
 	};
 
@@ -43,5 +51,5 @@ private:
 	TMap<uint32, FPage> Pages;
 	TArray<FSoftObjectPath> KitPaths;
 	TSharedPtr<FStreamableHandle> KitLoad;
-	UAcRegionalSceneryData* Realize(UAcRegionalScenerySubsystem& Owner, uint32 Word, const FPage& Page, const TArray<uint8>& Bytes) const;
+	UAcRegionalSceneryData* Realize(UAcRegionalScenerySubsystem& Owner, uint32 Word, const FPage& Page, const FDecodedPage& Decoded) const;
 };

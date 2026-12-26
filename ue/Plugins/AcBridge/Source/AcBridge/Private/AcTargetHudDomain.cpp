@@ -1,5 +1,6 @@
 #include "AcTargetHudDomain.h"
 
+#include "AcBridgeInput.h"
 #include "AcBridgeSubsystem.h"
 #include "AcUiWindowManager.h"
 #include "AcTargetHud.h"
@@ -30,6 +31,9 @@ void UAcTargetHudDomain::Deinitialize()
 
 void UAcTargetHudDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 {
+	// Taken every frame, so that a press with nothing to show it on is over and not kept for a later session.
+	UAcBridgeInput* const Input = Subsystem ? Subsystem->GetInputSource() : nullptr;
+	const bool bInspects = Input && Input->ConsumeGamepadInspect();
 	if (CVarTargetHud.GetValueOnGameThread() == 0)
 	{
 		TeardownHud();
@@ -48,6 +52,10 @@ void UAcTargetHudDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		if (const UAcUiModel* UiModel = Subsystem->GetUiModel())
 		{
 			HudWidget->SetAccent(AcTargetHud::ResolveAccent(*UiModel, UiModel->GetSelection().SelectedIid));
+		}
+		if (bInspects && HudWidget->GetDisplayedIid() != 0)
+		{
+			HudWidget->ToggleDetails();
 		}
 	}
 }

@@ -1,6 +1,8 @@
 #pragma once
 
 #include "Components/MeshComponent.h"
+#include "Math/Box.h"
+#include "RHIFeatureLevel.h"
 #include "Templates/SharedPointer.h"
 #include "AcUploadedMeshComponent.generated.h"
 
@@ -8,6 +10,23 @@ struct FProcMeshSection;
 
 /** One section's buffers on the card. Its RAM copy is freed once they are uploaded. */
 struct FAcUploadedMeshSection;
+
+/**
+ * A section laid out for the card, which is nearly all the work of giving it to a component. Packed on any thread;
+ * a component then uploads it (SetSection), once.
+ */
+struct FAcPackedMeshSection
+{
+	/** An empty section packs to an empty one, which draws nothing. */
+	static FAcPackedMeshSection Pack(const FProcMeshSection& Source, ERHIFeatureLevel::Type FeatureLevel);
+	bool IsEmpty() const { return !Section.IsValid(); }
+
+private:
+	friend class UAcUploadedMeshComponent;
+	TSharedPtr<FAcUploadedMeshSection> Section;
+	FBox LocalBox{ForceInit};
+	bool bVisible = true;
+};
 
 /**
  * Draws sections as UProceduralMeshComponent does, but keeps no vertices in RAM. That component
@@ -27,6 +46,7 @@ public:
 
 	/** Replace a section. An empty one draws nothing. */
 	void SetSection(int32 Index, const FProcMeshSection& Section);
+	void SetSection(int32 Index, FAcPackedMeshSection&& Section);
 	void ClearSection(int32 Index);
 	void SetSectionVisible(int32 Index, bool bInVisible);
 

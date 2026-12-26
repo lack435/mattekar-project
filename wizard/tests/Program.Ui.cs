@@ -85,6 +85,57 @@ internal static partial class Program
         return retail;
     }
 
+    // #9771: a server's portal and cell DATs alone are accepted, and the player's normal folder supplies the rest;
+    // the server's own copy of either file stays.
+    private static Task TwoDatFolderIsCompleted() => OnUiThread(() =>
+    {
+        using TestDirectory root = new();
+        string retail = GameFolder(root.Path, "retail");
+        File.WriteAllText(Path.Combine(retail, "client_highres.dat"), "normal highres");
+        PlayerLayout.WriteUpdateSettings(root.Path, new("https://example.test/", "test", true,
+            null, null, null, true, [new("retail", "Retail", retail)]));
+        string Server(string name, params string[] files)
+        {
+            string folder = Directory.CreateDirectory(Path.Combine(root.Path, name)).FullName;
+            foreach (string file in files)
+            {
+                File.WriteAllText(Path.Combine(folder, file), "server");
+            }
+            return folder;
+        }
+        SynchronizationContext.SetSynchronizationContext(
+            new System.Windows.Threading.DispatcherSynchronizationContext());   // as the running app has
+        MainWindow window = new(new StartOptions { Root = root.Path });
+
+        string classic = Server("classic", "client_portal.dat", "client_cell_1.dat");
+        Equal(null, window.AddedFolderProblem(classic), "a two-file folder can be added");
+        string? copied = window.CopyCompanionDatsAsync(classic, CancellationToken.None).WaitOnDispatcher();
+        Contains("client_highres.dat and client_local_English.dat", copied!, "the player is told what was copied");
+        Equal("normal highres", File.ReadAllText(Path.Combine(classic, "client_highres.dat")), "from the normal folder");
+        Equal(4, Directory.GetFiles(classic).Length, "the folder is complete, with no partial file left");
+        Equal("server", File.ReadAllText(Path.Combine(classic, "client_portal.dat")), "its own files are untouched");
+
+        string partly = Server("partly", "client_portal.dat", "client_cell_1.dat", "client_highres.dat");
+        window.CopyCompanionDatsAsync(partly, CancellationToken.None).WaitOnDispatcher();
+        Equal("server", File.ReadAllText(Path.Combine(partly, "client_highres.dat")), "the server's own copy wins");
+        True(File.Exists(Path.Combine(partly, "client_local_English.dat")), "only the missing file is taken");
+
+        Contains("not an Asheron's Call folder", window.AddedFolderProblem(Server("other", "client_cell_1.dat"))!,
+            "a folder without its own portal DAT is still refused");
+        string[] missing = DatCompanions.Missing(Server("alone", "client_portal.dat", "client_cell_1.dat"));
+        Equal(null, DatCompanions.Source([null, Path.Combine(root.Path, "alone")], Path.Combine(root.Path, "alone"), missing),
+            "no other folder has them");
+    });
+
+    /// <summary>Runs a window's async work to its end on the UI thread that owns the window.</summary>
+    private static T WaitOnDispatcher<T>(this Task<T> work)
+    {
+        System.Windows.Threading.DispatcherFrame frame = new();
+        work.ContinueWith(_ => frame.Continue = false, TaskScheduler.Default);
+        System.Windows.Threading.Dispatcher.PushFrame(frame);
+        return work.GetAwaiter().GetResult();
+    }
+
     // #7784: a saved folder whose DAT files changed since its slot was prepared offers Prepare now; a current one
     // goes straight back to Play with nothing rebuilt.
     private static Task ChangedDatFolderOffersPrepareNow() => OnUiThread(() =>
@@ -337,6 +388,20 @@ internal static partial class Program
         MainWindow folders = new(new StartOptions { Root = installed });
         folders.ShowDatFolders(selected: "custom");
         yield return ("07d-game-data-folders", folders);
+        string[] taken = ["client_highres.dat", "client_local_English.dat"];
+        MainWindow completing = new(new StartOptions { Root = installed });
+        completing.Show(2);
+        completing.RunHeading.Text = "Preparing game data";
+        completing.RunIntro.Text = "Mattekar is preparing content from the DAT folder you chose. "
+            + DatCompanions.Copied(taken);
+        completing.PhaseText.Text = "Checking your game files";
+        yield return ("07e-game-data-folder-completed", completing);
+        MainWindow completed = new(new StartOptions { Root = installed });
+        completed.ShowDatFolders(MainWindow.ReadyNote(DatCompanions.Copied(taken)), "custom");
+        yield return ("07f-game-data-folder-ready", completed);
+        MainWindow noSource = new(new StartOptions { Root = installed });
+        noSource.ShowDatFolders(DatCompanions.NoSource(taken), "custom");
+        yield return ("07g-game-data-folder-no-source", noSource);
 
         yield return ("10-update-prompt", new UpdatePrompt("2026.09.27.1", "2026.10.02.1"));
         yield return ("10b-world-update-prompt", MainWindow.WorldComponentUpdatePrompt(WorldComponentSummary.Describe(

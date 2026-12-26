@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AcAuthoredPropPolicy.h"
+#include "AcPlacedSleep.h"
 #include "Components/ActorComponent.h"
 #include "Containers/ArrayView.h"
 #include "Util/AcPresentationAssetLoad.h"
@@ -21,7 +22,7 @@ namespace AcFire { struct FProfile; struct FPropFireLight; }
 
 /** Global, identity-selected presentation overlay. The source retains all collision. */
 UCLASS(Transient)
-class UAcAuthoredPropComponent : public UActorComponent
+class UAcAuthoredPropComponent : public UActorComponent, public FAcPlacedSleeper
 {
 	GENERATED_BODY()
 public:
@@ -89,12 +90,14 @@ public:
 	const UMeshComponent* GetSource() const { return Source; }
 	/** Adds this prop to OutCount (#9563). */
 	void CountPlaced(FAcPlacedContentCount& OutCount) const;
+	uint32 GetSleepSignature() const override;
 	void PostInitProperties() override;
 	void TickComponent(float Dt, ELevelTick Type, FActorComponentTickFunction* Tick) override;
 	void OnComponentDestroyed(bool bDestroyingHierarchy) override;
 	void ApplyWorldOffset(const FVector& InOffset, bool bWorldShift) override;
 
 private:
+	friend class FAcPlacedSleepPropTest;
 	friend class FAcStandingLanternTest;
 	friend class FAcDungeonTimberTest;
 	friend class FAcBareFixturesTest;
@@ -256,6 +259,14 @@ private:
 	bool LoadParts();
 	void Present(float DeltaSeconds, bool bArt, bool bEffects);
 	void ClearParts();
+	/** The last tick left nothing to finish (AcAuthoredPropSleep.cpp). */
+	bool IsSettled() const;
+	/** Settled, and nothing here animates or follows a light. */
+	bool IsIdle() const;
+	/** Ends a tick: an idle prop sleeps, and a settled wall lantern then only follows its light. */
+	void Settle();
+	/** Does the whole tick of a settled wall lantern (75 in Holtburg, every frame); false asks for a full one. */
+	bool FollowLampAlone();
 	void Restore();
 	void SettleOnTable();
 	void UpdateHeat(bool bEnabled);
@@ -287,7 +298,9 @@ private:
 	/** The owner's retail emitters draw nothing while bReplaced (UAcParticleComponent::SetPresentationReplaced), nor a
 	 *  server object's native rows (AcRetailFlame); their programs keep simulating. */
 	void ReplaceRetailFlames(bool bReplaced);
-	void UpdateLamp();
+	/** bOnlyGlow: nothing wrote the parts since the last call, so an unchanged glow needs no write. */
+	void UpdateLamp(bool bOnlyGlow = false);
+	float LastLampGlow = 0.f;
 	/** The glow a retail street lamp drew round its lantern as a sprite, while its light burns. */
 	void UpdateLampHaze(bool bEnabled);
 	void UpdateShoLantern();

@@ -11,6 +11,7 @@
 #include "AcMessageShadowDomain.h"
 #include "AcNativePlayerState.h"
 #include "AcPlayerOptionCatalog.h"
+#include "AcServerFeatures.h"
 #include "AcBridgeLog.h"
 #include "AcSettingsModel.h"
 #include "AcUiModel.h"
@@ -245,9 +246,11 @@ void UAcSettingsDomain::PublishGameplaySnapshot(bool bSnapshotChanged)
 			DefaultBits = AcCore::DefaultPlayerOptionBits;
 		}
 	}
-	ValueBits &= SnapshotSupportedBits;
-	DefaultBits &= SnapshotSupportedBits;
-	if (!bSnapshotChanged && ValueBits == PublishedValueBits && DefaultBits == PublishedDefaultBits)
+	// An option of a feature this server lacks is not offered.
+	const uint64 SupportedBits = SnapshotSupportedBits & ~AcServerFeatures::GetUnsupportedPlayerOptions(Subsystem);
+	ValueBits &= SupportedBits;
+	DefaultBits &= SupportedBits;
+	if (!bSnapshotChanged && SupportedBits == PublishedSupportedBits && ValueBits == PublishedValueBits && DefaultBits == PublishedDefaultBits)
 	{
 		return;
 	}
@@ -255,8 +258,9 @@ void UAcSettingsDomain::PublishGameplaySnapshot(bool bSnapshotChanged)
 	{
 		Model->SetGameplaySnapshot(
 			SnapshotBridgeEpoch, SnapshotPlayerEpoch, SnapshotPlayerIid,
-			SnapshotGeneration, SnapshotSupportedBits, ValueBits, DefaultBits);
+			SnapshotGeneration, SupportedBits, ValueBits, DefaultBits);
 		PublishedValueBits = ValueBits;
+		PublishedSupportedBits = SupportedBits;
 		PublishedDefaultBits = DefaultBits;
 	}
 }

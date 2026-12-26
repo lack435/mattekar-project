@@ -10,6 +10,7 @@
 #include "AcNativeHousingState.h"
 #include "AcNativeLocalCommands.h"
 #include "AcNativeSocialState.h"
+#include "AcCore/AcClientRuleProfile.h"
 #include "AcCore/AcDatChatPoses.h"
 #include "AcCore/AcInventoryGameplay.h"
 #include "AcCore/AcPhysicsMessages.h"
@@ -143,6 +144,8 @@ struct FAcNativeInventoryCommand
 	// The instance of an item whose use the player already confirmed (an altar, or a volatile rare).
 	TOptional<uint16> ConfirmedUseInstance;
 	TOptional<uint32> ToolbarSelectionRevision;
+	/** The gamepad's use button (#9506). */
+	bool bFocusUse = false;
 };
 
 enum class EAcNativeClientQuestionAction : uint8
@@ -178,6 +181,12 @@ struct FAcNativeFocusCommand
 {
 	EAcNativeFocusAction Action = EAcNativeFocusAction::Use;
 	uint32 AimSourceId = 0;
+	/** The selected spell helps others: players are targets too (FindStanceTarget). */
+	bool bHelpsOthers = false;
+	/** AimSourceId is to be given to the target, not used on it. */
+	bool bToGive = false;
+	/** Objects near the player with a wall between (AcGamepadLoot::FindBehindWalls). */
+	TArray<uint32> BehindWall;
 };
 
 struct FAcNativeAnimationEmoteCommand
@@ -203,6 +212,10 @@ using FAcNativeGameplayCommand = std::variant<FAcNativeChatCommand, FAcNativeInv
 TOptional<EAcNativeClientQuestionAction> AcParseNativeClientQuestion(const FString& Command);
 EAcNativeGameplayResult AcParseNativeChatCommand(const FString& Command, FAcNativeChatCommand& Out);
 bool AcParseNativeSocialCommand(const FString& Command, FAcNativeSocialCommand& Out);
+/** The feature a typed line needs of the server (AcCore::EServerFeature), or None. */
+AcCore::EServerFeature AcFindNativeCommandFeature(const FString& Command);
+/** What the chat window says for a command whose feature the server does not have. */
+FString AcNativeMissingFeatureNotice(AcCore::EServerFeature Feature);
 bool AcParseNativeSquelchCommand(const FString& Verb, const FString& Arguments, FAcNativeSquelchCommand& Out);
 /**
  * #8433: a by-name tell that names the selected object, when that object is not a player, goes to its IID (TalkDirect),
@@ -217,8 +230,15 @@ std::vector<uint8_t> AcEncodeNativeChatCommand(uint32 Sequence, const FAcNativeC
 bool AcDecodeNativeGameplayText(const uint8* Data, size_t Size, FAcNativeGameplayText& Out);
 bool AcProjectNativeTradeCloseNotice(const AcCore::FInboundMessage& Message, uint32 PlayerId,
 	FAcNativeGameplayText& Out);
-const AcCore::FDatChatPose* AcTakeNativeChatPose(const AcCore::FDatChatPoseTable& Table, FString& InOutText,
-	std::string_view& OutMotionName);
+
+struct FAcNativeChatPose
+{
+	const AcCore::FDatChatPose* Pose = nullptr; // In the table searched.
+	std::string_view MotionName; // In the table searched.
+};
+
+/** Takes the poses marked *pose* or <pose> out of the text, in the order they play. */
+TArray<FAcNativeChatPose> AcTakeNativeChatPoses(const AcCore::FDatChatPoseTable& Table, FString& InOutText);
 
 /**
  * #8754: chat text the server takes as an admin/developer command that acts on its last-appraised object

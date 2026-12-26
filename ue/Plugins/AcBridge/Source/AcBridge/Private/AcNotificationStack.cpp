@@ -36,6 +36,14 @@ void FAcNotificationStack::ClearWorldLines()
 	Lines.RemoveAll([](const FAcNotificationLine& Line) { return !Line.bShowOutsideWorld; });
 }
 
+void FAcNotificationStack::Withdraw(const FText& Text)
+{
+	Lines.RemoveAll([&Text](const FAcNotificationLine& Line)
+	{
+		return Line.Source == EAcNotificationSource::Mattekar && Line.Text.ToString().Equals(Text.ToString(), ESearchCase::CaseSensitive);
+	});
+}
+
 float FAcNotificationStack::Opacity(const FAcNotificationLine& Line)
 {
 	if (Line.AgeSeconds <= HoldSeconds)

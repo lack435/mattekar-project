@@ -178,10 +178,11 @@ EAcNativeGameplayResult UAcLobbyDomain::RequestNativeSelectionKey(uint32 RetailA
 		? Native->Session->RequestSelectionKey(RetailAction) : EAcNativeGameplayResult::Unavailable;
 }
 
-EAcNativeGameplayResult UAcLobbyDomain::RequestNativeFocusAction(EAcNativeFocusAction Action, uint32 AimSourceId)
+EAcNativeGameplayResult UAcLobbyDomain::RequestNativeFocusAction(EAcNativeFocusAction Action, uint32 AimSourceId,
+	bool bHelpsOthers, bool bToGive, TArray<uint32> BehindWall)
 {
 	return Native && Native->Session && Phase == EAcLobbyPhase::NativeInWorld
-		? Native->Session->RequestFocusAction(Action, AimSourceId) : EAcNativeGameplayResult::Unavailable;
+		? Native->Session->RequestFocusAction(Action, AimSourceId, bHelpsOthers, bToGive, MoveTemp(BehindWall)) : EAcNativeGameplayResult::Unavailable;
 }
 
 EAcNativeGameplayResult UAcLobbyDomain::RequestNativeAnimationEmote(uint32 Command)
@@ -307,6 +308,21 @@ bool UAcLobbyDomain::IsNativeAimTarget(uint32 SourceId, uint32 TargetId) const
 {
 	return Native && Native->Session && Phase == EAcLobbyPhase::NativeInWorld &&
 		Native->Session->IsAimTarget(SourceId, TargetId);
+}
+
+bool UAcLobbyDomain::IsNativeGiveTarget(uint32 TargetId) const
+{
+	return Native && Native->Session && Phase == EAcLobbyPhase::NativeInWorld && Native->Session->IsGiveTarget(TargetId);
+}
+
+uint32 UAcLobbyDomain::GetNativePlayerObjectId() const
+{
+	return Native && Native->Session && Phase == EAcLobbyPhase::NativeInWorld ? Native->Session->GetPlayerObjectId() : 0u;
+}
+
+bool UAcLobbyDomain::IsNativePlaced(uint32 ObjectId) const
+{
+	return Native && Native->Session && Phase == EAcLobbyPhase::NativeInWorld && Native->Session->IsPlaced(ObjectId);
 }
 
 EAcNativeGameplayResult UAcLobbyDomain::AnswerNativeConfirmation(const FAcNativeConfirmationAnswer& Answer, uint32 Epoch)

@@ -1220,6 +1220,11 @@ bool FAcTargetHudDetailsToggleTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("the arrow folds them again"), Shown());
 	TestEqual(TEXT("folded again, the arrow points down"), Arrow(), FString(TEXT("down")));
 
+	Hud->ToggleDetails();
+	TestTrue(TEXT("a gamepad's Inspect opens them"), Shown());
+	Hud->ToggleDetails();
+	TestFalse(TEXT("and folds them"), Shown());
+
 	FAcTargetHudWidgetTestAccess::ClickExamine(*Hud);
 	TestTrue(TEXT("Examine opens them too"), Shown());
 	TestEqual(TEXT("and the arrow follows"), Arrow(), FString(TEXT("up")));

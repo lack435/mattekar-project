@@ -333,6 +333,7 @@ void UAcWaterDomain::BuildWaterBlock(const FAcWaterArtifactGroup& Artifacts,
 		AcWaterBuild::BuildTiledSurface(Terrain.View(), Completion.Plan, Completion.PayloadBytes, HoverVertices, Binding,
 			Completion.bSeaMesh, Completion.Planes.SurfProximity, Completion.Surface, Completion.SurfaceError);
 	}
+	AcWaterBuild::PackSurface(Completion.Surface);
 }
 
 void UAcWaterDomain::DispatchLandblock(uint32 Landblock)
@@ -706,19 +707,19 @@ bool UAcWaterDomain::PrepareDedicatedSurface(
 			return false;
 		}
 		ConfigureSurfaceMid(Mid, Built.bRuntimeSea);
-		UAcUploadedMeshComponent& Mesh = AcWaterDomainInternal::AddWaterMesh(*Actor, *Root, *Mid, Built.Near);
+		UAcUploadedMeshComponent& Mesh = AcWaterDomainInternal::AddWaterMesh(*Actor, *Root, *Mid, MoveTemp(Built.PackedNear));
 		++ComponentCount;
 		if (bSeaMesh)
 		{
 			Mesh.SetBoundsScale(1.08f);
-			AcSeaSurfaceMesh::AddSpray(Mesh, *Mid, Built.Spray);
+			AcSeaSurfaceMesh::AddSpray(Mesh, *Mid, MoveTemp(Built.PackedSpray));
 		}
 		if (FarMid)
 		{
 			ConfigureSurfaceMid(FarMid, Built.bRuntimeSea);
 			Staged.NearComponents.Add(&Mesh);
 			Staged.FarComponents.Add(
-				&AcWaterDomainInternal::AddWaterMesh(*Actor, *Root, *FarMid, Built.Far));
+				&AcWaterDomainInternal::AddWaterMesh(*Actor, *Root, *FarMid, MoveTemp(Built.PackedFar)));
 			++ComponentCount;
 		}
 	}

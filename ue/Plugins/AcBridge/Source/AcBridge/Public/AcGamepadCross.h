@@ -19,15 +19,8 @@ enum class EAcGamepadCrossSet : uint8
 	Both,
 };
 
-/** Where one slot of a set leads: a spell of the open spell tab or an item shortcut, by index; none past the last. */
-struct FAcGamepadCrossPlace
-{
-	bool bSpell = false;
-	int32 Index = INDEX_NONE;
-};
-
 /**
- * #9506: the shortcuts and spells under a held trigger. While one is held the D-pad and the face buttons press that set's
+ * #9506: the item shortcuts under a held trigger. While one is held the D-pad and the face buttons press that set's
  * eight slots, and a press it takes goes nowhere else: not its first event, a repeat or its release, even when the
  * trigger is let go first. Letting a trigger go does nothing.
  */
@@ -35,30 +28,26 @@ class ACBRIDGE_API FAcGamepadCrosses final
 {
 public:
 	static constexpr int32 SlotCount = 8;
-	/** The shoulder buttons, which step the spell tab while a set shows spells. */
-	static constexpr int32 PreviousTab = SlotCount;
-	static constexpr int32 NextTab = SlotCount + 1;
 	/** The answer no to what is asked (Ask). */
-	static constexpr int32 Cancel = SlotCount + 2;
+	static constexpr int32 Cancel = SlotCount;
 
 	struct FPress
 	{
 		EAcGamepadCrossSet Set = EAcGamepadCrossSet::None;
-		/** A slot, PreviousTab, NextTab or Cancel. */
+		/** A slot, or Cancel. */
 		int32 Button = INDEX_NONE;
 	};
 
 	/** Slots 0-3 are the D-pad and 4-7 the face buttons, each clockwise from its left. */
 	static FKey ButtonKey(int32 Button);
 	/**
-	 * The one table of what the sets hold. In the magic stance the right trigger has the open tab's first eight spells
-	 * and both triggers its next eight; else they go on through the item shortcuts, whose first eight the left has.
+	 * The item shortcut on a slot, in every stance: the left trigger has the first eight, the right the next eight and both
+	 * the rest. None past the last.
 	 */
-	static FAcGamepadCrossPlace PlaceOf(EAcGamepadCrossSet Set, int32 Slot, bool bMagicStance);
+	static int32 ShortcutOf(EAcGamepadCrossSet Set, int32 Slot);
 
 	void HoldTrigger(EAcGamepadCrossTrigger Trigger, const FKey& Key);
 	EAcGamepadCrossSet GetSet() const;
-	void SetMagicStance(bool bInMagicStance) { bMagicStance = bInMagicStance; }
 	/** True when a set takes the press, or a repeat of one it took. */
 	bool Press(const FKey& Key, bool bRepeat);
 	/** True when the press was a set's, so its release is too. Lets a trigger go as well. */
@@ -68,8 +57,8 @@ public:
 	/** The presses since the last call, in order. */
 	TArray<FPress> TakePresses();
 	/**
-	 * Until StopAsking every button is an answer and none of it reaches the game or a window: a slot under the right
-	 * trigger or both, which hold spells in any stance now, a shoulder button, or the cancel button with no trigger held.
+	 * Until StopAsking every button is an answer and none of it reaches the game or a window: a slot under a trigger, or
+	 * the cancel button with none held.
 	 */
 	void Ask();
 	void StopAsking();
@@ -95,7 +84,6 @@ private:
 	/** Buttons a set took and that are still down. */
 	TSet<FKey> Taken;
 	TArray<FPress> Presses;
-	bool bMagicStance = false;
 	bool bAsking = false;
 	bool bAnswered = false;
 };

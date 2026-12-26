@@ -160,14 +160,17 @@ bool FAcNativeAppearance::ComposeCharacterLook(const FAcNativeCharacterLook& Loo
 	{
 		const auto Holding = Setup.HoldingLocations.find(Item.LocationId);
 		FAcNativeHeldAppearance Held;
+		AcCore::FDatSetup Model;
 		if (Holding == Setup.HoldingLocations.end() || !Portal->ReadBytes(Item.Object.SetupId, Bytes) ||
+			!AcCore::DecodeDatSetup(Bytes.data(), Bytes.size(), Model) ||
 			!ComposeObject(MakeObject(Item.Object), DatDirectory, Held.Appearance))
 		{
 			continue;
 		}
 		Held.Scale = Item.Object.Scale;
 		Held.LocationId = Item.LocationId;
-		Held.PlacementId = Item.PlacementId;
+		// A model without a frame for its place is held by its first, as in the world (AcRemoteAttachments).
+		Held.PlacementId = Model.Placements.count(Item.PlacementId) ? Item.PlacementId : 0;
 		Held.ParentPart = Holding->second.PartId;
 		Held.PartRelative = Holding->second.Frame;
 		Out.Held.Add(MoveTemp(Held));

@@ -1,5 +1,6 @@
 #include "AcNativeGameplay.h"
 #include "AcNativeChatRooms.h"
+#include "AcNativeWireText.h"
 
 #include "AcCore/AcCommunicationEvents.h"
 #include "AcCore/AcHousingActions.h"
@@ -293,8 +294,7 @@ static bool ParseHouseChatCommand(FStringView Verb, FStringView Arguments, FAcNa
 	if (bStorage || Subcommand.Equals(TEXT("guest"), ESearchCase::IgnoreCase))
 	{
 		Words.RemoveAt(0);
-		const FTCHARToUTF8 AccessArguments(*FString::Join(Words, TEXT(" ")));
-		const std::string_view Command(AccessArguments.Get(), static_cast<size_t>(AccessArguments.Length()));
+		const std::string Command = AcEncodeNativeWireText(FString::Join(Words, TEXT(" ")));
 		Out.House = bStorage ? AcCore::ParseHouseStorageCommand(Command) : AcCore::ParseHouseGuestCommand(Command);
 		return true;
 	}
@@ -345,8 +345,7 @@ static bool ParseHouseChatCommand(FStringView Verb, FStringView Arguments, FAcNa
 		else
 		{
 			Out.House->Type = AcCore::EHousingActionType::BootGuest;
-			const FTCHARToUTF8 EncodedName(*Name);
-			Out.House->Name.assign(EncodedName.Get(), static_cast<size_t>(EncodedName.Length()));
+			Out.House->Name = AcEncodeNativeWireText(Name);
 		}
 		return true;
 	}
@@ -561,13 +560,9 @@ EAcNativeGameplayResult AcParseNativeChatCommand(const FString& Command, FAcNati
 	{
 		return EAcNativeGameplayResult::InvalidText;
 	}
-	// Printable ASCII has the same byte representation in the retail narrow text field.
-	for (const TCHAR Character : Line)
+	if (!AcIsNativeTypedText(Line))
 	{
-		if (Character < 0x20 || Character > 0x7E)
-		{
-			return EAcNativeGameplayResult::InvalidText;
-		}
+		return EAcNativeGameplayResult::InvalidText;
 	}
 	if (Line[0] == TEXT(':') || Line[0] == TEXT(';'))
 	{
@@ -654,8 +649,7 @@ EAcNativeGameplayResult AcParseNativeChatCommand(const FString& Command, FAcNati
 	if (Verb.Equals(TEXT("afk"), ESearchCase::IgnoreCase))
 	{
 		// #5779: retail's @afk (on, off, msg) through the AFK GameActions.
-		const FTCHARToUTF8 Arguments(*Line.Mid(ArgumentStart));
-		Out.Afk = AcCore::ParseAfkCommand({Arguments.Get(), static_cast<size_t>(Arguments.Length())});
+		Out.Afk = AcCore::ParseAfkCommand(AcEncodeNativeWireText(Line.Mid(ArgumentStart)));
 		return EAcNativeGameplayResult::Queued;
 	}
 	if (IsTextEmoteVerb(Verb))
@@ -666,6 +660,14 @@ EAcNativeGameplayResult AcParseNativeChatCommand(const FString& Command, FAcNati
 	Out.Recall = FindTravelRecallVerb(Verb);
 	if (Out.Recall.IsSet())
 	{
+		if (!JoinCommandWords(Line.Mid(ArgumentStart)).IsEmpty())
+		{
+			// Retail (0x570A40, 0x570AB0) sends no recall with words after the command.
+			Out.Local = AcNativeLocalNotice(FString::Printf(
+				TEXT("Please see @help %s for more information on how to use this command."),
+				*Out.Recall == AcCore::ETravelRecall::Lifestone ? TEXT("lifestone") : TEXT("marketplace")), 0x1A);
+			Out.Recall.Reset();
+		}
 		return EAcNativeGameplayResult::Queued;
 	}
 	Out.GroupChannel = FindGroupChannel(Verb);
@@ -686,7 +688,7 @@ EAcNativeGameplayResult AcParseNativeChatCommand(const FString& Command, FAcNati
 	if (Out.Room != EAcNativeChatRoom::None ||
 		Verb.Equals(TEXT("say"), ESearchCase::IgnoreCase) || Verb.Equals(TEXT("s"), ESearchCase::IgnoreCase))
 	{
-		Out.Text = Line.Mid(ArgumentStart).TrimStartAndEnd();
+		Out.Text = JoinCommandWords(Line.Mid(ArgumentStart));
 		if (Out.Text.IsEmpty())
 		{
 			Out.Usage = Out.Room == EAcNativeChatRoom::None ? EAcNativeChatUsage::EmptySpeech : EAcNativeChatUsage::EmptyRoomSpeech;
@@ -769,28 +771,49 @@ EAcNativeGameplayResult AcParseNativeChatCommand(const FString& Command, FAcNati
 	return Out.Text.IsEmpty() ? EAcNativeGameplayResult::InvalidText : EAcNativeGameplayResult::Queued;
 }
 
-const AcCore::FDatChatPose* AcTakeNativeChatPose(const AcCore::FDatChatPoseTable& Table, FString& InOutText,
-	std::string_view& OutMotionName)
+/**
+ * Retail's search for one marked pose (0x581E50): the first Open at or after Start and the next Close. A known pose is
+ * taken out of the text. Returns where the next search starts: the text's end when there is no Open.
+ */
+static int32 TakeMarkedPose(const AcCore::FDatChatPoseTable& Table, FString& InOutText, int32 Start, TCHAR Open,
+	TCHAR Close, TArray<FAcNativeChatPose>& OutPoses)
 {
-	OutMotionName = {};
-	int32 Start = 0;
-	if (!InOutText.FindChar(TEXT('*'), Start))
+	const int32 OpenIndex = Start + FStringView(InOutText).RightChop(Start).Find(FStringView(&Open, 1));
+	if (OpenIndex < Start)
 	{
-		return nullptr;
+		return InOutText.Len();
 	}
-	const int32 End = InOutText.Find(TEXT("*"), ESearchCase::CaseSensitive, ESearchDir::FromStart, Start + 1);
-	if (End <= Start + 1)
+	const int32 NameStart = OpenIndex + 1;
+	const int32 NameLength = FStringView(InOutText).RightChop(NameStart).Find(FStringView(&Close, 1));
+	if (NameLength <= 0)
 	{
-		return nullptr;
+		return NameStart;
 	}
-	const FTCHARToUTF8 Alias(*InOutText + Start + 1, End - Start - 1);
-	const AcCore::FDatChatPose* Pose = Table.Find({Alias.Get(), static_cast<size_t>(Alias.Length())}, OutMotionName);
-	if (Pose)
+	FAcNativeChatPose Found;
+	Found.Pose = Table.Find(AcEncodeNativeWireText(FStringView(*InOutText + NameStart, NameLength)), Found.MotionName);
+	if (!Found.Pose)
 	{
-		InOutText.RemoveAt(Start, End - Start + 1, EAllowShrinking::No);
+		return NameStart;
+	}
+	OutPoses.Add(Found);
+	InOutText.RemoveAt(OpenIndex, NameLength + 2, EAllowShrinking::No);
+	return OpenIndex;
+}
+
+TArray<FAcNativeChatPose> AcTakeNativeChatPoses(const AcCore::FDatChatPoseTable& Table, FString& InOutText)
+{
+	TArray<FAcNativeChatPose> Poses;
+	// Retail (0x581F70) looks for one *pose* and one <pose> from the same place, then again after that <pose>.
+	for (int32 Start = 0; Start < InOutText.Len();)
+	{
+		TakeMarkedPose(Table, InOutText, Start, TEXT('*'), TEXT('*'), Poses);
+		Start = TakeMarkedPose(Table, InOutText, FMath::Min(Start, InOutText.Len()), TEXT('<'), TEXT('>'), Poses);
+	}
+	if (!Poses.IsEmpty())
+	{
 		InOutText.TrimStartAndEndInline();
 	}
-	return Pose;
+	return Poses;
 }
 
 void AcResolveNativeSelectedTell(FAcNativeChatCommand& InOutCommand, uint32 SelectedId, uint32 PlayerId,
@@ -827,8 +850,7 @@ std::vector<uint8_t> AcEncodeNativeChatCommand(uint32 Sequence, const FAcNativeC
 		{
 			return {};
 		}
-		const FTCHARToUTF8 Name(*Permission.PlayerName);
-		return AcCore::EncodeCorpsePermissionAction(Sequence, *Action, {Name.Get(), static_cast<size_t>(Name.Length())});
+		return AcCore::EncodeCorpsePermissionAction(Sequence, *Action, AcEncodeNativeWireText(Permission.PlayerName));
 	}
 	switch (Command.ChannelDirectory)
 	{
@@ -874,33 +896,28 @@ std::vector<uint8_t> AcEncodeNativeChatCommand(uint32 Sequence, const FAcNativeC
 	{
 		return {};
 	}
-	const FTCHARToUTF8 Text(*Command.Text);
+	const std::string Text = AcEncodeNativeWireText(Command.Text);
 	if (Command.Emote == EAcNativeEmote::Text)
 	{
-		return Command.Text.IsEmpty() ? std::vector<uint8_t>{} : AcCore::EncodeEmote(Sequence,
-			{Text.Get(), static_cast<size_t>(Text.Length())});
+		return Text.empty() ? std::vector<uint8_t>{} : AcCore::EncodeEmote(Sequence, Text);
 	}
 	if (Command.Emote == EAcNativeEmote::Soul)
 	{
-		return Command.Text.IsEmpty() ? std::vector<uint8_t>{} : AcCore::EncodeSoulEmote(Sequence,
-			{Text.Get(), static_cast<size_t>(Text.Length())});
+		return Text.empty() ? std::vector<uint8_t>{} : AcCore::EncodeSoulEmote(Sequence, Text);
 	}
 	if (Command.GroupChannel != EAcNativeGroupChatChannel::None)
 	{
-		return AcCore::EncodeChannelBroadcast(Sequence, static_cast<uint32>(Command.GroupChannel),
-			{Text.Get(), static_cast<size_t>(Text.Length())});
+		return AcCore::EncodeChannelBroadcast(Sequence, static_cast<uint32>(Command.GroupChannel), Text);
 	}
 	if (Command.RecipientId)
 	{
-		return AcCore::EncodeTalkDirect(Sequence, {Text.Get(), static_cast<size_t>(Text.Length())}, Command.RecipientId);
+		return AcCore::EncodeTalkDirect(Sequence, Text, Command.RecipientId);
 	}
 	if (Command.Recipient.IsEmpty())
 	{
-		return AcCore::EncodeTalk(Sequence, {Text.Get(), static_cast<size_t>(Text.Length())});
+		return AcCore::EncodeTalk(Sequence, Text);
 	}
-	const FTCHARToUTF8 Recipient(*Command.Recipient);
-	return AcCore::EncodeTalkDirectByName(Sequence, {Text.Get(), static_cast<size_t>(Text.Length())},
-		{Recipient.Get(), static_cast<size_t>(Recipient.Length())});
+	return AcCore::EncodeTalkDirectByName(Sequence, Text, AcEncodeNativeWireText(Command.Recipient));
 }
 
 bool FAcNativeGameplayQueue::HasCombatToggle() const

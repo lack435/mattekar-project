@@ -1,5 +1,6 @@
 #include "AcRetailCharacterText.h"
 
+#include "AcBookCodePage.h"
 #include "AcCore/AcPlayerDescription.h"
 #include "AcCore/AcUiStrings.h"
 #include "AcOriginalViewUiAppearance.h"
@@ -100,7 +101,7 @@ namespace AcRetailCharacter
 			const auto& Strings = Qualities->Properties.Strings.Entries;
 			if (const auto PlayerName = Strings.find(1); PlayerName != Strings.end())
 			{
-				Name = UTF8_TO_TCHAR(PlayerName->second.Text.c_str());
+				Name = AcBookCodePage::Decode(PlayerName->second.Text);
 			}
 			const FString Rank = Appearance.FindRetailRankTitle(Number(30), Number(188), Number(113));
 			if (!Rank.IsEmpty() && !Name.IsEmpty())
@@ -114,7 +115,7 @@ namespace AcRetailCharacter
 				{
 					Origin += TEXT(" ");
 				}
-				Origin += UTF8_TO_TCHAR(Template->second.Text.c_str());
+				Origin += AcBookCodePage::Decode(Template->second.Text);
 			}
 			const uint32 PkStatus = Number(134);
 			const char* PkLabel = PkStatus == 4 ? "ID_StatManagement_Header_PKStatus_PK"
@@ -509,8 +510,9 @@ namespace AcRetailCharacter
 	}
 
 	TArray<FString> BuildInformation(const AcCore::FPlayerDescriptionQualities& Qualities,
-		const IAcOriginalViewUiAppearance& Appearance, int32 Weight, int32 Capacity)
+		const IAcOriginalViewUiAppearance& Appearance, int32 Weight, int32 Capacity, const AcCore::FClientRuleProfile& Rules)
 	{
+		using AcCore::EServerFeature;
 		const FAcCharacterInformation Info = ReadInformation(Qualities, Weight, Capacity);
 		using AcCore::HashUiStringToken;
 		const auto Localized = [&](const char* Row, const TMap<uint32, FString>& Values = {})
@@ -522,7 +524,7 @@ namespace AcRetailCharacter
 		{
 			Document += Localized("ID_CharacterInfo_Birth", {{HashUiStringToken("DATE"), *Info.BirthDate}});
 		}
-		if (Info.TimePlayed.IsSet())
+		if (Info.TimePlayed.IsSet() && Rules.Supports(EServerFeature::CharacterTimes))
 		{
 			Document += Localized("ID_CharacterInfo_Played", {{HashUiStringToken("DURATION"), *Info.TimePlayed}});
 		}
@@ -551,13 +553,19 @@ namespace AcRetailCharacter
 		};
 		Document += Localized("ID_CharacterInfo_Innates", Innate);
 		Document += TEXT("\n");
-		Document += Localized("ID_CharacterInfo_Chess", {{HashUiStringToken("CHESS"), FText::AsNumber(Info.ChessRating).ToString()}});
+		if (Rules.Supports(EServerFeature::Chess))
+		{
+			Document += Localized("ID_CharacterInfo_Chess", {{HashUiStringToken("CHESS"), FText::AsNumber(Info.ChessRating).ToString()}});
+		}
 		Document += Localized("ID_CharacterInfo_Fishing", {{HashUiStringToken("FISHING"), FText::AsNumber(Info.FishingSkill).ToString()}});
 		Document += TEXT("\n");
-		AppendMasteries(Document, Info, Appearance);
-		Document += Localized("ID_CharacterInfo_Luminance_Header");
-		AppendAugmentations(Document, Qualities, Appearance);
-		Document += TEXT("\n");
+		if (Rules.Supports(EServerFeature::LaterAdvancement))
+		{
+			AppendMasteries(Document, Info, Appearance);
+			Document += Localized("ID_CharacterInfo_Luminance_Header");
+			AppendAugmentations(Document, Qualities, Appearance);
+			Document += TEXT("\n");
+		}
 		AppendBurden(Document, Info, Appearance);
 		TArray<FString> Lines;
 		Document.ParseIntoArray(Lines, TEXT("\n"), false);

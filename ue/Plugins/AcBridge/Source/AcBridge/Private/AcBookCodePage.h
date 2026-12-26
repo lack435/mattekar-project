@@ -3,6 +3,8 @@
 #include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
 
+#include <string_view>
+
 /**
  * #3987: a book's words as the client holds them. The client's text is single-byte Windows-1252 (ACE writes every
  * string in code page 1252, as the bridge's chat ring decodes it, bridge/src/combat_text_wire.h): the reader decodes a
@@ -15,6 +17,9 @@ namespace AcBookCodePage
 	 * same C1 code points, as Windows does; every other byte is its own code point.
 	 */
 	FString Decode(const char* Buffer, int32 Length);
+
+	/** All of Text, as above. */
+	FString Decode(std::string_view Text);
 
 	/** Character as its Windows-1252 byte; false for a character the code page cannot carry. */
 	bool EncodeCharacter(TCHAR Character, uint8& OutByte);

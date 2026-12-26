@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Algo/Count.h"
 #include "Misc/AutomationTest.h"
 #include "SocketSubsystem.h"
 
@@ -61,6 +62,61 @@ bool TAcNativeSessionWorkerTestAccess<FAcNativeCloseLogoffTest>::Run(FAcNativeCl
 	Returning->HandleMessage(Confirmation, sizeof(Confirmation), 0, 2.0);
 	Test.TestEqual(TEXT("Duplicate confirmation does not renew the presentation deadline"),
 		Returning->ApplicationDeadline, PresentationDeadline);
+
+	// #9712: no logoff in mid-air, and an item move goes first; neither ever keeps the player in the world for good.
+	const auto MakeInWorld = [&MakeWorker]()
+	{
+		TUniquePtr<FAcNativeSessionWorker> Worker = MakeWorker();
+		Worker->PlayerId = 0x50001234;
+		Worker->Phase = EAcNativeSessionPhase::InWorld;
+		Worker->Update.Phase = EAcNativeSessionPhase::InWorld;
+		return Worker;
+	};
+	const auto CountNotices = [](const FAcNativeSessionWorker& Worker, const TCHAR* Text)
+	{
+		return static_cast<int32>(Algo::CountIf(Worker.UiEvents, [Text](const FAcNativeUiEvent& Event)
+		{
+			const FAcNativeGameplayText* Notice = std::get_if<FAcNativeGameplayText>(&Event.Payload);
+			return Notice && Notice->Text == Text;
+		}));
+	};
+	TUniquePtr<FAcNativeSessionWorker> Falling = MakeInWorld();
+	Falling->bPlayerInMidAir = true;
+	Falling->RequestCharacterLogoff();
+	Test.TestFalse(TEXT("No logoff starts in mid-air"), Falling->bCharacterLogoffRequested.load());
+	Test.TestEqual(TEXT("and the player is told"), CountNotices(*Falling, TEXT("Cannot log off while in mid-air.")), 1);
+	Falling->bPlayerInMidAir = false;
+	Falling->RequestCharacterLogoff();
+	Test.TestTrue(TEXT("It starts once landed"), Falling->bCharacterLogoffRequested.load());
+	Test.TestEqual(TEXT("and says so"), CountNotices(*Falling, TEXT("Logging off...")), 1);
+
+	const double Now = FPlatformTime::Seconds();
+	const auto StartBehind = [&MakeInWorld](AcCore::EInventoryActionType Type)
+	{
+		TUniquePtr<FAcNativeSessionWorker> Worker = MakeInWorld();
+		Worker->HoldInventoryLocked();
+		Worker->PendingInventory.Type = Type;
+		Worker->RequestCharacterLogoff();
+		return Worker;
+	};
+	TUniquePtr<FAcNativeSessionWorker> Moving = StartBehind(AcCore::EInventoryActionType::PutInContainer);
+	Moving->PumpLogoffAfterItemMove(Now + 1.0);
+	Test.TestFalse(TEXT("The logoff waits for an item move"), Moving->bCharacterLogoffRequested.load());
+	Moving->bInventoryQueued = false;
+	Moving->PendingInventory = {};
+	Moving->PumpLogoffAfterItemMove(Now + 1.1);
+	Test.TestTrue(TEXT("and goes once it is answered"), Moving->bCharacterLogoffRequested.load());
+	TUniquePtr<FAcNativeSessionWorker> Unanswered = StartBehind(AcCore::EInventoryActionType::Drop);
+	Unanswered->PumpLogoffAfterItemMove(Now + 16.0);
+	Test.TestTrue(TEXT("A move the server never answers does not hold it"), Unanswered->bCharacterLogoffRequested.load());
+	TUniquePtr<FAcNativeSessionWorker> Using = StartBehind(AcCore::EInventoryActionType::Use);
+	Using->PumpLogoffAfterItemMove(Now);
+	Test.TestTrue(TEXT("An item use does not hold it"), Using->bCharacterLogoffRequested.load());
+	TUniquePtr<FAcNativeSessionWorker> Quitting = StartBehind(AcCore::EInventoryActionType::Drop);
+	Quitting->bPlayerInMidAir = true;
+	Quitting->RequestQuitClose();
+	Quitting->PumpRequests(Now);
+	Test.TestEqual(TEXT("Closing the game waits for neither"), Quitting->Phase, EAcNativeSessionPhase::Closing);
 	return true;
 }
 

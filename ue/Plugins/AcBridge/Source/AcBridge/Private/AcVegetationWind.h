@@ -18,6 +18,10 @@ namespace AcWindWake { struct FState; }
  */
 namespace AcVegetationWind
 {
+	/** A component turns wind back off only this far past its radius, so one that straddles the edge does not flip every
+	 *  frame as the camera sways. */
+	inline constexpr double HysteresisCm = 500.0;
+
 	enum class EClass : uint8
 	{
 		None,

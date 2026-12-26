@@ -9,6 +9,7 @@
 #include "AcGraphicsQualityCopy.h"
 #include "AcLegacyViewDomain.h"
 #include "AcPlayerOptionCatalog.h"
+#include "AcServerFeatures.h"
 #include "AcUiTheme.h"
 #include "AcUiThemePickerLayer.h"
 #include "AcSettingsModel.h"
@@ -19,6 +20,7 @@
 #include "Kit/AcUiSlider.h"
 #include "Kit/AcUiStepper.h"
 #include "Kit/AcUiTabStrip.h"
+#include "Kit/AcUiTextField.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
@@ -734,9 +736,16 @@ void UAcSettingsWidget::AddGameplayOptionRow(const FAcPlayerOptionDefinition& De
 {
 	TObjectPtr<UAcUiCheckBox> CheckBox;
 	const FString SafeId = Definition.Id.ToString().Replace(TEXT("."), TEXT("_"));
+	// The one option a server without luminance still uses, for the experience.
+	const bool bExperienceOnly = Definition.NativeOptionId == AC_PLAYER_OPTION_FELLOWSHIP_SHARE_XP &&
+		!AcServerFeatures::IsSupportedIn(*this, AcCore::EServerFeature::LaterAdvancement);
 	AddVertical(SettingsRows, MakeToggleRow(
-		FName(*SafeId), Definition.DisplayName,
-		Definition.Description, CheckBox), FMargin(0.0f, 8.0f));
+		FName(*SafeId), bExperienceOnly
+			? NSLOCTEXT("MattekarSettings", "FellowshipShareXpOnly", "Share Fellowship Experience") : Definition.DisplayName,
+		bExperienceOnly
+			? NSLOCTEXT("MattekarSettings", "FellowshipShareXpOnlyDescription",
+				"Seeds experience sharing when this character creates a fellowship.")
+			: Definition.Description, CheckBox), FMargin(0.0f, 8.0f));
 	GameplayCheckBoxes.Add(Definition.Id, CheckBox);
 	CheckBox->OnCheckStateChanged.AddUniqueDynamic(
 		this, &UAcSettingsWidget::HandleGameplayOptionChanged);
@@ -1102,12 +1111,14 @@ void UAcSettingsWidget::RefreshFromModel()
 			KeepDisplayButton->SetKeyboardFocus();
 		}
 	}
-	if (SettingsBody) { SettingsBody->SetVisibility(bDisplayPending ? ESlateVisibility::Collapsed : ESlateVisibility::Visible); }
-	if (SearchField) { SearchField->SetVisibility(bDisplayPending ? ESlateVisibility::Collapsed : ESlateVisibility::Visible); }
-	if (SettingsActions) { SettingsActions->SetVisibility(bDisplayPending ? ESlateVisibility::Collapsed : ESlateVisibility::Visible); }
+	// A question stands in the page's place.
+	const bool bAsks = bDisplayPending || bAsksBeforeLeaving;
+	if (SettingsBody) { SettingsBody->SetVisibility(bAsks ? ESlateVisibility::Collapsed : ESlateVisibility::Visible); }
+	if (SearchField) { SearchField->SetVisibility(bAsks ? ESlateVisibility::Collapsed : ESlateVisibility::Visible); }
+	if (SettingsActions) { SettingsActions->SetVisibility(bAsks ? ESlateVisibility::Collapsed : ESlateVisibility::Visible); }
 	if (StatusText)
 	{
-		StatusText->SetVisibility(bDisplayPending ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+		StatusText->SetVisibility(bAsks ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
 		// Two sources feed this line. A model status may be transient; the dirty-draft
 		// prompt is derived here and is state, so it must never self-dismiss even if a
 		// transient flag is still set from an earlier save.

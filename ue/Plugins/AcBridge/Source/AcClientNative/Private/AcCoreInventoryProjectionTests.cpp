@@ -93,4 +93,27 @@ bool FAcCoreInventoryPairedSlotProjectionTest::RunTest(const FString&)
 	AddError(TEXT("the confirmed bracelet is absent from the inventory projection"));
 	return false;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCoreInventoryAccentedNameTest,
+	"Mattekar.NativeCore.Gameplay.Inventory.AccentedNames",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcCoreInventoryAccentedNameTest::RunTest(const FString&)
+{
+	// #9726: names arrive as Windows-1252 and the UI's text fields are UTF-8.
+	AcCore::FPublicWeenieDesc Description;
+	Description.Name.Text = "Caf\xE9 \x93Rouge\x94";
+	AcInventoryNode Node{};
+	AcCopyCoreItemMetadata(Description, Node);
+	TestTrue(TEXT("the accent and the curly quotes reach the inventory"),
+		FString(UTF8_TO_TCHAR(Node.name)) == TEXT("Caf\u00E9 \u201CRouge\u201D"));
+
+	// The last letter that fits whole is the last one shown.
+	Description.Name.Text = std::string(sizeof(Node.name), '\xE9');
+	Node = {};
+	AcCopyCoreItemMetadata(Description, Node);
+	TestEqual(TEXT("a long name ends on a whole letter"), FCStringAnsi::Strlen(Node.name),
+		static_cast<int32>((sizeof(Node.name) - 1) / 2 * 2));
+	return true;
+}
 #endif

@@ -410,6 +410,7 @@ namespace AcCore
 	void FPlayerMovement::FState::StartServerMovement(const FMovementData& Data, const FShadowState& World, double Now)
 	{
 		ResetRelativeTurn();
+		bControlChanged = true;
 		bServerControlled = true;
 		++ServerTakeovers;
 		LocalMotion.Actions.clear();
@@ -624,6 +625,7 @@ namespace AcCore
 			Constraints.Unstick();
 		}
 		bServerControlled = false;
+		bControlChanged = true;
 		bStandingJump = false;
 		// The lanes restart, but the stock interpreter's current hold key outlives a server takeover (#7254).
 		const uint32_t HoldKey = LocalMotion.CurrentHoldKey;

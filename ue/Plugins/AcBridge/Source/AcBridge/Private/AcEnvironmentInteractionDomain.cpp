@@ -16,10 +16,6 @@ namespace
 	constexpr uint64 LeaseRefreshHorizonFramesV1 = 2;
 	constexpr float CreatureRadiusCmV1 = 57.5f;
 	constexpr float PlayerRadiusCmV1 = 35.0f;
-	TAutoConsoleVariable<int32> CVarVerifyLegacySnowParity(
-		TEXT("ac.environment.VerifyLegacySnowParity"), 0,
-		TEXT("Log live ADR 0029 P1 source-pose/contact-frame parity (0=off, 1=on)."));
-
 	bool SameSourceEpoch(const FPresentationSourceEpochV1& A, const FPresentationSourceEpochV1& B)
 	{
 		return A == B;
@@ -62,9 +58,6 @@ void UAcEnvironmentInteractionDomain::OnBridgeLost()
 	ContactFrame = {};
 	ActiveSourceEpoch = {};
 	NextContactGeneration = 1;
-	SnowParityCheckedFrameCount = 0;
-	SnowParityMismatchFrameCount = 0;
-	LastSnowParityLogSourceFrame = 0;
 }
 
 uint64 UAcEnvironmentInteractionDomain::AdvanceGeneration(
@@ -408,60 +401,5 @@ void UAcEnvironmentInteractionDomain::TickDomain(const FAcFrameContextV2& Ctx, f
 	PreviousMovers = MoveTemp(NextPreviousMovers);
 	Next.CapDropCount = CapDropCount;
 	Next.ExpiredLeaseCount = ExpiredLeaseCount;
-	if (CVarVerifyLegacySnowParity.GetValueOnGameThread() != 0 && bNeedFeet)
-	{
-		const bool bExpectedFeet = BoneFrame != nullptr && BoneFrame->bValid &&
-			SameSourceEpoch(BoneFrame->SourceEpoch, Presentation.SourceEpoch) &&
-			BoneFrame->SourceFrameIndex == Presentation.SourceFrameIndex &&
-			BoneFrame->ObjectId == Presentation.PlayerGuid;
-		bool bMatches = !bExpectedFeet && Next.PlayerFeet.IsEmpty();
-		if (bExpectedFeet && Next.PlayerFeet.Num() == 2)
-		{
-			bMatches = true;
-			bool bSawLeft = false;
-			bool bSawRight = false;
-			for (const FAcEnvironmentFootContactV1& Contact : Next.PlayerFeet)
-			{
-				bSawRight |= Contact.bRight;
-				bSawLeft |= !Contact.bRight;
-				const FVector& ExpectedFoot = Contact.bRight
-					? BoneFrame->RightFootAbsoluteCm : BoneFrame->LeftFootAbsoluteCm;
-				const FVector& ExpectedKnee = Contact.bRight
-					? BoneFrame->RightKneeAbsoluteCm : BoneFrame->LeftKneeAbsoluteCm;
-				bMatches &= Contact.SourceObjectId == BoneFrame->ObjectId &&
-					Contact.ObjectEpoch == BoneFrame->ObjectEpoch &&
-					Contact.Confidence == MapLegacyConfidence(BoneFrame->Confidence) &&
-					Contact.FootAbsoluteCm.Equals(ExpectedFoot, 0.01) &&
-					Contact.KneeAbsoluteCm.Equals(ExpectedKnee, 0.01);
-			}
-			bMatches &= bSawLeft && bSawRight;
-		}
-		++SnowParityCheckedFrameCount;
-		if (!bMatches)
-		{
-			++SnowParityMismatchFrameCount;
-			UE_LOG(LogAcBridge, Error,
-				TEXT("AC_ENVIRONMENT_P1_SNOW_PARITY FAIL source_frame=%llu checked=%llu mismatches=%llu source_valid=%d contacts=%d"),
-				Presentation.SourceFrameIndex, SnowParityCheckedFrameCount,
-				SnowParityMismatchFrameCount, bExpectedFeet ? 1 : 0, Next.PlayerFeet.Num());
-		}
-		else if (SnowParityCheckedFrameCount == 1 ||
-			Presentation.SourceFrameIndex >= LastSnowParityLogSourceFrame + 60)
-		{
-			int32 SweepCount = 0;
-			for (const FAcEnvironmentFootContactV1& Contact : Next.PlayerFeet)
-			{
-				SweepCount += Contact.bHasSweep ? 1 : 0;
-			}
-			LastSnowParityLogSourceFrame = Presentation.SourceFrameIndex;
-			UE_LOG(LogAcBridge, Log,
-				TEXT("AC_ENVIRONMENT_P1_SNOW_PARITY PASS source_frame=%llu checked=%llu mismatches=%llu source_valid=%d contacts=%d sweeps=%d confidence=%d"),
-				Presentation.SourceFrameIndex, SnowParityCheckedFrameCount,
-				SnowParityMismatchFrameCount, bExpectedFeet ? 1 : 0,
-				Next.PlayerFeet.Num(), SweepCount,
-				bExpectedFeet ? static_cast<int32>(BoneFrame->Confidence) :
-					static_cast<int32>(ELegacySnowContactConfidenceV1::Invalid));
-		}
-	}
 	ContactFrame = MoveTemp(Next);
 }

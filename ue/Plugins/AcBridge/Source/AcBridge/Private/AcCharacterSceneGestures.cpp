@@ -13,6 +13,7 @@
 #include "Math/UnrealMathUtility.h"
 #include "Misc/Paths.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <vector>
 
@@ -24,6 +25,9 @@ static constexpr uint32 Ready = 0x41000003u;
 static constexpr uint32 FirstEmote = 0x13000079u;
 static constexpr uint32 LastEmote = 0x1300009Au;
 static constexpr uint32 Nod = 0x13000083u;
+/** The combat styles, whose stand (Ready) is kept by the style's own number. */
+static constexpr uint32 FirstStyle = 0x8000003Cu;
+static constexpr uint32 LastStyle = 0x8000013Cu;
 /** The weight moved to one leg: the one that leaves a weapon where it is. */
 static constexpr uint32 ShiftWeight = 0x13000096u;
 /** Hands on the hips, a scratch of the head, arms folded with a foot tapping. */
@@ -32,6 +36,8 @@ static constexpr uint32 IdleGestures[] = {ShiftWeight, 0x13000088u, 0x1300008Bu,
 /** Seen this close, retail's pace is brisk. */
 static constexpr double GesturePlayRate = 0.8;
 static constexpr double BlendSeconds = 0.35;
+/** Taking up a stance, or leaving it, is a larger move. */
+static constexpr double StanceBlendSeconds = 0.5;
 /** Between one idle gesture and the next. */
 static constexpr float ShortestIdleSeconds = 14.0f;
 static constexpr float LongestIdleSeconds = 26.0f;
@@ -61,7 +67,10 @@ uint32 FAcCharacterSceneGestures::FindMotionTable(const AcCore::FDatContainer& P
 		{
 			for (const auto& [GenderId, Gender] : Heritage.Genders)
 			{
-				if (Gender.SetupId == SetupId)
+				// Some hair is a body of its own: an Undead's burning skull, say.
+				const bool bByHair = std::any_of(Gender.HairStyles.begin(), Gender.HairStyles.end(),
+					[SetupId](const AcCore::FCreationHairStyle& Hair) { return Hair.AlternateSetupId == SetupId; });
+				if (Gender.SetupId == SetupId || bByHair)
 				{
 					return Gender.MotionTableId;
 				}
@@ -137,6 +146,21 @@ FAcCharacterSceneGestures::FClips FAcCharacterSceneGestures::Read(const FString&
 			Found.Add(Command, MoveTemp(Gesture));
 		}
 	}
+	for (const auto& [Key, Motion] : Table.Cycles)
+	{
+		const uint32 Style = 0x80000000u | (Key >> 16);
+		if ((Key & 0xFFFFu) != (Ready & 0xFFFFu) || Style < FirstStyle || Style > LastStyle || Motion.Clips.empty())
+		{
+			continue;
+		}
+		const AcCore::FDatMotionClip& Clip = Motion.Clips.front();
+		AcCore::FDatAnimation Animation;
+		if (Portal.ReadBytes(Clip.AnimationId, Bytes) && AcCore::DecodeDatAnimation(Bytes.data(), Bytes.size(), Animation) &&
+			!Animation.Frames.empty() && Clip.FrameRate > 0.0f)
+		{
+			Found.Add(Style, {FClip{Clip.AnimationId, 0.0f, 1.0f, Animation.Frames.size() / static_cast<double>(Clip.FrameRate)}});
+		}
+	}
 	return Found;
 }
 
@@ -144,7 +168,7 @@ void FAcCharacterSceneGestures::SetBody(const FString& DatDirectory, uint32 InSe
 {
 	const bool bOther = Directory != DatDirectory || SetupId != InSetupId;
 	// The same person dressed another way goes on with what they were doing.
-	if (bOther || bGreets || bArmed != bInArmed)
+	if (bOther || bGreets)
 	{
 		Reset();
 	}
@@ -154,6 +178,8 @@ void FAcCharacterSceneGestures::SetBody(const FString& DatDirectory, uint32 InSe
 		Directory = DatDirectory;
 		SetupId = InSetupId;
 		Clips.Reset();
+		ShownStance = 0u;
+		StanceShare = 0.0;
 		Reading = Async(EAsyncExecution::ThreadPool, [DatDirectory, InSetupId] { return Read(DatDirectory, InSetupId); });
 	}
 }
@@ -162,6 +188,52 @@ void FAcCharacterSceneGestures::Reset()
 {
 	Playing.Reset();
 	NextIdleSeconds = 0.0;
+}
+
+bool FAcCharacterSceneGestures::UpdateStance(UAcCharacterPresentationDomain& Presentation,
+	UAcRetainedPartAnimInstance& Instance, const USkeletalMesh& Mesh, double Now)
+{
+	const double Delta = FMath::Clamp(Now - LastSeconds, 0.0, 0.1);
+	LastSeconds = Now;
+	const uint32 Wanted = Clips.Contains(Stance) ? Stance : 0u;
+	if (Wanted != 0u && Wanted != ShownStance)
+	{
+		// Asked for until it is loaded; the body stays as it is meanwhile.
+		TArray<FTransform> First;
+		if (Presentation.SampleRuntimeClip(SetupId, Clips[Wanted][0].AnimationId, 0.0f, Mesh, First))
+		{
+			BeforeStance = StanceShare > 0.0 ? StancePose : TArray<FTransform>();
+			StanceChange = BeforeStance.IsEmpty() ? 1.0 : 0.0;
+			ShownStance = Wanted;
+			StanceSeconds = 0.0;
+		}
+	}
+	if (ShownStance == 0u)
+	{
+		return false;
+	}
+	StanceShare = FMath::Clamp(StanceShare + (Wanted != 0u ? Delta : -Delta) / StanceBlendSeconds, 0.0, 1.0);
+	StanceChange = FMath::Min(1.0, StanceChange + Delta / StanceBlendSeconds);
+	StanceSeconds += Delta;
+	if (StanceShare <= 0.0)
+	{
+		ShownStance = 0u;
+		Instance.SetClipBlend({}, 0.0f);
+		return false;
+	}
+	const FClip& Clip = Clips[ShownStance][0];
+	const double Share = FMath::Frac(StanceSeconds * GesturePlayRate / Clip.Seconds);
+	if (Presentation.SampleRuntimeClip(SetupId, Clip.AnimationId, static_cast<float>(Share), Mesh, StancePose) &&
+		StanceChange < 1.0 && BeforeStance.Num() == StancePose.Num())
+	{
+		const float Alpha = static_cast<float>(FMath::SmoothStep(0.0, 1.0, StanceChange));
+		for (int32 Index = 0; Index < StancePose.Num(); ++Index)
+		{
+			StancePose[Index].Blend(BeforeStance[Index], FTransform(StancePose[Index]), Alpha);
+		}
+	}
+	Instance.SetClipBlend(StancePose, static_cast<float>(FMath::SmoothStep(0.0, 1.0, StanceShare)));
+	return true;
 }
 
 void FAcCharacterSceneGestures::Begin(uint32 Command, double Now)
@@ -187,6 +259,12 @@ void FAcCharacterSceneGestures::Update(UAcCharacterPresentationDomain& Presentat
 		return;
 	}
 	const double Now = FPlatformTime::Seconds();
+	// One thing at a time: a gesture ends before a stance is taken up, and none begins in one.
+	if (Playing.IsEmpty() && UpdateStance(Presentation, *Instance, *Mesh, Now))
+	{
+		return;
+	}
+	bMayMove = bMayMove && Stance == 0u;
 	if (Playing.IsEmpty() && bMayMove)
 	{
 		if (Tried != 0)

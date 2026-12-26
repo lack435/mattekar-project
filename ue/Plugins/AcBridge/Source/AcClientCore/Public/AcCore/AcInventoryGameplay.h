@@ -57,6 +57,8 @@ namespace AcCore
 		uint32_t SpellId = 0;
 	};
 
+	// A container outside the pack that a use will not open: the use is sent, and the player told it is locked.
+	AC_CORE_API bool IsLockedContainer(const FShadowState& State, uint32_t ItemId);
 	AC_CORE_API FWieldedSpellEndowment FindWieldedSpellEndowment(const FShadowState& State);
 
 	enum class EInventoryRefusal : uint8_t
@@ -79,7 +81,11 @@ namespace AcCore
 		UsingOwnTradeOffer,
 		PartnerTradeOfferNotUseable,
 		PlacingOwnTradeOffer,
-		PlacingPartnerTradeOffer
+		PlacingPartnerTradeOffer,
+		// Neither the object nor a target of it can be used.
+		NotUseable,
+		MustWield,
+		DroppingOwnTradeOffer
 	};
 
 	enum class EInventoryLocalAction : uint8_t
@@ -121,6 +127,10 @@ namespace AcCore
 	// chests; the server refuses the rest.
 	AC_CORE_API bool IsAimTarget(const FShadowState& State, uint32_t SourceId, uint32_t TargetId,
 		const FSalvagePanel* Salvage = nullptr);
+
+	// #9506: whether a gamepad offers Target as someone to give an item to: another player, a vendor or townsfolk. The
+	// game itself lets any creature be offered an item, and says why one won't have it.
+	AC_CORE_API bool IsGiveTarget(const FShadowState& State, uint32_t TargetId);
 
 	// Select a retail wire request using the latest server-confirmed model.
 	AC_CORE_API FInventoryDecision PlanInventoryAction(const FShadowState& State,

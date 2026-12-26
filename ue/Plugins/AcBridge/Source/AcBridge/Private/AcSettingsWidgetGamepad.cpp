@@ -5,6 +5,7 @@
 #include "AcGamepadControls.h"
 #include "AcGamepadVibrationDomain.h"
 #include "AcSettingsModel.h"
+#include "AcSettingsPadPane.h"
 #include "AcSettingsWidgetHelpers.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/HorizontalBox.h"
@@ -67,10 +68,12 @@ bool UAcSettingsWidget::IsGamepadCapture() const
 
 const UAcSettingsBindingButton* UAcSettingsWidget::FindFocusedGamepadBinding() const
 {
+	const UWidget* const InPane = PadPane && PadPane->IsEntered() ? PadPane->GetControl() : nullptr;
 	const TObjectPtr<UAcSettingsBindingButton>* const Focused = !bHasGamepadPage ? nullptr
-		: BindingButtons.FindByPredicate([](const UAcSettingsBindingButton* Button)
+		: BindingButtons.FindByPredicate([InPane](const UAcSettingsBindingButton* Button)
 		{
-			return Button && Button->GetDevice() == EAcInputBindingDevice::Gamepad && Button->HasAnyUserFocus();
+			return Button && Button->GetDevice() == EAcInputBindingDevice::Gamepad &&
+				(Button->HasAnyUserFocus() || Button == InPane);
 		});
 	return Focused ? Focused->Get() : nullptr;
 }
@@ -133,12 +136,18 @@ void UAcSettingsWidget::RebuildGamepadRows()
 		GamepadDeadZoneSlider, GamepadDeadZoneValue, FAcGamepadSettings::MinStickDeadZone,
 		FAcGamepadSettings::MaxStickDeadZone, GamepadDeadZoneStep), FMargin(0.0f, 6.0f));
 	AddSearchWords(NSLOCTEXT("MattekarSettings", "GamepadDeadZoneSearchWords", "controller joystick deadzone drift"));
+	AddVertical(SettingsRows, MakeToggleRow(TEXT("GamepadLightPushWalks"),
+		NSLOCTEXT("MattekarSettings", "GamepadLightPushWalks", "Light Push Walks"),
+		NSLOCTEXT("MattekarSettings", "GamepadLightPushWalksDescription",
+			"A light push of the left stick walks. Off, the stick always runs, and only the Gait Modifier walks."),
+		GamepadLightPushWalksCheckBox), FMargin(0.0f, 6.0f));
+	AddSearchWords(NSLOCTEXT("MattekarSettings", "GamepadLightPushWalksSearchWords", "controller joystick walk run speed slow"));
 	AddSectionHeading(WidgetTree, SettingsRows, TEXT("GamepadLockOnHeading"),
 		NSLOCTEXT("MattekarSettings", "GamepadLockOnHeading", "Lock-On"));
 	AddVertical(SettingsRows, MakeToggleRow(TEXT("GamepadLockOn"),
 		NSLOCTEXT("MattekarSettings", "GamepadLockOn", "Lock On in Combat"),
 		NSLOCTEXT("MattekarSettings", "GamepadLockOnDescription",
-			"Locks on to your target by itself while you fight: the camera stays on it and the left stick circles it. The lock-on button works either way."),
+			"Locks on to your target by itself while you fight: the camera and your character stay turned to it. The lock-on button works either way."),
 		GamepadLockOnCheckBox), FMargin(0.0f, 6.0f));
 	AddSearchWords(NSLOCTEXT("MattekarSettings", "GamepadLockOnSearchWords", "controller strafe circle target lock camera follow"));
 	AddSectionHeading(WidgetTree, SettingsRows, TEXT("GamepadVibrationHeading"),
@@ -161,6 +170,11 @@ void UAcSettingsWidget::RebuildGamepadRows()
 	if (GamepadDeadZoneSlider)
 	{
 		GamepadDeadZoneSlider->OnValueChanged.AddUniqueDynamic(this, &UAcSettingsWidget::HandleGamepadDeadZoneChanged);
+	}
+	if (GamepadLightPushWalksCheckBox)
+	{
+		GamepadLightPushWalksCheckBox->OnCheckStateChanged.AddUniqueDynamic(this,
+			&UAcSettingsWidget::HandleGamepadLightPushWalksChanged);
 	}
 	if (GamepadLockOnCheckBox)
 	{
@@ -211,6 +225,7 @@ void UAcSettingsWidget::ClearGamepadRowWidgets()
 	GamepadVibrationSlider = nullptr;
 	GamepadVibrationValue = nullptr;
 	GamepadLockOnCheckBox = nullptr;
+	GamepadLightPushWalksCheckBox = nullptr;
 	ResetGamepadButton = nullptr;
 	ShowGamepadControlsButton = nullptr;
 }
@@ -219,7 +234,7 @@ void UAcSettingsWidget::RefreshGamepadRows(const FMattekarLocalSettingsValues& D
 	const FMattekarLocalSettingsValues& Committed)
 {
 	if (!GamepadLookSlider || !GamepadInvertVerticalCheckBox || !GamepadDeadZoneSlider || !GamepadVibrationSlider ||
-		!GamepadLockOnCheckBox)
+		!GamepadLockOnCheckBox || !GamepadLightPushWalksCheckBox)
 	{
 		return;
 	}
@@ -256,6 +271,13 @@ void UAcSettingsWidget::RefreshGamepadRows(const FMattekarLocalSettingsValues& D
 		NSLOCTEXT("MattekarSettings", "GamepadLockOnAccessible",
 			"Lock On in Combat, current {0}{1}, default off."),
 		AcSettingsWidgetPrivate::OnOffText(Draft.Gamepad.bLockOnInCombat), Changed(bLockOnChanged)));
+
+	const bool bLightPushChanged = Draft.Gamepad.bLightPushWalks != Committed.Gamepad.bLightPushWalks;
+	GamepadLightPushWalksCheckBox->SetIsChecked(Draft.Gamepad.bLightPushWalks);
+	SetToggleChanged(GamepadLightPushWalksCheckBox, bLightPushChanged);
+	AcSettingsWidgetPrivate::SetSettingsAccessibleText(GamepadLightPushWalksCheckBox, FText::Format(
+		NSLOCTEXT("MattekarSettings", "GamepadLightPushWalksAccessible", "Light Push Walks, current {0}{1}, default off."),
+		AcSettingsWidgetPrivate::OnOffText(Draft.Gamepad.bLightPushWalks), Changed(bLightPushChanged)));
 
 	const bool bVibrationChanged = !FMath::IsNearlyEqual(Draft.Gamepad.VibrationStrength, Committed.Gamepad.VibrationStrength);
 	const FText VibrationText = Draft.Gamepad.VibrationStrength > 0.0f ? AcGamepadPercentText(Draft.Gamepad.VibrationStrength)
@@ -343,6 +365,11 @@ void UAcSettingsWidget::HandleGamepadVibrationUp()
 void UAcSettingsWidget::HandleGamepadLockOnChanged(bool bChecked)
 {
 	EditGamepadDraft([bChecked](FAcGamepadSettings& Gamepad) { Gamepad.bLockOnInCombat = bChecked; });
+}
+
+void UAcSettingsWidget::HandleGamepadLightPushWalksChanged(bool bChecked)
+{
+	EditGamepadDraft([bChecked](FAcGamepadSettings& Gamepad) { Gamepad.bLightPushWalks = bChecked; });
 }
 
 void UAcSettingsWidget::HandleResetGamepad()

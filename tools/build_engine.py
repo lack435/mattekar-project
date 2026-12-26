@@ -20,6 +20,7 @@ import argparse
 import os
 import subprocess
 import sys
+import uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _provision as p  # noqa: E402
@@ -30,6 +31,7 @@ import windows_batch  # noqa: E402
 
 ENGINE_REPO = "lack435/UnrealEngine"
 ENGINE_BRANCH = "release"
+ENGINE_BUILDS_KEY = r"Software\Epic Games\Unreal Engine\Builds"  # under HKCU
 
 # Editor target config (repo default). Program tools are always Development -- that is
 # the config the editor resolves at runtime (e.g. ShaderCompileWorker.exe, no suffix).
@@ -113,9 +115,24 @@ def sync_dependencies():
 
 
 def register_engine():
-    # Writes HKCU so -project resolves this source engine. Skipped silently if absent.
-    if os.path.exists(p.UVS):
-        p.run([p.UVS, "/register"], check=False)
+    """List this source engine among the user's Unreal builds, as UnrealVersionSelector /register does.
+
+    That program also checks the Unreal file associations, and waits for a click when they do not
+    verify (#9730), so it is not run: -project builds need no file association."""
+    if os.name != "nt":
+        return
+    import winreg
+
+    engine = os.path.abspath(p.ENGINE)
+    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, ENGINE_BUILDS_KEY, 0,
+                            winreg.KEY_READ | winreg.KEY_WRITE) as key:
+        for index in range(winreg.QueryInfoKey(key)[1]):
+            path = winreg.EnumValue(key, index)[1]
+            if isinstance(path, str) and os.path.normcase(os.path.normpath(path)) == os.path.normcase(engine):
+                p.log("engine already registered")
+                return
+        winreg.SetValueEx(key, "{" + str(uuid.uuid4()).upper() + "}", 0, winreg.REG_SZ, engine.replace("\\", "/"))
+    p.log("registered the engine for this user")
 
 
 def write_engine_scope_config():

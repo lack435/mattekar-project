@@ -194,10 +194,26 @@ const FAcUiActionBarState* UAcActionBarDomain::GetActionBarState() const
 {
 	if (TestActionBar != nullptr)
 	{
-		return TestActionBar;
+		return &AsShown(*TestActionBar);
 	}
 	const UAcUiModel* Model = Subsystem ? Subsystem->GetUiModel() : nullptr;
-	return Model ? &Model->GetActionBar() : nullptr;
+	const FAcUiActionBarState* Bar = Model ? &Model->GetActionBar() : nullptr;
+	if (!Bar || !bShownForPlacing)
+	{
+		return Bar;
+	}
+	// One copy a frame: a caller may still read the last one.
+	return PlacingBar && PlacingFrame == GFrameCounter ? PlacingBar.Get() : &AsShown(*Bar);
+}
+
+TOptional<bool> UAcActionBarDomain::SendNativeFavorite(const FAcNativeFavoriteEdit& Edit) const
+{
+	if (TestNativeFavoriteSender)
+	{
+		return TestNativeFavoriteSender(Edit);
+	}
+	UAcLobbyDomain* Lobby = Subsystem ? Subsystem->GetDomain<UAcLobbyDomain>() : nullptr;
+	return Lobby && Lobby->IsNativeBackend() ? AcLobbyNativePlayerState::RequestPlayerState(*Lobby, {Edit}) : TOptional<bool>();
 }
 
 int32 UAcActionBarDomain::GetSpellLearnedState(int64 SpellId) const
@@ -237,13 +253,19 @@ bool UAcActionBarDomain::PublishFavoriteEdit(uint32 Op, int64 SpellId, int32 Pos
 	{
 		return false;
 	}
-	if (UAcLobbyDomain* Lobby = Subsystem ? Subsystem->GetDomain<UAcLobbyDomain>() : nullptr;
-		Lobby && Lobby->IsNativeBackend())
+	if (Op == AC_SPELL_FAVORITE_OP_REMOVE)
 	{
-		return Op == AC_SPELL_FAVORITE_OP_REMOVE
-			? AcLobbyNativePlayerState::RequestPlayerState(*Lobby, {AcCore::FRemoveSpellFavorite{static_cast<uint32>(SpellId), Bar->ActiveTab}})
-			: AcLobbyNativePlayerState::RequestPlayerState(*Lobby, {FAcNativeFavoriteEdit{static_cast<uint32>(SpellId), Bar->ActiveTab,
-				Position, INDEX_NONE, true}});
+		if (UAcLobbyDomain* Lobby = Subsystem ? Subsystem->GetDomain<UAcLobbyDomain>() : nullptr;
+			Lobby && Lobby->IsNativeBackend())
+		{
+			return AcLobbyNativePlayerState::RequestPlayerState(*Lobby,
+				{AcCore::FRemoveSpellFavorite{static_cast<uint32>(SpellId), Bar->ActiveTab}});
+		}
+	}
+	else if (const TOptional<bool> bSent = SendNativeFavorite({static_cast<uint32>(SpellId), Bar->ActiveTab, Position,
+		INDEX_NONE, true}))
+	{
+		return *bSent;
 	}
 	const uint32 Seq = SendFavoriteRequest(Op, static_cast<uint32>(SpellId), static_cast<uint32>(Bar->ActiveTab),
 		static_cast<uint32>(Position), static_cast<uint32>(Count), 0u);
@@ -289,12 +311,10 @@ bool UAcActionBarDomain::RequestAppendToTab(int64 SpellId, int32 Tab, bool bMove
 	{
 		return false;
 	}
-	if (UAcLobbyDomain* Lobby = Subsystem ? Subsystem->GetDomain<UAcLobbyDomain>() : nullptr;
-		Lobby && Lobby->IsNativeBackend())
+	if (const TOptional<bool> bSent = SendNativeFavorite({static_cast<uint32>(SpellId), Tab, INDEX_NONE,
+		bMoveFromOpenTab ? Bar->ActiveTab : INDEX_NONE}))
 	{
-		const int32 SourceTab = bMoveFromOpenTab ? Bar->ActiveTab : INDEX_NONE;
-		return AcLobbyNativePlayerState::RequestPlayerState(*Lobby, {FAcNativeFavoriteEdit{static_cast<uint32>(SpellId), Tab,
-			INDEX_NONE, SourceTab}});
+		return *bSent;
 	}
 	const uint32 Seq = SendFavoriteRequest(AC_SPELL_FAVORITE_OP_APPEND_TO_TAB, static_cast<uint32>(SpellId),
 		static_cast<uint32>(Tab), 0u, static_cast<uint32>(Count), 0u);
@@ -328,11 +348,9 @@ bool UAcActionBarDomain::RequestPlaceInTab(int64 SpellId, int32 Tab, int32 Posit
 	{
 		return false;
 	}
-	if (UAcLobbyDomain* Lobby = Subsystem ? Subsystem->GetDomain<UAcLobbyDomain>() : nullptr;
-		Lobby && Lobby->IsNativeBackend())
+	if (const TOptional<bool> bSent = SendNativeFavorite({static_cast<uint32>(SpellId), Tab, Position, SourceTab, true}))
 	{
-		return AcLobbyNativePlayerState::RequestPlayerState(*Lobby, {FAcNativeFavoriteEdit{static_cast<uint32>(SpellId), Tab,
-			Position, SourceTab, true}});
+		return *bSent;
 	}
 	const int32 Insert = Position == INDEX_NONE || Position > Count ? Count : Position;
 	const uint32 SourceTabPlusOne = SourceTab == INDEX_NONE ? 0u : static_cast<uint32>(SourceTab) + 1u;

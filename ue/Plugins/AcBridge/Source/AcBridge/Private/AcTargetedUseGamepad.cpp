@@ -11,7 +11,7 @@
 bool UAcTargetedUseDomain::IsGamepadTarget(uint32 Iid) const
 {
 	const bool bPlayer = Iid == static_cast<uint32>(GetPlayerIid());
-	if (Iid == 0u || Mode != EAcTargetMode::UseTarget)
+	if (Iid == 0u || Mode == EAcTargetMode::Use || Mode == EAcTargetMode::Examine)
 	{
 		return Iid != 0u && !(bPlayer && Mode == EAcTargetMode::Use);
 	}
@@ -22,7 +22,8 @@ bool UAcTargetedUseDomain::IsGamepadTarget(uint32 Iid) const
 	}
 #endif
 	const UAcLobbyDomain* Lobby = GetNativeLobby();
-	return Lobby && Lobby->IsNativeAimTarget(static_cast<uint32>(SourceIid), Iid);
+	return Lobby && (Mode == EAcTargetMode::Give ? Lobby->IsNativeGiveTarget(Iid)
+		: Lobby->IsNativeAimTarget(static_cast<uint32>(SourceIid), Iid));
 }
 
 bool UAcTargetedUseDomain::CanAimAtPlayer() const
@@ -48,7 +49,8 @@ UAcTargetedUseDomain::FGamepadAim UAcTargetedUseDomain::DescribeGamepadAim(uint3
 	{
 		const FText Name = FText::FromString(Inventory ? Inventory->FindObjectName(SelectedIid) : FString());
 		Aim.Press = FText::Format(Mode == EAcTargetMode::Examine ? LOCTEXT("Inspect", "Inspect {0}")
-			: Mode == EAcTargetMode::Use ? LOCTEXT("Use", "Use {0}") : LOCTEXT("UseOn", "Use on {0}"),
+			: Mode == EAcTargetMode::Use ? LOCTEXT("Use", "Use {0}")
+			: Mode == EAcTargetMode::Give ? LOCTEXT("GiveTo", "Give to {0}") : LOCTEXT("UseOn", "Use on {0}"),
 			Name.IsEmpty() ? LOCTEXT("Target", "Target") : Name);
 	}
 	return Aim;
@@ -64,8 +66,10 @@ void UAcTargetedUseDomain::AimAtSelection(uint32 SelectedIid)
 	{
 		return;
 	}
-	Notify(Mode == EAcTargetMode::UseTarget
+	Ask(Mode == EAcTargetMode::UseTarget
 		? FText::Format(LOCTEXT("ChooseFirst", "Choose a target for the {0} first."), ItemName(SourceIid))
+		: Mode == EAcTargetMode::Give
+		? FText::Format(LOCTEXT("ChooseRecipientFirst", "Choose who to give the {0} to first."), ItemName(SourceIid))
 		: LOCTEXT("ChooseAnyFirst", "Choose a target first."), true);
 }
 

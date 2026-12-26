@@ -173,13 +173,8 @@ public:
 	void ReconcileCells(const FAcUiActionBarState& Bar);
 	/** A drop that keeps the server's order (a slide into a gap): Tab's cells are Cells now, recorded; nothing is sent. */
 	bool SetTabCells(int32 Tab, TArray<int32> Cells);
-	/**
-	 * An order asked of the native session, which answers only through the bar: Tab's cells are Cells once the bar shows
-	 * the order they say, and dropped when it does not in time.
-	 */
-	void ExpectTabCells(int32 Tab, TArray<int32> Cells);
-	/** An order asked for is not on the bar yet, nor given up. */
-	bool AwaitsCells() const { return PendingCellsTab != INDEX_NONE; }
+	/** Every window shows its strip and tab again. */
+	void NotifyWindows();
 	/** The tab whose drop's cells wait for its request (INDEX_NONE: none). */
 	int32 GetPendingCellsTab() const { return PendingCellsTab; }
 
@@ -227,8 +222,6 @@ private:
 	UAcActionBarWidget* CreateWindow(const FString& MainTabId);
 	void EnsureWindows();
 	void CloseWindow(const FString& MainTabId);
-	/** Every window shows its strip and tab again. */
-	void NotifyWindows();
 
 	/**
 	 * Queue Kind on Tab (after the tab switch it needs) and start it now when nothing waits. Split mode only, unless
@@ -244,6 +237,8 @@ private:
 
 	/** PR5: the cells the profile held (SyncFromProfile), each tab's cells as read; the server orders are read again. */
 	void ReadCellsFromProfile();
+	/** Steps' first has gone out: whether it is done with, as it is where no answer to it comes. */
+	bool NoteSent();
 	/** A drop's cells wait for its request on Tab; APPLIED keeps them, anything else drops them. */
 	void SetPendingCells(int32 Tab, TArray<int32> Cells);
 	void SettlePendingCells(int32 Tab, bool bApplied);
@@ -293,6 +288,6 @@ private:
 	/** A drop's cells waiting for its request, and their tab (INDEX_NONE: none). */
 	int32 PendingCellsTab = INDEX_NONE;
 	TArray<int32> PendingCells;
-	/** ExpectTabCells: when they are dropped (0: they wait for a request's answer). */
+	/** On the native backend: when they are dropped, unless the bar shows their order (0: they wait for a request's answer). */
 	double ExpectedCellsUntil = 0.0;
 };

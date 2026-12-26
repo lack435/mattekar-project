@@ -569,15 +569,17 @@ HearEmote (`0x01E0`) supplies the sender and the text to both participants.
 The chat line uses type `0x0C` and joins the name and text with a space
 unless the text begins with an apostrophe.
 
-The asterisk pose path (`0x581190`) resolves a known pose in the installed
-ChatPoseTable. `*wave*` in local speech, including `/say *wave*`, requests
+The marked pose path (`0x581190`) resolves a known pose in the installed
+ChatPoseTable. `*wave*` or `<wave>` in local speech, including `/say *wave*`, requests
 the Wave motion and sends SoulEmote (`0x01E1`). The sender sees the pose's
 first-person string locally and ignores its own HearSoulEmote (`0x01E2`).
 Other players see the third-person string with the sender's name and ID.
-The speech path checks only the first `*...*` pair, case-insensitively.
-It removes a recognized pose and sends any remaining speech with the normal
-Talk action, keeping internal spacing. An unrecognized pair keeps the whole
-line. Asterisks in a custom text emote are literal.
+The speech path (`0x581F70`) looks for one `*...*` pair and one `<...>` pair,
+case-insensitively, then again from after that `<...>` pair until no `<` is
+left. It removes a recognized pose and sends any remaining speech with the
+normal Talk action, keeping the spacing around the pose. An unrecognized pair
+stays in the text. `/say` first rejoins its words with single spaces.
+Asterisks in a custom text emote are literal.
 
 The portal DAT record `0x0E000007` starts with the file ID and two hash
 tables. Each header holds a u16 entry count and a u16 bucket count. The

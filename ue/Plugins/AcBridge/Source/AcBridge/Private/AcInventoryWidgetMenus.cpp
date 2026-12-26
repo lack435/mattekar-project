@@ -1,4 +1,5 @@
 #include "AcInventoryWidget.h"
+#include "AcGamepadCrossDomain.h"
 #include "AcInventoryDomain.h"
 #include "AcInscriptionDomain.h"
 #include "AcInventoryHelpers.h"
@@ -23,6 +24,8 @@ namespace AcInventoryMenu
 	const FName StoreKey(TEXT("store"));
 	/** #2403: onto the open vendor's sell list. */
 	const FName SellKey(TEXT("sell"));
+	/** #9506: onto a button of the gamepad's shortcuts, which has no pointer to drag it there. */
+	const FName ShortcutKey(TEXT("shortcut"));
 
 	constexpr int64 LeftWrist = 0x00010000;
 	constexpr int64 RightWrist = 0x00020000;
@@ -110,7 +113,22 @@ FText UAcInventoryWidget::ItemActionLabel(int64 Iid, EAcInventoryItemAction Acti
 	case EAcInventoryItemAction::Move: return LOCTEXT("ItemMove", "Move to the Open Pack");
 	case EAcInventoryItemAction::Split: return LOCTEXT("ItemSplit", "Split Off Half");
 	case EAcInventoryItemAction::Merge: return LOCTEXT("ItemMerge", "Combine with a Matching Stack");
-	case EAcInventoryItemAction::Give: return bStack ? LOCTEXT("ItemGiveSome", "Give Some to Your Target...")
+	case EAcInventoryItemAction::Give:
+		if (Domain && Domain->GetGamepadInUse())
+		{
+			// #9506: who gets it, as nothing shows the pad's player whom they targeted before the window opened.
+			const int64 TargetIid = Domain->GetGamepadGiveTarget();
+			const FText Name = FText::FromString(TargetIid ? Domain->FindObjectName(TargetIid) : FString());
+			if (TargetIid == 0)
+			{
+				return LOCTEXT("ItemGiveChoose", "Give to...");
+			}
+			if (!Name.IsEmpty())
+			{
+				return FText::Format(bStack ? LOCTEXT("ItemGiveSomeTo", "Give Some to {0}...") : LOCTEXT("ItemGiveTo", "Give to {0}"), Name);
+			}
+		}
+		return bStack ? LOCTEXT("ItemGiveSome", "Give Some to Your Target...")
 		: LOCTEXT("ItemGive", "Give to Your Target");
 	case EAcInventoryItemAction::Drop: return bStack ? LOCTEXT("ItemDropStack", "Drop the Stack") : LOCTEXT("ItemDrop", "Drop");
 	case EAcInventoryItemAction::DropQuantity: return LOCTEXT("ItemDropSome", "Drop Some...");
@@ -205,6 +223,14 @@ TArray<FAcUiMenuItem> UAcInventoryWidget::BuildItemMenuEntries(int64 Iid) const
 		Entry.DisabledReason = Entry.bEnabled ? FText::GetEmpty()
 			: ItemActionDisabledReason(Iid, EAcInventoryItemAction::EquipStow);
 	}
+	if (const UAcGamepadCrossDomain* Crosses = Domain ? Domain->GetGamepadCrosses() : nullptr;
+		Crosses && Crosses->CanAskForItemButton())
+	{
+		FAcUiMenuItem& Entry = Entries.AddDefaulted_GetRef();
+		Entry.Label = LOCTEXT("ItemPutOnShortcut", "Put on Shortcut");
+		Entry.Payload.Key = ShortcutKey;
+		Entry.Payload.Id = Iid;
+	}
 	// Within the packs.
 	bGroupStart = true;
 	AddAction(EAcInventoryItemAction::Split);
@@ -296,6 +322,15 @@ void UAcInventoryWidget::HandleItemMenuChosen(UAcUiContextMenu& Menu, const FAcU
 			SetFooter(LOCTEXT("SellUnavailable", "That item can't be sold right now."), EAcUiTone::Warning);
 		}
 		RefreshSelectionPresentation();
+	}
+	else if (Payload.Key == AcInventoryMenu::ShortcutKey)
+	{
+		FAcUiInventoryItem Item;
+		UAcGamepadCrossDomain* Crosses = Domain ? Domain->GetGamepadCrosses() : nullptr;
+		if (Crosses && BoundModel && BoundModel->FindItem(Payload.Id, Item))
+		{
+			Crosses->AskForItemButton(*this, Payload.Id, Item.Name);
+		}
 	}
 	else if (Payload.Key == AcInventoryMenu::StoreKey)
 	{

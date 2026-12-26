@@ -6,6 +6,7 @@ import sys
 import unreal
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from holtburg_texture_settings import compress
 from import_shared_town_art import build_well
 
 SOURCE = Path(__file__).resolve().parents[1] / 'SourceArt/Mattekar/Rendition/Holtburg'
@@ -34,6 +35,7 @@ def build():
     texture = unreal.load_asset(DEST + 'T_FoundingBanner')
     if not texture:
         raise RuntimeError('Banner texture import failed')
+    compress(texture)
     assets.append(texture)
     for asset in assets:
         if not unreal.EditorAssetLibrary.save_loaded_asset(asset):

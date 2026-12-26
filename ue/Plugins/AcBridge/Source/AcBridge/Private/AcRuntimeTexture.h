@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "CoreTypes.h"
 #include "Templates/UniquePtr.h"
 
@@ -60,7 +61,12 @@ private:
 class FAcRuntimeTexture
 {
 public:
+	/** A biome page's data texture from its PNG, linear and clamped: both halves below in one call. */
 	static UTexture2D* CreateLinearField(const uint8* Buffer, int32 Size, int32 Side);
+	/** The unpacking half, on any thread: the BGRA8 texels of a Side x Side PNG. Empty when it is not one. */
+	static TArray64<uint8> DecodeLinearField(const uint8* Buffer, int32 Size, int32 Side);
+	/** The texture of unpacked texels, on the game thread; null unless they fill Side x Side. */
+	static UTexture2D* CreateLinearField(TConstArrayView64<uint8> Pixels, int32 Side);
 	static bool Decode(
 		const TArray<uint8>& Payload, FAcRuntimeTextureData& Out, FString& OutError);
 	/** In-world sampling: wrap addressing (clamp when Data.bClampAddress), bilinear filter, default LOD group. */

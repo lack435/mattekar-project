@@ -87,15 +87,19 @@ bool FAcTownDecorationAssetsTest::RunTest(const FString&)
 	TestFalse(TEXT("released handles are no longer active"), Resident->IsActive());
 
 	// #4807: a landblock-requested set is released once none of the landblocks that asked for it has been
-	// resident for the grace period. A resident landblock, or a request with no landblock, keeps it.
+	// resident for the grace period. A resident landblock keeps it, a dungeon by its rooms alone (#9608).
 	{
 		const uint8 TownKit = static_cast<uint8>(ESet::Holtburg);   // only the store landblock asks for it
 		const uint8 Stairs = static_cast<uint8>(ESet::Stairs);
-		const uint8 Pinned = static_cast<uint8>(ESet::FurnishedChamber);
+		const uint8 Chamber = static_cast<uint8>(ESet::FurnishedChamber);
+		const uint8 Entrance = static_cast<uint8>(ESet::SandEntrance);
 		Streamer->EnsureTownDecorationAssets(0xA9B4, AcGeneralStore::ExteriorId);
 		Streamer->EnsureTownDecorationAssets(0xBA8A, 0x02000278);
-		Streamer->EnsureTownDecorationSet(ESet::FurnishedChamber);
+		Streamer->EnsureTownDecorationSet(ESet::FurnishedChamber, 0x8C04);
+		Streamer->EnsureTownDecorationSet(ESet::SandEntrance, 0xA9B4);
+		Streamer->SandEntranceDressing = NewObject<UStaticMesh>();
 		Streamer->State().SceneryActors.Add(0xBA8A, nullptr); // the stairs' landblock stays resident
+		Streamer->State().EnvCellActors.Add(0x8C040100u); // one room of the dungeon stands
 		Streamer->ReleaseUnusedTownDecorationSets(1000.0);
 		Streamer->ReleaseUnusedTownDecorationSets(1029.0);
 		TestTrue(TEXT("a set is kept through the grace period"), Streamer->State().TownDecorationLoads.Contains(TownKit));
@@ -103,7 +107,14 @@ bool FAcTownDecorationAssetsTest::RunTest(const FString&)
 		TestFalse(TEXT("a set no resident landblock needs is released after the grace period"),
 			Streamer->State().TownDecorationLoads.Contains(TownKit));
 		TestTrue(TEXT("a resident landblock keeps its set"), Streamer->State().TownDecorationLoads.Contains(Stairs));
-		TestTrue(TEXT("a request with no landblock stays for the session"), Streamer->State().TownDecorationLoads.Contains(Pinned));
+		TestTrue(TEXT("a standing room keeps its dungeon set"), Streamer->State().TownDecorationLoads.Contains(Chamber));
+		TestFalse(TEXT("the desert entrance set goes like a town's"), Streamer->State().TownDecorationLoads.Contains(Entrance));
+		TestNull(TEXT("its fitted bank goes with it"), Streamer->SandEntranceDressing.Get());
+		Streamer->State().EnvCellActors.Reset();
+		Streamer->ReleaseUnusedTownDecorationSets(1040.0);
+		TestTrue(TEXT("a dungeon set is kept through the grace period"), Streamer->State().TownDecorationLoads.Contains(Chamber));
+		Streamer->ReleaseUnusedTownDecorationSets(1071.0);
+		TestFalse(TEXT("a dungeon set goes once its last room has"), Streamer->State().TownDecorationLoads.Contains(Chamber));
 		Streamer->EnsureTownDecorationAssets(0xA9B4, AcGeneralStore::ExteriorId);
 		TestTrue(TEXT("a released set is requested again when a landblock needs it"),
 			Streamer->State().TownDecorationLoads.Contains(TownKit));

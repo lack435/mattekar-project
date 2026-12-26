@@ -30,6 +30,13 @@ An object-instance change also invalidates values and restarts its query.
 The transport thread sends pending stops before starting a replacement query,
 using the session's action sequence. It sends each transition once.
 
+The retail client asks for health once per selection. Later servers then send
+0x01C0 again about every five seconds while the target stays selected. A
+classic GDL server (February 2005 rules) only answers queries, so on its rule
+profile the health query repeats every five seconds
+while the target can be attacked and lives
+(`FClientRuleProfile::HealthQueryInterval`).
+
 A response is accepted only for the current selected ID and its active query.
 Wrapped replies must address the current player. Finite fractions are clamped
 to [0,1]. A non-finite health response invalidates that meter. A successful

@@ -1,4 +1,5 @@
 #include "AcCore/AcMotionSequence.h"
+#include "AcCore/AcMotionInterpreter.h"
 
 #include "AcObjectFrame.h"
 #include <cmath>
@@ -11,9 +12,15 @@ namespace AcCore
 	static constexpr uint32_t PendingActionBit = 0x10000000u;
 	static constexpr float MinimumAdvanceRate = 0.0002f;
 
-	void FMotionSequence::QueueMotion(uint32_t Command, uint32_t Transitions)
+	void FMotionSequence::SetJumpPolicy(uint32_t ForwardCommand, bool bHoldsJump)
 	{
-		PendingMotions.push_back({Command, Transitions});
+		bForwardBlocksJump = !MotionCommand::AllowsJump(ForwardCommand);
+		bSelectionHoldsJump = bHoldsJump;
+	}
+
+	void FMotionSequence::QueueMotion(uint32_t Command, uint32_t Transitions, bool bBlocksJump)
+	{
+		PendingMotions.push_back({Command, Transitions, bBlocksJump});
 		size_t Latest = PendingMotions.size();
 		while (Latest != 0 && !PendingMotions[Latest - 1].Transitions)
 		{

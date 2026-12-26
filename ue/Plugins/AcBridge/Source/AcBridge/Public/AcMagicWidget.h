@@ -181,6 +181,8 @@ private:
 	void ClearSearchAndFilters();
 	/** The check boxes as the school and level filters say. */
 	void SyncFilterChecks();
+	/** Only the schools and levels the server has get a check box. */
+	void RefreshOfferedFilters();
 	/** Save the school and level filters in the character's layout profile (through the domain). */
 	void SaveSpellFilters() const;
 	void ApplyModel();

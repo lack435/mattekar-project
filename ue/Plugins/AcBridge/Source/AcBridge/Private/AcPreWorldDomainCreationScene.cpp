@@ -8,6 +8,7 @@
 #include "AcCharacterSceneFigure.h"
 #include "AcCharacterSceneSpots.h"
 #include "AcCharacterScreens.h"
+#include "AcCore/AcStartingGear.h"
 #include "AcNativeSessionTypes.h"
 #include "AcPreWorldModel.h"
 #include "AcPreWorldNativeCreation.h"
@@ -84,7 +85,19 @@ bool UAcPreWorldDomain::UpdateCreationScene(float Dt)
 	Signature = HashCreationDress(State.PartSwaps, Signature);
 	Signature = HashCreationDress(State.TextureOverrides, Signature);
 	Signature = HashCreationDress(State.PaletteShifts, Signature);
-	Signature = FMath::Max(HashCreationDress(State.Palettes, Signature), 1u);
+	Signature = HashCreationDress(State.Palettes, Signature);
+	// The pages about what the character can do show the weapon, the first two ready with it; the others the clothes.
+	static constexpr int32 ProfessionPage = 1;
+	static constexpr int32 SkillsPage = 2;
+	static constexpr int32 SummaryPage = 5;
+	const bool bReady = NativeCreationPage == ProfessionPage || NativeCreationPage == SkillsPage;
+	const AcCore::FStartingArms Arms = NativeCreation && (bReady || NativeCreationPage == SummaryPage)
+		? FindCreationArms() : AcCore::FStartingArms();
+	FAcCharacterSceneStance Stance;
+	Stance.Style = bReady ? Arms.Style : 0u;
+	Stance.bGuarded = bReady && Arms.bShield;
+	Signature = HashCombineFast(Signature, HashCombineFast(Arms.WeaponClassId * 2u + (Arms.bShield ? 1u : 0u), Stance.Style));
+	Signature = FMath::Max(Signature, 1u);
 	if (Signature == CreationSceneSignature && Scene->IsShowingLook())
 	{
 		if (Place != CreationScenePlace)
@@ -103,7 +116,8 @@ bool UAcPreWorldDomain::UpdateCreationScene(float Dt)
 	Look.Body.PaletteShifts = State.PaletteShifts;
 	Look.Body.Palettes = State.Palettes;
 	Look.Body.Signature = Signature;
-	Scene->ShowLook(Place, Heritage, MoveTemp(Look), FAcCharacterSceneStance());
+	Stance.bMirrored = ArmCreationFigure(Arms, Look);
+	Scene->ShowLook(Place, Heritage, MoveTemp(Look), Stance);
 	return true;
 }
 

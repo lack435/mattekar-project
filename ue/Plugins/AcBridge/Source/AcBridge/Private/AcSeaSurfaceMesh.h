@@ -7,6 +7,7 @@
 
 class UMaterialInstanceDynamic;
 class UAcUploadedMeshComponent;
+struct FAcPackedMeshSection;
 struct FProcMeshSection;
 
 namespace AcSeaSurfaceMesh
@@ -22,7 +23,7 @@ namespace AcSeaSurfaceMesh
 
 	void BuildSpraySection(const FProcMeshSection& Water, TConstArrayView<uint8> SurfProximity,
 		FProcMeshSection& OutSection);
-	void AddSpray(UAcUploadedMeshComponent& Mesh, UMaterialInstanceDynamic& Surface, const FProcMeshSection& Spray);
+	void AddSpray(UAcUploadedMeshComponent& Mesh, UMaterialInstanceDynamic& Surface, FAcPackedMeshSection&& Spray);
 
 	// Positions and UVs are local to one ownership rectangle. UVs run south to north.
 	void Subdivide(TArray<FVector>& InOutPositions, TArray<FVector>& InOutNormals,

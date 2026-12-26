@@ -185,6 +185,7 @@ bool FAcPreWorldNativeCreation::RandomizeFirst(uint32 Heritage)
 		return false;
 	}
 	Choice.Headgear.Style = -1;
+	AcPreWorldMatchedLook::GiveHair(Tables, Choice);
 	return true;
 }
 

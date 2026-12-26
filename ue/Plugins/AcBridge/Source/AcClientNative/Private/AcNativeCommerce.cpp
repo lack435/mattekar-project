@@ -6,6 +6,7 @@
 #include "AcCore/AcVendorTradeGameplay.h"
 #include "AcCoreCommerceProjection.h"
 #include "AcCoreInventoryProjection.h"
+#include "AcNativeWireText.h"
 #include "Containers/Set.h"
 #include "HAL/UnrealMemory.h"
 #include "Math/UnrealMathUtility.h"
@@ -140,11 +141,6 @@ void AcObserveNativeCommerce(AcCore::FShadowState& World, FAcNativeVendorStatus&
 	}
 }
 
-static void CopyCommerceText(const std::string& Text, char* Out, SIZE_T Capacity)
-{
-	FMemory::Memcpy(Out, Text.data(), FMath::Min(Text.size(), Capacity - 1));
-}
-
 static void CopyVendorItem(uint32 Id, const AcCore::FPublicWeenieDesc& Description,
 	uint32 Currency, AcVendorItem& Out)
 {
@@ -161,7 +157,7 @@ static void CopyVendorItem(uint32 Id, const AcCore::FPublicWeenieDesc& Descripti
 	const std::string Name = AcCore::FormatItemDisplayName(Description);
 	if (!Name.empty())
 	{
-		CopyCommerceText(Name, Out.name, sizeof(Out.name));
+		AcCopyNativeWireText(Name, Out.name);
 		Out.metadata_flags |= AC_INVENTORY_META_NAME;
 	}
 }
@@ -294,11 +290,11 @@ void AcProjectCoreVendor(const AcCore::FShadowState& World, uint32 ActiveVendor,
 	Header.accepts_magic = 1u;
 	Header.buy_price_multiplier = Vendor->BuyPriceMultiplier;
 	Header.sell_price_multiplier = Vendor->SellPriceMultiplier;
-	CopyCommerceText(Vendor->CurrencyDataId ? Vendor->CurrencyName : std::string("Pyreal"),
-		Header.currency_name, sizeof(Header.currency_name));
+	AcCopyNativeWireText(Vendor->CurrencyDataId ? Vendor->CurrencyName : std::string("Pyreal"),
+		Header.currency_name);
 	if (const auto Object = World.GetObjects().find(ActiveVendor); Object != World.GetObjects().end())
 	{
-		CopyCommerceText(Object->second.Description.Weenie.Name.Text, Header.vendor_name, sizeof(Header.vendor_name));
+		AcCopyNativeWireText(Object->second.Description.Weenie.Name.Text, Header.vendor_name);
 	}
 	TSet<uint32> Seen;
 	AppendVendorStock(*Vendor, Out, Seen);
@@ -363,7 +359,7 @@ void AcProjectCoreTrade(const AcCore::FShadowState& World, AcTradeSession& Out,
 	Out.partner_count = static_cast<uint32>(Trade.PartnerItems.size());
 	if (const auto Partner = World.GetObjects().find(Trade.PartnerId); Partner != World.GetObjects().end())
 	{
-		CopyCommerceText(Partner->second.Description.Weenie.Name.Text, Out.partner_name, sizeof(Out.partner_name));
+		AcCopyNativeWireText(Partner->second.Description.Weenie.Name.Text, Out.partner_name);
 	}
 	CopyTradeOffer(World, Trade.SelfItems, OutSelfItems);
 	CopyTradeOffer(World, Trade.PartnerItems, OutPartnerItems);

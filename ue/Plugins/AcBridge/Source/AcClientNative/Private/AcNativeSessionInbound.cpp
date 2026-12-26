@@ -6,6 +6,7 @@
 #include "AcNativeMotionCapture.h"
 #include "AcNativeOperationHistory.h"
 #include "AcNativeOperationText.h"
+#include "AcNativeWireText.h"
 
 #include "AcCore/AcDatDownloadMessages.h"
 #include "AcCore/AcLoginMessages.h"
@@ -21,7 +22,7 @@ void FAcNativeSessionWorker::FinishDatNegotiation()
 	}
 	bSentDatEnd = true;
 	Startup.MarkLogin(EAcNativeLoginMark::DatEndSent);
-	if (PendingRoster)
+	if (PendingRoster && IsServerSettled(FPlatformTime::Seconds()))
 	{
 		PublishRoster(*PendingRoster);
 		PendingRoster.reset();
@@ -179,7 +180,7 @@ void FAcNativeSessionWorker::HandleMessage(const uint8* Data, size_t Size, uint3
 		PrepareScripts(Data, Size);
 		AcCore::FInboundMessage Message;
 		bool bApplied = false;
-		TArray<uint32> LeftContainers;
+		uint32 LeftContainer = 0;
 		{
 			FScopeLock Lock(&UpdateMutex);
 			const bool bTrackingEntry = Startup.IsTrackingEntry();
@@ -204,10 +205,11 @@ void FAcNativeSessionWorker::HandleMessage(const uint8* Data, size_t Size, uint3
 				{
 					PruneDecalVendorBuyLocked();
 				}
-				if (Vendor.Id && (Vendor.Response != PreviousVendorResponse || Vendor.Generation != PreviousVendorGeneration))
+				// #9637: retail's Handle_VendorInfo (0x566AB0) closes the container outside the pack first.
+				if ((Vendor.Id && (Vendor.Response != PreviousVendorResponse || Vendor.Generation != PreviousVendorGeneration)) ||
+					ExternalContainer.IsEndedBy(WorldState, Applied))
 				{
-					// #9637: retail's Handle_VendorInfo (0x566AB0) closes the container outside the pack first.
-					LeftContainers = ExternalContainer.CloseForVendor();
+					LeftContainer = ExternalContainer.EndViewing();
 				}
 				FAcNativeGameplayText TradeNotice;
 				if (Phase == EAcNativeSessionPhase::InWorld && !bCloseRequested.load() &&
@@ -284,9 +286,9 @@ void FAcNativeSessionWorker::HandleMessage(const uint8* Data, size_t Size, uint3
 				Startup.Reduce(StartupAdmission, Message, SelectedId, Decode, Observation, WorldState);
 			}
 		}
-		for (const uint32 ContainerId : LeftContainers)
+		if (LeftContainer)
 		{
-			SendStopViewing(ContainerId);
+			SendStopViewing(LeftContainer);
 		}
 		LogBadPose(Type, Message, Data, Size);
 		if (bApplied)
@@ -367,7 +369,7 @@ void FAcNativeSessionWorker::HandleMessage(const uint8* Data, size_t Size, uint3
 		AcCore::FInboundMessage Message;
 		FScopeLock Lock(&UpdateMutex);
 		WorldState.Consume(Data, Size, Message);
-		Update.WorldName = UTF8_TO_TCHAR(WorldState.GetWorldName().c_str());
+		Update.WorldName = AcDecodeNativeWireText(WorldState.GetWorldName());
 		break;
 	}
 	case AcCore::CharacterListMessageType:
@@ -378,7 +380,8 @@ void FAcNativeSessionWorker::HandleMessage(const uint8* Data, size_t Size, uint3
 			AcCore::DecodeCharacterList(Data, Size, List))
 		{
 			Startup.MarkLogin(EAcNativeLoginMark::RosterDecoded);
-			if (bSentDatEnd && (!bReturning || (Phase == EAcNativeSessionPhase::ReturningToCharacterList && bLogoffConfirmed)))
+			if (bSentDatEnd && (bReturning ? Phase == EAcNativeSessionPhase::ReturningToCharacterList && bLogoffConfirmed
+				: IsServerSettled(FPlatformTime::Seconds())))
 			{
 				PublishRoster(List);
 			}

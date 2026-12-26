@@ -121,6 +121,14 @@ namespace AcCore
 			return Found == std::end(AnimationEmotes) ? 0u : Found->Command;
 		}
 
+		bool AllowsJump(uint32_t Command)
+		{
+			const auto IsWithin = [Command](uint32_t First, uint32_t Last) { return Command >= First && Command <= Last; };
+			return Command != 0x10000057u && !IsWithin(0x1000006Fu, 0x10000078u) && !IsWithin(0x1000012Bu, 0x10000134u) &&
+				Command != 0x1000019Bu && Command != 0x40000008u && !IsWithin(0x40000016u, 0x40000018u) &&
+				!IsWithin(0x4000001Eu, 0x40000039u);
+		}
+
 		bool IsAnimationEmote(uint32_t Command)
 		{
 			return std::any_of(std::begin(AnimationEmotes), std::end(AnimationEmotes),

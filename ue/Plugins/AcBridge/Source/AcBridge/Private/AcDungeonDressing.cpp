@@ -311,7 +311,7 @@ void UAcDungeonDressing::Hibernate()
 	++RegionGeneration;
 }
 
-bool UAcDungeonDressing::EnsurePassageFit(const FAcEnvCell& Cell, TFunctionRef<const FAcEnvCell*(uint16)> FindCell)
+bool UAcDungeonDressing::EnsurePassageFit(const FAcEnvCell& Cell, uint32 FullCellId, TFunctionRef<const FAcEnvCell*(uint16)> FindCell)
 {
 	TArray<FString> Names = AcDrudgeArmory::Meshes(Cell, FindCell);
 	if (Names.IsEmpty())
@@ -329,7 +329,7 @@ bool UAcDungeonDressing::EnsurePassageFit(const FAcEnvCell& Cell, TFunctionRef<c
 	bool bReady = true;
 	if (Names.IsEmpty() && AcDrudgeHall::CitadelPanels(Cell).Slots && Streamer)
 	{
-		return Streamer->EnsureTownDecorationSet(AcTownDecorationAssets::ESet::DrudgeCitadel);
+		return Streamer->EnsureTownDecorationSet(AcTownDecorationAssets::ESet::DrudgeCitadel, FullCellId >> 16);
 	}
 	for (const FString& Name : Names)
 	{
@@ -406,7 +406,7 @@ void UAcDungeonDressing::DressCell(UStaticMeshComponent& Shell, const FAcEnvCell
 	}
 	// The streamer holds a dressed cell until the chamber set has loaded (EnsureDungeonCellAssets).
 	if (!IsDressed(Cell) || !AreRecipeKitsLoaded() ||
-		(Streamer && !Streamer->EnsureTownDecorationSet(AcTownDecorationAssets::ESet::FurnishedChamber)))
+		(Streamer && !Streamer->EnsureTownDecorationSet(AcTownDecorationAssets::ESet::FurnishedChamber, FullCellId >> 16)))
 	{
 		return;
 	}

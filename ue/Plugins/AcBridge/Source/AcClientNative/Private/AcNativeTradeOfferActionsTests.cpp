@@ -147,9 +147,14 @@ bool FAcNativeTradeOfferActionsTest::RunTest(const FString&)
 					EInventoryRefusal::PlacingOwnTradeOffer : EInventoryRefusal::PlacingPartnerTradeOffer));
 			TestEqual(TEXT("F names the offer in the container notice"), AcNativeInventoryRefusalText(Take, World, Id),
 				FString::Printf(TEXT("The %s can't be put in the container"), Name));
-			TestTrue(TEXT("drag remains blocked for offered items"),
-				AcCore::PlanInventoryAction(World, {EInventoryIntent::Drop, Id}, 0).Refusal ==
-				EInventoryRefusal::InvalidItem);
+			const auto Drop = AcCore::PlanInventoryAction(World, {EInventoryIntent::Drop, Id}, 0);
+			TestTrue(TEXT("drag remains blocked for offered items"), Drop.Refusal ==
+				(bOwn ? EInventoryRefusal::DroppingOwnTradeOffer : EInventoryRefusal::InvalidItem));
+			if (bOwn)
+			{
+				TestEqual(TEXT("a refused drop names the offer"), AcNativeInventoryRefusalText(Drop, World, Id),
+					FString::Printf(TEXT("You are trading the %s, it cannot be dropped"), Name));
+			}
 			++Id;
 		}
 	}

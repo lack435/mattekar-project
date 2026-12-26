@@ -107,7 +107,6 @@ public:
 	bool RunConfiguredWindowFallbackProbe(TSubclassOf<UAcMapWindow> IncompleteClass,
 		FString& OutResult);
 #endif
-	bool RunPackagedMarkerAcceptance(const FString& Phase, FString& OutResult);
 	void QueryPoiFeatures(int32 Level, const FBox2D& Bounds,
 		TArray<FMattekarMapPoiFeature>& OutFeatures) const;
 	/**

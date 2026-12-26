@@ -135,6 +135,11 @@ private:
 		/** Whether each component was asleep under scalability at the end of the last tick, so a wake is seen. */
 		bool bComponentAsleep = false;
 		bool bWorldComponentAsleep = false;
+		/** World seconds since which the weapon has shown its element, or negative while it does not: how far a woken
+		 *  effect is warmed up (#9748). */
+		double ShownSinceSeconds = -1.0;
+		/** World seconds before which an effect asleep on screen is not woken again by the domain. */
+		double NextWakeSeconds = 0.0;
 
 		/** Call Function on each live component: the element's system, then its world system. */
 		template <typename FunctionType>
@@ -325,6 +330,8 @@ private:
 	void Present(uint64 Key, AActor& Actor, uint32 ObjectId, uint32 SetupId, uint8 Element, float Strength,
 		const FLinearColor& Tint, TConstArrayView<FVector> HooksCm, bool bRunning, const FAcFrameContextV2& Ctx,
 		float Dt);
+	/** Start an effect that slept out of view afresh as it comes back, warmed up to how it would look had it run on. */
+	void Wake(FPresentation& Presentation, const AActor& Actor, double Now);
 	void Retire(FPresentation& Presentation);
 	void ReleaseAll();
 	/** Drop every ranged blow, playing or waiting, and every remembered flight. */
@@ -444,4 +451,6 @@ private:
 		double OverlayMs = 0.0;
 	};
 	FTickProfile Profile;
+	/** Seconds this frame has spent warming up effects that came back into view (#9748). */
+	double WarmUpSeconds = 0.0;
 };

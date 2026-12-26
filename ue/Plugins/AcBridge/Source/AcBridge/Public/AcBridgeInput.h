@@ -8,6 +8,9 @@
 #include "AcGamepadCursor.h"
 #include "AcGamepadFocus.h"
 #include "AcGamepadLockOn.h"
+#include "AcGamepadMovement.h"
+#include "AcGamepadSpellPlacer.h"
+#include "AcGamepadSpellWalk.h"
 #include "AcGamepadWheel.h"
 #include "AcHeldKeyReport.h"
 #include "AcLookCursorHold.h"
@@ -131,6 +134,8 @@ public:
 	bool CanUseGamepadCrosses() const;
 	FAcGamepadCrosses& GetGamepadCrosses() { return GamepadCrosses; }
 	const FAcGamepadCrosses& GetGamepadCrosses() const { return GamepadCrosses; }
+	/** Whether the gamepad's Inspect was pressed since last asked: UAcTargetHudDomain opens or folds the target's Details. */
+	bool ConsumeGamepadInspect();
 	/** Whether the window cursor may be on: the world, with no shell menu over it. */
 	bool CanUseGamepadCursor() const;
 	FAcGamepadCursor& GetGamepadCursor() { return GamepadCursor; }
@@ -147,8 +152,24 @@ public:
 	/** The button that chooses the player, and what is chosen now. */
 	FKey FindGamepadAimSelfKey() const;
 	uint32 GetGamepadAimTarget() const;
+	/** #9506: this input while a gamepad is what the player last used, else null. */
+	UAcBridgeInput* IfGamepadInUse();
+	/** Whether something that stands in the world, not the player, is targeted while the pad is in use. */
+	bool HasGamepadWorldTarget() const;
+	/** Off to the world with the windows still open, to choose who gets the item: the nearest who can is targeted. */
+	void ChooseGiveTargetWithGamepad(uint32 ItemId);
+	/** Whether the pad's spell bar buttons may act: the magic stance, with the pad playing the game. */
+	bool CanUseGamepadSpells() const;
+	FAcGamepadSpellWalk& GetGamepadSpellWalk() { return GamepadSpellWalk; }
+	/** Has the pad while spells are put on the spell bar from a window. */
+	FAcGamepadSpellPlacer& GetGamepadSpellPlacer() { return GamepadSpellPlacer; }
+	const FAcGamepadSpellPlacer& GetGamepadSpellPlacer() const { return GamepadSpellPlacer; }
+	/** The wheel of spell tabs, on the right stick alone. */
+	FAcGamepadWheel& GetGamepadTabWheel() { return GamepadTabWheel; }
+	const FAcGamepadWheel& GetGamepadTabWheel() const { return GamepadTabWheel; }
 	FAcGamepadWheel& GetGamepadWheel() { return GamepadWheel; }
 	const FAcGamepadWheel& GetGamepadWheel() const { return GamepadWheel; }
+	bool IsAnyGamepadWheelOpen() const { return GamepadWheel.IsOpen() || GamepadTabWheel.IsOpen(); }
 	/** The button the wheel of windows is on does something else when tapped. */
 	bool IsGamepadWheelShared() const;
 	float GetStickDeadZone() const { return GamepadSettings.StickDeadZone; }
@@ -156,6 +177,8 @@ public:
 	void SetMouseHiddenForGamepad(bool bHidden);
 	/** The pad button that runs ActionId now, for its picture; invalid when none does. */
 	FKey FindGamepadKey(FName ActionId) const;
+	/** The same, and invalid while the spell bar has that button (the magic stance). */
+	FKey FindGamepadKeyNow(FName ActionId) const;
 	/** The character heading (AC degrees) UE is commanding this frame. */
 	float GetHeadingDeg() const { return HeadingDeg; }
 	/** Subsystem feeds the live character heading (AC degrees) so RMB-press seeds without a snap. */
@@ -419,6 +442,7 @@ public:
 		bDiagnosticPlatformFocusOverride = bEnabled;
 		if (bEnabled) { NotifyApplicationActivationChanged(true); }
 	}
+	bool HasDiagnosticPlatformFocusOverride() const { return bDiagnosticPlatformFocusOverride; }
 	/** Count an injected key as physically held (Windows cannot see it), as its real press and release would. */
 	void SetDiagnosticPhysicalKeyHeld(const FKey& Key, bool bHeld);
 	bool SetDiagnosticOriginalViewMouseLook(bool bHeld);
@@ -506,6 +530,8 @@ private:
 	void ApplyLookStick(float DeltaSeconds);
 	/** The movement stick as buttons, and the heading that goes with them; unset leaves the buttons as they are. */
 	TOptional<float> ApplyMoveStick(uint32& InOutButtons, float DeltaSeconds);
+	/** The pad was used last and the player's Autorun is on: the character runs where the camera looks. */
+	bool IsGamepadSteeringAutorun() const;
 	bool DispatchGamepadBinding(FName ActionId);
 	/**
 	 * A key press on its way to the game: true when it is the pad's first since the mouse was used and an open window
@@ -514,11 +540,20 @@ private:
 	bool HandGamepadOver(const FKey& Key, bool bRepeat);
 	/** A key press on its way to the game: true when the wheel of windows takes it, before all else of the pad's. */
 	bool HandleGamepadWheelPress(const FKeyEvent& Event);
+	/** The same while spells are put on the spell bar. */
+	bool HandleGamepadPlacePress(const FKeyEvent& Event);
 	/** The same for a held trigger's set. */
 	bool HandleGamepadCrossPress(const FKey& Key, bool bRepeat, bool bGameHasPad);
 	bool IsGamepadButtonOf(FName ActionId, const FKey& Key) const;
 	/** The same in target mode (UAcTargetedUseDomain): none of its buttons ever does what it does otherwise. */
 	bool HandleGamepadAimPress(const FKey& Key, bool bRepeat);
+	/** What is done to an item in a window leaves the pad's target in the world alone, which has no pointer to pick again. */
+	bool KeepsGamepadTarget(uint32 ObjectId) const;
+	bool IsPlacedInWorld(uint32 ObjectId) const;
+	void ReturnGamepadToWindows();
+	/** The same for the spell bar's buttons in the magic stance, after target mode's. */
+	bool HandleGamepadSpellPress(const FKeyEvent& Event);
+	bool IsGamepadSpellButton(const FKey& Key) const;
 	/** The same for the window cursor, after the trigger sets. */
 	bool HandleGamepadCursorPress(const FKey& Key, bool bRepeat);
 	/** What Escape closes, without opening the System Menu; whether there was anything. */
@@ -735,8 +770,14 @@ private:
 	FAcGamepadLockOn GamepadLockOn;
 	FAcGamepadFocus GamepadFocus;
 	FAcGamepadWheel GamepadWheel;
+	FAcGamepadWheel GamepadTabWheel{true};
+	FAcGamepadSpellWalk GamepadSpellWalk;
+	FAcGamepadSpellPlacer GamepadSpellPlacer;
 	/** Until when a second press on the button that chose a target is still that. */
 	double GamepadAimedUntil = 0.0;
+	bool bGamepadInspects = false;
+	/** That target was given something, so the press may come after the pad is back in the windows. */
+	bool bGamepadAimGave = false;
 	bool bMouseHiddenForGamepad = false;
 	FGamepadStick MoveStick;
 	FGamepadStick LookStick;
@@ -819,6 +860,7 @@ private:
 	TOptional<bool> InWorldOverrideForTest;
 	TWeakObjectPtr<class UAcTargetedUseDomain> GamepadAimForTest;
 	TOptional<uint32> GamepadAimTargetForTest;
+	TFunction<bool(uint32 ObjectId)> PlacedForTest;
 #endif
 	/** Rate limit for "World click dropped" (#7462, #8422). */
 	FAcRepeatLogThrottle DroppedWorldClickLog{2.0, 30.0};

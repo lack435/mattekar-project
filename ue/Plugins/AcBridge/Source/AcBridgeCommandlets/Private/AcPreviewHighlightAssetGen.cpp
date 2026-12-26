@@ -53,6 +53,8 @@ static UMaterial* BuildPreviewHighlightMaterial()
 	Material->SetShadingModel(MSM_Unlit);
 	// The posed copy of the figure is a skinned mesh; an armour piece's overlay a static one.
 	Material->bUsedWithSkeletalMesh = true;
+	// A remastered garment's cloth is drawn from both sides, whichever way its faces are wound.
+	Material->TwoSided = true;
 	Material->bUsedWithStaticLighting = false;
 
 	// The stage sets Intensity on its instance (0 dark, 1 a selection's flash at its brightest).

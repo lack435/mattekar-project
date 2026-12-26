@@ -1,4 +1,5 @@
 #include "AcWeatherDomain.h"
+#include "AcAdminFog.h"
 #include "AcSnowWeather.ush"
 #include "Util/AcPrecipitationCycle.h"
 #include "Util/AcClimateWeather.h"
@@ -492,6 +493,7 @@ void UAcWeatherDomain::OnBridgeLost()
 	WeatherWind = FVector2D::ZeroVector;
 	EasedLightingOverlay = FAcWeatherLightingOverlay();
 	LightingOverlay = FAcWeatherLightingOverlay();
+	AdminFog.Reset();
 	LightningEnvelope = 0.0f;
 	CurrentWeatherExposureOffset = 0.0f;
 	ResetPrecipitationField(0.0f);
@@ -594,6 +596,7 @@ void UAcWeatherDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	TransitionSeconds = Ctx.bCharacterScene ? 0.001f
 		: FMath::Max(0.01f, AcWeatherDomainInternal::CVarTransitionSeconds.GetValueOnGameThread());
 
+	AdvanceAdminFog(Dt);
 	const AcWeather& Weather = Ctx.Frame->weather;
 	const bool bValid = (Weather.flags & AC_WEATHER_VALID) != 0;
 	bWeatherFrameValid = bValid;
@@ -1477,5 +1480,11 @@ void UAcWeatherDomain::UpdateLightingOverlay(const FAcWeatherProfile& Profile, b
 	LightingOverlay.ColorGradeWeight =
 		FMath::Max(Eased.ColorGradeWeight, FMath::Abs(CurrentWeatherExposureOffset + FlashExposure)) * GradeScale;
 	LightingOverlay.LightningEnvelope = Target.LightningEnvelope;
+	LightingOverlay.SkylightTint = FLinearColor::White;
+	if (bVisible && AdminFog && AdminFog->GetStrength() > 0.0f)
+	{
+		LightingOverlay.SkylightTint = AdminFog->GetLightTint();
+		LightingOverlay.SunIntensityMultiplier *= FMath::Lerp(1.0f, 0.5f, AdminFog->GetStrength());
+	}
 	LightingOverlay.ExposureOffset = CurrentWeatherExposureOffset * ExposureScale + FlashExposure;
 }

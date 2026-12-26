@@ -1,4 +1,4 @@
-#include "AcShellGamepad.h"
+#include "AcShellGamepadTestLayer.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -33,66 +33,6 @@
 // #9506, #3782: the gamepad before the world, pressed through the pad layer and then Slate's own routing, as the
 // game's input is. The screens are hosted in a virtual window, so their controls take Slate's focus as a player's would.
 
-namespace AcShellGamepadTests
-{
-	class FScopedPad final
-	{
-	public:
-		explicit FScopedPad(bool bOn)
-			: Variable(*IConsoleManager::Get().FindConsoleVariable(TEXT("ac.Gamepad")))
-			, Previous(Variable.GetInt())
-		{
-			Variable.SetWithCurrentPriority(bOn ? 1 : 0);
-			// Whatever session an earlier test left behind.
-			AcGamepad::SetSessionBackend(true);
-		}
-		~FScopedPad()
-		{
-			AcGamepad::SetSessionBackend({});
-			Variable.SetWithCurrentPriority(Previous);
-		}
-
-	private:
-		IConsoleVariable& Variable;
-		int32 Previous = 0;
-	};
-
-	/** Slate asks a widget for its mark in private. */
-	class FFocusMark : public SWidget
-	{
-	public:
-		static bool Has(const SWidget& Widget) { return (Widget.*(&FFocusMark::GetFocusBrush))() != nullptr; }
-	};
-
-	/** The layer with a device of the test's own, and no game viewport to ask for the keyboard. */
-	class FTestLayer final : public FAcShellGamepad
-	{
-	public:
-		FTestLayer() : FAcShellGamepad(nullptr) {}
-
-		EAcInputDevice Device = EAcInputDevice::Gamepad;
-
-		/** A key as Slate delivers it: the layer first, then the focused control. Whether the layer kept it. */
-		bool Press(const FKey& Key)
-		{
-			FSlateApplication& Slate = FSlateApplication::Get();
-			const FKeyEvent Event(Key, FModifierKeysState(), Slate.GetUserIndexForKeyboard(), false, 0, 0);
-			if (HandleKeyDownEvent(Slate, Event))
-			{
-				HandleKeyUpEvent(Slate, Event);
-				return true;
-			}
-			FAcUiSlateTestHost::PressKey(Key);
-			return false;
-		}
-		void Frame() { Tick(1.0f / 60.0f, FSlateApplication::Get(), FSlateApplication::Get().GetPlatformCursor().ToSharedRef()); }
-
-	private:
-		EAcInputDevice GetDevice() const override { return Device; }
-		float GetStickDeadZone() const override { return 0.2f; }
-		bool MayTakeFocus() const override { return true; }
-	};
-}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcShellPadStickTest, "Mattekar.Input.Gamepad.StickMovesAsDPad",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -111,6 +51,20 @@ bool FAcShellPadStickTest::RunTest(const FString&)
 	Stick.Update(FVector2D::ZeroVector, 0.016f, bRepeat);
 	TestEqual(TEXT("up is up"), Stick.Update(FVector2D(0.1, 0.9), 0.016f, bRepeat), EKeys::Gamepad_DPad_Up);
 	TestFalse(TEXT("let go in between, a press again"), bRepeat);
+	// A thumb rolls about the diagonal without choosing to.
+	TestFalse(TEXT("up, leaning over a little, is still up"), Stick.Update(FVector2D(0.75, 0.65), 0.016f, bRepeat).IsValid());
+	TestEqual(TEXT("clearly to the side it is not"), Stick.Update(FVector2D(0.95, 0.2), 0.016f, bRepeat), EKeys::Gamepad_DPad_Right);
+	TestFalse(TEXT("nor back at once"), Stick.Update(FVector2D(0.65, 0.75), 0.016f, bRepeat).IsValid());
+	Stick.Update(FVector2D::ZeroVector, 0.016f, bRepeat);
+	TestEqual(TEXT("a first push between the two is down"), Stick.Update(FVector2D(0.72, -0.7), 0.016f, bRepeat), EKeys::Gamepad_DPad_Down);
+	int32 Presses = 0;
+	Stick.Update(FVector2D::ZeroVector, 0.016f, bRepeat);
+	// Slowly out through the threshold and back, trembling.
+	for (const double Push : {0.3, 0.5, 0.56, 0.53, 0.57, 0.52, 0.58, 0.7, 0.9, 0.6, 0.5, 0.45, 0.43, 0.41, 0.3, 0.1})
+	{
+		Presses += Stick.Update(FVector2D(0.05, -Push), 0.016f, bRepeat).IsValid() ? 1 : 0;
+	}
+	TestEqual(TEXT("one slow push is one step"), Presses, 1);
 	return true;
 }
 

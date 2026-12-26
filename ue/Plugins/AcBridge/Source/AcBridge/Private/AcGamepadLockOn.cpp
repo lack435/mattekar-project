@@ -4,10 +4,6 @@
 #include "Math/Rotator.h"
 #include "Math/UnrealMathUtility.h"
 
-THIRD_PARTY_INCLUDES_START
-#include "ac_bridge_protocol.h"
-THIRD_PARTY_INCLUDES_END
-
 static constexpr double FarthestCm = AcNativeLockOnReachMeters * 100.0;
 /** A pillar passed while circling hides the target for less. */
 static constexpr float LongestUnseenSeconds = 3.0f;
@@ -40,9 +36,6 @@ void FAcGamepadLockOn::Pause()
 {
 	CameraGoal.Reset();
 	CameraSpeed = 0.0f;
-	bMoving = bRun = false;
-	PushSeconds = WalkSeconds = 0.0f;
-	Forward = Side = 0;
 }
 
 bool FAcGamepadLockOn::Toggle()
@@ -115,6 +108,13 @@ TOptional<float> FAcGamepadLockOn::GetTargetYaw() const
 	return static_cast<float>(Latest.Offset.Rotation().Yaw);
 }
 
+TOptional<float> FAcGamepadLockOn::GetTargetHeading() const
+{
+	const TOptional<float> TargetYaw = GetTargetYaw();
+	// AC heading 90 (east) is UE yaw 0.
+	return TargetYaw ? FRotator3f::ClampAxis(*TargetYaw + 90.0f) : TOptional<float>();
+}
+
 float FAcGamepadLockOn::TurnCamera(float CameraYawDeg, float DeltaSeconds)
 {
 	constexpr float SlackDeg = 2.0f;
@@ -143,76 +143,4 @@ float FAcGamepadLockOn::TurnCamera(float CameraYawDeg, float DeltaSeconds)
 	const float Turn = Reach - (Reach - Carry) * Decay;
 	CameraSpeed = (CameraSpeed - Omega * Carry) * Decay;
 	return Turn;
-}
-
-void FAcGamepadLockOn::ReadStick(const FVector2D& Stick)
-{
-	// Degrees off straight sideways within which a push only circles, and off straight ahead within which it only walks.
-	// Each is wider for a push already doing it, so a thumb near an edge does not flicker: every new forward or backward
-	// press breaks off a repeating attack.
-	constexpr double SideDeg = 35.0;
-	constexpr double StraightDeg = 22.0;
-	static constexpr double KeepDeg = 8.0;
-	const double Sideways = FMath::RadiansToDegrees(FMath::Atan2(FMath::Abs(Stick.X), FMath::Abs(Stick.Y)));
-	const int32 AheadSign = Stick.Y >= 0.0 ? 1 : -1;
-	const int32 SideSign = Stick.X >= 0.0 ? 1 : -1;
-	const auto Kept = [this](bool bDoingIt) { return !bMoving ? 0.0 : bDoingIt ? KeepDeg : -KeepDeg; };
-	const bool bHasForward = 90.0 - Sideways > SideDeg + Kept(Forward == 0);
-	const bool bHasSide = Sideways > StraightDeg + Kept(Side == 0);
-	Forward = bHasForward ? AheadSign : 0;
-	Side = bHasSide ? SideSign : 0;
-}
-
-TOptional<FAcGamepadLockOn::FMove> FAcGamepadLockOn::Move(const FVector2D& Stick, float CharacterHeadingDeg,
-	float DeltaSeconds)
-{
-	constexpr float TurnDegPerSecond = 720.0f;
-	constexpr double RunAbove = 0.6;
-	constexpr double WalkBelow = 0.5;
-	constexpr float WalkAfterSeconds = 0.12f;
-	// A stick just leaving its middle, or springing back to it, points anywhere.
-	constexpr double ClearPush = 0.3;
-	constexpr float LightPushSeconds = 0.08f;
-	const double Push = Stick.Size();
-	if (!IsLocked() || Push <= 0.0)
-	{
-		bMoving = bRun = false;
-		PushSeconds = WalkSeconds = 0.0f;
-		return {};
-	}
-	PushSeconds += DeltaSeconds;
-	if (Push >= ClearPush || (!bMoving && PushSeconds >= LightPushSeconds) || (bMoving && WalkSeconds >= WalkAfterSeconds))
-	{
-		if (!bMoving)
-		{
-			HeadingDeg = CharacterHeadingDeg;
-		}
-		ReadStick(Stick);
-		bMoving = true;
-	}
-	if (!bMoving)
-	{
-		return {};
-	}
-	if (Push >= RunAbove)
-	{
-		bRun = true;
-	}
-	WalkSeconds = Push < WalkBelow ? WalkSeconds + DeltaSeconds : 0.0f;
-	if (WalkSeconds >= WalkAfterSeconds)
-	{
-		bRun = false;
-	}
-	if (const TOptional<float> TargetYaw = GetTargetYaw())
-	{
-		// AC heading 90 (east) is UE yaw 0.
-		const float MostTurn = TurnDegPerSecond * FMath::Max(DeltaSeconds, 0.0f);
-		HeadingDeg = FRotator3f::ClampAxis(HeadingDeg +
-			FMath::Clamp(FMath::FindDeltaAngleDegrees(HeadingDeg, *TargetYaw + 90.0f), -MostTurn, MostTurn));
-	}
-	FMove Result;
-	Result.HeadingDeg = HeadingDeg;
-	Result.Buttons = (Forward > 0 ? AC_IN_FORWARD : Forward < 0 ? AC_IN_BACKWARD : 0u) |
-		(Side > 0 ? AC_IN_STRAFE_RIGHT : Side < 0 ? AC_IN_STRAFE_LEFT : 0u) | (bRun ? AC_IN_RUN : 0u);
-	return Result;
 }

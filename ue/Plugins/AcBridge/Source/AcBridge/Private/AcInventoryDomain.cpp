@@ -203,6 +203,7 @@ void UAcInventoryDomain::Deinitialize()
 	Compaction.ResetForDeinitialize();
 	BulkMove.Reset();
 	LootAll.ResetForDeinitialize();
+	GamepadLoot = {};
 	bCloseExternalAfterLootAll = false;
 	DeferredCloseSession = 0;
 	DeferredCloseDeadline = 0.0;
@@ -252,6 +253,11 @@ void UAcInventoryDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 			Result.Action = Model->GetPendingAction();
 			Result.State = static_cast<int32>(NativeResult.State);
 			Result.Error = static_cast<int32>(NativeResult.Error);
+			if (Result.Action == AC_INVENTORY_ACTION_GIVE ||
+				Result.Action == AC_INVENTORY_ACTION_USE_SOURCE_ON_TARGET)
+			{
+				Result.TargetIid = Model->GetPendingTargetIid();
+			}
 			Result.NativeError = static_cast<int32>(NativeResult.ServerError);
 			Result.ObservedVendorGeneration = NativeResult.VendorGeneration;
 			if (NativeResult.Error != AC_INVENTORY_ERROR_NONE)
@@ -262,6 +268,7 @@ void UAcInventoryDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 			HandleBulkMoveResult(Result);
 			HandleCompactionResult(Result);
 			HandleLootAllResult(Result);
+			GamepadLoot.HandleResult(*this, Result);
 			HandleGroundSplitResult(Result);
 			HandleVendorSplitResult(Result);
 			HandleVendorTransactionResult(Result);
@@ -284,6 +291,7 @@ void UAcInventoryDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	TickVendorFollowUp();
 	// After both snapshot phases, so a close Loot All deferred binds the generations its last
 	// Take left; before the background appraisal, which waits on it (IsInventoryWorkPending).
+	GamepadLoot.Tick(*this);
 	TickDeferredExternalClose();
 	TickVendorClose();
 	TickVendorDrop();
@@ -536,6 +544,7 @@ void UAcInventoryDomain::TickOperationResults(FAcBridgeInputWriter* Writer)
 			HandleBulkMoveResult(Result);
 			HandleCompactionResult(Result);
 			HandleLootAllResult(Result);
+			GamepadLoot.HandleResult(*this, Result);
 			HandleVendorSplitResult(Result);
 			HandleGroundSplitResult(Result);
 			HandleVendorTransactionResult(Result);

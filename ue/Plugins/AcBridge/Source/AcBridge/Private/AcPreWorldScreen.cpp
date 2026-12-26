@@ -11,6 +11,7 @@
 #include "AcPreWorldDomain.h"
 #include "AcPreWorldModel.h"
 #include "AcPreWorldPresentationPolicy.h"
+#include "AcServerFeatures.h"
 #include "AcTextStyle.h"
 #include "Kit/AcUiTabStrip.h"
 #include "Blueprint/WidgetTree.h"
@@ -1302,7 +1303,7 @@ void UAcPreWorldScreen::RefreshCreationContext()
 	if (Option != nullptr)
 	{
 		LoreTitle = Option->DisplayName;
-		Lore = Option->Lore;
+		Lore = bProfessionPage ? AcServerFeatures::GetProfessionText(*this, Option->Lore) : Option->Lore;
 	}
 	else if (Town != nullptr)
 	{

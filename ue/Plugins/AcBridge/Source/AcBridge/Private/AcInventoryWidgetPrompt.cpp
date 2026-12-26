@@ -10,6 +10,7 @@
 #include "AcTargetHud.h"
 #include "AcTargetedUse.h"
 #include "AcTargetedUseDomain.h"
+#include "AcUiModel.h"
 #include "AcInventoryWidgetParts.h"
 #include "Kit/AcUiConfirmation.h"
 #include "Kit/AcUiStepper.h"
@@ -665,7 +666,9 @@ void UAcInventoryWidget::HandleOperationResult(const FAcUiInventoryOperationResu
 
 FText UAcInventoryWidget::RefusalText(const FAcUiInventoryOperationResult& Result) const
 {
-	return BoundModel != nullptr ? AcInventoryHelpers::InventoryResultRefusalText(*BoundModel, Result)
+	const UAcUiModel* UiModel = GetUiModel();
+	const bool bTargetIsPlayer = UiModel && UiModel->IsOtherPlayer(static_cast<uint32>(Result.TargetIid));
+	return BoundModel != nullptr ? AcInventoryHelpers::InventoryResultRefusalText(*BoundModel, Result, bTargetIsPlayer)
 		: AcInventoryHelpers::InventoryRefusalText(Result.Action, Result.Error);
 }
 

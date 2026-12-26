@@ -194,6 +194,22 @@ static AcWaterBuild::FMesh BuildMesh(TArray<FVector>&& Positions, TArray<FVector
 	return Mesh;
 }
 
+void AcWaterBuild::PackSurface(FSurface& Surface)
+{
+	const auto Pack = [](FProcMeshSection& Section)
+	{
+		FAcPackedMeshSection Packed = FAcPackedMeshSection::Pack(Section, GMaxRHIFeatureLevel);
+		Section = FProcMeshSection();
+		return Packed;
+	};
+	for (FMesh& Mesh : Surface.Meshes)
+	{
+		Mesh.PackedNear = Pack(Mesh.Near);
+		Mesh.PackedFar = Pack(Mesh.Far);
+		Mesh.PackedSpray = Pack(Mesh.Spray);
+	}
+}
+
 namespace
 {
 	/** The heights of the vertices a surface draws. */

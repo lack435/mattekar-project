@@ -99,6 +99,8 @@ private:
 	void HandleButton(uint32 ElementId);
 	/** Whether a tab or other control of the page took the press. */
 	void SwitchTab(ETab InTab);
+	/** Takes the Contracts tab off a new window when the server has no contracts, closing its gap. */
+	void HideUnsupportedTab();
 	/** Abandon on the Contracts tab: the selected contract, sent at once with no question (UAcJournalDomain). */
 	void AbandonSelectedContract();
 	/** A press on a Page List row at Now (seconds): selects it; the second within a second opens its page. */

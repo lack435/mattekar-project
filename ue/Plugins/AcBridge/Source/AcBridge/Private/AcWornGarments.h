@@ -12,11 +12,28 @@
 #include "Tasks/Task.h"
 #include "AcWornGarments.generated.h"
 
+class FAcCharacterTextureRemaps;
 class UMaterialInterface;
 class USkeletalMesh;
 class UStaticMesh;
 struct FAcCreaturePilotSurface;
 struct FAcWornPartWidths;
+
+/** The colours a garment is for in one palette range: a checksum per colour ramp (AcWornGarments::ColorCheck). */
+struct FAcWornColors
+{
+	int32 Offset = 0;
+	int32 Count = 0;
+	TSet<uint32> Checks;
+};
+
+/** One look of a garment's meshes: the textures the covered parts draw (0x05 old -> new; one they keep is listed as
+ *  itself) and, where other clothing shares those too, the colours. */
+struct FAcWornGarmentLook
+{
+	TMap<uint32, uint32> Textures;
+	TSharedPtr<const FAcWornColors> Colors;
+};
 
 /** One registered garment (ADR 0056): the part swaps it replaces, keyed by (part index, drawn GfxObj),
  *  and its authored payload directory. A hidden part's blank GfxObj is an entry like any other. */
@@ -24,6 +41,16 @@ struct FAcWornGarmentRegistration
 {
 	FString Directory;
 	TArray<TPair<int32, uint32>> Entries;
+	/** The looks it is for: any when unset, none (switched off) when empty. */
+	TOptional<TArray<FAcWornGarmentLook>> Looks;
+};
+
+/** What tells one item from another on the same meshes: the wearer's texture changes (null while they are not known) and
+ *  the palette a part draws with (empty for none). */
+struct FAcWornWearer
+{
+	const FAcCharacterTextureRemaps* Textures = nullptr;
+	TFunctionRef<TConstArrayView<uint32>(int32 Part)> PaletteFor;
 };
 
 /** One registered piece (ADR 0056): an item-format payload (mattekar-authored-item-*) that replaces one part GfxObj, in
@@ -156,7 +183,8 @@ namespace AcWornGarments
 	/**
 	 * Parse a worn catalog (mattekar-worn-registrations-1): {"version": 1, "garments": [{"directory", "entries":
 	 * [[part, "0x01xxxxxx"], ...]}], "pieces": [{"gfxobj": "0x01xxxxxx", "directory", "textures": {"0x05..":
-	 * "0x05.."}}]} ("pieces" optional). A promoted catalog (bLocal false) names simple directories under Root; a local
+	 * "0x05.."}}]} ("pieces" optional). A garment may add "looks": [{"textures": {"0x05..": "0x05.."}, "colors": <name>}],
+	 * and the catalog "colors": {<name>: {"range": [offset, count], "checks": ["0x........", ...]}}. A promoted catalog (bLocal false) names simple directories under Root; a local
 	 * developer override may name any path. Two garments of one size that could match at once and share a part are
 	 * refused, so matching never has to break a tie; so are two pieces for one GfxObj and texture set.
 	 */
@@ -171,9 +199,14 @@ namespace AcWornGarments
 	 *  break); OutError names them. */
 	bool FindTie(TConstArrayView<FAcWornGarmentRegistration> Garments, FString& OutError);
 
+	/** The checksum of a ramp of ARGB colours, alpha aside (tools/garments/looks.py color_check). */
+	uint32 ColorCheck(TConstArrayView<uint32> Colors);
+
 	/** The garments drawn for a body whose part I draws PartGfx[I]: a garment matches only when every entry is
-	 *  the live GfxObj on its part, larger groups first, and a chosen garment reserves its parts. */
-	TArray<int32> Match(TConstArrayView<FAcWornGarmentRegistration> Garments, TConstArrayView<uint32> PartGfx);
+	 *  the live GfxObj on its part and the wearer has one of its looks, larger groups first, and a chosen garment
+	 *  reserves its parts. */
+	TArray<int32> Match(TConstArrayView<FAcWornGarmentRegistration> Garments, TConstArrayView<uint32> PartGfx,
+		const FAcWornWearer& Wearer);
 
 	/** Widening never goes past this factor, so an odd retail part (a pauldron) cannot balloon the cloth. */
 	inline constexpr double MaxWidening = 1.6;
@@ -284,10 +317,10 @@ class UAcWornGarments final : public UObject
 	GENERATED_BODY()
 
 public:
-	/** The garments the body SetupId on RigidMesh draws for PartGfx, fitted to its rest pose. A garment whose payload or fit
+	/** The garments the body SetupId on RigidMesh draws for PartGfx in Wearer's looks, fitted to its rest pose. A garment whose payload or fit
 	 *  fails is left out (its parts stay Restored) and logged once. */
 	void Resolve(uint32 SetupId, const USkeletalMesh& RigidMesh, TConstArrayView<uint32> PartGfx,
-		TArray<FAcWornGarmentDraw>& Out);
+		const FAcWornWearer& Wearer, TArray<FAcWornGarmentDraw>& Out);
 	/** Whether any piece is registered for GfxObj. */
 	bool HasPieces(uint32 GfxObj);
 	/** The piece a part drawing GfxObj takes (SelectPiece), loaded; false when none applies or it cannot load (logged

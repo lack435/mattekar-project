@@ -25,6 +25,7 @@ class UMaterialInterface;
 class UAcRuntimeSkeletalCacheDomain;
 class UMeshComponent;
 class UPoseableMeshComponent;
+class USkeletalMeshComponent;
 class UTextureRenderTarget2D;
 class UWorld;
 class USceneCaptureComponent2D;
@@ -67,10 +68,10 @@ namespace AcCharacterPreview
 	};
 
 	/**
-	 * The view that fits every corner of each of Parts (world space, the camera on +X of their joint centre looking
-	 * -X) into a frame of Aspect (width / height) and horizontal FovDegrees, with about 6% to spare (the Fill
-	 * framing). Each part's own corners, not their joint box's: a head over a deep stance is not framed as if it
-	 * stood at the stance's front.
+	 * The view that fits each of Parts (world space, the camera on +X of their joint centre looking -X) into a frame of
+	 * Aspect (width / height) and horizontal FovDegrees, with about 6% to spare (the Fill framing). Each part's own
+	 * box, not their joint one: a head over a deep stance is not framed as if it stood at the stance's front. A part is
+	 * round seen from above: the ellipse in its box.
 	 */
 	FView FitView(TConstArrayView<FBox> Parts, float Aspect, float HorizontalFovDegrees);
 }
@@ -206,7 +207,11 @@ private:
 	void AttachEmitters(UAcEffectsDomain& Effects);
 	/** Brings the lit copy and the armour overlays in line with the highlight (AcCharacterPreviewStageHighlight.cpp). */
 	void ApplyHighlight();
-	/** Poses the lit copy as the figure stands now, showing only the lit parts the figure shows. */
+	UPoseableMeshComponent* CreateHighlightMesh(USkeletalMeshComponent& Mesh, const TCHAR* Name);
+	/** Gives a lit copy the figure's body and drawn pose, and shows its material slots [FirstSlot, EndSlot). False when
+	 *  the figure has no pose to copy yet. */
+	bool PoseHighlightMesh(UPoseableMeshComponent& Copy, const USkeletalMeshComponent& Mesh, int32 FirstSlot, int32 EndSlot);
+	/** Poses the lit copies as the figure stands now, showing only the lit parts the figure shows. */
 	void RefreshHighlightPose();
 	/** Takes the lit copy down and every overlay off (a new figure, or none). */
 	void ClearHighlight();
@@ -227,6 +232,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> FigureMaterial = nullptr;
 	/** The highlight's lit copy of the figure (on the figure's actor) and its material (M_PreviewHighlight). */
 	UPROPERTY(Transient) TObjectPtr<UPoseableMeshComponent> HighlightMesh = nullptr;
+	/** ...and the copy that lights a garment, whole. */
+	UPROPERTY(Transient) TObjectPtr<UPoseableMeshComponent> GarmentHighlightMesh = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> HighlightMaterial = nullptr;
 	/** The parts lit (sorted) and how brightly; the overlays they were last given (to take off). */
 	TArray<int32> HighlightParts;
@@ -238,6 +245,10 @@ private:
 	/** The stage's spot (ClaimOrigin), INDEX_NONE while it holds none. */
 	int32 Slot = INDEX_NONE;
 	uint64 AppliedGeneration = 0u;
+	/** UAcCharacterPresentationDomain::GetPreviewBodyRevision when it was dressed. */
+	uint32 AppliedBodyRevision = 0u;
+	/** Where an outfit body's part boxes live. */
+	TWeakObjectPtr<const UAcCharacterPresentationDomain> Characters;
 	uint32 AppliedSetupId = 0u;
 	uint32 BarberEnvironmentSetupId = 0u;
 	uint32 AppliedBarberEnvironmentSetupId = 0u;

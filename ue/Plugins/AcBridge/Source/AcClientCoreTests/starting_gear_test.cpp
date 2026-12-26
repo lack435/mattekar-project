@@ -1,0 +1,53 @@
+#include "AcCore/AcStartingGear.h"
+
+#include <algorithm>
+#include <cassert>
+
+using AcCore::ChooseStartingArms;
+using AcCore::FStartingArms;
+using AcCore::FStartingItem;
+using AcCore::ListStartingGear;
+
+static bool Holds(const std::vector<FStartingItem>& Gear, uint32_t WeenieClassId)
+{
+	return std::count_if(Gear.begin(), Gear.end(),
+		[WeenieClassId](const FStartingItem& Item) { return Item.WeenieClassId == WeenieClassId; }) == 1;
+}
+
+int main()
+{
+	constexpr uint32_t Aluvian = 1;
+	constexpr uint32_t Gharundim = 2;
+	constexpr uint32_t Olthoi = 12;
+
+	// The Bow Hunter, as one made on an ACE server had it: shield and magic trained, missile and finesse specialized.
+	const std::vector<uint32_t> HunterTrained{32, 48};
+	const std::vector<uint32_t> HunterSpecialized{47, 46, 14, 6};
+	std::vector<uint32_t> Hunter = HunterTrained;
+	Hunter.insert(Hunter.end(), HunterSpecialized.begin(), HunterSpecialized.end());
+	const std::vector<FStartingItem> Gear = ListStartingGear(Aluvian, Hunter);
+	assert(Gear.size() == 6 && Holds(Gear, 12741) && Holds(Gear, 31717) && Holds(Gear, 45537) && Holds(Gear, 93) &&
+		Holds(Gear, 12748) && Holds(Gear, 15269));
+	assert(Gear[0].WeenieClassId == 12741 && Gear[1].Count == 250);
+	FStartingArms Arms = ChooseStartingArms(Aluvian, HunterTrained, HunterSpecialized);
+	assert(Arms.WeaponClassId == 12741 && !Arms.bShield && Arms.Style == 0x800000E8);
+
+	// Another people's weapon for the same skills.
+	assert(Holds(ListStartingGear(Gharundim, Hunter), 12746));
+	assert(ChooseStartingArms(Gharundim, HunterTrained, HunterSpecialized).WeaponClassId == 12746);
+
+	// A specialized skill comes before a trained one, and a shield goes with a one-handed weapon.
+	Arms = ChooseStartingArms(Aluvian, {47, 21}, {44, 48, 6});
+	assert(Arms.WeaponClassId == 12739 && Arms.bShield && Arms.Style == 0x80000040);
+	Arms = ChooseStartingArms(Aluvian, {48}, {41});
+	assert(Arms.WeaponClassId == 41512 && !Arms.bShield);
+
+	// One wand for all the schools, a focus for each.
+	const std::vector<FStartingItem> Mage = ListStartingGear(Aluvian, {33, 34});
+	assert(Mage.size() == 3 && Holds(Mage, 12748) && Holds(Mage, 15270) && Holds(Mage, 15271));
+
+	// Nothing chosen, and a people that carries nothing.
+	assert(ListStartingGear(Aluvian, {}).empty() && ChooseStartingArms(Aluvian, {6}, {}).WeaponClassId == 0);
+	assert(ListStartingGear(Olthoi, Hunter).empty() && ChooseStartingArms(Olthoi, HunterTrained, {}).WeaponClassId == 0);
+	return 0;
+}

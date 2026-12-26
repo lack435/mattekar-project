@@ -310,7 +310,7 @@ bool UAcHudPanel::IsLayoutInteractionAlwaysEnabled() const
 
 EVisibility UAcHudPanel::GetShowHudVisibility() const
 {
-	return AcHudVisibility::ForWorld(GetWorld(), ComesInWithWorld());
+	return bIsLookedPast ? EVisibility::Hidden : AcHudVisibility::ForWorld(GetWorld(), ComesInWithWorld());
 }
 
 bool UAcHudPanel::IsEffectivelyShown() const

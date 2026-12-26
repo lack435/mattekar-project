@@ -7,21 +7,20 @@ FKey FAcGamepadCrosses::ButtonKey(int32 Button)
 	static const FKey Keys[] = {
 		EKeys::Gamepad_DPad_Left, EKeys::Gamepad_DPad_Up, EKeys::Gamepad_DPad_Right, EKeys::Gamepad_DPad_Down,
 		EKeys::Gamepad_FaceButton_Left, EKeys::Gamepad_FaceButton_Top, EKeys::Gamepad_FaceButton_Right,
-		EKeys::Gamepad_FaceButton_Bottom, EKeys::Gamepad_LeftShoulder, EKeys::Gamepad_RightShoulder};
-	static_assert(UE_ARRAY_COUNT(Keys) == NextTab + 1, "a key for each slot and tab step");
-	return Button >= 0 && Button <= NextTab ? Keys[Button] : FKey();
+		EKeys::Gamepad_FaceButton_Bottom};
+	static_assert(UE_ARRAY_COUNT(Keys) == SlotCount, "a key for each slot");
+	return Button >= 0 && Button < SlotCount ? Keys[Button] : FKey();
 }
 
-FAcGamepadCrossPlace FAcGamepadCrosses::PlaceOf(EAcGamepadCrossSet Set, int32 Slot, bool bMagicStance)
+int32 FAcGamepadCrosses::ShortcutOf(EAcGamepadCrossSet Set, int32 Slot)
 {
 	if (Set == EAcGamepadCrossSet::None || Slot < 0 || Slot >= SlotCount)
 	{
-		return {};
+		return INDEX_NONE;
 	}
-	const bool bSpell = bMagicStance && Set != EAcGamepadCrossSet::Left;
-	const int32 Page = Set == EAcGamepadCrossSet::Left ? 0 : (Set == EAcGamepadCrossSet::Both ? 2 : 1) - (bSpell ? 1 : 0);
+	const int32 Page = Set == EAcGamepadCrossSet::Left ? 0 : Set == EAcGamepadCrossSet::Right ? 1 : 2;
 	const int32 Index = Page * SlotCount + Slot;
-	return {bSpell, bSpell || Index < AcInputActionCatalog::ItemShortcutKeyCount ? Index : INDEX_NONE};
+	return Index < AcInputActionCatalog::ItemShortcutKeyCount ? Index : INDEX_NONE;
 }
 
 void FAcGamepadCrosses::HoldTrigger(EAcGamepadCrossTrigger Trigger, const FKey& Key)
@@ -54,8 +53,7 @@ bool FAcGamepadCrosses::Press(const FKey& Key, bool bRepeat)
 	{
 		return false;
 	}
-	const int32 Buttons = bMagicStance && Set != EAcGamepadCrossSet::Left ? NextTab + 1 : SlotCount;
-	for (int32 Button = 0; Button < Buttons; ++Button)
+	for (int32 Button = 0; Button < SlotCount; ++Button)
 	{
 		if (ButtonKey(Button) == Key)
 		{
@@ -71,8 +69,7 @@ bool FAcGamepadCrosses::Press(const FKey& Key, bool bRepeat)
 void FAcGamepadCrosses::Answer(const FKey& Key)
 {
 	const EAcGamepadCrossSet Set = GetSet();
-	const bool bSpells = Set == EAcGamepadCrossSet::Right || Set == EAcGamepadCrossSet::Both;
-	for (int32 Button = bSpells ? 0 : SlotCount; Button <= NextTab; ++Button)
+	for (int32 Button = 0; Set != EAcGamepadCrossSet::None && Button < SlotCount; ++Button)
 	{
 		if (ButtonKey(Button) == Key)
 		{

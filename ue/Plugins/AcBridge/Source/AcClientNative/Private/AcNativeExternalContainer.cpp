@@ -4,6 +4,7 @@
 #include "AcCore/AcShadowState.h"
 #include "AcCore/AcUiStrings.h"
 #include "AcCoreInventoryProjection.h"
+#include "AcCore/AcInboundMessages.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "HAL/UnrealMemory.h"
@@ -47,8 +48,9 @@ uint32 FAcNativeExternalContainer::ReadHouseStorageClassId(AcCore::FDatContainer
 }
 
 bool FAcNativeExternalContainer::BeginUse(const AcCore::FShadowState& World, uint32 ItemId,
-	bool bExplicitClose, double Deadline)
+	bool bExplicitClose, double Deadline, uint32& OutLeftId)
 {
+	OutLeftId = 0;
 	if (ItemId == OpenId)
 	{
 		if (bExplicitClose)
@@ -65,12 +67,16 @@ bool FAcNativeExternalContainer::BeginUse(const AcCore::FShadowState& World, uin
 	{
 		return false;
 	}
+	const bool bRepeat = IsOpening(ItemId);
 	if (Description->DescriptionFlags & CorpseDescriptionFlag)
 	{
-		OpenedCorpses.Add(ItemId);
+		bool bWasOpened = false;
+		OpenedCorpses.Add(ItemId, &bWasOpened);
+		bOpeningFirstTry = !bWasOpened || (bRepeat && bOpeningFirstTry);
 	}
-	if (!OpenId && OpeningId != ItemId)
+	if (OpeningId != ItemId)
 	{
+		OutLeftId = EndViewing();
 		++SessionGeneration;
 	}
 	OpeningId = ItemId;
@@ -96,7 +102,7 @@ void FAcNativeExternalContainer::FailUse(uint32 ItemId, bool bExplicitClose)
 
 void FAcNativeExternalContainer::ExpireOpen(double Now)
 {
-	if (OpeningId && Now >= OpeningDeadline)
+	if (IsOpenOverdue(Now))
 	{
 		FailUse(OpeningId, false);
 	}
@@ -106,34 +112,76 @@ void FAcNativeExternalContainer::Close(uint32 Reason)
 {
 	ClosedId = OpenId;
 	CloseReason = Reason;
+	LeftCorpseId = OpenedCorpses.Contains(OpenId) ? OpenId : 0;
 	OpenId = 0;
 	ExplicitCloseId = 0;
-	if (OpeningId)
-	{
-		++SessionGeneration;
-		ClosedId = 0;
-		CloseReason = AC_EXTERNAL_CLOSE_NONE;
-	}
 	++SessionRevision;
 }
 
-TArray<uint32> FAcNativeExternalContainer::CloseForVendor()
+uint32 FAcNativeExternalContainer::FindLeftCorpse(const AcCore::FShadowState& World) const
 {
-	TArray<uint32> StillViewed;
-	if (OpenId && ExplicitCloseId != OpenId)
+	const uint32 CorpseId = OpenId && ExplicitCloseId == OpenId && OpenedCorpses.Contains(OpenId) ? OpenId : LeftCorpseId;
+	if (CorpseId)
 	{
-		StillViewed.Add(OpenId);
+		for (const auto& [Id, Placement] : World.GetItems())
+		{
+			if (Placement.ParentId == CorpseId)
+			{
+				return CorpseId;
+			}
+		}
 	}
-	if (OpeningId)
-	{
-		StillViewed.Add(OpeningId);
-	}
+	return 0;
+}
+
+uint32 FAcNativeExternalContainer::EndViewing()
+{
+	const uint32 LeftId = OpenId ? OpenId : OpeningId;
+	const bool bCloseSent = OpenId && ExplicitCloseId == OpenId;
 	FailUse(OpeningId, false);
 	if (OpenId)
 	{
 		Close(AC_EXTERNAL_CLOSE_USER);
 	}
-	return StillViewed;
+	return bCloseSent ? 0 : LeftId;
+}
+
+bool FAcNativeExternalContainer::IsEndedBy(const AcCore::FShadowState& World,
+	const AcCore::FInboundMessage& Message) const
+{
+	using AcCore::EInventoryEventType;
+	const uint32 ViewedId = OpenId ? OpenId : OpeningId;
+	const uint32 PlayerId = World.GetPlayerId();
+	if (!ViewedId || !PlayerId)
+	{
+		return false;
+	}
+	// "Unable to move to object!"
+	const auto IsApproachFailure = [](uint32 Error) { return Error == 0x23u || (Error >= 0x37u && Error <= 0x39u); };
+	if (const auto* Communication = std::get_if<AcCore::FCommunicationEvent>(&Message.Payload))
+	{
+		const auto* Error = std::get_if<AcCore::FCommunicationError>(&Communication->Payload);
+		return Error && (!Communication->Envelope || Communication->Envelope->ObjectId == PlayerId) &&
+			IsApproachFailure(Error->ErrorCode);
+	}
+	const auto* Event = std::get_if<AcCore::FInventoryEvent>(&Message.Payload);
+	if (!Event || Event->Envelope.ObjectId != PlayerId)
+	{
+		return false;
+	}
+	switch (Event->Type)
+	{
+	case EInventoryEventType::PutInContainer:
+		return std::get<AcCore::FPutInContainerEvent>(Event->Payload).Placement.ItemId == ViewedId;
+	case EInventoryEventType::Wield:
+		return std::get<AcCore::FWieldItem>(Event->Payload).ItemId == ViewedId;
+	case EInventoryEventType::Drop:
+		return std::get<uint32>(Event->Payload) == ViewedId;
+	case EInventoryEventType::UseDone:
+		return IsApproachFailure(std::get<uint32>(Event->Payload));
+	default:
+		return false;
+	}
 }
 
 void FAcNativeExternalContainer::Observe(const AcCore::FShadowState& World, const AcCore::FInboundMessage& Message)
@@ -145,10 +193,6 @@ void FAcNativeExternalContainer::Observe(const AcCore::FShadowState& World, cons
 		if (Event->Type == EInventoryEventType::ViewContents && OpeningId &&
 			std::get<AcCore::FContainerContents>(Event->Payload).ContainerId == OpeningId)
 		{
-			if (OpenId)
-			{
-				++SessionGeneration;
-			}
 			OpenId = OpeningId;
 			if (const AcCore::FPublicWeenieDesc* Description = FindExternalDescription(World, OpenId);
 				Description && (Description->DescriptionFlags & CorpseDescriptionFlag))
@@ -156,6 +200,7 @@ void FAcNativeExternalContainer::Observe(const AcCore::FShadowState& World, cons
 				OpenedCorpses.Add(OpenId);
 			}
 			OpeningId = 0;
+			LeftCorpseId = 0;
 			ExplicitCloseId = 0;
 			++SessionRevision;
 		}
@@ -174,6 +219,10 @@ void FAcNativeExternalContainer::Observe(const AcCore::FShadowState& World, cons
 		}
 		FailUse(Deleted->ObjectId, false);
 		OpenedCorpses.Remove(Deleted->ObjectId);
+		if (Deleted->ObjectId == LeftCorpseId)
+		{
+			LeftCorpseId = 0;
+		}
 	}
 }
 

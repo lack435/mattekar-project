@@ -1,4 +1,5 @@
 #include "AcInventoryWidget.h"
+#include "AcBookCodePage.h"
 #include "AcBridgeSubsystem.h"
 #include "AcCore/AcWorldDrop.h"
 #include "AcExternalInventoryDragOperation.h"
@@ -179,7 +180,7 @@ void UAcInventoryWidget::ApplyWorldDrop(UAcInventoryDragOperation& Drag, uint32 
 {
 	const UWorld* World = GetWorld();
 	const UAcBridgeSubsystem* Bridge = World ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
-	FString Notice = UTF8_TO_TCHAR(Decision.Notice.c_str());
+	FString Notice = AcBookCodePage::Decode(Decision.Notice);
 	switch (Decision.Route)
 	{
 	case AcCore::EWorldDropRoute::OwnPack:

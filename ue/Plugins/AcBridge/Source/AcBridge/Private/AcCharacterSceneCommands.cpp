@@ -10,7 +10,7 @@
 #if !UE_BUILD_SHIPPING
 static FAutoConsoleCommandWithWorldAndArgs GAcCharacterSceneShowCommand(TEXT("ac.CharacterScene.Show"),
 	TEXT("Show a heritage's scene behind character select (#9476): ac.CharacterScene.Show <heritage>; no argument hides it.\n")
-	TEXT("With <landblock hex> <x> <y> <yaw> <pitch> <height> <distance> <day phase> [turn] [day group] [field of view] [f-stop] it is drawn from there instead."),
+	TEXT("With <landblock hex> <x> <y> <yaw> <pitch> <height> <distance> <day phase> [turn] [day group] [field of view] it is drawn from there instead."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 	{
 		UAcBridgeSubsystem* Bridge = World ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
@@ -30,7 +30,6 @@ static FAutoConsoleCommandWithWorldAndArgs GAcCharacterSceneShowCommand(TEXT("ac
 			Spot.FigureTurn = Args.IsValidIndex(9) ? FCString::Atod(*Args[9]) : Spot.FigureTurn;
 			Spot.DayGroup = Args.IsValidIndex(10) ? static_cast<uint32>(FCString::Atoi(*Args[10])) : Spot.DayGroup;
 			Spot.FieldOfView = Args.IsValidIndex(11) ? FCString::Atod(*Args[11]) : Spot.FieldOfView;
-			Spot.Fstop = Args.IsValidIndex(12) ? FCString::Atof(*Args[12]) : Spot.Fstop;
 			Scene->TrySpot(Spot);
 		}
 		else if (Scene && !Args.IsEmpty())

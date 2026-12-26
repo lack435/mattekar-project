@@ -9,6 +9,7 @@
 #include "AcMagicModel.h"
 #include "AcPlayerOptionCatalog.h"
 #include "AcSettingsDomain.h"
+#include "AcServerFeatures.h"
 #include "AcTargetAppraisalContent.h"
 #include "AcTextStyle.h"
 #include "AcUiHudZones.h"
@@ -521,7 +522,8 @@ void UAcTargetHudWidget::RefreshTrade()
 	const UWorld* World = GetWorld();
 	const UAcBridgeSubsystem* Subsystem = World != nullptr ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
 	const UAcTradeDomain* Trade = Subsystem != nullptr ? Subsystem->GetDomain<UAcTradeDomain>() : nullptr;
-	const bool bOffered = Trade != nullptr && !Trade->IsTradeOpen() && IsSelectedOtherPlayer();
+	const bool bOffered = Trade != nullptr && !Trade->IsTradeOpen() && IsSelectedOtherPlayer() &&
+		AcServerFeatures::IsSupported(Subsystem, AcCore::EServerFeature::Trade);
 	const ESlateVisibility Wanted = bOffered ? ESlateVisibility::Visible : ESlateVisibility::Collapsed;
 	if (TradeButton->GetVisibility() != Wanted)
 	{
@@ -706,6 +708,11 @@ void UAcTargetHudWidget::HandleDetailsCloseClicked()
 }
 
 void UAcTargetHudWidget::HandleDetailsToggleClicked()
+{
+	ToggleDetails();
+}
+
+void UAcTargetHudWidget::ToggleDetails()
 {
 	if (DetailsState.IsExpanded())
 	{

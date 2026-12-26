@@ -65,15 +65,16 @@ struct TAcNativeSessionWorkerTestAccess<FAcNativeSelectionKeyTestAccessTag>
 
 	/** #9506: a gamepad's target or use button, taken as Press takes a key. */
 	static EAcNativeGameplayResult PressFocus(FAcNativeSessionWorker& Worker, EAcNativeFocusAction Action,
-		uint32 AimSourceId = 0)
+		uint32 AimSourceId = 0, TArray<uint32> BehindWall = {}, double Now = 0.0, bool bToGive = false)
 	{
-		const EAcNativeGameplayResult Result = Worker.RequestFocusAction(Action, AimSourceId);
+		const EAcNativeGameplayResult Result = Worker.RequestFocusAction(Action, AimSourceId, /*bHelpsOthers=*/false, bToGive,
+			MoveTemp(BehindWall));
 		FAcNativeGameplayCommand Command;
 		if (Worker.GameplayCommands.Dequeue(Command))
 		{
 			if (const FAcNativeFocusCommand* Focus = std::get_if<FAcNativeFocusCommand>(&Command))
 			{
-				Worker.ApplyFocusAction(*Focus, 0.0);
+				Worker.ApplyFocusAction(*Focus, Now);
 			}
 		}
 		return Result;
@@ -132,6 +133,31 @@ struct TAcNativeSessionWorkerTestAccess<FAcNativeSelectionKeyTestAccessTag>
 		return Worker.ExternalContainer.HasCorpseBeenOpened(ObjectId);
 	}
 
+	/** The server's answer to a use. */
+	static void AnswerUse(FAcNativeSessionWorker& Worker, uint32 Error)
+	{
+		Deliver(Worker, {0xF7B0, Player, 2, 0x01C7, Error}, FPlatformTime::Seconds());
+	}
+
+	static void ExpireFocusUse(FAcNativeSessionWorker& Worker) { Worker.FocusUse.SentAt = -60.0; }
+	static void StartFocusUse(FAcNativeSessionWorker& Worker, double Now) { Worker.FocusUse.SentAt = Now; }
+
+	static void MoveStick(FAcNativeSessionWorker& Worker, double Now)
+	{
+		Worker.ApplyMovementInput({}, Now);
+		Worker.ApplyMovementInput({.Buttons = AC_IN_FORWARD, .Heading = 0.0f, .bEnabled = true}, Now);
+	}
+
+	static void PumpDeferredUse(FAcNativeSessionWorker& Worker, double Now) { Worker.PumpDeferredItemUse(Now); }
+	static void Expire(FAcNativeSessionWorker& Worker, double Now) { Worker.ExpireInventory(Now); }
+
+	/** A use without a request of its own, as a plugin's is once sent. */
+	static void PluginUse(FAcNativeSessionWorker& Worker, uint32 ItemId, double Now)
+	{
+		Worker.HoldInventoryLocked();
+		Worker.SendInventory(FAcNativeInventoryCommand{{AcCore::EInventoryIntent::Use, ItemId}, 0}, Now);
+	}
+
 	static uint32 Selection(const FAcNativeSessionWorker& Worker)
 	{
 		return Worker.SelectedObjectId;
@@ -178,9 +204,23 @@ struct TAcNativeSessionWorkerTestAccess<FAcNativeSelectionKeyTestAccessTag>
 			0, 0, 0, 0, Instance, HasRadar, PackedName, 0x03450321, 0x10, Flags, 4});
 	}
 
+	/** One who can be talked to: a creature in the world that a use from afar goes to. */
+	static void PlaceTownsperson(FAcNativeSessionWorker& Worker, uint32 Id, float East)
+	{
+		uint32 EastWord = 0;
+		FMemory::Memcpy(&EastWord, &East, sizeof(EastWord));
+		constexpr uint32 HasPosition = 1u << 15;
+		constexpr uint32 HasUseability = 1u << 4;
+		constexpr uint32 Remote = 0x20;
+		constexpr uint32 Ten = 0x41200000u;
+		constexpr uint32 One = 0x3F800000u;
+		Deliver(Worker, {0xF745, Id, 0x11, HasPosition, 0, 0xDA55001D, EastWord, Ten, 0, One, 0, 0, 0,
+			0, 0, 0, 0, 0, HasUseability, 0, 0x03450321, 0x10, 0, Remote});
+	}
+
 	static bool QuerySelectionHealth(FAcNativeSessionWorker& Worker)
 	{
-		return !Worker.SelectionQueries.TakeAction(1).empty();
+		return !Worker.SelectionQueries.TakeAction(1, 0.0, 0.0).empty();
 	}
 
 	static void NotifyCombatKill(FAcNativeSessionWorker& Worker, std::string Text)
@@ -374,6 +414,19 @@ bool FAcNativeFocusActionTest::RunTest(const FString&)
 	TestTrue(TEXT("it takes another player"), Worker->IsAimTarget(Kit, Friend));
 	Access::PressFocus(*Worker, EAcNativeFocusAction::NextTarget, Kit);
 	TestEqual(TEXT("the friend, past the nearer creature"), Access::Selection(*Worker), Friend);
+
+	// To give the kit away: people, and no monster.
+	constexpr uint32 Monster = 0x80001205;
+	Access::PlaceCreature(*Worker, Monster, 11.0f, 0x10);
+	TestTrue(TEXT("townsfolk and players can be given things"), Worker->IsGiveTarget(Near) && Worker->IsGiveTarget(Friend));
+	TestFalse(TEXT("a monster, the player and an item can't"), Worker->IsGiveTarget(Monster) ||
+		Worker->IsGiveTarget(Access::Player) || Worker->IsGiveTarget(Kit));
+	Access::PressFocus(*Worker, EAcNativeFocusAction::NearestTarget, Kit, {}, 0.0, true);
+	TestEqual(TEXT("the nearest person, past the nearer monster"), Access::Selection(*Worker), Near);
+	Access::PressFocus(*Worker, EAcNativeFocusAction::NextTarget, Kit, {}, 0.0, true);
+	TestEqual(TEXT("then the next"), Access::Selection(*Worker), Friend);
+	TestTrue(TEXT("they stand in the world"), Worker->IsPlaced(Near) && Worker->IsPlaced(Access::Player));
+	TestFalse(TEXT("what the player carries doesn't"), Worker->IsPlaced(Kit));
 	return true;
 }
 
@@ -1027,24 +1080,304 @@ bool FAcNativeUnopenedCorpseSelectionTest::RunTest(const FString& Parameters)
 	// Use Next Unopened Corpse steps from middle to far, opens it, and marks it opened.
 	Access::Press(*Worker, UseNextCorpseKey, 5.0);
 	TestEqual(TEXT("Use Next selects far corpse"), Access::Selection(*Worker), FarCorpse);
-	TestEqual(TEXT("Use Next sends Use action"), Access::ActionSequence(*Worker), 2u);
+	TestEqual(TEXT("Use Next leaves the first corpse and sends Use"), Access::ActionSequence(*Worker), 3u);
 	TestTrue(TEXT("Use Next records far corpse as opened"), Access::HasCorpseBeenOpened(*Worker, FarCorpse));
 
 	// Use Closest opens the last remaining unopened corpse (middle).
 	Access::Press(*Worker, UseClosestCorpseKey, 6.0);
 	TestEqual(TEXT("Use Closest selects last unopened corpse"), Access::Selection(*Worker), MidCorpse);
-	TestEqual(TEXT("Use Closest sends Use action"), Access::ActionSequence(*Worker), 3u);
+	TestEqual(TEXT("Use Closest leaves the last corpse and sends Use"), Access::ActionSequence(*Worker), 5u);
 	TestTrue(TEXT("Use Closest records middle corpse as opened"), Access::HasCorpseBeenOpened(*Worker, MidCorpse));
 
 	// With all corpses opened and a non-corpse selected, Use Closest neither changes selection nor sends Use.
 	Worker->SetSelection(Monster);
 	Access::Press(*Worker, UseClosestCorpseKey, 7.0);
 	TestEqual(TEXT("no unopened corpse leaves non-corpse selection alone"), Access::Selection(*Worker), Monster);
-	TestEqual(TEXT("and sends no Use on the non-corpse"), Access::ActionSequence(*Worker), 3u);
+	TestEqual(TEXT("and sends no Use on the non-corpse"), Access::ActionSequence(*Worker), 5u);
 
 	// Deleting a corpse clears its opened record (retail SetCorpseDeleted).
 	Access::Deliver(*Worker, {0xF747u, NearCorpse, 0u}, 8.0);
 	TestFalse(TEXT("DeleteObject removes corpse from opened set"), Access::HasCorpseBeenOpened(*Worker, NearCorpse));
+	return true;
+}
+
+// #9506: A through a pile of corpses. What it opened by itself does not hold its next press; what the player chose does,
+// until it has been opened. A corpse the server refuses counts as opened, so it can't trap the button.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeGamepadLootPileTest,
+	"Mattekar.NativeCore.Selection.GamepadLootsAPile", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeGamepadLootPileTest::RunTest(const FString&)
+{
+	using Access = FAcNativeSelectionKeyTestAccess;
+	constexpr uint32 First = 0x80002101u;
+	constexpr uint32 Second = 0x80002102u;
+	constexpr uint32 Third = 0x80002103u;
+	constexpr uint32 Hidden = 0x80002104u;
+	TUniquePtr<FAcNativeSessionWorker> Worker = Access::MakeWorker();
+	FUniqueSocket Peer;
+	TSharedRef<FInternetAddr> Destination = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->CreateInternetAddr(FNetworkProtocolTypes::IPv4);
+	if (!TestTrue(TEXT("loopback transport connects"), Access::ConnectLoopback(*Worker, Peer, Destination)))
+	{
+		return false;
+	}
+	Access::SetPhase(*Worker, EAcNativeSessionPhase::InWorld);
+	Access::Deliver(*Worker, {AcCore::CreatePlayerMessageType, Access::Player});
+	Access::Deliver(*Worker, {0xF7B0, Access::Player, 1, 0x13, 0, 1, 0, Access::Player, 0, 0, 0, 0, 0});
+	Access::PlaceCreature(*Worker, Access::Player, 10.0f, 0x8u);
+	Access::PlaceCorpse(*Worker, Hidden, 11.0f);
+	Access::PlaceCorpse(*Worker, First, 11.5f);
+	Access::PlaceCorpse(*Worker, Second, 12.5f);
+	Access::PlaceCorpse(*Worker, Third, 14.0f);
+	double Now = 0.0;
+	const auto Use = [&Worker, &Now]()
+	{
+		// The last corpse's window is open, or its walk over.
+		Now += 6.0;
+		Access::PressFocus(*Worker, EAcNativeFocusAction::Use, 0, {Hidden}, Now);
+		return Access::Selection(*Worker);
+	};
+
+	TestEqual(TEXT("A opens the nearest it can see"), Use(), First);
+	TestEqual(TEXT("with one use"), Access::ActionSequence(*Worker), 1u);
+	Access::PressFocus(*Worker, EAcNativeFocusAction::Use, 0, {Hidden}, Now + 1.0);
+	TestEqual(TEXT("pressed again on the way there, it goes on to no other"), Access::Selection(*Worker), First);
+	TestEqual(TEXT("and sends nothing more"), Access::ActionSequence(*Worker), 1u);
+	TestTrue(TEXT("and it is done with"), Access::HasCorpseBeenOpened(*Worker, First));
+	TestEqual(TEXT("closed and still selected, it does not open again: the next one does"), Use(), Second);
+	TestEqual(TEXT("and the one after"), Use(), Third);
+	TestEqual(TEXT("each used once, and the one before it left"), Access::ActionSequence(*Worker), 5u);
+	TestEqual(TEXT("with nothing new the nearest opens again"), Use(), First);
+
+	constexpr uint32 Fourth = 0x80002105u;
+	Access::PlaceCorpse(*Worker, Fourth, 15.0f);
+	Access::PressFocus(*Worker, EAcNativeFocusAction::NextTarget);
+	TestNotEqual(TEXT("RB leaves one done with"), Access::Selection(*Worker), First);
+	Worker->SetSelection(Third);
+	TestEqual(TEXT("one the player chose opens again, before a new one"), Use(), Third);
+	TestEqual(TEXT("but only once"), Use(), Fourth);
+
+	// Still standing up from the last item: the server is too busy for the use, and one press is enough.
+	constexpr uint32 Fifth = 0x80002106u;
+	constexpr uint32 TooBusy = 0x1Du;
+	Access::AnswerUse(*Worker, 0);
+	Access::PlaceCorpse(*Worker, Fifth, 16.0f);
+	Now = FPlatformTime::Seconds();
+	TestEqual(TEXT("the press goes to the new corpse"), Use(), Fifth);
+	const uint32 Sent = Access::ActionSequence(*Worker);
+	Access::AnswerUse(*Worker, TooBusy);
+	Access::PumpDeferredUse(*Worker, FPlatformTime::Seconds() + 1.0);
+	TestEqual(TEXT("a busy server is asked again"), Access::ActionSequence(*Worker), Sent + 1);
+	Access::AnswerUse(*Worker, 0);
+	Access::PumpDeferredUse(*Worker, FPlatformTime::Seconds() + 2.0);
+	TestEqual(TEXT("and once it answers, no more"), Access::ActionSequence(*Worker), Sent + 1);
+
+	constexpr uint32 Sixth = 0x80002107u;
+	Access::PlaceCorpse(*Worker, Sixth, 17.0f);
+	Worker->SetSelection(0);
+	Access::PressFocus(*Worker, EAcNativeFocusAction::Use, 0, {Hidden}, FPlatformTime::Seconds() + 10.0);
+	Access::ExpireFocusUse(*Worker);
+	Access::AnswerUse(*Worker, TooBusy);
+	TestFalse(TEXT("given up on, the corpse still counts as unopened"), Access::HasCorpseBeenOpened(*Worker, Sixth));
+
+	// The stick on the way breaks the walk off: that corpse is still to be opened, and A goes back to it at once.
+	Now = FPlatformTime::Seconds() + 20.0;
+	TestEqual(TEXT("A sets off"), Use(), Sixth);
+	Access::MoveStick(*Worker, Now);
+	TestFalse(TEXT("broken off, it was not opened"), Access::HasCorpseBeenOpened(*Worker, Sixth));
+	constexpr uint32 Seventh = 0x80002108u;
+	Access::PlaceCorpse(*Worker, Seventh, 10.5f);
+	const uint32 BeforeSecond = Access::ActionSequence(*Worker);
+	Access::AnswerUse(*Worker, 0);
+	Access::PressFocus(*Worker, EAcNativeFocusAction::Use, 0, {Hidden}, Now + 1.0);
+	TestEqual(TEXT("the next A goes for the same one"), Access::Selection(*Worker), Sixth);
+	TestEqual(TEXT("with a new use"), Access::ActionSequence(*Worker), BeforeSecond + 1);
+	Access::StartFocusUse(*Worker, FPlatformTime::Seconds());
+	Access::AnswerUse(*Worker, TooBusy);
+	Access::MoveStick(*Worker, FPlatformTime::Seconds());
+	Access::PumpDeferredUse(*Worker, FPlatformTime::Seconds() + 1.0);
+	TestEqual(TEXT("and a use that waits for a busy server is not sent once the player moves"),
+		Access::ActionSequence(*Worker), BeforeSecond + 1);
+	Access::PressFocus(*Worker, EAcNativeFocusAction::Use, 0, {Hidden}, Now + 3.0);
+	TestEqual(TEXT("until the next press"), Access::ActionSequence(*Worker), BeforeSecond + 2);
+
+	// The same for what is no container: a townsperson.
+	constexpr uint32 Townsperson = 0x80002301u;
+	Access::AnswerUse(*Worker, 0);
+	Access::PlaceTownsperson(*Worker, Townsperson, 10.4f);
+	for (const bool bHeldBack : {true, false})
+	{
+		Now += 10.0;
+		Worker->SetSelection(Townsperson);
+		const uint32 BeforeTalk = Access::ActionSequence(*Worker);
+		Access::PressFocus(*Worker, EAcNativeFocusAction::Use, 0, {Hidden}, Now);
+		TestEqual(TEXT("A goes to the townsperson"), Access::Selection(*Worker), Townsperson);
+		TestEqual(TEXT("with one use"), Access::ActionSequence(*Worker), BeforeTalk + 1);
+		Access::StartFocusUse(*Worker, FPlatformTime::Seconds());
+		if (bHeldBack)
+		{
+			Access::AnswerUse(*Worker, TooBusy);
+		}
+		Access::MoveStick(*Worker, FPlatformTime::Seconds());
+		if (!bHeldBack)
+		{
+			Access::AnswerUse(*Worker, TooBusy);
+		}
+		Access::PumpDeferredUse(*Worker, Now + 5.0);
+		TestEqual(bHeldBack ? TEXT("the busy server is not asked again after a step") :
+			TEXT("nor when it answers after the step"), Access::ActionSequence(*Worker), BeforeTalk + 1);
+	}
+	// A new press before the broken off use is answered: that answer is not the new use's.
+	Now += 10.0;
+	Worker->SetSelection(Townsperson);
+	Access::PressFocus(*Worker, EAcNativeFocusAction::Use, 0, {Hidden}, Now);
+	Access::MoveStick(*Worker, Now + 0.5);
+	Worker->SetSelection(Sixth);
+	const uint32 BeforeOther = Access::ActionSequence(*Worker);
+	Access::PressFocus(*Worker, EAcNativeFocusAction::Use, 0, {Hidden}, Now + 1.0);
+	TestEqual(TEXT("the new press goes out"), Access::ActionSequence(*Worker), BeforeOther + 1);
+	Access::StartFocusUse(*Worker, FPlatformTime::Seconds());
+	Access::AnswerUse(*Worker, TooBusy);
+	Access::PumpDeferredUse(*Worker, Now + 5.0);
+	TestEqual(TEXT("and only once"), Access::ActionSequence(*Worker), BeforeOther + 1);
+	Access::AnswerUse(*Worker, 0);
+
+	// However long the first one takes: its answer comes after the second use, and the second's after the third.
+	Now += 20.0;
+	const auto UseChosen = [&Worker, Hidden](uint32 Id, double At)
+	{
+		Worker->SetSelection(Id);
+		Access::PressFocus(*Worker, EAcNativeFocusAction::Use, 0, {Hidden}, At);
+	};
+	UseChosen(Townsperson, Now);
+	Access::MoveStick(*Worker, Now + 0.5);
+	UseChosen(Sixth, Now + 6.0);
+	Access::AnswerUse(*Worker, 0);
+	UseChosen(Townsperson, Now + 6.5);
+	TestEqual(TEXT("the third goes to the townsperson"), Access::Selection(*Worker), Townsperson);
+	const uint32 AllThree = Access::ActionSequence(*Worker);
+	Access::StartFocusUse(*Worker, FPlatformTime::Seconds());
+	Access::AnswerUse(*Worker, TooBusy);
+	Access::PumpDeferredUse(*Worker, Now + 9.0);
+	TestEqual(TEXT("the third is not sent for the second's answer"), Access::ActionSequence(*Worker), AllThree);
+	Access::AnswerUse(*Worker, 0);
+	Now += 20.0;
+	Worker->SetSelection(Sixth);
+	Access::PressFocus(*Worker, EAcNativeFocusAction::Use, 0, {Hidden}, Now);
+	const uint32 BeforePlugin = Access::ActionSequence(*Worker);
+
+	// A plugin uses the same corpse just after the player: its use is its own.
+	Access::StartFocusUse(*Worker, FPlatformTime::Seconds());
+	Access::AnswerUse(*Worker, 0);
+	Access::PluginUse(*Worker, Sixth, Now + 4.0);
+	const uint32 PluginSent = Access::ActionSequence(*Worker);
+	TestEqual(TEXT("the plugin's use goes out"), PluginSent, BeforePlugin + 1);
+	Access::AnswerUse(*Worker, TooBusy);
+	Access::PumpDeferredUse(*Worker, Now + 6.0);
+	TestEqual(TEXT("refused by a busy server, it is not sent again"), Access::ActionSequence(*Worker), PluginSent);
+
+	// No answer at all: the corpse was never opened, unless it had been before.
+	constexpr uint32 Eighth = 0x80002109u;
+	Access::PlaceCorpse(*Worker, Eighth, 10.2f);
+	Worker->SetSelection(Eighth);
+	Now += 20.0;
+	TestEqual(TEXT("A sets off for another"), Use(), Eighth);
+	TestTrue(TEXT("done with while on the way"), Access::HasCorpseBeenOpened(*Worker, Eighth));
+	Access::Expire(*Worker, Now + 60.0);
+	TestFalse(TEXT("timed out, it is still to be opened"), Access::HasCorpseBeenOpened(*Worker, Eighth));
+	Now += 80.0;
+	TestEqual(TEXT("so A goes for it again"), Use(), Eighth);
+	Access::Deliver(*Worker, {0xF7B0, Access::Player, 3, 0x196, Eighth, 0});
+	Access::AnswerUse(*Worker, 0);
+	Access::Deliver(*Worker, {0xF7B0, Access::Player, 4, 0x52, Eighth});
+	Worker->SetSelection(0);
+	Worker->SetSelection(Eighth);
+	TestEqual(TEXT("and once more after it was open"), Use(), Eighth);
+	Access::Expire(*Worker, Now + 60.0);
+	TestTrue(TEXT("a time-out then changes nothing"), Access::HasCorpseBeenOpened(*Worker, Eighth));
+	return true;
+}
+
+// The way back into a corpse closed by accident: LB, then A.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeGamepadReopensTest,
+	"Mattekar.NativeCore.Selection.GamepadReopensTheClosed", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeGamepadReopensTest::RunTest(const FString&)
+{
+	using Access = FAcNativeSelectionKeyTestAccess;
+	constexpr uint32 First = 0x80002101u;
+	constexpr uint32 Second = 0x80002102u;
+	constexpr uint32 Third = 0x80002103u;
+	constexpr uint32 Item = 0x80002200u;
+	TUniquePtr<FAcNativeSessionWorker> Worker = Access::MakeWorker();
+	FUniqueSocket Peer;
+	TSharedRef<FInternetAddr> Destination = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->CreateInternetAddr(FNetworkProtocolTypes::IPv4);
+	if (!TestTrue(TEXT("loopback transport connects"), Access::ConnectLoopback(*Worker, Peer, Destination)))
+	{
+		return false;
+	}
+	Access::SetPhase(*Worker, EAcNativeSessionPhase::InWorld);
+	Access::Deliver(*Worker, {AcCore::CreatePlayerMessageType, Access::Player});
+	Access::Deliver(*Worker, {0xF7B0, Access::Player, 1, 0x13, 0, 1, 0, Access::Player, 0, 0, 0, 0, 0});
+	Access::PlaceCreature(*Worker, Access::Player, 10.0f, 0x8u);
+	Access::PlaceCorpse(*Worker, First, 11.0f);
+	Access::PlaceCorpse(*Worker, Second, 12.0f);
+	Access::PlaceCorpse(*Worker, Third, 13.0f);
+	double Now = FPlatformTime::Seconds();
+	uint32 Sequence = 2;
+	const auto Press = [&Worker, &Now](EAcNativeFocusAction Action)
+	{
+		Now += 6.0;
+		Access::PressFocus(*Worker, Action, 0, {}, Now);
+		return Access::Selection(*Worker);
+	};
+	const auto Open = [&Worker, &Sequence](uint32 Corpse, bool bWithItem = true)
+	{
+		if (bWithItem)
+		{
+			Access::Deliver(*Worker, {0xF7B0, Access::Player, Sequence++, 0x196, Corpse, 1, Item + (Corpse & 0xFu), 0});
+		}
+		else
+		{
+			Access::Deliver(*Worker, {0xF7B0, Access::Player, Sequence++, 0x196, Corpse, 0});
+		}
+		Access::AnswerUse(*Worker, 0);
+	};
+	const auto Close = [&Worker, &Sequence](uint32 Corpse)
+	{
+		Access::Deliver(*Worker, {0xF7B0, Access::Player, Sequence++, 0x52, Corpse});
+	};
+	constexpr EAcNativeFocusAction A = EAcNativeFocusAction::Use;
+	constexpr EAcNativeFocusAction LB = EAcNativeFocusAction::PreviousTarget;
+
+	TestEqual(TEXT("A opens the first"), Press(A), First);
+	Open(First);
+	Close(First);
+	TestEqual(TEXT("closed, LB goes back to it"), Press(LB), First);
+	const uint32 Sent = Access::ActionSequence(*Worker);
+	TestEqual(TEXT("and A opens it again"), Press(A), First);
+	TestEqual(TEXT("with a use"), Access::ActionSequence(*Worker), Sent + 1);
+	Open(First);
+	Close(First);
+	TestEqual(TEXT("without LB, A goes to the next"), Press(A), Second);
+	TestEqual(TEXT("and on the way there LB still means the one closed"), Press(LB), First);
+	TestNotEqual(TEXT("pressed again it steps on"), Press(LB), First);
+	Worker->SetSelection(Second);
+	TestEqual(TEXT("the second is opened"), Press(A), Second);
+	Open(Second);
+	Close(Second);
+	constexpr uint32 Hostile = 0x80002300u;
+	Access::PlaceCreature(*Worker, Hostile, 20.0f, 0x10u);
+	Access::SetCombatMode(*Worker, AcCore::ECombatMode::Melee, 1);
+	TestEqual(TEXT("a fight comes first"), Press(LB), Hostile);
+	TestEqual(TEXT("for every LB"), Press(LB), Hostile);
+	Access::Deliver(*Worker, {0xF747, Hostile, 0});
+	TestEqual(TEXT("the fight over, LB means the one closed last"), Press(LB), Second);
+	Worker->SetSelection(Third);
+	TestEqual(TEXT("the third is opened"), Press(A), Third);
+	Open(Third, false);
+	Close(Third);
+	Worker->SetSelection(0);
+	TestNotEqual(TEXT("one with nothing left in it is not gone back to"), Press(LB), Third);
 	return true;
 }
 

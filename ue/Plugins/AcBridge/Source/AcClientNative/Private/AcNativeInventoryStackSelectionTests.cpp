@@ -407,7 +407,8 @@ bool TAcNativeSessionWorkerTestAccess<FAcNativeInventoryStackSelectionTest>::Ver
 	};
 	Inbound({AcCore::CreateObjectMessageType, Chest, 0x11, 0, 0, 0, 0, 0, 0, 0,
 		6, 0, 0x10220000u | 143u, 0x200, 5, 0xFFFF});
-	Worker.ExternalContainer.BeginUse(Worker.WorldState, Chest, false, 8.0);
+	uint32 LeftId = 0;
+	Worker.ExternalContainer.BeginUse(Worker.WorldState, Chest, false, 8.0, LeftId);
 	Inbound({0xF7B0, Player, ++Sequence, 0x0196, Chest, 1, ExternalStack, 0});
 	DescribeArrow(ExternalStack, 7);
 	Inbound({0xF7B0, Player, ++Sequence, 0x0022, CarriedStack, Player, 0, 0});

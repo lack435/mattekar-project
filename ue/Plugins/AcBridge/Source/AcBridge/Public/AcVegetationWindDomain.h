@@ -106,6 +106,8 @@ private:
 		bool bBakedGroundCover = false;
 		/** Preserves caller-assigned Rigid shadow caching (e.g. enclosed world art). */
 		bool bKeepRigidShadows = false;
+		/** Its setting cannot change with the camera until PassPathCm gets here (CameraSlackCm). */
+		double DuePathCm = 0.0;
 	};
 
 	struct FGroundCoverInstancePose
@@ -126,8 +128,11 @@ private:
 	 */
 	static bool IsWinterPoseDue(const FTracked& Entry, float WinterWeight, uint32 Tick);
 	void Track(UStaticMeshComponent& Mesh, const FTracked& Entry);
-	void Apply(UStaticMeshComponent& Mesh, const FTracked& Entry, const FVector& Camera,
+	/** Sets a component's wind for where the camera is; returns how far the camera can move before that can change. */
+	double Apply(UStaticMeshComponent& Mesh, const FTracked& Entry, const FVector& Camera,
 		float GroundCoverRadius, float TreeRadius) const;
+	/** How far a component DistanceCm away is from either edge (on, or off past the hysteresis) of its wind radius. */
+	static double CameraSlackCm(double DistanceCm, double RadiusCm);
 
 	TMap<TWeakObjectPtr<UStaticMeshComponent>, FTracked> Tracked;
 	TMap<TWeakObjectPtr<UStaticMeshComponent>, TArray<FGroundCoverInstancePose>> BakedGroundCoverPoses;
@@ -145,6 +150,16 @@ private:
 	float LastPassGroundCoverRadius = -1.0f;
 	bool bLastPassSettledWinter = false;
 	bool bGroundCoverBakePending = false;
+	/** How far the camera has travelled from full pass to full pass: a component is due again once that has used up the
+	 *  slack it had when it was last set. */
+	double PassPathCm = 0.0;
+	/** The tracked components by slice, so a tick with nothing else to do reads one slice, not the whole map. A key whose
+	 *  component is gone or tracked in another slice drops out when its slice is read. */
+	TArray<TWeakObjectPtr<UStaticMeshComponent>> TrackedBySlice[AcVegetationWind::ShadowRefreshSlices];
+	/** Ticks since the season's weights last moved: every tree and pose they change is done after one round of slices. */
+	uint32 SeasonRestTicks = 0;
+	float LastSeasonPhase = 0.0f;
+	float LastWinterWeight = 0.0f;
 	uint32 SliceTick = 0;
 	uint32 NextSlice = 0;
 
@@ -160,5 +175,6 @@ private:
 	friend class FAcGroundCoverWinterBakeTest;
 	friend class FAcCeilingArtTest;
 	friend class FAcWinterPoseSpreadTest;
+	friend class FAcVegetationWindRestTest;
 #endif
 };

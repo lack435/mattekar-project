@@ -1,9 +1,6 @@
 #include "AcNativeFellowshipChat.h"
 
-static FString ToText(const std::string& Text)
-{
-	return FString(UTF8_TO_TCHAR(Text.c_str()));
-}
+#include "AcNativeWireText.h"
 
 TArray<FString> FAcNativeFellowshipChat::Observe(const AcCore::FSocialEvent& Event,
 	const AcCore::FFellowshipFullUpdate* Applied, uint32 PlayerId)
@@ -90,12 +87,12 @@ TArray<FString> FAcNativeFellowshipChat::Observe(const AcCore::FSocialEvent& Eve
 void FAcNativeFellowshipChat::Keep(const AcCore::FFellowshipFullUpdate& Fellowship)
 {
 	bInFellowship = true;
-	Name = ToText(Fellowship.Name);
+	Name = AcDecodeNativeWireText(Fellowship.Name);
 	LeaderId = Fellowship.LeaderId;
 	Members.Reset();
 	for (const AcCore::FFellowshipMember& Member : Fellowship.Members)
 	{
-		Members.Add(Member.CharacterId, ToText(Member.Name));
+		Members.Add(Member.CharacterId, AcDecodeNativeWireText(Member.Name));
 	}
 }
 

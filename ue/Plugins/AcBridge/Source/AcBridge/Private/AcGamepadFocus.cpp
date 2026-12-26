@@ -18,6 +18,7 @@
 #include "Kit/SAcUiPlateButton.h"
 
 #include "Framework/Application/SlateApplication.h"
+#include "Misc/ScopeExit.h"
 #include "Widgets/Input/SSlider.h"
 #include "Widgets/Layout/SScrollBox.h"
 
@@ -170,7 +171,7 @@ bool FAcGamepadFocus::Press(const FKey& Key, bool bRepeat)
 		return false;
 	}
 	Taken.Add(Key);
-	Queue.Add({Key, true});
+	Queue.Add({Key, true, bArriving ? 0 : Mark.ItemId});
 	return true;
 }
 
@@ -428,7 +429,7 @@ void FAcGamepadFocus::Act(const FScene& Scene, FAcGamepadCursor& Cursor, const F
 	}
 	else if (Key == EKeys::Gamepad_FaceButton_Bottom)
 	{
-		PressAccept(Scene, Cursor);
+		PressAccept(Scene, Cursor, Button.SeenId);
 	}
 	else if (Key == EKeys::Gamepad_RightThumbstick)
 	{
@@ -447,7 +448,7 @@ void FAcGamepadFocus::Act(const FScene& Scene, FAcGamepadCursor& Cursor, const F
 		{
 			Marked.Act();
 		}
-		else
+		else if (!Marked.bNoMenu && !Marked.bOnlyPress)
 		{
 			Cursor.Click(EKeys::RightMouseButton);
 		}
@@ -496,6 +497,7 @@ bool FAcGamepadFocus::StepValue(const FScene& Scene, const FIntPoint& Way)
 
 void FAcGamepadFocus::Step(const FScene& Scene, FAcGamepadCursor& Cursor, const FIntPoint& Way)
 {
+	ON_SCOPE_EXIT { TellStepped(Scene); };
 	bOpening = false;
 	AwaitsSource = nullptr;
 	LeftSeconds = 0.0f;
@@ -603,6 +605,26 @@ void FAcGamepadFocus::Step(const FScene& Scene, FAcGamepadCursor& Cursor, const 
 	}
 }
 
+void FAcGamepadFocus::TellStepped(const FScene& Scene)
+{
+	if (Layer)
+	{
+		return;
+	}
+	// The player went to it, so what else was pressed is for it.
+	for (FButton& Button : Queue)
+	{
+		Button.SeenId = Mark.ItemId;
+	}
+	for (const FWindow& Window : Scene.Windows)
+	{
+		if (Window.Offer.Stepped)
+		{
+			Window.Offer.Stepped();
+		}
+	}
+}
+
 void FAcGamepadFocus::StepPane(const FScene& Scene, int32 Way)
 {
 	if (IsAskingQuantity(Scene))
@@ -615,6 +637,7 @@ void FAcGamepadFocus::StepPane(const FScene& Scene, int32 Way)
 	{
 		return;
 	}
+	ON_SCOPE_EXIT { TellStepped(Scene); };
 	struct FStop
 	{
 		const FWindow* Window = nullptr;
@@ -652,8 +675,13 @@ void FAcGamepadFocus::StepPane(const FScene& Scene, int32 Way)
 	}
 	const auto GoTo = [this, &Scene, FromWindow = Mark.Window](const FWindow& Window, int32 Pane)
 	{
+		const bool bOutside = Window.Offer.Panes.IsValidIndex(Pane) && Window.Offer.Panes[Pane].Enter;
 		TGuardValue<bool> Passing(bPassing, true);
-		if (!GoToPane(Scene, Window, Pane))
+		if (bOutside)
+		{
+			Window.Offer.Panes[Pane].Enter();
+		}
+		else if (!GoToPane(Scene, Window, Pane))
 		{
 			return false;
 		}
@@ -727,7 +755,7 @@ FAcGamepadWindow::FItemPress FAcGamepadFocus::FindItemPress(const FScene& Scene)
 	return Row && Row->GetRow() && Window->Offer.RowPress ? Window->Offer.RowPress(*Row->GetRow()) : Press;
 }
 
-void FAcGamepadFocus::PressAccept(const FScene& Scene, FAcGamepadCursor& Cursor)
+void FAcGamepadFocus::PressAccept(const FScene& Scene, FAcGamepadCursor& Cursor, int64 SeenId)
 {
 	const TSharedPtr<SWidget> Widget = Mark.Widget.Pin();
 	if (bLost)
@@ -774,6 +802,11 @@ void FAcGamepadFocus::PressAccept(const FScene& Scene, FAcGamepadCursor& Cursor)
 	PressedId = Mark.ItemId;
 	PressedWindow = Mark.Window;
 	Pressed = Layer ? FAcGamepadWindow::FItemPress() : FindItemPress(Scene);
+	if (Pressed.bOnlyIfSeen && SeenId != Mark.ItemId)
+	{
+		// It was meant for the item that was here when the button went down.
+		return;
+	}
 	if (Pressed.bToActions)
 	{
 		GoToActions(Scene, Pressed.FirstAction);

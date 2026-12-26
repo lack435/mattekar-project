@@ -115,12 +115,13 @@ static bool HasDarkDestinyDats(const FString& DatDirectory)
 
 FAcNativeSessionWorker::FAcNativeSessionWorker(ISocketSubsystem& InSockets, const FString& InHost, uint16 InPort,
 	const FString& InAccount, FString& InOutPassword, const FString& InDatDirectory, bool bInDecalEndpoint,
-	const FString& InOverlaySourceKey, bool bInGdleServer)
+	const FString& InOverlaySourceKey, bool bInGdleServer, bool bInKnownClassicGdl)
 	: Sockets(InSockets), Host(InHost), Port(InPort),
-	  ClientRules(AcCore::FindClientRuleProfile(TCHAR_TO_UTF8(*InHost), InPort,
+	  ClientRules(&AcCore::FindClientRuleProfile(TCHAR_TO_UTF8(*InHost), InPort,
 		  HasDarkDestinyDats(InDatDirectory))),
 	  Account(InAccount), DatDirectory(InDatDirectory), OverlaySourceKey(InOverlaySourceKey),
-	  bDecalEndpoint(bInDecalEndpoint), bGdleServer(bInGdleServer), Password(MoveTemp(InOutPassword))
+	  bDecalEndpoint(bInDecalEndpoint), bGdleServer(bInGdleServer), bKnownClassicGdl(bInKnownClassicGdl),
+	  Password(MoveTemp(InOutPassword))
 {
 }
 
@@ -185,9 +186,10 @@ uint32 FAcNativeSessionWorker::Run()
 		return 0;
 	}
 	AccountBytes.assign(AccountUtf8.Get(), AccountUtf8.Length());
-	Auth.Version = ClientRules.LogonVersion;
+	Auth.Version = GetClientRules().LogonVersion;
 	const double Now = FPlatformTime::Seconds();
-	AcCore::FTransportStep Login = Connection.BeginLogin(Server, Auth, Now);
+	AcCore::FTransportStep Login = Connection.BeginLogin(Server, Auth, Now,
+		(bKnownClassicGdl ? AcCore::ClassicGdlClientRules : GetClientRules()).LogonRetryInterval);
 	ScrubBytes(Auth.ExtraData.data(), Auth.ExtraData.size());
 	ScrubBytes(Auth.Account.data(), Auth.Account.size()); // A GDLE login carries the password here.
 	if (!Login.bAccepted)
@@ -196,6 +198,10 @@ uint32 FAcNativeSessionWorker::Run()
 		return 0;
 	}
 	ApplicationDeadline = Now + LoginTimeoutSeconds;
+	if (bGdleServer)
+	{
+		OldGdlCheck = MakeUnique<FAcNativeOldGdlCheck>(Sockets, Server);
+	}
 	Startup.RecordPump(Now);
 	if (bDecalEndpoint)
 	{
@@ -223,6 +229,10 @@ uint32 FAcNativeSessionWorker::Run()
 		if (Decal && ServerClockOffset)
 		{
 			Decal->PublishGameClock(PumpTime + *ServerClockOffset);
+		}
+		if (State == AcCore::ETransportState::Connected)
+		{
+			PumpOldGdlCheck(PumpTime);
 		}
 		PumpRequests(PumpTime);
 		if (std::optional<std::vector<uint8_t>> LoginComplete = TakeInitialLoginComplete(PumpTime))
@@ -561,6 +571,7 @@ void FAcNativeSessionWorker::PumpRequests(double Now)
 		PumpDecalPreWorld();
 		return;
 	}
+	PumpLogoffAfterItemMove(Now);
 	if (Phase == EAcNativeSessionPhase::InWorld && bCharacterLogoffRequested.load())
 	{
 		// The plugin that requested logoff may still be returning its synchronous chat answer.
@@ -582,7 +593,7 @@ void FAcNativeSessionWorker::PumpRequests(double Now)
 	{
 		Startup.ReportIfStalled(Now);
 		PumpMovement(Now);
-		if (Phase != EAcNativeSessionPhase::InWorld || bCloseRequested.load() || !PumpSelectionQueries())
+		if (Phase != EAcNativeSessionPhase::InWorld || bCloseRequested.load() || !PumpSelectionQueries(Now))
 		{
 			return;
 		}
@@ -628,7 +639,7 @@ const AcCore::FClientRuleProfile& FAcNativeSession::GetClientRules() const
 
 TUniquePtr<FAcNativeSession> FAcNativeSession::Start(const FString& Host, uint16 Port, const FString& Account,
 	FString& Password, const FString& DatDirectory, bool bDecalEndpoint, const FString& OverlaySourceKey,
-	bool bRynthLinkEndpoint, bool bGdleServer)
+	bool bRynthLinkEndpoint, bool bGdleServer, bool bKnownClassicGdl)
 {
 	ISocketSubsystem* Sockets = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
 	if (!Sockets)
@@ -640,7 +651,7 @@ TUniquePtr<FAcNativeSession> FAcNativeSession::Start(const FString& Host, uint16
 	// A plugin host the developer attaches by hand is taken as running for the whole session.
 	const bool bManualDecalHost = FParse::Param(FCommandLine::Get(), TEXT("MattekarNativeDecal"));
 	Session->Worker = MakeUnique<FAcNativeSessionWorker>(*Sockets, Host, Port, Account, Password, DatDirectory,
-		bDecalEndpoint || bManualDecalHost, OverlaySourceKey, bGdleServer);
+		bDecalEndpoint || bManualDecalHost, OverlaySourceKey, bGdleServer, bKnownClassicGdl);
 	Session->Worker->SetDecalHostActive(bManualDecalHost);
 	const bool bRynthConnect = CVarRynthLink.GetValueOnAnyThread()
 		|| FParse::Param(FCommandLine::Get(), TEXT("MattekarRynthLink"));

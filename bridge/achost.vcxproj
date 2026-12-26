@@ -78,6 +78,7 @@
     <ClInclude Include="tools\crash_report_offer.h" />
     <ClInclude Include="tools\crash_dump.h" />
     <ClInclude Include="tools\mod_scan.h" />
+    <ClInclude Include="tools\flavor.h" />
     <ClInclude Include="tools\host_log.h" />
     <ClInclude Include="tools\host_startup.h" />
     <ClInclude Include="tools\front_door.h" />

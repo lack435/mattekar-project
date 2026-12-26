@@ -37,10 +37,9 @@ struct FAcCharacterSceneSpot
 	double CameraPitch = -1.6;
 	double CameraHeight = 105.0;
 	double CameraDistance = 942.0;
-	/** The view across a 16:9 screen and the lens opening, for the whole figure. A landmark takes a wider view and less
-	 *  blur than a street does; the wider the view, the nearer the camera for a figure as tall. */
+	/** The view across a 16:9 screen, for the whole figure. A landmark takes a wider view than a street does; the wider the
+	 *  view, the nearer the camera for a figure as tall. */
 	double FieldOfView = 28.0;
-	float Fstop = 2.0f;
 	/** The fraction of the day held. */
 	float DayPhase = 0.0f;
 	/** How far the figure is turned off the camera, in degrees: positive toward the camera's right. */
@@ -74,14 +73,13 @@ struct FAcCharacterSceneSpot
 	float HazeDensity = 0.005f;
 };
 
-/** Where the camera stands before a figure: its distance, its height over the feet, its pitch, and its lens. */
+/** Where the camera stands before a figure: its distance, its height over the feet, its pitch, and how wide it sees. */
 struct FAcCharacterSceneView
 {
 	double Distance = 0.0;
 	double Height = 0.0;
 	double Pitch = 0.0;
 	double FieldOfView = 0.0;
-	float Fstop = 0.0f;
 };
 
 namespace AcCharacterSceneSpots

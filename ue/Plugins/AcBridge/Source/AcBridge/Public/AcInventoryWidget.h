@@ -192,6 +192,8 @@ public:
 	// an event that occurs in production.
 	uint64 GetContentApplyCount() const { return ContentApplyCount; }
 	void ExecuteItemAction(int64 Iid, EAcInventoryItemAction Action);
+	/** Give Iid to TargetIid as the item menu's Give does, with its questions (#9506). */
+	void GiveItemTo(int64 Iid, int64 TargetIid);
 	/** Equip Iid in the doll's place at Location (the item menu's slot choice: a wrist, a ring, the shield slot). */
 	void ExecuteEquipToSlot(int64 Iid, int64 Location);
 	/**

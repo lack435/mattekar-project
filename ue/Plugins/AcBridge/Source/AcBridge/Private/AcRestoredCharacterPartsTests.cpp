@@ -120,6 +120,9 @@ bool FAcRestoredCharacterPartsTest::RunTest(const FString&)
 			PartOne.Min.Z >= -5.0f && PartOne.Min.Z <= 0.0f && FMath::IsNearlyZero(PartOne.GetExtent().X));
 		TestFalse(TEXT("a part with no piece has no box"), static_cast<bool>(Basis.BoneBoxes[3].IsValid));
 		TestFalse(TEXT("nor does the root"), static_cast<bool>(Basis.BoneBoxes[0].IsValid));
+		// Part 0's top vertex leans on part 1, which moves it without owning it: a skirt would double the figure's frame.
+		TestTrue(TEXT("a shared vertex is measured once"), Basis.OwnBoxes.Num() == Rig.Bones.Num() &&
+			FMath::IsNearlyZero(Basis.OwnBoxes[2].Min.Z) && FMath::IsNearlyEqual(Basis.OwnBoxes[2].Max.Z, 20.0f));
 	}
 
 	// Worn garments (ADR 0056) may cover every part: with no piece, the base outfit is only the rig's bones.

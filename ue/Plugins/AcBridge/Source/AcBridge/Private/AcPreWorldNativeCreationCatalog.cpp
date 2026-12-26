@@ -44,7 +44,7 @@ void FAcPreWorldNativeCreation::BuildCatalog()
 	}
 	for (const auto& [HeritageId, Heritage] : Tables.CharacterGeneration.Heritages)
 	{
-		if (Heritage.Genders.empty() || (HeritageId == 4 && !Rules.bAllowHeritageFourAndSanamar))
+		if (Heritage.Genders.empty() || !Rules.IsHeritageOffered(HeritageId))
 		{
 			continue;
 		}

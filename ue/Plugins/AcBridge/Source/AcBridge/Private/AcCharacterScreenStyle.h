@@ -88,8 +88,10 @@ namespace AcCharacterScreenStyle
 	/** Content over a soft pool of shade, for words set straight on the scene. Returns what to add. */
 	UWidget* ShadeBehind(UWidgetTree& Tree, UWidget& Content, float Strength,
 		EAcCharacterScreenEdge Shape = EAcCharacterScreenEdge::Around);
-	/** The list's or panel's scroll bar: a slim dim gold thumb. Again after a theme change. */
+	/** The list's or panel's scroll: a slim dim gold thumb, and a soft fade where there is more. Again after a theme change. */
 	void StyleScroll(UScrollBox& Scroll);
+	/** Brings Widget into Scroll's view, clear of that fade where it has one. */
+	void ScrollIntoView(UScrollBox& Scroll, UWidget& Widget, bool bAnimate = true);
 	/**
 	 * Button, in the primary action's size and label size, lit from within; bStill holds its glow (reduced motion; ask
 	 * SetLuminous again when that changes). Returns the box to add.

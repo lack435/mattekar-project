@@ -6,6 +6,7 @@
 #include "AcInventoryBulkMovePolicy.h"
 #include "AcInventoryCompactionPolicy.h"
 #include "AcDomain.h"
+#include "AcGamepadLoot.h"
 #include "AcUiModel.h"
 #include "AcUiInventoryModel.h"
 #include "Templates/SharedPointer.h"
@@ -116,6 +117,12 @@ struct FAcInventoryLootAllStatus
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Inventory") FString Message;
 	/** Set once a stop is asked for (Cancelling) or happens (Cancelled, Failed). */
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Inventory") EAcInventoryLootAllStop StopReason = EAcInventoryLootAllStop::None;
+
+	/** Under way, or finishing its last Take. */
+	bool IsRunning() const
+	{
+		return State == EAcInventoryLootAllState::Running || State == EAcInventoryLootAllState::Cancelling;
+	}
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Inventory") int32 StopError = 0;
 };
 
@@ -730,6 +737,8 @@ public:
 	/** Target mode's owner, which registers itself here (null until it does, and in tests without one). */
 	void SetTargetedUse(UAcTargetedUseDomain* InTargetedUse) { TargetedUse = InTargetedUse; }
 	UAcTargetedUseDomain* GetTargetedUse() const { return TargetedUse; }
+	/** #9506: asks which of a gamepad's buttons an item goes on; null in tests without a subsystem. */
+	class UAcGamepadCrossDomain* GetGamepadCrosses() const;
 	/** #4010: inscribing an item's owner, which registers itself here (null until it does, and in tests without one). */
 	void SetInscription(UAcInscriptionDomain* InInscription) { Inscription = InInscription; }
 	UAcInscriptionDomain* GetInscription() const { return Inscription; }
@@ -738,6 +747,8 @@ public:
 	 * footer carries only its own messages, ADR 0046 s4). A no-op with no Notifications domain.
 	 */
 	void Notify(const FText& Text, EAcNotificationSeverity Severity = EAcNotificationSeverity::Warning) const;
+	/** Takes a line of Notify's off the screen. */
+	void WithdrawNotice(const FText& Text) const;
 	void SetNotificationsForTesting(UAcNotificationsDomain* InNotifications) { Notifications = InNotifications; }
 	UFUNCTION(BlueprintCallable, Category = "Mattekar|Inventory") bool EquipItemAutomatic(int64 Iid);
 	UFUNCTION(BlueprintCallable, Category = "Mattekar|Inventory") bool EquipItemExact(int64 Iid, int64 WieldLocation);
@@ -843,6 +854,10 @@ public:
 		const FAcUiInventoryTransferRequest& Request) const;
 	bool SubmitTransferRequest(const FAcUiInventoryTransferRequest& Request);
 	int64 GetSelectedGiveTargetIid() const;
+	/** #9506: the player's input while a gamepad is what they play with, else null. */
+	UAcBridgeInput* GetGamepadInUse() const;
+	/** #9506: the selection when a gamepad offers it as someone to give to, else 0. */
+	int64 GetGamepadGiveTarget() const;
 	UFUNCTION(BlueprintCallable, Category = "Mattekar|Inventory") bool TakeItemPreferred(int64 Iid);
 	UFUNCTION(BlueprintCallable, Category = "Mattekar|Inventory") bool TakeItemExact(int64 Iid, int64 ContainerIid, int32 Ordinal);
 	bool CanTakeItemExactToSelectedContainer() const;
@@ -873,6 +888,9 @@ public:
 	 * stops first and, when a Take is still in flight, the close goes once that Take settles.
 	 */
 	EAcExternalCloseRequest RequestExternalContainerClose();
+	/** #9506: looting with a gamepad (the presses waiting their turn, the close with the last item). */
+	FAcGamepadLoot& GetGamepadLoot() { return GamepadLoot; }
+	const FAcGamepadLoot& GetGamepadLoot() const { return GamepadLoot; }
 	/** A close is waiting for Loot All's last Take (the footer says so). */
 	bool IsExternalCloseDeferred() const { return bCloseExternalAfterLootAll; }
 	UFUNCTION(BlueprintCallable, Category = "Mattekar|Inventory") bool StartLootAll();
@@ -1172,6 +1190,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAcBridgeSubsystem> Subsystem;
 	/** Automation tests stand these in for the subsystem's (FAcInventoryDomainTestAccess). */
 	UPROPERTY(Transient) TObjectPtr<UAcMagicDomain> MagicDomainForTesting = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcBridgeInput> InputForTesting = nullptr;
+	TFunction<bool(int64 TargetIid)> GiveTargetForTesting;
 	UPROPERTY(Transient) TObjectPtr<UAcCharacterDomain> CharacterDomainForTesting = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcHousingDomain> HousingDomainForTesting = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcWorldTooltipDomain> WorldTooltipForTesting = nullptr;
@@ -1345,6 +1365,7 @@ private:
 	FAcInventoryCompactionBehavior Compaction;
 	FAcInventoryBulkMoveBehavior BulkMove;
 	FAcInventoryLootAllBehavior LootAll;
+	FAcGamepadLoot GamepadLoot;
 	FAcInventoryVendorBehavior Vendor;
 	uint64 NativeVendorStageRevision = 0;
 	uint32 NativeVendorSplitSourceId = 0;

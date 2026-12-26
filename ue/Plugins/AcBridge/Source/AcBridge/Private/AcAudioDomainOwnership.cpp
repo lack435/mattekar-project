@@ -65,7 +65,7 @@ void UAcAudioDomain::DiscardRetained(const TCHAR* Why)
 	RetainBuffer.Reset();
 }
 
-void UAcAudioDomain::ResetOwnershipKeepLatch(const TCHAR* Why)
+void UAcAudioDomain::ResetOwnershipKeepLatch(const TCHAR* Why, bool bKeepInterfaceSounds)
 {
 	// A reload (epoch change) is a genuine client-emitting->suppressed (OFF->ON) boundary: the client
 	// came up un-suppressed under a new epoch and briefly emitted again, so the old render baseline is
@@ -91,7 +91,7 @@ void UAcAudioDomain::ResetOwnershipKeepLatch(const TCHAR* Why)
 	OriginalViewPresentationGeneration = 0u;
 	bDirectVoicesCleaned = false;
 	DiscardRetained(Why); // count retained events dropped by a reload/epoch-change mid-Pending (rv-708-3 #1)
-	StopAllOwnedVoices(); // epoch reload: the soundscape changed -- stop stale voices, reset caps (rv-15572-6 #1)
+	StopAllOwnedVoices(bKeepInterfaceSounds); // epoch reload: the soundscape changed -- stop stale voices, reset caps (rv-15572-6 #1)
 	bAudioReady = false;
 	Ownership = bOwnershipLatched ? EOwnership::Idle : EOwnership::Off;
 }
@@ -103,7 +103,8 @@ void UAcAudioDomain::DriveNativeOwnership(const FAcFrameContextV2& Ctx)
 	// (the ring's events from then on are rendered), and re-arm on a new session's epoch.
 	if (bHaveBaseline && SoundEpoch != RenderEpoch)
 	{
-		ResetOwnershipKeepLatch(TEXT("native_session_epoch"));
+		// The tunnel into the new session may already be sounding: which of the two is first varies by a frame.
+		ResetOwnershipKeepLatch(TEXT("native_session_epoch"), true);
 	}
 	// #8949: the native owner is the only voice the session has. Arm on what the registry prewarm settled on, not
 	// only on a complete one: a player whose archive lacked one registry wave otherwise heard no sound at all.

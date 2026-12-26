@@ -14,6 +14,7 @@ class UAcWorldStreamer;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UAcUploadedMeshComponent;
+class UPrimitiveComponent;
 class UTexture2D;
 class FAcFarTerrainPrefetch;
 struct FAcFarTileSources;
@@ -50,9 +51,12 @@ public:
 	int32 GetTileCount() const { return TileMeshes.Num(); }
 	/** Every tile the present places ask for is built, or none is drawn at all. */
 	bool IsSettled() const;
+	/** Adds the tiles that lie wholly more than Radius landblocks from Landblock. */
+	void AppendTilesBeyond(uint32 Landblock, int32 Radius, TArray<TWeakObjectPtr<UPrimitiveComponent>>& Out) const;
 
 private:
 	friend class FAcWorldStreamerHeldDepartureTest;
+	friend class FAcCharacterSceneOtherGroundTest;
 	struct FTileRenderResources
 	{
 		TObjectPtr<UMaterialInstanceDynamic> Material = nullptr;

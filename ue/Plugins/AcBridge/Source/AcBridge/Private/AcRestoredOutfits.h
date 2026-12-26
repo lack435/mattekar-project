@@ -59,6 +59,9 @@ struct FAcRestoredOutfitCompose
 	 *  take every slot from there on, INDEX_NONE when the outfit has none (ADR 0056). */
 	uint64 WornParts = 0;
 	int32 FirstWornSlot = INDEX_NONE;
+	/** Of those, the parts whole garments cover, and the first of the garments' slots (INDEX_NONE with none). */
+	uint64 GarmentParts = 0;
+	int32 FirstGarmentSlot = INDEX_NONE;
 	/** Whether every part the object's swaps change is one a garment or piece replaces: a remastered creature draws
 	 *  over this outfit only then (ADR 0056 section 4). */
 	bool bEverySwapWorn = true;
@@ -117,12 +120,14 @@ public:
 	/** The outfit mesh for PartGfx (one GfxObj per rig part, 0 = no geometry), built on demand. With
 	 *  bWornGarments (Characters Remastered), registered worn garments (ADR 0056) take the parts they replace, and a
 	 *  registered piece takes a swapped part for the texture set the object's overrides (Retarget, old -> new) make;
-	 *  a null Retarget (the overrides are not known yet) chooses no piece. bKeepGeometry keeps the vertices and
+	 *  a null Retarget (the overrides are not known yet) chooses no piece. PaletteFor gives a part's live palette, which
+	 *  with the overrides says whether the wearer has a look a garment is for. bKeepGeometry keeps the vertices and
 	 *  triangles of a mesh this call starts readable after they are uploaded (FAcRuntimeSkeletalMesh::Prepare). */
 	EAcRestoredOutfitResult FindOrBuild(uint32 SetupId, const FAcRuntimeSkeletalCompose& Compose,
 		USkeletalMesh& RigidMesh, TConstArrayView<uint32> PartGfx, UAcRuntimeContentCacheDomain& Content,
 		USkeletalMesh*& OutMesh, bool bWornGarments = false, const TMap<uint32, uint32>* Retarget = nullptr,
-		TConstArrayView<AcCore::FTextureMapChange> PartTextureChanges = {}, bool bKeepGeometry = true);
+		TConstArrayView<AcCore::FTextureMapChange> PartTextureChanges = {}, bool bKeepGeometry = true,
+		TFunctionRef<TConstArrayView<uint32>(int32 Part)> PaletteFor = [](int32) { return TConstArrayView<uint32>(); });
 
 	/** Composition inputs for a mesh this service built, or null for any other mesh. */
 	const FAcRestoredOutfitCompose* FindCompose(const USkeletalMesh* Mesh) const;
@@ -137,6 +142,8 @@ public:
 
 	/** Drop every cached outfit and the archive (a reconfigured corpus). */
 	void Reset();
+	/** How often any outfits were dropped (Reset, ReloadWorn): an outfit found before the last time must be found again. */
+	static uint32 GetReloads() { return Reloads; }
 	virtual void BeginDestroy() override;
 	/** Read the worn catalog and its payloads again and rebuild every outfit on next use, keeping the rounded parts
 	 *  (ac.WornReload); returns the payload directories the old catalog named. */
@@ -154,6 +161,8 @@ public:
 	}
 
 private:
+	friend class FAcKeptOutfitTest;
+	static inline uint32 Reloads = 0;
 	struct FOutfitKey
 	{
 		uint32 SetupId = 0;

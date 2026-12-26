@@ -64,13 +64,14 @@ bool FAcNativeGdleLoginTest::RunTest(const FString&)
 	const TArray<uint8> ServerFull{0, 0, 0, 0, 0, 0, 0x80, 0, 0xF1, 0x70, 0x76, 0xBB, 11, 0, 0, 0, 4, 0, 1, 0, 5, 0, 0, 0};
 	const FString Secret = TEXT("zq:7secret");
 
-	const auto Login = [&](const TCHAR* Account, bool bGdleServer, const TArray<uint8>& Reply, EAcNativeSessionError Expected)
+	const auto Login = [&](const TCHAR* Account, bool bGdleServer, const TArray<uint8>& Reply, EAcNativeSessionError Expected,
+		bool bKnownClassicGdl = false, bool bAnswerLate = false)
 	{
 		TArray<uint8> Logon;
 		FGdleLoginLog Log;
 		FString Password = Secret;
 		const TUniquePtr<FAcNativeSession> Session = FAcNativeSession::Start(TEXT("127.0.0.1"),
-			static_cast<uint16>(Address->GetPort()), Account, Password, FString(), false, FString(), false, bGdleServer);
+			static_cast<uint16>(Address->GetPort()), Account, Password, FString(), false, FString(), false, bGdleServer, bKnownClassicGdl);
 		TestTrue(TEXT("The caller's password is cleared"), Session.IsValid() && Password.IsEmpty());
 		uint8 Buffer[512]{};
 		int32 Received = 0;
@@ -80,6 +81,19 @@ bool FAcNativeGdleLoginTest::RunTest(const FString&)
 			Server->RecvFrom(Buffer, sizeof(Buffer), Received, *Client)))
 		{
 			Logon.Append(Buffer, Received);
+			// Past retail's 2 s: the request comes again, unless the server is known to take that for a second login.
+			bool bRepeated = false;
+			const double Answer = FPlatformTime::Seconds() + (bAnswerLate ? 2.3 : 0.0);
+			for (double Now = FPlatformTime::Seconds(); Now < Answer; Now = FPlatformTime::Seconds())
+			{
+				if (Server->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromSeconds(Answer - Now)) &&
+					Server->RecvFrom(Buffer, sizeof(Buffer), Received, *Client))
+				{
+					bRepeated |= Received == Logon.Num();
+				}
+			}
+			TestEqual(TEXT("Only a late answer from a server not known as classic gets the request again"),
+				bRepeated, bAnswerLate && !bKnownClassicGdl);
 			int32 Sent = 0;
 			Server->SendTo(Reply.GetData(), Reply.Num(), Sent, *Client);
 		}
@@ -115,6 +129,11 @@ bool FAcNativeGdleLoginTest::RunTest(const FString&)
 		0, 0, 0, 0, 11, 0, 0, 0, 10, 'z', 'q', ':', '7', 's', 'e', 'c', 'r', 'e', 't'};
 	TestTrue(TEXT("Any other server gets the form it had"),
 		AceForm.Num() > 20 && TArray<uint8>(AceForm.GetData() + 20, AceForm.Num() - 20) == AceBody);
+
+	for (const bool bKnownClassicGdl : {false, true})
+	{
+		Login(TEXT("acct"), true, BadLogin, EAcNativeSessionError::Authentication, bKnownClassicGdl, true);
+	}
 
 	const TArray<uint8> ColonForm = Login(TEXT("ac:ct"), true, BadLogin, EAcNativeSessionError::Authentication);
 	TestTrue(TEXT("An account name with a colon keeps the separate form"), ColonForm.Num() > 32 && ColonForm[32] == 2);

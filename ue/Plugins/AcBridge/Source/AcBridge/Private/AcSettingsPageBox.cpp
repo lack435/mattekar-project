@@ -90,6 +90,11 @@ public:
 		bHasCustomPrepass = true;
 	}
 
+	bool SupportsKeyboardFocus() const override { return bTakesKeyboard; }
+	/** What the keyboard is on is outlined by its row. */
+	const FSlateBrush* GetFocusBrush() const override { return nullptr; }
+	void SetTakesKeyboard(bool bInTakesKeyboard) { bTakesKeyboard = bInTakesKeyboard; }
+
 	void SetShown(const TArray<int32>& InShown, bool bInFiltered)
 	{
 		Shown = InShown;
@@ -285,6 +290,7 @@ private:
 
 	TArray<int32> Shown;
 	bool bFiltered = false;
+	bool bTakesKeyboard = false;
 	TArray<FAcSettingsPlacedMarks> Marks;
 	FLinearColor MarkColor = FLinearColor::Transparent;
 };
@@ -342,6 +348,15 @@ void UAcSettingsPageBox::SetMarks(TArray<FAcSettingsTextMarks> InMarks, const FL
 	}
 }
 
+void UAcSettingsPageBox::SetTakesKeyboard(bool bInTakesKeyboard)
+{
+	bTakesKeyboard = bInTakesKeyboard;
+	if (PageBox)
+	{
+		PageBox->SetTakesKeyboard(bTakesKeyboard);
+	}
+}
+
 TArray<UWidget*> UAcSettingsPageBox::GetShownChildren() const
 {
 	if (!bFiltered)
@@ -378,6 +393,7 @@ TSharedRef<SWidget> UAcSettingsPageBox::RebuildWidget()
 		}
 	}
 	PageBox->SetShown(Shown, bFiltered);
+	PageBox->SetTakesKeyboard(bTakesKeyboard);
 	PageBox->SetMarks(Marks, MarkColor);
 	return PageBox.ToSharedRef();
 }

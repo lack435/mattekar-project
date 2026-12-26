@@ -6,6 +6,7 @@
 #include "AcCharacterSheet.h"
 #include "AcCharacterSheetInternal.h"
 #include "AcCharacterDomain.h"
+#include "AcServerFeatures.h"
 #include "AcTextStyle.h"
 #include "AcUiInventoryModel.h"
 #include "AcUiSkin.h"
@@ -164,6 +165,7 @@ void UAcCharacterSheetWidget::BuildInformation()
 	const bool bAcui = AcUiSkin::Find(TEXT("heading_marker")) != nullptr &&
 		AcUiSkin::Find(TEXT("heading_line")) != nullptr;
 	const FText NoneText = NSLOCTEXT("MattekarCharacter", "InformationNone", "None");
+	const bool bLaterAdvancement = AcServerFeatures::IsSupportedIn(*this, AcCore::EServerFeature::LaterAdvancement);
 
 	// Character
 	AddInformationHeading(*WidgetTree, *Content,
@@ -175,7 +177,8 @@ void UAcCharacterSheetWidget::BuildInformation()
 			NSLOCTEXT("MattekarCharacter", "InformationBorn", "Born"),
 			FText::FromString(*Info.BirthDate), EAcUiTone::Normal, bAcui);
 	}
-	if (Info.TimePlayed.IsSet() && !Info.TimePlayed->IsEmpty())
+	if (Info.TimePlayed.IsSet() && !Info.TimePlayed->IsEmpty() &&
+		AcServerFeatures::IsSupportedIn(*this, AcCore::EServerFeature::CharacterTimes))
 	{
 		AddInformationRow(*WidgetTree, *Content, RowIndex++,
 			NSLOCTEXT("MattekarCharacter", "InformationTimePlayed", "Time Played"),
@@ -184,37 +187,46 @@ void UAcCharacterSheetWidget::BuildInformation()
 	AddInformationRow(*WidgetTree, *Content, RowIndex++,
 		NSLOCTEXT("MattekarCharacter", "InformationDeaths", "Deaths"),
 		FText::AsNumber(Info.Deaths), EAcUiTone::Normal, bAcui);
-	AddInformationRow(*WidgetTree, *Content, RowIndex++,
-		NSLOCTEXT("MattekarCharacter", "InformationEnlightenment", "Enlightenment Tiers"),
-		FText::AsNumber(Info.EnlightenmentTiers), EAcUiTone::Normal, bAcui);
-	AddInformationRow(*WidgetTree, *Content, RowIndex++,
-		NSLOCTEXT("MattekarCharacter", "InformationChess", "Chess Rating"),
-		FText::AsNumber(Info.ChessRating), EAcUiTone::Normal, bAcui);
+	if (bLaterAdvancement)
+	{
+		AddInformationRow(*WidgetTree, *Content, RowIndex++,
+			NSLOCTEXT("MattekarCharacter", "InformationEnlightenment", "Enlightenment Tiers"),
+			FText::AsNumber(Info.EnlightenmentTiers), EAcUiTone::Normal, bAcui);
+	}
+	if (AcServerFeatures::IsSupportedIn(*this, AcCore::EServerFeature::Chess))
+	{
+		AddInformationRow(*WidgetTree, *Content, RowIndex++,
+			NSLOCTEXT("MattekarCharacter", "InformationChess", "Chess Rating"),
+			FText::AsNumber(Info.ChessRating), EAcUiTone::Normal, bAcui);
+	}
 	AddInformationRow(*WidgetTree, *Content, RowIndex++,
 		NSLOCTEXT("MattekarCharacter", "InformationFishing", "Fishing Skill"),
 		FText::AsNumber(Info.FishingSkill), EAcUiTone::Normal, bAcui);
 
 	// Society (#8978): retail named it only on a player's examine ("Celestial Hand ~ Adept"); here its parts, and
 	// the standing the ribbons raise. No rank outside retail's bands, no standing without a society.
-	AddInformationHeading(*WidgetTree, *Content,
-		NSLOCTEXT("MattekarCharacter", "InformationGroupSociety", "Society"), false, bAcui);
-	RowIndex = 0;
-	const bool bInSociety = !Info.SocietyName.IsEmpty();
-	AddInformationRow(*WidgetTree, *Content, RowIndex++,
-		NSLOCTEXT("MattekarCharacter", "InformationSociety", "Society"),
-		bInSociety ? FText::FromString(Info.SocietyName) : NoneText,
-		bInSociety ? EAcUiTone::Normal : EAcUiTone::Muted, bAcui);
-	if (bInSociety && !Info.SocietyRank.IsEmpty())
+	if (AcServerFeatures::IsSupportedIn(*this, AcCore::EServerFeature::SocietyChat))
 	{
+		AddInformationHeading(*WidgetTree, *Content,
+			NSLOCTEXT("MattekarCharacter", "InformationGroupSociety", "Society"), false, bAcui);
+		RowIndex = 0;
+		const bool bInSociety = !Info.SocietyName.IsEmpty();
 		AddInformationRow(*WidgetTree, *Content, RowIndex++,
-			NSLOCTEXT("MattekarCharacter", "InformationSocietyRank", "Rank"),
-			FText::FromString(Info.SocietyRank), EAcUiTone::Normal, bAcui);
-	}
-	if (bInSociety)
-	{
-		AddInformationRow(*WidgetTree, *Content, RowIndex++,
-			NSLOCTEXT("MattekarCharacter", "InformationSocietyStanding", "Standing"),
-			FText::AsNumber(Info.SocietyStanding), EAcUiTone::Normal, bAcui);
+			NSLOCTEXT("MattekarCharacter", "InformationSociety", "Society"),
+			bInSociety ? FText::FromString(Info.SocietyName) : NoneText,
+			bInSociety ? EAcUiTone::Normal : EAcUiTone::Muted, bAcui);
+		if (bInSociety && !Info.SocietyRank.IsEmpty())
+		{
+			AddInformationRow(*WidgetTree, *Content, RowIndex++,
+				NSLOCTEXT("MattekarCharacter", "InformationSocietyRank", "Rank"),
+				FText::FromString(Info.SocietyRank), EAcUiTone::Normal, bAcui);
+		}
+		if (bInSociety)
+		{
+			AddInformationRow(*WidgetTree, *Content, RowIndex++,
+				NSLOCTEXT("MattekarCharacter", "InformationSocietyStanding", "Standing"),
+				FText::AsNumber(Info.SocietyStanding), EAcUiTone::Normal, bAcui);
+		}
 	}
 
 	// Resistances
@@ -256,21 +268,24 @@ void UAcCharacterSheetWidget::BuildInformation()
 		FText::AsNumber(Info.InnateSelf), EAcUiTone::Normal, bAcui);
 
 	// Masteries
-	AddInformationHeading(*WidgetTree, *Content,
-		NSLOCTEXT("MattekarCharacter", "InformationGroupMasteries", "Masteries"), false, bAcui);
-	RowIndex = 0;
-	AddInformationRow(*WidgetTree, *Content, RowIndex++,
-		NSLOCTEXT("MattekarCharacter", "InformationMasteryMelee", "Melee"),
-		Info.MeleeMastery.IsEmpty() ? NoneText : FText::FromString(Info.MeleeMastery),
-		Info.MeleeMastery.IsEmpty() ? EAcUiTone::Muted : EAcUiTone::Normal, bAcui);
-	AddInformationRow(*WidgetTree, *Content, RowIndex++,
-		NSLOCTEXT("MattekarCharacter", "InformationMasteryRanged", "Ranged"),
-		Info.RangedMastery.IsEmpty() ? NoneText : FText::FromString(Info.RangedMastery),
-		Info.RangedMastery.IsEmpty() ? EAcUiTone::Muted : EAcUiTone::Normal, bAcui);
-	AddInformationRow(*WidgetTree, *Content, RowIndex++,
-		NSLOCTEXT("MattekarCharacter", "InformationMasterySummoning", "Summoning"),
-		Info.SummoningMastery.IsEmpty() ? NoneText : FText::FromString(Info.SummoningMastery),
-		Info.SummoningMastery.IsEmpty() ? EAcUiTone::Muted : EAcUiTone::Normal, bAcui);
+	if (bLaterAdvancement)
+	{
+		AddInformationHeading(*WidgetTree, *Content,
+			NSLOCTEXT("MattekarCharacter", "InformationGroupMasteries", "Masteries"), false, bAcui);
+		RowIndex = 0;
+		AddInformationRow(*WidgetTree, *Content, RowIndex++,
+			NSLOCTEXT("MattekarCharacter", "InformationMasteryMelee", "Melee"),
+			Info.MeleeMastery.IsEmpty() ? NoneText : FText::FromString(Info.MeleeMastery),
+			Info.MeleeMastery.IsEmpty() ? EAcUiTone::Muted : EAcUiTone::Normal, bAcui);
+		AddInformationRow(*WidgetTree, *Content, RowIndex++,
+			NSLOCTEXT("MattekarCharacter", "InformationMasteryRanged", "Ranged"),
+			Info.RangedMastery.IsEmpty() ? NoneText : FText::FromString(Info.RangedMastery),
+			Info.RangedMastery.IsEmpty() ? EAcUiTone::Muted : EAcUiTone::Normal, bAcui);
+		AddInformationRow(*WidgetTree, *Content, RowIndex++,
+			NSLOCTEXT("MattekarCharacter", "InformationMasterySummoning", "Summoning"),
+			Info.SummoningMastery.IsEmpty() ? NoneText : FText::FromString(Info.SummoningMastery),
+			Info.SummoningMastery.IsEmpty() ? EAcUiTone::Muted : EAcUiTone::Normal, bAcui);
+	}
 
 	// Burden
 	AddInformationHeading(*WidgetTree, *Content,
@@ -301,11 +316,14 @@ void UAcCharacterSheetWidget::BuildInformation()
 			NSLOCTEXT("MattekarCharacter", "InformationBurdenLoad", "Current Load"),
 			NSLOCTEXT("MattekarCharacter", "InformationUnknown", "Unknown"), EAcUiTone::Muted, bAcui);
 	}
-	AddInformationRow(*WidgetTree, *Content, RowIndex++,
-		NSLOCTEXT("MattekarCharacter", "InformationBurdenAugmentations", "Burden Augmentations"),
-		Info.BurdenAugmentations > 0
-			? FText::Format(NSLOCTEXT("MattekarCharacter", "InformationBurdenAugmentationsValue", "{0} (+{1}% capacity)"),
-				FText::AsNumber(Info.BurdenAugmentations), FText::AsNumber(20 * Info.BurdenAugmentations))
-			: NoneText,
-		Info.BurdenAugmentations > 0 ? EAcUiTone::Normal : EAcUiTone::Muted, bAcui);
+	if (bLaterAdvancement)
+	{
+		AddInformationRow(*WidgetTree, *Content, RowIndex++,
+			NSLOCTEXT("MattekarCharacter", "InformationBurdenAugmentations", "Burden Augmentations"),
+			Info.BurdenAugmentations > 0
+				? FText::Format(NSLOCTEXT("MattekarCharacter", "InformationBurdenAugmentationsValue", "{0} (+{1}% capacity)"),
+					FText::AsNumber(Info.BurdenAugmentations), FText::AsNumber(20 * Info.BurdenAugmentations))
+				: NoneText,
+			Info.BurdenAugmentations > 0 ? EAcUiTone::Normal : EAcUiTone::Muted, bAcui);
+	}
 }

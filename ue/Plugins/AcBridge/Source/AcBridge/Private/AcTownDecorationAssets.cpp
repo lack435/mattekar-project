@@ -595,7 +595,7 @@ bool UAcWorldStreamer::EnsureTownDecorationAssets(uint32 Landblock, uint32 Model
 	return bReady;
 }
 
-bool UAcWorldStreamer::EnsureTownDecorationSet(AcTownDecorationAssets::ESet Set, TOptional<uint32> Landblock)
+bool UAcWorldStreamer::EnsureTownDecorationSet(AcTownDecorationAssets::ESet Set, uint32 Landblock)
 {
 	TSharedPtr<FAcTownDecorationLoad>& Load = State().TownDecorationLoads.FindOrAdd(static_cast<uint8>(Set));
 	if (!Load)
@@ -604,15 +604,8 @@ bool UAcWorldStreamer::EnsureTownDecorationSet(AcTownDecorationAssets::ESet Set,
 		Load->Handle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
 			AcTownDecorationAssets::Paths(Set), FStreamableDelegate());
 	}
-	if (Landblock.IsSet())
-	{
-		Load->Landblocks.Add(*Landblock);
-		Load->UnusedSinceSeconds = -1.0;
-	}
-	else
-	{
-		Load->bPinned = true;
-	}
+	Load->Landblocks.Add(Landblock);
+	Load->UnusedSinceSeconds = -1.0;
 	// A failed request is terminal too: Resolve leaves the original visuals in
 	// place, and missing optional dressing must not hold the portal indefinitely.
 	const TSharedPtr<FStreamableHandle>& Handle = Load->Handle;
@@ -631,10 +624,6 @@ void UAcWorldStreamer::ReleaseUnusedTownDecorationSets(double NowSeconds)
 	for (auto It = State().TownDecorationLoads.CreateIterator(); It; ++It)
 	{
 		FAcTownDecorationLoad& Load = *It.Value();
-		if (Load.bPinned)
-		{
-			continue;
-		}
 		if (!bEnvCellLandblocksGathered)
 		{
 			for (const TPair<uint32, TArray<TWeakObjectPtr<AActor>>>& Pair : State().EnvCellActors) { EnvCellLandblocks.Add(Pair.Key >> 16); }
@@ -666,10 +655,21 @@ void UAcWorldStreamer::ReleaseUnusedTownDecorationSets(double NowSeconds)
 		{
 			continue;
 		}
+		if (It.Key() == static_cast<uint8>(AcTownDecorationAssets::ESet::SandEntrance) && SandEntranceFit)
+		{
+			// A bank still being fitted would be cached after the release; a later check drops both.
+			continue;
+		}
 		if (Load.Handle)
 		{
 			// Drops the streamable reference only: assets live components use stay referenced by them.
 			Load.Handle->CancelHandle();
+		}
+		if (It.Key() == static_cast<uint8>(AcTownDecorationAssets::ESet::SandEntrance))
+		{
+			// The fitted bank wears the set's material, so keeping it would keep the sand textures too.
+			SandEntranceDressing = nullptr;
+			SandEntranceShell.Reset();
 		}
 		UE_LOG(LogAcWorldStream, Log, TEXT("town decoration set %d released: no resident landblock needs it"),
 			static_cast<int32>(It.Key()));

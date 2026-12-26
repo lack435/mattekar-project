@@ -2,6 +2,7 @@
 
 #include "Containers/ArrayView.h"
 #include "Containers/StaticArray.h"
+#include "Math/UnrealMathUtility.h"
 #include "Math/Vector.h"
 #include "Math/Vector4.h"
 
@@ -21,6 +22,18 @@ enum class EAcWeaponElement : uint8
  */
 namespace AcWeaponElement
 {
+	/** One step of the simulation an effect is warmed up by as it comes back into view (#9748), seconds. */
+	inline constexpr double WarmUpTickSeconds = 0.1;
+	/** The longest warm-up, seconds: by then every look has built up to its steady state. */
+	inline constexpr double MaxWarmUpSeconds = 2.0;
+
+	/** The warm-up steps for an effect whose weapon has shown its element for ShownSeconds. One that only just caught
+	 *  still builds up from nothing. */
+	inline int32 GetWarmUpTicks(double ShownSeconds)
+	{
+		return static_cast<int32>(FMath::Clamp(ShownSeconds, 0.0, MaxWarmUpSeconds) / WarmUpTickSeconds);
+	}
+
 	/** The registry's name for Element ("fire", "lostlight"), "none" for None or one it does not have. Valid until the
 	 *  registry is reloaded. Defined with the registry (AcWeaponElementRegistry.cpp). */
 	const TCHAR* GetName(EAcWeaponElement Element);

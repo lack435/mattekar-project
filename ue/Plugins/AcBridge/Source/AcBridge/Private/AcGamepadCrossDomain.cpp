@@ -2,8 +2,6 @@
 
 #include "AcActionBar.h"
 #include "AcActionBarDomain.h"
-#include "AcActionBarSlotWidget.h"
-#include "AcActionBarSpellDrop.h"
 #include "AcBridgeInput.h"
 #include "AcBridgeSubsystem.h"
 #include "AcFrameContext.h"
@@ -11,7 +9,6 @@
 #include "AcGamepadCrossWidget.h"
 #include "AcItemShortcut.h"
 #include "AcItemShortcutDomain.h"
-#include "AcMagicDomain.h"
 #include "AcTargetedUseDomain.h"
 #include "AcUiModel.h"
 #include "AcUiWindowManager.h"
@@ -58,73 +55,45 @@ void UAcGamepadCrossDomain::TickDomain(const FAcFrameContextV2& Ctx, float)
 	{
 		Crosses.LetGo();
 	}
-	const FAcUiActionBarState* Bar = ActionBar ? ActionBar->GetActionBarState() : nullptr;
-	const bool bMagicStance = Bar && Bar->bValid && Bar->bSpellsValid && Bar->Presentation == EAcUiActionBarPresentation::Spell;
-	Crosses.SetMagicStance(bMagicStance);
 	for (const FAcGamepadCrosses::FPress& Press : Crosses.TakePresses())
 	{
-		RunPress(Press, bMagicStance);
+		RunPress(Press);
 	}
-	Show(Crosses, bMagicStance);
+	Show(Crosses);
 }
 
-void UAcGamepadCrossDomain::RunPress(const FAcGamepadCrosses::FPress& Press, bool bMagicStance)
+void UAcGamepadCrossDomain::RunPress(const FAcGamepadCrosses::FPress& Press)
 {
 	constexpr double LitSeconds = 0.18;
 	LastPress = Press;
 	LitUntil = FPlatformTime::Seconds() + LitSeconds;
-	if (Press.Button >= FAcGamepadCrosses::SlotCount)
-	{
-		if (bMagicStance)
-		{
-			ActionBar->StepSpellTab(Press.Button == FAcGamepadCrosses::PreviousTab
-				? EAcSpellTabStep::Previous : EAcSpellTabStep::Next);
-		}
-		return;
-	}
-	const FAcGamepadCrossPlace Place = FAcGamepadCrosses::PlaceOf(Press.Set, Press.Button, bMagicStance);
-	if (Place.Index == INDEX_NONE)
+	const int32 Index = FAcGamepadCrosses::ShortcutOf(Press.Set, Press.Button);
+	if (Index == INDEX_NONE || !Shortcuts)
 	{
 		return;
 	}
 	// An item waiting for its target is no use on the next one a trigger set has: the player changed their mind.
 	if (UAcTargetedUseDomain* Aim = Subsystem->GetDomain<UAcTargetedUseDomain>(); Aim && Aim->IsArmed())
 	{
-		const TArray<FAcItemShortcutSlotState>* Slots = !Place.bSpell && Shortcuts ? &Shortcuts->GetState().Slots : nullptr;
-		const bool bSame = Slots && Slots->IsValidIndex(Place.Index) &&
-			static_cast<int64>((*Slots)[Place.Index].ObjectIid) == Aim->GetSourceIid();
+		const TArray<FAcItemShortcutSlotState>& Slots = Shortcuts->GetState().Slots;
+		const bool bSame = Slots.IsValidIndex(Index) && static_cast<int64>(Slots[Index].ObjectIid) == Aim->GetSourceIid();
 		Aim->Cancel();
 		if (bSame)
 		{
 			return;
 		}
 	}
-	if (!Place.bSpell)
-	{
-		if (Shortcuts)
-		{
-			Shortcuts->UseSlot(Place.Index);
-		}
-	}
-	else if (UAcActionBarWidget* SpellBar = ActionBar->GetActionBarWidget())
-	{
-		SpellBar->CastKeySlot(Place.Index);
-	}
+	Shortcuts->UseSlot(Index);
 }
 
-const UAcUiItemSlot* UAcGamepadCrossDomain::FindTile(const FAcGamepadCrossPlace& Place) const
+const UAcUiItemSlot* UAcGamepadCrossDomain::FindTile(EAcGamepadCrossSet Set, int32 Slot) const
 {
-	if (!Place.bSpell)
-	{
-		const UAcItemShortcutWidget* Bar = Shortcuts ? Shortcuts->GetWidget() : nullptr;
-		return Bar ? Bar->GetTile(Place.Index) : nullptr;
-	}
-	const UAcActionBarWidget* Bar = ActionBar ? ActionBar->GetActionBarWidget() : nullptr;
-	const UAcActionBarSlotWidget* Slot = Bar ? Bar->GetSpellSlot(Bar->FindKeySlot(Place.Index)) : nullptr;
-	return Slot ? Slot->GetTile() : nullptr;
+	const UAcItemShortcutWidget* Bar = Shortcuts ? Shortcuts->GetWidget() : nullptr;
+	const int32 Index = FAcGamepadCrosses::ShortcutOf(Set, Slot);
+	return Bar && Index != INDEX_NONE ? Bar->GetTile(Index) : nullptr;
 }
 
-void UAcGamepadCrossDomain::Show(const FAcGamepadCrosses& Crosses, bool bMagicStance)
+void UAcGamepadCrossDomain::Show(const FAcGamepadCrosses& Crosses)
 {
 	const EAcGamepadCrossSet Set = Crosses.GetSet();
 	if (Set == EAcGamepadCrossSet::None)
@@ -139,24 +108,15 @@ void UAcGamepadCrossDomain::Show(const FAcGamepadCrosses& Crosses, bool bMagicSt
 	{
 		return;
 	}
-	FAcGamepadCrossHeading Heading = MakeHeading(Set);
-	const UAcActionBarWidget* Bar = ActionBar ? ActionBar->GetActionBarWidget() : nullptr;
-	if (bMagicStance && Set != EAcGamepadCrossSet::Left && Bar)
-	{
-		Heading.SpellTab = Bar->GetShownSpellTab();
-		Heading.bMoreSpells = Set == EAcGamepadCrossSet::Right &&
-			FindTile(FAcGamepadCrosses::PlaceOf(EAcGamepadCrossSet::Both, 0, true)) != nullptr;
-	}
-	Widget->ShowHeading(Heading);
+	Widget->ShowHeading(MakeHeading(Set));
 	Widget->ShowAsk(nullptr, FKey());
 	const bool bJustPressed = FPlatformTime::Seconds() < LitUntil && LastPress.Set == Set;
 	for (int32 Slot = 0; Slot < FAcGamepadCrosses::SlotCount; ++Slot)
 	{
-		const FAcGamepadCrossPlace Place = FAcGamepadCrosses::PlaceOf(Set, Slot, bMagicStance);
-		Widget->ShowSlot(Slot, Place.Index != INDEX_NONE, FindTile(Place),
+		Widget->ShowSlot(Slot, FAcGamepadCrosses::ShortcutOf(Set, Slot) != INDEX_NONE, FindTile(Set, Slot),
 			Crosses.IsDown(Slot) || (bJustPressed && LastPress.Button == Slot));
 	}
-	Widget->PlaceOnScreen(Bar);
+	Widget->PlaceOnScreen(ActionBar ? ActionBar->GetActionBarWidget() : nullptr);
 	Widget->SetVisibility(ESlateVisibility::HitTestInvisible);
 }
 
@@ -184,47 +144,67 @@ FAcGamepadCrossHeading UAcGamepadCrossDomain::MakeHeading(EAcGamepadCrossSet Set
 	return Heading;
 }
 
-bool UAcGamepadCrossDomain::CanAskForButton() const
+bool UAcGamepadCrossDomain::HelpsOthers(const FAcUiActionBarSpell& Spell)
 {
-	return ActionBar && ActionBar->GetKeyedTab() != INDEX_NONE && Subsystem->GetInputSource() &&
-		Subsystem->GetInputSource()->FindGamepadKey(TEXT("gamepad.cross_right")).IsValid();
+	// The spell table's flags, and the target types a creature takes: its own, and the items it wears or carries.
+	constexpr uint32 Beneficial = 0x4u;
+	constexpr uint32 SelfTargeted = 0x8u;
+	constexpr uint32 OnOthers = 0x10u | 0x8107u;
+	return Spell.bMetadataValid && (static_cast<uint32>(Spell.Bitfield) & (Beneficial | SelfTargeted)) == Beneficial &&
+		(static_cast<uint32>(Spell.TargetType) & OnOthers) != 0u;
 }
 
-void UAcGamepadCrossDomain::AskForButton(const UAcHudPanel& Asker, int64 SpellId, const FString& Name)
+bool UAcGamepadCrossDomain::IsHelpingOthers() const
 {
-	if (!CanAskForButton())
+	const FAcUiActionBarSpell* Spell = AcGamepad::IsEnabled() && ActionBar ? ActionBar->FindSpellInUse().Spell : nullptr;
+	return Spell && HelpsOthers(*Spell);
+}
+
+bool UAcGamepadCrossDomain::CanAskForItemButton() const
+{
+	const UAcBridgeInput* Input = Subsystem ? Subsystem->GetInputSource() : nullptr;
+	return Input && AcGamepad::IsEnabled() && Input->GetLastInputDevice() == EAcInputDevice::Gamepad &&
+		Shortcuts && Shortcuts->GetState().bValid && (Input->FindGamepadKey(TEXT("gamepad.cross_left")).IsValid() ||
+			Input->FindGamepadKey(TEXT("gamepad.cross_right")).IsValid());
+}
+
+void UAcGamepadCrossDomain::AskForItemButton(const UAcHudPanel& Asker, int64 Iid, const FString& Name)
+{
+	if (!CanAskForItemButton())
 	{
 		return;
 	}
+	UAcBridgeInput& Input = *Subsystem->GetInputSource();
 	AskedBy = &Asker;
-	Ask.Start(SpellId, Name, *ActionBar);
-	for (int64& Each : AskSpells)
-	{
-		Each = INDEX_NONE;
-	}
-	Subsystem->GetInputSource()->GetGamepadCrosses().Ask();
+	ItemAsk.Start(Iid, Name, Input.FindGamepadKey(TEXT("gamepad.cross_left")).IsValid()
+		? EAcGamepadCrossSet::Left : EAcGamepadCrossSet::Right);
+	Input.GetGamepadCrosses().Ask();
 }
 
 bool UAcGamepadCrossDomain::TickAsk(FAcGamepadCrosses& Crosses)
 {
 	const UAcBridgeInput& Input = *Subsystem->GetInputSource();
 	const double Now = FPlatformTime::Seconds();
-	for (const FAcGamepadCrosses::FPress& Press : Crosses.TakePresses())
+	const TArray<FAcGamepadCrosses::FPress> Presses = Crosses.TakePresses();
+	const UAcHudPanel* Asker = AskedBy.Get();
+	if (!Shortcuts->GetState().bValid || !Asker || !Asker->IsEffectivelyShown() || !Input.GetGamepadFocus().IsOn() ||
+		Input.GetLastInputDevice() != EAcInputDevice::Gamepad)
 	{
-		Ask.Press(Press, *ActionBar, Now);
+		// What was pressed goes with the question.
+		Crosses.StopAsking();
+		return false;
 	}
-	if (Ask.IsAnswered())
+	for (const FAcGamepadCrosses::FPress& Press : Presses)
+	{
+		ItemAsk.Press(Press, *Shortcuts, Now);
+	}
+	if (ItemAsk.IsAnswered())
 	{
 		Crosses.SetAnswered();
 	}
-	const UAcHudPanel* Asker = AskedBy.Get();
-	if (Ask.IsOver(Now) || !Asker || !Asker->IsEffectivelyShown() || !Input.GetGamepadFocus().IsOn() ||
-		Input.GetLastInputDevice() != EAcInputDevice::Gamepad || ActionBar->GetKeyedTab() == INDEX_NONE)
+	if (ItemAsk.IsOver(Now))
 	{
-		if (Ask.IsOver(Now) && Ask.HasFailed(*ActionBar))
-		{
-			ActionBar->PostFavoriteRefusal(NSLOCTEXT("MattekarGamepadCross", "PutFailed", "The spell couldn't be put on that button."));
-		}
+		// The shortcut bar says by itself why an edit of it failed.
 		Crosses.StopAsking();
 		return false;
 	}
@@ -238,35 +218,21 @@ void UAcGamepadCrossDomain::ShowAsk(const FAcGamepadCrosses& Crosses)
 	{
 		return;
 	}
-	const EAcGamepadCrossSet Set = Ask.FindShownSet(Crosses.GetSet());
+	const EAcGamepadCrossSet Set = ItemAsk.FindShownSet(Crosses.GetSet());
 	FAcGamepadCrossHeading Heading = MakeHeading(Set);
-	Heading.SpellTab = Ask.GetTab();
-	Heading.bMoreSpells = Set == EAcGamepadCrossSet::Right && Ask.IsOffered(EAcGamepadCrossSet::Both, 0, *ActionBar);
+	Heading.bMore = Crosses.GetSet() == EAcGamepadCrossSet::None && !ItemAsk.IsAnswered() &&
+		Heading.LeftTrigger.IsValid() && Heading.RightTrigger.IsValid();
 	Widget->ShowHeading(Heading);
-	const FAcGamepadCrossAsk Words{Ask.GetTitle(), Ask.GetNote(), Crosses.GetSet() == Set};
-	Widget->ShowAsk(&Words, Heading.RightTrigger);
-	const uint64 Generation = Subsystem->GetDomain<UAcMagicDomain>()->GetSpellIconResidencyGeneration();
-	const FAcUiActionBarState* Bar = ActionBar->GetActionBarState();
-	TArray<int32> Spells;
-	ActionBar->GetKeyedSpells(Ask.GetTab(), Spells);
+	const FAcGamepadCrossAsk Words{ItemAsk.GetTitle(), ItemAsk.GetNote(), Crosses.GetSet() == Set};
+	Widget->ShowAsk(&Words, Set == EAcGamepadCrossSet::Left ? Heading.LeftTrigger : Heading.RightTrigger);
 	for (int32 Slot = 0; Slot < FAcGamepadCrosses::SlotCount; ++Slot)
 	{
-		const int32 Key = FAcGamepadCrosses::PlaceOf(Set, Slot, true).Index;
-		const int64 SpellId = Spells.IsValidIndex(Key) ? Spells[Key] : 0;
-		if (AskSpells[Slot] != SpellId || AskArtGeneration != Generation)
-		{
-			AskSpells[Slot] = SpellId;
-			const FAcUiActionBarSpell* Spell = SpellId == 0 ? nullptr : Bar->Tabs[Ask.GetTab()].Spells.FindByPredicate(
-				[SpellId](const FAcUiActionBarSpell& Each) { return Each.SpellId == SpellId; });
-			const FAcUiItemArt Art = Spell
-				? ActionBar->SpellArt(Spell->IconId, Spell->IconPowerLevel, Spell->Bitfield) : FAcUiItemArt();
-			Widget->SetSlotArt(Slot, Spell ? &Art : nullptr);
-		}
-		Widget->MarkSlot(Slot, Ask.IsOffered(Set, Slot, *ActionBar),
-			Crosses.IsDown(Slot) || (Ask.IsAnswered() && Ask.GetAnswer().Button == Slot));
+		// The bar's own tile, so the item shows on its new button as soon as the bar has it.
+		Widget->ShowSlot(Slot, FAcGamepadItemAsk::IsOffered(Set, Slot, *Shortcuts),
+			FindTile(Set, Slot),
+			Crosses.IsDown(Slot) || (ItemAsk.IsAnswered() && ItemAsk.GetAnswer().Button == Slot));
 	}
-	AskArtGeneration = Generation;
-	Widget->PlaceOnScreen(ActionBar->GetActionBarWidget());
+	Widget->PlaceOnScreen(ActionBar ? ActionBar->GetActionBarWidget() : nullptr);
 	Widget->SetVisibility(ESlateVisibility::HitTestInvisible);
 }
 

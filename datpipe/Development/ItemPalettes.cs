@@ -206,6 +206,49 @@ internal static class ItemPalettes
         return 0;
     }
 
+    /// <summary>
+    ///   datpipe item-palette-shades <clothing_base 0x10> <offset> <count>
+    ///
+    /// prints, for each palette template of a ClothingTable, the colours Offset..Offset+Count of every palette its shade
+    /// can pick, in shade order (PaletteIndex): what an item of that table can look like there. A template whose
+    /// sub-palettes leave part of the range to the base palette is left out.
+    /// </summary>
+    public static int ListShades(IReadOnlyList<string> args)
+    {
+        if (args.Count != 3 || !uint.TryParse(args[1], out var offset) || !uint.TryParse(args[2], out var count) || count == 0)
+        {
+            Console.Error.WriteLine("usage: datpipe item-palette-shades <clothing_base 0x10> <offset> <count>");
+            return 1;
+        }
+        var clothingBase = Program.ParseId(args[0]);
+        if ((clothingBase >> 24) != 0x10 || !Dats.Portal.Contains(clothingBase))
+        {
+            Console.Error.WriteLine($"0x{clothingBase:X8} is not a ClothingTable in client_portal.dat");
+            return 1;
+        }
+        var templates = new List<Dictionary<string, object>>();
+        foreach (var (template, effect) in Dats.Portal.Get<DatClothingTable>(clothingBase).ClothingSubPalEffects.OrderBy(pair => pair.Key))
+        {
+            var covering = effect.CloSubPalettes.FirstOrDefault(sub => sub.Ranges.Any(
+                range => range.Offset <= offset && (ulong)range.Offset + range.NumColors >= (ulong)offset + count));
+            if (covering is null)
+                continue;
+            templates.Add(new Dictionary<string, object>
+            {
+                ["template"] = template,
+                ["shades"] = Dats.Portal.Get<PalSet>(covering.PaletteSet).PaletteIds.Select(id =>
+                    Expand(Dats.Portal.Get<DatPalette>(id).Colors).Skip((int)offset).Take((int)count).ToArray()).ToList(),
+            });
+        }
+        Console.WriteLine(JsonSerializer.Serialize(new Dictionary<string, object>
+        {
+            ["clothing_base"] = $"0x{clothingBase:X8}",
+            ["range"] = new[] { offset, count },
+            ["templates"] = templates,
+        }));
+        return 0;
+    }
+
     /// <summary>The palette a shade picks from a set of Count: retail's PalSet::GetPaletteID (0x5AD620) splits
     /// 0..1 into Count equal bands; -1 for an empty set or a shade outside 0..1 (retail's null palette).</summary>
     internal static int PaletteIndex(int count, double shade) =>

@@ -81,6 +81,17 @@ public:
 	void StepSpellSelection(bool bNext);
 	/** #3698: select the first (the endowment, when shown) or the last spell in that reading order. */
 	void SelectEndSpell(bool bLast);
+	/** #9506: the spells of Bar's tab Tab in the order a grid of this bar's shape is read, as the arrows step. */
+	TArray<int64> ReadSpells(const FAcUiActionBarState& Bar, int32 Tab) const;
+	/** #9506: scroll the bar so that the shown tab's selected spell is in view. */
+	void ScrollSelectionIntoView();
+	//~ #9506: the open tab's places while a gamepad puts spells on it (AcActionBarGamepad.cpp)
+	/** The indices a drop can go before, the one after the last with them, in the order the bar is read. */
+	TArray<int32> ReadPlaces() const;
+	/** Where the spell at Place is, or would go, in absolute pixels; unset while it is out of view. */
+	TOptional<FBox2D> FindPlaceRect(int32 Place) const;
+	/** Scroll to Place, and show what letting go of Drag there would do; null shows nothing. */
+	void ShowPlace(const UAcSpellDragOperation* Drag, int32 Place);
 	UAcActionBarDomain* GetActionBarDomain() const { return ActionBarDomain; }
 	/** The open tab, from the bar the widget shows (INDEX_NONE without one). */
 	int32 GetShownActiveTab() const;
@@ -325,7 +336,7 @@ private:
 	void ScrollSpellIntoView(int32 Index);
 	/** The arrows' accessible labels (their tooltips): the action, then its bound key when there is one. */
 	void ApplyTabStepLabels();
-	void ApplyActionBar(const FAcUiActionBarState& ActionBar);
+	void ApplyActionBar(const FAcUiActionBarState& NewActionBar);
 	/** ApplyActionBar's body: View's ActiveTab is the tab this window shows (retail's open tab in Single mode). */
 	void ApplyActionBarView(const FAcUiActionBarState& View);
 

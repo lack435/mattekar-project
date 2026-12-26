@@ -29,6 +29,10 @@ static constexpr float MarkedReach = 12.0f;
 static constexpr float GlyphSize = 60.0f;
 static constexpr float HintsRoom = 56.0f;
 static constexpr float FadeSeconds = 0.08f;
+/** A place's small pictures, two by two, and how much of the size a wheel over the game has. */
+static constexpr float PictureSize = 44.0f;
+static constexpr float PicturePitch = PictureSize + 4.0f;
+static constexpr float OverPlayScale = 0.8f;
 
 /** From the wheel's middle, Turn radians clockwise from the top. */
 static FVector2f AtTurn(float Turn, float Radius)
@@ -104,16 +108,19 @@ static FVector2f PaintWords(const FGeometry& Geometry, FSlateWindowElementList& 
 	return Size;
 }
 
-void SAcGamepadWheel::Construct(const FArguments&)
+void SAcGamepadWheel::Construct(const FArguments& InArgs)
 {
+	Title = InArgs._Title;
+	LetGo = InArgs._LetGo;
+	bOverPlay = InArgs._OverPlay;
 	SetVisibility(EVisibility::HitTestInvisible);
 	ForceVolatile(true);
 	ChildSlot[SAssignNew(Hints, SBox)];
 }
 
-float SAcGamepadWheel::FindScale(const FVector2f& View)
+float SAcGamepadWheel::FindScale(const FVector2f& View) const
 {
-	return FMath::Min(AcUiPresentation::GetTextScale(),
+	return FMath::Min(AcUiPresentation::GetTextScale() * (bOverPlay ? OverPlayScale : 1.0f),
 		static_cast<float>(View.GetMin()) / ((OuterRadius + MarkedReach + HintsRoom) * 2.0f));
 }
 
@@ -127,9 +134,19 @@ void SAcGamepadWheel::Show(TArray<FPlace> NewPlaces, int32 NewMarked, const FKey
 		ShownKey = HoldKey;
 		ShownTextScale = TextScale;
 		TArray<FAcGamepadHint> Line;
-		Line.Add({EKeys::Gamepad_Left2D, LOCTEXT("Choose", "Choose"), EKeys::Gamepad_Right2D});
-		Line.Add({HoldKey, LOCTEXT("LetGo", "Let Go to Open")});
-		Line.Add({EKeys::Gamepad_FaceButton_Top, LOCTEXT("Chat", "Chat")});
+		if (bOverPlay)
+		{
+			Line.Add({EKeys::Gamepad_Right2D, LOCTEXT("Choose", "Choose")});
+		}
+		else
+		{
+			Line.Add({EKeys::Gamepad_Left2D, LOCTEXT("Choose", "Choose"), EKeys::Gamepad_Right2D});
+		}
+		Line.Add({HoldKey, LetGo});
+		if (!bOverPlay)
+		{
+			Line.Add({EKeys::Gamepad_FaceButton_Top, LOCTEXT("Chat", "Chat")});
+		}
 		Line.Add({EKeys::Gamepad_FaceButton_Right, LOCTEXT("Cancel", "Cancel")});
 		Hints->SetContent(SNew(SBorder).BorderImage(&Plate).Padding(FMargin(10.0f, 3.0f))
 			.BorderBackgroundColor(AcTextStyle::Color(EPalette::Backdrop, 0.9f))
@@ -199,17 +216,32 @@ void SAcGamepadWheel::PaintPlace(const FGeometry& Geometry, FSlateWindowElementL
 			Tint(EPalette::Accent), 6.0f * Scale);
 	}
 	const FVector2f Content = Middle + AtTurn(Turn, (ContentRadius + (bMarked ? MarkedReach * 0.5f : 0.0f)) * Scale);
-	const float Faded = Place.bEnabled ? 1.0f : 0.35f;
+	const float Faded = !Place.bEnabled ? 0.35f : Place.bFaint ? 0.5f : 1.0f;
+	const float Fit = Scale / AcUiPresentation::GetTextScale();
+	if (!Place.Glyph.GetResourceObject())
+	{
+		const float Over = Place.Pictures.IsEmpty() ? 0.0f : 44.0f * Scale;
+		PaintWords(Geometry, Out, Layer + 2, Place.Label, AcTextStyle::Font(AcTextStyle::EAcTextRole::Heading, 26), Fit,
+			132.0f * Scale, Content - FVector2f(0.0f, Over), Tint(EPalette::Text, Faded));
+		for (int32 At = 0; At < Place.Pictures.Num(); ++At)
+		{
+			// One alone, or the last of three, stands in the middle of its row.
+			const bool bAlone = At % 2 == 0 && At + 1 == Place.Pictures.Num();
+			const FVector2f PictureAt = Content + FVector2f((bAlone ? 0.0f : At % 2 - 0.5f) * PicturePitch,
+				(At / 2) * PicturePitch - 6.0f) * Scale;
+			const FVector2f Size = FVector2f(PictureSize, PictureSize) * Scale;
+			FSlateDrawElement::MakeBox(Out, Layer + 2, Geometry.ToPaintGeometry(Size, FSlateLayoutTransform(PictureAt - Size * 0.5f)),
+				&Place.Pictures[At], ESlateDrawEffect::None, FLinearColor(1.0f, 1.0f, 1.0f, Shown));
+		}
+		return;
+	}
 	const FLinearColor Ink = Tint(EPalette::Text, Faded);
 	const FVector2f Glyph = FVector2f(GlyphSize, GlyphSize) * (bMarked ? 1.12f : 1.0f) * Scale;
 	const FVector2f GlyphAt = Content - FVector2f(0.0f, 13.0f * Scale);
-	if (Place.Glyph.GetResourceObject())
-	{
-		FSlateDrawElement::MakeBox(Out, Layer + 2, Geometry.ToPaintGeometry(Glyph, FSlateLayoutTransform(GlyphAt - Glyph * 0.5f)),
-			&Place.Glyph, ESlateDrawEffect::None, Ink);
-	}
+	FSlateDrawElement::MakeBox(Out, Layer + 2, Geometry.ToPaintGeometry(Glyph, FSlateLayoutTransform(GlyphAt - Glyph * 0.5f)),
+		&Place.Glyph, ESlateDrawEffect::None, Ink);
 	PaintWords(Geometry, Out, Layer + 2, Place.Label, AcTextStyle::Font(AcTextStyle::EAcTextRole::Button, 16),
-		Scale / AcUiPresentation::GetTextScale(), 132.0f * Scale, Content + FVector2f(0.0f, 36.0f * Scale), Ink);
+		Fit, 132.0f * Scale, Content + FVector2f(0.0f, 36.0f * Scale), Ink);
 }
 
 void SAcGamepadWheel::PaintMiddle(const FGeometry& Geometry, FSlateWindowElementList& Out, int32 Layer, float Scale) const
@@ -223,9 +255,10 @@ void SAcGamepadWheel::PaintMiddle(const FGeometry& Geometry, FSlateWindowElement
 	const float Widest = MiddleRadius * 1.7f * Scale;
 	const FPlace* const Place = Places.IsValidIndex(Marked) ? &Places[Marked] : nullptr;
 	const FText State = !Place ? FText::GetEmpty()
+		: !Place->State.IsEmpty() ? Place->State
 		: !Place->bEnabled ? LOCTEXT("NotNow", "Not Available Now")
 		: Place->bOpen ? LOCTEXT("AlreadyOpen", "Already Open") : FText::GetEmpty();
-	PaintWords(Geometry, Out, Layer + 2, Place ? Place->Label : LOCTEXT("Windows", "Windows"),
+	PaintWords(Geometry, Out, Layer + 2, !Place ? Title : Place->Name.IsEmpty() ? Place->Label : Place->Name,
 		AcTextStyle::Font(AcTextStyle::EAcTextRole::Heading, 24), Fit, Widest,
 		Middle - FVector2f(0.0f, State.IsEmpty() ? 0.0f : 14.0f * Scale),
 		Tint(Place ? EPalette::Accent : EPalette::TextMuted));
@@ -248,8 +281,11 @@ int32 SAcGamepadWheel::OnPaint(const FPaintArgs& Args, const FGeometry& Allotted
 	// wheel as it fades; as there, the layer is not reported.
 	constexpr int32 OverMark = 60000;
 	const int32 LayerId = BaseLayer + OverMark;
-	FSlateDrawElement::MakeBox(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(),
-		FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")), ESlateDrawEffect::None, Tint(EPalette::Backdrop, 0.45f));
+	if (!bOverPlay)
+	{
+		FSlateDrawElement::MakeBox(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(),
+			FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")), ESlateDrawEffect::None, Tint(EPalette::Backdrop, 0.45f));
+	}
 	const float Scale = FindScale(View);
 	// Behind it all, so the gaps read as lines whatever window is under them.
 	const FVector2f Middle = View * 0.5f;

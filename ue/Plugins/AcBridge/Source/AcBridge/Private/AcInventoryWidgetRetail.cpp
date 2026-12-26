@@ -6,6 +6,7 @@
 #include "AcItemCooldowns.h"
 #include "AcOriginalViewUiAppearance.h"
 #include "AcRetailUiDomain.h"
+#include "AcServerFeatures.h"
 #include "AcUiModel.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/SizeBox.h"
@@ -349,7 +350,8 @@ void UAcInventoryWidget::ApplyRetailInventory()
 			continue;
 		}
 		const AcInventoryHelpers::FDollSlot& Place = Places[PlaceIndex];
-		const bool bOpen = (!DollList.bArmour || bArmourShown) && (Place.AetheriaBit == 0u
+		const bool bOpen = (!DollList.bArmour || bArmourShown) &&
+			AcServerFeatures::IsEquipLocationSupported(*this, Place.Location) && (Place.AetheriaBit == 0u
 			|| (BoundModel->IsAetheriaKnown() && (static_cast<uint32>(BoundModel->GetAetheriaBitfield()) & Place.AetheriaBit) != 0u));
 		RetailWindow->SetVisible(DollList.ListId, bOpen);
 		FRetailList Doll;

@@ -199,8 +199,16 @@ namespace AcInventoryHelpers
 		return FString();
 	}
 
-	FText InventoryResultRefusalText(const UAcUiInventoryModel& Model, const FAcUiInventoryOperationResult& Result)
+	FText InventoryResultRefusalText(const UAcUiInventoryModel& Model, const FAcUiInventoryOperationResult& Result,
+		bool bTargetIsPlayer)
 	{
+		// #9757: ACE refuses a gift a player has no burden left for with no code and no line, and the client does not
+		// know their burden. For someone not accepting gifts, or busy, the server says so, and the result has that code.
+		if (Result.Action == AC_INVENTORY_ACTION_GIVE && Result.Error == AC_INVENTORY_ERROR_SERVER_REFUSED &&
+			Result.NativeError == 0 && bTargetIsPlayer)
+		{
+			return NSLOCTEXT("MattekarInventory", "GiveRefusedUnsaid", "Couldn't give that. They may be carrying too much.");
+		}
 		// The server's heritage refusals (ACE CheckWieldRequirements), in retail's words (HandleFailureEvent).
 		constexpr int32 HeritageRequiresSpecificArmor = 0x0585;
 		constexpr int32 ArmorRequiresSpecificHeritage = 0x0586;

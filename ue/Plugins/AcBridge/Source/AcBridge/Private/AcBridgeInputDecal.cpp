@@ -30,6 +30,11 @@ bool UAcBridgeInput::DispatchNativeBinding(const FRuntimeBinding& Runtime, bool 
 	}
 	if (Runtime.ActionId == TEXT("selected.examine"))
 	{
+		if (Runtime.Chord.Key.IsGamepadKey() && AcGamepad::IsEnabled())
+		{
+			bGamepadInspects = true;
+			return true;
+		}
 		if (const uint32 ObjectId = GetNativeSelectedObjectId())
 		{
 			SendObjectCommand(AC_USE_VERB_EXAMINE, ObjectId);

@@ -193,6 +193,43 @@ bool FAcHudLayoutToggleKeepsPanelTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcHudLookedPastTest, "Mattekar.UI.HudLayout.LookedPastDrawsNothing",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcHudLookedPastTest::RunTest(const FString&)
+{
+	FHudLayoutTestViewport Viewport;
+	UAcVendorWidget* Vendor = CreateWidget<UAcVendorWidget>(Viewport.World, UAcVendorWidget::StaticClass());
+	ON_SCOPE_EXIT { Vendor->RemoveFromParent(); };
+	Vendor->AddToViewport();
+	Vendor->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	const TSharedPtr<SWidget> Slate = Vendor->GetCachedWidget();
+	const auto IsDrawn = [&Slate]()
+	{
+		Slate->MarkPrepassAsDirty();
+		Slate->SlatePrepass(1.0f);
+		// The window's own widget, the box that settles its layout, and the box that shows it.
+		TSharedPtr<SWidget> Each = Slate;
+		for (int32 Depth = 0; Depth < 3 && Each; ++Depth)
+		{
+			if (!Each->GetVisibility().IsVisible())
+			{
+				return false;
+			}
+			Each = Each->GetChildren()->Num() > 0 ? Each->GetChildren()->GetChildAt(0).ToSharedPtr() : nullptr;
+		}
+		return true;
+	};
+	const bool bShown = Vendor->IsEffectivelyShown();
+	TestTrue(TEXT("the window is drawn"), IsDrawn());
+	Vendor->SetLookedPast(true);
+	TestFalse(TEXT("looked past, it is not"), IsDrawn());
+	TestTrue(TEXT("it is still the same open window"), Vendor->IsEffectivelyShown() == bShown && Vendor->GetCachedWidget() == Slate);
+	Vendor->SetLookedPast(false);
+	TestTrue(TEXT("and is drawn again after"), IsDrawn());
+	return true;
+}
+
 // Regression: the Map configured its z-order from NativeConstruct, which runs inside its own
 // AddToViewport after the viewport subsystem already counts it as added. Re-adding it there
 // hosted the map twice; closing removed one host, so every closed map window stayed alive.

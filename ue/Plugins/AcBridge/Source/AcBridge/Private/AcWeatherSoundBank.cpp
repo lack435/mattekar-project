@@ -4,6 +4,7 @@
 #include "Math/UnrealMathUtility.h"
 #include "Util/AcWeatherMath.h" // Mix32, the strike hash the weather domain already uses
 #include "Util/AcWindGust.h"
+#include "ac_bridge_protocol.h"
 
 TSharedPtr<const FAcWeatherSoundBank, ESPMode::ThreadSafe> FAcWeatherSoundBank::LoadShipped(FString& OutError)
 {

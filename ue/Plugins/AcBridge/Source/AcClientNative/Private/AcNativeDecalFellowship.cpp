@@ -4,6 +4,7 @@
 #include "AcCore/AcSocialActions.h"
 #include "Misc/ScopeLock.h"
 #include "AcNativeDecalChannel.h"
+#include "AcNativeWireText.h"
 
 AcDecal::EResult FAcNativeSessionWorker::SendDecalFellowship(const AcDecal::FRequest& Request)
 {
@@ -48,8 +49,7 @@ AcDecal::EResult FAcNativeSessionWorker::SendDecalFellowship(const AcDecal::FReq
 		{
 			return EResult::InvalidArgument;
 		}
-		const FTCHARToUTF8 NameBytes(*Name);
-		Action = {ESocialActionType::CreateFellowship, Request.First, std::string(NameBytes.Get(), NameBytes.Length())};
+		Action = {ESocialActionType::CreateFellowship, Request.First, AcEncodeNativeWireText(Name)};
 		break;
 	}
 	case EAction::FellowshipDismiss:
@@ -120,8 +120,6 @@ AcDecal::EResult FAcNativeSessionWorker::SendDecalTell(const AcDecal::FRequest& 
 	{
 		return EResult::InvalidArgument;
 	}
-	const FTCHARToUTF8 Text(*Line);
 	const uint32 Sequence = LastActionSequence.load() + 1u;
-	return SendGameAction(Sequence, AcCore::EncodeTalkDirect(Sequence, {Text.Get(), static_cast<size_t>(Text.Length())},
-		Request.First)) ? EResult::Succeeded : EResult::Unavailable;
+	return SendGameAction(Sequence, AcCore::EncodeTalkDirect(Sequence, AcEncodeNativeWireText(Line), Request.First)) ? EResult::Succeeded : EResult::Unavailable;
 }

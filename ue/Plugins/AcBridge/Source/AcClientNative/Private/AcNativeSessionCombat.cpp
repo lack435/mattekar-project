@@ -1,6 +1,7 @@
 #include "AcNativeSessionWorker.h"
 
 #include "AcCore/AcCombatGameplay.h"
+#include "AcCore/AcItemNames.h"
 #include "AcCore/AcMagicCombatEvents.h"
 #include "AcCore/AcMotionInterpreter.h"
 #include "AcCore/AcSelectionCycle.h"
@@ -8,6 +9,7 @@
 #include "AcNativeCombat.h"
 #include "AcNativeGameplay.h"
 #include "AcNativeOperationHistory.h"
+#include "AcNativeWireText.h"
 #include "HAL/PlatformTime.h"
 #include "HAL/UnrealMemory.h"
 #include "Misc/ScopeLock.h"
@@ -168,15 +170,18 @@ AcDecal::EResult FAcNativeSessionWorker::SendSpellCast(uint32 SpellId, uint32 Se
 	{
 		*OutTarget = Cast.TargetId;
 	}
-	if (const TCHAR* Refusal = AcNativeCastRefusal(Cast.Outcome))
+	const auto Target = WorldState.GetObjects().find(Selection);
+	const FString TargetName = Target == WorldState.GetObjects().end() ? FString() :
+		AcDecodeNativeWireText(AcCore::FormatItemDisplayName(Target->second.Description.Weenie));
+	if (const FString Refusal = AcNativeCastRefusal(Cast.Outcome, TargetName); !Refusal.IsEmpty())
 	{
-		if (StartsRun(Refusal, false))
+		if (StartsRun(*Refusal, false))
 		{
 			UE_LOG(LogAcNativeSession, Log, TEXT("Spell cast refused spell=%u selection=0x%08X outcome=%u"), SpellId, Selection,
 				static_cast<uint32>(Cast.Outcome));
 			FAcOperationHistory::Add(FString::Printf(TEXT("Cast refused before sending: spell %u, selection 0x%08X: %s"), SpellId,
-				Selection, Refusal));
-			PostGameplayNotice(Refusal);
+				Selection, *Refusal));
+			PostGameplayNotice(*Refusal);
 		}
 		return AcDecal::EResult::Refused;
 	}

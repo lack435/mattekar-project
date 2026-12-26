@@ -37,7 +37,7 @@ TSharedRef<SWidget> SAcGamepadHintBar::MakeLine(const TArray<FAcGamepadHint>& Hi
 		Line->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin(Hint.bHeld ? 9.0f : 6.0f, 0.0f, 9.0f, 0.0f))
 		[
 			SNew(STextBlock)
-			.Font(AcTextStyle::Font(AcTextStyle::EAcTextRole::Caption, AcTextStyle::EAcTextSurface::Shell))
+			.Font(AcTextStyle::Font(Hint.bLarge ? AcTextStyle::EAcTextRole::Identity : AcTextStyle::EAcTextRole::Caption, AcTextStyle::EAcTextSurface::Shell))
 			.ColorAndOpacity(AcTextStyle::PaletteColor(AcTextStyle::EAcPaletteRole::Text, AcUiPresentation::IsHighContrast()))
 			.Text(Hint.Label)
 		];

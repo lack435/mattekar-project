@@ -14,15 +14,14 @@ struct FStreamableHandle;
  * built or building); UAcWorldStreamer::ReleaseUnusedTownDecorationSets releases it once none has been
  * for a grace period. Held for the session instead, every culture a session visited stayed loaded: back
  * at Shoushi, Yaraq's 240 meshes (1.9 GB with their GPU memory). Live components keep the assets they
- * use, and a landblock that needs the set again re-requests it asynchronously. A set requested with no
- * landblock (dungeon dressing) is pinned for the session.
+ * use, and a landblock that needs the set again re-requests it asynchronously. Dungeon rooms ask for
+ * their own landblock too (#9608).
  */
 struct FAcTownDecorationLoad
 {
 	/** Null when the asset manager refused the request: terminal, keeps the original visuals. */
 	TSharedPtr<FStreamableHandle> Handle;
 	TSet<uint32> Landblocks;
-	bool bPinned = false;
 	/** When the last landblock stopped being resident; negative while one is. */
 	double UnusedSinceSeconds = -1.0;
 };

@@ -11,6 +11,7 @@ import sys
 import unreal
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from holtburg_texture_settings import compress
 from import_shared_town_art import save_material
 from material_graph_edit import batch, quiet, surface_node, require_no_play_session
 from material_weather_intent import exempt, exterior
@@ -74,6 +75,8 @@ def textures(bindings=TEXTURES):
             # Normals and packed responses are read as plain RGB by the shader.
             compression = unreal.TextureCompressionSettings.TC_BC7
         texture.set_editor_property('compression_settings', compression)
+        if binding == 'Violet':
+            compress(texture)
         texture.set_editor_property('address_x', unreal.TextureAddress.TA_WRAP)
         texture.set_editor_property('address_y', unreal.TextureAddress.TA_WRAP)
         if not unreal.EditorAssetLibrary.save_loaded_asset(texture):

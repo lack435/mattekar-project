@@ -75,17 +75,18 @@ bool FAcWetlandStream::Open()
 	return true;
 }
 
-UAcRegionalSceneryData* FAcWetlandStream::Realize(UAcRegionalScenerySubsystem& Owner, uint32 Word, const FPage& Page, const TArray<uint8>& Bytes) const
+UAcRegionalSceneryData* FAcWetlandStream::Realize(UAcRegionalScenerySubsystem& Owner, uint32 Word, const FPage& Page, const FDecodedPage& Decoded) const
 {
+	const TArray<uint8>& Bytes = Decoded.Bytes;
 	UAcRegionalSceneryData* Region = NewObject<UAcRegionalSceneryData>(&Owner);
 	const uint8* Data = Bytes.GetData();
-	Region->WetlandBank = FAcRuntimeTexture::CreateLinearField(Data, Page.BankBytes, FieldSide);
+	Region->WetlandBank = FAcRuntimeTexture::CreateLinearField(Decoded.Bank, FieldSide);
 	Data += Page.BankBytes;
 	if (Page.FloorBytes)
 	{
-		Region->WetlandFloor = FAcRuntimeTexture::CreateLinearField(Data, Page.FloorBytes, FieldSide);
+		Region->WetlandFloor = FAcRuntimeTexture::CreateLinearField(Decoded.Floor, FieldSide);
 		Data += Page.FloorBytes;
-		Region->WetlandFlood = FAcRuntimeTexture::CreateLinearField(Data, Page.FloodBytes, FieldSide);
+		Region->WetlandFlood = FAcRuntimeTexture::CreateLinearField(Decoded.Flood, FieldSide);
 		Data += Page.FloodBytes;
 	}
 	if (!Region->WetlandBank || (Page.FloorBytes && (!Region->WetlandFloor || !Region->WetlandFlood)))
@@ -197,15 +198,28 @@ void FAcWetlandStream::Update(UAcRegionalScenerySubsystem& Owner, const TSet<uin
 		{
 			KitLoad = UAssetManager::GetStreamableManager().RequestAsyncLoad(KitPaths);
 		}
-		const bool bRead = File->PollPage(Page.Read, Page.Offset, Page.GetBytes(), Reads);
+		const bool bRead = File->PollPage(Page.Read, Page.Offset, Page.GetBytes(), Reads,
+			[BankBytes = Page.BankBytes, FloorBytes = Page.FloorBytes, FloodBytes = Page.FloodBytes](TArray<uint8>&& Bytes)
+		{
+			FDecodedPage Decoded;
+			if (!Bytes.IsEmpty())
+			{
+				const uint8* Data = Bytes.GetData();
+				Decoded.Bank = FAcRuntimeTexture::DecodeLinearField(Data, BankBytes, FieldSide);
+				Decoded.Floor = FAcRuntimeTexture::DecodeLinearField(Data + BankBytes, FloorBytes, FieldSide);
+				Decoded.Flood = FAcRuntimeTexture::DecodeLinearField(Data + BankBytes + FloorBytes, FloodBytes, FieldSide);
+			}
+			Decoded.Bytes = MoveTemp(Bytes);
+			return Decoded;
+		});
 		if (!bRead || Budget == 0 || (KitLoad && !KitLoad->HasLoadCompleted()))
 		{
 			continue;
 		}
 		--Budget;
-		const TArray<uint8> Bytes = MoveTemp(Page.Read.GetResult());
+		const FDecodedPage Decoded = MoveTemp(Page.Read.GetResult());
 		Page.Read = {};
-		if (UAcRegionalSceneryData* Region = Bytes.IsEmpty() ? nullptr : Realize(Owner, Word, Page, Bytes))
+		if (UAcRegionalSceneryData* Region = Decoded.Bytes.IsEmpty() ? nullptr : Realize(Owner, Word, Page, Decoded))
 		{
 			Owner.AddRegion(*Region);
 			Page.Installed = Region;

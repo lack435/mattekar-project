@@ -90,6 +90,7 @@ internal static partial class Program
           datpipe [--dat <dir>] export-clothing-icons [--out <dir>]   write clothing_icons.json (each ClothingTable's icon per palette template; local, never committed)
           datpipe [--dat <dir>] export-clothing-tables [--out <dir>]  write clothing_tables.json (every ClothingTable's part swaps per Setup with the GfxObj the client draws, and the CharGen bodies; local, never committed)
           datpipe [--dat <dir>] item-palette-ranges <0x10 table> <0x02 setup>  print the texel count per palette index of each surface a table's swapped parts draw, and its palette templates' sub-palette ranges (JSON)
+          datpipe [--dat <dir>] item-palette-shades <0x10 table> <offset> <count>  print the colours each palette template can hold in one palette range (JSON)
           datpipe [--dat <dir>] setup-frames <0x02 setup>  print each part's GfxObj and canonical-frame origin in Unreal cm, the rig's part joints (JSON; the garment fit report)
           datpipe [--dat <dir>] export-item-icons [--out <dir>]    export retail item icon layer textures + item_icons.json
           datpipe cursor-self-test [--cursor-catalog <fixture>]    validate the DAT-independent cursor fixture and scaling invariants

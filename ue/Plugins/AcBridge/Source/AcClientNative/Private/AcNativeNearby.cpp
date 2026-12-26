@@ -3,6 +3,7 @@
 #include "AcCore/AcCombatGameplay.h"
 #include "AcCore/AcShadowState.h"
 #include "AcNativeSessionTypes.h"
+#include "AcNativeWireText.h"
 #include "Math/UnrealMathUtility.h"
 #include "Math/Vector.h"
 
@@ -89,7 +90,7 @@ void AcBuildNativeNearby(const AcCore::FShadowState& State, const AcBridgeFrame&
 		FAcNativeNearbyObject& Entry = Out.AddDefaulted_GetRef();
 		Entry.ObjectId = Candidate.Object->object_id;
 		const std::string& Name = Candidate.Description->Name.Text;
-		Entry.Name = FString(UTF8_TO_TCHAR(Name.c_str()));
+		Entry.Name = AcDecodeNativeWireText(Name);
 		Entry.East = Candidate.Offset.X;
 		Entry.North = Candidate.Offset.Y;
 		Entry.Up = Candidate.Offset.Z;

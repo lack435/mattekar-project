@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -66,6 +67,13 @@ namespace AcCore
 	{
 		bool bAllowHeritageFourAndSanamar = false;
 		std::vector<uint32_t> AdminClassIds;
+		/** The last heritage the server creates, whatever else the DAT lists. */
+		uint32_t LastHeritage = (std::numeric_limits<uint32_t>::max)();
+
+		bool IsHeritageOffered(uint32_t Heritage) const
+		{
+			return Heritage != 0 && Heritage <= LastHeritage && (Heritage != 4 || bAllowHeritageFourAndSanamar);
+		}
 	};
 
 	enum class ECharacterCreationError

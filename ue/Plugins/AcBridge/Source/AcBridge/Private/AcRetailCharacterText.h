@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AcCharacterSheetTypes.h"
+#include "AcCore/AcClientRuleProfile.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
@@ -51,5 +52,6 @@ namespace AcRetailCharacter
 	FAcCharacterInformation ReadInformation(const AcCore::FPlayerDescriptionQualities& Qualities,
 		int32 Weight, int32 Capacity);
 	TArray<FString> BuildInformation(const AcCore::FPlayerDescriptionQualities& Qualities,
-		const IAcOriginalViewUiAppearance& Appearance, int32 Weight, int32 Capacity);
+		const IAcOriginalViewUiAppearance& Appearance, int32 Weight, int32 Capacity,
+		const AcCore::FClientRuleProfile& Rules = AcCore::RetailClientRules);
 }

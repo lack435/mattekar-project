@@ -1,5 +1,6 @@
 #include "AcBridgeReader.h"
 
+#include "AcBookCodePage.h"
 #include "AcCore/AcShadowState.h"
 #include "AcDomainSources.h"
 #include "Containers/StringConv.h"
@@ -47,7 +48,7 @@ static bool ProjectCoreAllegianceMember(const AcCore::FAllegianceNode& Node, FAc
 	{
 		return false;
 	}
-	Row.Name = UTF8_TO_TCHAR(Node.Name.c_str());
+	Row.Name = AcBookCodePage::Decode(Node.Name);
 	Row.Rank = Node.Rank;
 	Row.Level = Node.Level.value_or(Row.Level);
 	Row.Gender = Node.Gender;
@@ -128,7 +129,7 @@ void FAcBridgeReader::PublishCoreAllegiance(const AcCore::FShadowState& State)
 	Projected.TotalFollowers = Profile->TotalVassals;
 	if (Profile->Version >= 8)
 	{
-		Projected.AllegianceName = UTF8_TO_TCHAR(Profile->Name.c_str());
+		Projected.AllegianceName = AcBookCodePage::Decode(Profile->Name);
 	}
 	CoreAllegiance = MoveTemp(Projected);
 }

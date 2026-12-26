@@ -51,6 +51,8 @@ public:
 	bool Tick(float DeltaSeconds);
 	void Clear() { Lines.Reset(); }
 	void ClearWorldLines();
+	/** Drops Mattekar's own lines that say Text, before their time is up. */
+	void Withdraw(const FText& Text);
 
 	/** Newest first. */
 	const TArray<FAcNotificationLine>& GetLines() const { return Lines; }

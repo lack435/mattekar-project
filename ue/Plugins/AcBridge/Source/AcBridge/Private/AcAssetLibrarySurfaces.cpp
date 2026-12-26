@@ -5,6 +5,7 @@
 #include "AcAssetLibrary.h"
 #include "AcSurfaceWeatherManifestLoader.h"  // LoadSurfaceIdentityRegistry
 #include "Util/AcManifest.h"
+#include "Util/AcPlacePipelines.h"
 #include "AcBridgeLog.h"
 
 #include "Dom/JsonObject.h"
@@ -12,7 +13,6 @@
 #include "Engine/StreamableManager.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/FileManager.h"
-#include "HAL/IConsoleManager.h"
 #include "LocalVertexFactory.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInstanceConstant.h"
@@ -32,9 +32,6 @@
 
 static constexpr int32 SurfaceShaderFamilyCount = 10;
 static constexpr int32 SurfaceShaderTierCount = 4;
-static TAutoConsoleVariable<int32> CVarAsyncAuthoredSurfaceTiers(
-	TEXT("ac.surfaces.AsyncTierLoads"), 1,
-	TEXT("Load authored surface tier sets asynchronously on first resolve instead of stalling the game thread (1=async, 0=sync)."));
 static const TCHAR* const SurfaceShaderFamilyNames[SurfaceShaderFamilyCount] = {TEXT("terrain"), TEXT("opaque"), TEXT("mask"), TEXT("blend"),
 	TEXT("override"), TEXT("palette"), TEXT("palette_dissolve"), TEXT("body_dissolve"),
 	TEXT("runtime_surface"), TEXT("runtime_opaque")};
@@ -42,18 +39,26 @@ static const TCHAR* const SurfaceShaderTierNames[SurfaceShaderTierCount] = {
 	TEXT("off"), TEXT("low"), TEXT("high"), TEXT("ultra")};
 
 // The canvas asks for a material's pipeline only in the call that draws it, so the first snow of a launch waited for the
-// compile (#9453). This is the same request, made when the material is loaded.
-static void RequestSnowAccumulationPipeline(UMaterialInterface& Material)
+// compile (#9453). This is the same request, made when the material is loaded. High: portal space waits for it, and
+// FAcOtherPipelinesHold holds back what is lower.
+static FGraphEventArray RequestSnowAccumulationPipeline(UMaterialInterface& Material)
 {
 	if (!FApp::CanEverRender() || !PipelineStateCache::IsPSOPrecachingEnabled() ||
 		!RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
 	{
-		return;
+		return {};
 	}
 	FPSOPrecacheParams Params;
 	Params.bCanvasMaterial = true;
 	Params.BasePassPixelFormat = PF_G16R16F; // the snow targets (UAcSurfaceResponseDomain::EnsureSnowResources)
-	Material.PrecachePSOs(&FLocalVertexFactory::StaticType, Params);
+	const FVertexFactoryType* VertexFactory = &FLocalVertexFactory::StaticType;
+	TArray<FMaterialPSOPrecacheRequestID> RequestIDs;
+	return Material.PrecachePSOs(MakeArrayView(&VertexFactory, 1), Params, EPSOPrecachePriority::High, RequestIDs);
+}
+
+uint32 UAcAssetLibrary::CountSnowPipelines()
+{
+	return AcUtil::CountCompiling(SnowPipelines);
 }
 
 static int32 SurfaceShaderFamilyIndex(const FString& Name)
@@ -119,7 +124,7 @@ void UAcAssetLibrary::LoadSurfaceResponseAssets()
 		SnowAccumulationMaterial = LoadObject<UMaterialInterface>(nullptr, *SnowMaterialPath);
 		if (SnowAccumulationMaterial)
 		{
-			RequestSnowAccumulationPipeline(*SnowAccumulationMaterial);
+			SnowPipelines = RequestSnowAccumulationPipeline(*SnowAccumulationMaterial);
 		}
 	}
 	UE_LOG(LogAcAssets, Log, TEXT("loaded surface-response assets: weather_mpc=%s biome_mpc=%s snow_accum=%s"),
@@ -582,8 +587,7 @@ int32 UAcAssetLibrary::TryLoadAuthoredSurfaceTierFamily(UMaterialInterface* Base
 	{
 		return INDEX_NONE;
 	}
-	if (bAsyncAuthoredSurfaceTiers && CVarAsyncAuthoredSurfaceTiers.GetValueOnGameThread() != 0 &&
-		UAssetManager::IsInitialized())
+	if (bAsyncAuthoredSurfaceTiers && UAssetManager::IsInitialized())
 	{
 		// Fast path: if all four tier MICs are already resident (e.g. preloaded by AcWorldEntryAssets),
 		// bind immediately with no disk load and no async round-trip.

@@ -111,6 +111,9 @@ internal static partial class Program
             case "item-palette-templates":
                 Open(datDir);
                 return ItemPalettes.ListTemplates(rest.Skip(1).ToList());
+            case "item-palette-shades":
+                Open(datDir);
+                return ItemPalettes.ListShades(rest.Skip(1).ToList());
             case "item-texture-changes":
                 Open(datDir);
                 return ItemPalettes.ListTextureChanges(rest.Skip(1).ToList());

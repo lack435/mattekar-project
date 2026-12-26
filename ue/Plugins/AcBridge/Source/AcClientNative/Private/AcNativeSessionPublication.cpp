@@ -16,6 +16,7 @@
 #include "AcNativeOriginalViewFrame.h"
 #include "AcNativeSpellbook.h"
 #include "AcNativeSelectionIndicator.h"
+#include "AcNativeWireText.h"
 #include "AcNativeWorldFrame.h"
 #include "Containers/Set.h"
 #include "Containers/StringConv.h"
@@ -522,8 +523,7 @@ bool FAcNativeSessionWorker::ReadSelection(uint32& InOutRevision, uint32& OutObj
 	if (const AcCore::FPublicWeenieDesc* Description = FindSelectionDescriptionLocked(SelectedObjectId))
 	{
 		const std::string Name = AcCore::FormatItemDisplayName(*Description);
-		const auto Converted = StringCast<TCHAR>(Name.data(), static_cast<int32>(Name.size()));
-		OutName = FString(Converted.Length(), Converted.Get());
+		OutName = AcDecodeNativeWireText(Name);
 		OutUse = {1u, Description->ItemType, Description->Useability, Description->CombatUse};
 		if (const std::optional<AcCore::FSpellTargetFacts> Target = AcCore::FindSpellTarget(WorldState, SelectedObjectId))
 		{
@@ -596,8 +596,7 @@ bool FAcNativeSessionWorker::QueryWorldName(uint32 ObjectId, FAcNativeWorldName&
 	}
 	// Retail's NAME_APPROPRIATE: a stack of more than one is named in the plural.
 	const std::string Name = AcCore::FormatItemStackName(Description, Out.StackSize);
-	const auto Converted = StringCast<TCHAR>(Name.data(), static_cast<int32>(Name.size()));
-	Out.Name = FString(Converted.Length(), Converted.Get());
+	Out.Name = AcDecodeNativeWireText(Name);
 	Out.ItemType = Description.ItemType;
 	Out.Wcid = Description.WeenieClassId;
 	Out.MaxStackSize = Description.MaxStackSize;

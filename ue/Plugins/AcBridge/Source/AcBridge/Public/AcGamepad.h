@@ -33,6 +33,8 @@ struct FAcGamepadSettings
 	float VibrationStrength = DefaultVibrationStrength;
 	/** Lock on to the target by itself in combat (AcGamepadLockOn.h). */
 	bool bLockOnInCombat = false;
+	/** A light push of the movement stick walks; off, it only runs. */
+	bool bLightPushWalks = false;
 
 	/** In range, with a broken number back at its default. */
 	ACBRIDGE_API FAcGamepadSettings Validated() const;
@@ -84,32 +86,6 @@ namespace AcGamepad
 	/** A dead-zoned stick's camera turn (X right, Y up) in degrees a second: fine near the middle, fast at the edge. */
 	ACBRIDGE_API FVector2D LookRate(const FVector2D& Stick, const FAcGamepadSettings& Settings);
 }
-
-/** Turns the movement stick into what the server takes from a keyboard: forward, a heading and walk or run. */
-class ACBRIDGE_API FAcGamepadMovement final
-{
-public:
-	struct FCommand
-	{
-		/** AC degrees, [0, 360). */
-		float HeadingDeg = 0.0f;
-		bool bRun = false;
-	};
-
-	/**
-	 * Stick is dead-zoned (X right, Y up); CameraHeadingDeg is where the camera looks, CharacterHeadingDeg where the
-	 * character faces, both in AC degrees. Unset while the stick rests.
-	 */
-	TOptional<FCommand> Update(const FVector2D& Stick, float CameraHeadingDeg, float CharacterHeadingDeg, float DeltaSeconds);
-	void Reset() { *this = FAcGamepadMovement(); }
-	bool IsMoving() const { return bMoving; }
-
-private:
-	bool bMoving = false;
-	bool bRun = false;
-	float HeadingDeg = 0.0f;
-	float WalkSeconds = 0.0f;
-};
 
 /**
  * Which device was used last. A resting stick's drift, a nudged mouse and the synthetic moves Slate sends itself do not

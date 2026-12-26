@@ -9,10 +9,7 @@
 #include "AcWorldSet.h"
 
 #include "Async/Async.h"
-#include "Containers/Ticker.h"
-#include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
-#include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformProcess.h"
@@ -68,45 +65,6 @@ namespace
 			return !Event.IsValid() || Event->IsComplete();
 		});
 	}
-
-	UMattekarMapSubsystem* FindGameMapForAcceptance()
-	{
-		if (GEngine == nullptr) return nullptr;
-		for (const FWorldContext& Context : GEngine->GetWorldContexts())
-		{
-			UWorld* World = Context.World();
-			if (World == nullptr || Context.WorldType != EWorldType::Game ||
-				World->GetGameInstance() == nullptr) continue;
-			if (UMattekarMapSubsystem* Map =
-				World->GetGameInstance()->GetSubsystem<UMattekarMapSubsystem>()) return Map;
-		}
-		return nullptr;
-	}
-
-	void RunPackagedMapAcceptance(const TArray<FString>& Args)
-	{
-		FString Result;
-		const FString Phase = Args.IsEmpty() ? FString() : Args[0].ToLower();
-		UMattekarMapSubsystem* Map = FindGameMapForAcceptance();
-		const bool bAuthorized = FParse::Param(FCommandLine::Get(), TEXT("MattekarMapP5Acceptance"));
-		const bool bPassed = bAuthorized && Map != nullptr &&
-			Map->RunPackagedMarkerAcceptance(Phase, Result);
-		UE_LOG(LogAcUi, Display, TEXT("AC_MAP_P5_PACKAGED %s phase=%s %s"),
-			bPassed ? TEXT("PASS") : TEXT("FAIL"), *Phase, *Result);
-		// ExecCmds can run during engine initialization. Give Slate one full tick to
-		// detach the acceptance window before beginning application teardown.
-		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
-			[bPassed](float)
-			{
-				FPlatformMisc::RequestExitWithStatus(false, bPassed ? 0 : 1);
-				return false;
-			}), 0.1f);
-	}
-
-	FAutoConsoleCommand MapP5AcceptanceCommand(
-		TEXT("ac.MapP5Acceptance"),
-		TEXT("Internal packaged ADR 0026 P5 create|verify acceptance probe."),
-		FConsoleCommandWithArgsDelegate::CreateStatic(&RunPackagedMapAcceptance));
 }
 
 void UMattekarMapSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -927,71 +885,6 @@ bool UMattekarMapSubsystem::RunConfiguredWindowFallbackProbe(
 	return bFellBack && bRestored;
 }
 #endif
-
-bool UMattekarMapSubsystem::RunPackagedMarkerAcceptance(const FString& Phase,
-	FString& OutResult)
-{
-	OutResult.Reset();
-	if (Phase == TEXT("create"))
-	{
-		if (!MarkerStore.IsWritable() || !MarkerStore.GetRecords().IsEmpty())
-		{
-			OutResult = TEXT("create_requires_empty_writable_scope");
-			return false;
-		}
-		FString Id;
-		FString Diagnostic;
-		const bool bCreated = MarkerStore.Create(17.25, -42.5,
-			TEXT("P5 packaged restart marker"), TEXT("persist across packaged restart"),
-			TEXT("waypoint"), TEXT("violet"), Id, Diagnostic);
-		const bool bFiles = bCreated && FPaths::FileExists(MarkerStore.GetPath()) &&
-			FPaths::FileExists(MarkerStore.GetPath() + TEXT(".lkg"));
-		OutResult = FString::Printf(TEXT("created=%d files=%d id=%s diagnostic=\"%s\""),
-			bCreated ? 1 : 0, bFiles ? 1 : 0, *Id, *Diagnostic);
-		return bCreated && bFiles;
-	}
-	if (Phase != TEXT("verify"))
-	{
-		OutResult = TEXT("phase_must_be_create_or_verify");
-		return false;
-	}
-
-	const FAcMapMarkerRecord* Persisted = MarkerStore.GetRecords().FindByPredicate(
-		[](const FAcMapMarkerRecord& Record)
-		{
-			return Record.Name == TEXT("P5 packaged restart marker") &&
-				FMath::IsNearlyEqual(Record.EastWest, 17.25) &&
-				FMath::IsNearlyEqual(Record.NorthSouth, -42.5);
-		});
-	const FString Id = Persisted != nullptr ? Persisted->Id : FString();
-	SetSessionInWorld(true);
-	SetPresentationAllowed(true);
-	const bool bOpened = OpenMap();
-	const bool bUiComplete = bOpened && MapWindow != nullptr &&
-		MapWindow->HasRequiredMapBindings() && IsMapPointerBlockingRegistered();
-	FString Diagnostic;
-	const bool bUpdated = Persisted != nullptr && UpdatePersonalMarker(Id,
-		TEXT("P5 packaged restart marker verified"), TEXT("reloaded and updated"),
-		TEXT("star"), TEXT("green"), Diagnostic);
-	const bool bReloaded = bUpdated && MarkerStore.Load(Diagnostic);
-	const FAcMapMarkerRecord* Reloaded = bReloaded ? MarkerStore.Find(Id) : nullptr;
-	const bool bPersisted = Reloaded != nullptr &&
-		Reloaded->Name == TEXT("P5 packaged restart marker verified") &&
-		Reloaded->IconKey == TEXT("star") && Reloaded->ColorKey == TEXT("green");
-	const bool bDeleted = bPersisted && DeletePersonalMarker(Id, Diagnostic);
-	CloseMap();
-	const FString Path = MarkerStore.GetPath();
-	if (bDeleted)
-	{
-		IFileManager::Get().Delete(*Path, false, true, true);
-		IFileManager::Get().Delete(*(Path + TEXT(".lkg")), false, true, true);
-	}
-	OutResult = FString::Printf(
-		TEXT("restart=%d ui=%d update=%d reload=%d delete=%d diagnostic=\"%s\""),
-		Persisted != nullptr ? 1 : 0, bUiComplete ? 1 : 0, bUpdated ? 1 : 0,
-		bPersisted ? 1 : 0, bDeleted ? 1 : 0, *Diagnostic);
-	return Persisted != nullptr && bUiComplete && bUpdated && bPersisted && bDeleted;
-}
 
 void UMattekarMapSubsystem::SetPresentationAllowed(bool bAllowed)
 {

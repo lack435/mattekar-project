@@ -242,6 +242,12 @@ void UAcBridgeInput::OnLookPressed(const FInputActionValue& /*Value*/)
 	{
 		return;
 	}
+	// #9506: a gamepad's right click on a window, which nothing there took, does not look at what is behind it.
+	if (AcGamepad::IsEnabled() && GamepadCursor.IsOn() &&
+		UAcHudPanel::IsPointerOverHud(FSlateApplication::Get().GetCursorPos()))
+	{
+		return;
+	}
 	bMouseLook = true;
 	OriginalViewMouseInput.Begin(FPlatformTime::Seconds());
 	CancelCameraOrbitGesture();

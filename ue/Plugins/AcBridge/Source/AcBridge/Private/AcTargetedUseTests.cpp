@@ -13,6 +13,7 @@
 #include "AcInventoryWidgetParts.h"
 #include "AcLegacyViewDomain.h"
 #include "AcTargetedUse.h"
+#include "AcUiModelTestAccess.h"
 #include "MattekarCursorSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "Kit/AcUiButton.h"
@@ -495,12 +496,13 @@ bool FAcTargetedUseIncompleteSalvageTest::RunTest(const FString& Parameters)
 	// F6b: the game showed its own line for the refusal ("Re is already at full health!"): no copy of ours.
 	FAcTargetedUseTestAccess::EndTrailingClick(*Window.TargetedUse);
 	Window.DoubleClick(KitIid);
+	TestEqual(TEXT("target mode asked for a target"), Window.Line(), FString(TEXT("Choose a target for the Handy Healing Kit.")));
 	FAcTargetedUseTestAccess::WorldClick(*Window.TargetedUse, PlayerIid);
 	if (!TestEqual(TEXT("the kit used on the player again"), Window.Sent.Num(), 3))
 	{
 		return false;
 	}
-	TestEqual(TEXT("target mode asked for a target"), Window.Line(), FString(TEXT("Choose a target for the Handy Healing Kit.")));
+	TestEqual(TEXT("and no longer asks once it has one"), Window.Line(), FString(TEXT("Those don't combine.")));
 	FAcUiInventoryOperationResult Shown = Answer(Window.Sent[2], AC_INVENTORY_OPERATION_FAILED,
 		AC_INVENTORY_ERROR_SERVER_REFUSED);
 	Shown.SourceIid = KitIid;
@@ -508,8 +510,8 @@ bool FAcTargetedUseIncompleteSalvageTest::RunTest(const FString& Parameters)
 	Shown.NativeError = 0x04FF;
 	Shown.Flags |= AC_INVENTORY_RESULT_GAME_SCREEN_TEXT;
 	FAcInventoryDomainTestAccess::Deliver(*Window.Domain, Shown);
-	TestEqual(TEXT("the game's own line stands alone: nothing of ours after the prompt"), Window.Line(),
-		FString(TEXT("Choose a target for the Handy Healing Kit.")));
+	TestEqual(TEXT("the game's own line stands alone: nothing of ours after it"), Window.Line(),
+		FString(TEXT("Those don't combine.")));
 	TestFalse(TEXT("and the use is over"), Window.TargetedUse->IsBusy());
 
 	// A refusal with no code and no line of the game's reads plainly.
@@ -566,7 +568,7 @@ bool FAcTargetedUseDoubleClickThenTargetTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("the bag used on the dagger"), IsUseOn(Window.Sent[0], BagIid, DaggerIid));
 	TestFalse(TEXT("target mode is over"), Window.TargetedUse->IsArmed());
-	TestTrue(TEXT("and the footer asks no more"), Window.Footer().IsEmpty());
+	TestTrue(TEXT("and neither the line nor the footer asks any more"), Window.Line().IsEmpty() && Window.Footer().IsEmpty());
 	TestNotEqual(TEXT("the dagger is not selected by the pick"), Window.Inventory->GetSelectedItemIid(), DaggerIid);
 	Window.DoubleClick(DaggerIid);
 	TestEqual(TEXT("the pick's own second click uses nothing"), Window.Sent.Num(), 1);
@@ -728,7 +730,7 @@ bool FAcTargetedUseCancelPathsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Escape leaves target mode"), TargetedUse.IsArmed() && TargetedUse.DismissForEscape() &&
 		!TargetedUse.IsArmed());
 	TestFalse(TEXT("and the next Escape is not target mode's"), TargetedUse.DismissForEscape());
-	TestTrue(TEXT("and the footer asks no more"), Window.Footer().IsEmpty());
+	TestTrue(TEXT("and neither the line nor the footer asks any more"), Window.Line().IsEmpty() && Window.Footer().IsEmpty());
 
 	Window.DoubleClick(KitIid);
 	FAcTargetedUseTestAccess::WorldClick(TargetedUse, 0u);
@@ -1140,6 +1142,127 @@ bool FAcTargetedUseGamepadTest::RunTest(const FString&)
 	Switch.Set(false);
 	Access::FollowGamepadSwitch(*Input);
 	TestTrue(TEXT("nor with the switch off"), !Press(A) && !Press(X) && !Press(B) && Aim.IsArmed());
+	return true;
+}
+
+// #9506: someone is targeted, items are worn and used, and one is given, all from a gamepad: the target in the world is
+// never lost to an item. With nobody targeted the item's Give waits for someone, and the pad comes back to the windows.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcTargetedUseGamepadGiveTest, "Mattekar.UI.TargetedUse.GamepadGive",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcTargetedUseGamepadGiveTest::RunTest(const FString&)
+{
+	using namespace AcTargetedUseTests;
+	using Access = FAcBridgeInputTestAccess;
+	constexpr uint32 Collector = 0x70000777;
+	constexpr uint32 Monster = 0x80000778;
+	constexpr int64 PyrealIid = 0x80000206;
+	const FKey A = EKeys::Gamepad_FaceButton_Bottom;
+	const FKey B = EKeys::Gamepad_FaceButton_Right;
+	FScopedGamepadSwitch Switch(true);
+	FTargetWindow Window;
+	if (!Window.Open(*this))
+	{
+		return false;
+	}
+	TArray<FAcUiInventoryItem> Owned = Items();
+	Owned.Add(MakeItem(PyrealIid, TEXT("Pyreal"), PlayerIid, 5, 40));
+	Publish(Window.Model(), Owned);
+	UAcTargetedUseDomain& Aim = *Window.TargetedUse;
+	FAcTargetedUseTestAccess::SetAimTargets(Aim, {Collector});
+	FAcInputBindingSet Player;
+	Player.ResetToPreset(EAcInputPreset::Modern);
+	UAcBridgeInput* Input = NewObject<UAcBridgeInput>();
+	UAcLobbyDomain* Lobby = NewObject<UAcLobbyDomain>();
+	Access::SetNativeLobby(*Input, *Lobby);
+	Access::SetInWorld(*Input, true);
+	Input->ApplyCommittedBindings(Player);
+	Access::SetPlaced(*Input, {Collector, Monster, static_cast<uint32>(PlayerIid)});
+	FAcInventoryDomainTestAccess::SetGamepad(*Window.Domain, *Input, [](int64 Iid) { return Iid == Collector; });
+	const auto Target = [this, &Window, &Aim, Input](uint32 Iid, const TCHAR* Name)
+	{
+		Access::SetAim(*Input, Aim, Iid);
+		FAcUiSelection Selection;
+		Selection.bValid = true;
+		Selection.bHasTarget = Iid != 0;
+		Selection.SelectedIid = Iid;
+		Selection.Name = Name;
+		FAcUiModelTestAccess::SetSelection(FAcInventoryDomainTestAccess::UiModel(*Window.Domain), Selection);
+	};
+	const auto Send = [Input](uint32 Verb, int64 Iid)
+	{
+		Input->SendObjectCommand(Verb, static_cast<uint32>(Iid));
+		return Input->GetGamepadAimTarget();
+	};
+	const auto Label = [&Window](int64 Iid)
+	{
+		return Window.Inventory->ItemActionLabel(Iid, EAcInventoryItemAction::Give).ToString();
+	};
+	const auto Finish = [&Window, Input]()
+	{
+		FAcInventoryDomainTestAccess::Deliver(*Window.Domain, Answer(Window.Sent.Last(), AC_INVENTORY_OPERATION_SUCCEEDED));
+		Access::EndSecondPress(*Input);
+	};
+	const auto IsGift = [](const FAcInventoryOperationRequest& Request, int64 Iid)
+	{
+		return Request.Action == AC_INVENTORY_ACTION_GIVE && Request.SourceIid == static_cast<uint32>(Iid) &&
+			Request.TargetIid == Collector;
+	};
+
+	// The mouse picks items as retail does, and its menu reads as it did.
+	Access::DeviceTracker(*Input).NoteKey(EKeys::LeftMouseButton);
+	Target(Collector, TEXT("Collector"));
+	TestEqual(TEXT("the mouse selects the item"), Send(AC_USE_VERB_SELECT, CapIid), static_cast<uint32>(CapIid));
+	TestEqual(TEXT("its Give"), Label(CapIid), FString(TEXT("Give to Your Target")));
+
+	Access::DeviceTracker(*Input).NoteKey(A);
+	Target(Collector, TEXT("Collector"));
+	TestTrue(TEXT("the pad's target outlasts selecting, wearing, using and inspecting items"),
+		Send(AC_USE_VERB_SELECT, CapIid) == Collector && Send(AC_USE_VERB_USE, CapIid) == Collector &&
+		Send(AC_USE_VERB_USE, CharmIid) == Collector && Send(AC_USE_VERB_EXAMINE, CharmIid) == Collector);
+	TestEqual(TEXT("a new one in the world replaces it"), Send(AC_USE_VERB_SELECT, Monster), Monster);
+	TestEqual(TEXT("so does the player"), Send(AC_USE_VERB_SELECT, PlayerIid), static_cast<uint32>(PlayerIid));
+	Target(Collector, TEXT("Collector"));
+	TestEqual(TEXT("and it can be let go"), Send(AC_USE_VERB_SELECT, 0), 0u);
+	Target(0, TEXT(""));
+	TestEqual(TEXT("with none, the item is selected"), Send(AC_USE_VERB_SELECT, CapIid), static_cast<uint32>(CapIid));
+
+	Target(Collector, TEXT("Collector"));
+	TArray<TPair<uint32, uint32>> Selected;
+	FAcInventoryDomainTestAccess::RecordObjectCommands(*Window.Domain, Selected);
+	Window.Domain->SelectOtherItem(PlayerIid);
+	TestTrue(TEXT("opening the main pack chooses nobody"), Selected.IsEmpty());
+	TestEqual(TEXT("the menu names who gets it"), Label(CapIid), FString(TEXT("Give to Collector")));
+	TestEqual(TEXT("a stack asks how many"), Label(PyrealIid), FString(TEXT("Give Some to Collector...")));
+	Window.Inventory->ExecuteItemAction(CapIid, EAcInventoryItemAction::Give);
+	TestTrue(TEXT("and gives it at once"), !Aim.IsArmed() && Window.Sent.Num() == 1 && IsGift(Window.Sent[0], CapIid));
+	Finish();
+
+	// A monster is nobody to give things to.
+	Target(Monster, TEXT("Drudge"));
+	TestEqual(TEXT("with nobody suitable it says so"), Label(CapIid), FString(TEXT("Give to...")));
+	Window.Inventory->ExecuteItemAction(CapIid, EAcInventoryItemAction::Give);
+	TestTrue(TEXT("and waits for someone"), Aim.IsGiving() && Window.Sent.Num() == 1 && Window.Inventory->IsVisible());
+	TestTrue(TEXT("the monster isn't offered it"), Aim.DescribeGamepadAim(Monster).Press.IsEmpty() &&
+		!Aim.DescribeGamepadAim(Monster).bTakesPlayer);
+	TestTrue(TEXT("nor given it"), Access::PressForAim(*Input, A) && Aim.IsGiving() && Window.Sent.Num() == 1 &&
+		Window.Line() == TEXT("Choose who to give the Leather Cap to first."));
+	TestTrue(TEXT("B goes back"), Access::PressForAim(*Input, B) && !Aim.IsArmed() && Window.Sent.Num() == 1);
+
+	Window.Inventory->ExecuteItemAction(CapIid, EAcInventoryItemAction::Give);
+	Target(Collector, TEXT("Collector"));
+	TestEqual(TEXT("the line names who gets it"), Aim.DescribeGamepadAim(Collector).Press.ToString(), FString(TEXT("Give to Collector")));
+	TestTrue(TEXT("A gives it"), Access::PressForAim(*Input, A) && !Aim.IsArmed() && Window.Sent.Num() == 2 &&
+		IsGift(Window.Sent[1], CapIid));
+	Finish();
+	TestEqual(TEXT("the target stays for the next"), Label(CharmIid), FString(TEXT("Give to Collector")));
+
+	Target(0, TEXT(""));
+	Window.Inventory->ExecuteItemAction(PyrealIid, EAcInventoryItemAction::Give);
+	Target(Collector, TEXT("Collector"));
+	TestTrue(TEXT("a stack asks how many once someone is chosen"), Access::PressForAim(*Input, A) && !Aim.IsArmed() &&
+		Window.Sent.Num() == 2 && Window.Prompt()->IsPending());
+	TestTrue(TEXT("which a quick second press doesn't answer"), Access::PressForAim(*Input, A) && Window.Prompt()->IsPending());
 	return true;
 }
 

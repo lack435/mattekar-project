@@ -31,6 +31,19 @@ bool FAcWeaponElementWindExposureTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcWeaponElementWarmUpTest,
+	"AcBridge.WeaponElement.WarmUp", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcWeaponElementWarmUpTest::RunTest(const FString&)
+{
+	TestEqual(TEXT("one just lit builds up from nothing"), AcWeaponElement::GetWarmUpTicks(0.0), 0);
+	TestEqual(TEXT("a clock that went back warms nothing"), AcWeaponElement::GetWarmUpTicks(-5.0), 0);
+	TestEqual(TEXT("one lit a second ago gets a second"), AcWeaponElement::GetWarmUpTicks(1.05), 10);
+	TestEqual(TEXT("one lit long ago gets no more than the longest"), AcWeaponElement::GetWarmUpTicks(3600.0),
+		AcWeaponElement::GetWarmUpTicks(AcWeaponElement::MaxWarmUpSeconds));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcWeaponElementTest,
 	"AcBridge.WeaponElement.Blade", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

@@ -257,7 +257,7 @@ bool UAcLobbyDomain::StartNative(const FString& Host, uint16 Port, const FString
 	// The link opens wherever RynthHost is installed, so a Load RynthCore ticked at character select can connect it.
 	Native->Session = FAcNativeSession::Start(Host, Port, Account, Password, DatDirectory, bOpenDecalEndpoint,
 		AcResolveDatOverlaySourceKey(DatDirectory, DatFolderId), IsLoadRynthCoreOffered(),
-		Emulator == EAcLobbyEmulator::Gdle);
+		Emulator == EAcLobbyEmulator::Gdle, IsKnownClassicGdl(Host, Port));
 	if (!Native->Session)
 	{
 		SetStatus(NSLOCTEXT("MattekarLobby", "NativeStartup", "Mattekar couldn't start the native session."), EAcUiTone::Negative);
@@ -471,6 +471,15 @@ bool UAcLobbyDomain::SyncNativeSession()
 	case EAcNativeSessionPhase::CharacterList:
 		if (Phase != EAcLobbyPhase::Ready)
 		{
+			const FString Address = FString::Printf(TEXT("%s:%d"), *LoginServerHost, LoginServerPort);
+			if (Native->Session->GetClientRules().bOriginalHeritagesOnly)
+			{
+				ClassicGdlServers.Add(Address);
+			}
+			else
+			{
+				ClassicGdlServers.Remove(Address);
+			}
 			AcWorldSet::RefreshSource(Native->Session->GetDatDirectory());
 			if (Subsystem && !Subsystem->SelectSessionContent(
 				Native->Session->GetDatDirectory(), true, Native->LocalContentError))

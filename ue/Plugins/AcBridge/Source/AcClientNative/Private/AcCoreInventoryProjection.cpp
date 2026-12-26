@@ -3,6 +3,7 @@
 #include "AcCore/AcDerivedQualities.h"
 #include "AcCore/AcItemNames.h"
 #include "AcCore/AcShadowState.h"
+#include "AcNativeWireText.h"
 #include "Containers/Map.h"
 #include "Math/UnrealMathUtility.h"
 
@@ -47,7 +48,7 @@ void AcCopyCoreItemMetadata(const AcCore::FPublicWeenieDesc& Description, AcInve
 	const std::string Name = AcCore::FormatItemDisplayName(Description);
 	if (!Name.empty())
 	{
-		FMemory::Memcpy(Out.name, Name.data(), FMath::Min(Name.size(), sizeof(Out.name) - 1));
+		AcCopyNativeWireText(Name, Out.name);
 		Out.metadata_flags |= AC_INVENTORY_META_NAME;
 	}
 }

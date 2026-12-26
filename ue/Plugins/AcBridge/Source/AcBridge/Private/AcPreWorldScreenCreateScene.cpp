@@ -16,7 +16,9 @@
 #include "AcPreWorldCreationStep.h"
 #include "AcPreWorldDomain.h"
 #include "AcPreWorldModel.h"
+#include "AcPreWorldPresentationPolicy.h"
 #include "AcPreWorldTownMarkerButton.h"
+#include "AcServerFeatures.h"
 #include "AcShellGamepad.h"
 #include "Kit/AcUiButton.h"
 #include "Kit/AcUiListRow.h"
@@ -28,6 +30,7 @@
 #include "Components/EditableTextBox.h"
 #include "Components/HorizontalBox.h"
 #include "Components/ScrollBox.h"
+#include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/PanelWidget.h"
 
@@ -355,6 +358,23 @@ void UAcPreWorldScreen::GatherCreateFacts(
 	}
 }
 
+void UAcPreWorldScreen::TickCreateGear(float DeltaSeconds)
+{
+	if (CreateGearSeconds < 0.0f || (CreateGearSeconds -= DeltaSeconds) > 0.0f)
+	{
+		return;
+	}
+	static constexpr float LookAgainSeconds = 0.2f;
+	const TArray<FAcCharacterCreateGearItem> Gear = static_cast<ECreateStep>(CreationPage) == ECreateStep::Profession
+		? Domain->ListCreationGear() : TArray<FAcCharacterCreateGearItem>();
+	const bool bLoading = Gear.ContainsByPredicate([](const FAcCharacterCreateGearItem& Item) { return !Item.Icon; });
+	CreateGearSeconds = bLoading ? LookAgainSeconds : -1.0f;
+	if (!Gear.IsEmpty())
+	{
+		CreateStage->ShowGear(Gear);
+	}
+}
+
 void UAcPreWorldScreen::PresentCreateStage()
 {
 	const UAcPreWorldModel* Model = Domain->GetModel();
@@ -400,6 +420,8 @@ void UAcPreWorldScreen::PresentCreateStage()
 		Option = PreWorldArt ? PreWorldArt->FindProfession(Draft.template_index) : nullptr;
 		View.LeftTitle = LOCTEXT("CreateProfession", "Profession");
 		View.RightTitle = LOCTEXT("CreateAttributes", "Attributes");
+		View.Gear = Domain->ListCreationGear();
+		CreateGearSeconds = 0.0f;
 		break;
 	case ECreateStep::Skills:
 		View.LeftTitle = LOCTEXT("CreateSkills", "Skills");
@@ -436,7 +458,8 @@ void UAcPreWorldScreen::PresentCreateStage()
 	}
 	if (Option)
 	{
-		View.Lore = FText::FromString(AcCharacterScreenStyle::TidyWords(Option->Lore));
+		View.Lore = FText::FromString(AcCharacterScreenStyle::TidyWords(View.Step == ECreateStep::Profession
+			? AcServerFeatures::GetProfessionText(*this, Option->Lore) : Option->Lore));
 	}
 	CreateStage->Present(View);
 	// After Present, which shows the step's own parts: a heritage with one gender has no choice of it to show.
@@ -577,7 +600,9 @@ TArray<UWidget*> UAcPreWorldScreen::GatherCreateControls() const
 		}
 	}
 	Controls.Add(CreationNav->GetTabButton(CreationPage));
-	for (int32 Index = 0; Index < CreateStage->GetGenders().GetTabCount(); ++Index)
+	// Hidden with their strip on the other pages, which their own tree does not say.
+	const int32 GenderCount = CreateStage->GetGenders().IsVisible() ? CreateStage->GetGenders().GetTabCount() : 0;
+	for (int32 Index = 0; Index < GenderCount; ++Index)
 	{
 		Controls.Add(CreateStage->GetGenders().GetTabButton(Index));
 	}
@@ -726,7 +751,15 @@ bool UAcPreWorldScreen::MoveCreateFocus(const FIntPoint& Direction)
 			FVector2D(Geometry.LocalToAbsolute(Geometry.GetLocalSize())));
 	};
 	const FBox2D From = FindRect(**Held);
-	const UScrollBox* const HeldScroll = FindCreateScroll(**Held);
+	UScrollBox* const HeldScroll = FindCreateScroll(**Held);
+	const bool bReading = HeldScroll && CreateReadPast.Get() == *Held;
+	if (bReading && Direction.Y < 0)
+	{
+		CreateReadPast.Reset();
+		// In the middle, so that the rows around it are drawn again and can be gone to.
+		HeldScroll->ScrollWidgetIntoView(*Held, true, EDescendantScrollDestination::Center);
+		return true;
+	}
 	const bool bAcross = Direction.X != 0;
 	const double Sign = bAcross ? Direction.X : Direction.Y;
 	const UWidget* const StepTab = CreationNav->GetTabButton(CreationPage);
@@ -734,11 +767,23 @@ bool UAcPreWorldScreen::MoveCreateFocus(const FIntPoint& Direction)
 	double BestCost = 0.0;
 	for (UWidget* Candidate : Controls)
 	{
+		if (!bAcross && Candidate->IsA<UAcCharacterCreateChoiceButton>() && (*Held)->IsA<UAcCharacterCreateChoiceButton>())
+		{
+			// In a list the next one is the next one, also when it is scrolled out of sight and says where it was drawn last.
+			const int32 Steps = static_cast<int32>(Controls.IndexOfByKey(Candidate) - (Held - Controls.GetData())) * Direction.Y;
+			if (Steps > 0 && (!Best || Steps < BestCost))
+			{
+				Best = Candidate;
+				BestCost = Steps;
+			}
+			continue;
+		}
 		const FBox2D To = FindRect(*Candidate);
 		const UScrollBox* const Scroll = FindCreateScroll(*Candidate);
 		// A row scrolled out of sight is only reached from its own list, and the step line only from under it.
-		if (Candidate == *Held || !To.bIsValid || (bAcross && Candidate == StepTab) || (Scroll && Scroll != HeldScroll &&
-			!FindRect(*Scroll).ExpandBy(1.0).IsInside(To.GetCenter())))
+		// Once the words under a list are read on to, its rows are out of sight and no longer where they were drawn last.
+		if (Candidate == *Held || !To.bIsValid || (bAcross && Candidate == StepTab) || (bReading && Scroll == HeldScroll) ||
+			(Scroll && Scroll != HeldScroll && !FindRect(*Scroll).ExpandBy(1.0).IsInside(To.GetCenter())))
 		{
 			continue;
 		}
@@ -764,9 +809,27 @@ bool UAcPreWorldScreen::MoveCreateFocus(const FIntPoint& Direction)
 			BestCost = Cost;
 		}
 	}
+	if (HeldScroll && Direction.Y > 0 && (!Best || FindCreateScroll(*Best) != HeldScroll))
+	{
+		// Past the last row there may be words to read, which take no focus: down goes through them first.
+		static constexpr float PageShare = 0.7f;
+		const float Left = HeldScroll->GetScrollOffsetOfEnd() - HeldScroll->GetScrollOffset();
+		if (Left > 1.0f)
+		{
+			CreateReadPast = *Held;
+			HeldScroll->SetScrollOffset(HeldScroll->GetScrollOffset() + FMath::Min(Left,
+				static_cast<float>(HeldScroll->GetCachedGeometry().GetLocalSize().Y) * PageShare));
+			return true;
+		}
+	}
 	if (!Best)
 	{
 		return true;
+	}
+	if (Direction.Y < 0 && Best->IsA<UAcCharacterCreateChoiceButton>() && !(*Held)->IsA<UAcCharacterCreateChoiceButton>())
+	{
+		// A list is come to from below at its last row, wherever its rows were drawn last.
+		Best = Controls[Controls.FindLastByPredicate([](const UWidget* Widget) { return Widget->IsA<UAcCharacterCreateChoiceButton>(); })];
 	}
 	for (UAcAppearanceEditor* Editor : {AppearanceEditor.Get(), ClothingEditor.Get()})
 	{
@@ -784,12 +847,13 @@ bool UAcPreWorldScreen::MoveCreateFocus(const FIntPoint& Direction)
 
 void UAcPreWorldScreen::FocusCreateControl(UWidget& Widget)
 {
+	CreateReadPast.Reset();
 	FocusControl(&Widget);
 	if (UScrollBox* Scroll = FindCreateScroll(Widget))
 	{
 		// The keyboard's move scrolls on purpose: a skill step's scroll hold gives way to it.
 		CreationSkillHeldScrollFrames = 0;
-		Scroll->ScrollWidgetIntoView(&Widget);
+		AcCharacterScreenStyle::ScrollIntoView(*Scroll, Widget);
 	}
 	int32 Side = 0;
 	if (const int32 Skill = FindFocusedCreationSkill(Side); Skill != INDEX_NONE)

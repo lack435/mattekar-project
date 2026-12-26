@@ -114,6 +114,37 @@ TSharedPtr<SWidget> AcShellGamepad::FindBeside(SWidget& Root, const TSharedRef<S
 	return Beside ? Beside->Widget.ToSharedPtr() : nullptr;
 }
 
+TSharedPtr<SWidget> AcShellGamepad::FindRound(SWidget& Root, const TSharedRef<SWidget>& Held, int32 Way)
+{
+	/** Buttons of one column share their left edge, give or take the rounding. */
+	static constexpr double Aligned = 3.0;
+	if (Way == 0 || AcUiScrollIntoView::FindScrollBox(Held))
+	{
+		return nullptr;
+	}
+	const double Left = Held->GetTickSpaceGeometry().GetAbsolutePosition().X;
+	TSharedRef<SWidget> Last = Held;
+	/** More than this is no short column. */
+	static constexpr int32 MostSteps = 12;
+	for (int32 Step = 0; Step < MostSteps; ++Step)
+	{
+		const TSharedPtr<SWidget> Next = FindBeside(Root, Last, FIntPoint(0, -Way));
+		if (!Next || Next->GetType() != Held->GetType() || AcUiScrollIntoView::FindScrollBox(Next.ToSharedRef()) ||
+			FMath::Abs(Next->GetTickSpaceGeometry().GetAbsolutePosition().X - Left) > Aligned)
+		{
+			break;
+		}
+		Last = Next.ToSharedRef();
+	}
+	return Last == Held ? nullptr : Last.ToSharedPtr();
+}
+
+int32 AcShellGamepad::StepInColumn(int32 Current, int32 Count, int32 Way, bool bRepeat)
+{
+	const int32 Next = Current + Way;
+	return Next >= 0 && Next < Count ? Next : bRepeat || Count <= 0 ? Current : (Next + Count) % Count;
+}
+
 void AcShellGamepad::PressInOpenList(FSlateApplication& Slate, const FKey& Key, bool bRepeat)
 {
 	// Its list takes Enter, not a pad's A, and B only shuts it.
@@ -132,7 +163,7 @@ void AcShellGamepad::PressInOpenList(FSlateApplication& Slate, const FKey& Key, 
 	}
 	else if (const int32 Rows = FindDirection(Key).Y; Rows != 0)
 	{
-		UAcUiDropdown::MoveInOpenList(Rows);
+		UAcUiDropdown::MoveInOpenList(Rows, !bRepeat);
 	}
 }
 
@@ -152,7 +183,14 @@ FKey FAcStickDirection::Update(const FVector2D& Stick, float DeltaSeconds, bool&
 	static constexpr double Engage = 0.55;
 	static constexpr double Release = 0.4;
 	bOutRepeat = false;
-	const bool bAcross = FMath::Abs(Stick.X) > FMath::Abs(Stick.Y);
+	/** A thumb's push is never quite straight: the way held stays until the stick is well past the diagonal, and the first
+	 *  push is up or down unless it is clearly sideways, as nearly every list here runs down. */
+	static constexpr double LeaveHeld = 1.5;
+	static constexpr double FirstAcross = 1.2;
+	const FVector2D Size = Stick.GetAbs();
+	const bool bHeldAcross = Held == EKeys::Gamepad_DPad_Left || Held == EKeys::Gamepad_DPad_Right;
+	const bool bAcross = !Held.IsValid() ? Size.X > Size.Y * FirstAcross : bHeldAcross ? Size.X * LeaveHeld > Size.Y
+		: Size.X > Size.Y * LeaveHeld;
 	const double Push = bAcross ? Stick.X : Stick.Y;
 	const FKey Way = bAcross ? (Push > 0.0 ? EKeys::Gamepad_DPad_Right : EKeys::Gamepad_DPad_Left)
 		: (Push > 0.0 ? EKeys::Gamepad_DPad_Up : EKeys::Gamepad_DPad_Down);
@@ -362,6 +400,23 @@ void FAcShellGamepad::ShowHints(IAcGamepadShell* Shell)
 	HintBar->Show(*Viewport, Shell->GetGamepadHints());
 }
 
+void FAcShellGamepad::Scroll(FSlateApplication& Slate, const IAcGamepadShell& Shell, float DeltaSeconds) const
+{
+	static constexpr float ViewsPerSecond = 2.5f;
+	const float Push = static_cast<float>(AcGamepad::ApplyDeadZone(Right.Value, GetStickDeadZone()).Y);
+	if (Push == 0.0f || Shell.TurnsFigure() || Slate.AnyMenusVisible() || AcOnScreenKeyboard::IsOpen())
+	{
+		return;
+	}
+	TSharedPtr<SScrollBox> Box = Shell.FindScrolled();
+	Box = Box ? Box : AcUiScrollIntoView::FindScrollBox(Slate.GetKeyboardFocusedWidget());
+	if (Box)
+	{
+		const float Move = Push * FMath::Abs(Push) * ViewsPerSecond * static_cast<float>(Box->GetTickSpaceGeometry().GetLocalSize().Y) * DeltaSeconds;
+		Box->SetScrollOffset(FMath::Clamp(Box->GetScrollOffset() - Move, 0.0f, Box->GetScrollOffsetOfEnd()));
+	}
+}
+
 void FAcShellGamepad::Tick(const float DeltaSeconds, FSlateApplication& Slate, TSharedRef<ICursor>)
 {
 	if (!AcGamepad::IsEnabled())
@@ -410,6 +465,7 @@ void FAcShellGamepad::Tick(const float DeltaSeconds, FSlateApplication& Slate, T
 	if (bPlays && bGPadLeads)
 	{
 		KeepFocus(Slate, *Shell, DeltaSeconds);
+		Scroll(Slate, *Shell, DeltaSeconds);
 	}
 	ShowHints(Shell);
 	if (!bPlays && !AcOnScreenKeyboard::IsOpen())
@@ -536,8 +592,8 @@ bool FAcShellGamepad::HandleAnalogInputEvent(FSlateApplication&, const FAnalogIn
 		return true;
 	}
 	const IAcGamepadShell* Shell = FindShell();
-	// Slate would make its own moves of the left stick, and scroll the focused list with the right.
-	return Shell && Shell->TakesGamepad() && MayTakeFocus() && (bLeft || Shell->TurnsFigure());
+	// Slate would make its own moves of the left stick; Tick scrolls with the right.
+	return Shell && Shell->TakesGamepad() && MayTakeFocus();
 }
 
 bool FAcShellGamepad::HandleMouseButtonDownEvent(FSlateApplication&, const FPointerEvent& Event)

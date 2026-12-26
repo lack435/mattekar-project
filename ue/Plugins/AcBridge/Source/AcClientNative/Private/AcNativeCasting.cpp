@@ -5,7 +5,7 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogAcNativeCasting, Log, All);
 
-const TCHAR* AcNativeCastRefusal(AcCore::ESpellCastOutcome Outcome)
+FString AcNativeCastRefusal(AcCore::ESpellCastOutcome Outcome, const FString& TargetName)
 {
 	using AcCore::ESpellCastOutcome;
 	switch (Outcome)
@@ -14,14 +14,14 @@ const TCHAR* AcNativeCastRefusal(AcCore::ESpellCastOutcome Outcome)
 	case ESpellCastOutcome::InvalidFormula: return TEXT("That spell's component formula is unavailable.");
 	case ESpellCastOutcome::MissingComponents: return TEXT("You do not have all of this spell's components");
 	case ESpellCastOutcome::SelectTarget: return TEXT("You must select a suitable target before casting this spell");
-	case ESpellCastOutcome::CannotTargetSelf: return TEXT("That spell cannot target you.");
+	case ESpellCastOutcome::CannotTargetSelf: return TEXT("You cannot cast this spell upon yourself");
 	case ESpellCastOutcome::TargetUnavailable: return TEXT("The selected spell target is no longer available.");
-	case ESpellCastOutcome::CannotTargetStack: return TEXT("That spell requires a single item.");
-	case ESpellCastOutcome::IncompatibleTarget: return TEXT("That target is incompatible with the spell.");
+	case ESpellCastOutcome::CannotTargetStack: return TEXT("Cannot cast spell on a stack of items.");
+	case ESpellCastOutcome::IncompatibleTarget: return TEXT("This spell cannot be cast on ") + TargetName;
 	case ESpellCastOutcome::CasterUnavailable: return TEXT("Enter the world before casting a spell.");
 	case ESpellCastOutcome::SendUntargeted:
 	case ESpellCastOutcome::SendTargeted:
-		return nullptr;
+		return {};
 	}
 	return TEXT("That spell cannot be cast in the native client.");
 }

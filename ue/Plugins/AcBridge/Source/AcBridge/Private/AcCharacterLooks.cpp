@@ -226,6 +226,23 @@ static bool ReadPlace(const FJsonObject& Root, FAcCharacterPlace& Out)
 		(*Place)->TryGetStringField(TEXT("name"), Out.Name) && Out.Name.Len() <= GAcMaximumLookText;
 }
 
+static bool ReadHeld(const FAcLookValues& Items, TArray<FAcNativeHeldLook>& Out)
+{
+	for (const TSharedPtr<FJsonValue>& Value : Items)
+	{
+		const TSharedPtr<FJsonObject>* Object = nullptr;
+		FAcNativeHeldLook& Item = Out.AddDefaulted_GetRef();
+		if (!Value.IsValid() || !Value->TryGetObject(Object) ||
+			!ReadInteger((*Object)->TryGetField(TEXT("location")), MAX_uint32, Item.LocationId) ||
+			!ReadInteger((*Object)->TryGetField(TEXT("placement")), MAX_uint32, Item.PlacementId) ||
+			!ReadObjectLook(**Object, Item.Object))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 static bool ReadLook(const FJsonObject& Root, uint32 CharacterId, FAcCharacterLook& Out)
 {
 	int32 FileVersion = 0;
@@ -246,19 +263,7 @@ static bool ReadLook(const FJsonObject& Root, uint32 CharacterId, FAcCharacterLo
 		return false;
 	}
 	Out.LastPlayedUtc = FDateTime::FromUnixTimestamp(LastPlayed);
-	for (const TSharedPtr<FJsonValue>& Value : *Held)
-	{
-		const TSharedPtr<FJsonObject>* Object = nullptr;
-		FAcNativeHeldLook& Item = Out.Look.Held.AddDefaulted_GetRef();
-		if (!Value.IsValid() || !Value->TryGetObject(Object) ||
-			!ReadInteger((*Object)->TryGetField(TEXT("location")), MAX_uint32, Item.LocationId) ||
-			!ReadInteger((*Object)->TryGetField(TEXT("placement")), MAX_uint32, Item.PlacementId) ||
-			!ReadObjectLook(**Object, Item.Object))
-		{
-			return false;
-		}
-	}
-	return true;
+	return ReadHeld(*Held, Out.Look.Held);
 }
 
 bool AcCharacterLooks::Decode(const FString& Text, uint32 CharacterId, FAcCharacterLook& Out)
@@ -269,6 +274,18 @@ bool AcCharacterLooks::Decode(const FString& Text, uint32 CharacterId, FAcCharac
 		!ReadLook(*Root, CharacterId, Out))
 	{
 		Out = FAcCharacterLook();
+		return false;
+	}
+	return true;
+}
+
+bool AcCharacterLooks::DecodeHeld(const FString& Text, TArray<FAcNativeHeldLook>& Out)
+{
+	Out.Reset();
+	FAcLookValues Items;
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<TCHAR>::Create(Text), Items) || !ReadHeld(Items, Out))
+	{
+		Out.Reset();
 		return false;
 	}
 	return true;
@@ -368,6 +385,13 @@ bool AcCharacterLooks::IsSameName(const FString& Left, const FString& Right)
 {
 	const auto Bare = [](const FString& Name) { return FStringView(Name).RightChop(Name.StartsWith(TEXT("+")) ? 1 : 0); };
 	return Bare(Left).Equals(Bare(Right), ESearchCase::CaseSensitive);
+}
+
+bool AcCharacterLooks::IsLeftHanded(const TArray<FAcNativeHeldLook>& Held)
+{
+	/** Where a bow is held; a shield has a place of its own. */
+	static constexpr uint32 LeftHandLocation = 2u;
+	return Held.ContainsByPredicate([](const FAcNativeHeldLook& Item) { return Item.LocationId == LeftHandLocation; });
 }
 
 FText AcCharacterLooks::DescribePlace(const FAcCharacterPlace& Place)

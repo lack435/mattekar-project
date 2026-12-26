@@ -94,8 +94,6 @@ RUNUBT = os.path.join(ENGINE, "Engine", "Build", "BatchFiles", "RunUBT.bat")
 GENPROJ = os.path.join(ENGINE, "GenerateProjectFiles.bat")
 GITDEPS = os.path.join(ENGINE, "Engine", "Binaries", "DotNET", "GitDependencies",
                        "win-x64", "GitDependencies.exe")
-UVS = os.path.join(ENGINE, "Engine", "Binaries", "Win64",
-                   "UnrealVersionSelector-Win64-Shipping.exe")
 UPROJECT = os.path.join(REPO, "ue", "Mattekar.uproject")
 
 

@@ -1,6 +1,7 @@
 #include "AcCharacterCreateStage.h"
 
 #include "AcCharacterCreateChoices.h"
+#include "AcCharacterCreateGear.h"
 #include "AcCharacterCreateRail.h"
 #include "AcCharacterCreateViewIcon.h"
 #include "AcCharacterScreenScrim.h"
@@ -112,7 +113,20 @@ USizeBox* UAcCharacterCreateStage::BuildPanel(UOverlay& Frame, const TCHAR* Stem
 	};
 	USizeBox* Box = Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), FName(Name + TEXT("Box")));
 	UBorder* Panel = AcCharacterScreenStyle::MakePanel(*Tree, FName(Name + TEXT("Panel")));
-	Box->SetContent(Panel);
+	if (bLeft)
+	{
+		Box->SetContent(Panel);
+	}
+	else
+	{
+		// The gear keeps its height under the panel, which gives way when there is too little.
+		RightBorder = Panel;
+		UVerticalBox* Stack = MakeBox(TEXT("Stack"));
+		Stack->AddChildToVerticalBox(Panel)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		Gear = NewObject<UAcCharacterCreateGear>(this);
+		Gear->Build(*Tree, *Stack);
+		Box->SetContent(Stack);
+	}
 	UVerticalBox* Column = MakeBox(TEXT("Column"));
 	Panel->SetContent(Column);
 	UTextBlock* Note = nullptr;
@@ -282,6 +296,8 @@ void UAcCharacterCreateStage::PlaceName(UEditableTextBox& Name, UWidget& FigureC
 	USizeBox* NameHeight = Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("PreWorldCreateNameBox"));
 	NameHeight->SetMinDesiredHeight(CreateActionHeight);
 	NameHeight->SetContent(&Name);
+	// Short: at the largest text the box is narrow.
+	Name.SetHintText(LOCTEXT("CreateNameHint", "Name"));
 	Name.SetJustification(ETextJustify::Center);
 	AcTextStyle::RegisterControlFont(&Name, EAcCreateRole::Identity, AcTextStyle::EAcTextSurface::Shell,
 		AcCharacterScreenStyle::RowNameSize);
@@ -313,6 +329,7 @@ void UAcCharacterCreateStage::PlaceRows(UWidget& Points, UScrollBox& Rows)
 {
 	RowsColumn->AddChildToVerticalBox(&Points)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, AcCharacterScreenStyle::RowGap));
 	RowsColumn->AddChildToVerticalBox(&Rows)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	Gear->SetScroll(Rows);
 }
 
 void UAcCharacterCreateStage::PlaceSkillDetail(UScrollBox& Detail)
@@ -424,6 +441,7 @@ void UAcCharacterCreateStage::Present(const FAcCharacterCreateView& View)
 	CreateSetShown(*LeftFactsScroll, !View.LeftFacts.IsEmpty(), ESlateVisibility::Visible);
 	CreateSetShown(*RightFactsScroll, !View.RightFacts.IsEmpty(), ESlateVisibility::Visible);
 	CreateSetShown(*RightPanel, View.bRightPanel);
+	Gear->Show(View.Gear);
 
 	// Hidden, not collapsed: the primary action keeps its place from step to step.
 	Back->SetVisibility(Step == EStep::Heritage ? ESlateVisibility::Hidden : ESlateVisibility::Visible);
@@ -453,6 +471,7 @@ bool UAcCharacterCreateStage::Fit(const FVector2D& ViewSize)
 	// Its text measures a little differently once scaled, so a small change in it is the scale's own and refits nothing.
 	const float ControlsWidth = static_cast<float>(ControlsFit->GetContent()->GetDesiredSize().X);
 	const float TownsHeight = static_cast<float>(TownBox->GetDesiredSize().Y);
+	Gear->Fit(RightRoom - static_cast<float>(RightBorder->GetDesiredSize().Y));
 	if (ViewSize.X <= 1.0 || (ViewSize.Equals(FittedView, 0.5) && FMath::IsNearlyEqual(StepsHeight, FittedSteps, 0.5f) &&
 		FMath::IsNearlyEqual(PanelWidth, FittedPanelWidth) &&
 		FMath::IsNearlyEqual(ControlsWidth, FittedControls, 0.04f * FMath::Abs(FittedControls)) && Step == FittedStep &&
@@ -486,6 +505,7 @@ bool UAcCharacterCreateStage::Fit(const FVector2D& ViewSize)
 	const float RightWidth = Step == EAcCharacterCreateStep::Profession ? Wide : PanelWidth;
 	const float PanelTop = Top + StepsHeight + GroupGap;
 	const float PanelBottom = Edge + CreateActionHeight + GroupGap;
+	RightRoom = static_cast<float>(ViewSize.Y) - PanelTop - PanelBottom;
 	LeftPanel->SetWidthOverride(LeftWidth);
 	RightPanel->SetWidthOverride(RightWidth);
 	Place(*LeftPanel, FMargin(Edge, PanelTop, 0.0f, PanelBottom));

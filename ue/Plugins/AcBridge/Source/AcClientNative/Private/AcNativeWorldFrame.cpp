@@ -2,6 +2,7 @@
 
 #include "AcNativeCreatureDeath.h"
 #include "AcNativeRadar.h"
+#include "AcNativeWireText.h"
 #include "AcCore/AcCombatGameplay.h"
 #include "AcCore/AcDerivedQualities.h"
 #include "AcCore/AcObjectUpdate.h"
@@ -539,19 +540,6 @@ void FAcNativePlacementSamples::Project(const AcCore::FShadowState& State, AcBri
 }
 
 // A complete UTF-8 prefix of at most Limit bytes: never ends inside a multibyte character.
-static size_t NameplateNameBytes(const std::string& Name, size_t Limit)
-{
-	size_t Length = FMath::Min(Name.size(), Limit);
-	if (Length < Name.size())
-	{
-		while (Length > 0 && (static_cast<uint8>(Name[Length]) & 0xC0u) == 0x80u)
-		{
-			--Length;
-		}
-	}
-	return Length;
-}
-
 void AcBuildNativeNameplates(const AcCore::FShadowState& State, const AcBridgeFrame& Frame, AcNameplateFrame& Out)
 {
 	constexpr uint32 NameplatePlayerFlag = 0x8;
@@ -635,7 +623,7 @@ void AcBuildNativeNameplates(const AcCore::FShadowState& State, const AcBridgeFr
 		const std::string& Name = Candidate.Description->Name.Text;
 		if (!Name.empty())
 		{
-			FMemory::Memcpy(Entry.name, Name.data(), NameplateNameBytes(Name, AC_NAMEPLATE_NAME_MAX - 1));
+			AcCopyNativeWireText(Name, Entry.name);
 			Entry.flags |= AC_NAMEPLATE_NAME_VALID;
 		}
 	}

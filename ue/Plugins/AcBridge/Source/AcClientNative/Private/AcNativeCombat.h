@@ -38,6 +38,7 @@ enum class EAcNativeStanceRequest : uint8
 class FAcNativeCombat final
 {
 public:
+	// Why the input is refused, for the player, else null. The text lasts until the next call.
 	const TCHAR* ApplyInput(const FAcNativeCombatInput& Input, const AcCore::FShadowState& World,
 		const AcCore::FCombatMotionState& Motion, uint32 Selection, double Now);
 	// Asks the server for a stance, as the stance toggle does; Advance sends it once motion allows.
@@ -62,6 +63,8 @@ public:
 	AcCombatBar MakeBar(AcCore::ECombatMode Mode, double Now, uint64 PlayerOptionBits,
 		std::optional<float> JumpCharge) const;
 	bool IsAttacking() const { return bAttackInProgress; }
+	/** The attack is to be cancelled at the next Advance. */
+	bool IsCancelPending() const { return bCancelPending; }
 	// How long ago the server started the attack under way; 0 with none.
 	double GetAttackSeconds(double Now) const { return AttackStartedAt ? Now - *AttackStartedAt : 0.0; }
 	bool IsRepeatingAttack() const { return RepeatMode != AcCore::ECombatMode::Unknown; }
@@ -106,6 +109,8 @@ private:
 	void QueueCancel(const TCHAR* Reason);
 	void ClearSentAttack();
 
+	// The last stance refusal that names what the player holds; ApplyInput returns it.
+	FString StanceRefusal;
 	AcCore::FAttackCharge Charge;
 	AcCore::FAttackCharge RepeatCharge;
 	AcCore::ECombatMode RequestedMode = AcCore::ECombatMode::Unknown;

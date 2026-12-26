@@ -17,15 +17,26 @@ using FAcNativeAccountNoticeTestAccess = TAcNativeSessionWorkerTestAccess<struct
 template <>
 struct TAcNativeSessionWorkerTestAccess<FAcNativeAccountNoticeTestAccessTag>
 {
-	static TUniquePtr<FAcNativeSessionWorker> MakeWorker(EAcNativeSessionPhase Phase, const FString& DatDirectory = FString())
+	static TUniquePtr<FAcNativeSessionWorker> MakeWorker(EAcNativeSessionPhase Phase, const FString& DatDirectory = FString(),
+		bool bGdleServer = false)
 	{
 		FString Password;
 		TUniquePtr<FAcNativeSessionWorker> Worker = MakeUnique<FAcNativeSessionWorker>(
 			*ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM), TEXT("127.0.0.1"), 9000,
-			TEXT("fixture"), Password, DatDirectory);
+			TEXT("fixture"), Password, DatDirectory, false, FString(), bGdleServer);
 		Worker->PlayerId = 0x50001234;
 		Worker->Publish(Phase);
 		return Worker;
+	}
+
+	/** The server has not answered the login request, and it was sent again. */
+	static void RepeatLogin(FAcNativeSessionWorker& Worker)
+	{
+		AcCore::FTransportLogon Auth;
+		Auth.Version = "1802";
+		Auth.Account = "fixture";
+		Worker.Connection.BeginLogin({{127, 0, 0, 1}, 9000}, Auth, 1.0);
+		Worker.Connection.Advance(4.0);
 	}
 
 	static void Inbound(FAcNativeSessionWorker& Worker, std::initializer_list<uint32> Words)
@@ -107,6 +118,22 @@ bool FAcNativeAccountNoticeTest::RunTest(const FString& Parameters)
 	Access::Inbound(*Worker, {0xF7DC, 0});
 	TestTrue(TEXT("empty boot reason uses the retail fallback"), Worker->Poll(Update) &&
 		Update.ErrorText == TEXT("You have been booted from Asheron's Call for Code of Conduct Violations."));
+	for (const TPair<bool, bool>& Case : {TPair<bool, bool>{false, true}, TPair<bool, bool>{true, false}, TPair<bool, bool>{true, true}})
+	{
+		const bool bGdleServer = Case.Key;
+		const bool bRepeated = Case.Value;
+		Worker = Access::MakeWorker(EAcNativeSessionPhase::Connecting, FString(), bGdleServer);
+		if (bRepeated)
+		{
+			Access::RepeatLogin(*Worker);
+		}
+		Update = {};
+		Access::Inbound(*Worker, {0xF7DC, 0});
+		TestTrue(TEXT("only a GDL server's boot after a repeated login request also says that trying again helps"),
+			Worker->Poll(Update) &&
+			Update.ErrorText.StartsWith(TEXT("You have been booted from Asheron's Call for Code of Conduct Violations.")) &&
+			Update.ErrorText.Contains(TEXT("Trying again")) == (bGdleServer && bRepeated));
+	}
 	return true;
 }
 

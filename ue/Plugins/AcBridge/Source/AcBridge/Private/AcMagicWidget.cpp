@@ -205,7 +205,11 @@ void UAcMagicWidget::SetMagicDomain(UAcMagicDomain* InDomain)
 void UAcMagicWidget::SetMagicOpen(bool bOpen)
 {
 	bMagicOpen = bOpen;
-	if (!bOpen)
+	if (bOpen)
+	{
+		RefreshOfferedFilters();
+	}
+	else
 	{
 		UAcUiConfirmation::DismissAllIn(*WidgetTree);
 		if (SpellMenu)
@@ -443,6 +447,7 @@ UWidget* UAcMagicWidget::BuildSpellbookPage()
 		NSLOCTEXT("MattekarMagic", "SchoolsCaption", "Schools"), true, SchoolCount);
 	AddFilterRow(TEXT("LevelFilters"), TEXT("MagicLevelCaption"),
 		NSLOCTEXT("MattekarMagic", "LevelsCaption", "Levels"), false, LevelCount);
+	RefreshOfferedFilters();
 
 	SpellHeader = UAcUiListRow::MakeHeader(Tree, TEXT("MagicSpellHeader"), AcMagicWidgetParts::SpellColumns(),
 		{FText::GetEmpty(), NSLOCTEXT("MattekarMagic", "SpellColumn", "Spell"),

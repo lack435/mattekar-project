@@ -216,6 +216,25 @@ bool FAcInventoryEquipSlotRequestTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("and a heritage code on something other than an equip names nothing of heritage"),
 		AcInventoryHelpers::InventoryResultRefusalText(Window.Model(), OtherCode).ToString(),
 		FString(TEXT("Couldn't drop that: the game wouldn't allow it.")));
+	FAcUiInventoryOperationResult Gift;
+	Gift.Action = AC_INVENTORY_ACTION_GIVE;
+	Gift.State = AC_INVENTORY_OPERATION_FAILED;
+	Gift.Error = AC_INVENTORY_ERROR_SERVER_REFUSED;
+	const auto GiftLine = [&Window, &Gift](bool bToPlayer)
+	{
+		return AcInventoryHelpers::InventoryResultRefusalText(Window.Model(), Gift, bToPlayer).ToString();
+	};
+	TestEqual(TEXT("a gift a player's server refused without a reason hints at their burden (#9757)"), GiftLine(true),
+		FString(TEXT("Couldn't give that. They may be carrying too much.")));
+	TestEqual(TEXT("never for someone who is no player"), GiftLine(false),
+		FString(TEXT("Couldn't give that: the game said no.")));
+	Gift.NativeError = 0x03EF;
+	TestEqual(TEXT("nor when the server gave its reason"), GiftLine(true),
+		FString(TEXT("Couldn't give that: the game said no.")));
+	Gift.NativeError = 0;
+	Gift.Error = AC_INVENTORY_ERROR_TIMEOUT;
+	TestEqual(TEXT("nor when no answer came"), GiftLine(true),
+		FString(TEXT("Couldn't give that: the game didn't say whether it worked.")));
 	TestEqual(TEXT("the slot drop reads as an equip in every refusal"),
 		AcInventoryHelpers::InventoryRefusalText(AC_INVENTORY_ACTION_EQUIP_SLOT, AC_INVENTORY_ERROR_TIMEOUT).ToString(),
 		FString(TEXT("Couldn't equip that: the game didn't say whether it worked.")));

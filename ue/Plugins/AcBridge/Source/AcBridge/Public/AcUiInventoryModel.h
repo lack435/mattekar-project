@@ -457,7 +457,7 @@ struct FAcUiInventoryOperationResult
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Inventory") int32 Flags = 0;
 	/** The item the request acted on (0 for the game's own notices). */
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Inventory") int64 SourceIid = 0;
-	/** The use's target (a use on something), else 0. */
+	/** What a use on something acted on, or whom a gift went to, else 0. */
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Inventory") int64 TargetIid = 0;
 	/** The game's own refusal code (a WeenieError) with Error SERVER_REFUSED; 0 when it gave none. */
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Inventory") int32 NativeError = 0;
@@ -650,6 +650,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Mattekar|Inventory") int64 GetPendingRequestId() const { return PendingRequestId; }
 	UFUNCTION(BlueprintPure, Category = "Mattekar|Inventory") int32 GetPendingAction() const { return PendingAction; }
 	UFUNCTION(BlueprintPure, Category = "Mattekar|Inventory") int64 GetPendingSourceIid() const { return PendingSourceIid; }
+	/** The pending request's target (whom a gift goes to, a move's destination), or 0. */
+	int64 GetPendingTargetIid() const { return PendingTargetIid; }
 	/**
 	 * #2687: a request on Iid is in flight: the pending request's source item, or, during a vendor sell commit, an item
 	 * on its sell lines. The one answer every item tile's pending fade reads (the Inventory's grid and paper doll, the
@@ -763,7 +765,8 @@ public:
 	void ResetVendorSnapshot();
 	void AppendOperationResult(const FAcUiInventoryOperationResult& Result);
 	/** ItemIids: the request's items besides its source (a vendor sell commit's sell lines), pending with it. */
-	void MarkOperationSubmitted(uint64 RequestId, uint32 Action, uint32 SourceIid, TArray<int64> ItemIids = {});
+	void MarkOperationSubmitted(uint64 RequestId, uint32 Action, uint32 SourceIid, TArray<int64> ItemIids = {},
+		uint32 TargetIid = 0);
 	void SetItemDetail(const FAcUiInventoryDetail& Detail);
 	void SetActionOwner(UAcInventoryDomain* InOwner) { ActionOwner = InOwner; }
 
@@ -858,6 +861,7 @@ private:
 	UPROPERTY(Transient) int64 PendingRequestId = 0;
 	UPROPERTY(Transient) int32 PendingAction = 0;
 	UPROPERTY(Transient) int64 PendingSourceIid = 0;
+	int64 PendingTargetIid = 0;
 	UPROPERTY(Transient) TArray<int64> PendingItemIids;
 	UPROPERTY(Transient) TObjectPtr<UAcInventoryDomain> ActionOwner;
 	TMap<uint32, int32> IndexByIid;

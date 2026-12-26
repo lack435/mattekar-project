@@ -362,12 +362,12 @@ static TSharedRef<SWidget> MakeTriggers(const FAcInputBindingSet& Live, float Sc
 	}
 	if (Triggers[1].IsValid())
 	{
-		AddLine(Triggers[1], FKey(), LOCTEXT("ControlsRightSet", "Item shortcuts 9 to 16. In magic mode: spells 1 to 8 of the open tab, and LB and RB change the tab"));
+		AddLine(Triggers[1], FKey(), LOCTEXT("ControlsRightSet", "Item shortcuts 9 to 16"));
 	}
 	if (Triggers[0].IsValid() && Triggers[1].IsValid())
 	{
 		AddLine(Triggers[0], Triggers[1],
-			LOCTEXT("ControlsBothSets", "Item shortcuts 17 and 18. In magic mode: spells 9 to 16"));
+			LOCTEXT("ControlsBothSets", "Item shortcuts 17 and 18"));
 	}
 	return Lines;
 }

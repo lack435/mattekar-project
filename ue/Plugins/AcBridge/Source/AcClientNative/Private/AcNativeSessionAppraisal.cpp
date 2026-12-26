@@ -2,6 +2,7 @@
 
 #include "AcCore/AcItemNames.h"
 #include "AcNativeSession.h"
+#include "AcNativeWireText.h"
 #include "Misc/ScopeLock.h"
 
 EAcNativeGameplayResult FAcNativeSession::RequestAppraise(uint32 ObjectId, bool bBackground, bool bHoldAdminTarget)
@@ -87,8 +88,7 @@ void FAcNativeSessionWorker::ObserveAppraisal(AcCore::FInboundMessage& Message)
 	{
 		const AcCore::FPublicWeenieDesc& Description = Object->second.Description.Weenie;
 		const std::string Name = AcCore::FormatItemDisplayName(Description);
-		const auto Converted = StringCast<TCHAR>(Name.data(), static_cast<int32>(Name.size()));
-		Appraisal.Name = FString(Converted.Length(), Converted.Get());
+		Appraisal.Name = AcDecodeNativeWireText(Name);
 		Appraisal.ItemType = Description.ItemType;
 		Appraisal.DescriptionFlags = Description.DescriptionFlags;
 		Appraisal.ValidLocations = Description.ValidLocations;

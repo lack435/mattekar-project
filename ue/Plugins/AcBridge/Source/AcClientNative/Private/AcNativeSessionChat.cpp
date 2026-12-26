@@ -3,6 +3,7 @@
 #include "AcNativeGameplay.h"
 #include "AcNativeSpeakerMarker.h"
 #include "AcNativeWeenieErrorText.h"
+#include "AcNativeWireText.h"
 
 #include "AcCore/AcCommunicationEvents.h"
 #include "AcCore/AcDatContainer.h"
@@ -42,10 +43,23 @@ bool FAcNativeSessionWorker::CanSendRoomChat(EAcNativeChatRoom Room) const
 EAcNativeGameplayResult FAcNativeSessionWorker::SubmitChatCommand(const FString& Command, uint32 RecipientId,
 	bool bFromPlugin)
 {
+	if (!AcIsNativeTypedText(Command.TrimStartAndEnd()))
+	{
+		return EAcNativeGameplayResult::InvalidText;
+	}
 	TOptional<FAcNativePluginCommandScope> PluginCommands;
 	if (bFromPlugin)
 	{
 		PluginCommands.Emplace(UpdateMutex, GameplayCommands);
+	}
+	if (GetClientRules().MissingFeatures != 0)
+	{
+		if (const AcCore::EServerFeature Feature = AcFindNativeCommandFeature(Command); !GetClientRules().Supports(Feature))
+		{
+			FAcNativeChatCommand Notice;
+			Notice.Local = AcNativeLocalNotice(AcNativeMissingFeatureNotice(Feature), 0);
+			return SubmitParsedChat(MoveTemp(Notice));
+		}
 	}
 	if (const TOptional<EAcNativeClientQuestionAction> Question = AcParseNativeClientQuestion(Command))
 	{
@@ -105,11 +119,6 @@ EAcNativeGameplayResult FAcNativeSessionWorker::SubmitParsedChat(FAcNativeChatCo
 	if (bCloseRequested.load())
 	{
 		return EAcNativeGameplayResult::Unavailable;
-	}
-	if (Command.Room != EAcNativeChatRoom::None && Update.Phase == EAcNativeSessionPhase::InWorld &&
-		!ResolveRoomChatLocked(Command.Room))
-	{
-		return EAcNativeGameplayResult::ChatRoomUnavailable;
 	}
 	if (Command.Emote == EAcNativeEmote::Text && Command.Text.IsEmpty())
 	{
@@ -226,8 +235,7 @@ void FAcNativeSessionWorker::ResolveSelectedTellLocked(FAcNativeChatCommand& InO
 	if (const AcCore::FPublicWeenieDesc* Description = FindSelectionDescriptionLocked(SelectedObjectId))
 	{
 		const std::string Name = AcCore::FormatItemDisplayName(*Description);
-		const auto Converted = StringCast<TCHAR>(Name.data(), static_cast<int32>(Name.size()));
-		SelectedName = FString(Converted.Length(), Converted.Get());
+		SelectedName = AcDecodeNativeWireText(Name);
 	}
 	AcResolveNativeSelectedTell(InOutCommand, SelectedObjectId, PlayerId, SelectedName);
 }
@@ -380,7 +388,7 @@ void FAcNativeSessionWorker::SendAfk(const AcCore::FAfkCommand& Command)
 	if (Command.Kind == AcCore::EAfkCommand::Message)
 	{
 		SendGameAction(Sequence, AcCore::EncodeSetAfkMessage(Sequence, Command.Message));
-		const FString Message = FString(UTF8_TO_TCHAR(Command.Message.c_str())).TrimEnd();
+		const FString Message = AcDecodeNativeWireText(Command.Message).TrimEnd();
 		PostLine(Message.IsEmpty() ? FString(TEXT("New AFK message set: I am currently away from the keyboard."))
 			: TEXT("New AFK message set: ") + Message);
 		return;
@@ -416,14 +424,18 @@ static std::string FormatChatPoseBroadcast(std::string Text,
 bool FAcNativeSessionWorker::SendChatPose(FString& InOutText, double Now)
 {
 	EnsureChatPoses();
-	std::string_view MotionName;
-	const AcCore::FDatChatPose* Pose = AcTakeNativeChatPose(ChatPoses, InOutText, MotionName);
-	if (!Pose)
+	const TArray<FAcNativeChatPose> Poses = AcTakeNativeChatPoses(ChatPoses, InOutText);
+	for (const FAcNativeChatPose& Pose : Poses)
 	{
-		return false;
+		PlayChatPose(Pose, Now);
 	}
+	return !Poses.IsEmpty();
+}
 
-	if (const uint32 Motion = AcCore::MotionCommand::FindAnimationEmote(MotionName))
+void FAcNativeSessionWorker::PlayChatPose(const FAcNativeChatPose& ChatPose, double Now)
+{
+	const AcCore::FDatChatPose* Pose = ChatPose.Pose;
+	if (const uint32 Motion = AcCore::MotionCommand::FindAnimationEmote(ChatPose.MotionName))
 	{
 		ApplyAnimationEmote(Motion, Now);
 		FlushMovementActions();
@@ -436,14 +448,13 @@ bool FAcNativeSessionWorker::SendChatPose(FString& InOutText, double Now)
 	}
 	if (!Pose->LocalText.empty())
 	{
-		const FUTF8ToTCHAR LocalText(Pose->LocalText.data(), static_cast<int32>(Pose->LocalText.size()));
 		FAcNativeGameplayText Echo;
 		Echo.Text = TEXT("You");
 		if (Pose->LocalText.front() != '\'')
 		{
 			Echo.Text += TEXT(' ');
 		}
-		Echo.Text.AppendChars(LocalText.Get(), LocalText.Length());
+		Echo.Text += AcDecodeNativeWireText(Pose->LocalText);
 		Echo.ChatType = 0x0C;
 		FScopeLock Lock(&UpdateMutex);
 		if (!bCloseRequested.load())
@@ -451,7 +462,6 @@ bool FAcNativeSessionWorker::SendChatPose(FString& InOutText, double Now)
 			AppendUiEvent({MoveTemp(Echo)});
 		}
 	}
-	return true;
 }
 
 static const TCHAR* ChatUsageText(EAcNativeChatUsage Usage)
@@ -600,7 +610,7 @@ void FAcNativeSessionWorker::SendChat(const FAcNativeChatCommand& Command, doubl
 		if (Command.Restock->bClear)
 		{
 			ApplyPlayerState({AcCore::FSetDesiredComponent{0, -1}}, Now);
-			PostGameplayNotice(TEXT("Component buying list cleared."));
+			PostGameplayNotice(TEXT("Component list cleared."));
 			return;
 		}
 		FScopeLock Lock(&UpdateMutex);
@@ -626,16 +636,15 @@ void FAcNativeSessionWorker::SendChat(const FAcNativeChatCommand& Command, doubl
 	}
 	if (Command.Room == EAcNativeChatRoom::None)
 	{
-		if (Command.bAllowChatPose && Command.Text.Contains(TEXT("*")))
+		if (Command.bAllowChatPose && (Command.Text.Contains(TEXT("*")) || Command.Text.Contains(TEXT("<"))))
 		{
 			FString Remaining = Command.Text;
 			if (SendChatPose(Remaining, Now))
 			{
 				if (!Remaining.IsEmpty())
 				{
-					const FTCHARToUTF8 Text(*Remaining);
 					const uint32 Sequence = LastActionSequence.load() + 1u;
-					SendGameAction(Sequence, AcCore::EncodeTalk(Sequence, {Text.Get(), static_cast<size_t>(Text.Length())}));
+					SendGameAction(Sequence, AcCore::EncodeTalk(Sequence, AcEncodeNativeWireText(Remaining)));
 				}
 				return;
 			}
@@ -654,13 +663,19 @@ void FAcNativeSessionWorker::SendChat(const FAcNativeChatCommand& Command, doubl
 	}
 
 	uint32 RoomId = 0;
+	FString Refusal;
+	uint32 RefusalChatType = 0;
 	{
 		FScopeLock Lock(&UpdateMutex);
 		RoomId = ResolveRoomChatLocked(Command.Room);
+		if (!RoomId)
+		{
+			Refusal = AcNativeRoomRefusal(ChatRooms, Command.Room, RefusalChatType);
+		}
 	}
 	if (!RoomId)
 	{
-		PostGameplayNotice(TEXT("That chat room is unavailable."));
+		PostGameplayNotice(*Refusal, RefusalChatType == 0x1A);
 		return;
 	}
 	if (PendingChatReceipts.Num() >= MaxChatReceipts)

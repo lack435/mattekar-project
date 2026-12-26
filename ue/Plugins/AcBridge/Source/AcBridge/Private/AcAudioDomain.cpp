@@ -451,7 +451,8 @@ void UAcAudioDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	UpdatePresentationMix(Dt);
 	TickDirectEndpointCleanup();
 	const FAcBridgeReader* Session = Subsystem->GetReader();
-	bPreWorldInterface = !Ctx.bInWorld && Session && Session->IsNative() && AcCharacterScreens::IsEnabled();
+	bNativeInterface = Session && Session->IsNative() && (Ctx.bInWorld || AcCharacterScreens::IsEnabled());
+	DropPreWorldInterfaceSounds(Ctx.bInWorld);
 
 	// PR-B verification hook: `ac.audio.ResolveTest <decimal DID>` test-resolves one DID through the
 	// registry (async), logging the outcome + counters. Edge-detected on the CVar VALUE so it fires

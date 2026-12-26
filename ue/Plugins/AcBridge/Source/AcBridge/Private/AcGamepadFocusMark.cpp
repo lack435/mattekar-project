@@ -8,6 +8,7 @@
 #include "Kit/AcUiConfirmation.h"
 #include "Kit/AcUiItemSlot.h"
 #include "Kit/AcUiScrollIntoView.h"
+#include "Kit/AcUiStepper.h"
 #include "Kit/SAcUiItemSlot.h"
 #include "Kit/SAcUiListRowButton.h"
 

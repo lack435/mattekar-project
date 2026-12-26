@@ -18,6 +18,10 @@ struct FAcCharacterSceneStance
 	bool bShadowed = false;
 	/** Turned and lit the other way round, for a bow: carried in the left hand, it would hang across the view. */
 	bool bMirrored = false;
+	/** Its shield raised, which would hide the face: turned until the shield is beside the chest. */
+	bool bGuarded = false;
+	/** Retail's combat style it stands ready in, with its weapon in hand; 0 at ease. */
+	uint32 Style = 0;
 };
 
 /** A dressed body with what it holds. */
@@ -99,12 +103,15 @@ public:
 	void ForgetReady(bool bKeepShown = false);
 	/** The stance of the figure standing now. */
 	const FAcCharacterSceneStance& GetStance() const { return ShownStance; }
+	/** How far the one standing is turned from the camera, SpotTurn being the usual at this place: another stance turns it
+	 *  there softly, as it takes that up. */
+	double FindStandTurn(double SpotTurn) const;
 	/** What the one standing wears; null while nobody stands. */
 	const FAcComposedLook* GetShownLook() const { return ShownLook.GetPtrOrNull(); }
-	/** Once a frame, with the feet's place and facing and the camera the figure looks toward; bMayMove lets it do more
+	/** Once a frame, with the feet's place and facing, the camera the figure looks toward and SpotTurn; bMayMove lets it do more
 	 *  than stand, bTakeNow has the next look stand as soon as it is dressed. */
-	void Update(UWorld& World, UAcBridgeSubsystem& Subsystem, const FTransform& Place, const FVector& Eye, bool bMayMove,
-		bool bTakeNow);
+	void Update(UWorld& World, UAcBridgeSubsystem& Subsystem, const FTransform& Place, const FVector& Eye, double SpotTurn,
+		bool bMayMove, bool bTakeNow);
 	/** The figure was just chosen: it nods once it stands. */
 	void Greet() { Gestures.Greet(); }
 	void TryGesture(uint32 Command) { Gestures.Try(Command); }
@@ -131,10 +138,15 @@ private:
 		FAcCharacterSceneBody& Body);
 	/** Shown is whole: it comes into view. */
 	void Reveal(UAcBridgeSubsystem& Subsystem);
-	/** Puts the look on the body standing, once Next has shown that all of it is loaded; false: it needs another body. */
+	/** Has every body dressed again once the world's answer for a character's body has changed (its setting, its content). */
+	void RefreshBodies(UAcBridgeSubsystem& Subsystem);
+	/** Puts the look on the body standing, what it holds from Next, which has shown that all of it is loaded; false: it
+	 *  needs another body. */
 	bool RedressShown(UAcBridgeSubsystem& Subsystem);
 	/** To stands as From does: as far through the idle, the head turned as far. */
 	static void TakePose(const FAcCharacterSceneBody& From, FAcCharacterSceneBody& To);
+	/** Hangs what a body holds on its rig. */
+	static void Attach(const FAcComposedHeldItem& Item, AActor& Held, const FAcCharacterSceneBody& Body);
 	void AttachEffects(UAcBridgeSubsystem& Subsystem, FAcCharacterSceneBody& Body, uint32 SetupId);
 	void LookTowards(FAcCharacterSceneBody& Body, const FVector& Eye, float DeltaSeconds) const;
 	void GroundShadows(FAcCharacterSceneBody& Body);
@@ -170,12 +182,21 @@ private:
 	TOptional<FAcComposedLook> ShownLook;
 	FAcCharacterSceneGestures Gestures;
 	float YawDegrees = 0.0f;
+	/** What is left of the turn from the last stance to this one, in degrees. */
+	float TurnLeft = 0.0f;
+	float TurnLeftRate = 0.0f;
+	/** The body standing has just taken another stance. */
+	bool bStanceTaken = false;
 	bool bChanging = false;
 	/** Next is all there, out of sight. */
 	bool bNextWhole = false;
 	bool bTurnBack = false;
 	/** Shown lost its mesh and is being dressed anew. */
 	bool bRestoring = false;
+	/** UAcCharacterPresentationDomain::GetPreviewBodyRevision the bodies were dressed at. */
+	uint32 BodyRevision = 0u;
+	/** The body standing still waits for its other mesh. */
+	bool bShownStale = false;
 	/** The shown body has not drawn a frame yet. */
 	bool bNewBody = false;
 };

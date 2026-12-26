@@ -5,6 +5,7 @@
 #include "AcNativePlayerState.h"
 #include "AcOriginalViewUiAppearance.h"
 #include "AcPlayerOptionCatalog.h"
+#include "AcServerFeatures.h"
 #include "AcSettingsDomain.h"
 #include "AcSettingsModel.h"
 #include "Engine/GameInstance.h"
@@ -112,6 +113,12 @@ TArray<uint32> AcOptionsCharacter::GetCheckBoxOptions()
 
 void FAcRetailOptionsCharacter::Tick(UAcBridgeSubsystem& Subsystem)
 {
+	if (const uint64 Hidden = AcServerFeatures::GetUnsupportedPlayerOptions(&Subsystem); Hidden != HiddenOptions)
+	{
+		HiddenOptions = Hidden;
+		Rows->Reset();
+		bRowsBuilt = false;
+	}
 	UWorld* World = Subsystem.GetWorld();
 	UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
 	UMattekarSettingsSubsystem* Settings = GameInstance ? GameInstance->GetSubsystem<UMattekarSettingsSubsystem>() : nullptr;
@@ -221,6 +228,10 @@ void FAcRetailOptionsCharacter::BuildRows(const IAcOriginalViewRetailWindow& Win
 {
 	for (const FCharacterOptionRow& Entry : CharacterOptionRows)
 	{
+		if (Entry.Option < 64u && (HiddenOptions & (uint64{1} << Entry.Option)) != 0u)
+		{
+			continue;
+		}
 		if (Entry.Option == Separator)
 		{
 			Rows->AddSeparator();

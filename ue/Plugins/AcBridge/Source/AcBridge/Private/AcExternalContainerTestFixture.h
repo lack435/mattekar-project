@@ -127,9 +127,10 @@ namespace AcExternalContainerWidgetTests
 		bool bComplete = true;
 		int64 ItemCapacity = 120;
 		int64 ContainerCapacity = 0;
+		int32 SessionGeneration = Session;
 	};
 
-	/** The open container (session 7) at Generation, as the bridge publishes it. */
+	/** The open container at Generation, as the bridge publishes it. */
 	inline void PublishContainer(UAcUiInventoryModel& Model, int64 Generation, TArray<FAcUiInventoryItem> Items,
 		const FContainerShape& Shape = FContainerShape())
 	{
@@ -140,7 +141,7 @@ namespace AcExternalContainerWidgetTests
 		Container.bHouseHook = Shape.bHouseHook;
 		Container.Generation = Generation;
 		Container.RootIid = RootIid;
-		Container.SessionGeneration = Session;
+		Container.SessionGeneration = Shape.SessionGeneration;
 		Container.ItemCapacity = Shape.ItemCapacity;
 		Container.ContainerCapacity = Shape.ContainerCapacity;
 		Container.Name = Shape.bHouseHook ? TEXT("Wall Hook") : TEXT("Chest");

@@ -978,7 +978,7 @@ bool UAcLobbyScreen::MoveSelection(int32 Direction)
 		RefreshPlay();
 		if (PlayRows.IsValidIndex(RowIndex))
 		{
-			PlayList->ScrollWidgetIntoView(PlayRows[RowIndex], false);
+			AcCharacterScreenStyle::ScrollIntoView(*PlayList, *PlayRows[RowIndex], false);
 		}
 		return true;
 	}
@@ -994,7 +994,7 @@ bool UAcLobbyScreen::MoveSelection(int32 Direction)
 		RefreshBrowse();
 		if (BrowseRows.IsValidIndex(RowIndex))
 		{
-			BrowseList->ScrollWidgetIntoView(BrowseRows[RowIndex], false);
+			AcCharacterScreenStyle::ScrollIntoView(*BrowseList, *BrowseRows[RowIndex], false);
 		}
 		return true;
 	}
@@ -1374,7 +1374,7 @@ void UAcLobbyScreen::HandleBrowseSearchChanged(const FText& Text)
 		const int32 RowIndex = BrowseView.IndexOfByKey(BrowseIndex);
 		if (BrowseRows.IsValidIndex(RowIndex))
 		{
-			BrowseList->ScrollWidgetIntoView(BrowseRows[RowIndex], false);
+			AcCharacterScreenStyle::ScrollIntoView(*BrowseList, *BrowseRows[RowIndex], false);
 		}
 		else
 		{

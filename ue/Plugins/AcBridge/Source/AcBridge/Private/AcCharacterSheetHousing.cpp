@@ -9,6 +9,7 @@
 #include "AcUiCellLocation.h"
 
 #include "AcHousingDomain.h"
+#include "AcServerFeatures.h"
 #include "AcUiNumberFormat.h"
 #include "Kit/AcUiButton.h"
 #include "Kit/AcUiConfirmation.h"
@@ -64,6 +65,12 @@ static UHorizontalBox* MakePropertyActionRow(UWidgetTree& Tree, std::initializer
 		}
 	}
 	return Row;
+}
+
+/** Hides the button when the server does not support booting; its row's others take the room. */
+static void ShowBootButton(UAcUiButton& Button, bool bOffered)
+{
+	Button.SetVisibility(bOffered ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 }
 
 FString AcCharacterSheetPrivate::PropertyLocation(int32 HouseType, uint32 CellId, const FVector& OriginMeters)
@@ -386,6 +393,10 @@ void UAcCharacterSheetWidget::BuildPropertyGuests()
 		this, &UAcCharacterSheetWidget::HandleBootAllClicked);
 	Content->AddChildToVerticalBox(MakePropertyActionRow(*WidgetTree,
 		{GuestAddButton.Get(), NamedBootButton.Get(), BootAllButton.Get()}));
+	const bool bBooting = AcServerFeatures::IsSupportedIn(*this, AcCore::EServerFeature::HouseBooting);
+	ShowBootButton(*GuestBootButton, bBooting);
+	ShowBootButton(*NamedBootButton, bBooting);
+	ShowBootButton(*BootAllButton, bBooting);
 	ApplyGuestSelection();
 }
 

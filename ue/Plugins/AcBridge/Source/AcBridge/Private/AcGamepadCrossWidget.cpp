@@ -27,7 +27,7 @@ static constexpr float CrossHalvesGap = 40.0f;
 /** Room round the tiles for the half of a button's picture outside them. */
 static constexpr float CrossPictureRoom = 12.0f;
 static constexpr float CrossPictureHeight = 22.0f;
-/** Between the held triggers, the tab and its shoulder buttons, and the way to more spells. */
+/** Between the held triggers, the words, and the way to more. */
 static constexpr float CrossHeadingGap = 14.0f;
 static constexpr float CrossHeadingHeight = 18.0f;
 /** Holds the frame still while the words under the slots change. */
@@ -103,9 +103,7 @@ TSharedRef<SWidget> UAcGamepadCrossWidget::RebuildWidget()
 	AddRow(TEXT("GamepadCrossHeading"));
 	LeftTrigger = AddPrompt(TEXT("GamepadCrossLeftTrigger"));
 	RightTrigger = AddPrompt(TEXT("GamepadCrossRightTrigger"));
-	PreviousTab = AddPrompt(TEXT("GamepadCrossPreviousTab"), CrossHeadingGap);
-	Title = AddWords(TEXT("GamepadCrossTitle"), FText::GetEmpty());
-	NextTab = AddPrompt(TEXT("GamepadCrossNextTab"));
+	AddWords(TEXT("GamepadCrossTitle"), NSLOCTEXT("MattekarGamepadCross", "ItemShortcuts", "Item Shortcuts"));
 	MoreTrigger = AddPrompt(TEXT("GamepadCrossMoreTrigger"), CrossHeadingGap);
 	More = AddWords(TEXT("GamepadCrossMore"), NSLOCTEXT("MattekarGamepadCross", "More", "More"));
 
@@ -176,22 +174,16 @@ static void SetPrompt(UAcUiButtonPrompt* Prompt, bool bShown, const FKey& Key)
 
 void UAcGamepadCrossWidget::ShowHeading(const FAcGamepadCrossHeading& Heading)
 {
-	if (!Title)
+	if (!More)
 	{
 		return;
 	}
 	const bool bLeft = Heading.Set != EAcGamepadCrossSet::Right;
 	const bool bRight = Heading.Set != EAcGamepadCrossSet::Left;
-	const bool bSpells = Heading.SpellTab != INDEX_NONE;
 	SetPrompt(LeftTrigger, bLeft, Heading.LeftTrigger);
 	SetPrompt(RightTrigger, bRight, Heading.RightTrigger);
-	SetPrompt(PreviousTab, bSpells, FAcGamepadCrosses::ButtonKey(FAcGamepadCrosses::PreviousTab));
-	SetPrompt(NextTab, bSpells, FAcGamepadCrosses::ButtonKey(FAcGamepadCrosses::NextTab));
-	SetPrompt(MoreTrigger, Heading.bMoreSpells, Heading.LeftTrigger);
-	More->SetVisibility(Heading.bMoreSpells ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-	Title->SetText(bSpells
-		? FText::Format(NSLOCTEXT("MattekarGamepadCross", "SpellTab", "Spell Tab {0}"), FText::AsNumber(Heading.SpellTab + 1))
-		: NSLOCTEXT("MattekarGamepadCross", "ItemShortcuts", "Item Shortcuts"));
+	SetPrompt(MoreTrigger, Heading.bMore, bRight ? Heading.LeftTrigger : Heading.RightTrigger);
+	More->SetVisibility(Heading.bMore ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 }
 
 void UAcGamepadCrossWidget::ShowAsk(const FAcGamepadCrossAsk* Ask, const FKey& HoldKey)
@@ -211,8 +203,8 @@ void UAcGamepadCrossWidget::ShowAsk(const FAcGamepadCrossAsk* Ask, const FKey& H
 	{
 		AskTitle->SetText(Ask->Title);
 		AskNote->SetText(!Ask->Note.IsEmpty() ? Ask->Note
-			: bWaits ? NSLOCTEXT("MattekarGamepadCross", "HoldAndPress", "Hold, then press the button that will cast it")
-			: NSLOCTEXT("MattekarGamepadCross", "PressNow", "Press the button that will cast it"));
+			: bWaits ? NSLOCTEXT("MattekarGamepadCross", "HoldAndPressItem", "Hold, then press the button that will use it")
+			: NSLOCTEXT("MattekarGamepadCross", "PressNowItem", "Press the button that will use it"));
 	}
 }
 
@@ -229,29 +221,6 @@ void UAcGamepadCrossWidget::ShowSlot(int32 Button, bool bExists, const UAcUiItem
 	else if (!Tiles[Button]->IsEmpty())
 	{
 		Tiles[Button]->ClearArt();
-	}
-	MarkSlot(Button, bExists, bLit);
-}
-
-void UAcGamepadCrossWidget::SetSlotArt(int32 Button, const FAcUiItemArt* Art)
-{
-	if (!Tiles.IsValidIndex(Button))
-	{
-		return;
-	}
-	// Whatever a bar's tile left here goes: its count, cooldown and fade.
-	Tiles[Button]->ShowItemOf(*NewObject<UAcUiItemSlot>(this));
-	if (Art)
-	{
-		Tiles[Button]->SetArt(*Art);
-	}
-}
-
-void UAcGamepadCrossWidget::MarkSlot(int32 Button, bool bExists, bool bLit)
-{
-	if (!Tiles.IsValidIndex(Button))
-	{
-		return;
 	}
 	UAcUiItemSlot& Tile = *Tiles[Button];
 	SetShown(Tile, bExists);

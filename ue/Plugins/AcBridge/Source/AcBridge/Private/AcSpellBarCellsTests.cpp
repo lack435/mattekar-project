@@ -153,27 +153,4 @@ bool FAcSpellBarCellsStepTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcSpellBarCellsPutTest, "Mattekar.UI.ActionBar.SpellCells.Put",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FAcSpellBarCellsPutTest::RunTest(const FString&)
-{
-	const auto Check = [this](const TCHAR* What, const TArray<int32>& Cells, int32 SpellId, int32 Cell, bool bGaps, const TCHAR* Expected)
-	{
-		AcSpellBarCells::FPut Put;
-		const bool bPut = AcSpellBarCells::Put(Cells, SpellId, Cell, bGaps, Put);
-		TestEqual(What, bPut ? FString::Printf(TEXT("%s, for %d"), *AcSpellBarCellsTests::Show(Put.Edit.Cells), Put.ReplacedId)
-			: FString(TEXT("no")), FString(Expected));
-	};
-	Check(TEXT("a new spell takes a used key, the rest stay"), {10, 20, 30}, 50, 1, false, TEXT("10 50 30, for 20"));
-	Check(TEXT("one of the tab trades places"), {10, 20, 30}, 30, 0, false, TEXT("30 20 10, for 10"));
-	Check(TEXT("on its own key nothing changes"), {10, 20, 30}, 20, 1, false, TEXT("no"));
-	Check(TEXT("the next free key"), {10, 20}, 50, 2, false, TEXT("10 20 50, for 0"));
-	Check(TEXT("not past it, as the dense bar has no gaps"), {10, 20}, 50, 3, false, TEXT("no"));
-	Check(TEXT("nor one of the tab onto it"), {10, 20}, 10, 2, false, TEXT("no"));
-	Check(TEXT("a split bar has them"), {10, 20}, 50, 4, true, TEXT("10 20 _ _ 50, for 0"));
-	Check(TEXT("and its gaps stay on a trade"), {10, 0, 20}, 20, 0, true, TEXT("20 _ 10, for 10"));
-	return true;
-}
-
 #endif

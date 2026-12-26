@@ -161,7 +161,7 @@ bool FAcNativeSquelchTest::RunTest(const FString& Parameters)
 	const uint32 IdleStatus = Snapshot.StatusGeneration;
 	TestTrue(TEXT("server-backed mutation queues through ordinary chat"),
 		Worker->RequestChatCommand(TEXT("/squelch -reply")) == EAcNativeGameplayResult::Queued &&
-		Worker->RequestChatCommand(TEXT("/filter -Tell")) == EAcNativeGameplayResult::Unavailable);
+		Worker->RequestChatCommand(TEXT("/filter -Tell")) == EAcNativeGameplayResult::Busy);
 	TestTrue(TEXT("a request's status is a new line"), Worker->CopySocial(Revision, Snapshot) &&
 		Snapshot.bSquelchPending && Snapshot.StatusGeneration != IdleStatus);
 	const uint32 PendingStatus = Snapshot.StatusGeneration;

@@ -145,6 +145,13 @@ static void CheckHandshake()
 		Attempt = Refused.Advance(*Attempt.Deadline);
 	}
 	assert(Attempt.State == ETransportState::TimedOut && Attempt.Datagrams.empty() && !Attempt.Deadline);
+
+	// A classic GDL server gets longer before the request is sent again.
+	FTransportConnection Patient;
+	assert(Patient.BeginLogin(Server, AuthFixture(), 0.5, 15).Deadline == 15);
+	assert(Patient.Advance(14.9).Datagrams.empty());
+	assert(Patient.Advance(15).Datagrams.size() == 1);
+	assert(Patient.Advance(30).State == ETransportState::TimedOut);
 }
 
 static void CheckAccountPasswordLogon()
@@ -342,7 +349,7 @@ static void CheckSendReliability()
 	const auto Request = PeerPacket(1, std::nullopt,
 		{{ETransportOption::NegativeAck, {2, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0}}});
 	// Sequence 2 is flushed, so it is owed an EmptyAcks. That control repeats sequence 3, just retransmitted,
-	// so it waits out the guard and then rides in the next keyed packet.
+	// so it waits out the guard. It never rides in a keyed packet: Classic Dereth 1.17 would end the session.
 	const auto Retransmit = ReceiveWire(Connection, Request, 0.7);
 	assert(Retransmit.bAccepted && Retransmit.Datagrams.size() == 1);
 	const auto Again = ReadDatagram(Retransmit, 0, SecondKey);
@@ -350,9 +357,13 @@ static void CheckSendReliability()
 		Again.Header.Interval != Second.Header.Interval && Again.Fragments[0].Bytes == Second.Fragments[0].Bytes);
 	assert(Retransmit.Deadline && *Retransmit.Deadline > 0.99 && *Retransmit.Deadline < 1.01);
 	const auto Next = ReadDatagram(Connection.SendMessage({9, {0x11}}, 0.8), 0, ClientKeys.Next());
-	const FTransportOption* Unavailable = FindOption(Next, ETransportOption::EmptyAcks);
-	assert(Next.Header.Sequence == 4 && Next.Fragments[0].BlobId == 0x0300000100000002ull && Unavailable &&
-		Unavailable->Bytes == (std::vector<uint8_t>{1, 0, 0, 0, 2, 0, 0, 0}));
+	assert(Next.Header.Sequence == 4 && Next.Fragments[0].BlobId == 0x0300000100000002ull &&
+		!FindOption(Next, ETransportOption::EmptyAcks));
+	const auto Released = Connection.Advance(1.11);
+	const auto Unavailable = ReadDatagram(Released, 0, std::nullopt);
+	assert(Released.Datagrams.size() == 1 && Unavailable.Options.size() == 1 && Unavailable.Fragments.empty() &&
+		Unavailable.Options[0].Type == ETransportOption::EmptyAcks &&
+		Unavailable.Options[0].Bytes == (std::vector<uint8_t>{1, 0, 0, 0, 2, 0, 0, 0}));
 	assert(Connection.Advance(1.2).Datagrams.empty());
 
 	// Asked again once 0.3 s have passed since the newest keyed packet, the EmptyAcks goes alone at once.
@@ -499,15 +510,7 @@ static void AppendU32(std::vector<uint8_t>& Bytes, uint32_t Value)
 	}
 }
 
-static uint32_t ReadSequenceCount(const FTransportOption& Option)
-{
-	FByteReader Reader(Option.Bytes.data(), Option.Bytes.size());
-	uint32_t Count = 0;
-	assert(Reader.ReadU32(Count) && Option.Bytes.size() == sizeof(uint32_t) * (Count + 1));
-	return Count;
-}
-
-// A full EmptyAcks list does not fit beside the probe: the probe carries what fits and the rest waits.
+// A keyed probe that is due first carries none of a full EmptyAcks list: the whole list follows alone.
 static void CheckLongEmptyAcksList()
 {
 	FTransportConnection Connection;
@@ -524,20 +527,12 @@ static void CheckLongEmptyAcksList()
 	}
 	const auto Owed = ReceiveWire(Connection, PeerPacket(1, std::nullopt, {{ETransportOption::NegativeAck, Request}}), 2.4);
 	assert(Owed.bAccepted && Owed.Datagrams.empty());
-	// The probe's 12 bytes leave room for a list of 112 under the 0x1D0 body limit.
 	const auto Probe = ReadDatagram(Connection.Advance(2.6), 0, ClientKeys.Next());
-	const FTransportOption* Carried = FindOption(Probe, ETransportOption::EmptyAcks);
-	assert(Carried && ReadSequenceCount(*Carried) == 112);
+	assert(!FindOption(Probe, ETransportOption::EmptyAcks));
 	const auto Rest = Connection.Advance(2.9);
 	const auto Alone = ReadDatagram(Rest, 0, std::nullopt);
-	std::vector<uint8_t> Remaining;
-	AppendU32(Remaining, Listed - 112);
-	for (uint32_t Sequence = 1000 + 112; Sequence < 1000 + Listed; ++Sequence)
-	{
-		AppendU32(Remaining, Sequence);
-	}
-	assert(Rest.Datagrams.size() == 1 && Alone.Options[0].Type == ETransportOption::EmptyAcks &&
-		Alone.Options[0].Bytes == Remaining);
+	assert(Rest.Datagrams.size() == 1 && Alone.Options.size() == 1 &&
+		Alone.Options[0].Type == ETransportOption::EmptyAcks && Alone.Options[0].Bytes == Request);
 }
 
 static void CheckShutdown()

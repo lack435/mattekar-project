@@ -16,6 +16,7 @@
 #include "AcRetailKeymap.h"
 #include "AcRetailUiDomain.h"
 #include "AcRetailWindowSurface.h"
+#include "AcServerFeatures.h"
 #include "Blueprint/UserWidget.h"
 #include "Engine/World.h"
 #include "HAL/PlatformApplicationMisc.h"
@@ -188,6 +189,7 @@ void UAcRetailJournalDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		Window->RegisterTabButton(JournalLayout::ContractsTab);
 		Window->RegisterTabButton(JournalLayout::JournalTab);
 		Window->RegisterTabButton(JournalLayout::PageListTab);
+		HideUnsupportedTab();
 		ShowPage();
 	}
 	UWorld* World = Subsystem->GetWorld();
@@ -604,8 +606,31 @@ void UAcRetailJournalDomain::RefreshPageList()
 	Window->SetTextCaret(JournalLayout::SearchBox, bCaretOn ? TOptional<int32>(Caret) : TOptional<int32>());
 }
 
+void UAcRetailJournalDomain::HideUnsupportedTab()
+{
+	if (AcServerFeatures::IsSupported(Subsystem, AcCore::EServerFeature::Contracts))
+	{
+		return;
+	}
+	// Contracts is the first tab: the two after it each move up one place.
+	FIntRect ContractsBox(0, 0, 0, 0);
+	FIntRect JournalBox(0, 0, 0, 0);
+	if (Window->FindElementRect(JournalLayout::ContractsTab, ContractsBox) &&
+		Window->FindElementRect(JournalLayout::JournalTab, JournalBox))
+	{
+		Window->MoveElementTo(JournalLayout::JournalTab, ContractsBox.Min);
+		Window->MoveElementTo(JournalLayout::PageListTab, JournalBox.Min);
+	}
+	Window->SetVisible(JournalLayout::ContractsTab, false);
+	SwitchTab(ETab::Journal);
+}
+
 void UAcRetailJournalDomain::SwitchTab(ETab InTab)
 {
+	if (InTab == ETab::Contracts && !AcServerFeatures::IsSupported(Subsystem, AcCore::EServerFeature::Contracts))
+	{
+		InTab = ETab::Journal;
+	}
 	if (InTab == Tab)
 	{
 		return;

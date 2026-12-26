@@ -243,15 +243,24 @@ static void VerifyGamepadTargets()
 		return AcCore::FindStanceTarget(Scene.World, Target, Context);
 	};
 	using AcCore::ETargetStep;
-	assert(Step(ETargetStep::Nearest, 0) == Townsfolk);
-	assert(Step(ETargetStep::Nearest, OtherPlayer) == Townsfolk);
+	assert(Step(ETargetStep::Nearest, 0) == Corpse);
+	assert(Step(ETargetStep::Nearest, OtherPlayer) == Corpse);
 	assert(Step(ETargetStep::Next, 0) == OtherPlayer); // unlike retail's keys, a first press takes the nearest
 	assert(Step(ETargetStep::Next, FarMonster) == OtherPlayer);
-	assert(Step(ETargetStep::Next, OtherPlayer) == Townsfolk);
+	assert(Step(ETargetStep::Next, OtherPlayer) == Corpse);
+	assert(Step(ETargetStep::Next, Corpse) == Townsfolk);
 	assert(Step(ETargetStep::Next, Townsfolk) == Vendor);
 	assert(Step(ETargetStep::Next, Vendor) == Lifestone);
 	assert(Step(ETargetStep::Next, Lifestone) == OtherPlayer);
 	assert(Step(ETargetStep::Previous, OtherPlayer) == Lifestone);
+	// Opened, the corpse comes after everything else, and can still be reached.
+	Context.IsCorpseOpened = [=](uint32_t Id) { return Id == Corpse; };
+	assert(Step(ETargetStep::Nearest, 0) == Townsfolk);
+	assert(Step(ETargetStep::Next, OtherPlayer) == Townsfolk);
+	assert(Step(ETargetStep::Next, Lifestone) == Corpse);
+	assert(Step(ETargetStep::Next, Corpse) == OtherPlayer);
+	assert(Step(ETargetStep::Previous, OtherPlayer) == Corpse);
+	Context.IsCorpseOpened = {};
 
 	// An item waiting for its target: only what it takes, whatever its kind.
 	std::vector<uint32_t> Fits{Corpse, Item, Townsfolk};
@@ -283,6 +292,24 @@ static void VerifyGamepadTargets()
 		assert(Step(ETargetStep::Next, NearMonster) == FarMonster);
 		assert(Step(ETargetStep::Next, FarMonster) == NearMonster);
 	}
+	// A helpful spell in the magic stance, which the loop ended in: the players near to far, then the monsters.
+	const auto Help = [&](ETargetStep Target, uint32_t Selection)
+	{
+		Context.Selection = Selection;
+		return AcCore::FindStanceTarget(Scene.World, Target, Context, /*bHelpsOthers=*/true);
+	};
+	assert(Help(ETargetStep::Nearest, NearMonster) == OtherPlayer);
+	assert(Help(ETargetStep::Next, 0) == OtherPlayer);
+	assert(Help(ETargetStep::Next, Player) == OtherPlayer);
+	assert(Help(ETargetStep::Next, OtherPlayer) == NearMonster);
+	assert(Help(ETargetStep::Next, NearMonster) == FarMonster);
+	assert(Help(ETargetStep::Next, FarMonster) == OtherPlayer);
+	assert(Help(ETargetStep::Previous, OtherPlayer) == FarMonster);
+	assert(Help(ETargetStep::Previous, NearMonster) == OtherPlayer);
+	assert(Step(ETargetStep::Next, OtherPlayer) == NearMonster); // a harmful one leaves the player at once
+	SetCombatMode(2, 9);
+	assert(Help(ETargetStep::Next, 0) == NearMonster); // no spell is cast in another stance
+	SetCombatMode(8, 10);
 	Context.Reach = 5.0f; // locked on: the far monster is out of reach
 	assert(Step(ETargetStep::Next, NearMonster) != FarMonster);
 	assert(Step(ETargetStep::Previous, FarMonster) == NearMonster);
@@ -299,23 +326,108 @@ static void VerifyGamepadTargets()
 	Context.Player.Rotation = {Half, 0.0f, 0.0f, -Half};
 	assert(Use(0) == Corpse);
 	assert(Use(Corpse) == Corpse);
+	Context.IsBehindWall = [=](uint32_t Id) { return Id == Corpse; };
+	assert(Use(0) == Item);
+	Context.IsBehindWall = {};
 	assert(!Use(NearMonster)); // still in the magic stance: a fight is not broken off
-	SetCombatMode(1, 9);
+	SetCombatMode(1, 11);
 	assert(Use(NearMonster) == Corpse);
 	assert(Use(OtherPlayer) == Corpse);
 	assert(Use(Townsfolk) == Townsfolk); // a usable selection near by is what the player means
 	assert(Use(Vendor) == Corpse);       // one far off yields to what is in front
 	Context.IsCorpseOpened = [=](uint32_t Id) { return Id == Corpse; };
 	assert(Use(0) == Item);
-	assert(Use(Corpse) == Corpse); // selected, an opened corpse opens again
-	// Facing away: nothing in front, so the far selection, else the nearest usable thing.
+	assert(Use(Corpse) == Corpse); // chosen, an opened corpse opens again
+	Context.bSelectionFromUse = true; // left selected by the use button, it does not hold the next press
+	assert(Use(Corpse) == Item);
+	assert(Use(Townsfolk) == Item);
+	// A walk to it broken off with a nudge of the stick goes on; one the player walked away from does not.
+	Context.BrokenOffAt = Context.Player;
+	Context.BrokenOffAt->Origin.X += 1.5f;
+	assert(Use(Corpse) == Corpse);
+	Context.BrokenOffAt->Origin.X += 3.0f;
+	assert(Use(Corpse) == Item);
+	Context.BrokenOffAt.reset();
+	Context.bSelectionFromUse = false;
+	// Facing away: a corpse to open behind the player, else the far selection, else the nearest usable thing.
 	Context.Player.Rotation = {Half, 0.0f, 0.0f, Half};
+	Context.IsCorpseOpened = {};
+	assert(Use(Vendor) == Corpse);
+	Context.IsCorpseOpened = [=](uint32_t Id) { return Id == Corpse; };
 	assert(Use(Vendor) == Vendor);
 	assert(Use(0) == Item);
 	CanUse = [=](uint32_t Id) { return Id == Vendor; };
 	assert(Use(Vendor) == Vendor);
 	assert(!Use(Townsfolk));
 	assert(!Use(0));
+
+	// A pile: from a corpse done with, a step goes to the nearest still to be opened, and one behind the player comes
+	// before one done with in front.
+	constexpr uint32_t SecondCorpse = 0x80000008u;
+	constexpr uint32_t ThirdCorpse = 0x80000009u;
+	constexpr uint32_t DistantCorpse = 0x8000000Au;
+	Scene.Place(SecondCorpse, 4.0f, 0x200, 0x2001u, 0);
+	Scene.Place(ThirdCorpse, 4.5f, 0x200, 0x2001u, 0);
+	Scene.Place(DistantCorpse, 30.0f, 0x200, 0x2001u, 0);
+	CanUse = [&](uint32_t Id) { return Id == Corpse || Id == SecondCorpse || Id == ThirdCorpse; };
+	std::vector<uint32_t> Opened{Corpse};
+	Context.IsCorpseOpened = [&Opened](uint32_t Id) { return std::find(Opened.begin(), Opened.end(), Id) != Opened.end(); };
+	Context.bSelectionFromUse = true;
+	assert(Step(ETargetStep::Next, Corpse) == SecondCorpse);
+	assert(Use(Corpse) == SecondCorpse);
+	Opened.push_back(SecondCorpse);
+	assert(Use(SecondCorpse) == ThirdCorpse);
+	Opened.push_back(ThirdCorpse);
+	constexpr uint32_t OuterCorpse = 0x8000000Bu;
+	Scene.Place(OuterCorpse, 7.5f, 0x200, 0x2001u, 0);
+	CanUse = [&](uint32_t Id) { return Id == Corpse || Id == SecondCorpse || Id == ThirdCorpse || Id == OuterCorpse; };
+	assert(Use(ThirdCorpse) == OuterCorpse);
+	Opened.push_back(OuterCorpse);
+	constexpr uint32_t FarCorpse = 0x8000000Cu;
+	Scene.Place(FarCorpse, 14.0f, 0x200, 0x2001u, 0);
+	CanUse = [&](uint32_t Id) { return Id == Corpse || Id == FarCorpse; };
+	assert(Use(ThirdCorpse) == FarCorpse); // rather than open one again, it goes there
+	Context.IsBehindWall = [=](uint32_t Id) { return Id == FarCorpse; };
+	assert(Use(ThirdCorpse) == Corpse);
+	Context.IsBehindWall = {};
+	CanUse = [=](uint32_t Id) { return Id == FarCorpse; };
+	assert(!Use(ThirdCorpse));
+	// Chosen, one done with opens again from as far as LB and RB reach. LB goes to the one just closed first.
+	CanUse = [](uint32_t) { return true; };
+	Context.bSelectionFromUse = false;
+	assert(Use(FarCorpse) == FarCorpse);
+	Opened.push_back(FarCorpse);
+	assert(Use(FarCorpse) == FarCorpse);
+	Context.JustClosedCorpse = FarCorpse;
+	assert(Step(ETargetStep::Previous, Corpse) == FarCorpse);
+	assert(Step(ETargetStep::Next, Corpse) != FarCorpse);
+	Context.JustClosedCorpse = DistantCorpse;
+	assert(Step(ETargetStep::Previous, Corpse) != DistantCorpse); // out of reach
+	Context.JustClosedCorpse = 0;
+	Context.bSelectionFromUse = true;
+	CanUse = [&](uint32_t Id) { return Id == Corpse || Id == SecondCorpse; };
+	Scene.Place(FarCorpse, 300.0f, 0x200, 0x2001u, 0);
+	// All done with: the nearest opens again.
+	Context.Player.Rotation = {Half, 0.0f, 0.0f, -Half};
+	assert(Use(ThirdCorpse) == Corpse);
+	assert(Step(ETargetStep::Next, Corpse) == SecondCorpse);
+	// In a fight the corpses wait for the last monster, and a lock never goes to them.
+	Opened.clear();
+	SetCombatMode(2, 12);
+	assert(Step(ETargetStep::Next, FarMonster) == NearMonster);
+	Context.JustClosedCorpse = SecondCorpse;
+	assert(Step(ETargetStep::Previous, NearMonster) == FarMonster); // nor does LB, back into the one just closed
+	Scene.Pickup(NearMonster);
+	Scene.Pickup(FarMonster);
+	assert(Step(ETargetStep::Previous, 0) == SecondCorpse);
+	SetCombatMode(8, 13);
+	assert(Help(ETargetStep::Previous, 0) == OtherPlayer); // a helpful spell's targets come before that corpse too
+	SetCombatMode(2, 14);
+	Context.JustClosedCorpse = 0;
+	assert(Step(ETargetStep::Next, 0) == Corpse);
+	assert(Step(ETargetStep::Next, OuterCorpse) == Corpse); // the one 30 m off is left out
+	Context.Reach = 5.0f;
+	assert(!Step(ETargetStep::Next, 0));
 }
 
 int main()

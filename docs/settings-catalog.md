@@ -81,11 +81,12 @@ legacy-section migration, or repairs; an untouched profile retains its exact byt
 | `controls.look_vertical` | Vertical Look Sensitivity | Mattekar, `MattekarUser.ini` | Machine | 1.0; 0.10-3.00 | Preview; live multiplier |
 | `controls.invert_vertical` | Invert Vertical Look | Mattekar, `MattekarUser.ini` | Machine | Off; boolean | Preview; live multiplier sign |
 | `controls.default_camera_distance` | Default Camera Distance | Mattekar, `MattekarUser.ini` (`DefaultCameraDistance`) | Machine | 6.0 m; 1.2-12 m (the zoom's range) in 0.2 m steps (#8415). A profile written before the key existed reads 6 m. "Use Current Distance" takes the Remastered camera's distance now (off out of world, in first person or map mode, and in Original View) | Apply; `camera.view_default` returns the Remastered follow camera to it, and a camera still at its old default moves to it (so a new session starts there); a distance the player zoomed to stays. Original View's retail camera keeps retail's default |
-| `controls.gamepad_look` | Gamepad Look Sensitivity | Mattekar, `MattekarUser.ini` (`GamepadLookSensitivity`) | Machine | 1.0; 0.10-3.00. On Settings > Gamepad, as the next three are, which is there only while `ac.Gamepad` is on (#9506); kept either way | Preview; live multiplier |
-| `controls.gamepad_invert_vertical` | Invert Gamepad Vertical Look | Mattekar, `MattekarUser.ini` (`bGamepadInvertVerticalLook`) | Machine | Off; boolean | Preview; live sign |
+| `controls.gamepad_look` | Gamepad Look Sensitivity | Mattekar, `MattekarUser.ini` (`GamepadLookSensitivity`) | Machine | 1.0; 0.10-3.00. On Settings > Gamepad, as the other `controls.gamepad_*` rows are, which is there only while `ac.Gamepad` is on (#9506); kept either way | Preview; live multiplier |
+| `controls.gamepad_invert_vertical` | Invert Gamepad Vertical Look | Mattekar, `MattekarUser.ini` (`bGamepadInvertVerticalLook`) | Machine | Off, right stick up looks up; boolean | Preview; live sign |
 | `controls.gamepad_dead_zone` | Gamepad Stick Dead Zone | Mattekar, `MattekarUser.ini` (`GamepadStickDeadZone`) | Machine | 0.24 (XInput's own for the left stick); 0.05-0.50, both sticks | Preview; live |
 | `controls.gamepad_vibration` | Gamepad Vibration Strength | Mattekar, `MattekarUser.ini` (`GamepadVibrationStrength`) | Machine | 0.6; 0-1, 0 is off | Preview; live multiplier |
 | `controls.gamepad_lock_on` | Lock On in Combat | Mattekar, `MattekarUser.ini` (`bGamepadLockOnInCombat`) | Machine | Off; boolean | Preview; live |
+| `controls.gamepad_light_push_walks` | Light Push Walks | Mattekar, `MattekarUser.ini` (`bGamepadLightPushWalks`) | Machine | Off, the stick only runs; boolean | Preview; live |
 | `controls.bindings` | Action Bindings | Mattekar account section in `MattekarUser.ini` | Account | Action defaults below; valid non-reserved keys, no conflicts | Apply; input-quiescence sequence then atomic mapping rebuild |
 | `interface.ui_scale` | UI Scale | Mattekar, `MattekarUser.ini` | Machine | 1.0; 0.75-1.50 | Preview; reconstruct native layout |
 | `interface.hud_layout_locked` | (none; retired) | Mattekar, `MattekarUser.ini` (`bHudLayoutLocked`) | Machine | Kept and saved so a profile round-trips; ignored since ADR 0046 P5-1 (#2304, the user's Q3(a)) | None: the HUD unlocks only in Edit HUD mode (a session state, never saved); `ac.HudLayoutUnlocked` stays as a diagnostic |
@@ -527,48 +528,85 @@ On, `AcGamepad::DefaultButtons` (`AcGamepad.cpp`, the one table to edit) gives u
 
 | Button | Action |
 |---|---|
-| Left stick | Move, relative to the camera; a light push walks (`gamepad.move`) |
+| Left stick | Move, facing where the camera looks (`gamepad.move`), below |
 | Right stick | Look around (`gamepad.look`) |
-| A | Use the target, or what is in front when the target cannot be used (`gamepad.use`) |
+| A | Use the target the player chose, or what is in front with none near enough to use (`gamepad.use`), below |
 | B | Close a window, else stop the attack and clear the target (`gamepad.cancel`) |
-| X | Medium attack, or cast the selected spell in magic mode; hold for power |
+| X | Medium attack, or cast the selected spell in magic mode; hold for power. In peace, open or fold the details of the target (`selected.examine`) |
 | Y | Jump; hold to charge |
-| LB / RB | Previous / next target: hostile ones in a combat stance, people (other players too) and things to use in peace |
-| LT / RT, held | A set of eight shortcuts or spells (`gamepad.cross_left`, `gamepad.cross_right`), below |
-| D-pad up / down | Nearest target (in peace another player only when there is nothing to use) / toggle combat |
+| LB / RB | Previous / next target: hostile ones in a combat stance, people (other players too), corpses and things to use in peace |
+| LT / RT, held | A set of eight item shortcuts (`gamepad.cross_left`, `gamepad.cross_right`), below |
+| D-pad up / down | Nearest target (in peace another player only when there is nothing to use) / toggle combat. In the magic stance up is the spell tabs', below |
 | L3 / R3 | Autorun / lock on to the target, or recenter the camera with none (`camera.recenter`), below |
-| D-pad left | Back into an open window, else the free cursor on or off (`gamepad.cursor`), below |
-| D-pad right | Inventory |
+| D-pad left | Back into an open window, else the free cursor on or off (`gamepad.cursor`), below. In the magic stance the previous spell |
+| D-pad right | Inventory. In the magic stance the next spell |
 | View | World Map, as it is let go; held 0.25 s, the wheel of windows (`gamepad.windows`), below |
+
+What A picks by itself is selected but does not hold the next press, which looks again at what is in front; a target
+chosen with LB, RB, the D-pad, a lock or the mouse does, and a corpse only until it has been opened. A looks 4 m ahead,
+then for a corpse still to be opened within 8 m on any side, on the same floor and behind no wall
+(`AcCore::FindUseTarget`, `AcGamepadLoot::FindBehindWalls`).
+
+- A corpse counts as opened once it has been, or once the game refused it, so one that can't be looted does not hold A.
+  This lasts until the corpse or the session is gone.
+- Opened ones come last for A, LB and RB. A opens one again only with no unopened corpse within 15 m.
+- After a corpse is closed with things left in it, the first LB selects that one wherever the cycle stands, so LB, A goes
+  back into it, until another container opens. In a combat stance LB does so only with no monster to fight in range.
+- LB and RB reach corpses within 25 m, in a combat stance only once no monster is left.
+- Pressed again on the way to a corpse, A changes nothing. A walk broken off with the stick leaves the corpse unopened, and
+  within 3 m of there the next A goes on to the same one.
+- The server refuses a use while the character stands up from the last item, so a press then is sent again for up to 2 s,
+  or until the stick moves.
+
+With a helpful spell selected that is cast on others (`UAcGamepadCrossDomain::HelpsOthers`), LB and RB in the
+magic stance step through the players in range first, near to far, and then the hostile ones, locked on or not; a player
+is never locked on to. With any other spell no player who can't be attacked is stepped to. Pets take no spell in retail.
 
 A text field that has the keyboard, such as chat's, holds the pad's other buttons back: B or View leaves it first.
 
 While a trigger is held, a set of eight slots shows over the action bar and the D-pad and face buttons press them, each
-four clockwise from its left. What the triggers open is one table, `FAcGamepadCrosses::PlaceOf`:
+four clockwise from its left. LT has item shortcuts 1-8, RT 9-16 and both together 17-18, in every stance
+(`FAcGamepadCrosses::ShortcutOf`). A button pressed under a trigger does nothing else, and letting go of a trigger does
+nothing. The slots are the item shortcut bar's own (`UAcGamepadCrossDomain`).
 
-| Held | Magic stance | Any other stance |
-|---|---|---|
-| LT | Item shortcuts 1-8 | Item shortcuts 1-8 |
-| RT | Spells 1-8 of the open tab | Item shortcuts 9-16 |
-| LT and RT | Spells 9-16 of the open tab | Item shortcuts 17-18 |
+In the magic stance the D-pad has the spell bar (`HandleGamepadSpellPress`, run by `UAcGamepadSpellsDomain`):
 
-Beside spells, LB and RB step the spell tab. A button pressed under a trigger does nothing else, and letting go of a
-trigger does nothing. The slots are the item shortcut bar's and the spell bar's own (`UAcGamepadCrossDomain`).
-
-Locked on (`FAcGamepadLockOn`, given its target by `UAcGamepadLockOnDomain`), the camera is kept toward the target and the
-movement stick is read against it. Only movement a keyboard player has is sent, at AC's own speeds:
-
-| Left stick | Movement, facing the target |
+| Button | In the magic stance |
 |---|---|
-| Up | Forward: a light push walks, a full one runs |
-| Down | Backstep |
-| Within 35 degrees of sideways | Sidestep alone |
-| Between | Forward or back with a sidestep |
+| D-pad left / right | The spell before / after the selected one (`gamepad.spell_previous`, `gamepad.spell_next`); held, repeats and speeds up. The bar scrolls to it |
+| D-pad up, tapped | Back to the spell tab used before this one (`gamepad.spell_tabs`) |
+| D-pad up, held 0.25 s | The wheel of the eight tabs: the right stick marks one, letting go opens it; with nothing marked, or with B, nothing changes |
+| D-pad down | Leave the stance, as in any other |
+| X | Cast the selected spell |
 
-A push already sideways stays a sidestep 8 degrees further, and one that is not has to come 8 degrees nearer, because a
-new forward or backward press breaks off a repeating attack and a sidestep does not. The heading follows the target while
-the stick is pushed; it yields to the server's own turns (`bHeadingYields`), and a heading alone sends nothing: position
-updates keep retail's cadence. The right stick still tilts the camera. Anything that can be attacked can be locked on in a
+Past a tab's last spell comes the first of the next tab that has any, and before its first the last of the previous one;
+that takes a press of its own, so a held button stops at the tab's end. A wielded caster's own spell is the place before
+the first. Every tab keeps its selected spell, and one that never had any opens on its first. A line at the foot of the
+screen names the selected spell, its tab and its place there. While the tab wheel is open the left stick goes on moving the
+character and the camera rests until the right stick is let go. With a split spell bar all this follows the window that
+shows the tab. The Inventory and the free cursor have no button of their own in this stance: held View opens any window,
+or goes back into an open one, and a tap of View goes to a question that waits on the HUD, else to the World Map.
+
+While the movement stick is pushed the character faces where the camera looks, or the target it is locked on to
+(`FAcGamepadMovement`), so turning the camera steers it as mouse look does. Only movement a keyboard player has is sent, at
+AC's own speeds:
+
+| Left stick | Movement |
+|---|---|
+| Up, within 22 degrees | Run |
+| Down, within 22 degrees | Backstep |
+| Within 35 degrees of sideways | Sidestep |
+| Between | Run or backstep with a sidestep |
+
+A push keeps what it does 8 degrees further, and has to come as much nearer to change, because every new direction breaks
+off a repeating attack, as a key does. A push that begins with the character turned more than 50 degrees away turns it first,
+at 720 degrees a second, so it never starts off the wrong way. The stick only runs, whatever Run as Default Movement says;
+Settings > Gamepad > Light Push Walks (off) makes a light push walk, and Gait Modifier (`move.run`), held on a key or a
+pad button, walks either way. With the stick at rest the camera orbits freely, except that Autorun goes where it looks. A
+heading alone sends nothing: position updates keep retail's cadence.
+
+Locked on (`FAcGamepadLockOn`, given its target by `UAcGamepadLockOnDomain`), the camera is kept toward the target, and the
+heading that follows it yields to the server's own turns (`bHeadingYields`). The right stick still tilts the camera. Anything that can be attacked can be locked on in a
 combat stance; in peace any creature, but no player. The lock goes with the selection, to the game's own next target after
 a kill too; while it lasts, LB and RB step only among targets it can hold. It ends with
 R3, B, no target for a second, 40 m, three seconds out of sight, a portal, death, or the mouse and
@@ -589,8 +627,17 @@ the pad's other actions rest until it is chosen (`HandleGamepadAimPress`, `UAcTa
 
 In the Inventory A uses it on the item under the mark, or on yourself with the mark on the main pack; on anything else, and in
 every other window, A does nothing to an item but say to choose a target. View goes back to the
-game with the item still waiting. Sticks, jump and the wheel go on as before. A spell never waits: it is cast on the
+game with the item still waiting; the open windows then draw nothing until the target is chosen or the choice given up
+(`UAcHudPanel::SetLookedPast`), and are as they were after. Sticks, jump and the wheel go on as before. A spell never waits: it is cast on the
 selected target.
+
+While a pad is in use, a target in the world stays the target whatever is done to items in the windows
+(`UAcBridgeInput::KeepsGamepadTarget`): selecting, using, wearing or inspecting one does not take its place, so plugins that
+read the selection go on seeing the one in the world. With no such target, and always with the mouse, the item is selected as
+in retail.
+
+Give in an item's menu names who gets it. With nobody suitable targeted it is "Give to...", and the target is chosen as
+above, among other players, vendors and those who can't be attacked (`AcCore::IsGiveTarget`); A gives, B goes back to the item.
 
 Held, View opens a wheel of the menu bar's eight entries (`FAcGamepadWheel`, run and drawn by `UAcGamepadWheelDomain`), in
 the world and over a window. Either stick or the D-pad marks one; letting go of View, or A, opens it. With nothing marked,
@@ -622,9 +669,9 @@ was last left. The character and the camera rest meanwhile, and a line along the
 | Button | In a window |
 |---|---|
 | D-pad, left stick | Step to what is that way, into the window beside it too; held, repeats, speeds up and stops at the end of the list |
-| A | An item's obvious action (use, equip, take, take off, store, sell; add, for a vendor's goods; put on a button, for a spell); any other control, press it |
+| A | An item's obvious action (use, equip, take, take off, store, sell; add, for a vendor's goods; put on the spell bar, for a spell); any other control, press it |
 | A, held 0.3 s on an item | Pick it up; then step, A puts it down and B puts it back. On a vendor's goods, go on adding, by 10 and 100 in time |
-| X | The item's or the spell's menu, stepped the same way |
+| X | The item's or the spell's menu, stepped the same way; an item's has Put on Shortcut, below |
 | Y | The window's main action (Loot All, Buy, Cast the marked spell); one that takes something away (Sell, Accept a trade, pay for a house where no question follows) is held 0.6 s, a ring filling round its picture |
 | LB / RB | Previous / next tab; in the Inventory, pack; at a vendor, category |
 | LT / RT | Previous / next part of the window (equipment, items, packs), then the next window, where it opens |
@@ -633,6 +680,13 @@ was last left. The character and the camera rest meanwhile, and a line along the
 | B | Put back, else answer a question no, else what Escape closes |
 | L3 | The free cursor on or off, below |
 | View | Back to the game with the window left open, as it is let go: an open menu closes and a window's question is answered no; D-pad left returns to it. Held, the wheel, below |
+
+In a corpse or a chest (`FAcGamepadLoot`) every press of A takes the item that was under the mark when the button went down,
+and the mark stays where it is, on the next one. The item leaves the list at once; the game takes one at a time, so up to
+three more wait. Stepping the mark, B or a refusal drops those that wait, and a refused item is back in its place with the
+reason in the window's status line. Taking the last item, or a Loot All that took everything, closes the container; a house's own
+chests and hooks stay open. B closes the container and the Inventory that opened with it in one press, even in the middle of
+Loot All; an Inventory that was open before stays.
 
 A question in a window is stepped too, on Cancel first when the answer can't be undone. Asked how many, left and right
 change it by 1 (faster when held), up, down, LB and RB by 10, and LT and RT go to the least and the most. A line of a
@@ -681,16 +735,27 @@ What the game asks by itself on the HUD (an invitation to a fellowship, an oath 
 notice to close) is stepped before anything else while a window has the pad, on the answer that changes nothing first, as
 soon as the player has nothing in hand; B gives that answer. In its first 0.5 s neither A nor B answers it: a press then was
 meant for the window. While the pad plays the game a question never takes it: a line under it names the button that goes to
-it (D-pad left) and, for the server's own, the one that says no or OK (B); answered, the pad is the game's again. A panel
+it (D-pad left, View in the magic stance) and, for the server's own, the one that says no or OK (B); answered, the pad is the game's again. A panel
 says what it asks in `DescribeGamepadQuestion`.
 
-A on a spell in the spellbook asks which button is to cast it (`FAcGamepadSpellAsk`): the picture of the spell set opens,
-in any stance, and the player holds RT, or both triggers, and presses the button that will cast it later. LB and RB pick
-the spell tab, B cancels, and nothing pressed there casts. On a button with a spell the new one takes its place and no
-other spell moves; the picture shows what every button has, and says what a press did ("Replaces Force Bolt I"). A spell that is on the
-tab already trades places instead, because retail keeps one of each on a tab (the same spell may be on several). The bar
-has no gaps, so a button past its end takes the next free place. The spell tabs are read outside the magic stance only
-while the switch is on. The mouse's drop still pushes the rest along. On the Effects tab A pins the effect to the HUD or
+A on a spell in the spellbook goes to the real spell bar with it (`FAcGamepadSpellPlacer`), to the first free place of the
+open tab; out of the magic stance the bar shows just for that, and a moment more to show where the spell went. RT, as the way to the window's next part, goes to the bar with
+nothing in hand, to change what is on it. Nothing is sent that a mouse's drag there could not send, but for a move from one
+tab of a single bar to a place on another.
+
+| Button | On the spell bar, from the spellbook |
+|---|---|
+| D-pad left / right, left stick | Along the tab |
+| D-pad up / down | The tab before / after, empty ones too; up held: the wheel of tabs |
+| A | Puts the spell in hand there, the rest moving along, and goes back to the spellbook, or stays on the bar with one picked up there; with nothing in hand, picks up |
+| Y | Takes the marked spell off the tab |
+| B | Puts nothing: back to the spellbook, or a spell picked up on the bar back to its place |
+| LT | With nothing in hand, back to the spellbook |
+
+The spell tabs are read outside the magic stance only while the switch is on. Put on Shortcut, in an item's menu while a pad
+is in use, asks which button is to use it (`FAcGamepadItemAsk`): the picture of the item shortcuts opens, and the player holds
+LT, RT or both and presses the button that will use it later. B cancels, and nothing pressed there uses anything. The item
+there gives way, and a slot that holds a spell is not offered. On the Effects tab A pins the effect to the HUD or
 unpins it; on the Components tab it asks how many to keep.
 
 The free cursor is for what can't be stepped through: the HUD, a plugin's window, and Chess and the barber, which open
@@ -757,6 +822,23 @@ shows it and a line along the foot of the view names the buttons:
 On the on-screen keyboard X deletes, Y is a space, LB and RB move the cursor, LT is shift and RT shows the symbols.
 Deleting a character still takes typing its whole name (ADR 0020).
 
+Settings has two levels (`FAcSettingsPadPane`): the categories, and the page beside them.
+
+| Button | On the categories | In the page |
+|---|---|---|
+| A | Into the page, to its first option | Turn a checkbox over, open a list, type, change a key, press a button |
+| D-pad, left stick | Up and down step the categories; right goes into the page | Up and down step the options; left and right change the value, or go to the button beside |
+| LB / RB | Previous / next category | The same, staying in the page |
+| B | Close Settings; with changes waiting, "Apply your changes?" first (B stays; Start asks too) | Back to the categories |
+| X / Y | - / Apply | Clear a key / Apply |
+
+An option is one stop, outlined as a whole row, and one that is off is a stop too. While the pad is in the page the page
+itself holds the keyboard, never a control, and a control that gets it (a search result) becomes the option the pad is on.
+The -/+ buttons beside the sliders are hidden while a pad is in use, their space kept, and the
+category of the page shown has a filled plate. Up from the first option is the
+search field, down from the last the buttons under the page. In the menus of one column (the System Menu, the categories,
+an open list, the buttons of the lobby and character select) a new press goes round the ends; a held direction stops there.
+
 `ac.Gamepad.Sim` (editor) plays a pad from a script and shows its state and both motors on screen, to check this with no pad attached:
 `ac.Gamepad.Sim ls=0/1 wait=2 +Y wait=0.4 -Y ls=0/0`. `to=0.5/0.3` steers the free cursor to that share of the view.
 
@@ -790,7 +872,7 @@ remain hypotheses until their exact runtime semantic is proved.
 | 3 | IgnoreTradeRequests | Off | Allowlist; positive UI label is inverted |
 | 4 | DisableMostWeatherEffects | Off | Excluded; legacy renderer weather is not Mattekar Weather Effects |
 | 5 | PersistentAtDay | Off | Excluded pending a meaningful native semantic |
-| 6 | AllowGive | On | Candidate |
+| 6 | AllowGive | On | Allowlist (#9757); Gameplay > Social |
 | 7 | ViewCombatTarget | Off | Candidate pending native-presentation value |
 | 8 | ShowTooltips | On | Excluded; legacy UI presentation |
 | 9 | UseDeception | Off | Candidate |
@@ -849,6 +931,7 @@ remain hypotheses until their exact runtime semantic is proved.
 | `gameplay.accept_allegiance_requests` | Accept Allegiance Requests | 1, inverted `IgnoreAllegianceRequests` | Allows other players to send allegiance requests to this character. |
 | `gameplay.accept_fellowship_requests` | Accept Fellowship Requests | 2, inverted `IgnoreFellowshipRequests` | Allows other players to send fellowship requests to this character. |
 | `gameplay.accept_trade_requests` | Accept Trade Requests | 3, inverted `IgnoreTradeRequests` | Allows other players to open secure trade with this character. |
+| `gameplay.allow_give` | Let Other Players Give You Items | 6, direct | Off, an item another player hands you is refused, and they are told you are not accepting gifts. The server decides. |
 | `gameplay.drag_item_on_player_opens_secure_trade` | Drag Item on Player Opens Secure Trade | 23, direct | Dropping an item on another player offers it in a secure trade. Off, the item is given at once. |
 | `gameplay.auto_accept_fellowship_requests` | Automatically Accept Fellowship Requests | 18, direct | Automatically joins incoming fellowship requests; distinct from allowing requests. |
 | `gameplay.coordinates_on_radar` | Show Coordinates on Radar | 20, direct | Shows the character's client-authored coordinates on the Mattekar radar. |

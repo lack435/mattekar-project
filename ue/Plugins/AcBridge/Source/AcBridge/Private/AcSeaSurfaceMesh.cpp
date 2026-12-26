@@ -165,9 +165,9 @@ void AcSeaSurfaceMesh::PadWaveBounds(FProcMeshSection& Water)
 }
 
 void AcSeaSurfaceMesh::AddSpray(
-	UAcUploadedMeshComponent& Mesh, UMaterialInstanceDynamic& Surface, const FProcMeshSection& Spray)
+	UAcUploadedMeshComponent& Mesh, UMaterialInstanceDynamic& Surface, FAcPackedMeshSection&& Spray)
 {
-	if (Spray.ProcVertexBuffer.IsEmpty() || Surface.K2_GetScalarParameterValue(TEXT("WaterQuality")) < 1.5f ||
+	if (Spray.IsEmpty() || Surface.K2_GetScalarParameterValue(TEXT("WaterQuality")) < 1.5f ||
 		Surface.K2_GetScalarParameterValue(TEXT("WaterFoamClassGate")) <= 0.0f)
 	{
 		return;
@@ -186,6 +186,6 @@ void AcSeaSurfaceMesh::AddSpray(
 			Instance->SetTextureParameterValue(Name, Surface.K2_GetTextureParameterValue(Name));
 		}
 		Mesh.SetMaterial(1, Instance);
-		Mesh.SetSection(1, Spray);
+		Mesh.SetSection(1, MoveTemp(Spray));
 	}
 }

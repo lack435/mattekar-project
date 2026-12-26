@@ -34,6 +34,8 @@ public:
 	void SetOpen(bool bInOpen);
 	int32 GetActiveTab() const { return ActiveTab; }
 	bool ShowTab(int32 Index);
+	/** Whether the tab shows: not one of a feature the server does not support. */
+	bool IsTabOffered(int32 Index) const;
 	void SelectFellow(uint32 ObjectId);
 	void ShowNativeQuestion(const AcCore::FSocialActionPrompt& Prompt, uint32 Generation);
 

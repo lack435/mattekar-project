@@ -1,5 +1,7 @@
 #include "AcNativeSessionWorker.h"
 
+#include "AcNativeWireText.h"
+
 #include "Containers/ArrayView.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/ScopeLock.h"
@@ -153,7 +155,7 @@ static bool IsSquelchRowVisible(const AcCore::FSquelchInfo& Info)
 static bool MatchesSquelchName(const FString& Name, const std::string& Recorded)
 {
 	FString Candidate(Name);
-	FString Saved(UTF8_TO_TCHAR(Recorded.c_str()));
+	FString Saved = AcDecodeNativeWireText(Recorded);
 	Candidate.RemoveFromStart(TEXT("+"));
 	Saved.RemoveFromStart(TEXT("+"));
 	return Candidate.Equals(Saved, ESearchCase::IgnoreCase);
@@ -190,7 +192,7 @@ static FString FormatSquelchQuery(EAcNativeSquelchKind Kind, const AcCore::FSque
 	{
 		if (IsSquelchRowVisible(Entry))
 		{
-			Report += FString::Printf(TEXT("\n  Name: %s%s %s"), UTF8_TO_TCHAR(Entry.Name.c_str()),
+			Report += FString::Printf(TEXT("\n  Name: %s%s %s"), *AcDecodeNativeWireText(Entry.Name),
 				Entry.WireZoneFlag ? TEXT(" (account) ") : TEXT(""), *FormatSquelchTypes(Entry));
 			bHasEntry = true;
 		}
@@ -238,7 +240,7 @@ EAcNativeGameplayResult FAcNativeSessionWorker::RequestSquelch(const FAcNativeSq
 		else if (Request.Kind != Kind::Global)
 		{
 			Request.Name = Request.bLastTeller ? LastIncomingTellerName : Request.Name.TrimStartAndEnd();
-			if (Request.Name.IsEmpty() || FTCHARToUTF8(*Request.Name).Length() >= AC_SOCIAL_NAME_MAX)
+			if (Request.Name.IsEmpty() || Request.Name.Len() >= AC_SOCIAL_NAME_MAX)
 			{
 				Line = Request.bLastTeller
 					? TEXT("A player must @tell you before you can squelch them with this command.")
@@ -258,7 +260,7 @@ EAcNativeGameplayResult FAcNativeSessionWorker::RequestSquelch(const FAcNativeSq
 	}
 	if (bSquelchQueued || PendingSquelch)
 	{
-		return EAcNativeGameplayResult::Unavailable;
+		return EAcNativeGameplayResult::Busy;
 	}
 	FAcNativeSocialCommand SocialCommand;
 	SocialCommand.Kind = EAcNativeSocialCommandKind::Squelch;
@@ -333,8 +335,7 @@ void FAcNativeSessionWorker::SendSquelch(const FAcNativeSquelchCommand& Command)
 		PendingSquelch = FPendingSquelch{Request, FPlatformTime::Seconds() + 5.0};
 	}
 	const uint32 Sequence = LastActionSequence.load() + 1u;
-	const FTCHARToUTF8 Name(*Request.Name);
-	const std::string_view Target(Name.Get(), static_cast<size_t>(Name.Length()));
+	const std::string Target = AcEncodeNativeWireText(Request.Name);
 	std::vector<uint8_t> Bytes = Request.Kind == Kind::Global
 		? AcCore::EncodeModifyGlobalSquelch(Sequence, Request.bAdd, Request.ChatType)
 		: Request.Kind == Kind::Account

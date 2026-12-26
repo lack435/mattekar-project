@@ -29,6 +29,7 @@ FAcGamepadSettings FAcGamepadSettings::Validated() const
 	Result.VibrationStrength = FMath::IsFinite(VibrationStrength)
 		? FMath::Clamp(VibrationStrength, 0.0f, 1.0f) : Defaults.VibrationStrength;
 	Result.bLockOnInCombat = bLockOnInCombat;
+	Result.bLightPushWalks = bLightPushWalks;
 	return Result;
 }
 
@@ -36,7 +37,8 @@ bool FAcGamepadSettings::Equals(const FAcGamepadSettings& Other) const
 {
 	return FMath::IsNearlyEqual(LookSensitivity, Other.LookSensitivity) &&
 		bInvertVerticalLook == Other.bInvertVerticalLook && FMath::IsNearlyEqual(StickDeadZone, Other.StickDeadZone) &&
-		FMath::IsNearlyEqual(VibrationStrength, Other.VibrationStrength) && bLockOnInCombat == Other.bLockOnInCombat;
+		FMath::IsNearlyEqual(VibrationStrength, Other.VibrationStrength) && bLockOnInCombat == Other.bLockOnInCombat &&
+		bLightPushWalks == Other.bLightPushWalks;
 }
 
 static TOptional<bool> GSessionIsNative;
@@ -76,9 +78,10 @@ TConstArrayView<AcGamepad::FDefaultButton> AcGamepad::DefaultButtons()
 		{TEXT("gamepad.look"), EKeys::Gamepad_Right2D},
 		{TEXT("gamepad.use"), EKeys::Gamepad_FaceButton_Bottom},
 		{TEXT("gamepad.cancel"), EKeys::Gamepad_FaceButton_Right},
-		// One button, by stance: the two actions run in different combat modes.
+		// One button, by stance: the first two run in different combat modes, and the third gives way to them.
 		{TEXT("combat.attack_medium"), EKeys::Gamepad_FaceButton_Left},
 		{TEXT("spell.cast_selected"), EKeys::Gamepad_FaceButton_Left},
+		{TEXT("selected.examine"), EKeys::Gamepad_FaceButton_Left},
 		{TEXT("move.jump"), EKeys::Gamepad_FaceButton_Top},
 		{TEXT("gamepad.target_previous"), EKeys::Gamepad_LeftShoulder},
 		{TEXT("gamepad.target_next"), EKeys::Gamepad_RightShoulder},
@@ -88,6 +91,10 @@ TConstArrayView<AcGamepad::FDefaultButton> AcGamepad::DefaultButtons()
 		{TEXT("combat.toggle"), EKeys::Gamepad_DPad_Down},
 		{TEXT("gamepad.cursor"), EKeys::Gamepad_DPad_Left},
 		{TEXT("ui.inventory"), EKeys::Gamepad_DPad_Right},
+		// In the magic stance the spell bar has three of the D-pad's four; down still leaves the stance.
+		{TEXT("gamepad.spell_previous"), EKeys::Gamepad_DPad_Left},
+		{TEXT("gamepad.spell_next"), EKeys::Gamepad_DPad_Right},
+		{TEXT("gamepad.spell_tabs"), EKeys::Gamepad_DPad_Up},
 		{TEXT("move.autorun"), EKeys::Gamepad_LeftThumbstick},
 		{TEXT("camera.recenter"), EKeys::Gamepad_RightThumbstick},
 		// One button: a tap, and a hold (AcGamepadWheel.h).
@@ -197,41 +204,6 @@ FVector2D AcGamepad::LookRate(const FVector2D& Stick, const FAcGamepadSettings& 
 	const FVector2D Curved = Stick / Size * FMath::Pow(FMath::Min(Size, 1.0), CurvePower) * Settings.LookSensitivity;
 	return FVector2D(Curved.X * YawDegPerSecond,
 		Curved.Y * PitchDegPerSecond * (Settings.bInvertVerticalLook ? -1.0 : 1.0));
-}
-
-TOptional<FAcGamepadMovement::FCommand> FAcGamepadMovement::Update(const FVector2D& Stick, float CameraHeadingDeg,
-	float CharacterHeadingDeg, float DeltaSeconds)
-{
-	constexpr float TurnDegPerSecond = 720.0f;
-	constexpr double RunAbove = 0.6;
-	constexpr double WalkBelow = 0.5;
-	// A released stick springs back through the walking range; that is a stop, not a walk.
-	constexpr float WalkAfterSeconds = 0.12f;
-	const double Push = Stick.Size();
-	if (Push <= 0.0)
-	{
-		Reset();
-		return {};
-	}
-	if (!bMoving)
-	{
-		bMoving = true;
-		HeadingDeg = CharacterHeadingDeg;
-	}
-	if (Push >= RunAbove)
-	{
-		bRun = true;
-	}
-	WalkSeconds = Push < WalkBelow ? WalkSeconds + DeltaSeconds : 0.0f;
-	if (WalkSeconds >= WalkAfterSeconds)
-	{
-		bRun = false;
-	}
-	const float Wanted = CameraHeadingDeg + static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(Stick.X, Stick.Y)));
-	const float MostTurn = TurnDegPerSecond * FMath::Max(DeltaSeconds, 0.0f);
-	HeadingDeg = FRotator3f::ClampAxis(HeadingDeg +
-		FMath::Clamp(FMath::FindDeltaAngleDegrees(HeadingDeg, Wanted), -MostTurn, MostTurn));
-	return FCommand{HeadingDeg, bRun};
 }
 
 void FAcInputDeviceTracker::NoteKey(const FKey& Key)

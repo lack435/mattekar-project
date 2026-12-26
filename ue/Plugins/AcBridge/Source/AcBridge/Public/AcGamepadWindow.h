@@ -25,6 +25,8 @@ struct FAcGamepadWindow
 		int64 Key = 0;
 		/** Makes it the one shown, where the window shows one or another. */
 		TFunction<void()> Show;
+		/** Instead: it lies outside the window, and something else of the window's has the pad there. */
+		TFunction<void()> Enter;
 	};
 	/** What the obvious button does to an item or a row. As it was when the button went down, whatever changes meanwhile. */
 	struct FItemPress
@@ -34,6 +36,8 @@ struct FAcGamepadWindow
 		bool bClick = false;
 		/** Done after one click instead of a double click, whose meaning may have changed by then. */
 		TFunction<void()> Act;
+		/** Not for an item that came under the mark after the frame the player saw. */
+		bool bOnlyIfSeen = false;
 		/** Act alone for A and X, with no click or drag: the item must not hear of it. */
 		bool bNoClick = false;
 		/** Instead: adds this many, up to a round number of them; held on, the button goes on adding, faster. */
@@ -42,6 +46,8 @@ struct FAcGamepadWindow
 		FText OptionsLabel;
 		/** Its menu, where it has none of its own for a right click. */
 		TFunction<void()> Options;
+		/** It has no menu, as a pack in the pack column. */
+		bool bNoMenu = false;
 		/** The window's main action while it is marked, before the window's own. */
 		FText MainLabel;
 		TFunction<void()> Main;
@@ -109,6 +115,8 @@ struct FAcGamepadWindow
 	FText ShoulderLabel;
 	TFunction<void(int32)> Shoulder;
 	TFunction<FItemPress(const UAcUiItemSlot&)> ItemPress;
+	/** The player stepped the mark, in this window or another one open. */
+	TFunction<void()> Stepped;
 	TFunction<FItemPress(const UAcUiListRow&)> RowPress;
 	/** The mark came to a row: a window that shows more of its selected row shows this one. */
 	TFunction<void(const UAcUiListRow&)> RowMarked;

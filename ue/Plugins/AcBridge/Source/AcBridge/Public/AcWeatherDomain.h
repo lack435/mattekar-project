@@ -34,6 +34,8 @@ struct ACBRIDGE_API FAcWeatherLightingOverlay
 	float ExposureOffset = 0.0f;
 	float ColorGradeWeight = 0.0f;
 	float LightningEnvelope = 0.0f;
+	/** Multiplies the sky light's colour (the server's fog mode, #9654); white leaves it as it is. */
+	FLinearColor SkylightTint = FLinearColor::White;
 };
 
 /** Smoothed volumetric cloud field state (#8814; shared with simulated cloud shadows in #8815). */
@@ -242,6 +244,9 @@ private:
 	/** Update ground-hugging snow spindrift and desert sand wisps synced to AcWindGust (#8997). */
 	void UpdateGroundWindWisps(const FAcFrameContextV2& Ctx, bool bVisible, float Dt);
 	void ApplyFog(const FAcFrameContextV2& Context, const FAcWeatherProfile& Profile, bool bVisible, float Dt, bool bCaldera = false);
+	/** The server's fog mode (#9654), eased over what ApplyFog has just set. */
+	void ApplyAdminFog(class UExponentialHeightFogComponent& Fog, bool bDistanceFog);
+	void AdvanceAdminFog(float Dt);
 	float AutumnMistDensity(const FAcFrameContextV2& Context, float Rain, float& OutHeightOffset);
 	/** Anchor the fog's height at world zero, or at the player (ac.weather.FogFollowPlayer). */
 	void UpdateFogAnchor(bool bHavePlayer, double PlayerZ);
@@ -428,6 +433,7 @@ private:
 	// this with the per-consumer weather shares (#5352) applied, so those respond at once.
 	FAcWeatherLightingOverlay EasedLightingOverlay;
 	FAcWeatherLightingOverlay LightingOverlay;
+	TPimplPtr<class FAcAdminFog> AdminFog;
 	float LightningEnvelope = 0.0f;
 	float CurrentWeatherExposureOffset = 0.0f;
 	FVector LastPrecipitationPlayerLocation = FVector::ZeroVector;

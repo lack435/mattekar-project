@@ -843,11 +843,32 @@ void UAcTooltipWidget::UpdateCursorPlacement(const FGeometry& MyGeometry, const 
 			return;
 		}
 	}
-	const double AboveY = CursorLocal.Y - TooltipSize.Y - 8.0;
-	const double BelowY = CursorLocal.Y + 12.0;
-	PanelSlot->SetPosition(FVector2D(
-		FMath::Clamp(CursorLocal.X + 12.0, 0.0, MaxX),
-		FMath::Clamp(AboveY >= 0.0 ? AboveY : BelowY, 0.0, MaxY)));
+	const FBox2D& Marked = GGamepadView.Mark;
+	PanelSlot->SetPosition(FindPlaceByPointer(CursorLocal, TooltipSize, RootSize, Marked.bIsValid
+		? FBox2D(FVector2D(MyGeometry.AbsoluteToLocal(Marked.Min)), FVector2D(MyGeometry.AbsoluteToLocal(Marked.Max)))
+		: FBox2D(ForceInit)));
+}
+
+FVector2D UAcTooltipWidget::FindPlaceByPointer(const FVector2D& Pointer, const FVector2D& TooltipSize, const FVector2D& ScreenSize,
+	const FBox2D& Mark)
+{
+	const double MaxX = FMath::Max(0.0, ScreenSize.X - TooltipSize.X);
+	const double MaxY = FMath::Max(0.0, ScreenSize.Y - TooltipSize.Y);
+	double AboveY = Pointer.Y - TooltipSize.Y - 8.0;
+	double BelowY = Pointer.Y + 12.0;
+	if (Mark.bIsValid)
+	{
+		// The mark reaches a little past what it is around.
+		constexpr double MarkGap = 12.0;
+		const double OverMark = Mark.Min.Y - MarkGap - TooltipSize.Y;
+		const double UnderMark = Mark.Max.Y + MarkGap;
+		if (OverMark >= 0.0 || UnderMark <= MaxY)
+		{
+			AboveY = OverMark;
+			BelowY = UnderMark;
+		}
+	}
+	return FVector2D(FMath::Clamp(Pointer.X + 12.0, 0.0, MaxX), FMath::Clamp(AboveY >= 0.0 ? AboveY : BelowY, 0.0, MaxY));
 }
 
 bool UAcTooltipWidget::UpdateHeldCard(const FGeometry& MyGeometry, float InDeltaTime, bool bSuppressTooltip)

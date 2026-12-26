@@ -388,4 +388,30 @@ bool FAcUiKitTooltipWithoutPlayerTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// #9506: the pad's mark is drawn over everything, so a tooltip that overlapped it lost its last line of words.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcUiKitTooltipClearOfMarkTest,
+	"Mattekar.UI.Kit.RichTooltip.StandsClearOfTheGamepadMark",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcUiKitTooltipClearOfMarkTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	const FVector2D Screen(1000.0, 600.0);
+	const FVector2D Size(300.0, 100.0);
+	const auto Place = [&Screen, &Size](const FVector2D& Pointer, const FBox2D& Mark)
+	{
+		const FVector2D At = UAcTooltipWidget::FindPlaceByPointer(Pointer, Size, Screen, Mark);
+		return FBox2D(At, At + Size);
+	};
+	const FBox2D Row(FVector2D(100.0, 280.0), FVector2D(500.0, 320.0));
+	const FBox2D Over = Place(Row.GetCenter(), Row);
+	TestTrue(TEXT("over a marked row"), Over.Max.Y < Row.Min.Y && Over.Min.Y > 0.0);
+	const FBox2D TopRow(FVector2D(100.0, 60.0), FVector2D(500.0, 100.0));
+	TestTrue(TEXT("under one near the top"), Place(TopRow.GetCenter(), TopRow).Min.Y > TopRow.Max.Y);
+	const FBox2D Tall(FVector2D(100.0, 20.0), FVector2D(500.0, 580.0));
+	TestTrue(TEXT("by the pointer where neither side has room"),
+		Place(Tall.GetCenter(), Tall).Equals(Place(Tall.GetCenter(), FBox2D(ForceInit))));
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

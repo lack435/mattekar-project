@@ -37,6 +37,11 @@ namespace AcCore
 
 		AC_CORE_API uint32_t FindAnimationEmote(std::string_view MotionName);
 		AC_CORE_API bool IsAnimationEmote(uint32_t Command);
+		/**
+		 * Whether the player can jump out of a motion: not while casting, reloading, picking something up or lying
+		 * fallen. Retail refuses the crouch, sit and sleep poses too; a jump stands the player up from those here.
+		 */
+		AC_CORE_API bool AllowsJump(uint32_t Command);
 	}
 
 	struct FMotionCommandRate

@@ -75,7 +75,7 @@ bool FAcGamepadOffTest::RunTest(const FString&)
 		TestEqual(TEXT("and listed in Settings"), AcInputActionCatalog::IsListedInSettings(Definition),
 			Definition.bRebindable && !Definition.bGamepadPlay);
 	}
-	TestEqual(TEXT("the new actions were checked"), GamepadActions, 12);
+	TestEqual(TEXT("the new actions were checked"), GamepadActions, 15);
 
 	UAcBridgeInput* Input = NewObject<UAcBridgeInput>(GetTransientPackage());
 	UAcLobbyDomain* Lobby = NewObject<UAcLobbyDomain>();
@@ -189,28 +189,6 @@ bool FAcGamepadStickTest::RunTest(const FString&)
 	TestTrue(TEXT("a hand-edited setting is repaired"),
 		Settings.Validated().Equals({1.0f, true, FAcGamepadSettings::MinStickDeadZone}));
 
-	FAcGamepadMovement Movement;
-	TestFalse(TEXT("a resting stick moves nobody"), Movement.Update(FVector2D::ZeroVector, 0.0f, 0.0f, 0.016f).IsSet());
-	const auto Settle = [&Movement](const FVector2D& Stick, float Camera)
-	{
-		TOptional<FAcGamepadMovement::FCommand> Command;
-		for (int32 Frame = 0; Frame < 60; ++Frame)
-		{
-			Command = Movement.Update(Stick, Camera, 0.0f, 1.0f / 60.0f);
-		}
-		return Command.Get({});
-	};
-	TestEqual(TEXT("right of a camera looking east is south"), Settle({1.0, 0.0}, 90.0f).HeadingDeg, 180.0f, 0.1f);
-	TestEqual(TEXT("toward the camera is west"), Settle({0.0, -1.0}, 90.0f).HeadingDeg, 270.0f, 0.1f);
-	TestTrue(TEXT("a full push runs"), Settle({0.0, 1.0}, 0.0f).bRun);
-	const TOptional<FAcGamepadMovement::FCommand> Released = Movement.Update({0.0, 0.3}, 0.0f, 0.0f, 0.016f);
-	TestTrue(TEXT("a stick springing back does not flick to a walk"), Released && Released->bRun);
-	TestFalse(TEXT("a light push held walks"), Settle({0.0, 0.3}, 0.0f).bRun);
-	TestFalse(TEXT("and between the two thresholds it goes on walking"), Settle({0.0, 0.55}, 0.0f).bRun);
-	Movement.Reset();
-	const TOptional<FAcGamepadMovement::FCommand> First = Movement.Update({0.0, -1.0}, 0.0f, 0.0f, 0.016f);
-	TestTrue(TEXT("an about turn is quick, not instant"), First &&
-		FMath::Abs(FMath::FindDeltaAngleDegrees(0.0f, First->HeadingDeg)) < 15.0f);
 	return true;
 }
 
@@ -267,6 +245,9 @@ bool FAcGamepadPlayTest::RunTest(const FString&)
 	TestTrue(TEXT("a push away from the camera runs where it looks"), Heading && FMath::IsNearlyEqual(*Heading, 90.0f, 0.1f));
 	TestEqual(TEXT("forward, at a run"), Buttons, uint32(AC_IN_FORWARD | AC_IN_RUN));
 	TestTrue(TEXT("and the camera holds"), Input->HoldsCameraForGamepad());
+	Buttons = AC_IN_RUN;
+	Access::TickMoveStick(*Input, Buttons, 0.1f);
+	TestEqual(TEXT("with the gait modifier held it walks"), Buttons, uint32(AC_IN_FORWARD));
 	Buttons = AC_IN_STRAFE_LEFT;
 	TestFalse(TEXT("a held key wins over the stick"), Access::TickMoveStick(*Input, Buttons, 0.1f).IsSet());
 	TestEqual(TEXT("unchanged"), Buttons, uint32(AC_IN_STRAFE_LEFT));
@@ -277,11 +258,46 @@ bool FAcGamepadPlayTest::RunTest(const FString&)
 	float Yaw = 0.0f;
 	TestTrue(TEXT("the right stick turns the camera right and up"),
 		Input->ConsumeCameraOrbitRotation(Yaw) && Yaw > 0.0f && Input->GetCameraPitchDeg() > Pitch);
+	const auto TiltsBy = [Input, Look](double OnPad)
+	{
+		const float Before = Input->GetCameraPitchDeg();
+		Access::NextStickFrame(*Input);
+		Access::PushStick(*Input, Look, FVector2D(0.0, OnPad));
+		Access::TickLookStick(*Input, 0.1f);
+		return Input->GetCameraPitchDeg() - Before;
+	};
+	TestTrue(TEXT("down looks down"), TiltsBy(-1.0) < 0.0f);
+	Input->SetLookSettings(1.0f, 1.0f, true);
+	TestTrue(TEXT("the mouse's own invert leaves the stick alone"), TiltsBy(1.0) > 0.0f);
+	Input->SetLookSettings(1.0f, 1.0f, false);
+	FAcGamepadSettings Inverted;
+	Inverted.bInvertVerticalLook = true;
+	Input->SetGamepadSettings(Inverted);
+	TestTrue(TEXT("inverted, up looks down"), TiltsBy(1.0) < 0.0f);
+	TestTrue(TEXT("and down looks up"), TiltsBy(-1.0) > 0.0f);
+	Input->SetGamepadSettings({});
+	const int32 MoveRight = Access::AddStickBinding(*Input, TEXT("gamepad.move"), EKeys::Gamepad_Right2D);
+	Access::PushStick(*Input, MoveRight, FVector2D(0.0, 1.0));
+	Buttons = 0;
+	const TOptional<float> RightHeading = Access::TickMoveStick(*Input, Buttons, 1.0f);
+	TestTrue(TEXT("the right stick, set to move, runs where the camera looks too"),
+		RightHeading && FMath::IsNearlyEqual(*RightHeading, 90.0f, 0.1f));
 
 	Access::Press(*Input, Jump);
 	TestEqual(TEXT("jump charges while held"), Access::HeldButtons(*Input), uint32(AC_IN_JUMP));
 	Access::Release(*Input, Jump);
 	TestEqual(TEXT("and goes on release"), Access::HeldButtons(*Input), 0u);
+
+	const auto Inspects = [Input](const FKey& Key)
+	{
+		const int32 Inspect = Access::AddBinding(*Input, TEXT("selected.examine"), Key);
+		Access::Press(*Input, Inspect);
+		Access::Release(*Input, Inspect);
+		return Input->ConsumeGamepadInspect();
+	};
+	TestTrue(TEXT("a pad's Inspect opens the target's details"), Inspects(EKeys::Gamepad_FaceButton_Left));
+	TestFalse(TEXT("once"), Input->ConsumeGamepadInspect());
+	TestFalse(TEXT("a key's only asks for them"), Inspects(EKeys::E));
 
 	// Out of the world, as at the character list.
 	Access::ReleasePhysical(*Input);

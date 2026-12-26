@@ -3,6 +3,7 @@
 #include "AcSocialDomain.h"
 #include "AcSocialModel.h"
 #include "AcSettingsModel.h"
+#include "AcServerFeatures.h"
 #include "AcShellGamepad.h"
 #include "AcTextStyle.h"
 #include "AcSocialWidgetParts.h"
@@ -79,6 +80,10 @@ void UAcSocialWidget::SetSocialDomain(UAcSocialDomain* InDomain)
 void UAcSocialWidget::SetSocialOpen(bool bOpen)
 {
 	bSocialOpen = bOpen;
+	if (bOpen)
+	{
+		RefreshOfferedTabs();
+	}
 	// Only the frame takes clicks; the viewport-sized root passes the rest through (ADR 0046 P2).
 	SetVisibility(bSocialOpen
 		? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
@@ -206,6 +211,7 @@ TSharedRef<SWidget> UAcSocialWidget::RebuildWidget()
 		TabSwitcher->AddChild(BuildFellowshipPage());
 		TabSwitcher->AddChild(BuildFriendsPage());
 		TabSwitcher->AddChild(BuildSquelchPage());
+		RefreshOfferedTabs();
 		SetActiveTab(ActiveTab);
 	}
 	if (!IsDesignTime() && !PresentationRefreshHandle.IsValid())
@@ -306,11 +312,31 @@ void UAcSocialWidget::HandleSelectionChanged(const FAcUiSelection& Selection)
 	ApplyModel();
 }
 void UAcSocialWidget::HandleTabSelected(int32 TabIndex) { SetActiveTab(TabIndex); }
+
+void UAcSocialWidget::RefreshOfferedTabs()
+{
+	if (WindowChrome == nullptr)
+	{
+		return;
+	}
+	UAcUiTabStrip& Strip = *WindowChrome->GetTabStrip();
+	Strip.SetTabShown(2, AcServerFeatures::IsSupportedIn(*this, AcCore::EServerFeature::Friends));
+	Strip.SetTabShown(3, AcServerFeatures::IsSupportedIn(*this, AcCore::EServerFeature::Squelch));
+	if (!Strip.IsTabShown(ActiveTab))
+	{
+		SetActiveTab(0);
+	}
+}
+
 void UAcSocialWidget::SetActiveTab(int32 Index)
 {
 	// The switcher shows the page, and the frame's strip marks its tab, however the tab changed.
 	const int32 PreviousTab = ActiveTab;
 	ActiveTab = FMath::Clamp(Index, 0, 3);
+	if (WindowChrome != nullptr && !WindowChrome->GetTabStrip()->IsTabShown(ActiveTab))
+	{
+		ActiveTab = 0;
+	}
 	// A question left on a hidden page would still hold the keyboard: Enter would answer it unseen.
 	if (ActiveTab != PreviousTab)
 	{

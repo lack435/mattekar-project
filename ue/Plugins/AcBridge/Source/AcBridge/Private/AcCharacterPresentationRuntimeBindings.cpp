@@ -5,6 +5,7 @@
 #include "AcRuntimeAnimSequence.h"
 #include "AcRetainedPartAnimInstance.h"
 #include "AcRuntimeSkeletalCacheDomain.h"
+#include "AcTeleportGate.h"
 #include "AcWorldTeardownHelpers.h"
 #include "Animation/AnimSingleNodeInstance.h"
 #include "Animation/SkeletalMeshActor.h"
@@ -44,13 +45,13 @@ bool UAcCharacterPresentationDomain::BindRuntimeSkeletalAnimation(
 		return false;
 	}
 	const TWeakObjectPtr<USkeletalMeshComponent> ComponentKey(&Component);
-	const FRuntimeSkeletalBinding* Previous = RuntimeSkeletalBindings.Find(ComponentKey);
+	FRuntimeSkeletalBinding* Previous = RuntimeSkeletalBindings.Find(ComponentKey);
 	// The binding records the PRESENTED mesh (a Restored outfit or the Classic rig, issue #2722); a
 	// change of that choice for the same (Setup, Motion) must rebind, not keep the previous mesh.
 	USkeletalMesh* ExpectedMesh = PresentedRuntimeMesh(
 		SetupId, MotionKey, RuntimeSkeletalCache->FindBoundSkeletalMesh(SetupId, MotionKey));
 	if (Previous && Previous->SetupId == SetupId && Previous->MotionKey == MotionKey &&
-		Component.GetSkeletalMeshAsset() == Previous->Mesh.Get() &&
+		Previous->bMirroredActor == bMirroredActor && Component.GetSkeletalMeshAsset() == Previous->Mesh.Get() &&
 		(ExpectedMesh == nullptr || ExpectedMesh == Previous->Mesh.Get()))
 	{
 		const UAnimSingleNodeInstance* SingleNode = Cast<UAcRetainedPartAnimInstance>(Component.GetAnimInstance());
@@ -59,6 +60,7 @@ bool UAcCharacterPresentationDomain::BindRuntimeSkeletalAnimation(
 				Component.GetAnimClass() == UAcRetainedPartAnimInstance::StaticClass() &&
 				Component.GetAnimationMode() == EAnimationMode::AnimationBlueprint))
 		{
+			Previous->ObjectId = ObjectId != 0 ? ObjectId : Previous->ObjectId;
 			return true;
 		}
 	}
@@ -156,8 +158,48 @@ bool UAcCharacterPresentationDomain::BindRuntimeSkeletalAnimation(
 	}
 	Binding.Mesh = Mesh;
 	Binding.Sequence = Sequence;
+	if (bMirroredActor) { MirroredSkeletalBindings.Add(ComponentKey); }
 	RuntimeSkeletalBindings.Add(ComponentKey, MoveTemp(Binding));
 	return true;
+}
+
+void UAcCharacterPresentationDomain::SwapRuntimeBody(USkeletalMeshComponent& Component, USkeletalMesh& Body)
+{
+	check(IsInGameThread());
+	FRuntimeSkeletalBinding* Binding = RuntimeSkeletalBindings.Find(TWeakObjectPtr<USkeletalMeshComponent>(&Component));
+	if (!Binding)
+	{
+		return;
+	}
+	FSingleAnimationPlayData Playback = Component.AnimationData;
+	if (UAnimSingleNodeInstance* Instance = Component.GetSingleNodeInstance())
+	{
+		Playback.PopulateFrom(Instance);
+	}
+	Component.EmptyOverrideMaterials();
+	Component.SetSkeletalMesh(&Body);
+	Component.AnimationData = Playback;
+	AcBodyPipelines::Request(Component, Assets);
+	Component.SetAnimInstanceClass(UAcRetainedPartAnimInstance::StaticClass());
+	if (UAnimSingleNodeInstance* Instance = Component.GetSingleNodeInstance())
+	{
+		Playback.Initialize(Instance);
+	}
+	Binding->Mesh = &Body;
+	// An attachment keeps following the old mesh's bone until it is made again.
+	for (USceneComponent* Child : TArray<TObjectPtr<USceneComponent>>(Component.GetAttachChildren()))
+	{
+		if (const FName Socket = Child ? Child->GetAttachSocketName() : NAME_None; !Socket.IsNone())
+		{
+			Child->DetachFromComponent(FDetachmentTransformRules::KeepRelativeTransform);
+			Child->AttachToComponent(&Component, FAttachmentTransformRules::KeepRelativeTransform, Socket);
+		}
+	}
+	if (Component.IsRegistered())
+	{
+		Component.TickAnimation(0.0f, false);
+		Component.RefreshBoneTransforms();
+	}
 }
 
 void UAcCharacterPresentationDomain::DetachRuntimeSkeletalBinding(USkeletalMeshComponent& Component)
@@ -178,13 +220,14 @@ void UAcCharacterPresentationDomain::DetachRuntimeSkeletalBinding(USkeletalMeshC
 void UAcCharacterPresentationDomain::ForEachPresentedCharacter(
 	TFunctionRef<void(USkeletalMeshComponent& Component, uint32 ObjectId)> Visit) const
 {
-	for (const TPair<TWeakObjectPtr<USkeletalMeshComponent>, FRuntimeSkeletalBinding>& Entry : RuntimeSkeletalBindings)
+	for (const TWeakObjectPtr<USkeletalMeshComponent>& Key : MirroredSkeletalBindings)
 	{
-		USkeletalMeshComponent* Component = Entry.Key.Get();
-		if (Component && Entry.Value.bMirroredActor && Entry.Value.ObjectId != 0 &&
-			Component->GetSkeletalMeshAsset() == Entry.Value.Mesh.Get())
+		USkeletalMeshComponent* Component = Key.Get();
+		const FRuntimeSkeletalBinding* Binding = Component ? RuntimeSkeletalBindings.Find(Key) : nullptr;
+		if (Binding && Binding->bMirroredActor && Binding->ObjectId != 0 &&
+			Component->GetSkeletalMeshAsset() == Binding->Mesh.Get())
 		{
-			Visit(*Component, Entry.Value.ObjectId);
+			Visit(*Component, Binding->ObjectId);
 		}
 	}
 }
@@ -253,6 +296,38 @@ void UAcCharacterPresentationDomain::DetachAllRuntimeSkeletalBindings(const AAct
 	}
 }
 
+bool UAcCharacterPresentationDomain::ReleaseStaleBinding(
+	const TWeakObjectPtr<USkeletalMeshComponent>& Key, const FRuntimeSkeletalBinding& Binding)
+{
+	USkeletalMeshComponent* Component = Key.Get();
+	const bool bRetired = Component && Binding.bMirroredActor && Binding.ObjectId != 0 && Mirror &&
+		Mirror->FindMirroredActor(Binding.ObjectId) != Component->GetOwner() &&
+		Mirror->FindDyingCreatureActor(Binding.ObjectId) != Component->GetOwner();
+	if (bRetired)
+	{
+		ClearRuntimeBindingReferences(*Component, Binding.Mesh.Get(), Binding.Sequence.Get());
+	}
+	if (Component && !bRetired)
+	{
+		const UAnimSingleNodeInstance* SingleNode = Component->GetSingleNodeInstance();
+		const bool bUsesMesh = Component->GetSkeletalMeshAsset() == Binding.Mesh.Get();
+		const bool bUsesSequence = SingleNode && SingleNode->GetAnimationAsset() == Binding.Sequence.Get();
+		if (bUsesMesh || bUsesSequence)
+		{
+			return false;  // includes held poses and an incomplete external swap
+		}
+		if (Component->AnimationData.AnimToPlay == Binding.Sequence.Get())
+		{
+			Component->AnimationData.AnimToPlay = nullptr;
+		}
+	}
+	if (RuntimeSkeletalCache)
+	{
+		RuntimeSkeletalCache->ReleaseBoundSkeletalMesh(Binding.SetupId, Binding.MotionKey);
+	}
+	return true;
+}
+
 bool UAcCharacterPresentationDomain::ReconcileRuntimeSkeletalBindings(bool bIncludeLocalBindings)
 {
 	check(IsInGameThread());
@@ -268,34 +343,23 @@ bool UAcCharacterPresentationDomain::ReconcileRuntimeSkeletalBindings(bool bIncl
 		{
 			continue;
 		}
-		USkeletalMeshComponent* Component = Iterator.Key().Get();
-		const bool bRetired = Component && Binding.bMirroredActor && Binding.ObjectId != 0 && Mirror &&
-			Mirror->FindMirroredActor(Binding.ObjectId) != Component->GetOwner() &&
-			Mirror->FindDyingCreatureActor(Binding.ObjectId) != Component->GetOwner();
-		if (bRetired)
+		if (ReleaseStaleBinding(Iterator.Key(), Binding))
 		{
-			ClearRuntimeBindingReferences(*Component, Binding.Mesh.Get(), Binding.Sequence.Get());
+			Iterator.RemoveCurrent();
+			bReleased = true;
 		}
-		if (Component && !bRetired)
-		{
-			const UAnimSingleNodeInstance* SingleNode = Component->GetSingleNodeInstance();
-			const bool bUsesMesh = Component->GetSkeletalMeshAsset() == Binding.Mesh.Get();
-			const bool bUsesSequence = SingleNode && SingleNode->GetAnimationAsset() == Binding.Sequence.Get();
-			if (bUsesMesh || bUsesSequence)
-			{
-				continue;  // includes held poses and an incomplete external swap
-			}
-			if (Component->AnimationData.AnimToPlay == Binding.Sequence.Get())
-			{
-				Component->AnimationData.AnimToPlay = nullptr;
-			}
-		}
-		if (RuntimeSkeletalCache)
-		{
-			RuntimeSkeletalCache->ReleaseBoundSkeletalMesh(Binding.SetupId, Binding.MotionKey);
-		}
-		Iterator.RemoveCurrent();
-		bReleased = true;
 	}
 	return bReleased;
+}
+
+void UAcCharacterPresentationDomain::ReconcileMirroredSkeletalBindings()
+{
+	check(IsInGameThread());
+	for (auto Iterator = MirroredSkeletalBindings.CreateIterator(); Iterator; ++Iterator)
+	{
+		const FRuntimeSkeletalBinding* Binding = RuntimeSkeletalBindings.Find(*Iterator);
+		if (Binding && Binding->bMirroredActor && !ReleaseStaleBinding(*Iterator, *Binding)) { continue; }
+		if (Binding && Binding->bMirroredActor) { RuntimeSkeletalBindings.Remove(*Iterator); }
+		Iterator.RemoveCurrent();
+	}
 }

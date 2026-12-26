@@ -159,8 +159,10 @@ public:
 	uint32 ReadNativeRequestedCombatMode() const;
 	EAcNativeGameplayResult RequestNativeMovementAction(EAcNativeMovementAction Action);
 	EAcNativeGameplayResult RequestNativeSelectionKey(uint32 RetailAction);
-	/** #9506: a gamepad's use and target buttons; with AimSourceId, the target ones step among what that item takes. */
-	EAcNativeGameplayResult RequestNativeFocusAction(EAcNativeFocusAction Action, uint32 AimSourceId = 0);
+	/** #9506: a gamepad's use and target buttons; with AimSourceId, the target ones step among what that item takes, and the use
+	 *  one leaves the corpses in BehindWall alone. */
+	EAcNativeGameplayResult RequestNativeFocusAction(EAcNativeFocusAction Action, uint32 AimSourceId = 0, bool bHelpsOthers = false,
+		bool bToGive = false, TArray<uint32> BehindWall = {});
 	EAcNativeGameplayResult RequestNativeAnimationEmote(uint32 Command);
 	EAcNativeGameplayResult RequestNativeSpellCast(uint32 SpellId);
 	bool CopyNativeBook(uint32& InOutRevision, FAcNativeBookSnapshot& Out) const;
@@ -178,6 +180,12 @@ public:
 	uint32 QueryNativeUseTarget(uint32 SourceId, uint32 TargetId) const;
 	/** #9506: whether a gamepad offers TargetId for the native source: the player, or something in the world. */
 	bool IsNativeAimTarget(uint32 SourceId, uint32 TargetId) const;
+	/** #9506: whether a gamepad offers TargetId, who stands in the world, as someone to give an item to. */
+	bool IsNativeGiveTarget(uint32 TargetId) const;
+	/** Whether the object stands or lies in the world, with nobody carrying or wearing it. */
+	bool IsNativePlaced(uint32 ObjectId) const;
+	/** The player's object while in world, else 0. */
+	uint32 GetNativePlayerObjectId() const;
 	EAcNativeGameplayResult AnswerNativeConfirmation(const FAcNativeConfirmationAnswer& Answer, uint32 Epoch);
 	bool IsNativeOtherPlayer(uint32 ObjectId) const;
 	/** Where a dragged item released over TargetId (0: the ground) goes; false without a native session in world. */
@@ -245,6 +253,8 @@ public:
 	const FString& GetLoginAccountName() const { return LoginAccountName; }
 	/** The saved name of the server last logged in to; empty for one that is not saved. */
 	FString GetSessionServerName() const;
+	/** The server last logged in to is saved here, as an ACE one. */
+	bool IsSessionServerAce() const;
 	bool HasSavedPassword(const FString& AccountId) const { return AccountsWithPassword.Contains(AccountId); }
 	/** Add (an empty Id) or update a saved server; returns its id, or empty with OutError. */
 	FString SaveServer(const FAcLobbyServer& Server, FText& OutError);
@@ -390,6 +400,8 @@ private:
 	void TickServerStatus();
 	void RefreshFailedLoginServerStatus();
 	FText DescribeNativeFailure() const;
+	/** A status check or an earlier login found this server to be a classic GDL one. */
+	bool IsKnownClassicGdl(const FString& Host, int32 Port) const;
 	void PrepareServerStatusPreview();
 	void UpdateNativeRenderDiagnostics();
 	static FString DescribeNativeRenderState(uint32 RenderState);
@@ -450,6 +462,8 @@ private:
 	TSharedPtr<FAcLobbyLink> Link;
 	TSharedPtr<FAcNativeLobbySession> Native;
 	TSharedPtr<FAcLobbyServerStatus> ServerStatus;
+	/** "host:port" of each server a login of this run found to be a classic GDL one. */
+	TSet<FString> ClassicGdlServers;
 	FString PipeName;
 	FString StoreDirectory;
 	FAcLobbyState State;

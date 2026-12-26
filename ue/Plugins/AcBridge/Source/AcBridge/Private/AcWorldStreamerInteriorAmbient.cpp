@@ -3,6 +3,7 @@
 #include "AcOccupantLighting.h"
 #include "AcOwnPrimitiveData.h"
 #include "AcPrimitiveDataSlots.h"
+#include "AcWallArtAmbient.h"
 #include "AcWorldStreamer.h"
 #include "AcWorldStreamerHelpers.h"
 #include "AcWorldStreamerState.h"

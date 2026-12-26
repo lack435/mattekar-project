@@ -4,6 +4,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AcExternalInventoryDragOperation.h"
+#include "AcGamepadItemAsk.h"
 #include "AcInventoryDragOperation.h"
 #include "AcInventoryTestAccess.h"
 #include "AcBridgeInputWriter.h"
@@ -289,6 +290,58 @@ bool FAcItemShortcutSelfTargetTest::RunTest(const FString&)
 		TestEqual(TEXT("the source is the kit"), Window.Sent[0].SourceIid, KitIid);
 		TestEqual(TEXT("the target is the player"), Window.Sent[0].TargetIid, PlayerIid);
 	}
+	return true;
+}
+
+// #9506: with a gamepad an item goes on a slot by the buttons that will use it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcItemShortcutGamepadAskTest, "Mattekar.UI.ItemShortcut.PutOnAGamepadButton",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcItemShortcutGamepadAskTest::RunTest(const FString&)
+{
+	using namespace AcInventoryWidgetTests;
+	using ESet = EAcGamepadCrossSet;
+	constexpr uint32 KitIid = 0x80003003u;
+	constexpr uint32 KeyIid = 0x80003004u;
+	constexpr int32 SpellSlot = 5;
+	FSinkWindow Window;
+	if (!Window.Open(*this))
+	{
+		return false;
+	}
+	Publish(Window.Model(), {MakeItem(KitIid, TEXT("Healing Kit"), PlayerIid, 0), MakeItem(KeyIid, TEXT("Old Key"), PlayerIid, 1)});
+	UAcItemShortcutDomain* Shortcuts = NewObject<UAcItemShortcutDomain>();
+	FAcItemShortcutDomainTestAccess::ConnectInventory(*Shortcuts, Window.Domain);
+	ON_SCOPE_EXIT { FAcItemShortcutDomainTestAccess::ConnectInventory(*Shortcuts, nullptr); };
+	TArray<FAcItemShortcutRequest> Edits;
+	FAcItemShortcutDomainTestAccess::CaptureRequests(*Shortcuts, Edits);
+	FAcItemShortcutDomainTestAccess::SeedSnapshot(*Shortcuts, SpellSlot);
+	FAcItemShortcutDomainTestAccess::SetSlotItem(*Shortcuts, 9, KeyIid);
+
+	FAcGamepadItemAsk Ask;
+	Ask.Start(KitIid, TEXT("Healing Kit"), ESet::Left);
+	TestTrue(TEXT("the first eight show until a trigger is held"), Ask.FindShownSet(ESet::None) == ESet::Left &&
+		Ask.FindShownSet(ESet::Right) == ESet::Right);
+	TestFalse(TEXT("a slot with a spell is not offered"), FAcGamepadItemAsk::IsOffered(ESet::Left, SpellSlot, *Shortcuts));
+	TestFalse(TEXT("nor one the bar has not"), FAcGamepadItemAsk::IsOffered(ESet::Both, 2, *Shortcuts));
+	Ask.Press({ESet::Left, SpellSlot}, *Shortcuts, 100.0);
+	Ask.Press({ESet::Both, 2}, *Shortcuts, 100.0);
+	TestTrue(TEXT("and pressing them does nothing"), Edits.IsEmpty() && !Ask.IsAnswered());
+	Ask.Press({ESet::Right, 1}, *Shortcuts, 100.0);
+	TestTrue(TEXT("a used one gives way"), Edits.Num() == 1 && Edits[0].SlotIndex == 9u && Edits[0].ObjectIid == KitIid &&
+		Edits[0].Action == static_cast<uint32>(AC_ITEM_SHORTCUT_ACTION_ASSIGN));
+	TestEqual(TEXT("and its item is named"), Ask.GetNote().ToString(), TEXT("Replaces Old Key"));
+	TestTrue(TEXT("which shows for a moment, with its own set"), Ask.IsAnswered() && !Ask.IsOver(101.0) && Ask.IsOver(102.0) &&
+		Ask.FindShownSet(ESet::None) == ESet::Right);
+	Ask.Press({ESet::Left, 0}, *Shortcuts, 100.5);
+	TestEqual(TEXT("one answer is all"), Edits.Num(), 1);
+
+	Ask.Start(KeyIid, TEXT("Old Key"), ESet::Left);
+	Ask.Press({ESet::Right, 1}, *Shortcuts, 100.0);
+	TestTrue(TEXT("on its own button nothing is sent"), Ask.IsAnswered() && Edits.Num() == 1);
+	Ask.Start(KitIid, TEXT("Healing Kit"), ESet::Left);
+	Ask.Press({ESet::None, FAcGamepadCrosses::Cancel}, *Shortcuts, 100.0);
+	TestTrue(TEXT("Cancel sends nothing"), Ask.IsOver(100.0) && !Ask.IsAnswered() && Edits.Num() == 1);
 	return true;
 }
 

@@ -10,10 +10,12 @@
  * #9506: the wheel of windows under a held gamepad button: a stick or the D-pad marks one of its places, letting go of
  * the button chooses it. Pressed only for a moment the button does what it did without a wheel, on its release. While the
  * wheel is open every pad button and both sticks are its own, and a stick is nothing else's until it has come to rest.
+ * One made for the right stick alone (the spell tabs') leaves the left to the character.
  */
 class ACBRIDGE_API FAcGamepadWheel final
 {
 public:
+	explicit FAcGamepadWheel(bool bInRightStickOnly = false) : bRightStickOnly(bInRightStickOnly) {}
 	/** The wheel's button is down. With bAtOnce it has nothing else to do, and the wheel opens now. */
 	void Hold(const FKeyEvent& Event, bool bAtOnce);
 	bool IsOpen() const { return bOpen; }
@@ -78,4 +80,6 @@ private:
 	bool bByStick = false;
 	bool bOpen = false;
 	bool bSending = false;
+	/** Neither the left stick nor the D-pad, whose thumb may be on the wheel's own button, marks a place; Y is no chat. */
+	bool bRightStickOnly = false;
 };

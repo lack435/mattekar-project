@@ -35,6 +35,8 @@ namespace AcCore
 		AC_CORE_API void ApplyFog(FRegionFogSample& Sample) const;
 		/** A fog mode is set: the sky takes the fog too. */
 		bool IsActive() const { return Target.has_value(); }
+		/** The fog mode's colour (ARGB, alpha 0xFF), or 0 without one. */
+		uint32_t GetFogColor() const { return Target ? Target->FogColor : 0u; }
 		/** A fog mode is set, or a cleared one still holds until the next refresh. */
 		bool HasEffect() const { return Target || Ambient || Fog; }
 

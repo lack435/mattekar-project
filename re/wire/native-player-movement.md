@@ -164,7 +164,21 @@ from Fallen, crouching, sitting or sleeping (VA 0x528DD0). It is accepted
 in the air. The release (VA 0x56BE50) tests, in this order: no walkable
 contact, `0x0024` ("You can't jump while in the air"); the distance
 constraint, silent; a pending motion that forbids a jump, `0x0048`;
-burden, `0x0049`. Native shows the same texts, with two differences left
-open in #9712: a pending action of any kind refuses the jump, and a press
-while crouching, sitting or sleeping stands the character up and jumps, so
-it shows no refusal.
+burden, `0x0049`; a forward command that forbids a jump, `0x0048`.
+
+A motion forbids a jump (VA 0x5285E0) when it is a cast windup
+(`0x1000006F`-`0x10000078`, `0x1000012B`-`0x10000134`), a cast gesture
+(`0x4000001E`-`0x40000039`), `0x10000057`, `0x1000019B`, a reload, unload
+or pickup (`0x40000016`-`0x40000018`), Fallen (`0x40000008`) or a held
+pose (`0x41000012`-`0x41000014`). A swing, a flinch or an emote does not.
+Only the oldest unfinished motion counts, by what was stored as it was
+queued (VA 0x528F70): its own command and, unless it is an action, the
+forward command; a change to or from server control out of a motion that
+forbids a jump also stores `0x0048` (VA 0x528A50, 0x5295D0). A lane's stop
+always stores zero (the add_to_queue call in StopInterpretedMotion). The
+forward command held now is then tested as well, whatever the oldest motion
+said (the second motion_allows_jump call in jump_is_allowed). Native does
+the same (`AcCore::MotionCommand::AllowsJump`, `FMotionSequence::SetJumpPolicy`).
+
+Chosen difference (#9712): a press while crouching, sitting or sleeping
+stands the character up and jumps, so it shows no refusal.

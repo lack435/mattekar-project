@@ -221,7 +221,14 @@ public:
 	 * OnTabSelected handler. C++ only.
 	 */
 	void SetTabEnabled(int32 Index, bool bEnabled, const FText& DisabledReason = FText::GetEmpty());
-	/** Whether tab Index takes a click (SetTabEnabled); false for an index off the strip. */
+	/**
+	 * Take tab Index off the strip, or put it back (all show by default). A tab off the strip leaves no gap, keeps its
+	 * index, and is no choice, as an off tab is (IsTabEnabled is false). The owner shows another page when it takes
+	 * the selected one off. C++ only.
+	 */
+	void SetTabShown(int32 Index, bool bShown);
+	bool IsTabShown(int32 Index) const;
+	/** Whether tab Index takes a click (SetTabEnabled, SetTabShown); false for an index off the strip. */
 	bool IsTabEnabled(int32 Index) const;
 	/**
 	 * Set an optional tooltip shown while tab Index is enabled (empty clears it). While the tab is disabled
@@ -301,6 +308,10 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<FText> DisabledReasons;
+
+	/** Each tab that is off the strip (SetTabShown), by index; it follows Labels. */
+	UPROPERTY(Transient)
+	TArray<bool> Hidden;
 
 	/** Optional tooltip for each enabled tab (SetTabTooltip), by index; follows Labels. */
 	UPROPERTY(Transient)

@@ -21,6 +21,8 @@ namespace AcCore
 	static constexpr uint32_t FreePlayerKillerFlag = 0x200000;
 	static constexpr uint32_t PlayerKillerLiteFlag = 0x2000000;
 	// Lifestone, portal and bindstone: always on the compass.
+	/** How far a gamepad's target buttons, and its use button for a corpse chosen with them, reach. */
+	static constexpr float CorpseReach = 25.0f;
 	static constexpr uint32_t CompassFlags = 0x8044000;
 	static constexpr uint32_t CloakedState = 0x100000;
 	static constexpr uint32_t EnvironmentCollisionState = 0x200000;
@@ -30,7 +32,8 @@ namespace AcCore
 	// SelectNext's sentinel score: farther than anything the radar shows.
 	static constexpr float FarScore = 73728.0f;
 
-	enum class ECandidateKind : uint8_t { Item, Compass, Monster, Player, UnopenedCorpse, Interactable, Anyone, Anything };
+	enum class ECandidateKind : uint8_t { Item, Compass, Monster, Player, UnopenedCorpse, Interactable, Anyone, Anything,
+		Corpse, InteractableOrUnopenedCorpse, AnyoneOrCorpse };
 
 	struct FSelectionKey
 	{
@@ -159,6 +162,14 @@ namespace AcCore
 		return (Target.DescriptionFlags & Player.DescriptionFlags & (PlayerKillerFlag | PlayerKillerLiteFlag)) != 0;
 	}
 
+	bool IsAttackable(const FShadowState& World, uint32_t Id)
+	{
+		const auto Player = World.GetObjects().find(World.GetPlayerId());
+		const auto Target = World.GetObjects().find(Id);
+		return Player != World.GetObjects().end() && Target != World.GetObjects().end() &&
+			IsAttackable(Player->second.Description.Weenie, Target->second.Description.Weenie);
+	}
+
 	static bool IsFellow(const FShadowState& World, uint32_t Id)
 	{
 		return World.GetFellowship().HasMember(Id);
@@ -194,6 +205,14 @@ namespace AcCore
 				(!IsCorpseOpened || !IsCorpseOpened(Id));
 		case ECandidateKind::Anything:
 			return true;
+		case ECandidateKind::Corpse:
+			return (Description.DescriptionFlags & CorpseFlag) != 0;
+		case ECandidateKind::InteractableOrUnopenedCorpse:
+			return IsOfKind(World, Player, Id, Object, ECandidateKind::Interactable, IsCorpseOpened) ||
+				IsOfKind(World, Player, Id, Object, ECandidateKind::UnopenedCorpse, IsCorpseOpened);
+		case ECandidateKind::AnyoneOrCorpse:
+			return IsOfKind(World, Player, Id, Object, ECandidateKind::Anyone, IsCorpseOpened) ||
+				IsOfKind(World, Player, Id, Object, ECandidateKind::Corpse, IsCorpseOpened);
 		case ECandidateKind::Anyone:
 			return IsOfKind(World, Player, Id, Object, ECandidateKind::Player, IsCorpseOpened) ||
 				IsOfKind(World, Player, Id, Object, ECandidateKind::Interactable, IsCorpseOpened);
@@ -204,6 +223,21 @@ namespace AcCore
 						!IsAttackable(Player, Description)));
 		}
 		return false;
+	}
+
+	static bool IsOpenedCorpse(const FSelectionKeyContext& Context, uint32_t Id, const FShadowObject& Object)
+	{
+		return (Object.Description.Weenie.DescriptionFlags & CorpseFlag) != 0 && Context.IsCorpseOpened &&
+			Context.IsCorpseOpened(Id);
+	}
+
+	/** Score, with a gamepad's opened corpses after everything else. */
+	static float ScoreAs(const FSelectionKeyContext& Context, ECandidateKind Kind, uint32_t Id, const FShadowObject& Object)
+	{
+		constexpr float OpenedCorpseScore = 1000.0f;
+		const bool bLast = (Kind == ECandidateKind::Corpse || Kind == ECandidateKind::AnyoneOrCorpse) &&
+			IsOpenedCorpse(Context, Id, Object);
+		return Score(Context.Player, Object.Description.Physics.Position) + (bLast ? OpenedCorpseScore : 0.0f);
 	}
 
 	// CPlayerSystem::SelectNext. bBackward steps nearer, else farther; bFromEnds starts from the nearest
@@ -223,7 +257,7 @@ namespace AcCore
 		const FShadowObject* ReferenceObject = Reference ? FindPlaced(World, Reference) : nullptr;
 		if (!bFromEnds && ReferenceObject)
 		{
-			ReferenceKey.Score = Score(Context.Player, ReferenceObject->Description.Physics.Position);
+			ReferenceKey.Score = ScoreAs(Context, Kind, Reference, *ReferenceObject);
 		}
 		else
 		{
@@ -243,7 +277,7 @@ namespace AcCore
 			{
 				continue;
 			}
-			const FSelectionKey Candidate{Score(Context.Player, Object.Description.Physics.Position), Id};
+			const FSelectionKey Candidate{ScoreAs(Context, Kind, Id, Object), Id};
 			if (bBackward ? IsFarther(ReferenceKey, Candidate) && IsFarther(Candidate, Best)
 				: IsFarther(Candidate, ReferenceKey) && IsFarther(Best, Candidate))
 			{
@@ -339,27 +373,109 @@ namespace AcCore
 		return Mode == ECombatMode::Melee || Mode == ECombatMode::Missile || Mode == ECombatMode::Magic;
 	}
 
-	std::optional<uint32_t> FindStanceTarget(const FShadowState& World, ETargetStep Step,
+	// Two rings, the players' and then the monsters', gone through as one: past the end of one is the other.
+	static std::optional<uint32_t> FindHelpTarget(const FShadowState& World, ETargetStep Step,
 		const FSelectionKeyContext& Context)
 	{
-		const bool bFighting = IsInCombatStance(World);
-		if (Step == ETargetStep::Nearest && !bFighting)
+		const auto IsPlayer = [&World](uint32_t Id)
 		{
-			// A crowd of players never stands in front of the vendor.
-			if (const std::optional<uint32_t> Found = Cycle(World, Context, ECandidateKind::Interactable, 0))
+			const FShadowObject* Object = FindPlaced(World, Id);
+			return Object && (Object->Description.Weenie.DescriptionFlags & PlayerFlag);
+		};
+		const auto Select = [&](bool bPlayers, bool bBackward, bool bFromEnds)
+		{
+			// A player who can be attacked is in the first ring only.
+			return SelectNext(World, Context, bBackward, bFromEnds, bPlayers ? ECandidateKind::Player : ECandidateKind::Monster,
+				false, bPlayers ? std::function<bool(uint32_t)>{} : IsPlayer);
+		};
+		const auto PlayerObject = World.GetObjects().find(World.GetPlayerId());
+		const FShadowObject* Selected = Context.Selection ? FindPlaced(World, Context.Selection) : nullptr;
+		const bool bOnPlayer = Selected && Context.Selection != World.GetPlayerId() && IsPlayer(Context.Selection);
+		const bool bOnMonster = Selected && !bOnPlayer && PlayerObject != World.GetObjects().end() &&
+			IsOfKind(World, PlayerObject->second.Description.Weenie, Context.Selection, *Selected, ECandidateKind::Monster, {});
+		uint32_t Found = 0;
+		if (Step == ETargetStep::Nearest || (!bOnPlayer && !bOnMonster))
+		{
+			Found = Select(true, true, true);
+			Found = Found ? Found : Select(false, true, true);
+		}
+		else
+		{
+			const bool bBackward = Step == ETargetStep::Previous;
+			Found = Select(bOnPlayer, bBackward, false);
+			// The near end of the next ring, or the far end of the one before.
+			Found = Found ? Found : Select(!bOnPlayer, !bBackward, true);
+			Found = Found ? Found : Select(bOnPlayer, !bBackward, true);
+		}
+		return Found ? std::optional<uint32_t>{Found} : std::nullopt;
+	}
+
+	std::optional<uint32_t> FindStanceTarget(const FShadowState& World, ETargetStep Step,
+		const FSelectionKeyContext& Context, bool bHelpsOthers)
+	{
+		const auto PlayerObject = World.GetObjects().find(World.GetPlayerId());
+		if (PlayerObject == World.GetObjects().end())
+		{
+			return std::nullopt;
+		}
+		if (bHelpsOthers && GetPlayerCombatMode(World) == ECombatMode::Magic)
+		{
+			const std::optional<uint32_t> Found = FindHelpTarget(World, Step, Context);
+			if (Found || Context.Reach)
 			{
 				return Found;
 			}
 		}
-		const ECandidateKind Kind = bFighting ? ECandidateKind::Monster : ECandidateKind::Anyone;
-		const auto PlayerObject = World.GetObjects().find(World.GetPlayerId());
-		const FShadowObject* Selected = Context.Selection ? FindPlaced(World, Context.Selection) : nullptr;
-		if (PlayerObject == World.GetObjects().end() || !Selected ||
-			!IsOfKind(World, PlayerObject->second.Description.Weenie, Context.Selection, *Selected, Kind, {}))
+		const auto IsFarCorpse = [&World, &Context](uint32_t Id)
 		{
-			Step = ETargetStep::Nearest;
+			const FShadowObject* Object = FindPlaced(World, Id);
+			return Object && (Object->Description.Weenie.DescriptionFlags & CorpseFlag) &&
+				Distance2D(Context.Player, Object->Description.Physics.Position) > CorpseReach;
+		};
+		const bool bFighting = IsInCombatStance(World);
+		if (Step == ETargetStep::Previous && Context.JustClosedCorpse && !Context.Reach &&
+			FindPlaced(World, Context.JustClosedCorpse) && !IsFarCorpse(Context.JustClosedCorpse) &&
+			!(bFighting && Cycle(World, Context, ECandidateKind::Monster, 0)))
+		{
+			return Context.JustClosedCorpse;
 		}
-		return Cycle(World, Context, Kind, Step == ETargetStep::Nearest ? 0 : Step == ETargetStep::Next ? 1 : -1);
+		const FShadowObject* Selected = Context.Selection ? FindPlaced(World, Context.Selection) : nullptr;
+		const auto StepAmong = [&](ECandidateKind Kind)
+		{
+			const bool bFromSelection = Step != ETargetStep::Nearest && Selected &&
+				IsOfKind(World, PlayerObject->second.Description.Weenie, Context.Selection, *Selected, Kind, Context.IsCorpseOpened);
+			return Cycle(World, Context, Kind, !bFromSelection ? 0 : Step == ETargetStep::Next ? 1 : -1, false, IsFarCorpse);
+		};
+		if (bFighting)
+		{
+			// The corpses wait for the last monster, and a lock on one never goes to them.
+			const std::optional<uint32_t> Monster = StepAmong(ECandidateKind::Monster);
+			if (Monster || Context.Reach)
+			{
+				return Monster;
+			}
+		}
+		if (Selected && Step != ETargetStep::Nearest && IsOpenedCorpse(Context, Context.Selection, *Selected))
+		{
+			// Done with this one: on to what is new, not to the next one done with.
+			if (const std::optional<uint32_t> Fresh = Cycle(World, Context, ECandidateKind::UnopenedCorpse, 0, false, IsFarCorpse))
+			{
+				return Fresh;
+			}
+		}
+		if (bFighting)
+		{
+			return StepAmong(ECandidateKind::Corpse);
+		}
+		if (Step == ETargetStep::Nearest)
+		{
+			// A crowd of players never stands in front of the vendor.
+			if (const std::optional<uint32_t> Found = StepAmong(ECandidateKind::InteractableOrUnopenedCorpse))
+			{
+				return Found;
+			}
+		}
+		return StepAmong(ECandidateKind::AnyoneOrCorpse);
 	}
 
 	bool IsPlaced(const FShadowState& World, uint32_t Id)
@@ -390,6 +506,8 @@ namespace AcCore
 		constexpr float FrontCosine = 0.5f; // 60 degrees to either side
 		constexpr float TouchReach = 1.5f;
 		constexpr float NearbyReach = 6.0f;
+		constexpr float UnopenedCorpseReach = 8.0f;
+		constexpr float InsteadOfOpenedReach = 15.0f;
 		constexpr float HeightReach = 3.0f;
 		const auto PlayerObject = World.GetObjects().find(World.GetPlayerId());
 		if (PlayerObject == World.GetObjects().end() || !Context.Player.CellId)
@@ -416,7 +534,14 @@ namespace AcCore
 		{
 			Selected = nullptr;
 		}
-		if (Selected && Distance2D(Context.Player, Selected->Description.Physics.Position) <= SelectionReach)
+		constexpr float NudgeReach = 3.0f;
+		if (Context.bSelectionFromUse && !(Context.BrokenOffAt && Distance2D(Context.Player, *Context.BrokenOffAt) <= NudgeReach))
+		{
+			// Only what it happened to be: it stands with the rest.
+			Selected = nullptr;
+		}
+		if (Selected && Distance2D(Context.Player, Selected->Description.Physics.Position) <=
+			(Selected->Description.Weenie.DescriptionFlags & CorpseFlag ? CorpseReach : SelectionReach))
 		{
 			return Context.Selection;
 		}
@@ -425,9 +550,13 @@ namespace AcCore
 		const float FacingY = 1.0f - 2.0f * (Turn.X * Turn.X + Turn.Z * Turn.Z);
 		FSelectionKey Front{FarScore, 0};
 		FSelectionKey Nearest{FarScore, 0};
+		FSelectionKey NearestCorpse{FarScore, 0};
+		FSelectionKey FarCorpse{FarScore, 0};
+		FSelectionKey FrontOpened{FarScore, 0};
+		FSelectionKey NearestOpened{FarScore, 0};
 		for (const auto& [Id, Object] : World.GetObjects())
 		{
-			if (Id == World.GetPlayerId() || Id == Context.Selection || !FindPlaced(World, Id))
+			if (Id == World.GetPlayerId() || (Id == Context.Selection && !Context.bSelectionFromUse) || !FindPlaced(World, Id))
 			{
 				continue;
 			}
@@ -436,24 +565,51 @@ namespace AcCore
 			float Z = 0.0f;
 			Offset(Context.Player, Object.Description.Physics.Position, X, Y, Z);
 			const float Distance = std::sqrt(X * X + Y * Y);
-			if (Distance > NearbyReach || std::abs(Z) > HeightReach || !IsUsable(Id, Object) ||
-				((Object.Description.Weenie.DescriptionFlags & CorpseFlag) && Context.IsCorpseOpened &&
-					Context.IsCorpseOpened(Id)))
+			const bool bCorpse = (Object.Description.Weenie.DescriptionFlags & CorpseFlag) != 0;
+			const bool bOpened = IsOpenedCorpse(Context, Id, Object);
+			if (Distance > (bCorpse && !bOpened ? InsteadOfOpenedReach : NearbyReach) || std::abs(Z) > HeightReach ||
+				!IsUsable(Id, Object))
 			{
 				continue;
 			}
+			if (bCorpse && Context.IsBehindWall && Context.IsBehindWall(Id))
+			{
+				continue;
+			}
+			const auto Offer = [](FSelectionKey& Best, const FSelectionKey& Candidate)
+			{
+				Best = IsFarther(Best, Candidate) ? Candidate : Best;
+			};
 			const FSelectionKey Near{Distance, Id};
-			Nearest = IsFarther(Nearest, Near) ? Near : Nearest;
+			if (bCorpse && !bOpened && Distance > UnopenedCorpseReach)
+			{
+				Offer(FarCorpse, Near);
+				continue;
+			}
+			Offer(bOpened ? NearestOpened : Nearest, Near);
+			if (bCorpse && !bOpened)
+			{
+				Offer(NearestCorpse, Near);
+			}
 			const float Cosine = Distance > 0.01f ? (X * FacingX + Y * FacingY) / Distance : 1.0f;
 			if (Distance <= TouchReach || (Distance <= FrontReach && Cosine >= FrontCosine))
 			{
 				// What the player faces beats something as close off to the side.
-				const FSelectionKey Ahead{Distance + 2.0f * (1.0f - Cosine), Id};
-				Front = IsFarther(Front, Ahead) ? Ahead : Front;
+				Offer(bOpened ? FrontOpened : Front, {Distance + 2.0f * (1.0f - Cosine), Id});
 			}
 		}
-		const uint32_t Found = Front.Id ? Front.Id : Selected ? Context.Selection : Nearest.Id;
-		return Found ? std::optional<uint32_t>{Found} : std::nullopt;
+		// A corpse still to be opened comes before one done with, wherever it lies; a door behind the player does not.
+		for (const uint32_t Found : {Front.Id, NearestCorpse.Id, FrontOpened.Id, Selected ? Context.Selection : 0u, Nearest.Id,
+			NearestOpened.Id})
+		{
+			if (Found)
+			{
+				// Rather than open one again, it goes a little further for a new one.
+				const bool bAgain = Found == FrontOpened.Id || Found == NearestOpened.Id;
+				return bAgain && FarCorpse.Id ? FarCorpse.Id : Found;
+			}
+		}
+		return std::nullopt;
 	}
 
 	std::optional<uint32_t> FindCombatAutoTarget(const FShadowState& World, const FSelectionKeyContext& Context,

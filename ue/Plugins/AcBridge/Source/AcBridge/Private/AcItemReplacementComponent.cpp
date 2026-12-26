@@ -44,7 +44,7 @@ static TAutoConsoleVariable<int32> CVarRemasteredItemsTrace(TEXT("ac.RemasteredI
 // a fraction of this; the rest covers a burst of items seen at once, which create one a frame.
 static constexpr double AcItemMeshWaitSeconds = 2.0;
 
-static bool AcRemasteredItemsReviewedOff()
+bool AcRemasteredItemsReviewedOff()
 {
 #if !UE_BUILD_SHIPPING
 	return CVarRemasteredItems.GetValueOnGameThread() == 0;
@@ -207,6 +207,7 @@ void UAcItemReplacementComponent::SetRecolor(const UStaticMeshComponent& Source,
 					Component->Recolor.Add(Material);
 				}
 				Component->ApplyRecolor();
+				Component->SetComponentTickEnabled(true);
 			}
 			return;
 		}
@@ -269,6 +270,7 @@ bool UAcItemReplacementComponent::IsHiddenForLoad(const AActor& Owner)
 
 void UAcItemReplacementComponent::ApplyRecolor()
 {
+	bFadeUnresolved = false;
 	if (!Replacement)
 	{
 		return;
@@ -298,7 +300,9 @@ void UAcItemReplacementComponent::ApplyRecolor()
 		UMaterialInterface* Stable = UAcEffectsDomain::ResolveStableMaterial(this, Current);
 		if (Current && !Stable)
 		{
-			continue; // one of the fades, its source not resolved yet: the effects owner settles it
+			// One of the fades, its source not resolved yet: the effects owner settles it, and a later tick looks again.
+			bFadeUnresolved = true;
+			continue;
 		}
 		if (Stable != Wanted && !(Weather && Stable && Weather->GetSurfaceWeatherSource(Stable) == Wanted))
 		{
@@ -316,7 +320,8 @@ void UAcItemReplacementComponent::TickComponent(float DeltaTime, ELevelTick Tick
 		DestroyComponent();
 		return;
 	}
-	if (IsWanted())
+	const bool bWanted = IsWanted();
+	if (bWanted)
 	{
 		Present();
 	}
@@ -324,6 +329,34 @@ void UAcItemReplacementComponent::TickComponent(float DeltaTime, ELevelTick Tick
 	{
 		Restore();
 	}
+	// Awake while its mesh or its tinted look still loads or a fade holds a slot, and to ask again for a mesh that failed.
+	SleepWhenIdle(*this, !bWanted || (bApplied && bVariantResolved && MeshPendingSinceSeconds < 0.0 && !bFadeUnresolved));
+}
+
+uint32 UAcItemReplacementComponent::GetSleepSignature() const
+{
+	using namespace AcPlacedSleep;
+	if (!IsValid(Source))
+	{
+		return 0u;
+	}
+	// A placed prop or town remaster that takes the static adds its component to the actor (HashSource); a prop that
+	// takes or leaves a mirrored object is noted by the mirror's call (Attach).
+	uint32 Hash = Combine(HashSource(*Source), GetTypeHash(Directory));
+	Hash = Combine(Hash, PlacementVariant);
+	Hash = Combine(Hash, PosedVariant);
+	Hash = Combine(Hash, (bNoDraw ? 1u : 0u) | (bApplied ? 2u : 0u) | (bSourceVisible ? 4u : 0u) | (bVariantResolved ? 8u : 0u) |
+		(MeshPendingSinceSeconds >= 0.0 ? 16u : 0u) | (bClaimedByProp ? 32u : 0u));
+	if (IsValid(Replacement))
+	{
+		Hash = Combine(Hash, Replacement->GetVisibleFlag() ? 1u : 0u);
+		Hash = Combine(Hash, Replacement->GetStaticMesh());
+		for (const UMaterialInterface* Material : Replacement->OverrideMaterials)
+		{
+			Hash = Combine(Hash, Material);
+		}
+	}
+	return Hash;
 }
 
 void UAcItemReplacementComponent::TraceAfterTick(UWorld* World, ELevelTick TickType, float DeltaSeconds)

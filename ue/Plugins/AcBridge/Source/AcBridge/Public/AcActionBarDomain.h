@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "AcDomain.h"
 #include "AcActionBarSpellDrop.h"
+#include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/PimplPtr.h"
 #include "UObject/SoftObjectPath.h"
@@ -186,18 +187,53 @@ public:
 	void ApplyKeyLabels(UAcActionBarWidget& Widget) const;
 	/** Whether the request in flight is a tab switch (false while none is pending). */
 	bool IsSpellTabSwitchPending() const;
-	//~ #9506: a spell put on a key by a gamepad, on the native backend (AcActionBarDomainPut.cpp)
-	/** The tab whose spells the spell bar's keys cast (INDEX_NONE: none yet), and the one beside Tab, round the ends. */
-	int32 GetKeyedTab() const;
-	int32 StepKeyedTab(int32 Tab, int32 Way) const;
-	/** The spell on each of Tab's keys, 0 for a gap (a split bar has them); false while they are not all known. */
-	bool GetKeyedSpells(int32 Tab, TArray<int32>& OutSpells) const;
-	bool CanPutSpell(int64 SpellId, int32 Tab, int32 Key) const;
+	//~ #9506: the spell bar for a gamepad in the magic stance (AcActionBarDomainGamepad.cpp)
+	/** What the cast button casts, and where on the bar it is. */
+	struct FSpellInUse
+	{
+		int32 Tab = INDEX_NONE;
+		/** The tab's spells in the order the bar is read. */
+		TArray<int64> Spells;
+		/** The selected one's place in Spells; INDEX_NONE for the wielded caster's own spell and with none selected. */
+		int32 Place = INDEX_NONE;
+		/** Null with none selected; the bar's, so good until it changes. */
+		const struct FAcUiActionBarSpell* Spell = nullptr;
+		/** The wielded caster's own spell is on this bar, before the first of Spells, and is the one selected. */
+		bool bHasEndowment = false;
+		bool bEndowment = false;
+	};
+	/** The tab the spell keys act on: the one shown by the spell bar window used last (INDEX_NONE: none yet). */
+	int32 GetTabInUse() const;
+	FSpellInUse FindSpellInUse() const;
 	/**
-	 * Put SpellId on that key, in place of the spell there; one Tab holds already trades places with it. The others keep
-	 * their keys. In any combat stance. False when nothing was sent.
+	 * Select the spell after or before the selected one. Past the tab's end, with bMayCross, the first or last spell of
+	 * the next tab that way that has any. False when nothing was selected.
 	 */
-	bool PutSpell(int64 SpellId, int32 Tab, int32 Key);
+	bool StepSpellForGamepad(bool bNext, bool bMayCross);
+	/** Open Tab, empty or not. Its selected spell is as the player left it; its first when it never had one. */
+	bool ChooseTabForGamepad(int32 Tab);
+	/**
+	 * Whether the bar shows what the two above last selected, so that the next step starts from it. Retail's client answers
+	 * some frames later, and a spell on another tab is selected only once that tab is open. Asked every frame.
+	 */
+	bool SettleSpellForGamepad();
+	/** The pad is no longer on the bar: what it still waits to select is not wanted. */
+	void ForgetSpellForGamepad() { SpellAhead.Reset(); }
+	//~ #9506: spells put on the bar by a gamepad (UAcGamepadSpellsDomain)
+	/** Open Tab, as a click on its number does; no spell of it is selected. */
+	bool OpenTabForGamepad(int32 Tab);
+	/** Show the spell bar in every combat stance, as the magic stance does, while the player puts spells on it. */
+	void SetShownForPlacing(bool bShown);
+	bool IsShownForPlacing() const { return bShownForPlacing; }
+	/** Bar as it is shown then. */
+	const FAcUiActionBarState& AsShown(const FAcUiActionBarState& Bar) const;
+	/** A change asked for is not on the bar yet. */
+	bool AwaitsSpellBar() const;
+	/**
+	 * What letting go of Drag over the open tab, before its spell at Place (its count: after the last), does with a mouse.
+	 * One dragged off another tab leaves that one, as between a split bar's windows.
+	 */
+	EAcUiItemSlotDrop PutSpellForGamepad(class UAcSpellDragOperation& Drag, int32 Place);
 	/** 1 when the Magic snapshot lists SpellId as learned, 0 when it does not, -1 without a snapshot. */
 	int32 GetSpellLearnedState(int64 SpellId) const;
 	/** The bar the UI model shows now, or null without one. */
@@ -222,6 +258,20 @@ public:
 	void SetInputForTesting(const class UAcBridgeInput* Input);
 
 private:
+	/** Select SpellId on Tab, the tab in use; 0 for the wielded caster's own. */
+	bool SelectSpellInUse(int32 Tab, int64 SpellId);
+	/** The same once Tab is open, and SettleSpellForGamepad waits for it to show. */
+	bool SelectSpellAhead(int32 Tab, int64 SpellId);
+	/** Selected, or about to be, and not yet seen on the bar. */
+	struct FSpellAhead
+	{
+		int32 Tab = INDEX_NONE;
+		/** 0 for the wielded caster's own; INDEX_NONE for whatever Tab has selected already. */
+		int64 SpellId = INDEX_NONE;
+		bool bSent = false;
+		double AskedSeconds = 0.0;
+	};
+	TOptional<FSpellAhead> SpellAhead;
 	friend class FAcActionBarRenditionParticipant;
 	friend class FAcActionBarRenditionParticipantStateTest;
 	friend class FAcActionBarSpellTabsTest;
@@ -244,8 +294,9 @@ private:
 	friend class FAcSpellBarSplitWindowsTest;
 	friend class FAcSpellBarTabDragTest;
 	friend class FAcSpellBarGapsTest;
-	friend class FAcGamepadSpellAskTest;
-	friend class FAcSpellBarSplitPutTest;
+	friend class FAcGamepadSpellWalkTest;
+	friend class FAcSpellBarNativeSplitTest;
+	friend class FAcGamepadPlacesSpellsTest;
 	friend class FAcSpellBarSlotKeysTest;
 	friend class FAcSpellBarEndowmentTest;
 	friend class FAcSpellBarEndowmentSplitTest;
@@ -277,6 +328,8 @@ private:
 	void UnregisterRenditionParticipant();
 	void RefreshActionBarIcons();
 	void HandleShortcutKeys();
+	/** Sends Edit to the native session; unset when another backend runs. */
+	TOptional<bool> SendNativeFavorite(const FAcNativeFavoriteEdit& Edit) const;
 	/** #3698: melee and missile's power keys, while the combat bar shows. */
 	void HandleCombatKeys(const FAcUiActionBarState& Bar);
 	/** Give the bar its slots' key labels when the committed bindings (or the bar) changed. */
@@ -294,6 +347,11 @@ private:
 	/** Publish a SELECT_TAB request for Tab through the writer (or the test sender); its sequence or 0. */
 	uint32 SendSpellTabRequest(uint32 Tab);
 	TSubclassOf<UAcActionBarWidget> ResolveActionBarClass();
+
+	bool bShownForPlacing = false;
+	/** AsShown's copy, and the frame it was made in. */
+	mutable TPimplPtr<FAcUiActionBarState> PlacingBar;
+	mutable uint64 PlacingFrame = 0;
 
 	UPROPERTY(EditAnywhere, Config, Category = "Mattekar|UI")
 	// Native is the shipped action-bar layout so the combat power slider's width cannot be

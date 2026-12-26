@@ -4,6 +4,7 @@
 
 #include "AcSocialWidget.h"
 
+#include "AcBookCodePage.h"
 #include "AcShellGamepad.h"
 #include "AcSocialDomain.h"
 #include "AcCore/AcSocialActions.h"
@@ -41,7 +42,7 @@ void UAcSocialWidget::AskPrompt(UAcUiConfirmation* Prompt, FName Key, int64 Id, 
 
 void UAcSocialWidget::AskNativeAllegiance(const AcCore::FSocialActionPrompt& Prompt, uint32 Generation)
 {
-	const FText Name = FText::FromString(UTF8_TO_TCHAR(Prompt.Name.c_str()));
+	const FText Name = FText::FromString(AcBookCodePage::Decode(Prompt.Name));
 	FText Question;
 	FText ConfirmLabel;
 	EAcUiButtonRole Role = EAcUiButtonRole::Destructive;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AcCharacterCreateGear.h"
 #include "AcCharacterScreenPresence.h"
 #include "Containers/StaticArray.h"
 #include "Internationalization/Text.h"
@@ -58,6 +59,8 @@ struct FAcCharacterCreateView
 	FText Lore;
 	TArray<FAcCharacterCreateFact> LeftFacts;
 	TArray<FAcCharacterCreateFact> RightFacts;
+	/** Under the attributes: what the character starts with. */
+	TArray<FAcCharacterCreateGearItem> Gear;
 	/** The right panel has something in it. */
 	bool bRightPanel = true;
 	/** Beside the name: an error, or what the player waits for. Usually empty. */
@@ -99,6 +102,8 @@ public:
 	UAcUiButton& GetNext() const { return *Next; }
 
 	void Present(const FAcCharacterCreateView& View);
+	/** The gear again, its pictures having loaded. */
+	void ShowGear(const TArray<FAcCharacterCreateGearItem>& Items) { Gear->Show(Items); }
 	/** Shows or hides the whole stage; it fades in when shown. bPassing: the other stage changes over with it. */
 	void Show(bool bShow, bool bPassing);
 	bool IsShown() const { return Presence.IsShown(); }
@@ -135,6 +140,9 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAcCharacterCreateRail> Rail = nullptr;
 	UPROPERTY(Transient) TObjectPtr<USizeBox> LeftPanel = nullptr;
 	UPROPERTY(Transient) TObjectPtr<USizeBox> RightPanel = nullptr;
+	/** The right panel itself, over the gear's own. */
+	UPROPERTY(Transient) TObjectPtr<UBorder> RightBorder = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcCharacterCreateGear> Gear = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UVerticalBox> LeftColumn = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UVerticalBox> RightColumn = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UWidget> LeftHeading = nullptr;
@@ -198,4 +206,6 @@ private:
 	float FittedControls = -1.0f;
 	EAcCharacterCreateStep FittedStep = EAcCharacterCreateStep::Summary;
 	float FittedTowns = 0.0f;
+	/** The height the right side has, from the last Fit. */
+	float RightRoom = 0.0f;
 };

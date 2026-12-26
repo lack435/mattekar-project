@@ -7,6 +7,7 @@
 #include "AcCore/AcSocialActions.h"
 #include "AcNativeChatRooms.h"
 #include "AcNativeCommerce.h"
+#include "AcNativeWireText.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/AutomationTest.h"
 
@@ -178,6 +179,60 @@ bool FAcNativePlayerKillerChatTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeAccentedChatTest,
+	"Mattekar.NativeCore.Gameplay.AccentedChat", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeAccentedChatTest::RunTest(const FString& Parameters)
+{
+	// #9712: the wire's text is Windows-1252, one byte a character, as retail types and shows it.
+	const FString Accented = TEXT("caf\u00E9 5\u20AC \u201Cok\u201D");
+	const std::string Wire = "caf\xe9 5\x80 \x93ok\x94";
+	FAcNativeChatCommand Command;
+	TestTrue(TEXT("accented speech goes out in the game's code page"),
+		AcParseNativeChatCommand(Accented, Command) == EAcNativeGameplayResult::Queued &&
+		AcEncodeNativeChatCommand(2, Command) == AcCore::EncodeTalk(2, Wire));
+	TestTrue(TEXT("so do a tell's words"),
+		AcParseNativeChatCommand(TEXT("/tell A Friend, ") + Accented, Command) == EAcNativeGameplayResult::Queued &&
+		AcEncodeNativeChatCommand(2, Command) == AcCore::EncodeTalkDirectByName(2, Wire, "A Friend"));
+	TestTrue(TEXT("an emote's"),
+		AcParseNativeChatCommand(TEXT(":") + Accented, Command) == EAcNativeGameplayResult::Queued &&
+		AcEncodeNativeChatCommand(2, Command) == AcCore::EncodeEmote(2, Wire));
+	TestTrue(TEXT("a server command's"),
+		AcParseNativeChatCommand(TEXT("@name ") + Accented, Command) == EAcNativeGameplayResult::Queued &&
+		AcEncodeNativeChatCommand(2, Command) == AcCore::EncodeTalk(2, "@name " + Wire));
+	TestTrue(TEXT("and an AFK message's"),
+		AcParseNativeChatCommand(TEXT("/afk msg ") + Accented, Command) == EAcNativeGameplayResult::Queued &&
+		Command.Afk.IsSet() && Command.Afk->Message == Wire + "\n");
+	FAcNativeSocialCommand Social;
+	TestTrue(TEXT("a friend's name too"), AcParseNativeSocialCommand(TEXT("/friends add Jos\u00E9"), Social) &&
+		Social.Action.Text == "Jos\xe9");
+
+	// Nothing the code page lacks is sent: a letter of another alphabet, an emoji, a control character.
+	for (const TCHAR* Input : {TEXT("\u0142"), TEXT("hi \u041F\u0440"), TEXT("\U0001F600"), TEXT("a\tb"), TEXT("a\u0085b"),
+		TEXT("a\u007Fb")})
+	{
+		TestTrue(TEXT("a character the game cannot carry is refused"),
+			AcParseNativeChatCommand(Input, Command) == EAcNativeGameplayResult::InvalidText);
+	}
+	TestTrue(TEXT("text from elsewhere becomes question marks, never other bytes"),
+		AcEncodeNativeWireText(TEXT("a\u0142\u20AC")) == "a?\x80");
+
+	// Every byte but the terminator survives a round trip, so a plugin's text goes out as it came.
+	std::string Bytes;
+	for (int32 Byte = 1; Byte < 256; ++Byte)
+	{
+		Bytes.push_back(static_cast<char>(Byte));
+	}
+	TestTrue(TEXT("every byte round-trips"), AcEncodeNativeWireText(AcDecodeNativeWireText(Bytes)) == Bytes);
+
+	// The same bytes back from the server: a transient line holding "caf" and 0xE9, 0x80.
+	const uint8 Received[] = {0xEB, 0x02, 0, 0, 5, 0, 'c', 'a', 'f', 0xE9, 0x80, 0};
+	FAcNativeGameplayText Shown;
+	TestTrue(TEXT("received text shows its accents"),
+		AcDecodeNativeGameplayText(Received, sizeof(Received), Shown) && Shown.Text == TEXT("caf\u00E9\u20AC"));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeGameplayRouteTest,
 	"Mattekar.NativeCore.Gameplay.ChatRoute",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -239,6 +294,17 @@ bool FAcNativeGameplayRouteTest::RunTest(const FString& Parameters)
 			AcParseNativeChatCommand(Route.Key, Talk) == EAcNativeGameplayResult::Queued &&
 			AcEncodeNativeChatCommand(0x12345678, Talk) == *Route.Value);
 	}
+	for (const TCHAR* Name : {TEXT("lifestone"), TEXT("marketplace")})
+	{
+		TestTrue(FString::Printf(TEXT("/%s with a word sends nothing and names its help page"), Name),
+			AcParseNativeChatCommand(FString::Printf(TEXT("/%s now"), Name), Talk) == EAcNativeGameplayResult::Queued &&
+			!Talk.Recall.IsSet() && Talk.Local.IsSet() && AcEncodeNativeChatCommand(9, Talk).empty() &&
+			AcAnswerNativeLocalCommand(*Talk.Local, FAcNativeLocalContext{})[0].Text == FString::Printf(
+				TEXT("Please see @help %s for more information on how to use this command."), Name));
+	}
+	TestTrue(TEXT("/say rejoins its words with single spaces"),
+		AcParseNativeChatCommand(TEXT("/say  one   two "), Talk) == EAcNativeGameplayResult::Queued &&
+		AcEncodeNativeChatCommand(9, Talk) == AcCore::EncodeTalk(9, "one two"));
 	TestTrue(TEXT("saying a recall command does not recall and clears the previous typed route"),
 		AcParseNativeChatCommand(TEXT("/say @mp"), Talk) == EAcNativeGameplayResult::Queued &&
 		AcEncodeNativeChatCommand(9, Talk) == AcCore::EncodeTalk(9, "@mp"));
@@ -622,14 +688,25 @@ bool FAcNativeChatPoseTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The explicit Say route allows a chat pose"),
 		AcParseNativeChatCommand(TEXT("/say before *BoWs* after"), Command) == EAcNativeGameplayResult::Queued &&
 		Command.bAllowChatPose);
-	std::string_view Motion;
-	const AcCore::FDatChatPose* Pose = AcTakeNativeChatPose(Table, Command.Text, Motion);
+	const TArray<FAcNativeChatPose> Poses = AcTakeNativeChatPoses(Table, Command.Text);
 	TestTrue(TEXT("Alias lookup retains both phrases and removes only the marked pose"),
-		Pose && Motion == "Bend" && Pose->LocalText == "bow." && Pose->BroadcastText == "bows." &&
-		Command.Text == TEXT("before  after"));
-	FString Unrecognized = TEXT("*unknown* *bows*");
-	TestTrue(TEXT("A later pose stays literal when the first pair is unrecognized"),
-		!AcTakeNativeChatPose(Table, Unrecognized, Motion) && Unrecognized == TEXT("*unknown* *bows*"));
+		Poses.Num() == 1 && Poses[0].MotionName == "Bend" && Poses[0].Pose->LocalText == "bow." &&
+		Poses[0].Pose->BroadcastText == "bows." && Command.Text == TEXT("before  after"));
+	struct FMarked
+	{
+		const TCHAR* Text;
+		int32 Poses;
+		const TCHAR* Left;
+	};
+	for (const FMarked& Marked : {FMarked{TEXT("*unknown* *bows*"), 0, TEXT("*unknown* *bows*")},
+		FMarked{TEXT("hi <bows>"), 1, TEXT("hi")}, FMarked{TEXT("*bows* and <bows>"), 2, TEXT("and")},
+		FMarked{TEXT("<no> <bows> a <bows>"), 2, TEXT("<no>  a")}, FMarked{TEXT("1 < 2 *"), 0, TEXT("1 < 2 *")},
+		FMarked{TEXT("<>**"), 0, TEXT("<>**")}, FMarked{TEXT("<bows>"), 1, TEXT("")}})
+	{
+		FString Text = Marked.Text;
+		TestEqual(FString::Printf(TEXT("Poses in %s"), Marked.Text), AcTakeNativeChatPoses(Table, Text).Num(), Marked.Poses);
+		TestEqual(FString::Printf(TEXT("Text left of %s"), Marked.Text), Text, FString(Marked.Left));
+	}
 	TestTrue(TEXT("A custom text emote treats the pose spelling as literal text"),
 		AcParseNativeChatCommand(TEXT("/me *bows*"), Command) == EAcNativeGameplayResult::Queued &&
 		!Command.bAllowChatPose && Command.Text == TEXT("*bows*"));
@@ -798,6 +875,17 @@ bool FAcNativeRoomChatTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("An Olthoi player uses its tracked room"), AcResolveNativeRoom(Tracker, ERoom::Olthoi, 0, true), 43u);
 	TestEqual(TEXT("Leaving an allegiance clears the resolved room"),
 		AcResolveNativeRoom(Tracker, ERoom::Allegiance, uint64{1} << 0x1B, false), 0u);
+
+	const auto Refusal = [&Tracker](ERoom Room)
+	{
+		uint32 ChatType = 0;
+		const FString Text = AcNativeRoomRefusal(Tracker, Room, ChatType);
+		return FString::Printf(TEXT("%s [%u]"), *Text, ChatType);
+	};
+	TestEqual(TEXT("A room not listened to"), Refusal(ERoom::Roleplay),
+		FString(TEXT("You are not listening to the Roleplay channel! [0]")));
+	TestEqual(TEXT("A room the server gave no ID"), Refusal(ERoom::Trade), FString(TEXT("Turbine chat is not available. [0]")));
+	TestEqual(TEXT("No allegiance"), Refusal(ERoom::Allegiance), FString(TEXT("You are not in an allegiance! [26]")));
 
 	const uint32 Header[] = {0xF7DE, 66, 1, 1, 1, 0xB00B5, 1, 0xB00B5, 0, 34, 41};
 	const uint8 Body[] = {1, 'N', 0, 1, 0xA9, 3, 12, 0, 0, 0, 42, 0, 0, 0x50, 0, 0, 0, 0, 2, 0, 0, 0};

@@ -24,6 +24,7 @@
 #include "Kit/AcUiWindowFrame.h"
 
 #include "Components/ScrollBox.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ConfigCacheIni.h"
@@ -471,6 +472,17 @@ bool FAcChatSettingsWindowTest::RunTest(const FString& Parameters)
 	}
 	TellRow->OnClicked.Broadcast();
 	TestTrue(TEXT("a row's click selects its kind"), Window->GetSelectedKind() == EAcChatKind::Tell && TellRow->IsSelected());
+	if (IConsoleVariable* Force = IConsoleManager::Get().FindConsoleVariable(TEXT("ac.Native.ForceClassicGdl")))
+	{
+		const bool bWasForced = Force->GetBool();
+		Window->SelectKind(EAcChatKind::Society);
+		TestTrue(TEXT("society chat can be selected"), Window->GetSelectedKind() == EAcChatKind::Society);
+		Force->Set(true, ECVF_SetByConsole);
+		Window->SelectKind(EAcChatKind::Society);
+		TestTrue(TEXT("but not on a server without it"), Window->GetSelectedKind() == EAcChatKind::Speech);
+		Force->Set(bWasForced, ECVF_SetByConsole);
+		Window->SelectKind(EAcChatKind::Tell);
+	}
 	TestFalse(TEXT("Reset is off until the kind has a colour of its own"), Reset->GetIsEnabled());
 	TestFalse(TEXT("so is Reset all"), ResetAll->GetIsEnabled());
 

@@ -9,6 +9,7 @@
 #include "AcBridgeSubsystem.h"
 #include "AcBridgeInput.h"
 #include "AcBridgeInputWriter.h"
+#include "AcGamepadCrossDomain.h"
 #include "AcTargetedUse.h"
 #include "AcTargetedUseDomain.h"
 #include "AcInventory.h"
@@ -578,7 +579,7 @@ bool UAcInventoryDomain::SubmitOperation(uint32 Action, int64 SourceIid,
 	{
 		return false;
 	}
-	Model->MarkOperationSubmitted(RequestId, Action, Request.SourceIid);
+	Model->MarkOperationSubmitted(RequestId, Action, Request.SourceIid, {}, Request.TargetIid);
 	// The loot window shows the request at once: a Take's item fades (#2036), Loot all waits.
 	RefreshStoreAction();
 	return true;
@@ -629,6 +630,11 @@ bool UAcInventoryDomain::UseSourceOnTarget(int64 SourceIid, int64 TargetIid)
 		SourceIid, TargetIid, 0, 0u, 0u);
 }
 
+UAcGamepadCrossDomain* UAcInventoryDomain::GetGamepadCrosses() const
+{
+	return Subsystem ? Subsystem->GetDomain<UAcGamepadCrossDomain>() : nullptr;
+}
+
 UAcSettingsModel* UAcInventoryDomain::GetSettingsModel() const
 {
 	if (SettingsModelForTesting != nullptr)
@@ -659,6 +665,14 @@ void UAcInventoryDomain::Notify(const FText& Text, EAcNotificationSeverity Sever
 	if (Notifications != nullptr)
 	{
 		Notifications->Post(Text, Severity);
+	}
+}
+
+void UAcInventoryDomain::WithdrawNotice(const FText& Text) const
+{
+	if (Notifications)
+	{
+		Notifications->Withdraw(Text);
 	}
 }
 
@@ -980,6 +994,28 @@ int64 UAcInventoryDomain::GetSelectedGiveTargetIid() const
 	const FAcUiSelection& Selection = UiModel->GetSelection();
 	return Selection.bValid && Selection.bHasTarget
 		? Selection.SelectedIid : 0;
+}
+
+UAcBridgeInput* UAcInventoryDomain::GetGamepadInUse() const
+{
+	UAcBridgeInput* Input = Subsystem ? Subsystem->GetInputSource() : nullptr;
+#if WITH_DEV_AUTOMATION_TESTS
+	Input = InputForTesting ? InputForTesting.Get() : Input;
+#endif
+	return Input ? Input->IfGamepadInUse() : nullptr;
+}
+
+int64 UAcInventoryDomain::GetGamepadGiveTarget() const
+{
+	const int64 TargetIid = GetSelectedGiveTargetIid();
+#if WITH_DEV_AUTOMATION_TESTS
+	if (GiveTargetForTesting)
+	{
+		return GiveTargetForTesting(TargetIid) ? TargetIid : 0;
+	}
+#endif
+	const UAcLobbyDomain* Lobby = Subsystem ? Subsystem->GetDomain<UAcLobbyDomain>() : nullptr;
+	return Lobby && Lobby->IsNativeGiveTarget(static_cast<uint32>(TargetIid)) ? TargetIid : 0;
 }
 
 bool UAcInventoryDomain::TakeItemPreferred(int64 Iid)

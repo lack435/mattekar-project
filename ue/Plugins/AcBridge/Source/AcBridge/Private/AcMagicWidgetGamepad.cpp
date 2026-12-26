@@ -2,7 +2,7 @@
 
 #include "AcMagicWidget.h"
 
-#include "AcGamepadCrossDomain.h"
+#include "AcGamepadSpellsDomain.h"
 #include "AcGamepadWindow.h"
 #include "AcLayoutProfileStore.h"
 #include "AcMagicDomain.h"
@@ -21,6 +21,7 @@
 #define LOCTEXT_NAMESPACE "MattekarMagic"
 
 static const FName GAcSpellExamine(TEXT("Examine"));
+static const FName GAcSpellCast(TEXT("Cast"));
 static const FName GAcSpellForget(TEXT("Forget"));
 
 void UAcMagicWidget::DescribeForGamepad(FAcGamepadWindow& Out)
@@ -33,6 +34,12 @@ void UAcMagicWidget::DescribeForGamepad(FAcGamepadWindow& Out)
 	}
 	Out.Panes = {{Controls[ActiveTab]->GetCachedWidget(), ActiveTab}, {Lists[ActiveTab]->GetCachedWidget(), ActiveTab}};
 	Out.StartPane = 1;
+	if (UAcGamepadSpellsDomain* Spells = ActiveTab == 0 && Domain->UsesNativeCasting() ? Domain->GetGamepadSpells() : nullptr;
+		Spells && Spells->CanPlace())
+	{
+		// The spell bar itself is the window's next part.
+		Out.Panes.AddDefaulted_GetRef().Enter = [this, Spells]() { Spells->StartBrowsing(*this); };
+	}
 	Out.RowPress = [this](const UAcUiListRow& Row)
 	{
 		return ActiveTab == 0 ? DescribeSpellPress(Row) : ActiveTab == 1 ? DescribeEffectPress(Row) : DescribeComponentPress(Row);
@@ -50,10 +57,20 @@ FAcGamepadWindow::FItemPress UAcMagicWidget::DescribeSpellPress(const UAcUiListR
 	{
 		return Press;
 	}
-	if (UAcGamepadCrossDomain* Crosses = Domain->GetGamepadCrosses(); Crosses && Crosses->CanAskForButton())
+	if (UAcGamepadSpellsDomain* Spells = Domain->GetGamepadSpells(); Spells && Domain->UsesNativeCasting() && Spells->CanPlace())
 	{
-		Press.Label = LOCTEXT("GamepadPut", "Put on a Button");
-		Press.Act = [this, Crosses, SpellId, Name = Spell->Name]() { Crosses->AskForButton(*this, SpellId, Name); };
+		Press.Label = LOCTEXT("GamepadPlace", "Put on Spell Bar");
+		Press.Act = [this, Spells, SpellId, Name = Spell->Name]()
+		{
+			Spells->StartPlacing(*this, SpellId, Name, [this, Name](int32 Tab)
+			{
+				if (WindowChrome)
+				{
+					WindowChrome->SetStatus(FText::Format(LOCTEXT("GamepadPlaced", "{0} is on spell tab {1}."),
+						FText::FromString(Name), FText::AsNumber(Tab + 1)), EAcUiTone::Positive);
+				}
+			});
+		};
 	}
 	Press.Options = [this, SpellId, &Row]() { OpenSpellMenu(SpellId, Row); };
 	if (Domain->UsesNativeCasting())
@@ -131,6 +148,13 @@ void UAcMagicWidget::OpenSpellMenu(int64 SpellId, const UAcUiListRow& Row)
 		return;
 	}
 	TArray<FAcUiMenuItem> Items;
+	if (Domain->UsesNativeCasting())
+	{
+		FAcUiMenuItem& Cast = Items.AddDefaulted_GetRef();
+		Cast.Label = LOCTEXT("Cast", "Cast");
+		Cast.Payload.Id = SpellId;
+		Cast.Payload.Key = GAcSpellCast;
+	}
 	FAcUiMenuItem& Examine = Items.AddDefaulted_GetRef();
 	Examine.Label = LOCTEXT("GamepadExamine", "Examine");
 	Examine.Payload.Id = SpellId;
@@ -154,7 +178,11 @@ void UAcMagicWidget::HandleSpellMenuChosen(UAcUiContextMenu& Menu, const FAcUiPa
 {
 	// The spell's detail shows under the list, and Forget asks about the spell shown there.
 	ActivateRow(Payload.Id, false);
-	if (Payload.Key == GAcSpellForget)
+	if (Payload.Key == GAcSpellCast)
+	{
+		Domain->CastLearnedSpell(Payload.Id);
+	}
+	else if (Payload.Key == GAcSpellForget)
 	{
 		HandleForgetClicked();
 	}

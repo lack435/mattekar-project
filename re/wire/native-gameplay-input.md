@@ -63,8 +63,11 @@ Roleplay, Society, Olthoi and Allegiance room chat use the
 changes its listening option where the room has one. Recognized routes
 without a native handler receive a local refusal. The Talk fallback sends other commands
 through the [existing GameAction layout](communication-events.md#outbound)
-and leaves authorization to the server. Chat accepts printable ASCII within
-the existing entry limit.
+and leaves authorization to the server. Chat accepts the printable
+characters of Windows-1252 (accented letters, curly quotes, the euro sign)
+within the existing entry limit, one byte each on the wire as in retail, and
+received chat is read the same way. A line with any other character is refused
+with a notice and nothing is sent.
 
 An empty `/say` or `/s` requests message text locally. A tell alias without a
 recipient before the first comma displays targeted-chat syntax. Both notices
@@ -138,7 +141,8 @@ the same Decal first offer and ordered GameAction queue as other typed
 commands. Retail sends each request on queue 3 with three little-endian u32
 words and no action body:
 `0xF7B1`, the action sequence, and `0x0063` for lifestone (VA `0x6A29B0`)
-or `0x028D` for marketplace (VA `0x6A2A40`).
+or `0x028D` for marketplace (VA `0x6A2A40`). Words after the command send
+nothing and print the command's `@help` pointer (`0x570A40`, `0x570AB0`).
 
 The server decides whether to begin or interrupt the recall and where it
 lands. The native session uses the normal server motion and

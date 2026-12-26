@@ -195,6 +195,21 @@ bool UAcFarTerrainDomain::IsSettled() const
 			BuiltResidencyRevision == Streamer->GetResidencyRevision());
 }
 
+void UAcFarTerrainDomain::AppendTilesBeyond(uint32 Landblock, int32 Radius, TArray<TWeakObjectPtr<UPrimitiveComponent>>& Out) const
+{
+	using namespace AcFarTerrainMesh;
+	const FBlockRect Near = FBlockRect::Around((Landblock >> 8) & 0xFF, Landblock & 0xFF, Radius);
+	for (const TPair<FIntPoint, TObjectPtr<UAcUploadedMeshComponent>>& Tile : TileMeshes)
+	{
+		const int32 MinX = Tile.Key.X * TileBlocks;
+		const int32 MinY = Tile.Key.Y * TileBlocks;
+		if (MinX > Near.MaxX || MinX + TileBlocks <= Near.MinX || MinY > Near.MaxY || MinY + TileBlocks <= Near.MinY)
+		{
+			Out.Add(Tile.Value.Get());
+		}
+	}
+}
+
 bool UAcFarTerrainDomain::EnsureRig(UWorld& World)
 {
 	if (Rig && Rig->GetWorld() == &World)

@@ -32,6 +32,7 @@ class FAcCharacterTextureRemaps;
 namespace AcCore { struct FTextureMapChange; }
 struct FMattekarRenditionAssetResolution;
 struct FAcRuntimeSkeletalBoundsBasis;
+enum class EAcRestoredOutfitResult : uint8;
 // AcBridge public headers forward-declare MattekarRendition types; the .cpp includes them.
 enum class EMattekarRepresentationFallbackReason : uint8;
 
@@ -201,13 +202,19 @@ public:
 		bool bSheltered = false, bool bLandblockHasCoverageHeight = true);
 	void ClearDynamicSurfaceSnowHistory();
 	void SetDynamicSurfaceWeatherEnabled(bool bEnabled);
+	/** Dress a preview's actor. bCharacter: it is a character's body, which then draws the outfit the world would draw it
+	 *  in (PresentedRuntimeMesh). False while anything it needs is on its way: the actor keeps what it shows, so ask again. */
 	bool ApplyPreviewComposition(
 		AActor* Actor, uint32 SetupId,
 		const TArray<AcPartSwap>& PartSwaps,
 		const TArray<AcTextureOverride>& TextureOverrides,
 		const TArray<AcPalShift>& PaletteShifts,
 		const TArray<AcPalette>& Palettes,
-		TConstArrayView<AcCore::FTextureMapChange> PartTextureChanges = {}, uint32 WeenieClassId = 0);
+		TConstArrayView<AcCore::FTextureMapChange> PartTextureChanges = {}, uint32 WeenieClassId = 0,
+		bool bCharacter = false);
+	/** Moves when a dressed preview body may draw otherwise with nothing of its own changed: a presentation setting, or
+	 *  the outfits read again. */
+	uint32 GetPreviewBodyRevision() const;
 
 	/**
 	 * ADR 0033 P3: resolve the runtime-or-cooked route for the fixed (Setup, Motion) skeletal
@@ -279,6 +286,8 @@ private:
 	friend class FAcEmptyPartSwapCompositionTest;
 	friend class FAcPartTextureRemapCompositionTest;
 	friend class FAcCorpseAppearanceCacheTest;
+	friend class FAcCustomizationIndexTest;
+	friend class FAcKeptOutfitTest;
 	friend class FAcCreatureReplacementTickTest;
 	friend class FAcCharacterAttachmentTest;
 	friend class FAcRuntimeSkeletalObservedDemandTest;
@@ -329,6 +338,8 @@ private:
 	 *  none or has kept it too long. Set and cleared by ApplyCommittedCharacterRigSteady, as is whether it was kept. */
 	USkeletalMesh* PresentingHeldOutfit = nullptr;
 	bool bPresentedHeldOutfit = false;
+	/** That object's last answer of PresentedRuntimeMesh (FAcActorMirrorState::PresentedOutfit); null with no object. */
+	struct FAcPresentedOutfit* PresentingOutfitMemo = nullptr;
 	/** That object's outfit is being put together off the game thread, or what it draws with is still being read. */
 	bool bPresentingOutfitBuilding = false;
 	/** That object can wait for its palette records (#9434): it is still unseen, or keeps the outfit it draws. */
@@ -350,8 +361,24 @@ private:
 	TSet<uint32> HiddenForOutfit;
 	void HideCharactersAwaitingOutfits(const struct FAcCoherentPresentationFrameV1& Presentation);
 	void EnsureRestoredOutfits();
+	/** Whether characters of this Setup draw Restored outfits now, under the settings and the plan. */
+	bool DrawsRestoredOutfits(uint32 SetupId);
+	/** A character's outfit for the GfxObj it swaps on each part (null or 0: the Setup's own) and what it draws them in:
+	 *  UAcRestoredOutfits::FindOrBuild, for the world and the previews alike. */
+	EAcRestoredOutfitResult FindOutfit(uint32 SetupId, const struct FAcRuntimeSkeletalCompose& Compose,
+		USkeletalMesh& RigidMesh, const TArray<uint32>* SwapGfx, const TMap<uint32, uint32>* Retarget,
+		TConstArrayView<AcCore::FTextureMapChange> PartTextureChanges,
+		TFunctionRef<TConstArrayView<uint32>(int32 Part)> PaletteFor, USkeletalMesh*& OutOutfit);
+	/** Give a preview's rig the body the world would draw, its clip running on. False while that is being put together. */
+	bool PresentPreviewBody(USkeletalMeshComponent& Component, uint32 SetupId, const struct AcBridgeFrame& Frame,
+		TConstArrayView<AcCore::FTextureMapChange> PartTextureChanges);
 	/** The presenting object's texture overrides; null while they are unknown. */
 	const TMap<uint32, uint32>* FindPresentingRetarget() const;
+	/** The palette the presenting object's part draws with, empty for none; the last one known while the frame leaves
+	 *  palettes out. */
+	TConstArrayView<uint32> FindPresentingPalette(int32 Part);
+	/** A hash of every palette the presenting object draws with in this frame, on which part, and whether the frame left palettes out. */
+	uint32 GetPresentingPaletteSignature() const;
 	/** Start the reads the presenting object's outfit will need while its rig is still loading (#9434). */
 	void PrefetchPresentingOutfit(uint32 SetupId);
 	/** Whether the palette records the presenting object's colours are composed from are in; asks for those that are not. */
@@ -416,6 +443,9 @@ private:
 	bool BindRuntimeSkeletalAnimation(
 		USkeletalMeshComponent& Component, uint32 SetupId, uint32 MotionKey, bool bLooping,
 		bool bMirroredActor = true, uint32 ObjectId = 0);
+	/** Draw another body on the bound rig's own skeleton (its Restored outfit, or the Classic rig again): its clip and
+	 *  what hangs on its bones go on. */
+	void SwapRuntimeBody(USkeletalMeshComponent& Component, USkeletalMesh& Body);
 	void DetachRuntimeSkeletalBinding(USkeletalMeshComponent& Component);
 	void DetachRuntimeSkeletalBinding(ASkeletalMeshActor& Actor);
 	void DetachAllRuntimeSkeletalBindings(const AActor* PreservedPreview = nullptr);
@@ -669,6 +699,11 @@ private:
 		TWeakObjectPtr<UAcRuntimeAnimSequence> Sequence;
 	};
 	TMap<TWeakObjectPtr<USkeletalMeshComponent>, FRuntimeSkeletalBinding> RuntimeSkeletalBindings;
+	/** The bindings of mirrored actors among the thousands of scenery. A key whose binding is gone drops out in passing. */
+	TSet<TWeakObjectPtr<USkeletalMeshComponent>> MirroredSkeletalBindings;
+	bool ReleaseStaleBinding(const TWeakObjectPtr<USkeletalMeshComponent>& Key, const FRuntimeSkeletalBinding& Binding);
+	/** The mirrored actors' share of ReconcileRuntimeSkeletalBindings, for every frame. */
+	void ReconcileMirroredSkeletalBindings();
 	// Setups whose runtime (cookless) rig is in the corpus but whose Base-manifest representation POLICY
 	// plans the COOKED rig (PolicyCookedOnly) -- e.g. the cookless character rig is not yet enabled by the
 	// policy, the expected editor / not-yet-fully-cookless state. Populated by ResolveRuntimeSkeletalMesh
@@ -736,6 +771,10 @@ private:
 		TMap<uint32, TArray<int32>> PartSwapsByObject;
 		TMap<uint32, TArray<int32>> PalShiftsByObject;
 		TArray<uint32> PalHashes;
+		/** Per palette shift of the frame, in its order: the part and the palette it draws with. */
+		TArray<TPair<int32, int32>> ShiftPalettes;
+		/** The frame left out palettes that did not fit: an object without one may only have lost it. */
+		bool bPalettesTruncated = false;
 		/** Each object's swapped GfxObj per part (0 = the Setup's own part) and the Setup they were
 		 *  published for, from the last frame whose part swaps were complete: a truncated frame must
 		 *  not strip a Restored outfit, and a later Setup change must not inherit them. */
@@ -751,7 +790,8 @@ private:
 		uint32 BaseDid = 0;
 		uint32 ColorCount = 0;
 		uint32 Hash = 0;
-		TArray<uint32> Colors;
+		/** Replaced, never changed, when the slot's content moves, so a character can keep the ones it wore. */
+		TSharedPtr<const TArray<uint32>> Colors;
 	};
 	FFrameCustomizationIndexV1 CustomizationIndex;
 	/** Remastered worn recolours (ADR 0056; AcCharacterPresentationRestoredOutfit.cpp): each piece's and garment's
@@ -788,6 +828,22 @@ private:
 	uint32 CustomizationIndexBridgeEpoch = 0;
 	uint64 CustomizationIndexFrameIndex = 0;
 	bool bCustomizationIndexValid = false;
+	/** The rows CustomizationIndex was last built from. A new frame usually repeats them, and then only its palettes are
+	 *  read again. Revision counts the builds that followed a change. */
+	struct FCustomizationRowsV1
+	{
+		TArray<AcTextureOverride> Overrides;
+		TArray<AcPartSwap> PartSwaps;
+		TArray<AcPalShift> PalShifts;
+		uint32 Truncated = 0;
+		/** Every object with its Setup: a swap is indexed under the Setup its object has. */
+		uint32 SetupHash = 0;
+		uint32 Revision = 0;
+	};
+	FCustomizationRowsV1 CustomizationRows;
+	/** Takes the frame's rows; false when they are the ones already held. */
+	bool TakeCustomizationRows(const struct AcBridgeFrame& Frame);
+	void RefreshPaletteHashes(const struct AcBridgeFrame& Frame);
 	void RefreshFrameCustomizationIndex(const struct AcBridgeFrame& Frame, uint32 BridgeEpoch);
 	void ApplyCommittedCharacterRigSteady(const struct AcObject& Object, ASkeletalMeshActor& Actor,
 		struct FAcActorMirrorState& State, TConstArrayView<AcCore::FTextureMapChange> PartTextureChanges);
@@ -819,8 +875,13 @@ private:
 	TMap<uint32, FAcActorMirrorState> PresentationStates;
 	/** The next FAcActorMirrorState::RuntimeColorRevision: unique across states, so a respawned object never repeats one. */
 	uint32 NextRuntimeColorRevision = 1;
-	TMap<uint32, FAcAnimatedObjectPresentationFrameV1> ActiveObjects;
-	TMap<uint32, uint64> ActiveHostGenerations;
+	/** Which life of each object, and which of its actor's, the last frame presented. */
+	struct FActiveObjectV1
+	{
+		uint64 ObjectEpoch = 0;
+		uint64 HostGeneration = 0;
+	};
+	TMap<uint32, FActiveObjectV1> ActiveObjects;
 	TMap<uint32, FCharacterEffectBindingV1> EffectBindings;
 	FPresentationSourceEpochV1 EffectBindingSourceEpoch;
 	FLegacySnowBoneContactFrameV1 LegacySnowBoneContactFrame;

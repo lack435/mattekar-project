@@ -9,10 +9,13 @@ AcBridge.Build.cs stages the registered directories into Content/Mattekar/WornPa
     py -m tools.garments.payload_store promote --payload out/worn-clothing/payload/robe-r01 --slug robe --item 6061 --item 8133 --item 5868 --body 0x0200004E --body 0x02000001 --exclude-part 16
     py -m tools.garments.payload_store release <art-lab checkout>
     py -m tools.garments.payload_store register --slug robe --item 6061 --body 0x02000001 --exclude-part 16
+    py -m tools.garments.payload_store looks --slug robe --item 5850 --item 5851 --range 320,320
 
 `promote` copies a payload's runtime files into its home, registers its cuts (as `wear set` does for the local
 override; a piece is registered with `wear piece` locally and is promoted the same way with --gfxobj), and drops its
-pins. `register` adds cuts to a promoted garment and leaves its payload and pins alone. `release` bakes the maps of every registered payload without pins (one editor start), pins it and copies it into
+pins. `register` adds cuts to a promoted garment and leaves its payload and pins alone. `looks` limits a promoted garment to
+the looks of the items it names: each cut's texture sets and the colours of --range (tools/garments/looks.py); a cut none
+of them makes is kept and draws on nobody. `release` bakes the maps of every registered payload without pins (one editor start), pins it and copies it into
 the art-lab checkout's release/worn/, and drops the pins of directories no longer registered.
 """
 from __future__ import annotations
@@ -33,6 +36,7 @@ if str(REPO / 'ue' / 'Tools') not in sys.path:
 from manifest_io import write_json_atomic  # noqa: E402
 from tools import ace_world  # noqa: E402
 from tools import payload_textures as textures  # noqa: E402
+from tools.garments import looks as garment_looks  # noqa: E402
 from tools.garments import survey as garment_survey  # noqa: E402
 from tools.garments import wear  # noqa: E402
 
@@ -182,6 +186,7 @@ def promote(payload: Path, slug: str, cuts=(), piece=None, worn: Path = WORN) ->
         wear.add_piece(catalog, slug, piece, lambda directory: directory == slug)
     if not catalog.get('pieces'):
         catalog.pop('pieces', None)
+    _drop_unused_colors(catalog)
     write_json_atomic(worn / 'registrations.json', catalog, indent=2, encoding='ascii', trailing_newline=True)
     unpin(slug, worn)
     print(f'worn payloads: promoted {slug} ({copied} files)')
@@ -196,18 +201,45 @@ def _distinct(cuts) -> list:
     return unique
 
 
+def _drop_unused_colors(catalog: dict) -> None:
+    used = {look['colors'] for garment in catalog['garments'] for look in garment.get('looks', ()) if 'colors' in look}
+    colors = {name: value for name, value in catalog.pop('colors', {}).items() if name in used}
+    if colors:
+        catalog['colors'] = colors
+
+
+def limit_looks(slug: str, find, color_range, worn: Path = WORN) -> dict:
+    """Limit a promoted garment to the looks find(cuts) gives (garment_looks.find), leaving its cuts, payload and pins
+    alone. Returns find's report."""
+    catalog = load_catalog(worn)
+    rows = [garment for garment in catalog['garments'] if garment['directory'] == slug]
+    if not rows:
+        raise StoreError(f'{slug} is not a promoted garment: promote it first')
+    report, per_cut = find([garment['entries'] for garment in rows])
+    if not any(per_cut) or not report['checks']:
+        raise StoreError(f'the items draw no cut of {slug}, or have no colours there')
+    for garment, sets in zip(rows, per_cut):
+        garment['looks'] = [{'textures': textures, 'colors': slug} for textures in sets]
+    catalog.setdefault('colors', {})[slug] = {'range': list(color_range), 'checks': report['checks']}
+    write_json_atomic(worn / 'registrations.json', catalog, indent=2, encoding='ascii', trailing_newline=True)
+    return report
+
+
 def register(slug: str, cuts, worn: Path = WORN) -> list:
     """Add cuts to a promoted garment, leaving its payload, pins and earlier cuts alone. Returns the cuts added."""
     catalog = load_catalog(worn)
     garments = catalog['garments']
     if not any(garment['directory'] == slug for garment in garments):
         raise StoreError(f'{slug} is not a promoted garment: promote it first')
-    added = [entries for entries in _distinct(cuts) if {'directory': slug, 'entries': entries} not in garments]
+    present = [garment['entries'] for garment in garments if garment['directory'] == slug]
+    added = [entries for entries in _distinct(cuts) if entries not in present]
+    # A garment limited to some looks (`looks`) stays so: the new cut draws on nobody until `looks` runs again.
+    limited = any('looks' in garment for garment in garments if garment['directory'] == slug)
     for entries in added:
         tied = next((g for g in garments if wear.could_tie(g['entries'], entries)), None)
         if tied:
             raise StoreError(f'a cut could tie with one of {tied["directory"]}: {entries}')
-        garments.append({'directory': slug, 'entries': entries})
+        garments.append({'directory': slug, 'entries': entries, **({'looks': []} if limited else {})})
     if added:
         write_json_atomic(worn / 'registrations.json', catalog, indent=2, encoding='ascii', trailing_newline=True)
     return added
@@ -273,6 +305,16 @@ def main(argv=None) -> int:
         command.add_argument('--exclude-part', type=int, action='append', default=[])
         command.add_argument('--export', type=Path, default=garment_survey.EXPORT)
         command.add_argument('--ace-world', type=Path, default=ace_world.DUMP_FOLDER)
+    limiting = commands.add_parser('looks', help='limit a promoted garment to the looks of some items')
+    limiting.add_argument('--slug', required=True)
+    limiting.add_argument('--item', type=int, action='append', required=True, help='a worn item wcid it is for')
+    limiting.add_argument('--range', type=lambda text: tuple(int(v, 0) for v in text.split(',')), required=True,
+                          help='offset,count: the palette range that paints the main cloth (survey ranges lists them)')
+    limiting.add_argument('--dye', type=int, action='append', default=[],
+                          help="a palette template the items are dyed to: its colours stay, whoever else wears them")
+    limiting.add_argument('--dat', type=Path, default=REPO / 'dat')
+    limiting.add_argument('--export', type=Path, default=garment_survey.EXPORT)
+    limiting.add_argument('--ace-world', type=Path, default=ace_world.DUMP_FOLDER)
     releasing = commands.add_parser('release', help='bake, pin and copy unreleased payloads into art-lab')
     releasing.add_argument('artlab', type=Path)
     args = parser.parse_args(argv)
@@ -298,6 +340,14 @@ def main(argv=None) -> int:
                     return 0
                 promote(args.payload, args.slug, cuts=cuts)
             print('Release it with: py -m tools.garments.payload_store release <art-lab checkout>', file=sys.stderr)
+        elif args.command == 'looks':
+            if len(args.range) != 2:
+                parser.error('--range takes offset,count')
+            survey, weenies = garment_survey.load(args.export, ace_folder=args.ace_world)
+            report = limit_looks(args.slug, lambda cuts: garment_looks.find(
+                survey, weenies, cuts, set(args.item), args.range, args.dat, args.dye), args.range)
+            print(json.dumps({'colors': len(report['checks']), 'left_out': report['left_out'], 'alike': report['alike']},
+                             indent=2))
         else:
             released = release(args.artlab)
             print(f'worn payloads: released {", ".join(released) or "nothing new"}')

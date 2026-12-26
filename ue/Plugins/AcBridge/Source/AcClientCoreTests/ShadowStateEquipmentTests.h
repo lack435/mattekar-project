@@ -60,7 +60,7 @@ namespace AcCore::Tests
 		assert(SelfUse.Type == EInventoryActionType::None);
 		assert(PlanInventoryAction(State, {EInventoryIntent::UseOnTarget, Player, Creature}, 0).Refusal ==
 			EInventoryRefusal::InvalidItem);
-		assert(PlanInventoryAction(State, {EInventoryIntent::Use, Creature}, 0).Refusal == EInventoryRefusal::InvalidItem);
+		assert(PlanInventoryAction(State, {EInventoryIntent::Use, Creature}, 0).Refusal == EInventoryRefusal::NotUseable);
 		const FInventoryDecision LinkedUse = PlanInventoryAction(State, {EInventoryIntent::Use, LinkedDoor}, 0);
 		assert(LinkedUse.Refusal == EInventoryRefusal::DoorNotOperable && LinkedUse.Type == EInventoryActionType::None);
 		const FInventoryDecision OrdinaryUse = PlanInventoryAction(State, {EInventoryIntent::Use, OrdinaryDoor}, 0);

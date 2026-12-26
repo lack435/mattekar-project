@@ -10,9 +10,8 @@ high-valued movement actions such as `0xF61E`.
 |---:|---|
 | 2 | `0xF6EA` request missing object description, `0xF7CC` staff server-version query, `0xF7CD` legacy friends migration, `0xF7D9` character restore |
 | 3 | `0xF7B1` GameAction |
-| 4 | `0xF653` logoff, `0xF655` delete, `0xF656` create, `0xF657` enter, `0xF7C8` enter readiness |
+| 4 | `0xF7DE` Turbine chat, `0xF653` logoff, `0xF655` delete, `0xF656` create, `0xF657` enter, `0xF7C8` enter readiness |
 | 5 | `0xF7E3` DAT record request, `0xF7E6` interrogation reply, `0xF7EA` end DAT negotiation |
-| 8 | `0xF7DE` Turbine chat |
 
 See [login](login-messages.md), [communication](communication-events.md),
 and [inventory](inventory-events.md) for selected payload layouts.

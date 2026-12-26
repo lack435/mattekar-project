@@ -252,7 +252,7 @@
                     <TextBlock Style="{StaticResource Codex.Heading}" Text="Game data folders"/>
                     <Border Style="{StaticResource Codex.Rule}"/>
                     <TextBlock Style="{StaticResource Codex.Body}"
-                               Text="Add a folder for a server that supplies its own DAT files. Choose the folder for that server in My servers."/>
+                               Text="Add a folder for a server that supplies its own DAT files. Choose the folder for that server in My servers. If it has only the portal and cell files, Setup adds the rest."/>
                     <ListBox x:Name="DatFolderList" MaxHeight="145" Margin="0,12,0,0"
                              Background="{c:Codex fur}" BorderBrush="{c:Codex horn}"
                              HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"

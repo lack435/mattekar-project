@@ -52,10 +52,12 @@ namespace AcInventoryHelpers
 	/**
 	 * The footer's line for Result, one of the window's refused requests: an equip the server refused
 	 * for heritage reads as retail's own sentence (its InventoryServerSaveFailed code in NativeError,
-	 * 0x585 / 0x586, #1896); a drop on a paper-doll slot the game refused names what is in the way
+	 * 0x585 / 0x586, #1896); a gift to another player
+	 * (bTargetIsPlayer) refused with no code hints at their burden (#9757); a drop on a paper-doll slot the game refused names what is in the way
 	 * ("Couldn't equip that: remove your ... first."); anything else reads as InventoryRefusalText.
 	 */
-	FText InventoryResultRefusalText(const UAcUiInventoryModel& Model, const FAcUiInventoryOperationResult& Result);
+	FText InventoryResultRefusalText(const UAcUiInventoryModel& Model, const FAcUiInventoryOperationResult& Result,
+		bool bTargetIsPlayer = false);
 	/**
 	 * The footer's line for a refused use of SourceName on a target (USE_SOURCE_ON_TARGET), in plain words:
 	 * the client's own refusal is "Those don't combine." ("You can't use the ... on yourself." on the player);

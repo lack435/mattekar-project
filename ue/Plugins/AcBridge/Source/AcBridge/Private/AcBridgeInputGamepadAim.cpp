@@ -64,6 +64,28 @@ FKey UAcBridgeInput::FindGamepadAimSelfKey() const
 	return FKey();
 }
 
+UAcBridgeInput* UAcBridgeInput::IfGamepadInUse()
+{
+	return AcGamepad::IsEnabled() && GetLastInputDevice() == EAcInputDevice::Gamepad ? this : nullptr;
+}
+
+void UAcBridgeInput::ChooseGiveTargetWithGamepad(uint32 ItemId)
+{
+	GamepadCursor.Dismiss();
+	if (UAcLobbyDomain* Lobby = NativeLobby.Get())
+	{
+		Lobby->RequestNativeFocusAction(EAcNativeFocusAction::NearestTarget, ItemId, /*bHelpsOthers=*/false, /*bToGive=*/true);
+	}
+}
+
+void UAcBridgeInput::ReturnGamepadToWindows()
+{
+	if (GamepadFocus.HasWindows() && !GamepadCursor.IsWanted())
+	{
+		GamepadCursor.Toggle();
+	}
+}
+
 bool UAcBridgeInput::HandleGamepadAimPress(const FKey& Key, bool bRepeat)
 {
 	// A repeat belongs to whatever took the press.
@@ -76,8 +98,8 @@ bool UAcBridgeInput::HandleGamepadAimPress(const FKey& Key, bool bRepeat)
 	UAcTargetedUseDomain* Aim = FindGamepadAim();
 	if (!Aim)
 	{
-		// Pressed twice, the button would go on to open or attack what stands there.
-		if ((bUse || bSelf) && !GamepadCursor.IsOn() && FPlatformTime::Seconds() < GamepadAimedUntil)
+		// Pressed twice, the button would go on to open or attack what stands there, or answer the question a gift asks.
+		if ((bUse || bSelf) && (!GamepadCursor.IsOn() || bGamepadAimGave) && FPlatformTime::Seconds() < GamepadAimedUntil)
 		{
 			GamepadCursor.Take(Key);
 			return true;
@@ -91,9 +113,15 @@ bool UAcBridgeInput::HandleGamepadAimPress(const FKey& Key, bool bRepeat)
 	};
 	const TPair<FName, EAcNativeFocusAction>* Step = Algo::FindByPredicate(Steps,
 		[this, &Key](const TPair<FName, EAcNativeFocusAction>& Each) { return IsGamepadButtonOf(Each.Key, Key); });
+	// To give is a step out of the Inventory: once it is done or called off the pad is back there, on the item.
+	const bool bGives = Aim->IsGiving();
 	if (IsGamepadButtonOf(TEXT("gamepad.cancel"), Key))
 	{
 		Aim->Cancel();
+		if (bGives)
+		{
+			ReturnGamepadToWindows();
+		}
 	}
 	else if (bUse || bSelf)
 	{
@@ -109,13 +137,19 @@ bool UAcBridgeInput::HandleGamepadAimPress(const FKey& Key, bool bRepeat)
 		{
 			constexpr double SecondPressSeconds = 0.5;
 			GamepadAimedUntil = FPlatformTime::Seconds() + SecondPressSeconds;
+			bGamepadAimGave = bGives;
+			if (bGives)
+			{
+				ReturnGamepadToWindows();
+			}
 		}
 	}
 	else if (Step)
 	{
 		if (UAcLobbyDomain* Lobby = NativeLobby.Get())
 		{
-			Lobby->RequestNativeFocusAction(Step->Value, static_cast<uint32>(Aim->GetSourceIid()));
+			Lobby->RequestNativeFocusAction(Step->Value, static_cast<uint32>(Aim->GetSourceIid()),
+				/*bHelpsOthers=*/false, bGives);
 		}
 	}
 	else

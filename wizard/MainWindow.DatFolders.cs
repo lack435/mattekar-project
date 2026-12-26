@@ -121,7 +121,7 @@ public partial class MainWindow
             return;
         }
         string path = dialog.FolderName;
-        if (ValidateDat(path) is string error)
+        if (AddedFolderProblem(path) is string error)
         {
             DatFolderNote.Text = error;
             return;
@@ -143,8 +143,9 @@ public partial class MainWindow
             PhaseText.Text = "Checking your game files";
             Bar.Value = 0;
             EtaText.Text = "";
+            string? copied = await CopyCompanionDatsAsync(path, cancel.Token);
             selected = await AddDatFolderAsync(path, cancel.Token);
-            note = "Folder ready. Choose it for a server in My servers.";
+            note = ReadyNote(copied);
         }
         catch (OperationCanceledException)
         {
@@ -167,6 +168,43 @@ public partial class MainWindow
             RunIntro.Text = intro;
         }
         ShowDatFolders(note, selected);
+    }
+
+    internal static string ReadyNote(string? copied) =>
+        (copied is null ? "" : copied + " ") + "Folder ready. Choose it for a server in My servers.";
+
+    /// <summary>The player's normal game folders, best first: the retail one, the default, the usual install.</summary>
+    private string?[] NormalDatFolders()
+    {
+        var settings = PlayerLayout.ReadUpdateSettings(Root);
+        return [settings?.DatFolders?.FirstOrDefault(folder => folder.Id == PlayerDatFolders.RetailId)?.Path,
+            settings?.DatDirectory, DefaultDatDir];
+    }
+
+    /// <summary>Why a folder cannot be added, or null. A server's folder may leave out the files that
+    /// <see cref="DatCompanions"/> takes from the player's normal one.</summary>
+    internal string? AddedFolderProblem(string path)
+    {
+        string[] missing = Directory.Exists(path) ? DatCompanions.Missing(path) : [];
+        return missing.Length == 0 ? ValidateDat(path)
+            : DatCompanions.Source(NormalDatFolders(), path, missing) is null ? DatCompanions.NoSource(missing) : null;
+    }
+
+    /// <summary>Completes a server's folder from the player's normal one; returns the line that says so.</summary>
+    internal async Task<string?> CopyCompanionDatsAsync(string path, CancellationToken ct)
+    {
+        string[] missing = DatCompanions.Missing(path);
+        if (missing.Length == 0)
+        {
+            return null;
+        }
+        string source = DatCompanions.Source(NormalDatFolders(), path, missing)
+            ?? throw new InvalidDataException(DatCompanions.NoSource(missing));
+        await Task.Run(() => DatCompanions.Copy(source, path, missing, ct), ct);
+        string copied = DatCompanions.Copied(missing);
+        Log($"[wizard] {copied} ({source} -> {path})");
+        RunIntro.Text += " " + copied;
+        return copied;
     }
 
     private async Task<string> AddDatFolderAsync(string path, CancellationToken ct)

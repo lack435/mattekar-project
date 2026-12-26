@@ -182,6 +182,14 @@ private:
 				WaitSeconds = FCString::Atof(*Value);
 				return;
 			}
+			if (Name == TEXT("focus"))
+			{
+				if (UAcBridgeInput* Input = FindInput())
+				{
+					Input->SetDiagnosticPlatformFocusOverride(Value != TEXT("0"));
+				}
+				return;
+			}
 			FString X;
 			FString Y;
 			if (Name == TEXT("to") && Value.Split(TEXT("/"), &X, &Y))
@@ -324,7 +332,7 @@ private:
 static FAutoConsoleCommandWithWorldAndArgs CmdGamepadSimulate(
 	TEXT("ac.Gamepad.Sim"),
 	TEXT("Play a gamepad from steps run in order: ls=X/Y and rs=X/Y set a stick, +A and -A press and let go (A B X Y LB RB ")
-	TEXT("LT RT L3 R3 Up Down Left Right Back Start), to=X/Y moves the window cursor to a share of the view (0 to 1) with the left stick, wait=SECONDS. No steps: let go of everything."),
+	TEXT("LT RT L3 R3 Up Down Left Right Back Start), to=X/Y moves the window cursor to a share of the view (0 to 1) with the left stick, focus=0 and focus=1 stop and start passing for a window in front (#9732), wait=SECONDS. No steps: let go of everything."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic([](const TArray<FString>& Args, UWorld* World)
 	{
 		static FAcGamepadSimulator Simulator;

@@ -1,5 +1,6 @@
 #include "AcNativeRadar.h"
 
+#include "AcNativeWireText.h"
 #include "AcNativeWorldFrame.h"
 #include "AcCore/AcShadowState.h"
 #include "HAL/UnrealMemory.h"
@@ -185,8 +186,7 @@ void FAcNativeRadarProjection::AddContact(const AcObject& Object, const AcCore::
 	Contact.color_rgba[1] = Color.G;
 	Contact.color_rgba[2] = Color.B;
 	Contact.color_rgba[3] = Color.A;
-	const std::string& Name = Description.Name.Text;
-	FMemory::Memcpy(Contact.name, Name.data(), FMath::Min(Name.size(), sizeof(Contact.name) - 1));
+	AcCopyNativeWireText(Description.Name.Text, Contact.name);
 }
 
 void FAcNativeRadarProjection::Finish() const

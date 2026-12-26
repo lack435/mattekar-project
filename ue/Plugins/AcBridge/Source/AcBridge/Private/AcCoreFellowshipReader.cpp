@@ -1,5 +1,6 @@
 #include "AcBridgeReader.h"
 
+#include "AcBookCodePage.h"
 #include "AcCore/AcShadowState.h"
 #include "AcCoreFellowshipProjection.h"
 #include "AcDomainSources.h"
@@ -18,7 +19,7 @@ uint32 AcProjectFellowshipFlags(const AcCore::FFellowshipFullUpdate& Profile)
 void AcProjectFellowshipMember(const AcCore::FFellowshipMember& Member, FAcFellowshipMemberState& Out)
 {
 	Out.ObjectId = Member.CharacterId;
-	Out.Name = UTF8_TO_TCHAR(Member.Name.c_str());
+	Out.Name = AcBookCodePage::Decode(Member.Name);
 	Out.Level = Member.Level;
 	Out.CachedCp = Member.CachedExperience;
 	Out.CachedLuminance = Member.CachedLuminance;
@@ -94,7 +95,7 @@ void FAcBridgeReader::PublishCoreFellowship(const AcCore::FShadowState& State)
 			}
 			AcProjectFellowshipMember(*Found, Row);
 		}
-		Projected.FellowshipName = UTF8_TO_TCHAR(Profile->Name.c_str());
+		Projected.FellowshipName = AcBookCodePage::Decode(Profile->Name);
 		Projected.LeaderIid = Profile->LeaderId;
 		Projected.FellowshipFlags = AcProjectFellowshipFlags(*Profile);
 	}

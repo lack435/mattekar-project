@@ -293,7 +293,8 @@ bool FAcRuntimeSkeletalActivePinsTest::RunTest(const FString& Parameters)
 	Participant.Commit(WrongTransition, *Prepared);
 	TestEqual(TEXT("wrong transaction does not change routing"), Domain->RuntimePlanEpoch, PreviousPlanEpoch);
 	// Runtime assets are not replaced by the transition, so ordinary population changes can rebase.
-	FAcAnimatedObjectPresentationFrameV1& TransitionObject = Domain->ActiveObjects.FindOrAdd(42);
+	Domain->ActiveObjects.Add(42);
+	FAcAnimatedObjectPresentationFrameV1 TransitionObject;
 	TransitionObject.Object.object_id = 42;
 	TransitionObject.Object.setup_id = SetupId;
 	Domain->PresentationStates.Add(42, CursorState);
@@ -374,7 +375,7 @@ bool FAcRuntimeSkeletalActivePinsTest::RunTest(const FString& Parameters)
 	// External replacement can leave saved AnimationData behind even after mesh/instance replacement.
 	First->ClearAnimScriptInstance();
 	First->SetSkeletalMesh(nullptr);
-	Domain->ReconcileRuntimeSkeletalBindings();
+	Domain->ReconcileMirroredSkeletalBindings();
 	TestNull(TEXT("reconciliation drops stale saved runtime animation"), First->AnimationData.AnimToPlay.Get());
 	TestEqual(TEXT("external replacement releases pin"), Cache->Resident.FindChecked(SecondKey).PinCount, uint32(0));
 
@@ -392,11 +393,17 @@ bool FAcRuntimeSkeletalActivePinsTest::RunTest(const FString& Parameters)
 		*Second, SetupId, SecondMotion, true, false));
 	TStrongObjectPtr<UAcObjectMirror> Mirror(NewObject<UAcObjectMirror>());
 	Domain->Mirror = Mirror.Get();
-	Domain->ReconcileRuntimeSkeletalBindings();
+	Domain->ReconcileMirroredSkeletalBindings();
 	TestNull(TEXT("retired mirror no longer retains mesh"), First->GetSkeletalMeshAsset());
 	TestEqual(TEXT("retired mirror releases pin"), Cache->Resident.FindChecked(FirstKey).PinCount, uint32(0));
 	TestTrue(TEXT("scenery survives mirror reconciliation"), Second->GetSkeletalMeshAsset() == Mesh);
 	TestEqual(TEXT("scenery remains charged"), Cache->Resident.FindChecked(SecondKey).PinCount, uint32(1));
+	// The same component and clip bound again in the other role belongs to the mirrored actors' pass from then on.
+	TestTrue(TEXT("scenery binds again as a mirror"), Domain->BindRuntimeSkeletalAnimation(
+		*Second, SetupId, SecondMotion, true, true, 43));
+	Domain->ReconcileMirroredSkeletalBindings();
+	TestNull(TEXT("and retires with its mirror"), Second->GetSkeletalMeshAsset());
+	TestTrue(TEXT("scenery binds once more"), Domain->BindRuntimeSkeletalAnimation(*Second, SetupId, SecondMotion, true, false));
 	Domain->ResetRuntimeSkeletalRoutes();
 	TestNull(TEXT("route reset detaches scenery mesh"), Second->GetSkeletalMeshAsset());
 	TestNull(TEXT("route reset clears scenery animation"), Second->AnimationData.AnimToPlay.Get());

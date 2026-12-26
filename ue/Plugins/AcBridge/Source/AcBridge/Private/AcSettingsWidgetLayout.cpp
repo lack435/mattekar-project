@@ -80,6 +80,7 @@ UAcUiButton* UAcSettingsWidget::MakeStepButton(FName Name, const FText& Glyph, c
 	// A glyph needs its words ("Decrease UI Scale"); as before, no tooltip (the slider beside it has the row's).
 	Button->SetAccessibleLabelWithoutTooltip(AccessibleLabel);
 	FocusButtons.Add(Button);
+	StepButtons.Add(Button);
 	return Button;
 }
 
@@ -324,6 +325,7 @@ void UAcSettingsWidget::BuildLayout(UContentWidget* AuthoredHost)
 	RevertDisplayButton->OnClicked.AddUniqueDynamic(
 		this, &UAcSettingsWidget::HandleRevertDisplayChanges);
 	AddVertical(SettingsPanel, DisplayConfirmationPanel);
+	BuildLeaveQuestion(*SettingsPanel);
 
 	SettingsBody = WidgetTree->ConstructWidget<UHorizontalBox>(
 		UHorizontalBox::StaticClass(), TEXT("SettingsBody"));

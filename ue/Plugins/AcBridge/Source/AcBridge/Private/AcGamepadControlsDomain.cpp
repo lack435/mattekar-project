@@ -74,7 +74,7 @@ void UAcGamepadControlsDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt
 	// As the other first-run notices: the editor's settings are the developer's, and automation runs unattended.
 	const bool bPlayersGame = !GIsEditor && !FApp::IsUnattended();
 	// The window cursor or a trigger's slots have the pad's buttons, before the picture could: the player is busy.
-	const bool bBusy = Input && (Input->GetGamepadCursor().IsOn() || Input->GetGamepadWheel().IsOpen() ||
+	const bool bBusy = Input && (Input->GetGamepadCursor().IsOn() || Input->IsAnyGamepadWheelOpen() ||
 		Input->GetGamepadCrosses().GetSet() != EAcGamepadCrossSet::None);
 	FAcGamepadControlsNotice::FInputs Now;
 	Now.bPadPlays = Ctx.bInWorld && Input && Input->GetLastInputDevice() == EAcInputDevice::Gamepad &&

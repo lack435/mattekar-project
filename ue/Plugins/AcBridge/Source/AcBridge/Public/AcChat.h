@@ -472,11 +472,15 @@ private:
 	FString MakeTalkCommand(const FString& Text, uint32& OutRecipientId) const;
 	FString MakeChatSubmission(const FString& Draft, uint32& OutRecipientId) const;
 	int32 TalkFocusChoice = INDEX_NONE;
+	/** TalkFocusChoice, or All when the server the player is on does not have it. */
+	int32 GetTalkFocusChoice() const;
 	void ToggleRetailMaximize();
 	void ToggleRetailTalkFocus();
 	void CloseRetailTalkFocus();
 	void DismissRetailTalkFocusOutside(const FVector2D& ScreenPosition);
 	void ChooseRetailTalkFocus(int32 Index);
+	/** The talk entry behind each row of the retail menu, which leaves out what the server does not support. */
+	TArray<int32> RetailTalkEntries;
 	void RefreshRetailTalkFocus();
 	/** Adds a log line to retail's log in retail's words and colour; a Mattekar line retail never prints is left out. */
 	void AppendRetailLine(const FAcChatLogLine& Line);

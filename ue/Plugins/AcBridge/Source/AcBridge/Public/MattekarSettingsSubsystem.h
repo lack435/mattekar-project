@@ -21,6 +21,7 @@ class USoundClass;
 class USoundMix;
 class USoundSubmix;
 class UAcAudioAccessibilityPreset;
+class FAcGamepadFocusGate;
 class FAcSettingsInputPreprocessor;
 class FAcUiFocusGuard;
 class SWidget;
@@ -87,8 +88,10 @@ public:
 	/** The system menu, on its Credits page (#1809). */
 	UFUNCTION(BlueprintCallable, Category = "Mattekar|Settings")
 	bool OpenCredits();
-	/** Close the topmost thing open, else open the System menu (or, when it may not, return false). */
-	bool HandleEscape(bool bMayOpenSystemMenu = true, bool bFromStart = false);
+	/** Close the topmost thing open, else open the System menu (or, when it may not, return false). TakeWindowStep has each
+	 *  window's step before the window does, and returns true when it did it. */
+	bool HandleEscape(bool bMayOpenSystemMenu = true, bool bFromStart = false,
+		const TFunction<bool(const FAcUiEscapeStep&)>& TakeWindowStep = {});
 	bool IsSystemMenuOpen() const { return SettingsWidget != nullptr; }
 	bool IsSettingsPageOpen() const;
 	FString GetResolvedWidgetClassPath() const;
@@ -472,6 +475,9 @@ private:
 	FDelegateHandle AccountScopeChangedHandle;
 	void HandleAccountScopeChanged();
 	TSharedPtr<FAcSettingsInputPreprocessor> ShellInputPreprocessor;
+	/** #9732: the pad is the game's only while its window is in front. */
+	TSharedPtr<FAcGamepadFocusGate> GamepadFocusGate;
+	bool HasGamepadFocus() const;
 	/** ADR 0046 focus policy: returns HUD-held keyboard focus to gameplay; Tab never navigates. */
 	TSharedPtr<FAcUiFocusGuard> FocusGuard;
 	TWeakObjectPtr<APlayerController> CapturedPlayerController;

@@ -341,8 +341,7 @@ namespace AcCore
 		const FCreationHeritage* Heritage = Tables.FindHeritage(Choice.Heritage);
 		// The DAT's own heritage and gender keys are valid. Retail's id and count checks are the server's;
 		// the client never runs them (re/wire/original-view-character-creation.md).
-		if (!Heritage || Choice.Heritage == 0 ||
-			(Choice.Heritage == 4 && !Rules.bAllowHeritageFourAndSanamar))
+		if (!Heritage || !Rules.IsHeritageOffered(Choice.Heritage))
 		{
 			return ECharacterCreationError::Heritage;
 		}

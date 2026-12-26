@@ -75,8 +75,11 @@ void UAcVegetationWindDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	const bool bFullPass = FVector::DistSquared(Camera, LastPassCamera) >= FMath::Square(100.0) ||
 		GroundCoverRadius != LastPassGroundCoverRadius || TreeRadius != LastPassTreeRadius ||
 		EngineScale != LastPassEngineScale;
+	const bool bCameraPass = bFullPass && GroundCoverRadius == LastPassGroundCoverRadius &&
+		TreeRadius == LastPassTreeRadius && EngineScale == LastPassEngineScale;
 	if (bFullPass)
 	{
+		PassPathCm += FVector::Dist(Camera, LastPassCamera);
 		LastPassCamera = Camera;
 		LastPassEngineScale = EngineScale;
 		LastPassGroundCoverRadius = GroundCoverRadius;
@@ -114,45 +117,50 @@ void UAcVegetationWindDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	constexpr double GroundCoverBakeMarginCm = 2000.0;
 	int32 GroundCoverBudget = GroundCoverBakeBudgetPerTick;
 	bool bGroundCoverBudgetExhausted = false;
-	for (auto It = Tracked.CreateIterator(); It; ++It)
+	const bool bSeasonRests = SeasonPhase == LastSeasonPhase && WinterWeight == LastWinterWeight;
+	SeasonRestTicks = bSeasonRests ? FMath::Min(SeasonRestTicks + 1, Slices) : 0;
+	LastSeasonPhase = SeasonPhase;
+	LastWinterWeight = WinterWeight;
+	// Returns false for a component that is gone.
+	const auto Visit = [&](const TWeakObjectPtr<UStaticMeshComponent>& Key, FTracked& Entry)
 	{
-		const bool bInSlice = It.Value().Slice == Slice;
+		const bool bInSlice = Entry.Slice == Slice;
 		// Spread bare-tree swaps over the existing shadow sweep. A snap out of Winter
 		// (including Original View) restores all remaining bare trees immediately.
-		const bool bRestoreTree = It.Value().bBare && SeasonPhase <= 0.0f;
-		const bool bWantGroundCoverRestore = bNeedGroundCoverRestore && It.Value().bBakedGroundCover;
-		const bool bWantGroundCoverBake = bSettledWinter && It.Value().bGroundCoverWinterBake &&
-			!It.Value().bBakedGroundCover && (bGroundCoverBakePending || bInSlice);
+		const bool bRestoreTree = Entry.bBare && SeasonPhase <= 0.0f;
+		const bool bWantGroundCoverRestore = bNeedGroundCoverRestore && Entry.bBakedGroundCover;
+		const bool bWantGroundCoverBake = bSettledWinter && Entry.bGroundCoverWinterBake &&
+			!Entry.bBakedGroundCover && (bGroundCoverBakePending || bInSlice);
 		const bool bCheckGroundCover = GroundCoverBudget > 0 && (bWantGroundCoverRestore || bWantGroundCoverBake);
 		if (GroundCoverBudget <= 0 && bWantGroundCoverBake)
 		{
 			bGroundCoverBudgetExhausted = true;
 		}
-		const bool bPoseDue = IsWinterPoseDue(It.Value(), WinterWeight, Tick);
-		const bool bInPass = bFullPass || bInSlice || bRestoreTree || bPoseDue;
+		const bool bPoseDue = IsWinterPoseDue(Entry, WinterWeight, Tick);
+		const bool bPassDue = bFullPass && (!bCameraPass || PassPathCm >= Entry.DuePathCm);
+		const bool bInPass = bPassDue || bInSlice || bRestoreTree || bPoseDue;
 		if (!bInPass && !bCheckGroundCover && !bWakes && WakeRaised.IsEmpty())
 		{
-			continue;
+			return true;
 		}
-		UStaticMeshComponent* Mesh = It.Key().Get();
+		UStaticMeshComponent* Mesh = Key.Get();
 		if (!Mesh)
 		{
-			WakeRaised.Remove(It.Key());
-			BakedGroundCoverPoses.Remove(It.Key());
-			It.RemoveCurrent();
-			continue;
+			WakeRaised.Remove(Key);
+			BakedGroundCoverPoses.Remove(Key);
+			return false;
 		}
 		if (!Mesh->IsRegistered() || Mesh->GetWorld() != Ctx.World)
 		{
-			continue;
+			return true;
 		}
 		if (bPoseDue)
 		{
-			It.Value().bWinterPose = WinterWeight > 0.0f;
+			Entry.bWinterPose = WinterWeight > 0.0f;
 		}
-		if ((bInSlice || bRestoreTree) && !It.Value().LeafyTree.IsNone())
+		if ((bInSlice || bRestoreTree) && !Entry.LeafyTree.IsNone())
 		{
-			UpdateTree(*Mesh, It.Value(), bSettledWinter, false);
+			UpdateTree(*Mesh, Entry, bSettledWinter, false);
 		}
 		bool bGroundCoverChanged = false;
 		if (bCheckGroundCover)
@@ -160,20 +168,20 @@ void UAcVegetationWindDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 			bool bDeferred = false;
 			if (bWantGroundCoverRestore)
 			{
-				bGroundCoverChanged = UpdateGroundCover(*Mesh, It.Value(), false,
+				bGroundCoverChanged = UpdateGroundCover(*Mesh, Entry, false,
 					GroundCoverBudget, GroundCoverBakeBudgetPerTick, bDeferred);
 			}
 			else if (bWantGroundCoverBake && Mesh->CastShadow && Mesh->bCastDynamicShadow)
 			{
-				const float SwayRadiusCm = It.Value().RegionalCutoffCm > 0
-					? static_cast<float>(It.Value().RegionalCutoffCm) * EngineScale
-					: (It.Value().bVisibleMotion && GroundCoverRadius > 0.0f ? GroundCoverRadius : 0.0f);
+				const float SwayRadiusCm = Entry.RegionalCutoffCm > 0
+					? static_cast<float>(Entry.RegionalCutoffCm) * EngineScale
+					: (Entry.bVisibleMotion && GroundCoverRadius > 0.0f ? GroundCoverRadius : 0.0f);
 				if (SwayRadiusCm > 0.0f)
 				{
 					const double DistanceSq = Mesh->Bounds.GetBox().ComputeSquaredDistanceToPoint(Camera);
 					if (DistanceSq <= FMath::Square(static_cast<double>(SwayRadiusCm) + GroundCoverBakeMarginCm))
 					{
-						bGroundCoverChanged = UpdateGroundCover(*Mesh, It.Value(), true,
+						bGroundCoverChanged = UpdateGroundCover(*Mesh, Entry, true,
 							GroundCoverBudget, GroundCoverBakeBudgetPerTick, bDeferred);
 					}
 				}
@@ -188,23 +196,44 @@ void UAcVegetationWindDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		{
 			Mesh->MarkRenderStateDirty();
 		}
-		const float WakeRadius = bWakes && It.Value().bVisibleMotion
+		const float WakeRadius = bWakes && Entry.bVisibleMotion
 			? AcVegetationWind::WakeRadiusCm(Mesh->Bounds.GetBox(), Camera, Wakes) : 0.0f;
-		const bool bWasRaised = WakeRaised.Contains(It.Key());
+		const bool bWasRaised = WakeRaised.Contains(Key);
 		if (WakeRadius > 0.0f)
 		{
-			WakeRaised.Add(It.Key());
+			WakeRaised.Add(Key);
 		}
 		else if (bWasRaised)
 		{
-			WakeRaised.Remove(It.Key());
+			WakeRaised.Remove(Key);
 		}
 		else if (!bInPass && !bGroundCoverChanged)
 		{
-			continue;
+			return true;
 		}
-		Apply(*Mesh, It.Value(), Camera, FMath::Max(GroundCoverRadius, WakeRadius),
+		Entry.DuePathCm = PassPathCm - FVector::Dist(Camera, LastPassCamera) + Apply(*Mesh, Entry, Camera, FMath::Max(GroundCoverRadius, WakeRadius),
 			TreeRadius > 0.0f ? FMath::Max(TreeRadius, WakeRadius) : TreeRadius);
+		return true;
+	};
+	if (bFullPass || bWakes || !WakeRaised.IsEmpty() || bGroundCoverBakePending || bNeedGroundCoverRestore ||
+		SeasonRestTicks < Slices)
+	{
+		for (auto It = Tracked.CreateIterator(); It; ++It)
+		{
+			if (!Visit(It.Key(), It.Value())) { It.RemoveCurrent(); }
+		}
+	}
+	else
+	{
+		TArray<TWeakObjectPtr<UStaticMeshComponent>>& Keys = TrackedBySlice[Slice];
+		for (int32 Index = Keys.Num() - 1; Index >= 0; --Index)
+		{
+			const TWeakObjectPtr<UStaticMeshComponent> Key = Keys[Index];
+			FTracked* Entry = Tracked.Find(Key);
+			if (Entry && Entry->Slice == Slice && Visit(Key, *Entry)) { continue; }
+			if (Entry && Entry->Slice == Slice) { Tracked.Remove(Key); }
+			Keys.RemoveAtSwap(Index, 1, EAllowShrinking::No);
+		}
 	}
 	if (bGroundCoverBakePending && !bGroundCoverBudgetExhausted)
 	{
@@ -215,6 +244,7 @@ void UAcVegetationWindDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 void UAcVegetationWindDomain::OnBridgeLost()
 {
 	Tracked.Reset();
+	for (TArray<TWeakObjectPtr<UStaticMeshComponent>>& Keys : TrackedBySlice) { Keys.Reset(); }
 	BakedGroundCoverPoses.Reset();
 	LeafyTrees.Reset();
 	WakeRaised.Reset();
@@ -621,16 +651,23 @@ void UAcVegetationWindDomain::Track(UStaticMeshComponent& Mesh, const FTracked& 
 	Stored.bKeepRigidShadows = Mesh.ShadowCacheInvalidationBehavior == EShadowCacheInvalidationBehavior::Rigid;
 	// A new proxy already draws the current season, so a caster tracked mid-sweep needs no refresh of its own.
 	Stored.Slice = NextSlice++ % AcVegetationWind::ShadowRefreshSlices;
+	TrackedBySlice[Stored.Slice].Add(&Mesh);
 	Stored.bWinterPose = Season && Season->GetWinterWeight() > 0.0f;
 	// Resolve now so a newly streamed block never draws one frame of far-away wind.
 	FVector Camera{FVector::ZeroVector};
 	if (FindCameraLocation(Mesh.GetWorld(), Camera))
 	{
-		Apply(Mesh, Stored, Camera, AcVegetationWind::GroundCoverRadiusCm(), AcVegetationWind::TreeRadiusCm());
+		Stored.DuePathCm = PassPathCm - FVector::Dist(Camera, LastPassCamera) +
+			Apply(Mesh, Stored, Camera, AcVegetationWind::GroundCoverRadiusCm(), AcVegetationWind::TreeRadiusCm());
 	}
 }
 
-void UAcVegetationWindDomain::Apply(UStaticMeshComponent& Mesh, const FTracked& Entry,
+double UAcVegetationWindDomain::CameraSlackCm(double DistanceCm, double RadiusCm)
+{
+	return FMath::Min(FMath::Abs(DistanceCm - RadiusCm), FMath::Abs(DistanceCm - RadiusCm - AcVegetationWind::HysteresisCm));
+}
+
+double UAcVegetationWindDomain::Apply(UStaticMeshComponent& Mesh, const FTracked& Entry,
 	const FVector& Camera, float GroundCoverRadius, float TreeRadius) const
 {
 	// Once a bare tree or ground-cover HISM has its settled Winter pose baked into geometry or
@@ -670,7 +707,7 @@ void UAcVegetationWindDomain::Apply(UStaticMeshComponent& Mesh, const FTracked& 
 		Mesh.SetCustomPrimitiveDataFloat(Entry.WinterWindIndex, Regional.WinterWindRadiusCm);
 		Mesh.SetWorldPositionOffsetDisableDistance(Regional.DisableDistanceCm);
 		ApplyStaticPoseState(Regional);
-		return;
+		return CameraSlackCm(DistanceCm, Entry.RegionalCutoffCm * AcVegetationWind::EngineDistanceScale());
 	}
 	const AcVegetationWind::FSetting Setting = AcVegetationWind::Resolve(
 		Entry.bTree ? AcVegetationWind::EClass::Tree : AcVegetationWind::EClass::GroundCover,
@@ -685,6 +722,8 @@ void UAcVegetationWindDomain::Apply(UStaticMeshComponent& Mesh, const FTracked& 
 		AcVegetationWind::EngineDisableDistance(Setting.DisableDistanceCm, AcVegetationWind::EngineDistanceScale()));
 	Mesh.SetEvaluateWorldPositionOffset(Setting.bEvaluate);
 	ApplyStaticPoseState(Setting);
+	// 150 m: a tree's fixed edge when ground cover is unlimited (AcVegetationWind::Resolve).
+	return CameraSlackCm(DistanceCm, !Entry.bTree ? GroundCoverRadius : GroundCoverRadius < 0.0f ? 15000.0 : TreeRadius);
 }
 
 bool AcVegetationWind::FSeasonShadowRefresh::Advance(float Weight)
@@ -757,6 +796,51 @@ bool FAcWinterTreeRootsTest::RunTest(const FString&)
 		ComputeSettledGroundCoverScale(static_cast<int32>(EAcBiomeWinterRole::CreepingHerb), 1.0f, 0.5f, bCull, ScaleZ));
 	TestFalse(TEXT("Sedge has no Winter WPO burial"),
 		ComputeSettledGroundCoverScale(static_cast<int32>(EAcBiomeWinterRole::Sedge), 1.0f, 0.5f, bCull, ScaleZ));
+	return true;
+}
+
+// #9328: a component is left alone while the camera has moved less than the slack it had, so within it no setting may change.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcVegetationWindRestTest, "Mattekar.Rendering.VegetationWind.CameraSlack",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcVegetationWindRestTest::RunTest(const FString&)
+{
+	constexpr float TreeRadius = 15000.0f;
+	constexpr float GroundCoverRadius = 8000.0f;
+	const auto Same = [](const AcVegetationWind::FSetting& A, const AcVegetationWind::FSetting& B)
+	{
+		return A.bEvaluate == B.bEvaluate && A.DisableDistanceCm == B.DisableDistanceCm &&
+			A.WinterWindRadiusCm == B.WinterWindRadiusCm && A.bWritesVelocity == B.bWritesVelocity;
+	};
+	int32 Early = 0;
+	bool bChangesPastSlack = false;
+	for (const AcVegetationWind::EClass Class : {AcVegetationWind::EClass::Tree, AcVegetationWind::EClass::GroundCover})
+	{
+		const float Radius = Class == AcVegetationWind::EClass::Tree ? TreeRadius : GroundCoverRadius;
+		for (const bool bWinterPose : {false, true})
+		{
+			for (double DistanceCm = 0.0; DistanceCm < 20000.0; DistanceCm += 70.0)
+			{
+				for (const bool bWasSwaying : {false, true})
+				{
+					const auto At = [&](double Distance, bool bSwaying)
+					{
+						return AcVegetationWind::Resolve(Class, true, TreeRadius, GroundCoverRadius, Distance, bSwaying, bWinterPose);
+					};
+					const AcVegetationWind::FSetting Now = At(DistanceCm, bWasSwaying);
+					const bool bSwaying = Now.bEvaluate && Now.bWritesVelocity;
+					const double Slack = UAcVegetationWindDomain::CameraSlackCm(DistanceCm, Radius);
+					for (const double Sign : {-1.0, 1.0})
+					{
+						Early += Same(Now, At(DistanceCm + Sign * Slack * 0.999, bSwaying)) ? 0 : 1;
+						bChangesPastSlack |= !Same(Now, At(DistanceCm + Sign * (Slack + 1.0), bSwaying));
+					}
+				}
+			}
+		}
+	}
+	TestEqual(TEXT("no setting changes within the slack"), Early, 0);
+	TestTrue(TEXT("and it does once the camera is past it"), bChangesPastSlack);
 	return true;
 }
 

@@ -411,6 +411,12 @@ public:
 	virtual bool DescribeGamepadQuestion(FAcGamepadQuestion& Out) const { return false; }
 	/** The gamepad's mark went into the described pane Pane, or out of them all (INDEX_NONE). */
 	virtual void SetGamepadPane(int32 Pane) {}
+	/**
+	 * #9506: draws nothing while the player looks past the window at the world, and is otherwise as it was: open, laid
+	 * out, its state and place kept.
+	 */
+	void SetLookedPast(bool bLookedPast) { bIsLookedPast = bLookedPast; }
+	bool IsLookedPast() const { return bIsLookedPast; }
 	/** The window is shown and ScreenPosition is over its frame (the layout root). */
 	bool IsPointerOverShownFrame(const FVector2D& ScreenPosition) const;
 
@@ -838,6 +844,7 @@ private:
 	EVisibility GetShowHudVisibility() const;
 	/** The box that gate is on, which also fades the panel in with the world a character enters. */
 	TWeakPtr<SWidget> ShowHudBox;
+	bool bIsLookedPast = false;
 	void ApplyHudLayoutMode(bool bUnlocked);
 	/** Register the frame and drag handle as pointer blockers while shown; drop them otherwise. */
 	void UpdateHudPointerBlockers();

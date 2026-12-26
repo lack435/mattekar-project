@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AcUploadedMeshComponent.h"
 #include "AcWaterArtifacts.h"
 #include "AcWorldStreamerTypes.h"
 #include "Containers/Array.h"
@@ -58,6 +59,10 @@ namespace AcWaterBuild
 		FProcMeshSection Spray;
 		/** Open sea in a river's block: it wears the runtime sea's look and phase, not the river's. */
 		bool bRuntimeSea = false;
+		/** The sections as their components take them (PackSurface). */
+		FAcPackedMeshSection PackedNear;
+		FAcPackedMeshSection PackedFar;
+		FAcPackedMeshSection PackedSpray;
 	};
 
 	struct FSurface
@@ -68,6 +73,8 @@ namespace AcWaterBuild
 		float BaseZMaxCm = 0.0f;
 	};
 
+	/** Lays every mesh out for the card and frees the sections it was laid out from. */
+	void PackSurface(FSurface& Surface);
 	bool HasTerrainDerivedWater(const FTerrainView& Terrain, uint32 Landblock);
 	/** See UAcWorldStreamer::SampleTerrainDerivedWater. */
 	void SampleTerrainDerivedWater(const FTerrainView& Terrain, double AcXcm, double AcYcm,

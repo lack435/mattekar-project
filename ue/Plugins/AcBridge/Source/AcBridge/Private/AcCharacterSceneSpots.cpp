@@ -7,9 +7,7 @@
 #include "Math/UnrealMathUtility.h"
 #include "Math/Vector.h"
 
-/** Up close a place's own lens opening would blur an ear: the lens stops down as the camera comes in. */
-static constexpr float CloseUpLensFstop = 8.0f;
-/** And every close-up is a portrait lens's. */
+/** Every close-up is a portrait lens's. */
 static constexpr double CloseUpFieldOfView = 28.0;
 /** The creator's preview has a lens of its own: its face distance times this frames the same face in a scene. */
 static constexpr double CloseUpDistanceScale = 1.88;
@@ -115,7 +113,6 @@ static FAcCharacterSceneSpot MakeUmbraen()
 	Spot.CameraPitch = 11.0;
 	Spot.CameraDistance = 650.0;
 	Spot.FieldOfView = 41.0;
-	Spot.Fstop = 5.6f;
 	Spot.KeyColor = FLinearColor(1.00f, 0.86f, 0.82f);
 	Spot.KeyScale = 0.7f;
 	Spot.FillColor = FLinearColor(0.68f, 0.76f, 1.00f);
@@ -160,7 +157,6 @@ static FAcCharacterSceneSpot MakeLugian()
 	Spot.CameraPitch = 7.0;
 	Spot.CameraDistance = 800.0;
 	Spot.FieldOfView = 40.0;
-	Spot.Fstop = 5.6f;
 	Spot.KeyScale = 1.2f;
 	Spot.GroundScale = 1.6f;
 	Spot.RimScale = 1.6f;
@@ -182,7 +178,6 @@ static FAcCharacterSceneSpot MakeEmpyrean()
 	Spot.CameraPitch = 9.6;
 	Spot.CameraDistance = 700.0;
 	Spot.FieldOfView = 47.0;
-	Spot.Fstop = 4.0f;
 	// Enough from the front to read a dark face under a hat, against the castle's own light.
 	Spot.KeyScale = 2.2f;
 	Spot.GroundScale = 2.2f;
@@ -366,7 +361,6 @@ FAcCharacterSceneView AcCharacterSceneSpots::FindView(
 	const double Along = (Whole - View.Distance) / (Whole - Face);
 	View.Height = FMath::Lerp(Spot.CameraHeight * BodyScale, FindFaceHeight(Heritage), Along);
 	View.Pitch = FMath::Lerp(Spot.CameraPitch, 0.0, Along);
-	View.Fstop = static_cast<float>(FMath::Lerp(Spot.Fstop, CloseUpLensFstop, Along));
 	View.FieldOfView = FMath::Lerp(Spot.FieldOfView, CloseUpFieldOfView, Along);
 	// What it takes to keep the whole figure's feet clear, less of it the closer the camera is: a face has none to show.
 	FAcCharacterSceneView Over;

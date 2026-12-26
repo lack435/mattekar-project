@@ -118,6 +118,21 @@ namespace AcCore
 		return (Held->Description.Weenie.ItemType & CasterItemType) ? ECombatMode::Magic : ECombatMode::Unknown;
 	}
 
+	const FShadowObject* FindReadiedItem(const FShadowState& World)
+	{
+		for (const uint32_t Locations : {WeaponLocations, HeldItem})
+		{
+			for (const auto& [Id, Item] : World.GetItems())
+			{
+				if (Item.bWielded && Item.ParentId == World.GetPlayerId() && (Item.WieldLocation & Locations))
+				{
+					return FindObject(World, Id);
+				}
+			}
+		}
+		return nullptr;
+	}
+
 	bool IsCombatModeCompatible(const FShadowState& World, ECombatMode Mode)
 	{
 		uint32_t Equipped = 0;

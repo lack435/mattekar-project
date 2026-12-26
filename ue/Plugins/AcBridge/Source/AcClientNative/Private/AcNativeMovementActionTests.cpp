@@ -155,6 +155,18 @@ struct TAcNativeSessionWorkerTestAccess<FAcNativeMovementActionTestAccessTag>
 		return Result;
 	}
 
+	/** The server's CombatCommenceAttack: a swing or shot of the player's is under way. */
+	static void CommenceAttack(FAcNativeSessionWorker& Worker)
+	{
+		const std::initializer_list<uint32> Words{0xF7B0, Player, 2, 0x01B8};
+		AcCore::FInboundMessage Message;
+		Worker.WorldState.Consume(reinterpret_cast<const uint8*>(Words.begin()), Words.size() * sizeof(uint32), Message, Now);
+		Worker.Combat = {};
+		Worker.Combat.Observe(Message, Player);
+	}
+
+	static bool IsAttackCancelled(const FAcNativeSessionWorker& Worker) { return Worker.Combat.IsCancelPending(); }
+
 	/** SetMovementInput, stamped on the fixture's clock. */
 	static void Hold(FAcNativeSessionWorker& Worker, uint32 Buttons)
 	{
@@ -546,6 +558,29 @@ bool FAcNativeMovementActionTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("moving stands up from a stance"), Access::Advance(*Worker), RunForward);
 	Access::Hold(*Worker, Idle);
 	TestEqual(TEXT("and stopping returns to Ready"), Access::Advance(*Worker), Ready);
+
+	// Every movement key ends the attack under way (#9712); letting one go, or getting the keyboard back, does not.
+	for (const uint32 Key : {AC_IN_FORWARD, AC_IN_BACKWARD, AC_IN_TURN_LEFT, AC_IN_TURN_RIGHT, AC_IN_STRAFE_LEFT,
+		AC_IN_STRAFE_RIGHT, AC_IN_JUMP})
+	{
+		Access::CommenceAttack(*Worker);
+		Access::Hold(*Worker, Idle | Key);
+		Access::Advance(*Worker);
+		TestTrue(*FString::Printf(TEXT("movement key %u ends the attack"), Key), Access::IsAttackCancelled(*Worker));
+		Access::CommenceAttack(*Worker);
+		Access::Hold(*Worker, Idle);
+		Access::Advance(*Worker);
+		TestFalse(*FString::Printf(TEXT("letting go of %u does not"), Key), Access::IsAttackCancelled(*Worker));
+	}
+	Access::Hold(*Worker, 0);
+	Access::Advance(*Worker);
+	TestTrue(TEXT("the run key ends the attack"), Access::IsAttackCancelled(*Worker));
+	Access::Suppress(*Worker);
+	Access::Advance(*Worker);
+	Access::CommenceAttack(*Worker);
+	Access::Hold(*Worker, Idle);
+	Access::Advance(*Worker);
+	TestFalse(TEXT("the keyboard coming back does not"), Access::IsAttackCancelled(*Worker));
 
 	// A server movement (a move-to) takes control: autorun ends, as retail's LoseControlToServer (#5803).
 	Access::Hold(*Worker, Idle);

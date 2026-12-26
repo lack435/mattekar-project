@@ -1,6 +1,7 @@
 #include "AcInventoryDomain.h"
 
 #include "AcBridgeInput.h"
+#include "AcBridgeLog.h"
 #include "AcBridgeSubsystem.h"
 #include "AcNativeCommerceCommands.h"
 #include "AcRetailEnvPanelDomain.h"

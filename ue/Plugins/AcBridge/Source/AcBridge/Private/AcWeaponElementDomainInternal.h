@@ -2,6 +2,7 @@
 
 #include "Containers/Array.h"
 #include "Math/Vector.h"
+#include "NiagaraComponent.h"
 
 // The strike and flight tuning shared by the UAcWeaponElementDomain translation units: the presentation core
 // (AcWeaponElementDomain.cpp) records each blade's recent poses and flight, and the strike unit
@@ -47,4 +48,23 @@ inline bool AcBladeHistoryHolds(const TArray<FVector>& Hands, uint32 RecentHolde
 {
 	return Holder == RecentHolder &&
 		(Hands.IsEmpty() || FVector::DistSquared(Hands.Last(), BladeStart) <= AcStrikeJumpCm * AcStrikeJumpCm);
+}
+
+// Asleep under its effect type's scalability (#4568): stopped, yet still with the scalability manager, which wakes it
+// when it passes again. A component deactivated by the domain itself leaves the manager. One just culled still counts as
+// active until its last particles have died; woken in that time it would resume bare, so it is asleep already (#9748).
+inline bool AcIsAsleep(const UNiagaraComponent& Component)
+{
+	return Component.IsRegisteredWithScalabilityManager() &&
+		(!Component.IsActive() || Component.GetRequestedExecutionState() != ENiagaraExecutionState::Active);
+}
+
+// Starts an effect again on a fresh system instance. Niagara restarts a stopped system on its live instance
+// (EResetMode::ResetSystem), which keeps counting Particles.UniqueID from where it stopped. The layers that live as long
+// as the effect take their place on the weapon from that ID (singularity's six sheen halos at (ID + 0.5) / 6 along the
+// blade, quiddity's and others' slots), so after a restart they stood past the tip in a line (#7369). Toggling Effects
+// rebuilt the component, which is why that cleared it.
+inline void AcRestart(UNiagaraComponent& Component)
+{
+	Component.ReinitializeSystem();
 }

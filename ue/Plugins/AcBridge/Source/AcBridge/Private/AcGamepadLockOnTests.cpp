@@ -16,7 +16,6 @@
 namespace AcGamepadLockOnTests
 {
 	static constexpr float Frame = 1.0f / 60.0f;
-	static constexpr uint32 Toward = AC_IN_FORWARD;
 	static constexpr uint32 Right = AC_IN_STRAFE_RIGHT;
 
 	/** A target three meters off along UE yaw 0 (AC heading 90), in sight, in a fight. */
@@ -40,12 +39,6 @@ namespace AcGamepadLockOnTests
 				Camera = FRotator3f::NormalizeAxis(Camera + Turn);
 			}
 		}
-		/** The buttons of a full push Degrees clockwise from up. */
-		uint32 Push(double Degrees)
-		{
-			const double Radians = FMath::DegreesToRadians(Degrees);
-			return Lock.Move({FMath::Sin(Radians), FMath::Cos(Radians)}, 90.0f, Frame).Get({}).Buttons & ~AC_IN_RUN;
-		}
 
 		FAcGamepadLockOn Lock;
 		FAcGamepadLockOn::FFacts Facts;
@@ -54,69 +47,6 @@ namespace AcGamepadLockOnTests
 		float MostTurn = 0.0f;
 		float MostChange = 0.0f;
 	};
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcGamepadLockOnStickTest, "Mattekar.Input.Gamepad.LockOn.Stick",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FAcGamepadLockOnStickTest::RunTest(const FString&)
-{
-	using namespace AcGamepadLockOnTests;
-	FLockScene Scene;
-	Scene.Lock.Follow(Scene.Facts, Frame);
-	TestFalse(TEXT("nothing locked, the stick is the camera's"), Scene.Lock.Move({1.0, 0.0}, 0.0f, Frame).IsSet());
-	TestTrue(TEXT("locked"), Scene.Lock.Toggle());
-	TestFalse(TEXT("a resting stick sends nothing"), Scene.Lock.Move(FVector2D::ZeroVector, 0.0f, Frame).IsSet());
-	const auto Rest = [&Scene]() { Scene.Lock.Move(FVector2D::ZeroVector, 0.0f, Frame); };
-
-	TestEqual(TEXT("up walks to it"), Scene.Push(0.0), Toward);
-	Rest();
-	TestEqual(TEXT("down backs away"), Scene.Push(180.0), uint32(AC_IN_BACKWARD));
-	Rest();
-	TestEqual(TEXT("left circles"), Scene.Push(-90.0), uint32(AC_IN_STRAFE_LEFT));
-	Rest();
-	TestEqual(TEXT("and between does both"), Scene.Push(45.0), Toward | Right);
-	Rest();
-	TestEqual(TEXT("back too"), Scene.Push(-135.0), uint32(AC_IN_BACKWARD | AC_IN_STRAFE_LEFT));
-
-	Rest();
-	TestEqual(TEXT("a thumb a little high still only circles"), Scene.Push(66.0), Right);
-	int32 Changes = 0;
-	uint32 Last = Right;
-	for (int32 Step = 0; Step < 60; ++Step)
-	{
-		const uint32 Now = Scene.Push(Step % 2 ? 50.0 : 62.0);
-		Changes += Now != Last;
-		Last = Now;
-	}
-	TestEqual(TEXT("and drifting over the edge does not flicker"), Changes, 0);
-	TestEqual(TEXT("a clear turn toward the target does go to it"), Scene.Push(40.0), Toward | Right);
-	TestEqual(TEXT("and takes as clear a one back"), Scene.Push(58.0), Toward | Right);
-	TestEqual(TEXT("to circle again"), Scene.Push(70.0), Right);
-
-	TestEqual(TEXT("a stick springing back keeps its way"),
-		Scene.Lock.Move({0.02, 0.2}, 0.0f, Frame).Get({}).Buttons & ~AC_IN_RUN, Right);
-	Rest();
-	TestFalse(TEXT("and one just leaving its middle waits to be sure"), Scene.Lock.Move({0.05, 0.1}, 0.0f, Frame).IsSet());
-	Rest();
-	TOptional<FAcGamepadLockOn::FMove> Move;
-	for (int32 Step = 0; Step < 30; ++Step)
-	{
-		Move = Scene.Lock.Move({0.4, 0.0}, Move ? Move->HeadingDeg : 0.0f, Frame);
-	}
-	TestTrue(TEXT("a light push walks"), Move && Move->Buttons == Right);
-	TestEqual(TEXT("facing the target"), Move.Get({}).HeadingDeg, 90.0f, 0.1f);
-	Move = Scene.Lock.Move({1.0, 0.0}, 90.0f, Frame);
-	TestTrue(TEXT("a full one runs"), Move && (Move->Buttons & AC_IN_RUN));
-	Scene.Lock.Pause();
-	const TOptional<FAcGamepadLockOn::FMove> Again = Scene.Lock.Move({0.55, 0.0}, 90.0f, Frame);
-	TestTrue(TEXT("a run does not outlast a window that had the sticks"), Again && !(Again->Buttons & AC_IN_RUN));
-	Scene.Facts.Offset = FVector(0.0, 300.0, 0.0);
-	Scene.Lock.Follow(Scene.Facts, Frame);
-	Move = Scene.Lock.Move({1.0, 0.0}, 90.0f, Frame);
-	TestTrue(TEXT("the heading goes after the target, no faster than the stick turns the character"),
-		Move && Move->HeadingDeg > 90.0f && Move->HeadingDeg <= 90.0f + 720.0f * Frame + 0.1f);
-	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcGamepadLockOnCameraTest, "Mattekar.Input.Gamepad.LockOn.Camera",
@@ -129,7 +59,9 @@ bool FAcGamepadLockOnCameraTest::RunTest(const FString&)
 	Scene.Camera = 170.0f;
 	Scene.Lock.Follow(Scene.Facts, Frame);
 	TestEqual(TEXT("unlocked, the camera is left alone"), Scene.Lock.TurnCamera(170.0f, Frame), 0.0f);
+	TestFalse(TEXT("and there is nothing to face"), Scene.Lock.GetTargetHeading().IsSet());
 	Scene.Lock.Toggle();
+	TestEqual(TEXT("locked, the character faces the target"), Scene.Lock.GetTargetHeading().Get(0.0f), 90.0f, 0.1f);
 	Scene.Run(1.5f);
 	TestEqual(TEXT("locked, it comes round to the target"), Scene.Camera, 0.0f, 2.5f);
 	TestTrue(TEXT("quickly but not at once"), Scene.MostTurn < 310.0f * Frame);
@@ -148,6 +80,7 @@ bool FAcGamepadLockOnCameraTest::RunTest(const FString&)
 	Scene.Facts.Offset = FVector(-10.0, -5.0, 0.0);
 	Scene.Run(0.5f);
 	TestEqual(TEXT("one right on top of the character turns nothing"), Scene.Camera, 90.0f, 2.5f);
+	TestFalse(TEXT("the character neither"), Scene.Lock.GetTargetHeading().IsSet());
 	Scene.Facts.Offset = FVector(-300.0, 0.0, 0.0);
 	Scene.Run(0.1f);
 	Scene.Lock.Pause();
@@ -294,9 +227,11 @@ bool FAcGamepadLockOnPlayTest::RunTest(const FString&)
 	const TOptional<float> Heading = Access::TickMoveStick(*Input, Buttons, 0.1f);
 	TestTrue(TEXT("the stick circles, a jump with it, facing the target"), Heading && FMath::IsNearlyEqual(*Heading, 90.0f, 0.1f) &&
 		Buttons == (Right | AC_IN_RUN | AC_IN_JUMP));
-	Access::PushStick(*Input, Look, FVector2D(1.0, 0.0));
+	const float Pitch = Input->GetCameraPitchDeg();
+	Access::PushStick(*Input, Look, FVector2D(0.7, 0.7));
 	Access::TickLookStick(*Input, 0.1f);
 	TestTrue(TEXT("the camera goes to the target, whatever the right stick says"), Input->ConsumeCameraOrbitRotation(Yaw) && Yaw < 0.0f);
+	TestTrue(TEXT("and still tilts up with it"), Input->GetCameraPitchDeg() > Pitch);
 	const int32 Window = 0;
 	Input->GetGamepadCursor().Follow(true, true, {&Window});
 	Access::TickLookStick(*Input, 0.1f);

@@ -508,6 +508,7 @@ namespace AcTerrainMeshRep
 		}
 		if (Out.DistanceField.IsValid())
 		{
+			MattekarMeshRepresentation::KeepCreasesOpen(*Out.DistanceField, Positions, Indices);
 			MattekarMeshRepresentation::CompactDistanceFieldInMemory(*Out.DistanceField); // after the store above
 		}
 	}

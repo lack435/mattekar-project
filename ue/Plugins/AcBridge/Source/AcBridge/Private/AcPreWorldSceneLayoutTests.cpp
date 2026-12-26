@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AcPreWorldScreenTestFixture.h"
+#include "AcShellGamepadTestLayer.h"
 #include "AcUiKitConformance.h"
 #include "AcUiPresentation.h"
 #include "Kit/AcUiButton.h"
@@ -194,6 +195,7 @@ bool FAcPreWorldSceneLayoutKeyboardTest::RunTest(const FString&)
 	Expect(TEXT("Left: the nearest quiet action"), EKeys::Left, TEXT("PreWorldQuit"));
 	Expect(TEXT("Right: back to Enter World"), EKeys::Right, TEXT("PreWorldEnter"));
 	Expect(TEXT("a pad goes the same way"), EKeys::Gamepad_DPad_Right, TEXT("PreWorldRosterRow0"));
+	Expect(TEXT("the keyboard's list ends at the first character"), EKeys::Up, TEXT("PreWorldRosterRow0"));
 
 	// The focus edge follows the keyboard, not a click: also when a refresh gives a row its focus back.
 	const UAcPreWorldRosterButton* Row = Find<UAcPreWorldRosterButton>(*Screen, TEXT("PreWorldRosterRow0"));
@@ -212,6 +214,20 @@ bool FAcPreWorldSceneLayoutKeyboardTest::RunTest(const FString&)
 	TestTrue(TEXT("a key on the focused row shows it"), Row && Row->HasKeyboardFocus() && Row->IsShowingFocusEdge());
 	FAcPreWorldScreenTestAccess::PressScene(*Screen);
 	TestTrue(TEXT("a click on it takes it away"), Row && Row->HasKeyboardFocus() && !Row->IsShowingFocusEdge());
+
+	// With a pad the column goes round, on a new press only.
+	const AcShellGamepadTests::FScopedPad Pad(true);
+	PublishMany(Model, 3);
+	const auto Hold = [this, Screen](const TCHAR* What, const FKey& Key, const TCHAR* Focused)
+	{
+		FSlateApplication& Slate = FSlateApplication::Get();
+		Slate.ProcessKeyDownEvent(FKeyEvent(Key, FModifierKeysState(), Slate.GetUserIndexForKeyboard(), true, 0, 0));
+		TestEqual(What, Screen->GetFocusedControlName(), FString(Focused));
+	};
+	Hold(TEXT("a held Up stops at the first character"), EKeys::Gamepad_DPad_Up, TEXT("PreWorldRosterRow0"));
+	Expect(TEXT("a new press goes round to the last button"), EKeys::Gamepad_DPad_Up, TEXT("PreWorldDelete"));
+	Hold(TEXT("a held Down stops there"), EKeys::Gamepad_DPad_Down, TEXT("PreWorldDelete"));
+	Expect(TEXT("a new press goes round to the first character"), EKeys::Gamepad_DPad_Down, TEXT("PreWorldRosterRow0"));
 	return true;
 }
 

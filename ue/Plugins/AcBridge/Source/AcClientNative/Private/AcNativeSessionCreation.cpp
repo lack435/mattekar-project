@@ -1,6 +1,7 @@
 #include "AcNativeSessionWorker.h"
 
 #include "AcCore/AcCharacterGenerationDat.h"
+#include "AcNativeWireText.h"
 #include "Containers/StringConv.h"
 #include "Logging/LogMacros.h"
 #include "Misc/ScopeLock.h"
@@ -95,8 +96,7 @@ bool FAcNativeSessionWorker::PumpCharacterCreation(double Now)
 	{
 		AcCore::FDatContainer Portal;
 		AcCore::FCharacterGenerationTables Tables;
-		AcCore::FCharacterCreationRules Rules;
-		Rules.bAllowHeritageFourAndSanamar = bHasExpansion;
+		const AcCore::FCharacterCreationRules Rules = GetClientRules().GetCreationRules(bHasExpansion);
 		if (Phase != EAcNativeSessionPhase::CharacterList ||
 			!Portal.Open(std::filesystem::path(*DatDirectory) / "client_portal.dat") ||
 			!AcCore::LoadCharacterGenerationTables(Portal, Tables) ||
@@ -167,7 +167,6 @@ void FAcNativeSessionWorker::ObserveCharacterCreation(const uint8* Data, size_t 
 	if (Response.Character && Response.Character->CharacterId)
 	{
 		const AcCore::FCharacterIdentity& Identity = *Response.Character;
-		const FUTF8ToTCHAR Name(Identity.Name.data(), static_cast<int32>(Identity.Name.size()));
 		FAcNativeCharacter* Character = Update.Characters.FindByPredicate([&](const FAcNativeCharacter& Entry)
 		{
 			return Entry.Id == Identity.CharacterId;
@@ -176,7 +175,7 @@ void FAcNativeSessionWorker::ObserveCharacterCreation(const uint8* Data, size_t 
 		{
 			Character = &Update.Characters.AddDefaulted_GetRef();
 		}
-		*Character = {Identity.CharacterId, FString(Name.Length(), Name.Get()), Identity.SecondsGreyedOut, false};
+		*Character = {Identity.CharacterId, AcDecodeNativeWireText(Identity.Name), Identity.SecondsGreyedOut, false};
 		Update.Creation.State = FNativeCreationResult::EState::Succeeded;
 		Update.Creation.CharacterId = Identity.CharacterId;
 		Update.Creation.Message = TEXT("Character created.");
@@ -199,8 +198,7 @@ void FAcNativeSessionWorker::PublishRoster(const AcCore::FCharacterList& List)
 	{
 		for (const AcCore::FCharacterIdentity& Entry : Entries)
 		{
-			const FUTF8ToTCHAR Name(Entry.Name.data(), static_cast<int32>(Entry.Name.size()));
-			Characters.Add({Entry.CharacterId, FString(Name.Length(), Name.Get()), Entry.SecondsGreyedOut, bDeleted});
+			Characters.Add({Entry.CharacterId, AcDecodeNativeWireText(Entry.Name), Entry.SecondsGreyedOut, bDeleted});
 		}
 	};
 	Append(List.ActiveCharacters, false);

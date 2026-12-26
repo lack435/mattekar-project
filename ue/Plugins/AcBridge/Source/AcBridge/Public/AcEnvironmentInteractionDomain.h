@@ -136,8 +136,5 @@ private:
 	uint64 NextLeaseSerial = 1;
 	uint64 CapDropCount = 0;
 	uint64 ExpiredLeaseCount = 0;
-	uint64 SnowParityCheckedFrameCount = 0;
-	uint64 SnowParityMismatchFrameCount = 0;
-	uint64 LastSnowParityLogSourceFrame = 0;
 	double ObservationClockSeconds = 0.0;
 };

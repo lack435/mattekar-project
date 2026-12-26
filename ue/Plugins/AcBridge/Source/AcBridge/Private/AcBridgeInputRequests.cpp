@@ -16,6 +16,7 @@
 #include "AcNativePlayerState.h"
 #include "AcNativeSessionTypes.h"
 #include "AcNotificationsDomain.h"
+#include "AcServerFeatures.h"
 #include "AcTradeDomain.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
@@ -70,13 +71,52 @@ void UAcBridgeInput::PublishExamineRequest(uint32 ObjectId)
 	ExamineRequested.Broadcast(ObjectId);
 }
 
+bool UAcBridgeInput::IsPlacedInWorld(uint32 ObjectId) const
+{
+#if WITH_DEV_AUTOMATION_TESTS
+	if (PlacedForTest)
+	{
+		return PlacedForTest(ObjectId);
+	}
+#endif
+	const UAcLobbyDomain* Lobby = NativeLobby.Get();
+	return ObjectId != 0u && Lobby && Lobby->IsNativePlaced(ObjectId);
+}
+
+bool UAcBridgeInput::HasGamepadWorldTarget() const
+{
+	const uint32 Target = GetGamepadAimTarget();
+	const UAcLobbyDomain* Lobby = NativeLobby.Get();
+	return AcGamepad::IsEnabled() && GetLastInputDevice() == EAcInputDevice::Gamepad && Lobby && Target != 0u &&
+		Target != Lobby->GetNativePlayerObjectId() && IsPlacedInWorld(Target);
+}
+
+bool UAcBridgeInput::KeepsGamepadTarget(uint32 ObjectId) const
+{
+	return ObjectId != 0u && HasGamepadWorldTarget() && !IsPlacedInWorld(ObjectId);
+}
+
 void UAcBridgeInput::SendObjectCommand(uint32 Verb, uint32 ObjectId, bool bOriginalViewToolbarUse)
 {
 	if (UAcLobbyDomain* Lobby = NativeLobby.Get())
 	{
+		const auto Select = [this, Lobby, ObjectId]()
+		{
+			if (KeepsGamepadTarget(ObjectId))
+			{
+				return;
+			}
+#if WITH_DEV_AUTOMATION_TESTS
+			if (GamepadAimTargetForTest)
+			{
+				GamepadAimTargetForTest = ObjectId;
+			}
+#endif
+			Lobby->SetNativeSelection(ObjectId);
+		};
 		if (Verb == AC_USE_VERB_SELECT || Verb == AC_USE_VERB_USE)
 		{
-			Lobby->SetNativeSelection(ObjectId);
+			Select();
 			if (Verb == AC_USE_VERB_USE && ObjectId != 0)
 			{
 				RequestNativeObjectUse(ObjectId, bOriginalViewToolbarUse);
@@ -86,7 +126,7 @@ void UAcBridgeInput::SendObjectCommand(uint32 Verb, uint32 ObjectId, bool bOrigi
 		{
 			if (ObjectId)
 			{
-				Lobby->SetNativeSelection(ObjectId);
+				Select();
 				const EAcNativeGameplayResult Result = Lobby->RequestNativeAppraise(ObjectId);
 				if (Result == EAcNativeGameplayResult::Queued)
 				{
@@ -128,7 +168,8 @@ void UAcBridgeInput::RequestNativeObjectUse(uint32 ObjectId, bool bOriginalViewT
 	const UAcBridgeSubsystem* Bridge = CurrentWorld ? CurrentWorld->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
 	if (const UAcLobbyDomain* Lobby = NativeLobby.Get(); Lobby && Lobby->IsNativeOtherPlayer(ObjectId))
 	{
-		if (UAcTradeDomain* Trade = Bridge ? Bridge->GetDomain<UAcTradeDomain>() : nullptr)
+		UAcTradeDomain* Trade = Bridge ? Bridge->GetDomain<UAcTradeDomain>() : nullptr;
+		if (Trade && AcServerFeatures::IsSupported(Bridge, AcCore::EServerFeature::Trade))
 		{
 			Trade->RequestOpen(ObjectId);
 		}
@@ -629,7 +670,7 @@ bool UAcBridgeInput::RequestChatCommand(const FString& Command, uint32 Recipient
 			break;
 		case EAcNativeGameplayResult::InvalidText:
 			PostNativeInputRefusal(NSLOCTEXT("MattekarNativeInput", "InvalidChat",
-				"Use printable ASCII for native chat. For a tell, enter /tell Name, message."));
+				"That can't be sent: it is empty or too long, or has a character the game's chat cannot carry."));
 			break;
 		case EAcNativeGameplayResult::Busy:
 			PostNativeInputRefusal(NSLOCTEXT("MattekarNativeInput", "ChatBusy",

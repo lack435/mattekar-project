@@ -36,6 +36,8 @@ namespace AcCore
 		NextUnopenedCorpse = 0x10000122u,
 	};
 
+	/** Whether the player may attack the object now (ClientCombatSystem::ObjectIsAttackable). */
+	AC_CORE_API bool IsAttackable(const FShadowState& World, uint32_t Id);
 	AC_CORE_API bool IsSelectionKey(uint32_t RetailAction);
 	AC_CORE_API bool IsCorpseUseSelectionKey(ESelectionKey Key);
 
@@ -48,6 +50,14 @@ namespace AcCore
 		uint32_t PreviousSelection = 0;
 		/** Retail's ACCWeenieObject::HasCorpseBeenOpened: true for corpses already opened this session. */
 		std::function<bool(uint32_t)> IsCorpseOpened;
+		/** The use button picked the selection by itself (FindUseTarget), so its next press looks again. */
+		bool bSelectionFromUse = false;
+		/** Where the player broke off the walk to that selection: a nudge from there does not let go of it. */
+		std::optional<FObjectPosition> BrokenOffAt;
+		/** A corpse the player has just closed with things left in it, which Previous returns to first (FindStanceTarget). */
+		uint32_t JustClosedCorpse = 0;
+		/** True for a corpse the player cannot see, which the use button leaves alone (FindUseTarget). */
+		std::function<bool(uint32_t)> IsBehindWall;
 		/** Meters the walk looks out to when that is less than the radar's. */
 		std::optional<float> Reach;
 	};
@@ -64,13 +74,19 @@ namespace AcCore
 
 	/** What a gamepad's target buttons select (#9506): monsters in a combat stance, else who and what the player can
 	 *  deal with (townsfolk, vendors, portals, lifestones) and other players, whom Nearest only takes when there is
-	 *  nothing else. Ordered as the selection keys are; a step from anything
-	 *  that is not such a target starts at the nearest. Nothing when none is in radar range. */
+	 *  nothing else. Corpses within 25 m are among them in peace, and in a combat stance once no monster is left: those
+	 *  already opened after everything else, and a step from one of them goes to one still to be opened. With no monster
+	 *  to fight, Previous goes to JustClosedCorpse first. Ordered as the selection keys are; a step from anything that is
+	 *  not such a target starts at the nearest. Nothing when none is in radar range.
+	 *  bHelpsOthers: the spell to be cast helps others, so in the magic stance the players come first, near to far,
+	 *  and the monsters after them. Without it no player who can't be attacked is a target in a combat stance. */
 	AC_CORE_API std::optional<uint32_t> FindStanceTarget(const FShadowState& World, ETargetStep Step,
-		const FSelectionKeyContext& Context);
+		const FSelectionKeyContext& Context, bool bHelpsOthers = false);
 
-	/** What a gamepad's use button uses (#9506): the selection when it is usable and near, else the best usable thing
-	 *  in front of the player, else the selection from farther off, else the nearest usable thing close by. Never
+	/** What a gamepad's use button uses (#9506): the selection when the player chose it and it is usable and near, else the
+	 *  best usable thing in front of the player, else a corpse close by not opened yet, else an opened one in front, else
+	 *  the chosen selection from farther off, else the nearest usable thing close by, an opened corpse last. Rather than
+	 *  open one again it goes up to 15 m for one not opened yet. Never
 	 *  another player nor a living monster, and nothing at all while a living monster near by is selected in a combat
 	 *  stance. CanUse answers for an object the world holds. */
 	AC_CORE_API std::optional<uint32_t> FindUseTarget(const FShadowState& World, const FSelectionKeyContext& Context,

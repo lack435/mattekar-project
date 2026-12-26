@@ -3,6 +3,7 @@
 #include "AcJournalDomain.h"
 #include "AcJournalModel.h"
 #include "AcJournalWidgetParts.h"
+#include "AcServerFeatures.h"
 #include "AcTextStyle.h"
 #include "AcUiPanelRegistry.h"
 #include "AcUiPresentation.h"
@@ -78,6 +79,7 @@ void UAcJournalWidget::SetJournalOpen(bool bOpen)
 	SetVisibility(bOpen ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	if (bOpen)
 	{
+		RefreshOfferedTabs();
 		LastAppliedPageRevision = -1;
 		ApplyModel();
 	}
@@ -373,9 +375,27 @@ void UAcJournalWidget::HandleTabSelected(int32 TabIndex)
 	}
 }
 
+void UAcJournalWidget::RefreshOfferedTabs()
+{
+	if (WindowChrome == nullptr)
+	{
+		return;
+	}
+	UAcUiTabStrip& Strip = *WindowChrome->GetTabStrip();
+	Strip.SetTabShown(0, AcServerFeatures::IsSupportedIn(*this, AcCore::EServerFeature::Contracts));
+	if (!Strip.IsTabShown(ActiveTab))
+	{
+		SetActiveTab(1);
+	}
+}
+
 void UAcJournalWidget::SetActiveTab(int32 Index)
 {
-	const int32 NextTab = FMath::Clamp(Index, 0, 2);
+	int32 NextTab = FMath::Clamp(Index, 0, 2);
+	if (WindowChrome != nullptr && !WindowChrome->GetTabStrip()->IsTabShown(NextTab))
+	{
+		NextTab = 1;
+	}
 	const bool bChangingTabs = NextTab != ActiveTab;
 	// Leaving the Journal tab saves its edits; when they cannot be saved (the status line says
 	// why) the tab stays, and so does the strip, which a click had already moved.
@@ -730,16 +750,3 @@ void UAcJournalWidget::DismissAbandonPrompt()
 		AbandonPrompt->Dismiss();
 	}
 }
-
-#if WITH_EDITOR
-void UAcJournalWidget::TriggerAbandonForVerification()
-{
-	// The first call asks, the second answers yes (the two presses a player makes).
-	if (AbandonPrompt != nullptr && AbandonPrompt->IsPending())
-	{
-		AbandonPrompt->Confirm();
-		return;
-	}
-	HandleAbandonContract();
-}
-#endif

@@ -1,5 +1,6 @@
 #include "AcInventoryDomain.h"
 
+#include "AcBookCodePage.h"
 #include "AcCore/AcComponentRestock.h"
 #include "AcNativeCommerceCommands.h"
 #include "AcNotificationsDomain.h"
@@ -108,7 +109,7 @@ void UAcInventoryDomain::ApplyComponentRestocks()
 				const auto Target = std::find_if(Request->Targets.begin(), Request->Targets.end(),
 					[WeenieClass](const AcCore::FComponentRestockTarget& Row) { return Row.WeenieClass == WeenieClass; });
 				Names.Add(Target != Request->Targets.end() && !Target->Name.empty()
-					? UTF8_TO_TCHAR(Target->Name.c_str()) : FString::Printf(TEXT("Component %u"), WeenieClass));
+					? AcBookCodePage::Decode(Target->Name) : FString::Printf(TEXT("Component %u"), WeenieClass));
 			}
 			Notifications->Post(FText::Format(NSLOCTEXT("MattekarInventory", "RestockMissing", "The vendor cannot supply all desired components: {0}."),
 				FText::FromString(FString::Join(Names, TEXT(", ")))));

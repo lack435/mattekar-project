@@ -10,6 +10,8 @@
 #include "AcMagicEffectOrder.h"
 #include "AcMagicModel.h"
 #include "AcMagicWidgetParts.h"
+#include "AcBridgeSubsystem.h"
+#include "AcServerFeatures.h"
 #include "AcActionBarSpellDrop.h"
 #include "AcSpellDragOperation.h"
 #include "AcTooltipWidget.h"
@@ -166,6 +168,20 @@ void UAcMagicWidget::FollowSavedSpellFilters()
 	SyncFilterChecks();
 	PageIndex = 0;
 	RebuildSpellRows();
+}
+
+void UAcMagicWidget::RefreshOfferedFilters()
+{
+	const UWorld* World = GetWorld();
+	const UAcBridgeSubsystem* Subsystem = World ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
+	for (UAcUiCheckBox* Check : FilterChecks)
+	{
+		const FAcUiPayload& Payload = Check->GetPayload();
+		const int32 Value = static_cast<int32>(Payload.Id);
+		const bool bOffered = Payload.Key == GAcMagicSchoolKey ? AcServerFeatures::IsSpellSchoolSupported(Subsystem, Value)
+			: AcServerFeatures::IsSpellLevelSupported(Subsystem, Value);
+		Check->SetVisibility(bOffered ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	}
 }
 
 void UAcMagicWidget::SyncFilterChecks()

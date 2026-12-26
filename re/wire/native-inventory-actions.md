@@ -50,7 +50,11 @@ set, Use starts target selection or checks the current target. A nontargeted
 Use sends only when useability bit zero is clear. For a door with no usable
 direct or targeted action, `ItemHolder::UseObject` emits the type-26 line
 "You can't open or close this <door name> that way" locally and sends no
-Use. Native follows this rule for direct Use. Ordinary usable doors still
+Use. Other refusals that send nothing: `You must wield the %s to use it`; for
+an attackable creature in peace `To attack %s, click on the dove icon first`,
+in combat nothing; else `The %s cannot be used`. Dropping an offered item says
+`You are trading the %s, it cannot be dropped`. Native says the same, except
+`To attack %s, enter combat mode first`, as its toolbar has no dove. Native follows this rule for direct Use. Ordinary usable doors still
 send Use, including locked doors whose refusal comes from the server. PK and
 NPK altars and volatile rares can require confirmation before the send.
 

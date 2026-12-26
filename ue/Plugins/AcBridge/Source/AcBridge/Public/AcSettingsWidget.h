@@ -67,7 +67,7 @@ public:
 	/** Search the open Settings as if Typed were typed; empty clears the search. */
 	void SearchFor(const FString& Typed);
 	UFUNCTION(BlueprintCallable, Category = "Mattekar|Settings")
-	bool HandleShellEscape();
+	bool HandleShellEscape(bool bByPad = false);
 	/** The Credits page (#1809): Mattekar, the software it is built with, and the notices
 	 * their licences ask for. Escape and Back return to the system menu. */
 	UFUNCTION(BlueprintCallable, Category = "Mattekar|Settings")
@@ -108,6 +108,8 @@ protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+	int32 NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
+		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 	virtual FReply NativeOnPreviewKeyDown(
 		const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 	virtual FReply NativeOnKeyUp(
@@ -128,11 +130,32 @@ protected:
 
 private:
 	friend class FAcSettingsPadShell;
+	friend class FAcSettingsPadPane;
 	/** Gamepad play (#9506): the pad's layer asks this shell through PadShell, and its keys come here before the keyboard's. */
 	void StartPad();
 	void StopPad();
+	void TickPad();
+	/** The pad moves between the categories, the page and the buttons round them: no question or picker lies over them. */
+	bool IsPadOnPages() const;
 	bool HandlePadKey(const FKeyEvent& KeyEvent);
+	bool HandlePadKeyOnPages(const FKeyEvent& KeyEvent);
+	bool HandlePadKeyInPane(const FKeyEvent& KeyEvent);
+	bool HandlePadKeyElsewhere(const FIntPoint& Way);
+	/** B and Start leave Settings, so with changes waiting they ask first; the mouse and Escape do not. */
+	void BuildLeaveQuestion(UVerticalBox& Panel);
+	bool AskBeforeLeaving();
+	void ShowLeaveQuestion(bool bShow);
+	UFUNCTION() void HandleLeaveApply();
+	UFUNCTION() void HandleLeaveDiscard();
+	UPROPERTY(Transient) TObjectPtr<UVerticalBox> LeaveQuestion = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcUiButton> LeaveApplyButton = nullptr;
+	bool bAsksBeforeLeaving = false;
+	/** The page's category is marked while the pad leads: the focus outline may be anywhere else. */
+	bool bMarksCategory = false;
 	TSharedPtr<class IAcGamepadShell> PadShell;
+	TSharedPtr<class FAcSettingsPadPane> PadPane;
+	/** The -/+ buttons beside the sliders. */
+	TArray<TWeakObjectPtr<UWidget>> StepButtons;
 
 	/** Builds the native layout in a test world, which has no player to run initialization. */
 	friend struct FAcSettingsWidgetTestAccess;
@@ -748,7 +771,9 @@ private:
 	UFUNCTION() void HandleApply();
 	UFUNCTION() void HandleCancel();
 	/** Escape's and Cancel's next step back; from a search, back to its page first when bFromSearch. */
-	bool StepBack(bool bFromSearch);
+	bool StepBack(bool bFromSearch, bool bByPad = false);
+	/** Drops the draft and goes back to the menu, or closes it. */
+	void LeaveSettings();
 	UFUNCTION() void HandleDefaults();
 	UFUNCTION() void HandleResetHudLayout();
 	UFUNCTION() void HandleRevertLayout();
@@ -832,6 +857,7 @@ private:
 	UFUNCTION() void HandleGamepadVibrationDown();
 	UFUNCTION() void HandleGamepadVibrationUp();
 	UFUNCTION() void HandleGamepadLockOnChanged(bool bChecked);
+	UFUNCTION() void HandleGamepadLightPushWalksChanged(bool bChecked);
 	UFUNCTION() void HandleResetGamepad();
 	UFUNCTION() void HandleShowGamepadControls();
 	UFUNCTION() void HandleDefaultCameraDistanceChanged(float Value);
@@ -1163,6 +1189,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAcUiSlider> GamepadVibrationSlider = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> GamepadVibrationValue = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiCheckBox> GamepadLockOnCheckBox = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcUiCheckBox> GamepadLightPushWalksCheckBox = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiSlider> DefaultCameraDistanceSlider = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> DefaultCameraDistanceValue = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiButton> UseCurrentCameraDistanceButton = nullptr;

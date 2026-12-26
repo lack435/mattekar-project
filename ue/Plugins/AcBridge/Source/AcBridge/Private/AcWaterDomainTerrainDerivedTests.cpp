@@ -1,6 +1,7 @@
 // Issue #1164: terrain-derived water regions (the open sea / standing water) -- the runtime
 // producer for landblocks the offline reconstruction has no ACWM region for. Split from
 // AcWaterDomainTests.cpp to keep that file under the source-hygiene ceiling.
+#include "AcUploadedMeshComponent.h"
 #include "AcWaterDomain.h"
 #include "AcWaterBuild.h"
 #include "AcWaterDomainInternal.h"
@@ -10,6 +11,7 @@
 #include "AcWorldStreamer.h"
 #include "AcWorldStreamerWaterFlow.h"
 #include "AcSurfaceResponseDomain.h"
+#include "Async/Async.h"
 #include "MattekarRenditionSubsystem.h"
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
@@ -766,6 +768,19 @@ bool FAcWaterWorkerBuildTest::RunTest(const FString&)
 		AcSeaSurfaceMesh::PadWaveBounds(*Engine->GetProcMeshSection(0));
 		TestTrue(FString::Printf(TEXT("%s section matches the engine's"), Block.Name),
 			Matches(Mesh.Near, *Engine->GetProcMeshSection(0)));
+
+		// Packed on a worker, as the water domain does.
+		Async(EAsyncExecution::ThreadPool, [&Surfaces]() { AcWaterBuild::PackSurface(Surfaces[0]); }).Wait();
+		AcWaterBuild::FMesh& Packed = Surfaces[0].Meshes[0];
+		TestTrue(FString::Printf(TEXT("%s frees the sections it packs"), Block.Name), Packed.Near.ProcVertexBuffer.IsEmpty());
+		TestEqual(FString::Printf(TEXT("%s packs a far mesh"), Block.Name), !Packed.PackedFar.IsEmpty(), Block.bSea);
+		TestEqual(FString::Printf(TEXT("%s packs spray"), Block.Name), !Packed.PackedSpray.IsEmpty(), Block.bSea && Block.bShore);
+		UAcUploadedMeshComponent* Component = NewObject<UAcUploadedMeshComponent>();
+		Component->SetSection(0, MoveTemp(Packed.PackedNear));
+		TestEqual(FString::Printf(TEXT("%s draws the engine's triangles"), Block.Name), Component->GetSectionTriangleCount(0),
+			Engine->GetProcMeshSection(0)->ProcIndexBuffer.Num() / 3);
+		TestTrue(FString::Printf(TEXT("%s keeps the padded box"), Block.Name),
+			Component->GetSectionBox(0) == Engine->GetProcMeshSection(0)->SectionLocalBox);
 	}
 	return true;
 }

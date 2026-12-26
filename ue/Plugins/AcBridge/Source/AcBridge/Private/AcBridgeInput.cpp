@@ -1033,7 +1033,8 @@ void UAcBridgeInput::Tick()
 	{
 		// The stick's push already chose the gait.
 		FAcNativeMovementInput Push{Mask, StickHeading, true, false};
-		Push.bHeadingYields = GamepadLockOn.IsLocked();
+		// A target that moves, or a run left to itself, never takes the character back from the server.
+		Push.bHeadingYields = GamepadLockOn.IsLocked() || !GamepadMovement.IsMoving();
 		Lobby->SetNativeMovementInput(Push);
 	}
 	else if (Lobby)

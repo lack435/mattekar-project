@@ -70,16 +70,6 @@ namespace
 	}
 #endif
 
-	TAutoConsoleVariable<int32> CVarCursorPresenter(
-		TEXT("ac.Cursor.P0Presenter"), 1,
-		TEXT("Enable Mattekar's ADR 0023 game-viewport cursor presenter."),
-		ECVF_Default);
-
-	TAutoConsoleVariable<int32> CVarCursorStress(
-		TEXT("ac.Cursor.P0Stress"), 0,
-		TEXT("Run one bounded ADR 0023 cursor-cache stress pass."),
-		ECVF_Default);
-
 	// ADR 0024 C1d-A: an on-demand, read-only dump of the cursor subsystem's DescribeState,
 	// tagged with a caller nonce so the enabled-vs-disabled A/B controller reads a FRESH state
 	// line out of the editor log and correlates it to the query it just issued. Purely
@@ -120,11 +110,6 @@ namespace
 						TEXT("AC_CURSOR_CERT_DUMP nonce=%s error=no-cursor-subsystem"), *Nonce);
 				}
 			}));
-
-	bool IsPresenterEnabled()
-	{
-		return CVarCursorPresenter.GetValueOnGameThread() != 0;
-	}
 
 	int32 QuantizeScale(int32 Scale)
 	{
@@ -536,12 +521,6 @@ void UMattekarCursorSubsystem::TickPresenter(UMattekarGameViewportClient& Viewpo
 		RestoreSoftwareCursorSetting();
 		RestoreControllerVisibility();
 	}
-	const int32 Stress = CVarCursorStress.GetValueOnGameThread();
-	if (Stress > 0)
-	{
-		CVarCursorStress->Set(0, ECVF_SetByConsole);
-		RunCacheStress(FMath::Clamp(Stress, 1, 100000));
-	}
 }
 
 void UMattekarCursorSubsystem::ReconcilePointerInsideFromSlate(
@@ -604,8 +583,7 @@ void UMattekarCursorSubsystem::ReconcilePointerInsideFromSlate(
 EMouseCursor::Type UMattekarCursorSubsystem::QueryViewportCursor(
 	UMattekarGameViewportClient& Viewport)
 {
-	if (IsAttached(Viewport) && IsPresenterEnabled() && bPointerInside &&
-		bApplicationActive && bCustomInstalled && ActiveHandle != nullptr)
+	if (IsAttached(Viewport) && bPointerInside && bApplicationActive && bCustomInstalled && ActiveHandle != nullptr)
 	{
 		++CustomQueryCount;
 		return EMouseCursor::Custom;
@@ -777,8 +755,7 @@ void UMattekarCursorSubsystem::JournalResolution(
 void UMattekarCursorSubsystem::InstallResolvedHandle()
 {
 	ApplyResolvedVisibility();
-	if (!IsPresenterEnabled() || !bPointerInside || !bApplicationActive ||
-		!AttachedViewport.IsValid())
+	if (!bPointerInside || !bApplicationActive || !AttachedViewport.IsValid())
 	{
 		// Not a resolution: there is no decision to record. An interval that sees no
 		// UE evidence at all is exactly this state, and the runner reports it as an
@@ -962,8 +939,7 @@ void UMattekarCursorSubsystem::HandleSlatePostTick(float)
 	{
 		ObserveWin32Cursor(nullptr);
 	}
-	if (IsPresenterEnabled() && bPointerInside && bApplicationActive &&
-		bCustomInstalled && ActiveHandle != nullptr)
+	if (bPointerInside && bApplicationActive && bCustomInstalled && ActiveHandle != nullptr)
 	{
 		const TSharedPtr<ICursor> Cursor = FSlateApplication::Get().GetPlatformCursor();
 		if (Cursor.IsValid() && Cursor->GetType() != EMouseCursor::Custom)
@@ -1256,8 +1232,8 @@ FString UMattekarCursorSubsystem::DescribeState() const
 		? BytesToHex(RuntimeCursorArchive->GetSourceIdentity().GetData(), 32).ToLower()
 		: TEXT("none");
 	return FString::Printf(
-		TEXT("enabled=%d inside=%d app_active=%d installed=%d original=%d settled=%d role=%u mode=%u did=0x%08X creations=%llu installs=%llu queries=%llu clears=%llu cache=%d scale=%d resolved_scale=%u dpi=%u commit=%u fence=%u unknown=%llu software_captured=%d software_saved=%d role_leases=%s"),
-		IsPresenterEnabled() ? 1 : 0, bPointerInside ? 1 : 0,
+		TEXT("inside=%d app_active=%d installed=%d original=%d settled=%d role=%u mode=%u did=0x%08X creations=%llu installs=%llu queries=%llu clears=%llu cache=%d scale=%d resolved_scale=%u dpi=%u commit=%u fence=%u unknown=%llu software_captured=%d software_saved=%d role_leases=%s"),
+		bPointerInside ? 1 : 0,
 		bApplicationActive ? 1 : 0, bCustomInstalled ? 1 : 0,
 		bOriginalViewActive ? 1 : 0, bOriginalViewSettled ? 1 : 0,
 		ActiveKey.Role, ActiveKey.Mode, ActiveKey.SourceDid,

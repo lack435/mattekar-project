@@ -564,12 +564,12 @@ namespace AcCore
 		const uint32_t TargetUse = Item.Useability >> 16;
 		if (!(SourceUse & 0x38) && (SourceUse & WieldedUse) && !bWielded)
 		{
-			return Refuse(EInventoryRefusal::InvalidItem);
+			return Refuse(EInventoryRefusal::MustWield);
 		}
 		if (!TargetUse && (!SourceUse || (SourceUse & NotUseable)))
 		{
 			return Refuse(Intent.Kind == EInventoryIntent::Use && (Item.DescriptionFlags & DoorDescription) ?
-				EInventoryRefusal::DoorNotOperable : EInventoryRefusal::InvalidItem);
+				EInventoryRefusal::DoorNotOperable : EInventoryRefusal::NotUseable);
 		}
 		if (TargetUse == 0)
 		{
@@ -633,6 +633,24 @@ namespace AcCore
 				((Target.ItemType & Container) && !(Target.DescriptionFlags & CorpseDescription));
 		}
 		return true;
+	}
+
+	bool IsLockedContainer(const FShadowState& State, uint32_t ItemId)
+	{
+		const FPublicWeenieDesc* Item = FindDescription(State, ItemId);
+		return Item && !IsInside(State, ItemId, State.GetPlayerId()) && !(Item->ItemType & Creature) &&
+			!(Item->DescriptionFlags & Openable) &&
+			(Item->ItemCapacity || Item->ContainerCapacity || (Item->DescriptionFlags & CapacityContainer));
+	}
+
+	bool IsGiveTarget(const FShadowState& State, uint32_t TargetId)
+	{
+		constexpr uint32_t AttackableDescription = 0x10;
+		constexpr uint32_t VendorDescription = 0x200;
+		const FPublicWeenieDesc* Target = TargetId == State.GetPlayerId() ? nullptr : FindDescription(State, TargetId);
+		return Target && (Target->ItemType & Creature) &&
+			((Target->DescriptionFlags & (PlayerFlag | VendorDescription)) ||
+				!((Target->DescriptionFlags & AttackableDescription) || Target->PetOwnerId));
 	}
 
 	static bool CanUseToMoveItem(const FPublicWeenieDesc& Item)
@@ -706,6 +724,10 @@ namespace AcCore
 		{
 			return Refuse(bOwnOffer ? EInventoryRefusal::PlacingOwnTradeOffer :
 				EInventoryRefusal::PlacingPartnerTradeOffer);
+		}
+		if (bOwnOffer && Intent.Kind == EInventoryIntent::Drop)
+		{
+			return Refuse(EInventoryRefusal::DroppingOwnTradeOffer);
 		}
 		if (Intent.Kind != EInventoryIntent::Use)
 		{

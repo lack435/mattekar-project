@@ -48,6 +48,10 @@ private:
 	void DescribeQuestionButtons(TArray<FAcGamepadHint>& Out) const;
 	/** What the buttons do while an item waits for its target and the pad plays the game; none without one. */
 	void DescribeAimButtons(TArray<FAcGamepadHint>& Out) const;
+	/** In the magic stance: the selected spell and where it is on the bar, with the buttons that move on and cast it. */
+	void DescribeSpellButtons(TArray<FAcGamepadHint>& Out) const;
+	/** These windows draw nothing for now, and every other one shows again. */
+	void LookPast(TConstArrayView<UAcHudPanel*> Windows);
 	/** Where along the screen's foot the line goes, clear of what stands there; false before the first layout. */
 	bool FindFoot(FVector2D& OutFoot, FVector2D& OutFree) const;
 	void PlaceOverlay(UGameViewportClient& Viewport);
@@ -72,4 +76,5 @@ private:
 	double ShowsCursorFrom = 0.0;
 	TWeakObjectPtr<UAcHudPanel> PaneWindow;
 	int32 Pane = INDEX_NONE;
+	TArray<TWeakObjectPtr<UAcHudPanel>> LookedPast;
 };

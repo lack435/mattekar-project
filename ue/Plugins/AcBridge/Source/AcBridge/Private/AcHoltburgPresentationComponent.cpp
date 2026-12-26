@@ -685,6 +685,25 @@ void UAcHoltburgPresentationComponent::TickComponent(float DeltaTime, ELevelTick
 	}
 	Present(bEnabled);
 	UpdateSettle(DeltaTime);
+	// A movable source's slots can be under a fade, whose source the effects owner resolves in its own time.
+	const bool bFollowsFades = !Slots.IsEmpty() && IsValid(Source) && Source->Mobility != EComponentMobility::Static;
+	SleepWhenIdle(*this, !IsAnimating() && !AcidPoolLight && !bFollowsFades && (bSettled || ActiveTickInterval > 0.0f));
+}
+
+bool UAcHoltburgPresentationComponent::IsAnimating() const
+{
+	return TorchService != nullptr || LanternLight != nullptr || bGrocerSignPending || bAcidPoolPending;
+}
+
+uint32 UAcHoltburgPresentationComponent::GetSleepSignature() const
+{
+	using namespace AcPlacedSleep;
+	if (!IsValid(Source)) { return 0u; }
+	uint32 Hash = HashSource(*Source);
+	for (const int32 Slot : Slots) { Hash = Combine(Hash, Source->GetMaterial(Slot)); }
+	Hash = Combine(Hash, static_cast<uint32>(Slots.Num()) << 16 | static_cast<uint32>(Additions.Num()));
+	return Combine(Hash, (bReplaceSource ? 1u : 0u) | (bArchitectureLightingValid ? 2u : 0u) | (bUseAddedMeshOcclusion ? 4u : 0u) |
+		(bApplied ? 8u : 0u) | (bAdditionsVisible ? 16u : 0u) | (bDoorwayClaimed ? 32u : 0u));
 }
 
 uint32 UAcHoltburgPresentationComponent::SettleSignature() const
@@ -719,8 +738,7 @@ void UAcHoltburgPresentationComponent::UpdateSettle(float DeltaTime)
 	constexpr float SettleAfterSeconds = 1.0f;
 	constexpr float SettledInterval = 0.25f;
 	const uint32 Signature = SettleSignature();
-	const bool bAnimates = TorchService != nullptr || LanternLight != nullptr || bGrocerSignPending || bAcidPoolPending;
-	if (bAnimates || Signature != LastSettleSignature)
+	if (IsAnimating() || Signature != LastSettleSignature)
 	{
 		LastSettleSignature = Signature;
 		if (bSettled) { Wake(); }
@@ -738,6 +756,7 @@ void UAcHoltburgPresentationComponent::UpdateSettle(float DeltaTime)
 void UAcHoltburgPresentationComponent::Wake()
 {
 	QuietSeconds = 0.0f;
+	SetComponentTickEnabled(true);
 	if (bSettled || GetComponentTickInterval() != ActiveTickInterval)
 	{
 		bSettled = false;

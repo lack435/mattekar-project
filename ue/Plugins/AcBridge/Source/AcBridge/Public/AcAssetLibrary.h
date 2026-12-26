@@ -10,6 +10,7 @@
 #include "AcRuntimeContentCacheDomain.h"
 #include "Templates/Function.h"
 #include "Async/Future.h"
+#include "Async/TaskGraphFwd.h"
 #include "AcParticles.h"
 #include "AcParticlePrograms.h"
 #include "AcAssetLibrary.generated.h"
@@ -655,7 +656,11 @@ public:
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInterface> SnowAccumulationMaterial;
 
+	/** How many of that material's pipelines still compile: a canvas draws it, so no component knows of them. */
+	uint32 CountSnowPipelines();
+
 private:
+	FGraphEventArray SnowPipelines;
 	friend class FAcStaticMeshRenditionParticipant;
 	friend class FAcContextualMeshRenditionParticipant;
 	friend class FAcStaticMeshRenditionOwnerPolicyTest;

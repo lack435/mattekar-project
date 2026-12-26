@@ -231,4 +231,6 @@ release on loopback and runs a standalone `MattekarSetup.exe --auto --accept-ter
 ## Deferred
 
 - Localized clients: the pipeline requires `client_local_English.dat`, and the wizard
-  explains that requirement when validation fails.
+  explains that requirement when validation fails. A folder added for a server may lack it and
+  `client_highres.dat`: Setup copies the missing ones from the player's normal game folder and
+  never replaces the server's own (`DatCompanions.cs`).

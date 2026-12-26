@@ -7,12 +7,70 @@
 #include "Misc/ScopeLock.h"
 
 static constexpr double LogoffTimeoutSeconds = 25.0;
+// No longer than an item move itself waits for its answer.
+static constexpr double ItemMoveLogoffSeconds = 15.0;
+
+static bool IsItemMove(AcCore::EInventoryActionType Type)
+{
+	using EType = AcCore::EInventoryActionType;
+	switch (Type)
+	{
+	case EType::PutInContainer:
+	case EType::GetAndWield:
+	case EType::Drop:
+	case EType::MergeStacks:
+	case EType::SplitToContainer:
+	case EType::SplitToGround:
+	case EType::SplitToWield:
+	case EType::Give:
+	case EType::Buy:
+	case EType::Sell:
+		return true;
+	default:
+		return false;
+	}
+}
 
 bool FAcNativeSessionWorker::RequestCharacterLogoff()
 {
 	FScopeLock Lock(&UpdateMutex);
-	return Update.Phase == EAcNativeSessionPhase::InWorld && !bCloseRequested.load() &&
-		!bCharacterLogoffRequested.exchange(true);
+	if (Update.Phase != EAcNativeSessionPhase::InWorld || bCloseRequested.load() || bLogoffAfterItemMove ||
+		bCharacterLogoffRequested.load())
+	{
+		return false;
+	}
+	if (bPlayerInMidAir)
+	{
+		PostGameplayNotice(TEXT("Cannot log off while in mid-air."));
+		return true;
+	}
+	PostGameplayNotice(TEXT("Logging off..."), false);
+	if (bInventoryQueued)
+	{
+		bLogoffAfterItemMove = true;
+		ItemMoveLogoffDeadline = FPlatformTime::Seconds() + ItemMoveLogoffSeconds;
+		return true;
+	}
+	bCharacterLogoffRequested.store(true);
+	return true;
+}
+
+void FAcNativeSessionWorker::PumpLogoffAfterItemMove(double Now)
+{
+	FScopeLock Lock(&UpdateMutex);
+	if (!bLogoffAfterItemMove)
+	{
+		return;
+	}
+	// The route is also held by an item use, which retail does not wait for, and briefly by an action not sent yet.
+	const bool bUnsent = PendingInventory.Type == AcCore::EInventoryActionType::None && !DeferredItemUse;
+	const bool bMoving = bInventoryQueued && (bUnsent || IsItemMove(PendingInventory.Type));
+	if (bMoving && Now < ItemMoveLogoffDeadline)
+	{
+		return;
+	}
+	bLogoffAfterItemMove = false;
+	bCharacterLogoffRequested.store(true);
 }
 
 void FAcNativeSessionWorker::PumpCharacterLogoff(double Now)
@@ -193,6 +251,7 @@ void FAcNativeSessionWorker::ResetCharacterLocked()
 	// before any messages for the next character can populate them.
 	WorldState.Reset();
 	EnvironmentOverride = {};
+	AdminFogColor.store(0u);
 	bInitialLoginCompleteTaken = false;
 	UnreadItemsSeen = 0;
 	UnreadItemsSettleAt = 0.0;
@@ -208,6 +267,9 @@ void FAcNativeSessionWorker::ResetCharacterLocked()
 	HiddenWatch = {};
 	LogoffVisualStart = 0.0;
 	bLogoffCovered = false;
+	bLogoffAfterItemMove = false;
+	bPlayerAirborne = false;
+	bPlayerInMidAir = false;
 	SmartBoxFrames = {};
 	MovementInputs.Reset();
 	LastMovementInput = {};
@@ -297,6 +359,11 @@ void FAcNativeSessionWorker::ResetCharacterLocked()
 	SelectedObjectId = 0;
 	SelectionIdentityRevision = 0;
 	PreviousSelectedObjectId = 0;
+	UsePickedId = 0;
+	FocusUse = {};
+	bFocusUsePending = false;
+	UnansweredUses.Reset();
+	FocusUseBrokenOffAt.reset();
 	AutoTargetMode = AcCore::ECombatMode::Unknown;
 	LastDefendedAttackTime.Reset();
 	bCombatAutoTargetPending = false;

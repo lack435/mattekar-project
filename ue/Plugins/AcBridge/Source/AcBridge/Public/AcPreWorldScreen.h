@@ -492,6 +492,8 @@ private:
 	void PlaceCreateControls();
 	/** Fill the stage for the page and the presented draft. */
 	void PresentCreateStage();
+	/** Shows the starting gear's pictures as they load. */
+	void TickCreateGear(float DeltaSeconds);
 	/** A page's choices as a list: its options, in the catalog's order, by the art's names. */
 	void PresentCreateChoices(EAcPreWorldCreationField Field);
 	/** The summary: who the character is at the left, what they can do at the right. */
@@ -785,6 +787,10 @@ private:
 	bool bPointerLeads = true;
 	/** How much of the snowfall shows: it falls only where the scene has snow. */
 	float SnowLight = 0.0f;
+	/** Until when the starting gear waits to look again for pictures still loading; negative when it has them all. */
+	float CreateGearSeconds = -1.0f;
+	/** The creator's row held while the keyboard reads on through the words after its list. */
+	TWeakObjectPtr<UWidget> CreateReadPast;
 	/** The scene still shows the character before the one selected, and the screen says so. */
 	bool bSceneOnTheWay = false;
 	/** A refresh waits for the old screen's interface to leave (IsChangingStage). */

@@ -18,6 +18,7 @@
 #include "AcInventoryHelpers.h"
 #include "AcInventoryItemWidget.h"
 #include "AcInventoryPackDragOperation.h"
+#include "AcServerFeatures.h"
 #include "AcShellGamepad.h"
 #include "AcTooltipWidget.h"
 #include "Kit/AcUiItemSlot.h"
@@ -174,9 +175,14 @@ bool UAcInventoryWidget::IsDollSlotLocked(int32 DollIndex) const
 {
 	// Unknown (an older bridge, a snapshot still arriving) is locked too: retail's doll starts with every
 	// sigil place hidden and shows one only once its bit is set.
-	return DollSlots().IsValidIndex(DollIndex) && DollSlots()[DollIndex].AetheriaBit != 0u &&
+	if (!DollSlots().IsValidIndex(DollIndex))
+	{
+		return false;
+	}
+	const FDollSlot& Place = DollSlots()[DollIndex];
+	return !AcServerFeatures::IsEquipLocationSupported(*this, Place.Location) || (Place.AetheriaBit != 0u &&
 		(BoundModel == nullptr || !BoundModel->IsAetheriaKnown() ||
-			(static_cast<uint32>(BoundModel->GetAetheriaBitfield()) & DollSlots()[DollIndex].AetheriaBit) == 0u);
+			(static_cast<uint32>(BoundModel->GetAetheriaBitfield()) & Place.AetheriaBit) == 0u));
 }
 
 FText UAcInventoryWidget::DollSlotTooltip(int32 DollIndex) const

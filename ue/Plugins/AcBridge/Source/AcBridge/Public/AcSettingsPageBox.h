@@ -34,6 +34,8 @@ public:
 	void ShowOnly(TConstArrayView<int32> Children);
 	void ShowAll();
 	bool IsFiltered() const { return bFiltered; }
+	/** The box itself may hold the keyboard, for a gamepad on its rows (AcSettingsPadPane.h). */
+	void SetTakesKeyboard(bool bInTakesKeyboard);
 	/** The children laid out now, in order. */
 	TArray<UWidget*> GetShownChildren() const;
 	/**
@@ -53,6 +55,7 @@ protected:
 private:
 	TArray<int32> Shown;
 	bool bFiltered = false;
+	bool bTakesKeyboard = false;
 	TArray<FAcSettingsTextMarks> Marks;
 	FLinearColor MarkColor = FLinearColor::Transparent;
 	TSharedPtr<SAcSettingsPageBox> PageBox;

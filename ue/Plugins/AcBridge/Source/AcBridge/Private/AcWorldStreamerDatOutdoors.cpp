@@ -7,6 +7,7 @@
 #include "AcCore/AcDatOverlay.h"
 #include "AcCore/AcPhysicsDat.h"
 #include "AcDatRoomSurface.h"
+#include "AcFarTerrainMesh.h"
 #include "AcOriginalViewDatSource.h"
 #include "AcOriginalViewTerrain.h"
 #include "AcRuntimeMaterialBinding.h"
@@ -363,6 +364,19 @@ bool UAcWorldStreamer::HasRealizedTerrainBlock(uint32 LandblockWord) const
 {
 	const TWeakObjectPtr<AActor>* Found = State().TerrainActors.Find(LandblockWord);
 	return Found && Found->IsValid();
+}
+
+void UAcWorldStreamer::AppendTerrainBeyond(uint32 Landblock, int32 Radius, TArray<TWeakObjectPtr<UPrimitiveComponent>>& Out) const
+{
+	const AcFarTerrainMesh::FBlockRect Near =
+		AcFarTerrainMesh::FBlockRect::Around((Landblock >> 8) & 0xFF, Landblock & 0xFF, Radius);
+	for (const TPair<uint32, TWeakObjectPtr<AActor>>& Block : State().TerrainActors)
+	{
+		if (const AActor* Actor = Near.Contains((Block.Key >> 8) & 0xFF, Block.Key & 0xFF) ? nullptr : Block.Value.Get())
+		{
+			Actor->ForEachComponent<UPrimitiveComponent>(false, [&Out](UPrimitiveComponent* Component) { Out.Add(Component); });
+		}
+	}
 }
 
 void UAcWorldStreamer::ApplyDatTerrainMaterial(UStaticMeshComponent& Component, uint32 Word)

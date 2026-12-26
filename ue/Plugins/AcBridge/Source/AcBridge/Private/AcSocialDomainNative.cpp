@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "AcBookCodePage.h"
 #include "AcBridgeReaderTypes.h"
 #include "AcBridgeSubsystem.h"
 #include "AcCoreFellowshipProjection.h"
@@ -35,7 +36,7 @@ static FAcSocialSnapshotState ProjectFellowship(const FAcNativeSocialSnapshot& S
 	if (const auto& Fellowship = Snapshot.Fellowship)
 	{
 		Result.bFellowshipPresent = true;
-		Result.FellowshipName = UTF8_TO_TCHAR(Fellowship->Name.c_str());
+		Result.FellowshipName = AcBookCodePage::Decode(Fellowship->Name);
 		Result.LeaderIid = Fellowship->LeaderId;
 		Result.FellowshipFlags = AcProjectFellowshipFlags(*Fellowship);
 		static constexpr int32 EvenShares[] = {100, 75, 60, 55, 50, 45, 40, 35, 31};
@@ -69,7 +70,7 @@ static FAcAllegianceMemberState ProjectAllegianceMember(const AcCore::FAllegianc
 {
 	FAcAllegianceMemberState Row;
 	Row.ObjectId = Node.CharacterId;
-	Row.Name = UTF8_TO_TCHAR(Node.Name.c_str());
+	Row.Name = AcBookCodePage::Decode(Node.Name);
 	if (const FString* Title = Titles.Find(Node.CharacterId))
 	{
 		Row.Title = *Title;
@@ -94,7 +95,7 @@ static FAcAllegianceSnapshotState ProjectAllegiance(const FAcNativeSocialSnapsho
 	{
 		Result.TotalMembers = Allegiance->TotalMembers;
 		Result.TotalFollowers = Allegiance->TotalVassals;
-		Result.AllegianceName = UTF8_TO_TCHAR(Allegiance->Name.c_str());
+		Result.AllegianceName = AcBookCodePage::Decode(Allegiance->Name);
 		for (const AcCore::FAllegianceNode& Node : Allegiance->Nodes)
 		{
 			if (Node.CharacterId == Snapshot.PlayerId)
@@ -160,7 +161,7 @@ void UAcSocialDomain::TickNative(UAcLobbyDomain& Lobby, const FAcFrameContextV2&
 	for (const AcCore::FFriendData& Source : Snapshot.Friends)
 	{
 		Friends.Friends.Add({Source.CharacterId, Source.Online != 0 && !Source.AppearOffline,
-			UTF8_TO_TCHAR(Source.Name.c_str())});
+			AcBookCodePage::Decode(Source.Name)});
 	}
 	ApplyFriendsSnapshot(Friends);
 	if (Snapshot.Squelch)
@@ -172,7 +173,7 @@ void UAcSocialDomain::TickNative(UAcLobbyDomain& Lobby, const FAcFrameContextV2&
 			if (!Entry.Name.empty() && std::any_of(Entry.ChatTypeMaskWords.begin(), Entry.ChatTypeMaskWords.end(),
 				[](uint32 Word) { return Word != 0; }))
 			{
-				Squelch.Entries.Add({Entry.WireZoneFlag != 0, UTF8_TO_TCHAR(Entry.Name.c_str())});
+				Squelch.Entries.Add({Entry.WireZoneFlag != 0, AcBookCodePage::Decode(Entry.Name)});
 			}
 		}
 		ApplySquelchSnapshot(Squelch);
@@ -281,8 +282,19 @@ bool UAcSocialDomain::RequestNativeOperation(uint32 Operation, uint32 TargetIid,
 		break;
 	default: return false;
 	}
-	const FTCHARToUTF8 Text(*Name);
-	Command.Action.Text.assign(Text.Get(), Text.Length());
+	// The server compares names byte for byte: they go out in its own code page, and one it cannot hold does not go.
+	TArray<char> Text;
+	Text.SetNumZeroed(Name.Len() + 1);
+	int32 Length = 0;
+	if (!AcBookCodePage::Encode(Name, Text.GetData(), Text.Num(), Length))
+	{
+		if (Model)
+		{
+			Model->SetOperationState(EAcSocialOperationStatus::Unavailable, TEXT("Use letters the game supports."));
+		}
+		return false;
+	}
+	Command.Action.Text.assign(Text.GetData(), Length);
 	return SubmitNativeOperation(Command);
 }
 

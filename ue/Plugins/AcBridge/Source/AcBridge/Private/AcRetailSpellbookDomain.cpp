@@ -13,6 +13,7 @@
 #include "AcRetailExaminationDomain.h"
 #include "AcRetailUiDomain.h"
 #include "AcRetailWindowSurface.h"
+#include "AcServerFeatures.h"
 #include "AcSpellDragOperation.h"
 #include "AcSpellbookRetailLayout.h"
 #include "AcTargetedUseDomain.h"
@@ -305,6 +306,7 @@ void UAcRetailSpellbookDomain::SyncSpellbook()
 	// from its highlighted flag on every pointer enter and leave, so the flag carries the check (#6727).
 	for (const AcSpellbookRetail::FFilter& Filter : AcSpellbookRetail::Filters)
 	{
+		Window->SetVisible(Filter.ElementId, IsFilterOffered(Filter.Bit));
 		Window->SetHighlighted(Filter.ElementId, (Filters & Filter.Bit) != 0u);
 	}
 }
@@ -397,13 +399,20 @@ bool UAcRetailSpellbookDomain::HandlePressed(const FIntPoint& Pixel)
 	}
 	for (const AcSpellbookRetail::FFilter& Filter : AcSpellbookRetail::Filters)
 	{
-		if (Hits(Filter.ElementId))
+		if (IsFilterOffered(Filter.Bit) && Hits(Filter.ElementId))
 		{
 			ToggleFilter(Filter.Bit);
 			return true;
 		}
 	}
 	return false;
+}
+
+bool UAcRetailSpellbookDomain::IsFilterOffered(uint32 Bit) const
+{
+	constexpr uint32 LevelEightBit = AcSpellbookRetail::FirstLevelBit << 7;
+	return Bit == AcSpellbookRetail::SchoolBits[4] ? AcServerFeatures::IsSpellSchoolSupported(Subsystem, 5)
+		: Bit != LevelEightBit || AcServerFeatures::IsSpellLevelSupported(Subsystem, 8);
 }
 
 void UAcRetailSpellbookDomain::ToggleFilter(uint32 Bit)

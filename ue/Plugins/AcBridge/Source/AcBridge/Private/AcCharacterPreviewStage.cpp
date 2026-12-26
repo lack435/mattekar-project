@@ -225,16 +225,15 @@ AcCharacterPreview::FView AcCharacterPreview::FitView(TConstArrayView<FBox> Part
 	double Distance = 1.0;
 	for (const FBox& Part : Parts)
 	{
-		for (int32 Corner = 0; Corner < 8; ++Corner)
-		{
-			const FVector Offset = FVector(
-				(Corner & 1) ? Part.Max.X : Part.Min.X,
-				(Corner & 2) ? Part.Max.Y : Part.Min.Y,
-				(Corner & 4) ? Part.Max.Z : Part.Min.Z) - View.LookAt;
-			// The camera stands at LookAt + (Distance, 0, 0): a corner Offset.X nearer is that much less deep.
-			Distance = FMath::Max(Distance, Offset.X + FMath::Abs(Offset.Y) / TanHorizontal);
-			Distance = FMath::Max(Distance, Offset.X + FMath::Abs(Offset.Z) / TanVertical);
-		}
+		const FVector Centre = Part.GetCenter() - View.LookAt;
+		const FVector Extent = Part.GetExtent();
+		// The camera stands at LookAt + (Distance, 0, 0): a point nearer by X is that much less deep. Up and down the
+		// part's front edge decides.
+		Distance = FMath::Max(Distance, Centre.X + Extent.X + (FMath::Abs(Centre.Z) + Extent.Z) / TanVertical);
+		// Across, the part's outline from above is the ellipse in its box: the point of it that needs the most room.
+		// A skirt has no cloth in the box's front corners, and fitting those stood its wearer smaller than others.
+		Distance = FMath::Max(Distance,
+			Centre.X + FMath::Abs(Centre.Y) / TanHorizontal + FMath::Sqrt(FMath::Square(Extent.X) + FMath::Square(Extent.Y / TanHorizontal)));
 	}
 	View.Distance = Distance;
 	return View;
@@ -420,12 +419,16 @@ void UAcCharacterPreviewStage::Update(UWorld& World, UAcBridgeSubsystem& Subsyst
 		Capture->SetActorLocationAndRotation(CameraLocation,
 			FRotationMatrix::MakeFromX(LookTarget - CameraLocation).Rotator());
 	}
-	if (Actor != nullptr && CharacterPresentation != nullptr && AppliedGeneration != Generation &&
+	Characters = CharacterPresentation;
+	const uint32 BodyRevision = CharacterPresentation != nullptr ? CharacterPresentation->GetPreviewBodyRevision() : 0u;
+	if (Actor != nullptr && CharacterPresentation != nullptr &&
+		(AppliedGeneration != Generation || AppliedBodyRevision != BodyRevision) &&
 		CharacterPresentation->ApplyPreviewComposition(Actor, SetupId, Composition.PartSwaps,
 			Composition.TextureOverrides, Composition.PaletteShifts, Composition.Palettes,
-			Composition.PartTextureChanges))
+			Composition.PartTextureChanges, 0u, /*bCharacter=*/true))
 	{
 		AppliedGeneration = Generation;
+		AppliedBodyRevision = BodyRevision;
 		// A new dress brings new armour pieces: the lit parts are lit again on them.
 		bHighlightDirty = bHighlightDirty || !HighlightParts.IsEmpty();
 	}
@@ -436,9 +439,9 @@ void UAcCharacterPreviewStage::Update(UWorld& World, UAcBridgeSubsystem& Subsyst
 	}
 	// Capture on a change only: the camera, the figure's turn or dress, or the target's size. A change keeps it
 	// capturing a moment longer while the figure's textures stream in.
-	const FString CaptureKey = FString::Printf(TEXT("%.2f|%.2f|%.2f|%.2f|%d|%dx%d|%llu|%d"), YawDegrees, Distance,
+	const FString CaptureKey = FString::Printf(TEXT("%.2f|%.2f|%.2f|%.2f|%d|%dx%d|%llu|%u|%d"), YawDegrees, Distance,
 		PanHorizontal, PanVertical, static_cast<int32>(Framing), Target ? Target->SizeX : 0, Target ? Target->SizeY : 0,
-		static_cast<unsigned long long>(AppliedGeneration), Actor != nullptr ? 1 : 0);
+		static_cast<unsigned long long>(AppliedGeneration), AppliedBodyRevision, Actor != nullptr ? 1 : 0);
 	if (CaptureKey != CapturedKey)
 	{
 		CapturedKey = CaptureKey;

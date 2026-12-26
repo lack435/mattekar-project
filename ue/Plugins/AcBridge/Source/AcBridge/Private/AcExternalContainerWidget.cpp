@@ -475,35 +475,6 @@ TOptional<FText> UAcExternalContainerWidget::GetDoubleClickedItemLabel() const
 		? LOCTEXT("GamepadStore", "Store") : TOptional<FText>();
 }
 
-void UAcExternalContainerWidget::DescribeForGamepad(FAcGamepadWindow& Out)
-{
-	if (!ItemScroll || !PackScroll || !LootAllButton)
-	{
-		return;
-	}
-	Out.Panes = {{PackScroll->GetCachedWidget(), Domain ? Domain->GetOpenExternalRootIid() : 0}, {ItemScroll->GetCachedWidget(), GetShownContainerIid()}};
-	Out.StartPane = 1;
-	if (LootAllButton->GetIsEnabled())
-	{
-		Out.MainLabel = LootAllButton->GetLabel();
-		Out.Main = [this]() { HandleLootAllClicked(); };
-	}
-	Out.ItemPress = [this](const UAcUiItemSlot& Place) -> FAcGamepadWindow::FItemPress
-	{
-		// The container's own icon and its packs are opened; an item is taken.
-		FAcUiInventoryItem Item;
-		const int64 Iid = Place.GetPayload().Id;
-		const bool bRoot = BoundModel && Iid == BoundModel->GetExternalContainer().RootIid;
-		if (BoundModel && !bRoot && BoundModel->FindExternalItem(Iid, Item) && !Item.bContainerSlot)
-		{
-			return {LOCTEXT("GamepadTake", "Take")};
-		}
-		FAcGamepadWindow::FItemPress Press{LOCTEXT("GamepadOpen", "Open"), true};
-		Press.bOnlyPress = bRoot && !IsRootPickable(BoundModel->GetExternalContainer());
-		return Press;
-	};
-}
-
 bool UAcExternalContainerWidget::TakeDoubleClickedItem(int64 Iid)
 {
 	if (Iid <= 0 || !IsEffectivelyShown() || Domain == nullptr || Domain->GetOpenExternalRootIid() <= 0)
@@ -658,8 +629,7 @@ void UAcExternalContainerWidget::HandleOperationResult(const FAcUiInventoryOpera
 			Result.State == AC_INVENTORY_OPERATION_INDETERMINATE;
 		if (bFailed)
 		{
-			SetFooter(FText::Format(LOCTEXT("ActionFailed", "Couldn't {0}: {1}"), RefusedAction(Result.Action),
-				FText::FromString(AcInventoryHelpers::InventoryOperationErrorText(Result.Error))), EAcUiTone::Warning);
+			SayFailed(Result.Action, Result.Error);
 		}
 		else if (Result.State == AC_INVENTORY_OPERATION_SUCCEEDED && WindowChrome != nullptr &&
 			WindowChrome->GetStatusTone() == EAcUiTone::Warning)
@@ -795,6 +765,12 @@ UDragDropOperation* UAcExternalContainerWidget::HandleRootDrag(UAcUiItemSlot& Ti
 void UAcExternalContainerWidget::RefreshLootAllStatus()
 {
 	ApplyStatus();
+}
+
+void UAcExternalContainerWidget::SayFailed(uint32 Action, int32 Error)
+{
+	SetFooter(FText::Format(LOCTEXT("ActionFailed", "Couldn't {0}: {1}"), RefusedAction(Action),
+		FText::FromString(AcInventoryHelpers::InventoryOperationErrorText(Error))), EAcUiTone::Warning);
 }
 
 void UAcExternalContainerWidget::RefreshStoreAvailability()
@@ -1054,7 +1030,7 @@ void UAcExternalContainerWidget::ApplyItems()
 	// The grid shows the container shown's items, never a pack (retail's item list).
 	for (const FAcUiInventoryItem& Item : BoundModel->GetExternalChildren(ShownIid))
 	{
-		if (Item.bContainerSlot)
+		if (Item.bContainerSlot || (Domain && Domain->GetGamepadLoot().IsTaken(Item.Iid)))
 		{
 			continue;
 		}

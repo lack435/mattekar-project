@@ -81,6 +81,7 @@ private:
 	uint64 SnapshotValueBits = 0u;
 	uint64 SnapshotDefaultBits = 0u;
 	uint64 PublishedValueBits = 0u;
+	uint64 PublishedSupportedBits = 0u;
 	uint64 PublishedDefaultBits = 0u;
 	TArray<FPlanEntry> Plan;
 	int32 PlanIndex = 0;

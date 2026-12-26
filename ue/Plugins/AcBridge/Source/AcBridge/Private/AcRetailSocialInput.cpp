@@ -1,5 +1,6 @@
 #include "AcRetailSocialDomain.h"
 
+#include "AcBookCodePage.h"
 #include "AcBridgeSubsystem.h"
 #include "AcCore/AcSocialActions.h"
 #include "AcCore/AcUiDialog.h"
@@ -185,7 +186,7 @@ void UAcRetailSocialDomain::HandleAllegianceButton(uint32 ElementId, UAcSocialDo
 
 void UAcRetailSocialDomain::ShowNativeQuestion(const AcCore::FSocialActionPrompt& Prompt, uint32 Generation)
 {
-	const FString Name = UTF8_TO_TCHAR(Prompt.Name.c_str());
+	const FString Name = AcBookCodePage::Decode(Prompt.Name);
 	switch (Prompt.Type)
 	{
 	case AcCore::ESocialConfirmation::Swear:

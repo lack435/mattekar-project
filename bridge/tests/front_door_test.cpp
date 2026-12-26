@@ -73,6 +73,13 @@ int wmain() {
     forwarded = Tokens(ForwardedArgs(5, valueArgv, &noUpdate, &console));
     assert(!console);
 
+    // The host's -flavor switch passes through beside a login; the front door's own switch after it
+    // is still taken.
+    const wchar_t* flavorArgv[] = {L"Mattekar.exe", L"-flavor", L"beta", L"-noupdate", L"-a", L"acct"};
+    forwarded = Tokens(ForwardedArgs(6, flavorArgv, &noUpdate));
+    assert(noUpdate);
+    assert((forwarded == std::vector<std::wstring>{L"-flavor", L"beta", L"-a", L"acct"}));
+
     // No arguments (a double-click, or a future in-game login) forwards nothing.
     const wchar_t* bare[] = {L"Mattekar.exe"};
     assert(ForwardedArgs(1, bare).empty());

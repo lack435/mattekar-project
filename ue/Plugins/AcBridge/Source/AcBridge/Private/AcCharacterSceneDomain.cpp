@@ -34,6 +34,7 @@
 #include "AcWorldStreamer.h"
 #include "Algo/StableSort.h"
 #include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
@@ -76,8 +77,6 @@ static constexpr float ArrivalSeconds = 0.8f;
 /** Entering the world the camera moves in by this share of its distance, slowly enough to last the wait. */
 static constexpr double EnterStep = 0.16;
 static constexpr float EnterSeconds = 1.5f;
-/** How long the lens takes from somebody to the whole place, once nobody stands there. */
-static constexpr float WholeFocusSeconds = 0.6f;
 /** How far the key light's colour goes toward white on the whole figure in the creator. */
 static constexpr float CreatorKeyWhite = 0.35f;
 /** An Umbraen's and a Penumbraen's near-black skin takes this much of the fill up close, and of the rim, or its face has no shape. */
@@ -88,8 +87,6 @@ static constexpr double SceneGameSeconds = 6500.0;
 /** ACE's heritage numbers. */
 static constexpr uint32 UmbraenHeritage = 5u;
 static constexpr uint32 PenumbraenHeritage = 10u;
-/** Where a bow is held (a shield has a place of its own). */
-static constexpr uint32 LeftHandLocation = 2u;
 /** A character model faces -Y. */
 static constexpr double FigureForwardYaw = 90.0;
 /** A scene that does not stand must stay asked for this long before it is built beside the one shown (a run down the list). */
@@ -599,8 +596,7 @@ void UAcCharacterSceneDomain::FollowServerList()
 	LookHeritage = Last->Heritage;
 	Show(Last->Heritage);
 	FAcCharacterSceneStance Stance;
-	Stance.bMirrored = Last->Look.Look.Held.ContainsByPredicate(
-		[](const FAcNativeHeldLook& Item) { return Item.LocationId == LeftHandLocation; });
+	Stance.bMirrored = AcCharacterLooks::IsLeftHanded(Last->Look.Look.Held);
 	bHasLook = true;
 	FollowedPlayed = Last->Look.LastPlayedUtc;
 	DressFigure(Last->CharacterId, FAcComposedLook(Last->Composed), Stance);
@@ -719,8 +715,7 @@ bool UAcCharacterSceneDomain::ComposeFigure(int64 Gid, FAcComposedLook& OutLook,
 	OutStance = FAcCharacterSceneStance();
 	if (Look && Looks->ComposeLook(FAcCharacterLook(*Look), OutLook))
 	{
-		OutStance.bMirrored = Look->Look.Held.ContainsByPredicate(
-			[](const FAcNativeHeldLook& Item) { return Item.LocationId == LeftHandLocation; });
+		OutStance.bMirrored = AcCharacterLooks::IsLeftHanded(Look->Look.Held);
 		return true;
 	}
 	OutStance.bShadowed = true;
@@ -1039,7 +1034,7 @@ FVector UAcCharacterSceneDomain::FindFieldBehind(const FVector& FigurePlace, dou
 
 double UAcCharacterSceneDomain::GetFigureTurn() const
 {
-	return Figure && Figure->GetStance().bMirrored ? -State->Spot->FigureTurn : State->Spot->FigureTurn;
+	return Figure ? Figure->FindStandTurn(State->Spot->FigureTurn) : State->Spot->FigureTurn;
 }
 
 void UAcCharacterSceneDomain::EndFrame(UWorld& World)
@@ -1058,7 +1053,7 @@ void UAcCharacterSceneDomain::EndFrame(UWorld& World)
 	{
 		// Where nobody sees the change, or the creator's body only takes another option, it needs no fade.
 		const bool bInPlace = State->Wanted == State->Spot;
-		Figure->Update(World, *Subsystem, Place, Camera ? Camera->GetActorLocation() : Place.GetLocation(),
+		Figure->Update(World, *Subsystem, Place, Camera ? Camera->GetActorLocation() : Place.GetLocation(), State->Spot->FigureTurn,
 			State->Step != ESceneStep::Empty && bInPlace && !IsShowingLook() && !State->bLeaving,
 			bInPlace && (State->Step == ESceneStep::Empty || (IsShowingLook() && Figure->IsShown() && !State->bFigureLeaves)));
 		if (Figure->IsWhole())
@@ -1086,7 +1081,7 @@ void UAcCharacterSceneDomain::EndFrame(UWorld& World)
 		}
 		const FAcComposedLook* Look = Figure->GetShownLook();
 		const float Metering = Look ? UAcCharacterSceneLights::MeterFigure(*Look, CameraCloseUp) : 1.0f;
-		Lights->Update(World, Place.GetLocation(), Spot, GetFigureTurn() < 0.0 ? -1.0 : 1.0, Metering,
+		Lights->Update(World, Place.GetLocation(), Spot, FMath::Clamp(GetFigureTurn() / FMath::Abs(State->Spot->FigureTurn), -1.0, 1.0), Metering,
 			Figure->GetStance().bShadowed, UAcLightingController::GetGlowExposureCompensation());
 	}
 	AdvanceSwitch(World.GetDeltaSeconds());
@@ -1129,7 +1124,7 @@ void UAcCharacterSceneDomain::AdvanceSwitch(float DeltaSeconds)
 		: FarHills && !FarHills->IsSettled() ? TEXT("far hills") : nullptr;
 	const bool bBuilt = !Missing || (Scene.StreamedSeconds != 0.0 && Now - Scene.StreamedSeconds > LongestDressingSeconds);
 	// Last, what the driver still compiles for it.
-	const bool bSettled = Scene.Pipelines.Update(AcUtil::BoostWorldPipelines(*Subsystem->GetWorld()), bBuilt, Now);
+	const bool bSettled = Scene.Pipelines.Update(AcUtil::BoostScenePipelines(*Subsystem->GetWorld()), bBuilt, Now);
 	Missing = bBuilt && !bSettled ? TEXT("pipelines") : Missing;
 	if (Missing != Scene.Missing)
 	{
@@ -1413,10 +1408,6 @@ void UAcCharacterSceneDomain::PlaceCamera(UWorld& World)
 		CameraEntry, CameraEntryRate, State->bLeaving ? 1.0f : 0.0f, 0.0f, World.GetDeltaSeconds(), EnterSeconds);
 	FMath::CriticallyDampedSmoothing(
 		CameraFootCover, CameraFootCoverRate, FootCover, 0.0f, World.GetDeltaSeconds(), CloseUpSeconds);
-	// With nobody to look at, the place itself is what is in focus.
-	const bool bNobody = FollowedGid == 0 && !(Figure && Figure->IsShown());
-	FMath::CriticallyDampedSmoothing(CameraWholeFocus, CameraWholeFocusRate, bNobody ? 1.0f : 0.0f, 0.0f,
-		World.GetDeltaSeconds(), WholeFocusSeconds);
 	FAcCharacterSceneView View = AcCharacterSceneSpots::FindView(Spot, ShownHeritage, CameraCloseUp, CameraFootCover);
 	if (!bStill)
 	{
@@ -1441,8 +1432,9 @@ void UAcCharacterSceneDomain::PlaceCamera(UWorld& World)
 	const FVector Place = Feet.GetLocation() - Level.GetUnitAxis(EAxis::X) * View.Distance +
 		Level.GetUnitAxis(EAxis::Y) * ((1.0 - 2.0 * FigureFraction) * HalfWidth * View.Distance + DriftRight) +
 		FVector(0.0, 0.0, View.Height + DriftUp);
-	AcCharacterSceneCamera::SetLens(*Camera, View, CameraWholeFocus);
+	Camera->GetCameraComponent()->SetFieldOfView(static_cast<float>(View.FieldOfView));
 	Camera->SetActorLocationAndRotation(Place, Look);
+	AcCharacterSceneCamera::HideOtherGround(*Controller, Spot.Landblock, *Subsystem);
 	if (Controller->GetViewTarget() != Camera)
 	{
 		PreviousView = Controller->GetViewTarget();
@@ -1459,7 +1451,7 @@ void UAcCharacterSceneDomain::Release()
 	bDrawn = false;
 	CloseUp = CameraCloseUp = CameraCloseUpRate = 0.0f;
 	CameraArrival = CameraArrivalRate = CameraStep = CameraStepRate = 0.0f;
-	CameraEntry = CameraEntryRate = CameraWholeFocus = CameraWholeFocusRate = 0.0f;
+	CameraEntry = CameraEntryRate = 0.0f;
 	State->bLeaving = State->bKeepsLatest = State->bFigureLeaves = State->bFigureFades = false;
 	if (!State->bCoversEntry)
 	{
@@ -1488,13 +1480,7 @@ void UAcCharacterSceneDomain::Release()
 	Veil = nullptr;
 	if (Camera)
 	{
-		APlayerController* Controller = Camera->GetWorld() ? Camera->GetWorld()->GetFirstPlayerController() : nullptr;
-		if (Controller && Controller->GetViewTarget() == Camera)
-		{
-			AActor* Previous = PreviousView.Get();
-			Controller->SetViewTarget(Previous ? Previous : Controller);
-		}
-		Camera->Destroy();
+		AcCharacterSceneCamera::Retire(*Camera, PreviousView.Get());
 		Camera = nullptr;
 	}
 }

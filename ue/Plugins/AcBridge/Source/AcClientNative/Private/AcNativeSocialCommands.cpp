@@ -1,4 +1,5 @@
 #include "AcNativeGameplay.h"
+#include "AcNativeWireText.h"
 
 #include "Containers/StringConv.h"
 #include "Containers/UnrealString.h"
@@ -34,8 +35,7 @@ static bool ParseAllegianceLock(FString& Arguments, AcCore::FSocialAction& Out)
 		}
 		else
 		{
-			const FTCHARToUTF8 Name(*Arguments);
-			Out = {ESocialActionType::SetApprovedAllegianceVassal, 0, std::string(Name.Get(), Name.Length())};
+			Out = {ESocialActionType::SetApprovedAllegianceVassal, 0, AcEncodeNativeWireText(Arguments)};
 		}
 		return true;
 	}
@@ -89,10 +89,8 @@ static bool ParseAllegianceChatModeration(FString Arguments, FAcNativeSocialComm
 		Out.Action.Type = ESocialActionType::SetAllegianceChatGag;
 		Out.Action.Value = Verb == TEXT("gag") ? 1u : 0u;
 	}
-	const FTCHARToUTF8 NameBytes(*Arguments);
-	const FTCHARToUTF8 ReasonBytes(*Reason);
-	Out.Action.Text.assign(NameBytes.Get(), NameBytes.Length());
-	Out.Action.Reason.assign(ReasonBytes.Get(), ReasonBytes.Length());
+	Out.Action.Text = AcEncodeNativeWireText(Arguments);
+	Out.Action.Reason = AcEncodeNativeWireText(Reason);
 	return true;
 }
 
@@ -268,8 +266,7 @@ static bool ParseSocialCommand(const FString& Command, FAcNativeSocialCommand& O
 			return false;
 		}
 	}
-	const FTCHARToUTF8 Text(*Arguments.TrimQuotes());
-	Out.Action = {Type, Value, std::string(Text.Get(), Text.Length())};
+	Out.Action = {Type, Value, AcEncodeNativeWireText(Arguments.TrimQuotes())};
 	return true;
 }
 

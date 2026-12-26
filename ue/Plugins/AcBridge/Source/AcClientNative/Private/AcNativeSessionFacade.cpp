@@ -110,9 +110,10 @@ EAcNativeGameplayResult FAcNativeSession::RequestSelectionKey(uint32 RetailActio
 	return Worker ? Worker->RequestSelectionKey(RetailAction) : EAcNativeGameplayResult::Unavailable;
 }
 
-EAcNativeGameplayResult FAcNativeSession::RequestFocusAction(EAcNativeFocusAction Action, uint32 AimSourceId)
+EAcNativeGameplayResult FAcNativeSession::RequestFocusAction(EAcNativeFocusAction Action, uint32 AimSourceId,
+	bool bHelpsOthers, bool bToGive, TArray<uint32> BehindWall)
 {
-	return Worker ? Worker->RequestFocusAction(Action, AimSourceId) : EAcNativeGameplayResult::Unavailable;
+	return Worker ? Worker->RequestFocusAction(Action, AimSourceId, bHelpsOthers, bToGive, MoveTemp(BehindWall)) : EAcNativeGameplayResult::Unavailable;
 }
 
 bool FAcNativeSession::ReadSelection(uint32& InOutRevision, uint32& OutObjectId, FString& OutName,
@@ -169,6 +170,11 @@ void FAcNativeSession::SetCompassRadarRange(float Meters)
 	}
 }
 
+uint32 FAcNativeSession::GetAdminFogColor() const
+{
+	return Worker ? Worker->GetAdminFogColor() : 0u;
+}
+
 void FAcNativeSession::RequestNearby()
 {
 	if (Worker)
@@ -208,6 +214,11 @@ EAcNativeGameplayResult FAcNativeSession::RequestChatCommand(const FString& Comm
 void FAcNativeSession::SetMovementInput(const FAcNativeMovementInput& Input)
 {
 	Worker->SetMovementInput(Input);
+}
+
+bool FAcNativeSession::IsAutorunning() const
+{
+	return Worker->IsPlayerAutorunning();
 }
 
 FAcNativeGameplayStatus FAcNativeSession::GetGameplayStatus() const

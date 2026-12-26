@@ -9,6 +9,7 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 
 class FSlateApplication;
+class SScrollBox;
 class SWidget;
 class UMattekarSettingsSubsystem;
 class UUserWidget;
@@ -22,6 +23,8 @@ struct FAcGamepadHint
 	FKey OtherKey{};
 	/** The key is held for it, and a ring about its picture fills meanwhile. */
 	bool bHeld = false;
+	/** The label is what the player looks for at a glance in a fight, so it is set larger. */
+	bool bLarge = false;
 };
 
 /**
@@ -39,6 +42,8 @@ public:
 	virtual bool IsOverOtherShells() const { return false; }
 	/** The right stick turns a figure here, and scrolls nothing. */
 	virtual bool TurnsFigure() const { return false; }
+	/** What the right stick scrolls, wherever the focus is; null for the list the focused control is in. */
+	virtual TSharedPtr<SScrollBox> FindScrolled() const { return nullptr; }
 	/** Put the keyboard on the control the player should be on. */
 	virtual void RestoreGamepadFocus() = 0;
 	virtual TArray<FAcGamepadHint> GetGamepadHints() const = 0;
@@ -74,6 +79,16 @@ namespace AcShellGamepad
 	 * nothing lies that way.
 	 */
 	TSharedPtr<SWidget> FindBeside(SWidget& Root, const TSharedRef<SWidget>& Held, const FIntPoint& Direction);
+	/**
+	 * Where a new press up (-1) or down (1) at the end of a short column of buttons goes: its other end. Null when Held
+	 * is in no such column, or in a list.
+	 */
+	TSharedPtr<SWidget> FindRound(SWidget& Root, const TSharedRef<SWidget>& Held, int32 Way);
+	/**
+	 * Up (-1) or down (1) from Current in a short column of Count entries: a new press goes round its ends, a held
+	 * direction stops there.
+	 */
+	int32 StepInColumn(int32 Current, int32 Count, int32 Way, bool bRepeat);
 	/** Gives Widget the keyboard as a pad's step does, with its focus edge, and scrolls it into view. */
 	void FocusWidget(const TSharedRef<SWidget>& Widget);
 	bool IsUnder(const TSharedPtr<SWidget>& Widget, const SWidget& Root);
@@ -124,6 +139,7 @@ private:
 	bool FocusLast(FSlateApplication& Slate, const SWidget& Root);
 	bool RevealFocus(FSlateApplication& Slate, IAcGamepadShell& Shell);
 	void ShowHints(IAcGamepadShell* Shell);
+	void Scroll(FSlateApplication& Slate, const IAcGamepadShell& Shell, float DeltaSeconds) const;
 	bool TakeKeyDown(FSlateApplication& Slate, const FKeyEvent& Event);
 
 	TWeakObjectPtr<UMattekarSettingsSubsystem> Owner;

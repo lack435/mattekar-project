@@ -1,5 +1,6 @@
 #include "AcBiomeResponsePresentationResolver.h"
 
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "AcAssetLibrary.h"
 #include "AcBiomeDressingCustomData.h"
 #include "AcBiomeMotionResolver.h"
@@ -490,8 +491,14 @@ void UAcBiomeResponsePresentationResolver::UpdateResponsePresentation(
 		LastResponseEnvironmentGeneration = EnvironmentGeneration;
 		LastResponsePresentationGeneration = Environment.PresentationGeneration;
 	}
-	RefreshResponseRegistrations(Blocks);
-	RefreshOriginalMotionBindings(Artifact, Quality);
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AcBiome_Registrations);
+		RefreshResponseRegistrations(Blocks);
+	}
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AcBiome_MotionBindings);
+		RefreshOriginalMotionBindings(Artifact, Quality);
+	}
 	bool bHaveMotionGroup = false;
 	for (const auto& Pair : Blocks)
 	{
@@ -506,7 +513,10 @@ void UAcBiomeResponsePresentationResolver::UpdateResponsePresentation(
 		Quality != EAcBiomeDressingQuality::Off, bReducedMotion);
 	const FAcEnvironmentContactFrame Contacts = EnvironmentInteraction
 		? EnvironmentInteraction->GetContactFrame() : FAcEnvironmentContactFrame{};
-	DeformationField.Update(Environment, Contacts, bReducedMotion, Dt);
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AcBiome_Deformation);
+		DeformationField.Update(Environment, Contacts, bReducedMotion, Dt);
+	}
 	// A static press, so it stays on under reduced environmental motion.
 	static const TArray<FAcRestingFootprintV1> NoFootprints;
 	const bool bRestingPress = ObjectMirror && CVarRestingPress.GetValueOnGameThread() != 0;
@@ -515,6 +525,7 @@ void UAcBiomeResponsePresentationResolver::UpdateResponsePresentation(
 	TArray<FAcBiomeRestingPressV1::FCharacterSegment> Characters;
 	if (CVarCharacterPress.GetValueOnGameThread() != 0 && !bReducedMotion)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AcBiome_CharacterPass);
 		const FVector Origin{World ? World->OriginLocation : FIntVector::ZeroValue};
 		CharacterPass.Update(Contacts.Movers, Dt,
 			[this, &Origin](uint32 ObjectId, FVector& OutAbsoluteCm, FVector2f& OutHalfBodyCm)
@@ -534,7 +545,7 @@ void UAcBiomeResponsePresentationResolver::UpdateResponsePresentation(
 					for (int32 Bone = 0; Bone < Rig->GetNumBones(); ++Bone)
 					{
 						const FVector Local = Transform.GetRotation().UnrotateVector(
-							Rig->GetBoneLocation(Rig->GetBoneName(Bone)) - Transform.GetLocation());
+							Rig->GetBoneMatrix(Bone).GetOrigin() - Transform.GetLocation());
 						Reach.X = FMath::Max(Reach.X, static_cast<float>(FMath::Abs(Local.X)));
 						Reach.Y = FMath::Max(Reach.Y, static_cast<float>(FMath::Abs(Local.Y)));
 					}
@@ -549,9 +560,18 @@ void UAcBiomeResponsePresentationResolver::UpdateResponsePresentation(
 	{
 		CharacterPass.Reset();
 	}
-	RestingPress.Update(bRestingPress ? ObjectMirror->GetRestingFootprints() : NoFootprints, Characters, Dt);
-	AdvanceResponseHistory(Blocks, Dt);
-	WriteBiomeMotionDrivers(World);
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AcBiome_RestingPress);
+		RestingPress.Update(bRestingPress ? ObjectMirror->GetRestingFootprints() : NoFootprints, Characters, Dt);
+	}
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AcBiome_History);
+		AdvanceResponseHistory(Blocks, Dt);
+	}
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AcBiome_Drivers);
+		WriteBiomeMotionDrivers(World);
+	}
 }
 
 void UAcBiomeResponsePresentationResolver::UnregisterResponseGroups(

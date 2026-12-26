@@ -396,6 +396,7 @@ namespace AcCore
 			Dat.GetWorld().IsEnclosedCell(Object.CellId)};
 		// A server move since the last advance places the authored parts at once, as retail's set_frame would.
 		Snapshot.Parts = PartPoses.SampleRetained(LastCursor, PartAnimation, Object.CellId, Object.Frame, PartScale);
+		Snapshot.bInMidAir = !Object.Contact && (Object.PhysicsFlags & Gravity) && !WaitingForTeleport && !IsDead();
 		Snapshot.ServerTakeovers = ServerTakeovers;
 		Snapshot.MoveToTarget = MovingToTarget.value_or(0);
 		Snapshot.bMoveToActive = MoveTo.IsActive();
@@ -581,6 +582,9 @@ namespace AcCore
 			const FDatAnimation* Animation = Dat.FindAnimation(Id);
 			return Animation ? static_cast<uint32_t>(Animation->Frames.size()) : 0u;
 		};
+		// A change of control out of a motion that forbids a jump keeps forbidding it until the change is through.
+		Sequence.SetJumpPolicy(Motion.Forward.Command, bControlChanged && !MotionCommand::AllowsJump(SelectedMotion.Forward.Command));
+		bControlChanged = false;
 		const bool bStyleChanged = Sequence.GetStyle() != Motion.Style;
 		if (bStyleChanged)
 		{
@@ -604,6 +608,7 @@ namespace AcCore
 		SelectLane(SelectedMotion.Forward, Motion.Forward, bDispatchForward);
 		SelectLane(SelectedMotion.Sidestep, Motion.Sidestep);
 		SelectLane(SelectedMotion.Turn, Motion.Turn);
+		Sequence.SetJumpPolicy(Motion.Forward.Command, false);
 		SelectedMotion = Motion;
 		bNeedsInitialMotion = false;
 	}
@@ -928,11 +933,21 @@ namespace AcCore
 		{
 			return EPlayerMovementInputResult::None; // Retail refuses this one without a word.
 		}
-		if (Sequence.GetPendingActionCount())
+		if (Sequence.IsJumpBlocked())
 		{
 			return EPlayerMovementInputResult::JumpBlockedByPosition;
 		}
-		return !bCanJump && Burden >= 2.0f ? EPlayerMovementInputResult::JumpBlockedByBurden : EPlayerMovementInputResult::None;
+		if (!bCanJump && Burden >= 2.0f)
+		{
+			return EPlayerMovementInputResult::JumpBlockedByBurden;
+		}
+		return IsJumpHeldByMotion() ? EPlayerMovementInputResult::JumpBlockedByPosition : EPlayerMovementInputResult::None;
+	}
+
+	bool FPlayerMovement::FState::IsJumpHeldByMotion() const
+	{
+		// Retail tests both, one after the other: the oldest unfinished motion, then the forward command held now.
+		return Sequence.IsJumpBlocked() || !MotionCommand::AllowsJump(SelectedMotion.Forward.Command);
 	}
 
 	bool FPlayerMovement::FState::JumpToHeading(float Heading, float Extent, float ForwardRate, float SidestepRate,
@@ -957,7 +972,7 @@ namespace AcCore
 		{
 			return false;
 		}
-		if (!bCanJump || !IsGrounded() || Constraints.IsFullyConstrained() || Sequence.GetPendingActionCount())
+		if (!bCanJump || !IsGrounded() || Constraints.IsFullyConstrained() || IsJumpHeldByMotion())
 		{
 			SelectMotion();
 			return false;
@@ -981,6 +996,11 @@ namespace AcCore
 		Object.bWalkable = false;
 		// The jump must be able to leave the previous support plane.
 		Object.Contact.reset();
+		if (Sequence.GetPendingActionCount())
+		{
+			// The jump cuts an action short, a swing say, and with it the action's hold on its target.
+			Constraints.Unstick();
+		}
 		Sequence.CancelLinks();
 		SelectMotion();
 		Reports.Jump(Extent, ToWire(Launch), GetPosition(), Timestamps);

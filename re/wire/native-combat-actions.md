@@ -68,7 +68,28 @@ before native uses the next swing's reply to restore the slider.
 The requested height is a concrete high, medium or low value. ExecuteAttack
 (`0x56C8C0`) checks the stance again and uses the melee or missile
 GameAction. AbortAutomaticAttack (`0x56BBD0`) sends CancelAttack when
-a request, build, response or attack is active.
+a request, build, response or attack is active. With Repeat Attacks on, the
+server errors `0x23`, `0x36`, `0x3E`, `0x43` and `0x3F7` call it too
+(`0x572760`), whatever else they print.
+
+Every movement key takes control back from the server (TakeControlFromServer,
+`0x58BF90`), which aborts the automatic attack; a jump press also cancels
+it with Repeat Attacks on (CommenceJump, `0x56BCD0`). Native aborts on a
+press of any movement key, bows included (#9712). It does not on a release:
+retail's attack has already stopped the held keys, and native's keep going.
+
+The combat key asks for the opposite of `combatMode` (ToggleCombatMode,
+`0x56D610`), which SetCombatMode (`0x56CB80`) changes as it sends, so the
+key again turns the change back at once. While the player is not in the
+ready position the change is parked (`pendingCombatMode`) and the key again
+parks the same one. Native does the same.
+
+A refused stance prints a type `0x1A` line. The combat key with a held item
+that is no caster says `You can't enter combat mode while wielding the %s`
+(GetDefaultCombatMode, `0x56C050`). SetCombatMode checks the item before portal
+space, which says `You can't enter combat mode while in portal space`; a named
+mode that does not fit says `You can't enter %hs mode while wielding the %s`.
+Native uses the first two. A plugin's refused stance prints nothing.
 
 The native route implements the standard selected-target manual attack,
 including the slider and charge meter. It revalidates the target and

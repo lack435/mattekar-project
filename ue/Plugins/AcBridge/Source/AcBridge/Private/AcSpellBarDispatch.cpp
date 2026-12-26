@@ -191,6 +191,22 @@ void UAcSpellBarWindows::FailDispatch(const FText& Text)
 	}
 }
 
+bool UAcSpellBarWindows::NoteSent()
+{
+	SentSeq = Domain->GetPendingRequestSeq();
+	if (SentSeq != 0u)
+	{
+		return false;
+	}
+	// The native session has it, and answers only through the bar: a drop's cells wait for the order they say.
+	if (PendingCellsTab != INDEX_NONE)
+	{
+		ExpectedCellsUntil = FPlatformTime::Seconds() + FAcSpellFavoriteEditTracker::TimeoutSeconds;
+	}
+	Steps.RemoveAt(0);
+	return true;
+}
+
 bool UAcSpellBarWindows::AdvanceStep(double Now)
 {
 	const FStep Step = Steps[0];
@@ -260,8 +276,7 @@ bool UAcSpellBarWindows::AdvanceStep(double Now)
 				: LOCTEXT("MoveRefused", "The spell couldn't be moved to that tab."));
 			return false;
 		}
-		SentSeq = Domain->GetPendingRequestSeq();
-		return false;
+		return NoteSent();
 	}
 	if (Step.Kind == EStep::Append)
 	{
@@ -274,8 +289,7 @@ bool UAcSpellBarWindows::AdvanceStep(double Now)
 			FailDispatch(LOCTEXT("AppendRefused", "The spell couldn't be added to that tab."));
 			return false;
 		}
-		SentSeq = Domain->GetPendingRequestSeq();
-		return false;
+		return NoteSent();
 	}
 	if (Bar->ActiveTab != Step.Tab)
 	{
@@ -300,8 +314,7 @@ bool UAcSpellBarWindows::AdvanceStep(double Now)
 			FailDispatch(LOCTEXT("RemoveRefused", "The spell couldn't be taken off its tab."));
 			return false;
 		}
-		SentSeq = Domain->GetPendingRequestSeq();
-		return false;
+		return NoteSent();
 	}
 	case EStep::Cast:
 	{

@@ -347,7 +347,7 @@ namespace AcWaterDomainInternal
 		bool bUseFar);
 	/** A registered water component of Root that draws Section with Material and touches nothing else. */
 	class UAcUploadedMeshComponent& AddWaterMesh(
-		AActor& Actor, USceneComponent& Root, UMaterialInstanceDynamic& Material, const FProcMeshSection& Section);
+		AActor& Actor, USceneComponent& Root, UMaterialInstanceDynamic& Material, FAcPackedMeshSection&& Section);
 
 	constexpr int32 MaxWaterWaveBandsV1 = 3;
 	// Issue #1164: the runtime-only body class of a terrain-derived water region (the open sea,

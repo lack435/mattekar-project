@@ -5,8 +5,11 @@
 #include "MattekarPlayerSettings.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "Math/Color.h"
+#include "UObject/NameTypes.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectPtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 #include "AcBiomeMotionResolver.generated.h"
 
@@ -75,7 +78,7 @@ public:
 		const FAcBiomeRestingPressV1& RestingPress,
 		const FVector& ViewAbsoluteCm,
 		bool bContactStamps, const class UAcWinterFootprints* WinterFootprints,
-		const class UAcSpellGroundDomain* SpellGround = nullptr) const;
+		const class UAcSpellGroundDomain* SpellGround = nullptr);
 
 	bool HasActiveOriginalMotionBindings() const { return !ActiveOriginalMotionBindings.IsEmpty(); }
 
@@ -83,4 +86,12 @@ private:
 	TMap<TObjectPtr<UStaticMesh>, EAcBiomeResponseClass> CertifiedMotionMeshes;
 	TArray<FBiomeOriginalMotionBindingV1> ActiveOriginalMotionBindings;
 	uint64 OriginalMotionBindingsRevision = 0;
+	/** The bounded slots as WriteBiomeMotionDrivers last wrote them, in its order, and the world's collection they went to. */
+	struct FDriverValue
+	{
+		FName Key;
+		FLinearColor Value{ForceInit};
+	};
+	TArray<FDriverValue> DriverValues;
+	TWeakObjectPtr<class UMaterialParameterCollectionInstance> DriverInstance;
 };

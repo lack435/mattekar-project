@@ -3,15 +3,29 @@
 #include "ImageUtils.h"
 #include "TextureResource.h"
 
-UTexture2D* FAcRuntimeTexture::CreateLinearField(const uint8* Buffer, int32 Size, int32 Side)
+TArray64<uint8> FAcRuntimeTexture::DecodeLinearField(const uint8* Buffer, int32 Size, int32 Side)
 {
 	const uint8 Dimensions[] = {0, 0, uint8(Side >> 8), uint8(Side), 0, 0, uint8(Side >> 8), uint8(Side)};
 	if (Size < 24 || FMemory::Memcmp(Buffer, "\x89PNG\r\n\x1a\n", 8) || FMemory::Memcmp(Buffer + 16, Dimensions, 8))
 	{
-		return nullptr;
+		return {};
 	}
 	FImage Image;
 	if (!FImageUtils::DecompressImage(Buffer, Size, Image) || Image.Format != ERawImageFormat::BGRA8)
+	{
+		return {};
+	}
+	return MoveTemp(Image.RawData);
+}
+
+UTexture2D* FAcRuntimeTexture::CreateLinearField(const uint8* Buffer, int32 Size, int32 Side)
+{
+	return CreateLinearField(DecodeLinearField(Buffer, Size, Side), Side);
+}
+
+UTexture2D* FAcRuntimeTexture::CreateLinearField(TConstArrayView64<uint8> Pixels, int32 Side)
+{
+	if (Side <= 0 || Pixels.Num() != int64(Side) * Side * 4)
 	{
 		return nullptr;
 	}
@@ -21,7 +35,7 @@ UTexture2D* FAcRuntimeTexture::CreateLinearField(const uint8* Buffer, int32 Size
 	if (Texture)
 	{
 		FTexture2DMipMap& Mip = Texture->GetPlatformData()->Mips[0];
-		FMemory::Memcpy(Mip.BulkData.Lock(LOCK_READ_WRITE), Image.RawData.GetData(), Image.RawData.Num());
+		FMemory::Memcpy(Mip.BulkData.Lock(LOCK_READ_WRITE), Pixels.GetData(), Pixels.Num());
 		Mip.BulkData.Unlock();
 		Texture->SRGB = false;
 		Texture->NeverStream = true;

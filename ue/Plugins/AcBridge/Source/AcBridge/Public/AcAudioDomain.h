@@ -283,6 +283,9 @@ public:
 
 private:
 	friend class FAcAudioRenditionParticipant;
+	friend class FAcAudioNewNativeSessionTest;
+	friend class FAcAudioPreWorldClickTest;
+	friend class FAcAudioPortalCueViewSwitchTest;
 	void RegisterRenditionParticipant();
 	void UnregisterRenditionParticipant();
 	void GetRenditionResidentKeys(TArray<uint64>& OutKeys) const;
@@ -450,7 +453,8 @@ private:
 	void LatchBaseline(const struct FAcAudioControlState& Control);
 	void FlushRetained(const FAcFrameContextV2& Ctx);
 	void DiscardRetained(const TCHAR* Why); // count (RetainDiscarded) + clear retained events dropped unrendered
-	void ResetOwnershipKeepLatch(const TCHAR* Why); // drop baseline/pending, keep the session latch
+	// Drop baseline/pending, keep the session latch.
+	void ResetOwnershipKeepLatch(const TCHAR* Why, bool bKeepInterfaceSounds = false);
 
 	// TickDomain phase helpers, in tick order (AcAudioDomain.cpp; the ResolveTest hook and the cookless
 	// registry prewarm retry live with the resolver in AcAudioDomainRegistry.cpp).
@@ -578,7 +582,10 @@ private:
 	// connected out-of-world transition -- our voices set bStopWhenOwnerDestroyed=false and are
 	// world-registered, so without this a reload would bleed the prior session's audio into the next and
 	// leave stale occupancy that lets the caps be transiently exceeded (rv-15572-6 #1).
-	void StopAllOwnedVoices();
+	// bKeepInterfaceSounds: the interface's belong to no session, and one may be the way into the next.
+	void StopAllOwnedVoices(bool bKeepInterfaceSounds = false);
+	// Lets the interface's sounding voices be heard in Original View to their end.
+	void SendInterfaceVoicesToOriginalView();
 	// The current Mattekar listener (camera) world pose, for voice placement and the Faithful /
 	// client-resolved pan frame. False (out params untouched) if unavailable (out of world / no camera).
 	bool GetListenerPose(const FAcFrameContextV2& Ctx, FVector& OutLoc, FRotator& OutRot) const;
@@ -619,11 +626,15 @@ private:
 	void BindInterfaceControl(UWidget& Control);
 	void PrewarmInterfaceWaves();
 	void FlushDeferredInterfaceSounds();
+	/** On the first tick in the world: a click made before it is not heard inside, the portal's opening is (#9476). */
+	void DropPreWorldInterfaceSounds(bool bInWorld);
+	bool bInterfaceWasInWorld = false;
 	bool AreRequiredAssetsReady() const;
 	bool IsAudioOutputUsable(const FAcFrameContextV2& Ctx) const;
 	TArray<EAcInterfaceSoundCue> DeferredInterfaceCues;
-	/** The new character screens (#9476) are up on the native backend: their controls sound before any session does. */
-	bool bPreWorldInterface = false;
+	/** The native backend has no client to take the sound over from, so interface cues wait for no ownership: in the
+	 *  world, and before it on the new character screens (#9476). */
+	bool bNativeInterface = false;
 
 	// --- PR-E: Faithful model (ADR sec 8) ---
 	// True when the durable fidelity setting selects Faithful, unless ac.audio.Faithful explicitly

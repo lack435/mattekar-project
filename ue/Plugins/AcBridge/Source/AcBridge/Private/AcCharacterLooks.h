@@ -49,6 +49,8 @@ namespace AcCharacterLooks
 	FString Encode(const FAcCharacterLook& Look);
 	/** False, with Out reset, for text that is damaged, of another version, or another character's. */
 	bool Decode(const FString& Text, uint32 CharacterId, FAcCharacterLook& Out);
+	/** The items of a record's "held" list on their own, however many. False, with Out empty, for damaged text. */
+	bool DecodeHeld(const FString& Text, TArray<FAcNativeHeldLook>& Out);
 
 	/** Saved/Mattekar/Accounts/<scope>/CharacterLooks: AccountScope covers the server and the account. */
 	FString Directory(const FString& AccountScope);
@@ -64,6 +66,9 @@ namespace AcCharacterLooks
 
 	/** A server puts a "+" before an administrator's name after the character is made, so one says nothing of who it is. */
 	bool IsSameName(const FString& Left, const FString& Right);
+
+	/** Something is in the left hand, as a bow is. */
+	bool IsLeftHanded(const TArray<FAcNativeHeldLook>& Held);
 
 	/** The place in words: its name, or its map coordinates; empty when unknown, as a dungeon with no known name is. */
 	FText DescribePlace(const FAcCharacterPlace& Place);

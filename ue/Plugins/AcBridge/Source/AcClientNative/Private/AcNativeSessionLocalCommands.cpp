@@ -31,6 +31,7 @@ void FAcNativeSessionWorker::AnswerLocalCommand(const FAcNativeLocalCommand& Com
 {
 	FAcNativeLocalContext Context;
 	Context.ClientVersion = AcNativeClientVersion();
+	Context.Rules = &GetClientRules();
 	Context.bUsingTurbineChat = bUsingTurbineChat.load();
 	if (Command.Kind == EAcNativeLocalCommand::Emotes)
 	{

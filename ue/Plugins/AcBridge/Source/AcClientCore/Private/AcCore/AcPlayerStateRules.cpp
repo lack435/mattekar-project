@@ -519,49 +519,6 @@ namespace AcCore
 		return FRemoveSpellFavorite{SpellId, Bar};
 	}
 
-	std::vector<FPlayerStateAction> FPlayerStateActions::ReplaceSpellFavorite(int32_t Bar, uint32_t SpellId,
-		uint32_t ReplacedId)
-	{
-		if (!IsFavoriteBar(Bar) || !SpellId || !ReplacedId || SpellId == ReplacedId)
-		{
-			return {};
-		}
-		const std::vector<uint32_t>& Favorites = Options.SpellFavorites[Bar];
-		const auto FindPlace = [&Favorites](uint32_t Id)
-		{
-			const auto Found = std::find(Favorites.begin(), Favorites.end(), Id);
-			return Found == Favorites.end() ? -1 : static_cast<int32_t>(Found - Favorites.begin());
-		};
-		// Move Id to the place Place, naming it as AddSpellFavorite wants it: before the spell there now is lifted.
-		const auto Move = [this, Bar, &FindPlace](uint32_t Id, int32_t Place, std::vector<FPlayerStateAction>& Out)
-		{
-			const int32_t Now = FindPlace(Id);
-			if (Now != Place)
-			{
-				const std::vector<FPlayerStateAction> Moved =
-					AddSpellFavorite(Bar, Id, Now >= 0 && Now < Place ? Place + 1 : Place, true);
-				Out.insert(Out.end(), Moved.begin(), Moved.end());
-			}
-		};
-		const int32_t Place = FindPlace(ReplacedId);
-		const int32_t From = FindPlace(SpellId);
-		std::vector<FPlayerStateAction> Actions;
-		if (Place < 0)
-		{
-			return Actions;
-		}
-		Move(SpellId, Place, Actions);
-		if (From >= 0)
-		{
-			Move(ReplacedId, From, Actions);
-		}
-		else if (std::optional<FPlayerStateAction> Removed = RemoveSpellFavorite(Bar, ReplacedId))
-		{
-			Actions.emplace_back(std::move(*Removed));
-		}
-		return Actions;
-	}
-
 	std::optional<FPlayerStateAction> ConfirmSpellbookRemoval(uint32_t PendingSpellId, bool bAccepted)
 	{
 		if (!PendingSpellId || !bAccepted)

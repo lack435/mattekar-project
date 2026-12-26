@@ -1,6 +1,7 @@
 #include "AcChatSettingsWidget.h"
 
 #include "AcChatDomain.h"
+#include "AcServerFeatures.h"
 #include "AcTextStyle.h"
 #include "AcTooltipWidget.h"
 #include "AcUiPanelRegistry.h"
@@ -450,6 +451,11 @@ void UAcChatSettingsWidget::Refresh()
 	{
 		return;
 	}
+	if (!AcServerFeatures::IsChatKindOffered(*this, SelectedKind))
+	{
+		// Selected on another server: its row is not here to change or leave.
+		SelectedKind = EAcChatKind::Speech;
+	}
 	RequestLayoutSettle();
 	const bool bHighContrast = AcUiPresentation::IsHighContrast();
 	for (int32 Index = 0; Index < KindRows.Num(); ++Index)
@@ -461,6 +467,8 @@ void UAcChatSettingsWidget::Refresh()
 		KindRows[Index]->SetCellSwatch(0, Color);
 		KindRows[Index]->SetCellText(2, bCustom ? LOCTEXT("Custom", "Custom") : FText::GetEmpty());
 		KindRows[Index]->SetSelected(Kind == SelectedKind);
+		KindRows[Index]->SetVisibility(AcServerFeatures::IsChatKindOffered(*this, Kind)
+			? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 	}
 	const FColor Shown = GetShownColor();
 	KindName->SetText(AcChatTabs::LabelFor(SelectedKind));

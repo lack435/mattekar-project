@@ -17,8 +17,8 @@ static int32 NativeCreationIndex(int32 Index, size_t Count)
 bool FAcPreWorldNativeCreation::Open(const FString& Directory, bool bAllowExpansion,
 	const AcCore::FClientRuleProfile& InClientRules)
 {
-	Rules.bAllowHeritageFourAndSanamar = bAllowExpansion;
 	ClientRules = InClientRules;
+	Rules = ClientRules.GetCreationRules(bAllowExpansion);
 	if (!Portal.Open(std::filesystem::path(*Directory) / "client_portal.dat") ||
 		!AcCore::LoadCharacterGenerationTables(Portal, Tables) || Tables.CharacterGeneration.Heritages.empty())
 	{
@@ -47,7 +47,7 @@ bool FAcPreWorldNativeCreation::Refit(AcCore::FCharacterCreation& InOutChoice, b
 	bool bResetStartingArea) const
 {
 	const AcCore::FCreationHeritage* Heritage = Tables.FindHeritage(InOutChoice.Heritage);
-	if (!Heritage || Heritage->Genders.empty() || (InOutChoice.Heritage == 4 && !Rules.bAllowHeritageFourAndSanamar))
+	if (!Heritage || Heritage->Genders.empty() || !Rules.IsHeritageOffered(InOutChoice.Heritage))
 	{
 		return false;
 	}
@@ -180,11 +180,16 @@ bool FAcPreWorldNativeCreation::Apply(const AcPreWorldCreationProposal& Proposal
 	{
 		return false;
 	}
-	if (bHeritageChanged && bMatched && !bLookChosen)
+	const bool bGenderChanged = Next.Gender != Choice.Gender;
+	if (bMatched && !bLookChosen && (bHeritageChanged || bGenderChanged))
 	{
-		AcPreWorldMatchedLook::Match(Tables, Next);
+		if (bHeritageChanged)
+		{
+			AcPreWorldMatchedLook::Match(Tables, Next);
+		}
+		AcPreWorldMatchedLook::GiveHair(Tables, Next);
 	}
-	const bool bChoosesLook = !bHeritageChanged && Next.Gender == Choice.Gender && !AcPreWorldMatchedLook::IsSame(Next, Choice);
+	const bool bChoosesLook = !bHeritageChanged && !bGenderChanged && !AcPreWorldMatchedLook::IsSame(Next, Choice);
 	Next.Name = "Preview";
 	for (double Shade : {Next.SkinShade, Next.HairShade, Next.Headgear.Shade, Next.Shirt.Shade, Next.Trousers.Shade, Next.Footwear.Shade})
 	{

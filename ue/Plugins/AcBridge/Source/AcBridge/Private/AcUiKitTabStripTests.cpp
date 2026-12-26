@@ -1131,4 +1131,30 @@ bool FAcUiKitTabStripDisabledTabTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// A tab taken off the strip leaves no button and no gap; the others keep their index, and it comes back in its place.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcUiKitTabStripShownTabsTest,
+	"Mattekar.UI.Kit.TabStrip.ShownTabs",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcUiKitTabStripShownTabsTest::RunTest(const FString&)
+{
+	UAcUiTabStrip* Strip = AcUiKitTabStripTests::MakeSegmented(TEXT("ShownTabs"));
+	const TSharedRef<SWidget> Widget = Strip->TakeWidget();
+	const auto MeasureWidth = [&Widget]()
+	{
+		Widget->SlatePrepass(1.0f);
+		return Widget->GetDesiredSize().X;
+	};
+	const double Full = MeasureWidth();
+	Strip->SetTabShown(1, false);
+	TestTrue(TEXT("the strip gives up the tab's room"), MeasureWidth() < Full - 10.0);
+	Strip->SelectTab(1);
+	TestEqual(TEXT("a tab off the strip is no choice"), Strip->GetSelectedIndex(), 0);
+	Strip->SelectTab(2);
+	TestEqual(TEXT("the next keeps its index"), Strip->GetSelectedIndex(), 2);
+	Strip->SetTabShown(1, true);
+	TestTrue(TEXT("it comes back"), Strip->IsTabEnabled(1) && FMath::IsNearlyEqual(MeasureWidth(), Full, 0.5));
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

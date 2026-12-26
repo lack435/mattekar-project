@@ -26,6 +26,7 @@
 #include "AcAutopilotDomain.h"
 #include "AcCinematicCameraDomain.h"
 #include "AcRetailCameraDomain.h"
+#include "AcRigShadowDomain.h"
 #include "AcLightingController.h"
 #include "AcSurfaceResponseDomain.h"
 #include "AcBiomeDressingDomain.h"
@@ -42,12 +43,12 @@
 #include "AcWindDebugDomain.h"
 #include "AcWorldPick.h"
 #include "AcMarkerMirror.h"
-#include "AcVitalsHud.h"
-#include "AcJumpBar.h"
 #include "AcUiModel.h"
 #include "AcFrameRateDomain.h"
 #include "AcUiWindowManager.h"
 #include "AcEditHudDomain.h"
+#include "AcJumpBarDomain.h"
+#include "AcVitalsDomain.h"
 #include "AcNotificationsDomain.h"
 #include "AcWorldTooltipDomain.h"
 #include "AcCharacterDomain.h"
@@ -114,6 +115,7 @@
 #include "AcGamepadWheelDomain.h"
 #include "AcGamepadCrossDomain.h"
 #include "AcGamepadCursorDomain.h"
+#include "AcGamepadSpellsDomain.h"
 #include "AcGamepadTypingDomain.h"
 #include "AcGamepadLockOnDomain.h"
 #include "AcGamepad.h"
@@ -283,6 +285,8 @@ void UAcBridgeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	// mode, so it resolves before every presentation reader (the mirror, streamer, far terrain, weather, surface
 	// response and biome dressing).
 	Domains.Add(NewObject<UAcSeasonDomain>(this));
+	// Rigs that hold still keep their shadow pages (#9677); the object mirror hands it each rig it spawns.
+	Domains.Add(NewObject<UAcRigShadowDomain>(this));
 	Domains.Add(NewObject<UAcObjectMirror>(this));
 	Domains.Add(NewObject<UAcCharacterPresentationDomain>(this));
 	// The crowd budget for the remastered creatures character presentation binds (#4527).
@@ -301,8 +305,7 @@ void UAcBridgeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Domains.Add(NewObject<UAcWorldStreamer>(this));
 	// #7916: winter's festive placements stand in the landblocks the streamer has built, and its window lamps ride the
 	// rooms the streamer builds; it reads the season (registered above) and the streamer.
-	// The window dusk curve uses UAcLightingController's previous-frame sun height.
-	// The gradual fade tolerates this one-frame delay (ADR 0010).
+	// The window dusk curve uses UAcLightingController's previous-frame sun height; the gradual fade tolerates it (ADR 0010).
 	Domains.Add(NewObject<UAcWinterFestiveDomain>(this));
 	// #8413: the accessibility terrain highlights read the streamer's terrain record and its origin rebase.
 	Domains.Add(NewObject<UAcTerrainHighlightDomain>(this));
@@ -414,15 +417,13 @@ void UAcBridgeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	// hover; it takes the world's clicks before the subsystem's post-dispatch object commands, and the
 	// item shortcuts (next) use it through Inventory's UseItem.
 	Domains.Add(NewObject<UAcTargetedUseDomain>(this));
-	// ADR 0017 P8: the dedicated client-authored item shortcut bar consumes
-	// the inventory model and therefore follows its owner.
+	// ADR 0017 P8: the client-authored item shortcut bar consumes the inventory model, so it follows its owner.
 	Domains.Add(NewObject<UAcItemShortcutDomain>(this));
-	// Phase 7 action bar (ADR 0013 A5): reads the model's independent v35 snapshot and
-	// owns the generic mutually exclusive container plus the first spell child.
+	// Phase 7 action bar (ADR 0013 A5): the model's own v35 snapshot, the mutually exclusive container and its spell child.
 	Domains.Add(NewObject<UAcActionBarDomain>(this));
-	// #9506: the gamepad's wheel of windows, then what rests while it is open: shortcuts and spells under a held trigger
-	// (the two bars above), typing, which the wheel starts in chat, and the cursor, which follows the open windows.
+	// #9506: after the bars they use: the wheel before what rests while it is open, the cursor after all it makes way for.
 	Domains.Add(NewObject<UAcGamepadWheelDomain>(this));
+	Domains.Add(NewObject<UAcGamepadSpellsDomain>(this));
 	Domains.Add(NewObject<UAcGamepadCrossDomain>(this));
 	Domains.Add(NewObject<UAcGamepadTypingDomain>(this));
 	Domains.Add(NewObject<UAcGamepadCursorDomain>(this));
@@ -460,8 +461,7 @@ void UAcBridgeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Domains.Add(NewObject<UAcRynthPanelsDomain>(this));
 	// Rynth's shapes in the world (RynthLink "draw3d"): after the cameras, so the CAMERA it sends is this frame's.
 	Domains.Add(NewObject<UAcRynthWorldDomain>(this));
-	// ADR 0034: client-authored Social state follows its retained player options,
-	// which seed Fellowship creation and invitation behavior.
+	// ADR 0034: Social state follows its retained player options, which seed Fellowship creation and invitations.
 	Domains.Add(NewObject<UAcSocialDomain>(this));
 	Domains.Add(NewObject<UAcRetailSocialDomain>(this));
 	// #5954: retail's Options window, another panels-window page; after the Settings domain its tabs write through.

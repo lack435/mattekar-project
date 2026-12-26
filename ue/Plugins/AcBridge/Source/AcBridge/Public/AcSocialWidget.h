@@ -137,6 +137,8 @@ private:
 	void RebuildSquelchRoster();
 	void RefreshSquelchControls();
 	void SetActiveTab(int32 Index);
+	/** Shows the tabs of what the server supports, and leaves one it does not (AcServerFeatures). */
+	void RefreshOfferedTabs();
 	/** The frame's status line for the tab shown: an action's outcome, else the tab's own line. */
 	void UpdateStatus();
 	/** The tabs' counts and alerts (an incoming request marks its tab). */

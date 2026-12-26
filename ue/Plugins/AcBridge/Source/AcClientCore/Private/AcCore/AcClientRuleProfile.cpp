@@ -1,6 +1,7 @@
 #include "AcCore/AcClientRuleProfile.h"
 
 #include "AcCore/AcByteReader.h"
+#include "AcCore/AcCharacterCreation.h"
 #include "AcCore/AcDatContainer.h"
 #include "AcCore/AcDatOverlay.h"
 #include "AcCore/AcPlayerDescription.h"
@@ -100,6 +101,17 @@ namespace AcCore
 			}
 		}
 		return RetailClientRules;
+	}
+
+	FCharacterCreationRules FClientRuleProfile::GetCreationRules(bool bHasExpansion) const
+	{
+		FCharacterCreationRules Rules;
+		Rules.bAllowHeritageFourAndSanamar = bHasExpansion && !bOriginalHeritagesOnly;
+		if (bOriginalHeritagesOnly)
+		{
+			Rules.LastHeritage = 3;
+		}
+		return Rules;
 	}
 
 	uint32_t FClientVitaeCurve::GetThreshold(uint32_t Level, float Vitae) const

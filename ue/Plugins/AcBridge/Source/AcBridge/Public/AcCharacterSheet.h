@@ -233,6 +233,9 @@ private:
 		EAcUiButtonRole Role = EAcUiButtonRole::Secondary);
 	void RefreshFooter();
 	void RefreshTabs();
+	/** Shows the tabs of what the server supports, and leaves one it does not (AcServerFeatures). */
+	void RefreshOfferedTabs();
+	bool IsTabOffered(EAcCharacterSheetTab Tab) const;
 	void ClearSelection();
 	void LoadPreferences();
 	/**
@@ -427,6 +430,8 @@ private:
 
 	TMap<FName, bool> SectionCollapsed;
 	EAcCharacterSheetTab ActiveTab = EAcCharacterSheetTab::Attributes;
+	/** The tab Attributes stands in for on a server that lacks it, until a server has it or another tab is chosen. */
+	TOptional<EAcCharacterSheetTab> ReplacedTab;
 	EAcCharacterSheetRowKind SelectedKind = EAcCharacterSheetRowKind::None;
 	int32 SelectedId = 0;
 	/** Per tab, in tab order. */

@@ -184,6 +184,7 @@ internal static partial class Program
             ("the channel choice resolves", ChannelChoiceResolves),
             ("setup's screens lay out in the brand theme", SetupScreensLayOut),
             ("installed setup opens game data folders", InstalledSetupOpensGameDataFolders),
+            ("a server folder with two DATs takes the rest from the normal one", TwoDatFolderIsCompleted),
             ("a changed DAT folder offers Prepare now", ChangedDatFolderOffersPrepareNow),
             ("the lobby's Prepare now hands back to the game", LobbyPrepareHandsBackToTheGame),
             ("update progress follows every content pass", UpdateProgressFollowsContentPasses),

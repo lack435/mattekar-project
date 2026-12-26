@@ -7,6 +7,7 @@
 #include "AcAppearanceEditor.h"
 
 #include "AcCharacterCreateStage.h"
+#include "AcCharacterScreenStyle.h"
 #include "AcCharacterSelectStage.h"
 #include "AcPreWorldArt.h"
 #include "AcAudioDomain.h"
@@ -210,7 +211,7 @@ void UAcPreWorldScreen::RestoreFocusAfterModal()
 			FocusControl(Button);
 			if (RosterListScroll != nullptr)
 			{
-				RosterListScroll->ScrollWidgetIntoView(Button);
+				AcCharacterScreenStyle::ScrollIntoView(*RosterListScroll, *Button);
 			}
 			return;
 		}
@@ -773,8 +774,7 @@ bool UAcPreWorldScreen::MoveRosterFocus(int32 Direction)
 						FocusControl(Candidate);
 						if (RosterListScroll != nullptr)
 						{
-							RosterListScroll->ScrollWidgetIntoView(
-								Candidate);
+							AcCharacterScreenStyle::ScrollIntoView(*RosterListScroll, *Candidate);
 						}
 						if (AcPreWorldShouldResubmitRosterSelection(
 							static_cast<uint64>(
@@ -793,8 +793,7 @@ bool UAcPreWorldScreen::MoveRosterFocus(int32 Direction)
 					FocusControl(Fallback);
 					if (RosterListScroll != nullptr)
 					{
-						RosterListScroll->ScrollWidgetIntoView(
-							Fallback);
+						AcCharacterScreenStyle::ScrollIntoView(*RosterListScroll, *Fallback);
 					}
 					ActivateRosterIdentity(
 						Fallback->GetCharacterGid());
@@ -829,7 +828,7 @@ bool UAcPreWorldScreen::MoveRosterFocus(int32 Direction)
 			FocusControl(Candidate);
 			if (RosterListScroll != nullptr)
 			{
-				RosterListScroll->ScrollWidgetIntoView(Candidate);
+				AcCharacterScreenStyle::ScrollIntoView(*RosterListScroll, *Candidate);
 			}
 			ActivateRosterIdentity(Candidate->GetCharacterGid());
 			return true;
@@ -1099,7 +1098,7 @@ bool UAcPreWorldScreen::MoveCreationFocus(int32 Direction)
 		{
 			// The keyboard's move scrolls on purpose: a skill step's scroll hold gives way to it.
 			CreationSkillHeldScrollFrames = 0;
-			RosterScroll->ScrollWidgetIntoView(Stop.Widget);
+			AcCharacterScreenStyle::ScrollIntoView(*RosterScroll, *Stop.Widget);
 		}
 		return true;
 	}

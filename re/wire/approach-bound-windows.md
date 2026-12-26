@@ -71,6 +71,16 @@ the use, before its contents arrive, and closes the vendor (client only). Each v
 the container's window closes and NoLongerViewingContents (`0x0195`) goes to the server. A pack of the player's own is
 no ground object and leaves the vendor open. The native client does the same (#9637).
 
+The ground object ends the same way, with `0x0195`, in three more cases, native's too (#9712):
+
+- another container outside the pack is used: the open one closes at the use, not when the next one's contents arrive.
+  The Use goes first (`0x589B90`), then the `0x0195` (`UsingItem`, called at `0x589BAE`);
+- the server moves the container itself (`RecvNotice_ServerSaysMoveItem`, `0x564000`);
+- the server answers anything with "Unable to move to object!" (`0x23`, `0x37` to `0x39`; `0x5728E8`).
+
+A container that does not open (no openable bit, not a creature) sends its Use, prints `The %s is locked` and sets no
+ground object, so a container already open stays open (`ItemHolder::AttemptSetGroundObject`, `0x588200`, from `UsingItem` `0x563D10`).
+
 ## Opening one does not open the Inventory
 
 None of these windows' openings touches another panel: the vendor and container pages show in the environment panel
@@ -86,7 +96,7 @@ trade, salvage, housing) docks beside the Inventory and opens it for the time it
   with the cannot-pick-up flag each keep this check on their object (trade at 5 m, the others at their use radius).
   They first check one second after opening and then once a second through `FPlayerMovement::IsWithinObjectRange`
   (cylinders, scaled). The vendor closes with reason RANGE and
-  nothing sent; the container closes with reason RANGE and sends the Use; the trade sends CloseTrade. The book asks
+  nothing sent; the container closes with reason RANGE and sends `0x0195`; the trade sends CloseTrade. The book asks
   the viewer to close its current opening through its ordinary save-and-close path, so the viewer can send any
   editable draft before the opening is cleared. Outstanding replies still belong to the opening that asked for them.
   This preserves the measured library, loose item, and carried book outcomes. Housing keeps its existing 9 m check

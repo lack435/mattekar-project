@@ -37,6 +37,9 @@ everything else play nothing. They leave the fog as it is.
 
 ## Mattekar
 
-Original View applies the light, fog and sky above. Remastered plays the sounds and does not draw the fog.
+Original View applies the light, fog and sky above. Remastered plays the sounds and shows a fog mode in its own way,
+by the user's choice: the mode's fog color goes into the weather's height and volumetric fog with a longer, softer
+reach than 50 m, the sky light takes some of its hue, the sun dims and the clouds dissolve. It eases over 4 s, and an
+arrival with a mode already set starts with it whole (`FAcAdminFog`). The mode's ambient color and level are not used.
 The native backend decodes the message. On the retail backend the client applies the light itself, and Original
 View's own fog schedule does not read its override.

@@ -1011,7 +1011,10 @@ const TArray<FAcInputActionDefinition>& AcInputActionCatalog::Definitions()
 		AddGamepadPlay(TEXT("gamepad.target_previous"), NSLOCTEXT("MattekarInput", "GamepadTargetPrevious", "Previous Target (by Stance)"), EAcInputCategory::Selection);
 		AddGamepadPlay(TEXT("gamepad.target_next"), NSLOCTEXT("MattekarInput", "GamepadTargetNext", "Next Target (by Stance)"), EAcInputCategory::Selection);
 		AddGamepadPlay(TEXT("gamepad.cross_left"), NSLOCTEXT("MattekarInput", "GamepadCrossLeft", "Left Shortcuts (Hold)"), EAcInputCategory::Interaction);
-		AddGamepadPlay(TEXT("gamepad.cross_right"), NSLOCTEXT("MattekarInput", "GamepadCrossRight", "Right Shortcuts or Spells (Hold)"), EAcInputCategory::Interaction);
+		AddGamepadPlay(TEXT("gamepad.cross_right"), NSLOCTEXT("MattekarInput", "GamepadCrossRight", "Right Shortcuts (Hold)"), EAcInputCategory::Interaction);
+		AddGamepadPlay(TEXT("gamepad.spell_previous"), NSLOCTEXT("MattekarInput", "GamepadSpellPrevious", "Previous Spell"), EAcInputCategory::Magic).CombatModes = EAcInputCombatModes::Magic;
+		AddGamepadPlay(TEXT("gamepad.spell_next"), NSLOCTEXT("MattekarInput", "GamepadSpellNext", "Next Spell"), EAcInputCategory::Magic).CombatModes = EAcInputCombatModes::Magic;
+		AddGamepadPlay(TEXT("gamepad.spell_tabs"), NSLOCTEXT("MattekarInput", "GamepadSpellTabs", "Last Spell Tab (Hold for All)"), EAcInputCategory::Magic).CombatModes = EAcInputCombatModes::Magic;
 		AddGamepadPlay(TEXT("gamepad.cursor"), NSLOCTEXT("MattekarInput", "GamepadCursor", "Window Cursor On or Off"), EAcInputCategory::Interface);
 		AddGamepadPlay(TEXT("gamepad.windows"), NSLOCTEXT("MattekarInput", "GamepadWindows", "Window Wheel (Hold)"), EAcInputCategory::Interface).bSharesButton = true;
 		AddGamepadPlay(TEXT("camera.recenter"), NSLOCTEXT("MattekarInput", "CameraRecenter", "Lock On or Recenter Camera"), EAcInputCategory::Camera);

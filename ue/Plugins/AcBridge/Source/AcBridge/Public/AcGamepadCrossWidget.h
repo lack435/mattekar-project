@@ -8,7 +8,6 @@ class UAcUiButtonPrompt;
 class UAcUiItemSlot;
 class UCanvasPanel;
 class USizeBox;
-struct FAcUiItemArt;
 class UTextBlock;
 
 /** What a set's heading says. */
@@ -17,13 +16,11 @@ struct FAcGamepadCrossHeading
 	EAcGamepadCrossSet Set = EAcGamepadCrossSet::None;
 	FKey LeftTrigger;
 	FKey RightTrigger;
-	/** The open spell tab, 0 the first; INDEX_NONE for item shortcuts. */
-	int32 SpellTab = INDEX_NONE;
-	/** The tab goes on past this set: the other trigger, held too, shows the rest. */
-	bool bMoreSpells = false;
+	/** There is more past this set: the other trigger shows it. */
+	bool bMore = false;
 };
 
-/** What it says while a spell is put on a button (FAcGamepadSpellAsk). */
+/** What it says while an item is put on a button (FAcGamepadItemAsk). */
 struct FAcGamepadCrossAsk
 {
 	FText Title;
@@ -49,11 +46,8 @@ public:
 	void ShowHeading(const FAcGamepadCrossHeading& Heading);
 	/** Source is the bar's own tile (null: an empty slot); a place the set does not have is left out. */
 	void ShowSlot(int32 Button, bool bExists, const UAcUiItemSlot* Source, bool bLit);
-	/** The words round the slots while a spell is put on one; null takes them away. */
+	/** The words round the slots while something is put on one; null takes them away. */
 	void ShowAsk(const FAcGamepadCrossAsk* Ask, const FKey& HoldKey);
-	/** A slot's own art, for a spell no bar shows now (null: an empty slot); MarkSlot says the rest. */
-	void SetSlotArt(int32 Button, const FAcUiItemArt* Art);
-	void MarkSlot(int32 Button, bool bExists, bool bLit);
 	/** Over ActionBar, or where it would be. */
 	void PlaceOnScreen(const UAcHudPanel* ActionBar);
 	/** Just over the action bar while it shows, else where it would end: how far right of the screen's bottom center, and
@@ -72,10 +66,7 @@ private:
 	UPROPERTY(Transient) TArray<TObjectPtr<UAcUiButtonPrompt>> Buttons;
 	UPROPERTY(Transient) TObjectPtr<UAcUiButtonPrompt> LeftTrigger = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiButtonPrompt> RightTrigger = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UAcUiButtonPrompt> PreviousTab = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UAcUiButtonPrompt> NextTab = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiButtonPrompt> MoreTrigger = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> Title = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> More = nullptr;
 	UPROPERTY(Transient) TObjectPtr<USizeBox> AskWidth = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> AskTitle = nullptr;

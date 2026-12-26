@@ -1297,6 +1297,7 @@ void UAcAuthoredPropComponent::TickComponent(float Dt, ELevelTick Type, FActorCo
 {
 	Super::TickComponent(Dt, Type, Tick);
 	if (!IsValid(Source)) { ClearParts(); DestroyComponent(); return; }
+	if (FollowLampAlone()) { return; }
 	const auto* Game = GetWorld()->GetGameInstance();
 	const auto* Rendition = Game ? Game->GetSubsystem<UMattekarRenditionSubsystem>() : nullptr;
 	bool bArt = false;
@@ -1315,6 +1316,7 @@ void UAcAuthoredPropComponent::TickComponent(float Dt, ELevelTick Type, FActorCo
 	}
 	bArtInEffect = bArt;
 	Present(Dt, bArt, bEffects);
+	Settle();
 }
 
 void UAcAuthoredPropComponent::Present(float DeltaSeconds, bool bArt, bool bEffects)

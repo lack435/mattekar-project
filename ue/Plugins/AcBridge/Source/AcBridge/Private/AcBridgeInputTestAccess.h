@@ -10,6 +10,41 @@
 #include "InputActionValue.h"
 #include "InputCoreTypes.h"
 #include "HAL/PlatformTime.h"
+#include "Slate/SceneViewport.h"
+#include "ViewportClient.h"
+#include "Widgets/SViewport.h"
+
+/** A stick's place as the pad reports it, taken to the game by the engine's own viewport, which may change it. */
+class FAcTestStickRoute final : public FViewportClient
+{
+public:
+	static FVector2D ToGame(const FKey& Stick, const FVector2D& OnPad)
+	{
+		const bool bRight = Stick == EKeys::Gamepad_Right2D;
+		FAcTestStickRoute Route;
+		return FVector2D(Route.Send(bRight ? EKeys::Gamepad_RightX : EKeys::Gamepad_LeftX, OnPad.X),
+			Route.Send(bRight ? EKeys::Gamepad_RightY : EKeys::Gamepad_LeftY, OnPad.Y));
+	}
+
+	bool InputAxis(const FInputKeyEventArgs& Args) override
+	{
+		Received = Args.AmountDepressed;
+		return true;
+	}
+
+private:
+	double Send(const FKey& Axis, double Value)
+	{
+		const TSharedRef<SViewport> Widget = SNew(SViewport);
+		const TSharedRef<FSceneViewport> Viewport = MakeShared<FSceneViewport>(static_cast<FViewportClient*>(this), Widget);
+		Received = 0.0;
+		Viewport->OnAnalogValueChanged(FGeometry(), FAnalogInputEvent(Axis, FModifierKeysState(), 0, false, 0, 0,
+			static_cast<float>(Value)));
+		return Received;
+	}
+
+	double Received = 0.0;
+};
 
 /** Tests drive UAcBridgeInput's catalog callbacks as Enhanced Input calls them, with no player controller. */
 struct FAcBridgeInputTestAccess
@@ -63,10 +98,11 @@ struct FAcBridgeInputTestAccess
 		return Index;
 	}
 
-	/** Enhanced Input's Triggered for a stick, which it sends every frame the stick is off center. */
-	static void PushStick(UAcBridgeInput& Input, int32 BindingIndex, const FVector2D& Value)
+	/** The pad's stick at OnPad, up and right positive: Enhanced Input's Triggered, sent every frame it is off center. */
+	static void PushStick(UAcBridgeInput& Input, int32 BindingIndex, const FVector2D& OnPad)
 	{
-		Input.OnCatalogTriggered(FInputActionValue(Value), BindingIndex);
+		Input.OnCatalogTriggered(FInputActionValue(
+			FAcTestStickRoute::ToGame(Input.RuntimeBindings[BindingIndex].Chord.Key, OnPad)), BindingIndex);
 	}
 
 	/** Enhanced Input's Triggered for an analog trigger. */
@@ -76,11 +112,27 @@ struct FAcBridgeInputTestAccess
 		Input.OnCatalogTriggered(FInputActionValue(Value), BindingIndex);
 	}
 
-	/** A tick's use of the two sticks. */
-	static TOptional<float> TickMoveStick(UAcBridgeInput& Input, uint32& InOutButtons, float DeltaSeconds)
+	/** A test runs in one frame, and there the stick pushed further speaks: the next push is a frame of its own. */
+	static void NextStickFrame(UAcBridgeInput& Input)
 	{
-		return Input.ApplyMoveStick(InOutButtons, DeltaSeconds);
+		Input.LookStick = {};
+		Input.MoveStick = {};
 	}
+
+	/** The move stick held as it is for Seconds, frame by frame: InOutButtons is what is held beside it, and then what is sent. */
+	static TOptional<float> TickMoveStick(UAcBridgeInput& Input, uint32& InOutButtons, float Seconds)
+	{
+		constexpr float StepSeconds = 0.02f;
+		const uint32 Held = InOutButtons;
+		TOptional<float> Heading;
+		for (int32 Frame = FMath::Max(FMath::RoundToInt32(Seconds / StepSeconds), 1); Frame > 0; --Frame)
+		{
+			InOutButtons = Held;
+			Heading = Input.ApplyMoveStick(InOutButtons, StepSeconds);
+		}
+		return Heading;
+	}
+	/** A tick's use of the look stick. */
 	static void TickLookStick(UAcBridgeInput& Input, float DeltaSeconds)
 	{
 		Input.ApplyLookStick(DeltaSeconds);
@@ -100,11 +152,26 @@ struct FAcBridgeInputTestAccess
 		Input.GamepadAimForTest = &Aim;
 		Input.GamepadAimTargetForTest = Target;
 	}
+	/** What stands in the world, in place of the native session's answer. */
+	static void SetPlaced(UAcBridgeInput& Input, TArray<uint32> Placed)
+	{
+		Input.PlacedForTest = [Placed = MoveTemp(Placed)](uint32 Id) { return Placed.Contains(Id); };
+	}
 	static void EndSecondPress(UAcBridgeInput& Input) { Input.GamepadAimedUntil = 0.0; }
 	/** The same for the wheel of windows. */
 	static bool PressForWheel(UAcBridgeInput& Input, const FKey& Key, bool bRepeat = false)
 	{
 		return Input.HandleGamepadWheelPress(FKeyEvent(Key, FModifierKeysState(), 0, bRepeat, 0, 0));
+	}
+	/** The same for the spell bar's buttons. */
+	static bool PressForSpells(UAcBridgeInput& Input, const FKey& Key, bool bRepeat = false)
+	{
+		return Input.HandleGamepadSpellPress(FKeyEvent(Key, FModifierKeysState(), 0, bRepeat, 0, 0));
+	}
+	/** The same while spells are put on the bar. */
+	static bool PressForPlacing(UAcBridgeInput& Input, const FKey& Key, bool bRepeat = false)
+	{
+		return Input.HandleGamepadPlacePress(FKeyEvent(Key, FModifierKeysState(), 0, bRepeat, 0, 0));
 	}
 	/** The same for the window cursor. */
 	static bool PressForCursor(UAcBridgeInput& Input, const FKey& Key, bool bRepeat = false)

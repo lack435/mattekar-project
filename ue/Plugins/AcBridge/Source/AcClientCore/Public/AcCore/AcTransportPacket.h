@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AcCore/AcCoreApi.h"
 #include "AcCore/AcTransportFragments.h"
 
 #include <array>
@@ -67,7 +68,7 @@ namespace AcCore
 
 	// Options and fragments determine their presence bits, body size and checksum.
 	// The caller provides the packet's sequence key only for keyed packets.
-	bool EncodeTransportPacket(const FTransportPacket& Packet, std::optional<uint32_t> Key,
+	AC_CORE_API bool EncodeTransportPacket(const FTransportPacket& Packet, std::optional<uint32_t> Key,
 		std::vector<uint8_t>& OutBytes);
 	bool DecodeTransportPacket(const uint8_t* Data, size_t Size, std::optional<uint32_t> Key,
 		FTransportPacket& OutPacket);

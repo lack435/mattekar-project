@@ -10,6 +10,7 @@
 #include "MattekarPlayerSettings.h"
 
 #include "Blueprint/WidgetTree.h"
+#include "Brushes/SlateDynamicImageBrush.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Components/Border.h"
 #include "Components/HorizontalBox.h"
@@ -176,8 +177,55 @@ UWidget* AcCharacterScreenStyle::ShadeBehind(UWidgetTree& Tree, UWidget& Content
 	return Stack;
 }
 
+/** The soft end of a scroll with more past it: a line and a little, so that no half line stands at the edge. */
+static constexpr float ScrollFadeHeight = 40.0f;
+
+/** White, from nothing at the top to whole at the bottom. Null with nothing to draw with. */
+static TSharedPtr<FSlateDynamicImageBrush> FindScrollFade()
+{
+	static TSharedPtr<FSlateDynamicImageBrush> Fade;
+	if (!Fade)
+	{
+		static constexpr int32 Steps = 32;
+		TArray<uint8> Pixels;
+		for (int32 Index = 0; Index < Steps; ++Index)
+		{
+			// Whole well before the edge, where half of a line would show.
+			const float Alpha = FMath::SmoothStep(0.0f, 0.75f, (Index + 0.5f) / Steps);
+			Pixels.Append({255, 255, 255, static_cast<uint8>(FMath::RoundToInt32(Alpha * 255.0f))});
+		}
+		Fade = FSlateDynamicImageBrush::CreateWithImageData(
+			TEXT("AcCharacterScreenScrollFade"), FVector2D(1.0, Steps), Pixels);
+	}
+	return Fade;
+}
+
+static void FadeScrollEnds(UScrollBox& Scroll)
+{
+	const TSharedPtr<FSlateDynamicImageBrush> Fade = FindScrollFade();
+	if (!Fade)
+	{
+		return;
+	}
+	FSlateBrush Brush = *Fade;
+	Brush.ImageSize = FVector2D(16.0, ScrollFadeHeight);
+	Brush.TintColor = FSlateColor(AcTextStyle::Color(AcTextStyle::EAcPaletteRole::Panel));
+	FScrollBoxStyle Style = Scroll.GetWidgetStyle();
+	Style.SetBottomShadowBrush(Brush);
+	Brush.Mirroring = ESlateBrushMirrorType::Vertical;
+	Style.SetTopShadowBrush(Brush);
+	Scroll.SetWidgetStyle(Style);
+}
+
+void AcCharacterScreenStyle::ScrollIntoView(UScrollBox& Scroll, UWidget& Widget, bool bAnimate)
+{
+	const bool bFades = Scroll.GetWidgetStyle().BottomShadowBrush.ImageSize.Y == ScrollFadeHeight;
+	Scroll.ScrollWidgetIntoView(&Widget, bAnimate, EDescendantScrollDestination::IntoView, bFades ? ScrollFadeHeight : 0.0f);
+}
+
 void AcCharacterScreenStyle::StyleScroll(UScrollBox& Scroll)
 {
+	FadeScrollEnds(Scroll);
 	const bool bHighContrast = AcUiPresentation::IsHighContrast();
 	AcUiKitStyle::ApplyScrollBar(Scroll, bHighContrast);
 	if (bHighContrast || AcUiTheme::GetStyle() != EAcUiStyle::Mattekar)

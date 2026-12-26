@@ -45,9 +45,9 @@ public:
 		Queries.Observe(Message, World.GetPlayerId(), Health);
 	}
 
-	bool TakesAction(uint32 Sequence, uint32 Type, uint32 Target)
+	bool TakesAction(uint32 Sequence, uint32 Type, uint32 Target, double Now = 0.0, double HealthInterval = 0.0)
 	{
-		const std::vector<uint8> Bytes = Queries.TakeAction(Sequence);
+		const std::vector<uint8> Bytes = Queries.TakeAction(Sequence, Now, HealthInterval);
 		uint32 Words[4]{};
 		if (Bytes.size() != sizeof(Words))
 		{
@@ -57,7 +57,10 @@ public:
 		return Words[0] == 0xF7B1 && Words[1] == Sequence && Words[2] == Type && Words[3] == Target;
 	}
 
-	bool HasNoAction() { return Queries.TakeAction(100).empty(); }
+	bool HasNoAction(double Now = 0.0, double HealthInterval = 0.0)
+	{
+		return Queries.TakeAction(100, Now, HealthInterval).empty();
+	}
 	const FAcNativeSelectionVitalState& State() const { return Queries.GetState(); }
 
 private:
@@ -105,6 +108,32 @@ bool FAcNativeSelectionHealthTest::RunTest(const FString& Parameters)
 	Fixture.Select(0);
 	TestTrue(TEXT("cleared selection stops health"), Fixture.TakesAction(14, 0x1BF, 0));
 	TestTrue(TEXT("cleared selection stays quiet"), Fixture.HasNoAction());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeSelectionHealthRepeatTest,
+	"Mattekar.NativeCore.Selection.HealthQueryRepeats",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeSelectionHealthRepeatTest::RunTest(const FString& Parameters)
+{
+	FAcSelectionQueryFixture Fixture(*this);
+	Fixture.Select(QueryFixtureCreature);
+	TestTrue(TEXT("first query"), Fixture.TakesAction(1, 0x1BF, QueryFixtureCreature, 100.0, 5.0));
+	TestTrue(TEXT("not again before the interval"), Fixture.HasNoAction(104.9, 5.0));
+	TestTrue(TEXT("a server that refreshes health is asked once"), Fixture.HasNoAction(200.0));
+	TestTrue(TEXT("again after the interval"), Fixture.TakesAction(2, 0x1BF, QueryFixtureCreature, 105.0, 5.0));
+	TestTrue(TEXT("one query per interval"), Fixture.HasNoAction(105.1, 5.0));
+	Fixture.Inbound({0xF7B0, QueryFixturePlayer, 2, 0x1C0, QueryFixtureCreature, 0x3E800000});
+	TestEqual(TEXT("the later answer is shown"), Fixture.State().HealthFraction, 0.25f);
+	Fixture.Inbound({0xF7B0, QueryFixturePlayer, 3, 0x1C0, QueryFixtureCreature, 0});
+	TestTrue(TEXT("a dead target is not asked about"), Fixture.HasNoAction(115.0, 5.0));
+	Fixture.Select(0);
+	TestTrue(TEXT("clearing the selection stops it"), Fixture.TakesAction(3, 0x1BF, 0, 120.0, 5.0));
+	TestTrue(TEXT("no query without a target"), Fixture.HasNoAction(130.0, 5.0));
+	Fixture.Select(QueryFixturePlayer);
+	TestTrue(TEXT("a player is asked about on selection"), Fixture.TakesAction(4, 0x1BF, QueryFixturePlayer, 131.0, 5.0));
+	TestTrue(TEXT("but not again when they cannot be attacked"), Fixture.HasNoAction(140.0, 5.0));
 	return true;
 }
 

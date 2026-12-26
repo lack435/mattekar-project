@@ -402,10 +402,30 @@ static uint32 AcWornTextureHash(uint32 Seed, const TMap<uint32, uint32>* Retarge
 	return HashCombine(Seed, 0x50494543u);
 }
 
+// A garment recolours through the retail GfxObjs of the parts it covers (their palette index buffers). Whether any is
+// still on its way. The recolour is optional: a part whose mesh request the cache refuses (a recorded failure, or no
+// cache) goes without. All are asked for together: one after the other held a new robe back for seconds.
+static bool AcRequestCoveredParts(TConstArrayView<uint32> PartGfx, const TBitArray<>& Covered,
+	UAcRuntimeContentCacheDomain& Content)
+{
+	AcDomainProfile::FStep Step(TEXT("covered parts"));
+	bool bAwaiting = false;
+	for (int32 Part = 0; Part < PartGfx.Num(); ++Part)
+	{
+		if (Covered[Part] && PartGfx[Part] != 0 && AcItemReplacement::FindClassicMesh(PartGfx[Part]) &&
+			!Content.FindBoundStaticMeshCompose(PartGfx[Part]))
+		{
+			bAwaiting |= Content.RequestBoundStaticMesh(PartGfx[Part]);
+		}
+	}
+	return bAwaiting;
+}
+
 EAcRestoredOutfitResult UAcRestoredOutfits::FindOrBuild(uint32 SetupId, const FAcRuntimeSkeletalCompose& Compose,
 	USkeletalMesh& RigidMesh, TConstArrayView<uint32> PartGfx, UAcRuntimeContentCacheDomain& Content,
 	USkeletalMesh*& OutMesh, bool bWornGarments, const TMap<uint32, uint32>* Retarget,
-	TConstArrayView<AcCore::FTextureMapChange> PartTextureChanges, bool bKeepGeometry)
+	TConstArrayView<AcCore::FTextureMapChange> PartTextureChanges, bool bKeepGeometry,
+	TFunctionRef<TConstArrayView<uint32>(int32 Part)> PaletteFor)
 {
 	bReadingInputs = false;
 	bReadingPieces = false;
@@ -421,7 +441,7 @@ EAcRestoredOutfitResult UAcRestoredOutfits::FindOrBuild(uint32 SetupId, const FA
 			WornGarments = NewObject<UAcWornGarments>(this);
 		}
 		AcDomainProfile::FStep Step(TEXT("garment resolve"));
-		WornGarments->Resolve(SetupId, RigidMesh, PartGfx, Garments);
+		WornGarments->Resolve(SetupId, RigidMesh, PartGfx, {bOverridesKnown ? &Remaps : nullptr, PaletteFor}, Garments);
 	}
 	TBitArray<> Covered(false, PartGfx.Num());
 	uint32 WornHash = 0;
@@ -481,19 +501,9 @@ EAcRestoredOutfitResult UAcRestoredOutfits::FindOrBuild(uint32 SetupId, const FA
 	{
 		return EAcRestoredOutfitResult::Pending;
 	}
-	// A garment recolours through the retail GfxObjs of the parts it covers (their palette index buffers). The
-	// recolour is optional: a part whose mesh request the cache refuses (a recorded failure, or no cache) goes without.
-	for (int32 Part = 0; !Garments.IsEmpty() && Part < PartGfx.Num(); ++Part)
+	if (!Garments.IsEmpty() && AcRequestCoveredParts(PartGfx, Covered, Content))
 	{
-		AcDomainProfile::FStep Step(TEXT("covered parts"));
-		if (Covered[Part] && PartGfx[Part] != 0 && AcItemReplacement::FindClassicMesh(PartGfx[Part]) &&
-			!Content.FindBoundStaticMeshCompose(PartGfx[Part]))
-		{
-			if (Content.RequestBoundStaticMesh(PartGfx[Part]))
-			{
-				return EAcRestoredOutfitResult::Pending;
-			}
-		}
+		return EAcRestoredOutfitResult::Pending;
 	}
 	// A crowd arriving at once spreads its mesh builds over frames. Only an outfit a worker has finished spends the
 	// allowance (charged below); starting one costs the game thread little.
@@ -681,8 +691,9 @@ EAcRestoredOutfitResult UAcRestoredOutfits::FindOrBuild(uint32 SetupId, const FA
 	}
 	for (int32 Part = 0; Part < PartGfx.Num(); ++Part)
 	{
-		OutfitCompose.WornParts |= Covered[Part] && Part < 64 ? uint64(1) << Part : 0;
+		OutfitCompose.GarmentParts |= Covered[Part] && Part < 64 ? uint64(1) << Part : 0;
 	}
+	OutfitCompose.WornParts |= OutfitCompose.GarmentParts;
 	for (int32 Part = 0; Part < PartGfx.Num(); ++Part)
 	{
 		const bool bSwapped = !Compose.PartGfx.IsValidIndex(Part) || Compose.PartGfx[Part] != PartGfx[Part];
@@ -699,6 +710,7 @@ EAcRestoredOutfitResult UAcRestoredOutfits::FindOrBuild(uint32 SetupId, const FA
 		SlotMaterials.Append(WornMaterials);
 	}
 	const int32 FirstGarmentSlot = SlotMaterials.Num();
+	OutfitCompose.FirstGarmentSlot = Garments.IsEmpty() ? INDEX_NONE : FirstGarmentSlot;
 	for (const FAcWornGarmentDraw& Garment : Garments)
 	{
 		SlotMaterials.Add(Garment.Material);
@@ -1158,6 +1170,7 @@ void UAcRestoredOutfits::PruneOutfits()
 
 TArray<FString> UAcRestoredOutfits::ReloadWorn()
 {
+	++Reloads;
 	WaitForOutfitJobs();
 	TArray<FString> Directories;
 	if (WornGarments)
@@ -1199,6 +1212,7 @@ int32 UAcRestoredOutfits::WriteWornWidths(uint32 SetupId)
 
 void UAcRestoredOutfits::Reset()
 {
+	++Reloads;
 	WaitForOutfitJobs();
 	if (WornGarments)
 	{

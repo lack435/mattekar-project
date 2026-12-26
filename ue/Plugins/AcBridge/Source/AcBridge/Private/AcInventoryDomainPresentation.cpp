@@ -960,6 +960,11 @@ void UAcInventoryDomain::ExamineItem(int64 Iid)
 
 void UAcInventoryDomain::SelectOtherItem(int64 Iid)
 {
+	// The main pack's object is the player, who stands in the world: opening it isn't choosing them over a pad's target.
+	if (const UAcBridgeInput* Pad = GetGamepadInUse(); Pad && Model && Iid == Model->GetPlayerIid() && Pad->HasGamepadWorldTarget())
+	{
+		return;
+	}
 	SendClientObjectCommand(AC_USE_VERB_SELECT, Iid);
 }
 

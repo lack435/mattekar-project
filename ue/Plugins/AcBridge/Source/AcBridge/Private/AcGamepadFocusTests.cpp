@@ -142,6 +142,9 @@ namespace AcGamepadFocusTests
 		bool bMainHeld = false;
 		bool bActs = false;
 		bool bNoClick = false;
+		bool bOnlyIfSeen = false;
+		int32 Steps = 0;
+		bool bNoMenu = false;
 		bool bOpen = true;
 		FBox2D Place{FVector2D::ZeroVector, View};
 
@@ -216,14 +219,17 @@ namespace AcGamepadFocusTests
 				Each.Offer.OpensOn = OpensOn;
 				Each.Offer.MainLabel = FText::FromString(TEXT("All"));
 				Each.Offer.Main = [this]() { ++Window.MainPresses; };
+				Each.Offer.Stepped = [this]() { ++Steps; };
 				Each.Offer.bMainHeld = bMainHeld;
 				Each.Offer.ItemPress = [this](const UAcUiItemSlot& Slot)
 				{
 					FAcGamepadWindow::FItemPress Press{FText::GetEmpty(), Window.Packs.Contains(&Slot)};
+					Press.bNoMenu = bNoMenu;
 					if (bActs)
 					{
 						Press.Act = [this]() { ++Window.Acts; };
 						Press.bNoClick = bNoClick;
+						Press.bOnlyIfSeen = bOnlyIfSeen;
 					}
 					return Press;
 				};
@@ -505,6 +511,39 @@ bool FAcGamepadFocusArrivesTest::RunTest(const FString&)
 	return true;
 }
 
+// Looting: a press is for the item that was under the mark when the button went down.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcGamepadFocusSeenTest, "Mattekar.Input.Gamepad.FocusTakesWhatWasSeen",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcGamepadFocusSeenTest::RunTest(const FString&)
+{
+	using namespace AcGamepadFocusTests;
+	FTestFocus Test;
+	Test.bActs = true;
+	Test.bNoClick = true;
+	Test.bOnlyIfSeen = true;
+	Test.Press(A);
+	TestEqual(TEXT("A takes the item under the mark"), Test.Window.Acts, 1);
+	Test.Focus.Press(A, false);
+	Test.Window.ShowItems({102, 103, 104, 105, 106, 0});
+	Test.Frame();
+	Test.Focus.Release(A);
+	Test.Frame();
+	TestEqual(TEXT("not the one that took its place meanwhile"), Test.Window.Acts, 1);
+	Test.Press(A);
+	TestEqual(TEXT("which the next press takes"), Test.Window.Acts, 2);
+	const int32 Steps = Test.Steps;
+	Test.Focus.Press(Right, false);
+	Test.Focus.Press(A, false);
+	Test.Frame();
+	Test.Focus.Release(A);
+	Test.Focus.Release(Right);
+	Test.Frame();
+	TestEqual(TEXT("a press after a step is for where the step went"), Test.Window.Acts, 3);
+	TestTrue(TEXT("and the window hears of the step"), Test.Steps > Steps);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcGamepadFocusKeepsTest, "Mattekar.Input.Gamepad.FocusKeepsItsPlace",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -738,6 +777,12 @@ bool FAcGamepadFocusHeldTest::RunTest(const FString&)
 	TestTrue(TEXT("held it is not picked up, nor has it a menu"), Test.Window.Acts == 4 && Test.Sent->Take().IsEmpty());
 	Test.bActs = false;
 	Test.bNoClick = false;
+	Test.Press(EKeys::Gamepad_FaceButton_Left);
+	TestFalse(TEXT("X right clicks an item"), Test.Sent->Take().IsEmpty());
+	Test.bNoMenu = true;
+	Test.Press(EKeys::Gamepad_FaceButton_Left);
+	TestTrue(TEXT("but not one with no menu, which would send the click on into the world"), Test.Sent->Take().IsEmpty());
+	Test.bNoMenu = false;
 	Focus.Press(A, false);
 	Test.Frame();
 	Test.Window.ShowItems({107, 102, 103, 104, 105, 106});

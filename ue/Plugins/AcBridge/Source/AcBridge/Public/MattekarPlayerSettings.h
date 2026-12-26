@@ -440,7 +440,7 @@ public:
 	FAcGamepadSettings GetGamepad() const
 	{
 		return {GamepadLookSensitivity, bGamepadInvertVerticalLook, GamepadStickDeadZone, GamepadVibrationStrength,
-			bGamepadLockOnInCombat};
+			bGamepadLockOnInCombat, bGamepadLightPushWalks};
 	}
 	EMattekarRendition GetWorldArtRendition() const { return WorldArtRendition; }
 	EMattekarRendition GetCharactersRendition() const { return CharactersRendition; }
@@ -545,6 +545,7 @@ public:
 		GamepadStickDeadZone = Value.StickDeadZone;
 		GamepadVibrationStrength = Value.VibrationStrength;
 		bGamepadLockOnInCombat = Value.bLockOnInCombat;
+		bGamepadLightPushWalks = Value.bLightPushWalks;
 	}
 	void SetWorldArtRendition(EMattekarRendition Value) { WorldArtRendition = Value; }
 	void SetCharactersRendition(EMattekarRendition Value) { CharactersRendition = Value; }
@@ -903,6 +904,9 @@ private:
 
 	UPROPERTY(Config)
 	bool bGamepadLockOnInCombat = false;
+
+	UPROPERTY(Config)
+	bool bGamepadLightPushWalks = false;
 
 	UPROPERTY(Config)
 	EMattekarRendition WorldArtRendition = MattekarFreshProfileRendition;

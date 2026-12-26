@@ -7,11 +7,13 @@
 #include "Components/TextBlock.h"
 #include "CoreGlobals.h"
 #include "HAL/PlatformProcess.h"
+#include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
 
-static FText ResolveBuildStamp(const FString& ExecutablePath, bool bIsEditor)
+static FText ResolveBuildStamp(const FString& ExecutablePath, bool bIsEditor,
+	const TCHAR* CommandLine = FCommandLine::Get())
 {
-	const TOptional<FAcInstallRelease> Release = AcInstallRelease::Find(ExecutablePath, bIsEditor);
+	const TOptional<FAcInstallRelease> Release = AcInstallRelease::Find(ExecutablePath, bIsEditor, CommandLine);
 	if (!Release.IsSet())
 	{
 		return NSLOCTEXT("MattekarPreWorld", "DevBuildStamp", "dev");
@@ -19,6 +21,17 @@ static FText ResolveBuildStamp(const FString& ExecutablePath, bool bIsEditor)
 	if (Release->Channel.IsEmpty())
 	{
 		return FText::AsCultureInvariant(Release->Version);
+	}
+	if (Release->InstalledChannel.IsEmpty())
+	{
+		return FText::Format(NSLOCTEXT("MattekarPreWorld", "FlavorOnlyBuildStamp", "{0} (as {1})"),
+			FText::AsCultureInvariant(Release->Version), FText::AsCultureInvariant(Release->Channel));
+	}
+	if (Release->Channel != Release->InstalledChannel)
+	{
+		return FText::Format(NSLOCTEXT("MattekarPreWorld", "FlavorBuildStamp", "{0} ({1}, as {2})"),
+			FText::AsCultureInvariant(Release->Version), FText::AsCultureInvariant(Release->InstalledChannel),
+			FText::AsCultureInvariant(Release->Channel));
 	}
 	return FText::Format(NSLOCTEXT("MattekarPreWorld", "ReleaseBuildStamp", "{0} ({1})"),
 		FText::AsCultureInvariant(Release->Version), FText::AsCultureInvariant(Release->Channel));
@@ -70,6 +83,12 @@ bool FAcPreWorldBuildStampTest::RunTest(const FString&)
 
 	TestEqual(TEXT("Installed test build"), ResolveBuildStamp(TestExecutable, false).ToString(),
 		FString(TEXT("2026.12.09.2 (test)")));
+	TestEqual(TEXT("Test build played as beta"),
+		ResolveBuildStamp(TestExecutable, false, TEXT("-MattekarFlavor=beta")).ToString(),
+		FString(TEXT("2026.12.09.2 (test, as beta)")));
+	TestEqual(TEXT("Test build played as test"),
+		ResolveBuildStamp(TestExecutable, false, TEXT("-MattekarFlavor=test")).ToString(),
+		FString(TEXT("2026.12.09.2 (test)")));
 	TestEqual(TEXT("Same payload promoted to beta"), ResolveBuildStamp(BetaExecutable, false).ToString(),
 		FString(TEXT("2026.12.09.2 (beta)")));
 	TestEqual(TEXT("Editor uses dev even in a release directory"), ResolveBuildStamp(BetaExecutable, true).ToString(),
@@ -80,6 +99,9 @@ bool FAcPreWorldBuildStampTest::RunTest(const FString&)
 		FFileHelper::SaveStringToFile(TEXT("{\"version\":\"2026.12.10.1\",\"channel\":\"test\"}"), *TestCurrent));
 	TestEqual(TEXT("The stamp keeps the running version when the install advances"),
 		ResolveBuildStamp(TestExecutable, false).ToString(), FString(TEXT("2026.12.09.2")));
+	TestEqual(TEXT("A flavor still shows then"),
+		ResolveBuildStamp(TestExecutable, false, TEXT("-MattekarFlavor=beta")).ToString(),
+		FString(TEXT("2026.12.09.2 (as beta)")));
 	TestTrue(TEXT("Remove the install state"), IFileManager::Get().Delete(*BetaCurrent));
 	TestEqual(TEXT("Without install state the version still shows"),
 		ResolveBuildStamp(BetaExecutable, false).ToString(), FString(TEXT("2026.12.09.2")));

@@ -1,4 +1,5 @@
 #include "AcInventoryWidget.h"
+#include "AcBridgeInput.h"
 #include "AcInventoryDomain.h"
 #include "AcInscriptionDomain.h"
 #include "AcInventoryWidgetParts.h"
@@ -79,6 +80,15 @@ void UAcInventoryWidget::ExecuteItemAction(int64 Iid, EAcInventoryItemAction Act
 	case EAcInventoryItemAction::Split: HandleSplitClicked(); break;
 	case EAcInventoryItemAction::Merge: HandleMergeClicked(); break;
 	case EAcInventoryItemAction::Give:
+		if (UAcBridgeInput* Pad = Domain ? Domain->GetGamepadInUse() : nullptr; Pad && Domain->GetGamepadGiveTarget() == 0)
+		{
+			if (UAcTargetedUseDomain* TargetedUse = Domain->GetTargetedUse();
+				TargetedUse && TargetedUse->Begin(Iid, EAcTargetMode::Give))
+			{
+				Pad->ChooseGiveTargetWithGamepad(static_cast<uint32>(Iid));
+			}
+			break;
+		}
 		BeginTransfer(EAcInventoryTransferAction::Give, true);
 		break;
 	case EAcInventoryItemAction::Drop:
@@ -93,6 +103,16 @@ void UAcInventoryWidget::ExecuteItemAction(int64 Iid, EAcInventoryItemAction Act
 	default: break;
 	}
 	// A request it sent fades its item until it lands.
+	RefreshSelectionPresentation();
+}
+
+void UAcInventoryWidget::GiveItemTo(int64 Iid, int64 TargetIid)
+{
+	SelectItem(Iid);
+	if (IsItemActionEnabled(Iid, EAcInventoryItemAction::Give))
+	{
+		BeginTransfer(EAcInventoryTransferAction::Give, true, TargetIid);
+	}
 	RefreshSelectionPresentation();
 }
 

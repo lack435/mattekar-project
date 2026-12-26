@@ -96,8 +96,11 @@ public:
 
 	/** True while a kit dropdown's list is open (the kit tooltip shows nothing then, #2467). */
 	static bool IsAnyListOpen();
-	/** Marks the option Rows on in the open list, for a gamepad; nothing is chosen until Enter. False when none is open. */
-	static bool MoveInOpenList(int32 Rows);
+	/**
+	 * Marks the option Rows on in the open list, for a gamepad; nothing is chosen until Enter. False when none is open.
+	 * bRound: past one end is the other.
+	 */
+	static bool MoveInOpenList(int32 Rows, bool bRound = false);
 
 	/** True when the open list's scroll bar carries an active skin painter (tests). */
 	bool IsListScrollBarFitted() const;

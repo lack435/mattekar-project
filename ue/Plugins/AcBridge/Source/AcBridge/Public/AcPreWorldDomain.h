@@ -24,6 +24,10 @@ class UAcPreWorldScreen;
 class UAcRetailRosterScreen;
 class UAcRetailCreationScreen;
 class FAcPreWorldNativeCreation;
+namespace AcCore
+{
+	struct FStartingArms;
+}
 struct FKeyEvent;
 
 struct FAcPreWorldPendingOperation
@@ -340,6 +344,13 @@ private:
 	void RememberCreatedLook(const FAcNativeSessionUpdate& Update);
 	/** The creator has closed: the scene's camera steps back for the character list. */
 	void LeaveCreationScene();
+	/** The arms the draft's figure holds where its page is about them, by the gear a new character gets. */
+	AcCore::FStartingArms FindCreationArms() const;
+	/** Puts Arms in Look's hands. True when the left holds the weapon. */
+	bool ArmCreationFigure(const AcCore::FStartingArms& Arms, struct FAcComposedLook& Look) const;
+	/** The server is listed as one whose starting gear is known: ACE. Else nothing is said of it. */
+	bool KnowsStartingGear() const;
+	TArray<struct FAcCharacterCreateGearItem> ListCreationGear() const;
 	/** Turns the scene's figure back to face the camera. */
 	void FaceCreationCamera();
 	/** The scene the creator's figure stands in; null while there is none. */

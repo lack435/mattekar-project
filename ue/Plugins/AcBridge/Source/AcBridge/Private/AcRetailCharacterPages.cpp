@@ -9,6 +9,7 @@
 #include "AcRetailDialogSurface.h"
 #include "AcRetailUiDomain.h"
 #include "AcRetailWindowSurface.h"
+#include "AcServerFeatures.h"
 #include "AcTitleModel.h"
 #include "AcUiInventoryModel.h"
 #include "AcUiWindowManager.h"
@@ -89,9 +90,18 @@ int32 UAcRetailCharacterPages::GetTab() const
 	return static_cast<int32>(bInformationOpen ? EAcCharacterSheetTab::Summary : StatsTab);
 }
 
+bool UAcRetailCharacterPages::IsTitlesOffered() const
+{
+	return AcServerFeatures::IsSupported(Owner->Subsystem, AcCore::EServerFeature::Titles);
+}
+
 bool UAcRetailCharacterPages::Open(EAcCharacterSheetTab Tab)
 {
 	const bool bInformation = Tab == EAcCharacterSheetTab::Summary;
+	if (Tab == EAcCharacterSheetTab::Titles && !IsTitlesOffered())
+	{
+		Tab = EAcCharacterSheetTab::Attributes;
+	}
 	if (!bInformation && Tab != EAcCharacterSheetTab::Attributes && Tab != EAcCharacterSheetTab::Skills &&
 		Tab != EAcCharacterSheetTab::Titles)
 	{
@@ -291,11 +301,19 @@ void UAcRetailCharacterPages::HostPage(bool bInformation)
 	}
 	if (bStatsOpen)
 	{
+		if (StatsTab == EAcCharacterSheetTab::Titles && !IsTitlesOffered())
+		{
+			StatsTab = EAcCharacterSheetTab::Attributes;
+		}
 		const TSharedPtr<IAcOriginalViewRetailWindow> Window = GetStatsWindow();
 		if (!Window)
 		{
 			ClosePage(false);
 			return;
+		}
+		for (const FTab& Tab : Tabs)
+		{
+			Window->SetVisible(Tab.Button, Tab.Tab != EAcCharacterSheetTab::Titles || IsTitlesOffered());
 		}
 		if (StatsTab == EAcCharacterSheetTab::Titles)
 		{
@@ -453,7 +471,8 @@ void UAcRetailCharacterPages::UpdateInformation(IAcOriginalViewRetailWindow& Win
 	{
 		const UAcUiInventoryModel* Inventory = Owner->Subsystem->GetInventoryModel();
 		Lines = AcRetailCharacter::BuildInformation(*Qualities, *Appearance,
-			Inventory ? Inventory->GetCurrentBurden() : 0, Inventory ? Inventory->GetMaximumBurden() : 0);
+			Inventory ? Inventory->GetCurrentBurden() : 0, Inventory ? Inventory->GetMaximumBurden() : 0,
+			AcServerFeatures::GetRules(Owner->Subsystem));
 	}
 	if (Lines != InformationLines)
 	{

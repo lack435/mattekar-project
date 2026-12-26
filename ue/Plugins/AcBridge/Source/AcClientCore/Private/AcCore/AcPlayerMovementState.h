@@ -130,6 +130,7 @@ namespace AcCore
 		EPlayerMovementInputResult ReleaseJump(double Now);
 		// Why a jump cannot leave the ground now, in the order retail tests it.
 		EPlayerMovementInputResult FindJumpRefusal() const;
+		bool IsJumpHeldByMotion() const;
 		bool LaunchJump(const FMotionMovement& Ground, float Extent, double Now, std::optional<float> Heading = {});
 		void PublishMotion(double Now);
 
@@ -217,6 +218,8 @@ namespace AcCore
 		const bool bDeferTeleportCompletion = false;
 		bool bStandingJump = false;
 		bool bServerControlled = true;
+		// Control passed between the player and the server since the last motion selection.
+		bool bControlChanged = false;
 		// #7283 A/B (ac.Crowd.Melee.ArrivalSlide): the share of its motion's ground offset the player keeps for
 		// ArrivalSettleSeconds after a server MoveTo stops its forward motion. 1 is retail's, where the stop's link
 		// carries the player on past the arrival point and back.

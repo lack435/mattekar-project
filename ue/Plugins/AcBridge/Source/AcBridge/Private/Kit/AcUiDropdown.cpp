@@ -200,8 +200,8 @@ namespace
 		/** #3782: Step chooses the option that many places on, for a gamepad's left and right on the shut box. */
 		void SetPadStep(TFunction<void(int32)> InStep) { PadStep = MoveTemp(InStep); }
 
-		/** Marks the option that many rows on in the open list, choosing nothing yet. */
-		bool MoveInList(int32 Rows)
+		/** Marks the option that many rows on in the open list, choosing nothing yet; bRound: past one end is the other. */
+		bool MoveInList(int32 Rows, bool bRound)
 		{
 			SComboListType* List = GetList();
 			if (!List)
@@ -215,7 +215,9 @@ namespace
 			}
 			const TArray<TSharedPtr<FString>> Marked = List->GetSelectedItems();
 			const int32 From = Marked.IsEmpty() ? INDEX_NONE : Items.Find(Marked[0]);
-			const TSharedPtr<FString> To = Items[FMath::Clamp(From + Rows, 0, Items.Num() - 1)];
+			const int32 Next = From + Rows;
+			const int32 Last = Items.Num() - 1;
+			const TSharedPtr<FString> To = Items[bRound && Next > Last ? 0 : bRound && Next < 0 ? Last : FMath::Clamp(Next, 0, Last)];
 			List->SetSelection(To, ESelectInfo::OnNavigation);
 			List->RequestScrollIntoView(To, 0);
 			return true;
@@ -354,13 +356,13 @@ bool UAcUiDropdown::IsAnyListOpen()
 	return false;
 }
 
-bool UAcUiDropdown::MoveInOpenList(int32 Rows)
+bool UAcUiDropdown::MoveInOpenList(int32 Rows, bool bRound)
 {
 	for (const TWeakObjectPtr<UAcUiDropdown>& Dropdown : GAcUiBuiltDropdowns)
 	{
 		if (Dropdown.IsValid() && Dropdown->MyComboBox && Dropdown->IsOpen())
 		{
-			return StaticCastSharedPtr<SAcUiComboBox>(Dropdown->MyComboBox)->MoveInList(Rows);
+			return StaticCastSharedPtr<SAcUiComboBox>(Dropdown->MyComboBox)->MoveInList(Rows, bRound);
 		}
 	}
 	return false;

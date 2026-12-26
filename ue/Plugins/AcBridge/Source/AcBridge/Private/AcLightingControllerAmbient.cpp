@@ -262,7 +262,8 @@ void UAcLightingController::UpdateWorldAmbientSkyLight(const FLinearColor& AmbCo
 	}
 	UpdateDungeonAmbient(AmbColor, bIndoors, WorldAmbientScale, WeatherOverlay.SkylightMultiplier);
 	// Compose the cool bounce over the client baseline. Default and dungeons pass the identity overlay.
-	const FLinearColor SeasonTint = FMath::Lerp(SeasonOverlay.AmbientTint, SeasonOverlay.AmbientTintNight, NightBlend);
+	const FLinearColor SeasonTint = FMath::Lerp(SeasonOverlay.AmbientTint, SeasonOverlay.AmbientTintNight, NightBlend) *
+		(bIndoors ? FLinearColor::White : WeatherOverlay.SkylightTint);
 	const float SeasonScale = FMath::Lerp(SeasonOverlay.AmbientScale, SeasonOverlay.AmbientScaleNight, NightBlend);
 	if (!WorldAmbientBaseline || !AmbColor.Equals(WorldAmbientBaseline->Color) ||
 		!FMath::IsNearlyEqual(WorldAmbientScale, WorldAmbientBaseline->Scale) ||

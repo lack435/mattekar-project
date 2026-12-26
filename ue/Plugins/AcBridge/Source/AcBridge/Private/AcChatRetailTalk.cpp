@@ -8,6 +8,7 @@
 #include "AcOriginalViewUiAppearance.h"
 #include "AcRetailUiDomain.h"
 #include "AcRetailWindowSurface.h"
+#include "AcServerFeatures.h"
 #include "AcSocialModel.h"
 #include "AcUiModel.h"
 #include "Kit/AcUiButton.h"
@@ -98,6 +99,21 @@ static constexpr uint32 GAcRetailTalkDisabled = 0x0Du;
 static constexpr uint32 GAcRetailTalkChecked = 0x10000001u;
 static constexpr int32 GAcRetailTalkListHeight = ((GAcTalkFocusRowCount + 1) / 2) * 17 + 2;
 
+/** Whether the menu has the entry at all: not one of a feature the server does not support. */
+static bool IsTalkFocusOffered(const UWorld* World, ETalkFocus Focus)
+{
+	const AcCore::EServerFeature Feature = Focus == ETalkFocus::Squelch ? AcCore::EServerFeature::Squelch
+		: Focus == ETalkFocus::Society || Focus == ETalkFocus::Olthoi ? AcCore::EServerFeature::SocietyChat
+		: AcCore::EServerFeature::None;
+	return !World || AcServerFeatures::IsSupportedIn(*World, Feature);
+}
+
+static int32 FindAllTalkFocus()
+{
+	return MakeArrayView(GAcTalkFocusRows).IndexOfByPredicate(
+		[](const FTalkFocusRow& Row) { return Row.Focus == ETalkFocus::All; });
+}
+
 static UAcSocialModel* FindAcRetailChatSocialModel(const UWorld* World)
 {
 	const UAcBridgeSubsystem* Bridge = World ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
@@ -152,6 +168,10 @@ bool UAcChatWidget::IsTalkFocusEnabled(int32 Index, const UAcSocialModel* Social
 		return false;
 	}
 	const ETalkFocus Focus = GAcTalkFocusRows[Index].Focus;
+	if (!IsTalkFocusOffered(GetWorld(), Focus))
+	{
+		return false;
+	}
 	const EAcNativeChatRoom Room = FindRetailTalkRoom(Focus);
 	const UWorld* World = GetWorld();
 	if (const UAcBridgeSubsystem* Bridge = World ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr)
@@ -264,12 +284,18 @@ void UAcChatWidget::HandleTalkSelectionChanged(const FAcUiSelection&)
 	}
 }
 
+int32 UAcChatWidget::GetTalkFocusChoice() const
+{
+	return TalkFocusChoice == INDEX_NONE || IsTalkFocusOffered(GetWorld(), GAcTalkFocusRows[TalkFocusChoice].Focus)
+		? TalkFocusChoice : FindAllTalkFocus();
+}
+
 void UAcChatWidget::RefreshTalkFocusButton()
 {
 	FText Caption = LOCTEXT("FocusAll", "All");
-	if (TalkFocusChoice != INDEX_NONE)
+	if (const int32 Choice = GetTalkFocusChoice(); Choice != INDEX_NONE)
 	{
-		const FTalkFocusRow& Row = GAcTalkFocusRows[TalkFocusChoice];
+		const FTalkFocusRow& Row = GAcTalkFocusRows[Choice];
 		Caption = Row.Caption;
 		if (Row.Focus == ETalkFocus::Selected)
 		{
@@ -293,6 +319,8 @@ void UAcChatWidget::RefreshTalkFocusMenu()
 		UAcUiButton* Button = TalkFocusRows[Index];
 		const FTalkFocusRow& Row = GAcTalkFocusRows[Index];
 		const bool bEnabled = IsTalkFocusEnabled(Index, Social);
+		Button->SetVisibility(IsTalkFocusOffered(GetWorld(), Row.Focus) ? ESlateVisibility::Visible
+			: ESlateVisibility::Collapsed);
 		Button->SetIsEnabled(bEnabled);
 		Button->SetTooltip(bEnabled ? FText::GetEmpty() : Row.DisabledReason, true);
 	}
@@ -334,17 +362,23 @@ void UAcChatWidget::ToggleRetailTalkFocus()
 		{
 			if (UAcChatWidget* Chat = WeakChat.Get(); Chat && ListId == GAcRetailTalkList)
 			{
-				Chat->ChooseRetailTalkFocus(Index);
+				Chat->ChooseRetailTalkFocus(Chat->RetailTalkEntries.IsValidIndex(Index) ? Chat->RetailTalkEntries[Index] : INDEX_NONE);
 			}
 		};
 	}
 
 	TArray<FAcRetailListRow> Entries;
 	Entries.Reserve(GAcTalkFocusRowCount);
+	RetailTalkEntries.Reset();
 	const UAcSocialModel* Social = FindAcRetailChatSocialModel(GetWorld());
 	for (int32 Index = 0; Index < GAcTalkFocusRowCount; ++Index)
 	{
 		const FTalkFocusRow& Row = GAcTalkFocusRows[Index];
+		if (!IsTalkFocusOffered(GetWorld(), Row.Focus))
+		{
+			continue;
+		}
+		RetailTalkEntries.Add(Index);
 		FString Label = RetailTalkPopup->ResolveTableText(GAcRetailTalkTable, Row.RetailText);
 		if (Row.Focus == ETalkFocus::Squelch)
 		{
@@ -360,7 +394,7 @@ void UAcChatWidget::ToggleRetailTalkFocus()
 		{
 			Entry.State = GAcRetailTalkDisabled;
 		}
-		else if (Index == TalkFocusChoice)
+		else if (Index == GetTalkFocusChoice())
 		{
 			Entry.State = GAcRetailTalkChecked;
 		}
@@ -442,9 +476,8 @@ bool UAcChatWidget::ChooseTalkFocus(int32 Index, UAcSocialModel* Social)
 void UAcChatWidget::StepTalkFocus()
 {
 	UAcSocialModel* const Social = FindAcRetailChatSocialModel(GetWorld());
-	static const int32 AllIndex = MakeArrayView(GAcTalkFocusRows).IndexOfByPredicate(
-		[](const FTalkFocusRow& Row) { return Row.Focus == ETalkFocus::All; });
-	const int32 From = TalkFocusChoice == INDEX_NONE ? AllIndex : TalkFocusChoice;
+	const int32 Choice = GetTalkFocusChoice();
+	const int32 From = Choice == INDEX_NONE ? FindAllTalkFocus() : Choice;
 	for (int32 Step = 1; Step <= GAcTalkFocusRowCount; ++Step)
 	{
 		const int32 Index = (From + Step) % GAcTalkFocusRowCount;
@@ -457,16 +490,18 @@ void UAcChatWidget::StepTalkFocus()
 
 void UAcChatWidget::RefreshRetailTalkFocus()
 {
-	if (RetailWindow && TalkFocusChoice != INDEX_NONE)
+	const int32 Choice = GetTalkFocusChoice();
+	if (RetailWindow && Choice != INDEX_NONE)
 	{
-		RetailWindow->SetTableText(GAcRetailTalkLabel, GAcRetailTalkTable, GAcTalkFocusRows[TalkFocusChoice].RetailCaption);
+		RetailWindow->SetTableText(GAcRetailTalkLabel, GAcRetailTalkTable, GAcTalkFocusRows[Choice].RetailCaption);
 	}
 }
 
 FString UAcChatWidget::MakeTalkCommand(const FString& Text, uint32& OutRecipientId) const
 {
 	OutRecipientId = 0;
-	if (TalkFocusChoice == INDEX_NONE)
+	const int32 Choice = GetTalkFocusChoice();
+	if (Choice == INDEX_NONE)
 	{
 		return Text;
 	}
@@ -476,7 +511,7 @@ FString UAcChatWidget::MakeTalkCommand(const FString& Text, uint32& OutRecipient
 	{
 		return Text;
 	}
-	const FTalkFocusRow& Row = GAcTalkFocusRows[TalkFocusChoice];
+	const FTalkFocusRow& Row = GAcTalkFocusRows[Choice];
 	if (Row.Focus == ETalkFocus::Selected)
 	{
 		const FAcUiSelection* Selection = FindTalkSelection(BoundModel, FindAcRetailChatSocialModel(GetWorld()));

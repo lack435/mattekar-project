@@ -62,6 +62,9 @@ namespace AcCore
 		std::optional<FTransitionContact> Contact;
 		bool bWalkable = false;
 		bool bInEnclosedCell = false;
+		// Falling or jumping: nothing touched. As in retail, contact with a slope too steep to stand on is contact,
+		// so a player stuck on one is not in mid-air. Never while dead or in a portal.
+		bool bInMidAir = false;
 		// #5728: the player's parts as CPartArray keeps them that the world frame carries.
 		FRetainedParts Parts;
 		// #5803: how many times the server has taken the player's movement (a movement that is not autonomous, as

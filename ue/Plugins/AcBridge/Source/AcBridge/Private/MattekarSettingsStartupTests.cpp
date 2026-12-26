@@ -156,6 +156,7 @@ bool FMattekarSettingsUntouchedProfileTest::RunTest(const FString&)
 			Trimmed.StartsWith(TEXT("GamepadStickDeadZone=")) ||
 			Trimmed.StartsWith(TEXT("GamepadVibrationStrength=")) ||
 			Trimmed.StartsWith(TEXT("bGamepadLockOnInCombat=")) ||
+			Trimmed.StartsWith(TEXT("bGamepadLightPushWalks=")) ||
 			// ADR 0060: a missing switch reads ticked, while one of the old three-way values migrates and saves.
 			Trimmed.StartsWith(TEXT("Modern."));
 	});

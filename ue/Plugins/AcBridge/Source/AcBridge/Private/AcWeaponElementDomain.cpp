@@ -67,32 +67,6 @@ static constexpr double AcBladeSettleDegrees = 0.25;
 // User.Wind is sent again once it has changed by this much (cm/s); the gust field moves it a little every frame.
 static constexpr double AcWindResendCmPerSecond = 2.0;
 
-// Asleep under its effect type's scalability (#4568): inactive, yet still with the scalability manager, which wakes it
-// when it passes again. A component deactivated by the domain itself leaves the manager.
-static bool AcIsAsleep(const UNiagaraComponent& Component)
-{
-	return !Component.IsActive() && Component.IsRegisteredWithScalabilityManager();
-}
-
-// Starts an effect again on a fresh system instance. Niagara restarts a stopped system on its live instance
-// (EResetMode::ResetSystem), which keeps counting Particles.UniqueID from where it stopped. The layers that live as long
-// as the effect take their place on the weapon from that ID (singularity's six sheen halos at (ID + 0.5) / 6 along the
-// blade, quiddity's and others' slots), so after a restart they stood past the tip in a line (#7369). Toggling Effects
-// rebuilt the component, which is why that cleared it.
-static void AcRestart(UNiagaraComponent& Component)
-{
-	Component.ReinitializeSystem();
-}
-
-// True when Component, asleep at the end of the last tick, has since been woken by the scalability manager; records
-// whether it is asleep now.
-static bool AcTakeWake(bool& bOutWasAsleep, const UNiagaraComponent* Component)
-{
-	const bool bWoke = bOutWasAsleep && Component && Component->IsActive();
-	bOutWasAsleep = Component && AcIsAsleep(*Component);
-	return bWoke;
-}
-
 // True, recording Value, when it differs from what Sent last held: the caller sends it.
 template <typename ValueType>
 static bool AcTakeIfChanged(TOptional<ValueType>& Sent, const ValueType& Value)
@@ -485,6 +459,7 @@ void UAcWeaponElementDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		StartAsyncElementAssetPrewarm();
 	}
 	Profile = FTickProfile();
+	WarmUpSeconds = 0.0;
 	Profile.bEnabled = AcDomainProfile::IsEnabled();
 	const double TickStartSeconds = Profile.bEnabled ? FPlatformTime::Seconds() : 0.0;
 	ON_SCOPE_EXIT
@@ -913,21 +888,15 @@ void UAcWeaponElementDomain::Present(uint64 Key, AActor& Actor, uint32 ObjectId,
 	// again) is left asleep while the weapon's emitters run: a reset activation would unregister it and undo the cull
 	// every frame. Once they stop it is deactivated for good, or the manager would wake an effect the weapon no longer
 	// has (#4568).
-	// The scalability manager wakes a sleeping effect on its live instance too: start it afresh, with its sibling if that is
-	// running so the two stay in step. A sibling still asleep is left to its cull (a restart would undo it) and restarts when
-	// its own wake is seen; a stopped one is the activation below's.
-	const bool bComponentWoke = AcTakeWake(Presentation.bComponentAsleep, Presentation.Component.Get());
-	const bool bWorldComponentWoke = AcTakeWake(Presentation.bWorldComponentAsleep, Presentation.WorldComponent.Get());
-	if (bComponentWoke || bWorldComponentWoke)
+	if (bShown && Presentation.ShownSinceSeconds < 0.0)
 	{
-		Presentation.ForEachComponent([](UNiagaraComponent& Each)
-		{
-			if (Each.IsActive())
-			{
-				AcRestart(Each);
-			}
-		});
+		Presentation.ShownSinceSeconds = Now;
 	}
+	else if (!bShown)
+	{
+		Presentation.ShownSinceSeconds = -1.0;
+	}
+	Wake(Presentation, Actor, Now);
 	const bool bFadedOut = Presentation.Intensity <= 0.0f;
 	Presentation.ForEachComponent([bRunning, bFadedOut](UNiagaraComponent& Each)
 	{

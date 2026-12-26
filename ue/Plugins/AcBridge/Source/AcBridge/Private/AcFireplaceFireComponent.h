@@ -141,6 +141,7 @@ private:
 	friend class FAcFireplaceFireTest;
 	friend class FAcLooseFireTest;
 	friend class FAcLooseFireVariantTest;
+	friend class FAcFarFirePacingTest;
 	friend class FAcCookingStoveFireTest;
 	friend class FAcFixtureFireTest;
 	friend class FAcHearthHeldFireTest;
@@ -160,6 +161,11 @@ private:
 	bool IsRetailFlameDrawn() const;
 	/** Retail's flame gives way to the kit's while it shows, and comes back after. */
 	void SetRetailFlameReplaced(bool bReplaced);
+	/** Whether this fire stands so far past where its flame draws that nobody sees its presentation yet. */
+	bool IsFarOutOfView() const;
+	/** Whether this fire leaves LoadPresentation for a later tick: it is far out of view and another one that is has
+	 *  already loaded in this frame. A fire in or near view never waits. */
+	bool WaitsItsTurn() const;
 	/** Find the fireplace, kit or oven this fire burns in and stand the kit's fire on its bed. */
 	bool LoadPresentation();
 	/** Whether the fire stands in a brazier kit (a stone brazier's bowl, a coal brazier's, #4898), which burns its own

@@ -73,7 +73,14 @@ public:
 		FBox2D Windows{ForceInit};
 		/** What the buttons do, along the screen's foot: a tooltip that has the room keeps off it. */
 		FBox2D Hints{ForceInit};
+		/** What the pad is on, in absolute pixels: with no room beside the windows, the tooltip stands clear of its mark,
+		 *  which is drawn over everything. */
+		FBox2D Mark{ForceInit};
 	};
+	/** Where a tooltip stands by the pointer, all in the screen's own units: over it when it fits, else under it, and clear
+	 *  of what the pad marks (an invalid box: none). */
+	static FVector2D FindPlaceByPointer(const FVector2D& Pointer, const FVector2D& TooltipSize, const FVector2D& ScreenSize,
+		const FBox2D& Mark);
 	static void SetGamepadView(const FGamepadView& View);
 	/**
 	 * #2238: the room a rich tooltip's body has on Source's screen, in layout units: the viewport (as

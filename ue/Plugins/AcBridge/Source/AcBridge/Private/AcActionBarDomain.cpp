@@ -530,8 +530,7 @@ void UAcActionBarDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 			RefreshActionBarIcons();
 		}
 	}
-	const UAcUiModel* Model = Subsystem ? Subsystem->GetUiModel() : nullptr;
-	const FAcUiActionBarState* State = Model ? &Model->GetActionBar() : nullptr;
+	const FAcUiActionBarState* State = GetActionBarState();
 	const bool bShowSpell = State != nullptr && State->bValid && State->bSpellsValid &&
 		State->Presentation == EAcUiActionBarPresentation::Spell;
 	const bool bShowCombat = State != nullptr && State->bValid && State->bCombatValid &&
@@ -547,7 +546,8 @@ void UAcActionBarDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		// #2590: the split windows follow the character's mode and arrangement, and show only in magic stance.
 		SpellBarWindows->TickWindows(bShowSpell);
 	}
-	if (bShowSpell)
+	// Shown for a gamepad to put spells on (#9506), it casts nothing.
+	if (bShowSpell && State != PlacingBar.Get())
 	{
 		HandleShortcutKeys();
 	}

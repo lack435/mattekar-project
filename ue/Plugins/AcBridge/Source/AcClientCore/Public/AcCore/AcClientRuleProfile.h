@@ -9,6 +9,7 @@
 
 namespace AcCore
 {
+	struct FCharacterCreationRules;
 	struct FPlayerDescriptionQualities;
 
 	inline constexpr std::string_view RetailLogonVersion = "1802";
@@ -30,6 +31,45 @@ namespace AcCore
 		AC_CORE_API bool IsVisible(const FPlayerDescriptionQualities& Qualities) const;
 	};
 
+	/** What a server may not have at all. The client then offers no control, window or command for it. */
+	enum class EServerFeature : uint32_t
+	{
+		None = 0,
+		Trade = 1u << 0,
+		Friends = 1u << 1,
+		Squelch = 1u << 2,
+		Titles = 1u << 3,
+		Afk = 1u << 4,
+		/** The legacy channels: joining, leaving, listing and talking on them. Not the chat rooms. */
+		Channels = 1u << 5,
+		CorpsePermits = 1u << 6,
+		/** Officers, name, lock, bans, chat gags, booting by name and setting the message of the day. */
+		AllegianceManagement = 1u << 7,
+		BookWriting = 1u << 8,
+		Chess = 1u << 9,
+		/** PK Lite and the arenas. */
+		PlayerKillerArenas = 1u << 10,
+		HouseBooting = 1u << 11,
+		HouseListings = 1u << 12,
+		/** Asking for a character's age and birth. */
+		CharacterTimes = 1u << 13,
+		Contracts = 1u << 14,
+		VoidMagic = 1u << 15,
+		LevelEightSpells = 1u << 16,
+		/** The skills that replaced the old weapon skills (Heavy Weapons), and those added with them (Dirty Fighting). */
+		LaterSkills = 1u << 17,
+		/** Augmentations, luminance, weapon and summoning masteries, and enlightenment. */
+		LaterAdvancement = 1u << 18,
+		/** Cloaks and trinkets. */
+		LaterEquipment = 1u << 19,
+		/** The societies with their chat, and the Olthoi chat. */
+		SocietyChat = 1u << 20,
+		/** Telling a player when their allegiance logs in or out. */
+		AllegianceLogins = 1u << 21,
+		VolatileRares = 1u << 22,
+		All = (1u << 23) - 1,
+	};
+
 	// Client-side rules only. The server still accepts or rejects game actions.
 	struct FClientRuleProfile
 	{
@@ -42,6 +82,24 @@ namespace AcCore
 		std::string_view RenamedStartingArea;
 		std::string_view StartingAreaLabel;
 		bool bLandscapeDetailFollowsBuildingDetail = false;
+		/** The server creates only the first three heritages, whatever expansion flag it sends. */
+		bool bOriginalHeritagesOnly = false;
+		/**
+		 * Seconds between health queries for the selected target. 0 asks once: the server then sends the health again by
+		 * itself while the target stays selected.
+		 */
+		double HealthQueryInterval = 0.0;
+		/** Seconds the server gets to answer a login request before it is sent again. */
+		double LogonRetryInterval = 2.0;
+		/** EServerFeature bits. */
+		uint32_t MissingFeatures = 0;
+
+		constexpr bool Supports(EServerFeature Feature) const
+		{
+			return (MissingFeatures & static_cast<uint32_t>(Feature)) == 0;
+		}
+
+		AC_CORE_API FCharacterCreationRules GetCreationRules(bool bHasExpansion) const;
 
 		int32_t GetRandomHeritageCount(bool bHasExpansion) const
 		{
@@ -55,6 +113,22 @@ namespace AcCore
 	};
 
 	inline constexpr FClientRuleProfile RetailClientRules{};
+	/**
+	 * Classic GDL (Classic Dereth 1.17), the February 2005 rules. No address or DAT names such a server: its answer to
+	 * a status check does (IsOldGdlStatusReply), which the later GDLE never sends. What the DATs set in Rules stays.
+	 */
+	constexpr FClientRuleProfile MakeClassicGdlRules(FClientRuleProfile Rules)
+	{
+		Rules.bOriginalHeritagesOnly = true;
+		// It sends a target's health only as the answer to a query. Later servers refresh it about this often.
+		Rules.HealthQueryInterval = 5.0;
+		// It takes a repeated request for a second login of the account, and boots the first.
+		Rules.LogonRetryInterval = 15.0;
+		// It reads none of these features' actions, and sends nothing for them.
+		Rules.MissingFeatures = static_cast<uint32_t>(EServerFeature::All);
+		return Rules;
+	}
+	inline constexpr FClientRuleProfile ClassicGdlClientRules = MakeClassicGdlRules(RetailClientRules);
 	/**
 	 * Whether a portal DAT is a Dark Destiny release, told by scenery only Dark Destiny ships. The iteration says
 	 * nothing: any custom server may number its DATs above retail's 2072 (#9037). With bWithOverlay the active

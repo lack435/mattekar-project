@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Containers/UnrealString.h"
+#include "Misc/CommandLine.h"
 #include "Misc/Optional.h"
 
 /**
@@ -13,12 +14,21 @@ struct FAcInstallRelease
 {
 	/** The running payload's version (its versions/ directory). */
 	FString Version;
-	/** test, beta or stable; empty when the install's state does not name one for this version. */
+	/**
+	 * The channel whose defaults this run takes: test, beta or stable. It is the install's own unless the host passed on
+	 * a -flavor switch (bridge/tools/flavor.h); empty when neither names one.
+	 */
 	FString Channel;
+	/** The install's own channel; empty when the install's state does not name one for this version. */
+	FString InstalledChannel;
 };
 
 namespace AcInstallRelease
 {
 	/** The release ExecutablePath belongs to; unset for the editor and for a build not run from an install. */
-	MATTEKARSETTINGSBOOTSTRAP_API TOptional<FAcInstallRelease> Find(const FString& ExecutablePath, bool bIsEditor);
+	MATTEKARSETTINGSBOOTSTRAP_API TOptional<FAcInstallRelease> Find(const FString& ExecutablePath, bool bIsEditor,
+		const TCHAR* CommandLine = FCommandLine::Get());
+
+	/** The channel CommandLine asks to play as (-MattekarFlavor=); empty without one, or when it names no channel. */
+	MATTEKARSETTINGSBOOTSTRAP_API FString ReadFlavor(const TCHAR* CommandLine);
 }

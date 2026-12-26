@@ -55,7 +55,10 @@ FAcGamepadWindow::FItemPress UAcInventoryWidget::DescribeItemPress(const UAcUiIt
 	}
 	if (PackSlots.Contains(&Place))
 	{
-		return {Place.GetPayload().Aux != 0 ? LOCTEXT("GamepadOpenPack", "Open") : LOCTEXT("GamepadSelect", "Select"), true};
+		FAcGamepadWindow::FItemPress Press{Place.GetPayload().Aux != 0 ? LOCTEXT("GamepadOpenPack", "Open")
+			: LOCTEXT("GamepadSelect", "Select"), true};
+		Press.bNoMenu = true;
+		return Press;
 	}
 	FAcUiInventoryItem Item;
 	if (!BoundModel || !BoundModel->FindItem(Iid, Item))

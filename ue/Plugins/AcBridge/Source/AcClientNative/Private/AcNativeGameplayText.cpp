@@ -2,26 +2,20 @@
 #include "AcNativeCombat.h"
 #include "AcNativeSpeakerMarker.h"
 #include "AcNativeWeenieErrorText.h"
+#include "AcNativeWireText.h"
 
 #include "AcCore/AcCommunicationEvents.h"
 #include "AcCore/AcInboundMessages.h"
-#include "Containers/StringConv.h"
 #include "Logging/LogMacros.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogAcNativeGameplayText, Log, All);
-
-static FString DecodeNativeText(const std::string& Text)
-{
-	const FUTF8ToTCHAR Decoded(Text.data(), static_cast<int32>(Text.size()));
-	return FString(Decoded.Length(), Decoded.Get());
-}
 
 static void DecodeEmote(const AcCore::FEmote& Emote, bool bSoul, FAcNativeGameplayText& Out)
 {
 	Out.Emote = bSoul ? EAcNativeEmote::Soul : EAcNativeEmote::Text;
 	Out.bSpeech = true;
 	Out.SpeakerId = Emote.SpeakerId;
-	Out.SpeakerName = DecodeNativeText(Emote.SpeakerName);
+	Out.SpeakerName = AcDecodeNativeWireText(Emote.SpeakerName);
 	if (!bSoul)
 	{
 		Out.SpeakerMarker = AcNativeSpeakerMarker::Take(Out.SpeakerName);
@@ -34,7 +28,7 @@ static void DecodeEmote(const AcCore::FEmote& Emote, bool bSoul, FAcNativeGamepl
 	}
 	Out.ChatType = 0x0C;
 	Out.SpeakerStart = Out.SpeakerName.IsEmpty() ? INDEX_NONE : 0;
-	const FString Body = DecodeNativeText(Emote.Text);
+	const FString Body = AcDecodeNativeWireText(Emote.Text);
 	Out.Text = Out.SpeakerName;
 	if (!Out.Text.IsEmpty() && !Body.IsEmpty() && Body[0] != TEXT('\''))
 	{
@@ -77,7 +71,7 @@ static bool DecodeNamedChannelBroadcast(const AcCore::FChannelBroadcast& Broadca
 	constexpr uint32 AbuseChannel = 0x1;
 	constexpr uint32 HelpChannel = 0x400;
 	constexpr uint32 FellowBroadcastChannel = 0x04000000;
-	const FString Text = DecodeNativeText(Broadcast.Text);
+	const FString Text = AcDecodeNativeWireText(Broadcast.Text);
 	const FString Quoted = FString::Printf(TEXT("\"%s\""), *Text);
 	const TCHAR* Channel = LegacyChannelName(Broadcast.ChannelId);
 	const uint32 SupportType = Broadcast.ChannelId == HelpChannel ? 0x0F : Broadcast.ChannelId == AbuseChannel ? 0x0E : 0;
@@ -98,7 +92,7 @@ static bool DecodeNamedChannelBroadcast(const AcCore::FChannelBroadcast& Broadca
 	else
 	{
 		Out.ChatType = SupportType ? SupportType : 0x08;
-		Out.SpeakerName = DecodeNativeText(Broadcast.SpeakerName);
+		Out.SpeakerName = AcDecodeNativeWireText(Broadcast.SpeakerName);
 		Out.SpeakerStart = 0;
 		Out.Text = FString::Printf(TEXT("%s says on the %s channel, %s"), *Out.SpeakerName, Channel, *Quoted);
 		// Retail appends this link's format string unformatted, so its id is a literal %s.
@@ -137,7 +131,7 @@ static bool DecodeGroupChat(const AcCore::FChannelBroadcast& Broadcast, FAcNativ
 		{
 			continue;
 		}
-		const FString Quoted = FString::Printf(TEXT("\"%s\""), *DecodeNativeText(Broadcast.Text));
+		const FString Quoted = FString::Printf(TEXT("\"%s\""), *AcDecodeNativeWireText(Broadcast.Text));
 		if (Broadcast.SpeakerName.empty())
 		{
 			Out.ChatType = Presentation.EchoType;
@@ -146,7 +140,7 @@ static bool DecodeGroupChat(const AcCore::FChannelBroadcast& Broadcast, FAcNativ
 		else
 		{
 			Out.ChatType = Presentation.IncomingType;
-			Out.SpeakerName = DecodeNativeText(Broadcast.SpeakerName);
+			Out.SpeakerName = AcDecodeNativeWireText(Broadcast.SpeakerName);
 			Out.SpeakerStart = FCString::Strlen(Presentation.IncomingPrefix);
 			Out.Text = Presentation.IncomingPrefix + Out.SpeakerName + Presentation.IncomingSuffix + Quoted;
 			// #8321: plugins see retail's sender link; follower metas match their leader's name in it.
@@ -186,10 +180,10 @@ bool AcDecodeNativeGameplayText(const uint8* Data, size_t Size, FAcNativeGamepla
 	{
 		Out.bSpeech = true;
 		Out.SpeakerId = Speech->SpeakerId;
-		Out.SpeakerName = DecodeNativeText(Speech->SpeakerName);
+		Out.SpeakerName = AcDecodeNativeWireText(Speech->SpeakerName);
 		Out.SpeakerMarker = AcNativeSpeakerMarker::Take(Out.SpeakerName);
 		Out.ChatType = Speech->ChatType;
-		Out.Text = DecodeNativeText(Speech->Text);
+		Out.Text = AcDecodeNativeWireText(Speech->Text);
 	}
 	else if (const AcCore::FEmote* Emote = std::get_if<AcCore::FEmote>(&Event.Payload))
 	{
@@ -200,7 +194,7 @@ bool AcDecodeNativeGameplayText(const uint8* Data, size_t Size, FAcNativeGamepla
 		Out.bServerText = true;
 		Out.ChatType = Text->ChatType;
 		Out.Text = Text->ChatType == AcNativeMagicChatType
-			? AcDecodeNativeCombatNarrowText(Text->Text) : DecodeNativeText(Text->Text);
+			? AcDecodeNativeCombatNarrowText(Text->Text) : AcDecodeNativeWireText(Text->Text);
 	}
 	else if (const AcCore::FChannelBroadcast* Broadcast = std::get_if<AcCore::FChannelBroadcast>(&Event.Payload))
 	{
@@ -214,14 +208,14 @@ bool AcDecodeNativeGameplayText(const uint8* Data, size_t Size, FAcNativeGamepla
 		for (const std::string& Entry : *Entries)
 		{
 			Out.Text += TEXT("   ");
-			Out.Text += DecodeNativeText(Entry);
+			Out.Text += AcDecodeNativeWireText(Entry);
 			Out.Text += TEXT('\n');
 		}
 	}
 	else if (const AcCore::FCommunicationError* Error = std::get_if<AcCore::FCommunicationError>(&Event.Payload))
 	{
 		// Retail's sentence uses the wire argument, including repeated slots and known non-chat notices.
-		const FString Argument = DecodeNativeText(Error->Text);
+		const FString Argument = AcDecodeNativeWireText(Error->Text);
 		if (AcFormatNativeWeenieError(Error->ErrorCode, Argument, Out.Text, Out.ChatType))
 		{
 			Out.bScreen = Out.ChatType == 0x1A;
@@ -235,8 +229,8 @@ bool AcDecodeNativeGameplayText(const uint8* Data, size_t Size, FAcNativeGamepla
 	else if (const AcCore::FCharacterAge* Age = std::get_if<AcCore::FCharacterAge>(&Event.Payload))
 	{
 		Out.Text = Age->Subject.empty()
-			? FString::Printf(TEXT("You have played for %s.\n"), *DecodeNativeText(Age->Duration))
-			: FString::Printf(TEXT("%s has played for %s.\n"), *DecodeNativeText(Age->Subject), *DecodeNativeText(Age->Duration));
+			? FString::Printf(TEXT("You have played for %s.\n"), *AcDecodeNativeWireText(Age->Duration))
+			: FString::Printf(TEXT("%s has played for %s.\n"), *AcDecodeNativeWireText(Age->Subject), *AcDecodeNativeWireText(Age->Duration));
 	}
 	else if (std::holds_alternative<AcCore::FPortalStormNotice>(Event.Payload))
 	{
@@ -263,7 +257,7 @@ bool AcDecodeNativeGameplayText(const uint8* Data, size_t Size, FAcNativeGamepla
 	else if (Event.Type == AcCore::ECommunicationEventType::TransientString ||
 		Event.Type == AcCore::ECommunicationEventType::TransientStringAlias)
 	{
-		Out.Text = DecodeNativeText(std::get<std::string>(Event.Payload));
+		Out.Text = AcDecodeNativeWireText(std::get<std::string>(Event.Payload));
 		Out.ChatType = 0x1A;
 		Out.bScreen = true;
 	}

@@ -171,6 +171,8 @@ private:
 	{
 		FKey Key;
 		bool bDown = false;
+		/** The item under the mark as it went down. */
+		int64 SeenId = 0;
 	};
 
 	static const FWindow* FindWindow(const FScene& Scene, const void* Id);
@@ -217,7 +219,10 @@ private:
 	void MoveOnView(const FScene& Scene, FAcGamepadCursor& Cursor, const FVector2D& Push, float DeltaSeconds);
 	/** The shoulder buttons, in a window that has them go from pane to pane. */
 	void StepPart(const FWindow& Window, int32 Way);
-	void PressAccept(const FScene& Scene, FAcGamepadCursor& Cursor);
+	/** SeenId: the item the mark was on, as the player saw it when the button went down. */
+	void PressAccept(const FScene& Scene, FAcGamepadCursor& Cursor, int64 SeenId);
+	/** After a step of the player's own. */
+	void TellStepped(const FScene& Scene);
 	void ReleaseAccept(FAcGamepadCursor& Cursor);
 	bool PickUp(const FScene& Scene, FAcGamepadCursor& Cursor);
 	/** What A went down on is still under the mark: anything that took its place was not meant. */

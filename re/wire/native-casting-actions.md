@@ -20,6 +20,12 @@ When required components are missing, the retail preflight screen notice is
 The native preflight uses the same notice and sends no cast request. The
 check does not spend mana or consume any component.
 
+A target the spell cannot take is refused in this order (`0x567FD0`):
+`You cannot cast this spell upon yourself`, nothing at all when the object is
+gone, `Cannot cast spell on a stack of items.`, then `This spell cannot be cast
+on %s` with the object's name. Native uses the same lines, and says that the
+target is no longer available where retail is silent.
+
 A cast is sent on the existing game queue as TargetedCastSpell or
 UntargetedCastSpell. Client-side refusals produce a visible notice. No cast
 request predicts a mana debit, consumed components, damage or enchantment

@@ -170,6 +170,10 @@ bool UAcLobbyScreen::HandlePadKey(const FKeyEvent& KeyEvent)
 		}
 	}
 	TSharedPtr<SWidget> Beside = AcShellGamepad::FindBeside(*Root, Focused.ToSharedRef(), Direction);
+	if (!Beside && !KeyEvent.IsRepeat())
+	{
+		Beside = AcShellGamepad::FindRound(*Root, Focused.ToSharedRef(), Direction.Y);
+	}
 	if (Beside && Selected && ListWidget && AcShellGamepad::IsUnder(Beside, *ListWidget) &&
 		!AcShellGamepad::IsUnder(Focused, *ListWidget))
 	{

@@ -34,7 +34,8 @@ void FAcGamepadWheel::Open()
 	bByStick = false;
 	Directions.Reset();
 	RestSeconds = 0.0f;
-	Left.bHeld = Right.bHeld = true;
+	Left.bHeld = !bRightStickOnly;
+	Right.bHeld = true;
 }
 
 void FAcGamepadWheel::Close()
@@ -61,7 +62,7 @@ bool FAcGamepadWheel::Press(const FKey& Key, bool bRepeat)
 	{
 		Close();
 	}
-	else if (Key == EKeys::Gamepad_FaceButton_Top)
+	else if (Key == EKeys::Gamepad_FaceButton_Top && !bRightStickOnly)
 	{
 		bChat = true;
 		Close();
@@ -71,7 +72,7 @@ bool FAcGamepadWheel::Press(const FKey& Key, bool bRepeat)
 		Chosen = Marked;
 		Close();
 	}
-	else if (AcGamepad::WholeStick(Key) == Key && AcShellGamepad::FindDirection(Key) != FIntPoint::ZeroValue)
+	else if (!bRightStickOnly && AcGamepad::WholeStick(Key) == Key && AcShellGamepad::FindDirection(Key) != FIntPoint::ZeroValue)
 	{
 		Directions.Add(Key);
 	}
@@ -98,7 +99,7 @@ bool FAcGamepadWheel::Release(const FKey& Key)
 
 void FAcGamepadWheel::NoteStick(const FKey& Key, float Value)
 {
-	if (Key == EKeys::Gamepad_LeftX || Key == EKeys::Gamepad_LeftY)
+	if (!bRightStickOnly && (Key == EKeys::Gamepad_LeftX || Key == EKeys::Gamepad_LeftY))
 	{
 		(Key == EKeys::Gamepad_LeftX ? Left.Value.X : Left.Value.Y) = Value;
 	}

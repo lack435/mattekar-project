@@ -6,6 +6,7 @@
 #include "AcBridgeSubsystem.h"
 #include "AcSeasonDomain.h"
 #include "AcSettingsModel.h"
+#include "AcShellGamepad.h"
 #include "Kit/AcUiButton.h"
 #include "Kit/AcUiCheckBox.h"
 #include "Kit/AcUiSkinFrame.h"
@@ -174,6 +175,9 @@ void UAcSettingsWidget::ShowSettingsPage()
 
 void UAcSettingsWidget::ShowSystemRoot()
 {
+	// #9506: a pad is back on the entry it went in by.
+	UAcUiButton* const Entry = !AcShellGamepad::IsLeading() || !(HasKeyboardFocus() || HasFocusedDescendants()) ? nullptr
+		: Shell.bShowingCredits ? CreditsButton.Get() : Shell.bShowingSettings ? SettingsButton.Get() : nullptr;
 	if (BindingCapture.bActive || BindingCapture.PendingConflictChord.IsValid())
 	{
 		CancelBindingCapture();
@@ -185,6 +189,7 @@ void UAcSettingsWidget::ShowSystemRoot()
 	CancelThemePicker();
 	RememberPageScroll();
 	StopSearch();
+	ShowLeaveQuestion(false);
 	Shell.bShowingSettings = false;
 	Shell.bDirectSettingsEntry = false;
 	Shell.bShowingCredits = false;
@@ -217,7 +222,7 @@ void UAcSettingsWidget::ShowSystemRoot()
 	}
 	ApplyFrameSizeForMode();
 	ResetStatusPresentation();
-	if (ResumeButton) { ResumeButton->SetKeyboardFocus(); }
+	if (UAcUiButton* const First = Entry ? Entry : ResumeButton.Get()) { First->SetKeyboardFocus(); }
 	AnnounceAccessibility(NSLOCTEXT(
 		"MattekarSettings", "SystemMenuAnnouncement", "System Menu"));
 	if (!Shell.bUsesNativeLayout) { RefreshAuthoredPresentation(); }
@@ -228,6 +233,11 @@ void UAcSettingsWidget::FocusInitialControl()
 	if (!Shell.bUsesNativeLayout)
 	{
 		FocusAuthoredPresentation();
+		return;
+	}
+	if (bAsksBeforeLeaving)
+	{
+		LeaveApplyButton->SetKeyboardFocus();
 		return;
 	}
 	if (Shell.bShowingSettings)
@@ -260,6 +270,7 @@ void UAcSettingsWidget::ShowSettings(bool bDirectEntry, FName CategoryId)
 	// A deep link while a page shows leaves that page.
 	RememberPageScroll();
 	StopSearch();
+	ShowLeaveQuestion(false);
 	Shell.bShowingSettings = true;
 	Shell.bShowingCredits = false;
 	Shell.bDirectSettingsEntry = bDirectEntry;
@@ -314,8 +325,10 @@ void UAcSettingsWidget::ApplyCategorySelection()
 {
 	// The open category draws on ACUI's red plate, held down: the grey plate held down is too close to its rest to
 	// read as selected. A word button's toggle also draws held down on Classic's bar, so only a skin with window art
-	// sets either: Classic and Mattekar keep the rail as it was.
-	const UAcUiButton* Active = AcUiSkinFrame::IsShown() && !IsSearching() ? GetActiveCategoryButton() : nullptr;
+	// sets either: Classic and Mattekar keep the rail as it was. A pad's outline leaves the rail for the page, so with
+	// one in hand the plate says whose page it is on every theme (#9506).
+	const bool bHeldDown = AcUiSkinFrame::IsShown();
+	const UAcUiButton* Active = (bHeldDown || bMarksCategory) && !IsSearching() ? GetActiveCategoryButton() : nullptr;
 	for (UAcUiButton* Button : {InterfaceButton.Get(), PresentationButton.Get(), GraphicsButton.Get(),
 		ControlsButton.Get(), GamepadButton.Get(), AccessibilityButton.Get(), AudioButton.Get(), GameplayButton.Get()})
 	{
@@ -327,7 +340,7 @@ void UAcSettingsWidget::ApplyCategorySelection()
 			{
 				Button->SetRole(Role);
 			}
-			Button->SetToggled(bSelected);
+			Button->SetToggled(bSelected && bHeldDown);
 		}
 	}
 }
@@ -430,6 +443,7 @@ bool UAcSettingsWidget::FocusDeepLinkedSetting(FName SettingId)
 	else if (SettingId == TEXT("GamepadDeadZone")) { Target = GamepadDeadZoneSlider; }
 	else if (SettingId == TEXT("GamepadVibration")) { Target = GamepadVibrationSlider; }
 	else if (SettingId == TEXT("GamepadLockOn")) { Target = GamepadLockOnCheckBox; }
+	else if (SettingId == TEXT("GamepadLightPushWalks")) { Target = GamepadLightPushWalksCheckBox; }
 	else if (SettingId == TEXT("ResetGamepad")) { Target = ResetGamepadButton; }
 	else if (TObjectPtr<UAcUiCheckBox>* Gameplay = GameplayCheckBoxes.Find(SettingId))
 	{
@@ -478,13 +492,21 @@ bool UAcSettingsWidget::FocusDeepLinkedSetting(FName SettingId)
 	return true;
 }
 
-bool UAcSettingsWidget::HandleShellEscape()
+bool UAcSettingsWidget::HandleShellEscape(bool bByPad)
 {
-	return StepBack(true);
+	return StepBack(true, bByPad);
 }
 
-bool UAcSettingsWidget::StepBack(bool bFromSearch)
+bool UAcSettingsWidget::StepBack(bool bFromSearch, bool bByPad)
 {
+	if (bAsksBeforeLeaving)
+	{
+		// Answered with neither, by B or by Escape (ADR 0046 section 7: a question goes before its window does):
+		// Settings stays, the changes too.
+		ShowLeaveQuestion(false);
+		FocusActiveCategoryButton();
+		return true;
+	}
 	if (BindingCapture.bActive || BindingCapture.PendingConflictChord.IsValid())
 	{
 		CancelBindingCapture(NSLOCTEXT(
@@ -528,16 +550,9 @@ bool UAcSettingsWidget::StepBack(bool bFromSearch)
 	}
 	if (Shell.bShowingSettings)
 	{
-		if (SettingsSubsystem) { SettingsSubsystem->CancelDraft(); }
-		// Only the subsystem can close the menu; without one (the preview world, #2327)
-		// Escape steps back to the menu root instead.
-		if (Shell.bDirectSettingsEntry && SettingsSubsystem)
+		if (!bByPad || !AskBeforeLeaving())
 		{
-			SettingsSubsystem->CloseSystemMenu();
-		}
-		else
-		{
-			ShowSystemRoot();
+			LeaveSettings();
 		}
 		return true;
 	}
@@ -547,4 +562,19 @@ bool UAcSettingsWidget::StepBack(bool bFromSearch)
 		return true;
 	}
 	return false;
+}
+
+void UAcSettingsWidget::LeaveSettings()
+{
+	if (SettingsSubsystem) { SettingsSubsystem->CancelDraft(); }
+	// Only the subsystem can close the menu; without one (the preview world, #2327)
+	// Escape steps back to the menu root instead.
+	if (Shell.bDirectSettingsEntry && SettingsSubsystem)
+	{
+		SettingsSubsystem->CloseSystemMenu();
+	}
+	else
+	{
+		ShowSystemRoot();
+	}
 }

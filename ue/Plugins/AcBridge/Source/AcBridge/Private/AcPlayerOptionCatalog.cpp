@@ -111,7 +111,12 @@ namespace AcPlayerOptionCatalog
 			// The rest of the Original View Character page's check boxes, by retail's PlayerOption index
 			// (re/wire/ui-options-character.md). The native session stores and sends each under its own rules.
 			{TEXT("gameplay.persistent_at_day"), 5u, {}, {}, false, EAcPlayerOptionSection::OriginalViewCharacter},
-			{TEXT("gameplay.allow_give"), 6u, {}, {}, false, EAcPlayerOptionSection::OriginalViewCharacter},
+			// #9757: retail's "Let Other Players Give You Items". The server refuses the gift while it is off.
+			{TEXT("gameplay.allow_give"), 6u,
+				NSLOCTEXT("MattekarSettings", "AllowGive", "Let Other Players Give You Items"),
+				NSLOCTEXT("MattekarSettings", "AllowGiveDescription", "Off, an item another player hands you is refused, and they are told you are not accepting gifts."),
+				false, EAcPlayerOptionSection::Social,
+				NSLOCTEXT("MattekarSettings", "AllowGiveSearchWords", "gift gifts receive accept hand")},
 			{TEXT("gameplay.use_deception"), 9u, {}, {}, false, EAcPlayerOptionSection::OriginalViewCharacter},
 			{TEXT("gameplay.stay_in_chat_mode"), 11u, {}, {}, false, EAcPlayerOptionSection::OriginalViewCharacter},
 			{TEXT("gameplay.advanced_combat_ui"), 12u, {}, {}, false, EAcPlayerOptionSection::OriginalViewCharacter},

@@ -6,6 +6,7 @@ import sys
 import unreal
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from holtburg_texture_settings import compress
 from holtburg_wall_decor_source import validate
 from holtburg_wall_decor_placement import PLACEMENTS, PLACEMENT_ASSETS, ROOM_CENTER, ROOM_CENTERS, MOUNTS
 from wall_decor_material import material
@@ -88,7 +89,9 @@ def build():
         task.replace_existing = True
         task.save = True
         unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
-        textures[name] = save(unreal.load_asset(ROOT + '/T_' + name))
+        texture = unreal.load_asset(ROOT + '/T_' + name)
+        compress(texture)
+        textures[name] = save(texture)
     mats = {name: material(texture) for name, texture in textures.items()}
     mats.update({role: material(role=role) for role in ('wood', 'iron')})
     roles = {role for name in kit['SPECS'] for role in kit['build'](name)}

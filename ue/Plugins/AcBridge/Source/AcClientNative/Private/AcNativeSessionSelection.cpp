@@ -39,6 +39,8 @@ void FAcNativeSessionWorker::SetSelection(uint32 ObjectId, bool bFromPlugin)
 	}
 	bCombatAutoTargetPending = false;
 	bEarlyAutoTargetPending = false;
+	// Chosen now, even when it already was the selection.
+	UsePickedId = 0;
 	if (ChangeSelectionLocked(ObjectId) && !bFromPlugin)
 	{
 		GameplayCommands.NotePlayerCommand();
@@ -55,6 +57,7 @@ bool FAcNativeSessionWorker::ChangeSelectionLocked(uint32 ObjectId)
 	bCombatAutoTargetPending = false;
 	bEarlyAutoTargetPending = false;
 	StackSelection = {};
+	UsePickedId = 0;
 	PreviousSelectedObjectId = SelectedObjectId;
 	SelectedObjectId = ObjectId;
 	// The release rehearsal's player-path smoke reads this in the packaged game's log (#7371).
@@ -203,14 +206,15 @@ EAcNativeGameplayResult FAcNativeSessionWorker::RequestSelectionKey(uint32 Retai
 	return GameplayCommands.Enqueue(FAcNativeSelectionKeyCommand{RetailAction});
 }
 
-EAcNativeGameplayResult FAcNativeSessionWorker::RequestFocusAction(EAcNativeFocusAction Action, uint32 AimSourceId)
+EAcNativeGameplayResult FAcNativeSessionWorker::RequestFocusAction(EAcNativeFocusAction Action, uint32 AimSourceId,
+	bool bHelpsOthers, bool bToGive, TArray<uint32> BehindWall)
 {
 	FScopeLock Lock(&UpdateMutex);
 	if (bCloseRequested.load() || Update.Phase != EAcNativeSessionPhase::InWorld)
 	{
 		return EAcNativeGameplayResult::Unavailable;
 	}
-	return GameplayCommands.Enqueue(FAcNativeFocusCommand{Action, AimSourceId});
+	return GameplayCommands.Enqueue(FAcNativeFocusCommand{Action, AimSourceId, bHelpsOthers, bToGive, MoveTemp(BehindWall)});
 }
 
 // Transport thread, under UpdateMutex.
@@ -226,6 +230,7 @@ AcCore::FSelectionKeyContext FAcNativeSessionWorker::MakeSelectionContextLocked(
 		}
 	}
 	Context.Selection = SelectedObjectId;
+	Context.bSelectionFromUse = SelectedObjectId && UsePickedId == SelectedObjectId;
 	Context.PreviousSelection = PreviousSelectedObjectId;
 	Context.IsCorpseOpened = [this](uint32 ObjectId)
 	{
@@ -248,6 +253,18 @@ void FAcNativeSessionWorker::ApplyFocusAction(const FAcNativeFocusCommand& Comma
 			{
 				return;
 			}
+			// Pressed again on the way to a container, or before its window shows. One the walk can't reach is given up on.
+			// It keeps its mark as opened then, though another container ends its opening: unmarked, it would be the nearest
+			// new corpse again after every other one. Chosen by the player, it still opens.
+			constexpr double ApproachSeconds = 5.0;
+			const bool bOnTheWay = bInventoryUseAwaitingDone && ExternalContainer.IsOpening(FocusUse.ItemId);
+			if ((bOnTheWay || (FocusUse.ItemId && ExternalContainer.GetOpenId() == FocusUse.ItemId)) &&
+				SelectedObjectId == FocusUse.ItemId && Now < FocusUse.SentAt + ApproachSeconds)
+			{
+				return;
+			}
+			Context.BrokenOffAt = FocusUseBrokenOffAt;
+			Context.IsBehindWall = [&Command](uint32 ObjectId) { return Command.BehindWall.Contains(ObjectId); };
 			Target = AcCore::FindUseTarget(WorldState, Context, [this](uint32 ObjectId)
 			{
 				return AcCore::PlanInventoryAction(WorldState, {AcCore::EInventoryIntent::Use, ObjectId},
@@ -263,30 +280,58 @@ void FAcNativeSessionWorker::ApplyFocusAction(const FAcNativeFocusCommand& Comma
 			}
 			const AcCore::ETargetStep Step = Action == EAcNativeFocusAction::NearestTarget
 				? AcCore::ETargetStep::Nearest : bNext ? AcCore::ETargetStep::Next : AcCore::ETargetStep::Previous;
-			Target = !Command.AimSourceId ? AcCore::FindStanceTarget(WorldState, Step, Context)
+			if (Action == EAcNativeFocusAction::PreviousTarget && !Command.AimSourceId)
+			{
+				// Back into the one closed by accident; pressed again it steps on as usual.
+				Context.JustClosedCorpse = ExternalContainer.FindLeftCorpse(WorldState);
+				if (Context.JustClosedCorpse == SelectedObjectId && !UsePickedId)
+				{
+					Context.JustClosedCorpse = 0;
+				}
+			}
+			Target = !Command.AimSourceId ? AcCore::FindStanceTarget(WorldState, Step, Context, Command.bHelpsOthers)
 				: AcCore::FindAimTarget(WorldState, Step, Context, [this, &Command](uint32 ObjectId)
 				{
-					return AcCore::IsAimTarget(WorldState, Command.AimSourceId, ObjectId, &Salvage);
+					return Command.bToGive ? AcCore::IsGiveTarget(WorldState, ObjectId)
+						: AcCore::IsAimTarget(WorldState, Command.AimSourceId, ObjectId, &Salvage);
 				});
 		}
 		if (!Target && Command.AimSourceId)
 		{
-			PostGameplayNotice(TEXT("There is nothing nearby to use that on."));
+			PostGameplayNotice(Command.bToGive ? TEXT("There is nobody nearby to give that to.")
+				: TEXT("There is nothing nearby to use that on."));
 		}
 		if (!Target || !FindSelectionDescriptionLocked(*Target))
 		{
 			return;
 		}
+		if (*Target == Context.JustClosedCorpse)
+		{
+			ExternalContainer.TakeLeftCorpse();
+		}
+		constexpr uint32 CorpseDescriptionFlag = 0x2000u;
+		const bool bCorpse = (FindSelectionDescriptionLocked(*Target)->DescriptionFlags & CorpseDescriptionFlag) != 0;
+		const bool bPlayersPick = SelectedObjectId == *Target && UsePickedId != *Target;
+		// A chosen target stays the one to use, but a corpse only until it has been.
+		const bool bChosen = Action != EAcNativeFocusAction::Use || (bPlayersPick && !bCorpse);
 		ChangeSelectionLocked(*Target);
+		UsePickedId = bChosen ? 0 : *Target;
 		if (Action == EAcNativeFocusAction::Use)
 		{
 			HoldInventoryLocked();
 			UseId = *Target;
+			if (bPlayersPick && UseId != FocusUse.ItemId)
+			{
+				// The player turned to another one on the way.
+				ExternalContainer.ForgetOpening(FocusUse.ItemId);
+			}
+			FocusUseBrokenOffAt.reset();
+			FocusUse = {UseId, Now};
 		}
 	}
 	if (UseId)
 	{
-		SendInventory(FAcNativeInventoryCommand{AcCore::FInventoryIntent{AcCore::EInventoryIntent::Use, UseId}, 0}, Now);
+		SendInventory(FAcNativeInventoryCommand{.Intent = {AcCore::EInventoryIntent::Use, UseId}, .bFocusUse = true}, Now);
 	}
 }
 
@@ -301,6 +346,7 @@ void FAcNativeSessionWorker::ApplySelectionKey(uint32 RetailAction, double Now)
 		if (const std::optional<uint32> Target = AcCore::FindSelectionKeyTarget(WorldState, Key, Context))
 		{
 			ChangeSelectionLocked(*Target && FindSelectionDescriptionLocked(*Target) ? *Target : 0u);
+			UsePickedId = 0;
 		}
 		// Retail's CPlayerSystem::OnAction (0x562BFD / 0x562C4C): after selecting, if the selected object is a
 		// corpse, invoke UseObject on it.
@@ -347,7 +393,7 @@ void FAcNativeSessionWorker::ObserveSelectionQueriesLocked(const AcCore::FInboun
 	}
 }
 
-bool FAcNativeSessionWorker::PumpSelectionQueries()
+bool FAcNativeSessionWorker::PumpSelectionQueries(double Now)
 {
 	// At most two stops and two starts can be pending for the two query channels.
 	for (int32 Index = 0; Index < 4; ++Index)
@@ -360,7 +406,7 @@ bool FAcNativeSessionWorker::PumpSelectionQueries()
 			{
 				++SelectionRevision;
 			}
-			Message = SelectionQueries.TakeAction(Sequence);
+			Message = SelectionQueries.TakeAction(Sequence, Now, GetClientRules().HealthQueryInterval);
 		}
 		if (Message.empty())
 		{

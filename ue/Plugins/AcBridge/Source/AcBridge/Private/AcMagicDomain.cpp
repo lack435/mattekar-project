@@ -6,11 +6,11 @@
 #include "AcUiWindowManager.h"
 #include "AcPresentationFrame.h"
 #include "AcActionBarDomain.h"
+#include "AcGamepadSpellsDomain.h"
 #include "AcAssetLibrary.h"
 #include "AcMagicWidget.h"
 #include "AcSpellIconArt.h"
 #include "AcEffectsIndicatorWidget.h"
-#include "AcGamepadCrossDomain.h"
 #include "AcMessageShadowDomain.h"
 #include "AcRetailSpellbookDomain.h"
 #include "AcRetailUiDomain.h"
@@ -27,9 +27,14 @@ bool UAcMagicDomain::UsesNativeCasting() const
 	return Input && Input->UsesNativeGameplayInput();
 }
 
-UAcGamepadCrossDomain* UAcMagicDomain::GetGamepadCrosses() const
+UAcActionBarDomain* UAcMagicDomain::GetSpellBar() const
 {
-	return Subsystem ? Subsystem->GetDomain<UAcGamepadCrossDomain>() : nullptr;
+	return Subsystem ? Subsystem->GetDomain<UAcActionBarDomain>() : nullptr;
+}
+
+UAcGamepadSpellsDomain* UAcMagicDomain::GetGamepadSpells() const
+{
+	return Subsystem ? Subsystem->GetDomain<UAcGamepadSpellsDomain>() : nullptr;
 }
 
 void UAcMagicDomain::CastLearnedSpell(int64 SpellId)

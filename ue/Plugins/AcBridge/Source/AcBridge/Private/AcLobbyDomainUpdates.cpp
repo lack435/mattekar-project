@@ -1,6 +1,7 @@
 #include "AcLobbyDomain.h"
 
 #include "AcBridgeLog.h"
+#include "AcInstallRelease.h"
 #include "Dom/JsonObject.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
@@ -151,8 +152,11 @@ void UAcLobbyDomain::RestartIntoUpdate()
 	// check. Updating never needs this game closed first (ADR 0047), so the new one may start before it exits.
 	const FString InstallRoot = FPlatformMisc::GetEnvironmentVariable(TEXT("MATTEKAR_INSTALL_ROOT"));
 	const FString FrontDoor = InstallRoot / TEXT("Mattekar.exe");
+	// A run under -flavor stays under it.
+	const FString Flavor = AcInstallRelease::ReadFlavor(FCommandLine::Get());
+	const FString Arguments = Flavor.IsEmpty() ? FString(TEXT("-noupdate")) : TEXT("-noupdate -flavor ") + Flavor;
 	FProcHandle Started = InstallRoot.IsEmpty() ? FProcHandle()
-		: FPlatformProcess::CreateProc(*FrontDoor, TEXT("-noupdate"), true, false, false, nullptr, 0, *InstallRoot,
+		: FPlatformProcess::CreateProc(*FrontDoor, *Arguments, true, false, false, nullptr, 0, *InstallRoot,
 			nullptr);
 	if (!Started.IsValid())
 	{

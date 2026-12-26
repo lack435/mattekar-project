@@ -17,6 +17,7 @@
 
 #include "Sound/SoundClass.h"
 #include "Sound/SoundSubmix.h"
+#include "Components/AudioComponent.h"
 #include "AudioDevice.h"
 #include "AudioThread.h" // FAudioCommandFence (fenced Original View preparation)
 #include "AudioDeviceManager.h"
@@ -294,14 +295,38 @@ void UAcAudioDomain::CommitEmulatedPresentation(EAcAudioPresentation Target, uin
 	}
 	// Both routes play on this audio device. An already playing voice belongs to
 	// its old mix, so discard it at the cut and route only new dispatches to the new mix.
+	// The interface's one-shots belong to neither view: the portal's opening is still sounding when a
+	// remembered Original View takes over at login, and plays to its end.
 	StopWeatherAudio();
 	StopExteriorAudio();
-	StopAllOwnedVoices();
+	StopAllOwnedVoices(true);
+	if (Target == EAcAudioPresentation::OriginalView)
+	{
+		SendInterfaceVoicesToOriginalView();
+	}
 	PresentationPolicy.ForceEndpoint(Target);
 	PresentationCutoverEpoch = SoundEpoch == RenderEpoch ? RenderEpoch : 0u;
 	PresentationCutoverFrame = Subsystem && PresentationCutoverEpoch != 0u
 		? Subsystem->GetLastAcceptedFrameIndex() : 0u;
 	ApplyPresentationGains(true);
+}
+
+void UAcAudioDomain::SendInterfaceVoicesToOriginalView()
+{
+	USoundSubmix* const OriginalViewSubmix = GetBusSubmix(FName(TEXT("OriginalView")));
+	TArray<FAcActiveVoice>* const Voices = BusVoices.Find(FName(TEXT("Interface")));
+	if (!OriginalViewSubmix || !Voices)
+	{
+		return;
+	}
+	// Their own bus is under the Effects submix, which this view silences.
+	for (FAcActiveVoice& Voice : *Voices)
+	{
+		if (UAudioComponent* const Component = Voice.Comp.Get())
+		{
+			Component->SetSubmixSend(OriginalViewSubmix, 1.0f);
+		}
+	}
 }
 
 bool UAcAudioDomain::ApplyPresentationGains(bool bForce)

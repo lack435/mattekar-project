@@ -11,6 +11,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "AcNativeDecalChannel.h"
+#include "AcNativeWireText.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/AutomationTest.h"
 #include "SocketSubsystem.h"
@@ -151,7 +152,7 @@ bool FAcNativeSessionWorker::CopyComponents(TArray<FAcNativeComponentDefinition>
 		{
 			SeenClasses.Add(ClassId);
 			// Desired levels identify the purchasable item, whose class is listed by the formula component.
-			Out.Add({ClassId, ANSI_TO_TCHAR(Component->second.Name.c_str())});
+			Out.Add({ClassId, AcDecodeNativeWireText(Component->second.Name)});
 		}
 	}
 	Out.Sort([](const FAcNativeComponentDefinition& Left, const FAcNativeComponentDefinition& Right)
@@ -284,10 +285,6 @@ static std::vector<AcCore::FPlayerStateAction> EditNativeFavorite(AcCore::FPlaye
 	{
 		return {};
 	}
-	if (Edit.ReplacedId)
-	{
-		return PlayerActions.ReplaceSpellFavorite(Edit.Bar, Edit.SpellId, Edit.ReplacedId);
-	}
 	std::vector<AcCore::FPlayerStateAction> Actions = PlayerActions.AddSpellFavorite(
 		Edit.Bar, Edit.SpellId, Edit.Position, Edit.bForce);
 	if (Edit.SourceBar != Edit.Bar)
@@ -330,7 +327,7 @@ void FAcNativeSessionWorker::CreateItemShortcut(uint32 ObjectId, TOptional<doubl
 		if (Object != WorldState.GetObjects().end())
 		{
 			const AcCore::FPublicWeenieDesc& Description = Object->second.Description.Weenie;
-			Name = UTF8_TO_TCHAR(AcCore::FormatItemDisplayName(Description).c_str());
+			Name = AcDecodeNativeWireText(AcCore::FormatItemDisplayName(Description));
 			Item.bResolved = true;
 			Item.bOwned = WorldState.IsItemOwned(ObjectId);
 			constexpr uint32 PlayerFlag = 1u << 3;
@@ -508,7 +505,6 @@ void FAcNativeSessionWorker::ApplyPlayerState(const FAcNativePlayerStateCommand&
 			if (!Component->ComponentId && Component->Level == -1)
 			{
 				Actions.push_back(PlayerActions.ClearDesiredComponents());
-				AppendPlayerStateAction(Actions, PlayerActions.FlushOptions(true));
 			}
 			else
 			{
@@ -778,7 +774,7 @@ struct TAcNativeSessionWorkerTestAccess<FAcNativePlayerStateTestAccessTag>
 	}
 	static bool IsConnected(const FAcNativeSessionWorker& Worker) { return Worker.State == AcCore::ETransportState::Connected; }
 	static uint32 GetPlayerId(const FAcNativeSessionWorker& Worker) { return Worker.WorldState.GetPlayerId(); }
-	static FString GetWorldName(const FAcNativeSessionWorker& Worker) { return UTF8_TO_TCHAR(Worker.WorldState.GetWorldName().c_str()); }
+	static FString GetWorldName(const FAcNativeSessionWorker& Worker) { return AcDecodeNativeWireText(Worker.WorldState.GetWorldName()); }
 
 	static FString OpenDecal(FAcNativeSessionWorker& Worker)
 	{

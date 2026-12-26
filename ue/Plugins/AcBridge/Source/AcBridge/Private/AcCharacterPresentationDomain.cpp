@@ -99,14 +99,23 @@ void UAcCharacterPresentationDomain::RefreshFrameCustomizationIndex(
 	}
 	FFrameCustomizationIndexV1& Out = CustomizationIndex;
 	// Retained retargets survive a truncated frame, but never a bridge epoch: another client's objects.
-	if (CustomizationIndexBridgeEpoch != BridgeEpoch)
+	const bool bNewEpoch = CustomizationIndexBridgeEpoch != BridgeEpoch;
+	if (bNewEpoch)
 	{
 		Out.RetargetByObject.Reset();
 		Out.bRetargetKnown = false;
 	}
+	const bool bRowsChanged = TakeCustomizationRows(Frame);
+	const bool bRebuild = bRowsChanged || bNewEpoch || !bCustomizationIndexValid;
 	bCustomizationIndexValid = true;
 	CustomizationIndexBridgeEpoch = BridgeEpoch;
 	CustomizationIndexFrameIndex = Frame.header.frame_index;
+	RefreshPaletteHashes(Frame);
+	if (!bRebuild)
+	{
+		return;
+	}
+	++CustomizationRows.Revision;
 	Out.OverridesByObject.Reset();
 	Out.PartSwapsByObject.Reset();
 	Out.PalShiftsByObject.Reset();
@@ -161,12 +170,53 @@ void UAcCharacterPresentationDomain::RefreshFrameCustomizationIndex(
 			}
 		}
 	}
-	// Build the palette hashes + per-object shift index UNCONDITIONALLY -- even on a palettes-truncated
+	// Build the palette hashes (above) + per-object shift index UNCONDITIONALLY -- even on a palettes-truncated
 	// frame. The cooked composition path still waits for a complete frame, but the runtime rig (A2b-2b)
 	// applies whatever palettes DID fit in the 64-entry channel: a crowded town overflows the channel
 	// every frame, and gating recolor on a complete frame would leave every character wearing its
 	// default (untinted) palette. Shifts pointing at an overflowed palette carry an index >=
 	// palette_count and are skipped by the bounds check in the recolor apply.
+	const uint32 ShiftCount = FMath::Min<uint32>(Frame.header.pal_shift_count, AC_BRIDGE_MAX_PAL_SHIFTS);
+	for (uint32 Index = 0; Index < ShiftCount; ++Index)
+	{
+		Out.PalShiftsByObject.FindOrAdd(Frame.pal_shifts[Index].object_id).Add(Index);
+	}
+}
+
+/** True when Held now differs from Count rows at Rows, which it then takes. */
+template<typename RowType>
+static bool AcTakeRows(TArray<RowType>& Held, const RowType* Rows, uint32 Count)
+{
+	if (Held.Num() == static_cast<int32>(Count) && FMemory::Memcmp(Held.GetData(), Rows, Count * sizeof(RowType)) == 0)
+	{
+		return false;
+	}
+	Held = TArray<RowType>(Rows, Count);
+	return true;
+}
+
+bool UAcCharacterPresentationDomain::TakeCustomizationRows(const AcBridgeFrame& Frame)
+{
+	FCustomizationRowsV1& Held = CustomizationRows;
+	const uint32 Truncated = Frame.header.flags & (AC_FRAME_OVERRIDES_TRUNCATED | AC_FRAME_PART_SWAPS_TRUNCATED);
+	uint32 SetupHash = 0;
+	const uint32 ObjectCount = FMath::Min<uint32>(Frame.header.object_count, AC_BRIDGE_MAX_OBJECTS);
+	for (uint32 Index = 0; Index < ObjectCount; ++Index)
+	{
+		SetupHash = HashCombineFast(SetupHash, HashCombineFast(Frame.objects[Index].object_id, Frame.objects[Index].setup_id));
+	}
+	bool bChanged = Held.Truncated != Truncated || Held.SetupHash != SetupHash;
+	Held.Truncated = Truncated;
+	Held.SetupHash = SetupHash;
+	bChanged |= AcTakeRows(Held.Overrides, Frame.overrides, FMath::Min<uint32>(Frame.header.override_count, AC_BRIDGE_MAX_OVERRIDES));
+	bChanged |= AcTakeRows(Held.PartSwaps, Frame.part_swaps, FMath::Min<uint32>(Frame.header.part_swap_count, AC_BRIDGE_MAX_PART_SWAPS));
+	bChanged |= AcTakeRows(Held.PalShifts, Frame.pal_shifts, FMath::Min<uint32>(Frame.header.pal_shift_count, AC_BRIDGE_MAX_PAL_SHIFTS));
+	return bChanged;
+}
+
+void UAcCharacterPresentationDomain::RefreshPaletteHashes(const AcBridgeFrame& Frame)
+{
+	FFrameCustomizationIndexV1& Out = CustomizationIndex;
 	// A palette slot whose bytes repeat between frames keeps its hash: the client republishes the
 	// same palettes every frame, so the 8 KB-per-slot CRC only runs when a slot's content moves.
 	const uint32 PaletteCount = FMath::Min<uint32>(Frame.header.palette_count, AC_BRIDGE_MAX_PALETTES);
@@ -182,21 +232,23 @@ void UAcCharacterPresentationDomain::RefreshFrameCustomizationIndex(
 		const SIZE_T ColorBytes = ColorCount * sizeof(uint32);
 		FRetainedPaletteV1& Retained = RetainedPalettes[Index];
 		if (Retained.BaseDid != Palette.base_did || Retained.ColorCount != ColorCount ||
-			Retained.Colors.Num() != static_cast<int32>(ColorCount) ||
-			FMemory::Memcmp(Retained.Colors.GetData(), Palette.colors, ColorBytes) != 0)
+			!Retained.Colors || FMemory::Memcmp(Retained.Colors->GetData(), Palette.colors, ColorBytes) != 0)
 		{
 			Retained.BaseDid = Palette.base_did;
 			Retained.ColorCount = ColorCount;
-			Retained.Colors.SetNumUninitialized(ColorCount, EAllowShrinking::No);
-			FMemory::Memcpy(Retained.Colors.GetData(), Palette.colors, ColorBytes);
+			Retained.Colors = MakeShared<const TArray<uint32>>(Palette.colors, static_cast<int32>(ColorCount));
 			Retained.Hash = FCrc::MemCrc32(Palette.colors, ColorBytes, Palette.base_did);
 		}
 		Out.PalHashes[Index] = Retained.Hash;
 	}
 	const uint32 ShiftCount = FMath::Min<uint32>(Frame.header.pal_shift_count, AC_BRIDGE_MAX_PAL_SHIFTS);
+	Out.ShiftPalettes.Reset(ShiftCount);
+	Out.bPalettesTruncated = (Frame.header.flags & AC_FRAME_PALETTES_TRUNCATED) != 0;
 	for (uint32 Index = 0; Index < ShiftCount; ++Index)
 	{
-		Out.PalShiftsByObject.FindOrAdd(Frame.pal_shifts[Index].object_id).Add(Index);
+		const AcPalShift& Shift = Frame.pal_shifts[Index];
+		Out.ShiftPalettes.Emplace(static_cast<int32>(Shift.part_index), Shift.palette_index < PaletteCount
+			? static_cast<int32>(Shift.palette_index) : INDEX_NONE);
 	}
 }
 
@@ -265,7 +317,6 @@ void UAcCharacterPresentationDomain::OnBridgeLost()
 	PresentationStates.Reset();
 	StaticSurfaceWeatherStates.Reset();
 	ActiveObjects.Reset();
-	ActiveHostGenerations.Reset();
 	EffectBindings.Reset();
 	EffectBindingSourceEpoch = {};
 	LegacySnowBoneContactFrame = {};
@@ -325,11 +376,12 @@ void UAcCharacterPresentationDomain::TickDomain(const FAcFrameContextV2& Ctx, fl
 			AcDomainProfile::FStep Step(TEXT("registration ticks"));
 			UpdateCreatureReplacementTicks(Ctx.PresentationFrame());
 		}
-		// Mirrored actors and destroyed scenery every frame; the full check of the thousands of
-		// live scenery bindings every 32nd (#3816).
+		// Mirrored actors every frame; the thousands of scenery bindings, live and destroyed, every 32nd (#3816). A
+		// full cache makes its own pass before it gives up on a rig (ResolveRuntimeSkeletalMesh).
 		{
 			AcDomainProfile::FStep Step(TEXT("reconcile"));
-			ReconcileRuntimeSkeletalBindings((GFrameCounter % LocalBindingSweepFrames) == 0);
+			if ((GFrameCounter % LocalBindingSweepFrames) == 0) { ReconcileRuntimeSkeletalBindings(); }
+			else { ReconcileMirroredSkeletalBindings(); }
 		}
 		RefreshRuntimePlanEpoch();
 	}
@@ -388,8 +440,8 @@ void UAcCharacterPresentationDomain::TickDomain(const FAcFrameContextV2& Ctx, fl
 	ProfileRecolorBuilds = 0;
 	ProfileRecolorDeferred = 0;
 
-	TMap<uint32, FAcAnimatedObjectPresentationFrameV1> NextActiveObjects;
-	TMap<uint32, uint64> NextHostGenerations;
+	TMap<uint32, FActiveObjectV1> NextActiveObjects;
+	NextActiveObjects.Reserve(ActiveObjects.Num());
 	const double LoopStartSeconds = bProfile ? FPlatformTime::Seconds() : 0.0;
 	for (const FAcAnimatedObjectPresentationFrameV1& Published : Presentation.Objects)
 	{
@@ -405,14 +457,11 @@ void UAcCharacterPresentationDomain::TickDomain(const FAcFrameContextV2& Ctx, fl
 		{
 			continue;
 		}
-		NextActiveObjects.Add(Object.object_id, Published);
-		NextHostGenerations.Add(Object.object_id, HostGeneration);
+		NextActiveObjects.Add(Object.object_id, {Published.ObjectEpoch, HostGeneration});
 		FAcActorMirrorState* ExistingState = PresentationStates.Find(Object.object_id);
-		const FAcAnimatedObjectPresentationFrameV1* Previous = ActiveObjects.Find(Object.object_id);
-		const uint64* PreviousHostGeneration = ActiveHostGenerations.Find(Object.object_id);
+		const FActiveObjectV1* Previous = ActiveObjects.Find(Object.object_id);
 		const bool bIdentityChanged = Previous == nullptr ||
-			Previous->ObjectEpoch != Published.ObjectEpoch ||
-			PreviousHostGeneration == nullptr || *PreviousHostGeneration != HostGeneration;
+			Previous->ObjectEpoch != Published.ObjectEpoch || Previous->HostGeneration != HostGeneration;
 		if (Previous == nullptr || Previous->ObjectEpoch != Published.ObjectEpoch)
 		{
 			// A review clip belongs to the creature it was forced on, not to a reused id; a
@@ -430,8 +479,6 @@ void UAcCharacterPresentationDomain::TickDomain(const FAcFrameContextV2& Ctx, fl
 			ExistingState = nullptr;
 		}
 		FAcActorMirrorState& State = UpdateRuntimeAnimationCursor(Ctx, Published);
-		ActiveObjects.Add(Object.object_id, Published);
-		ActiveHostGenerations.Add(Object.object_id, HostGeneration);
 		if (State.ItemMaterialType != Object.item_material_type ||
 			State.ItemMaterialFlags != Object.material_flags)
 		{
@@ -566,7 +613,6 @@ void UAcCharacterPresentationDomain::TickDomain(const FAcFrameContextV2& Ctx, fl
 	}
 	HideCharactersAwaitingOutfits(Presentation);
 	ActiveObjects = MoveTemp(NextActiveObjects);
-	ActiveHostGenerations = MoveTemp(NextHostGenerations);
 	double MsWeather = 0.0;
 	double MsRecolor = 0.0;
 	double MsSeat = 0.0;

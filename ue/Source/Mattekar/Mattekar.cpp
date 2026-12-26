@@ -149,7 +149,7 @@ static FCrashGpu ReadCrashGpu()
 // channel when the host named them, and Sentry's gpu context plus a gpu.driver tag once the RHI
 // is up (the same fields a feedback report carries, AcFeedback::BuildEnvelope). Empty when there
 // is nothing to say.
-static FString BuildCrashSentryGameData(const FString& Version, const FString& Channel, const FCrashGpu& Gpu)
+static FString BuildCrashSentryGameData(const FString& Version, const FString& Channel, const FString& Flavor, const FCrashGpu& Gpu)
 {
 	const TSharedRef<FJsonObject> Event = MakeShared<FJsonObject>();
 	const TSharedRef<FJsonObject> Tags = MakeShared<FJsonObject>();
@@ -159,6 +159,11 @@ static FString BuildCrashSentryGameData(const FString& Version, const FString& C
 		Event->SetStringField(TEXT("environment"), Channel);
 		Tags->SetStringField(TEXT("process"), TEXT("game"));
 		Tags->SetStringField(TEXT("channel"), Channel);
+		// Played with another channel's defaults (bridge/tools/flavor.h).
+		if (!Flavor.IsEmpty())
+		{
+			Tags->SetStringField(TEXT("flavor"), Flavor);
+		}
 	}
 	if (!Gpu.Name.IsEmpty() || !Gpu.DriverVersion.IsEmpty())
 	{
@@ -223,7 +228,13 @@ static void TagCrashReports()
 		Version.Reset();
 		Channel.Reset();
 	}
-	const FString GameData = BuildCrashSentryGameData(Version, Channel, ReadCrashGpu());
+	FString Flavor;
+	if (!FParse::Value(FCommandLine::Get(), TEXT("MattekarFlavor="), Flavor) ||
+		!IsPlainValue(Flavor, 16, [](const TCHAR Character) { return Character >= TEXT('a') && Character <= TEXT('z'); }))
+	{
+		Flavor.Reset();
+	}
+	const FString GameData = BuildCrashSentryGameData(Version, Channel, Flavor, ReadCrashGpu());
 	if (!GameData.IsEmpty())
 	{
 		FGenericCrashContext::SetGameData(TEXT("__sentry"), GameData);
@@ -283,12 +294,14 @@ bool FMattekarCrashSentryGameDataTest::RunTest(const FString& Parameters)
 	Gpu.Api = TEXT("D3D12");
 	TSharedPtr<FJsonObject> Event;
 	if (!TestTrue(TEXT("the game data is JSON"), FJsonSerializer::Deserialize(
-		TJsonReaderFactory<>::Create(BuildCrashSentryGameData(TEXT("1.4.2"), TEXT("beta"), Gpu)), Event) && Event.IsValid()))
+		TJsonReaderFactory<>::Create(BuildCrashSentryGameData(TEXT("1.4.2"), TEXT("test"), TEXT("beta"), Gpu)), Event) && Event.IsValid()))
 	{
 		return false;
 	}
 	TestEqual(TEXT("the release"), Event->GetStringField(TEXT("release")), FString(TEXT("mattekar@1.4.2")));
-	TestEqual(TEXT("the channel tag"), Event->GetObjectField(TEXT("tags"))->GetStringField(TEXT("channel")), FString(TEXT("beta")));
+	TestEqual(TEXT("the channel tag"), Event->GetObjectField(TEXT("tags"))->GetStringField(TEXT("channel")), FString(TEXT("test")));
+	TestEqual(TEXT("the environment stays the install's channel"), Event->GetStringField(TEXT("environment")), FString(TEXT("test")));
+	TestEqual(TEXT("the flavor tag"), Event->GetObjectField(TEXT("tags"))->GetStringField(TEXT("flavor")), FString(TEXT("beta")));
 	TestEqual(TEXT("the driver tag"), Event->GetObjectField(TEXT("tags"))->GetStringField(TEXT("gpu.driver")), FString(TEXT("591.44")));
 	const TSharedPtr<FJsonObject> Context = Event->GetObjectField(TEXT("contexts"))->GetObjectField(TEXT("gpu"));
 	TestEqual(TEXT("the adapter, quotes escaped"), Context->GetStringField(TEXT("name")), Gpu.Name);
@@ -299,12 +312,12 @@ bool FMattekarCrashSentryGameDataTest::RunTest(const FString& Parameters)
 
 	// A developer's run: the adapter alone, no release.
 	if (TestTrue(TEXT("a developer run's data is JSON"), FJsonSerializer::Deserialize(
-		TJsonReaderFactory<>::Create(BuildCrashSentryGameData(FString(), FString(), Gpu)), Event) && Event.IsValid()))
+		TJsonReaderFactory<>::Create(BuildCrashSentryGameData(FString(), FString(), FString(), Gpu)), Event) && Event.IsValid()))
 	{
 		TestFalse(TEXT("no release"), Event->HasField(TEXT("release")));
 		TestTrue(TEXT("still the gpu"), Event->GetObjectField(TEXT("contexts"))->HasField(TEXT("gpu")));
 	}
-	TestEqual(TEXT("before the RHI, with no release: nothing"), BuildCrashSentryGameData(FString(), FString(), FCrashGpu{}), FString());
+	TestEqual(TEXT("before the RHI, with no release: nothing"), BuildCrashSentryGameData(FString(), FString(), FString(), FCrashGpu{}), FString());
 	return true;
 }
 

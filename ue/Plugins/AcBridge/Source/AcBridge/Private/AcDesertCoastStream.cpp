@@ -1,4 +1,5 @@
 #include "AcDesertCoastStream.h"
+#include "AcRegionalPageFile.h"
 #include "AcRegionalScenery.h"
 #include "AcRegionalSceneryData.h"
 #include "AcRuntimeTexture.h"
@@ -6,15 +7,18 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/StreamableManager.h"
 #include "Engine/Texture2D.h"
-#include "HAL/PlatformFileManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Math/RotationMatrix.h"
 #include "Misc/Compression.h"
-#include "Misc/Crc.h"
 #include "Misc/Paths.h"
 #include "Serialization/MemoryReader.h"
 
 static constexpr int32 CoastMeshCount = 24;
+
+static int32 GetCoastFieldSide(int32 Index)
+{
+	return Index == 0 ? 516 : 260;
+}
 
 static FSoftObjectPath CoastKitPath(const FString& Directory, const FString& Name)
 {
@@ -24,98 +28,36 @@ static FSoftObjectPath CoastKitPath(const FString& Directory, const FString& Nam
 bool FAcDesertCoastStream::Open()
 {
 	const FString Path = FPaths::ProjectContentDir() / TEXT("Mattekar/Rendition/BiomeDesertCoast/shore.acds");
-	File.Reset(FPlatformFileManager::Get().GetPlatformFile().OpenRead(*Path));
-	if (!File)
-	{
-		return false;
-	}
-	const int64 FileSize = File->Size();
-	if (FileSize <= 40)
-	{
-		File.Reset();
-		return false;
-	}
-	uint8 HeaderBytes[40] = {};
-	if (!File->Read(HeaderBytes, sizeof(HeaderBytes)))
-	{
-		File.Reset();
-		return false;
-	}
-	FMemoryReaderView HeaderReader(MakeArrayView(HeaderBytes, sizeof(HeaderBytes)));
-	uint32 Magic = 0, Checksum = 0;
-	HeaderReader << Magic;
-	HeaderReader.Seek(36);
-	HeaderReader << Checksum;
+	uint32 Magic = 0;
+	File = FAcRegionalPageFile::Open(Path, Magic);
 	const bool bDuneFields = Magic == 0x32444341;
-	if (!bDuneFields && Magic != 0x31444341)
+	if (!File || (!bDuneFields && Magic != 0x31444341))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Invalid desert coast tier magic: %s"), *Path);
-		File.Reset();
+		UE_LOG(LogTemp, Warning, TEXT("Missing or invalid desert coast tier: %s"), *Path);
 		return false;
 	}
-	TArray<uint8> Chunk;
-	Chunk.SetNumUninitialized(1024 * 1024);
-	uint32 RunningCrc = 0;
-	int64 Remaining = FileSize - 40;
-	while (Remaining > 0)
+	FArchive& Reader = File->GetArchive();
+	while (Reader.Tell() < Reader.TotalSize())
 	{
-		const int64 ToRead = FMath::Min<int64>(Remaining, Chunk.Num());
-		if (!File->Read(Chunk.GetData(), ToRead))
-		{
-			File.Reset();
-			return false;
-		}
-		RunningCrc = FCrc::MemCrc32(Chunk.GetData(), int32(ToRead), RunningCrc);
-		Remaining -= ToRead;
-	}
-	if (RunningCrc != Checksum)
-	{
-		UE_LOG(LogTemp, Warning, TEXT("Invalid desert coast tier checksum: %s"), *Path);
-		File.Reset();
-		return false;
-	}
-	if (!File->Seek(40))
-	{
-		File.Reset();
-		return false;
-	}
-	const int64 PageHeaderSize = bDuneFields ? 34 : 26;
-	uint8 PageHeader[34] = {};
-	while (File->Tell() < FileSize)
-	{
-		if (File->Tell() + PageHeaderSize > FileSize || !File->Read(PageHeader, PageHeaderSize))
-		{
-			File.Reset();
-			Pages.Reset();
-			return false;
-		}
-		FMemoryReaderView Reader(MakeArrayView(PageHeader, int32(PageHeaderSize)));
 		FPage Page;
+		FLayout& Layout = Page.Layout;
 		uint16 Word = 0;
-		Reader << Word << Page.Fields[0] << Page.Fields[1] << Page.Fields[2];
+		Reader << Word << Layout.Fields[0] << Layout.Fields[1] << Layout.Fields[2];
 		if (bDuneFields)
 		{
-			Reader << Page.Fields[3] << Page.GrassBytes;
+			Reader << Layout.Fields[3] << Layout.GrassBytes;
 		}
-		Reader << Page.StrandCount << Page.CatchCount << Page.PlacementBytes;
-		const int64 FieldBytes = int64(Page.Fields[0]) + Page.Fields[1] + Page.Fields[2] + Page.Fields[3];
-		Page.Offset = File->Tell();
-		const int64 End = Page.Offset + FieldBytes + Page.GrassBytes + Page.PlacementBytes;
-		if (Reader.IsError() || !FieldBytes || End > FileSize || Pages.Contains(Word) ||
-			Page.StrandCount > 100000 || Page.CatchCount > 100000 ||
-			(bool(Page.StrandCount || Page.CatchCount) != bool(Page.PlacementBytes)))
+		Reader << Layout.StrandCount << Layout.CatchCount << Layout.PlacementBytes;
+		Layout.Offset = Reader.Tell();
+		const int64 End = Layout.Offset + Layout.GetBytes();
+		if (Reader.IsError() || !Layout.GetFieldBytes() || End > Reader.TotalSize() || Pages.Contains(Word) ||
+			Layout.StrandCount > 100000 || Layout.CatchCount > 100000 ||
+			(bool(Layout.StrandCount || Layout.CatchCount) != bool(Layout.PlacementBytes)))
 		{
-			File.Reset();
-			Pages.Reset();
 			return false;
 		}
-		Pages.Add(Word, Page);
-		if (!File->Seek(End))
-		{
-			File.Reset();
-			Pages.Reset();
-			return false;
-		}
+		Pages.Add(Word, MoveTemp(Page));
+		Reader.Seek(End);
 	}
 	const FString Root = TEXT("/Game/Mattekar/Rendition/WorldArt/DesertCoast");
 	// Slots use the same order as the pilot's shoreline meshes and upper beach catches.
@@ -171,42 +113,112 @@ void FAcDesertCoastStream::ApplyFields(UMaterialInstanceDynamic& Material, const
 		Region.CoastFields[1] ? 1.f : 0.f, Region.CoastFields[2] ? 1.f : 0.f, 0.f));
 }
 
-UAcRegionalSceneryData* FAcDesertCoastStream::Realize(UAcRegionalScenerySubsystem& Owner, uint32 Word, const FPage& Page) const
+FAcDesertCoastStream::FDecodedPage FAcDesertCoastStream::Decode(const FLayout& Layout, const TArray<uint8>& Bytes)
 {
-	if (!File)
+	FDecodedPage Page;
+	if (Bytes.Num() != Layout.GetBytes())
 	{
-		return nullptr;
+		return Page;
 	}
-	const int64 TotalBytes = int64(Page.Fields[0]) + Page.Fields[1] + Page.Fields[2] + Page.Fields[3] +
-		Page.GrassBytes + Page.PlacementBytes;
-	TArray<uint8> PageBytes;
-	PageBytes.SetNumUninitialized(int32(TotalBytes));
-	if (!File->Seek(Page.Offset) || !File->Read(PageBytes.GetData(), TotalBytes))
+	const uint8* Data = Bytes.GetData();
+	for (int32 Index = 0; Index < FieldCount; ++Index)
+	{
+		if (const uint32 Size = Layout.Fields[Index])
+		{
+			Page.Fields[Index] = FAcRuntimeTexture::DecodeLinearField(Data, Size, GetCoastFieldSide(Index));
+			if (Page.Fields[Index].IsEmpty())
+			{
+				return Page;
+			}
+			Data += Size;
+		}
+	}
+	if (Layout.GrassBytes)
+	{
+		Page.Exclusion.SetNumUninitialized(128 * 128);
+		if (!FCompression::UncompressMemory(NAME_Zlib, Page.Exclusion.GetData(), Page.Exclusion.Num(), Data, Layout.GrassBytes))
+		{
+			return Page;
+		}
+		Data += Layout.GrassBytes;
+	}
+	Page.bValid = !Layout.PlacementBytes || DecodePieces(Layout, Data, Page.Groups);
+	return Page;
+}
+
+bool FAcDesertCoastStream::DecodePieces(const FLayout& Layout, const uint8* Data, TArray<FDecodedPage::FGroup>& OutGroups)
+{
+	TArray<uint8> Pieces;
+	Pieces.SetNumUninitialized(Layout.StrandCount * 17 + Layout.CatchCount * 21);
+	if (!FCompression::UncompressMemory(NAME_Zlib, Pieces.GetData(), Pieces.Num(), Data, Layout.PlacementBytes))
+	{
+		return false;
+	}
+	FMemoryReader Reader(Pieces);
+	TMap<uint8, int32> Groups;
+	for (uint32 Index = 0; Index < Layout.StrandCount + Layout.CatchCount; ++Index)
+	{
+		uint8 Slot = 0;
+		uint16 East = 0, North = 0, Yaw = 0, SizeX = 0, SizeY = 0, SizeZ = 0;
+		int16 SlopeX = 0, SlopeY = 0;
+		float Height = 0.f;
+		Reader << Slot << East << North << Height;
+		const bool bStrand = Index < Layout.StrandCount;
+		if (bStrand)
+		{
+			if (Slot >= 9)
+			{
+				return false;
+			}
+			Slot += 7;
+		}
+		else
+		{
+			Reader << SlopeX << SlopeY;
+		}
+		Reader << Yaw << SizeX << SizeY << SizeZ;
+		if (Reader.IsError() || Slot >= CoastMeshCount || East >= 38400 || North >= 38400 ||
+			!FMath::IsFinite(Height) || !SizeX || !SizeY || !SizeZ)
+		{
+			return false;
+		}
+		int32* GroupIndex = Groups.Find(Slot);
+		if (!GroupIndex)
+		{
+			GroupIndex = &Groups.Add(Slot, OutGroups.Num());
+			OutGroups.AddDefaulted_GetRef().Slot = Slot;
+		}
+		const double Angle = Yaw * (UE_DOUBLE_TWO_PI / 65536.);
+		const double X = FMath::Cos(Angle), Y = FMath::Sin(Angle);
+		const double Dx = SlopeX / 4096., Dy = SlopeY / 4096.;
+		const FQuat Rotation = FRotationMatrix::MakeFromXZ(FVector(X, Y, Dx * X + Dy * Y), FVector(-Dx, -Dy, 1.)).ToQuat();
+		const double Lift = bStrand ? .09 * SizeX / 256. : 0.;
+		OutGroups[*GroupIndex].Instances.Emplace(Rotation, FVector(East * .5, North * -.5, Height + Lift),
+			FVector(SizeX, SizeY, SizeZ) / 256.);
+	}
+	return true;
+}
+
+UAcRegionalSceneryData* FAcDesertCoastStream::Realize(UAcRegionalScenerySubsystem& Owner, uint32 Word, FDecodedPage&& Page) const
+{
+	if (!Page.bValid)
 	{
 		return nullptr;
 	}
 	UAcRegionalSceneryData* Region = NewObject<UAcRegionalSceneryData>(&Owner);
-	const uint8* Data = PageBytes.GetData();
-	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Page.Fields); ++Index)
+	for (int32 Index = 0; Index < FieldCount; ++Index)
 	{
-		const uint32 Size = Page.Fields[Index];
-		UTexture2D* Field = Size ? FAcRuntimeTexture::CreateLinearField(Data, Size, Index == 0 ? 516 : 260) : nullptr;
-		if (Size && !Field)
+		const TArray64<uint8>& Pixels = Page.Fields[Index];
+		UTexture2D* Field = Pixels.IsEmpty() ? nullptr : FAcRuntimeTexture::CreateLinearField(Pixels, GetCoastFieldSide(Index));
+		if (!Pixels.IsEmpty() && !Field)
 		{
 			return nullptr;
 		}
 		Region->CoastFields.Add(Field);
-		Data += Size;
 	}
-	if (Page.GrassBytes)
+	if (!Page.Exclusion.IsEmpty())
 	{
-		TArray<uint8>& Exclusion = Region->GrassMasks.Add(Word).Exclusion;
-		Exclusion.SetNumUninitialized(128 * 128);
-		if (!FCompression::UncompressMemory(NAME_Zlib, Exclusion.GetData(), Exclusion.Num(), Data, Page.GrassBytes))
-		{
-			return nullptr;
-		}
-		Data += Page.GrassBytes;
+		Region->GrassMasks.Add(Word).Exclusion = MoveTemp(Page.Exclusion);
 	}
 	for (int32 Index = CoastMeshCount; Index + 2 < Kit.Num(); Index += 3)
 	{
@@ -223,68 +235,22 @@ UAcRegionalSceneryData* FAcDesertCoastStream::Realize(UAcRegionalScenerySubsyste
 	FAcRegionalSceneryCell& Cell = Region->Cells.AddDefaulted_GetRef();
 	Cell.Landblocks.Add(Word);
 	Cell.OriginCm = FVector((Word >> 8) * 19200., -double(Word & 255) * 19200., 0.);
-	if (!Page.PlacementBytes)
+	for (FDecodedPage::FGroup& Pieces : Page.Groups)
 	{
-		return Region;
-	}
-	TArray<uint8> Pieces;
-	Pieces.SetNumUninitialized(Page.StrandCount * 17 + Page.CatchCount * 21);
-	if (!FCompression::UncompressMemory(NAME_Zlib, Pieces.GetData(), Pieces.Num(), Data, Page.PlacementBytes))
-	{
-		return nullptr;
-	}
-	FMemoryReader Reader(Pieces);
-	TMap<uint8, int32> Groups;
-	for (uint32 Index = 0; Index < Page.StrandCount + Page.CatchCount; ++Index)
-	{
-		uint8 Slot = 0;
-		uint16 East = 0, North = 0, Yaw = 0, SizeX = 0, SizeY = 0, SizeZ = 0;
-		int16 SlopeX = 0, SlopeY = 0;
-		float Height = 0.f;
-		Reader << Slot << East << North << Height;
-		const bool bStrand = Index < Page.StrandCount;
-		if (bStrand)
-		{
-			if (Slot >= 9)
-			{
-				return nullptr;
-			}
-			Slot += 7;
-		}
-		else
-		{
-			Reader << SlopeX << SlopeY;
-		}
-		Reader << Yaw << SizeX << SizeY << SizeZ;
-		if (Reader.IsError() || Slot >= CoastMeshCount || East >= 38400 || North >= 38400 ||
-			!FMath::IsFinite(Height) || !SizeX || !SizeY || !SizeZ)
+		const uint8 Slot = Pieces.Slot;
+		UStaticMesh* Mesh = Cast<UStaticMesh>(Kit[Slot].ResolveObject());
+		if (!Mesh)
 		{
 			return nullptr;
 		}
-		int32* GroupIndex = Groups.Find(Slot);
-		if (!GroupIndex)
-		{
-			UStaticMesh* Mesh = Cast<UStaticMesh>(Kit[Slot].ResolveObject());
-			if (!Mesh)
-			{
-				return nullptr;
-			}
-			GroupIndex = &Groups.Add(Slot, Cell.Groups.Num());
-			FAcRegionalMeshGroup& Group = Cell.Groups.AddDefaulted_GetRef();
-			Group.Mesh = Mesh;
-			Group.CullDistanceCm = Slot < 7 || Slot >= 16 ? 16000 : 9000;
-			Group.bRootedWind = Slot == 5 || Slot == 6 || Slot == 16;
-			Group.bPinnedToGround = Slot == 17 || Slot == 18;
-			Group.bCastShadow = Group.bPinnedToGround;
-			Group.bCastContactShadow = false;
-		}
-		const double Angle = Yaw * (UE_DOUBLE_TWO_PI / 65536.);
-		const double X = FMath::Cos(Angle), Y = FMath::Sin(Angle);
-		const double Dx = SlopeX / 4096., Dy = SlopeY / 4096.;
-		const FQuat Rotation = FRotationMatrix::MakeFromXZ(FVector(X, Y, Dx * X + Dy * Y), FVector(-Dx, -Dy, 1.)).ToQuat();
-		const double Lift = bStrand ? .09 * SizeX / 256. : 0.;
-		Cell.Groups[*GroupIndex].Instances.Emplace(Rotation, FVector(East * .5, North * -.5, Height + Lift),
-			FVector(SizeX, SizeY, SizeZ) / 256.);
+		FAcRegionalMeshGroup& Group = Cell.Groups.AddDefaulted_GetRef();
+		Group.Mesh = Mesh;
+		Group.CullDistanceCm = Slot < 7 || Slot >= 16 ? 16000 : 9000;
+		Group.bRootedWind = Slot == 5 || Slot == 6 || Slot == 16;
+		Group.bPinnedToGround = Slot == 17 || Slot == 18;
+		Group.bCastShadow = Group.bPinnedToGround;
+		Group.bCastContactShadow = false;
+		Group.Instances = MoveTemp(Pieces.Instances);
 	}
 	return Region;
 }
@@ -292,13 +258,14 @@ UAcRegionalSceneryData* FAcDesertCoastStream::Realize(UAcRegionalScenerySubsyste
 bool FAcDesertCoastStream::IsPending(uint32 Word) const
 {
 	const FPage* Page = Pages.Find(Word);
-	return Page && Page->GrassBytes && !Page->Installed.IsValid() && !Page->bFailed;
+	return Page && Page->Layout.GrassBytes && !Page->Installed.IsValid() && !Page->bFailed;
 }
 
 void FAcDesertCoastStream::Update(UAcRegionalScenerySubsystem& Owner, const TSet<uint32>& Resident)
 {
 	bool bWanted = false;
 	int32 Budget = 2;
+	int32 Reads = 0;
 	for (auto& [Word, Page] : Pages)
 	{
 		if (!Resident.Contains(Word))
@@ -308,10 +275,11 @@ void FAcDesertCoastStream::Update(UAcRegionalScenerySubsystem& Owner, const TSet
 				Owner.RemoveRegion(*Region);
 				Page.Installed.Reset();
 			}
+			Page.Read = {};
 			continue;
 		}
 		bWanted = true;
-		if (Page.Installed.IsValid() || Page.bFailed || Budget == 0)
+		if (Page.Installed.IsValid() || Page.bFailed)
 		{
 			continue;
 		}
@@ -319,12 +287,21 @@ void FAcDesertCoastStream::Update(UAcRegionalScenerySubsystem& Owner, const TSet
 		{
 			KitLoad = UAssetManager::GetStreamableManager().RequestAsyncLoad(Kit);
 		}
-		if (KitLoad && !KitLoad->HasLoadCompleted())
+		const bool bRead = File->PollPage(Page.Read, Page.Layout.Offset, Page.Layout.GetBytes(), Reads,
+			[Layout = Page.Layout](const TArray<uint8>& Bytes) { return Decode(Layout, Bytes); });
+		if (!bRead)
+		{
+			// Pages appear in the file's order, so the later ones wait for this one.
+			Budget = 0;
+		}
+		if (Budget == 0 || (KitLoad && !KitLoad->HasLoadCompleted()))
 		{
 			continue;
 		}
 		--Budget;
-		if (UAcRegionalSceneryData* Region = Realize(Owner, Word, Page))
+		UAcRegionalSceneryData* Region = Realize(Owner, Word, MoveTemp(Page.Read.GetResult()));
+		Page.Read = {};
+		if (Region)
 		{
 			Owner.AddRegion(*Region);
 			Page.Installed = Region;

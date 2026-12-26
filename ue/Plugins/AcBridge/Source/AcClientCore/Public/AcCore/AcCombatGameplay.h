@@ -8,6 +8,7 @@
 namespace AcCore
 {
 	class FShadowState;
+	struct FShadowObject;
 
 	enum class ECombatMode : uint32_t
 	{
@@ -44,6 +45,8 @@ namespace AcCore
 	// quality only when one arrives; a server that answers with the stance motion alone (GDLE) never sends it.
 	AC_CORE_API bool SetSentPlayerCombatMode(FShadowState& World, ECombatMode Mode);
 	AC_CORE_API ECombatMode GetDefaultCombatMode(const FShadowState& World);
+	// What the player has in the hand that decides the combat mode: the weapon, else the held item. Null with neither.
+	AC_CORE_API const FShadowObject* FindReadiedItem(const FShadowState& World);
 	AC_CORE_API bool IsCombatModeCompatible(const FShadowState& World, ECombatMode Mode);
 	AC_CORE_API bool IsCombatMotionReady(ECombatMode Mode, const FCombatMotionState& Motion, bool bForAttack);
 	AC_CORE_API uint32_t ResolveCombatTarget(const FShadowState& World, uint32_t Selection);

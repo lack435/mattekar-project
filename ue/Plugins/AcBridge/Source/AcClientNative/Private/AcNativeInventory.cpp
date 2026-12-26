@@ -1,13 +1,16 @@
 #include "AcNativeInventory.h"
 
+#include "AcCore/AcCombatGameplay.h"
 #include "AcCore/AcInboundMessages.h"
 #include "AcCore/AcItemNames.h"
+#include "AcCore/AcSelectionCycle.h"
 #include "AcCore/AcShadowState.h"
 #include "AcNativeCombat.h"
 #include "AcNativeDecalChannel.h"
 #include "AcNativeSessionWorker.h"
 #include "AcNativeRynthLink.h"
 #include "AcNativeWeenieErrorText.h"
+#include "AcNativeWireText.h"
 #include "Containers/StringConv.h"
 #include "Logging/LogMacros.h"
 #include "Math/Quat.h"
@@ -29,7 +32,7 @@ static FString AcInventoryStackDisplayName(const AcCore::FShadowState& World, ui
 	const auto Item = World.GetItems().find(ItemId);
 	const uint32 Count = Item == World.GetItems().end() ? Description.StackSize :
 		Item->second.StackSize.value_or(Description.StackSize);
-	return UTF8_TO_TCHAR(AcCore::FormatItemStackName(Description, Count).c_str());
+	return AcDecodeNativeWireText(AcCore::FormatItemStackName(Description, Count));
 }
 
 FString AcNativeInventoryRefusalText(const AcCore::FInventoryDecision& Decision, const AcCore::FShadowState& World,
@@ -58,6 +61,29 @@ FString AcNativeInventoryRefusalText(const AcCore::FInventoryDecision& Decision,
 		}
 		return FString::Printf(TEXT("The %s can't be put in the container"), *Name);
 	}
+	case EInventoryRefusal::NotUseable:
+	case EInventoryRefusal::MustWield:
+	case EInventoryRefusal::DroppingOwnTradeOffer:
+	{
+		const auto Item = World.GetObjects().find(ItemId);
+		const FString Name = Item == World.GetObjects().end() ? TEXT("item") :
+			AcInventoryStackDisplayName(World, ItemId, Item->second.Description.Weenie);
+		if (Decision.Refusal == EInventoryRefusal::MustWield)
+		{
+			return FString::Printf(TEXT("You must wield the %s to use it"), *Name);
+		}
+		if (Decision.Refusal == EInventoryRefusal::DroppingOwnTradeOffer)
+		{
+			return FString::Printf(TEXT("You are trading the %s, it cannot be dropped"), *Name);
+		}
+		if (!AcCore::IsAttackable(World, ItemId))
+		{
+			return FString::Printf(TEXT("The %s cannot be used"), *Name);
+		}
+		// Retail says "click on the dove icon first", which only its own toolbar has, and nothing in combat.
+		return AcCore::GetPlayerCombatMode(World) == AcCore::ECombatMode::NonCombat ?
+			FString::Printf(TEXT("To attack %s, enter combat mode first"), *Name) : FString();
+	}
 	case EInventoryRefusal::InvalidDestination: return TEXT("Choose an accessible container or a compatible equipment slot.");
 	case EInventoryRefusal::ContainerFull: return TEXT("There is no room for that item.");
 	case EInventoryRefusal::InvalidQuantity: return TEXT("That item quantity is unavailable.");
@@ -68,7 +94,7 @@ FString AcNativeInventoryRefusalText(const AcCore::FInventoryDecision& Decision,
 	{
 		const auto Launcher = World.GetObjects().find(Decision.BlockingItemId);
 		const FString Name = Launcher == World.GetObjects().end() ? TEXT("the equipped weapon") :
-			UTF8_TO_TCHAR(AcCore::FormatItemDisplayName(Launcher->second.Description.Weenie).c_str());
+			AcDecodeNativeWireText(AcCore::FormatItemDisplayName(Launcher->second.Description.Weenie));
 		return FString::Printf(TEXT("Cannot be used with %s"), *Name);
 	}
 	case EInventoryRefusal::ClothingOverlap:
@@ -76,7 +102,7 @@ FString AcNativeInventoryRefusalText(const AcCore::FInventoryDecision& Decision,
 		const auto Blocker = World.GetObjects().find(Decision.BlockingItemId);
 		if (Blocker != World.GetObjects().end())
 		{
-			const FString Name = UTF8_TO_TCHAR(AcCore::FormatItemDisplayName(Blocker->second.Description.Weenie).c_str());
+			const FString Name = AcDecodeNativeWireText(AcCore::FormatItemDisplayName(Blocker->second.Description.Weenie));
 			return FString::Printf(TEXT("You must remove your %s to wear that"), *Name);
 		}
 		return TEXT("You must remove the overlapping item to wear that");
@@ -96,13 +122,13 @@ FString AcNativeInventoryRefusalText(const AcCore::FInventoryDecision& Decision,
 		const auto Item = World.GetObjects().find(ItemId);
 		if (Item != World.GetObjects().end() && (Item->second.Description.Weenie.ValidLocations & 0x00100000u) != 0)
 		{
-			const FString Name = UTF8_TO_TCHAR(AcCore::FormatItemDisplayName(Item->second.Description.Weenie).c_str());
+			const FString Name = AcDecodeNativeWireText(AcCore::FormatItemDisplayName(Item->second.Description.Weenie));
 			return FString::Printf(TEXT("The %s can't be wielded"), *Name);
 		}
 		const auto Weapon = World.GetObjects().find(AcCore::FindEquippedWeaponBlockingOffHand(World));
 		if (Weapon != World.GetObjects().end())
 		{
-			const FString Name = UTF8_TO_TCHAR(AcCore::FormatItemDisplayName(Weapon->second.Description.Weenie).c_str());
+			const FString Name = AcDecodeNativeWireText(AcCore::FormatItemDisplayName(Weapon->second.Description.Weenie));
 			return FString::Printf(TEXT("A shield may not be worn with the %s"), *Name);
 		}
 		return TEXT("A shield may not be worn with the equipped weapon");
@@ -111,7 +137,7 @@ FString AcNativeInventoryRefusalText(const AcCore::FInventoryDecision& Decision,
 	{
 		const auto Door = World.GetObjects().find(ItemId);
 		const FString Name = Door == World.GetObjects().end() ? TEXT("Door") :
-			UTF8_TO_TCHAR(AcCore::FormatItemDisplayName(Door->second.Description.Weenie).c_str());
+			AcDecodeNativeWireText(AcCore::FormatItemDisplayName(Door->second.Description.Weenie));
 		return FString::Printf(TEXT("You can't open or close this %s that way"), *Name);
 	}
 	default: return TEXT("That item action is unavailable in the native client.");
@@ -148,7 +174,7 @@ static FString AcNativeInventoryFailureNotice(const AcCore::FInventoryDecision& 
 	}
 	const auto Item = World.GetObjects().find(ItemId);
 	const FString Name = Item == World.GetObjects().end() ? FString(TEXT("item")) :
-		UTF8_TO_TCHAR(AcCore::FormatItemDisplayName(Item->second.Description.Weenie).c_str());
+		AcDecodeNativeWireText(AcCore::FormatItemDisplayName(Item->second.Description.Weenie));
 	return FString::Printf(TEXT("The %s can't be %s"), Name.IsEmpty() ? TEXT("item") : *Name, Action);
 }
 
@@ -184,8 +210,8 @@ void FAcNativeSessionWorker::PostInventoryUseNotice(uint32 ItemId, uint32 Target
 			return;
 		}
 		const AcCore::FPublicWeenieDesc& TargetDescription = Target->second.Description.Weenie;
-		const FString SourceName = UTF8_TO_TCHAR(AcCore::FormatItemDisplayName(SourceDescription).c_str());
-		const FString TargetName = UTF8_TO_TCHAR(AcCore::FormatItemDisplayName(TargetDescription).c_str());
+		const FString SourceName = AcDecodeNativeWireText(AcCore::FormatItemDisplayName(SourceDescription));
+		const FString TargetName = AcDecodeNativeWireText(AcCore::FormatItemDisplayName(TargetDescription));
 		constexpr uint32 PlayerDescriptionFlag = 0x08;
 		const bool bPlayerTarget = (TargetDescription.DescriptionFlags & PlayerDescriptionFlag) != 0;
 		PostGameplayNotice(*FString::Printf(TEXT("Using the %s%s%s"), *SourceName,
@@ -566,6 +592,13 @@ EAcNativeGameplayResult FAcNativeSessionWorker::RequestInventory(const AcCore::F
 void FAcNativeSessionWorker::ExpireInventory(double Now)
 {
 	ExpirePluginRefusals(Now);
+	{
+		FScopeLock Lock(&UpdateMutex);
+		if (ExternalContainer.IsOpenOverdue(Now))
+		{
+			ExternalContainer.ForgetOpening(FocusUse.ItemId);
+		}
+	}
 	if (RynthUseDeadline && Now >= RynthUseDeadline)
 	{
 		// The server never ended Rynth's use. One that still comes is passed on as any server message is: it names no
@@ -669,6 +702,7 @@ void FAcNativeSessionWorker::FinishInventory(uint32 ResultState, uint32 ResultEr
 	PendingGroundMerge.Reset();
 	PendingInventory = {};
 	PendingInventoryItem = 0;
+	GiftRefusalCode = 0;
 	if (Decal && DecalInventoryTicket && !bCloseRequested.load())
 	{
 		using AcDecal::EResult;
@@ -734,18 +768,10 @@ void FAcNativeSessionWorker::FinishInventory(uint32 ResultState, uint32 ResultEr
 	}
 }
 
-// Retail's InventoryFailure handler prints the code's own sentence after the item's line, for any item
-// (re/offsets/chat.md, "InventoryServerSaveFailed"). The seven codes it leaves out come with an explanation of their own.
-void FAcNativeSessionWorker::ObserveInventoryRefusal(const AcCore::FInboundMessage& Message)
+// The seven codes retail's InventoryFailure handler prints no sentence for: the server explains them in a line of their own.
+static bool IsExplainedInOwnLine(uint32 Code)
 {
-	const auto* Event = std::get_if<AcCore::FInventoryEvent>(&Message.Payload);
-	const auto* Failure = Event && Event->Type == AcCore::EInventoryEventType::InventoryFailure &&
-		Event->Envelope.ObjectId == PlayerId ? std::get_if<AcCore::FInventoryError>(&Event->Payload) : nullptr;
-	if (!Failure)
-	{
-		return;
-	}
-	switch (Failure->ErrorCode)
+	switch (Code)
 	{
 	case 0x001E:
 	case 0x002B:
@@ -754,9 +780,22 @@ void FAcNativeSessionWorker::ObserveInventoryRefusal(const AcCore::FInboundMessa
 	case 0x046A:
 	case 0x04CE:
 	case 0x04CF:
-		return;
+		return true;
 	default:
-		break;
+		return false;
+	}
+}
+
+// Retail's InventoryFailure handler prints the code's own sentence after the item's line, for any item
+// (re/offsets/chat.md, "InventoryServerSaveFailed").
+void FAcNativeSessionWorker::ObserveInventoryRefusal(const AcCore::FInboundMessage& Message)
+{
+	const auto* Event = std::get_if<AcCore::FInventoryEvent>(&Message.Payload);
+	const auto* Failure = Event && Event->Type == AcCore::EInventoryEventType::InventoryFailure &&
+		Event->Envelope.ObjectId == PlayerId ? std::get_if<AcCore::FInventoryError>(&Event->Payload) : nullptr;
+	if (!Failure || IsExplainedInOwnLine(Failure->ErrorCode))
+	{
+		return;
 	}
 	FAcNativeGameplayText Notice;
 	if (AcFormatNativeWeenieError(Failure->ErrorCode, {}, Notice.Text, Notice.ChatType) && !Notice.Text.IsEmpty())
@@ -774,6 +813,17 @@ void FAcNativeSessionWorker::ObserveInventory(const AcCore::FInboundMessage& Mes
 {
 	using AcCore::EInventoryEventType;
 	ObserveCastOutsideMagic(Message);
+	if (const auto* Said = std::get_if<AcCore::FCommunicationEvent>(&Message.Payload);
+		Said && Said->Type == AcCore::ECommunicationEventType::WeenieErrorWithString &&
+		PendingInventory.Type == AcCore::EInventoryActionType::Give)
+	{
+		// The line names no item, so take only the codes that explain a refused item.
+		if (const auto* Reason = std::get_if<AcCore::FCommunicationError>(&Said->Payload);
+			Reason && IsExplainedInOwnLine(Reason->ErrorCode))
+		{
+			GiftRefusalCode = Reason->ErrorCode;
+		}
+	}
 	const auto* Event = std::get_if<AcCore::FInventoryEvent>(&Message.Payload);
 	const bool bUseDone = Event && Event->Type == EInventoryEventType::UseDone && Event->Envelope.ObjectId == PlayerId;
 	if (bUseDone)
@@ -790,6 +840,14 @@ void FAcNativeSessionWorker::ObserveInventory(const AcCore::FInboundMessage& Mes
 				PostGameplayNotice(TEXT("Enter magic combat mode before casting a spell."));
 			}
 			bCastIgnoredOutsideMagic = false;
+		}
+		constexpr uint32 TooBusy = 0x001Du;
+		const uint32* Refusal = std::get_if<uint32>(&Event->Payload);
+		const bool bRetried = Refusal && *Refusal == TooBusy && RetryBusyFocusUse(FPlatformTime::Seconds());
+		NoteUseAnswered();
+		if (bRetried)
+		{
+			return;
 		}
 		if (const uint32* ErrorCode = std::get_if<uint32>(&Event->Payload); ErrorCode && *ErrorCode)
 		{
@@ -888,7 +946,8 @@ void FAcNativeSessionWorker::ObserveInventory(const AcCore::FInboundMessage& Mes
 		}
 		FinishInventory(Completion.HasFailed() ? AC_INVENTORY_OPERATION_FAILED : AC_INVENTORY_OPERATION_SUCCEEDED,
 			Completion.HasFailed() ? AC_INVENTORY_ERROR_SERVER_REFUSED : AC_INVENTORY_ERROR_NONE,
-			Completion.Error, ErrorText.IsEmpty() ? nullptr : *ErrorText);
+			Completion.Error ? Completion.Error : Completion.HasFailed() ? GiftRefusalCode : 0,
+			ErrorText.IsEmpty() ? nullptr : *ErrorText);
 	}
 }
 
@@ -1041,6 +1100,7 @@ bool FAcNativeSessionWorker::ShowInventoryFailure(const AcCore::FInventoryIntent
 void FAcNativeSessionWorker::SendInventory(const FAcNativeInventoryCommand& Command, double Now)
 {
 	ReleaseUseAwaitingDone();
+	bFocusUsePending = Command.bFocusUse;
 	PendingInventoryRequestId = Command.RequestId;
 	AcCore::FInventoryIntent Intent = Command.Intent;
 	bPendingExternalClose = Intent.Kind == AcCore::EInventoryIntent::CloseContainer;
@@ -1078,13 +1138,15 @@ void FAcNativeSessionWorker::SendInventory(const FAcNativeInventoryCommand& Comm
 	}
 	if (bAttacking || (bUse && (bUseDoneUncertain || bPaced)))
 	{
-		const TCHAR* Reason = bAttacking ? TEXT("You cannot move or use an item while attacking.") :
+		const TCHAR* Reason = bAttacking ? TEXT("You cannot move or use an item while attacking") :
 			TEXT("Wait before using another item.");
 		if (bAttacking && bUse)
 		{
 			LogUseWhileAttacking(TEXT("refused"), Intent.ItemId, Now);
 		}
-		const bool bShow = ShowInventoryFailure(Intent, AC_INVENTORY_ERROR_NATIVE_NOT_READY, Reason, Now);
+		// Retail drops a use too soon after the last without a word.
+		const bool bShow = ShowInventoryFailure(Intent, AC_INVENTORY_ERROR_NATIVE_NOT_READY, Reason, Now) &&
+			(bAttacking || bUseDoneUncertain);
 		FinishInventory(AC_INVENTORY_OPERATION_FAILED, AC_INVENTORY_ERROR_NATIVE_NOT_READY, 0, bShow ? Reason : nullptr);
 		return;
 	}
@@ -1161,7 +1223,7 @@ void FAcNativeSessionWorker::SendInventory(const FAcNativeInventoryCommand& Comm
 			PostGameplayNotice(TEXT("Source item not found!"));
 		}
 		FinishInventory(AC_INVENTORY_OPERATION_FAILED, AC_INVENTORY_ERROR_NATIVE_REJECTED, 0,
-			bShow ? *RefusalText : nullptr);
+			bShow && !RefusalText.IsEmpty() ? *RefusalText : nullptr);
 		return;
 	}
 	if (PendingInventory.LocalAction == AcCore::EInventoryLocalAction::NoOp)
@@ -1219,7 +1281,7 @@ void FAcNativeSessionWorker::SendInventory(const FAcNativeInventoryCommand& Comm
 			const auto Blocker = WorldState.GetObjects().find(Stow->ItemId);
 			if (Stow->ContainerId == WorldState.GetPlayerId() && Blocker != WorldState.GetObjects().end())
 			{
-				const FString Name = UTF8_TO_TCHAR(AcCore::FormatItemDisplayName(Blocker->second.Description.Weenie).c_str());
+				const FString Name = AcDecodeNativeWireText(AcCore::FormatItemDisplayName(Blocker->second.Description.Weenie));
 				SentNotice = FString::Printf(TEXT("Moving %s to your backpack"), *Name);
 			}
 		}
@@ -1334,6 +1396,10 @@ bool FAcNativeSessionWorker::SendInventoryDecision(uint32 ItemId, double Now, bo
 		return false;
 	}
 	const AcCore::EInventoryActionType Type = PendingInventory.Type;
+	if (Type == AcCore::EInventoryActionType::Use || Type == AcCore::EInventoryActionType::UseWithTarget)
+	{
+		NoteUseSent(Now);
+	}
 	const bool bGroundSplit = Type == AcCore::EInventoryActionType::SplitToGround;
 	const bool bTrackPlacement = Type == AcCore::EInventoryActionType::SplitToContainer ||
 		Type == AcCore::EInventoryActionType::MergeStacks;
@@ -1381,16 +1447,30 @@ bool FAcNativeSessionWorker::SendInventoryDecision(uint32 ItemId, double Now, bo
 	{
 		if (!bPendingExternalClose)
 		{
+			if (AcCore::IsLockedContainer(WorldState, ItemId))
+			{
+				const auto& Description = WorldState.GetObjects().at(ItemId).Description.Weenie;
+				PostGameplayNotice(*FString::Printf(TEXT("The %s is locked"),
+					*AcDecodeNativeWireText(AcCore::FormatItemDisplayName(Description))));
+			}
 			PostInventoryUseNotice(ItemId);
 		}
-		FScopeLock Lock(&UpdateMutex);
-		if (ExternalContainer.BeginUse(WorldState, ItemId, bPendingExternalClose, InventoryDeadline) && Vendor.Id)
+		uint32 LeftContainer = 0;
 		{
-			// #9637: retail closes the vendor at the use (ClientUISystem::SetGroundObject 0x5652B0).
-			CloseVendorLocked(AC_VENDOR_CLOSE_USER);
+			FScopeLock Lock(&UpdateMutex);
+			if (ExternalContainer.BeginUse(WorldState, ItemId, bPendingExternalClose, InventoryDeadline, LeftContainer) &&
+				Vendor.Id)
+			{
+				// #9637: retail closes the vendor at the use (ClientUISystem::SetGroundObject 0x5652B0).
+				CloseVendorLocked(AC_VENDOR_CLOSE_USER);
+			}
+			Housing.ExpectUse(ItemId, InventoryDeadline);
+			Book.ExpectUse(ItemId, InventoryDeadline);
 		}
-		Housing.ExpectUse(ItemId, InventoryDeadline);
-		Book.ExpectUse(ItemId, InventoryDeadline);
+		if (LeftContainer)
+		{
+			SendStopViewing(LeftContainer);
+		}
 	}
 	if (IsUseAwaitingDone())
 	{

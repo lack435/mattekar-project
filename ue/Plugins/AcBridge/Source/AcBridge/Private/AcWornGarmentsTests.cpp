@@ -1,4 +1,5 @@
 #include "AcWornGarments.h"
+#include "AcCharacterTextureRemaps.h"
 #include "AcRuntimeSkeletalAssembly.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -81,6 +82,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcWornGarmentsMatchTest, "AcBridge.WornGarment
 bool FAcWornGarmentsMatchTest::RunTest(const FString& Parameters)
 {
 	TArray<FAcWornGarmentRegistration> Garments;
+	const FAcWornWearer NoLook{nullptr, [](int32) { return TConstArrayView<uint32>(); }};
 	Garments.Add({TEXT("robe"), {{0, 0x01001A19}, {1, 0x01001A0D}, {9, 0x01001962}}});
 	Garments.Add({TEXT("skirt"), {{0, 0x01001A19}, {1, 0x01001A0D}}});
 	Garments.Add({TEXT("chest"), {{9, 0x01001962}}});
@@ -88,16 +90,82 @@ bool FAcWornGarmentsMatchTest::RunTest(const FString& Parameters)
 	Body.Init(0x01000100, 17);
 	Body[0] = 0x01001A19;
 	Body[1] = 0x01001A0D;
-	TestEqual(TEXT("a partial group matches only its complete subset"), AcWornGarments::Match(Garments, Body), TArray<int32>{1});
+	TestEqual(TEXT("a partial group matches only its complete subset"), AcWornGarments::Match(Garments, Body, NoLook), TArray<int32>{1});
 	Body[9] = 0x01001962;
-	TestEqual(TEXT("the larger group wins and reserves its parts"), AcWornGarments::Match(Garments, Body), TArray<int32>{0});
+	TestEqual(TEXT("the larger group wins and reserves its parts"), AcWornGarments::Match(Garments, Body, NoLook), TArray<int32>{0});
 	FString Error;
 	TestFalse(TEXT("garments of different sizes are no tie"), AcWornGarments::FindTie(Garments, Error));
 	Garments.Add({TEXT("local"), {{9, 0x01001962}}});
 	TestTrue(TEXT("a tie across two catalogs is found once they are combined"), AcWornGarments::FindTie(Garments, Error));
 	Garments.Pop();
 	Body[1] = 0x01001A11;
-	TestEqual(TEXT("an entry on another GfxObj breaks the group"), AcWornGarments::Match(Garments, Body), TArray<int32>{2});
+	TestEqual(TEXT("an entry on another GfxObj breaks the group"), AcWornGarments::Match(Garments, Body, NoLook), TArray<int32>{2});
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcWornGarmentsLookTest, "AcBridge.WornGarments.Look",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FAcWornGarmentsLookTest::RunTest(const FString& Parameters)
+{
+	TArray<uint32> Faran = {0xFF000000, 0xFF102030, 0xFF405060, 0xFF000000};
+	TestEqual(TEXT("the checksum is the one tools/garments/looks.py writes, alpha aside"),
+		AcWornGarments::ColorCheck(TArray<uint32>{0xFF102030, 0x00405060}), 0x8B6721A5u);
+	FAcWornCatalog Catalog;
+	FString Error;
+	const FString Json = TEXT("{\"version\": 1, \"colors\": {\"faran\": {\"range\": [1, 2], \"checks\": [\"0x8B6721A5\"]}}, \"garments\": [")
+		TEXT("{\"directory\": \"robe\", \"entries\": [[1, \"0x01001A0D\"], [9, \"0x01001962\"]], \"looks\": [{\"textures\":")
+		TEXT(" {\"0x050003D4\": \"0x0500187D\", \"0x05001879\": \"0x05001879\"}, \"colors\": \"faran\"}]},")
+		TEXT("{\"directory\": \"robe\", \"entries\": [[1, \"0x01001A0D\"], [9, \"0x01001868\"]], \"looks\": []}]}");
+	if (!TestTrue(TEXT("looks parse"), AcWornGarments::ReadRegistrations(Json, TEXT("C:/Payloads"), false, Catalog, Error)))
+	{
+		return false;
+	}
+	TestFalse(TEXT("a look may not name colours the catalog lacks"), AcWornGarments::ReadRegistrations(
+		Json.Replace(TEXT("\"colors\": \"faran\""), TEXT("\"colors\": \"dho\"")), TEXT("C:/Payloads"), false, Catalog, Error));
+	AcWornGarments::ReadRegistrations(Json, TEXT("C:/Payloads"), false, Catalog, Error);
+
+	TArray<uint32> Body;
+	Body.Init(0x01000100, 17);
+	Body[1] = 0x01001A0D;
+	Body[9] = 0x01001962;
+	TArray<AcCore::FTextureMapChange> Changes = {{9, 0x050003D4, 0x0500187D}, {16, 0x05001879, 0x05000001}};
+	TArray<uint32> Palette = Faran;
+	const auto Worn = [&]
+	{
+		const FAcCharacterTextureRemaps Textures(nullptr, Changes);
+		return !AcWornGarments::Match(Catalog.Garments, Body, {&Textures, [&Palette](int32 Part)
+		{
+			return Part == 9 ? TConstArrayView<uint32>(Palette) : TConstArrayView<uint32>();
+		}}).IsEmpty();
+	};
+	TestTrue(TEXT("a robe in its textures and colours takes the garment"), Worn());
+	Palette[2] = 0xFF405061;
+	TestFalse(TEXT("another robe on the same meshes and textures, in its own colours, does not"), Worn());
+	Palette = Faran;
+	Palette[0] = Palette[3] = 0xFFFFFFFF;
+	TestTrue(TEXT("changed back, whatever the wearer's other colours"), Worn());
+	Palette.Reset();
+	TestFalse(TEXT("no palette, no garment"), Worn());
+	Palette = Faran;
+	Changes[0].NewTextureId = 0x05001890;
+	TestFalse(TEXT("another texture set on the same meshes does not"), Worn());
+	Changes[0].NewTextureId = 0x0500187D;
+	Changes[1].PartIndex = 1;
+	TestFalse(TEXT("nor one that changes a texture the look keeps"), Worn());
+	Changes.RemoveAt(1);
+	TestTrue(TEXT("swapped back"), Worn());
+	Changes.Reset();
+	TestFalse(TEXT("nor the meshes' own textures"), Worn());
+	const TMap<uint32, uint32> Bridge = {{0x050003D4, 0x0500187D}};
+	const FAcCharacterTextureRemaps Legacy(&Bridge, {});
+	const auto Colors = [&Faran](int32) { return TConstArrayView<uint32>(Faran); };
+	TestEqual(TEXT("the retail bridge's per-object changes match too"),
+		AcWornGarments::Match(Catalog.Garments, Body, {&Legacy, Colors}), TArray<int32>{0});
+	TestTrue(TEXT("while the changes are not known there is no garment"),
+		AcWornGarments::Match(Catalog.Garments, Body, {nullptr, Colors}).IsEmpty());
+	Body[9] = 0x01001868;
+	TestTrue(TEXT("a registration without looks is switched off"),
+		AcWornGarments::Match(Catalog.Garments, Body, {&Legacy, Colors}).IsEmpty());
 	return true;
 }
 

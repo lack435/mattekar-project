@@ -13,6 +13,7 @@
 #include "AcNativeCamera.h"
 #include "AcNativeContracts.h"
 #include "AcNativeFellowshipChat.h"
+#include "AcNativeForcedRules.h"
 #include "AcCore/AcCharacterAdvancement.h"
 #include "AcNativeChatRooms.h"
 #include "AcNativeCombat.h"
@@ -29,6 +30,7 @@
 #include "AcNativeServerDialogSnapshot.h"
 #include "AcNativeHiddenWatch.h"
 #include "AcNativeMotionStallWatch.h"
+#include "AcNativeOldGdlCheck.h"
 #include "AcNativeSessionTypes.h"
 #include "AcNativeStartupDiagnostics.h"
 #include "AcNativeTeleportHold.h"
@@ -107,7 +109,7 @@ class FAcNativeSessionWorker final : public FRunnable
 public:
 	FAcNativeSessionWorker(ISocketSubsystem& InSockets, const FString& InHost, uint16 InPort,
 		const FString& InAccount, FString& InOutPassword, const FString& InDatDirectory, bool bInDecalEndpoint = false,
-		const FString& InOverlaySourceKey = {}, bool bInGdleServer = false);
+		const FString& InOverlaySourceKey = {}, bool bInGdleServer = false, bool bInKnownClassicGdl = false);
 	~FAcNativeSessionWorker() override;
 	bool Start();
 	uint32 Run() override;
@@ -115,7 +117,15 @@ public:
 	void RequestQuitClose();
 	bool IsFinished() const { return bFinished.load(); }
 	const FString& GetDatDirectory() const { return DatDirectory; }
-	const AcCore::FClientRuleProfile& GetClientRules() const { return ClientRules; }
+	const AcCore::FClientRuleProfile& GetClientRules() const
+	{
+		const AcCore::FClientRuleProfile* Forced = AcFindForcedClientRules();
+		return Forced ? *Forced : *ClientRules.load();
+	}
+	/**
+	 * Logs the character off to the character list. In mid-air it says it cannot, and an item move the server has not
+	 * answered goes first. False when there is no character to log off or a logoff is on its way.
+	 */
 	bool RequestCharacterLogoff();
 	bool RequestEnter(uint32 CharacterId);
 	bool RequestCreateCharacter(const AcCore::FCharacterCreation& Choice, uint32& OutRequestId);
@@ -185,6 +195,9 @@ public:
 	bool CopyCraftingPrompt(uint32& InOutRevision, FAcNativeCraftingPrompt& Out) const;
 	std::optional<bool> IsUseTargetCompatible(uint32 SourceId, uint32 TargetId) const;
 	bool IsAimTarget(uint32 SourceId, uint32 TargetId) const;
+	bool IsGiveTarget(uint32 TargetId) const;
+	bool IsPlaced(uint32 ObjectId) const;
+	uint32 GetPlayerObjectId() const;
 	EAcNativeGameplayResult AnswerConfirmation(const FAcNativeConfirmationAnswer& Answer);
 	bool CopySocial(uint32& InOutRevision, FAcNativeSocialSnapshot& Out) const;
 	EAcNativeGameplayResult RequestSocial(const FAcNativeSocialCommand& Command);
@@ -203,7 +216,8 @@ public:
 	void ObserveSelectionView(uint64 WorldEntrySequence, EAcNativeSelectionViewEvent Event,
 		TFunctionRef<bool(uint32)> WasDrawn);
 	EAcNativeGameplayResult RequestSelectionKey(uint32 RetailAction);
-	EAcNativeGameplayResult RequestFocusAction(EAcNativeFocusAction Action, uint32 AimSourceId = 0);
+	EAcNativeGameplayResult RequestFocusAction(EAcNativeFocusAction Action, uint32 AimSourceId = 0, bool bHelpsOthers = false,
+		bool bToGive = false, TArray<uint32> BehindWall = {});
 	bool ReadSelection(uint32& InOutRevision, uint32& OutObjectId, FString& OutName, AcSelectionUse& OutUse,
 		bool& bOutHealthValid, float& OutHealthFraction, AcSelectionMana& OutMana, uint32& OutCastFlags) const;
 	bool QueryWorldName(uint32 ObjectId, FAcNativeWorldName& Out) const;
@@ -249,6 +263,7 @@ public:
 	}
 	void SetArrivalSlideScale(float Scale) { ArrivalSlideScale.store(Scale); }
 	void SetCompassRadarRange(float Meters) { CompassRadarRange.store(Meters); }
+	uint32 GetAdminFogColor() const { return AdminFogColor.load(); }
 	// #8743: build the nearby list with the next world frame; CopyNearby takes it once it changed.
 	void RequestNearby() { bNearbyRequested.store(true); }
 	bool CopyNearby(uint32& InOutSerial, TArray<FAcNativeNearbyObject>& Out) const;
@@ -264,6 +279,7 @@ public:
 	bool RequestChatCoordinateClick(double NorthSouth, double EastWest);
 	FAcNativeGameplayStatus GetGameplayStatus() const;
 	void SetMovementInput(const FAcNativeMovementInput& Input);
+	bool IsPlayerAutorunning() const { return bPlayerAutorun.load(); }
 	EAcNativeGameplayResult RequestMovementAction(EAcNativeMovementAction Action);
 	EAcNativeGameplayResult RequestAnimationEmote(uint32 Command);
 	void ReadUiEvents(uint32& InOutLastSeq, TArray<FAcNativeUiEvent>& Out, uint32& OutDropped) const;
@@ -463,6 +479,7 @@ private:
 	void PumpCharacterAdvance(double Now);
 	void FinishCharacterAdvanceLocked(uint32 TerminalState, uint32 ErrorCode);
 	bool SendChatPose(FString& InOutText, double Now);
+	void PlayChatPose(const FAcNativeChatPose& ChatPose, double Now);
 	void EnsureChatPoses();
 	// Post a local command's reply to the chat window without sending a server action.
 	void AnswerLocalCommand(const FAcNativeLocalCommand& Command);
@@ -578,6 +595,12 @@ private:
 	void RefuseUsesHeldForAttack();
 	// Sends the deferred use once ItemUseInterval has passed since the last one and no swing or shot is under way.
 	void PumpDeferredItemUse(double Now);
+	/** The player moved: the gamepad's use is not sent again, and a corpse it had not reached counts as unopened. */
+	void BreakOffFocusUse();
+	/** The server was too busy for the gamepad's use: true when it is held to be sent again. */
+	bool RetryBusyFocusUse(double Now);
+	void NoteUseSent(double Now);
+	void NoteUseAnswered();
 	void PostInventoryUseNotice(uint32 ItemId, uint32 TargetId = 0);
 	void CreateItemShortcut(uint32 ObjectId, TOptional<double> PickupTime, uint32 OpenPackId = 0);
 	void FinishInventory(uint32 ResultState, uint32 ResultError, uint32 ServerError, const TCHAR* Text = nullptr);
@@ -609,7 +632,7 @@ private:
 	TOptional<FVector> FindCombatCameraTargetLocked(const std::vector<AcCore::FRemoteMovementSnapshot>& RemoteSnapshot) const;
 	bool FlushMovementActions();
 	bool UpdateTeleportLocked(double Now);
-	bool PumpSelectionQueries();
+	bool PumpSelectionQueries(double Now);
 	const AcCore::FPublicWeenieDesc* FindSelectionDescriptionLocked(uint32 ObjectId) const;
 	bool ChangeSelectionLocked(uint32 ObjectId);
 	void LoseSelectionLocked();
@@ -631,6 +654,8 @@ private:
 	void PumpCharacterEntry(double Now);
 	void BeginCharacterLogoff(double Now);
 	void PumpCharacterLogoff(double Now);
+	/** The logoff that waits for an item move goes once the move is answered, or its time is up. */
+	void PumpLogoffAfterItemMove(double Now);
 	void FinishCharacterLogoff(double Now);
 	void ConfirmCharacterLogoff();
 	void BeginClose(EAcNativeSessionError InError);
@@ -701,12 +726,22 @@ private:
 	ISocketSubsystem& Sockets;
 	const FString Host;
 	const uint16 Port;
-	const AcCore::FClientRuleProfile& ClientRules;
+	/** Settled before the character list is published: the login may find a classic GDL server (OldGdlCheck). */
+	std::atomic<const AcCore::FClientRuleProfile*> ClientRules;
+	/** The rules of a classic GDL server, written once before ClientRules points to them. */
+	AcCore::FClientRuleProfile ClassicGdlRules;
+	TUniquePtr<FAcNativeOldGdlCheck> OldGdlCheck;
+	double OldGdlCheckDeadline = 0.0;
 	const FString Account;
 	const FString DatDirectory;
 	const FString OverlaySourceKey;
 	const bool bDecalEndpoint = false;
 	const bool bGdleServer = false;
+	/**
+	 * The lobby saw a classic GDL server there before this login: it gets longer to answer the login,
+	 * and has the classic rules if the check gets no answer in time. An answer decides.
+	 */
+	const bool bKnownClassicGdl = false;
 	AcCore::FDatChatPoseTable ChatPoses;
 	bool bReadChatPoses = false;
 	// The character list's Turbine chat flag, which /version reports (#5970).
@@ -891,6 +926,11 @@ private:
 	double ApplicationDeadline = TNumericLimits<double>::Max();
 	std::string AccountBytes;
 	std::optional<AcCore::FCharacterList> PendingRoster;
+	/** Whether the character list may be published: the server's rules are known, or it kept silent long enough. */
+	bool IsServerSettled(double Now);
+	/** Takes the classic GDL check's answer and publishes a character list held back for it. */
+	void PumpOldGdlCheck(double Now);
+	void ApplyClassicGdlRules();
 	// Transport thread only: it changes outside UpdateMutex. Game-thread methods read the published Update.Phase.
 	EAcNativeSessionPhase Phase = EAcNativeSessionPhase::Connecting;
 	EAcNativeSessionError Error = EAcNativeSessionError::None;
@@ -924,6 +964,8 @@ private:
 	double QuitNextRepeat = 0.0;
 	std::atomic<bool> bFinished{false};
 	std::atomic<bool> bCharacterLogoffRequested{false};
+	bool bLogoffAfterItemMove = false; // UpdateMutex
+	double ItemMoveLogoffDeadline = 0.0; // UpdateMutex
 	double LogoffVisualStart = 0.0; // UpdateMutex
 	bool bLogoffCovered = false; // UpdateMutex
 	// #5934: a plugin host runs for the Decal endpoint, so plugins see typed lines and prompts first.
@@ -937,6 +979,7 @@ private:
 	std::atomic<float> ArrivalSlideScale{1.0f};
 	/** #8743: the Compass's zoomed-out radius (0: the game's own range); the radar frame adds its far contacts. */
 	std::atomic<float> CompassRadarRange{0.0f};
+	std::atomic<uint32> AdminFogColor{0}; // EnvironmentOverride's fog colour, for the game thread
 	/** #8743: Find Target's nearby list, built from a world frame while asked for (AcNativeNearby.h). */
 	mutable std::atomic<bool> bNearbyRequested{false};
 	mutable TArray<FAcNativeNearbyObject> NearbySnapshot; // UpdateMutex
@@ -1053,7 +1096,8 @@ private:
 	uint32 StopLatchButtons = 0;
 	uint16 AppliedTeleportStamp = 0;
 	uint32 AppliedServerTakeovers = 0;
-	bool bPlayerAutorun = false;
+	/** The transport thread's; the game thread reads it to steer. */
+	std::atomic<bool> bPlayerAutorun{false};
 	bool bAppliedAutorun = false;
 	// A Decal plugin's held motions (AcDecal::PluginMotionButtons) as last applied.
 	uint32 AppliedPluginMotion = 0;
@@ -1093,6 +1137,21 @@ private:
 	uint32 SelectedObjectId = 0;
 	// Retail's one-slot selection history: the object the last selection change replaced (#5765). UpdateMutex.
 	uint32 PreviousSelectedObjectId = 0;
+	/** The selection while the gamepad's use button looks past it (#9506): what it picked itself, or a corpse it opened; else 0. */
+	uint32 UsePickedId = 0;
+	/** Transport thread: the gamepad's last use (#9506), sent again for a moment while the server is too busy for it. */
+	struct FFocusUse
+	{
+		uint32 ItemId = 0;
+		double SentAt = 0.0;
+	};
+	FFocusUse FocusUse;
+	/** Transport thread: PendingInventory is that use, not another one of the same object. */
+	bool bFocusUsePending = false;
+	/** Transport thread: when each use the server has not answered went out. A UseDone does not name its use. */
+	TArray<double> UnansweredUses;
+	/** Where the player broke off the walk to UsePickedId. Transport thread. */
+	std::optional<AcCore::FObjectPosition> FocusUseBrokenOffAt;
 	AcCore::ECombatMode AutoTargetMode = AcCore::ECombatMode::Unknown; // UpdateMutex
 	TOptional<double> LastDefendedAttackTime; // UpdateMutex
 	bool bCombatAutoTargetPending = false; // UpdateMutex
@@ -1218,6 +1277,8 @@ private:
 	bool bUseDoneUncertain = false;
 	/** Under UpdateMutex: the player stood on nothing walkable at the last movement tick. */
 	bool bPlayerAirborne = false;
+	/** Under UpdateMutex: the player touched nothing at all at the last movement tick (a steep slope is contact). */
+	bool bPlayerInMidAir = false;
 	double UseDoneUncertainDeadline = 0.0;
 	double LastItemUse = -ItemUseInterval;
 	uint32 LastItemUseId = 0;
@@ -1232,6 +1293,8 @@ private:
 	// queued behind it will release that wait.
 	bool bInventoryUseAwaitingDone = false;
 	bool bInventoryUseReplacementQueued = false;
+	/** #9757: why the server refuses the pending gift, from the line it sends before a failure that names no code. */
+	uint32 GiftRefusalCode = 0;
 	FAcNativeCombat Combat;
 	FAcNativeCombatSnapshot PublishedCombatSnapshot; // UpdateMutex
 	AcCombatBar PublishedCombatBar{};

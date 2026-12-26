@@ -79,6 +79,7 @@ void UAcHoltburgPresentationComponent::AttachShopSign(UMeshComponent& SourceMesh
 	Component->ShopSignTexture = FaceTexture;
 	Component->GrocerSignSocket = Socket;
 	Component->bGrocerSignPending = true;
+	Component->SetComponentTickEnabled(true);
 	TArray<FSoftObjectPath> Paths;
 	Paths.Add(AcTownDecorationAssets::ObjectPath(ShopSignPainting(FaceTexture)));
 	Paths.Add(AcTownDecorationAssets::ObjectPath(ShopSignHidden));

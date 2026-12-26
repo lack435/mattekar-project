@@ -81,6 +81,12 @@ namespace AcCore
 		float GetSubstateRate() const { return SubstateRate; }
 		size_t GetPendingActionCount() const { return Actions.size(); }
 		bool HasPendingMotions() const { return !PendingMotions.empty(); }
+		/**
+		 * What the motions selected from here on say about jumping while they are the oldest one unfinished: each by its
+		 * own command and, unless it is an action, by the forward command; or, with bHoldsJump, none allows it.
+		 */
+		void SetJumpPolicy(uint32_t ForwardCommand, bool bHoldsJump);
+		bool IsJumpBlocked() const { return !PendingMotions.empty() && PendingMotions.front().bBlocksJump; }
 		FDatVector GetVelocity() const { return Velocity; }
 		FDatVector GetOmega() const { return Omega; }
 
@@ -95,6 +101,7 @@ namespace AcCore
 		{
 			uint32_t Command = 0;
 			uint32_t Transitions = 0;
+			bool bBlocksJump = false;
 		};
 
 		struct FSequenceClip
@@ -122,7 +129,7 @@ namespace AcCore
 		uint32_t Append(const FDatMotion* Motion, float Rate, const FAnimationFrameCount& FindFrameCount,
 			uint32_t Command = 0);
 		void ReplaceCycle();
-		void QueueMotion(uint32_t Command, uint32_t Transitions);
+		void QueueMotion(uint32_t Command, uint32_t Transitions, bool bBlocksJump = false);
 		void RemoveNewestLinks(size_t Count);
 		std::vector<FMotionDone> CompleteMotions(uint32_t& InOutLinkCredits);
 		FMotionDone CompleteHead(bool bSucceeded);
@@ -141,6 +148,8 @@ namespace AcCore
 		std::deque<FPendingMotion> PendingMotions;
 		uint32_t LinkCredits = 0;
 		bool bCycleLinks = true;
+		bool bForwardBlocksJump = false;
+		bool bSelectionHoldsJump = false;
 		std::vector<FSequenceClip> Clips;
 		size_t CurrentClip = 0;
 		double Frame = 0.0;

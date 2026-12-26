@@ -135,7 +135,7 @@ bool FAcInventoryPortraitCompositionTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// The camera fits the whole figure: every corner of a 100, 180 or 250 cm tall body (and a wide one) lies
+// The camera fits the whole figure: a 100, 180 or 250 cm tall body (and a wide one), round seen from above, lies
 // inside the doll's figure column (100 x 178), with room to spare, and not far outside it either.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcInventoryPortraitFramingTest,
 	"Mattekar.Inventory.Portrait.Framing",
@@ -156,15 +156,16 @@ bool FAcInventoryPortraitFramingTest::RunTest(const FString& Parameters)
 		const AcCharacterPreview::FView View = AcCharacterPreview::FitView(MakeArrayView(&Body, 1), Aspect, Fov);
 		const FVector Camera = View.LookAt + FVector(View.Distance, 0.0, 0.0);
 		double Widest = 0.0;
-		for (int32 Corner = 0; Corner < 8; ++Corner)
+		for (int32 Step = 0; Step < 32; ++Step)
 		{
-			const FVector Point = Centre + FVector((Corner & 1) ? Extent.X : -Extent.X, (Corner & 2) ? Extent.Y : -Extent.Y,
-				(Corner & 4) ? Extent.Z : -Extent.Z);
+			const double Angle = UE_DOUBLE_TWO_PI * Step / 32.0;
+			const FVector Point = Centre + FVector(Extent.X * FMath::Cos(Angle), Extent.Y * FMath::Sin(Angle),
+				(Step & 1) ? Extent.Z : -Extent.Z);
 			const double Depth = Camera.X - Point.X;
 			const double Across = FMath::Abs(Point.Y - Camera.Y) / (Depth * TanHorizontal);
 			const double Up = FMath::Abs(Point.Z - Camera.Z) / (Depth * TanVertical);
-			TestTrue(FString::Printf(TEXT("%.0f cm tall: corner %d is in front of the camera and inside the frame"),
-				2.0 * Extent.Z, Corner), Depth > 0.0 && Across <= 0.95 && Up <= 0.95);
+			TestTrue(FString::Printf(TEXT("%.0f cm tall: point %d is in front of the camera and inside the frame"),
+				2.0 * Extent.Z, Step), Depth > 0.0 && Across <= 0.95 && Up <= 0.95);
 			Widest = FMath::Max(Widest, FMath::Max(Across, Up));
 		}
 		TestTrue(FString::Printf(TEXT("%.0f cm tall: the figure fills the frame (%.2f)"), 2.0 * Extent.Z, Widest), Widest >= 0.85);
@@ -214,6 +215,14 @@ bool FAcInventoryPortraitPartsFramingTest::RunTest(const FString& Parameters)
 	const double HeadDepth = Camera.X - 15.0;
 	const double HeadUp = (Ground.Z + 185.0 - Camera.Z) / (HeadDepth * TanVertical);
 	TestTrue(FString::Printf(TEXT("the head stands high in the frame (%.2f)"), HeadUp), HeadUp >= 0.85);
+
+	// A robe's wide skirt is round: its wearer stands about as tall as in other clothes, not as small as the empty
+	// front corners of the skirt's box would have it.
+	const TArray<FBox> Robed = {Parts[0], FBox(Ground + FVector(-40.0, -62.0, 0.0), Ground + FVector(40.0, 62.0, 90.0))};
+	const AcCharacterPreview::FView RobedView = AcCharacterPreview::FitView(Robed, Aspect, Fov);
+	const FVector RobedCamera = RobedView.LookAt + FVector(RobedView.Distance, 0.0, 0.0);
+	const double RobedHeadUp = (Ground.Z + 185.0 - RobedCamera.Z) / ((RobedCamera.X - 15.0) * TanVertical);
+	TestTrue(FString::Printf(TEXT("a robe's wearer stands about as high (%.2f)"), RobedHeadUp), RobedHeadUp >= 0.78);
 	return true;
 }
 

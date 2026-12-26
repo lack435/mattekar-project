@@ -201,9 +201,6 @@ private:
 	/** 1 when the camera has moved in as far as it does for an entry into the world. */
 	float CameraEntry = 0.0f;
 	float CameraEntryRate = 0.0f;
-	/** 1 when the whole place is in focus, as it is with nobody standing there. */
-	float CameraWholeFocus = 0.0f;
-	float CameraWholeFocusRate = 0.0f;
 	/** The heritage of the look asked for last, and of the body that stands, for its size and where its face is; 0
 	 *  unknown. */
 	uint32 LookHeritage = 0;

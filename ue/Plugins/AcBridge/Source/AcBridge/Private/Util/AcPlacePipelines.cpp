@@ -51,6 +51,12 @@ uint32 AcUtil::BoostWorldPipelines(const UWorld& World)
 		(Scenery ? Scenery->CountFirstViewPipelines() : 0);
 }
 
+uint32 AcUtil::BoostScenePipelines(const UWorld& World)
+{
+	UAcRegionalScenerySubsystem* Scenery = World.GetSubsystem<UAcRegionalScenerySubsystem>();
+	return FMath::Max(BoostWorldPipelines(World), Scenery ? static_cast<uint32>(Scenery->CountFirstViewPipelines()) : 0u);
+}
+
 void AcUtil::KeepWorldFromHold(const UWorld& World)
 {
 	if (bOthersHeld)

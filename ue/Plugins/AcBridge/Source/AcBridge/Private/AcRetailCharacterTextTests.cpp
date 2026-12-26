@@ -284,6 +284,10 @@ bool FAcRetailCharacterReportTest::RunTest(const FString& Parameters)
 		TEXT("ID_CharacterInfo_Augmentation_ExtraPackSlot\n")
 		TEXT("ID_CharacterInfo_Augmentation_JackOfAllTrades\n")
 		TEXT("ID_CharacterInfo_Load_None"));
+	TArray<FString> Classic = AcRetailCharacter::BuildInformation(Qualities, Appearance, 20, 100, AcCore::ClassicGdlClientRules);
+	Classic.RemoveAll([](const FString& Line) { return Line.IsEmpty(); });
+	TestEqual(TEXT("A classic GDL server's has no luminance and augmentations"), FString::Join(Classic, TEXT("\n")),
+		FString(TEXT("ID_CharacterInfo_Load_None")));
 	return true;
 }
 

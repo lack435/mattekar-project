@@ -47,7 +47,7 @@ public:
 	bool IsDressed(const FAcEnvCell& Cell) const;
 	/** The recipes' kit art (wall finishes, ceiling pieces) has loaded, or failed to. */
 	bool AreRecipeKitsLoaded() const;
-	bool EnsurePassageFit(const FAcEnvCell& Cell, TFunctionRef<const FAcEnvCell*(uint16)> FindCell);
+	bool EnsurePassageFit(const FAcEnvCell& Cell, uint32 FullCellId, TFunctionRef<const FAcEnvCell*(uint16)> FindCell);
 	/** Whether a run-time generated family claimed the cell. */
 	bool HasGeneratedFit(uint32 FullCellId) const;
 	/** The cell's block is still generating a family's dressing: build the cell native and dress it later. */

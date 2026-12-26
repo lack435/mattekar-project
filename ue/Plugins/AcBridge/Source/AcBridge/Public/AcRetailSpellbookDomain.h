@@ -71,6 +71,8 @@ private:
 	bool HandleRightPressed(const FIntPoint& Pixel);
 	/** A check box's click: its bit the other way, kept by the session (UpdateFilter). */
 	void ToggleFilter(uint32 Bit);
+	/** Whether the server has the school or level a filter is for. */
+	bool IsFilterOffered(uint32 Bit) const;
 	int64 FindSlotSpell(int32 Index) const;
 
 	UPROPERTY(Transient)

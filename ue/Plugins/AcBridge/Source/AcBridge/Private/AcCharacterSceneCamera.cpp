@@ -1,9 +1,14 @@
 #include "AcCharacterSceneCamera.h"
 
-#include "AcCharacterSceneSpots.h"
+#include "AcBridgeSubsystem.h"
+#include "AcFarTerrainDomain.h"
+#include "AcGroundWindow.h"
+#include "AcWorldStreamer.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
+#include "Components/PrimitiveComponent.h"
 #include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
 
 ACameraActor* AcCharacterSceneCamera::Spawn(UWorld& World)
 {
@@ -21,19 +26,34 @@ ACameraActor* AcCharacterSceneCamera::Spawn(UWorld& World)
 	Eye.SetAspectRatio(16.0f / 9.0f);
 	Eye.bOverrideAspectRatioAxisConstraint = true;
 	Eye.AspectRatioAxisConstraint = AspectRatio_MaintainYFOV;
-	Eye.PostProcessSettings.bOverride_DepthOfFieldFstop = true;
-	Eye.PostProcessSettings.bOverride_DepthOfFieldFocalDistance = true;
+	// No depth of field: the clouds are drawn after it, with a hard edge round everything it blurs against the sky.
 	return Camera;
 }
 
-void AcCharacterSceneCamera::SetLens(ACameraActor& Camera, const FAcCharacterSceneView& View, float WholeFocus)
+void AcCharacterSceneCamera::HideOtherGround(APlayerController& Controller, uint32 Landblock, UAcBridgeSubsystem& Bridge)
 {
-	/** An opening so small that the street is as sharp as what stands on it. */
-	static constexpr float WholeFstop = 22.0f;
-	UCameraComponent& Eye = *Camera.GetCameraComponent();
-	Eye.PostProcessSettings.DepthOfFieldFocalDistance = static_cast<float>(View.Distance);
-	// By ratio, as a lens's stops go.
-	Eye.PostProcessSettings.DepthOfFieldFstop =
-		View.Fstop * FMath::Pow(WholeFstop / View.Fstop, FMath::Clamp(WholeFocus, 0.0f, 1.0f));
-	Eye.SetFieldOfView(static_cast<float>(View.FieldOfView));
+	Controller.HiddenPrimitiveComponents.Reset();
+	const int32 Radius = AcGroundWindow::GetVisibleRadius();
+	if (const UAcWorldStreamer* Streamer = Bridge.GetDomain<UAcWorldStreamer>())
+	{
+		Streamer->AppendTerrainBeyond(Landblock, Radius, Controller.HiddenPrimitiveComponents);
+	}
+	if (const UAcFarTerrainDomain* FarGround = Bridge.GetDomain<UAcFarTerrainDomain>())
+	{
+		FarGround->AppendTilesBeyond(Landblock, Radius, Controller.HiddenPrimitiveComponents);
+	}
+}
+
+void AcCharacterSceneCamera::Retire(ACameraActor& Camera, AActor* PreviousView)
+{
+	const UWorld* World = Camera.GetWorld();
+	if (APlayerController* Controller = World ? World->GetFirstPlayerController() : nullptr)
+	{
+		Controller->HiddenPrimitiveComponents.Reset();
+		if (Controller->GetViewTarget() == &Camera)
+		{
+			Controller->SetViewTarget(PreviousView ? PreviousView : Controller);
+		}
+	}
+	Camera.Destroy();
 }

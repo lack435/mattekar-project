@@ -475,6 +475,47 @@ UMeshComponent* UAcFireplaceFireComponent::FindVent(FTransform& OutBed) const
 	return Mesh;
 }
 
+// How far past its own draw distance a fire's flame must be to wait its turn: more ground than anyone covers before its
+// turn comes, so its fire stands ready by the time it draws.
+static constexpr float FarFireMarginCm = 10000.f;
+
+bool UAcFireplaceFireComponent::IsFarOutOfView() const
+{
+	FVector Camera = FVector::ZeroVector;
+	// A server fire's flame may be the client's own rows, which have no emitter to measure: it never waits.
+	if (!IsValid(Source) || Source->Emitters.IsEmpty() || !UAcParticleComponent::SampleViewCamera(GetWorld(), Camera))
+	{
+		return false;
+	}
+	for (const auto& Pair : Source->Emitters)
+	{
+		float SlackCm = 0.f;
+		const UAcParticleComponent* Emitter = Pair.Value.Component;
+		if (!IsValid(Emitter) || !Emitter->IsBeyondViewDistance(Camera, &SlackCm) || SlackCm < FarFireMarginCm)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+bool UAcFireplaceFireComponent::WaitsItsTurn() const
+{
+	// Al-Arqas's burning tent streams in with sixteen fires, over a kilometre from the town's portal. Building them all
+	// in the frame they arrive held that frame up for fires nobody could see.
+	static uint64 LastFarFrame = MAX_uint64;
+	if (!IsFarOutOfView())
+	{
+		return false;
+	}
+	if (LastFarFrame == GFrameCounter)
+	{
+		return true;
+	}
+	LastFarFrame = GFrameCounter;
+	return false;
+}
+
 bool UAcFireplaceFireComponent::LoadPresentation()
 {
 	FTransform Bed = FTransform::Identity;
@@ -741,7 +782,7 @@ void UAcFireplaceFireComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 	}
 	// The fireplace may stream in after its fire: look again now and then until it does.
 	if (bEnabled && !HasPresentation() && !SharedFire.IsValid() && !HoldingHearth.IsValid() &&
-		PresentationLoad.IsComplete() && (SearchCooldown -= DeltaTime) <= 0.f)
+		PresentationLoad.IsComplete() && (SearchCooldown -= DeltaTime) <= 0.f && !WaitsItsTurn())
 	{
 		SearchCooldown = 2.f;
 		LoadPresentation();

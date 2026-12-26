@@ -59,9 +59,6 @@ public:
 	/** The tab shown: 0 Contracts, 1 Journal, 2 Pages. */
 	int32 GetActiveTab() const { return ActiveTab; }
 	void SetActiveTabForVerification(int32 Index);
-#if WITH_EDITOR
-	void TriggerAbandonForVerification();
-#endif
 
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
@@ -100,6 +97,8 @@ private:
 	UWidget* BuildPagesPage();
 
 	void SetActiveTab(int32 Index);
+	/** Shows the tabs of what the server supports, and leaves one it does not (AcServerFeatures). */
+	void RefreshOfferedTabs();
 	void ApplyModel();
 	/** The frame's status line: the contract count on Contracts, the page store's state elsewhere. */
 	void ApplyStatus();

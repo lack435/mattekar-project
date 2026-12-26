@@ -38,6 +38,8 @@ public:
 	/** A Mattekar line (C++ only: mods read OnSystemMessage and paint their own). It also reaches Chat. */
 	void Post(const FText& Text, EAcNotificationSeverity Severity = EAcNotificationSeverity::Info,
 		bool bShowOutsideWorld = false);
+	/** Takes a line of Post's off the screen: what it asked for is answered. Chat keeps it. */
+	void Withdraw(const FText& Text) { Stack.Withdraw(Text); }
 	/** Broadcast once per Post, after the line is on the stack. */
 	FAcOnNotificationPosted& OnPosted() { return Posted; }
 	/** One line the game showed; screen lines only reach the stack. */

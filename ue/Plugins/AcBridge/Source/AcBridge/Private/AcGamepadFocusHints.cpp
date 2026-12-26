@@ -119,7 +119,10 @@ void FAcGamepadFocus::DescribeButtons(const FScene& Scene, TArray<FAcGamepadHint
 	{
 		Out.Add({A, Press.Label.IsEmpty() ? LOCTEXT("OnlyMove", "Hold: Move")
 			: FText::Format(LOCTEXT("ItemPress", "{0} (Hold: Move)"), Press.Label)});
-		Out.Add({EKeys::Gamepad_FaceButton_Left, Options});
+		if (!Press.bNoMenu)
+		{
+			Out.Add({EKeys::Gamepad_FaceButton_Left, Options});
+		}
 	}
 	else if (Press.Add)
 	{

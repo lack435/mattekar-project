@@ -192,8 +192,16 @@ struct FAcInventoryDomainTestAccess
 	{
 		Domain.AdoptNativeVendorStage(Stage);
 	}
+	/** #9506: the player's input, for the pad in use, and whom a pad can give things to. */
+	static void SetGamepad(UAcInventoryDomain& Domain, UAcBridgeInput& Input, TFunction<bool(int64)> IsGiveTarget)
+	{
+		Domain.InputForTesting = &Input;
+		Domain.GiveTargetForTesting = MoveTemp(IsGiveTarget);
+	}
 	static void Disconnect(UAcInventoryDomain& Domain)
 	{
+		Domain.InputForTesting = nullptr;
+		Domain.GiveTargetForTesting = nullptr;
 		Domain.NativeVendorSinkForTesting = nullptr;
 		Domain.SettingsModelForTesting = nullptr;
 		Domain.HousingDomainForTesting = nullptr;
@@ -209,6 +217,7 @@ struct FAcInventoryDomainTestAccess
 		Domain.GetModel()->AppendOperationResult(Result);
 		Domain.HandleBulkMoveResult(Result);
 		Domain.HandleLootAllResult(Result);
+		Domain.GamepadLoot.HandleResult(Domain, Result);
 		Domain.HandleVendorSplitResult(Result);
 		Domain.HandleGroundSplitResult(Result);
 		Domain.HandleVendorTransactionResult(Result);
@@ -232,6 +241,7 @@ struct FAcInventoryDomainTestAccess
 		Domain.AdvanceLootAllAfterSnapshots();
 		Domain.AdvanceBulkMoveAfterSnapshots();
 		Domain.TickVendorFollowUp();
+		Domain.GamepadLoot.Tick(Domain);
 		Domain.TickDeferredExternalClose();
 		Domain.TickVendorClose();
 		Domain.TickVendorDrop();

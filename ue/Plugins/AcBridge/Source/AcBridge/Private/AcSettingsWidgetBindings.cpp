@@ -3,6 +3,7 @@
 #include "AcAudioDomain.h"
 #include "AcBridgeSubsystem.h"
 #include "AcGamepad.h"
+#include "AcSettingsPadPane.h"
 #include "AcSettingsWidgetHelpers.h"
 #include "AcPlayerOptionCatalog.h"
 #include "AcSettingsModel.h"
@@ -292,7 +293,8 @@ bool UAcSettingsWidget::ClearFocusedBinding()
 	}
 	for (const UAcSettingsBindingButton* Button : BindingButtons)
 	{
-		if (Button != nullptr && Button->GetIsEnabled() && Button->HasAnyUserFocus())
+		if (Button != nullptr && Button->GetIsEnabled() &&
+			(Button->HasAnyUserFocus() || (PadPane && PadPane->IsEntered() && PadPane->GetControl() == Button)))
 		{
 			BindingCapture.ActionId = Button->GetActionId();
 			BindingCapture.Device = Button->GetDevice();

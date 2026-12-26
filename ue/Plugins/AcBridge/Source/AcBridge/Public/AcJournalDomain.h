@@ -30,10 +30,6 @@ public:
 	UAcJournalModel* GetModel() const { return Model; }
 	void ToggleJournalWindow();
 	void ShowJournalTab(int32 Index);
-	void SelectFirstContractForVerification();
-#if WITH_EDITOR
-	bool TriggerFirstContractAbandonForVerification();
-#endif
 	bool CanAbandonContract(int64 ContractId, FString& OutReason) const;
 	bool AbandonContract(int64 ContractId);
 	bool UpdateCurrentPage(const FString& Label, const FString& Title,
@@ -43,7 +39,6 @@ public:
 	bool DeletePage(int32 PageNumber);
 	bool TogglePageTimer();
 	bool RecordPageLocation();
-	bool ConfigurePageForVerification();
 
 private:
 	/** Automation tests give the domain a model without a bridge (Private/AcUiModelTestAccess.h). */
