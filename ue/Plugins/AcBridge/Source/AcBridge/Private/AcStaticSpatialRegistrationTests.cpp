@@ -308,7 +308,15 @@ bool FAcStaticSnowBindingDeltaTest::RunTest(const FString& Parameters)
 	Add(0x2222, 4, GroupB, 20, 2);
 	TestEqual(TEXT("consumer revision remains the active delta base before refresh"),
 		Domain->StaticBindingsRevision, Streamer->StaticSnow->DeltaBaseRevision);
+	Domain->StaticSnowGateTerrainRevision = Streamer->GetTerrainSourceRevision();
+	Domain->StaticSnowGateCache.Add(0x2222, TArray<uint8>());
 	Domain->RefreshStaticSnowBindings();
+	Domain->SampleHistorySnowGate(0x2222, FVector::ZeroVector);
+	// Rebuilding the tiles for every placement that streamed in made long frames on arrival.
+	TestTrue(TEXT("a landblock keeps its snow climate while placements stream"), Domain->StaticSnowGateCache.Contains(0x2222));
+	++Streamer->State().TerrainSourceRevision;
+	Domain->SampleHistorySnowGate(0x2222, FVector::ZeroVector);
+	TestTrue(TEXT("new ground drops it before anything reads it"), Domain->StaticSnowGateCache.IsEmpty());
 
 	TestEqual(TEXT("mixed delta keeps three placement rows"),
 		Domain->BoundStaticSnowPlacements.Num(), 3);

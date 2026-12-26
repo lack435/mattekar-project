@@ -3,6 +3,7 @@
 #include <array>
 #include <cassert>
 #include <cmath>
+#include <cstring>
 #include <utility>
 
 template <typename ValueType>
@@ -337,6 +338,21 @@ static void TestSkyBackdrop()
 	assert(Scroll.GetU() == 0.0f && Scroll.GetV() == 0.0f);
 }
 
+// The refresh periods are the prefix's last two doubles before the day-group count. Zero decodes (every
+// other fixture here); a negative one does not.
+static void TestRefreshPeriods()
+{
+	AcCore::FDatRegionLighting Lighting;
+	const size_t PrefixSize = MakeRegionPrefix(0).size();
+	for (const size_t FromEnd : {size_t{20}, size_t{12}})
+	{
+		std::vector<uint8_t> Negative = MakeRegion();
+		const double Period = -1.0;
+		std::memcpy(Negative.data() + PrefixSize - FromEnd, &Period, sizeof(Period));
+		assert(!Lighting.Decode(Negative.data(), Negative.size()));
+	}
+}
+
 int main()
 {
 	std::vector<uint8_t> Bytes = MakeRegion();
@@ -396,6 +412,7 @@ int main()
 	assert(!Lighting.Decode(Bytes.data(), Bytes.size()));
 	assert(!Lighting.Sample(12.0, false));
 
+	TestRefreshPeriods();
 	TestSkySchedule();
 	TestWeatherSchedule();
 	TestSkyRows();

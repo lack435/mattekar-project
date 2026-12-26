@@ -2,6 +2,7 @@
 #include "AcCore/AcSelectionCycle.h"
 #include "AcCore/AcShadowState.h"
 
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstring>
@@ -251,6 +252,25 @@ static void VerifyGamepadTargets()
 	assert(Step(ETargetStep::Next, Vendor) == Lifestone);
 	assert(Step(ETargetStep::Next, Lifestone) == OtherPlayer);
 	assert(Step(ETargetStep::Previous, OtherPlayer) == Lifestone);
+
+	// An item waiting for its target: only what it takes, whatever its kind.
+	std::vector<uint32_t> Fits{Corpse, Item, Townsfolk};
+	const auto Aim = [&](ETargetStep Target, uint32_t Selection)
+	{
+		Context.Selection = Selection;
+		return AcCore::FindAimTarget(Scene.World, Target, Context, [&Fits](uint32_t Id)
+		{
+			return std::find(Fits.begin(), Fits.end(), Id) != Fits.end();
+		});
+	};
+	assert(Aim(ETargetStep::Next, 0) == Corpse);
+	assert(Aim(ETargetStep::Next, FarMonster) == Corpse); // from what does not fit, the nearest
+	assert(Aim(ETargetStep::Next, Corpse) == Item);
+	assert(Aim(ETargetStep::Next, Item) == Townsfolk);
+	assert(Aim(ETargetStep::Next, Townsfolk) == Corpse);
+	assert(Aim(ETargetStep::Previous, Corpse) == Townsfolk);
+	Fits.clear();
+	assert(!Aim(ETargetStep::Next, Corpse));
 
 	const auto SetCombatMode = [&Scene](uint8_t Mode, uint8_t Stamp)
 	{

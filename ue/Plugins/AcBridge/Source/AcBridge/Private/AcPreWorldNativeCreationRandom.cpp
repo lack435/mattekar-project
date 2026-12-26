@@ -1,6 +1,7 @@
 #include "AcPreWorldNativeCreation.h"
 
 #include "AcCore/AcCharacterCreation.h"
+#include "AcPreWorldMatchedLook.h"
 #include "Math/UnrealMathUtility.h"
 
 #include <algorithm>
@@ -171,15 +172,15 @@ bool FAcPreWorldNativeCreation::RandomizePrimaryStartingArea(AcCore::FCharacterC
 	return true;
 }
 
-bool FAcPreWorldNativeCreation::Randomize(EAcPreWorldCreationRandomScope Scope)
+bool FAcPreWorldNativeCreation::Randomize(EAcPreWorldCreationRandomScope Scope, bool bMatched)
 {
-	return Roll(Scope, 0);
+	return Roll(Scope, 0, bMatched);
 }
 
 bool FAcPreWorldNativeCreation::RandomizeFirst(uint32 Heritage)
 {
 	const int32 HeritageCount = ClientRules.GetRandomHeritageCount(Rules.bAllowHeritageFourAndSanamar);
-	if (!Roll(EAcPreWorldCreationRandomScope::Character, Heritage <= static_cast<uint32>(HeritageCount) ? Heritage : 0))
+	if (!Roll(EAcPreWorldCreationRandomScope::Character, Heritage <= static_cast<uint32>(HeritageCount) ? Heritage : 0, true))
 	{
 		return false;
 	}
@@ -187,7 +188,7 @@ bool FAcPreWorldNativeCreation::RandomizeFirst(uint32 Heritage)
 	return true;
 }
 
-bool FAcPreWorldNativeCreation::Roll(EAcPreWorldCreationRandomScope Scope, uint32 Heritage)
+bool FAcPreWorldNativeCreation::Roll(EAcPreWorldCreationRandomScope Scope, uint32 Heritage, bool bMatched)
 {
 	AcCore::FCharacterCreation Next = Choice;
 	const int32 HeritageCount = ClientRules.GetRandomHeritageCount(Rules.bAllowHeritageFourAndSanamar);
@@ -234,6 +235,12 @@ bool FAcPreWorldNativeCreation::Roll(EAcPreWorldCreationRandomScope Scope, uint3
 	default:
 		bRolled = false;
 		break;
+	}
+	if (bMatched && bRolled && (Scope == EAcPreWorldCreationRandomScope::Character ||
+		Scope == EAcPreWorldCreationRandomScope::Appearance))
+	{
+		AcPreWorldMatchedLook::Match(Tables, Next);
+		bLookChosen = false;
 	}
 	Next.Name = "Preview";
 	if (!bRolled || AcCore::ValidateCharacterCreation(Tables, Next, Rules) != AcCore::ECharacterCreationError::None)

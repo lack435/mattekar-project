@@ -100,6 +100,7 @@ void UAcPreWorldScreen::PlaceSceneControls()
 {
 	MakeRosterControls();
 	SelectStage->PlaceEnter(*EnterButton);
+	SelectStage->PlaceCreate(*CreateButton);
 
 	// Under the list: the free slot it offers, and the one thing to do to the selected character. Deleting is a quiet
 	// action until it is asked for; its confirmation is the red one.
@@ -108,10 +109,9 @@ void UAcPreWorldScreen::PlaceSceneControls()
 	RestoreButton->SetRole(EAcUiButtonRole::Ghost);
 	DeleteButton->SetQuietLabel(true);
 	DeleteButton->SetLabelSize(AcCharacterScreenStyle::CaptionSize);
-	for (UAcUiButton* Button : {CreateButton.Get(), DeleteButton.Get(), RestoreButton.Get()})
+	for (UAcUiButton* Button : {DeleteButton.Get(), RestoreButton.Get()})
 	{
-		Foot.AddChildToVerticalBox(Button)->SetPadding(
-			FMargin(0.0f, Button == CreateButton ? 0.0f : AcCharacterScreenStyle::RowGap, 0.0f, 0.0f));
+		Foot.AddChildToVerticalBox(Button)->SetPadding(FMargin(0.0f, AcCharacterScreenStyle::RowGap, 0.0f, 0.0f));
 	}
 	BuildDeleteConfirmation(&SelectStage->GetQuestionSlot());
 	DressDeleteConfirmation();
@@ -168,11 +168,34 @@ void UAcPreWorldScreen::UndressTipCard()
 	TipCard->SetMaxDesiredWidth(AcCharacterScreenStyle::TipWidth);
 	UWidget* Words = CastChecked<UBorder>(TipCard->GetContent())->GetContent();
 	Words->RemoveFromParent();
-	TipCard->SetContent(AcCharacterScreenStyle::ShadeBehind(*WidgetTree, *Words, 0.38f));
+	TipCard->SetContent(AcCharacterScreenStyle::ShadeBehind(*WidgetTree, *Words, 0.62f, EAcCharacterScreenEdge::Pool));
 	AcCharacterScreenStyle::ShadeOverScene(*TipText);
 	if (UTextBlock* Label = WidgetTree->FindWidget<UTextBlock>(TEXT("PreWorldTipLabel")))
 	{
 		AcCharacterScreenStyle::ShadeOverScene(*Label);
+	}
+}
+
+void UAcPreWorldScreen::PresentTipSteps(TConstArrayView<FText> Steps)
+{
+	// Each its own block, half a line apart: an empty line between them would be a whole one.
+	static constexpr float StepGap = 11.0f;
+	UPanelWidget* const Words = TipText->GetParent();
+	while (TipSteps.Num() < Steps.Num())
+	{
+		UTextBlock* Step = AcTextStyle::MakeText(WidgetTree, FName(*FString::Printf(TEXT("PreWorldTipStep%d"), TipSteps.Num())),
+			FText(), AcTextStyle::EAcTextRole::Body, AcTextStyle::EAcTextSurface::Shell, AcCharacterScreenStyle::CaptionSize + 1);
+		Step->SetAutoWrapText(true);
+		AcCharacterScreenStyle::ShadeOverScene(*Step);
+		CastChecked<UVerticalBoxSlot>(Words->AddChild(Step))->SetPadding(FMargin(0.0f, StepGap, 0.0f, 0.0f));
+		TipSteps.Add(Step);
+	}
+	for (int32 Index = 0; Index < TipSteps.Num(); ++Index)
+	{
+		const bool bUsed = Steps.IsValidIndex(Index);
+		TipSteps[Index]->SetText(bUsed ? Steps[Index] : FText());
+		AcPreWorldScreenPrivate::SetPreWorldAccessibleText(TipSteps[Index], TipSteps[Index]->GetText());
+		TipSteps[Index]->SetVisibility(bUsed ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 }
 
@@ -405,7 +428,6 @@ void UAcPreWorldScreen::PresentSceneSelection()
 	View.Count = FText::Format(LOCTEXT("SelectCount", "{0} of {1}"), Used, Model->GetAllowedCharacters());
 	View.bHasCharacters = !Identities.IsEmpty();
 	View.bCanStep = Usable > 1;
-	CreateButton->SetRole(View.bHasCharacters ? EAcUiButtonRole::Secondary : EAcUiButtonRole::Primary);
 	FAcPreWorldIdentityValue Selected;
 	if (Model->FindIdentity(Domain->GetPresentedSelectedGid(), Selected))
 	{

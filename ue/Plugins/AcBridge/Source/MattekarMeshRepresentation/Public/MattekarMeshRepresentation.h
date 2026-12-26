@@ -270,6 +270,10 @@ namespace MattekarMeshRepresentation
 	// path passes the cvar). Returns the number of files deleted; 0 for a non-positive cap.
 	MATTEKARMESHREPRESENTATION_API int32 EnforceMeshRepresentationDiskCacheCap(int64 CapBytes);
 
+	// Holds the streamed part of a runtime field compressed in memory (ac.RuntimeMeshRepCompressInMemory, #9608). Call it
+	// on the building thread, after StoreMeshRepresentationToDisk and before the renderer can see the field.
+	MATTEKARMESHREPRESENTATION_API void CompactDistanceFieldInMemory(FDistanceFieldVolumeData& DistanceField);
+
 	// The local-tier file for one hash (whether or not it exists). The precompute walker sizes its
 	// output through this; the runtime never needs it.
 	MATTEKARMESHREPRESENTATION_API FString GetMeshRepresentationDiskCacheFilePath(

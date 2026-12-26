@@ -125,11 +125,22 @@ bool FAcGamepadWheelHoldTest::RunTest(const FString&)
 	Wheel.Release(EKeys::Gamepad_DPad_Right);
 	Tick(1.0f);
 	TestTrue(TEXT("a thumb off it leaves the mark"), Wheel.GetMarked() != INDEX_NONE);
-	TestTrue(TEXT("any other button does nothing"), Wheel.Press(EKeys::Gamepad_FaceButton_Top, false) && Wheel.IsOpen());
+	TestTrue(TEXT("any other button does nothing"), Wheel.Press(EKeys::Gamepad_FaceButton_Left, false) && Wheel.IsOpen());
 	Wheel.Press(A, false);
 	TestTrue(TEXT("A opens the marked one at once"), Wheel.TakeChosen() != INDEX_NONE && !Wheel.IsOpen());
 	Wheel.Release(View);
 	TestTrue(TEXT("and the button's release opens nothing more"), Wheel.TakeChosen() == INDEX_NONE && !Wheel.TakeTap());
+
+	Open();
+	PushRight(Wheel, FVector2D(1.0, 0.0));
+	Tick(0.02f);
+	TestTrue(TEXT("Y is taken"), Wheel.Press(EKeys::Gamepad_FaceButton_Top, false));
+	TestFalse(TEXT("and closes it"), Wheel.IsOpen());
+	TestTrue(TEXT("for chat, once"), Wheel.TakeChat() && !Wheel.TakeChat());
+	PushRight(Wheel, FVector2D::ZeroVector);
+	Wheel.Release(EKeys::Gamepad_FaceButton_Top);
+	Wheel.Release(View);
+	TestTrue(TEXT("and no window with it"), Wheel.TakeChosen() == INDEX_NONE && !Wheel.TakeTap());
 
 	Wheel.Hold(MakePress(View), true);
 	TestTrue(TEXT("a button with nothing else to do opens it at once"), Wheel.IsOpen());

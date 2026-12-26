@@ -35,6 +35,8 @@ namespace AcPreWorldTips
 	FString DescribeKeys(const FAcInputBindingSet& Bindings, FName ActionId);
 	/** A tip's words for this player; empty when it does not apply to them. */
 	FText Describe(ETip Tip, const FContext& Context);
+	/** What a player with no character yet is told instead: how to move, whom to talk to, where they begin, how to heal. */
+	TArray<FText> DescribeFirstSteps(const FContext& Context);
 	/** The tips that apply to this player, in the list's order. */
 	TArray<ETip> Applicable(const FContext& Context);
 }

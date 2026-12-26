@@ -317,6 +317,10 @@ bool FAcGameInputPreprocessor::HandleKeyDownEvent(FSlateApplication& SlateApp, c
 	In->DeviceTracker.NoteKey(Event.GetKey());
 	In->NotifyModifierKeysChanged(Event.GetModifierKeys());
 	In->NotifyPhysicalKeyPressed(Event.GetKey(), Event.IsRepeat());
+	if (In->HandGamepadOver(Event.GetKey(), Event.IsRepeat()))
+	{
+		return true;
+	}
 	if (In->TryHandleShellChord(Event))
 	{
 		return true;
@@ -327,6 +331,10 @@ bool FAcGameInputPreprocessor::HandleKeyDownEvent(FSlateApplication& SlateApp, c
 	}
 	if (AcGamepad::IsEnabled() && In->HandleGamepadCrossPress(Event.GetKey(), Event.IsRepeat(),
 		IsInsideKeyboardRoots(SlateApp.GetUserFocusedWidget(Event.GetUserIndex()), KeyboardRoots)))
+	{
+		return true;
+	}
+	if (In->HandleGamepadAimPress(Event.GetKey(), Event.IsRepeat()))
 	{
 		return true;
 	}

@@ -405,7 +405,7 @@ static uint32 AcWornTextureHash(uint32 Seed, const TMap<uint32, uint32>* Retarge
 EAcRestoredOutfitResult UAcRestoredOutfits::FindOrBuild(uint32 SetupId, const FAcRuntimeSkeletalCompose& Compose,
 	USkeletalMesh& RigidMesh, TConstArrayView<uint32> PartGfx, UAcRuntimeContentCacheDomain& Content,
 	USkeletalMesh*& OutMesh, bool bWornGarments, const TMap<uint32, uint32>* Retarget,
-	TConstArrayView<AcCore::FTextureMapChange> PartTextureChanges)
+	TConstArrayView<AcCore::FTextureMapChange> PartTextureChanges, bool bKeepGeometry)
 {
 	bReadingInputs = false;
 	bReadingPieces = false;
@@ -712,19 +712,14 @@ EAcRestoredOutfitResult UAcRestoredOutfits::FindOrBuild(uint32 SetupId, const FA
 		Job->Pieces = MoveTemp(OutfitPieces);
 		SetGarmentInputs(*Job, Garments, RigidMesh.GetRefSkeleton().GetRefBonePose(), Compose.PartScales, PartGfx, Covered);
 		Job->FirstGarmentSlot = FirstGarmentSlot;
+		Job->bKeepGeometry = bKeepGeometry;
 		bool bPaintParts = false;
 #if !UE_BUILD_SHIPPING
 		bPaintParts = CVarWornDebugParts.GetValueOnGameThread();
 #endif
 		if (!bPaintParts)
 		{
-			for (auto It = OutfitJobs.CreateIterator(); It; ++It)
-			{
-				if (It.Value()->Task.IsCompleted() && GFrameCounter - It.Value()->LastAskedFrame > AcOutfitJobKeepFrames)
-				{
-					It.RemoveCurrent();
-				}
-			}
+			DropUnaskedJobs();
 			Job->LastAskedFrame = GFrameCounter;
 			Job->Task = UE::Tasks::Launch(TEXT("AcRestoredOutfit"), [Work = Job.Get()]
 			{
@@ -797,8 +792,8 @@ EAcRestoredOutfitResult UAcRestoredOutfits::FindOrBuild(uint32 SetupId, const FA
 	OutfitsByKey.Add(MoveTemp(Key), Mesh);
 	ComposeByMesh.Add(FObjectKey(Mesh), MoveTemp(OutfitCompose));
 	BoundsBasisByMesh.Add(FObjectKey(Mesh), MoveTemp(Job->BoundsBasis));
-	UE_LOG(LogAcCharacter, Verbose, TEXT("Restored outfit for setup 0x%08X: %d pieces, %d vertices, %d triangles"),
-		SetupId, Job->Pieces.Num(), MeshData.Vertices.Num(), MeshData.Indices.Num() / 3);
+	UE_LOG(LogAcCharacter, Verbose, TEXT("Restored outfit for setup 0x%08X: %d pieces, %d vertices, %d triangles; %d kept, %d in memory"),
+		SetupId, Job->Pieces.Num(), MeshData.Vertices.Num(), MeshData.Indices.Num() / 3, OutfitMeshes.Num(), ComposeByMesh.Num());
 	OutMesh = Mesh;
 	return EAcRestoredOutfitResult::Built;
 }
@@ -928,10 +923,21 @@ void UAcRestoredOutfits::FillBuffers(FOutfitJob& Job)
 	const FAcRuntimeSkeletalMeshLod CoarseLod{&Job.Coarse, AcWornGarmentCoarseScreenSize};
 	FString Error;
 	Job.Prepared = FAcRuntimeSkeletalMesh::Prepare(Job.Mesh, Job.bCoarse
-		? TConstArrayView<FAcRuntimeSkeletalMeshLod>(&CoarseLod, 1) : TConstArrayView<FAcRuntimeSkeletalMeshLod>(), Error);
+		? TConstArrayView<FAcRuntimeSkeletalMeshLod>(&CoarseLod, 1) : TConstArrayView<FAcRuntimeSkeletalMeshLod>(), Error, Job.bKeepGeometry);
 	if (!Job.Prepared)
 	{
 		Job.Error = Error.IsEmpty() ? FString(TEXT("its buffers could not be filled")) : Error;
+	}
+}
+
+void UAcRestoredOutfits::DropUnaskedJobs()
+{
+	for (auto It = OutfitJobs.CreateIterator(); It; ++It)
+	{
+		if (It.Value()->Task.IsCompleted() && GFrameCounter - It.Value()->LastAskedFrame > AcOutfitJobKeepFrames)
+		{
+			It.RemoveCurrent();
+		}
 	}
 }
 

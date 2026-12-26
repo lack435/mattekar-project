@@ -28,6 +28,66 @@ void FAcNativeSessionWorker::FinishDatNegotiation()
 	}
 }
 
+void FAcNativeSessionWorker::LogBadPose(uint32 Type, const AcCore::FInboundMessage& Message, const uint8* Data, size_t Size)
+{
+	struct FPositionHead
+	{
+		uint32 Type;
+		uint32 ObjectId;
+		uint32 Flags;
+		uint32 CellId;
+		float Origin[3];
+	};
+	if (Type == AcCore::UpdatePositionMessageType && Size >= sizeof(FPositionHead) &&
+		std::holds_alternative<std::monostate>(Message.Payload))
+	{
+		FPositionHead Head;
+		FMemory::Memcpy(&Head, Data, sizeof(Head));
+		bool& bLogged = Head.ObjectId == SelectedId ? bLoggedBadPlayerPose : bLoggedBadObjectPose;
+		if (!bLogged)
+		{
+			bLogged = true;
+			UE_LOG(LogAcNativeSession, Warning,
+				TEXT("Refused a position the server sent for object 0x%08X: cell 0x%08X origin %g %g %g"), Head.ObjectId,
+				Head.CellId, Head.Origin[0], Head.Origin[1], Head.Origin[2]);
+		}
+		return;
+	}
+	const AcCore::FQuaternion* Rotation = nullptr;
+	AcCore::FObjectPosition Placed;
+	const auto TakePack = [&](const AcCore::FPositionPack& Pack)
+	{
+		Placed = {Pack.CellId, Pack.Origin, Pack.Rotation};
+		Rotation = Pack.BadRotation ? &*Pack.BadRotation : nullptr;
+	};
+	if (const auto* Created = std::get_if<AcCore::FCreateObject>(&Message.Payload))
+	{
+		Placed = Created->Physics.Position;
+		Rotation = Created->Physics.BadRotation ? &*Created->Physics.BadRotation : nullptr;
+	}
+	else if (const auto* Moved = std::get_if<AcCore::FUpdatePosition>(&Message.Payload))
+	{
+		TakePack(Moved->Position);
+	}
+	else if (const auto* Combined = std::get_if<AcCore::FUpdatePositionAndMovement>(&Message.Payload))
+	{
+		TakePack(Combined->Position);
+	}
+	if (!Rotation)
+	{
+		return;
+	}
+	bool& bLogged = Message.ObjectId && Message.ObjectId == SelectedId ? bLoggedBadPlayerPose : bLoggedBadObjectPose;
+	if (!bLogged)
+	{
+		bLogged = true;
+		UE_LOG(LogAcNativeSession, Warning,
+			TEXT("Server sent object 0x%08X (message %04X) a rotation that is not a number: cell 0x%08X origin %g %g %g ")
+			TEXT("rotation %g %g %g %g; it faces north instead"), Message.ObjectId, Type, Placed.CellId,
+			Placed.Origin.X, Placed.Origin.Y, Placed.Origin.Z, Rotation->W, Rotation->X, Rotation->Y, Rotation->Z);
+	}
+}
+
 void FAcNativeSessionWorker::HandleMessage(const uint8* Data, size_t Size, uint32 DecalRecordSequence,
 	double Now, bool bAfterPhysics, uint32 StartupAdmission)
 {
@@ -60,9 +120,10 @@ void FAcNativeSessionWorker::HandleMessage(const uint8* Data, size_t Size, uint3
 	{
 		AcCore::FCharacterError CharacterError;
 		if (AcCore::DecodeCharacterError(Data, Size, CharacterError) &&
-			CharacterError.Error == AcCore::CharacterErrorSessionEnded)
+			AcCore::DoesCharacterErrorEndSession(CharacterError.Error))
 		{
-			UE_LOG(LogAcNativeSession, Log, TEXT("Server ended the active native character session"));
+			UE_LOG(LogAcNativeSession, Log, TEXT("Server ended the active native character session (error %u)"),
+				CharacterError.Error);
 			Error = EAcNativeSessionError::ConnectionLost;
 			Publish(EAcNativeSessionPhase::Closing);
 			Disconnect();
@@ -118,6 +179,7 @@ void FAcNativeSessionWorker::HandleMessage(const uint8* Data, size_t Size, uint3
 		PrepareScripts(Data, Size);
 		AcCore::FInboundMessage Message;
 		bool bApplied = false;
+		TArray<uint32> LeftContainers;
 		{
 			FScopeLock Lock(&UpdateMutex);
 			const bool bTrackingEntry = Startup.IsTrackingEntry();
@@ -136,10 +198,16 @@ void FAcNativeSessionWorker::HandleMessage(const uint8* Data, size_t Size, uint3
 				ExternalContainer.Observe(WorldState, Applied);
 				const uint32 PreviousVendorId = Vendor.Id;
 				const uint32 PreviousVendorResponse = Vendor.Response;
+				const uint32 PreviousVendorGeneration = Vendor.Generation;
 				AcObserveNativeCommerce(WorldState, Vendor, Trade, Applied);
 				if (Vendor.Id && Vendor.Id == PreviousVendorId && Vendor.Response != PreviousVendorResponse)
 				{
 					PruneDecalVendorBuyLocked();
+				}
+				if (Vendor.Id && (Vendor.Response != PreviousVendorResponse || Vendor.Generation != PreviousVendorGeneration))
+				{
+					// #9637: retail's Handle_VendorInfo (0x566AB0) closes the container outside the pack first.
+					LeftContainers = ExternalContainer.CloseForVendor();
 				}
 				FAcNativeGameplayText TradeNotice;
 				if (Phase == EAcNativeSessionPhase::InWorld && !bCloseRequested.load() &&
@@ -159,6 +227,7 @@ void FAcNativeSessionWorker::HandleMessage(const uint8* Data, size_t Size, uint3
 				ObserveAfkLocked(Applied);
 				ObservePlayScriptLocked(Applied, Now);
 				ObserveSoundLocked(Applied);
+				ObserveEnvironmentLocked(Applied);
 				ObserveCharacterLocked(Applied);
 				ObserveContractsLocked(Applied, Now);
 				ObserveTitlesLocked(Applied);
@@ -166,6 +235,9 @@ void FAcNativeSessionWorker::HandleMessage(const uint8* Data, size_t Size, uint3
 				if (Phase == EAcNativeSessionPhase::InWorld && !bCloseRequested.load() &&
 					AcProjectNativeCombatFeedback(Applied, PlayerId, Feedback))
 				{
+					// Retail filters hits and evasions as Combat, whatever color they print in, and never a death.
+					constexpr uint32 CombatChatType = 6;
+					Feedback.bChatHidden = !(Feedback.Flags & AC_UI_COMBAT_TEXT) && IsChatTypeFilteredLocked(CombatChatType);
 					PublishServerChatLocked({MoveTemp(Feedback)}, Data, Size, Now);
 				}
 				ObserveNearbyDeathLocked(Applied, Now);
@@ -193,7 +265,8 @@ void FAcNativeSessionWorker::HandleMessage(const uint8* Data, size_t Size, uint3
 					: std::nullopt, Now);
 				ObserveRemoteMovementLocked(Applied, Now, bAfterPhysics);
 			}, &Observation);
-			if (Observation.ExpiredSpellId && Phase == EAcNativeSessionPhase::InWorld && !bCloseRequested.load())
+			if (Observation.ExpiredSpellId && Phase == EAcNativeSessionPhase::InWorld && !bCloseRequested.load() &&
+				!IsChatTypeFilteredLocked(AcNativeMagicChatType))
 			{
 				const auto Spell = SpellDat.Spells.find(Observation.ExpiredSpellId);
 				if (Spell != SpellDat.Spells.end())
@@ -211,6 +284,11 @@ void FAcNativeSessionWorker::HandleMessage(const uint8* Data, size_t Size, uint3
 				Startup.Reduce(StartupAdmission, Message, SelectedId, Decode, Observation, WorldState);
 			}
 		}
+		for (const uint32 ContainerId : LeftContainers)
+		{
+			SendStopViewing(ContainerId);
+		}
+		LogBadPose(Type, Message, Data, Size);
 		if (bApplied)
 		{
 			ObserveServerPopup(Message);

@@ -128,7 +128,7 @@ The retail backend uses the bridge's radar snapshot. The native backend fills th
 with the decoded objects and their current predicted transforms, the native selection, fellowship, and
 player options. Its admin environment message (`0xEA60`) carries one little-endian 32-bit mode after
 the opcode. Modes 0 through 5 clear contact blanking, mode 6 enables it, and ambient-sound messages
-leave it in place. Heading and offsets use the native player's pose. Coordinates use the outdoor cell id.
+leave it in place ([admin-environs.md](admin-environs.md) has the fog and the sounds). Heading and offsets use the native player's pose. Coordinates use the outdoor cell id.
 The connected player's current vitals and DAT-derived buffed maxima similarly feed the stacked vitals
 model, independently of the view. Unknown vitals hide the bars.
 

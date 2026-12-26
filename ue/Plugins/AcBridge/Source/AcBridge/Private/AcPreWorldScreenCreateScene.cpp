@@ -110,9 +110,12 @@ bool UAcPreWorldScreen::IsWornField(EAcPreWorldCreationField Field)
 		Field == EAcPreWorldCreationField::HeadgearColor || Field == EAcPreWorldCreationField::HeadgearShade;
 }
 
+static constexpr uint32 GearKnightHeritage = 6u;
+static constexpr uint32 OlthoiSoldierHeritage = 12u;
+
 static bool AcCreateIsOlthoi(uint32 Heritage)
 {
-	return Heritage == 12u || Heritage == 13u;
+	return Heritage == OlthoiSoldierHeritage || Heritage == 13u;
 }
 
 TArray<FAcPreWorldCreationChoiceRow> UAcPreWorldScreen::ShortenCreateRows(const TArray<FAcPreWorldCreationChoiceRow>& Rows,
@@ -127,6 +130,11 @@ TArray<FAcPreWorldCreationChoiceRow> UAcPreWorldScreen::ShortenCreateRows(const 
 		return (Row.Field == EAcPreWorldCreationField::HeadgearColor ||
 			Row.Field == EAcPreWorldCreationField::HeadgearShade) && Row.Value == TEXT("None");
 	});
+	if (Heritage == OlthoiSoldierHeritage)
+	{
+		// Thirty skins that change nothing on this body: its choice is made and sent as before, but there is nothing to show.
+		Short.RemoveAll([](const FAcPreWorldCreationChoiceRow& Row) { return Row.Field == EAcPreWorldCreationField::SkinShade; });
+	}
 	for (FAcPreWorldCreationChoiceRow& Row : Short)
 	{
 		switch (Row.Field)
@@ -158,6 +166,18 @@ TArray<FAcPreWorldCreationChoiceRow> UAcPreWorldScreen::ShortenCreateRows(const 
 		default: break;
 		}
 		Row.bStartsGroup = Row.Label != Color && Row.Label != Shade && Row.Field != EAcPreWorldCreationField::Mouth;
+		if (Heritage == GearKnightHeritage)
+		{
+			// Metal where the others have hair, and what each colour is seen on: every other plate, the gears, the rest.
+			switch (Row.Field)
+			{
+			case EAcPreWorldCreationField::EyeColor: Row.Label = LOCTEXT("CreateRowPlates", "Plates").ToString(); break;
+			case EAcPreWorldCreationField::SkinShade: Row.Label = LOCTEXT("CreateRowGears", "Gears").ToString(); break;
+			case EAcPreWorldCreationField::HairStyle: Row.Label = LOCTEXT("CreateRowHead", "Head").ToString(); break;
+			case EAcPreWorldCreationField::HairColor: Row.Label = LOCTEXT("CreateRowBody", "Body").ToString(); break;
+			default: break;
+			}
+		}
 		// "Shade 4 of 13": the row already says shade.
 		Row.Value.RemoveFromStart(TEXT("Shade "));
 	}
@@ -386,6 +406,7 @@ void UAcPreWorldScreen::PresentCreateStage()
 		break;
 	case ECreateStep::Appearance:
 		View.LeftTitle = AcCreateIsOlthoi(Draft.heritage_key) ? LOCTEXT("CreateCrest", "Head and Crest")
+			: Draft.heritage_key == GearKnightHeritage ? LOCTEXT("CreateHeadAndPlates", "Head and Plates")
 			: LOCTEXT("CreateFace", "Face and Hair");
 		View.RightTitle = LOCTEXT("CreateClothing", "Clothing");
 		// The Gear Knights and the Olthoi wear nothing the player chooses.
@@ -749,8 +770,9 @@ bool UAcPreWorldScreen::MoveCreateFocus(const FIntPoint& Direction)
 	}
 	for (UAcAppearanceEditor* Editor : {AppearanceEditor.Get(), ClothingEditor.Get()})
 	{
-		// A row of swatches is entered at the chosen one.
-		if (UAcUiButton* const Chosen = Editor->FindChosenSwatch(*Best))
+		// A row of swatches is entered at the chosen one; one of two lines is gone through line by line.
+		UAcUiButton* const Chosen = Editor->FindChosenSwatch(*Best);
+		if (Chosen && Best->GetParent() != (*Held)->GetParent())
 		{
 			Best = Chosen;
 			break;

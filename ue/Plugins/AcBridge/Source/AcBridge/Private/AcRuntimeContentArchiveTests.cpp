@@ -231,6 +231,26 @@ bool FAcRuntimeContentArchiveTest::RunTest(const FString&)
 		}
 		TestFalse(TEXT("and no copy left in RAM"), bAnyMipInRam && FApp::CanEverRender());
 	}
+	// #9328: the mips are copied on a worker, which frees the decoded bytes; the texture is the one CreateTransient makes.
+	TArray<FAcRuntimeTextureData> Prepared;
+	Prepared.Add(TextureData);
+	Prepared.AddDefaulted();
+	TArray<FAcRuntimeTextureUpload> Uploads;
+	FString UploadError;
+	FAcRuntimeTexture::PrepareUploads(Prepared, false, Uploads, UploadError);
+	TestEqual(TEXT("one upload for each texture"), Uploads.Num(), 2);
+	TestTrue(TEXT("the decoded bytes are freed"), Prepared[0].Mips.IsEmpty());
+	TestFalse(TEXT("a malformed texture says why"), UploadError.IsEmpty());
+	TStrongObjectPtr<UTexture2D> Uploaded(FAcRuntimeTexture::Create(MoveTemp(Uploads[0]), Error));
+	TestNull(TEXT("and creates nothing"), FAcRuntimeTexture::Create(MoveTemp(Uploads[1]), Error));
+	if (TestNotNull(TEXT("a prepared upload creates its texture"), Uploaded.Get()) && FirstTexture.IsValid())
+	{
+		TestEqual(TEXT("with the same mips"), Uploaded->GetNumMips(), FirstTexture->GetNumMips());
+		TestEqual(TEXT("the same format"), Uploaded->GetPixelFormat(), FirstTexture->GetPixelFormat());
+		TestEqual(TEXT("the same width"), Uploaded->GetSizeX(), FirstTexture->GetSizeX());
+		TestEqual(TEXT("the same colour space"), Uploaded->SRGB != 0, FirstTexture->SRGB != 0);
+		TestEqual(TEXT("and the same addressing"), Uploaded->AddressX.GetValue(), FirstTexture->AddressX.GetValue());
+	}
 	TextureV2[72] = 1;
 	TestFalse(TEXT("ACTX v2 non-canonical mip offset rejects"),
 		FAcRuntimeTexture::Decode(TextureV2, TextureData, Error));

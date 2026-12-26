@@ -33,6 +33,8 @@ static constexpr float GAcNativeTradeInFlightTimeoutSeconds = 6.0f;
 static constexpr float GAcTradeCloseWaitSeconds = 5.0f;
 /** Wait for both the inventory result and the new stack's authoritative placement. */
 static constexpr float GAcTradePartialOfferTimeoutSeconds = 8.0f;
+/** An item dropped on a player waits this long for its trade: the server walks the character there before it answers. */
+static constexpr float GAcTradeDroppedOfferTimeoutSeconds = 60.0f;
 /** Stock puts the fragment in the first slot of the pack before offering it. */
 static constexpr int32 GAcTradePartialOfferOrdinal = 0;
 
@@ -66,6 +68,7 @@ void UAcTradeDomain::OnBridgeLost()
 	Pending.Reset();
 	InFlight.Reset();
 	PartialOffer.Reset();
+	DroppedOffer.Reset();
 	bWindowWanted = false;
 	bPlayerClosing = false;
 	PartnerName.Reset();
@@ -114,12 +117,21 @@ void UAcTradeDomain::Advance(const FAcTradeSessionState* InSession, float Dt)
 		// Out of the world nothing can be dropped: a window kept for an ended trade goes, and does not come back.
 		bWindowWanted = false;
 		PartialOffer.Reset();
+		DroppedOffer.Reset();
 	}
 	if (InSession)
 	{
 		ApplySession(*InSession);
 	}
 	AdvancePartialOffer(Dt);
+	if (DroppedOffer.IsSet())
+	{
+		DroppedOffer->Elapsed += Dt;
+		if (DroppedOffer->Elapsed >= GAcTradeDroppedOfferTimeoutSeconds)
+		{
+			DroppedOffer.Reset();
+		}
+	}
 	Pump(Dt);
 	if (bPlayerClosing && IsTradeOpen())
 	{
@@ -246,6 +258,16 @@ void UAcTradeDomain::ApplySession(const FAcTradeSessionState& InSession)
 		}
 	}
 	PublishToModel();
+	if (bNewTrade && DroppedOffer.IsSet())
+	{
+		// Retail forgets the item whichever trade opens (Recv_RegisterTrade).
+		const FDroppedOffer Offer = DroppedOffer.GetValue();
+		DroppedOffer.Reset();
+		if (Offer.PlayerIid == static_cast<int64>(Session.PartnerIid))
+		{
+			AddDraggedItems({Offer.Iid}, Offer.bPackDrag);
+		}
+	}
 }
 
 void UAcTradeDomain::PublishToModel()
@@ -299,8 +321,22 @@ bool UAcTradeDomain::RequestOpen(int64 PlayerIid)
 		Say(LOCTEXT("Unavailable", "Trading isn't available right now."), EAcUiTone::Warning);
 		return false;
 	}
+	// An item waiting for an earlier request's trade does not go into this one's.
+	DroppedOffer.Reset();
 	Queue(AC_TRADE_OP_OPEN, static_cast<uint32>(PlayerIid));
 	return true;
+}
+
+void UAcTradeDomain::OfferDroppedItem(int64 PlayerIid, int64 Iid, bool bPackDrag)
+{
+	if (IsTradeOpen() && static_cast<int64>(Session.PartnerIid) == PlayerIid)
+	{
+		AddDraggedItems({Iid}, bPackDrag);
+	}
+	else if (RequestOpen(PlayerIid))
+	{
+		DroppedOffer = FDroppedOffer{PlayerIid, Iid, bPackDrag};
+	}
 }
 
 bool UAcTradeDomain::CanAdd(int64 Iid, FText& OutReason) const
@@ -597,7 +633,16 @@ void UAcTradeDomain::Pump(float Dt)
 			const FTradeRequest Answered = InFlight.GetValue();
 			InFlight.Reset();
 			bFailed = Session.LastResult == AC_TRADE_RESULT_REFUSED;
-			Resolve(Answered, Session.LastResult, Session.LastRefusal);
+			const bool bStillWalking = bFailed && Answered.Operation == AC_TRADE_OP_OPEN && DroppedOffer.IsSet() &&
+				Session.LastRefusal == static_cast<uint32>(AcCore::ETradeRefusal::ResponseTimeout);
+			if (bFailed && Answered.Operation == AC_TRADE_OP_OPEN && !bStillWalking)
+			{
+				DroppedOffer.Reset();
+			}
+			if (!bStillWalking)
+			{
+				Resolve(Answered, Session.LastResult, Session.LastRefusal);
+			}
 		}
 		else if (InFlight->Seconds >= Timeout)
 		{
@@ -610,7 +655,10 @@ void UAcTradeDomain::Pump(float Dt)
 				bPlayerClosing = false;
 				bWindowWanted = true;
 			}
-			Say(LOCTEXT("NoAnswer", "The game didn't answer. Try again."), EAcUiTone::Warning);
+			if (Operation != AC_TRADE_OP_OPEN || !DroppedOffer.IsSet())
+			{
+				Say(LOCTEXT("NoAnswer", "The game didn't answer. Try again."), EAcUiTone::Warning);
+			}
 		}
 		if (bNative && bFailed)
 		{

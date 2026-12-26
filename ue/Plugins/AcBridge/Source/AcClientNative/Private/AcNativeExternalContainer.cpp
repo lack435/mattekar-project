@@ -46,7 +46,7 @@ uint32 FAcNativeExternalContainer::ReadHouseStorageClassId(AcCore::FDatContainer
 	return Classes.FindId(HouseStorageEnum);
 }
 
-void FAcNativeExternalContainer::BeginUse(const AcCore::FShadowState& World, uint32 ItemId,
+bool FAcNativeExternalContainer::BeginUse(const AcCore::FShadowState& World, uint32 ItemId,
 	bool bExplicitClose, double Deadline)
 {
 	if (ItemId == OpenId)
@@ -55,7 +55,7 @@ void FAcNativeExternalContainer::BeginUse(const AcCore::FShadowState& World, uin
 		{
 			ExplicitCloseId = ItemId;
 		}
-		return;
+		return false;
 	}
 	const AcCore::FPublicWeenieDesc* Description = FindExternalDescription(World, ItemId);
 	const auto Item = World.GetItems().find(ItemId);
@@ -63,7 +63,7 @@ void FAcNativeExternalContainer::BeginUse(const AcCore::FShadowState& World, uin
 		!(Description->DescriptionFlags & OpenableDescriptionFlag) ||
 		(Item != World.GetItems().end() ? Item->second.ParentId != 0 : Description->ContainerId != 0 || Description->WielderId != 0))
 	{
-		return;
+		return false;
 	}
 	if (Description->DescriptionFlags & CorpseDescriptionFlag)
 	{
@@ -78,6 +78,7 @@ void FAcNativeExternalContainer::BeginUse(const AcCore::FShadowState& World, uin
 	ClosedId = 0;
 	CloseReason = AC_EXTERNAL_CLOSE_NONE;
 	++SessionRevision;
+	return true;
 }
 
 void FAcNativeExternalContainer::FailUse(uint32 ItemId, bool bExplicitClose)
@@ -114,6 +115,25 @@ void FAcNativeExternalContainer::Close(uint32 Reason)
 		CloseReason = AC_EXTERNAL_CLOSE_NONE;
 	}
 	++SessionRevision;
+}
+
+TArray<uint32> FAcNativeExternalContainer::CloseForVendor()
+{
+	TArray<uint32> StillViewed;
+	if (OpenId && ExplicitCloseId != OpenId)
+	{
+		StillViewed.Add(OpenId);
+	}
+	if (OpeningId)
+	{
+		StillViewed.Add(OpeningId);
+	}
+	FailUse(OpeningId, false);
+	if (OpenId)
+	{
+		Close(AC_EXTERNAL_CLOSE_USER);
+	}
+	return StillViewed;
 }
 
 void FAcNativeExternalContainer::Observe(const AcCore::FShadowState& World, const AcCore::FInboundMessage& Message)

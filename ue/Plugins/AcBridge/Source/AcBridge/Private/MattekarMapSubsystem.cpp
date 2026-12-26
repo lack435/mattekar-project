@@ -22,6 +22,7 @@
 #include "AcMapInteraction.h"
 #include "AcMapLabels.h"
 #include "AcMapWindow.h"
+#include "AcShellGamepad.h"
 #include "AcUiWindowManager.h"
 #include "MattekarContentBootstrap.h"
 #include "MattekarMapRuntime.h"
@@ -721,7 +722,8 @@ FString UMattekarMapSubsystem::GetPoiDetails() const
 			if (Feature->Count > 1)
 			{
 				// A group names what it holds and how to open it; no kind column, no centroid coordinates.
-				return FString::Printf(TEXT("%s - %s"), *Feature->Name, *Feature->Description);
+				return FString::Printf(TEXT("%s - %s"), *Feature->Name, *AcShellGamepad::ForDevice(FText::FromString(Feature->Description),
+					NSLOCTEXT("MattekarMap", "ClusterHintPad", "Press A to zoom in.")).ToString());
 			}
 			double EastWest = 0.0;
 			double NorthSouth = 0.0;

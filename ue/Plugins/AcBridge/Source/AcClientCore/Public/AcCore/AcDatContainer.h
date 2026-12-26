@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <unordered_map>
 #include <unordered_set>
@@ -27,6 +28,7 @@ namespace AcCore
 
 	// Opens the file read-only and indexes its directory. Open a container before sharing
 	// it between threads. Record reads can run concurrently.
+	// Containers of the same unchanged file share one index, which goes away with the last of them.
 	class FDatContainer final
 	{
 	public:
@@ -50,11 +52,14 @@ namespace AcCore
 		AC_CORE_API bool ReadBytes(uint32_t Id, std::vector<uint8_t>& OutBytes,
 			size_t MaxBytes = static_cast<size_t>(-1)) const;
 	private:
+		using FIndex = std::map<uint32_t, FDatEntry>;
+
+		std::shared_ptr<const FIndex> FindOrLoadIndex(const std::filesystem::path& Path, uint32_t RootOffset) const;
 		bool OpenFile(const std::filesystem::path& Path, uint32_t& OutRootOffset);
 		bool ReadAt(uint64_t Offset, uint8_t* OutBytes, size_t Size) const;
 		bool ReadOverlayAt(uint64_t Offset, uint8_t* OutBytes, size_t Size) const;
 		bool ReadChain(uint32_t Offset, size_t Size, std::vector<uint8_t>& OutBytes) const;
-		bool LoadDirectory(uint32_t Offset, unsigned Depth, std::unordered_set<uint32_t>& Visited);
+		bool LoadDirectory(uint32_t Offset, unsigned Depth, std::unordered_set<uint32_t>& Visited, FIndex& OutIndex) const;
 		bool SearchDirectory(uint32_t RootOffset, uint32_t Id, FDatEntry& OutEntry) const;
 		bool ReadStored(const FDatEntry& Entry, uint32_t Id, std::vector<uint8_t>& OutStored) const;
 
@@ -63,7 +68,11 @@ namespace AcCore
 		mutable std::mutex FileMutex;
 		uint64_t FileLength = 0;
 		size_t BlockSize = 0;
-		std::map<uint32_t, FDatEntry> Entries;
+		// The installed file's index, shared; null for a file without a directory.
+		std::shared_ptr<const FIndex> Installed;
+		// This container's own entries and removals, laid over the installed index.
+		FIndex OverlayEntries;
+		std::unordered_set<uint32_t> RemovedIds;
 		// Payload offsets in OverlayFile of the entries flagged bInOverlay.
 		std::unordered_map<uint32_t, uint64_t> OverlayOffsets;
 	};

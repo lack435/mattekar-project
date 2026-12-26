@@ -56,6 +56,7 @@ including retail window visibility and live chat opacity.
 | [world-overlay-anchors.md](world-overlay-anchors.md) | Stable primary-mesh reference bounds for Remastered nameplates and world combat text on both backends |
 | [native-fixture-state.md](native-fixture-state.md) | Native fixture light registration, timed light hooks and static placement from pose stability |
 | [native-region-lighting.md](native-region-lighting.md) | Region DAT and synchronized lighting, weather and sky, persistent /day lighting, Original View fog and cloud light, and capture holds for day group, phase and cloud UV |
+| [admin-environs.md](admin-environs.md) | AdminEnvirons (0xEA60): the server's fog, light and sky blend, and its sounds |
 | [game-time.md](game-time.md) | Server-synced game clock, region calendar records, and date and time-of-day formatting for the World map |
 | [native-region-sky.md](native-region-sky.md) | Region sky-object schedules and keyframe replacements, native celestial publication, Original View dome and cloud scroll, and scripted sky particles |
 | [native-remote-movement.md](native-remote-movement.md) | Native world-frame movement and playback from the shared remote predictor after SmartBox dispatch |

@@ -1,5 +1,6 @@
 #include "AcNativeSessionWorker.h"
 
+#include "AcCore/AcEnvironmentOverride.h"
 #include "AcCore/AcPhysicsMessages.h"
 #include "AcCore/AcServerSound.h"
 #include "AcNativeSession.h"
@@ -82,6 +83,35 @@ void FAcNativeSessionWorker::ObserveSoundLocked(const AcCore::FInboundMessage& M
 		PlaySoundLocked(Sound->ObjectId, Chosen.WaveId, Sound->SoundType, Chosen.Priority, Chosen.Priority,
 			Sound->Volume, Ticket);
 	}
+}
+
+// UpdateMutex; the transport thread. The server's AdminEnvirons (#9654, re/wire/admin-environs.md): a fog mode for the
+// landscape, or a sound of the interface table played at the listener.
+void FAcNativeSessionWorker::ObserveEnvironmentLocked(const AcCore::FInboundMessage& Message)
+{
+	const AcCore::FAdminEnvirons* Environs = std::get_if<AcCore::FAdminEnvirons>(&Message.Payload);
+	if (!Environs)
+	{
+		return;
+	}
+	EnvironmentOverride.Observe(Environs->Mode);
+	constexpr uint32 InterfaceSoundTableId = 0x2000004B;
+	const uint32 SoundType = AcCore::FindEnvironmentSoundType(Environs->Mode);
+	AcCore::FDatSound Chosen;
+	if (!SoundType || !PlayerId || WorldState.GetObjects().count(PlayerId) == 0 ||
+		!PlayerMovement.SelectSound(InterfaceSoundTableId, SoundType, SoundRandom.GetFraction(), Chosen) ||
+		!PassesSoundProbability(Chosen.Probability))
+	{
+		return;
+	}
+	AcSoundEvent Event{};
+	Event.sound_id = Chosen.WaveId;
+	Event.sound_type = SoundType;
+	Event.volume = Chosen.Volume;
+	Event.priority = Chosen.Priority;
+	Event.ring_priority = Chosen.Priority;
+	Event.flags = AC_SOUND_TYPED | AC_SOUND_FROM_CENTER;
+	PublishSoundLocked(Event, AcCore::PlaceSound({}, {}, Chosen.Volume));
 }
 
 // The transport thread, after a movement frame: the sounds the player's and the other objects' animation hooks

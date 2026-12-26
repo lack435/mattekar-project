@@ -14,6 +14,9 @@ namespace AcUiSoftLight
 	 */
 	int32 Paint(FSlateWindowElementList& OutDrawElements, int32 LayerId, const FGeometry& Geometry,
 		const FLinearColor& Color, float Outset, float Inset);
+	/** The same for a wide pool of shade: it eases in as well as out, in steps too fine to see. */
+	int32 PaintPool(FSlateWindowElementList& OutDrawElements, int32 LayerId, const FGeometry& Geometry,
+		const FLinearColor& Color, float Outset, float Inset);
 
 	/** How a primary action that is lit from within looks now (UAcUiButton::SetLuminous); each 0 to 1. */
 	struct FPlateLight

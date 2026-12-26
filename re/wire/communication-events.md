@@ -302,6 +302,27 @@ It sends a saved nonempty list at login and a fresh database after the
 stock edits, including the global Tell filter. A generated peer's tell was
 hidden under each of those three scopes and returned after removal.
 
+### Global filter
+
+`IsSquelched` (`0x58A000`) answers for a type only when `IsLegalChannel`
+(`0x6B0E10`) allows it: 2, 3, 6, 7, 12, 16 to 19 and 21 to 25, or the query
+type 1 (All). Text of any other type always shows, under global All too.
+Besides speech and channels, retail asks with no speaker (IID 0, an empty
+name), so only the global filter can hide these lines:
+
+| Line | Type asked | Retail (VA) |
+|---|---|---|
+| TextboxString (`0xF7E0`) | its own | `0x581570` |
+| A hit, given or taken | 6 | `0x56C160`, `0x56E166` |
+| An evasion, of or by the player | 6 | `0x56D370`, `0x56D4F0` |
+| A spell's expiry | 7 | `0x569460` |
+| A salvage result | 25 | `0x5663C0` |
+
+Hits print in types 21 and 22 and a salvage result in 0; those types do not
+filter them. Killer, victim and nearby death lines are not asked about, nor is
+any other line the client writes itself. In the native client a filtered hit
+keeps its floating combat text.
+
 ### Room tracker
 
 The [ChatRoomTracker event](first-light-messages.md#chatroomtracker-0x0295)

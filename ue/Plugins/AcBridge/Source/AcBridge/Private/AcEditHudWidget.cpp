@@ -3,6 +3,7 @@
 #include "AcEditHudDomain.h"
 #include "AcEditHudToolbarPlacement.h"
 #include "AcLayoutProfileStore.h"
+#include "AcShellGamepad.h"
 #include "AcUiWindowManagerPlacementInternal.h"
 #include "AcTextStyle.h"
 #include "AcUiTheme.h"
@@ -487,6 +488,19 @@ void UAcEditHudWidget::NativeConstruct()
 		});
 	}
 	SyncPointerBlocker();
+	ApplyHints();
+	AcShellGamepad::FollowDevice(*this, [this]() { ApplyHints(); });
+}
+
+void UAcEditHudWidget::ApplyHints()
+{
+	if (HintText && AltHintText)
+	{
+		HintText->SetText(AcShellGamepad::ForDevice(LOCTEXT("Hint", "Drag an element by its name to move it."),
+			LOCTEXT("HintPad", "Hold A on an element's name to move it.")));
+		// A pad has no Alt.
+		AltHintText->SetVisibility(AcShellGamepad::IsLeading() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	}
 }
 
 void UAcEditHudWidget::NativeDestruct()

@@ -7,6 +7,7 @@
 
 namespace
 {
+	// Null when the body kept no geometry of its own to read (a packaged game's).
 	const FSkeletalMeshLODRenderData* SurfaceLOD(USkinnedMeshComponent& Component)
 	{
 		const USkinnedAsset* Mesh = Component.GetSkinnedAsset();
@@ -14,6 +15,7 @@ namespace
 		// The independent runtime creature's detail level (LOD0), with retained CPU buffers: the authored surface and UVs
 		// the review edits, whichever level it draws now (its coarser levels, #4527, ride the same bones).
 		return Data && !Data->LODRenderData.IsEmpty() && Component.GetSkinWeightBuffer(0)
+			&& Data->LODRenderData[0].StaticVertexBuffers.PositionVertexBuffer.GetAllowCPUAccess()
 			&& Component.GetComponentSpaceTransforms().Num() > 0 ? &Data->LODRenderData[0] : nullptr;
 	}
 }

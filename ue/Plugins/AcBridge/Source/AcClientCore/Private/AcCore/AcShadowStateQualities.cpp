@@ -250,15 +250,30 @@ namespace AcCore
 		}
 	}
 
+	void FShadowState::SetItemStackSize(uint32_t Id, uint32_t Size, FInboundMessageType Source)
+	{
+		FShadowItem& Item = Items[Id];
+		if (const auto Object = Objects.find(Id); Object != Objects.end())
+		{
+			// #9655: a new count comes without a burden, and retail keeps the old one. A stack weighs its units.
+			FPublicWeenieDesc& Description = Object->second.Description.Weenie;
+			if (const uint32_t OldSize = Item.StackSize.value_or(Description.StackSize))
+			{
+				const uint64_t Burden = (uint64_t{Description.Burden} * Size + OldSize / 2) / OldSize;
+				Description.Burden = static_cast<uint16_t>((std::min)(Burden, uint64_t{UINT16_MAX}));
+			}
+		}
+		Item.StackSize = Size;
+		Item.StackSource = Source;
+	}
+
 	void FShadowState::SetIntegerQuality(FPlayerDescriptionProperties& Properties, uint32_t Id, uint32_t Key,
 		int32_t Value, FInboundMessageType Source)
 	{
 		Properties.Integers.Entries.insert_or_assign(Key, Value);
 		if (Key == StackSizeQuality)
 		{
-			FShadowItem& Item = Items[Id];
-			Item.StackSize = static_cast<uint32_t>(Value);
-			Item.StackSource = Source;
+			SetItemStackSize(Id, static_cast<uint32_t>(Value), Source);
 		}
 		else if (const auto Object = Objects.find(Id); Object != Objects.end())
 		{

@@ -5,6 +5,7 @@
 #include "Misc/Optional.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/NameTypes.h"
 
 class SWidget;
 class UAcUiItemSlot;
@@ -33,6 +34,8 @@ struct FAcGamepadWindow
 		bool bClick = false;
 		/** Done after one click instead of a double click, whose meaning may have changed by then. */
 		TFunction<void()> Act;
+		/** Act alone for A and X, with no click or drag: the item must not hear of it. */
+		bool bNoClick = false;
 		/** Instead: adds this many, up to a round number of them; held on, the button goes on adding, faster. */
 		TFunction<void(int32)> Add;
 		/** What the item's right click is called, when it is not a menu. */
@@ -90,6 +93,8 @@ struct FAcGamepadWindow
 	TArray<FPane, TInlineAllocator<4>> Panes;
 	/** The pane it opens on. */
 	int32 StartPane = 0;
+	/** While this window is open the mark starts there instead, and goes back there from an emptied pane: what goes into this one comes from it. */
+	FName OpensOn;
 	/** The shoulder buttons go from pane to pane, each shown as it is come to: the triggers have something else to do. */
 	bool bShouldersTakePanes = false;
 	TOptional<FView> View;

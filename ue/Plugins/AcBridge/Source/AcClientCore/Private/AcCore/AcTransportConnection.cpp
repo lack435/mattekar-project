@@ -137,9 +137,21 @@ namespace AcCore
 	void FTransportConnection::End(ETransportState TerminalState)
 	{
 		const double Time = LastNow;
+		ForgetLogin();
 		*this = {};
 		LastNow = Time;
 		State = TerminalState;
+	}
+
+	void FTransportConnection::ForgetLogin()
+	{
+		// Volatile, so the optimizer keeps the stores to memory that is about to be released.
+		volatile uint8_t* Bytes = LoginDatagram.data();
+		for (size_t Index = 0; Index < LoginDatagram.size(); ++Index)
+		{
+			Bytes[Index] = 0;
+		}
+		LoginDatagram.clear();
 	}
 
 	FTransportStep FTransportConnection::Finish(FTransportStep Step) const
@@ -229,6 +241,7 @@ namespace AcCore
 			}
 		}
 		const double LogonStart = StartTime;
+		ForgetLogin();
 		*this = {};
 		StartTime = LogonStart;
 		LastNow = Now;
@@ -315,6 +328,15 @@ namespace AcCore
 		FTransportPacket Packet;
 		if (State == ETransportState::AwaitingConnect)
 		{
+			EOldLoginRefusal OldRefusal{};
+			if (DecodeOldLoginRefusal(Data, Size, OldRefusal))
+			{
+				Step.OldRefusal = OldRefusal;
+				Step.bAccepted = true;
+				Observation.Result = ETransportReceiveResult::Accepted;
+				End(ETransportState::Refused);
+				return Finish(std::move(Step));
+			}
 			Step.bAccepted = DecodeTransportPacket(Data, Size, std::nullopt, Packet) &&
 				ReceiveConnect(Source, Packet, Now, Step);
 			Observation.Result = Step.bAccepted ? ETransportReceiveResult::Accepted :

@@ -272,6 +272,9 @@ private:
 	void ClearDeparturesOnceVisible();
 	/** Far terrain ticks first too: the seam tiles it left to its budget must be drawn before the world shows (#9512). */
 	void FinishGroundOnceVisible(UWorld& World);
+	/** Lumen's field of the place was composed under the cover, from meshes still loading their detail (#9658). */
+	void RebuildDistanceFieldOnceVisible();
+	bool bWorldWasHidden = false;
 	void TickHoldRelease(class UWorld* World, const FAcTeleportState& T, bool bClientExitedEdge);
 
 	// --- P2 portal visual (fullscreen SceneCapture + Slate composite) ---

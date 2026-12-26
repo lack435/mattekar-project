@@ -103,6 +103,9 @@ bool FAcGamepadCursorPressTest::RunTest(const FString&)
 	TestEqual(TEXT("Y a double click"), Sent->Take(), TEXT("down up double up"));
 	Cursor.Press(EKeys::Gamepad_RightShoulder, false);
 	TestTrue(TEXT("a shoulder steps a tab, once"), Cursor.TakeTabStep() == 1 && Cursor.TakeTabStep() == 0);
+	const FKey R3 = EKeys::Gamepad_RightThumbstick;
+	TestTrue(TEXT("the right stick's press asks for detail"), Cursor.Press(R3, false) && Cursor.Release(R3) && Cursor.ShowsDetail());
+	TestTrue(TEXT("until the next"), Cursor.Press(R3, false) && Cursor.Release(R3) && !Cursor.ShowsDetail());
 	TestTrue(TEXT("targeting and the stance wait"), Cursor.Press(EKeys::Gamepad_DPad_Up, false) &&
 		Cursor.Press(EKeys::Gamepad_DPad_Down, false));
 	TestFalse(TEXT("the triggers do not"), Cursor.Press(EKeys::Gamepad_LeftTrigger, false));
@@ -236,7 +239,9 @@ bool FAcGamepadCursorInputTest::RunTest(const FString&)
 	TestTrue(TEXT("B answers a question no"), Access::PressForCursor(*Input, B) && !Question->IsPending());
 	Follow();
 	TestTrue(TEXT("and leaves the windows as they were"), Focus.IsOn());
+	Question->Ask(FText::FromString(TEXT("How many?")), FText::FromString(TEXT("Drop")));
 	TestTrue(TEXT("View gives the pad back to the game with the window left open"), Access::PressForCursor(*Input, View));
+	TestFalse(TEXT("and its question answered no, which would hold the game's buttons back"), Question->IsPending());
 	Follow();
 	TestTrue(TEXT("at once"), !Cursor.IsOn() && !Focus.IsOn());
 	Focus.Follow(Cursor, {}, false);
@@ -248,6 +253,72 @@ bool FAcGamepadCursorInputTest::RunTest(const FString&)
 	Access::FollowGamepadSwitch(*Input);
 	TestFalse(TEXT("switched off there is none"), Input->CanUseGamepadCursor() || Access::PressForCursor(*Input, B) ||
 		Input->FindGamepadKey(TEXT("gamepad.cursor")).IsValid());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcGamepadFirstPressTest, "Mattekar.Input.Gamepad.FirstPressTakesTheWindow",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcGamepadFirstPressTest::RunTest(const FString&)
+{
+	using Access = FAcBridgeInputTestAccess;
+	FScopedGamepadSwitch Switch(true);
+	UAcBridgeInput* Input = NewObject<UAcBridgeInput>(GetTransientPackage());
+	UAcLobbyDomain* Lobby = NewObject<UAcLobbyDomain>();
+	Access::SetNativeLobby(*Input, *Lobby);
+	Access::SetInWorld(*Input, true);
+	FAcInputBindingSet Player;
+	Player.ResetToPreset(EAcInputPreset::Modern);
+	Input->ApplyCommittedBindings(Player);
+	FAcGamepadCursor& Cursor = Input->GetGamepadCursor();
+	ON_SCOPE_EXIT { Cursor.Dismiss(); };
+	FSlateApplication& Slate = FSlateApplication::Get();
+	FAcGameInputPreprocessor Game(Input);
+	const auto MakeEvent = [](const FKey& Key, bool bRepeat) { return FKeyEvent(Key, FModifierKeysState(), 0, bRepeat, 0, 0); };
+	const auto Press = [&](const FKey& Key, bool bRepeat = false) { return Game.HandleKeyDownEvent(Slate, MakeEvent(Key, bRepeat)); };
+	const auto Release = [&](const FKey& Key) { return Game.HandleKeyUpEvent(Slate, MakeEvent(Key, false)); };
+	const int32 Id = 0;
+	/** A frame, with the window open. */
+	const auto Follow = [&]()
+	{
+		Cursor.Follow(Input->CanUseGamepadCursor(), Input->GetLastInputDevice() == EAcInputDevice::Gamepad, {&Id});
+	};
+	const auto UseMouse = [&]()
+	{
+		Access::DeviceTracker(*Input).NoteKey(EKeys::LeftMouseButton);
+		Follow();
+	};
+
+	// A uses the target, X attacks, D-pad right is a window's own, View opens the wheel and Start the System Menu.
+	for (const FKey& Key : {EKeys::Gamepad_FaceButton_Bottom, EKeys::Gamepad_FaceButton_Left, EKeys::Gamepad_DPad_Right,
+		EKeys::Gamepad_LeftTrigger, EKeys::Gamepad_Special_Left, EKeys::Gamepad_Special_Right})
+	{
+		const FString Name = Key.ToString();
+		UseMouse();
+		TestFalse(TEXT("the mouse has the window"), Cursor.IsOn());
+		TestTrue(Name + TEXT(" as the pad's first press goes no further"), Press(Key) && Press(Key, true));
+		TestFalse(TEXT("nor opens the wheel or a set"), Input->GetGamepadWheel().IsOpen());
+		Follow();
+		TestTrue(TEXT("and the pad has the window"), Cursor.IsOn());
+		TestTrue(TEXT("its release does nothing either"), Release(Key));
+		TestTrue(TEXT("which leaves the pad there"), Cursor.IsOn());
+	}
+	UseMouse();
+	Access::DeviceTracker(*Input).NoteAnalog(EKeys::Gamepad_LeftTrigger, 1.0f, FAcGamepadSettings::DefaultStickDeadZone);
+	TestTrue(TEXT("a trigger whose pull came before its press too"), Press(EKeys::Gamepad_LeftTrigger));
+	Release(EKeys::Gamepad_LeftTrigger);
+
+	Follow();
+	Cursor.Dismiss();
+	UseMouse();
+	TestFalse(TEXT("a window left for the game leaves the first press to the game"), Press(EKeys::Gamepad_FaceButton_Bottom));
+	Release(EKeys::Gamepad_FaceButton_Bottom);
+
+	Cursor.Follow(true, true, {});
+	UseMouse();
+	Switch.Set(false);
+	Access::FollowGamepadSwitch(*Input);
+	TestFalse(TEXT("switched off, no press is taken"), Press(EKeys::Gamepad_FaceButton_Bottom) || Release(EKeys::Gamepad_FaceButton_Bottom));
 	return true;
 }
 

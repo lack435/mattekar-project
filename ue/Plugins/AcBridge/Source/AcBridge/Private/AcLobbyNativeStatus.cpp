@@ -2,7 +2,7 @@
 
 #include "AcNativeSessionTypes.h"
 
-FText AcLobbyNativeStatus::DescribeError(EAcNativeSessionError Error)
+FText AcLobbyNativeStatus::DescribeError(EAcNativeSessionError Error, bool bNeedsGdleSetting)
 {
 	switch (Error)
 	{
@@ -11,7 +11,14 @@ FText AcLobbyNativeStatus::DescribeError(EAcNativeSessionError Error)
 	case EAcNativeSessionError::Authentication:
 		return NSLOCTEXT("MattekarLobby", "NativeAuth", "The server didn't accept the login. Check your account name and password.");
 	case EAcNativeSessionError::NoServerResponse:
+		if (bNeedsGdleSetting)
+		{
+			return NSLOCTEXT("MattekarLobby", "NativeNeedsGdle",
+				"The server did not respond. Set its Server Software to GDLE and try again.");
+		}
 		return NSLOCTEXT("MattekarLobby", "NativeNoServerResponse", "The server did not respond. Try again.");
+	case EAcNativeSessionError::ServerFull:
+		return NSLOCTEXT("MattekarLobby", "NativeServerFull", "The server is full. Try again later.");
 	case EAcNativeSessionError::LoginTimeout:
 		return NSLOCTEXT("MattekarLobby", "NativeLoginTimeout", "The server didn't finish logging in. Try again.");
 	case EAcNativeSessionError::DatNegotiation:

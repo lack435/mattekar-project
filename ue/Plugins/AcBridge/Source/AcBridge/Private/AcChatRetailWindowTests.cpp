@@ -1096,6 +1096,15 @@ bool FAcChatTalkFocusTest::RunTest(const FString&)
 	}
 
 	TestEqual(TEXT("Chat starts in local speech"), Focus->GetLabel().ToString(), FString(TEXT("All")));
+	TArray<FString> Stepped;
+	do
+	{
+		Chat->StepTalkFocus();
+		Stepped.Add(Focus->GetLabel().ToString());
+	}
+	while (Stepped.Last() != TEXT("All") && Stepped.Num() < 20);
+	TestTrue(TEXT("A gamepad's step goes through the channels that can be spoken in, and round"),
+		Stepped.Num() > 1 && Stepped.Last() == TEXT("All") && Stepped.Contains(TEXT("Trade")) && !Stepped.Contains(TEXT("Fellows")));
 	Focus->OnClicked.Broadcast();
 	TestNotNull(TEXT("The button opens the kit menu"), UAcUiContextMenu::GetOpenMenu());
 	TestFalse(TEXT("Selected is disabled with no target"), Selected->GetIsEnabled());

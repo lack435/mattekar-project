@@ -42,6 +42,8 @@ namespace AcCore
 	{
 		None,
 		JumpBlockedByBurden,
+		JumpBlockedInAir,
+		JumpBlockedByPosition,
 	};
 
 	struct FPlayerMovementSnapshot

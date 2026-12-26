@@ -1,0 +1,51 @@
+#pragma once
+
+#include "Async/TaskGraphInterfaces.h"
+#include "Util/AcConsoleVariableOverride.h"
+
+class UWorld;
+
+namespace AcUtil
+{
+	/**
+	 * How much of World still waits for pipelines the graphics driver compiles; those go before every other. The engine's
+	 * own count (PipelineStateCache::NumActivePrecacheRequests) takes in the whole process: on a new driver cache three
+	 * quarters of it is nothing World draws, and a place that waited for it was ready long before (#9672).
+	 *
+	 * Takes in World's components, and what we ask for ourselves because no component does: bodies (AcBodyPipelines), water,
+	 * far terrain and horizon. Not the engine's own passes. Looks only while anything compiles at all. Game thread only.
+	 */
+	uint32 BoostWorldPipelines(const UWorld& World);
+
+	/** While FAcOtherPipelinesHold holds the rest back on the way into World, what World itself draws goes on compiling. */
+	void KeepWorldFromHold(const UWorld& World);
+
+	/** How many of Pipelines still compile; forgets the others. */
+	uint32 CountCompiling(FGraphEventArray& Pipelines);
+}
+
+/**
+ * Lets the driver compile, for a while, only what something on screen waits for (#9672): what a place, a body or a part of
+ * portal space draws with. On a new driver cache the engine asks at the start for hundreds of pipelines for later, and
+ * they take the threads the first place needs. They stay in the queue, and go on once nothing waits. Game thread only.
+ */
+class FAcOtherPipelinesHold final
+{
+public:
+	~FAcOtherPipelinesHold() { Release(); }
+
+	/** Asked every frame. bPlaceBuilds: no place stands yet; only the first of a run holds anything back. bEnters: a
+	 *  character is on the way into the world, until portal space has had time for its first draw. */
+	void Update(bool bPlaceBuilds, bool bEnters, double NowSeconds);
+	void Release();
+
+	/** Whether the one hold of this run is on. */
+	static bool IsHeld();
+
+private:
+	FAcConsoleVariableOverride Threshold;
+	double PlaceSeconds = 0.0;
+	double EnterSeconds = 0.0;
+	double EnteredSeconds = 0.0;
+	bool bPlaceDone = false;
+};

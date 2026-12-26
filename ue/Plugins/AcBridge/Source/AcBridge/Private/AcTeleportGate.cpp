@@ -4,6 +4,7 @@
 #include "AcBridgeSubsystem.h"
 #include "AcBiomeDressingDomain.h"
 #include "AcCharacterPresentationDomain.h"
+#include "AcDistanceFieldRebuild.h"
 #include "AcFarTerrainDomain.h"
 #include "AcAudioDomain.h"
 #include "AcBridgeReader.h"
@@ -170,6 +171,8 @@ void UAcTeleportGate::Deinitialize()
 	// (No UnlockFOV: this domain no longer locks the camera FOV at all -- the exit is a screen-space
 	// remap. Calling it unconditionally would clear a lock some OTHER system owns.)
 	DespawnPortal();
+	AcDistanceFieldRebuild::Shutdown(); // a rebuild still waiting is for this world
+	bWorldWasHidden = false;
 	AssetPacer.Reset();
 	Subsystem = nullptr;
 	Streamer = nullptr;
@@ -402,6 +405,16 @@ void UAcTeleportGate::FinishGroundOnceVisible(UWorld& World)
 	if (FarTerrain && !HidesWorld()) { FarTerrain->FinishSeamTiles(World); }
 }
 
+void UAcTeleportGate::RebuildDistanceFieldOnceVisible()
+{
+	const bool bHidden = HidesWorld();
+	if (bWorldWasHidden && !bHidden)
+	{
+		AcDistanceFieldRebuild::RequestForArrival();
+	}
+	bWorldWasHidden = bHidden;
+}
+
 void UAcTeleportGate::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 {
 	UWorld* World = Ctx.World;
@@ -411,10 +424,11 @@ void UAcTeleportGate::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		return;
 	}
 	TickHudShare(Ctx.bInWorld, Dt);
-	ON_SCOPE_EXIT { ClearDeparturesOnceVisible(); FinishGroundOnceVisible(*World); };
-	// The destination's assets load through this slice while the hold covers the world, not the engine's own:
-	// it spreads their uploads (#9364) and grows with a Frame Rate Limit's frames (#4480).
-	AssetPacer->Tick(bHolding, GetHoldBudgetScale());
+	ON_SCOPE_EXIT { ClearDeparturesOnceVisible(); FinishGroundOnceVisible(*World); RebuildDistanceFieldOnceVisible(); };
+	// The world's assets load through this slice, not the engine's own: it spreads their uploads, over a hold's
+	// frames (#9364), where it also grows with a Frame Rate Limit's (#4480), and over those of play.
+	const bool bPlaying = Ctx.bInWorld && !Ctx.bCharacterScene && FAcHoldAssetPacer::PacesPlay();
+	AssetPacer->Tick(bHolding || bPlaying, GetHoldBudgetScale(), !bHolding);
 
 	bool bWorldEntry = false;
 	TrackOutOfWorldFrames(Ctx, bWorldEntry);
@@ -660,6 +674,8 @@ void UAcTeleportGate::BeginTransitionHold(UWorld* World, const FAcFrameContextV2
 		// hold re-drives it to 0 via UpdatePortal.)
 	}
 	bHolding = true;
+	// A fast hold can lift in the tick that began it, before the end of the tick sees it.
+	bWorldWasHidden = true;
 	if (AssetPacer)
 	{
 		AssetPacer->BeginHold();

@@ -5,6 +5,7 @@
 #include "AcBridgeLog.h"
 #include "AcBridgeSubsystem.h"
 #include "AcCharacterLookDomain.h"
+#include "AcCharacterSceneCamera.h"
 #include "AcCharacterSceneFigure.h"
 #include "AcCharacterSceneLights.h"
 #include "AcCharacterScenePipelines.h"
@@ -33,7 +34,6 @@
 #include "AcWorldStreamer.h"
 #include "Algo/StableSort.h"
 #include "Camera/CameraActor.h"
-#include "Camera/CameraComponent.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
@@ -44,10 +44,10 @@
 #include "MattekarPlayerSettings.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
-#include "PipelineStateCache.h"
 #include "RHI.h"
 #include "Util/AcConsoleVariableOverride.h"
 #include "Util/AcFrameMath.h"
+#include "Util/AcPlacePipelines.h"
 #include "ac_weather_presentation.h"
 
 #include <filesystem>
@@ -76,6 +76,8 @@ static constexpr float ArrivalSeconds = 0.8f;
 /** Entering the world the camera moves in by this share of its distance, slowly enough to last the wait. */
 static constexpr double EnterStep = 0.16;
 static constexpr float EnterSeconds = 1.5f;
+/** How long the lens takes from somebody to the whole place, once nobody stands there. */
+static constexpr float WholeFocusSeconds = 0.6f;
 /** How far the key light's colour goes toward white on the whole figure in the creator. */
 static constexpr float CreatorKeyWhite = 0.35f;
 /** An Umbraen's and a Penumbraen's near-black skin takes this much of the fill up close, and of the rim, or its face has no shape. */
@@ -194,6 +196,7 @@ struct FAcCharacterSceneState : IAcPresentationFrameProvider
 	/** The place left goes, and its memory with it, before the one shown is built. */
 	bool bClearing = false;
 	FAcCharacterScenePipelines Pipelines;
+	FAcOtherPipelinesHold OtherPipelines;
 	FAcHeldView HeldView;
 	FAcHoldAssetPacer AssetPacer;
 	FAcConsoleVariableOverride LampShadows[UE_ARRAY_COUNT(SceneLampShadows)];
@@ -469,11 +472,20 @@ float UAcCharacterSceneDomain::GetFigureTurned() const
 
 void UAcCharacterSceneDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 {
-	if (!State || Ctx.bInWorld)
+	if (!State)
 	{
 		return;
 	}
-	if (!AcCharacterScreens::IsEnabled() || IsRetailScreenUp())
+	const UAcTeleportGate* Gate = Subsystem ? Subsystem->GetTeleportGate() : nullptr;
+	const bool bScreens = AcCharacterScreens::IsEnabled() && !IsRetailScreenUp();
+	State->OtherPipelines.Update(bScreens && !Ctx.bInWorld && !State->bPlaceWhole, bScreens && Gate && Gate->IsEntryAhead(),
+		FPlatformTime::Seconds());
+	if (Ctx.bInWorld)
+	{
+		AcUtil::KeepWorldFromHold(*Subsystem->GetWorld());
+		return;
+	}
+	if (!bScreens)
 	{
 		Hide();
 		State->HeldView.SetOpacity(0.0f);
@@ -482,7 +494,6 @@ void UAcCharacterSceneDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	const UAcPreWorldDomain* PreWorld = Subsystem ? Subsystem->GetDomain<UAcPreWorldDomain>() : nullptr;
 	const UAcPreWorldModel* Model = PreWorld ? PreWorld->GetModel() : nullptr;
 	const EAcPreWorldPresentationMode Mode = Model ? Model->GetMode() : EAcPreWorldPresentationMode::Disconnected;
-	const UAcTeleportGate* Gate = Subsystem ? Subsystem->GetTeleportGate() : nullptr;
 	if (Gate && Gate->HasLeftWorld() && Mode != EAcPreWorldPresentationMode::CharacterList)
 	{
 		// On the way back, whatever the session says until the list is here, the place of whoever was played builds
@@ -689,7 +700,8 @@ void UAcCharacterSceneDomain::FollowSelection()
 	FollowedRevision = Revision;
 	FollowedPlayed = Look ? Look->LastPlayedUtc : FDateTime(0);
 	WantRosterPlaces();
-	LookHeritage = Look ? static_cast<uint32>(Look->Look.Heritage) : 0u;
+	// With nobody to show, the place that stands will do, framed as it was for its own.
+	LookHeritage = Look ? static_cast<uint32>(Look->Look.Heritage) : Gid == 0 ? GetPlaceHeritage() : 0u;
 	Show(LookHeritage);
 	FAcComposedLook Composed;
 	FAcCharacterSceneStance Stance;
@@ -1001,8 +1013,7 @@ void UAcCharacterSceneDomain::PublishFrame(const FAcFrameContextV2& Session)
 	const bool bFigureFirst = bDressing && !State->bPlaceWhole &&
 		FPlatformTime::Seconds() - State->DressingSeconds < LongestFigureFirstSeconds;
 	Context.bStreamRests = State->bClearing || bFigureFirst || (Context.bStreamsAhead && IsRestingForPlayer());
-	// With the place out of sight and the player's hands off, there is little in motion to disturb; the server list has
-	// things to click.
+	// With the place out of sight and nobody at the controls, little in motion is disturbed; the server list has things to click.
 	Context.bStreamsCovered = !State->bPlaceWhole && !IsBeforeList() &&
 		(State->Step == ESceneStep::Empty || !IsRestingForPlayer());
 	Context.PresentationProvider.Provider = State.Get();
@@ -1118,7 +1129,7 @@ void UAcCharacterSceneDomain::AdvanceSwitch(float DeltaSeconds)
 		: FarHills && !FarHills->IsSettled() ? TEXT("far hills") : nullptr;
 	const bool bBuilt = !Missing || (Scene.StreamedSeconds != 0.0 && Now - Scene.StreamedSeconds > LongestDressingSeconds);
 	// Last, what the driver still compiles for it.
-	const bool bSettled = Scene.Pipelines.Update(PipelineStateCache::NumActivePrecacheRequests(), bBuilt, Now);
+	const bool bSettled = Scene.Pipelines.Update(AcUtil::BoostWorldPipelines(*Subsystem->GetWorld()), bBuilt, Now);
 	Missing = bBuilt && !bSettled ? TEXT("pipelines") : Missing;
 	if (Missing != Scene.Missing)
 	{
@@ -1387,22 +1398,11 @@ void UAcCharacterSceneDomain::PlaceCamera(UWorld& World)
 	}
 	if (!Camera)
 	{
-		FActorSpawnParameters Params;
-		Params.ObjectFlags |= RF_Transient;
-		Camera = World.SpawnActor<ACameraActor>(Params);
+		Camera = AcCharacterSceneCamera::Spawn(World);
 		if (!Camera)
 		{
 			return;
 		}
-		// The lighting controller's volume grades and exposes every view, this one too.
-		Camera->GetCameraComponent()->SetConstraintAspectRatio(false);
-		// The angle is a 16:9 screen's, and every screen keeps its height.
-		Camera->GetCameraComponent()->SetAspectRatio(16.0f / 9.0f);
-		Camera->GetCameraComponent()->bOverrideAspectRatioAxisConstraint = true;
-		Camera->GetCameraComponent()->AspectRatioAxisConstraint = AspectRatio_MaintainYFOV;
-		FPostProcessSettings& Lens = Camera->GetCameraComponent()->PostProcessSettings;
-		Lens.bOverride_DepthOfFieldFstop = true;
-		Lens.bOverride_DepthOfFieldFocalDistance = true;
 	}
 	const FAcCharacterSceneSpot& Spot = *State->Spot;
 	FMath::CriticallyDampedSmoothing(CameraCloseUp, CameraCloseUpRate, CloseUp, 0.0f, World.GetDeltaSeconds(), CloseUpSeconds);
@@ -1413,6 +1413,10 @@ void UAcCharacterSceneDomain::PlaceCamera(UWorld& World)
 		CameraEntry, CameraEntryRate, State->bLeaving ? 1.0f : 0.0f, 0.0f, World.GetDeltaSeconds(), EnterSeconds);
 	FMath::CriticallyDampedSmoothing(
 		CameraFootCover, CameraFootCoverRate, FootCover, 0.0f, World.GetDeltaSeconds(), CloseUpSeconds);
+	// With nobody to look at, the place itself is what is in focus.
+	const bool bNobody = FollowedGid == 0 && !(Figure && Figure->IsShown());
+	FMath::CriticallyDampedSmoothing(CameraWholeFocus, CameraWholeFocusRate, bNobody ? 1.0f : 0.0f, 0.0f,
+		World.GetDeltaSeconds(), WholeFocusSeconds);
 	FAcCharacterSceneView View = AcCharacterSceneSpots::FindView(Spot, ShownHeritage, CameraCloseUp, CameraFootCover);
 	if (!bStill)
 	{
@@ -1437,10 +1441,7 @@ void UAcCharacterSceneDomain::PlaceCamera(UWorld& World)
 	const FVector Place = Feet.GetLocation() - Level.GetUnitAxis(EAxis::X) * View.Distance +
 		Level.GetUnitAxis(EAxis::Y) * ((1.0 - 2.0 * FigureFraction) * HalfWidth * View.Distance + DriftRight) +
 		FVector(0.0, 0.0, View.Height + DriftUp);
-	FPostProcessSettings& Focus = Camera->GetCameraComponent()->PostProcessSettings;
-	Focus.DepthOfFieldFocalDistance = static_cast<float>(View.Distance);
-	Focus.DepthOfFieldFstop = View.Fstop;
-	Camera->GetCameraComponent()->SetFieldOfView(static_cast<float>(View.FieldOfView));
+	AcCharacterSceneCamera::SetLens(*Camera, View, CameraWholeFocus);
 	Camera->SetActorLocationAndRotation(Place, Look);
 	if (Controller->GetViewTarget() != Camera)
 	{
@@ -1458,7 +1459,7 @@ void UAcCharacterSceneDomain::Release()
 	bDrawn = false;
 	CloseUp = CameraCloseUp = CameraCloseUpRate = 0.0f;
 	CameraArrival = CameraArrivalRate = CameraStep = CameraStepRate = 0.0f;
-	CameraEntry = CameraEntryRate = 0.0f;
+	CameraEntry = CameraEntryRate = CameraWholeFocus = CameraWholeFocusRate = 0.0f;
 	State->bLeaving = State->bKeepsLatest = State->bFigureLeaves = State->bFigureFades = false;
 	if (!State->bCoversEntry)
 	{

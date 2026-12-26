@@ -108,7 +108,7 @@ public:
 	bool TakesDroppedSelectionAt(const FVector2D& ScreenPosition) const override { return IsPointerOverShownFrame(ScreenPosition); }
 	/** While a vendor is open, an Inventory double-click puts the item on the sell list (or says why not). */
 	bool TakeDoubleClickedItem(int64 Iid) override;
-	FText GetDoubleClickedItemLabel() const override;
+	TOptional<FText> GetDoubleClickedItemLabel() const override;
 	void DescribeForGamepad(FAcGamepadWindow& Out) override;
 	/** #1989: the footer's prompt asks how many of a stack to sell (not the commit's question). */
 	bool IsAskingSellQuantity() const;

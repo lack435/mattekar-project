@@ -72,7 +72,7 @@ public:
 	bool TakesDroppedSelectionAt(const FVector2D& ScreenPosition) const override { return IsPointerOverShownFrame(ScreenPosition); }
 	/** While a container is open, an Inventory double-click stores the item in the container shown (or says why not). */
 	bool TakeDoubleClickedItem(int64 Iid) override;
-	FText GetDoubleClickedItemLabel() const override;
+	TOptional<FText> GetDoubleClickedItemLabel() const override;
 	void DescribeForGamepad(FAcGamepadWindow& Out) override;
 	/** The window shows empty slots now. */
 	bool HasEmptySlots() const { return ActiveEmptyCells > 0; }

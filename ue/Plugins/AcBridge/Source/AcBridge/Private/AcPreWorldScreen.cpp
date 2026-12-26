@@ -119,6 +119,13 @@ namespace
 		/** A quiet row's focus edge says where the keyboard is, as the kit's buttons do: a click shows none (#7714). */
 		bool IsQuietEdgeShown() const { return bShellFocused && !PointerLeads.Get(false); }
 
+		/** Slate's own mark only where the row draws no edge (#9634). */
+		const FSlateBrush* GetFocusBrush() const override
+		{
+			const bool bEdge = bQuiet ? IsQuietEdgeShown() : bShellFocused && !bSkinRow;
+			return bEdge ? nullptr : SButton::GetFocusBrush();
+		}
+
 		int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
 			FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle,
 			bool bParentEnabled) const override
@@ -428,12 +435,16 @@ void UAcPreWorldScreen::RefreshTip()
 		GameInstance ? GameInstance->GetSubsystem<UMattekarFeedbackSubsystem>() : nullptr;
 	const uint64 BindingsRevision = SettingsModel ? SettingsModel->GetBindingsRevision() : 0;
 	const bool bFeedbackAvailable = Feedback && Feedback->IsAvailable();
-	if (TipChoice != INDEX_NONE && BindingsRevision == TipBindingsRevision && bFeedbackAvailable == bTipFeedbackAvailable)
+	const UAcPreWorldModel* Model = SelectStage && Domain ? Domain->GetModel() : nullptr;
+	const bool bNewcomer = Model && !IsWaitingState(Model) && Model->GetIdentities().IsEmpty();
+	if (TipChoice != INDEX_NONE && BindingsRevision == TipBindingsRevision && bFeedbackAvailable == bTipFeedbackAvailable &&
+		bNewcomer == bTipForNewcomer)
 	{
 		return;
 	}
 	TipBindingsRevision = BindingsRevision;
 	bTipFeedbackAvailable = bFeedbackAvailable;
+	bTipForNewcomer = bNewcomer;
 	AcPreWorldTips::FContext Context;
 	Context.Bindings = SettingsModel ? &SettingsModel->GetCommittedBindings() : nullptr;
 	Context.bFeedbackAvailable = bFeedbackAvailable;
@@ -445,7 +456,18 @@ void UAcPreWorldScreen::RefreshTip()
 		TipChoice = Tips.IsEmpty() ? static_cast<int32>(AcPreWorldTips::ETip::Count)
 			: static_cast<int32>(Tips[FMath::RandRange(0, Tips.Num() - 1)]);
 	}
-	const FText Text = AcPreWorldTips::Describe(static_cast<AcPreWorldTips::ETip>(TipChoice), Context);
+	const TArray<FText> Steps = bNewcomer ? AcPreWorldTips::DescribeFirstSteps(Context)
+		: TArray<FText>({AcPreWorldTips::Describe(static_cast<AcPreWorldTips::ETip>(TipChoice), Context)});
+	const FText Text = Steps[0];
+	if (SelectStage)
+	{
+		PresentTipSteps(MakeArrayView(Steps).RightChop(1));
+	}
+	if (UTextBlock* Label = SelectStage ? WidgetTree->FindWidget<UTextBlock>(TEXT("PreWorldTipLabel")) : nullptr)
+	{
+		Label->SetText(bNewcomer ? NSLOCTEXT("MattekarPreWorld", "FirstStepsLabel", "First Steps")
+			: NSLOCTEXT("MattekarPreWorld", "TipLabel", "Tip"));
+	}
 	TipText->SetText(Text);
 	AcPreWorldScreenPrivate::SetPreWorldAccessibleText(TipText, Text);
 	UpdateTipVisibility();

@@ -228,6 +228,8 @@ namespace AcCore
 		void ApplyMovement(uint32_t Id, uint16_t Instance, FMovementUpdate& Update, FInboundMessageType Source);
 		void ApplyQuality(const FPrivateQualityUpdate& Update, FInboundMessageType Source);
 		void ApplyQualityDelta(const FQualityDelta& Delta, FInboundMessageType Source);
+		/** Records a stack's new count and scales the object's burden with it. */
+		void SetItemStackSize(uint32_t Id, uint32_t Size, FInboundMessageType Source);
 		void SetIntegerQuality(FPlayerDescriptionProperties& Properties, uint32_t Id, uint32_t Key,
 			int32_t Value, FInboundMessageType Source);
 		bool AcceptQualityStamp(uint32_t Id, uint32_t StampKey, uint8_t Timestamp);

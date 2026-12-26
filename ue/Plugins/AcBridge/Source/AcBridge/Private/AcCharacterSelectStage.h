@@ -73,6 +73,8 @@ public:
 	UVerticalBox& GetUtilityColumn() const { return *UtilityColumn; }
 	UAcUiButton& GetPrevious() const { return *Previous; }
 	UAcUiButton& GetNext() const { return *Next; }
+	/** Puts Create Character in its place: under the list, or for a player with nobody yet where Enter World stands. */
+	void PlaceCreate(UAcUiButton& InCreate);
 	/** Puts Enter World in its place. */
 	void PlaceEnter(UAcUiButton& Enter);
 	/** Where the question of FAcCharacterSelectView::bAsking goes: under the figure it is about. */
@@ -107,6 +109,8 @@ private:
 	void BuildList(UOverlay& Frame);
 	void BuildCentre(UOverlay& Frame);
 	UBorder* MakeFadingRule(FName Name);
+	/** Moves Create Character between its two places. */
+	void PresentCreate();
 
 	UPROPERTY(Transient) TObjectPtr<UWidgetTree> Tree = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UOverlay> Layer = nullptr;
@@ -128,6 +132,9 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAcUiButton> Previous = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiButton> Next = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UVerticalBox> EnterSlot = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcUiButton> Create = nullptr;
+	UPROPERTY(Transient) TObjectPtr<class USizeBox> CreateUnderList = nullptr;
+	UPROPERTY(Transient) TObjectPtr<class USizeBox> CreateFirst = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UVerticalBox> QuestionSlot = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UVerticalBox> UtilityColumn = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> BuildStamp = nullptr;
@@ -139,6 +146,9 @@ private:
 	bool bWaiting = false;
 	bool bLoading = false;
 	bool bAsking = false;
+	/** The list has somebody in it; without it the figure and the first words stand in the middle of the view. */
+	bool bHasCharacters = true;
+	bool bFittedWithList = true;
 	/** GetFootCover before the question: the figure stays where it was. */
 	float AskedFootCover = 0.0f;
 	/** 0 to 1: how far the shade under a question has come. */

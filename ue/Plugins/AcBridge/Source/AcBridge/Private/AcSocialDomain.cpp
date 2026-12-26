@@ -363,6 +363,7 @@ void UAcSocialDomain::TickDomain(
 	if (UAcLobbyDomain* Lobby = GetNativeLobby())
 	{
 		TickNative(*Lobby, Ctx);
+		ExpireOperationState(FPlatformTime::Seconds());
 		RefreshInvitePrompt(Ctx.bInWorld);
 		return;
 	}
@@ -454,7 +455,12 @@ void UAcSocialDomain::TickDomain(
 	{
 		ProcessOperationResult(Result);
 	}
-	const double Now = FPlatformTime::Seconds();
+	ExpireOperationState(FPlatformTime::Seconds());
+	RefreshInvitePrompt(Ctx.bInWorld);
+}
+
+void UAcSocialDomain::ExpireOperationState(double Now)
+{
 	if (PendingRequestId != 0u && PendingDeadlineSeconds > 0.0 &&
 		Now >= PendingDeadlineSeconds)
 	{
@@ -471,7 +477,6 @@ void UAcSocialDomain::TickDomain(
 		TerminalStatusDeadlineSeconds = 0.0;
 		Model->SetOperationState(EAcSocialOperationStatus::Idle, FString());
 	}
-	RefreshInvitePrompt(Ctx.bInWorld);
 }
 
 void UAcSocialDomain::OnBridgeLost()
@@ -483,6 +488,7 @@ void UAcSocialDomain::OnBridgeLost()
 	LastResultSeq = 0u;
 	NativeSocialRevision = 0;
 	NativePromptGeneration = 0;
+	NativeStatusGeneration = 0;
 	NativeAllegianceVisibilityEpoch = 0;
 	bNativeAllegianceVisible = false;
 	bNativeShareExperience = false;

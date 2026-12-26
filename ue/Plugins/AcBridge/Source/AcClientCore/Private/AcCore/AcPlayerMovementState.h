@@ -127,7 +127,9 @@ namespace AcCore
 		bool SeedSettledStartupMotion(uint32_t MotionState, uint32_t AuxiliaryMotion, const FMotionCursor& Cursor);
 		void UpdateQualities(const FShadowState& World);
 		EPlayerMovementInputResult PressJump(double Now);
-		void ReleaseJump(double Now);
+		EPlayerMovementInputResult ReleaseJump(double Now);
+		// Why a jump cannot leave the ground now, in the order retail tests it.
+		EPlayerMovementInputResult FindJumpRefusal() const;
 		bool LaunchJump(const FMotionMovement& Ground, float Extent, double Now, std::optional<float> Heading = {});
 		void PublishMotion(double Now);
 

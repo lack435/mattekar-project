@@ -16,7 +16,8 @@ namespace AcCore::ObjectFrame
 		const float Z = static_cast<float>(LeftZ * Right.W + (LeftW * Right.Z + LeftX * Right.Y - LeftY * Right.X));
 		const double Length = std::sqrt(static_cast<double>(W) * W + static_cast<double>(X) * X
 			+ static_cast<double>(Y) * Y + static_cast<double>(Z) * Z);
-		if (Length <= Epsilon)
+		// A rotation that is not finite never spreads: the player's own frame goes back to the server.
+		if (Length <= Epsilon || !std::isfinite(Length))
 		{
 			return Identity;
 		}
@@ -119,7 +120,7 @@ namespace AcCore::ObjectFrame
 	void SetFacing(FDatFrame& Frame, const FDatVector& Direction)
 	{
 		const double Horizontal = std::hypot(static_cast<double>(Direction.X), static_cast<double>(Direction.Y));
-		if (Horizontal == 0.0 && Direction.Z == 0.0f)
+		if ((Horizontal == 0.0 && Direction.Z == 0.0f) || !std::isfinite(Horizontal) || !std::isfinite(Direction.Z))
 		{
 			return;
 		}

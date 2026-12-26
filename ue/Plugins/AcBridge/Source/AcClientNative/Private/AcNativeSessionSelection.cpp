@@ -203,14 +203,14 @@ EAcNativeGameplayResult FAcNativeSessionWorker::RequestSelectionKey(uint32 Retai
 	return GameplayCommands.Enqueue(FAcNativeSelectionKeyCommand{RetailAction});
 }
 
-EAcNativeGameplayResult FAcNativeSessionWorker::RequestFocusAction(EAcNativeFocusAction Action)
+EAcNativeGameplayResult FAcNativeSessionWorker::RequestFocusAction(EAcNativeFocusAction Action, uint32 AimSourceId)
 {
 	FScopeLock Lock(&UpdateMutex);
 	if (bCloseRequested.load() || Update.Phase != EAcNativeSessionPhase::InWorld)
 	{
 		return EAcNativeGameplayResult::Unavailable;
 	}
-	return GameplayCommands.Enqueue(Action);
+	return GameplayCommands.Enqueue(FAcNativeFocusCommand{Action, AimSourceId});
 }
 
 // Transport thread, under UpdateMutex.
@@ -234,8 +234,9 @@ AcCore::FSelectionKeyContext FAcNativeSessionWorker::MakeSelectionContextLocked(
 	return Context;
 }
 
-void FAcNativeSessionWorker::ApplyFocusAction(EAcNativeFocusAction Action, double Now)
+void FAcNativeSessionWorker::ApplyFocusAction(const FAcNativeFocusCommand& Command, double Now)
 {
+	const EAcNativeFocusAction Action = Command.Action;
 	uint32 UseId = 0;
 	{
 		FScopeLock Lock(&UpdateMutex);
@@ -260,8 +261,17 @@ void FAcNativeSessionWorker::ApplyFocusAction(EAcNativeFocusAction Action, doubl
 			{
 				Context.Reach = AcNativeLockOnReachMeters;
 			}
-			Target = AcCore::FindStanceTarget(WorldState, Action == EAcNativeFocusAction::NearestTarget
-				? AcCore::ETargetStep::Nearest : bNext ? AcCore::ETargetStep::Next : AcCore::ETargetStep::Previous, Context);
+			const AcCore::ETargetStep Step = Action == EAcNativeFocusAction::NearestTarget
+				? AcCore::ETargetStep::Nearest : bNext ? AcCore::ETargetStep::Next : AcCore::ETargetStep::Previous;
+			Target = !Command.AimSourceId ? AcCore::FindStanceTarget(WorldState, Step, Context)
+				: AcCore::FindAimTarget(WorldState, Step, Context, [this, &Command](uint32 ObjectId)
+				{
+					return AcCore::IsAimTarget(WorldState, Command.AimSourceId, ObjectId, &Salvage);
+				});
+		}
+		if (!Target && Command.AimSourceId)
+		{
+			PostGameplayNotice(TEXT("There is nothing nearby to use that on."));
 		}
 		if (!Target || !FindSelectionDescriptionLocked(*Target))
 		{

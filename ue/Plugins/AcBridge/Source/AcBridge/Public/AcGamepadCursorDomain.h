@@ -46,6 +46,10 @@ private:
 	void Show(TConstArrayView<UAcHudPanel*> Stack, float DeltaSeconds);
 	/** Which buttons answer the question that shows while the pad plays the game; none with none. */
 	void DescribeQuestionButtons(TArray<FAcGamepadHint>& Out) const;
+	/** What the buttons do while an item waits for its target and the pad plays the game; none without one. */
+	void DescribeAimButtons(TArray<FAcGamepadHint>& Out) const;
+	/** Where along the screen's foot the line goes, clear of what stands there; false before the first layout. */
+	bool FindFoot(FVector2D& OutFoot, FVector2D& OutFree) const;
 	void PlaceOverlay(UGameViewportClient& Viewport);
 	void Hide();
 	void RemoveOverlay();

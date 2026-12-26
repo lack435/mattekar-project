@@ -114,6 +114,7 @@
 #include "AcGamepadWheelDomain.h"
 #include "AcGamepadCrossDomain.h"
 #include "AcGamepadCursorDomain.h"
+#include "AcGamepadTypingDomain.h"
 #include "AcGamepadLockOnDomain.h"
 #include "AcGamepad.h"
 #include "AcDomainProfile.h"
@@ -419,19 +420,18 @@ void UAcBridgeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	// Phase 7 action bar (ADR 0013 A5): reads the model's independent v35 snapshot and
 	// owns the generic mutually exclusive container plus the first spell child.
 	Domains.Add(NewObject<UAcActionBarDomain>(this));
-	// #9506: the gamepad's wheel of windows, then what rests while it is open: the shortcuts and spells under a held
-	// trigger, which use and show the two bars above, and the cursor, which follows the open windows and gives way to them.
+	// #9506: the gamepad's wheel of windows, then what rests while it is open: shortcuts and spells under a held trigger
+	// (the two bars above), typing, which the wheel starts in chat, and the cursor, which follows the open windows.
 	Domains.Add(NewObject<UAcGamepadWheelDomain>(this));
 	Domains.Add(NewObject<UAcGamepadCrossDomain>(this));
+	Domains.Add(NewObject<UAcGamepadTypingDomain>(this));
 	Domains.Add(NewObject<UAcGamepadCursorDomain>(this));
 	// Phase 7 radar (ADR 0013 R2): consumes the semantic frame copied by UAcUiModel and owns
 	// the modern heading-up panel lifecycle. It must tick after the model and before UI mods.
 	Domains.Add(NewObject<UAcRadarDomain>(this));
 	// #8743: the Remote Arrow reads the radar domain's guidance for this frame, so it ticks after it.
 	Domains.Add(NewObject<UAcRemoteArrowDomain>(this));
-	// Phase 7 target/selection HUD (ADR 0013 P1): the first committed native panel. Registered
-	// after the UI model it binds to; owns only the widget lifecycle (the widget drives its own
-	// content from the model).
+	// Phase 7 target/selection HUD (ADR 0013 P1): after the UI model it binds to; owns only the widget's lifecycle.
 	Domains.Add(NewObject<UAcTargetHudDomain>(this));
 	// #8701: the examine preview draws into the target HUD's Details, so it ticks after the domain that creates
 	// that widget (and after the object mirror whose actors it captures).

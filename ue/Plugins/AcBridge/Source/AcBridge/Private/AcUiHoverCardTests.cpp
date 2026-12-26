@@ -200,6 +200,15 @@ bool FAcUiHoverCardItemSectionsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("a value that fell to nothing"), Worthless.HoverCard->ValueText.ToString(), TEXT("0"));
 	Item.BaseValue = 50000;
 
+	// #9655: a stack used up in part since its appraisal weighs what is left of it.
+	Item.MaxStackSize = 100;
+	Item.BaseBurden = 270;
+	const FAcUiRichTooltipContent Used = AcHoverCardBuilder::BuildItemCard(
+		Ctx, FAcUiItemArt(), FAcUiRichTooltipContent(), AcHoverCardBuilder::FItemStatus(), NoIcon);
+	TestEqual(TEXT("a stack's burden follows its size"), Used.HoverCard->BurdenText.ToString(), TEXT("270"));
+	Item.MaxStackSize = 0;
+	Item.BaseBurden = 810;
+
 	const FVector2D Measured = UAcUiRichTooltip::MeasureContentSize(Rich);
 	if (Measured.X > 0.0)
 	{

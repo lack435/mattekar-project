@@ -8,6 +8,7 @@
 #include "AcChatTabs.h"
 #include "AcRetailUiDomain.h"
 #include "AcSettingsDomain.h"
+#include "AcShellGamepad.h"
 #include "AcTextStyle.h"
 #include "AcUiWindowManager.h"
 #include "Kit/AcUiButton.h"
@@ -279,6 +280,7 @@ bool UAcChatWidget::GetCursorCertTextFixture(
 void UAcChatWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
+	AcShellGamepad::FollowDevice(*this, [this]() { RefreshText(bLogFollowsEnd); });
 	if (HudPanelId.IsNone())
 	{
 		HudPanelId = TEXT("Chat");
@@ -683,18 +685,37 @@ FReply UAcChatWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const 
 		ChatEntry->HasKeyboardFocus())
 	{
 		// The entry's keys, never the game's: Up recalls the previous line sent, Down the next, then the draft.
-		FString Recalled;
-		if (OwnerDomain->RecallChatHistory(Key == EKeys::Up, ChatEntry->GetText().ToString(), Recalled))
-		{
-			ChatEntry->SetText(FText::FromString(Recalled));
-			if (UAcUiTextField* Field = Cast<UAcUiTextField>(ChatEntry))
-			{
-				Field->MoveCaretToEnd();
-			}
-		}
+		RecallLine(Key == EKeys::Up);
 		return FReply::Handled();
 	}
 	return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
+}
+
+bool UAcChatWidget::RecallLine(bool bOlder)
+{
+	FString Recalled;
+	if (!OwnerDomain || !ChatEntry || !OwnerDomain->RecallChatHistory(bOlder, ChatEntry->GetText().ToString(), Recalled))
+	{
+		return false;
+	}
+	ChatEntry->SetText(FText::FromString(Recalled));
+	if (UAcUiTextField* Field = Cast<UAcUiTextField>(ChatEntry))
+	{
+		Field->MoveCaretToEnd();
+	}
+	return true;
+}
+
+void UAcChatWidget::ScrollLog(float Views)
+{
+	if (!ChatScroll)
+	{
+		return;
+	}
+	const float View = static_cast<float>(ChatScroll->GetCachedGeometry().GetLocalSize().Y);
+	const float Offset = FMath::Clamp(ChatScroll->GetScrollOffset() + Views * View, 0.0f, ChatScroll->GetScrollOffsetOfEnd());
+	ChatScroll->SetScrollOffset(Offset);
+	HandleLogScrolled(Offset);
 }
 
 void UAcChatWidget::HandleTextCommitted(const FText& Text, ETextCommit::Type CommitMethod)

@@ -5,7 +5,10 @@
 
 #include "AcCore/AcCharacterCreation.h"
 #include "AcPreWorldDomain.h"
+#include "AcPreWorldMatchedLook.h"
 #include "AcPreWorldScreenTestFixture.h"
+#include "Algo/AnyOf.h"
+#include "Containers/Set.h"
 #include "Misc/AutomationTest.h"
 
 // #6456: the hosted creator's slider balancing and per-page Random (re/wire/original-view-character-creation.md
@@ -278,6 +281,12 @@ bool FAcPreWorldNativeRandomScopeTest::RunTest(const FString& Parameters)
 			Creator.Choice.Heritage >= 1u && Creator.Choice.Heritage <= 3u);
 	}
 
+	// The new screens' own roll: another look every time, and the build kept, as retail's.
+	const AcCore::FCharacterCreation BeforeMatched = Creator.Choice;
+	TestTrue(TEXT("a matched look rolls"), Creator.Randomize(EAcPreWorldCreationRandomScope::Appearance, true));
+	TestTrue(TEXT("and is another, with the build kept"), !SameFace(Creator.Choice, BeforeMatched) &&
+		SameBuild(Creator.Choice, BeforeMatched));
+
 	Creator.ClientRules = AcCore::FindClientRuleProfile("darkdestiny.xyz", 9000);
 	Creator.Rules.bAllowHeritageFourAndSanamar = true;
 	Creator.Tables.CharacterGeneration.Heritages.emplace(4, Heritage);
@@ -295,6 +304,92 @@ bool FAcPreWorldNativeRandomScopeTest::RunTest(const FString& Parameters)
 	{
 		TestEqual(TEXT("Character creation displays the profile's town name"), StartingArea->Label, FString(TEXT("Random")));
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcPreWorldMatchedLookTest,
+	"Mattekar.UI.PreWorld.MatchedLook",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcPreWorldMatchedLookTest::RunTest(const FString&)
+{
+	constexpr uint32 Blond = 0x0F000B50u;
+	constexpr uint32 Brown = 0x0F000B51u;
+	constexpr uint32 Red = 0x0F000B57u;
+	constexpr uint32 Russet = 6;
+	constexpr uint32 Red14 = 14;
+	constexpr uint32 Plum = 13;
+	AcCore::FCharacterGenerationTables Tables;
+	AcCore::FCreationGender Gender{};
+	Gender.HairPaletteSetIds = {Blond, Brown, Red};
+	Gender.ClothingColors = {2, 4, Plum, Russet, 7, 9, Red14};
+	Gender.Headgear = Gender.Shirts = Gender.Trousers = Gender.Footwear = {{"Plain", 0x10000001, 1}};
+	Tables.ClothingPaletteTemplates[0x10000001] = {2, 4, Plum, Russet, 7, 9, Red14};
+	Tables.CharacterGeneration.Heritages[1].Genders = {{1, Gender}};
+	// A custom server's DAT: hair, and dyes, that no table here knows.
+	Gender.HairPaletteSetIds = {0x0F00FFFFu};
+	Gender.ClothingColors = {Red14};
+	Tables.CharacterGeneration.Heritages[2].Genders = {{1, Gender}};
+	AcCore::FCharacterCreation Rolled;
+	Rolled.Gender = 1;
+	Rolled.HairColor = 0;
+	Rolled.HairShade = 1.0;
+	for (AcCore::FCreationClothing* Clothing : {&Rolled.Headgear, &Rolled.Shirt, &Rolled.Trousers, &Rolled.Footwear})
+	{
+		*Clothing = {0, Red14, 1.0};
+	}
+	bool bBareheaded = false;
+	for (int32 Round = 0; Round < 32; ++Round)
+	{
+		AcCore::FCharacterCreation Known = Rolled;
+		Known.Heritage = 1;
+		Known.HairColor = Round % 3;
+		AcPreWorldMatchedLook::Match(Tables, Known);
+		TestTrue(TEXT("the hair is brown or red, never the blond that glares"), Known.HairColor == 1 || Known.HairColor == 2);
+		TestTrue(TEXT("a red is no lighter than hair"), Known.HairColor != 2 || Known.HairShade <= 0.45);
+		TestTrue(TEXT("the clothes leave the odd dye"), Known.Shirt.PaletteTemplateId != Red14 &&
+			Known.Trousers.PaletteTemplateId != Red14 && Known.Footwear.PaletteTemplateId != Red14);
+		TestTrue(TEXT("a cap is of the shirt's cloth"), Known.Headgear.Style < 0 ? Known.Headgear.PaletteTemplateId == 0u
+			: Known.Headgear.PaletteTemplateId == Known.Shirt.PaletteTemplateId);
+		bBareheaded |= Known.Headgear.Style < 0;
+
+		AcCore::FCharacterCreation Custom = Rolled;
+		Custom.Heritage = 2;
+		AcPreWorldMatchedLook::Match(Tables, Custom);
+		TestTrue(TEXT("what it does not know stays as rolled"), Custom.HairShade == 1.0 &&
+			Custom.Shirt.PaletteTemplateId == Red14 && Custom.Shirt.Shade == 1.0);
+	}
+	TestTrue(TEXT("most go bareheaded"), bBareheaded);
+
+	constexpr int32 UndeadSkins = 25;
+	Gender.SkinPaletteSetId = 0x0F000B41u;
+	Tables.CharacterGeneration.Heritages[11].Genders = {{1, Gender}};
+	TSet<int32> Skins;
+	for (int32 Round = 0; Round < 200; ++Round)
+	{
+		AcCore::FCharacterCreation Undead = Rolled;
+		Undead.Heritage = 11;
+		AcPreWorldMatchedLook::Match(Tables, Undead);
+		Skins.Add(FMath::FloorToInt32(Undead.SkinShade * UndeadSkins));
+	}
+	const auto HasAny = [&Skins](std::initializer_list<int32> Colors)
+	{
+		return Algo::AnyOf(Colors, [&Skins](int32 Color) { return Skins.Contains(Color); });
+	};
+	TestFalse(TEXT("no Undead is rolled red, nor too dark for a face"), HasAny({0, 1, 10, 15, 20, 22, 24}));
+	TestTrue(TEXT("but bone, teal and moss all are"), HasAny({5, 6, 7, 8, 9}) && HasAny({12, 13, 14}) && HasAny({17, 18, 19}));
+
+	// The screen sends every edit back with the shades as floats: a roll that comes back so is still the roll.
+	AcCore::FCharacterCreation Sent = Rolled;
+	Sent.SkinShade = 13.5 / UndeadSkins;
+	Sent.Shirt.Shade = 0.3;
+	AcCore::FCharacterCreation Back = Sent;
+	Back.SkinShade = static_cast<float>(Sent.SkinShade);
+	Back.Shirt.Shade = static_cast<float>(Sent.Shirt.Shade);
+	Back.Attributes[0] = Sent.Attributes[0] + 10;
+	TestTrue(TEXT("an edit elsewhere leaves the look as rolled"), AcPreWorldMatchedLook::IsSame(Back, Sent));
+	Back.Shirt.Shade = 0.31;
+	TestFalse(TEXT("another shade is the player's"), AcPreWorldMatchedLook::IsSame(Back, Sent));
 	return true;
 }
 

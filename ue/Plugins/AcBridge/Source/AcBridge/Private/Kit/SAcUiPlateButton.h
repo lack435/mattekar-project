@@ -187,6 +187,16 @@ public:
 		return SButton::SupportsKeyboardFocus() || (bPadFocusable && AcGamepad::IsEnabled());
 	}
 
+	/**
+	 * Slate's own mark only where the button draws no edge (#9634): a shell button's plate carries one, but a skin's piece
+	 * does not, and one that only the pad focuses has the edge below while the pad leads.
+	 */
+	virtual const FSlateBrush* GetFocusBrush() const override
+	{
+		const bool bPlateEdge = SButton::SupportsKeyboardFocus() && Skin.Kind == FAcUiButtonSkin::EKind::None;
+		return bPlateEdge || (bPadFocusable && AcShellGamepad::IsLeading()) ? nullptr : SButton::GetFocusBrush();
+	}
+
 	virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override
 	{
 		// Set before SButton's delegate, which the owner's focus edge reads.

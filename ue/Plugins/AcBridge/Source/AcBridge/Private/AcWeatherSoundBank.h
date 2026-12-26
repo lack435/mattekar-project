@@ -97,8 +97,9 @@ namespace AcWeatherAudio
 
 	// True when Remastered must not voice a client-dispatched sound because the Weather bus owns it:
 	// retail's storm-sky scripts play their own rain and thunder (ADR 0025 section 10). Original View
-	// still replays them.
-	bool IsReplacedRetailWeather(uint32 SoundId, bool bOriginalView);
+	// still replays them. A typed sound at the listener outside the ambient path is the server's own thunder, not a
+	// script's, so both views voice it (#9654).
+	bool IsReplacedRetailWeather(uint32 SoundId, uint32 Flags, bool bOriginalView);
 
 	// Rain bed volume and its shelter low-pass.
 	float RainVolume(float RainIntensity);

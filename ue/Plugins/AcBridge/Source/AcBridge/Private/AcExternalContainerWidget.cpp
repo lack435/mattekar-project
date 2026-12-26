@@ -8,6 +8,7 @@
 #include "AcTextStyle.h"
 #include "AcTooltipWidget.h"
 #include "AcGamepadWindow.h"
+#include "AcShellGamepad.h"
 #include "AcUiPanelRegistry.h"
 #include "AcUiPresentation.h"
 #include "AcUiTheme.h"
@@ -159,6 +160,7 @@ void UAcExternalContainerWidget::NativeConstruct()
 	}
 	LastLootState = Domain != nullptr ? static_cast<uint8>(Domain->GetLootAllStatus().State) : 0;
 	ApplyItems();
+	AcShellGamepad::FollowDevice(*this, [this]() { ApplyItems(); });
 	// The fullness bar and the scroll bar are painted through setters the palette registries
 	// cannot reach, and the slots carry the palette they were built with.
 	AcTextStyle::OnPresentationRefresh().RemoveAll(this);
@@ -423,8 +425,11 @@ void UAcExternalContainerWidget::UpdateEmptyCells()
 		Cell->SetTileSize(SlotSize);
 		Cell->ClearArt();
 		Cell->SetDropFeedback(EAcUiItemSlotDrop::None);
-		UAcTooltipWidget::Apply(Cell, bHook ? LOCTEXT("EmptyHookSlot", "Drag an item here to place it on the hook.")
-			: LOCTEXT("EmptySlotStore", "Drag an item here to store it."));
+		UAcTooltipWidget::Apply(Cell, bHook
+			? AcShellGamepad::ForDevice(LOCTEXT("EmptyHookSlot", "Drag an item here to place it on the hook."),
+				LOCTEXT("EmptyHookSlotPad", "Move an item here to place it on the hook."))
+			: AcShellGamepad::ForDevice(LOCTEXT("EmptySlotStore", "Drag an item here to store it."),
+				LOCTEXT("EmptySlotStorePad", "Move an item here to store it.")));
 	}
 	ShowGridSlots();
 }
@@ -463,11 +468,11 @@ bool UAcExternalContainerWidget::DropOwnedItemsForTooling(const TArray<int64>& I
 	return HandleOwnedDrop(Drag, GetShownContainerIid());
 }
 
-FText UAcExternalContainerWidget::GetDoubleClickedItemLabel() const
+TOptional<FText> UAcExternalContainerWidget::GetDoubleClickedItemLabel() const
 {
 	// For as long as the container is open, also while it takes nothing (Loot All is running, its list is coming).
 	return IsEffectivelyShown() && BoundModel && BoundModel->GetExternalContainer().bActive
-		? LOCTEXT("GamepadStore", "Store") : FText::GetEmpty();
+		? LOCTEXT("GamepadStore", "Store") : TOptional<FText>();
 }
 
 void UAcExternalContainerWidget::DescribeForGamepad(FAcGamepadWindow& Out)

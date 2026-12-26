@@ -64,6 +64,10 @@ public:
 		TSharedPtr<SWidget> Menu;
 		UAcUiConfirmation* Prompt = nullptr;
 		bool bPromptOnCancel = false;
+		/** The cancel button ends something else before it closes a window. */
+		bool bCancelsFirst = false;
+		/** An item waits for a target that may stand in the world: going back to the game is how to choose it. */
+		bool bAimsAtWorld = false;
 		UGameViewportClient* Viewport = nullptr;
 	};
 	/** Asked again after each press, which may have opened or closed something. */
@@ -261,6 +265,8 @@ private:
 	TOptional<FAcGamepadQuestion> Question;
 	float QuestionSeconds = 0.0f;
 	TArray<FPlace> Places;
+	/** The window last opened, untouched since, while the one it is filled from has yet to come along. */
+	const void* AwaitsSource = nullptr;
 	/** Just opened, and untouched: its list may still be filling. */
 	float OpenSeconds = 0.0f;
 	bool bOpening = false;

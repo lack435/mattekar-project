@@ -261,7 +261,7 @@ namespace AcWeatherAudio
 		return Out;
 	}
 
-	bool IsReplacedRetailWeather(uint32 SoundId, bool bOriginalView)
+	bool IsReplacedRetailWeather(uint32 SoundId, uint32 Flags, bool bOriginalView)
 	{
 		// The Waves the retail storm-sky PhysicsScripts play through SoundTweaked hooks (the rain sky
 		// objects' PES, see weather_profiles.json source_pes_ids; dump them with
@@ -273,7 +273,8 @@ namespace AcWeatherAudio
 			0x0A00038Bu, // rain
 			0x0A0004D0u, 0x0A0004D1u, 0x0A0004D2u, // thunder
 		};
-		if (bOriginalView)
+		constexpr uint32 ServerSoundFlags = AC_SOUND_TYPED | AC_SOUND_FROM_CENTER;
+		if (bOriginalView || (Flags & (ServerSoundFlags | AC_SOUND_AMBIENT)) == ServerSoundFlags)
 		{
 			return false;
 		}

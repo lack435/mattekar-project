@@ -4,6 +4,7 @@
 
 #include "AcOriginalViewDrawReport.h"
 #include "AcOriginalViewEntities.h"
+#include "AcNativeOriginalViewFrame.h"
 #include "AcNativeParticleState.h"
 #include "AcOriginalViewPlacedClipmaps.h"
 #include "AcOriginalViewScene.h"
@@ -396,8 +397,34 @@ bool FAcOriginalViewWeatherBlendTest::RunTest(const FString&)
 		TestEqual(TEXT("sampled transparency replaces authored half opacity"), Draw.Opacity, 1.0f);
 		TestEqual(TEXT("rain stays in its immediate sky pass"), Draw.DeferredQueue, uint8{0});
 		TestFalse(TEXT("rain leaves depth untouched"), Draw.bWriteDepth);
+		TestEqual(TEXT("the server's fog adds nothing to additive rain"), Draw.Fog, AcOriginalView::EFogSource::Disabled);
 	}
 	TestEqual(TEXT("no missing rain geometry"), Missing, uint32{0});
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcOriginalViewServerFogTest,
+	"Mattekar.OriginalView.Scene.ServerFog",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcOriginalViewServerFogTest::RunTest(const FString&)
+{
+	AcOriginalView::FFrame Frame;
+	Frame.LightDirection = FVector3f(0.0f, 0.0f, 1.0f);
+	FAcNativeEnvironment Environment;
+	Environment.AmbientColor = 0xFF5A0000u;
+	Environment.AmbientSourceColor = 0xFF960000u;
+	Environment.AmbientLevel = 0.6f;
+	Environment.FogFarMeters = 50.0f;
+	Environment.FogColor = 0xFF960000u;
+	Environment.bFogsSky = true;
+	AcOriginalViewScenePrivate::ApplyNativeEnvironment(Environment, Frame);
+	TestEqual(TEXT("the fog ends at 50 m"), Frame.FogRangeCentimeters, FVector2f(0.0f, 5000.0f));
+	TestEqual(TEXT("in the server's color"), Frame.FogColor, FVector3f(150.0f / 255.0f, 0.0f, 0.0f));
+	TestTrue(TEXT("over the sky too"), Frame.bFogsSky);
+	TestEqual(TEXT("objects take the scaled light"), Frame.ObjectAmbient, FVector3f(90.0f / 255.0f, 0.0f, 0.0f));
+	TestTrue(TEXT("terrain takes it without the sun's share"),
+		Frame.TerrainAmbient.Equals(FVector3f(0.4f * 150.0f / 255.0f, 0.0f, 0.0f)));
 	return true;
 }
 

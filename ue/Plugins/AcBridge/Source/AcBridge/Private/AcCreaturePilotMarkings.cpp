@@ -270,7 +270,7 @@ void UAcCreaturePilotComponent::UpdateMarkings()
 				for (int32 Slot = 0; Slot < Maps.Num(); ++Slot)
 				{
 					const bool bClipmap = Clipmaps.IsValidIndex(Slot) && Clipmaps[Slot];
-					MarkedSlots += Maps[Slot].Indices.ContainsByPredicate([&Marks, bClipmap](uint16 Index)
+					MarkedSlots += Maps[Slot].Indices.View().ContainsByPredicate([&Marks, bClipmap](uint16 Index)
 					{
 						return AcIsCreatureMarkIndex(Index, bClipmap, Marks);
 					}) ? 1 : 0;

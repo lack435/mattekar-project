@@ -3,6 +3,7 @@
 #include "AcCore/AcCombatGameplay.h"
 #include "AcCore/AcPlayerStateActions.h"
 #include "AcNativeCommerce.h"
+#include "AcNativeDecalChannel.h"
 #include "AcNativeGameplay.h"
 #include "Misc/ScopeLock.h"
 
@@ -89,7 +90,7 @@ void FAcNativeSessionWorker::PumpGameplay(double Now)
 	{
 		ApplySelectionKey(SelectionKey->RetailAction, Now);
 	}
-	else if (const EAcNativeFocusAction* Focus = std::get_if<EAcNativeFocusAction>(&Command))
+	else if (const FAcNativeFocusCommand* Focus = std::get_if<FAcNativeFocusCommand>(&Command))
 	{
 		ApplyFocusAction(*Focus, Now);
 	}

@@ -37,6 +37,8 @@ public:
 	int32 GetMarked() const { return bOpen ? Marked : INDEX_NONE; }
 	/** The place chosen since the last call. */
 	int32 TakeChosen();
+	/** Chat was asked for since the last call: Y, while it is open. */
+	bool TakeChat();
 	/** The press of a button let go before the wheel opened, to be sent on as if it came now. */
 	TOptional<FKeyEvent> TakeTap();
 	/** TakeTap's press is on its way: not the wheel's again. */
@@ -72,6 +74,7 @@ private:
 	float RestSeconds = 0.0f;
 	int32 Marked = INDEX_NONE;
 	int32 Chosen = INDEX_NONE;
+	bool bChat = false;
 	bool bByStick = false;
 	bool bOpen = false;
 	bool bSending = false;

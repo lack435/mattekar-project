@@ -26,7 +26,7 @@ USkeletalMesh* AcCharacterLod::BuildMesh(const FAcRuntimeSkeletalMeshData& Detai
 }
 
 TSharedPtr<FAcRuntimeSkeletalPrepared> AcCharacterLod::PrepareMesh(const FAcRuntimeSkeletalMeshData& Detail,
-	TConstArrayView<FAcRuntimeSkeletalMeshData> Coarser, const FAcCharacterLodRule& Rule, FString& OutError)
+	TConstArrayView<FAcRuntimeSkeletalMeshData> Coarser, const FAcCharacterLodRule& Rule, FString& OutError, bool bKeepGeometry)
 {
 	// The engine's own pick (outside a world the crowd budget runs in) uses the same thresholds, each the finer of the
 	// comfort table and the level's measured floor, and each below the last as the builder requires.
@@ -40,7 +40,7 @@ TSharedPtr<FAcRuntimeSkeletalPrepared> AcCharacterLod::PrepareMesh(const FAcRunt
 		Previous = ScreenSize;
 		Levels.Add({&Coarser[Level], static_cast<float>(ScreenSize)});
 	}
-	return FAcRuntimeSkeletalMesh::Prepare(Detail, Levels, OutError);
+	return FAcRuntimeSkeletalMesh::Prepare(Detail, Levels, OutError, bKeepGeometry);
 }
 
 USkeletalMesh* AcCharacterLod::BuildPreparedMesh(const FAcRuntimeSkeletalMeshData& Detail, FAcRuntimeSkeletalPrepared& Prepared,

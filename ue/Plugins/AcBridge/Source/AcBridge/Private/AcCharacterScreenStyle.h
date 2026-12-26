@@ -1,10 +1,10 @@
 #pragma once
 
+#include "AcCharacterScreenScrim.h"
 #include "Internationalization/Text.h"
 #include "Math/Vector2D.h"
 #include "UObject/NameTypes.h"
 
-class UAcCharacterScreenScrim;
 class UAcUiButton;
 class UBorder;
 class UHorizontalBox;
@@ -16,7 +16,6 @@ class UTextBlock;
 class UVerticalBox;
 class UWidget;
 class UWidgetTree;
-enum class EAcCharacterScreenEdge : uint8;
 
 /**
  * What the character screens drawn over a scene share (#9476), select and create, so both read as one product: sizes
@@ -76,8 +75,9 @@ namespace AcCharacterScreenStyle
 		/** No room beside the quiet actions: the centre goes above them. */
 		bool bLifted = false;
 	};
-	/** Select's and the server list's, so that going from one to the other moves nothing. Utilities: the quiet actions' size. */
-	FColumns FindColumns(const FVector2D& ViewSize, const FVector2D& Utilities);
+	/** Select's and the server list's, so that going from one to the other moves nothing. Utilities: the quiet actions' size.
+	 *  bPanel: with a panel on the right; else the middle of the view is the middle. */
+	FColumns FindColumns(const FVector2D& ViewSize, const FVector2D& Utilities, bool bPanel = true);
 
 	/** A dark panel the scene shows faintly through, in a quiet edge; solid in high contrast. The caller sets its content. */
 	UBorder* MakePanel(UWidgetTree& Tree, FName Name);
@@ -86,7 +86,8 @@ namespace AcCharacterScreenStyle
 	/** Give text set straight on the scene the soft shadow it needs over bright ground. */
 	void ShadeOverScene(UTextBlock& Text);
 	/** Content over a soft pool of shade, for words set straight on the scene. Returns what to add. */
-	UWidget* ShadeBehind(UWidgetTree& Tree, UWidget& Content, float Strength);
+	UWidget* ShadeBehind(UWidgetTree& Tree, UWidget& Content, float Strength,
+		EAcCharacterScreenEdge Shape = EAcCharacterScreenEdge::Around);
 	/** The list's or panel's scroll bar: a slim dim gold thumb. Again after a theme change. */
 	void StyleScroll(UScrollBox& Scroll);
 	/**

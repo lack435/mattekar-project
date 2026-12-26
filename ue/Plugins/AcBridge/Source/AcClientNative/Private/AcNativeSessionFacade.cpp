@@ -110,9 +110,9 @@ EAcNativeGameplayResult FAcNativeSession::RequestSelectionKey(uint32 RetailActio
 	return Worker ? Worker->RequestSelectionKey(RetailAction) : EAcNativeGameplayResult::Unavailable;
 }
 
-EAcNativeGameplayResult FAcNativeSession::RequestFocusAction(EAcNativeFocusAction Action)
+EAcNativeGameplayResult FAcNativeSession::RequestFocusAction(EAcNativeFocusAction Action, uint32 AimSourceId)
 {
-	return Worker ? Worker->RequestFocusAction(Action) : EAcNativeGameplayResult::Unavailable;
+	return Worker ? Worker->RequestFocusAction(Action, AimSourceId) : EAcNativeGameplayResult::Unavailable;
 }
 
 bool FAcNativeSession::ReadSelection(uint32& InOutRevision, uint32& OutObjectId, FString& OutName,

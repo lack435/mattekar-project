@@ -49,6 +49,22 @@ static int8 NativeMovementDirection(uint32 Buttons, uint32 Positive, uint32 Nega
 	return static_cast<int8>(!!(Buttons & Positive) - !!(Buttons & Negative));
 }
 
+// The weenie error whose text retail shows for a jump it refuses, or 0.
+static uint32 GetJumpError(AcCore::EPlayerMovementInputResult Result)
+{
+	switch (Result)
+	{
+	case AcCore::EPlayerMovementInputResult::JumpBlockedInAir:
+		return 0x0024u;
+	case AcCore::EPlayerMovementInputResult::JumpBlockedByPosition:
+		return 0x0048u;
+	case AcCore::EPlayerMovementInputResult::JumpBlockedByBurden:
+		return 0x0049u;
+	default:
+		return 0;
+	}
+}
+
 static AcCore::FPlayerMovementInput ToCoreMovementInput(const FAcNativeMovementInput& Input, uint32 Buttons,
 	bool bAutorun, uint32 PluginButtons)
 {
@@ -250,14 +266,12 @@ void FAcNativeSessionWorker::ApplyMovementInput(const FAcNativeMovementInput& In
 	{
 		Combat.AbortAutomaticAttack(TEXT("took_control"));
 	}
-	if (Result == AcCore::EPlayerMovementInputResult::JumpBlockedByBurden)
+	const uint32 JumpError = GetJumpError(Result);
+	FString Notice;
+	uint32 ChatType = 0;
+	if (JumpError && AcFormatNativeWeenieError(JumpError, {}, Notice, ChatType))
 	{
-		FString Notice;
-		uint32 ChatType = 0;
-		if (AcFormatNativeWeenieError(0x0049u, {}, Notice, ChatType))
-		{
-			PostGameplayNotice(*Notice, ChatType == 0x1Au);
-		}
+		PostGameplayNotice(*Notice, ChatType == 0x1Au);
 	}
 }
 
@@ -499,6 +513,7 @@ void FAcNativeSessionWorker::PumpMovement(double Now)
 	}
 	{
 		FScopeLock Lock(&UpdateMutex);
+		bPlayerAirborne = !Movement.bGrounded;
 		UpdateObjectVisibilityLocked(Movement.Position.CellId, Now);
 	}
 	AnnounceForgottenObjects();

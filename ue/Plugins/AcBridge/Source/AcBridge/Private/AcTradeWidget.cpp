@@ -1,11 +1,13 @@
 #include "AcTradeWidget.h"
 
+#include "AcGamepadWindow.h"
 #include "AcInventoryDomain.h"
 #include "AcInventoryDragOperation.h"
 #include "AcInventoryHelpers.h"
 #include "AcInventoryItemWidget.h"
 #include "AcInventoryPackDragOperation.h"
 #include "AcInventoryWidgetParts.h"
+#include "AcShellGamepad.h"
 #include "AcTextStyle.h"
 #include "AcTooltipWidget.h"
 #include "AcTradeDomain.h"
@@ -193,6 +195,7 @@ void UAcTradeWidget::NativeConstruct()
 	// The headings' and plates' colours and the scroll bars follow the theme and contrast.
 	AcTextStyle::OnPresentationRefresh().RemoveAll(this);
 	AcTextStyle::OnPresentationRefresh().AddWeakLambda(this, [this]() { Refresh(); });
+	AcShellGamepad::FollowDevice(*this, [this]() { Refresh(); });
 	Refresh();
 }
 
@@ -383,7 +386,6 @@ int32 UAcTradeWidget::ApplyGrid(UWrapBox& Grid, TArray<TObjectPtr<UAcInventoryIt
 		if (bDropTarget)
 		{
 			Cell->SetDropHandler(FAcUiItemSlotDropHandler::CreateUObject(this, &UAcTradeWidget::HandleDropCellDrop));
-			UAcTooltipWidget::Apply(Cell, LOCTEXT("DropCellTooltip", "Drag an item here from your inventory to offer it."));
 		}
 		else
 		{
@@ -401,6 +403,12 @@ int32 UAcTradeWidget::ApplyGrid(UWrapBox& Grid, TArray<TObjectPtr<UAcInventoryIt
 	for (int32 Index = 0; Index < Empty; ++Index)
 	{
 		EmptyPool[Index]->SetTileSize(SlotSize);
+		if (bDropTarget)
+		{
+			UAcTooltipWidget::Apply(EmptyPool[Index], AcShellGamepad::ForDevice(
+				LOCTEXT("DropCellTooltip", "Drag an item here from your inventory to offer it."),
+				LOCTEXT("DropCellTooltipPad", "Press A on an item in your inventory to offer it.")));
+		}
 		EmptyPool[Index]->ClearArt();
 		Wanted.Add(EmptyPool[Index]);
 	}
@@ -519,10 +527,34 @@ bool UAcTradeWidget::DropOwnedItemsForTooling(const TArray<int64>& Iids)
 	return true;
 }
 
-FText UAcTradeWidget::GetDoubleClickedItemLabel() const
+TOptional<FText> UAcTradeWidget::GetDoubleClickedItemLabel() const
 {
 	return IsEffectivelyShown() && Domain && Domain->IsWindowShown()
-		? LOCTEXT("GamepadOffer", "Offer") : FText::GetEmpty();
+		? LOCTEXT("GamepadOffer", "Offer") : TOptional<FText>();
+}
+
+void UAcTradeWidget::DescribeForGamepad(FAcGamepadWindow& Out)
+{
+	Out.OpensOn = TEXT("Inventory");
+	if (SelfScroll && PartnerScroll)
+	{
+		Out.Panes = {{SelfScroll->GetCachedWidget()}, {PartnerScroll->GetCachedWidget()}};
+	}
+	const UAcUiInventoryModel* Model = Domain && Domain->GetInventoryDomain() ? Domain->GetInventoryDomain()->GetModel() : nullptr;
+	if (Model && AcceptButton && AcceptButton->GetIsEnabled())
+	{
+		Out.MainLabel = AcceptButton->GetLabel();
+		Out.Main = [this]() { HandleAcceptClicked(*AcceptButton, FAcUiPayload()); };
+		// The trade is done once both have accepted.
+		Out.bMainHeld = !Model->GetTrade().bAccepted;
+	}
+	Out.ItemPress = [](const UAcUiItemSlot&)
+	{
+		// An offered item is only looked at: neither side can take one back out.
+		FAcGamepadWindow::FItemPress Press{FText::GetEmpty(), true};
+		Press.bOnlyPress = true;
+		return Press;
+	};
 }
 
 bool UAcTradeWidget::TakeDoubleClickedItem(int64 Iid)

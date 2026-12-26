@@ -23,12 +23,14 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
 #include <random>
 #include <string>
+#include <thread>
 
 using AcCore::FDatContainer;
 using AcCore::FDatEntry;
@@ -207,6 +209,47 @@ static void CheckArchive(const std::filesystem::path& Path)
 	WriteFile(Path, File);
 	FDatContainer Dat;
 	assert(!Dat.Open(Path) && Dat.GetIds().empty());
+}
+
+static void CheckSharedIndex(const std::filesystem::path& Path)
+{
+	// Another DAT set (retail, a custom server's) has an index of its own, also at the same path once replaced (#9608).
+	const std::filesystem::path OtherPath = Path.parent_path() / (Path.stem().string() + "_other.dat");
+	WriteMovementDat(Path, {{5, {1, 2, 3}}, {6, {4}}});
+	WriteMovementDat(OtherPath, {{5, {9, 9, 9}}, {6, {4}}});
+	std::vector<uint8_t> Bytes;
+	{
+		std::array<FDatContainer, 4> Readers;
+		std::array<bool, 4> Opened{};
+		std::vector<std::thread> Threads;
+		for (size_t Index = 0; Index < Readers.size(); ++Index)
+		{
+			Threads.emplace_back([&Path, &Reader = Readers[Index], &bOpened = Opened[Index]]() { bOpened = Reader.Open(Path); });
+		}
+		for (std::thread& Thread : Threads)
+		{
+			Thread.join();
+		}
+		for (size_t Index = 0; Index < Readers.size(); ++Index)
+		{
+			assert(Opened[Index] && Readers[Index].FindEntry(5) == Readers[0].FindEntry(5));
+		}
+		FDatContainer Other;
+		assert(Other.Open(OtherPath) && Other.FindEntry(5) != Readers[0].FindEntry(5));
+		assert(Other.ReadBytes(5, Bytes) && (Bytes == std::vector<uint8_t>{9, 9, 9}));
+		assert(Readers[0].ReadBytes(5, Bytes) && (Bytes == std::vector<uint8_t>{1, 2, 3}));
+
+		const auto Written = std::filesystem::last_write_time(Path);
+		WriteMovementDat(Path, {{7, {1, 2, 3}}, {8, {4}}});
+		std::filesystem::last_write_time(Path, Written + std::chrono::seconds(2));
+		FDatContainer Replaced;
+		assert(Replaced.Open(Path) && !Replaced.FindEntry(5) && Replaced.ReadBytes(7, Bytes) && Bytes.size() == 3);
+		assert(Readers[0].FindEntry(5) && !Readers[0].FindEntry(7));
+		// A container that opens another file lets go of the first one's index; the others keep it.
+		assert(Readers[1].Open(OtherPath) && Readers[1].FindEntry(5) == Other.FindEntry(5));
+		assert(Readers[2].FindEntry(5) == Readers[0].FindEntry(5));
+	}
+	std::filesystem::remove(OtherPath);
 }
 
 static void AppendFloats(std::vector<uint8_t>& Bytes, std::initializer_list<float> Values)
@@ -459,6 +502,7 @@ int main()
 	const std::filesystem::path Path = Folder / "synthetic.dat";
 	CheckArchive(Path);
 	CheckQualityTables(Path);
+	CheckSharedIndex(Path);
 	CheckMovementAfterTeleport(Folder);
 	CheckGeneratedScenery(Folder);
 	CheckResidentObjects(Path);

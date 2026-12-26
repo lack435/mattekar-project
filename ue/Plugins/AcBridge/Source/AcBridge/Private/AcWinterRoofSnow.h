@@ -109,6 +109,8 @@ private:
 		{
 			TWeakObjectPtr<UStaticMeshComponent> Component;
 			float Affinity = 0.0f;
+			/** Under the full slab the paint stays only where the roof is too steep for it (#9645). */
+			void SetPaint(bool bUnderSlab) const;
 		};
 		void SetCoverWeight(float Weight);
 		void SetInteriorHidden(bool bHidden);

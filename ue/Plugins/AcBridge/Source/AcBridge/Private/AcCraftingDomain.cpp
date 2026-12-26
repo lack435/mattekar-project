@@ -16,6 +16,7 @@
 #include "AcInventoryDomain.h"
 #include "AcItemTooltipText.h"
 #include "AcSettingsModel.h"
+#include "AcShellGamepad.h"
 #include "AcUiModel.h"
 #include "Engine/World.h"
 #include "ac_bridge_protocol.h" // AC_INVENTORY_META_MATERIAL_WORKMANSHIP
@@ -759,7 +760,8 @@ EAcCraftingSubmit UAcCraftingDomain::ValidateSalvage(bool bConfirmed, FText& Out
 	}
 	if (Model == nullptr || !Model->IsValid() || !Model->IsSessionOpen() || StagedIids.IsEmpty())
 	{
-		OutText = LOCTEXT("NothingStaged", "Drag items here to salvage them.");
+		OutText = AcShellGamepad::ForDevice(LOCTEXT("NothingStaged", "Drag items here to salvage them."),
+			LOCTEXT("NothingStagedPad", "Press A on items in your inventory to add them."));
 		return EAcCraftingSubmit::Refused;
 	}
 	if (Model->IsStagingOnly())

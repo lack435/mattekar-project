@@ -1,8 +1,10 @@
 #include "AcCore/AcObjectPositionConstraints.h"
 #include "AcCore/AcRemotePositionManager.h"
+#include "../AcClientCore/Private/AcCore/AcObjectFrame.h"
 
 #include <cassert>
 #include <cmath>
+#include <limits>
 #include <vector>
 
 using AcCore::FDatFrame;
@@ -133,9 +135,28 @@ static void CheckSameSubstep()
 	assert(Events.size() == 3 && Events[1].CancelMoveTo == 0x3cu && Events[2].CancelMoveTo == 0x36u);
 }
 
+// The player's frame goes back to the server, so a turn or facing that is not a number must not enter it.
+static void CheckFrameStaysFinite()
+{
+	const float NotANumber = std::numeric_limits<float>::quiet_NaN();
+	const auto IsFinite = [](const FDatFrame& Frame)
+	{
+		return std::isfinite(Frame.W) && std::isfinite(Frame.X) && std::isfinite(Frame.Y) && std::isfinite(Frame.Z);
+	};
+	FDatFrame Turned{{1, 2, 3}, 1};
+	AcCore::ObjectFrame::RotateWorld(Turned, {0, 0, NotANumber});
+	assert(IsFinite(Turned) && Turned.Origin.X == 1.0f);
+	FDatFrame Faced{{}, 0.6f, 0, 0, 0.8f};
+	AcCore::ObjectFrame::SetFacing(Faced, {NotANumber, 0, 0});
+	AcCore::ObjectFrame::SetFacing(Faced, {0, 1, NotANumber});
+	AcCore::ObjectFrame::SetFacing(Faced, {0, 0, 0});
+	assert(Faced.W == 0.6f && Faced.Z == 0.8f);
+}
+
 int main()
 {
 	CheckStickyTracking();
 	CheckDistanceConstraint();
 	CheckSameSubstep();
+	CheckFrameStaysFinite();
 }

@@ -53,6 +53,7 @@
 #include "AcCore/AcCrafting.h"
 #include "AcCore/AcDatOverlay.h"
 #include "AcCore/AcDatRegionLighting.h"
+#include "AcCore/AcEnvironmentOverride.h"
 #include "AcCore/AcInventoryGameplay.h"
 #include "AcCore/AcPlayerMovement.h"
 #include "AcCore/AcRemoteMovement.h"
@@ -61,6 +62,7 @@
 #include "AcCore/AcSmartBoxFrame.h"
 #include "AcCore/AcSpellDat.h"
 #include "AcCore/AcTransportConnection.h"
+#include "AcCore/AcWorldDrop.h"
 #include "ac_decal_action_channel.h"
 #include "ac_weather_presentation.h"
 
@@ -105,7 +107,7 @@ class FAcNativeSessionWorker final : public FRunnable
 public:
 	FAcNativeSessionWorker(ISocketSubsystem& InSockets, const FString& InHost, uint16 InPort,
 		const FString& InAccount, FString& InOutPassword, const FString& InDatDirectory, bool bInDecalEndpoint = false,
-		const FString& InOverlaySourceKey = {});
+		const FString& InOverlaySourceKey = {}, bool bInGdleServer = false);
 	~FAcNativeSessionWorker() override;
 	bool Start();
 	uint32 Run() override;
@@ -182,10 +184,12 @@ public:
 	bool TakeSalvageResult(AcCraftingOperationResult& Out);
 	bool CopyCraftingPrompt(uint32& InOutRevision, FAcNativeCraftingPrompt& Out) const;
 	std::optional<bool> IsUseTargetCompatible(uint32 SourceId, uint32 TargetId) const;
+	bool IsAimTarget(uint32 SourceId, uint32 TargetId) const;
 	EAcNativeGameplayResult AnswerConfirmation(const FAcNativeConfirmationAnswer& Answer);
 	bool CopySocial(uint32& InOutRevision, FAcNativeSocialSnapshot& Out) const;
 	EAcNativeGameplayResult RequestSocial(const FAcNativeSocialCommand& Command);
 	bool IsOtherPlayer(uint32 ObjectId) const;
+	bool PlanWorldDrop(uint32 ItemId, uint32 TargetId, uint32 Quantity, AcCore::FWorldDropDecision& Out) const;
 	EAcNativeGameplayResult RequestVendor(const FAcNativeVendorCommand& Command);
 	EAcNativeGameplayResult RequestTrade(const FAcNativeTradeCommand& Command);
 	EAcNativeGameplayResult RequestInventory(const AcCore::FInventoryIntent& Intent, uint64 RequestId);
@@ -199,7 +203,7 @@ public:
 	void ObserveSelectionView(uint64 WorldEntrySequence, EAcNativeSelectionViewEvent Event,
 		TFunctionRef<bool(uint32)> WasDrawn);
 	EAcNativeGameplayResult RequestSelectionKey(uint32 RetailAction);
-	EAcNativeGameplayResult RequestFocusAction(EAcNativeFocusAction Action);
+	EAcNativeGameplayResult RequestFocusAction(EAcNativeFocusAction Action, uint32 AimSourceId = 0);
 	bool ReadSelection(uint32& InOutRevision, uint32& OutObjectId, FString& OutName, AcSelectionUse& OutUse,
 		bool& bOutHealthValid, float& OutHealthFraction, AcSelectionMana& OutMana, uint32& OutCastFlags) const;
 	bool QueryWorldName(uint32 ObjectId, FAcNativeWorldName& Out) const;
@@ -432,6 +436,7 @@ private:
 	void PlayTypedScriptLocked(const AcCore::FPlayScriptType& Script, double ScriptTime);
 	void PublishPlayedScriptLocked(uint32 ObjectId, uint32 ScriptId, uint64 Ticket, double Now, double ScriptTime);
 	void ObserveSoundLocked(const AcCore::FInboundMessage& Message);
+	void ObserveEnvironmentLocked(const AcCore::FInboundMessage& Message);
 	void PlayHookSounds();
 	void PlayHookSoundsLocked(const std::vector<AcCore::FHookSound>& Sounds);
 	void PlayHookSoundLocked(const AcCore::FHookSound& Sound, const AcCore::FDatPlacedSound* LocalPlacement = nullptr);
@@ -464,6 +469,7 @@ private:
 	void ObserveTellLocked(const FAcNativeGameplayText& Text);
 	void ObserveNearbyDeathLocked(const AcCore::FInboundMessage& Message, double Now);
 	bool IsChatSquelchedLocked(const FAcNativeGameplayText& Text, bool bCheckSpeaker) const;
+	bool IsChatTypeFilteredLocked(uint32 Type) const;
 	EAcNativeGameplayResult RequestSquelch(const FAcNativeSquelchCommand& Command);
 	void SendSquelch(const FAcNativeSquelchCommand& Command);
 	void ObserveSquelchLocked(const AcCore::FCommunicationEvent& Event);
@@ -545,6 +551,9 @@ private:
 	bool IsDecalPromptDeferred(uint32 Type, uint32 Context) const;
 	void PublishDecalPrompt(uint32 Type, uint32 Context);
 	void RecordDecalVendorClose(uint32 VendorId);
+	/** The client's own close: nothing goes to the server. UpdateMutex. */
+	void CloseVendorLocked(uint32 Reason);
+	void SendStopViewing(uint32 ContainerId);
 	void PumpCombat(double Now);
 	AcCore::ECombatMode GetPhysicalAttackBindingModeLocked(AcCore::ECombatMode Mode) const;
 	void SendVendor(const FAcNativeVendorCommand& Command, double Now);
@@ -616,7 +625,7 @@ private:
 		uint32 OwnedPreviousSelection, double Now);
 	AcCore::FSelectionKeyContext MakeSelectionContextLocked() const;
 	void ApplySelectionKey(uint32 RetailAction, double Now);
-	void ApplyFocusAction(EAcNativeFocusAction Action, double Now);
+	void ApplyFocusAction(const FAcNativeFocusCommand& Command, double Now);
 	void ObserveSelectionQueriesLocked(const AcCore::FInboundMessage& Message);
 	void PumpRequests(double Now);
 	void PumpCharacterEntry(double Now);
@@ -654,6 +663,7 @@ private:
 	bool PumpCharacterRestore(double Now);
 	bool ObserveCharacterRestoreLocked(const AcCore::FCharacterCreateResponse& Response);
 	void FinishCharacterRestore(FAcNativeSessionUpdate::FCharacterMutationResult::EState Result, const FString& Message);
+	void LogBadPose(uint32 Type, const AcCore::FInboundMessage& Message, const uint8* Data, size_t Size);
 	void HandleMessage(const uint8* Data, size_t Size, uint32 DecalRecordSequence, double Now, bool bAfterPhysics = false,
 		uint32 StartupAdmission = 0);
 	void HandleGameplayText(const uint8* Data, size_t Size);
@@ -696,6 +706,7 @@ private:
 	const FString DatDirectory;
 	const FString OverlaySourceKey;
 	const bool bDecalEndpoint = false;
+	const bool bGdleServer = false;
 	AcCore::FDatChatPoseTable ChatPoses;
 	bool bReadChatPoses = false;
 	// The character list's Turbine chat flag, which /version reports (#5970).
@@ -894,6 +905,9 @@ private:
 	double DatPatchDeadline = TNumericLimits<double>::Max();
 	static constexpr double DatPatchStallSeconds = 120.0;
 	bool bLogoffConfirmed = false;
+	// A pose that is not a number is logged once for the player and once for everything else.
+	bool bLoggedBadPlayerPose = false;
+	bool bLoggedBadObjectPose = false;
 	bool bAwaitingLogoff = false;
 	bool bInitialLoginCompleteTaken = false;
 	// With the owned item lists unread, entry waits until no item has arrived for a moment (TakeInitialLoginComplete).
@@ -949,6 +963,7 @@ private:
 	bool bInscriptionQueued = false; // UpdateMutex
 	FAcNativeInscriptionResult InscriptionResult; // UpdateMutex
 	mutable AcCore::FDatRegionLighting RegionLighting; // UpdateMutex, latches the last outdoor sun.
+	mutable AcCore::FEnvironmentOverride EnvironmentOverride; // UpdateMutex, the server's fog and light.
 	mutable AcWeatherPublication WeatherPublication; // UpdateMutex
 	mutable FAcNativePlacementSamples PlacementSamples; // UpdateMutex
 	// The celestial cast's epoch, which bumps when the visible bodies change (re/wire/native-region-sky.md).
@@ -1201,6 +1216,8 @@ private:
 	TOptional<FAcNativeCastCommand> HeldSpellCast;
 	uint32 HeldSpellCastSelection = 0;
 	bool bUseDoneUncertain = false;
+	/** Under UpdateMutex: the player stood on nothing walkable at the last movement tick. */
+	bool bPlayerAirborne = false;
 	double UseDoneUncertainDeadline = 0.0;
 	double LastItemUse = -ItemUseInterval;
 	uint32 LastItemUseId = 0;
@@ -1354,7 +1371,10 @@ private:
 	bool bAllegianceRefreshQueued = false; // transport thread
 	FAcNativeSocialRequest FellowshipInvite;
 	FAcNativeSocialRequest AllegianceInvite;
+	/** Set Social's status line and publish it; UpdateMutex held. */
+	void SetSocialStatusLocked(const TCHAR* Text, bool bRefused);
 	FString SocialStatus;
+	uint32 SocialStatusGeneration = 0; // UpdateMutex
 	bool bSocialRefused = false;
 	TArray<FAcNativeUiEvent> UiEvents;
 	uint32 UiEventSequence = 0;

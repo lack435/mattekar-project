@@ -12,6 +12,7 @@
 #include "AcItemShortcut.h"
 #include "AcItemShortcutDomain.h"
 #include "AcMagicDomain.h"
+#include "AcTargetedUseDomain.h"
 #include "AcUiModel.h"
 #include "AcUiWindowManager.h"
 
@@ -85,6 +86,18 @@ void UAcGamepadCrossDomain::RunPress(const FAcGamepadCrosses::FPress& Press, boo
 	if (Place.Index == INDEX_NONE)
 	{
 		return;
+	}
+	// An item waiting for its target is no use on the next one a trigger set has: the player changed their mind.
+	if (UAcTargetedUseDomain* Aim = Subsystem->GetDomain<UAcTargetedUseDomain>(); Aim && Aim->IsArmed())
+	{
+		const TArray<FAcItemShortcutSlotState>* Slots = !Place.bSpell && Shortcuts ? &Shortcuts->GetState().Slots : nullptr;
+		const bool bSame = Slots && Slots->IsValidIndex(Place.Index) &&
+			static_cast<int64>((*Slots)[Place.Index].ObjectIid) == Aim->GetSourceIid();
+		Aim->Cancel();
+		if (bSame)
+		{
+			return;
+		}
 	}
 	if (!Place.bSpell)
 	{

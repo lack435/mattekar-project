@@ -59,6 +59,8 @@ public:
 	void TrySpot(const struct FAcCharacterSceneSpot& Spot);
 	/** Ends the scene; the domains let go of its world on the next frame. */
 	void Hide();
+	/** A place is asked for, and its world is there from the next frame on. */
+	bool IsShown() const { return bShown; }
 	/** The view shows a figure (or the frame held from one), its place whole or still out of sight. */
 	bool IsReady() const;
 	/** A figure will stand in the view shortly, and none does yet. */
@@ -199,6 +201,9 @@ private:
 	/** 1 when the camera has moved in as far as it does for an entry into the world. */
 	float CameraEntry = 0.0f;
 	float CameraEntryRate = 0.0f;
+	/** 1 when the whole place is in focus, as it is with nobody standing there. */
+	float CameraWholeFocus = 0.0f;
+	float CameraWholeFocusRate = 0.0f;
 	/** The heritage of the look asked for last, and of the body that stands, for its size and where its face is; 0
 	 *  unknown. */
 	uint32 LookHeritage = 0;

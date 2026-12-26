@@ -193,9 +193,13 @@ namespace AcCore
 		{
 			Reader.ReadU32(OutDesc.AnimationFrameId);
 		}
-		if ((Flags & HasPosition) != 0u && !ReadObjectPosition(Reader, OutDesc.Position))
+		if ((Flags & HasPosition) != 0u)
 		{
-			return false;
+			if (!ReadObjectPosition(Reader, OutDesc.Position))
+			{
+				return false;
+			}
+			OutDesc.BadRotation = TakeBadRotation(OutDesc.Position.Rotation);
 		}
 		if ((Flags & HasMotionTable) != 0u)
 		{

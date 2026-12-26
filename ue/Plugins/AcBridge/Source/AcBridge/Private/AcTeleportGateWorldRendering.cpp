@@ -42,6 +42,8 @@ void UAcTeleportGate::SetFrameGenerationSuspended(bool bSuspend)
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "AcDistanceFieldRebuild.h"
+#include "Containers/Ticker.h"
 #include "Misc/AutomationTest.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcPortalWorldRenderingTest,
@@ -68,6 +70,12 @@ bool FAcPortalWorldRenderingTest::RunTest(const FString&)
 	TestFalse(TEXT("but never past the deferral bound"), Gate->ShouldSuspendCoveredWorld(true, 31.7, 3));
 	TestFalse(TEXT("reveal renders whatever is compiling"), Gate->ShouldSuspendCoveredWorld(false, 31.8, 3));
 	Gate->bHolding = false;
+	const int32 Rebuilds = AcDistanceFieldRebuild::GetRebuildCount();
+	Gate->bWorldWasHidden = true;
+	Gate->RebuildDistanceFieldOnceVisible();
+	Gate->RebuildDistanceFieldOnceVisible();
+	FTSTicker::GetCoreTicker().Tick(1.0f);
+	TestEqual(TEXT("showing the world rebuilds Lumen's field once"), AcDistanceFieldRebuild::GetRebuildCount(), Rebuilds + 1);
 	UGameViewportClient* Viewport = NewObject<UGameViewportClient>(GEngine);
 	Gate->PortalViewport = Viewport;
 	Gate->SetCoveredWorldRenderingSuspended(true);

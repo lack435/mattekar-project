@@ -1384,7 +1384,11 @@ bool FAcNativeSessionWorker::SendInventoryDecision(uint32 ItemId, double Now, bo
 			PostInventoryUseNotice(ItemId);
 		}
 		FScopeLock Lock(&UpdateMutex);
-		ExternalContainer.BeginUse(WorldState, ItemId, bPendingExternalClose, InventoryDeadline);
+		if (ExternalContainer.BeginUse(WorldState, ItemId, bPendingExternalClose, InventoryDeadline) && Vendor.Id)
+		{
+			// #9637: retail closes the vendor at the use (ClientUISystem::SetGroundObject 0x5652B0).
+			CloseVendorLocked(AC_VENDOR_CLOSE_USER);
+		}
 		Housing.ExpectUse(ItemId, InventoryDeadline);
 		Book.ExpectUse(ItemId, InventoryDeadline);
 	}

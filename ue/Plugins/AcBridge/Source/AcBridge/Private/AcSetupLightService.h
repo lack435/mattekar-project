@@ -196,6 +196,15 @@ private:
 		bool bOutdoorPlacement = false;
 		/** Whether the light's owner stands outdoors now; a light on no placement keeps its spawn-time flag. */
 		bool StandsOutdoors(const ULightComponent& OwnLight);
+		// The exposure compensation and glow gain this light and its housing were last written with.
+		float AppliedGlowExposureComp = -1.0f;
+		float AppliedGlowGain = -1.0f;
+		/**
+		 * Whether to write the light and its housing for the exposure and glow gain now: interior light and housing
+		 * glow are exposure-compensated, and the glow is gained at night. Both move a hair every frame through dawn
+		 * and dusk (#9691), so a light follows on its own derivation turn, or at once when more than a percent off.
+		 */
+		bool FollowGlow(float ExposureComp, float Gain, bool bOnTurn);
 	};
 	/**
 	 * A whole-room Olthoi remaster retires unclaimed lights. A dressing can also retire or soften a bare marker
@@ -220,8 +229,6 @@ private:
 	/** The configured gate, which also bounds the fixture glow; the effective shadow gate above can hide its changes. */
 	float LastLightFixtureConfiguredMaxBoundsM = -1.0f;
 	float LastLightFlicker = -1.0f;
-	float LastLightGlowExposureComp = -1.0f;
-	float LastFixtureGlowGain = -1.0f;
 	// ac.DungeonLight* latches; -1 is a valid value (follow), so seed below it.
 	float LastDungeonLightIntensityScale = -2.0f;
 	float LastDungeonLightRadiusScale = -2.0f;

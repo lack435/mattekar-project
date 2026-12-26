@@ -7,10 +7,13 @@
 #include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h"
 #include "Interface_CollisionDataProviderCore.h"
+#include "MattekarRenditionCatalog.h"
 #include "Misc/App.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "ProceduralMeshComponent.h"
+#include "RHICommandList.h"
 #include "RenderUtils.h"
+#include "RenderingThread.h"
 #include "StaticMeshAttributes.h"
 #include "StaticMeshResources.h"
 #include "Util/AcMeshCollision.h"
@@ -28,6 +31,40 @@ struct AcHoltburgDetailMesh::FCollision
     Chaos::FTriangleMeshImplicitObjectPtr Triangles;
 };
 
+// The buffers FStaticMeshLODResources::InitResources creates for what BuildDetailLod fills.
+static void ForEachBuffer(FStaticMeshRenderData& RenderData, TFunctionRef<void(FRenderResource&)> Visit)
+{
+    for (FStaticMeshLODResources& Lod : RenderData.LODResources)
+    {
+        Visit(Lod.IndexBuffer);
+        Visit(Lod.VertexBuffers.StaticMeshVertexBuffer);
+        Visit(Lod.VertexBuffers.PositionVertexBuffer);
+        Visit(Lod.VertexBuffers.ColorVertexBuffer);
+        if (Lod.bHasDepthOnlyIndices) { Visit(Lod.DepthOnlyIndexBuffer); }
+        if (Lod.bHasReversedIndices) { Visit(Lod.AdditionalIndexBuffers->ReversedIndexBuffer); }
+        if (Lod.bHasReversedDepthOnlyIndices) { Visit(Lod.AdditionalIndexBuffers->ReversedDepthOnlyIndexBuffer); }
+    }
+}
+
+void AcHoltburgDetailMesh::FFreeRenderData::operator()(FStaticMeshRenderData* RenderData) const
+{
+    bool bUploaded = false;
+    if (RenderData)
+    {
+        ForEachBuffer(*RenderData, [&bUploaded](const FRenderResource& Buffer) { bUploaded |= Buffer.IsInitialized(); });
+    }
+    if (!bUploaded)
+    {
+        delete RenderData;
+        return;
+    }
+    ENQUEUE_RENDER_COMMAND(AcFreeDetailRenderData)([RenderData](FRHICommandListImmediate&)
+    {
+        ForEachBuffer(*RenderData, [](FRenderResource& Buffer) { Buffer.ReleaseResource(); });
+        delete RenderData;
+    });
+}
+
 uint64 AcHoltburgDetailMesh::FRenderData::GetBytes() const
 {
     if (!Mesh) { return 0; }
@@ -36,11 +73,7 @@ uint64 AcHoltburgDetailMesh::FRenderData::GetBytes() const
     uint64 Bytes = Size.GetTotalMemoryBytes();
     if (Collision && Collision->Triangles)
     {
-        // Position and remap; and indices, material, remap, bounds and a share of the tree's nodes.
-        constexpr uint64 BytesPerVertex = 16;
-        constexpr uint64 BytesPerTriangle = 80;
-        Bytes += Collision->Triangles->Particles().Size() * BytesPerVertex +
-            Collision->Triangles->Elements().GetNumTriangles() * BytesPerTriangle;
+        Bytes += FMattekarRenditionCachePolicy::EstimateTriangleMeshBytes(*Collision->Triangles);
     }
     return Bytes;
 }
@@ -337,7 +370,7 @@ AcHoltburgDetailMesh::FRenderData AcHoltburgDetailMesh::BuildRenderData(TConstAr
         }
         Result.UVChannels.Add(AcMeshTextureDensity::Measured(WeightedDensity, Weight));
     }
-    Result.Mesh = MoveTemp(RenderData);
+    Result.Mesh.Reset(RenderData.Release());
     return Result;
 }
 
@@ -377,6 +410,22 @@ void AcHoltburgDetailMesh::CookCollision(FRenderData& Data, int32 Level)
     Data.Collision->Triangles = MoveTemp(Cooked);
 }
 
+void AcHoltburgDetailMesh::UploadBuffers(FRenderData& Data)
+{
+    if (!Data.IsValid() || !FApp::CanEverRender()) { return; }
+    // The command list is handled as FStaticMeshStreamIn::CreateBuffers does. The engine initializes these same buffers
+    // off the render thread for skeletal meshes (FSkeletalMeshLODRenderData::InitResources, on a command pipe's task),
+    // whatever InitResource's comment says. UStaticMesh::InitResources later passes over an initialized buffer.
+    FRHICommandList* const Commands = new FRHICommandList();
+    Commands->SwitchPipeline(ERHIPipeline::Graphics);
+    ForEachBuffer(*Data.Mesh, [Commands](FRenderResource& Buffer) { Buffer.InitResource(*Commands); });
+    Commands->FinishRecording();
+    ENQUEUE_RENDER_COMMAND(AcUploadDetailBuffers)([Commands](FRHICommandListImmediate& Immediate)
+    {
+        Immediate.QueueAsyncCommandListSubmit(Commands);
+    });
+}
+
 UStaticMesh* AcHoltburgDetailMesh::Create(UObject* Outer, FRenderData RenderData, TConstArrayView<UMaterialInterface*> Materials,
     bool bRayTracing, TConstArrayView<FName> SlotNames)
 {
@@ -402,7 +451,7 @@ UStaticMesh* AcHoltburgDetailMesh::Create(UObject* Outer, FRenderData RenderData
     // (the runtime path FAcRuntimeStaticMesh::CreateTransient also takes), minus the fill itself.
     Mesh->NeverStream = true;
     Mesh->bDoFastBuild = true;
-    Mesh->SetRenderData(MoveTemp(RenderData.Mesh));
+    Mesh->SetRenderData(TUniquePtr<FStaticMeshRenderData>(RenderData.Mesh.Release()));
 #if WITH_EDITOR
     // Editor InitResources resolves section info and recomputes LOD thresholds from
     // source models. Seed those before initialization so prepared data survives it.

@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AcExternalInventoryDragOperation.h"
+#include "AcGamepadWindow.h"
 #include "AcHousingDomain.h"
 #include "AcInventoryDragOperation.h"
 #include "AcInventoryItemWidget.h"
@@ -446,9 +447,17 @@ bool FAcHousingPurchaseConfirmEscapeFirstTest::RunTest(const FString& Parameters
 	TestTrue(TEXT("Buy waits for the price"), Buy && !Buy->GetIsEnabled());
 	Window.Stage(PyrealsIid);
 	TestTrue(TEXT("still short: Buy waits"), Buy && !Buy->GetIsEnabled());
+	const auto Describe = [&Window]()
+	{
+		FAcGamepadWindow Offer;
+		Window.Window->DescribeForGamepad(Offer);
+		return Offer;
+	};
+	TestFalse(TEXT("a gamepad's Y too"), static_cast<bool>(Describe().Main));
 	Window.Stage(MorePyrealsIid);
 	Window.Stage(ShardIid);
 	TestTrue(TEXT("paid in full: Buy can be pressed"), Buy && Buy->GetIsEnabled());
+	TestTrue(TEXT("Y buys at a press, for it asks first"), Describe().Main && !Describe().bMainHeld);
 	Window.Click(TEXT("HousingBuy"));
 	UAcUiConfirmation* Prompt = FAcHousingContextWidgetTestAccess::Prompt(*Window.Window);
 	if (!TestTrue(TEXT("Buy asks first"), Prompt && Prompt->IsPending()))
@@ -616,6 +625,18 @@ bool FAcHousingMaintenanceStatesTest::RunTest(const FString& Parameters)
 	Window.UseMarker(PlayerIid);
 	TestTrue(TEXT("the owner's house: Pay, and the payment shows"), Pay && Pay->GetLabel().ToString() == TEXT("Pay") &&
 		State && !State->IsVisible());
+	const auto DescribePress = [&Window]()
+	{
+		FAcGamepadWindow Offer;
+		Window.Inventory->DescribeForGamepad(Offer);
+		UAcUiItemSlot* Sword = NewObject<UAcUiItemSlot>(Window.Inventory);
+		FAcUiPayload Payload;
+		Payload.Id = SwordIid;
+		Sword->SetPayload(Payload);
+		return Offer.ItemPress ? Offer.ItemPress(*Sword) : FAcGamepadWindow::FItemPress();
+	};
+	TestEqual(TEXT("a gamepad's A on an item in the Inventory pays with it"), DescribePress().Label.ToString(),
+		FString(TEXT("Add to Payment")));
 	TestTrue(TEXT("one item may pay part of it"), Window.Stage(PyrealsIid) && Pay->GetIsEnabled());
 	Window.Click(TEXT("HousingBuy"));
 	TestFalse(TEXT("Pay asks nothing"), FAcHousingContextWidgetTestAccess::Prompt(*Window.Window)->IsPending());
@@ -624,6 +645,9 @@ bool FAcHousingMaintenanceStatesTest::RunTest(const FString& Parameters)
 	Window.UseMarker(PlayerIid, 1u, 1u, 150);
 	TestTrue(TEXT("paid up: nothing to pay"), State->IsVisible() && State->GetKind() == EAcUiStateKind::Empty &&
 		State->GetTitle().ToString() == TEXT("Nothing to pay"));
+	const FAcGamepadWindow::FItemPress NoPress = DescribePress();
+	TestTrue(TEXT("a gamepad's A offers no payment then"), NoPress.Label.IsEmpty());
+	TestTrue(TEXT("nor uses the item instead"), static_cast<bool>(NoPress.Act));
 	return true;
 }
 

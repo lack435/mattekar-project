@@ -38,6 +38,14 @@ int main()
 		assert(Parts.AnimationPartChanges.size() == 1 && Parts.AnimationPartChanges[0].PartId == 0x01000100);
 		assert(Parts.TextureChanges.size() == 1 && Parts.TextureChanges[0].PartIndex == 3 &&
 			Parts.TextureChanges[0].NewTextureId == 0x05000102);
+		// Over a garment that changes the same texture of the same part, the one put on last is seen.
+		const uint32_t Changed = Parts.TextureChanges[0].OldTextureId;
+		Parts.TextureChanges = {{3, Changed, 0x05000200}, {4, Changed, 0x05000200}};
+		Parts.Subpalettes.clear();
+		assert(ApplyCreationClothing(Portal, Setup, Styles, {0, 7, 0}, Parts));
+		assert(Parts.TextureChanges.size() == 2 && Parts.TextureChanges[0].PartIndex == 4 &&
+			Parts.TextureChanges[0].NewTextureId == 0x05000200 && Parts.TextureChanges[1].PartIndex == 3 &&
+			Parts.TextureChanges[1].NewTextureId == 0x05000102);
 		assert(Parts.Subpalettes.size() == 1 && Parts.Subpalettes[0].Offset == 8 &&
 			Parts.Subpalettes[0].ColorCount == 8 && Parts.Subpalettes[0].PaletteId == 0x04000001);
 		Parts = {};

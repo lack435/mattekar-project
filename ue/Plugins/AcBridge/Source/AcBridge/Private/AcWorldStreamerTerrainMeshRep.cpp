@@ -15,6 +15,7 @@
 #include "AcWorldStreamerTerrainMeshRep.h"
 
 #include "AcAssetLibrary.h"
+#include "AcDistanceFieldRebuild.h"
 #include "AcMeshTextureDensity.h"
 #include "AcRuntimeContentArchive.h"
 #include "AcRuntimeStaticMesh.h"
@@ -26,10 +27,13 @@
 #include "MattekarMeshRepresentation.h"
 
 #include "Async/Async.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Components/StaticMeshComponent.h"
 #include "DistanceFieldAtlas.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/PlayerController.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/IConsoleManager.h"
 #include "MeshCardBuild.h"
@@ -502,6 +506,10 @@ namespace AcTerrainMeshRep
 			Out.bStoreFailed = !MattekarMeshRepresentation::StoreMeshRepresentationToDisk(
 				GeometryHash, Out.DistanceField.Get(), Out.Cards.Get());
 		}
+		if (Out.DistanceField.IsValid())
+		{
+			MattekarMeshRepresentation::CompactDistanceFieldInMemory(*Out.DistanceField); // after the store above
+		}
 	}
 
 	// Build one landblock's terrain heightmesh as a transient UStaticMesh. Follows
@@ -815,8 +823,31 @@ uint64 UAcWorldStreamer::GetTerrainDistanceFieldBulkBytes(const AActor& Actor) c
 		return 0;
 	}
 
-	const FDistanceFieldVolumeData* DistanceField = RenderData->LODResources[0].DistanceFieldData;
-	return DistanceField ? static_cast<uint64>(DistanceField->StreamableMips.GetBulkDataSize()) : 0;
+	const FDistanceFieldVolumeData* Field = RenderData->LODResources[0].DistanceFieldData;
+	if (!Field)
+	{
+		return 0;
+	}
+	// The unpacked size, also for a field held compressed (#9608): the collection threshold uses it as the measure of how
+	// much ground has gone, and everything else that stood on that ground goes in the same collection.
+	uint64 StreamedBytes = 0;
+	for (int32 MipIndex = 0; MipIndex < DistanceField::NumMips - 1; ++MipIndex)
+	{
+		StreamedBytes += Field->Mips[MipIndex].BulkSize;
+	}
+	return StreamedBytes;
+}
+
+// Whether the global distance field reaches this block from the camera: its outermost clipmap at the shipped
+// view distance ends 200 m out.
+static bool IsInLumenRange(const UStaticMeshComponent& Component)
+{
+	constexpr double LumenRangeCm = 20000.0;
+	const UWorld* World = Component.GetWorld();
+	const APlayerController* Controller = World ? World->GetFirstPlayerController() : nullptr;
+	return Controller && Controller->PlayerCameraManager &&
+		Component.Bounds.GetBox().ComputeSquaredDistanceToPoint(Controller->PlayerCameraManager->GetCameraLocation()) <
+			FMath::Square(LumenRangeCm);
 }
 
 void UAcWorldStreamer::DrainTerrainMeshRepresentation()
@@ -828,6 +859,7 @@ void UAcWorldStreamer::DrainTerrainMeshRepresentation()
 	// Prune finished tasks so the tracking list does not grow across a session.
 	State().TerrainMeshRepTasks.RemoveAll([](const TFuture<void>& Task) { return Task.IsReady(); });
 	int32 Attached = 0;
+	bool bAttachedNearby = false;
 	TUniquePtr<FAcTerrainMeshRepResult> Result;
 	while (Attached < MaxTerrainMeshRepAttachesPerTick &&
 		State().TerrainMeshRepCompleted->Dequeue(Result))
@@ -860,6 +892,8 @@ void UAcWorldStreamer::DrainTerrainMeshRepresentation()
 		if (UStaticMeshComponent* Component = Result->Component.Get())
 		{
 			Component->MarkRenderStateDirty();
+			// #9658: a first visit builds this block's field after the player arrived, so Lumen composes it coarse too.
+			bAttachedNearby |= IsInLumenRange(*Component);
 		}
 		++Attached;
 		// Per-block build timing is a diagnostic; the generators ship on, so keep it Verbose.
@@ -885,5 +919,9 @@ void UAcWorldStreamer::DrainTerrainMeshRepresentation()
 			CardsPerDirection[3], CardsPerDirection[4], CardsPerDirection[5],
 			Result->BuildSeconds,
 			Result->bDistanceFieldFromDisk ? 1 : 0, Result->bCardsFromDisk ? 1 : 0);
+	}
+	if (bAttachedNearby)
+	{
+		AcDistanceFieldRebuild::RequestForLateField();
 	}
 }

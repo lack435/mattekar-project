@@ -719,10 +719,12 @@ class LiveProcessTests(unittest.TestCase):
         `cmd /c RunUAT.bat` -> AutomationTool -> UnrealEditor-Cmd, so sampling only the
         direct child measures a batch wrapper that does nothing."""
         child = (
-            "import time\n"
+            "import sys, time\n"
             "t = time.process_time()\n"
-            "while time.process_time() - t < 0.75:\n"
+            "while time.process_time() - t < 1.5:\n"
             "    sum(range(50000))\n"
+            "with open(sys.argv[1], 'a', encoding='ascii') as handle:\n"
+            "    handle.write('%.3f\\n' % time.process_time())\n"
         )
         # Launch through a real batch file, like the cook does. Passing the interpreter
         # straight to `cmd /c` fails on any box whose Python path has a space (the CI
@@ -733,24 +735,27 @@ class LiveProcessTests(unittest.TestCase):
             script = os.path.join(temp, "child.py")
             with open(script, "w", encoding="ascii") as handle:
                 handle.write(child)
+            measured = os.path.join(temp, "child_seconds.txt")
             wrapper = os.path.join(temp, "wrapper.cmd")
             with open(wrapper, "w", encoding="ascii", newline="") as handle:
-                handle.write('@"%s" "%s"\r\n' % (sys.executable, script))
+                handle.write('@"%s" "%s" "%s"\r\n' % (sys.executable, script, measured))
             # Control: the same wrapper sampled the old way (root process only) shows
             # what an idle cmd.exe costs; tree mode must see the grandchild's work on
             # top of it. A tree-mode result carries no direct cpu_seconds of its own.
             control = pt.run_monitored(["cmd", "/c", wrapper], poll_seconds=0.25)
             result = pt.run_monitored(["cmd", "/c", wrapper],
                                       tree=True, poll_seconds=0.25)
+            with open(measured, encoding="ascii") as handle:
+                control_child, tree_child = (float(line) for line in handle)
         self.assertEqual(control["return_code"], 0)
         self.assertEqual(result["return_code"], 0)
         self.assertGreaterEqual(result.get("peak_tree_process_count", 0), 2)
-        # The wrapper itself is idle; the tree is not. Compare the two directly, since
-        # that gap IS the capability under test.
-        self.assertGreater(result.get("tree_cpu_seconds", 0.0), 0.5)
+        # The wrapper itself is idle; the tree is not. Each side is judged by the CPU time
+        # its own grandchild measured (in the monitor's milliseconds), so a slow runner
+        # (cmd.exe alone has cost 0.55 s there) moves no fixed limit.
+        self.assertGreaterEqual(result.get("tree_cpu_seconds", 0.0), tree_child)
         self.assertIn("cpu_seconds", control)
-        self.assertLess(control["cpu_seconds"], 0.5)
-        self.assertGreater(result["tree_cpu_seconds"], control["cpu_seconds"])
+        self.assertLess(control["cpu_seconds"], control_child)
 
     def test_system_memory_sample_is_plausible(self):
         sample = pt.sample_system()

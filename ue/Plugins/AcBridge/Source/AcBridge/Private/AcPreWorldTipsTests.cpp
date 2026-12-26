@@ -38,6 +38,10 @@ bool FAcPreWorldTipsTest::RunTest(const FString&)
 	TestEqual(TEXT("with everything on, every tip applies"), AcPreWorldTips::Applicable(Context).Num(),
 		static_cast<int32>(ETip::Count));
 
+	const TArray<FText> FirstSteps = AcPreWorldTips::DescribeFirstSteps(Context);
+	TestEqual(TEXT("a newcomer's first steps: moving, talking, the town, healing"), FirstSteps.Num(), 4);
+	TestTrue(TEXT("with one key for each direction"), FirstSteps[0].ToString().StartsWith(TEXT("Move with W, A, X, D. ")));
+
 	// A player who unbinds the toggle is never told to press a key that does nothing.
 	FAcInputBindingSet Unbound = Classic;
 	for (const EAcInputBindingSlot Slot : {EAcInputBindingSlot::Primary, EAcInputBindingSlot::Secondary})
@@ -54,6 +58,7 @@ bool FAcPreWorldTipsTest::RunTest(const FString&)
 	Context.bFeedbackAvailable = false;
 	TestTrue(TEXT("with no bindings and no feedback only the keyless tip is offered"),
 		AcPreWorldTips::Applicable(Context) == TArray<ETip>{ETip::SplitSpellBar});
+	TestEqual(TEXT("and the first steps that name no key"), AcPreWorldTips::DescribeFirstSteps(Context).Num(), 2);
 	return true;
 }
 

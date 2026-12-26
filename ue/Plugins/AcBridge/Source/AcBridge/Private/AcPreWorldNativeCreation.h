@@ -14,12 +14,18 @@ class FAcPreWorldNativeCreation final
 {
 public:
 	bool Open(const FString& Directory, bool bAllowExpansion, const AcCore::FClientRuleProfile& ClientRules);
-	/** Apply the template's build only for a profession choice or a new heritage. */
-	bool Apply(const AcPreWorldCreationProposal& Proposal, bool bChooseProfession);
-	/** Random over one page's choices (the creator's per-page Random); false when nothing valid came up. */
-	bool Randomize(EAcPreWorldCreationRandomScope Scope);
 	/**
-	 * A whole random character for the creator to open on, of Heritage where the server's random draw could give it. It
+	 * Apply the template's build only for a profession choice or a new heritage. bMatched: a new heritage, whose dyes and
+	 * hair are others, wears colours that go together too, until the player has chosen something of the look.
+	 */
+	bool Apply(const AcPreWorldCreationProposal& Proposal, bool bChooseProfession, bool bMatched = false);
+	/**
+	 * Random over one page's choices (the creator's per-page Random); false when nothing valid came up. bMatched: a whole
+	 * look comes in colours that go together (AcPreWorldMatchedLook), where retail draws each from all it has.
+	 */
+	bool Randomize(EAcPreWorldCreationRandomScope Scope, bool bMatched = false);
+	/**
+	 * A whole random character for the creator to open on, in matched colours, of Heritage where the server's random draw could give it. It
 	 * wears no headgear: most of it hides the face.
 	 */
 	bool RandomizeFirst(uint32 Heritage);
@@ -35,7 +41,7 @@ public:
 
 private:
 	/** Heritage: the one to roll a character of; 0 for any. */
-	bool Roll(EAcPreWorldCreationRandomScope Scope, uint32 Heritage);
+	bool Roll(EAcPreWorldCreationRandomScope Scope, uint32 Heritage, bool bMatched);
 	friend class FAcPreWorldNativeHeritageTemplateTest;
 	friend class FAcPreWorldNativeRandomScopeTest;
 	friend class FAcPreWorldNativeCustomDatTest;
@@ -53,6 +59,8 @@ private:
 	AcCore::FDatContainer Portal;
 	AcCore::FCharacterGenerationTables Tables;
 	AcCore::FCharacterCreation Choice;
+	/** The player has chosen something of the look since it was last rolled. */
+	bool bLookChosen = false;
 	FAcPreWorldCreationCatalogState Catalog;
 	TMap<uint32, FAcCharacterCatalogEntry> SkillDefinitions;
 	uint64 Generation = 0;

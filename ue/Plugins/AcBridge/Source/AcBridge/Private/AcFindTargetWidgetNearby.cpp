@@ -2,6 +2,7 @@
 
 #include "AcFindTargetDomain.h"
 #include "AcFindTargetWidgetParts.h"
+#include "AcShellGamepad.h"
 #include "AcUiTheme.h"
 #include "Kit/AcUiButton.h"
 #include "Kit/AcUiCheckBox.h"
@@ -294,7 +295,9 @@ void UAcFindTargetWidget::RefreshNearby()
 		Row->SetPayload(Payload);
 		const bool bGroup = Shown.Type == AcFindTarget::ENearbyRowType::Group;
 		Row->SetRowTooltip(bGroup
-			? LOCTEXT("NearbyGroupTooltip", "Select the nearest and make where it is now your destination. Double-click to show or hide the group.")
+			? AcShellGamepad::ForDevice(
+				LOCTEXT("NearbyGroupTooltip", "Select the nearest and make where it is now your destination. Double-click to show or hide the group."),
+				LOCTEXT("NearbyGroupTooltipPad", "Select the nearest, make where it is now your destination, and show or hide the group."))
 			: LOCTEXT("NearbyRowTooltip", "Select it and make where it is now your destination."));
 		UAcUiButton* Toggle = NearbyTogglePool[Index];
 		Toggle->SetPayload(Payload);

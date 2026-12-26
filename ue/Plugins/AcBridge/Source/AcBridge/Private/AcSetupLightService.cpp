@@ -828,6 +828,20 @@ bool UAcSetupLightService::FSpawnedLight::StandsOutdoors(const ULightComponent& 
 	return bPlacement ? bOutdoorPlacement : bOutdoor;
 }
 
+bool UAcSetupLightService::FSpawnedLight::FollowGlow(float ExposureComp, float Gain, bool bOnTurn)
+{
+	constexpr float MaxTrail = 0.01f;
+	if ((AppliedGlowExposureComp == ExposureComp && AppliedGlowGain == Gain) ||
+		(!bOnTurn && FMath::Abs(AppliedGlowExposureComp - ExposureComp) <= MaxTrail * AppliedGlowExposureComp &&
+			FMath::Abs(AppliedGlowGain - Gain) <= MaxTrail * AppliedGlowGain))
+	{
+		return false;
+	}
+	AppliedGlowExposureComp = ExposureComp;
+	AppliedGlowGain = Gain;
+	return true;
+}
+
 void UAcSetupLightService::UpdateSpawnedLights()
 {
 	// Re-apply the intensity/radius scale to already-spawned lights when the CVars change (they read the
@@ -877,8 +891,7 @@ void UAcSetupLightService::UpdateSpawnedLights()
 	// prune lights whose actor has despawned (cells/weenies churn constantly). Pruning must NOT sit behind
 	// the CVar gate, or SpawnedLights grows unbounded with stale null weak-ptrs in steady state.
 	// A flicker-amplitude change joins the reapply set so flipping ac.LightFlicker to 0
-	// writes every warm light back to its steady base intensity exactly once. An exposure
-	// change also joins it: interior light intensity is exposure-compensated. Entering or
+	// writes every warm light back to its steady base intensity exactly once. Entering or
 	// leaving a dungeon joins it too: interior lights switch between the ac.DungeonLight*
 	// overrides and the globals.
 	const float GlowCompForLights = UAcLightingController::GetGlowExposureCompensation();
@@ -886,7 +899,6 @@ void UAcSetupLightService::UpdateSpawnedLights()
 		IScaleOutdoor != LastLightIntensityScaleOutdoor || RScale != LastLightRadiusScale ||
 		RCapM != LastLightRadiusMaxM || FalloffExp != LastLightFalloffExp ||
 		SourceRadius != LastLightSourceRadius || Flicker != LastLightFlicker ||
-		GlowCompForLights != LastLightGlowExposureComp ||
 		DungeonIScale != LastDungeonLightIntensityScale ||
 		DungeonRScale != LastDungeonLightRadiusScale ||
 		DungeonRCapM != LastDungeonLightRadiusMaxM ||
@@ -897,14 +909,12 @@ void UAcSetupLightService::UpdateSpawnedLights()
 	// The fixture cvars are live-tunable, so a console change must re-apply/restore
 	// treatment on already-spawned fixtures, not just future streams (review rv-58080-1
 	// f2). Seeded at -1 so the first tick "changes"; that first apply is idempotent (spawn
-	// already ran with the same values) or a zero-knob no-op. An exposure or glow gain change
-	// also re-applies: the emissive target is exposure-compensated and gained at night.
+	// already ran with the same values) or a zero-knob no-op.
 	const float FixtureGlowGain = UAcLightingController::GetGlowGain();
 	const uint8 EffectsRendition = Assets ? Assets->GetRequestedEffectsRendition() : 0;
 	const bool bFixtureChanged = (FixtureEmissive != LastLightFixtureEmissive ||
 		FixtureShadowM != LastLightFixtureShadowMaxBoundsM ||
-		FixtureConfiguredM != LastLightFixtureConfiguredMaxBoundsM ||
-		GlowCompForLights != LastLightGlowExposureComp || FixtureGlowGain != LastFixtureGlowGain);
+		FixtureConfiguredM != LastLightFixtureConfiguredMaxBoundsM);
 	LastLightIntensityScale = IScale;
 	LastLightIntensityScaleOutdoor = IScaleOutdoor;
 	LastLightRadiusScale = RScale;
@@ -915,8 +925,6 @@ void UAcSetupLightService::UpdateSpawnedLights()
 	LastLightFixtureShadowMaxBoundsM = FixtureShadowM;
 	LastLightFixtureConfiguredMaxBoundsM = FixtureConfiguredM;
 	LastLightFlicker = Flicker;
-	LastLightGlowExposureComp = GlowCompForLights;
-	LastFixtureGlowGain = FixtureGlowGain;
 	LastDungeonLightIntensityScale = DungeonIScale;
 	LastDungeonLightRadiusScale = DungeonRScale;
 	LastDungeonLightRadiusMaxM = DungeonRCapM;
@@ -978,7 +986,10 @@ void UAcSetupLightService::UpdateSpawnedLights()
 		const bool bScheduleChanged = ScheduleLit != Entry.ScheduleLit;
 		const bool bScheduleToggled = (ScheduleLit > 0.0f) != (Entry.ScheduleLit > 0.0f);
 		Entry.ScheduleLit = ScheduleLit;
-		if ((bFixtureChanged || bScheduleChanged) && Entry.bFixtureHousing)
+		const bool bGlowMoved = Entry.FollowGlow(GlowCompForLights, FixtureGlowGain,
+			bDeriveAll || (Entry.FlickerSlot + DeriveSlot) % DeriveStride == 0);
+		const bool bReapplyLight = bReapply || bGlowMoved;
+		if ((bFixtureChanged || bGlowMoved || bScheduleChanged) && Entry.bFixtureHousing)
 		{
 			if (AActor* Owner = Light->GetOwner())
 			{
@@ -1008,7 +1019,7 @@ void UAcSetupLightService::UpdateSpawnedLights()
 		// reattaching its lights, so the placement tag, not the spawn-time flag, says which scale it takes.
 		AcApplyRoomShadowResolutionScale(*Light, Entry.bLocal && !Entry.StandsOutdoors(*Light) ? RoomShadowScale : 1.0f);
 		// Between derivations only the flicker moves: everything below repeats the last derivation.
-		if (!bDeriveAll && Entry.bDerived && !Entry.bLiveLook && !bScheduleChanged &&
+		if (!bDeriveAll && Entry.bDerived && !Entry.bLiveLook && !bScheduleChanged && !bGlowMoved &&
 			Light->IsVisible() == Entry.bLastVisible && (Entry.FlickerSlot + DeriveSlot) % DeriveStride != 0)
 		{
 			WriteFlicker(*Light, Entry, Entry.bLastVisible, Entry.Intensity, false);
@@ -1145,7 +1156,7 @@ void UAcSetupLightService::UpdateSpawnedLights()
 		const float Intensity = PolicyIntensity * ScheduleLit * PortalPulse * SignLamp * AcidPulse * OrganGain *
 			Torch.IntensityScale * DungeonScale;
 		// The pulse moves every tick while a portal presents, so it rewrites intensity alone.
-		const bool bRewrite = bReapply || bLampChanged || bScheduleChanged || bFireChanged || bLeftRetailShape ||
+		const bool bRewrite = bReapplyLight || bLampChanged || bScheduleChanged || bFireChanged || bLeftRetailShape ||
 			bDrawnChanged || bOpenFireChanged || bAcidChanged || bOrganChanged || bTorchChanged || bTreatmentChanged;
 		if (bRewrite || bPulseChanged || bSignLampChanged || bAcidPulseChanged)
 		{
@@ -1223,7 +1234,7 @@ void UAcSetupLightService::UpdateSpawnedLights()
 		Entry.Intensity = Intensity;
 		Entry.bDerived = true;
 		WriteFlicker(*Light, Entry, bVisible, Intensity,
-			bReapply || bBecameVisible || bScheduleChanged || bFireChanged || bPulseChanged || bTorchChanged);
+			bReapplyLight || bBecameVisible || bScheduleChanged || bFireChanged || bPulseChanged || bTorchChanged);
 	}
 }
 

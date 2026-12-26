@@ -50,6 +50,8 @@ public:
 	void RefreshSoon(const FAcLobbyServerAddress& Address);
 	bool Tick(double Now);
 	EAcLobbyServerStatus GetStatus(const FAcLobbyServerAddress& Address) const;
+	/** The server's last answer was the refusal only old GDL servers send: they take a login only in GDLE's form. */
+	bool IsOldGdl(const FAcLobbyServerAddress& Address) const;
 
 private:
 	struct FRequest;
@@ -60,6 +62,7 @@ private:
 		double Jitter = 0.0;
 		EAcLobbyServerStatus Status = EAcLobbyServerStatus::Checking;
 		int32 Misses = 0;
+		bool bOldGdl = false;
 
 		bool IsDue(double Now, bool bIsSelected) const;
 	};

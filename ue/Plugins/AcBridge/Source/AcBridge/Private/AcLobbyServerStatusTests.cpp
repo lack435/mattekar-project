@@ -6,6 +6,7 @@
 
 #include "AcCore/AcServerStatusProbe.h"
 #include "IPAddress.h"
+#include "Containers/ArrayView.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Timespan.h"
 #include "SocketSubsystem.h"
@@ -17,6 +18,11 @@
 static constexpr uint8 GdleStatusReply[] = {
 	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x4c, 0x0d, 0xea, 0xbf, 0x0b, 0x00, 0x00, 0x00,
 	0x08, 0x00, 0x01, 0x00, 0x54, 0x9c, 0xdf, 0x04, 0x08, 0x00, 0x00, 0x00,
+};
+// The refusal as an old GDL server's source builds it: bad login (0).
+static constexpr uint8 OldGdlStatusReply[] = {
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0xec, 0x70, 0x76, 0xbb, 0x0b, 0x00, 0x00, 0x00,
+	0x04, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00,
 };
 static constexpr uint8 AceStatusReply[] = {
 	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x6a, 0x50, 0xd2, 0x7f, 0x0b, 0x00, 0xd0, 0xa8,
@@ -32,6 +38,8 @@ bool FAcLobbyServerStatusReplyTest::RunTest(const FString&)
 {
 	TestTrue(TEXT("An ACE challenge shows the server is up"), AcCore::IsServerStatusReply(AceStatusReply, sizeof(AceStatusReply)));
 	TestTrue(TEXT("A GDLE refusal also shows the server is up"), AcCore::IsServerStatusReply(GdleStatusReply, sizeof(GdleStatusReply)));
+	TestTrue(TEXT("An old GDL refusal shows the server is up too"),
+		AcCore::IsServerStatusReply(OldGdlStatusReply, sizeof(OldGdlStatusReply)));
 	TestFalse(TEXT("A truncated datagram does not count"), AcCore::IsServerStatusReply(AceStatusReply, sizeof(AceStatusReply) - 1));
 	const std::vector<uint8_t> Probe = AcCore::MakeServerStatusProbe();
 	TestFalse(TEXT("An echoed request does not count"), AcCore::IsServerStatusReply(Probe.data(), Probe.size()));
@@ -81,11 +89,10 @@ bool FAcLobbyServerStatusStateTest::RunTest(const FString&)
 		return Server->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromMilliseconds(250)) &&
 			Server->RecvFrom(Request, sizeof(Request), Received, *Source) && Received > 0;
 	};
-	const auto SendReply = [&Server, &Source]()
+	const auto SendReply = [&Server, &Source](TConstArrayView<uint8> Reply = GdleStatusReply)
 	{
-		constexpr int32 ReplySize = UE_ARRAY_COUNT(GdleStatusReply);
 		int32 Sent = 0;
-		return Server->SendTo(GdleStatusReply, ReplySize, Sent, *Source) && Sent == ReplySize;
+		return Server->SendTo(Reply.GetData(), Reply.Num(), Sent, *Source) && Sent == Reply.Num();
 	};
 
 	FAcLobbyServerStatus Monitor;
@@ -117,6 +124,14 @@ bool FAcLobbyServerStatusStateTest::RunTest(const FString&)
 	TestTrue(TEXT("Send the recovery reply"), SendReply());
 	Monitor.Tick(74.6);
 	TestEqual(TEXT("Up again"), Monitor.GetStatus(Target), EAcLobbyServerStatus::Up);
+	TestFalse(TEXT("A later GDLE's refusal does not name an old GDL server"), Monitor.IsOldGdl(Target));
+	Monitor.RefreshSoon(Target);
+	Monitor.Tick(76.0);
+	TestTrue(TEXT("The next check reaches the server"), ReceiveProbe());
+	TestTrue(TEXT("Send the old refusal"), SendReply(OldGdlStatusReply));
+	Monitor.Tick(76.2);
+	TestTrue(TEXT("The old refusal names an old GDL server"),
+		Monitor.GetStatus(Target) == EAcLobbyServerStatus::Up && Monitor.IsOldGdl(Target));
 	Monitor.SetTargets({}, {});
 	Monitor.Tick(110.0);
 	TestFalse(TEXT("Removed targets stop receiving traffic"), Server->HasPendingData(PendingBytes));

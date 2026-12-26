@@ -98,12 +98,13 @@ void FAcRetailVendorPage::Sync(IAcOriginalViewRetailWindow& Window, const UAcUiI
 		// OpenVendor: a new vendor opens on Items with the menu's first type; the same vendor's refresh (after a trade)
 		// keeps the tab and the type.
 		ShownVendor = Vendor.VendorIid;
-		Tab = ETab::Items;
+		Tab = bOpenOnSelling ? ETab::Selling : ETab::Items;
 		TypeIndex = 0;
 		bMenuOpen = false;
 		bSelectFirst = true;
 		bCloseAsked = false;
 	}
+	bOpenOnSelling = false;
 	Selected = SelectedIid;
 	SlotItems.Reset();
 	PurchaseQuantities.Reset();
@@ -391,6 +392,12 @@ void FAcRetailVendorPage::ShowSellingForDrag()
 {
 	Tab = ETab::Selling;
 	bMenuOpen = false;
+}
+
+void FAcRetailVendorPage::OpenOnSelling()
+{
+	ShowSellingForDrag();
+	bOpenOnSelling = true;
 }
 
 void FAcRetailVendorPage::AnswerClose(bool bLeave, UAcInventoryDomain& Inventory)

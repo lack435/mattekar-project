@@ -8,6 +8,7 @@
 #include "AcDatMesh.h"
 #include "AcEffectsDomain.h"
 #include "AcFrameContext.h"
+#include "AcNativeOriginalViewFrame.h"
 #include "AcOriginalViewIndoorLighting.h"
 #include "AcOriginalViewPlacedClipmaps.h"
 #include "AcOriginalViewScene.h"
@@ -109,6 +110,21 @@ FVector3f OriginalViewPackedColor(uint32 Argb)
 {
 	const FColor Color(Argb);
 	return FVector3f(Color.R / 255.0f, Color.G / 255.0f, Color.B / 255.0f);
+}
+
+FVector3f OriginalViewTerrainAmbient(uint32 SourceColor, float AmbientLevel, const FVector3f& LightDirection)
+{
+	return OriginalViewPackedColor(SourceColor) * FMath::Max(0.0f, AmbientLevel - 0.2f * LightDirection.Size());
+}
+
+void ApplyNativeEnvironment(const FAcNativeEnvironment& Environment, AcOriginalView::FFrame& OutFrame)
+{
+	OutFrame.ObjectAmbient = OriginalViewPackedColor(Environment.AmbientColor);
+	OutFrame.TerrainAmbient = OriginalViewTerrainAmbient(Environment.AmbientSourceColor, Environment.AmbientLevel,
+		OutFrame.LightDirection);
+	OutFrame.FogColor = OriginalViewPackedColor(Environment.FogColor);
+	OutFrame.FogRangeCentimeters = FVector2f(Environment.FogNearMeters, Environment.FogFarMeters) * AcUtil::AcToUe;
+	OutFrame.bFogsSky = Environment.bFogsSky;
 }
 
 static constexpr uint32 OriginalViewAdditiveSurface = 0x10000u;
@@ -341,6 +357,11 @@ void AppendOriginalViewGeometry(const UStaticMesh& Mesh, const FTransform& Trans
 				// UseTime applies SetTranslucency to the object, replacing the surface
 				// value. Keep its authored blend mode (rain is additive over black).
 				Draw.Opacity = Sky->ScheduledOpacity.Get(Draw.Opacity);
+			}
+			if (Draw.Blend == EBlend::Additive || Draw.Blend == EBlend::AdditiveAlpha ||
+				Draw.Blend == EBlend::AdditiveInverseAlpha)
+			{
+				Draw.Fog = EFogSource::Disabled;
 			}
 			Draw.DeferredQueue = 0;
 		}

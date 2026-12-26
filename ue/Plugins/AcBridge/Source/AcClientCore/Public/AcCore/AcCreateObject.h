@@ -95,6 +95,8 @@ namespace AcCore
 		uint32_t AutonomousMovement = 0;
 		uint32_t AnimationFrameId = 0;
 		FObjectPosition Position;
+		/** What the message carried where Position.Rotation replaces it. */
+		std::optional<FQuaternion> BadRotation;
 		uint32_t MotionTableId = 0;
 		uint32_t SoundTableId = 0;
 		uint32_t PhysicsScriptTableId = 0;

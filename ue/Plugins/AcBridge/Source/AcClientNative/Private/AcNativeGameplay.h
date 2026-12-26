@@ -173,6 +173,13 @@ struct FAcNativeSelectionKeyCommand
 	uint32 RetailAction = 0;
 };
 
+/** #9506: a gamepad's use or target button; with AimSourceId, a target for that item. */
+struct FAcNativeFocusCommand
+{
+	EAcNativeFocusAction Action = EAcNativeFocusAction::Use;
+	uint32 AimSourceId = 0;
+};
+
 struct FAcNativeAnimationEmoteCommand
 {
 	uint32 Command = 0;
@@ -190,7 +197,7 @@ using FAcNativeGameplayCommand = std::variant<FAcNativeChatCommand, FAcNativeInv
 	FAcNativePlayerStateCommand, FAcNativeServerDialogAnswer, EAcNativeClientQuestionAction, FAcNativeHousingPayment,
 	FAcNativeHousingManagement, FAcNativeBookCommand, FAcNativeAppraiseCommand, EAcNativeMovementAction,
 	FAcNativeSelectionKeyCommand, FAcNativeAnimationEmoteCommand, FAcNativeAbandonContractCommand,
-	FAcNativeInscriptionCommand, EAcNativeFocusAction>;
+	FAcNativeInscriptionCommand, FAcNativeFocusCommand>;
 
 /** /die and /house abandon open retail's confirmation questions (#8173); unset for any other line. */
 TOptional<EAcNativeClientQuestionAction> AcParseNativeClientQuestion(const FString& Command);

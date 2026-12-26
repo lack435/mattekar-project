@@ -592,6 +592,11 @@ float UAcSurfaceResponseDomain::SampleHistorySnowGate(uint32 LandblockWord,
 	const FVector& AcLocalOrigin)
 {
 	if (!Streamer) { return 0.0f; }
+	if (const uint64 TerrainRevision = Streamer->GetTerrainSourceRevision(); TerrainRevision != StaticSnowGateTerrainRevision)
+	{
+		StaticSnowGateCache.Reset();
+		StaticSnowGateTerrainRevision = TerrainRevision;
+	}
 	TArray<uint8>* Cached = StaticSnowGateCache.Find(LandblockWord);
 	if (!Cached)
 	{

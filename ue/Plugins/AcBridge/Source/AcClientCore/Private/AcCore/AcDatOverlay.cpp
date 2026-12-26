@@ -811,7 +811,8 @@ namespace AcCore
 	}
 
 	std::filesystem::path MergeActiveDatOverlay(const std::filesystem::path& DatPath,
-		std::map<uint32_t, FDatEntry>& InOutEntries, std::unordered_map<uint32_t, uint64_t>& OutOffsets)
+		std::map<uint32_t, FDatEntry>& OutEntries, std::unordered_set<uint32_t>& OutRemovedIds,
+		std::unordered_map<uint32_t, uint64_t>& OutOffsets)
 	{
 		const std::string Name = ToLower(DatPath.filename().string());
 		size_t Index = 0;
@@ -834,11 +835,10 @@ namespace AcCore
 		{
 			if (Record.bPurged)
 			{
-				InOutEntries.erase(Id);
-				OutOffsets.erase(Id);
+				OutRemovedIds.insert(Id);
 				continue;
 			}
-			FDatEntry& Entry = InOutEntries[Id];
+			FDatEntry& Entry = OutEntries[Id];
 			Entry = {};
 			Entry.Size = Record.Size;
 			Entry.bIsCompressed = Record.bCompressed;

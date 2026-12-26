@@ -2,6 +2,7 @@
 
 #include "AcBridgeInput.h"
 #include "AcBridgeSubsystem.h"
+#include "AcChatDomain.h"
 #include "AcFrameContext.h"
 #include "AcGamepad.h"
 #include "AcHudPanel.h"
@@ -61,6 +62,10 @@ void UAcGamepadWheelDomain::TickDomain(const FAcFrameContextV2& Ctx, float)
 	if (const int32 Chosen = Wheel.TakeChosen(); Chosen != INDEX_NONE)
 	{
 		Choose(*Input, Chosen);
+	}
+	if (UAcChatDomain* const Chat = Wheel.TakeChat() ? Subsystem->GetDomain<UAcChatDomain>() : nullptr)
+	{
+		Chat->OpenEntryForGamepad();
 	}
 	const bool bOpen = Wheel.IsOpen();
 	if (bOpen && !bWasOpen)
@@ -237,6 +242,7 @@ void UAcGamepadWheelDomain::Close()
 		Wheel.Close();
 		Wheel.TakeTap();
 		Wheel.TakeChosen();
+		Wheel.TakeChat();
 		SendTap(*Input);
 	}
 	bWasOpen = false;

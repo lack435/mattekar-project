@@ -28,6 +28,7 @@
 #include "AcMapWindow.h"
 #include "AcPreWorldDomain.h"
 #include "AcPreWorldModel.h"
+#include "AcNativeSocialState.h"
 #include "AcSocialRequestWidget.h"
 #include "AcNotificationsDomain.h"
 #include "AcSocialDomain.h"
@@ -333,6 +334,13 @@ struct FAcUiModelTestAccess
 		Result.ErrorCode = ErrorCode;
 		Result.ServerError = ServerError;
 		Domain.ProcessOperationResult(Result);
+	}
+
+	/** #9647: a native session's published status, as a native tick at Now takes it and then checks deadlines. */
+	static void TickNativeSocialStatus(UAcSocialDomain& Domain, const FAcNativeSocialSnapshot& Snapshot, double Now)
+	{
+		Domain.ApplyNativeOperationStatus(Snapshot, Now);
+		Domain.ExpireOperationState(Now);
 	}
 
 	/** #2455: the recruit or swear target's name as the world selection gave it when the request went. */

@@ -141,6 +141,32 @@ bool FAcTorchLightLifecycleTest::RunTest(const FString&)
 		TestTrue(TEXT("a relit fire reaches its light within the stride"), Relit >= 1 && Relit <= 4);
 		TestEqual(TEXT("and reapplies the same compensation"), Light->Intensity, WarmIntensity);
 	}
+	// Dawn and dusk move the exposure a hair every frame (#9691): an interior light follows on its own slot, not
+	// on every update, and ends exactly on it. A jump reaches it at once.
+	{
+		FAcConsoleVariableOverride Stride;
+		FAcConsoleVariableOverride Exposure;
+		ON_SCOPE_EXIT { Stride.Restore(); Exposure.Restore(); };
+		Stride.Apply(TEXT("ac.LightDeriveStride"), TEXT("4"));
+		Exposure.Apply(TEXT("ac.ExposureEV"), TEXT("-5.6"));
+		TGuardValue<bool> Production(GIsAutomationTesting, false);
+		Service->UpdateSpawnedLights();
+		const float Before = Light->Intensity;
+		Exposure.Set(TEXT("-5.601"));
+		int32 Writes = 0;
+		for (int32 Update = 0; Update < 8; ++Update)
+		{
+			const float Held = Light->Intensity;
+			Service->UpdateSpawnedLights();
+			Writes += Light->Intensity != Held ? 1 : 0;
+		}
+		TestEqual(TEXT("a drift writes the light once"), Writes, 1);
+		TestNearlyEqual(TEXT("and lands on the compensated brightness"), Light->Intensity / Before, FMath::Exp2(.001f), 1e-5f);
+		Exposure.Set(TEXT("-6.6"));
+		Service->UpdateSpawnedLights();
+		TestNearlyEqual(TEXT("a jump reaches the light on the next update"), Light->Intensity / Before, 2.f, 1e-4f);
+	}
+	Service->UpdateSpawnedLights();
 	Fire->DestroyComponent(); Service->UpdateSpawnedLights();
 	TestEqual(TEXT("teardown restores brightness"), Light->Intensity, OriginalIntensity);
 	TestTrue(TEXT("teardown restores colour"), Light->GetLightColor().Equals(OriginalColour));

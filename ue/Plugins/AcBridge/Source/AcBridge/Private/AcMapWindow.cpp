@@ -7,6 +7,7 @@
 #include "AcMapModel.h"
 #include "AcInventoryHelpers.h"
 #include "AcMapSurface.h"
+#include "AcShellGamepad.h"
 #include "AcTextStyle.h"
 #include "AcTooltipWidget.h"
 #include "Kit/AcUiButton.h"
@@ -356,6 +357,7 @@ void UAcMapWindow::NativeConstruct()
 	// A theme switch changes the coordinate precision (two decimals under ACUI) without a model change.
 	AcTextStyle::OnPresentationRefresh().RemoveAll(this);
 	AcTextStyle::OnPresentationRefresh().AddWeakLambda(this, [this]() { Refresh(); });
+	AcShellGamepad::FollowDevice(*this, [this]() { Refresh(); });
 	// The surface shows this window's map and asks it for a right click's menu.
 	MapSurface->SetMapSubsystem(Owner);
 	MapSurface->OnContextMenuRequested().BindUObject(this, &UAcMapWindow::HandleContextMenuRequested);
@@ -720,10 +722,11 @@ void UAcMapWindow::Refresh()
 	}
 	if (BoundModel->HasCursorCoordinates())
 	{
-		Coordinates = FText::Format(LOCTEXT("PositionWithCursor", "{0}    Cursor: {1}"), Coordinates,
+		Coordinates = FText::Format(AcShellGamepad::ForDevice(LOCTEXT("PositionWithCursor", "{0}    Cursor: {1}"),
+			LOCTEXT("PositionWithRing", "{0}    Pointing At: {1}")), Coordinates,
 			FText::FromString(AcMapCoordinates::Format(
 				BoundModel->GetCursorCoordinateNorthSouth(), BoundModel->GetCursorCoordinateEastWest())));
-		if (Owner != nullptr && Owner->IsTeleportAllowed())
+		if (Owner != nullptr && Owner->IsTeleportAllowed() && !AcShellGamepad::IsLeading())
 		{
 			// Dev helper (#4917): an admin character is told it can teleport there.
 			Coordinates = FText::Format(LOCTEXT("PositionWithTeleport", "{0}    (Ctrl+click to teleport)"), Coordinates);

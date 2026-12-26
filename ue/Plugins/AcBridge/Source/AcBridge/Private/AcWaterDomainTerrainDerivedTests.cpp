@@ -413,6 +413,9 @@ bool FAcWaterTerrainDerivedSeaSurfaceTest::RunTest(const FString&)
 	Domain->SetResidentLandblocksForTesting(TSet<uint32>{SeaA, SeaB});
 	TestTrue(TEXT("the same derived region commits again after WorldGone"),
 		AcWaterDomainTestsPrivate::PumpUntilDedicated(*Domain, SeaA));
+	// WorldGone leaves both blocks' textures in place; only a block that committed again gives its own back below.
+	TestTrue(TEXT("the neighbor commits again after WorldGone"),
+		AcWaterDomainTestsPrivate::PumpUntilDedicated(*Domain, SeaB));
 
 	Domain->ClearResolvedCandidateForTesting();
 	TestFalse(TEXT("inverse releases the derived owner"), Domain->HasDedicatedLandblock(SeaA));

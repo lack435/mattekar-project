@@ -4,7 +4,9 @@
 #include "AcCore/AcByteReader.h"
 #include "AcCore/AcGameEnvelopes.h"
 
+#include <cmath>
 #include <cstring>
+#include <utility>
 
 namespace AcCore
 {
@@ -16,6 +18,21 @@ namespace AcCore
 			return;
 		}
 		Reader.ReadF32(OutValue);
+	}
+
+	std::optional<FQuaternion> TakeBadRotation(FQuaternion& Rotation)
+	{
+		if (std::isfinite(Rotation.W) && std::isfinite(Rotation.X) && std::isfinite(Rotation.Y) &&
+			std::isfinite(Rotation.Z))
+		{
+			return std::nullopt;
+		}
+		return std::exchange(Rotation, FQuaternion{1.0f});
+	}
+
+	bool IsFinitePlace(const FVector3& Origin)
+	{
+		return std::isfinite(Origin.X) && std::isfinite(Origin.Y) && std::isfinite(Origin.Z);
 	}
 
 	bool ReadMessageType(const uint8_t* Message, size_t Size, uint32_t& OutType)
@@ -53,11 +70,12 @@ namespace AcCore
 		Reader.ReadU16(OutPack.PositionTimestamp);
 		Reader.ReadU16(OutPack.TeleportTimestamp);
 		Reader.ReadU16(OutPack.ForcePositionTimestamp);
-		if (Reader.HasFailed())
+		if (Reader.HasFailed() || !IsFinitePlace(OutPack.Origin))
 		{
 			OutPack = FPositionPack{};
 			return false;
 		}
+		OutPack.BadRotation = TakeBadRotation(OutPack.Rotation);
 		return true;
 	}
 

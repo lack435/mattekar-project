@@ -6,6 +6,7 @@
 #include "AcInventoryHelpers.h"
 #include "AcInventoryWidget.h"
 #include "AcPaperDollPortraitDomain.h"
+#include "AcShellGamepad.h"
 #include "AcTargetedUseDomain.h"
 #include "AcTooltipWidget.h"
 #include "AcUiInventoryModel.h"
@@ -160,7 +161,8 @@ FAcUiRichTooltipContent UAcPaperDollFigureWidget::BuildTooltip() const
 	}
 	// Retail's tooltip on its figure (gmPaperDollUI's PaperDollDragMask).
 	FAcUiRichTooltipContent Content;
-	Content.AddNote(LOCTEXT("DollFigureTip", "Drag clothing and armor here to wear them."), EAcUiTone::Normal);
+	Content.AddNote(AcShellGamepad::ForDevice(LOCTEXT("DollFigureTip", "Drag clothing and armor here to wear them."),
+		LOCTEXT("DollFigureTipPad", "Move clothing and armor here to wear them.")), EAcUiTone::Normal);
 	return Content;
 }
 

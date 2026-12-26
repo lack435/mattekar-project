@@ -13,6 +13,21 @@
 #include "Templates/Atomic.h"
 #include "Util/AcPresentationAssetLoad.h"
 
+/** The rooms' constant glow following the exposure, a few buildings a tick (ReapplyEnvCellInteriorAmbient). */
+struct FAcRoomAmbientPass
+{
+	/** The buildings this pass has yet to write, each as its built cells; the next one is last. */
+	TArray<TArray<uint32>> Buildings;
+	/** Cells that spawned a room mesh this tick, at the value then (MatchJoinedRoomGlow). */
+	TSet<uint32> Joined;
+	/** The value when this pass began. */
+	float Start = -1.0f;
+	/** No room holds a value older than this. 0 is a valid value (off), so seed below it. */
+	float Oldest = -1.0f;
+	/** Whether the value stood still through the pass, so that every room holds Start. */
+	bool bSteady = false;
+};
+
 /**
  * UAcWorldStreamer's private state that needs no GC rooting (its UPROPERTYs stay on the class). It
  * lives here, out of the public header, so a change to it rebuilds only the streamer's own units.
@@ -176,7 +191,7 @@ struct FAcWorldStreamerState
 	/** The scene objects standing inside a building cell (landblock_object_cells.bin): lit as interior. */
 	FAcLandblockObjectCells SceneObjectCells;
 	/** Every EnvCell's openings (landblock_envcell_portals.bin), copied into each parsed cell. */
-	FAcEnvCellPortals EnvCellPortals;
+	TSharedRef<const FAcEnvCellPortals, ESPMode::ThreadSafe> EnvCellPortals = MakeShared<FAcEnvCellPortals, ESPMode::ThreadSafe>();
 	FAcPlacementBin SceneryBin;        // landblock_scenery.bin
 	FAcPlacementBin EnvCellsBin;       // landblock_envcells.bin
 	/** active spawned interior cells, by full cell id -> the cell's geometry actor + its static actors. */
@@ -188,7 +203,7 @@ struct FAcWorldStreamerState
 	TSet<uint32> HeldEnvCellBlocks;
 	uint64 EnvCellBuildCount = 0;
 	uint32 EnvCellSession = 0;
-	float LastEnvCellInteriorAmbient = -1.0f; // 0 is a valid value (off), so seed below it
+	FAcRoomAmbientPass RoomAmbient;
 	/** Actors carrying an occupant glow or dungeon ambient: leaving restores them; others skip the walk. */
 	TSet<TWeakObjectPtr<AActor>> MirroredOccupantLightingActors;
 	/** Carried item -> holder, as of the last complete attachment list plus later partial ones. */

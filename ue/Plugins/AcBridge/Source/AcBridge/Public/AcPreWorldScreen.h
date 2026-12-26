@@ -480,6 +480,8 @@ private:
 	void DressDeleteConfirmation();
 	/** The tip as words on the scene, without its panel. */
 	void UndressTipCard();
+	/** What the tip says after its first line, on the character screens. */
+	void PresentTipSteps(TConstArrayView<FText> Steps);
 	/** A drag on the open scene turns the figure. */
 	bool BeginFigureDrag(const FGeometry& Geometry, const FPointerEvent& MouseEvent);
 	void DragFigure(const FGeometry& Geometry, const FPointerEvent& MouseEvent);
@@ -626,6 +628,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> BrandStatusText = nullptr;
 	UPROPERTY(Transient) TObjectPtr<USizeBox> TipCard = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> TipText = nullptr;
+	UPROPERTY(Transient) TArray<TObjectPtr<UTextBlock>> TipSteps;
 	/** #8196: the Seasons notice, the snowfall over the backdrop and the emblem's Winter hat. */
 	UPROPERTY(Transient) TObjectPtr<UWidget> SeasonsNotice = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiButton> SeasonsNoticeOptionsButton = nullptr;
@@ -738,6 +741,8 @@ private:
 	bool bThemePickerOffered = false;
 	/** The tip this screen shows (an AcPreWorldTips::ETip), chosen once; INDEX_NONE before the first choice. */
 	int32 TipChoice = INDEX_NONE;
+	/** The card tells a player with no character yet how to begin. */
+	bool bTipForNewcomer = false;
 	/** The bindings revision the tip was last worded for, so a rebind rewords it. */
 	uint64 TipBindingsRevision = MAX_uint64;
 	bool bTipFeedbackAvailable = false;

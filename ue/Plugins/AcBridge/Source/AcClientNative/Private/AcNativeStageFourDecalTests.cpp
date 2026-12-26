@@ -79,10 +79,20 @@ bool FAcNativeDecalBurstTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	constexpr int32 Requests = 40;
-	const double Seconds = Access::TimeDecalBurst(*Worker, Requests);
-	AddInfo(FString::Printf(TEXT("%d requests took %.0f ms"), Requests, Seconds * 1000.0));
-	TestTrue(TEXT("every request is answered"), Seconds >= 0.0);
-	TestTrue(TEXT("a burst takes far less than a full wait for each request"), Seconds < Requests * 0.0125);
+	// A busy machine can slow one burst; the waits this guards against slow every one.
+	constexpr double Limit = Requests * 0.0125;
+	double Fastest = TNumericLimits<double>::Max();
+	for (int32 Attempt = 0; Attempt < 3 && Fastest >= Limit; ++Attempt)
+	{
+		const double Seconds = Access::TimeDecalBurst(*Worker, Requests);
+		if (!TestTrue(TEXT("every request is answered"), Seconds >= 0.0))
+		{
+			return false;
+		}
+		Fastest = FMath::Min(Fastest, Seconds);
+	}
+	AddInfo(FString::Printf(TEXT("%d requests took %.0f ms"), Requests, Fastest * 1000.0));
+	TestTrue(TEXT("a burst takes far less than a full wait for each request"), Fastest < Limit);
 	return true;
 }
 

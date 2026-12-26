@@ -10,6 +10,7 @@
 #include "AcItemTooltipText.h"
 #include "AcMagicModel.h"
 #include "AcPaperDollPortrait.h"
+#include "AcShellGamepad.h"
 #include "AcSpellIconArt.h"
 #include "AcUiInventoryModel.h"
 #include "Kit/AcUiHoverCard.h"
@@ -1114,9 +1115,11 @@ FAcUiRichTooltipContent AcHoverCardBuilder::BuildItemCard(const AcItemExamineLin
 		else if (Detail == nullptr || Detail->AppraisalState != EAcUiInventoryDetailState::Known)
 		{
 			Card->BodyNotes.Add({Status.bRequestAbandoned
-				? LOCTEXT("StatusUnanswered", "The appraisal did not come back. Point at it again to retry.")
+				? AcShellGamepad::ForDevice(LOCTEXT("StatusUnanswered", "The appraisal did not come back. Point at it again to retry."),
+					LOCTEXT("StatusUnansweredPad", "The appraisal did not come back. Move to it again to retry."))
 				: Status.bRequestWaiting ? LOCTEXT("StatusAppraising", "Appraising...")
-				: LOCTEXT("StatusNeedsAppraise", "Point at it to appraise."), EAcUiTone::Muted});
+				: AcShellGamepad::ForDevice(LOCTEXT("StatusNeedsAppraise", "Point at it to appraise."),
+					LOCTEXT("StatusNeedsAppraisePad", "Not appraised yet.")), EAcUiTone::Muted});
 		}
 	}
 	else if (Detail != nullptr && Detail->AppraisalState == EAcUiInventoryDetailState::Failed)
@@ -1132,18 +1135,13 @@ FAcUiRichTooltipContent AcHoverCardBuilder::BuildItemCard(const AcItemExamineLin
 	Card->bShowFoot = true;
 	Card->HeldItemId = Item.Iid;
 	Card->AvailableRoom = Status.AvailableRoom;
-	const bool bResidentValue = (Item.MetadataFlags & AC_INVENTORY_META_BURDEN_VALUE) != 0;
 	if (const TOptional<int32> Value = AcItemExamineLines::CurrentValue(Context))
 	{
 		Card->ValueText = FText::AsNumber(Value.GetValue());
 	}
-	if (Detail != nullptr && AcHoverCardFacts::IsStatPresent(*Detail, EAcComparableStat::Encumbrance))
+	if (const TOptional<int32> Burden = AcItemExamineLines::CurrentBurden(Context))
 	{
-		Card->BurdenText = FText::AsNumber(Detail->Encumbrance);
-	}
-	else if (bResidentValue)
-	{
-		Card->BurdenText = FText::AsNumber(Item.BaseBurden);
+		Card->BurdenText = FText::AsNumber(Burden.GetValue());
 	}
 
 	FAcUiRichTooltipContent Content;

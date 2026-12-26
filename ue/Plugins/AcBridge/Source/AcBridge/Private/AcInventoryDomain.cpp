@@ -126,6 +126,7 @@ void UAcInventoryDomain::Initialize(UAcBridgeSubsystem& Owner)
 	LootAll.Reset();
 	Vendor.Reset();
 	VendorClose = {};
+	VendorDrop = {};
 	PresentationScope.Reset();
 	LastPresentationScopeDiagnostic.Reset();
 	PresentationScopeWriterPid = 0u;
@@ -206,6 +207,7 @@ void UAcInventoryDomain::Deinitialize()
 	DeferredCloseSession = 0;
 	DeferredCloseDeadline = 0.0;
 	VendorClose = {};
+	VendorDrop = {};
 	PendingDetailIid = 0;
 	PendingDetailEpoch = 0u;
 	PendingDetailDeadline = 0.0;
@@ -284,6 +286,7 @@ void UAcInventoryDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	// Take left; before the background appraisal, which waits on it (IsInventoryWorkPending).
 	TickDeferredExternalClose();
 	TickVendorClose();
+	TickVendorDrop();
 	TickBackgroundAppraisal(Writer, Ctx);
 	// After the details came in this tick.
 	TickLootTiers();
@@ -1122,6 +1125,7 @@ void UAcInventoryDomain::OnBridgeLost()
 	DeferredCloseSession = 0;
 	DeferredCloseDeadline = 0.0;
 	VendorClose = {};
+	VendorDrop = {};
 	if (Compaction.IsOpen())
 	{
 		StopCompaction(EAcInventoryCompactionState::Failed,

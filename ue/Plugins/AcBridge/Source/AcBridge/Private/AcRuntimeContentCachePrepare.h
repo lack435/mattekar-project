@@ -11,6 +11,7 @@
 
 #include "AcHoltburgDetailMesh.h"         // FRenderData
 #include "AcRuntimeContentArchive.h"      // FAcRuntimeContentArchive, EAcRuntimeContentKind
+#include "AcRuntimeTexture.h"
 #include "AcRuntimeMaterialBinding.h"     // FAcRuntimeMaterialBindingData, FAcRuntimeTextureData
 #include "AcRuntimeSkeletalAssembly.h"    // FAcRuntimePaletteIndexMap
 #include "AcRuntimeStaticMesh.h"          // FAcRuntimeStaticMeshData
@@ -39,6 +40,8 @@ namespace AcRuntimeContentCachePrivate
 		AcHoltburgDetailMesh::FRenderData RenderData;
 		TArray<FPreparedMaterial> Materials;
 		TArray<FAcRuntimeTextureData> Textures;
+		/** Textures in the form the game thread creates them from; preparing them empties Textures of its bytes. */
+		TArray<FAcRuntimeTextureUpload> TextureUploads;
 		// A2b-2b: per-section palette index buffers (for live recolor), decoded on the worker.
 		TArray<FAcRuntimePaletteIndexMap> IndexMaps;
 		FString Error;
@@ -47,6 +50,8 @@ namespace AcRuntimeContentCachePrivate
 		uint64 ReservedBytes = 0;
 		/** What the item holds with RenderData in place of the vertices and indices ChargeBytes counts; 0 without it. */
 		uint64 BuiltBytes = 0;
+		/** What the created mesh holds: render data and collision body (FRenderData::GetBytes), and the object. */
+		uint64 MeshBytes = 0;
 		bool bCancelled = false;
 		bool bBudgetRejected = false;
 		bool bTextureOnly = false;

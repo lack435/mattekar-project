@@ -47,7 +47,8 @@ public:
 	bool TakesDroppedSelectionAt(const FVector2D& ScreenPosition) const override { return IsPointerOverShownFrame(ScreenPosition); }
 	/** While the window is shown, an Inventory double-click stages the item (or the footer says why not). */
 	bool TakeDoubleClickedItem(int64 Iid) override;
-	FText GetDoubleClickedItemLabel() const override;
+	TOptional<FText> GetDoubleClickedItemLabel() const override;
+	void DescribeForGamepad(FAcGamepadWindow& Out) override;
 	/** Show what the domain holds now (or hide, with no marker's window to show). */
 	void RefreshContext();
 
@@ -99,6 +100,8 @@ private:
 	EAcUiItemSlotDrop DropVerdictFor(const UDragDropOperation* Operation) const;
 	/** The footer's own note (a refusal, the drop's outcome); empty shows the domain's status. */
 	void SetNote(const FText& Text, EAcUiTone Tone);
+	/** The house's price or maintenance is not all paid. Only while a house is shown. */
+	bool IsAnythingOwed() const;
 	void ApplyModel();
 	void ApplyHeader();
 	void ApplyRequirements();

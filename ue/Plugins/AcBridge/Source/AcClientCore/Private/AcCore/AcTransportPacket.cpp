@@ -270,6 +270,31 @@ namespace AcCore
 		return true;
 	}
 
+	bool DecodeOldLoginRefusal(const uint8_t* Data, size_t Size, EOldLoginRefusal& OutReason)
+	{
+		static constexpr uint32_t OldLoginRefusalFlag = 1u << 23;
+		FTransportHeader Header;
+		if (!DecodeTransportHeader(Data, Size, Header) || Header.Flags != OldLoginRefusalFlag ||
+			Header.Sequence != 0 || Header.BodySize != sizeof(uint32_t))
+		{
+			return false;
+		}
+		const uint8_t* Body = Data + TransportHeaderSize;
+		if (Header.Checksum != TransportHeaderChecksum(Header) + TransportChecksum(Body, Header.BodySize))
+		{
+			return false;
+		}
+		uint32_t Reason = 0;
+		FByteReader(Body, Header.BodySize).ReadU32(Reason);
+		if (Reason != static_cast<uint32_t>(EOldLoginRefusal::BadLogin) &&
+			Reason != static_cast<uint32_t>(EOldLoginRefusal::ServerFull))
+		{
+			return false;
+		}
+		OutReason = static_cast<EOldLoginRefusal>(Reason);
+		return true;
+	}
+
 	FTransportIsaac::FTransportIsaac(uint32_t Seed)
 		: Accumulator(Seed), LastResult(Seed), Counter(Seed)
 	{

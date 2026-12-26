@@ -384,6 +384,20 @@ bool FAcChatHiddenComposeTest::RunTest(const FString& Parameters)
 	Fixture.Settle(&Chat);
 	TestTrue(TEXT("the keyboard gone back to the world hides it"), Chat.IsElementCollapsed());
 
+	// The gamepad's wheel opens it from any tab: one showing no chat gives way to one that does.
+	Fixture.Domain->SelectTab(AcChatTabs::CombatTabId);
+	Fixture.Settle(&Chat);
+	TestTrue(TEXT("Combat has no entry"), !Chat.CanOpenEntryForStartKey());
+	TestTrue(TEXT("the gamepad's chat opens one"), Fixture.Domain->OpenEntryForGamepad());
+	TestTrue(TEXT("on the Chat tab"), Chat.GetShownTabId() == AcChatTabs::MainTabId && Chat.ChatEntry->HasKeyboardFocus());
+	TestTrue(TEXT("whose window is found by its keyboard"), Fixture.Domain->FindFocusedEntryWindow() == &Chat);
+	Fixture.Domain->RecordSentChat(TEXT("hello"));
+	TestTrue(TEXT("an earlier line comes back"), Chat.RecallLine(true) && Chat.ChatEntry->GetText().ToString() == TEXT("hello"));
+	TestTrue(TEXT("and goes again"), Chat.RecallLine(false) && Chat.ChatEntry->GetText().IsEmpty());
+	Slate.SetUserFocusToGameViewport(Slate.GetUserIndexForKeyboard());
+	Fixture.Settle(&Chat);
+	TestTrue(TEXT("the keyboard gone, no window has it"), !Fixture.Domain->FindFocusedEntryWindow());
+
 	// A tell started from the retail log's name takes the same reveal.
 	TestTrue(TEXT("a retail log tell opens the entry"), Chat.BeginTellRecipient(TEXT("Ann"), true));
 	TestTrue(TEXT("shown for the tell"), !Chat.IsElementCollapsed() && Chat.ChatEntry->HasKeyboardFocus());

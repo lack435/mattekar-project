@@ -56,6 +56,7 @@ bool FAcShoreSnowSiteTest::RunTest(const FString&)
 
 	UAcSurfaceResponseDomain* Domain = NewObject<UAcSurfaceResponseDomain>();
 	Domain->Streamer = Streamer;
+	Domain->StaticSnowGateTerrainRevision = Streamer->GetTerrainSourceRevision();
 	constexpr int32 GateTexels = AcSurfaceResponsePrivate::SnowHistoryTexelsPerBlock * AcSurfaceResponsePrivate::SnowHistoryTexelsPerBlock;
 	TArray<uint8> Gate;
 	Gate.Init(0, GateTexels);

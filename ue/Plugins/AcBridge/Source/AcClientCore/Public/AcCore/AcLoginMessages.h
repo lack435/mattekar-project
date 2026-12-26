@@ -29,8 +29,18 @@ namespace AcCore
 	constexpr uint32_t FriendsUpdateEventType = 0x21u;
 	constexpr uint32_t LoginCompleteActionType = 0xA1u;
 	constexpr uint32_t CharacterErrorAccountInUse = 1u;
-	constexpr uint32_t CharacterErrorSessionEnded = 4u;
+	constexpr uint32_t CharacterErrorServerCrash = 4u;
 	constexpr uint32_t CharacterErrorCharacterInWorld = 13u;
+
+	/**
+	 * Whether retail leaves for its disconnected screen on this error, in the world too. The other errors it shows
+	 * return to the character list (re/wire/login-messages.md); 2, 7 and 22 show nothing.
+	 */
+	constexpr bool DoesCharacterErrorEndSession(uint32_t Error)
+	{
+		return Error == CharacterErrorAccountInUse || Error == 3u || Error == CharacterErrorServerCrash
+			|| (Error >= 8u && Error <= 10u) || Error == 14u || Error == 21u || Error == 24u;
+	}
 
 	struct FCharacterIdentity
 	{

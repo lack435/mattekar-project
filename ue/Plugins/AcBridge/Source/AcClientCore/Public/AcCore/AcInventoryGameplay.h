@@ -116,6 +116,12 @@ namespace AcCore
 	AC_CORE_API std::optional<bool> IsUseTargetCompatible(const FShadowState& State, uint32_t SourceId,
 		uint32_t TargetId, const FSalvagePanel* Salvage = nullptr);
 
+	// #9506: whether a gamepad offers Target, the player or something in the world, for a source in target mode: what the
+	// check above takes, less what only fits by its type. A healing kit is for players, a key or a lockpick for doors and
+	// chests; the server refuses the rest.
+	AC_CORE_API bool IsAimTarget(const FShadowState& State, uint32_t SourceId, uint32_t TargetId,
+		const FSalvagePanel* Salvage = nullptr);
+
 	// Select a retail wire request using the latest server-confirmed model.
 	AC_CORE_API FInventoryDecision PlanInventoryAction(const FShadowState& State,
 		const FInventoryIntent& Intent, uint32_t ExternalContainerId,

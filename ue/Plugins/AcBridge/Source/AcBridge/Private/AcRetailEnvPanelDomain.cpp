@@ -795,6 +795,14 @@ bool UAcRetailEnvPanelDomain::HandleDrop(UDragDropOperation& Operation, const FI
 	return true;
 }
 
+void UAcRetailEnvPanelDomain::ShowVendorSelling()
+{
+	if (VendorPage)
+	{
+		VendorPage->OpenOnSelling();
+	}
+}
+
 int64 UAcRetailEnvPanelDomain::FindLootDropDestination(const FIntPoint& Pixel) const
 {
 	const UAcInventoryDomain* Inventory = Subsystem ? Subsystem->GetDomain<UAcInventoryDomain>() : nullptr;

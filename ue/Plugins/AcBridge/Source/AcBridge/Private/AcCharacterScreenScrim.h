@@ -11,6 +11,8 @@ enum class EAcCharacterScreenEdge : uint8
 	Bottom,
 	/** Not an edge: a soft pool behind what stands in front of it. */
 	Around,
+	/** The same, wider and softer, for a block of words. */
+	Pool,
 	/** Not a shade: the dark stage itself, warm light on its floor, for a view with no scene to show. */
 	Stage,
 };

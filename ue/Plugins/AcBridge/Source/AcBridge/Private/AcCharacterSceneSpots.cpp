@@ -49,10 +49,10 @@ static FAcCharacterSceneSpot MakeSpot(uint32 Heritage, uint16 Landblock, double 
 /** Holtburg at sundown: the paved road past the timbered houses, a window lit and the chimneys smoking. */
 static FAcCharacterSceneSpot MakeAluvian()
 {
-	FAcCharacterSceneSpot Spot = MakeSpot(1, 0xA9B4, 159.8, 120.2, 193.0, 0.895f);
+	FAcCharacterSceneSpot Spot = MakeSpot(1, 0xA9B4, 158.5, 118.0, 204.5, 0.895f);
 	// The street lamp's side of the house: the sun is behind it, and its wall would be one dark shape.
-	Spot.GlowForward = 4300.0;
-	Spot.GlowRight = 1200.0;
+	Spot.GlowForward = 4425.0;
+	Spot.GlowRight = 570.0;
 	Spot.GlowHeight = 200.0;
 	Spot.GlowReach = 2000.0f;
 	Spot.GlowIntensity = 750.0f;
@@ -173,23 +173,24 @@ static FAcCharacterSceneSpot MakeLugian()
 	return Spot;
 }
 
-/** The slope under Asheron's Castle, looking up at its lit windows. */
+/** The level ledge below Asheron's Castle, looking up at its lit windows. The Empyrean hover just off the ground, so the
+ *  snow under them shows; the bank below the ledge is too steep for that. */
 static FAcCharacterSceneSpot MakeEmpyrean()
 {
-	FAcCharacterSceneSpot Spot = MakeSpot(9, 0xD69A, 58.5, 96.5, 118.0, 0.895f);
-	Spot.CameraHeight = -145.0;
-	Spot.CameraPitch = 14.5;
-	Spot.CameraDistance = 920.0;
-	Spot.FieldOfView = 32.0;
+	FAcCharacterSceneSpot Spot = MakeSpot(9, 0xD69A, 80.0, 95.5, 130.5, 0.895f);
+	Spot.CameraHeight = 13.0;
+	Spot.CameraPitch = 9.6;
+	Spot.CameraDistance = 700.0;
+	Spot.FieldOfView = 47.0;
 	Spot.Fstop = 4.0f;
 	// Enough from the front to read a dark face under a hat, against the castle's own light.
 	Spot.KeyScale = 2.2f;
 	Spot.GroundScale = 2.2f;
 	Spot.FillScale = 1.9f;
 	Spot.RimScale = 1.4f;
-	Spot.GlowForward = 8200.0;
-	Spot.GlowRight = 300.0;
-	Spot.GlowHeight = 2700.0;
+	Spot.GlowForward = 9400.0;
+	Spot.GlowRight = 200.0;
+	Spot.GlowHeight = 3000.0;
 	Spot.GlowReach = 3600.0f;
 	Spot.GlowIntensity = 700.0f;
 	Spot.GlowColor = FLinearColor(1.00f, 0.62f, 0.32f);
@@ -228,7 +229,7 @@ static FAcCharacterSceneSpot MakeUndead()
 /** The hive's field at dusk, a great spined pod close behind. */
 static FAcCharacterSceneSpot MakeOlthoiSoldier()
 {
-	FAcCharacterSceneSpot Spot = MakeSpot(12, 0xCBCA, 180.0, 122.0, 160.0, 0.91f);
+	FAcCharacterSceneSpot Spot = MakeSpot(12, 0xCBCA, 180.0, 119.0, 187.0, 0.91f);
 	Spot.CameraHeight = 30.0;
 	Spot.CameraPitch = 3.4;
 	// Back until its raised claws are clear of the names of the steps.
@@ -239,7 +240,7 @@ static FAcCharacterSceneSpot MakeOlthoiSoldier()
 	Spot.GroundScale = 2.2f;
 	Spot.FillScale = 1.7f;
 	Spot.RimScale = 2.4f;
-	Spot.GlowForward = 1500.0;
+	Spot.GlowForward = 1400.0;
 	Spot.GlowRight = -500.0;
 	Spot.GlowHeight = 250.0;
 	Spot.GlowReach = 1400.0f;

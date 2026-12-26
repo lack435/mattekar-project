@@ -139,9 +139,11 @@ public:
 	/**
 	 * Any thread: the part of BuildWithSkeleton whose cost grows with the mesh -- checking every level, its bounds and
 	 * its vertex, weight and index buffers -- with no engine object made. Null with OutError when a level is refused.
+	 * With bKeepGeometry false a packaged game frees the buffers' own copy of the geometry once the GPU has it, as it does
+	 * for imported meshes; nothing can read the mesh's vertices, weights or triangles after that.
 	 */
 	static TSharedPtr<FAcRuntimeSkeletalPrepared> Prepare(const FAcRuntimeSkeletalMeshData& Data,
-		TConstArrayView<struct FAcRuntimeSkeletalMeshLod> CoarserLods, FString& OutError);
+		TConstArrayView<struct FAcRuntimeSkeletalMeshLod> CoarserLods, FString& OutError, bool bKeepGeometry = true);
 	/** Game thread: the mesh BuildWithSkeleton makes, from what Prepare filled for the same Data. Takes Prepared's
 	 *  buffers, so each is built once. */
 	static USkeletalMesh* BuildPrepared(const FAcRuntimeSkeletalMeshData& Data, FAcRuntimeSkeletalPrepared& Prepared,

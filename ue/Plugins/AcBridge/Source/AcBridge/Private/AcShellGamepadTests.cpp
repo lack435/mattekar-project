@@ -3,17 +3,21 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AcGamepad.h"
+#include "AcInventoryHelpers.h"
 #include "AcLobbyScreen.h"
 #include "AcPreWorldScreen.h"
 #include "AcPreWorldScreenTestFixture.h"
 #include "AcUiSlateTestHost.h"
 #include "Kit/AcOnScreenKeyboard.h"
 #include "Kit/AcUiButton.h"
+#include "Kit/AcUiCheckBox.h"
 #include "Kit/AcUiConfirmation.h"
 #include "Kit/AcUiDropdown.h"
 #include "Kit/AcUiListRow.h"
+#include "Kit/AcUiSlider.h"
 #include "Kit/AcUiStepper.h"
 #include "Kit/AcUiTabStrip.h"
+#include "Kit/SAcUiPlateButton.h"
 
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/IConsoleManager.h"
@@ -51,6 +55,13 @@ namespace AcShellGamepadTests
 	private:
 		IConsoleVariable& Variable;
 		int32 Previous = 0;
+	};
+
+	/** Slate asks a widget for its mark in private. */
+	class FFocusMark : public SWidget
+	{
+	public:
+		static bool Has(const SWidget& Widget) { return (Widget.*(&FFocusMark::GetFocusBrush))() != nullptr; }
 	};
 
 	/** The layer with a device of the test's own, and no game viewport to ask for the keyboard. */
@@ -103,6 +114,40 @@ bool FAcShellPadStickTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcShellPadWordsTest, "Mattekar.Input.Gamepad.HintsNameTheDevice",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcShellPadWordsTest::RunTest(const FString&)
+{
+	using namespace AcShellGamepadTests;
+	const FScopedPad Pad(true);
+	UObject* Listener = NewObject<UAcUiButton>();
+	int32 Changes = 0;
+	AcShellGamepad::FollowDevice(*Listener, [&Changes]() { ++Changes; });
+	ON_SCOPE_EXIT { AcShellGamepad::FollowDevice(*Listener, []() {}); };
+	const auto Words = []()
+	{
+		return AcShellGamepad::ForDevice(FText::FromString(TEXT("Click")), FText::FromString(TEXT("Press A"))).ToString();
+	};
+	FTestLayer Layer;
+	Layer.Device = EAcInputDevice::MouseKeyboard;
+	Layer.Frame();
+	Changes = 0;
+	TestEqual(TEXT("the mouse"), Words(), FString(TEXT("Click")));
+	Layer.Device = EAcInputDevice::Gamepad;
+	Layer.Frame();
+	Layer.Frame();
+	TestTrue(TEXT("the pad, told once"), Words() == TEXT("Press A") && Changes == 1);
+	TestTrue(TEXT("a loot slot's hint is the pad's"), AcInventoryHelpers::LootSlotActionHint().ToString().StartsWith(TEXT("Press A")));
+	IConsoleVariable& Switch = *IConsoleManager::Get().FindConsoleVariable(TEXT("ac.Gamepad"));
+	Switch.SetWithCurrentPriority(0);
+	TestEqual(TEXT("switched off, the mouse's at once"), Words(), FString(TEXT("Click")));
+	TestTrue(TEXT("a loot slot's too"), AcInventoryHelpers::LootSlotActionHint().ToString().StartsWith(TEXT("Double-click")));
+	Layer.Frame();
+	TestEqual(TEXT("and told so"), Changes, 2);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcOnScreenKeyboardTest, "Mattekar.UI.Kit.OnScreenKeyboard.Typing",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -115,7 +160,17 @@ bool FAcOnScreenKeyboardTest::RunTest(const FString&)
 	const TSharedRef<SEditableText> Port = SNew(SEditableText)
 		.OnIsTypedCharValid_Lambda([](TCHAR Typed) { return FChar::IsDigit(Typed); });
 	const TSharedRef<SEditableText> Secret = SNew(SEditableText).IsPassword(true);
-	FAcUiSlateTestHost Host(SNew(SVerticalBox) + SVerticalBox::Slot()[Name] + SVerticalBox::Slot()[Port] + SVerticalBox::Slot()[Secret]);
+	FString Sent;
+	const TSharedRef<SEditableText> Line = SNew(SEditableText).Text(FText::FromString(TEXT("Hello")))
+		.OnTextCommitted_Lambda([&Sent](const FText& Text, ETextCommit::Type Commit)
+		{
+			if (Commit == ETextCommit::OnEnter)
+			{
+				Sent = Text.ToString();
+			}
+		});
+	FAcUiSlateTestHost Host(SNew(SVerticalBox) + SVerticalBox::Slot()[Name] + SVerticalBox::Slot()[Port] +
+		SVerticalBox::Slot()[Secret] + SVerticalBox::Slot()[Line]);
 	const auto Press = [&Slate](std::initializer_list<FKey> Keys)
 	{
 		for (const FKey& Key : Keys)
@@ -162,6 +217,23 @@ bool FAcOnScreenKeyboardTest::RunTest(const FString&)
 	Press({EKeys::Gamepad_DPad_Up, EKeys::Gamepad_DPad_Up, EKeys::Gamepad_DPad_Up});
 	TestEqual(TEXT("up from the top row is its caller's"), Past, 1);
 	TestEqual(TEXT("and stays there"), AcOnScreenKeyboard::GetHighlighted(), FString(TEXT("5")));
+	Press({EKeys::Gamepad_RightThumbstick});
+	AcOnScreenKeyboard::Scroll(1.0f, 0.1f);
+	TestTrue(TEXT("the right stick is nobody's until its caller asks"), AcOnScreenKeyboard::IsOpen());
+	Press({EKeys::Gamepad_Special_Left});
+	TestFalse(TEXT("View shuts it too"), AcOnScreenKeyboard::IsOpen());
+
+	int32 Chosen = 0;
+	float Scrolled = 0.0f;
+	Chat.OnOption = [&Chosen]() { ++Chosen; };
+	Chat.OnScroll = [&Scrolled](float Views) { Scrolled += Views; };
+	AcOnScreenKeyboard::Open(Name, nullptr, Chat);
+	Press({EKeys::Gamepad_RightThumbstick});
+	TestTrue(TEXT("the right stick's press is its caller's option"), Chosen == 1 && AcOnScreenKeyboard::IsOpen());
+	AcOnScreenKeyboard::Scroll(0.0f, 0.1f);
+	TestEqual(TEXT("the stick at rest scrolls nothing"), Scrolled, 0.0f);
+	AcOnScreenKeyboard::Scroll(1.0f, 0.1f);
+	TestTrue(TEXT("pushed up it scrolls up"), Scrolled < 0.0f);
 
 	Slate.SetKeyboardFocus(Port);
 	AcOnScreenKeyboard::Tick(Slate);
@@ -174,6 +246,11 @@ bool FAcOnScreenKeyboardTest::RunTest(const FString&)
 	AcOnScreenKeyboard::Open(Secret, nullptr);
 	Press({A, A});
 	TestEqual(TEXT("a password field takes it"), Secret->GetText().ToString(), FString(TEXT("gg")));
+
+	AcOnScreenKeyboard::Close();
+	Slate.SetKeyboardFocus(Line);
+	AcOnScreenKeyboard::PressEnter(*Line);
+	TestEqual(TEXT("Enter reaches the field's owner"), Sent, FString(TEXT("Hello")));
 	return true;
 }
 
@@ -192,6 +269,16 @@ bool FAcOnScreenKeyboardPlaceTest::RunTest(const FString&)
 	const float Above = AcOnScreenKeyboard::FindBottomGap(View, Panel, Name);
 	TestTrue(TEXT("over a field it would cover, and close to it"),
 		View.Y - Above <= Name.Top && View.Y - Above > Name.Top - 30.0f);
+
+	const FSlateRect Chat(16.0f, 814.0f, 600.0f, 1064.0f);
+	const TOptional<float> Beside = AcOnScreenKeyboard::FindLeftBeside(View, Panel, Chat);
+	TestTrue(TEXT("beside a window to be kept in sight"), Beside && *Beside >= Chat.Right && *Beside + Panel.X <= View.X);
+	const TOptional<float> Other = AcOnScreenKeyboard::FindLeftBeside(View, Panel, FSlateRect(1300.0f, 814.0f, 1900.0f, 1064.0f));
+	TestTrue(TEXT("on its other side when it stands at the right"), Other && *Other >= 0.0f && *Other + Panel.X <= 1300.0f);
+	TestFalse(TEXT("nowhere when it is as wide as the view"),
+		AcOnScreenKeyboard::FindLeftBeside(View, Panel, FSlateRect(200.0f, 814.0f, 1700.0f, 1064.0f)).IsSet());
+	TestFalse(TEXT("and in the middle when nothing is covered"),
+		AcOnScreenKeyboard::FindLeftBeside(View, Panel, FSlateRect(16.0f, 100.0f, 600.0f, 350.0f)).IsSet());
 	return true;
 }
 
@@ -305,6 +392,54 @@ bool FAcShellPadKitTest::RunTest(const FString&)
 	TestEqual(TEXT("left the one before"), Dropdown->GetSelectedKey(), FName(TEXT("Two")));
 	TestEqual(TEXT("each told once, as a choice from the list is"), Chosen,
 		TArray<FName>({TEXT("Two"), TEXT("Three"), TEXT("Two")}));
+	return true;
+}
+
+// #9634: a control that draws the kit's focus edge leaves Slate's own mark out; one that draws none keeps it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcKitOneFocusMarkTest, "Mattekar.UI.Kit.OneFocusMark",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcKitOneFocusMarkTest::RunTest(const FString&)
+{
+	using namespace AcShellGamepadTests;
+	const auto HasSlateMark = [](UWidget& Control) { return FFocusMark::Has(*Control.TakeWidget()); };
+	UAcUiButton* ShellButton = NewObject<UAcUiButton>();
+	ShellButton->SetShellFocusable(true);
+	UAcUiCheckBox* CheckBox = NewObject<UAcUiCheckBox>();
+	CheckBox->SetShellFocusable(true);
+	UAcUiSlider* Slider = NewObject<UAcUiSlider>();
+	Slider->SetShellFocusable(true);
+	UAcUiDropdown* Dropdown = NewObject<UAcUiDropdown>();
+	Dropdown->SetShellFocusable(true);
+	UAcUiTabStrip* Strip = NewObject<UAcUiTabStrip>();
+	Strip->SetShellFocusable(true);
+	Strip->SetLabels({FText::FromString(TEXT("One")), FText::FromString(TEXT("Two"))});
+	Strip->TakeWidget();
+	UAcUiButton* PadButton = NewObject<UAcUiButton>();
+	PadButton->SetPadFocusable(true);
+	UAcUiListRow* Row = NewObject<UAcUiListRow>();
+	Row->SetPadFocusable(true);
+	for (const bool bOn : {false, true})
+	{
+		const FScopedPad Pad(bOn);
+		FTestLayer Layer;
+		Layer.Frame();
+		for (UWidget* Control : TArray<UWidget*>{ShellButton, CheckBox, Slider, Dropdown, Strip->GetTabButton(1)})
+		{
+			TestFalse(FString::Printf(TEXT("%s shows only the kit's edge, ac.Gamepad %d"), *Control->GetClass()->GetName(), bOn),
+				HasSlateMark(*Control));
+		}
+		// These two draw the edge for a pad alone.
+		for (UWidget* Control : TArray<UWidget*>{PadButton, Row})
+		{
+			TestEqual(FString::Printf(TEXT("%s keeps Slate's mark unless the pad leads, ac.Gamepad %d"),
+				*Control->GetClass()->GetName(), bOn), HasSlateMark(*Control), !bOn);
+		}
+	}
+	FAcUiButtonSkin Skin;
+	Skin.Kind = FAcUiButtonSkin::EKind::Plate;
+	StaticCastSharedRef<SAcUiPlateButton>(ShellButton->TakeWidget())->SetSkin(Skin);
+	TestTrue(TEXT("a skin's button has no edge, and keeps Slate's mark"), HasSlateMark(*ShellButton));
 	return true;
 }
 

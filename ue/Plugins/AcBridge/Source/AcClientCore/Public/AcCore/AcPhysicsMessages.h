@@ -6,6 +6,7 @@
 // the retail client's own unpack routines; read that note before changing a decoder.
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace AcCore
@@ -62,6 +63,15 @@ namespace AcCore
 		float Z = 0.0f;
 	};
 
+	/**
+	 * Replaces a rotation that is not finite with the identity, and returns what the message carried. ACE can send
+	 * one: it turns a player toward a target at the player's own spot. Retail clears such a heading and still places
+	 * the object; see re/wire/physics-messages.md.
+	 */
+	std::optional<FQuaternion> TakeBadRotation(FQuaternion& Rotation);
+
+	bool IsFinitePlace(const FVector3& Origin);
+
 	/** A decoded PositionPack. A rotation component the flags omit is 0, as retail's UnPack sets it. */
 	struct FPositionPack
 	{
@@ -69,6 +79,8 @@ namespace AcCore
 		uint32_t CellId = 0;
 		FVector3 Origin;
 		FQuaternion Rotation;
+		/** What the message carried where Rotation replaces it. */
+		std::optional<FQuaternion> BadRotation;
 		/**
 		 * The 12 velocity bytes the message carries with PositionPackFlags::HasVelocity. Retail does
 		 * not read them (its UnPack overwrites them and steps past; re/wire/physics-messages.md), so
@@ -165,7 +177,7 @@ namespace AcCore
 	/** The message's type, its first u32. False for a message shorter than 4 bytes. */
 	AC_CORE_API bool ReadMessageType(const uint8_t* Message, size_t Size, uint32_t& OutType);
 
-	/** Read one PositionPack at the reader's position. False when it is truncated. */
+	/** Read one PositionPack at the reader's position. False when it is truncated or its origin is not finite. */
 	bool ReadPositionPack(FByteReader& Reader, FPositionPack& OutPack);
 
 	/**

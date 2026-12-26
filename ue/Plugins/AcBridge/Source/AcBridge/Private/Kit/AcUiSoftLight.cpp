@@ -5,6 +5,7 @@
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Layout/Geometry.h"
 #include "Rendering/DrawElements.h"
+#include "Templates/Function.h"
 
 using EAcLightRole = AcTextStyle::EAcPaletteRole;
 
@@ -13,10 +14,10 @@ static FLinearColor AcLightScale(const FLinearColor& Color, float Scale, float A
 	return FLinearColor(Color.R * Scale, Color.G * Scale, Color.B * Scale, Alpha);
 }
 
-int32 AcUiSoftLight::Paint(FSlateWindowElementList& OutDrawElements, int32 LayerId, const FGeometry& Geometry,
-	const FLinearColor& Color, float Outset, float Inset)
+/** GrowAt: how far past Geometry's box a step reaches, from its share of the steps. */
+static int32 AcPaintLightSteps(FSlateWindowElementList& OutDrawElements, int32 LayerId, const FGeometry& Geometry,
+	const FLinearColor& Color, float Outset, float Inset, int32 StepCount, TFunctionRef<float(float)> GrowAt)
 {
-	static constexpr int32 StepCount = 14;
 	const float Whole = FMath::Clamp(Color.A, 0.0f, 0.98f);
 	if (Whole <= 0.002f)
 	{
@@ -27,9 +28,7 @@ int32 AcUiSoftLight::Paint(FSlateWindowElementList& OutDrawElements, int32 Layer
 	const FVector2f Size(Geometry.GetLocalSize());
 	for (int32 Step = 0; Step < StepCount; ++Step)
 	{
-		const float Along = (Step + 0.5f) / StepCount;
-		// Closer steps near the middle: the fall-off eases out to nothing.
-		const float Grow = FMath::Lerp(Outset, -Inset, FMath::InterpEaseOut(0.0f, 1.0f, Along, 1.7f));
+		const float Grow = GrowAt((Step + 0.5f) / StepCount);
 		const FVector2f StepSize = Size + FVector2f(2.0f * Grow, 2.0f * Grow);
 		if (StepSize.X <= 2.0f || StepSize.Y <= 2.0f)
 		{
@@ -42,6 +41,29 @@ int32 AcUiSoftLight::Paint(FSlateWindowElementList& OutDrawElements, int32 Layer
 			ESlateDrawEffect::None, FLinearColor(Color.R, Color.G, Color.B, StepAlpha));
 	}
 	return LayerId;
+}
+
+int32 AcUiSoftLight::Paint(FSlateWindowElementList& OutDrawElements, int32 LayerId, const FGeometry& Geometry,
+	const FLinearColor& Color, float Outset, float Inset)
+{
+	static constexpr int32 StepCount = 14;
+	return AcPaintLightSteps(OutDrawElements, LayerId, Geometry, Color, Outset, Inset, StepCount, [=](float Along)
+	{
+		// Closer steps near the middle: the fall-off eases out to nothing.
+		return FMath::Lerp(Outset, -Inset, FMath::InterpEaseOut(0.0f, 1.0f, Along, 1.7f));
+	});
+}
+
+int32 AcUiSoftLight::PaintPool(FSlateWindowElementList& OutDrawElements, int32 LayerId, const FGeometry& Geometry,
+	const FLinearColor& Color, float Outset, float Inset)
+{
+	static constexpr int32 StepCount = 48;
+	return AcPaintLightSteps(OutDrawElements, LayerId, Geometry, Color, Outset, Inset, StepCount, [=](float Along)
+	{
+		// Where a smooth step comes to Along.
+		const float Eased = 0.5f - FMath::Sin(FMath::Asin(1.0f - 2.0f * Along) / 3.0f);
+		return FMath::Lerp(Outset, -Inset, Eased);
+	});
 }
 
 int32 AcUiSoftLight::PaintPlate(FSlateWindowElementList& OutDrawElements, int32 LayerId, const FGeometry& Geometry,

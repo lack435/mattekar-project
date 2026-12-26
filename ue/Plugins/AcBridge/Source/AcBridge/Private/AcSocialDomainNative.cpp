@@ -177,9 +177,7 @@ void UAcSocialDomain::TickNative(UAcLobbyDomain& Lobby, const FAcFrameContextV2&
 		}
 		ApplySquelchSnapshot(Squelch);
 	}
-	Model->SetOperationState(Snapshot.bSquelchPending ? EAcSocialOperationStatus::Pending :
-		Snapshot.Status.IsEmpty() ? EAcSocialOperationStatus::Idle
-		: Snapshot.bRefused ? EAcSocialOperationStatus::Rejected : EAcSocialOperationStatus::Succeeded, Snapshot.Status);
+	ApplyNativeOperationStatus(Snapshot, FPlatformTime::Seconds());
 	if (Snapshot.LocalPrompt && NativePromptGeneration != Snapshot.PromptGeneration)
 	{
 		NativePromptGeneration = Snapshot.PromptGeneration;
@@ -197,6 +195,23 @@ void UAcSocialDomain::TickNative(UAcLobbyDomain& Lobby, const FAcFrameContextV2&
 			AnswerNativeAllegiance(Snapshot.PromptGeneration, false);
 		}
 	}
+}
+
+void UAcSocialDomain::ApplyNativeOperationStatus(const FAcNativeSocialSnapshot& Snapshot, double Now)
+{
+	// Every fellowship, friend or allegiance update carries the last line again.
+	if (Snapshot.StatusGeneration == NativeStatusGeneration)
+	{
+		return;
+	}
+	NativeStatusGeneration = Snapshot.StatusGeneration;
+	const EAcSocialOperationStatus Status = Snapshot.bSquelchPending ? EAcSocialOperationStatus::Pending :
+		Snapshot.Status.IsEmpty() ? EAcSocialOperationStatus::Idle :
+		Snapshot.bRefused ? EAcSocialOperationStatus::Rejected : EAcSocialOperationStatus::Succeeded;
+	// The session itself ends a pending squelch.
+	const bool bFinished = Status == EAcSocialOperationStatus::Succeeded || Status == EAcSocialOperationStatus::Rejected;
+	TerminalStatusDeadlineSeconds = bFinished ? Now + 4.0 : 0.0;
+	Model->SetOperationState(Status, Snapshot.Status);
 }
 
 void UAcSocialDomain::UpdateNativeAllegianceVisibility(UAcLobbyDomain& Lobby, const FAcFrameContextV2& Context)

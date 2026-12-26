@@ -121,6 +121,10 @@ namespace AcGamepadFocusTests
 			+ SCanvas::Slot().Position(FVector2D(160.0, 0.0)).Size(FVector2D(20.0, 20.0))[SNew(SButton)];
 		FAcUiSlateTestHost BagHost{Bag, View};
 		bool bBag = false;
+		/** Set, the bag is the window that was opened, and the mark starts in this one. */
+		FName BagOpensOn;
+		/** Where the mark starts when this one opens. */
+		FName OpensOn;
 		FAcGamepadCursor Cursor;
 		FAcGamepadFocus Focus;
 		TSharedRef<FAcTestPointerRecorder> Sent = MakeShared<FAcTestPointerRecorder>(Cursor);
@@ -137,6 +141,7 @@ namespace AcGamepadFocusTests
 		int64 ItemsKey = 1;
 		bool bMainHeld = false;
 		bool bActs = false;
+		bool bNoClick = false;
 		bool bOpen = true;
 		FBox2D Place{FVector2D::ZeroVector, View};
 
@@ -208,6 +213,7 @@ namespace AcGamepadFocusTests
 				Each.Root = Window.Root;
 				Each.Place = Place;
 				Each.Offer.Panes = {{Window.Grid, ItemsKey}, {Window.Column}};
+				Each.Offer.OpensOn = OpensOn;
 				Each.Offer.MainLabel = FText::FromString(TEXT("All"));
 				Each.Offer.Main = [this]() { ++Window.MainPresses; };
 				Each.Offer.bMainHeld = bMainHeld;
@@ -217,6 +223,7 @@ namespace AcGamepadFocusTests
 					if (bActs)
 					{
 						Press.Act = [this]() { ++Window.Acts; };
+						Press.bNoClick = bNoClick;
 					}
 					return Press;
 				};
@@ -241,7 +248,8 @@ namespace AcGamepadFocusTests
 				Each.Id = &Bag;
 				Each.Name = TEXT("Bag");
 				Each.Root = Bag;
-				Each.bCameAlong = true;
+				Each.bCameAlong = BagOpensOn.IsNone();
+				Each.Offer.OpensOn = BagOpensOn;
 			}
 			return Out;
 		}
@@ -606,11 +614,75 @@ bool FAcGamepadFocusKeepsTest::RunTest(const FString&)
 	Test.Frame();
 	TestEqual(TEXT("closed, the mark is back on the item"), Test.At(), int64(106));
 
+	const auto FindLabel = [&Hints](const FKey& Key)
+	{
+		const FAcGamepadHint* Hint = Hints.FindByPredicate([&Key](const FAcGamepadHint& Each) { return Each.Key == Key; });
+		return Hint ? Hint->Label.ToString() : FString();
+	};
+	FAcGamepadFocus::FScene Scene = Test.Scene();
+	Hints.Reset();
+	Test.Focus.DescribeButtons(Scene, Hints);
+	TestEqual(TEXT("B closes the window"), FindLabel(EKeys::Gamepad_FaceButton_Right), FString(TEXT("Close")));
+	TestEqual(TEXT("and View leaves it"), FindLabel(EKeys::Gamepad_Special_Left), FString(TEXT("Back to Game")));
+	Scene.bCancelsFirst = true;
+	Scene.bAimsAtWorld = true;
+	Hints.Reset();
+	Test.Focus.DescribeButtons(Scene, Hints);
+	TestEqual(TEXT("while an item waits for its target B says it ends that"), FindLabel(EKeys::Gamepad_FaceButton_Right),
+		FString(TEXT("Cancel")));
+	TestEqual(TEXT("and View that the target can be chosen in the world"), FindLabel(EKeys::Gamepad_Special_Left),
+		FString(TEXT("Choose in the World")));
+
 	Test.Press(A);
 	Test.SetOpen(false);
 	Test.bBag = true;
 	Test.SetOpen(true);
 	TestEqual(TEXT("a window that brings another along keeps the mark"), Test.At(), int64(106));
+	Test.bBag = false;
+	Test.Frame();
+	Test.Follow();
+	Test.BagOpensOn = TEXT("Test");
+	Test.bBag = true;
+	Test.Follow();
+	Test.Frame();
+	Test.Frame();
+	TestEqual(TEXT("and one that is filled from it leaves the mark there"), Test.At(), int64(106));
+
+	const auto IsInBag = [&Test]()
+	{
+		return Test.Focus.GetMark() && AcGamepadStops::FindRect(Test.Bag->GetTickSpaceGeometry()).IsInside(Test.Focus.GetMark()->GetCenter()) && Test.Focus.GetMark()->Min.X >= 160.0;
+	};
+	Test.SetOpen(false);
+	Test.bBag = false;
+	Test.BagOpensOn = NAME_None;
+	Test.OpensOn = TEXT("Bag");
+	Test.SetOpen(true);
+	TestEqual(TEXT("filled from one that isn't there, it has the mark itself"), Test.At(), int64(106));
+	Test.bBag = true;
+	Test.Follow();
+	Test.Frame();
+	Test.Frame();
+	TestTrue(TEXT("until that one comes along, a frame later"), IsInBag());
+	Test.Press(Left);
+	Test.Press(Down);
+	TestTrue(TEXT("stepped back to its items"), Test.At() > 100);
+	Test.bBag = false;
+	Test.Follow();
+	Test.Frame();
+	Test.bBag = true;
+	Test.Follow();
+	Test.Frame();
+	Test.Frame();
+	TestFalse(TEXT("where the mark stays when the other is opened again"), IsInBag());
+	Test.Window.ShowItems({0, 0, 0, 0, 0, 0});
+	Test.Frame(0.1f);
+	TestFalse(TEXT("emptied for a moment, it waits"), IsInBag());
+	for (int32 Each = 0; Each < 4; ++Each)
+	{
+		Test.Frame(0.1f);
+	}
+	Test.Frame();
+	TestTrue(TEXT("emptied, the mark goes where more comes from"), IsInBag());
 	return true;
 }
 
@@ -651,6 +723,21 @@ bool FAcGamepadFocusHeldTest::RunTest(const FString&)
 	Test.Frame();
 	TestEqual(TEXT("a release does what the button meant when it went down"), Test.Window.Acts, 1);
 	TestEqual(TEXT("after one click"), Test.Sent->Take(), TEXT("down up"));
+	Test.bActs = true;
+	Test.bNoClick = true;
+	Test.Press(A);
+	TestTrue(TEXT("or with none, where the item must not hear of it"), Test.Window.Acts == 2 && Test.Sent->Take().IsEmpty());
+	Focus.Press(A, false);
+	for (int32 Each = 0; Each < 10; ++Each)
+	{
+		Test.Frame(0.1f);
+	}
+	Focus.Release(A);
+	Test.Frame();
+	Test.Press(EKeys::Gamepad_FaceButton_Left);
+	TestTrue(TEXT("held it is not picked up, nor has it a menu"), Test.Window.Acts == 4 && Test.Sent->Take().IsEmpty());
+	Test.bActs = false;
+	Test.bNoClick = false;
 	Focus.Press(A, false);
 	Test.Frame();
 	Test.Window.ShowItems({107, 102, 103, 104, 105, 106});

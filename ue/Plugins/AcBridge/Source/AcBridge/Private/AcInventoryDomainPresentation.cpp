@@ -982,6 +982,10 @@ void UAcInventoryDomain::SendClientObjectCommand(uint32 Verb, int64 Iid)
 	{
 		UiModel->Select(Iid);
 	}
+	else if (Verb == AC_USE_VERB_USE && Subsystem)
+	{
+		Subsystem->SendObjectCommand(Verb, static_cast<uint32>(Iid));
+	}
 }
 
 int64 UAcInventoryDomain::GetSelectedItemIid() const

@@ -5,6 +5,8 @@
 #include "AcBridgeInputTestAccess.h"
 #include "AcBridgeInputWriter.h"
 #include "AcBridgeSubsystem.h"
+#include "AcGamepadTestSwitch.h"
+#include "AcLobbyDomain.h"
 #include "AcFrameContext.h"
 #include "AcInventoryHelpers.h"
 #include "AcInventoryTestAccess.h"
@@ -66,8 +68,14 @@ struct FAcTargetedUseTestAccess
 		Domain.PresentationModeForTesting = Mode;
 		Domain.bRetailUiHostingForTesting = bRetailUiHosting;
 	}
+	/** #9506: what a gamepad can use the armed item on, in place of the native session's answer. */
+	static void SetAimTargets(UAcTargetedUseDomain& Domain, TArray<uint32> Targets)
+	{
+		Domain.AimTargetForTesting = [Targets = MoveTemp(Targets)](uint32 Iid) { return Targets.Contains(Iid); };
+	}
 	static void Disconnect(UAcTargetedUseDomain& Domain)
 	{
+		Domain.AimTargetForTesting = nullptr;
 		Domain.ConfirmationResponseSinkForTesting = nullptr;
 		Domain.ObjectCommandSinkForTesting = nullptr;
 	}
@@ -1041,6 +1049,97 @@ bool FAcTargetedUseUseAndExamineModesTest::RunTest(const FString& Parameters)
 	FAcTargetedUseTestAccess::Tick(TargetedUse, false);
 	TestFalse(TEXT("so does a right press"), TargetedUse.IsArmed());
 	TestTrue(TEXT("neither sent anything"), Window.Commands.Num() == 2 && Window.Sent.Num() == 1);
+	return true;
+}
+
+// #9506: an item used from a gamepad's trigger set waits for its target with no pointer to pick one. Its buttons then
+// choose it, and none of them goes on to do what it does otherwise: open, loot, attack.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcTargetedUseGamepadTest, "Mattekar.UI.TargetedUse.Gamepad",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcTargetedUseGamepadTest::RunTest(const FString&)
+{
+	using namespace AcTargetedUseTests;
+	using Access = FAcBridgeInputTestAccess;
+	constexpr uint32 Friend = 0x50000777;
+	constexpr uint32 Corpse = 0x80000777;
+	const FKey A = EKeys::Gamepad_FaceButton_Bottom;
+	const FKey B = EKeys::Gamepad_FaceButton_Right;
+	const FKey X = EKeys::Gamepad_FaceButton_Left;
+	const FKey RB = EKeys::Gamepad_RightShoulder;
+	FScopedGamepadSwitch Switch(true);
+	FTargetWindow Window;
+	if (!Window.Open(*this))
+	{
+		return false;
+	}
+	UAcTargetedUseDomain& Aim = *Window.TargetedUse;
+	FAcTargetedUseTestAccess::SetAimTargets(Aim, {Friend, static_cast<uint32>(PlayerIid)});
+	FAcInputBindingSet Player;
+	Player.ResetToPreset(EAcInputPreset::Modern);
+	UAcBridgeInput* Input = NewObject<UAcBridgeInput>();
+	UAcLobbyDomain* Lobby = NewObject<UAcLobbyDomain>();
+	Access::SetNativeLobby(*Input, *Lobby);
+	Access::SetInWorld(*Input, true);
+	Input->ApplyCommittedBindings(Player);
+	const auto Press = [Input](const FKey& Key)
+	{
+		const bool bTaken = Access::PressForAim(*Input, Key);
+		Input->GetGamepadCursor().Release(Key);
+		return bTaken;
+	};
+	const auto Finish = [&Window, Input]()
+	{
+		FAcInventoryDomainTestAccess::Deliver(*Window.Domain, Answer(Window.Sent.Last(), AC_INVENTORY_OPERATION_SUCCEEDED));
+		Access::EndSecondPress(*Input);
+	};
+
+	Access::SetAim(*Input, Aim, 0);
+	TestTrue(TEXT("with nothing waiting every button is its own"), !Press(A) && !Press(B) && !Press(X) && !Press(RB));
+	TestTrue(TEXT("the kit waits for its target"), Aim.Begin(KitIid));
+	TestTrue(TEXT("the use button is taken with no target"), Press(A));
+	TestTrue(TEXT("and only says so"), Aim.IsArmed() && Window.Sent.IsEmpty() &&
+		Window.Line() == TEXT("Choose a target for the Handy Healing Kit first."));
+	Access::SetAim(*Input, Aim, Corpse);
+	TestTrue(TEXT("nor does it touch a corpse that is selected"), Press(A) && Aim.IsArmed() && Window.Sent.IsEmpty());
+	TestTrue(TEXT("whose line offers no such use"), Aim.DescribeGamepadAim(Corpse).Press.IsEmpty());
+	Aim.DescribeRefusedPress().Act();
+	TestTrue(TEXT("nor an item in a window that is no target"), Aim.IsArmed() && Window.Sent.IsEmpty() &&
+		Window.Line() == TEXT("Choose a target for the Handy Healing Kit first."));
+	TestTrue(TEXT("the target buttons are taken"), Press(RB) && Aim.IsArmed());
+	TestFalse(TEXT("moving, the camera and the windows are not"), Press(EKeys::Gamepad_DPad_Right) ||
+		Press(EKeys::Gamepad_FaceButton_Top) || Press(EKeys::Gamepad_RightThumbstick));
+	TestTrue(TEXT("cancel leaves target mode"), Press(B) && !Aim.IsArmed() && Window.Sent.IsEmpty());
+	TestFalse(TEXT("once"), Press(B));
+
+	Aim.Begin(KitIid);
+	TestTrue(TEXT("the line offers the player"), Aim.DescribeGamepadAim(0).bTakesPlayer);
+	TestTrue(TEXT("whose button uses the kit on them"), Press(X) && !Aim.IsArmed() && Window.Sent.Num() == 1 &&
+		IsUseOn(Window.Sent[0], KitIid, PlayerIid));
+	TestTrue(TEXT("a quick second press is no attack, nor the use button a use"), Press(X) && Press(A));
+	Finish();
+	TestTrue(TEXT("later ones are"), !Press(X) && !Press(A));
+
+	Access::SetAim(*Input, Aim, Friend);
+	Aim.Begin(KitIid);
+	TestFalse(TEXT("the line names a target that fits"), Aim.DescribeGamepadAim(Friend).Press.IsEmpty());
+	TestTrue(TEXT("and the use button uses the kit on it"), Press(A) && Window.Sent.Num() == 2 &&
+		IsUseOn(Window.Sent[1], KitIid, Friend));
+	Finish();
+
+	FAcTargetedUseTestAccess::SetAimTargets(Aim, {});
+	Aim.Begin(BagIid);
+	const UAcTargetedUseDomain::FGamepadAim Bag = Aim.DescribeGamepadAim(Friend);
+	TestTrue(TEXT("a salvage bag is for the player's own things"), !Bag.bTakesPlayer && !Bag.bTakesWorld && Bag.Press.IsEmpty());
+	TestTrue(TEXT("the button for the player says no"), Press(X) && Aim.IsArmed() && Window.Sent.Num() == 2 &&
+		Window.Line() == TEXT("You can't use the Salvaged Iron on yourself."));
+
+	Access::SetInWorld(*Input, false);
+	TestFalse(TEXT("out of the world nothing is taken"), Press(A));
+	Access::SetInWorld(*Input, true);
+	Switch.Set(false);
+	Access::FollowGamepadSwitch(*Input);
+	TestTrue(TEXT("nor with the switch off"), !Press(A) && !Press(X) && !Press(B) && Aim.IsArmed());
 	return true;
 }
 

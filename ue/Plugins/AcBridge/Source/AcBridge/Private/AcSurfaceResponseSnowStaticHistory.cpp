@@ -239,7 +239,6 @@ void UAcSurfaceResponseDomain::RefreshStaticSnowBindings()
 			}
 			StaticSpatialDesiredBindingsRevision = StaticBindingsRevision;
 		}
-		StaticSnowGateCache.Reset();
 		bStaticSpatialReconcilePending = true;
 		StaticUpdateCursor = BoundStaticSnowPlacements.IsEmpty()
 			? 0 : StaticUpdateCursor % BoundStaticSnowPlacements.Num();

@@ -2,6 +2,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include <limits>
 #include <vector>
 
 #include "AcCore/AcByteReader.h"
@@ -34,6 +35,11 @@ static void PutF32(std::vector<uint8_t>& Bytes, float Value)
 	uint32_t Raw = 0;
 	memcpy(&Raw, &Value, sizeof(Raw));
 	PutU32(Bytes, Raw);
+}
+
+static void SetF32(std::vector<uint8_t>& Bytes, size_t Offset, float Value)
+{
+	memcpy(Bytes.data() + Offset, &Value, sizeof(Value));
 }
 
 static void PutOptionalF32(std::vector<uint8_t>& Bytes, uint32_t Flags, uint32_t OmittedBit, float Value)
@@ -141,6 +147,38 @@ static void TestTruncationAndTrailingBytes()
 		assert(AcCore::DecodeUpdatePosition(Bytes.data(), Bytes.size(), Message));
 		assert(Message.Position.ForcePositionTimestamp == 9);
 	}
+}
+
+// ACE sends a rotation that is not a number for a player it turned toward a target on the player's own spot. Retail
+// places the object with its heading cleared (CPhysicsObj::set_frame 0x514B90).
+static void TestPoseThatIsNotFinite()
+{
+	constexpr size_t OriginX = 16;
+	constexpr size_t RotationW = OriginX + 3 * sizeof(float);
+	const float Bad[] = {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity()};
+	for (const float Value : Bad)
+	{
+		for (size_t Component = 0; Component < 4; ++Component)
+		{
+			std::vector<uint8_t> Bytes = MakeUpdatePosition(0u);
+			SetF32(Bytes, RotationW + Component * sizeof(float), Value);
+			FUpdatePosition Message;
+			assert(AcCore::DecodeUpdatePosition(Bytes.data(), Bytes.size(), Message));
+			const FPositionPack& Pack = Message.Position;
+			assert(Pack.Origin.X == 84.5f && Pack.PositionTimestamp == 300);
+			assert(Pack.Rotation.W == 1.0f && Pack.Rotation.X == 0.0f && Pack.Rotation.Y == 0.0f &&
+				Pack.Rotation.Z == 0.0f);
+			assert(Pack.BadRotation && (Component == 0 || Pack.BadRotation->W == 0.5f));
+		}
+		// There is nowhere to put an object without a place, so the last good position stands.
+		std::vector<uint8_t> Bytes = MakeUpdatePosition(0u);
+		SetF32(Bytes, OriginX, Value);
+		FUpdatePosition Message;
+		assert(!AcCore::DecodeUpdatePosition(Bytes.data(), Bytes.size(), Message));
+	}
+	const std::vector<uint8_t> Good = MakeUpdatePosition(0u);
+	FUpdatePosition Message;
+	assert(AcCore::DecodeUpdatePosition(Good.data(), Good.size(), Message) && !Message.Position.BadRotation);
 }
 
 static void TestMessageType()
@@ -363,6 +401,7 @@ int main()
 	TestPositionWithEveryRotationComponent();
 	TestOmittedComponentsAndOptionalParts();
 	TestTruncationAndTrailingBytes();
+	TestPoseThatIsNotFinite();
 	TestMessageType();
 	TestParentEvent();
 	TestPickupEvent();

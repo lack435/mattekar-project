@@ -69,6 +69,11 @@ public:
 	/** Game thread, each streamer tick: the generated families put up what their workers finished (FinishBuilt). */
 	void FinishBuilt(const FVector& PlayerLocation, bool bCovered);
 
+	/** Game thread: read the landblock on a worker for the families that will ask for it (FAcDungeonBlockSource::Prepare). */
+	void PrepareBlock(uint32 LandblockWord);
+	/** The landblock left the streaming window: drop its prepared read, or every one when the export is loaded again. */
+	void ForgetPreparedBlock(uint32 LandblockWord);
+	void ForgetPreparedBlocks();
 	/** Game thread, idempotent: start generating the landblock's dressing. */
 	void Prefetch(uint32 LandblockWord);
 
@@ -129,6 +134,8 @@ private:
 	int32 ReleaseUnworn(double Now);
 	/** A recipe's ceiling pieces on each complete ceiling region drawn with its CeilingSurfaces. */
 	void DressCeilings(UStaticMeshComponent& Shell, const FAcEnvCell& Cell, const TMap<FName, int32>& Slots);
+	/** Every generated family has started or finished the landblock, so none will ask for its rooms again. */
+	bool HaveFamiliesStarted(uint32 LandblockWord) const;
 	void DressSanctuary(UStaticMeshComponent& Shell, const FAcEnvCell& Cell, const TMap<FName, int32>& Slots);
 	void AttachSanctuary(UStaticMeshComponent& Shell, const TArray<int32>& Slots, UStaticMesh& Mesh);
 	void FinishSanctuary(uint64 Key, AcHoltburgDetailMesh::FRenderData RenderData, double Seconds);
@@ -141,7 +148,7 @@ private:
 	 */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UAcDungeonGenerationService>> GeneratedFamilies;
-	/** The landblock those families last asked about, held until the next Maintain. */
+	/** The landblocks those families ask about, let go in Maintain. */
 	TSharedPtr<FAcDungeonBlockSource> FamilyBlocks;
 #if WITH_EDITOR
 	/** A saved or unsaved edit to a recipe asset: reload its family on the next Maintain (one rebuild per tick). */

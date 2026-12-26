@@ -364,6 +364,10 @@ namespace AcRuntimeContentCachePrivate
 			Out.bStoreFailed = !MattekarMeshRepresentation::StoreMeshRepresentationToDisk(
 				GeometryHash, Out.DistanceField.Get(), Out.Cards.Get());
 		}
+		if (Out.DistanceField.IsValid())
+		{
+			MattekarMeshRepresentation::CompactDistanceFieldInMemory(*Out.DistanceField); // after the store above
+		}
 	}
 
 	bool AttachMeshRepresentation(UStaticMesh* Mesh, FMeshRepPayload& Payload)

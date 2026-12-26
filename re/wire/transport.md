@@ -206,6 +206,12 @@ The length encoding (`0x401A80`) is one byte through 0x7F, two bytes through
 0x3FFF (high six bits of the length OR 0x80, then low byte), and four bytes
 above that (highest six bits OR 0xC0, next byte, then low u16 little-endian).
 
+Retail's `-a account:password` without `-v` is type 1: the whole string is the account
+field and both buffers are empty. Classic Dereth 1.17 reads only that form and drops
+type 2 without an answer; the later GDLE reads both and ACE is sent type 2. Native sends
+type 1 to a server saved as GDLE, or type 2 when the account name holds a colon, since
+the server splits at the first one.
+
 The connect request layout is copied in full by `CConnectHeader::CreateFromStream`
 (`0x5ABC40`).
 
@@ -239,6 +245,17 @@ has a cookie, `0x546038` retries the response only after more than
 `0x548D40`). The core exposes destination addresses on each output datagram.
 It keeps the login bytes for retries only until a connect request or failure,
 and reports the two wire NetError fields if the login is refused.
+
+### Old GDL login refusal
+
+Old GDL servers (Classic Dereth 1.17) refuse a login with flag `0x00800000` and one
+u32: 0 for a refused login, 5 for a full server. The later GDLE sends the Net error
+option instead. Retail registers no option for this flag (its registrations are at
+`0x70EE60..0x70F0AA`), and the factory (`0x5AB8C0`) fails a packet with an unclaimed
+flag, so the 2015 client drops it and keeps waiting. The core accepts it only while it
+waits for the first answer, or as a status reply: sequence zero, that flag alone,
+exactly four bytes, unkeyed checksum. The packet codec itself still rejects the flag.
+This is from reading the server's source; no such server was run.
 
 ### Provisional acknowledgments during login
 

@@ -4,6 +4,7 @@
 #include "AcCore/AcInboundMessages.h"
 #include "AcCore/AcPlayerStateActions.h"
 #include "AcCore/AcTurbineChat.h"
+#include "Algo/Find.h"
 #include "Containers/StringConv.h"
 
 static constexpr uint32 EnteredChatRoomNotice = 0x051B;
@@ -21,16 +22,44 @@ namespace
 	};
 }
 
-// Room IDs come from the tracker. The text types are retail's chat log categories.
+// Room IDs come from the tracker. The text types are retail's chat log categories. In tracker order, which decides a shared ID.
 static constexpr FAcNativeRoomDefinition NativeRoomDefinitions[] = {
 	{EAcNativeChatRoom::Allegiance, &AcCore::FChatRoomTracker::AllegianceRoomId, 0x1B, 0x12, TEXT("Allegiance")},
 	{EAcNativeChatRoom::General, &AcCore::FChatRoomTracker::GeneralRoomId, 0x23, 0x1B, TEXT("General")},
 	{EAcNativeChatRoom::Trade, &AcCore::FChatRoomTracker::TradeRoomId, 0x24, 0x1C, TEXT("Trade")},
 	{EAcNativeChatRoom::LookingForGroup, &AcCore::FChatRoomTracker::LookingForGroupRoomId, 0x25, 0x1D, TEXT("LFG")},
 	{EAcNativeChatRoom::Roleplay, &AcCore::FChatRoomTracker::RoleplayRoomId, 0x26, 0x1E, TEXT("Roleplay")},
+	{EAcNativeChatRoom::Olthoi, &AcCore::FChatRoomTracker::OlthoiRoomId, INDEX_NONE, 0x12, TEXT("Olthoi")},
 	{EAcNativeChatRoom::Society, &AcCore::FChatRoomTracker::SocietyRoomId, 0x2E, 0x20, TEXT("Society")},
-	{EAcNativeChatRoom::Olthoi, &AcCore::FChatRoomTracker::OlthoiRoomId, INDEX_NONE, 0x08, TEXT("Olthoi")},
 };
+
+// Retail (0x5CE730) matches a broadcast to a room by its ID alone, the rooms above first. A
+// member's own society fills the Society slot too, so retail labels it [Society]; these names are for the others.
+static constexpr FAcNativeRoomDefinition SocietyRoomDefinitions[] = {
+	{EAcNativeChatRoom::Society, &AcCore::FChatRoomTracker::CelestialHandRoomId, 0x2E, 0x20, TEXT("Celestial Hand")},
+	{EAcNativeChatRoom::Society, &AcCore::FChatRoomTracker::EldrytchWebRoomId, 0x2E, 0x20, TEXT("Eldrytch Web")},
+	{EAcNativeChatRoom::Society, &AcCore::FChatRoomTracker::RadiantBloodRoomId, 0x2E, 0x20, TEXT("Radiant Blood")},
+};
+
+static const FAcNativeRoomDefinition* FindNativeRoomDefinitionById(const AcCore::FChatRoomTracker& Tracker, uint32 RoomId)
+{
+	const auto Matches = [&](const FAcNativeRoomDefinition& Definition) { return Tracker.*Definition.Id == RoomId; };
+	if (const FAcNativeRoomDefinition* Definition = Algo::FindByPredicate(NativeRoomDefinitions, Matches))
+	{
+		return Definition;
+	}
+	return Algo::FindByPredicate(SocietyRoomDefinitions, Matches);
+}
+
+/**
+ * Retail's room callback (0x58B3C0) drops text that could pass for other lines or a name link: a line feed or a
+ * "<tell:" tag (0x56FB20). That check also drops more than 255 characters, which stock can not send. Mattekar can,
+ * so a long line shows.
+ */
+static bool IsForgedRoomText(const FString& Text)
+{
+	return Text.Contains(TEXT("<tell:"), ESearchCase::IgnoreCase) || Text.Contains(TEXT("\n"), ESearchCase::CaseSensitive);
+}
 
 static const FAcNativeRoomDefinition* FindNativeRoomDefinition(EAcNativeChatRoom Room)
 {
@@ -123,16 +152,13 @@ bool AcDecodeNativeRoomChat(const AcCore::FChatRoomTracker& Tracker, const uint8
 	AcCore::FByteReader Metadata(Broadcast.SenderMetadata.data(), Broadcast.SenderMetadata.size());
 	uint32 SenderId = 0;
 	int32 Result = 0;
-	uint32 WireType = 0;
-	if (!Metadata.ReadU32(SenderId) || !Metadata.ReadI32(Result) || Result < 0 || !Metadata.ReadU32(WireType))
+	if (!Metadata.ReadU32(SenderId) || !Metadata.ReadI32(Result) || Result < 0)
 	{
 		return false;
 	}
-	// ACE can report a society faction as its own chat type or as Society.
-	const EAcNativeChatRoom Room = WireType >= 7 && WireType <= 9
-		? EAcNativeChatRoom::Society : static_cast<EAcNativeChatRoom>(WireType);
-	const FAcNativeRoomDefinition* Definition = FindNativeRoomDefinition(Room);
-	if (!Definition || WireType > 10 || Broadcast.RoomId != Tracker.*Definition->Id)
+	const FAcNativeRoomDefinition* Definition = FindNativeRoomDefinitionById(Tracker, Broadcast.RoomId);
+	const FString Text = FromRoomText(Broadcast.Text);
+	if (!Definition || IsForgedRoomText(Text))
 	{
 		return false;
 	}
@@ -141,6 +167,6 @@ bool AcDecodeNativeRoomChat(const AcCore::FChatRoomTracker& Tracker, const uint8
 	OutLine.ChatType = Definition->TextType;
 	const FString Prefix = FString::Printf(TEXT("[%s] "), Definition->Name);
 	OutLine.SpeakerStart = Prefix.Len();
-	OutLine.Text = Prefix + FString::Printf(TEXT("%s says, \"%s\""), *OutLine.SpeakerName, *FromRoomText(Broadcast.Text));
+	OutLine.Text = Prefix + FString::Printf(TEXT("%s says, \"%s\""), *OutLine.SpeakerName, *Text);
 	return true;
 }

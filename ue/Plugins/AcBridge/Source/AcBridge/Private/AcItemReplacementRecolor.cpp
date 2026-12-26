@@ -457,9 +457,9 @@ static TMap<uint32, AcItemReplacement::FSurfaceTint> AcRetargetedTints(uint32 Se
 		{
 			continue;
 		}
-		// Copied at once: the cache may drop the buffer on a later lookup.
+		// Held at once: the cache may drop the buffer on a later lookup.
 		const FAcRuntimePaletteIndexMap* Map = Cache.FindRuntimePaletteIndexMap(*Override);
-		const TArray<uint16> Indices = Map ? Map->Indices : TArray<uint16>();
+		const FAcPaletteIndices Indices = Map ? Map->Indices : FAcPaletteIndices();
 		const FAcRuntimeDefaultPalette* Palette = Map ? Cache.FindRuntimeDefaultPalette(Map->BasePaletteId) : nullptr;
 		if (Indices.IsEmpty() || !Palette || Palette->Colors.IsEmpty())
 		{

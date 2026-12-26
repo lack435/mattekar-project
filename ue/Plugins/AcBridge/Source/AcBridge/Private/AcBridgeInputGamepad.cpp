@@ -343,6 +343,18 @@ bool UAcBridgeInput::CanUseGamepadCursor() const
 	return !Focused || !AcUiFocusPolicy::IsInsideShellWidget(Focused);
 }
 
+bool UAcBridgeInput::HandGamepadOver(const FKey& Key, bool bRepeat)
+{
+	// The cursor and the mark follow the device a frame later, so until then the press would still be the game's.
+	if (bRepeat || !Key.IsGamepadKey() || GetLastInputDevice() != EAcInputDevice::Gamepad || GamepadCursor.IsOn() ||
+		!GamepadCursor.IsWanted() || GamepadWheel.IsSending() || AcOnScreenKeyboard::IsOpen() || !CanUseGamepadCursor())
+	{
+		return false;
+	}
+	GamepadCursor.Take(Key);
+	return true;
+}
+
 bool UAcBridgeInput::HandleGamepadCursorPress(const FKey& Key, bool bRepeat)
 {
 	if (!AcGamepad::IsEnabled())
@@ -373,6 +385,7 @@ bool UAcBridgeInput::HandleGamepadCursorPress(const FKey& Key, bool bRepeat)
 		(!GamepadFocus.HasWindows() && !bStepping && Key == FindGamepadKey(TEXT("gamepad.cursor"))))
 	{
 		GamepadCursor.Take(Key);
+		LeaveMenusForGamepad();
 		GamepadCursor.Dismiss();
 		FSlateApplication& Slate = FSlateApplication::Get();
 		const TSharedPtr<SWidget> Focused = Slate.GetUserFocusedWidget(0);
@@ -413,6 +426,27 @@ bool UAcBridgeInput::HandleGamepadCursorPress(const FKey& Key, bool bRepeat)
 	return bStepping ? GamepadFocus.Press(Key, false) : GamepadCursor.Press(Key, false);
 }
 
+void UAcBridgeInput::LeaveMenusForGamepad()
+{
+	if (UAcUiDropdown::IsAnyListOpen())
+	{
+		FSlateApplication::Get().DismissAllMenus();
+	}
+	UAcUiContextMenu::CloseOpenMenu();
+	// Unanswered, a window's question would hold the game's own buttons back.
+	for (UAcUiConfirmation* Asking : FindPendingQuestions())
+	{
+		Asking->Dismiss();
+	}
+}
+
+TArray<UAcUiConfirmation*> UAcBridgeInput::FindPendingQuestions() const
+{
+	TArray<UAcUiConfirmation*> Asking = UAcUiConfirmation::FindPending();
+	Asking.RemoveAll([CurrentWorld = World.Get()](const UAcUiConfirmation* Each) { return Each->GetWorld() != CurrentWorld; });
+	return Asking;
+}
+
 bool UAcBridgeInput::LeaveTextFieldForGamepad(const FKey& Key)
 {
 	const bool bCancel = Key == FindGamepadKey(TEXT("gamepad.cancel"));
@@ -438,8 +472,7 @@ bool UAcBridgeInput::CloseTopForGamepad()
 {
 	const UWorld* CurrentWorld = World.Get();
 	// A window's question first, whichever window is on top.
-	TArray<UAcUiConfirmation*> Asking = UAcUiConfirmation::FindPending();
-	Asking.RemoveAll([CurrentWorld](const UAcUiConfirmation* Each) { return Each->GetWorld() != CurrentWorld; });
+	const TArray<UAcUiConfirmation*> Asking = FindPendingQuestions();
 	if (!Asking.IsEmpty() && !UAcUiContextMenu::GetOpenMenu())
 	{
 		return Asking.Last()->Dismiss();

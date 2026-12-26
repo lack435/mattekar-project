@@ -39,6 +39,8 @@ void FAcNativeSessionWorker::PumpCharacterEntry(double Now)
 	{
 		SelectedId = CharacterId;
 		bLogoffConfirmed = false;
+		bLoggedBadPlayerPose = false;
+		bLoggedBadObjectPose = false;
 		ApplicationDeadline = Now + LoginTimeoutSeconds;
 		Publish(EAcNativeSessionPhase::Entering);
 		Send(LoginQueue, Words({AcCore::EnterWorldRequestMessageType}));

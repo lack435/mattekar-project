@@ -129,6 +129,7 @@ void SAcGamepadWheel::Show(TArray<FPlace> NewPlaces, int32 NewMarked, const FKey
 		TArray<FAcGamepadHint> Line;
 		Line.Add({EKeys::Gamepad_Left2D, LOCTEXT("Choose", "Choose"), EKeys::Gamepad_Right2D});
 		Line.Add({HoldKey, LOCTEXT("LetGo", "Let Go to Open")});
+		Line.Add({EKeys::Gamepad_FaceButton_Top, LOCTEXT("Chat", "Chat")});
 		Line.Add({EKeys::Gamepad_FaceButton_Right, LOCTEXT("Cancel", "Cancel")});
 		Hints->SetContent(SNew(SBorder).BorderImage(&Plate).Padding(FMargin(10.0f, 3.0f))
 			.BorderBackgroundColor(AcTextStyle::Color(EPalette::Backdrop, 0.9f))

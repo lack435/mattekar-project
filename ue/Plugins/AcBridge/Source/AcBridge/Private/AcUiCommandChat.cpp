@@ -58,7 +58,7 @@ static const FUiChatSampleLine GUiChatSampleLines[] = {
 	{EAcChatKind::Lfg, 0x1D, TEXT("[LFG] Fay says, \"Looking for a group in the Direlands.\"")},
 	{EAcChatKind::Roleplay, 0x1E, TEXT("[Roleplay] Gus says, \"The Hopeslayer stirs.\"")},
 	{EAcChatKind::Society, 0x20, TEXT("[Celestial Hand] Hal says, \"For the Hand!\"")},
-	{EAcChatKind::Channel, 0x08, TEXT("[Olthoi] Ivy says, \"Anyone out there?\"")},
+	{EAcChatKind::Allegiance, 0x12, TEXT("[Olthoi] Ivy says, \"Anyone out there?\"")},
 	{EAcChatKind::Appraisal, 0x10, TEXT("You appraise the Pyreal Mote.")},
 	{EAcChatKind::Help, 0x0F, TEXT("Unknown command: nosuch")},
 	{EAcChatKind::Magic, 0x07, TEXT("You cast Strength Self I.")},

@@ -201,6 +201,118 @@ bool FAcNativeContainerRangeCloseTest::RunTest(const FString& Parameters)
 	return TAcNativeSessionWorkerTestAccess<FAcNativeContainerRangeCloseTest>::Run(*this);
 }
 
+class FAcNativeContainerVendorTest;
+template <>
+struct TAcNativeSessionWorkerTestAccess<FAcNativeContainerVendorTest>
+{
+	static bool Run(FAutomationTestBase& Test);
+};
+
+// #9637: retail shows a vendor or a container outside the pack, never both. Using the container closes the vendor;
+// a vendor's list closes the container and tells the server.
+bool TAcNativeSessionWorkerTestAccess<FAcNativeContainerVendorTest>::Run(FAutomationTestBase& Test)
+{
+	using Fixture = FAcNativeDecalSessionTestAccess;
+	constexpr uint32 Root = 0x80002000;
+	constexpr uint32 Pack = 0x80002002;
+	constexpr uint32 NextRoot = 0x80002003;
+	constexpr uint32 VendorId = 0x70001234;
+	Fixture::FLoopbackSession Session;
+	if (!Test.TestTrue(TEXT("the loopback session opens"), Fixture::OpenLoopbackSession(Session)))
+	{
+		return false;
+	}
+	FAcNativeSessionWorker& Worker = *Session.Worker;
+	const double Now = FPlatformTime::Seconds();
+	const auto Inbound = [&](std::initializer_list<uint32> Words)
+	{
+		Worker.HandleMessage(reinterpret_cast<const uint8*>(Words.begin()), Words.size() * sizeof(uint32), 0, Now);
+	};
+	const auto OpenVendor = [&](uint32 Sequence)
+	{
+		Inbound({0xF7B0, Fixture::Player, Sequence, 0x62, VendorId, 1, 0, 25000, 1, 0x3F800000, 0x3F800000, 0, 0, 0, 0});
+	};
+	const auto Use = [&](uint32 ItemId)
+	{
+		Worker.PendingInventory = {AcCore::EInventoryRefusal::None, AcCore::EInventoryActionType::Use, ItemId};
+		return Worker.SendInventoryDecision(ItemId, Now, true);
+	};
+	const auto LastSent = [&](std::initializer_list<uint32> Words)
+	{
+		uint8 Datagram[512]{};
+		int32 Read = 0;
+		int32 Last = 0;
+		uint8 Kept[512]{};
+		while (Session.Peer->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromMilliseconds(200)) &&
+			Session.Peer->Recv(Datagram, sizeof(Datagram), Read))
+		{
+			Last = Read;
+			FMemory::Memcpy(Kept, Datagram, Read);
+		}
+		const int32 Size = static_cast<int32>(Words.size() * sizeof(uint32));
+		return Last >= Size && FMemory::Memcmp(Kept + Last - Size, Words.begin(), Size) == 0;
+	};
+	Inbound({AcCore::CreatePlayerMessageType, Fixture::Player});
+	Inbound({0xF745, Root, 0x11, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0x1022008Fu, 0x200, 5, 0xFFFF});
+	Inbound({0xF745, Pack, 0x11, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0x200, 1, 10});
+	Inbound({0xF7B0, Fixture::Player, 1, 0x22, Pack, Fixture::Player, 0, 1});
+	OpenVendor(2);
+	Test.TestEqual(TEXT("the vendor is open"), Worker.Vendor.Id, VendorId);
+	Use(Pack);
+	Test.TestEqual(TEXT("the player's own pack keeps the vendor"), Worker.Vendor.Id, VendorId);
+	Test.TestTrue(TEXT("a use of a container outside is sent"), Use(Root));
+	Test.TestTrue(TEXT("and closes the vendor"), !Worker.Vendor.Id && !Worker.WorldState.GetVendor()
+		&& Worker.Vendor.CloseReason == AC_VENDOR_CLOSE_USER);
+	Inbound({0xF7B0, Fixture::Player, 3, 0x196, Root, 0});
+	Test.TestEqual(TEXT("the container opens"), Worker.ExternalContainer.GetOpenId(), Root);
+	OpenVendor(4);
+	Test.TestTrue(TEXT("a vendor's list closes the container"),
+		!Worker.ExternalContainer.GetOpenId() && Worker.Vendor.Id == VendorId);
+	Test.TestTrue(TEXT("and the server hears that the viewing ended"),
+		LastSent({0xF7B1, Worker.LastActionSequence.load(), 0x0195, Root}));
+	const uint32 Sequence = Worker.LastActionSequence.load();
+	OpenVendor(5);
+	Test.TestEqual(TEXT("a vendor's next list has nothing left to close"), Worker.LastActionSequence.load(), Sequence);
+	Use(Root);
+	OpenVendor(6);
+	Inbound({0xF7B0, Fixture::Player, 7, 0x196, Root, 0});
+	Test.TestTrue(TEXT("a vendor's list ends the walk to a container too"),
+		!Worker.ExternalContainer.GetOpenId() && !Worker.ExternalContainer.IsOpening() && Worker.Vendor.Id == VendorId);
+
+	// One container open and the next still opening: the server hears about each, but not twice about one.
+	Inbound({0xF745, NextRoot, 0x11, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0x1022008Fu, 0x200, 5, 0xFFFF});
+	const auto OpenThenUseNext = [&](uint32 InboundSequence)
+	{
+		Use(Root);
+		Inbound({0xF7B0, Fixture::Player, InboundSequence, 0x196, Root, 0});
+		Use(NextRoot);
+		Test.TestTrue(TEXT("one is open and the next is opening"),
+			Worker.ExternalContainer.GetOpenId() == Root && Worker.ExternalContainer.IsOpening());
+	};
+	OpenThenUseNext(8);
+	const uint32 BeforeBoth = Worker.LastActionSequence.load();
+	OpenVendor(9);
+	Test.TestEqual(TEXT("both are ended"), Worker.LastActionSequence.load(), BeforeBoth + 2u);
+	Test.TestTrue(TEXT("the one still opening too"),
+		LastSent({0xF7B1, Worker.LastActionSequence.load(), 0x0195, NextRoot}));
+	OpenThenUseNext(10);
+	Worker.ExternalContainer.BeginUse(Worker.WorldState, Root, true, Now);
+	const uint32 BeforeOne = Worker.LastActionSequence.load();
+	OpenVendor(11);
+	Test.TestEqual(TEXT("a close already sent is not sent again"), Worker.LastActionSequence.load(), BeforeOne + 1u);
+	return Test.TestTrue(TEXT("and the one still opening is ended"),
+		LastSent({0xF7B1, Worker.LastActionSequence.load(), 0x0195, NextRoot}));
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeContainerVendorTest,
+	"Mattekar.NativeCore.Gameplay.ContainerVendor",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeContainerVendorTest::RunTest(const FString& Parameters)
+{
+	return TAcNativeSessionWorkerTestAccess<FAcNativeContainerVendorTest>::Run(*this);
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeHouseHookPlacementTest,
 	"Mattekar.NativeCore.Gameplay.HouseHookPlacement",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

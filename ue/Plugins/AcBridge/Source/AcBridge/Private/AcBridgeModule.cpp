@@ -28,6 +28,7 @@
 #include "AcScreenshot.h"
 #include "AcSeasonDomain.h"
 #include "AcShadowCasterRefresh.h"
+#include "AcDistanceFieldRebuild.h"
 #include "AcUiPresentation.h"
 #include "AcUiTheme.h"
 #include "AcUpscalerDebugViewGuard.h"
@@ -120,6 +121,7 @@ public:
 		AcUiThemeOverlays::Shutdown();
 		AcUpscalerDebugViewGuard::Shutdown();
 		AcShadowCasterRefresh::Shutdown();
+		AcDistanceFieldRebuild::Shutdown();
 		AcAutomationWorldReclaim::Shutdown();
 		AcAutomationScalabilityHold::Shutdown();
 		AcGameThreadStallWatchdog::Shutdown();

@@ -2,6 +2,7 @@
 
 #include "AcFindTargetDomain.h"
 #include "AcFindTargetWidgetParts.h"
+#include "AcShellGamepad.h"
 #include "AcTextStyle.h"
 #include "AcUiPanelRegistry.h"
 #include "AcUiPresentation.h"
@@ -261,6 +262,7 @@ UWidget* UAcFindTargetWidget::BuildWatchListPage()
 void UAcFindTargetWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
+	AcShellGamepad::FollowDevice(*this, [this]() { Refresh(); });
 	KeepScrollBarRoom(*NearbyRows);
 	KeepScrollBarRoom(*DetectedRows);
 	KeepScrollBarRoom(*WatchRows);

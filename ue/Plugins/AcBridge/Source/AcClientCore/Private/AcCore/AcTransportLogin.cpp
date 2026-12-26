@@ -76,6 +76,26 @@ namespace AcCore
 		return true;
 	}
 
+	bool MakeTransportAccountPasswordAuth(std::string_view Account, std::string_view Password,
+		uint32_t ConnectionSequence, FTransportLogon& OutAuth)
+	{
+		OutAuth = {};
+		constexpr size_t RetailPreambleSize = GetPackedLogonStringSize(RetailLogonVersion) + sizeof(uint32_t);
+		if (Account.empty() || Password.empty() || Account.size() > MaxLogonBodySize ||
+			Password.size() > MaxLogonBodySize || Account.find('\0') != std::string_view::npos ||
+			Account.find(':') != std::string_view::npos || Password.find('\0') != std::string_view::npos ||
+			RetailPreambleSize + 20 + 2 + Account.size() + 1 + Password.size() + 3 > MaxLogonBodySize)
+		{
+			return false;
+		}
+		OutAuth.Type = 1;
+		OutAuth.ConnectionSequence = ConnectionSequence;
+		// Reserved first, so no reallocation leaves the password in freed memory. The caller clears it after use.
+		OutAuth.Account.reserve(Account.size() + 1 + Password.size());
+		OutAuth.Account.append(Account).append(1, ':').append(Password);
+		return true;
+	}
+
 	bool EncodeTransportLogon(const FTransportLogon& Auth, FTransportOption& OutOption)
 	{
 		OutOption = {};

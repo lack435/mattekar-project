@@ -37,8 +37,10 @@ static ESnowRoof FindSnowRoof(const UStaticMeshComponent& Component)
 	}
 	const FLightingChannels& Channels = Component.LightingChannels;
 	if (!Channels.bChannel0 || !Channels.bChannel1 || Channels.bChannel2) { return ESnowRoof::None; }
-	const FCustomPrimitiveData& Data = Component.GetCustomPrimitiveData();
-	if (!Data.Data.IsValidIndex(AcPrimitiveDataSlots::WinterAffinity) || Data.Data[AcPrimitiveDataSlots::WinterAffinity] <= 0.0f)
+	// Under its snow layer a roof keeps its snow in the second slot.
+	const TArray<float>& Data = Component.GetCustomPrimitiveData().Data;
+	const auto HasSnow = [&Data](int32 Slot) { return Data.IsValidIndex(Slot) && Data[Slot] > 0.0f; };
+	if (!HasSnow(AcPrimitiveDataSlots::WinterAffinity) && !HasSnow(AcPrimitiveDataSlots::WinterSteepAffinity))
 	{
 		return ESnowRoof::None;
 	}
@@ -182,6 +184,8 @@ bool FAcWinterRoofLightingTest::RunTest(const FString&)
 	TestEqual(TEXT("nothing is added outside Winter"), GetFill(*Piece), 0.0f);
 	Piece->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::WinterAffinity, 0.0f);
 	TestTrue(TEXT("a bare roof keeps architecture lighting"), FindSnowRoof(*Piece) == ESnowRoof::None);
+	Piece->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::WinterSteepAffinity, 1.0f);
+	TestTrue(TEXT("a roof under its snow layer still counts"), FindSnowRoof(*Piece) != ESnowRoof::None);
 	return true;
 }
 #endif

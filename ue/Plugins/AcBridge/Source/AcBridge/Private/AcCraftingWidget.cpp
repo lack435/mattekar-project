@@ -7,6 +7,8 @@
 #include "AcInventoryPackDragOperation.h"
 #include "AcInventoryWidget.h"
 #include "AcInventoryDomain.h"
+#include "AcGamepadWindow.h"
+#include "AcShellGamepad.h"
 #include "AcInventoryDragOperation.h"
 #include "AcInventoryHelpers.h"
 #include "AcInventoryItemWidget.h"
@@ -68,6 +70,7 @@ void UAcCraftingWidget::SetCraftingDomain(UAcCraftingDomain* InDomain)
 void UAcCraftingWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
+	AcShellGamepad::FollowDevice(*this, [this]() { ApplyModel(); });
 	CraftingModel = Domain ? Domain->GetModel() : nullptr;
 	InventoryDomain = Domain ? Domain->GetInventoryDomain() : nullptr;
 	InventoryModel = Domain ? Domain->GetInventoryModel() : nullptr;
@@ -545,10 +548,26 @@ bool UAcCraftingWidget::DropOwnedItemsForTooling(const TArray<int64>& Iids)
 	return HandleInventoryDrop(Drag);
 }
 
-FText UAcCraftingWidget::GetDoubleClickedItemLabel() const
+TOptional<FText> UAcCraftingWidget::GetDoubleClickedItemLabel() const
 {
 	return IsEffectivelyShown() && CraftingModel && CraftingModel->IsSessionOpen()
-		? LOCTEXT("GamepadSalvage", "Add to Salvage") : FText::GetEmpty();
+		? LOCTEXT("GamepadSalvage", "Add to Salvage") : TOptional<FText>();
+}
+
+void UAcCraftingWidget::DescribeForGamepad(FAcGamepadWindow& Out)
+{
+	Out.OpensOn = TEXT("Inventory");
+	if (SlotScroll)
+	{
+		Out.Panes = {{SlotScroll->GetCachedWidget()}};
+	}
+	if (SubmitButton && SubmitButton->GetIsEnabled())
+	{
+		// It asks before anything is destroyed.
+		Out.MainLabel = SubmitButton->GetLabel();
+		Out.Main = [this]() { SubmitForTooling(); };
+	}
+	Out.ItemPress = [](const UAcUiItemSlot&) { return FAcGamepadWindow::FItemPress{LOCTEXT("GamepadTakeOut", "Take Out")}; };
 }
 
 bool UAcCraftingWidget::TakeDoubleClickedItem(int64 Iid)
@@ -775,9 +794,14 @@ void UAcCraftingWidget::ApplyModel()
 		// One line: how to start; once items are staged, Salvage Multiple's rule while it constrains the
 		// salvage, and how one comes back out.
 		const bool bOneMaterial = !bObservedSalvagePolicyAvailable || !bObservedSalvagePolicy;
-		const FText Hint = !bStaged ? LOCTEXT("HintEmpty", "Drag items from your pack here to salvage them.")
-			: bOneMaterial ? LOCTEXT("HintOneMaterial", "One material type per salvage. Double-click an item to take it out.")
-			: LOCTEXT("HintTakeOut", "Double-click an item to take it out.");
+		const FText Hint = !bStaged
+			? AcShellGamepad::ForDevice(LOCTEXT("HintEmpty", "Drag items from your pack here to salvage them."),
+				LOCTEXT("HintEmptyPad", "Press A on items in your inventory to add them."))
+			: bOneMaterial
+			? AcShellGamepad::ForDevice(LOCTEXT("HintOneMaterial", "One material type per salvage. Double-click an item to take it out."),
+				LOCTEXT("HintOneMaterialPad", "One material type per salvage. Press A on an item to take it out."))
+			: AcShellGamepad::ForDevice(LOCTEXT("HintTakeOut", "Double-click an item to take it out."),
+				LOCTEXT("HintTakeOutPad", "Press A on an item to take it out."));
 		HintText->SetText(Hint);
 		HintText->SetVisibility(bPending ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	}
@@ -933,10 +957,11 @@ void UAcCraftingWidget::ApplyEmptySlots()
 			UAcUiItemSlot* Created = WidgetTree->ConstructWidget<UAcUiItemSlot>(UAcUiItemSlot::StaticClass(),
 				*FString::Printf(TEXT("CraftingSlotEmpty%d"), Index));
 			Created->SetDropHandler(FAcUiItemSlotDropHandler::CreateUObject(this, &UAcCraftingWidget::HandleEmptySlotDrop));
-			UAcTooltipWidget::Apply(Created, LOCTEXT("EmptySlot", "Drag an item here to salvage it."));
 			EmptySlotPool.Add(Created);
 		}
 		UAcUiItemSlot* Cell = EmptySlotPool[Index];
+		UAcTooltipWidget::Apply(Cell, AcShellGamepad::ForDevice(LOCTEXT("EmptySlot", "Drag an item here to salvage it."),
+			LOCTEXT("EmptySlotPad", "Move an item here to salvage it.")));
 		Cell->SetTileSize(SlotSize);
 		Cell->ClearArt();
 		Cell->SetDropFeedback(EAcUiItemSlotDrop::None);

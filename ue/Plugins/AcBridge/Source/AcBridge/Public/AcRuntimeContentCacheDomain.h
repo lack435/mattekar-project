@@ -4,6 +4,8 @@
 #include "Async/Future.h"
 #include "Containers/Map.h"
 #include "Math/Transform.h"
+#include "Templates/Atomic.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/ObjectPtr.h"
 
@@ -425,5 +427,8 @@ private:
 	friend class FAcBiomeRuntimeSpeciesLifecycleTest;
 	/** The lifecycle fixture exercises real decoding and commit without scheduling unrelated mesh reps. */
 	bool bPrepareInlineForTesting = false;
+	friend class FAcRuntimeContentPipelineDropTest;
+	/** Runs on the worker while it holds an item's prepared uploads, with the cache's cancellation flag. */
+	TFunction<void(const TAtomic<bool>&)> HoldUploadsForTesting;
 #endif
 };

@@ -17,6 +17,7 @@ class UAcWorldStreamer;
 class UStaticMesh;
 class UTexture2D;
 struct FAcFrameContextV2;
+struct FAcNativeEnvironment;
 struct FAcParticleDrawPolicy;
 struct FAcParticleViewSettings;
 struct FAcRuntimeMaterialBindingData;
@@ -127,6 +128,11 @@ namespace AcOriginalViewScenePrivate
 		const FOriginalViewRoomLighting* Room, const FSkyDraw* Sky = nullptr, bool bSceneryArchive = false,
 		const FParticleDraw* Particle = nullptr, const FOriginalViewObjectTextures* ObjectTextures = nullptr,
 		const AcOriginalView::FEntityDraw* Entity = nullptr, const AcOriginalView::FDetailTexture* Detail = nullptr);
+
+	// Draws the landscape under the server's fog (#9654): its light, its fog and the fogged sky.
+	void ApplyNativeEnvironment(const FAcNativeEnvironment& Environment, AcOriginalView::FFrame& OutFrame);
+	// The light on terrain leaves out the share the sun's strength adds to objects.
+	FVector3f OriginalViewTerrainAmbient(uint32 SourceColor, float AmbientLevel, const FVector3f& LightDirection);
 
 	void AppendOriginalViewMesh(UAcRuntimeContentCacheDomain& Cache,
 		const FOriginalViewPlacement& Placement, const FVector& Camera, AcOriginalView::FFrame& OutFrame,

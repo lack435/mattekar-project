@@ -79,8 +79,10 @@ The installed client's `gmUIFlow::RecvNotice_CharacterError` at `0x47ABC0`
 selects the localized notice from a 24-entry jump table at `0x47AD38`.
 Read-only live disassembly verified the selector and its token pointers:
 
-- Table key `0x10000002`: errors 1, 3, 4/8, 9, 10, 14, 21 and 24.
-- Table key `0x1000000A`: errors 5, 6, 11-13, 15-20 and 23.
+- Every token is in the string table of key `0x10000002`, set once at `0x47ABD2`.
+- The value the selector keeps beside each token is the UI mode the flow then enters with the text, as
+  `gmUIFlow` registers them: `0x10000002` (`gmDisconnectedUI`) for errors 1, 3, 4, 8 to 10, 14, 21 and 24, and
+  `0x1000000A` (`gmCharacterManagementUI`, the character list) for 5, 6, 11 to 13, 15 to 20 and 23.
 - Errors 2, 7, 22 and out-of-range values reach the default branch without
   a stock notice. Do not infer a server meaning from that default.
 

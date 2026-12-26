@@ -129,6 +129,12 @@ public:
 		return SButton::OnFocusReceived(MyGeometry, InFocusEvent);
 	}
 
+	/** Slate's own mark only on a skin's piece, which carries no edge (#9634). */
+	virtual const FSlateBrush* GetFocusBrush() const override
+	{
+		return SkinFamily.IsNone() && !IsSkinSegment() ? nullptr : SButton::GetFocusBrush();
+	}
+
 	/** Called when a key reaches the tab while it holds a pointer's focus: the keyboard has it now. */
 	void SetOnKeyboardTookFocus(const FSimpleDelegate& InDelegate) { KeyboardTookFocus = InDelegate; }
 

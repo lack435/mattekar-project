@@ -54,8 +54,13 @@ CAPS = {
     WORLD + 'CastleFortifications/M_fort_9': 'open_roof_and_walls',
     # Gharu'ndim clay, dome tile and canopy cloth, the roof decks and wall tops beside them, and the baked far models.
     GHARUNDIM + 'Bazaar/M_roof_clay': 'open_roof_and_walls',
+    GHARUNDIM + 'Bazaar/M_green': 'open_roof_and_walls',
     GHARUNDIM + 'TowerHouse25E6/M_clay': 'open_roof_and_walls',
     **{GHARUNDIM + finish: 'shingle_and_walls' for finish in (
+        # The tile along the edges of the bazaar's roofs, and the boards of open decks. A room's ceiling wears the
+        # boards too, but no snow value (#9646).
+        'Bazaar/M_roofline_ceramic',
+        'Bazaar/M_native_timber',
         'Bazaar/M_dome_tile', 'Bazaar/M_terracotta', 'Bazaar/M_roof_lime', 'Bazaar/M_roofline_cap',
         'BazaarInterior/M_exterior_stone', 'BazaarInterior/M_exterior_plaster',
         'Terrace/M_plaster', 'Terrace/M_coping_cap',

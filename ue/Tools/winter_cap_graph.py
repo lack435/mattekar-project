@@ -27,6 +27,8 @@ WORLD_MPC = RUNTIME + '/MPC_AcWorld'
 COVERAGE_DEFAULT = RUNTIME + '/T_AcCoverageDefault'
 AFFINITY = 'WinterCapAffinity'
 AFFINITY_DATA_INDEX = 12  # AcPrimitiveDataSlots::WinterAffinity
+STEEP_AFFINITY = 'WinterCapSteepAffinity'  # the placement's, while a snow layer lies on the roof and AFFINITY is 0
+STEEP_AFFINITY_DATA_INDEX = 28  # AcPrimitiveDataSlots::WinterSteepAffinity
 SKY_FILL = 'WinterCapSkyFill'
 SKY_FILL_DATA_INDEX = 22  # AcPrimitiveDataSlots::WinterCapSkyFill
 UPRIGHT = 'WinterCapUpright'  # On finishes that cover walls too: UAcWinterRoofSnow never relights a piece that wears one
@@ -115,10 +117,14 @@ float Reveal = smoothstep(RevealAt, RevealAt + 0.2, Winter);
 """
 
 COVER_HLSL = """
-float Uniform = saturate(Affinity) * saturate(Exposure);
+float Uniform = saturate(max(Affinity, SteepAffinity)) * saturate(Exposure);
 float Winter = saturate(Season);
 [branch] if (Winter * Uniform <= 0.0) return float2(0.0, 0.5);
 float Slope = smoothstep(SlopeMin, SlopeMax, Geo.z);
+// Under a snow layer the paint stays only where the roof is too steep for the layer (#9645), which starts at a normal
+// Z of 0.42 (AcWinterRoofSnowMesh::FSettings::BareSlope). The layer reads the pitch over the drops between the courses
+// too: shingles that lie at 0.49 (the general stores' cross gable) are already too steep for it.
+if (Affinity <= 0.0) Slope *= 1.0 - smoothstep(0.50, 0.56, Geo.z);
 if (Slope <= 0.0) return float2(0.0, 0.5);
 """ + PATCH_HLSL + """\
 float Cover = Uniform * Slope;
@@ -316,11 +322,18 @@ def compose_winter_cap(mat, profile, open_sky=None, grip=None):
         affinity.set_editor_property('default_value', 0.0)
         affinity.set_editor_property('use_custom_primitive_data', True)
         affinity.set_editor_property('primitive_data_index', AFFINITY_DATA_INDEX)
+        steep = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter)
+        for key, value in dict(parameter_name=STEEP_AFFINITY, default_value=0.0, use_custom_primitive_data=True,
+                               primitive_data_index=STEEP_AFFINITY_DATA_INDEX).items():
+            steep.set_editor_property(key, value)
         if settings['coverage']:
             # Behind the season: outside Winter, or with no cover, the finish does not read the coverage at all.
             snows = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply)
             _connect(season, snows, 'A')
-            _connect(affinity, snows, 'B')
+            either = mel.create_material_expression(mat, unreal.MaterialExpressionAdd)
+            _connect(affinity, either, 'A')
+            _connect(steep, either, 'B')
+            _connect(either, snows, 'B')
             exposure = weather.build_sky_open(mat, WORLD_MPC, COVERAGE_DEFAULT, x=-5200, y=2600, sample_enable=snows)
             # An unbound exterior finish (the gate's default 0) has no landblock coverage: keep it bare.
             gate = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter)
@@ -340,7 +353,7 @@ def compose_winter_cap(mat, profile, open_sky=None, grip=None):
         position = precision_field.add_world_position_cm(create, WORLD_MPC, -4800, 2400)
 
         cover = _custom(mat, MARKER, unreal.CustomMaterialOutputType.CMOT_FLOAT2,
-                        ('Season', 'Affinity', 'Exposure', 'Geo', 'WorldPos', 'SlopeMin', 'SlopeMax',
+                        ('Season', 'Affinity', 'SteepAffinity', 'Exposure', 'Geo', 'WorldPos', 'SlopeMin', 'SlopeMax',
                          'Amount', 'Edge', 'MinDepth'),
                         COVER_HLSL)
         if settings.get('beds'):
@@ -363,7 +376,8 @@ def compose_winter_cap(mat, profile, open_sky=None, grip=None):
             minimum = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter)
             minimum.set_editor_property('parameter_name', 'WinterRoofMinDepth')
             minimum.set_editor_property('default_value', 0.96)
-        for source, pin in ((season, 'Season'), (affinity, 'Affinity'), (exposure, 'Exposure'), (geometry, 'Geo'),
+        for source, pin in ((season, 'Season'), (affinity, 'Affinity'), (steep, 'SteepAffinity'),
+                            (exposure, 'Exposure'), (geometry, 'Geo'),
                             (position, 'WorldPos'), (_constant(mat, settings['slope'][0]), 'SlopeMin'),
                             (_constant(mat, settings['slope'][1]), 'SlopeMax'),
                             (_constant(mat, settings['amount']), 'Amount'), (_constant(mat, settings['edge']), 'Edge'),

@@ -82,6 +82,14 @@ static TAutoConsoleVariable<int32> CVarRuntimeMeshRepDiskCacheMaxMB(
 	TEXT("7/8 of the cap. Evicted entries regenerate on the next visit."),
 	ECVF_Default);
 
+static TAutoConsoleVariable<int32> CVarRuntimeMeshRepCompressInMemory(
+	TEXT("ac.RuntimeMeshRepCompressInMemory"),
+	1,
+	TEXT("#9608. 1 = hold the streamed part of runtime distance fields compressed in memory; the renderer unpacks\n")
+	TEXT("each detail level on a background task when it asks for it (default). 0 = hold it at full size.\n")
+	TEXT("Applies to fields loaded or built from then on."),
+	ECVF_Default);
+
 namespace
 {
 	// Bump when MkDistanceFieldBuilder / MkCardBuilder output changes meaning or quality (e.g.
@@ -881,12 +889,25 @@ namespace MattekarMeshRepresentation
 		return Result;
 	}
 
+	void CompactDistanceFieldInMemory(FDistanceFieldVolumeData& DistanceField)
+	{
+		if (CVarRuntimeMeshRepCompressInMemory.GetValueOnAnyThread() != 0)
+		{
+			DistanceField.CompressStreamableMips();
+		}
+	}
+
 	bool StoreMeshRepresentationToDisk(
 		uint64 GeometryHash,
 		const FDistanceFieldVolumeData* DistanceField,
 		const FCardRepresentationData* Cards)
 	{
 		if (DistanceField == nullptr && Cards == nullptr)
+		{
+			return false;
+		}
+		// The file holds the streamed mips at full size, so a field is stored before it is compacted.
+		if (DistanceField != nullptr && !ensure(!DistanceField->CompressedStreamableMips.IsValid()))
 		{
 			return false;
 		}

@@ -99,6 +99,12 @@ The receive route and its display category are separate. Stock publishes ordinar
 as chat type `0x12` for both a self echo and a peer's speech. The speaker link and `[Allegiance]` prefix
 are present in both cases. Stock's Trade room publishes `0x1C`.
 
+The formatter (`0x5CE730`) finds the room by its ID alone, in tracker order, and ignores the chat type in the
+metadata. It writes `[Room] Name says, "text"`. The categories are `0x12` for Allegiance and Olthoi, `0x1B` to `0x1E`
+for General, Trade, LFG and Roleplay, and `0x20` for Society, Celestial Hand, Eldrytch Web and Radiant Blood. Before
+it, the callback (`0x58B3C0`) drops text of more than 255 characters, with a line feed or with a `<tell:` tag in any
+case (`0x56FB20`); the send path applies the same check. Mattekar sends longer room text, so it only drops the last two.
+
 `StartupTurbineChatSystem` (`0x57FCC0`) registers `/a`, `/guild` and
 `/gu` with `DoTurbineChat_Allegiance` (`0x57F8B0`). A hosted Allegiance
 talk-focus send uses that room route. Preserve the separate explicit

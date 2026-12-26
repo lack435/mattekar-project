@@ -5,6 +5,9 @@
 #include "AcDatOverlayIndex.h"
 #include <algorithm>
 #include <array>
+#include <iterator>
+#include <system_error>
+#include <tuple>
 #include <utility>
 
 namespace AcCore
@@ -14,9 +17,29 @@ namespace AcCore
 	static constexpr size_t NodeEntryLimit = 61;
 	static constexpr size_t NodeSize = NodeChildCount * 4 + 4 + NodeEntryLimit * 24;
 
+	namespace
+	{
+		// The file as it was when it was indexed: a replaced or patched one gets an index of its own.
+		using FIndexKey = std::tuple<std::filesystem::path, uint64_t, std::filesystem::file_time_type, uint32_t>;
+
+		struct FIndexRegistry
+		{
+			std::mutex Mutex;
+			std::map<FIndexKey, std::weak_ptr<const std::map<uint32_t, FDatEntry>>> Indexes;
+		};
+	}
+
+	static FIndexRegistry& GetIndexRegistry()
+	{
+		static FIndexRegistry Registry;
+		return Registry;
+	}
+
 	bool FDatContainer::OpenFile(const std::filesystem::path& Path, uint32_t& OutRootOffset)
 	{
-		Entries.clear();
+		Installed.reset();
+		OverlayEntries.clear();
+		RemovedIds.clear();
 		OverlayOffsets.clear();
 		OverlayFile = std::ifstream();
 		OutRootOffset = 0;
@@ -55,13 +78,54 @@ namespace AcCore
 		{
 			return false;
 		}
-		std::unordered_set<uint32_t> Visited;
-		if (RootOffset && !LoadDirectory(RootOffset, 0, Visited))
+		if (RootOffset)
 		{
-			Entries.clear();
-			return false;
+			Installed = FindOrLoadIndex(Path, RootOffset);
 		}
-		return true;
+		return !RootOffset || Installed;
+	}
+
+	std::shared_ptr<const FDatContainer::FIndex> FDatContainer::FindOrLoadIndex(const std::filesystem::path& Path,
+		uint32_t RootOffset) const
+	{
+		std::error_code PathError;
+		std::error_code TimeError;
+		const FIndexKey Key{std::filesystem::canonical(Path, PathError), FileLength,
+			std::filesystem::last_write_time(Path, TimeError), RootOffset};
+		const bool bShareable = !PathError && !TimeError;
+		FIndexRegistry& Registry = GetIndexRegistry();
+		if (bShareable)
+		{
+			std::lock_guard<std::mutex> Lock(Registry.Mutex);
+			const auto Known = Registry.Indexes.find(Key);
+			if (std::shared_ptr<const FIndex> Shared = Known == Registry.Indexes.end() ? nullptr : Known->second.lock())
+			{
+				return Shared;
+			}
+		}
+		// Read outside the lock: the cell file takes a while, and another thread may want a small one meanwhile.
+		std::shared_ptr<FIndex> Loaded = std::make_shared<FIndex>();
+		std::unordered_set<uint32_t> Visited;
+		if (!LoadDirectory(RootOffset, 0, Visited, *Loaded))
+		{
+			return nullptr;
+		}
+		if (!bShareable)
+		{
+			return Loaded;
+		}
+		std::lock_guard<std::mutex> Lock(Registry.Mutex);
+		for (auto It = Registry.Indexes.begin(); It != Registry.Indexes.end();)
+		{
+			It = It->second.expired() ? Registry.Indexes.erase(It) : std::next(It);
+		}
+		std::weak_ptr<const FIndex>& Slot = Registry.Indexes[Key];
+		if (std::shared_ptr<const FIndex> Shared = Slot.lock())
+		{
+			return Shared; // Another thread indexed the same file meanwhile.
+		}
+		Slot = Loaded;
+		return Loaded;
 	}
 
 	bool FDatContainer::Open(const std::filesystem::path& Path)
@@ -70,7 +134,7 @@ namespace AcCore
 		{
 			return false;
 		}
-		const std::filesystem::path Overlay = MergeActiveDatOverlay(Path, Entries, OverlayOffsets);
+		const std::filesystem::path Overlay = MergeActiveDatOverlay(Path, OverlayEntries, RemovedIds, OverlayOffsets);
 		if (!Overlay.empty())
 		{
 			OverlayFile = std::ifstream(Overlay, std::ios::binary);
@@ -79,7 +143,8 @@ namespace AcCore
 				// Without its payloads the overlay's entries cannot be read; the file's own records still can.
 				for (const auto& [Id, Offset] : OverlayOffsets)
 				{
-					Entries.erase(Id);
+					OverlayEntries.erase(Id);
+					RemovedIds.insert(Id);
 				}
 				OverlayOffsets.clear();
 			}
@@ -98,23 +163,43 @@ namespace AcCore
 		{
 			return false;
 		}
-		Dat.Entries[Id] = Entry;
+		Dat.OverlayEntries[Id] = Entry;
 		return Dat.ReadBytes(Id, OutBytes, MaxBytes);
 	}
 
 	const FDatEntry* FDatContainer::FindEntry(uint32_t Id) const
 	{
-		const auto Entry = Entries.find(Id);
-		return Entry == Entries.end() ? nullptr : &Entry->second;
+		if (const auto Entry = OverlayEntries.find(Id); Entry != OverlayEntries.end())
+		{
+			return &Entry->second;
+		}
+		if (!Installed || RemovedIds.count(Id))
+		{
+			return nullptr;
+		}
+		const auto Entry = Installed->find(Id);
+		return Entry == Installed->end() ? nullptr : &Entry->second;
 	}
 
 	std::vector<uint32_t> FDatContainer::GetIds() const
 	{
 		std::vector<uint32_t> Ids;
-		Ids.reserve(Entries.size());
-		for (const auto& [Id, Entry] : Entries)
+		Ids.reserve((Installed ? Installed->size() : 0) + OverlayEntries.size());
+		for (const auto& [Id, Entry] : OverlayEntries)
 		{
 			Ids.push_back(Id);
+		}
+		if (Installed)
+		{
+			const auto OverlayEnd = static_cast<std::ptrdiff_t>(Ids.size());
+			for (const auto& [Id, Entry] : *Installed)
+			{
+				if (!RemovedIds.count(Id) && !OverlayEntries.count(Id))
+				{
+					Ids.push_back(Id);
+				}
+			}
+			std::inplace_merge(Ids.begin(), Ids.begin() + OverlayEnd, Ids.end());
 		}
 		return Ids;
 	}
@@ -207,7 +292,8 @@ namespace AcCore
 		return true;
 	}
 
-	bool FDatContainer::LoadDirectory(uint32_t Offset, unsigned Depth, std::unordered_set<uint32_t>& Visited)
+	bool FDatContainer::LoadDirectory(uint32_t Offset, unsigned Depth, std::unordered_set<uint32_t>& Visited,
+		FIndex& OutIndex) const
 	{
 		std::vector<uint8_t> Node;
 		if (Depth > 32 || !Visited.insert(Offset).second || !ReadChain(Offset, NodeSize, Node))
@@ -232,7 +318,8 @@ namespace AcCore
 			// fill) instead of zero (#7538). Retail only searches the tree, so following such a slot is a
 			// failed read there, i.e. a miss; skip one that lies outside the file.
 			const bool bChildInFile = static_cast<uint64_t>(Children[Index]) + 4 <= FileLength;
-			if (Children[0] && Children[Index] && bChildInFile && !LoadDirectory(Children[Index], Depth + 1, Visited))
+			if (Children[0] && Children[Index] && bChildInFile && 
+				!LoadDirectory(Children[Index], Depth + 1, Visited, OutIndex))
 			{
 				return false;
 			}
@@ -251,7 +338,7 @@ namespace AcCore
 			Reader.ReadU32(Entry.Iteration);
 			Entry.bIsCompressed = (Flags & 1) != 0;
 			Entry.Version = static_cast<uint16_t>(Flags >> 16);
-			Entries[Id] = Entry;
+			OutIndex[Id] = Entry;
 		}
 		return true;
 	}

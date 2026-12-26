@@ -117,6 +117,12 @@ namespace AcCoreTest
 		const FPlayerMovementSnapshot AfterEcho = Movement.GetSnapshot();
 		assert(!AfterEcho.bGrounded && AfterEcho.Velocity.Z < Rising.Velocity.Z - 0.4f);
 
+		// Retail takes a jump press in the air and refuses it on release, saying so.
+		Jump.bJump = true;
+		assert(Movement.ApplyInput(Jump, 1.28) == EPlayerMovementInputResult::None);
+		Jump.bJump = false;
+		assert(Movement.ApplyInput(Jump, 1.28) == EPlayerMovementInputResult::JumpBlockedInAir);
+
 		// Losing input ends the charge without publishing a lingering held bar.
 		Jump.bJump = true;
 		Movement.ApplyInput(Jump, 1.28);

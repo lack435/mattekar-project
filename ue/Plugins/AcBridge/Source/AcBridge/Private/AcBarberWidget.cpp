@@ -4,6 +4,7 @@
 #include "AcAppearanceEditorRows.h"
 #include "AcBarberDomain.h"
 #include "AcPreWorldPresentationPolicy.h"
+#include "AcShellGamepad.h"
 #include "AcTextStyle.h"
 #include "AcUiPanelRegistry.h"
 #include "Kit/AcUiButton.h"
@@ -178,8 +179,15 @@ TSharedRef<SWidget> UAcBarberWidget::RebuildWidget()
 		// How to handle the face, under it rather than as a tooltip over it (the user's call: a tooltip covered the
 		// model while it turned and moved).
 		UTextBlock* PreviewHint = AcTextStyle::MakeText(WidgetTree, TEXT("BarberPreviewHint"),
-			LOCTEXT("PreviewHint", "Drag to turn. Right-drag to move. Scroll to zoom."), AcTextStyle::EAcTextRole::Caption,
+			FText::GetEmpty(), AcTextStyle::EAcTextRole::Caption,
 			AcTextStyle::EAcTextSurface::Hud);
+		const auto ApplyHint = [PreviewHint]()
+		{
+			PreviewHint->SetText(AcShellGamepad::ForDevice(LOCTEXT("PreviewHint", "Drag to turn. Right-drag to move. Scroll to zoom."),
+				LOCTEXT("PreviewHintPad", "Hold A to turn, X to move. Right stick to zoom.")));
+		};
+		ApplyHint();
+		AcShellGamepad::FollowDevice(*PreviewHint, ApplyHint);
 		PreviewHint->SetJustification(ETextJustify::Center);
 		PreviewHint->SetAutoWrapText(true);
 		AcUiTextWrap::SetKnownWrapWidth(*PreviewHint, GAcBarberPreviewEdge);

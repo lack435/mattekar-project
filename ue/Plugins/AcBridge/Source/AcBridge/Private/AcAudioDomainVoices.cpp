@@ -374,7 +374,7 @@ UAcAudioDomain::EVoiceDisposition UAcAudioDomain::RouteVoice(
 	const bool bWinterReplacedAmbience = bWinterBedOwnsAmbience && !Voice.bOriginalView &&
 		(Voice.Flags & AC_SOUND_AMBIENT) != 0u;
 	if (BoundaryDisposition == EAcAudioBoundaryDisposition::ModeScopedDiscard ||
-		AcWeatherAudio::IsReplacedRetailWeather(Voice.SoundId, Voice.bOriginalView) || bWinterReplacedAmbience)
+		AcWeatherAudio::IsReplacedRetailWeather(Voice.SoundId, Voice.Flags, Voice.bOriginalView) || bWinterReplacedAmbience)
 	{
 		// Remastered's weather sound is the Weather bus's recorded rain and thunder, so retail's own
 		// storm-sky rain and thunder are mode-scoped like ambience (ADR sec 10, #2851).

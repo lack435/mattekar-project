@@ -187,6 +187,43 @@ bool FMkRepresentationDiskCacheEvictionSelectionTest::RunTest(const FString& Par
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMkDistanceFieldCompressedInMemoryTest,
+	"Mattekar.MeshRepresentation.CompressedInMemory",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMkDistanceFieldCompressedInMemoryTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	FDistanceFieldVolumeData Data;
+	TArray<uint8> Streamable;
+	MakeDistanceField(Data, Streamable);
+	if (!TestTrue(TEXT("The streamed mips compress"), Data.CompressStreamableMips()))
+	{
+		return false;
+	}
+	TestEqual(TEXT("The full-size copy is released"), Data.StreamableMips.GetBulkDataSize(), static_cast<int64>(0));
+	TestFalse(TEXT("A compressed field does not compress again"), Data.CompressStreamableMips());
+
+	// The renderer may still unpack after the mesh is gone, so read through the shared part only.
+	const TSharedPtr<const FDistanceFieldCompressedMips, ESPMode::ThreadSafe> Compressed = Data.CompressedStreamableMips;
+	for (int32 MipIndex = 0; MipIndex < DistanceField::NumMips - 1; ++MipIndex)
+	{
+		const FSparseDistanceFieldMip& Mip = Data.Mips[MipIndex];
+		TArray<uint8> Unpacked;
+		Unpacked.SetNumZeroed(Mip.BulkSize);
+		TestTrue(TEXT("The mip unpacks"), Compressed->Unpack(MipIndex, Unpacked));
+		TestTrue(TEXT("The mip is the same bytes as before"),
+			FMemory::Memcmp(Unpacked.GetData(), Streamable.GetData() + Mip.BulkOffset, Mip.BulkSize) == 0);
+	}
+
+	FDistanceFieldCompressedMips Damaged = *Compressed;
+	Damaged.Mips[0].SetNum(Damaged.Mips[0].Num() / 2);
+	TArray<uint8> Unpacked;
+	Unpacked.SetNumZeroed(Data.Mips[0].BulkSize);
+	TestFalse(TEXT("Damaged data is reported, not used"), Damaged.Unpack(0, Unpacked));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMkRepresentationDiskCacheHashCardDirectionMaskTest,
 	"Mattekar.MeshRepresentation.DiskCache.HashCardDirectionMask",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

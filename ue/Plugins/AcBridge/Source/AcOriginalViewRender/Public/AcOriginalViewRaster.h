@@ -125,6 +125,8 @@ namespace AcOriginalView
 		FVector3f FogColor{FVector3f::ZeroVector};
 		FVector3f ClearColor{FVector3f::ZeroVector};
 		FVector2f FogRangeCentimeters{FVector2f::ZeroVector};
+		/** The server's fog also covers the sky, which ordinary fog leaves clear. */
+		bool bFogsSky = false;
 		FVector3f ActorFogColor{FVector3f::ZeroVector};
 		FVector2f ActorFogRangeCentimeters{FVector2f::ZeroVector};
 		ETextureFiltering TextureFiltering = ETextureFiltering::Anisotropic;

@@ -88,6 +88,7 @@ void FAcGamepadCursor::SetOn(bool bNewOn)
 	FullSeconds = 0.0;
 	WheelNotches = 0.0;
 	TabStep = 0;
+	bDetail = false;
 }
 
 bool FAcGamepadCursor::Press(const FKey& Key, bool bRepeat)
@@ -121,6 +122,10 @@ bool FAcGamepadCursor::Press(const FKey& Key, bool bRepeat)
 	{
 		TabStep += Key == EKeys::Gamepad_LeftShoulder ? -1 : 1;
 	}
+	else if (Key == EKeys::Gamepad_RightThumbstick)
+	{
+		bDetail = !bDetail;
+	}
 	// Targeting, the combat stance and Slate's own stick navigation wait until the cursor is off.
 	else if (Key != EKeys::Gamepad_DPad_Up && Key != EKeys::Gamepad_DPad_Down && AcGamepad::WholeStick(Key) == Key)
 	{
@@ -138,6 +143,7 @@ bool FAcGamepadCursor::Release(const FKey& Key)
 	}
 	if (Key == EKeys::Gamepad_FaceButton_Bottom)
 	{
+		bClicked = bOn;
 		SendButton(EKeys::LeftMouseButton, false);
 	}
 	else if (Key == EKeys::Gamepad_FaceButton_Left)
@@ -262,6 +268,13 @@ int32 FAcGamepadCursor::TakeTabStep()
 	const int32 Step = TabStep;
 	TabStep = 0;
 	return Step;
+}
+
+bool FAcGamepadCursor::TakeClick()
+{
+	const bool bResult = bClicked;
+	bClicked = false;
+	return bResult;
 }
 
 bool FAcGamepadCursor::IsOverInterface() const

@@ -1,6 +1,7 @@
 #include "AcDungeonGenerationService.h"
 
 #include "AcBridgeLog.h"
+#include "AcEnvCellBlock.h"
 #include "AcHoldPacing.h"
 #include "AcHoltburgPresentationComponent.h"
 #include "AcTownDecorationAssets.h"
@@ -30,28 +31,72 @@ static bool BlocksCamera(const FJsonObject& Piece)
 	return RecordFlag(Piece, TEXT("structure")) || RecordFlag(Piece, TEXT("architecture"));
 }
 
+FAcDungeonBlockSource::FBlock FAcDungeonBlockSource::Read(const AcEnvCellBlock::FSource& Source,
+	const TSharedRef<AcDungeonGeneration::FFeatureCache, ESPMode::ThreadSafe>& Features)
+{
+	const TSharedRef<AcDungeonGeneration::FBlockSnapshot, ESPMode::ThreadSafe> Block =
+		MakeShared<AcDungeonGeneration::FBlockSnapshot, ESPMode::ThreadSafe>();
+	Block->Word = Source.LandblockWord;
+	Block->FeatureCache = Features;
+	if (!AcEnvCellBlock::Read(Source, Block->Cells))
+	{
+		return nullptr;
+	}
+	Block->Index();
+	return Block;
+}
+
+void FAcDungeonBlockSource::Prepare(const UAcWorldStreamer& Streamer, uint32 Word)
+{
+	AcEnvCellBlock::FSource Source;
+	if (Prepared.Contains(Word) || !Streamer.FindEnvCellBlockSource(Word, Source) || Source.Span.Count == 0)
+	{
+		return;
+	}
+	Prepared.Add(Word, UE::Tasks::Launch(UE_SOURCE_LOCATION, [Source = MoveTemp(Source), Shapes = Features]()
+	{
+		return Read(Source, Shapes);
+	}));
+}
+
 TSharedPtr<const AcDungeonGeneration::FBlockSnapshot, ESPMode::ThreadSafe> FAcDungeonBlockSource::Take(
 	const UAcWorldStreamer& Streamer, uint32 Word)
 {
-	if (!Last || Last->Word != Word)
+	if (UE::Tasks::TTask<FBlock>* Reading = Prepared.Find(Word))
 	{
-		Last.Reset();
-		const TSharedRef<AcDungeonGeneration::FBlockSnapshot, ESPMode::ThreadSafe> Block =
-			MakeShared<AcDungeonGeneration::FBlockSnapshot, ESPMode::ThreadSafe>();
-		Block->Word = Word;
-		Block->FeatureCache = Features;
-		if (Streamer.SnapshotEnvCellBlock(Word, Block->Cells))
+		if (const FBlock Block = Reading->GetResult()) // runs here if no worker has started it yet
 		{
-			Block->Index();
-			Last = Block;
+			Taken.Add(Word);
+			return Block;
+		}
+		Prepared.Remove(Word);
+	}
+	// Not prepared, or it did not read then.
+	AcEnvCellBlock::FSource Source;
+	const FBlock Block = Streamer.FindEnvCellBlockSource(Word, Source) ? Read(Source, Features) : nullptr;
+	if (Block)
+	{
+		Prepared.Add(Word, UE::Tasks::MakeCompletedTask<FBlock>(Block));
+		Taken.Add(Word);
+	}
+	return Block;
+}
+
+void FAcDungeonBlockSource::Release(TFunctionRef<bool(uint32 Word)> HaveFamiliesStarted)
+{
+	for (auto It = Taken.CreateIterator(); It; ++It)
+	{
+		if (HaveFamiliesStarted(*It))
+		{
+			Prepared.Remove(*It);
+			It.RemoveCurrent();
 		}
 	}
-	return Last;
 }
 
 void FAcDungeonBlockSource::Reset()
 {
-	Last.Reset();
+	ForgetAll();
 	Features = MakeShared<AcDungeonGeneration::FFeatureCache, ESPMode::ThreadSafe>();
 }
 
@@ -478,6 +523,10 @@ void UAcDungeonGenerationService::Begin(int32 Record)
 					Data.Mesh->Bounds.SphereRadius, (*Distances)[Level - 1]->AsNumber()));
 			}
 			Data.Mesh->ScreenSize[0].Default = FMath::Max(1.f, Data.Mesh->ScreenSize[1].Default * 1.01f);
+		}
+		for (AcHoltburgDetailMesh::FRenderData& Data : *Output)
+		{
+			AcHoltburgDetailMesh::UploadBuffers(Data);
 		}
 		AsyncTask(ENamedThreads::GameThread, [WeakThis, Record, Output, Epoch]()
 		{

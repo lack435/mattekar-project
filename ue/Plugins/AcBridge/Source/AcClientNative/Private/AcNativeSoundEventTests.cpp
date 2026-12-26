@@ -31,6 +31,7 @@ struct TAcNativeSessionWorkerTestAccess<FAcNativeSoundEventTestAccessTag>
 	static constexpr uint32 Player = 0x50001234;
 	static constexpr uint32 Cell = 0x12340001;
 	static constexpr uint32 SoundTable = 0x20000012;
+	static constexpr uint32 InterfaceTable = 0x2000004B;
 	static constexpr uint32 Wave = 0x0A000051;
 	static constexpr uint32 Script = 0x33000100;
 	static constexpr uint32 ScriptWave = 0x0A000052;
@@ -140,6 +141,18 @@ struct TAcNativeSessionWorkerTestAccess<FAcNativeSoundEventTestAccessTag>
 		Worker.MovementSnapshot = Worker.PlayerMovement.GetSnapshot();
 	}
 
+	static bool InstallRegion(FAcNativeSessionWorker& Worker, const std::vector<uint8>& Region)
+	{
+		Worker.ServerClockOffset = 1000.0;
+		Worker.Update.ActiveCharacterId = Player;
+		return Worker.RegionLighting.Decode(Region.data(), Region.size());
+	}
+
+	static uint64 EntrySequence(const FAcNativeSessionWorker& Worker)
+	{
+		return Worker.Update.WorldEntrySequence;
+	}
+
 	static uint32 PlayerCell(const FAcNativeSessionWorker& Worker)
 	{
 		return Worker.MovementSnapshot.Position.CellId;
@@ -158,6 +171,9 @@ static bool WriteSoundDats(const std::filesystem::path& Folder, bool bWithLocalP
 	// One set, type 5: one sound that always plays.
 	AppendWords(Portal[Access::SoundTable], {Access::SoundTable, 0, 0, 1, 5, 1, Access::Wave, 0x3E800000, Access::One,
 		Access::One, 0});
+	// The interface table's thunder, which the server's AdminEnvirons 0x79 plays.
+	AppendWords(Portal[Access::InterfaceTable], {Access::InterfaceTable, 0, 0, 1, 0x88, 1, Access::ScriptWave, 0x3E800000,
+		Access::One, Access::One, 0});
 	// One table and one tweaked cue, both a quarter-second into a one-second script.
 	AppendWords(Portal[Access::Script], {Access::Script, 3,
 		0, 0x3FD00000, 2, 0xFFFFFFFE, 5,
@@ -228,6 +244,91 @@ static bool WriteSoundDats(const std::filesystem::path& Folder, bool bWithLocalP
 			1, Access::FountainSetup, Access::Ten, 0x41700000, 0, Access::One, 0, 0, 0});
 	}
 	return WriteMovementDat(Folder / "client_portal.dat", Portal) && WriteMovementDat(Folder / "client_cell_1.dat", Cells);
+}
+
+// A region of one day group with one keyframe: fog 150 to 2400 m, and zero refresh periods, so every frame refreshes.
+static std::vector<uint8> MakeFogRegion()
+{
+	using AcCoreTest::AppendWords;
+	constexpr uint32 One = 0x3F800000;
+	std::vector<uint8> Bytes;
+	AppendWords(Bytes, {0x13000000, 0, 3});
+	Bytes.resize(Bytes.size() + 4 + 32 + 256 * 4);
+	AppendWords(Bytes, {0, 0, 1, 0x41000000, 3, 0, 0, 0, 0, 0x10, 0, 0, 0, 0, 1, 0, 0, 0, 1,
+		0, One, 0, 0x42B40000, 0xFFFFFFFF, 0x3F000000, 0xFFFFFFFF, 0x43160000, 0x45160000, 0xFF80A0C0, 1, 0});
+	return Bytes;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeAdminEnvironsTest,
+	"Mattekar.NativeCore.Gameplay.AdminEnvirons", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeAdminEnvironsTest::RunTest(const FString& Parameters)
+{
+	using Access = FAcNativeSoundEventTestAccess;
+	constexpr uint32 AdminEnvirons = 0xEA60;
+	const FString FixtureDirectory = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()) / TEXT("Automation") /
+		FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	const std::filesystem::path Folder(*FixtureDirectory);
+	ON_SCOPE_EXIT
+	{
+		std::error_code Error;
+		std::filesystem::remove_all(Folder, Error);
+	};
+	std::error_code DirectoryError;
+	TUniquePtr<FAcNativeSessionWorker> Worker = Access::MakeWorker();
+	if (!TestTrue(TEXT("the DATs open"), std::filesystem::create_directories(Folder, DirectoryError) &&
+		WriteSoundDats(Folder) && Access::OpenDats(*Worker, Folder)) ||
+		!TestTrue(TEXT("the region decodes"), Access::InstallRegion(*Worker, MakeFogRegion())))
+	{
+		return false;
+	}
+
+	TUniquePtr<AcSoundEvents> Ring = MakeUnique<AcSoundEvents>();
+	Access::Inbound(*Worker, {AdminEnvirons, 0x79});
+	Worker->CopySoundEvents(*Ring);
+	TestEqual(TEXT("no sound before the player exists"), Ring->seq, 0u);
+	Access::CreateMovingPlayer(*Worker);
+	Access::Inbound(*Worker, {AdminEnvirons, 0x79});
+	Access::Inbound(*Worker, {AdminEnvirons, 0x73});
+	Worker->CopySoundEvents(*Ring);
+	TestEqual(TEXT("the thunder mode plays once; an unused mode plays nothing"), Ring->seq, 1u);
+	TestEqual(TEXT("with the interface table's wave"), Ring->events[0].sound_id, Access::ScriptWave);
+	TestEqual(TEXT("at the listener"), Ring->events[0].flags, static_cast<uint32>(AC_SOUND_TYPED | AC_SOUND_FROM_CENTER));
+	TestEqual(TEXT("at full volume"), Ring->events[0].client_gain, 0);
+
+	TUniquePtr<AcBridgeFrame> Frame = MakeUnique<AcBridgeFrame>();
+	FAcNativeOriginalViewFrame View;
+	uint16 TeleportStamp = 0;
+	const auto Copy = [&]
+	{
+		return Worker->CopyWorldFrame(Access::EntrySequence(*Worker), *Frame, TeleportStamp, nullptr, &View);
+	};
+	if (!TestTrue(TEXT("the world frame copies"), Copy()))
+	{
+		return false;
+	}
+	TestFalse(TEXT("no fog without a fog mode"), View.Environment.IsSet());
+	const uint32 ScheduledAmbient = Frame->header.lighting.ambient_color;
+	Access::Inbound(*Worker, {AdminEnvirons, 1});
+	for (int32 Refresh = 0; Refresh < 60; ++Refresh)
+	{
+		FPlatformProcess::Sleep(0.0001f);
+		Copy();
+	}
+	if (TestTrue(TEXT("the red fog is published"), View.Environment.IsSet()))
+	{
+		TestEqual(TEXT("in full"), View.Environment->FogColor, 0xFF960000u);
+		TestEqual(TEXT("to 50 m"), View.Environment->FogFarMeters, 50.0f);
+		TestEqual(TEXT("with its light"), View.Environment->AmbientSourceColor, 0xFF960000u);
+		TestTrue(TEXT("over the sky"), View.Environment->bFogsSky);
+		TestEqual(TEXT("and on actors in rooms"), View.Fog.color_argb, 0xFF960000u);
+	}
+	TestEqual(TEXT("the light Remastered reads keeps the schedule"), Frame->header.lighting.ambient_color, ScheduledAmbient);
+	Access::Inbound(*Worker, {AdminEnvirons, 0});
+	FPlatformProcess::Sleep(0.0001f);
+	Copy();
+	TestFalse(TEXT("the clear mode ends it"), View.Environment.IsSet());
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeSoundEventTest,

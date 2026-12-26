@@ -4,6 +4,7 @@
 #include "Blueprint/UserWidget.h"
 #include "Layout/Margin.h"
 #include "Math/Box2D.h"
+#include "Misc/Optional.h"
 #include "Types/SlateEnums.h"
 #include "Widgets/Layout/Anchors.h"
 #include "AcUiHudZoneOptions.h"
@@ -399,10 +400,11 @@ public:
 	 */
 	virtual bool TakeDoubleClickedItem(int64 Iid) { return false; }
 	/**
-	 * What TakeDoubleClickedItem does with an item, for the gamepad's button line; empty: nothing. The same for as long as
-	 * the window is open, so that the button never means something else under the thumb.
+	 * What TakeDoubleClickedItem does with an item, for the gamepad's button line; unset: it claims none. Set for as long
+	 * as the window is open, so that the button never means something else under the thumb; empty while the window has
+	 * no use for any item, and only refuses them.
 	 */
-	virtual FText GetDoubleClickedItemLabel() const { return FText::GetEmpty(); }
+	virtual TOptional<FText> GetDoubleClickedItemLabel() const { return {}; }
 	/** #9506: what a gamepad stepping through the window needs beyond its controls (AcGamepadWindow.h). */
 	virtual void DescribeForGamepad(FAcGamepadWindow& Out) {}
 	/** #9506: the question this panel asks the player now, for the gamepad to answer; false while it asks none. */

@@ -135,7 +135,7 @@ bool UAcPreWorldDomain::SubmitNativeCreationOperation(uint32 Operation, const Ac
 		}
 		const AcPreWorldCreationProposal& Echo = Model->GetCreationState().Echo;
 		const bool bChooseProfession = Proposal->template_index != Echo.template_index;
-		if (!NativeCreation->Apply(*Proposal, bChooseProfession))
+		if (!NativeCreation->Apply(*Proposal, bChooseProfession, AcCharacterScreens::IsEnabled()))
 		{
 			return false;
 		}
@@ -150,7 +150,7 @@ bool UAcPreWorldDomain::SubmitNativeCreationOperation(uint32 Operation, const Ac
 	if (Operation == AC_PREWORLD_OPERATION_RANDOMIZE)
 	{
 		SetCreationBareHeaded(false);
-		NativeCreation->Randomize(RandomizeScope);
+		NativeCreation->Randomize(RandomizeScope, AcCharacterScreens::IsEnabled());
 		CreationDraft.Reset();
 		PublishNativeCreation();
 		Model->SetOperationState(EAcPreWorldOperationStatus::Idle, FString());

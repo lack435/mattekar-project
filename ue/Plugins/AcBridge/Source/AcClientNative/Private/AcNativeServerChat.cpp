@@ -34,6 +34,7 @@ void FAcNativeSessionWorker::HandleGameplayText(const uint8* Data, size_t Size)
 		return;
 	}
 	ObserveTellLocked(Text);
+	const bool bFiltered = Text.bServerText && IsChatTypeFilteredLocked(Text.ChatType);
 	// A plugin gets a rewritten line as retail printed it, not the message it came from.
 	bool bRewritten = false;
 	if (!Text.bSpeech && !Text.bChannelBroadcast && !FilterPlayerKillerDeathLocked(Text, bRewritten))
@@ -48,13 +49,23 @@ void FAcNativeSessionWorker::HandleGameplayText(const uint8* Data, size_t Size)
 	}
 	if (bRewritten)
 	{
+		if (bFiltered)
+		{
+			return;
+		}
 		PublishServerChatLocked({MoveTemp(Text)}, nullptr, 0, FPlatformTime::Seconds());
 		return;
 	}
 	FAcNativeCombatFeedback Feedback;
 	if (AcParseNativeMagicCombatFeedback(Text, Feedback))
 	{
+		// The filter hides the line; the floating numbers are not chat.
+		Feedback.bChatHidden = bFiltered;
 		PublishServerChatLocked({MoveTemp(Feedback)}, Data, Size, FPlatformTime::Seconds());
+		return;
+	}
+	if (bFiltered)
+	{
 		return;
 	}
 	PublishServerChatLocked({MoveTemp(Text)}, Data, Size, FPlatformTime::Seconds());
@@ -179,6 +190,13 @@ void FAcNativeSessionWorker::PublishServerChatOfferLocked(FServerChatOffer& Offe
 
 void FAcNativeSessionWorker::PublishServerChatLocked(FAcNativeUiEvent Event, const uint8* Data, size_t Size, double Now)
 {
+	if (const FAcNativeCombatFeedback* Feedback = std::get_if<FAcNativeCombatFeedback>(&Event.Payload);
+		Feedback && Feedback->bChatHidden)
+	{
+		// The player's own filter hides the line, so retail never printed it for a plugin to see.
+		PublishResolvedServerChatLocked(MoveTemp(Event));
+		return;
+	}
 	const bool bServerMessage = Data && HasServerChatCallback(Event, Data, Size);
 	FString Line;
 	uint32 ChatType = 0;

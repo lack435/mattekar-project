@@ -439,6 +439,22 @@ bool UAcChatWidget::ChooseTalkFocus(int32 Index, UAcSocialModel* Social)
 	return true;
 }
 
+void UAcChatWidget::StepTalkFocus()
+{
+	UAcSocialModel* const Social = FindAcRetailChatSocialModel(GetWorld());
+	static const int32 AllIndex = MakeArrayView(GAcTalkFocusRows).IndexOfByPredicate(
+		[](const FTalkFocusRow& Row) { return Row.Focus == ETalkFocus::All; });
+	const int32 From = TalkFocusChoice == INDEX_NONE ? AllIndex : TalkFocusChoice;
+	for (int32 Step = 1; Step <= GAcTalkFocusRowCount; ++Step)
+	{
+		const int32 Index = (From + Step) % GAcTalkFocusRowCount;
+		if (GAcTalkFocusRows[Index].Focus != ETalkFocus::Squelch && ChooseTalkFocus(Index, Social))
+		{
+			return;
+		}
+	}
+}
+
 void UAcChatWidget::RefreshRetailTalkFocus()
 {
 	if (RetailWindow && TalkFocusChoice != INDEX_NONE)

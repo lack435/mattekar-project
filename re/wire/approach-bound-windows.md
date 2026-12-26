@@ -64,6 +64,13 @@ Measured on the stock client against ACE (Holtburg, Sedor Wystan the Blacksmith,
 open with the player 3.0 m and 5.0 m from the vendor's centre, and was closed (close reason range) within 2 s of the
 player standing 8.6 m away; reopened and moved away again, it closed the same way.
 
+## A vendor or a container, never both
+
+`ClientUISystem::SetGroundObject` (`0x5652B0`) keeps one ground object. Using a container outside the pack sets it at
+the use, before its contents arrive, and closes the vendor (client only). Each vendor info (`0x566AB0`) sets it to 0:
+the container's window closes and NoLongerViewingContents (`0x0195`) goes to the server. A pack of the player's own is
+no ground object and leaves the vendor open. The native client does the same (#9637).
+
 ## Opening one does not open the Inventory
 
 None of these windows' openings touches another panel: the vendor and container pages show in the environment panel

@@ -229,6 +229,8 @@ enum class EMattekarRenditionCachePressure : uint8
 	NegativeEntryLimit,
 };
 
+namespace Chaos { class FTriangleMeshImplicitObject; }
+
 /** Shared, allocation-free cache admission and identity rules used by migrated owners. */
 class MATTEKARRENDITION_API FMattekarRenditionCachePolicy
 {
@@ -243,7 +245,13 @@ public:
 	static bool IsReusable(
 		const FString& CachedCandidateIdentity, uint64 CachedCatalogEpoch,
 		const FString& PlannedCandidateIdentity, uint64 PlannedCatalogEpoch);
+	/**
+	 * What holding Object keeps in memory. A static mesh's collision is counted from its triangles: outside the editor the
+	 * engine writes the whole collision body into memory to size it, 5 to 17 ms for one structure (#9328).
+	 */
 	static uint64 EstimateStrongReferenceBytes(UObject* Object);
+	/** A cooked triangle mesh: position and remap; indices, material, remap, bounds and a share of the tree's nodes. */
+	static uint64 EstimateTriangleMeshBytes(const Chaos::FTriangleMeshImplicitObject& Triangles);
 };
 
 /** Core-only MTRD parser shared by the future resolver and content bootstrap. */

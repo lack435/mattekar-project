@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
+#include "Util/AcPlacePipelines.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcTeleportGateBiomeGraceTest,
 	"Mattekar.Streaming.Portal.BiomeRevealGrace",
@@ -51,6 +52,16 @@ bool FAcTeleportGatePsoDrainTest::RunTest(const FString&)
 	TestFalse(TEXT("a new hold starts a fresh grace"), Gate->ResolvePsoReadiness(5, true, 201.0));
 	Gate->bFastHold = true;
 	TestTrue(TEXT("a survey tool's fast hold does not wait for compiles"), Gate->ResolvePsoReadiness(5, true, 201.5));
+
+	Gate->bFastHold = false;
+	Gate->HoldStartSeconds = 300.0;
+	{
+		FAcOtherPipelinesHold Others;
+		Others.Update(false, true, 300.0);
+		TestFalse(TEXT("what is held back is still to come, though the engine does not count it"),
+			Gate->ResolvePsoReadiness(0, true, 301.0));
+	}
+	TestTrue(TEXT("and is ready once let go"), Gate->ResolvePsoReadiness(0, true, 302.0));
 	return true;
 }
 

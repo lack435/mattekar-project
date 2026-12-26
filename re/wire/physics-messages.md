@@ -120,6 +120,14 @@ The bounds checks in `Position::UnPackOrigin` also compare the whole message siz
 bytes for the cell, 12 for the origin), not what remains. The core checks what remains
 and rejects a truncated PositionPack.
 
+**A rotation that is not a number.** ACE can send one: turning a player toward a target on the player's own spot
+normalizes a zero-length direction, and the result is stored as the character's heading and sent at its next login.
+Retail does not refuse it: `CPhysicsObj::set_frame` (VA `0x514B90`) finds the frame valid except for its heading
+(`Frame::IsValidExceptForHeading`, VA `0x535D20`: a finite origin, a NaN in the quaternion), clears the quaternion and
+places the object. The core reads such a rotation as the identity, here and in PhysicsDesc, and keeps the value sent in
+`BadRotation` for the log. An UpdatePosition whose origin is not finite is refused, and a new description of a known
+object with one keeps the known position, so the last good place stands.
+
 ## 0xF749 ParentEvent
 
 `CM_Physics::DispatchSB_ParentEvent` (VA `0x6ADA50`) -> `SmartBox::HandleParentEvent`

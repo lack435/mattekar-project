@@ -22,6 +22,8 @@ public:
 	void Toggle();
 	void Dismiss();
 	bool IsOn() const { return bOn; }
+	/** It comes on as soon as the pad is in use. */
+	bool IsWanted() const { return bWanted; }
 
 	/** A pad button while the cursor is on: whether it is the cursor's, and so nothing else's. */
 	bool Press(const FKey& Key, bool bRepeat);
@@ -48,6 +50,10 @@ public:
 	bool IsPressed() const { return Held.Contains(EKeys::LeftMouseButton); }
 	/** Tabs to step by (LB and RB), read once. */
 	int32 TakeTabStep();
+	/** Tooltips show their full detail, as while Ctrl is held: the right stick's press asks for it, and the next for less. */
+	bool ShowsDetail() const { return bOn && bDetail; }
+	/** A was pressed and let go since the last call: a text field may have been clicked. */
+	bool TakeClick();
 	/** Its own pointer events are going through Slate: they are not the mouse's. */
 	bool IsSending() const { return bSending; }
 
@@ -71,6 +77,7 @@ private:
 	bool bOn = false;
 	bool bWanted = false;
 	bool bSending = false;
+	bool bClicked = false;
 	/** Turned on by a button: a stick still walking the character moves nothing until it has come to rest. */
 	bool bWaitsForRest = false;
 	TSet<const void*> KnownWindows;
@@ -84,6 +91,7 @@ private:
 	double FullSeconds = 0.0;
 	double WheelNotches = 0.0;
 	int32 TabStep = 0;
+	bool bDetail = false;
 #if WITH_DEV_AUTOMATION_TESTS
 	TOptional<FBox2D> InterfaceForTest;
 #endif

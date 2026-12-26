@@ -1,3 +1,4 @@
+#include "AcEnvCellBlock.h"
 #include "AcWorldStreamer.h"
 #include "AcWorldStreamerState.h"
 
@@ -127,7 +128,7 @@ void UAcWorldStreamer::ApplyWorldDatEnvCell(uint32 Id)
 		}
 		// The export's shape tables (portal planes, floor patches, arches) key on the shape, so a
 		// patched cell that keeps an exported shape draws and collides like the exported one.
-		State().EnvCellPortals.FillStreamedCellShape(Decoded);
+		State().EnvCellPortals->FillStreamedCellShape(Decoded);
 		NewCell.Emplace(MoveTemp(Decoded));
 	}
 	if (!State().OverriddenEnvCells.Contains(Id))
@@ -163,7 +164,7 @@ void UAcWorldStreamer::OverlayWorldDatEnvCells(uint32 LandblockWord, TMap<uint32
 		}
 		else if (Record == AcCore::EDatOverlayRecord::Available && DecodeStreamedEnvCell(Id, Bytes, Decoded))
 		{
-			State().EnvCellPortals.FillStreamedCellShape(Decoded);
+			State().EnvCellPortals->FillStreamedCellShape(Decoded);
 			InOutCells.Add(Id, MoveTemp(Decoded));
 		}
 	}
@@ -271,25 +272,32 @@ bool UAcWorldStreamer::ReadEnvCellBlockWithSidecars(uint32 LandblockWord, TMap<u
 	{
 		OutCells.Add((LandblockWord << 16) | Cell.Key, MoveTemp(Cell.Value));
 	}
-	State().EnvCellPortals.FillBlock(LandblockWord, OutCells);
+	State().EnvCellPortals->FillBlock(LandblockWord, OutCells);
+	return true;
+}
+
+bool UAcWorldStreamer::FindEnvCellBlockSource(uint32 LandblockWord, AcEnvCellBlock::FSource& OutSource) const
+{
+	const FAcPlacementBin& Bin = State().EnvCellsBin;
+	if (!Bin.IsBacked())
+	{
+		return false;
+	}
+	const FAcPlacementBin::FSpan* Span = Bin.Table.Find(LandblockWord);
+	OutSource.Path = Bin.Path;
+	OutSource.Span = Span ? *Span : FAcPlacementBin::FSpan{};
+	OutSource.LandblockWord = LandblockWord;
+	OutSource.PlacementRecordBytes = Bin.PlacementRecordBytes;
+	OutSource.bHasPlacementIds = Bin.bHasPlacementIds;
+	OutSource.Portals = State().EnvCellPortals;
 	return true;
 }
 
 bool UAcWorldStreamer::SnapshotEnvCellBlock(uint32 LandblockWord, TArray<TPair<uint32, FAcEnvCell>>& OutCells) const
 {
 	OutCells.Reset();
-	TMap<uint32, FAcEnvCell> ByCell;
-	if (!State().EnvCellsBin.IsBacked() || !ReadEnvCellBlockWithSidecars(LandblockWord, ByCell))
-	{
-		return false;
-	}
-	// A fresh map without removals iterates in insertion order: the export's file order.
-	OutCells.Reserve(ByCell.Num());
-	for (TPair<uint32, FAcEnvCell>& Cell : ByCell)
-	{
-		OutCells.Emplace(Cell.Key, MoveTemp(Cell.Value));
-	}
-	return true;
+	AcEnvCellBlock::FSource Source;
+	return FindEnvCellBlockSource(LandblockWord, Source) && AcEnvCellBlock::Read(Source, OutCells);
 }
 
 const FString* UAcWorldStreamer::FindWorldDatDirectory() const
@@ -319,7 +327,7 @@ const FAcEnvCell* UAcWorldStreamer::FindOrLoadNativeRoomCell(uint32 Id)
 	{
 		return nullptr;
 	}
-	State().EnvCellPortals.FillStreamedCellShape(Cell);
+	State().EnvCellPortals->FillStreamedCellShape(Cell);
 	State().OverriddenEnvCells.Add(Id);
 	SetWorldDatEnvCell(Id, MoveTemp(Cell));
 	return State().EnvCellsByCell.Find(Id);
@@ -462,7 +470,7 @@ bool UAcWorldStreamer::SnapshotNativeDungeonMap(uint32 LandblockWord, uint16 Sta
 			{
 				if (DecodeStreamedEnvCell(Id, Bytes, Decoded))
 				{
-					State().EnvCellPortals.FillStreamedCellShape(Decoded);
+					State().EnvCellPortals->FillStreamedCellShape(Decoded);
 					Cell = &Decoded;
 				}
 			}

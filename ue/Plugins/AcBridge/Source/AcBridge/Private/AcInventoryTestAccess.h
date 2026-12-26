@@ -234,6 +234,7 @@ struct FAcInventoryDomainTestAccess
 		Domain.TickVendorFollowUp();
 		Domain.TickDeferredExternalClose();
 		Domain.TickVendorClose();
+		Domain.TickVendorDrop();
 	}
 	/** A vendor trade is running (CommitVendorTransaction's state while its steps are out). */
 	static void SetVendorTradeRunning(UAcInventoryDomain& Domain, bool bRunning)
@@ -244,6 +245,8 @@ struct FAcInventoryDomainTestAccess
 	static void ExpireVendorSplitSale(UAcInventoryDomain& Domain) { Domain.Vendor.SplitSale.Deadline = 1.0; }
 	/** A waiting vendor close's retry time is up. */
 	static void ExpireVendorClose(UAcInventoryDomain& Domain) { Domain.VendorClose.Deadline = 1.0; }
+	/** An item dropped on a vendor has waited too long to be offered. */
+	static void ExpireVendorDrop(UAcInventoryDomain& Domain) { Domain.VendorDrop.Deadline = 1.0; }
 	/** The confirmed Take's snapshots are overdue. */
 	static void ExpireSnapshotWait(UAcInventoryDomain& Domain) { Domain.LootAll.SnapshotDeadline = 1.0; }
 };

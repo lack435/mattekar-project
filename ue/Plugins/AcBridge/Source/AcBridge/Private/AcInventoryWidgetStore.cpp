@@ -1,8 +1,15 @@
 #include "AcInventoryWidget.h"
+#include "AcBridgeSubsystem.h"
+#include "AcCore/AcWorldDrop.h"
 #include "AcExternalInventoryDragOperation.h"
 #include "AcInventoryDomain.h"
 #include "AcInventoryDragOperation.h"
+#include "AcInventoryPackDragOperation.h"
 #include "AcInventoryWidgetParts.h"
+#include "AcLobbyDomain.h"
+#include "AcRetailToolbarDomain.h"
+#include "AcTradeDomain.h"
+#include "AcUiModel.h"
 #include "Kit/AcUiConfirmation.h"
 
 // ADR 0046 P3-20e: the player's items into the open external container. A drop on the loot window stores
@@ -129,6 +136,87 @@ bool UAcInventoryWidget::DropOnExternalContainer(UDragDropOperation* Operation, 
 	const bool bStarted = Domain->StartBulkMove();
 	ApplyOperationStatus();
 	return bStarted;
+}
+
+bool UAcInventoryWidget::PlanWorldDrop(const UAcInventoryDragOperation& Drag, const FVector2D& ScreenPosition,
+	uint32& OutTargetIid, AcCore::FWorldDropDecision& OutDecision) const
+{
+	OutTargetIid = 0u;
+	const UWorld* World = GetWorld();
+	const UAcBridgeSubsystem* Bridge = World ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
+	if (!Bridge)
+	{
+		return false;
+	}
+	const uint32 PlayerIid = Bridge->GetLastPublishedPlayerId();
+	const uint32 GiveTargetIid = Bridge->PickInventoryGiveTargetUnderCursor(PlayerIid, ScreenPosition);
+	const UAcLobbyDomain* Lobby = Bridge->GetDomain<UAcLobbyDomain>();
+	FAcUiInventoryItem Item;
+	// Not the click pick for the player's own body: that prefers anything lying near its feet.
+	const uint32 HitIid = Bridge->IsPlayerAt(PlayerIid, ScreenPosition) ? PlayerIid
+		: Bridge->PickWorldObjectAt(PlayerIid, ScreenPosition);
+	const uint32 ItemIid = static_cast<uint32>(Drag.PrimaryIid);
+	if (!Lobby || !BoundModel || !BoundModel->FindItem(Drag.PrimaryIid, Item) ||
+		!Lobby->PlanNativeWorldDrop(ItemIid, HitIid, DragQuantity(Item), OutDecision))
+	{
+		OutTargetIid = GiveTargetIid;
+		return false;
+	}
+	OutTargetIid = HitIid;
+	// A creature just beside the pointer still takes an item that would otherwise land on the ground.
+	AcCore::FWorldDropDecision Beside;
+	if (OutDecision.Route == AcCore::EWorldDropRoute::Ground && GiveTargetIid != 0u && GiveTargetIid != HitIid &&
+		Lobby->PlanNativeWorldDrop(ItemIid, GiveTargetIid, DragQuantity(Item), Beside))
+	{
+		OutTargetIid = GiveTargetIid;
+		OutDecision = MoveTemp(Beside);
+	}
+	return true;
+}
+
+void UAcInventoryWidget::ApplyWorldDrop(UAcInventoryDragOperation& Drag, uint32 TargetIid,
+	const AcCore::FWorldDropDecision& Decision)
+{
+	const UWorld* World = GetWorld();
+	const UAcBridgeSubsystem* Bridge = World ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
+	FString Notice = UTF8_TO_TCHAR(Decision.Notice.c_str());
+	switch (Decision.Route)
+	{
+	case AcCore::EWorldDropRoute::OwnPack:
+		if (!Domain || !UAcRetailToolbarDomain::PlaceInBackpack(*Domain, static_cast<uint32>(Drag.PrimaryIid)))
+		{
+			Notice = TEXT("You can't move that right now.");
+		}
+		break;
+	case AcCore::EWorldDropRoute::Store:
+	{
+		FText Refusal;
+		if (!DropOnExternalContainer(&Drag, Refusal, 0))
+		{
+			Notice = Refusal.ToString();
+		}
+		break;
+	}
+	case AcCore::EWorldDropRoute::Sell:
+		if (Domain)
+		{
+			Domain->SellDroppedItem(TargetIid, Drag.PrimaryIid);
+		}
+		break;
+	case AcCore::EWorldDropRoute::Trade:
+		if (UAcTradeDomain* Trade = Bridge ? Bridge->GetDomain<UAcTradeDomain>() : nullptr)
+		{
+			Trade->OfferDroppedItem(TargetIid, Drag.PrimaryIid, Drag.IsA<UAcInventoryPackDragOperation>());
+		}
+		break;
+	default:
+		break;
+	}
+	UAcUiModel* UiModel = Bridge ? Bridge->GetUiModel() : nullptr;
+	if (UiModel && !Notice.IsEmpty())
+	{
+		UiModel->ShowLocalNotice(Notice);
+	}
 }
 
 void UAcInventoryWidget::AskBulkStore()

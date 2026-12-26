@@ -74,6 +74,8 @@ namespace AcCore
 		// Elapsed less the peer's holding time, when it is a valid duration.
 		std::optional<double> RoundTripTime;
 		std::optional<FTransportNetError> NetError;
+		// Set with the Refused state when an old GDL server refused the login.
+		std::optional<EOldLoginRefusal> OldRefusal;
 		std::optional<FTransportReceiveObservation> ReceiveObservation;
 		// A newer peer TimeSync sample: add this offset to the caller's monotonic clock.
 		std::optional<double> ServerClockOffset;
@@ -111,6 +113,8 @@ namespace AcCore
 		double GetSessionTime(double Now) const { return Now - StartTime; }
 		std::optional<double> GetDeadline() const;
 		void End(ETransportState TerminalState);
+		// The kept logon holds the password, so it is overwritten once no retry needs it.
+		void ForgetLogin();
 		FTransportStep Finish(FTransportStep Step) const;
 		void SendCookie(double Now, FTransportStep& OutStep);
 		bool ReceiveConnect(const FTransportEndpoint& Source, const FTransportPacket& Packet, double Now,

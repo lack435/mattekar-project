@@ -4,6 +4,7 @@
 #include "AcEditHudNameBarPlacement.h"
 #include "AcInventoryHelpers.h"
 #include "AcLayoutProfileStore.h"
+#include "AcShellGamepad.h"
 #include "AcTextStyle.h"
 #include "AcTooltipWidget.h"
 #include "AcUiHudZones.h"
@@ -115,7 +116,13 @@ void UAcHudPanel::BuildHudResizeGrip(UOverlay& Overlay)
 	HandleBox->SetWidthOverride(GAcEditHudNameBarMinHeight);
 	HandleBox->SetHeightOverride(GAcEditHudNameBarMinHeight);
 	HandleBox->SetCursor(bTopGrip ? EMouseCursor::ResizeSouthWest : EMouseCursor::ResizeSouthEast);
-	UAcTooltipWidget::Apply(HandleBox, NSLOCTEXT("MattekarEditHud", "ResizeGrip", "Drag to resize"));
+	const auto ApplyTooltip = [HandleBox]()
+	{
+		UAcTooltipWidget::Apply(HandleBox, AcShellGamepad::ForDevice(NSLOCTEXT("MattekarEditHud", "ResizeGrip", "Drag to resize"),
+			NSLOCTEXT("MattekarEditHud", "ResizeGripPad", "Hold A and move to resize")));
+	};
+	ApplyTooltip();
+	AcShellGamepad::FollowDevice(*HandleBox, ApplyTooltip);
 	HudResizeGripPlate = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("HudResizeGripPlate"));
 	HudResizeGripPlate->SetPadding(FMargin(0.0f));
 	HudResizeGripPlate->SetBrushColor(AcTextStyle::Color(AcTextStyle::EAcPaletteRole::Accent, 0.95f));

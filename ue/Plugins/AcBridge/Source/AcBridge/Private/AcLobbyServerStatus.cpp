@@ -23,6 +23,7 @@ struct FAcLobbyServerStatus::FRequest
 	FRequest(ISocketSubsystem& Sockets, const FResolver& Resolver, const FAcLobbyServerAddress& Address, double Now);
 	TOptional<EAcLobbyServerStatus> Poll(double Now);
 	bool IsResolving() const { return !Socket; }
+	bool IsOldGdl() const { return bOldGdl; }
 
 private:
 	bool Send();
@@ -33,6 +34,7 @@ private:
 	TSharedPtr<FInternetAddr> Destination;
 	int32 Port = 0;
 	double Deadline = 0.0;
+	bool bOldGdl = false;
 };
 
 static void AcLobbyResolveHost(const FString& Host, FAcLobbyServerStatus::FResolved Done)
@@ -124,6 +126,7 @@ TOptional<EAcLobbyServerStatus> FAcLobbyServerStatus::FRequest::Poll(double Now)
 		}
 		if (Received > 0 && AcCore::IsServerStatusReply(Response, Received))
 		{
+			bOldGdl = AcCore::IsOldGdlStatusReply(Response, Received);
 			return EAcLobbyServerStatus::Up;
 		}
 	}
@@ -208,6 +211,10 @@ bool FAcLobbyServerStatus::Tick(double Now)
 			bChanged |= Entry.Status != *Result;
 			Entry.Status = *Result;
 			Entry.Misses = *Result == EAcLobbyServerStatus::Down ? FMath::Min(Entry.Misses + 1, 2) : 0;
+			if (*Result == EAcLobbyServerStatus::Up)
+			{
+				Entry.bOldGdl = Entry.Request->IsOldGdl();
+			}
 			Entry.Request.Reset();
 		}
 		else
@@ -274,4 +281,10 @@ EAcLobbyServerStatus FAcLobbyServerStatus::GetStatus(const FAcLobbyServerAddress
 {
 	const FEntry* Entry = Entries.Find(Address);
 	return Entry ? Entry->Status : EAcLobbyServerStatus::Checking;
+}
+
+bool FAcLobbyServerStatus::IsOldGdl(const FAcLobbyServerAddress& Address) const
+{
+	const FEntry* Entry = Entries.Find(Address);
+	return Entry && Entry->bOldGdl;
 }

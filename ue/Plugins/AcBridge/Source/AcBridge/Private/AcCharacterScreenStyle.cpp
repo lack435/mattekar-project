@@ -75,13 +75,14 @@ float AcCharacterScreenStyle::PanelWidthFor(const FVector2D& ViewSize)
 	return FMath::Max(PanelMinimumWidth, FMath::Min(Wanted, static_cast<float>(ViewSize.X) * 0.34f));
 }
 
-AcCharacterScreenStyle::FColumns AcCharacterScreenStyle::FindColumns(const FVector2D& ViewSize, const FVector2D& Utilities)
+AcCharacterScreenStyle::FColumns AcCharacterScreenStyle::FindColumns(const FVector2D& ViewSize, const FVector2D& Utilities,
+	bool bPanel)
 {
 	FColumns Columns;
 	Columns.Edge = MarginFor(ViewSize);
 	Columns.PanelWidth = PanelWidthFor(ViewSize);
 	const float Edge = Columns.Edge;
-	const float Free = static_cast<float>(ViewSize.X) - Edge - Columns.PanelWidth;
+	const float Free = static_cast<float>(ViewSize.X) - (bPanel ? Edge + Columns.PanelWidth : 0.0f);
 	// The name keeps clear of the quiet actions beside it: in a narrow view it moves off the middle, the figure over
 	// it, and with no room beside them it goes above them instead.
 	static constexpr float WidestCentre = 640.0f;
@@ -161,13 +162,14 @@ void AcCharacterScreenStyle::ShadeOverScene(UTextBlock& Text)
 	Text.SetShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.75f));
 }
 
-UWidget* AcCharacterScreenStyle::ShadeBehind(UWidgetTree& Tree, UWidget& Content, float Strength)
+UWidget* AcCharacterScreenStyle::ShadeBehind(UWidgetTree& Tree, UWidget& Content, float Strength,
+	EAcCharacterScreenEdge Shape)
 {
 	const FString Stem = Content.GetName();
 	UOverlay* Stack = Tree.ConstructWidget<UOverlay>(UOverlay::StaticClass(), FName(Stem + TEXT("Shaded")));
 	Stack->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 	UOverlaySlot* ShadeSlot = Stack->AddChildToOverlay(
-		MakeScrim(Tree, FName(Stem + TEXT("Shade")), EAcCharacterScreenEdge::Around, Strength));
+		MakeScrim(Tree, FName(Stem + TEXT("Shade")), Shape, Strength));
 	ShadeSlot->SetHorizontalAlignment(HAlign_Fill);
 	ShadeSlot->SetVerticalAlignment(VAlign_Fill);
 	Stack->AddChildToOverlay(&Content);

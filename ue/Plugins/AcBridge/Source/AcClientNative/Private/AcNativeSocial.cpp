@@ -89,8 +89,17 @@ bool FAcNativeSessionWorker::CopySocial(uint32& InOutRevision, FAcNativeSocialSn
 	Out.PromptGeneration = SocialPromptGeneration;
 	Out.bShareExperience = IsPlayerOptionEnabled(AC_PLAYER_OPTION_FELLOWSHIP_SHARE_XP);
 	Out.Status = SocialStatus;
+	Out.StatusGeneration = SocialStatusGeneration;
 	Out.bRefused = bSocialRefused;
 	return true;
+}
+
+void FAcNativeSessionWorker::SetSocialStatusLocked(const TCHAR* Text, bool bRefused)
+{
+	SocialStatus = Text;
+	bSocialRefused = bRefused;
+	++SocialStatusGeneration;
+	++SocialRevision;
 }
 
 EAcNativeGameplayResult FAcNativeSessionWorker::RequestSocial(const FAcNativeSocialCommand& Command)
@@ -375,9 +384,7 @@ void FAcNativeSessionWorker::SendSocial(const FAcNativeSocialCommand& Command)
 	const auto PostStatus = [this](const TCHAR* Text, bool bRefused)
 	{
 		FScopeLock Lock(&UpdateMutex);
-		SocialStatus = Text;
-		bSocialRefused = bRefused;
-		++SocialRevision;
+		SetSocialStatusLocked(Text, bRefused);
 	};
 	if (Command.Kind == EAcNativeSocialCommandKind::AnswerServer)
 	{
@@ -467,10 +474,8 @@ void FAcNativeSessionWorker::SendSocial(const FAcNativeSocialCommand& Command)
 	{
 		FScopeLock Lock(&UpdateMutex);
 		SocialLocalPrompt = std::move(Plan.Prompt);
-		SocialStatus.Reset();
-		bSocialRefused = false;
 		++SocialPromptGeneration;
-		++SocialRevision;
+		SetSocialStatusLocked(TEXT(""), false);
 		return;
 	}
 	for (const auto* Action : {&Plan.First, &Plan.Second})

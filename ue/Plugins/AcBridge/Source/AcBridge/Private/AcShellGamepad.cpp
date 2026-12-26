@@ -24,12 +24,22 @@
 
 static TArray<IAcGamepadShell*> GGamepadShells;
 static bool bGPadLeads = false;
+static FSimpleMulticastDelegate GLeadingChanged;
 static FVector2D GFigureStick{FVector2D::ZeroVector};
 /** The layer that keeps the two above: with several play sessions in one editor, the one played. */
 static const FAcShellGamepad* GActiveLayer = nullptr;
 
 /** A stick silent this long is at rest: a pad pulled out mid-push says nothing more. */
 static constexpr float StickSilenceSeconds = 0.25f;
+
+static void SetPadLeads(bool bLeads)
+{
+	if (bGPadLeads != bLeads)
+	{
+		bGPadLeads = bLeads;
+		GLeadingChanged.Broadcast();
+	}
+}
 
 void AcShellGamepad::Register(IAcGamepadShell& Shell)
 {
@@ -45,6 +55,17 @@ void AcShellGamepad::Unregister(IAcGamepadShell& Shell)
 bool AcShellGamepad::IsLeading()
 {
 	return bGPadLeads && AcGamepad::IsEnabled();
+}
+
+FText AcShellGamepad::ForDevice(const FText& Mouse, const FText& Pad)
+{
+	return IsLeading() ? Pad : Mouse;
+}
+
+void AcShellGamepad::FollowDevice(UObject& Listener, TFunction<void()> Changed)
+{
+	GLeadingChanged.RemoveAll(&Listener);
+	GLeadingChanged.AddWeakLambda(&Listener, MoveTemp(Changed));
 }
 
 FVector2D AcShellGamepad::GetFigureStick()
@@ -165,7 +186,7 @@ FAcShellGamepad::~FAcShellGamepad()
 	if (GActiveLayer == this)
 	{
 		GActiveLayer = nullptr;
-		bGPadLeads = false;
+		SetPadLeads(false);
 		GFigureStick = FVector2D::ZeroVector;
 		AcOnScreenKeyboard::Close();
 		AcGamepadControls::Close();
@@ -351,7 +372,7 @@ void FAcShellGamepad::Tick(const float DeltaSeconds, FSlateApplication& Slate, T
 			AcOnScreenKeyboard::Close();
 			ShowHints(nullptr);
 		}
-		bGPadLeads = false;
+		SetPadLeads(false);
 		GFigureStick = FVector2D::ZeroVector;
 		return;
 	}
@@ -373,7 +394,7 @@ void FAcShellGamepad::Tick(const float DeltaSeconds, FSlateApplication& Slate, T
 		// Its menu closed under it.
 		AcGamepadControls::Close();
 	}
-	bGPadLeads = GetDevice() == EAcInputDevice::Gamepad;
+	SetPadLeads(GetDevice() == EAcInputDevice::Gamepad);
 	for (FStick* Stick : {&Left, &Right})
 	{
 		Stick->Age += DeltaSeconds;
@@ -382,6 +403,7 @@ void FAcShellGamepad::Tick(const float DeltaSeconds, FSlateApplication& Slate, T
 			Stick->Value = FVector2D::ZeroVector;
 		}
 	}
+	AcOnScreenKeyboard::Scroll(static_cast<float>(AcGamepad::ApplyDeadZone(Right.Value, GetStickDeadZone()).Y), DeltaSeconds);
 	const bool bPlays = Shell && Shell->TakesGamepad() && !AcGamepadControls::IsOpen();
 	GFigureStick = bPlays && Shell->TurnsFigure() ? AcGamepad::ApplyDeadZone(Right.Value, GetStickDeadZone())
 		: FVector2D::ZeroVector;

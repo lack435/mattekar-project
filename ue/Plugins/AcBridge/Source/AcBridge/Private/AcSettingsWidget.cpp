@@ -111,6 +111,11 @@ void UAcSettingsWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
 	SetIsFocusable(true);
+	// #9692: past the menu's last control Slate would go on to whatever is that way on the screen, such as the chat entry.
+	for (const EUINavigation Way : {EUINavigation::Up, EUINavigation::Down, EUINavigation::Left, EUINavigation::Right})
+	{
+		SetNavigationRuleBase(Way, EUINavigationRule::Stop);
+	}
 	if (WidgetTree == nullptr || WidgetTree->RootWidget == nullptr)
 	{
 		Shell.bUsesNativeLayout = true;

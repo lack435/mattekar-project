@@ -1,6 +1,8 @@
 #include "AcNativeSessionWorker.h"
 
 #include "AcNativeSession.h"
+#include "AcCore/AcPlayerStateActions.h"
+#include "AcCore/AcWorldDrop.h"
 #include "Misc/ScopeLock.h"
 
 static constexpr double TradeResponseSeconds = 3.0;
@@ -44,6 +46,21 @@ bool FAcNativeSessionWorker::IsOtherPlayer(uint32 ObjectId) const
 {
 	FScopeLock Lock(&UpdateMutex);
 	return Update.Phase == EAcNativeSessionPhase::InWorld && AcCore::IsOtherPlayer(WorldState, ObjectId);
+}
+
+bool FAcNativeSessionWorker::PlanWorldDrop(uint32 ItemId, uint32 TargetId, uint32 Quantity,
+	AcCore::FWorldDropDecision& Out) const
+{
+	FScopeLock Lock(&UpdateMutex);
+	if (Update.Phase != EAcNativeSessionPhase::InWorld)
+	{
+		return false;
+	}
+	AcCore::FWorldDropQuery Query{ItemId, TargetId, Quantity, ExternalContainer.GetOpenId()};
+	Query.bTradeOnPlayer = IsPlayerOptionEnabled(AcCore::DragItemOnPlayerOpensTradeOptionId);
+	Query.bPlayerAirborne = bPlayerAirborne;
+	Out = AcCore::PlanWorldDrop(WorldState, Query);
+	return true;
 }
 
 EAcNativeGameplayResult FAcNativeSessionWorker::RequestVendor(const FAcNativeVendorCommand& Command)
@@ -121,13 +138,8 @@ void FAcNativeSessionWorker::SendVendor(const FAcNativeVendorCommand& Command, d
 	{
 		{
 			FScopeLock Lock(&UpdateMutex);
-			AcCloseNativeVendor(WorldState, Vendor, AC_VENDOR_CLOSE_USER);
-			if (SelectedObjectId && !FindSelectionDescriptionLocked(SelectedObjectId))
-			{
-				ChangeSelectionLocked(0);
-			}
+			CloseVendorLocked(AC_VENDOR_CLOSE_USER);
 		}
-		RecordDecalVendorClose(VendorId);
 		FinishInventory(AC_INVENTORY_OPERATION_SUCCEEDED, AC_INVENTORY_ERROR_NONE, 0);
 		return;
 	}
@@ -170,10 +182,27 @@ void FAcNativeSessionWorker::SendVendor(const FAcNativeVendorCommand& Command, d
 	}
 }
 
+void FAcNativeSessionWorker::CloseVendorLocked(uint32 Reason)
+{
+	const uint32 VendorId = Vendor.Id;
+	AcCloseNativeVendor(WorldState, Vendor, Reason);
+	if (SelectedObjectId && !FindSelectionDescriptionLocked(SelectedObjectId))
+	{
+		ChangeSelectionLocked(0);
+	}
+	RecordDecalVendorClose(VendorId);
+}
+
+void FAcNativeSessionWorker::SendStopViewing(uint32 ContainerId)
+{
+	const uint32 Sequence = LastActionSequence.load() + 1u;
+	SendGameAction(Sequence, AcCore::EncodeInventoryAction(Sequence,
+		AcCore::EInventoryActionType::StopViewingContents, ContainerId));
+}
+
 void FAcNativeSessionWorker::TickApproachRanges(double Now)
 {
 	// re/wire/approach-bound-windows.md: check the approach-bound windows once a second while they are open.
-	uint32 LeftVendor = 0;
 	uint32 LeftContainer = 0;
 	bool bLeftTrade = false;
 	{
@@ -185,13 +214,7 @@ void FAcNativeSessionWorker::TickApproachRanges(double Now)
 		if (VendorRange.HasLeft(Vendor.Id, AcNativeUseRadius(WorldState, Vendor.Id), WorldState, PlayerMovement,
 			MovementSnapshot, Now))
 		{
-			// The client's own close, as the player's (ClientUISystem::CloseVendor): nothing goes to the server.
-			LeftVendor = Vendor.Id;
-			AcCloseNativeVendor(WorldState, Vendor, AC_VENDOR_CLOSE_RANGE);
-			if (SelectedObjectId && !FindSelectionDescriptionLocked(SelectedObjectId))
-			{
-				ChangeSelectionLocked(0);
-			}
+			CloseVendorLocked(AC_VENDOR_CLOSE_RANGE);
 		}
 		const uint32 ContainerId = ExternalContainer.GetOpenId();
 		if (ExternalContainerRange.HasLeft(ContainerId, AcNativeUseRadius(WorldState, ContainerId), WorldState,
@@ -204,18 +227,12 @@ void FAcNativeSessionWorker::TickApproachRanges(double Now)
 			MovementSnapshot, Now);
 		Book.CheckRange(WorldState, PlayerMovement, MovementSnapshot, Now);
 	}
-	if (LeftVendor)
-	{
-		RecordDecalVendorClose(LeftVendor);
-	}
 	if (LeftContainer)
 	{
 		// Retail uses the container again here. A Use also stops the server walking the player to whatever they
 		// used on leaving (an NPC, a door, the next corpse), and its UseDone then ends that use (#9569). This
 		// ends the viewing alone.
-		const uint32 Sequence = LastActionSequence.load() + 1u;
-		SendGameAction(Sequence, AcCore::EncodeInventoryAction(Sequence,
-			AcCore::EInventoryActionType::StopViewingContents, LeftContainer));
+		SendStopViewing(LeftContainer);
 	}
 	if (bLeftTrade)
 	{
@@ -296,6 +313,11 @@ bool FAcNativeSession::CopyTrade(uint32& InOutRevision, AcTradeSession& Out, TAr
 bool FAcNativeSession::IsOtherPlayer(uint32 ObjectId) const
 {
 	return Worker && Worker->IsOtherPlayer(ObjectId);
+}
+
+bool FAcNativeSession::PlanWorldDrop(uint32 ItemId, uint32 TargetId, uint32 Quantity, AcCore::FWorldDropDecision& Out) const
+{
+	return Worker && Worker->PlanWorldDrop(ItemId, TargetId, Quantity, Out);
 }
 
 EAcNativeGameplayResult FAcNativeSession::RequestVendor(const FAcNativeVendorCommand& Command)

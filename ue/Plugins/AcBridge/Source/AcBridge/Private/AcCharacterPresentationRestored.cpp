@@ -208,21 +208,26 @@ USkeletalMesh* UAcCharacterPresentationDomain::PresentedRuntimeMesh(
 		USkeletalMesh* Outfit = nullptr;
 		const bool bWornGarments = CurrentCharactersRequest() == static_cast<uint8>(EMattekarRenditionChoiceV1::Remastered);
 		const TMap<uint32, uint32>* Retarget = FindPresentingRetarget();
-		EAcRestoredOutfitResult Result = RestoredOutfits->FindOrBuild(SetupId, *Compose, *RigidMesh, PartGfx,
-			*RuntimeContentCache, Outfit, bWornGarments, Retarget, PresentingPartTextureChanges);
+		// Painting a remastered creature's markings reads the outfit it follows (AcCreaturePilotMarkings.cpp), and the
+		// editor's creature tools read any. Everyone else's is only drawn.
+		const bool bKeepGeometry = GIsEditor || !bCreatureReplacementsLoaded || HasCreatureReplacement(SetupId);
+		const auto FindOrBuild = [&]
+		{
+			return RestoredOutfits->FindOrBuild(SetupId, *Compose, *RigidMesh, PartGfx, *RuntimeContentCache, Outfit,
+				bWornGarments, Retarget, PresentingPartTextureChanges, bKeepGeometry);
+		};
+		EAcRestoredOutfitResult Result = FindOrBuild();
 		bPresentingAwaitedPieces |= RestoredOutfits->IsReadingPieces();
 		while (RestoredOutfits->IsReadingInputs() && WaitForPresentingReads())
 		{
-			Result = RestoredOutfits->FindOrBuild(SetupId, *Compose, *RigidMesh, PartGfx,
-				*RuntimeContentCache, Outfit, bWornGarments, Retarget, PresentingPartTextureChanges);
+			Result = FindOrBuild();
 		}
 		bPresentingReadsInputs = RestoredOutfits->IsReadingInputs();
 		if (bPresentingReadsInputs && bPresentingUnseen && !bPresentingMayAwaitPalettes)
 		{
 			// It has waited as long as it may. Read now, as before #9434, rather than show the Classic body for a slow disk.
 			AcCharacterReads::FinishAll();
-			Result = RestoredOutfits->FindOrBuild(SetupId, *Compose, *RigidMesh, PartGfx,
-				*RuntimeContentCache, Outfit, bWornGarments, Retarget, PresentingPartTextureChanges);
+			Result = FindOrBuild();
 		}
 		// An outfit already drawn has its colours.
 		if ((!Outfit || Outfit != PresentingHeldOutfit) && IsReadingPalettes())

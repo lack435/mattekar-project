@@ -3,6 +3,7 @@
 #include "AcSocialDomain.h"
 #include "AcSocialModel.h"
 #include "AcSettingsModel.h"
+#include "AcShellGamepad.h"
 #include "AcTextStyle.h"
 #include "AcSocialWidgetParts.h"
 #include "AcUiPanelRegistry.h"
@@ -143,6 +144,7 @@ void UAcSocialWidget::NativeConstruct()
 	}
 	SetSocialDomain(Domain);
 	SetSocialOpen(bSocialOpen);
+	AcShellGamepad::FollowDevice(*this, [this]() { ApplyModel(); });
 }
 
 void UAcSocialWidget::NativeDestruct()

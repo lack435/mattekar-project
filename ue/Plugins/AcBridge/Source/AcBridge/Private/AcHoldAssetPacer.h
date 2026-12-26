@@ -7,13 +7,15 @@
 
 class FAcMeshArrivals;
 
-// Spreads a destination's mesh uploads over the frames of the hold that covers them (#9364).
+// Spreads mesh uploads over frames: a destination's over the hold that covers them (#9364), and what streams in
+// while the player looks on over the frames of play.
 //
 // The engine limits how long async loading works on the game thread each frame, but not what it hands to
 // the render thread: 4 ms of loading can finish over a hundred static meshes, whose buffers then take the
-// render thread hundreds of milliseconds to create and fill, and the tunnel stands still meanwhile. While
-// a hold covers the world this owns the per-frame loading slice: it loads in short steps and stops for the
-// frame once the meshes that arrived fill the upload budget, at the measured cost of a megabyte here.
+// render thread hundreds of milliseconds to create and fill, and the picture stands still meanwhile. This
+// owns the per-frame loading slice instead: it loads in short steps, in the order the assets were asked for, and
+// stops for the frame once the meshes that arrived fill the upload budget, at the measured cost of a megabyte
+// here. A mesh over the budget by itself still arrives, and then nothing more does that frame.
 //
 // Only cooked content uploads that way. The editor finishes its meshes through the asset compiler, so there
 // the engine keeps its slice, and a hold only adds the part a Frame Rate Limit scales it by (#4480).
@@ -31,15 +33,18 @@ public:
 	explicit FAcHoldAssetPacer(bool bInPaceUploads);
 	~FAcHoldAssetPacer();
 
+	/** False when ac.hold.PaceUploads leaves the uploads of play to the engine, for comparison. */
+	static bool PacesPlay();
+
 	/** Call as a hold begins: the engine loads its own slice before the hold's first Tick. */
 	void BeginHold();
 
 	/**
-	 * Call once a frame with AcHoldPacing's budget scale; loads this frame's slice while bHolding. The first
-	 * call without it gives the engine its slice back, so make one if the calls stop in a hold. bInView is for
+	 * Call once a frame with AcHoldPacing's budget scale; loads this frame's slice while bLoads. The first
+	 * call without it gives the engine its slice back, so make one if the calls stop. bInView is for
 	 * loading beside a picture the player watches: its uploads get InViewUploadSeconds of a frame.
 	 */
-	void Tick(bool bHolding, double BudgetScale, bool bInView = false);
+	void Tick(bool bLoads, double BudgetScale, bool bInView = false);
 
 	/** How much mesh data one frame may take in, at SecondsPerMegabyte of render-thread time. */
 	static double GetMegabytesPerFrame(double SecondsPerMegabyte, double BudgetScale, bool bInView = false);
@@ -64,6 +69,4 @@ private:
 	TUniquePtr<FAcMeshArrivals> MeshArrivals;
 	bool bPaceUploads = false;
 	double SecondsPerMegabyte = InitialSecondsPerMegabyte;
-	/** The engine's own s.AsyncLoadingTimeLimit (ms) while this holds the slice; negative otherwise. */
-	float EngineSliceMs = -1.0f;
 };

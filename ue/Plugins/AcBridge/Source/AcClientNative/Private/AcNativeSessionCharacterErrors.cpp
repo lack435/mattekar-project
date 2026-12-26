@@ -79,47 +79,47 @@ FString FAcNativeSessionWorker::CharacterLoginFailureText(uint32 Result) const
 		// The usual cause is a login right after quitting, so say what to do (#9456).
 		return TEXT("Your character is still leaving the world. Wait a few seconds, then press Play again.");
 	}
-	// gmUIFlow::RecvNotice_CharacterError (0x47ABC0), installed-client jump table.
-	struct FMessage
-	{
-		uint32 Table;
-		const char* Token;
-	};
-	static constexpr FMessage Messages[] = {
-		{0x10000002, "ID_CHAR_ERROR_LOGON"},
-		{0, nullptr},
-		{0x10000002, "ID_CHAR_ERROR_ACCOUNT_LOGON"},
-		{0x10000002, "ID_CHAR_ERROR_SERVER_CRASH"},
-		{0x1000000A, "ID_CHAR_ERROR_LOGOFF"},
-		{0x1000000A, "ID_CHAR_ERROR_DELETE"},
-		{0, nullptr},
-		{0x10000002, "ID_CHAR_ERROR_SERVER_CRASH"},
-		{0x10000002, "ID_CHAR_ERROR_ACCOUNT_INVALID"},
-		{0x10000002, "ID_CHAR_ERROR_ACCOUNT_DOESNT_EXIST"},
-		{0x1000000A, "ID_CHAR_ERROR_ENTER_GAME_GENERIC"},
-		{0x1000000A, "ID_CHAR_ERROR_ENTER_GAME_STRESS_ACCOUNT"},
-		{0x1000000A, "ID_CHAR_ERROR_ENTER_GAME_CHARACTER_IN_WORLD"},
-		{0x10000002, "ID_CHAR_ERROR_ENTER_GAME_PLAYER_ACCOUNT_MISSING"},
-		{0x1000000A, "ID_CHAR_ERROR_ENTER_GAME_CHARACTER_NOT_OWNED"},
-		{0x1000000A, "ID_CHAR_ERROR_ENTER_GAME_CHARACTER_IN_WORLD_SERVER"},
-		{0x1000000A, "ID_CHAR_ERROR_ENTER_GAME_OLD_CHARACTER"},
-		{0x1000000A, "ID_CHAR_ERROR_ENTER_GAME_CORRUPT_CHARACTER"},
-		{0x1000000A, "ID_CHAR_ERROR_ENTER_GAME_START_SERVER_DOWN"},
-		{0x1000000A, "ID_CHAR_ERROR_ENTER_GAME_COULDNT_PLACE_CHARACTER"},
-		{0x10000002, "ID_CHAR_ERROR_LOGON_SERVER_FULL"},
-		{0, nullptr},
-		{0x1000000A, "ID_CHAR_ERROR_ENTER_GAME_CHARACTER_LOCKED"},
-		{0x10000002, "ID_CHAR_ERROR_SUBSCRIPTION_EXPIRED"}
+	// gmUIFlow::RecvNotice_CharacterError (0x47ABC0), installed-client jump table. Every token is in the one string
+	// table (0x47ABD2); the other value retail keeps beside each is the screen it goes to, not a table.
+	constexpr uint32 MessageTable = 0x10000002;
+	static constexpr const char* Messages[] = {
+		"ID_CHAR_ERROR_LOGON",
+		nullptr,
+		"ID_CHAR_ERROR_ACCOUNT_LOGON",
+		"ID_CHAR_ERROR_SERVER_CRASH",
+		"ID_CHAR_ERROR_LOGOFF",
+		"ID_CHAR_ERROR_DELETE",
+		nullptr,
+		"ID_CHAR_ERROR_SERVER_CRASH",
+		"ID_CHAR_ERROR_ACCOUNT_INVALID",
+		"ID_CHAR_ERROR_ACCOUNT_DOESNT_EXIST",
+		"ID_CHAR_ERROR_ENTER_GAME_GENERIC",
+		"ID_CHAR_ERROR_ENTER_GAME_STRESS_ACCOUNT",
+		"ID_CHAR_ERROR_ENTER_GAME_CHARACTER_IN_WORLD",
+		"ID_CHAR_ERROR_ENTER_GAME_PLAYER_ACCOUNT_MISSING",
+		"ID_CHAR_ERROR_ENTER_GAME_CHARACTER_NOT_OWNED",
+		"ID_CHAR_ERROR_ENTER_GAME_CHARACTER_IN_WORLD_SERVER",
+		"ID_CHAR_ERROR_ENTER_GAME_OLD_CHARACTER",
+		"ID_CHAR_ERROR_ENTER_GAME_CORRUPT_CHARACTER",
+		"ID_CHAR_ERROR_ENTER_GAME_START_SERVER_DOWN",
+		"ID_CHAR_ERROR_ENTER_GAME_COULDNT_PLACE_CHARACTER",
+		"ID_CHAR_ERROR_LOGON_SERVER_FULL",
+		nullptr,
+		"ID_CHAR_ERROR_ENTER_GAME_CHARACTER_LOCKED",
+		"ID_CHAR_ERROR_SUBSCRIPTION_EXPIRED"
 	};
 	const FString Fallback = Result == AcCore::CharacterErrorAccountInUse
 		? TEXT("This account is already logged in. Close its other session and try again.")
 		: FString::Printf(TEXT("The server refused the character login (error %u)."), Result);
-	if (!Result || Result > UE_ARRAY_COUNT(Messages) || !Messages[Result - 1].Token)
+	if (!Result || Result > UE_ARRAY_COUNT(Messages) || !Messages[Result - 1])
 	{
 		return Fallback;
 	}
-	const FMessage& Message = Messages[Result - 1];
-	const FString Text = ReadLocalizedCharacterMessage(Message.Table, Message.Token, Fallback);
+	FString Text = ReadLocalizedCharacterMessage(MessageTable, Messages[Result - 1], Fallback).TrimStartAndEnd();
+	if (Text.StartsWith(TEXT("ID_"), ESearchCase::CaseSensitive))
+	{
+		Text = Fallback; // The end-of-retail DATs hold another row's token as the text of error 11.
+	}
 	// Repeated presses keep this refusal going, so say that waiting is what helps (#9464).
 	return Result == AcCore::CharacterErrorAccountInUse ? AddAccountInUseAdvice(Text) : Text;
 }

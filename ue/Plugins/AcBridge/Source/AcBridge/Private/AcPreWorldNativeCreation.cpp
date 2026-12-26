@@ -1,4 +1,5 @@
 #include "AcPreWorldNativeCreation.h"
+#include "AcPreWorldMatchedLook.h"
 
 #include "Containers/StringConv.h"
 #include "HAL/PlatformTime.h"
@@ -115,7 +116,8 @@ bool FAcPreWorldNativeCreation::Refit(AcCore::FCharacterCreation& InOutChoice, b
 	return true;
 }
 
-bool FAcPreWorldNativeCreation::Apply(const AcPreWorldCreationProposal& Proposal, bool bChooseProfession)
+bool FAcPreWorldNativeCreation::Apply(const AcPreWorldCreationProposal& Proposal, bool bChooseProfession,
+	bool bMatched)
 {
 	if (Proposal.schema != AC_PREWORLD_CREATION_PROPOSAL_SCHEMA ||
 		(static_cast<uint64>(Proposal.catalog_generation_hi) << 32 | Proposal.catalog_generation_lo) != Generation ||
@@ -178,6 +180,11 @@ bool FAcPreWorldNativeCreation::Apply(const AcPreWorldCreationProposal& Proposal
 	{
 		return false;
 	}
+	if (bHeritageChanged && bMatched && !bLookChosen)
+	{
+		AcPreWorldMatchedLook::Match(Tables, Next);
+	}
+	const bool bChoosesLook = !bHeritageChanged && Next.Gender == Choice.Gender && !AcPreWorldMatchedLook::IsSame(Next, Choice);
 	Next.Name = "Preview";
 	for (double Shade : {Next.SkinShade, Next.HairShade, Next.Headgear.Shade, Next.Shirt.Shade, Next.Trousers.Shade, Next.Footwear.Shade})
 	{
@@ -194,6 +201,7 @@ bool FAcPreWorldNativeCreation::Apply(const AcPreWorldCreationProposal& Proposal
 	{
 		Next.Template = AcCore::FitCharacterCreationTemplate(Tables, Next);
 	}
+	bLookChosen |= bChoosesLook;
 	Choice = std::move(Next);
 	++StateGeneration;
 	return true;

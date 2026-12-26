@@ -11,8 +11,12 @@
 #include "UObject/ObjectPtr.h"
 #include "UObject/WeakObjectPtr.h"
 #include "Util/AcPresentationAssetLoad.h"
+#include "Containers/Set.h"
+#include "Tasks/Task.h"
+
 #include "AcDungeonGenerationService.generated.h"
 
+namespace AcEnvCellBlock { struct FSource; }
 class UAcWorldStreamer;
 class UStaticMesh;
 class UStaticMeshComponent;
@@ -25,15 +29,40 @@ struct FAcEnvCell;
 class FAcDungeonBlockSource
 {
 public:
-	/** The landblock's cells, or null without a bin-backed export of it. */
+	/**
+	 * Start reading the landblock on a worker, so that Take finds it read. The rooms are loaded some frames before the
+	 * first is dressed; read only then, Al-Arqas held that frame up for 16 to 24 ms (#9328).
+	 */
+	void Prepare(const UAcWorldStreamer& Streamer, uint32 Word);
+	/** Drop a prepared landblock. A worker still reading it finishes into nothing. */
+	void Forget(uint32 Word) { Prepared.Remove(Word); Taken.Remove(Word); }
+	void ForgetAll() { Prepared.Reset(); Taken.Reset(); }
+	/**
+	 * The landblock's cells, or null without a bin-backed export of it. A prepared landblock still being read is waited
+	 * for, so its dressing never starts later than if it had been read here.
+	 */
 	TSharedPtr<const AcDungeonGeneration::FBlockSnapshot, ESPMode::ThreadSafe> Take(const UAcWorldStreamer& Streamer, uint32 Word);
-	/** Let the landblock go; jobs still reading it keep it alive. */
-	void Release() { Last.Reset(); }
+	/**
+	 * Let go of the landblocks taken; jobs still reading one keep it alive. One stays while a family that has
+	 * not started on it may still ask: one waits for its inputs, or for the family before it to finish the block.
+	 */
+	void Release(TFunctionRef<bool(uint32 Word)> HaveFamiliesStarted);
 	/** Release, and forget the shape features. */
 	void Reset();
 
 private:
-	TSharedPtr<const AcDungeonGeneration::FBlockSnapshot, ESPMode::ThreadSafe> Last;
+#if WITH_DEV_AUTOMATION_TESTS
+	friend class FAcDungeonBlockSourceTest;
+#endif
+	using FBlock = TSharedPtr<const AcDungeonGeneration::FBlockSnapshot, ESPMode::ThreadSafe>;
+	/** Any thread: read and index the landblock; null when the file does not read. */
+	static FBlock Read(const AcEnvCellBlock::FSource& Source,
+		const TSharedRef<AcDungeonGeneration::FFeatureCache, ESPMode::ThreadSafe>& Features);
+
+	/** The landblocks read or being read. */
+	TMap<uint32, UE::Tasks::TTask<FBlock>> Prepared;
+	/** Those a family has asked for. */
+	TSet<uint32> Taken;
 	/** Shape features for the family jobs, extracted once per shape and session (AcDungeonFeatures). */
 	TSharedRef<AcDungeonGeneration::FFeatureCache, ESPMode::ThreadSafe> Features =
 		MakeShared<AcDungeonGeneration::FFeatureCache, ESPMode::ThreadSafe>();
@@ -77,6 +106,8 @@ public:
 	/** The family's log name (its recipe's name, for a recipe family). */
 	const TCHAR* GetFamilyName() const { return Family ? Family->GetLogName() : TEXT(""); }
 
+	/** Whether the block's generation has started or finished, so its landblock is not read again. */
+	bool HasStarted(uint32 Word) const { return !Cache || Cache->HasBlock(Word) || Generating.Contains(Word); }
 	/** Whether a generated record binds the cell. */
 	bool HasFit(uint32 FullCellId) const;
 	/** Whether a cell this family dresses is all its own (IAcDungeonGenerationFamily::OwnsCell). */

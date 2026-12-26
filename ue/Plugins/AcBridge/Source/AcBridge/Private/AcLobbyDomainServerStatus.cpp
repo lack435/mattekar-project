@@ -1,5 +1,7 @@
 #include "AcLobbyDomain.h"
 
+#include "AcLobbyNativeSession.h"
+#include "AcLobbyNativeStatus.h"
 #include "AcLobbyServerStatus.h"
 #include "AcLobbyScreen.h"
 #include "HAL/PlatformTime.h"
@@ -84,6 +86,15 @@ void UAcLobbyDomain::RefreshFailedLoginServerStatus()
 	{
 		ServerStatus->RefreshSoon({LoginServerHost, LoginServerPort});
 	}
+}
+
+FText UAcLobbyDomain::DescribeNativeFailure() const
+{
+	const EAcNativeSessionError Error = Native->Update.Error;
+	const FAcLobbyServer* Server = State.FindServerAt(LoginServerHost, LoginServerPort);
+	return AcLobbyNativeStatus::DescribeError(Error, Error == EAcNativeSessionError::NoServerResponse && Server &&
+		Server->Emulator != EAcLobbyEmulator::Gdle && ServerStatus &&
+		ServerStatus->IsOldGdl({LoginServerHost, LoginServerPort}));
 }
 
 void UAcLobbyDomain::PrepareServerStatusPreview()

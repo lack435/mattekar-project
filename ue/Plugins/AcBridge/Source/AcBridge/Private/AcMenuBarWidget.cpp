@@ -1,6 +1,7 @@
 #include "AcMenuBarWidget.h"
 
 #include "AcBridgeLog.h"
+#include "AcShellGamepad.h"
 #include "AcTextStyle.h"
 #include "AcUiHudZones.h"
 #include "Kit/AcUiButton.h"
@@ -318,7 +319,7 @@ void UAcMenuBarWidget::PaintStance()
 		Name = LOCTEXT("StancePeace", "Peace Mode");
 		break;
 	}
-	const FText Key = FText::FromString(Stance.KeyHint);
+	const FText Key = AcShellGamepad::ForDevice(FText::FromString(Stance.KeyHint), FText::GetEmpty());
 	FText Headline;
 	FText Action;
 	if (!Stance.bEnabled)
@@ -332,8 +333,11 @@ void UAcMenuBarWidget::PaintStance()
 	else
 	{
 		Headline = Name;
-		Action = Stance.Shown == EAcMenuBarStance::Peace ? LOCTEXT("StanceEnter", "Click to enter combat.")
-			: LOCTEXT("StanceLeave", "Click to return to peace.");
+		Action = Stance.Shown == EAcMenuBarStance::Peace
+			? AcShellGamepad::ForDevice(LOCTEXT("StanceEnter", "Click to enter combat."),
+				LOCTEXT("StanceEnterPad", "Press A to enter combat."))
+			: AcShellGamepad::ForDevice(LOCTEXT("StanceLeave", "Click to return to peace."),
+				LOCTEXT("StanceLeavePad", "Press A to return to peace."));
 	}
 	// An unknown stance has nothing to toggle, so it names no key.
 	const FText WithKey = Key.IsEmpty() || !Stance.bEnabled ? Headline : FText::Format(LOCTEXT("StanceWithKey", "{0} ({1})"), Headline, Key);
@@ -371,7 +375,7 @@ void UAcMenuBarWidget::Paint()
 		const FAcMenuBarButtonState* State = FindState(Entry.PanelId);
 		const bool bOpen = State && State->bOpen;
 		const bool bEnabled = State && State->bEnabled;
-		const FText HintText = State ? FText::FromString(State->KeyHint) : FText::GetEmpty();
+		const FText HintText = State ? AcShellGamepad::ForDevice(FText::FromString(State->KeyHint), FText::GetEmpty()) : FText::GetEmpty();
 		// A refresh runs five times a second: the button repaints only on a change.
 		Button->SetToggled(bOpen);
 		Button->SetIsEnabled(bEnabled);

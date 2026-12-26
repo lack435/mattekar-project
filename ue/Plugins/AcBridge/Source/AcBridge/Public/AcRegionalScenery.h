@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Async/TaskGraphInterfaces.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "AcRegionalScenery.generated.h"
 
@@ -39,6 +40,8 @@ public:
 	bool IsTerrainVisibilityDeferred(uint32 Landblock) const { return DeferredTerrainVisibility.Contains(Landblock); }
 	uint64 GetGroundVisibilityRevision() const { return GroundVisibilityRevision; }
 	void BindObsidianSurface(UMaterialInstanceDynamic& Material);
+	/** How many of the first view's early requests (RequestFirstViewPipelines) still load or compile. */
+	uint32 CountFirstViewPipelines();
 
 	// Install a transient editor study in place of the streamed region.
 	UFUNCTION(BlueprintCallable, Category="Biome")
@@ -107,6 +110,8 @@ private:
 	 *  procedural meshes, which never ask for their own: with a cold driver cache the frame that first drew each waited 1-2 s (#9467). */
 	void RequestFirstViewPipelines();
 	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> EarlySurfaces;
+	FGraphEventArray FirstViewPipelines;
+	uint32 FirstViewLoads = 0;
 #if WITH_EDITOR
 	/** Compile the ground pipelines of every region in the background, so they are usually ready before the player arrives. */
 	void RequestGroundEarly(const UAcWorldStreamer& Streamer, const TSet<uint32>& Resident);

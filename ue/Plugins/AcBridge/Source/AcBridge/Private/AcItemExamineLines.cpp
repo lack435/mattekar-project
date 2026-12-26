@@ -160,25 +160,31 @@ namespace AcItemExamineLines
 		return bResident ? TOptional<int32>(Context.Item.BaseValue) : TOptional<int32>();
 	}
 
+	TOptional<int32> CurrentBurden(const FContext& Context)
+	{
+		const bool bResident = (Context.Item.MetadataFlags & AC_INVENTORY_META_BURDEN_VALUE) != 0;
+		const bool bAppraised = Context.Detail && IsPresent(*Context.Detail, EAcComparableStat::Encumbrance);
+		const bool bFollowsStack = bResident && Context.Item.MaxStackSize > 1 && !Context.bRetailExamination;
+		if (bAppraised && !bFollowsStack)
+		{
+			return Context.Detail->Encumbrance;
+		}
+		return bResident ? TOptional<int32>(Context.Item.BaseBurden) : TOptional<int32>();
+	}
+
 	/** Value and burden, then coverage and its make: workmanship, material, gems, tinkering. */
 	void AppendBasics(const FContext& Context, FAcUiRichTooltipContent& Out)
 	{
 		const FAcUiInventoryItem& Item = Context.Item;
 		const FAcUiInventoryDetail* Detail = Context.Detail;
-		const bool bResidentValue = (Item.MetadataFlags & AC_INVENTORY_META_BURDEN_VALUE) != 0;
 		const bool bResidentWorkmanship = (Item.MetadataFlags & AC_INVENTORY_META_MATERIAL_WORKMANSHIP) != 0;
 		if (const TOptional<int32> Value = CurrentValue(Context))
 		{
 			Out.AddRow(LOCTEXT("RowValue", "Value"), FText::AsNumber(Value.GetValue()), EAcUiTone::Normal, Context.PyrealIcon);
 		}
-		// The appraisal's word when it has one, else what the inventory knows at once.
-		if (Detail != nullptr && IsPresent(*Detail, EAcComparableStat::Encumbrance))
+		if (const TOptional<int32> Burden = CurrentBurden(Context))
 		{
-			Out.AddRow(LOCTEXT("RowBurden", "Burden"), FText::AsNumber(Detail->Encumbrance));
-		}
-		else if (bResidentValue)
-		{
-			Out.AddRow(LOCTEXT("RowBurden", "Burden"), FText::AsNumber(Item.BaseBurden));
+			Out.AddRow(LOCTEXT("RowBurden", "Burden"), FText::AsNumber(Burden.GetValue()));
 		}
 		if (Detail && !Context.bRetailExamination)
 		{

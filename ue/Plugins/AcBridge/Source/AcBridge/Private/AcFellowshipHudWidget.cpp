@@ -1,6 +1,7 @@
 #include "AcFellowshipHudWidget.h"
 
 #include "AcEditHudDomain.h"
+#include "AcShellGamepad.h"
 #include "AcSocialDomain.h"
 #include "AcTextStyle.h"
 #include "AcUiHudZones.h"
@@ -133,6 +134,7 @@ void UAcFellowshipHudWidget::OnElementOptionsChanged()
 void UAcFellowshipHudWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
+	AcShellGamepad::FollowDevice(*this, [this]() { Refresh(); });
 	if (!EditHudChangedHandle.IsValid())
 	{
 		// A collapsed panel does not tick: entering or leaving Edit HUD shows or drops the placeholder.
@@ -411,7 +413,9 @@ void UAcFellowshipHudWidget::Paint()
 			FText::AsNumber(Member.CurrentHealth), FText::AsNumber(Member.MaxHealth),
 			FText::AsNumber(Member.CurrentStamina), FText::AsNumber(Member.MaxStamina),
 			FText::AsNumber(Member.CurrentMana), FText::AsNumber(Member.MaxMana)));
-		Tooltip.AppendLine(LOCTEXT("TooltipHint", "Click to select. Right-click for fellowship actions."));
+		Tooltip.AppendLine(AcShellGamepad::ForDevice(
+			LOCTEXT("TooltipHint", "Click to select. Right-click for fellowship actions."),
+			LOCTEXT("TooltipHintPad", "Press A to select, X for fellowship actions.")));
 		Row->SetRowTooltip(Tooltip.ToText());
 		Health->SetValues(Member.CurrentHealth, Member.MaxHealth);
 		Stamina->SetValues(Member.CurrentStamina, Member.MaxStamina);

@@ -440,7 +440,14 @@ void FAcNativeSessionWorker::ObserveSalvage(const AcCore::FInboundMessage& Messa
 	{
 		FScopeLock Lock(&UpdateMutex);
 		const AcCore::FSalvageResult& Result = std::get<AcCore::FSalvageResult>(Event->Payload);
-		for (FString& Text : SalvageResultLines(Result, QualityTables ? &*QualityTables : nullptr, WorldState))
+		// Retail filters these as Salvaging, though they print in the default color.
+		constexpr uint32 SalvagingChatType = 25;
+		TArray<FString> Lines;
+		if (!IsChatTypeFilteredLocked(SalvagingChatType))
+		{
+			Lines = SalvageResultLines(Result, QualityTables ? &*QualityTables : nullptr, WorldState);
+		}
+		for (FString& Text : Lines)
 		{
 			FAcNativeGameplayText Line;
 			Line.Text = MoveTemp(Text);
@@ -922,6 +929,19 @@ std::optional<bool> FAcNativeSessionWorker::IsUseTargetCompatible(uint32 SourceI
 		return std::nullopt;
 	}
 	return AcCore::IsUseTargetCompatible(WorldState, SourceId, TargetId, &Salvage);
+}
+
+bool FAcNativeSession::IsAimTarget(uint32 SourceId, uint32 TargetId) const
+{
+	return Worker && Worker->IsAimTarget(SourceId, TargetId);
+}
+
+bool FAcNativeSessionWorker::IsAimTarget(uint32 SourceId, uint32 TargetId) const
+{
+	FScopeLock Lock(&UpdateMutex);
+	return Update.Phase == EAcNativeSessionPhase::InWorld &&
+		(TargetId == PlayerId || AcCore::IsPlaced(WorldState, TargetId)) &&
+		AcCore::IsAimTarget(WorldState, SourceId, TargetId, &Salvage);
 }
 
 EAcNativeGameplayResult FAcNativeSession::AnswerConfirmation(const FAcNativeConfirmationAnswer& Answer)

@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AcGamepadWindow.h"
 #include "AcInventoryTestAccess.h"
 #include "AcTradeWidget.h"
 #include "AcUiEscape.h"
@@ -11,6 +12,7 @@
 #include "Kit/AcUiButton.h"
 #include "Kit/AcUiKitChrome.h"
 #include "Kit/AcUiWindowFrame.h"
+#include "AcCore/AcVendorTradeGameplay.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
@@ -408,6 +410,13 @@ bool FAcTradeAcceptTest::RunTest(const FString& Parameters)
 	Fixture.OpenTrade();
 	Fixture.Session.PartnerItems = {Node(PartnerGemIid, TEXT("Sapphire"))};
 	Fixture.Publish();
+	const auto Describe = [&Fixture]()
+	{
+		FAcGamepadWindow Offer;
+		Fixture.Window->DescribeForGamepad(Offer);
+		return Offer;
+	};
+	TestTrue(TEXT("a gamepad's Y is held to accept"), Describe().Main && Describe().bMainHeld);
 	Fixture.Click(TEXT("TradeAccept"));
 	TestEqual(TEXT("Accept sends ACCEPT"), Fixture.LastOperation(), static_cast<uint32>(AC_TRADE_OP_ACCEPT));
 	TestEqual(TEXT("the heading waits for the game"), Fixture.Text(TEXT("TradeSelfAccepted")), FString());
@@ -416,6 +425,7 @@ bool FAcTradeAcceptTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("then says Accepted"), Fixture.Text(TEXT("TradeSelfAccepted")), FString(TEXT("Accepted")));
 	TestEqual(TEXT("the button takes it back"), Fixture.Window->GetAcceptButton()->GetLabel().ToString(),
 		FString(TEXT("Withdraw Acceptance")));
+	TestTrue(TEXT("and Y does at a press"), Describe().Main && !Describe().bMainHeld);
 	Fixture.Session.bPartnerAccepted = true;
 	Fixture.Publish();
 	TestEqual(TEXT("their acceptance shows too"), Fixture.Text(TEXT("TradePartnerAccepted")), FString(TEXT("Accepted")));
@@ -603,6 +613,67 @@ bool FAcTradeRefusalsTest::RunTest(const FString& Parameters)
 	Fixture.Window->DropOwnedItemsForTooling({SwordIid});
 	Fixture.Answer(AC_TRADE_RESULT_REFUSED, AC_TRADE_REFUSAL_LIST_FULL);
 	TestEqual(TEXT("a refusal in the window's footer"), Fixture.Footer(), FString(TEXT("The trade can't hold any more items.")));
+	return true;
+}
+
+// An item dropped on a player with "Drag item on player opens secure trade" on: the trade is asked for and the item goes
+// on it once it opens with that player, and with no other.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcTradeDroppedItemTest,
+	"Mattekar.UI.Trade.DropOnPlayer",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcTradeDroppedItemTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcTradeTests;
+	FTradeFixture Fixture;
+	if (!Fixture.Open(*this))
+	{
+		return false;
+	}
+	Fixture.Publish();
+	Fixture.Domain->OfferDroppedItem(PartnerIid, SwordIid, false);
+	TestTrue(TEXT("the drop asks for the trade first"),
+		Fixture.Sent.Num() == 1 && Fixture.LastOperation() == AC_TRADE_OP_OPEN && Fixture.Sent[0].TargetIid == PartnerIid);
+	Fixture.Answer();
+	Fixture.OpenTrade();
+	TestTrue(TEXT("the item goes on the trade that opened"),
+		Fixture.LastOperation() == AC_TRADE_OP_ADD && Fixture.Sent.Last().TargetIid == static_cast<uint32>(SwordIid));
+	Fixture.Answer();
+	const int32 SentWithTrade = Fixture.Sent.Num();
+	Fixture.Domain->OfferDroppedItem(PartnerIid, ShieldIid, false);
+	Fixture.Tick();
+	TestTrue(TEXT("a second drop on the partner adds at once"), Fixture.Sent.Num() == SentWithTrade + 1 &&
+		Fixture.Sent.Last().TargetIid == static_cast<uint32>(ShieldIid));
+	Fixture.Answer();
+
+	Fixture.Session.bOpen = false;
+	Fixture.Publish();
+	Fixture.Domain->OfferDroppedItem(StrangerIid, SwordIid, false);
+	Fixture.Answer(AC_TRADE_RESULT_REFUSED, AC_TRADE_REFUSAL_BAD_TARGET);
+	const int32 SentBefore = Fixture.Sent.Num();
+	Fixture.OpenTrade();
+	Fixture.Tick();
+	TestEqual(TEXT("a refused trade forgets the item"), Fixture.Sent.Num(), SentBefore);
+
+	Fixture.Session.bOpen = false;
+	Fixture.Publish();
+	Fixture.Domain->OfferDroppedItem(StrangerIid, SwordIid, false);
+	Fixture.Answer();
+	const int32 SentToStranger = Fixture.Sent.Num();
+	Fixture.OpenTrade();
+	Fixture.Tick();
+	TestEqual(TEXT("a trade with someone else does not take the item"), Fixture.Sent.Num(), SentToStranger);
+
+	// The server walks the character to the player before it answers, which can outlast the request's own deadline.
+	Fixture.Session.bOpen = false;
+	Fixture.Publish();
+	Fixture.Domain->OfferDroppedItem(PartnerIid, SwordIid, false);
+	Fixture.Answer(AC_TRADE_RESULT_REFUSED, static_cast<uint32>(AcCore::ETradeRefusal::ResponseTimeout));
+	const int32 SentWhileWalking = Fixture.Sent.Num();
+	Fixture.OpenTrade();
+	TestTrue(TEXT("a trade that opens after a walk still takes the item"), Fixture.Sent.Num() == SentWhileWalking + 1 &&
+		Fixture.LastOperation() == AC_TRADE_OP_ADD && Fixture.Sent.Last().TargetIid == static_cast<uint32>(SwordIid));
 	return true;
 }
 

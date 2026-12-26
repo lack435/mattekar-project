@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Containers/Array.h"
 #include "Containers/Set.h"
 #include "HAL/Platform.h"
 #include "Templates/UniquePtr.h"
@@ -16,7 +17,8 @@ public:
 	uint32 GetOpenId() const { return OpenId; }
 	bool IsOpening() const { return OpeningId != 0; }
 	bool HasCorpseBeenOpened(uint32 ObjectId) const { return OpenedCorpses.Contains(ObjectId); }
-	void BeginUse(const AcCore::FShadowState& World, uint32 ItemId, bool bExplicitClose, double Deadline);
+	/** True when the use goes to open a container outside the pack. */
+	bool BeginUse(const AcCore::FShadowState& World, uint32 ItemId, bool bExplicitClose, double Deadline);
 	void FailUse(uint32 ItemId, bool bExplicitClose);
 	void ExpireOpen(double Now);
 	/**
@@ -29,6 +31,8 @@ public:
 		Close(AC_EXTERNAL_CLOSE_RANGE);
 		return !bCloseSent;
 	}
+	/** #9637: a vendor opened, so the container or the walk to it ends. Returns those the server still has to hear of. */
+	TArray<uint32> CloseForVendor();
 	void Observe(const AcCore::FShadowState& World, const AcCore::FInboundMessage& Message);
 	bool Copy(const AcCore::FShadowState& World, uint32 InventoryRevision, uint32& InOutRevision,
 		AcExternalContainerSnapshot& Out) const;

@@ -230,7 +230,8 @@ bool AcCreaturePilotPayload::Prepare(FAcCreaturePilotPayloadRead& Read, FString&
 	if (Read.Mesh) { return true; }
 	if (!AcPrepareCreaturePilotMaterialMaps(Read.Maps,OutError)) { return false; }
 	const FAcCreaturePilotSplit& Split = Read.Authored.Split;
-	Read.Mesh = AcCharacterLod::PrepareMesh(Split.Render,Split.Coarser,Split.Lods,OutError);
+	// Only the editor's review tools read a drawn body's geometry: the game's markings use the split it was made from.
+	Read.Mesh = AcCharacterLod::PrepareMesh(Split.Render,Split.Coarser,Split.Lods,OutError,GIsEditor);
 	return Read.Mesh.IsValid();
 }
 

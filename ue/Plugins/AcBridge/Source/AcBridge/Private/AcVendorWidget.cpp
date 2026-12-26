@@ -873,10 +873,10 @@ bool UAcVendorWidget::NativeOnDrop(const FGeometry& InGeometry,
 	return true;
 }
 
-FText UAcVendorWidget::GetDoubleClickedItemLabel() const
+TOptional<FText> UAcVendorWidget::GetDoubleClickedItemLabel() const
 {
 	return IsEffectivelyShown() && BoundModel && BoundModel->GetVendor().bActive
-		? LOCTEXT("GamepadSell", "Sell") : FText::GetEmpty();
+		? LOCTEXT("GamepadSell", "Sell") : TOptional<FText>();
 }
 
 bool UAcVendorWidget::TakeDoubleClickedItem(int64 Iid)

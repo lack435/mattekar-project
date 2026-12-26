@@ -456,7 +456,7 @@ void UAcDungeonDressing::Maintain(const TSet<uint32>& DesiredEnvCells)
 	EditedRecipes.Reset();
 #endif
 	for (UAcDungeonGenerationService* Family : GeneratedFamilies) { Family->Maintain(); }
-	if (FamilyBlocks) { FamilyBlocks->Release(); }
+	if (FamilyBlocks) { FamilyBlocks->Release([this](uint32 Word) { return HaveFamiliesStarted(Word); }); }
 	ReleaseUnused(DesiredEnvCells);
 }
 
@@ -530,6 +530,29 @@ void UAcDungeonDressing::FinishBuilt(const FVector& PlayerLocation, bool bCovere
 	{
 		GeneratedFamilies[static_cast<int32>((GFrameCounter + Turn) % Count)]->FinishBuilt(PlayerLocation, bCovered);
 	}
+}
+
+void UAcDungeonDressing::PrepareBlock(uint32 LandblockWord)
+{
+	if (!HaveFamiliesStarted(LandblockWord) && FamilyBlocks && Streamer) { FamilyBlocks->Prepare(*Streamer, LandblockWord); }
+}
+
+bool UAcDungeonDressing::HaveFamiliesStarted(uint32 LandblockWord) const
+{
+	return !GeneratedFamilies.ContainsByPredicate([LandblockWord](const UAcDungeonGenerationService* Family)
+	{
+		return !Family->HasStarted(LandblockWord);
+	});
+}
+
+void UAcDungeonDressing::ForgetPreparedBlock(uint32 LandblockWord)
+{
+	if (FamilyBlocks) { FamilyBlocks->Forget(LandblockWord); }
+}
+
+void UAcDungeonDressing::ForgetPreparedBlocks()
+{
+	if (FamilyBlocks) { FamilyBlocks->ForgetAll(); }
 }
 
 void UAcDungeonDressing::Prefetch(uint32 LandblockWord)

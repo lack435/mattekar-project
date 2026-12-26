@@ -19,6 +19,7 @@ namespace
 
 static constexpr uint32 AllSquelchTypes = 1;
 static constexpr uint32 SpellcastingSquelchType = 17;
+// bListed marks the types retail can hide (LogTextTypeEnumMapper::IsLegalChannel, 0x6B0E10). The others always show.
 static constexpr FSquelchCategory SquelchCategories[] = {
 	{TEXT("Default"), 0}, {TEXT("All"), AllSquelchTypes}, {TEXT("Speech"), 2, true},
 	{TEXT("Tell"), 3, true}, {TEXT("Speech_Direct_Send"), 4}, {TEXT("System"), 5},
@@ -266,26 +267,32 @@ EAcNativeGameplayResult FAcNativeSessionWorker::RequestSquelch(const FAcNativeSq
 	if (Result == EAcNativeGameplayResult::Queued)
 	{
 		bSquelchQueued = true;
-		SocialStatus = TEXT("Waiting for the squelch list.");
-		bSocialRefused = false;
-		++SocialRevision;
+		SetSocialStatusLocked(TEXT("Waiting for the squelch list."), false);
 	}
 	return Result;
 }
 
+static bool CanSquelchType(uint32 Type)
+{
+	return Type == AllSquelchTypes || std::any_of(std::begin(SquelchCategories), std::end(SquelchCategories),
+		[Type](const FSquelchCategory& Entry) { return Entry.Type == Type && Entry.bListed; });
+}
+
+// UpdateMutex. Retail's IsSquelched (0x58A000) for a line with no speaker: only the global filter can hide it. The
+// lines retail asks this for are listed in re/wire/communication-events.md, "Global filter".
+bool FAcNativeSessionWorker::IsChatTypeFilteredLocked(uint32 Type) const
+{
+	return SocialSquelch && CanSquelchType(Type) && ContainsSquelchMask(SocialSquelch->Global, Type);
+}
+
 bool FAcNativeSessionWorker::IsChatSquelchedLocked(const FAcNativeGameplayText& Text, bool bCheckSpeaker) const
 {
-	if (!SocialSquelch)
-	{
-		return false;
-	}
 	const uint32 Type = Text.ChatType == 0x21 ? 18 : Text.ChatType;
-	if (Type != AllSquelchTypes && !std::any_of(std::begin(SquelchCategories), std::end(SquelchCategories),
-		[Type](const FSquelchCategory& Entry) { return Entry.Type == Type && Entry.bListed; }))
+	if (!SocialSquelch || !CanSquelchType(Type))
 	{
 		return false;
 	}
-	if (ContainsSquelchMask(SocialSquelch->Global, Type))
+	if (IsChatTypeFilteredLocked(Type))
 	{
 		return true;
 	}
@@ -317,8 +324,7 @@ void FAcNativeSessionWorker::SendSquelch(const FAcNativeSquelchCommand& Command)
 				[&](const auto& Row) { return IsSquelchRowVisible(Row.second) && MatchesSquelchName(Request.Name, Row.second.Name); });
 			if (Entry == SocialSquelch->Characters.end())
 			{
-				SocialStatus.Reset();
-				++SocialRevision;
+				SetSocialStatusLocked(TEXT(""), false);
 				return;
 			}
 			Request.Kind = Entry->second.WireZoneFlag ? Kind::Account : Kind::Character;
@@ -338,9 +344,7 @@ void FAcNativeSessionWorker::SendSquelch(const FAcNativeSquelchCommand& Command)
 	{
 		FScopeLock Lock(&UpdateMutex);
 		PendingSquelch.Reset();
-		SocialStatus = TEXT("The squelch change could not be sent.");
-		bSocialRefused = true;
-		++SocialRevision;
+		SetSocialStatusLocked(TEXT("The squelch change could not be sent."), true);
 	}
 }
 
@@ -372,8 +376,7 @@ void FAcNativeSessionWorker::ObserveSquelchLocked(const AcCore::FCommunicationEv
 	if (PendingSquelch && IsSquelchChangeApplied(*Database, PendingSquelch->Command))
 	{
 		PendingSquelch.Reset();
-		SocialStatus = TEXT("Squelch list updated.");
-		bSocialRefused = false;
+		SetSocialStatusLocked(TEXT("Squelch list updated."), false);
 	}
 	++SocialRevision;
 }
@@ -384,8 +387,6 @@ void FAcNativeSessionWorker::ExpireSquelch(double Now)
 	if (PendingSquelch && Now >= PendingSquelch->Deadline)
 	{
 		PendingSquelch.Reset();
-		SocialStatus = TEXT("The server did not confirm the squelch change.");
-		bSocialRefused = true;
-		++SocialRevision;
+		SetSocialStatusLocked(TEXT("The server did not confirm the squelch change."), true);
 	}
 }

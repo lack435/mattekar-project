@@ -20,6 +20,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "Util/AcConsoleVariableOverride.h"
+#include "Util/AcPlacePipelines.h"
 
 static const TCHAR* const LampShadowNames[] = {
 	TEXT("r.Shadow.Virtual.SMRT.RayCountLocal"),
@@ -549,6 +550,53 @@ bool FAcCharacterScenePipelinesTest::RunTest(const FString&)
 	AddExpectedMessage(TEXT("pipelines still compiling"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 	TestTrue(TEXT("a driver that never finishes does not hide it for ever"), Pipelines.Update(5, true, 200.0));
 	TestTrue(TEXT("and it says so once"), Pipelines.Update(5, true, 201.0));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcOtherPipelinesHoldTest,
+	"Mattekar.UI.PreWorld.CharacterScene.HoldsOtherPipelines",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcOtherPipelinesHoldTest::RunTest(const FString&)
+{
+	const auto GetThreshold = []
+	{
+		const IConsoleVariable* Threshold = IConsoleManager::Get().FindConsoleVariable(TEXT("r.PSOPrecaching.TaskPriorityThreshold"));
+		return Threshold ? Threshold->GetInt() : -1;
+	};
+	const int32 Before = GetThreshold();
+	TestTrue(TEXT("the engine still has the threshold"), Before >= 0);
+	{
+		FAcOtherPipelinesHold Hold;
+		Hold.Update(true, false, 100.0);
+		TestTrue(TEXT("held while the first place builds"), FAcOtherPipelinesHold::IsHeld() && GetThreshold() == 2);
+		Hold.Update(false, false, 120.0);
+		TestTrue(TEXT("as before once it stands"), !FAcOtherPipelinesHold::IsHeld() && GetThreshold() == Before);
+		Hold.Update(true, false, 130.0);
+		TestFalse(TEXT("the next place holds nothing back"), FAcOtherPipelinesHold::IsHeld());
+
+		Hold.Update(false, true, 140.0);
+		TestTrue(TEXT("held on the way in"), FAcOtherPipelinesHold::IsHeld());
+		Hold.Update(false, false, 141.0);
+		TestTrue(TEXT("and until portal space has drawn"), FAcOtherPipelinesHold::IsHeld());
+		Hold.Update(false, false, 145.0);
+		TestFalse(TEXT("then not"), FAcOtherPipelinesHold::IsHeld());
+
+		Hold.Update(false, true, 150.0);
+		Hold.Update(false, true, 170.0);
+		TestFalse(TEXT("an entry nobody answers does not hold it for ever"), FAcOtherPipelinesHold::IsHeld());
+	}
+	{
+		FAcOtherPipelinesHold Hold;
+		Hold.Update(true, false, 200.0);
+		Hold.Update(true, false, 300.0);
+		TestFalse(TEXT("nor does a place that never stands"), FAcOtherPipelinesHold::IsHeld());
+	}
+	{
+		FAcOtherPipelinesHold Hold;
+		Hold.Update(true, false, 400.0);
+	}
+	TestTrue(TEXT("nor a scene that ends"), !FAcOtherPipelinesHold::IsHeld() && GetThreshold() == Before);
 	return true;
 }
 

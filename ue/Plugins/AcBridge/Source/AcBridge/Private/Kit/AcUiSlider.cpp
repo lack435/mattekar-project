@@ -30,6 +30,9 @@ public:
 		return SSlider::OnKeyDown(MyGeometry, InKeyEvent);
 	}
 
+	/** The edge below is its only focus mark (#9634). */
+	virtual const FSlateBrush* GetFocusBrush() const override { return nullptr; }
+
 	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
 		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle,
 		bool bParentEnabled) const override

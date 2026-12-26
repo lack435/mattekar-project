@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AcUiFocusPolicy.h"
 #include "AcUiKitConformance.h"
 #include "AcUiSlateTestHost.h"
 #include "Kit/AcUiButton.h"
@@ -16,6 +17,8 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "Widgets/Input/SEditableText.h"
+#include "Widgets/SBoxPanel.h"
 
 #include "AcGamepadTestSwitch.h"
 #include "AcHudLayoutTestViewport.h"
@@ -180,6 +183,59 @@ bool FAcSettingsRootFocusTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Tab moves the keyboard to Settings"), Settings->HasKeyboardFocus());
 	TestTrue(TEXT("which shows the edge"), Settings->IsShowingShellFocus());
 	TestFalse(TEXT("and Resume clears its edge"), Resume->IsShowingShellFocus());
+	return true;
+}
+
+// #9692: past the menu's last control the arrow keys went on to whatever was that way, such as the chat entry.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcSettingsArrowKeysTest,
+	"Mattekar.UI.Settings.ArrowKeysStayInside",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcSettingsArrowKeysTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcSettingsKitTests;
+	if (!FSlateApplication::IsInitialized())
+	{
+		AddWarning(TEXT("No Slate application: the key checks are skipped"));
+		return true;
+	}
+	FHudLayoutTestViewport Viewport;
+	UAcSettingsWidget* Shell = MakeShell(*this, Viewport);
+	if (!Shell)
+	{
+		return false;
+	}
+	const FVector2D Size(1920.0, 1080.0);
+	const TSharedRef<SEditableText> Below = SNew(SEditableText);
+	const TSharedRef<SWidget> Menu = Shell->TakeWidget();
+	FAcUiSlateTestHost Host(SNew(SVerticalBox) + SVerticalBox::Slot().FillHeight(1.0f)[Menu] + SVerticalBox::Slot().AutoHeight()[Below], Size);
+	ON_SCOPE_EXIT { static_cast<UWidget*>(Shell)->ReleaseSlateResources(true); };
+	FSlateApplication& Slate = FSlateApplication::Get();
+	const auto Walk = [&](const TCHAR* Where)
+	{
+		TSet<const SWidget*> Seen;
+		// Enough to reach the last control of the longest page.
+		for (int32 Step = 0; Step < 200; ++Step)
+		{
+			// The arrows go by where things are in the window's own grid, which a paint fills.
+			Host.Prepass();
+			FSlateWindowElementList Elements(Host.Window);
+			Host.Window->PaintWindow(0.0, 0.0f, Elements, FWidgetStyle(), true);
+			Seen.Add(Slate.GetKeyboardFocusedWidget().Get());
+			FAcUiSlateTestHost::PressKey(EKeys::Down);
+			if (Seen.Contains(Slate.GetKeyboardFocusedWidget().Get()))
+			{
+				break;
+			}
+		}
+		TestTrue(FString::Printf(TEXT("%s: Down walks the controls"), Where), Seen.Num() > 2);
+		TestTrue(FString::Printf(TEXT("%s: and stays on the last"), Where), AcUiFocusPolicy::IsInsideShellWidget(Slate.GetKeyboardFocusedWidget()));
+	};
+	Shell->ShowSystemRoot();
+	Walk(TEXT("the System Menu"));
+	Shell->ShowSettings(false, TEXT("Interface"));
+	Walk(TEXT("Settings"));
 	return true;
 }
 

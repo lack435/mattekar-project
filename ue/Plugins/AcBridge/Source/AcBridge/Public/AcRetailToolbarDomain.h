@@ -37,6 +37,12 @@ public:
 
 	/** Whether the toolbar stands on the host now. */
 	bool IsShown() const { return Window.IsValid(); }
+	/**
+	 * A drop on the Inventory button (HandleDropRelease -> PlaceInBackpack): an owned item to the main pack, the selected
+	 * stack's split to its end when it has one; an open container's item picked up into the player, its split taken
+	 * when it has one.
+	 */
+	static bool PlaceInBackpack(UAcInventoryDomain& Inventory, uint32 Iid);
 
 private:
 	friend class FAcRetailToolbarSplitEntryTest;
@@ -83,12 +89,6 @@ private:
 	void FinishSplitEdit(bool bCommit);
 	/** The box's edit is over without a reading: the surface lets the keyboard go. */
 	void EndSplitEdit();
-	/**
-	 * A drop on the Inventory button (HandleDropRelease -> PlaceInBackpack): an owned item to the main pack, the selected
-	 * stack's split to its end when it has one; an open container's item picked up into the player, its split taken
-	 * when it has one.
-	 */
-	static bool PlaceInBackpack(UAcInventoryDomain& Inventory, uint32 Iid);
 	bool MakeShortcutSlot(int32 SlotIndex, FAcOriginalViewItemSlot& OutSlot) const;
 	static bool IsUseGhosted(const struct FAcUiSelection& Selection, const struct FAcUiInventoryItem* Owned);
 	/** The shortcut slot (0 to 17) whose list is ListId, or INDEX_NONE. */

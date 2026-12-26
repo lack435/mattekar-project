@@ -33,6 +33,26 @@ void UAcInventoryWidget::DescribeForGamepad(FAcGamepadWindow& Out)
 FAcGamepadWindow::FItemPress UAcInventoryWidget::DescribeItemPress(const UAcUiItemSlot& Place) const
 {
 	const int64 Iid = Place.GetPayload().Id;
+	if (UAcTargetedUseDomain* TargetedUse = Domain ? Domain->GetTargetedUse() : nullptr; TargetedUse && TargetedUse->IsArmed())
+	{
+		// The main pack is the player.
+		const bool bPlayer = BoundModel && Iid == static_cast<int64>(BoundModel->GetPlayerIid());
+		FAcGamepadWindow::FItemPress Press = Iid == TargetedUse->GetSourceIid() || !TargetedUse->IsGamepadTarget(static_cast<uint32>(Iid))
+			? TargetedUse->DescribeRefusedPress() : FAcGamepadWindow::FItemPress{bPlayer ? LOCTEXT("GamepadTargetMe", "Use on Me")
+			: LOCTEXT("GamepadTarget", "Use on This"), PackSlots.Contains(&Place)};
+		if (TargetedUse->CanAimAtPlayer())
+		{
+			Press.OptionsLabel = LOCTEXT("GamepadOnMe", "On Me");
+			Press.Options = [Aim = TWeakObjectPtr<UAcTargetedUseDomain>(TargetedUse)]()
+			{
+				if (Aim.IsValid())
+				{
+					Aim->AimAtPlayer();
+				}
+			};
+		}
+		return Press;
+	}
 	if (PackSlots.Contains(&Place))
 	{
 		return {Place.GetPayload().Aux != 0 ? LOCTEXT("GamepadOpenPack", "Open") : LOCTEXT("GamepadSelect", "Select"), true};
@@ -41,10 +61,6 @@ FAcGamepadWindow::FItemPress UAcInventoryWidget::DescribeItemPress(const UAcUiIt
 	if (!BoundModel || !BoundModel->FindItem(Iid, Item))
 	{
 		return {LOCTEXT("ItemUse", "Use")};
-	}
-	if (const UAcTargetedUseDomain* TargetedUse = Domain ? Domain->GetTargetedUse() : nullptr; TargetedUse && TargetedUse->IsArmed())
-	{
-		return {LOCTEXT("GamepadTarget", "Use On This")};
 	}
 	if (Item.bWielded)
 	{
@@ -58,10 +74,9 @@ FAcGamepadWindow::FItemPress UAcInventoryWidget::DescribeItemPress(const UAcUiIt
 		for (int32 Index = BottomFirst.Num() - 1; Index >= 0; --Index)
 		{
 			UAcHudPanel* const Window = BottomFirst[Index];
-			const FText Label = Window != this ? Window->GetDoubleClickedItemLabel() : FText::GetEmpty();
-			if (!Label.IsEmpty())
+			if (const TOptional<FText> Label = Window != this ? Window->GetDoubleClickedItemLabel() : TOptional<FText>())
 			{
-				FAcGamepadWindow::FItemPress Press{Label};
+				FAcGamepadWindow::FItemPress Press{*Label};
 				Press.Act = [Taker = TWeakObjectPtr<UAcHudPanel>(Window), Iid]()
 				{
 					if (Taker.IsValid())

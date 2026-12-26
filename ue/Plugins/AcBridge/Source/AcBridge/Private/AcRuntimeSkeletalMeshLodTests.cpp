@@ -102,6 +102,37 @@ bool FAcRuntimeSkeletalMeshLodTest::RunTest(const FString& Parameters)
 		}
 	}
 
+	// #9608: a mesh nothing reads is marked so that a packaged game frees every buffer's own copy once it is uploaded.
+	// The editor keeps the data either way, so what was filled can be compared here.
+	for (const bool bKeepGeometry : {true, false})
+	{
+		const TCHAR* What = bKeepGeometry ? TEXT("kept geometry") : TEXT("geometry to free");
+		const TSharedPtr<FAcRuntimeSkeletalPrepared> Filled = FAcRuntimeSkeletalMesh::Prepare(Fine, {}, Error, bKeepGeometry);
+		USkeleton* OwnSkeleton = NewObject<USkeleton>(GetTransientPackage(), NAME_None, RF_Transient);
+		USkeletalMesh* Built = Filled ? FAcRuntimeSkeletalMesh::BuildPrepared(Fine, *Filled, {}, *OwnSkeleton, Error) : nullptr;
+		if (!TestNotNull(What, Built))
+		{
+			return false;
+		}
+		const FSkeletalMeshLODRenderData& Drawn = Built->GetResourceForRendering()->LODRenderData[0];
+		TestEqual(FString::Printf(TEXT("%s: positions"), What),
+			Drawn.StaticVertexBuffers.PositionVertexBuffer.GetAllowCPUAccess(), bKeepGeometry);
+		TestEqual(FString::Printf(TEXT("%s: tangents and UVs"), What),
+			Drawn.StaticVertexBuffers.StaticMeshVertexBuffer.GetAllowCPUAccess(), bKeepGeometry);
+		TestEqual(FString::Printf(TEXT("%s: colours"), What),
+			Drawn.StaticVertexBuffers.ColorVertexBuffer.GetAllowCPUAccess(), bKeepGeometry);
+		TestEqual(FString::Printf(TEXT("%s: weights"), What), Drawn.SkinWeightVertexBuffer.GetNeedsCPUAccess(), bKeepGeometry);
+		TestEqual(FString::Printf(TEXT("%s: triangles"), What),
+			Drawn.MultiSizeIndexContainer.GetIndexBuffer()->GetNeedsCPUAccess(), bKeepGeometry);
+		TestEqual(FString::Printf(TEXT("%s: index size"), What),
+			static_cast<int32>(Drawn.MultiSizeIndexContainer.GetDataTypeSize()), static_cast<int32>(sizeof(uint32)));
+		TArray<uint32> Indices;
+		Drawn.MultiSizeIndexContainer.GetIndexBuffer(Indices);
+		TestTrue(FString::Printf(TEXT("%s: the triangles are the source's"), What), Indices == Fine.Indices);
+		TestTrue(FString::Printf(TEXT("%s: the colours are white"), What),
+			Drawn.StaticVertexBuffers.ColorVertexBuffer.VertexColor(Fine.Vertices.Num() - 1) == FColor::White);
+	}
+
 	FAcRuntimeSkeletalMeshData OtherBones = Coarse;
 	OtherBones.Bones.Add({TEXT("Part01"), 0, FTransform::Identity});
 	const FAcRuntimeSkeletalMeshLod Mismatched{&OtherBones, 0.3f};

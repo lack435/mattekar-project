@@ -326,7 +326,7 @@ uint32 AcOriginalView::Draw(FRHICommandListImmediate& Commands, FRHITexture* Tar
 					Vertex.Ambient = FVector3f::OneVector;
 					Vertex.LightColor = FVector3f::ZeroVector;
 				}
-				if (bSky || Draw.Fog == EFogSource::Disabled)
+				if ((bSky && !Frame.bFogsSky) || Draw.Fog == EFogSource::Disabled)
 				{
 					Vertex.FogRangeCentimeters = FVector2f::ZeroVector;
 				}

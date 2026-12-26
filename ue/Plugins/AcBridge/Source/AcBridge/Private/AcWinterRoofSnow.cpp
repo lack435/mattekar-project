@@ -277,18 +277,21 @@ static float RoofCoverWeight(double DistanceSquared, float RangeCm)
 	return 1.0f - FMath::SmoothStep(FullCm, RangeCm, static_cast<float>(FMath::Sqrt(DistanceSquared)));
 }
 
+void UAcWinterRoofSnow::FPlacement::FCoveredPart::SetPaint(bool bUnderSlab) const
+{
+	if (UStaticMeshComponent* Mesh = Component.Get())
+	{
+		Mesh->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::WinterAffinity, bUnderSlab ? 0.0f : Affinity);
+		Mesh->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::WinterSteepAffinity, bUnderSlab ? Affinity : 0.0f);
+	}
+}
+
 void UAcWinterRoofSnow::FPlacement::SetCoverWeight(float Weight)
 {
 	if (Weight == CoverWeight)
 	{
 		// The presentation copies the shell's data over its pieces again when either changes, the paint with it.
-		for (const FCoveredPart& Part : CoveredParts)
-		{
-			if (UStaticMeshComponent* Component = Part.Component.Get())
-			{
-				Component->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::WinterAffinity, 0.0f);
-			}
-		}
+		for (const FCoveredPart& Part : CoveredParts) { Part.SetPaint(true); }
 		return;
 	}
 	if (UStaticMeshComponent* Cover = Slab.Get())
@@ -320,13 +323,7 @@ void UAcWinterRoofSnow::FPlacement::SuppressCaps(bool bSuppress)
 	constexpr int32 Slot = AcPrimitiveDataSlots::WinterAffinity;
 	if (!bSuppress)
 	{
-		for (const FCoveredPart& Part : CoveredParts)
-		{
-			if (UStaticMeshComponent* Component = Part.Component.Get())
-			{
-				Component->SetCustomPrimitiveDataFloat(Slot, Part.Affinity);
-			}
-		}
+		for (const FCoveredPart& Part : CoveredParts) { Part.SetPaint(false); }
 		CoveredParts.Reset();
 		return;
 	}
@@ -348,7 +345,7 @@ void UAcWinterRoofSnow::FPlacement::SuppressCaps(bool bSuppress)
 		if (Data.Data.IsValidIndex(Slot) && Data.Data[Slot] > 0.0f)
 		{
 			CoveredParts.Add({Component, Data.Data[Slot]});
-			Component->SetCustomPrimitiveDataFloat(Slot, 0.0f);
+			CoveredParts.Last().SetPaint(true);
 		}
 	}
 }
@@ -1275,6 +1272,8 @@ bool FAcWinterRoofInteriorAndFallbackTest::RunTest(const FString&)
 		OccupiedShell->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::WinterAffinity], 0.85f);
 	TestEqual(TEXT("captured roof suppresses its material cap at full slab weight"),
 		NeighborRoof->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::WinterAffinity], 0.0f);
+	TestEqual(TEXT("but keeps it for the pitches too steep for the slab (#9645)"),
+		NeighborRoof->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::WinterSteepAffinity], 0.85f);
 
 	// Camera enters a 45-deg rotated occupied building: its slab hides, while a neighbouring slab
 	// sitting in the empty corner of the rotated room's world AABB (outside the room OBB) stays visible (#8228).
@@ -1326,6 +1325,8 @@ bool FAcWinterRoofInteriorAndFallbackTest::RunTest(const FString&)
 	RoofSnow->Tick(1.0f, 14.0, FVector(8800.0, 0.0, 0.0));
 	TestEqual(TEXT("and comes back as the slab fades"),
 		NeighborRoof->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::WinterAffinity], 0.85f);
+	TestEqual(TEXT("for the whole roof"),
+		NeighborRoof->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::WinterSteepAffinity], 0.0f);
 	return true;
 }
 

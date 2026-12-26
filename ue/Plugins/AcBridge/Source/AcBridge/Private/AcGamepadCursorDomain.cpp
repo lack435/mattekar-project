@@ -9,7 +9,9 @@
 #include "AcGamepadCrossWidget.h"
 #include "AcGamepadStops.h"
 #include "AcHudPanel.h"
+#include "AcInventoryWidget.h"
 #include "AcShellGamepad.h"
+#include "AcTargetedUseDomain.h"
 #include "AcTooltipWidget.h"
 #include "AcUiHudZones.h"
 #include "AcUiWindowManager.h"
@@ -150,7 +152,7 @@ void UAcGamepadCursorDomain::TickDomain(const FAcFrameContextV2& Ctx, float)
 	const UAcHudPanel* Top = Stack.IsEmpty() ? nullptr : Stack.Last();
 	Focus.Follow(Cursor, Open, Top && UsesCursor(*Top));
 	UAcTooltipWidget::FGamepadView Tooltips;
-	Tooltips.bFullDetail = Focus.ShowsDetail();
+	Tooltips.bFullDetail = Focus.IsOn() ? Focus.ShowsDetail() : Cursor.ShowsDetail();
 	// While the pad plays the game the pointer is not shown, and points at nothing: not at a window that opens over it
 	// either.
 	Tooltips.bHidden = Input->GetGamepadWheel().IsOpen() || (bCanUse && bPadInUse && !Cursor.IsOn());
@@ -175,13 +177,30 @@ void UAcGamepadCursorDomain::TickDomain(const FAcFrameContextV2& Ctx, float)
 	{
 		FollowPane({});
 		SAcGamepadCursor::FState State;
-		if (bCanUse && bPadInUse)
+		const bool bAiming = bCanUse && bPadInUse && Input->FindGamepadAim();
+		if (bAiming)
+		{
+			DescribeAimButtons(State.Hints);
+		}
+		else if (bCanUse && bPadInUse)
 		{
 			DescribeQuestionButtons(State.Hints);
 		}
 		if (State.Hints.IsEmpty())
 		{
 			Hide();
+			return;
+		}
+		if (bAiming)
+		{
+			bWasOn = false;
+			FollowsWindowUntil = 0.0;
+			PlaceOverlay(*Viewport);
+			if (!FindFoot(State.Foot, State.Free))
+			{
+				State.Hints.Reset();
+			}
+			Overlay->Show(State, DeltaSeconds);
 			return;
 		}
 		const FBox2D Plate = GetAbsoluteRect(Focus.GetQuestion()->Root->GetTickSpaceGeometry());
@@ -257,9 +276,56 @@ void UAcGamepadCursorDomain::DescribeQuestionButtons(TArray<FAcGamepadHint>& Out
 	}
 }
 
+void UAcGamepadCursorDomain::DescribeAimButtons(TArray<FAcGamepadHint>& Out) const
+{
+	const UAcBridgeInput& Input = *Subsystem->GetInputSource();
+	const UAcTargetedUseDomain* Aim = Input.FindGamepadAim();
+	if (!Aim || Input.GetGamepadWheel().IsOpen() || Input.GetGamepadCrosses().GetSet() != EAcGamepadCrossSet::None)
+	{
+		return;
+	}
+	const UAcTargetedUseDomain::FGamepadAim Can = Aim->DescribeGamepadAim(Input.GetGamepadAimTarget());
+	const auto Add = [&Out](const FKey& Key, const FText& Label)
+	{
+		if (Key.IsValid())
+		{
+			Out.Add({Key, Label});
+		}
+	};
+	if (!Can.Press.IsEmpty())
+	{
+		Add(Input.FindGamepadKey(TEXT("gamepad.use")), Can.Press);
+	}
+	if (Can.bTakesPlayer)
+	{
+		Add(Input.FindGamepadAimSelfKey(), LOCTEXT("OnMe", "On Me"));
+	}
+	const FKey Next = Input.FindGamepadKey(TEXT("gamepad.target_next"));
+	if (Can.bTakesWorld && Next.IsValid())
+	{
+		Out.Add({Input.FindGamepadKey(TEXT("gamepad.target_previous")), LOCTEXT("ChooseTarget", "Choose Target"), Next});
+	}
+	else if (!Can.bTakesWorld)
+	{
+		Add(Input.FindGamepadKey(TEXT("ui.inventory")), LOCTEXT("ChooseItem", "Choose in the Inventory"));
+	}
+	Add(Input.FindGamepadKey(TEXT("gamepad.cancel")), LOCTEXT("CancelAim", "Cancel"));
+}
+
+/** The domain while an item waits for its target: the cancel button ends that before it closes anything. */
+static UAcTargetedUseDomain* FindArmedTargetMode(const UWorld& World)
+{
+	const UAcBridgeSubsystem* Bridge = World.GetSubsystem<UAcBridgeSubsystem>();
+	UAcTargetedUseDomain* TargetedUse = Bridge ? Bridge->GetDomain<UAcTargetedUseDomain>() : nullptr;
+	return TargetedUse && TargetedUse->IsArmed() ? TargetedUse : nullptr;
+}
+
 FAcGamepadFocus::FScene UAcGamepadCursorDomain::FindScene(UWorld& World)
 {
 	FAcGamepadFocus::FScene Scene;
+	UAcTargetedUseDomain* Armed = FindArmedTargetMode(World);
+	Scene.bCancelsFirst = Armed != nullptr;
+	Scene.bAimsAtWorld = Armed && Armed->DescribeGamepadAim(0u).bTakesWorld;
 	Scene.Viewport = World.GetGameViewport();
 	UAcUiWindowManager* Windows = UAcUiWindowManager::Get(&World);
 	for (UAcHudPanel* Panel : Windows ? Windows->GetStack() : TArray<UAcHudPanel*>())
@@ -293,6 +359,12 @@ FAcGamepadFocus::FScene UAcGamepadCursorDomain::FindScene(UWorld& World)
 			Window.StepTab = [Tabs](int32 Way) { StepTab(*Tabs, Way); };
 		}
 		Panel->DescribeForGamepad(Window.Offer);
+		if (Armed && !Panel->IsA<UAcInventoryWidget>())
+		{
+			// Only what the player carries is picked in a window: nothing is taken, bought or cast meanwhile.
+			Window.Offer.ItemPress = [Armed](const UAcUiItemSlot&) { return Armed->DescribeRefusedPress(); };
+			Window.Offer.RowPress = [Armed](const UAcUiListRow&) { return Armed->DescribeRefusedPress(); };
+		}
 		if (Window.Offer.Over)
 		{
 			Window.Root = Window.Offer.Over;
@@ -407,7 +479,7 @@ void UAcGamepadCursorDomain::DescribeCursorButtons(const UAcHudPanel* Window, TA
 	const bool bWindows = Input.GetGamepadFocus().HasWindows();
 	if (const FKey Close = Input.FindGamepadKey(TEXT("gamepad.cancel")); Close.IsValid())
 	{
-		Out.Add({Close, LOCTEXT("Close", "Close")});
+		Out.Add({Close, FindArmedTargetMode(*Subsystem->GetWorld()) ? LOCTEXT("CancelAim", "Cancel") : LOCTEXT("Close", "Close")});
 	}
 	if (bWindows)
 	{
@@ -473,33 +545,40 @@ void UAcGamepadCursorDomain::Show(TConstArrayView<UAcHudPanel*> Stack, float Del
 	{
 		State.Hints.Reset();
 	}
+	FindFoot(State.Foot, State.Free);
+	Overlay->Show(State, DeltaSeconds);
+}
+
+bool UAcGamepadCursorDomain::FindFoot(FVector2D& OutFoot, FVector2D& OutFree) const
+{
 	const FVector2D View(Overlay->GetTickSpaceGeometry().GetLocalSize());
-	if (View.GetMin() > 1.0)
+	if (View.GetMin() <= 1.0)
 	{
-		const FAcUiHudZoneOptions Options = UAcUiWindowManager::FindHudZoneOptions(Subsystem->GetWorld());
-		State.Foot = UAcGamepadCrossWidget::FindFoot(ActionBar ? ActionBar->GetActionBarWidget() : nullptr, View, Options);
-		// A long line would run into the chat or the menu bar beside it.
-		constexpr double Gap = 8.0;
-		const double Center = View.X * 0.5 + State.Foot.X;
-		State.Free = FVector2D(Gap, View.X - Gap);
-		for (const FName Beside : {FName(TEXT("Chat")), FName(TEXT("MenuBar"))})
+		return false;
+	}
+	const FAcUiHudZoneOptions Options = UAcUiWindowManager::FindHudZoneOptions(Subsystem->GetWorld());
+	OutFoot = UAcGamepadCrossWidget::FindFoot(ActionBar ? ActionBar->GetActionBarWidget() : nullptr, View, Options);
+	// A long line would run into the chat or the menu bar beside it.
+	constexpr double Gap = 8.0;
+	const double Center = View.X * 0.5 + OutFoot.X;
+	OutFree = FVector2D(Gap, View.X - Gap);
+	for (const FName Beside : {FName(TEXT("Chat")), FName(TEXT("MenuBar"))})
+	{
+		FBox2D Rect(ForceInit);
+		if (!AcUiHudZones::FindReservedRect(Beside, View, Rect, Options) || View.Y - OutFoot.Y <= Rect.Min.Y)
 		{
-			FBox2D Rect(ForceInit);
-			if (!AcUiHudZones::FindReservedRect(Beside, View, Rect, Options) || View.Y - State.Foot.Y <= Rect.Min.Y)
-			{
-				continue;
-			}
-			if (Rect.Max.X < Center)
-			{
-				State.Free.X = FMath::Max(State.Free.X, Rect.Max.X + Gap);
-			}
-			else if (Rect.Min.X > Center)
-			{
-				State.Free.Y = FMath::Min(State.Free.Y, Rect.Min.X - Gap);
-			}
+			continue;
+		}
+		if (Rect.Max.X < Center)
+		{
+			OutFree.X = FMath::Max(OutFree.X, Rect.Max.X + Gap);
+		}
+		else if (Rect.Min.X > Center)
+		{
+			OutFree.Y = FMath::Min(OutFree.Y, Rect.Min.X - Gap);
 		}
 	}
-	Overlay->Show(State, DeltaSeconds);
+	return true;
 }
 
 void UAcGamepadCursorDomain::Hide()

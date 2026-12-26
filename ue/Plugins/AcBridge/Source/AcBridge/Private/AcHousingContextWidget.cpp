@@ -1,12 +1,14 @@
 #include "AcHousingContextWidget.h"
 
 #include "AcExternalInventoryDragOperation.h"
+#include "AcGamepadWindow.h"
 #include "AcHousingDomain.h"
 #include "AcHousingModel.h"
 #include "AcHousingPaymentRules.h"
 #include "AcInventoryDomain.h"
 #include "AcInventoryDragOperation.h"
 #include "AcInventoryHelpers.h"
+#include "AcShellGamepad.h"
 #include "AcInventoryItemWidget.h"
 #include "AcInventoryPackDragOperation.h"
 #include "AcInventoryWidgetParts.h"
@@ -99,6 +101,7 @@ void UAcHousingContextWidget::SetHousingDomain(UAcHousingDomain* InDomain)
 void UAcHousingContextWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
+	AcShellGamepad::FollowDevice(*this, [this]() { ApplyModel(); });
 	HousingModel = Domain ? Domain->GetModel() : nullptr;
 	InventoryDomain = Domain ? Domain->GetInventoryDomain() : nullptr;
 	InventoryModel = Domain ? Domain->GetInventoryModel() : nullptr;
@@ -431,10 +434,37 @@ bool UAcHousingContextWidget::DropOwnedItemsForTooling(const TArray<int64>& Iids
 	return HandleInventoryDrop(Drag);
 }
 
-FText UAcHousingContextWidget::GetDoubleClickedItemLabel() const
+TOptional<FText> UAcHousingContextWidget::GetDoubleClickedItemLabel() const
 {
-	return IsEffectivelyShown() && Domain && Domain->IsContextPresented()
-		? LOCTEXT("GamepadPay", "Add to Payment") : FText::GetEmpty();
+	if (!IsEffectivelyShown() || !Domain || !Domain->IsContextPresented())
+	{
+		return {};
+	}
+	return IsAnythingOwed() ? LOCTEXT("GamepadPay", "Add to Payment") : FText::GetEmpty();
+}
+
+bool UAcHousingContextWidget::IsAnythingOwed() const
+{
+	const TArray<FAcHousingPaymentValue>& Payments = Domain->IsBuying()
+		? HousingModel->GetContextPurchaseRequirements() : HousingModel->GetContextMaintenanceRequirements();
+	return Payments.ContainsByPredicate([](const FAcHousingPaymentValue& Payment) { return Payment.Remaining() > 0; });
+}
+
+void UAcHousingContextWidget::DescribeForGamepad(FAcGamepadWindow& Out)
+{
+	Out.OpensOn = TEXT("Inventory");
+	if (SlotScroll)
+	{
+		Out.Panes = {{SlotScroll->GetCachedWidget()}};
+	}
+	if (SubmitButton && SubmitButton->GetIsEnabled() && Domain)
+	{
+		Out.MainLabel = SubmitButton->GetLabel();
+		Out.Main = [this]() { SubmitForTooling(); };
+		// What is paid is gone, and an apartment or the player's own maintenance is paid at once.
+		Out.bMainHeld = Domain->GetPaymentConfirmation().IsEmpty();
+	}
+	Out.ItemPress = [](const UAcUiItemSlot&) { return FAcGamepadWindow::FItemPress{LOCTEXT("GamepadTakeOut", "Take Out")}; };
 }
 
 bool UAcHousingContextWidget::TakeDoubleClickedItem(int64 Iid)
@@ -657,12 +687,7 @@ void UAcHousingContextWidget::ApplyModel()
 
 	// A house with nothing owed has nothing to pay: its state shows in place of the payment. Another player's
 	// house takes maintenance like the owner's (retail's IsPaymentAllowed), asking first.
-	bool bNothingOwed = true;
-	for (const FAcHousingPaymentValue& Payment : Domain->IsBuying()
-		? HousingModel->GetContextPurchaseRequirements() : HousingModel->GetContextMaintenanceRequirements())
-	{
-		bNothingOwed &= Payment.Remaining() <= 0;
-	}
+	const bool bNothingOwed = !IsAnythingOwed();
 	const bool bShowState = bNothingOwed && !bPending;
 	if (StateBlock && PaymentArea)
 	{
@@ -677,8 +702,11 @@ void UAcHousingContextWidget::ApplyModel()
 	}
 	if (HintText)
 	{
-		HintText->SetText(!bStaged ? LOCTEXT("HintEmpty", "Drag items from your pack here to pay with them.")
-			: LOCTEXT("HintTakeOut", "Double-click an item to take it out."));
+		HintText->SetText(!bStaged
+			? AcShellGamepad::ForDevice(LOCTEXT("HintEmpty", "Drag items from your pack here to pay with them."),
+				LOCTEXT("HintEmptyPad", "Press A on items in your inventory to pay with them."))
+			: AcShellGamepad::ForDevice(LOCTEXT("HintTakeOut", "Double-click an item to take it out."),
+				LOCTEXT("HintTakeOutPad", "Press A on an item to take it out.")));
 	}
 	ApplyStaged();
 	FString Reason;
@@ -917,10 +945,11 @@ void UAcHousingContextWidget::ApplyEmptySlots()
 			UAcUiItemSlot* Created = WidgetTree->ConstructWidget<UAcUiItemSlot>(UAcUiItemSlot::StaticClass(),
 				*FString::Printf(TEXT("HousingPaymentEmpty%d"), Index));
 			Created->SetDropHandler(FAcUiItemSlotDropHandler::CreateUObject(this, &UAcHousingContextWidget::HandleEmptySlotDrop));
-			UAcTooltipWidget::Apply(Created, LOCTEXT("EmptySlot", "Drag an item here to pay with it."));
 			EmptySlotPool.Add(Created);
 		}
 		UAcUiItemSlot* Cell = EmptySlotPool[Index];
+		UAcTooltipWidget::Apply(Cell, AcShellGamepad::ForDevice(LOCTEXT("EmptySlot", "Drag an item here to pay with it."),
+			LOCTEXT("EmptySlotPad", "Move an item here to pay with it.")));
 		Cell->SetTileSize(SlotSize);
 		Cell->ClearArt();
 		Cell->SetDropFeedback(EAcUiItemSlotDrop::None);

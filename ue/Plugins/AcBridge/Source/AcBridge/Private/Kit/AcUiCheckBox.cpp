@@ -43,6 +43,9 @@ public:
 		return SCheckBox::OnKeyDown(MyGeometry, InKeyEvent);
 	}
 
+	/** The edge below is its only focus mark (#9634). */
+	virtual const FSlateBrush* GetFocusBrush() const override { return nullptr; }
+
 	/** Classic's ring round the gem, at rest and under the pointer, for a box of BoxSide (unset: none). */
 	void SetClassicRing(const TOptional<FSlateBrush>& InRing, const TOptional<FSlateBrush>& InRingHovered, float BoxSide)
 	{

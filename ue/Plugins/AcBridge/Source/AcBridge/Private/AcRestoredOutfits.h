@@ -117,11 +117,12 @@ public:
 	/** The outfit mesh for PartGfx (one GfxObj per rig part, 0 = no geometry), built on demand. With
 	 *  bWornGarments (Characters Remastered), registered worn garments (ADR 0056) take the parts they replace, and a
 	 *  registered piece takes a swapped part for the texture set the object's overrides (Retarget, old -> new) make;
-	 *  a null Retarget (the overrides are not known yet) chooses no piece. */
+	 *  a null Retarget (the overrides are not known yet) chooses no piece. bKeepGeometry keeps the vertices and
+	 *  triangles of a mesh this call starts readable after they are uploaded (FAcRuntimeSkeletalMesh::Prepare). */
 	EAcRestoredOutfitResult FindOrBuild(uint32 SetupId, const FAcRuntimeSkeletalCompose& Compose,
 		USkeletalMesh& RigidMesh, TConstArrayView<uint32> PartGfx, UAcRuntimeContentCacheDomain& Content,
 		USkeletalMesh*& OutMesh, bool bWornGarments = false, const TMap<uint32, uint32>* Retarget = nullptr,
-		TConstArrayView<AcCore::FTextureMapChange> PartTextureChanges = {});
+		TConstArrayView<AcCore::FTextureMapChange> PartTextureChanges = {}, bool bKeepGeometry = true);
 
 	/** Composition inputs for a mesh this service built, or null for any other mesh. */
 	const FAcRestoredOutfitCompose* FindCompose(const USkeletalMesh* Mesh) const;
@@ -196,6 +197,7 @@ private:
 		bool bWiden = true;
 		bool bPlace = true;
 		bool bCoarse = false;
+		bool bKeepGeometry = true;
 
 		/** The outfit to draw, and its coarser level when bCoarse. */
 		FAcRuntimeSkeletalMeshData Mesh;
@@ -226,6 +228,8 @@ private:
 	static void FitGarments(FOutfitJob& Job);
 	static void CutJoints(FOutfitJob& Job);
 	static void FillBuffers(FOutfitJob& Job);
+	/** Forget the finished jobs nobody has asked for in a while. */
+	void DropUnaskedJobs();
 	void WaitForOutfitJobs();
 
 	bool EnsureArchive();

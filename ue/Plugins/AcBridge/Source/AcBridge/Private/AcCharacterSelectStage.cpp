@@ -214,6 +214,36 @@ void UAcCharacterSelectStage::PlaceEnter(UAcUiButton& Enter)
 	EnterSlot->AddChildToVerticalBox(AcCharacterScreenStyle::FramePrimary(*Tree, Enter));
 }
 
+void UAcCharacterSelectStage::PlaceCreate(UAcUiButton& InCreate)
+{
+	Create = &InCreate;
+	CreateFirst = AcCharacterScreenStyle::FramePrimary(*Tree, InCreate);
+	EnterSlot->GetParent()->AddChild(CreateFirst);
+	UVerticalBoxSlot* FirstSlot = CastChecked<UVerticalBoxSlot>(CreateFirst->Slot);
+	FirstSlot->SetHorizontalAlignment(HAlign_Center);
+	FirstSlot->SetPadding(CastChecked<UVerticalBoxSlot>(EnterSlot->Slot)->GetPadding());
+	CreateUnderList = Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("PreWorldCreateUnderList"));
+	ListFoot->AddChildToVerticalBox(CreateUnderList);
+	PresentCreate();
+}
+
+void UAcCharacterSelectStage::PresentCreate()
+{
+	USizeBox* const Place = bHasCharacters ? CreateUnderList : CreateFirst;
+	if (Create && Create->GetParent() != Place)
+	{
+		const bool bHeld = Create->HasKeyboardFocus();
+		Create->SetRole(bHasCharacters ? EAcUiButtonRole::Secondary : EAcUiButtonRole::Primary);
+		Create->SetLuminous(!bHasCharacters, UMattekarPlayerSettings::Get()->GetReduceEnvironmentalMotion());
+		Create->SetLabelSize(bHasCharacters ? 0 : AcCharacterScreenStyle::PrimaryLabelSize);
+		Place->SetContent(Create);
+		if (bHeld)
+		{
+			Create->SetKeyboardFocus();
+		}
+	}
+}
+
 void UAcCharacterSelectStage::DressRow(UAcPreWorldRosterButton& Row, int32 Slot, UTextBlock& RowName, UTextBlock& RowDetail)
 {
 	const FString Stem = Row.GetName();
@@ -310,15 +340,24 @@ void UAcCharacterSelectStage::Present(const FAcCharacterSelectView& View)
 		AskedFootCover = GetFootCover();
 	}
 	bAsking = View.bAsking;
+	if (!bWaiting)
+	{
+		bHasCharacters = View.bHasCharacters;
+		PresentCreate();
+	}
 	const bool bNamed = !bWaiting && !bAsking;
 	AcSelectSetShown(*NameRow, bNamed);
 	AcSelectSetShown(*DetailText, bNamed && !View.Detail.IsEmpty(), ESlateVisibility::HitTestInvisible);
 	AcSelectSetShown(*StatusText, !View.Status.IsEmpty(), ESlateVisibility::HitTestInvisible);
-	AcSelectSetShown(*EnterSlot, bNamed && View.bHasCharacters);
+	AcSelectSetShown(*EnterSlot, bNamed && bHasCharacters);
+	if (CreateFirst)
+	{
+		AcSelectSetShown(*CreateFirst, bNamed && !bHasCharacters);
+	}
 	AcSelectSetShown(*QuestionSlot->GetParent(), !bWaiting && bAsking);
 	// The question is about the character standing there: nothing beside it can choose another meanwhile.
 	const ESlateVisibility BesideShown = bAsking ? ESlateVisibility::HitTestInvisible : ESlateVisibility::SelfHitTestInvisible;
-	AcSelectSetShown(*ListBox, !bWaiting, BesideShown);
+	AcSelectSetShown(*ListBox, !bWaiting && bHasCharacters, BesideShown);
 	AcSelectSetShown(*UtilityColumn, !bWaiting, BesideShown);
 	for (UAcUiButton* Step : {Previous.Get(), Next.Get()})
 	{
@@ -337,17 +376,18 @@ bool UAcCharacterSelectStage::Fit(const FVector2D& ViewSize)
 {
 	const float PanelWidth = AcCharacterScreenStyle::PanelWidthFor(ViewSize);
 	const FVector2D Utilities(UtilityColumn->GetDesiredSize());
-	if (ViewSize.X <= 1.0 || (ViewSize.Equals(FittedView, 0.5) && Utilities.Equals(FittedUtilities, 0.5) &&
+	if (ViewSize.X <= 1.0 || (bFittedWithList == bHasCharacters && ViewSize.Equals(FittedView, 0.5) && Utilities.Equals(FittedUtilities, 0.5) &&
 		FMath::IsNearlyEqual(PanelWidth, FittedPanelWidth)))
 	{
 		return false;
 	}
+	bFittedWithList = bHasCharacters;
 	FittedView = ViewSize;
 	FittedUtilities = Utilities;
 	FittedPanelWidth = PanelWidth;
 
 	using namespace AcCharacterScreenStyle;
-	const FColumns Columns = FindColumns(ViewSize, Utilities);
+	const FColumns Columns = FindColumns(ViewSize, Utilities, bHasCharacters);
 	const float Edge = Columns.Edge;
 	const float Centre = Columns.Centre;
 	const float CentreWidth = Columns.CentreWidth;
@@ -369,7 +409,8 @@ bool UAcCharacterSelectStage::Fit(const FVector2D& ViewSize)
 		Columns.bLifted ? Edge + static_cast<float>(Utilities.Y) + GroupGap : Edge));
 	// Asked of the tip's own width, shown or not, so hiding it never makes room for it.
 	bTipRoom = ViewSize.Y >= 700.0 &&
-		!FindColumns(ViewSize, FVector2D(FMath::Max(static_cast<double>(TipWidth), Utilities.X), Utilities.Y)).bLifted;
+		!FindColumns(ViewSize, FVector2D(FMath::Max(static_cast<double>(TipWidth), Utilities.X), Utilities.Y),
+			bHasCharacters).bLifted;
 	return true;
 }
 

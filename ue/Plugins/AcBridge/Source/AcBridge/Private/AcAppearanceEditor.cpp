@@ -17,6 +17,8 @@
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
+#include "Components/UniformGridPanel.h"
+#include "Components/UniformGridSlot.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Fonts/FontMeasure.h"
@@ -34,6 +36,8 @@
 static constexpr float AppearanceEditorSwatchHeight = 16.0f;
 /** Its height in a compact editor, where the swatches are the row's only control, and the drawn arrows' beside them. */
 static constexpr float AppearanceEditorCompactSwatchHeight = 24.0f;
+/** More than this many are too narrow for the mouse on one line of a compact row. */
+static constexpr int32 AppearanceEditorMostSwatchesInLine = 20;
 static constexpr float AppearanceEditorChevronHeight = 25.0f;
 
 /** The panel key of a row's picker (#2156): its row's key with a bit no row index reaches. */
@@ -174,7 +178,7 @@ void UAcAppearanceEditor::ShowRows(const TArray<FAcPreWorldCreationChoiceRow>& R
 				PickerSlot->SetVerticalAlignment(VAlign_Center);
 			}
 			Stepper->SetVisibility(bPicker ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
-			if (UHorizontalBox* Picker = PickerRows.FindRef(static_cast<int32>(Row.Field)))
+			if (UPanelWidget* Picker = PickerRows.FindRef(static_cast<int32>(Row.Field)))
 			{
 				Picker->SetVisibility(bPicker ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 			}
@@ -446,7 +450,7 @@ TArray<UAcUiButton*> UAcAppearanceEditor::GetShownSwatches() const
 		const UAcUiStepper* Stepper = bCompact ? Steppers.FindRef(Key) : nullptr;
 		const int32 Field = Stepper ? static_cast<int32>(Stepper->GetPayload().Id) : INDEX_NONE;
 		const FAcPreWorldAppearancePicker* Picker = ShownPickers.Find(Field);
-		const UHorizontalBox* Row = PickerRows.FindRef(Field);
+		const UPanelWidget* Row = PickerRows.FindRef(Field);
 		for (int32 Index = 0; Picker && Row && Index < Picker->Colors.Num(); ++Index)
 		{
 			Shown.Add(CastChecked<UAcUiButton>(Row->GetChildAt(Index)));
@@ -459,7 +463,7 @@ UAcUiButton* UAcAppearanceEditor::FindChosenSwatch(const UWidget& Swatch) const
 {
 	for (const TPair<int32, FAcPreWorldAppearancePicker>& Entry : ShownPickers)
 	{
-		const UHorizontalBox* Row = PickerRows.FindRef(Entry.Key);
+		const UPanelWidget* Row = PickerRows.FindRef(Entry.Key);
 		if (bCompact && Row && Row == Swatch.GetParent())
 		{
 			return Cast<UAcUiButton>(Row->GetChildAt(FMath::Max(Entry.Value.Selected, 0)));
@@ -558,16 +562,25 @@ UAcUiStepper* UAcAppearanceEditor::FindOrAddStepper(const FAcPreWorldCreationCho
 	return Stepper;
 }
 
-UHorizontalBox* UAcAppearanceEditor::FindOrAddPicker(EAcPreWorldCreationField Field)
+UPanelWidget* UAcAppearanceEditor::FindOrAddPicker(EAcPreWorldCreationField Field)
 {
 	const int32 Key = static_cast<int32>(Field);
-	if (UHorizontalBox* Existing = PickerRows.FindRef(Key))
+	if (UPanelWidget* Existing = PickerRows.FindRef(Key))
 	{
 		return Existing;
 	}
 	const FString Name = AppearanceEditorPickerStem(Field) + (AcPreWorldCreationStep::IsShade(Field)
 		? TEXT("Stops") : TEXT("Swatches"));
-	UHorizontalBox* Picker = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), FName(Name));
+	UPanelWidget* Picker = nullptr;
+	if (bCompact)
+	{
+		// Many of them take a second line.
+		Picker = WidgetTree->ConstructWidget<UUniformGridPanel>(UUniformGridPanel::StaticClass(), FName(Name));
+	}
+	else
+	{
+		Picker = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), FName(Name));
+	}
 	PickerRows.Add(Key, Picker);
 	return Picker;
 }
@@ -578,7 +591,7 @@ void UAcAppearanceEditor::PaintPickers(const TMap<int32, FAcPreWorldAppearancePi
 	{
 		const EAcPreWorldCreationField Field = static_cast<EAcPreWorldCreationField>(Entry.Key);
 		const FAcPreWorldAppearancePicker& Picker = Entry.Value;
-		UHorizontalBox* Row = FindOrAddPicker(Field);
+		UPanelWidget* Row = FindOrAddPicker(Field);
 		const FString Stem = AppearanceEditorPickerStem(Field) + (Picker.bShadeStops ? TEXT("Stop") : TEXT("Swatch"));
 		// Pooled: a swatch is only ever added at the end and collapsed when not needed, so a click on one never
 		// rebuilds the row under the pointer (#1928).
@@ -610,11 +623,24 @@ void UAcAppearanceEditor::PaintPickers(const TMap<int32, FAcPreWorldAppearancePi
 				WellSlot->SetPadding(FMargin(0.0f));
 			}
 			Swatch->OnPayloadClicked().AddUObject(this, &UAcAppearanceEditor::HandleSwatchClicked);
-			UHorizontalBoxSlot* SwatchSlot = Row->AddChildToHorizontalBox(Swatch);
-			SwatchSlot->SetSize(AppearanceEditorFill(1.0f));
-			SwatchSlot->SetPadding(FMargin(Picker.bShadeStops ? 0.0f : 1.0f, 0.0f));
+			UPanelSlot* SwatchSlot = Row->AddChild(Swatch);
+			if (UHorizontalBoxSlot* InLine = Cast<UHorizontalBoxSlot>(SwatchSlot))
+			{
+				InLine->SetSize(AppearanceEditorFill(1.0f));
+				InLine->SetPadding(FMargin(Picker.bShadeStops ? 0.0f : 1.0f, 0.0f));
+			}
+			else if (UUniformGridSlot* InGrid = Cast<UUniformGridSlot>(SwatchSlot))
+			{
+				InGrid->SetHorizontalAlignment(HAlign_Fill);
+				InGrid->SetVerticalAlignment(VAlign_Fill);
+			}
 		}
 		const int32 Count = Picker.Colors.Num();
+		const int32 Columns = Count > AppearanceEditorMostSwatchesInLine ? FMath::DivideAndRoundUp(Count, 2) : FMath::Max(Count, 1);
+		if (UUniformGridPanel* Grid = Cast<UUniformGridPanel>(Row))
+		{
+			Grid->SetSlotPadding(FMargin(Picker.bShadeStops ? 0.0f : 1.0f, Columns < Count ? 1.0f : 0.0f));
+		}
 		for (int32 Index = 0; Index < Row->GetChildrenCount(); ++Index)
 		{
 			UAcUiButton* Swatch = Cast<UAcUiButton>(Row->GetChildAt(Index));
@@ -628,6 +654,11 @@ void UAcAppearanceEditor::PaintPickers(const TMap<int32, FAcPreWorldAppearancePi
 				continue;
 			}
 			Swatch->SetVisibility(ESlateVisibility::Visible);
+			if (UUniformGridSlot* InGrid = Cast<UUniformGridSlot>(Swatch->Slot))
+			{
+				InGrid->SetRow(Index / Columns);
+				InGrid->SetColumn(Index % Columns);
+			}
 			FAcUiPayload Payload;
 			Payload.Key = Picker.bShadeStops ? TEXT("CreationShadeStop") : TEXT("CreationSwatch");
 			Payload.Id = static_cast<int64>(Field);

@@ -76,6 +76,14 @@ namespace AcCore
 	AC_CORE_API std::optional<uint32_t> FindUseTarget(const FShadowState& World, const FSelectionKeyContext& Context,
 		const std::function<bool(uint32_t)>& CanUse);
 
+	/** Whether the object stands or lies in the world, with nobody carrying or wearing it. */
+	AC_CORE_API bool IsPlaced(const FShadowState& World, uint32_t Id);
+
+	/** What a gamepad's target buttons select while an item waits for its target (#9506): only what Accepts takes, near
+	 *  enough to walk to. Ordered and stepped as FindStanceTarget. */
+	AC_CORE_API std::optional<uint32_t> FindAimTarget(const FShadowState& World, ETargetStep Step,
+		const FSelectionKeyContext& Context, const std::function<bool(uint32_t)>& Accepts);
+
 	/** A recent, still-present attacker takes precedence over the Closest Monster search. Both skip excluded ids. */
 	AC_CORE_API std::optional<uint32_t> FindCombatAutoTarget(const FShadowState& World,
 		const FSelectionKeyContext& Context, bool bRecentAttack, const std::function<bool(uint32_t)>& IsExcluded = {});

@@ -36,6 +36,18 @@ struct FAcNativeRemoteLandingSample
 	TOptional<FVector> GroundServerOffset;
 };
 
+// Original View's landscape light and fog under the server's AdminEnvirons (#9654). Remastered keeps the schedule's.
+struct FAcNativeEnvironment
+{
+	uint32 AmbientColor = 0;
+	uint32 AmbientSourceColor = 0;
+	float AmbientLevel = 0.0f;
+	float FogNearMeters = 0.0f;
+	float FogFarMeters = 0.0f;
+	uint32 FogColor = 0;
+	bool bFogsSky = false;
+};
+
 struct FAcNativeOriginalViewFrame
 {
 	uint64 FrameIndex = 0;
@@ -47,6 +59,8 @@ struct FAcNativeOriginalViewFrame
 	uint32 PlayerStickyTargetId = 0;
 	TOptional<FAcNativeViewerPose> Viewer;
 	AcOriginalViewEntityFog Fog{};
+	// Set only while the server's fog has an effect.
+	TOptional<FAcNativeEnvironment> Environment;
 	TMap<uint32, uint16> ObjectInstances;
 	// Native-only presentation inputs, paired with the published placement and playback.
 	TMap<uint32, FAcNativeRemoteLandingSample> RemoteLandings;

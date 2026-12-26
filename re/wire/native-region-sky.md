@@ -106,6 +106,13 @@ with meshes from the installed sky archive. A row that leaves its window or
 changes Setup retires its program. Leaving the emulated scene, or the retail
 backend, clears them all.
 
+Retail does not show this row's cards between login and the first rebuild of the sky objects. A
+card takes its cell id from the sky cell when it is emitted (`0x5118D0`, called by `0x51DB40`), and
+`GameSky::UpdatePosition` (`0x507830`) has not given that cell its id yet at login, so the cards
+keep cell 0 and the view check culls them. A teleport, or a day group whose rows stand in another
+order, makes the objects again with the current cell, and all nine cards draw. Traced on the live
+client. Native always draws them: a comparison shot of the sky needs a teleport first.
+
 ## Weather and after-landscape particles
 
 `GameSky::MakeObject` (`0x507940`) assigns a row to the after-sky cell when
@@ -125,7 +132,8 @@ and multiplies its emitted cards' opacity by the sampled visible fraction.
 `LScape::draw` (`0x506D90`) draws sky pass 0, then the landscape blocks, then
 sky pass 1. `GameSky::Draw` (`0x507A50`) draws pass 1 only when weather is
 enabled and the player is outside. Each pass uses full sky ambient, depth
-comparison Always, no depth writes and no ordinary scene fog. The outdoor
+comparison Always, no depth writes and no ordinary scene fog. The server's
+fog is the exception ([admin-environs.md](admin-environs.md)). The outdoor
 deferred-alpha flush in `SmartBox::RenderNormalMode` (`0x453B40`) follows the
 landscape, including its second sky pass. Native preserves this insertion order
 inside its existing deferred queues; after-landscape cards are not moved into

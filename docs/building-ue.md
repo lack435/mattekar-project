@@ -312,6 +312,11 @@ written.
     `%LOCALAPPDATA%/UnrealEngine/Editor/EditorLayout.json` every project shares, which it then
     leaves alone. Without the patch the key does nothing and checkouts keep overwriting each
     other's panels (#9310). One file, `LayoutService.cpp`: rebuild Slate.
+  - `feature/compressed-distance-fields` -- `FDistanceFieldVolumeData::CompressStreamableMips()` holds
+    the streamed mips of a runtime-built distance field Oodle-compressed (about 8:1); a mip the renderer
+    asks for is unpacked on a background task, at most two frames' worth of uploads at a time. Without it
+    the AcBridge plugin does not compile. Three files, `DistanceFieldAtlas.h`, `DistanceFieldAtlas.cpp` and
+    `DistanceFieldStreaming.cpp`: the header is widely included, so expect a long rebuild (#9608).
   - `fix/runtime-df-memory-resident-streaming` -- non-editor
     `FDistanceFieldSceneData::AsyncUpdate` streams mips from resident bulk data, which
     MattekarMeshRepresentation builds at runtime with in-memory `StreamableMips`. Without

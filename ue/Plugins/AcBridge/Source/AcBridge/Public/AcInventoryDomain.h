@@ -487,6 +487,17 @@ struct FAcInventoryVendorCloseIntent
 	bool IsActive() const { return VendorIid != 0; }
 };
 
+/** An owned item dropped on a vendor that was not open: staged for sale once that vendor opens. */
+struct FAcInventoryVendorDrop
+{
+	int64 VendorIid = 0;
+	int64 Iid = 0;
+	/** The vendor open at the drop, which does not count as another one opening. */
+	int64 PriorVendorIid = 0;
+	double Deadline = 0.0;
+	bool IsActive() const { return VendorIid != 0; }
+};
+
 /**
  * #3031: the soft-path icon loads that failed, by icon DID. A failed path is not requested again until its
  * retry time, so the refreshes that resolve the icon again cannot re-request the same missing asset every
@@ -883,6 +894,8 @@ public:
 	bool CanStageVendorSellSelection(const TArray<int64>& SelectedIids) const;
 	UFUNCTION(BlueprintCallable, Category = "Mattekar|Vendor") bool StageVendorBuy(
 		int64 Iid, int64 Quantity = 0);
+	/** An item dropped on a vendor in the world: onto its sell list, opening the vendor first when it is not. */
+	void SellDroppedItem(int64 VendorIid, int64 Iid);
 	/** Local native command, applied after this domain's inventory and vendor snapshots. */
 	void QueueComponentRestock(TSharedPtr<const AcCore::FComponentRestockRequest, ESPMode::ThreadSafe> Request);
 	UFUNCTION(BlueprintCallable, Category = "Mattekar|Vendor") bool StageVendorSell(
@@ -1339,6 +1352,8 @@ private:
 	TArray<TSharedPtr<const AcCore::FComponentRestockRequest, ESPMode::ThreadSafe>> ComponentRestocks;
 	void ApplyComponentRestocks();
 	FAcInventoryVendorCloseIntent VendorClose;
+	FAcInventoryVendorDrop VendorDrop;
+	void TickVendorDrop();
 	/** The player closed the container while Loot All's Take was in flight (DeferredCloseSession's). */
 	bool bCloseExternalAfterLootAll = false;
 	int32 DeferredCloseSession = 0;

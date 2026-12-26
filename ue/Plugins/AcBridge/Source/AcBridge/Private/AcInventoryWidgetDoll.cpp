@@ -18,6 +18,7 @@
 #include "AcInventoryHelpers.h"
 #include "AcInventoryItemWidget.h"
 #include "AcInventoryPackDragOperation.h"
+#include "AcShellGamepad.h"
 #include "AcTooltipWidget.h"
 #include "Kit/AcUiItemSlot.h"
 #include "Kit/AcUiSection.h"
@@ -189,9 +190,14 @@ FText UAcInventoryWidget::DollSlotTooltip(int32 DollIndex) const
 	{
 		// Retail's empty sigil tooltips (a locked place is hidden while empty; one still holding a sigil
 		// shows the sigil's own tooltip with a warning: BuildDollTooltip).
-		const FText Hint = Place.AetheriaBit == 1u ? LOCTEXT("DollSigilBlueHint", "Drag a blue aetheria sigil here to activate it.")
-			: Place.AetheriaBit == 2u ? LOCTEXT("DollSigilYellowHint", "Drag a yellow aetheria sigil here to activate it.")
-			: LOCTEXT("DollSigilRedHint", "Drag a red aetheria sigil here to activate it.");
+		const FText Hint = Place.AetheriaBit == 1u
+			? AcShellGamepad::ForDevice(LOCTEXT("DollSigilBlueHint", "Drag a blue aetheria sigil here to activate it."),
+				LOCTEXT("DollSigilBlueHintPad", "Move a blue aetheria sigil here to activate it."))
+			: Place.AetheriaBit == 2u
+			? AcShellGamepad::ForDevice(LOCTEXT("DollSigilYellowHint", "Drag a yellow aetheria sigil here to activate it."),
+				LOCTEXT("DollSigilYellowHintPad", "Move a yellow aetheria sigil here to activate it."))
+			: AcShellGamepad::ForDevice(LOCTEXT("DollSigilRedHint", "Drag a red aetheria sigil here to activate it."),
+				LOCTEXT("DollSigilRedHintPad", "Move a red aetheria sigil here to activate it."));
 		return FText::Format(LOCTEXT("DollSigilTooltip", "{0}\n{1}"), Place.Label, Hint);
 	}
 	if (Place.bCorePlated && BoundModel != nullptr && BoundModel->GetHeritage() == EAcHeritageGroup::GearKnight)

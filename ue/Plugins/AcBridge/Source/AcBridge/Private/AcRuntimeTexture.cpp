@@ -388,22 +388,50 @@ UTexture2D* FAcRuntimeTexture::CreateTransientUI(
 	return CreateTransientImpl(Data, /*bUserInterface*/ true, OutError);
 }
 
+FAcRuntimeTextureUpload::FAcRuntimeTextureUpload() = default;
+FAcRuntimeTextureUpload::~FAcRuntimeTextureUpload() = default;
+FAcRuntimeTextureUpload::FAcRuntimeTextureUpload(FAcRuntimeTextureUpload&& Other) = default;
+FAcRuntimeTextureUpload& FAcRuntimeTextureUpload::operator=(FAcRuntimeTextureUpload&& Other) = default;
+
 UTexture2D* FAcRuntimeTexture::CreateTransientImpl(
 	const FAcRuntimeTextureData& Data, bool bUserInterface, FString& OutError)
 {
+	FAcRuntimeTextureUpload Upload;
+	return PrepareUpload(Data, bUserInterface, Upload, OutError) ? Create(MoveTemp(Upload), OutError) : nullptr;
+}
+
+void FAcRuntimeTexture::PrepareUploads(TArray<FAcRuntimeTextureData>& Textures, bool bUserInterface,
+	TArray<FAcRuntimeTextureUpload>& OutUploads, FString& OutError)
+{
+	OutUploads.Reset(Textures.Num());
+	for (FAcRuntimeTextureData& Texture : Textures)
+	{
+		FString Error;
+		if (!PrepareUpload(Texture, bUserInterface, OutUploads.AddDefaulted_GetRef(), Error))
+		{
+			OutError = Error;
+		}
+		Texture.Mips.Empty();
+	}
+}
+
+bool FAcRuntimeTexture::PrepareUpload(
+	const FAcRuntimeTextureData& Data, bool bUserInterface, FAcRuntimeTextureUpload& Out, FString& OutError)
+{
+	Out = FAcRuntimeTextureUpload();
 	OutError.Reset();
 	if (Data.Width <= 0 || Data.Height <= 0 || Data.Mips.IsEmpty() ||
 		Data.Mips[0].Width != Data.Width || Data.Mips[0].Height != Data.Height)
 	{
 		FailTexture(OutError, TEXT("runtime texture data is inconsistent"));
-		return nullptr;
+		return false;
 	}
 	if (Data.PixelFormat != EAcRuntimeTexturePixelFormat::Bgra8 &&
 		Data.PixelFormat != EAcRuntimeTexturePixelFormat::Bc1 &&
 		Data.PixelFormat != EAcRuntimeTexturePixelFormat::Bc3)
 	{
 		FailTexture(OutError, TEXT("runtime texture pixel format is unsupported"));
-		return nullptr;
+		return false;
 	}
 	int32 ExpectedMipCount = 1;
 	for (int32 MipWidth = Data.Width, MipHeight = Data.Height;
@@ -415,7 +443,7 @@ UTexture2D* FAcRuntimeTexture::CreateTransientImpl(
 	if (Data.Mips.Num() > 1 && Data.Mips.Num() != ExpectedMipCount)
 	{
 		FailTexture(OutError, TEXT("runtime texture mip chain is incomplete"));
-		return nullptr;
+		return false;
 	}
 	int32 ExpectedWidth = Data.Width;
 	int32 ExpectedHeight = Data.Height;
@@ -427,7 +455,7 @@ UTexture2D* FAcRuntimeTexture::CreateTransientImpl(
 			RequiredBytes > static_cast<uint64>(MAX_int32) || Mip.Bytes.Num() != RequiredBytes)
 		{
 			FailTexture(OutError, TEXT("runtime texture mip data is inconsistent"));
-			return nullptr;
+			return false;
 		}
 		ExpectedWidth = FMath::Max(1, ExpectedWidth / 2);
 		ExpectedHeight = FMath::Max(1, ExpectedHeight / 2);
@@ -441,19 +469,66 @@ UTexture2D* FAcRuntimeTexture::CreateTransientImpl(
 	{
 		PixelFormat = PF_DXT5;
 	}
-	const FName TextureName = MakeUniqueObjectName(
-		GetTransientPackage(), UTexture2D::StaticClass(), TEXT("AcRuntimeTexture"));
-	UTexture2D* Texture = UTexture2D::CreateTransient(
-		Data.Width, Data.Height, PixelFormat, TextureName);
-	if (!Texture || !Texture->GetPlatformData() ||
-		Texture->GetPlatformData()->Mips.Num() != 1)
+	const FPixelFormatInfo& Format = GPixelFormats[PixelFormat];
+	if (Data.Width % Format.BlockSizeX != 0 || Data.Height % Format.BlockSizeY != 0)
 	{
-		FailTexture(OutError, TEXT("runtime texture allocation failed"));
+		FailTexture(OutError, TEXT("runtime texture size does not fit its pixel format"));
+		return false;
+	}
+	TUniquePtr<FTexturePlatformData> PlatformData = MakeUnique<FTexturePlatformData>();
+	PlatformData->SizeX = Data.Width;
+	PlatformData->SizeY = Data.Height;
+	PlatformData->SetNumSlices(1);
+	PlatformData->PixelFormat = PixelFormat;
+	// UI textures upload only mip 0, matching the cooked spell-icon import policy (no_mip=True):
+	// a scaled UI brush must not select a lower mip, and TF_Nearest alone would not prevent that.
+	// In-world textures keep the full ACTX mip chain.
+	const int32 MipUploadCount = bUserInterface
+		? FMath::Min(1, Data.Mips.Num()) : Data.Mips.Num();
+	for (int32 MipIndex = 0; MipIndex < MipUploadCount; ++MipIndex)
+	{
+		const FAcRuntimeTextureMipData& SourceMip = Data.Mips[MipIndex];
+		PlatformData->Mips.Add(new FTexture2DMipMap(SourceMip.Width, SourceMip.Height, 1));
+		FTexture2DMipMap& DestinationMip = PlatformData->Mips[MipIndex];
+		DestinationMip.BulkData.Lock(LOCK_READ_WRITE);
+		void* Destination = DestinationMip.BulkData.Realloc(SourceMip.Bytes.Num());
+		if (!Destination)
+		{
+			DestinationMip.BulkData.Unlock();
+			FailTexture(OutError, TEXT("runtime texture mip allocation failed"));
+			return false;
+		}
+		FMemory::Memcpy(Destination, SourceMip.Bytes.GetData(), SourceMip.Bytes.Num());
+		DestinationMip.BulkData.Unlock();
+		// The upload is the only reader: single use lets the resource's creation take the mip and free it. A transient
+		// texture cannot reload from disk, so without it every world texture kept a second copy in RAM: 2,440 of them,
+		// 82 MB, at the Shoushi pose, growing as the cache does (#4807; the creature payloads did the same, #4776). Nothing rebuilds these
+		// resources, and a sampler refresh (anisotropy, mip bias) keeps the texture.
+		DestinationMip.BulkData.SetBulkDataFlags(BULKDATA_SingleUse);
+	}
+	Out.PlatformData = MoveTemp(PlatformData);
+	Out.FirstMipBytes = static_cast<uint64>(Data.Mips[0].Bytes.GetAllocatedSize());
+	Out.bSrgb = Data.bSrgb;
+	Out.bClampAddress = Data.bClampAddress;
+	Out.bUserInterface = bUserInterface;
+	return true;
+}
+
+UTexture2D* FAcRuntimeTexture::Create(FAcRuntimeTextureUpload&& Upload, FString& OutError)
+{
+	OutError.Reset();
+	if (!Upload.PlatformData)
+	{
+		FailTexture(OutError, TEXT("runtime texture has nothing to upload"));
 		return nullptr;
 	}
-	Texture->SRGB = Data.bSrgb;
+	UTexture2D* Texture = NewObject<UTexture2D>(GetTransientPackage(),
+		MakeUniqueObjectName(GetTransientPackage(), UTexture2D::StaticClass(), TEXT("AcRuntimeTexture")), RF_Transient);
+	Texture->SetPlatformData(Upload.PlatformData.Release());
+	Texture->bNotOfflineProcessed = true;
+	Texture->SRGB = Upload.bSrgb;
 	Texture->NeverStream = true;
-	if (bUserInterface)
+	if (Upload.bUserInterface)
 	{
 		// UMG/Slate brush sampling: clamp (icons must not bleed across their edges), nearest
 		// filtering for pixel-exact retail art, and the UI LOD group. Mirrors the cooked UI
@@ -468,38 +543,8 @@ UTexture2D* FAcRuntimeTexture::CreateTransientImpl(
 		// Use the world texture group's anisotropic sampler for oblique surfaces. Wrap unless the
 		// preparer proved every use stays inside the unit square (a cut-out card).
 		Texture->Filter = TF_Default;
-		Texture->AddressX = Data.bClampAddress ? TA_Clamp : TA_Wrap;
-		Texture->AddressY = Data.bClampAddress ? TA_Clamp : TA_Wrap;
-	}
-	// UI textures upload only mip 0, matching the cooked spell-icon import policy (no_mip=True):
-	// a scaled UI brush must not select a lower mip, and TF_Nearest alone would not prevent that.
-	// In-world textures keep the full ACTX mip chain.
-	const int32 MipUploadCount = bUserInterface
-		? FMath::Min(1, Data.Mips.Num()) : Data.Mips.Num();
-	for (int32 MipIndex = 0; MipIndex < MipUploadCount; ++MipIndex)
-	{
-		const FAcRuntimeTextureMipData& SourceMip = Data.Mips[MipIndex];
-		if (MipIndex > 0)
-		{
-			Texture->GetPlatformData()->Mips.Add(
-				new FTexture2DMipMap(SourceMip.Width, SourceMip.Height, 1));
-		}
-		FTexture2DMipMap& DestinationMip = Texture->GetPlatformData()->Mips[MipIndex];
-		DestinationMip.BulkData.Lock(LOCK_READ_WRITE);
-		void* Destination = DestinationMip.BulkData.Realloc(SourceMip.Bytes.Num());
-		if (!Destination)
-		{
-			DestinationMip.BulkData.Unlock();
-			FailTexture(OutError, TEXT("runtime texture mip allocation failed"));
-			return nullptr;
-		}
-		FMemory::Memcpy(Destination, SourceMip.Bytes.GetData(), SourceMip.Bytes.Num());
-		DestinationMip.BulkData.Unlock();
-		// The upload is the only reader: single use lets the resource's creation take the mip and free it. A transient
-		// texture cannot reload from disk, so without it every world texture kept a second copy in RAM: 2,440 of them,
-		// 82 MB, at the Shoushi pose, growing as the cache does (#4807; the creature payloads did the same, #4776). Nothing rebuilds these
-		// resources, and a sampler refresh (anisotropy, mip bias) keeps the texture.
-		DestinationMip.BulkData.SetBulkDataFlags(BULKDATA_SingleUse);
+		Texture->AddressX = Upload.bClampAddress ? TA_Clamp : TA_Wrap;
+		Texture->AddressY = Upload.bClampAddress ? TA_Clamp : TA_Wrap;
 	}
 	Texture->UpdateResource();
 	return Texture;

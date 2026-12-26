@@ -46,6 +46,8 @@ public:
 	void ChooseType(int32 Index);
 	/** A drag over the page opens Selling (UpdateDragOver). */
 	void ShowSellingForDrag();
+	/** An item dropped on the vendor in the world opens it on Selling (SHOP_MODE_SELL), not on Items. */
+	void OpenOnSelling();
 	/** Close asked with something on a list: "You have not completed all transactions..." waits for an answer. */
 	bool IsCloseAsked() const { return bCloseAsked; }
 	/** The question's answer: Yes closes the vendor, No keeps it. */
@@ -68,6 +70,7 @@ private:
 	void BuyNow(int64 Iid, UAcInventoryDomain& Inventory) const;
 
 	ETab Tab = ETab::Items;
+	bool bOpenOnSelling = false;
 	/** The vendor the page shows; another one opens on Items. */
 	int64 ShownVendor = 0;
 	int64 ShownVendorSession = 0;

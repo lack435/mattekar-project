@@ -312,6 +312,16 @@ namespace AcCore
 			{
 				// Retail's HandleCreateObject sets a known object's state (DoSetState), which shows or hides its children.
 				ApplyHiddenToChildren(Id, Found->second.Description.Physics.State, Create->Physics.State);
+				const FPhysicsDesc& Known = Found->second.Description.Physics;
+				if ((Known.Flags & PhysicsDescFlags::HasPosition) != 0 && !IsFinitePlace(Create->Physics.Position.Origin))
+				{
+					// A new description without a usable place leaves the object where it is, as a position update does.
+					Create->Physics.Position = Known.Position;
+					for (const size_t Stamp : {PositionTimestamp, TeleportTimestamp, ForcePositionTimestamp})
+					{
+						Create->Physics.Timestamps[Stamp] = Known.Timestamps[Stamp];
+					}
+				}
 			}
 			const uint8_t HouseRestrictionTimestamp = Message.bCreatedObjectInstance
 				? uint8_t{0} : Found->second.HouseRestrictionTimestamp;
@@ -673,9 +683,7 @@ namespace AcCore
 				}
 				Description.Value = Stack.Value;
 			}
-			FShadowItem& Item = Items[Stack.ItemId];
-			Item.StackSize = Stack.StackSize;
-			Item.StackSource = Source;
+			SetItemStackSize(Stack.ItemId, Stack.StackSize, Source);
 			break;
 		}
 		case Type::VendorInfo:

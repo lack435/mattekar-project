@@ -69,6 +69,8 @@ struct FAcNativeSocialSnapshot
 	FAcNativeSocialRequest FellowshipInvite;
 	FAcNativeSocialRequest AllegianceInvite;
 	FString Status;
+	/** Moves when a request sets Status, so a reader tells a new line from an old one sent again (#9647). */
+	uint32 StatusGeneration = 0;
 	uint32 PlayerId = 0;
 	uint32 PromptGeneration = 0;
 	bool bShareExperience = false;

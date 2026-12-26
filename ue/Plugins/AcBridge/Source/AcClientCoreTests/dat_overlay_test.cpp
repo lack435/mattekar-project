@@ -255,6 +255,15 @@ int main()
 			(Bytes == std::vector<uint8_t>{1, 2, 3}) && Installed.FindEntry(0x06000003u));
 	};
 	CheckPatched();
+	{
+		// Containers of one file share its index; the server's records stay each container's own (#9608).
+		FDatContainer Patched;
+		FDatContainer Installed;
+		assert(Patched.Open(PortalPath) && Installed.OpenInstalled(PortalPath));
+		assert(Patched.FindEntry(0x06000002u) == Before.FindEntry(0x06000002u) &&
+			Installed.FindEntry(0x06000002u) == Before.FindEntry(0x06000002u));
+		assert(Patched.FindEntry(0x06000001u) != Before.FindEntry(0x06000001u));
+	}
 	// A container opened before the records arrived keeps what it read; the player's DAT is never written.
 	{
 		std::vector<uint8_t> Bytes;

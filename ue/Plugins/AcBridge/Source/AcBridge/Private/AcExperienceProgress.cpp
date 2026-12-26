@@ -1,5 +1,6 @@
 #include "AcExperienceProgress.h"
 
+#include "AcShellGamepad.h"
 #include "AcUiNumberFormat.h"
 #include "Internationalization/Internationalization.h"
 
@@ -177,8 +178,9 @@ FAcUiRichTooltipContent AcExperienceProgress::BuildBarTooltip(const FAcExperienc
 	// passing hover shows a small tooltip.
 	if (Rates && !bFullDetail)
 	{
-		Content.AddNote(LOCTEXT("HoldCtrlForSession", "Hold Ctrl for this session's rates."), EAcUiTone::Muted,
-			LOCTEXT("HoldCtrlKey", "Ctrl"));
+		Content.AddNote(AcShellGamepad::ForDevice(LOCTEXT("HoldCtrlForSession", "Hold Ctrl for this session's rates."),
+				LOCTEXT("PressStickForSession", "Press the right stick for this session's rates.")), EAcUiTone::Muted,
+			AcShellGamepad::ForDevice(LOCTEXT("HoldCtrlKey", "Ctrl"), LOCTEXT("PressStickKey", "right stick")));
 	}
 	if (Rates && bFullDetail)
 	{
@@ -211,7 +213,8 @@ FAcUiRichTooltipContent AcExperienceProgress::BuildBarTooltip(const FAcExperienc
 				Content.AddRow(LOCTEXT("BankEta", "Bank full in"), FormatDuration(Eta));
 			}
 		}
-		Content.AddNote(LOCTEXT("MenuHint", "Right-click to reset tracking or report it."));
+		Content.AddNote(AcShellGamepad::ForDevice(LOCTEXT("MenuHint", "Right-click to reset tracking or report it."),
+			LOCTEXT("MenuHintPad", "Press X to reset tracking or report it.")));
 	}
 	return Content;
 }

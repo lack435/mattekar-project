@@ -17,6 +17,7 @@ namespace AcCore
 	inline constexpr uint32_t RunAsDefaultMovementOptionId = 10;
 	inline constexpr uint32_t AdvancedCombatInterfaceOptionId = 12;
 	inline constexpr uint32_t AcceptCorpseLootPermissionsOptionId = 16;
+	inline constexpr uint32_t DragItemOnPlayerOpensTradeOptionId = 23;
 	inline constexpr uint32_t UseCombatChargeOptionId = 25;
 	inline constexpr uint32_t MainPackPreferredOptionId = 41;
 	inline constexpr uint32_t ConfirmVolatileRareUseOptionId = 45;

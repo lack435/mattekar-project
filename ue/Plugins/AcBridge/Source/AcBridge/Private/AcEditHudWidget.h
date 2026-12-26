@@ -130,6 +130,8 @@ private:
 	UAcUiButton* MakeButton(FName Name, const FText& Label, const FText& Tooltip, int32 Action);
 	/** The plate blocks world presses while the toolbar shows. */
 	void SyncPointerBlocker();
+	/** How to move an element, for the mouse or the gamepad. */
+	void ApplyHints();
 	/** The element menu's content: its name, the check box, the two steppers and Reset. */
 	UWidget* BuildElementMenu();
 	void HandleShownChanged(UAcUiCheckBox& CheckBox, bool bChecked, const FAcUiPayload& Payload);

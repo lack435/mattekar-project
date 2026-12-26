@@ -33,6 +33,10 @@ namespace AcCore
 
 	AC_CORE_API bool MakeTransportPasswordAuth(std::string_view Account, std::string_view Password,
 		uint32_t ConnectionSequence, FTransportLogon& OutAuth);
+	// The login form that carries the password in the account string, as retail's -a account:password does. GDLE servers
+	// split it at the first colon, so an account name with a colon is refused; use the password form for it.
+	AC_CORE_API bool MakeTransportAccountPasswordAuth(std::string_view Account, std::string_view Password,
+		uint32_t ConnectionSequence, FTransportLogon& OutAuth);
 	bool EncodeTransportLogon(const FTransportLogon& Auth, FTransportOption& OutOption);
 	bool DecodeTransportConnectRequest(const FTransportOption& Option, FTransportConnectRequest& OutRequest);
 	FTransportOption MakeTransportConnectResponse(uint64_t Cookie);

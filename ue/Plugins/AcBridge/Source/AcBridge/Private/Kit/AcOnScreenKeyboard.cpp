@@ -167,18 +167,26 @@ static TSharedRef<SWidget> MakePanel()
 		];
 	}
 	Rows->AddSlot().AutoHeight().HAlign(HAlign_Center)[Actions];
-	Rows->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0.0f, 8.0f, 0.0f, 0.0f)
-	[
-		SAcGamepadHintBar::MakeLine({
-			{EKeys::Gamepad_FaceButton_Bottom, LOCTEXT("KeyboardType", "Type")},
-			{EKeys::Gamepad_FaceButton_Left, LOCTEXT("KeyboardDelete", "Delete")},
-			{EKeys::Gamepad_FaceButton_Top, LOCTEXT("KeyboardSpace", "Space")},
-			{EKeys::Gamepad_LeftShoulder, LOCTEXT("KeyboardCursor", "Cursor"), EKeys::Gamepad_RightShoulder},
-			{EKeys::Gamepad_LeftTrigger, LOCTEXT("KeyboardShift", "Shift")},
-			{EKeys::Gamepad_RightTrigger, LOCTEXT("KeyboardSymbols", "Symbols")},
-			{EKeys::Gamepad_Special_Right, FindActionLabel(*GKeyboard, EActionKey::Done)},
-			{EKeys::Gamepad_FaceButton_Right, LOCTEXT("KeyboardClose", "Close")}})
-	];
+	// Two lines, or the largest text sizes would push the last ones out of view.
+	const TArray<FAcGamepadHint> Typing = {
+		{EKeys::Gamepad_FaceButton_Bottom, LOCTEXT("KeyboardType", "Type")},
+		{EKeys::Gamepad_FaceButton_Left, LOCTEXT("KeyboardDelete", "Delete")},
+		{EKeys::Gamepad_FaceButton_Top, LOCTEXT("KeyboardSpace", "Space")},
+		{EKeys::Gamepad_LeftShoulder, LOCTEXT("KeyboardCursor", "Cursor"), EKeys::Gamepad_RightShoulder},
+		{EKeys::Gamepad_LeftTrigger, LOCTEXT("KeyboardShift", "Shift")},
+		{EKeys::Gamepad_RightTrigger, LOCTEXT("KeyboardSymbols", "Symbols")}};
+	TArray<FAcGamepadHint> Buttons = {{EKeys::Gamepad_Special_Right, FindActionLabel(*GKeyboard, EActionKey::Done)}};
+	if (GKeyboard->Options.OnOption)
+	{
+		Buttons.Add({EKeys::Gamepad_RightThumbstick, GKeyboard->Options.OptionLabel});
+	}
+	if (GKeyboard->Options.OnScroll)
+	{
+		Buttons.Add({EKeys::Gamepad_Right2D, GKeyboard->Options.ScrollLabel});
+	}
+	Buttons.Add({EKeys::Gamepad_FaceButton_Right, LOCTEXT("KeyboardClose", "Close")});
+	Rows->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0.0f, 8.0f, 0.0f, 0.0f)[SAcGamepadHintBar::MakeLine(Typing)];
+	Rows->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0.0f, 4.0f, 0.0f, 0.0f)[SAcGamepadHintBar::MakeLine(Buttons)];
 	return SNew(SBorder)
 		.BorderImage(&GKeyboard->PanelBrush)
 		.Padding(FMargin(16.0f, 14.0f))
@@ -187,10 +195,11 @@ static TSharedRef<SWidget> MakePanel()
 		];
 }
 
+static constexpr float EdgeGap = 36.0f;
+static constexpr float FieldGap = 10.0f;
+
 float AcOnScreenKeyboard::FindBottomGap(const FVector2D& View, const FVector2D& Panel, const FSlateRect& Field)
 {
-	static constexpr float EdgeGap = 36.0f;
-	static constexpr float FieldGap = 10.0f;
 	const float Left = (View.X - Panel.X) * 0.5f;
 	const bool bCovers = Field.Right > Left && Field.Left < Left + Panel.X &&
 		Field.Bottom > View.Y - EdgeGap - Panel.Y && Field.Top < View.Y - EdgeGap;
@@ -198,21 +207,70 @@ float AcOnScreenKeyboard::FindBottomGap(const FVector2D& View, const FVector2D& 
 	return FMath::Clamp(Gap, 0.0f, FMath::Max(0.0f, View.Y - Panel.Y));
 }
 
-/** The gap under the panel, in the units it is laid out in. */
-static float MeasureBottomGap(const SWidget& Field, SWidget& Panel, UGameViewportClient& Viewport)
+TOptional<float> AcOnScreenKeyboard::FindLeftBeside(const FVector2D& View, const FVector2D& Panel, const FSlateRect& Kept)
+{
+	const float Middle = (View.X - Panel.X) * 0.5f;
+	if (Kept.Right <= Middle || Kept.Left >= Middle + Panel.X || Kept.Bottom <= View.Y - EdgeGap - Panel.Y ||
+		Kept.Top >= View.Y - EdgeGap)
+	{
+		return {};
+	}
+	const float Right = Kept.Right + FieldGap;
+	const float Left = Kept.Left - FieldGap - Panel.X;
+	const bool bRight = Right + Panel.X <= View.X;
+	if (!bRight && Left < 0.0f)
+	{
+		return {};
+	}
+	return bRight && (Left < 0.0f || Right - Middle <= Middle - Left) ? Right : Left;
+}
+
+namespace
+{
+	/** The panel's place in the view, in the units it is laid out in: along the foot, in the middle or at a left side of its own. */
+	struct FKeyboardPlace
+	{
+		EHorizontalAlignment Alignment = HAlign_Center;
+		FMargin Padding{0.0f};
+	};
+}
+
+static FKeyboardPlace FindKeyboardPlace(const SWidget& Field, SWidget& Panel, UGameViewportClient& Viewport)
 {
 	const TSharedPtr<SWidget> View = StaticCastSharedPtr<SWidget>(Viewport.GetGameViewportWidget());
 	const float Scale = View ? View->GetTickSpaceGeometry().Scale * UWidgetLayoutLibrary::GetViewportScale(&Viewport) : 0.0f;
 	if (Scale <= 0.0f)
 	{
-		return 0.0f;
+		return {};
 	}
 	const FSlateRect Whole = View->GetTickSpaceGeometry().GetLayoutBoundingRect();
-	const FSlateRect Part = Field.GetTickSpaceGeometry().GetLayoutBoundingRect();
+	const auto InView = [&Whole, Scale](const FSlateRect& Part)
+	{
+		return FSlateRect((Part.Left - Whole.Left) / Scale, (Part.Top - Whole.Top) / Scale,
+			(Part.Right - Whole.Left) / Scale, (Part.Bottom - Whole.Top) / Scale);
+	};
 	Panel.SlatePrepass(Scale);
-	return AcOnScreenKeyboard::FindBottomGap(FVector2D(Whole.GetSize()) / Scale, FVector2D(Panel.GetDesiredSize()),
-		FSlateRect((Part.Left - Whole.Left) / Scale, (Part.Top - Whole.Top) / Scale,
-			(Part.Right - Whole.Left) / Scale, (Part.Bottom - Whole.Top) / Scale));
+	const FVector2D Size = FVector2D(Whole.GetSize()) / Scale;
+	const FVector2D PanelSize(Panel.GetDesiredSize());
+	const FSlateRect FieldRect = InView(Field.GetTickSpaceGeometry().GetLayoutBoundingRect());
+	FKeyboardPlace Place;
+	if (const TOptional<FSlateRect>& Kept = GKeyboard->Options.KeepInSight)
+	{
+		const FSlateRect KeptRect = InView(*Kept);
+		if (const TOptional<float> Left = AcOnScreenKeyboard::FindLeftBeside(Size, PanelSize, KeptRect))
+		{
+			Place.Alignment = HAlign_Left;
+			Place.Padding = FMargin(*Left, 0.0f, 0.0f, EdgeGap);
+			return Place;
+		}
+		if (const float Gap = AcOnScreenKeyboard::FindBottomGap(Size, PanelSize, KeptRect); Gap >= Size.Y - KeptRect.Top || Gap <= EdgeGap)
+		{
+			Place.Padding.Bottom = Gap;
+			return Place;
+		}
+	}
+	Place.Padding.Bottom = AcOnScreenKeyboard::FindBottomGap(Size, PanelSize, FieldRect);
+	return Place;
 }
 
 static bool IsFieldEmpty(const SWidget& Field)
@@ -254,11 +312,12 @@ void AcOnScreenKeyboard::Open(const TSharedRef<SWidget>& Field, UGameViewportCli
 	AcUiKitStyle::ApplyShellFocusEdge(Key, bHighContrast);
 	GKeyboard->HeldBrush = Key.Hovered;
 	const TSharedRef<SWidget> Keys = MakePanel();
+	const FKeyboardPlace Place = FindKeyboardPlace(*Field, *Keys, *Viewport);
 	GKeyboard->Panel = SNew(SBox)
 		.Visibility(EVisibility::HitTestInvisible)
-		.HAlign(HAlign_Center)
+		.HAlign(Place.Alignment)
 		.VAlign(VAlign_Bottom)
-		.Padding(FMargin(0.0f, 0.0f, 0.0f, MeasureBottomGap(*Field, *Keys, *Viewport)))
+		.Padding(Place.Padding)
 		[
 			Keys
 		];
@@ -288,6 +347,25 @@ void AcOnScreenKeyboard::Tick(FSlateApplication& Slate)
 	if (GKeyboard && (!GKeyboard->Field.IsValid() || Slate.GetKeyboardFocusedWidget() != GKeyboard->Field.Pin()))
 	{
 		Close();
+	}
+}
+
+void AcOnScreenKeyboard::Scroll(float Push, float DeltaSeconds)
+{
+	static constexpr float ViewsPerSecond = 2.5f;
+	if (GKeyboard && GKeyboard->Options.OnScroll && Push != 0.0f)
+	{
+		GKeyboard->Options.OnScroll(-Push * ViewsPerSecond * DeltaSeconds);
+	}
+}
+
+void AcOnScreenKeyboard::PressEnter(SWidget& Field)
+{
+	static const FName SingleLine(TEXT("SEditableText"));
+	if (Field.GetType() == SingleLine)
+	{
+		Field.OnKeyDown(Field.GetTickSpaceGeometry(),
+			FKeyEvent(EKeys::Enter, FModifierKeysState(), FSlateApplication::Get().GetUserIndexForKeyboard(), false, 0, 0));
 	}
 }
 
@@ -454,7 +532,14 @@ void AcOnScreenKeyboard::HandlePadKey(FSlateApplication& Slate, const FKeyEvent&
 	{
 		Finish();
 	}
-	else if (Key == EKeys::Gamepad_FaceButton_Right)
+	else if (Key == EKeys::Gamepad_RightThumbstick)
+	{
+		if (const TFunction<void()> Choose = GKeyboard->Options.OnOption)
+		{
+			Choose();
+		}
+	}
+	else if (Key == EKeys::Gamepad_FaceButton_Right || Key == EKeys::Gamepad_Special_Left)
 	{
 		Close();
 	}

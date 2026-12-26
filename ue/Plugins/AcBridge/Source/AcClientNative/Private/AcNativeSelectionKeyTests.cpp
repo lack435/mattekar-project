@@ -64,13 +64,14 @@ struct TAcNativeSessionWorkerTestAccess<FAcNativeSelectionKeyTestAccessTag>
 	}
 
 	/** #9506: a gamepad's target or use button, taken as Press takes a key. */
-	static EAcNativeGameplayResult PressFocus(FAcNativeSessionWorker& Worker, EAcNativeFocusAction Action)
+	static EAcNativeGameplayResult PressFocus(FAcNativeSessionWorker& Worker, EAcNativeFocusAction Action,
+		uint32 AimSourceId = 0)
 	{
-		const EAcNativeGameplayResult Result = Worker.RequestFocusAction(Action);
+		const EAcNativeGameplayResult Result = Worker.RequestFocusAction(Action, AimSourceId);
 		FAcNativeGameplayCommand Command;
 		if (Worker.GameplayCommands.Dequeue(Command))
 		{
-			if (const EAcNativeFocusAction* Focus = std::get_if<EAcNativeFocusAction>(&Command))
+			if (const FAcNativeFocusCommand* Focus = std::get_if<FAcNativeFocusCommand>(&Command))
 			{
 				Worker.ApplyFocusAction(*Focus, 0.0);
 			}
@@ -359,6 +360,20 @@ bool FAcNativeFocusActionTest::RunTest(const FString&)
 	Access::PressFocus(*Worker, EAcNativeFocusAction::PreviousLockTarget);
 	Access::PressFocus(*Worker, EAcNativeFocusAction::NextLockTarget);
 	TestEqual(TEXT("but none too far to stay locked on to"), Access::Selection(*Worker), Near);
+
+	// A healing kit waits for its target: other players alone, and none selects nothing.
+	constexpr uint32 Kit = 0x80001203;
+	constexpr uint32 Friend = 0x50001204;
+	Access::Deliver(*Worker, {0xF745, Kit, 0x11, 0, 0, 0, 0, 0, 0, 1, 0x84010, 0, 631, 0x80, 0x10000, 0x00220008, 0x10,
+		Access::Player});
+	TestTrue(TEXT("the kit takes the player"), Worker->IsAimTarget(Kit, Access::Player));
+	TestFalse(TEXT("and no creature"), Worker->IsAimTarget(Kit, Near));
+	Access::PressFocus(*Worker, EAcNativeFocusAction::NextTarget, Kit);
+	TestEqual(TEXT("nobody to heal"), Access::Selection(*Worker), Near);
+	Access::PlaceCreature(*Worker, Friend, 20.0f, 0x8);
+	TestTrue(TEXT("it takes another player"), Worker->IsAimTarget(Kit, Friend));
+	Access::PressFocus(*Worker, EAcNativeFocusAction::NextTarget, Kit);
+	TestEqual(TEXT("the friend, past the nearer creature"), Access::Selection(*Worker), Friend);
 	return true;
 }
 

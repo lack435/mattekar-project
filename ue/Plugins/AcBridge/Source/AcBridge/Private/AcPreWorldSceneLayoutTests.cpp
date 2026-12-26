@@ -130,11 +130,19 @@ bool FAcPreWorldSceneLayoutRosterTest::RunTest(const FString&)
 
 	PublishMany(Model, 0);
 	TestFalse(TEXT("an empty account: nobody to enter"), IsShown(*Screen, TEXT("PreWorldSelectEnterSlot")));
-	TestTrue(TEXT("Create is offered"), IsShown(*Screen, TEXT("PreWorldCreate")));
+	const UAcUiButton* Create = Find<UAcUiButton>(*Screen, TEXT("PreWorldCreate"));
+	TestTrue(TEXT("Create is offered, lit as Enter World is"), IsShown(*Screen, TEXT("PreWorldCreate")) && Create->IsLuminous());
+	TestFalse(TEXT("with no list beside it"), IsShown(*Screen, TEXT("PreWorldSelectList")));
+	FAcPreWorldScreenTestAccess::Tick(*Screen);
+	TestEqual(TEXT("and the first steps for a tip"), TextOf(*Screen, TEXT("PreWorldTipLabel")), FString(TEXT("First Steps")));
+	TestTrue(TEXT("each a line of its own"), !TextOf(*Screen, TEXT("PreWorldTipText")).Contains(TEXT("\n")) &&
+		IsShown(*Screen, TEXT("PreWorldTipStep0")) && !TextOf(*Screen, TEXT("PreWorldTipStep0")).IsEmpty());
 	OpenCreation(Model);
 	TestFalse(TEXT("the creator covers the stage"), IsShown(*Screen, TEXT("PreWorldSelectStage")));
 	PublishRoster(Model);
 	TestTrue(TEXT("which comes back"), IsShown(*Screen, TEXT("PreWorldSelectStage")));
+	TestTrue(TEXT("with somebody to list: the list, and Create quiet under it"),
+		IsShown(*Screen, TEXT("PreWorldSelectList")) && !Create->IsLuminous());
 	FAcUiModelTestAccess::SetPreWorldOperation(Model, EAcPreWorldOperationStatus::Pending, TEXT("Entering the world..."));
 	PublishRoster(Model, AC_PREWORLD_MODE_ENTERING);
 	TestTrue(TEXT("entering with no scene to look at: the wait"), !IsShown(*Screen, TEXT("PreWorldSelectStage")) &&
@@ -309,6 +317,22 @@ bool FAcPreWorldSceneLayoutFitTest::RunTest(const FString&)
 			TestEqual(Prefix + TEXT("Next is as tall as Cancel"), RectOf(*Screen, TEXT("CreationNext")).GetSize().Y,
 				RectOf(*Screen, TEXT("CreationCancel")).GetSize().Y, 1.0f);
 			PublishMany(Model, 2);
+		}});
+		Steps.Add({Prefix + TEXT("nobody yet"), [&]()
+		{
+			PublishMany(Model, 0);
+			FAcPreWorldScreenTestAccess::Tick(*Screen);
+		}});
+		Steps.Add({Prefix + TEXT("the first one"), [&]()
+		{
+			const FSlateRect Create = RectOf(*Screen, TEXT("PreWorldCreate"));
+			const FSlateRect Tip = RectOf(*Screen, TEXT("PreWorldTipCard"));
+			const FSlateRect View(0.0f, 0.0f, Case.Pixels.X + 0.5f, Case.Pixels.Y + 0.5f);
+			TestEqual(Prefix + TEXT("Create is in the middle"), (Create.Left + Create.Right) * 0.5f, Case.Pixels.X * 0.5f, 2.0f);
+			TestTrue(Prefix + TEXT("within the view"), FSlateRect::IsRectangleContained(View, Create));
+			TestTrue(Prefix + TEXT("clear of the first steps, which are too"), !FSlateRect::DoRectanglesIntersect(Create, Tip) &&
+				(Tip.GetSize().X <= 1.0f || FSlateRect::IsRectangleContained(View, Tip)));
+			PublishMany(Model, 1);
 		}});
 		AcUiSettleTests::CheckSteps(*this, *Screen, Paint, Steps);
 	}

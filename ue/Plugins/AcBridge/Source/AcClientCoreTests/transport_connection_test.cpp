@@ -1,6 +1,7 @@
 #include "AcCore/AcTransportConnection.h"
 
 #include "AcCore/AcByteReader.h"
+#include "AcCore/AcServerStatusProbe.h"
 
 #include <algorithm>
 #include <cassert>
@@ -9,6 +10,7 @@
 
 using AcCore::DecodeTransportPacket;
 using AcCore::EncodeTransportPacket;
+using AcCore::EOldLoginRefusal;
 using AcCore::ETransportOption;
 using AcCore::ETransportReceiveResult;
 using AcCore::ETransportState;
@@ -22,6 +24,8 @@ using AcCore::FTransportMessage;
 using AcCore::FTransportOption;
 using AcCore::FTransportPacket;
 using AcCore::FTransportStep;
+using AcCore::IsServerStatusReply;
+using AcCore::MakeTransportAccountPasswordAuth;
 using AcCore::MakeTransportPasswordAuth;
 using AcCore::SplitTransportMessage;
 
@@ -141,6 +145,84 @@ static void CheckHandshake()
 		Attempt = Refused.Advance(*Attempt.Deadline);
 	}
 	assert(Attempt.State == ETransportState::TimedOut && Attempt.Datagrams.empty() && !Attempt.Deadline);
+}
+
+static void CheckAccountPasswordLogon()
+{
+	// A password may hold a colon: the server splits at the first one.
+	FTransportLogon Auth;
+	assert(MakeTransportAccountPasswordAuth("acct", "pa:ss", 0, Auth));
+	const std::vector<uint8_t> Body{
+		4, 0, '1', '8', '0', '2', 0, 0,  32, 0, 0, 0,
+		1, 0, 0, 0,  0, 0, 0, 0,  0, 0, 0, 0,
+		10, 0, 'a', 'c', 'c', 't', ':', 'p', 'a', ':', 's', 's',
+		0, 0, 0, 0,  0, 0, 0, 0
+	};
+	FTransportConnection Connection;
+	const auto Start = Connection.BeginLogin(Server, Auth, 0);
+	assert(Start.Datagrams.size() == 1 && std::equal(Body.begin(), Body.end(),
+		Start.Datagrams[0].Bytes.begin() + 20, Start.Datagrams[0].Bytes.end()));
+	assert(!MakeTransportAccountPasswordAuth("ac:ct", "pass", 0, Auth) && Auth.Account.empty());
+	assert(!MakeTransportAccountPasswordAuth("", "pass", 0, Auth) && !MakeTransportAccountPasswordAuth("acct", "", 0, Auth));
+	assert(!MakeTransportAccountPasswordAuth("acct", std::string(AcCore::TransportMaxDatagramSize, 'p'), 0, Auth));
+}
+
+static void CheckOldLoginRefusal()
+{
+	// As an old GDL server's source builds it; the last dword is the reason.
+	const std::vector<uint8_t> BadLogin{
+		0, 0, 0, 0,  0, 0, 0x80, 0,  0xEC, 0x70, 0x76, 0xBB,  11, 0,  0, 0,  4, 0,  1, 0,  0, 0, 0, 0
+	};
+	std::vector<uint8_t> ServerFull = BadLogin;
+	ServerFull[8] = 0xF1;
+	ServerFull[20] = 5;
+	for (const std::vector<uint8_t>& Wire : {BadLogin, ServerFull})
+	{
+		assert(IsServerStatusReply(Wire.data(), Wire.size()));
+		FTransportConnection Connection;
+		assert(Connection.BeginLogin(Server, AuthFixture(), 0).bAccepted);
+		const auto Refusal = ReceiveWire(Connection, Wire, 0.1, Server);
+		assert(Refusal.bAccepted && Refusal.State == ETransportState::Refused && !Refusal.Deadline &&
+			Refusal.OldRefusal == (Wire == ServerFull ? EOldLoginRefusal::ServerFull : EOldLoginRefusal::BadLogin));
+	}
+
+	// Each has a good checksum for what it carries except the first, so only the named part is wrong.
+	std::vector<uint8_t> WrongChecksum = BadLogin;
+	WrongChecksum[8] ^= 1;
+	std::vector<uint8_t> WrongSequence = BadLogin;
+	WrongSequence[0] = 1;
+	WrongSequence[8] = 0xED;
+	std::vector<uint8_t> OtherFlag = BadLogin;
+	OtherFlag[4] = 1;
+	OtherFlag[8] = 0xED;
+	std::vector<uint8_t> WrongSize = BadLogin; // Eight bytes: 4 more in the size field, and 4 << 16 in the body sum.
+	WrongSize[16] = 8;
+	WrongSize[8] = 0xF0;
+	WrongSize[10] = 0x7A;
+	WrongSize.resize(28);
+	std::vector<uint8_t> UnknownReason = BadLogin;
+	UnknownReason[8] = 0xED;
+	UnknownReason[20] = 1;
+	for (const std::vector<uint8_t>& Wire : {WrongChecksum, WrongSequence, OtherFlag, WrongSize, UnknownReason})
+	{
+		assert(!IsServerStatusReply(Wire.data(), Wire.size()));
+		FTransportConnection Connection;
+		assert(Connection.BeginLogin(Server, AuthFixture(), 0).bAccepted);
+		const auto Ignored = ReceiveWire(Connection, Wire, 0.1, Server);
+		assert(!Ignored.bAccepted && Ignored.State == ETransportState::AwaitingConnect && Ignored.Deadline == 2);
+	}
+
+	// Once the server has answered with a challenge, the packet means nothing.
+	FTransportConnection Connection;
+	assert(Connection.BeginLogin(Server, AuthFixture(), 0).bAccepted);
+	assert(ReceiveWire(Connection, ConnectWire, 0.1).State == ETransportState::AwaitingConfirmation);
+	std::vector<uint8_t> SameIteration = BadLogin;
+	SameIteration[18] = 7;
+	SameIteration[10] = 0x7C;
+	const auto Late = ReceiveWire(Connection, SameIteration, 0.2);
+	assert(!Late.bAccepted && Late.State == ETransportState::AwaitingConfirmation && !Late.OldRefusal);
+	assert(ReceiveWire(Connection, PeerPacket(1, std::nullopt), 0.3).State == ETransportState::Connected);
+	assert(!ReceiveWire(Connection, SameIteration, 0.4).bAccepted);
 }
 
 static void CheckProvisionalAcknowledgments()
@@ -585,6 +667,8 @@ static void CheckEchoAfterCallerStall()
 int main()
 {
 	CheckHandshake();
+	CheckAccountPasswordLogon();
+	CheckOldLoginRefusal();
 	CheckProvisionalAcknowledgments();
 	CheckReceiveReliability();
 	CheckSendReliability();

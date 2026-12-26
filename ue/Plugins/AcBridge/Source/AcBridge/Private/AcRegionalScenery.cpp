@@ -22,6 +22,7 @@
 #include "AcWaterDomain.h"
 #include "Util/AcAutumnGround.h"
 #include "Util/AcMeshPipelines.h"
+#include "Util/AcPlacePipelines.h"
 #include "Util/AcSeasonVegetation.h"
 #include "Util/AcWinterShelter.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -574,14 +575,16 @@ void UAcRegionalScenerySubsystem::RequestFirstViewPipelines()
 	}
 	const auto Request = [this](TArray<FSoftObjectPath> Paths, FPSOPrecacheParams Params)
 	{
+		++FirstViewLoads;
 		UAssetManager::GetStreamableManager().RequestAsyncLoad(Paths, FStreamableDelegate::CreateWeakLambda(this, [this, Paths, Params]()
 		{
+			--FirstViewLoads;
 			for (const FSoftObjectPath& Path : Paths)
 			{
 				// A missing material is reported by what draws it.
 				if (UMaterialInterface* Material = Cast<UMaterialInterface>(Path.ResolveObject()))
 				{
-					AcUtil::RequestMeshPipelines(*Material, Params, EPSOPrecachePriority::High);
+					FirstViewPipelines.Append(AcUtil::RequestMeshPipelines(*Material, Params, EPSOPrecachePriority::High));
 					EarlySurfaces.Add(Material);
 				}
 			}
@@ -603,6 +606,11 @@ void UAcRegionalScenerySubsystem::RequestFirstViewPipelines()
 		FSoftObjectPath(TEXT("/Game/Mattekar/Rendition/Sky/M_AcFarForestCards.M_AcFarForestCards")),
 		FSoftObjectPath(TEXT("/Game/Mattekar/Rendition/Sky/M_AcHorizonFill.M_AcHorizonFill"))},
 		Procedural);
+}
+
+uint32 UAcRegionalScenerySubsystem::CountFirstViewPipelines()
+{
+	return FirstViewLoads + AcUtil::CountCompiling(FirstViewPipelines);
 }
 
 #if WITH_EDITOR

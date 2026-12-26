@@ -26,8 +26,18 @@ namespace AcCore
 		return Bytes;
 	}
 
+	bool IsOldGdlStatusReply(const uint8_t* Data, size_t Size)
+	{
+		EOldLoginRefusal Reason{};
+		return DecodeOldLoginRefusal(Data, Size, Reason);
+	}
+
 	bool IsServerStatusReply(const uint8_t* Data, size_t Size)
 	{
+		if (IsOldGdlStatusReply(Data, Size))
+		{
+			return true;
+		}
 		FTransportPacket Packet;
 		if (!DecodeTransportPacket(Data, Size, std::nullopt, Packet) ||
 			Packet.Header.Sequence != 0 || Packet.Options.size() != 1)

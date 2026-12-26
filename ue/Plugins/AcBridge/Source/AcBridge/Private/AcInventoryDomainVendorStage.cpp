@@ -3,6 +3,7 @@
 #include "AcBridgeInput.h"
 #include "AcBridgeSubsystem.h"
 #include "AcNativeCommerceCommands.h"
+#include "AcRetailEnvPanelDomain.h"
 #include "AcUiModel.h"
 #include "HAL/PlatformTime.h"
 
@@ -367,6 +368,65 @@ int32 UAcInventoryDomain::StageVendorSellSelection(
 		Vendor.Status = {};
 	}
 	return Staged;
+}
+
+static constexpr double GAcVendorDropSeconds = 60.0;
+
+void UAcInventoryDomain::SellDroppedItem(int64 VendorIid, int64 Iid)
+{
+	if (!Model || VendorIid <= 0 || Iid <= 0)
+	{
+		return;
+	}
+	const FAcUiVendor View = Model->GetVendor();
+	const int64 OpenVendorIid = View.bActive ? View.VendorIid : 0;
+	VendorDrop = {VendorIid, Iid, OpenVendorIid, FPlatformTime::Seconds() + GAcVendorDropSeconds};
+	if (OpenVendorIid != VendorIid)
+	{
+		SendClientObjectCommand(AC_USE_VERB_USE, VendorIid);
+	}
+	TickVendorDrop();
+}
+
+void UAcInventoryDomain::TickVendorDrop()
+{
+	if (!VendorDrop.IsActive() || !Model)
+	{
+		return;
+	}
+	if (FPlatformTime::Seconds() >= VendorDrop.Deadline)
+	{
+		VendorDrop = {};
+		return;
+	}
+	const FAcUiVendor View = Model->GetVendor();
+	if (View.bActive && View.VendorIid == VendorDrop.VendorIid)
+	{
+		if (!CanStageVendorSellNow())
+		{
+			return;
+		}
+		const int64 Iid = VendorDrop.Iid;
+		VendorDrop = {};
+		if (UAcRetailEnvPanelDomain* Panel = Subsystem ? Subsystem->GetDomain<UAcRetailEnvPanelDomain>() : nullptr)
+		{
+			Panel->ShowVendorSelling();
+		}
+		const FString Refusal = Model->GetRetailSellRefusal(Iid);
+		const int32 Staged = Refusal.IsEmpty() ? StageVendorSellSelection({Iid}) : 0;
+		UE_LOG(LogAcInventory, Log, TEXT("Inventory: item 0x%08X dropped on vendor 0x%08X staged=%d"),
+			static_cast<uint32>(Iid), static_cast<uint32>(View.VendorIid), Staged);
+		if (!Staged && UiModel && !Model->IsStagedForSale(Iid))
+		{
+			UiModel->ShowLocalNotice(Refusal.IsEmpty() ? TEXT("You cannot sell that here") : Refusal);
+		}
+		return;
+	}
+	// Retail forgets the item whichever vendor opens.
+	if (View.bActive && View.VendorIid != VendorDrop.PriorVendorIid)
+	{
+		VendorDrop = {};
+	}
 }
 
 bool UAcInventoryDomain::AdjustVendorStage(

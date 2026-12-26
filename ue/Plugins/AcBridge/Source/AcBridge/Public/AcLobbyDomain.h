@@ -23,7 +23,7 @@ class FAcNativeSession;
 struct FAcNativeOriginalViewFrame;
 struct FAcNativeViewerControls;
 struct FAcNativeSessionUpdate;
-namespace AcCore { struct FClientRuleProfile; }
+namespace AcCore { struct FClientRuleProfile; struct FWorldDropDecision; }
 struct FAcNativeTeleportState;
 struct FAcNativeGameplayStatus;
 struct FAcNativeUiEvent;
@@ -159,8 +159,8 @@ public:
 	uint32 ReadNativeRequestedCombatMode() const;
 	EAcNativeGameplayResult RequestNativeMovementAction(EAcNativeMovementAction Action);
 	EAcNativeGameplayResult RequestNativeSelectionKey(uint32 RetailAction);
-	/** #9506: a gamepad's use and target buttons. */
-	EAcNativeGameplayResult RequestNativeFocusAction(EAcNativeFocusAction Action);
+	/** #9506: a gamepad's use and target buttons; with AimSourceId, the target ones step among what that item takes. */
+	EAcNativeGameplayResult RequestNativeFocusAction(EAcNativeFocusAction Action, uint32 AimSourceId = 0);
 	EAcNativeGameplayResult RequestNativeAnimationEmote(uint32 Command);
 	EAcNativeGameplayResult RequestNativeSpellCast(uint32 SpellId);
 	bool CopyNativeBook(uint32& InOutRevision, FAcNativeBookSnapshot& Out) const;
@@ -176,8 +176,12 @@ public:
 		TArray<AcInventoryNode>& OutPartnerItems, uint32& OutCompletionCount) const;
 	/** #7113: AC_TARGET_QUERY_COMPATIBLE or _INCOMPATIBLE for the native source over TargetId, else _UNAVAILABLE. */
 	uint32 QueryNativeUseTarget(uint32 SourceId, uint32 TargetId) const;
+	/** #9506: whether a gamepad offers TargetId for the native source: the player, or something in the world. */
+	bool IsNativeAimTarget(uint32 SourceId, uint32 TargetId) const;
 	EAcNativeGameplayResult AnswerNativeConfirmation(const FAcNativeConfirmationAnswer& Answer, uint32 Epoch);
 	bool IsNativeOtherPlayer(uint32 ObjectId) const;
+	/** Where a dragged item released over TargetId (0: the ground) goes; false without a native session in world. */
+	bool PlanNativeWorldDrop(uint32 ItemId, uint32 TargetId, uint32 Quantity, AcCore::FWorldDropDecision& Out) const;
 	EAcNativeGameplayResult RequestNativeVendor(const FAcNativeVendorCommand& Command, uint32 Epoch);
 	EAcNativeGameplayResult RequestNativeTrade(const FAcNativeTradeCommand& Command, uint32 Epoch);
 	EAcNativeGameplayResult RequestNativeInventory(const AcCore::FInventoryIntent& Intent, uint64 RequestId);
@@ -385,6 +389,7 @@ private:
 	void UpdateScreenAndGameplayInput();
 	void TickServerStatus();
 	void RefreshFailedLoginServerStatus();
+	FText DescribeNativeFailure() const;
 	void PrepareServerStatusPreview();
 	void UpdateNativeRenderDiagnostics();
 	static FString DescribeNativeRenderState(uint32 RenderState);
@@ -402,7 +407,7 @@ private:
 	const FAcNativeDecalSidecar* GetNativeDecalHost(bool& bOutManual) const;
 	/** bOpenDecalEndpoint: Decal is installed; the saved Load Decal choice decides the host at world entry. */
 	bool StartNative(const FString& Host, uint16 Port, const FString& Account, FString& Password,
-		bool bOpenDecalEndpoint, const FString& DatFolderId);
+		bool bOpenDecalEndpoint, const FString& DatFolderId, EAcLobbyEmulator Emulator);
 	FString ResolveLoginDatFolder(const FString& Host, uint16 Port) const;
 	static FText DescribeLoginDatProblem(const FString& Directory);
 	bool RequestPlayInternal(const FString& ServerId, const FString& AccountId, bool bRefreshDatStamps);

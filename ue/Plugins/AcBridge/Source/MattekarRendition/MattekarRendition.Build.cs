@@ -12,7 +12,7 @@ public class MattekarRendition : ModuleRules
 		CppCompileWarningSettings.DeprecationWarningLevel = WarningLevel.Off;
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine" });
 		PrivateDependencyModuleNames.AddRange(new string[] {
-			"SSL", "Json", "MattekarContentBootstrap", "RHI", "RenderCore",
+			"SSL", "Chaos", "Json", "MattekarContentBootstrap", "RHI", "RenderCore",
 			// ac.RuntimeDistanceFields / ac.RuntimeLumenCards accessors for the ADR 0033 planner.
 			"MattekarMeshRepresentation",
 			// FFXFrameInterpolation (vendored AMD FSR, always enabled -- ADR 0042) exposes its

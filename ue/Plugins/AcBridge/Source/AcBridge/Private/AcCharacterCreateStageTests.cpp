@@ -14,6 +14,7 @@
 #include "Components/EditableTextBox.h"
 #include "Components/TextBlock.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "Components/UniformGridSlot.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Input/HittestGrid.h"
 #include "Misc/App.h"
@@ -123,6 +124,26 @@ bool FAcCharacterCreateStageTest::RunTest(const FString& Parameters)
 	const UAcUiStepper* Eyes = Find<UAcUiStepper>(*Screen, TEXT("CreationEyes"));
 	TestTrue(TEXT("a face steps"), Eyes && Eyes->IsVisible());
 	const int32 HairColor = Fresh->GetPresentedCreation().hair_color_index;
+	const auto LineOf = [Screen](const TCHAR* Swatch)
+	{
+		const UWidget* Found = Find<UWidget>(*Screen, Swatch);
+		const UUniformGridSlot* Place = Found ? Cast<UUniformGridSlot>(Found->Slot) : nullptr;
+		return Place ? Place->GetRow() : INDEX_NONE;
+	};
+	TestTrue(TEXT("thirty skins are too narrow for one line: two of fifteen"), LineOf(TEXT("CreationSkinShadeStop14")) == 0 &&
+		LineOf(TEXT("CreationSkinShadeStop15")) == 1 && LineOf(TEXT("CreationSkinShadeStop29")) == 1);
+	TestEqual(TEXT("thirteen hair shades stay on one"), LineOf(TEXT("CreationHairShadeStop12")), 0);
+	FAcPreWorldCreationChoiceRow Skin;
+	Skin.Field = EAcPreWorldCreationField::SkinShade;
+	FAcPreWorldCreationChoiceRow Crest;
+	Crest.Field = EAcPreWorldCreationField::HairStyle;
+	const TArray<FAcPreWorldCreationChoiceRow> Olthoi = FAcPreWorldScreenTestAccess::ShortenCreateRows({Skin, Crest}, 12u);
+	TestTrue(TEXT("the Olthoi Soldier has a crest and no skin to choose"), Olthoi.Num() == 1 &&
+		Olthoi[0].Field == EAcPreWorldCreationField::HairStyle && Olthoi[0].Label == TEXT("Crest"));
+	const TArray<FAcPreWorldCreationChoiceRow> Metal = FAcPreWorldScreenTestAccess::ShortenCreateRows({Skin, Crest}, 6u);
+	TestTrue(TEXT("a Gear Knight's say what they color"), Metal.Num() == 2 && Metal[0].Label == TEXT("Gears") &&
+		Metal[1].Label == TEXT("Head"));
+	TestEqual(TEXT("the other one has both"), FAcPreWorldScreenTestAccess::ShortenCreateRows({Skin, Crest}, 13u).Num(), 2);
 	if (UWidget* Chosen = Find<UWidget>(*Screen, *FString::Printf(TEXT("CreationHairColorSwatch%d"), HairColor));
 		Chosen && FApp::CanEverRender())
 	{

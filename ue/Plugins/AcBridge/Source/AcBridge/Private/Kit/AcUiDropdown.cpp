@@ -227,6 +227,9 @@ namespace
 			return Super::SupportsKeyboardFocus() || (PadStep && AcGamepad::IsEnabled());
 		}
 
+		/** Slate's own mark only where the edge below is not drawn (#9634). */
+		const FSlateBrush* GetFocusBrush() const override { return PadStep ? nullptr : Super::GetFocusBrush(); }
+
 		FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override
 		{
 			if (!PadStep || !AcGamepad::IsEnabled())

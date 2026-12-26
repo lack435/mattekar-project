@@ -809,6 +809,26 @@ bool FAcNativeRoomChatTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("The channel category is the retail General text type"), Line.ChatType, 0x1Bu);
 	TestEqual(TEXT("The sender stays linkable in the channel line"), Line.SpeakerId, 0x5000002Au);
 	TestEqual(TEXT("The channel payload preserves wide text"), Line.Text, FString(TEXT("[General] N says, \"\u03A9\"")));
+	// Retail resolves the room by its ID, whatever chat type the message names, and labels an Olthoi's as Allegiance.
+	Tracker.GeneralRoomId = 0;
+	Tracker.OlthoiRoomId = 41;
+	TestTrue(TEXT("An Olthoi room line has retail's category"), AcDecodeNativeRoomChat(Tracker, Message.GetData(), Message.Num(), Line) &&
+		Line.ChatType == 0x12u && Line.Text == TEXT("[Olthoi] N says, \"\u03A9\""));
+	Tracker.OlthoiRoomId = 43;
+	Tracker.EldrytchWebRoomId = 41;
+	TestTrue(TEXT("A society's own room carries its name"), AcDecodeNativeRoomChat(Tracker, Message.GetData(), Message.Num(), Line) &&
+		Line.ChatType == 0x20u && Line.Text == TEXT("[Eldrytch Web] N says, \"\u03A9\""));
+	Tracker.SocietyRoomId = 41;
+	TestTrue(TEXT("A member's own society keeps retail's generic label"),
+		AcDecodeNativeRoomChat(Tracker, Message.GetData(), Message.Num(), Line) && Line.Text.StartsWith(TEXT("[Society] ")));
+	Tracker.SocietyRoomId = 0;
+	Tracker.EldrytchWebRoomId = 0;
+	Tracker.GeneralRoomId = 41;
+	TArray<uint8> Forged = Message;
+	Forged[sizeof(Header) + 4] = '\n';
+	Forged[sizeof(Header) + 5] = 0;
+	TestFalse(TEXT("A room line with a line feed is dropped, as retail does"),
+		AcDecodeNativeRoomChat(Tracker, Forged.GetData(), Forged.Num(), Line));
 	Tracker.GeneralRoomId = 44;
 	TestFalse(TEXT("A late broadcast for a replaced room is ignored"),
 		AcDecodeNativeRoomChat(Tracker, Message.GetData(), Message.Num(), Line));

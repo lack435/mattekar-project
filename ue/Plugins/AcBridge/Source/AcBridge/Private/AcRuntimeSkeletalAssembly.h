@@ -46,6 +46,36 @@ struct FAcRuntimeSkeletalMaterialSlot
  * constructing the USkeletalMesh / UMaterialInstanceDynamic / UTexture2D / UAnimSequence from this
  * is a separate game-thread step, so the assembly itself is safe to run on a worker task.
  */
+/** A palette index buffer that copies share: every outfit keeps the maps of the meshes it draws from (#9608). Nothing
+ *  can write to the indices once they are here; assigning gives this one another buffer and leaves the copies alone. */
+class FAcPaletteIndices final
+{
+public:
+	FAcPaletteIndices() = default;
+	FAcPaletteIndices(TArray<uint16>&& Indices)
+		: Shared(MakeShared<const TArray<uint16>, ESPMode::ThreadSafe>(MoveTemp(Indices)))
+	{
+	}
+	FAcPaletteIndices(std::initializer_list<uint16> Indices)
+		: FAcPaletteIndices(TArray<uint16>(Indices))
+	{
+	}
+	/** Valid while this holds the buffer, so never of a temporary. */
+	TConstArrayView<uint16> View() const& { return Shared ? TConstArrayView<uint16>(*Shared) : TConstArrayView<uint16>(); }
+	TConstArrayView<uint16> View() const&& = delete;
+	operator TConstArrayView<uint16>() const& { return View(); }
+	operator TConstArrayView<uint16>() const&& = delete;
+	int32 Num() const { return View().Num(); }
+	bool IsEmpty() const { return View().IsEmpty(); }
+	uint16 operator[](int32 Index) const { return View()[Index]; }
+	const uint16* begin() const { return View().GetData(); }
+	const uint16* end() const { return View().GetData() + Num(); }
+	SIZE_T GetAllocatedSize() const { return Shared ? Shared->GetAllocatedSize() : 0; }
+
+private:
+	TSharedPtr<const TArray<uint16>, ESPMode::ThreadSafe> Shared;
+};
+
 /**
  * One slot's per-pixel palette index buffer (A2b-2b palette recolor). AC palette-indexed textures
  * store an 8/16-bit index per texel into a 0x04 palette; the baked ACTX flattens them to RGBA with
@@ -58,7 +88,7 @@ struct FAcRuntimePaletteIndexMap
 	int32 Width = 0;
 	int32 Height = 0;
 	uint32 BasePaletteId = 0;
-	TArray<uint16> Indices;
+	FAcPaletteIndices Indices;
 
 	/** Decode an ACPI v1 payload (see AcRuntimeSkeletalAssembly.cpp). BasePaletteId is carried in the
 	 *  payload. Shared by the skeletal and static bound-mesh caches (A2b-2b composition). */

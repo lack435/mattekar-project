@@ -72,6 +72,15 @@ namespace AcCore
 	bool DecodeTransportPacket(const uint8_t* Data, size_t Size, std::optional<uint32_t> Key,
 		FTransportPacket& OutPacket);
 
+	// The login refusal old GDL servers send instead of NetError. It is no retail option, so the packet codec
+	// rejects it; only a caller that has no session yet may accept it.
+	enum class EOldLoginRefusal : uint32_t
+	{
+		BadLogin = 0,
+		ServerFull = 5,
+	};
+	bool DecodeOldLoginRefusal(const uint8_t* Data, size_t Size, EOldLoginRefusal& OutReason);
+
 	class FTransportIsaac final
 	{
 	public:

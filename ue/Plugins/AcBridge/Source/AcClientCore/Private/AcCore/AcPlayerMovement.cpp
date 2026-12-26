@@ -860,7 +860,7 @@ namespace AcCore
 		}
 		else if (bJumpReleased)
 		{
-			ReleaseJump(Now);
+			return ReleaseJump(Now);
 		}
 		return EPlayerMovementInputResult::None;
 	}
@@ -882,7 +882,7 @@ namespace AcCore
 		const uint32_t Forward = SelectedMotion.Forward.Command;
 		if (Forward == 0x40000008u || (Forward >= 0x41000012u && Forward <= 0x41000014u))
 		{
-			return EPlayerMovementInputResult::None;
+			return EPlayerMovementInputResult::JumpBlockedByPosition;
 		}
 		JumpStarted = Now;
 		bStandingJump = IsGrounded() && Forward == MotionCommand::Ready &&
@@ -902,18 +902,37 @@ namespace AcCore
 		return static_cast<float>(std::clamp((Now - *JumpStarted) / FullCharge, 0.001, 1.0));
 	}
 
-	void FPlayerMovement::FState::ReleaseJump(double Now)
+	EPlayerMovementInputResult FPlayerMovement::FState::ReleaseJump(double Now)
 	{
 		ArrivalSettleUntil = 0.0;
 		const std::optional<float> Charge = GetJumpCharge(Now);
 		if (!Charge)
 		{
-			return;
+			return EPlayerMovementInputResult::None;
 		}
 		JumpStarted.reset();
 		bStandingJump = false;
 		const FMotionMovement Ground = Interpreter.InterpretRawMovement(LocalMotion, FMotionWeenie{true, RunRate});
+		const EPlayerMovementInputResult Refusal = FindJumpRefusal();
 		LaunchJump(Ground, *Charge, Now);
+		return Refusal;
+	}
+
+	EPlayerMovementInputResult FPlayerMovement::FState::FindJumpRefusal() const
+	{
+		if (!IsGrounded())
+		{
+			return EPlayerMovementInputResult::JumpBlockedInAir;
+		}
+		if (Constraints.IsFullyConstrained())
+		{
+			return EPlayerMovementInputResult::None; // Retail refuses this one without a word.
+		}
+		if (Sequence.GetPendingActionCount())
+		{
+			return EPlayerMovementInputResult::JumpBlockedByPosition;
+		}
+		return !bCanJump && Burden >= 2.0f ? EPlayerMovementInputResult::JumpBlockedByBurden : EPlayerMovementInputResult::None;
 	}
 
 	bool FPlayerMovement::FState::JumpToHeading(float Heading, float Extent, float ForwardRate, float SidestepRate,

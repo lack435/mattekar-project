@@ -4,6 +4,7 @@
 #include "AcMagicDomain.h"
 #include "AcMagicModel.h"
 #include "AcMagicWidgetParts.h"
+#include "AcShellGamepad.h"
 #include "AcTextStyle.h"
 #include "AcTooltipWidget.h"
 #include "AcUiHudZones.h"
@@ -262,9 +263,13 @@ FAcUiRichTooltipContent UAcEffectPinsWidget::GetPinTooltip(int32 Index) const
 	{
 		Content.AddNote(FText::FromString(Pin.Description), EAcUiTone::Normal);
 	}
-	Content.AddNote(Pin.IsActive() ? LOCTEXT("HintActive", "Click to see it in your effects. Right-click to unpin.")
-		: Pin.bLearned ? LOCTEXT("HintLearned", "Click to find it in your spellbook. Right-click to unpin.")
-		: LOCTEXT("HintUnpin", "Right-click to unpin."));
+	Content.AddNote(Pin.IsActive()
+		? AcShellGamepad::ForDevice(LOCTEXT("HintActive", "Click to see it in your effects. Right-click to unpin."),
+			LOCTEXT("HintActivePad", "Press A to see it in your effects, X to unpin."))
+		: Pin.bLearned
+		? AcShellGamepad::ForDevice(LOCTEXT("HintLearned", "Click to find it in your spellbook. Right-click to unpin."),
+			LOCTEXT("HintLearnedPad", "Press A to find it in your spellbook, X to unpin."))
+		: AcShellGamepad::ForDevice(LOCTEXT("HintUnpin", "Right-click to unpin."), LOCTEXT("HintUnpinPad", "Press X to unpin.")));
 	return Content;
 }
 

@@ -4,6 +4,7 @@
 
 #include "AcSocialWidget.h"
 
+#include "AcShellGamepad.h"
 #include "AcSocialDomain.h"
 #include "AcCore/AcSocialActions.h"
 #include "AcSocialModel.h"
@@ -223,8 +224,10 @@ void UAcSocialWidget::UpdateStates()
 		{
 			AllegianceState->SetState(EAcUiStateKind::Empty,
 				NSLOCTEXT("MattekarSocial", "NoAllegianceTitle", "Not in an allegiance"),
-				NSLOCTEXT("MattekarSocial", "NoAllegianceDetail",
-					"Select a player and choose Swear to swear allegiance to them."));
+				AcShellGamepad::ForDevice(NSLOCTEXT("MattekarSocial", "NoAllegianceDetail",
+					"Select a player and choose Swear to swear allegiance to them."),
+					NSLOCTEXT("MattekarSocial", "NoAllegianceDetailPad",
+					"Target a player in the world, then choose Swear here to swear allegiance to them.")));
 		}
 		Show(AllegianceState, !bPresent);
 		Show(VassalHeader, bPresent && Model->GetVassals().Num() > 0);

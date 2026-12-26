@@ -1,4 +1,6 @@
 #include "AcCore/AcDatRegionLighting.h"
+
+#include "AcCore/AcEnvironmentOverride.h"
 #include "AcCore/AcDatContainer.h"
 #include "AcCore/AcSkyKeyframeInterval.h"
 #include "AcDatReader.h"
@@ -57,7 +59,13 @@ namespace AcCore
 		{
 			return false;
 		}
-		Reader.Skip(16); // Sky and lighting refresh periods.
+		if (!Reader.GetByteReader().ReadF64(Result.SkyPeriodSeconds) ||
+			!Reader.GetByteReader().ReadF64(Result.LightPeriodSeconds) ||
+			!std::isfinite(Result.SkyPeriodSeconds) || !std::isfinite(Result.LightPeriodSeconds) ||
+			Result.SkyPeriodSeconds < 0.0 || Result.LightPeriodSeconds < 0.0)
+		{
+			return false;
+		}
 		Result.DayGroups.resize(Reader.Count(14));
 		for (FDayGroup& Group : Result.DayGroups)
 		{
@@ -190,7 +198,7 @@ namespace AcCore
 		return Result;
 	}
 
-	static uint32_t ScaleAmbient(uint32_t Color, float Level)
+	uint32_t ScaleAmbient(uint32_t Color, float Level)
 	{
 		uint32_t Result = 0xFF000000u;
 		for (uint32_t Shift : {0u, 8u, 16u})
@@ -244,13 +252,18 @@ namespace AcCore
 		};
 	}
 
-	FRegionFogSample FDatRegionLighting::SampleDeviceFog(const FRegionDayPhase& DayPhase, bool bEnclosed)
+	FRegionFogSample FDatRegionLighting::SampleDeviceFog(const FRegionDayPhase& DayPhase, bool bEnclosed,
+		const FEnvironmentOverride* Environment)
 	{
 		if (!bEnclosed)
 		{
 			if (const std::optional<FRegionFogSample> Sample = SampleFog(DayPhase))
 			{
 				RetainedDeviceFog = *Sample;
+				if (Environment)
+				{
+					Environment->ApplyFog(RetainedDeviceFog);
+				}
 			}
 		}
 		return RetainedDeviceFog;

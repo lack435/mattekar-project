@@ -28,6 +28,9 @@ class UStaticMeshComponent;
 
 namespace AcWorldStreamerPrivate
 {
+	/** The constant glow a surface building's rooms take now (ac.InteriorCellAmbient, exposure-compensated). */
+	float InteriorCellGlow();
+
 	/** The generated terrain root that wears the landblock's splat MID. A quality change rebases only it
 	 *  (and road paving): an imported fallback root and every rider on the actor keep their own (#8063). */
 	inline const FName TerrainSplatSurfaceTag(TEXT("AcTerrainSplatSurface"));

@@ -3,10 +3,12 @@
 #include "AcHudVisibility.h"
 #include "AcAudioDomain.h"
 #include "AcBridgeSubsystem.h"
+#include "AcCore/AcWorldDrop.h"
 #include "AcExternalInventoryDragOperation.h"
 #include "AcExternalContainerWidget.h"
 #include "AcInventoryItemWidget.h"
 #include "AcLegacyViewDomain.h"
+#include "AcShellGamepad.h"
 #include "AcStagedItemDragOperation.h"
 #include "AcWorldObjectDragOperation.h"
 #include "AcInventoryHelpers.h"
@@ -249,6 +251,7 @@ void UAcInventoryWidget::NativeConstruct()
 		BoundModel->OnVendorChanged.AddUniqueDynamic(this, &UAcInventoryWidget::HandleVendorChanged);
 	}
 	ApplyModel();
+	AcShellGamepad::FollowDevice(*this, [this]() { RebuildDoll(); });
 	if (WorldDropTarget == nullptr && GetWorld() != nullptr &&
 		GEngine != nullptr && GEngine->GameViewport != nullptr)
 	{
@@ -881,7 +884,7 @@ bool UAcInventoryWidget::DropInventoryOperationToWorld(
 	{
 		return ExternalDrag->HandleWorldRelease(ScreenPosition);
 	}
-	const UAcInventoryDragOperation* Drag = Cast<UAcInventoryDragOperation>(Operation);
+	UAcInventoryDragOperation* Drag = Cast<UAcInventoryDragOperation>(Operation);
 	if (Drag == nullptr)
 	{
 		return false;
@@ -899,15 +902,6 @@ bool UAcInventoryWidget::DropInventoryOperationToWorld(
 		return true;
 	}
 
-	uint32 GiveTargetIid = 0u;
-	if (UWorld* World = GetWorld())
-	{
-		if (UAcBridgeSubsystem* Bridge = World->GetSubsystem<UAcBridgeSubsystem>())
-		{
-			GiveTargetIid = Bridge->PickInventoryGiveTargetUnderCursor(
-				Bridge->GetLastPublishedPlayerId(), ScreenPosition);
-		}
-	}
 	SelectItem(Drag->PrimaryIid);
 	FAcUiInventoryItem Item;
 	if (BoundModel == nullptr || !BoundModel->FindItem(Drag->PrimaryIid, Item))
@@ -915,20 +909,32 @@ bool UAcInventoryWidget::DropInventoryOperationToWorld(
 		SetFooter(LOCTEXT("DragNotOwned", "You no longer have that item."), EAcUiTone::Warning);
 		return true;
 	}
+	uint32 TargetIid = 0u;
+	AcCore::FWorldDropDecision Decision;
+	const bool bPlanned = PlanWorldDrop(*Drag, ScreenPosition, TargetIid, Decision);
 
 	// Retail treats releasing a dragged item as the confirmation. Give or drop what the
 	// drag carries (the whole stack, or the retail toolbar's split, #5403) immediately; the
 	// explicit menu actions retain their quantity/protection prompts for players who
 	// deliberately choose those commands.
 	ClearPrompt();
-	const EAcInventoryTransferAction Action = GiveTargetIid != 0u
+	if (bPlanned && Decision.Route != AcCore::EWorldDropRoute::Ground && Decision.Route != AcCore::EWorldDropRoute::Give)
+	{
+		ApplyWorldDrop(*Drag, TargetIid, Decision);
+		return true;
+	}
+	if (bPlanned && Decision.Route == AcCore::EWorldDropRoute::Ground)
+	{
+		TargetIid = 0u;
+	}
+	const EAcInventoryTransferAction Action = TargetIid != 0u
 		? EAcInventoryTransferAction::Give : EAcInventoryTransferAction::Drop;
 	FAcUiInventoryTransferRequest Request = BoundModel->MakeTransferRequest(
-		Action, Item.Iid, static_cast<int64>(GiveTargetIid), DragQuantity(Item));
+		Action, Item.Iid, static_cast<int64>(TargetIid), DragQuantity(Item));
 	Request.bForceProtected = true;
 	Request.bConfirmed = true;
-	const FAcUiInventoryTransferDecision Decision = BoundModel->EvaluateTransfer(Request);
-	if (!Decision.bAllowed || !BoundModel->SubmitTransfer(Request))
+	const FAcUiInventoryTransferDecision Transfer = BoundModel->EvaluateTransfer(Request);
+	if (!Transfer.bAllowed || !BoundModel->SubmitTransfer(Request))
 	{
 		SetFooter(FText::Format(Action == EAcInventoryTransferAction::Give
 			? LOCTEXT("DragGiveFailed", "Can't give {0} right now.") : LOCTEXT("DragDropFailed", "Can't drop {0} right now."),

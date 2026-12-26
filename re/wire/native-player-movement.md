@@ -158,3 +158,13 @@ At 200% burden, a stationary stock player pressing Space received
 Space and releasing it left the message count unchanged. A jump at 150%
 produced no burden notice. The native input path reports the burden refusal
 on that press using the same text and destination as error `0x0049`.
+
+A press is refused with `0x0048` ("You can't jump from this position")
+from Fallen, crouching, sitting or sleeping (VA 0x528DD0). It is accepted
+in the air. The release (VA 0x56BE50) tests, in this order: no walkable
+contact, `0x0024` ("You can't jump while in the air"); the distance
+constraint, silent; a pending motion that forbids a jump, `0x0048`;
+burden, `0x0049`. Native shows the same texts, with two differences left
+open in #9712: a pending action of any kind refuses the jump, and a press
+while crouching, sitting or sleeping stands the character up and jumps, so
+it shows no refusal.

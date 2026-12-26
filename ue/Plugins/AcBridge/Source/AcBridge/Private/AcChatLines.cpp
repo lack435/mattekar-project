@@ -4,6 +4,7 @@
 #include "AcChatLineText.h"
 #include "AcChatDomain.h"
 #include "AcChatNameHit.h"
+#include "AcShellGamepad.h"
 #include "AcTextStyle.h"
 #include "AcUiPresentation.h"
 #include "AcUiTheme.h"
@@ -49,7 +50,9 @@ static FText AcChatEmptyLogText(TConstArrayView<FString> Filters)
 			return LOCTEXT("NoMessages", "No messages yet.");
 		}
 	}
-	return LOCTEXT("NoFilters", "This tab shows nothing. Right-click it to choose what it shows.");
+	return AcShellGamepad::ForDevice(
+		LOCTEXT("NoFilters", "This tab shows nothing. Right-click it to choose what it shows."),
+		LOCTEXT("NoFiltersPad", "This tab shows nothing. Press X on it to choose what it shows."));
 }
 
 UAcChatLineText* UAcChatWidget::EnsureLogLine(int32 Index)

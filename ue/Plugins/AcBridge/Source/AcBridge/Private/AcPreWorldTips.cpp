@@ -66,6 +66,37 @@ FText AcPreWorldTips::Describe(ETip Tip, const FContext& Context)
 	}
 }
 
+TArray<FText> AcPreWorldTips::DescribeFirstSteps(const FContext& Context)
+{
+	const auto Key = [&Context](const TCHAR* Action)
+	{
+		// The first key alone: with both, four directions make a long line.
+		const FString Keys = Context.Bindings ? DescribeKeys(*Context.Bindings, FName(Action)) : FString();
+		return Keys.Left(Keys.Find(TEXT(" or ")) == INDEX_NONE ? Keys.Len() : Keys.Find(TEXT(" or ")));
+	};
+	TArray<FText> Steps;
+	const FString Moves[] = {Key(TEXT("move.forward")), Key(TEXT("move.turn_left")), Key(TEXT("move.backward")),
+		Key(TEXT("move.turn_right"))};
+	const FString Look = Key(TEXT("camera.look"));
+	if (!MakeArrayView(Moves).Contains(FString()) && !Look.IsEmpty())
+	{
+		Steps.Add(FText::Format(NSLOCTEXT("MattekarPreWorld", "FirstStepMove", "Move with {0}. Hold {1} to look around."),
+			FText::FromString(FString::Join(Moves, TEXT(", "))), FText::FromString(Look)));
+	}
+	// Classic keys have retail's use of what is selected in its place.
+	if (const FString Use = Key(TEXT("world.use")).IsEmpty() ? Key(TEXT("selected.use")) : Key(TEXT("world.use"));
+		!Use.IsEmpty())
+	{
+		Steps.Add(FText::Format(NSLOCTEXT("MattekarPreWorld", "FirstStepTalk",
+			"Click a person, then press {0} to talk."), FText::FromString(Use)));
+	}
+	Steps.Add(NSLOCTEXT("MattekarPreWorld", "FirstStepTown",
+		"Each starting town has shops and people to meet."));
+	Steps.Add(NSLOCTEXT("MattekarPreWorld", "FirstStepHeal",
+		"Health returns with time. Food, potions and healing kits are faster."));
+	return Steps;
+}
+
 TArray<AcPreWorldTips::ETip> AcPreWorldTips::Applicable(const FContext& Context)
 {
 	TArray<ETip> Tips;

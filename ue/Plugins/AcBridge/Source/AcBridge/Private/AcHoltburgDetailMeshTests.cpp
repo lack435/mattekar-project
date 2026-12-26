@@ -1,7 +1,10 @@
 #include "AcHoltburgDetailMesh.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "MattekarRenditionCatalog.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/App.h"
+#include "RenderingThread.h"
 #include "Async/Async.h"
 #include "AcWallReliefDepth.h"
 #include "Chaos/TriangleMeshImplicitObject.h"
@@ -132,6 +135,14 @@ bool FAcHoltburgDetailMeshTest::RunTest(const FString& Parameters)
             TestEqual(TEXT("with the same material"), Ours.GetMaterialIndex(Face), Theirs.GetMaterialIndex(Face));
         }
         TestEqual(TEXT("and for queries only"), Ours.GetDoCollide(), Theirs.GetDoCollide());
+        // Counted by its triangles, not by writing the body into memory (#9328).
+        UObject* const Owner = Expected->GetOuter();
+        const uint64 WithBody = FMattekarRenditionCachePolicy::EstimateStrongReferenceBytes(Owner);
+        const uint64 Body = FMattekarRenditionCachePolicy::EstimateTriangleMeshBytes(Theirs);
+        TestTrue(TEXT("a mesh's size counts its triangles"), Body > 0 && WithBody > Body);
+        Expected->TriMeshGeometries.Reset();
+        TestEqual(TEXT("which are the difference without them"),
+            WithBody - FMattekarRenditionCachePolicy::EstimateStrongReferenceBytes(Owner), Body);
     }
 
     // A 100 cm square over one UV unit measures 100 cm per UV, carried from the worker to the slot.
@@ -212,6 +223,52 @@ bool FAcHoltburgDetailMeshTest::RunTest(const FString& Parameters)
             }
         }
     }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcDetailMeshUploadTest,
+    "Mattekar.Rendering.DetailMeshWorkerUpload",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcDetailMeshUploadTest::RunTest(const FString& Parameters)
+{
+    const auto BuildOnWorker = []()
+    {
+        return Async(EAsyncExecution::ThreadPool, []()
+        {
+            FProcMeshSection Section;
+            Section.ProcIndexBuffer = {0, 1, 2};
+            for (const FVector& Position : {FVector(0, 0, 0), FVector(100, 0, 0), FVector(0, 100, 0)})
+            {
+                Section.ProcVertexBuffer.AddDefaulted_GetRef().Position = Position;
+            }
+            FMeshDescription Description;
+            AcHoltburgDetailMesh::BuildDescription(MakeArrayView(&Section, 1), Description);
+            AcHoltburgDetailMesh::FRenderData Data = AcHoltburgDetailMesh::BuildRenderData(Description, 1);
+            AcHoltburgDetailMesh::UploadBuffers(Data);
+            return Data;
+        }).Consume();
+    };
+    AcHoltburgDetailMesh::FRenderData Data = BuildOnWorker();
+    if (!TestTrue(TEXT("built on the worker"), Data.IsValid())) { return false; }
+    const FStaticMeshLODResources& Lod = Data.Mesh->LODResources[0];
+    // A run without a renderer has no buffers to create.
+    TestEqual(TEXT("the worker created the vertex buffer"), Lod.VertexBuffers.PositionVertexBuffer.IsInitialized(), FApp::CanEverRender());
+    const FRHIBuffer* const Positions = Lod.VertexBuffers.PositionVertexBuffer.VertexBufferRHI;
+    const FRHIBuffer* const Indices = Lod.IndexBuffer.IndexBufferRHI;
+    UMaterialInterface* const Material = UMaterial::GetDefaultMaterial(MD_Surface);
+    UStaticMesh* const Mesh = AcHoltburgDetailMesh::Create(GetTransientPackage(), MoveTemp(Data), MakeArrayView(&Material, 1));
+    if (!TestNotNull(TEXT("the mesh takes the data over"), Mesh)) { return false; }
+    FlushRenderingCommands();
+    TestTrue(TEXT("and draws from the same buffers"), Mesh->GetRenderData()->LODResources[0].VertexBuffers.PositionVertexBuffer.VertexBufferRHI == Positions &&
+        Mesh->GetRenderData()->LODResources[0].IndexBuffer.IndexBufferRHI == Indices);
+    Mesh->MarkAsGarbage();
+
+    // Data no mesh took over: freeing a created buffer without releasing it first is a fatal error.
+    AcHoltburgDetailMesh::FRenderData Unused = BuildOnWorker();
+    Unused = AcHoltburgDetailMesh::FRenderData();
+    FlushRenderingCommands();
+    TestFalse(TEXT("unused data frees its buffers"), Unused.IsValid());
     return true;
 }
 #endif

@@ -863,18 +863,23 @@ bool UAcChatDomain::ConsumeInputAction(FName ActionId)
 
 bool UAcChatDomain::IsChatEntryFocused() const
 {
+	return FindFocusedEntryWindow() != nullptr;
+}
+
+UAcChatWidget* UAcChatDomain::FindFocusedEntryWindow() const
+{
 	if (MainChatWidget && MainChatWidget->IsChatEntryFocused())
 	{
-		return true;
+		return MainChatWidget;
 	}
 	for (const TPair<FString, TObjectPtr<UAcChatWidget>>& Window : DetachedWindows)
 	{
 		if (Window.Value && Window.Value->IsChatEntryFocused())
 		{
-			return true;
+			return Window.Value;
 		}
 	}
-	return false;
+	return nullptr;
 }
 
 void UAcChatDomain::DismissRetailTalkFocusOutside(const FVector2D& ScreenPosition)
@@ -1126,6 +1131,26 @@ bool UAcChatDomain::BeginTellRecipient(const FString& Recipient, bool bFromRetai
 		SelectTab(Target);
 	}
 	return MainChatWidget->BeginTellRecipient(Recipient, bFromRetailLog);
+}
+
+bool UAcChatDomain::OpenEntryForGamepad()
+{
+	EnsureChat();
+	if (!MainChatWidget)
+	{
+		return false;
+	}
+	if (!MainChatWidget->CanOpenEntryForStartKey() && !MainChatWidget->RetailWindow)
+	{
+		// The tab on view shows no chat, and has no entry.
+		const FString Target = FindTellTab();
+		if (Target.IsEmpty())
+		{
+			return false;
+		}
+		SelectTab(Target);
+	}
+	return MainChatWidget->OpenEntryForStartKey();
 }
 
 bool UAcChatDomain::BeginTellSpeaker(const FString& Name, uint32 Iid)

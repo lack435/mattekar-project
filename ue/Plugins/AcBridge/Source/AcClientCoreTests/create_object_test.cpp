@@ -4,6 +4,8 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include <algorithm>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -538,6 +540,27 @@ static void TestRestrictionFormats()
 	assert(Message.Weenie.MaterialType == 55);
 }
 
+static void TestRotationThatIsNotFinite()
+{
+	std::vector<uint8_t> Bytes = MakeFull();
+	std::vector<uint8_t> Rotation;
+	for (const float Value : {0.5f, -0.5f, 0.5f, -0.5f})
+	{
+		PutF32(Rotation, Value);
+	}
+	const auto Found = std::search(Bytes.begin(), Bytes.end(), Rotation.begin(), Rotation.end());
+	assert(Found != Bytes.end());
+	std::vector<uint8_t> NotANumber;
+	PutF32(NotANumber, std::numeric_limits<float>::quiet_NaN());
+	std::copy(NotANumber.begin(), NotANumber.end(), Found);
+	FCreateObject Message;
+	assert(DecodeCreateObject(Bytes.data(), Bytes.size(), Message));
+	const AcCore::FPhysicsDesc& Physics = Message.Physics;
+	assert(Physics.Position.Origin.X == 12.25f && Physics.Position.Rotation.W == 1.0f &&
+		Physics.Position.Rotation.X == 0.0f && Physics.Position.Rotation.Y == 0.0f && Physics.Position.Rotation.Z == 0.0f);
+	assert(Physics.BadRotation && Physics.BadRotation->X == -0.5f);
+}
+
 int main()
 {
 	TestMinimal();
@@ -546,6 +569,7 @@ int main()
 	TestMovementAndFrameVariants();
 	TestAppearanceReplacement();
 	TestRestrictionFormats();
+	TestRotationThatIsNotFinite();
 	printf("create_object_test: OK\n");
 	return 0;
 }

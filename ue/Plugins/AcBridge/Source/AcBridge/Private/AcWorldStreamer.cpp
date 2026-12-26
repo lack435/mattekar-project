@@ -1095,6 +1095,7 @@ void UAcWorldStreamer::TickEnvCellSystem(FAcWorldStreamerTickState& Tick)
 			++Made;
 			Tick.SpawnBudget->RecordAdvance(PROF_ENVCELL);
 		}
+		MatchJoinedRoomGlow();
 	}
 	Tick.SpawnBudget->EndLayer(PROF_ENVCELL, FPlatformTime::Seconds());
 	Tick.ProfEnd(PROF_ENVCELL, EnvCellSnap, State().EnvCellActors.Num());
@@ -1154,6 +1155,7 @@ void UAcWorldStreamer::TickEnvCellSystem(FAcWorldStreamerTickState& Tick)
 			}
 			State().BuildingCellsByBlock.Remove(Word);
 			State().RoomsSeenFromOutside.Remove(Word);
+			if (DungeonDressing) { DungeonDressing->ForgetPreparedBlock(Word); }
 			It.RemoveCurrent();
 		}
 	}

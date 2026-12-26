@@ -39,6 +39,11 @@ public:
 			return AcUiSoftLight::Paint(OutDrawElements, LayerId, Geometry, FLinearColor(0.0f, 0.0f, 0.0f, Opacity),
 				56.0f, 16.0f);
 		}
+		if (Edge == EAcCharacterScreenEdge::Pool)
+		{
+			return AcUiSoftLight::PaintPool(OutDrawElements, LayerId, Geometry, FLinearColor(0.0f, 0.0f, 0.0f, Opacity),
+				120.0f, 70.0f);
+		}
 		if (Edge == EAcCharacterScreenEdge::Stage)
 		{
 			return PaintStage(OutDrawElements, LayerId, Geometry, Opacity);

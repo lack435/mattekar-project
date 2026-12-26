@@ -2,6 +2,7 @@
 
 #include "Containers/Array.h"
 #include "CoreTypes.h"
+#include "Templates/UniquePtr.h"
 
 class FString;
 class UTexture2D;
@@ -35,6 +36,27 @@ struct FAcRuntimeTextureData
 	TArray<FAcRuntimeTextureMipData> Mips;
 };
 
+/** A texture's mips copied into the engine's own form, so that creating the texture copies nothing. Built on a worker
+ *  (FAcRuntimeTexture::PrepareUpload), used up on the game thread (FAcRuntimeTexture::Create). */
+class FAcRuntimeTextureUpload final
+{
+public:
+	FAcRuntimeTextureUpload();
+	~FAcRuntimeTextureUpload();
+	FAcRuntimeTextureUpload(FAcRuntimeTextureUpload&& Other);
+	FAcRuntimeTextureUpload& operator=(FAcRuntimeTextureUpload&& Other);
+	/** The first mip's size in memory as it was decoded. */
+	uint64 GetFirstMipBytes() const { return FirstMipBytes; }
+
+private:
+	friend class FAcRuntimeTexture;
+	TUniquePtr<FTexturePlatformData> PlatformData;
+	uint64 FirstMipBytes = 0;
+	bool bSrgb = false;
+	bool bClampAddress = false;
+	bool bUserInterface = false;
+};
+
 class FAcRuntimeTexture
 {
 public:
@@ -47,6 +69,16 @@ public:
 	/** UI sampling: clamp addressing, nearest filter, TEXTUREGROUP_UI -- for UMG/Slate brushes. */
 	static UTexture2D* CreateTransientUI(
 		const FAcRuntimeTextureData& Data, FString& OutError);
+	/** The copying half of CreateTransient (CreateTransientUI when bUserInterface); any thread. False, leaving Out empty,
+	 *  when Data is malformed. */
+	static bool PrepareUpload(const FAcRuntimeTextureData& Data, bool bUserInterface, FAcRuntimeTextureUpload& Out,
+		FString& OutError);
+	/** PrepareUpload for every texture of Textures, freeing each one's own bytes once copied. A texture that fails leaves an
+	 *  empty upload at its index and its reason in OutError. */
+	static void PrepareUploads(TArray<FAcRuntimeTextureData>& Textures, bool bUserInterface,
+		TArray<FAcRuntimeTextureUpload>& OutUploads, FString& OutError);
+	/** The texture of a prepared upload, on the game thread; null when the upload is empty. */
+	static UTexture2D* Create(FAcRuntimeTextureUpload&& Upload, FString& OutError);
 	/** An sRGB BGRA8 texture of one mip holding Pixels, row by row; its upload frees them. */
 	static UTexture2D* CreatePixels(int32 Width, int32 Height, TConstArrayView<FColor> Pixels,
 		const FAcTextureBorderClamp& BorderClamp);

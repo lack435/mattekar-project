@@ -219,10 +219,14 @@ bool FAcWeatherThunderRulesTest::RunTest(const FString&)
 		ShapeThunder(7, 11, 320.0f, 1.0f, true, false).Volume < CloseCg.Volume);
 
 	// Remastered owns weather sound, so retail's storm-sky rain and thunder are not voiced there.
-	TestTrue(TEXT("Remastered drops retail sky rain"), IsReplacedRetailWeather(0x0A00038Bu, false));
-	TestTrue(TEXT("and retail sky thunder"), IsReplacedRetailWeather(0x0A0004D2u, false));
-	TestFalse(TEXT("Original View still replays it"), IsReplacedRetailWeather(0x0A00038Bu, true));
-	TestFalse(TEXT("Other world sounds are untouched"), IsReplacedRetailWeather(0x0A000316u, false));
+	TestTrue(TEXT("Remastered drops retail sky rain"), IsReplacedRetailWeather(0x0A00038Bu, AC_SOUND_NONE, false));
+	TestTrue(TEXT("and retail sky thunder"), IsReplacedRetailWeather(0x0A0004D2u, AC_SOUND_NONE, false));
+	TestFalse(TEXT("Original View still replays it"), IsReplacedRetailWeather(0x0A00038Bu, AC_SOUND_NONE, true));
+	TestFalse(TEXT("The server's own thunder plays in both views"),
+		IsReplacedRetailWeather(0x0A0004D2u, AC_SOUND_TYPED | AC_SOUND_FROM_CENTER, false));
+	TestTrue(TEXT("Terrain ambience does not count as the server's"),
+		IsReplacedRetailWeather(0x0A0004D2u, AC_SOUND_TYPED | AC_SOUND_FROM_CENTER | AC_SOUND_AMBIENT, false));
+	TestFalse(TEXT("Other world sounds are untouched"), IsReplacedRetailWeather(0x0A000316u, AC_SOUND_NONE, false));
 	TestTrue(TEXT("No rain is silent"), RainVolume(0.0f) == 0.0f);
 	return true;
 }

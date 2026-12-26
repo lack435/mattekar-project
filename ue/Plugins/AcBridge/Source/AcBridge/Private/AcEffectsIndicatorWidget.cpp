@@ -4,6 +4,7 @@
 #include "AcMagicDomain.h"
 #include "AcMagicModel.h"
 #include "AcMagicWidgetParts.h"
+#include "AcShellGamepad.h"
 #include "AcTextStyle.h"
 #include "AcTooltipWidget.h"
 #include "AcUiHudZones.h"
@@ -82,6 +83,7 @@ void UAcEffectsIndicatorWidget::HandleCharacterChanged()
 void UAcEffectsIndicatorWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
+	AcShellGamepad::FollowDevice(*this, [this]() { Paint(); });
 	if (!PresentationRefreshHandle.IsValid())
 	{
 		// A contrast toggle or theme reload repaints the dots and the dimmed counts.
@@ -374,7 +376,8 @@ FText UAcEffectsIndicatorWidget::GetIndicatorTooltip(int32 Filter) const
 			? LOCTEXT("Beneficial", "{0} beneficial {0}|plural(one=effect,other=effects)")
 			: LOCTEXT("Harmful", "{0} harmful {0}|plural(one=effect,other=effects)"), Count);
 	}
-	const FText Hint = LOCTEXT("Hint", "Click to see your effects.");
+	const FText Hint = AcShellGamepad::ForDevice(LOCTEXT("Hint", "Click to see your effects."),
+		LOCTEXT("HintPad", "Press A to see your effects."));
 	const TArray<FAcMagicEffectValue>* Effects = Model ? &Model->GetEffectValues() : nullptr;
 	if (Effects && Effects->IsValidIndex(Soonest))
 	{

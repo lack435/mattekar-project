@@ -354,4 +354,53 @@ bool FAcFellowshipRecruitRefusalTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// #9647: the native session publishes its last status line with every social update, so the domain shows a line
+// once and clears it, as it does for the bridge's results.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeSocialStatusExpiryTest, "Mattekar.UI.Social.NativeStatusExpires",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeSocialStatusExpiryTest::RunTest(const FString& Parameters)
+{
+	UAcSocialDomain* Domain = FAcUiModelTestAccess::MakeSocialDomain();
+	const UAcSocialModel& Model = *Domain->GetModel();
+	FAcNativeSocialSnapshot Snapshot;
+	Snapshot.Status = TEXT("Request sent.");
+	Snapshot.StatusGeneration = 1;
+	const auto TickAt = [&](double Now) { FAcUiModelTestAccess::TickNativeSocialStatus(*Domain, Snapshot, Now); };
+	const auto Shows = [&Model](EAcSocialOperationStatus Status, const TCHAR* Text)
+	{
+		return Model.GetOperationStatus() == Status && Model.GetStatusMessage() == Text;
+	};
+	TickAt(100.0);
+	TestTrue(TEXT("the request's line shows"), Shows(EAcSocialOperationStatus::Succeeded, TEXT("Request sent.")));
+	TickAt(103.0);
+	TestTrue(TEXT("still, three seconds on"), Shows(EAcSocialOperationStatus::Succeeded, TEXT("Request sent.")));
+	TickAt(104.5);
+	TestTrue(TEXT("gone after four, whatever updates came meanwhile"), Shows(EAcSocialOperationStatus::Idle, TEXT("")));
+	TickAt(200.0);
+	TestTrue(TEXT("a later update does not bring it back"), Shows(EAcSocialOperationStatus::Idle, TEXT("")));
+
+	++Snapshot.StatusGeneration;
+	TickAt(300.0);
+	TestTrue(TEXT("the same words show again for a new request"),
+		Shows(EAcSocialOperationStatus::Succeeded, TEXT("Request sent.")));
+
+	++Snapshot.StatusGeneration;
+	Snapshot.bSquelchPending = true;
+	Snapshot.Status = TEXT("Waiting for the squelch list.");
+	TickAt(301.0);
+	TickAt(305.5);
+	TestTrue(TEXT("a wait lasts until the session ends it"),
+		Shows(EAcSocialOperationStatus::Pending, TEXT("Waiting for the squelch list.")));
+	++Snapshot.StatusGeneration;
+	Snapshot.bSquelchPending = false;
+	Snapshot.bRefused = true;
+	Snapshot.Status = TEXT("The server did not confirm the squelch change.");
+	TickAt(306.0);
+	TestTrue(TEXT("a refusal shows"), Model.GetOperationStatus() == EAcSocialOperationStatus::Rejected);
+	TickAt(310.5);
+	TestTrue(TEXT("and clears too"), Shows(EAcSocialOperationStatus::Idle, TEXT("")));
+	return true;
+}
+
 #endif

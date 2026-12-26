@@ -65,12 +65,14 @@ namespace
 	using AcRuntimeContentCachePrivate::ReadUnsupportedStaticMesh;
 	using AcRuntimeContentCachePrivate::PrepareBoundMesh;
 	using AcRuntimeContentCachePrivate::PrepareStandaloneTexture;
+	using AcRuntimeContentCachePrivate::MeshObjectChargeBytes;
 	using AcRuntimeContentCachePrivate::TextureObjectChargeBytes;
 
-	uint64 MeasureResidentCharge(FAcRuntimeContentResidentMesh& Entry)
+	// MeshBytes was measured on the worker: asking the mesh itself makes the engine write its whole collision body into
+	// memory to count it (outside the editor), 17 ms on the game thread for one structure (#9328).
+	uint64 MeasureResidentCharge(FAcRuntimeContentResidentMesh& Entry, uint64 MeshBytes)
 	{
-		uint64 Charge = Entry.Mesh == nullptr ? 0 : static_cast<uint64>(
-			Entry.Mesh->GetResourceSizeBytes(EResourceSizeMode::EstimatedTotal));
+		uint64 Charge = MeshBytes;
 		for (UMaterialInstanceDynamic* Material : Entry.Materials)
 		{
 			if (Material != nullptr)
@@ -118,6 +120,9 @@ struct UAcRuntimeContentCacheDomain::FAsyncState
 		bool bBuildingSource = false;
 		bool bUseFullPrecisionUVs = false;
 		FAcMeshRepSolidShell SolidShell;
+#if WITH_DEV_AUTOMATION_TESTS
+		TFunction<void(const TAtomic<bool>&)> HoldUploads;
+#endif
 	};
 	TArray<FReadyRequest> Ready;
 	uint64 ReservedBytes = 0;
@@ -924,6 +929,9 @@ void UAcRuntimeContentCacheDomain::StartQueuedWork()
 			Ready.bTextureForUI = Request.bTextureForUI;
 			Ready.bUseFullPrecisionUVs = bUseFullPrecisionMeshUVs;
 			Ready.SolidShell = MeshRepSolidShell;
+#if WITH_DEV_AUTOMATION_TESTS
+			Ready.HoldUploads = HoldUploadsForTesting;
+#endif
 			if (const FAcMeshRepSolidShell* SourceShell = BuildingSources.Find(static_cast<uint32>(Request.Key >> 32)))
 			{
 				Ready.SolidShell = *SourceShell;
@@ -1014,8 +1022,17 @@ void UAcRuntimeContentCacheDomain::RunPreparationLane(
 		// distance-field path. Runs exactly once per dispatched item; this is where
 		// FinishedWorkerCount catches up to DispatchedCount, so CancelAndWait's accounting
 		// balances regardless of which path ran.
-		auto EnqueuePrepared = [&State, ItemReservation](TUniquePtr<FPreparedBoundMesh> Done)
+		auto EnqueuePrepared = [&State, &Request, &Cancellation, ItemReservation](TUniquePtr<FPreparedBoundMesh> Done)
 		{
+			// Copied and freed here: with every worker allocating, one mesh's textures held the game thread up for 17 ms (#9328).
+			if (Done->Error.IsEmpty() && !Done->bCancelled)
+			{
+				FAcRuntimeTexture::PrepareUploads(
+					Done->Textures, Done->bTextureOnly && Done->bTextureForUI, Done->TextureUploads, Done->Error);
+			}
+#if WITH_DEV_AUTOMATION_TESTS
+			if (Request.HoldUploads && !Done->TextureUploads.IsEmpty()) { Request.HoldUploads(*Cancellation); }
+#endif
 			// Keep only the item's own bytes reserved until the game thread has handled it. Built render data
 			// can outgrow the item's budget; it then holds the next item back for what it really takes.
 			const uint64 HeldBytes = Done->BuiltBytes > 0 ? Done->BuiltBytes : FMath::Min(Done->ChargeBytes, ItemReservation);
@@ -1065,8 +1082,9 @@ void UAcRuntimeContentCacheDomain::RunPreparationLane(
 				Prepared->Error = TEXT("runtime static mesh data does not build");
 			}
 			const uint64 DecodedBytes = Prepared->Mesh.Vertices.GetAllocatedSize() + Prepared->Mesh.Indices.GetAllocatedSize();
-			Prepared->BuiltBytes = AddCharge(Prepared->ChargeBytes - FMath::Min(Prepared->ChargeBytes, DecodedBytes),
-				Prepared->RenderData.GetBytes());
+			const uint64 RenderBytes = Prepared->RenderData.GetBytes();
+			Prepared->BuiltBytes = AddCharge(Prepared->ChargeBytes - FMath::Min(Prepared->ChargeBytes, DecodedBytes), RenderBytes);
+			Prepared->MeshBytes = AddCharge(MeshObjectChargeBytes, RenderBytes);
 			Prepared->Mesh.Vertices.Empty();
 			Prepared->Mesh.Indices.Empty();
 		};
@@ -1219,21 +1237,19 @@ void UAcRuntimeContentCacheDomain::DrainCompletions()
 		TArray<TStrongObjectPtr<UMaterialInstanceDynamic>> MaterialOwners;
 		TArray<TStrongObjectPtr<UTexture2D>> TextureOwners;
 		Entry.Materials.Reserve(Prepared->Materials.Num());
-		Entry.Textures.Reserve(Prepared->Textures.Num());
+		Entry.Textures.Reserve(Prepared->TextureUploads.Num());
 		MaterialInterfaces.Reserve(Prepared->Materials.Num());
 		MaterialOwners.Reserve(Prepared->Materials.Num());
-		TextureOwners.Reserve(Prepared->Textures.Num());
+		TextureOwners.Reserve(Prepared->TextureUploads.Num());
 		bool bCreated = true;
 		// Texture dependencies are shared within one resident entry. Cross-entry sharing is
 		// deliberately deferred until packaged stress can define independent dependency charges
 		// and eviction ownership without weakening the resident budget invariant.
-		for (const FAcRuntimeTextureData& PreparedTexture : Prepared->Textures)
+		for (FAcRuntimeTextureUpload& PreparedTexture : Prepared->TextureUploads)
 		{
 			// A standalone texture is UI-facing (clamp, TEXTUREGROUP_UI); a bound-mesh texture keeps
 			// the in-world sampling defaults. The decoded pixels are identical either way.
-			UTexture2D* Texture = Prepared->bTextureOnly && Prepared->bTextureForUI
-				? FAcRuntimeTexture::CreateTransientUI(PreparedTexture, LastError)
-				: FAcRuntimeTexture::CreateTransient(PreparedTexture, LastError);
+			UTexture2D* Texture = FAcRuntimeTexture::Create(MoveTemp(PreparedTexture), LastError);
 			if (Texture == nullptr)
 			{
 				bCreated = false;
@@ -1287,15 +1303,17 @@ void UAcRuntimeContentCacheDomain::DrainCompletions()
 		// is milliseconds) attaches here, before any scene proxy exists, so the first proxy already
 		// registers the distance field and cards with the Lumen scene. Everything else arrives
 		// later through DrainMeshRepresentations onto the live mesh. DistanceFieldData and
-		// CardRepresentationData are raw owning pointers on the LOD, null on a fast-built mesh;
-		// MeasureResidentCharge below sees whatever is attached at this point.
+		// CardRepresentationData are raw owning pointers on the LOD, null on a fast-built mesh.
+		// Its bytes join MeshBytes, which MeasureResidentCharge below charges.
 		if (bCreated && !Prepared->bTextureOnly && HeldMeshRep.IsValid() &&
 			HeldMeshRep->HasAnyRepresentation())
 		{
 			const bool bDistanceField = HeldMeshRep->DistanceField.IsValid();
 			const bool bCards = HeldMeshRep->Cards.IsValid();
+			const uint64 RepresentationBytes = HeldMeshRep->ResourceBytes();
 			if (AttachMeshRepresentation(Entry.Mesh, *HeldMeshRep))
 			{
+				Prepared->MeshBytes = AddCharge(Prepared->MeshBytes, RepresentationBytes);
 				++MeshRepAttaches;
 				UE_LOG(LogAcRuntimeContent, Verbose,
 					TEXT("runtime meshrep 0x%016llX: attached at commit df=%d cards=%d %.3fs disk(df=%d cards=%d)"),
@@ -1319,11 +1337,10 @@ void UAcRuntimeContentCacheDomain::DrainCompletions()
 		// the discarded chain would inflate residency and evict prematurely at scale. The prepared-time
 		// accounting still used the full-chain estimate, so peak-memory admission stays conservative.
 		uint64 ResidentFloorBytes = Prepared->ChargeBytes;
-		if (Prepared->bTextureOnly && Prepared->Textures.Num() == 1 &&
-			Prepared->Textures[0].Mips.Num() >= 1)
+		if (Prepared->bTextureOnly && Prepared->TextureUploads.Num() == 1)
 		{
 			ResidentFloorBytes = TextureObjectChargeBytes +
-				static_cast<uint64>(Prepared->Textures[0].Mips[0].Bytes.GetAllocatedSize());
+				Prepared->TextureUploads[0].GetFirstMipBytes();
 		}
 		// Retain every section binding: particle materials also need solid/unpaletted surfaces.
 		if (!Prepared->bTextureOnly)
@@ -1342,7 +1359,7 @@ void UAcRuntimeContentCacheDomain::DrainCompletions()
 				Entry.Compose->Slots.Add(Slot);
 			}
 		}
-		Entry.ChargeBytes = FMath::Max(ResidentFloorBytes, MeasureResidentCharge(Entry));
+		Entry.ChargeBytes = FMath::Max(ResidentFloorBytes, MeasureResidentCharge(Entry, Prepared->MeshBytes));
 		if (!CanMakeRoom(Entry.ChargeBytes))
 		{
 			LastError = Entry.ChargeBytes > BudgetBytes

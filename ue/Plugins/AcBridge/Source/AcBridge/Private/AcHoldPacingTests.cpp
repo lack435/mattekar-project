@@ -87,6 +87,17 @@ bool FAcHoldAssetPacerTest::RunTest(const FString&)
 		Pacer.Tick(true, 1.0);
 	}
 	TestEqual(TEXT("so does tearing down in a hold"), Slice->GetFloat(), Original);
+	{
+		// A scene's pacer begins before the gate's stops, or the other way round.
+		FAcHoldAssetPacer Gate(true);
+		FAcHoldAssetPacer Scene(true);
+		Gate.Tick(true, 1.0, true);
+		Scene.Tick(true, 1.0);
+		Gate.Tick(false, 1.0);
+		TestTrue(TEXT("the slice stays taken while either pacer loads"), Slice->GetFloat() < Original);
+		Scene.Tick(false, 1.0);
+		TestEqual(TEXT("the last to stop returns the engine's own"), Slice->GetFloat(), Original);
+	}
 	return true;
 }
 

@@ -24,11 +24,17 @@ namespace AcHoltburgDetailMesh
 
     struct FCollision;
 
+    // Frees render data no mesh took over, on the render thread when UploadBuffers has created its buffers.
+    struct FFreeRenderData
+    {
+        void operator()(FStaticMeshRenderData* RenderData) const;
+    };
+
     // Worker output for Create: the render data and each slot's texture-streaming density, measured
     // with the geometry because neither the game thread nor a cooked build can afford to later (#3671).
     struct FRenderData
     {
-        TUniquePtr<FStaticMeshRenderData> Mesh;
+        TUniquePtr<FStaticMeshRenderData, FFreeRenderData> Mesh;
         TArray<FMeshUVChannelInfo> UVChannels;
         // The triangle body CookCollision made, for a mesh whose triangles answer queries; else the mesh cooks its
         // own on the game thread when a component first asks for it.
@@ -64,6 +70,9 @@ namespace AcHoltburgDetailMesh
     // Any thread: cook the level's triangles as the body the engine would cook from it (LODForCollision) on the game
     // thread, which took 22-72 ms for one tunnel piece (#9613). The caller sets the created mesh's LODForCollision.
     void CookCollision(FRenderData& Data, int32 Level);
+    // Any thread but the render thread, as the last step before Create: create and fill the graphics buffers here, so
+    // that the render thread has none of it left when the mesh appears. One dungeon room took it up to 30 ms.
+    void UploadBuffers(FRenderData& Data);
     // Game thread: a transient static mesh over prepared render data; one material per section slot.
     // bRayTracing false builds no ray-tracing geometry (dressing whose drawn native shell traces for it).
     // SlotNames names the slots (detail_<index> for each it does not).

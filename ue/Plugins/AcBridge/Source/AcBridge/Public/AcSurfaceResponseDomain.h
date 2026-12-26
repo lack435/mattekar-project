@@ -396,7 +396,11 @@ private:
 	int32 StaticInactiveHead = 0;
 	int32 StaticUpdateCursor = 0;
 	uint64 StaticBindingsRevision = 0;
+	/** Each landblock's snow climate, a kilobyte. It depends on the terrain, the season and the climate override, not on
+	 *  what has streamed in, so new placements keep it: a rebuild reads nine landblocks' terrain. */
 	TMap<uint32, TArray<uint8>> StaticSnowGateCache;
+	/** The terrain those tiles were read from (UAcWorldStreamer::GetTerrainSourceRevision). */
+	uint64 StaticSnowGateTerrainRevision = 0;
 	TMap<uint64, FAcEnvironmentSpatialRegistrationHandleV1>
 		StaticSpatialRegistrationHandles;
 	TMap<uint64, FAcEnvironmentSpatialRegistrationV1> StaticSpatialDesiredRegistrations;

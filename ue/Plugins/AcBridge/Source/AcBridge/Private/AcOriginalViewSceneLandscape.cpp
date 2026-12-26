@@ -21,6 +21,8 @@
 #include "Util/AcFrameMath.h"
 #include "Util/AcManifest.h"
 
+#include <algorithm>
+
 #if !UE_BUILD_SHIPPING
 #include "Containers/UnrealString.h"
 #include "HAL/IConsoleManager.h"
@@ -430,6 +432,11 @@ void AcOriginalView::FScene::AppendSky(const FAcFrameContextV2& Context, const F
 	for (uint32 Index = 0; !bAfterLandscape && Index < FMath::Min(Sky.body_count, static_cast<uint32>(AC_BRIDGE_MAX_CELESTIAL_BODIES)); ++Index)
 	{
 		const AcCelestialBody& Body = Sky.bodies[Index];
+		if (OutFrame.bFogsSky && std::any_of(NativeSkyRows.begin(), NativeSkyRows.end(),
+			[&Body](const AcCore::FRegionSkyRow& Row) { return Row.GfxId == Body.gfx_id && AcCore::IsSkyRowHiddenByFog(Row); }))
+		{
+			continue;
+		}
 		const bool bDome = Body.gfx_id == SkyBackground.dome_gfx_id;
 		const bool bCloud = Body.gfx_id == SkyBackground.cloud_gfx_id;
 		const bool bStars = Body.gfx_id == StarLayerGfxId;
@@ -564,7 +571,7 @@ void AcOriginalView::FScene::AppendSky(const FAcFrameContextV2& Context, const F
 		for (uint32 Slot = 0; Slot < NativeSkyRows.size(); ++Slot)
 		{
 			const AcCore::FRegionSkyRow& Row = NativeSkyRows[Slot];
-			if (((Row.Properties & 1u) != 0) != bAfterLandscape)
+			if (((Row.Properties & 1u) != 0) != bAfterLandscape || (OutFrame.bFogsSky && AcCore::IsSkyRowHiddenByFog(Row)))
 			{
 				continue;
 			}

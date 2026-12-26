@@ -44,6 +44,11 @@ struct FAcPreWorldScreenTestAccess
 	static void Tick(UAcPreWorldScreen& Screen) { Screen.NativeTick(Screen.GetCachedGeometry(), 1.0f / 60.0f); }
 	/** What a model change runs. */
 	static void Refresh(UAcPreWorldScreen& Screen) { Screen.Refresh(); }
+	/** The rows the creator's panels show of these. */
+	static TArray<FAcPreWorldCreationChoiceRow> ShortenCreateRows(const TArray<FAcPreWorldCreationChoiceRow>& Rows, uint32 Heritage)
+	{
+		return UAcPreWorldScreen::ShortenCreateRows(Rows, Heritage);
+	}
 	/** A mouse button going down anywhere on the screen, as the screen sees it first. */
 	static void PressScene(UAcPreWorldScreen& Screen)
 	{

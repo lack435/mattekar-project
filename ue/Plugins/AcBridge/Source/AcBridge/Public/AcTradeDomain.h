@@ -65,6 +65,11 @@ public:
 	 * a trade is already open or trading is unavailable.
 	 */
 	bool RequestOpen(int64 PlayerIid);
+	/**
+	 * An item dropped on PlayerIid with "Drag item on player opens secure trade" on: added to the trade open with them,
+	 * or to the one this asks for once it opens.
+	 */
+	void OfferDroppedItem(int64 PlayerIid, int64 Iid, bool bPackDrag);
 	/** Whether Iid can go on your list now; OutReason says why not (a drag's verdict, the footer's line). */
 	bool CanAdd(int64 Iid, FText& OutReason) const;
 	/** Add these of your items (a drop, an Inventory double-click), in order; a refusal is said once, in the footer. */
@@ -126,6 +131,15 @@ private:
 		bool bSplitConfirmed = false;
 	};
 
+	/** The item a drop on a player offers once the trade it asked for opens. */
+	struct FDroppedOffer
+	{
+		int64 PlayerIid = 0;
+		int64 Iid = 0;
+		bool bPackDrag = false;
+		float Elapsed = 0.0f;
+	};
+
 	/** Take this tick's session, move the requests on and show the outcome. */
 	void Advance(const FAcTradeSessionState* InSession, float Dt);
 	void ApplySession(const FAcTradeSessionState& InSession);
@@ -165,6 +179,7 @@ private:
 	/** The request the bridge has not answered yet. */
 	TOptional<FTradeRequest> InFlight;
 	TOptional<FPartialOffer> PartialOffer;
+	TOptional<FDroppedOffer> DroppedOffer;
 	FText Status;
 	EAcUiTone StatusTone = EAcUiTone::Normal;
 	/** The player's own Clear was asked since both sides last accepted: an emptied trade then is not a completed one. */

@@ -122,12 +122,14 @@ bool FAcRuntimePaletteIndexMap::Decode(
 		Out.Width = static_cast<int32>(Width);
 		Out.Height = static_cast<int32>(Height);
 		Out.BasePaletteId = BasePaletteId;
-		Out.Indices.SetNumUninitialized(static_cast<int32>(IndexCount));
+		TArray<uint16> Indices;
+		Indices.SetNumUninitialized(static_cast<int32>(IndexCount));
 		for (uint32 i = 0; i < IndexCount; ++i)
 		{
-			Out.Indices[static_cast<int32>(i)] = U16(
+			Indices[static_cast<int32>(i)] = U16(
 				PaletteIndexHeaderBytes + static_cast<int32>(i) * 2);
 		}
+		Out.Indices = MoveTemp(Indices);
 		return true;
 	}
 }

@@ -350,7 +350,9 @@ bool FAcSettingsSearchPlayerWordsTest::RunTest(const FString&)
 		{TEXT("mouse speed"), TEXT("LookHorizontal")}, {TEXT("invert"), TEXT("InvertVerticalLook")},
 		{TEXT("mute"), TEXT("EffectsVolume")}, {TEXT("helmet"), TEXT("gameplay_show_helmUnavailable")},
 		{TEXT("cloak"), TEXT("gameplay_show_cloakUnavailable")}, {TEXT("snow"), TEXT("Season")},
-		{TEXT("season"), TEXT("Season")}, {TEXT("pvp"), TEXT("gameplay_hear_pk_death_messagesUnavailable")}};
+		{TEXT("season"), TEXT("Season")}, {TEXT("pvp"), TEXT("gameplay_hear_pk_death_messagesUnavailable")},
+		{TEXT("allegiance logons"), TEXT("gameplay_display_allegiance_logon_notificationsUnavailable")},
+		{TEXT("vassal"), TEXT("gameplay_display_allegiance_logon_notificationsUnavailable")}};
 	for (const TPair<const TCHAR*, const TCHAR*>& Words : Asked)
 	{
 		const TArray<FString> Rows = Shell.Search(Words.Key);

@@ -94,13 +94,51 @@ struct TAcNativeSessionWorkerTestAccess<FAcNativeRetailLineTestAccessTag>
 		Send(Worker, Bytes);
 	}
 
-	static void ServerText(FAcNativeSessionWorker& Worker, const char* Value)
+	static void ServerText(FAcNativeSessionWorker& Worker, const char* Value, uint32 ChatType = 0)
 	{
 		TArray<uint8> Bytes;
 		Word(Bytes, 0xF7E0);
 		Text(Bytes, Value);
-		Word(Bytes, 0);
+		Word(Bytes, ChatType);
 		Send(Worker, Bytes);
+	}
+
+	/** The server's squelch list: nobody squelched, and the types in the mask words filtered. */
+	static void Filter(FAcNativeSessionWorker& Worker, uint32 Low, uint32 High = 0)
+	{
+		Send(Worker, {0xF7B0, Player, 1, 0x01F4, 0, 0, 4, Low, High, High, High, 0, 0});
+	}
+
+	/** A game event with a name or sentence, then Words. */
+	static void NamedEvent(FAcNativeSessionWorker& Worker, uint32 Type, const char* Value,
+		std::initializer_list<uint32> Words = {})
+	{
+		TArray<uint8> Bytes;
+		for (const uint32 Header : {0xF7B0u, Player, 1u, Type})
+		{
+			Word(Bytes, Header);
+		}
+		Text(Bytes, Value);
+		for (const uint32 Argument : Words)
+		{
+			Word(Bytes, Argument);
+		}
+		Send(Worker, Bytes);
+	}
+
+	/** Combat feedback published since the last call: true as shown in chat, false as hidden there. */
+	static TArray<bool> TakeCombatShown(FAcNativeSessionWorker& Worker)
+	{
+		TArray<bool> Shown;
+		for (const FAcNativeUiEvent& Event : Worker.UiEvents)
+		{
+			if (const FAcNativeCombatFeedback* Feedback = std::get_if<FAcNativeCombatFeedback>(&Event.Payload))
+			{
+				Shown.Add(!Feedback->bChatHidden);
+			}
+		}
+		Worker.UiEvents.Reset();
+		return Shown;
 	}
 
 	static void Death(FAcNativeSessionWorker& Worker, uint32 VictimId, uint32 KillerId)
@@ -270,6 +308,102 @@ bool FAcNativeRetailChatLinesTest::RunTest(const FString& Parameters)
 	Access::ServerText(*Worker, "Hello");
 	Access::EnterWorld(*Worker);
 	TestEqual(TEXT("a death announced during the entry stays hidden"), Access::TakeText(*Worker), FString(TEXT("Hello")));
+	return true;
+}
+
+// #9655: the global filter hides the lines retail asks it about (re/wire/communication-events.md, "Global filter").
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeGlobalChatFilterTest,
+	"Mattekar.NativeCore.Gameplay.GlobalChatFilter", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeGlobalChatFilterTest::RunTest(const FString& Parameters)
+{
+	using Access = FAcNativeRetailLineTestAccess;
+	constexpr uint32 System = 5;
+	constexpr uint32 Combat = 6;
+	constexpr uint32 Magic = 7;
+	constexpr uint32 Recall = 23;
+	constexpr uint32 Salvaging = 25;
+	TUniquePtr<FAcNativeSessionWorker> Worker = Access::MakeWorker();
+	const auto Hits = [&Worker]
+	{
+		// A hit by the player, one on the player, and an evasion each way.
+		Access::NamedEvent(*Worker, 0x01B1, "Drudge", {1, 0, 0, 10, 0, 0, 0});
+		Access::NamedEvent(*Worker, 0x01B2, "Drudge", {1, 0, 0, 10, 0, 0, 0, 0});
+		Access::NamedEvent(*Worker, 0x01B3, "Drudge");
+		Access::NamedEvent(*Worker, 0x01B4, "Drudge");
+		return Access::TakeCombatShown(*Worker);
+	};
+	const auto Salvage = [&Worker]
+	{
+		Access::Send(*Worker, {0xF7B0, Access::Player, 1, 0x02B4, 40, 0, 0, 0});
+		return Access::TakeText(*Worker);
+	};
+	const TArray<bool> AllShown{true, true, true, true};
+
+	// The server's text, with a filter on Recall.
+	Access::Filter(*Worker, 1u << Recall);
+	Access::ServerText(*Worker, "Recalled", Recall);
+	TestEqual(TEXT("server text of a filtered type is hidden"), Access::TakeText(*Worker), FString());
+	Access::ServerText(*Worker, "Cast", Magic);
+	TestEqual(TEXT("another type shows"), Access::TakeText(*Worker), FString(TEXT("Cast")));
+	TestTrue(TEXT("and so do hits and evasions"), Hits() == AllShown);
+	TestEqual(TEXT("and a salvage result"), Salvage(), FString(TEXT("Salvaging Failed!")));
+
+	// Everything filtered: the types retail never filters still show.
+	Access::Filter(*Worker, MAX_uint32, MAX_uint32);
+	for (const uint32 Type : {0u, 4u, System, 13u, 20u, 0x1Au, 31u, 0x21u})
+	{
+		Access::ServerText(*Worker, "Always", Type);
+		TestEqual(*FString::Printf(TEXT("type %u always shows"), Type), Access::TakeText(*Worker), FString(TEXT("Always")));
+	}
+	for (const uint32 Type : {1u, 2u, 3u, Combat, Magic, 12u, 16u, 17u, 18u, 19u, 21u, 22u, Recall, 24u, Salvaging})
+	{
+		Access::ServerText(*Worker, "Never", Type);
+		TestEqual(*FString::Printf(TEXT("type %u is hidden"), Type), Access::TakeText(*Worker), FString());
+	}
+
+	// The lines the client writes itself. Types 21 and 22 are the colors hits print in, not what filters them.
+	Access::Filter(*Worker, (1u << 21) | (1u << 22));
+	TestTrue(TEXT("a filter on the hits' colors leaves them"), Hits() == AllShown);
+	Access::Filter(*Worker, 1u << Combat);
+	TestTrue(TEXT("the Combat filter hides hits and evasions in chat only"), Hits() == TArray<bool>({false, false, false, false}));
+	Access::NamedEvent(*Worker, 0x01AD, "You flatten Drudge!");
+	Access::NamedEvent(*Worker, 0x01AC, "Drudge flattens you!");
+	TestTrue(TEXT("both sides of a death always show"), Access::TakeCombatShown(*Worker) == TArray<bool>({true, true}));
+	Access::Death(*Worker, Access::Speaker, Access::Stranger);
+	TestEqual(TEXT("and a death nearby"), Access::TakeText(*Worker), FString(TEXT("Drudge eats Bob!")));
+	Access::Filter(*Worker, 1u << Salvaging);
+	TestEqual(TEXT("the Salvaging filter hides the result"), Salvage(), FString());
+
+	const auto MagicHit = [&Worker]
+	{
+		Access::ServerText(*Worker, "You blast Drudge for 12 points with Flame Bolt I.", Magic);
+		return Access::TakeCombatShown(*Worker);
+	};
+	constexpr uint32 Vitae = 666;
+	Access::AddSpell(*Worker, Vitae, "Vitae");
+	const auto Expire = [&Worker]
+	{
+		Access::Send(*Worker, {0xF7B0, Access::Player, 10, 0x0013, 0, 1, 0, Access::Player, 0, 0, 0, 0, 0});
+		Access::Send(*Worker, {0xF7B0, Access::Player, 11, 0x02C2,
+			Vitae, 0, 1, 0, 0, 0, 0x403E0000, Access::Player, 0, 0, 0, 0, 0x00804000, 0, 0});
+		Access::TakeLines(*Worker);
+		Access::Send(*Worker, {0xF7B0, Access::Player, 12, 0x02C3, Vitae});
+		return Access::TakeText(*Worker);
+	};
+	TestTrue(TEXT("a spell's hit shows"), MagicHit() == TArray<bool>({true}));
+	TestEqual(TEXT("and its expiry"), Expire(), FString(TEXT("Vitae penalty has expired.")));
+	Access::Filter(*Worker, 1u << Magic);
+	TestTrue(TEXT("the Magic filter hides a spell's hit in chat only"), MagicHit() == TArray<bool>({false}));
+	TestEqual(TEXT("and the expiry"), Expire(), FString());
+
+	// Server text held while entering, once the filter is known.
+	Worker = Access::MakeWorker(EAcNativeSessionPhase::Entering);
+	Access::Filter(*Worker, 1u << Recall);
+	Access::ServerText(*Worker, "Recalled", Recall);
+	Access::ServerText(*Worker, "Hello", System);
+	Access::EnterWorld(*Worker);
+	TestEqual(TEXT("the filter holds during the entry"), Access::TakeText(*Worker), FString(TEXT("Hello")));
 	return true;
 }
 

@@ -165,7 +165,7 @@ private:
 	/** The pooled row for Row's field (built on first use): its label and choice stepper. */
 	UAcUiStepper* FindOrAddStepper(const FAcPreWorldCreationChoiceRow& Row);
 	/** The pooled picker row for a field (built on first use); its swatches are pooled and grow as needed. */
-	UHorizontalBox* FindOrAddPicker(EAcPreWorldCreationField Field);
+	class UPanelWidget* FindOrAddPicker(EAcPreWorldCreationField Field);
 	/** Paint each shown picker. */
 	void PaintPickers(const TMap<int32, FAcPreWorldAppearancePicker>& Pickers);
 	void HandleStep(UAcUiStepper& Stepper, int32 Direction);
@@ -198,7 +198,7 @@ private:
 	/** A number row's value as last shown, by row key: what a change is measured from. */
 	TMap<int32, int32> ShownNumbers;
 	/** The pickers by field, each holding its pooled swatch buttons. */
-	UPROPERTY(Transient) TMap<int32, TObjectPtr<UHorizontalBox>> PickerRows;
+	UPROPERTY(Transient) TMap<int32, TObjectPtr<class UPanelWidget>> PickerRows;
 	/** The keys of the rows and pickers the panel shows now, in order. */
 	TArray<int32> LaidOutKeys;
 	/** The pickers shown now, by field: what a stop click's shade is taken from. */

@@ -197,6 +197,7 @@ bool AcDecodeNativeGameplayText(const uint8* Data, size_t Size, FAcNativeGamepla
 	}
 	else if (const AcCore::FTextboxString* Text = std::get_if<AcCore::FTextboxString>(&Event.Payload))
 	{
+		Out.bServerText = true;
 		Out.ChatType = Text->ChatType;
 		Out.Text = Text->ChatType == AcNativeMagicChatType
 			? AcDecodeNativeCombatNarrowText(Text->Text) : DecodeNativeText(Text->Text);

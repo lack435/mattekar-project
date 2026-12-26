@@ -61,6 +61,11 @@ bool FAcGamepadWheel::Press(const FKey& Key, bool bRepeat)
 	{
 		Close();
 	}
+	else if (Key == EKeys::Gamepad_FaceButton_Top)
+	{
+		bChat = true;
+		Close();
+	}
 	else if (Key == EKeys::Gamepad_FaceButton_Bottom && Marked != INDEX_NONE)
 	{
 		Chosen = Marked;
@@ -180,6 +185,13 @@ int32 FAcGamepadWheel::TakeChosen()
 	const int32 Taking = Chosen;
 	Chosen = INDEX_NONE;
 	return Taking;
+}
+
+bool FAcGamepadWheel::TakeChat()
+{
+	const bool bTaking = bChat;
+	bChat = false;
+	return bTaking;
 }
 
 TOptional<FKeyEvent> FAcGamepadWheel::TakeTap()

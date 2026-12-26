@@ -607,6 +607,34 @@ namespace AcCore
 			{TargetId, Target, IsOwned(TargetId), IsInTrade(State, TargetId, Salvage)}) == ECraftTargetRefusal::None;
 	}
 
+	bool IsAimTarget(const FShadowState& State, uint32_t SourceId, uint32_t TargetId, const FSalvagePanel* Salvage)
+	{
+		constexpr uint32_t HealerDescription = 0x10000;
+		constexpr uint32_t LockpickDescription = 0x20000;
+		constexpr uint32_t CorpseDescription = 0x2000;
+		constexpr uint32_t KeyItemType = 0x4000;
+		if (SourceId == TargetId || !IsUseTargetCompatible(State, SourceId, TargetId, Salvage).value_or(false))
+		{
+			return false;
+		}
+		if (TargetId == State.GetPlayerId())
+		{
+			return true;
+		}
+		const FPublicWeenieDesc& Source = *FindDescription(State, SourceId);
+		const FPublicWeenieDesc& Target = *FindDescription(State, TargetId);
+		if (Source.DescriptionFlags & HealerDescription)
+		{
+			return (Target.DescriptionFlags & PlayerFlag) != 0;
+		}
+		if ((Source.ItemType & KeyItemType) || (Source.DescriptionFlags & LockpickDescription))
+		{
+			return (Target.DescriptionFlags & DoorDescription) ||
+				((Target.ItemType & Container) && !(Target.DescriptionFlags & CorpseDescription));
+		}
+		return true;
+	}
+
 	static bool CanUseToMoveItem(const FPublicWeenieDesc& Item)
 	{
 		return !(Item.ItemType & Creature) && !(Item.DescriptionFlags & (PlayerFlag | CannotPickUp)) &&

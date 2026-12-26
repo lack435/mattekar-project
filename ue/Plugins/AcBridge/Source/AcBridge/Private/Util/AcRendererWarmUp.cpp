@@ -9,6 +9,7 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
+#include "Kismet/KismetRenderingLibrary.h"
 #include "Misc/App.h"
 #include "PreviewScene.h"
 #include "PrimitiveSceneProxy.h"
@@ -154,6 +155,13 @@ static void DrawAll()
 		{
 			Camera.CaptureSource = ESceneCaptureSource::SCS_SceneDepth;
 		});
+		// The first snow: clearing its new depth targets, which draws with a pipeline for their format
+		// (UAcSurfaceResponseDomain::EnsureSnowResources).
+		UTextureRenderTarget2D* SnowDepth = NewObject<UTextureRenderTarget2D>();
+		Held.Emplace(SnowDepth);
+		SnowDepth->InitCustomFormat(WarmUpTargetEdge, WarmUpTargetEdge, PF_G16R16F, /*bInForceLinearGamma*/ false);
+		SnowDepth->UpdateResourceImmediate(true);
+		UKismetRenderingLibrary::ClearRenderTarget2D(Scene.GetWorld(), SnowDepth, FLinearColor::Black);
 	}
 	const double Asked = FPlatformTime::Seconds();
 	ENQUEUE_RENDER_COMMAND(AcRendererWarmedUp)([Started, Asked, Width = GSystemResolution.ResX, Format = GetScreenFormat()](FRHICommandListImmediate& RHICmdList)

@@ -239,7 +239,7 @@ bool UAcLobbyDomain::RequestNativeEnter(uint32 CharacterId)
 }
 
 bool UAcLobbyDomain::StartNative(const FString& Host, uint16 Port, const FString& Account, FString& Password,
-	bool bOpenDecalEndpoint, const FString& DatFolderId)
+	bool bOpenDecalEndpoint, const FString& DatFolderId, EAcLobbyEmulator Emulator)
 {
 	FGenericCrashContext::SetGameData(TEXT("Mattekar.NativeSessionEnd"), FString());
 	const FString DatDirectory = AcResolveNativeDatDirectory(DatFolderId);
@@ -256,7 +256,8 @@ bool UAcLobbyDomain::StartNative(const FString& Host, uint16 Port, const FString
 	ApplyNativeRynthCoreChoice();
 	// The link opens wherever RynthHost is installed, so a Load RynthCore ticked at character select can connect it.
 	Native->Session = FAcNativeSession::Start(Host, Port, Account, Password, DatDirectory, bOpenDecalEndpoint,
-		AcResolveDatOverlaySourceKey(DatDirectory, DatFolderId), IsLoadRynthCoreOffered());
+		AcResolveDatOverlaySourceKey(DatDirectory, DatFolderId), IsLoadRynthCoreOffered(),
+		Emulator == EAcLobbyEmulator::Gdle);
 	if (!Native->Session)
 	{
 		SetStatus(NSLOCTEXT("MattekarLobby", "NativeStartup", "Mattekar couldn't start the native session."), EAcUiTone::Negative);
@@ -441,7 +442,7 @@ void UAcLobbyDomain::TickNative()
 		}
 		Native->LauncherCharacter = MoveTemp(Request.Character);
 		if (!StartNative(Request.Host, static_cast<uint16>(Request.Port), Request.Account, Request.Password,
-			IsDecalInstalled(), ResolveLoginDatFolder(Request.Host, static_cast<uint16>(Request.Port))))
+			IsDecalInstalled(), ResolveLoginDatFolder(Request.Host, static_cast<uint16>(Request.Port)), Request.Emulator))
 		{
 			Native->LauncherCharacter.Reset();
 		}
@@ -541,7 +542,7 @@ bool UAcLobbyDomain::SyncNativeSession()
 		SetStatus(!Native->LocalContentError.IsEmpty() ? FText::FromString(Native->LocalContentError)
 			: !Native->Update.ErrorText.IsEmpty()
 				? AcLobbyNativeStatus::DescribeServerEnd(Native->Update.ErrorText, Native->CustomDatFolderName)
-			: bFailed ? AcLobbyNativeStatus::DescribeError(Native->Update.Error)
+			: bFailed ? DescribeNativeFailure()
 			: (Native->Update.bLogoffConfirmed ? NSLOCTEXT("MattekarLobby", "NativeLoggedOut", "Logged out.")
 				: FText::GetEmpty()), bFailed || !Native->LocalContentError.IsEmpty() ? EAcUiTone::Negative : EAcUiTone::Muted);
 		Native->Session.Reset();
@@ -724,9 +725,11 @@ bool UAcLobbyDomain::PlayDeveloperProfile(const FString& RequestedProfile, bool 
 		Broadcast();
 		return false;
 	}
+	const FAcLobbyServer* SavedServer = State.FindServerAt(Host, Port);
 	// Load Decal as a player's Play has it.
 	if (!StartNative(Host, static_cast<uint16>(Port), Account, Password, IsDecalInstalled(),
-		ResolveLoginDatFolder(Host, static_cast<uint16>(Port))))
+		ResolveLoginDatFolder(Host, static_cast<uint16>(Port)),
+		SavedServer ? SavedServer->Emulator : EAcLobbyEmulator::Ace))
 	{
 		return false;
 	}

@@ -64,6 +64,7 @@ class UWrapBox;
 namespace AcCore
 {
 	struct FUiLayoutDat;
+	struct FWorldDropDecision;
 }
 
 /**
@@ -349,6 +350,15 @@ protected:
 	virtual void NativeOnDragLeave(const FDragDropEvent& InDragDropEvent, UDragDropOperation* InOperation) override;
 
 private:
+	/**
+	 * Where the native session sends Drag released at ScreenPosition, and the object under the pointer. False without
+	 * a native session; OutTargetIid is then the character there, if any.
+	 */
+	bool PlanWorldDrop(const UAcInventoryDragOperation& Drag, const FVector2D& ScreenPosition, uint32& OutTargetIid,
+		AcCore::FWorldDropDecision& OutDecision) const;
+	/** Every route but a give and a drop on the ground. */
+	void ApplyWorldDrop(UAcInventoryDragOperation& Drag, uint32 TargetIid, const AcCore::FWorldDropDecision& Decision);
+
 	friend struct FAcInventoryWidgetTestAccess;
 	friend class UAcInventoryDomain;
 	friend class UAcInventoryItemWidget;

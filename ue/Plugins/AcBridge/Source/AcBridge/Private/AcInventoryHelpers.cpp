@@ -7,6 +7,7 @@
 #include "AcBridgeLog.h"
 #include "AcBridgeReaderTypes.h"
 #include "AcBridgeSubsystem.h"
+#include "AcShellGamepad.h"
 #include "AcCursorLeasedDragOperation.h"
 #include "AcHudVisibility.h"
 #include "AcInventoryDomain.h"
@@ -319,8 +320,10 @@ namespace AcInventoryHelpers
 
 	FText LootSlotActionHint()
 	{
-		return NSLOCTEXT("MattekarInventory", "SimpleTooltipTakeOrMenu",
-			"Double-click to take it, drag it to a pack, or right-click for more.");
+		return AcShellGamepad::ForDevice(NSLOCTEXT("MattekarInventory", "SimpleTooltipTakeOrMenu",
+			"Double-click to take it, drag it to a pack, or right-click for more."),
+			NSLOCTEXT("MattekarInventory", "SimpleTooltipTakeOrMenuPad",
+			"Press A to take it, hold A to move it, or press X for more."));
 	}
 
 	FString ItemTooltip(const FAcUiInventoryItem& Item, bool bReadOnly)
@@ -347,7 +350,8 @@ namespace AcInventoryHelpers
 		}
 		if (!bReadOnly)
 		{
-			Lines.Add(NSLOCTEXT("MattekarInventory", "SimpleTooltipActions", "Right-click for more.").ToString());
+			Lines.Add(AcShellGamepad::ForDevice(NSLOCTEXT("MattekarInventory", "SimpleTooltipActions", "Right-click for more."),
+				NSLOCTEXT("MattekarInventory", "SimpleTooltipActionsPad", "Press X for more.")).ToString());
 		}
 		return FString::Join(Lines, TEXT("\n"));
 	}

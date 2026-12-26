@@ -388,6 +388,13 @@ bool FAcGamepadFocus::GoToPane(const FScene& Scene, const FWindow& Window, int32
 	return true;
 }
 
+/** The window that one is filled from, while it is open. */
+static const FAcGamepadFocus::FWindow* FindSource(const FAcGamepadFocus::FScene& Scene, const FAcGamepadFocus::FWindow& Window)
+{
+	const FName Source = Window.Offer.OpensOn;
+	return Source.IsNone() ? nullptr : Scene.Windows.FindByPredicate([Source](const FAcGamepadFocus::FWindow& Each) { return Each.Name == Source; });
+}
+
 void FAcGamepadFocus::OpenOn(const FScene& Scene, const FWindow& Window)
 {
 	Arrive();
@@ -438,6 +445,12 @@ bool FAcGamepadFocus::ReplaceMark(const FScene& Scene, const FWindow& Window)
 	constexpr float RefillSeconds = 0.3f;
 	if (Index == INDEX_NONE && LostSeconds >= RefillSeconds)
 	{
+		if (const FWindow* From = Carried || Pane == INDEX_NONE ? nullptr : FindSource(Scene, Window))
+		{
+			// The last of it is out: more comes from there.
+			OpenOn(Scene, *From);
+			return true;
+		}
 		Index = AcGamepadFocusStops::FindNearest(Stops.Places, At, [](const FArrangedWidget&) { return true; });
 	}
 	if (Index == INDEX_NONE)
@@ -564,12 +577,23 @@ void FAcGamepadFocus::KeepMark(const FScene& Scene, float DeltaSeconds)
 		const int32 Opened = Scene.Windows.FindLastByPredicate([this](const FWindow& Each) { return NewWindows.Contains(Each.Id) && !Each.bCameAlong; });
 		if (Opened != INDEX_NONE)
 		{
-			OpenOn(Scene, Scene.Windows[Opened]);
+			const FWindow* From = FindSource(Scene, Scene.Windows[Opened]);
+			OpenOn(Scene, From ? *From : Scene.Windows[Opened]);
+			AwaitsSource = From || Scene.Windows[Opened].Offer.OpensOn.IsNone() ? nullptr : Scene.Windows[Opened].Id;
 			NewWindows.Reset();
 			if (const TOptional<FAcGamepadWindow::FView>& View = Scene.Windows[Opened].Offer.View; View && View->Start)
 			{
 				View->Start();
 			}
+		}
+	}
+	if (const FWindow* Waiting = AwaitsSource && AwaitsSource == Mark.Window ? FindWindow(Scene, Mark.Window) : nullptr)
+	{
+		// It may come along a frame after the window that brings it.
+		if (const FWindow* From = FindSource(Scene, *Waiting))
+		{
+			OpenOn(Scene, *From);
+			AwaitsSource = nullptr;
 		}
 	}
 	const FWindow* Window = FindWindow(Scene, Mark.Window);

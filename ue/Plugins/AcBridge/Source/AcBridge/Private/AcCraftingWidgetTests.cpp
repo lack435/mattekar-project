@@ -5,6 +5,7 @@
 #include "AcCraftingDomain.h"
 #include "AcExternalContainerWidget.h"
 #include "AcExternalInventoryDragOperation.h"
+#include "AcGamepadWindow.h"
 #include "AcInventoryDragOperation.h"
 #include "AcInventoryItemWidget.h"
 #include "AcEnvPanelRetailLayout.h"
@@ -781,6 +782,35 @@ bool FAcCraftingTextCheckCleanTest::RunTest(const FString& Parameters)
 // is sent; an item Salvage refuses is claimed too (its footer says why) and never used. With a chest open as
 // well, the window on top has it (an exact store into the chest), and raising Salvage flips that. A worn item
 // keeps Use, and with nothing open a double-click is the client's Use again.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCraftingGamepadTest, "Mattekar.UI.Crafting.GamepadButtons",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcCraftingGamepadTest::RunTest(const FString&)
+{
+	using namespace AcCraftingWidgetTests;
+	FCraftingWindow Window;
+	if (!Window.Open(*this))
+	{
+		return false;
+	}
+	Window.OpenSession();
+	const auto Describe = [&Window]()
+	{
+		FAcGamepadWindow Offer;
+		Window.Window->DescribeForGamepad(Offer);
+		return Offer;
+	};
+	TestFalse(TEXT("nothing to salvage yet"), static_cast<bool>(Describe().Main));
+	TestTrue(TEXT("the dagger is added"), Window.Window->TakeDoubleClickedItem(DaggerIid));
+	const FAcGamepadWindow Offer = Describe();
+	if (TestTrue(TEXT("Y salvages, at a press"), Offer.Main && !Offer.bMainHeld))
+	{
+		Offer.Main();
+		TestTrue(TEXT("for it asks first"), Window.Window->IsConfirmationPending());
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCraftingInventoryDoubleClickTest,
 	"Mattekar.UI.Crafting.InventoryDoubleClickGoesToOpenWindow",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

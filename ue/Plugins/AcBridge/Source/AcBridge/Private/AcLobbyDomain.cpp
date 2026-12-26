@@ -1034,7 +1034,7 @@ bool UAcLobbyDomain::RequestPlayInternal(const FString& ServerId, const FString&
 	{
 		// The endpoint opens wherever Decal is installed; the saved choice decides the host at world entry (#5934).
 		if (StartNative(Server.Host, static_cast<uint16>(Server.Port), Account.UserName, Request.Password,
-			IsDecalInstalled(), Server.DatFolderId))
+			IsDecalInstalled(), Server.DatFolderId, Server.Emulator))
 		{
 			SetLastSelection(ServerId, AccountId);
 			return true;

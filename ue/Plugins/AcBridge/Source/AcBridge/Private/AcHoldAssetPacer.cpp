@@ -13,9 +13,13 @@
 #include "UObject/UObjectArray.h"
 #include "UObject/UObjectGlobals.h"
 
+#include <atomic>
+
 // One step of loading. A finished mesh costs the game thread about 0.04 ms, so a step brings in a few,
 // which is how far a frame may overrun its allowance.
 static constexpr double StepSeconds = 0.0001;
+// In view one mesh at a time, so that two big ones never share a frame.
+static constexpr double InViewStepSeconds = 0.00003;
 // What the engine's own slice, which runs before any domain ticks, may still do in a hold.
 static constexpr float HeldEngineSliceMs = 0.05f;
 // However dear uploads are, a hold must end: this takes a big dungeon's 1.2 GB in at most 150 frames. It only
@@ -30,14 +34,19 @@ static constexpr double MaximumMegabytesPerFrame = 48.0;
 static constexpr double MegabytesPerMesh = 0.5;
 
 static TAutoConsoleVariable<int32> CVarHoldPaceUploads(TEXT("ac.hold.PaceUploads"), 1,
-	TEXT("Spread a destination's mesh uploads over the frames of its loading hold ")
-	TEXT("(1 = on, 0 = as fast as the loader finishes them, for comparison)."));
+	TEXT("Spread the mesh uploads of streaming over frames (1 = on; for comparison, 2 = all but play: ")
+	TEXT("portal holds and character scenes, 0 = as fast as the loader finishes them)."));
 
 static IConsoleVariable* LoadingSliceVariable()
 {
 	static IConsoleVariable* const Variable = IConsoleManager::Get().FindConsoleVariable(TEXT("s.AsyncLoadingTimeLimit"));
 	return Variable;
 }
+
+// The portal gate and a character scene each have a pacer, and one can take the slice before the other returns
+// it: the first saves the engine's own s.AsyncLoadingTimeLimit (ms) and the last puts it back.
+static int32 SliceHolders = 0;
+static float EngineSliceMs = 0.0f;
 
 static double GetUploadMegabytes(const UStaticMesh& Mesh)
 {
@@ -76,6 +85,7 @@ public:
 		{
 			FScopeLock Lock(&PendingLock);
 			Pending.Add(Index, Object);
+			bAnyPending.store(true);
 		}
 	}
 
@@ -83,6 +93,11 @@ public:
 	// while TakeArrivedMegabytes reads it.
 	void NotifyUObjectDeleted(const UObjectBase* Object, int32 Index) override
 	{
+		// In play this hears of every object garbage collection frees; a mesh noted here set the flag long ago.
+		if (!bAnyPending.load())
+		{
+			return;
+		}
 		FScopeLock Lock(&PendingLock);
 		Pending.Remove(Index);
 	}
@@ -106,6 +121,7 @@ public:
 				Mesh.RemoveCurrent();
 			}
 		}
+		bAnyPending.store(!Pending.IsEmpty());
 		return Megabytes;
 	}
 
@@ -123,6 +139,8 @@ private:
 	FCriticalSection PendingLock;
 	/** By index in the object array. */
 	TMap<int32, const UObjectBase*> Pending;
+	/** Written under the lock. */
+	std::atomic<bool> bAnyPending = false;
 	bool bListening = true;
 };
 
@@ -157,28 +175,31 @@ double FAcHoldAssetPacer::GetMegabytesPerFrame(double SecondsPerMegabyte, double
 void FAcHoldAssetPacer::TakeOverLoadingSlice()
 {
 	IConsoleVariable* const Variable = LoadingSliceVariable();
-	if (EngineSliceMs >= 0.0f || !Variable)
+	if (MeshArrivals || !Variable)
 	{
 		return;
 	}
-	EngineSliceMs = FMath::Max(0.0f, Variable->GetFloat());
-	Variable->SetWithCurrentPriority(HeldEngineSliceMs);
+	if (SliceHolders++ == 0)
+	{
+		EngineSliceMs = FMath::Max(0.0f, Variable->GetFloat());
+		Variable->SetWithCurrentPriority(HeldEngineSliceMs);
+	}
 	MeshArrivals = MakeUnique<FAcMeshArrivals>();
 	SecondsPerMegabyte = InitialSecondsPerMegabyte;
 }
 
 void FAcHoldAssetPacer::ReturnLoadingSlice()
 {
-	if (EngineSliceMs < 0.0f)
+	if (!MeshArrivals)
 	{
 		return;
 	}
-	if (IConsoleVariable* const Variable = LoadingSliceVariable())
+	MeshArrivals.Reset();
+	IConsoleVariable* const Variable = LoadingSliceVariable();
+	if (--SliceHolders == 0 && Variable)
 	{
 		Variable->SetWithCurrentPriority(EngineSliceMs);
 	}
-	EngineSliceMs = -1.0f;
-	MeshArrivals.Reset();
 }
 
 void FAcHoldAssetPacer::MeasureUploads()
@@ -213,17 +234,24 @@ bool FAcHoldAssetPacer::PacesUploads() const
 	return bPaceUploads && CVarHoldPaceUploads.GetValueOnGameThread() != 0;
 }
 
+bool FAcHoldAssetPacer::PacesPlay()
+{
+	return CVarHoldPaceUploads.GetValueOnGameThread() == 1;
+}
+
 void FAcHoldAssetPacer::BeginHold()
 {
 	if (PacesUploads())
 	{
 		TakeOverLoadingSlice();
+		// What play measured is mostly small meshes; a destination starts from the same assumption every time.
+		SecondsPerMegabyte = InitialSecondsPerMegabyte;
 	}
 }
 
-void FAcHoldAssetPacer::Tick(bool bHolding, double BudgetScale, bool bInView)
+void FAcHoldAssetPacer::Tick(bool bLoads, double BudgetScale, bool bInView)
 {
-	if (!bHolding)
+	if (!bLoads)
 	{
 		ReturnLoadingSlice();
 		return;
@@ -236,7 +264,7 @@ void FAcHoldAssetPacer::Tick(bool bHolding, double BudgetScale, bool bInView)
 	}
 	TakeOverLoadingSlice();
 	MeasureUploads();
-	if (EngineSliceMs < 0.0f || !IsAsyncLoading())
+	if (!MeshArrivals || !IsAsyncLoading())
 	{
 		return;
 	}
@@ -252,7 +280,7 @@ void FAcHoldAssetPacer::Tick(bool bHolding, double BudgetScale, bool bInView)
 		{
 			*Start = FPlatformTime::Seconds();
 		});
-		const EAsyncPackageState::Type State = ProcessAsyncLoading(true, false, StepSeconds);
+		const EAsyncPackageState::Type State = ProcessAsyncLoading(true, false, bInView ? InViewStepSeconds : StepSeconds);
 		const double Megabytes = MeshArrivals->TakeArrivedMegabytes();
 		if (Megabytes > 0.0)
 		{

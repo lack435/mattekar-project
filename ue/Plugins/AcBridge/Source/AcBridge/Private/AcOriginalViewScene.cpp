@@ -11,6 +11,7 @@
 #include "AcLegacyViewSurface.h"
 #include "AcLobbyDomain.h"
 #include "AcMarkerMirror.h"
+#include "AcNativeOriginalViewFrame.h"
 #include "AcNativeSessionTypes.h"
 #include "AcOriginalViewDrawReport.h"
 #include "AcOriginalViewRaster.h"
@@ -106,10 +107,9 @@ static void SetOriginalViewLighting(const AcBridgeFrame& Source, AcOriginalView:
 		-Lighting.sun_direction.y, Lighting.sun_direction.z);
 	OutFrame.LightColor = AcOriginalViewScenePrivate::OriginalViewPackedColor(Lighting.sun_color);
 	OutFrame.ObjectAmbient = AcOriginalViewScenePrivate::OriginalViewPackedColor(Lighting.ambient_color);
-	const float LandscapeAmbientLevel = FMath::Max(0.0f,
-		Lighting.ambient_level - 0.2f * OutFrame.LightDirection.Size());
 	OutFrame.TerrainAmbient = ((Lighting.flags & AC_LIGHTING_AMBIENT_VALID) != 0)
-		? AcOriginalViewScenePrivate::OriginalViewPackedColor(Lighting.ambient_source_color) * LandscapeAmbientLevel
+		? AcOriginalViewScenePrivate::OriginalViewTerrainAmbient(Lighting.ambient_source_color, Lighting.ambient_level,
+			OutFrame.LightDirection)
 		: OutFrame.ObjectAmbient;
 	const AcWeather& Weather = Source.weather;
 	OutFrame.FogColor = AcOriginalViewScenePrivate::OriginalViewPackedColor(Weather.fog_color);
@@ -225,6 +225,11 @@ bool AcOriginalView::FScene::Update(const FAcFrameContextV2& Context, const FInt
 	Frame.ViewProjection = FMatrix44f(CameraToView * Projection.ProjectionMatrix * PixelCenterOffset);
 	SetOriginalViewLighting(*Context.Frame, Frame);
 	Dat->SkySchedule.ApplyFog(*Context.Frame, Reader && Reader->IsNative(), Frame);
+	if (const FAcNativeOriginalViewFrame* const Native = Reader && Reader->IsNative()
+		? Reader->ReadNativePresentation(Context.PresentationFrame().SourceFrameIndex) : nullptr; Native && Native->Environment)
+	{
+		AcOriginalViewScenePrivate::ApplyNativeEnvironment(*Native->Environment, Frame);
+	}
 	Frame.ClearColor = Frame.FogColor;
 	const FVector Camera = CameraActor->GetActorLocation();
 	const FVector Absolute = Camera + FVector(Context.World->OriginLocation);
@@ -314,6 +319,7 @@ bool AcOriginalView::FScene::Update(const FAcFrameContextV2& Context, const FInt
 	{
 		Frame.FogRangeCentimeters = FVector2f::ZeroVector;
 		Frame.ActorFogRangeCentimeters = FVector2f::ZeroVector;
+		Frame.bFogsSky = false;
 	}
 	if (!AppendLandscape(*Streamer, *Cache, Context, Views, Camera, Forward, Frame, TexturePins, Report))
 	{

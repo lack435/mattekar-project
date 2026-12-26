@@ -80,6 +80,8 @@ public:
 	 * as a tell to an NPC goes to the selected object by IID: ACE hears a tell by name only for a player.
 	 */
 	bool BeginTellSpeaker(const FString& Name, uint32 Iid);
+	/** The Chat window's entry takes the keyboard, on a tab that has one; false when no tab does. */
+	bool OpenEntryForGamepad();
 	/** A tab on the Chat window's strip shows chat, so BeginTellRecipient has an entry to fill. */
 	bool CanBeginTell() const { return !FindTellTab().IsEmpty(); }
 	/**
@@ -134,6 +136,8 @@ public:
 	/** The chat window holding a log selection, or null. */
 	UAcChatWidget* FindLogSelectionWindow() const;
 	bool IsChatEntryFocused() const;
+	/** The chat window whose entry has the keyboard, or null. */
+	UAcChatWidget* FindFocusedEntryWindow() const;
 
 	//~ The entry's command history (review C9-5)
 	/**

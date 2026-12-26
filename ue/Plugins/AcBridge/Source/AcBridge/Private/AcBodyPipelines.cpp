@@ -11,6 +11,7 @@
 #include "RHIGlobals.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Util/AcMeshPipelines.h"
+#include "Util/AcPlacePipelines.h"
 
 namespace
 {
@@ -47,6 +48,12 @@ static const FAcBodyMaster BodyMasters[] =
 	{TEXT("/Game/Mattekar/RuntimeContent/Effects/SpellAuras/M_AcSpellShieldupSheen.M_AcSpellShieldupSheen"), false},
 	{TEXT("/Game/Mattekar/UI/M_PreviewHighlight.M_PreviewHighlight"), false},
 };
+
+static FGraphEventArray& GetCompiling()
+{
+	static FGraphEventArray Compiling;
+	return Compiling;
+}
 
 static bool MovesVertices(const UMaterialInterface* Material)
 {
@@ -96,15 +103,15 @@ static void RequestBodyMaterial(UMaterialInterface* Material, const FPSOPrecache
 	Params.bRequireRTDynamicGeometryUpdate = bMovesVertices;
 	Params.SetMobility(EComponentMobility::Movable);
 	TArray<FMaterialPSOPrecacheRequestID> RequestIDs;
-	Material->PrecachePSOs(VertexFactories, Params, EPSOPrecachePriority::High, RequestIDs);
+	GetCompiling().Append(Material->PrecachePSOs(VertexFactories, Params, EPSOPrecachePriority::High, RequestIDs));
 }
 
 // What a construct's joints are drawn with (UAcCreaturePilotComponent::UpdateBindings). These are procedural meshes, which
 // never ask for their own pipelines.
-static void RequestJointPipelines()
+void AcBodyPipelines::RequestJoints()
 {
 	static bool bRequested = false;
-	if (bRequested)
+	if (bRequested || IsEngineExitRequested() || !FApp::CanEverRender() || !PipelineStateCache::IsPSOPrecachingEnabled())
 	{
 		return;
 	}
@@ -120,6 +127,7 @@ static void RequestJointPipelines()
 			Params.bUsesIndirectLightingCache = false;
 			Params.bAnyMaterialHasWorldPositionOffset = MovesVertices(Material);
 			Params.SetMobility(EComponentMobility::Movable);
+			// Not counted (CountCompiling): no place has a construct, and these wait behind everything else.
 			AcUtil::RequestMeshPipelines(*Material, Params, EPSOPrecachePriority::Medium);
 			bRequested = bRequested && Material->IsComplete();
 		}
@@ -170,5 +178,14 @@ void AcBodyPipelines::Request(USkinnedMeshComponent& Body, const UAcAssetLibrary
 		}
 		RequestBodyMaterial(Material, VertexFactories, Master.bFrontSurface, MovesVertices(Material));
 	}
-	RequestJointPipelines();
+	if (!FAcOtherPipelinesHold::IsHeld())
+	{
+		RequestJoints();
+	}
+}
+
+uint32 AcBodyPipelines::CountCompiling()
+{
+	check(IsInGameThread());
+	return AcUtil::CountCompiling(GetCompiling());
 }

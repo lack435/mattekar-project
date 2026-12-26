@@ -133,6 +133,7 @@ bool FAcNativeSessionWorker::CopyWorldFrame(uint64 WorldEntrySequence, AcBridgeF
 	if (OutOriginalView)
 	{
 		OutOriginalView->Fog = {};
+		OutOriginalView->Environment.Reset();
 		OutOriginalView->Appearance.Reset();
 		OutOriginalView->ShadowRooms.Reset();
 		OutOriginalView->ParticleSequence = ParticleEvents.GetSequence();
@@ -255,11 +256,26 @@ bool FAcNativeSessionWorker::CopyWorldFrame(uint64 WorldEntrySequence, AcBridgeF
 			Lighting.ambient_level = Sample->AmbientLevel;
 			Lighting.ambient_source_color = Sample->AmbientSourceColor;
 			Lighting.flags = AC_LIGHTING_STATE_VALID | AC_LIGHTING_AMBIENT_VALID;
-			const AcCore::FRegionFogSample DeviceFog = RegionLighting.SampleDeviceFog(*DayPhase, bEnclosed);
+			AcCore::FRegionLightingSample EnvironmentLight = *Sample;
+			if (!bEnclosed)
+			{
+				// Retail refreshes the landscape's light and fog only while the landscape is loaded.
+				EnvironmentOverride.Advance(FPlatformTime::Seconds(), RegionLighting.GetSkyPeriodSeconds(),
+					RegionLighting.GetLightPeriodSeconds(), RegionLighting.SampleFog(*DayPhase).has_value());
+				EnvironmentOverride.ApplyAmbient(EnvironmentLight);
+			}
+			const AcCore::FRegionFogSample DeviceFog = RegionLighting.SampleDeviceFog(*DayPhase, bEnclosed,
+				&EnvironmentOverride);
 			if (OutOriginalView)
 			{
 				OutOriginalView->Fog = {DeviceFog.NearMeters, DeviceFog.FarMeters, DeviceFog.Color,
 					AC_ORIGINAL_VIEW_ENTITY_FOG_VALID | AC_ORIGINAL_VIEW_ENTITY_FOG_ENABLED};
+				if (EnvironmentOverride.HasEffect())
+				{
+					OutOriginalView->Environment = FAcNativeEnvironment{EnvironmentLight.AmbientColor,
+						EnvironmentLight.AmbientSourceColor, EnvironmentLight.AmbientLevel, DeviceFog.NearMeters,
+						DeviceFog.FarMeters, DeviceFog.Color, EnvironmentOverride.IsActive()};
+				}
 			}
 			Out.sky.day_fraction = DayPhase->Phase;
 			Out.sky.flags = AC_SKY_DAY_FRACTION_VALID;

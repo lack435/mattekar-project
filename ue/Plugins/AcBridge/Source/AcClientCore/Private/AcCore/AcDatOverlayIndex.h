@@ -6,14 +6,16 @@
 #include <filesystem>
 #include <map>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace AcCore
 {
 	/**
-	 * Lay the active overlay's records for the DAT named like DatPath over its entries (AcDatOverlay.cpp): a stored
-	 * record replaces or adds an entry flagged bInOverlay, a purged one removes it. Returns the overlay file the
-	 * flagged entries' payloads are read from, or an empty path when no stored record was laid over.
+	 * The active overlay's records to lay over the installed index of the DAT named like DatPath (AcDatOverlay.cpp):
+	 * a stored record is an entry flagged bInOverlay that replaces or adds one, a purged one a removed id. Returns the
+	 * overlay file the entries' payloads are read from, or an empty path when there is no stored record.
 	 */
 	std::filesystem::path MergeActiveDatOverlay(const std::filesystem::path& DatPath,
-		std::map<uint32_t, FDatEntry>& InOutEntries, std::unordered_map<uint32_t, uint64_t>& OutOffsets);
+		std::map<uint32_t, FDatEntry>& OutEntries, std::unordered_set<uint32_t>& OutRemovedIds,
+		std::unordered_map<uint32_t, uint64_t>& OutOffsets);
 }

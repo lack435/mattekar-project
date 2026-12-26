@@ -7,6 +7,7 @@
 #include "AcWorldStreamer.h"
 
 #include "PipelineStateCache.h"
+#include "Util/AcPlacePipelines.h"
 
 // How long the ground cover alone may hold a destination that is otherwise ready. A background editor
 // at ~10 fps built the nine blocks around Holtburg about 8 s after the rest; this bounds a tier that
@@ -50,7 +51,8 @@ static constexpr double PsoDrainGraceSeconds = 8.0;
 
 bool UAcTeleportGate::ResolvePsoReadiness(uint32 PendingPsoPrecaches, bool bOthersReady, double NowSeconds)
 {
-	const bool bDrained = PendingPsoPrecaches == 0;
+	// The engine's count leaves out what is held back for portal space's own (#9672), and the destination's may be there.
+	const bool bDrained = PendingPsoPrecaches == 0 && !FAcOtherPipelinesHold::IsHeld();
 	if (bDrained && PsoWaitStartSeconds > 0.0 && PsoWaitHoldStart == HoldStartSeconds)
 	{
 		UE_LOG(LogAcTeleport, Log, TEXT("[teleport] PSO precache drained for lb=0x%04X after holding %.0f ms"),

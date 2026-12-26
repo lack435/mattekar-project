@@ -120,7 +120,8 @@ void UAcWorldStreamer::ReloadLocalWorldData()
 	State().SceneryBin = {};
 	State().EnvCellsBin = {};
 	State().SceneObjectCells = {};
-	State().EnvCellPortals = {};
+	State().EnvCellPortals = MakeShared<FAcEnvCellPortals, ESPMode::ThreadSafe>();
+	if (DungeonDressing) { DungeonDressing->ForgetPreparedBlocks(); }
 	State().LandblockScenePlacements.Reset();
 	State().LandblockScenery.Reset();
 	ClearDatOutdoorCache();

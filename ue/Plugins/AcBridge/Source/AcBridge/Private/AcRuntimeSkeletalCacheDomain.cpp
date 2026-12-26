@@ -48,6 +48,8 @@ namespace
 		uint64 Key = 0;
 		uint64 ChargeBytes = 0;
 		FAcRuntimeSkeletalAssembly Assembly;
+		/** Assembly.Textures, copied on the worker into the form the game thread creates them from. */
+		TArray<FAcRuntimeTextureUpload> TextureUploads;
 		FString Error;
 		uint64 RejectedBudgetBytes = 0;
 		/** The preparation-pool bytes this item holds until the game thread has handled it (#4507). */
@@ -164,6 +166,9 @@ namespace
 			}
 		}
 		Out.ChargeBytes = Charge;
+		// A texture that fails here degrades its own slot when the setup is built.
+		FString TextureError;
+		FAcRuntimeTexture::PrepareUploads(Out.Assembly.Textures, false, Out.TextureUploads, TextureError);
 		UE_LOG(LogAcRuntimeContent, Verbose,
 			TEXT("skeletal preparation key=0x%016llX setup=%d payload_bytes=%llu charge=%llu ms=%.3f"),
 			Key, bPrepareSetup, Out.Assembly.PayloadBytesRead, Charge,
@@ -1018,11 +1023,11 @@ void UAcRuntimeSkeletalCacheDomain::DrainCompletions()
 			// owners additionally guard the pre-commit construction window.
 			TArray<UTexture2D*> Textures;
 			TArray<UMaterialInterface*> SlotMaterials;
-			Textures.Reserve(Prepared->Assembly.Textures.Num());
-			for (const FAcRuntimeTextureData& TextureData : Prepared->Assembly.Textures)
+			Textures.Reserve(Prepared->TextureUploads.Num());
+			for (FAcRuntimeTextureUpload& TextureUpload : Prepared->TextureUploads)
 			{
 				FString TextureError;
-				UTexture2D* Texture = FAcRuntimeTexture::CreateTransient(TextureData, TextureError);
+				UTexture2D* Texture = FAcRuntimeTexture::Create(MoveTemp(TextureUpload), TextureError);
 				Textures.Add(Texture);
 				if (Texture != nullptr)
 				{

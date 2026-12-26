@@ -16,6 +16,8 @@
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "ReferenceSkeleton.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 #include "Templates/RefCounting.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectIterator.h"
@@ -48,12 +50,13 @@ namespace
 	}
 
 	void PopulateVertexBuffers(
-		FSkeletalMeshLODRenderData& LodRenderData, const FAcRuntimeSkeletalMeshData& Data, int32 MaxInfluences)
+		FSkeletalMeshLODRenderData& LodRenderData, const FAcRuntimeSkeletalMeshData& Data, int32 MaxInfluences,
+		bool bKeepGeometry)
 	{
 		const int32 VertexCount = Data.Vertices.Num();
-		LodRenderData.StaticVertexBuffers.PositionVertexBuffer.Init(VertexCount);
+		LodRenderData.StaticVertexBuffers.PositionVertexBuffer.Init(VertexCount, bKeepGeometry);
 		const int32 TexCoords = FMath::Clamp(Data.NumTexCoords, 1, 2);
-		LodRenderData.StaticVertexBuffers.StaticMeshVertexBuffer.Init(VertexCount, TexCoords);
+		LodRenderData.StaticVertexBuffers.StaticMeshVertexBuffer.Init(VertexCount, TexCoords, bKeepGeometry);
 
 		TArray<FSkinWeightInfo> SkinWeights;
 		SkinWeights.SetNumZeroed(VertexCount);
@@ -95,16 +98,17 @@ namespace
 			{
 				Colors.Add(Vertex.Color);
 			}
-			LodRenderData.StaticVertexBuffers.ColorVertexBuffer.InitFromColorArray(Colors);
+			LodRenderData.StaticVertexBuffers.ColorVertexBuffer.InitFromColorArray(Colors.GetData(), VertexCount,
+				sizeof(FColor), bKeepGeometry);
 		}
 		else
 		{
-			LodRenderData.StaticVertexBuffers.ColorVertexBuffer.InitFromSingleColor(
-				FColor::White, VertexCount);
+			// A stride of 0 repeats the one colour.
+			LodRenderData.StaticVertexBuffers.ColorVertexBuffer.InitFromColorArray(&FColor::White, VertexCount, 0, bKeepGeometry);
 		}
 		LodRenderData.SkinWeightVertexBuffer.SetMaxBoneInfluences(MaxInfluences);
 		LodRenderData.SkinWeightVertexBuffer.SetUse16BitBoneWeight(MaxInfluences > 1);
-		LodRenderData.SkinWeightVertexBuffer.SetNeedsCPUAccess(true);
+		LodRenderData.SkinWeightVertexBuffer.SetNeedsCPUAccess(bKeepGeometry);
 		LodRenderData.SkinWeightVertexBuffer = SkinWeights;
 	}
 }
@@ -255,12 +259,30 @@ static bool AcCheckSkeletalLod(const FAcRuntimeSkeletalMeshData& Data, FAcRuntim
 	return true;
 }
 
+static void AcFillIndexBuffer(FMultiSizeIndexContainer& Container, const TArray<uint32>& Indices, bool bKeepGeometry)
+{
+	if (bKeepGeometry)
+	{
+		Container.RebuildIndexBuffer(sizeof(uint32), Indices);
+		return;
+	}
+	// Only loading makes an index buffer that lets go of its indices once they are uploaded, so load it from memory.
+	TArray<uint8> Bytes;
+	FMemoryWriter Writer(Bytes);
+	uint8 IndexSize = sizeof(uint32);
+	Writer << IndexSize;
+	TArray<uint32> Source = Indices;
+	Source.BulkSerialize(Writer);
+	FMemoryReader Reader(Bytes);
+	Container.Serialize(Reader, /*bNeedsCPUAccess*/ false);
+}
+
 static TRefCountPtr<FSkeletalMeshLODRenderData> AcMakeSkeletalLod(const FAcRuntimeSkeletalMeshData& Data,
-	const FAcRuntimeSkeletalLodLayout& Layout)
+	const FAcRuntimeSkeletalLodLayout& Layout, bool bKeepGeometry)
 {
 	TRefCountPtr<FSkeletalMeshLODRenderData> LodRenderData(new FSkeletalMeshLODRenderData(/*bAddRef*/ false));
-	PopulateVertexBuffers(*LodRenderData, Data, Layout.MaxInfluences);
-	LodRenderData->MultiSizeIndexContainer.RebuildIndexBuffer(sizeof(uint32), Data.Indices);
+	PopulateVertexBuffers(*LodRenderData, Data, Layout.MaxInfluences, bKeepGeometry);
+	AcFillIndexBuffer(LodRenderData->MultiSizeIndexContainer, Data.Indices, bKeepGeometry);
 
 	// The LOD carries one BoneMap over every bone; each render section reuses it, so a vertex's
 	// global influence indices are also section-local indices (identity map).
@@ -307,7 +329,7 @@ USkeletalMesh* FAcRuntimeSkeletalMesh::BuildWithSkeleton(
 }
 
 TSharedPtr<FAcRuntimeSkeletalPrepared> FAcRuntimeSkeletalMesh::Prepare(const FAcRuntimeSkeletalMeshData& Data,
-	TConstArrayView<FAcRuntimeSkeletalMeshLod> CoarserLods, FString& OutError)
+	TConstArrayView<FAcRuntimeSkeletalMeshLod> CoarserLods, FString& OutError, bool bKeepGeometry)
 {
 	TSharedRef<FAcRuntimeSkeletalPrepared> Prepared = MakeShared<FAcRuntimeSkeletalPrepared>();
 	TArray<FAcRuntimeSkeletalLodLayout>& Layouts = Prepared->Layouts;
@@ -344,7 +366,7 @@ TSharedPtr<FAcRuntimeSkeletalPrepared> FAcRuntimeSkeletalMesh::Prepare(const FAc
 		{
 			Prepared->Bounds += FVector(Vertex.Position);
 		}
-		Prepared->Lods.Add(AcMakeSkeletalLod(Level, Layouts[Lod]));
+		Prepared->Lods.Add(AcMakeSkeletalLod(Level, Layouts[Lod], bKeepGeometry));
 	}
 	return Prepared;
 }

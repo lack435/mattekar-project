@@ -697,7 +697,13 @@ uint32 UAcHoltburgPresentationComponent::SettleSignature() const
 	{
 		Hash = HashCombineFast(Hash, GetTypeHash(Source->GetVisibleFlag()));
 		for (const int32 Slot : Slots) { Hash = HashCombineFast(Hash, GetTypeHash(Source->GetMaterial(Slot))); }
-		for (const float Value : Source->GetCustomPrimitiveData().Data) { Hash = HashCombineFast(Hash, GetTypeHash(Value)); }
+		const TArray<float>& Data = Source->GetCustomPrimitiveData().Data;
+		for (int32 Index = 0; Index < Data.Num(); ++Index)
+		{
+			// The room glow moves every frame through dawn and dusk (#9691), and its writers give it to every
+			// mesh of the actor, this component's included.
+			if (Index != AcPrimitiveDataSlots::InteriorAmbient) { Hash = HashCombineFast(Hash, GetTypeHash(Data[Index])); }
+		}
 	}
 	for (const UStaticMeshComponent* Mesh : Additions)
 	{

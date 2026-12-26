@@ -283,7 +283,8 @@ void FAcNativeSessionWorker::HoldEntryText(const uint8* Data, size_t Size)
 	{
 		FScopeLock Lock(&UpdateMutex);
 		bool bRewritten = false;
-		if (EntryText.Num() < MaxEntryText && FilterPlayerKillerDeathLocked(Text, bRewritten))
+		if (EntryText.Num() < MaxEntryText && FilterPlayerKillerDeathLocked(Text, bRewritten) &&
+			!(Text.bServerText && IsChatTypeFilteredLocked(Text.ChatType)))
 		{
 			PublishServerChatLocked({MoveTemp(Text)}, bRewritten ? nullptr : Data, bRewritten ? 0 : Size,
 				FPlatformTime::Seconds());

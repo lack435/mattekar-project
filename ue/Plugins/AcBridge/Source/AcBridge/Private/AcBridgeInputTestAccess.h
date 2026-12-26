@@ -5,6 +5,7 @@
 #include "AcBridgeInput.h"
 #include "AcBridgeInputPreprocessor.h"
 #include "AcLobbyDomain.h"
+#include "AcTargetedUseDomain.h"
 #include "GameFramework/PlayerController.h"
 #include "InputActionValue.h"
 #include "InputCoreTypes.h"
@@ -89,6 +90,17 @@ struct FAcBridgeInputTestAccess
 	{
 		return Input.HandleGamepadCrossPress(Key, bRepeat, bGameHasPad);
 	}
+	/** The same for target mode, which is Aim's; Target is the player's selection. */
+	static bool PressForAim(UAcBridgeInput& Input, const FKey& Key, bool bRepeat = false)
+	{
+		return Input.HandleGamepadAimPress(Key, bRepeat);
+	}
+	static void SetAim(UAcBridgeInput& Input, UAcTargetedUseDomain& Aim, uint32 Target)
+	{
+		Input.GamepadAimForTest = &Aim;
+		Input.GamepadAimTargetForTest = Target;
+	}
+	static void EndSecondPress(UAcBridgeInput& Input) { Input.GamepadAimedUntil = 0.0; }
 	/** The same for the wheel of windows. */
 	static bool PressForWheel(UAcBridgeInput& Input, const FKey& Key, bool bRepeat = false)
 	{
@@ -260,9 +272,20 @@ struct FAcBridgeInputTestAccess
 		Input.ApplyHeldCameraKeys(DeltaSeconds);
 	}
 
-	static void TickOriginalViewZoom(UAcBridgeInput& Input, double Now)
+	/**
+	 * How much a 20 ms step of the held zoom keys scales the camera's distance: exactly 1 when none is held. A press
+	 * reads the real clock, so the first update takes up whatever the process has stalled since; the measured one runs
+	 * on this clock from a known offset.
+	 */
+	static double MeasureHeldZoomStep(UAcBridgeInput& Input)
 	{
-		Input.OriginalViewCamera.UpdateZoom(Now, 1.0 / 60.0, Input.OriginalViewAdjustmentSpeed);
+		const FVector Start(-300.0, 0.0, 100.0);
+		const double Now = FPlatformTime::Seconds();
+		FAcOriginalViewCameraControls& Camera = Input.OriginalViewCamera;
+		Camera.UpdateZoom(Now, 1.0 / 60.0, Input.OriginalViewAdjustmentSpeed);
+		Camera.SetFollowOffset(Start);
+		Camera.UpdateZoom(Now + 0.02, 1.0 / 60.0, Input.OriginalViewAdjustmentSpeed);
+		return Camera.GetOffset().Size() / Start.Size();
 	}
 
 	static void SetCameraPreferences(UAcBridgeInput& Input, float Stiffness, float AdjustmentSpeed = 40.0f)

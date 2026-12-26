@@ -46,6 +46,8 @@ public:
 	 * CraftingSalvage or HousingContext), for the panel probe (#5887).
 	 */
 	bool ShowsPanel(FName PanelId) const;
+	/** The vendor page shows its Selling tab, now or when it next opens this tick. */
+	void ShowVendorSelling();
 
 private:
 	friend class FAcRetailEnvPanelLootDragTest;

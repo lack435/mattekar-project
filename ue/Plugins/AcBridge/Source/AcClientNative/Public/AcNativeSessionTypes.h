@@ -134,7 +134,8 @@ enum class EAcNativeSessionError : uint8
 	LogoffTimeout,
 	AccountBooted,
 	AccountBanned,
-	NoServerResponse
+	NoServerResponse,
+	ServerFull
 };
 
 enum class EAcNativeGameplayResult : uint8
@@ -193,6 +194,8 @@ struct FAcNativeGameplayText
 	bool bDirect = false;
 	bool bScreen = false;
 	bool bChannelBroadcast = false;
+	// TextboxString, the server's own text: only the global chat filter hides it (#9655).
+	bool bServerText = false;
 	// #5868: HearRangedSpeech, heard only within SpeechRange of its speaker.
 	bool bRangedSpeech = false;
 	float SpeechRange = 0.0f;

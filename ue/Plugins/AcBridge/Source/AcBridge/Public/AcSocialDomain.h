@@ -12,6 +12,7 @@ struct FAcSquelchSnapshotState;
 struct FAcSocialOperationResultState;
 struct FAcSocialOperationRequest;
 struct FAcNativeSocialCommand;
+struct FAcNativeSocialSnapshot;
 
 /** ADR 0034 authoritative Social state and presentation owner. */
 class UAcUiWindowManager;
@@ -112,6 +113,10 @@ private:
 	void HandleToggleKey();
 	UAcLobbyDomain* GetNativeLobby() const;
 	void TickNative(UAcLobbyDomain& Lobby, const FAcFrameContextV2& Context);
+	/** Show the native session's status line once, when a request sets it, and start its deadline (#9647). */
+	void ApplyNativeOperationStatus(const FAcNativeSocialSnapshot& Snapshot, double Now);
+	/** End a request nobody answered, and clear a finished request's line; both backends, each tick. */
+	void ExpireOperationState(double Now);
 	void UpdateNativeAllegianceVisibility(UAcLobbyDomain& Lobby, const FAcFrameContextV2& Context);
 	bool RequestNativeOperation(uint32 Operation, uint32 TargetIid, uint32 Value, uint32 InviteContext, const FString& Name);
 	bool SubmitNativeOperation(const FAcNativeSocialCommand& Command);
@@ -134,6 +139,7 @@ private:
 	uint32 LastResultSeq = 0u;
 	uint32 NativeSocialRevision = 0;
 	uint32 NativePromptGeneration = 0;
+	uint32 NativeStatusGeneration = 0;
 	uint32 NativeAllegianceVisibilityEpoch = 0;
 	bool bNativeAllegianceVisible = false;
 	bool bNativeShareExperience = false;

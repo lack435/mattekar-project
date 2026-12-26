@@ -181,6 +181,15 @@ static void CheckBareInventory()
 	assert(Shadow.GetItems().at(Item).ParentId == 0);
 	assert(Shadow.GetItems().at(Item).Source.Opcode == 0x0024);
 
+	// Burden (flag 0x200000) follows the stack: 100 units weigh 500, so 37 weigh 185 and 60 weigh 300.
+	const uint32_t Arrows = Item + 1;
+	Consume(Words({0xF745, Arrows, 0x11, 0, 0, 0, 0, 0, 0, 1, 0x203008, 0, 0, 0, 0, 1000, 0x00FA0064, 500}));
+	assert(Shadow.GetObjects().at(Arrows).Description.Weenie.Burden == 500);
+	Consume(EventBytes(0x197, Words({1, Arrows, 37, 370})));
+	assert(Shadow.GetObjects().at(Arrows).Description.Weenie.Burden == 185);
+	Consume(EventBytes(0x197, Words({2, Arrows, 60, 600})));
+	assert(Shadow.GetObjects().at(Arrows).Description.Weenie.Burden == 300);
+
 	const FBytes Unrelated = Words({0x22, Item, Player, 0, 0});
 	FInventoryEvent Event{};
 	assert(!DecodeInventoryEvent(Unrelated.data(), Unrelated.size(), Event));

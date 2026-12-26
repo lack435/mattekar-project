@@ -12,6 +12,7 @@ namespace AcCore
 	struct FCreatureSeparationTuning;
 	struct FClientRuleProfile;
 	struct FSpellBase;
+	struct FWorldDropDecision;
 }
 
 /** One login attempt. The game thread submits commands and polls snapshots. */
@@ -25,10 +26,11 @@ public:
 	 * first only while SetDecalHostActive says a host runs. bRynthLinkEndpoint opens the RynthLink the same way
 	 * (where RynthHost is installed, so a Load RynthCore ticked at character select can still connect it);
 	 * ac.Native.RynthLink decides whether it connects at login, and SetRynthLinkConnect changes that later.
+	 * bGdleServer sends the account and password as GDLE servers of every age take them.
 	 */
 	static TUniquePtr<FAcNativeSession> Start(const FString& Host, uint16 Port, const FString& Account,
 		FString& Password, const FString& DatDirectory, bool bDecalEndpoint, const FString& OverlaySourceKey = {},
-		bool bRynthLinkEndpoint = false);
+		bool bRynthLinkEndpoint = false, bool bGdleServer = false);
 	~FAcNativeSession();
 
 	bool Poll(FAcNativeSessionUpdate& InOutUpdate) const;
@@ -99,10 +101,14 @@ public:
 	bool CopyCraftingPrompt(uint32& InOutRevision, FAcNativeCraftingPrompt& Out) const;
 	/** #7113: whether the source in target mode takes TargetId, by retail's quiet check; unset when it cannot be asked. */
 	std::optional<bool> IsUseTargetCompatible(uint32 SourceId, uint32 TargetId) const;
+	/** #9506: AcCore::IsAimTarget for the player, or for something that stands in the world. */
+	bool IsAimTarget(uint32 SourceId, uint32 TargetId) const;
 	EAcNativeGameplayResult AnswerConfirmation(const FAcNativeConfirmationAnswer& Answer);
 	bool CopySocial(uint32& InOutRevision, FAcNativeSocialSnapshot& Out) const;
 	EAcNativeGameplayResult RequestSocial(const FAcNativeSocialCommand& Command);
 	bool IsOtherPlayer(uint32 ObjectId) const;
+	/** Where Quantity of ItemId goes when it is released over TargetId (0: the bare ground); false out of the world. */
+	bool PlanWorldDrop(uint32 ItemId, uint32 TargetId, uint32 Quantity, AcCore::FWorldDropDecision& Out) const;
 	EAcNativeGameplayResult RequestVendor(const FAcNativeVendorCommand& Command);
 	EAcNativeGameplayResult RequestTrade(const FAcNativeTradeCommand& Command);
 	EAcNativeGameplayResult RequestSpellCast(uint32 SpellId);
@@ -123,8 +129,8 @@ public:
 		TFunctionRef<bool(uint32)> WasDrawn);
 	/** #5765: retail's keyboard selection keys (Closest, Next and Previous Monster, ...), by retail input action. */
 	EAcNativeGameplayResult RequestSelectionKey(uint32 RetailAction);
-	/** #9506: a gamepad's use and target buttons. */
-	EAcNativeGameplayResult RequestFocusAction(EAcNativeFocusAction Action);
+	/** #9506: a gamepad's use and target buttons. With AimSourceId, the target ones step among what that item can be used on. */
+	EAcNativeGameplayResult RequestFocusAction(EAcNativeFocusAction Action, uint32 AimSourceId = 0);
 	bool ReadSelection(uint32& InOutRevision, uint32& OutObjectId, FString& OutName, AcSelectionUse& OutUse,
 		bool& bOutHealthValid, float& OutHealthFraction, AcSelectionMana& OutMana, uint32& OutCastFlags) const;
 	/** The object's name and weenie facts as retail's world-name query returns them; false when unknown. */

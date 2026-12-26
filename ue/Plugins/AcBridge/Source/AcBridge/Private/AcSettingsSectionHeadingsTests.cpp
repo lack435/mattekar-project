@@ -361,6 +361,7 @@ bool FAcSettingsGameplaySectionsTest::RunTest(const FString& Parameters)
 		{TEXT("GameplaySection3Heading"), TEXT("Crafting"), {TEXT("gameplay_use_craft_success_dialogCheck"),
 			TEXT("gameplay_salvage_multipleCheck")}},
 		{TEXT("GameplaySection4Heading"), TEXT("Chat"), {TEXT("gameplay_display_chat_timestampsCheck"),
+			TEXT("gameplay_display_allegiance_logon_notificationsCheck"),
 			TEXT("gameplay_hear_pk_death_messagesCheck")}},
 	}, false);
 

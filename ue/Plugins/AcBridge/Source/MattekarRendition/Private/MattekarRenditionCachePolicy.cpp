@@ -4,6 +4,10 @@
 #include "Math/UnrealMathUtility.h"
 #include "Misc/Optional.h"
 #if !defined(MATTEKAR_BOOTSTRAP_PARSER_ONLY)
+#include "Chaos/TriangleMeshImplicitObject.h"
+#include "Engine/StaticMesh.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "StaticMeshResources.h"
 #include "UObject/Object.h"
 #endif
 
@@ -53,8 +57,34 @@ bool FMattekarRenditionCachePolicy::IsReusable(
 		CachedCatalogEpoch == PlannedCatalogEpoch;
 }
 
+uint64 FMattekarRenditionCachePolicy::EstimateTriangleMeshBytes(const Chaos::FTriangleMeshImplicitObject& Triangles)
+{
+	constexpr uint64 BytesPerVertex = 16;
+	constexpr uint64 BytesPerTriangle = 80;
+	return Triangles.Particles().Size() * BytesPerVertex + Triangles.Elements().GetNumTriangles() * BytesPerTriangle;
+}
+
+static uint64 EstimateStaticMeshBytes(const UStaticMesh& Mesh)
+{
+	// The object itself, its material slots and its simple collision are small beside these.
+	constexpr uint64 ObjectBytes = 4096;
+	FResourceSizeEx Size(EResourceSizeMode::EstimatedTotal);
+	if (const FStaticMeshRenderData* RenderData = Mesh.GetRenderData()) { RenderData->GetResourceSizeEx(Size); }
+	uint64 TriangleBytes = 0;
+	const UBodySetup* Body = Mesh.GetBodySetup();
+	if (Body && !Body->bSharedCookedData)
+	{
+		for (const Chaos::FTriangleMeshImplicitObjectPtr& Triangles : Body->TriMeshGeometries)
+		{
+			if (Triangles) { TriangleBytes += FMattekarRenditionCachePolicy::EstimateTriangleMeshBytes(*Triangles); }
+		}
+	}
+	return ObjectBytes + Size.GetTotalMemoryBytes() + TriangleBytes;
+}
+
 uint64 FMattekarRenditionCachePolicy::EstimateStrongReferenceBytes(UObject* Object)
 {
+	if (const UStaticMesh* Mesh = Cast<UStaticMesh>(Object)) { return EstimateStaticMeshBytes(*Mesh); }
 	return Object ? Object->GetResourceSizeBytes(EResourceSizeMode::EstimatedTotal) : 0;
 }
 #endif

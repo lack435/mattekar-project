@@ -547,8 +547,13 @@ bool FAcWornGarmentsTintTest::RunTest(const FString& Parameters)
 	// Counting a clip-mapped surface skips its key indices and keeps an index past the palette at the last entry.
 	FAcRuntimePaletteIndexMap Map;
 	Map.Indices = {3, 8, 8, 2100};
+	// Outfits copy the maps of the meshes they draw from: a copy holds the same indices, not its own (#9608).
+	const FAcRuntimePaletteIndexMap Copy = Map;
+	TestEqual(TEXT("a copied map shares its indices"), Copy.Indices.begin(), Map.Indices.begin());
 	TArray<uint32> Counts;
-	AcCountPaletteIndices(Map, true, Counts);
+	AcCountPaletteIndices(Copy, true, Counts);
+	Map.Indices = {1};
+	TestEqual(TEXT("assigning to one map leaves its copy"), Copy.Indices.Num(), 4);
 	TestEqual(TEXT("counts grow to the palette's last entry"), Counts.Num(), 2048);
 	TestEqual(TEXT("a key index does not count"), Counts[3], 0u);
 	TestEqual(TEXT("a drawn index counts each texel"), Counts[8], 2u);

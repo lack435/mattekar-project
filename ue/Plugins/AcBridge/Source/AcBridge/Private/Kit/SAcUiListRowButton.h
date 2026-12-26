@@ -67,6 +67,12 @@ public:
 		return SButton::SupportsKeyboardFocus() || (bPadFocusable && AcGamepad::IsEnabled());
 	}
 
+	/** Slate's own mark only where the edge below is not drawn (#9634): it is the pad's. */
+	const FSlateBrush* GetFocusBrush() const override
+	{
+		return AcShellGamepad::IsLeading() ? nullptr : SButton::GetFocusBrush();
+	}
+
 	/** The skin's row piece for Interaction (selected keeps row_selected in every state); null when unskinned. */
 	const AcUiSkin::FPiece* FindSkinPiece(AcUiKitSkin::EInteraction Interaction) const
 	{

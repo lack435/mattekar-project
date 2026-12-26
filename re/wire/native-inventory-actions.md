@@ -166,6 +166,43 @@ stow. Clothing and armour Use check coverage layers and name conflicting
 equipment. See [equipment messages](inventory-events.md#weapon-ready-replacement).
 Vendor orders and trade negotiation have their own session rules.
 
+### Dragging an item onto the world
+
+Retail's `ItemHolder::AttemptPlaceIn3D` (VA `0x589430`) decides where an
+inventory item released over the world goes, by the object under the
+pointer, in this order:
+
+1. The player's own character: into the packs, as a drop on the toolbar's
+   Inventory button (the main pack first, then a side pack with room).
+2. Not carried: "You must first pick up the %s". In the player's own trade
+   offer: "You are trading the %s, it cannot be dropped".
+3. A vendor (description flag `0x200`): a split stack is refused ("You must
+   split the stack before selling it."). Otherwise the item goes on the sell
+   list of the open vendor, or the vendor is used and the item waits for it
+   to open, on the Selling tab (`0x564DB0`, vendor reply at `0x566AB0`).
+4. Another player, with option 23 ("Drag item on player opens secure trade")
+   on: into the trade with them, or the player is used and the item waits for
+   the trade to open (`0x56ED30`). In a trade with someone else: "You are
+   already trading with someone else."
+5. Any other creature (item type `0x10`: an NPC, a pet, a player with the
+   option off): given.
+6. A container (flag `0x800000` or a capacity): "The %s is locked" without
+   the openable flag, "You must open the %s first" unless it is the open one,
+   else put in it (`0x588F70`).
+7. Anything else, or bare ground: dropped, unless the player is not standing
+   on walkable ground: "You cannot do that in mid air".
+
+`AcCore::PlanWorldDrop` follows that order. An item waiting for a vendor or a
+trade is forgotten when any vendor or trade opens; ours also forgets it after
+a minute, or when the trade is refused. The server walks the character to the
+other player before it opens the trade.
+
+Chosen differences: retail goes on to drop the item on the ground when the
+open container does not take it, and ours keeps it and says why. Retail
+merges an item dropped on a matching stack on the ground, and ours drops it
+beside. A creature a few pixels off the pointer still takes an item that
+would otherwise fall.
+
 ### House-hook placement
 
 The hook's Place action addresses slot zero of the currently open, empty

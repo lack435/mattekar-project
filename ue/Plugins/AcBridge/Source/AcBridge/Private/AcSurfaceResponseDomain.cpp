@@ -8,6 +8,7 @@
 #include "AcAssetLibrary.h"
 #include "AcBridgeLog.h"
 #include "AcBridgeSubsystem.h"
+#include "AcCharacterSceneDomain.h"
 #include "AcFrameContext.h"
 #include "AcLightingController.h"
 #include "AcLobbyDomain.h"
@@ -307,8 +308,11 @@ void UAcSurfaceResponseDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt
 		// The world left keeps its tier while it is taken down behind the cover: changing it dressed every actor again (#9567).
 		const UAcTeleportGate* Gate = !Ctx.bInWorld && Subsystem ? Subsystem->GetTeleportGate() : nullptr;
 		const bool bWorldGoes = Gate && Gate->HidesWorldLeft() && (Gate->IsHolding() || (Streamer && Streamer->HasWorldStanding()));
-		Assets->SetSurfaceShaderTier(AcSurfaceResponsePrivate::SelectShaderTier(QualityPolicy, bFrameContextValid || bEntering || bWorldGoes));
-		if (bEntering || (Session && Session->Phase == EAcNativeSessionPhase::CharacterList))
+		// So does the place behind the character screens: this runs in the frame that asks for it, its first landblocks spawn in the next (#9672).
+		const UAcCharacterSceneDomain* Scene = !Ctx.bInWorld && Subsystem ? Subsystem->GetDomain<UAcCharacterSceneDomain>() : nullptr;
+		const bool bScene = Scene && Scene->IsShown();
+		Assets->SetSurfaceShaderTier(AcSurfaceResponsePrivate::SelectShaderTier(QualityPolicy, bFrameContextValid || bEntering || bWorldGoes || bScene));
+		if (bEntering || bScene || (Session && Session->Phase == EAcNativeSessionPhase::CharacterList))
 		{
 			Assets->RequestEntryPipelines(AcSurfaceResponsePrivate::SelectShaderTier(QualityPolicy, true));
 		}

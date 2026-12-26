@@ -5,6 +5,7 @@
 #include "Framework/Application/IInputProcessor.h"
 #include "InputCoreTypes.h"
 #include "Internationalization/Text.h"
+#include "Templates/Function.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 class FSlateApplication;
@@ -58,6 +59,10 @@ namespace AcShellGamepad
 	 * it the keyboard, and what a pad would press is named. Always false with the switch off.
 	 */
 	bool IsLeading();
+	/** Mouse's words for a hint, or Pad's while a gamepad is in use. */
+	FText ForDevice(const FText& Mouse, const FText& Pad);
+	/** Runs Changed, for as long as Listener lives, when IsLeading changes: a hint set once names the other device then. One each. */
+	void FollowDevice(UObject& Listener, TFunction<void()> Changed);
 	/** The right stick, dead-zoned (X right, Y up); zero at rest and unless the pad leads. */
 	FVector2D GetFigureStick();
 	/** A pad key in a shell with the switch on, so it means what the pad scheme says. */

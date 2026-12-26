@@ -3,12 +3,15 @@
 // game thread commits them within a per-tick time slice.
 
 #include "AcRuntimeContentCacheDomain.h"
+#include "AcRuntimeTexture.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "Async/Async.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
+#include "Templates/Atomic.h"
 #include "UObject/StrongObjectPtr.h"
 
 static FString AcPipelineFixture()
@@ -135,6 +138,77 @@ bool FAcRuntimeContentPipelineReleaseTest::RunTest(const FString&)
 	TestTrue(TEXT("the remounted cache prepares again"), AcPumpUntilHandled(*Cache, HandledBefore + 1));
 	TestNotNull(TEXT("its texture is resident"), Cache->FindRuntimeTexture(0x06000001));
 	Cache->Deinitialize();
+	return true;
+}
+
+// #9328: a worker copies an item's textures into the form they are created from, and frees the originals. Content dropped
+// while a worker still holds it, or once it waits for the game thread, is freed there and creates nothing.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcRuntimeContentPipelineDropTest,
+	"Mattekar.RuntimeContent.Pipeline.DroppedUploadsAreFreed",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcRuntimeContentPipelineDropTest::RunTest(const FString&)
+{
+	constexpr uint64 Budget = 64ull * 1024ull * 1024ull;
+	for (const bool bHeldByWorker : {true, false})
+	{
+		TStrongObjectPtr<UAcRuntimeContentCacheDomain> Cache(NewObject<UAcRuntimeContentCacheDomain>());
+		Cache->InitializeStandalone();
+		// Held: the workers keep the uploads they prepared until the remount below has cancelled the cache.
+		const double Deadline = FPlatformTime::Seconds() + 10.0;
+		TAtomic<int32> Held{0};
+		TAtomic<int32> CancelledWhileHeld{0};
+		if (bHeldByWorker)
+		{
+			Cache->HoldUploadsForTesting = [&Held, &CancelledWhileHeld, Deadline](const TAtomic<bool>& Cancellation)
+			{
+				++Held;
+				while (!Cancellation.Load() && FPlatformTime::Seconds() < Deadline) { FPlatformProcess::SleepNoStats(0.001f); }
+				if (Cancellation.Load()) { ++CancelledWhileHeld; }
+			};
+		}
+		FString Error;
+		if (!TestTrue(TEXT("fixture archive mounts"), Cache->ConfigureArchive(AcPipelineFixture(), Budget, Error)))
+		{
+			AddError(Error);
+			Cache->Deinitialize();
+			return false;
+		}
+		AcRequestFixtureTextures(*Cache);
+		Cache->Pump();
+		const uint64 Committed = AcHandledCount(*Cache);
+		const auto IsReady = [&Cache, &Held, bHeldByWorker, Committed]()
+		{
+			return bHeldByWorker ? Held.Load() > 0 : Cache->GetStats().PreparedCount + static_cast<int32>(Committed) >= 3;
+		};
+		while (!IsReady() && FPlatformTime::Seconds() < Deadline) { FPlatformProcess::SleepNoStats(0.001f); }
+		TestTrue(bHeldByWorker ? TEXT("a worker holds a prepared upload") : TEXT("the prepared uploads wait for the game thread"),
+			IsReady());
+		// Remounting drops everything in flight and waits for the workers.
+		TestTrue(TEXT("the cache remounts"), Cache->ConfigureArchive(AcPipelineFixture(), Budget, Error));
+		TestTrue(TEXT("every held upload was dropped by the remount"), CancelledWhileHeld.Load() == Held.Load());
+		TestTrue(TEXT("nothing dropped is left behind"), Cache->GetStats().bLastDrainComplete);
+		TestEqual(TEXT("nothing dropped is committed"), Cache->GetStats().PreparedCount, 0);
+		TestNull(TEXT("and no texture of it is resident"), Cache->FindRuntimeTexture(0x06000001, 0x84000003));
+		Cache->Deinitialize();
+	}
+	// An upload nobody creates a texture from frees its mips, on whichever thread drops it.
+	TArray<FAcRuntimeTextureData> Textures;
+	FAcRuntimeTextureData& Data = Textures.AddDefaulted_GetRef();
+	Data.Width = 1;
+	Data.Height = 1;
+	FAcRuntimeTextureMipData& Mip = Data.Mips.AddDefaulted_GetRef();
+	Mip.Width = 1;
+	Mip.Height = 1;
+	Mip.Bytes.SetNumZeroed(4);
+	const bool bPrepared = Async(EAsyncExecution::ThreadPool, [Textures = MoveTemp(Textures)]() mutable
+	{
+		TArray<FAcRuntimeTextureUpload> Uploads;
+		FString Error;
+		FAcRuntimeTexture::PrepareUploads(Textures, false, Uploads, Error);
+		return Uploads.Num() == 1 && Uploads[0].GetFirstMipBytes() > 0 && Error.IsEmpty();
+	}).Get();
+	TestTrue(TEXT("a worker prepares and drops an upload"), bPrepared);
 	return true;
 }
 

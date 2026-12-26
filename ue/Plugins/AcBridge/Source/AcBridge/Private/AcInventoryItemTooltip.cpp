@@ -18,6 +18,7 @@
 #include "AcInventoryHelpers.h"
 #include "AcItemExamineLines.h"
 #include "AcItemTooltipText.h"
+#include "AcShellGamepad.h"
 #include "AcSpellIconArt.h"
 #include "AcMagicModel.h"
 #include "AcTooltipWidget.h"
@@ -693,7 +694,9 @@ FAcUiRichTooltipContent UAcInventoryWidget::BuildTooltipFor(const FAcUiInventory
 				// #7488: "Appraising..." only while a request is on its way or about to go, never while the queue
 				// waits on something else (an operation, a command just issued).
 				StatusLines.AddNote(Domain != nullptr && Domain->IsDetailRequestAbandoned(Iid)
-					? LOCTEXT("VendorAppraiseUnanswered", "The appraisal didn't come back. Point at it again to retry.")
+					? AcShellGamepad::ForDevice(
+						LOCTEXT("VendorAppraiseUnanswered", "The appraisal didn't come back. Point at it again to retry."),
+						LOCTEXT("VendorAppraiseUnansweredPad", "The appraisal didn't come back. Move to it again to retry."))
 					: Domain != nullptr && Domain->IsDetailRequestWaiting(Iid)
 					? LOCTEXT("AppraiseWaiting", "Waiting to appraise...")
 					: LOCTEXT("Appraising", "Appraising..."), EAcUiTone::Muted);
@@ -702,14 +705,20 @@ FAcUiRichTooltipContent UAcInventoryWidget::BuildTooltipFor(const FAcUiInventory
 		else if (bHaveDetail && Detail.AppraisalState == EAcUiInventoryDetailState::Failed)
 		{
 			StatusLines.AddNote(Detail.AppraisalErrorCode == AC_UI_DETAIL_ERR_APPRAISAL_TIMEOUT
-				? FText::Format(LOCTEXT("AppraiseTimedOutRetry", "The appraisal took too long. Right-click and choose {0} to try again."),
+				? FText::Format(AcShellGamepad::ForDevice(
+					LOCTEXT("AppraiseTimedOutRetry", "The appraisal took too long. Right-click and choose {0} to try again."),
+					LOCTEXT("AppraiseTimedOutRetryPad", "The appraisal took too long. Press X and choose {0} to try again.")),
 					AcInventoryHelpers::InspectLabel())
-				: FText::Format(LOCTEXT("AppraiseFailedRetry", "The appraisal failed. Right-click and choose {0} to try again."),
+				: FText::Format(AcShellGamepad::ForDevice(
+					LOCTEXT("AppraiseFailedRetry", "The appraisal failed. Right-click and choose {0} to try again."),
+					LOCTEXT("AppraiseFailedRetryPad", "The appraisal failed. Press X and choose {0} to try again.")),
 					AcInventoryHelpers::InspectLabel()), EAcUiTone::Warning);
 		}
 		else if (!bHaveDetail || Detail.AppraisalState != EAcUiInventoryDetailState::Known)
 		{
-			StatusLines.AddNote(FText::Format(LOCTEXT("InspectHintNamed", "Right-click and choose {0} for its full details."),
+			StatusLines.AddNote(FText::Format(AcShellGamepad::ForDevice(
+				LOCTEXT("InspectHintNamed", "Right-click and choose {0} for its full details."),
+				LOCTEXT("InspectHintNamedPad", "Press X and choose {0} for full details.")),
 				AcInventoryHelpers::InspectLabel()), EAcUiTone::Muted);
 		}
 		if (!PlaceWarning.IsEmpty())
@@ -727,8 +736,9 @@ FAcUiRichTooltipContent UAcInventoryWidget::BuildTooltipFor(const FAcUiInventory
 		// Last, and only when holding Ctrl would show something more (a description, the Properties).
 		if ((bHasSpellDescription || bHasMore) && !bFullDetail)
 		{
-			StatusLines.AddNote(LOCTEXT("HoldCtrlForDetail", "Hold Ctrl for more detail."), EAcUiTone::Muted,
-				LOCTEXT("HoldCtrlKey", "Ctrl"));
+			StatusLines.AddNote(AcShellGamepad::ForDevice(LOCTEXT("HoldCtrlForDetail", "Hold Ctrl for more detail."),
+					LOCTEXT("PressStickForDetail", "Press the right stick for more detail.")), EAcUiTone::Muted,
+				AcShellGamepad::ForDevice(LOCTEXT("HoldCtrlKey", "Ctrl"), LOCTEXT("PressStickKey", "right stick")));
 		}
 		bOutHasSpellDescription = bHasSpellDescription;
 		return Assemble(Blocks, Room, bOutFits);

@@ -178,10 +178,10 @@ EAcNativeGameplayResult UAcLobbyDomain::RequestNativeSelectionKey(uint32 RetailA
 		? Native->Session->RequestSelectionKey(RetailAction) : EAcNativeGameplayResult::Unavailable;
 }
 
-EAcNativeGameplayResult UAcLobbyDomain::RequestNativeFocusAction(EAcNativeFocusAction Action)
+EAcNativeGameplayResult UAcLobbyDomain::RequestNativeFocusAction(EAcNativeFocusAction Action, uint32 AimSourceId)
 {
 	return Native && Native->Session && Phase == EAcLobbyPhase::NativeInWorld
-		? Native->Session->RequestFocusAction(Action) : EAcNativeGameplayResult::Unavailable;
+		? Native->Session->RequestFocusAction(Action, AimSourceId) : EAcNativeGameplayResult::Unavailable;
 }
 
 EAcNativeGameplayResult UAcLobbyDomain::RequestNativeAnimationEmote(uint32 Command)
@@ -285,6 +285,13 @@ bool UAcLobbyDomain::IsNativeOtherPlayer(uint32 ObjectId) const
 		Native->Session->IsOtherPlayer(ObjectId);
 }
 
+bool UAcLobbyDomain::PlanNativeWorldDrop(uint32 ItemId, uint32 TargetId, uint32 Quantity,
+	AcCore::FWorldDropDecision& Out) const
+{
+	return Native && Native->Session && Phase == EAcLobbyPhase::NativeInWorld &&
+		Native->Session->PlanWorldDrop(ItemId, TargetId, Quantity, Out);
+}
+
 uint32 UAcLobbyDomain::QueryNativeUseTarget(uint32 SourceId, uint32 TargetId) const
 {
 	const std::optional<bool> bCompatible = Native && Native->Session && Phase == EAcLobbyPhase::NativeInWorld
@@ -294,6 +301,12 @@ uint32 UAcLobbyDomain::QueryNativeUseTarget(uint32 SourceId, uint32 TargetId) co
 		return AC_TARGET_QUERY_UNAVAILABLE;
 	}
 	return *bCompatible ? AC_TARGET_QUERY_COMPATIBLE : AC_TARGET_QUERY_INCOMPATIBLE;
+}
+
+bool UAcLobbyDomain::IsNativeAimTarget(uint32 SourceId, uint32 TargetId) const
+{
+	return Native && Native->Session && Phase == EAcLobbyPhase::NativeInWorld &&
+		Native->Session->IsAimTarget(SourceId, TargetId);
 }
 
 EAcNativeGameplayResult UAcLobbyDomain::AnswerNativeConfirmation(const FAcNativeConfirmationAnswer& Answer, uint32 Epoch)

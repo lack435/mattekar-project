@@ -115,12 +115,12 @@ static bool HasDarkDestinyDats(const FString& DatDirectory)
 
 FAcNativeSessionWorker::FAcNativeSessionWorker(ISocketSubsystem& InSockets, const FString& InHost, uint16 InPort,
 	const FString& InAccount, FString& InOutPassword, const FString& InDatDirectory, bool bInDecalEndpoint,
-	const FString& InOverlaySourceKey)
+	const FString& InOverlaySourceKey, bool bInGdleServer)
 	: Sockets(InSockets), Host(InHost), Port(InPort),
 	  ClientRules(AcCore::FindClientRuleProfile(TCHAR_TO_UTF8(*InHost), InPort,
 		  HasDarkDestinyDats(InDatDirectory))),
 	  Account(InAccount), DatDirectory(InDatDirectory), OverlaySourceKey(InOverlaySourceKey),
-	  bDecalEndpoint(bInDecalEndpoint), Password(MoveTemp(InOutPassword))
+	  bDecalEndpoint(bInDecalEndpoint), bGdleServer(bInGdleServer), Password(MoveTemp(InOutPassword))
 {
 }
 
@@ -189,6 +189,7 @@ uint32 FAcNativeSessionWorker::Run()
 	const double Now = FPlatformTime::Seconds();
 	AcCore::FTransportStep Login = Connection.BeginLogin(Server, Auth, Now);
 	ScrubBytes(Auth.ExtraData.data(), Auth.ExtraData.size());
+	ScrubBytes(Auth.Account.data(), Auth.Account.size()); // A GDLE login carries the password here.
 	if (!Login.bAccepted)
 	{
 		Finish(EAcNativeSessionError::Authentication);
@@ -306,9 +307,13 @@ FAcNativeGameplayStatus FAcNativeSessionWorker::GetGameplayStatus() const
 bool FAcNativeSessionWorker::BuildAuth(const FTCHARToUTF8& AccountUtf8, AcCore::FTransportLogon& OutAuth)
 {
 	FTCHARToUTF8 PasswordUtf8(*Password, Password.Len());
-	const bool bAccepted = AcCore::MakeTransportPasswordAuth(
-		std::string_view(AccountUtf8.Get(), AccountUtf8.Length()),
-		std::string_view(PasswordUtf8.Get(), PasswordUtf8.Length()), 0, OutAuth);
+	const std::string_view AccountName(AccountUtf8.Get(), AccountUtf8.Length());
+	const std::string_view PasswordText(PasswordUtf8.Get(), PasswordUtf8.Length());
+	// Old GDL servers drop the login form ACE takes; stock launchers send every GDLE server the older one. It cannot
+	// carry an account name with a colon, which a later GDLE still accepts in the other form.
+	const bool bAccepted = bGdleServer && AccountName.find(':') == std::string_view::npos
+		? AcCore::MakeTransportAccountPasswordAuth(AccountName, PasswordText, 0, OutAuth)
+		: AcCore::MakeTransportPasswordAuth(AccountName, PasswordText, 0, OutAuth);
 	ScrubBytes(const_cast<char*>(PasswordUtf8.Get()), PasswordUtf8.Length());
 	Scrub(Password);
 	return bAccepted;
@@ -416,7 +421,8 @@ void FAcNativeSessionWorker::Apply(AcCore::FTransportStep Step)
 	Deadline = Step.Deadline;
 	if (State == AcCore::ETransportState::Refused)
 	{
-		Error = EAcNativeSessionError::Authentication;
+		Error = Step.OldRefusal == AcCore::EOldLoginRefusal::ServerFull
+			? EAcNativeSessionError::ServerFull : EAcNativeSessionError::Authentication;
 	}
 	else if (!Deadline && Error == EAcNativeSessionError::None && Phase != EAcNativeSessionPhase::Closing)
 	{
@@ -622,7 +628,7 @@ const AcCore::FClientRuleProfile& FAcNativeSession::GetClientRules() const
 
 TUniquePtr<FAcNativeSession> FAcNativeSession::Start(const FString& Host, uint16 Port, const FString& Account,
 	FString& Password, const FString& DatDirectory, bool bDecalEndpoint, const FString& OverlaySourceKey,
-	bool bRynthLinkEndpoint)
+	bool bRynthLinkEndpoint, bool bGdleServer)
 {
 	ISocketSubsystem* Sockets = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
 	if (!Sockets)
@@ -634,7 +640,7 @@ TUniquePtr<FAcNativeSession> FAcNativeSession::Start(const FString& Host, uint16
 	// A plugin host the developer attaches by hand is taken as running for the whole session.
 	const bool bManualDecalHost = FParse::Param(FCommandLine::Get(), TEXT("MattekarNativeDecal"));
 	Session->Worker = MakeUnique<FAcNativeSessionWorker>(*Sockets, Host, Port, Account, Password, DatDirectory,
-		bDecalEndpoint || bManualDecalHost, OverlaySourceKey);
+		bDecalEndpoint || bManualDecalHost, OverlaySourceKey, bGdleServer);
 	Session->Worker->SetDecalHostActive(bManualDecalHost);
 	const bool bRynthConnect = CVarRynthLink.GetValueOnAnyThread()
 		|| FParse::Param(FCommandLine::Get(), TEXT("MattekarRynthLink"));

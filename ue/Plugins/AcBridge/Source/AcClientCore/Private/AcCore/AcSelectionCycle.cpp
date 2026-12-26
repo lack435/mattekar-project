@@ -30,7 +30,7 @@ namespace AcCore
 	// SelectNext's sentinel score: farther than anything the radar shows.
 	static constexpr float FarScore = 73728.0f;
 
-	enum class ECandidateKind : uint8_t { Item, Compass, Monster, Player, UnopenedCorpse, Interactable, Anyone };
+	enum class ECandidateKind : uint8_t { Item, Compass, Monster, Player, UnopenedCorpse, Interactable, Anyone, Anything };
 
 	struct FSelectionKey
 	{
@@ -192,6 +192,8 @@ namespace AcCore
 		case ECandidateKind::UnopenedCorpse:
 			return (Description.DescriptionFlags & CorpseFlag) != 0 &&
 				(!IsCorpseOpened || !IsCorpseOpened(Id));
+		case ECandidateKind::Anything:
+			return true;
 		case ECandidateKind::Anyone:
 			return IsOfKind(World, Player, Id, Object, ECandidateKind::Player, IsCorpseOpened) ||
 				IsOfKind(World, Player, Id, Object, ECandidateKind::Interactable, IsCorpseOpened);
@@ -264,13 +266,13 @@ namespace AcCore
 		}
 		else if (Step > 0)
 		{
-			Found = SelectNext(World, Context, false, false, Kind, false);
-			Found = Found ? Found : SelectNext(World, Context, true, true, Kind, false);
+			Found = SelectNext(World, Context, false, false, Kind, false, IsExcluded);
+			Found = Found ? Found : SelectNext(World, Context, true, true, Kind, false, IsExcluded);
 		}
 		else
 		{
-			Found = SelectNext(World, Context, true, false, Kind, false);
-			Found = Found ? Found : SelectNext(World, Context, false, true, Kind, false);
+			Found = SelectNext(World, Context, true, false, Kind, false, IsExcluded);
+			Found = Found ? Found : SelectNext(World, Context, false, true, Kind, false, IsExcluded);
 		}
 		return Found ? std::optional<uint32_t>{Found} : std::nullopt;
 	}
@@ -358,6 +360,26 @@ namespace AcCore
 			Step = ETargetStep::Nearest;
 		}
 		return Cycle(World, Context, Kind, Step == ETargetStep::Nearest ? 0 : Step == ETargetStep::Next ? 1 : -1);
+	}
+
+	bool IsPlaced(const FShadowState& World, uint32_t Id)
+	{
+		return FindPlaced(World, Id) != nullptr;
+	}
+
+	std::optional<uint32_t> FindAimTarget(const FShadowState& World, ETargetStep Step,
+		const FSelectionKeyContext& Context, const std::function<bool(uint32_t)>& Accepts)
+	{
+		constexpr float AimReach = 25.0f;
+		FSelectionKeyContext Near = Context;
+		Near.Reach = std::min(Context.Reach.value_or(AimReach), AimReach);
+		if (!Context.Selection || !FindPlaced(World, Context.Selection) || !Accepts(Context.Selection))
+		{
+			Step = ETargetStep::Nearest;
+		}
+		return Cycle(World, Near, ECandidateKind::Anything,
+			Step == ETargetStep::Nearest ? 0 : Step == ETargetStep::Next ? 1 : -1, false,
+			[&Accepts](uint32_t Id) { return !Accepts(Id); });
 	}
 
 	std::optional<uint32_t> FindUseTarget(const FShadowState& World, const FSelectionKeyContext& Context,

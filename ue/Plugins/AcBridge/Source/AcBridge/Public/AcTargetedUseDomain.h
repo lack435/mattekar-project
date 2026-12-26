@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "AcDomain.h"
 #include "AcEscapeDismissable.h"
+#include "AcGamepadWindow.h"
 #include "AcUiInventoryModel.h"
 #include "AcTargetedUseDomain.generated.h"
 
@@ -86,6 +87,28 @@ public:
 	bool HasActiveClientQuestion() const { return ActiveConfirmationGeneration != 0u; }
 	/** Detach the Inventory footer during a view handoff without answering the question. */
 	void WithdrawInventoryClientQuestion();
+
+	/** #9506: what a gamepad's buttons do in target mode while it plays the game (AcTargetedUseGamepad.cpp). */
+	struct FGamepadAim
+	{
+		/** What the use button does to the selection; empty while the selection is no target. */
+		FText Press;
+		/** The item can be used on the player. */
+		bool bTakesPlayer = false;
+		/** On something in the world; else only on the player's own things, in the Inventory. */
+		bool bTakesWorld = false;
+	};
+	FGamepadAim DescribeGamepadAim(uint32 SelectedIid) const;
+	/** The armed item can be used on it. */
+	bool IsGamepadTarget(uint32 Iid) const;
+	/** The use button: the selection is the target. One that is not says why, and target mode stays. */
+	void AimAtSelection(uint32 SelectedIid);
+	/** What A does to an item in a window that is no target: it says to choose one, and nothing else happens to the item. */
+	FAcGamepadWindow::FItemPress DescribeRefusedPress();
+	/** The same for the player. */
+	void AimAtPlayer();
+	/** For a window's button that does so; false when the armed item can't be used on the player. */
+	bool CanAimAtPlayer() const;
 
 	/** Tests: a domain on this Inventory with no bridge (no cursor, Escape registry or world). */
 	void ConnectForTesting(UAcInventoryDomain& InInventory);
@@ -192,5 +215,7 @@ private:
 	/** Tests: the presentation IsPresentationLive reads (the native presentation mode, and whether retail's UI is hosted). */
 	TOptional<EAcLegacyViewMode> PresentationModeForTesting;
 	bool bRetailUiHostingForTesting = false;
+	/** Tests: what the armed item takes, the native session's answer. */
+	TFunction<bool(uint32 Iid)> AimTargetForTesting;
 #endif
 };

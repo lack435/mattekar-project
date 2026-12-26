@@ -8,6 +8,7 @@
 #include <vector>
 #include "AcWorldStreamer.generated.h"
 
+namespace AcEnvCellBlock { struct FSource; }
 class UAcBridgeSubsystem;
 class UAcAssetLibrary;
 class FAcDatMesh;
@@ -118,6 +119,8 @@ public:
 	bool VisitAllEnvCellBlocks(TFunctionRef<void(uint32 LandblockWord, const TMap<uint32, FAcEnvCell>& Cells)> Visit) const;
 	/** One bin block's EnvCells in export order for the wide Olthoi room generator (#4432). */
 	bool SnapshotEnvCellBlock(uint32 LandblockWord, TArray<TPair<uint32, FAcEnvCell>>& OutCells) const;
+	/** What AcEnvCellBlock::Read needs to read that block on another thread; false without a bin-backed export. */
+	bool FindEnvCellBlockSource(uint32 LandblockWord, AcEnvCellBlock::FSource& OutSource) const;
 	/** Snapshot the live map's connected area. Pending DDD records defer the snapshot. */
 	bool SnapshotNativeDungeonMap(uint32 LandblockWord, uint16 StartCell, TArray<TPair<uint32, FAcEnvCell>>& OutCells, bool& bOutPending);
 	uint64 GetDatRoomGeometryRevision() const;
@@ -577,6 +580,7 @@ private:
 	friend class FAcWorldTeardownSkipsRedundantDestroyTest;
 	friend class FAcNativeParticleRoomAdmissionTest;
 	friend class FAcWorldStreamerInteriorAmbientTest;
+	friend class FAcWorldStreamerInteriorAmbientDriftTest;
 	friend class FAcDungeonVolumeLightingTest;
 	friend class FAcWorldStreamerDepthNudgeTest;
 	friend class FAcOriginalViewTerrainCutTest;
@@ -589,6 +593,7 @@ private:
 	friend class FAcSmithExteriorTest;
 	friend class FAcCeilingArtTest;
 	friend class FAcFloatingTowerRoomRetryTest;
+	friend class FAcDungeonBlockSourceTest;
 	friend class FAcAuthoredSurfaceTierTest;
 	friend class FAcFindSceneActorsTest;
 	friend class FAcPlacedContentFestiveTest;
@@ -625,6 +630,10 @@ private:
 	/** Re-apply ac.InteriorCellAmbient to every spawned interior EnvCell mesh when the cvar
 	 *  changes (spawns read it once); cheap no-op when unchanged. */
 	void ReapplyEnvCellInteriorAmbient();
+	/** Give the building of each room that joined this tick the glow it was spawned with, so its rooms match. */
+	void MatchJoinedRoomGlow();
+	/** Write the glow to a built or building cell's meshes; returns how many. A dungeon cell takes none. */
+	int32 WriteRoomGlow(uint32 FullCellId, float Ambient);
 	/** Light mirrored objects for where they stand (AcOccupantLighting.h): every object in a building
 	 *  interior takes the room's constant ambient (ac.InteriorObjectAmbient), occupants outdoors the
 	 *  night glow (ac.NightCharacterAmbient), and occupants in a dungeon their own flat ambient

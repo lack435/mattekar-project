@@ -24,6 +24,7 @@ void FAcGamepadFocus::DescribeButtons(const FScene& Scene, TArray<FAcGamepadHint
 		Out.Add({LT, LOCTEXT("LeastMost", "Least or Most"), RT});
 		Out.Add({A, LOCTEXT("Confirm", "Confirm")});
 		Out.Add({B, LOCTEXT("Cancel", "Cancel")});
+		Out.Add({EKeys::Gamepad_Special_Left, LOCTEXT("BackToGame", "Back to Game")});
 		return;
 	}
 	if (Layer)
@@ -32,12 +33,8 @@ void FAcGamepadFocus::DescribeButtons(const FScene& Scene, TArray<FAcGamepadHint
 		{
 			Out.Add({A, LOCTEXT("Select", "Select")});
 		}
-		const bool bQuestion = Question && !Scene.Menu;
-		Out.Add({B, bQuestion ? Question->DeclineLabel : LOCTEXT("Back", "Back")});
-		if (bQuestion)
-		{
-			Out.Add({EKeys::Gamepad_Special_Left, LOCTEXT("BackToGame", "Back to Game")});
-		}
+		Out.Add({B, Question && !Scene.Menu ? Question->DeclineLabel : LOCTEXT("Back", "Back")});
+		Out.Add({EKeys::Gamepad_Special_Left, LOCTEXT("BackToGame", "Back to Game")});
 		return;
 	}
 	const FWindow* Window = FindWindow(Scene, Mark.Window);
@@ -107,7 +104,7 @@ void FAcGamepadFocus::DescribeButtons(const FScene& Scene, TArray<FAcGamepadHint
 			ShoulderLabel = LOCTEXT("ByTen", "By 10");
 		}
 	}
-	else if (Press.bOnlyPress || Press.bToActions)
+	else if (Press.bOnlyPress || Press.bToActions || Press.bNoClick)
 	{
 		if (!Press.Label.IsEmpty())
 		{
@@ -120,7 +117,8 @@ void FAcGamepadFocus::DescribeButtons(const FScene& Scene, TArray<FAcGamepadHint
 	}
 	else if (Widget && SAcUiItemSlot::Cast(*Widget))
 	{
-		Out.Add({A, FText::Format(LOCTEXT("ItemPress", "{0} (Hold: Move)"), Press.Label)});
+		Out.Add({A, Press.Label.IsEmpty() ? LOCTEXT("OnlyMove", "Hold: Move")
+			: FText::Format(LOCTEXT("ItemPress", "{0} (Hold: Move)"), Press.Label)});
 		Out.Add({EKeys::Gamepad_FaceButton_Left, Options});
 	}
 	else if (Press.Add)
@@ -154,9 +152,10 @@ void FAcGamepadFocus::DescribeButtons(const FScene& Scene, TArray<FAcGamepadHint
 		}
 	}
 	AddShoulders();
-	Out.Add({B, Window && Window->Offer.Over ? LOCTEXT("Cancel", "Cancel") : LOCTEXT("Close", "Close")});
+	Out.Add({B, Scene.bCancelsFirst || (Window && Window->Offer.Over) ? LOCTEXT("Cancel", "Cancel") : LOCTEXT("Close", "Close")});
 	Out.Add({EKeys::Gamepad_LeftThumbstick, LOCTEXT("Cursor", "Cursor")});
-	Out.Add({EKeys::Gamepad_Special_Left, LOCTEXT("BackToGame", "Back to Game")});
+	Out.Add({EKeys::Gamepad_Special_Left, Scene.bAimsAtWorld ? LOCTEXT("ChooseInWorld", "Choose in the World")
+		: LOCTEXT("BackToGame", "Back to Game")});
 }
 
 #undef LOCTEXT_NAMESPACE

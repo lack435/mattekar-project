@@ -89,6 +89,11 @@ namespace AcItemExamineLines
 	 * appraisal's word, which is as old as the appraisal. Retail's examine panel shows its appraisal's. Unset: not known.
 	 */
 	TOptional<int32> CurrentValue(const FContext& Context);
+	/**
+	 * What the item weighs: the appraisal's word, but for a stack the client's own record, which follows its size
+	 * (#9655). Retail's examine panel shows its appraisal's. Unset: not known.
+	 */
+	TOptional<int32> CurrentBurden(const FContext& Context);
 	/** Value and burden, then its make: workmanship, material, gems, tinkering, set and ratings. Detail may be null. */
 	void AppendBasics(const FContext& Context, FAcUiRichTooltipContent& Out);
 	/** The weapon and caster lines (Detail required). */

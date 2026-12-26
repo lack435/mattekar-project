@@ -61,9 +61,11 @@ namespace AcCharacterLod
 	USkeletalMesh* BuildMesh(const FAcRuntimeSkeletalMeshData& Detail, TConstArrayView<FAcRuntimeSkeletalMeshData> Coarser,
 		const FAcCharacterLodRule& Rule, TConstArrayView<UMaterialInterface*> Materials, USkeleton* Skeleton, FString& OutError);
 
-	/** Any thread: the levels of BuildMesh, checked and with their render buffers filled. Null with OutError when refused. */
+	/** Any thread: the levels of BuildMesh, checked and with their render buffers filled. Null with OutError when refused.
+	 *  bKeepGeometry as FAcRuntimeSkeletalMesh::Prepare. */
 	TSharedPtr<FAcRuntimeSkeletalPrepared> PrepareMesh(const FAcRuntimeSkeletalMeshData& Detail,
-		TConstArrayView<FAcRuntimeSkeletalMeshData> Coarser, const FAcCharacterLodRule& Rule, FString& OutError);
+		TConstArrayView<FAcRuntimeSkeletalMeshData> Coarser, const FAcCharacterLodRule& Rule, FString& OutError,
+		bool bKeepGeometry = true);
 	/** Game thread: BuildMesh's mesh from what PrepareMesh filled for the same Detail (its buffers are taken). */
 	USkeletalMesh* BuildPreparedMesh(const FAcRuntimeSkeletalMeshData& Detail, FAcRuntimeSkeletalPrepared& Prepared,
 		TConstArrayView<UMaterialInterface*> Materials, USkeleton* Skeleton, FString& OutError);

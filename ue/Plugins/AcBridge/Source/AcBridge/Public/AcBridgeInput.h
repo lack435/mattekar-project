@@ -24,6 +24,7 @@ class UInputMappingContext;
 class APlayerController;
 class UGameViewportClient;
 class UAcLobbyDomain;
+class UAcUiConfirmation;
 struct FInputActionValue;
 struct FAcNativeCombatInput;
 enum class EAcNativeMovementAction : uint8;
@@ -141,6 +142,11 @@ public:
 	/** The windows' mark, which has the pad's buttons while it is on. */
 	FAcGamepadFocus& GetGamepadFocus() { return GamepadFocus; }
 	const FAcGamepadFocus& GetGamepadFocus() const { return GamepadFocus; }
+	/** Target mode, while the pad plays the game: its buttons choose the target. */
+	class UAcTargetedUseDomain* FindGamepadAim() const;
+	/** The button that chooses the player, and what is chosen now. */
+	FKey FindGamepadAimSelfKey() const;
+	uint32 GetGamepadAimTarget() const;
 	FAcGamepadWheel& GetGamepadWheel() { return GamepadWheel; }
 	const FAcGamepadWheel& GetGamepadWheel() const { return GamepadWheel; }
 	/** The button the wheel of windows is on does something else when tapped. */
@@ -501,14 +507,25 @@ private:
 	/** The movement stick as buttons, and the heading that goes with them; unset leaves the buttons as they are. */
 	TOptional<float> ApplyMoveStick(uint32& InOutButtons, float DeltaSeconds);
 	bool DispatchGamepadBinding(FName ActionId);
+	/**
+	 * A key press on its way to the game: true when it is the pad's first since the mouse was used and an open window
+	 * waits for the pad. It only hands the window over; the character does nothing.
+	 */
+	bool HandGamepadOver(const FKey& Key, bool bRepeat);
 	/** A key press on its way to the game: true when the wheel of windows takes it, before all else of the pad's. */
 	bool HandleGamepadWheelPress(const FKeyEvent& Event);
 	/** The same for a held trigger's set. */
 	bool HandleGamepadCrossPress(const FKey& Key, bool bRepeat, bool bGameHasPad);
+	bool IsGamepadButtonOf(FName ActionId, const FKey& Key) const;
+	/** The same in target mode (UAcTargetedUseDomain): none of its buttons ever does what it does otherwise. */
+	bool HandleGamepadAimPress(const FKey& Key, bool bRepeat);
 	/** The same for the window cursor, after the trigger sets. */
 	bool HandleGamepadCursorPress(const FKey& Key, bool bRepeat);
 	/** What Escape closes, without opening the System Menu; whether there was anything. */
 	bool CloseTopForGamepad();
+	/** Back to the game: no menu or question of a window stays open behind, each answered as the cancel button does. */
+	void LeaveMenusForGamepad();
+	TArray<UAcUiConfirmation*> FindPendingQuestions() const;
 	/** While the pad plays the game, B and View take the keyboard from a text field, which holds every other button back. */
 	bool LeaveTextFieldForGamepad(const FKey& Key);
 	void ResetBindings();
@@ -718,6 +735,8 @@ private:
 	FAcGamepadLockOn GamepadLockOn;
 	FAcGamepadFocus GamepadFocus;
 	FAcGamepadWheel GamepadWheel;
+	/** Until when a second press on the button that chose a target is still that. */
+	double GamepadAimedUntil = 0.0;
 	bool bMouseHiddenForGamepad = false;
 	FGamepadStick MoveStick;
 	FGamepadStick LookStick;
@@ -798,6 +817,8 @@ private:
 #if WITH_DEV_AUTOMATION_TESTS
 	/** Stands in for the bridge's in-world frame flag in a test world, which has no bridge frames. */
 	TOptional<bool> InWorldOverrideForTest;
+	TWeakObjectPtr<class UAcTargetedUseDomain> GamepadAimForTest;
+	TOptional<uint32> GamepadAimTargetForTest;
 #endif
 	/** Rate limit for "World click dropped" (#7462, #8422). */
 	FAcRepeatLogThrottle DroppedWorldClickLog{2.0, 30.0};

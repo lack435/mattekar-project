@@ -143,4 +143,8 @@ namespace AcPrimitiveDataSlots
 	inline constexpr int32 SeasonVanishAllowed = 23;
 	/** M_dock: bay, shore edge, trim and end in slots 24-27. */
 	inline constexpr int32 DockBay = 24;
+	/** The winter snow of a roof under its snow layer, which takes WinterAffinity off it: the painted cap keeps this much
+	 *  on the pitches too steep for the layer (WinterCapSteepAffinity).
+	 *  Its own slot: docks take a snow layer too, and read 24-27. */
+	inline constexpr int32 WinterSteepAffinity = 28;
 }

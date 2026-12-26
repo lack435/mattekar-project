@@ -576,6 +576,22 @@ keyboard; the camera stays where it was. Settings > Gamepad > Lock On in Combat 
 stance, until R3 lets go for the rest of that fight. While locked, the markers around the target close into corner brackets, and
 the target panel has brackets too.
 
+An item that needs a target (a healing kit, a key) waits for one: a line at the foot of the screen names the buttons, and
+the pad's other actions rest until it is chosen (`HandleGamepadAimPress`, `UAcTargetedUseDomain::DescribeGamepadAim`):
+
+| Button | While an item waits for its target |
+|---|---|
+| A | Use it on the selected target; when that is none, only a message says so. Never opens, loots or talks |
+| X | On yourself, for an item that allows it (Y when X is the use, cancel or target button) |
+| LB / RB, D-pad up | Previous / next / nearest within 25 m of what the item takes: players for a kit, doors and chests for a key |
+| B | Cancel, in a window too, before it closes anything |
+| LT / RT and a slot | Cancel, and use that slot's item, unless it is the same one |
+
+In the Inventory A uses it on the item under the mark, or on yourself with the mark on the main pack; on anything else, and in
+every other window, A does nothing to an item but say to choose a target. View goes back to the
+game with the item still waiting. Sticks, jump and the wheel go on as before. A spell never waits: it is cast on the
+selected target.
+
 Held, View opens a wheel of the menu bar's eight entries (`FAcGamepadWheel`, run and drawn by `UAcGamepadWheelDomain`), in
 the world and over a window. Either stick or the D-pad marks one; letting go of View, or A, opens it. With nothing marked,
 or with B, nothing opens. A window that is open already is marked by a bar on its rim, and choosing it goes back to it; an
@@ -584,8 +600,23 @@ until both sticks have been let go; autorun and a lock on a target stay as they 
 the world closes it. On a button that does nothing else the wheel opens at once; on any other it leaves the tap to the
 action there, so sharing a button with it is no conflict (`bSharesButton`).
 
+Y on the open wheel is chat. The chat entry, opened by it, by a tell or by Focus Chat bound to a pad button, brings the
+on-screen keyboard while a pad is in use (`UAcGamepadTypingDomain`), and so does a text field the free cursor clicks. The
+character stands meanwhile, the entry keeps what was typed when the keyboard is closed, and the pad goes back to what it had:
+
+| Button | On-screen keyboard |
+|---|---|
+| D-pad, left stick | Step over the keys; in chat, up from the top row brings back earlier lines |
+| A / X / Y | Type / delete / space |
+| LB / RB | Move the caret |
+| LT / RT | Shift (twice: capitals) / symbols |
+| Start | Done; in chat, send |
+| R3, right stick | In chat, the next channel that can be spoken in / read back |
+| B, View | Close |
+
 A window that opens while a pad is in use has the pad, with a mark on one item or control (`FAcGamepadFocus`, run by
-`UAcGamepadCursorDomain`; `FAcGamepadCursor` is the pointer under it). It opens on the first item, or where the window
+`UAcGamepadCursorDomain`; `FAcGamepadCursor` is the pointer under it). With a window open and the mouse used last, the
+pad's first press only takes the window, whatever the button, and does nothing else. It opens on the first item, or where the window
 was last left. The character and the camera rest meanwhile, and a line along the foot of the screen names the buttons:
 
 | Button | In a window |
@@ -594,14 +625,14 @@ was last left. The character and the camera rest meanwhile, and a line along the
 | A | An item's obvious action (use, equip, take, take off, store, sell; add, for a vendor's goods; put on a button, for a spell); any other control, press it |
 | A, held 0.3 s on an item | Pick it up; then step, A puts it down and B puts it back. On a vendor's goods, go on adding, by 10 and 100 in time |
 | X | The item's or the spell's menu, stepped the same way |
-| Y | The window's main action (Loot All, Buy, Cast the marked spell); one that takes something away (Sell) is held 0.6 s, a ring filling round its picture |
+| Y | The window's main action (Loot All, Buy, Cast the marked spell); one that takes something away (Sell, Accept a trade, pay for a house where no question follows) is held 0.6 s, a ring filling round its picture |
 | LB / RB | Previous / next tab; in the Inventory, pack; at a vendor, category |
 | LT / RT | Previous / next part of the window (equipment, items, packs), then the next window, where it opens |
 | Right stick | Scroll |
-| R3 | More detail in the tooltip |
+| R3 | More detail in the tooltip, on the free cursor too |
 | B | Put back, else answer a question no, else what Escape closes |
 | L3 | The free cursor on or off, below |
-| View | Back to the game with the window left open, as it is let go; D-pad left returns to it. Held, the wheel, below |
+| View | Back to the game with the window left open, as it is let go: an open menu closes and a window's question is answered no; D-pad left returns to it. Held, the wheel, below |
 
 A question in a window is stepped too, on Cancel first when the answer can't be undone. Asked how many, left and right
 change it by 1 (faster when held), up, down, LB and RB by 10, and LT and RT go to the least and the most. A line of a
@@ -609,7 +640,12 @@ vendor's trade is one stop: left and right change a purchase by 1, LB and RB by 
 entry that is off can be stepped to, for its reason; A does nothing there. What A does to an item is settled when it
 goes down, and stays the same while a chest or a vendor is open. A on a text
 field opens the on-screen keyboard. Every kit window is stepped with nothing of its own; what a window adds is in its
-`DescribeForGamepad` (`AcGamepadWindow.h`).
+`DescribeForGamepad` (`AcGamepadWindow.h`). Salvage, Housing and Trade are filled from the Inventory, so while it is open
+they leave the mark there (`OpensOn`), where A adds an item and Y does the window's main action. Taking the last item out
+puts it back there.
+
+A hint that names what to press names the pad's button while a pad is in use, and changes with the device
+(`AcShellGamepad::ForDevice`, `FollowDevice`); with the switch off it is always the mouse's.
 
 On the character sheet the row under the mark is the selected one, so its cost shows with no press. A on an attribute, a
 vital or a trained skill goes to the +1 button, and there each press raises it by one (held, once); +10 is under it, B goes
@@ -772,7 +808,7 @@ remain hypotheses until their exact runtime semantic is proved.
 | 21 | SpellDuration | On | Candidate pending native-presentation value |
 | 22 | DisableHouseRestrictionEffects | Off | Excluded; legacy renderer effect |
 | 23 | DragItemOnPlayerOpensSecureTrade | Off | Candidate |
-| 24 | DisplayAllegianceLogonNotifications | Off | Candidate |
+| 24 | DisplayAllegianceLogonNotifications | Off | Allowlist (#9637); Gameplay > Chat |
 | 25 | UseChargeAttack | On | Candidate |
 | 26 | UseCraftSuccessDialog | Off | Allowlist (ADR 0040) |
 | 27 | HearAllegianceChat | On | Candidate |
@@ -808,10 +844,12 @@ remain hypotheses until their exact runtime semantic is proved.
 |---|---|---|---|
 | `gameplay.show_helm` | Show Helm | 47, direct | Shows the helm or head gear this character wears; the server sends the new appearance to everyone around. |
 | `gameplay.show_cloak` | Show Cloak | 50, direct | Shows the cloak this character wears; the server sends the new appearance to everyone around. |
+| `gameplay.display_allegiance_logon_notifications` | Show Allegiance Logons | 24, direct | Shows a line in chat when your monarch, your patron or one of your vassals logs in or out. The server sends them only while it is on. |
 | `gameplay.hear_pk_death_messages` | Listen to PK Death Messages | 52, direct | Shows a line in chat when one player kills another, wherever it happens. Off, the native session drops the line. |
 | `gameplay.accept_allegiance_requests` | Accept Allegiance Requests | 1, inverted `IgnoreAllegianceRequests` | Allows other players to send allegiance requests to this character. |
 | `gameplay.accept_fellowship_requests` | Accept Fellowship Requests | 2, inverted `IgnoreFellowshipRequests` | Allows other players to send fellowship requests to this character. |
 | `gameplay.accept_trade_requests` | Accept Trade Requests | 3, inverted `IgnoreTradeRequests` | Allows other players to open secure trade with this character. |
+| `gameplay.drag_item_on_player_opens_secure_trade` | Drag Item on Player Opens Secure Trade | 23, direct | Dropping an item on another player offers it in a secure trade. Off, the item is given at once. |
 | `gameplay.auto_accept_fellowship_requests` | Automatically Accept Fellowship Requests | 18, direct | Automatically joins incoming fellowship requests; distinct from allowing requests. |
 | `gameplay.coordinates_on_radar` | Show Coordinates on Radar | 20, direct | Shows the character's client-authored coordinates on the Mattekar radar. |
 | `gameplay.vivid_targeting_indicator` | Vivid Targeting Indicator | 14, direct | Marks your selected target with bright corner markers, and with an arrow at the screen's edge while it is off-screen. |

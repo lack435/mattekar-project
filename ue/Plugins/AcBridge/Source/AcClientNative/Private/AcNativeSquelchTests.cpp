@@ -157,9 +157,17 @@ bool FAcNativeSquelchTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("a filter without a dashed type"), FilterError(TEXT("/filter Tell")),
 		FString(TEXT("You must specify a valid message type prefixed by a dash.")));
 	TestEqual(TEXT("a well-formed filter has no error"), FilterError(TEXT("/filter -Tell -Emote")), FString());
+	Worker->CopySocial(Revision, Snapshot);
+	const uint32 IdleStatus = Snapshot.StatusGeneration;
 	TestTrue(TEXT("server-backed mutation queues through ordinary chat"),
 		Worker->RequestChatCommand(TEXT("/squelch -reply")) == EAcNativeGameplayResult::Queued &&
 		Worker->RequestChatCommand(TEXT("/filter -Tell")) == EAcNativeGameplayResult::Unavailable);
+	TestTrue(TEXT("a request's status is a new line"), Worker->CopySocial(Revision, Snapshot) &&
+		Snapshot.bSquelchPending && Snapshot.StatusGeneration != IdleStatus);
+	const uint32 PendingStatus = Snapshot.StatusGeneration;
+	Access::SetDatabase(*Worker, {});
+	TestTrue(TEXT("a later roster update carries the same line, not a new one (#9647)"),
+		Worker->CopySocial(Revision, Snapshot) && Snapshot.StatusGeneration == PendingStatus);
 	Access::Close(*Worker);
 	TestTrue(TEXT("closing clears the server snapshot and pending request"),
 		Worker->CopySocial(Revision, Snapshot) && !Snapshot.Squelch && !Snapshot.bSquelchPending);

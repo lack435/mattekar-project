@@ -107,7 +107,14 @@ namespace AcCore
 					const uint32_t NewId = Reader.U32();
 					if (bSelected && Index <= 255)
 					{
-						InOutParts.TextureChanges.push_back({static_cast<uint8_t>(Index), OldId, NewId});
+						// The garment put on last is the one seen, as retail's (ObjDesc_RemoveDuplicateTextureMapChange): boots
+						// over trousers change the same texture of the same shin.
+						std::vector<FTextureMapChange>& Changes = InOutParts.TextureChanges;
+						Changes.erase(std::remove_if(Changes.begin(), Changes.end(), [&](const FTextureMapChange& Earlier)
+						{
+							return Earlier.PartIndex == Index && Earlier.OldTextureId == OldId;
+						}), Changes.end());
+						Changes.push_back({static_cast<uint8_t>(Index), OldId, NewId});
 					}
 				}
 			}

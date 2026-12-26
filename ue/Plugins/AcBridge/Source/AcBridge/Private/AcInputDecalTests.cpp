@@ -216,34 +216,20 @@ bool FAcDecalZoomResetTest::RunTest(const FString&)
 	Access::SetNativeLobby(*Input, *Lobby);
 	Input->SetOriginalViewBindingsActive(true, true);
 	Access::SetDecalKeymap(*Input, FAcOriginalViewKeymap{});
-	const FAcOriginalViewCameraControls& Camera = Input->GetOriginalViewCamera();
-	const auto Tick = [Input]()
-	{
-		Access::TickOriginalViewZoom(*Input, FPlatformTime::Seconds() + 0.02);
-	};
 
 	Input->ApplyDecalKey(0x100, 0x6B, 1); // Numpad plus.
-	const FVector Pressed = Camera.GetOffset();
-	Tick();
-	TestTrue(TEXT("The posted press keeps zooming while held"), Camera.GetOffset().Size() > Pressed.Size());
+	TestTrue(TEXT("The posted press keeps zooming while held"), Access::MeasureHeldZoomStep(*Input) > 1.1);
 	Input->ReleaseDecalKeys();
-	const FVector Reset = Camera.GetOffset();
-	Tick();
-	TestEqual(TEXT("Producer reset releases posted zoom"), Camera.GetOffset(), Reset);
+	TestEqual(TEXT("Producer reset releases posted zoom"), Access::MeasureHeldZoomStep(*Input), 1.0);
 
-	Input->RestoreCameraPose(EAcCameraView::Follow, -15.0f, 600.0f, 0);
 	const int32 PhysicalFarther = Access::AddBinding(*Input, TEXT("camera.move_away"), EKeys::Add);
 	Access::Press(*Input, PhysicalFarther);
 	Input->ApplyDecalKey(0x100, 0x6B, 1);
 	Input->ReleaseDecalKeys();
-	const FVector SharedReset = Camera.GetOffset();
-	Tick();
 	TestTrue(TEXT("Producer reset preserves a physical hold on the same action"),
-		Camera.GetOffset().Size() > SharedReset.Size());
+		Access::MeasureHeldZoomStep(*Input) > 1.1);
 	Access::Release(*Input, PhysicalFarther);
-	const FVector Released = Camera.GetOffset();
-	Tick();
-	TestEqual(TEXT("Releasing the last binding stops zoom"), Camera.GetOffset(), Released);
+	TestEqual(TEXT("Releasing the last binding stops zoom"), Access::MeasureHeldZoomStep(*Input), 1.0);
 	return true;
 }
 

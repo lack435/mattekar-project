@@ -10,6 +10,7 @@
 namespace AcCore
 {
 	class FDatContainer;
+	class FEnvironmentOverride;
 
 	struct FRegionLightingSample
 	{
@@ -59,6 +60,9 @@ namespace AcCore
 		float MaxBright = -1.0f;
 	};
 
+	// The server's fog leaves these objects (the clouds) out of the sky.
+	inline bool IsSkyRowHiddenByFog(const FRegionSkyRow& Row) { return (Row.Properties & 0x2u) != 0; }
+
 	// A body of the celestial cast the retail bridge publishes as AcSky.
 	struct FCelestialBody
 	{
@@ -102,6 +106,9 @@ namespace AcCore
 		float V = 0.0f;
 	};
 
+	// The ambient light a surface receives: the source color at the level, each channel capped at full.
+	uint32_t ScaleAmbient(uint32_t Color, float Level);
+
 	class FDatRegionLighting final
 	{
 	public:
@@ -114,7 +121,11 @@ namespace AcCore
 		AC_CORE_API std::optional<FRegionDayPhase> FindDayPhase(double GameTime) const;
 		// No sample where either end of the interval has fog disabled: the renderer keeps its last fog.
 		AC_CORE_API std::optional<FRegionFogSample> SampleFog(const FRegionDayPhase& DayPhase) const;
-		AC_CORE_API FRegionFogSample SampleDeviceFog(const FRegionDayPhase& DayPhase, bool bEnclosed);
+		// The fog the device holds. The server's environment, when given, blends into the scheduled fog.
+		AC_CORE_API FRegionFogSample SampleDeviceFog(const FRegionDayPhase& DayPhase, bool bEnclosed,
+			const FEnvironmentOverride* Environment = nullptr);
+		double GetSkyPeriodSeconds() const { return SkyPeriodSeconds; }
+		double GetLightPeriodSeconds() const { return LightPeriodSeconds; }
 		// The day group's moving cloud layer, when it has a complete schedule.
 		AC_CORE_API std::optional<FRegionCloudSample> SampleCloud(const FRegionDayPhase& DayPhase) const;
 		size_t GetDayGroupCount() const { return DayGroups.size(); }
@@ -180,6 +191,8 @@ namespace AcCore
 		};
 
 		double ZeroTime = 0.0;
+		double SkyPeriodSeconds = 0.0;
+		double LightPeriodSeconds = 0.0;
 		uint32_t ZeroYear = 0;
 		float DayLength = 0.0f;
 		uint32_t DaysPerYear = 0;

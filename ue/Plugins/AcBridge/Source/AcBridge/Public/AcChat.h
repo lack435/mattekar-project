@@ -92,6 +92,12 @@ public:
 	bool GetCursorCertTextFixture(FVector2D& OutScreenPosition,
 		bool& bOutHovered, bool& bOutLeaseActive) const;
 	virtual bool DismissForEscape() override;
+	/** The entry shows the line sent before this one, or after; false with none. */
+	bool RecallLine(bool bOlder);
+	/** What the entry sends goes to the next channel that can be spoken in now. */
+	void StepTalkFocus();
+	/** The log, by this many of its views; down positive. */
+	void ScrollLog(float Views);
 
 	/** The window's tab (a detached one), or the Chat window's selected tab. */
 	FString GetShownTabId() const;

@@ -118,6 +118,7 @@ void FAcGamepadFocus::Follow(FAcGamepadCursor& Cursor, TConstArrayView<const voi
 		return;
 	}
 	bOn = bNewOn;
+	AwaitsSource = nullptr;
 	LetGo(Cursor);
 	ToldRow.Reset();
 	if (ActionsOf)
@@ -292,7 +293,7 @@ void FAcGamepadFocus::Tick(FFindScene FindScene, FAcGamepadCursor& Cursor, float
 	{
 		HoldSeconds.Reset();
 	}
-	if (HoldSeconds)
+	if (HoldSeconds && !Pressed.bNoClick)
 	{
 		*HoldSeconds += DeltaSeconds;
 		if (*HoldSeconds >= PickUpSeconds)
@@ -389,6 +390,7 @@ void FAcGamepadFocus::Act(const FScene& Scene, FAcGamepadCursor& Cursor, const F
 		return;
 	}
 	bOpening = false;
+	AwaitsSource = nullptr;
 	if (bPressing)
 	{
 		return;
@@ -441,6 +443,10 @@ void FAcGamepadFocus::Act(const FScene& Scene, FAcGamepadCursor& Cursor, const F
 		{
 			Marked.Options();
 		}
+		else if (Marked.bNoClick)
+		{
+			Marked.Act();
+		}
 		else
 		{
 			Cursor.Click(EKeys::RightMouseButton);
@@ -491,6 +497,7 @@ bool FAcGamepadFocus::StepValue(const FScene& Scene, const FIntPoint& Way)
 void FAcGamepadFocus::Step(const FScene& Scene, FAcGamepadCursor& Cursor, const FIntPoint& Way)
 {
 	bOpening = false;
+	AwaitsSource = nullptr;
 	LeftSeconds = 0.0f;
 	if (UAcUiDropdown::IsAnyListOpen())
 	{
@@ -787,7 +794,10 @@ void FAcGamepadFocus::PressAccept(const FScene& Scene, FAcGamepadCursor& Cursor)
 	}
 	else if (Row && Pressed.Act)
 	{
-		Cursor.Click(EKeys::LeftMouseButton);
+		if (!Pressed.bNoClick)
+		{
+			Cursor.Click(EKeys::LeftMouseButton);
+		}
 		Pressed.Act();
 	}
 	else if (Row && Row->GetRow() && Row->GetRow()->TakesDoubleClick())
@@ -821,11 +831,11 @@ void FAcGamepadFocus::ReleaseAccept(FAcGamepadCursor& Cursor)
 		{
 			return;
 		}
-		if (Pressed.bClick || Pressed.Act)
+		if (!Pressed.bNoClick && (Pressed.bClick || Pressed.Act))
 		{
 			Cursor.Click(EKeys::LeftMouseButton);
 		}
-		else
+		else if (!Pressed.bNoClick)
 		{
 			Cursor.DoubleClick();
 		}

@@ -192,6 +192,7 @@ void FAcNativeSessionWorker::ResetCharacterLocked()
 	// Keep the connection, DAT negotiation and Decal journal. Reset the reducers
 	// before any messages for the next character can populate them.
 	WorldState.Reset();
+	EnvironmentOverride = {};
 	bInitialLoginCompleteTaken = false;
 	UnreadItemsSeen = 0;
 	UnreadItemsSettleAt = 0.0;
@@ -352,8 +353,7 @@ void FAcNativeSessionWorker::ResetCharacterLocked()
 	bAllegianceRefreshQueued = false;
 	FellowshipInvite = {};
 	AllegianceInvite = {};
-	SocialStatus.Reset();
-	bSocialRefused = false;
+	SetSocialStatusLocked(TEXT(""), false);
 	ScriptEvents = {};
 	ParticleEvents.Reset();
 	TeleportParticleSequence = 0;
