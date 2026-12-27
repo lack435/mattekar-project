@@ -251,6 +251,7 @@ FAcVendorStagedRow& UAcVendorWidget::AcquireStagedRow(int32 SlotIndex)
 		const int32 LineIndex = StagedRows.Num();
 		const auto Name = [LineIndex](const TCHAR* Part) { return FName(*FString::Printf(TEXT("VendorStaged%s%d"), Part, LineIndex)); };
 		FAcVendorStagedRow Line;
+		Line.Heading = MakeInventoryText(&Tree, Name(TEXT("Heading")), FText::GetEmpty(), 0, AcTextStyle::TextMuted());
 		Line.Row = Tree.ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), Name(TEXT("Row")));
 		Line.ItemBox = Tree.ConstructWidget<USizeBox>(USizeBox::StaticClass(), Name(TEXT("ItemCell")));
 		Line.ItemBox->SetHeightOverride(static_cast<float>(AcUiKitMetrics::ListItemTileSize));
@@ -295,7 +296,18 @@ FAcVendorStagedRow& UAcVendorWidget::AcquireStagedRow(int32 SlotIndex)
 			RemoveSlot->SetHorizontalAlignment(HAlign_Center);
 			RemoveSlot->SetVerticalAlignment(VAlign_Center);
 		}
+		// In the list for good, and collapsed while unused. A row taken off and put back while something still holds its
+		// Slate widget (the gamepad's mark, a press on its way) shows its old numbers from then on.
+		for (UWidget* Part : {static_cast<UWidget*>(Line.Heading), static_cast<UWidget*>(Line.Row)})
+		{
+			Part->SetVisibility(ESlateVisibility::Collapsed);
+			if (UVerticalBoxSlot* AddedSlot = TradeList->AddChildToVerticalBox(Part))
+			{
+				AddedSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, GAcVendorRowGap));
+			}
+		}
 		StagedRows.Add(MoveTemp(Line));
+		ShowLineButtons(!bLineButtonsHidden);
 	}
 	return StagedRows[SlotIndex];
 }
@@ -390,39 +402,50 @@ void UAcVendorWidget::ApplyStagedRows(const FAcUiVendor& Vendor, const TArray<FA
 	const int32 Buys = Ordered.Num() - Sales;
 	if (Sales != ArrangedSales || Buys != ArrangedBuys)
 	{
-		// Only a change of shape re-lays the list (a stepper being typed in keeps its place otherwise).
 		ArrangedSales = Sales;
 		ArrangedBuys = Buys;
-		TradeList->ClearChildren();
-		const auto Add = [this](UWidget* Widget, float Top)
+		for (int32 Index = 0; Index < StagedRows.Num(); ++Index)
 		{
-			if (UVerticalBoxSlot* AddedSlot = TradeList->AddChildToVerticalBox(Widget))
+			const FAcVendorStagedRow& Line = StagedRows[Index];
+			const bool bShown = Index < Ordered.Num();
+			// The first of each group stands under the group's label.
+			const bool bHeads = bShown && (Index == 0 || Index == Sales);
+			Line.Row->SetVisibility(bShown ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+			Line.Heading->SetVisibility(bHeads ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+			if (bHeads)
 			{
-				AddedSlot->SetPadding(FMargin(0.0f, Top, 0.0f, GAcVendorRowGap));
+				Line.Heading->SetText(Index < Sales ? LOCTEXT("Selling", "Selling") : LOCTEXT("Buying", "Buying"));
+				CastChecked<UVerticalBoxSlot>(Line.Heading->Slot)->SetPadding(
+					FMargin(0.0f, Index > 0 ? AcUiKitMetrics::ListRowPaddingX : 0.0f, 0.0f, GAcVendorRowGap));
 			}
-		};
-		if (Sales > 0)
-		{
-			Add(SellingLabel, 0.0f);
-		}
-		for (int32 Index = 0; Index < Ordered.Num(); ++Index)
-		{
-			if (Index == Sales && Buys > 0)
-			{
-				Add(BuyingLabel, Sales > 0 ? AcUiKitMetrics::ListRowPaddingX : 0.0f);
-			}
-			Add(StagedRows[Index].Row, 0.0f);
 		}
 	}
 	if (NewLine != INDEX_NONE && TradeScroll)
 	{
 		// A group's first line brings its label ("Selling", "Buying") into view with it.
-		const UTextBlock* Label = NewLine == 0 && Sales > 0 ? SellingLabel.Get()
-			: NewLine == Sales && Buys > 0 ? BuyingLabel.Get() : nullptr;
+		const UTextBlock* Label = NewLine == 0 || NewLine == Sales ? StagedRows[NewLine].Heading.Get() : nullptr;
 		// The label may not be measured yet (added this frame): a line of body text's room is enough.
 		const float LabelRoom = Label ? FMath::Max(static_cast<float>(Label->GetDesiredSize().Y), GAcVendorLabelReveal) : 0.0f;
 		TradeScroll->ScrollWidgetIntoView(StagedRows[NewLine].Row.Get(), false, EDescendantScrollDestination::IntoView,
 			LabelRoom);
+	}
+}
+
+void UAcVendorWidget::ShowLineButtons(bool bShow)
+{
+	bLineButtonsHidden = !bShow;
+	// Hidden, not collapsed: the amount and the price keep their places.
+	const ESlateVisibility Wanted = bShow ? ESlateVisibility::Visible : ESlateVisibility::Hidden;
+	for (const FAcVendorStagedRow& Line : StagedRows)
+	{
+		for (UWidget* Button : {static_cast<UWidget*>(Line.Stepper->GetDecreaseButton()),
+			static_cast<UWidget*>(Line.Stepper->GetIncreaseButton()), static_cast<UWidget*>(Line.Remove)})
+		{
+			if (Button && Button->GetVisibility() != Wanted)
+			{
+				Button->SetVisibility(Wanted);
+			}
+		}
 	}
 }
 

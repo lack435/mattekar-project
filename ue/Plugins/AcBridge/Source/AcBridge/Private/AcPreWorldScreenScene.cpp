@@ -42,9 +42,6 @@
 #include "Engine/World.h"
 #include "Input/Events.h"
 
-/** The share of the view, from the bottom up, that the creator's own controls and name take: the figure stands over it. */
-static constexpr float CreateFootCover = 0.17f;
-
 #define LOCTEXT_NAMESPACE "MattekarPreWorld"
 
 bool UAcPreWorldScreen::IsLeaveQuestionOpen() const
@@ -333,7 +330,8 @@ void UAcPreWorldScreen::TickScene(float DeltaSeconds)
 	{
 		Scene->SetFigureFraction(
 			CreateStage->IsShown() ? CreateStage->GetFigureFraction() : SelectStage->GetFigureFraction());
-		Scene->SetFootCover(CreateStage->IsShown() ? CreateFootCover : SelectStage->GetFootCover());
+		Scene->SetCover(CreateStage->IsShown() ? CreateStage->GetHeadCover() : SelectStage->GetHeadCover(),
+			CreateStage->IsShown() ? CreateStage->GetFootCover() : SelectStage->GetFootCover());
 		if ((Scene->DrawsView() && Scene->IsReady()) || Scene->IsStageInView())
 		{
 			BackdropOpacity = FMath::Max(0.0f, BackdropOpacity - DeltaSeconds / AcCharacterScreenStyle::SceneFadeSeconds);
@@ -344,6 +342,7 @@ void UAcPreWorldScreen::TickScene(float DeltaSeconds)
 	BackdropArt->SetRenderOpacity(Ground);
 	const UAcNotificationsDomain* Notices = Domain && Domain->Subsystem
 		? Domain->Subsystem->GetDomain<UAcNotificationsDomain>() : nullptr;
+	KeepSelectedRowInView();
 	SelectStage->Tick(DeltaSeconds, Notices && !Notices->GetStack().IsEmpty());
 	CreateStage->Tick(DeltaSeconds);
 	TickCreateGear(DeltaSeconds);
@@ -502,6 +501,34 @@ bool UAcPreWorldScreen::FocusSelectedRow()
 		AcCharacterScreenStyle::ScrollIntoView(*RosterListScroll, *Chosen);
 	}
 	return Chosen != nullptr;
+}
+
+void UAcPreWorldScreen::KeepSelectedRowInView()
+{
+	if (!SelectStage || !SelectStage->AreControlsShown() || !Domain)
+	{
+		return;
+	}
+	const int64 Gid = static_cast<int64>(Domain->GetPresentedSelectedGid());
+	FVector2D Size(RosterListScroll->GetCachedGeometry().GetLocalSize().Y, 0.0);
+	UAcPreWorldRosterButton* Selected = nullptr;
+	for (UAcPreWorldRosterButton* Row : RosterButtons)
+	{
+		if (Row && !Selected && Row->GetVisibility() != ESlateVisibility::Collapsed)
+		{
+			Size.Y += Row->GetDesiredSize().Y;
+			Selected = Row->GetCharacterGid() == Gid ? Row : nullptr;
+		}
+	}
+	if (!Selected || Size.X <= 1.0 || (Gid == RowInViewGid && Size.Equals(RowInViewSize, 0.5)))
+	{
+		return;
+	}
+	// It glides to another character; where only the room changed, the row is simply there.
+	const bool bAnotherChosen = RowInViewGid != 0 && Gid != RowInViewGid;
+	RowInViewGid = Gid;
+	RowInViewSize = Size;
+	AcCharacterScreenStyle::ScrollIntoView(*RosterListScroll, *Selected, bAnotherChosen);
 }
 
 bool UAcPreWorldScreen::StepSelection(int32 Direction, bool bFocusRow)

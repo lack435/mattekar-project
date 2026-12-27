@@ -65,6 +65,19 @@ namespace MattekarFrameRate
 		TOptional<float> DisplayRefreshRate = {});
 }
 
+/** The size each display mode uses (#9822). Borderless is always the desktop's; the other two are the player's own. */
+namespace MattekarDisplaySize
+{
+	inline constexpr int32 MinWidth = 640;
+	inline constexpr int32 MinHeight = 480;
+
+	/** False for a size no display mode offers, such as none stored or the Status Only tile's. */
+	ACBRIDGE_API bool IsUsable(FIntPoint Size);
+
+	/** The size a mode uses: what the player last had in it (LastUsed), else the desktop's, or a window that fits on it. */
+	ACBRIDGE_API FIntPoint ForMode(EWindowMode::Type Mode, FIntPoint LastUsed, FIntPoint Desktop);
+}
+
 /** Engine-owned video/scalability settings and the sole display recovery record. */
 UCLASS(Config = GameUserSettings)
 class ACBRIDGE_API UMattekarGameUserSettings final : public UGameUserSettings
@@ -78,6 +91,16 @@ public:
 	bool RevertMattekarDisplayPreview();
 	bool IsMattekarDisplayPreviewPending() const { return bDisplayPreviewPending; }
 	bool DidRecoverSafeMode() const { return bRecoveredSafeMode || bRecoveredScalabilitySafeMode; }
+	/**
+	 * The game window is a stand-in that is not the player's choice (the Status Only tile) from Begin to End. The
+	 * engine stores and confirms every size a windowed game takes; meanwhile the player's own size stays (#9822).
+	 */
+	void BeginTemporaryWindow();
+	void EndTemporaryWindow();
+	/** The size last kept in a mode, zero when none was. Borderless has none. */
+	FIntPoint GetLastResolution(EWindowMode::Type Mode) const;
+	/** The desktop size of the display the game window is on. */
+	FIntPoint GetGameDesktopResolution() const;
 	/** Publish and persist repairs discovered by ValidateSettings from an owning caller. */
 	bool CommitMattekarValidationRepairs(FString& OutError);
 	/** Route the current engine and Mattekar config candidates through the pair owner. */
@@ -98,6 +121,7 @@ public:
 	void AdoptPairScalabilityInEditor();
 #if WITH_DEV_AUTOMATION_TESTS
 	bool HasValidationRepairsPendingForProof() const { return bValidationRepairsPending || bScalabilityRepairsPending; }
+	bool HasValidVersionForProof() { return IsVersionValid(); }
 #endif
 	/** The player's foreground limit: MatchDisplay, 0 (Unlimited) or a number. GetFrameRateLimit reads 0 for both of the first two. */
 	float GetForegroundFrameRateLimit() const;
@@ -125,6 +149,9 @@ public:
 	virtual float GetEffectiveFrameRateLimit() override;
 
 private:
+	/** Confirms the running mode and remembers its size as that mode's. */
+	void ConfirmAndRememberVideoMode();
+
 	/** The rate to publish now, from the player's limits and the runtime caps below. */
 	float ResolvePublishedFrameRateLimit(bool bHasFocus) const;
 
@@ -140,6 +167,14 @@ private:
 	UPROPERTY(Config)
 	float BackgroundFrameRateLimit = 0.0f;
 
+	/** The size last kept in Fullscreen and in Windowed; zero is none yet. */
+	UPROPERTY(Config)
+	FIntPoint LastFullscreenResolution = FIntPoint(0, 0);
+	UPROPERTY(Config)
+	FIntPoint LastWindowedResolution = FIntPoint(0, 0);
+
+	/** The player's size while the window is temporary. */
+	TOptional<FIntPoint> HeldResolution;
 	bool bBackgroundFrameRateLimitActive = false;
 	TOptional<float> PreWorldRefreshRate;
 	TOptional<float> UnfocusedOverrideLimit;

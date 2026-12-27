@@ -273,6 +273,10 @@ bool FAcSettingsPadValuesTest::RunTest(const FString&)
 	{
 		Played.Press(A);
 		TestTrue(TEXT("A listens for the new key"), Played.Shell->IsCapturingBinding());
+		const TArray<FAcGamepadHint> Hints = Access::PadShell(*Played.Shell).GetGamepadHints();
+		TestTrue(TEXT("which no pad has, so the pad is told its way out"), Hints.Num() == 1 && Hints[0].Key == EKeys::Gamepad_FaceButton_Right);
+		Played.Press(EKeys::Gamepad_FaceButton_Right);
+		TestFalse(TEXT("and B takes it"), Played.Shell->IsCapturingBinding());
 	}
 	return true;
 }

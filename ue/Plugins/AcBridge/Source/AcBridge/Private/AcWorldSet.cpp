@@ -214,6 +214,17 @@ AcWorldSet::FScopedRetailWorldForTest::FScopedRetailWorldForTest(bool bIsRetail)
 }
 #endif
 
+static FString& WorldDatDirectory()
+{
+	static FString Directory = ResolveWorldDatDirectory({});
+	return Directory;
+}
+
+const FString& AcWorldSet::GetDatDirectory()
+{
+	return WorldDatDirectory();
+}
+
 bool AcWorldSet::IsRetailWorld()
 {
 #if WITH_DEV_AUTOMATION_TESTS
@@ -240,11 +251,19 @@ void AcWorldSet::RefreshSource(const FString& SessionDatDirectory)
 {
 	FAcWorldSetSelection& Selection = WorldSetSelection();
 	const FString Directory = ResolveWorldDatDirectory(SessionDatDirectory);
+	// Two folders can carry the same iterations with other land, so a new folder is a new source too. A server's patches
+	// raise the iterations.
+	const bool bNewDirectory = !FPaths::IsSamePath(WorldDatDirectory(), Directory);
+	WorldDatDirectory() = Directory;
 	FString Source = ReadWorldSourceIdentity(Directory);
 	const bool bDarkDestiny = IsDarkDestinyDirectory(Directory);
 	if (Source != Selection.Source || bDarkDestiny != Selection.bDarkDestiny)
 	{
 		Selection = SelectWorldSet(MoveTemp(Source), bDarkDestiny);
+		OnSourceChanged().Broadcast();
+	}
+	else if (bNewDirectory)
+	{
 		OnSourceChanged().Broadcast();
 	}
 }

@@ -98,9 +98,35 @@ bool FAcCharacterCreateStageTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the last step creates"), IsShown(*Screen, TEXT("PreWorldCreateSubmit")) &&
 		IsShown(*Screen, TEXT("CreationSubmit")));
 	TestEqual(TEXT("and asks for the name it lacks"), Focused(), FString(TEXT("CreationName")));
-	TestTrue(TEXT("beside the name"), IsShown(*Screen, TEXT("PreWorldCreateStatus")));
+	const UTextBlock* Amount = Find<UTextBlock>(*Screen, TEXT("CreationSpendCreditsAmount"));
+	TestTrue(TEXT("what is not spent is said"), Amount && IsShown(*Screen, TEXT("CreationSpendCreditsLine")));
+	TestEqual(TEXT("with how much it is"), Amount ? Amount->GetText().ToString() : FString(), FString(TEXT("12 skill credits")));
+	TestFalse(TEXT("and only that"), IsShown(*Screen, TEXT("CreationSpendPointsLine")));
+	if (UWidget* Tab = Find<UWidget>(*Screen, PageButtons[5]))
+	{
+		Tab->SetKeyboardFocus();
+	}
+	FAcUiSlateTestHost::PressKey(EKeys::Down, FModifierKeysState());
+	TestEqual(TEXT("Down from the steps: what is not spent"), Focused(), FString(TEXT("CreationSpendCredits")));
+	Click(*Screen, TEXT("CreationSpendCredits"));
+	TestEqual(TEXT("and Spend goes to its step"), Screen->GetCreationPage(), 2);
+	Settle();
+	Click(*Screen, PageButtons[5]);
+	Settle();
 	Click(*Screen, TEXT("CreationBack"));
 	TestEqual(TEXT("Back is the step before"), Screen->GetCreationPage(), 4);
+	if (UEditableTextBox* Name = Find<UEditableTextBox>(*Screen, TEXT("CreationName")))
+	{
+		// As typing it does.
+		Name->SetText(FText::FromString(TEXT("Mira")));
+		Name->OnTextChanged.Broadcast(Name->GetText());
+	}
+	Settle();
+	Click(*Screen, TEXT("CreationNext"));
+	Settle();
+	TestTrue(FString::Printf(TEXT("with a name, the last step starts on what creates (%s)"), *Focused()),
+		Focused() == TEXT("CreationSubmit") || Focused() == TEXT("CreationConfirmAttributes"));
+	Click(*Screen, TEXT("CreationBack"));
 	FAcUiSlateTestHost::PressKey(EKeys::Gamepad_FaceButton_Right, FModifierKeysState());
 	TestEqual(TEXT("and so is the pad's B"), Screen->GetCreationPage(), 3);
 

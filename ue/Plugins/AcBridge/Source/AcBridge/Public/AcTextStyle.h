@@ -267,6 +267,13 @@ namespace AcTextStyle
 		const FMargin& Padding, UClass* Class = nullptr);
 
 	/**
+	 * A box that stands over open windows and waits on the player (the server's question, an invitation): the
+	 * confirmation's raised plate and full accent edge, so its bounds show over a window's panel fill. A
+	 * UAcUiSkinPanel, so a skin with window art draws its frame instead. Repainted on every presentation refresh.
+	 */
+	ACBRIDGE_API UBorder* MakeFloatingPanel(UWidgetTree* Tree, FName Name, const FMargin& Padding);
+
+	/**
 	 * A one-pixel horizontal accent rule. Class: a UBorder subclass to make (UAcUiSkinBorder for a rule a skin draws
 	 * as its own piece).
 	 */

@@ -313,6 +313,7 @@ public:
 				Sequence = *Held;
 			}
 		}
+		S->NotePluginWindowInput();
 		S->ForwardKeyToClient(Vk, true, E.IsRepeat(), bAlt, bExtendedTwin, Sequence);
 		ForwardedKeys.Add(bExtendedTwin ? Vk | ExtendedTwinFlag : Vk);
 		if (Vk == VK_ESCAPE)
@@ -599,6 +600,7 @@ private:
 		HeldButtons |= static_cast<uint32>(Mk); // own this button until its up (drag capture)
 		LastClientX = X;
 		LastClientY = Y;
+		S->NotePluginWindowInput();
 		S->ForwardMouseToClient(bDouble ? Button.DoubleClick : Button.Down,
 			MkWord(E), X, Y);
 		return true;
@@ -720,6 +722,11 @@ private:
 		}
 		const bool bExtendedTwin = AcIsExtendedTwinKey(E.GetKey());
 		const bool bAlt = E.GetModifierKeys().IsAltDown() || IsAltKey(Vk);
+		if (!E.IsRepeat())
+		{
+			// It may be a plugin's hotkey; a key held to run is not pressed again.
+			S->NotePluginWindowInput();
+		}
 		S->ForwardKeyToClient(Vk, true, E.IsRepeat(), bAlt, bExtendedTwin);
 		MirroredKeys.Add(bExtendedTwin ? Vk | ExtendedTwinFlag : Vk);
 	}

@@ -152,6 +152,22 @@ const TCHAR* FAcNativeCombat::ApplyInput(const FAcNativeCombatInput& Input, cons
 			WaitingAttack.reset();
 		}
 		return nullptr;
+	case EAcNativeCombatInputKind::Height:
+		if (Input.Height < AC_ATK_HEIGHT_HIGH || Input.Height > AC_ATK_HEIGHT_LOW)
+		{
+			return nullptr;
+		}
+		// With no target yet the bar shows it all the same: the next press goes there.
+		AttackHeight = Input.Height;
+		if (bInputHeld)
+		{
+			if (WaitingAttack)
+			{
+				WaitingAttack->Height = Input.Height;
+			}
+			Charge.SetHeight(Input.Height);
+		}
+		return nullptr;
 	case EAcNativeCombatInputKind::Cancel:
 		if (bAttackReplyPending || bAttackInProgress || RepeatMode != ECombatMode::Unknown || Charge.IsBuilding() ||
 			WaitingAttack.has_value())

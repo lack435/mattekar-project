@@ -128,6 +128,23 @@ public:
 		Client->Send(Bytes.data(), static_cast<int32>(Bytes.size()), Sent);
 	}
 
+	/** Sends a frame larger than the socket takes at once, pumping the link meanwhile. */
+	bool SendLarge(FAcNativeRynthLink& Link, double Now, FAcRynthLinkRequests& OutRequests, uint8 Type, const std::vector<uint8_t>& Body)
+	{
+		std::vector<uint8_t> Frame;
+		RynthFrames::AppendFrame(Frame, Type, Body.data(), Body.size());
+		size_t Offset = 0;
+		const double Deadline = FPlatformTime::Seconds() + 10.0;
+		while (Offset < Frame.size() && FPlatformTime::Seconds() < Deadline)
+		{
+			int32 Sent = 0;
+			Client->Send(Frame.data() + Offset, static_cast<int32>(FMath::Min<size_t>(Frame.size() - Offset, 1024 * 1024)), Sent);
+			Offset += static_cast<size_t>(FMath::Max(Sent, 0));
+			Link.Pump(Now, OutRequests);
+		}
+		return Offset == Frame.size();
+	}
+
 	void Drop() { Client.Reset(); }
 
 	static constexpr const TCHAR* Token = TEXT("fixture-token");

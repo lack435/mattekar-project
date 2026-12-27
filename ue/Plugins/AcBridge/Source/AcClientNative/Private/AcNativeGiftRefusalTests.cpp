@@ -37,13 +37,13 @@ struct TAcNativeSessionWorkerTestAccess<FAcNativeGiftRefusalTestAccessTag>
 		Message.Payload = Event;
 		Worker.ObserveInventory(Message);
 	}
-	/** The failure that names no code; the code the result has. */
-	static uint32 Refuse(FAcNativeSessionWorker& Worker)
+	/** The failure, naming Code (0: none); the code the result has. */
+	static uint32 Refuse(FAcNativeSessionWorker& Worker, uint32 Code = 0)
 	{
 		AcCore::FInventoryEvent Event;
 		Event.Envelope.ObjectId = Worker.PlayerId;
 		Event.Type = AcCore::EInventoryEventType::InventoryFailure;
-		Event.Payload = AcCore::FInventoryError{ItemId, 0};
+		Event.Payload = AcCore::FInventoryError{ItemId, Code};
 		AcCore::FInboundMessage Message;
 		Message.Payload = Event;
 		Worker.ObserveInventory(Message);
@@ -81,6 +81,10 @@ bool FAcNativeGiftRefusalTest::RunTest(const FString& Parameters)
 	FAcNativeGiftRefusalTestAccess::Refuse(*Worker);
 	FAcNativeGiftRefusalTestAccess::Give(*Worker);
 	TestEqual(TEXT("and the next gift starts without it"), FAcNativeGiftRefusalTestAccess::Refuse(*Worker), 0u);
+	constexpr uint32 OnlyExamined = 0x04CD;
+	FAcNativeGiftRefusalTestAccess::Give(*Worker);
+	TestEqual(TEXT("one an NPC only looked at keeps the failure's own code (#9801)"),
+		FAcNativeGiftRefusalTestAccess::Refuse(*Worker, OnlyExamined), OnlyExamined);
 	return true;
 }
 

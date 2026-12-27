@@ -27,6 +27,8 @@ static constexpr float BedLevel = 0.234f; // -3.5 dB at full wind, before the Am
 static constexpr float CrunchLevel = 0.17782794f; // -15 dB on the Winter crunch set, matched to shallow wading.
 static constexpr float LeafScuffTrim = 0.12589254f; // -18 dB on the softer, peak-limited leaf takes.
 static constexpr int32 MaxStepVoices = 3;
+// A crunch lasts a walking stride. The next foot down fades it out this fast, so a run stays crisp without clicks.
+static constexpr float CrunchFadeSeconds = 0.08f;
 
 bool FAcSeasonStride::Advance(const FVector& BodyAbsoluteCm, bool bEnabled, float DeltaSeconds,
 	const FAcFootfall& Footfall)
@@ -169,6 +171,17 @@ void UAcWinterAudio::UpdateSteps(const FVector& BodyAbsoluteCm, bool bOnSnow, bo
 	{
 		return !Voice.IsValid() || !Voice->IsPlaying();
 	});
+	if (!bAutumn)
+	{
+		for (const TWeakObjectPtr<UAudioComponent>& Weak : Voices)
+		{
+			if (UAudioComponent* Voice = Weak.Get())
+			{
+				Voice->FadeOut(CrunchFadeSeconds, 0.0f);
+			}
+		}
+		Voices.Reset();
+	}
 	if (Voices.Num() >= MaxStepVoices)
 	{
 		if (UAudioComponent* Oldest = Voices[0].Get())
@@ -182,9 +195,15 @@ void UAcWinterAudio::UpdateSteps(const FVector& BodyAbsoluteCm, bool bOnSnow, bo
 	int32& Last = bAutumn ? LastScuff : LastCrunch;
 	Last = Last == INDEX_NONE ? FMath::RandHelper(Takes.Num()) :
 		(Last + FMath::RandRange(1, FMath::Max(1, Takes.Num() - 1))) % Takes.Num();
-	if (UAudioComponent* Voice = Spawn(*Takes[Last], Volume * Stride.GetGain()))
+	UAudioComponent* const Voice = Spawn(*Takes[Last], Volume * Stride.GetGain());
+	if (Voice)
 	{
 		Voices.Add(Voice);
+	}
+	if (AcFootstepDebugLevel() > 0)
+	{
+		UE_LOG(LogAcAudio, Log, TEXT("AC_FOOTSTEP audio %s take=%d started=%d"), bAutumn ? TEXT("scuff") : TEXT("crunch"),
+			Last + 1, Voice ? 1 : 0);
 	}
 }
 

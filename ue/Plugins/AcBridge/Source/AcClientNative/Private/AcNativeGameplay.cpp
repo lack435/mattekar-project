@@ -1011,6 +1011,18 @@ EAcNativeGameplayResult FAcNativeGameplayQueue::Enqueue(FAcNativeGameplayCommand
 	return EAcNativeGameplayResult::Queued;
 }
 
+void FAcNativeGameplayQueue::NoteAppraise(bool bBackground, bool bHoldAdminTarget)
+{
+	if (!bPluginCommands && !bBackground)
+	{
+		NotePlayerCommand();
+	}
+	if (bHoldAdminTarget)
+	{
+		LastAdminTargetSeconds = FPlatformTime::Seconds();
+	}
+}
+
 void FAcNativeGameplayQueue::NotePlayerCommand()
 {
 	LastPlayerCommandSeconds = FPlatformTime::Seconds();

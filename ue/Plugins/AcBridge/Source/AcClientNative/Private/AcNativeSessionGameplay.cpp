@@ -33,6 +33,7 @@ void FAcNativeSessionWorker::PumpGameplay(double Now)
 	ExpireInventory(Now);
 	PumpDeferredItemUse(Now);
 	PumpHeldSpellCast();
+	PumpAppraisals(Now);
 	FAcNativeGameplayCommand Command;
 	uint32 Selection = 0;
 	const TCHAR* CombatNotice = nullptr;

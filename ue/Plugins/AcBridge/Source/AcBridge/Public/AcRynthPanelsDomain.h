@@ -135,6 +135,8 @@ private:
 	TSet<uint32> OwnedKeys;
 	/** A press, wheel or key went to Rynth and not the game since the last tick. */
 	bool bInputTaken = false;
+	/** The player pressed a button or key in Rynth's windows since the last tick. */
+	bool bPlayerInput = false;
 	/** When Rynth got the oldest such input that no frame has followed, and when it was asked for a frame since. */
 	TOptional<double> UnansweredSince;
 	TOptional<double> FrameRequestTime;

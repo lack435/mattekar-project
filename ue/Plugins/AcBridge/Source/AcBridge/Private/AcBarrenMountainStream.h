@@ -17,6 +17,9 @@ class FAcBarrenMountainStream final
 public:
 	bool Open();
 	bool IsPending(uint32 Word) const;
+	bool Covers(uint32 Word) const { return Pages.Contains(Word); }
+	/** The ground Word is drawn with in place of Native; empty where this region leaves it as it is. */
+	FSoftObjectPath FindGround(uint32 Word, const FSoftObjectPath& Native, bool bUnderTundra) const;
 	void Update(UAcRegionalScenerySubsystem& Owner, const TSet<uint32>& Resident);
 
 private:

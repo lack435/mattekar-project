@@ -124,9 +124,9 @@ int64 FAcBackgroundAppraisalQueue::GetDwellingHoveredIid(double Now) const
 }
 
 bool FAcBackgroundAppraisalQueue::IsWanted(const UAcUiInventoryModel& Model, int64 Iid, bool bHovered,
-	bool bAllowRefresh, double Now) const
+	bool bAllowRefresh, double Now, bool bAllowPromote) const
 {
-	if (Iid <= 0 || IsInFlight(Iid))
+	if (Iid <= 0 || (IsInFlight(Iid) && !(bAllowPromote && Stage == EStage::AwaitingSend && !bInFlightHover)))
 	{
 		return false;
 	}
@@ -150,20 +150,20 @@ bool FAcBackgroundAppraisalQueue::IsWanted(const UAcUiInventoryModel& Model, int
 }
 
 int64 FAcBackgroundAppraisalQueue::PickFocused(const UAcUiInventoryModel& Model, int64 Iid, bool bHovered,
-	double Now) const
+	double Now, bool bAllowPromote) const
 {
 	if (Iid <= 0)
 	{
 		return 0;
 	}
-	if (IsWanted(Model, Iid, bHovered, true, Now))
+	if (IsWanted(Model, Iid, bHovered, true, Now, bAllowPromote))
 	{
 		return Iid;
 	}
 	// Its tooltip compares it with what it would replace, so those come with it.
 	for (const FAcUiInventoryItem& Occupant : Model.GetEquippedOccupants(Iid))
 	{
-		if (IsWanted(Model, Occupant.Iid, false, true, Now))
+		if (IsWanted(Model, Occupant.Iid, false, true, Now, bAllowPromote))
 		{
 			return Occupant.Iid;
 		}
@@ -244,14 +244,77 @@ int64 FAcBackgroundAppraisalQueue::PickEquipped(const UAcUiInventoryModel& Model
 }
 
 EAcBackgroundAppraisalHold FAcBackgroundAppraisalQueue::Next(const UAcUiInventoryModel& Model,
-	const FAcBackgroundAppraisalGate& Gate, const FAcBackgroundAppraisalFocus& Focus, double Now, int64& OutIid)
+	const FAcBackgroundAppraisalGate& Gate, const FAcBackgroundAppraisalFocus& Focus, double Now, int64& OutIid,
+	bool* bOutHover)
 {
 	OutIid = 0;
+	if (bOutHover)
+	{
+		*bOutHover = false;
+	}
+	const EAcBackgroundAppraisalHold Hold = GateHold(Gate);
+	if (Stage == EStage::AwaitingSend)
+	{
+		// #9827: while a request is still queued in the native pacer (not yet sent), a dwelling hovered item may
+		// preempt a stale request -- or promote the same item from background priority to hover priority ahead of
+		// plugin work. Suppress re-queueing once the awaiting-send request already serves the current hover at hover
+		// priority (either the hovered item itself or one of the equipped occupants it compares against).
+		if (Now >= NextSubmissionSeconds)
+		{
+			const int64 DwellingHover = GetDwellingHoveredIid(Now);
+			if (DwellingHover != 0)
+			{
+				const bool bAllowPromote = !bInFlightHover;
+				if (Hold == EAcBackgroundAppraisalHold::None)
+				{
+					bool bAlreadyServingHover = bInFlightHover && InFlightIid == DwellingHover;
+					if (bInFlightHover && !bAlreadyServingHover)
+					{
+						for (const FAcUiInventoryItem& Occupant : Model.GetEquippedOccupants(DwellingHover))
+						{
+							if (Occupant.Iid == InFlightIid)
+							{
+								bAlreadyServingHover = true;
+								break;
+							}
+						}
+					}
+					if (!bAlreadyServingHover)
+					{
+						const int64 Hovered = PickFocused(Model, DwellingHover, true, Now, bAllowPromote);
+						if (Hovered != 0)
+						{
+							OutIid = Hovered;
+							if (bOutHover)
+							{
+								*bOutHover = true;
+							}
+							return EAcBackgroundAppraisalHold::None;
+						}
+					}
+				}
+				else if (Hold == EAcBackgroundAppraisalHold::AdminTarget)
+				{
+					FAcUiInventoryItem Owned;
+					if ((!bInFlightHover || DwellingHover != InFlightIid) && Model.FindItem(DwellingHover, Owned) &&
+						IsWanted(Model, DwellingHover, true, false, Now, bAllowPromote))
+					{
+						OutIid = DwellingHover;
+						if (bOutHover)
+						{
+							*bOutHover = true;
+						}
+						return EAcBackgroundAppraisalHold::None;
+					}
+				}
+			}
+		}
+		return EAcBackgroundAppraisalHold::InFlight;
+	}
 	if (Stage != EStage::Idle)
 	{
 		return EAcBackgroundAppraisalHold::InFlight;
 	}
-	const EAcBackgroundAppraisalHold Hold = GateHold(Gate);
 	// #8646: the examined creature in a fight, on retail's own clock (gmExaminationUI::UseTime asks whatever else the
 	// player is doing): only a world not yet complete holds it, and an admin command's target, which the appraisal
 	// would replace as the server's last-appraised object.
@@ -290,6 +353,10 @@ EAcBackgroundAppraisalHold FAcBackgroundAppraisalQueue::Next(const UAcUiInventor
 		if (Model.FindItem(Hovered, Owned) && IsWanted(Model, Hovered, true, false, Now))
 		{
 			OutIid = Hovered;
+			if (bOutHover)
+			{
+				*bOutHover = true;
+			}
 			return EAcBackgroundAppraisalHold::None;
 		}
 		return Hold;
@@ -299,6 +366,10 @@ EAcBackgroundAppraisalHold FAcBackgroundAppraisalQueue::Next(const UAcUiInventor
 	OutIid = PickFocused(Model, GetDwellingHoveredIid(Now), true, Now);
 	if (OutIid != 0)
 	{
+		if (bOutHover)
+		{
+			*bOutHover = true;
+		}
 		return EAcBackgroundAppraisalHold::None;
 	}
 	if (Now < NextAllowedSeconds)
@@ -345,6 +416,7 @@ void FAcBackgroundAppraisalQueue::NoteSent(int64 Iid, uint32 Seq, double Now)
 	Stage = EStage::AwaitingAck;
 	InFlightIid = Iid;
 	InFlightSeq = Seq;
+	bInFlightHover = false;
 	Deadline = Now + AckTimeoutSeconds;
 }
 
@@ -353,7 +425,37 @@ void FAcBackgroundAppraisalQueue::NoteQueued(int64 Iid, double Now)
 	Stage = EStage::AwaitingAnswer;
 	InFlightIid = Iid;
 	InFlightSeq = 0u;
+	bInFlightHover = false;
 	Deadline = Now + AnswerTimeoutSeconds;
+}
+
+void FAcBackgroundAppraisalQueue::NoteAwaitingSend(int64 Iid, bool bHover)
+{
+	Stage = EStage::AwaitingSend;
+	InFlightIid = Iid;
+	InFlightSeq = 0u;
+	bInFlightHover = bHover;
+	Deadline = 0.0;
+}
+
+void FAcBackgroundAppraisalQueue::NoteDispatched(int64 Iid, double Now)
+{
+	if (Stage == EStage::AwaitingSend && Iid != 0 && Iid == InFlightIid)
+	{
+		NoteQueued(Iid, Now);
+	}
+}
+
+void FAcBackgroundAppraisalQueue::CancelAwaitingSend()
+{
+	if (Stage == EStage::AwaitingSend)
+	{
+		Stage = EStage::Idle;
+		InFlightIid = 0;
+		InFlightSeq = 0u;
+		bInFlightHover = false;
+		Deadline = 0.0;
+	}
 }
 
 void FAcBackgroundAppraisalQueue::DeferSubmission(double Now)
@@ -399,7 +501,7 @@ void FAcBackgroundAppraisalQueue::NoteAppraisal(int64 Iid, double Now)
 
 void FAcBackgroundAppraisalQueue::Tick(double Now)
 {
-	if (Stage != EStage::Idle && Now >= Deadline)
+	if (Stage != EStage::Idle && Stage != EStage::AwaitingSend && Now >= Deadline)
 	{
 		Finish(EOutcome::Unanswered, Now);
 	}
@@ -422,6 +524,7 @@ void FAcBackgroundAppraisalQueue::Finish(EOutcome Outcome, double Now)
 	Stage = EStage::Idle;
 	InFlightIid = 0;
 	InFlightSeq = 0u;
+	bInFlightHover = false;
 	Deadline = 0.0;
 	NextAllowedSeconds = Now + (Outcome == EOutcome::Refused ? RefusedRetrySeconds : SpacingSeconds);
 	if (Outcome == EOutcome::Refused)

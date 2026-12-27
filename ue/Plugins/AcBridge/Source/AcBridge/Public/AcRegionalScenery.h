@@ -1,7 +1,9 @@
 #pragma once
 
 #include "Async/TaskGraphInterfaces.h"
+#include "PipelineStateCache.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "UObject/SoftObjectPath.h"
 #include "AcRegionalScenery.generated.h"
 
 class UAcRegionalSceneryData;
@@ -39,6 +41,15 @@ public:
 	bool DeferOuterTerrainVisibilityIfPending(uint32 Landblock, AActor& TerrainActor, uint32 PlayerLandblock);
 	bool IsTerrainVisibilityDeferred(uint32 Landblock) const { return DeferredTerrainVisibility.Contains(Landblock); }
 	uint64 GetGroundVisibilityRevision() const { return GroundVisibilityRevision; }
+	/** The region's material Landblock's ground is drawn with in place of Native, before its page is in; empty where Native stays. */
+	FSoftObjectPath FindGround(uint32 Landblock, const FSoftObjectPath& Native) const;
+	/** Compiles the pipelines a ground of Material draws with, as Surface is drawn, in the background; returns what still
+	 *  compiles. The first request also asks for the shaders the material is missing. Without bLumenCards it leaves out
+	 *  the pipeline of its Lumen cards, the other of the two slow ones. */
+	static FGraphEventArray RequestGroundPipelines(UMaterialInterface& Material, const UStaticMeshComponent& Surface,
+		EPSOPrecachePriority Priority, bool bLumenCards = true);
+	/** Whether Material's shaders are compiled, as a packaged game's always are. Before, its pipelines can't be. */
+	static bool HasGroundShaders(const UMaterialInterface& Material);
 	void BindObsidianSurface(UMaterialInstanceDynamic& Material);
 	/** How many of the first view's early requests (RequestFirstViewPipelines) still load or compile. */
 	uint32 CountFirstViewPipelines();
@@ -52,6 +63,7 @@ public:
 #endif
 
 private:
+	friend struct FAcFirstViewLoadsTestAccess;
 	friend class FAcCanyonStream;
 	friend class FAcObsidianStream;
 	TSharedPtr<FAcObsidianStream> Obsidian;

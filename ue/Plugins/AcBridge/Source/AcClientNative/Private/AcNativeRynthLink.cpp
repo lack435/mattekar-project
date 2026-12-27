@@ -21,6 +21,13 @@ static constexpr int32 RynthSendChunkBytes = 1024 * 1024;
 // The history's directions, as Decal's replay log reads them.
 static constexpr uint8_t HistoryInbound = 1;
 static constexpr uint8_t HistoryOutbound = 2;
+// The scales Rynth takes; it reads anything else as 1.
+static constexpr float SmallestRynthUiScale = 0.5f;
+static constexpr float LargestRynthUiScale = 4.0f;
+// The share of the largest frame the font atlas may fill: an estimate, and a little room for the fonts to grow.
+static constexpr double FontAtlasFrameShare = 0.9;
+// After a connection that ended with no atlas, which is most likely one too large to send.
+static constexpr float SmallerUiScaleFactor = 2.0f / 3.0f;
 
 FAcNativeRynthLink::FAcNativeRynthLink(ISocketSubsystem& InSockets, FAcRynthLinkHello InHello, FString InDiscoveryPath)
 	: Sockets(InSockets)
@@ -58,7 +65,7 @@ void FAcNativeRynthLink::Pump(double Now, FAcRynthLinkRequests& OutRequests)
 		}
 		return;
 	}
-	if (State == EState::Idle && Now >= NextAttempt)
+	if (State == EState::Idle && !bGaveUp && Now >= NextAttempt)
 	{
 		BeginConnect(Now);
 	}
@@ -70,7 +77,7 @@ void FAcNativeRynthLink::Pump(double Now, FAcRynthLinkRequests& OutRequests)
 		}
 		else if (Socket->Wait(ESocketWaitConditions::WaitForWrite, FTimespan::Zero()))
 		{
-			FinishConnect();
+			FinishConnect(Now);
 		}
 		else if (Now >= ConnectDeadline)
 		{
@@ -135,9 +142,14 @@ void FAcNativeRynthLink::BeginConnect(double Now)
 	RynthFrames::AppendFrame(Outgoing, RynthFrames::Hello, reinterpret_cast<const uint8_t*>(HelloJson.data()), HelloJson.size());
 }
 
-void FAcNativeRynthLink::FinishConnect()
+void FAcNativeRynthLink::FinishConnect(double Now)
 {
 	State = EState::AwaitingAck;
+	ConnectedAt = Now;
+	ConnectionUiScale = LargestUiScale;
+	SentUiScale = 0.0f;
+	UiMagnification = 1.0f;
+	bAwaitingFontAtlas = false;
 	LastConnectProblem.Reset();
 	bLateAttach = bInWorld;
 	if (bLateAttach)
@@ -206,6 +218,24 @@ void FAcNativeRynthLink::Close(const TCHAR* Reason, double Now, FAcRynthLinkRequ
 	if (State == EState::AwaitingAck || State == EState::Ready)
 	{
 		UE_LOG(LogAcRynthLink, Log, TEXT("RynthLink: connection closed: %s."), Reason);
+		if (bConnectAllowed)
+		{
+			if (bAwaitingFontAtlas)
+			{
+				LargestUiScale = FMath::Max(SentUiScale * SmallerUiScaleFactor, SmallestRynthUiScale);
+				UE_LOG(LogAcRynthLink, Log, TEXT("RynthLink: it ended before Rynth's fonts came (scale %.2f); the next one takes at most %.2f."),
+					SentUiScale, LargestUiScale);
+			}
+			ShortConnections = Now - ConnectedAt < ShortConnectionSeconds ? ShortConnections + 1 : 0;
+			if (ShortConnections >= MaxShortConnections)
+			{
+				bGaveUp = true;
+				UE_LOG(LogAcRynthLink, Warning, TEXT("RynthLink: %d short connections in a row; no more until the next world entry."),
+					ShortConnections);
+				OutRequests.Prints.Add({0, FString::Printf(TEXT("RynthCore closed the connection %d times in a row, so its plugins are off for now. Log in again to retry."),
+					ShortConnections)});
+			}
+		}
 	}
 	else if (LastConnectProblem != Reason)
 	{
@@ -427,6 +457,7 @@ void FAcNativeRynthLink::Dispatch(const RynthFrames::FFrame& Frame, FAcRynthLink
 		RynthFrames::FUiTexture Texture;
 		if (RynthFrames::DecodeUiTexture(Frame.Body, Texture))
 		{
+			MeasureFontAtlas(Texture);
 			OutRequests.UiTextures.Add(MoveTemp(Texture));
 		}
 		else
@@ -440,6 +471,10 @@ void FAcNativeRynthLink::Dispatch(const RynthFrames::FFrame& Frame, FAcRynthLink
 		TSharedRef<RynthFrames::FUiFrame, ESPMode::ThreadSafe> Ui = MakeShared<RynthFrames::FUiFrame, ESPMode::ThreadSafe>();
 		if (RynthFrames::DecodeUiFrame(Frame.Body, *Ui))
 		{
+			if (UiMagnification != 1.0f)
+			{
+				RynthFrames::ScaleUiFrame(*Ui, UiMagnification);
+			}
 			OutRequests.UiFrame = Ui;
 		}
 		else
@@ -577,18 +612,48 @@ void FAcNativeRynthLink::SendUiView(const FAcNativeRynthUiView& View)
 {
 	if (IsReady())
 	{
+		// The first scale shown holds for the connection: Rynth keeps its placed windows in pixels, so a new DPI scale
+		// changes only the magnification.
+		const float Scale = SentUiScale > 0.0f ? SentUiScale : FMath::Min(View.Scale, ConnectionUiScale);
+		if (View.bVisible && Scale != SentUiScale)
+		{
+			UE_LOG(LogAcRynthLink, Log, TEXT("RynthLink: panels at scale %.2f, drawn %.2f times larger."), Scale, View.Scale / Scale);
+			// Rynth sends its fonts with the first frame of each scale.
+			bAwaitingFontAtlas = true;
+			SentUiScale = Scale;
+		}
+		UiMagnification = View.Scale / Scale;
 		std::vector<uint8_t> Frame;
-		RynthFrames::AppendUiView(Frame, View.Width, View.Height, View.Scale, View.bVisible);
+		RynthFrames::AppendUiView(Frame, View.Width / UiMagnification, View.Height / UiMagnification, Scale, View.bVisible);
 		Enqueue(Frame);
 	}
+}
+
+void FAcNativeRynthLink::MeasureFontAtlas(const RynthFrames::FUiTexture& Texture)
+{
+	if (Texture.Id != RynthFrames::Ui::FontAtlas || !Texture.bSet || SentUiScale <= 0.0f)
+	{
+		return;
+	}
+	bAwaitingFontAtlas = false;
+	// The atlas grows a little slower than the square of the scale, so going up from here this stays below the limit.
+	const double Room = FontAtlasFrameShare * RynthFrames::MaxFrameLength / static_cast<double>(Texture.Rgba.size());
+	LargestUiScale = FMath::Clamp(SentUiScale * static_cast<float>(FMath::Sqrt(Room)), SmallestRynthUiScale, LargestRynthUiScale);
+	UE_LOG(LogAcRynthLink, Log, TEXT("RynthLink: Rynth's fonts are %ux%u at scale %.2f; up to scale %.2f fits."),
+		Texture.Width, Texture.Height, SentUiScale, LargestUiScale);
 }
 
 void FAcNativeRynthLink::SendUiInput(const std::vector<uint8_t>& Events)
 {
 	if (IsReady() && !Events.empty())
 	{
+		std::vector<uint8_t> Scaled = Events;
+		if (UiMagnification != 1.0f)
+		{
+			RynthFrames::ScaleUiPointer(Scaled, 1.0f / UiMagnification);
+		}
 		std::vector<uint8_t> Frame;
-		RynthFrames::AppendFrame(Frame, RynthFrames::UiInput, Events.data(), Events.size());
+		RynthFrames::AppendFrame(Frame, RynthFrames::UiInput, Scaled.data(), Scaled.size());
 		Enqueue(Frame);
 	}
 }
@@ -598,7 +663,8 @@ void FAcNativeRynthLink::SendCamera(const FAcNativeRynthCamera& Camera)
 	if (IsReady())
 	{
 		std::vector<uint8_t> Frame;
-		RynthFrames::AppendCamera(Frame, Camera.Landblock, Camera.ViewProjection, Camera.Width, Camera.Height);
+		RynthFrames::AppendCamera(Frame, Camera.Landblock, Camera.ViewProjection, Camera.Width / UiMagnification,
+			Camera.Height / UiMagnification);
 		Enqueue(Frame);
 	}
 }
@@ -615,6 +681,12 @@ void FAcNativeRynthLink::SendCoordinateClick(double NorthSouth, double EastWest)
 
 void FAcNativeRynthLink::SetInWorld(bool bNowInWorld)
 {
+	if (bNowInWorld && !bInWorld)
+	{
+		// The player entered a world again: a new try.
+		bGaveUp = false;
+		ShortConnections = 0;
+	}
 	bInWorld = bNowInWorld;
 }
 
@@ -625,6 +697,8 @@ void FAcNativeRynthLink::SetConnectAllowed(bool bAllowed)
 		// Turned on: try at once rather than after the retry delay.
 		NextAttempt = 0.0;
 		LastConnectProblem.Reset();
+		bGaveUp = false;
+		ShortConnections = 0;
 	}
 	bConnectAllowed = bAllowed;
 }

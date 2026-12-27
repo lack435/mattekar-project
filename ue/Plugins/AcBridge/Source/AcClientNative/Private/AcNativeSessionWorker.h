@@ -3,6 +3,7 @@
 #include "AcNativeParticleEvents.h"
 #include "AcNativePresentationAudit.h"
 
+#include "AcNativeAppraisalPacer.h"
 #include "AcNativeAllegianceTitles.h"
 #include "AcNativeAppearance.h"
 #include "AcNativeApproachRange.h"
@@ -25,6 +26,7 @@
 #include "AcNativeLinkStatus.h"
 #include "AcNativeRynthDrive.h"
 #include "AcNativeRynthUi.h"
+#include "AcNativeQuestListFilter.h"
 #include "AcNativeSelectionQueries.h"
 #include "AcCore/AcSelectionCycle.h"
 #include "AcNativeServerDialogSnapshot.h"
@@ -207,7 +209,9 @@ public:
 	EAcNativeGameplayResult RequestTrade(const FAcNativeTradeCommand& Command);
 	EAcNativeGameplayResult RequestInventory(const AcCore::FInventoryIntent& Intent, uint64 RequestId);
 	bool TakeInventoryResult(FAcNativeInventoryResult& Out);
-	EAcNativeGameplayResult RequestAppraise(uint32 ObjectId, bool bBackground = false, bool bHoldAdminTarget = false);
+	EAcNativeGameplayResult RequestAppraise(uint32 ObjectId, bool bBackground = false, bool bHoldAdminTarget = false,
+		bool bHover = false);
+	EAcNativeAppraisalDispatch GetAppraisalDispatch(uint32 ObjectId, double AfterSeconds, double& OutSentAtSeconds) const;
 	double GetLastPlayerCommandSeconds() const;
 	double GetLastAdminTargetSeconds() const;
 	bool CopyContracts(uint32& InOutRevision, FAcNativeContracts& Out) const;
@@ -236,6 +240,7 @@ public:
 	void SetRynthUiView(const FAcNativeRynthUiView& View);
 	void RequestRynthUiFrame();
 	void SendRynthUiInput(const std::vector<uint8_t>& Events);
+	void NotePluginWindowInput(bool bRynth);
 	bool TakeRynthShapes(uint32& InOutRevision, FAcRynthShapesRef& Out);
 	void SetRynthCamera(const FAcNativeRynthCamera& Camera);
 	FString GetDecalEndpoint() const;
@@ -303,6 +308,10 @@ private:
 	bool Send(uint16 Queue, std::vector<uint8_t> Bytes);
 	bool SendGameAction(uint32 Sequence, std::vector<uint8_t> Bytes);
 	bool SendAppraise(uint32 ObjectId);
+	EAcNativeGameplayResult RequestAppraiseAt(uint32 ObjectId, bool bBackground, bool bHoldAdminTarget, bool bHover,
+		double Now);
+	bool SubmitPluginAppraise(uint32 ObjectId, double Now);
+	void PumpAppraisals(double Now);
 	bool SendAbandonContract(uint32 ContractId);
 	void ObserveContractsLocked(const AcCore::FInboundMessage& Message, double Now);
 	void ObserveAppraisal(AcCore::FInboundMessage& Message);
@@ -428,7 +437,10 @@ private:
 	 */
 	double GetSocketPollSeconds(double Now) const { return Now - LastDecalRequestTime < 0.05 ? 0.002 : 0.025; }
 	void PublishServerChatLocked(FAcNativeUiEvent Event, const uint8* Data, size_t Size, double Now);
-	void PublishResolvedServerChatLocked(FAcNativeUiEvent Event);
+	void PublishResolvedServerChatLocked(FAcNativeUiEvent Event, double Now);
+	// The player asked for the quest list, or may have through a plugin: lists show, the part held so far included.
+	void NotePlayerQuestRequestLocked(double Now);
+	void NoteTypedLineLocked(const FString& Line, double Now);
 	AcDecal::EResult AnswerServerChatOffer(const AcDecal::FRequest& Request, double Now);
 	void ReleaseServerChatOffers(double Now);
 	void ServeDecalReplayLog();
@@ -503,6 +515,8 @@ private:
 	AcDecal::EResult ShowDecalText(uint32 Color, uint32 Window, uint32 Flags, const FString& Text);
 	// A plugin's command line no plugin ate, handled as a typed line and not offered to the plugins again.
 	AcDecal::EResult RunDecalCommand(const FString& Line, bool bFromPlugin = true);
+	// A plugin's line for the log: its command word, never what follows it.
+	static FString GetCommandWord(const FString& Line);
 	void HandleDecalRequest(double Now);
 	// RynthLink (AcNativeSessionRynth.cpp): the connection's pump, and the typed lines Rynth registered.
 	void OpenRynthLink();
@@ -684,6 +698,7 @@ private:
 	bool PumpCharacterDeletion(double Now);
 	std::vector<uint8_t> TakeCharacterDeletionRequest();
 	void ObserveCharacterDeletion(const uint8* Data, size_t Size);
+	void SettleClassicGdlDeletionLocked();
 	void FinishCharacterDeletion(FAcNativeSessionUpdate::FCharacterMutationResult::EState Result, const FString& Message);
 	bool PumpCharacterRestore(double Now);
 	bool ObserveCharacterRestoreLocked(const AcCore::FCharacterCreateResponse& Response);
@@ -765,6 +780,7 @@ private:
 	TArray<FString> RynthPlugins;
 	TUniquePtr<FAcNativeRynthLink> RynthLink;
 	std::vector<std::string> RynthCommandPrefixes; // UpdateMutex, empty while Rynth is not ready
+	FAcNativeQuestListFilter QuestList; // UpdateMutex
 	TArray<FString> QueuedRynthCommands; // UpdateMutex
 	struct FRynthCoordinateClick
 	{
@@ -881,7 +897,7 @@ private:
 		EChatOfferState State = EChatOfferState::Open;
 		bool bAcknowledged = false;
 	};
-	void PublishServerChatOfferLocked(FServerChatOffer& Offer);
+	void PublishServerChatOfferLocked(FServerChatOffer& Offer, double Now);
 	TArray<FServerChatOffer> PendingServerChatOffers; // UpdateMutex, in publication order
 	uint32 NextServerChatOfferSequence = 0; // Keep advancing across character changes.
 	// Room for a whole /myquests reply, one line per quest flag, which UtilityBelt eats at login.
@@ -989,6 +1005,7 @@ private:
 	mutable FCriticalSection UpdateMutex;
 	FAcNativeSessionUpdate Update;
 	std::optional<AcCore::FCharacterCreation> QueuedCharacterCreation; // UpdateMutex
+	TSet<uint32> UnlistedCreatedCharacters; // UpdateMutex: created via F643 and not yet in a server F658 roster
 	uint32 NextCreationRequest = 0; // UpdateMutex
 	double CharacterCreationDeadline = 0; // transport thread
 	TOptional<uint64> QueuedCharacterDeletionRevision; // UpdateMutex
@@ -1257,6 +1274,7 @@ private:
 	AcLinkStatusSnapshot PublishedLinkStatus{}; // UpdateMutex
 	uint32 LinkStatusRevision = 0; // UpdateMutex; unique across sessions in this process
 	FAcNativeSelectionQueries SelectionQueries;
+	FAcNativeAppraisalPacer AppraisalPacer; // UpdateMutex
 	AcCore::FSelectionRangeCheck SelectionRange;
 	bool bOriginalSelectionView = false;
 	bool bSelectedPartVisible = false;

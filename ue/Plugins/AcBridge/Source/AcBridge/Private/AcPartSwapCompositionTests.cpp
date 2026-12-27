@@ -95,6 +95,10 @@ bool FAcEmptyPartSwapCompositionTest::RunTest(const FString&)
 	ASkeletalMeshActor* Actor = World->SpawnActor<ASkeletalMeshActor>();
 	USkeletalMeshComponent* Component = Actor->GetSkeletalMeshComponent();
 	Component->SetSkeletalMesh(Mesh.Get());
+	Component->RefreshBoneTransforms();
+	// What this frame draws, before the rig's next bone refresh: bone 2 is Part01.
+	const auto DrawsPart01 = [Component]() { return Component->GetBoneVisibilityStates()[2] == BVS_Visible; };
+	TestTrue(TEXT("the base part draws at first"), DrawsPart01());
 
 	// A follower left on the part by an earlier, real swap must not outlive the empty one.
 	UAcPartFollowerComponent* StaleFollower = NewObject<UAcPartFollowerComponent>(Actor);
@@ -107,12 +111,14 @@ bool FAcEmptyPartSwapCompositionTest::RunTest(const FString&)
 	TestTrue(TEXT("an empty-by-design swap completes without waiting on a mesh"),
 		Domain->ApplyPreviewComposition(Actor, SetupId, {Swap}, {}, {}, {}));
 	TestTrue(TEXT("the removed part's base geometry is hidden"), Component->IsBoneHiddenByName(TEXT("Part01")));
+	TestFalse(TEXT("and no longer draws this frame"), DrawsPart01());
 	TestFalse(TEXT("an unswapped part stays visible"), Component->IsBoneHiddenByName(TEXT("Part00")));
 	TestFalse(TEXT("no follower stands in for the removed part"), StaleFollower->IsRegistered());
 
 	TestTrue(TEXT("composing without the swap succeeds"),
 		Domain->ApplyPreviewComposition(Actor, SetupId, {}, {}, {}, {}));
 	TestFalse(TEXT("dropping the swap shows the base part again"), Component->IsBoneHiddenByName(TEXT("Part01")));
+	TestTrue(TEXT("and it draws this frame"), DrawsPart01());
 	return true;
 }
 

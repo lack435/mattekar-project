@@ -33,9 +33,15 @@ struct TAcNativeSessionWorkerTestAccess<FAcNativeDeletionTestAccessTag>
 		const uint32 Words[] = {AcCore::WorldInfoMessageType, 1, 0, 0x00580001};
 		Worker.HandleMessage(reinterpret_cast<const uint8*>(Words), sizeof(Words), 0, 1.0);
 	}
-	static void Pump(FAcNativeSessionWorker& Worker, double Now) { Worker.PumpCharacterDeletion(Now); }
+	static bool Pump(FAcNativeSessionWorker& Worker, double Now) { return Worker.PumpCharacterDeletion(Now); }
+	static void ApplyClassicGdl(FAcNativeSessionWorker& Worker) { Worker.ApplyClassicGdlRules(); }
+	static bool IsUnlistedCreated(const FAcNativeSessionWorker& Worker, uint32 Id)
+	{
+		return Worker.UnlistedCreatedCharacters.Contains(Id);
+	}
 	static void MarkSent(FAcNativeSessionWorker& Worker)
 	{
+		Worker.QueuedCharacterDeletionRevision.Reset();
 		Worker.bCharacterDeletionSent = true;
 		Worker.CharacterDeletionDeadline = 100.0;
 	}
@@ -43,6 +49,73 @@ struct TAcNativeSessionWorkerTestAccess<FAcNativeDeletionTestAccessTag>
 	{
 		const uint32 Words[] = {0xF655};
 		Worker.ObserveCharacterDeletion(reinterpret_cast<const uint8*>(Words), sizeof(Words));
+	}
+	static void CreateCharacter(FAcNativeSessionWorker& Worker, uint32 Id, const char* Name)
+	{
+		AcCore::FCharacterCreation Choice;
+		uint32 Request = 0;
+		Worker.RequestCreateCharacter(Choice, Request);
+		Worker.QueuedCharacterCreation.reset();
+		Worker.CharacterCreationDeadline = 100.0;
+		std::vector<uint8> Bytes;
+		const auto PushU32 = [&Bytes](uint32 Value)
+		{
+			for (uint32 Shift = 0; Shift < 32; Shift += 8)
+			{
+				Bytes.push_back(static_cast<uint8>(Value >> Shift));
+			}
+		};
+		PushU32(AcCore::CharacterCreateResponseMessageType);
+		PushU32(1u);
+		PushU32(Id);
+		const size_t NameLen = FCStringAnsi::Strlen(Name);
+		Bytes.push_back(static_cast<uint8>(NameLen & 0xFF));
+		Bytes.push_back(static_cast<uint8>((NameLen >> 8) & 0xFF));
+		Bytes.insert(Bytes.end(), Name, Name + NameLen);
+		Bytes.resize((Bytes.size() + 3) & ~size_t{3});
+		PushU32(0u);
+		Worker.HandleMessage(Bytes.data(), Bytes.size(), 0, 1.0);
+	}
+	static void ReceiveRoster(FAcNativeSessionWorker& Worker,
+		std::initializer_list<FAcNativeCharacter> Active,
+		std::initializer_list<FAcNativeCharacter> Deleted = {})
+	{
+		std::vector<uint8> Bytes;
+		const auto PushU32 = [&Bytes](uint32 Value)
+		{
+			for (uint32 Shift = 0; Shift < 32; Shift += 8)
+			{
+				Bytes.push_back(static_cast<uint8>(Value >> Shift));
+			}
+		};
+		const auto PushPacked = [&Bytes](const std::string& Text)
+		{
+			Bytes.push_back(static_cast<uint8>(Text.size() & 0xFF));
+			Bytes.push_back(static_cast<uint8>((Text.size() >> 8) & 0xFF));
+			Bytes.insert(Bytes.end(), Text.begin(), Text.end());
+			Bytes.resize((Bytes.size() + 3) & ~size_t{3});
+		};
+		const auto PushEntries = [&](std::initializer_list<FAcNativeCharacter> Entries)
+		{
+			PushU32(static_cast<uint32>(Entries.size()));
+			for (const FAcNativeCharacter& Entry : Entries)
+			{
+				PushU32(Entry.Id);
+				const FTCHARToUTF8 NameUtf8(*Entry.Name);
+				PushPacked(std::string(NameUtf8.Get(), NameUtf8.Length()));
+				PushU32(Entry.GreyedSeconds);
+			}
+		};
+		PushU32(AcCore::CharacterListMessageType);
+		PushU32(0u);
+		PushEntries(Active);
+		PushEntries(Deleted);
+		PushU32(20u);
+		PushPacked(Worker.AccountBytes);
+		PushU32(1u);
+		PushU32(1u);
+		Worker.bSentDatEnd = true;
+		Worker.HandleMessage(Bytes.data(), Bytes.size(), 0, 1.0);
 	}
 	static void MarkRestoreSent(FAcNativeSessionWorker& Worker)
 	{
@@ -161,6 +234,221 @@ bool FAcNativeCharacterRestoreLifecycleTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("restored row is ungreyed"), Update.Characters[2].GreyedSeconds, 0u);
 	TestEqual(TEXT("other rows are preserved"), Update.Characters.Num(), 4);
 	TestTrue(TEXT("same character can enter"), Worker->RequestEnter(3));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeCharacterDeletionClassicGdlTest,
+	"Mattekar.NativeCore.Session.CharacterDeletionClassicGdl",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeCharacterDeletionClassicGdlTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using Access = FAcNativeDeletionTestAccess;
+	using EState = FAcNativeSessionUpdate::FCharacterMutationResult::EState;
+	const FString SameSessionMessage(
+		TEXT("This server can't delete a character you just made. Log in again, then delete it."));
+
+	// 1. Classic GDL: character list arrives and settles when the character is gone, greyed, or deleted.
+	{
+		TUniquePtr<FAcNativeSessionWorker> Worker = Access::MakeWorker();
+		Access::ApplyClassicGdl(*Worker);
+		uint32 Request = 0;
+
+		// Pre-send roster arrival still rejects rather than settling as success.
+		TestTrue(TEXT("classic GDL admits delete for a character present at login"),
+			Worker->RequestDeleteCharacter(4, TEXT("Bea"), 7, Request));
+		Access::ReceiveRoster(*Worker, {{2, TEXT("Al"), 0, false}, {3, TEXT("Grey"), 600, false}},
+			{{1, TEXT("Deleted"), 0, true}});
+		Access::Pump(*Worker, 1.0);
+		TestTrue(TEXT("list before send rejects rather than succeeding"),
+			Access::Read(*Worker).Deletion.State == EState::Rejected);
+
+		// Character removed from F658 settles pending deletion.
+		Access::ReceiveRoster(*Worker, {{2, TEXT("Al"), 0, false}, {3, TEXT("Grey"), 600, false},
+			{4, TEXT("Bea"), 0, false}}, {{1, TEXT("Deleted"), 0, true}});
+		TestTrue(TEXT("classic GDL admits delete after roster"),
+			Worker->RequestDeleteCharacter(4, TEXT("Bea"), Access::Read(*Worker).Revision, Request));
+		TestTrue(TEXT("wire slot still skips deleted rows"),
+			Access::Take(*Worker) == AcCore::EncodeCharacterDelete("fixture", 2));
+		Access::MarkSent(*Worker);
+		Access::ReceiveRoster(*Worker, {{2, TEXT("Al"), 0, false}, {3, TEXT("Grey"), 600, false}},
+			{{1, TEXT("Deleted"), 0, true}});
+		FAcNativeSessionUpdate Update = Access::Read(*Worker);
+		TestTrue(TEXT("list without deleted character settles deletion"), Update.Deletion.State == EState::Succeeded);
+		TestEqual(TEXT("settled deletion sets success text"), Update.Deletion.Message, FString(TEXT("Character deleted.")));
+		TestFalse(TEXT("deleted character is absent from roster"), Update.Characters.ContainsByPredicate(
+			[](const FAcNativeCharacter& Entry) { return Entry.Id == 4; }));
+		TestFalse(TEXT("no deletion stays pending after list settles"), Access::Pump(*Worker, 200.0));
+
+		// Character marked greyed in F658 settles pending deletion.
+		TestTrue(TEXT("next deletion admits after list settlement"),
+			Worker->RequestDeleteCharacter(2, TEXT("Al"), Update.Revision, Request));
+		TestFalse(TEXT("next deletion encodes request"), Access::Take(*Worker).empty());
+		Access::MarkSent(*Worker);
+		Access::ReceiveRoster(*Worker, {{2, TEXT("Al"), 3600, false}, {3, TEXT("Grey"), 600, false}},
+			{{1, TEXT("Deleted"), 0, true}});
+		Update = Access::Read(*Worker);
+		TestTrue(TEXT("list with greyed character settles deletion"), Update.Deletion.State == EState::Succeeded);
+		TestEqual(TEXT("greyed settlement sets success text"), Update.Deletion.Message, FString(TEXT("Character deleted.")));
+
+		// Character moved to deleted set in F658 settles pending deletion.
+		Access::ReceiveRoster(*Worker, {{2, TEXT("Al"), 0, false}}, {});
+		TestTrue(TEXT("deletion admits for active row"),
+			Worker->RequestDeleteCharacter(2, TEXT("Al"), Access::Read(*Worker).Revision, Request));
+		TestFalse(TEXT("encodes request"), Access::Take(*Worker).empty());
+		Access::MarkSent(*Worker);
+		Access::ReceiveRoster(*Worker, {}, {{2, TEXT("Al"), 0, true}});
+		Update = Access::Read(*Worker);
+		TestTrue(TEXT("list with character in deleted set settles deletion"), Update.Deletion.State == EState::Succeeded);
+		TestEqual(TEXT("deleted-set settlement sets success text"), Update.Deletion.Message,
+			FString(TEXT("Character deleted.")));
+	}
+
+	// 2. Classic GDL: list arrives with the character still active; late list settles Indeterminate.
+	{
+		TUniquePtr<FAcNativeSessionWorker> Worker = Access::MakeWorker();
+		Access::ApplyClassicGdl(*Worker);
+		uint32 Request = 0;
+		TestTrue(TEXT("admits delete"), Worker->RequestDeleteCharacter(4, TEXT("Bea"), 7, Request));
+		TestFalse(TEXT("encodes delete"), Access::Take(*Worker).empty());
+		Access::MarkSent(*Worker);
+		Access::ReceiveRoster(*Worker, {{2, TEXT("Al"), 0, false}, {3, TEXT("Grey"), 600, false},
+			{4, TEXT("Bea"), 0, false}}, {{1, TEXT("Deleted"), 0, true}});
+		FAcNativeSessionUpdate Update = Access::Read(*Worker);
+		TestTrue(TEXT("list with character still active keeps deletion pending"),
+			Update.Deletion.State == EState::Pending);
+		TestFalse(TEXT("entry stays blocked while still pending"), Worker->RequestEnter(2));
+		AcCore::FCharacterCreation Choice;
+		uint32 CreateRequest = 0;
+		TestFalse(TEXT("creation stays blocked while still pending"), Worker->RequestCreateCharacter(Choice, CreateRequest));
+
+		// Timeout turns it Indeterminate; a list still containing the character keeps it Indeterminate.
+		Access::Pump(*Worker, 101.0);
+		Update = Access::Read(*Worker);
+		TestTrue(TEXT("timeout still marks indeterminate"), Update.Deletion.State == EState::Indeterminate);
+		TestTrue(TEXT("indeterminate carries unconfirmed message"),
+			Update.Deletion.Message.Contains(TEXT("Deletion was not confirmed")));
+		Access::ReceiveRoster(*Worker, {{2, TEXT("Al"), 0, false}, {3, TEXT("Grey"), 600, false},
+			{4, TEXT("Bea"), 0, false}}, {{1, TEXT("Deleted"), 0, true}});
+		Update = Access::Read(*Worker);
+		TestTrue(TEXT("list with character still active leaves indeterminate unsettled"),
+			Update.Deletion.State == EState::Indeterminate);
+		TestTrue(TEXT("unconfirmed message stays while unsettled"),
+			Update.Deletion.Message.Contains(TEXT("Deletion was not confirmed")));
+
+		// Later list without the character settles Indeterminate and updates both state and player text.
+		const uint64 RevisionBeforeSettle = Update.Revision;
+		Access::ReceiveRoster(*Worker, {{2, TEXT("Al"), 0, false}, {3, TEXT("Grey"), 600, false}},
+			{{1, TEXT("Deleted"), 0, true}});
+		Update = Access::Read(*Worker);
+		TestTrue(TEXT("later list without character settles indeterminate"), Update.Deletion.State == EState::Succeeded);
+		TestEqual(TEXT("later list replaces unconfirmed message with success text"),
+			Update.Deletion.Message, FString(TEXT("Character deleted.")));
+		TestTrue(TEXT("later list advances revision"), Update.Revision > RevisionBeforeSettle);
+		TestTrue(TEXT("entry unblocks after late list settlement"), Worker->RequestEnter(2));
+	}
+
+	// 3. Classic GDL: character made in the same session is rejected at once with no pending request.
+	{
+		TUniquePtr<FAcNativeSessionWorker> Worker = Access::MakeWorker();
+		Access::ApplyClassicGdl(*Worker);
+		Access::CreateCharacter(*Worker, 5, "Newbie");
+		FAcNativeSessionUpdate Update = Access::Read(*Worker);
+		TestTrue(TEXT("created character is on roster"), Update.Characters.ContainsByPredicate(
+			[](const FAcNativeCharacter& Entry) { return Entry.Id == 5 && Entry.Name == TEXT("Newbie"); }));
+		uint32 Request = 0;
+		TestFalse(TEXT("wrong name still refuses before classic GDL check"),
+			Worker->RequestDeleteCharacter(5, TEXT("newbie"), Update.Revision, Request));
+		TestFalse(TEXT("stale revision still refuses before classic GDL check"),
+			Worker->RequestDeleteCharacter(5, TEXT("Newbie"), Update.Revision - 1, Request));
+
+		const uint64 RevisionBefore = Update.Revision;
+		TestTrue(TEXT("exact name admits and settles locally for same-session character"),
+			Worker->RequestDeleteCharacter(5, TEXT("Newbie"), Update.Revision, Request));
+		TestTrue(TEXT("rejection gets a nonzero request id"), Request != 0);
+		Update = Access::Read(*Worker);
+		TestEqual(TEXT("rejection matches returned request id"), Update.Deletion.RequestId, Request);
+		TestTrue(TEXT("same-session delete rejects immediately"), Update.Deletion.State == EState::Rejected);
+		TestEqual(TEXT("same-session delete tells player to log in again"), Update.Deletion.Message, SameSessionMessage);
+		TestTrue(TEXT("same-session rejection advances revision"), Update.Revision > RevisionBefore);
+		TestTrue(TEXT("nothing is queued to send on the wire"), Access::Take(*Worker).empty());
+		TestFalse(TEXT("nothing stays pending in the deletion pump"), Access::Pump(*Worker, 10.0));
+		TestTrue(TEXT("same-session character remains on the roster"), Update.Characters.ContainsByPredicate(
+			[](const FAcNativeCharacter& Entry) { return Entry.Id == 5; }));
+
+		// Subsequent actions are not blocked, and a character already present at login can still be deleted.
+		uint32 OtherRequest = 0;
+		TestTrue(TEXT("deleting a pre-existing character still admits after same-session rejection"),
+			Worker->RequestDeleteCharacter(4, TEXT("Bea"), Update.Revision, OtherRequest));
+		TestTrue(TEXT("pre-existing character still encodes its original slot"),
+			Access::Take(*Worker) == AcCore::EncodeCharacterDelete("fixture", 2));
+		Access::MarkSent(*Worker);
+		// An F658 that omits Newbie settles Bea but keeps Newbie guarded until a server list actually includes it.
+		Access::ReceiveRoster(*Worker, {{2, TEXT("Al"), 0, false}, {3, TEXT("Grey"), 600, false}},
+			{{1, TEXT("Deleted"), 0, true}});
+		Update = Access::Read(*Worker);
+		TestTrue(TEXT("pre-existing deletion settles on F658"), Update.Deletion.State == EState::Succeeded);
+		TestTrue(TEXT("omitted F658 keeps created character guarded"), Access::IsUnlistedCreated(*Worker, 5));
+		TestFalse(TEXT("omitted character cannot be deleted"),
+			Worker->RequestDeleteCharacter(5, TEXT("Newbie"), Update.Revision, OtherRequest));
+		TestTrue(TEXT("omitted delete attempt queues nothing"), Access::Take(*Worker).empty());
+
+		// A later F658 that lists Newbie clears its guard and lets deletion proceed on the wire.
+		Access::ReceiveRoster(*Worker, {{2, TEXT("Al"), 0, false}, {3, TEXT("Grey"), 600, false},
+			{5, TEXT("Newbie"), 0, false}}, {{1, TEXT("Deleted"), 0, true}});
+		Update = Access::Read(*Worker);
+		TestFalse(TEXT("F658 containing created character clears its guard"), Access::IsUnlistedCreated(*Worker, 5));
+		TestTrue(TEXT("character now in a server F658 can be deleted"),
+			Worker->RequestDeleteCharacter(5, TEXT("Newbie"), Update.Revision, OtherRequest));
+		TestTrue(TEXT("now-listed character is pending on wire"),
+			Access::Read(*Worker).Deletion.State == EState::Pending);
+		TestTrue(TEXT("now-listed character encodes its active slot"),
+			Access::Take(*Worker) == AcCore::EncodeCharacterDelete("fixture", 2));
+		Access::MarkSent(*Worker);
+		Access::ReceiveRoster(*Worker, {{2, TEXT("Al"), 0, false}, {3, TEXT("Grey"), 600, false}},
+			{{1, TEXT("Deleted"), 0, true}, {5, TEXT("Newbie"), 0, true}});
+		TestTrue(TEXT("now-listed deletion settles on deleted-set F658"),
+			Access::Read(*Worker).Deletion.State == EState::Succeeded);
+
+		// A created character that appears in F658's deleted set also has its guard cleared.
+		Access::CreateCharacter(*Worker, 6, "Second");
+		TestTrue(TEXT("second created character is guarded"), Access::IsUnlistedCreated(*Worker, 6));
+		Access::ReceiveRoster(*Worker, {{2, TEXT("Al"), 0, false}}, {{6, TEXT("Second"), 0, true}});
+		TestFalse(TEXT("deleted-set entry in F658 clears guard"), Access::IsUnlistedCreated(*Worker, 6));
+	}
+
+	// 4. ACE and GDLE (non-classic rules) remain unchanged.
+	{
+		TUniquePtr<FAcNativeSessionWorker> Worker = Access::MakeWorker();
+		Access::CreateCharacter(*Worker, 5, "Newbie");
+		uint32 Request = 0;
+		TestTrue(TEXT("non-classic server admits same-session deletion normally"),
+			Worker->RequestDeleteCharacter(5, TEXT("Newbie"), Access::Read(*Worker).Revision, Request));
+		TestTrue(TEXT("non-classic same-session deletion stays pending"),
+			Access::Read(*Worker).Deletion.State == EState::Pending);
+		TestTrue(TEXT("non-classic same-session deletion encodes its slot"),
+			Access::Take(*Worker) == AcCore::EncodeCharacterDelete("fixture", 3));
+		Access::MarkSent(*Worker);
+
+		// F658 without the character does NOT settle deletion on ACE/GDLE.
+		Access::ReceiveRoster(*Worker, {{2, TEXT("Al"), 0, false}, {3, TEXT("Grey"), 600, false},
+			{4, TEXT("Bea"), 0, false}}, {{1, TEXT("Deleted"), 0, true}});
+		TestTrue(TEXT("ACE/GDLE deletion is not settled by F658 while pending"),
+			Access::Read(*Worker).Deletion.State == EState::Pending);
+
+		// Nor after timeout (Indeterminate); only F655 settles it.
+		Access::Pump(*Worker, 101.0);
+		TestTrue(TEXT("ACE/GDLE timeout marks indeterminate"),
+			Access::Read(*Worker).Deletion.State == EState::Indeterminate);
+		Access::ReceiveRoster(*Worker, {{2, TEXT("Al"), 0, false}, {3, TEXT("Grey"), 600, false},
+			{4, TEXT("Bea"), 0, false}}, {{1, TEXT("Deleted"), 0, true}});
+		TestTrue(TEXT("ACE/GDLE indeterminate deletion is not settled by F658"),
+			Access::Read(*Worker).Deletion.State == EState::Indeterminate);
+		Access::Accept(*Worker);
+		TestTrue(TEXT("ACE/GDLE deletion still settles on F655"),
+			Access::Read(*Worker).Deletion.State == EState::Succeeded);
+	}
 	return true;
 }
 

@@ -16,6 +16,7 @@
 #include "AcFrameContext.h"
 #include "AcGroundWindow.h"
 #include "AcHudLayoutTestViewport.h"
+#include "AcRegionalScenery.h"
 #include "AcUploadedMeshComponent.h"
 #include "AcWorldStreamer.h"
 #include "AcWorldStreamerState.h"
@@ -150,14 +151,14 @@ bool FAcCharacterSceneCloseUpTest::RunTest(const FString&)
 	const FAcCharacterSceneView Whole = AcCharacterSceneSpots::FindView(Spot, 1, 0.0);
 	TestEqual(TEXT("not close: the spot's own distance"), Whole.Distance, Spot.CameraDistance, 0.01);
 	TestEqual(TEXT("and height"), Whole.Height, Spot.CameraHeight, 0.01);
-	const auto Check = [this, &Spot](uint32 Heritage, double Covered)
+	const auto Check = [this, &Spot](uint32 Heritage, float Covered)
 	{
-		const FAcCharacterSceneView Near = AcCharacterSceneSpots::FindView(Spot, Heritage, 1.0, Covered);
+		const FAcCharacterSceneView Near = AcCharacterSceneSpots::FindView(Spot, Heritage, 1.0, FVector2f(0.0f, Covered));
 		TestEqual(TEXT("up close the camera is level with the face, whatever covers the feet"), Near.Pitch, 0.0, 0.01);
 		double Last = MAX_dbl;
 		for (int32 Step = 0; Step <= 10; ++Step)
 		{
-			const FAcCharacterSceneView View = AcCharacterSceneSpots::FindView(Spot, Heritage, 0.1 * Step, Covered);
+			const FAcCharacterSceneView View = AcCharacterSceneSpots::FindView(Spot, Heritage, 0.1 * Step, FVector2f(0.0f, Covered));
 			TestTrue(TEXT("the camera only comes nearer"), View.Distance < Last);
 			Last = View.Distance;
 			const double Middle = View.Height + FMath::Tan(FMath::DegreesToRadians(View.Pitch)) * View.Distance;
@@ -167,9 +168,9 @@ bool FAcCharacterSceneCloseUpTest::RunTest(const FString&)
 	};
 	for (const uint32 Heritage : {0u, 1u, 6u, 12u, 13u})
 	{
-		Check(Heritage, 0.0);
+		Check(Heritage, 0.0f);
 	}
-	Check(1u, 0.3);
+	Check(1u, 0.3f);
 	return true;
 }
 
@@ -215,13 +216,36 @@ bool FAcCharacterSceneFootCoverTest::RunTest(const FString&)
 	};
 	for (const uint32 Heritage : AcCharacterSceneSpots::ListNearest(1, false))
 	{
-		for (const double Covered : {0.0, 0.2, 0.3, 0.4})
+		// Character select at the usual text size: the server's name over the figure leaves the spot's own framing alone.
+		const FAcCharacterSceneView Usual =
+			AcCharacterSceneSpots::FindView(AcCharacterSceneSpots::Find(Heritage), Heritage, 0.0, FVector2f(0.0f, 0.213f));
+		const FAcCharacterSceneView Named =
+			AcCharacterSceneSpots::FindView(AcCharacterSceneSpots::Find(Heritage), Heritage, 0.0, FVector2f(0.023f, 0.213f));
+		TestTrue(FString::Printf(TEXT("heritage %u stands as its spot has it (%.1f, %.2f; %.1f, %.2f)"), Heritage,
+			Usual.Distance, Usual.Pitch, Named.Distance, Named.Pitch),
+			FMath::IsNearlyEqual(Usual.Distance, Named.Distance, 0.001) && FMath::IsNearlyEqual(Usual.Pitch, Named.Pitch, 0.001) &&
+			FMath::IsNearlyEqual(Usual.FieldOfView, Named.FieldOfView, 0.001));
+		for (const float Covered : {0.0f, 0.2f, 0.3f, 0.4f, 0.55f})
 		{
 			const FAcCharacterSceneView View =
-				AcCharacterSceneSpots::FindView(AcCharacterSceneSpots::Find(Heritage), Heritage, 0.0, Covered);
+				AcCharacterSceneSpots::FindView(AcCharacterSceneSpots::Find(Heritage), Heritage, 0.0, FVector2f(0.0f, Covered));
 			TestTrue(FString::Printf(TEXT("heritage %u's feet are over a cover of %.1f"), Heritage, Covered),
-				FindDown(View, 0.0) <= 1.0 - Covered + 0.001);
+				FindDown(View, 0.0) <= 1.0 - FMath::Min(Covered, 0.45f) + 0.001);
 			TestTrue(FString::Printf(TEXT("and the head is in the view (%.2f)"), FindDown(View, 185.0)), FindDown(View, 185.0) > 0.07);
+			const FAcCharacterSceneView Barely = AcCharacterSceneSpots::FindView(
+				AcCharacterSceneSpots::Find(Heritage), Heritage, 0.0, FVector2f(0.0001f, FMath::Min(Covered, 0.45f)));
+			TestTrue(TEXT("the camera goes over to the creator's framing without a jump"),
+				FMath::Abs(Barely.Distance / View.Distance - 1.0) < 0.005 && FMath::Abs(Barely.Pitch - View.Pitch) < 0.05);
+			// Under the creator's line of steps, high hair and all: those who stand taller too.
+			const double Tall = 198.0 * (Heritage == 13u ? 2.0 : Heritage == 12u ? 1.45 : 1.0);
+			for (const float Line : {0.09f, 0.14f, 0.3f})
+			{
+				const FAcCharacterSceneView Under = AcCharacterSceneSpots::FindView(
+					AcCharacterSceneSpots::Find(Heritage), Heritage, 0.0, FVector2f(Line, Covered));
+				TestTrue(FString::Printf(TEXT("heritage %u's head is under a line at %.2f (%.3f)"), Heritage, Line, FindDown(Under, Tall)),
+					FindDown(Under, Tall) >= Line);
+				TestTrue(TEXT("and its feet still over the cover"), FindDown(Under, 0.0) <= 1.0 - Covered + 0.005);
+			}
 		}
 	}
 	return true;
@@ -646,6 +670,46 @@ bool FAcCharacterSceneOtherGroundTest::RunTest(const FString&)
 	TestTrue(TEXT("only the other place's far land"), Hidden.Num() == 1 && Hidden[0].Get() == OtherTile);
 	Streamer->State().TerrainActors.Reset();
 	World->DestroyWorld(false);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCharacterSceneGroundsTest,
+	"Mattekar.UI.PreWorld.CharacterScene.GroundsKnownBeforeTheyStand",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcCharacterSceneGroundsTest::RunTest(const FString&)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+	const UAcRegionalScenerySubsystem* Scenery = World->GetSubsystem<UAcRegionalScenerySubsystem>();
+	if (!TestNotNull(TEXT("the regions have an owner"), Scenery))
+	{
+		return false;
+	}
+	const auto FindAround = [Scenery](uint32 Heritage)
+	{
+		const FSoftObjectPath Native(TEXT("/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/"
+			"MI_AcSurfaceTerrain_Common_Ultra.MI_AcSurfaceTerrain_Common_Ultra"));
+		const uint32 Center = AcCharacterSceneSpots::Find(Heritage).Landblock;
+		TArray<FString> Names;
+		for (int32 X = -1; X <= 1; ++X)
+		{
+			for (int32 Y = -1; Y <= 1; ++Y)
+			{
+				if (const FSoftObjectPath Ground = Scenery->FindGround(Center + X * 256 + Y, Native); Ground.IsValid())
+				{
+					Names.AddUnique(Ground.GetAssetName());
+				}
+			}
+		}
+		Names.Sort();
+		return FString::Join(Names, TEXT(" "));
+	};
+	// As a cold tour of the creator compiled them (#9793).
+	TestEqual(TEXT("Holtburg, by the marsh"), FindAround(1), FString(TEXT("MI_WetlandMarsh_Common_Ultra")));
+	TestEqual(TEXT("Yaraq, a coast under mountains"), FindAround(2),
+		FString(TEXT("MI_BarrenMountains_Common_Ultra MI_DesertCoast_Common_Ultra MI_DesertCoastBarren_Common_Ultra")));
+	TestEqual(TEXT("Shoushi has the game's own ground"), FindAround(3), FString());
 	return true;
 }
 

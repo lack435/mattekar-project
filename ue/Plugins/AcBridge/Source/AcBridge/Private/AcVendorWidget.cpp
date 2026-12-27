@@ -1,5 +1,7 @@
 #include "AcVendorWidget.h"
 
+#include "AcBridgeInput.h"
+#include "AcBridgeSubsystem.h"
 #include "AcInventoryDomain.h"
 #include "AcInventoryDragOperation.h"
 #include "AcInventoryHelpers.h"
@@ -124,6 +126,15 @@ void UAcVendorWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	if (bHintsGamepad != AcShellGamepad::IsLeading())
 	{
 		ApplyTradeHint();
+	}
+	const UAcBridgeSubsystem* Bridge = GetWorld() ? GetWorld()->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
+	const UAcBridgeInput* Input = Bridge ? Bridge->GetInputSource() : nullptr;
+	const bool bSteps = Input && Input->GetGamepadFocus().IsOn();
+	if (bSteps || bLineButtonsHidden)
+	{
+		// The pad steps to a line as one: left and right change its amount and A takes it off. Its free cursor and the
+		// mouse press the buttons.
+		ShowLineButtons(!bSteps);
 	}
 }
 
@@ -703,11 +714,6 @@ UWidget* UAcVendorWidget::BuildTrade()
 		MarkSlot->SetHorizontalAlignment(HAlign_Center);
 		MarkSlot->SetVerticalAlignment(VAlign_Center);
 	}
-	// The group labels the lines go under (ApplyStagedRows puts them in the list).
-	SellingLabel = MakeInventoryText(&Tree, TEXT("VendorSellingLabel"), LOCTEXT("Selling", "Selling"), 0,
-		AcTextStyle::TextMuted());
-	BuyingLabel = MakeInventoryText(&Tree, TEXT("VendorBuyingLabel"), LOCTEXT("Buying", "Buying"), 0,
-		AcTextStyle::TextMuted());
 	return TradeBox;
 }
 

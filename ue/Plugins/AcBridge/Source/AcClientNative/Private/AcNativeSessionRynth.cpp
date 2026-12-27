@@ -19,6 +19,9 @@ static constexpr int32 MaxQueuedRynthCommands = 16;
 // The camera at most this often: Rynth draws its labels at about 30 frames a second.
 static constexpr double RynthCameraSeconds = 1.0 / 30.0;
 
+// The largest panel scale the last connection found to fit: the next login starts from it.
+static std::atomic<float> RynthLargestUiScale{FAcNativeRynthLink::FirstLargestUiScale};
+
 static bool IsSameRynthPose(const AcCore::FObjectPosition& Left, const AcCore::FObjectPosition& Right)
 {
 	return Left.CellId == Right.CellId && Left.Origin.X == Right.Origin.X && Left.Origin.Y == Right.Origin.Y
@@ -48,6 +51,7 @@ void FAcNativeSessionWorker::OpenRynthLink()
 	Hello.Plugins = RynthPlugins;
 	Hello.Units = TEXT("metric");
 	RynthLink = MakeUnique<FAcNativeRynthLink>(Sockets, MoveTemp(Hello));
+	RynthLink->SetLargestUiScale(RynthLargestUiScale.load());
 	UE_LOG(LogAcNativeRynth, Log, TEXT("RynthLink is open: the session connects to a RynthHost when one runs and %s."),
 		bRynthLinkConnect.load() ? TEXT("Load RynthCore is on") : TEXT("once Load RynthCore is turned on"));
 }
@@ -61,6 +65,7 @@ void FAcNativeSessionWorker::ObserveRynthPhase(EAcNativeSessionPhase InPhase, EA
 	if (InPhase == EAcNativeSessionPhase::Closed || InPhase == EAcNativeSessionPhase::Failed)
 	{
 		// Closing the connection ends this game session on Rynth's side.
+		RynthLargestUiScale.store(RynthLink->GetLargestUiScale());
 		RynthLink.Reset();
 		FScopeLock Lock(&UpdateMutex);
 		RynthCommandPrefixes.clear();
@@ -101,9 +106,38 @@ bool FAcNativeSessionWorker::IsRynthCommandLocked(const FString& Line) const
 	{
 		return false;
 	}
+	// RynthOracle lists /myquests only to notice it, and Rynth answers it with "not a Rynth command": it is the server's.
+	if (FAcNativeQuestListFilter::IsRequest(Line))
+	{
+		return false;
+	}
 	const FTCHARToUTF8 Utf8(*Line);
 	return AcCore::RynthLink::MatchesCommandPrefix(std::string_view(reinterpret_cast<const char*>(Utf8.Get()), Utf8.Length()),
 		RynthCommandPrefixes);
+}
+
+void FAcNativeSessionWorker::NoteTypedLineLocked(const FString& Line, double Now)
+{
+	// Any line for Rynth may ask for the list, as /ra myquests does; Rynth's request does not say why it came.
+	if (FAcNativeQuestListFilter::IsRequest(Line) || IsRynthCommandLocked(Line))
+	{
+		NotePlayerQuestRequestLocked(Now);
+	}
+	QuestList.NotePlayerInput(Now);
+}
+
+void FAcNativeSessionWorker::NotePluginWindowInput(bool bRynth)
+{
+	FScopeLock Lock(&UpdateMutex);
+	const double Now = FPlatformTime::Seconds();
+	if (bRynth)
+	{
+		NotePlayerQuestRequestLocked(Now);
+	}
+	else
+	{
+		QuestList.NotePlayerInput(Now);
+	}
 }
 
 bool FAcNativeSessionWorker::QueueRynthCommandLocked(const FString& Line)

@@ -61,6 +61,7 @@ namespace AcInventoryPrompt
 
 void UAcInventoryWidget::SetFooter(const FText& Text, EAcUiTone Tone)
 {
+	bBatchFailureShown = false;
 	if (WindowChrome != nullptr)
 	{
 		const bool bWasEmpty = WindowChrome->GetStatus().IsEmpty();
@@ -69,6 +70,14 @@ void UAcInventoryWidget::SetFooter(const FText& Text, EAcUiTone Tone)
 		{
 			RequestLayoutSettle();
 		}
+	}
+}
+
+void UAcInventoryWidget::ClearRefusal()
+{
+	if (WindowChrome && !bBatchFailureShown && WindowChrome->GetStatusTone() == EAcUiTone::Warning)
+	{
+		SetFooter(FText::GetEmpty(), EAcUiTone::Normal);
 	}
 }
 
@@ -586,6 +595,7 @@ void UAcInventoryWidget::ApplyOperationStatus()
 					? LOCTEXT("CompactCancelled", "Stopped combining stacks.")
 					: LOCTEXT("CompactFailed", "Combining stacks stopped: the game didn't confirm a merge."),
 				Compaction.State == EAcInventoryCompactionState::Failed ? EAcUiTone::Warning : EAcUiTone::Muted);
+			bBatchFailureShown = Compaction.State == EAcInventoryCompactionState::Failed;
 		}
 		break;
 	default:
@@ -614,6 +624,7 @@ void UAcInventoryWidget::ApplyOperationStatus()
 					: (Bulk.bStore ? LOCTEXT("StoreFailed", "Storing items stopped: the game didn't confirm a store.")
 						: LOCTEXT("MoveFailed", "Moving items stopped: the game didn't confirm a move.")),
 				Bulk.State == EAcInventoryBulkMoveState::Failed ? EAcUiTone::Warning : EAcUiTone::Muted);
+			bBatchFailureShown = Bulk.State == EAcInventoryBulkMoveState::Failed;
 		}
 		break;
 	default:
@@ -645,7 +656,8 @@ void UAcInventoryWidget::HandleOperationResult(const FAcUiInventoryOperationResu
 	// mode's to say), and only when the game showed no line of its own for it.
 	const bool bMine = Result.RequestId != 0 && (Result.Flags & AC_INVENTORY_RESULT_FOREIGN_NATIVE) == 0;
 	const bool bUse = Result.Action == AC_INVENTORY_ACTION_USE || Result.Action == AC_INVENTORY_ACTION_USE_SOURCE_ON_TARGET;
-	if (bOwnRequest && !bBatchRunning && bFailed)
+	const bool bExamined = AcInventoryHelpers::IsGiftExamined(Result);
+	if (bOwnRequest && !bBatchRunning && bFailed && !bExamined)
 	{
 		SetFooter(RefusalText(Result), EAcUiTone::Warning);
 	}
@@ -654,11 +666,13 @@ void UAcInventoryWidget::HandleOperationResult(const FAcUiInventoryOperationResu
 	{
 		Domain->Notify(AcInventoryHelpers::InventoryRefusalText(Result.Action, Result.Error));
 	}
-	else if ((bOwnRequest || (bMine && bUse)) && !bBatchRunning && Result.State == AC_INVENTORY_OPERATION_SUCCEEDED &&
-		WindowChrome != nullptr && WindowChrome->GetStatusTone() == EAcUiTone::Warning)
+	else if ((bOwnRequest || (bMine && bUse)) && !bBatchRunning &&
+		(Result.State == AC_INVENTORY_OPERATION_SUCCEEDED || bExamined))
 	{
-		// Any of the player's own actions going through, a use included, clears an old refusal.
-		SetFooter(FText::GetEmpty(), EAcUiTone::Normal);
+		// Any of the player's own actions going through, a use included, clears an old refusal; only a success
+		// clears how a combine or a move ended too.
+		bBatchFailureShown &= bExamined;
+		ClearRefusal();
 	}
 	PlayOperationCue(Result);
 	RefreshSelectionPresentation();

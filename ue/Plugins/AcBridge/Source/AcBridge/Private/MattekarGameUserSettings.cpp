@@ -4,9 +4,17 @@
 #include "AcBridgeLog.h"
 #include "MattekarPlayerSettings.h"
 #include "MattekarSettingsBootstrap.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
+#include "GenericPlatform/GenericWindow.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Scalability.h"
+#include "Widgets/SWindow.h"
+
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsHWrapper.h"
+#endif
 
 // t.MaxFPS 0 alone does not last: every change of cap (entering the world, focus, another display) publishes
 // t.MaxFPS again at whatever priority it was last set with.
@@ -25,6 +33,38 @@ float MattekarResolutionScale::Normalize(
 	const float SafeMin = FMath::Max(Min, EngineMin);
 	const float SafeMax = FMath::Max(SafeMin, FMath::Min(Max, EngineMax));
 	return FMath::Clamp(IsUnset(RawValue) ? Default : RawValue, SafeMin, SafeMax);
+}
+
+bool MattekarDisplaySize::IsUsable(FIntPoint Size)
+{
+	return Size.X >= MinWidth && Size.Y >= MinHeight;
+}
+
+FIntPoint MattekarDisplaySize::ForMode(EWindowMode::Type Mode, FIntPoint LastUsed, FIntPoint Desktop)
+{
+	if (Mode != EWindowMode::WindowedFullscreen && IsUsable(LastUsed))
+	{
+		return LastUsed;
+	}
+	const FIntPoint Fallback(1280, 720);
+	if (!IsUsable(Desktop))
+	{
+		return Fallback;
+	}
+	if (Mode != EWindowMode::Windowed)
+	{
+		return Desktop;
+	}
+	// The largest common size that leaves room for the title bar and the rest of the desktop.
+	const FIntPoint Room(Desktop.X * 3 / 4, Desktop.Y * 3 / 4);
+	for (const FIntPoint Size : {FIntPoint(2560, 1440), FIntPoint(1920, 1080), FIntPoint(1600, 900), Fallback})
+	{
+		if (Size.X <= Room.X && Size.Y <= Room.Y)
+		{
+			return Size;
+		}
+	}
+	return FIntPoint(FMath::Max(Room.X, MinWidth), FMath::Max(Room.Y, MinHeight));
 }
 
 bool MattekarFrameRate::IsValid(float Limit)
@@ -85,6 +125,8 @@ void UMattekarGameUserSettings::SetToDefaults()
 	Super::SetToDefaults();
 	bFrameRateUnlimited = false;
 	BackgroundFrameRateLimit = 0.0f;
+	LastFullscreenResolution = FIntPoint(0, 0);
+	LastWindowedResolution = FIntPoint(0, 0);
 }
 
 float UMattekarGameUserSettings::GetEffectiveFrameRateLimit()
@@ -158,7 +200,7 @@ bool UMattekarGameUserSettings::BeginMattekarDisplayPreview()
 	}
 	// The currently running mode is the only honest recovery baseline. Recording it here
 	// also repairs a stale last-confirmed pair before the engine's resize callback begins.
-	Super::ConfirmVideoMode();
+	ConfirmAndRememberVideoMode();
 	bDisplayPreviewPending = true;
 	return true;
 }
@@ -170,7 +212,7 @@ bool UMattekarGameUserSettings::KeepMattekarDisplayPreview()
 		return false;
 	}
 	bDisplayPreviewPending = false;
-	Super::ConfirmVideoMode();
+	ConfirmAndRememberVideoMode();
 	return true;
 }
 
@@ -187,10 +229,86 @@ bool UMattekarGameUserSettings::RevertMattekarDisplayPreview()
 
 void UMattekarGameUserSettings::ConfirmVideoMode()
 {
+	if (HeldResolution.IsSet())
+	{
+		// The engine has just stored the temporary window's size.
+		SetScreenResolution(HeldResolution.GetValue());
+		return;
+	}
 	if (!bDisplayPreviewPending)
 	{
-		Super::ConfirmVideoMode();
+		ConfirmAndRememberVideoMode();
 	}
+}
+
+void UMattekarGameUserSettings::ConfirmAndRememberVideoMode()
+{
+	Super::ConfirmVideoMode();
+	const FIntPoint Size = GetScreenResolution();
+	if (!MattekarDisplaySize::IsUsable(Size))
+	{
+		return;
+	}
+	if (GetFullscreenMode() == EWindowMode::Fullscreen)
+	{
+		LastFullscreenResolution = Size;
+	}
+	else if (GetFullscreenMode() == EWindowMode::Windowed)
+	{
+		LastWindowedResolution = Size;
+	}
+}
+
+void UMattekarGameUserSettings::BeginTemporaryWindow()
+{
+	if (!HeldResolution.IsSet())
+	{
+		HeldResolution = GetScreenResolution();
+	}
+}
+
+void UMattekarGameUserSettings::EndTemporaryWindow()
+{
+	if (HeldResolution.IsSet())
+	{
+		SetScreenResolution(HeldResolution.GetValue());
+		HeldResolution.Reset();
+	}
+}
+
+FIntPoint UMattekarGameUserSettings::GetLastResolution(EWindowMode::Type Mode) const
+{
+	return Mode == EWindowMode::Fullscreen ? LastFullscreenResolution
+		: Mode == EWindowMode::Windowed ? LastWindowedResolution : FIntPoint(0, 0);
+}
+
+FIntPoint UMattekarGameUserSettings::GetGameDesktopResolution() const
+{
+#if PLATFORM_WINDOWS
+	const TSharedPtr<SWindow> Window = GEngine && GEngine->GameViewport ? GEngine->GameViewport->GetWindow() : nullptr;
+	const TSharedPtr<FGenericWindow> NativeWindow = Window ? Window->GetNativeWindow() : nullptr;
+	if (NativeWindow)
+	{
+		const HMONITOR Monitor = ::MonitorFromWindow(
+			static_cast<HWND>(NativeWindow->GetOSWindowHandle()), MONITOR_DEFAULTTONEAREST);
+		MONITORINFOEXW Info{};
+		Info.cbSize = sizeof(Info);
+		if (Monitor && ::GetMonitorInfoW(Monitor, &Info))
+		{
+			// Exclusive fullscreen changes the display's mode; the desktop's own is the one Windows goes back to.
+			DEVMODEW Mode{};
+			Mode.dmSize = sizeof(Mode);
+			if (Window->GetWindowMode() == EWindowMode::Fullscreen
+				&& ::EnumDisplaySettingsW(Info.szDevice, ENUM_REGISTRY_SETTINGS, &Mode)
+				&& Mode.dmPelsWidth > 0 && Mode.dmPelsHeight > 0)
+			{
+				return FIntPoint(static_cast<int32>(Mode.dmPelsWidth), static_cast<int32>(Mode.dmPelsHeight));
+			}
+			return FIntPoint(Info.rcMonitor.right - Info.rcMonitor.left, Info.rcMonitor.bottom - Info.rcMonitor.top);
+		}
+	}
+#endif
+	return GetDesktopResolution();
 }
 
 bool UMattekarGameUserSettings::SaveMattekarPair(FString& OutError)
@@ -344,6 +462,14 @@ void UMattekarGameUserSettings::ValidateSettings()
 
 	bool bRepaired = bVersionWasInvalid || bResolutionWasInvalid ||
 		RawMode < 0 || RawMode > 2;
+	// #9822: a game that closed as the Status Only tile left the tile's size as the player's.
+	if (!HeldResolution.IsSet() && GetFullscreenMode() != EWindowMode::WindowedFullscreen &&
+		!MattekarDisplaySize::IsUsable(GetScreenResolution()))
+	{
+		SetScreenResolution(MattekarDisplaySize::ForMode(
+			GetFullscreenMode(), GetLastResolution(GetFullscreenMode()), GetGameDesktopResolution()));
+		bRepaired = true;
+	}
 	if (RawMode < 0 || RawMode > 2)
 	{
 		SetFullscreenMode(EWindowMode::WindowedFullscreen);

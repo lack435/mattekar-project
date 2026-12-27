@@ -8,18 +8,16 @@
 
 #include "AcCharacterCreateStage.h"
 #include "AcCharacterDomain.h"
-#include "AcCharacterScreenStyle.h"
 #include "AcPreWorldCreationCredits.h"
-#include "AcPreWorldCreationSkills.h"
 #include "AcPreWorldCreationStep.h"
 #include "AcPreWorldDomain.h"
 #include "AcPreWorldModel.h"
+#include "AcPreWorldSkillLines.h"
 #include "AcTextStyle.h"
 #include "AcTooltipWidget.h"
 #include "AcUiPresentation.h"
 #include "Kit/AcUiButton.h"
 #include "Kit/AcUiCheckBox.h"
-#include "Kit/AcUiChevron.h"
 #include "Kit/AcUiKitChrome.h"
 #include "Kit/AcUiKitGlyphs.h"
 #include "Kit/AcUiListRow.h"
@@ -54,10 +52,6 @@ enum EAcPreWorldSkillColumn : int32
 	SkillColumnRaise = 5,
 	SkillColumnCount = 6,
 };
-
-/** Over the scene (#9476): a row's text, and its drawn arrows. */
-static constexpr int32 CreateSkillTextSize = 16;
-static constexpr float CreateSkillChevronHeight = 28.0f;
 
 static TArray<FAcUiListColumn> PreWorldSkillColumns()
 {
@@ -111,153 +105,6 @@ static const TCHAR* PreWorldSkillSectionName(int32 Section)
 	case ESection::UseableUntrained: return TEXT("CreationSectionUsableUntrained");
 	default: return TEXT("CreationSectionUnusableUntrained");
 	}
-}
-
-/** A formula attribute's name (the formula's selector: 1 Strength ... 6 Self), empty for none. */
-static FText PreWorldSkillAttributeName(uint32 Selector)
-{
-	switch (Selector)
-	{
-	case 1: return NSLOCTEXT("MattekarPreWorld", "SkillStrength", "Strength");
-	case 2: return NSLOCTEXT("MattekarPreWorld", "SkillEndurance", "Endurance");
-	case 3: return NSLOCTEXT("MattekarPreWorld", "SkillQuickness", "Quickness");
-	case 4: return NSLOCTEXT("MattekarPreWorld", "SkillCoordination", "Coordination");
-	case 5: return NSLOCTEXT("MattekarPreWorld", "SkillFocus", "Focus");
-	case 6: return NSLOCTEXT("MattekarPreWorld", "SkillSelf", "Self");
-	default: return FText::GetEmpty();
-	}
-}
-
-/** Retail's formula line: "(Focus + Self) / 4", "(2 x Coordination + Quickness) / 3", "Focus / 3". */
-static FText PreWorldSkillFormula(const FAcCharacterCatalogEntry& Definition)
-{
-	TArray<FString> Terms;
-	for (const TPair<uint32, uint32>& Term : {TPair<uint32, uint32>(Definition.FormulaX, Definition.Attribute1),
-		TPair<uint32, uint32>(Definition.FormulaY, Definition.Attribute2)})
-	{
-		const FText Name = PreWorldSkillAttributeName(Term.Value);
-		if (Term.Key == 0u || Name.IsEmpty())
-		{
-			continue;
-		}
-		Terms.Add(Term.Key == 1u ? Name.ToString() : FString::Printf(TEXT("%u x %s"), Term.Key, *Name.ToString()));
-	}
-	if (Definition.FormulaW != 0u)
-	{
-		Terms.Add(FString::FromInt(static_cast<int32>(Definition.FormulaW)));
-	}
-	if (Terms.IsEmpty() || Definition.FormulaDivisor == 0u)
-	{
-		return FText::GetEmpty();
-	}
-	FString Sum = FString::Join(Terms, TEXT(" + "));
-	if (Definition.FormulaDivisor != 1u)
-	{
-		Sum = (Terms.Num() > 1 ? FString::Printf(TEXT("(%s)"), *Sum) : Sum) +
-			FString::Printf(TEXT(" / %u"), Definition.FormulaDivisor);
-	}
-	return FText::FromString(Sum);
-}
-
-namespace
-{
-	/** One shown skill: what its row, buttons and the detail box read. */
-	struct FPreWorldSkillLine
-	{
-		int32 SkillId = 0;
-		FString Name;
-		uint32 Level = 0u;
-		ESection Section = ESection::Hidden;
-		const FAcCharacterCatalogEntry* Definition = nullptr;
-		/** The step down's refund and the step up's cost (UnavailableStepCost or more: it cannot go there). */
-		int32 LowerRefund = 0;
-		int32 RaiseCost = 0;
-		/** Held at trained: training it is free (AcPreWorldCreationStep::SkillFloor). */
-		bool bLocked = false;
-		/** The heritage's own entry is what makes it free (Arcane Lore), not the skill's base cost (Run). */
-		bool bHeritageTrains = false;
-	};
-}
-
-/** The skills the presented draft offers, in their sections and by name. */
-static TArray<FPreWorldSkillLine> GatherPreWorldSkills(const UAcPreWorldDomain& Domain)
-{
-	TArray<FPreWorldSkillLine> Lines;
-	const UAcPreWorldModel* Model = Domain.GetModel();
-	if (!Model || !Model->HasCreationCatalog() || !Model->HasCreationState())
-	{
-		return Lines;
-	}
-	const FAcPreWorldCreationCatalogState& Catalog = Model->GetCreationCatalog();
-	const AcPreWorldCreationProposal& Draft = Domain.GetPresentedCreation();
-	const uint32 Count = FMath::Min<uint32>(Draft.skill_count, AC_PREWORLD_CREATION_MAX_SKILLS);
-	for (const FAcPreWorldCreationOptionState& Option : Catalog.Options)
-	{
-		if (Option.Kind != AC_PREWORLD_CREATION_OPTION_SKILL ||
-			(Option.Flags & AC_PREWORLD_CREATION_OPTION_FLAG_HERITAGE_DEFAULT) != 0u || Option.NativeIndex >= Count ||
-			Lines.ContainsByPredicate([&Option](const FPreWorldSkillLine& Line)
-			{
-				return Line.SkillId == static_cast<int32>(Option.NativeIndex);
-			}))
-		{
-			continue;
-		}
-		FPreWorldSkillLine Line;
-		Line.SkillId = static_cast<int32>(Option.NativeIndex);
-		Line.Level = FMath::Min<uint32>(Draft.skill_levels[Option.NativeIndex], 3u);
-		Line.Definition = Domain.FindSkillDefinition(Option.NativeIndex);
-		Line.Name = !Option.Label.IsEmpty() ? Option.Label
-			: Line.Definition ? Line.Definition->Name : FString::Printf(TEXT("Skill %u"), Option.NativeIndex);
-		Line.Section = AcPreWorldCreationSkills::SkillSection(Line.Level,
-			Line.Definition ? Line.Definition->MinimumLevel : 0u);
-		if (Line.Section == ESection::Hidden)
-		{
-			continue;
-		}
-		const AcPreWorldCreationCredits::FSkillCosts Costs =
-			AcPreWorldCreationCredits::SkillCosts(Catalog, Draft.heritage_key, Option.NativeIndex);
-		const uint32 Floor = AcPreWorldCreationStep::SkillFloor(Catalog, Draft.heritage_key, Option.NativeIndex);
-		Line.bLocked = Floor >= 2u && Line.Level == Floor;
-		Line.bHeritageTrains = Line.bLocked && Catalog.Options.ContainsByPredicate(
-			[&Option, &Draft](const FAcPreWorldCreationOptionState& Entry)
-			{
-				return Entry.Kind == AC_PREWORLD_CREATION_OPTION_SKILL && Entry.NativeIndex == Option.NativeIndex &&
-					Entry.HeritageKey == Draft.heritage_key &&
-					(Entry.Flags & AC_PREWORLD_CREATION_OPTION_FLAG_HERITAGE_DEFAULT) != 0u;
-			});
-		Line.LowerRefund = Line.Level > Floor
-			? -AcPreWorldCreationCredits::SkillStepCost(Costs, Line.Level, Line.Level - 1u) : 0;
-		Line.RaiseCost = Line.Level < 3u ? AcPreWorldCreationCredits::SkillStepCost(Costs, Line.Level, Line.Level + 1u)
-			: 0;
-		Lines.Add(MoveTemp(Line));
-	}
-	Lines.Sort([](const FPreWorldSkillLine& Left, const FPreWorldSkillLine& Right)
-	{
-		if (Left.Section != Right.Section)
-		{
-			return Left.Section < Right.Section;
-		}
-		const int32 ByName = Left.Name.Compare(Right.Name, ESearchCase::IgnoreCase);
-		return ByName != 0 ? ByName < 0 : Left.SkillId < Right.SkillId;
-	});
-	return Lines;
-}
-
-/** Why a raise is off, from the draft alone; empty when it is simply as high as it goes. */
-static FText PreWorldSkillRaiseReason(const FPreWorldSkillLine& Line, int32 Remaining)
-{
-	if (Line.Level >= 3u)
-	{
-		return FText::GetEmpty();
-	}
-	if (Line.RaiseCost >= AcPreWorldCreationCredits::UnavailableStepCost)
-	{
-		return Line.Level == 1u
-			? NSLOCTEXT("MattekarPreWorld", "SkillCannotTrain", "This skill can't be trained.")
-			: NSLOCTEXT("MattekarPreWorld", "SkillCannotSpecialize", "This skill can't be specialized.");
-	}
-	return Line.RaiseCost > Remaining
-		? NSLOCTEXT("MattekarPreWorld", "SkillNotEnoughCredits", "Not enough credits.") : FText::GetEmpty();
 }
 
 void UAcPreWorldScreen::BuildCreationSkillDetail(UVerticalBox* ControlsColumn)
@@ -428,13 +275,6 @@ UAcUiListRow* UAcPreWorldScreen::FindOrAddCreationSkillRow(int32 SkillId)
 	UOverlay* Box = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), FName(Stem + TEXT("Row")));
 	UAcUiListRow* Row = WidgetTree->ConstructWidget<UAcUiListRow>(UAcUiListRow::StaticClass(), FName(Stem));
 	Row->SetColumns(PreWorldSkillColumns());
-	if (CreateStage)
-	{
-		Row->SetFlat(true);
-		Row->SetTextSize(CreateSkillTextSize);
-		// For a skill with neither button on: the keyboard still reaches it, to read about it.
-		Row->SetShellFocusable(true);
-	}
 	Row->SetCellTone(SkillColumnLower, EAcUiTone::Muted);
 	FAcUiPayload Payload;
 	Payload.Key = TEXT("CreationSkill");
@@ -461,18 +301,8 @@ UAcUiListRow* UAcPreWorldScreen::FindOrAddCreationSkillRow(int32 SkillId)
 			FName(Stem + Suffix));
 		Button->SetShellFocusable(true);
 		Button->SetRole(EAcUiButtonRole::Compact);
-		if (CreateStage)
-		{
-			UAcUiChevron* Chevron = WidgetTree->ConstructWidget<UAcUiChevron>(UAcUiChevron::StaticClass(),
-				FName(Stem + Suffix + TEXT("Chevron")));
-			Chevron->Configure(true, CreateSkillChevronHeight);
-			Chevron->SetMarksUsable(true);
-			Chevron->SetRenderTransformAngle(Direction < 0 ? 90.0f : -90.0f);
-			Button->SetRole(EAcUiButtonRole::Icon);
-			Button->SetContent(Chevron);
-		}
 		// Down and up arrows, not the stepper's "-" and "+" (review 18: a skill steps down and up a level).
-		else if (Direction < 0)
+		if (Direction < 0)
 		{
 			AcUiKitGlyphs::SetStepDown(*Button);
 		}
@@ -512,9 +342,8 @@ UAcUiListRow* UAcPreWorldScreen::FindOrAddCreationSkillRow(int32 SkillId)
 			Cell->SetContent(Content);
 			if (USizeBoxSlot* ContentSlot = Cast<USizeBoxSlot>(Content->Slot))
 			{
-				// Over the scene there is no box to aim at, so the whole cell takes the click.
-				ContentSlot->SetHorizontalAlignment(CreateStage ? HAlign_Fill : HAlign_Center);
-				ContentSlot->SetVerticalAlignment(CreateStage ? VAlign_Fill : VAlign_Center);
+				ContentSlot->SetHorizontalAlignment(HAlign_Center);
+				ContentSlot->SetVerticalAlignment(VAlign_Center);
 			}
 		}
 		Buttons->AddChildToHorizontalBox(Cell);
@@ -532,10 +361,15 @@ void UAcPreWorldScreen::ClearCreationSkills()
 	{
 		CreationStepsBox->ClearChildren();
 	}
+	if (CreateStage)
+	{
+		CreateStage->GetSkills().GetList().RemoveFromParent();
+	}
 	CreationSkillLaidOut.Reset();
 	CreationSkillOrder.Reset();
 	ShowCreationSkillDetail(false);
 	CreationSkillHeldScrollFrames = 0;
+	CreationSkillOpenFrames = 0;
 }
 
 void UAcPreWorldScreen::LayoutCreationSkills()
@@ -617,11 +451,24 @@ void UAcPreWorldScreen::LayoutCreationSkills()
 		{
 			FocusControl(Target);
 		}
-		else if (CreateStage)
-		{
-			FocusControl(CreationSkillRows.FindRef(FocusedSkill));
-		}
 	}
+}
+
+TPair<bool, bool> UAcPreWorldScreen::FindCreationSkillSteps(int32 SkillId)
+{
+	const int32 Key = PreWorldSkillHeldKey(SkillId);
+	const bool bHold = Domain->IsCreationIdentityPending();
+	if (const TPair<bool, bool>* Held = bHold ? CreationSettledArrows.Find(Key) : nullptr)
+	{
+		return *Held;
+	}
+	const TPair<bool, bool> Steps(Domain->CanStepCreation(EAcPreWorldCreationField::Skill, SkillId, -1),
+		Domain->CanStepCreation(EAcPreWorldCreationField::Skill, SkillId, 1));
+	if (!bHold)
+	{
+		CreationSettledArrows.Add(Key, Steps);
+	}
+	return Steps;
 }
 
 void UAcPreWorldScreen::RebuildCreationSkills()
@@ -630,9 +477,14 @@ void UAcPreWorldScreen::RebuildCreationSkills()
 	{
 		return;
 	}
-	const TArray<FPreWorldSkillLine> Lines = GatherPreWorldSkills(*Domain);
+	if (CreateStage)
+	{
+		RebuildCreateSkills();
+		return;
+	}
+	const TArray<FAcPreWorldSkillLine> Lines = AcPreWorldSkillLines::Gather(*Domain);
 	CreationSkillOrder.Reset();
-	for (const FPreWorldSkillLine& Line : Lines)
+	for (const FAcPreWorldSkillLine& Line : Lines)
 	{
 		CreationSkillOrder.Emplace(Line.SkillId, static_cast<int32>(Line.Section));
 	}
@@ -657,14 +509,12 @@ void UAcPreWorldScreen::RebuildCreationSkills()
 
 	const int32 Remaining = Domain->GetPresentedRemainingSkillCredits();
 	const AcPreWorldCreationProposal& Draft = Domain->GetPresentedCreation();
-	// While a heritage, gender or profession edit settles, the buttons keep their last settled states (review 16).
-	const bool bHold = Domain->IsCreationIdentityPending();
 	const float TextScale = AcUiPresentation::GetTextScale();
 	const bool bArrange = !FMath::IsNearlyEqual(TextScale, CreationSkillTextScale);
 	CreationSkillTextScale = TextScale;
 	const TArray<FAcUiListColumn> Columns = PreWorldSkillColumns();
 	const FText Unavailable = FText::FromString(TEXT("--"));
-	for (const FPreWorldSkillLine& Line : Lines)
+	for (const FAcPreWorldSkillLine& Line : Lines)
 	{
 		UAcUiListRow* Row = FindOrAddCreationSkillRow(Line.SkillId);
 		UAcUiButton* Lower = CreationSkillLowerButtons.FindRef(Line.SkillId);
@@ -693,15 +543,7 @@ void UAcPreWorldScreen::RebuildCreationSkills()
 			: EAcUiTone::Normal);
 		Row->SetUnavailable(Line.Section == ESection::UnuseableUntrained);
 		Row->SetSelected(Line.SkillId == SelectedCreationSkill);
-		const int32 Key = PreWorldSkillHeldKey(Line.SkillId);
-		const TPair<bool, bool>* Held = bHold ? CreationSettledArrows.Find(Key) : nullptr;
-		const TPair<bool, bool> States = Held ? *Held
-			: TPair<bool, bool>(Domain->CanStepCreation(EAcPreWorldCreationField::Skill, Line.SkillId, -1),
-				Domain->CanStepCreation(EAcPreWorldCreationField::Skill, Line.SkillId, 1));
-		if (!bHold)
-		{
-			CreationSettledArrows.Add(Key, States);
-		}
+		const TPair<bool, bool> States = FindCreationSkillSteps(Line.SkillId);
 		const FText Name = FText::FromString(Line.Name);
 		for (const TPair<UAcUiButton*, bool>& Button : {TPair<UAcUiButton*, bool>(Lower, States.Key),
 			TPair<UAcUiButton*, bool>(Raise, States.Value)})
@@ -712,11 +554,7 @@ void UAcPreWorldScreen::RebuildCreationSkills()
 			}
 			Button.Key->SetIsEnabled(Button.Value);
 			// An off button lets the pointer through to its row, so a click on it still selects the skill.
-			// Over the scene a step that does not exist has no arrow at all.
-			const bool bExists = !CreateStage || (Button.Key == Lower ? Line.Level > 1u && !Line.bLocked
-				: Line.Level < 3u && !bRaiseUnavailable);
-			Button.Key->SetVisibility(Button.Value ? ESlateVisibility::Visible
-				: bExists ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+			Button.Key->SetVisibility(Button.Value ? ESlateVisibility::Visible : ESlateVisibility::HitTestInvisible);
 		}
 		// Each button says what it does: "Train Axe", "Unspecialize Axe" (also its tooltip).
 		if (Lower)
@@ -737,13 +575,18 @@ void UAcPreWorldScreen::RebuildCreationSkills()
 
 void UAcPreWorldScreen::RefreshCreationSkillDetail()
 {
+	if (CreateStage)
+	{
+		RefreshCreateSkillWords();
+		return;
+	}
 	RequestLayoutSettle();
 	if (!CreationSkillDetailTitle || !CreationSkillDetailText || !CreationSkillDetailReason || !Domain)
 	{
 		return;
 	}
-	const TArray<FPreWorldSkillLine> Lines = GatherPreWorldSkills(*Domain);
-	const FPreWorldSkillLine* Line = Lines.FindByPredicate([this](const FPreWorldSkillLine& Candidate)
+	const TArray<FAcPreWorldSkillLine> Lines = AcPreWorldSkillLines::Gather(*Domain);
+	const FAcPreWorldSkillLine* Line = Lines.FindByPredicate([this](const FAcPreWorldSkillLine& Candidate)
 	{
 		return Candidate.SkillId == SelectedCreationSkill;
 	});
@@ -784,22 +627,21 @@ void UAcPreWorldScreen::RefreshCreationSkillDetail()
 	}
 	if (Line->Definition)
 	{
-		const FText Formula = PreWorldSkillFormula(*Line->Definition);
+		const FText Formula = AcPreWorldSkillLines::Formula(*Line->Definition);
 		if (!Formula.IsEmpty())
 		{
 			Body.Add(FText::Format(NSLOCTEXT("MattekarPreWorld", "SkillFormula", "Formula: {0}"), Formula));
 		}
 	}
 	CreationSkillDetailTitle->SetText(FText::FromString(Line->Name));
-	const FText Words = FText::Join(FText::FromString(TEXT("\n")), Body);
-	CreationSkillDetailText->SetText(CreateStage ? FText::FromString(AcCharacterScreenStyle::TidyWords(Words.ToString())) : Words);
+	CreationSkillDetailText->SetText(FText::Join(FText::FromString(TEXT("\n")), Body));
 	// Why a button is off: the credits, a skill that can't go higher, or the heritage's training.
 	TArray<FText> Reasons;
 	const UAcUiButton* Raise = CreationSkillRaiseButtons.FindRef(Line->SkillId);
 	const UAcUiButton* Lower = CreationSkillLowerButtons.FindRef(Line->SkillId);
 	if (Raise && !Raise->GetIsEnabled())
 	{
-		const FText Reason = PreWorldSkillRaiseReason(*Line, Domain->GetPresentedRemainingSkillCredits());
+		const FText Reason = AcPreWorldSkillLines::RaiseReason(*Line, Domain->GetPresentedRemainingSkillCredits());
 		if (!Reason.IsEmpty())
 		{
 			Reasons.Add(Reason);
@@ -807,9 +649,7 @@ void UAcPreWorldScreen::RefreshCreationSkillDetail()
 	}
 	if (Lower && !Lower->GetIsEnabled() && Line->bLocked)
 	{
-		Reasons.Add(Line->bHeritageTrains
-			? NSLOCTEXT("MattekarPreWorld", "SkillHeritageTrains", "Your heritage trains this skill.")
-			: NSLOCTEXT("MattekarPreWorld", "SkillFreeTraining", "Training this skill is free, so it stays trained."));
+		Reasons.Add(AcPreWorldSkillLines::LockedReason(*Line));
 	}
 	CreationSkillDetailReason->SetText(FText::Join(FText::FromString(TEXT(" ")), Reasons));
 	CreationSkillDetailReason->SetVisibility(Reasons.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
@@ -893,10 +733,19 @@ void UAcPreWorldScreen::HandleRosterUserScrolled(float CurrentOffset)
 {
 	(void)CurrentOffset;
 	CreationSkillHeldScrollFrames = 0;
+	CreationSkillOpenFrames = 0;
 }
 
 void UAcPreWorldScreen::HoldCreationSkillScroll()
 {
+	if (CreationSkillOpenFrames > 0)
+	{
+		--CreationSkillOpenFrames;
+		if (UAcUiListRow* const Row = CreationSkillRows.FindRef(SelectedCreationSkill); Row && RosterScroll)
+		{
+			RosterScroll->ScrollWidgetIntoView(Row, false, EDescendantScrollDestination::Center);
+		}
+	}
 	if (CreationSkillHeldScrollFrames <= 0)
 	{
 		return;
@@ -957,6 +806,10 @@ bool UAcPreWorldScreen::IsDestructiveControl(const UWidget& Widget) const
 
 FString UAcPreWorldScreen::DescribeCreationSkills() const
 {
+	if (CreateStage)
+	{
+		return DescribeCreateSkills();
+	}
 	TArray<FString> Parts;
 	Parts.Add(FString::Printf(TEXT("credits=\"%s\""), CapacityText ? *CapacityText->GetText().ToString() : TEXT("")));
 	Parts.Add(FString::Printf(TEXT("selected=%d"), SelectedCreationSkill));
@@ -980,24 +833,4 @@ FString UAcPreWorldScreen::DescribeCreationSkills() const
 			Raise && Raise->GetIsEnabled() ? TEXT("(on)") : TEXT("(off)")));
 	}
 	return FString::Join(Parts, TEXT(" "));
-}
-
-void UAcPreWorldScreen::GatherCreateSkillFacts(TArray<FAcCharacterCreateFact>& OutFacts) const
-{
-	const AcPreWorldCreationProposal& Draft = Domain->GetPresentedCreation();
-	ESection Section = ESection::Hidden;
-	for (const FPreWorldSkillLine& Line : GatherPreWorldSkills(*Domain))
-	{
-		if (Line.Section != ESection::Specialized && Line.Section != ESection::Trained)
-		{
-			continue;
-		}
-		if (Line.Section != Section)
-		{
-			Section = Line.Section;
-			OutFacts.Add({PreWorldSkillSectionTitle(static_cast<int32>(Section)), FText(), true});
-		}
-		OutFacts.Add({FText::FromString(Line.Name), Line.Definition ? FText::AsNumber(
-			AcPreWorldCreationSkills::SkillScore(Line.Definition, Draft, static_cast<uint32>(Line.SkillId))) : FText()});
-	}
 }

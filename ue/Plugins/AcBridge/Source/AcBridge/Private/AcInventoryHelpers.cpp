@@ -199,6 +199,14 @@ namespace AcInventoryHelpers
 		return FString();
 	}
 
+	bool IsGiftExamined(const FAcUiInventoryOperationResult& Result)
+	{
+		// ACE's TradeAiRefuseEmote. An NPC that doesn't want the item answers 0x046A instead.
+		constexpr int32 ExaminedByRecipient = 0x04CD;
+		return Result.Action == AC_INVENTORY_ACTION_GIVE && Result.Error == AC_INVENTORY_ERROR_SERVER_REFUSED &&
+			Result.NativeError == ExaminedByRecipient;
+	}
+
 	FText InventoryResultRefusalText(const UAcUiInventoryModel& Model, const FAcUiInventoryOperationResult& Result,
 		bool bTargetIsPlayer)
 	{

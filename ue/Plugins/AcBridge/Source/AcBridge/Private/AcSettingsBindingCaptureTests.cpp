@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AcBridgeInputPreprocessor.h"
+#include "AcGamepad.h"
 #include "AcGamepadTestSwitch.h"
 #include "AcInputActionCatalog.h"
 #include "AcSettingsBindingButton.h"
@@ -505,9 +506,11 @@ bool FAcSettingsGamepadPageTest::RunTest(const FString&)
 	int32 Listed = 0;
 	for (const FAcInputActionDefinition& Definition : AcInputActionCatalog::Definitions())
 	{
-		Listed += AcInputActionCatalog::IsListedInSettings(Definition) ? 1 : 0;
+		Listed += AcInputActionCatalog::IsListedInSettings(Definition) && AcGamepad::TakesButton(Definition) ? 1 : 0;
 	}
-	TestEqual(TEXT("every action has its two buttons"), Shell.CountBindings(Pad), Listed * 2);
+	TestEqual(TEXT("every action a button can do has its two"), Shell.CountBindings(Pad), Listed * 2);
+	TestNull(TEXT("the mouse wheel's zoom is not one"), Shell.Binding(TEXT("camera.zoom"), Pad));
+	TestNotNull(TEXT("Move Camera In is"), Shell.Binding(TEXT("camera.move_toward"), Pad));
 	const FName Jump(TEXT("move.jump"));
 	const FName Previous(TEXT("gamepad.target_previous"));
 	const auto Shown = [&Shell](FName Action)

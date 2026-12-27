@@ -264,6 +264,7 @@ namespace AcCore::Tests
 			assert(Portal.Open(Directory / "client_portal.dat"));
 			FCharacterGenerationTables Tables;
 			assert(LoadCharacterGenerationTables(Portal, Tables) && Tables.ClothingPaletteTemplates.empty());
+			assert(LacksOriginalWeaponSkills(Portal));
 			const FCharacterCreation Choice = MakeFirstChoice(Tables, 7, 2);
 			assert(ValidateCharacterCreation(Tables, Choice) == ECharacterCreationError::None);
 			uint32_t SetupId = 0;
@@ -344,6 +345,33 @@ namespace AcCore::Tests
 			}
 		}
 	}
+
+	// What a classic GDL server refuses a new character for: a skill trained that its table lacks, more than 50
+	// credits, more than 330 attribute points.
+	static void CheckClassicTemplates(const std::filesystem::path& Path)
+	{
+		FDatContainer Portal;
+		FCharacterGenerationTables Tables;
+		assert(Portal.Open(Path) && LoadCharacterGenerationTables(Portal, Tables) && !LacksOriginalWeaponSkills(Portal));
+		for (uint32_t HeritageId = 1; HeritageId <= 3; ++HeritageId)
+		{
+			const FCreationHeritage& Heritage = *Tables.FindHeritage(HeritageId);
+			for (int32_t Template = -1; Template < static_cast<int32_t>(Heritage.Templates.size()); ++Template)
+			{
+				FCharacterCreation Choice = MakeFirstChoice(Tables, HeritageId, 1);
+				Choice.Template = Template;
+				assert(ApplyCharacterCreationTemplate(Tables, Choice));
+				for (uint32_t Skill = 0; Skill < Choice.Skills.size(); ++Skill)
+				{
+					assert(Choice.Skills[Skill] < ECreationSkill::Trained || Tables.Skills.count(Skill));
+				}
+				const uint32_t Spent = GetSpentCreationSkillCredits(Tables, Choice);
+				assert(Spent <= 50 && GetRemainingCreationAttributeCredits(330, Choice.Attributes) >= 0);
+				std::printf("%s %s: %u credits\n", Heritage.Name.c_str(),
+					Template < 0 ? "no template" : Heritage.Templates[Template].Name.c_str(), Spent);
+			}
+		}
+	}
 }
 
 int main(int ArgumentCount, char** Arguments)
@@ -357,5 +385,9 @@ int main(int ArgumentCount, char** Arguments)
 	if (ArgumentCount == 2)
 	{
 		CheckInstalled(Arguments[1]);
+	}
+	if (ArgumentCount == 3 && std::string_view(Arguments[1]) == "--classic")
+	{
+		CheckClassicTemplates(Arguments[2]);
 	}
 }

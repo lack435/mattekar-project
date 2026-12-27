@@ -65,8 +65,14 @@ bool UAcBridgeInput::DispatchNativeBinding(const FRuntimeBinding& Runtime, bool 
 		RequestNativeSelectionKey(Runtime.RetailAction);
 		return true;
 	}
-	if (const int32 Height = AcInputActionCatalog::AttackHeightOfAction(Runtime.ActionId))
+	if (int32 Height = AcInputActionCatalog::AttackHeightOfAction(Runtime.ActionId))
 	{
+		if (!bDecal && Height == AC_ATK_HEIGHT_MEDIUM && Runtime.Chord.Key.IsGamepadKey() && AcGamepad::IsEnabled())
+		{
+			// The pad's one attack button goes at the height last chosen with it.
+			Height = static_cast<int32>(GamepadAttackHeight);
+			GamepadAttackHeldFrom = FPlatformTime::Seconds();
+		}
 		SetAttackSourceHeld(bDecal ? bDecalAttackHeld : bAttackKeyHeld, Height, true);
 		return true;
 	}

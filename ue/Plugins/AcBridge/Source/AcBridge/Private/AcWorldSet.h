@@ -26,6 +26,8 @@ struct FBiomeTiers
 // One admitted set for the current world source. An empty root uses Local.
 const FString& GetTierRoot();
 const FString& GetSourceIdentity();
+// The DAT folder that source was read from.
+const FString& GetDatDirectory();
 bool IsRetailWorld();
 // The world's portal DAT, with the server's patches, is a Dark Destiny release.
 bool IsDarkDestinyWorld();

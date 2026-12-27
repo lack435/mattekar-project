@@ -90,6 +90,49 @@ const FAcVolcanicGroundEnvelope* UAcWorldStreamer::FindVolcanicGroundEnvelope(ui
 	return State().VolcanicGroundEnvelopes.Find(LandblockWord);
 }
 
+UMaterialInterface* UAcWorldStreamer::FindNativeGround(uint32 LandblockWord) const
+{
+	if (!Assets || UsesDatOutdoorTerrain(LandblockWord))
+	{
+		return nullptr;
+	}
+	// The ground's control plane has a gutter of its neighbours' (SeasonControlPadding), 15 m of a 24 m cell: past the
+	// middle of the cell, so the types one vertex over the edge show in it too.
+	const int32 Dimension = State().WorldVertexDim > 1 ? State().WorldVertexDim : 9;
+	const int32 East = static_cast<int32>(LandblockWord >> 8);
+	const int32 North = static_cast<int32>(LandblockWord & 0xFFu);
+	TArray<uint8> Types;
+	const auto AddTypes = [this, Dimension, East, North, &Types](int32 BlockX, int32 BlockY)
+	{
+		const FIntPoint Block(East + BlockX, North + BlockY);
+		const FAcLandblockTerrain* Terrain = Block.X >= 0 && Block.X <= 0xFF && Block.Y >= 0 && Block.Y <= 0xFF
+			? FindRenderTerrain(static_cast<uint32>(Block.X << 8 | Block.Y)) : nullptr;
+		if (!Terrain || Terrain->Terrain.Num() != Dimension * Dimension)
+		{
+			return;
+		}
+		// The edge itself is both blocks'.
+		const auto First = [Dimension](int32 Step) { return Step < 0 ? Dimension - 2 : Step; };
+		const auto Last = [Dimension](int32 Step) { return Step > 0 ? 1 : Step < 0 ? Dimension - 2 : Dimension - 1; };
+		for (int32 X = First(BlockX); X <= Last(BlockX); ++X)
+		{
+			for (int32 Y = First(BlockY); Y <= Last(BlockY); ++Y)
+			{
+				Types.Add(static_cast<uint8>((Terrain->Terrain[X * Dimension + Y] >> 2) & 0x1f));
+			}
+		}
+	};
+	for (int32 BlockX = -1; BlockX <= 1; ++BlockX)
+	{
+		for (int32 BlockY = -1; BlockY <= 1; ++BlockY)
+		{
+			AddTypes(BlockX, BlockY);
+		}
+	}
+	return Assets->ResolveSurfaceShaderVariant(Assets->SplatMaterial, FindVolcanicGroundEnvelope(LandblockWord) != nullptr,
+		AcWorldStreamerPrivate::ShowsObsidianGround(LandblockWord, Types));
+}
+
 bool UAcWorldStreamer::SampleTerrainType(uint32 LandblockWord, const FVector& AcLocalOrigin, uint8& OutType) const
 {
 	uint16 TerrainWord = 0;
@@ -815,12 +858,13 @@ AActor* UAcWorldStreamer::SpawnTerrainGenerated(uint32 LandblockWord, bool* bOut
 		// Disable WPO past 80 m so distant BasePass and Virtual Shadow Map pages skip vertex
 		// displacement before LOD1 (128-tri base terrain) takes over cleanly without popping.
 		TerrainComponent->WorldPositionOffsetDisableDistance = 8000;
-		// The lava displacement is fixed in world space and never animates, so shadow pages it drew stay
-		// valid. Auto treats any vertex offset as motion and redraws them every frame for each nearby
-		// shadowing light (#9007). A page kept across the 80 m cutoff can hold the undisplaced shape until
-		// it is next redrawn; for this relief that is not visible.
-		TerrainComponent->ShadowCacheInvalidationBehavior = EShadowCacheInvalidationBehavior::Rigid;
 	}
+	// Every ground material can displace its lava crust, and that offset is fixed in world space (zero off
+	// lava): it never animates, so shadow pages the ground drew stay valid. Auto treats any vertex offset as
+	// motion and redraws them every frame for each nearby shadowing light (#9007, #9677). A page kept across
+	// the 80 m lava cutoff can hold the undisplaced shape until it is next redrawn; for this relief that is
+	// not visible. Whatever changes the ground's cutout asks for a redraw (UAcWaterOwnershipService).
+	TerrainComponent->ShadowCacheInvalidationBehavior = EShadowCacheInvalidationBehavior::Rigid;
 	// The terrain heightfield is single-sided (M_AcTerrainSplat); without two-sided shadow
 	// casting its backfaces are culled from shadow depths and AC's buried authored glow-lights
 	// shine up through the ground unoccluded.

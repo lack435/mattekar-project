@@ -19,6 +19,7 @@
 #include "AcHudPanel.h"
 #include "AcHudVisibility.h"
 #include "AcLobbyDomain.h"
+#include "AcNativeSession.h"
 #include "AcRetailUiDomain.h"
 #include "AcRetailWindowSurface.h"
 #include "AcUiPanelRegistry.h"
@@ -150,6 +151,15 @@ void UAcOverlayComposite::UpdateOverlay()
 		return; // short buffer (ReadOverlay already bounds this)
 	}
 	UploadOverlay(FIntRect(0, 0, (int32)W, (int32)H));
+}
+
+void UAcOverlayComposite::NotePluginWindowInput()
+{
+	UAcLobbyDomain* Lobby = bNativeSource && Subsystem ? Subsystem->GetDomain<UAcLobbyDomain>() : nullptr;
+	if (FAcNativeSession* Session = Lobby ? Lobby->FindNativeInWorldSession() : nullptr)
+	{
+		Session->NotePluginWindowInput(/*bRynth=*/false);
+	}
 }
 
 void UAcOverlayComposite::ReadNativeDecalInput()

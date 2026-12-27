@@ -356,6 +356,8 @@ struct FAcUiDockRuntime
 	bool bGrouped = false;
 	/** The grouped windows: the host, then its guests (not the ones the player placed). */
 	TArray<FName> Members;
+	/** The host was brought over its guests (BringForward). */
+	bool bHostInFront = false;
 	/**
 	 * A movable host's home: the cascade step its group is centred on. Kept while only docking
 	 * places the host (so a group that re-forms goes back to the same place), and taken again once
@@ -455,6 +457,11 @@ public:
 	 * never takes keyboard focus. The z change lands on the next Slate tick.
 	 */
 	EAcUiActivateResult Activate(FName Id);
+	/**
+	 * #9506: Activate, for a gamepad's mark gone into the window: a dock host whose guest had no room beside it, and so
+	 * lies over it, comes up over that guest too, until another window is brought up. Escape still closes the guest first.
+	 */
+	EAcUiActivateResult BringForward(FName Id);
 	/**
 	 * The raise hook's gate: a press raises a window that is stacked but not on top, is
 	 * effectively shown, and was pressed on its frame or drag grip (bOnWindow). Pure.
@@ -968,7 +975,9 @@ private:
 	void UpdateDockLayout(FName HostId, FAcUiDockRuntime& Dock, const FAcUiDockHostState& State, const FVector2D& Canvas);
 	/** The frames' seams and the pointer slack along them, from the group's layout (none when it breaks up). */
 	void ApplyDockSeams(FAcUiDockRuntime& Dock, bool bClear);
-	/** Panel's group, bottom first: the host, then its grouped guests in stack order. False outside a group. */
+	/** The host was brought forward, and a guest of its group is not docked beside it. */
+	static bool IsHostInFront(const FAcUiDockRuntime& Dock);
+	/** Panel's group: the host, then its grouped guests in stack order. False outside a group. */
 	bool FindDockGroup(const UAcHudPanel& Panel, TArray<UAcHudPanel*>& OutGroup) const;
 	/**
 	 * The cascade step a movable dock host holds (its group's home) while its group lasts and after

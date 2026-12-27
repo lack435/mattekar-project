@@ -266,6 +266,17 @@ void UAcSurfaceResponseDomain::Deinitialize()
 	bWaterRainRoutesNeedRegistration = false;
 }
 
+static const FAcNativeSessionUpdate* AcSurfaceResponseNativeUpdate(const UAcBridgeSubsystem* Subsystem)
+{
+	const UAcLobbyDomain* Lobby = Subsystem ? Subsystem->GetDomain<UAcLobbyDomain>() : nullptr;
+	return Lobby ? Lobby->GetNativeUpdate() : nullptr;
+}
+
+static bool AcSurfaceResponseIsEntering(const FAcNativeSessionUpdate* Session)
+{
+	return Session && (Session->Phase == EAcNativeSessionPhase::Entering || Session->Phase == EAcNativeSessionPhase::InWorld);
+}
+
 void UAcSurfaceResponseDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 {
 	const bool bShaderTierReady = Assets && Assets->IsSurfaceShaderTierReady();
@@ -300,9 +311,8 @@ void UAcSurfaceResponseDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt
 		Weather != nullptr && Weather->IsWeatherFrameValid(), bCoverageValid);
 	if (Assets)
 	{
-		const UAcLobbyDomain* Lobby = !Ctx.bInWorld && Subsystem ? Subsystem->GetDomain<UAcLobbyDomain>() : nullptr;
-		const FAcNativeSessionUpdate* Session = Lobby ? Lobby->GetNativeUpdate() : nullptr;
-		const bool bEntering = Session && (Session->Phase == EAcNativeSessionPhase::Entering || Session->Phase == EAcNativeSessionPhase::InWorld);
+		const FAcNativeSessionUpdate* Session = Ctx.bInWorld ? nullptr : AcSurfaceResponseNativeUpdate(Subsystem);
+		const bool bEntering = AcSurfaceResponseIsEntering(Session);
 		// The first frame in the world spawns its landblocks before this domain ticks. Without the tier already set, each asked
 		// for the Off tier's pipelines, seconds of driver work that nothing draws (#9472).
 		// The world left keeps its tier while it is taken down behind the cover: changing it dressed every actor again (#9567).
@@ -1156,7 +1166,12 @@ void UAcSurfaceResponseDomain::OnBridgeLost()
 	const UAcTeleportGate* Gate = Subsystem ? Subsystem->GetTeleportGate() : nullptr;
 	// What still stands behind the cover would be dressed again only to go, and a character's scene that comes next wears the
 	// same tier: dropping it would have the ground's shaders made twice.
-	if (Assets && !(Gate && Gate->HidesWorldLeft())) { Assets->SetSurfaceShaderTier(0); }
+	// So does a world being entered: the character's scene goes in the frame that spawns the first landblocks, before this domain
+	// ticks, and those would ask for the Off tier's pipelines (#9793).
+	if (Assets && !(Gate && Gate->HidesWorldLeft()) && !AcSurfaceResponseIsEntering(AcSurfaceResponseNativeUpdate(Subsystem)))
+	{
+		Assets->SetSurfaceShaderTier(0);
+	}
 	UpdateContactDemand(false);
 	// Weather resets the impact epoch on bridge loss. Drop the bounded per-region ledger too;
 	// the monotonic allocator prevents a surviving stale handle from matching a later route.

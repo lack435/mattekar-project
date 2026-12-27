@@ -16,6 +16,7 @@
 #include "AcBridgeLog.h"
 #include "AcDomainProfile.h"
 #include "AcScreenshot.h"
+#include "AcTeleportGate.h"
 #include "AcWeatherUserSettings.h"
 #include "MattekarSettingsSubsystem.h"
 #include "AcWorldStreamer.h"
@@ -578,6 +579,15 @@ void UAcWeatherDomain::OnWorldPresentationHibernated()
 	bConfigured = false;
 }
 
+void UAcWeatherDomain::UpdateTransitionSeconds(bool bCharacterScene)
+{
+	// A character scene cuts from town to town: each has the whole of its sky at once. So does the place
+	// a portal opens onto, which would otherwise go on changing from the last one's weather in view (#9791).
+	const UAcTeleportGate* Gate = Subsystem ? Subsystem->GetTeleportGate() : nullptr;
+	TransitionSeconds = bCharacterScene || (Gate && Gate->HidesArrival()) ? 0.001f
+		: FMath::Max(0.01f, AcWeatherDomainInternal::CVarTransitionSeconds.GetValueOnGameThread());
+}
+
 void UAcWeatherDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 {
 	SCOPE_CYCLE_COUNTER(STAT_AcWeatherTick);
@@ -592,9 +602,7 @@ void UAcWeatherDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		SetupEffects();
 		bConfigured = true;
 	}
-	// A character scene cuts from town to town: each has the whole of its sky at once.
-	TransitionSeconds = Ctx.bCharacterScene ? 0.001f
-		: FMath::Max(0.01f, AcWeatherDomainInternal::CVarTransitionSeconds.GetValueOnGameThread());
+	UpdateTransitionSeconds(Ctx.bCharacterScene);
 
 	AdvanceAdminFog(Dt);
 	const AcWeather& Weather = Ctx.Frame->weather;

@@ -9,10 +9,12 @@
 #include "GenericPlatform/GenericApplication.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "MattekarGameUserSettings.h"
 #include "MattekarSettingsSubsystem.h"
 #include "Misc/App.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "Slate/SceneViewport.h"
 #include "UnrealEngine.h"
 #include "Util/AcAtomicFile.h"
@@ -140,6 +142,11 @@ FIntRect FAcStatusOnlyWindow::FOriginalPlacement::ResolveRestoreRect(
 	return Bounds;
 }
 
+static UMattekarGameUserSettings* GetVideoSettings()
+{
+	return GEngine ? Cast<UMattekarGameUserSettings>(GEngine->GetGameUserSettings()) : nullptr;
+}
+
 TSharedPtr<FAcStatusOnlyWindow> FAcStatusOnlyWindow::Park(UGameViewportClient& Viewport)
 {
 	// PIE lives inside the editor. Only reshape the main OS window in a standalone game.
@@ -219,6 +226,11 @@ TSharedPtr<FAcStatusOnlyWindow> FAcStatusOnlyWindow::Park(UGameViewportClient& V
 	Tile = FitTile(Tile, WorkArea);
 	Parked->LastNormalTile = Tile;
 
+	// The engine takes the size of a windowed game for the player's Resolution (#9822).
+	if (UMattekarGameUserSettings* Settings = GetVideoSettings())
+	{
+		Settings->BeginTemporaryWindow();
+	}
 	Window->SetSizeLimits(FWindowSizeLimits().SetMinWidth(StatusTileMinWidth).SetMinHeight(StatusTileMinHeight));
 #if PLATFORM_WINDOWS
 	if (Window->IsWindowMinimized() || Window->IsWindowMaximized())
@@ -278,7 +290,18 @@ void FAcStatusOnlyWindow::Restore()
 {
 	const TSharedPtr<SWindow> Window = GameWindow.Pin();
 	GameWindow.Reset();
-	if (!Window || !Window->GetNativeWindow())
+	// The player's size stays held for a game closing while parked, which saves its settings after this, and for a
+	// window left as the tile.
+	bool bTileGone = !Window || !Window->GetNativeWindow();
+	ON_SCOPE_EXIT
+	{
+		UMattekarGameUserSettings* Settings = bTileGone && !IsEngineExitRequested() ? GetVideoSettings() : nullptr;
+		if (Settings)
+		{
+			Settings->EndTemporaryWindow();
+		}
+	};
+	if (bTileGone)
 	{
 		return;
 	}
@@ -320,6 +343,7 @@ void FAcStatusOnlyWindow::Restore()
 		SceneViewport->ResizeFrame(Rect.Width(), Rect.Height(), Original.Mode);
 		SceneViewport->SetMonitorIndexForResize(GSystemResolution.MonitorIndex);
 	}
+	bTileGone = true;
 	UE_LOG(LogAcBridge, Log, TEXT("[status-only] window restored mode=%d: %dx%d at %d,%d"),
 		static_cast<int32>(Original.Mode), Rect.Width(), Rect.Height(), Rect.Min.X, Rect.Min.Y);
 }

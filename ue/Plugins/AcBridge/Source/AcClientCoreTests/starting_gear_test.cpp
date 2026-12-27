@@ -4,6 +4,7 @@
 #include <cassert>
 
 using AcCore::ChooseStartingArms;
+using AcCore::DescribeSkillGear;
 using AcCore::FStartingArms;
 using AcCore::FStartingItem;
 using AcCore::ListStartingGear;
@@ -45,6 +46,11 @@ int main()
 	// One wand for all the schools, a focus for each.
 	const std::vector<FStartingItem> Mage = ListStartingGear(Aluvian, {33, 34});
 	assert(Mage.size() == 3 && Holds(Mage, 12748) && Holds(Mage, 15270) && Holds(Mage, 15271));
+
+	// One skill's gear, as the end of a sentence.
+	assert(DescribeSkillGear(Aluvian, 47) == "a Training Shortbow and 250 Arrows");
+	assert(DescribeSkillGear(Aluvian, 34) == "a Training Wand and Foci of Strife");
+	assert(DescribeSkillGear(Aluvian, 37) == "Fletching Supplies" && DescribeSkillGear(Aluvian, 6).empty());
 
 	// Nothing chosen, and a people that carries nothing.
 	assert(ListStartingGear(Aluvian, {}).empty() && ChooseStartingArms(Aluvian, {6}, {}).WeaponClassId == 0);

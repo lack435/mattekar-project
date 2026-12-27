@@ -91,6 +91,12 @@ namespace AcCore
 		double HealthQueryInterval = 0.0;
 		/** Seconds the server gets to answer a login request before it is sent again. */
 		double LogonRetryInterval = 2.0;
+		/**
+		 * Minimum seconds between outbound appraisal (Identify) actions. 0 sends every request at once (ACE and modern
+		 * GDLE). Classic GDL (1.17) silently drops requests arriving less than 0.5 s apart, so its profile leaves margin
+		 * for network jitter.
+		 */
+		double AppraisalInterval = 0.0;
 		/** EServerFeature bits. */
 		uint32_t MissingFeatures = 0;
 
@@ -124,6 +130,8 @@ namespace AcCore
 		Rules.HealthQueryInterval = 5.0;
 		// It takes a repeated request for a second login of the account, and boots the first.
 		Rules.LogonRetryInterval = 15.0;
+		// It silently drops an Identify that arrives less than 0.5 s after the last accepted one; leave 0.1 s for jitter.
+		Rules.AppraisalInterval = 0.6;
 		// It reads none of these features' actions, and sends nothing for them.
 		Rules.MissingFeatures = static_cast<uint32_t>(EServerFeature::All);
 		return Rules;

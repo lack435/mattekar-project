@@ -299,11 +299,11 @@ void AcRetailConfig::Write(FAcRetailConfigValues& Values, EAcRetailConfigSetting
 		// Ticking it from Windowed fills the display without a mode change (Borderless); a fullscreen mode is kept.
 		if (RowValue == 0.0f)
 		{
-			Values.Engine.DisplayMode = 2;
+			Values.Engine.SetDisplayMode(2);
 		}
 		else if (Values.Engine.DisplayMode == 2)
 		{
-			Values.Engine.DisplayMode = 1;
+			Values.Engine.SetDisplayMode(1);
 		}
 		break;
 	case ESetting::SyncToRefresh:
@@ -355,13 +355,13 @@ static void PreviewConfigSettings(UMattekarSettingsSubsystem& Settings, const FA
 	// The display waits for Apply, as the Settings page's display rows do.
 	const FMattekarEngineSettingsValues& DesiredEngine = DesiredValues.Engine;
 	const FMattekarEngineSettingsValues& DraftEngine = Model->GetDraftEngine();
-	if (DesiredEngine.Resolution != DraftEngine.Resolution)
-	{
-		Settings.SetDraftResolution(DesiredEngine.Resolution);
-	}
 	if (DesiredEngine.DisplayMode != DraftEngine.DisplayMode)
 	{
 		Settings.SetDraftDisplayMode(DesiredEngine.DisplayMode);
+	}
+	if (DesiredEngine.Resolution != DraftEngine.Resolution)
+	{
+		Settings.SetDraftResolution(DesiredEngine.Resolution);
 	}
 	if (DesiredEngine.bVSync != DraftEngine.bVSync)
 	{
@@ -616,7 +616,7 @@ bool FAcRetailOptionsConfig::HasSettingChanges() const
 	}
 	// The vertical look sensitivity follows the slider but is not shown on it.
 	return Draft.Local.LookVerticalSensitivity != Committed.Local.LookVerticalSensitivity ||
-		Draft.Engine.Resolution != Committed.Engine.Resolution || Draft.Engine.DisplayMode != Committed.Engine.DisplayMode;
+		!Draft.Engine.DisplayEquals(Committed.Engine);
 }
 
 bool FAcRetailOptionsConfig::HasPreferenceChanges() const
@@ -742,7 +742,8 @@ void FAcRetailOptionsConfig::Sync(IAcOriginalViewRetailWindow& Window)
 		const float Value = Entry.Setting == ESetting::Resolution
 			? static_cast<float>(FindResolutionChoice(Draft.Engine.Resolution))
 			: Entry.Setting != ESetting::None ? AcRetailConfig::Read(Draft, Entry.Setting) : GetPreferenceValue(Index);
-		Rows->SetEnabled(Id, bEditable);
+		// Borderless always uses the desktop's size (#9822).
+		Rows->SetEnabled(Id, bEditable && (Entry.Setting != ESetting::Resolution || !Draft.Engine.IsBorderless()));
 		switch (Entry.Type)
 		{
 		case EConfigRow::CheckBox:
@@ -781,11 +782,10 @@ void FAcRetailOptionsConfig::Edit(EAcRetailConfigSetting Setting, float RowValue
 	if (Setting == ESetting::Resolution)
 	{
 		const int32 Choice = FMath::RoundToInt32(RowValue);
-		if (!Resolutions.IsValidIndex(Choice))
+		if (!Resolutions.IsValidIndex(Choice) || !Desired.Engine.SetResolution(Resolutions[Choice]))
 		{
 			return;
 		}
-		Desired.Engine.Resolution = Resolutions[Choice];
 	}
 	else
 	{

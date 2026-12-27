@@ -22,6 +22,7 @@
 #include "Containers/StringConv.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
@@ -97,7 +98,12 @@ bool FAcNativeSessionWorker::CopyWorldFrame(uint64 WorldEntrySequence, AcBridgeF
 	AcNameplateFrame* OutNameplates, FAcNativeOriginalViewFrame* OutOriginalView, AcTranslucencyFrame* OutTranslucency,
 	AcAttachmentFrame* OutAttachments, AcAnimationPartFrame* OutParts, uint32* OutSoundSequence) const
 {
-	FScopeLock Lock(&UpdateMutex);
+	TRACE_CPUPROFILER_EVENT_SCOPE(AcNativeFrame_Copy);
+	TOptional<FScopeLock> Lock;
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AcNativeFrame_WaitLock);
+		Lock.Emplace(&UpdateMutex);
+	}
 	if (OutSoundSequence)
 	{
 		// The sounds this copy of the session's state holds: those observed before it, under the same lock (#5819).
@@ -127,12 +133,14 @@ bool FAcNativeSessionWorker::CopyWorldFrame(uint64 WorldEntrySequence, AcBridgeF
 	}
 	if (bReady)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AcNativeFrame_Appearance);
 		WorldAppearance.Apply(WorldState, DatDirectory, Out);
 	}
 
 	bCaptureOriginalViewRooms = OutOriginalView && OutOriginalView->bIncludeOriginalView;
 	if (OutOriginalView)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AcNativeFrame_ViewObjects);
 		OutOriginalView->Fog = {};
 		OutOriginalView->Environment.Reset();
 		OutOriginalView->Appearance.Reset();
@@ -150,7 +158,8 @@ bool FAcNativeSessionWorker::CopyWorldFrame(uint64 WorldEntrySequence, AcBridgeF
 		for (uint32 Index = 0; bReady && Index < Out.header.object_count; ++Index)
 		{
 			const uint32 ObjectId = Out.objects[Index].object_id;
-			const AcCore::FCreateObject& Object = Objects.at(ObjectId).Description;
+			const AcCore::FShadowObject& Known = Objects.at(ObjectId);
+			const AcCore::FCreateObject& Object = Known.Description;
 			OutOriginalView->ObjectInstances.Add(ObjectId, Object.Physics.Timestamps[8]);
 			// Other players by their weenie's PLAYER description flag (AC_OBJ_IS_PLAYER marks only the local player).
 			constexpr uint32 PlayerDescriptionFlag = 0x08u;
@@ -190,7 +199,7 @@ bool FAcNativeSessionWorker::CopyWorldFrame(uint64 WorldEntrySequence, AcBridgeF
 			if (!Appearance.TextureChanges.empty() || bOtherAppearance)
 			{
 				FAcNativeOriginalViewAppearance& Published = OutOriginalView->Appearance.Add(ObjectId);
-				Published.Textures = WorldAppearance.AppliedTextureChanges(Object, DatDirectory);
+				Published.Textures = WorldAppearance.AppliedTextureChanges(Known, DatDirectory);
 				if (bOtherAppearance)
 				{
 					Published.Palette = Appearance.PaletteId;
@@ -222,6 +231,7 @@ bool FAcNativeSessionWorker::CopyWorldFrame(uint64 WorldEntrySequence, AcBridgeF
 	}
 	if (bReady && ServerClockOffset)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AcNativeFrame_Lighting);
 		const double GameTime = FPlatformTime::Seconds() + *ServerClockOffset;
 		// The server pose can publish before movement resolves the cell's SeenOutside flag.
 		// Treat that EnvCell as enclosed until it is confirmed open to the landscape.
@@ -319,6 +329,7 @@ bool FAcNativeSessionWorker::CopyWorldFrame(uint64 WorldEntrySequence, AcBridgeF
 	}
 	if (OutNameplates)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AcNativeFrame_Nameplates);
 		// Built from the same descriptions under the same lock; out of world the roster is empty and invalid.
 		if (bReady)
 		{
@@ -350,6 +361,7 @@ bool FAcNativeSessionWorker::CopyWorldFrame(uint64 WorldEntrySequence, AcBridgeF
 	}
 	if (bReady)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AcNativeFrame_Project);
 		PlacementSamples.Project(WorldState, Out, static_cast<uint64>(FPlatformTime::Seconds() * 1000.0));
 	}
 	else
@@ -708,6 +720,14 @@ void FAcNativeSession::SendRynthUiInput(const std::vector<uint8_t>& Events)
 	if (Worker)
 	{
 		Worker->SendRynthUiInput(Events);
+	}
+}
+
+void FAcNativeSession::NotePluginWindowInput(bool bRynth)
+{
+	if (Worker)
+	{
+		Worker->NotePluginWindowInput(bRynth);
 	}
 }
 

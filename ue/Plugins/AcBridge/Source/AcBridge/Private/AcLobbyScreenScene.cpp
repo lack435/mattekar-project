@@ -391,7 +391,7 @@ void UAcLobbyScreen::TickScene(const FVector2D& ViewSize, float DeltaSeconds)
 	if (Scene)
 	{
 		Scene->SetFigureFraction(Stage->GetFigureFraction());
-		Scene->SetFootCover(Stage->GetFootCover());
+		Scene->SetCover(0.0f, Stage->GetFootCover());
 	}
 }
 

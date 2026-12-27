@@ -1285,6 +1285,8 @@ private:
 	int64 PendingDetailIid = 0;
 	uint32 PendingDetailEpoch = 0u;
 	double PendingDetailDeadline = 0.0;
+	double PendingDetailRequestedAt = 0.0;
+	bool bPendingDetailAwaitingSend = false;
 	// ADR 0017 P9b1: the detail generation observed when the request was submitted.
 	// Correlating on iid + epoch alone is not enough -- an older queued or unsolicited
 	// record for the same IID would satisfy it and wrongly complete a fresh request.
@@ -1292,6 +1294,8 @@ private:
 	uint32 LastItemDetailSeq = ~0u;
 	uint64 ItemDetailOverflowCount = 0u;
 	FAcBackgroundAppraisalQueue BackgroundAppraisal;
+	/** #9827: platform time when the currently awaiting-send background appraisal was queued into the native pacer. */
+	double BackgroundAppraisalQueuedPlatformSeconds = 0.0;
 	/** #5403: the item the hovered retail slot holds (0: none), and the stack the name query was last told about. */
 	int64 RetailHoveredIid = 0;
 	uint32 RetailHoveredStackWant = 0u;

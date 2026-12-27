@@ -144,8 +144,7 @@ bool UMattekarSettingsSubsystem::ApplyDraft()
 	if (!DesiredEngine.DisplayEquals(SettingsModel->GetCommittedEngine()))
 	{
 		FMattekarEngineSettingsValues NonDisplayEngine = DesiredEngine;
-		NonDisplayEngine.Resolution = SettingsModel->GetCommittedEngine().Resolution;
-		NonDisplayEngine.DisplayMode = SettingsModel->GetCommittedEngine().DisplayMode;
+		NonDisplayEngine.CopyDisplay(SettingsModel->GetCommittedEngine());
 		if (!CommitDraftValues(DesiredLocal, NonDisplayEngine))
 		{
 			return false;
@@ -673,14 +672,6 @@ static FAutoConsoleCommandWithWorldArgsAndOutputDevice GLookCommand(
 	FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateStatic(&RunLook));
 #endif
 
-static FIntPoint BenchmarkOutputResolution(
-	const FMattekarEngineSettingsValues& Engine, const UMattekarGameUserSettings& EngineSettings)
-{
-	// Borderless renders at the desktop resolution whatever the stored window size says.
-	return Engine.DisplayMode == static_cast<int32>(EWindowMode::WindowedFullscreen)
-		? EngineSettings.GetDesktopResolution() : Engine.Resolution;
-}
-
 bool UMattekarSettingsSubsystem::DetectRecommendedGraphics()
 {
 	bPreviewSuspended = false;
@@ -725,7 +716,7 @@ void UMattekarSettingsSubsystem::RunDetectBenchmark()
 	// a vendor upscaler will run, so they need the definitive availability.
 	GetUpscalerAvailability();
 	const MattekarHardwareBenchmark::FResult Result = MattekarHardwareBenchmark::Run(
-		BenchmarkOutputResolution(SettingsModel->GetDraftEngine(), *EngineSettings),
+		SettingsModel->GetDraftEngine().Resolution,
 		SettingsModel->DraftUsesVendorUpscaler());
 	if (!Result.bValid)
 	{
@@ -752,7 +743,7 @@ void UMattekarSettingsSubsystem::RunFirstRunBenchmark()
 	GetUpscalerAvailability();
 	// The draft equals the committed values here (checked above), so it answers for both.
 	const MattekarHardwareBenchmark::FResult Result = MattekarHardwareBenchmark::Run(
-		BenchmarkOutputResolution(SettingsModel->GetCommittedEngine(), *EngineSettings),
+		SettingsModel->GetCommittedEngine().Resolution,
 		SettingsModel->DraftUsesVendorUpscaler());
 	if (!Result.bValid)
 	{

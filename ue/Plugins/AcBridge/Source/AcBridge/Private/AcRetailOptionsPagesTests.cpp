@@ -351,14 +351,22 @@ bool FAcRetailOptionsConfigPageTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("headings and dividers in the stock order"), Templates == ExpectedTemplates);
 	TestTrue(TEXT("the list ends in a divider"), Window.Rows.Num() > 0 && Window.Rows.Last().TemplateKey == SeparatorTemplate);
 	TestEqual(TEXT("the stock page's 27 controls"), Controls, 27);
-	TestEqual(TEXT("no row is ghosted"), Enabled, Controls);
+	TestEqual(TEXT("only Resolution is ghosted, in Borderless (#9822)"), Enabled, Controls - 1);
 
 	// The Resolution menu lists the engine's sizes and the one in use, smallest first; a choice is the draft's size.
 	Page.Observe(Committed, Committed, Resolutions, Store);
 	constexpr int32 ResolutionRow = 14;
+	const int32 PreviewsBeforeResolution = Previews.Num();
+	Page.EditRow(ResolutionRow, 2.0f);
+	TestEqual(TEXT("Borderless uses the desktop's size, so the menu changes nothing (#9822)"),
+		Previews.Num(), PreviewsBeforeResolution);
+	FAcRetailConfigValues Windowed = Committed;
+	Windowed.Engine.DisplayMode = 2;
+	Page.Observe(Windowed, Windowed, Resolutions, Store);
 	Page.EditRow(ResolutionRow, 2.0f);
 	TestTrue(TEXT("a Resolution choice previews that size"),
 		Previews.Num() > 0 && Previews.Last().Engine.Resolution == FIntPoint(1920, 1080));
+	Page.Observe(Committed, Committed, Resolutions, Store);
 	Page.Edit(ESetting::FullScreen, 0.0f);
 	TestEqual(TEXT("clearing Full Screen previews Windowed"), Previews.Last().Engine.DisplayMode, 2);
 

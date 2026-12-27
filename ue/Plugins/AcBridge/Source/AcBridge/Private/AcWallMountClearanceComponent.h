@@ -31,6 +31,8 @@ class UAcWallMountClearanceComponent final : public UActorComponent
 	GENERATED_BODY()
 public:
 	UAcWallMountClearanceComponent();
+	/** Remastered cloth on a rod whose brackets run back into the wall behind it. */
+	static bool IsRodHungCloth(const UStaticMesh& Mesh);
 	/** Attach to each wall-hanging-shaped static among a realized env cell's actors (Shell is the cell's own). */
 	static void AttachCell(const AActor& Shell, TConstArrayView<TWeakObjectPtr<AActor>> Actors);
 	/** Authored relief began or stopped drawing (a late addition, a rendition change): the hangings it
@@ -78,8 +80,6 @@ private:
 	/** The drawn walls near the hanging: relief the camera query finds, and for a cloth every drawn addition
 	 *  (the stone of many rooms has no query body, #9097) and the native walls that are drawn themselves. */
 	FWalls FindWalls() const;
-	/** Remastered cloth on a rod whose brackets run back into the wall behind it. */
-	static bool IsRodHungCloth(const UStaticMesh& Mesh);
 	/** A mirrored hanging's pushed transform, handed to its mirror (#3973). */
 	void PushMirrorOverride() const;
 	void Apply(double OffsetCm);

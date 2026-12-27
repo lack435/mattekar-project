@@ -354,10 +354,25 @@ bool UAcLobbyDomain::TakeNativeInventoryResult(FAcNativeInventoryResult& Out)
 	return Native && Native->Session && Phase == EAcLobbyPhase::NativeInWorld && Native->Session->TakeInventoryResult(Out);
 }
 
-EAcNativeGameplayResult UAcLobbyDomain::RequestNativeAppraise(uint32 ObjectId, bool bBackground, bool bHoldAdminTarget)
+EAcNativeGameplayResult UAcLobbyDomain::RequestNativeAppraise(uint32 ObjectId, bool bBackground, bool bHoldAdminTarget,
+	bool bHover)
 {
 	return Native && Native->Session && Phase == EAcLobbyPhase::NativeInWorld
-		? Native->Session->RequestAppraise(ObjectId, bBackground, bHoldAdminTarget) : EAcNativeGameplayResult::Unavailable;
+		? Native->Session->RequestAppraise(ObjectId, bBackground, bHoldAdminTarget, bHover) : EAcNativeGameplayResult::Unavailable;
+}
+
+bool UAcLobbyDomain::HasNativeAppraisalSpacing() const
+{
+	return Native && Native->Session && Phase == EAcLobbyPhase::NativeInWorld &&
+		Native->Session->GetClientRules().AppraisalInterval > 0.0;
+}
+
+EAcNativeAppraisalDispatch UAcLobbyDomain::GetNativeAppraisalDispatch(uint32 ObjectId, double AfterSeconds,
+	double& OutSentAtSeconds) const
+{
+	return Native && Native->Session && Phase == EAcLobbyPhase::NativeInWorld
+		? Native->Session->GetAppraisalDispatch(ObjectId, AfterSeconds, OutSentAtSeconds)
+		: EAcNativeAppraisalDispatch::None;
 }
 
 void UAcLobbyDomain::SetNativeSelection(uint32 ObjectId)

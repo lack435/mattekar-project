@@ -119,6 +119,7 @@ void UAcWorldStreamer::RunDeferrableWork(FAcWorldStreamerTickState& Tick, bool b
 	// Road paving follows the player inside the resident terrain and time-slices its own builds, so it runs in the
 	// streamer's steady state too (a stationary player still needs its in-flight blocks to finish) and outside the
 	// shared spawn budget. Paving nobody can see waits for the destruction as well, so that one tick does not do both.
+	TRACE_CPUPROFILER_EVENT_SCOPE(AcStream_Paving);
 	TickRoadPaving(Tick.bHavePlayerLandblock, Tick.PlayerLandblock, Tick.bIndoors,
 		bDefer || FAcAheadAllowance::IsSpent() || (!bHolding && State().IsRetirementPending()));
 }

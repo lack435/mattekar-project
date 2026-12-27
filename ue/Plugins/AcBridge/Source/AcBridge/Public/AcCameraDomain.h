@@ -104,6 +104,7 @@ public:
 
 private:
 	friend class FAcCameraEntryPoseTest;
+	friend class FAcWallClothCameraTest;
 
 	struct FAppliedPose
 	{
@@ -122,7 +123,7 @@ private:
 		EAcDepthOfFieldShot DepthOfFieldShot, float FocusDistanceCm, bool bUseOriginalViewLens = false);
 	float ResolvePivotHeight(const FAcFrameContextV2& Ctx, float Dt);
 	bool ResolveCollision(UWorld* World, const FVector& Pivot, const FVector& Desired,
-		AActor* PlayerActor, FVector& OutLocation, float Radius, float SkinCm);
+		AActor* PlayerActor, FVector& OutLocation, float Radius, float SkinCm, float Dt);
 	void UpdatePlayerFade(uint32 PlayerGuid, float TargetDissolve, float Dt);
 	void StopNativeViewer() const;
 
@@ -142,6 +143,8 @@ private:
 	bool bViewTargetSet = false;
 	bool bHavePivotHeight = false;
 	float PivotHeightCm = 0.0f;
+	/** How far the camera is held in front of a cloth on the wall that stops it, eased across the cloth's edges. */
+	float WallClothPullCm = 0.0f;
 	uint32 FadedPlayerGuid = 0;
 	float PlayerDissolve = 0.0f;
 	bool bFirstPersonView = false;

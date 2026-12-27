@@ -58,6 +58,8 @@ namespace AcCore
 		// The key came up: the charge reached then is what the release can send (ClientCombatSystem::EndAttackRequest).
 		AC_CORE_API void Release(double Now);
 		AC_CORE_API void Reset();
+		// A height chosen while the attack builds: it goes at that one.
+		void SetHeight(uint32_t InHeight) { Height = InHeight; }
 		AC_CORE_API float GetLevel(double Now) const;
 		// The ordinary interface: released at or past the slider's power, the attack goes at once at the charge reached;
 		// released short of it, it goes when the charge reaches the slider's power, at that power. Retail's release takes

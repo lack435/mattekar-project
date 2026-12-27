@@ -136,6 +136,8 @@ public:
 	const FAcGamepadCrosses& GetGamepadCrosses() const { return GamepadCrosses; }
 	/** Whether the gamepad's Inspect was pressed since last asked: UAcTargetHudDomain opens or folds the target's Details. */
 	bool ConsumeGamepadInspect();
+	/** The height of the attack a gamepad's button has held long enough for its hint, else 0. */
+	uint32 FindGamepadAttackHeight() const;
 	/** Whether the window cursor may be on: the world, with no shell menu over it. */
 	bool CanUseGamepadCursor() const;
 	FAcGamepadCursor& GetGamepadCursor() { return GamepadCursor; }
@@ -554,6 +556,9 @@ private:
 	/** The same for the spell bar's buttons in the magic stance, after target mode's. */
 	bool HandleGamepadSpellPress(const FKeyEvent& Event);
 	bool IsGamepadSpellButton(const FKey& Key) const;
+	/** The same for D-pad up and down while the pad's attack button is held: they choose the attack's height. */
+	bool HandleGamepadAttackHeightPress(const FKey& Key, bool bRepeat);
+	bool IsGamepadAttackHeld() const;
 	/** The same for the window cursor, after the trigger sets. */
 	bool HandleGamepadCursorPress(const FKey& Key, bool bRepeat);
 	/** What Escape closes, without opening the System Menu; whether there was anything. */
@@ -775,6 +780,9 @@ private:
 	FAcGamepadSpellPlacer GamepadSpellPlacer;
 	/** Until when a second press on the button that chose a target is still that. */
 	double GamepadAimedUntil = 0.0;
+	/** What the pad's attack button attacks at, until changed or the weapon is put away. */
+	uint32 GamepadAttackHeight = 2;
+	double GamepadAttackHeldFrom = 0.0;
 	bool bGamepadInspects = false;
 	/** That target was given something, so the press may come after the pad is back in the windows. */
 	bool bGamepadAimGave = false;

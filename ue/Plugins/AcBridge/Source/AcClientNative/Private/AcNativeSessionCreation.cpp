@@ -24,6 +24,11 @@ FString FAcNativeSessionWorker::CharacterCreationFailureText(uint32 Result) cons
 		Token = "ID_Character_Err_NameBanned";
 		Fallback = TEXT("That character name is not permitted. Choose another name.");
 		break;
+	case 5:
+		// The character itself is not one the server can make. Retail words this as a server that is down, which sends
+		// the player back to try the same again.
+		return TEXT("The server refused this character. Your game data files may not match the server's. Check the Game "
+			"Data Folder chosen for this server on My servers.");
 	case 7:
 		Token = "ID_Character_Err_NameAdminDenied";
 		Fallback = TEXT("That character name requires administrator permission. Choose another name.");
@@ -174,6 +179,7 @@ void FAcNativeSessionWorker::ObserveCharacterCreation(const uint8* Data, size_t 
 		if (!Character)
 		{
 			Character = &Update.Characters.AddDefaulted_GetRef();
+			UnlistedCreatedCharacters.Add(Identity.CharacterId);
 		}
 		*Character = {Identity.CharacterId, AcDecodeNativeWireText(Identity.Name), Identity.SecondsGreyedOut, false};
 		Update.Creation.State = FNativeCreationResult::EState::Succeeded;
@@ -212,11 +218,16 @@ void FAcNativeSessionWorker::PublishRoster(const AcCore::FCharacterList& List)
 	{
 		FScopeLock Lock(&UpdateMutex);
 		Update.Characters = MoveTemp(Characters);
+		for (const FAcNativeCharacter& Character : Update.Characters)
+		{
+			UnlistedCreatedCharacters.Remove(Character.Id);
+		}
 		Update.AllowedCharacters = List.WireAllowedCharacters == MAX_uint32 ? 20u :
 			List.WireAllowedCharacters <= MAX_int32 ? List.WireAllowedCharacters : 0u;
 		Update.bHasThroneOfDestiny = List.WireHasThroneOfDestiny != 0;
 		Update.Phase = Phase;
 		Update.bLogoffConfirmed = bLogoffConfirmed;
+		SettleClassicGdlDeletionLocked();
 		++Update.Revision;
 	}
 	Startup.FinishLogin(true, Phase, State, Error);

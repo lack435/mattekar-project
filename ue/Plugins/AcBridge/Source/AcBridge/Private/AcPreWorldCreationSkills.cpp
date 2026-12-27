@@ -4,6 +4,47 @@
 
 namespace AcPreWorldCreationSkills
 {
+	EGroup SkillGroup(uint32 SkillId)
+	{
+		switch (SkillId)
+		{
+		case 41: // Two Handed Combat
+		case 44: // Heavy Weapons
+		case 45: // Light Weapons
+		case 46: // Finesse Weapons
+		case 47: // Missile Weapons
+		case 48: // Shield
+		case 49: // Dual Wield
+		case 50: // Recklessness
+		case 51: // Sneak Attack
+		case 52: // Dirty Fighting
+			return EGroup::Weapons;
+		case 6: // Melee Defense
+		case 7: // Missile Defense
+		case 15: // Magic Defense
+			return EGroup::Defense;
+		case 14: // Arcane Lore
+		case 16: // Mana Conversion
+		case 31: // Creature Enchantment
+		case 32: // Item Enchantment
+		case 33: // Life Magic
+		case 34: // War Magic
+		case 43: // Void Magic
+		case 54: // Summoning
+			return EGroup::Magic;
+		case 18: // Item Tinkering
+		case 28: // Weapon Tinkering
+		case 29: // Armor Tinkering
+		case 30: // Magic Item Tinkering
+		case 37: // Fletching
+		case 38: // Alchemy
+		case 39: // Cooking
+		case 40: // Salvaging
+			return EGroup::Crafts;
+		default: return EGroup::Everyday;
+		}
+	}
+
 	int32 LevelBonus(uint32 Level)
 	{
 		return Level == 3u ? SpecializedBonus : Level == 2u ? TrainedBonus : 0;

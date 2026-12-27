@@ -94,6 +94,11 @@ public:
 	 * place, natively in the emulated modes (IsRetailUiHosted) and inside retail's frame otherwise.
 	 */
 	EAcLegacyViewMode GetHudPresentationMode() const { return Mode; }
+	/**
+	 * The player is in Original View, or it waits for them: chosen in this running game, and now before the world or on
+	 * the way back into it, where the view itself is Remastered (#9808).
+	 */
+	bool IsOriginalViewStanding() const;
 	/** Whether Original View draws retail's UI natively: the emulated renderer or the UI-only preview. */
 	bool IsRetailUiHosted() const { return Mode == EAcLegacyViewMode::Original && IsEmulatingOriginalView(); }
 	bool IsSceneEmulationActive() const { return bEmulationActive; }
@@ -278,6 +283,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAcBridgeSubsystem> Subsystem;
 	UPROPERTY(Transient) TObjectPtr<UMattekarSettingsSubsystem> SessionSettings = nullptr;
 	bool bResumeSessionViewPending = false;
+	/** The entry being built is the choice coming back, not a press. */
+	bool bResumingSessionView = false;
 	/** ADR 0022 on-screen surface: owns the frame texture, the Slate frame/status widget and the entry
 	 *  hint. UpdateTexture / EnsureWidget / RemoveWidget / UpdateStatusSurface delegate here; the frame
 	 *  descriptor + accept/mode state machine stay on this domain. */

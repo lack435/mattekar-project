@@ -475,6 +475,21 @@ bool UAcLobbyDomain::SyncNativeSession()
 			if (Native->Session->GetClientRules().bOriginalHeritagesOnly)
 			{
 				ClassicGdlServers.Add(Address);
+				// Told once, never locked out: an old server could still run later data, and nothing it sends says so.
+				const FText DatProblem = ToldClassicDatServers.Contains(Address) ? FText::GetEmpty()
+					: AcLobbyNativeStatus::DescribeClassicServerDats(
+						Native->Session->GetDatDirectory(), Native->CustomDatFolderName);
+				if (!DatProblem.IsEmpty())
+				{
+					ToldClassicDatServers.Add(Address);
+					UE_LOG(LogAcUi, Warning, TEXT("Classic GDL server %s: the data files in %s are a later version's"),
+						*Address, *Native->Session->GetDatDirectory());
+					Native->LocalContentError = DatProblem.ToString();
+					CloseNative();
+					SetStatus(DatProblem, EAcUiTone::Negative);
+					Broadcast();
+					return true;
+				}
 			}
 			else
 			{
@@ -528,10 +543,11 @@ bool UAcLobbyDomain::SyncNativeSession()
 	case EAcNativeSessionPhase::Closing:
 		Native->DecalHost.Release(FPlatformTime::Seconds());
 		Phase = EAcLobbyPhase::ClientEnding;
-		SetStatus(Native->Update.ErrorText.IsEmpty()
-			? NSLOCTEXT("MattekarLobby", "NativeDisconnecting", "Closing the connection to the server...")
+		SetStatus(!Native->LocalContentError.IsEmpty() ? FText::FromString(Native->LocalContentError)
+			: Native->Update.ErrorText.IsEmpty()
+				? NSLOCTEXT("MattekarLobby", "NativeDisconnecting", "Closing the connection to the server...")
 			: AcLobbyNativeStatus::DescribeServerEnd(Native->Update.ErrorText, Native->CustomDatFolderName),
-			Native->Update.ErrorText.IsEmpty() ? EAcUiTone::Muted : EAcUiTone::Negative);
+			Native->LocalContentError.IsEmpty() && Native->Update.ErrorText.IsEmpty() ? EAcUiTone::Muted : EAcUiTone::Negative);
 		break;
 	case EAcNativeSessionPhase::Closed:
 	case EAcNativeSessionPhase::Failed:

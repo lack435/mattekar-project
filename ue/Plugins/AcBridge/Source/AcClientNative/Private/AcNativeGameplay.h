@@ -253,6 +253,8 @@ class FAcNativeGameplayQueue final
 public:
 	void Open();
 	void Close();
+	bool IsOpen() const { return bOpen; }
+	void NoteAppraise(bool bBackground, bool bHoldAdminTarget);
 	EAcNativeGameplayResult Enqueue(FAcNativeGameplayCommand Command);
 	bool Dequeue(FAcNativeGameplayCommand& Out);
 	bool HasCombatToggle() const;

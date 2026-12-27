@@ -33,6 +33,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "HAL/PlatformTime.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 // Writes the affinity of the landblock point under Mesh's centre, with its sky exposure tested at Mesh's top,
 // into custom primitive data slot AcPrimitiveDataSlots::WinterAffinity. Placements call it before they register (the
@@ -173,8 +174,8 @@ void UAcWorldStreamer::TickPlacementDressing(const FVector& PlayerLocation)
 	{
 		return;
 	}
-	TickHoltburgDetail();
-	if (DungeonDressing) { DungeonDressing->FinishBuilt(PlayerLocation, TeleportGate && TeleportGate->IsHolding()); }
+	{ TRACE_CPUPROFILER_EVENT_SCOPE(AcDressing_Detail); TickHoltburgDetail(); }
+	if (DungeonDressing) { TRACE_CPUPROFILER_EVENT_SCOPE(AcDressing_Dungeon); DungeonDressing->FinishBuilt(PlayerLocation, TeleportGate && TeleportGate->IsHolding()); }
 	const UAcSeasonDomain* Season = Subsystem ? Subsystem->GetDomain<UAcSeasonDomain>() : nullptr;
 	// Every place of a character scene but the one shown, where the player stands.
 	TArray<FVector, TInlineAllocator<4>> OtherScenes;
@@ -188,41 +189,47 @@ void UAcWorldStreamer::TickPlacementDressing(const FVector& PlayerLocation)
 	}
 	if (SeasonDrifts)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AcDressing_Drifts);
 		SeasonDrifts->Tick(*this, PlayerLocation, Season ? Season->GetEffectiveSeason() : EAcSeason::Default, OtherScenes);
 	}
 	// Behind character select the snow is asked for early (Register): not before the roofs have all their shingles.
 	if (WinterRoofSnow && !(AcGroundWindow::IsScene() && HoltburgDetail && !HoltburgDetail->IsSettled()))
 	{
-		FVector CameraLocation = PlayerLocation;
-		if (const UWorld* World = Subsystem ? Subsystem->GetWorld() : nullptr)
+		TRACE_CPUPROFILER_EVENT_SCOPE(AcDressing_RoofSnow);
+		UAcWinterRoofSnow::FInteriorExclusion Interior;
+		if (WinterRoofSnow->NeedsInterior())
 		{
-			if (const APlayerController* Controller = World->GetFirstPlayerController())
+			TRACE_CPUPROFILER_EVENT_SCOPE(AcDressing_Interior);
+			FVector CameraLocation = PlayerLocation;
+			if (const UWorld* World = Subsystem ? Subsystem->GetWorld() : nullptr)
 			{
-				if (const APlayerCameraManager* Camera = Controller->PlayerCameraManager)
+				if (const APlayerController* Controller = World->GetFirstPlayerController())
 				{
-					CameraLocation = Camera->GetCameraLocation();
+					if (const APlayerCameraManager* Camera = Controller->PlayerCameraManager)
+					{
+						CameraLocation = Camera->GetCameraLocation();
+					}
 				}
 			}
-		}
-		bool bPlayerInEnvCell = false;
-		uint32 PlayerCellId = 0;
-		if (PresentationFrame)
-		{
-			if (const TSharedPtr<const FWorldPresentationContextV1> Context =
-				PresentationFrame->GetWorldPresentationContext())
+			bool bPlayerInEnvCell = false;
+			uint32 PlayerCellId = 0;
+			if (PresentationFrame)
 			{
-				bPlayerInEnvCell = Context->bInEnvCell;
-				PlayerCellId = Context->PlayerCellId;
+				if (const TSharedPtr<const FWorldPresentationContextV1> Context =
+					PresentationFrame->GetWorldPresentationContext())
+				{
+					bPlayerInEnvCell = Context->bInEnvCell;
+					PlayerCellId = Context->PlayerCellId;
+				}
 			}
-		}
-		UAcWinterRoofSnow::FInteriorExclusion Interior;
-		TArray<TPair<FTransform, FBox>> Rooms;
-		Interior.bActive = FindBuildingInteriorAt(CameraLocation, bPlayerInEnvCell, PlayerCellId,
-			Interior.BuildingOrigin, Rooms);
-		Interior.Rooms.Reserve(Rooms.Num());
-		for (const TPair<FTransform, FBox>& Room : Rooms)
-		{
-			Interior.Rooms.Add(UAcWinterRoofSnow::FInteriorRoom::FromLocalBox(Room.Key, Room.Value));
+			TArray<TPair<FTransform, FBox>> Rooms;
+			Interior.bActive = FindBuildingInteriorAt(CameraLocation, bPlayerInEnvCell, PlayerCellId,
+				Interior.BuildingOrigin, Rooms);
+			Interior.Rooms.Reserve(Rooms.Num());
+			for (const TPair<FTransform, FBox>& Room : Rooms)
+			{
+				Interior.Rooms.Add(UAcWinterRoofSnow::FInteriorRoom::FromLocalBox(Room.Key, Room.Value));
+			}
 		}
 		const UAcTeleportGate* Gate = Subsystem ? Subsystem->GetDomain<UAcTeleportGate>() : nullptr;
 		WinterRoofSnow->Tick(Season ? Season->GetWinterWeight() : 0.0f, FPlatformTime::Seconds(),

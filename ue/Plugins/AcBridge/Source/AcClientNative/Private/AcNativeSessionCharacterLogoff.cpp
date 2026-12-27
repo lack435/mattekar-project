@@ -261,6 +261,7 @@ void FAcNativeSessionWorker::ResetCharacterLocked()
 	KeptWindowsKnown = 0;
 	KeptWindowsShown = 0;
 	GameplayCommands.Close();
+	AppraisalPacer.Reset();
 	RemoteMovement.Reset();
 	PlayerMovement.Reset();
 	TeleportHold.Reset();
@@ -439,5 +440,6 @@ void FAcNativeSessionWorker::ResetCharacterLocked()
 	UiEntrySequence = UiEventSequence;
 	EntryText.Reset();
 	PendingServerChatOffers.Reset();
+	QuestList = {};
 	bEntryReplayPending = false;
 }

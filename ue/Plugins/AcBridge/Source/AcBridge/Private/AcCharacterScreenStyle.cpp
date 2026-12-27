@@ -91,14 +91,15 @@ AcCharacterScreenStyle::FColumns AcCharacterScreenStyle::FindColumns(const FVect
 	static constexpr float SmallestCentre = PrimaryWidth + 40.0f;
 	const float Room = Free - Edge - static_cast<float>(Utilities.X) - 40.0f;
 	const float Beside = Edge + static_cast<float>(Utilities.X) + 20.0f;
-	Columns.bLifted = Room < SmallestCentre;
 	Columns.Centre = Free * 0.5f;
 	Columns.CentreWidth = FMath::Min(WidestCentre, 2.0f * (Columns.Centre - Beside));
+	// With no panel it never leaves the middle.
+	Columns.bLifted = (bPanel ? Room : Columns.CentreWidth) < SmallestCentre;
 	if (Columns.bLifted)
 	{
 		Columns.CentreWidth = FMath::Min(WidestCentre, Free - Edge * 2.0f);
 	}
-	else if (Columns.CentreWidth < NarrowestCentre)
+	else if (bPanel && Columns.CentreWidth < NarrowestCentre)
 	{
 		Columns.CentreWidth = FMath::Min(NarrowestCentre, Room);
 		Columns.Centre = Beside + Columns.CentreWidth * 0.5f;

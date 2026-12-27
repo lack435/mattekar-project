@@ -5,6 +5,7 @@
 #include "AcCore/AcPhysicsDat.h"
 #include "AcCore/AcShadowState.h"
 #include "Containers/Array.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/UnrealMemory.h"
 #include "Math/NumericLimits.h"
 #include "Math/UnrealMathUtility.h"
@@ -21,6 +22,11 @@ THIRD_PARTY_INCLUDES_END
 #include <utility>
 
 DEFINE_LOG_CATEGORY_STATIC(LogAcNativeAppearance, Log, All);
+
+static TAutoConsoleVariable<int32> CVarNativeKeepLooks(
+	TEXT("ac.Native.KeepLooks"), 1,
+	TEXT("Keep what the native world frame reads out of an object's look until that look changes. 0 reads it every frame."),
+	ECVF_Default);
 
 static constexpr size_t MaxSetups = 512;
 static constexpr size_t MaxParts = 8192;
@@ -213,29 +219,57 @@ std::vector<uint32> FAcNativeAppearance::FindDefaultParts(uint32 Model)
 	return Parts;
 }
 
-static void AppendPartSwaps(const AcCore::FCreateObject& Object, std::vector<uint32>& Parts, AcBridgeFrame& Frame)
+FAcNativeAppearance::FLook& FAcNativeAppearance::FindLook(const AcCore::FShadowObject& Object, bool bHasPortal)
 {
-	for (const AcCore::FAnimationPartChange& Change : Object.Appearance.AnimationPartChanges)
+	const AcCore::FCreateObject& Description = Object.Description;
+	FLook& Look = Looks[Description.ObjectId];
+	if (Look.Revision && Look.Revision == Object.LookRevision && Look.bHasPortal == bHasPortal && CVarNativeKeepLooks.GetValueOnAnyThread())
+	{
+		return Look;
+	}
+	const AcCore::FObjDesc& Appearance = Description.Appearance;
+	Look.Revision = Object.LookRevision;
+	Look.bHasPortal = bHasPortal;
+	Look.bHasTextures = false;
+	Look.Swaps.clear();
+	Look.PaletteParts.clear();
+	Look.Parts = bHasPortal ? FindDefaultParts(Description.Physics.SetupId) : std::vector<uint32>();
+	for (const AcCore::FAnimationPartChange& Change : Appearance.AnimationPartChanges)
 	{
 		const uint32 Part = Change.PartIndex;
-		const uint32 Gfx = Change.PartId;
-		if (Part < Parts.size())
+		if (Part < Look.Parts.size())
 		{
-			if (Parts[Part] && Parts[Part] == Gfx)
+			if (Look.Parts[Part] && Look.Parts[Part] == Change.PartId)
 			{
 				continue;
 			}
-			Parts[Part] = Gfx;
+			Look.Parts[Part] = Change.PartId;
 		}
-		if (Frame.header.part_swap_count < AC_BRIDGE_MAX_PART_SWAPS)
+		Look.Swaps.push_back(Change);
+	}
+	if (bHasPortal && Appearance.PaletteId && !Appearance.Subpalettes.empty())
+	{
+		for (size_t Index = 0; Index < Look.Parts.size(); ++Index)
 		{
-			Frame.part_swaps[Frame.header.part_swap_count++] = {Object.ObjectId, Part, Gfx, 0, 0, 0};
-		}
-		else
-		{
-			Frame.header.flags |= AC_FRAME_PART_SWAPS_TRUNCATED;
+			if (FindPartPalette(Look.Parts[Index]) == Appearance.PaletteId)
+			{
+				Look.PaletteParts.push_back(static_cast<uint32>(Index));
+			}
 		}
 	}
+	return Look;
+}
+
+const std::vector<AcCore::FTextureMapChange>& FAcNativeAppearance::AppliedTextureChanges(
+	const AcCore::FShadowObject& Object, const FString& DatDirectory)
+{
+	FLook& Look = FindLook(Object, EnsurePortal(DatDirectory));
+	if (!Look.bHasTextures || !CVarNativeKeepLooks.GetValueOnAnyThread())
+	{
+		Look.Textures = AppliedTextureChanges(Object.Description, DatDirectory);
+		Look.bHasTextures = true;
+	}
+	return Look.Textures;
 }
 
 uint32 FAcNativeAppearance::FindPartPalette(uint32 GfxObj)
@@ -316,7 +350,7 @@ std::vector<AcCore::FTextureMapChange> FAcNativeAppearance::AppliedTextureChange
 	return Applied;
 }
 
-void FAcNativeAppearance::AppendPalette(const AcCore::FCreateObject& Object, const std::vector<uint32>& Parts,
+void FAcNativeAppearance::AppendPalette(const AcCore::FCreateObject& Object, const FLook& Look,
 	AcBridgeFrame& Frame)
 {
 	const AcCore::FObjDesc& Appearance = Object.Appearance;
@@ -344,7 +378,7 @@ void FAcNativeAppearance::AppendPalette(const AcCore::FCreateObject& Object, con
 		}
 		UE_LOG(LogAcNativeAppearance, Verbose, TEXT("Palette input object=0x%08X base=0x%08X ranges=%u colors=%u parts=%u"),
 			Object.ObjectId, Cached.Base, static_cast<uint32>(Cached.Ranges.size()), static_cast<uint32>(Cached.Colors.size()),
-			static_cast<uint32>(Parts.size()));
+			static_cast<uint32>(Look.Parts.size()));
 	}
 	if (Cached.Colors.empty() || Cached.Colors.size() > AC_PALETTE_MAX_COLORS)
 	{
@@ -352,26 +386,17 @@ void FAcNativeAppearance::AppendPalette(const AcCore::FCreateObject& Object, con
 	}
 	const uint32 AvailableShifts = Frame.header.palette_count < AC_BRIDGE_MAX_PALETTES
 		? AC_BRIDGE_MAX_PAL_SHIFTS - Frame.header.pal_shift_count : 0;
-	TArray<uint32, TInlineAllocator<32>> ShiftedParts;
-	for (size_t Index = 0; Index < Parts.size(); ++Index)
+	// A published native palette describes the whole object, even if another one did not fit.
+	if (Look.PaletteParts.size() > AvailableShifts)
 	{
-		if (FindPartPalette(Parts[Index]) != Cached.Base)
-		{
-			continue;
-		}
-		// A published native palette describes the whole object, even if another one did not fit.
-		if (static_cast<uint32>(ShiftedParts.Num()) == AvailableShifts)
-		{
-			Frame.header.flags |= AC_FRAME_PALETTES_TRUNCATED;
-			return;
-		}
-		ShiftedParts.Add(static_cast<uint32>(Index));
+		Frame.header.flags |= AC_FRAME_PALETTES_TRUNCATED;
+		return;
 	}
-	if (ShiftedParts.IsEmpty())
+	if (Look.PaletteParts.empty())
 	{
 		return;
 	}
-	for (const uint32 Part : ShiftedParts)
+	for (const uint32 Part : Look.PaletteParts)
 	{
 		Frame.pal_shifts[Frame.header.pal_shift_count++] = {Object.ObjectId, Part, Frame.header.palette_count};
 	}
@@ -385,7 +410,7 @@ void FAcNativeAppearance::AppendPalette(const AcCore::FCreateObject& Object, con
 	{
 		UE_LOG(LogAcNativeAppearance, Verbose, TEXT("Composed object=0x%08X base=0x%08X colors=%u crc=0x%08X parts=%u"),
 			Object.ObjectId, Palette.base_did, Palette.num_colors,
-			FCrc::MemCrc32(Palette.colors, Palette.num_colors * sizeof(uint32)), static_cast<uint32>(ShiftedParts.Num()));
+			FCrc::MemCrc32(Palette.colors, Palette.num_colors * sizeof(uint32)), static_cast<uint32>(Look.PaletteParts.size()));
 	}
 }
 
@@ -452,7 +477,7 @@ bool FAcNativeAppearance::ComposeObject(const AcCore::FCreateObject& Object, con
 	const AcCore::FObjDesc& Appearance = Object.Appearance;
 	const bool bHasPortal = EnsurePortal(DatDirectory);
 	std::vector<uint32> Parts = bHasPortal ? FindDefaultParts(SetupId) : std::vector<uint32>();
-	// The part swaps as AppendPartSwaps publishes them: a change to the part the setup already draws there is none.
+	// The part swaps as Apply publishes them: a change to the part the setup already draws there is none.
 	for (const AcCore::FAnimationPartChange& Change : Appearance.AnimationPartChanges)
 	{
 		const uint32 Part = Change.PartIndex;
@@ -540,7 +565,7 @@ void FAcNativeAppearance::Apply(const AcCore::FShadowState& World, const FString
 	{
 		const AcObject* Row = nullptr;
 		const AcCore::FCreateObject* Description = nullptr;
-		std::vector<uint32> Parts;
+		const FLook* Look = nullptr;
 		float DistanceSquared = 0.0f;
 	};
 	std::vector<FPaletteCandidate> PaletteCandidates;
@@ -560,8 +585,17 @@ void FAcNativeAppearance::Apply(const AcCore::FShadowState& World, const FString
 			continue;
 		}
 		const AcCore::FCreateObject& Description = Object->second.Description;
-		std::vector<uint32> Parts = bHasPortal ? FindDefaultParts(Description.Physics.SetupId) : std::vector<uint32>();
-		AppendPartSwaps(Description, Parts, Frame);
+		FLook& Look = FindLook(Object->second, bHasPortal);
+		Look.Seen = Generation;
+		for (const AcCore::FAnimationPartChange& Swap : Look.Swaps)
+		{
+			if (Frame.header.part_swap_count == AC_BRIDGE_MAX_PART_SWAPS)
+			{
+				Frame.header.flags |= AC_FRAME_PART_SWAPS_TRUNCATED;
+				break;
+			}
+			Frame.part_swaps[Frame.header.part_swap_count++] = {Row.object_id, Swap.PartIndex, Swap.PartId, 0, 0, 0};
+		}
 		if (!bHasPortal)
 		{
 			continue;
@@ -570,16 +604,16 @@ void FAcNativeAppearance::Apply(const AcCore::FShadowState& World, const FString
 		{
 			UE_LOG(LogAcNativeAppearance, Verbose, TEXT("Appearance input object=0x%08X base=0x%08X ranges=%u parts=%u"),
 				Row.object_id, Object->second.Description.Appearance.PaletteId,
-				static_cast<uint32>(Object->second.Description.Appearance.Subpalettes.size()), static_cast<uint32>(Parts.size()));
+				static_cast<uint32>(Object->second.Description.Appearance.Subpalettes.size()), static_cast<uint32>(Look.Parts.size()));
 		}
 		if (Row.object_id == World.GetPlayerId())
 		{
-			AppendPlayerSources(World, Parts, Frame);
+			AppendPlayerSources(World, Look.Parts, Frame);
 		}
 		if (Description.Appearance.PaletteId && !Description.Appearance.Subpalettes.empty())
 		{
-			PotentialShiftCount += Parts.size();
-			PaletteCandidates.push_back({&Row, &Description, std::move(Parts)});
+			PotentialShiftCount += Look.Parts.size();
+			PaletteCandidates.push_back({&Row, &Description, &Look});
 		}
 	}
 	// In crowds, distant objects with lower IDs could exhaust the channel before a nearby creature.
@@ -599,10 +633,14 @@ void FAcNativeAppearance::Apply(const AcCore::FShadowState& World, const FString
 	}
 	for (const FPaletteCandidate& Candidate : PaletteCandidates)
 	{
-		AppendPalette(*Candidate.Description, Candidate.Parts, Frame);
+		AppendPalette(*Candidate.Description, *Candidate.Look, Frame);
 	}
 	for (auto Entry = Palettes.begin(); Entry != Palettes.end();)
 	{
 		Entry = Entry->second.Seen == Generation ? std::next(Entry) : Palettes.erase(Entry);
+	}
+	for (auto Entry = Looks.begin(); Entry != Looks.end();)
+	{
+		Entry = Entry->second.Seen == Generation ? std::next(Entry) : Looks.erase(Entry);
 	}
 }

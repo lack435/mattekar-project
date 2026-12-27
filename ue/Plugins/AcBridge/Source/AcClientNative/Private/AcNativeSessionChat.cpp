@@ -22,6 +22,21 @@ static constexpr uint16 TurbineChatQueue = 4;
 static constexpr int32 MaxChatReceipts = 16;
 static constexpr double ChatReceiptSeconds = 15.0;
 
+FString FAcNativeSessionWorker::GetCommandWord(const FString& Line)
+{
+	const FString Trimmed = Line.TrimStartAndEnd();
+	if (!Trimmed.StartsWith(TEXT("/")) && !Trimmed.StartsWith(TEXT("@")))
+	{
+		return TEXT("(plain chat)");
+	}
+	int32 End = 0;
+	while (End < Trimmed.Len() && !FChar::IsWhitespace(Trimmed[End]) && Trimmed[End] != TEXT(','))
+	{
+		++End;
+	}
+	return Trimmed.Left(End);
+}
+
 uint32 FAcNativeSessionWorker::ResolveRoomChatLocked(EAcNativeChatRoom Room) const
 {
 	const uint64 Options = PlayerState ? AcCore::GetPlayerOptionBits(PlayerState->GetOptions()) : 0;

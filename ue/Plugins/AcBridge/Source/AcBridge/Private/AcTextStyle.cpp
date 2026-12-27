@@ -10,6 +10,7 @@
 #include "AcBridgeLog.h"
 #include "Kit/AcUiKitSkin.h"
 #include "Kit/AcUiKitStyle.h"
+#include "Kit/AcUiSkinPanel.h"
 #include "MattekarPlayerSettings.h"
 
 #include "Blueprint/WidgetTree.h"
@@ -43,10 +44,17 @@ namespace
 		bool bSelected = false;
 		bool bUnavailable = false;
 	};
+	/** What a panel is repainted with: a panel fill (plain or raised) with a hairline, or MakeFloatingPanel's plate. */
+	enum class EPanelLook : uint8
+	{
+		Plain,
+		Raised,
+		Floating
+	};
 	struct FStyledPanel
 	{
 		TWeakObjectPtr<UBorder> Widget;
-		bool bRaised = false;
+		EPanelLook Look = EPanelLook::Plain;
 	};
 
 	using AcTextStyle::EAcPaletteRole;
@@ -623,8 +631,8 @@ namespace AcTextStyle
 		{
 			return;
 		}
-		StyledControlFonts.RemoveAll([](const FStyledControlFont& Entry)
-			{ return !Entry.Widget.IsValid(); });
+		StyledControlFonts.RemoveAll([Control](const FStyledControlFont& Entry)
+			{ return !Entry.Widget.IsValid() || Entry.Widget.Get() == Control; });
 		StyledControlFonts.Add({Control, Role, Surface, Size});
 		ApplyControlFont(Control, Role, Surface, Size);
 	}
@@ -694,13 +702,8 @@ namespace AcTextStyle
 		return MakeText(Tree, Name, InText, Role, EAcTextSurface::Shell, Size);
 	}
 
-	UBorder* MakePanel(
-		UWidgetTree* Tree, FName Name, const FLinearColor& Fill,
-		const FMargin& Padding, UClass* Class)
+	static FSlateBrush MakePanelBrush(const FLinearColor& Fill)
 	{
-		UBorder* Border = Tree->ConstructWidget<UBorder>(
-			Class ? Class : UBorder::StaticClass(), Name);
-		StyledPanels.Add({Border, Fill.Equals(PanelRaised(), 0.0001f)});
 		FSlateBrush Brush;
 		Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
 		Brush.OutlineSettings.Color = FSlateColor(
@@ -709,7 +712,31 @@ namespace AcTextStyle
 		Brush.OutlineSettings.CornerRadii = FVector4(3.0f, 3.0f, 3.0f, 3.0f);
 		Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
 		Brush.TintColor = FSlateColor(Fill);
-		Border->SetBrush(Brush);
+		return Brush;
+	}
+
+	static FSlateBrush MakeFloatingPanelBrush()
+	{
+		return AcUiKitStyle::MakeConfirmationPlate(AcUiKitStyle::ResolveConfirmation(IsHighContrast()));
+	}
+
+	UBorder* MakePanel(
+		UWidgetTree* Tree, FName Name, const FLinearColor& Fill,
+		const FMargin& Padding, UClass* Class)
+	{
+		UBorder* Border = Tree->ConstructWidget<UBorder>(
+			Class ? Class : UBorder::StaticClass(), Name);
+		StyledPanels.Add({Border, Fill.Equals(PanelRaised(), 0.0001f) ? EPanelLook::Raised : EPanelLook::Plain});
+		Border->SetBrush(MakePanelBrush(Fill));
+		Border->SetPadding(Padding);
+		return Border;
+	}
+
+	UBorder* MakeFloatingPanel(UWidgetTree* Tree, FName Name, const FMargin& Padding)
+	{
+		UBorder* Border = Tree->ConstructWidget<UAcUiSkinPanel>(UAcUiSkinPanel::StaticClass(), Name);
+		StyledPanels.Add({Border, EPanelLook::Floating});
+		Border->SetBrush(MakeFloatingPanelBrush());
 		Border->SetPadding(Padding);
 		return Border;
 	}
@@ -988,15 +1015,8 @@ namespace AcTextStyle
 		{
 			if (UBorder* Border = Entry.Widget.Get())
 			{
-				FSlateBrush Brush;
-				Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
-				Brush.OutlineSettings.Color = FSlateColor(FLinearColor(
-					Accent().R, Accent().G, Accent().B, 0.30f));
-				Brush.OutlineSettings.Width = 1.0f;
-				Brush.OutlineSettings.CornerRadii = FVector4(3.0f, 3.0f, 3.0f, 3.0f);
-				Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
-				Brush.TintColor = FSlateColor(Entry.bRaised ? PanelRaised() : Panel());
-				Border->SetBrush(Brush);
+				Border->SetBrush(Entry.Look == EPanelLook::Floating ? MakeFloatingPanelBrush()
+					: MakePanelBrush(Entry.Look == EPanelLook::Raised ? PanelRaised() : Panel()));
 			}
 		}
 		for (const TWeakObjectPtr<UBorder>& Entry : StyledRules)

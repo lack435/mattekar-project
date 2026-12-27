@@ -185,8 +185,10 @@ void UAcInventoryWidget::SetInventoryOpen(bool bOpen)
 	{
 		// Nothing of a closed window keeps asking or stays open: its question, its menu, its
 		// selection mode, its search (a filter kept hidden would greet the next opening as a pack with
-		// items gone). A running combine or move carries on; its outcome shows when it reopens.
+		// items gone), a refusal of something tried before (#9801). A running combine or move carries on; its
+		// outcome shows when it reopens.
 		ClearPrompt();
+		ClearRefusal();
 		CloseMenus();
 		SearchText.Reset();
 		if (SearchField != nullptr)
@@ -1035,6 +1037,10 @@ void UAcInventoryWidget::PlayOperationCue(const FAcUiInventoryOperationResult& R
 	if (Result.State == AC_INVENTORY_OPERATION_SUCCEEDED)
 	{
 		PlayInventoryCue(*this, EAcInterfaceSoundCue::InventoryDrop);
+	}
+	else if (AcInventoryHelpers::IsGiftExamined(Result))
+	{
+		return;
 	}
 	else if (Result.State == AC_INVENTORY_OPERATION_FAILED ||
 		Result.State == AC_INVENTORY_OPERATION_CANCELLED ||

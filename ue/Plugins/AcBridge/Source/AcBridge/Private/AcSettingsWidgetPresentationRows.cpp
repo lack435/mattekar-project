@@ -181,13 +181,7 @@ void UAcSettingsWidget::RefreshChoiceRows()
 		NSLOCTEXT("MattekarSettings", "DisplayModeDefault", "Borderless"),
 		NSLOCTEXT("MattekarSettings", "DisplayConfirmationRequired", "Changes require confirmation."),
 		DraftEngine.DisplayMode != CommittedEngine.DisplayMode);
-	SetChoice(TEXT("Resolution"),
-		NSLOCTEXT("MattekarSettings", "ResolutionLabel", "Resolution"),
-		FText::Format(NSLOCTEXT("MattekarSettings", "ResolutionValue", "{0} x {1}"),
-			FText::AsNumber(DraftEngine.Resolution.X), FText::AsNumber(DraftEngine.Resolution.Y)),
-		NSLOCTEXT("MattekarSettings", "ResolutionDefault", "desktop resolution"),
-		NSLOCTEXT("MattekarSettings", "ResolutionConfirmationRequired", "Changes require confirmation."),
-		DraftEngine.Resolution != CommittedEngine.Resolution);
+	RefreshResolutionRow(DraftEngine, CommittedEngine);
 	SetChoice(TEXT("OverallQuality"),
 		NSLOCTEXT("MattekarSettings", "OverallQualityLabel", "Overall Quality"),
 		QualityText(Model->GetDraftOverallPreset()),
@@ -281,6 +275,27 @@ void UAcSettingsWidget::RefreshChoiceRows()
 			FText::Format(NSLOCTEXT("MattekarSettings", "QualityAccessibleDescription", "{0} {1}"),
 				Quality.Description, Quality.Tooltip),
 			DraftLevel != CommittedEngine.*Quality.Value);
+	}
+}
+
+void UAcSettingsWidget::RefreshResolutionRow(const FMattekarEngineSettingsValues& DraftEngine,
+	const FMattekarEngineSettingsValues& CommittedEngine)
+{
+	const FName Row(TEXT("Resolution"));
+	const bool bBorderless = DraftEngine.IsBorderless();
+	const FText Width = FText::AsNumber(DraftEngine.Resolution.X, &FNumberFormattingOptions::DefaultNoGrouping());
+	const FText Height = FText::AsNumber(DraftEngine.Resolution.Y, &FNumberFormattingOptions::DefaultNoGrouping());
+	const FText Description = AcSettingsWidgetPrivate::ResolutionDescription(bBorderless);
+	SetChoiceRow(Row, NSLOCTEXT("MattekarSettings", "ResolutionLabel", "Resolution"),
+		FText::Format(bBorderless
+			? NSLOCTEXT("MattekarSettings", "ResolutionDesktopValue", "{0} x {1} (desktop)")
+			: NSLOCTEXT("MattekarSettings", "ResolutionValue", "{0} x {1}"), Width, Height),
+		NSLOCTEXT("MattekarSettings", "ResolutionDefault", "desktop resolution"), Description,
+		!bBorderless && DraftEngine.Resolution != CommittedEngine.Resolution);
+	SetChoiceRowEnabled(Row, !bBorderless);
+	if (UTextBlock* Caption = WidgetTree ? Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("ResolutionDescription"))) : nullptr)
+	{
+		Caption->SetText(Description);
 	}
 }
 

@@ -43,7 +43,7 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<USpotLightComponent>> Lights;
 	UPROPERTY(Transient)
-	TObjectPtr<UPointLightComponent> Glow;
+	TArray<TObjectPtr<UPointLightComponent>> Glows;
 	UPROPERTY(Transient)
 	TObjectPtr<ULocalFogVolumeComponent> Haze;
 };

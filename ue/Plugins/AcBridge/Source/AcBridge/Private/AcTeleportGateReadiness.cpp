@@ -86,6 +86,62 @@ bool UAcTeleportGate::ResolvePsoReadiness(uint32 PendingPsoPrecaches, bool bOthe
 	return true;
 }
 
+/** The bits of the readiness mask. The unnamed one is the exit request, which holds nothing. */
+static const TCHAR* const ReadinessParts[] = {
+	TEXT("landblock"), TEXT("window"), TEXT("objects"), TEXT("biome"), nullptr, TEXT("characters"), TEXT("dungeon"), TEXT("pipelines")};
+
+void UAcTeleportGate::NoteOpenParts(uint8 ReadyMask, uint32 PendingPipelines, double NowSeconds)
+{
+	if (PartsHoldStart != HoldStartSeconds)
+	{
+		PartsHoldStart = HoldStartSeconds;
+		for (double& LastOpen : PartLastOpenSeconds)
+		{
+			LastOpen = HoldStartSeconds;
+		}
+	}
+	OpenParts = 0;
+	for (int32 Part = 0; Part < UE_ARRAY_COUNT(ReadinessParts); ++Part)
+	{
+		if (ReadinessParts[Part] && !(ReadyMask & (1 << Part)))
+		{
+			OpenParts |= 1 << Part;
+			PartLastOpenSeconds[Part] = NowSeconds;
+		}
+	}
+	LastPendingPipelines = PendingPipelines;
+}
+
+FString UAcTeleportGate::DescribeOpenParts() const
+{
+	if (PartsHoldStart != HoldStartSeconds)
+	{
+		return TEXT("open: the player's arrival");
+	}
+	if (OpenParts == 0)
+	{
+		return FString();
+	}
+	FString Open;
+	FString Closed;
+	for (int32 Part = 0; Part < UE_ARRAY_COUNT(ReadinessParts); ++Part)
+	{
+		if (!ReadinessParts[Part])
+		{
+			continue;
+		}
+		if (OpenParts & (1 << Part))
+		{
+			Open += FString::Printf(TEXT(" %s"), ReadinessParts[Part]);
+		}
+		else
+		{
+			Closed += FString::Printf(TEXT(" %s +%.1fs"), ReadinessParts[Part], PartLastOpenSeconds[Part] - HoldStartSeconds);
+		}
+	}
+	return FString::Printf(TEXT("open:%s; last open:%s; %u pipelines compiling"), *Open, *Closed, LastPendingPipelines);
+}
+
 bool UAcTeleportGate::AreDestinationAssetsReady()
 {
 	const bool bLandblockReady = Streamer && DestLandblock != 0 &&
@@ -112,15 +168,17 @@ bool UAcTeleportGate::AreDestinationAssetsReady()
 	// some two thousand others meanwhile, and portal space stood seconds longer for them (#9672). The count takes in what
 	// FAcOtherPipelinesHold holds back, which the engine's own leaves out, and moves the destination's ahead of the rest.
 	const UWorld* World = GetWorld();
-	const bool bPsosReady = ResolvePsoReadiness((World ? AcUtil::BoostWorldPipelines(*World) : 0) +
-			(Assets ? Assets->CountSnowPipelines() : 0),
+	const uint32 PendingPipelines = (World ? AcUtil::BoostWorldPipelines(*World) : 0) +
+		(Assets ? Assets->CountSnowPipelines() : 0);
+	const bool bPsosReady = ResolvePsoReadiness(PendingPipelines,
 		bLandblockReady && bWindowReady && bObjectsReady && bCharactersReady && bDungeonReady && bBiomeReady,
 		FPlatformTime::Seconds());
+	const uint8 Mask = uint8(bLandblockReady) | (uint8(bWindowReady) << 1) |
+		(uint8(bObjectsReady) << 2) | (uint8(bBiomeReady) << 3) | (uint8(bInboundExitRequested) << 4) |
+		(uint8(bCharactersReady) << 5) | (uint8(bDungeonReady) << 6) | (uint8(bPsosReady) << 7);
+	NoteOpenParts(Mask, PendingPipelines, FPlatformTime::Seconds());
 	if (AcDomainProfile::IsEnabled())
 	{
-		const uint8 Mask = uint8(bLandblockReady) | (uint8(bWindowReady) << 1) |
-			(uint8(bObjectsReady) << 2) | (uint8(bBiomeReady) << 3) | (uint8(bInboundExitRequested) << 4) |
-			(uint8(bCharactersReady) << 5) | (uint8(bDungeonReady) << 6) | (uint8(bPsosReady) << 7);
 		if (Mask != LastReadinessMask || HoldStartSeconds != LastReadinessHoldStart)
 		{
 			UE_LOG(LogAcTeleport, Log,

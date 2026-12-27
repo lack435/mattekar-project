@@ -640,7 +640,7 @@ bool FAcPreWorldLockedSkillTest::RunTest(const FString& Parameters)
 	AxeRaise->SetKeyboardFocus();
 	FAcUiSlateTestHost::PressKey(EKeys::Down, FModifierKeysState());
 	TestEqual(TEXT("Down from Axe: Life Magic's row"), Screen->GetFocusedControlName(), FString(TEXT("CreationSkill3")));
-	TestEqual(TEXT("and the detail is its"), TextOf(*Screen, TEXT("CreationSkillDetailTitle")), FString(TEXT("Life Magic")));
+	TestEqual(TEXT("and the detail is its"), TextOf(*Screen, TEXT("PreWorldCreateRightHeadingTitle")), FString(TEXT("Life Magic")));
 	FAcUiSlateTestHost::PressKey(EKeys::Up, FModifierKeysState());
 	TestTrue(FString::Printf(TEXT("Up goes back to Axe (%s)"), *Screen->GetFocusedControlName()),
 		Screen->GetFocusedControlName().StartsWith(TEXT("CreationSkill0")));

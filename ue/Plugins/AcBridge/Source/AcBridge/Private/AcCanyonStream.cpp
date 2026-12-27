@@ -62,6 +62,28 @@ bool FAcCanyonStream::Open()
 	return Tier->Open(FPaths::ProjectContentDir() / TEXT("Mattekar/Rendition/BiomeCanyon/northern_direlands.accn"));
 }
 
+FSoftObjectPath FAcCanyonStream::FindGround(uint32 Word, const FSoftObjectPath& Native) const
+{
+	const auto AsObject = [](const FString& Package)
+	{
+		return FSoftObjectPath(Package + TEXT(".") + FPaths::GetBaseFilename(Package));
+	};
+	if (Covers(Word))
+	{
+		for (const TCHAR* Level : CanyonTerrainLevels)
+		{
+			for (const bool bVolcanic : {true, false})
+			{
+				if (AsObject(CanyonNativeTerrainPath(bVolcanic, Level)) == Native)
+				{
+					return AsObject(CanyonTerrainPath(bVolcanic, Level));
+				}
+			}
+		}
+	}
+	return FSoftObjectPath();
+}
+
 bool FAcCanyonStream::IsPending(uint32 Word) const
 {
 	return Tier->Contains(Word) && !Installed.Contains(Word) && !Failed.Contains(Word);

@@ -259,7 +259,8 @@ void UAcPreWorldScreen::TickPad(float DeltaSeconds)
 
 void UAcPreWorldScreen::FocusPadStep()
 {
-	if (UWidget* const Entry = CreateStage ? FindCreateEntry() : nullptr)
+	const bool bSummary = CreationPage == AC_PREWORLD_CREATION_PAGE_COUNT - 1;
+	if (UWidget* const Entry = !CreateStage ? nullptr : bSummary ? FindSummaryStart() : FindCreateEntry())
 	{
 		FocusCreateControl(*Entry);
 		return;

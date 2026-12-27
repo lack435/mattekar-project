@@ -23,6 +23,20 @@ namespace AcPreWorldCreationSkills
 		Hidden,
 	};
 
+	/** What a skill is for, as the creator over its scene groups them (#9476). */
+	enum class EGroup : uint8
+	{
+		Weapons,
+		Defense,
+		Magic,
+		Crafts,
+		Everyday,
+		Count,
+	};
+
+	/** Everyday for a skill it does not know. */
+	EGroup SkillGroup(uint32 SkillId);
+
 	/** What training adds to a skill's score (retail's +5), and specializing (+10). */
 	constexpr int32 TrainedBonus = 5;
 	constexpr int32 SpecializedBonus = 10;

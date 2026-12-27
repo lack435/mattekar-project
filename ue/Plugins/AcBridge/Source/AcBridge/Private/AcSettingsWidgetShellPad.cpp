@@ -65,7 +65,9 @@ public:
 	{
 		if (Menu.IsCapturingBinding())
 		{
-			return {};
+			// A key's own prompt names Escape; a pad button's names Start, as B is one to bind.
+			return !Menu.IsGamepadCapture()
+				? TArray<FAcGamepadHint>{{EKeys::Gamepad_FaceButton_Right, LOCTEXT("PadCancelCapture", "Cancel")}} : TArray<FAcGamepadHint>();
 		}
 		const FKey A = EKeys::Gamepad_FaceButton_Bottom;
 		const FAcGamepadHint Back{EKeys::Gamepad_FaceButton_Right, LOCTEXT("PadBack", "Back")};

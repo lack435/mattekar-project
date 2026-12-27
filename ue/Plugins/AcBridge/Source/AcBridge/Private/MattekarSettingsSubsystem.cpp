@@ -515,6 +515,14 @@ bool UMattekarSettingsSubsystem::TickCore(float)
 		{
 			const bool bHasFocus = AcAppFocus::HasInputFocus();
 			const TOptional<float> DisplayRefreshRate = PollDisplayRefreshRate();
+			if (bEngineModelInitialized && !bDisplayConfirmationPending && FPlatformTime::Seconds() >= NextDisplayReadSeconds)
+			{
+				NextDisplayReadSeconds = FPlatformTime::Seconds() + 0.25;
+				// The player resized the window, moved it to another display or changed the desktop (#9822).
+				FMattekarEngineSettingsValues Display;
+				Display.ReadDisplay(*EngineSettings);
+				SettingsModel->AdoptEngineDisplay(Display);
+			}
 			EngineSettings->UpdateRuntimeFrameRateLimit(bHasFocus,
 				IsPreWorldScreenPresent() ? DisplayRefreshRate : TOptional<float>(),
 				GetUnfocusedFrameRateLimit(bHasFocus), DisplayRefreshRate);

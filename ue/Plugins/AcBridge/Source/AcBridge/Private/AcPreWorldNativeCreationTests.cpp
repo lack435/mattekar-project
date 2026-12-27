@@ -516,4 +516,79 @@ bool FAcPreWorldTypedAttributeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcPreWorldNativeDeletionPresentationTest,
+	"Mattekar.UI.PreWorld.NativeDeletionPresentation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcPreWorldNativeDeletionPresentationTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcPreWorldScreenTests;
+	using EState = FAcNativeSessionUpdate::FCharacterMutationResult::EState;
+	ExpectNoPlayerFocus(*this);
+	FHudLayoutTestViewport Viewport;
+	UAcPreWorldScreen* Screen = MakeScreen(*this, Viewport);
+	if (!Screen)
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { Screen->RemoveFromParent(); };
+	UAcPreWorldDomain* Domain = FAcUiModelTestAccess::MakePreWorldDomain();
+	UAcLobbyDomain* Lobby = NewObject<UAcLobbyDomain>(GetTransientPackage());
+	FAcUiModelTestAccess::AttachPreWorldNativeLobby(*Domain, *Lobby);
+	Screen->SetPreWorldDomain(Domain);
+
+	FAcNativeSessionUpdate Update;
+	Update.Phase = EAcNativeSessionPhase::CharacterList;
+	Update.AllowedCharacters = 11;
+	Update.Characters = {{2, TEXT("Al"), 0, false}, {4, TEXT("Bea"), 0, false}};
+	Update.Revision = 1;
+	FAcUiModelTestAccess::TickPreWorldNative(*Domain, Update);
+
+	// Indeterminate deletion settled later by a server character list updates what the player sees.
+	FAcUiModelTestAccess::SetPreWorldNativeDeletionRequest(*Domain, 1u);
+	Update.Deletion = {1u, EState::Indeterminate, 0, 4u,
+		TEXT("Deletion was not confirmed. Reconnect to check your characters before continuing.")};
+	Update.Revision = 2;
+	FAcUiModelTestAccess::TickPreWorldNative(*Domain, Update);
+	const UTextBlock* Status = Find<UTextBlock>(*Screen, TEXT("PreWorldStatus"));
+	if (!TestNotNull(TEXT("status line exists"), Status))
+	{
+		return false;
+	}
+	TestEqual(TEXT("indeterminate state is presented"), Domain->GetModel()->GetOperationStatus(),
+		EAcPreWorldOperationStatus::Indeterminate);
+	TestTrue(TEXT("indeterminate text shows on screen"),
+		Status->GetText().ToString().Contains(TEXT("Deletion was not confirmed")));
+	TestFalse(TEXT("actions are disabled while indeterminate"), Domain->GetModel()->CanDelete());
+
+	Update.Characters = {{2, TEXT("Al"), 0, false}};
+	Update.Deletion.State = EState::Succeeded;
+	Update.Deletion.Message = TEXT("Character deleted.");
+	Update.Revision = 3;
+	FAcUiModelTestAccess::TickPreWorldNative(*Domain, Update);
+	TestEqual(TEXT("settled state replaces indeterminate"), Domain->GetModel()->GetOperationStatus(),
+		EAcPreWorldOperationStatus::Succeeded);
+	TestEqual(TEXT("screen text updates to success"), Status->GetText().ToString(), FString(TEXT("Character deleted.")));
+	TestEqual(TEXT("deleted character leaves the presented roster"), Domain->GetModel()->GetIdentities().Num(), 1);
+	TestTrue(TEXT("actions re-enable after settlement"),
+		Domain->GetModel()->CanDelete() && Domain->GetModel()->CanCreate());
+
+	// Same-session deletion rejection shows the plain message at once and leaves nothing pending.
+	const FString SameSessionMessage(
+		TEXT("This server can't delete a character you just made. Log in again, then delete it."));
+	Update.Characters = {{2, TEXT("Al"), 0, false}, {5, TEXT("Newbie"), 0, false}};
+	FAcUiModelTestAccess::SetPreWorldNativeDeletionRequest(*Domain, 2u);
+	Update.Deletion = {2u, EState::Rejected, 0, 5u, SameSessionMessage};
+	Update.Revision = 4;
+	FAcUiModelTestAccess::TickPreWorldNative(*Domain, Update);
+	TestEqual(TEXT("same-session rejection sets rejected state"), Domain->GetModel()->GetOperationStatus(),
+		EAcPreWorldOperationStatus::Rejected);
+	TestEqual(TEXT("same-session message shows on screen"), Status->GetText().ToString(), SameSessionMessage);
+	TestEqual(TEXT("same-session character stays on the roster"), Domain->GetModel()->GetIdentities().Num(), 2);
+	TestTrue(TEXT("actions stay enabled after rejection"),
+		Domain->GetModel()->CanDelete() && Domain->GetModel()->CanCreate());
+	return true;
+}
+
 #endif

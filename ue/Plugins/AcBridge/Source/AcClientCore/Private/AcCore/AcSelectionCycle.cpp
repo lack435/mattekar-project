@@ -17,6 +17,7 @@ namespace AcCore
 	static constexpr uint32_t PlayerKillerFlag = 0x20;
 	static constexpr uint32_t HiddenFlag = 0x80;
 	static constexpr uint32_t VendorFlag = 0x200;
+	static constexpr uint32_t DoorFlag = 0x1000;
 	static constexpr uint32_t CorpseFlag = 0x2000;
 	static constexpr uint32_t FreePlayerKillerFlag = 0x200000;
 	static constexpr uint32_t PlayerKillerLiteFlag = 0x2000000;
@@ -505,6 +506,7 @@ namespace AcCore
 		constexpr float FrontReach = 4.0f;
 		constexpr float FrontCosine = 0.5f; // 60 degrees to either side
 		constexpr float TouchReach = 1.5f;
+		constexpr float StoodInReach = 0.5f; // the player's own width
 		constexpr float NearbyReach = 6.0f;
 		constexpr float UnopenedCorpseReach = 8.0f;
 		constexpr float InsteadOfOpenedReach = 15.0f;
@@ -594,8 +596,11 @@ namespace AcCore
 			const float Cosine = Distance > 0.01f ? (X * FacingX + Y * FacingY) / Distance : 1.0f;
 			if (Distance <= TouchReach || (Distance <= FrontReach && Cosine >= FrontCosine))
 			{
-				// What the player faces beats something as close off to the side.
-				Offer(bOpened ? FrontOpened : Front, {Distance + 2.0f * (1.0f - Cosine), Id});
+				// What the player faces beats something as close off to the side. One stood in, as a house's marker, has no
+				// side, but a player in a doorway has the open door behind them.
+				const bool bStoodIn = Distance <= StoodInReach && !(Object.Description.Weenie.DescriptionFlags & DoorFlag);
+				const float Turned = bStoodIn ? 0.0f : 2.0f * (1.0f - Cosine);
+				Offer(bOpened ? FrontOpened : Front, {Distance + Turned, Id});
 			}
 		}
 		// A corpse still to be opened comes before one done with, wherever it lies; a door behind the player does not.

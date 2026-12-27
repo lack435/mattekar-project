@@ -532,15 +532,17 @@ void UMattekarSettingsSubsystem::SetDraftVSync(bool bValue)
 void UMattekarSettingsSubsystem::SetDraftDisplayMode(int32 Value)
 {
 	if (SettingsModel == nullptr || bDisplayConfirmationPending) { return; }
-	SettingsModel->EditDraftEngine().DisplayMode = FMath::Clamp(Value, 0, 2);
+	SettingsModel->EditDraftEngine().SetDisplayMode(Value);
 	SettingsModel->RefreshDirty();
 }
 
 void UMattekarSettingsSubsystem::SetDraftResolution(FIntPoint Value)
 {
-	if (SettingsModel == nullptr || bDisplayConfirmationPending || Value.X < 640 || Value.Y < 480) { return; }
-	SettingsModel->EditDraftEngine().Resolution = Value;
-	SettingsModel->RefreshDirty();
+	if (SettingsModel == nullptr || bDisplayConfirmationPending) { return; }
+	if (SettingsModel->EditDraftEngine().SetResolution(Value))
+	{
+		SettingsModel->RefreshDirty();
+	}
 }
 
 void UMattekarSettingsSubsystem::SetDraftFrameRateLimit(float Value)
@@ -775,10 +777,14 @@ void UMattekarSettingsSubsystem::AdjustDraftChoice(FName SettingId, int32 Delta)
 	}
 	if (SettingId == TEXT("DisplayMode"))
 	{
-		Engine.DisplayMode = FMath::Clamp(Engine.DisplayMode + Delta, 0, 2);
+		Engine.SetDisplayMode(Engine.DisplayMode + Delta);
 	}
 	else if (SettingId == TEXT("Resolution"))
 	{
+		if (Engine.IsBorderless())
+		{
+			return;
+		}
 		if (AvailableResolutions.IsEmpty()) { RefreshAvailableResolutions(); }
 		int32 Index = AvailableResolutions.IndexOfByKey(Engine.Resolution);
 		if (Index == INDEX_NONE)
@@ -792,7 +798,7 @@ void UMattekarSettingsSubsystem::AdjustDraftChoice(FName SettingId, int32 Delta)
 			Index = AvailableResolutions.IndexOfByKey(Engine.Resolution);
 		}
 		Index = FMath::Clamp(Index + Delta, 0, AvailableResolutions.Num() - 1);
-		Engine.Resolution = AvailableResolutions[Index];
+		Engine.SetResolution(AvailableResolutions[Index]);
 	}
 	else if (SettingId == TEXT("OverallQuality"))
 	{

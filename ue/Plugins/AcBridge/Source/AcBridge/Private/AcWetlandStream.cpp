@@ -166,6 +166,19 @@ UAcRegionalSceneryData* FAcWetlandStream::Realize(UAcRegionalScenerySubsystem& O
 	return Region;
 }
 
+FSoftObjectPath FAcWetlandStream::FindGround(uint32 Word, const FSoftObjectPath& Native) const
+{
+	const FPage* Page = Pages.Find(Word);
+	for (int32 Index = WetlandMeshCount; Page && Index + 2 < KitPaths.Num(); Index += 3)
+	{
+		if (KitPaths[Index] == Native)
+		{
+			return KitPaths[Index + 1 + Page->Site];
+		}
+	}
+	return FSoftObjectPath();
+}
+
 bool FAcWetlandStream::IsPending(uint32 Word) const
 {
 	const FPage* Page = Pages.Find(Word);

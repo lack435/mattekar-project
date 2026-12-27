@@ -379,7 +379,7 @@ float UAcMusicDomain::FindNearestWaterMeters(uint32 Landblock, const FVector& Ac
 void UAcMusicDomain::TickDomain(const FAcFrameContextV2& Context, float DeltaSeconds)
 {
 	TickLab(DeltaSeconds);
-	const bool bOriginalView = LegacyView && LegacyView->GetHudPresentationMode() == EAcLegacyViewMode::Original;
+	const bool bOriginalView = LegacyView && LegacyView->IsOriginalViewStanding();
 	if (bOriginalView && Synth && Synth->IsPlaying())
 	{
 		Synth->Stop();

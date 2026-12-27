@@ -525,6 +525,7 @@ void UAcUiWindowManager::MoveToTop(UAcHudPanel& Panel)
 	TArray<UAcHudPanel*> Group;
 	if (FindDockGroup(Panel, Group))
 	{
+		Docks.FindChecked(Group[0]->GetHudPanelId()).bHostInFront = false;
 		// A docked group comes up together (ADR 0046 P3): the host, its other guests in their order,
 		// and a guest that was pressed or activated last. One already on top stays as it is.
 		if (Group[0] != &Panel)
@@ -573,6 +574,17 @@ EAcUiActivateResult UAcUiWindowManager::Activate(FName Id)
 	}
 	MoveToTop(*Panel);
 	return EAcUiActivateResult::Activated;
+}
+
+EAcUiActivateResult UAcUiWindowManager::BringForward(FName Id)
+{
+	const EAcUiActivateResult Result = Activate(Id);
+	if (FAcUiDockRuntime* Dock = Result == EAcUiActivateResult::Activated ? Docks.Find(Id) : nullptr)
+	{
+		// The next pre-tick puts it there (ApplyDockHost).
+		Dock->bHostInFront = Dock->bGrouped;
+	}
+	return Result;
 }
 
 bool UAcUiWindowManager::ShouldRaiseOnPress(int32 StackIndex, int32 StackCount,

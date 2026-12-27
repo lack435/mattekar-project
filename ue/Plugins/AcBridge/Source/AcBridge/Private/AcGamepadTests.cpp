@@ -138,6 +138,20 @@ bool FAcGamepadDefaultsTest::RunTest(const FString&)
 	TestFalse(TEXT("so use has no button"), PadKey(Live, TEXT("gamepad.use")).IsValid());
 	TestTrue(TEXT("and the rest keep theirs"), PadKey(Live, TEXT("camera.recenter")) == EKeys::Gamepad_RightThumbstick);
 
+	// A second button is one more.
+	const auto SetSecond = [&](const FKey& Key)
+	{
+		Player.FindMutable(TEXT("ui.inventory"), EAcInputBindingDevice::Gamepad, EAcInputBindingSlot::Secondary)->Key = Key;
+		Input->ApplyCommittedBindings(Player);
+		Live = Input->GetCommittedBindingsForDiagnostics();
+	};
+	SetSecond(EKeys::Gamepad_RightThumbstick);
+	TestTrue(TEXT("Inventory keeps its first button"), PadKey(Live, TEXT("ui.inventory")) == EKeys::Gamepad_DPad_Right);
+	TestFalse(TEXT("and the second is no longer another's"), PadKey(Live, TEXT("camera.recenter")).IsValid());
+	SetSecond(EKeys::Gamepad_DPad_Right);
+	TestFalse(TEXT("moved to second, it is not there twice"), PadKey(Live, TEXT("ui.inventory")).IsValid());
+	SetSecond(FKey());
+
 	Switch.Set(false);
 	Access::FollowGamepadSwitch(*Input);
 	TestTrue(TEXT("turned off while playing, the player's own set is back"),
@@ -227,7 +241,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcGamepadPlayTest, "Mattekar.Input.Gamepad.Pla
 bool FAcGamepadPlayTest::RunTest(const FString&)
 {
 	using Access = FAcBridgeInputTestAccess;
-	const FScopedGamepadSwitch Switch(true);
+	FScopedGamepadSwitch Switch(true);
 	UAcBridgeInput* Input = NewObject<UAcBridgeInput>(GetTransientPackage());
 	UAcLobbyDomain* Lobby = NewObject<UAcLobbyDomain>();
 	Access::SetNativeLobby(*Input, *Lobby);
@@ -298,6 +312,53 @@ bool FAcGamepadPlayTest::RunTest(const FString&)
 	TestTrue(TEXT("a pad's Inspect opens the target's details"), Inspects(EKeys::Gamepad_FaceButton_Left));
 	TestFalse(TEXT("once"), Input->ConsumeGamepadInspect());
 	TestFalse(TEXT("a key's only asks for them"), Inspects(EKeys::E));
+
+	// X attacks, and D-pad up and down choose the height while it is held.
+	Input->SetCombatMode(EAcInputCombatModes::Melee);
+	const int32 Attack = Access::AddBinding(*Input, TEXT("combat.attack_medium"), EKeys::Gamepad_FaceButton_Left);
+	const FKey Up = EKeys::Gamepad_DPad_Up;
+	const FKey Down = EKeys::Gamepad_DPad_Down;
+	TestFalse(TEXT("with no attack held the D-pad keeps its own actions"), Access::PressForAttackHeight(*Input, Up));
+	Access::Press(*Input, Attack);
+	TestEqual(TEXT("a fight starts at medium"), Access::AttackHeight(*Input), uint32(AC_ATK_HEIGHT_MEDIUM));
+	TestTrue(TEXT("up is the held attack's"), Access::PressForAttackHeight(*Input, Up));
+	TestEqual(TEXT("which goes high"), Access::AttackHeight(*Input), uint32(AC_ATK_HEIGHT_HIGH));
+	TestTrue(TEXT("up again too"), Access::PressForAttackHeight(*Input, Up));
+	TestEqual(TEXT("and high is the end"), Access::AttackHeight(*Input), uint32(AC_ATK_HEIGHT_HIGH));
+	Access::Release(*Input, Attack);
+	TestFalse(TEXT("let go, down is not the attack's"), Access::PressForAttackHeight(*Input, Down));
+	Access::Press(*Input, Attack);
+	TestEqual(TEXT("the next attack is high as well"), Access::AttackHeight(*Input), uint32(AC_ATK_HEIGHT_HIGH));
+	Switch.Set(false);
+	TestFalse(TEXT("with the switch off down is its own"), Access::PressForAttackHeight(*Input, Down));
+	Access::Release(*Input, Attack);
+	Access::Press(*Input, Attack);
+	TestEqual(TEXT("and Attack Medium is medium"), Access::AttackHeight(*Input), uint32(AC_ATK_HEIGHT_MEDIUM));
+	Access::Release(*Input, Attack);
+	Switch.Set(true);
+	Input->SetCombatMode(EAcInputCombatModes::Peace);
+	Input->SetCombatMode(EAcInputCombatModes::Melee);
+	TestEqual(TEXT("a new fight starts at medium again"), Access::AttackHeight(*Input), uint32(AC_ATK_HEIGHT_MEDIUM));
+	Access::Press(*Input, Attack);
+	TestEqual(TEXT("and attacks there"), Access::AttackHeight(*Input), uint32(AC_ATK_HEIGHT_MEDIUM));
+	Access::PressForAttackHeight(*Input, Up);
+	Access::Release(*Input, Attack);
+	Input->SetCombatMode(EAcInputCombatModes::Peace);
+	TestEqual(TEXT("a fight that ended high"), Access::AttackHeight(*Input), uint32(AC_ATK_HEIGHT_HIGH));
+	Input->SetCombatMode(EAcInputCombatModes::Melee);
+	TestEqual(TEXT("is followed by one at medium"), Access::AttackHeight(*Input), uint32(AC_ATK_HEIGHT_MEDIUM));
+	Access::Press(*Input, Attack);
+	Access::PressForAttackHeight(*Input, Up);
+	Access::Release(*Input, Attack);
+	Input->SetCombatMode(EAcInputCombatModes::Peace);
+	Input->SetCombatAttackHeld(AC_ATK_HEIGHT_HIGH, true);
+	Input->SetCombatMode(EAcInputCombatModes::Melee);
+	TestEqual(TEXT("an attack the bar holds keeps its height"), Access::AttackHeight(*Input), uint32(AC_ATK_HEIGHT_HIGH));
+	Input->SetCombatAttackHeld(AC_ATK_HEIGHT_HIGH, false);
+	Access::Press(*Input, Attack);
+	TestEqual(TEXT("and the pad's next is medium"), Access::AttackHeight(*Input), uint32(AC_ATK_HEIGHT_MEDIUM));
+	Access::Release(*Input, Attack);
+	Input->SetCombatMode(EAcInputCombatModes::Peace);
 
 	// Out of the world, as at the character list.
 	Access::ReleasePhysical(*Input);

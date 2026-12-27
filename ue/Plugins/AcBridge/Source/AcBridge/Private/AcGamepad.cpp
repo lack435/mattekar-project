@@ -132,6 +132,13 @@ FKey AcGamepad::PhysicalControl(const FKey& Key)
 		: Key == EKeys::Gamepad_RightTriggerAxis ? EKeys::Gamepad_RightTrigger : WholeStick(Key);
 }
 
+bool AcGamepad::TakesButton(const FAcInputActionDefinition& Definition)
+{
+	static const FName MouseLook(TEXT("camera.look"));
+	static const FName ArrowKeys(TEXT("camera.alternate_mode"));
+	return Definition.ValueType != EAcInputValueType::Axis1D && Definition.Id != MouseLook && Definition.Id != ArrowKeys;
+}
+
 FKey AcGamepad::FindDefaultButton(const FAcInputBindingSet& Bindings, FName ActionId)
 {
 	const FDefaultButton* Button = DefaultButtons().FindByPredicate(
@@ -149,9 +156,14 @@ FKey AcGamepad::FindDefaultButton(const FAcInputBindingSet& Bindings, FName Acti
 	const bool bTaken = Bindings.Entries.ContainsByPredicate([ActionId, Button, &SharesDefault](const FAcInputBindingEntry& Entry)
 	{
 		const FAcInputActionDefinition* Definition = AcInputActionCatalog::Find(Entry.ActionId);
-		return Entry.Device == EAcInputBindingDevice::Gamepad && Entry.Chord.IsValid() && (Entry.ActionId == ActionId ||
-			(PhysicalControl(Entry.Chord.Key) == Button->Key && !(Definition && Definition->bSharesButton) &&
-				!SharesDefault(Entry.ActionId)));
+		if (Entry.Device != EAcInputBindingDevice::Gamepad || !Entry.Chord.IsValid())
+		{
+			return false;
+		}
+		const bool bOnButton = PhysicalControl(Entry.Chord.Key) == Button->Key;
+		// A second button is one more: only a first one replaces the default.
+		return Entry.ActionId == ActionId ? bOnButton || Entry.Slot == EAcInputBindingSlot::Primary
+			: bOnButton && !(Definition && Definition->bSharesButton) && !SharesDefault(Entry.ActionId);
 	});
 	return bTaken ? FKey() : Button->Key;
 }

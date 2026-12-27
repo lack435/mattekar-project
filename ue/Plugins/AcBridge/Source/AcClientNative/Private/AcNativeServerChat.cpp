@@ -68,7 +68,10 @@ void FAcNativeSessionWorker::HandleGameplayText(const uint8* Data, size_t Size)
 	{
 		return;
 	}
-	PublishServerChatLocked({MoveTemp(Text)}, Data, Size, FPlatformTime::Seconds());
+	const double Now = FPlatformTime::Seconds();
+	// Decided as the line arrives, kept out of chat once the Decal plugins have seen it.
+	Text.bPluginQuestList = FAcNativeQuestListFilter::IsReply(Text) && QuestList.TakesReply(Now);
+	PublishServerChatLocked({MoveTemp(Text)}, Data, Size, Now);
 }
 
 // Retail's TextboxString handler (re/wire/communication-events.md, "Player killer deaths"): a server tags its
@@ -154,8 +157,13 @@ static bool FindServerChatLine(const FAcNativeUiEvent& UiEvent, FString& OutLine
 	return !OutLine.IsEmpty();
 }
 
-void FAcNativeSessionWorker::PublishResolvedServerChatLocked(FAcNativeUiEvent Event)
+void FAcNativeSessionWorker::PublishResolvedServerChatLocked(FAcNativeUiEvent Event, double Now)
 {
+	if (const FAcNativeGameplayText* Text = std::get_if<FAcNativeGameplayText>(&Event.Payload);
+		Text && Text->bPluginQuestList && QuestList.Hold(*Text, Now))
+	{
+		return;
+	}
 	if (Phase == EAcNativeSessionPhase::Entering)
 	{
 		if (FAcNativeGameplayText* Text = std::get_if<FAcNativeGameplayText>(&Event.Payload);
@@ -170,7 +178,16 @@ void FAcNativeSessionWorker::PublishResolvedServerChatLocked(FAcNativeUiEvent Ev
 	}
 }
 
-void FAcNativeSessionWorker::PublishServerChatOfferLocked(FServerChatOffer& Offer)
+void FAcNativeSessionWorker::NotePlayerQuestRequestLocked(double Now)
+{
+	for (FAcNativeGameplayText& Line : QuestList.NotePlayerRequest(Now))
+	{
+		Line.bPluginQuestList = false;
+		PublishResolvedServerChatLocked({MoveTemp(Line)}, Now);
+	}
+}
+
+void FAcNativeSessionWorker::PublishServerChatOfferLocked(FServerChatOffer& Offer, double Now)
 {
 	if (Offer.State == EChatOfferState::Eaten)
 	{
@@ -185,7 +202,7 @@ void FAcNativeSessionWorker::PublishServerChatOfferLocked(FServerChatOffer& Offe
 		// System eat every line they re-route.
 		Feedback->bChatHidden = true;
 	}
-	PublishResolvedServerChatLocked(MoveTemp(Offer.Event));
+	PublishResolvedServerChatLocked(MoveTemp(Offer.Event), Now);
 }
 
 void FAcNativeSessionWorker::PublishServerChatLocked(FAcNativeUiEvent Event, const uint8* Data, size_t Size, double Now)
@@ -194,7 +211,7 @@ void FAcNativeSessionWorker::PublishServerChatLocked(FAcNativeUiEvent Event, con
 		Feedback && Feedback->bChatHidden)
 	{
 		// The player's own filter hides the line, so retail never printed it for a plugin to see.
-		PublishResolvedServerChatLocked(MoveTemp(Event));
+		PublishResolvedServerChatLocked(MoveTemp(Event), Now);
 		return;
 	}
 	const bool bServerMessage = Data && HasServerChatCallback(Event, Data, Size);
@@ -202,13 +219,13 @@ void FAcNativeSessionWorker::PublishServerChatLocked(FAcNativeUiEvent Event, con
 	uint32 ChatType = 0;
 	if (!Decal || !bDecalHostActive.load() || (!bServerMessage && !FindServerChatLine(Event, Line, ChatType)))
 	{
-		PublishResolvedServerChatLocked(MoveTemp(Event));
+		PublishResolvedServerChatLocked(MoveTemp(Event), Now);
 		return;
 	}
 	if (PendingServerChatOffers.Num() >= MaxServerChatOffers)
 	{
 		// Queue pressure falls back to normal display, never to silently losing a server line.
-		PublishServerChatOfferLocked(PendingServerChatOffers[0]);
+		PublishServerChatOfferLocked(PendingServerChatOffers[0], Now);
 		PendingServerChatOffers.RemoveAt(0);
 	}
 	NextServerChatOfferSequence = NextServerChatOfferSequence + 1 ? NextServerChatOfferSequence + 1 : 1;
@@ -269,11 +286,28 @@ AcDecal::EResult FAcNativeSessionWorker::AnswerServerChatOffer(const AcDecal::FR
 	return AcDecal::EResult::Succeeded;
 }
 
+// What an expired line was, for the log: never its text or its speaker.
+static FString DescribeServerChat(const FAcNativeUiEvent& Event)
+{
+	if (std::holds_alternative<FAcNativeCombatFeedback>(Event.Payload))
+	{
+		return TEXT("combat");
+	}
+	const FAcNativeGameplayText* Text = std::get_if<FAcNativeGameplayText>(&Event.Payload);
+	if (!Text)
+	{
+		return TEXT("other");
+	}
+	return FString::Printf(TEXT("%s type 0x%02X"), Text->bSpeech ? TEXT("speech") : Text->bServerText ? TEXT("server text")
+		: TEXT("text"), Text->ChatType);
+}
+
 void FAcNativeSessionWorker::ReleaseServerChatOffers(double Now)
 {
 	FScopeLock Lock(&UpdateMutex);
 	bool bEarlierHeld = false;
 	int32 Expired = 0;
+	TMap<FString, int32> ExpiredKinds;
 	const double Window = GetChatPickupSeconds();
 	for (FServerChatOffer& Offer : PendingServerChatOffers)
 	{
@@ -296,20 +330,26 @@ void FAcNativeSessionWorker::ReleaseServerChatOffers(double Now)
 			Offer.State = EChatOfferState::Release;
 			ChatHostAnsweringGeneration = 0;
 			++Expired;
+			++ExpiredKinds.FindOrAdd(DescribeServerChat(Offer.Event));
 			continue;
 		}
 		bEarlierHeld |= Offer.bAcknowledged;
 	}
 	if (Expired)
 	{
-		// A line a plugin would have eaten shows (#8419). The count only: the log never carries chat text.
+		// A line a plugin would have eaten shows (#8419). The count and kinds only: the log never carries chat text.
+		TArray<FString> Kinds;
+		for (const TPair<FString, int32>& Kind : ExpiredKinds)
+		{
+			Kinds.Add(FString::Printf(TEXT("%d %s"), Kind.Value, *Kind.Key));
+		}
 		UE_LOG(LogAcNativeServerChat, Log, TEXT("%d server chat line(s) were not picked up by the Decal plugin host "
-			"within %.1f s and show unfiltered"), Expired, Window);
+			"within %.1f s and show unfiltered: %s"), Expired, Window, *FString::Join(Kinds, TEXT(", ")));
 	}
 	int32 Resolved = 0;
 	while (Resolved < PendingServerChatOffers.Num() && PendingServerChatOffers[Resolved].State != EChatOfferState::Open)
 	{
-		PublishServerChatOfferLocked(PendingServerChatOffers[Resolved++]);
+		PublishServerChatOfferLocked(PendingServerChatOffers[Resolved++], Now);
 	}
 	PendingServerChatOffers.RemoveAt(0, Resolved);
 }

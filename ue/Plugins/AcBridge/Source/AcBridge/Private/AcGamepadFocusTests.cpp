@@ -12,8 +12,10 @@
 #include "Kit/AcUiDropdown.h"
 #include "Kit/AcUiItemSlot.h"
 #include "Kit/AcUiListRow.h"
+#include "Kit/AcUiStepper.h"
 #include "Kit/SAcUiPlateButton.h"
 
+#include "Algo/AnyOf.h"
 #include "Blueprint/WidgetTree.h"
 #include "Engine/Texture2D.h"
 #include "Framework/Application/SlateApplication.h"
@@ -26,6 +28,7 @@
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SCanvas.h"
+#include "Widgets/Text/STextBlock.h"
 
 // #9506: a gamepad's mark in the windows, stepped over a window of kit slots painted in a virtual window. What a press
 // sends is noted and goes no further; picking an item up is Slate's own drag, seen only in a real game window.
@@ -138,6 +141,7 @@ namespace AcGamepadFocusTests
 		FAcUiSlateTestHost PlateHost{Plate, View};
 		TOptional<int32> Asked;
 		int32 Declined = 0;
+		int32 Raises = 0;
 		int64 ItemsKey = 1;
 		bool bMainHeld = false;
 		bool bActs = false;
@@ -215,6 +219,7 @@ namespace AcGamepadFocusTests
 				Each.Name = TEXT("Test");
 				Each.Root = Window.Root;
 				Each.Place = Place;
+				Each.Raise = [this]() { ++Raises; };
 				Each.Offer.Panes = {{Window.Grid, ItemsKey}, {Window.Column}};
 				Each.Offer.OpensOn = OpensOn;
 				Each.Offer.MainLabel = FText::FromString(TEXT("All"));
@@ -857,9 +862,15 @@ bool FAcGamepadFocusQuestionTest::RunTest(const FString&)
 	Test.Asked = 2;
 	Wait(0.016f);
 	TestTrue(TEXT("the next one starts over"), Test.IsOn(Test.No) && Focus.IsQuestionFresh());
+	// The window's companion, as the Inventory with a vendor.
+	Test.bBag = true;
+	Test.Follow();
 	Test.Asked.Reset();
 	Wait(0.016f);
+	Test.Frame(1.0f);
+	Test.Frame();
 	TestTrue(TEXT("with none left the mark is where it was"), Test.At() > Before && !Focus.DeclineQuestion());
+	TestEqual(TEXT("in a window that comes back over the one that asked"), Test.Raises, 1);
 
 	Focus.ToggleCursor();
 	Test.Follow();
@@ -952,6 +963,29 @@ bool FAcGamepadVendorTest::RunTest(const FString&)
 		const FAcUiVendorStageEntry* Entry = Stage.FindByPredicate([Iid](const FAcUiVendorStageEntry& Each) { return Each.Iid == Iid; });
 		return Entry ? Entry->Quantity : 0;
 	};
+	constexpr int64 StoneIid = 0x80000501;
+	constexpr int64 NoteIid = 0x80000502;
+	Publish(Shop.Model(), {MakePack(PackIid, TEXT("Pack"), 0), MakeItem(SwordIid, TEXT("Sword"), PackIid, 0),
+		MakeItem(StoneIid, TEXT("Mana Stone"), PackIid, 1), MakeItem(NoteIid, TEXT("Note"), PackIid, 2)});
+	FAcUiVendorItem Stone = MakeSellCandidate(StoneIid, 2436, TEXT("Mana Stone"), 30, 1, 30);
+	Stone.Flags = AC_VENDOR_ITEM_PLAYER_SELL_CANDIDATE | AC_VENDOR_ITEM_REJECTED_MAGIC;
+	PublishVendorSelling(*Shop.Domain, 3, {MakeSellCandidate(SwordIid, 350, TEXT("Sword"), 40, 1, 40), Stone}, 100000);
+	const auto PressOf = [&Shop](int64 Iid)
+	{
+		FAcGamepadWindow Packs;
+		Shop.Inventory->DescribeForGamepad(Packs);
+		UAcUiItemSlot* const Place = NewObject<UAcUiItemSlot>(Shop.Inventory);
+		FAcUiPayload Payload;
+		Payload.Id = Iid;
+		Place->SetPayload(Payload);
+		return Packs.ItemPress(*Place);
+	};
+	TestEqual(TEXT("A sells the player's sword"), PressOf(SwordIid).Label.ToString(), TEXT("Sell"));
+	TestEqual(TEXT("and what the vendor has said nothing of"), PressOf(NoteIid).Label.ToString(), TEXT("Sell"));
+	const FAcGamepadWindow::FItemPress Refused = PressOf(StoneIid);
+	TestTrue(TEXT("no Sell for what it won't buy"), Refused.Label.IsEmpty() && Refused.Act);
+	Refused.Act();
+	TestEqual(TEXT("whose press says why"), Shop.Footer(), FString(TEXT("This vendor doesn't buy magical items.")));
 	const UAcUiListRow* Potions = Shop.Find<UAcUiListRow>(TEXT("VendorStockRow0"));
 	FAcGamepadWindow Offer = Describe();
 	if (!TestTrue(TEXT("a goods row adds"), Potions && Offer.RowPress && Offer.RowPress(*Potions).Add))
@@ -984,6 +1018,78 @@ bool FAcGamepadVendorTest::RunTest(const FString&)
 	Offer = Describe();
 	Offer.Main();
 	TestTrue(TEXT("and Y sends the sale"), Shop.Sent.Num() == 1 && Shop.Sent[0].Action == AC_INVENTORY_ACTION_VENDOR_COMMIT);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcGamepadVendorLinesTest, "Mattekar.UI.Vendor.GamepadLinesKeepUp",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcGamepadVendorLinesTest::RunTest(const FString&)
+{
+	using namespace AcVendorWidgetTests;
+	FVendorWindow Shop;
+	if (!Shop.Open(*this))
+	{
+		return false;
+	}
+	PublishVendorSelling(*Shop.Domain, 3, {}, 100000);
+	const auto Add = [&Shop](const TCHAR* Row)
+	{
+		// What the mark holds for the length of a press.
+		FAcGamepadWindow Offer;
+		Shop.Vendor->DescribeForGamepad(Offer);
+		Offer.RowPress(*Shop.Find<UAcUiListRow>(Row)).Add(1);
+		return Offer;
+	};
+	const auto Shows = [](const FAcGamepadWindow::FLine& Line, const TCHAR* Text)
+	{
+		TArray<TSharedRef<SWidget>> Rest = {Line.Root.ToSharedRef()};
+		while (!Rest.IsEmpty())
+		{
+			const TSharedRef<SWidget> Widget = Rest.Pop();
+			if (Widget->GetType() == TEXT("STextBlock") && StaticCastSharedRef<STextBlock>(Widget)->GetText().ToString() == Text)
+			{
+				return true;
+			}
+			FChildren* const Children = Widget->GetChildren();
+			for (int32 Index = 0; Index < Children->Num(); ++Index)
+			{
+				Rest.Add(Children->GetChildAt(Index));
+			}
+		}
+		return false;
+	};
+	Add(TEXT("VendorStockRow0"));
+	const FAcGamepadWindow One = Add(TEXT("VendorStockRow1"));
+	if (!TestTrue(TEXT("a line, with its price"), One.Lines.Num() == 1 && One.Lines[0].Root && Shows(One.Lines[0], TEXT("150"))))
+	{
+		return false;
+	}
+	One.Lines[0].Step(1);
+	TestTrue(TEXT("its price follows its amount after another line came"), Shows(One.Lines[0], TEXT("300")));
+
+	FAcGamepadWindow Two;
+	Shop.Vendor->DescribeForGamepad(Two);
+	if (!TestEqual(TEXT("two lines"), Two.Lines.Num(), 2))
+	{
+		return false;
+	}
+	Two.Lines[0].Press();
+	TestTrue(TEXT("the line that moved up shows its own price"), Shows(Two.Lines[0], TEXT("400")));
+	Two.Lines[0].Step(1);
+	TestTrue(TEXT("and keeps up"), Shows(Two.Lines[0], TEXT("800")));
+
+	const UAcUiStepper* Amount = Shop.Find<UAcUiStepper>(TEXT("VendorStagedQty0"));
+	const UWidget* Buttons[] = {Amount->GetDecreaseButton(), Amount->GetIncreaseButton(), Shop.Find<UAcUiButton>(TEXT("VendorStagedRemove0"))};
+	const auto AreAll = [&Buttons](ESlateVisibility Wanted)
+	{
+		return !Algo::AnyOf(Buttons, [Wanted](const UWidget* Each) { return !Each || Each->GetVisibility() != Wanted; });
+	};
+	TestTrue(TEXT("the mouse has the line's buttons"), AreAll(ESlateVisibility::Visible));
+	FAcVendorWidgetTestAccess::ShowLineButtons(*Shop.Vendor, false);
+	TestTrue(TEXT("stepped to as one, their room stays"), AreAll(ESlateVisibility::Hidden));
+	Shop.Tick();
+	TestTrue(TEXT("and they are back with no pad stepping"), AreAll(ESlateVisibility::Visible));
 	return true;
 }
 

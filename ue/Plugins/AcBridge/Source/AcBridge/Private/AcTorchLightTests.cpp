@@ -193,6 +193,14 @@ bool FAcTorchLightLifecycleTest::RunTest(const FString&)
 		Service->UpdateSpawnedLights();
 		TestEqual(TEXT("an owner that crosses a doorway has its light's shadow scale on the next update"),
 			Light->ShadowResolutionScale, bOutdoor ? 1.0f : 8.0f);
+		TestEqual(TEXT("and trees sway in its shadows only outdoors"), Light->bForceCachedShadowsForMovablePrimitives, !bOutdoor);
+	}
+	UAcSetupLightService::SetOutdoorPlacement(*Actor, false);
+	for (const bool bVirtual : {true, false})
+	{
+		VirtualShadows.Apply(TEXT("r.Shadow.Virtual.Enable"), bVirtual ? TEXT("1") : TEXT("0"));
+		Service->UpdateSpawnedLights();
+		TestEqual(TEXT("classic shadow maps never get the flag"), Light->bForceCachedShadowsForMovablePrimitives, bVirtual);
 	}
 	return true;
 }

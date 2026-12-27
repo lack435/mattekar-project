@@ -127,10 +127,10 @@
     {
       "file": "scuff_09.wav",
       "source": "Leaves-503262.mp3",
-      "start": 19.726,
+      "start": 19.801,
       "duration": 0.252,
-      "gain_db": 9.666,
-      "sha256": "f59e4aa663532ea7d7fa6a1f226cc87e62b3e77029f3baafb1547f6682ce20aa",
+      "gain_db": 14.421,
+      "sha256": "03f51fb616fd4d50f91b9035f9f3513acf73497bd4f4670a3f33726c861c20c5",
       "fade_in_s": 0.033,
       "fade_out_s": 0.122
     },

@@ -159,6 +159,7 @@ bool UAcWinterRoofSnow::MakeRoom(const FPlacement& Placement, int32 Triangles, i
 			// It leaves the budget now and the roof once it has faded, so for that time both are drawn.
 			ReleaseBudget(Last->Key, Farthest);
 			Farthest.State = EState::Leaving;
+			bHoldsSlabs = true;
 		}
 		Use.Triangles -= Farthest.Triangles;
 		--Use.Slabs;

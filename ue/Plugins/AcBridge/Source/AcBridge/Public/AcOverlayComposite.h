@@ -74,6 +74,9 @@ public:
 	/** PostMessage a mouse window message to the hidden client at client coords (cross-arch x64->x86).
 	 *  Msg is a WM_* mouse message; MkButtons is the MK_* wParam word; Wheel is the WM_MOUSEWHEEL delta. */
 	void ForwardMouseToClient(uint32 Msg, uint32 MkButtons, int32 ClientX, int32 ClientY, int16 Wheel = 0);
+	/** Tells the native session the player clicked or typed in a Decal plugin's window, or pressed a key its hotkeys see:
+	 *  a command the plugin sends next may be theirs. */
+	void NotePluginWindowInput();
 	/** Forward one physical key transition to Decal's subclassed client window. VirtualKey is the
 	 *  native Windows key code carried by Slate's FKeyEvent; bExtendedTwin marks Num Enter (#3728).
 	 *  A nonzero VerdictSequence asks the native sidecar to return the key if no Decal sink eats it (#6686). */

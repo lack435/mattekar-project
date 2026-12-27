@@ -157,6 +157,12 @@ struct FAcBridgeInputTestAccess
 	{
 		Input.PlacedForTest = [Placed = MoveTemp(Placed)](uint32 Id) { return Placed.Contains(Id); };
 	}
+	/** The same for the height of a held attack, and that height. */
+	static bool PressForAttackHeight(UAcBridgeInput& Input, const FKey& Key, bool bRepeat = false)
+	{
+		return Input.HandleGamepadAttackHeightPress(Key, bRepeat);
+	}
+	static uint32 AttackHeight(const UAcBridgeInput& Input) { return Input.CombatAttackHeight; }
 	static void EndSecondPress(UAcBridgeInput& Input) { Input.GamepadAimedUntil = 0.0; }
 	/** The same for the wheel of windows. */
 	static bool PressForWheel(UAcBridgeInput& Input, const FKey& Key, bool bRepeat = false)

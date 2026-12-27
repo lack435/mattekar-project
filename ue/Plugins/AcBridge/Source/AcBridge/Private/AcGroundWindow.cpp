@@ -168,10 +168,11 @@ bool AcGroundWindow::WantsRoom(uint32 Landblock, const FVector2D& Local)
 
 int32 AcGroundWindow::GetRadius()
 {
-	if (SceneRadius.IsSet())
-	{
-		return *SceneRadius;
-	}
+	return SceneRadius.IsSet() ? *SceneRadius : GetPlayerRadius();
+}
+
+int32 AcGroundWindow::GetPlayerRadius()
+{
 	return FMath::Clamp(CVarTerrainRadius.GetValueOnGameThread(), MinRadius, MaxRadius);
 }
 

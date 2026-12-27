@@ -10,7 +10,6 @@
 #include "AcUiTheme.h"
 #include "Kit/AcUiButton.h"
 #include "Kit/AcUiKitStyle.h"
-#include "Kit/AcUiSkinPanel.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
@@ -49,8 +48,7 @@ TSharedRef<SWidget> UAcServerDialogWidget::RebuildWidget()
 		Canvas->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 		WidgetTree->RootWidget = Canvas;
 
-		Plate = AcTextStyle::MakePanel(WidgetTree, TEXT("ServerDialogPlate"), AcTextStyle::Panel(), FMargin(16.0f, 12.0f),
-			UAcUiSkinPanel::StaticClass());
+		Plate = AcTextStyle::MakeFloatingPanel(WidgetTree, TEXT("ServerDialogPlate"), FMargin(16.0f, 12.0f));
 		Plate->SetVisibility(ESlateVisibility::Visible);
 		if (UCanvasPanelSlot* PlateSlot = Canvas->AddChildToCanvas(Plate))
 		{

@@ -63,6 +63,7 @@ struct AcInventorySnapshot;
 struct AcExternalContainerSnapshot;
 namespace AcCore { struct FInventoryIntent; struct FCharacterCreation; struct FObjectPosition; struct FTransitionPosition; }
 enum class EAcNativeGameplayResult : uint8;
+enum class EAcNativeAppraisalDispatch : uint8;
 
 /** Where the lobby's login stands (ADR 0054). */
 enum class EAcLobbyPhase : uint8
@@ -194,7 +195,11 @@ public:
 	EAcNativeGameplayResult RequestNativeTrade(const FAcNativeTradeCommand& Command, uint32 Epoch);
 	EAcNativeGameplayResult RequestNativeInventory(const AcCore::FInventoryIntent& Intent, uint64 RequestId);
 	bool TakeNativeInventoryResult(FAcNativeInventoryResult& Out);
-	EAcNativeGameplayResult RequestNativeAppraise(uint32 ObjectId, bool bBackground = false, bool bHoldAdminTarget = false);
+	EAcNativeGameplayResult RequestNativeAppraise(uint32 ObjectId, bool bBackground = false,
+		bool bHoldAdminTarget = false, bool bHover = false);
+	bool HasNativeAppraisalSpacing() const;
+	EAcNativeAppraisalDispatch GetNativeAppraisalDispatch(uint32 ObjectId, double AfterSeconds,
+		double& OutSentAtSeconds) const;
 	void SetNativeSelection(uint32 ObjectId);
 	void ObserveNativeSelectionView(uint32 Epoch, EAcNativeSelectionViewEvent Event,
 		TFunctionRef<bool(uint32)> WasDrawn) const;
@@ -464,6 +469,8 @@ private:
 	TSharedPtr<FAcLobbyServerStatus> ServerStatus;
 	/** "host:port" of each server a login of this run found to be a classic GDL one. */
 	TSet<FString> ClassicGdlServers;
+	/** The ones whose login this run stopped over a later version's data files: the player's next Play goes on. */
+	TSet<FString> ToldClassicDatServers;
 	FString PipeName;
 	FString StoreDirectory;
 	FAcLobbyState State;

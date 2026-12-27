@@ -252,6 +252,11 @@ uint32 FAcNativeSessionWorker::Run()
 		if (Phase == EAcNativeSessionPhase::InWorld)
 		{
 			Wake = FMath::Min(Wake, SmartBoxFrames.GetDeadline());
+			if (const double AppraisalInterval = GetClientRules().AppraisalInterval; AppraisalInterval > 0.0)
+			{
+				FScopeLock Lock(&UpdateMutex);
+				Wake = FMath::Min(Wake, AppraisalPacer.GetNextWakeSeconds(AppraisalInterval));
+			}
 		}
 		const double WaitSeconds = FMath::Clamp(Wake - FPlatformTime::Seconds(), 0.0, GetSocketPollSeconds(PumpTime));
 		int32 Size = 0;
@@ -301,6 +306,7 @@ void FAcNativeSessionWorker::Stop()
 	bCloseRequested.store(true);
 	FScopeLock Lock(&UpdateMutex);
 	GameplayCommands.Close();
+	AppraisalPacer.Reset();
 	MovementInputs.Reset();
 	UiEvents.Reset();
 	UiEventSequence = 0;

@@ -111,6 +111,7 @@ void UAcWaterOwnershipService::RemoveResources(uint32 BoundLandblock)
 				if (State->bDedicated)
 				{
 					Material->SetScalarParameterValue(TEXT("WaterDedicatedOwner"), 0.0f);
+					State->TerrainSurface->MarkRenderStateDirty(); // its cutout closes: see WriteMaterialState
 				}
 			}
 		}
@@ -221,6 +222,12 @@ bool UAcWaterOwnershipService::WriteMaterialState(
 	Mid->SetScalarParameterValue(TEXT("WaterWakeOwner"), static_cast<float>(Binding.WakeOwner));
 	Mid->SetScalarParameterValue(TEXT("WaterFlowMapValid"), 1.0f);
 	State.bDedicated = bDedicated;
+	if ((ExistingOwner > 0.5f) != bDedicated && State.TerrainSurface.IsValid())
+	{
+		// The owner opens or closes the ground's cutout under the water. A material parameter alone leaves
+		// the shadow pages the ground already drew in place, so have it drawn into them again.
+		State.TerrainSurface->MarkRenderStateDirty();
+	}
 	// Ownership-cut diagnostic (the #1009 invisible-water regression was silent end to end):
 	// which terrain MID received the owner write and the mapping constants the splat shader uses.
 	UE_LOG(LogAcWorldStream, Verbose,

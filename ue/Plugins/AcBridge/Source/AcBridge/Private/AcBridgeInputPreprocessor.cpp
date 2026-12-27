@@ -342,6 +342,10 @@ bool FAcGameInputPreprocessor::HandleKeyDownEvent(FSlateApplication& SlateApp, c
 	{
 		return true;
 	}
+	if (In->HandleGamepadAttackHeightPress(Event.GetKey(), Event.IsRepeat()))
+	{
+		return true;
+	}
 	if (AcGamepad::IsEnabled() && In->HandleGamepadCursorPress(Event.GetKey(), Event.IsRepeat()))
 	{
 		return true;

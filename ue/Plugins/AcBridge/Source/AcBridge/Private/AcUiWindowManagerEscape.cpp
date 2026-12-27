@@ -153,7 +153,22 @@ FString AcUiEscape::DescribeStep(const FAcUiEscapeStep& Step)
 void UAcUiWindowManager::DescribeEscapeWindows(TArray<FAcUiEscapeWindow>& OutWindowsBottomFirst) const
 {
 	OutWindowsBottomFirst.Reset();
-	for (UAcHudPanel* Panel : GetStack())
+	TArray<UAcHudPanel*> BottomFirst = GetStack();
+	for (const TPair<FName, FAcUiDockRuntime>& Dock : Docks)
+	{
+		// A host brought over its guests only to be seen: they still close first.
+		UAcHudPanel* const Host = IsHostInFront(Dock.Value) ? FindStackedWindow(Dock.Key) : nullptr;
+		const int32 Guest = Host ? BottomFirst.IndexOfByPredicate([&Dock](const UAcHudPanel* Each)
+		{
+			return Dock.Value.Members.Contains(Each->GetHudPanelId());
+		}) : INDEX_NONE;
+		if (Guest != INDEX_NONE)
+		{
+			BottomFirst.RemoveSingle(Host);
+			BottomFirst.Insert(Host, Guest);
+		}
+	}
+	for (UAcHudPanel* Panel : BottomFirst)
 	{
 		FAcUiEscapeWindow Window;
 		Window.Id = Panel->GetHudPanelId();

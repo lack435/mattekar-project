@@ -67,6 +67,9 @@ bool FAcNativeClientRuleProfileTest::RunTest(const FString&)
 	const AcCore::FClientRuleProfile Combined = AcCore::MakeClassicGdlRules(Rules);
 	TestTrue(TEXT("Classic GDL keeps what the DATs set"), Combined.bOriginalHeritagesOnly &&
 		Combined.CombatBand.SkillId == Rules.CombatBand.SkillId);
+	TestEqual(TEXT("Retail has no appraisal spacing"), Stock.AppraisalInterval, 0.0);
+	TestTrue(TEXT("Classic GDL spaces appraisals past 0.5 s"),
+		AcCore::ClassicGdlClientRules.AppraisalInterval > 0.5 && Combined.AppraisalInterval > 0.5);
 	TestTrue(TEXT("The starting town gets its display label"), Rules.GetStartingAreaLabel("Sanamar") == "Random");
 	TestTrue(TEXT("Retail keeps the DAT label"), Stock.GetStartingAreaLabel("Sanamar") == "Sanamar");
 	return true;

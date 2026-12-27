@@ -205,6 +205,9 @@ public:
 	uint64 GetWaterOwnershipRevision() const;
 	AActor* GetTerrainActorForBiome(uint32 LandblockWord) const;
 	const FAcVolcanicGroundEnvelope* FindVolcanicGroundEnvelope(uint32 LandblockWord) const;
+	/** The material the landblock's own ground will stand with, before it is built. Null for a block of a world
+	 *  with its own game files: it wears the runtime material everything of that world does. */
+	UMaterialInterface* FindNativeGround(uint32 LandblockWord) const;
 	/** Whether every static object of the landblock has spawned (an outdoor fire's kit would have). */
 	bool IsLandblockSceneBuilt(uint32 LandblockWord) const;
 	/** Realized standalone placements of one source model in this block. Excludes instanced scenery. */
@@ -607,6 +610,7 @@ private:
 	friend class FAcActorSnowShelterTest;
 	friend class FAcTranslucentActorWeatherTest;
 	friend class FAcTerrainTierRefreshTest;
+	friend class FAcGroundShadowWaterCutTest;
 	friend class FAcSceneryAmbientReceiverTest;
 	bool PublishWaterLifecycle(EAcWaterLandblockLifecycleV1 Kind, uint32 Landblock, uint64 StreamGeneration);
 	static bool BuildWaterOwnershipBinding(const FAcWaterArtifactGroup& Artifacts, uint32 BoundLandblock,

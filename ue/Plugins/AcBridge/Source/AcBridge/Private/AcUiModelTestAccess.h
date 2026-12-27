@@ -17,6 +17,7 @@
 #include "AcHousingDomain.h"
 #include "AcHousingModel.h"
 #include "AcInventoryDomain.h"
+#include "AcLobbyDomain.h"
 #include "AcJournalDomain.h"
 #include "AcJournalModel.h"
 #include "AcMagicDomain.h"
@@ -919,6 +920,22 @@ struct FAcUiModelTestAccess
 	static void SetPreWorldOperation(UAcPreWorldModel& Model, EAcPreWorldOperationStatus Status, const FString& Message)
 	{
 		Model.SetOperationState(Status, Message);
+	}
+
+	/** Drive UAcPreWorldDomain::TickNative with an in-flight deletion request id for native presentation tests. */
+	static void AttachPreWorldNativeLobby(UAcPreWorldDomain& Domain, UAcLobbyDomain& Lobby)
+	{
+		Domain.Lobby = &Lobby;
+	}
+	static void SetPreWorldNativeDeletionRequest(UAcPreWorldDomain& Domain, uint32 RequestId)
+	{
+		Domain.NativeDeletionRequestId = RequestId;
+		Domain.PendingOperation.bActive = RequestId != 0;
+		Domain.PendingOperation.Operation = RequestId != 0 ? AC_PREWORLD_OPERATION_DELETE : AC_PREWORLD_OPERATION_NONE;
+	}
+	static void TickPreWorldNative(UAcPreWorldDomain& Domain, const FAcNativeSessionUpdate& Update)
+	{
+		Domain.TickNative(&Update, 0.0f);
 	}
 
 	/** Replace the creation catalog and the draft it echoes, as the bridge publishes them. */

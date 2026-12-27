@@ -306,6 +306,16 @@ written.
     when one is added, moved or removed. Told to every light, a town that appears at once cost one 40 to 50 ms
     frame 100 frames later (#9557). What is drawn is unchanged. One source file,
     `VirtualShadowMapCacheManager.cpp`: rebuild Renderer.
+  - `perf/vsm-local-light-still-wpo` (optional) -- a local light with `bForceCachedShadowsForMovablePrimitives`
+    does not animate the wind (WPO) in its virtual shadow map. Without the patch every such light that reaches
+    a tree redraws it each frame. We set the flag on lamps indoors and world portals
+    (`ac.LightStillTreeShadows`, #9811); an older engine ignores it. Two files, `ShadowSceneRenderer.cpp` and
+    `VirtualShadowMapCacheManager.h`: rebuild Renderer.
+  - `perf/streamer-view-reuse` (optional) -- the texture streamer's copy of its instance list reuses the
+    memory of the copy before it, and its task is queued at high priority. While a town loads, the workers
+    were all busy, so the game thread ran the copy itself and waited on the allocator they share: single
+    frames spent 2 to 36 ms there (#9734). Which mips are wanted, and when, is unchanged. Files in
+    `Engine/Private/Streaming`: rebuild Engine.
   - `fix/editor-layout-per-project` -- a project whose `EditorPerProjectUserSettings` sets
     `[Slate] bEditorLayoutPerProject` (ours does) keeps the editor's current panel layout in
     `<project>/Saved/Config/EditorLayout.json`, first copied from the

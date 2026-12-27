@@ -347,6 +347,27 @@ UAcRegionalSceneryData* FAcBarrenMountainStream::Realize(UAcRegionalScenerySubsy
 	return Region;
 }
 
+FSoftObjectPath FAcBarrenMountainStream::FindGround(uint32 Word, const FSoftObjectPath& Native, bool bUnderTundra) const
+{
+	// Six for each quality: the native ground and the mountain's for Common, NoVolcanic and Volcanic, as Realize pairs them.
+	for (int32 Index = MeshCount + 4; Covers(Word) && Index + 5 < Assets.Num(); Index += 6)
+	{
+		if (Assets[Index] == Native)
+		{
+			return Assets[Index + (bUnderTundra ? 3 : 1)];
+		}
+		if (Assets[Index + 2] == Native)
+		{
+			return Assets[Index + 3];
+		}
+		if (Assets[Index + 4] == Native)
+		{
+			return bUnderTundra ? FSoftObjectPath() : Assets[Index + 5];
+		}
+	}
+	return FSoftObjectPath();
+}
+
 bool FAcBarrenMountainStream::IsPending(uint32 Word) const
 {
 	const FPage* Page = Pages.Find(Word);

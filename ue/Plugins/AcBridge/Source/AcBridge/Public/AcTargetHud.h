@@ -68,9 +68,12 @@ namespace AcTargetHud
 		void OnSelection(int64 Iid);
 		/**
 		 * The player clicked Examine with Iid selected, at Now (seconds): the section expands and waits for the
-		 * answer. False (nothing changes) when Iid is not the selection shown.
+		 * answer. False (nothing changes) when Iid is not the selection shown. With bWaitForDispatch true (#9827),
+		 * the answer timer starts only when OnDispatched reports the real wire send.
 		 */
-		bool OnExamine(int64 Iid, double Now);
+		bool OnExamine(int64 Iid, double Now, bool bWaitForDispatch = false);
+		/** #9827: the paced Examine for Iid went out on the wire at SentAt; start the answer deadline from there. */
+		bool OnDispatched(int64 Iid, double SentAt);
 		/** An appraisal for Iid arrived. True when it answers the player's Examine (the wait ends). */
 		bool OnAppraisal(int64 Iid);
 		/** The time is Now: true when the answer's deadline just passed (the wait reads no answer). */
@@ -80,12 +83,17 @@ namespace AcTargetHud
 
 		bool IsExpanded() const { return bExpanded; }
 		EDetailsWait GetWait() const { return Wait; }
+		bool IsAwaitingDispatch() const { return Wait == EDetailsWait::Appraising && bAwaitingDispatch; }
+		int64 GetExamineIid() const { return ExamineIid; }
+		double GetRequestedAtSeconds() const { return RequestedAtSeconds; }
 
 	private:
 		int64 ShownIid = 0;
 		int64 ExamineIid = 0;
+		double RequestedAtSeconds = 0.0;
 		double AnswerDeadline = 0.0;
 		EDetailsWait Wait = EDetailsWait::None;
+		bool bAwaitingDispatch = false;
 		bool bExpanded = false;
 	};
 
@@ -261,6 +269,8 @@ private:
 	/** The header's level box: the known level, "???" for a creature or player still unknown, else none. */
 	void RefreshLevel();
 
+	/** #9827: whether the active native session paces outbound appraisals (Classic GDL). */
+	bool IsNativeAppraisalSpaced() const;
 	/** Push a selection snapshot into the widgets + panel visibility. */
 	void ApplySelection(const FAcUiSelection& Selection);
 	/** Show a matching structured appraisal, or collapse the details panel. */

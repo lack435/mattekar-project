@@ -351,6 +351,8 @@ private:
 	/** The server is listed as one whose starting gear is known: ACE. Else nothing is said of it. */
 	bool KnowsStartingGear() const;
 	TArray<struct FAcCharacterCreateGearItem> ListCreationGear() const;
+	/** What one skill gives when it is trained, "a Training Shortbow and 250 Arrows"; empty as above. */
+	FText DescribeSkillGear(int32 SkillId) const;
 	/** Turns the scene's figure back to face the camera. */
 	void FaceCreationCamera();
 	/** The scene the creator's figure stands in; null while there is none. */

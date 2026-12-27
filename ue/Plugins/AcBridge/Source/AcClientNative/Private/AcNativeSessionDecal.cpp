@@ -23,6 +23,7 @@ EAcNativeGameplayResult FAcNativeSessionWorker::RequestChatCommand(const FString
 		// Decal's chat parser does; the line counts as accepted while the offer is open. An endpoint
 		// no host runs for offers nothing, so the line goes straight on (#5934).
 		FScopeLock Lock(&UpdateMutex);
+		NoteTypedLineLocked(Command.TrimStartAndEnd(), FPlatformTime::Seconds());
 		if (!DecalEndpoint.IsEmpty() && bDecalHostActive.load() && !bCloseRequested.load())
 		{
 			if (QueuedChatOffers.Num() >= MaxQueuedChatOffers)
@@ -57,6 +58,21 @@ AcDecal::EResult FAcNativeSessionWorker::RunDecalCommand(const FString& Line, bo
 	// A plugin ran a command line (Decal's InvokeChatParser, UtilityBelt's /myquests) and no plugin ate it:
 	// the session handles it as a typed line, without offering it to the plugins again. Plugin-sent lines never
 	// arm the admin-target hold (#8754); the local operator command endpoint passes bFromPlugin = false.
+	if (bFromPlugin)
+	{
+		UE_LOG(LogAcNativeDecal, Log, TEXT("A Decal plugin sent the command %s."), *GetCommandWord(Line));
+	}
+	if (FAcNativeQuestListFilter::IsRequest(Line))
+	{
+		// UtilityBelt asks by itself at login, as RynthAi does; a line typed into a plugin's own chat window is the
+		// player's. Decal does not say which, so the player's input just before does.
+		const double Now = FPlatformTime::Seconds();
+		FScopeLock Lock(&UpdateMutex);
+		if (!bFromPlugin || QuestList.IsPlayerDecalRequest(Now))
+		{
+			NotePlayerQuestRequestLocked(Now);
+		}
+	}
 	switch (SubmitChatCommand(Line.TrimStartAndEnd(), 0, bFromPlugin))
 	{
 	case EAcNativeGameplayResult::Queued:
@@ -515,7 +531,7 @@ void FAcNativeSessionWorker::HandleDecalRequest(double Now)
 			Result = EResult::InvalidArgument;
 			break;
 		}
-		Result = SendAppraise(Request.First) ? EResult::Succeeded : EResult::Unavailable;
+		Result = SubmitPluginAppraise(Request.First, Now) ? EResult::Succeeded : EResult::Unavailable;
 		break;
 	}
 	case EAction::RunCommand:

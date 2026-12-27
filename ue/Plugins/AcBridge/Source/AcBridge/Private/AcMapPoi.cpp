@@ -243,6 +243,10 @@ namespace
 			}
 			Record.MinimumVisibleLevel = static_cast<int32>(MinimumVisibleLevel);
 		}
+		if (!bUserDocument)
+		{
+			Object->TryGetBoolField(TEXT("retail_label"), Record.bRetailLabel);
+		}
 		Record.Origin = bUserDocument ? EAcMapPoiOrigin::User : EAcMapPoiOrigin::Canonical;
 		Out.Record = MoveTemp(Record);
 		return true;
@@ -376,12 +380,36 @@ FString FAcMapPoiStore::ResolveCanonicalPath(const TCHAR* FileName)
 	return Plugin ? FPaths::Combine(Plugin->GetBaseDir(), TEXT("Resources"), TEXT("Map"), FileName) : FString();
 }
 
+TArray<FAcMapPoiRecord> FAcMapPoiStore::ReadRetailLabels()
+{
+	TArray<FAcMapPoiRecord> Labels;
+	TArray<uint8> Bytes;
+	TArray<FAcMapPoiOverlayEntry> Entries;
+	TSet<FString> RetiredIds;
+	FString Error;
+	if (!ReadBoundedDocument(ResolveCanonicalPath(TEXT("canonical_pois_v1.json")), Bytes, Error) ||
+		!ParseDocumentBytes(Bytes, false, Entries, RetiredIds, Error))
+	{
+		UE_LOG(LogAcUi, Warning, TEXT("AC_MAP_POIS town names not loaded: %s"), *Error);
+		return Labels;
+	}
+	for (FAcMapPoiOverlayEntry& Entry : Entries)
+	{
+		if (Entry.Record.bRetailLabel)
+		{
+			Labels.Add(MoveTemp(Entry.Record));
+		}
+	}
+	return Labels;
+}
+
 bool FAcMapPoiStore::LoadCanonical(FString& OutError, const FAcMapPoiSource& Source)
 {
 	if (!Source.bUseRetailCatalog)
 	{
 		if (Source.Path.IsEmpty())
 		{
+			CanonicalRecords = Source.Towns;
 			return true;
 		}
 		TArray<uint8> ServerBytes;

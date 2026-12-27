@@ -1011,7 +1011,7 @@ void UAcBridgeSubsystem::Tick(float DeltaTime)
 		Input->Tick();
 	}
 
-	TickProviderPrefix(DeltaTime, bTickProfile, TickProfile.ProvidersMs);
+	{ TRACE_CPUPROFILER_EVENT_SCOPE(AcTick_Providers); TickProviderPrefix(DeltaTime, bTickProfile, TickProfile.ProvidersMs); }
 
 	AcBridgeFrame* Frame = reinterpret_cast<AcBridgeFrame*>(FrameBuffer.GetData());
 	if (Reader == nullptr || !TryReadFrame(Frame, bTickProfile, TickProfile.ReadMs))
@@ -1280,7 +1280,7 @@ bool UAcBridgeSubsystem::TryReadFrame(AcBridgeFrame* Frame, bool bTickProfile, d
 		// with the world frame so scene entry does not have to request a second copy next tick.
 		const UAcLegacyViewDomain* LegacyView = GetDomain<UAcLegacyViewDomain>();
 		const bool bWasConnected = Reader->IsConnected();
-		Reader->RefreshNativeFrame(LegacyView && LegacyView->NeedsNativeEntryFrame());
+		{ TRACE_CPUPROFILER_EVENT_SCOPE(AcTick_NativeFrame); Reader->RefreshNativeFrame(LegacyView && LegacyView->NeedsNativeEntryFrame()); }
 		if (bWasConnected && !Reader->IsConnected() && Lobby && Lobby->GetPhase() == EAcLobbyPhase::NativeInWorld)
 		{
 			// The native worker can leave InWorld between Lobby's prefix tick and RefreshNativeFrame.

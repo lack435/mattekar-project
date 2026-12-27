@@ -70,7 +70,7 @@ TArray<FAcFootPlant> FAcFootfallClock::FindPlants(const AcCore::FDatAnimation& A
 }
 
 int32 FAcFootfallClock::CountCrossings(TConstArrayView<FAcFootPlant> Plants, double From, double To, int32 LowFrame,
-	int32 HighFrame, bool bForward)
+	int32 HighFrame, bool bForward, double& OutShareSince)
 {
 	const double Low = static_cast<double>(LowFrame);
 	const double Span = static_cast<double>(HighFrame) + 1.0 - Low;
@@ -102,6 +102,8 @@ int32 FAcFootfallClock::CountCrossings(TConstArrayView<FAcFootPlant> Plants, dou
 		}
 		if (Ahead <= Travel)
 		{
+			const double Share = (Travel - Ahead) / Travel;
+			OutShareSince = Count == 0 ? Share : FMath::Min(OutShareSince, Share);
 			++Count;
 		}
 	}
@@ -183,6 +185,7 @@ FAcFootfall FAcFootfallClock::Advance(const FAcBridgeReader* Reader, const FAcAn
 	}
 	const double Now = Cursor.RawCursor;
 	const double Before = LastCursor;
+	const double BeforeSeconds = LastCursorSeconds;
 	const bool bSameNode = bHaveCursor && ContinuesNode(LastNode, Cursor.Node);
 	const TArray<FAcFootPlant>* Plants = FindClipPlants(Cursor.Node.AnimationId);
 	// While the DAT opens (a frame or two), the clock keeps the steps and holds its place, so the first frame with
@@ -192,6 +195,7 @@ FAcFootfall FAcFootfallClock::Advance(const FAcBridgeReader* Reader, const FAcAn
 	{
 		LastNode = Cursor.Node;
 		LastCursor = Now;
+		LastCursorSeconds = NowSeconds;
 		bHaveCursor = true;
 	}
 	if (bOpening)
@@ -205,13 +209,18 @@ FAcFootfall FAcFootfallClock::Advance(const FAcBridgeReader* Reader, const FAcAn
 	}
 	Footfall.bClocked = true;
 	const bool bForward = Cursor.Node.SignedFps >= 0.0;
+	double ShareSince = 0.0;
 	const int32 Passed = bSameNode ? CountCrossings(*Plants, Before, Now, Cursor.Node.LowFrame,
-		Cursor.Node.HighFrame, bForward) : 0;
-	const bool bTogether = LastPlantSeconds >= 0.0 && NowSeconds - LastPlantSeconds < MinimumPlantGapSeconds;
+		Cursor.Node.HighFrame, bForward, ShareSince) : 0;
+	// Compare when the feet came down, not when a frame noticed: a long frame reports its plant late, and the next
+	// real step then follows it closely (#9825). It lies between the two samples, so a rate change cannot put it
+	// before an earlier plant.
+	const double PlantSeconds = NowSeconds - ShareSince * (NowSeconds - BeforeSeconds);
+	const bool bTogether = LastPlantSeconds >= 0.0 && PlantSeconds - LastPlantSeconds < MinimumPlantGapSeconds;
 	Footfall.bPlant = Passed > 0 && !Footfall.bAirborne && !bTogether;
 	if (Footfall.bPlant)
 	{
-		LastPlantSeconds = NowSeconds;
+		LastPlantSeconds = PlantSeconds;
 	}
 	if (Passed > 0 && AcFootstepDebugLevel() > 0)
 	{
@@ -233,6 +242,7 @@ void FAcFootfallClock::Reset()
 {
 	LastNode = {};
 	LastCursor = 0.0;
+	LastCursorSeconds = 0.0;
 	bHaveCursor = false;
 	bWasAirborne = false;
 	LastPlantSeconds = -1.0;

@@ -54,4 +54,32 @@ bool FAcTeleportGatePsoDrainTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcTeleportGateOpenPartsTest,
+	"Mattekar.Streaming.Portal.UnfinishedRevealNamesOpenParts",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcTeleportGateOpenPartsTest::RunTest(const FString&)
+{
+	constexpr uint8 AllReady = 0xFF;
+	constexpr uint8 Window = 1 << 1;
+	constexpr uint8 Pipelines = 1 << 7;
+	UAcTeleportGate* Gate = NewObject<UAcTeleportGate>();
+	Gate->HoldStartSeconds = 100.0;
+	TestTrue(TEXT("nothing was checked yet"), Gate->DescribeOpenParts().Contains(TEXT("arrival")));
+	Gate->NoteOpenParts(AllReady & ~(Window | Pipelines), 90, 127.0);
+	Gate->NoteOpenParts(AllReady & ~Pipelines, 12, 140.0);
+	const FString Line = Gate->DescribeOpenParts();
+	TestTrue(TEXT("names what is still open"), Line.StartsWith(TEXT("open: pipelines;")));
+	TestTrue(TEXT("says when the rest closed"), Line.Contains(TEXT("window +27.0s")) && Line.Contains(TEXT("objects +0.0s")));
+	TestTrue(TEXT("counts the pipelines left"), Line.EndsWith(TEXT("12 pipelines compiling")));
+	Gate->NoteOpenParts(AllReady & ~(1 << 4), 0, 141.0);
+	TestTrue(TEXT("a finished destination has nothing to name"), Gate->DescribeOpenParts().IsEmpty());
+	Gate->HoldStartSeconds = 200.0;
+	Gate->NoteOpenParts(AllReady & ~Pipelines, 3, 201.0);
+	TestTrue(TEXT("a new hold starts over"), Gate->DescribeOpenParts().Contains(TEXT("window +0.0s")));
+	Gate->ForgetOpenParts();
+	TestTrue(TEXT("a changed destination waits for the arrival"), Gate->DescribeOpenParts().Contains(TEXT("arrival")));
+	return true;
+}
+
 #endif

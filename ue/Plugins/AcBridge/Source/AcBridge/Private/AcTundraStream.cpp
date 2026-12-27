@@ -190,6 +190,19 @@ UAcRegionalSceneryData* FAcTundraStream::Realize(UAcRegionalScenerySubsystem& Ow
 	return Region;
 }
 
+FSoftObjectPath FAcTundraStream::FindGround(uint32 Word, const FSoftObjectPath& Native) const
+{
+	const FPage* Page = Pages.Find(Word);
+	for (int32 Index = UE_ARRAY_COUNT(TundraMeshes); Page && Index + 2 < KitPaths.Num(); Index += 3)
+	{
+		if (KitPaths[Index] == Native)
+		{
+			return KitPaths[Index + (Page->PaintSize ? 2 : 1)];
+		}
+	}
+	return FSoftObjectPath();
+}
+
 bool FAcTundraStream::IsPending(uint32 Word) const
 {
 	const FPage* Page = Pages.Find(Word);

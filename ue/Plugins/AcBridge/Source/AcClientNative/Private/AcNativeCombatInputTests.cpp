@@ -965,6 +965,35 @@ bool FAcNativeRepeatHoldChargeTest::RunTest(const FString&)
 			Fixture.Advance(Start + 1.0, Repeat).Bytes == ExpectedAttack(0.5f, Low));
 	}
 
+	// A height chosen while the attack is held: in the wait for the build, in the build, and not after the release.
+	for (const ECombatMode Mode : {ECombatMode::Melee, ECombatMode::Missile})
+	{
+		FStanceAttackFixture Held;
+		if (!TestTrue(TEXT("the stance is ready"), Held.Initialize(Mode) && Held.Confirm(Mode)))
+		{
+			return false;
+		}
+		Held.Motion.PendingActionCount = 0;
+		const auto Choose = [&Held](EInput Kind, uint32 Height, double Now)
+		{
+			return Held.Combat.ApplyInput({Kind, Height}, Held.World, Held.Motion, Held.Selection, Now);
+		};
+		Held.Combat.ApplyInput({EInput::Power, 0, 0.25f}, Held.World, Held.Motion, Held.Selection, 10.0);
+		TestNull(TEXT("the press is accepted"), Choose(EInput::Press, AC_ATK_HEIGHT_MEDIUM, 10.0));
+		Choose(EInput::Height, AC_ATK_HEIGHT_LOW, 10.0);
+		TestEqual(TEXT("the bar shows the height at once"), Held.Combat.MakeBar(Mode, 10.0, 0, std::nullopt).attack_height,
+			uint32(AC_ATK_HEIGHT_LOW));
+		Held.Advance(10.0, 0);
+		Choose(EInput::Height, AC_ATK_HEIGHT_HIGH, 10.3);
+		TestTrue(TEXT("choosing sends nothing"), Held.Advance(10.4, 0).Bytes.empty());
+		Held.Input(EInput::Release, 10.5);
+		Choose(EInput::Height, AC_ATK_HEIGHT_LOW, 10.5);
+		const AcCore::FTargetedAttack High{Held.Target, AC_ATK_HEIGHT_HIGH, 0.5f};
+		TestTrue(TEXT("the attack goes at the height chosen while held"), Held.Advance(10.5, 0).Bytes ==
+			(Mode == ECombatMode::Melee ? AcCore::EncodeTargetedMeleeAttack(Held.Sequence, High) :
+				AcCore::EncodeTargetedMissileAttack(Held.Sequence, High)));
+	}
+
 	// A repeat cancel the server never answers holds the kept press back only until its own wait is over.
 	FStanceAttackFixture Fixture;
 	if (!TestTrue(TEXT("missile stance is ready"), Fixture.Initialize(ECombatMode::Missile) &&

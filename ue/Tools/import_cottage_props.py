@@ -180,7 +180,10 @@ def prop_levels(role, part):
 
 def saved_props(entries):
     prop_recipes()
-    import_texture(WELL_STONE, 'T_OpenWell_Stone')
+    # The import keeps the source uncompressed (21 MB); BC7 is a quarter of that and looks the same.
+    stone = import_texture(WELL_STONE, 'T_OpenWell_Stone')
+    stone.set_editor_property('compression_settings', unreal.TextureCompressionSettings.TC_BC7)
+    save(stone)
     materials = {}
     for entry in entries:
         family, role = entry['family'], entry['role']

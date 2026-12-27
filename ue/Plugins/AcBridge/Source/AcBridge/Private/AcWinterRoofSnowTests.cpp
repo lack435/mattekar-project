@@ -724,6 +724,62 @@ bool FAcWinterRoofSceneBudgetTest::RunTest(const FString&)
 }
 
 // #9561: whichever roofs finished first kept their snow, so a lamp beside the player could stay bare.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcWinterRoofRestTest, "Mattekar.Seasons.WinterRoofSnow.Rest",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// Outside Winter a tick leaves settled placements alone. Winter, a new placement or a slab must still be noticed.
+bool FAcWinterRoofRestTest::RunTest(const FString&)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+	UAcWinterRoofSnow* Snow = NewObject<UAcWinterRoofSnow>();
+	const auto Register = [World, Snow]()
+	{
+		AActor* Actor = World->SpawnActor<AActor>();
+		USceneComponent* Root = NewObject<USceneComponent>(Actor);
+		Actor->SetRootComponent(Root);
+		Root->SetWorldLocation(FVector(1000.0, 0.0, 0.0));
+		Snow->Register(*Actor, 1.0f, 1);
+		return Actor;
+	};
+	const auto IsResting = [Snow]() { return Snow->RestingKey == Snow->NextKey; };
+	const double Settled = FPlatformTime::Seconds() + 100.0;
+	AActor* First = Register();
+	Snow->Tick(0.0f, Settled, FVector::ZeroVector);
+	TestTrue(TEXT("nothing is left to do outside Winter"), IsResting() && Snow->IsSettled() && !Snow->NeedsInterior());
+
+	// Winter comes. Two builds under way keep it from starting one.
+	Snow->InFlight = 2;
+	Snow->Tick(1.0f, Settled + 1.0, FVector::ZeroVector);
+	TestTrue(TEXT("Winter lights the roof at once"), Snow->Placements.FindChecked(1).bWinterLighting);
+	TestTrue(TEXT("a slab may come before the next tick"), Snow->NeedsInterior() && !IsResting());
+	Snow->InFlight = 0;
+	Snow->Tick(0.0f, Settled + 2.0, FVector::ZeroVector);
+	TestFalse(TEXT("the light goes back at once"), Snow->Placements.FindChecked(1).bWinterLighting);
+	TestTrue(TEXT("and it rests again"), IsResting() && !Snow->NeedsInterior());
+
+	// Streaming goes on: a new placement wakes it, and one that left is dropped with it.
+	First->Destroy();
+	Register();
+	TestFalse(TEXT("a new placement wakes it"), IsResting());
+	Snow->Tick(0.0f, Settled + 3.0, FVector::ZeroVector);
+	TestEqual(TEXT("the one that left is gone"), Snow->Placements.Num(), 1);
+	TestTrue(TEXT("and it rests"), IsResting());
+
+	// A slab that outlasts Winter is taken away as before.
+	UAcWinterRoofSnow::FPlacement& Built = Snow->Placements.FindChecked(2);
+	Built.State = UAcWinterRoofSnow::EState::Built;
+	Built.CoverWeight = 1.0f;
+	++Snow->ResidentSlabs;
+	Snow->RestingKey = 0;
+	Snow->Tick(0.0f, Settled + 4.0, FVector::ZeroVector);
+	TestEqual(TEXT("its cover goes"), Snow->Placements.FindChecked(2).CoverWeight, 0.0f);
+	TestTrue(TEXT("it is hidden from inside while it lasts"), Snow->NeedsInterior() && !IsResting());
+	Snow->Tick(0.0f, Settled + 5.0, FVector(100000.0, 0.0, 0.0));
+	TestTrue(TEXT("walking away drops it, and all rests"), IsResting() && !Snow->NeedsInterior());
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcWinterRoofNearerWinsTest, "Mattekar.Seasons.WinterRoofSnow.NearerWins",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -772,6 +828,7 @@ bool FAcWinterRoofNearerWinsTest::RunTest(const FString&)
 	AddRoof(3, 10.0, EState::Settling);
 	TestTrue(TEXT("a lamp beside the player gets its slab"), Claims(3, 0.0));
 	TestTrue(TEXT("from the farthest roof alone"), GetState(1) == EState::Built && GetState(2) == EState::Leaving);
+	TestTrue(TEXT("which still hides from inside while it fades"), Snow->bHoldsSlabs);
 	TestEqual(TEXT("which no longer counts against the budget"), Snow->ResidentTriangles, 100);
 	Attach(3);
 

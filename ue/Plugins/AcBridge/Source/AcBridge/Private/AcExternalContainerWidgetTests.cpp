@@ -1003,6 +1003,11 @@ bool FAcExternalContainerDropSelectionStoresEachTest::RunTest(const FString& Par
 		FAcInventoryDomainTestAccess::Tick(*Window.Domain);
 		TestTrue(TEXT("the container closed: the store fails, nothing more is sent"), Window.Sent.Num() == 3 &&
 			Window.Domain->GetBulkMoveStatus().State == EAcInventoryBulkMoveState::Failed);
+		Window.Inventory->SetInventoryOpen(false);
+		Window.Inventory->SetInventoryOpen(true);
+		TestEqual(TEXT("and the Inventory still says so when it is opened again"),
+			Frame ? Frame->GetStatus().ToString() : FString(),
+			FString(TEXT("Storing items stopped: the game didn't confirm a store.")));
 	}
 	FContainerShape Hook;
 	Hook.bHouseHook = true;

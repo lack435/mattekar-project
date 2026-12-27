@@ -48,9 +48,12 @@ class FAcFootfallClock final
 public:
 	/** The plants of one clip: the frames where foot part 4 (left) or 8 (right) drops to the ground after a swing. */
 	static TArray<FAcFootPlant> FindPlants(const AcCore::FDatAnimation& Animation);
-	/** How many plants a cursor passed going from From to To on a node over [LowFrame, HighFrame + 1). */
+	/**
+	 * How many plants a cursor passed going from From to To on a node over [LowFrame, HighFrame + 1).
+	 * OutShareSince is the share of that travel after the latest of them (unchanged when it passed none).
+	 */
 	static int32 CountCrossings(TConstArrayView<FAcFootPlant> Plants, double From, double To, int32 LowFrame,
-		int32 HighFrame, bool bForward);
+		int32 HighFrame, bool bForward, double& OutShareSince);
 	/** The AC motion state that keeps a character in the air (Falling, the body of every jump). */
 	/** Whether Current continues Previous's playback, so the cursor travel between them is real. */
 	static bool ContinuesNode(const FAcAnimationCursorSampler::FObservation& Previous,
@@ -74,6 +77,7 @@ private:
 	TSet<uint32> MissingClips;
 	FAcAnimationCursorSampler::FObservation LastNode;
 	double LastCursor = 0.0;
+	double LastCursorSeconds = 0.0;
 	bool bHaveCursor = false;
 	bool bWasAirborne = false;
 	double LastPlantSeconds = -1.0;

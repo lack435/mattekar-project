@@ -13,6 +13,7 @@
 #include "AcUiTextCheck.h"
 #include "Util/AcConsoleVariableOverride.h"
 
+#include "Components/ScrollBox.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
@@ -33,8 +34,8 @@ namespace AcPreWorldSceneLayoutTests
 		FAcConsoleVariableOverride Switch;
 	};
 
-	/** Count characters who can be entered, the first selected; the last waits for deletion when bLastDeleted. */
-	void PublishMany(UAcPreWorldModel& Model, int32 Count, bool bLastDeleted = false)
+	/** Count characters who can be entered, the first (or Selected) selected; the last waits for deletion when bLastDeleted. */
+	void PublishMany(UAcPreWorldModel& Model, int32 Count, bool bLastDeleted = false, int32 Selected = 0)
 	{
 		TArray<FAcPreWorldIdentityValue> Identities;
 		for (int32 Index = 0; Index < Count; ++Index)
@@ -43,7 +44,7 @@ namespace AcPreWorldSceneLayoutTests
 				Index == 1 ? TEXT("Bartholomew Everwinter of Eastham") : *FString::Printf(TEXT("Aldric %c"), TEXT('A') + Index),
 				Index, bLastDeleted && Index == Count - 1));
 		}
-		FAcUiModelTestAccess::SetPreWorldRoster(Model, AC_PREWORLD_MODE_CHARACTER_LIST, Count > 0 ? AldricGid : 0u, 20u,
+		FAcUiModelTestAccess::SetPreWorldRoster(Model, AC_PREWORLD_MODE_CHARACTER_LIST, Count > 0 ? AldricGid + Selected : 0u, 20u,
 			MoveTemp(Identities), false);
 	}
 
@@ -352,6 +353,63 @@ bool FAcPreWorldSceneLayoutFitTest::RunTest(const FString&)
 		}});
 		AcUiSettleTests::CheckSteps(*this, *Screen, Paint, Steps);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcPreWorldSceneLayoutSelectedRowTest,
+	"Mattekar.UI.PreWorld.SceneLayout.SelectedRowInView",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcPreWorldSceneLayoutSelectedRowTest::RunTest(const FString&)
+{
+	using namespace AcPreWorldSceneLayoutTests;
+	if (!FApp::CanEverRender())
+	{
+		AddWarning(TEXT("No renderer: the painted layout is not checked"));
+		return true;
+	}
+	ExpectNoPlayerFocus(*this);
+	const FScreensOn On;
+	FHudLayoutTestViewport Viewport;
+	UAcPreWorldScreen* Screen = MakeScreen(*this, Viewport);
+	if (!Screen)
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { Screen->RemoveFromParent(); };
+	UAcPreWorldDomain* Domain = FAcUiModelTestAccess::MakePreWorldDomain();
+	PublishMany(*Domain->GetModel(), 20, false, 11);
+	Screen->SetPreWorldDomain(Domain);
+	UScrollBox* List = Cast<UScrollBox>(Find<UWidget>(*Screen, TEXT("PreWorldRoster"))->GetParent());
+	if (!TestNotNull(TEXT("the list scrolls"), List))
+	{
+		return false;
+	}
+	const auto Settle = [&](FIntPoint Pixels)
+	{
+		FFramePainter Painter(Pixels);
+		TArray<FColor> Frame;
+		for (int32 Paint = 0; Paint < 3; ++Paint)
+		{
+			Painter.Paint(Viewport, Frame);
+			FAcPreWorldScreenTestAccess::Tick(*Screen);
+		}
+		Painter.Paint(Viewport, Frame);
+	};
+	const auto IsInView = [&]()
+	{
+		const FSlateRect Row = RectOf(*Screen, TEXT("PreWorldRosterRow11"));
+		const FSlateRect View = List->GetCachedWidget()->GetPaintSpaceGeometry().GetLayoutBoundingRect();
+		return Row.GetSize().Y > 1.0f && Row.Top >= View.Top - 0.5f && Row.Bottom <= View.Bottom + 0.5f;
+	};
+	Settle(FIntPoint(1920, 1080));
+	TestTrue(TEXT("one selected far down the list is in view"), IsInView());
+	Settle(FIntPoint(1280, 720));
+	TestTrue(TEXT("and stays so in a shorter list"), IsInView());
+	TestTrue(TEXT("scrolled to it"), List->GetScrollOffset() > 1.0f);
+	List->SetScrollOffset(0.0f);
+	Settle(FIntPoint(1280, 720));
+	TestEqual(TEXT("but the player may scroll away from it"), List->GetScrollOffset(), 0.0f, 0.5f);
 	return true;
 }
 

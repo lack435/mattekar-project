@@ -116,8 +116,8 @@ bool FAcVendorStageByDoubleClickTest::RunTest(const FString& Parameters)
 		StagedItem->GetArt().Backdrop == ListedItem->GetArt().Backdrop);
 	TestEqual(TEXT("how many the vendor has is the row's slot count"), ListedItem != nullptr
 		? ListedItem->GetCountText().ToString() : FString(), FString(TEXT("20")));
-	const UTextBlock* Buying = Window.Find<UTextBlock>(TEXT("VendorBuyingLabel"));
-	TestTrue(TEXT("under the purchases' label"), Buying && Buying->GetParent());
+	const UTextBlock* Buying = Window.Find<UTextBlock>(TEXT("VendorStagedHeading0"));
+	TestTrue(TEXT("under the purchases' label"), Buying && Buying->IsVisible() && Buying->GetText().ToString() == TEXT("Buying"));
 
 	TestNull(TEXT("the player's items are not listed (the Inventory sells them)"),
 		Window.Find<UAcUiListRow>(TEXT("VendorSellRow0")));

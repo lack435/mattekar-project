@@ -36,6 +36,8 @@ namespace AcCharacterScreenStyle
 	inline constexpr float RowGap = 6.0f;
 	/** A tip or notice over the quiet actions. */
 	inline constexpr float TipWidth = 340.0f;
+	/** Between what stands over the figure and its highest hair, as a share of the view's height. */
+	inline constexpr float HeadClear = 0.025f;
 	/** The screen's one primary action. Its bottom sits on the margin. */
 	inline constexpr float PrimaryWidth = 340.0f;
 	inline constexpr float PrimaryHeight = 60.0f;

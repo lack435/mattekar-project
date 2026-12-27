@@ -8,6 +8,7 @@
 #include "AcCharacterScreenStyle.h"
 #include "AcPreWorldScreenInternal.h"
 #include "AcTextStyle.h"
+#include "AcUiPresentation.h"
 #include "Kit/AcUiButton.h"
 #include "Kit/AcUiKitChrome.h"
 #include "Kit/AcUiTabStrip.h"
@@ -23,9 +24,13 @@
 #include "Components/ScaleBox.h"
 #include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
+#include "Components/SizeBoxSlot.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Widgets/Input/SEditableText.h"
 
 #define LOCTEXT_NAMESPACE "MattekarPreWorld"
 
@@ -41,6 +46,24 @@ static constexpr float CreateFigureSpeed = 5.0f;
 static constexpr float HeadingGap = 10.0f;
 /** The icons that turn and zoom the figure. */
 static constexpr float CreateViewIconSize = 22.0f;
+
+/** The words about one skill take at least this much of the panel, before Text Scale, so what is under them mostly stays
+ *  put from skill to skill; and never more than this share. */
+static constexpr float SkillWordsHeight = 230.0f;
+static constexpr float SkillWordsShare = 0.5f;
+
+/** The summary's name as its title: the widest its field gets, and the line under it. */
+static constexpr float NameTitleWidth = 480.0f;
+static constexpr float NameTitleRuleWidth = 400.0f;
+/** The shade behind the name on the summary, whose gold is as light as snow. It is soft far past its box, so that is held
+ *  inside the words': the feet above stay in the light. */
+static constexpr float NameShadeStrength = 0.6f;
+static const FMargin NameShadeInset(60.0f, 44.0f, 60.0f, 16.0f);
+/** The least the words that ask for a name shrink to, in a field too narrow for them. */
+static constexpr int32 SmallestNameSize = 12;
+/** The widest the words under the figure get; more on the summary, which has no left panel. */
+static constexpr float WidestCentre = 400.0f;
+static constexpr float WidestSummary = 720.0f;
 
 static void CreateSetShown(UWidget& Widget, bool bShown, ESlateVisibility Visible = ESlateVisibility::SelfHitTestInvisible)
 {
@@ -122,9 +145,14 @@ USizeBox* UAcCharacterCreateStage::BuildPanel(UOverlay& Frame, const TCHAR* Stem
 		// The gear keeps its height under the panel, which gives way when there is too little.
 		RightBorder = Panel;
 		UVerticalBox* Stack = MakeBox(TEXT("Stack"));
-		Stack->AddChildToVerticalBox(Panel)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		RightFrame = Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), FName(Name + TEXT("Frame")));
+		RightFrame->SetContent(Panel);
+		Stack->AddChildToVerticalBox(RightFrame)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		BuildSkillFacts(*Stack);
 		Gear = NewObject<UAcCharacterCreateGear>(this);
 		Gear->Build(*Tree, *Stack);
+		Unspent = NewObject<UAcCharacterCreateUnspent>(this);
+		Unspent->Build(*Tree, *Stack);
 		Box->SetContent(Stack);
 	}
 	UVerticalBox* Column = MakeBox(TEXT("Column"));
@@ -165,8 +193,6 @@ USizeBox* UAcCharacterCreateStage::BuildPanel(UOverlay& Frame, const TCHAR* Stem
 		MapHolder = MakeBox(TEXT("Map"));
 		Column->AddChildToVerticalBox(MapHolder)->SetPadding(
 			FMargin(0.0f, AcCharacterScreenStyle::GroupGap, 0.0f, 0.0f));
-		LeftFactsBox = MakeBox(TEXT("Facts"));
-		LeftFactsScroll = AddScroll(*Column, TEXT("PreWorldCreateFactsScroll"), *LeftFactsBox);
 	}
 	else
 	{
@@ -177,8 +203,11 @@ USizeBox* UAcCharacterCreateStage::BuildPanel(UOverlay& Frame, const TCHAR* Stem
 		RightLoreScroll = AddScroll(*Column, TEXT("PreWorldCreateLoreScroll"), *RightLore);
 		ClothingBox = MakeBox(TEXT("Clothing"));
 		ClothingScroll = AddScroll(*Column, TEXT("PreWorldCreateClothingScroll"), *ClothingBox);
-		RightFactsBox = MakeBox(TEXT("Facts"));
-		RightFactsScroll = AddScroll(*Column, TEXT("PreWorldCreateSkillFactsScroll"), *RightFactsBox);
+		UVerticalBox* Words = MakeBox(TEXT("SkillWords"));
+		Skills = NewObject<UAcCharacterCreateSkills>(this);
+		Skills->Build(*Tree);
+		Skills->BuildWords(*Words);
+		SkillWordsScroll = AddScroll(*Column, TEXT("PreWorldCreateSkillWordsScroll"), *Words);
 	}
 	UOverlaySlot* BoxSlot = Frame.AddChildToOverlay(Box);
 	BoxSlot->SetHorizontalAlignment(bLeft ? HAlign_Left : HAlign_Right);
@@ -186,8 +215,58 @@ USizeBox* UAcCharacterCreateStage::BuildPanel(UOverlay& Frame, const TCHAR* Stem
 	return Box;
 }
 
+void UAcCharacterCreateStage::BuildSkillFacts(UVerticalBox& Stack)
+{
+	using namespace AcCharacterScreenStyle;
+	const auto MakeBox = [this](const TCHAR* Name)
+	{
+		return Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), Name);
+	};
+	SkillFactsPanel = MakePanel(*Tree, TEXT("PreWorldCreateSkillsPanel"));
+	UVerticalBoxSlot* PanelSlot = Stack.AddChildToVerticalBox(SkillFactsPanel);
+	PanelSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	PanelSlot->SetPadding(FMargin(0.0f, GroupGap, 0.0f, 0.0f));
+	UVerticalBox* Column = MakeBox(TEXT("PreWorldCreateSkillsColumn"));
+	SkillFactsPanel->SetContent(Column);
+	UTextBlock* Unused = nullptr;
+	Column->AddChildToVerticalBox(MakeHeading(*Tree, TEXT("PreWorldCreateSkillsHeading"),
+		LOCTEXT("CreateYourSkills", "Your Skills"), Unused))->SetPadding(FMargin(0.0f, 0.0f, 0.0f, HeadingGap));
+	UVerticalBox* Content = MakeBox(TEXT("PreWorldCreateSkillsContent"));
+	SkillFactsBox = MakeBox(TEXT("PreWorldCreateYourSkills"));
+	Content->AddChildToVerticalBox(SkillFactsBox);
+	EverybodysHeading = AcTextStyle::MakeText(Tree, TEXT("PreWorldCreateEverybodysHeading"),
+		LOCTEXT("CreateEverybodysSkills", "Everyone has these"), EAcCreateRole::Body, BodySize);
+	AcTextStyle::RegisterTextColor(EverybodysHeading, AcTextStyle::EAcPaletteRole::Accent);
+	Content->AddChildToVerticalBox(EverybodysHeading)->SetPadding(FMargin(0.0f, GroupGap, 0.0f, 4.0f));
+	EverybodysSkills = AcTextStyle::MakeText(Tree, TEXT("PreWorldCreateEverybodysSkills"), FText(), EAcCreateRole::Body,
+		CaptionSize);
+	EverybodysSkills->SetAutoWrapText(true);
+	AcTextStyle::RegisterTextColor(EverybodysSkills, AcTextStyle::EAcPaletteRole::TextMuted);
+	Content->AddChildToVerticalBox(EverybodysSkills);
+	SkillFactsScroll = AddScroll(*Column, TEXT("PreWorldCreateYourSkillsScroll"), *Content);
+}
+
+void UAcCharacterCreateStage::ShowSkill(const FText& Name, const FAcCharacterCreateSkillWords& Words)
+{
+	if (!RightTitle->GetText().EqualTo(Name))
+	{
+		RightTitle->SetText(Name);
+		SkillWordsScroll->ScrollToStart();
+	}
+	CreateSetShown(*RightHeading, !Name.IsEmpty(), ESlateVisibility::HitTestInvisible);
+	Skills->ShowWords(Words);
+}
+
 void UAcCharacterCreateStage::BuildBottom(UOverlay& Frame)
 {
+	// Under the buttons: the shade behind the name is wider than its words.
+	CentreBox = Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("PreWorldCreateCentre"));
+	CentreColumn = Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("PreWorldCreateCentreColumn"));
+	CentreBox->SetContent(CentreColumn);
+	UOverlaySlot* CentreSlot = Frame.AddChildToOverlay(CentreBox);
+	CentreSlot->SetHorizontalAlignment(HAlign_Left);
+	CentreSlot->SetVerticalAlignment(VAlign_Bottom);
+
 	LeftActions = Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("PreWorldCreateLeftActions"));
 	LeftActionRow = Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(),
 		TEXT("PreWorldCreateLeftActionRow"));
@@ -225,13 +304,6 @@ void UAcCharacterCreateStage::BuildBottom(UOverlay& Frame)
 	UOverlaySlot* RightSlot = Frame.AddChildToOverlay(RightActions);
 	RightSlot->SetHorizontalAlignment(HAlign_Right);
 	RightSlot->SetVerticalAlignment(VAlign_Bottom);
-
-	CentreBox = Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("PreWorldCreateCentre"));
-	CentreColumn = Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("PreWorldCreateCentreColumn"));
-	CentreBox->SetContent(CentreColumn);
-	UOverlaySlot* CentreSlot = Frame.AddChildToOverlay(CentreBox);
-	CentreSlot->SetHorizontalAlignment(HAlign_Left);
-	CentreSlot->SetVerticalAlignment(VAlign_Bottom);
 }
 
 void UAcCharacterCreateStage::PlaceSteps(UAcUiTabStrip& Steps)
@@ -280,28 +352,139 @@ void UAcCharacterCreateStage::PlaceName(UEditableTextBox& Name, UWidget& FigureC
 			Button->SetContent(Icon);
 		}
 	}
-	UBorder* Bar = AcCharacterScreenStyle::MakePanel(*Tree, TEXT("PreWorldCreateViewBar"));
-	Bar->SetPadding(FMargin(CreateViewBarPadding, 2.0f));
-	Bar->SetContent(ControlsFit);
-	UVerticalBoxSlot* ControlsSlot = CentreColumn->AddChildToVerticalBox(Bar);
-	ControlsSlot->SetHorizontalAlignment(HAlign_Center);
-	ControlsSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, AcCharacterScreenStyle::RowGap));
+	ViewBar = AcCharacterScreenStyle::MakePanel(*Tree, TEXT("PreWorldCreateViewBar"));
+	ViewBar->SetPadding(FMargin(CreateViewBarPadding, 2.0f));
+	ViewBar->SetContent(ControlsFit);
+	ViewBarRow = Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("PreWorldCreateViewBarRow"));
+	CastChecked<USizeBoxSlot>(ViewBarRow->SetContent(ViewBar))->SetVerticalAlignment(VAlign_Bottom);
+	ViewBarAbove = Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("PreWorldCreateViewBarAbove"));
+	ViewBarBelow = Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("PreWorldCreateViewBarBelow"));
+	CentreColumn->AddChildToVerticalBox(ViewBarAbove);
+	ViewBarAbove->AddChildToVerticalBox(ViewBarRow)->SetHorizontalAlignment(HAlign_Center);
 	StatusText = AcTextStyle::MakeText(Tree, TEXT("PreWorldCreateStatus"), FText(), EAcCreateRole::Body,
 		AcCharacterScreenStyle::BodySize);
 	StatusText->SetJustification(ETextJustify::Center);
 	StatusText->SetAutoWrapText(true);
 	AcCharacterScreenStyle::ShadeOverScene(*StatusText);
-	CentreColumn->AddChildToVerticalBox(StatusText)->SetPadding(
+	ViewBarAbove->AddChildToVerticalBox(StatusText)->SetPadding(
 		FMargin(0.0f, 0.0f, 0.0f, AcCharacterScreenStyle::RowGap));
-	USizeBox* NameHeight = Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("PreWorldCreateNameBox"));
-	NameHeight->SetMinDesiredHeight(CreateActionHeight);
-	NameHeight->SetContent(&Name);
-	// Short: at the largest text the box is narrow.
-	Name.SetHintText(LOCTEXT("CreateNameHint", "Name"));
+	NameField = &Name;
+	NameFrame = Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("PreWorldCreateNameBox"));
+	NameFrame->SetMinDesiredHeight(CreateActionHeight);
+	NameFrame->SetContent(&Name);
 	Name.SetJustification(ETextJustify::Center);
-	AcTextStyle::RegisterControlFont(&Name, EAcCreateRole::Identity, AcTextStyle::EAcTextSurface::Shell,
-		AcCharacterScreenStyle::RowNameSize);
-	CentreColumn->AddChildToVerticalBox(NameHeight);
+	UVerticalBox* Block = Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("PreWorldCreateNameBlock"));
+	UOverlay* Shaded = CastChecked<UOverlay>(AcCharacterScreenStyle::ShadeBehind(
+		*Tree, *Block, NameShadeStrength, EAcCharacterScreenEdge::Pool));
+	CentreColumn->AddChildToVerticalBox(Shaded);
+	CastChecked<UOverlaySlot>(Block->Slot)->SetHorizontalAlignment(HAlign_Fill);
+	NameShade = Shaded->GetChildAt(0);
+	CastChecked<UOverlaySlot>(NameShade->Slot)->SetPadding(NameShadeInset);
+	Block->AddChildToVerticalBox(NameFrame)->SetHorizontalAlignment(HAlign_Center);
+
+	UBorder* Rule = Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("PreWorldCreateNameRule"));
+	Rule->SetPadding(FMargin(0.0f));
+	AcTextStyle::RegisterBrushColor(Rule, AcTextStyle::EAcPaletteRole::Accent, 0.45f);
+	USizeBox* RuleSize = Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("PreWorldCreateNameRuleSize"));
+	RuleSize->SetHeightOverride(1.0f);
+	RuleSize->SetWidthOverride(NameTitleRuleWidth);
+	Rule->SetContent(RuleSize);
+	NameRule = Rule;
+	Block->AddChildToVerticalBox(Rule)->SetHorizontalAlignment(HAlign_Center);
+	const auto AddWords = [this, Block](const TCHAR* WordsName, int32 Size, AcTextStyle::EAcPaletteRole Role)
+	{
+		UTextBlock* Words = AcTextStyle::MakeText(Tree, WordsName, FText(), EAcCreateRole::Body, Size);
+		Words->SetJustification(ETextJustify::Center);
+		Words->SetAutoWrapText(true);
+		AcTextStyle::RegisterTextColor(Words, Role);
+		AcCharacterScreenStyle::ShadeOverScene(*Words);
+		Block->AddChildToVerticalBox(Words)->SetPadding(FMargin(0.0f, AcCharacterScreenStyle::RowGap, 0.0f, 0.0f));
+		return Words;
+	};
+	WhoText = AddWords(TEXT("PreWorldCreateWho"), AcCharacterScreenStyle::RowNameSize, AcTextStyle::EAcPaletteRole::Text);
+	KnownText = AddWords(TEXT("PreWorldCreateKnown"), AcCharacterScreenStyle::BodySize,
+		AcTextStyle::EAcPaletteRole::TextMuted);
+	CentreColumn->AddChildToVerticalBox(ViewBarBelow);
+	StyleName(false);
+}
+
+/** The text inside a text box, whose hint the box itself has no way to set the strength of. */
+static SEditableText* FindEditableText(SWidget& Within)
+{
+	static const FName TextType(TEXT("SEditableText"));
+	if (Within.GetType() == TextType)
+	{
+		return static_cast<SEditableText*>(&Within);
+	}
+	FChildren* Children = Within.GetChildren();
+	for (int32 Index = 0; Index < Children->Num(); ++Index)
+	{
+		if (SEditableText* Found = FindEditableText(*Children->GetChildAt(Index)))
+		{
+			return Found;
+		}
+	}
+	return nullptr;
+}
+
+void UAcCharacterCreateStage::StyleName(bool bAgain)
+{
+	using namespace AcCharacterScreenStyle;
+	const bool bTitle = Step == EAcCharacterCreateStep::Summary;
+	const FText Hint = bTitle ? LOCTEXT("CreateNameHint", "Name your character") : LOCTEXT("CreateNameLabel", "Name");
+	int32 Size = bTitle ? AcCharacterScreenStyle::NameSize : RowNameSize;
+	if (FSlateApplication::IsInitialized() && NameRoom > 0.0f)
+	{
+		// A long name is set smaller on the summary, so that all of it shows; what asks for one, on every step.
+		const FSlateFontInfo Font = AcTextStyle::Font(EAcCreateRole::Identity, AcTextStyle::EAcTextSurface::Shell, Size);
+		const FText Shown = bTitle && !NameField->GetText().IsEmpty() ? NameField->GetText() : Hint;
+		const float Width = static_cast<float>(FSlateApplication::Get().GetRenderer()->GetFontMeasureService()
+			->Measure(Shown, Font).X);
+		const int32 Smallest = bTitle ? RowNameSize : SmallestNameSize;
+		Size = Width > NameRoom ? FMath::Max(Smallest, FMath::FloorToInt32(Size * NameRoom / Width)) : Size;
+	}
+	// With no name there is a field to fill in.
+	const bool bBare = bTitle && !NameField->GetText().IsEmpty();
+	if (!bAgain && bTitle == bNameIsTitle && bBare == bNameIsBare && Size == NameSize)
+	{
+		return;
+	}
+	bNameIsTitle = bTitle;
+	bNameIsBare = bBare;
+	CreateSetShown(*NameRule, bBare, ESlateVisibility::HitTestInvisible);
+	CreateSetShown(*NameShade, bTitle, ESlateVisibility::HitTestInvisible);
+	NameField->SetHintText(Hint);
+	NameSize = Size;
+	if (const TSharedPtr<SWidget> Box = NameField->GetCachedWidget())
+	{
+		if (SEditableText* Text = FindEditableText(*Box))
+		{
+			// On the last step the hint is what the page asks for, not an aside.
+			static constexpr float AskingOpacity = 0.8f;
+			static constexpr float HintOpacity = 0.35f;
+			Text->SetHintTextOpacity(bTitle ? AskingOpacity : HintOpacity);
+		}
+	}
+	AcTextStyle::StyleTextBox(NameField);
+	if (bTitle)
+	{
+		// The name itself, straight on the scene; the field shows under the pointer and while it is typed in.
+		FEditableTextBoxStyle Style = NameField->GetWidgetStyle();
+		if (bBare)
+		{
+			FSlateBrush Bare = Style.BackgroundImageNormal;
+			Bare.DrawAs = ESlateBrushDrawType::NoDrawType;
+			Style.SetBackgroundImageNormal(Bare);
+			Style.SetBackgroundImageReadOnly(Bare);
+		}
+		Style.TextStyle.SetColorAndOpacity(FSlateColor(AcTextStyle::Accent()));
+		Style.TextStyle.SetShadowOffset(FVector2D(0.0, 1.5));
+		Style.TextStyle.SetShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.75f));
+		Style.SetPadding(FMargin(8.0f, 0.0f));
+		NameField->SetWidgetStyle(Style);
+		NameField->SetForegroundColor(AcTextStyle::Accent());
+	}
+	AcTextStyle::RegisterControlFont(NameField, EAcCreateRole::Identity, AcTextStyle::EAcTextSurface::Shell, Size);
 }
 
 void UAcCharacterCreateStage::PlaceActions(UAcUiButton& Cancel, UAcUiButton& Randomize, UAcUiButton& Submit,
@@ -330,12 +513,6 @@ void UAcCharacterCreateStage::PlaceRows(UWidget& Points, UScrollBox& Rows)
 	RowsColumn->AddChildToVerticalBox(&Points)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, AcCharacterScreenStyle::RowGap));
 	RowsColumn->AddChildToVerticalBox(&Rows)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	Gear->SetScroll(Rows);
-}
-
-void UAcCharacterCreateStage::PlaceSkillDetail(UScrollBox& Detail)
-{
-	SkillDetail = &Detail;
-	RightColumn->AddChildToVerticalBox(&Detail)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 }
 
 void UAcCharacterCreateStage::PlaceMap(UWidget& MapBlock)
@@ -379,8 +556,7 @@ void UAcCharacterCreateStage::ShowFacts(UVerticalBox& Box, TArray<TObjectPtr<UHo
 		Value->SetText(Fact.Value);
 		AcTextStyle::RegisterTextColor(Label, Fact.bHeading ? AcTextStyle::EAcPaletteRole::Accent
 			: AcTextStyle::EAcPaletteRole::TextMuted);
-		AcTextStyle::RegisterTextColor(Value, Fact.bOpen ? AcTextStyle::EAcPaletteRole::Accent
-			: AcTextStyle::EAcPaletteRole::Text);
+		AcTextStyle::RegisterTextColor(Value, AcTextStyle::EAcPaletteRole::Text);
 		CastChecked<UVerticalBoxSlot>(Lines[Index]->Slot)->SetPadding(
 			FMargin(0.0f, Fact.bHeading && Index > 0 ? AcCharacterScreenStyle::GroupGap : 0.0f, 0.0f, 4.0f));
 	}
@@ -406,9 +582,14 @@ void UAcCharacterCreateStage::Present(const FAcCharacterCreateView& View)
 
 	LeftTitle->SetText(View.LeftTitle);
 	LeftNote->SetText(View.LeftNote);
-	RightTitle->SetText(View.RightTitle);
+	const bool bSkills = Step == EStep::Skills;
+	if (!bSkills)
+	{
+		// The skill the player is on names the panel itself (ShowSkill).
+		RightTitle->SetText(View.RightTitle);
+		CreateSetShown(*RightHeading, !View.RightTitle.IsEmpty(), ESlateVisibility::HitTestInvisible);
+	}
 	CreateSetShown(*LeftHeading, !View.LeftTitle.IsEmpty(), ESlateVisibility::HitTestInvisible);
-	CreateSetShown(*RightHeading, !View.RightTitle.IsEmpty(), ESlateVisibility::HitTestInvisible);
 	CreateSetShown(*Genders, Step == EStep::Heritage);
 	CreateSetShown(*ChoiceScroll, bList, ESlateVisibility::Visible);
 	CreateSetShown(*HeritageBox, Step == EStep::Heritage);
@@ -432,16 +613,46 @@ void UAcCharacterCreateStage::Present(const FAcCharacterCreateView& View)
 	CreateSetShown(*RightLoreScroll, !bAttributes && !View.Lore.IsEmpty(), ESlateVisibility::Visible);
 	CreateSetShown(*MapHolder, Step == EStep::Town);
 	CreateSetShown(*ClothingScroll, Step == EStep::Appearance, ESlateVisibility::Visible);
-	if (SkillDetail)
+	CreateSetShown(*SkillWordsScroll, bSkills, ESlateVisibility::Visible);
+	CreateSetShown(*SkillFactsPanel, bSkills);
+	ShowFacts(*SkillFactsBox, SkillFactLines, View.SkillFacts);
+	EverybodysSkills->SetText(View.EverybodysSkills);
+	for (UWidget* Line : {static_cast<UWidget*>(EverybodysHeading), static_cast<UWidget*>(EverybodysSkills)})
 	{
-		CreateSetShown(*SkillDetail, Step == EStep::Skills, ESlateVisibility::Visible);
+		CreateSetShown(*Line, !View.EverybodysSkills.IsEmpty(), ESlateVisibility::HitTestInvisible);
 	}
-	ShowFacts(*LeftFactsBox, LeftFactLines, View.LeftFacts);
-	ShowFacts(*RightFactsBox, RightFactLines, View.RightFacts);
-	CreateSetShown(*LeftFactsScroll, !View.LeftFacts.IsEmpty(), ESlateVisibility::Visible);
-	CreateSetShown(*RightFactsScroll, !View.RightFacts.IsEmpty(), ESlateVisibility::Visible);
+	// Two panels share the side: the words take what they need, the list under them the rest.
+	CastChecked<UVerticalBoxSlot>(RightFrame->Slot)->SetSize(
+		FSlateChildSize(bSkills ? ESlateSizeRule::Automatic : ESlateSizeRule::Fill));
+	const bool bSummary = Step == EStep::Summary;
+	CreateSetShown(*LeftPanel, !bSummary);
 	CreateSetShown(*RightPanel, View.bRightPanel);
+	CreateSetShown(*RightFrame, !bSummary);
 	Gear->Show(View.Gear);
+	Unspent->Show(View.UnspentPoints, View.UnspentCredits);
+
+	WhoText->SetText(View.Who);
+	KnownText->SetText(View.Known);
+	CreateSetShown(*WhoText, !View.Who.IsEmpty(), ESlateVisibility::HitTestInvisible);
+	CreateSetShown(*KnownText, !View.Known.IsEmpty(), ESlateVisibility::HitTestInvisible);
+	UVerticalBox* const BarPlace = bSummary ? ViewBarBelow : ViewBarAbove;
+	if (ViewBarRow->GetParent() != BarPlace)
+	{
+		// What the player waits for or got wrong is said beside the name: over it, or under the summary's words.
+		if (bSummary)
+		{
+			BarPlace->AddChildToVerticalBox(StatusText)->SetPadding(FMargin(0.0f, AcCharacterScreenStyle::RowGap, 0.0f, 0.0f));
+		}
+		BarPlace->AddChildToVerticalBox(ViewBarRow)->SetHorizontalAlignment(HAlign_Center);
+		if (!bSummary)
+		{
+			BarPlace->AddChildToVerticalBox(StatusText)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, AcCharacterScreenStyle::RowGap));
+		}
+	}
+	CastChecked<UVerticalBoxSlot>(ViewBarRow->Slot)->SetPadding(bSummary
+		? FMargin(0.0f, AcCharacterScreenStyle::GroupGap, 0.0f, 0.0f)
+		: FMargin(0.0f, 0.0f, 0.0f, AcCharacterScreenStyle::RowGap));
+	StyleName(false);
 
 	// Hidden, not collapsed: the primary action keeps its place from step to step.
 	Back->SetVisibility(Step == EStep::Heritage ? ESlateVisibility::Hidden : ESlateVisibility::Visible);
@@ -471,11 +682,12 @@ bool UAcCharacterCreateStage::Fit(const FVector2D& ViewSize)
 	// Its text measures a little differently once scaled, so a small change in it is the scale's own and refits nothing.
 	const float ControlsWidth = static_cast<float>(ControlsFit->GetContent()->GetDesiredSize().X);
 	const float TownsHeight = static_cast<float>(TownBox->GetDesiredSize().Y);
+	const bool bRight = RightPanel->GetVisibility() != ESlateVisibility::Collapsed;
 	Gear->Fit(RightRoom - static_cast<float>(RightBorder->GetDesiredSize().Y));
 	if (ViewSize.X <= 1.0 || (ViewSize.Equals(FittedView, 0.5) && FMath::IsNearlyEqual(StepsHeight, FittedSteps, 0.5f) &&
 		FMath::IsNearlyEqual(PanelWidth, FittedPanelWidth) &&
 		FMath::IsNearlyEqual(ControlsWidth, FittedControls, 0.04f * FMath::Abs(FittedControls)) && Step == FittedStep &&
-		FMath::IsNearlyEqual(TownsHeight, FittedTowns, 0.5f)))
+		bRight == bFittedRight && FMath::IsNearlyEqual(TownsHeight, FittedTowns, 0.5f)))
 	{
 		return false;
 	}
@@ -485,6 +697,7 @@ bool UAcCharacterCreateStage::Fit(const FVector2D& ViewSize)
 	FittedPanelWidth = PanelWidth;
 	FittedControls = ControlsWidth;
 	FittedStep = Step;
+	bFittedRight = bRight;
 	FittedTowns = TownsHeight;
 
 	using namespace AcCharacterScreenStyle;
@@ -506,6 +719,20 @@ bool UAcCharacterCreateStage::Fit(const FVector2D& ViewSize)
 	const float PanelTop = Top + StepsHeight + GroupGap;
 	const float PanelBottom = Edge + CreateActionHeight + GroupGap;
 	RightRoom = static_cast<float>(ViewSize.Y) - PanelTop - PanelBottom;
+	if (Step == EAcCharacterCreateStep::Skills)
+	{
+		const float Most = RightRoom * SkillWordsShare;
+		RightFrame->SetMaxDesiredHeight(Most);
+		RightFrame->SetMinDesiredHeight(FMath::Min(Most, SkillWordsHeight * AcUiPresentation::GetTextScale()));
+	}
+	else
+	{
+		RightFrame->ClearMaxDesiredHeight();
+		RightFrame->ClearMinDesiredHeight();
+	}
+	// The scroll bar's own room is taken off, whether or not it shows.
+	static constexpr float ScrollRoom = 14.0f;
+	Skills->Fit(LeftWidth - PanelPadding * 2.0f - ScrollRoom);
 	LeftPanel->SetWidthOverride(LeftWidth);
 	RightPanel->SetWidthOverride(RightWidth);
 	Place(*LeftPanel, FMargin(Edge, PanelTop, 0.0f, PanelBottom));
@@ -516,21 +743,36 @@ bool UAcCharacterCreateStage::Fit(const FVector2D& ViewSize)
 	Place(*RightActions, FMargin(0.0f, 0.0f, Edge, Edge));
 
 	// The name stands under the figure, between the actions.
-	const float Middle = (Edge + LeftWidth + Width - Edge - RightWidth) * 0.5f;
+	const bool bSummary = Step == EAcCharacterCreateStep::Summary;
+	float CentreStart = Edge + LeftWidth + GroupGap;
+	float CentreEnd = Width - Edge - RightWidth - GroupGap;
+	// The summary has no left panel: where there is little room between the actions, its words stand over them, and only
+	// the view's controls between them.
+	const bool bOverActions = bSummary && CentreEnd - CentreStart < WidestSummary;
+	if (bOverActions)
+	{
+		CentreStart = Edge;
+		CentreEnd = bRight ? CentreEnd : Width - Edge;
+	}
+	ViewBarRow->SetMinDesiredHeight(bOverActions ? CreateActionHeight : 0.0f);
+	const float Middle = bOverActions ? (CentreStart + CentreEnd) * 0.5f
+		: (Edge + LeftWidth + Width - Edge - RightWidth) * 0.5f;
 	WantedFigureFraction = Middle / Width;
 	if (bFirst)
 	{
 		FigureFraction = WantedFigureFraction;
 	}
-	static constexpr float WidestCentre = 400.0f;
-	const float CentreStart = Edge + LeftWidth + GroupGap;
-	const float CentreEnd = Width - Edge - RightWidth - GroupGap;
-	const float CentreWidth = FMath::Clamp(CentreEnd - CentreStart, 160.0f, WidestCentre);
+	const float CentreWidth = FMath::Clamp(CentreEnd - CentreStart, 160.0f, bSummary ? WidestSummary : WidestCentre);
 	const float CentreLeft = FMath::Clamp(Middle - CentreWidth * 0.5f, CentreStart, FMath::Max(CentreStart,
 		CentreEnd - CentreWidth));
 	Place(*CentreBox, FMargin(CentreLeft, 0.0f, 0.0f, Edge));
 	CentreBox->SetWidthOverride(CentreWidth);
-	const float ControlsRoom = CentreWidth - CreateViewBarPadding * 2.0f;
+	const float NameWidth = bSummary ? FMath::Min(CentreWidth, NameTitleWidth * AcUiPresentation::GetTextScale()) : CentreWidth;
+	NameFrame->SetWidthOverride(NameWidth);
+	NameRoom = NameWidth - 24.0f;
+	StyleName(false);
+	const float ControlsRoom = FMath::Min(CentreWidth, bOverActions ? Width - (Edge + PanelWidth + GroupGap) * 2.0f : CentreWidth)
+		- CreateViewBarPadding * 2.0f;
 	ControlsFit->SetUserSpecifiedScale(ControlsWidth > ControlsRoom ? ControlsRoom / ControlsWidth : 1.0f);
 
 	// Under the towns, in the room they leave; on a small screen they scroll over the least of it.
@@ -539,6 +781,28 @@ bool UAcCharacterCreateStage::Fit(const FVector2D& ViewSize)
 	const float PanelRoom = static_cast<float>(ViewSize.Y) - PanelTop - PanelBottom - PanelPadding * 2.0f;
 	MapEdge = FMath::Clamp(PanelRoom - HeadingRoom - GroupGap - TownsHeight, SmallestMap, LeftWidth - PanelPadding * 2.0f);
 	return true;
+}
+
+float UAcCharacterCreateStage::GetHeadCover() const
+{
+	return FittedView.Y <= 1.0 ? 0.0f : AcCharacterScreenStyle::HeadClear +
+		(CastChecked<UOverlaySlot>(StepsColumn->Slot)->GetPadding().Top + FittedSteps) / static_cast<float>(FittedView.Y);
+}
+
+float UAcCharacterCreateStage::GetFootCover() const
+{
+	/** The name and the view's controls, on every step but the last. */
+	static constexpr float UsualCover = 0.17f;
+	if (Step != EAcCharacterCreateStep::Summary || FittedView.Y <= 1.0)
+	{
+		return UsualCover;
+	}
+	// A line that comes and goes moves nobody.
+	const double Status = StatusText->GetVisibility() == ESlateVisibility::Collapsed ? 0.0
+		: StatusText->GetDesiredSize().Y + AcCharacterScreenStyle::RowGap;
+	const double Words = CentreBox->GetDesiredSize().Y - Status + AcCharacterScreenStyle::GroupGap +
+		CastChecked<UOverlaySlot>(CentreBox->Slot)->GetPadding().Bottom;
+	return FMath::Max(UsualCover, static_cast<float>(Words / FittedView.Y));
 }
 
 bool UAcCharacterCreateStage::IsOverPanels(const FVector2D& ScreenPosition) const
@@ -579,7 +843,7 @@ FString UAcCharacterCreateStage::GetFocusedName() const
 			return Genders->GetName() + AcUiKitChrome::NameSeparator + Tab->GetName();
 		}
 	}
-	for (const UAcUiButton* Button : {Back.Get(), Next.Get()})
+	for (const UAcUiButton* Button : {Back.Get(), Next.Get(), &Unspent->GetPointsButton(), &Unspent->GetCreditsButton()})
 	{
 		if (Button->HasKeyboardFocus())
 		{
@@ -591,8 +855,12 @@ FString UAcCharacterCreateStage::GetFocusedName() const
 
 void UAcCharacterCreateStage::ApplyTheme(UScrollBox& Rows)
 {
-	for (UScrollBox* Scroll : {ChoiceScroll.Get(), LeftFactsScroll.Get(), RightLoreScroll.Get(), ClothingScroll.Get(),
-		RightFactsScroll.Get(), SkillDetail.Get(), &Rows})
+	if (NameField)
+	{
+		StyleName(true);
+	}
+	for (UScrollBox* Scroll : {ChoiceScroll.Get(), RightLoreScroll.Get(), ClothingScroll.Get(), SkillWordsScroll.Get(),
+		SkillFactsScroll.Get(), &Rows})
 	{
 		if (Scroll)
 		{

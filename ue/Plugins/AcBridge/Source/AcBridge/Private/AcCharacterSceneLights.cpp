@@ -92,6 +92,7 @@ void UAcCharacterSceneLights::Update(
 		Rig->SetRootComponent(Root);
 		Root->RegisterComponent();
 		Lights.Reset();
+		Glows.Reset();
 		for (const FSceneLight& Setup : SceneLights)
 		{
 			USpotLightComponent* Light = NewObject<USpotLightComponent>(Rig);
@@ -116,16 +117,6 @@ void UAcCharacterSceneLights::Update(
 			Light->RegisterComponent();
 			Lights.Add(Light);
 		}
-		Glow = NewObject<UPointLightComponent>(Rig);
-		Glow->SetMobility(EComponentMobility::Movable);
-		Glow->IntensityUnits = ELightUnits::Unitless;
-		Glow->bUseInverseSquaredFalloff = false;
-		Glow->LightFalloffExponent = 2.0f;
-		Glow->Intensity = 0.0f;
-		Glow->SourceRadius = 40.0f;
-		Glow->VolumetricScatteringIntensity = 0.0f;
-		Glow->SetupAttachment(Root);
-		Glow->RegisterComponent();
 		Haze = NewObject<ULocalFogVolumeComponent>(Rig);
 		Haze->SetMobility(EComponentMobility::Movable);
 		Haze->SetHeightFogFalloff(HazeFalloff);
@@ -156,16 +147,36 @@ void UAcCharacterSceneLights::Update(
 			Lights[Index]->SetIntensity(Intensity);
 		}
 	}
-	Glow->SetVisibility(Spot.GlowIntensity > 0.0f);
-	if (Spot.GlowIntensity > 0.0f)
+	while (Glows.Num() < Spot.Glows.Num())
 	{
-		Glow->SetWorldLocation(Feet + FRotator(0.0, Spot.CameraYaw, 0.0).RotateVector(
-			FVector(Spot.GlowForward, Spot.GlowRight, Spot.GlowHeight)));
-		Glow->SetAttenuationRadius(Spot.GlowReach);
-		Glow->SetLightColor(Spot.GlowColor);
-		const float Flicker = Spot.bGlowFlickers
+		UPointLightComponent* Light = NewObject<UPointLightComponent>(Rig);
+		Light->SetMobility(EComponentMobility::Movable);
+		Light->IntensityUnits = ELightUnits::Unitless;
+		Light->bUseInverseSquaredFalloff = false;
+		Light->LightFalloffExponent = 2.0f;
+		Light->Intensity = 0.0f;
+		Light->SourceRadius = 40.0f;
+		Light->VolumetricScatteringIntensity = 0.0f;
+		Light->SetupAttachment(Rig->GetRootComponent());
+		Light->RegisterComponent();
+		Glows.Add(Light);
+	}
+	for (int32 Index = 0; Index < Glows.Num(); ++Index)
+	{
+		UPointLightComponent& Light = *Glows[Index];
+		Light.SetVisibility(Spot.Glows.IsValidIndex(Index));
+		if (!Spot.Glows.IsValidIndex(Index))
+		{
+			continue;
+		}
+		const FAcCharacterSceneGlow& Glow = Spot.Glows[Index];
+		Light.SetWorldLocation(Feet + FRotator(0.0, Spot.CameraYaw, 0.0).RotateVector(
+			FVector(Glow.Forward, Glow.Right, Glow.Height)));
+		Light.SetAttenuationRadius(Glow.Reach);
+		Light.SetLightColor(Glow.Color);
+		const float Flicker = Glow.bFlickers
 			? 1.0f + AcFlameFlicker::Strength() * AcFlameFlicker::Wave(World.GetTimeSeconds(), 0.0f) : 1.0f;
-		Glow->SetIntensity(Spot.GlowIntensity * ExposureScale * Flicker);
+		Light.SetIntensity(Glow.Intensity * ExposureScale * Flicker);
 	}
 	Haze->SetVisibility(Spot.HazeDensity > 0.0f);
 	if (Spot.HazeDensity > 0.0f)
@@ -220,6 +231,6 @@ void UAcCharacterSceneLights::Clear()
 	}
 	Rig = nullptr;
 	Lights.Reset();
-	Glow = nullptr;
+	Glows.Reset();
 	Haze = nullptr;
 }

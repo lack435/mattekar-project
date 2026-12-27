@@ -360,6 +360,18 @@ static void VerifyGamepadTargets()
 	assert(Use(Vendor) == Vendor);
 	assert(!Use(Townsfolk));
 	assert(!Use(0));
+	// Stood in and a step past its middle, a house's marker is still what is used, not what lies on ahead.
+	constexpr uint32_t Marker = 0x8000000Du;
+	Scene.Place(Marker, -0.15f, 0, 0, 0);
+	CanUse = [=](uint32_t Id) { return Id == Item || Id == Marker; };
+	Context.Player.Rotation = {Half, 0.0f, 0.0f, -Half};
+	assert(Use(0) == Marker);
+	Scene.Place(Marker, -0.6f, 0, 0, 0);
+	assert(Use(0) == Item); // just behind the player
+	Scene.Place(Marker, -0.15f, 0, 0x1000, 0);
+	assert(Use(0) == Item); // an open door, stood in on the way through
+	Scene.Pickup(Marker);
+	Context.Player.Rotation = {Half, 0.0f, 0.0f, Half};
 
 	// A pile: from a corpse done with, a step goes to the nearest still to be opened, and one behind the player comes
 	// before one done with in front.

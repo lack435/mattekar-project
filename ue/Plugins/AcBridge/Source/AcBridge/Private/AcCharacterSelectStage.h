@@ -95,6 +95,8 @@ public:
 	bool Fit(const FVector2D& ViewSize);
 	/** Where across the view the figure belongs: the middle of what the list leaves free. */
 	float GetFigureFraction() const { return FigureFraction; }
+	/** How much of the view's height the server's name takes from the top, 0 to 1: the highest hair stays under it. */
+	float GetHeadCover() const;
 	/** How much of the view's height the name and Enter World take from the bottom, 0 to 1. */
 	float GetFootCover() const;
 	/** The view has room for the tip. */
@@ -126,6 +128,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UVerticalBox> ListFoot = nullptr;
 	UPROPERTY(Transient) TObjectPtr<class USizeBox> CentreBox = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UWidget> NameRow = nullptr;
+	/** Behind the name where large text lifts it over the screen's own shade; none at the usual size. */
+	UPROPERTY(Transient) TObjectPtr<UWidget> NameShade = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> NameText = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> DetailText = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> StatusText = nullptr;

@@ -19,6 +19,18 @@ void UAcLegacyViewDomain::RememberSessionViewChoice(bool bOriginal)
 		SessionSettings->SetOriginalViewSelectedForSession(bOriginal);
 	}
 	bResumeSessionViewPending = false;
+	bResumingSessionView = false;
+}
+
+bool UAcLegacyViewDomain::IsOriginalViewStanding() const
+{
+	if (Mode == EAcLegacyViewMode::Original)
+	{
+		return true;
+	}
+	return SessionSettings && SessionSettings->IsOriginalViewSelectedForSession() && IsEnabled() &&
+		(!bLatestInWorld || bResumeSessionViewPending ||
+			(bResumingSessionView && (bEmulationEntryPending || Mode == EAcLegacyViewMode::WaitingForFreshFrame)));
 }
 
 void UAcLegacyViewDomain::TickSessionViewChoice(bool bInWorld, bool bEnteringWorld)
@@ -38,6 +50,6 @@ void UAcLegacyViewDomain::TickSessionViewChoice(bool bInWorld, bool bEnteringWor
 		// Readiness refusals are silent. Once admitted, one ordinary entry owns its
 		// existing deadline and fallback; do not retry a failed entry every frame.
 		bResumeSessionViewPending = false;
-		RequestEnter();
+		bResumingSessionView = RequestEnter();
 	}
 }

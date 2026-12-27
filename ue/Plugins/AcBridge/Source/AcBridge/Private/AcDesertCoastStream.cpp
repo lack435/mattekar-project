@@ -255,6 +255,18 @@ UAcRegionalSceneryData* FAcDesertCoastStream::Realize(UAcRegionalScenerySubsyste
 	return Region;
 }
 
+FSoftObjectPath FAcDesertCoastStream::FindGround(uint32 Word, const FSoftObjectPath& Native, bool bOnMountain) const
+{
+	for (int32 Index = CoastMeshCount; Covers(Word) && Index + 2 < Kit.Num(); Index += 3)
+	{
+		if (Kit[Index] == Native)
+		{
+			return Kit[Index + (bOnMountain ? 2 : 1)];
+		}
+	}
+	return FSoftObjectPath();
+}
+
 bool FAcDesertCoastStream::IsPending(uint32 Word) const
 {
 	const FPage* Page = Pages.Find(Word);

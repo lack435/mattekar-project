@@ -25,6 +25,8 @@ namespace AcCore
 		uint8_t HouseRestrictionTimestamp = 0;
 		// The description can still receive updates while its landblock is unloaded.
 		std::optional<double> VisibilityExpiry;
+		/** New whenever Description's setup or appearance is written, and never given out twice in this process. */
+		uint64_t LookRevision = 0;
 	};
 
 	struct FObjectVisibilityChanges

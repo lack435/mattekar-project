@@ -256,6 +256,8 @@ void UAcWorldPortalComponent::UpdateLighting(float Phase, float DistanceCm)
 		GroundGlow->SetInnerConeAngle(70.f);
 		GroundGlow->SetOuterConeAngle(86.f);
 	}
+	Glow->SetForceCachedShadowsForMovablePrimitives(UAcSetupLightService::HoldsPortalTreeShadows());
+	GroundGlow->SetForceCachedShadowsForMovablePrimitives(UAcSetupLightService::HoldsPortalTreeShadows());
 	// Like the life stone, a soft nearby glow and a broad downward wash keep the
 	// energy grounded between pulses. The portal retains its native hue and seven-
 	// second heart cycle; the source light keeps its native color and range and swells

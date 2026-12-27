@@ -21,9 +21,9 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ue_engine  # noqa: E402
 
-# lack435/UnrealEngine#52: distance fields built at run time can stay compressed in memory, which the
-# plugin code calls.
-MINIMUM_ENGINE_COMMIT = "553d8694e3a630f2b9974210c2f20f1dd214ece9"
+# lack435/UnrealEngine#54 (includes #53, texture streamer instance-view reuse): virtual shadow maps
+# hold WPO still for lights that cache movable shadows (#9811).
+MINIMUM_ENGINE_COMMIT = "132204e4c255809e801c648fe5123ea138a44001"
 
 UPDATE_HINT = ("update it with `git -C engine pull --ff-only` on the fork's release branch, then "
                "rebuild the engine and editor (`py tools/setup_and_refresh.py`, or the unreal-mcp "

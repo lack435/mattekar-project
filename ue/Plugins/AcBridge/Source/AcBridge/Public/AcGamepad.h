@@ -6,6 +6,7 @@
 
 class IConsoleVariable;
 struct FAcInputBindingSet;
+struct FAcInputActionDefinition;
 struct FAcInputChord;
 
 /** The device the player touched last; the UI's button pictures follow it. */
@@ -64,9 +65,12 @@ namespace AcGamepad
 	};
 	ACBRIDGE_API TConstArrayView<FDefaultButton> DefaultButtons();
 
+	/** Whether a pad button can do Definition: not what is the mouse's, its wheel's or the arrow keys' own. */
+	ACBRIDGE_API bool TakesButton(const FAcInputActionDefinition& Definition);
+
 	/**
-	 * The default button ActionId has over Bindings, the player's own set. None while the player bound a pad button to
-	 * that action, or that button to anything, by hand: a hand binding always wins.
+	 * The default button ActionId has over Bindings, the player's own set. None while the player bound another first
+	 * button to that action, or that button to anything, by hand: a hand binding always wins.
 	 */
 	ACBRIDGE_API FKey FindDefaultButton(const FAcInputBindingSet& Bindings, FName ActionId);
 	/** Lays every default button over the player's own set. For the live set only: the result is never saved. */

@@ -356,6 +356,18 @@ private:
 	 * that changed.
 	 */
 	bool UpdateCreatorCompactLayout();
+	/**
+	 * Whether a skill can step down and up now. While a heritage, gender or profession edit settles, they keep their last
+	 * settled states (review 16).
+	 */
+	TPair<bool, bool> FindCreationSkillSteps(int32 SkillId);
+	/**
+	 * The same page over the scene (#9476, AcPreWorldScreenSkillsScene.cpp): the skills by what they are for, each in its
+	 * place whatever its level.
+	 */
+	void RebuildCreateSkills();
+	void RefreshCreateSkillWords();
+	FString DescribeCreateSkills() const;
 	UAcUiListRow* FindOrAddCreationSkillRow(int32 SkillId);
 	UAcUiSection* FindOrAddCreationSkillSection(int32 Section);
 	void HandleCreationSkillRowClicked(UAcUiListRow& Row, const FAcUiPayload& Payload);
@@ -496,10 +508,13 @@ private:
 	void TickCreateGear(float DeltaSeconds);
 	/** A page's choices as a list: its options, in the catalog's order, by the art's names. */
 	void PresentCreateChoices(EAcPreWorldCreationField Field);
-	/** The summary: who the character is at the left, what they can do at the right. */
-	void GatherCreateFacts(TArray<FAcCharacterCreateFact>& OutPerson, TArray<FAcCharacterCreateFact>& OutSkills) const;
-	/** The trained and specialized skills with their scores (AcPreWorldScreenSkills.cpp). */
-	void GatherCreateSkillFacts(TArray<FAcCharacterCreateFact>& OutFacts) const;
+	/** The summary's words under the name: who the character is and where they go, and the skills they are best at. */
+	FText DescribeCreateCharacter() const;
+	FText DescribeBestSkills() const;
+	/** The summary's way back to what is not spent: the attribute points, or the skill credits. */
+	void HandleCreateSpend(bool bPoints);
+	/** The trained and specialized skills with their scores; those everybody has go to OutEverybodys when it is given. */
+	void GatherCreateSkillFacts(TArray<FAcCharacterCreateFact>& OutFacts, FText* OutEverybodys = nullptr) const;
 	/** The appearance choice just made: the camera comes in for the head and goes back out for the clothes. */
 	void FrameCreationField(EAcPreWorldCreationField Field);
 	/** The arrow keys over the scene, by where things are: Direction is (-1, 0) for Left, (0, 1) for Down. */
@@ -526,9 +541,12 @@ private:
 	TArray<UWidget*> GatherCreateControls() const;
 	/** Where the keyboard goes from the step line: the step's current choice, or its first control. */
 	UWidget* FindCreateEntry() const;
+	/** Where the last step starts: Create once the character is ready, or its name. */
+	UWidget* FindSummaryStart() const;
 	/** Give Widget the keyboard and bring it into its list's view; a skill's button selects its skill. */
 	void FocusCreateControl(UWidget& Widget);
 	void HandleCreateChoice(int32 Value, EAcPreWorldCreationField Field);
+	void HandleCreateSkill(int32 SkillId, int32 Direction);
 	/** Something worn (headgear too), whose rows go across the figure from the face's. */
 	static bool IsWornField(EAcPreWorldCreationField Field);
 	/** The appearance rows as the scene's narrow panels say them: each part's name once, then its color and shade. */
@@ -689,6 +707,8 @@ private:
 	/** Sections the player collapsed (not kept: the creator opens with every section expanded). */
 	TSet<int32> CollapsedCreationSkillSections;
 	int32 SelectedCreationSkill = INDEX_NONE;
+	/** Over the scene: the rows were put in order while the draft was still settling, so once more when it has. */
+	bool bCreateSkillOrderUnsettled = false;
 	/** The Text Scale the rows' button columns were arranged at. */
 	float CreationSkillTextScale = -1.0f;
 	/** A click on a row's button that moves it waits until Slate lets the clicked tree go (#1928). */
@@ -696,6 +716,9 @@ private:
 	/** The list's scroll offset before a skill step, kept through its re-sort for the frames left (#8355). */
 	float CreationSkillHeldScroll = 0.0f;
 	int32 CreationSkillHeldScrollFrames = 0;
+	/** Over the scene, the page just opened: for the frames left, until its rows are laid out, the skill it opens at is
+	 *  brought to the middle of the list. */
+	int32 CreationSkillOpenFrames = 0;
 	/** The roster rows shown now, in order: the first entries of the slot pool below. */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UAcPreWorldRosterButton>> RosterButtons;
@@ -795,6 +818,11 @@ private:
 	bool bSceneOnTheWay = false;
 	/** A refresh waits for the old screen's interface to leave (IsChangingStage). */
 	bool bRefreshHeld = false;
+	/** Character select: scrolls the selected row whole into view when the selection, its place in the list or the list's size changes. */
+	void KeepSelectedRowInView();
+	int64 RowInViewGid = 0;
+	/** The list's height, and that of its rows down to the selected one, when that was last done. */
+	FVector2D RowInViewSize = FVector2D::ZeroVector;
 	/** How long the way into the world has taken so far, over the scene. */
 	float EnteringSeconds = 0.0f;
 	float LastFigurePointer = 0.0f;

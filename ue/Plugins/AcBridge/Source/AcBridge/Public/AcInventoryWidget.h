@@ -278,6 +278,8 @@ public:
 	FAcUiRichTooltipContent BuildBurdenTooltip() const;
 	/** The footer's status line: only what the game does not say (a refusal, progress, target mode's ask). */
 	void SetFooter(const FText& Text, EAcUiTone Tone);
+	/** Take back the footer's line when it is a refusal; how a combine or a move ended badly stays. */
+	void ClearRefusal();
 	/**
 	 * F3 (ADR 0040): target mode asks here, under the body: Key is the Protected or Favorite question
 	 * (AcInventoryWidgetParts::TargetUseForcePromptKey) or the client's (TargetUseQuestionPromptKey).
@@ -945,6 +947,8 @@ private:
 	/** The compaction and bulk-move states the footer last saw (EAcInventory*State), so an outcome shows once. */
 	uint8 LastCompactionState = 0;
 	uint8 LastBulkMoveState = 0;
+	/** The footer shows how a combine or a move ended badly: ClearRefusal leaves that line (#9801). */
+	bool bBatchFailureShown = false;
 	TSet<int64> BulkSelectedIids;
 	EAcInventoryView CurrentView = EAcInventoryView::PhysicalBags;
 	EAcInventorySort CurrentSort = EAcInventorySort::Physical;

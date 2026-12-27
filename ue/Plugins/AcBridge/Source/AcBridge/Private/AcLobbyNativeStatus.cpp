@@ -1,6 +1,10 @@
 #include "AcLobbyNativeStatus.h"
 
+#include "AcCore/AcCharacterGenerationDat.h"
+#include "AcCore/AcDatContainer.h"
 #include "AcNativeSessionTypes.h"
+
+#include <filesystem>
 
 FText AcLobbyNativeStatus::DescribeError(EAcNativeSessionError Error, bool bNeedsGdleSetting)
 {
@@ -32,6 +36,24 @@ FText AcLobbyNativeStatus::DescribeError(EAcNativeSessionError Error, bool bNeed
 	default:
 		return NSLOCTEXT("MattekarLobby", "NativeConnectionLost", "The connection to the server ended.");
 	}
+}
+
+FText AcLobbyNativeStatus::DescribeClassicServerDats(const FString& DatDirectory, const FString& CustomDatFolderName)
+{
+	AcCore::FDatContainer Portal;
+	if (!Portal.Open(std::filesystem::path(*DatDirectory) / "client_portal.dat") ||
+		!AcCore::LacksOriginalWeaponSkills(Portal))
+	{
+		return FText::GetEmpty();
+	}
+	return FText::Format(NSLOCTEXT("MattekarLobby", "NativeClassicServerDats",
+		"This server runs an early version of Asheron's Call, but {0} from a later one. The world would look wrong, and "
+		"the server would refuse most new characters. Get the server's own data files, add their folder in Mattekar Setup, "
+		"then choose it as this server's Game Data Folder on My servers. To play anyway, press Play again."),
+		CustomDatFolderName.IsEmpty()
+			? NSLOCTEXT("MattekarLobby", "NativeClassicRetailDats", "your Asheron's Call data files are")
+			: FText::Format(NSLOCTEXT("MattekarLobby", "NativeClassicCustomDats", "the data files in \"{0}\" are"),
+				FText::FromString(CustomDatFolderName)));
 }
 
 FText AcLobbyNativeStatus::DescribeServerEnd(const FString& ServerText, const FString& CustomDatFolderName)

@@ -287,6 +287,25 @@ static bool IsNearAutumnWater(const UAcWaterDomain* Water, const FVector& Absolu
 	return false;
 }
 
+// Whether Winter's snow is cleared underfoot by a road. Terrain vertices are 24 m apart, so a road vertex only says
+// that a road is near: the drawn road decides, or its snowy verges fall silent too (#9825).
+static bool IsOnClearedRoad(UAcWorldStreamer& Streamer, uint32 Landblock, const FVector& AcLocalOrigin, uint16 TerrainWord)
+{
+	// The road share at which the terrain's snow is fully gone (AcSeasonRoadClearance, AcSeasonCover.ush).
+	constexpr float ClearedRoadWeight = 0.3f;
+	if ((TerrainWord & 0x3u) == 0u)
+	{
+		return false;
+	}
+	float SnowClimate = 0.0f;
+	float VisibleSnowCover = 0.0f;
+	float SkyExposure = 0.0f;
+	float RoadWeight = 0.0f;
+	uint8 TerrainType = 0;
+	return !Streamer.TrySampleEnvironmentSurface(Landblock, AcLocalOrigin, -1.0f, SnowClimate, VisibleSnowCover,
+		SkyExposure, RoadWeight, TerrainType) || RoadWeight >= ClearedRoadWeight;
+}
+
 void UAcAudioDomain::UpdateSeasonAudio(const FAcFrameContextV2& Ctx, const AcWindGust::FState& Wind,
 	const FAcFootfall& Footfall)
 {
@@ -311,7 +330,8 @@ void UAcAudioDomain::UpdateSeasonAudio(const FAcFrameContextV2& Ctx, const AcWin
 			const bool bAuthoredSnow = Assets && Assets->FindTerrainClimate(TerrainType) == EAcTerrainClimate::Snow;
 			bWinterGround = bAuthoredSnow || Season->IsSeasonalSnowClimate(TerrainType, Frame.PlayerLandblock);
 			// Roads are cleared (ADR 0062 section 4), and a room's floor holds no snow.
-			bOnSnow = bWinterGround && (TerrainWord & 0x3u) == 0u && !Ctx.WorldPresentation().bInEnvCell;
+			bOnSnow = bWinterGround && !Ctx.WorldPresentation().bInEnvCell &&
+				!IsOnClearedRoad(*WorldStreamer, Frame.PlayerLandblock, Frame.PlayerAcLocalOrigin, TerrainWord);
 		}
 	}
 

@@ -298,6 +298,10 @@ namespace AcCore::RynthLink
 	AC_CORE_API void AppendUiKey(std::vector<uint8_t>& Events, uint16_t VirtualKey, bool bDown);
 	AC_CORE_API void AppendUiCharacter(std::vector<uint8_t>& Events, uint32_t Codepoint);
 	AC_CORE_API void AppendUiFocusLost(std::vector<uint8_t>& Events);
+	// Multiplies a frame's vertices and clip rectangles by Factor, for a client that draws them larger than Rynth does.
+	AC_CORE_API void ScaleUiFrame(FUiFrame& Frame, float Factor);
+	// Multiplies the pointer positions in a list of UI_INPUT events by Factor; an unknown event ends the reading there.
+	AC_CORE_API void ScaleUiPointer(std::vector<uint8_t>& Events, float Factor);
 
 	// Shapes in the world (SPEC.md "Shapes in the world"): points in one landblock's frame, D3D axes (X east, Y up,
 	// Z north), metres from its south-west corner.

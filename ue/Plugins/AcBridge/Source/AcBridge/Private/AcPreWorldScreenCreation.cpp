@@ -375,7 +375,9 @@ void UAcPreWorldScreen::RefreshCreationPoints()
 	// The presented draft's credits, so the number follows a drag or a typed value at once (the header's line too).
 	const int32 Remaining = bAttributes ? Domain->GetPresentedRemainingAttributeCredits()
 		: Domain->GetPresentedRemainingSkillCredits();
-	CreationPointsLabel->SetText(bAttributes
+	CreationPointsLabel->SetText(CreateStage ? (bAttributes
+		? NSLOCTEXT("MattekarPreWorld", "CreationAttributePointsLeft", "Attribute Points Left")
+		: NSLOCTEXT("MattekarPreWorld", "CreationSkillCreditsLeft", "Skill Credits Left")) : bAttributes
 		? NSLOCTEXT("MattekarPreWorld", "CreationAttributePointsRemaining", "Attribute Points Remaining")
 		: NSLOCTEXT("MattekarPreWorld", "CreationSkillCreditsRemaining", "Skill Credits Remaining"));
 	CreationPointsValue->SetText(FText::AsNumber(Remaining));

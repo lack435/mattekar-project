@@ -69,7 +69,8 @@ bool FAcFootfallClockCrossingTest::RunTest(const FString&)
 		{11.0f, true, false}};
 	const auto Count = [&](double From, double To, bool bForward)
 	{
-		return FAcFootfallClock::CountCrossings(Plants, From, To, 0, 19, bForward);
+		double ShareSince = 0.0;
+		return FAcFootfallClock::CountCrossings(Plants, From, To, 0, 19, bForward, ShareSince);
 	};
 	TestEqual(TEXT("Short of a plant"), Count(7.0, 8.9, true), 0);
 	TestEqual(TEXT("Passing one"), Count(8.5, 9.5, true), 1);
@@ -79,6 +80,15 @@ bool FAcFootfallClockCrossingTest::RunTest(const FString&)
 	TestEqual(TEXT("Reverse play meets the reverse plants"), Count(12.0, 10.0, false), 1);
 	TestEqual(TEXT("Reverse play across the wrap"), Count(1.5, 19.5, false), 1);
 	TestEqual(TEXT("A small step back is not a whole loop"), Count(10.0, 9.8, true), 0);
+
+	// #9825: a plant is timed from where the cursor passed it, so a long frame does not move it towards the next.
+	double ShareSince = -1.0;
+	FAcFootfallClock::CountCrossings(Plants, 8.0, 17.5, 0, 19, true, ShareSince);
+	TestEqual(TEXT("Share of the step since the plant a long frame covered"), ShareSince, 8.5 / 9.5);
+	FAcFootfallClock::CountCrossings(Plants, 18.5, 0.5, 0, 19, true, ShareSince);
+	TestEqual(TEXT("Share of the step since a plant before the loop's wrap"), ShareSince, 0.75);
+	FAcFootfallClock::CountCrossings(Plants, 12.0, 10.0, 0, 19, false, ShareSince);
+	TestEqual(TEXT("Share of the step since a plant met in reverse"), ShareSince, 0.5);
 
 	// Frame-rate independence: a loop played in coarse or fine frames lands the same steps.
 	for (const double Step : {0.25, 1.0, 3.3})

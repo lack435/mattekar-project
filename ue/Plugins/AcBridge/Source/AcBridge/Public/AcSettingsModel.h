@@ -219,6 +219,7 @@ struct ACBRIDGE_API FMattekarEngineSettingsValues
 {
 	GENERATED_BODY()
 
+	/** The size DisplayMode uses: the desktop's in Borderless, else the player's for that mode. Set with the two below. */
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Settings")
 	FIntPoint Resolution = FIntPoint(1280, 720);
 	/** EWindowMode::Type encoded as 0=Fullscreen, 1=Borderless, 2=Windowed. */
@@ -240,7 +241,20 @@ struct ACBRIDGE_API FMattekarEngineSettingsValues
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Settings") int32 ShadingQuality = 2;
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Settings") int32 LandscapeQuality = 2;
 
+	/** What Resolution goes to in each mode: the player's last size there (zero is none yet) and the desktop's. */
+	FIntPoint FullscreenResolution = FIntPoint(0, 0);
+	FIntPoint WindowedResolution = FIntPoint(0, 0);
+	FIntPoint DesktopResolution = FIntPoint(0, 0);
+
 	static FMattekarEngineSettingsValues FromSettings(const UGameUserSettings& Settings);
+	/** The mode, the sizes and the desktop as they are now; nothing else changes. */
+	void ReadDisplay(const UGameUserSettings& Settings);
+	void CopyDisplay(const FMattekarEngineSettingsValues& Other);
+	bool IsBorderless() const { return DisplayMode == 1; }
+	/** Goes to a mode and to its size (#9822). */
+	void SetDisplayMode(int32 Value);
+	/** The current mode's size; refused in Borderless, which always uses the desktop's, and for an unusable size. */
+	bool SetResolution(FIntPoint Value);
 	void ApplyNonResolution(UGameUserSettings& Settings) const;
 	void ApplyResolution(UGameUserSettings& Settings) const;
 	void Validate();
@@ -328,6 +342,8 @@ public:
 
 	void SetCommitted(const FMattekarLocalSettingsValues& Values);
 	void SetEngineCommitted(const FMattekarEngineSettingsValues& Values);
+	/** The game's display changed outside Settings: committed and drafted, unless the player has a display change pending. */
+	void AdoptEngineDisplay(const FMattekarEngineSettingsValues& Values);
 	void SetBindingsCommitted(const FAcInputBindingSet& Values);
 	void SetBindingProfilesCommitted(FAcInputBindingProfiles Values);
 	FMattekarLocalSettingsValues& EditDraft() { return Draft; }

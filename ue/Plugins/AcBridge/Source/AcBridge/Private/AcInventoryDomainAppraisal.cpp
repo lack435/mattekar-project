@@ -241,6 +241,7 @@ void UAcInventoryDomain::TickBackgroundAppraisal(FAcBridgeInputWriter* Writer, c
 	if (Model->GetPlayerEpoch() != BackgroundAppraisalEpoch)
 	{
 		BackgroundAppraisal.Reset();
+		BackgroundAppraisalQueuedPlatformSeconds = 0.0;
 		BackgroundAppraisalEpoch = Model->GetPlayerEpoch();
 		BackgroundAppraisalHold = EAcBackgroundAppraisalHold::None;
 		bBackgroundAppraisalLongHoldLogged = false;
@@ -261,6 +262,23 @@ void UAcInventoryDomain::TickBackgroundAppraisal(FAcBridgeInputWriter* Writer, c
 		if (Writer->ReadAppraisalAck(Ack) && Ack.RequestSeq == AwaitedSeq)
 		{
 			BackgroundAppraisal.NoteAck(Ack.RequestSeq, Ack.Result, Now);
+		}
+	}
+	if (NativeLobby && BackgroundAppraisal.IsAwaitingSend())
+	{
+		const int64 WaitingIid = BackgroundAppraisal.GetInFlightIid();
+		double SentAt = 0.0;
+		const EAcNativeAppraisalDispatch Dispatch = WaitingIid > 0 && WaitingIid <= 0xFFFFFFFFll
+			? NativeLobby->GetNativeAppraisalDispatch(static_cast<uint32>(WaitingIid),
+				BackgroundAppraisalQueuedPlatformSeconds, SentAt)
+			: EAcNativeAppraisalDispatch::None;
+		if (Dispatch == EAcNativeAppraisalDispatch::Sent)
+		{
+			BackgroundAppraisal.NoteDispatched(WaitingIid, Now);
+		}
+		else if (Dispatch == EAcNativeAppraisalDispatch::None)
+		{
+			BackgroundAppraisal.CancelAwaitingSend();
 		}
 	}
 	BackgroundAppraisal.Tick(Now);
@@ -309,7 +327,8 @@ void UAcInventoryDomain::TickBackgroundAppraisal(FAcBridgeInputWriter* Writer, c
 	}
 
 	int64 Iid = 0;
-	const EAcBackgroundAppraisalHold Hold = BackgroundAppraisal.Next(*Model, Gate, Focus, Now, Iid);
+	bool bHover = false;
+	const EAcBackgroundAppraisalHold Hold = BackgroundAppraisal.Next(*Model, Gate, Focus, Now, Iid, &bHover);
 	NoteBackgroundAppraisalHold(Hold, Now);
 	if (Hold != EAcBackgroundAppraisalHold::None || Iid <= 0 || Iid > 0xFFFFFFFFll)
 	{
@@ -318,9 +337,22 @@ void UAcInventoryDomain::TickBackgroundAppraisal(FAcBridgeInputWriter* Writer, c
 	const uint32 ObjectId = static_cast<uint32>(Iid);
 	if (NativeLobby)
 	{
-		if (NativeLobby->RequestNativeAppraise(ObjectId, /*bBackground=*/true) == EAcNativeGameplayResult::Queued)
+		const double QueuedAt = FPlatformTime::Seconds();
+		if (NativeLobby->RequestNativeAppraise(ObjectId, /*bBackground=*/true, /*bHoldAdminTarget=*/false, bHover) ==
+			EAcNativeGameplayResult::Queued)
 		{
-			BackgroundAppraisal.NoteQueued(Iid, Now);
+			if (NativeLobby->HasNativeAppraisalSpacing())
+			{
+				if (!BackgroundAppraisal.IsAwaitingSend() || BackgroundAppraisal.GetInFlightIid() != Iid)
+				{
+					BackgroundAppraisalQueuedPlatformSeconds = QueuedAt;
+				}
+				BackgroundAppraisal.NoteAwaitingSend(Iid, bHover);
+			}
+			else
+			{
+				BackgroundAppraisal.NoteQueued(Iid, Now);
+			}
 		}
 		else
 		{

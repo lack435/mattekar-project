@@ -5,6 +5,7 @@
 #include "HAL/Platform.h"
 #include "Math/Color.h"
 #include "Math/MathFwd.h"
+#include "Math/Vector2D.h"
 
 /**
  * The light on a face in the creator's close-up, where the player compares it with the skin swatches: set against the
@@ -17,6 +18,19 @@ struct FAcCharacterSceneFaceLight
 	FLinearColor FillColor = FLinearColor(0.95f, 0.95f, 1.0f);
 	float FillScale = 0.68f;
 	float RimScale = 0.5f;
+};
+
+/** A light on a character's place: how far beyond the figure, to its right and over its feet, in centimetres. */
+struct FAcCharacterSceneGlow
+{
+	double Forward = 0.0;
+	double Right = 0.0;
+	double Height = 0.0;
+	float Reach = 1000.0f;
+	float Intensity = 0.0f;
+	FLinearColor Color = FLinearColor(1.0f, 0.62f, 0.32f);
+	/** It is a flame's. */
+	bool bFlickers = false;
 };
 
 /**
@@ -40,6 +54,9 @@ struct FAcCharacterSceneSpot
 	/** The view across a 16:9 screen, for the whole figure. A landmark takes a wider view than a street does; the wider the
 	 *  view, the nearer the camera for a figure as tall. */
 	double FieldOfView = 28.0;
+	/** Where the figure must be smaller, to stand clear of large text, the lens widens up to this and then the camera
+	 *  steps back: behind it may be a wall. */
+	double WidestView = 60.0;
 	/** The fraction of the day held. */
 	float DayPhase = 0.0f;
 	/** How far the figure is turned off the camera, in degrees: positive toward the camera's right. */
@@ -56,16 +73,8 @@ struct FAcCharacterSceneSpot
 	float FillScale = 1.0f;
 	float RimScale = 1.0f;
 	FAcCharacterSceneFaceLight Face;
-	/** A light on the place itself, as from a lantern or the low sun: how far beyond the figure, to its right and over
-	 *  its feet, in centimetres, its reach, and its strength (0 for none). */
-	double GlowForward = 0.0;
-	double GlowRight = 0.0;
-	double GlowHeight = 0.0;
-	float GlowReach = 1000.0f;
-	float GlowIntensity = 0.0f;
-	FLinearColor GlowColor = FLinearColor(1.0f, 0.62f, 0.32f);
-	/** The light is a flame's. */
-	bool bGlowFlickers = false;
+	/** Lights on the place itself, as from a lantern or the low sun. */
+	TArray<FAcCharacterSceneGlow> Glows;
 	/** Haze over the ground of the place, which sets its far parts back: how far beyond the figure its middle is, its
 	 *  reach round it, in centimetres, and how thick it is (0 for none). */
 	double HazeForward = 5500.0;
@@ -87,9 +96,10 @@ namespace AcCharacterSceneSpots
 	/** Half the height that View takes in at one centimetre; every screen keeps it, a wider one sees more to the sides. */
 	double FindHalfHeight(const FAcCharacterSceneView& View);
 	/** Spot's view as the camera comes in: Closeness 0 is the whole figure, 1 the face of Heritage's body (0: a person's).
-	 *  The whole figure's feet stand over what covers the share Covered of the view from the bottom up, the camera stepping
-	 *  back when the head would leave the view for it. */
-	FAcCharacterSceneView FindView(const FAcCharacterSceneSpot& Spot, uint32 Heritage, double Closeness, double Covered = 0.0);
+	 *  Covered is how much of the view's height the screen covers, from the top (X) and from the bottom up (Y): the whole
+	 *  figure stands between the two, high hair and all, smaller if it must. */
+	FAcCharacterSceneView FindView(const FAcCharacterSceneSpot& Spot, uint32 Heritage, double Closeness,
+		const FVector2f& Covered = FVector2f::ZeroVector);
 	/** The middle of a level square field, HalfSizeCm each way along the axes, that lies wholly behind a figure at
 	 *  FigurePlace for a camera looking along CameraYaw. */
 	FVector FindFieldBehind(const FVector& FigurePlace, double CameraYaw, double HalfSizeCm);

@@ -363,6 +363,7 @@ private:
 	// Tick phases, called only from Tick in this order (each at most once per tick).
 	friend class FAcNativeLogoutWorldSourceSyncTest;
 	friend class FAcEntryFromCharacterSceneTest;
+	friend class FAcWeatherArrivalTest;
 	friend struct FAcNativeDecalChoiceTestAccess;
 	/** Pump the bridge-independent provider prefix (runtime caches, asset library) before the
 	 *  reader gate. OutProvidersMs receives its wall time for the tick profile. */

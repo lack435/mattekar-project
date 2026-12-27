@@ -887,6 +887,223 @@ bool FAcNativeRynthPanelsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+/** Accepts the link's next connection, answers its hello and hands it the view; false when a step fails. */
+static bool RynthTestConnectAndShow(FFakeRynth& Rynth, FAcNativeRynthLink& Link, double Now, const FAcNativeRynthUiView& View,
+	FAcRynthLinkRequests& Requests, float (&OutView)[3])
+{
+	RynthFrames::FFrame Frame;
+	if (!Rynth.Accept(Link, Now, Requests) || Rynth.ReadType(Link, Now, Requests, Frame) != RynthFrames::Hello)
+	{
+		return false;
+	}
+	Rynth.SendText(RynthFrames::HelloAck, TEXT("{\"protocol\":1,\"commandPrefixes\":[],\"features\":[]}"));
+	const double Deadline = FPlatformTime::Seconds() + 3.0;
+	while (!Link.IsReady() && FPlatformTime::Seconds() < Deadline)
+	{
+		Link.Pump(Now, Requests);
+		FPlatformProcess::Sleep(0.005f);
+	}
+	Link.SendUiView(View);
+	if (Rynth.ReadType(Link, Now, Requests, Frame) != RynthFrames::UiView || Frame.Body.size() != 13)
+	{
+		return false;
+	}
+	FMemory::Memcpy(OutView, Frame.Body.data(), sizeof(OutView));
+	return true;
+}
+
+static bool RynthTestDropAndNotice(FFakeRynth& Rynth, FAcNativeRynthLink& Link, double Now, FAcRynthLinkRequests& Requests)
+{
+	Rynth.Drop();
+	const double Deadline = FPlatformTime::Seconds() + 3.0;
+	while (Link.IsConnected() && FPlatformTime::Seconds() < Deadline)
+	{
+		Link.Pump(Now, Requests);
+		FPlatformProcess::Sleep(0.005f);
+	}
+	return !Link.IsConnected();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeRynthLargeFontsTest,
+	"Mattekar.NativeCore.RynthLink.LargeFonts", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeRynthLargeFontsTest::RunTest(const FString& Parameters)
+{
+	// #9815: at 4K Rynth's fonts at the real scale make an atlas past the largest frame, and Rynth drops the client.
+	ISocketSubsystem& Sockets = *ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	FAcNativeRynthUiView View;
+	View.Width = 3840.0f;
+	View.Height = 2160.0f;
+	View.Scale = 2.0f;
+	View.bVisible = true;
+	constexpr uint16 AtlasWidth = 4096;
+	// As Rynth's own fonts measure: 4096 x 421 at scale 1, growing with its square.
+	const auto AtlasBody = [AtlasWidth](float Scale)
+	{
+		const uint16 Height = static_cast<uint16>(FMath::CeilToInt(421.0f * Scale * Scale));
+		FRynthTestBytes Body;
+		Body.U64(RynthFrames::Ui::FontAtlas).U8(1).U16(AtlasWidth).U16(Height);
+		Body.Bytes.resize(Body.Bytes.size() + static_cast<size_t>(AtlasWidth) * Height * 4);
+		return Body.Bytes;
+	};
+	FFakeRynth Rynth(Sockets);
+	FAcNativeRynthLink Link(Sockets, FAcRynthLinkHello{}, Rynth.DiscoveryPath);
+	FAcRynthLinkRequests Requests;
+	double Now = 100.0;
+	float Sent[3] = {};
+	if (!TestTrue(TEXT("the first connection shows the panels"), Rynth.IsListening()
+		&& RynthTestConnectAndShow(Rynth, Link, Now, View, Requests, Sent)))
+	{
+		return false;
+	}
+	std::vector<uint8_t> Atlas = AtlasBody(Sent[2]);
+	if (!TestTrue(TEXT("the scale sent makes an atlas that fits a frame"), Atlas.size() < RynthFrames::MaxFrameLength))
+	{
+		return false;
+	}
+	const float Larger = View.Scale / Sent[2];
+	TestTrue(TEXT("the area shrinks as the scale does, so the panels keep their share of it"),
+		FMath::IsNearlyEqual(Sent[0] * Larger, 3840.0f, 0.01f) && FMath::IsNearlyEqual(Sent[1] * Larger, 2160.0f, 0.01f));
+
+	// What Rynth draws comes back at the player's size, and the pointer and camera go out in Rynth's.
+	Requests = {};
+	TestTrue(TEXT("the atlas arrives"), Rynth.SendLarge(Link, Now, Requests, RynthFrames::UiTexture, Atlas));
+	// The socket may still be full of the atlas, so this waits for room too.
+	TestTrue(TEXT("a frame goes out"), Rynth.SendLarge(Link, Now, Requests, RynthFrames::UiFrame, RynthTestUiFrame(3, 0)));
+	const double Deadline = FPlatformTime::Seconds() + 3.0;
+	while (!Requests.UiFrame && FPlatformTime::Seconds() < Deadline)
+	{
+		Link.Pump(Now, Requests);
+		FPlatformProcess::Sleep(0.005f);
+	}
+	if (TestTrue(TEXT("a frame arrives"), Requests.UiTextures.Num() == 1 && Requests.UiFrame.IsValid()))
+	{
+		const RynthFrames::FUiDrawList& List = Requests.UiFrame->Lists[0];
+		TestTrue(TEXT("magnified, with its clip"), FMath::IsNearlyEqual(List.Vertices[2].X, 110.0f * Larger, 0.01f)
+			&& FMath::IsNearlyEqual(List.Vertices[2].Y, 70.0f * Larger, 0.01f)
+			&& FMath::IsNearlyEqual(List.Commands[0].ClipX1, 640.0f * Larger, 0.01f));
+	}
+	std::vector<uint8_t> Events;
+	RynthFrames::AppendUiMousePosition(Events, 110.0f * Larger, 70.0f * Larger);
+	Link.SendUiInput(Events);
+	RynthFrames::FFrame Frame;
+	float Pointer[2] = {};
+	if (TestTrue(TEXT("the pointer goes out"), Rynth.ReadType(Link, Now, Requests, Frame) == RynthFrames::UiInput && Frame.Body.size() == 9))
+	{
+		FMemory::Memcpy(Pointer, Frame.Body.data() + 1, sizeof(Pointer));
+		TestTrue(TEXT("on the same corner"), FMath::IsNearlyEqual(Pointer[0], 110.0f, 0.01f) && FMath::IsNearlyEqual(Pointer[1], 70.0f, 0.01f));
+	}
+	FAcNativeRynthCamera Camera;
+	Camera.Width = View.Width;
+	Camera.Height = View.Height;
+	Link.SendCamera(Camera);
+	float CameraSize[2] = {};
+	if (TestTrue(TEXT("the camera goes out"), Rynth.ReadType(Link, Now, Requests, Frame) == RynthFrames::Camera && Frame.Body.size() == 76))
+	{
+		FMemory::Memcpy(CameraSize, Frame.Body.data() + 68, sizeof(CameraSize));
+		TestTrue(TEXT("with the area's size"), CameraSize[0] == Sent[0] && CameraSize[1] == Sent[1]);
+	}
+
+	// The next connection takes the largest scale the measured atlas allows, with some room.
+	TestTrue(TEXT("the drop is noticed"), RynthTestDropAndNotice(Rynth, Link, Now, Requests));
+	Now += 60.0;
+	if (TestTrue(TEXT("it connects again"), RynthTestConnectAndShow(Rynth, Link, Now, View, Requests, Sent)))
+	{
+		const double Share = static_cast<double>(AtlasBody(Sent[2]).size()) / RynthFrames::MaxFrameLength;
+		TestTrue(FString::Printf(TEXT("the atlas fills most of a frame (%.2f at scale %.3f)"), Share, Sent[2]), Share > 0.85 && Share < 0.95);
+	}
+
+	// A screen that needs no more than fits is sent as it is.
+	FFakeRynth SmallRynth(Sockets);
+	FAcNativeRynthLink SmallLink(Sockets, FAcRynthLinkHello{}, SmallRynth.DiscoveryPath);
+	View.Width = 1920.0f;
+	View.Height = 1080.0f;
+	View.Scale = 1.0f;
+	TestTrue(TEXT("1080p goes out unchanged"), RynthTestConnectAndShow(SmallRynth, SmallLink, Now, View, Requests, Sent)
+		&& Sent[0] == 1920.0f && Sent[1] == 1080.0f && Sent[2] == 1.0f);
+
+	// The game's window changes size: Rynth keeps its placed windows in pixels, so its scale stays and its area follows.
+	for (const float Scale : {1.5f, 0.75f})
+	{
+		View.Width = 1920.0f * Scale;
+		View.Height = 1200.0f * Scale;
+		View.Scale = Scale;
+		SmallLink.SendUiView(View);
+		if (TestTrue(TEXT("the new size goes out"), SmallRynth.ReadType(SmallLink, Now, Requests, Frame) == RynthFrames::UiView
+			&& Frame.Body.size() >= sizeof(Sent)))
+		{
+			FMemory::Memcpy(Sent, Frame.Body.data(), sizeof(Sent));
+			TestTrue(TEXT("at the connection's scale"), Sent[0] == 1920.0f && Sent[1] == 1200.0f && Sent[2] == 1.0f);
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeRynthKeepsDroppingTest,
+	"Mattekar.NativeCore.RynthLink.KeepsDropping", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeRynthKeepsDroppingTest::RunTest(const FString& Parameters)
+{
+	// #9815: a Rynth that drops the client at its first visible frame, every time. Each connection starts its plugins
+	// afresh, so the link must not go on.
+	ISocketSubsystem& Sockets = *ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	FFakeRynth Rynth(Sockets);
+	FAcNativeRynthLink Link(Sockets, FAcRynthLinkHello{}, Rynth.DiscoveryPath);
+	Link.SetInWorld(true);
+	FAcNativeRynthUiView View;
+	View.Width = 3840.0f;
+	View.Height = 2160.0f;
+	View.Scale = 2.0f;
+	View.bVisible = true;
+	FAcRynthLinkRequests Requests;
+	double Now = 100.0;
+	int32 Connections = 0;
+	float LastScale = View.Scale;
+	bool bSmallerEachTime = true;
+	const auto RunUntilStopped = [&]()
+	{
+		Connections = 0;
+		float Sent[3] = {};
+		while (Connections < 6 && RynthTestConnectAndShow(Rynth, Link, Now, View, Requests, Sent))
+		{
+			++Connections;
+			bSmallerEachTime &= Sent[2] < LastScale;
+			LastScale = Sent[2];
+			Now += 3.0;
+			RynthTestDropAndNotice(Rynth, Link, Now, Requests);
+			Now += FAcNativeRynthLink::RetrySeconds + 1.0;
+		}
+	};
+	RunUntilStopped();
+	TestEqual(TEXT("it stops after three connections"), Connections, 3);
+	TestTrue(TEXT("each with smaller fonts than the last"), bSmallerEachTime);
+	TestEqual(TEXT("and says so once"), Requests.Prints.Num(), 1);
+
+	// Staying in the world changes nothing; the next world entry tries again.
+	Link.SetInWorld(true);
+	Now += 600.0;
+	Link.Pump(Now, Requests);
+	TestFalse(TEXT("no more tries in this world"), Link.IsConnected());
+	Link.SetInWorld(false);
+	Link.SetInWorld(true);
+	float Sent[3] = {};
+	TestTrue(TEXT("the next world entry connects"), RynthTestConnectAndShow(Rynth, Link, Now, View, Requests, Sent));
+
+	// Drops that come after a good while are a Rynth being restarted: the link always comes back.
+	for (int32 Restart = 0; Restart < 4; ++Restart)
+	{
+		Now += 120.0;
+		RynthTestDropAndNotice(Rynth, Link, Now, Requests);
+		Now += FAcNativeRynthLink::RetrySeconds + 1.0;
+		if (!TestTrue(TEXT("a restarted Rynth is found again"), RynthTestConnectAndShow(Rynth, Link, Now, View, Requests, Sent)))
+		{
+			break;
+		}
+	}
+	TestEqual(TEXT("with nothing more said"), Requests.Prints.Num(), 1);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeRynthDraw3DTest,
 	"Mattekar.NativeCore.RynthLink.Draw3D", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

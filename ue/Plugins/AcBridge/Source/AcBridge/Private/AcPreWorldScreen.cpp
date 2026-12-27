@@ -8,6 +8,7 @@
 #include "AcHudPanel.h"
 #include "AcAudioDomain.h"
 #include "AcBridgeSubsystem.h"
+#include "AcCharacterScreenStyle.h"
 #include "AcPreWorldDomain.h"
 #include "AcPreWorldModel.h"
 #include "AcPreWorldPresentationPolicy.h"
@@ -463,6 +464,15 @@ void UAcPreWorldScreen::RefreshTip()
 	if (SelectStage)
 	{
 		PresentTipSteps(MakeArrayView(Steps).RightChop(1));
+		// Wrapped, the steps end a little short of their room, and the middle would follow them after the first paint.
+		if (bNewcomer)
+		{
+			TipCard->SetWidthOverride(AcCharacterScreenStyle::TipWidth);
+		}
+		else
+		{
+			TipCard->ClearWidthOverride();
+		}
 	}
 	if (UTextBlock* Label = SelectStage ? WidgetTree->FindWidget<UTextBlock>(TEXT("PreWorldTipLabel")) : nullptr)
 	{

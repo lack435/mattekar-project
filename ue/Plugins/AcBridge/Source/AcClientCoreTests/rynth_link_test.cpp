@@ -559,6 +559,28 @@ static void TestUiViewAndInput()
 	assert(Events[21] == Ui::KeyEvent && Events[22] == 0x0D && Events[23] == 0x01 && Events[24] == 0);
 	assert(Events[25] == Ui::Character && U32At(Events, 26) == 0x1F600);
 	assert(Events[30] == Ui::FocusLost);
+
+	// Only the pointer moves with the scale, wherever it stands in the list; a cut-short event is left alone.
+	std::vector<uint8_t> Scaled;
+	AppendUiWheel(Scaled, 0.0f, -1.0f);
+	AppendUiKey(Scaled, 0x10D, false);
+	AppendUiCharacter(Scaled, 0x1F600);
+	AppendUiMouseButton(Scaled, 0, true);
+	AppendUiFocusLost(Scaled);
+	const std::vector<uint8_t> Others = Scaled;
+	AppendUiMousePosition(Scaled, 70.0f, 178.0f);
+	const size_t Position = Others.size() + 1;
+	Scaled.push_back(Ui::MousePosition);
+	ScaleUiPointer(Scaled, 0.5f);
+	assert(std::equal(Others.begin(), Others.end(), Scaled.begin()));
+	assert(F32At(Scaled, Position) == 35.0f && F32At(Scaled, Position + 4) == 89.0f);
+
+	FUiFrame Frame;
+	assert(DecodeUiFrame(QuadFrame(9, 0), Frame));
+	ScaleUiFrame(Frame, 2.0f);
+	assert(Frame.Lists[0].Vertices[2].X == 220.0f && Frame.Lists[0].Vertices[2].Y == 140.0f);
+	assert(Frame.Lists[0].Vertices[0].U == 0.5f && Frame.Lists[0].Vertices[0].V == 0.25f);
+	assert(Frame.Lists[0].Commands[0].ClipX1 == 1280.0f && Frame.Lists[0].Commands[0].ClipY1 == 960.0f);
 }
 
 static void PutShape(std::vector<uint8_t>& Out, uint8_t Kind, uint32_t Argb, std::initializer_list<float> Values)

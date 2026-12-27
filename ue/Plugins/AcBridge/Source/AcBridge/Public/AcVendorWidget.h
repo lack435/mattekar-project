@@ -38,6 +38,8 @@ struct FAcVendorStagedRow
 {
 	GENERATED_BODY()
 
+	/** "Selling" or "Buying", over the first line of each. */
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> Heading = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UHorizontalBox> Row = nullptr;
 	UPROPERTY(Transient) TObjectPtr<USizeBox> ItemBox = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiItemSlot> Item = nullptr;
@@ -175,6 +177,8 @@ private:
 	FAcUiRichTooltipContent BuildRowTooltip(int64 Iid);
 	void ApplyStagedRows(const FAcUiVendor& Vendor, const TArray<FAcUiVendorStageEntry>& Stage);
 	FAcVendorStagedRow& AcquireStagedRow(int32 SlotIndex);
+	/** The lines' -, + and remove buttons, which a gamepad that steps to a line as one has no use for. */
+	void ShowLineButtons(bool bShow);
 	/** An item's art for a slot, its effect traced by Rim (made on first use). */
 	FAcUiItemArt ResolveArt(const FAcUiVendorItem& Item, TObjectPtr<UMaterialInstanceDynamic>& Rim);
 	/**
@@ -242,9 +246,6 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAcUiCurrency> SellTotal = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UHorizontalBox> BuyTotalGroup = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiCurrency> BuyTotal = nullptr;
-	/** The group labels over the sales and the purchases. */
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> SellingLabel = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> BuyingLabel = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UScrollBox> TradeScroll = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UVerticalBox> TradeList;
 	UPROPERTY(Transient) TObjectPtr<UAcUiStateBlock> TradeState;
@@ -280,6 +281,7 @@ private:
 	bool bPromptSettling = false;
 	/** The trade list's hint speaks of the gamepad's buttons. */
 	bool bHintsGamepad = false;
+	bool bLineButtonsHidden = false;
 	/** #1989: the name "Sell how many" falls back to until the stack's plural is known. */
 	FString AskedSellName;
 	/** The trade's status the window last showed (NativeTick applies a change). */

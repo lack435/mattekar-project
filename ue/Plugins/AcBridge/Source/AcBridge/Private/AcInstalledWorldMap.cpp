@@ -139,6 +139,8 @@ static FAcInstalledWorldMap AcFindInstalledWorldMap(const FString& GameDirectory
 			{
 				Result.PoiSource.Path = Directory / TEXT("server-pois.json");
 			}
+			// A server map published without its own catalog names retail's towns, as a generated map does.
+			Result.PoiSource.bRetailTownsInWorld = !Document->HasField(TEXT("poi"));
 			return Result;
 		}
 	}
@@ -181,6 +183,7 @@ static FAcInstalledWorldMap AcFindLocalWorldMap(const FMattekarLocalBootstrapSna
 		{
 			Result.PackPath = Pack;
 			Result.PackDigest = MoveTemp(Digest);
+			Result.PoiSource.bRetailTownsInWorld = true;
 		}
 	}
 	return Result;
@@ -254,6 +257,7 @@ bool FAcInstalledWorldMapSelectionTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("server POI is bound to that generation"), Matching.PoiSource.Path, Generation / TEXT("server-pois.json"));
 	TestEqual(TEXT("server POI digest is read from the manifest"), Matching.PoiSource.Digest, PoiDigest);
 	TestFalse(TEXT("server pack uses its own POI catalog"), Matching.PoiSource.bUseRetailCatalog);
+	TestFalse(TEXT("a server pack with its own catalog adds no town names"), Matching.PoiSource.bRetailTownsInWorld);
 	TestTrue(TEXT("another server cannot select this pack"), AcFindInstalledWorldMap(Game, TEXT("2072-1501-994")).PackPath.IsEmpty());
 
 	FMattekarLocalBootstrapSnapshot Local;
@@ -281,11 +285,28 @@ bool FAcInstalledWorldMapSelectionTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("local map is bound to its pack digest"), Fallback.PackDigest, PackDigest);
 	TestTrue(TEXT("local map does not attach the signed map's POIs"), Fallback.PoiSource.Path.IsEmpty());
 	TestFalse(TEXT("local map does not attach retail POIs"), Fallback.PoiSource.bUseRetailCatalog);
+	TestTrue(TEXT("local map asks for the towns of its world"), Fallback.PoiSource.bRetailTownsInWorld);
 	TestTrue(TEXT("another source does not reuse the local map"),
 		AcFindWorldMapForSession(Game, Game, TEXT("2072-1501-994"), Local).PackPath.IsEmpty());
 	Local.ContentId = TerrainDigest;
 	TestTrue(TEXT("a different accepted Local set does not reuse the stale map"),
 		AcFindWorldMapForSession(Game, Game, Source, Local).PackPath.IsEmpty());
+
+	const FString Bare = Manifest.Replace(*FString::Printf(TEXT("\"poi\":{\"sha256\":\"%s\"},"), *PoiDigest), TEXT(""));
+	const FString BareDigest = HashText(Bare);
+	const FString BareGeneration = Root / BareDigest;
+	TestTrue(TEXT("store a server map without a catalog"), Files.MakeDirectory(*BareGeneration, true) &&
+		FFileHelper::SaveStringToFile(Bare, *(BareGeneration / TEXT("world-map.json")),
+			FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM) &&
+		FFileHelper::SaveStringToFile(TEXT("pack"), *(BareGeneration / TEXT("mattekar.acmap"))) &&
+		FFileHelper::SaveStringToFile(FString::Printf(TEXT("{\"manifest_sha256\":\"%s\"}"), *BareDigest),
+			*(Root / TEXT("active.json"))));
+	const FAcInstalledWorldMap WithoutCatalog = AcFindInstalledWorldMap(Game, Source);
+	TestEqual(TEXT("a server pack without a catalog is selected"), WithoutCatalog.PackPath,
+		BareGeneration / TEXT("mattekar.acmap"));
+	TestTrue(TEXT("and asks for the towns of its world"), WithoutCatalog.PoiSource.bRetailTownsInWorld);
+	TestTrue(TEXT("activate the first generation again"), FFileHelper::SaveStringToFile(
+		FString::Printf(TEXT("{\"manifest_sha256\":\"%s\"}"), *Digest), *(Root / TEXT("active.json"))));
 
 	TestTrue(TEXT("change the manifest bytes"), FFileHelper::SaveStringToFile(Manifest + TEXT(" "), *ManifestPath));
 	TestTrue(TEXT("a changed manifest cannot select the pack"), AcFindInstalledWorldMap(Game, Source).PackPath.IsEmpty());

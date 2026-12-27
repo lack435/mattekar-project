@@ -300,7 +300,7 @@ void UAcSettingsWidget::RebuildGraphicsRows()
 	AddSearchWords(NSLOCTEXT("MattekarSettings", "DisplayModeSearchWords", "full screen window mode second monitor"));
 	AddVertical(SettingsRows, MakeChoiceRow(TEXT("Resolution"), TEXT("Resolution"),
 		NSLOCTEXT("MattekarSettings", "Resolution", "Resolution"),
-		NSLOCTEXT("MattekarSettings", "ResolutionDescription", "Valid modes reported for this machine. Apply requires confirmation.")),
+		AcSettingsWidgetPrivate::ResolutionDescription(false)),
 		FMargin(0.0f, 6.0f));
 	AddSearchWords(NSLOCTEXT("MattekarSettings", "ResolutionSearchWords", "screen size monitor 4K 1440p 1080p"));
 	const int32 FirstVSyncRow = SettingsRows->GetChildrenCount();

@@ -1048,4 +1048,86 @@ bool FAcBackgroundAppraisalEquippedSweepTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// #9827: on a paced server, a queued background appraisal does not start its answer timer until it really goes out on
+// the wire, and a dwelling hover can preempt an unsent sweep item instead of waiting behind it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcBackgroundAppraisalAwaitingSendTest,
+	"Mattekar.Inventory.BackgroundAppraisal.AwaitingSendAndHoverPreempt",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcBackgroundAppraisalAwaitingSendTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcBackgroundAppraisalTest;
+	UAcUiInventoryModel* Model = MakeModel();
+	FAcBackgroundAppraisalQueue Queue;
+	FAcBackgroundAppraisalFocus Focus = ShownFocus();
+	Focus.SelectedIid = Axe;
+
+	int64 Iid = 0;
+	bool bHover = true;
+	TestEqual(TEXT("sweep picks selected item"), Queue.Next(*Model, OpenGate(), Focus, 10.0, Iid, &bHover),
+		EAcBackgroundAppraisalHold::None);
+	TestEqual(TEXT("sweep item is Axe"), Iid, Axe);
+	TestFalse(TEXT("sweep item is not marked as hover"), bHover);
+
+	Queue.NoteAwaitingSend(Axe, false);
+	TestTrue(TEXT("awaiting send state is active"), Queue.IsAwaitingSend());
+	// Even well past AnswerTimeoutSeconds, an unsent request never times out or penalizes the item.
+	Queue.Tick(10.0 + FAcBackgroundAppraisalQueue::AnswerTimeoutSeconds + 5.0);
+	TestTrue(TEXT("unsent request does not time out before wire dispatch"), Queue.IsAwaitingSend());
+	TestFalse(TEXT("item is not penalized while awaiting send"), Queue.IsGivenUp(Axe, 30.0));
+
+	// Hovering the same item that is awaiting send at background priority promotes it to hover priority.
+	Queue.SetHovered(Axe, 12.0);
+	TestEqual(TEXT("after hover delay, hovering the same awaiting-send background item promotes it"),
+		Queue.Next(*Model, OpenGate(), Focus, 12.01 + FAcBackgroundAppraisalQueue::HoverDelaySeconds, Iid, &bHover),
+		EAcBackgroundAppraisalHold::None);
+	TestEqual(TEXT("promoted item is Axe"), Iid, Axe);
+	TestTrue(TEXT("promoted item is marked as hover"), bHover);
+	Queue.NoteAwaitingSend(Axe, true);
+	TestEqual(TEXT("once promoted to hover, staying on Axe does not re-queue it"),
+		Queue.Next(*Model, OpenGate(), Focus, 13.0, Iid, &bHover), EAcBackgroundAppraisalHold::InFlight);
+
+	// Player moves hover to Bread while Axe is still waiting to go out: newer hover preempts it.
+	Queue.SetHovered(Bread, 15.0);
+	TestEqual(TEXT("before hover delay, awaiting-send request stays in flight"),
+		Queue.Next(*Model, OpenGate(), Focus, 15.1, Iid, &bHover), EAcBackgroundAppraisalHold::InFlight);
+	TestEqual(TEXT("after hover delay, dwelling hover preempts unsent request"),
+		Queue.Next(*Model, OpenGate(), Focus, 15.01 + FAcBackgroundAppraisalQueue::HoverDelaySeconds, Iid, &bHover),
+		EAcBackgroundAppraisalHold::None);
+	TestEqual(TEXT("hovered Bread is picked"), Iid, Bread);
+	TestTrue(TEXT("picked hover is marked as hover"), bHover);
+
+	Queue.NoteAwaitingSend(Bread, true);
+	// Same hovered item stays in flight while waiting to go out.
+	TestEqual(TEXT("same dwelling hover does not re-queue itself"),
+		Queue.Next(*Model, OpenGate(), Focus, 16.0, Iid, &bHover), EAcBackgroundAppraisalHold::InFlight);
+	// Moving the pointer to another item while the first hover is still unsent lets the newer hover preempt it.
+	Queue.SetHovered(Gem, 16.0);
+	TestEqual(TEXT("before hover delay, earlier awaiting-send hover stays in flight"),
+		Queue.Next(*Model, OpenGate(), Focus, 16.1, Iid, &bHover), EAcBackgroundAppraisalHold::InFlight);
+	TestEqual(TEXT("after hover delay, newer dwelling hover preempts unsent hover"),
+		Queue.Next(*Model, OpenGate(), Focus, 16.01 + FAcBackgroundAppraisalQueue::HoverDelaySeconds, Iid, &bHover),
+		EAcBackgroundAppraisalHold::None);
+	TestEqual(TEXT("newer hovered Gem is picked"), Iid, Gem);
+	TestTrue(TEXT("newer hover is marked as hover"), bHover);
+
+	Queue.NoteAwaitingSend(Gem, true);
+	// Dispatch happens later at t = 20.0: the 5 s answer timeout counts from 20.0, not 16.36.
+	Queue.NoteDispatched(Gem, 20.0);
+	TestFalse(TEXT("dispatched moves out of AwaitingSend"), Queue.IsAwaitingSend());
+	TestTrue(TEXT("still in flight awaiting answer"), Queue.IsInFlight(Gem));
+	Queue.Tick(20.0 + FAcBackgroundAppraisalQueue::AnswerTimeoutSeconds - 0.1);
+	TestTrue(TEXT("not timed out before 5 s from real dispatch"), Queue.IsInFlight(Gem));
+	Queue.Tick(20.0 + FAcBackgroundAppraisalQueue::AnswerTimeoutSeconds);
+	TestFalse(TEXT("times out at 5 s from real dispatch"), Queue.IsInFlight(Gem));
+
+	// CancelAwaitingSend returns to Idle without penalizing the item.
+	Queue.NoteAwaitingSend(Sack, false);
+	Queue.CancelAwaitingSend();
+	TestFalse(TEXT("cancelled awaiting-send returns to idle"), Queue.IsInFlight(Sack));
+	TestFalse(TEXT("cancelled awaiting-send does not mark item given up"), Queue.IsGivenUp(Sack, 30.0));
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

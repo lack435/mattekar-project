@@ -50,6 +50,12 @@ namespace AcInventoryHelpers
 	 */
 	FString EquipBlockerName(const UAcUiInventoryModel& Model, int64 Iid);
 	/**
+	 * A gift an NPC only looked at (#9801): the server hands the item back as a refusal with a code of its own, and
+	 * says in chat "You allow ... to examine your ...". Nothing failed, so the window says nothing.
+	 */
+	bool IsGiftExamined(const FAcUiInventoryOperationResult& Result);
+
+	/**
 	 * The footer's line for Result, one of the window's refused requests: an equip the server refused
 	 * for heritage reads as retail's own sentence (its InventoryServerSaveFailed code in NativeError,
 	 * 0x585 / 0x586, #1896); a gift to another player

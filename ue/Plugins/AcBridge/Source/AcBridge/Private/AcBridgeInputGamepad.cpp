@@ -14,6 +14,7 @@
 #include "AcShellGamepad.h"
 #include "AcUiFocusPolicy.h"
 #include "AcUiWindowManager.h"
+#include "Algo/AnyOf.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
@@ -340,6 +341,46 @@ bool UAcBridgeInput::HandleGamepadCrossPress(const FKey& Key, bool bRepeat, bool
 		return false;
 	}
 	return GamepadCrosses.Press(Key, bRepeat);
+}
+
+bool UAcBridgeInput::IsGamepadAttackHeld() const
+{
+	static const FName Attack(TEXT("combat.attack_medium"));
+	return AcGamepad::IsEnabled() && UsesNativeGameplayInput() && bAttackKeyHeld &&
+		Algo::AnyOf(ActiveRuntimeBindings, [this](int32 Index)
+		{
+			return RuntimeBindings.IsValidIndex(Index) && RuntimeBindings[Index].ActionId == Attack &&
+				RuntimeBindings[Index].Chord.Key.IsGamepadKey();
+		});
+}
+
+uint32 UAcBridgeInput::FindGamepadAttackHeight() const
+{
+	// A quick attack shows no hint.
+	constexpr double HintSeconds = 0.25;
+	return IsGamepadAttackHeld() && FPlatformTime::Seconds() - GamepadAttackHeldFrom >= HintSeconds ? GamepadAttackHeight : 0u;
+}
+
+bool UAcBridgeInput::HandleGamepadAttackHeightPress(const FKey& Key, bool bRepeat)
+{
+	const bool bUp = Key == EKeys::Gamepad_DPad_Up;
+	// A repeat belongs to whatever took the press.
+	if (bRepeat || (!bUp && Key != EKeys::Gamepad_DPad_Down) || GamepadCursor.IsOn() || !IsGamepadAttackHeld())
+	{
+		return false;
+	}
+	// High is 1 and low is 3.
+	const uint32 Height = bUp ? FMath::Max<uint32>(GamepadAttackHeight - 1u, AC_ATK_HEIGHT_HIGH)
+		: FMath::Min<uint32>(GamepadAttackHeight + 1u, AC_ATK_HEIGHT_LOW);
+	if (Height != GamepadAttackHeight)
+	{
+		GamepadAttackHeight = Height;
+		CombatAttackHeight = Height;
+		RequestNativeCombat({EAcNativeCombatInputKind::Height, Height});
+	}
+	// At the end too: the button's own action would put the weapon away in the middle of an attack.
+	GamepadCursor.Take(Key);
+	return true;
 }
 
 bool UAcBridgeInput::CanUseGamepadCursor() const

@@ -27,6 +27,7 @@
 struct FAcVendorWidgetTestAccess
 {
 	static int64 CurrencyIconDid(UAcVendorWidget& Vendor, int64 Wcid) { return Vendor.CurrencyIconDid(Wcid); }
+	static void ShowLineButtons(UAcVendorWidget& Vendor, bool bShow) { Vendor.ShowLineButtons(bShow); }
 	/** A drag over the window, as Slate delivers it; whether the window took it. */
 	static bool DragOver(UAcVendorWidget& Vendor, UDragDropOperation* Operation)
 	{

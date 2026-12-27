@@ -5,17 +5,65 @@
 #include "AcNativeWireText.h"
 #include "Misc/ScopeLock.h"
 
-EAcNativeGameplayResult FAcNativeSession::RequestAppraise(uint32 ObjectId, bool bBackground, bool bHoldAdminTarget)
+EAcNativeGameplayResult FAcNativeSession::RequestAppraise(uint32 ObjectId, bool bBackground, bool bHoldAdminTarget,
+	bool bHover)
 {
-	return Worker ? Worker->RequestAppraise(ObjectId, bBackground, bHoldAdminTarget) : EAcNativeGameplayResult::Unavailable;
+	return Worker ? Worker->RequestAppraise(ObjectId, bBackground, bHoldAdminTarget, bHover) : EAcNativeGameplayResult::Unavailable;
 }
 
-EAcNativeGameplayResult FAcNativeSessionWorker::RequestAppraise(uint32 ObjectId, bool bBackground, bool bHoldAdminTarget)
+EAcNativeAppraisalDispatch FAcNativeSession::GetAppraisalDispatch(uint32 ObjectId, double AfterSeconds,
+	double& OutSentAtSeconds) const
+{
+	return Worker ? Worker->GetAppraisalDispatch(ObjectId, AfterSeconds, OutSentAtSeconds) : EAcNativeAppraisalDispatch::None;
+}
+
+EAcNativeGameplayResult FAcNativeSessionWorker::RequestAppraise(uint32 ObjectId, bool bBackground,
+	bool bHoldAdminTarget, bool bHover)
+{
+	return RequestAppraiseAt(ObjectId, bBackground, bHoldAdminTarget, bHover, FPlatformTime::Seconds());
+}
+
+EAcNativeGameplayResult FAcNativeSessionWorker::RequestAppraiseAt(uint32 ObjectId, bool bBackground,
+	bool bHoldAdminTarget, bool bHover, double Now)
 {
 	FScopeLock Lock(&UpdateMutex);
-	return ObjectId && !bCloseRequested.load()
-		? GameplayCommands.Enqueue(FAcNativeAppraiseCommand{ObjectId, bBackground, bHoldAdminTarget})
-		: EAcNativeGameplayResult::Unavailable;
+	if (!ObjectId || bCloseRequested.load())
+	{
+		return EAcNativeGameplayResult::Unavailable;
+	}
+	if (GetClientRules().AppraisalInterval > 0.0)
+	{
+		if (!GameplayCommands.IsOpen())
+		{
+			return EAcNativeGameplayResult::Unavailable;
+		}
+		GameplayCommands.NoteAppraise(bBackground, bHoldAdminTarget);
+		const EAcNativeAppraisePriority Priority = !bBackground
+			? EAcNativeAppraisePriority::Player
+			: (bHover ? EAcNativeAppraisePriority::Hover : EAcNativeAppraisePriority::Background);
+		return AppraisalPacer.Enqueue(ObjectId, Priority, Now)
+			? EAcNativeGameplayResult::Queued : EAcNativeGameplayResult::Busy;
+	}
+	return GameplayCommands.Enqueue(FAcNativeAppraiseCommand{ObjectId, bBackground, bHoldAdminTarget});
+}
+
+EAcNativeAppraisalDispatch FAcNativeSessionWorker::GetAppraisalDispatch(uint32 ObjectId, double AfterSeconds,
+	double& OutSentAtSeconds) const
+{
+	FScopeLock Lock(&UpdateMutex);
+	if (!ObjectId || bCloseRequested.load())
+	{
+		return EAcNativeAppraisalDispatch::None;
+	}
+	if (AppraisalPacer.IsQueued(ObjectId))
+	{
+		return EAcNativeAppraisalDispatch::Pending;
+	}
+	if (AppraisalPacer.FindSent(ObjectId, AfterSeconds, OutSentAtSeconds))
+	{
+		return EAcNativeAppraisalDispatch::Sent;
+	}
+	return EAcNativeAppraisalDispatch::None;
 }
 
 double FAcNativeSession::GetLastPlayerCommandSeconds() const
@@ -47,6 +95,52 @@ bool FAcNativeSessionWorker::SendAppraise(uint32 ObjectId)
 	return SendGameAction(Sequence, {Message.begin(), Message.end()});
 }
 
+bool FAcNativeSessionWorker::SubmitPluginAppraise(uint32 ObjectId, double Now)
+{
+	if (!ObjectId || Phase != EAcNativeSessionPhase::InWorld || bCloseRequested.load())
+	{
+		return false;
+	}
+	if (GetClientRules().AppraisalInterval <= 0.0)
+	{
+		return SendAppraise(ObjectId);
+	}
+	bool bQueued = false;
+	{
+		FScopeLock Lock(&UpdateMutex);
+		bQueued = AppraisalPacer.Enqueue(ObjectId, EAcNativeAppraisePriority::Plugin, Now);
+	}
+	if (!bQueued)
+	{
+		return false;
+	}
+	PumpAppraisals(Now);
+	return true;
+}
+
+void FAcNativeSessionWorker::PumpAppraisals(double Now)
+{
+	const double Interval = GetClientRules().AppraisalInterval;
+	if (Interval <= 0.0 || Phase != EAcNativeSessionPhase::InWorld || bCloseRequested.load())
+	{
+		return;
+	}
+	TOptional<FAcNativeAppraisalPacer::FNextRequest> Next;
+	{
+		FScopeLock Lock(&UpdateMutex);
+		Next = AppraisalPacer.TakeNext(Now, Interval);
+		if (Next)
+		{
+			// Mark sent before releasing the lock so a game-thread timer query never sees a gap.
+			AppraisalPacer.NoteSent(*Next, Now);
+		}
+	}
+	if (Next)
+	{
+		SendAppraise(Next->ObjectId);
+	}
+}
+
 static uint32 PositiveAppraisalInteger(const AcCore::FAppraisalProfile& Profile, uint32 Key)
 {
 	const auto Entry = Profile.Integers.Entries.find(Key);
@@ -66,6 +160,7 @@ void FAcNativeSessionWorker::ObserveAppraisal(AcCore::FInboundMessage& Message)
 	{
 		return;
 	}
+	AppraisalPacer.NoteAppraisal(Reply->ObjectId);
 
 	FAcNativeAppraisal Appraisal;
 	Appraisal.ObjectId = Reply->ObjectId;

@@ -326,25 +326,42 @@ static void AcApplyLightShadowing(ULightComponent* Light, bool bUnboundedLocal, 
 		Light->MarkRenderStateDirty();
 	}
 }
-// The shadow resolution scale a light should carry now (CVarLightRoomShadowResolutionScale).
-static float AcRoomShadowResolutionScale(bool bLocal, bool bOutdoor)
+static bool AcUsesVirtualShadows()
 {
 	static const IConsoleVariable* VirtualShadows =
 		IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.Virtual.Enable"));
-	if (!bLocal || bOutdoor || !VirtualShadows || VirtualShadows->GetInt() == 0)
+	return VirtualShadows && VirtualShadows->GetInt() != 0;
+}
+// The shadow resolution scale a light should carry now (CVarLightRoomShadowResolutionScale).
+static float AcRoomShadowResolutionScale(bool bLocal, bool bOutdoor)
+{
+	if (!bLocal || bOutdoor || !AcUsesVirtualShadows())
 	{
 		return 1.0f;
 	}
 	return FMath::Max(1.0f, CVarLightRoomShadowResolutionScale.GetValueOnGameThread());
 }
-// No engine setter: the render state reads ShadowResolutionScale when it is (re)created.
-static void AcApplyRoomShadowResolutionScale(ULightComponent& Light, float Scale)
+static TAutoConsoleVariable<int32> CVarLightStillTreeShadows(TEXT("ac.LightStillTreeShadows"), 2,
+	TEXT("The lights whose shadows of outdoor trees and plants hold still instead of swaying. The engine redraws a\n")
+	TEXT("swaying tree every frame for each light that reaches it. 0 = none, 1 = lamps indoors, whose walls hide\n")
+	TEXT("those shadows, 2 = world portals too (default)."));
+bool UAcSetupLightService::HoldsPortalTreeShadows()
 {
-	if (Light.ShadowResolutionScale != Scale)
+	return CVarLightStillTreeShadows.GetValueOnGameThread() >= 2 && AcUsesVirtualShadows();
+}
+static void AcApplyLocalShadows(ULightComponent& Light, float ResolutionScale, bool bRoom, bool bWorldPortal)
+{
+	// No engine setter: the render state reads ShadowResolutionScale when it is (re)created.
+	if (Light.ShadowResolutionScale != ResolutionScale)
 	{
-		Light.ShadowResolutionScale = Scale;
+		Light.ShadowResolutionScale = ResolutionScale;
 		Light.MarkRenderStateDirty();
 	}
+	// Our engine's virtual shadow maps hold the wind still for such a light; a mesh that moves still updates its shadow.
+	// Only for those: with classic shadow maps the flag would draw moving meshes into the light's cached shadow.
+	Light.SetForceCachedShadowsForMovablePrimitives(
+		(bRoom && CVarLightStillTreeShadows.GetValueOnGameThread() >= 1 && AcUsesVirtualShadows()) ||
+		(bWorldPortal && UAcSetupLightService::HoldsPortalTreeShadows()));
 }
 // D3D9 used reciprocal-linear distance attenuation (0,1,0). UE has no identical
 // built-in local-light profile, so use its non-inverse-square path with exponent 1 as
@@ -625,7 +642,7 @@ void UAcSetupLightService::AttachSetupLights(AActor* Actor, uint32 SetupId, bool
 		// Ordinary authored point/spot/directional lights stay fully shadowed; creature-carried
 		// lights sit inside the creature's own opaque body so they radiate 360 deg without self-shadowing.
 		AcApplyLightShadowing(Light, bUnboundedLocal, bMarker, LightLit > 0.0f, bCreatureLight);
-		AcApplyRoomShadowResolutionScale(*Light, AcRoomShadowResolutionScale(bLocal, bOutdoor));
+		AcApplyLocalShadows(*Light, AcRoomShadowResolutionScale(bLocal, bOutdoor), bLocal && !bOutdoor, false);
 		Light->SetVisibility(bActive);
 		if (bActive) { Light->ComponentTags.AddUnique(AcFixtureLight::ServerLitTag); }
 		if (ULocalLightComponent* Local = Cast<ULocalLightComponent>(Light))
@@ -702,7 +719,7 @@ void UAcSetupLightService::RegisterAuthoredLight(UPointLightComponent& Light, co
 	Light.SetUseInverseSquaredFalloff(false);
 	Light.SetLightColor(Color);
 	Light.SetCastShadows(true);
-	AcApplyRoomShadowResolutionScale(Light, AcRoomShadowResolutionScale(true, bOutdoor));
+	AcApplyLocalShadows(Light, AcRoomShadowResolutionScale(true, bOutdoor), !bOutdoor, false);
 	Light.SetIntensity(0.0f);
 	const float Phase = static_cast<float>(Light.GetUniqueID() % 628u) * 0.01f;
 	// The streamed room owns the housing, so never apply fixture treatment to
@@ -1017,7 +1034,8 @@ void UAcSetupLightService::UpdateSpawnedLights()
 		}
 		// A mirrored object that walks out of (or into) a building moves its owner's outdoor tag without
 		// reattaching its lights, so the placement tag, not the spawn-time flag, says which scale it takes.
-		AcApplyRoomShadowResolutionScale(*Light, Entry.bLocal && !Entry.StandsOutdoors(*Light) ? RoomShadowScale : 1.0f);
+		const bool bRoom = Entry.bLocal && !Entry.StandsOutdoors(*Light);
+		AcApplyLocalShadows(*Light, bRoom ? RoomShadowScale : 1.0f, bRoom, Entry.bWorldPortal);
 		// Between derivations only the flicker moves: everything below repeats the last derivation.
 		if (!bDeriveAll && Entry.bDerived && !Entry.bLiveLook && !bScheduleChanged && !bGlowMoved &&
 			Light->IsVisible() == Entry.bLastVisible && (Entry.FlickerSlot + DeriveSlot) % DeriveStride != 0)
@@ -1042,6 +1060,7 @@ void UAcSetupLightService::UpdateSpawnedLights()
 			bOwnerBurning = UAcFireComponent::IsBurning(Parts.Fires);
 			bOwnerOpenFireBurning = UAcFireComponent::IsOpenFireBurning(Parts.Fires);
 			bWorldPortalLight = Parts.bWorldPortal;
+			Entry.bWorldPortal = bWorldPortalLight;
 		}
 		const bool bPoint = Light->IsA<UPointLightComponent>();
 		const AcFixtureLight::FProfile* LampLight = bPoint ? AcFixtureLight::FindLamp(Entry.SetupId, bInDungeon,

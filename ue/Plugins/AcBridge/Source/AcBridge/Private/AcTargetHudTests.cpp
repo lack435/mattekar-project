@@ -772,6 +772,20 @@ bool FAcTargetHudExpanderTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("it stays collapsed"), State.IsExpanded());
 	TestTrue(TEXT("and waits for nothing"), State.GetWait() == EDetailsWait::None);
 	TestFalse(TEXT("nor with nothing selected"), State.OnExamine(0, 400.0));
+
+	// #9827: paced Examine starts its 8 s answer countdown only when the request really goes out on the wire.
+	State.OnSelection(0x80000006);
+	TestTrue(TEXT("paced Examine opens and waits for dispatch"), State.OnExamine(0x80000006, 500.0, true));
+	TestTrue(TEXT("awaiting dispatch"), State.IsAwaitingDispatch());
+	TestTrue(TEXT("shows Appraising while waiting to send"), State.GetWait() == EDetailsWait::Appraising);
+	TestFalse(TEXT("does not time out before wire dispatch"), State.OnTick(520.0));
+	TestTrue(TEXT("still Appraising before dispatch"), State.GetWait() == EDetailsWait::Appraising);
+	TestFalse(TEXT("dispatch for another object is ignored"), State.OnDispatched(0x80000007, 502.0));
+	TestTrue(TEXT("dispatch for this object starts the deadline"), State.OnDispatched(0x80000006, 502.0));
+	TestFalse(TEXT("no longer awaiting dispatch"), State.IsAwaitingDispatch());
+	TestFalse(TEXT("still Appraising just before 8 s from dispatch"), State.OnTick(509.9));
+	TestTrue(TEXT("expires at 8 s from real dispatch"), State.OnTick(510.0));
+	TestTrue(TEXT("now says no answer"), State.GetWait() == EDetailsWait::NoAnswer);
 	return true;
 }
 

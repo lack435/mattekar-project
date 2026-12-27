@@ -18,6 +18,7 @@
 #include "AcNativeOriginalViewFrame.h"
 #include "AcObjectMirror.h"
 #include "AcOriginalViewCamera.h"
+#include "AcWallMountClearanceComponent.h"
 #include "AcEffectsDomain.h"
 #include "MattekarModernBehaviours.h"
 #include "Util/AcFrameMath.h"
@@ -289,8 +290,41 @@ float UAcCameraDomain::ResolvePivotHeight(const FAcFrameContextV2& Ctx, float Dt
 	return PivotHeightCm;
 }
 
+static TAutoConsoleVariable<bool> CVarCameraWallCloth(TEXT("ac.CameraWallCloth"), true,
+	TEXT("#9780: a camera stopped by a wall rests in front of a cloth hung on it, not behind it."));
+/** Nine tenths of a pull in front of a wall cloth is done in about a quarter of a second. */
+static constexpr float WallClothEaseSpeed = 10.0f;
+
+/** How far a camera that a wall stops at BlockedDistance must come in when it would hang inside or behind a cloth
+ *  on that wall (#9780). The camera passes thin dressing (AcUtil::PrepareCameraBody), but a Remastered cloth stands
+ *  farther off its wall than the camera does, and from behind it the cloth fills the view. A cloth the arm only
+ *  crosses on its way to somewhere else still lets it through. */
+static float FindWallClothPull(const UWorld& World, const FVector& Pivot, const FVector& Direction,
+	float BlockedDistance, float Radius, float SkinCm, const FCollisionQueryParams& Params)
+{
+	const FVector Rest = Pivot + Direction * BlockedDistance;
+	float Pull = 0.0f;
+	// The cloths ignore ECC_Camera; their triangles answer the weather channel, which keeps rain off below them.
+	// A probe as thick as the clearance, so a cloth beside the line of sight counts before its edge is in it.
+	TArray<FHitResult> Hits;
+	World.SweepMultiByChannel(Hits, Pivot, Rest, FQuat::Identity, ECC_GameTraceChannel1,
+		FCollisionShape::MakeSphere(SkinCm), Params, FCollisionResponseParams(ECR_Overlap));
+	for (const FHitResult& Hit : Hits)
+	{
+		const UStaticMeshComponent* Cloth = Cast<UStaticMeshComponent>(Hit.GetComponent());
+		const UStaticMesh* Mesh = Cloth && Cloth->IsVisible() ? Cloth->GetStaticMesh() : nullptr;
+		if (Mesh && UAcWallMountClearanceComponent::IsRodHungCloth(*Mesh) &&
+			Mesh->GetBoundingBox().ExpandBy(FMath::Max(Radius, SkinCm))
+				.IsInside(Cloth->GetComponentTransform().InverseTransformPosition(Rest)))
+		{
+			Pull = FMath::Max(Pull, BlockedDistance - Hit.Distance);
+		}
+	}
+	return Pull;
+}
+
 bool UAcCameraDomain::ResolveCollision(UWorld* World, const FVector& Pivot, const FVector& Desired,
-	AActor* PlayerActor, FVector& OutLocation, float Radius, float SkinCm)
+	AActor* PlayerActor, FVector& OutLocation, float Radius, float SkinCm, float Dt)
 {
 	OutLocation = Desired;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(AcCameraCollision), /*bTraceComplex*/ true);
@@ -417,7 +451,17 @@ bool UAcCameraDomain::ResolveCollision(UWorld* World, const FVector& Pivot, cons
 
 	if (bBlocked)
 	{
+		// The view turning past a cloth's edge would jump by the whole pull, so it eases in and out.
+		const float WantedPull = CVarCameraWallCloth.GetValueOnGameThread()
+			? FindWallClothPull(*World, Pivot, Direction, FMath::Max(BlockedDistance, 0.0f), Radius, SkinCm, Params) : 0.0f;
+		WallClothPullCm = Dt > 0.0f ? FMath::FInterpTo(WallClothPullCm, WantedPull, Dt, WallClothEaseSpeed) : WantedPull;
+		// With the character's back to the cloth there may be less room than the pull asks for: keep a short arm.
+		BlockedDistance = FMath::Max(BlockedDistance - WallClothPullCm, FMath::Min(BlockedDistance, Radius));
 		OutLocation = Pivot + Direction * FMath::Max(BlockedDistance, 0.0f);
+	}
+	else
+	{
+		WallClothPullCm = 0.0f;
 	}
 	if (!Depenetration.IsNearlyZero())
 	{
@@ -746,7 +790,7 @@ void UAcCameraDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		const bool bIgnoreWorldCollision = bMapMode && !bDungeon;
 		const bool bOccluded = !bIgnoreWorldCollision &&
 			ResolveCollision(Ctx.World, Pivot, Desired, Player, Resolved,
-				FMath::Max(CVarCameraCollisionRadiusCm.GetValueOnGameThread(), 0.0f), CollisionSkinCm);
+				FMath::Max(CVarCameraCollisionRadiusCm.GetValueOnGameThread(), 0.0f), CollisionSkinCm, Dt);
 		const float CollisionDistance = FVector::Distance(Pivot, Resolved);
 		// Snap inward to respect blockers, but ease back out along the current arm.
 		// Interpolating world positions here would reintroduce the orbit wobble.

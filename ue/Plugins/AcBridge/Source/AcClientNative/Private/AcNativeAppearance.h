@@ -7,10 +7,12 @@
 #include "Templates/SharedPointer.h"
 
 #include <map>
+#include <unordered_map>
 
 namespace AcCore
 {
 	class FShadowState;
+	struct FShadowObject;
 }
 struct AcBridgeFrame;
 struct FAcNativeObjectAppearance;
@@ -42,6 +44,8 @@ public:
 	 * ItemPalettes.TextureChanges. Falls back to the raw changes when the DAT or part is unreadable.
 	 */
 	std::vector<AcCore::FTextureMapChange> AppliedTextureChanges(const AcCore::FCreateObject& Object, const FString& DatDirectory);
+	/** The same for an object of the world state, kept until its look changes. */
+	const std::vector<AcCore::FTextureMapChange>& AppliedTextureChanges(const AcCore::FShadowObject& Object, const FString& DatDirectory);
 
 private:
 	struct FCachedPartTextures
@@ -56,11 +60,27 @@ private:
 		std::vector<uint32> Colors;
 		uint64 Seen = 0;
 	};
+	/** What Apply reads out of one object's setup and appearance, kept for its FShadowObject::LookRevision. */
+	struct FLook
+	{
+		uint64 Revision = 0;
+		uint64 Seen = 0;
+		/** The setup's parts, the object's own in their place. */
+		std::vector<uint32> Parts;
+		/** Changes that alter a part, as published: index and model. */
+		std::vector<AcCore::FAnimationPartChange> Swaps;
+		/** Indices of the parts that draw the object's base palette. */
+		std::vector<uint32> PaletteParts;
+		std::vector<AcCore::FTextureMapChange> Textures;
+		bool bHasTextures = false;
+		bool bHasPortal = false;
+	};
+	FLook& FindLook(const AcCore::FShadowObject& Object, bool bHasPortal);
 	bool EnsurePortal(const FString& Directory);
 	std::vector<uint32> FindDefaultParts(uint32 Model);
 	uint32 FindPartPalette(uint32 GfxObj);
 	const FCachedPartTextures& FindPartTextures(uint32 GfxObj);
-	void AppendPalette(const AcCore::FCreateObject& Object, const std::vector<uint32>& Parts, AcBridgeFrame& Frame);
+	void AppendPalette(const AcCore::FCreateObject& Object, const FLook& Look, AcBridgeFrame& Frame);
 	void AppendPlayerSources(const AcCore::FShadowState& World, const std::vector<uint32>& Parts, AcBridgeFrame& Frame) const;
 
 	TSharedPtr<const AcCore::FDatContainer> Portal; // Null until opened, and when it cannot be.
@@ -70,6 +90,7 @@ private:
 	std::map<uint32, uint32> PartPalettes;
 	std::map<uint32, FCachedPartTextures> PartTextures;
 	std::map<uint32, FCachedPalette> Palettes;
+	std::unordered_map<uint32, FLook> Looks;
 	/** Palettes Prepare composed for objects no frame has shown yet; AppendPalette takes them. */
 	std::map<uint32, FCachedPalette> PreparedPalettes;
 	/** ComposeObject's last composed palette (a preview asks for the same object frame after frame). */

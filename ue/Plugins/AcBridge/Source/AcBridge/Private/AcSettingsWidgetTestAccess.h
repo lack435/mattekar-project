@@ -90,6 +90,7 @@ struct FAcSettingsWidgetTestAccess
 	static void FollowSeasonAvailability(UAcSettingsWidget& Shell) { Shell.FollowSeasonAvailability(); }
 	/** #9506: the pad on the page, and what NativeTick does for it. */
 	static FAcSettingsPadPane& PadPane(const UAcSettingsWidget& Shell) { return *Shell.PadPane; }
+	static IAcGamepadShell& PadShell(const UAcSettingsWidget& Shell) { return *Shell.PadShell; }
 	static void TickPad(UAcSettingsWidget& Shell) { Shell.TickPad(); }
 	static const TArray<TWeakObjectPtr<UWidget>>& StepButtons(const UAcSettingsWidget& Shell) { return Shell.StepButtons; }
 	/** #9506: what NativeTick does about ac.Gamepad. */

@@ -313,6 +313,44 @@ static TSharedRef<SWidget> MakePad(float Scale)
 		+ SOverlay::Slot()[Buttons];
 }
 
+/** "X + up down What.": a button that is held, and what is pressed with it. */
+static TSharedRef<SWidget> MakeHeldLine(const FKey& Held, TConstArrayView<FKey> Pressed, const FText& What, float Scale)
+{
+	const TSharedRef<SHorizontalBox> Line = SNew(SHorizontalBox);
+	const auto AddPicture = [&Line, Scale](const FKey& Key)
+	{
+		Line->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin(3.0f * Scale, 0.0f))[MakePicture(Key, 22.0f * Scale)];
+	};
+	AddPicture(Held);
+	if (!Pressed.IsEmpty())
+	{
+		Line->AddSlot().AutoWidth().VAlign(VAlign_Center)
+			[MakeWords(INVTEXT("+"), AcTextStyle::EAcTextRole::Caption, EPalette::TextMuted)];
+	}
+	for (const FKey& Key : Pressed)
+	{
+		AddPicture(Key);
+	}
+	Line->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin(6.0f * Scale, 0.0f, 0.0f, 0.0f))
+		[MakeWords(What, AcTextStyle::EAcTextRole::Caption, EPalette::Text)];
+	return SNew(SBox).Padding(FMargin(0.0f, 2.0f * Scale))[Line];
+}
+
+/** The D-pad's part while the attack button is held; nothing when no button attacks. */
+static TSharedRef<SWidget> MakeAttackHeight(const FAcInputBindingSet& Live, float Scale)
+{
+	for (const EAcInputBindingSlot Slot : {EAcInputBindingSlot::Primary, EAcInputBindingSlot::Secondary})
+	{
+		const FAcInputChord* const Chord = Live.Find(TEXT("combat.attack_medium"), EAcInputBindingDevice::Gamepad, Slot);
+		if (Chord && Chord->IsValid())
+		{
+			return MakeHeldLine(Chord->Key, {EKeys::Gamepad_DPad_Up, EKeys::Gamepad_DPad_Down},
+				LOCTEXT("ControlsHeight", "Attack higher or lower, with the attack button held"), Scale);
+		}
+	}
+	return SNullWidget::NullWidget;
+}
+
 /** "Hold LT, then the D-pad or A, B, X, Y: item shortcuts 1 to 8.", for each trigger that opens a set. */
 static TSharedRef<SWidget> MakeTriggers(const FAcInputBindingSet& Live, float Scale)
 {
@@ -329,21 +367,8 @@ static TSharedRef<SWidget> MakeTriggers(const FAcInputBindingSet& Live, float Sc
 	const TSharedRef<SVerticalBox> Lines = SNew(SVerticalBox);
 	const auto AddLine = [&Lines, Scale](const FKey& First, const FKey& Second, const FText& What)
 	{
-		const TSharedRef<SHorizontalBox> Line = SNew(SHorizontalBox);
-		const auto AddPicture = [&Line, Scale](const FKey& Key)
-		{
-			Line->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin(3.0f * Scale, 0.0f))[MakePicture(Key, 22.0f * Scale)];
-		};
-		AddPicture(First);
-		if (Second.IsValid())
-		{
-			Line->AddSlot().AutoWidth().VAlign(VAlign_Center)
-				[MakeWords(INVTEXT("+"), AcTextStyle::EAcTextRole::Caption, EPalette::TextMuted)];
-			AddPicture(Second);
-		}
-		Line->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin(6.0f * Scale, 0.0f, 0.0f, 0.0f))
-			[MakeWords(What, AcTextStyle::EAcTextRole::Caption, EPalette::Text)];
-		Lines->AddSlot().AutoHeight().Padding(FMargin(0.0f, 2.0f * Scale))[Line];
+		const TConstArrayView<FKey> Pressed = Second.IsValid() ? MakeConstArrayView(&Second, 1) : TConstArrayView<FKey>();
+		Lines->AddSlot().AutoHeight()[MakeHeldLine(First, Pressed, What, Scale)];
 	};
 	if (!Triggers[0].IsValid() && !Triggers[1].IsValid())
 	{
@@ -403,7 +428,9 @@ void SAcGamepadControls::Construct(const FArguments& InArgs)
 					]
 					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(FMargin(0.0f, 8.0f * Scale, 0.0f, 0.0f))
 					[
-						MakeTriggers(Live, Scale)
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot().AutoHeight()[MakeTriggers(Live, Scale)]
+						+ SVerticalBox::Slot().AutoHeight()[MakeAttackHeight(Live, Scale)]
 					]
 					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(FMargin(0.0f, 12.0f * Scale, 0.0f, 0.0f))
 					[

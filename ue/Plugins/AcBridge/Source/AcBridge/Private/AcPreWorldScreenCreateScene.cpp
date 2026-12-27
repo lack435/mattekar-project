@@ -22,7 +22,6 @@
 #include "AcShellGamepad.h"
 #include "Kit/AcUiButton.h"
 #include "Kit/AcUiListRow.h"
-#include "Kit/AcUiSection.h"
 #include "Kit/AcUiStepper.h"
 #include "Kit/AcUiTabStrip.h"
 
@@ -198,7 +197,6 @@ void UAcPreWorldScreen::PlaceCreateControls()
 	CreateStage->PlaceName(*NameBox, *FigureControls);
 	CreateStage->PlaceActions(*CancelCreateButton, *RandomizeButton, *SubmitCreateButton, *ConfirmAttributesButton);
 	CreateStage->PlaceRows(*CreationPointsRow, *RosterScroll);
-	CreateStage->PlaceSkillDetail(*CreationSkillDetailScroll);
 	CreateStage->PlaceMap(*MapBlock);
 
 	ClothingEditor = NewObject<UAcAppearanceEditor>(this);
@@ -212,6 +210,7 @@ void UAcPreWorldScreen::PlaceCreateControls()
 	ClothingEditor->SetCompact(true);
 	CreationPointsLabel->SetAutoWrapText(true);
 
+	CreateStage->GetSkills().OnPressed().BindUObject(this, &UAcPreWorldScreen::HandleCreateSkill);
 	const TPair<UAcCharacterCreateChoices*, EAcPreWorldCreationField> Lists[] = {
 		{&CreateStage->GetHeritages(), EAcPreWorldCreationField::Heritage},
 		{&CreateStage->GetProfessions(), EAcPreWorldCreationField::Template},
@@ -220,6 +219,9 @@ void UAcPreWorldScreen::PlaceCreateControls()
 	{
 		List.Key->OnChosen().BindUObject(this, &UAcPreWorldScreen::HandleCreateChoice, List.Value);
 	}
+	CreateStage->GetUnspent().OnSpend().BindUObject(this, &UAcPreWorldScreen::HandleCreateSpend);
+	// The summary says what is not spent; the button need not.
+	ConfirmAttributesButton->SetLabel(LOCTEXT("SubmitCreate", "Create Character"));
 	CreateStage->GetGenders().OnTabSelected.AddUniqueDynamic(this, &UAcPreWorldScreen::HandleCreationGender);
 	CreateStage->GetBack().OnClicked.AddUniqueDynamic(this, &UAcPreWorldScreen::HandleCreationBack);
 	CreateStage->GetNext().OnClicked.AddUniqueDynamic(this, &UAcPreWorldScreen::HandleCreationNext);
@@ -265,13 +267,18 @@ void UAcPreWorldScreen::StepCreationPage(int32 Direction)
 	// the way on takes it.
 	if (CreationPage == AC_PREWORLD_CREATION_PAGE_COUNT - 1)
 	{
-		UWidget* const Create = ConfirmAttributesButton->IsVisible() ? ConfirmAttributesButton : SubmitCreateButton;
-		FocusControl(Create->GetIsEnabled() ? Create : NameBox.Get());
+		FocusControl(FindSummaryStart());
 	}
 	else
 	{
 		FocusControl(Direction < 0 && CreationPage > 0 ? &CreateStage->GetBack() : &CreateStage->GetNext());
 	}
+}
+
+UWidget* UAcPreWorldScreen::FindSummaryStart() const
+{
+	UWidget* const Create = ConfirmAttributesButton->IsVisible() ? ConfirmAttributesButton : SubmitCreateButton;
+	return Create->GetIsEnabled() ? Create : NameBox.Get();
 }
 
 void UAcPreWorldScreen::PresentCreateChoices(EAcPreWorldCreationField Field)
@@ -325,37 +332,26 @@ void UAcPreWorldScreen::PresentCreateChoices(EAcPreWorldCreationField Field)
 	List.Show(Choices, Selected, bEnabled);
 }
 
-void UAcPreWorldScreen::GatherCreateFacts(
-	TArray<FAcCharacterCreateFact>& OutPerson, TArray<FAcCharacterCreateFact>& OutSkills) const
+FText UAcPreWorldScreen::DescribeCreateCharacter() const
 {
-	const UAcPreWorldModel* Model = Domain->GetModel();
-	const FAcPreWorldCreationCatalogState& Catalog = Model->GetCreationCatalog();
+	const FAcPreWorldCreationCatalogState& Catalog = Domain->GetModel()->GetCreationCatalog();
 	const AcPreWorldCreationProposal& Draft = Domain->GetPresentedCreation();
-	const auto AddChoice = [&](const FText& Label, EAcPreWorldCreationField Field)
+	const auto NameOf = [&](EAcPreWorldCreationField Field)
 	{
-		OutPerson.Add({Label, CreateOptionName(Catalog, Draft, PreWorldArt, Field, CreateDraftValue(Draft, Field))});
+		return CreateOptionName(Catalog, Draft, PreWorldArt, Field, CreateDraftValue(Draft, Field));
 	};
-	AddChoice(LOCTEXT("CreateFactHeritage", "Heritage"), EAcPreWorldCreationField::Heritage);
-	AddChoice(LOCTEXT("CreateFactGender", "Gender"), EAcPreWorldCreationField::Gender);
-	AddChoice(LOCTEXT("CreateFactProfession", "Profession"), EAcPreWorldCreationField::Template);
-	AddChoice(LOCTEXT("CreateFactTown", "Starting Town"), EAcPreWorldCreationField::StartArea);
-	OutPerson.Add({LOCTEXT("CreateFactAttributes", "Attributes"), FText(), true});
-	const FText Attributes[] = {LOCTEXT("CreateStrength", "Strength"), LOCTEXT("CreateEndurance", "Endurance"),
-		LOCTEXT("CreateCoordination", "Coordination"), LOCTEXT("CreateQuickness", "Quickness"),
-		LOCTEXT("CreateFocus", "Focus"), LOCTEXT("CreateSelf", "Self")};
-	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Attributes); ++Index)
-	{
-		OutPerson.Add({Attributes[Index], FText::AsNumber(Draft.attributes[Index])});
-	}
-	if (const int32 Points = Domain->GetPresentedRemainingAttributeCredits(); Points > 0)
-	{
-		OutPerson.Add({LOCTEXT("CreateFactPoints", "Points Left to Spend"), FText::AsNumber(Points), false, true});
-	}
-	GatherCreateSkillFacts(OutSkills);
-	if (const int32 Credits = Domain->GetPresentedRemainingSkillCredits(); Credits > 0)
-	{
-		OutSkills.Add({LOCTEXT("CreateFactCredits", "Skill Credits Left"), FText::AsNumber(Credits), false, true});
-	}
+	const FText Heritage = NameOf(EAcPreWorldCreationField::Heritage);
+	const FText Town = NameOf(EAcPreWorldCreationField::StartArea);
+	// "Custom" is a way to choose, not something a character is.
+	const FText Who = Draft.template_index == 0 ? Heritage : FText::Format(LOCTEXT("CreateWho", "{0} {1}"), Heritage,
+		NameOf(EAcPreWorldCreationField::Template));
+	return Town.IsEmpty() ? Who : FText::Format(LOCTEXT("CreateWhoAndWhere", "{0}, bound for {1}"), Who, Town);
+}
+
+void UAcPreWorldScreen::HandleCreateSpend(bool bPoints)
+{
+	SetCreationPage(static_cast<int32>(bPoints ? ECreateStep::Profession : ECreateStep::Skills));
+	FocusCreationPage();
 }
 
 void UAcPreWorldScreen::TickCreateGear(float DeltaSeconds)
@@ -395,10 +391,6 @@ void UAcPreWorldScreen::PresentCreateStage()
 	{
 		View.Status = LOCTEXT("CreateLoading", "Preparing your choices...");
 	}
-	else if (View.Step == ECreateStep::Summary && DraftName.TrimStartAndEnd().IsEmpty())
-	{
-		View.Status = LOCTEXT("CreateNameNeeded", "Give your character a name.");
-	}
 	if (!bHasDraft)
 	{
 		View.bRightPanel = false;
@@ -425,6 +417,7 @@ void UAcPreWorldScreen::PresentCreateStage()
 		break;
 	case ECreateStep::Skills:
 		View.LeftTitle = LOCTEXT("CreateSkills", "Skills");
+		GatherCreateSkillFacts(View.SkillFacts, &View.EverybodysSkills);
 		break;
 	case ECreateStep::Appearance:
 		View.LeftTitle = AcCreateIsOlthoi(Draft.heritage_key) ? LOCTEXT("CreateCrest", "Head and Crest")
@@ -444,17 +437,19 @@ void UAcPreWorldScreen::PresentCreateStage()
 		}
 		// A place with nothing written of it (the Olthoi's lair) has no words to frame.
 		View.bRightPanel = !View.RightTitle.IsEmpty() || !View.Lore.IsEmpty();
-		if (bSceneOnTheWay)
-		{
-			// The figure stands on where it was until the town is ready.
-			View.LeftNote = LOCTEXT("SelectLoading", "Loading");
-		}
 		break;
 	case ECreateStep::Summary:
-		View.LeftTitle = LOCTEXT("CreateSummary", "Your Character");
-		View.RightTitle = LOCTEXT("CreateSkills", "Skills");
-		GatherCreateFacts(View.LeftFacts, View.RightFacts);
+		View.Who = DescribeCreateCharacter();
+		View.Known = DescribeBestSkills();
+		View.UnspentPoints = Domain->GetPresentedRemainingAttributeCredits();
+		View.UnspentCredits = Domain->GetPresentedRemainingSkillCredits();
+		View.bRightPanel = View.UnspentPoints > 0 || View.UnspentCredits > 0;
 		break;
+	}
+	if (bSceneOnTheWay && (View.Step == ECreateStep::Heritage || View.Step == ECreateStep::Town))
+	{
+		// The figure stands on where it was until the place chosen is ready.
+		View.LeftNote = LOCTEXT("SelectLoading", "Loading");
 	}
 	if (Option)
 	{
@@ -622,23 +617,20 @@ TArray<UWidget*> UAcPreWorldScreen::GatherCreateControls() const
 	}
 	for (const TPair<int32, int32>& Entry : CreationSkillLaidOut)
 	{
-		const UAcUiSection* Section = CreationSkillSections.IsValidIndex(Entry.Value)
-			? CreationSkillSections[Entry.Value].Get() : nullptr;
-		if (Section && Section->IsExpanded())
+		UAcUiButton* const Lower = CreationSkillLowerButtons.FindRef(Entry.Key);
+		UAcUiButton* const Raise = CreationSkillRaiseButtons.FindRef(Entry.Key);
+		UAcUiListRow* const Row = CreationSkillRows.FindRef(Entry.Key);
+		Controls.Add(Lower);
+		Controls.Add(Raise);
+		// The row itself where neither button is on, or where a click left the keyboard on it.
+		if (Row && Lower && Raise && ((!Lower->GetIsEnabled() && !Raise->GetIsEnabled()) || Row->HasKeyboardFocus()))
 		{
-			UAcUiButton* const Lower = CreationSkillLowerButtons.FindRef(Entry.Key);
-			UAcUiButton* const Raise = CreationSkillRaiseButtons.FindRef(Entry.Key);
-			UAcUiListRow* const Row = CreationSkillRows.FindRef(Entry.Key);
-			Controls.Add(Lower);
-			Controls.Add(Raise);
-			// The row itself where neither button is on, or where a click left the keyboard on it.
-			if (Row && Lower && Raise && ((!Lower->GetIsEnabled() && !Raise->GetIsEnabled()) || Row->HasKeyboardFocus()))
-			{
-				Controls.Add(Row);
-			}
+			Controls.Add(Row);
 		}
 	}
 	Controls.Append(TownMarkerButtons);
+	Controls.Add(&CreateStage->GetUnspent().GetPointsButton());
+	Controls.Add(&CreateStage->GetUnspent().GetCreditsButton());
 	Controls.RemoveAll([](const UWidget* Widget)
 	{
 		return !Widget || !Widget->GetIsEnabled() || !IsShownInTree(*Widget);
@@ -665,6 +657,14 @@ UWidget* UAcPreWorldScreen::FindCreateEntry() const
 		}
 	}
 	const TArray<UWidget*> Controls = GatherCreateControls();
+	// The summary's is what is not spent yet, or the name.
+	for (UAcUiButton* Spend : {&CreateStage->GetUnspent().GetPointsButton(), &CreateStage->GetUnspent().GetCreditsButton()})
+	{
+		if (Controls.Contains(Spend))
+		{
+			return Spend;
+		}
+	}
 	UWidget* const* Row = Controls.FindByPredicate([](const UWidget* Widget) { return FindCreateScroll(*Widget) != nullptr; });
 	return Row ? *Row : CreationPage == AC_PREWORLD_CREATION_PAGE_COUNT - 1 ? NameBox.Get() : nullptr;
 }
@@ -683,7 +683,8 @@ bool UAcPreWorldScreen::CycleCreateFocus(int32 Direction)
 	{
 		const FGeometry& Geometry = Control->GetCachedGeometry();
 		const FVector2D Center(Geometry.LocalToAbsolute(Geometry.GetLocalSize() * 0.5));
-		const bool bInPanel = FindCreateScroll(*Control) || Control->GetTypedOuter<UAcUiTabStrip>() ||
+		const bool bInPanel = FindCreateScroll(*Control) || Control == &CreateStage->GetUnspent().GetPointsButton() ||
+			Control == &CreateStage->GetUnspent().GetCreditsButton() || Control->GetTypedOuter<UAcUiTabStrip>() ||
 			TownMarkerButtons.ContainsByPredicate([Control](const UWidget* Marker) { return Marker == Control; });
 		const double Part = Control == StepTab ? 0.0 : !bInPanel ? 3.0 : Center.X < Middle.X ? 1.0 : 2.0;
 		Order.Add(Control, FVector(Part, FMath::RoundToDouble(Center.Y / LineHeight), Center.X));
@@ -853,6 +854,7 @@ void UAcPreWorldScreen::FocusCreateControl(UWidget& Widget)
 	{
 		// The keyboard's move scrolls on purpose: a skill step's scroll hold gives way to it.
 		CreationSkillHeldScrollFrames = 0;
+		CreationSkillOpenFrames = 0;
 		AcCharacterScreenStyle::ScrollIntoView(*Scroll, Widget);
 	}
 	int32 Side = 0;

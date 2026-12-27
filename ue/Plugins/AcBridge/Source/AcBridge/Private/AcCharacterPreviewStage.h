@@ -19,6 +19,7 @@ class APointLight;
 class ASceneCapture2D;
 class AStaticMeshActor;
 class UAcBridgeSubsystem;
+class UAcCharacterPresentationDomain;
 class UAcEffectsDomain;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;

@@ -468,6 +468,8 @@ private:
 	FTSTicker::FDelegateHandle CoreTicker;
 	TOptional<float> CachedDisplayRefreshRate;
 	double NextDisplayRefreshRateCheck = 0.0;
+	/** Reading the display asks the platform, so not every frame. */
+	double NextDisplayReadSeconds = 0.0;
 	FDelegateHandle ActivationChangedHandle;
 	FDelegateHandle WorldCleanupHandle;
 	FDelegateHandle EngineInitHandle;

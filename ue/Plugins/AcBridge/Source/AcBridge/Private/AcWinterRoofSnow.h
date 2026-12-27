@@ -62,6 +62,8 @@ public:
 	void Tick(float WinterWeight, double NowSeconds, const FVector& Viewer,
 		const FInteriorExclusion& Interior = FInteriorExclusion(), TConstArrayView<FVector> OtherViewers = {},
 		bool bWorldHidden = false);
+	/** Whether the next Tick has a slab to hide from inside its building: only then does it read its Interior. */
+	bool NeedsInterior() const { return bHoldsSlabs || ResidentSlabs > 0 || InFlight > 0; }
 	/** As of the last Tick, no placement in reach waits for a slab it could take. */
 	bool IsSettled() const { return !bPending; }
 	/**
@@ -85,6 +87,7 @@ private:
 #if WITH_DEV_AUTOMATION_TESTS
 	friend class FAcWinterRoofInteriorAndFallbackTest;
 	friend class FAcWinterRoofLightingTest;
+	friend class FAcWinterRoofRestTest;
 	friend class FAcWinterFinishCoverTest;
 	friend class FAcWinterRoofRedressedTest;
 	friend class FAcWinterRoofSceneBudgetTest;
@@ -201,6 +204,10 @@ private:
 
 	TMap<uint32, FPlacement> Placements;
 	uint32 NextKey = 1;
+	/** NextKey as of a Tick outside Winter that left no placement with a trace of it, else 0. */
+	uint32 RestingKey = 0;
+	/** As of the last full Tick, some placement has a slab, one fading out included. */
+	bool bHoldsSlabs = false;
 	int32 InFlight = 0;
 	TArray<TPair<uint32, TSharedPtr<FAcWinterRoofSnowResult>>> Finished;
 	bool bPending = false;

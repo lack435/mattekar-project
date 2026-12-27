@@ -79,4 +79,10 @@ TArray<FAcCharacterCreateGearItem> UAcPreWorldDomain::ListCreationGear() const
 	return Gear;
 }
 
+FText UAcPreWorldDomain::DescribeSkillGear(int32 SkillId) const
+{
+	return KnowsStartingGear() ? FText::FromString(UTF8_TO_TCHAR(AcCore::DescribeSkillGear(
+		GetPresentedCreation().heritage_key, static_cast<uint32_t>(SkillId)).c_str())) : FText();
+}
+
 #undef LOCTEXT_NAMESPACE

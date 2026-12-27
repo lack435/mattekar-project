@@ -36,6 +36,8 @@ namespace AcGroundWindow
 
 	/** ac.TerrainRadius, clamped to [MinRadius, MaxRadius]; the character scene's own while one is drawn. */
 	int32 GetRadius();
+	/** The same without a character scene: the window once the player is in the world. */
+	int32 GetPlayerRadius();
 	/** A place behind character select (#9476): what its camera can see of the window around it is streamed. */
 	struct FScenePlace
 	{

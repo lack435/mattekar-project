@@ -22,6 +22,7 @@
 #include "AcInventoryWidget.h"
 #include "AcInventoryLootPolicy.h"
 #include "AcLegacyViewDomain.h"
+#include "AcLobbyDomain.h"
 #include "AcOriginalViewUiAppearance.h"
 #include "AcPaperDollPortraitDomain.h"
 #include "AcTargetedUseDomain.h"
@@ -102,6 +103,9 @@ void UAcInventoryDomain::Initialize(UAcBridgeSubsystem& Owner)
 	PendingDetailIid = 0;
 	PendingDetailEpoch = 0u;
 	PendingDetailDeadline = 0.0;
+	PendingDetailRequestedAt = 0.0;
+	bPendingDetailAwaitingSend = false;
+	BackgroundAppraisalQueuedPlatformSeconds = 0.0;
 	LastInventorySeq = ~0u;
 	LastInventoryBurden = {};
 	LastExternalSeq = ~0u;
@@ -212,7 +216,10 @@ void UAcInventoryDomain::Deinitialize()
 	PendingDetailIid = 0;
 	PendingDetailEpoch = 0u;
 	PendingDetailDeadline = 0.0;
+	PendingDetailRequestedAt = 0.0;
+	bPendingDetailAwaitingSend = false;
 	BackgroundAppraisal.Reset();
+	BackgroundAppraisalQueuedPlatformSeconds = 0.0;
 	BackgroundAppraisalEpoch = 0u;
 	ActivePresentationPlayerGuid = 0u;
 }
@@ -236,7 +243,26 @@ void UAcInventoryDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	{
 		return;
 	}
-	if (PendingDetailIid != 0 && FPlatformTime::Seconds() >= PendingDetailDeadline)
+	if (PendingDetailIid != 0 && bPendingDetailAwaitingSend)
+	{
+		const UAcLobbyDomain* Lobby = Subsystem ? Subsystem->GetDomain<UAcLobbyDomain>() : nullptr;
+		double SentAt = 0.0;
+		const EAcNativeAppraisalDispatch Dispatch = Lobby != nullptr && PendingDetailIid > 0 &&
+			PendingDetailIid <= 0xFFFFFFFFll
+			? Lobby->GetNativeAppraisalDispatch(static_cast<uint32>(PendingDetailIid), PendingDetailRequestedAt, SentAt)
+			: EAcNativeAppraisalDispatch::None;
+		if (Dispatch == EAcNativeAppraisalDispatch::Sent)
+		{
+			PendingDetailDeadline = SentAt + 10.0;
+			bPendingDetailAwaitingSend = false;
+		}
+		else if (Dispatch == EAcNativeAppraisalDispatch::None)
+		{
+			PendingDetailDeadline = FPlatformTime::Seconds() + 10.0;
+			bPendingDetailAwaitingSend = false;
+		}
+	}
+	if (PendingDetailIid != 0 && !bPendingDetailAwaitingSend && FPlatformTime::Seconds() >= PendingDetailDeadline)
 	{
 		ClearPendingDetail(EAcUiInventoryDetailState::Failed,
 			AC_UI_DETAIL_ERR_APPRAISAL_TIMEOUT);
@@ -1190,6 +1216,9 @@ void UAcInventoryDomain::OnBridgeLost()
 	PendingDetailIid = 0;
 	PendingDetailEpoch = 0u;
 	PendingDetailDeadline = 0.0;
+	PendingDetailRequestedAt = 0.0;
+	bPendingDetailAwaitingSend = false;
 	BackgroundAppraisal.Reset();
+	BackgroundAppraisalQueuedPlatformSeconds = 0.0;
 	BackgroundAppraisalEpoch = 0u;
 }

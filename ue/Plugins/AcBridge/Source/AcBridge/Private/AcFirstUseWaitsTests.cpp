@@ -34,7 +34,6 @@ bool FAcWaitsAreNamedTest::RunTest(const FString&)
 		WaitWhereTheTestSays();
 		Recorder.AddTimed(TEXT("write"), TEXT("long.json"), 30.0);
 		Recorder.AddTimed(TEXT("write"), TEXT("short.json"), 1.0);
-		LoadPackage(nullptr, Missing, LOAD_NoWarn | LOAD_Quiet);
 	}
 	const auto Named = [&Lines](const TCHAR* Kind, const TCHAR* Text)
 	{
@@ -46,6 +45,12 @@ bool FAcWaitsAreNamedTest::RunTest(const FString&)
 	TestTrue(TEXT("a wait names the function that waited"), Named(TEXT("wait"), TEXT("WaitWhereTheTestSays")));
 	TestTrue(TEXT("a write names its file"), Named(TEXT("write"), TEXT("what=long.json")));
 	TestFalse(TEXT("a short write is left out"), Named(TEXT("write"), TEXT("short.json")));
+	Lines.Reset();
+	{
+		// A load is timed for real, so its limits are ones no machine crosses, however busy (#9803): a minute, then none.
+		FAcFirstUseWaitRecorder Recorder(60000.0, Sink);
+		LoadPackage(nullptr, Missing, LOAD_NoWarn | LOAD_Quiet);
+	}
 	TestFalse(TEXT("so is a short load"), Named(TEXT("load"), Missing));
 	Lines.Reset();
 	{

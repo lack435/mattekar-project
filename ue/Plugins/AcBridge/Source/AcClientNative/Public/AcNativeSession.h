@@ -127,7 +127,10 @@ public:
 	EAcNativeGameplayResult RequestAnimationEmote(uint32 Command);
 	EAcNativeGameplayResult RequestInventory(const AcCore::FInventoryIntent& Intent, uint64 RequestId = 0);
 	bool TakeInventoryResult(FAcNativeInventoryResult& Out);
-	EAcNativeGameplayResult RequestAppraise(uint32 ObjectId, bool bBackground = false, bool bHoldAdminTarget = false);
+	EAcNativeGameplayResult RequestAppraise(uint32 ObjectId, bool bBackground = false, bool bHoldAdminTarget = false,
+		bool bHover = false);
+	/** Whether an appraisal for ObjectId (requested at or after AfterSeconds) is still waiting, has gone out, or neither. */
+	EAcNativeAppraisalDispatch GetAppraisalDispatch(uint32 ObjectId, double AfterSeconds, double& OutSentAtSeconds) const;
 	double GetLastPlayerCommandSeconds() const;
 	/** When a target-using admin command or explicit admin appraise last used the server's last-appraised object. */
 	double GetLastAdminTargetSeconds() const;
@@ -170,6 +173,9 @@ public:
 	void RequestRynthUiFrame();
 	/** UI_INPUT events (AcCore::RynthLink::AppendUi*), sent in order with the next pump; dropped while not ready. */
 	void SendRynthUiInput(const std::vector<uint8_t>& Events);
+	/** The player clicked or typed in a RynthCore plugin's window, or in a Decal plugin's (or pressed a key its hotkeys
+	 *  see): a command the plugin sends next may be theirs. */
+	void NotePluginWindowInput(bool bRynth);
 	/** Rynth's shapes in the world (RynthLink's "draw3d"): the last DRAW3D when it changed since InOutRevision (null
 	 *  while there is none). */
 	bool TakeRynthShapes(uint32& InOutRevision, FAcRynthShapesRef& Out);

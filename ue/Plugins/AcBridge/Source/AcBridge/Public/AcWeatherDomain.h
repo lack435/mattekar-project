@@ -250,6 +250,9 @@ private:
 	float AutumnMistDensity(const FAcFrameContextV2& Context, float Rain, float& OutHeightOffset);
 	/** Anchor the fog's height at world zero, or at the player (ac.weather.FogFollowPlayer). */
 	void UpdateFogAnchor(bool bHavePlayer, double PlayerZ);
+	friend class FAcWeatherArrivalTest;
+	/** Nobody sees the weather change in a character scene or behind portal space, so it is there at once (#9791). */
+	void UpdateTransitionSeconds(bool bCharacterScene);
 	void UpdateLightingOverlay(const FAcWeatherProfile& Profile, bool bVisible,
 		bool bVolcanicAtmosphere, float Dt);
 	void UpdateVolcanicSteam(const FAcFrameContextV2& Ctx, bool bEnabled, float Dt);

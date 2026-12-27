@@ -81,6 +81,8 @@ public:
 
 	/** Whether AttachSetupLights saw this actor as an outdoor placement (its bOutdoor). */
 	static bool IsOutdoorPlacement(const AActor& Actor);
+	/** Whether trees hold still in the shadows of a world portal's lights (ac.LightStillTreeShadows). */
+	static bool HoldsPortalTreeShadows();
 	/** Re-mark a mirrored object that moved between an env cell and the outdoors (#4596). */
 	static void SetOutdoorPlacement(AActor& Actor, bool bOutdoor);
 	/** Whether AttachSetupLights saw this actor as a placement at all: a static or a mirrored object, not an
@@ -194,6 +196,8 @@ private:
 		uint32 PlacementRevision = 0;
 		bool bPlacement = false;
 		bool bOutdoorPlacement = false;
+		// Whether its owner is a world portal, as of the last derivation.
+		bool bWorldPortal = false;
 		/** Whether the light's owner stands outdoors now; a light on no placement keeps its spawn-time flag. */
 		bool StandsOutdoors(const ULightComponent& OwnLight);
 		// The exposure compensation and glow gain this light and its housing were last written with.

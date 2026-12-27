@@ -358,6 +358,7 @@ int32 UAcUiWindowManager::ApplyDockHost(FName HostId, FAcUiDockRuntime& Dock)
 		}
 	}
 	Dock.bGrouped = !Dock.Members.IsEmpty();
+	Dock.bHostInFront &= Dock.bGrouped;
 	if (Dock.bGrouped)
 	{
 		Dock.Members.Insert(HostId, 0);
@@ -397,6 +398,11 @@ int32 UAcUiWindowManager::ApplyDockHost(FName HostId, FAcUiDockRuntime& Dock)
 	TArray<UAcHudPanel*> Group;
 	if (Dock.bGrouped && Host != nullptr && FindDockGroup(*Host, Group))
 	{
+		if (IsHostInFront(Dock))
+		{
+			Group.RemoveAt(0);
+			Group.Add(FindStackedWindow(HostId));
+		}
 		int32 Top = INDEX_NONE;
 		for (UAcHudPanel* Member : Group)
 		{
@@ -425,6 +431,12 @@ int32 UAcUiWindowManager::ApplyDockHost(FName HostId, FAcUiDockRuntime& Dock)
 		}
 	}
 	return Applied;
+}
+
+bool UAcUiWindowManager::IsHostInFront(const FAcUiDockRuntime& Dock)
+{
+	return Dock.bHostInFront && Dock.bGrouped && Dock.bHasLayout && Dock.Layout.Guests.ContainsByPredicate(
+		[&Dock](const FAcUiDockedWindow& Guest) { return Dock.Members.Contains(Guest.Id) && !Guest.IsDocked(); });
 }
 
 bool UAcUiWindowManager::FindDockGroup(const UAcHudPanel& Panel, TArray<UAcHudPanel*>& OutGroup) const

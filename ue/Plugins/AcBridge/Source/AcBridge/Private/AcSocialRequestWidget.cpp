@@ -8,7 +8,6 @@
 #include "AcTextStyle.h"
 #include "AcUiTheme.h"
 #include "Kit/AcUiButton.h"
-#include "Kit/AcUiSkinPanel.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
@@ -57,8 +56,7 @@ TSharedRef<SWidget> UAcSocialRequestWidget::RebuildWidget()
 		WidgetTree->RootWidget = Canvas;
 
 		// Top centre, under the game's centre-screen lines; only the plate takes the pointer (#8689: ACUI question frame).
-		Plate = AcTextStyle::MakePanel(WidgetTree, *(Prefix + TEXT("Plate")), AcTextStyle::Panel(),
-			FMargin(14.0f, 10.0f), UAcUiSkinPanel::StaticClass());
+		Plate = AcTextStyle::MakeFloatingPanel(WidgetTree, *(Prefix + TEXT("Plate")), FMargin(14.0f, 10.0f));
 		Plate->SetVisibility(ESlateVisibility::Visible);
 		if (UCanvasPanelSlot* PlateSlot = Canvas->AddChildToCanvas(Plate))
 		{

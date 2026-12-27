@@ -59,6 +59,8 @@ public:
 	bool IsHolding() const { return bHolding; }
 	/** The transition hides the world completely: a hold that has not begun to open onto it. */
 	bool HidesWorld() const { return bHolding && !bRevealing && !bInboundExitPlaying && !bVisualCompleteAwaitingRelease; }
+	/** HidesWorld on the way in or between places. A log-off shows the world left while portal space takes it. */
+	bool HidesArrival() const { return HidesWorld() && !bWorldExitHold; }
 	/** On the way back to the character screens built around the character (#9476), portal space covers everything and the
 	 *  log-off cannot be called back: nothing of the world is wanted any more, though the server has yet to confirm. */
 	bool HasLeftWorld() const;
@@ -171,6 +173,18 @@ private:
 	double PsoWaitStartSeconds = 0.0;
 	double PsoWaitHoldStart = 0.0;
 	bool bPsoGraceLogged = false;
+	/** Remembers when each part of readiness was last open in this hold; ReadyMask has a bit for each. */
+	void NoteOpenParts(uint8 ReadyMask, uint32 PendingPipelines, double NowSeconds);
+	/** What was noted belongs to another destination. */
+	void ForgetOpenParts() { PartsHoldStart = -1.0; }
+	/** Which parts are open and when the others closed, for a reveal that did not wait for all; empty if none is open. */
+	FString DescribeOpenParts() const;
+	double PartLastOpenSeconds[8] = {};
+	double PartsHoldStart = 0.0;
+	uint32 LastPendingPipelines = 0;
+	uint8 OpenParts = 0;
+	friend class FAcTeleportGateOpenPartsTest;
+	friend class FAcWeatherArrivalTest;
 	friend class FAcTeleportGateBiomeGraceTest;
 	friend class FAcTeleportGatePsoDrainTest;
 	friend class FAcPartTextureRemapCompositionTest;

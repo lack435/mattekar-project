@@ -3,6 +3,7 @@
 #include "AcDomain.h"
 #include "Containers/ArrayView.h"
 #include "Math/UnrealMathUtility.h"
+#include "Math/Vector2D.h"
 #include "Misc/DateTime.h"
 #include "Misc/Optional.h"
 #include "Templates/PimplPtr.h"
@@ -84,8 +85,9 @@ public:
 	bool IsPlaceInView() const;
 	/** Where across the view the figure stands, 0 to 1: the middle of what the screen's panels leave free. */
 	void SetFigureFraction(float Fraction) { FigureFraction = Fraction; }
-	/** How much of the view's height the screen covers under the figure, 0 to 1: its feet stay over that. */
-	void SetFootCover(float Fraction) { FootCover = Fraction; }
+	/** How much of the view's height the screen covers over the figure and under it, 0 to 1: it stands between the two.
+	 *  Nothing over it leaves the head where the figure's usual size puts it. */
+	void SetCover(float Over, float Under) { Cover = FVector2f(Over, Under); }
 	void TurnFigure(float DeltaDegrees);
 	/** Has the figure play one of retail's motion commands, to try it. */
 	void TryGesture(uint32 Command);
@@ -155,6 +157,8 @@ private:
 	bool WaitsForPlace(bool bSettled);
 	/** Holds the frame shown and starts the change to the figure and the place asked for, once the figure is dressed. */
 	void BeginChange(bool bSettled);
+	/** While the place shown stands: has the graphics driver compile the grounds the player may go to next. */
+	void CompileGroundsAhead();
 	/** Standing with nowhere to go: makes the places wanted ready, or lets one go when memory is short. */
 	void PrepareAhead(bool bSettled);
 	void Release();
@@ -183,10 +187,10 @@ private:
 	/** When the character the figure was last dressed for was last played: which of its records that was. */
 	FDateTime FollowedPlayed = FDateTime(0);
 	float FigureFraction = 0.38f;
-	/** The cover asked for, where the camera is on its way to standing over it, and how fast. */
-	float FootCover = 0.0f;
-	float CameraFootCover = 0.0f;
-	float CameraFootCoverRate = 0.0f;
+	/** The cover asked for, where the camera is on its way to standing clear of it, and how fast. */
+	FVector2f Cover = FVector2f(0.0f, 0.0f);
+	FVector2f CameraCover = FVector2f(0.0f, 0.0f);
+	FVector2f CameraCoverRate = FVector2f(0.0f, 0.0f);
 	/** The closeness asked for, where the camera is on its way there, and how fast it is moving. */
 	float CloseUp = 0.0f;
 	float CameraCloseUp = 0.0f;

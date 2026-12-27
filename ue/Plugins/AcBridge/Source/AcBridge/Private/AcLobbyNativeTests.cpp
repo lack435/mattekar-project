@@ -1,6 +1,7 @@
 #include "AcLobbyDomain.h"
 #include "AcLobbyNativeSession.h"
 
+#include "AcAssetLibrary.h"
 #include "AcBridgeSubsystem.h"
 #include "AcChatDomain.h"
 #include "AcLocalSettingsScope.h"
@@ -17,6 +18,7 @@
 #include "AcFrameContext.h"
 #include "AcHudLayoutTestViewport.h"
 #include "AcPreWorldScreenTestFixture.h"
+#include "AcSurfaceResponseDomain.h"
 #include "AcTeleportGate.h"
 #include "AcWorldStreamer.h"
 #include "AcWorldStreamerState.h"
@@ -525,6 +527,26 @@ bool FAcNativeLogoutWorldSourceSyncTest::RunTest(const FString&)
 	Screens.Apply(TEXT("ac.CharacterScreens"), TEXT("1"));
 	Lobby->Native->Update.Phase = EAcNativeSessionPhase::CharacterList;
 	TestFalse(TEXT("the list built around the character shows its scene, so there nothing may be left"), Gate->HidesWorldLeft());
+
+	// The character's scene goes in the first frame in the world, before its first landblocks: those must find the tier they are
+	// drawn with, not the Off tier's pipelines to compile (#9793).
+	UAcAssetLibrary* Assets = Subsystem->GetDomain<UAcAssetLibrary>();
+	UAcSurfaceResponseDomain* Surface = Subsystem->GetDomain<UAcSurfaceResponseDomain>();
+	if (!TestNotNull(TEXT("test world owns the asset library"), Assets) || !TestNotNull(TEXT("and the surface domain"), Surface))
+	{
+		return false;
+	}
+	if (!TestTrue(TEXT("whose ground tiers are loaded"), Assets->IsSurfaceShaderTierReady())) { return false; }
+	for (const EAcNativeSessionPhase Phase : {EAcNativeSessionPhase::Entering, EAcNativeSessionPhase::InWorld})
+	{
+		Lobby->Native->Update.Phase = Phase;
+		Assets->SetSurfaceShaderTier(2);
+		Surface->OnBridgeLost();
+		TestEqual(TEXT("the scene let go on the way into the world leaves the tier"), static_cast<int32>(Assets->GetSurfaceShaderTier()), 2);
+	}
+	Lobby->Native->Update.Phase = EAcNativeSessionPhase::Failed;
+	Surface->OnBridgeLost();
+	TestEqual(TEXT("a session lost drops it"), static_cast<int32>(Assets->GetSurfaceShaderTier()), 0);
 	Streamer->FlushRetirement();
 	Gate->DespawnPortal();
 	Gate->ResetState();

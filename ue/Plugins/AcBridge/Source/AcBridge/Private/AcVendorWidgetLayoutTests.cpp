@@ -132,11 +132,15 @@ bool FAcVendorTradeAreaFixedTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("its lines scroll inside it"), Scroll && Scroll->GetScrollOffsetOfEnd() > 0.0f);
 	TestTrue(TEXT("the newest line (the last purchase) was scrolled into view"), Scroll &&
 		Scroll->GetScrollOffset() > 0.0f && Trade.Contains(PlaceOf(Window, TEXT("VendorStagedRow9"))));
-	const UTextBlock* Selling = Window.Find<UTextBlock>(TEXT("VendorSellingLabel"));
-	const UTextBlock* Buying = Window.Find<UTextBlock>(TEXT("VendorBuyingLabel"));
+	const UTextBlock* Selling = Window.Find<UTextBlock>(TEXT("VendorStagedHeading0"));
+	const UTextBlock* Buying = Window.Find<UTextBlock>(TEXT("VendorStagedHeading8"));
 	TestTrue(TEXT("the sales go under Selling, then the purchases under Buying"), Selling && Buying &&
-		Selling->GetParent() && Selling->GetParent() == Buying->GetParent() &&
-		Selling->GetParent()->GetChildIndex(Selling) == 0 && Selling->GetParent()->GetChildIndex(Buying) == 9);
+		Selling->GetText().ToString() == TEXT("Selling") && Buying->GetText().ToString() == TEXT("Buying") &&
+		PlaceOf(Window, TEXT("VendorStagedHeading0")).Position.Y < PlaceOf(Window, TEXT("VendorStagedRow0")).Position.Y &&
+		PlaceOf(Window, TEXT("VendorStagedRow7")).Position.Y < PlaceOf(Window, TEXT("VendorStagedHeading8")).Position.Y &&
+		PlaceOf(Window, TEXT("VendorStagedHeading8")).Position.Y < PlaceOf(Window, TEXT("VendorStagedRow8")).Position.Y);
+	const UTextBlock* Between = Window.Find<UTextBlock>(TEXT("VendorStagedHeading9"));
+	TestTrue(TEXT("one label for each"), Between && !Between->IsVisible());
 	TestTrue(TEXT("both totals stay on screen, in its header"), Trade.Contains(PlaceOf(Window, TEXT("VendorSellTotal"))) &&
 		Trade.Contains(PlaceOf(Window, TEXT("VendorBuyTotal"))));
 

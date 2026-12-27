@@ -552,6 +552,7 @@ void FAcGamepadFocus::KeepMark(const FScene& Scene, float DeltaSeconds)
 	LeftSeconds = FMath::Max(LeftSeconds - DeltaSeconds, 0.0f);
 	const void* const NewLayer = Scene.Menu ? static_cast<const void*>(Scene.Menu.Get())
 		: Question ? Question->Id : Scene.Prompt;
+	const bool bLeavesQuestion = Layer && !NewLayer && !bInMenu;
 	bInMenu = Scene.Menu.IsValid();
 	if (NewLayer != Layer)
 	{
@@ -572,6 +573,16 @@ void FAcGamepadFocus::KeepMark(const FScene& Scene, float DeltaSeconds)
 		bLost = false;
 		KeepLayerMark(Scene);
 		return;
+	}
+	const bool bOpensAnother = NewWindows.ContainsByPredicate([&Scene](const void* Each)
+	{
+		const FWindow* const New = FindWindow(Scene, Each);
+		return !New || !New->bCameAlong;
+	});
+	if (const FWindow* Asked = bLeavesQuestion && !bOpensAnother ? FindWindow(Scene, Mark.Window) : nullptr; Asked && Asked->Raise)
+	{
+		// A vendor asks how many in its own window, which came up over the items the mark goes back to.
+		Asked->Raise();
 	}
 	if (!NewWindows.IsEmpty() && !Carried)
 	{

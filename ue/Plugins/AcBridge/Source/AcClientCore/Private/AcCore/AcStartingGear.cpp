@@ -168,6 +168,27 @@ namespace AcCore
 		return Gear;
 	}
 
+	std::string DescribeSkillGear(uint32_t Heritage, uint32_t Skill)
+	{
+		std::string Words;
+		for (const FStartingItem& Item : ListStartingGear(Heritage, {Skill}))
+		{
+			std::string Name(Item.Name);
+			// Foci and supplies are several things already.
+			const bool bSeveral = Name.rfind("Foci", 0) == 0 || Name.back() == 's';
+			if (Item.Count > 1)
+			{
+				Name = std::to_string(Item.Count) + " " + Name;
+			}
+			else if (!bSeveral)
+			{
+				Name = (std::string("AEIOU").find(Name[0]) == std::string::npos ? "a " : "an ") + Name;
+			}
+			Words += Words.empty() ? Name : " and " + Name;
+		}
+		return Words;
+	}
+
 	FStartingArms ChooseStartingArms(uint32_t Heritage, const std::vector<uint32_t>& TrainedSkills,
 		const std::vector<uint32_t>& SpecializedSkills)
 	{

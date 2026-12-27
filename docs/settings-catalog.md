@@ -33,7 +33,7 @@ legacy-section migration, or repairs; an untouched profile retains its exact byt
 | Stable id | Label | Authority and durable owner | Scope | Default and validation | Apply and runtime lifecycle |
 |---|---|---|---|---|---|
 | `display.mode` | Display Mode | Unreal, `GameUserSettings.ini` | Machine | Windowed Fullscreen; supported Unreal window modes | Confirm; live viewport change |
-| `display.resolution` | Resolution | Unreal, `GameUserSettings.ini` | Machine | Desktop resolution; enumerate valid modes for selected display | Confirm; live viewport change |
+| `display.resolution` | Resolution | Unreal, `GameUserSettings.ini` | Machine | Borderless always uses the resolution of the desktop the game is on: the row shows it, "3840 x 2160 (desktop)", and can't be changed (#9822). Fullscreen and Windowed each keep the size the player last had in them (`LastFullscreenResolution`, `LastWindowedResolution`); without one, Fullscreen takes the desktop's and Windowed a common size that fits in three quarters of it. A stored size under 640x480 is never used. The row follows the drafted Display Mode, before Apply | Confirm; live viewport change |
 | `display.vsync` | VSync | Unreal, `GameUserSettings.ini` | Machine | Off; boolean | Apply; live CVar sink |
 | `display.frame_limit` | Frame Rate Limit | Unreal, `GameUserSettings.ini` | Machine | Match display: the refresh rate of the display the game window is on, but never below 60 (a remote session can report 32), and 60 when it cannot be read, following the window to another display (#9358); or 10-240 whole FPS, or Unlimited. The engine's `FrameRateLimit` holds the number, 0 for the other two, and Mattekar's `bFrameRateUnlimited` says the 0 is the player's own Unlimited; without that key (a file from before it) 0 is Match display, so an old Unlimited moves once, and an older build reads both as Unlimited. It caps rendered frames: frame generation shows more on top. `ac.FrameRateUncapped 1` lifts every cap for a performance run. A loading hold keeps the limit and scales its per-frame work by it (ADR 0014 B) | Apply; live CVar sink |
 | `display.background_frame_limit` | Background Frame Rate Limit | Mattekar, `GameUserSettings.ini` (`UMattekarGameUserSettings`) | Machine | 0 (off); 0 or 10-240 whole FPS. Only lowers the rate: a Frame Rate Limit below it still wins | Apply; live CVar sink, republished when the application gains or loses focus |
@@ -558,6 +558,11 @@ then for a corpse still to be opened within 8 m on any side, on the same floor a
 - The server refuses a use while the character stands up from the last item, so a press then is sent again for up to 2 s,
   or until the stick moves.
 
+While X holds a melee or missile attack, D-pad up and down choose its height, a step at a time (`HandleGamepadAttackHeightPress`,
+`EAcNativeCombatInputKind::Height`): the attack goes there when X is let go, and so do the next ones until it is changed or
+the weapon put away, which is medium again. Held 0.25 s, a line at the foot of the screen names it. Only the button on
+Attack Medium does this; Attack High and Attack Low on a button of their own keep their heights.
+
 With a helpful spell selected that is cast on others (`UAcGamepadCrossDomain::HelpsOthers`), LB and RB in the
 magic stance step through the players in range first, near to far, and then the hostile ones, locked on or not; a player
 is never locked on to. With any other spell no player who can't be attacked is stepped to. Pets take no spell in retail.
@@ -690,7 +695,10 @@ Loot All; an Inventory that was open before stays.
 
 A question in a window is stepped too, on Cancel first when the answer can't be undone. Asked how many, left and right
 change it by 1 (faster when held), up, down, LB and RB by 10, and LT and RT go to the least and the most. A line of a
-vendor's trade is one stop: left and right change a purchase by 1, LB and RB by 10, and A takes the line off. A menu's
+vendor's trade is one stop: left and right change a purchase by 1, LB and RB by 10, and A takes the line off; its -, +
+and remove buttons show for the mouse and the free cursor only. Where the Inventory and the window docked to it have no room
+side by side, the one the mark is in comes to the front, and B still closes the docked one first. In the packs A sells, with
+no "Sell" in the hints for what the vendor is known not to buy. A menu's
 entry that is off can be stepped to, for its reason; A does nothing there. What A does to an item is settled when it
 goes down, and stays the same while a chest or a vendor is open. A on a text
 field opens the on-screen keyboard. Every kit window is stepped with nothing of its own; what a window adds is in its
@@ -778,9 +786,12 @@ The triggers keep their sets. It is Slate's stand-in cursor: the desktop's own i
 the interface, never the world, though an item dragged out may be let go over the world. The System Menu and Settings
 take the pad themselves.
 
-These are laid over the player's set at run time and never saved. A hand binding wins, for its action and for its
-button. Clear on a pad slot therefore shows the default again; bind the button to something else to be rid of it.
-Settings > Gamepad holds the sticks' settings and two buttons for every action, each drawn as its picture; Controls then
+These are laid over the player's set at run time and never saved. A hand binding wins: in the first slot it replaces its
+action's default, in Second it is one more button (the default's own button there just moves it to that slot). Either way
+its button leaves the action that had it, but for the Window Wheel, a hold, which shares its button with what a tap does.
+Clear on a pad slot therefore shows the default again; bind the button to something else to be rid of it.
+Settings > Gamepad holds the sticks' settings and two buttons for every action a button can do (not Mouse Look, the
+wheel's Camera Zoom or the arrow keys' camera; Move Camera In and Out zoom), each drawn as its picture; Controls then
 lists only keys. A press on a binding takes the next button, Start cancels, X clears the focused one, and the status line
 names an action left without a button. Its Reset puts the sticks and every pad binding back and leaves the keys.
 Original View keeps retail's controls and takes none of them.
@@ -998,4 +1009,6 @@ under world and combat cues.
 windowed resize. While a display preview is pending, the configured settings class
 suppresses that call: only the typed Keep action advances the engine's recovery record,
 and Revert reapplies the previous confirmed mode and resolution
-(`UMattekarGameUserSettings`).
+(`UMattekarGameUserSettings`). The Status Only tile is a windowed game window too: from
+`BeginTemporaryWindow` to `EndTemporaryWindow` its size is neither stored nor confirmed,
+also when the game closes as the tile (#9822).

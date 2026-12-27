@@ -305,6 +305,16 @@ namespace AcSettingsWidgetPrivate
 			: FText::GetEmpty();
 	}
 
+	FText ResolutionDescription(bool bBorderless)
+	{
+		// About as long as each other, so the rows below stay put when the mode changes.
+		return bBorderless
+			? NSLOCTEXT("MattekarSettings", "ResolutionBorderlessDescription",
+				"Borderless always uses the desktop resolution. It can't be changed.")
+			: NSLOCTEXT("MattekarSettings", "ResolutionDescription",
+				"Valid modes reported for this machine. Apply requires confirmation.");
+	}
+
 	FText ValueWithChanged(const FText& Value, bool bChanged,
 		bool bSuppressChangedMarker)
 	{

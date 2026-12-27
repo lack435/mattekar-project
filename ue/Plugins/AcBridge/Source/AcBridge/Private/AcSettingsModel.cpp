@@ -428,8 +428,7 @@ FMattekarEngineSettingsValues FMattekarEngineSettingsValues::FromSettings(
 	const UGameUserSettings& Settings)
 {
 	FMattekarEngineSettingsValues Values;
-	Values.Resolution = Settings.GetScreenResolution();
-	Values.DisplayMode = static_cast<int32>(Settings.GetFullscreenMode());
+	Values.ReadDisplay(Settings);
 	Values.bVSync = Settings.IsVSyncEnabled();
 	Values.FrameRateLimit = Settings.GetFrameRateLimit();
 	if (const UMattekarGameUserSettings* MattekarSettings = Cast<UMattekarGameUserSettings>(&Settings))
@@ -457,6 +456,52 @@ FMattekarEngineSettingsValues FMattekarEngineSettingsValues::FromSettings(
 	Values.LandscapeQuality = Settings.GetLandscapeQuality();
 	Values.Validate();
 	return Values;
+}
+
+void FMattekarEngineSettingsValues::ReadDisplay(const UGameUserSettings& Settings)
+{
+	const EWindowMode::Type Mode = Settings.GetFullscreenMode();
+	const FIntPoint Current = Settings.GetScreenResolution();
+	DesktopResolution = Settings.GetDesktopResolution();
+	if (const UMattekarGameUserSettings* MattekarSettings = Cast<UMattekarGameUserSettings>(&Settings))
+	{
+		FullscreenResolution = MattekarSettings->GetLastResolution(EWindowMode::Fullscreen);
+		WindowedResolution = MattekarSettings->GetLastResolution(EWindowMode::Windowed);
+		DesktopResolution = MattekarSettings->GetGameDesktopResolution();
+	}
+	if (Mode != EWindowMode::WindowedFullscreen && MattekarDisplaySize::IsUsable(Current))
+	{
+		(Mode == EWindowMode::Fullscreen ? FullscreenResolution : WindowedResolution) = Current;
+	}
+	SetDisplayMode(static_cast<int32>(Mode));
+}
+
+void FMattekarEngineSettingsValues::CopyDisplay(const FMattekarEngineSettingsValues& Other)
+{
+	Resolution = Other.Resolution;
+	DisplayMode = Other.DisplayMode;
+	FullscreenResolution = Other.FullscreenResolution;
+	WindowedResolution = Other.WindowedResolution;
+	DesktopResolution = Other.DesktopResolution;
+}
+
+void FMattekarEngineSettingsValues::SetDisplayMode(int32 Value)
+{
+	DisplayMode = FMath::Clamp(Value, 0, 2);
+	const EWindowMode::Type Mode = static_cast<EWindowMode::Type>(DisplayMode);
+	Resolution = MattekarDisplaySize::ForMode(Mode,
+		Mode == EWindowMode::Fullscreen ? FullscreenResolution : WindowedResolution, DesktopResolution);
+}
+
+bool FMattekarEngineSettingsValues::SetResolution(FIntPoint Value)
+{
+	if (IsBorderless() || !MattekarDisplaySize::IsUsable(Value))
+	{
+		return false;
+	}
+	Resolution = Value;
+	(DisplayMode == static_cast<int32>(EWindowMode::Fullscreen) ? FullscreenResolution : WindowedResolution) = Value;
+	return true;
 }
 
 void FMattekarEngineSettingsValues::ApplyNonResolution(
@@ -494,8 +539,8 @@ void FMattekarEngineSettingsValues::ApplyResolution(
 
 void FMattekarEngineSettingsValues::Validate()
 {
-	Resolution.X = FMath::Clamp(Resolution.X, 640, 16384);
-	Resolution.Y = FMath::Clamp(Resolution.Y, 480, 16384);
+	Resolution.X = FMath::Clamp(Resolution.X, MattekarDisplaySize::MinWidth, 16384);
+	Resolution.Y = FMath::Clamp(Resolution.Y, MattekarDisplaySize::MinHeight, 16384);
 	DisplayMode = FMath::Clamp(DisplayMode, 0, 2);
 	FrameRateLimit = MattekarFrameRate::NormalizeForeground(FrameRateLimit);
 	BackgroundFrameRateLimit = MattekarFrameRate::Normalize(BackgroundFrameRateLimit);
@@ -536,7 +581,7 @@ bool FMattekarEngineSettingsValues::Equals(
 bool FMattekarEngineSettingsValues::DisplayEquals(
 	const FMattekarEngineSettingsValues& Other) const
 {
-	return Resolution == Other.Resolution && DisplayMode == Other.DisplayMode;
+	return DisplayMode == Other.DisplayMode && (IsBorderless() || Resolution == Other.Resolution);
 }
 
 int32 FMattekarEngineSettingsValues::UniformQualityLevel() const
@@ -585,6 +630,19 @@ void UAcSettingsModel::SetEngineCommitted(
 	DraftEngine = CommittedEngine;
 	bDirty = !Draft.Equals(Committed) || bBindingDraftDirty || GetChangedGameplayOptions().Num() > 0;
 	OnSettingsChanged.Broadcast();
+}
+
+void UAcSettingsModel::AdoptEngineDisplay(const FMattekarEngineSettingsValues& Values)
+{
+	if (!DraftEngine.DisplayEquals(CommittedEngine) ||
+		(Values.DisplayEquals(CommittedEngine) && Values.Resolution == CommittedEngine.Resolution &&
+			Values.DesktopResolution == CommittedEngine.DesktopResolution))
+	{
+		return;
+	}
+	CommittedEngine.CopyDisplay(Values);
+	DraftEngine.CopyDisplay(Values);
+	RefreshDirty();
 }
 
 void UAcSettingsModel::SetBindingsCommitted(const FAcInputBindingSet& Values)

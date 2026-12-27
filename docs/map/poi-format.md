@@ -63,6 +63,12 @@ Complete records require:
   Ulgrim's Island) is labelled only further out than its landmark shows (6, or 6 to 7),
   so one name never draws twice at a level.
 
+The shipped catalog also marks the places the retail client labels itself, whatever DATs it
+runs with, with `"retail_label": true` (`tools/map/derive_retail_locations.py`). A map made from
+the player's own DATs, or a server's map published without a place list, shows those of them that
+stand in that world, and nothing else from the shipped files: a place counts when the cell DAT has at least two buildings within 600 m of its
+label, or one for an island. A user or server document does not use the field.
+
 `description` is optional. Unknown fields are ignored. A matching id completely
 replaces the canonical presentation record; fields are not merged. A
 `deleted:true` record needs only its id and suppresses that id. Removing the user

@@ -544,6 +544,9 @@ private:
 		const FMattekarLocalSettingsValues& Committed,
 		const FMattekarEngineSettingsValues& DraftEngine,
 		const FMattekarEngineSettingsValues& CommittedEngine);
+	/** #9822: in Borderless the desktop's size, which nothing here changes; else the size drafted for the mode. */
+	void RefreshResolutionRow(const FMattekarEngineSettingsValues& DraftEngine,
+		const FMattekarEngineSettingsValues& CommittedEngine);
 	/**
 	 * A choice row the machine cannot act on: its stepper's arrows go off (SetStepsAvailable) and the
 	 * name between them carries the reason in muted text instead of a value.

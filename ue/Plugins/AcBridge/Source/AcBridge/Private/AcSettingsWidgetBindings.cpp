@@ -375,7 +375,8 @@ static TArray<int32> ListBindingRows(bool bGamepadPage, bool bHasGamepadPage, in
 	OutLeading = Rows.Num();
 	for (const int32 Index : AcInputActionCatalog::PresentationOrder())
 	{
-		const bool bElsewhere = bGamepadPage ? MakeArrayView(Rows.GetData(), OutLeading).Contains(Index)
+		const bool bElsewhere = bGamepadPage
+			? !AcGamepad::TakesButton(Definitions[Index]) || MakeArrayView(Rows.GetData(), OutLeading).Contains(Index)
 			: bHasGamepadPage && Definitions[Index].bGamepadPlay;
 		if (!bElsewhere && AcInputActionCatalog::IsListedInSettings(Definitions[Index]))
 		{

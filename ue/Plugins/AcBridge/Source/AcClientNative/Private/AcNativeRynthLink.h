@@ -109,6 +109,10 @@ public:
 	void SendOwnAction(const uint8* Message, size_t Size);
 	void SendSelection(uint32 ObjectId);
 	// UI_VIEW and UI_INPUT (the panels), once Rynth accepted the hello.
+	//
+	// The player's view may be too fine for Rynth: its font atlas grows with the scale and must fit one frame, or Rynth
+	// drops the client (#9815). The link then sends a smaller scale over an area smaller by as much, and converts
+	// both ways: what Rynth draws comes back in the player's pixels, the pointer and the camera go out in Rynth's.
 	void SendUiView(const FAcNativeRynthUiView& View);
 	void SendUiInput(const std::vector<uint8_t>& Events);
 	// CAMERA (the shapes in the world), once Rynth accepted the hello.
@@ -127,7 +131,19 @@ public:
 	// select). While not, it keeps the history but never connects, and the next pump closes a connection it has.
 	void SetConnectAllowed(bool bAllowed);
 
+	// The largest scale to send on the next connection, from what this one learned. A later link of the same process
+	// starts from it.
+	float GetLargestUiScale() const { return LargestUiScale; }
+	void SetLargestUiScale(float Scale) { LargestUiScale = Scale; }
+
 	static constexpr double RetrySeconds = 5.0;
+	// A connection that ends sooner than this is a short one; after this many in a row the link stops trying until the
+	// next world entry, or until Load RynthCore is turned off and on. Each connection starts Rynth's plugins afresh,
+	// with their login messages and requests.
+	static constexpr double ShortConnectionSeconds = 30.0;
+	static constexpr int32 MaxShortConnections = 3;
+	// Where a process starts, before it has seen an atlas: Rynth's own fonts at this scale take 13.3 of the 16 MiB.
+	static constexpr float FirstLargestUiScale = 1.5f;
 	static constexpr double ConnectTimeoutSeconds = 2.0;
 	static constexpr size_t MaxQueuedBytes = 32u * 1024u * 1024u;
 	// The history's bound, as Decal's replay log counts it; past it a late Rynth asks for a relog.
@@ -143,7 +159,9 @@ private:
 	};
 
 	void BeginConnect(double Now);
-	void FinishConnect();
+	void FinishConnect(double Now);
+	// The next connection's largest scale, from the size of the atlas Rynth built at this one's.
+	void MeasureFontAtlas(const AcCore::RynthLink::FUiTexture& Texture);
 	void Close(const TCHAR* Reason, double Now, FAcRynthLinkRequests& OutRequests);
 	void Flush(double Now, FAcRynthLinkRequests& OutRequests);
 	void Receive(double Now, FAcRynthLinkRequests& OutRequests);
@@ -176,6 +194,17 @@ private:
 	bool bLateAttach = false;
 	// What the log already said about the discovery file, so a missing Rynth is not logged every retry.
 	FString LastConnectProblem;
+	double ConnectedAt = 0.0;
+	int32 ShortConnections = 0;
+	bool bGaveUp = false;
+	float LargestUiScale = FirstLargestUiScale;
+	// This connection's largest scale, fixed for its length: Rynth keeps its windows where it placed them, in pixels.
+	float ConnectionUiScale = FirstLargestUiScale;
+	// The scale last sent (0 before the first view), and how much larger the player's pixels are than Rynth's.
+	float SentUiScale = 0.0f;
+	float UiMagnification = 1.0f;
+	// Rynth was shown a view and has not sent its font atlas yet.
+	bool bAwaitingFontAtlas = false;
 	bool bPendingClose = false;
 	FString PendingCloseReason;
 };

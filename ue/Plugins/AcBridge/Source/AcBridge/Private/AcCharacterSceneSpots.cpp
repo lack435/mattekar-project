@@ -49,13 +49,23 @@ static FAcCharacterSceneSpot MakeAluvian()
 {
 	FAcCharacterSceneSpot Spot = MakeSpot(1, 0xA9B4, 158.5, 118.0, 204.5, 0.895f);
 	// The street lamp's side of the house: the sun is behind it, and its wall would be one dark shape.
-	Spot.GlowForward = 4425.0;
-	Spot.GlowRight = 570.0;
-	Spot.GlowHeight = 200.0;
-	Spot.GlowReach = 2000.0f;
-	Spot.GlowIntensity = 750.0f;
-	Spot.GlowColor = FLinearColor(1.0f, 0.50f, 0.22f);
-	Spot.bGlowFlickers = true;
+	FAcCharacterSceneGlow& Glow = Spot.Glows.AddDefaulted_GetRef();
+	Glow.Forward = 4425.0;
+	Glow.Right = 570.0;
+	Glow.Height = 200.0;
+	Glow.Reach = 2000.0f;
+	Glow.Intensity = 750.0f;
+	Glow.Color = FLinearColor(1.0f, 0.50f, 0.22f);
+	Glow.bFlickers = true;
+	// The hearth in the house, for its open doorway.
+	FAcCharacterSceneGlow& Hearth = Spot.Glows.AddDefaulted_GetRef();
+	Hearth.Forward = 5600.0;
+	Hearth.Right = -640.0;
+	Hearth.Height = 120.0;
+	Hearth.Reach = 900.0f;
+	Hearth.Intensity = 2000.0f;
+	Hearth.Color = FLinearColor(1.0f, 0.42f, 0.16f);
+	Hearth.bFlickers = true;
 	return Spot;
 }
 
@@ -67,12 +77,13 @@ static FAcCharacterSceneSpot MakeGharundim()
 	Spot.KeyScale = 1.5f;
 	Spot.GroundScale = 2.2f;
 	Spot.Face = {FLinearColor(0.88f, 0.92f, 1.0f), 0.75f, FLinearColor(1.0f, 0.96f, 0.95f), 1.87f, 0.6f};
-	Spot.GlowForward = 1100.0;
-	Spot.GlowRight = 100.0;
-	Spot.GlowHeight = 170.0;
-	Spot.GlowReach = 3200.0f;
-	Spot.GlowIntensity = 600.0f;
-	Spot.GlowColor = FLinearColor(1.0f, 0.53f, 0.24f);
+	FAcCharacterSceneGlow& Glow = Spot.Glows.AddDefaulted_GetRef();
+	Glow.Forward = 1100.0;
+	Glow.Right = 100.0;
+	Glow.Height = 170.0;
+	Glow.Reach = 3200.0f;
+	Glow.Intensity = 600.0f;
+	Glow.Color = FLinearColor(1.0f, 0.53f, 0.24f);
 	return Spot;
 }
 
@@ -95,13 +106,14 @@ static FAcCharacterSceneSpot MakeViamontian()
 	Spot.CameraHeight = 72.0;
 	Spot.CameraPitch = 0.45;
 	// The fires' own light on the gate.
-	Spot.GlowForward = 5200.0;
-	Spot.GlowRight = 250.0;
-	Spot.GlowHeight = 420.0;
-	Spot.GlowReach = 2800.0f;
-	Spot.GlowIntensity = 500.0f;
-	Spot.GlowColor = FLinearColor(1.0f, 0.55f, 0.24f);
-	Spot.bGlowFlickers = true;
+	FAcCharacterSceneGlow& Glow = Spot.Glows.AddDefaulted_GetRef();
+	Glow.Forward = 5200.0;
+	Glow.Right = 250.0;
+	Glow.Height = 420.0;
+	Glow.Reach = 2800.0f;
+	Glow.Intensity = 500.0f;
+	Glow.Color = FLinearColor(1.0f, 0.55f, 0.24f);
+	Glow.bFlickers = true;
 	return Spot;
 }
 
@@ -118,6 +130,15 @@ static FAcCharacterSceneSpot MakeUmbraen()
 	Spot.FillColor = FLinearColor(0.68f, 0.76f, 1.00f);
 	Spot.FillScale = 1.0f;
 	Spot.RimScale = 1.6f;
+	// The tower's fire on its own stone, which hides the foot of it.
+	FAcCharacterSceneGlow& Glow = Spot.Glows.AddDefaulted_GetRef();
+	Glow.Forward = 6600.0;
+	Glow.Right = 940.0;
+	Glow.Height = 1550.0;
+	Glow.Reach = 1500.0f;
+	Glow.Intensity = 1600.0f;
+	Glow.Color = FLinearColor(1.0f, 0.18f, 0.28f);
+	Glow.bFlickers = true;
 	return Spot;
 }
 
@@ -139,13 +160,14 @@ static FAcCharacterSceneSpot MakeTumerok()
 	// Over the grass, which would hide the hall from lower down.
 	Spot.CameraHeight = 90.0;
 	Spot.CameraPitch = 0.0;
-	Spot.GlowForward = 2000.0;
-	Spot.GlowRight = 250.0;
-	Spot.GlowHeight = 380.0;
-	Spot.GlowReach = 2600.0f;
-	Spot.GlowIntensity = 600.0f;
-	Spot.GlowColor = FLinearColor(1.0f, 0.55f, 0.24f);
-	Spot.bGlowFlickers = true;
+	FAcCharacterSceneGlow& Glow = Spot.Glows.AddDefaulted_GetRef();
+	Glow.Forward = 2000.0;
+	Glow.Right = 250.0;
+	Glow.Height = 380.0;
+	Glow.Reach = 2600.0f;
+	Glow.Intensity = 600.0f;
+	Glow.Color = FLinearColor(1.0f, 0.55f, 0.24f);
+	Glow.bFlickers = true;
 	return Spot;
 }
 
@@ -160,12 +182,13 @@ static FAcCharacterSceneSpot MakeLugian()
 	Spot.KeyScale = 1.2f;
 	Spot.GroundScale = 1.6f;
 	Spot.RimScale = 1.6f;
-	Spot.GlowForward = 10800.0;
-	Spot.GlowRight = -300.0;
-	Spot.GlowHeight = 500.0;
-	Spot.GlowReach = 4500.0f;
-	Spot.GlowIntensity = 900.0f;
-	Spot.GlowColor = FLinearColor(1.0f, 0.55f, 0.24f);
+	FAcCharacterSceneGlow& Glow = Spot.Glows.AddDefaulted_GetRef();
+	Glow.Forward = 10800.0;
+	Glow.Right = -300.0;
+	Glow.Height = 500.0;
+	Glow.Reach = 4500.0f;
+	Glow.Intensity = 900.0f;
+	Glow.Color = FLinearColor(1.0f, 0.55f, 0.24f);
 	return Spot;
 }
 
@@ -173,22 +196,24 @@ static FAcCharacterSceneSpot MakeLugian()
  *  snow under them shows; the bank below the ledge is too steep for that. */
 static FAcCharacterSceneSpot MakeEmpyrean()
 {
-	FAcCharacterSceneSpot Spot = MakeSpot(9, 0xD69A, 80.0, 95.5, 130.5, 0.895f);
-	Spot.CameraHeight = 13.0;
-	Spot.CameraPitch = 9.6;
-	Spot.CameraDistance = 700.0;
-	Spot.FieldOfView = 47.0;
+	FAcCharacterSceneSpot Spot = MakeSpot(9, 0xD69A, 80.0, 95.5, 128.0, 0.895f);
+	Spot.CameraHeight = 8.0;
+	Spot.CameraPitch = 13.0;
+	Spot.CameraDistance = 506.0;
+	Spot.FieldOfView = 62.0;
+	Spot.WidestView = 80.0;
 	// Enough from the front to read a dark face under a hat, against the castle's own light.
 	Spot.KeyScale = 2.2f;
 	Spot.GroundScale = 2.2f;
 	Spot.FillScale = 1.9f;
 	Spot.RimScale = 1.4f;
-	Spot.GlowForward = 9400.0;
-	Spot.GlowRight = 200.0;
-	Spot.GlowHeight = 3000.0;
-	Spot.GlowReach = 3600.0f;
-	Spot.GlowIntensity = 700.0f;
-	Spot.GlowColor = FLinearColor(1.00f, 0.62f, 0.32f);
+	FAcCharacterSceneGlow& Glow = Spot.Glows.AddDefaulted_GetRef();
+	Glow.Forward = 9400.0;
+	Glow.Right = 610.0;
+	Glow.Height = 3000.0;
+	Glow.Reach = 3600.0f;
+	Glow.Intensity = 700.0f;
+	Glow.Color = FLinearColor(1.00f, 0.62f, 0.32f);
 	return Spot;
 }
 
@@ -235,12 +260,13 @@ static FAcCharacterSceneSpot MakeOlthoiSoldier()
 	Spot.GroundScale = 2.2f;
 	Spot.FillScale = 1.7f;
 	Spot.RimScale = 2.4f;
-	Spot.GlowForward = 1400.0;
-	Spot.GlowRight = -500.0;
-	Spot.GlowHeight = 250.0;
-	Spot.GlowReach = 1400.0f;
-	Spot.GlowIntensity = 1500.0f;
-	Spot.GlowColor = FLinearColor(1.00f, 0.45f, 0.16f);
+	FAcCharacterSceneGlow& Glow = Spot.Glows.AddDefaulted_GetRef();
+	Glow.Forward = 1400.0;
+	Glow.Right = -500.0;
+	Glow.Height = 250.0;
+	Glow.Reach = 1400.0f;
+	Glow.Intensity = 1500.0f;
+	Glow.Color = FLinearColor(1.00f, 0.45f, 0.16f);
 	return Spot;
 }
 
@@ -250,16 +276,19 @@ static FAcCharacterSceneSpot MakeOlthoiSpitter()
 	FAcCharacterSceneSpot Spot = MakeSpot(13, 0xCBCA, 180.0, 106.0, 216.0, 0.91f);
 	Spot.CameraHeight = 30.0;
 	Spot.CameraPitch = 3.4;
+	// A wider lens has the camera behind the plant beside it.
+	Spot.WidestView = Spot.FieldOfView;
 	Spot.KeyColor = FLinearColor(1.00f, 0.86f, 0.70f);
 	Spot.KeyScale = 0.9f;
 	Spot.GroundScale = 1.3f;
 	Spot.RimScale = 2.2f;
-	Spot.GlowForward = 2200.0;
-	Spot.GlowRight = 450.0;
-	Spot.GlowHeight = 250.0;
-	Spot.GlowReach = 1400.0f;
-	Spot.GlowIntensity = 1500.0f;
-	Spot.GlowColor = FLinearColor(0.62f, 1.00f, 0.35f);
+	FAcCharacterSceneGlow& Glow = Spot.Glows.AddDefaulted_GetRef();
+	Glow.Forward = 2200.0;
+	Glow.Right = 450.0;
+	Glow.Height = 250.0;
+	Glow.Reach = 1400.0f;
+	Glow.Intensity = 1500.0f;
+	Glow.Color = FLinearColor(0.62f, 1.00f, 0.35f);
 	return Spot;
 }
 
@@ -335,20 +364,56 @@ double AcCharacterSceneSpots::FindHalfHeight(const FAcCharacterSceneView& View)
 	return FMath::Tan(FMath::DegreesToRadians(0.5 * View.FieldOfView)) * 9.0 / 16.0;
 }
 
-/** Moves the whole figure's View so that its feet stand over the Covered share of the picture's height, from the bottom. */
-static void StandOver(FAcCharacterSceneView& View, double Covered)
+/** Makes the figure in View Times smaller, by the lens up to WidestView and then by stepping back. */
+static void ShowSmaller(FAcCharacterSceneView& View, double WidestView, double Times)
+{
+	const double Tangent = FMath::Tan(FMath::DegreesToRadians(0.5 * View.FieldOfView));
+	const double Widest = FMath::Max(Tangent, FMath::Tan(FMath::DegreesToRadians(0.5 * WidestView)));
+	const double Wider = FMath::Clamp(Times, 1.0, Widest / Tangent);
+	View.FieldOfView = 2.0 * FMath::RadiansToDegrees(FMath::Atan(Tangent * Wider));
+	View.Distance *= FMath::Max(1.0, Times) / Wider;
+}
+
+/** Moves the whole figure's View so that it stands between what covers the picture's height from the top and the bottom. */
+static void StandBetween(
+	FAcCharacterSceneView& View, double WidestView, double BodyScale, const FVector2f& Covered)
 {
 	/** Where the head's top may be, under the server's name, and how much of the view a whole figure takes, as shares of its height. */
 	static constexpr double HeadRoom = 0.1;
 	static constexpr double FigureShare = 0.68;
-	const double Feet = 1.0 - FMath::Clamp(Covered, 0.0, 0.45);
-	View.Distance *= FMath::Max(1.0, FigureShare / (Feet - HeadRoom));
-	const double Under = FMath::Atan((2.0 * Feet - 1.0) * AcCharacterSceneSpots::FindHalfHeight(View)) - FMath::Atan(View.Height / View.Distance);
-	View.Pitch = FMath::Min(View.Pitch, FMath::RadiansToDegrees(Under));
+	/** A tall person's, with their hair up. */
+	static constexpr double Tallest = 200.0;
+	/** The least a figure stands in, however much is covered: past that its feet go behind the name. */
+	static constexpr double LeastRoom = 0.12;
+	const double Usual = 1.0 - FMath::Clamp(static_cast<double>(Covered.Y), 0.0, 0.45);
+	ShowSmaller(View, WidestView, FigureShare / (Usual - HeadRoom));
+	// The pitch that puts what is Height over the feet at Share of the picture's height, from the top.
+	const auto FindPitch = [&View](double Height, double Share)
+	{
+		const double HalfHeight = AcCharacterSceneSpots::FindHalfHeight(View);
+		return FMath::RadiansToDegrees(
+			FMath::Atan((2.0 * Share - 1.0) * HalfHeight) - FMath::Atan((View.Height - Height) / View.Distance));
+	};
+	if (Covered.X <= 0.0f)
+	{
+		View.Pitch = FMath::Min(View.Pitch, FindPitch(0.0, Usual));
+		return;
+	}
+	const double Head = Covered.X;
+	const double Feet = FMath::Max(1.0 - FMath::Max(static_cast<double>(Covered.Y), 0.0), Head + LeastRoom);
+	const double Tall = Tallest * BodyScale;
+	// A camera that looks down draws the feet a little further apart from the head, so what it takes is found in a few steps.
+	for (int32 Step = 0; Step < 4; ++Step)
+	{
+		const double Under = FMath::Atan(View.Height / View.Distance) + FMath::DegreesToRadians(FindPitch(Tall, Head));
+		const double Down = 0.5 + 0.5 * FMath::Tan(Under) / AcCharacterSceneSpots::FindHalfHeight(View);
+		ShowSmaller(View, WidestView, (Down - Head) / (Feet - Head));
+	}
+	View.Pitch = FMath::Clamp(View.Pitch, FindPitch(Tall, Head), FMath::Max(FindPitch(Tall, Head), FindPitch(0.0, Feet)));
 }
 
 FAcCharacterSceneView AcCharacterSceneSpots::FindView(
-	const FAcCharacterSceneSpot& Spot, uint32 Heritage, double Closeness, double Covered)
+	const FAcCharacterSceneSpot& Spot, uint32 Heritage, double Closeness, const FVector2f& Covered)
 {
 	const double BodyScale = FindBodyScale(Heritage);
 	const double Whole = Spot.CameraDistance * BodyScale;
@@ -362,14 +427,15 @@ FAcCharacterSceneView AcCharacterSceneSpots::FindView(
 	View.Height = FMath::Lerp(Spot.CameraHeight * BodyScale, FindFaceHeight(Heritage), Along);
 	View.Pitch = FMath::Lerp(Spot.CameraPitch, 0.0, Along);
 	View.FieldOfView = FMath::Lerp(Spot.FieldOfView, CloseUpFieldOfView, Along);
-	// What it takes to keep the whole figure's feet clear, less of it the closer the camera is: a face has none to show.
+	// What it takes to keep the whole figure clear, less of it the closer the camera is: a face has none to show.
 	FAcCharacterSceneView Over;
 	Over.Distance = Whole;
 	Over.Height = Spot.CameraHeight * BodyScale;
 	Over.Pitch = Spot.CameraPitch;
 	Over.FieldOfView = Spot.FieldOfView;
-	StandOver(Over, Covered);
+	StandBetween(Over, Spot.WidestView, BodyScale, Covered);
 	View.Distance *= FMath::Lerp(Over.Distance / Whole, 1.0, Along);
+	View.FieldOfView += (Over.FieldOfView - Spot.FieldOfView) * (1.0 - Along);
 	View.Pitch += (Over.Pitch - Spot.CameraPitch) * (1.0 - Along);
 	return View;
 }

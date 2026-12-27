@@ -5,6 +5,7 @@
 #include "AcMapAtlas.h"
 #include "AcBridgeLog.h"
 #include "AcInstalledWorldMap.h"
+#include "AcMapWorldTowns.h"
 #include "AcLocalSettingsScope.h"
 #include "AcWorldSet.h"
 
@@ -984,7 +985,8 @@ void UMattekarMapSubsystem::ReloadForWorld()
 	PruneMapCallbacks(State);
 	WorkerTasks.RemoveAll([](const TFuture<void>& Task) { return Task.IsReady(); });
 	WorkerTasks.Add(Async(EAsyncExecution::ThreadPool,
-		[WeakThis, State, Cancellation, Generation, PackPath, IdentityPath, PackDigest = Selection.PackDigest]()
+		[WeakThis, State, Cancellation, Generation, PackPath, IdentityPath, PackDigest = Selection.PackDigest,
+			TownDirectory = Selection.PoiSource.bRetailTownsInWorld ? AcWorldSet::GetDatDirectory() : FString()]()
 	{
 		FString Error;
 		bool bUnsupported = false;
@@ -999,12 +1001,17 @@ void UMattekarMapSubsystem::ReloadForWorld()
 			Loaded = FMattekarMapPack::Load(PackPath, IdentityPath, Error, bUnsupported,
 				Cancellation.Get(), PackDigest);
 		}
+		TArray<FAcMapPoiRecord> Towns;
+		if (Loaded && !TownDirectory.IsEmpty() && !Cancellation->Load())
+		{
+			Towns = AcFindTownsInWorld(TownDirectory, FAcMapPoiStore::ReadRetailLabels());
+		}
 		FGraphEventRef Callback = FFunctionGraphTask::CreateAndDispatchWhenReady(
-			[WeakThis, Generation, Loaded = MoveTemp(Loaded), Error = MoveTemp(Error), bUnsupported]() mutable
+			[WeakThis, Generation, Loaded = MoveTemp(Loaded), Towns = MoveTemp(Towns), Error = MoveTemp(Error), bUnsupported]() mutable
 		{
 			if (WeakThis.IsValid())
 			{
-				WeakThis->FinishLoad(Generation, MoveTemp(Loaded), Error, bUnsupported);
+				WeakThis->FinishLoad(Generation, MoveTemp(Loaded), MoveTemp(Towns), Error, bUnsupported);
 			}
 		}, TStatId(), nullptr, ENamedThreads::GameThread);
 		FScopeLock Lock(&State->Mutex);
@@ -1013,7 +1020,7 @@ void UMattekarMapSubsystem::ReloadForWorld()
 }
 
 void UMattekarMapSubsystem::FinishLoad(uint64 Generation,
-	TSharedPtr<FMattekarMapPack, ESPMode::ThreadSafe> Loaded, const FString& Error,
+	TSharedPtr<FMattekarMapPack, ESPMode::ThreadSafe> Loaded, TArray<FAcMapPoiRecord> Towns, const FString& Error,
 	bool bUnsupported)
 {
 	if (bShuttingDown || Generation != LoadGeneration || Model == nullptr)
@@ -1039,6 +1046,7 @@ void UMattekarMapSubsystem::FinishLoad(uint64 Generation,
 	}
 	Pack = MoveTemp(Loaded);
 	ActivePoiSource = MoveTemp(PendingPoiSource);
+	ActivePoiSource.Towns = MoveTemp(Towns);
 	PoiStore.Load(PoiDiagnostic, ActivePoiSource);
 	RebuildPoiFeatures();
 	TileCache.Reset();

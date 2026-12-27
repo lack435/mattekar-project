@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "AcCameraBodyTestHelpers.h"
+#include "AcCameraDomain.h"
 #include "AcCragstoneStructures.h"
 #include "AcRuntimeStaticMesh.h"
 #include "AcTownDecorationLoadTestHelpers.h"
@@ -192,6 +193,81 @@ bool FAcThinDressingCameraTest::RunTest(const FString& Parameters)
 	AcUtil::EnableCameraCollision(Cell);
 	TestEqual(TEXT("A wall still blocks"), Cell->GetCollisionResponseToChannel(ECC_Camera), ECR_Block);
 	TestFalse(TEXT("No stale opt-out"), Cell->ComponentHasTag(AcUtil::NoCameraCollisionTag));
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcWallClothCameraTest,
+	"Mattekar.Rendering.Presentation.CameraWallCloth",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcWallClothCameraTest::RunTest(const FString& Parameters)
+{
+	// #9780: a camera the wall stops must not come to rest behind the cloth hung on that wall.
+	const FSoftObjectPath Path(TEXT("/Game/Mattekar/Rendition/WorldArt/AcademyBanner/academy-hanging-banner/StaticMeshes/academy-hanging-banner.academy-hanging-banner"));
+	const TSharedPtr<FStreamableHandle> Prepared = LoadTownDecorationForTest(*this, {Path}, TEXT("Wall cloth"));
+	UStaticMesh* WallMesh = CreatePresentationCameraWall();
+	if (!Prepared || !TestNotNull(TEXT("Wall mesh"), WallMesh)) { return false; }
+	UWorld* World = UWorld::CreateWorld(EWorldType::EditorPreview, false);
+	if (!TestNotNull(TEXT("Preview world"), World)) { return false; }
+	const auto Place = [World](UStaticMesh* Mesh, const FTransform& Transform)
+	{
+		AActor* Actor = World->SpawnActor<AActor>();
+		UStaticMeshComponent* Component = NewObject<UStaticMeshComponent>(Actor);
+		Actor->SetRootComponent(Component);
+		Component->SetStaticMesh(Mesh);
+		Component->SetWorldTransform(Transform);
+		AcUtil::EnableCameraCollision(Component);
+		Component->RegisterComponent();
+		return Component;
+	};
+	UStaticMeshComponent* Wall = Place(WallMesh, FTransform::Identity);
+	// The cloth faces +X with its pivot 12 cm off the wall, as the academy's rooms place it.
+	UStaticMesh* ClothMesh = Cast<UStaticMesh>(Path.ResolveObject());
+	const FBox Shape = ClothMesh->GetBoundingBox();
+	const FRotator Facing(0.0, Shape.GetSize().Y < Shape.GetSize().X ? -90.0 : 0.0, 0.0);
+	const FVector Middle = Facing.RotateVector(Shape.GetCenter());
+	UStaticMeshComponent* Cloth = Place(ClothMesh, FTransform(Facing, FVector(12.0, -Middle.Y, -Middle.Z)));
+	const double ClothFront = Cloth->Bounds.GetBox().Max.X;
+
+	UAcCameraDomain* Camera = NewObject<UAcCameraDomain>();
+	const FVector Pivot(400, 0, 0);
+	const FVector Desired(-200, 0, 0);
+	constexpr float Radius = 25.0f;
+	constexpr float Skin = 15.0f;
+	FVector Rest = Desired;
+	TestTrue(TEXT("The wall stops the camera"), Camera->ResolveCollision(World, Pivot, Desired, nullptr, Rest, Radius, Skin, 0.0f));
+	TestTrue(*FString::Printf(TEXT("It rests in front of the cloth (%.1f, cloth reaches %.1f)"), Rest.X, ClothFront),
+		Rest.X > ClothFront && Rest.X < ClothFront + 40.0);
+
+	// Hidden, as Original View leaves it, the cloth stands in nobody's view.
+	Cloth->SetVisibility(false);
+	Camera->ResolveCollision(World, Pivot, Desired, nullptr, Rest, Radius, Skin, 0.0f);
+	TestEqual(TEXT("With no cloth drawn it rests at the wall"), Rest.X, static_cast<double>(Radius), 1.0);
+	Cloth->SetVisibility(true);
+
+	// Coming onto the cloth's edge the camera moves in over several frames, not in one.
+	Camera->ResolveCollision(World, Pivot, Desired, nullptr, Rest, Radius, Skin, 1.0f / 60.0f);
+	TestTrue(TEXT("The first frame covers part of the way"), Rest.X > Radius + 1.0 && Rest.X < ClothFront);
+	for (int32 Frame = 0; Frame < 60; ++Frame)
+	{
+		Camera->ResolveCollision(World, Pivot, Desired, nullptr, Rest, Radius, Skin, 1.0f / 60.0f);
+	}
+	TestTrue(TEXT("Within a second it is in front of the cloth"), Rest.X > ClothFront);
+
+	// The character's back to the cloth leaves less room than the pull asks for: the arm stays open.
+	const FVector Close(ClothFront + 5.0, 0, 0);
+	Camera->ResolveCollision(World, Close, Desired, nullptr, Rest, 10.0f, Skin, 0.0f);
+	TestTrue(*FString::Printf(TEXT("The camera never reaches its pivot (%.1f of %.1f)"), Rest.X, Close.X),
+		Rest.X <= Close.X - 9.9);
+
+	Wall->SetWorldLocation(FVector(-150, 0, 0));
+	Camera->ResolveCollision(World, Pivot, Desired, nullptr, Rest, Radius, Skin, 0.0f);
+	TestEqual(TEXT("A cloth well in front of the wall lets it through"), Rest.X, -150.0 + Radius, 1.0);
+
+	Wall->GetOwner()->Destroy();
+	TestFalse(TEXT("A cloth alone never stops it"), Camera->ResolveCollision(World, Pivot, Desired, nullptr, Rest, Radius, Skin, 0.0f));
+	TestEqual(TEXT("It takes its whole arm"), Rest, Desired);
+	World->DestroyWorld(false);
 	return !HasAnyErrors();
 }
 

@@ -175,14 +175,25 @@ public:
 	bool IsGivenUp(int64 Iid, double Now) const;
 	/**
 	 * Decide this tick. With None and OutIid nonzero, send an appraisal for OutIid now and report it
-	 * with NoteSent; with None and OutIid 0 there is nothing to do.
+	 * with NoteSent/NoteQueued/NoteAwaitingSend; with None and OutIid 0 there is nothing to do.
+	 * When bOutHover is supplied, it is set true if OutIid is the hovered item (or an occupant it compares against).
 	 */
 	EAcBackgroundAppraisalHold Next(const UAcUiInventoryModel& Model, const FAcBackgroundAppraisalGate& Gate,
-		const FAcBackgroundAppraisalFocus& Focus, double Now, int64& OutIid);
+		const FAcBackgroundAppraisalFocus& Focus, double Now, int64& OutIid, bool* bOutHover = nullptr);
 	/** The request for Iid went out under channel sequence Seq; its ack is awaited. */
 	void NoteSent(int64 Iid, uint32 Seq, double Now);
 	/** The native session queued a request and will deliver a reply without a separate ack. */
 	void NoteQueued(int64 Iid, double Now);
+	/**
+	 * #9827: the native session's appraisal pacer accepted Iid, but has not put it on the wire yet. The answer timer
+	 * does not start until NoteDispatched reports that it went out. bHover records whether Iid was submitted at hover
+	 * priority (so a background item can still be promoted if hovered, while an already-hover item is not re-queued).
+	 */
+	void NoteAwaitingSend(int64 Iid, bool bHover = false);
+	/** #9827: an awaiting-send request went out on the wire; start its answer timer from world time Now. */
+	void NoteDispatched(int64 Iid, double Now);
+	/** #9827: an awaiting-send request was dropped before reaching the wire; return to idle without penalizing the item. */
+	void CancelAwaitingSend();
 	/** The transport declined the submission. Pause retries, including for the hovered item. */
 	void DeferSubmission(double Now);
 	/** The bridge answered sequence Seq with an AcAppraisalAckResult. */
@@ -197,6 +208,8 @@ public:
 	/** World seconds when the current HoveredIid began hovering. */
 	double GetHoverSinceSeconds() const { return HoverSinceSeconds; }
 	bool IsInFlight(int64 Iid) const { return Stage != EStage::Idle && Iid != 0 && InFlightIid == Iid; }
+	bool IsAwaitingSend() const { return Stage == EStage::AwaitingSend; }
+	int64 GetInFlightIid() const { return Stage != EStage::Idle ? InFlightIid : 0; }
 	/**
 	 * A world creature (FAcBackgroundAppraisalFocus::WorldIid) may be asked about: not in flight nor given up. The
 	 * caller passes only one whose level is unknown (UAcUiModel keeps every creature answer, a failed one too).
@@ -210,6 +223,7 @@ private:
 	{
 		Idle,
 		AwaitingAck,
+		AwaitingSend,
 		AwaitingAnswer,
 	};
 	enum class EOutcome : uint8
@@ -224,8 +238,10 @@ private:
 	/** The hovered item once it has been hovered for the hover delay; 0 otherwise. */
 	int64 GetDwellingHoveredIid(double Now) const;
 	/** bAllowRefresh false: only an item with no current appraisal, never a hovered item's mana or enchantment refresh. */
-	bool IsWanted(const UAcUiInventoryModel& Model, int64 Iid, bool bHovered, bool bAllowRefresh, double Now) const;
-	int64 PickFocused(const UAcUiInventoryModel& Model, int64 Iid, bool bHovered, double Now) const;
+	bool IsWanted(const UAcUiInventoryModel& Model, int64 Iid, bool bHovered, bool bAllowRefresh, double Now,
+		bool bAllowPromote = false) const;
+	int64 PickFocused(const UAcUiInventoryModel& Model, int64 Iid, bool bHovered, double Now,
+		bool bAllowPromote = false) const;
 	int64 PickRest(const UAcUiInventoryModel& Model, int64 OpenPackIid, double Now) const;
 	/** #8221: the open external container's first magical item with no appraisal yet (never a pack), else 0. */
 	int64 PickOpenContainerMagic(const UAcUiInventoryModel& Model, double Now) const;
@@ -236,6 +252,7 @@ private:
 	EStage Stage = EStage::Idle;
 	int64 InFlightIid = 0;
 	uint32 InFlightSeq = 0u;
+	bool bInFlightHover = false;
 	double Deadline = 0.0;
 	double NextAllowedSeconds = 0.0;
 	double NextSubmissionSeconds = 0.0;

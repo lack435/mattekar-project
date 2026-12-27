@@ -11,6 +11,7 @@
 #include "AcBridgeSubsystem.h"
 #include "AcCharacterDomain.h"
 #include "AcHousingDomain.h"
+#include "AcLobbyDomain.h"
 #include "AcMagicDomain.h"
 #include "AcUiWindowManager.h"
 #include "AcWorldTooltipDomain.h"
@@ -809,6 +810,8 @@ void UAcInventoryDomain::IngestItemDetails(FAcBridgeReader* Reader)
 			PendingDetailIid = 0;
 			PendingDetailEpoch = 0;
 			PendingDetailDeadline = 0.0;
+			PendingDetailRequestedAt = 0.0;
+			bPendingDetailAwaitingSend = false;
 			PendingDetailBaselineGeneration = 0;
 		}
 		// Before the broadcast, for the same reason: a repaint must not see it still in flight.
@@ -931,7 +934,10 @@ bool UAcInventoryDomain::RequestItemDetails(int64 Iid)
 	//     no-ops instead of stealing the slot from this user request.
 	PendingDetailEpoch = Model->GetPlayerEpoch();
 	PendingDetailIid = Iid;
-	PendingDetailDeadline = FPlatformTime::Seconds() + 10.0;
+	PendingDetailRequestedAt = FPlatformTime::Seconds();
+	const UAcLobbyDomain* Lobby = Subsystem ? Subsystem->GetDomain<UAcLobbyDomain>() : nullptr;
+	bPendingDetailAwaitingSend = Lobby != nullptr && Lobby->HasNativeAppraisalSpacing();
+	PendingDetailDeadline = PendingDetailRequestedAt + 10.0;
 	// ADR 0046 P3-14b: an explicit Inspect also lets the background queue ask about this item again (#7488: this
 	// item alone).
 	BackgroundAppraisal.ForgetUnanswered(Iid);
@@ -1067,6 +1073,8 @@ void UAcInventoryDomain::HandleAppraisal(const FAcUiAppraisal& Appraisal)
 		PendingDetailIid = 0;
 		PendingDetailEpoch = 0u;
 		PendingDetailDeadline = 0.0;
+		PendingDetailRequestedAt = 0.0;
+		bPendingDetailAwaitingSend = false;
 		PendingDetailBaselineGeneration = 0u;
 	}
 	BackgroundAppraisal.NoteAppraisal(Appraisal.Iid, GetWorldSeconds());
@@ -1089,6 +1097,8 @@ void UAcInventoryDomain::ClearPendingDetail(EAcUiInventoryDetailState State, int
 		PendingDetailIid = 0;
 		PendingDetailEpoch = 0u;
 		PendingDetailDeadline = 0.0;
+		PendingDetailRequestedAt = 0.0;
+		bPendingDetailAwaitingSend = false;
 		PendingDetailBaselineGeneration = 0u;
 
 		FAcUiInventoryDetail Detail;
@@ -1118,6 +1128,8 @@ void UAcInventoryDomain::ClearPendingDetail(EAcUiInventoryDetailState State, int
 	PendingDetailIid = 0;
 	PendingDetailEpoch = 0u;
 	PendingDetailDeadline = 0.0;
+	PendingDetailRequestedAt = 0.0;
+	bPendingDetailAwaitingSend = false;
 	PendingDetailBaselineGeneration = 0u;
 }
 

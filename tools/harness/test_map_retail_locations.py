@@ -72,9 +72,10 @@ class DeriveRetailLocationsTest(unittest.TestCase):
 
     def test_rows_merge_into_the_catalog(self):
         text = self.run_derive(ROWS)
-        for line in derive.render(CATALOG).splitlines()[4:7]:
-            self.assertIn(line.rstrip(","), text, "an existing record survives byte for byte")
         records = {record["id"]: record for record in json.loads(text)["records"]}
+        for record in CATALOG["records"]:
+            label = {"retail_label": True} if record["id"] == "ac:city:hebian_to" else {}
+            self.assertEqual(records[record["id"]], {**record, **label}, "an existing record only gains the mark")
         self.assertEqual(sorted(records), ["ac:city:hebian_to", "ac:city:tufa", "ac:city:yanshi",
                                            "ac:landmark:ulgrims_island", "ac:outpost:eastwatch",
                                            "ac:outpost:silyun", "ac:region:direlands"])
@@ -82,7 +83,7 @@ class DeriveRetailLocationsTest(unittest.TestCase):
                          "a hand-authored region sorts after the derived records")
         self.assertEqual(records["ac:city:yanshi"],
                          {"id": "ac:city:yanshi", "category": "city", "name": "Yanshi", "icon": "city",
-                          "east_west": 42.3, "north_south": -13.1, "maximum_visible_level": 8})
+                          "east_west": 42.3, "north_south": -13.1, "maximum_visible_level": 8, "retail_label": True})
         self.assertEqual(records["ac:outpost:silyun"]["maximum_visible_level"], 6)
         self.assertEqual(records["ac:landmark:ulgrims_island"]["name"], "Ulgrim's Island")
         self.assertEqual((records["ac:city:tufa"]["east_west"], records["ac:city:tufa"]["north_south"]),

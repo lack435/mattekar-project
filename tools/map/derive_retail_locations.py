@@ -13,7 +13,9 @@ them into the shipped catalog (ue/Plugins/AcBridge/Resources/Map/canonical_pois_
 (or set ACCLIENT_EXE). Only the derived catalog is committed: never the exe.
 
 - A table name that matches an existing record (case-insensitive, punctuation folded)
-  keeps that record byte-identical: canonical ids are never renamed (ADR 0026 section 6).
+  keeps that record as it is: canonical ids are never renamed (ADR 0026 section 6).
+- Every record of the table carries `"retail_label": true`: a map made from the player's own
+  DATs shows those of them that stand in its world (docs/map/poi-format.md).
 - A new name becomes `ac:<category>:<slug>`. The category comes from the label's size:
   9x8 and 7x6 are cities, 5x5 outposts (castles, keeps and spires included), 11x12 and
   larger the islands, which are landmarks. Ulgrim's Island is 5x5 in the table but is an
@@ -22,6 +24,8 @@ them into the shipped catalog (ue/Plugins/AcBridge/Resources/Map/canonical_pois_
   catalog's hand-placed cities (RMS 0.90 east-west, 0.68 north-south units, ~200 m).
   The six small Gharu'ndim towns use the more precise coordinates the music town table
   already carries (AcMusicTownContext.cpp).
+- Neydisa and Bandit Castle stand at their castles, which are 840 m and 670 m from their labels
+  (the buildings in client_cell_1.dat; the wiki gives the same coordinates).
 - Existing records the table lacks (Eastwatch, Westwatch, the Town Network hubs, the
   landmarks) stay as they are. The output is deterministic: a rerun is byte-identical.
 - The `region` records (islands and regions, `ac:region:<slug>`, issue #2569) are
@@ -59,7 +63,7 @@ SIZE_CATEGORIES = {(9, 8): "city", (7, 6): "city", (5, 5): "outpost"}
 ISLAND_MINIMUM_SIZE = (11, 12)
 # Folded name -> category, where the label's size says otherwise.
 CATEGORY_OVERRIDES = {"ulgrimsisland": "landmark"}
-# Folded name -> (east_west, north_south): each town's sign, as AcMusicTownContext.cpp places it.
+# Folded name -> (east_west, north_south): each town's sign, as AcMusicTownContext.cpp places it, or its castle.
 PRECISE_POSITIONS = {
     "tufa": (5.5, -14.9),
     "aljalima": (4.9, 7.3),
@@ -67,6 +71,8 @@ PRECISE_POSITIONS = {
     "uziz": (28.4, -25.2),
     "khayyaban": (25.1, -47.5),
     "xarabydun": (16.1, -41.9),
+    "neydisa": (17.6, 69.6),
+    "banditcastle": (49.9, 66.4),
 }
 MAXIMUM_VISIBLE_LEVELS = {"city": 8, "outpost": 6, "landmark": 5}
 CATEGORY_ORDER = ("city", "outpost", "landmark", "portal_hub", "region")
@@ -187,8 +193,8 @@ def position_for(row: dict) -> tuple[float, float]:
 
 
 def merge(rows: list[dict], catalog: dict) -> dict:
-    """The catalog with a record for every row: existing records untouched, new ones appended."""
-    records = list(catalog["records"])
+    """The catalog with a record for every row: existing records only gain the label mark, new ones are appended."""
+    records = [dict(record) for record in catalog["records"]]
     by_name = {}
     for record in records:
         if record.get("category") not in HAND_AUTHORED_CATEGORIES:
@@ -196,6 +202,7 @@ def merge(rows: list[dict], catalog: dict) -> dict:
     taken = {record["id"] for record in records} | set(catalog.get("retired_ids", []))
     for row in rows:
         if fold(row["name"]) in by_name:
+            by_name[fold(row["name"])]["retail_label"] = True
             continue
         category = category_for(row)
         record_id = f"ac:{category}:{slug(row['name'])}"
@@ -205,7 +212,7 @@ def merge(rows: list[dict], catalog: dict) -> dict:
         east_west, north_south = position_for(row)
         records.append({"id": record_id, "category": category, "name": row["name"], "icon": category,
                         "east_west": east_west, "north_south": north_south,
-                        "maximum_visible_level": MAXIMUM_VISIBLE_LEVELS[category]})
+                        "maximum_visible_level": MAXIMUM_VISIBLE_LEVELS[category], "retail_label": True})
 
     def order(record: dict) -> tuple:
         category = record.get("category")

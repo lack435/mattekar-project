@@ -3,6 +3,8 @@
 #include "AcBridgeSubsystem.h"
 #include "AcEditHudDomain.h"
 #include "AcInventoryDomain.h"
+#include "AcLobbyDomain.h"
+#include "AcNativeSessionTypes.h"
 #include "AcTradeDomain.h"
 #include "AcInventoryHelpers.h"
 #include "AcMagicDomain.h"
@@ -109,20 +111,36 @@ void AcTargetHud::FDetailsState::OnSelection(int64 Iid)
 	{
 		ShownIid = Iid;
 		ExamineIid = 0;
+		RequestedAtSeconds = 0.0;
+		AnswerDeadline = 0.0;
 		Wait = EDetailsWait::None;
+		bAwaitingDispatch = false;
 	}
 }
 
-bool AcTargetHud::FDetailsState::OnExamine(int64 Iid, double Now)
+bool AcTargetHud::FDetailsState::OnExamine(int64 Iid, double Now, bool bWaitForDispatch)
 {
 	if (Iid == 0 || Iid != ShownIid)
 	{
 		return false;
 	}
 	ExamineIid = Iid;
-	AnswerDeadline = Now + GAcTargetExamineAnswerSeconds;
+	RequestedAtSeconds = Now;
+	bAwaitingDispatch = bWaitForDispatch;
+	AnswerDeadline = bWaitForDispatch ? 0.0 : Now + GAcTargetExamineAnswerSeconds;
 	Wait = EDetailsWait::Appraising;
 	bExpanded = true;
+	return true;
+}
+
+bool AcTargetHud::FDetailsState::OnDispatched(int64 Iid, double SentAt)
+{
+	if (Wait != EDetailsWait::Appraising || !bAwaitingDispatch || Iid == 0 || Iid != ExamineIid)
+	{
+		return false;
+	}
+	bAwaitingDispatch = false;
+	AnswerDeadline = SentAt + GAcTargetExamineAnswerSeconds;
 	return true;
 }
 
@@ -133,13 +151,15 @@ bool AcTargetHud::FDetailsState::OnAppraisal(int64 Iid)
 		return false;
 	}
 	ExamineIid = 0;
+	RequestedAtSeconds = 0.0;
+	bAwaitingDispatch = false;
 	Wait = EDetailsWait::None;
 	return true;
 }
 
 bool AcTargetHud::FDetailsState::OnTick(double Now)
 {
-	if (Wait != EDetailsWait::Appraising || Now < AnswerDeadline)
+	if (Wait != EDetailsWait::Appraising || bAwaitingDispatch || Now < AnswerDeadline)
 	{
 		return false;
 	}
@@ -447,13 +467,32 @@ void UAcTargetHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 			RequestLayoutSettle();
 		}
 	}
-	if (DetailsState.OnTick(FPlatformTime::Seconds()))
+	const double PlatformNow = FPlatformTime::Seconds();
+	const UWorld* World = GetWorld();
+	const UAcBridgeSubsystem* Subsystem = World != nullptr ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
+	if (DetailsState.IsAwaitingDispatch())
+	{
+		const UAcLobbyDomain* Lobby = Subsystem != nullptr ? Subsystem->GetDomain<UAcLobbyDomain>() : nullptr;
+		double SentAt = 0.0;
+		const int64 ExamineIid = DetailsState.GetExamineIid();
+		const EAcNativeAppraisalDispatch Dispatch = Lobby != nullptr && ExamineIid > 0 && ExamineIid <= 0xFFFFFFFFll
+			? Lobby->GetNativeAppraisalDispatch(static_cast<uint32>(ExamineIid),
+				DetailsState.GetRequestedAtSeconds(), SentAt)
+			: EAcNativeAppraisalDispatch::None;
+		if (Dispatch == EAcNativeAppraisalDispatch::Sent)
+		{
+			DetailsState.OnDispatched(ExamineIid, SentAt);
+		}
+		else if (Dispatch == EAcNativeAppraisalDispatch::None)
+		{
+			DetailsState.OnDispatched(ExamineIid, PlatformNow);
+		}
+	}
+	if (DetailsState.OnTick(PlatformNow))
 	{
 		ApplyAppraisal(BoundModel ? BoundModel->GetLastAppraisal() : FAcUiAppraisal());
 	}
 	// A spell line's icon drawn with its stand-in: rebuild once the authored icon (or a runtime build) lands.
-	const UWorld* World = GetWorld();
-	const UAcBridgeSubsystem* Subsystem = World != nullptr ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
 	if (const UAcMagicDomain* Magic = Subsystem != nullptr ? Subsystem->GetMagicDomain() : nullptr)
 	{
 		const uint64 SpellIconGeneration = Magic->GetSpellIconResidencyGeneration();
@@ -667,6 +706,14 @@ void UAcTargetHudWidget::HandleAppraisal(const FAcUiAppraisal& Appraisal)
 	ApplyAppraisal(BoundModel ? BoundModel->GetLastAppraisal() : FAcUiAppraisal());
 }
 
+bool UAcTargetHudWidget::IsNativeAppraisalSpaced() const
+{
+	const UWorld* World = GetWorld();
+	const UAcBridgeSubsystem* Subsystem = World != nullptr ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
+	const UAcLobbyDomain* Lobby = Subsystem != nullptr ? Subsystem->GetDomain<UAcLobbyDomain>() : nullptr;
+	return Lobby != nullptr && Lobby->HasNativeAppraisalSpacing();
+}
+
 void UAcTargetHudWidget::HandleExamineClicked()
 {
 	if (!BoundModel)
@@ -675,7 +722,7 @@ void UAcTargetHudWidget::HandleExamineClicked()
 	}
 	// #3173: the click opens the Details at once, as retail's Examine opens its panel: the selection's known
 	// appraisal shows now (the fresh answer refreshes it), else "Appraising..." until the answer lands.
-	if (DetailsState.OnExamine(DisplayedSelection.SelectedIid, FPlatformTime::Seconds()))
+	if (DetailsState.OnExamine(DisplayedSelection.SelectedIid, FPlatformTime::Seconds(), IsNativeAppraisalSpaced()))
 	{
 		// #2475: the Details open by themselves; their next paint lays them out.
 		RequestLayoutSettle();
@@ -926,7 +973,7 @@ void UAcTargetHudWidget::ApplySelection(const FAcUiSelection& Selection)
 	// #7487: open Details stay open and follow the selection: a new target is examined as the player's click would
 	// (its known appraisal at once, else "Appraising..." until the answer lands).
 	if (BoundModel != nullptr && DetailsState.IsExpanded() && Selection.SelectedIid != PreviousIid &&
-		DetailsState.OnExamine(Selection.SelectedIid, FPlatformTime::Seconds()))
+		DetailsState.OnExamine(Selection.SelectedIid, FPlatformTime::Seconds(), IsNativeAppraisalSpaced()))
 	{
 		BoundModel->Examine(Selection.SelectedIid);
 	}

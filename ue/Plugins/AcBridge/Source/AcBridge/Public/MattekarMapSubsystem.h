@@ -255,6 +255,7 @@ private:
 	friend struct FAcUiModelTestAccess;
 
 	void FinishLoad(uint64 Generation, TSharedPtr<FMattekarMapPack, ESPMode::ThreadSafe> Loaded,
+		TArray<FAcMapPoiRecord> Towns,
 		const FString& Error, bool bUnsupported);
 	void FinishTile(uint64 Generation, FMattekarMapTileKey Key, TArray<FColor> Pixels,
 		const FString& Error);

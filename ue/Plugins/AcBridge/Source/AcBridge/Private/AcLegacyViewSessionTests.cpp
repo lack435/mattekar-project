@@ -33,6 +33,7 @@ bool FAcOriginalViewSessionChoiceTest::RunTest(const FString&)
 	View->SessionSettings = Session;
 	TestFalse(TEXT("a fresh game selects Remastered"), Session->IsOriginalViewSelectedForSession());
 	TestTrue(TEXT("a fresh presentation is Remastered"), View->GetMode() == EAcLegacyViewMode::Remastered);
+	TestFalse(TEXT("so the theme plays before the world"), View->IsOriginalViewStanding());
 	View->bLatestInWorld = true;
 	TestTrue(TEXT("ordinary entry succeeds"), View->RequestEnter());
 	TestTrue(TEXT("the running game remembers Original View"), Session->IsOriginalViewSelectedForSession());
@@ -41,6 +42,7 @@ bool FAcOriginalViewSessionChoiceTest::RunTest(const FString&)
 	View->TickDomain(Context, 0.0f);
 	TestTrue(TEXT("logout tears down the old in-world presentation"), View->GetMode() == EAcLegacyViewMode::Remastered);
 	TestTrue(TEXT("logout preserves the chosen view"), Session->IsOriginalViewSelectedForSession());
+	TestTrue(TEXT("so no theme plays at character select"), View->IsOriginalViewStanding());
 	{
 		FAcConsoleVariableOverride Disabled;
 		Disabled.Apply(TEXT("ac.LegacyView.Enable"), TEXT("0"));
@@ -48,13 +50,19 @@ bool FAcOriginalViewSessionChoiceTest::RunTest(const FString&)
 		View->TickSessionViewChoice(true, true);
 		TestTrue(TEXT("an unavailable view waits without losing the choice"),
 			View->GetMode() == EAcLegacyViewMode::Remastered && Session->IsOriginalViewSelectedForSession());
+		TestFalse(TEXT("and silences nothing in the world meanwhile"), View->IsOriginalViewStanding());
 		Disabled.Restore();
+		TestTrue(TEXT("the way back into Original View is silent"), View->IsOriginalViewStanding());
 	}
 	Context.bInWorld = true;
 	View->TickDomain(Context, 0.0f);
 	TestTrue(TEXT("relog restores Original View through normal entry"), View->GetMode() == EAcLegacyViewMode::Original);
+	View->Mode = EAcLegacyViewMode::WaitingForFreshFrame;
+	TestTrue(TEXT("silent too while that entry waits for its first retail frame"), View->IsOriginalViewStanding());
+	View->Mode = EAcLegacyViewMode::Original;
 	TestTrue(TEXT("the user can toggle back"), View->RequestToggle());
 	TestFalse(TEXT("the toggle remembers Remastered"), Session->IsOriginalViewSelectedForSession());
+	TestFalse(TEXT("with its music"), View->IsOriginalViewStanding());
 	// A character-list round trip does not resurrect an earlier Original choice.
 	View->TickSessionViewChoice(false, false);
 	View->TickSessionViewChoice(true, true);

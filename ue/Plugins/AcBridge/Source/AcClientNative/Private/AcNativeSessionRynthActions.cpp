@@ -375,7 +375,7 @@ RynthActionStatus FAcNativeSessionWorker::RunRynthAction(const AcCore::RynthLink
 	case RynthActionTypes::CastTargeted:
 		return RynthStatusOf(SendSpellCast(Action.Second, Action.Object, nullptr, EAcNativePlugin::Rynth));
 	case RynthActionTypes::Identify:
-		return Action.Object && SendAppraise(Action.Object) ? RynthActionStatus::Accepted : RynthActionStatus::Refused;
+		return Action.Object && SubmitPluginAppraise(Action.Object, Now) ? RynthActionStatus::Accepted : RynthActionStatus::Refused;
 	case RynthActionTypes::QueryHealth:
 	{
 		// The session queries the selected object's health itself (FAcNativeSelectionQueries) and the server's answers
@@ -738,7 +738,13 @@ RynthActionStatus FAcNativeSessionWorker::RunRynthChat(const AcCore::RynthLink::
 	{
 		// RynthHost sends a plugin's "/command" as a Talk of "@command" (#9569). Retail's own commands (a recall, a
 		// ping) are the client's to run, as for a typed line; any other goes on to the server as this Talk.
+		UE_LOG(LogAcNativeRynthActions, Log, TEXT("A RynthCore plugin sent the command %s."),
+			*GetCommandWord(AcDecodeNativeWireText(Action.Text)));
 		FScopeLock Lock(&UpdateMutex);
+		if (FAcNativeQuestListFilter::IsRequest(AcDecodeNativeWireText(Action.Text)))
+		{
+			QuestList.NotePluginRequest(FPlatformTime::Seconds());
+		}
 		// The player's /retell stays with the player's own last tell, as it does for Rynth's Tell action.
 		const FString PlayerTellRecipient = LastNamedTellRecipient;
 		const EAcNativeGameplayResult Result = bCharacterLogoffRequested.load() ? EAcNativeGameplayResult::Unavailable

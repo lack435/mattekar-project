@@ -49,6 +49,8 @@ namespace AcSettingsWidgetPrivate
 	FText ChangedText(bool bChanged, bool bSuppressChangedMarker);
 	FText ValueWithChanged(const FText& Value, bool bChanged,
 		bool bSuppressChangedMarker);
+	/** What the Resolution row says it does: Borderless takes the desktop's size and nothing here changes it (#9822). */
+	FText ResolutionDescription(bool bBorderless);
 	FText PercentText(float Value);
 	FText QualityText(int32 Value);
 	FText BindingDeviceText(EAcInputBindingDevice Device);

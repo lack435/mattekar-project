@@ -3,6 +3,7 @@
 #include "AcCanyonGround.h"
 #include "Async/Future.h"
 #include "Containers/Set.h"
+#include "UObject/SoftObjectPath.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 class UAcRegionalSceneryData;
@@ -15,6 +16,9 @@ class FAcCanyonStream final
 public:
 	bool Open();
 	bool IsPending(uint32 Word) const;
+	bool Covers(uint32 Word) const { return Tier->Contains(Word); }
+	/** The ground Word is drawn with in place of Native; empty where this region leaves it as it is. */
+	FSoftObjectPath FindGround(uint32 Word, const FSoftObjectPath& Native) const;
 	void Clear(UAcRegionalScenerySubsystem& Owner);
 	void Update(UAcRegionalScenerySubsystem& Owner, const UAcWorldStreamer& Streamer, const TSet<uint32>& Resident, uint32 PlayerWord);
 	static void ApplyFields(UMaterialInstanceDynamic& Material, const UAcRegionalSceneryData& Region);

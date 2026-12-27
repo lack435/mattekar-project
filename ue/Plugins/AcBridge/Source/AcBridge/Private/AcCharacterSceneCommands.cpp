@@ -17,8 +17,8 @@ static FAutoConsoleCommandWithWorldAndArgs GAcCharacterSceneShowCommand(TEXT("ac
 		UAcCharacterSceneDomain* Scene = Bridge ? Bridge->GetDomain<UAcCharacterSceneDomain>() : nullptr;
 		if (Scene && Args.Num() >= 9)
 		{
-			FAcCharacterSceneSpot Spot;
-			Spot.Heritage = static_cast<uint32>(FCString::Atoi(*Args[0]));
+			// With that heritage's own lights.
+			FAcCharacterSceneSpot Spot = AcCharacterSceneSpots::Find(static_cast<uint32>(FCString::Atoi(*Args[0])));
 			Spot.Landblock = static_cast<uint16>(FParse::HexNumber(*Args[1]));
 			Spot.X = FCString::Atod(*Args[2]);
 			Spot.Y = FCString::Atod(*Args[3]);

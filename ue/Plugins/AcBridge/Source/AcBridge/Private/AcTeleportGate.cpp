@@ -809,6 +809,7 @@ void UAcTeleportGate::RefineDestination(const FAcTeleportState& T, uint32 Native
 			bReadySent = false;
 			bDestinationReady = false;
 			DestinationReadyStartSeconds = 0.0;
+			ForgetOpenParts();
 		}
 	}
 }
@@ -1036,6 +1037,11 @@ void UAcTeleportGate::TickHoldRelease(UWorld* World, const FAcTeleportState& T, 
 				: (bFallbackClientExitReleased ? TEXT("client exited fallback")
 					: (bEntryReadyWithoutBridge ? TEXT("world entry ready") : TEXT("bridge released"))),
 			bPortalActive ? TEXT("FOV warp") : TEXT("black fade"));
+		if (const FString Open = bDestinationReady || bWorldExitHold ? FString() : DescribeOpenParts(); !Open.IsEmpty())
+		{
+			UE_LOG(LogAcTeleport, Warning, TEXT("[teleport] lb=0x%04X revealed unfinished after %.1f s; %s"),
+				DestLandblock, FPlatformTime::Seconds() - HoldStartSeconds, *Open);
+		}
 	}
 }
 

@@ -459,10 +459,18 @@ void UAcWinterRoofSnow::Tick(float WinterWeight, double NowSeconds, const FVecto
 	bUnseen = bScene || bWorldHidden;
 	const float FadeStep = bUnseen ? 1.0f : static_cast<float>(FMath::Clamp(NowSeconds - LastTickSeconds, 0.0, 0.1) / FadeSeconds);
 	LastTickSeconds = NowSeconds;
+	// Outside Winter there is nothing to do for the thousands around, until one registers.
+	if (!bWinter && !bDetailChanged && RestingKey == NextKey)
+	{
+		bPending = false;
+		return;
+	}
 	MeasureViews(Viewer, OtherViewers);
 	FinishBuilds();
 	const FResidents Residents = FindResidents();
 	bool bWaiting = false;
+	bool bAtRest = !bWinter;
+	bHoldsSlabs = false;
 	// Material caps carry the distant view. Retain a wider ring so riding back and forth
 	// near the limit does not keep rebuilding the same roofs.
 	double Nearest = MAX_dbl;
@@ -540,6 +548,8 @@ void UAcWinterRoofSnow::Tick(float WinterWeight, double NowSeconds, const FVecto
 			It.RemoveCurrent();
 			continue;
 		}
+		bHoldsSlabs |= Placement.HasSlab();
+		bAtRest &= Placement.State == EState::Settling && !Placement.bWinterLighting;
 		if (!bWinter || Placement.State != EState::Settling || Actor->IsHidden() ||
 			Distance > FMath::Square(Placement.RangeCm) || !IsInSceneView(*Actor)) { continue; }
 		// What gives way to it (MakeRoom) holds nothing back.
@@ -557,6 +567,7 @@ void UAcWinterRoofSnow::Tick(float WinterWeight, double NowSeconds, const FVecto
 		Start(Key, Placements.FindChecked(Key));
 	}
 	bPending = InFlight > 0 || (bWaiting && Material);
+	RestingKey = bAtRest && InFlight == 0 ? NextKey : 0;
 }
 
 static void ConfigureRoofSnowProfile(const USceneComponent& Root, AcWinterRoofSnowMesh::FSettings& Settings)

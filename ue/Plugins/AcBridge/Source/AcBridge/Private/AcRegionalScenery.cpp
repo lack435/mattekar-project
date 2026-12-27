@@ -536,18 +536,50 @@ void UAcRegionalScenerySubsystem::ClearVisible()
 	RevealAllDeferredTerrain();
 }
 
-#if WITH_EDITOR
-// Returns what is still compiling. The first request also asks for the shaders the material is missing.
-static FGraphEventArray RequestGroundPipelines(UMaterialInterface& Material, const UStaticMeshComponent& Surface, EPSOPrecachePriority Priority)
+FSoftObjectPath UAcRegionalScenerySubsystem::FindGround(uint32 Landblock, const FSoftObjectPath& Native) const
+{
+	// In the order of GroundRegionPriority, with the pairs UpdateGround makes of a coast or tundra and a mountain.
+	const bool bMountain = BarrenMountains && BarrenMountains->Covers(Landblock);
+	if (Canyon && Canyon->Covers(Landblock))
+	{
+		return Canyon->FindGround(Landblock, Native);
+	}
+	if (Wetland && Wetland->Covers(Landblock))
+	{
+		return Wetland->FindGround(Landblock, Native);
+	}
+	if (DesertCoast && DesertCoast->Covers(Landblock))
+	{
+		return DesertCoast->FindGround(Landblock, Native, bMountain);
+	}
+	if (Tundra && Tundra->Covers(Landblock))
+	{
+		const FSoftObjectPath Overlap = bMountain ? BarrenMountains->FindGround(Landblock, Native, true) : FSoftObjectPath();
+		return Overlap.IsValid() ? Overlap : Tundra->FindGround(Landblock, Native);
+	}
+	return bMountain ? BarrenMountains->FindGround(Landblock, Native, false) : FSoftObjectPath();
+}
+
+FGraphEventArray UAcRegionalScenerySubsystem::RequestGroundPipelines(UMaterialInterface& Material,
+	const UStaticMeshComponent& Surface, EPSOPrecachePriority Priority, bool bLumenCards)
 {
 	FPSOPrecacheParams Params;
 	Params.bCastShadow = Surface.CastShadow;
 	Params.bCastShadowAsTwoSided = Surface.bCastShadowAsTwoSided;
-	Params.bAffectDynamicIndirectLighting = Surface.bAffectDynamicIndirectLighting;
+	Params.bAffectDynamicIndirectLighting = bLumenCards && Surface.bAffectDynamicIndirectLighting;
 	Params.SetMobility(Surface.Mobility);
 	return AcUtil::RequestMeshPipelines(Material, Params, Priority);
 }
+
+bool UAcRegionalScenerySubsystem::HasGroundShaders(const UMaterialInterface& Material)
+{
+#if WITH_EDITOR
+	const FMaterialResource* Resource = Material.GetMaterialResource(GMaxRHIShaderPlatform);
+	return !Resource || Resource->IsCompilationFinished();
+#else
+	return true;
 #endif
+}
 
 // A region's terrain pipeline can take seconds to compile the first time. In the editor a block keeps the ground it
 // already shows until the region's own is ready, so it neither stops the frame nor leaves a hole.
@@ -559,9 +591,8 @@ static bool IsGroundMaterialReady(UMaterialInterface& Material, const UStaticMes
 	{
 		return true;
 	}
-	const FGraphEventArray Compiling = RequestGroundPipelines(Material, Surface, EPSOPrecachePriority::High);
-	const FMaterialResource* Resource = Material.GetMaterialResource(GMaxRHIShaderPlatform);
-	return Compiling.IsEmpty() && (!Resource || Resource->IsCompilationFinished());
+	const FGraphEventArray Compiling = UAcRegionalScenerySubsystem::RequestGroundPipelines(Material, Surface, EPSOPrecachePriority::High);
+	return Compiling.IsEmpty() && UAcRegionalScenerySubsystem::HasGroundShaders(Material);
 #else
 	return true;
 #endif

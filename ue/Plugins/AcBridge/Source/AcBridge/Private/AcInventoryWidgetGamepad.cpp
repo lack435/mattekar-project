@@ -7,6 +7,7 @@
 #include "AcTargetedUseDomain.h"
 #include "AcUiInventoryModel.h"
 #include "AcUiWindowManager.h"
+#include "AcVendorWidget.h"
 #include "Components/ScrollBox.h"
 #include "Kit/AcUiItemSlot.h"
 #include "Kit/AcUiSection.h"
@@ -79,7 +80,9 @@ FAcGamepadWindow::FItemPress UAcInventoryWidget::DescribeItemPress(const UAcUiIt
 			UAcHudPanel* const Window = BottomFirst[Index];
 			if (const TOptional<FText> Label = Window != this ? Window->GetDoubleClickedItemLabel() : TOptional<FText>())
 			{
-				FAcGamepadWindow::FItemPress Press{*Label};
+				// Nothing is promised for what the vendor is known not to buy; a press still has the window say why.
+				const bool bRefused = Window->IsA<UAcVendorWidget>() && IsRefusedByVendor(Item);
+				FAcGamepadWindow::FItemPress Press{bRefused ? FText::GetEmpty() : *Label};
 				Press.Act = [Taker = TWeakObjectPtr<UAcHudPanel>(Window), Iid]()
 				{
 					if (Taker.IsValid())

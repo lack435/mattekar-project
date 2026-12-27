@@ -3,6 +3,7 @@
 #include "AcCore/AcCoreApi.h"
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace AcCore
@@ -42,4 +43,8 @@ namespace AcCore
 	 */
 	AC_CORE_API FStartingArms ChooseStartingArms(uint32_t Heritage, const std::vector<uint32_t>& TrainedSkills,
 		const std::vector<uint32_t>& SpecializedSkills);
+
+	/** What that gear holds for one trained skill, to end a sentence with: "a Training Shortbow and 250 Arrows". Empty for
+	 *  nothing. */
+	AC_CORE_API std::string DescribeSkillGear(uint32_t Heritage, uint32_t Skill);
 }

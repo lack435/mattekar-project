@@ -36,6 +36,14 @@ bool FAcNativeSessionWorker::RequestDeleteCharacter(uint32 CharacterId, const FS
 	{
 		++NextDeletionRequest;
 	}
+	if (GetClientRules().bOriginalHeritagesOnly && UnlistedCreatedCharacters.Contains(CharacterId))
+	{
+		Update.Deletion = {NextDeletionRequest, FNativeDeletionResult::EState::Rejected, 0, CharacterId,
+			TEXT("This server can't delete a character you just made. Log in again, then delete it.")};
+		++Update.Revision;
+		OutRequestId = NextDeletionRequest;
+		return true;
+	}
 	Update.Deletion = {NextDeletionRequest, FNativeDeletionResult::EState::Pending, 0, CharacterId, FString()};
 	QueuedCharacterDeletionRevision = ++Update.Revision;
 	OutRequestId = NextDeletionRequest;
@@ -140,5 +148,29 @@ void FAcNativeSessionWorker::ObserveCharacterDeletion(const uint8* Data, size_t 
 	CharacterDeletionDeadline = 0;
 	bCharacterDeletionSent = false;
 	++Update.Revision;
+}
+
+void FAcNativeSessionWorker::SettleClassicGdlDeletionLocked()
+{
+	using EState = FNativeDeletionResult::EState;
+	if (!GetClientRules().bOriginalHeritagesOnly || !bCharacterDeletionSent ||
+		Phase != EAcNativeSessionPhase::CharacterList ||
+		(Update.Deletion.State != EState::Pending && Update.Deletion.State != EState::Indeterminate))
+	{
+		return;
+	}
+	const uint32 CharacterId = Update.Deletion.CharacterId;
+	const FAcNativeCharacter* Entry = Update.Characters.FindByPredicate([CharacterId](const FAcNativeCharacter& Character)
+	{
+		return Character.Id == CharacterId;
+	});
+	if (Entry && !Entry->bDeleted && Entry->GreyedSeconds == 0)
+	{
+		return;
+	}
+	Update.Deletion.State = EState::Succeeded;
+	Update.Deletion.Message = TEXT("Character deleted.");
+	CharacterDeletionDeadline = 0;
+	bCharacterDeletionSent = false;
 }
 

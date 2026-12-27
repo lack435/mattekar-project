@@ -660,8 +660,26 @@ bool FAcUiDockingPlayerPlacedKeptTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("with no room it opens where the profile places it"), Fixture.Dock(GTray).UndockReason ==
 		EAcUiUndockReason::NoRoom && !Fixture.Tray->IsDockPlaced() && Fixture.Tray->GetSavedLayoutAnchor(Anchor) &&
 		Anchor.Equals(TrayAnchor, 0.0001));
+	// #9506: the pad's mark goes into the Inventory the tray lies over.
+	const TArray<FName> TrayOver = {GInventory, GTray};
+	const TArray<FName> InventoryOver = {GTray, GInventory};
+	Fixture.WindowManager->Activate(GInventory);
+	Fixture.Settle(Small);
+	TestEqual(TEXT("a press on the Inventory leaves the tray over it"), Fixture.StackIds(), TrayOver);
+	Fixture.WindowManager->BringForward(GInventory);
+	Fixture.Settle(Small);
+	TestEqual(TEXT("brought forward it is over the tray"), Fixture.StackIds(), InventoryOver);
+	TArray<FAcUiEscapeWindow> Closes;
+	Fixture.WindowManager->DescribeEscapeWindows(Closes);
+	TestTrue(TEXT("which still closes first"), Closes.Num() == 2 && Closes.Last().Id == GTray);
+	Fixture.WindowManager->BringForward(GTray);
+	Fixture.Settle(Small);
+	TestEqual(TEXT("and the tray back over it"), Fixture.StackIds(), TrayOver);
+	Fixture.WindowManager->BringForward(GInventory);
 	Fixture.Settle();
 	TestTrue(TEXT("and docks again when there is room"), Fixture.Dock(GTray).bDocked);
+	Fixture.Settle();
+	TestEqual(TEXT("beside it, in the order of any docked pair"), Fixture.StackIds(), TrayOver);
 	const FAcLayoutEntry* Legacy = Profiles.Find(GTray);
 	TestTrue(TEXT("docking left the entry as it was"), Legacy != nullptr && Legacy->bHasAnchor &&
 		Legacy->Anchor.Equals(TrayAnchor, 0.0001) && !Legacy->bHasDetached && !Profiles.HasPendingWrite());

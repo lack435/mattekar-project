@@ -235,6 +235,22 @@ bool FAcInventoryEquipSlotRequestTest::RunTest(const FString& Parameters)
 	Gift.Error = AC_INVENTORY_ERROR_TIMEOUT;
 	TestEqual(TEXT("nor when no answer came"), GiftLine(true),
 		FString(TEXT("Couldn't give that: the game didn't say whether it worked.")));
+	// #9801: an NPC that only looks at the item (ACE's 0x04CD) hands it back; nothing failed.
+	const auto AnswerGift = [&Window](int32 Code)
+	{
+		FAcUiInventoryOperationResult Given = Answer(Window.Sent.Last(), AC_INVENTORY_OPERATION_FAILED,
+			AC_INVENTORY_ERROR_SERVER_REFUSED);
+		Given.Action = AC_INVENTORY_ACTION_GIVE;
+		Given.NativeError = Code;
+		Window.Model().AppendOperationResult(Given);
+		return Window.Footer();
+	};
+	const FString Unwanted = TEXT("Couldn't give that: the game said no.");
+	TestEqual(TEXT("an NPC that doesn't want the item says so"), AnswerGift(0x046A), Unwanted);
+	TestEqual(TEXT("one that only looks at it leaves no line, the old one included"), AnswerGift(0x04CD), FString());
+	AnswerGift(0x046A);
+	Window.Inventory->SetInventoryOpen(false);
+	TestTrue(TEXT("and a refusal goes with the window"), Window.Footer().IsEmpty());
 	TestEqual(TEXT("the slot drop reads as an equip in every refusal"),
 		AcInventoryHelpers::InventoryRefusalText(AC_INVENTORY_ACTION_EQUIP_SLOT, AC_INVENTORY_ERROR_TIMEOUT).ToString(),
 		FString(TEXT("Couldn't equip that: the game didn't say whether it worked.")));

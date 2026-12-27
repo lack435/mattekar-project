@@ -172,7 +172,12 @@ void UAcCharacterSelectStage::BuildCentre(UOverlay& Frame)
 	UAcUiLabelFit* NameFit = Tree->ConstructWidget<UAcUiLabelFit>(UAcUiLabelFit::StaticClass(), TEXT("PreWorldSelectNameFit"));
 	NameFit->SetContent(NameText);
 	Row->AddChildToHorizontalBox(Previous)->SetVerticalAlignment(VAlign_Center);
-	UHorizontalBoxSlot* NameSlot = Row->AddChildToHorizontalBox(NameFit);
+	UOverlay* ShadedName = CastChecked<UOverlay>(AcCharacterScreenStyle::ShadeBehind(*Tree, *NameFit, 0.6f));
+	NameShade = ShadedName->GetChildAt(0);
+	NameShade->SetRenderOpacity(0.0f);
+	// It ends softly, past the name.
+	CastChecked<UOverlaySlot>(NameShade->Slot)->SetPadding(FMargin(-60.0f, -12.0f));
+	UHorizontalBoxSlot* NameSlot = Row->AddChildToHorizontalBox(ShadedName);
 	NameSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	NameSlot->SetPadding(FMargin(16.0f, 0.0f));
 	NameSlot->SetHorizontalAlignment(HAlign_Center);
@@ -414,6 +419,20 @@ bool UAcCharacterSelectStage::Fit(const FVector2D& ViewSize)
 	return true;
 }
 
+float UAcCharacterSelectStage::GetHeadCover() const
+{
+	/** What the hair a figure is given room for stands over a person's head, as a share of the person. */
+	static constexpr float HighHair = 0.08f;
+	if (FittedView.Y <= 1.0)
+	{
+		return 0.0f;
+	}
+	// The head keeps clear of it and only high hair comes nearer: at the usual text size that is the spot's own framing.
+	const float Head = AcCharacterScreenStyle::HeadClear + static_cast<float>((ServerBlock->GetDesiredSize().Y +
+		CastChecked<UOverlaySlot>(ServerBlock->Slot)->GetPadding().Top) / FittedView.Y);
+	return FMath::Max(0.0f, Head - HighHair * FMath::Max(0.0f, 1.0f - GetFootCover() - Head));
+}
+
 float UAcCharacterSelectStage::GetFootCover() const
 {
 	return bAsking ? AskedFootCover : FittedView.Y > 1.0 ? static_cast<float>((CentreBox->GetDesiredSize().Y +
@@ -452,6 +471,7 @@ void UAcCharacterSelectStage::Tick(float DeltaSeconds, bool bNoticeOver)
 	// The new name is there at once, and settles.
 	const float Words = FMath::Lerp(0.35f, 1.0f, AcSelectEaseOut(Change));
 	NameText->SetRenderOpacity(Words);
+	NameShade->SetRenderOpacity(FMath::SmoothStep(0.25f, 0.45f, GetFootCover()));
 	const bool bBreathe = bLoading && !UMattekarPlayerSettings::Get()->GetReduceEnvironmentalMotion();
 	DetailText->SetRenderOpacity(bBreathe
 		? Words * (0.75f + 0.25f * static_cast<float>(FMath::Cos(FPlatformTime::Seconds() * 4.0))) : Words);

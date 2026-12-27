@@ -232,6 +232,11 @@ occlusion and picking all read it through `AcUtil::IsOpaqueCameraBlocker`:
   lamps and wall torches on Holtburg shells, cloth banners, turning sails and swinging signs, grass
   tufts, road paving (flush on terrain that already blocks), the default-animated rig and Remastered
   items.
+- A cloth hung on a wall opts out too, so it never bumps the camera, but the camera does not rest behind
+  it (#9780): when a wall stops the camera and the resting place is inside or behind such a cloth
+  (`UAcWallMountClearanceComponent::IsRodHungCloth`), `UAcCameraDomain::ResolveCollision` stops in front of
+  the cloth, easing in and out as the view turns past its edge (`ac.CameraWallCloth 0` turns it off). Remastered cloth hangs farther off its wall than the camera's own clearance; retail's is a
+  flat card its camera always stays in front of.
 - A hidden mesh blocks only if it carries `MattekarCameraProxy`, used where the drawn art cannot
   carry a body: the Holtburg building shell under its fast-built detail mesh, the static mesh under a
   default-animated rig, and the native prop under an authored prop. Any other source a remaster hides (`ReplaceSource`, the town well) hands the camera to its

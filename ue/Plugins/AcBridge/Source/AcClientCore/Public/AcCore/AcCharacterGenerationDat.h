@@ -157,5 +157,10 @@ namespace AcCore
 		std::map<uint32_t, FCreationSkillDefinition>& OutSkills);
 	bool DecodeCreationClothingTableDat(const uint8_t* Bytes, size_t Size, uint32_t TableId,
 		std::vector<uint32_t>& OutPaletteTemplates);
+	/**
+	 * Whether a portal DAT's skill table is a later one than a classic GDL server's: it has no Sword (11), which the
+	 * 2013 weapon skills replaced. False too when the table cannot be read, which says nothing.
+	 */
+	AC_CORE_API bool LacksOriginalWeaponSkills(const FDatContainer& Portal);
 	AC_CORE_API bool LoadCharacterGenerationTables(const FDatContainer& Portal, FCharacterGenerationTables& OutTables);
 }

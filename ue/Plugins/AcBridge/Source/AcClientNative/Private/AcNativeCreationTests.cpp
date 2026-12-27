@@ -160,7 +160,7 @@ bool FAcNativeCharacterCreationRefusalsTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("raw failure code is preserved"), Update.Creation.ServerResult, Result);
 		TestEqual(TEXT("refusal leaves roster unchanged"), Update.Characters.Num(), 0);
 		const FString Expected = Result == 3 ? TEXT("unavailable") : Result == 4 ? TEXT("not permitted") :
-			Result == 7 ? TEXT("administrator permission") : FString::Printf(TEXT("result %u"), Result);
+			Result == 5 ? TEXT("may not match the server's") : Result == 7 ? TEXT("administrator permission") : FString::Printf(TEXT("result %u"), Result);
 		TestTrue(TEXT("missing language DAT still gives a specific fallback"), Update.Creation.Message.Contains(Expected));
 	}
 	return true;

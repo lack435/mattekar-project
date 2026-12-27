@@ -341,6 +341,7 @@ void UAcRynthPanelsDomain::OnBridgeLost()
 	// character switch, and Rynth sends its font once per connection. A new session or connection clears them.
 	Hide();
 	PendingInput.clear();
+	bPlayerInput = false;
 }
 
 void UAcRynthPanelsDomain::TickDomain(const FAcFrameContextV2& Context, float)
@@ -392,6 +393,11 @@ void UAcRynthPanelsDomain::TickDomain(const FAcFrameContextV2& Context, float)
 	if (bShowing && UpdateStall(FPlatformTime::Seconds()))
 	{
 		Session->RequestRynthUiFrame();
+	}
+	if (bPlayerInput)
+	{
+		Session->NotePluginWindowInput(/*bRynth=*/true);
+		bPlayerInput = false;
 	}
 	if (!PendingInput.empty())
 	{
@@ -926,6 +932,7 @@ bool UAcRynthPanelsDomain::HandleMouseButton(const FPointerEvent& Event, bool bD
 	NotePointerPress(true);
 	HandlePointerMove(Event);
 	RynthFrames::AppendUiMouseButton(PendingInput, static_cast<uint8>(Button), true);
+	bPlayerInput = true;
 	OwnedButtons |= Bit;
 	return true;
 }
@@ -976,6 +983,7 @@ bool UAcRynthPanelsDomain::HandleKey(const FKeyEvent& Event, bool bDown)
 	OwnedKeys.Add(VirtualKey);
 	bInputTaken = true;
 	RynthFrames::AppendUiKey(PendingInput, static_cast<uint16>(VirtualKey), true);
+	bPlayerInput = true;
 	return true;
 }
 

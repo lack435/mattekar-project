@@ -34,6 +34,10 @@
 #include "Misc/App.h"
 #include "Widgets/SViewport.h"
 
+THIRD_PARTY_INCLUDES_START
+#include "ac_bridge_protocol.h"
+THIRD_PARTY_INCLUDES_END
+
 #define LOCTEXT_NAMESPACE "MattekarGamepadCursor"
 
 /** How long after its first place a new window may still move, as one that docks beside another does. */
@@ -183,6 +187,7 @@ void UAcGamepadCursorDomain::TickDomain(const FAcFrameContextV2& Ctx, float)
 	{
 		FollowPane({});
 		SAcGamepadCursor::FState State;
+		bool bAtFoot = Aim != nullptr;
 		if (Aim)
 		{
 			DescribeAimButtons(State.Hints);
@@ -190,18 +195,19 @@ void UAcGamepadCursorDomain::TickDomain(const FAcFrameContextV2& Ctx, float)
 		else if (bCanUse && bPadInUse)
 		{
 			DescribeQuestionButtons(State.Hints);
-		}
-		const bool bSpells = !Aim && bCanUse && bPadInUse && State.Hints.IsEmpty();
-		if (bSpells)
-		{
-			DescribeSpellButtons(State.Hints);
+			if (State.Hints.IsEmpty())
+			{
+				DescribeAttackButtons(State.Hints);
+				DescribeSpellButtons(State.Hints);
+				bAtFoot = true;
+			}
 		}
 		if (State.Hints.IsEmpty())
 		{
 			Hide();
 			return;
 		}
-		if (Aim || bSpells)
+		if (bAtFoot)
 		{
 			bWasOn = false;
 			FollowsWindowUntil = 0.0;
@@ -372,6 +378,19 @@ void UAcGamepadCursorDomain::DescribeSpellButtons(TArray<FAcGamepadHint>& Out) c
 	}
 }
 
+void UAcGamepadCursorDomain::DescribeAttackButtons(TArray<FAcGamepadHint>& Out) const
+{
+	const UAcBridgeInput& Input = *Subsystem->GetInputSource();
+	const uint32 Height = Input.FindGamepadAttackHeight();
+	if (Height == 0u || Input.IsAnyGamepadWheelOpen() || Input.GetGamepadCrosses().GetSet() != EAcGamepadCrossSet::None)
+	{
+		return;
+	}
+	Out.Add({EKeys::Gamepad_DPad_Up, Height == AC_ATK_HEIGHT_HIGH ? LOCTEXT("AttackHigh", "Attack Height: High")
+		: Height == AC_ATK_HEIGHT_LOW ? LOCTEXT("AttackLow", "Attack Height: Low")
+		: LOCTEXT("AttackMedium", "Attack Height: Medium"), EKeys::Gamepad_DPad_Down});
+}
+
 /** The domain while an item waits for its target: the cancel button ends that before it closes anything. */
 static UAcTargetedUseDomain* FindArmedTargetMode(const UWorld& World)
 {
@@ -402,7 +421,7 @@ FAcGamepadFocus::FScene UAcGamepadCursorDomain::FindScene(UWorld& World)
 		Window.Place = GetWindowRect(Panel);
 		FAcUiDockReport Dock;
 		Window.bCameAlong = Windows->DescribeDock(Window.Name, Dock) && Dock.bOpenedByDocking;
-		Window.Raise = [Windows, Name = Window.Name]() { Windows->Activate(Name); };
+		Window.Raise = [Windows, Name = Window.Name]() { Windows->BringForward(Name); };
 		if (const UAcUiWindowFrame* Frame = Panel->GetWindowFrame())
 		{
 			for (const UWidget* Skipped : {static_cast<const UWidget*>(Frame->GetCloseButton()), static_cast<const UWidget*>(Frame->GetTabStrip())})

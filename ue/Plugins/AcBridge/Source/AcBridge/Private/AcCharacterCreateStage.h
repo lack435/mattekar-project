@@ -1,6 +1,8 @@
 #pragma once
 
 #include "AcCharacterCreateGear.h"
+#include "AcCharacterCreateSkills.h"
+#include "AcCharacterCreateUnspent.h"
 #include "AcCharacterScreenPresence.h"
 #include "Containers/StaticArray.h"
 #include "Internationalization/Text.h"
@@ -37,14 +39,12 @@ enum class EAcCharacterCreateStep : uint8
 	Summary,
 };
 
-/** One line of the summary: what it is, and its value; a heading has no value. */
+/** One line of a list of facts: what it is, and its value; a heading has no value. */
 struct FAcCharacterCreateFact
 {
 	FText Label;
 	FText Value;
 	bool bHeading = false;
-	/** Something the player may still want to spend: said in gold. */
-	bool bOpen = false;
 };
 
 /** What the creator shows besides its own controls, as the screen last worked it out. */
@@ -57,10 +57,17 @@ struct FAcCharacterCreateView
 	FText RightTitle;
 	/** The game's own words for the choice: on the right, except beside the attributes, where they go under the list. */
 	FText Lore;
-	TArray<FAcCharacterCreateFact> LeftFacts;
-	TArray<FAcCharacterCreateFact> RightFacts;
 	/** Under the attributes: what the character starts with. */
 	TArray<FAcCharacterCreateGearItem> Gear;
+	/** Under the words about one skill: those the character has, and in a few words what everybody has. */
+	TArray<FAcCharacterCreateFact> SkillFacts;
+	FText EverybodysSkills;
+	/** The summary, under the name: who the character is, and what they are best at. */
+	FText Who;
+	FText Known;
+	/** The summary's panel: the attribute points and skill credits left. */
+	int32 UnspentPoints = 0;
+	int32 UnspentCredits = 0;
 	/** The right panel has something in it. */
 	bool bRightPanel = true;
 	/** Beside the name: an error, or what the player waits for. Usually empty. */
@@ -89,12 +96,15 @@ public:
 	void PlaceActions(UAcUiButton& Cancel, UAcUiButton& Randomize, UAcUiButton& Submit, UAcUiButton& Confirm);
 	/** The credits left and the screen's scrolling choice rows: at the left, or at the right for the attributes. */
 	void PlaceRows(UWidget& Points, UScrollBox& Rows);
-	void PlaceSkillDetail(UScrollBox& Detail);
 	void PlaceMap(UWidget& MapBlock);
 
 	UAcCharacterCreateChoices& GetHeritages() const { return *Heritages; }
 	UAcCharacterCreateChoices& GetProfessions() const { return *Professions; }
 	UAcCharacterCreateChoices& GetTowns() const { return *Towns; }
+	UAcCharacterCreateSkills& GetSkills() const { return *Skills; }
+	UAcCharacterCreateUnspent& GetUnspent() const { return *Unspent; }
+	/** The skill the right panel is about. */
+	void ShowSkill(const FText& Name, const FAcCharacterCreateSkillWords& Words);
 	UAcUiTabStrip& GetGenders() const { return *Genders; }
 	/** The box the clothing's choice rows go in. */
 	UVerticalBox& GetClothingBox() const { return *ClothingBox; }
@@ -115,6 +125,10 @@ public:
 	float GetMapEdge() const { return MapEdge; }
 	/** Where across the view the figure belongs: the middle of what the panels leave free, on its way there. */
 	float GetFigureFraction() const { return FigureFraction; }
+	/** The share of the view, from the top, that the line of steps takes: the figure's head stands under it. */
+	float GetHeadCover() const;
+	/** The share of the view, from the bottom up, that the name and what stands with it take: the figure stands over it. */
+	float GetFootCover() const;
 	/** ScreenPosition (absolute) is on one of the panels, not on the open scene. */
 	bool IsOverPanels(const FVector2D& ScreenPosition) const;
 	/** One of the stage's controls, or one of the screen's in it, holds the keyboard. */
@@ -127,7 +141,10 @@ public:
 
 private:
 	USizeBox* BuildPanel(UOverlay& Frame, const TCHAR* Stem, bool bLeft);
+	void BuildSkillFacts(UVerticalBox& Stack);
 	void BuildBottom(UOverlay& Frame);
+	/** The name as a field to type in, or as the summary's title, which is one too. bAgain: the theme changed. */
+	void StyleName(bool bAgain);
 	void ShowFacts(UVerticalBox& Box, TArray<TObjectPtr<UHorizontalBox>>& Lines,
 		const TArray<FAcCharacterCreateFact>& Facts);
 	UScrollBox* AddScroll(UVerticalBox& Column, FName Name, UWidget& Content);
@@ -140,7 +157,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAcCharacterCreateRail> Rail = nullptr;
 	UPROPERTY(Transient) TObjectPtr<USizeBox> LeftPanel = nullptr;
 	UPROPERTY(Transient) TObjectPtr<USizeBox> RightPanel = nullptr;
-	/** The right panel itself, over the gear's own. */
+	/** The right panel itself, over the gear's own and the skills'. */
+	UPROPERTY(Transient) TObjectPtr<USizeBox> RightFrame = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UBorder> RightBorder = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcCharacterCreateGear> Gear = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UVerticalBox> LeftColumn = nullptr;
@@ -165,15 +183,16 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UVerticalBox> RowsColumn = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UScrollBox> ClothingScroll = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UVerticalBox> ClothingBox = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UScrollBox> SkillDetail = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcCharacterCreateSkills> Skills = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UScrollBox> SkillWordsScroll = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UBorder> SkillFactsPanel = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UScrollBox> SkillFactsScroll = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UVerticalBox> SkillFactsBox = nullptr;
+	UPROPERTY(Transient) TArray<TObjectPtr<UHorizontalBox>> SkillFactLines;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> EverybodysHeading = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> EverybodysSkills = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UVerticalBox> MapHolder = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UScrollBox> LeftFactsScroll = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UVerticalBox> LeftFactsBox = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UScrollBox> RightFactsScroll = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UVerticalBox> RightFactsBox = nullptr;
-	/** The summary's lines, by row. */
-	UPROPERTY(Transient) TArray<TObjectPtr<UHorizontalBox>> LeftFactLines;
-	UPROPERTY(Transient) TArray<TObjectPtr<UHorizontalBox>> RightFactLines;
+	UPROPERTY(Transient) TObjectPtr<UAcCharacterCreateUnspent> Unspent = nullptr;
 	UPROPERTY(Transient) TObjectPtr<USizeBox> LeftActions = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UHorizontalBox> LeftActionRow = nullptr;
 	UPROPERTY(Transient) TObjectPtr<USizeBox> RightActions = nullptr;
@@ -184,9 +203,22 @@ private:
 	/** Create, in Next's place on the last step. */
 	UPROPERTY(Transient) TObjectPtr<UVerticalBox> SubmitHolder = nullptr;
 	UPROPERTY(Transient) TObjectPtr<USizeBox> CentreBox = nullptr;
+	/** The plate with the view's controls, as tall as the actions where it stands between them. */
+	UPROPERTY(Transient) TObjectPtr<USizeBox> ViewBarRow = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UVerticalBox> CentreColumn = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UScaleBox> ControlsFit = nullptr;
+	/** The figure's view buttons with the status, and the places they have: over the name, and on the summary under its words. */
+	UPROPERTY(Transient) TObjectPtr<UBorder> ViewBar = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UVerticalBox> ViewBarAbove = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UVerticalBox> ViewBarBelow = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> StatusText = nullptr;
+	/** The screen's name field, its box, the line it stands on where it is the summary's title, and the words under it. */
+	UPROPERTY(Transient) TObjectPtr<UEditableTextBox> NameField = nullptr;
+	UPROPERTY(Transient) TObjectPtr<USizeBox> NameFrame = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UWidget> NameRule = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UWidget> NameShade = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> WhoText = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> KnownText = nullptr;
 
 	FAcCharacterScreenPresence Presence;
 	float EdgesShown = 1.0f;
@@ -206,6 +238,13 @@ private:
 	float FittedControls = -1.0f;
 	EAcCharacterCreateStep FittedStep = EAcCharacterCreateStep::Summary;
 	float FittedTowns = 0.0f;
+	bool bFittedRight = false;
+	bool bNameIsTitle = false;
+	/** A title with nothing around it. */
+	bool bNameIsBare = false;
+	int32 NameSize = 0;
+	/** The room a title name has, from the last Fit. */
+	float NameRoom = 0.0f;
 	/** The height the right side has, from the last Fit. */
 	float RightRoom = 0.0f;
 };

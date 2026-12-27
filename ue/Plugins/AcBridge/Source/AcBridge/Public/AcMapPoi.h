@@ -24,6 +24,8 @@ struct ACBRIDGE_API FAcMapPoiRecord
 	int32 MaximumVisibleLevel = 8;
 	/** The most detailed level that still shows it: a region's name is hidden zoomed in (#2569). */
 	int32 MinimumVisibleLevel = 0;
+	/** The retail client labels this place itself, whatever DATs it runs with. Read from the shipped catalog only. */
+	bool bRetailLabel = false;
 	EAcMapPoiOrigin Origin = EAcMapPoiOrigin::Canonical;
 };
 
@@ -39,6 +41,9 @@ struct FAcMapPoiSource
 	bool bUseRetailCatalog = true;
 	FString Path;
 	FString Digest;
+	/** A map made from the player's own DATs: it shows Towns, the retail client's labels that stand in that world. */
+	bool bRetailTownsInWorld = false;
+	TArray<FAcMapPoiRecord> Towns;
 };
 
 /** Bounded canonical catalog plus one deterministic account-scoped user overlay. */
@@ -63,6 +68,8 @@ public:
 	static bool ParseDocumentBytes(const TArray<uint8>& Bytes, bool bUserDocument,
 		TArray<FAcMapPoiOverlayEntry>& OutEntries, TSet<FString>& OutRetiredIds,
 		FString& OutError);
+	/** The shipped catalog's places the retail client labels itself; empty when the catalog does not load. */
+	static TArray<FAcMapPoiRecord> ReadRetailLabels();
 	static bool ReadBoundedDocument(const FString& Path, TArray<uint8>& OutBytes,
 		FString& OutError);
 	/** Canonical with Overlay applied; an overlay record never takes an id in RetiredIds (when given). */

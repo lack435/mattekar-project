@@ -319,6 +319,15 @@ namespace AcCore
 		}
 	}
 
+	bool LacksOriginalWeaponSkills(const FDatContainer& Portal)
+	{
+		constexpr uint32_t SwordSkill = 11;
+		std::vector<uint8_t> Bytes;
+		std::map<uint32_t, FCreationSkillDefinition> Skills;
+		return Portal.ReadBytes(CharacterSkillTableDatId, Bytes) &&
+			DecodeCreationSkillTableDat(Bytes.data(), Bytes.size(), Skills) && Skills.find(SwordSkill) == Skills.end();
+	}
+
 	bool LoadCharacterGenerationTables(const FDatContainer& Portal, FCharacterGenerationTables& OutTables)
 	{
 		OutTables = {};

@@ -149,6 +149,14 @@ enum class EAcNativeGameplayResult : uint8
 	BusyCasting
 };
 
+/** Whether a paced native appraisal request is still queued, has gone out on the wire, or is no longer tracked. */
+enum class EAcNativeAppraisalDispatch : uint8
+{
+	None,
+	Pending,
+	Sent
+};
+
 /** The metadata chat type in the Turbine envelope. The current room ID comes from the server. */
 enum class EAcNativeChatRoom : uint8
 {
@@ -196,6 +204,8 @@ struct FAcNativeGameplayText
 	bool bChannelBroadcast = false;
 	// TextboxString, the server's own text: only the global chat filter hides it (#9655).
 	bool bServerText = false;
+	// A line of the quest list only a RynthCore plugin asked for: kept out of chat (FAcNativeQuestListFilter).
+	bool bPluginQuestList = false;
 	// #5868: HearRangedSpeech, heard only within SpeechRange of its speaker.
 	bool bRangedSpeech = false;
 	float SpeechRange = 0.0f;
@@ -265,7 +275,9 @@ enum class EAcNativeCombatInputKind : uint8
 	Power,
 	Press,
 	Release,
-	Cancel
+	Cancel,
+	/** Another height (#9506): of the attack still held, and with none held of the next one the bar shows. */
+	Height
 };
 
 /** What the native world knows of one object, for the world-name query (#5706). */

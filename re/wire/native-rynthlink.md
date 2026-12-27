@@ -41,6 +41,9 @@ To enable the link for a manually started host even when the lobby choice is hid
 - A dropped connection, a malformed frame (length 0 or over 16 MiB), or more than 32 MiB queued
   for a Rynth that stopped reading closes it; the link tries again 5 s later. Unknown frame types
   are ignored.
+- Every connection starts Rynth's plugins as at a new login. After three connections in a row that end
+  within 30 s the link stops and says so in chat (#9815); the next world entry, or Load RynthCore
+  turned off and on, tries again.
 - The framing and binary bodies are `AcCore::RynthLink` (`AcClientCore`, tested by
   `rynth_link_test`); the connection by `Mattekar.NativeCore.RynthLink.*` against a fake Rynth.
 
@@ -99,6 +102,25 @@ CharacterList.
 | `KEY`, `AUTORUN`, `STOP`, `FACE`, `JUMP` | Rynth's held keys, beside the player's (below). |
 | `UI_TEXTURE`, `UI_FRAME` | Rynth's panels, drawn over the HUD (below). |
 | `DRAW3D` | Rynth's shapes, drawn in the world (below). |
+
+## Quest list replies
+
+RynthAi sends `@myquests` by itself at each login and on its own timer, and the protocol has no way for a plugin to
+hide a server line (RynthOracle's `hideOwnQuestReplies` has no effect over the link). So the session keeps that reply out
+of chat itself (`FAcNativeQuestListFilter`, #9821). Only the reply's own lines count: a quest line, the empty list, and
+the "not enabled" and "only once every" answers, the same text on ACE and GDL. Decal plugins still see them.
+
+The lines carry no request id, so it goes by time, and in doubt the list shows:
+
+- A Rynth request hides a reply that begins within 15 s, until no line of it came for 2 s.
+- The player asking shows every list for 30 s, and at once the lines hidden so far of a reply still coming in. That is a
+  typed `/myquests` or `@myquests`, any typed line that goes to Rynth (`/ra myquests`), a click or key in Rynth's
+  windows, or a Decal plugin's `/myquests` within 10 s of the player typing a line, using a Decal plugin's window or
+  pressing a key its hotkeys see.
+- A Decal plugin's request with no such input before it (UtilityBelt's at login) neither hides nor shows anything.
+
+RynthOracle lists `/myquests` as a command prefix only to notice it; Rynth answers it with "not a Rynth command". A typed
+one goes to the server.
 
 ## Actions
 
@@ -186,6 +208,16 @@ sends the player's input back.
   windows, below notifications, Edit HUD, menus and shells) on a press over an exposed Rynth panel, and
   lowered again on a press over a Mattekar HUD panel or kit window. It sends `UI_VIEW` (the game
   viewport's pixels and DPI scale, visible or not) when it changes.
+- **Scale (#9815).** Rynth builds its font atlas at the scale it is sent and sends it as one RGBA
+  `UI_TEXTURE`; one past the 16 MiB frame limit makes Rynth drop the client. With Rynth's own fonts the
+  atlas is 6.6 MiB at scale 1, 13.3 at 1.5, 15.1 at 1.6 and 22.8 at 2 (4K); enlarged panel text adds to
+  it. The link (`SendUiView`) sends at most the scale that fits, over an area smaller by as much, and
+  converts both ways: vertices and clips come back in the player's pixels, the pointer and the camera's
+  size go out in Rynth's. The rest of the client sees only the player's pixels. The limit starts at 1.5.
+  Each atlas is measured and gives the next connection the scale that fills 90% of a frame; a
+  connection that ends before its atlas came lowers it by a third. The scale first shown holds for the
+  whole connection, since Rynth keeps its placed windows in pixels: a new DPI scale changes only the
+  magnification. The limit lasts for the process.
 - **Input.** A Slate input preprocessor routes mouse events according to window order: while a higher
   Mattekar surface covers the pointer (Settings/System Menu, a kit menu, Edit HUD, a popup window, or a
   HUD/kit window above resting panels), Rynth receives a hover-leave move once and never takes the press

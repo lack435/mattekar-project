@@ -1056,6 +1056,14 @@ bool UAcCharacterPresentationDomain::ApplyRuntimeRigComposition(
 			Component->UnHideBoneByName(Bone);
 		}
 	}
+	// A hide or show reaches the render at the next bone refresh. A rig that animates itself has often
+	// refreshed already this frame, and would draw the base part through its follower until the next one
+	// (a new face over the body's own in the creator). The caller refreshes a rig it poses.
+	const USkeletalMeshComponent& Drawn = *Component;
+	if (!Component->bNoSkeletonUpdate && Drawn.GetBoneVisibilityStates() != Drawn.GetEditableBoneVisibilityStates())
+	{
+		Component->RefreshBoneTransforms();
+	}
 	// Without an override, this rig draws its generic pinned-notice face.
 	uint32 SignFace = 0;
 	if (SetupId == 0x02000290)

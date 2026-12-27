@@ -8,6 +8,7 @@
 #include "AcBridgeSubsystem.h"
 #include "AcCore/AcInventoryGameplay.h"
 #include "AcCore/AcMotionInterpreter.h"
+#include "AcGamepad.h"
 #include "AcHudVisibility.h"
 #include "AcInventoryDomain.h"
 #include "AcLobbyDomain.h"
@@ -640,6 +641,20 @@ void UAcBridgeInput::SetCombatMode(EAcInputCombatModes Mode)
 {
 	const bool bWasMeleeOrMissile = EnumHasAnyFlags(CurrentCombatMode, EAcInputCombatModes::MeleeOrMissile);
 	CurrentCombatMode = Mode;
+	if (!bWasMeleeOrMissile && EnumHasAnyFlags(Mode, EAcInputCombatModes::MeleeOrMissile) &&
+		GamepadAttackHeight != AC_ATK_HEIGHT_MEDIUM)
+	{
+		// A height the pad chose is the last fight's, and the bar still shows it. One chosen since with the keys or the
+		// bar stays, and so does that of an attack already held.
+		const bool bHeld = bRequestedAttackHeld || bAttackKeyHeld || bDecalAttackHeld;
+		const bool bPadHeight = AcGamepad::IsEnabled() && CombatAttackHeight == GamepadAttackHeight && !bHeld;
+		GamepadAttackHeight = AC_ATK_HEIGHT_MEDIUM;
+		if (bPadHeight)
+		{
+			CombatAttackHeight = AC_ATK_HEIGHT_MEDIUM;
+			RequestNativeCombat({EAcNativeCombatInputKind::Height, AC_ATK_HEIGHT_MEDIUM});
+		}
+	}
 	if (bWasMeleeOrMissile && !EnumHasAnyFlags(Mode, EAcInputCombatModes::MeleeOrMissile))
 	{
 		// Leaving melee and missile (out of world too) lets go of any attack still held.

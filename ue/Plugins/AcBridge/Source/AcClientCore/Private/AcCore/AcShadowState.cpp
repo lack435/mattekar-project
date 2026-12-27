@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstring>
 #include <limits>
 #include <utility>
@@ -15,6 +16,13 @@ namespace AcCore
 	{
 		const StampType Difference = static_cast<StampType>(Candidate - Previous);
 		return Difference != 0 && Difference < (1u << (sizeof(StampType) * 8u - 1u));
+	}
+
+	// One count for every world state: a later session's object with the same ID never looks like one kept before.
+	static uint64_t NextLookRevision()
+	{
+		static std::atomic<uint64_t> Last{0};
+		return ++Last;
 	}
 
 	EInboundDecode FShadowState::Consume(const uint8_t* Bytes, size_t Size, FInboundMessage& OutMessage,
@@ -328,7 +336,8 @@ namespace AcCore
 			const std::optional<double> VisibilityExpiry = Found != Objects.end()
 				? Found->second.VisibilityExpiry : std::nullopt;
 			Objects.insert_or_assign(Id,
-				FShadowObject{std::move(*Create), Source, Source, Source, HouseRestrictionTimestamp, VisibilityExpiry});
+				FShadowObject{std::move(*Create), Source, Source, Source, HouseRestrictionTimestamp, VisibilityExpiry,
+					NextLookRevision()});
 		}
 		else if (FObjectDescriptionUpdate* AppearanceUpdate = std::get_if<FObjectDescriptionUpdate>(&Message.Payload))
 		{
@@ -342,6 +351,7 @@ namespace AcCore
 					IsLaterPhysicsStamp(AppearanceUpdate->DescriptionTimestamp, Stamp))
 				{
 					Object.Appearance = std::move(AppearanceUpdate->Appearance);
+					Found->second.LookRevision = NextLookRevision();
 					Stamp = AppearanceUpdate->DescriptionTimestamp;
 				}
 			}

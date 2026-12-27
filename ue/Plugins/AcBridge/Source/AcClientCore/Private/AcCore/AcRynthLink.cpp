@@ -357,6 +357,67 @@ namespace AcCore::RynthLink
 	{
 		Events.push_back(Ui::FocusLost);
 	}
+	void ScaleUiFrame(FUiFrame& Frame, float Factor)
+	{
+		for (FUiDrawList& List : Frame.Lists)
+		{
+			for (FUiVertex& Vertex : List.Vertices)
+			{
+				Vertex.X *= Factor;
+				Vertex.Y *= Factor;
+			}
+			for (FUiCommand& DrawCommand : List.Commands)
+			{
+				DrawCommand.ClipX0 *= Factor;
+				DrawCommand.ClipY0 *= Factor;
+				DrawCommand.ClipX1 *= Factor;
+				DrawCommand.ClipY1 *= Factor;
+			}
+		}
+	}
+
+	void ScaleUiPointer(std::vector<uint8_t>& Events, float Factor)
+	{
+		size_t Offset = 0;
+		while (Offset < Events.size())
+		{
+			const uint8_t Kind = Events[Offset++];
+			size_t Size = 0;
+			switch (Kind)
+			{
+			case Ui::MousePosition:
+			case Ui::Wheel:
+				Size = 8;
+				break;
+			case Ui::MouseButton:
+				Size = 2;
+				break;
+			case Ui::KeyEvent:
+				Size = 3;
+				break;
+			case Ui::Character:
+				Size = 4;
+				break;
+			case Ui::FocusLost:
+				break;
+			default:
+				return;
+			}
+			if (Events.size() - Offset < Size)
+			{
+				return;
+			}
+			if (Kind == Ui::MousePosition)
+			{
+				std::vector<uint8_t> Position;
+				AppendF32(Position, ReadF32(Events.data() + Offset) * Factor);
+				AppendF32(Position, ReadF32(Events.data() + Offset + 4) * Factor);
+				std::copy(Position.begin(), Position.end(), Events.begin() + static_cast<std::ptrdiff_t>(Offset));
+			}
+			Offset += Size;
+		}
+	}
+
 
 	// Reads an action payload front to back; any read past the end fails the whole decode.
 	class FPayloadReader final
